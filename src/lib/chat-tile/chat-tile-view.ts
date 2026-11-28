@@ -1,8 +1,73 @@
-// 채팅 타일 화면의 순수 판정 — 모델 메뉴 줄 · 턴이 끝난 뒤 기록에 없는 부분 답 · 기록이 숨기는 `/` 명령 끼우기.
+// 채팅 타일 화면의 순수 판정 — 모델 칩 · 메뉴 줄 · 턴이 끝난 뒤 기록에 없는 부분 답 · 기록이 숨기는 `/` 명령 끼우기.
 
 import type { TranscriptItem } from "$lib/context";
 import type { LiveState } from "$lib/side-chat-live";
 import { sentMatches } from "$lib/pane/ai-flip-keys";
+import { effortLabel, modelLabel } from "$lib/model-order";
+import { t } from "$lib/i18n/i18n.svelte.js";
+import { mergeSeen, type ChatTileCliDefault } from "./spec";
+
+export { cliDefaultOf, type ChatTileCliDefault } from "./spec";
+
+/** 칩이 보일 CLI 기본 — 이 프로세스가 알린 값 ?? 타일이 기억한 값(`seen`). 산 값의 강도를 모르면 같은 모델의 기억한 강도로 */
+export function shownCliDefault(live: ChatTileCliDefault | null, seen: ChatTileCliDefault | null): ChatTileCliDefault | null {
+  return live ? mergeSeen(seen, live) : seen;
+}
+
+export interface ModelChipText {
+  label: string;
+  /** 참 = 고르지 않은 CLI 기본의 실제 이름 — 흐린 글 */
+  dimLabel: boolean;
+  /** 강도를 고르지 않았을 때 막대를 흐리게 채울 CLI 기본 강도 */
+  dimEffort: string | null;
+  /** 메뉴의 Default 줄에 덧붙일 실제 이름 */
+  modelHint: string | null;
+  /** 강도 Default 고리에 덧붙일 CLI 기본 강도(낱말 — 목록에 있을 때만) */
+  defaultEffort: string | null;
+  title: string;
+}
+
+/**
+ * 칩 글 · 막대 · 이름표 — 고른 값은 그대로, 고르지 않았으면 CLI 가 알린 실제 값 ?? 타일이 기억한 값(흐리게), 둘 다 모르면 Default.
+ * `pick` 이 있으면 `cliDefault` 를 보지 않는다(서버도 지우지만 고른 직후의 사본이 남을 수 있다).
+ * 고른 동안 Default 줄에는 기억한 모델을 붙인다 — 잠긴 줄(`defaultLocked`)에는 붙이지 않는다(되돌릴 수 없는 값을 약속하지 않는다).
+ */
+export function chatTileModelChip(o: {
+  agent: string;
+  pick: string;
+  effort: string;
+  levels: readonly string[];
+  cliDefault: ChatTileCliDefault | null;
+  seen?: ChatTileCliDefault | null;
+  defaultLocked?: boolean;
+  tierName: string | null;
+}): ModelChipText {
+  const seen = o.seen ?? null;
+  const d = o.pick === "" ? shownCliDefault(o.cliDefault, seen) : null;
+  const known = d?.effort && o.levels.includes(d.effort) ? d.effort : null;
+  const dimEffort = o.effort === "" ? known : null;
+  const cliDefault = (v: string) => t("pane.chatTile.cliDefault", { v });
+  const modelPart = o.pick ? modelLabel(o.pick) : d ? cliDefault(modelLabel(d.model)) : t("app.chatDock.cliDefault");
+  const effortPart = o.effort ? effortLabel(o.effort) : dimEffort ? cliDefault(effortLabel(dimEffort)) : t("app.chatDock.effort.default");
+  const effortChip = o.levels.length > 0 ? ` · ${t("app.chatDock.effort.chip", { e: effortPart })}` : "";
+  const tierChip = o.tierName ? ` · ${t("pane.chatTile.tier.chip", { name: o.tierName })}` : "";
+  return {
+    label: o.pick ? modelLabel(o.pick) : d ? modelLabel(d.model) : t("app.chatDock.cliDefault"),
+    dimLabel: d !== null,
+    dimEffort,
+    modelHint: d ? modelLabel(d.model) : seen && !o.defaultLocked ? modelLabel(seen.model) : null,
+    defaultEffort: known,
+    title: `${o.agent} · ${modelPart}${effortChip}${tierChip}`,
+  };
+}
+
+/**
+ * 메뉴의 Default 줄을 잠글지 — Default 는 "이 대화가 처음 쓰던 모델로 되돌리기" 라, 고른 모델이 있고 · 프로세스나 이어 갈 대화가 있는데 ·
+ * 서버가 처음 모델을 모르면 되돌릴 수 없다(서버 `[default-unknown]`). 띄운 적 없는 새 대화는 값만 비우니 잠그지 않는다.
+ */
+export function chatTileDefaultLocked(o: { pick: string; defaultKnown: boolean; alive: boolean; conversation: boolean }): boolean {
+  return o.pick !== "" && !o.defaultKnown && (o.alive || o.conversation);
+}
 
 /** 끊긴 턴에서 사람이 본 것 — 그 턴의 보낸 말(사람 글 없이 선 턴은 null)과 흘러나온 에이전트 글 */
 export interface ChatTilePartial {

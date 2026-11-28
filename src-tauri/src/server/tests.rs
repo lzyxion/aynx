@@ -239,9 +239,9 @@ fn grades_are_checked_per_op() {
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
     assert_eq!(frame::PROTOCOL_MAX, 43);
-    // 판 43(채팅 타일 review · goal · 속도 등급 · MCP 상태 op · 열기 몸 `tier` · 스냅숏 · 사건 넷) — MIN 은 그대로.
+    // 판 43(채팅 타일 review · goal · 속도 등급 · MCP 상태 · 설정 읽기 op · 열기 몸 `tier` · 스냅숏 · 사건 넷) — MIN 은 그대로.
     assert_eq!(frame::CHAT_TILE_EXTRA_PROTOCOL, 43);
-    for op in ["chat_tile_review", "chat_tile_goal", "chat_tile_set_tier", "chat_tile_mcp_status"] {
+    for op in ["chat_tile_review", "chat_tile_goal", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings"] {
         assert!(frame::check_grade(op, Grade::Write).is_ok(), "{op}");
         assert_eq!(frame::check_grade(op, Grade::Approve).unwrap_err().code, code::APPROVE_REFUSED, "{op}");
         assert_eq!(frame::check_grade(op, Grade::Read).unwrap_err().code, code::GRADE_MISMATCH, "{op}");

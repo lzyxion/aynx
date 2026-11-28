@@ -118,7 +118,7 @@ pub(crate) const CHAT_TILE_SLASH_PROTOCOL: u32 = 41;
 /// 채팅 타일 되감기 op · 스냅숏 rewind · rewindGen · 사건 rewind · rewindCaps · 기록 항목 anchor
 pub(crate) const CHAT_TILE_REWIND_PROTOCOL: u32 = 42;
 
-/// 채팅 타일 review · goal · 속도 등급 · MCP 상태 op · 열기 몸 tier · 스냅숏 mcpStatus · goal · tier · tiers · 사건 mcpStatus · goal · review · serviceTiers
+/// 채팅 타일 review · goal · 속도 등급 · MCP 상태 · 설정 읽기 op · 열기 몸 tier · 스냅숏 mcpStatus · goal · tier · tiers · 사건 mcpStatus · goal · review · serviceTiers
 pub(crate) const CHAT_TILE_EXTRA_PROTOCOL: u32 = 43;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
@@ -340,7 +340,8 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "chat_tile_attach" | "chat_tile_list" => Some(Grade::Read),
         "chat_tile_open" | "chat_tile_send" | "chat_tile_interrupt" | "chat_tile_set_model" | "chat_tile_set_effort"
         | "chat_tile_set_perm_mode" | "chat_tile_decide" | "chat_tile_compact" | "chat_tile_rewind" | "chat_tile_close" | "chat_tile_subscribe"
-        | "chat_tile_unsubscribe" | "chat_tile_review" | "chat_tile_goal" | "chat_tile_set_tier" | "chat_tile_mcp_status" => Some(Grade::Write),
+        | "chat_tile_unsubscribe" | "chat_tile_review" | "chat_tile_goal" | "chat_tile_set_tier" | "chat_tile_mcp_status"
+        | "chat_tile_cli_settings" => Some(Grade::Write),
         // 타일 권한 카드의 결정은 **승인 등급 프레임이 아니다** — CLI 훅의 응답으로만 가고 PTY 에 쓰지 않는다.
         "tile_permission_snapshot" => Some(Grade::Read),
         "tile_permission_decide" | "tile_permission_face" => Some(Grade::Write),

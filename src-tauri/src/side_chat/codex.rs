@@ -14,7 +14,8 @@
 //! - 채팅 타일의 스킬 목록은 악수 끝 `skills/list` 한 번 — 사건에는 이름 · 설명만, 경로는 어댑터에만 남아 사람이 고른 이름의 `skill` 항목에 실린다.
 //!   `thread/compact/start` 는 턴 중에도 CLI 가 받아 돌던 턴을 끊으므로 어댑터 · 서버가 먼저 거절한다. 맥락 사용량은 `tokenUsage` 알림에서 받기만 한다.
 //! - 외부 MCP 서버의 도구 승인은 늘 `prompt` 다 — 묻지 않기는 CLI 에 맡기지 않고 세션 서버가 채팅의 모드 · 허용 목록으로 답한다.
-//! - 한 번 실은 강도는 다음 턴에도 남는다(`null` 은 "그대로") — CLI 기본으로 되돌리려면 스레드가 처음 알린 `reasoningEffort` 를 다시 싣는다.
+//! - 한 번 실은 모델 · 강도는 다음 턴에도 남는다(`null` 은 "그대로") — CLI 기본으로 되돌리려면 처음 값(이어 간 대화는 서버가 넘긴 값 · 아니면 스레드가 처음
+//!   알린 `model` · `reasoningEffort`)을 이름으로 다시 싣는다(실측). 모델 되돌리기의 확인은 `thread/settings/updated.threadSettings.model` 이다.
 //! - 채팅 타일 되감기 = `thread/revert{threadId, beforeTurnId}` — 대화만 자르고 파일은 그대로다. 미리 보기는 `thread/turns/list` 읽기로 빠질 턴을 센다.
 //!   CLI 는 턴 중 · 승인 대기 중에도 되감으니(돌던 턴을 끊는다) 어댑터 · 서버가 먼저 거절한다. `thread/reverted` 는 버린다.
 //! - `imageGeneration` 의 끝 줄은 그림 바이트를 품어 1 MiB 를 넘는다 — 서버의 줄 상한(`server/chat_proc/spawn.rs` 의 `STDOUT_LINE_MAX`)이 받쳐야 한다.
@@ -69,6 +70,9 @@ pub(crate) struct TileOpts<'a> {
     pub mode: Mode<'a>,
     pub cwd: &'a str,
     pub model: &'a str,
+    /// 이어 가는 대화의 처음 모델 · 강도(서버가 기억한 것) — 고르지 않은 칸에 이름으로 싣는다(`null` 은 마지막 값을 잇는다). 어댑터는 고르지 않은 것으로 다룬다.
+    pub first_model: Option<&'a str>,
+    pub first_effort: Option<&'a str>,
     pub effort: Option<&'a str>,
     pub client_version: &'a str,
     /// 토큰 값은 싣지 않는다 — `token_env` 이름만. `tools` 는 보지 않는다(빈 배열을 넘긴다).
@@ -238,7 +242,7 @@ pub(crate) fn argv(o: &Opts<'_>) -> Result<Vec<String>, &'static str> {
 
 /// 끄기(`--disable` · `enabled=false`) · 정책(`approval_mode` · `windows.sandbox`) · 도구 미리 허용을 싣지 않는다 — 사용자 설정을 그대로 따른다.
 pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
-    if !model_ok(o.model) || o.effort.is_some_and(|e| !word_ok(e)) {
+    if !model_ok(o.model) || [o.effort, o.first_model, o.first_effort].into_iter().flatten().any(|w| !word_ok(w)) {
         return Err("bad-model");
     }
     match o.mode {
@@ -385,6 +389,12 @@ pub(crate) struct Codex {
     thread_model: Option<String>,
     thread_effort: Option<String>,
     effort_sent: bool,
+    /// 채팅 타일 — 이 대화의 처음 모델 · 강도(서버가 넘긴 것 · Default 되돌리기가 정한 것). 고르지 않은 칸에 이름으로 싣는다.
+    first_model: Option<String>,
+    first_effort: Option<String>,
+    /// 채팅 타일 — CLI 가 지금 쓰는 모델(스레드 답 · `thread/settings/updated`) · Default 되돌리기가 그 확인을 기다린다.
+    cli_model: Option<String>,
+    restoring: bool,
     models: Option<Vec<String>>,
     efforts: BTreeMap<String, Vec<String>>,
     ready: bool,
@@ -525,6 +535,10 @@ impl Codex {
             thread_model: None,
             thread_effort: None,
             effort_sent: false,
+            first_model: None,
+            first_effort: None,
+            cli_model: None,
+            restoring: false,
             models: None,
             efforts: BTreeMap::new(),
             ready: false,
@@ -723,7 +737,15 @@ impl Codex {
             external: o.external,
         };
         let perm_mode = o.perm_mode.filter(|m| TILE_MODES.contains(m)).map(str::to_string);
-        Codex { tile: true, instructions: String::new(), perm_mode, ..Codex::new(&base) }
+        let word = |w: Option<&str>| w.filter(|w| word_ok(w)).map(str::to_string);
+        Codex {
+            tile: true,
+            instructions: String::new(),
+            perm_mode,
+            first_model: word(o.first_model),
+            first_effort: word(o.first_effort),
+            ..Codex::new(&base)
+        }
     }
 
     /// 채팅 타일 — 사람이 고른 속도 등급. 턴 몸에만 싣는다(실행 인자 · 스레드 몸 · 사용자 config 에는 없다).
@@ -790,13 +812,27 @@ impl Codex {
         json!({"jsonrpc": "2.0", "id": self.seq, "method": method, "params": params}).to_string()
     }
 
-    /// 빈 값 = CLI 기본(`null`).
+    /// 빈 값 = CLI 기본(`null`) — 채팅 타일이 이 대화의 처음 모델을 알면 그 이름(한 번 실은 모델은 `null` 로 돌아오지 않는다).
     fn model_json(&self) -> Value {
-        if self.model.is_empty() {
-            Value::Null
-        } else {
-            json!(self.model)
+        match (self.model.is_empty(), &self.first_model) {
+            (false, _) => json!(self.model),
+            (true, Some(m)) => json!(m),
+            (true, None) => Value::Null,
         }
+    }
+
+    /// 고르지 않았을 때 CLI 가 쓸 강도 — 처음 값을 알면 그것, 아니면 스레드가 처음 알린 값.
+    fn unpicked_effort(&self) -> Option<String> {
+        self.first_effort.clone().or_else(|| self.thread_effort.clone())
+    }
+
+    /// Default 되돌리기의 확인 — CLI 가 처음 모델이 된 것을 본 뒤에만 낸다(틀린 이름을 보이느니 안 보인다).
+    fn restored_ev(&mut self) -> Option<Ev> {
+        if !self.restoring || !self.model.is_empty() || self.cli_model.is_none() || self.cli_model != self.first_model {
+            return None;
+        }
+        self.restoring = false;
+        Some(Ev::CliDefault { model: self.cli_model.clone()?, effort: self.unpicked_effort() })
     }
 
     fn thread_request(&mut self) -> String {
@@ -832,6 +868,10 @@ impl Codex {
             efforts,
             conversation_id: self.thread.clone(),
         }];
+        // 고른 모델이 없을 때의 스레드 값이 CLI 기본이다 — `model/list` 의 `isDefault` · `defaultReasoningEffort` 는 사용자 config 를 따르지 않는다(실측)
+        if let Some(model) = self.thread_model.clone().filter(|m| self.tile && self.model.is_empty() && word_ok(m)) {
+            evs.push(Ev::CliDefault { model, effort: self.unpicked_effort() });
+        }
         evs.extend(self.mode_ev());
         if self.tile && (!self.tiers.is_empty() || self.thread_tier.is_some()) {
             evs.push(Ev::ServiceTiers { by_model: self.tiers.clone(), thread: self.thread_tier.clone() });
@@ -908,6 +948,7 @@ impl Codex {
                 self.version = str_of(&r["thread"]["cliVersion"]);
                 self.thread_model = str_of(&r["model"]);
                 self.thread_effort = str_of(&r["reasoningEffort"]).filter(|e| word_ok(e));
+                self.cli_model = self.thread_model.clone();
                 if self.tile {
                     self.config_mode = settings_mode(r).or(self.config_mode);
                     self.history_mode = str_of(&r["thread"]["historyMode"]);
@@ -1194,7 +1235,12 @@ impl Codex {
                 if mode.is_some() {
                     self.config_mode = mode;
                 }
-                return Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() };
+                let mut evs: Vec<Ev> = self.mode_ev().into_iter().collect();
+                if let Some(m) = str_of(&p["threadSettings"]["model"]).filter(|m| word_ok(m)) {
+                    self.cli_model = Some(m);
+                    evs.extend(self.restored_ev());
+                }
+                return Step { evs, stdin: Vec::new() };
             }
             "item/commandExecution/outputDelta" => {
                 Ev::ToolOutput { item: p["itemId"].as_str().unwrap_or("").into(), text: p["delta"].as_str().unwrap_or("").into() }
@@ -1548,7 +1594,7 @@ impl Adapter for Codex {
         if let Some(e) = &self.effort {
             params["effort"] = json!(e);
             self.effort_sent = true;
-        } else if let Some(d) = self.thread_effort.as_ref().filter(|_| self.effort_sent) {
+        } else if let Some(d) = self.first_effort.as_ref().or(self.thread_effort.as_ref().filter(|_| self.effort_sent)) {
             params["effort"] = json!(d);
         }
         if let Some(c) = client_id {
@@ -1574,7 +1620,22 @@ impl Adapter for Codex {
             return Err("bad-model");
         }
         self.model = model.to_string();
+        self.restoring = false;
         Ok(Step::ev(Ev::ModelChanged { model: model.to_string() }))
+    }
+
+    /// 다음 턴부터 처음 모델을 이름으로 싣는다 — CLI 가 이미 그 모델이면(고른 모델이 아직 턴에 실리지 않았다) 곧바로 확인을 낸다.
+    fn encode_model_default(&mut self, model: &str) -> Result<Step, &'static str> {
+        if !self.tile {
+            return Err("unsupported");
+        }
+        if !word_ok(model) {
+            return Err("bad-model");
+        }
+        self.model.clear();
+        self.first_model = Some(model.to_string());
+        self.restoring = true;
+        Ok(Step { evs: self.restored_ev().into_iter().collect(), stdin: Vec::new() })
     }
 
     fn encode_set_effort(&mut self, effort: Option<&str>) -> Result<Step, &'static str> {

@@ -8,7 +8,7 @@
    * - stdin 에 닿는 것은 사람이 친 글 · 사람이 누른 카드 결정 · [중지] · 모델/강도/권한 모드 고르기뿐이다 — 이 면은 글을 짓지 않는다.
    *   카드 결정에는 결정 낱말과 사람이 친 글 · 고른 답만 싣는다(늘 허용의 제안 · 규칙 · 모드는 서버 어댑터가 고른다).
    * - 모드 칩은 CLI 가 알린 모드를 보인다 — 칩 밖 모드(사용자 설정의 bypass 등)는 표지일 뿐 고르는 줄이 없다.
-   * - 권한이 걸려 있는 동안 입력 칸은 숨기기만 한다(친 글을 잃지 않게) — 답하면 돌아온다.
+   * - 카드가 기다리는 동안은 턴 중과 같다 — 입력 칸은 남아 글을 칠 수 있고 보내기만 막힌다(그 자리가 [중지]). 입력 칸의 글은 카드 답이 되지 않는다.
    * - 턴이 끝나면(`ended` 가 늘면) 기록을 한 번 받고, 받은 뒤에야 그 턴의 꼬리를 걷는다(`clearEndedChatTile`).
    *   기록에 없는 끊긴 턴의 부분 답(Codex) · 기록 읽기가 숨기는 `/` 명령의 말 · 출력(Claude `/context` · `/goal`)은 받은 쪽에 다시 끼운다
    *   (`withPartials` · `withLocals`) — 걷은 뒤 본 글이 사라지지 않게. 답한 Claude 계획은 사람이 본 글 · 결과를 기록 줄에 얹고(`withPlans`),
@@ -79,6 +79,7 @@
   import type { LiveRow } from "$lib/transcript";
   import type { ComposerGate } from "$lib/pane/ai-flip.svelte.js";
   import {
+    askCliSettings,
     askMcpStatus,
     askRewind,
     awaitingTurn,
@@ -111,7 +112,6 @@
   import { settings } from "$lib/settings.svelte.js";
   import { conversationList } from "$lib/app/agent-sessions.svelte.js";
   import { loadCodexModels, type CodexModels } from "$lib/app/side-chats.svelte.js";
-  import { effortName, keywordModelLabel } from "$lib/chat/side-chat-controls.svelte";
   import { sideChatEffortChoices, sideChatModelChoices } from "$lib/side-chat";
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
   import { modelLabel, orderModels } from "$lib/model-order";
@@ -122,7 +122,7 @@
   import { resolvePathLink, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import { stripReason } from "$lib/error-reason";
   import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail } from "$lib/chat-tile/chat-tile-text";
-  import { dropDefaultAlias, isPlanRow, withLocals, withPartials, withPlans } from "$lib/chat-tile/chat-tile-view";
+  import { chatTileDefaultLocked, chatTileModelChip, dropDefaultAlias, isPlanRow, withLocals, withPartials, withPlans } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
   import { stageAgentFiles, stageFsPaths, stageLocalPaths } from "$lib/agent-attachments";
   import { decodeFsDrag, fsDragEmpty, FS_DRAG_TYPE } from "$lib/fs-drag";
@@ -138,7 +138,7 @@
     stageComposerAttachments,
     takeComposerPictures,
   } from "$lib/pane/composer-attachments.svelte.js";
-  import { paneHeadShown, setPaneTools } from "$lib/pane/pane-tools.svelte.js";
+  import { setPaneTools } from "$lib/pane/pane-tools.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   let {
@@ -255,6 +255,8 @@
   const awaiting = $derived(!!live?.sending || (st ? awaitingTurn(st) : false));
   const working = $derived(live ? chatTileWorking(live) : false);
   const pendingN = $derived(st ? pendingPermissions(st).length : 0);
+  // 카드 대기를 따로 센다 — 대기 중의 상태가 늘 `running` 이라고 기대지 않는다(서버도 둘을 따로 본다)
+  const busy = $derived(running || pendingN > 0);
   const activity = $derived.by((): "running" | "permission" | "idle" => {
     if (pendingN > 0) return "permission";
     return running ? "running" : "idle";
@@ -264,7 +266,7 @@
 
   const gate = $derived.by((): ComposerGate | null => {
     // 띄우는 중 · 턴이 서기 전도 — 그 사이 둘째 글을 받지 않는다
-    if (!awaiting || running) return null;
+    if (!awaiting || busy) return null;
     return { text: t("pane.chatTile.starting", { agent }) };
   });
 
@@ -385,13 +387,9 @@
     inputEl?.focus({ preventScroll: true });
   }
 
-  // ── 머리줄 — 대화 제목은 이름 뒤 · [중지]는 ⋯ 앞(타일이 맡긴 도구줄) ──
+  // ── 머리줄 — 대화 제목은 이름 뒤 ──
 
-  /** 이보다 좁은 타일의 머리줄 [중지]는 그림만 */
-  const HEAD_NARROW_PX = 420;
-  let faceW = $state(0);
-  const inHead = $derived(paneHeadShown(target.paneId));
-  $effect(() => setPaneTools(target.paneId, { bar: headBar, tail: headTail, keepBar: true, wholeName: true }));
+  $effect(() => setPaneTools(target.paneId, { bar: headBar, tail: headTail, wholeName: true }));
 
   // ── 권한 ──
 
@@ -421,6 +419,15 @@
   let modelOpen = $state(false);
   let modelBtn = $state<HTMLElement | null>(null);
   const modelLocked = $derived(working || !!live?.gone || !live?.attached);
+  /** 처음 모델을 모르는 대화 — Default 줄을 잠그고 이유를 단다(서버도 거절한다) */
+  const defaultLocked = $derived(
+    chatTileDefaultLocked({
+      pick: model,
+      defaultKnown: live?.defaultKnown ?? false,
+      alive: !!st && st.status !== "stopped",
+      conversation: !!(st?.conversationId ?? target.conv),
+    }),
+  );
   $effect(() => {
     if (modelLocked || !visible) modelOpen = false;
   });
@@ -431,7 +438,13 @@
       ready && ready.models.length > 0 ? ready.models : [...MODEL_SUGGESTIONS[target.cli], ...(isCodex ? (codexList?.models ?? []) : [])];
     const list = dropDefaultAlias(orderModels(sideChatModelChoices(model, isCodex ? codexList?.configured : null, suggestions)), model);
     return [
-      { value: "", label: t("app.chatDock.cliDefault"), checked: model === "" },
+      {
+        value: "",
+        label: t("app.chatDock.cliDefault"),
+        checked: model === "",
+        hint: chip.modelHint,
+        locked: defaultLocked ? t("pane.chatTile.model.defaultUnknown") : null,
+      },
       ...list.map((m) => ({ value: m, label: modelLabel(m), checked: model === m })),
     ];
   });
@@ -447,16 +460,29 @@
   /** 속도 줄의 등급 줄 — 지금 모델의 목록 + 목록 밖의 고른 등급 */
   const tierRowsList = $derived(tierShown && !tierOpts.some((o) => o.id === tierShown.id) ? [...tierOpts, tierShown] : tierOpts);
 
+  /** 고르지 않았으면 CLI 가 알린 실제 값 ?? 타일이 기억한 값을 흐리게 — 모르면 Default */
+  const chip = $derived(
+    chatTileModelChip({
+      agent,
+      pick: model,
+      effort,
+      levels: efforts,
+      cliDefault: live?.cliDefault ?? null,
+      seen: target.seen ?? null,
+      defaultLocked,
+      tierName: tierShown?.name ?? null,
+    }),
+  );
+
   const keyword = $derived.by((): KeywordView => {
-    const label = keywordModelLabel(model);
-    const tierPart = tierShown ? ` · ${t("pane.chatTile.tier.chip", { name: tierShown.name })}` : "";
-    const head = `${agent} · ${label}${efforts.length > 0 ? ` · ${t("app.chatDock.effort.chip", { e: effortName(effort) })}` : ""}${tierPart}`;
     return {
       cli: target.cli,
-      label,
+      label: chip.label,
       efforts,
       effort,
-      title: head,
+      dim: chip.dimLabel,
+      ghost: chip.dimEffort,
+      title: chip.title,
       open: modelOpen,
       locked: modelLocked,
       onopen: (el) => {
@@ -468,6 +494,8 @@
         closeExtras();
         modelOpen = !modelOpen;
         if (modelOpen && isCodex) void loadCodexModels().then((v) => (codexList = v));
+        // Claude 의 실효 강도는 설정 읽기의 답에만 있다 — 사람이 메뉴를 열 때 한 번
+        else if (modelOpen) void askCliSettings(target);
       },
     };
   });
@@ -480,7 +508,7 @@
   /** 고른 뒤에도 메뉴는 열려 있다(모델과 강도를 한 번에) */
   function pickModel(value: string): void {
     runOnMenu(
-      () => (value !== model ? { tg: target, model: value } : null),
+      () => (value !== model && !(value === "" && defaultLocked) ? { tg: target, model: value } : null),
       () => {},
       (x) => void retuneChatTile(x.tg, { model: x.model }),
     );
@@ -549,7 +577,7 @@
   let modeBtn = $state<HTMLElement | null>(null);
   const modeLocked = $derived(!!live?.gone || !live?.attached || !!live?.modeBusy);
   $effect(() => {
-    if (modeLocked || !visible || pendingN > 0) modeOpen = false;
+    if (modeLocked || !visible) modeOpen = false;
   });
 
   function toggleMode(el: HTMLElement): void {
@@ -638,7 +666,7 @@
   let ctxOpen = $state(false);
   let ctxBtn = $state<HTMLElement | null>(null);
   $effect(() => {
-    if (!ctxView || !visible || pendingN > 0 || live?.gone) ctxOpen = false;
+    if (!ctxView || !visible || live?.gone) ctxOpen = false;
   });
 
   function toggleCtx(el: HTMLElement): void {
@@ -772,7 +800,7 @@
   }
 
   $effect(() => {
-    if (!visible || pendingN > 0 || live?.gone) picker = null;
+    if (!visible || live?.gone) picker = null;
   });
 
   // 카드가 닫히면(되감음 · 취소) 포커스를 입력 칸으로 — 카드 단추에 있던 포커스가 몸으로 떨어지지 않게
@@ -832,7 +860,7 @@
   const slashSendable = $derived(slashQuery !== null && slashIntent(target.cli, `/${slashQuery}`, slashAll).kind === "send");
   const slashPend = $derived(slashPending(live?.commands ?? null));
   const slashOpen = $derived(
-    slashQuery !== null && visible && pendingN === 0 && !live?.gone && (slashRows.length > 0 || slashSendable || slashPend),
+    slashQuery !== null && visible && !live?.gone && (slashRows.length > 0 || slashSendable || slashPend),
   );
   const pickable = (e: SlashEntry) => e.cls !== "terminal";
   const slashAt = $derived.by(() => {
@@ -1016,7 +1044,7 @@
   });
 
   $effect(() => {
-    if (pendingN > 0 || !visible) closeSlash(false);
+    if (!visible) closeSlash(false);
   });
 
   // ── 검토 · 목표 · MCP 상태 · 속도 ──
@@ -1059,10 +1087,11 @@
   }
 
   $effect(() => {
+    // 카드는 한 번에 하나 — 권한 카드가 오면 검토 · 목표 카드를 걷는다
     if (pendingN > 0 || live?.gone) untrack(() => closeCards());
   });
   $effect(() => {
-    if (pendingN > 0 || !visible || live?.gone) mcpAnchor = null;
+    if (!visible || live?.gone) mcpAnchor = null;
   });
   // 목표가 새로 알려지면 지난 띠 단추의 거절 글은 걷는다
   $effect(() => {
@@ -1134,7 +1163,7 @@
   /** `anchor` 없음 = 입력 칸 상자 위에 */
   function openMcp(anchor: HTMLElement | null): void {
     const a = anchor ?? faceEl?.querySelector<HTMLElement>("[data-flip-composer] .wrap") ?? null;
-    if (!a || !live || live.gone || pendingN > 0) return;
+    if (!a || !live || live.gone) return;
     closeAllSurfaces();
     mcpAnchor = a;
     void askMcpStatus(target);
@@ -1534,35 +1563,17 @@
   </div>
 {/snippet}
 
-{#snippet stopPill(compact: boolean)}
-  <button
-    type="button"
-    class="stop-pill"
-    class:compact
-    class:touch={phone}
-    data-chat-tile-stop
-    data-head-act={inHead ? "" : undefined}
-    title={t("pane.chatTile.stop")}
-    aria-label={t("pane.chatTile.stop")}
-    onclick={stop}
-  >
-    <span class="stop-mark" aria-hidden="true"></span>{#if !compact}<span>{t("pane.chatTile.stop")}</span>{/if}
-  </button>
-{/snippet}
-
 {#snippet headTail()}
   {#if title}<span class="conv-title" title={title} data-chat-tile-title>{title}</span>{/if}
 {/snippet}
 
-{#snippet headBar()}
-  {#if running}<span class="head-stop">{@render stopPill(faceW > 0 && faceW < HEAD_NARROW_PX)}</span>{/if}
-{/snippet}
+<!-- 도구줄은 비어 있다(`PaneTools.bar` 는 반드시 준다) — [중지]는 입력 칸의 보내기 자리 -->
+{#snippet headBar()}{/snippet}
 
 <div
   class="face"
   class:holding={pendingN > 0}
   bind:this={faceEl}
-  bind:clientWidth={faceW}
   role="region"
   aria-label={t("pane.name.chatTile", { agent })}
   data-chat-tile-face={target.chat}
@@ -1612,13 +1623,6 @@
     userAction={rewindAction}
   />
 
-  {#if pendingN > 0}
-    <!-- 머리줄이 없으면(폰 · 머리줄 끔) 입력 칸이 물러난 동안 [중지]는 이 줄에 -->
-    <div class="held" data-chat-tile-held>
-      <span role="status">{t("pane.chatTile.perm.held")}</span>
-      {#if running && !inHead}{@render stopPill(false)}{/if}
-    </div>
-  {/if}
   {#if goalView && live?.goal}
     <div class="goal-slot" data-chat-tile-goal-slot>
       <ChatTileGoalBar
@@ -1633,28 +1637,25 @@
       />
     </div>
   {/if}
-  <!-- 숨기기만 한다 — 친 글을 잃지 않게 -->
-  <div class="composer-slot" class:held={pendingN > 0}>
-    <FlipComposer
-      onsend={send}
-      onterminal={() => {}}
-      leading={lead}
-      inField={keywordSlot}
-      above={slashNote ? slashNoteRow : undefined}
-      {gate}
-      busy={running}
-      oninterrupt={stop}
-      terminalKeys
-      placeholder={t("pane.chatTile.placeholder", { agent })}
-      {attachments}
-      onremove={(id) => removeComposerAttachment(attachKey, id)}
-      onattach={attachFiles}
-      ondropdata={onDropData}
-      enterNewline={phone}
-      touch={phone}
-      bind:inputEl
-    />
-  </div>
+  <FlipComposer
+    onsend={send}
+    onterminal={() => {}}
+    leading={lead}
+    inField={keywordSlot}
+    above={slashNote ? slashNoteRow : undefined}
+    {gate}
+    {busy}
+    oninterrupt={stop}
+    terminalKeys
+    placeholder={t("pane.chatTile.placeholder", { agent })}
+    {attachments}
+    onremove={(id) => removeComposerAttachment(attachKey, id)}
+    onattach={attachFiles}
+    ondropdata={onDropData}
+    enterNewline={phone}
+    touch={phone}
+    bind:inputEl
+  />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-chat-tile-pick onchange={onPicked} />
   {#if modelOpen && modelBtn && !modelLocked}
     <FlipModelMenu
@@ -1663,6 +1664,7 @@
       levels={efforts}
       {effort}
       ring
+      defaultEffort={chip.defaultEffort}
       note={t("pane.chatTile.model.note")}
       trigger={modelBtn}
       touch={phone}
@@ -1853,60 +1855,6 @@
   .grow {
     flex: 1 1 auto;
     min-width: 0;
-  }
-
-  .head-stop {
-    display: flex;
-    align-items: center;
-    margin-left: auto;
-    --head-act-gap: 0px;
-  }
-
-  .stop-pill {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    box-sizing: border-box;
-    height: 24px;
-    padding: 0 10px 0 9px;
-    overflow: hidden;
-    white-space: nowrap;
-    font-family: var(--font-ui);
-    font-size: var(--t-xs);
-    color: var(--fg-1);
-    background: var(--control-tile-bg);
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-
-  .stop-pill:hover {
-    background: var(--control-tile-bg-hover);
-  }
-
-  .stop-pill:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
-  }
-
-  .stop-mark {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    background: currentColor;
-  }
-
-  .stop-pill.compact {
-    width: 24px;
-    padding: 0;
-  }
-
-  .stop-pill.touch {
-    height: 36px;
-    padding: 0 14px 0 12px;
   }
 
   .banner {
@@ -2141,27 +2089,6 @@
     display: inline-flex;
     justify-content: center;
     color: var(--control-sel-fg);
-  }
-
-  .held {
-    flex: none;
-    box-sizing: border-box;
-    width: 100%;
-    max-width: calc(760px + 2 * var(--space-5));
-    margin: 0 auto;
-    padding: var(--space-1) var(--space-5) var(--space-2);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    text-align: center;
-  }
-
-  .composer-slot.held {
-    display: none;
   }
 
   /* 카드가 기다리는 동안 대화 칸 위아래 여백을 줄여 카드(단추 줄 · 선택지)에 높이를 준다 */

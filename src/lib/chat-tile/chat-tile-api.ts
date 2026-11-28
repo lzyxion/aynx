@@ -53,6 +53,10 @@ export interface ChatTileSnapshot {
   tiers?: ChatTileTiers | null;
   /** CLI 가 마지막으로 알린 모델 — 사람이 고른 것이 없을 때 속도 등급 표의 열쇠 · 옛 서버는 칸이 없다 */
   cliModel?: string | null;
+  /** 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도 — 모르면(띄우기 전 · 고른 뒤 · 프로세스 끝) `null` · 옛 서버는 칸이 없다 */
+  cliDefault?: { model: string; effort: string | null } | null;
+  /** 서버가 이 대화의 처음 모델을 안다 — 모르면 대화 중 Default 를 `[default-unknown]` 으로 거절한다 · 옛 서버는 칸이 없다 */
+  defaultKnown?: boolean;
 }
 
 /** `stale` = CLI 를 다시 띄운 뒤 아직 알리지 않았다 */
@@ -205,6 +209,11 @@ export function chatTileSetTier(chat: string, epoch: number, tier: string | null
 /** 사람이 연 MCP 상태 보기의 읽기 한 번 — 참 = CLI 에 물었다(답은 사건) · 거짓 = 물을 길이 없다(받은 것만) */
 export function chatTileMcpStatus(chat: string, epoch: number): Promise<boolean> {
   return invoke("chat_tile_mcp_status", { chat, epoch });
+}
+
+/** 사람이 연 모델 메뉴의 설정 읽기 한 번(Claude) — 참 = CLI 에 물었다(답은 사건 `cliDefault` · 모르면 사건 없음) · 거짓 = 물을 것이 없다 */
+export function chatTileCliSettings(chat: string, epoch: number): Promise<boolean> {
+  return invoke("chat_tile_cli_settings", { chat, epoch });
 }
 
 export function chatTileInterrupt(chat: string, epoch: number): Promise<boolean> {

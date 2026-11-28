@@ -5,7 +5,8 @@
 //! 고정 답(모르는 요청 거절 · 대화형 도구 거절) · 채팅 타일의 목록 읽기(Codex `skills/list` — 악수 끝 한 번) · 사람이 연 MCP 상태 읽기의 다음 쪽
 //! (Codex `mcpServerStatus/list`)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일은 더해 사람의 칩
 //! [`Adapter::encode_set_perm_mode`] · 늘 허용 · 질문 답 [`Adapter::encode_tile_answer`] · 압축 [`Adapter::encode_compact`] · 되감기 [`Adapter::encode_rewind`] ·
-//! 검토 [`Adapter::encode_review`] · 목표 [`Adapter::encode_goal`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`]). 맥락 사용량 · MCP 상태 · 목표 상태는 CLI 가 알린 줄에서 받기만 한다.
+//! 검토 [`Adapter::encode_review`] · 목표 [`Adapter::encode_goal`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`] · 모델 메뉴의 설정 읽기 [`Adapter::encode_cli_settings`] · 모델 되돌리기 [`Adapter::encode_model_default`]).
+//! 맥락 사용량 · MCP 상태 · 목표 상태는 CLI 가 알린 줄에서 받기만 한다.
 //! 권한 결정은 사람의 그 자리 결정, 또는 사람이 그 채팅에 정한 모드 · 허용 목록([`perm`])에 따라 세션 서버가 대신 낸 **허용**이다.
 //! 사람이 그 글에 붙인 그림(첨부 자리 안의 파일만 · 서버가 본다)도 그 사람 글의 일부로 같은 줄에 든다.
 
@@ -126,6 +127,15 @@ pub(crate) trait Adapter: Send {
     }
     /// 채팅 타일만 — 사람이 연 MCP 상태 풍선의 읽기 한 번. 답은 `Ev::McpStatus{source:"list"}` 로.
     fn encode_mcp_status(&mut self) -> Result<Step, &'static str> {
+        Err("unsupported")
+    }
+    /// 채팅 타일만 — 사람이 누른 Default: 이 대화의 처음 모델(서버가 기억한 것)을 이름으로 다시 지정하고 고르지 않은 상태로 돌아간다.
+    /// CLI 가 그 모델이 됐음을 확인하면 `Ev::CliDefault` 를 낸다(Claude = `set_model` 의 답 · Codex = 다음 턴의 `thread/settings/updated` 또는 이미 그 모델).
+    fn encode_model_default(&mut self, _model: &str) -> Result<Step, &'static str> {
+        Err("unsupported")
+    }
+    /// 채팅 타일만(Claude) — 사람이 연 모델 메뉴의 설정 읽기 한 번. 답은 `Ev::CliDefault`(실효 모델 · 강도 낱말)로 · 모르면 사건 없음.
+    fn encode_cli_settings(&mut self) -> Result<Step, &'static str> {
         Err("unsupported")
     }
     fn close_pending(&mut self) -> Vec<Ev>;

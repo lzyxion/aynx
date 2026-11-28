@@ -8,6 +8,7 @@
   import type { PaneSpec } from "$lib/session";
   import { seedChatTileLink } from "$lib/app/agent-sessions.svelte.js";
   import { chatTileLiveOf, observeChatTile, releaseChatTile, type ChatTileTarget } from "$lib/app/chat-tile-live.svelte.js";
+  import { cliDefaultOf } from "./spec";
   import ChatTileFace from "./ChatTileFace.svelte";
 
   let { pane, visible }: { pane: PaneSpec; visible: boolean } = $props();
@@ -25,6 +26,7 @@
           conv: spec.conv ?? null,
           permMode: spec.permMode ?? null,
           tier: spec.tier ?? null,
+          seen: cliDefaultOf(spec.seen),
         }
       : null,
   );

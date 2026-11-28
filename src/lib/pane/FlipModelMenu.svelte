@@ -4,6 +4,10 @@
     value: string;
     label: string;
     checked: boolean;
+    /** 이름 뒤 흐린 글 — 채팅 타일 Default 줄의 CLI 가 알린 실제 모델 */
+    hint?: string | null;
+    /** 잠긴 줄의 이유 한 줄 — 있으면 눌러도 올리지 않는다(채팅 타일 Default 줄). 넘기지 않으면 지금과 같다 */
+    locked?: string | null;
   }
 </script>
 
@@ -25,6 +29,7 @@
     levels,
     effort,
     ring,
+    defaultEffort = null,
     note,
     trigger,
     touch = false,
@@ -40,6 +45,8 @@
     /** `""` = Default 고리(ring 일 때) */
     effort: string;
     ring: boolean;
+    /** Default 고리에 덧붙일 CLI 기본 강도 낱말(채팅 타일 — 넘기지 않으면 지금과 같다) */
+    defaultEffort?: string | null;
     note: string;
     trigger: HTMLElement;
     touch?: boolean;
@@ -169,19 +176,32 @@
           role="radio"
           class="row menu-row"
           aria-checked={m.checked}
+          aria-disabled={m.locked ? "true" : undefined}
+          aria-describedby={m.locked ? `${labelId}-why-${i}` : undefined}
           tabindex={m.checked || (!anyChecked && i === 0) ? 0 : -1}
           data-flip-model={m.value}
           onkeydown={rove}
-          onclick={() => onmodel(m.value)}
+          onclick={() => {
+            if (!m.locked) onmodel(m.value);
+          }}
         >
-          <span class="row-label">{m.label}</span>
+          <span class="row-label">{m.label}{#if m.hint}{" "}<span class="row-hint" data-flip-model-hint>{m.hint}</span>{/if}</span>
           <span class="check" aria-hidden="true">{#if m.checked}<UiIcon name="check" size={14} />{/if}</span>
         </button>
+        {#if m.locked}<p class="row-why" id="{labelId}-why-{i}" data-flip-model-locked={m.value}>{m.locked}</p>{/if}
       {/each}
     </div>
     <hr class="menu-sep" />
   {/if}
-  <ChatEffortGauge {levels} value={effort} nameOf={(e) => (e ? effortName(e) : ring ? effortName("") : "")} noDefault={!ring} {touch} onpick={(e) => oneffort(e)} />
+  <ChatEffortGauge
+    {levels}
+    value={effort}
+    nameOf={(e) => (e ? effortName(e) : ring ? effortName("") : "")}
+    noDefault={!ring}
+    defaultEffort={ring ? defaultEffort : null}
+    {touch}
+    onpick={(e) => oneffort(e)}
+  />
   <p class="note" data-flip-model-note>{note}</p>
   {#if extra}
     <hr class="menu-sep" />
@@ -243,6 +263,12 @@
     text-overflow: ellipsis;
   }
 
+  .row-hint {
+    margin-left: 0.25em;
+    font-weight: var(--fw-regular);
+    color: var(--fg-3);
+  }
+
   .check {
     display: inline-flex;
     flex: none;
@@ -254,5 +280,18 @@
 
   .row[aria-checked="true"] {
     font-weight: var(--fw-semibold);
+  }
+
+  .row[aria-disabled="true"] {
+    color: var(--fg-3);
+    cursor: default;
+  }
+
+  .row-why {
+    margin: 0;
+    padding: 0 var(--space-3) 4px;
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+    overflow-wrap: anywhere;
   }
 </style>

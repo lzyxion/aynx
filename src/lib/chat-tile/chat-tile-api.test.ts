@@ -3,6 +3,7 @@ import { invoke } from "$lib/ipc";
 import { EV_TAGS } from "$lib/side-chat-api";
 import {
   chatTileChannel,
+  chatTileCliSettings,
   chatTileClose,
   chatTileCompact,
   chatTileDecide,
@@ -93,7 +94,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
     expect(calls[4][1]).toMatchObject({ permMode: "plan" });
   });
 
-  it("검토 · 목표 · 속도 · MCP 상태 — 명령 이름 · 열쇠(목표 시작 · 멈춤은 명령이 다르다)", async () => {
+  it("검토 · 목표 · 속도 · MCP 상태 · 설정 읽기 — 명령 이름 · 열쇠(목표 시작 · 멈춤은 명령이 다르다)", async () => {
     vi.mocked(invoke).mockResolvedValue(true);
     await chatTileReview(CHAT, 3, { type: "baseBranch", branch: "main" });
     await chatTileGoal(CHAT, 3, "set", "모든 시험이 지날 때까지", 500_000);
@@ -103,6 +104,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
     await chatTileSetTier(CHAT, 3, "priority");
     await chatTileSetTier(CHAT, 3, null);
     await chatTileMcpStatus(CHAT, 3);
+    await chatTileCliSettings(CHAT, 3);
     await chatTileOpen({ chat: CHAT, cli: "codex", model: "", mode: { kind: "fresh", cwd: null }, tier: "priority" });
     expect(vi.mocked(invoke).mock.calls).toEqual([
       ["chat_tile_review", { chat: CHAT, epoch: 3, target: { type: "baseBranch", branch: "main" } }],
@@ -113,6 +115,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
       ["chat_tile_set_tier", { chat: CHAT, epoch: 3, tier: "priority" }],
       ["chat_tile_set_tier", { chat: CHAT, epoch: 3, tier: null }],
       ["chat_tile_mcp_status", { chat: CHAT, epoch: 3 }],
+      ["chat_tile_cli_settings", { chat: CHAT, epoch: 3 }],
       ["chat_tile_open", { chat: CHAT, cli: "codex", model: "", effort: null, mode: { kind: "fresh", cwd: null }, permMode: null, tier: "priority" }],
     ]);
   });

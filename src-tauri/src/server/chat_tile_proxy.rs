@@ -284,6 +284,13 @@ pub async fn chat_tile_mcp_status(chat: String, epoch: u64) -> Result<Value, Str
     call(Grade::Write, "chat_tile_mcp_status", json!({ "chat": chat, "epoch": epoch })).await
 }
 
+/// 사람이 연 모델 메뉴의 설정 읽기 한 번(Claude) — 답은 사건 `cliDefault` 로 온다.
+#[tauri::command]
+pub async fn chat_tile_cli_settings(chat: String, epoch: u64) -> Result<Value, String> {
+    extra_protocol()?;
+    call(Grade::Write, "chat_tile_cli_settings", json!({ "chat": chat, "epoch": epoch })).await
+}
+
 #[tauri::command]
 pub async fn chat_tile_close(chat: String) -> Result<Value, String> {
     call(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await
@@ -569,7 +576,7 @@ mod tests {
         assert_eq!(super::super::ipc::frame::CHAT_TILE_REWIND_PROTOCOL, 42);
     }
 
-    /// 검토 · 목표 · 속도 · MCP 상태는 판 43 서버에만 · 열기의 `tier` 는 판을 보지 않는다(옛 서버는 칸을 버린다) · 목표 명령 둘은 제 낱말만 넘긴다
+    /// 검토 · 목표 · 속도 · MCP 상태 · 설정 읽기는 판 43 서버에만 · 열기의 `tier` 는 판을 보지 않는다(옛 서버는 칸을 버린다) · 목표 명령 둘은 제 낱말만 넘긴다
     /// (원격 분류가 명령 이름으로 갈린다 — 멈춤 명령으로 목표를 걸지 못한다) · 검토 · 목표 시작은 띄울 수 있어 시한이 보내기와 같다.
     #[test]
     fn chat_tile_extra_ops_need_protocol_43() {
@@ -580,7 +587,7 @@ mod tests {
             let b = &src[at..];
             b[..b.find("\n}").unwrap()].to_string()
         };
-        for cmd in ["chat_tile_review", "chat_tile_goal_start", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status"] {
+        for cmd in ["chat_tile_review", "chat_tile_goal_start", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings"] {
             let b = body(&format!("pub async fn {cmd}("));
             assert!(b.contains("extra_protocol()?"), "{cmd}");
             assert!(!b.contains("window: String"), "{cmd}");
@@ -630,6 +637,7 @@ mod tests {
             ("chat_tile_goal_stop", "chat_tile_goal", "Grade::Write"),
             ("chat_tile_set_tier", "chat_tile_set_tier", "Grade::Write"),
             ("chat_tile_mcp_status", "chat_tile_mcp_status", "Grade::Write"),
+            ("chat_tile_cli_settings", "chat_tile_cli_settings", "Grade::Write"),
         ];
         for (cmd, op, grade) in ops {
             assert!(src.contains(&format!("pub async fn {cmd}(")), "{cmd}");

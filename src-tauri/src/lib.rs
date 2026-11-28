@@ -655,6 +655,7 @@ pub fn run() {
             server::chat_tile_proxy::chat_tile_goal_stop,
             server::chat_tile_proxy::chat_tile_set_tier,
             server::chat_tile_proxy::chat_tile_mcp_status,
+            server::chat_tile_proxy::chat_tile_cli_settings,
             server::chat_tile_proxy::chat_tile_close,
             server::chat_tile_proxy::chat_tile_attach,
             server::chat_tile_proxy::chat_tile_list,

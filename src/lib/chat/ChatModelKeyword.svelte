@@ -5,6 +5,10 @@
     label: string | null;
     efforts: readonly string[];
     effort: string;
+    /** 채팅 타일만 — 참이면 이름이 고른 값이 아니라 CLI 가 알린 기본(흐린 글) */
+    dim?: boolean;
+    /** 채팅 타일만 — 강도를 고르지 않았을 때 흐리게 채울 CLI 기본 강도 */
+    ghost?: string | null;
     title: string;
     open: boolean;
     locked: boolean;
@@ -47,6 +51,7 @@
   });
   const logo = $derived(k ? aiIconName(k.cli) : null);
   const filled = $derived(k ? k.efforts.indexOf(k.effort) + 1 : 0);
+  const ghost = $derived(k && filled === 0 && k.ghost ? k.efforts.indexOf(k.ghost) + 1 : 0);
 </script>
 
 {#if k}
@@ -69,10 +74,10 @@
     }}
   >
     <span class="kw-logo" aria-hidden="true">{#if logo}<AiGlyph name={logo} size={14} mono />{:else}<UiIcon name="ai" size={14} />{/if}</span>
-    {#if k.label !== null}<span class="kw-name" data-chat-model-name>{k.label}</span>{/if}
+    {#if k.label !== null}<span class="kw-name" class:dim={k.dim} data-chat-model-name data-cli-default={k.dim ? "" : undefined}>{k.label}</span>{/if}
     {#if k.efforts.length > 0}
-      <span class="kw-gauge" style:--kw-n={k.efforts.length} data-chat-effort-bars={filled} aria-hidden="true">
-        {#each k.efforts as e, i (e)}<span class="kw-bar" class:filled={i < filled} style:--kw-i={i}></span>{/each}
+      <span class="kw-gauge" style:--kw-n={k.efforts.length} data-chat-effort-bars={filled} data-chat-effort-ghost={ghost || undefined} aria-hidden="true">
+        {#each k.efforts as e, i (e)}<span class="kw-bar" class:filled={i < filled} class:ghost={i < ghost} style:--kw-i={i}></span>{/each}
       </span>
     {/if}
     {#if k.untested}<span class="kw-warn" aria-hidden="true"><UiIcon name="warning" size={12} /></span>{/if}
@@ -173,5 +178,17 @@
 
   .kw-bar.filled {
     background: var(--control-on-bg);
+  }
+
+  .kw-name.dim {
+    color: var(--fg-3);
+  }
+
+  .kw:hover .kw-name.dim {
+    color: var(--fg-2);
+  }
+
+  .kw-bar.ghost {
+    background: color-mix(in srgb, var(--control-on-bg) 45%, var(--control-track));
   }
 </style>

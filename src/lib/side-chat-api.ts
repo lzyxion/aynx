@@ -100,6 +100,8 @@ export type SideChatEv =
   | { t: "review"; phase: "started" | "done" | "stopped"; label: string; text: string | null }
   /** 채팅 타일만 — Codex 모델마다 고를 수 있는 속도 등급 · 스레드의 지금 값 */
   | { t: "serviceTiers"; byModel: Record<string, TierView[]>; thread: string | null }
+  /** 채팅 타일만 — 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도(모르면 null) · 서버가 이 대화의 처음 모델을 아는지 */
+  | { t: "cliDefault"; model: string; effort: string | null; defaultKnown?: boolean }
   | { t: "exited"; code: number | null; reason: ExitReason };
 
 /** MCP 상태 한 줄 — 이 칸 밖(값 · URL · 머리글 · 명령 · 오류 글)은 서버가 싣지 않고 프런트도 남기지 않는다. `aynx` · `picked` 는 스냅숏에만 */
@@ -310,7 +312,7 @@ export const EV_TAGS: ReadonlySet<string> = new Set([
   "ready", "turnStarted", "userAccepted", "textDelta", "text", "toolStarted", "toolOutput", "toolFinished",
   "permission", "permissionResolved", "turnEnded", "modelChanged", "effortChanged", "notice", "mcpServers", "exited",
   "permissionAuto", "permPolicy", "cliMode", "commands", "contextUsage", "compaction", "rewindCaps", "rewind",
-  "mcpStatus", "goal", "review", "serviceTiers",
+  "mcpStatus", "goal", "review", "serviceTiers", "cliDefault",
 ]);
 
 /** 모르는 꼬리표는 버린다 — 새 사건은 Rust 와 함께 이 표에 넣는다. */

@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { chatTileIdOk, newChatTileId, parseChatTileSpec, saveChatTileSpec, tierOffered, tierOptions, tiersOf } from "./spec";
+import {
+  chatTileIdOk,
+  mergeSeen,
+  newChatTileId,
+  parseChatTileSpec,
+  parseCliSeen,
+  sameSeen,
+  saveChatTileSpec,
+  seenSpecOf,
+  tierOffered,
+  tierOptions,
+  tiersOf,
+} from "./spec";
 import type { ChatTileSpec } from "$lib/session/spec";
 import { clonePane, leafOf, listPanes, newChatTilePane } from "$lib/session";
 import { parseNode, restoreNode, saveNode } from "$lib/tabs";
@@ -89,6 +101,46 @@ describe("saveChatTileSpec", () => {
     expect(Object.keys(out)).toEqual(["chatId", "cli", "model", "effort", "cwd", "conv"]);
     expect(JSON.stringify(out)).toBe(JSON.stringify({ chatId: ID, cli: "claude", model: "", effort: "", cwd: "C:/a", conv: CONV }));
     expect(Object.keys(saveChatTileSpec({ ...messy, conv: undefined }))).toEqual(["chatId", "cli", "model", "effort", "cwd"]);
+  });
+});
+
+describe("seen — 타일이 기억한 CLI 기본(표시 전용)", () => {
+  const base = { chatId: ID, cli: "codex" as const, model: "", effort: "", cwd: "" };
+
+  it("낱말만 싣는다 — 틀린 모델은 칸째 · 틀린 강도는 강도만 버린다", () => {
+    expect(parseChatTileSpec({ ...base, seen: { model: "gpt-6.2-sol", effort: "high" } })?.seen).toEqual({ model: "gpt-6.2-sol", effort: "high" });
+    expect(parseChatTileSpec({ ...base, seen: { model: "gpt-6.2-sol", effort: "a b" } })?.seen).toEqual({ model: "gpt-6.2-sol" });
+    for (const bad of [{ model: "gpt x" }, { model: "" }, "gpt-x", { effort: "high" }, null]) {
+      const out = parseChatTileSpec({ ...base, seen: bad });
+      expect(out).not.toBeNull();
+      expect(out).not.toHaveProperty("seen");
+    }
+  });
+
+  it("저장 꼴 — tier 뒤 맨 끝 · 안은 model · effort 순서 · 모르는 강도는 칸 없음 · 왕복", () => {
+    const out = saveChatTileSpec({ seen: { effort: "high", model: "gpt-6.2-sol" }, tier: "priority", permMode: "auto", conv: CONV, ...base });
+    expect(Object.keys(out)).toEqual(["chatId", "cli", "model", "effort", "cwd", "conv", "permMode", "tier", "seen"]);
+    expect(JSON.stringify(out.seen)).toBe('{"model":"gpt-6.2-sol","effort":"high"}');
+    expect(parseChatTileSpec(JSON.parse(JSON.stringify(out)))).toEqual(out);
+    expect(saveChatTileSpec({ ...base, seen: { model: "claude-fable-5-2" } }).seen).toEqual({ model: "claude-fable-5-2" });
+    expect(saveChatTileSpec({ ...base, seen: { model: "bad model" } })).not.toHaveProperty("seen");
+  });
+
+  it("mergeSeen — 같은 모델에 강도 모름이면 기억한 강도를 지키고 · 모델이 다르면 통째로", () => {
+    const prev = { model: "claude-fable-5-2", effort: "high" };
+    expect(mergeSeen(prev, { model: "claude-fable-5-2", effort: null })).toEqual(prev);
+    expect(mergeSeen(prev, { model: "claude-fable-5-2", effort: "low" })).toEqual({ model: "claude-fable-5-2", effort: "low" });
+    expect(mergeSeen(prev, { model: "opus", effort: null })).toEqual({ model: "opus", effort: null });
+    expect(mergeSeen(null, { model: "opus", effort: null })).toEqual({ model: "opus", effort: null });
+    expect([sameSeen(prev, { ...prev }), sameSeen(prev, null), sameSeen(null, null)]).toEqual([true, false, true]);
+    expect(seenSpecOf({ model: "opus", effort: null })).toEqual({ model: "opus" });
+  });
+
+  it("parseCliSeen — CLI 별 기억 · 틀린 줄 · 깨진 글은 버린다", () => {
+    expect(parseCliSeen(JSON.stringify({ claude: { model: "claude-fable-5-2", effort: null }, codex: { model: "gpt x" }, gemini: { model: "g" } }))).toEqual({
+      claude: { model: "claude-fable-5-2", effort: null },
+    });
+    for (const bad of [null, "", "{", "[]", "3"]) expect(parseCliSeen(bad)).toEqual({});
   });
 });
 

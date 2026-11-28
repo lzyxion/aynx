@@ -2,6 +2,7 @@ import { isRemote, listen } from "$lib/ipc";
 import { isHandoff } from "$lib/tear";
 import {
   chatTileChannel,
+  chatTileCliSettings,
   chatTileClose,
   chatTileCompact,
   chatTileDecide,
@@ -59,7 +60,8 @@ import {
 import { addSent, clearEnded, compactNoticeDetail, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
 import { findPaneAnywhere, tabOfPane } from "$lib/app/tabs.svelte.js";
 import type { ChatTileSpec } from "$lib/session";
-import { newChatTileId, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
+import { mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
+import { cliSeenSeed, rememberCliSeen } from "$lib/app/chat-tile-seen";
 import { noteChatTileConversation, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
 import { setChatTileBusy } from "$lib/app/chat-tile-busy";
 import { dropChatTileStatus, setChatTileActivity } from "$lib/app/chat-tile-status.svelte.js";
@@ -67,7 +69,15 @@ import { noteChatTileEvent } from "$lib/app/chat-tile-notify";
 import { clearAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
 import { dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { isImageName } from "$lib/pane/composer-attachments";
-import { localCommandOf, type ChatTileLocal, type ChatTilePartial, type ChatTilePlanDone, type ChatTileSessionTrace } from "$lib/chat-tile/chat-tile-view";
+import {
+  cliDefaultOf,
+  localCommandOf,
+  type ChatTileCliDefault,
+  type ChatTileLocal,
+  type ChatTilePartial,
+  type ChatTilePlanDone,
+  type ChatTileSessionTrace,
+} from "$lib/chat-tile/chat-tile-view";
 
 /**
  * 채팅 모양 AI 타일의 지금 상태 — 세션 서버 채팅 타일 표와 맞춘 이 창의 사본(docs/log/2026-11-27-chat-tile-contract.md).
@@ -76,7 +86,7 @@ import { localCommandOf, type ChatTileLocal, type ChatTilePartial, type ChatTile
  * 원격 창은 메인 PC 의 명세 · 연결 표를 고치지 않는다. 오류는 서버 글 그대로(`[이유] …`) 둔다 — 문구는 화면이 고른다.
  * 탭 점 · 배너는 이 창이 받은 사건으로만 짓는다(`app/chat-tile-notify`) — 스냅숏으로 다시 맞춘 지난 일은 알리지 않는다.
  * 되감기는 사람이 연 카드에서만 — 미리 보기(`can:true`) 뒤 같은 기준점 · 범위 · 세대일 때만 실행을 보내고, 실행은 다시 보내지 않는다.
- * 검토 · 목표 · MCP 읽기도 사람이 누른 단추에서만 한 번 — 목표를 스스로 다시 켜거나 검토 · 읽기를 되풀이하지 않는다.
+ * 검토 · 목표 · MCP 읽기 · 모델 메뉴의 설정 읽기도 사람이 누른 단추 · 연 메뉴에서만 한 번 — 목표를 스스로 다시 켜거나 검토 · 읽기를 되풀이하지 않는다.
  */
 
 export type { ChatTileRewindAsk, ChatTileRewindTrace } from "$lib/chat-tile/chat-tile-rewind";
@@ -93,6 +103,8 @@ export interface ChatTileTarget {
   permMode: string | null;
   /** 명세의 `tier`(Codex 속도 등급) — 다시 세우며 싣는다 */
   tier?: string | null;
+  /** 명세의 `seen` — 표시 전용(산 `cliDefault` 가 없을 때 칩이 보인다) · 서버에 싣지 않는다 */
+  seen?: ChatTileCliDefault | null;
 }
 
 /** 화면이 대화에 남긴 고정 안내 — 메모리뿐 */
@@ -193,6 +205,10 @@ export interface ChatTileLive {
   reviews: ChatTileReviewTrace[];
   /** CLI 가 마지막으로 알린 모델 — 사람이 고른 것이 없을 때 속도 등급 표의 열쇠(스냅숏 `cliModel` · 사건 `ready`) */
   cliModel: string | null;
+  /** 모델을 고르지 않고 뜬 CLI 가 알린 실제 값(스냅숏 · 사건 `cliDefault`) — 고르면 · 프로세스가 끝나면 null(그 뒤에는 명세의 `seen` 이 보인다) */
+  cliDefault: ChatTileCliDefault | null;
+  /** 서버가 이 대화의 처음 모델을 안다(스냅숏 · 사건 `cliDefault`) — 모르면 대화 중 Default 줄을 잠근다 */
+  defaultKnown: boolean;
 }
 
 const PARTIALS_MAX = 20;
@@ -206,6 +222,8 @@ const REVIEW_WAIT_MS = 15_000;
 /** Codex 의 MCP 목록은 몇 초 걸린다 — 넘으면 "오래 걸림" · 시한을 넘으면 멈춘다(다시 묻지 않는다) */
 const MCP_SLOW_MS = 5_000;
 const MCP_WAIT_MS = 15_000;
+/** 모델 메뉴의 설정 읽기 — 서버의 시한과 같다 */
+const SETTINGS_WAIT_MS = 15_000;
 
 /** 첫 보내기 전의 새 타일도 메뉴를 채우게 — 메모리뿐 · 저장하지 않는다 */
 const commandsCache = new Map<string, ChatTileCommands>();
@@ -313,6 +331,8 @@ const filesParts = new Map<string, ChatTileRewindEv>();
 const reviewMarks = new Map<string, symbol>();
 const mcpMarks = new Map<string, symbol>();
 const mcpTimers = new Map<string, ReturnType<typeof setTimeout>[]>();
+/** 설정 읽기를 보낸 때(채팅 →) — 답(`cliDefault`) · 끝 · 시한까지 다시 보내지 않는다 */
+const settingsAsks = new Map<string, number>();
 /** 보낸 때(`clientId` →) · 턴이 선 때(채팅 →) — 기록의 줄과 자리를 맞추는 이 PC 시계 */
 const sentTimes = new Map<string, number>();
 const turnStarts = new Map<string, number>();
@@ -410,6 +430,8 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     reviewBusy: prev?.reviewBusy ?? false,
     reviews: prev?.reviews ?? [],
     cliModel: prev?.cliModel ?? null,
+    cliDefault: prev?.cliDefault ?? null,
+    defaultKnown: prev?.defaultKnown ?? false,
   };
 }
 
@@ -442,6 +464,23 @@ function writePermMode(chat: string, permMode: string | null): void {
   if (value === null) delete next.permMode;
   else next.permMode = value;
   pane.chat = next;
+}
+
+/**
+ * 고르지 않은 동안 CLI 가 알린 값을 타일 명세의 `seen` 으로 — 메인 PC 창 · 바뀌었을 때만(자동 저장을 흔들지 않게).
+ * CLI 별 기억은 서버가 이 대화의 처음 모델이라고 한 값(`firstKnown`)만 — 이어 간 대화의 값은 그 대화의 마지막 모델이다.
+ */
+function noteSeen(chat: string, v: ChatTileCliDefault, firstKnown: boolean): void {
+  if (isRemote) return;
+  const tg = targets.get(chat);
+  if (!tg) return;
+  if (firstKnown) rememberCliSeen(tg.cli, v);
+  const pane = findPaneAnywhere(tg.paneId);
+  if (pane?.kind !== "chat" || !pane.chat || pane.chat.chatId !== chat) return;
+  const old = cliDefaultOf(pane.chat.seen);
+  const next = mergeSeen(old, v);
+  if (sameSeen(old, next)) return;
+  pane.chat = { ...pane.chat, seen: seenSpecOf(next) };
 }
 
 function markBusy(chat: string): void {
@@ -509,11 +548,15 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     reviewBusy: base.reviewBusy && snap.status !== "running",
     // 옛 서버(칸 없음)는 모른다 — 이 창이 본 값을 둔다
     cliModel: typeof snap.cliModel === "string" && snap.cliModel !== "" ? snap.cliModel : base.cliModel,
+    cliDefault: snap.model === "" ? cliDefaultOf(snap.cliDefault ?? null) : null,
+    defaultKnown: snap.defaultKnown === true,
   };
   checkPreviewEpoch(chat);
   if (snap.status === "running") holdRewind(chat, "[turn-running]");
   if (snap.commands) cacheCommands(snap.cli, tg.cwd, commandsOf(snap.commands));
   if (knowsMode) writePermMode(chat, snap.permMode ?? null);
+  const seen = lives[chat].cliDefault;
+  if (seen) noteSeen(chat, seen, snap.defaultKnown === true);
   if (snap.status === "running" && conv) noteConversation(chat, conv);
   const buf = buffers.get(chat) ?? [];
   buffers.delete(chat);
@@ -723,6 +766,13 @@ function apply(chat: string, e: ChatTileEvent): void {
     l.reviews = [...l.reviews, { key: `rv${++rewindSeq}`, at: Date.now(), code, label: ev.label }].slice(-PARTIALS_MAX);
   }
   if (ev.t === "ready" && typeof ev.model === "string" && ev.model !== "") l.cliModel = ev.model;
+  if (ev.t === "cliDefault") {
+    l.cliDefault = l.pick === "" ? cliDefaultOf(ev) : null;
+    if (typeof ev.defaultKnown === "boolean") l.defaultKnown = ev.defaultKnown;
+    if (l.cliDefault) noteSeen(chat, l.cliDefault, ev.defaultKnown === true);
+  }
+  if (ev.t === "exited") l.cliDefault = null;
+  if (ev.t === "cliDefault" || ev.t === "exited") settingsAsks.delete(chat);
   if (ev.t === "goal") l.goal = goalViewOf(ev.goal);
   if (ev.t === "serviceTiers") l.tiers = tiersOf({ byModel: ev.byModel, thread: ev.thread });
   if (ev.t === "commands") {
@@ -823,6 +873,7 @@ function leave(chat: string, unsubscribe = true): void {
   reviewMarks.delete(chat);
   turnStarts.delete(chat);
   endMcpWait(chat);
+  settingsAsks.delete(chat);
   delete lives[chat];
   if (tg) {
     setChatTileBusy(tg.paneId, false);
@@ -1212,7 +1263,7 @@ function replaceInPlace(
   if (pane?.kind !== "chat" || pane.chat?.chatId !== tg.chat) return false;
   const cwd = (targets.get(tg.chat) ?? tg).cwd;
   drafts.set(chatId, draft);
-  pane.chat = { chatId, ...spec, cwd };
+  pane.chat = { chatId, ...spec, cwd, ...cliSeenSeed(spec.cli) };
   return true;
 }
 
@@ -1311,11 +1362,23 @@ export async function retuneChatTile(tg: ChatTileTarget, p: { model?: string; ef
   try {
     if (p.model !== undefined) {
       const model = p.model;
-      await withEpoch(chat, (epoch) => chatTileSetModel(chat, epoch, model));
+      // Default 의 확인(사건 `cliDefault`)은 답보다 먼저 올 수 있다 — 고른 값을 먼저 비워 둔다(거절이면 되돌린다)
+      const was = lives[chat]?.pick;
+      if (model === "" && lives[chat]) {
+        lives[chat].pick = "";
+        lives[chat].cliDefault = null;
+      }
+      try {
+        await withEpoch(chat, (epoch) => chatTileSetModel(chat, epoch, model));
+      } catch (e) {
+        if (model === "" && lives[chat] && was !== undefined) lives[chat].pick = was;
+        throw e;
+      }
       const l = lives[chat];
       if (l) {
         l.state = { ...l.state, model };
         l.pick = model;
+        if (model !== "") l.cliDefault = null;
       }
     }
     if (p.effort !== undefined) {
@@ -1349,7 +1412,7 @@ export async function retuneChatTile(tg: ChatTileTarget, p: { model?: string; ef
   }
 }
 
-// ── 검토 · 목표 · MCP 상태 ──
+// ── 검토 · 목표 · MCP 상태 · 설정 읽기 ──
 
 /**
  * 사람이 고른 검토(Codex) — 일하는 중이거나 대상이 틀리면 보내지 않고 거짓. 바쁨은 턴이 서면 풀고, 오지 않으면 잠시 뒤 푼다.
@@ -1467,6 +1530,27 @@ export async function askMcpStatus(tg: ChatTileTarget): Promise<boolean> {
       after.mcpAsk = null;
       after.mcpError = errText(e);
     }
+    return false;
+  }
+}
+
+/**
+ * 사람이 연 모델 메뉴의 설정 읽기 한 번 — Claude · 산 프로세스 · 고른 모델이 없을 때만(고른 모델이면 답을 쓰지 않는다) · 묻는 중이면 보내지 않는다.
+ * 답은 사건 `cliDefault` 로 칩의 강도 막대 · 메뉴의 강도 머리를 채운다. 실패 · 모름은 지금 모양 그대로 — 오류 글을 띄우지 않는다.
+ */
+export async function askCliSettings(tg: ChatTileTarget): Promise<boolean> {
+  const chat = tg.chat;
+  const l = lives[chat];
+  if (tg.cli !== "claude" || !l || l.gone || l.pick !== "" || l.state.status === "stopped" || l.state.status === "starting") return false;
+  const at = settingsAsks.get(chat);
+  if (at !== undefined && Date.now() - at < SETTINGS_WAIT_MS) return false;
+  settingsAsks.set(chat, Date.now());
+  try {
+    const asked = await withEpoch(chat, (epoch) => chatTileCliSettings(chat, epoch));
+    if (!asked) settingsAsks.delete(chat);
+    return asked;
+  } catch {
+    settingsAsks.delete(chat);
     return false;
   }
 }

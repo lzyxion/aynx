@@ -1431,7 +1431,7 @@ fn producer_and_core_know_nothing_of_the_side_chat_policy() {
         }
     }
     assert!(include_str!("../server/chat_proc/mod.rs")
-        .contains("| Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } => return,"));
+        .contains("| Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } => return,"));
     assert!(!include_str!("../server/chat_proc/mod.rs").contains("Ev::Review"), "검토 표지는 지금 턴 꼬리에 남는다");
     // 프로듀서의 Codex 는 `approvalPolicy: never` 그대로
     assert!(include_str!("codex.rs").contains("self.approval = \"never\";"));
@@ -1447,6 +1447,7 @@ fn ctile<'a>(mode: Mode<'a>, model: &'a str, effort: Option<&'a str>) -> claude:
         mode,
         session_id: S1,
         model,
+        first_model: None,
         effort,
         mcp_config_file: "C:/d/chat-tile/.run/ct-a-1/mcp.json",
         perm_mode: None,
@@ -1456,7 +1457,7 @@ fn ctile<'a>(mode: Mode<'a>, model: &'a str, effort: Option<&'a str>) -> claude:
 }
 
 fn xtile<'a>(mode: Mode<'a>, mcp: Option<codex::Mcp<'a>>, external: &'a [crate::agent_mcp::McpServer]) -> codex::TileOpts<'a> {
-    codex::TileOpts { exe: "C:/bin/codex.exe", mode, cwd: "C:/src/proj", model: "", effort: None, client_version: "0.1.0", mcp, external, perm_mode: None }
+    codex::TileOpts { exe: "C:/bin/codex.exe", mode, cwd: "C:/src/proj", model: "", first_model: None, first_effort: None, effort: None, client_version: "0.1.0", mcp, external, perm_mode: None }
 }
 
 /// `--permission-mode` 는 사람이 고른 모드가 있을 때만 — 값 단언은 [`claude_tile_argv_permission_mode`].
@@ -1768,7 +1769,7 @@ fn claude_tile_mode_events() {
     // `system/init` — 턴 시작 처리 뒤에 덧붙는다
     let init = |m: &str, model: &str| json!({"type": "system", "subtype": "init", "session_id": S1, "permissionMode": m, "model": model}).to_string();
     let s = a.on_line(&init("plan", "claude-opus-5-5"));
-    assert!(matches!(&s.evs[..], [Ev::TurnStarted { .. }, Ev::UserAccepted { .. }, last] if *last == cli_mode("plan", &BASE3)), "{:?}", s.evs);
+    assert!(matches!(&s.evs[..], [Ev::TurnStarted { .. }, Ev::UserAccepted { .. }, Ev::CliDefault { .. }, last] if *last == cli_mode("plan", &BASE3)), "{:?}", s.evs);
     a.on_line(r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#);
     let s = a.on_line(&init("plan", "claude-opus-5-5"));
     assert_eq!(s.evs.len(), 2, "같은 모드 — 턴 시작만: {:?}", s.evs);
@@ -2086,7 +2087,8 @@ fn codex_tile_ready(perm: Option<&str>, collab: Value, thread_extra: Value) -> (
     let (mut evs, mut stdin) = (Vec::new(), Vec::new());
     for l in feed {
         let s = a.on_line(&l);
-        evs.extend(s.evs);
+        // CLI 기본은 `codex_tile_cli_default_is_the_thread_value` 가 본다
+        evs.extend(s.evs.into_iter().filter(|e| !matches!(e, Ev::CliDefault { .. })));
         stdin.extend(s.stdin);
     }
     (a, evs, stdin)
@@ -2461,9 +2463,9 @@ fn commands_of(evs: &[Ev]) -> Vec<&Ev> {
     evs.iter().filter(|e| matches!(e, Ev::Commands { .. })).collect()
 }
 
-/// 압축 · 사용량 시험에서 모드 · 목록 · MCP 상태 사건은 걸러 본다.
+/// 압축 · 사용량 시험에서 모드 · 목록 · MCP 상태 · CLI 기본 사건은 걸러 본다.
 fn no_chrome(evs: Vec<Ev>) -> Vec<Ev> {
-    evs.into_iter().filter(|e| !matches!(e, Ev::CliMode { .. } | Ev::Commands { .. } | Ev::McpStatus { .. })).collect()
+    evs.into_iter().filter(|e| !matches!(e, Ev::CliMode { .. } | Ev::Commands { .. } | Ev::McpStatus { .. } | Ev::CliDefault { .. })).collect()
 }
 
 fn ok_end() -> Ev {
@@ -3794,7 +3796,7 @@ fn codex_tile_service_tiers_and_turn_field() {
     assert!(j(&x.encode_user("hi", &[], None).unwrap().stdin[0])["params"].get("serviceTierForTurn").is_none());
 }
 
-/// 사이드 채팅 · 프로듀서는 그대로 — 네 메서드는 `unsupported` · 새 줄을 먹여도 새 사건 넷이 없고 지금 처리(`QUIET` · 도구 줄 · 모르는 알림)와 같다.
+/// 사이드 채팅 · 프로듀서는 그대로 — 다섯 메서드는 `unsupported` · 새 줄을 먹여도 새 사건 넷이 없고 지금 처리(`QUIET` · 도구 줄 · 모르는 알림)와 같다.
 #[test]
 fn side_chat_adapters_ignore_stage7() {
     let mut c = Claude::new(&copts(Mode::Fresh, S1));
@@ -3807,13 +3809,16 @@ fn side_chat_adapters_ignore_stage7() {
         assert_eq!(a.encode_goal(&GoalAction::Pause).err(), Some("unsupported"));
         assert_eq!(a.encode_set_tier(Some("priority")), Err("unsupported"));
         assert_eq!(a.encode_mcp_status().err(), Some("unsupported"));
+        assert_eq!(a.encode_cli_settings().err(), Some("unsupported"));
+        assert_eq!(a.encode_model_default("gpt-x").err(), Some("unsupported"));
     }
     let new_kind = |e: &Ev| matches!(e, Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::Review { .. } | Ev::ServiceTiers { .. });
     // 사이드 채팅 Claude — init 의 MCP 칸 · 합성 줄 · mcp_status 답 꼴을 먹여도 새 사건 없음
     c.handshake();
     c.on_line(&claude_init(Some("default"), false));
-    let s = feed(&mut c, [fix_line(CLAUDE_MCP, 2), fix_line(CLAUDE_MCP, 5), fix_line(CLAUDE_MCP, 0).replace("\"RID\"", "\"r99\"")]);
-    assert!(!s.evs.iter().any(new_kind) && s.stdin.is_empty(), "{:?}", s.evs);
+    let s = feed(&mut c, [fix_line(CLAUDE_MCP, 2), fix_line(CLAUDE_MCP, 5), fix_line(CLAUDE_MCP, 0).replace("\"RID\"", "\"r99\""), fix_line(CLAUDE_SETTINGS, 0).replace("\"RID\"", "\"r98\"")]);
+    assert!(!s.evs.iter().any(|e| new_kind(e) || matches!(e, Ev::CliDefault { .. })) && s.stdin.is_empty(), "{:?}", s.evs);
+    no_secret(&s.evs);
     // 사이드 채팅 Codex — 시작 알림 · 지움은 QUIET · 바뀜은 모르는 알림 · 검토 항목은 도구 줄 그대로
     let before = x.dropped();
     let s = feed(&mut x, [fix7(23), fix7(25), fix7(20)]);
@@ -3834,8 +3839,264 @@ fn side_chat_adapters_ignore_stage7() {
         ("server/producer/mod.rs", include_str!("../server/producer/mod.rs")),
         ("side_chat/guard.rs", include_str!("guard.rs")),
     ] {
-        for m in ["encode_review", "encode_goal", "encode_set_tier", "encode_mcp_status", "review/start", "thread/goal", "mcpServerStatus", "serviceTierForTurn", "with_tier"] {
+        for m in ["encode_review", "encode_goal", "encode_set_tier", "encode_mcp_status", "encode_cli_settings", "encode_model_default", "get_settings", "review/start", "thread/goal", "mcpServerStatus", "serviceTierForTurn", "with_tier"] {
             assert!(!src.contains(m), "{name}: {m}");
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 채팅 타일 — CLI 기본 모델 · 강도
+// ---------------------------------------------------------------------------
+
+/// 실측 0.172.0(뼈대만) — 고르지 않은 스레드의 값이 사용자 config 의 기본이다(`model/list` 의 `isDefault` · `defaultReasoningEffort` 와 다르다) ·
+/// 다른 모델을 고른 턴 뒤의 `thread/settings/updated`.
+const CODEX_CLI_DEFAULT: &str = include_str!("fixtures/codex-0.172.0-cli-default.jsonl");
+/// 실측 2.1.332(뼈대만) — 고르지 않은 턴의 `system/init` · `set_model{haiku}` 답 · 그 뒤 `system/init`.
+const CLAUDE_CLI_DEFAULT: &str = include_str!("fixtures/claude-2.1.332-cli-default.jsonl");
+
+fn codex_default_feed(model: &str) -> (Codex, Vec<Ev>) {
+    let mut o = xtile(Mode::Fresh, None, &[]);
+    o.model = model;
+    let mut a = Codex::tile(&o);
+    a.handshake();
+    let fx: Vec<&str> = lines(CODEX_CLI_DEFAULT).collect();
+    let feed = [lines(CODEX_HANDSHAKE).next().unwrap().to_string(), fx[0].to_string(), collab_ok().to_string(), fx[1].to_string()];
+    let mut evs = Vec::new();
+    for l in feed {
+        evs.extend(a.on_line(&l).evs);
+    }
+    (a, evs)
+}
+
+#[test]
+fn codex_tile_cli_default_is_the_thread_value() {
+    let (mut a, evs) = codex_default_feed("");
+    let told: Vec<&Ev> = evs.iter().filter(|e| matches!(e, Ev::CliDefault { .. })).collect();
+    assert_eq!(told, [&Ev::CliDefault { model: "gpt-6.2-astra".into(), effort: Some("high".into()) }], "{evs:?}");
+    assert!(matches!(&evs[0], Ev::Ready { model: Some(m), .. } if m == "gpt-6.2-astra"));
+    // 고른 뒤의 알림 줄 · 바꾸기는 기본을 다시 내지 않는다
+    let after = a.on_line(lines(CODEX_CLI_DEFAULT).nth(2).unwrap());
+    assert!(!after.evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
+    assert!(!a.encode_set_model("gpt-6.1-terra").unwrap().evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
+    // 고른 모델로 뜬 타일 · 사이드 채팅은 내지 않는다
+    let (_, picked) = codex_default_feed("gpt-6.1-terra");
+    assert!(!picked.iter().any(|e| matches!(e, Ev::CliDefault { .. })), "{picked:?}");
+    let mut side = Codex::new(&xopts(Mode::Fresh, &[]));
+    side.handshake();
+    let s = feed(&mut side, fix_lines(CODEX_HANDSHAKE));
+    assert!(!s.evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })), "{:?}", s.evs);
+}
+
+#[test]
+fn claude_tile_cli_default_from_init_until_picked() {
+    let fx: Vec<String> = lines(CLAUDE_CLI_DEFAULT).map(|l| l.replace("11111111-2222-4333-8444-000000000008", S1)).collect();
+    let (mut a, ready) = claude_tile_ready(Some("default"), false);
+    assert!(!ready.evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })), "initialize 의 default 줄은 사용자 설정을 따르지 않는다");
+    let s = a.on_line(&fx[0]);
+    assert_eq!(
+        s.evs.iter().filter(|e| matches!(e, Ev::CliDefault { .. })).collect::<Vec<_>>(),
+        [&Ev::CliDefault { model: "claude-fable-5-2".into(), effort: None }],
+        "강도는 이 통로로 오지 않는다"
+    );
+    a.on_line(r#"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok"}"#);
+    assert!(!a.on_line(&fx[0]).evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })), "같은 값은 되풀이하지 않는다");
+    a.on_line(r#"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok"}"#);
+    // 고르는 중(답 전) · 고른 뒤의 `init` 은 고른 모델이다
+    let sm = a.encode_set_model("haiku").unwrap();
+    let id = j(&sm.stdin[0])["request_id"].as_str().unwrap().to_string();
+    assert!(!a.on_line(&fx[2]).evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
+    a.on_line(r#"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok"}"#);
+    assert!(matches!(&a.on_line(&fx[1].replace("RID", &id)).evs[0], Ev::ModelChanged { model } if model == "claude-haiku-5-5"));
+    assert!(!a.on_line(&fx[2]).evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
+    // 고른 모델로 뜬 타일 · 사이드 채팅은 내지 않는다
+    let mut p = Claude::tile(&ctile(Mode::Fresh, "opus", None));
+    p.handshake();
+    p.on_line(&claude_init(Some("default"), false));
+    assert!(!p.on_line(&fx[0]).evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
+    let mut side = Claude::new(&copts(Mode::Fresh, S1));
+    side.handshake();
+    side.on_line(&claude_init(None, false));
+    assert!(!side.on_line(&fx[0]).evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
+}
+
+const CLAUDE_SETTINGS: &str = include_str!("fixtures/claude-2.1.332-settings.jsonl");
+
+/// 모델 메뉴의 설정 읽기(`get_settings`) — 답의 `applied` 에서 모델 · 강도 낱말 둘만 · `effective` · `sources` · 오류 글은 사건 · 셈 어디에도 없다.
+/// 고른 모델(고르는 중 포함)이면 내지 않고, 고른 강도(바꾸는 중 포함)면 강도를 싣지 않는다 · 옛 CLI 의 거절은 조용히 모름.
+#[test]
+fn claude_tile_settings_read_takes_two_words() {
+    let mut cold = Claude::tile(&ctile(Mode::Fresh, "", None));
+    assert_eq!(cold.encode_cli_settings().err(), Some("not-ready"));
+    let mut side = Claude::new(&copts(Mode::Fresh, S1));
+    side.handshake();
+    side.on_line(&claude_init(None, false));
+    assert_eq!(side.encode_cli_settings().err(), Some("unsupported"));
+
+    let answer = |a: &mut Claude, n: usize| {
+        let s = a.encode_cli_settings().unwrap();
+        assert!(s.evs.is_empty());
+        let req = j(&s.stdin[0]);
+        assert_eq!((&req["type"], &req["request"]), (&json!("control_request"), &json!({"subtype": "get_settings"})));
+        let s = a.on_line(&fix_line(CLAUDE_SETTINGS, n).replace("\"RID\"", &req["request_id"].to_string()));
+        assert!(s.stdin.is_empty());
+        no_secret(&s.evs);
+        s.evs
+    };
+    let told = |model: &str, effort: Option<&str>| vec![Ev::CliDefault { model: model.into(), effort: effort.map(str::to_string) }];
+
+    let (mut a, _) = claude_tile_ready(Some("default"), false);
+    let before = a.dropped();
+    assert_eq!(answer(&mut a, 0), told("claude-fable-5-2", Some("high")));
+    // 같은 모델의 다음 `init` 은 강도를 지우지 않는다
+    let init = fix_line(CLAUDE_CLI_DEFAULT, 0).replace("11111111-2222-4333-8444-000000000008", S1);
+    assert!(!a.on_line(&init).evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
+    a.on_line(r#"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok"}"#);
+    assert_eq!(answer(&mut a, 1), vec![], "옛 CLI 의 거절 — 알림 없이 모름");
+    assert_eq!(answer(&mut a, 2), vec![], "낱말이 아니면 버린다");
+    assert_eq!(answer(&mut a, 3), told("claude-fable-5-2", None));
+    assert_eq!(a.dropped(), before, "답은 셈에도 들지 않는다");
+
+    // 고른 강도 — 띄울 때 고름 · 바꾸는 중 · 답이 온 Default 되돌리기
+    let mut e = Claude::tile(&ctile(Mode::Fresh, "", Some("low")));
+    e.handshake();
+    e.on_line(&claude_init(Some("default"), false));
+    assert_eq!(answer(&mut e, 0), told("claude-fable-5-2", None));
+    let back = e.encode_set_effort(None).unwrap();
+    let id = j(&back.stdin[0])["request_id"].as_str().unwrap().to_string();
+    assert_eq!(answer(&mut e, 0), told("claude-fable-5-2", None), "바꾸는 중");
+    e.on_line(&json!({"type": "control_response", "response": {"subtype": "success", "request_id": id}}).to_string());
+    assert_eq!(answer(&mut e, 0), told("claude-fable-5-2", Some("high")));
+
+    // 고른 모델 — 띄울 때 고름 · 고르는 중
+    let mut p = Claude::tile(&ctile(Mode::Fresh, "opus", None));
+    p.handshake();
+    p.on_line(&claude_init(Some("default"), false));
+    assert_eq!(answer(&mut p, 0), vec![]);
+    let (mut q, _) = claude_tile_ready(Some("default"), false);
+    q.encode_set_model("haiku").unwrap();
+    assert_eq!(answer(&mut q, 0), vec![], "고르는 중");
+}
+
+// ---------------------------------------------------------------------------
+// 채팅 타일 — Default = 이 대화가 처음 쓰던 모델로 되돌리기
+// ---------------------------------------------------------------------------
+
+fn cli_defaults(evs: &[Ev]) -> Vec<Ev> {
+    evs.iter().filter(|e| matches!(e, Ev::CliDefault { .. })).cloned().collect()
+}
+
+/// Claude — `set_model{<처음 모델 id>}`(실측: `default` 는 다른 모델로 간다) · 답이 오면 고르지 않은 상태 + `CliDefault`(그 뒤 `init` 규칙도 고르지 않은 것) ·
+/// 답 전 · 실패는 내지 않는다 · 사이드 채팅은 `[unsupported]` · 띄울 때는 고르지 않았을 때만 `--model <처음 모델>`.
+#[test]
+fn claude_tile_default_back_by_name() {
+    let fx: Vec<String> = lines(CLAUDE_CLI_DEFAULT).map(|l| l.replace("11111111-2222-4333-8444-000000000008", S1)).collect();
+    let result = r#"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok"}"#;
+    let (mut a, _) = claude_tile_ready(Some("default"), false);
+    assert_eq!(cli_defaults(&a.on_line(&fx[0]).evs), [Ev::CliDefault { model: "claude-fable-5-2".into(), effort: None }]);
+    a.on_line(result);
+    let sm = a.encode_set_model("haiku").unwrap();
+    let id = j(&sm.stdin[0])["request_id"].as_str().unwrap().to_string();
+    a.on_line(&fx[1].replace("RID", &id));
+    assert!(cli_defaults(&a.on_line(&fx[2]).evs).is_empty());
+    a.on_line(result);
+    assert_eq!(a.encode_model_default("a b").err(), Some("bad-model"));
+    let back = a.encode_model_default("claude-fable-5-2").unwrap();
+    assert!(back.evs.is_empty(), "답 전에는 내지 않는다");
+    let req = j(&back.stdin[0]);
+    assert_eq!(req["request"], json!({"subtype": "set_model", "model": "claude-fable-5-2"}));
+    let id = req["request_id"].as_str().unwrap();
+    let ok = json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": {"model": "claude-fable-5-2"}}});
+    let s = a.on_line(&ok.to_string());
+    assert!(!s.evs.iter().any(|e| matches!(e, Ev::ModelChanged { .. })), "고른 모델이 아니다: {:?}", s.evs);
+    assert_eq!(cli_defaults(&s.evs), [Ev::CliDefault { model: "claude-fable-5-2".into(), effort: None }]);
+    assert!(cli_defaults(&a.on_line(&fx[0]).evs).is_empty(), "같은 값은 되풀이하지 않는다");
+    a.on_line(result);
+    assert_eq!(cli_defaults(&a.on_line(&fx[2]).evs), [Ev::CliDefault { model: "claude-haiku-5-5".into(), effort: None }], "고르지 않은 상태의 init");
+    a.on_line(result);
+    let back = a.encode_model_default("claude-fable-5-2").unwrap();
+    let id = j(&back.stdin[0])["request_id"].as_str().unwrap().to_string();
+    let bad = json!({"type": "control_response", "response": {"subtype": "error", "request_id": id, "error": "no"}});
+    assert!(matches!(&a.on_line(&bad.to_string()).evs[..], [Ev::Notice { code: "set-model-failed", .. }]));
+    let mut side = Claude::new(&copts(Mode::Fresh, S1));
+    assert_eq!(side.encode_model_default("claude-fable-5-2").err(), Some("unsupported"));
+    // 띄우기 — 고르지 않았으면 처음 모델 · 고른 값이 먼저 · 낱말이 아니면 거절
+    let model_arg = |model: &str, first: Option<&str>| {
+        let mut o = ctile(Mode::Resume { conv: S1 }, model, None);
+        o.first_model = first;
+        claude::tile_argv(&o).map(|a| a.iter().position(|x| x == "--model").map(|i| a[i + 1].clone()))
+    };
+    assert_eq!(model_arg("", Some("claude-fable-5-2")), Ok(Some("claude-fable-5-2".into())));
+    assert_eq!(model_arg("haiku", Some("claude-fable-5-2")), Ok(Some("haiku".into())));
+    assert_eq!(model_arg("", None), Ok(None));
+    assert_eq!(model_arg("", Some("a b")), Err("bad-model"));
+    let mut o = ctile(Mode::Resume { conv: S1 }, "", None);
+    o.first_model = Some("claude-fable-5-2");
+    let mut r = Claude::tile(&o);
+    r.handshake();
+    r.on_line(&claude_init(Some("default"), false));
+    assert_eq!(cli_defaults(&r.on_line(&fx[0]).evs), [Ev::CliDefault { model: "claude-fable-5-2".into(), effort: None }], "어댑터는 고르지 않은 것으로");
+}
+
+/// Codex — 고른 모델이 아직 턴에 안 실렸으면 곧바로 확인 · 실렸으면 다음 턴부터 처음 모델을 이름으로(`null` 은 마지막 모델을 잇는다 — 실측) ·
+/// `thread/settings/updated` 가 그 모델을 알린 뒤에만 `CliDefault` · 되돌려도 강도는 그대로 · 강도 Default 는 처음 강도를 이름으로 ·
+/// 이어 간 대화는 서버가 넘긴 처음 값을 `thread/resume` · 턴 · `CliDefault` 에 쓴다.
+#[test]
+fn codex_tile_default_back_by_name() {
+    const TH: &str = "01a2227e-0000-7000-8000-000000000008";
+    let settings = |m: &str, e: &str| json!({"method": "thread/settings/updated", "params": {"threadId": TH, "threadSettings": {"model": m, "effort": e}}}).to_string();
+    let turn = |a: &mut Codex| j(&a.encode_user("x", &[], Some("c")).unwrap().stdin[0])["params"].clone();
+    let astra = |e: &str| Ev::CliDefault { model: "gpt-6.2-astra".into(), effort: Some(e.into()) };
+    let (mut a, _) = codex_default_feed("");
+    assert!(turn(&mut a)["model"].is_null(), "모르면 null");
+    a.encode_set_model("gpt-6.1-terra").unwrap();
+    assert_eq!(cli_defaults(&a.encode_model_default("gpt-6.2-astra").unwrap().evs), [astra("high")], "CLI 는 그대로 처음 모델");
+    assert_eq!(turn(&mut a)["model"], "gpt-6.2-astra");
+    a.encode_set_model("gpt-6.1-terra").unwrap();
+    assert_eq!(turn(&mut a)["model"], "gpt-6.1-terra");
+    assert!(cli_defaults(&a.on_line(&settings("gpt-6.1-terra", "high")).evs).is_empty());
+    let back = a.encode_model_default("gpt-6.2-astra").unwrap();
+    assert!(back.evs.is_empty() && back.stdin.is_empty(), "확인 전 · stdin 은 다음 턴에");
+    let p = turn(&mut a);
+    assert_eq!((&p["model"], p.get("effort")), (&json!("gpt-6.2-astra"), None), "강도는 건드리지 않는다");
+    assert!(cli_defaults(&a.on_line(&settings("gpt-6.1-terra", "high")).evs).is_empty(), "다른 모델이면 아직");
+    assert_eq!(cli_defaults(&a.on_line(&settings("gpt-6.2-astra", "high")).evs), [astra("high")]);
+    assert!(cli_defaults(&a.on_line(&settings("gpt-6.2-astra", "high")).evs).is_empty(), "한 번만");
+    assert_eq!(turn(&mut a)["model"], "gpt-6.2-astra", "그 뒤에도 이름으로");
+    // 되돌리는 중에 다시 고르면 그 확인은 버린다
+    a.encode_set_model("gpt-6.1-terra").unwrap();
+    turn(&mut a);
+    a.on_line(&settings("gpt-6.1-terra", "high"));
+    a.encode_model_default("gpt-6.2-astra").unwrap();
+    a.encode_set_model("gpt-6.1-sol").unwrap();
+    assert!(cli_defaults(&a.on_line(&settings("gpt-6.2-astra", "high")).evs).is_empty());
+    // 강도 — 고른 뒤 Default 는 스레드가 처음 알린 강도를 이름으로(실측: `null` 은 고른 강도를 잇는다)
+    a.encode_set_effort(Some("low")).unwrap();
+    assert_eq!(turn(&mut a)["effort"], "low");
+    a.encode_set_effort(None).unwrap();
+    assert_eq!(turn(&mut a)["effort"], "high");
+    assert_eq!(a.encode_model_default("a b").err(), Some("bad-model"));
+    let mut side = Codex::new(&xopts(Mode::Fresh, &[]));
+    assert_eq!(side.encode_model_default("gpt-6.2-astra").err(), Some("unsupported"));
+
+    // 이어 간 대화 — 마지막 값(terra · low)으로 떠도 처음 값을 이름으로 · 고르지 않은 칩에는 처음 강도
+    let mut o = xtile(Mode::Resume { conv: TH }, None, &[]);
+    o.first_model = Some("gpt-6.2-astra");
+    o.first_effort = Some("high");
+    let mut r = Codex::tile(&o);
+    r.handshake();
+    let fx: Vec<&str> = lines(CODEX_CLI_DEFAULT).collect();
+    let init = r.on_line(lines(CODEX_HANDSHAKE).next().unwrap());
+    let resume = init.stdin.iter().map(|l| j(l)).find(|v| v["method"] == "thread/resume").unwrap();
+    assert_eq!(resume["params"]["model"], "gpt-6.2-astra");
+    let mut evs = Vec::new();
+    for l in [fx[0].to_string(), collab_ok().to_string(), fx[1].replace("\"reasoningEffort\":\"high\"", "\"reasoningEffort\":\"low\"")] {
+        evs.extend(r.on_line(&l).evs);
+    }
+    assert_eq!(cli_defaults(&evs), [astra("high")], "{evs:?}");
+    let p = turn(&mut r);
+    assert_eq!((&p["model"], &p["effort"]), (&json!("gpt-6.2-astra"), &json!("high")));
+    let mut bad = xtile(Mode::Fresh, None, &[]);
+    bad.first_effort = Some("a b");
+    assert_eq!(codex::tile_argv(&bad).err(), Some("bad-model"));
 }

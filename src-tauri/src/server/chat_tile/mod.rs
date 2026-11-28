@@ -3,12 +3,14 @@
 //!
 //! - 열쇠는 `ct-` 로 시작한다 — 사이드 채팅 · 프로듀서 표는 이 id 를 `[wrong-chat-kind]` 로 거절한다.
 //! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기(같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]).
-//!   `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 목표 멈춤 · 지우기는 띄우지 않는다.
-//! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태)에서만
+//!   `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
+//! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태 · 설정 읽기)에서만
 //!   짓는다. 서버가 권한 요청에 대신 답하는 길 · MCP → stdin 길은 없다(→ docs/invariants.md 전문 4).
 //! - **목표는 사람이 정한다** — 서버는 스스로 목표를 정하거나 · 이어 하거나 · 멈추거나 · 지우지 않는다(Aynx 밖에서 선 목표도 사람 단추만). [중지]만 `active`
 //!   Codex 목표의 멈춤을 함께 보낸다(끊기만으로는 CLI 가 곧 다음 턴을 연다). 목표 글 · 지침 · 브랜치 · sha · MCP 이름은 로그에 남기지 않는다.
 //! - MCP 상태는 어댑터의 허용 목록 줄만 받아 두고, 스냅숏이 `aynx`(Aynx 세션 서버) · `picked`(Aynx 가 실은 외부 서버) 표를 얹는다.
+//!   모델 메뉴의 설정 읽기(Claude)는 어댑터가 실효 모델 · 강도 낱말만 `cliDefault` 로 낸다 — 답의 나머지는 이 표에 오지 않는다.
+//! - Default 는 "이 대화가 처음 쓰던 모델로 되돌리기" 다 — 처음 모델([`State::first`] · 메모리뿐)을 모르면 거절한다(`[default-unknown]` · 창은 `defaultKnown` 으로 잠근다).
 //! - 압축 op 는 **띄우지 않는다**(프로세스가 없으면 `[not-started]`) · 턴 중이면 `[turn-running]` — Codex 는 턴 중의 압축으로 돌던 턴을 끊는다.
 //! - 되감기는 미리 보기 → 실행 두 걸음 — 실행은 같은 세대 · 기준점 · 범위의 `can:true` 미리 보기 뒤에만 받고(`[preview-first]`) 띄우지 않는다.
 //!   두 CLI 모두 턴 중 · 권한 대기 중에도 되감으므로 `[turn-running]` 이 유일한 방어다. Claude 기준점 · 마지막 사람 말은 서버가 기록 파일에서 읽는다(프런트 글자가 아니다).
@@ -116,6 +118,7 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "chat_tile_goal"
             | "chat_tile_set_tier"
             | "chat_tile_mcp_status"
+            | "chat_tile_cli_settings"
             | "chat_tile_close"
             | "chat_tile_subscribe"
             | "chat_tile_unsubscribe"
@@ -190,6 +193,8 @@ pub(super) struct State {
     mcp_status: Option<McpSeen>,
     /// 사람이 연 읽기의 답을 기다린다 — 답이 오거나 [`MCP_WAIT`] 가 지나면 다음 읽기를 받는다.
     mcp_asked: Option<Instant>,
+    /// 모델 메뉴의 설정 읽기가 답을 기다린다 — `cliDefault` 가 오거나 [`SETTINGS_WAIT`] 가 지나면 다음 읽기를 받는다(모르는 답은 사건이 없다).
+    settings_asked: Option<Instant>,
     goal: Option<GoalView>,
     /// 사람이 `set` 으로 정한 목표 글 — 다시 띄운 CLI 가 알린 같은 목표를 밖의 것으로 보이지 않게(CLI 는 출처를 알리지 않는다).
     goal_ours: Option<String>,
@@ -198,6 +203,13 @@ pub(super) struct State {
     tiers: Option<TiersSeen>,
     /// CLI 가 마지막 `Ready` 에 알린 모델 — 사람이 고른 것이 없을 때 속도 등급 표의 열쇠다(다시 붙은 창이 칩을 잃지 않게).
     cli_model: Option<String>,
+    /// 모델을 고르지 않고 뜬 CLI 가 알린 `(모델, 강도)` — 칩에 흐리게 보일 지금 값. 사람이 모델을 고르거나 프로세스가 끝나면 지운다(그 뒤의 기본은 모른다).
+    cli_default: Option<(String, Option<String>)>,
+    /// 이 대화가 처음 쓰던 `(모델, 강도)` — Default 가 이름으로 되돌릴 값. 새 대화로 뜬 세대의 `CliDefault` 에서만 배우고([`State::first_learn`])
+    /// 고르기 · 프로세스 끝에도 지우지 않는다. 메모리뿐 — 명세 · 파일에 없다(타일을 다시 열면 모른다).
+    pub(super) first: Option<(String, Option<String>)>,
+    /// 지금 세대가 이어 갈 대화 없이 떴다 — 이어 간 대화의 `CliDefault` 는 그 대화의 마지막 모델이라 배우지 않는다.
+    first_learn: bool,
     core: Core,
 }
 
@@ -216,6 +228,8 @@ struct TiersSeen {
 
 /// 실측 한 번에 약 7.5초 — 쪽을 나눠 읽는 시한.
 const MCP_WAIT: Duration = Duration::from_secs(15);
+/// 설정 읽기 — 답이 오지 않을 때 다음 읽기를 받는 시한(MCP 상태와 같다).
+const SETTINGS_WAIT: Duration = Duration::from_secs(15);
 
 /// 순수 — 스냅숏의 MCP 줄. 어댑터의 허용 목록 칸에 표 둘만 얹는다.
 fn mcp_rows_view(rows: &[McpRow], aynx: &str, picked: &[String]) -> Vec<Value> {
@@ -351,13 +365,14 @@ fn emit(chat: &ChatTile, st: &State, proc: ProcId, seq: u64, ev: &Ev) {
     hub::emit(EVENT, body);
 }
 
-/// 창에 내는 사건 — MCP 줄에는 스냅숏과 같은 표 둘을 얹는다(어댑터는 그 둘을 모른다).
+/// 창에 내는 사건 — MCP 줄에는 스냅숏과 같은 표 둘을, CLI 기본에는 처음 모델을 아는지를 얹는다(어댑터는 그것들을 모른다).
 fn ev_wire(st: &State, ev: &Ev) -> Value {
     match ev {
         Ev::McpStatus { servers, source } => json!({
             "t": "mcpStatus", "source": source,
             "servers": mcp_rows_view(servers, crate::instance::mcp_name(crate::instance::DEV), &st.mcp),
         }),
+        Ev::CliDefault { model, effort } => json!({ "t": "cliDefault", "model": model, "effort": effort, "defaultKnown": st.first.is_some() }),
         _ => json!(ev),
     }
 }
@@ -490,6 +505,16 @@ impl chat_proc::Host for ChatTile {
                 st.goal = goal.clone();
             }
             Ev::ServiceTiers { by_model, thread } => st.tiers = Some(TiersSeen { by_model: by_model.clone(), thread: thread.clone() }),
+            // 고른 모델이 있으면(이 프로세스가 뜬 뒤 고른 것 포함) 받지 않는다
+            Ev::CliDefault { model, effort } => {
+                st.settings_asked = None;
+                if st.model.is_empty() {
+                    st.cli_default = Some((model.clone(), effort.clone()));
+                    if st.first_learn {
+                        learn_first(&mut st.first, model, effort.as_deref());
+                    }
+                }
+            }
             Ev::Rewind { phase: RewindPhase::Done, scope, .. } if *scope != "files" => {
                 // 창들이 `rewindGen` 을 보고 곧바로 기록을 다시 읽는다 — 표지가 적힌 뒤에 낸다(CLI 에는 아무것도 보내지 않는다)
                 if let Some((path, from)) = st.rewinding.as_mut().and_then(|r| r.watch.take()) {
@@ -505,6 +530,7 @@ impl chat_proc::Host for ChatTile {
             Ev::Exited { .. } => {
                 st.rewinding = None;
                 st.rewind_ok = None;
+                st.cli_default = None;
                 self.cv.notify_all();
             }
             _ => {}
@@ -529,6 +555,15 @@ impl chat_proc::Host for ChatTile {
 /// 순수 — 압축 경계 앞 기준점의 대화 거절이면 `before_compact`. 같은 프로세스는 그 기준점을 받으므로 미리 막지 않고 거절만 바꿔 읽는다.
 fn failure_word(before_compact: bool, scope: &str, error: &str) -> Option<&'static str> {
     (before_compact && scope != "files" && matches!(error, "stale_target" | "target_not_found")).then_some("before_compact")
+}
+
+/// 순수 — 처음 값은 덮지 않는다. 같은 모델의 강도만 늦게 채운다(Claude 의 강도는 설정 읽기의 답에만 있다).
+fn learn_first(first: &mut Option<(String, Option<String>)>, model: &str, effort: Option<&str>) {
+    match first {
+        None => *first = Some((model.to_string(), effort.map(str::to_string))),
+        Some((m, e @ None)) if m == model => *e = effort.map(str::to_string),
+        Some(_) => {}
+    }
 }
 
 /// 되감기 답(미리 보기 · 끝 · 실패)의 장부 반영.
@@ -583,11 +618,13 @@ fn spawn(chat: &Arc<ChatTile>, st: &mut State) -> Result<(), WireError> {
     log::line(format!("chat tile {} — started {} (process {proc}, pid {pid})", chat.id, cli_name(st.cli)));
     st.conv_seen = None;
     st.sent.clear();
+    st.first_learn = st.conversation.is_none();
     // 다른 세대의 미리 보기는 쓰지 않는다
     st.rewinding = None;
     st.rewind_ok = None;
     // 새 프로세스는 아직 MCP 상태를 알리지 않았다
     st.mcp_asked = None;
+    st.settings_asked = None;
     if let Some(m) = st.mcp_status.as_mut() {
         m.stale = true;
     }
@@ -773,6 +810,7 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
         "chat_tile_goal" => op_goal(body(b)?),
         "chat_tile_set_tier" => op_set_tier(body(b)?),
         "chat_tile_mcp_status" => op_mcp_status(body(b)?),
+        "chat_tile_cli_settings" => op_cli_settings(body(b)?),
         "chat_tile_close" => {
             let c: ChatBody = body(b)?;
             id_check(&c.chat)?;
@@ -822,6 +860,8 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         "tier": st.tier,
         "tiers": st.tiers.as_ref().map(|t| json!({ "byModel": t.by_model, "thread": t.thread })),
         "cliModel": st.cli_model,
+        "cliDefault": st.cli_default.as_ref().map(|(model, effort)| json!({ "model": model, "effort": effort })),
+        "defaultKnown": st.first.is_some(),
     })
 }
 
@@ -1002,11 +1042,15 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             rewind_gen: 0,
                             mcp_status: None,
                             mcp_asked: None,
+                            settings_asked: None,
                             goal: None,
                             goal_ours: None,
                             tier: None,
                             tiers: None,
                             cli_model: None,
+                            cli_default: None,
+                            first: None,
+                            first_learn: false,
                             core: Core::new(),
                         }),
                         cv: Condvar::new(),
@@ -1042,6 +1086,10 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
             }
             match plan {
                 Some(Plan { conversation: Some(c), cwd }) => {
+                    // 다른 대화를 이 항목에 세운다 — 그 대화의 처음 모델은 모른다
+                    if st.conversation.as_ref() != Some(&c) {
+                        st.first = None;
+                    }
                     st.conversation = Some(c);
                     st.cwd = cwd;
                 }
@@ -1127,17 +1175,38 @@ fn op_interrupt(b: EpochBody) -> Result<Value, WireError> {
     Ok(json!(sent))
 }
 
-/// 프로세스가 없으면 다음 띄우기가 쓴다.
+/// 프로세스가 없으면 다음 띄우기가 쓴다. 빈 값(Default)은 프로세스도 이어 갈 대화도 없으면 값만 비우고, 그 밖에는 **이 대화가 처음 쓰던 모델**
+/// ([`State::first`])을 이름으로 다시 지정한다 — 두 CLI 모두 대화 중 기본으로 돌아가는 길이 없고, 같은 대화로 다시 띄워도 마지막 모델로 뜬다(실측).
+/// 프로세스가 없으면 다음 띄우기가 그 모델을 싣는다. 처음 모델을 모르면 `[default-unknown]` · 일하는 중이면 `[turn-running]`.
 fn op_set_model(b: ModelBody) -> Result<Value, WireError> {
-    if !word_ok(&b.model) {
+    if !model_ok(&b.model) {
         return Err(fail("bad-model", "invalid model"));
     }
     let chat = find(&b.chat)?;
     let mut st = lock(&chat.st);
     check_epoch(&st, b.epoch)?;
-    st.model = b.model.clone();
-    let Some(a) = st.core.adapter() else { return Ok(json!(false)) };
-    let step = a.encode_set_model(&b.model).map_err(|w| fail(w, "the model was not changed"))?;
+    let back = b.model.is_empty() && (st.core.has_proc() || st.conversation.is_some());
+    if back && st.model.is_empty() {
+        return Ok(json!(false));
+    }
+    let first = match &st.first {
+        Some((m, _)) if back => Some(m.clone()),
+        None if back => return Err(fail("default-unknown", "the model this conversation started with is unknown")),
+        _ => None,
+    };
+    if back && (st.core.status() == Status::Running || st.core.has_pending()) {
+        return Err(fail("turn-running", "a turn is running — change the model after it ends"));
+    }
+    let step = match (st.core.adapter(), first.as_deref()) {
+        (None, _) => None,
+        (Some(a), Some(m)) => Some(a.encode_model_default(m)),
+        (Some(a), None) => Some(a.encode_set_model(&b.model)),
+    }
+    .transpose()
+    .map_err(|w| fail(w, "the model was not changed"))?;
+    st.model = b.model;
+    st.cli_default = None;
+    let Some(step) = step else { return Ok(json!(false)) };
     chat_proc::apply(&*chat, &mut st, step);
     Ok(json!(true))
 }
@@ -1510,6 +1579,29 @@ fn op_mcp_status(b: EpochBody) -> Result<Value, WireError> {
         Err(w) => return Err(fail(w, "the MCP status was not read")),
     };
     st.mcp_asked = Some(Instant::now());
+    chat_proc::apply(&*chat, &mut st, step);
+    Ok(json!(true))
+}
+
+/// **사람이 연 모델 메뉴의 설정 읽기**(Claude) — 이 함수가 `encode_cli_settings` 를 부르는 유일한 곳이다. 띄우지 않는다 · 턴 중에도 받는다(대화를 바꾸지 않는 읽기).
+/// 답은 사건 `cliDefault`(실효 모델 · 강도 낱말)로만 오고, 모르면 아무것도 오지 않는다. Codex 는 스레드 값을 이미 알려 보낼 것이 없다(`false`). 로그 없음.
+fn op_cli_settings(b: EpochBody) -> Result<Value, WireError> {
+    let chat = find(&b.chat)?;
+    let mut st = lock(&chat.st);
+    check_epoch(&st, b.epoch)?;
+    if st.cli != Cli::Claude || !st.core.has_proc() {
+        return Ok(json!(false));
+    }
+    if st.settings_asked.is_some_and(|at| at.elapsed() < SETTINGS_WAIT) {
+        return Err(fail("cli-settings-busy", "the CLI settings are still being read"));
+    }
+    let Some(a) = st.core.adapter() else { return Ok(json!(false)) };
+    let step = match a.encode_cli_settings() {
+        Ok(step) => step,
+        Err("unsupported") => return Ok(json!(false)),
+        Err(w) => return Err(fail(w, "the CLI settings were not read")),
+    };
+    st.settings_asked = Some(Instant::now());
     chat_proc::apply(&*chat, &mut st, step);
     Ok(json!(true))
 }

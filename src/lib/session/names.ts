@@ -59,9 +59,10 @@ export function paneName(pane: PaneSpec, tr: Tr): string {
     return name ? tr("pane.name.run.named", { name }) : tr("pane.name.run");
   }
   if (pane.kind === "producer") return tr("pane.name.producer");
+  // 터미널 모양 AI 타일(`localPaneIdentity`)과 같은 이름 — 모양은 아이콘 · 몸이 말한다
   if (pane.kind === "chat") {
     const cli = pane.chat?.cli ?? "";
-    return tr("pane.name.chatTile", { agent: aiDisplayName(cli) ?? cli });
+    return aiDisplayName(cli) ?? cli;
   }
   if (pane.kind === "query") return pane.query?.name?.trim() || pane.query?.connId || tr("pane.name.query");
   if (pane.kind === "ssh") return pane.alias?.trim() || tr("pane.name.ssh");

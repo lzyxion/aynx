@@ -133,6 +133,10 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
         Some(c) => Mode::Resume { conv: c },
         None => Mode::Fresh,
     };
+    // 이어 가는 대화는 마지막 모델로 뜬다 — 고르지 않았으면 그 대화의 처음 값을 이름으로 싣는다(새 대화에는 싣지 않는다)
+    let first = st.first.as_ref().filter(|_| st.conversation.is_some());
+    let first_model = first.map(|f| f.0.as_str());
+    let first_effort = first.and_then(|f| f.1.as_deref());
     // 토큰 값은 이 프로세스의 실행 재료에만 싣는다. 실패한 띄우기는 부르는 쪽(`spawn`)이 거둔다
     let mcp = chat_mcp(id, st.cli, proc);
     let ext = external_mcp(st.cli, &st.cwd, &mut notices);
@@ -156,6 +160,7 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 mode,
                 session_id: &fresh,
                 model: &st.model,
+                first_model,
                 effort: st.effort.as_deref(),
                 mcp_config_file: &mcp_file,
                 perm_mode: st.perm_mode.as_deref(),
@@ -173,6 +178,8 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 mode,
                 cwd: &cwd_s,
                 model: &st.model,
+                first_model,
+                first_effort,
                 effort: st.effort.as_deref(),
                 client_version: env!("CARGO_PKG_VERSION"),
                 mcp: mcp.as_ref().map(|m| codex::Mcp { name: m.name, url: &m.url, token_env: crate::tile_env::MCP_TOKEN_ENV, tools: &[] }),

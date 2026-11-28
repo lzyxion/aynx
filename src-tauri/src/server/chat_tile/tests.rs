@@ -59,7 +59,7 @@ fn sources_under(dir: &str) -> Vec<(String, String)> {
 }
 
 /// 띄우기는 공용 코어의 `chat_proc::start` 하나이고, 그것을 부르는 곳은 [`super::spawn`] 하나, 그것은 [`super::start_ready`] 에서만 · 그것은 op
-/// `chat_tile_send` · 되감기 **미리 보기** 갈래 · 검토 · 목표 **정하기 · 이어 하기** 갈래에서만 부른다(되감기 실행 · 속도 · MCP 상태 · 목표 멈춤 · 지우기는 띄우지 않는다).
+/// `chat_tile_send` · 되감기 **미리 보기** 갈래 · 검토 · 목표 **정하기 · 이어 하기** 갈래에서만 부른다(되감기 실행 · 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다).
 #[test]
 fn chat_tile_spawns_only_from_the_send_op() {
     let src = src();
@@ -75,7 +75,7 @@ fn chat_tile_spawns_only_from_the_send_op() {
     assert_eq!(goal.matches("start_ready(").count(), 1);
     assert!(goal.contains("let starts = matches!(action, GoalAction::Set { .. } | GoalAction::Resume);"));
     assert!(goal.contains("} else if starts {\n        start_ready(&chat, st)?\n    } else {\n        return Err(fail(\"not-started\""), "정하기 · 이어 하기 갈래 안");
-    for f in ["fn op_set_tier(", "fn op_mcp_status(", "fn op_interrupt(", "fn goal_action<"] {
+    for f in ["fn op_set_tier(", "fn op_mcp_status(", "fn op_cli_settings(", "fn op_interrupt(", "fn goal_action<"] {
         assert!(!body_of(&src, f).contains("spawn(") && !body_of(&src, f).contains("start_ready("), "{f}");
     }
     let rewind = body_of(&src, "fn op_rewind(");
@@ -125,6 +125,7 @@ fn chat_tile_stdin_only_human() {
     assert!(body_of(&src, "fn op_decide(").contains(".encode_tile_answer(&b.request_id, answer)"));
     for (enc, f) in [
         (".encode_set_model(", "fn op_set_model("),
+        (".encode_model_default(", "fn op_set_model("),
         (".encode_set_effort(", "fn op_set_effort("),
         (".encode_interrupt(", "fn op_interrupt("),
         (".encode_set_perm_mode(", "fn op_set_perm_mode("),
@@ -135,6 +136,7 @@ fn chat_tile_stdin_only_human() {
         (".encode_review(", "fn op_review("),
         (".encode_set_tier(", "fn op_set_tier("),
         (".encode_mcp_status(", "fn op_mcp_status("),
+        (".encode_cli_settings(", "fn op_cli_settings("),
     ] {
         assert_eq!(src.matches(enc).count(), 1, "{enc}");
         assert!(body_of(&src, f).contains(enc), "{f}");
@@ -159,7 +161,7 @@ fn chat_tile_stdin_only_human() {
     assert!(send.find(".encode_tile_skills(").unwrap() < send.find(".encode_user(").unwrap());
     assert!(body_of(&src, "fn op_compact(").contains(".encode_compact(instructions.as_deref())"));
     assert!(body_of(&src, "fn op_rewind(").contains(".encode_rewind(&b.anchor, scope, b.dry_run, last_seen.as_deref())"));
-    assert_eq!(src.matches("chat_proc::apply(").count(), 12, "사람의 op 열하나 + [중지] 의 목표 멈춤");
+    assert_eq!(src.matches("chat_proc::apply(").count(), 13, "사람의 op 열둘 + [중지] 의 목표 멈춤");
     for f in [
         "fn op_send(",
         "fn op_interrupt(",
@@ -172,6 +174,7 @@ fn chat_tile_stdin_only_human() {
         "fn op_review(",
         "fn op_goal(",
         "fn op_mcp_status(",
+        "fn op_cli_settings(",
     ] {
         assert_eq!(body_of(&src, f).matches("chat_proc::apply(&*chat, &mut st, step)").count(), 1, "{f}");
     }
@@ -489,6 +492,16 @@ fn chat_tile_open_checks_cwd_and_setting() {
     let snap = handle("chat_tile_attach", json!({ "chat": a }), 0).unwrap();
     assert_eq!((snap["model"].as_str(), snap["effort"].as_str()), (Some("sonnet"), Some("high")));
     assert!(reason(handle("chat_tile_set_effort", json!({ "chat": a, "epoch": 0, "effort": "x y" }), 0)).contains("[bad-effort]"));
+    // Default(빈 값) — 띄운 적 없는 새 대화는 값만 비운다 · 처음 모델을 모르는 지난 대화는 `[default-unknown]`(고른 값 그대로)
+    assert_eq!(handle("chat_tile_set_model", json!({ "chat": a, "epoch": 0, "model": "" }), 0).unwrap(), json!(false));
+    assert_eq!(handle("chat_tile_set_effort", json!({ "chat": a, "epoch": 0, "effort": null }), 0).unwrap(), json!(false));
+    let snap = handle("chat_tile_attach", json!({ "chat": a }), 0).unwrap();
+    assert_eq!((&snap["model"], &snap["effort"], &snap["defaultKnown"]), (&json!(""), &Value::Null, &json!(false)));
+    assert_eq!(handle("chat_tile_set_model", json!({ "chat": r, "epoch": 0, "model": "" }), 0).unwrap(), json!(false), "이미 Default");
+    assert_eq!(handle("chat_tile_set_model", json!({ "chat": r, "epoch": 0, "model": "sonnet" }), 0).unwrap(), json!(false));
+    assert!(reason(handle("chat_tile_set_model", json!({ "chat": r, "epoch": 0, "model": "" }), 0)).contains("[default-unknown]"));
+    assert_eq!(attach(&r)["model"], "sonnet");
+    assert!(reason(handle("chat_tile_set_model", json!({ "chat": a, "epoch": 0, "model": "x y" }), 0)).contains("[bad-model]"));
     // 사이드 채팅 표는 채팅 타일 id 를 받지 않는다
     let side = super::super::side_chat::handle(
         "side_chat_open",
@@ -950,6 +963,20 @@ mod live {
         assert_eq!(a.ok(Grade::Write, "chat_tile_set_model", json!({ "chat": chat, "epoch": e1, "model": "sonnet" })).await, true);
         assert_eq!(a.ok(Grade::Write, "chat_tile_set_effort", json!({ "chat": chat, "epoch": e1, "effort": "high" })).await, true);
         assert_eq!(a.ok(Grade::Write, "chat_tile_set_effort", json!({ "chat": chat, "epoch": e1, "effort": null })).await, true);
+        // Default = 이 대화가 처음 쓰던 모델(첫 `system/init` 이 알린 것)을 이름으로 — 고른 값은 비운다 · 다시 누르면 보낼 것이 없다
+        assert_eq!(a.ok(Grade::Write, "chat_tile_set_model", json!({ "chat": chat, "epoch": e1, "model": "" })).await, true);
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!((&snap["model"], &snap["defaultKnown"]), (&json!(""), &json!(true)));
+        assert_eq!(a.ok(Grade::Write, "chat_tile_set_model", json!({ "chat": chat, "epoch": e1, "model": "" })).await, false);
+        let models = || -> Vec<Value> {
+            let log = std::fs::read_to_string(&stdin_log).unwrap_or_default();
+            log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["request"]["subtype"] == "set_model").map(|v| v["request"]["model"].clone()).collect()
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while models().len() < 2 && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(models(), [json!("sonnet"), json!("claude-haiku-5-5")]);
         a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "long one", "clientId": "c3" })).await;
         a.until(&chat, |e| t(e) == "turnStarted").await;
         assert_eq!(a.ok(Grade::Write, "chat_tile_interrupt", json!({ "chat": chat, "epoch": e1 })).await, true);
@@ -1570,6 +1597,10 @@ mod live {
         assert_eq!(lists, 1, "기다리는 동안의 둘째는 보내지 않았다");
         assert_eq!(a.ok(Grade::Write, "chat_tile_mcp_status", ep(e1)).await, true, "답 뒤에는 다시");
         a.until(&chat, |e| t(e) == "mcpStatus" && e["source"] == "list").await;
+        // 설정 읽기 — Codex 는 스레드 값을 이미 알렸다 · 보내지 않는다
+        let before = sent().len();
+        assert_eq!(a.ok(Grade::Write, "chat_tile_cli_settings", ep(e1)).await, false);
+        assert_eq!(sent().len(), before);
 
         // ── 목표 — 정하기 → CLI 가 사람 글 없이 턴을 연다 · 턴 중 정하기 · 검토는 거절 · [중지] = 끊기 + 멈춤 ──
         let set = json!({ "chat": chat, "epoch": e1, "action": "set", "objective": "OBJ-S7 all tests pass", "tokenBudget": 500000 });
@@ -1634,7 +1665,89 @@ mod live {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Codex Default — 처음 모델(스레드가 처음 알린 것)을 기억 · 고른 모델이 아직 턴에 안 실렸으면 곧바로 확인 · 실렸으면 다음 턴에 이름으로 싣고
+    /// `thread/settings/updated` 를 본 뒤에만 `cliDefault` · 턴 중 `[turn-running]` · 프로세스가 끝나도 기억 · 그 뒤의 Default 는 다음 띄우기의
+    /// `thread/resume` 에 이름으로 · 되돌려도 강도는 그대로.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn chat_tile_codex_default_back() {
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("codexdef");
+        let tile = root.join("tile");
+        std::fs::create_dir_all(&tile).unwrap();
+        let stdin_log = root.join("stdin.txt");
+        fake_tile(&root, "codex", vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned())]);
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        super::super::close_all();
+        let chat = new_id(710);
+        let mut open = open_body(&chat, &tile, json!("main"));
+        open["cli"] = json!("codex");
+        assert_eq!(a.ok(Grade::Write, "chat_tile_open", open).await["defaultKnown"], false);
+        a.ok(Grade::Write, "chat_tile_subscribe", json!({ "chat": chat, "window": "main" })).await;
+        let model = |e: u64, m: &str| json!({ "chat": chat, "epoch": e, "model": m });
+        let send = |e: u64, text: &str, id: &str| json!({ "chat": chat, "epoch": e, "text": text, "clientId": id });
+        let turns = || stdin_lines(&stdin_log).into_iter().filter(|v| v["method"] == "turn/start").map(|v| v["params"].clone()).collect::<Vec<_>>();
+
+        let e1 = a.ok(Grade::Write, "chat_tile_send", send(0, "hi", "c1")).await["epoch"].as_u64().unwrap();
+        let evs = a.until(&chat, |e| t(e) == "turnEnded").await;
+        let told = evs.iter().find(|e| t(&e["ev"]) == "cliDefault").unwrap();
+        assert_eq!(told["ev"], json!({ "t": "cliDefault", "model": "gpt-x", "effort": "low", "defaultKnown": true }));
+        // 고른 모델이 아직 턴에 실리지 않았다 — CLI 는 그대로 처음 모델이라 곧바로 확인
+        assert_eq!(a.ok(Grade::Write, "chat_tile_set_model", model(e1, "gpt-plain")).await, true);
+        assert_eq!(a.ok(Grade::Write, "chat_tile_set_model", model(e1, "")).await, true);
+        let evs = a.until(&chat, |e| t(e) == "cliDefault").await;
+        assert_eq!(evs.last().unwrap()["ev"]["model"], "gpt-x");
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!((&snap["model"], &snap["cliDefault"]["model"]), (&json!(""), &json!("gpt-x")));
+        // 실린 뒤 — 다음 턴에 이름으로 · 확인(`thread/settings/updated`) 전에는 모른다
+        a.ok(Grade::Write, "chat_tile_set_model", model(e1, "gpt-plain")).await;
+        a.ok(Grade::Write, "chat_tile_send", send(e1, "hi", "c2")).await;
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        assert_eq!(turns()[1]["model"], "gpt-plain");
+        assert_eq!(a.ok(Grade::Write, "chat_tile_set_model", model(e1, "")).await, true);
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!((&snap["model"], &snap["cliDefault"]), (&json!(""), &Value::Null), "확인 전");
+        a.ok(Grade::Write, "chat_tile_send", send(e1, "hi", "c3")).await;
+        let evs = a.until(&chat, |e| t(e) == "turnEnded").await;
+        assert_eq!((&turns()[2]["model"], turns()[2].get("effort")), (&json!("gpt-x"), None), "이름으로 · 강도는 건드리지 않는다");
+        let k = kinds(&evs);
+        assert!(k.iter().position(|x| x == "cliDefault") < k.iter().position(|x| x == "turnStarted"), "{k:?}");
+        assert_eq!(a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await["cliDefault"], json!({ "model": "gpt-x", "effort": "low" }));
+        // 턴 중 — 고르기는 받고 Default 는 거절
+        a.ok(Grade::Write, "chat_tile_send", send(e1, "hold", "c4")).await;
+        a.until(&chat, |e| t(e) == "turnStarted").await;
+        a.ok(Grade::Write, "chat_tile_set_model", model(e1, "gpt-plain")).await;
+        assert!(a.err(Grade::Write, "chat_tile_set_model", model(e1, "")).await.contains("[turn-running]"));
+        a.ok(Grade::Write, "chat_tile_interrupt", json!({ "chat": chat, "epoch": e1 })).await;
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        // 프로세스 끝 — 처음 모델은 남는다 · Default 는 값만 비우고 다음 띄우기가 이름으로 싣는다
+        a.ok(Grade::Write, "chat_tile_send", send(e1, "die", "c5")).await;
+        a.until(&chat, |e| t(e) == "exited").await;
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!((&snap["model"], &snap["defaultKnown"], &snap["cliDefault"]), (&json!("gpt-plain"), &json!(true), &Value::Null));
+        assert_eq!(a.ok(Grade::Write, "chat_tile_set_model", model(e1, "")).await, false, "띄우지 않는다");
+        assert_eq!(a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await["model"], "");
+        let before = stdin_lines(&stdin_log).len();
+        let e2 = a.ok(Grade::Write, "chat_tile_send", send(e1, "hi", "c6")).await["epoch"].as_u64().unwrap();
+        assert!(e2 > e1);
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        let resume = stdin_lines(&stdin_log).into_iter().skip(before).find(|v| v["method"] == "thread/resume").unwrap();
+        assert_eq!(resume["params"]["model"], "gpt-x");
+        assert_eq!(turns().last().unwrap()["model"], "gpt-x");
+
+        assert_eq!(a.ok(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await, true);
+        a.until(&chat, |e| t(e) == "exited").await;
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        super::super::set_fake_for_test(None);
+        super::super::set_enabled_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Claude — 사람이 연 MCP 상태 읽기(`mcp_status`) · 답의 `config` 에 든 머리글 · 명령 · 인자 · URL · 오류 글은 사건 · 스냅숏 · 로그에 없다 ·
+    /// 모델 메뉴의 설정 읽기(`get_settings`)도 답의 `effective` · `sources` 는 사건 · 스냅숏 · 로그에 없다 ·
     /// 턴의 `system/init` 줄도 받아 둔다 · 검토 · 목표 op 는 `[unsupported]`(`/code-review` · `/goal` 은 글로 간다).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn chat_tile_claude_mcp_status() {
@@ -1668,6 +1781,20 @@ mod live {
         no_secret(&chat, &evs, &snap);
         let req = stdin_lines(&stdin_log).into_iter().filter(|v| v["request"]["subtype"] == "mcp_status").count();
         assert_eq!(req, 1);
+        // 모델 메뉴의 설정 읽기 — 기다리는 동안 둘째는 거절 · 답은 실효 모델 · 강도 낱말만 · 답 뒤에는 다시
+        let settings = json!({ "chat": chat, "epoch": e1 });
+        assert_eq!(a.ok(Grade::Write, "chat_tile_cli_settings", settings.clone()).await, true);
+        assert!(a.err(Grade::Write, "chat_tile_cli_settings", settings.clone()).await.contains("[cli-settings-busy]"));
+        let evs = a.until(&chat, |e| t(e) == "cliDefault").await;
+        assert_eq!(evs.last().unwrap()["ev"], json!({ "t": "cliDefault", "model": "claude-fable-5-2", "effort": "high", "defaultKnown": true }));
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["cliDefault"], json!({ "model": "claude-fable-5-2", "effort": "high" }));
+        no_secret(&chat, &evs, &snap);
+        let asked = || stdin_lines(&stdin_log).into_iter().filter(|v| v["request"]["subtype"] == "get_settings").count();
+        assert_eq!(asked(), 1, "기다리는 동안의 둘째는 보내지 않았다");
+        assert_eq!(a.ok(Grade::Write, "chat_tile_cli_settings", settings.clone()).await, true, "답 뒤에는 다시");
+        a.until(&chat, |e| t(e) == "cliDefault").await;
+        assert_eq!(asked(), 2);
         for (op, body) in [
             ("chat_tile_review", json!({ "chat": chat, "epoch": e1, "target": { "type": "uncommittedChanges" } })),
             ("chat_tile_goal", json!({ "chat": chat, "epoch": e1, "action": "set", "objective": "x", "tokenBudget": 500000 })),
@@ -2285,6 +2412,29 @@ fn chat_tile_mcp_status_rules() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 설정 읽기 — 프로세스가 없으면 `false`(띄우지 않는다) · Codex 는 보낼 것이 없어 `false` · 옛 세대는 `[stale-chat]`.
+#[test]
+fn chat_tile_cli_settings_rules() {
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("cliset");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    super::note_argv_for_test(&[]);
+    for (n, cli) in [(431, "claude"), (432, "codex")] {
+        let a = new_id(n);
+        open_cli(&a, cli, &cwd, Value::Null).unwrap();
+        assert_eq!(handle("chat_tile_cli_settings", json!({ "chat": a, "epoch": 0 }), 0).unwrap(), json!(false), "{cli}");
+        assert!(reason(handle("chat_tile_cli_settings", json!({ "chat": a, "epoch": 4 }), 0)).contains("[stale-chat]"), "{cli}");
+        handle("chat_tile_close", json!({ "chat": a }), 0).unwrap();
+    }
+    assert!(super::argv_for_test().is_empty(), "띄우지 않는다");
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// 사건 셋(`mcpStatus` · `goal` · `serviceTiers`)은 스냅숏 칸으로만 남고 지금 턴 꼬리에 없다 · 검토 표지는 꼬리에 남는다 · 다시 띄운 CLI 가 알린
 /// 사람의 목표는 밖의 것으로 보이지 않는다 · 지워지면 칸도 비고 사람의 목표 표도 잊는다.
 #[test]
@@ -2368,6 +2518,135 @@ fn chat_tile_snapshot_carries_stage7() {
     super::set_fake_for_test(None);
     super::set_enabled_for_test(None);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// CLI 기본(`cliDefault`)은 고른 모델이 없을 때 CLI 가 알린 값만 — 꼬리에 없다 · 사람이 모델을 고르면 지우고 그 뒤 알림은 받지 않는다 ·
+/// 프로세스가 끝나면 지운다(다음 CLI 가 다시 알린다).
+#[test]
+fn chat_tile_cli_default_only_unpicked() {
+    use super::super::chat_proc;
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("clidef");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    let told = |m: &str, e: Option<&str>| Ev::CliDefault { model: m.into(), effort: e.map(str::to_string) };
+    let a = new_id(450);
+    assert_eq!(open_cli(&a, "codex", &cwd, Value::Null).unwrap()["cliDefault"], Value::Null, "CLI 를 띄우기 전");
+    let chat = super::find(&a).unwrap();
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, Ev::TurnStarted { turn: Some("t".into()) });
+        chat_proc::push(&*chat, &mut st, told("gpt-6.2-astra", Some("high")));
+    }
+    let snap = attach(&a);
+    assert_eq!(snap["cliDefault"], json!({ "model": "gpt-6.2-astra", "effort": "high" }));
+    assert!(!snap["liveTurn"].to_string().contains("cliDefault"), "꼬리에 없다");
+    assert_eq!(handle("chat_tile_set_model", json!({ "chat": a, "epoch": 0, "model": "gpt-6.1-terra" }), 0).unwrap(), json!(false));
+    assert_eq!(attach(&a)["cliDefault"], Value::Null, "고르면 지운다");
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, told("gpt-6.1-terra", Some("high")));
+    }
+    assert_eq!(attach(&a)["cliDefault"], Value::Null, "고른 모델이 있는 동안의 알림은 기본이 아니다");
+    handle("chat_tile_close", json!({ "chat": a }), 0).unwrap();
+
+    let b = new_id(451);
+    open_cli(&b, "claude", &cwd, Value::Null).unwrap();
+    let chat = super::find(&b).unwrap();
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, told("claude-fable-5-2", None));
+    }
+    assert_eq!(attach(&b)["cliDefault"], json!({ "model": "claude-fable-5-2", "effort": null }));
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, Ev::Exited { code: Some(0), reason: "exit" });
+    }
+    assert_eq!(attach(&b)["cliDefault"], Value::Null, "프로세스가 끝나면 모른다");
+    handle("chat_tile_close", json!({ "chat": b }), 0).unwrap();
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 처음 모델 — 새 대화로 뜬 세대의 첫 `CliDefault` 만 배운다(고른 동안 · 이어 간 대화의 알림은 아니다) · 같은 모델의 강도는 늦게 채운다 ·
+/// 고르기 · 되감기 · 프로세스 끝에도 남는다 · 사건 · 스냅숏에는 `defaultKnown` 참/거짓만 · 다음 띄우기는 이어 갈 대화에만 그 이름을 싣는다.
+#[test]
+fn chat_tile_first_model_memory() {
+    use super::super::chat_proc;
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("firstm");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    super::note_argv_for_test(&[]);
+    let told = |m: &str, e: Option<&str>| Ev::CliDefault { model: m.into(), effort: e.map(str::to_string) };
+    let conv = "11111111-2222-4333-8444-0000000000a1";
+    let a = new_id(460);
+    open_cli(&a, "claude", &cwd, Value::Null).unwrap();
+    let chat = super::find(&a).unwrap();
+    {
+        let mut st = super::lock(&chat.st);
+        // 이어 간 대화의 알림 — 그 대화의 마지막 모델이다
+        chat_proc::push(&*chat, &mut st, told("claude-haiku-5-5", None));
+        assert_eq!(st.first, None);
+        // 새 대화로 뜬 세대
+        st.first_learn = true;
+        st.model = "sonnet".into();
+        chat_proc::push(&*chat, &mut st, told("claude-sonnet-5-5", None));
+        assert_eq!(st.first, None, "고른 동안의 알림은 기본이 아니다");
+        st.model.clear();
+        chat_proc::push(&*chat, &mut st, told("claude-fable-5-2", None));
+        let wire = super::ev_wire(&st, &told("claude-fable-5-2", None));
+        assert_eq!(wire, json!({ "t": "cliDefault", "model": "claude-fable-5-2", "effort": null, "defaultKnown": true }));
+        chat_proc::push(&*chat, &mut st, told("claude-fable-5-2", Some("high")));
+        chat_proc::push(&*chat, &mut st, told("claude-haiku-5-5", Some("low")));
+        assert_eq!(st.first, Some(("claude-fable-5-2".into(), Some("high".into()))), "처음 값은 덮지 않는다 · 강도만 늦게");
+        st.conversation = Some(conv.into());
+        st.model = "haiku".into();
+        chat_proc::push(&*chat, &mut st, Ev::Exited { code: Some(0), reason: "exit" });
+    }
+    let snap = attach(&a);
+    assert_eq!((&snap["defaultKnown"], &snap["cliDefault"], &snap["model"]), (&json!(true), &Value::Null, &json!("haiku")), "프로세스가 끝나도");
+    assert!(!snap.to_string().contains("claude-fable-5-2"), "처음 모델 이름은 스냅숏에 없다(참/거짓만)");
+    // 다음 띄우기 — 고르지 않았으면 이어 갈 대화에 그 이름을 싣는다(고른 값이 있으면 고른 값)
+    let argv = |chat: &std::sync::Arc<super::ChatTile>| {
+        let st = super::lock(&chat.st);
+        let proc = super::super::chat_proc::ProcId::next();
+        let l = super::launch::prepare(&chat.id, &st, proc).unwrap();
+        drop(l);
+        crate::chat_token::revoke(&chat.id, proc);
+        let argv = super::argv_for_test();
+        argv.iter().position(|x| x == "--model").map(|i| argv[i + 1].clone())
+    };
+    assert_eq!(argv(&chat).as_deref(), Some("haiku"));
+    assert_eq!(handle("chat_tile_set_model", json!({ "chat": a, "epoch": 0, "model": "" }), 0).unwrap(), json!(false));
+    assert_eq!(attach(&a)["model"], "");
+    assert_eq!(argv(&chat).as_deref(), Some("claude-fable-5-2"));
+    super::lock(&chat.st).conversation = None;
+    assert_eq!(argv(&chat), None, "새 대화에는 싣지 않는다");
+    handle("chat_tile_close", json!({ "chat": a }), 0).unwrap();
+    // 새 항목(`/clear` · CLI 바꾸기 = 새 id)은 모른다
+    let b = new_id(461);
+    assert_eq!(open_cli(&b, "claude", &cwd, Value::Null).unwrap()["defaultKnown"], false);
+    handle("chat_tile_close", json!({ "chat": b }), 0).unwrap();
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 처음 값을 덮지 않는다 — 같은 모델의 빈 강도만 채운다.
+#[test]
+fn chat_tile_learn_first_keeps_the_first() {
+    let mut f = None;
+    super::learn_first(&mut f, "gpt-x", None);
+    super::learn_first(&mut f, "gpt-x", Some("low"));
+    super::learn_first(&mut f, "gpt-x", Some("high"));
+    super::learn_first(&mut f, "gpt-y", Some("max"));
+    assert_eq!(f, Some(("gpt-x".to_string(), Some("low".to_string()))));
 }
 
 // ---------------------------------------------------------------------------
@@ -2653,6 +2932,7 @@ fn fake_codex() -> i32 {
     let th = FAKE_THREAD;
     let aynx = crate::instance::mcp_name(crate::instance::DEV);
     let (mut n, mut held, mut objective, mut budget) = (0u32, None::<String>, String::new(), Value::Null);
+    let mut cur = ("gpt-x".to_string(), "low".to_string());
     let turn_end = |t: &str, status: &str| fake_out(&json!({ "method": "turn/completed", "params": { "threadId": th, "turn": { "id": t, "status": status, "error": null } } }));
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -2668,7 +2948,10 @@ fn fake_codex() -> i32 {
                 { "id": "gpt-plain", "hidden": false, "supportedReasoningEfforts": [], "serviceTiers": [] }] })),
             "collaborationMode/list" | "skills/list" => ok(json!({ "data": [] })),
             m @ ("thread/start" | "thread/resume") => {
-                ok(json!({ "thread": { "id": th, "cliVersion": "0.172.0" }, "model": "gpt-x", "reasoningEffort": "low", "serviceTier": "default" }));
+                if let Some(m) = p["model"].as_str() {
+                    cur.0 = m.to_string();
+                }
+                ok(json!({ "thread": { "id": th, "cliVersion": "0.172.0" }, "model": cur.0, "reasoningEffort": cur.1, "serviceTier": "default" }));
                 if m == "thread/start" {
                     fake_out(&json!({ "method": "mcpServer/startupStatus/updated",
                         "params": { "threadId": th, "name": aynx, "status": "ready", "error": "SECRET-S7-startup", "failureReason": null } }));
@@ -2678,6 +2961,12 @@ fn fake_codex() -> i32 {
                 n += 1;
                 let t = format!("u{n}");
                 ok(json!({ "turn": { "id": t } }));
+                // 실측 — 턴에 실은 모델 · 강도가 지금 값과 다르면 `turn/started` 앞에 알린다(`null` 은 그대로)
+                let now = (p["model"].as_str().unwrap_or(&cur.0).to_string(), p["effort"].as_str().unwrap_or(&cur.1).to_string());
+                if now != cur {
+                    cur = now;
+                    fake_out(&json!({ "method": "thread/settings/updated", "params": { "threadId": th, "threadSettings": { "model": cur.0, "effort": cur.1 } } }));
+                }
                 fake_out(&json!({ "method": "turn/started", "params": { "turn": { "id": t } } }));
                 fake_out(&json!({ "method": "item/started", "params": { "item": { "type": "userMessage", "id": format!("m{n}"), "clientId": p["clientUserMessageId"] } } }));
                 match p["input"][0]["text"].as_str() {
@@ -2741,13 +3030,15 @@ fn fake_codex() -> i32 {
     0
 }
 
-/// 가짜 Claude — 초기화 답 · 사람 글마다 MCP 칸이 든 `system/init` 과 한 턴 · `mcp_status` 답은 실측 꼴(`config` 에 머리글 · 명령 · 인자 · URL 값).
+/// 가짜 Claude — 초기화 답 · 사람 글마다 MCP 칸이 든 `system/init` 과 한 턴 · `mcp_status` 답은 실측 꼴(`config` 에 머리글 · 명령 · 인자 · URL 값) ·
+/// `get_settings` 답은 0.8초 뒤 실측 꼴(`effective` · `sources` 에 환경 · 훅 값).
 fn fake_claude() -> i32 {
     use std::io::BufRead;
     let init = include_str!("../../side_chat/fixtures/claude-2.1.309.jsonl").lines().next().unwrap_or("").to_string();
     let mcp = include_str!("../../side_chat/fixtures/claude-2.1.332-mcp.jsonl").lines().next().unwrap_or("").replace("SECRET-", "SECRET-S7-");
     let aynx = crate::instance::mcp_name(crate::instance::DEV);
     let mcp = mcp.replace("\"aynx-sessions\"", &format!("\"{aynx}\""));
+    let settings = include_str!("../../side_chat/fixtures/claude-2.1.332-settings.jsonl").lines().next().unwrap_or("").replace("SECRET-", "SECRET-S7-");
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         fake_log(&line);
@@ -2756,6 +3047,10 @@ fn fake_claude() -> i32 {
         match (v["type"].as_str(), v["request"]["subtype"].as_str()) {
             (Some("control_request"), Some("initialize")) => fake_out(&serde_json::from_str(&init.replace("\"request_id\":\"r1\"", &format!("\"request_id\":\"{id}\""))).unwrap()),
             (Some("control_request"), Some("mcp_status")) => fake_out(&serde_json::from_str(&mcp.replace("\"RID\"", &format!("\"{id}\""))).unwrap()),
+            (Some("control_request"), Some("get_settings")) => {
+                std::thread::sleep(std::time::Duration::from_millis(800));
+                fake_out(&serde_json::from_str(&settings.replace("\"RID\"", &format!("\"{id}\""))).unwrap());
+            }
             (Some("user"), _) => {
                 fake_out(&json!({ "type": "system", "subtype": "init", "session_id": "11111111-2222-4333-8444-0000000000f2", "model": "claude-haiku-5-5",
                     "permissionMode": "default", "tools": ["mcp__blender__a"],

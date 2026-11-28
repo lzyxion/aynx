@@ -279,6 +279,7 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
     case "mcpStatus":
     case "goal":
     case "serviceTiers":
+    case "cliDefault":
       return s;
     case "review": {
       if (ev.phase === "started") return push(s, { kind: "notice", code: "reviewing", detail: ev.label });

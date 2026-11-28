@@ -10,6 +10,7 @@
     nameOf,
     touch = false,
     noDefault = false,
+    defaultEffort = null,
     onpick,
   }: {
     /** 낮은 것부터 · "Default" 는 빼고 */
@@ -19,6 +20,8 @@
     nameOf: (effort: string) => string;
     touch?: boolean;
     noDefault?: boolean;
+    /** Default 가 실제로 뜻하는 단계(CLI 가 알린 값 — 채팅 타일) · Default 일 때 그 단계까지 흐리게 채우고 이름을 덧붙인다 */
+    defaultEffort?: string | null;
     onpick: (effort: string) => void;
   } = $props();
 
@@ -26,6 +29,9 @@
   const stops = $derived(noDefault ? [...levels] : ["", ...levels]);
   const at = $derived(noDefault ? stops.indexOf(value) : Math.max(0, stops.indexOf(value)));
   const ring = $derived(!noDefault);
+  const hintAt = $derived(ring && defaultEffort ? stops.indexOf(defaultEffort) : -1);
+  const ghostTo = $derived(at === 0 ? hintAt : -1);
+  const defaultTitle = $derived(hintAt > 0 && defaultEffort ? `${nameOf("")} · ${nameOf(defaultEffort)}` : nameOf(""));
   const labelId = `effort-${Math.random().toString(36).slice(2, 8)}`;
 
   let group = $state<HTMLElement | null>(null);
@@ -58,7 +64,9 @@
 <div class="eg" class:touch data-chat-effort-gauge>
   <div class="head">
     <span class="title" id={labelId}>{t("app.chatDock.effort.menu")}</span>
-    <span class="now" data-chat-effort-now>{nameOf(value)}</span>
+    <span class="now" data-chat-effort-now
+      >{nameOf(value)}{#if ghostTo > 0 && defaultEffort}{" "}<span class="now-hint" data-chat-effort-default>{nameOf(defaultEffort)}</span>{/if}</span
+    >
   </div>
   <div
     class="track"
@@ -79,8 +87,8 @@
         class:def={ring && i === 0}
         class:on
         aria-checked={on}
-        aria-label={nameOf(lv)}
-        title={nameOf(lv)}
+        aria-label={ring && i === 0 ? defaultTitle : nameOf(lv)}
+        title={ring && i === 0 ? defaultTitle : nameOf(lv)}
         tabindex={on || (at < 0 && i === 0) ? 0 : -1}
         data-chat-effort={lv}
         bind:this={buttons[i]}
@@ -92,7 +100,7 @@
           {#if ring && i === 0}
             <span class="ring" class:on></span>
           {:else}
-            <span class="seg" class:filled={at >= i} class:on data-shape={shape(i)}></span>
+            <span class="seg" class:filled={at >= i} class:ghost={i <= ghostTo} class:on data-shape={shape(i)}></span>
           {/if}
         </span>
         <span class="tick" aria-hidden="true">{nameOf(lv)}</span>
@@ -126,6 +134,12 @@
     font-size: var(--t-xs);
     font-weight: var(--fw-semibold);
     color: var(--control-sel-fg);
+  }
+
+  .now-hint {
+    margin-left: 0.15em;
+    font-weight: var(--fw-regular);
+    color: var(--fg-3);
   }
 
   .track {
@@ -192,6 +206,10 @@
 
   .seg.filled {
     background: var(--control-on-bg);
+  }
+
+  .seg.ghost {
+    background: color-mix(in srgb, var(--control-on-bg) 45%, var(--control-track));
   }
 
   .seg.on {

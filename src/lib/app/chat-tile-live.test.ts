@@ -27,6 +27,7 @@ import { noteChatTileEvent } from "$lib/app/chat-tile-notify";
 import { dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import {
+  askCliSettings,
   askMcpStatus,
   askRewind,
   chatTileModelNow,
@@ -65,13 +66,15 @@ let subs: Sub[] = [];
 let seq = 0;
 let gone = false;
 let snapExtra: Partial<ChatTileSnapshot> = {};
+/** 다음 `chat_tile_cli_settings` · `chat_tile_set_model` 의 거절 글 — null = 성공 */
+let refuse: { settings: string | null; model: string | null } = { settings: null, model: null };
 
 function snap(chat: string): ChatTileSnapshot {
   return { chat, cli: "claude", model: "", effort: null, cwd: "C:/src/proj", epoch: 1, seq, status: "ready", conversationId: null, mcpServers: [], liveTurn: [], pending: [], ...snapExtra };
 }
 
 function server() {
-  subs = []; seq = 0; gone = false; snapExtra = {};
+  subs = []; seq = 0; gone = false; snapExtra = {}; refuse = { settings: null, model: null };
   vi.mocked(invoke).mockImplementation(async (cmd, raw) => {
     const a = raw as { chat: string; channel: Channel<unknown>; subGen: number };
     switch (cmd) {
@@ -90,9 +93,14 @@ function server() {
       case "chat_tile_goal_start":
       case "chat_tile_goal_stop":
         return { epoch: 1 };
+      case "chat_tile_cli_settings":
+        if (refuse.settings) throw new Error(refuse.settings);
+        return true;
+      case "chat_tile_set_model":
+        if (refuse.model) throw new Error(refuse.model);
+        return true;
       case "chat_tile_unsubscribe":
       case "chat_tile_close":
-      case "chat_tile_set_model":
       case "chat_tile_set_effort":
       case "chat_tile_set_perm_mode":
       case "chat_tile_decide":
@@ -1306,6 +1314,88 @@ describe("검토 · 목표 · 속도 · MCP 상태", () => {
     expect(chatTileTierNow(chatTileLiveOf(tg.chat)!)?.id).toBe("priority");
     emit(subs[0], tg.chat, { t: "ready", cli: "codex", version: "0.172.0", model: "gpt-mini", models: [], efforts: {}, conversationId: null });
     expect(chatTileModelNow(chatTileLiveOf(tg.chat)!)).toBe("gpt-mini");
+  });
+
+  it("CLI 기본 — 스냅숏 · 사건으로 받고 고르거나 프로세스가 끝나면 잊는다 · 고른 모델이 있으면 받지 않는다", async () => {
+    const tg = await codex({ cwd: "C:/src/cli-default" }, { model: "", cliDefault: { model: "gpt-6.2-astra", effort: "high" } });
+    expect(chatTileLiveOf(tg.chat)!.cliDefault).toEqual({ model: "gpt-6.2-astra", effort: "high" });
+    emit(subs[0], tg.chat, { t: "exited", code: 0, reason: "exit" });
+    expect(chatTileLiveOf(tg.chat)!.cliDefault).toBeNull();
+    emit(subs[0], tg.chat, { t: "cliDefault", model: "gpt-6.2-astra", effort: null });
+    expect(chatTileLiveOf(tg.chat)!.cliDefault).toEqual({ model: "gpt-6.2-astra", effort: null });
+    expect(await retuneChatTile(tg, { model: "gpt-6.1-terra" })).toBe(true);
+    expect(chatTileLiveOf(tg.chat)!.cliDefault).toBeNull();
+    emit(subs[0], tg.chat, { t: "cliDefault", model: "gpt-6.1-terra", effort: "high" });
+    expect(chatTileLiveOf(tg.chat)!.cliDefault, "고른 뒤 CLI 가 알린 것은 기본이 아니다").toBeNull();
+    // 옛 서버(칸 없음) · 고른 모델로 연 스냅숏 · 틀린 꼴
+    const old = await codex({ cwd: "C:/src/cli-default-old" }, { model: "" });
+    expect(chatTileLiveOf(old.chat)!.cliDefault).toBeNull();
+    const picked = await codex({ cwd: "C:/src/cli-default-picked" }, { model: "gpt-6.1-terra", cliDefault: { model: "gpt-6.2-astra", effort: "high" } });
+    expect(chatTileLiveOf(picked.chat)!.cliDefault).toBeNull();
+    const bad = await codex({ cwd: "C:/src/cli-default-bad" }, { model: "", cliDefault: { model: "a b", effort: "high" } });
+    expect(chatTileLiveOf(bad.chat)!.cliDefault).toBeNull();
+  });
+
+  it("모델 메뉴의 설정 읽기 — Claude · 산 프로세스 · 고른 모델 없음에서만 · 답(cliDefault) 전에는 다시 보내지 않는다 · 실패는 오류 글 없이", async () => {
+    const tg = await opened({ cwd: "C:/src/settings" });
+    expect(await askCliSettings(tg)).toBe(true);
+    expect(await askCliSettings(tg)).toBe(false);
+    expect(calls("chat_tile_cli_settings")).toEqual([{ chat: tg.chat, epoch: 1 }]);
+    emit(subs[0], tg.chat, { t: "cliDefault", model: "claude-fable-5-2", effort: "high" });
+    expect(chatTileLiveOf(tg.chat)!.cliDefault).toEqual({ model: "claude-fable-5-2", effort: "high" });
+    expect(await askCliSettings(tg), "답 뒤에는 다시").toBe(true);
+    expect(calls("chat_tile_cli_settings")).toHaveLength(2);
+    emit(subs[0], tg.chat, { t: "exited", code: 0, reason: "exit" });
+    expect(chatTileLiveOf(tg.chat)!.cliDefault).toBeNull();
+    expect(await askCliSettings(tg), "프로세스가 없다").toBe(false);
+    expect(calls("chat_tile_cli_settings")).toHaveLength(2);
+
+    const failing = await opened({ cwd: "C:/src/settings-fail" });
+    refuse.settings = "[not-ready] the CLI settings were not read";
+    expect(await askCliSettings(failing)).toBe(false);
+    expect(chatTileLiveOf(failing.chat)).toMatchObject({ error: null, cliDefault: null });
+    refuse.settings = null;
+    expect(await askCliSettings(failing), "실패한 읽기는 떠 있는 것으로 치지 않는다").toBe(true);
+
+    for (const [over, extra] of [
+      [{ cli: "codex", cwd: "C:/src/settings-codex" }, { cli: "codex" }],
+      [{ model: "opus", cwd: "C:/src/settings-picked" }, { model: "opus" }],
+      [{ cwd: "C:/src/settings-stopped" }, { status: "stopped" }],
+    ] as [Partial<ChatTileTarget>, Partial<ChatTileSnapshot>][]) {
+      const other = await opened(over, extra);
+      expect(await askCliSettings(other), JSON.stringify(extra)).toBe(false);
+      expect(calls("chat_tile_cli_settings").filter((c) => c.chat === other.chat)).toEqual([]);
+    }
+  });
+
+  it("모델 Default 되돌리기 — 빈 값을 보낸다 · 서버가 받으면 칩은 Default · 답보다 먼저 온 확인도 받는다 · 거절이면 고른 모델 그대로", async () => {
+    const tg = await opened({ cwd: "C:/src/model-default" });
+    expect(await retuneChatTile(tg, { model: "opus" })).toBe(true);
+    expect(await retuneChatTile(tg, { model: "" })).toBe(true);
+    expect(calls("chat_tile_set_model").map((c) => c.model)).toEqual(["opus", ""]);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ pick: "", cliDefault: null, error: null });
+    expect(await retuneChatTile(tg, { model: "opus" })).toBe(true);
+    const back = retuneChatTile(tg, { model: "" });
+    emit(subs[0], tg.chat, { t: "cliDefault", model: "claude-fable-5-2", effort: null, defaultKnown: true });
+    expect(await back).toBe(true);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ pick: "", cliDefault: { model: "claude-fable-5-2", effort: null }, defaultKnown: true });
+    expect(await retuneChatTile(tg, { model: "opus" })).toBe(true);
+    refuse.model = "[default-unknown] the model this conversation started with is unknown";
+    expect(await retuneChatTile(tg, { model: "" })).toBe(false);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ pick: "opus", error: "[default-unknown] the model this conversation started with is unknown" });
+  });
+
+  it("처음 모델을 아는지 — 스냅숏 · 사건 cliDefault 로 받고 프로세스가 끝나도 남는다 · 옛 서버(칸 없음)는 모름", async () => {
+    const known = await codex({ cwd: "C:/src/default-known" }, { model: "gpt-6.1-terra", defaultKnown: true });
+    expect(chatTileLiveOf(known.chat)!.defaultKnown).toBe(true);
+    emit(subs[0], known.chat, { t: "exited", code: 0, reason: "exit" });
+    expect(chatTileLiveOf(known.chat)!.defaultKnown).toBe(true);
+    const old = await codex({ cwd: "C:/src/default-old" }, { model: "" });
+    expect(chatTileLiveOf(old.chat)!.defaultKnown).toBe(false);
+    emit(subs.at(-1)!, old.chat, { t: "cliDefault", model: "gpt-6.2-astra", effort: "high" });
+    expect(chatTileLiveOf(old.chat)!.defaultKnown, "칸 없는 사건은 그대로").toBe(false);
+    emit(subs.at(-1)!, old.chat, { t: "cliDefault", model: "gpt-6.2-astra", effort: "high", defaultKnown: true });
+    expect(chatTileLiveOf(old.chat)!.defaultKnown).toBe(true);
   });
 
   it("고른 등급은 목록을 몰라도 숨기지 않는다 — 이름은 다른 모델이 알린 것 · 없으면 id · 고른 것이 없거나 Claude 면 null", async () => {

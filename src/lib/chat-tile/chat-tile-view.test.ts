@@ -1,9 +1,133 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { Key } from "$lib/i18n/keys";
 import type { TranscriptItem } from "$lib/context";
-import { dropDefaultAlias, isPlanRow, localCommandOf, withLocals, withPartials, withPlans } from "./chat-tile-view";
+
+vi.mock("$lib/i18n/i18n.svelte.js", async () => {
+  const { translate: tr } = await import("$lib/i18n/dict");
+  return { t: (key: Key, p?: Record<string, string | number>) => tr("ko", key, p) };
+});
+
+import { chatTileDefaultLocked, chatTileModelChip, cliDefaultOf, dropDefaultAlias, shownCliDefault, isPlanRow, localCommandOf, withLocals, withPartials, withPlans } from "./chat-tile-view";
 import { addSent, emptyLive, foldAll } from "$lib/side-chat-live";
 
 const item = (role: TranscriptItem["role"], text: string | null = null): TranscriptItem => ({ role, text, truncated: false, images: 0, tool: null, at: 5 });
+
+describe("cliDefaultOf · chatTileModelChip — 고르지 않았으면 CLI 가 알린 실제 값을 흐리게", () => {
+  const LV = ["low", "medium", "high", "xhigh", "max"];
+  const base = { agent: "Codex", pick: "", effort: "", levels: LV, cliDefault: null, tierName: null };
+
+  it("칸 꼴 — 낱말이 아닌 모델은 칸째 버리고 틀린 강도는 null", () => {
+    expect(cliDefaultOf({ model: "gpt-6.2-astra", effort: "high" })).toEqual({ model: "gpt-6.2-astra", effort: "high" });
+    expect(cliDefaultOf({ model: "claude-fable-5-2", effort: null })).toEqual({ model: "claude-fable-5-2", effort: null });
+    expect(cliDefaultOf({ model: "gpt x", effort: "high" })).toBeNull();
+    expect(cliDefaultOf({ model: "gpt-x", effort: "a b" })).toEqual({ model: "gpt-x", effort: null });
+    for (const bad of [null, undefined, "gpt-x", { model: "" }, { effort: "high" }]) expect(cliDefaultOf(bad)).toBeNull();
+  });
+
+  it("CLI 를 띄우기 전(모름) — 지금처럼 Default", () => {
+    expect(chatTileModelChip(base)).toEqual({
+      label: "Default",
+      dimLabel: false,
+      dimEffort: null,
+      modelHint: null,
+      defaultEffort: null,
+      title: "Codex · Default · Effort · Default",
+    });
+  });
+
+  it("뜬 뒤 — 흐린 실제 이름 · 강도 막대 · 이름표에 CLI 기본", () => {
+    const v = chatTileModelChip({ ...base, cliDefault: { model: "gpt-6.2-astra", effort: "high" } });
+    expect(v).toEqual({
+      label: "GPT-6.2-Astra",
+      dimLabel: true,
+      dimEffort: "high",
+      modelHint: "GPT-6.2-Astra",
+      defaultEffort: "high",
+      title: "Codex · CLI 기본(GPT-6.2-Astra) · Effort · CLI 기본(High)",
+    });
+    // Claude — 강도는 알 길이 없다
+    const c = chatTileModelChip({ ...base, agent: "Claude Code", cliDefault: { model: "claude-fable-5-2", effort: null } });
+    expect([c.label, c.dimLabel, c.dimEffort, c.title]).toEqual(["Fable 5.2", true, null, "Claude Code · CLI 기본(Fable 5.2) · Effort · Default"]);
+  });
+
+  it("직접 고른 값은 밝은 글 — 고른 모델이 있으면 CLI 기본을 보지 않는다", () => {
+    const v = chatTileModelChip({ ...base, pick: "gpt-6.1-terra", cliDefault: { model: "gpt-6.2-astra", effort: "high" } });
+    expect([v.label, v.dimLabel, v.dimEffort, v.modelHint, v.defaultEffort]).toEqual(["GPT-6.1-Terra", false, null, null, null]);
+    expect(v.title).toBe("Codex · GPT-6.1-Terra · Effort · Default");
+  });
+
+  it("강도만 고르면 막대는 고른 값 · Default 고리 곁 실제 강도는 남는다", () => {
+    const v = chatTileModelChip({ ...base, effort: "low", cliDefault: { model: "gpt-6.2-astra", effort: "high" } });
+    expect([v.dimLabel, v.dimEffort, v.defaultEffort, v.title]).toEqual([true, null, "high", "Codex · CLI 기본(GPT-6.2-Astra) · Effort · Low"]);
+  });
+
+  it("목록에 없는 강도 · 강도를 받지 않는 모델 · 속도 등급", () => {
+    expect(chatTileModelChip({ ...base, cliDefault: { model: "gpt-x", effort: "ultra" } }).dimEffort).toBeNull();
+    const none = chatTileModelChip({ ...base, levels: [], cliDefault: { model: "claude-haiku-4-5-20251001", effort: null } });
+    expect(none.title).toBe("Codex · CLI 기본(Haiku 4.5)");
+    expect(chatTileModelChip({ ...base, tierName: "Fast" }).title).toBe("Codex · Default · Effort · Default · 속도: Fast");
+  });
+
+  it("Default 로 되돌린 뒤 — 확인(cliDefault) 전에는 Default 만 · 확인 뒤에는 흐린 실제 이름", () => {
+    const before = chatTileModelChip({ ...base, cliDefault: null });
+    expect([before.label, before.dimLabel, before.modelHint]).toEqual(["Default", false, null]);
+    const after = chatTileModelChip({ ...base, cliDefault: { model: "gpt-6.2-astra", effort: "high" } });
+    expect([after.label, after.dimLabel, after.modelHint, after.title]).toEqual([
+      "GPT-6.2-Astra",
+      true,
+      "GPT-6.2-Astra",
+      "Codex · CLI 기본(GPT-6.2-Astra) · Effort · CLI 기본(High)",
+    ]);
+  });
+});
+
+describe("타일이 기억한 값(seen) — 띄우기 전 · 끝난 뒤에도 흐린 실제 이름", () => {
+  const LV = ["low", "medium", "high", "xhigh", "max"];
+  const base = { agent: "Codex", pick: "", effort: "", levels: LV, cliDefault: null, tierName: null };
+  const SOL = { model: "gpt-6.2-sol", effort: "high" };
+
+  it("우선순위 — 산 값 > 기억 > Default", () => {
+    expect(shownCliDefault({ model: "gpt-6.1-terra", effort: "low" }, SOL)).toEqual({ model: "gpt-6.1-terra", effort: "low" });
+    expect(shownCliDefault(null, SOL)).toEqual(SOL);
+    expect(shownCliDefault(null, null)).toBeNull();
+    const v = chatTileModelChip({ ...base, seen: SOL });
+    expect([v.label, v.dimLabel, v.dimEffort, v.modelHint, v.title]).toEqual([
+      "GPT-6.2-Sol",
+      true,
+      "high",
+      "GPT-6.2-Sol",
+      "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)",
+    ]);
+    expect(chatTileModelChip({ ...base, seen: SOL, cliDefault: { model: "gpt-6.1-terra", effort: null } }).label).toBe("GPT-6.1-Terra");
+    expect(chatTileModelChip({ ...base, seen: null }).label).toBe("Default");
+  });
+
+  it("산 값의 강도를 모르면 같은 모델의 기억한 강도로 막대를 채운다 · 다른 모델이면 채우지 않는다", () => {
+    const claude = { ...base, agent: "Claude Code", seen: { model: "claude-fable-5-2", effort: "high" } };
+    expect(chatTileModelChip({ ...claude, cliDefault: { model: "claude-fable-5-2", effort: null } }).dimEffort).toBe("high");
+    expect(chatTileModelChip({ ...claude, cliDefault: { model: "claude-opus-5-5", effort: null } }).dimEffort).toBeNull();
+  });
+
+  it("고른 동안 Default 줄 — 잠기지 않았으면 기억한 모델 · 잠긴 줄에는 없음 · 칩은 고른 이름", () => {
+    const picked = chatTileModelChip({ ...base, pick: "gpt-6.1-terra", seen: SOL });
+    expect([picked.label, picked.dimLabel, picked.dimEffort, picked.modelHint]).toEqual(["GPT-6.1-Terra", false, null, "GPT-6.2-Sol"]);
+    expect(chatTileModelChip({ ...base, pick: "gpt-6.1-terra", seen: SOL, defaultLocked: true }).modelHint).toBeNull();
+    expect(chatTileModelChip({ ...base, pick: "gpt-6.1-terra", seen: null }).modelHint).toBeNull();
+  });
+});
+
+describe("chatTileDefaultLocked — 처음 모델을 모르는 대화의 Default 줄", () => {
+  const base = { pick: "opus", defaultKnown: false, alive: false, conversation: false };
+  it("고른 모델이 있고 · 프로세스나 이어 갈 대화가 있는데 · 처음 모델을 모르면 잠근다", () => {
+    expect(chatTileDefaultLocked({ ...base, alive: true })).toBe(true);
+    expect(chatTileDefaultLocked({ ...base, conversation: true })).toBe(true);
+  });
+  it("띄운 적 없는 새 대화 · 처음 모델을 앎 · 이미 Default 는 잠그지 않는다", () => {
+    expect(chatTileDefaultLocked(base)).toBe(false);
+    expect(chatTileDefaultLocked({ ...base, alive: true, conversation: true, defaultKnown: true })).toBe(false);
+    expect(chatTileDefaultLocked({ ...base, pick: "", alive: true, conversation: true })).toBe(false);
+  });
+});
 
 describe("dropDefaultAlias", () => {
   it("Claude 의 `default` 는 맨 위 CLI 기본 줄과 겹쳐 뺀다 — 그것을 고른 대화만 남긴다", () => {

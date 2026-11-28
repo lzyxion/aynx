@@ -229,6 +229,8 @@ pub(crate) enum Ev {
     Review { phase: ReviewPhase, label: String, text: Option<String> },
     /// 채팅 타일만 — Codex 모델마다 고를 수 있는 속도 등급 · 스레드의 지금 값.
     ServiceTiers { by_model: BTreeMap<String, Vec<Tier>>, thread: Option<String> },
+    /// 채팅 타일만 — 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도(낱말만 · 모르면 None). 고른 모델이 있으면 내지 않는다 — 그때 CLI 가 알리는 것은 고른 값이다.
+    CliDefault { model: String, effort: Option<String> },
     /// 어댑터가 낼 때는 악수 실패(`protocol`)다 — 서버는 그 프로세스를 닫는다.
     Exited {
         code: Option<i32>,
@@ -587,7 +589,8 @@ pub(crate) fn word_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-:[]".contains(&b))
 }
 
-/// 빈 값 = CLI 기본. 대화 중 바꾸기(`encode_set_model`)는 빈 값을 받지 않는다(그때는 프런트가 닫고 다시 연다).
+/// 빈 값 = CLI 기본. 대화 중 바꾸기(`encode_set_model`)는 빈 값을 받지 않는다 — 사이드 채팅은 프런트가 닫고 다시 열고,
+/// 채팅 타일은 띄우기 전(프로세스 · 이어 갈 대화가 없을 때)에만 받는다.
 pub(crate) fn model_ok(s: &str) -> bool {
     s.is_empty() || word_ok(s)
 }

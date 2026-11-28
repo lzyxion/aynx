@@ -10,6 +10,57 @@ const ID_RE = /^ct-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const WORD_RE = /^[A-Za-z0-9._:[\]-]{0,64}$/;
 const CONV_RE = /^[A-Za-z0-9-]{8,80}$/;
 const CWD_MAX = 4096;
+/** CLI 가 알린 모델 · 강도 낱말(빈 값 없음) */
+const CLI_WORD_RE = /^[A-Za-z0-9._:[\]-]{1,64}$/;
+
+/** 모델을 고르지 않고 뜬 CLI 가 알린 실제 값(서버 `cliDefault`) — 강도는 모르면 null(Claude 는 설정 읽기 전까지 null) */
+export interface ChatTileCliDefault {
+  model: string;
+  effort: string | null;
+}
+
+/** 스냅숏 · 사건의 칸 · 명세의 `seen` · 기억 — 낱말이 아닌 모델이면 칸째 버린다 */
+export function cliDefaultOf(raw: unknown): ChatTileCliDefault | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.model !== "string" || !CLI_WORD_RE.test(r.model)) return null;
+  return { model: r.model, effort: typeof r.effort === "string" && CLI_WORD_RE.test(r.effort) ? r.effort : null };
+}
+
+/** 새 값이 같은 모델이고 강도를 모르면 기억한 강도를 지킨다(Claude 의 `system/init` 에는 강도가 없다) · 모델이 다르면 통째로 */
+export function mergeSeen(prev: ChatTileCliDefault | null, next: ChatTileCliDefault): ChatTileCliDefault {
+  if (prev && prev.model === next.model && next.effort === null) return { model: next.model, effort: prev.effort };
+  return { model: next.model, effort: next.effort };
+}
+
+export function sameSeen(a: ChatTileCliDefault | null, b: ChatTileCliDefault | null): boolean {
+  return a === null || b === null ? a === b : a.model === b.model && a.effort === b.effort;
+}
+
+/** 명세의 `seen` 꼴 — 키 순서 고정 · 모르는 강도는 칸째 뺀다 */
+export function seenSpecOf(v: ChatTileCliDefault): NonNullable<ChatTileSpec["seen"]> {
+  return v.effort ? { model: v.model, effort: v.effort } : { model: v.model };
+}
+
+export type CliSeenMap = Partial<Record<ChatTileSpec["cli"], ChatTileCliDefault>>;
+
+/** CLI 별 기억(`localStorage`)을 읽는다 — 틀린 줄은 버린다 */
+export function parseCliSeen(text: string | null): CliSeenMap {
+  let raw: unknown;
+  try {
+    raw = text ? JSON.parse(text) : null;
+  } catch {
+    return {};
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const r = raw as Record<string, unknown>;
+  const out: CliSeenMap = {};
+  for (const cli of ["claude", "codex"] as const) {
+    const v = cliDefaultOf(r[cli]);
+    if (v) out[cli] = v;
+  }
+  return out;
+}
 
 export function newChatTileId(): string {
   return `ct-${crypto.randomUUID().toLowerCase()}`;
@@ -37,6 +88,8 @@ export function parseChatTileSpec(raw: unknown): ChatTileSpec | null {
   // 틀린 모드는 칸만 버린다 — 잎은 사용자 CLI 설정으로 산다
   if (permModeOk(r.cli, r.permMode)) out.permMode = r.permMode;
   if (r.cli === "codex" && tierWordOk(r.tier)) out.tier = r.tier;
+  const seen = cliDefaultOf(r.seen);
+  if (seen) out.seen = seenSpecOf(seen);
   return out;
 }
 
@@ -85,6 +138,8 @@ export function saveChatTileSpec(p: ChatTileSpec): ChatTileSpec {
   if (p.conv) out.conv = p.conv;
   if (p.permMode) out.permMode = p.permMode;
   if (p.tier) out.tier = p.tier;
+  const seen = cliDefaultOf(p.seen);
+  if (seen) out.seen = seenSpecOf(seen);
   return out;
 }
 

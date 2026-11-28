@@ -56,7 +56,7 @@ import { listPanes, newAiPane, newChatTilePane, newProjectStartPane, type PaneSp
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import { focusAuxStream } from "$lib/app/workspace-status.svelte.js";
 import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
-import { chatSpecWithConv, newChatTileId, paneStreamOf } from "$lib/chat-tile/spec";
+import { chatSpecWithConv, cliDefaultOf, newChatTileId, paneStreamOf, seenSpecOf } from "$lib/chat-tile/spec";
 import { chatTileOpen } from "$lib/chat-tile/chat-tile-api";
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
 import { isRemoteConversation } from "$lib/remote-conversations";
@@ -598,7 +598,9 @@ async function openInChat(s: AgentConversation, at: { tabId: string; paneId: str
     return false;
   }
   const conv = s.id.toLowerCase();
-  const pane = newChatTilePane({ chatId: chat, cli, model: "", effort: "", cwd: snap.cwd, conv });
+  // 목록의 모델은 그 대화의 마지막 모델(모델 없이 resume 하면 이어 가는 값) — CLI 별 기억은 쓰지 않는다
+  const last = cliDefaultOf({ model: s.model });
+  const pane = newChatTilePane({ chatId: chat, cli, model: "", effort: "", cwd: snap.cwd, conv, ...(last ? { seen: seenSpecOf(last) } : {}) });
   // 잎이 마운트되기 전에도 "열림"(`seedChatTileLink` 와 같은 값)
   links[pane.id] = { agent: cli, id: conv, pending: false, launch: false };
   const label = scopeLabelOf({ ...s, cwd: snap.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);

@@ -10,6 +10,10 @@
 //! - 채팅 타일([`tile_argv`] · [`Claude::tile`])은 위 제한을 하나도 싣지 않는다 — 계획 · 질문은 카드로, 그 밖의 대화형 요청은 [`TILE_USE_TERMINAL`] 로 거절한다.
 //! - 채팅 타일의 권한 모드는 CLI 자신의 것이다(`set_permission_mode` · 다시 띄울 때 `--permission-mode`) — 칩이 내는 값은 [`TILE_MODES`] 뿐이고
 //!   `auto` 는 지금 모델의 `supportsAutoMode` 가 참일 때만 고를 수 있다. CLI 가 알린 모드(`system/init` · `system/status`)를 믿는다(미지원 모델의 `auto` 인자는 오류 없이 `default` 로 뜬다).
+//! - 채팅 타일의 CLI 기본 모델은 `system/init.model` 이다 — `initialize` 의 `default` 줄(`resolvedModel`)은 사용자 설정의 `model` 을 따르지 않는다(실측).
+//!   대화 중 Default 는 `set_model{<처음 모델 id>}` 로 되돌린다([`Adapter::encode_model_default`] — 답이 오면 고르지 않은 상태 + `CliDefault`).
+//!   실효 강도는 `get_settings` 답에만 있다 — 사람이 연 모델 메뉴에서만 묻는다. **그 답에는 사용자 CLI 설정 전체(`effective` · `sources` — 환경 값 · 훅 명령)가
+//!   함께 온다** — [`Claude::settings_ev`] 가 `applied` 의 모델 · 강도 낱말만 꺼내고, 답 몸은 오류 글 · 셈 · 사건 어디에도 싣지 않는다.
 //! - [이 대화에서 늘 허용]은 [`session_pick`] 이 그 요청의 제안에서 하나를 골라 **목적지 `session` 으로 고쳐** 싣는다 — 설정 파일에 쓰는 제안은 서버 밖으로 나가지 않는다.
 //! - 채팅 타일 압축: `system/status{compacting}` 이 `init` 보다 먼저 와서 거기서 턴을 연다 · 실패는 `status.compact_result` 로만 안다(`result.is_error` 는 늘 거짓) ·
 //!   `compact_boundary` 뒤 ~ `result` 의 `<synthetic>` 줄(과 `preserved_messages.uuids`)은 앞선 출력의 재생이라 버린다(재생 줄에는 `isReplay` 가 없다).
@@ -169,6 +173,8 @@ pub(crate) struct TileOpts<'a> {
     /// Fresh 의 `--session-id` (uuid) — Resume 에서는 보지 않는다.
     pub session_id: &'a str,
     pub model: &'a str,
+    /// `model` 이 빈 값일 때 `--model` 에 실을 이 대화의 처음 모델(서버가 기억한 것) — 어댑터는 고르지 않은 것으로 다룬다.
+    pub first_model: Option<&'a str>,
     pub effort: Option<&'a str>,
     /// 서버가 임시 자리에 쓴 `--mcp-config` 파일 — 늘 싣는다.
     pub mcp_config_file: &'a str,
@@ -198,7 +204,7 @@ pub(crate) const TILE_DECLINED_SAID: &str = "The user declined this request and 
 /// 제한 인자(`--setting-sources` · `--tools` · `--allowedTools` …)를 싣지 않는다 — 미리 허용이 생기면 카드 없이 실행된다.
 /// `--permission-mode` 는 사람이 그 타일에서 고른 값([`TILE_MODES`])일 때만.
 pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
-    if !model_ok(o.model) || o.effort.is_some_and(|e| !word_ok(e)) {
+    if !model_ok(o.model) || o.effort.is_some_and(|e| !word_ok(e)) || o.first_model.is_some_and(|m| !word_ok(m)) {
         return Err("bad-model");
     }
     let conv_ok = match o.mode {
@@ -229,8 +235,9 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    if !o.model.is_empty() {
-        a.extend(["--model".into(), o.model.into()]);
+    let model = if o.model.is_empty() { o.first_model.unwrap_or("") } else { o.model };
+    if !model.is_empty() {
+        a.extend(["--model".into(), model.into()]);
     }
     if let Some(e) = o.effort {
         a.extend(["--effort".into(), e.into()]);
@@ -365,6 +372,10 @@ pub(crate) struct Claude {
     auto_resolved: BTreeSet<String>,
     /// `system/init.model` — 턴이 선 뒤의 지금 모델(`resolvedModel` 꼴).
     resolved: Option<String>,
+    /// 채팅 타일 — 마지막으로 낸 `CliDefault` 의 모델.
+    default_sent: Option<String>,
+    /// 사람이 고른 강도(띄울 때의 값 · 답이 온 바꾸기) — 고른 강도는 기본이 아니라 설정 읽기의 답에서 내지 않는다.
+    effort: Option<String>,
     /// 채팅 타일 — `/` 메뉴 목록(`initialize` 순서) · 터미널 전용 이름 · 마지막으로 낸 것.
     commands: Vec<SlashCommand>,
     cmd_terminal: Vec<String>,
@@ -505,6 +516,8 @@ fn initialize_commands(body: &Value) -> Option<Vec<SlashCommand>> {
 enum Control {
     Initialize,
     SetModel(String),
+    /// 채팅 타일 — 이 대화의 처음 모델로 되돌리기(이름으로 보낸다). 답이 오면 고르지 않은 상태로 돌아간다.
+    SetModelDefault(String),
     SetEffort(Option<String>),
     SetMode(String),
     Interrupt,
@@ -513,6 +526,8 @@ enum Control {
     RewindConversation,
     /// 사람이 연 MCP 상태 풍선 — 답 몸은 [`mcp_rows_claude`] 만 읽는다.
     McpStatus,
+    /// 사람이 연 모델 메뉴의 설정 읽기(`get_settings`) — 답 몸은 [`Claude::settings_ev`] 만 읽는다.
+    Settings,
 }
 
 impl Claude {
@@ -539,6 +554,8 @@ impl Claude {
             auto_values: BTreeSet::new(),
             auto_resolved: BTreeSet::new(),
             resolved: None,
+            default_sent: None,
+            effort: o.effort.map(str::to_string),
             commands: Vec::new(),
             cmd_terminal: Vec::new(),
             cmd_sent: None,
@@ -692,6 +709,30 @@ impl Claude {
         }
         self.mode_sent = Some(now.clone());
         Some(Ev::CliMode { mode: now.0, choices: now.1, chosen: None })
+    }
+
+    /// 채팅 타일만 — 모델을 고르지 않았을 때의 `system/init.model` · 바뀌었을 때만. 강도는 이 통로로 오지 않는다([`Claude::settings_ev`] 뿐).
+    /// 보낸 `set_model` 이 답을 기다리는 동안에도 내지 않는다 — 그 뒤의 `init` 은 고른 모델이다.
+    fn default_ev(&mut self, model: &str) -> Option<Ev> {
+        let picking = self.controls.values().any(|c| matches!(c, Control::SetModel(_)));
+        if !self.tile || !self.model.is_empty() || picking || self.default_sent.as_deref() == Some(model) {
+            return None;
+        }
+        self.default_sent = Some(model.to_string());
+        Some(Ev::CliDefault { model: model.to_string(), effort: None })
+    }
+
+    /// 설정 읽기 답의 `applied` 에서 모델 · 강도 낱말 둘만 — 모델을 고른(고르는 중) 타일은 내지 않고, 강도를 고른(바꾸는 중) 타일은 강도를 싣지 않는다.
+    /// 같은 모델이면 다음 `init` 이 강도를 지우지 않게 [`Claude::default_ev`] 와 같은 기억을 쓴다.
+    fn settings_ev(&mut self, applied: &Value) -> Option<Ev> {
+        let busy = |e: bool| self.controls.values().any(|c| if e { matches!(c, Control::SetEffort(_)) } else { matches!(c, Control::SetModel(_)) });
+        if !self.tile || !self.model.is_empty() || busy(false) {
+            return None;
+        }
+        let model = applied["model"].as_str().filter(|m| word_ok(m))?.to_string();
+        let effort = applied["effort"].as_str().filter(|e| word_ok(e) && self.effort.is_none() && !busy(true)).map(str::to_string);
+        self.default_sent = Some(model.clone());
+        Some(Ev::CliDefault { model, effort })
     }
 
     /// 채팅 타일만 · 바뀌었을 때만.
@@ -919,8 +960,19 @@ impl Claude {
                 evs.extend(self.mode_ev());
                 Step { evs, stdin: Vec::new() }
             }
-            Some(Control::SetModel(_)) => Step::ev(Ev::Notice { code: "set-model-failed", detail: err() }),
-            Some(Control::SetEffort(effort)) if ok => Step::ev(Ev::EffortChanged { effort }),
+            Some(Control::SetModelDefault(sent)) if ok => {
+                self.model.clear();
+                self.resolved = Some(sent.clone());
+                self.default_sent = Some(sent.clone());
+                let mut evs: Vec<Ev> = self.mode_ev().into_iter().collect();
+                evs.push(Ev::CliDefault { model: sent, effort: None });
+                Step { evs, stdin: Vec::new() }
+            }
+            Some(Control::SetModel(_) | Control::SetModelDefault(_)) => Step::ev(Ev::Notice { code: "set-model-failed", detail: err() }),
+            Some(Control::SetEffort(effort)) if ok => {
+                self.effort = effort.clone();
+                Step::ev(Ev::EffortChanged { effort })
+            }
             Some(Control::SetEffort(_)) => Step::ev(Ev::Notice { code: "set-effort-failed", detail: err() }),
             Some(Control::SetMode(sent)) if ok => {
                 let mode = str_of(&r["response"]["mode"]).unwrap_or(sent);
@@ -937,6 +989,9 @@ impl Claude {
                 Step::ev(Ev::McpStatus { servers: mcp_rows_claude(&r["response"]["mcpServers"], None), source: "list" })
             }
             Some(Control::McpStatus) => Step::ev(Ev::Notice { code: "mcp-status-failed", detail: None }),
+            // 답에 사용자 CLI 설정 전체가 있다 — `applied` 밖은 읽지 않는다. 실패(옛 CLI 의 `unsupported_request`)는 알림 없이 모름으로 둔다
+            Some(Control::Settings) if ok => Step { evs: self.settings_ev(&r["response"]["applied"]).into_iter().collect(), stdin: Vec::new() },
+            Some(Control::Settings) => Step::default(),
             None => {
                 self.dropped.unknown += 1;
                 Step::default()
@@ -1149,6 +1204,7 @@ impl Adapter for Claude {
                 if self.tile {
                     if let Some(m) = v["model"].as_str().filter(|m| word_ok(m)) {
                         self.resolved = Some(m.to_string());
+                        evs.extend(self.default_ev(m));
                     }
                     self.note_mode(v["permissionMode"].as_str());
                     evs.extend(self.mode_ev());
@@ -1317,6 +1373,17 @@ impl Adapter for Claude {
         Ok(Step::line(self.control(Control::SetModel(model.to_string()), json!({"subtype": "set_model", "model": model}))))
     }
 
+    /// `set_model{default}` 은 띄울 때의 기본이 아니라 다른 모델로 간다(실측) — 처음 모델을 이름으로 보낸다.
+    fn encode_model_default(&mut self, model: &str) -> Result<Step, &'static str> {
+        if !self.tile {
+            return Err("unsupported");
+        }
+        if !word_ok(model) {
+            return Err("bad-model");
+        }
+        Ok(Step::line(self.control(Control::SetModelDefault(model.to_string()), json!({"subtype": "set_model", "model": model}))))
+    }
+
     /// 플래그 설정 층에 `effortLevel` 하나(메모리뿐 — 설정 파일을 쓰지 않는다). 답이 오면 `effortChanged`.
     fn encode_set_effort(&mut self, effort: Option<&str>) -> Result<Step, &'static str> {
         if effort.is_some_and(|e| !effort_ok(&self.efforts, e)) {
@@ -1466,6 +1533,17 @@ impl Adapter for Claude {
             return Err("not-ready");
         }
         Ok(Step::line(self.control(Control::McpStatus, json!({"subtype": "mcp_status"}))))
+    }
+
+    /// 제어 요청 `get_settings` 한 줄 — 턴 중에도 CLI 가 받고 턴을 건드리지 않는다(실측). 사건은 답이 낸다.
+    fn encode_cli_settings(&mut self) -> Result<Step, &'static str> {
+        if !self.tile {
+            return Err("unsupported");
+        }
+        if !self.ready {
+            return Err("not-ready");
+        }
+        Ok(Step::line(self.control(Control::Settings, json!({"subtype": "get_settings"}))))
     }
 
     fn close_pending(&mut self) -> Vec<Ev> {

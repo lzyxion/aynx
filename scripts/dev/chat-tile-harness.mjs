@@ -1,7 +1,7 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일**(2026-11-27 — `chat-tile/ChatTileLeaf` · `ChatTileFace` · `ChatTilePermCard` · 독 [채팅] · AI 고르기 상자 [채팅]).
 // 서버는 없다 — `chat_tile_*` 명령은 스텁이 답하고 사건은 Channel 로 민다(`__ctEmit`). 스텁 꼴은 `side-chat-perm-mode-harness.mjs` 그대로.
 // 보는 것: ① 독 [채팅](설정 켬 · 끄면 없음) ② 누르면 채팅 잎 · open{fresh} · subscribe ③ 보내기 → send{epoch:0, clientId} · 흐름 말풍선 ④ 도구 줄
-// ⑤ 권한 카드 단추 둘 · diff · [허용] → decide{allow} · 입력 칸 대신 한 줄 ⑥ [중지] → interrupt ⑦ 모델 · 강도 → set_model · set_effort
+// ⑤ 권한 카드 단추 둘 · diff · [허용] → decide{allow} · 카드가 떠도 입력 칸(글은 치고 보내기는 막힘 · 보내기 자리 = [중지]) ⑥ [중지] → interrupt ⑦ 모델 · 강도 → set_model · set_effort
 // ⑧ needs-terminal 알림 줄 ⑨ 리로드 → 같은 id 로 subscribe(open 없음) · [session-gone] 이면 open{resume} ⑩ 턴 중 닫기 → 확인 상자 → close
 // ⑪ 원격 창(remote-h-1) 렌더 · 명세 안 씀 ⑫ 폰 폭 400 · 키 띠 숨김 · 예외 0.
 // ⑬ Claude MCP · Write 카드 ⑭ 띄우는 중(보낸 뒤 턴 전) 닫기 → 확인 상자 ⑮ Codex 명령 카드 = 명령 전체 · 폴더 · 이유(따로)
@@ -27,9 +27,15 @@
 // MCP 풍선(시작 전 · 연결된 줄 · 꺼진 줄 · 사건 표 · 읽기 실패) · `/` 메뉴(쉬는 포인터 · 정확히 친 명령 Enter) · 검토 실패 뒤 보내기 · 빈 목표 까닭 · 낮은 목표 카드.
 // X(CLI 바꾸기 X1–X7): 모델 메뉴 맨 위 CLI 줄 · 누르면 확인 없이 바로 바꿈(빈 대화 · 대화 · 첨부가 있어도 — 머리 · 탭 제목 · 옛 항목 close · 쓰던 글 옮김 · 첨부는 안 옮김) ·
 // 지금 CLI 누름은 아무 일 없음 · 일하는 중은 칩이 잠겨 메뉴가 닫힘 · 작은 타일 · 좁은 창 · 원격 창 · 폰에는 줄 없음.
+// Y(CLI 기본 Y1–Y11): 띄우기 전 Default · 뜬 뒤 흐린 실제 이름 · 흐린 강도 막대 · 이름표 · 메뉴 Default 줄 덧붙임 · 고르면 밝은 글 · 고른 뒤 알림 무시 ·
+// 산 프로세스의 Default 는 서버 거절 · 리로드(스냅숏) · CLI 끝 · Claude(강도 없음) · 작은 타일 · 좁은 창 · 폰.
+// Z(설정 읽기 Z1–Z9): 띄우기 전 Default 되돌리기(값만 비움 · 다음 보내기가 띄움) · Claude 메뉴를 열면 설정 읽기 한 번 · 답 전 다시 열어도 하나 ·
+// 답이 강도 머리 · 막대를 채움 · 실패는 오류 글 없이 · 일하는 중 잠김 · 고른 모델이면 묻지 않음 · Codex 는 묻지 않음 · 원격 창.
 // CLI 바꾸기 · `/clear` 는 같은 타일(pane id)에서 몸만 다시 선다 — 타일 상자 · 머리줄 DOM 그대로 · 등장 애니메이션 없음.
-// H(머리줄): H1 몸 위 띠 없음 · 대화 영역이 머리줄 바로 아래 H2 이름 뒤 흐린 대화 제목(말줄임) · ⋯ 앞 [중지](턴 중만) H3 좁은 타일 = 그림만
-// H4 카드가 떠도 머리줄 [중지] H5 원격 창 = 머리줄 H6 폰 = 입력 칸이 물러난 안내 줄의 [중지] · 누르면 끊음.
+// H(머리줄): H1 몸 위 띠 없음 · 대화 영역이 머리줄 바로 아래 H2 이름 뒤 흐린 대화 제목(말줄임) · 머리줄에 [중지] 없음 H3 좁은 타일
+// H4 카드가 떠도 [중지]는 입력 칸의 보내기 자리 H5 원격 창 H6 폰(머리줄 없음)도 입력 칸의 [중지] · 누르면 끊음.
+// K(카드 대기 중 입력 칸 — 사이드 채팅과 같은 규칙): 글 치기 · Enter 로 send 0 · 보내기 단추 대신 [중지] → interrupt · 답한 뒤 쓰던 글 그대로 보냄 ·
+// 포커스가 없어도 [중지] · 주변 칩(모드 · 맥락 메뉴가 열린다 · 모델 칩 잠김).
 //
 //   node scripts/dev/run-harness.mjs chat-tile-harness.mjs <outdir> --size 1280x860
 import { waitBoot } from "./boot-wait.mjs";
@@ -192,6 +198,17 @@ const stub = (remote, sc = false) => `
   const known = new Set(JSON.parse(sessionStorage.getItem('h.known') || '["${CHAT}"]'));
   const know = (chat) => { known.add(chat); sessionStorage.setItem('h.known', JSON.stringify([...known])); };
   window.__ctEmit = (msg) => { const cb = cbs.get(window.__ctChan); if (!cb) return false; cb({ index: window.__ctIdx++, message: msg }); return true; };
+  // 실제 서버 계약의 판정 재료 — 프로세스(띄우는 op · 사건 ready/turnStarted · 스냅숏 status) · 이어 갈 대화(resume · 보내기 · turnStarted · 스냅숏) ·
+  // CLI(open) · 답을 기다리는 설정 읽기 · 고른 모델 · 도는 턴 · 처음 모델을 아는지(사건 cliDefault 의 defaultKnown · 스냅숏).
+  // 빈 모델(Default)은 프로세스 · 대화가 없으면 값만 비우고, 있으면 처음 모델을 알 때만 받는다([default-unknown] · 턴 중 [turn-running] · 이미 Default 면 false).
+  // 설정 읽기는 Claude · 프로세스가 있을 때만 묻는다
+  window.__ctProc = new Set(); window.__ctConv = new Set(); window.__ctAsked = new Set(); const cliOf = new Map();
+  window.__ctFirst = new Set(); window.__ctRun = new Set(); const pickOf = new Map();
+  const liveProc = (chat) => window.__ctProc.has(chat) || (!!window.__ctSnap?.status && window.__ctSnap.status !== 'stopped');
+  const heldConv = (chat) => window.__ctConv.has(chat) || !!window.__ctSnap?.conversationId;
+  const firstKnown = (chat) => window.__ctFirst.has(chat) || window.__ctSnap?.defaultKnown === true;
+  const running = (chat) => window.__ctRun.has(chat) || window.__ctSnap?.status === 'running';
+  const WORD = /^[A-Za-z0-9._:\\[\\]-]{1,64}$/;
   window.__transcript = { items: [], cursor: null };
   let subGen = 0;
   let nextSession = 100;
@@ -230,21 +247,42 @@ const stub = (remote, sc = false) => `
       ${WORKSPACE_STUB}
       window.__calls.push([cmd, args]);
       if (cmd.startsWith('chat_tile_')) keep(cmd, cmd === 'chat_tile_subscribe' ? { chat: args.chat } : args);
-      if (cmd === 'chat_tile_open') { know(args.chat); return Promise.resolve(snap(args)); }
+      if (cmd === 'chat_tile_open') { know(args.chat); cliOf.set(args.chat, args.cli); pickOf.set(args.chat, args.model ?? ''); if (args.mode?.kind === 'resume') window.__ctConv.add(args.chat); return Promise.resolve(snap(args)); }
       if (cmd === 'chat_tile_subscribe') {
         if (!known.has(args.chat)) return Promise.reject(new Error('[session-gone] no such chat tile'));
         if (window.__ctGone) { window.__ctGone = false; sessionStorage.removeItem('h.gone'); return Promise.reject(new Error('[session-gone] chat tile is gone')); }
         window.__ctChan = args.channel.id; window.__ctIdx = 0; return Promise.resolve({ subGen: ++subGen, snapshot: snap({ chat: args.chat }) });
       }
-      if (cmd === 'chat_tile_unsubscribe' || cmd === 'chat_tile_close' || cmd === 'chat_tile_decide' || cmd === 'chat_tile_interrupt'
-          || cmd === 'chat_tile_set_model' || cmd === 'chat_tile_set_effort') return Promise.resolve(true);
+      if (cmd === 'chat_tile_close') { window.__ctProc.delete(args.chat); window.__ctConv.delete(args.chat); window.__ctAsked.delete(args.chat); return Promise.resolve(true); }
+      if (cmd === 'chat_tile_unsubscribe' || cmd === 'chat_tile_decide' || cmd === 'chat_tile_interrupt' || cmd === 'chat_tile_set_effort') return Promise.resolve(true);
+      if (cmd === 'chat_tile_set_model') {
+        if (args.model !== '' && !WORD.test(args.model)) return Promise.reject(new Error('[bad-model] invalid model'));
+        if (args.model === '' && (liveProc(args.chat) || heldConv(args.chat))) {
+          if ((pickOf.get(args.chat) ?? window.__ctSnap?.model ?? '') === '') return Promise.resolve(false);
+          if (!firstKnown(args.chat)) return Promise.reject(new Error('[default-unknown] the model this conversation started with is unknown'));
+          if (running(args.chat)) return Promise.reject(new Error('[turn-running] a turn is running — change the model after it ends'));
+        }
+        pickOf.set(args.chat, args.model);
+        return Promise.resolve(liveProc(args.chat));
+      }
+      if (cmd === 'chat_tile_cli_settings') {
+        if (window.__ctSettingsFail) return Promise.reject(new Error(window.__ctSettingsFail));
+        if ((cliOf.get(args.chat) ?? window.__ctSnap?.cli ?? 'claude') !== 'claude' || !liveProc(args.chat)) return Promise.resolve(false);
+        if (window.__ctAsked.has(args.chat)) return Promise.reject(new Error('[cli-settings-busy] the CLI settings are still being read'));
+        window.__ctAsked.add(args.chat);
+        return Promise.resolve(true);
+      }
       if (cmd === 'chat_tile_compact') return window.__ctCompactFail ? Promise.reject(new Error(window.__ctCompactFail)) : Promise.resolve(true);
-      if (cmd === 'chat_tile_rewind') return window.__ctRewindFail ? Promise.reject(new Error(window.__ctRewindFail)) : Promise.resolve({ epoch: 1 });
+      if (cmd === 'chat_tile_rewind') { if (window.__ctRewindFail) return Promise.reject(new Error(window.__ctRewindFail)); if (args.dryRun) window.__ctProc.add(args.chat); return Promise.resolve({ epoch: 1 }); }
       if (cmd === 'chat_tile_set_perm_mode') return window.__ctModeFail ? Promise.reject(new Error(window.__ctModeFail)) : Promise.resolve(true);
-      if (cmd === 'chat_tile_send') return window.__ctSendFail ? Promise.reject(new Error(window.__ctSendFail)) : Promise.resolve({ epoch: 1 });
+      if (cmd === 'chat_tile_send') { if (window.__ctSendFail) return Promise.reject(new Error(window.__ctSendFail)); window.__ctProc.add(args.chat); window.__ctConv.add(args.chat); return Promise.resolve({ epoch: 1 }); }
       // 7단계 — 검토 · 목표(시작/멈춤 두 명령) · 속도 · MCP 읽기
-      if (cmd === 'chat_tile_review') return window.__ctReviewFail ? Promise.reject(new Error(window.__ctReviewFail)) : Promise.resolve({ epoch: 1 });
-      if (cmd === 'chat_tile_goal_start' || cmd === 'chat_tile_goal_stop') return window.__ctGoalFail ? Promise.reject(new Error(window.__ctGoalFail)) : Promise.resolve({ epoch: 1 });
+      if (cmd === 'chat_tile_review') { if (window.__ctReviewFail) return Promise.reject(new Error(window.__ctReviewFail)); window.__ctProc.add(args.chat); return Promise.resolve({ epoch: 1 }); }
+      if (cmd === 'chat_tile_goal_start' || cmd === 'chat_tile_goal_stop') {
+        if (window.__ctGoalFail) return Promise.reject(new Error(window.__ctGoalFail));
+        if (cmd === 'chat_tile_goal_start') window.__ctProc.add(args.chat);
+        return Promise.resolve({ epoch: 1 });
+      }
       if (cmd === 'chat_tile_set_tier') return Promise.resolve(true);
       if (cmd === 'chat_tile_mcp_status') return window.__ctMcpFail ? Promise.reject(new Error(window.__ctMcpFail)) : Promise.resolve(window.__ctMcpAnswer ?? true);
       // 앱 첨부 자리의 사본 경로 — 채팅 타일은 이 경로만 싣는다
@@ -298,14 +336,28 @@ const kept = () => evj(`sessionStorage.getItem('h.ct') || '[]'`);
 const callCount = () => ev(`window.__calls.length`);
 let LABEL = "main";
 let subGenNow = 1;
+// 사건이 서버 표에 남기는 것 — 프로세스 · 대화 · 답을 받은 설정 읽기(스텁의 계약 판정이 본다)
 const emit = (e, chat) =>
-  ev(`(() => { window.__ctSeq += 1; return window.__ctEmit({ chat: ${JSON.stringify(chat)}, epoch: 1, seq: window.__ctSeq, ev: ${JSON.stringify(e)}, subs: [{ conn: 1, window: '${LABEL}', subGen: ${subGenNow} }] }); })()`);
+  ev(`(() => { const c = ${JSON.stringify(chat)}, t = ${JSON.stringify(e.t)};
+    if (t === 'ready' || t === 'turnStarted') window.__ctProc?.add(c); if (t === 'turnStarted') window.__ctConv?.add(c);
+    if (t === 'exited') { window.__ctProc?.delete(c); window.__ctAsked?.delete(c); } if (t === 'cliDefault') window.__ctAsked?.delete(c);
+    if (t === 'cliDefault' && ${JSON.stringify(e.defaultKnown === true)}) window.__ctFirst?.add(c);
+    if (t === 'turnStarted') window.__ctRun?.add(c); if (t === 'turnEnded' || t === 'exited') window.__ctRun?.delete(c);
+    window.__ctSeq += 1; return window.__ctEmit({ chat: ${JSON.stringify(chat)}, epoch: 1, seq: window.__ctSeq, ev: ${JSON.stringify(e)}, subs: [{ conn: 1, window: '${LABEL}', subGen: ${subGenNow} }] }); })()`);
 /** 이 창의 채팅 잎 명세(없으면 null) */
 const chatSpec = () =>
   evj(`(async () => { const t = await ${W}; for (const tab of t.residentWindowTabs()) { const stack = [tab.root]; while (stack.length) { const x = stack.pop(); if (x.type === 'leaf') { if (x.pane.kind === 'chat') return JSON.stringify({ id: x.pane.id, tab: tab.id, chat: x.pane.chat }); } else stack.push(x.a, x.b); } } return 'null'; })()`);
 const L = "[data-chat-tile]";
-/** [중지] — 머리줄(데스크톱)이든 입력 칸이 물러난 안내 줄(폰)이든 한 타일에 하나 */
-const STOP = "[data-chat-tile-stop]";
+/** [중지] — 턴 중 · 카드 대기 중 입력 칸의 보내기 자리(머리줄에는 없다) */
+const STOP = "[data-chat-tile-face] [data-flip-interrupt]";
+/** 입력 칸 — 보이나 · 글 · 보내기 단추 · [중지] 의 자리 */
+const composerShape = () =>
+  evj(`(() => { const r = document.querySelector('${L}'); const w = r?.querySelector('[data-flip-composer] .wrap'); const f = r?.querySelector('[data-flip-input]'); if (!w || !f) return 'null';
+    const W = w.getBoundingClientRect(), s = r.querySelector('${STOP}'), S = s?.getBoundingClientRect();
+    return JSON.stringify({ shown: W.height > 0 && getComputedStyle(w).visibility !== 'hidden' && W.bottom <= innerHeight + 0.5, value: f.value, readonly: f.readOnly,
+      send: !!r.querySelector('[data-flip-send]'), stop: !!S && S.width >= 24 && S.height >= 24 && S.left >= W.left - 0.5 && S.right <= W.right + 0.5 && S.bottom <= innerHeight + 0.5 }); })()`);
+/** 입력 칸 글 비우기 — 글 넣기와 같은 길(값 + input 사건) */
+const clearField = () => ev(`(() => { const f = document.querySelector('${L} [data-flip-input]'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 /** 채팅 잎이 선 타일 상자 · 머리줄 */
 const CT_BOX = `document.querySelector('${L}')?.closest('[data-pane]')`;
 const CT_HEAD = `${CT_BOX}?.querySelector(':scope > [data-pane-head]')`;
@@ -314,15 +366,14 @@ const markFrame = () => ev(`(() => { const b = ${CT_BOX}; const h = ${CT_HEAD}; 
 const frameKept = () => evj(`(() => { const b = ${CT_BOX}; const h = ${CT_HEAD}; return JSON.stringify([b?.__ctMark === 1, h?.__ctMark === 1]); })()`);
 /** 상자 · 머리줄 자신에 걸린 애니메이션 수(등장 `in:` · 머리줄 head-in — 호버 전환은 뺀다) */
 const frameAnims = () => ev(`(() => { const b = ${CT_BOX}; const h = ${CT_HEAD}; const n = (e) => e ? e.getAnimations().filter((x) => !(x instanceof CSSTransition)).length : -1; return n(b) + n(h); })()`);
-/** 머리줄 — 이름 · 제목 · [중지] · ⋯ 의 자리와 잘림 */
+/** 머리줄 — 이름 · 제목의 자리와 잘림 · 중지 단추가 끼었나(옛 머리줄 [중지] 표지까지) */
 const headShape = () =>
   evj(`(() => { const h = ${CT_HEAD}; if (!h) return 'null'; const R = (e) => e ? e.getBoundingClientRect() : null;
-    const name = h.querySelector('.pane-name'), title = h.querySelector('[data-chat-tile-title]'), stop = h.querySelector('${STOP}'), more = h.querySelector('[data-tile-menu-btn]');
-    const N = R(name), T = R(title), S = R(stop), M = R(more), H = R(h);
+    const name = h.querySelector('.pane-name'), title = h.querySelector('[data-chat-tile-title]');
+    const N = R(name), T = R(title);
     return JSON.stringify({ title: title?.textContent.trim() ?? null, titleAfterName: !!(T && N && T.left >= N.right - 0.5), titleCut: !!title && title.scrollWidth > title.clientWidth + 1,
       nameCut: !!name && name.scrollWidth > name.clientWidth, titleDim: !!title && getComputedStyle(title).color !== getComputedStyle(name).color,
-      stop: !!stop, stopText: stop?.textContent.trim() ?? null, stopLabel: stop?.getAttribute('aria-label') ?? null, stopTip: stop?.getAttribute('title') ?? null,
-      stopBeforeMore: !!(S && M && S.right <= M.left + 0.5), stopShown: !!S && S.width >= 20, stopInHead: !!(S && S.top >= H.top - 0.5 && S.bottom <= H.bottom + 0.5) }); })()`);
+      stop: !!h.querySelector('[data-chat-tile-stop], [data-flip-interrupt]') }); })()`);
 
 // ═══ A. 메인 PC 창 ═══════════════════════════════════════════════════════════════════
 await bootPage({ remote: false, width: 1280, height: 860 });
@@ -385,7 +436,7 @@ let spec = await chatSpec();
 check("② 명세 — ct- id · claude · 타일 폴더 · conv 없음", [/^ct-[0-9a-f-]{36}$/.test(spec?.chat?.chatId ?? ""), spec?.chat?.cli, spec?.chat?.cwd, "conv" in (spec?.chat ?? {})], [true, "claude", "C:\\src\\proj", false]);
 check("② subscribe([session-gone]) → chat_tile_open{mode: fresh, cwd} 한 번 → subscribe", [opened.map((a) => [a.chat === spec.chat.chatId, a.cli, a.mode]), (await callsOf("chat_tile_subscribe", c0)).length],
   [[[true, "claude", { kind: "fresh", cwd: "C:\\src\\proj" }]], 2]);
-check("② 머리줄 이름 · 터미널로 그리지 않음", [await ev(`document.querySelector('[data-pane="${spec.id}"]').textContent.includes('Claude Code 채팅')`),
+check("② 머리줄 이름(CLI 이름 · '채팅' 글자 없음) · 터미널로 그리지 않음", [await ev(`(() => { const h = document.querySelector('[data-pane="${spec.id}"] [data-pane-head]')?.textContent ?? ''; return h.includes('Claude Code') && !h.includes('채팅'); })()`),
   await ev(`!document.querySelector('[data-pane="${spec.id}"] .xterm')`)], [true, true]);
 // H1 머리줄 아래 띠 없음 — 형태 칩 · 띠가 없고 대화 영역이 머리줄 바로 아래에서 시작한다
 check("H1 띠 · 형태 칩 없음 · 몸의 첫 칸이 머리줄 바로 아래", await evj(`(() => { const f = document.querySelector('${L} [data-chat-tile-face]'); const h = ${CT_HEAD};
@@ -432,7 +483,7 @@ check("④ 도구 줄 둘(끝난 것 · 도는 것)", [await ev(`document.queryS
 check("④ [중지] 가 선다(턴 중)", await ev(`!!document.querySelector('${STOP}')`), true);
 await shot("chat-tile-midturn.png");
 
-// H2 머리줄 — 이름 뒤 흐린 대화 제목 · ⋯ 앞 [중지](글 · 툴팁) · 몸에는 [중지] 없음
+// H2 머리줄 — 이름 뒤 흐린 대화 제목 · 머리줄에 [중지] 없음(입력 칸의 보내기 자리가 맡는다)
 const LONG_TITLE = "src 폴더 정리 — 오래된 유틸 파일을 모아 옮기고 테스트까지 다시 맞추는 아주 긴 대화 제목";
 await ev(`(window.__convOthers = [{ agent: 'claude', id: '${CONV}', cwd: 'C:\\\\src\\\\proj', branch: null, title: ${JSON.stringify(LONG_TITLE)}, titleSource: 'ai', startedAt: Date.now() - 60000,
   updatedAt: Date.now(), model: null, forkedFrom: null, cwdExists: true }], 1)`);
@@ -441,16 +492,15 @@ await waitFor(`!!(${CT_HEAD})?.querySelector('[data-chat-tile-title]')`, 4000);
 let hs = await headShape();
 check("H2 머리줄 — 이름 뒤 흐린 제목 · 넓은 타일에서도 넘치면 말줄임 · 이름은 안 잘림",
   [hs?.title, hs?.titleAfterName, hs?.titleDim, hs?.nameCut], [LONG_TITLE, true, true, false]);
-check("H2 머리줄 [중지] — ⋯ 앞 · 머리줄 안 · 글 · 툴팁 · 이름표 · 몸에는 없음",
-  [hs?.stop, hs?.stopBeforeMore, hs?.stopInHead, hs?.stopText, hs?.stopTip, hs?.stopLabel, await ev(`document.querySelectorAll('${L} ${STOP}').length`)],
-  [true, true, true, "중지", "중지", "중지", 0]);
-await shot("h2-head-title-stop.png");
-// H3 좁은 타일 — 제목이 먼저 줄고 [중지]는 그림만(이름표 · 툴팁은 남는다)
+check("H2 머리줄에 [중지] 없음 · 입력 칸 보내기 자리가 [중지] 하나 · 보내기 단추 없음",
+  [hs?.stop, await ev(`document.querySelectorAll('${L} ${STOP}').length`), await ev(`!document.querySelector('${L} [data-flip-send]')`)], [false, 1, true]);
+await shot("h2-head-title.png");
+// H3 좁은 타일 — 제목이 먼저 준다
 await send("Emulation.setDeviceMetricsOverride", { width: 400, height: 760, deviceScaleFactor: 1, mobile: false });
 await sleep(700);
 hs = await headShape();
-check("H3 좁은 타일(400) — 제목 말줄임 · 이름 안 잘림 · [중지] 그림만 · 툴팁 · 이름표 · ⋯ 앞",
-  [hs?.titleCut, hs?.nameCut, hs?.stopShown, hs?.stopText, hs?.stopTip, hs?.stopLabel, hs?.stopBeforeMore], [true, false, true, "", "중지", "중지", true]);
+check("H3 좁은 타일(400) — 제목 말줄임 · 이름 안 잘림 · 머리줄 [중지] 없음 · 입력 칸 [중지] 보임",
+  [hs?.titleCut, hs?.nameCut, hs?.stop, (await composerShape())?.stop], [true, false, false, true]);
 await shot("h3-narrow-head.png");
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
 await sleep(500);
@@ -467,10 +517,17 @@ const card = await evj(`(() => { const c = document.querySelector('${L} [data-ch
     diff: [...c.querySelectorAll('[data-chat-tile-perm-diff] .row')].map((r) => r.dataset.op + r.textContent.trim().replace(/^[-+ ]/, '').trim()) }); })()`);
 check("⑤ 카드 — [허용] [거절] 둘뿐 · 카드 안 · 파일 고치기 · 경로 · 줄 diff", [card.buttons, card.inside, card.kind, card.target, card.diff],
   [["허용", "거절"], true, "edit", "C:/src/proj/src/main.ts", [" const a = 1;", "-const b = 2;", "+const b = 3;"]]);
-check("⑤ 기다리는 동안 입력 칸 대신 한 줄", [await ev(`!!document.querySelector('${L} [data-chat-tile-held]')`), await ev(`getComputedStyle(document.querySelector('${L} .composer-slot')).display`)], [true, "none"]);
+check("K 카드가 떠도 입력 칸이 그대로 · 안내 줄 없음 · 보내기 단추 대신 [중지]",
+  [await composerShape(), await ev(`!document.querySelector('${L} [data-chat-tile-held]')`)], [{ shown: true, value: "", readonly: false, send: false, stop: true }, true]);
+await ev(`document.querySelector('${L} [data-flip-input]').focus()`);
+await send("Input.insertText", { text: "카드 뒤에 할 일" });
+c0 = await callCount();
+await key("Enter");
+await sleep(300);
+check("K 카드 대기 중 — 친 글이 보이고 Enter 는 보내지 않는다 · 카드 답도 아님", [(await callsOf("chat_tile_send", c0)).length, (await callsOf("chat_tile_decide", c0)).length, (await composerShape())?.value],
+  [0, 0, "카드 뒤에 할 일"]);
 hs = await headShape();
-check("H4 카드가 떠 입력 칸이 물러나도 머리줄 [중지]가 보인다 · 안내 줄에는 없음(데스크톱)",
-  [hs?.stop, hs?.stopShown, await ev(`!document.querySelector('${L} [data-chat-tile-held] ${STOP}')`)], [true, true, true]);
+check("H4 카드가 떠도 머리줄 [중지] 없음 · 제목은 그대로", [hs?.stop, hs?.title], [false, LONG_TITLE]);
 check("⑤ 늘 허용 · 모드 칩 · 사이드 채팅 [+] 메뉴 없음", await ev(`!document.querySelector('${L} [data-side-chat-allow-chat], ${L} [data-chat-perm-chip], ${L} [data-chat-plus], ${L} [data-flip-pick]')`), true);
 await shot("chat-tile-perm.png");
 c0 = await callCount();
@@ -479,8 +536,8 @@ await sleep(300);
 check("⑤ [허용] = chat_tile_decide{allow}", (await callsOf("chat_tile_decide", c0)).map((a) => [a.chat === CH, a.requestId, a.decision]), [[true, "p1", "allow"]]);
 await emit({ t: "permissionResolved", requestId: "p1", decision: "allow", by: "human" }, CH);
 await sleep(300);
-check("⑤ 답한 카드 = 끝난 한 줄 · 입력 칸 돌아옴", [await ev(`document.querySelector('${L} [data-chat-tile-perm="p1"]')?.textContent.includes('허용함') ?? false`),
-  await ev(`!document.querySelector('${L} [data-chat-tile-held]') && getComputedStyle(document.querySelector('${L} .composer-slot')).display !== 'none'`)], [true, true]);
+check("⑤ 답한 카드 = 끝난 한 줄 · 쓰던 글 그대로", [await ev(`document.querySelector('${L} [data-chat-tile-perm="p1"]')?.textContent.includes('허용함') ?? false`),
+  (await composerShape())?.value], [true, "카드 뒤에 할 일"]);
 
 // ⑥ [중지]
 c0 = await callCount();
@@ -496,6 +553,8 @@ await emit({ t: "turnEnded", turn: "t1", outcome: "interrupted", message: null }
 await sleep(800);
 check("⑥ 턴 끝 — [중지] 걷힘 · 기록에서 받은 말 · 경로 링크", [await ev(`!document.querySelector('${STOP}')`),
   await ev(`document.querySelector('${L}').textContent.includes('먼저 파일을 살펴보겠습니다')`), await ev(`!!document.querySelector('${L} [data-path-link]')`)], [true, true, true]);
+check("K 턴 끝 — 카드 때 쓰던 글이 남고 보내기 단추가 살아 있다", [(await composerShape())?.value, await ev(`document.querySelector('${L} [data-flip-send]')?.disabled === false`)], ["카드 뒤에 할 일", true]);
+await clearField();
 
 // ⑦ 모델 · 강도
 await clickAt(`document.querySelector('${L} [data-chat-model-chip]')`);
@@ -1392,8 +1451,10 @@ await send("Emulation.setDeviceMetricsOverride", { width: 1000, height: 400, dev
 await sleep(700);
 const qSmall = await evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-q-card="f-q1"]'); const b = c.querySelector('[data-chat-tile-perm-body]').getBoundingClientRect();
   const seen = [...c.querySelectorAll('[data-chat-tile-q-option]')].filter((o) => { const r = o.getBoundingClientRect(); return r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5; }).length;
-  return JSON.stringify({ tight: c.hasAttribute('data-tight'), seen }); })()`);
-check("F7b 낮은 타일 — 촘촘한 꼴 · 선택지가 둘 넘게 보인다 · 단추 줄 보임", [qSmall.tight, qSmall.seen >= 3, (await actionsSeen("f-q1")).actions], [true, true, true]);
+  const body = c.querySelector('[data-chat-tile-perm-body]');
+  return JSON.stringify({ tight: c.hasAttribute('data-tight'), seen, scrolls: body.scrollHeight > body.clientHeight + 1 }); })()`);
+// 입력 칸이 남아 카드 높이가 준다 — 보이는 선택지는 둘 · 나머지는 카드 몸을 굴려 닿는다
+check("F7b 낮은 타일 — 촘촘한 꼴 · 선택지 둘 이상 보임 · 나머지는 카드 몸이 구름 · 단추 줄 보임", [qSmall.tight, qSmall.seen >= 2, qSmall.scrolls, (await actionsSeen("f-q1")).actions], [true, true, true, true]);
 await shot("f7-question-small.png");
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
 await sleep(400);
@@ -1431,8 +1492,9 @@ check("⑪ 원격 — 다른 창이 보낸 사람 말풍선 · Codex 명령 카�
   [await ev(`document.querySelector('${L}').textContent.includes('메인 PC 에서 보낸 말')`), await ev(`document.querySelector('${L} [data-chat-tile-perm="q1"]')?.dataset.chatTilePermKind ?? null`), "conv" in (spec?.chat ?? {})],
   [true, "command", false]);
 hs = await headShape();
-check("H5 원격 창 — 카드가 떠 있어도 [중지]는 머리줄(⋯ 앞) · 안내 줄에는 없음 · 띠 없음",
-  [hs?.stop, hs?.stopShown, hs?.stopBeforeMore, await ev(`!document.querySelector('${L} [data-chat-tile-held] ${STOP}')`), await ev(`!document.querySelector('[data-chat-tile-bar]')`)], [true, true, true, true, true]);
+check("H5 원격 창 — 카드가 떠 있어도 머리줄 [중지] 없음 · 입력 칸이 보이고 보내기 자리가 [중지] · 안내 줄 · 띠 없음",
+  [hs?.stop, await composerShape(), await ev(`!document.querySelector('${L} [data-chat-tile-held], [data-chat-tile-bar]')`)],
+  [false, { shown: true, value: "", readonly: false, send: false, stop: true }, true]);
 await shot("chat-tile-remote.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('${L} [data-chat-tile-deny]')`);
@@ -1520,6 +1582,41 @@ await sleep(300);
 spec = await chatSpec();
 check("㊸ E11 원격 — 칩 Plan · 명세에 permMode 없음", [(await modeChip()).text, "permMode" in (spec?.chat ?? {})], ["Plan", false]);
 await shot("e11-remote-mode.png");
+
+// K 원격 창 — 카드 대기 중 입력 칸: 친 글 · Enter 막힘 · 주변 칩 · 포커스 없어도 [중지] · 답한 뒤 그대로 보냄
+await emit({ t: "turnStarted", turn: "k1" }, CHAT);
+await emit({ t: "permission", requestId: "k-p", kind: "command", title: "npm run build", detail: "npm run build", toolName: "commandExecution", input: { command: "npm run build", cwd: "C:\\src\\proj" } }, CHAT);
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-perm="k-p"]')`, 3000);
+await sleep(300);
+await ev(`document.querySelector('${L} [data-flip-input]').focus()`);
+await send("Input.insertText", { text: "빌드 뒤에 테스트도" });
+c0 = await callCount();
+await key("Enter");
+await sleep(300);
+check("K 원격 — 친 글 그대로 · Enter 로 send 0 · decide 0 · 보내기 단추 대신 [중지]", [(await callsOf("chat_tile_send", c0)).length, (await callsOf("chat_tile_decide", c0)).length, await composerShape()],
+  [0, 0, { shown: true, value: "빌드 뒤에 테스트도", readonly: false, send: false, stop: true }]);
+check("K 원격 — 모델 칩은 턴 중처럼 잠김", await ev(`document.querySelector('${L} [data-chat-model-chip]')?.getAttribute('aria-disabled') ?? null`), "true");
+check("K 원격 — 모드 칩은 턴 중처럼 열린다", await openModeMenu(), true);
+await key("Escape");
+check("K 원격 — Esc 로 모드 메뉴만 닫힘 · 카드 그대로", await ev(`!document.querySelector('[data-chat-tile-mode-menu]') && !!document.querySelector('${L} [data-chat-tile-perm="k-p"] [data-chat-tile-allow]')`), true);
+await shot("k-remote-card-composer.png");
+await ev(`(document.activeElement?.blur(), 1)`);
+await sleep(200);
+check("K 원격 — 포커스가 타일 밖이어도 [중지] 보임", [await ev(`!document.querySelector('${L}').contains(document.activeElement)`), (await composerShape())?.stop], [true, true]);
+c0 = await callCount();
+await clickAt(`document.querySelector('${L} ${STOP}')`);
+await sleep(300);
+check("K 원격 — 카드 대기 중 [중지] = interrupt 하나 · decide 0", [(await callsOf("chat_tile_interrupt", c0)).map((a) => a.chat === CHAT), (await callsOf("chat_tile_decide", c0)).length], [[true], 0]);
+await clickAt(`document.querySelector('${L} [data-chat-tile-perm="k-p"] [data-chat-tile-deny]')`);
+await emit({ t: "permissionResolved", requestId: "k-p", decision: "deny", by: "human" }, CHAT);
+await emit({ t: "turnEnded", turn: "k1", outcome: "interrupted", message: null }, CHAT);
+await sleep(600);
+check("K 원격 — 턴 끝 · 쓰던 글 그대로 · 보내기 단추", [(await composerShape())?.value, (await composerShape())?.send, await ev(`!document.querySelector('${L} ${STOP}')`)], ["빌드 뒤에 테스트도", true, true]);
+await ev(`document.querySelector('${L} [data-flip-input]').focus()`);
+c0 = await callCount();
+await key("Enter");
+await sleep(400);
+check("K 원격 — 답한 뒤 Enter = 쓰던 글 그대로 send 하나", (await callsOf("chat_tile_send", c0)).map((a) => [a.chat === CHAT, a.text]), [[true, "빌드 뒤에 테스트도"]]);
 check("B 예외 0", errors.slice(), []);
 
 // ═══ C. 폰 폭 400 ═══════════════════════════════════════════════════════════════════
@@ -1545,15 +1642,15 @@ await sleep(400);
 const phoneCard = async (id) => evj(`(() => { const c = document.querySelector('[data-chat-tile-perm="${id}"]'); const R = c.getBoundingClientRect(); const pre = c.querySelector('pre');
   return JSON.stringify({ inside: R.left >= -0.5 && R.right <= innerWidth + 0.5, wrap: !pre || pre.scrollWidth <= pre.clientWidth + 1, scroll: document.documentElement.scrollWidth <= innerWidth + 1 }); })()`);
 check("⑱ 폰 — 명령 카드 화면 안 · 줄바꿈", await phoneCard("m-cmd"), { inside: true, wrap: true, scroll: true });
-// H6 폰 — 머리줄이 없어 입력 칸이 물러난 동안 [중지]는 안내 줄에 · 누르기 좋은 크기 · 누르면 끊는다
-const heldStop = await evj(`(() => { const s = document.querySelector('${L} [data-chat-tile-held] ${STOP}'); if (!s) return 'null'; const S = s.getBoundingClientRect();
-  return JSON.stringify({ n: document.querySelectorAll('${STOP}').length, head: !!${CT_HEAD}, inside: S.left >= -0.5 && S.right <= innerWidth + 0.5 && S.bottom <= innerHeight + 0.5, tall: S.height >= 36, text: s.textContent.trim(), label: s.getAttribute('aria-label') }); })()`);
-check("H6 폰 — 머리줄 없음 · [중지]는 안내 줄에 하나 · 화면 안 · ≥ 36px · 글", heldStop, { n: 1, head: false, inside: true, tall: true, text: "중지", label: "중지" });
-await shot("h6-phone-held-stop.png");
+// H6 폰 — 머리줄이 없어도 카드 대기 중 [중지]는 입력 칸의 보내기 자리 · 누르면 끊는다
+check("H6 폰 — 머리줄 없음 · 안내 줄 없음 · 입력 칸 보임 · [중지] 하나 · 화면 안",
+  [await ev(`!${CT_HEAD}`), await ev(`!document.querySelector('${L} [data-chat-tile-held]')`), await ev(`document.querySelectorAll('${STOP}').length`), await composerShape()],
+  [true, true, 1, { shown: true, value: "", readonly: false, send: false, stop: true }]);
+await shot("h6-phone-card-stop.png");
 c0 = await callCount();
-await clickAt(`document.querySelector('${L} [data-chat-tile-held] ${STOP}')`);
+await clickAt(`document.querySelector('${L} ${STOP}')`);
 await sleep(300);
-check("H6 폰 — 안내 줄 [중지] = chat_tile_interrupt 하나", (await callsOf("chat_tile_interrupt", c0)).map((a) => a.chat === CHAT), [true]);
+check("H6 폰 — 입력 칸 [중지] = chat_tile_interrupt 하나", (await callsOf("chat_tile_interrupt", c0)).map((a) => a.chat === CHAT), [true]);
 check("㉘ 폰 — 명령 카드의 단추 줄이 굴리지 않아도 보임 · 카드가 대화 칸 안", await actionsSeen("m-cmd").then((x) => [x.actions, x.fits]), [true, true]);
 await shot("chat-tile-phone-command-actions.png");
 await ev(`document.querySelector('[data-chat-tile-perm="m-cmd"]').scrollIntoView({ block: 'center' })`);
@@ -3765,7 +3862,9 @@ await bootPage({ remote: false, width: 1280, height: 860 });
 errors.length = 0;
 const TITLES = importApp("app/titles.svelte.ts");
 const tabTitleNow = () => ev(`(async () => { const w = await ${W}; const ti = await ${TITLES}; return ti.displayTabTitle(w.activeTab()); })()`);
-const headOf = (paneId) => ev(`document.querySelector('[data-pane="${paneId}"]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+/** 머리줄 — CLI 이름이 있고 '채팅' 글자는 없다(터미널 모양 AI 타일과 같은 이름) */
+const headNamed = (head, name) => !!head && head.includes(name) && !head.includes("채팅");
+const headOf = (paneId) => ev(`document.querySelector('[data-pane="${paneId}"] > [data-pane-head]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
 const CHIP = `document.querySelector('${L} [data-chat-model-chip]')`;
 const openModelMenu = async () => {
   await clickAt(CHIP);
@@ -3791,7 +3890,7 @@ const waitSwap = async (oldChat, from) => {
 // X1 메뉴 맨 위 CLI 줄 — 사이드 채팅 모델 풍선과 같은 세그먼트 · 로고 · 지금 CLI 고름 · 아래는 그대로
 let xs = await openCT("claude", null);
 let XC = xs.chat.chatId;
-check("X1 (준비) Claude 채팅 잎 · 탭 제목 · 머리", [xs.chat.cli, (await tabTitleNow())?.includes("Claude Code"), (await headOf(xs.id))?.includes("Claude Code 채팅")], ["claude", true, true]);
+check("X1 (준비) Claude 채팅 잎 · 탭 제목 · 머리", [xs.chat.cli, (await tabTitleNow())?.includes("Claude Code"), headNamed(await headOf(xs.id), "Claude Code")], ["claude", true, true]);
 await setField("쓰던 글 그대로");
 check("X1 모델 메뉴 열림", await openModelMenu(), true);
 let xm = await cliMenu();
@@ -3819,7 +3918,7 @@ check("X2 빈 대화 → 바로 Codex 새 잎 · 같은 자리 · 폴더만 물�
 check("X2 옛 항목 close · 새 항목은 open{fresh, codex}(CLI 를 띄우지 않음) · 보내기 없음",
   [(await callsOf("chat_tile_close", x0)).map((a) => a.chat === XC), (await callsOf("chat_tile_open", x0)).map((a) => [a.chat === xn?.chat?.chatId, a.cli, a.mode?.kind]), (await callsOf("chat_tile_send", x0)).length],
   [[true], [[true, "codex", "fresh"]], 0]);
-check("X2 머리 · 탭 제목이 Codex 를 따른다 · 메뉴 닫힘", [(await headOf(xn?.id))?.includes("Codex 채팅"), (await tabTitleNow())?.includes("Codex"), await ev(`!document.querySelector('[data-flip-model-menu]')`)], [true, true, true]);
+check("X2 머리 · 탭 제목이 Codex 를 따른다 · 메뉴 닫힘", [headNamed(await headOf(xn?.id), "Codex"), (await tabTitleNow())?.includes("Codex"), await ev(`!document.querySelector('[data-flip-model-menu]')`)], [true, true, true]);
 check("X2 쓰던 글이 새 잎 입력 칸으로 · 포커스도", await fieldState().then((f) => [f.value, f.focus]), ["쓰던 글 그대로", true]);
 await shot("x2-switched-codex.png");
 xs = xn;
@@ -3867,7 +3966,7 @@ check("X3 대화 · 첨부가 있어도 바로 Claude 새 잎 · 같은 자리 �
   [xn?.chat?.cli, xn?.chat?.chatId !== XC, xn?.tab === xs.tab, "conv" in (xn?.chat ?? {}), (await callsOf("chat_tile_close", x0)).map((a) => a.chat === XC), (await callsOf("chat_tile_send", x0)).length],
   ["claude", true, true, false, [true], 0]);
 check("X3 머리 · 탭 제목 Claude Code · 메뉴 닫힘 · 쓰던 글 · 포커스 · 첨부 칩 없음",
-  [(await headOf(xn?.id))?.includes("Claude Code 채팅"), (await tabTitleNow())?.includes("Claude Code"), await ev(`!document.querySelector('[data-flip-model-menu]')`),
+  [headNamed(await headOf(xn?.id), "Claude Code"), (await tabTitleNow())?.includes("Claude Code"), await ev(`!document.querySelector('[data-flip-model-menu]')`),
     ...(await fieldState().then((f) => [f.value, f.focus])), await ev(`document.querySelectorAll('${L} [data-flip-attachment]').length`)],
   [true, true, true, "다음 글", true, 0]);
 await shot("x3-switched-claude.png");
@@ -3895,6 +3994,371 @@ for (const [w, h, name] of [[560, 400, "x6-small-tile.png"], [400, 760, "x6-narr
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
 check("X 예외 0", errors.slice(), []);
 
+// ═══ Y. CLI 기본 — 고르지 않았으면 CLI 가 알린 실제 모델 · 강도를 흐리게(첫 메시지 전에는 Default) ═══════════════════
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const Y_LV = ["low", "medium", "high", "xhigh", "max"];
+const Y_READY = { t: "ready", cli: "codex", version: "0.172.0", model: "gpt-6.2-sol", models: ["gpt-6.2-sol", "gpt-6.1-terra"],
+  efforts: { "": Y_LV, "gpt-6.2-sol": Y_LV, "gpt-6.1-terra": Y_LV }, conversationId: null };
+const Y_DEF = { model: "gpt-6.2-sol", effort: "high" };
+const Y_BASE = { cli: "codex", permMode: null, cliMode: CXMODE, commands: CODEX_CMDS, tiers: TIERS };
+/** 칩 — 이름 · 흐림 · 막대(고른 칸 · 흐린 칸) · 이름표 · 타일 안 · 말줄임 */
+const ychip = () =>
+  evj(`(() => { const c = document.querySelector('${L} [data-chat-model-chip]'); if (!c) return 'null'; const n = c.querySelector('[data-chat-model-name]'); const g = c.querySelector('[data-chat-effort-bars]');
+    const box = c.closest('[data-pane]')?.getBoundingClientRect(); const C = c.getBoundingClientRect();
+    return JSON.stringify({ name: n?.textContent.trim() ?? null, dim: n?.hasAttribute('data-cli-default') ?? false, color: n ? getComputedStyle(n).color : null,
+      filled: Number(g?.dataset.chatEffortBars ?? 0), ghost: Number(g?.dataset.chatEffortGhost ?? 0), title: c.title, aria: c.getAttribute('aria-label'),
+      inBox: !!box && C.right <= box.right + 0.5 && C.left >= box.left - 0.5 && C.width > 0, noX: document.documentElement.scrollWidth <= innerWidth + 1 }); })()`);
+/** 모델 메뉴 — Default 줄 덧붙임 · 강도 머리 · 흐린 칸 · Default 고리 이름표 */
+const ymenu = () =>
+  evj(`(() => { const m = document.querySelector('[data-flip-model-menu]'); if (!m) return 'null'; const d = m.querySelector('[data-flip-model=""]'); const ring = m.querySelector('[data-chat-effort=""]');
+    const R = m.getBoundingClientRect();
+    return JSON.stringify({ def: d?.querySelector('.row-label')?.firstChild?.textContent.trim() ?? null, hint: d?.querySelector('[data-flip-model-hint]')?.textContent.trim() ?? null,
+      checked: [...m.querySelectorAll('[data-flip-model][aria-checked="true"]')].map((x) => x.dataset.flipModel),
+      now: m.querySelector('[data-chat-effort-now]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null, effHint: m.querySelector('[data-chat-effort-default]')?.textContent.trim() ?? null,
+      ghost: m.querySelectorAll('[data-chat-effort-gauge] .seg.ghost').length, ringTitle: ring?.title ?? null,
+      inside: R.left >= -0.5 && R.right <= innerWidth + 0.5 && R.top >= -0.5 && R.bottom <= innerHeight + 0.5,
+      locked: d?.getAttribute('aria-disabled') === 'true', why: m.querySelector('[data-flip-model-locked=""]')?.textContent.trim() ?? null,
+      whyIn: (() => { const w = m.querySelector('[data-flip-model-locked=""]'); if (!w) return null; const W = w.getBoundingClientRect();
+        return W.width > 0 && W.left >= R.left - 0.5 && W.right <= R.right + 0.5 && w.scrollWidth <= w.clientWidth + 1; })(),
+      described: !!d?.getAttribute('aria-describedby') && document.getElementById(d.getAttribute('aria-describedby'))?.textContent.trim() === m.querySelector('[data-flip-model-locked=""]')?.textContent.trim() }); })()`);
+
+// Y1 CLI 를 띄우기 전 — 지금처럼 Default
+let ys = await openCT("codex", Y_BASE);
+let YC = ys.chat.chatId;
+let yc = await ychip();
+check("Y1 띄우기 전 — Default · 흐림 없음 · 막대 빈 칸", [yc?.name, yc?.dim, yc?.filled, yc?.ghost], ["Default", false, 0, 0]);
+await shot("y1-before-cli.png");
+// Y2 뜬 뒤 — 흐린 실제 이름 + 강도 막대 흐리게 · 이름표에 CLI 기본
+await emit(Y_READY, YC);
+await emit({ t: "cliDefault", ...Y_DEF, defaultKnown: true }, YC);
+await sleep(400);
+yc = await ychip();
+check("Y2 뜬 뒤 — 흐린 실제 이름 · 막대 흐린 3칸(high) · 고른 칸 0", [yc?.name, yc?.dim, yc?.filled, yc?.ghost], ["GPT-6.2-Sol", true, 0, 3]);
+check("Y2 이름표 — CLI 기본(실제 값) · title = aria-label", [yc?.title, yc?.aria === yc?.title], ["Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)", true]);
+const yDimColor = yc?.color;
+await shot("y2-cli-default-chip.png");
+// Y3 메뉴 — Default 줄 뒤 흐린 실제 이름 · 고른 상태는 Default · 강도 머리 · 흐린 칸 · 고리 이름표 · 속도 줄 그대로
+check("Y3 (준비) 메뉴 열림", await openModelMenu(), true);
+await sleep(300);
+let ym = await ymenu();
+check("Y3 메뉴 — Default 줄 덧붙임 · 체크는 Default 하나", [ym?.def, ym?.hint, ym?.checked], ["Default", "GPT-6.2-Sol", [""]]);
+check("Y3 강도 — 머리 Default + High · 흐린 칸 3 · 고리 이름표 · 화면 안", [ym?.now, ym?.effHint, ym?.ghost, ym?.ringTitle, ym?.inside], ["Default High", "High", 3, "Default · High", true]);
+check("Y3 Codex 속도 줄 그대로 · 설정 읽기 없음(스레드 값을 이미 안다)", [(await tierMenu())?.rows, (await callsOf("chat_tile_cli_settings")).length], [["default", "priority"], 0]);
+await shot("y3-menu-default-row.png");
+// Y4 직접 고르면 밝은 글 — 흐린 글과 색이 다르다 · 막대 흐림 없음
+let y0 = await callCount();
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model="gpt-6.1-terra"]')`);
+await sleep(400);
+ym = await ymenu();
+check("Y4 고름 → set_model{gpt-6.1-terra} · 메뉴 Default 줄은 기억한 처음 모델 · 강도 덧붙임 없음", [(await callsOf("chat_tile_set_model", y0)).map((a) => a.model), ym?.hint, ym?.effHint, ym?.ghost], [["gpt-6.1-terra"], "GPT-6.2-Sol", null, 0]);
+await press("Escape");
+await sleep(200);
+yc = await ychip();
+check("Y4 칩 — 고른 이름 · 흐림 없음 · 흐린 글과 색이 다름 · 이름표(aria)에 CLI 기본 없음",
+  [yc?.name, yc?.dim, yc?.ghost, yc?.color !== yDimColor, yc?.aria], ["GPT-6.1-Terra", false, 0, true, "Codex · GPT-6.1-Terra · Effort · Default"]);
+await shot("y4-picked-chip.png");
+// Y5 고른 뒤 CLI 가 알린 것은 기본이 아니다
+await emit({ t: "cliDefault", model: "gpt-6.1-terra", effort: "high" }, YC);
+await sleep(300);
+yc = await ychip();
+check("Y5 고른 뒤의 알림 — 그대로 밝은 고른 이름", [yc?.name, yc?.dim, yc?.ghost], ["GPT-6.1-Terra", false, 0]);
+// Y6 산 프로세스에서 Default — 이 대화가 처음 쓰던 모델로 되돌리기(서버가 그 모델을 이름으로 다시 지정한다) · 오류 줄 없음 ·
+// CLI 의 확인(cliDefault) 전에는 Default 만, 확인 뒤에는 흐린 실제 이름 · 명세 model 빈 값. 띄우기 전의 되돌리기는 Z1
+y0 = await callCount();
+await openModelMenu();
+ym = await ymenu();
+check("Y6 (준비) 처음 모델을 안다 — Default 줄 잠김 없음 · 이유 글 없음", [ym?.locked, ym?.why], [false, null]);
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model=""]')`);
+await sleep(400);
+ym = await ymenu();
+check("Y6 산 프로세스의 Default → set_model{\"\"} · 체크는 Default · 오류 줄 없음",
+  [(await callsOf("chat_tile_set_model", y0)).map((a) => a.model), ym?.checked, await ev(`!!document.querySelector('${L} [data-chat-tile-error]')`)], [[""], [""], false]);
+await press("Escape");
+await sleep(200);
+yc = await ychip();
+check("Y6 확인 전 — 칩은 기억한 값(흐린 이름) · 명세 model 빈 값", [yc?.name, yc?.dim, (await chatSpec())?.chat?.model], ["GPT-6.2-Sol", true, ""]);
+await emit({ t: "cliDefault", ...Y_DEF, defaultKnown: true }, YC);
+await sleep(400);
+yc = await ychip();
+check("Y6 확인 뒤 — 칩 흐린 실제 이름 · 흐린 막대 · 이름표(aria)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
+await shot("y6-default-back.png");
+await openModelMenu();
+await sleep(300);
+ym = await ymenu();
+check("Y6 확인 뒤 메뉴 — Default 줄 덧붙임 · 체크 Default", [ym?.hint, ym?.checked], ["GPT-6.2-Sol", [""]]);
+await press("Escape");
+await sleep(200);
+await closeCT((await chatSpec()) ?? ys);
+// Y6b 처음 모델을 모르는 대화(다시 연 지난 대화 · 처음부터 고른 모델로 연 타일) — Default 줄 잠김 + 이유 한 줄 · 눌러도 요청 없음 · 오류 줄 없음
+ys = await openCT("codex", Y_BASE);
+YC = ys.chat.chatId;
+await emit({ ...Y_READY, conversationId: CONV }, YC);
+await emit({ t: "cliDefault", model: "gpt-6.1-terra", effort: "high", defaultKnown: false }, YC);
+await sleep(300);
+await openModelMenu();
+await sleep(300);
+check("Y6b (준비) 고르지 않은 동안 — Default 줄 잠김 없음 · 이 대화가 알린 값", [(await ymenu())?.locked, (await ymenu())?.hint, (await chatSpec())?.chat?.seen], [false, "GPT-6.1-Terra", { model: "gpt-6.1-terra", effort: "high" }]);
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model="gpt-6.2-sol"]')`);
+await sleep(400);
+y0 = await callCount();
+ym = await ymenu();
+check("Y6b 모르는 대화 — Default 줄 잠김 · 이유 글 · 메뉴 폭 안 · aria-describedby",
+  [ym?.locked, ym?.why, ym?.whyIn, ym?.described, ym?.hint], [true, "이 대화가 처음 쓰던 모델을 알 수 없어 되돌릴 수 없습니다", true, true, null]);
+await shot("y6b-default-locked.png");
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model=""]')`);
+await sleep(400);
+ym = await ymenu();
+check("Y6b 잠긴 줄을 눌러도 요청 없음 · 체크 그대로 · 오류 줄 없음",
+  [(await callsOf("chat_tile_set_model", y0)).length, ym?.checked, await ev(`!!document.querySelector('${L} [data-chat-tile-error]')`)], [0, ["gpt-6.2-sol"], false]);
+await press("Escape");
+// Y6c 작은 타일(560×400) — 이유 글이 메뉴 폭 안
+await send("Emulation.setDeviceMetricsOverride", { width: 560, height: 400, deviceScaleFactor: 1, mobile: false });
+await sleep(600);
+await openModelMenu();
+await sleep(300);
+ym = await ymenu();
+check("Y6c 560×400 — 잠긴 줄 · 이유 글 메뉴 폭 안 · 메뉴 화면 안", [ym?.locked, ym?.whyIn, ym?.inside], [true, true, true]);
+await shot("y6c-locked-small.png");
+await press("Escape");
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+await sleep(400);
+await closeCT((await chatSpec()) ?? ys);
+ys = await openCT("codex", Y_BASE);
+YC = ys.chat.chatId;
+await emit(Y_READY, YC);
+await emit({ t: "cliDefault", ...Y_DEF, defaultKnown: true }, YC);
+await sleep(300);
+// Y7 리로드 — 서버 스냅숏(cliDefault)으로 다시 붙어도 같다(사건 ready 없이 · 강도 목록은 기본 표)
+await reloadWith({ ...Y_BASE, status: "ready", cliModel: "gpt-6.2-sol", cliDefault: Y_DEF });
+yc = await ychip();
+check("Y7 리로드 뒤 — 흐린 실제 이름 · 흐린 막대 · 이름표", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.title], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
+await openModelMenu();
+await sleep(300);
+ym = await ymenu();
+check("Y7 리로드 뒤 메뉴 — Default 줄 덧붙임 · 속도 줄 그대로", [ym?.hint, ym?.effHint, (await tierMenu())?.rows], ["GPT-6.2-Sol", "High", ["default", "priority"]]);
+await shot("y7-reload-menu.png");
+await press("Escape");
+// Y8 프로세스가 끝나도 기억한 값(명세 seen)을 같은 흐린 모양으로
+await emit({ t: "exited", code: 0, reason: "exit" }, (await chatSpec())?.chat?.chatId);
+await sleep(300);
+yc = await ychip();
+check("Y8 CLI 끝 — 기억한 흐린 이름 · 흐린 막대 · 이름표(aria)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
+await ev(`(sessionStorage.removeItem('h.snap'), window.__ctSnap = null, 1)`);
+await closeCT((await chatSpec()) ?? ys);
+// Y9 Claude — 실제 모델은 흐리게 · 강도는 알 길이 없어 막대는 그대로
+ys = await openCT("claude", { permMode: null, cliMode: CMODE, commands: CLAUDE_CMDS, status: "ready", cliDefault: { model: "claude-fable-5-2", effort: null } });
+YC = ys.chat.chatId;
+yc = await ychip();
+check("Y9 Claude — 흐린 Fable 5.2 · 흐린 막대 없음 · 이름표", [yc?.name, yc?.dim, yc?.ghost, yc?.title], ["Fable 5.2", true, 0, "Claude Code · CLI 기본(Fable 5.2) · Effort · Default"]);
+await openModelMenu();
+await sleep(300);
+ym = await ymenu();
+check("Y9 Claude 메뉴 — Default 줄 덧붙임 · 강도 덧붙임 없음", [ym?.hint, ym?.effHint, ym?.ghost, ym?.ringTitle], ["Fable 5.2", null, 0, "Default"]);
+await shot("y9-claude-menu.png");
+await press("Escape");
+// Y10 작은 타일(560×400) · 좁은 창(400) — 칩이 타일 밖으로 넘치지 않는다
+for (const [w, h, name] of [[560, 400, "y10-small-tile.png"], [400, 760, "y10-narrow.png"]]) {
+  await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+  await sleep(600);
+  yc = await ychip();
+  check(`Y10 ${w}×${h} — 흐린 이름 · 칩이 타일 안 · 가로 넘침 없음`, [yc?.dim, yc?.inBox, yc?.noX], [true, true, true]);
+  await shot(name);
+}
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+await sleep(300);
+await ev(`(window.__ctSnap = null, 1)`);
+await closeCT(ys);
+check("Y 예외 0", errors.slice(), []);
+
+// ═══ Z. 모델 메뉴의 설정 읽기(Claude 실효 강도) · 띄우기 전 Default 되돌리기 ═══════════════════════════════
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const Z_BASE = { permMode: null, cliMode: CMODE, commands: CLAUDE_CMDS };
+const settingsAsks = (from) => callsOf("chat_tile_cli_settings", from);
+const errLine = () => ev(`!!document.querySelector('${L} [data-chat-tile-error]')`);
+const pickRow = (v) => clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model="${v}"]')`);
+// Z1 띄우기 전 — 메뉴를 열어도 묻지 않는다 · 골랐다가 Default 면 값만 비운다(오류 없음 · 칩 Default) · 다음 보내기가 띄운다
+const zs = await openCT("claude", Z_BASE);
+const ZC = zs.chat.chatId;
+let z0 = await callCount();
+check("Z1 (준비) 메뉴 열림", await openModelMenu(), true);
+await sleep(300);
+await pickRow("opus");
+await sleep(300);
+await pickRow("");
+await sleep(400);
+check("Z1 띄우기 전 — 설정 읽기 없음 · set_model [opus, \"\"] · 오류 줄 없음",
+  [(await settingsAsks(z0)).length, (await callsOf("chat_tile_set_model", z0)).map((a) => a.model), await errLine()], [0, ["opus", ""], false]);
+await press("Escape");
+await sleep(200);
+yc = await ychip();
+check("Z1 칩 Default · 명세 model 빈 값", [yc?.name, yc?.dim, (await chatSpec())?.chat?.model], ["Default", false, ""]);
+await shot("z1-default-before-start.png");
+z0 = await callCount();
+await typeIn("hi");
+await press("Enter");
+await sleep(400);
+check("Z1 다음 보내기 = send(띄움)", (await callsOf("chat_tile_send", z0)).map((a) => [a.chat === ZC, a.text]), [[true, "hi"]]);
+// Z2 뜬 뒤 — 메뉴를 열면 설정 읽기 한 번
+await emit({ t: "ready", cli: "claude", version: "2.1.332", model: null, models: [], efforts: {}, conversationId: null }, ZC);
+await emit({ t: "turnStarted", turn: null }, ZC);
+await emit({ t: "turnEnded", turn: null, outcome: "ok", message: null }, ZC);
+await emit({ t: "cliDefault", model: "claude-fable-5-2", effort: null, defaultKnown: true }, ZC);
+await sleep(400);
+yc = await ychip();
+check("Z2 (준비) 뜬 뒤 — 흐린 Fable 5.2 · 강도는 아직 모름", [yc?.name, yc?.dim, yc?.ghost], ["Fable 5.2", true, 0]);
+z0 = await callCount();
+await openModelMenu();
+await sleep(300);
+check("Z2 메뉴를 열면 설정 읽기 한 번 — {chat, epoch}", await settingsAsks(z0), [{ chat: ZC, epoch: 1 }]);
+// Z3 답 전에 다시 열어도 둘째 없음
+await press("Escape");
+await sleep(200);
+await openModelMenu();
+await sleep(300);
+check("Z3 답 전에 다시 열어도 설정 읽기 한 번", (await settingsAsks(z0)).length, 1);
+// Z4 답 — 강도 머리 · 칩 막대가 Codex 와 같은 모양으로
+await emit({ t: "cliDefault", model: "claude-fable-5-2", effort: "high", defaultKnown: true }, ZC);
+await sleep(400);
+ym = await ymenu();
+check("Z4 답 — 메뉴 강도 머리 Default High · 흐린 칸 · 고리 이름표 · Default 줄 덧붙임",
+  [ym?.now, ym?.effHint, ym?.ghost > 0, ym?.ringTitle, ym?.hint], ["Default High", "High", true, "Default · High", "Fable 5.2"]);
+await shot("z4-claude-effort-menu.png");
+await press("Escape");
+await sleep(200);
+yc = await ychip();
+check("Z4 칩 — 흐린 이름 · 흐린 강도 막대 · 이름표(aria — 포커스 중 title 은 말풍선이 옮긴다)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["Fable 5.2", true, true, "Claude Code · CLI 기본(Fable 5.2) · Effort · CLI 기본(High)"]);
+await shot("z4-claude-effort-chip.png");
+// Z5 읽기 실패 — 오류 글 없이 그대로
+await ev(`(window.__ctSettingsFail = '[not-ready] the CLI settings were not read', 1)`);
+z0 = await callCount();
+await openModelMenu();
+await sleep(400);
+check("Z5 읽기 실패 — 한 번 물음 · 오류 줄 없음 · 강도 머리 그대로", [(await settingsAsks(z0)).length, await errLine(), (await ymenu())?.now], [1, false, "Default High"]);
+await press("Escape");
+await sleep(200);
+await ev(`(window.__ctSettingsFail = null, 1)`);
+// Z6 일하는 중 — 칩이 잠겨 메뉴 · 읽기 · 바꾸기가 없다
+await emit({ t: "turnStarted", turn: null }, ZC);
+await sleep(300);
+z0 = await callCount();
+await clickAt(CHIP);
+await sleep(400);
+check("Z6 일하는 중 — 메뉴 없음 · 설정 읽기 없음 · set_model 없음",
+  [await ev(`!!document.querySelector('[data-flip-model-menu]')`), (await settingsAsks(z0)).length, (await callsOf("chat_tile_set_model", z0)).length], [false, 0, 0]);
+await emit({ t: "turnEnded", turn: null, outcome: "ok", message: null }, ZC);
+await sleep(300);
+// Z7 산 프로세스에서 골랐다가 Default — 처음 모델(Fable 5.2)로 되돌리기 · 오류 줄 없음 · 확인 전에는 Default · 확인 뒤 흐린 이름 · 고른 동안에는 설정 읽기 없음
+z0 = await callCount();
+await openModelMenu();
+await sleep(300);
+await pickRow("opus");
+await sleep(300);
+await press("Escape");
+await sleep(200);
+const z7 = await callCount();
+await openModelMenu();
+await sleep(300);
+check("Z7 고른 모델 — 메뉴를 열어도 설정 읽기 없음 · Default 줄 잠김 없음", [(await settingsAsks(z7)).length, (await ymenu())?.locked], [0, false]);
+await pickRow("");
+await sleep(400);
+await press("Escape");
+await sleep(200);
+yc = await ychip();
+check("Z7 산 프로세스의 Default — set_model [opus, \"\"] · 오류 줄 없음 · 확인 전 칩 Default · 명세 model 빈 값",
+  [(await callsOf("chat_tile_set_model", z0)).map((a) => a.model), await errLine(), yc?.name, yc?.dim, (await chatSpec())?.chat?.model], [["opus", ""], false, "Fable 5.2", true, ""]);
+await emit({ t: "cliDefault", model: "claude-fable-5-2", effort: null, defaultKnown: true }, ZC);
+await sleep(400);
+yc = await ychip();
+check("Z7 확인 뒤 — 흐린 Fable 5.2 · 강도 모름이면 기억한 강도 · 이름표(aria)", [yc?.name, yc?.dim, yc?.aria], ["Fable 5.2", true, "Claude Code · CLI 기본(Fable 5.2) · Effort · CLI 기본(High)"]);
+await shot("z7-default-back.png");
+await closeCT((await chatSpec()) ?? zs);
+check("Z 예외 0", errors.slice(), []);
+
+// ═══ D. 기억한 CLI 기본 — 띄우기 전 · 끝난 뒤 · CLI 바꾼 직후에도 같은 흐린 모양(새 모양 없음) ═══════════════════
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const D_TITLE = "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)";
+// D1 기억이 없으면 지금처럼 Default
+let ds = await openCT("codex", Y_BASE);
+let DC = ds.chat.chatId;
+yc = await ychip();
+check("D1 기억 없음 — Default · 흐림 없음 · 명세 seen 없음", [yc?.name, yc?.dim, yc?.ghost, "seen" in (ds.chat ?? {})], ["Default", false, 0, false]);
+await shot("d1-no-memory.png");
+// 새 대화가 처음 모델을 알린다 → 타일 seen · CLI 별 기억
+await emit(Y_READY, DC);
+await emit({ t: "cliDefault", ...Y_DEF, defaultKnown: true }, DC);
+await sleep(400);
+check("D1 알린 뒤 — 명세 seen · CLI 별 기억", [(await chatSpec())?.chat?.seen, await evj(`localStorage.getItem('aynx.chatTile.cliSeen') || 'null'`)],
+  [Y_DEF, { codex: Y_DEF }]);
+// 고르지 않은 동안 이어 간 대화가 알린 값(defaultKnown 거짓)은 CLI 별 기억에 넣지 않는다
+await emit({ t: "cliDefault", model: "gpt-6.1-terra", effort: "high", defaultKnown: false }, DC);
+await sleep(300);
+check("D1 이어 간 대화의 값 — 타일 seen 만 · CLI 별 기억 그대로",
+  [(await chatSpec())?.chat?.seen?.model, (await evj(`localStorage.getItem('aynx.chatTile.cliSeen') || 'null'`))?.codex?.model], ["gpt-6.1-terra", "gpt-6.2-sol"]);
+await closeCT((await chatSpec()) ?? ds);
+// D2 새 타일 — 첫 메시지 전에 기억한 값을 흐리게 · 보내기 없음
+let d0 = await callCount();
+ds = await openCT("codex", Y_BASE);
+DC = ds.chat.chatId;
+yc = await ychip();
+check("D2 새 타일 첫 메시지 전 — 흐린 실제 이름 · 흐린 막대 · 이름표(aria) · 명세 seen · send 없음 · open 에 seen 없음",
+  [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria, ds.chat.seen, (await callsOf("chat_tile_send", d0)).length, (await callsOf("chat_tile_open", d0)).some((a) => "seen" in a)],
+  ["GPT-6.2-Sol", true, true, D_TITLE, Y_DEF, 0, false]);
+await shot("d2-new-tile-before-first.png");
+// D3 프로세스가 끝나도(exited) 유지
+await emit(Y_READY, DC);
+await emit({ t: "exited", code: 0, reason: "exit" }, DC);
+await sleep(300);
+yc = await ychip();
+check("D3 exited 뒤 — 흐린 실제 이름 유지", [yc?.name, yc?.dim, yc?.aria], ["GPT-6.2-Sol", true, D_TITLE]);
+// D4 다른 모델을 고른 동안 — Default 줄에 기억한 이름(잠기지 않음) · 칩은 고른 이름
+await openModelMenu();
+await sleep(300);
+// 끝난 프로세스는 모델 목록이 없다 — 다시 떠서 처음 모델을 알린 뒤 고른다(고르면 산 cliDefault 는 지워져 Default 줄은 seen 만 본다)
+await press("Escape");
+await emit(Y_READY, DC);
+await emit({ t: "cliDefault", ...Y_DEF, defaultKnown: true }, DC);
+await sleep(300);
+await openModelMenu();
+await sleep(300);
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model="gpt-6.1-terra"]')`);
+await sleep(400);
+ym = await ymenu();
+check("D4 고른 동안 Default 줄 — 기억한 이름 · 잠김 없음 · 체크는 고른 모델", [ym?.hint, ym?.locked, ym?.checked], ["GPT-6.2-Sol", false, ["gpt-6.1-terra"]]);
+await shot("d4-menu-picked-default-hint.png");
+await press("Escape");
+await sleep(200);
+yc = await ychip();
+check("D4 칩 — 고른 이름 · 흐림 없음 · 명세 seen 은 그대로(표시 전용)", [yc?.name, yc?.dim, (await chatSpec())?.chat?.seen, (await chatSpec())?.chat?.model], ["GPT-6.1-Terra", false, Y_DEF, "gpt-6.1-terra"]);
+// D5 CLI 바꾼 직후 — 그 CLI 의 기억(없으면 Default) · 돌아오면 다시 그 CLI 의 기억
+const swapTo = async (cli) => {
+  const old = (await chatSpec())?.chat?.chatId;
+  const from = await callCount();
+  await openModelMenu();
+  await sleep(300);
+  await clickCli(cli);
+  const next = await waitSwap(old, from);
+  await waitFor(`${CHIP}?.getAttribute('aria-disabled') !== 'true'`, 4000);
+  await sleep(300);
+  return next;
+};
+ds = await swapTo("claude");
+yc = await ychip();
+check("D5 Claude 로 — 기억 없음: Default · 명세 seen 없음", [ds?.chat?.cli, yc?.name, yc?.dim, "seen" in (ds?.chat ?? {})], ["claude", "Default", false, false]);
+await emit({ t: "cliDefault", model: "claude-fable-5-2", effort: null, defaultKnown: true }, ds.chat.chatId);
+await sleep(300);
+ds = await swapTo("codex");
+yc = await ychip();
+check("D5 Codex 로 — 바꾼 직후 Codex 의 기억 · 명세 seen", [ds?.chat?.cli, yc?.name, yc?.dim, yc?.aria, ds?.chat?.seen], ["codex", "GPT-6.2-Sol", true, D_TITLE, Y_DEF]);
+await shot("d5-switched-codex-memory.png");
+ds = await swapTo("claude");
+yc = await ychip();
+check("D5 다시 Claude 로 — Claude 의 기억(흐린 Fable 5.2)", [yc?.name, yc?.dim, ds?.chat?.seen], ["Fable 5.2", true, { model: "claude-fable-5-2" }]);
+await closeCT((await chatSpec()) ?? ds);
+check("D 예외 0", errors.slice(), []);
+
 // X7 원격 창 · 폰 — CLI 줄 없음(원격 창은 타일 명세를 쓰지 않는다)
 LABEL = "remote-h-1";
 subGenNow = 1;
@@ -3912,6 +4376,87 @@ for (const [mobile, w, h, name] of [[false, 1280, 860, "x7-remote.png"], [true, 
   await press("Escape");
   check(`X7 ${mobile ? "폰" : "원격 창"} 예외 0`, errors.slice(), []);
 }
+
+// Y11 폰(원격 창) — 스냅숏의 CLI 기본으로 흐린 실제 이름 · 칩이 넘치지 않음 · 메뉴 Default 줄 덧붙임
+await bootPage({ remote: true, width: 400, height: 844, mobile: true });
+errors.length = 0;
+await ev(`(window.__ctSnap = ${JSON.stringify({ status: "ready", cliModel: "gpt-6.2-sol", tiers: TIERS, cliDefault: { model: "gpt-6.2-sol", effort: "high" } })}, 1)`);
+await pushMirror(MIRROR_PANE);
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]') && ${CHIP}?.getAttribute('aria-disabled') !== 'true'`, 8000);
+await sleep(400);
+yc = await ychip();
+check("Y11 폰 — 흐린 실제 이름 · 흐린 막대 · 칩이 타일 안 · 가로 넘침 없음", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.inBox, yc?.noX], ["GPT-6.2-Sol", true, true, true, true]);
+await shot("y11-phone-chip.png");
+if (!(await openModelMenu())) await ev(`(${CHIP}.click(), 1)`);
+await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
+await sleep(300);
+ym = await ymenu();
+check("Y11 폰 메뉴 — Default 줄 덧붙임 · 강도 덧붙임 · 화면 안", [ym?.hint, ym?.effHint, ym?.inside], ["GPT-6.2-Sol", "High", true]);
+await shot("y11-phone-menu.png");
+await press("Escape");
+await ev(`(window.__ctSnap = null, 1)`);
+check("Y11 폰 예외 0", errors.slice(), []);
+
+// Y12 원격 창 · 폰 — 같은 규칙: 처음 모델을 모르면 Default 줄 잠김 + 이유 글(메뉴 폭 안) · 눌러도 요청 없음 · 알면 되돌리기(오류 줄 없음)
+const Y12_WHY = "이 대화가 처음 쓰던 모델을 알 수 없어 되돌릴 수 없습니다";
+const defaultRowClick = () => ev(`(document.querySelector('[data-flip-model-menu] [data-flip-model=""]').click(), 1)`);
+for (const [mobile, w, h, tag, known] of [[true, 400, 844, "phone", false], [false, 1280, 860, "remote", false], [false, 1280, 860, "remote-known", true]]) {
+  await bootPage({ remote: true, width: w, height: h, mobile });
+  errors.length = 0;
+  await ev(`(window.__ctSnap = ${JSON.stringify({ status: "ready", conversationId: CONV, model: "gpt-6.1-terra", cliModel: "gpt-6.1-terra", ...(known ? { defaultKnown: true } : {}) })}, 1)`);
+  await pushMirror(MIRROR_PANE);
+  await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]') && ${CHIP}?.getAttribute('aria-disabled') !== 'true'`, 8000);
+  await sleep(400);
+  if (!(await openModelMenu())) await ev(`(${CHIP}.click(), 1)`);
+  await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
+  await sleep(300);
+  ym = await ymenu();
+  const y12 = await callCount();
+  if (!known) {
+    check(`Y12 ${tag} — 모르는 대화: Default 줄 잠김 · 이유 글 · 메뉴 폭 안 · 화면 안`, [ym?.locked, ym?.why, ym?.whyIn, ym?.inside], [true, Y12_WHY, true, true]);
+    await shot(`y12-${tag}-locked.png`);
+    await defaultRowClick();
+    await sleep(300);
+    check(`Y12 ${tag} — 눌러도 요청 없음 · 오류 줄 없음`, [(await callsOf("chat_tile_set_model", y12)).length, await ev(`!!document.querySelector('${L} [data-chat-tile-error]')`)], [0, false]);
+    await press("Escape");
+  } else {
+    check(`Y12 ${tag} — 아는 대화: 잠김 없음`, [ym?.locked, ym?.why], [false, null]);
+    await defaultRowClick();
+    await sleep(400);
+    await press("Escape");
+    await sleep(200);
+    yc = await ychip();
+    check(`Y12 ${tag} — set_model{""} · 오류 줄 없음 · 확인 전 칩 Default`,
+      [(await callsOf("chat_tile_set_model", y12)).map((a) => a.model), await ev(`!!document.querySelector('${L} [data-chat-tile-error]')`), yc?.name, yc?.dim], [[""], false, "Default", false]);
+    await emit({ t: "cliDefault", model: "gpt-6.2-sol", effort: "high", defaultKnown: true }, CHAT);
+    await sleep(400);
+    yc = await ychip();
+    check(`Y12 ${tag} — 확인 뒤 흐린 실제 이름`, [yc?.name, yc?.dim], ["GPT-6.2-Sol", true]);
+    await shot(`y12-${tag}-back.png`);
+  }
+  await ev(`(window.__ctSnap = null, 1)`);
+  check(`Y12 ${tag} 예외 0`, errors.slice(), []);
+}
+
+// Z9 원격 창 — Claude 모델 메뉴를 열면 설정 읽기 한 번 · 답이 강도 머리를 채운다
+await bootPage({ remote: true, width: 1280, height: 860 });
+errors.length = 0;
+await ev(`(window.__ctSnap = ${JSON.stringify({ cli: "claude", status: "ready", cliMode: CMODE, commands: CLAUDE_CMDS, cliDefault: { model: "claude-fable-5-2", effort: null } })}, 1)`);
+await pushMirror({ ...MIRROR_PANE, chat: { ...MIRROR_PANE.chat, cli: "claude" } });
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]') && ${CHIP}?.getAttribute('aria-disabled') !== 'true'`, 8000);
+await sleep(400);
+const z9 = await callCount();
+if (!(await openModelMenu())) await ev(`(${CHIP}.click(), 1)`);
+await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
+await sleep(300);
+check("Z9 원격 창 — 설정 읽기 한 번", (await callsOf("chat_tile_cli_settings", z9)).map((a) => a.chat), [CHAT]);
+await emit({ t: "cliDefault", model: "claude-fable-5-2", effort: "high" }, CHAT);
+await sleep(400);
+check("Z9 원격 창 — 강도 머리 Default High", (await ymenu())?.now, "Default High");
+await shot("z9-remote-menu.png");
+await press("Escape");
+await ev(`(window.__ctSnap = null, 1)`);
+check("Z9 원격 창 예외 0", errors.slice(), []);
 
 console.log(bad === 0 ? "ALL OK" : `${bad} FAILED`);
 ws.close();

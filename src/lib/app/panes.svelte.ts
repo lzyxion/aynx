@@ -56,6 +56,7 @@ import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { focusPaneBody } from "$lib/pane/focus";
 import { isRemote } from "$lib/app/window.svelte.js";
 import { newChatTileId } from "$lib/chat-tile/spec";
+import { cliSeenSeed } from "$lib/app/chat-tile-seen";
 import {
   activeTab,
   adoptPane,
@@ -234,7 +235,7 @@ export async function openChatTileHere(cli: { command: string; id: string }, at?
   const here = at ?? focusHere();
   if (cli.id !== "claude" && cli.id !== "codex") return;
   const dir = await startDirHere("ai", here);
-  openPaneHere(newChatTilePane({ chatId: newChatTileId(), cli: cli.id, model: "", effort: "", cwd: dir ?? "" }));
+  openPaneHere(newChatTilePane({ chatId: newChatTileId(), cli: cli.id, model: "", effort: "", cwd: dir ?? "", ...cliSeenSeed(cli.id) }));
   await ensureAiCliReady(cli);
 }
 

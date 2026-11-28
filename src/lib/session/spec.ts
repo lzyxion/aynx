@@ -333,6 +333,8 @@ export interface ChatTileSpec {
   permMode?: string;
   /** 사람이 고른 Codex 속도 등급 id — 없으면 CLI 기본(스레드 · 사용자 config) */
   tier?: string;
+  /** 표시 전용 — 이 대화가 마지막으로 알린 CLI 기본(모델 · 강도). 서버에 모델로 보내지 않는다 */
+  seen?: { model: string; effort?: string };
 }
 
 /** 토큰을 싣지 않는다 — 이 명세는 배치 파일 · 창 이관 · 원격 거울로 나간다 */
