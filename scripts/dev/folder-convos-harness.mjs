@@ -456,7 +456,7 @@ check(typeof saved === "string" && !/Feature Y|Busy elsewhere|Fix the flaky|Conv
 const ALT = 1;
 const chatPanes = async () => JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; ${WALK} return JSON.stringify(w.currentWorkspaceTabs().flatMap(t => walk(t.root, [])).filter(p => p.kind === 'chat').map(p => ({ id: p.id, chat: p.chat }))); })()`));
 const focusOf = async () => ev(`(async () => { const w = await ${tabsMod}; const t = w.activeTab(); return t ? w.paneOf(t) : null; })()`);
-const BTNS = (sel) => `JSON.stringify([...${sel}].map(b => ({ act: b.dataset.act, cls: [...b.classList].filter(c => !/^s(velte)?-/.test(c)).join(' '), disabled: b.disabled, title: b.title, text: b.textContent.trim(), fits: b.scrollWidth <= b.clientWidth + 1 })))`;
+const BTNS = (sel) => `JSON.stringify([...${sel}].map(b => ({ act: b.dataset.act, cls: [...b.classList].filter(c => !/^s(velte)?-/.test(c)).join(' '), disabled: b.disabled, title: b.title, aria: b.getAttribute('aria-label'), text: b.textContent.trim(), icon: !!b.querySelector('svg'), fits: b.scrollWidth <= b.clientWidth + 1 })))`;
 const acts = async (rid) => JSON.parse(await ev(`(() => { const r = ${PICK}?.querySelector('[data-fc-row="${rid}"]'); return r ? ${BTNS(`r.querySelectorAll('[data-convo-acts] [data-act]')`)} : 'null'; })()`));
 const selectRow = async (rid) => { await ev(`${PICK}.querySelector('[data-fc-row="${rid}"] .main').click()`); await sleep(200); };
 const openPicker = async (pane) => { await focusPaneBody(pane); await key("KeyY", CTRL | SHIFT, "Y"); await sleep(900); };
@@ -479,13 +479,15 @@ await key("Enter", ALT); await sleep(400);
 check((await opens()).length === 0 && (await ev(`!!${PICK}`)) === true, "A1 끔 → Alt+Enter 는 아무것도 하지 않는다");
 await key("Escape"); await sleep(300);
 
-// A2 켬 → [⋯][터미널로 열기][채팅으로 열기] 같은 무게
+// A2 켬 → [⋯][터미널][채팅] 아이콘 단추 — 이름은 aria-label · 말풍선
 await setChat(true);
 await openPicker(shellC);
 a = await acts(id(20));
 check(JSON.stringify(a?.map((b) => b.act)) === JSON.stringify(["more", "resume", "resume-chat"]), `A2 켬 → 단추 셋 (${JSON.stringify(a?.map((b) => b.act))})`);
-check(a?.[1].cls === "btn btn-secondary btn-sm" && a[2].cls === a[1].cls && a[1].text === "터미널로 열기" && a[2].text === "채팅으로 열기", `A2 두 단추 같은 class · 글자 (${a?.[1].cls} | ${a?.[2].cls})`);
-check(a?.[1].title === "터미널로 열기 (Enter)" && a[2].title === "채팅으로 열기 (Alt+Enter)" && !a[1].disabled && !a[2].disabled && a.every((b) => b.fits), `A2 툴팁 · 잘림 없음 (${a?.map((b) => b.title)})`);
+check(a?.[1].cls === "btn btn-secondary btn-sm ico" && a[2].cls === a[1].cls && a[1].text === "" && a[2].text === "" && a[1].icon && a[2].icon, `A2 두 단추 같은 class · 글자 없이 아이콘 (${a?.[1].cls} | ${a?.[2].cls} | ${JSON.stringify(a?.map((b) => b.text))})`);
+check(a?.[1].aria === "터미널로 열기 (Enter)" && a[2].aria === "채팅으로 열기 (Alt+Enter)" && a[1].title === a[1].aria && a[2].title === a[2].aria && !a[1].disabled && !a[2].disabled && a.every((b) => b.fits), `A2 aria-label · 말풍선 · 잘림 없음 (${a?.map((b) => b.aria + "|" + b.title)})`);
+const box = JSON.parse(await ev(`JSON.stringify([...${PICK}.querySelectorAll('[data-fc-row="${id(20)}"] [data-convo-acts] [data-act]')].map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.top)]; }))`));
+check(box.length === 3 && box.every((x) => x[0] === box[0][0] && x[1] === box[0][1] && x[2] === box[0][2]), `A2 [⋯][터미널][채팅] 같은 크기 · 한 줄 (${JSON.stringify(box)})`);
 pk = await picker();
 check(pk.keys === "Enter옆에서 이어서 Alt+Enter채팅으로 열기 Shift+Enter새 대화로 계속 Ctrl+Enter기록 보기 Tab범위", `A2 바닥 줄에 Alt+Enter (${pk.keys})`);
 console.log("capture:", await shot("fconv-chat.png"));
@@ -512,6 +514,10 @@ await openPicker(shellC);
 a = await acts(id(20));
 const pill20 = await ev(`${PICK}.querySelector('[data-fc-row="${id(20)}"] [data-pill="open"]')?.textContent.trim() ?? null`);
 check(pill20 === "열림" && JSON.stringify(a?.map((b) => b.act)) === JSON.stringify(["more", "goto"]), `A3 줄 = 열림 + [타일로 가기] (${pill20} · ${JSON.stringify(a?.map((b) => b.act))})`);
+const goB = a?.find((b) => b.act === "goto");
+check(!!goB && goB.cls === "btn btn-secondary btn-sm ico" && goB.icon && goB.text === "" && goB.aria === "타일로 가기 (Enter)" && goB.title === goB.aria, `A3 [타일로 가기] = 아이콘 단추 · aria-label · 말풍선 (${JSON.stringify(goB)})`);
+const goBox = JSON.parse(await ev(`JSON.stringify([...${PICK}.querySelectorAll('[data-fc-row="${id(20)}"] [data-convo-acts] [data-act]')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.top)]; }))`));
+check(goBox.length === 2 && goBox[0].join() === goBox[1].join(), `A3 [⋯] [가기] 같은 크기 · 한 줄 (${JSON.stringify(goBox)})`);
 await ev(`${PICK}.querySelector('[data-fc-row="${id(20)}"] [data-act="goto"]').click()`); await sleep(500);
 check((await focusOf()) === cp[0]?.id && (await opens()).length === 1 && (await chatPanes()).length === 1, "A3 [타일로 가기] → 그 채팅 잎에 포커스 · 새로 열지 않는다");
 
@@ -543,7 +549,7 @@ await ev(`window.__convo[${JSON.stringify(FEAT.toLowerCase())}].find(x => x.id =
 await openPicker(shellC);
 await selectRow(id(22));
 a = await acts(id(22));
-check(a?.[1].act === "resume" && !a[1].disabled && a[2].act === "resume-chat" && a[2].disabled && a[2].title === "Aynx 밖에서 열려 있는 대화는 채팅으로 열 수 없습니다", `A6 밖에서 열림 → 채팅 흐림 · 툴팁 (${JSON.stringify(a?.[2])})`);
+check(a?.[1].act === "resume" && !a[1].disabled && a[2].act === "resume-chat" && a[2].disabled && a[2].title === "Aynx 밖에서 열려 있는 대화는 채팅으로 열 수 없습니다" && a[2].aria === "채팅으로 열기 (Alt+Enter)", `A6 밖에서 열림 → 채팅 흐림 · 툴팁 (${JSON.stringify(a?.[2])})`);
 await key("Enter"); await sleep(300);
 check((await ev(`!!${PICK}?.querySelector('[data-fc-confirm]')`)) === true && (await opens()).length === 3, "A6 Enter → 한 번 묻는다(터미널)");
 await key("Escape"); await sleep(200);
@@ -557,13 +563,15 @@ check(a?.[1].disabled && a[2].disabled && a[2].title === "시작한 폴더가 �
 
 await key("Escape"); await sleep(300);
 
-// A9 기록 보기 시트 머리 [새 대화로 계속][터미널로 열기][채팅으로 열기]
+// A9 기록 보기 시트 머리 [새 대화로 계속][터미널][채팅] — 줄과 같은 아이콘 단추(시트에는 Enter 가 없어 이름에 키 없음)
 await ev(`window.__convo[${JSON.stringify(FEAT.toLowerCase())}].find(x => x.id === '${id(22)}').updatedAt = Date.now() - 50 * 3600_000`);
 await openPicker(shellC);
 await selectRow(id(22));
 await key("Enter", CTRL); await sleep(800);
 const va = JSON.parse(await ev(`${BTNS(`document.querySelectorAll('[data-viewer-acts] [data-act]')`)}`));
-check(JSON.stringify(va.filter((b) => b.act !== "delete").map((b) => b.act)) === JSON.stringify(["fork", "resume", "resume-chat"]) && va.filter((b) => b.act !== "delete").every((b) => b.cls === "btn btn-secondary btn-sm" && !b.disabled), `A9 시트 머리 단추 셋 · 같은 무게 (${JSON.stringify(va.map((b) => b.act + ":" + b.cls))})`);
+check(JSON.stringify(va.filter((b) => b.act !== "delete").map((b) => b.act)) === JSON.stringify(["fork", "resume", "resume-chat"]) && va.filter((b) => b.act !== "delete").every((b) => b.cls.startsWith("btn btn-secondary btn-sm") && !b.disabled), `A9 시트 머리 단추 셋 · 같은 무게 (${JSON.stringify(va.map((b) => b.act + ":" + b.cls))})`);
+const vIco = va.filter((b) => b.act === "resume" || b.act === "resume-chat");
+check(vIco.length === 2 && vIco.every((b) => b.cls === "btn btn-secondary btn-sm ico" && b.icon && b.text === "") && vIco[0].aria === "터미널로 열기" && vIco[0].title === "터미널로 열기" && vIco[1].aria === "채팅으로 열기" && vIco[1].title === "채팅으로 열기" && va.find((b) => b.act === "fork")?.text === "새 대화로 계속", `A9 시트의 터미널 · 채팅 = 아이콘 단추 · 이름 (${JSON.stringify(vIco)})`);
 console.log("capture:", await shot("fconv-viewer-chat.png"));
 await ev(`document.querySelector('[data-viewer-acts] [data-act="resume-chat"]').click()`); await sleep(1200);
 o = await opens();

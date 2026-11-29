@@ -420,6 +420,11 @@ export function openFilesFor(tabId: string, paneId: string): void {
     void resolveLocalCwd(pane).then((path) => place(tabId, paneId, withLastFileUi(newLocalFsPane(path))));
     return;
   }
+  // 채팅 타일은 고정된 타일 폴더 — 빈 값(홈)이면 파일 타일이 제 첫 자리(홈)로 연다
+  if (pane.kind === "chat" && pane.chat) {
+    place(tabId, paneId, withLastFileUi(newLocalFsPane(pane.chat.cwd)));
+    return;
+  }
   showNotice(t("app.pane.needTerminalFocus"));
 }
 

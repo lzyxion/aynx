@@ -24,6 +24,7 @@
     busy = false,
     stoppable = false,
     oninterrupt,
+    stopTitle,
     prefill = null,
     onprefilled,
     attachments = [],
@@ -49,6 +50,8 @@
     busy?: boolean;
     stoppable?: boolean;
     oninterrupt?: () => void;
+    /** [중지] 말풍선 — 없으면 기본 문구(채팅 타일만 Esc 표기를 준다) */
+    stopTitle?: string;
     /** 번호가 바뀔 때마다 한 번 채우기만 한다(보내지 않는다) */
     prefill?: { text: string; n: number } | null;
     onprefilled?: (n: number) => void;
@@ -306,8 +309,8 @@
       type="button"
       class="send stop"
       data-flip-interrupt
-      title={t(busy ? "pane.flip.composer.interrupt" : "pane.flip.composer.stop")}
-      aria-label={t(busy ? "pane.flip.composer.interrupt" : "pane.flip.composer.stop")}
+      title={stopTitle ?? t(busy ? "pane.flip.composer.interrupt" : "pane.flip.composer.stop")}
+      aria-label={stopTitle ?? t(busy ? "pane.flip.composer.interrupt" : "pane.flip.composer.stop")}
       onclick={() => {
         oninterrupt();
         inputEl?.focus({ preventScroll: true });

@@ -24,6 +24,7 @@
    * - 검토 · 목표(Codex)는 사람이 카드의 단추를 눌러야만 간다 — `/review` · `/goal` 은 카드를 열 뿐이고 실패해도 다시 보내지 않는다.
    *   목표 띠의 [멈춤] [다시] [지우기]도 누른 그 한 번뿐 · MCP 상태는 풍선을 열 때 · [새로 고침] 때만 CLI 에 묻는다(열린 동안 스스로 묻지 않는다).
    * - 카드 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
+   * - Esc 는 고정 키(키바인딩 표 밖) — 카드 대기 중에도 [중지]와 같은 정지일 뿐 카드 답이 아니다 · 전역 Escape 사슬의 층이 떠 있으면 비켜 선다.
    */
   import { onDestroy, tick, untrack } from "svelte";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
@@ -46,6 +47,9 @@
   import ChatTileGoalCard from "$lib/chat-tile/ChatTileGoalCard.svelte";
   import ChatTileGoalBar from "$lib/chat-tile/ChatTileGoalBar.svelte";
   import ChatTileMcpPopover from "$lib/chat-tile/ChatTileMcpPopover.svelte";
+  import ChatTileBgChip from "$lib/chat-tile/ChatTileBgChip.svelte";
+  import ChatTileBgPopover from "$lib/chat-tile/ChatTileBgPopover.svelte";
+  import { bgChip, bgRows, formatElapsed, tasksTicking, toolTaskLine } from "$lib/chat-tile/chat-tile-tasks";
   import { reviewDraft, type ReviewDraft } from "$lib/chat-tile/chat-tile-review";
   import { goalBar, type GoalBudget } from "$lib/chat-tile/chat-tile-goal";
   import { mcpSummary } from "$lib/chat-tile/chat-tile-mcp";
@@ -67,6 +71,9 @@
   import { contextView } from "$lib/chat-tile/chat-tile-context";
   import { setComposerText } from "$lib/chat-tile/composer-text";
   import { isImeKey } from "$lib/pane/ai-flip-keys";
+  import { stopReady } from "$lib/pane/flip-convo";
+  import { chatTileEsc } from "$lib/chat-tile/chat-tile-esc";
+  import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
   import { isRemote } from "$lib/ipc";
   import { tabOfPane } from "$lib/app/tabs.svelte.js";
   import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
@@ -75,8 +82,8 @@
   import type { ChatTileDecision, ReviewTargetWire } from "$lib/chat-tile/chat-tile-api";
   import { agentConversationImage, agentConversationTranscript, type TranscriptItem, type TranscriptPage, type TranscriptPicture } from "$lib/context";
   import { ConvImageCache } from "$lib/conv-images.svelte";
-  import { entryItem, historyHold, pendingPermissions, type LiveEntry } from "$lib/side-chat-live";
-  import type { LiveRow } from "$lib/transcript";
+  import { entryItem, historyHold, pendingPermissions, TASK_TURN_NOTICE, type LiveEntry } from "$lib/side-chat-live";
+  import type { LiveRow, ToolTaskView } from "$lib/transcript";
   import type { ComposerGate } from "$lib/pane/ai-flip.svelte.js";
   import {
     askCliSettings,
@@ -94,13 +101,16 @@
     confirmRewind,
     decideChatTile,
     dismissChatTileError,
+    dismissChatTileStopError,
     goalChatTile,
     interruptChatTile,
     newChatInPlace,
+    provideChatTileDraft,
     retuneChatTile,
     reviewChatTile,
     sendChatTile,
     setChatTilePermMode,
+    stopChatTileTask,
     switchChatTileCli,
     takeChatTileDraft,
     type ChatTileLive,
@@ -121,7 +131,7 @@
   import { knownAiClis, openPathFromChat } from "$lib/app/panes.svelte.js";
   import { resolvePathLink, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import { stripReason } from "$lib/error-reason";
-  import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail } from "$lib/chat-tile/chat-tile-text";
+  import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskTurnText } from "$lib/chat-tile/chat-tile-text";
   import { chatTileDefaultLocked, chatTileModelChip, dropDefaultAlias, isPlanRow, withLocals, withPartials, withPlans } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
   import { stageAgentFiles, stageFsPaths, stageLocalPaths } from "$lib/agent-attachments";
@@ -218,7 +228,7 @@
   // ── 꼬리 → 줄 ──
 
   const keyOf = (e: LiveEntry) => `e${e.n}`;
-  const HINT_NOTICES = new Set(["needs-terminal", "compacting", "compacted", "compact-canceled", "reviewing", "reviewed", "review-stopped", "goal-feedback"]);
+  const HINT_NOTICES = new Set(["needs-terminal", "compacting", "compacted", "compact-canceled", "reviewing", "reviewed", "review-stopped", "goal-feedback", TASK_TURN_NOTICE]);
   const ERR_NOTICES = new Set(["compact-failed", "review-failed", "goal-failed", "mcp-status-failed"]);
   /** 되감기 카드는 꼬리 끝 카드 줄로 선다 — 권한 카드처럼 대화 칸 높이까지 묶인다 */
   const REWIND_ROW = "rewind-card";
@@ -382,14 +392,19 @@
     return true;
   }
 
+  /** ■ 와 Esc 가 함께 쓴다 — 연달아 눌러도 한 번(`stopReady`) */
+  let stopAt: number | null = null;
   function stop(): void {
+    const now = Date.now();
+    if (!stopReady(stopAt, now)) return;
+    stopAt = now;
     void interruptChatTile(target.chat);
     inputEl?.focus({ preventScroll: true });
   }
 
-  // ── 머리줄 — 대화 제목은 이름 뒤 ──
+  // ── 머리줄 — 대화 제목이 이름 자리에 선다(없으면 CLI 이름 · 도구줄 없음) ──
 
-  $effect(() => setPaneTools(target.paneId, { bar: headBar, tail: headTail, wholeName: true }));
+  $effect(() => setPaneTools(target.paneId, { name: () => title }));
 
   // ── 권한 ──
 
@@ -556,6 +571,12 @@
     list[next].focus({ preventScroll: true });
   }
 
+  // 몸 밖의 갈아 끼우기(지난 대화 목록)도 쓰던 글을 옮기게
+  $effect(() => {
+    const chat = target.chat;
+    return untrack(() => provideChatTileDraft(chat, () => inputEl?.value ?? ""));
+  });
+
   // 같은 자리 새 채팅의 몸만 받는다 — 옛 몸의 쓰던 글을 넣고 입력 칸으로
   let draftTaken = false;
   $effect(() => {
@@ -620,6 +641,60 @@
     return null;
   });
 
+  // ── 작업(하위 에이전트 · 셸) ──
+
+  /** 걸린 시간을 세는 화면 시계 — 도는 작업이 있고 보이는 동안만 1초마다 */
+  let now = $state(Date.now());
+  const ticking = $derived(!!live && visible && tasksTicking(live.tasks, live.background));
+  $effect(() => {
+    if (!ticking) return;
+    now = Date.now();
+    const id = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(id);
+  });
+
+  /** 도구 줄에 그 호출이 띄운 작업의 진행 — 도는 동안 지금 하는 일 · 도구 수 · 걸린 시간, 끝나면 ✓ + 합계(멈춤 · 실패는 표지) */
+  function toolTask(tool: NonNullable<TranscriptItem["tool"]>): ToolTaskView | null {
+    const line = live ? toolTaskLine(live.tasks, tool.id, now) : null;
+    if (!line) return null;
+    const parts = [line.tools !== null ? t("pane.chatTile.tasks.tools", { n: line.tools }) : null, line.elapsed !== null ? formatElapsed(line.elapsed) : null];
+    const stats = parts.filter((x): x is string => x !== null).join(" · ") || null;
+    const flag =
+      line.status === "stopped"
+        ? { text: t("pane.chatTile.tasks.stopped"), tone: "stopped" as const }
+        : line.status === "failed"
+          ? { text: t("pane.chatTile.tasks.failed"), tone: "failed" as const }
+          : null;
+    return { running: line.running, done: line.status === "completed", activity: line.activity, stats, flag };
+  }
+
+  const bgView = $derived(live && !live.gone ? bgChip(live.background) : null);
+  const bgList = $derived(live ? bgRows(live.background, live.tasks, live.stopping, now) : []);
+  let bgAnchor = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!bgView || !visible) bgAnchor = null;
+  });
+
+  function toggleBg(el: HTMLElement): void {
+    if (bgAnchor) {
+      bgAnchor = null;
+      return;
+    }
+    closeAllSurfaces();
+    if (live) dismissChatTileStopError(target.chat);
+    bgAnchor = el;
+  }
+
+  function closeBg(back: boolean): void {
+    bgAnchor = null;
+    if (back) inputEl?.focus({ preventScroll: true });
+  }
+
+  /** 사람이 누른 줄 하나 — 풍선은 열린 채(그 줄은 목록에서 빠질 때까지 "멈추는 중") */
+  function stopTask(id: string): void {
+    void stopChatTileTask(target.chat, id);
+  }
+
   /** 꼬리에 아직 그 카드가 있으면 흔적을 그리지 않는다(같은 결정을 두 번 보이지 않게) */
   const traceNotes = $derived.by(() => {
     const inTail = new Set((st?.entries ?? []).flatMap((e) => (e.kind === "permission" ? [e.requestId] : [])));
@@ -633,7 +708,11 @@
     const tailReviews = (st?.entries ?? []).filter((e) => e.kind === "notice" && (e.code === "reviewed" || e.code === "review-stopped")).length;
     const rvs = live?.reviews ?? [];
     const reviews = rvs.slice(0, Math.max(0, rvs.length - tailReviews)).map((x) => ({ key: x.key, at: x.at }));
-    return [...allows, ...(live?.rewinds ?? []).map((x) => ({ key: x.key, at: x.at })), ...compacts, ...goals, ...reviews];
+    // 자동 턴 표시 줄도 같다 — 꼬리에 있는 동안(그 턴의 답이 기록에 들기 전)은 그 수만큼 최근 것을 그리지 않는다
+    const tailTurns = (st?.entries ?? []).filter((e) => e.kind === "notice" && e.code === TASK_TURN_NOTICE).length;
+    const tts = live?.taskTurns ?? [];
+    const turns = tts.slice(0, Math.max(0, tts.length - tailTurns)).map((x) => ({ key: x.key, at: x.at }));
+    return [...allows, ...(live?.rewinds ?? []).map((x) => ({ key: x.key, at: x.at })), ...compacts, ...goals, ...reviews, ...turns];
   });
 
   function traceWhat(allow: { kind: string; detail: string }): string {
@@ -1073,6 +1152,7 @@
   /** 다른 메뉴 · 카드가 열릴 때 — 검토 · 목표 카드의 글은 버린다 */
   function closeExtras(): void {
     mcpAnchor = null;
+    bgAnchor = null;
     closeCards();
   }
 
@@ -1231,6 +1311,68 @@
     list[next].focus({ preventScroll: true });
   }
 
+  // ── Esc — 한 번 = (가장 안쪽 것 닫기 →) 정지, 쉬는 중 · 빈 칸의 두 번 = 되감기 고르기(`chat-tile-esc`) ──
+  // 안쪽 층(고르기 목록 · 카드 · 메뉴 · `/` 메뉴)이 제 Esc 를 먼저 받아 끊는다 — 몸까지 온 Esc 만 여기서 판정한다.
+
+  let escArmAt: number | null = null;
+  /** 지난 Esc 가 몸(거품 단계)까지 왔는가 — 안쪽 층이 받은 Esc 는 두 번 누름의 첫 번째가 아니다 */
+  let escReached = true;
+  let composeEndAt: number | null = null;
+
+  const surfaceOpen = $derived(
+    slashOpen || !!picker || (!!rewindAsk && rewindAsk.phase !== "applying") || !!mcpAnchor || !!bgAnchor || ctxOpen || modeOpen || modelOpen || !!reviewOpen || !!goalOpen,
+  );
+
+  /** 한 번에 하나만 열리지만 혹시 겹치면 위에 뜬 것부터 하나 */
+  function closeInnermost(): void {
+    if (slashOpen) closeSlash(true);
+    else if (picker) closePicker(true);
+    else if (rewindAsk && rewindAsk.phase !== "applying") cancelRewindCard();
+    else if (mcpAnchor) closeMcp(true);
+    else if (bgAnchor) closeBg(true);
+    else if (ctxOpen) closeCtx(true);
+    else if (modeOpen) closeMode(true);
+    else if (modelOpen) closeModel(true);
+    else closeCardBack();
+  }
+
+  function onFaceKeyCapture(ev: KeyboardEvent): void {
+    if (ev.key !== "Escape") {
+      escArmAt = null;
+      return;
+    }
+    if (!escReached) escArmAt = null;
+    escReached = false;
+  }
+
+  function onFaceKey(ev: KeyboardEvent): void {
+    if (ev.key !== "Escape") return;
+    escReached = true;
+    if (ev.defaultPrevented) {
+      escArmAt = null;
+      return;
+    }
+    const empty = (inputEl?.value ?? "").trim() === "" && attachments.length === 0;
+    const r = chatTileEsc(ev, {
+      now: Date.now(),
+      composeEndAt,
+      appLayer: appEscapeLayerOpen(ev.target),
+      open: surfaceOpen,
+      stoppable: busy && !live?.gone,
+      working,
+      empty,
+      armAt: escArmAt,
+      stopAt,
+    });
+    escArmAt = r.armAt;
+    if (r.action === "pass" || r.action === "arm" || r.action === "ignore") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (r.action === "close") closeInnermost();
+    else if (r.action === "stop") stop();
+    else if (r.action === "rewind" && live && !live.gone) void openPicker();
+  }
+
   // 입력 칸 갈고리 — 사건은 칸 자신에 건다(위임된 `onkeydown` 보다 먼저 돈다)
   $effect(() => {
     const el = inputEl;
@@ -1372,6 +1514,7 @@
         {:else if e.code === "reviewed"}<UiIcon name="list-checks" size={13} />
         {:else if e.code === "review-stopped"}<UiIcon name="stop" size={13} />
         {:else if e.code === "goal-feedback"}<UiIcon name="route" size={13} />
+        {:else if e.code === TASK_TURN_NOTICE}<UiIcon name="sync" size={13} />
         {/if}<span>{text}</span>
       </div>
     {/if}
@@ -1400,8 +1543,13 @@
   {@const cp = rw ? undefined : live?.compactions.find((v) => v.key === key)}
   {@const gn = rw || cp ? undefined : live?.goalNotes.find((v) => v.key === key)}
   {@const rv = rw || cp || gn ? undefined : live?.reviews.find((v) => v.key === key)}
-  {@const x = rw || cp || gn || rv ? undefined : live?.traces.find((v) => v.requestId === key)}
-  {#if rv}
+  {@const tt = rw || cp || gn || rv ? undefined : live?.taskTurns.find((v) => v.key === key)}
+  {@const x = rw || cp || gn || rv || tt ? undefined : live?.traces.find((v) => v.requestId === key)}
+  {#if tt}
+    <div class="note hint" data-chat-tile-task-turn-trace>
+      <UiIcon name="sync" size={13} /><span>{taskTurnText(tt.task)}</span>
+    </div>
+  {:else if rv}
     <div class="note hint" data-chat-tile-review-trace={rv.code}>
       <UiIcon name={rv.code === "review-stopped" ? "stop" : "list-checks"} size={13} /><span>{chatTileNoticeText(rv.code, rv.label)}</span>
     </div>
@@ -1454,7 +1602,7 @@
     onclick={() => pickEl?.click()}><UiIcon name="plus" size={20} /></button
   >
   <span class="lead-gap" aria-hidden="true"></span>
-  <ChatTileModeChip view={modeView} open={modeOpen} busy={modeLocked} touch={phone} ontoggle={toggleMode} />
+  <ChatTileModeChip cli={target.cli} view={modeView} open={modeOpen} busy={modeLocked} touch={phone} ontoggle={toggleMode} />
   {#if ctxView}
     <ChatTileContextMeter
       view={ctxView}
@@ -1465,6 +1613,9 @@
       ontoggle={toggleCtx}
       oncompact={() => startCompact(null)}
     />
+  {/if}
+  {#if bgView}
+    <ChatTileBgChip n={bgView.n} open={!!bgAnchor} touch={phone} ontoggle={toggleBg} />
   {/if}
 {/snippet}
 
@@ -1563,13 +1714,7 @@
   </div>
 {/snippet}
 
-{#snippet headTail()}
-  {#if title}<span class="conv-title" title={title} data-chat-tile-title>{title}</span>{/if}
-{/snippet}
-
-<!-- 도구줄은 비어 있다(`PaneTools.bar` 는 반드시 준다) — [중지]는 입력 칸의 보내기 자리 -->
-{#snippet headBar()}{/snippet}
-
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="face"
   class:holding={pendingN > 0}
@@ -1577,6 +1722,10 @@
   role="region"
   aria-label={t("pane.name.chatTile", { agent })}
   data-chat-tile-face={target.chat}
+  onkeydowncapture={onFaceKeyCapture}
+  onkeydown={onFaceKey}
+  onpointerdowncapture={() => (escArmAt = null)}
+  oncompositionend={() => (composeEndAt = Date.now())}
 >
   {#if live?.gone}
     <div class="banner err" role="alert" data-chat-tile-gone>
@@ -1621,6 +1770,7 @@
     notes={traceNotes}
     noteCard={traceCard}
     userAction={rewindAction}
+    {toolTask}
   />
 
   {#if goalView && live?.goal}
@@ -1646,6 +1796,7 @@
     {gate}
     {busy}
     oninterrupt={stop}
+    stopTitle={t("pane.flip.composer.interruptEsc")}
     terminalKeys
     placeholder={t("pane.chatTile.placeholder", { agent })}
     {attachments}
@@ -1706,6 +1857,17 @@
       touch={phone}
       onrefresh={refreshMcp}
       onclose={closeMcp}
+    />
+  {/if}
+  {#if bgAnchor && live && bgView}
+    <ChatTileBgPopover
+      rows={bgList}
+      error={live.stopError ? chatTileErrorText(live.stopError) : null}
+      anchor={bgAnchor}
+      bound={faceEl}
+      touch={phone}
+      onstop={stopTask}
+      onclose={closeBg}
     />
   {/if}
   {#if picker}
@@ -1840,16 +2002,6 @@
     min-height: 0;
     font-family: var(--font-ui);
     color: var(--fg-1);
-  }
-
-  /* 머리줄 이름 뒤 — 밑동 0 으로 남는 폭만 받아 이름보다 먼저 준다(줄이는 비율로 나누면 이름도 1px 씩 잘린다) */
-  .conv-title {
-    flex: 1000 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--fg-3);
   }
 
   .grow {

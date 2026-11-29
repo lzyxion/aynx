@@ -544,7 +544,18 @@ check((await ev(`window.__ctOpen.length`)) === 0 && (await state()).panes[0].kin
 await setChat(true);
 await freshStart("P4");
 await selectStart(id(41));
-check((await startActs()) === "more:btn.btn-ghost.btn-sm.more|resume:btn.btn-secondary.btn-sm|resume-chat:btn.btn-secondary.btn-sm", `B1 켬 → [⋯][터미널로 열기][채팅으로 열기] 같은 무게 (${await startActs()})`);
+check((await startActs()) === "more:btn.btn-ghost.btn-sm.more|resume:btn.btn-secondary.btn-sm.ico|resume-chat:btn.btn-secondary.btn-sm.ico", `B1 켬 → [⋯][터미널][채팅] 아이콘 단추 (${await startActs()})`);
+const nameOf = async (act) => JSON.parse(await ev(`(() => { const b = ${PS}.querySelector('[data-start-row="${id(41)}"] [data-act="${act}"]'); const r = b.getBoundingClientRect(); return JSON.stringify({ aria: b.getAttribute('aria-label'), title: b.title, text: b.textContent.trim(), icon: !!b.querySelector('svg'), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
+const bT = await nameOf("resume"), bC = await nameOf("resume-chat"), bM = await nameOf("more");
+check(bT.aria === "터미널로 열기 (Enter)" && bC.aria === "채팅으로 열기 (Alt+Enter)" && bT.title === bT.aria && bC.title === bC.aria && bT.text === "" && bC.text === "" && bT.icon && bC.icon, `B1 글자 없이 아이콘 · 이름은 aria-label · 말풍선 (${JSON.stringify([bT.aria, bT.title, bC.aria, bC.title])})`);
+check([bT, bC].every((b) => b.w === bM.w && b.h === bM.h && b.top === bM.top), `B1 [⋯] 와 같은 크기 · 한 줄 (${JSON.stringify([bM, bT, bC].map((b) => [b.w, b.h, b.top]))})`);
+// 말풍선 — 앱 툴팁 층이 title 을 data-tip 으로 옮겨 그린다
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: bC.x, y: bC.y }); await sleep(900);
+const tipNow = await ev(`[...document.querySelectorAll('.tip')].map(x => x.textContent.trim()).join('|')`);
+// 말풍선은 끝의 "(조합)" 을 키 글자로 따로 그린다
+check(tipNow.includes("채팅으로 열기") && tipNow.includes("Alt+Enter"), `B1 [채팅] 위 말풍선 (${tipNow})`);
+console.log("capture:", await shot("pstart-chat-tip.png"));
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 }); await sleep(300);
 const pkeys = await ev(`${PS}.querySelector('[data-start-keys]').textContent.replace(/\\s+/g, ' ').trim()`);
 check(pkeys.includes("Enter 재개 Alt+Enter 채팅으로 열기"), `B1 바닥 줄에 Alt+Enter (${pkeys})`);
 console.log("capture:", await shot("pstart-chat.png"));
@@ -556,6 +567,20 @@ let b1 = await chatState();
 let co = JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`));
 check(co.length === 1 && JSON.stringify(co[0].mode) === JSON.stringify({ kind: "resume", conv: id(41) }), `B2 chat_tile_open{resume} (${JSON.stringify(co[0]?.mode)})`);
 check(b1.tab === b0.tab && b1.panes.length === 1 && b1.panes[0].kind === "chat" && b1.panes[0].chat.conv === id(41) && b1.focus === b1.panes[0].id, `B2 그 자리 = 채팅 잎 (${JSON.stringify(b1.panes)})`);
+
+// B5 열림 줄 = [⋯][타일로 가기] — 가기도 같은 크기의 아이콘 단추 · 이름은 aria-label · 말풍선
+await freshStart("P4");
+await selectStart(id(41));
+const goActs = await startActs();
+check(goActs === "more:btn.btn-ghost.btn-sm.more|goto:btn.btn-secondary.btn-sm.ico", `B5 열림 줄 → [⋯][가기] 아이콘 단추 (${goActs})`);
+const bG = await nameOf("goto"), bM2 = await nameOf("more");
+check(bG.aria === "타일로 가기 (Enter)" && bG.title === bG.aria && bG.text === "" && bG.icon, `B5 가기 — 글자 없이 아이콘 · aria-label · 말풍선 (${JSON.stringify([bG.aria, bG.title, bG.text])})`);
+check(bG.w === bM2.w && bG.h === bM2.h && bG.top === bM2.top, `B5 [⋯] 와 같은 크기 · 한 줄 (${JSON.stringify([bM2, bG].map((b) => [b.w, b.h, b.top]))})`);
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: bG.x, y: bG.y }); await sleep(900);
+const goTip = await ev(`[...document.querySelectorAll('.tip')].map(x => x.textContent.trim()).join('|')`);
+check(goTip.includes("타일로 가기") && goTip.includes("Enter"), `B5 [가기] 위 말풍선 (${goTip})`);
+console.log("capture:", await shot("pstart-goto-tip.png"));
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 }); await sleep(300);
 
 // B3 고른 템플릿이 있어도 Alt+Enter = 채팅 잎 하나(템플릿 안 씀)
 await ev(`window.__tpl = JSON.stringify({ version: 1, templates: [{ id: 't-1', name: 'Dev tab', projectId: 'P4', root: { dir: 'row', ratio: 0.5, a: { kind: 'local', shell: 'pwsh', autorun: 'claude' }, b: { kind: 'local', shell: 'pwsh' } }, savedAt: Date.now() - 3600000 }] })`);

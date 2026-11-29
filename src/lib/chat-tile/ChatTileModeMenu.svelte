@@ -2,6 +2,7 @@
   /**
    * 권한 모드 메뉴 — 줄은 `view.choices` 뿐이다. 칩 밖 모드(bypass · 묻지 않기 · Codex custom)는 맨 위 고를 수 없는 줄로만 보인다.
    * 고르기는 부르는 쪽의 `runOnMenu`(스냅숏 → 닫기 → 실행)를 탄다 — 이 메뉴는 값을 넘기기만 한다.
+   * 줄은 이름 + 짧은 한 문장뿐(사이드 채팅 `ChatPermMenu` 와 같다) — Codex 의 "다음 메시지부터" 는 칩 말풍선에 있다.
    */
   import { untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -149,9 +150,6 @@
       <span class="cmm-check" aria-hidden="true">{#if on}<UiIcon name="check" size={14} />{/if}</span>
     </button>
   {/each}
-  {#if cli === "codex"}
-    <div class="cmm-note" data-chat-tile-mode-next>{t("pane.chatTile.mode.codexNext")}</div>
-  {/if}
 </div>
 
 <style>
@@ -235,11 +233,5 @@
     display: inline-flex;
     justify-content: center;
     color: var(--fg-2);
-  }
-
-  .cmm-note {
-    padding: var(--space-1) var(--space-3) var(--space-2);
-    font-size: var(--t-xs);
-    color: var(--fg-3);
   }
 </style>

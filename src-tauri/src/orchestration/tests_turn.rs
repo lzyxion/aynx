@@ -768,12 +768,18 @@ fn job_assigned_at_creation_or_turn_not_started() {
     let p = crate::server::os::spawn_in_job(&cmd, &quote_argv(&argv), &d, &env, crate::server::os::Stdin::Eof).expect("생성");
     assert!(p.in_job(), "돌아온 순간 이미 잡 안");
     assert!(p.active().unwrap_or(0) >= 1);
+    assert_eq!(p.running_pid(), Some(p.pid), "산 프로세스의 pid(자원 뿌리)");
     p.terminate();
     let until = Instant::now() + Duration::from_secs(10);
     while p.active() != Some(0) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(p.active(), Some(0), "잡을 끝내면 트리가 0");
+    // 잡의 수가 0 이 된 뒤 프로세스 객체가 신호를 받기까지 틈이 있다
+    while p.running_pid().is_some() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(p.running_pid(), None, "끝난 프로세스의 pid 는 내지 않는다");
     drop(p);
     // 없는 실행 파일 — 아무것도 서지 않고 Err.
     assert!(crate::server::os::spawn_in_job("C:/no/such.exe", "x", &d, &env, crate::server::os::Stdin::Eof).is_err());

@@ -156,6 +156,8 @@ export type ErrorReason =
   | "no-goal"
   | "bad-tier"
   | "mcp-status-busy"
+  /** 채팅 타일 백그라운드 작업 [중지] — 지금 목록에 없다 */
+  | "no-such-task"
   /** 한 대화는 한 곳에서만 — 사이드 채팅 표 ↔ 채팅 타일 표 */
   | "conversation-in-side-chat"
   | "conversation-in-chat-tile"
@@ -320,6 +322,7 @@ export const REASONS: readonly ErrorReason[] = [
   "no-goal",
   "bad-tier",
   "mcp-status-busy",
+  "no-such-task",
   "conversation-in-side-chat",
   "conversation-in-chat-tile",
   "cli-not-found",

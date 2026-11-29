@@ -161,6 +161,11 @@ impl Core {
         self.proc.as_ref().filter(|p| p.closing.is_none()).map(|_| self.id)
     }
 
+    /// 자원 모니터의 뿌리 — 닫는 중이면 `None`. 손잡이 사본만 넘긴다(주인 잠금 밖에서 살핀다).
+    pub(crate) fn job(&self) -> Option<Arc<os::JobProc>> {
+        self.proc.as_ref().filter(|p| p.closing.is_none()).map(|p| Arc::clone(&p.job))
+    }
+
     /// 주인 op 가 줄을 짓는다 — 지은 걸음은 [`apply`] 로 넘긴다.
     pub(crate) fn adapter(&mut self) -> Option<&mut (dyn Adapter + 'static)> {
         self.proc.as_mut().map(|p| p.adapter.as_mut())
@@ -200,8 +205,8 @@ impl Core {
             Ev::PermissionResolved { request_id, .. } => {
                 self.pending.remove(request_id);
             }
-            // 화면 칩의 사실(외부 MCP 이름 · 사이드 채팅의 권한 모드)이라 지금 턴 꼬리에 넣지 않는다 — 스냅숏의 칸이 맞춘다.
-            Ev::McpServers { .. } | Ev::PermPolicy { .. } | Ev::CliMode { .. } | Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } => return,
+            // 화면 칩의 사실(외부 MCP 이름 · 사이드 채팅의 권한 모드 · 채팅 타일의 작업)이라 지금 턴 꼬리에 넣지 않는다 — 스냅숏의 칸이 맞춘다.
+            Ev::McpServers { .. } | Ev::PermPolicy { .. } | Ev::CliMode { .. } | Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } => return,
             Ev::Exited { .. } => {
                 self.status = Status::Stopped;
                 self.live_turn.clear();

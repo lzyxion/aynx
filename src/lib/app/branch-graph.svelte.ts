@@ -7,6 +7,7 @@ import { livePaneFor, liveSessionFor, remoteHomeOf } from "$lib/app/remote-home.
 import { projectById, projects } from "$lib/app/project-list.svelte.js";
 import { loadWorktrees, worktreesOf } from "$lib/app/worktrees.svelte.js";
 import { localReportedFolder, reportedCwd } from "$lib/app/pane-cwd.svelte.js";
+import { localHomeDir } from "$lib/app/local-home.svelte.js";
 import { openDoc } from "$lib/app/panes.svelte.js";
 import { activeTab, focusTile, focusedPane, openPaneHere, tabOfPane, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import { placeOf, projectFolders } from "$lib/dock-dots";
@@ -120,6 +121,7 @@ function placeOfPane(pane: PaneSpec | null, tabFolder: string | null): { project
   if (pane?.kind === "start" && pane.startProject) return { projectId: pane.startProject.projectId, worktree: pane.startProject.folder };
   let at: { host: string | null; start: string | null; current: string | null } | null = null;
   if (pane?.kind === "local") at = { host: null, start: pane.cwd?.trim() || null, current: localReportedFolder(pane) };
+  else if (pane?.kind === "chat" && pane.chat) at = { host: null, start: pane.chat.cwd.trim() || localHomeDir(), current: null };
   else if (pane?.kind === "ssh" && !pane.adhoc && pane.alias?.trim())
     at = { host: pane.alias.trim(), start: pane.cwd?.trim() || null, current: reportedCwd(pane.id)?.trim() || null };
   else if ((pane?.kind === "localfs" || pane?.kind === "doc" || pane?.kind === "image" || pane?.kind === "sftp") && pane.path)

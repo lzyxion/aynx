@@ -4,6 +4,7 @@ import { EV_TAGS } from "$lib/side-chat-api";
 import {
   chatTileChannel,
   chatTileCliSettings,
+  chatTileStopTask,
   chatTileClose,
   chatTileCompact,
   chatTileDecide,
@@ -105,6 +106,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
     await chatTileSetTier(CHAT, 3, null);
     await chatTileMcpStatus(CHAT, 3);
     await chatTileCliSettings(CHAT, 3);
+    await chatTileStopTask(CHAT, 3, "a1");
     await chatTileOpen({ chat: CHAT, cli: "codex", model: "", mode: { kind: "fresh", cwd: null }, tier: "priority" });
     expect(vi.mocked(invoke).mock.calls).toEqual([
       ["chat_tile_review", { chat: CHAT, epoch: 3, target: { type: "baseBranch", branch: "main" } }],
@@ -116,6 +118,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
       ["chat_tile_set_tier", { chat: CHAT, epoch: 3, tier: null }],
       ["chat_tile_mcp_status", { chat: CHAT, epoch: 3 }],
       ["chat_tile_cli_settings", { chat: CHAT, epoch: 3 }],
+      ["chat_tile_stop_task", { chat: CHAT, epoch: 3, taskId: "a1" }],
       ["chat_tile_open", { chat: CHAT, cli: "codex", model: "", effort: null, mode: { kind: "fresh", cwd: null }, permMode: null, tier: "priority" }],
     ]);
   });

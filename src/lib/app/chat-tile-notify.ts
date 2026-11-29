@@ -57,7 +57,7 @@ export function noteChatTileEvent(
   paneId: string,
   cli: "claude" | "codex",
   ev: SideChatEv,
-  p: { pendingBefore: number; pendingAfter: number },
+  p: { pendingBefore: number; pendingAfter: number; bgAgents?: number; bgDone?: "stop" | "failed" | null },
 ): void {
   // 알림보다 먼저 — 턴 끝의 새 알림이 곧바로 풀리지 않게
   chatTileBannerSignal(paneId, chatTileResolvedBy({ turnStarted: ev.t === "turnStarted", permissionsCleared: p.pendingBefore > 0 && p.pendingAfter === 0 }));
@@ -66,16 +66,15 @@ export function noteChatTileEvent(
     startedAt.set(paneId, Date.now());
   }
   if (p.pendingAfter > p.pendingBefore) notifyChatTile(paneId, cli, "permission", null);
-  if (ev.t === "turnEnded") {
-    const kind = chatTileTurnNotifyKind(ev.outcome);
-    if (kind) {
-      // 가림막이 덮고 있으면 활성 탭이라도 보이지 않는다
-      const tab = tabOfPane(paneId);
-      if (!tab || tab.id !== activeTabId() || veilVisible()) markAgentUnseen(paneId);
-      else clearAgentUnseen([paneId]);
-      const at = startedAt.get(paneId);
-      notifyChatTile(paneId, cli, kind, at === undefined ? null : Date.now() - at);
-    }
+  // 턴 끝 · Codex 의 마지막 백그라운드 에이전트 끝(`chatTileBgDoneNotifyKind` — 턴이 서지 않는다)
+  const kind = ev.t === "turnEnded" ? chatTileTurnNotifyKind(ev.outcome, p.bgAgents ?? 0) : (p.bgDone ?? null);
+  if (kind) {
+    // 가림막이 덮고 있으면 활성 탭이라도 보이지 않는다
+    const tab = tabOfPane(paneId);
+    if (!tab || tab.id !== activeTabId() || veilVisible()) markAgentUnseen(paneId);
+    else clearAgentUnseen([paneId]);
+    const at = startedAt.get(paneId);
+    notifyChatTile(paneId, cli, kind, at === undefined ? null : Date.now() - at);
   }
   if (ev.t === "exited") startedAt.delete(paneId);
 }

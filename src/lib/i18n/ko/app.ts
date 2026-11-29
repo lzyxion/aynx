@@ -770,6 +770,7 @@ export const app = {
   "folderConvos.empty.filter": "거른 글자와 맞는 대화가 없습니다",
   "folderConvos.showProject": "이 프로젝트 전체 보기 · {n}",
   "folderConvos.keys.resume": "옆에서 이어서",
+  "folderConvos.keys.resumeInPlace": "이 자리에서 이어서",
   "folderConvos.keys.fork": "새 대화로 계속",
   "folderConvos.keys.forkHere": "여기로 가져오기",
   "folderConvos.forkHere": "여기로 가져오기",

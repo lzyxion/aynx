@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatTileDot, chatTileResolvedBy, chatTileTurnNotifyKind } from "./chat-tile-status";
+import { chatTileBgDoneNotifyKind, chatTileDot, chatTileResolvedBy, chatTileTurnNotifyKind } from "./chat-tile-status";
 
 const base = { status: "ready" as const, sending: false, pending: 0, unseen: false };
 
@@ -39,5 +39,39 @@ describe("chatTileResolvedBy", () => {
   it("대기 카드가 0 이 되면 권한만 · 그 밖은 없음", () => {
     expect(chatTileResolvedBy({ turnStarted: false, permissionsCleared: true })).toEqual(["permission"]);
     expect(chatTileResolvedBy({ turnStarted: false, permissionsCleared: false })).toEqual([]);
+  });
+});
+
+describe("백그라운드 에이전트 — 도는 턴과 같다 · 셸만은 아니다", () => {
+  it("bgAgents > 0 이면 실행 · 권한이 먼저", () => {
+    expect(chatTileDot({ ...base, bgAgents: 1, unseen: true })).toBe("running");
+    expect(chatTileDot({ ...base, bgAgents: 0, unseen: true })).toBe("finished");
+    expect(chatTileDot({ ...base, bgAgents: 2, pending: 1 })).toBe("permission");
+  });
+
+  it("에이전트가 남은 채 끝난 턴은 알리지 않는다(알림 턴의 끝이 알린다) · 오류는 알린다", () => {
+    expect(chatTileTurnNotifyKind("ok", 1)).toBeNull();
+    expect(chatTileTurnNotifyKind("ok", 0)).toBe("stop");
+    expect(chatTileTurnNotifyKind("error", 1)).toBe("failed");
+  });
+});
+
+describe("Codex — 마지막 백그라운드 에이전트가 끝나면 알린다(CLI 가 턴을 열지 않는다)", () => {
+  const ag = { id: "s1", kind: "agent" as const, description: "ping" };
+  const sh = { id: "e1", kind: "shell" as const, description: "npm run dev" };
+  const task = (status: "completed" | "failed" | "stopped") => ({ s1: { id: "s1", item: null, kind: "agent" as const, background: true, status, description: "ping", activity: null, tools: null, ms: null } });
+  const x = { cli: "codex" as const, status: "ready" as const, before: [ag, sh], after: [sh] };
+
+  it("완료 · 실패는 알리고 · 사람이 멈춘 것은 알리지 않는다", () => {
+    expect(chatTileBgDoneNotifyKind({ ...x, tasks: task("completed") })).toBe("stop");
+    expect(chatTileBgDoneNotifyKind({ ...x, tasks: task("failed") })).toBe("failed");
+    expect(chatTileBgDoneNotifyKind({ ...x, tasks: task("stopped") })).toBeNull();
+  });
+
+  it("에이전트가 남았거나 · 턴이 돌거나 · 셸만 빠졌거나 · Claude 면 알리지 않는다", () => {
+    expect(chatTileBgDoneNotifyKind({ ...x, after: [ag], tasks: task("completed") })).toBeNull();
+    expect(chatTileBgDoneNotifyKind({ ...x, status: "running", tasks: task("completed") })).toBeNull();
+    expect(chatTileBgDoneNotifyKind({ ...x, before: [sh], after: [], tasks: {} })).toBeNull();
+    expect(chatTileBgDoneNotifyKind({ ...x, cli: "claude", tasks: task("completed") })).toBeNull();
   });
 });

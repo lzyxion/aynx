@@ -291,6 +291,13 @@ pub async fn chat_tile_cli_settings(chat: String, epoch: u64) -> Result<Value, S
     call(Grade::Write, "chat_tile_cli_settings", json!({ "chat": chat, "epoch": epoch })).await
 }
 
+/// 사람이 누른 백그라운드 작업 [중지] 한 번 — 답은 "보냈다" 뿐이고 멈춤은 사건(목록에서 빠짐)으로 온다.
+#[tauri::command]
+pub async fn chat_tile_stop_task(chat: String, epoch: u64, task_id: String) -> Result<Value, String> {
+    extra_protocol()?;
+    call(Grade::Write, "chat_tile_stop_task", json!({ "chat": chat, "epoch": epoch, "taskId": task_id })).await
+}
+
 #[tauri::command]
 pub async fn chat_tile_close(chat: String) -> Result<Value, String> {
     call(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await
@@ -587,7 +594,7 @@ mod tests {
             let b = &src[at..];
             b[..b.find("\n}").unwrap()].to_string()
         };
-        for cmd in ["chat_tile_review", "chat_tile_goal_start", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings"] {
+        for cmd in ["chat_tile_review", "chat_tile_goal_start", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings", "chat_tile_stop_task"] {
             let b = body(&format!("pub async fn {cmd}("));
             assert!(b.contains("extra_protocol()?"), "{cmd}");
             assert!(!b.contains("window: String"), "{cmd}");
@@ -638,6 +645,7 @@ mod tests {
             ("chat_tile_set_tier", "chat_tile_set_tier", "Grade::Write"),
             ("chat_tile_mcp_status", "chat_tile_mcp_status", "Grade::Write"),
             ("chat_tile_cli_settings", "chat_tile_cli_settings", "Grade::Write"),
+            ("chat_tile_stop_task", "chat_tile_stop_task", "Grade::Write"),
         ];
         for (cmd, op, grade) in ops {
             assert!(src.contains(&format!("pub async fn {cmd}(")), "{cmd}");

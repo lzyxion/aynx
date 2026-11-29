@@ -5,7 +5,7 @@ import type { Key } from "$lib/i18n/keys";
 import { REASONS, hasReason, stripReason, type ErrorReason } from "$lib/error-reason";
 import { lineDiff, patchFiles, patchRows, type DiffRow } from "$lib/tile-permission";
 import type { PermKind, RewindScope, SessionAllowView } from "$lib/side-chat-api";
-import { parseCompactNotice } from "$lib/side-chat-live";
+import { parseCompactNotice, parseTaskTurnDetail, TASK_TURN_NOTICE } from "$lib/side-chat-live";
 import { formatTokens } from "./chat-tile-context";
 import { scopeHasFiles, type ChatTileRewindAsk, type ChatTileRewindTrace } from "./chat-tile-rewind";
 
@@ -42,6 +42,7 @@ const ERROR_KEY: readonly [ErrorReason, Key][] = [
   ["no-goal", "pane.chatTile.goal.err.none"],
   ["bad-tier", "pane.chatTile.tier.err"],
   ["mcp-status-busy", "pane.chatTile.mcp.busy"],
+  ["no-such-task", "pane.chatTile.err.noSuchTask"],
   // 첨부 판정 낱말은 서버 `side_chat` 과 같다
   ["too-many-attachments", "app.chatDock.err.tooMany"],
   ["too-many-images", "app.chatDock.err.tooMany"],
@@ -61,6 +62,18 @@ export function chatTileErrorText(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
   for (const [reason, key] of ERROR_KEY) if (hasReason(msg, reason)) return t(key);
   return stripReason(msg);
+}
+
+/** 작업 종류 낱말 — 목록 줄 · 자동 턴 표시 줄 */
+export function taskKindText(kind: string): string {
+  return t(kind === "agent" ? "pane.chatTile.tasks.kind.agent" : kind === "shell" ? "pane.chatTile.tasks.kind.shell" : "pane.chatTile.tasks.kind.other");
+}
+
+/** 자동 턴(백그라운드 작업 끝 알림 턴)의 표시 줄 — 무엇이 끝났는지 모르면 일반 문구 */
+export function taskTurnText(task: { kind: string; status: string; description: string } | null): string {
+  if (!task) return t("pane.chatTile.tasks.turn.unknown");
+  const key = task.status === "stopped" ? "pane.chatTile.tasks.turn.stopped" : task.status === "failed" ? "pane.chatTile.tasks.turn.failed" : "pane.chatTile.tasks.turn.completed";
+  return t(key, { kind: taskKindText(task.kind), desc: task.description });
 }
 
 /** `null` = 그리지 않는다(화면이 따로 알 일 없는 낱말) */
@@ -119,6 +132,10 @@ export function chatTileNoticeText(code: string, detail: string | null): string 
       return t("pane.chatTile.goal.claudeNote");
     case "mcp-status-failed":
       return t("pane.chatTile.mcp.failed");
+    case "stop-task-failed":
+      return t("pane.chatTile.tasks.stopFailed", { detail: d });
+    case TASK_TURN_NOTICE:
+      return taskTurnText(parseTaskTurnDetail(detail));
     case "conversation-changed":
       return null;
     default:

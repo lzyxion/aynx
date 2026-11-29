@@ -5,12 +5,13 @@
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   let {
+    cli,
     view,
     open,
     busy,
     touch = false,
     ontoggle,
-  }: { view: ChatModeView; open: boolean; busy: boolean; touch?: boolean; ontoggle: (el: HTMLElement) => void } = $props();
+  }: { cli: "claude" | "codex"; view: ChatModeView; open: boolean; busy: boolean; touch?: boolean; ontoggle: (el: HTMLElement) => void } = $props();
 
   const word = $derived(view.current === null ? t("pane.chatTile.mode.unknown") : cliModeWord(view.current));
   const label = $derived(view.foreign ? t("pane.chatTile.mode.foreign", { mode: word }) : word);
@@ -19,7 +20,9 @@
       ? t("pane.chatTile.mode.unknownTip")
       : view.foreign
         ? t("pane.chatTile.mode.foreignNote")
-        : t("pane.chatTile.mode.title", { mode: word }),
+        : cli === "codex"
+          ? `${t("pane.chatTile.mode.title", { mode: word })} · ${t("pane.chatTile.mode.codexNext")}`
+          : t("pane.chatTile.mode.title", { mode: word }),
   );
   // 묻는 쪽(Manual · Read only)은 중성 면, 덜 묻는 쪽은 강조 면
   const accent = $derived(view.current !== null && !view.foreign && view.current !== "default" && view.current !== "readOnly");

@@ -26,6 +26,10 @@
 //! - 채팅 타일 MCP 상태: `system/init.mcp_servers` 를 받기만 하고, 사람이 연 풍선에서만 `mcp_status` 를 묻는다. **그 답의 `config` 에는 머리글 값
 //!   (Aynx 채팅 토큰 포함) · 명령 · 인자 · URL 이 평문으로 있다** — [`mcp_rows_claude`] 가 이름 · 상태 · 출처 · 도구 수만 꺼내고, 답 몸은 오류 글 · 셈 · 사건 어디에도 싣지 않는다.
 //! - `/goal` 이 여는 이어지는 일은 한 턴 안의 합성 user 줄(`isSynthetic` · "Stop hook feedback")로 온다 — 사람 말이 아니라 버린다. 턴은 `result` 하나로 끝난다.
+//! - 채팅 타일 작업: 하위 에이전트 · 셸은 `system/task_*` · `background_tasks_changed`(전체 목록)로 받기만 한다 — 작업 지시 · 마지막 답 · 출력 파일 칸은
+//!   읽지 않고, 하위 에이전트의 대화 줄(`parent_tool_use_id`)은 버린다. 백그라운드 작업이 끝나면 CLI 가 **사람 글 없이 턴을 연다**(끝 `result.origin.kind`
+//!   = `task-notification`) — 보낸 글이 없는 턴은 [`Ev::TaskTurn`] 으로 열고 말풍선과 짝짓지 않는다. 그 에이전트의 `can_use_tool`(`agent_id`)은 턴 밖에서도 오고
+//!   턴 끝에도 거두지 않는다. [중지]는 `stop_task`(없는 id 에도 성공 답 — 멈춤은 작업 끝 · 목록 줄로만 안다 · 끊기는 백그라운드 작업을 멈추지 않는다).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -33,9 +37,9 @@ use serde_json::{json, Map, Value};
 
 use super::event::{
     cap, clip, commands_ev, effort_ok, mcp_row_name, mcp_summary, model_ok, one_line, push_mcp_row, rewind_error, rewind_ev, rewind_scope, semver3, slash_desc,
-    slash_name_ok, split_mcp_tool, str_of, tile_input, uuid_ok, word_ok, Cli, CompactPhase, Decision, Dropped, Ev, McpRow, Mode, Outcome, PermKind, ResolvedBy,
-    RewindMore, RewindPhase, SessionAllow, SlashCommand, Step, TileAnswer, UserImage, ALIASES_MAX, COMMANDS_MAX, DETAIL_MAX, HINT_BYTES, REWIND_FILES_MAX,
-    REWIND_PATH_BYTES,
+    slash_name_ok, split_mcp_tool, str_of, task_id_ok, task_kind, task_text, tile_input, uuid_ok, word_ok, BgTask, Cli, CompactPhase, Decision, Dropped, Ev,
+    McpRow, Mode, Outcome, PermKind, ResolvedBy, RewindMore, RewindPhase, SessionAllow, SlashCommand, Step, TaskNote, TaskView, TileAnswer, UserImage, ALIASES_MAX,
+    BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, HINT_BYTES, REWIND_FILES_MAX, REWIND_PATH_BYTES,
 };
 use super::Adapter;
 
@@ -273,6 +277,8 @@ fn tool_summary(name: &str, input: &Value) -> String {
         "Grep" | "Glob" => "pattern",
         "WebSearch" => "query",
         "WebFetch" => "url",
+        // 기록 보기(`agent_transcript::tool_summary`)와 같은 칸 — 작업 지시(`prompt`)는 싣지 않는다
+        "Agent" | "Task" => "description",
         n if n.starts_with("mcp__") => return mcp_summary(input),
         _ => "",
     };
@@ -293,6 +299,31 @@ struct Pending {
     tool: String,
     /// [이 대화에서 늘 허용] 이 실을 제안(목적지 `session` 으로 고친 것) — 채팅 타일만.
     session: Option<Value>,
+    /// 하위 에이전트가 물었다(`agent_id`) — 백그라운드 에이전트의 요청은 턴이 끝난 뒤에도 CLI 가 답을 기다린다.
+    agent: Option<String>,
+}
+
+/// 어댑터가 기억하는 작업 하나 — `run` 은 자동 턴 끝의 `origin.runId` 와 맞춘다.
+struct TaskRec {
+    run: Option<String>,
+    view: TaskView,
+}
+
+/// 기억하는 작업 수 · 자동 턴을 기다리는 알림 수.
+const TASKS_MAX: usize = 64;
+const NOTIFIED_MAX: usize = 16;
+
+/// 하위 에이전트가 띄운 셸 — 본 대화의 줄이 아니라 그 에이전트의 진행에 든다.
+fn sub_owned(v: &Value) -> bool {
+    v["owned_by_subagent"] == true || v["parent_task_id"].is_string()
+}
+
+fn task_status(s: &str) -> &'static str {
+    match s {
+        "completed" => "completed",
+        "stopped" | "killed" => "stopped",
+        _ => "failed",
+    }
 }
 
 /// 늘 허용 제안 하나를 고른다 — 순서 ① `addRules`(`behavior:"allow"`) ② `setMode acceptEdits` ③ `addDirectories`(cwd 자신은 뺀다 · 효과가 없다).
@@ -403,6 +434,14 @@ pub(crate) struct Claude {
     rewind_req: Option<RewindReq>,
     /// 채팅 타일 — `system/init` 에서 마지막으로 낸 MCP 상태.
     mcp_sent: Option<Vec<McpRow>>,
+    /// 채팅 타일 — 본 대화가 띄운 작업(하위 에이전트 몫 셸은 빼고) · 들어온 순서 · 지금 백그라운드 목록의 id.
+    tasks: BTreeMap<String, TaskRec>,
+    task_order: VecDeque<String>,
+    bg: Vec<String>,
+    /// 끝난 백그라운드 작업 가운데 CLI 가 알림 턴을 열 것(`run_id`, 표시 재료) — 자동 턴이 하나씩 꺼낸다.
+    notified: VecDeque<(Option<String>, TaskNote)>,
+    /// 지금 턴을 CLI 가 사람 글 없이 열었다.
+    turn_auto: bool,
 }
 
 /// 고정 표 — 모르는 값은 "unknown" · "other".
@@ -528,6 +567,8 @@ enum Control {
     McpStatus,
     /// 사람이 연 모델 메뉴의 설정 읽기(`get_settings`) — 답 몸은 [`Claude::settings_ev`] 만 읽는다.
     Settings,
+    /// 사람이 누른 백그라운드 작업 [중지] — 없는 id 에도 성공으로 답한다(실측). 멈춤은 뒤따르는 작업 끝 · 목록 줄로만 안다.
+    StopTask,
 }
 
 impl Claude {
@@ -572,6 +613,11 @@ impl Claude {
             conv_rewind: false,
             rewind_req: None,
             mcp_sent: None,
+            tasks: BTreeMap::new(),
+            task_order: VecDeque::new(),
+            bg: Vec::new(),
+            notified: VecDeque::new(),
+            turn_auto: false,
         }
     }
 
@@ -888,9 +934,142 @@ impl Claude {
                 evs.push(Ev::Compaction { phase: CompactPhase::Done, trigger: str_of(&m["trigger"]), pre_tokens: pre, post_tokens: m["post_tokens"].as_u64() });
                 evs.extend(self.pre_compact_ev(pre));
             }
+            "task_started" => evs.extend(self.on_task_started(v)),
+            "task_progress" => evs.extend(self.on_task_progress(v)),
+            "task_notification" => evs.extend(self.on_task_done(v)),
+            "background_tasks_changed" => evs.push(self.on_bg_list(v)),
             _ => {}
         }
         Step { evs, stdin: Vec::new() }
+    }
+
+    fn remember_task(&mut self, run: Option<String>, view: TaskView) {
+        let id = view.id.clone();
+        if self.tasks.insert(id.clone(), TaskRec { run, view }).is_none() {
+            self.task_order.push_back(id);
+        }
+        // 끝난 것부터 잊는다 — 도는 작업은 진행 · 끝을 받아야 한다
+        while self.task_order.len() > TASKS_MAX {
+            let at = self.task_order.iter().position(|i| self.tasks.get(i).is_none_or(|r| r.view.status != "running")).unwrap_or(0);
+            if let Some(old) = self.task_order.remove(at) {
+                self.tasks.remove(&old);
+            }
+        }
+    }
+
+    fn on_task_started(&mut self, v: &Value) -> Option<Ev> {
+        let id = v["task_id"].as_str().filter(|s| task_id_ok(s) && !sub_owned(v))?;
+        let view = TaskView {
+            id: id.to_string(),
+            item: v["tool_use_id"].as_str().filter(|s| word_ok(s)).map(str::to_string),
+            kind: task_kind(v["task_type"].as_str().unwrap_or("")),
+            background: v["is_backgrounded"] == true,
+            status: "running",
+            description: task_text(v["description"].as_str().unwrap_or("")),
+            activity: None,
+            tools: None,
+            ms: None,
+            started_at: None,
+        };
+        self.remember_task(v["run_id"].as_str().filter(|s| word_ok(s)).map(str::to_string), view.clone());
+        Some(Ev::Task { task: view })
+    }
+
+    /// 에이전트만 온다 — 설명은 지금 하는 일("Running …")로 바뀐다.
+    fn on_task_progress(&mut self, v: &Value) -> Option<Ev> {
+        let rec = self.tasks.get_mut(v["task_id"].as_str()?)?;
+        if rec.view.status != "running" {
+            return None;
+        }
+        let activity = task_text(v["description"].as_str().unwrap_or(""));
+        if !activity.is_empty() {
+            rec.view.activity = Some(activity);
+        }
+        let u = &v["usage"];
+        rec.view.tools = u["tool_uses"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).or(rec.view.tools);
+        rec.view.ms = u["duration_ms"].as_u64().or(rec.view.ms);
+        Some(Ev::Task { task: rec.view.clone() })
+    }
+
+    /// 끝 — 그 에이전트가 기다리던 권한 요청도 거둔다. 요약 · 출력 파일 칸은 읽지 않는다.
+    fn on_task_done(&mut self, v: &Value) -> Vec<Ev> {
+        if sub_owned(v) {
+            return Vec::new();
+        }
+        let Some(rec) = v["task_id"].as_str().and_then(|id| self.tasks.get_mut(id)) else { return Vec::new() };
+        let status = task_status(v["status"].as_str().unwrap_or(""));
+        rec.view.status = status;
+        let u = &v["usage"];
+        rec.view.tools = u["tool_uses"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).or(rec.view.tools);
+        rec.view.ms = u["duration_ms"].as_u64().or(rec.view.ms);
+        let view = rec.view.clone();
+        // 멈춘 셸에는 CLI 가 알림 턴을 열지 않는다(실측)
+        if view.background && !(view.kind == "shell" && status == "stopped") {
+            let note = TaskNote { kind: view.kind, status, description: view.description.clone() };
+            self.notified.push_back((rec.run.clone(), note));
+            while self.notified.len() > NOTIFIED_MAX {
+                self.notified.pop_front();
+            }
+        }
+        let gone: Vec<String> = self.pending.iter().filter(|(_, p)| p.agent.as_deref() == Some(view.id.as_str())).map(|(k, _)| k.clone()).collect();
+        let mut evs = vec![Ev::Task { task: view }];
+        for request_id in gone {
+            self.pending.remove(&request_id);
+            evs.push(Ev::PermissionResolved { request_id, decision: None, by: ResolvedBy::Cli });
+        }
+        evs
+    }
+
+    /// 목록은 통째로 — 시작 때의 순서 그대로 · [`BG_TASKS_MAX`] 까지.
+    fn on_bg_list(&mut self, v: &Value) -> Ev {
+        let mut tasks: Vec<BgTask> = Vec::new();
+        for t in v["tasks"].as_array().into_iter().flatten() {
+            let Some(id) = t["task_id"].as_str().filter(|s| task_id_ok(s)) else { continue };
+            if tasks.len() >= BG_TASKS_MAX || tasks.iter().any(|x| x.id == id) {
+                continue;
+            }
+            tasks.push(BgTask {
+                id: id.to_string(),
+                kind: task_kind(t["task_type"].as_str().unwrap_or("")),
+                description: task_text(t["description"].as_str().unwrap_or("")),
+                started_at: None,
+            });
+        }
+        self.bg = tasks.iter().map(|t| t.id.clone()).collect();
+        Ev::BackgroundTasks { tasks }
+    }
+
+    fn task_running(&self, id: &str) -> bool {
+        self.tasks.get(id).is_some_and(|r| r.view.status == "running")
+    }
+
+    /// 턴 끝 — 살아 있는 하위 에이전트가 물은 요청은 남긴다(CLI 가 그 답을 아직 기다린다).
+    fn resolve_turn(&mut self) -> Vec<Ev> {
+        let ended: Vec<String> =
+            self.pending.iter().filter(|(_, p)| !p.agent.as_deref().is_some_and(|a| self.task_running(a))).map(|(k, _)| k.clone()).collect();
+        ended
+            .into_iter()
+            .map(|request_id| {
+                self.pending.remove(&request_id);
+                Ev::PermissionResolved { request_id, decision: None, by: ResolvedBy::Cli }
+            })
+            .collect()
+    }
+
+    /// 자동 턴의 끝 — `origin.runId` 가 그 알림을 확정한다. 사람 턴으로 연 턴이 알림 턴이었으면 그 알림만 지운다(말풍선 짝은 되돌리지 않는다).
+    fn settle_auto(&mut self, v: &Value) {
+        let auto = std::mem::take(&mut self.turn_auto);
+        let o = &v["origin"];
+        if o["kind"] != "task-notification" {
+            return;
+        }
+        if let Some(run) = o["runId"].as_str() {
+            if let Some(at) = self.notified.iter().position(|(r, _)| r.as_deref() == Some(run)) {
+                self.notified.remove(at);
+            }
+        } else if !auto {
+            self.notified.pop_front();
+        }
     }
 
     fn control(&mut self, what: Control, request: Value) -> String {
@@ -992,6 +1171,8 @@ impl Claude {
             // 답에 사용자 CLI 설정 전체가 있다 — `applied` 밖은 읽지 않는다. 실패(옛 CLI 의 `unsupported_request`)는 알림 없이 모름으로 둔다
             Some(Control::Settings) if ok => Step { evs: self.settings_ev(&r["response"]["applied"]).into_iter().collect(), stdin: Vec::new() },
             Some(Control::Settings) => Step::default(),
+            Some(Control::StopTask) if ok => Step::default(),
+            Some(Control::StopTask) => Step::ev(Ev::Notice { code: "stop-task-failed", detail: err() }),
             None => {
                 self.dropped.unknown += 1;
                 Step::default()
@@ -1062,7 +1243,8 @@ impl Claude {
             input: self.tile.then(|| tile_input(input.clone()).or_else(|| (tool == "Bash").then(|| clipped_bash(&input)))).flatten(),
             session_allow,
         };
-        self.pending.insert(id.to_string(), Pending { input, tool, session });
+        let agent = self.tile.then(|| req["agent_id"].as_str().filter(|a| task_id_ok(a)).map(str::to_string)).flatten();
+        self.pending.insert(id.to_string(), Pending { input, tool, session, agent });
         Step::ev(ev)
     }
 
@@ -1100,7 +1282,8 @@ impl Claude {
             input: shown,
             session_allow: None,
         };
-        self.pending.insert(id.to_string(), Pending { input, tool: tool.to_string(), session: None });
+        let agent = req["agent_id"].as_str().filter(|a| task_id_ok(a)).map(str::to_string);
+        self.pending.insert(id.to_string(), Pending { input, tool: tool.to_string(), session: None, agent });
         Some(Step::ev(ev))
     }
 
@@ -1163,7 +1346,7 @@ impl Adapter for Claude {
                 return Step::default();
             }
         };
-        // 하위 에이전트 줄은 대화창에 섞지 않는다.
+        // 하위 에이전트의 대화 줄은 버린다 — 진행은 본 대화 쪽 `system/task_*` 줄이 싣는다(그 줄에는 이 칸이 없다).
         if v["parent_tool_use_id"].is_string() {
             return Step::default();
         }
@@ -1195,7 +1378,15 @@ impl Adapter for Claude {
                     self.in_turn = true;
                     self.last_usage = None;
                     evs.push(Ev::TurnStarted { turn: None });
-                    evs.push(Ev::UserAccepted { client_id: self.queued.pop_front().flatten(), text: None, files: Vec::new() });
+                    // 채팅 타일 — 보낸 글이 없는데 선 턴은 CLI 가 스스로 연 것(백그라운드 작업 끝 알림 · 실측)이다. 사람 말풍선과 짝짓지 않는다.
+                    // 글이 대기 중이면 사람 턴으로 본다 — 알림 턴이었는지는 끝의 `origin` 으로만 안다(`settle_auto`)
+                    if self.tile && self.queued.is_empty() {
+                        self.turn_auto = true;
+                        let tasks = self.notified.pop_front().map(|(_, n)| n).into_iter().collect();
+                        evs.push(Ev::TaskTurn { tasks });
+                    } else {
+                        evs.push(Ev::UserAccepted { client_id: self.queued.pop_front().flatten(), text: None, files: Vec::new() });
+                    }
                 }
                 if let Some(sid) = v["session_id"].as_str().filter(|s| *s != self.conversation) {
                     self.conversation = sid.to_string();
@@ -1305,8 +1496,9 @@ impl Adapter for Claude {
                         .or_else(|| v["errors"][0].as_str().map(one_line))
                         .unwrap_or_else(|| one_line(v["subtype"].as_str().unwrap_or("error")))
                 });
-                let mut evs = self.resolve_all(ResolvedBy::Cli);
+                let mut evs = if self.tile { self.resolve_turn() } else { self.resolve_all(ResolvedBy::Cli) };
                 if self.tile {
+                    self.settle_auto(&v);
                     // 압축 턴의 수는 요약 호출의 것이다 — 미터는 다음 턴까지 `preCompact` 를 둔다
                     // 상태 줄 없이 끝난 압축 — 사람이 멈춘 것만 안다
                     if self.compacting && self.compact_stop {
@@ -1546,8 +1738,27 @@ impl Adapter for Claude {
         Ok(Step::line(self.control(Control::Settings, json!({"subtype": "get_settings"}))))
     }
 
+    /// 제어 요청 `stop_task` 한 줄 — 지금 백그라운드 목록에 있는 id 만. 턴 중에도 받는다. 사건은 CLI 의 작업 끝 · 목록 줄이 낸다.
+    fn encode_stop_task(&mut self, task_id: &str) -> Result<Step, &'static str> {
+        if !self.tile {
+            return Err("unsupported");
+        }
+        if !self.ready {
+            return Err("not-ready");
+        }
+        if !self.bg.iter().any(|t| t == task_id) {
+            return Err("no-such-task");
+        }
+        Ok(Step::line(self.control(Control::StopTask, json!({"subtype": "stop_task", "task_id": task_id}))))
+    }
+
     fn close_pending(&mut self) -> Vec<Ev> {
         self.in_turn = false;
+        self.turn_auto = false;
+        self.tasks.clear();
+        self.task_order.clear();
+        self.bg.clear();
+        self.notified.clear();
         self.queued.clear();
         self.rewind_req = None;
         self.compact_op = false;

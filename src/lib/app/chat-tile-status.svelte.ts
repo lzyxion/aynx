@@ -14,14 +14,21 @@ interface Row {
   status: SideChatStatus;
   sending: boolean;
   pending: number;
+  /** 살아 있는 백그라운드 에이전트 수 */
+  bgAgents: number;
 }
 
 const rows = $state<Record<string, Row>>({});
 
-export function setChatTileActivity(paneId: string, cli: "claude" | "codex", a: { status: SideChatStatus; sending: boolean; pending: number }): void {
+export function setChatTileActivity(
+  paneId: string,
+  cli: "claude" | "codex",
+  a: { status: SideChatStatus; sending: boolean; pending: number; bgAgents?: number },
+): void {
   const cur = rows[paneId];
-  if (cur && cur.cli === cli && cur.status === a.status && cur.sending === a.sending && cur.pending === a.pending) return;
-  rows[paneId] = { cli, status: a.status, sending: a.sending, pending: a.pending };
+  const bgAgents = a.bgAgents ?? 0;
+  if (cur && cur.cli === cli && cur.status === a.status && cur.sending === a.sending && cur.pending === a.pending && cur.bgAgents === bgAgents) return;
+  rows[paneId] = { cli, status: a.status, sending: a.sending, pending: a.pending, bgAgents };
 }
 
 export function dropChatTileStatus(paneId: string): void {
@@ -30,7 +37,13 @@ export function dropChatTileStatus(paneId: string): void {
 
 export function chatTileStatusOf(paneId: string): AgentStatus | null {
   const r = rows[paneId];
-  return r ? chatTileDot({ status: r.status, sending: r.sending, pending: r.pending, unseen: hasAgentUnseen(paneId) }) : null;
+  return r ? chatTileDot({ status: r.status, sending: r.sending, pending: r.pending, bgAgents: r.bgAgents, unseen: hasAgentUnseen(paneId) }) : null;
+}
+
+/** CLI 프로세스가 떠 있나(띄우는 중 포함) — 머리줄 자원 칩이 표본을 당길지 */
+export function chatTileCliUp(paneId: string): boolean {
+  const r = rows[paneId];
+  return !!r && r.status !== "stopped";
 }
 
 export function chatTileCliOf(paneId: string): "claude" | "codex" | null {

@@ -12,6 +12,8 @@ import {
   type SideChatEv,
   type SideChatStatus,
   type SlashCommandView,
+  type BgTaskWire,
+  type TaskViewWire,
   type TierView,
 } from "$lib/side-chat-api";
 
@@ -57,6 +59,9 @@ export interface ChatTileSnapshot {
   cliDefault?: { model: string; effort: string | null } | null;
   /** 서버가 이 대화의 처음 모델을 안다 — 모르면 대화 중 Default 를 `[default-unknown]` 으로 거절한다 · 옛 서버는 칸이 없다 */
   defaultKnown?: boolean;
+  /** 이 프로세스가 알린 작업(Claude — 끝난 것은 합계까지) · 지금 백그라운드 목록 — 옛 서버 · Codex 는 칸이 없거나 빈 목록 */
+  tasks?: TaskViewWire[];
+  background?: BgTaskWire[];
 }
 
 /** `stale` = CLI 를 다시 띄운 뒤 아직 알리지 않았다 */
@@ -214,6 +219,11 @@ export function chatTileMcpStatus(chat: string, epoch: number): Promise<boolean>
 /** 사람이 연 모델 메뉴의 설정 읽기 한 번(Claude) — 참 = CLI 에 물었다(답은 사건 `cliDefault` · 모르면 사건 없음) · 거짓 = 물을 것이 없다 */
 export function chatTileCliSettings(chat: string, epoch: number): Promise<boolean> {
   return invoke("chat_tile_cli_settings", { chat, epoch });
+}
+
+/** 사람이 누른 백그라운드 작업 [중지] — 답은 "보냈다" 뿐 · 멈춤은 사건(목록에서 빠짐)으로 온다 · 목록 밖이면 `[no-such-task]` */
+export function chatTileStopTask(chat: string, epoch: number, taskId: string): Promise<boolean> {
+  return invoke("chat_tile_stop_task", { chat, epoch, taskId });
 }
 
 export function chatTileInterrupt(chat: string, epoch: number): Promise<boolean> {

@@ -28,6 +28,7 @@
   import { setLocalAiRead } from "$lib/pane/local-ai";
   import { resourceOutdated, resourceRing, resourceTop, watchResources } from "$lib/app/resources.svelte.js";
   import { openResourceView } from "$lib/app/usage-view.svelte.js";
+  import { chatTileCliUp } from "$lib/app/chat-tile-status.svelte.js";
   import { formatCpu, formatMem, tileUsage, topLine } from "$lib/resources";
   import { overflowAnchor, type ChipFitMode, type FitResult } from "$lib/pane/chip-fit";
   import { observeChipFit } from "$lib/pane/chip-fit-dom";
@@ -182,20 +183,23 @@
   });
 
   // ── 폴더 칩 · 브랜치 칩 ──
-  // 폴더 칩의 열리는 폴더는 `onfiles` 몸통이 다시 정한다 — 칩의 글자와 별개다.
+  // 폴더 칩의 열리는 폴더는 `onfiles` 몸통이 다시 정한다 — 칩의 글자와 별개다. 채팅 타일은 고정된 타일 폴더(로컬)다.
   const terminal = $derived(pane.kind === "local" || pane.kind === "ssh");
+  const folderChips = $derived(terminal || pane.kind === "chat");
   /** 원격 캐시 열쇠의 호스트 — 로컬은 `null` */
   const gitHost = $derived(pane.kind === "ssh" ? pane.alias?.trim() || `#${pane.id}` : null);
   const folderName = $derived(folderNameOf(folder));
   const folderTip = $derived(
     folder !== null
       ? t("pane.header.folder.title", { path: folder })
-      : t(folderUnknownTipKey({ tmux: pane.kind === "ssh" && !!pane.tmux })),
+      : pane.kind === "chat"
+        ? t("pane.header.folder.unknown")
+        : t(folderUnknownTipKey({ tmux: pane.kind === "ssh" && !!pane.tmux })),
   );
   const folderLabel = $derived(folderName !== "" ? folderName : t("pane.header.folder.unknown.chip"));
 
   $effect(() => {
-    if (!terminal || folder === null) return;
+    if (!folderChips || folder === null) return;
     return watchPaneGit({
       paneId: pane.id,
       host: gitHost,
@@ -204,7 +208,7 @@
     });
   });
 
-  const gitHead = $derived(terminal && folder !== null ? paneGitHead(gitHost, folder) : null);
+  const gitHead = $derived(folderChips && folder !== null ? paneGitHead(gitHost, folder) : null);
   const branchText = $derived(branchChipText(gitHead));
   const branchTip = $derived(branchText !== null ? t("pane.header.branch.title", { branch: branchText }) : "");
 
@@ -217,10 +221,13 @@
   }
 
   // ── 자원 칩 ──
-  // 로컬 타일만 — 프로세스 트리는 이 PC 에 있다. 말풍선에는 실행 파일 이름만 온다(명령줄은 오지 않는다).
-  const resStream = $derived(
-    pane.kind === "local" && sessionId !== null && settings.resourceChip ? (pane.historyStreamId ?? null) : null,
-  );
+  // 로컬 타일 · 채팅 타일(CLI 가 떠 있는 동안 — 열쇠는 채팅 id)만 — 프로세스 트리는 이 PC 에 있다. 말풍선에는 실행 파일 이름만 온다(명령줄은 오지 않는다).
+  const resStream = $derived.by(() => {
+    if (!settings.resourceChip) return null;
+    if (pane.kind === "local") return sessionId !== null ? (pane.historyStreamId ?? null) : null;
+    if (pane.kind === "chat") return chatTileCliUp(pane.id) ? (pane.chat?.chatId ?? null) : null;
+    return null;
+  });
   $effect(() => {
     if (resStream === null || !shown) return;
     return watchResources();
@@ -228,7 +235,7 @@
   const res = $derived(resStream !== null && !resourceOutdated() ? tileUsage(resourceRing(), resStream) : null);
   const resTip = $derived.by(() => {
     if (res === null || resStream === null) return "";
-    const head = t("pane.header.resource.title", { cpu: formatCpu(res.cpu), mem: formatMem(res.mem) });
+    const head = t(pane.kind === "chat" ? "pane.header.resource.title.chat" : "pane.header.resource.title", { cpu: formatCpu(res.cpu), mem: formatMem(res.mem) });
     const tops = (resourceTop().tiles[resStream] ?? []).map(topLine);
     return tops.length > 0 ? `${head}\n${tops.join("\n")}` : head;
   });
@@ -267,7 +274,7 @@
   function moreItems(): ChipMoreItem[] {
     const out: ChipMoreItem[] = [];
     for (const id of hiddenIds) {
-      if (id === "folder" && terminal) {
+      if (id === "folder" && folderChips) {
         out.push({ id, icon: "folder", label: folderLabel, title: folderTip, muted: folderName === "", action: "files" });
       } else if (id === "branch" && branchText !== null) {
         out.push({
@@ -473,7 +480,7 @@
 {/snippet}
 
 {#snippet folderChip()}
-  {#if terminal}
+  {#if folderChips}
   <button
     type="button"
     class="hchip folder-chip"
@@ -491,7 +498,7 @@
 {/snippet}
 
 {#snippet branchChip()}
-  {#if terminal && branchText !== null}
+  {#if folderChips && branchText !== null}
   <button
     type="button"
     class="hchip branch-chip"

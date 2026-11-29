@@ -3,19 +3,40 @@
 
 import type { AgentStatus } from "$lib/agent-status";
 import type { BannerKind } from "$lib/agent-banners";
-import type { Outcome, SideChatStatus } from "$lib/side-chat-api";
+import type { BgTaskWire, Outcome, SideChatStatus, TaskViewWire } from "$lib/side-chat-api";
 
-/** 권한 > 실행 > (안 봄이면) 끝남 */
-export function chatTileDot(x: { status: SideChatStatus; sending: boolean; pending: number; unseen: boolean }): AgentStatus | null {
+/** 권한 > 실행 > (안 봄이면) 끝남 — 살아 있는 백그라운드 에이전트는 도는 턴과 같다(셸만 남은 것은 아니다) */
+export function chatTileDot(x: { status: SideChatStatus; sending: boolean; pending: number; bgAgents?: number; unseen: boolean }): AgentStatus | null {
   if (x.pending > 0) return "permission";
-  if (x.status === "running" || x.status === "starting" || x.sending) return "running";
+  if (x.status === "running" || x.status === "starting" || x.sending || (x.bgAgents ?? 0) > 0) return "running";
   return x.unseen ? "finished" : null;
 }
 
-/** 끊은 턴(interrupted)은 사람이 한 일이라 알리지 않는다 */
-export function chatTileTurnNotifyKind(outcome: Outcome): "stop" | "failed" | null {
-  if (outcome === "ok") return "stop";
+/**
+ * 끊은 턴(interrupted)은 사람이 한 일이라 알리지 않는다. 백그라운드 에이전트가 남은 채 끝난 턴도 알리지 않는다 — 탭은 아직 "작업 중" 이고,
+ * 그 작업이 끝나면 Claude 는 CLI 가 여는 알림 턴의 끝이, Codex 는 [`chatTileBgDoneNotifyKind`] 가 알린다.
+ */
+export function chatTileTurnNotifyKind(outcome: Outcome, bgAgents = 0): "stop" | "failed" | null {
+  if (outcome === "ok") return bgAgents > 0 ? null : "stop";
   return outcome === "error" ? "failed" : null;
+}
+
+/**
+ * Codex 는 작업이 끝나도 스스로 턴을 열지 않는다(실측) — 본 턴 끝에 미룬 알림을 마지막 백그라운드 에이전트가 목록에서 빠질 때 낸다.
+ * 턴이 돌고 있으면 그 턴 끝이 알리고, 빠진 에이전트가 모두 사람이 멈춘 것이면 알리지 않는다.
+ */
+export function chatTileBgDoneNotifyKind(x: {
+  cli: "claude" | "codex";
+  status: SideChatStatus;
+  before: readonly BgTaskWire[];
+  after: readonly BgTaskWire[];
+  tasks: Record<string, TaskViewWire>;
+}): "stop" | "failed" | null {
+  const agents = (l: readonly BgTaskWire[]) => l.filter((b) => b.kind === "agent");
+  if (x.cli !== "codex" || x.status === "running" || agents(x.before).length === 0 || agents(x.after).length > 0) return null;
+  const ended = agents(x.before).map((b) => x.tasks[b.id]?.status ?? "completed");
+  if (ended.includes("failed")) return "failed";
+  return ended.includes("completed") ? "stop" : null;
 }
 
 /** 배너 풀기 — 턴이 서면 셋 다 · 대기 카드가 0 이 되면 권한 */

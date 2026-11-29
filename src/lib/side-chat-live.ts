@@ -74,9 +74,23 @@ export function policyResolved(by: ResolvedBy | null | undefined): boolean {
   return by === "auto" || by === "remembered";
 }
 
+/** 채팅 타일의 자동 턴 표시 줄 — 알림 꼴이지만 그 턴의 답 앞에 서야 해서 본문처럼 걷힌다(걷힌 뒤에는 화면의 흔적 줄이 그 자리에) */
+export const TASK_TURN_NOTICE = "task-turn";
+
 /** 알림 항목은 걷기에서 남고 다음 턴이 걷는다 */
 function isNote(e: LiveEntry): boolean {
-  return e.kind === "outcome" || e.kind === "notice" || e.kind === "exited";
+  return e.kind === "outcome" || (e.kind === "notice" && e.code !== TASK_TURN_NOTICE) || e.kind === "exited";
+}
+
+/** 자동 턴 표시 줄의 `detail` — `상태:종류:설명`(끝난 작업 하나 · 모르면 null) */
+export function taskTurnDetail(tasks: readonly { kind: string; status: string; description: string }[]): string | null {
+  const t = tasks[0];
+  return t ? `${t.status}:${t.kind}:${t.description}` : null;
+}
+
+export function parseTaskTurnDetail(detail: string | null): { status: string; kind: string; description: string } | null {
+  const m = /^([a-z]+):([a-z]+):(.*)$/s.exec(detail ?? "");
+  return m ? { status: m[1], kind: m[2], description: m[3] } : null;
 }
 
 export function emptyLive(status: SideChatStatus = "stopped", model = "", conversationId: string | null = null): LiveState {
@@ -280,7 +294,11 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
     case "goal":
     case "serviceTiers":
     case "cliDefault":
+    case "task":
+    case "backgroundTasks":
       return s;
+    case "taskTurn":
+      return push(s, { kind: "notice", code: TASK_TURN_NOTICE, detail: taskTurnDetail(Array.isArray(ev.tasks) ? ev.tasks : []) });
     case "review": {
       if (ev.phase === "started") return push(s, { kind: "notice", code: "reviewing", detail: ev.label });
       // 끝 표지는 결과 글 뒤 — "검토하는 중" 줄을 걷고 꼬리 끝에 세운다
@@ -415,6 +433,7 @@ export function entryItem(e: LiveEntry): TranscriptItem | null {
       images: 0,
       at: null,
       tool: {
+        id: e.item,
         name: e.name,
         summary: e.summary,
         input: e.input,

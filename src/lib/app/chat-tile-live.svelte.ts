@@ -17,6 +17,7 @@ import {
   chatTileSetModel,
   chatTileSetPermMode,
   chatTileSetTier,
+  chatTileStopTask,
   chatTileSubscribe,
   chatTileUnsubscribe,
   type ChatTileCliMode,
@@ -37,6 +38,8 @@ import { reviewTargetError, reviewWireOf } from "$lib/chat-tile/chat-tile-review
 import { claudeGoalSet, goalBudgetOk, goalObjectiveError, goalViewOf } from "$lib/chat-tile/chat-tile-goal";
 import { mcpRowsInherit, mcpRowsOf, mcpStatusOf, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
 import { permModeOk, planOf } from "$lib/chat-tile/chat-tile-mode";
+import { bgAgentCount, bgOf, endedTasks, keepStopping, STOP_WAIT_MS, taskOf, tasksOf, upsertTask } from "$lib/chat-tile/chat-tile-tasks";
+import { chatTileBgDoneNotifyKind } from "$lib/chat-tile/chat-tile-status";
 import {
   rewindQuote,
   rewindScopes,
@@ -55,6 +58,9 @@ import {
   type SideChatCli,
   type SideChatEv,
   type SideChatSnapshot,
+  type BgTaskWire,
+  type TaskNoteWire,
+  type TaskViewWire,
   type TierView,
 } from "$lib/side-chat-api";
 import { addSent, clearEnded, compactNoticeDetail, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
@@ -66,6 +72,7 @@ import { noteChatTileConversation, unlinkAgentSession } from "$lib/app/agent-ses
 import { setChatTileBusy } from "$lib/app/chat-tile-busy";
 import { dropChatTileStatus, setChatTileActivity } from "$lib/app/chat-tile-status.svelte.js";
 import { noteChatTileEvent } from "$lib/app/chat-tile-notify";
+import { refreshPaneGitAfterTurn } from "$lib/app/pane-git.svelte.js";
 import { clearAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
 import { dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { isImageName } from "$lib/pane/composer-attachments";
@@ -87,6 +94,8 @@ import {
  * 탭 점 · 배너는 이 창이 받은 사건으로만 짓는다(`app/chat-tile-notify`) — 스냅숏으로 다시 맞춘 지난 일은 알리지 않는다.
  * 되감기는 사람이 연 카드에서만 — 미리 보기(`can:true`) 뒤 같은 기준점 · 범위 · 세대일 때만 실행을 보내고, 실행은 다시 보내지 않는다.
  * 검토 · 목표 · MCP 읽기 · 모델 메뉴의 설정 읽기도 사람이 누른 단추 · 연 메뉴에서만 한 번 — 목표를 스스로 다시 켜거나 검토 · 읽기를 되풀이하지 않는다.
+ * 백그라운드 작업 [중지]도 사람이 누른 줄 하나에 한 번 — 다시 보내지 않고, 멈춤은 목록에서 빠지는 사건으로만 안다.
+ * 살아 있는 백그라운드 **에이전트**는 탭 점 · 닫기 물음에서 도는 턴과 같이 본다(셸만 남은 것은 칩만) — 보내기는 막지 않는다(`chatTileWorking` 밖).
  */
 
 export type { ChatTileRewindAsk, ChatTileRewindTrace } from "$lib/chat-tile/chat-tile-rewind";
@@ -121,6 +130,13 @@ export interface ChatTileCompactTrace {
 }
 
 /** 이 창이 본 검토 끝 표지 — 꼬리 알림 줄과 같은 낱말(`reviewed` · `review-stopped`) */
+/** 이 창이 본 자동 턴(백그라운드 작업 끝 알림 턴)의 표시 줄 — 꼬리가 걷힌 뒤에도 그 턴 자리에 남긴다(메모리뿐) */
+export interface ChatTileTaskTurnTrace {
+  key: string;
+  at: number;
+  task: TaskNoteWire | null;
+}
+
 export interface ChatTileReviewTrace {
   key: string;
   at: number;
@@ -209,6 +225,15 @@ export interface ChatTileLive {
   cliDefault: ChatTileCliDefault | null;
   /** 서버가 이 대화의 처음 모델을 안다(스냅숏 · 사건 `cliDefault`) — 모르면 대화 중 Default 줄을 잠근다 */
   defaultKnown: boolean;
+  /** 작업(id →) — 도구 줄의 진행 · 목록의 지금 하는 일 재료 */
+  tasks: Record<string, TaskViewWire>;
+  /** 지금 살아 있는 백그라운드 작업 — 서버가 받은 목록 그대로 */
+  background: BgTaskWire[];
+  /** [중지] 를 누른 작업(id → 누른 때) — 목록에서 빠지거나 시한이 지나면 푼다 */
+  stopping: Record<string, number>;
+  /** [중지] 의 서버 거절 글 그대로 — 목록 풍선이 보인다 */
+  stopError: string | null;
+  taskTurns: ChatTileTaskTurnTrace[];
 }
 
 const PARTIALS_MAX = 20;
@@ -432,7 +457,17 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     cliModel: prev?.cliModel ?? null,
     cliDefault: prev?.cliDefault ?? null,
     defaultKnown: prev?.defaultKnown ?? false,
+    tasks: prev?.tasks ?? {},
+    background: prev?.background ?? [],
+    stopping: prev?.stopping ?? {},
+    stopError: prev?.stopError ?? null,
+    taskTurns: prev?.taskTurns ?? [],
   };
+}
+
+/** 탭 점 · 닫기 물음이 도는 턴과 같이 보는 백그라운드 에이전트 수 */
+export function chatTileBgAgents(l: ChatTileLive): number {
+  return bgAgentCount(l.background);
 }
 
 /** 꼬리에 남은 권한 항목의 것만 */
@@ -487,8 +522,8 @@ function markBusy(chat: string): void {
   const tg = targets.get(chat);
   if (!tg) return;
   const l = lives[chat];
-  setChatTileBusy(tg.paneId, !!l && chatTileWorking(l));
-  if (l) setChatTileActivity(tg.paneId, tg.cli, { status: l.state.status, sending: l.sending, pending: pendingPermissions(l.state).length });
+  setChatTileBusy(tg.paneId, !!l && (chatTileWorking(l) || chatTileBgAgents(l) > 0));
+  if (l) setChatTileActivity(tg.paneId, tg.cli, { status: l.state.status, sending: l.sending, pending: pendingPermissions(l.state).length, bgAgents: chatTileBgAgents(l) });
 }
 
 function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): void {
@@ -550,6 +585,10 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     cliModel: typeof snap.cliModel === "string" && snap.cliModel !== "" ? snap.cliModel : base.cliModel,
     cliDefault: snap.model === "" ? cliDefaultOf(snap.cliDefault ?? null) : null,
     defaultKnown: snap.defaultKnown === true,
+    // 옛 서버(칸 없음)는 작업을 모른다 — 비운다(돌던 표시가 남지 않게)
+    tasks: tasksOf(snap.tasks),
+    background: bgOf(snap.background),
+    stopping: keepStopping(base.stopping, bgOf(snap.background), Date.now()),
   };
   checkPreviewEpoch(chat);
   if (snap.status === "running") holdRewind(chat, "[turn-running]");
@@ -709,6 +748,7 @@ function apply(chat: string, e: ChatTileEvent): void {
   const ev: SideChatEv = e.ev;
   const ended = l.state.ended;
   const pendingBefore = pendingPermissions(l.state).length;
+  const wasRunning = l.state.status === "running";
   if (ev.t === "turnEnded") {
     const now = Date.now();
     const start = turnStarts.get(chat) ?? null;
@@ -724,8 +764,30 @@ function apply(chat: string, e: ChatTileEvent): void {
     if (c) l.locals = [...l.locals, c].slice(-PARTIALS_MAX);
   }
   l.state = foldLive(l.state, ev);
+  if (ev.t === "task") {
+    const task = taskOf(ev.task);
+    if (task) l.tasks = upsertTask(l.tasks, task);
+  }
   const tg = targets.get(chat);
-  if (tg) noteChatTileEvent(tg.paneId, tg.cli, ev, { pendingBefore, pendingAfter: pendingPermissions(l.state).length });
+  let bgDone: "stop" | "failed" | null = null;
+  if (ev.t === "backgroundTasks") {
+    const before = l.background;
+    l.background = bgOf(ev.tasks);
+    l.stopping = keepStopping(l.stopping, l.background, Date.now());
+    if (tg) bgDone = chatTileBgDoneNotifyKind({ cli: tg.cli, status: l.state.status, before, after: l.background, tasks: l.tasks });
+  }
+  if (ev.t === "taskTurn") {
+    const first = Array.isArray(ev.tasks) ? (ev.tasks[0] ?? null) : null;
+    l.taskTurns = [...l.taskTurns, { key: `tt${++rewindSeq}`, at: Date.now(), task: first }].slice(-PARTIALS_MAX);
+  }
+  if (ev.t === "exited") {
+    l.background = [];
+    l.stopping = {};
+    l.tasks = endedTasks(l.tasks);
+  }
+  if (tg) noteChatTileEvent(tg.paneId, tg.cli, ev, { pendingBefore, pendingAfter: pendingPermissions(l.state).length, bgAgents: chatTileBgAgents(l), bgDone });
+  // 턴이 파일을 바꿨을 수 있다 — 터미널 AI 타일의 턴 끝(`app/agent-status`)과 같은 브랜치 칩 다시 읽기
+  if (tg && wasRunning && l.state.status !== "running") refreshPaneGitAfterTurn(tg.paneId);
   if (ev.t === "permission" && ev.input !== undefined) l.permInputs = { ...l.permInputs, [ev.requestId]: ev.input };
   if (ev.t === "permission" && ev.sessionAllow) l.permSessions = { ...l.permSessions, [ev.requestId]: ev.sessionAllow };
   if (ev.t === "permissionResolved") noteDecision(l, ev);
@@ -1244,6 +1306,35 @@ export function takeChatTileDraft(chat: string): string | null {
 }
 
 const drafts = new Map<string, string>();
+/** 몸(채팅 id →)이 내놓는 입력 칸의 지금 글 — 몸 밖에서 연 갈아 끼우기(지난 대화 목록)가 쓰던 글을 옮긴다 */
+const draftSources = new Map<string, () => string>();
+
+/** 몸이 마운트된 동안 건다 — 돌려준 함수가 푼다 */
+export function provideChatTileDraft(chat: string, get: () => string): () => void {
+  draftSources.set(chat, get);
+  return () => {
+    if (draftSources.get(chat) === get) draftSources.delete(chat);
+  };
+}
+
+/** 지난 대화를 이 자리에 열어도 된다 — 도는 턴 · 대기 카드 · 살아 있는 백그라운드 에이전트가 없다(셸만 남은 것은 쉼 — `markBusy` 와 같은 기준) */
+export function chatTileIdleAt(paneId: string): boolean {
+  const pane = findPaneAnywhere(paneId);
+  if (pane?.kind !== "chat" || !pane.chat) return false;
+  const l = lives[pane.chat.chatId];
+  return !l || (!chatTileWorking(l) && chatTileBgAgents(l) === 0);
+}
+
+/**
+ * 서버에 이미 세운 지난 대화의 항목(`next.chatId`)으로 이 잎을 갈아 끼운다 — CLI 바꾸기와 같은 길이고 쓰던 글은 새 몸이 받는다.
+ * 쉬는 중이 아니거나 원격 창이면 거짓(부르는 쪽이 옆에 연다).
+ */
+export function swapChatTileConversation(paneId: string, next: ChatTileSpec): boolean {
+  const pane = findPaneAnywhere(paneId);
+  if (pane?.kind !== "chat" || !pane.chat || !chatTileIdleAt(paneId)) return false;
+  const chat = pane.chat.chatId;
+  return putInPlace(paneId, chat, next, draftSources.get(chat)?.() ?? "");
+}
 
 /**
  * 잎(pane id)은 그대로 두고 명세의 `chat` 만 새 채팅으로 바꾼다 — 타일 틀 · 머리줄은 다시 서지 않아 등장 애니메이션이 돌지 않는다.
@@ -1255,16 +1346,63 @@ function replaceInPlace(
   spec: Pick<ChatTileSpec, "cli" | "model" | "effort" | "tier">,
   draft: string,
 ): boolean {
+  const cwd = (targets.get(tg.chat) ?? tg).cwd;
+  return putInPlace(tg.paneId, tg.chat, { chatId, ...spec, cwd, ...cliSeenSeed(spec.cli) }, draft);
+}
+
+function putInPlace(paneId: string, chat: string, next: ChatTileSpec, draft: string): boolean {
   // 원격 창은 명세를 쓰지 않는다 — 메인 PC 창에서만
   if (isRemote) return false;
-  const l = lives[tg.chat];
+  const l = lives[chat];
   if (l && chatTileWorking(l)) return false;
-  const pane = tabOfPane(tg.paneId) ? findPaneAnywhere(tg.paneId) : null;
-  if (pane?.kind !== "chat" || pane.chat?.chatId !== tg.chat) return false;
-  const cwd = (targets.get(tg.chat) ?? tg).cwd;
-  drafts.set(chatId, draft);
-  pane.chat = { chatId, ...spec, cwd, ...cliSeenSeed(spec.cli) };
+  const pane = tabOfPane(paneId) ? findPaneAnywhere(paneId) : null;
+  if (pane?.kind !== "chat" || pane.chat?.chatId !== chat) return false;
+  drafts.set(next.chatId, draft);
+  pane.chat = next;
   return true;
+}
+
+/** [중지] 를 누른 줄의 시한 — 목록에서 빠지지 않으면 잠금을 푼다 */
+const stopTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * 사람이 누른 백그라운드 작업 [중지] 하나 — 지금 목록에 있는 줄만 · 누른 줄은 확인(목록에서 빠짐)까지 "멈추는 중" 으로 잠근다.
+ * 이미 잠긴 줄이면 다시 보내지 않는다. 거절은 풍선의 오류 줄에 두고 잠금을 푼다.
+ */
+export async function stopChatTileTask(chat: string, taskId: string): Promise<boolean> {
+  const l = lives[chat];
+  if (!l || !l.background.some((b) => b.id === taskId) || taskId in keepStopping(l.stopping, l.background, Date.now())) return false;
+  l.stopping = { ...l.stopping, [taskId]: Date.now() };
+  l.stopError = null;
+  const key = `${chat}\n${taskId}`;
+  const old = stopTimers.get(key);
+  if (old !== undefined) clearTimeout(old);
+  stopTimers.set(
+    key,
+    setTimeout(() => {
+      stopTimers.delete(key);
+      const after = lives[chat];
+      if (after) after.stopping = keepStopping(after.stopping, after.background, Date.now());
+    }, STOP_WAIT_MS + 50),
+  );
+  try {
+    await withEpoch(chat, (epoch) => chatTileStopTask(chat, epoch, taskId));
+    return true;
+  } catch (e) {
+    const after = lives[chat];
+    if (after) {
+      const rest = { ...after.stopping };
+      delete rest[taskId];
+      after.stopping = rest;
+      after.stopError = errText(e);
+    }
+    return false;
+  }
+}
+
+export function dismissChatTileStopError(chat: string): void {
+  const l = lives[chat];
+  if (l) l.stopError = null;
 }
 
 export async function interruptChatTile(chat: string): Promise<void> {

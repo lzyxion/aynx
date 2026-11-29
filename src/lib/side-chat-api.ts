@@ -102,7 +102,43 @@ export type SideChatEv =
   | { t: "serviceTiers"; byModel: Record<string, TierView[]>; thread: string | null }
   /** 채팅 타일만 — 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도(모르면 null) · 서버가 이 대화의 처음 모델을 아는지 */
   | { t: "cliDefault"; model: string; effort: string | null; defaultKnown?: boolean }
+  /** 채팅 타일만 — 하위 에이전트 · 셸 작업 하나의 지금 상태(턴 밖에서도 온다) */
+  | { t: "task"; task: TaskViewWire }
+  /** 채팅 타일만 — 지금 살아 있는 백그라운드 작업 전체(통째로 바꾼다) */
+  | { t: "backgroundTasks"; tasks: BgTaskWire[] }
+  /** 채팅 타일만(Claude) — CLI 가 사람 글 없이 연 턴(백그라운드 작업 끝 알림) · `turnStarted` 바로 뒤 · 모르면 빈 목록 */
+  | { t: "taskTurn"; tasks: TaskNoteWire[] }
   | { t: "exited"; code: number | null; reason: ExitReason };
+
+export type TaskKind = "agent" | "shell" | "other";
+export type TaskStatus = "running" | "completed" | "failed" | "stopped";
+
+/** Rust `TaskView` — 작업 지시 · 마지막 답 · 출력 파일은 오지 않는다. `item` = 본 대화의 도구 호출 id · `startedAt` = 서버가 처음 본 시각(ms) */
+export interface TaskViewWire {
+  id: string;
+  item: string | null;
+  kind: TaskKind;
+  background: boolean;
+  status: TaskStatus;
+  description: string;
+  activity: string | null;
+  tools: number | null;
+  ms: number | null;
+  startedAt?: number;
+}
+
+export interface BgTaskWire {
+  id: string;
+  kind: TaskKind;
+  description: string;
+  startedAt?: number;
+}
+
+export interface TaskNoteWire {
+  kind: TaskKind;
+  status: TaskStatus;
+  description: string;
+}
 
 /** MCP 상태 한 줄 — 이 칸 밖(값 · URL · 머리글 · 명령 · 오류 글)은 서버가 싣지 않고 프런트도 남기지 않는다. `aynx` · `picked` 는 스냅숏에만 */
 export interface McpRowView {
@@ -312,7 +348,7 @@ export const EV_TAGS: ReadonlySet<string> = new Set([
   "ready", "turnStarted", "userAccepted", "textDelta", "text", "toolStarted", "toolOutput", "toolFinished",
   "permission", "permissionResolved", "turnEnded", "modelChanged", "effortChanged", "notice", "mcpServers", "exited",
   "permissionAuto", "permPolicy", "cliMode", "commands", "contextUsage", "compaction", "rewindCaps", "rewind",
-  "mcpStatus", "goal", "review", "serviceTiers", "cliDefault",
+  "mcpStatus", "goal", "review", "serviceTiers", "cliDefault", "task", "backgroundTasks", "taskTurn",
 ]);
 
 /** 모르는 꼬리표는 버린다 — 새 사건은 Rust 와 함께 이 표에 넣는다. */

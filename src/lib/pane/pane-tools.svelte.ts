@@ -10,8 +10,8 @@ import { untrack, type Snippet } from "svelte";
 import type { PaneMenuItem } from "$lib/pane/pane-menu";
 
 export interface PaneTools {
-  /** 인자 = 머리줄 안에서 그리는가 */
-  bar: Snippet<[boolean]>;
+  /** 인자 = 머리줄 안에서 그리는가. 없으면 도구줄 칸이 서지 않아 머리줄 배치 · 칩 접기가 도구 없는 타일과 같다(채팅 타일) */
+  bar?: Snippet<[boolean]>;
   lead?: Snippet;
   /** 이름 묶음 바로 뒤 — 패널을 여닫아도 이 자리 그대로다 */
   tail?: Snippet;
@@ -24,8 +24,11 @@ export interface PaneTools {
   iconBusy?: () => string | null;
   /** 좁으면 이름이 먼저 준다(기본은 도구 칸이 먼저) — 문서 타일의 [저장] 이 잘리지 않게 */
   keepBar?: boolean;
-  /** 이름 묶음을 40% 로 묶지 않는다 — 좁으면 이름 뒤 `tail` 이 먼저 준다(채팅 타일의 대화 제목) */
-  wholeName?: boolean;
+  /**
+   * 머리줄 이름 자리에 설 글자(채팅 타일의 대화 제목) — 이 머리줄 글자만 바뀌고 탭 · 목록 · 알림의 이름(`paneName`)은 그대로다.
+   * `null` 이면 타일 이름. 섰을 때의 폭 상한 · 칩보다 먼저 지키는 몫은 `PaneHeader` 가 정한다.
+   */
+  name?: () => string | null;
   /** 파일 타일: 빵부스러기 경로가 곧 이름이다 */
   replaceName?: boolean;
   hideIcon?: boolean;

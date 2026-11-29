@@ -201,6 +201,18 @@ impl JobProc {
         win::job_terminate(self.job);
     }
 
+    /// 끝났으면 `None` — 손잡이를 쥔 동안 pid 는 재사용되지 않지만 끝난 pid 는 자원 뿌리로 내지 않는다.
+    pub(crate) fn running_pid(&self) -> Option<u32> {
+        #[cfg(windows)]
+        {
+            self.wait(0).is_none().then_some(self.pid)
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
     pub(crate) fn active(&self) -> Option<u32> {
         #[cfg(windows)]
         {

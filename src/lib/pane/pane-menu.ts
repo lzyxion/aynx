@@ -238,7 +238,8 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
   items.push(...lead);
 
   const convo: PaneMenuItem[] = [];
-  if (hasSession(kind)) {
+  // 채팅 타일은 세션이 없어도 폴더(`pane.chat.cwd`)가 있다 — 목록의 기준 폴더는 `folder-conversations.svelte.ts` 의 `paneFolder`
+  if (hasSession(kind) || kind === "chat") {
     convo.push({
       action: "folder-conversations",
       label: tr("pane.menu.folder_conversations"),

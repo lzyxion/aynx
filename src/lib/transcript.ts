@@ -98,6 +98,15 @@ export function runningToolIndexes(items: readonly TranscriptItem[]): number[] {
   return out.reverse();
 }
 
+/** 작업(채팅 타일의 하위 에이전트 · 셸)이 실린 도구 줄 — 글은 부르는 쪽이 고른다(`TranscriptBody` 의 `toolTask`) */
+export interface ToolTaskView {
+  running: boolean;
+  done: boolean;
+  activity: string | null;
+  stats: string | null;
+  flag: { text: string; tone: "stopped" | "failed" } | null;
+}
+
 /** 기록 뒤에 붙는 지금 턴의 줄 — `item` 이 없으면 부르는 쪽의 카드(`liveCard(key)`) */
 export interface LiveRow {
   key: string;

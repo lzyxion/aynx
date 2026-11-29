@@ -9,6 +9,8 @@
 // ⑲ [+] → 파일 고르기 → 칩 · send{images, files} · 말풍선의 그림 · 파일 이름 ⑳ 빈 글 + 칩만 · 상한(8개 · 10 MB) ㉑ 붙여 넣기 · 입력 칸에 놓기
 // ㉒ 판 거절 · 첨부 판정 오류 문구 ㉓ 숨은 탭의 점 실행 → 권한 → 끝남 · 배너 · 그 탭을 보면 풀림 · 끊긴 턴은 배너 없음
 // ㉔ 메신저 명령 0 ㉕ 사이드 채팅 독 [conversation-in-chat-tile] 문구.
+// J(머리줄 칩 — 터미널 타일과 같은 칩): 폴더 · 브랜치(새 타일 · 자원 없음) · CLI 가 뜨면 자원(표본의 채팅 id) · 대화 제목이 이름 자리 → 칩 · 턴 끝 브랜치 다시 읽기 ·
+// 좁으면 제목 먼저(20em → 8em) → 칩 접힘 → 제목 · 누르기(파일 타일 · 브랜치 타일) · 설정에서 끔 · 터미널 타일과 나란히 · 원격 창.
 // ㉖ 턴이 끝나 기록으로 그린 첨부 말 — 파일 칩 · 그림(경로 글 없음) ㉗ Read 카드 경로 한 번 ㉘ 작은 타일(560×400)의 긴 카드 — 단추가 보이고 긴 몫만 구른다
 // ㉙ 로컬 명령(/context) — 기록을 다시 받아도 말풍선 · 출력이 남는다 · 문단 나눔 ㉚ Codex 기록의 명령 줄 이름 = 실시간 줄(command).
 // 권한 모드 · 카드(docs/log/2026-11-28-chat-tile-stage3-contract.md 7절 E1–E13): ㉛ 모드 칩 · 메뉴 → set_perm_mode{chat, epoch, mode} ㉜ auto 줄
@@ -36,6 +38,13 @@
 // H4 카드가 떠도 [중지]는 입력 칸의 보내기 자리 H5 원격 창 H6 폰(머리줄 없음)도 입력 칸의 [중지] · 누르면 끊음.
 // K(카드 대기 중 입력 칸 — 사이드 채팅과 같은 규칙): 글 치기 · Enter 로 send 0 · 보내기 단추 대신 [중지] → interrupt · 답한 뒤 쓰던 글 그대로 보냄 ·
 // 포커스가 없어도 [중지] · 주변 칩(모드 · 맥락 메뉴가 열린다 · 모델 칩 잠김).
+// E(Esc): 한 번 = (열린 메뉴 · 풍선 · 목록 닫기 →) 정지 한 번(연타 · 카드 대기도 — 결정 op 없음) · 쉬는 중 빈 칸의 두 번 = 되감기 고르기 → ↑↓ Enter → 카드 →
+// 미리 보기 뒤 [실행] 포커스 · Enter = 실행 · Esc 닫기 · 글 · 느린 두 번 · IME 조합은 무시 · 전역 팔레트 먼저 · Codex · 원격 창 · [중지] 말풍선 (Esc).
+// O(지난 대화): ⋯ "대화 ▸ 이 폴더의 지난 대화"(눌러 콘솔 오류 0) · 입력 칸의 Ctrl+Shift+Y · 목록 폴더 = 타일 폴더(""= 홈) · [채팅] · [터미널] 은 그 타일 옆 · 원격 창.
+// T(작업 — 하위 에이전트 · 백그라운드): 에이전트 도구 줄(설명 · 도는 중 지금 하는 일 · 도구 수 · 걸린 시간 · 끝나면 ✓ 합계 · 멈춤 표지) ·
+// "백그라운드 N" 칩(0개면 없음 · 좁으면 숫자) · 목록 풍선(줄 · 걸린 시간 · [중지] → stop_task{taskId} · 멈추는 중 · 빠짐) · 턴이 끝나도 에이전트가 남으면
+// 탭 점 "작업 중"(셸만 남으면 아님) · 자동 턴 표시 줄(꼬리 · 기록 흔적) · 턴 밖 권한 카드에 답하기 · 원격 창 · Codex(같은 사건 — 에이전트 줄 = 이름 마디 ·
+// 칩 · 목록의 에이전트 · 셸 · [중지] · 에이전트가 남으면 작업 중).
 //
 //   node scripts/dev/run-harness.mjs chat-tile-harness.mjs <outdir> --size 1280x860
 import { waitBoot } from "./boot-wait.mjs";
@@ -191,13 +200,21 @@ const stub = (remote, sc = false) => `
   window.__persistWorkspace = true;
   if (sessionStorage.getItem('h.reload') && sessionStorage.getItem('h.ws')) window.__workspaceSeed = JSON.parse(sessionStorage.getItem('h.ws'));
   window.__ctChan = null; window.__ctIdx = 0; window.__ctSeq = 0;
+  // 자원 표본 — 장면이 __resTiles 를 바꾼 순간이 표본 시각이다(서버처럼 since 뒤의 것만 돌려준다)
+  { let resTiles; Object.defineProperty(window, '__resTiles', { configurable: true, get: () => resTiles, set: (v) => { resTiles = v; window.__resAt = Date.now(); } }); }
   // 리로드 장면의 스냅숏 덧칸 — 서버 표가 리로드를 넘어 쥔 값
   window.__ctSnap = JSON.parse(sessionStorage.getItem('h.snap') || 'null');
   window.__ctGone = sessionStorage.getItem('h.gone') === '1';
   // 서버 표 — 모르는 채팅의 subscribe 는 [session-gone](잎이 open 으로 세운다) · 리로드를 넘어 남는다
   const known = new Set(JSON.parse(sessionStorage.getItem('h.known') || '["${CHAT}"]'));
   const know = (chat) => { known.add(chat); sessionStorage.setItem('h.known', JSON.stringify([...known])); };
-  window.__ctEmit = (msg) => { const cb = cbs.get(window.__ctChan); if (!cb) return false; cb({ index: window.__ctIdx++, message: msg }); return true; };
+  // 채팅마다 제 Channel(O 절 — 잎이 여럿 붙어 있을 때) · 아니면 마지막에 붙은 Channel
+  window.__ctChans = {}; window.__ctIdxs = {};
+  window.__ctEmit = (msg) => {
+    const ch = window.__ctRoute && window.__ctChans[msg.chat] !== undefined ? window.__ctChans[msg.chat] : window.__ctChan;
+    const cb = cbs.get(ch); if (!cb) return false;
+    if (ch === window.__ctChan) { cb({ index: window.__ctIdx++, message: msg }); window.__ctIdxs[ch] = window.__ctIdx; } else cb({ index: window.__ctIdxs[ch]++, message: msg });
+    return true; };
   // 실제 서버 계약의 판정 재료 — 프로세스(띄우는 op · 사건 ready/turnStarted · 스냅숏 status) · 이어 갈 대화(resume · 보내기 · turnStarted · 스냅숏) ·
   // CLI(open) · 답을 기다리는 설정 읽기 · 고른 모델 · 도는 턴 · 처음 모델을 아는지(사건 cliDefault 의 defaultKnown · 스냅숏).
   // 빈 모델(Default)은 프로세스 · 대화가 없으면 값만 비우고, 있으면 처음 모델을 알 때만 받는다([default-unknown] · 턴 중 [turn-running] · 이미 Default 면 false).
@@ -247,11 +264,12 @@ const stub = (remote, sc = false) => `
       ${WORKSPACE_STUB}
       window.__calls.push([cmd, args]);
       if (cmd.startsWith('chat_tile_')) keep(cmd, cmd === 'chat_tile_subscribe' ? { chat: args.chat } : args);
+      if (cmd === 'chat_tile_open' && window.__ctOpenFail && args.mode?.kind === 'resume') return Promise.reject(new Error(window.__ctOpenFail));
       if (cmd === 'chat_tile_open') { know(args.chat); cliOf.set(args.chat, args.cli); pickOf.set(args.chat, args.model ?? ''); if (args.mode?.kind === 'resume') window.__ctConv.add(args.chat); return Promise.resolve(snap(args)); }
       if (cmd === 'chat_tile_subscribe') {
         if (!known.has(args.chat)) return Promise.reject(new Error('[session-gone] no such chat tile'));
         if (window.__ctGone) { window.__ctGone = false; sessionStorage.removeItem('h.gone'); return Promise.reject(new Error('[session-gone] chat tile is gone')); }
-        window.__ctChan = args.channel.id; window.__ctIdx = 0; return Promise.resolve({ subGen: ++subGen, snapshot: snap({ chat: args.chat }) });
+        window.__ctChan = args.channel.id; window.__ctIdx = 0; window.__ctChans[args.chat] = args.channel.id; window.__ctIdxs[args.channel.id] = 0; return Promise.resolve({ subGen: ++subGen, snapshot: snap({ chat: args.chat }) });
       }
       if (cmd === 'chat_tile_close') { window.__ctProc.delete(args.chat); window.__ctConv.delete(args.chat); window.__ctAsked.delete(args.chat); return Promise.resolve(true); }
       if (cmd === 'chat_tile_unsubscribe' || cmd === 'chat_tile_decide' || cmd === 'chat_tile_interrupt' || cmd === 'chat_tile_set_effort') return Promise.resolve(true);
@@ -284,14 +302,28 @@ const stub = (remote, sc = false) => `
         return Promise.resolve({ epoch: 1 });
       }
       if (cmd === 'chat_tile_set_tier') return Promise.resolve(true);
+      // 작업 [중지] — 서버처럼 지금 목록(사건 · 스냅숏 background)에 있는 id 만 받는다
+      if (cmd === 'chat_tile_stop_task') {
+        const bg = window.__ctBg ?? (window.__ctSnap?.background ?? []).map((b) => b.id);
+        return bg.includes(args.taskId) ? Promise.resolve(true) : Promise.reject(new Error('[no-such-task] that background task is not running'));
+      }
       if (cmd === 'chat_tile_mcp_status') return window.__ctMcpFail ? Promise.reject(new Error(window.__ctMcpFail)) : Promise.resolve(window.__ctMcpAnswer ?? true);
       // 앱 첨부 자리의 사본 경로 — 채팅 타일은 이 경로만 싣는다
       if (cmd === 'stage_agent_attachment') { att += 1; const name = decodeURIComponent(opts?.headers?.['x-file-name'] ?? 'x');
         return Promise.resolve('C:/Users/h/AppData/Roaming/aynx-dev/attachments/' + String(att).padStart(64, '0') + '/' + name); }
+      // J 머리줄 칩 — git_head 는 Rust GitHead 꼴(장면이 \`__gitHead\` 를 정할 때만 브랜치) · 홈 · resource_snapshot 은 서버 op 의 답 꼴(타일 열쇠 = 스트림 · 채팅 id)
+      if (cmd === 'git_head') return Promise.resolve(window.__gitHead ?? { kind: 'none' });
+      if (cmd === 'plugin:path|resolve_directory') return Promise.resolve('C:/Users/h');
+      if (cmd === 'resource_snapshot') { const tiles = window.__resTiles; return Promise.resolve({ intervalMs: 2000, keepMs: 1800000,
+        samples: tiles && window.__resAt > (args?.since ?? 0) ? [{ at: window.__resAt, gui: { cpu: 1, mem: 1.1 * 2 ** 30 }, server: { cpu: 0.5, mem: 190 * 2 ** 20 }, tiles, system: { cpu: 10, memUsed: 17 * 2 ** 30, memTotal: 32 * 2 ** 30 } }] : [],
+        top: { gui: [], server: [], tiles: {} } }); }
       if (cmd === 'side_chat_subscribe') return Promise.resolve(null);
       if (cmd === 'side_chat_attach') return Promise.reject(new Error('[session-gone] no such side chat'));
       if (cmd === 'side_chat_open') return Promise.reject(new Error('[conversation-in-chat-tile] this conversation is open in a chat tile'));
       if (cmd === 'agent_conversation_transcript') return Promise.resolve(window.__transcript);
+      // O 지난 대화 — 터미널로 열기의 명세(폴더 = 그 대화의 폴더)
+      if (cmd === 'agent_session_launch_spec') { (window.__launch ??= []).push(args); const s = (window.__convOthers ?? []).find((x) => x.id === args.id);
+        return Promise.resolve({ cwd: s?.cwd ?? 'C:/src/proj', command: 'claude --resume ' + args.id + (args.mode === 'fork' ? ' --fork-session' : '') }); }
       if (cmd === 'agent_sessions_list' && window.__convOthers) return Promise.resolve({ groups: args.cwds.map((c) => ({ cwd: c, exists: true, sessions: [], more: false })), others: window.__convOthers, othersMore: false });
       if (cmd === 'agent_conversation_image') return Promise.resolve(Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)).buffer);
       if (cmd === 'open_local_session') { const id = nextSession++; window.__chan[id] = { cb: args?.onData?.id, idx: 0 }; boot(id); return Promise.resolve({ id, shell: 'pwsh' }); }
@@ -343,6 +375,7 @@ const emit = (e, chat) =>
     if (t === 'exited') { window.__ctProc?.delete(c); window.__ctAsked?.delete(c); } if (t === 'cliDefault') window.__ctAsked?.delete(c);
     if (t === 'cliDefault' && ${JSON.stringify(e.defaultKnown === true)}) window.__ctFirst?.add(c);
     if (t === 'turnStarted') window.__ctRun?.add(c); if (t === 'turnEnded' || t === 'exited') window.__ctRun?.delete(c);
+    if (t === 'backgroundTasks') window.__ctBg = ${JSON.stringify((e.tasks ?? []).map((x) => x.id))}; if (t === 'exited') window.__ctBg = [];
     window.__ctSeq += 1; return window.__ctEmit({ chat: ${JSON.stringify(chat)}, epoch: 1, seq: window.__ctSeq, ev: ${JSON.stringify(e)}, subs: [{ conn: 1, window: '${LABEL}', subGen: ${subGenNow} }] }); })()`);
 /** 이 창의 채팅 잎 명세(없으면 null) */
 const chatSpec = () =>
@@ -366,14 +399,21 @@ const markFrame = () => ev(`(() => { const b = ${CT_BOX}; const h = ${CT_HEAD}; 
 const frameKept = () => evj(`(() => { const b = ${CT_BOX}; const h = ${CT_HEAD}; return JSON.stringify([b?.__ctMark === 1, h?.__ctMark === 1]); })()`);
 /** 상자 · 머리줄 자신에 걸린 애니메이션 수(등장 `in:` · 머리줄 head-in — 호버 전환은 뺀다) */
 const frameAnims = () => ev(`(() => { const b = ${CT_BOX}; const h = ${CT_HEAD}; const n = (e) => e ? e.getAnimations().filter((x) => !(x instanceof CSSTransition)).length : -1; return n(b) + n(h); })()`);
-/** 머리줄 — 이름 · 제목의 자리와 잘림 · 중지 단추가 끼었나(옛 머리줄 [중지] 표지까지) */
+/**
+ * 머리줄 — 이름 자리의 글(대화 제목이 있으면 제목 · 읽는 글 꼬리 `.sr-info` 는 뺀다) · 잘림 · 폭(em) · 읽는 글 · 말풍선 ·
+ * 칩 뒤 옛 제목 칸이 남았나 · 중지 단추가 끼었나(옛 머리줄 [중지] 표지까지)
+ */
 const headShape = () =>
-  evj(`(() => { const h = ${CT_HEAD}; if (!h) return 'null'; const R = (e) => e ? e.getBoundingClientRect() : null;
-    const name = h.querySelector('.pane-name'), title = h.querySelector('[data-chat-tile-title]');
-    const N = R(name), T = R(title);
-    return JSON.stringify({ title: title?.textContent.trim() ?? null, titleAfterName: !!(T && N && T.left >= N.right - 0.5), titleCut: !!title && title.scrollWidth > title.clientWidth + 1,
-      nameCut: !!name && name.scrollWidth > name.clientWidth, titleDim: !!title && getComputedStyle(title).color !== getComputedStyle(name).color,
+  evj(`(() => { const h = ${CT_HEAD}; if (!h) return 'null';
+    const name = h.querySelector('.pane-name'); if (!name) return 'null';
+    const fs = parseFloat(getComputedStyle(name).fontSize) || 13;
+    return JSON.stringify({ name: [...name.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(),
+      sr: name.querySelector('.sr-info')?.textContent.trim() ?? null, tip: name.getAttribute('title') ?? name.getAttribute('data-tip'),
+      nameCut: name.scrollWidth > name.clientWidth, nameEm: Math.round((name.getBoundingClientRect().width / fs) * 10) / 10,
+      oldTitle: !!h.querySelector('[data-chat-tile-title], .conv-title'), weight: getComputedStyle(name).fontWeight,
       stop: !!h.querySelector('[data-chat-tile-stop], [data-flip-interrupt]') }); })()`);
+/** 말풍선 둘째 줄 = "CLI 이름 · 타일 코드"(코드는 창마다 달라 꼴만 본다) */
+const tipOk = (tip, title, cli) => { const [a, b] = (tip ?? "").split("\n"); return a === title && new RegExp(`^${cli} · \\S+$`).test(b ?? ""); };
 
 // ═══ A. 메인 PC 창 ═══════════════════════════════════════════════════════════════════
 await bootPage({ remote: false, width: 1280, height: 860 });
@@ -483,15 +523,22 @@ check("④ 도구 줄 둘(끝난 것 · 도는 것)", [await ev(`document.queryS
 check("④ [중지] 가 선다(턴 중)", await ev(`!!document.querySelector('${STOP}')`), true);
 await shot("chat-tile-midturn.png");
 
-// H2 머리줄 — 이름 뒤 흐린 대화 제목 · 머리줄에 [중지] 없음(입력 칸의 보내기 자리가 맡는다)
+// H2 머리줄 — 대화 제목이 이름 자리에(칩 뒤 제목 없음) · 머리줄에 [중지] 없음(입력 칸의 보내기 자리가 맡는다)
+let hs = await headShape();
+check("H2 (제목 전) 이름 = CLI 이름 · 읽는 글 꼬리 없음 · 말풍선 'CLI · 코드' 한 줄",
+  [hs?.name, hs?.sr, /^Claude Code · \S+$/.test(hs?.tip ?? ""), hs?.oldTitle], ["Claude Code", null, true, false]);
 const LONG_TITLE = "src 폴더 정리 — 오래된 유틸 파일을 모아 옮기고 테스트까지 다시 맞추는 아주 긴 대화 제목";
 await ev(`(window.__convOthers = [{ agent: 'claude', id: '${CONV}', cwd: 'C:\\\\src\\\\proj', branch: null, title: ${JSON.stringify(LONG_TITLE)}, titleSource: 'ai', startedAt: Date.now() - 60000,
   updatedAt: Date.now(), model: null, forkedFrom: null, cwdExists: true }], 1)`);
 await ev(`(async () => (await ${importApp("app/agent-sessions.svelte.ts")}).loadConversations())()`);
-await waitFor(`!!(${CT_HEAD})?.querySelector('[data-chat-tile-title]')`, 4000);
-let hs = await headShape();
-check("H2 머리줄 — 이름 뒤 흐린 제목 · 넓은 타일에서도 넘치면 말줄임 · 이름은 안 잘림",
-  [hs?.title, hs?.titleAfterName, hs?.titleDim, hs?.nameCut], [LONG_TITLE, true, true, false]);
+await waitFor(`(${CT_HEAD})?.querySelector('.pane-name')?.classList.contains('lent') === true`, 4000);
+const nameWeight = hs?.weight;
+hs = await headShape();
+check("H2 머리줄 — 이름 자리 = 대화 제목(같은 굵기) · 칩 뒤 제목 없음 · 넓은 타일에서도 상한(20em)에서 말줄임",
+  [hs?.name, hs?.weight === nameWeight, hs?.oldTitle, hs?.nameCut, (hs?.nameEm ?? 99) <= 20.1], [LONG_TITLE, true, false, true, true]);
+check("H2 읽는 글 = 제목 + CLI 이름 · 말풍선 = 전체 제목 / 'Claude Code · 코드'", [hs?.sr, tipOk(hs?.tip, LONG_TITLE, "Claude Code")], ["· Claude Code", true]);
+check("H2 탭 제목 · 타일 이름(paneName)은 CLI 이름 그대로",
+  await evj(`(async () => { const w = await ${W}; const ti = await ${importApp("app/titles.svelte.ts")}; const tab = w.activeTab(); return JSON.stringify([ti.displayTabTitle(tab).includes('Claude Code'), ti.displayTabTitle(tab).includes('src 폴더 정리')]); })()`), [true, false]);
 check("H2 머리줄에 [중지] 없음 · 입력 칸 보내기 자리가 [중지] 하나 · 보내기 단추 없음",
   [hs?.stop, await ev(`document.querySelectorAll('${L} ${STOP}').length`), await ev(`!document.querySelector('${L} [data-flip-send]')`)], [false, 1, true]);
 await shot("h2-head-title.png");
@@ -499,8 +546,8 @@ await shot("h2-head-title.png");
 await send("Emulation.setDeviceMetricsOverride", { width: 400, height: 760, deviceScaleFactor: 1, mobile: false });
 await sleep(700);
 hs = await headShape();
-check("H3 좁은 타일(400) — 제목 말줄임 · 이름 안 잘림 · 머리줄 [중지] 없음 · 입력 칸 [중지] 보임",
-  [hs?.titleCut, hs?.nameCut, hs?.stop, (await composerShape())?.stop], [true, false, false, true]);
+check("H3 좁은 타일(400) — 이름 자리의 제목 말줄임 · 머리줄 [중지] 없음 · 입력 칸 [중지] 보임",
+  [hs?.name, hs?.nameCut, hs?.stop, (await composerShape())?.stop], [LONG_TITLE, true, false, true]);
 await shot("h3-narrow-head.png");
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
 await sleep(500);
@@ -527,7 +574,7 @@ await sleep(300);
 check("K 카드 대기 중 — 친 글이 보이고 Enter 는 보내지 않는다 · 카드 답도 아님", [(await callsOf("chat_tile_send", c0)).length, (await callsOf("chat_tile_decide", c0)).length, (await composerShape())?.value],
   [0, 0, "카드 뒤에 할 일"]);
 hs = await headShape();
-check("H4 카드가 떠도 머리줄 [중지] 없음 · 제목은 그대로", [hs?.stop, hs?.title], [false, LONG_TITLE]);
+check("H4 카드가 떠도 머리줄 [중지] 없음 · 제목은 그대로", [hs?.stop, hs?.name], [false, LONG_TITLE]);
 check("⑤ 늘 허용 · 모드 칩 · 사이드 채팅 [+] 메뉴 없음", await ev(`!document.querySelector('${L} [data-side-chat-allow-chat], ${L} [data-chat-perm-chip], ${L} [data-chat-plus], ${L} [data-flip-pick]')`), true);
 await shot("chat-tile-perm.png");
 c0 = await callCount();
@@ -983,7 +1030,8 @@ check("㉛ E1 칩은 [+] 오른쪽 · 입력 칸 아랫줄 왼쪽", await ev(`((
 check("㉛ E1 메뉴가 열린다", await openModeMenu(), true);
 check("㉛ E1 메뉴 줄 = 셋(auto · bypass · 묻지 않기 없음) · 지금 것 체크", [await menuRows(), await ev(`document.querySelector('[data-chat-tile-mode-menu] [aria-checked="true"]')?.dataset.chatTileMode ?? null`),
   await ev(`!document.querySelector('[data-chat-tile-mode="bypassPermissions"], [data-chat-tile-mode="dontAsk"], [data-chat-tile-mode="auto"]')`)], [CLAUDE3, "default", true]);
-check("㉛ E1 메뉴 설명 줄", await ev(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode="acceptEdits"]').textContent.includes('파일 편집은 묻지 않고')`), true);
+check("㉛ E1 메뉴 설명 = 짧은 한 문장(사이드 채팅과 같다 · 꼬리 없음)", await evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-mode-menu] [data-chat-tile-mode] .cmm-desc')].map((d) => d.textContent.trim()))`),
+  ["편집 · 명령마다 묻습니다", "파일 편집은 묻지 않습니다", "계획만 세우고 파일을 바꾸지 않습니다"]);
 await shot("e1-mode-menu-claude.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode="acceptEdits"]')`);
@@ -1187,14 +1235,16 @@ await sleep(400);
 await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(spec.tab)}, ${JSON.stringify(spec.id)}); })()`);
 await sleep(500);
 
-// ㊵ E4 Codex — Read only · Auto · Plan + 다음 메시지 줄 · 사용자 config 밖이면 Custom 표지
+// ㊵ E4 Codex — Read only · Auto · Plan(다음 메시지부터는 칩 말풍선) · 사용자 config 밖이면 Custom 표지
 spec = await openChatTile("codex", { permMode: null, cliMode: { mode: "readOnly", choices: CODEX3 } });
 const CX = spec.chat.chatId;
 check("㊵ E4 Codex 칩 = Read only(중성 면)", await modeChip(), { mode: "readOnly", foreign: "false", text: "Read only", accent: false, disabled: false });
 await openModeMenu();
-check("㊵ E4 Codex 메뉴 = Read only · Auto · Plan + 다음 메시지부터 줄", [await menuRows(), await ev(`[...document.querySelectorAll('[data-chat-tile-mode-menu] button')].map((b) => b.querySelector('.cmm-word').textContent).join(' · ')`),
-  await ev(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode-next]')?.textContent.trim() ?? null`), await ev(`!document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode-foreign]')`)],
-  [CODEX3, "Read only · Auto · Plan", "다음 메시지부터 적용됩니다", true]);
+check("㊵ E4 Codex 메뉴 = Read only · Auto · Plan · 짧은 설명 · 안내 줄 없음 · 칩 말풍선에 다음 메시지부터", [await menuRows(), await ev(`[...document.querySelectorAll('[data-chat-tile-mode-menu] button')].map((b) => b.querySelector('.cmm-word').textContent).join(' · ')`),
+  await evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-mode-menu] [data-chat-tile-mode] .cmm-desc')].map((d) => d.textContent.trim()))`),
+  await ev(`!document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode-next]')`), await ev(`!document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode-foreign]')`),
+  await ev(`(() => { const c = document.querySelector('${L} [data-chat-tile-mode-chip]'); return c ? (c.title || c.dataset.tip || null) : null; })()`)],
+  [CODEX3, "Read only · Auto · Plan", ["편집 · 명령은 묻습니다", "작업 폴더 안에서는 묻지 않습니다", "계획만 세웁니다"], true, true, "권한 모드 — Read only · 다음 메시지부터 적용됩니다"]);
 await shot("e4-mode-menu-codex.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode="auto"]')`);
@@ -1969,7 +2019,14 @@ await press("Enter");
 check("S6 /copy → 안내 줄 copyHint · 보내기 없음", [(await slashNoteOf())?.kind, (await callsOf("chat_tile_send", g0)).length], ["copyHint", 0]);
 await setField("");
 
-// S7 /clear → 같은 자리 새 채팅(chatId 바뀜) · 옛 항목 chat_tile_close
+// S7 /clear → 같은 자리 새 채팅(chatId 바뀜) · 옛 항목 chat_tile_close · 머리줄 이름 자리는 대화 제목 → CLI 이름
+const S7_TITLE = "지울 대화";
+await emit(READY_C, GC);
+await ev(`(window.__convOthers = [{ agent: 'claude', id: '${CONV}', cwd: ${JSON.stringify(gs.chat.cwd)}, branch: null, title: ${JSON.stringify(S7_TITLE)}, titleSource: 'ai', startedAt: Date.now() - 60000,
+  updatedAt: Date.now(), model: null, forkedFrom: null, cwdExists: true }], 1)`);
+await ev(`(async () => (await ${importApp("app/agent-sessions.svelte.ts")}).loadConversations())()`);
+check("S7 (준비) 대화 제목이 이름 자리에", await waitFor(`(${CT_HEAD})?.querySelector('.pane-name.lent')?.firstChild?.textContent === ${JSON.stringify(S7_TITLE)}`, 4000), true);
+await ev(`(window.__convOthers = null, 1)`);
 await markFrame();
 g0 = await callCount();
 await setField("/clear");
@@ -1984,6 +2041,7 @@ check("S7 /clear → 잎의 chatId 바뀜 · 같은 cli · 같은 자리 · 옛 
   [true, "claude", true, true, 0]);
 check("S7 /clear → 같은 타일(pane id) · 틀 · 머리줄 DOM 그대로 · 등장 애니메이션 없음 · 입력 칸 포커스",
   [gsNew.id === gs.id, ...(await frameKept()), clearAnims, (await fieldState()).focus], [true, true, true, 0, true]);
+check("S7 /clear → 머리줄 이름 자리가 CLI 이름으로", await evj(`(() => { const n = (${CT_HEAD})?.querySelector('.pane-name'); return JSON.stringify([n?.classList.contains('lent'), n?.firstChild?.textContent]); })()`), [false, "Claude Code"]);
 gs = gsNew;
 GC = gs.chat.chatId;
 
@@ -2322,7 +2380,7 @@ const rwCard = () =>
       confirm: conf ? { text: conf.textContent.trim(), disabled: conf.disabled, danger: conf.classList.contains('danger') && getComputedStyle(conf).backgroundColor !== 'rgba(0, 0, 0, 0)' } : null,
       cancelOff: cancel?.disabled ?? null, retry: retry ? (retry.disabled ? 'off' : 'on') : null, error: c.querySelector('[data-chat-tile-rewind-error]')?.textContent.trim() ?? null,
       scopes: [...c.querySelectorAll('[data-chat-tile-rewind-scope]')].map((b) => [b.dataset.chatTileRewindScope, b.getAttribute('aria-checked')]), group: c.querySelector('[role="radiogroup"]') ? true : false,
-      focus: a?.hasAttribute('data-chat-tile-rewind-cancel') ? 'cancel' : a?.hasAttribute('data-chat-tile-rewind-confirm') ? 'confirm' : a?.dataset?.chatTileRewindScope ? 'scope:' + a.dataset.chatTileRewindScope : a?.hasAttribute('data-flip-input') ? 'input' : (a?.tagName ?? null) }); })()`);
+      focus: a === c ? 'card' : a?.hasAttribute('data-chat-tile-rewind-cancel') ? 'cancel' : a?.hasAttribute('data-chat-tile-rewind-confirm') ? 'confirm' : a?.dataset?.chatTileRewindScope ? 'scope:' + a.dataset.chatTileRewindScope : a?.hasAttribute('data-flip-input') ? 'input' : (a?.tagName ?? null) }); })()`);
 const rwLine = (k) => ev(`document.querySelector('${L} [data-chat-tile-rewind-line="${k}"]')?.textContent.trim() ?? null`);
 const rwTraces = () => evj(`JSON.stringify([...document.querySelectorAll('${L} [data-chat-tile-rewind-trace]')].map((t) => [t.dataset.chatTileRewindTrace, t.textContent.trim(), !!t.closest('[data-item="note"]')]))`);
 const hoverAt = async (expr) => {
@@ -2380,25 +2438,25 @@ await hoverAt(`[...document.querySelectorAll('${L} [data-item="user"]')][1]`);
 check("S16 호버 → 그 줄 단추가 보인다 · 복사 단추 곁", [(await rwBtns())[1]?.op, await ev(`!!${rwBtn(UA[1])}.closest('[data-msg-copy="user"]')?.querySelector('.mcopy-btn')`)], ["1", true]);
 await shot("r-s16-hover.png");
 
-// S17 누름 → dryRun · 범위 both(Claude 기본) · 카드 loading · [실행] 없음 · 첫 포커스 [취소]
+// S17 누름 → dryRun · 범위 both(Claude 기본) · 카드 loading · [실행] 없음 · 묻는 동안 포커스는 카드 자신(Enter 가 [취소]를 누르지 않게)
 await clickAt(rwBtn(UA[1]));
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-rewind-card]')`, 3000);
 await sleep(300);
 let rc = await rwCalls(r0);
 check("S17 chat_tile_rewind 몸 = {chat, epoch, anchor, scope, dryRun} 만 · both · dryRun:true", [rc.map(rwShape), rc[0]?.chat === RC], [[[RW_KEYS, UA[1], "both", true]], true]);
 let rcard = await rwCard();
-check("S17 카드 loading · 머리 · 인용 첫 줄 · 범위 셋(라디오 · 파일과 대화) · [실행] 없음 · 포커스 [취소]",
+check("S17 카드 loading · 머리 · 인용 첫 줄 · 범위 셋(라디오 · 파일과 대화) · [실행] 없음 · 포커스 카드",
   [rcard.phase, rcard.role, rcard.title, rcard.quote, rcard.lines, rcard.group, rcard.scopes, rcard.confirm, rcard.focus],
-  ["loading", "group", "이 메시지 전으로 되감기", "「둘째 메시지 — README 도 고쳐 줘」", ["files.loading"], true, [["both", "true"], ["conversation", "false"], ["files", "false"]], null, "cancel"]);
+  ["loading", "group", "이 메시지 전으로 되감기", "「둘째 메시지 — README 도 고쳐 줘」", ["files.loading"], true, [["both", "true"], ["conversation", "false"], ["files", "false"]], null, "card"]);
 check("S17 loading 줄 \"확인하는 중\"", await rwLine("files.loading"), "되돌릴 파일을 확인하는 중…");
 await shot("r-s17-loading.png");
 
-// S18 preview{both, 파일 둘, +12 −3} → 목록 둘 · 줄 · 위험 색 [실행] · 포커스는 [취소] 그대로
+// S18 preview{both, 파일 둘, +12 −3} → 목록 둘 · 줄 · 위험 색 [실행] · 포커스는 [실행]으로(Enter 로 확정)
 await emit(pv(UA[1], "both", { files: ["src/a.ts", "README.md"], insertions: 12, deletions: 3 }), RC);
 await sleep(300);
 rcard = await rwCard();
-check("S18 both ready — 줄(count · onlyTracked · 대화 지움) · 파일 둘 · [파일과 대화 되감기] 위험 색 · 포커스 [취소]",
-  [rcard.phase, rcard.lines, rcard.files, rcard.confirm, rcard.focus, rcard.error], ["ready", ["files.count", "files.onlyTracked", "convo.claude"], ["src/a.ts", "README.md"], { text: "파일과 대화 되감기", disabled: false, danger: true }, "cancel", null]);
+check("S18 both ready — 줄(count · onlyTracked · 대화 지움) · 파일 둘 · [파일과 대화 되감기] 위험 색 · 포커스 [실행]",
+  [rcard.phase, rcard.lines, rcard.files, rcard.confirm, rcard.focus, rcard.error], ["ready", ["files.count", "files.onlyTracked", "convo.claude"], ["src/a.ts", "README.md"], { text: "파일과 대화 되감기", disabled: false, danger: true }, "confirm", null]);
 check("S18 count 줄에 +12 −3", (await rwLine("files.count"))?.includes("(+12 −3)"), true);
 await shot("r-s18-both-ready.png");
 
@@ -2580,7 +2638,7 @@ await ev(`(window.__ctRewindFail = null, 1)`);
 await clickAt(`document.querySelector('${L} [data-chat-tile-rewind-retry]')`);
 await emit(pv(UA[1], "both", { files: ["src/a.ts"], insertions: 1, deletions: 1 }), RC);
 await sleep(300);
-check("[다시 시도] 뒤 미리 보기 → [실행] · 사라진 [다시 시도]의 포커스는 [취소]로", [(await rwCard())?.confirm?.text, (await rwCard())?.focus], ["파일과 대화 되감기", "cancel"]);
+check("[다시 시도] 뒤 미리 보기 → [실행] · 사라진 [다시 시도]의 포커스는 [취소]를 거쳐 [실행]으로", [(await rwCard())?.confirm?.text, (await rwCard())?.focus], ["파일과 대화 되감기", "confirm"]);
 
 // 한 번에 하나 — 카드가 열린 채 모드 칩 → 카드 거둠 · 모드 메뉴
 await clickAt(`document.querySelector('${L} [data-chat-tile-mode-chip]')`);
@@ -3862,9 +3920,10 @@ await bootPage({ remote: false, width: 1280, height: 860 });
 errors.length = 0;
 const TITLES = importApp("app/titles.svelte.ts");
 const tabTitleNow = () => ev(`(async () => { const w = await ${W}; const ti = await ${TITLES}; return ti.displayTabTitle(w.activeTab()); })()`);
-/** 머리줄 — CLI 이름이 있고 '채팅' 글자는 없다(터미널 모양 AI 타일과 같은 이름) */
-const headNamed = (head, name) => !!head && head.includes(name) && !head.includes("채팅");
-const headOf = (paneId) => ev(`document.querySelector('[data-pane="${paneId}"] > [data-pane-head]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+/** 머리줄 이름 자리 — 대화 제목이 없으면 CLI 이름이고 '채팅' 글자는 없다(터미널 모양 AI 타일과 같은 이름) */
+const headNamed = (head, name) => head === name && !head.includes("채팅");
+/** 이름 자리에 보이는 글(읽는 글 꼬리 `.sr-info` 는 뺀다) */
+const headOf = (paneId) => ev(`(() => { const n = document.querySelector('[data-pane="${paneId}"] > [data-pane-head] .pane-name'); return n ? [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim() : null; })()`);
 const CHIP = `document.querySelector('${L} [data-chat-model-chip]')`;
 const openModelMenu = async () => {
   await clickAt(CHIP);
@@ -3957,6 +4016,13 @@ await sleep(800);
 await pickFiles(["notes.txt"]);
 await waitFor(`!!document.querySelector('${L} [data-flip-attachment]:not(.staging)')`, 4000);
 await setField("다음 글");
+const X_TITLE = "Codex 로 고친 대화";
+await ev(`(window.__convOthers = [{ agent: 'codex', id: '${CONV}', cwd: ${JSON.stringify(xs.chat.cwd)}, branch: null, title: ${JSON.stringify(X_TITLE)}, titleSource: 'ai', startedAt: Date.now() - 60000,
+  updatedAt: Date.now(), model: null, forkedFrom: null, cwdExists: true }], 1)`);
+await ev(`(async () => (await ${importApp("app/agent-sessions.svelte.ts")}).loadConversations())()`);
+await waitFor(`(${CT_HEAD})?.querySelector('.pane-name.lent') !== null`, 4000);
+check("X3 (준비) 대화 제목이 이름 자리에 · 탭 제목은 Codex 그대로", [await headOf(xs.id), (await tabTitleNow())?.includes("Codex")], [X_TITLE, true]);
+await shot("x3-short-title.png");
 check("X3 (준비) 대화 · 첨부 칩 · 메뉴 열림", [(await chatSpec())?.chat?.conv, await ev(`document.querySelectorAll('${L} [data-flip-attachment]').length`), await openModelMenu()], [CONV, 1, true]);
 await shot("x3-before-switch.png");
 x0 = await callCount();
@@ -4457,6 +4523,986 @@ await shot("z9-remote-menu.png");
 await press("Escape");
 await ev(`(window.__ctSnap = null, 1)`);
 check("Z9 원격 창 예외 0", errors.slice(), []);
+
+// ═══ J. 머리줄 칩 — 터미널 타일과 같은 폴더 · 브랜치 · 자원 칩(새 모양 없음) ═══════════════════════════════════════
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const MB = 1024 * 1024;
+const PROJ = importApp("app/project-list.svelte.ts");
+/** 머리줄 — 칩 셋(글자 · 이름표 · 접힌 꼴) · "+N" · 이름 → 칩 → 제목의 차례 · 해당 없는 칩 */
+const chipHead = (paneId) =>
+  evj(`(() => { const h = document.querySelector('.pane-box[data-pane="${paneId}"] > [data-pane-head]'); if (!h) return 'null';
+    const R = (e) => (e && e.getClientRects().length ? e.getBoundingClientRect() : null);
+    const one = (sel) => { const e = h.querySelector(sel); const r = R(e); if (!e || !r || getComputedStyle(e).display === 'none') return null;
+      return { text: (e.querySelector('.hchip-t')?.textContent ?? '').replace(/\\s+/g, ''), aria: e.getAttribute('aria-label'), fit: e.dataset.fit ?? null, left: r.left }; };
+    const n = h.querySelector('.pane-name'), N = R(n), old = h.querySelector('[data-chat-tile-title], .conv-title');
+    const fs = n ? parseFloat(getComputedStyle(n).fontSize) || 13 : 13;
+    const folder = one('[data-folder-chip]'), branch = one('[data-branch-chip]'), res = one('[data-resource-chip]');
+    const m = h.querySelector('[data-chip-more]:not(.idle)');
+    const order = [['name', N?.left], ['folder', folder?.left], ['branch', branch?.left], ['resource', res?.left], ['oldTitle', old ? R(old)?.left : null]]
+      .filter(([, x]) => typeof x === 'number').sort((a, b) => a[1] - b[1]).map(([k]) => k);
+    const firstChip = [folder, branch, res].filter(Boolean).sort((a, b) => a.left - b.left)[0] ?? null;
+    return JSON.stringify({ folder, branch, res, more: m && getComputedStyle(m).display !== 'none' ? m.textContent.trim() : null, order,
+      name: n ? [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim() : null, lent: !!n && n.classList.contains('lent'),
+      chipGap: firstChip && N ? Math.round(firstChip.left - N.right) : null, nameEm: N ? Math.round((N.width / fs) * 10) / 10 : null,
+      nameW: N ? Math.round(N.width) : null, nameCut: !!n && n.scrollWidth > n.clientWidth,
+      stray: !!h.querySelector('[data-ai-menu-btn], [data-ai-read-chip], [data-ai-chip-disabled], [data-tmux-menu-btn], [data-forward-chip], [data-jump-chip]') }); })()`);
+const panesNow = () => evj(`(async () => { const t = await ${W}; const out = []; for (const tab of t.residentWindowTabs()) { const stack = [tab.root]; while (stack.length) { const x = stack.pop();
+  if (x.type === 'leaf') out.push({ tab: tab.id, id: x.pane.id, kind: x.pane.kind ?? null, path: x.pane.path ?? null, project: x.pane.branchGraph?.projectId ?? null, stream: x.pane.historyStreamId ?? null }); else stack.push(x.a, x.b); } } return JSON.stringify(out); })()`);
+
+await ev(`(window.__gitHead = { kind: 'branch', name: 'feat-head-chips' }, 1)`);
+const js = await openCT("claude", { cli: "claude", permMode: null, cliMode: CMODE, commands: CLAUDE_CMDS });
+const JC = js.chat.chatId, JP = js.id, JCWD = js.chat.cwd;
+// 표본에 이 채팅 id 가 있어도 CLI 가 뜨기 전에는 자원 칩이 없다
+await ev(`(window.__resTiles = { ${JSON.stringify(JC)}: { cpu: 12.5, mem: ${300 * MB} } }, 1)`);
+await waitFor(`!!document.querySelector('[data-branch-chip="${JP}"]')`, 5000);
+await sleep(2500);
+let jh = await chipHead(JP);
+check("J1 새 타일 — 폴더 칩(타일 폴더 이름 · 이름표 = 경로) · 브랜치 칩 · 자원 칩 없음 · 해당 없는 칩 없음",
+  [jh?.folder?.text, jh?.folder?.aria, jh?.branch?.text, jh?.branch?.aria, jh?.res, jh?.stray],
+  ["proj", `폴더 열기 · ${JCWD}`, "feat-head-chips", "브랜치 타일 열기 · feat-head-chips", null, false]);
+check("J1 git_head{path = 타일 폴더}", (await callsOf("git_head")).some((a) => a.path === JCWD), true);
+check("J1 차례 — 이름 → 폴더 → 브랜치 · 제목 전이라 이름 = CLI 이름", [jh?.order, jh?.name, jh?.lent], [["name", "folder", "branch"], "Claude Code", false]);
+await shot("j1-before-cli.png");
+
+// J2 CLI 가 뜨면 자원 칩(그 채팅 id 의 표본) · 이름 → 칩 → 제목
+await emit({ t: "ready", cli: "claude", version: "2.1.300", model: "claude-sonnet-5-5", models: [], efforts: {}, conversationId: CONV }, JC);
+await emit({ t: "turnStarted", turn: "j1" }, JC);
+await waitFor(`!!document.querySelector('[data-resource-chip="${JP}"]')`, 6000);
+const J_TITLE = "머리줄 칩 — 폴더 · 브랜치 · 자원을 터미널 타일과 같게 넣는 대화";
+await ev(`(window.__convOthers = [{ agent: 'claude', id: '${CONV}', cwd: ${JSON.stringify(JCWD)}, branch: null, title: ${JSON.stringify(J_TITLE)}, titleSource: 'ai', startedAt: Date.now() - 60000,
+  updatedAt: Date.now(), model: null, forkedFrom: null, cwdExists: true }], 1)`);
+await ev(`(async () => (await ${importApp("app/agent-sessions.svelte.ts")}).loadConversations())()`);
+await waitFor(`!!document.querySelector('.pane-box[data-pane="${JP}"] > [data-pane-head] .pane-name.lent')`, 4000);
+await sleep(500);
+jh = await chipHead(JP);
+check("J2 CLI 가 뜬 뒤 — 자원 칩(CPU · 메모리) · 이름표", [jh?.res?.text, jh?.res?.aria], ["13%·300MB", "이 타일(CLI 와 그 아래) CPU 13% · 메모리 300MB"]);
+check("J2 넓은 타일 — 이름 자리 = 대화 제목 → 폴더 → 브랜치 → 자원(칩 뒤 제목 없음) · 칩은 모두 펴짐 · +N 없음",
+  [jh?.name, jh?.order, [jh?.folder?.fit, jh?.branch?.fit, jh?.res?.fit], jh?.more], [J_TITLE, ["name", "folder", "branch", "resource"], ["full", "full", "full"], null]);
+check("J2 긴 제목 — 상한 20em 에서 말줄임 · 칩이 제목 바로 뒤(이름 여백 + 간격 ≤ 12px)",
+  [jh?.nameCut, Math.abs((jh?.nameEm ?? 0) - 20) <= 0.2, (jh?.chipGap ?? 99) <= 12], [true, true, true]);
+console.log("J2 넓은 타일", JSON.stringify({ nameW: jh?.nameW, nameEm: jh?.nameEm, chipGap: jh?.chipGap }));
+check("J2 탭 제목은 CLI 이름 그대로", await ev(`(async () => { const w = await ${W}; const ti = await ${importApp("app/titles.svelte.ts")}; const s = ti.displayTabTitle(w.activeTab()); return s.includes('Claude Code') && !s.includes('머리줄 칩'); })()`), true);
+await shot("j2-wide-chips-title.png");
+
+// J3 턴이 끝나면 브랜치를 다시 읽는다
+await ev(`(window.__gitHead = { kind: 'branch', name: 'feat-after-turn' }, 1)`);
+let j0 = await callCount();
+await emit({ t: "turnEnded", turn: "j1", outcome: "ok", message: null }, JC);
+check("J3 턴 끝(running → ready) — git_head 다시 · 브랜치 칩 새 이름",
+  [await waitFor(`document.querySelector('[data-branch-chip="${JP}"] .hchip-t')?.textContent.trim() === 'feat-after-turn'`, 4000), (await callsOf("git_head", j0)).some((a) => a.path === JCWD)], [true, true]);
+
+// J4 표본에 그 열쇠가 없으면 자원 칩이 걷힌다(CLI 가 끝남)
+await ev(`(window.__resTiles = {}, 1)`);
+check("J4 표본에 채팅 id 없음 → 자원 칩 없음", await waitFor(`!document.querySelector('[data-resource-chip="${JP}"]')`, 6000), true);
+await ev(`(window.__resTiles = { ${JSON.stringify(JC)}: { cpu: 12.5, mem: ${300 * MB} } }, 1)`);
+await waitFor(`!!document.querySelector('[data-resource-chip="${JP}"]')`, 6000);
+
+// J5 좁아지는 차례 — ① 제목이 상한(20em)에서 하한(8em)까지 → ② 칩이 접힌다(글자 → 그림 → +N) → ③ 제목이 더 준다
+const chipFits = (x) => [x?.folder?.fit ?? "hidden", x?.branch?.fit ?? "hidden", x?.res?.fit ?? "hidden"];
+const sweep = [];
+for (const w of [900, 760, 700, 640, 600, 560, 520, 480, 440, 400, 360, 330, 300, 270]) {
+  await send("Emulation.setDeviceMetricsOverride", { width: w, height: 760, deviceScaleFactor: 1, mobile: false });
+  await sleep(500);
+  const x = await chipHead(JP);
+  sweep.push({ w, em: x?.nameEm, fits: chipFits(x).join(","), more: x?.more, cut: x?.nameCut });
+  if (w === 640) await shot("j5-medium-title-first.png");
+  if (w === 330) await shot("j5-narrow-folded.png");
+}
+console.log("J5 폭별", JSON.stringify(sweep));
+const allFull = (s) => s.fits === "full,full,full";
+const allHidden = (s) => s.fits === "hidden,hidden,hidden";
+check("J5 ① 칩이 다 펴진 동안에는 제목만 준다 — 상한 20em 에서 하한 8em 사이로 줄어드는 폭이 있다",
+  sweep.some((s) => allFull(s) && s.em < 19.5 && s.em >= 7.8), true);
+check("J5 ② 칩이 접히기 시작할 때 제목은 하한(8em) 이상 — 칩이 다 숨기 전에는 제목이 8em 아래로 가지 않는다",
+  sweep.filter((s) => !allFull(s) && !allHidden(s)).every((s) => s.em >= 7.8), true);
+check("J5 ③ 제목이 8em 아래로 가는 폭은 칩이 다 접힌(+N) 뒤뿐", sweep.filter((s) => s.em < 7.8).every((s) => allHidden(s) && s.more !== null), true);
+check("J5 좁은 끝(330 이하) — 칩이 접힘 · 제목 말줄임", sweep.filter((s) => s.w <= 330).every((s) => !allFull(s) && s.cut), true);
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+await sleep(700);
+
+// J6 칩 누르기 — 폴더 → 그 폴더의 파일 타일 · 브랜치 → 브랜치 타일(그 폴더의 프로젝트)
+errors.length = 0;
+await clickAt(`document.querySelector('[data-folder-chip="${JP}"]')`);
+await sleep(800);
+let jp = await panesNow();
+check("J6 폴더 칩 → 파일 타일(경로 = 타일 폴더)", jp.filter((p) => p.kind === "localfs").map((p) => p.path), [JCWD]);
+await ev(`(async () => { (await ${PROJ}).putProjectLocal({ id: 'JP1', name: 'proj', host: null, path: ${JSON.stringify(JCWD)}, shell: null, command: 'claude', tmux: false }); return 1; })()`);
+await sleep(300);
+await clickAt(`document.querySelector('[data-branch-chip="${JP}"]')`);
+await sleep(800);
+jp = await panesNow();
+check("J6 브랜치 칩 → 브랜치 타일(그 프로젝트)", jp.filter((p) => p.kind === "branches").map((p) => p.project), ["JP1"]);
+check("J6 콘솔 오류 0", errors.slice(), []);
+for (const p of jp.filter((x) => x.kind === "localfs" || x.kind === "branches")) await ev(`(async () => (await ${W}).closePaneIn(${JSON.stringify(p.tab)}, ${JSON.stringify(p.id)}))()`);
+await sleep(600);
+
+// J7 설정에서 끈 칩은 안 나온다
+for (const id of ["folder", "branch", "resource"]) await ev(`(async () => (await ${SET}).setHeaderChipShown('${id}', false))()`);
+await sleep(500);
+jh = await chipHead(JP);
+check("J7 설정에서 폴더 · 브랜치 · 자원을 끔 → 칩 없음", [jh?.folder, jh?.branch, jh?.res], [null, null, null]);
+await ev(`(async () => (await ${SET}).resetHeaderChips())()`);
+await waitFor(`!!document.querySelector('[data-resource-chip="${JP}"]')`, 6000);
+
+// J8 같은 화면 — 터미널 타일과 채팅 타일의 머리줄
+await ev(`(async () => (await ${DOCKM}).openDock('alerts'))()`);
+await waitFor(`!!document.querySelector('${DOCK_AI("claude")}')`, 6000);
+await sleep(300);
+await dockOpenAs("claude", "terminal");
+await waitFor(`!!document.querySelector('.pane-box .xterm')`, 8000);
+await sleep(1500);
+jp = await panesNow();
+const term = jp.find((p) => p.kind === "local");if (term?.stream) await ev(`(window.__resTiles = { ${JSON.stringify(JC)}: { cpu: 12.5, mem: ${300 * MB} }, ${JSON.stringify(term.stream)}: { cpu: 4, mem: ${180 * MB} } }, 1)`);
+await waitFor(`!!document.querySelector('[data-resource-chip="${term?.id}"]')`, 6000);
+await sleep(600);
+const th = term ? await chipHead(term.id) : null;
+jh = await chipHead(JP);
+check("J8 터미널 타일 · 채팅 타일 — 같은 칩 셋(폴더 · 브랜치 · 자원)",
+  [[th?.folder?.text, th?.branch?.text, !!th?.res], [jh?.folder?.text, jh?.branch?.text, !!jh?.res]], [["proj", "feat-after-turn", true], ["proj", "feat-after-turn", true]]);
+await shot("j8-terminal-and-chat.png");
+check("J 예외 0", errors.slice(), []);
+
+// J9 원격 창 — 로컬 터미널 타일과 같은 규칙(칩이 선다 · 명세는 읽기만)
+await bootPage({ remote: true, width: 1280, height: 860 });
+errors.length = 0;
+await ev(`(window.__gitHead = { kind: 'branch', name: 'feat-head-chips' }, window.__resTiles = { ${JSON.stringify(CHAT)}: { cpu: 3, mem: ${120 * MB} } }, window.__ctSnap = { cli: 'claude', status: 'ready', cliMode: ${JSON.stringify(CMODE)} }, 1)`);
+await pushMirror({ ...MIRROR_PANE, chat: { ...MIRROR_PANE.chat, cli: "claude" } });
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]')`, 8000);
+const RP = await ev(`document.querySelector('${L}')?.closest('[data-pane]')?.dataset.pane ?? ''`);
+await waitFor(`!!document.querySelector('[data-resource-chip="${RP}"]')`, 6000);
+jh = await chipHead(RP);
+check("J9 원격 창 — 폴더 · 브랜치 · 자원 칩", [jh?.folder?.text, jh?.branch?.text, jh?.res?.text, jh?.stray], ["proj", "feat-head-chips", "3%·120MB", false]);
+const R_TITLE = "원격 창에서 본 대화";
+await ev(`(window.__convOthers = [{ agent: 'claude', id: '${CONV}', cwd: 'C:/src/proj', branch: null, title: ${JSON.stringify(R_TITLE)}, titleSource: 'ai', startedAt: Date.now() - 60000,
+  updatedAt: Date.now(), model: null, forkedFrom: null, cwdExists: true }], 1)`);
+await ev(`(async () => (await ${importApp("app/agent-sessions.svelte.ts")}).loadConversations())()`);
+await emit({ t: "ready", cli: "claude", version: "2.1.300", model: "claude-sonnet-5-5", models: [], efforts: {}, conversationId: CONV }, CHAT);
+// 턴이 선 대화만 기록 대화가 된다(`historyConv`)
+await emit({ t: "turnStarted", turn: "j9" }, CHAT);
+await emit({ t: "turnEnded", turn: "j9", outcome: "ok", message: null }, CHAT);
+await waitFor(`!!document.querySelector('.pane-box[data-pane="${RP}"] > [data-pane-head] .pane-name.lent')`, 4000);
+jh = await chipHead(RP);
+check("J9 원격 창 — 대화 제목이 이름 자리에 · 칩은 그 뒤", [jh?.name, jh?.order], [R_TITLE, ["name", "folder", "branch", "resource"]]);
+await ev(`(window.__convOthers = null, 1)`);
+await shot("j9-remote-chips.png");
+await ev(`(window.__ctSnap = null, 1)`);
+check("J9 원격 창 예외 0", errors.slice(), []);
+
+// ═══ T. 작업 — 하위 에이전트 · 백그라운드 작업 ═══════════════════════════════════════════════
+LABEL = "main";
+subGenNow = 1;
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const TSPEC = await openChatTile("claude", { status: "ready", cliMode: CMODE });
+const TC = TSPEC.chat.chatId;
+const TTAB = TSPEC.tab;
+const T0 = Date.now();
+const AGENT = { id: "a1", item: "toolu_A", kind: "agent", background: true, status: "running", description: "채팅 타일 머리줄 칩", activity: null, tools: null, ms: null, startedAt: T0 - 760_000 };
+const SHELL = { id: "s1", item: "toolu_B", kind: "shell", background: true, status: "running", description: "채팅 타일 하네스 한 번 돌리기", activity: null, tools: null, ms: null, startedAt: T0 - 48_000 };
+const bgOf = (...ts) => ts.map((x) => ({ id: x.id, kind: x.kind, description: x.description, startedAt: x.startedAt }));
+const toolLine = (name) =>
+  evj(`(() => { const b = [...document.querySelectorAll('${L} [data-item="tool"] .tline')].filter((x) => x.dataset.tool === '${name}').pop(); if (!b) return 'null';
+    return JSON.stringify({ task: b.dataset.toolTask ?? null, spin: !!b.querySelector('[data-tool-running]'), done: !!b.querySelector('.tdone'), sum: b.querySelector('.tsum')?.textContent.trim() ?? null,
+      act: b.querySelector('[data-tool-task-activity]')?.textContent.trim() ?? null, stats: b.querySelector('[data-tool-task-stats]')?.textContent.trim() ?? null,
+      flag: b.querySelector('[data-tool-task-flag]')?.textContent.trim() ?? null }); })()`);
+const bgChipNow = () =>
+  evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-bg-chip]'); if (!c) return 'null'; const vis = (s) => { const e = c.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
+    return JSON.stringify({ n: c.dataset.chatTileBgChip, word: vis('.word') ? c.querySelector('.word').textContent.trim() : null, num: vis('.num'), ring: !!c.querySelector('.ring') }); })()`);
+const bgPop = () =>
+  evj(`(() => { const p = document.querySelector('[data-chat-tile-bg-popover]'); if (!p) return 'null'; return JSON.stringify({ title: p.querySelector('.title')?.textContent.trim(),
+    rows: [...p.querySelectorAll('[data-chat-tile-bg-row]')].map((r) => ({ id: r.dataset.chatTileBgRow, head: [...r.querySelectorAll('.r1 > span')].map((x) => x.textContent.trim()).join(' '),
+      act: r.querySelector('[data-chat-tile-bg-activity]')?.textContent.trim() ?? null, time: r.querySelector('[data-chat-tile-bg-time]')?.textContent.trim() ?? null,
+      stop: r.querySelector('[data-chat-tile-bg-stop]')?.textContent.trim(), locked: r.querySelector('[data-chat-tile-bg-stop]')?.getAttribute('aria-disabled') === 'true' })),
+    note: p.querySelector('[data-chat-tile-bg-note]')?.textContent.trim() ?? null, err: p.querySelector('[data-chat-tile-bg-error]')?.textContent.trim() ?? null }); })()`);
+const tTabDot = () => ev(`document.querySelector('[data-tab="${TTAB}"] [data-agent-dot]')?.dataset.agentDot ?? null`);
+
+check("T1 작업이 없으면 칩 없음", await bgChipNow(), null);
+// 대화 id 를 알아야 턴 뒤 기록을 받는다(꼬리 → 기록 줄)
+await emit({ t: "ready", cli: "claude", version: "2.1.332", model: null, models: [], efforts: {}, conversationId: CONV }, TC);
+await emit({ t: "turnStarted", turn: "t1" }, TC);
+await emit({ t: "toolStarted", item: "toolu_A", name: "Agent", summary: "채팅 타일 머리줄 칩" }, TC);
+await emit({ t: "backgroundTasks", tasks: bgOf(AGENT) }, TC);
+await emit({ t: "task", task: AGENT }, TC);
+await emit({ t: "toolFinished", item: "toolu_A", ok: true, output: "Async agent launched successfully." }, TC);
+await emit({ t: "toolStarted", item: "toolu_B", name: "Bash", summary: "npm run harness" }, TC);
+await emit({ t: "backgroundTasks", tasks: bgOf(AGENT, SHELL) }, TC);
+await emit({ t: "task", task: SHELL }, TC);
+await emit({ t: "toolFinished", item: "toolu_B", ok: true, output: "Command running in background with ID: s1" }, TC);
+await emit({ t: "text", item: null, text: "구현을 에이전트에 맡겼습니다. 끝나면 알려 드리겠습니다." }, TC);
+await emit({ t: "task", task: { ...AGENT, activity: "Running cargo test…", tools: 34 } }, TC);
+await sleep(1300);
+let tl = await toolLine("Agent");
+check("T2 에이전트 줄 — 설명 · 도는 표시 · 지금 하는 일 · 도구 수 · 걸린 시간(도구 결과가 와도 작업이 끝날 때까지 돈다)",
+  [tl?.task, tl?.spin, tl?.sum, tl?.act, /^도구 34 · 12:4\d$/.test(tl?.stats ?? "")], ["running", true, "— 채팅 타일 머리줄 칩", "· Running cargo test…", true]);
+const tick1 = tl?.stats;
+await sleep(2100);
+tl = await toolLine("Agent");
+check("T2 걸린 시간은 화면이 초 단위로 센다(진행 줄 없이도)", tl?.stats !== tick1, true);
+const sl = await toolLine("Bash");
+check("T2 백그라운드 셸 줄 — 도는 표시 · 걸린 시간(도구 수 · 지금 하는 일 없음)", [sl?.task, sl?.spin, sl?.act, /^0:(4|5)\d$/.test(sl?.stats ?? "")], ["running", true, null, true]);
+await shot("t2-agent-running.png");
+// 턴 끝 — 기록에 같은 줄(도구 호출 id)이 있다
+const TREC = [
+  { role: "user", text: "상단에 동일하게 넣어주세요", truncated: false, images: 0, tool: null, at: T0 - 800_000 },
+  { role: "tool", text: null, truncated: false, images: 0, at: T0 - 790_000, tool: { id: "toolu_A", name: "Agent", summary: "채팅 타일 머리줄 칩", input: null, inputTruncated: false, output: "Async agent launched successfully.", outputTruncated: false, error: false } },
+  { role: "tool", text: null, truncated: false, images: 0, at: T0 - 60_000, tool: { id: "toolu_B", name: "Bash", summary: "npm run harness", input: null, inputTruncated: false, output: "Command running in background", outputTruncated: false, error: false } },
+  { role: "assistant", text: "구현을 에이전트에 맡겼습니다. 끝나면 알려 드리겠습니다.", truncated: false, images: 0, tool: null, at: T0 - 50_000 },
+];
+await ev(`(window.__transcript = { items: ${JSON.stringify(TREC)}, cursor: null }, 1)`);
+await emit({ t: "turnEnded", turn: "t1", outcome: "ok", message: null }, TC);
+await sleep(1200);
+tl = await toolLine("Agent");
+check("T3 턴이 끝나도(기록 줄) 작업이 살아 있으면 도는 표시", [tl?.task, tl?.spin, tl?.act], ["running", true, "· Running cargo test…"]);
+check("T3 칩 = 도는 표시 + 백그라운드 2", await bgChipNow(), { n: "2", word: "백그라운드 2", num: false, ring: true });
+check("T3 칩은 권한 모드 칩 오른쪽 · 같은 줄", await ev(`(() => { const m = document.querySelector('${L} [data-chat-tile-mode-chip]').getBoundingClientRect(); const c = document.querySelector('${L} [data-chat-tile-bg-chip]').getBoundingClientRect(); return c.left >= m.right && Math.abs((c.top + c.bottom) / 2 - (m.top + m.bottom) / 2) < 3; })()`), true);
+check("T3 에이전트가 남아 탭 표식은 작업 중", await tTabDot(), "running");
+await shot("t3-bg-chip.png");
+// 목록 풍선
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
+let bp = await bgPop();
+check("T4 목록 — 제목 · 줄(종류 · 설명 · 지금 하는 일 · 시간 · [중지]) · 안내",
+  [bp?.title, bp?.rows.map((r) => [r.id, r.head, r.act, /^\d+:\d\d$/.test(r.time ?? ""), r.stop, r.locked]), bp?.note],
+  ["백그라운드 작업 2", [["a1", "에이전트 · 채팅 타일 머리줄 칩", "Running cargo test…", true, "중지", false], ["s1", "셸 · 채팅 타일 하네스 한 번 돌리기", null, true, "중지", false]],
+    "입력 칸의 중지(■)는 지금 답만 멈춥니다. 백그라운드 작업은 여기서 따로 멈춥니다."]);
+await shot("t4-bg-list.png");
+c0 = await callCount();
+await clickAt(`document.querySelector('[data-chat-tile-bg-stop="s1"]')`);
+await sleep(300);
+bp = await bgPop();
+check("T5 [중지] → stop_task{chat, epoch, taskId} · 그 줄은 멈추는 중으로 잠김", [await callsOf("chat_tile_stop_task", c0), bp?.rows.find((r) => r.id === "s1")?.stop, bp?.rows.find((r) => r.id === "s1")?.locked],
+  [[{ chat: TC, epoch: 1, taskId: "s1" }], "멈추는 중", true]);
+await shot("t5-stopping.png");
+await clickAt(`document.querySelector('[data-chat-tile-bg-stop="s1"]')`);
+await sleep(200);
+check("T5 잠긴 줄은 다시 보내지 않는다", (await callsOf("chat_tile_stop_task", c0)).length, 1);
+await emit({ t: "task", task: { ...SHELL, status: "stopped" } }, TC);
+await emit({ t: "backgroundTasks", tasks: bgOf(AGENT) }, TC);
+await sleep(400);
+bp = await bgPop();
+check("T5 멈춤 확인(목록에서 빠짐) · 칩 1", [bp?.rows.map((r) => r.id), (await bgChipNow())?.n], [["a1"], "1"]);
+check("T5 셸 줄 — 멈춤 표지", (await toolLine("Bash"))?.flag, "멈춤");
+await key("Escape");
+await sleep(200);
+check("T5 Esc 로 풍선이 닫힌다", await ev(`!document.querySelector('[data-chat-tile-bg-popover]')`), true);
+// 턴 밖 권한 요청 — 백그라운드 에이전트가 묻는다
+c0 = await callCount();
+await emit({ t: "permission", requestId: "p-bg", kind: "tool", title: "Bash", detail: "Run tests", toolName: "Bash", input: { command: "npm test", description: "Run tests" } }, TC);
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-perm="p-bg"]')`, 3000);
+check("T6 턴 밖 권한 카드가 선다", await ev(`!!document.querySelector('${L} [data-chat-tile-perm="p-bg"] .perm-actions button')`), true);
+await clickAt(`[...document.querySelectorAll('${L} [data-chat-tile-perm="p-bg"] .perm-actions button')].find((b) => b.textContent.trim() === '허용')`);
+await sleep(300);
+check("T6 [허용] → decide{allow}", (await callsOf("chat_tile_decide", c0)).map((a) => [a.requestId, a.decision]), [["p-bg", "allow"]]);
+await emit({ t: "permissionResolved", requestId: "p-bg", decision: "allow", by: "human" }, TC);
+// 에이전트 끝 → CLI 가 연 알림 턴
+await emit({ t: "task", task: { ...AGENT, status: "completed", activity: "Running cargo test…", tools: 58, ms: 1_265_000 } }, TC);
+await emit({ t: "backgroundTasks", tasks: [] }, TC);
+await emit({ t: "turnStarted", turn: "t2" }, TC);
+await emit({ t: "taskTurn", tasks: [{ kind: "agent", status: "completed", description: "채팅 타일 머리줄 칩" }] }, TC);
+await emit({ t: "text", item: null, text: "에이전트가 끝났습니다. 캡처를 확인하고 게이트를 돌렸습니다." }, TC);
+await sleep(500);
+check("T7 칩 사라짐(0개)", await bgChipNow(), null);
+check("T7 자동 턴 표시 줄 · 말풍선 없음", [await ev(`document.querySelector('${L} [data-chat-tile-notice="task-turn"]')?.textContent.trim() ?? null`),
+  await ev(`[...document.querySelectorAll('${L} [data-item="user"]')].length`)], ["백그라운드 작업 완료 · 에이전트 · 채팅 타일 머리줄 칩", 1]);
+tl = await toolLine("Agent");
+check("T7 끝난 에이전트 줄 — ✓ + 합계(도구 수 · CLI 가 알린 시간)", [tl?.task, tl?.spin, tl?.done, tl?.act, tl?.stats], ["done", false, true, null, "도구 58 · 21:05"]);
+await shot("t7-auto-turn.png");
+await ev(`(window.__transcript.items.push({ role: 'assistant', text: '에이전트가 끝났습니다. 캡처를 확인하고 게이트를 돌렸습니다.', truncated: false, images: 0, tool: null, at: Date.now() + 1000 }), 1)`);
+await emit({ t: "turnEnded", turn: "t2", outcome: "ok", message: null }, TC);
+await sleep(1200);
+check("T8 턴 뒤 — 표시 줄은 기록 흔적으로 그 답 앞에", await evj(`(() => { const r = document.querySelector('${L}'); const tr = r.querySelector('[data-chat-tile-task-turn-trace]'); const as = [...r.querySelectorAll('[data-item="assistant"]')].pop();
+  return JSON.stringify([!!tr, tr ? !!(tr.compareDocumentPosition(as) & Node.DOCUMENT_POSITION_FOLLOWING) : null, !!r.querySelector('[data-chat-tile-notice="task-turn"]')]); })()`), [true, true, false]);
+check("T8 탭 표식 — 작업이 끝나면 작업 중 아님", (await tTabDot()) !== "running", true);
+await shot("t8-agent-done.png");
+// 셸만 남은 것은 작업 중으로 보지 않는다
+await emit({ t: "backgroundTasks", tasks: bgOf({ ...SHELL, id: "s2", startedAt: Date.now() }) }, TC);
+await sleep(400);
+check("T9 셸만 남음 — 칩 1 · 탭 표식은 작업 중 아님", [(await bgChipNow())?.n, (await tTabDot()) !== "running"], ["1", true]);
+// 좁은 타일 — 도는 표시 + 숫자
+await send("Emulation.setDeviceMetricsOverride", { width: 520, height: 760, deviceScaleFactor: 1, mobile: false });
+await sleep(800);
+check("T10 좁은 타일 — 칩은 도는 표시 + 숫자", await bgChipNow(), { n: "1", word: null, num: true, ring: true });
+await shot("t10-narrow.png");
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+await sleep(500);
+// 서버가 목록 밖이라 거절 — 풍선에 문구 · 잠금 풂
+await emit({ t: "backgroundTasks", tasks: bgOf({ ...SHELL, id: "s2", startedAt: Date.now() }) }, TC);
+await ev(`(window.__ctBg = [], 1)`);
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
+await clickAt(`document.querySelector('[data-chat-tile-bg-stop="s2"]')`);
+await sleep(400);
+bp = await bgPop();
+check("T11 거절 — 오류 줄 · 잠금 풂", [bp?.err, bp?.rows[0]?.locked], ["이미 끝났거나 목록에 없는 작업입니다", false]);
+await key("Escape");
+check("T 콘솔 오류 0", errors.slice(), []);
+
+// T12 Codex 타일 — 같은 사건 · 같은 화면(에이전트 줄 = 띄움 표지 줄 · 이름 마디 · 셸 작업 id = 명령 줄 id)
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const TX = await openChatTile("codex", { cli: "codex", status: "ready", cliMode: { mode: "auto", choices: CODEX3 } });
+const XTC = TX.chat.chatId;
+const XTAB = TX.tab;
+const XCONV = "01a21e84-57cc-76a1-b8f1-0000000000c2";
+const X0 = Date.now();
+const SUB1 = "01a00000-0000-7000-8000-0000000000e2";
+const SUB2 = "01a00000-0000-7000-8000-0000000000e4";
+const XEXEC = "exec-00000000-0000-4000-8000-0000000000b1";
+const XA1 = { id: SUB1, item: "call_x1", kind: "agent", background: false, status: "running", description: "ping", activity: null, tools: null, ms: null, startedAt: X0 - 21_000 };
+const XA2 = { id: SUB2, item: "call_x2", kind: "agent", background: false, status: "running", description: "checks", activity: null, tools: null, ms: null, startedAt: X0 - 9_000 };
+const XSH = { id: XEXEC, item: XEXEC, kind: "shell", background: true, status: "running", description: "npm run dev", activity: null, tools: null, ms: null, startedAt: X0 - 5_000 };
+const xTabDot = () => ev(`document.querySelector('[data-tab="${XTAB}"] [data-agent-dot]')?.dataset.agentDot ?? null`);
+await emit({ t: "ready", cli: "codex", version: "0.172.0", model: "gpt-6.2-astra", models: [], efforts: {}, conversationId: XCONV }, XTC);
+await emit({ t: "turnStarted", turn: "x1" }, XTC);
+await emit({ t: "toolStarted", item: "call_x1", name: "Agent", summary: "ping" }, XTC);
+await emit({ t: "task", task: XA1 }, XTC);
+await emit({ t: "toolFinished", item: "call_x1", ok: true, output: null }, XTC);
+await emit({ t: "task", task: { ...XA1, activity: "ping -n 6 127.0.0.1", tools: 1 } }, XTC);
+await sleep(1200);
+tl = await toolLine("Agent");
+check("T12 Codex 에이전트 줄 — 이름 마디 · 도는 표시 · 지금 하는 일(명령 글) · 도구 수 · 걸린 시간",
+  [tl?.task, tl?.spin, tl?.sum, tl?.act, /^도구 1 · 0:2\d$/.test(tl?.stats ?? "")], ["running", true, "— ping", "· ping -n 6 127.0.0.1", true]);
+check("T12 Codex 앞에서 도는 에이전트 — 칩 없음", await bgChipNow(), null);
+await shot("t12-codex-agent-running.png");
+await emit({ t: "task", task: { ...XA1, status: "completed", activity: "ping -n 6 127.0.0.1", tools: 1, ms: 16_847 } }, XTC);
+await sleep(300);
+tl = await toolLine("Agent");
+check("T12 Codex 끝난 에이전트 줄 — ✓ + 합계(도구 수 · 하위 턴 시간)", [tl?.task, tl?.spin, tl?.done, tl?.act, tl?.stats], ["done", false, true, null, "도구 1 · 0:16"]);
+await shot("t12-codex-agent-done.png");
+// 기다리지 않는 에이전트 · 끝나지 않은 명령 — 본 턴 끝에 백그라운드로(목록이 턴 끝보다 먼저 온다)
+await emit({ t: "toolStarted", item: "call_x2", name: "Agent", summary: "checks" }, XTC);
+await emit({ t: "task", task: XA2 }, XTC);
+await emit({ t: "toolFinished", item: "call_x2", ok: true, output: null }, XTC);
+await emit({ t: "toolStarted", item: XEXEC, name: "command", summary: "npm run dev" }, XTC);
+await emit({ t: "text", item: null, text: "에이전트와 개발 서버를 띄웠습니다." }, XTC);
+await emit({ t: "task", task: XSH }, XTC);
+await emit({ t: "task", task: { ...XA2, background: true, activity: "cargo test", tools: 3 } }, XTC);
+await emit({ t: "backgroundTasks", tasks: bgOf(XA2, XSH) }, XTC);
+// 기록 — 띄움 표지 줄은 호출 id(call_…)로 맞는다. 명령 줄의 기록 id 는 실시간 id(exec-…)와 달라 기록 줄에는 작업이 실리지 않는다(남은 구멍)
+const XREC = [
+  { role: "user", text: "핑과 검사를 맡겨 주세요", truncated: false, images: 0, tool: null, at: X0 - 30_000 },
+  { role: "tool", text: null, truncated: false, images: 0, at: X0 - 21_000, tool: { id: "call_x1", name: "Agent", summary: "ping", input: null, inputTruncated: false, output: null, outputTruncated: false, error: false } },
+  { role: "tool", text: null, truncated: false, images: 0, at: X0 - 9_000, tool: { id: "call_x2", name: "Agent", summary: "checks", input: null, inputTruncated: false, output: null, outputTruncated: false, error: false } },
+  { role: "assistant", text: "에이전트와 개발 서버를 띄웠습니다.", truncated: false, images: 0, tool: null, at: X0 - 4_000 },
+];
+await ev(`(window.__transcript = { items: ${JSON.stringify(XREC)}, cursor: null }, 1)`);
+await emit({ t: "turnEnded", turn: "x1", outcome: "ok", message: null }, XTC);
+await sleep(1200);
+tl = await toolLine("Agent");
+check("T12 Codex 턴 뒤(기록 줄) — 살아 있는 에이전트 줄은 돈다", [tl?.task, tl?.spin, tl?.sum, tl?.act], ["running", true, "— checks", "· cargo test"]);
+check("T12 Codex 칩 = 백그라운드 2 · 탭 표식 작업 중", [await bgChipNow(), await xTabDot()], [{ n: "2", word: "백그라운드 2", num: false, ring: true }, "running"]);
+await shot("t12-codex-bg-chip.png");
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
+bp = await bgPop();
+check("T12 Codex 목록 — 에이전트(이름 마디 · 지금 하는 일) · 셸(명령 글)",
+  bp?.rows.map((r) => [r.id, r.head, r.act, /^\d+:\d\d$/.test(r.time ?? ""), r.stop, r.locked]),
+  [[SUB2, "에이전트 · checks", "cargo test", true, "중지", false], [XEXEC, "셸 · npm run dev", null, true, "중지", false]]);
+await shot("t12-codex-bg-list.png");
+c0 = await callCount();
+await clickAt(`document.querySelector('[data-chat-tile-bg-stop="${SUB2}"]')`);
+await sleep(300);
+bp = await bgPop();
+check("T12 Codex [중지] → stop_task{taskId: 하위 스레드} · 멈추는 중", [await callsOf("chat_tile_stop_task", c0), bp?.rows.find((r) => r.id === SUB2)?.stop],
+  [[{ chat: XTC, epoch: 1, taskId: SUB2 }], "멈추는 중"]);
+await emit({ t: "task", task: { ...XA2, background: true, status: "stopped", activity: "cargo test", tools: 3, ms: 9_000 } }, XTC);
+await emit({ t: "backgroundTasks", tasks: bgOf(XSH) }, XTC);
+await sleep(400);
+bp = await bgPop();
+check("T12 Codex 멈춤 확인 — 빠짐 · 칩 1 · 셸만 남아 작업 중 아님", [bp?.rows.map((r) => r.id), (await bgChipNow())?.n, (await xTabDot()) !== "running"], [[XEXEC], "1", true]);
+check("T12 Codex 멈춘 에이전트 줄 — 멈춤 표지", (await toolLine("Agent"))?.flag, "멈춤");
+await key("Escape");
+check("T12 콘솔 오류 0", errors.slice(), []);
+
+// T13 원격 창 — 스냅숏의 목록으로 칩 · 풍선 · [중지]
+LABEL = "remote-h-1";
+await bootPage({ remote: true, width: 1280, height: 860 });
+errors.length = 0;
+await ev(`(window.__ctSnap = { cli: 'claude', status: 'ready', cliMode: ${JSON.stringify(CMODE)}, tasks: [${JSON.stringify({ ...AGENT, activity: "Running cargo test…", tools: 3, startedAt: Date.now() - 30_000 })}], background: ${JSON.stringify(bgOf({ ...AGENT, startedAt: Date.now() - 30_000 }))} }, 1)`);
+await pushMirror({ ...MIRROR_PANE, chat: { ...MIRROR_PANE.chat, cli: "claude" } });
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-bg-chip]')`, 8000);
+check("T13 원격 창 — 칩", (await bgChipNow())?.n, "1");
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
+c0 = await callCount();
+await clickAt(`document.querySelector('[data-chat-tile-bg-stop="a1"]')`);
+await sleep(300);
+check("T13 원격 창 — [중지] = stop_task 하나", (await callsOf("chat_tile_stop_task", c0)).map((a) => a.taskId), ["a1"]);
+await shot("t13-remote.png");
+await ev(`(window.__ctSnap = null, 1)`);
+check("T13 원격 창 예외 0", errors.slice(), []);
+
+// ═══ O. 채팅 타일의 "대화 ▸ 이 폴더의 지난 대화" — ⋯ 메뉴 · 단축키 · 목록의 폴더 = 그 타일 폴더 · 여는 자리 ═══════════════
+LABEL = "main";
+subGenNow = 1;
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const FCV = importApp("app/folder-conversations.svelte.ts");
+const OID = (i) => `2b4e28ba-2fa1-41d2-883f-${String(i).padStart(12, "0")}`;
+const oConv = (i, cwd, title, ago) => ({ agent: "claude", id: OID(i), cwd, branch: null, title, titleSource: "ai", startedAt: Date.now() - ago - 3600_000, updatedAt: Date.now() - ago, model: null, forkedFrom: null, cwdExists: true });
+const O_LIST = [oConv(1, "C:/src/proj", "Here one", 3600_000), oConv(2, "C:/src/proj", "Here two", 7200_000), oConv(3, "C:/elsewhere", "Elsewhere", 1800_000), oConv(4, "C:/Users/h", "Home one", 900_000)];
+await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, 1)`);
+const os = await openCT("claude", { cli: "claude", permMode: null, cliMode: CMODE });
+let OP = os.id, OTAB = os.tab;
+const O_HEAD = (paneId) => `document.querySelector('.pane-box[data-pane="${paneId}"] > [data-pane-head]')`;
+const picker = () => evj(`(async () => { const m = await ${FCV}; const p = document.querySelector('[data-folder-convos]'); if (!p) return 'null';
+  return JSON.stringify({ anchor: m.folderConversationsAnchor()?.paneId ?? null, source: p.dataset.source, scope: p.dataset.scope, where: p.querySelector('[data-fc-where]')?.getAttribute('title') ?? p.querySelector('[data-fc-where]')?.dataset.tip ?? null,
+    rows: [...p.querySelectorAll('[data-fc-row]')].map((r) => r.dataset.fcRow) }); })()`);
+const tabPanes = () => evj(`(async () => { const t = await ${W}; const tab = t.residentWindowTabs().find((x) => x.id === ${JSON.stringify(OTAB)}); if (!tab) return 'null'; const out = []; const st = [tab.root];
+  while (st.length) { const x = st.pop(); if (x.type === 'leaf') out.push({ id: x.pane.id, kind: x.pane.kind, conv: x.pane.chat?.conv ?? null, autorun: x.pane.autorun ?? null, cwd: x.pane.cwd ?? x.pane.chat?.cwd ?? null }); else st.push(x.a, x.b); }
+  return JSON.stringify({ panes: out, focus: t.paneOf(tab) }); })()`);
+/** ⋯ → 대화 ▸ → 이 폴더의 지난 대화 — 진짜 마우스로 */
+const menuToConvos = async (paneId, shotName) => {
+  // 새 타일이 막 선 직후에는 첫 누름이 빗나갈 수 있다 — 메뉴가 없을 때만 한 번 더
+  for (let i = 0; i < 2 && !(await ev(`!!document.querySelector('.tilemenu')`)); i++) {
+    await clickAt(`${O_HEAD(paneId)}?.querySelector('[data-tile-menu-btn]')`);
+    await waitFor(`!!document.querySelector('.tilemenu [data-flyout="convo"]')`, 2000);
+  }
+  if (!(await ev(`!!document.querySelector('.tilemenu [data-flyout="convo"]')`))) return { ok: false, why: "no convo row" };
+  const rows = await evj(`JSON.stringify([...document.querySelectorAll('.tilemenu > [data-flyout], .tilemenu > [data-action]')].map((b) => b.dataset.flyout ?? b.dataset.action))`);
+  const FLY = `!!document.querySelector('.flyout [data-action="folder-conversations"]')`;
+  await sleep(300);
+  await clickAt(`document.querySelector('.tilemenu [data-flyout="convo"]')`);
+  await waitFor(FLY, 3000);
+  if (!(await ev(FLY))) return { ok: false, why: "no flyout", rows };
+  const item = await evj(`(() => { const b = document.querySelector('.flyout [data-action="folder-conversations"]'); return JSON.stringify({ text: [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(), hint: b.querySelector('[data-menu-hint]')?.textContent.trim() ?? null, icon: !!b.querySelector('.mark svg'), all: [...document.querySelectorAll('.flyout [data-action]')].map((x) => x.dataset.action) }); })()`);
+  if (shotName) await shot(shotName);
+  await clickAt(`document.querySelector('.flyout [data-action="folder-conversations"]')`);
+  await waitFor(`!!document.querySelector('[data-folder-convos]')`, 3000);
+  await sleep(500);
+  return { ok: true, rows, item, menuGone: await ev(`!document.querySelector('.tilemenu')`) };
+};
+
+// O1 ⋯ 메뉴 — 대화 묶음 · 이름 · 아이콘 · 단축키 글자 · 누르면 그 타일 폴더의 목록 · 콘솔 오류 0(runOnMenu)
+let om = await menuToConvos(OP, "o1-chat-menu-convo.png");
+check("O1 채팅 타일 ⋯ — 분할 · 분리 다음 '대화 ▸' · 닫기", [om.ok, om.rows?.[0], om.rows?.[1], om.rows?.at(-1)], [true, "split", "convo", "close"]);
+check("O1 대화 ▸ — 이 폴더의 지난 대화 하나 · 아이콘 · Ctrl+Shift+Y", om.item, { text: "이 폴더의 지난 대화", hint: "Ctrl+Shift+Y", icon: true, all: ["folder-conversations"] });
+let opk = await picker();
+check("O1 누름 → 메뉴 닫힘 · 목록이 그 채팅 타일 폴더로(자리 = 그 타일 · 이 폴더 범위)", [om.menuGone, opk?.anchor, opk?.source, opk?.scope, opk?.where, opk?.rows],
+  [true, OP, "tile", "here", os.chat.cwd, [OID(1), OID(2)]]);
+check("O1 콘솔 오류 0", errors.slice(), []);
+await shot("o1-chat-picker.png");
+await key("Escape");
+await sleep(300);
+
+// O2 단축키 — 채팅 타일 입력 칸에 포커스가 있어도 같은 목록
+await ev(`${FIELD}.focus()`);
+await press("KeyY", 2 | 8);
+await waitFor(`!!document.querySelector('[data-folder-convos]')`, 3000);
+opk = await picker();
+check("O2 입력 칸에서 Ctrl+Shift+Y → 같은 목록(자리 = 그 타일)", [opk?.anchor, opk?.where, opk?.rows], [OP, os.chat.cwd, [OID(1), OID(2)]]);
+await press("KeyY", 2 | 8);
+check("O2 같은 키로 닫힘", await waitFor(`!document.querySelector('[data-folder-convos]')`, 2000), true);
+
+// O3 쉬는 채팅 타일에서 [채팅] → 그 자리에서 대화를 갈아 끼운다 — 타일 수 · 잎 id 그대로 · open{resume} 한 번 · 옛 항목 close · 제목 · 쓰던 글
+const AS = importApp("app/agent-sessions.svelte.ts");
+/** 지금 잎의 채팅 id */
+const chatIdOf = (paneId) => ev(`document.querySelector('[data-pane="${paneId}"] [data-chat-tile]')?.dataset.chatTile ?? null`);
+const cliOfPane = (paneId) => ev(`document.querySelector('[data-pane="${paneId}"] [data-chat-tile]')?.dataset.chatTileCli ?? null`);
+/** 갈아 끼우기를 기다린다 — 옛 항목 close · 새 항목 subscribe */
+const waitInPlace = async (paneId, oldChat, from) => {
+  await waitFor(`(() => { const c = document.querySelector('[data-pane="${paneId}"] [data-chat-tile]')?.dataset.chatTile; return !!c && c !== ${JSON.stringify(oldChat)}
+    && window.__calls.slice(${from}).some(([k, a]) => k === 'chat_tile_close' && a.chat === ${JSON.stringify(oldChat)})
+    && window.__calls.slice(${from}).some(([k, a]) => k === 'chat_tile_subscribe' && a.chat === c); })()`, 6000);
+  await sleep(500);
+};
+const closeOthers = async () => {
+  await ev(`(async () => { const t = await ${W}; const tab = t.residentWindowTabs().find((x) => x.id === ${JSON.stringify(OTAB)}); const st = [tab.root]; const ids = [];
+    while (st.length) { const x = st.pop(); if (x.type === 'leaf') { if (x.pane.id !== ${JSON.stringify(OP)}) ids.push(x.pane.id); } else st.push(x.a, x.b); }
+    for (const id of ids) t.closePaneIn(tab.id, id); return 1; })()`);
+  await sleep(600);
+};
+const toastText = () => ev(`[...document.querySelectorAll('.toasts .toast')].map((x) => x.textContent.trim()).join(' | ')`);
+const dismissToasts = async () => {
+  await ev(`([...document.querySelectorAll('.toasts .toast .x')].forEach((b) => b.click()), 1)`);
+  await waitFor(`!document.querySelector('.toasts .toast')`, 3000);
+};
+
+/** 줄 단추는 고른 줄(호버 · 선택)에만 보인다 — 줄을 먼저 고르고 누른다 */
+const pickConvo = async (id, act) => {
+  await ev(`document.querySelector('[data-fc-row="${id}"] .main')?.click()`);
+  await sleep(300);
+  await clickAt(`document.querySelector('[data-fc-row="${id}"] [data-act="${act}"]')`);
+};
+
+await ev(`(window.__ctRoute = true, 1)`);
+let oc0 = await callCount();
+let ocChat = await chatIdOf(OP);
+await setField("쓰던 글");
+await markFrame();
+await menuToConvos(OP);
+const footKeys = () => ev(`document.querySelector('[data-folder-convos]')?.textContent.includes('이 자리에서 이어서') ? 'inPlace' : document.querySelector('[data-folder-convos]')?.textContent.includes('옆에서 이어서') ? 'beside' : null`);
+check("O3 바닥 줄 Enter = 이 자리에서 이어서(쉬는 채팅 타일)", await footKeys(), "inPlace");
+await shot("o3-before-pick.png");
+await pickConvo(OID(1), "resume-chat");
+await waitInPlace(OP, ocChat, oc0);
+let otp = await tabPanes();
+check("O3 쉬는 채팅 타일 [채팅] → 그 자리 — 타일 수 1 · 같은 잎 id · conv · 포커스 · 틀 · 머리줄 DOM 그대로",
+  [otp?.panes.length, otp?.panes[0]?.id === OP, otp?.panes[0]?.kind, otp?.panes[0]?.conv, otp?.focus === OP, ...(await frameKept())], [1, true, "chat", OID(1), true, true, true]);
+check("O3 서버 — open{resume · conv} 한 번 · 옛 항목 close · 새 항목은 send 없음",
+  [(await callsOf("chat_tile_open", oc0)).map((a) => [a.cli, a.mode]), (await callsOf("chat_tile_close", oc0)).map((a) => a.chat === ocChat), (await callsOf("chat_tile_send", oc0)).length],
+  [[["claude", { kind: "resume", conv: OID(1) }]], [true], 0]);
+check("O3 머리줄 이름 = 새 대화 제목 · CLI Claude · 쓰던 글 · 입력 칸 포커스", [await headOf(OP), await cliOfPane(OP), ...(await fieldState().then((f) => [f.value, f.focus]))], ["Here one", "claude", "쓰던 글", true]);
+check("O3 연결 — 그 타일이 새 대화를 쥔다", await evj(`(async () => JSON.stringify((await ${AS}).linkedTile('claude', ${JSON.stringify(OID(1))})?.paneId ?? null))()`), OP);
+await shot("o3-after-pick.png");
+
+// O3b 지금 타일이 연 대화를 다시 고름 → [타일로 가기] · 아무것도 다시 세우지 않음
+oc0 = await callCount();
+ocChat = await chatIdOf(OP);
+await menuToConvos(OP);
+await pickConvo(OID(1), "goto");
+await sleep(800);
+otp = await tabPanes();
+check("O3b 이미 이 타일의 대화 → 그 타일로 · open · close · launch 없음 · 잎 그대로",
+  [otp?.panes.length, await chatIdOf(OP) === ocChat, (await callsOf("chat_tile_open", oc0)).length, (await callsOf("chat_tile_close", oc0)).length, (await callsOf("agent_session_launch_spec", oc0)).length],
+  [1, true, 0, 0, 0]);
+
+// O3c 다른 CLI 의 대화 → 그 타일이 Codex 대화가 된다
+const xConv = (i, title, ago) => ({ ...oConv(i, "C:/src/proj", title, ago), agent: "codex" });
+await ev(`(window.__convOthers = ${JSON.stringify([...O_LIST, xConv(5, "Codex one", 600_000), oConv(6, "C:/src/proj", "Busy turn", 500_000), oConv(7, "C:/src/proj", "Busy bg", 400_000), oConv(8, "C:/src/proj", "Refused", 300_000)])}, window.__ctSnap = { cli: 'codex' }, 1)`);
+oc0 = await callCount();
+ocChat = await chatIdOf(OP);
+await setField("코덱스로 가져갈 글");
+await menuToConvos(OP);
+await pickConvo(OID(5), "resume-chat");
+await waitInPlace(OP, ocChat, oc0);
+otp = await tabPanes();
+check("O3c Claude 타일에서 Codex 대화 → 같은 잎 · CLI codex · open{codex · resume} · 옛 항목 close · 제목 · 쓰던 글",
+  [otp?.panes.length, otp?.panes[0]?.id === OP, otp?.panes[0]?.conv, await cliOfPane(OP), (await callsOf("chat_tile_open", oc0)).map((a) => [a.cli, a.mode?.conv]),
+    (await callsOf("chat_tile_close", oc0)).map((a) => a.chat === ocChat), await headOf(OP), (await fieldState()).value],
+  [1, true, OID(5), "codex", [["codex", OID(5)]], [true], "Codex one", "코덱스로 가져갈 글"]);
+check("O3c 옛 대화(OID1)는 풀림 · 새 대화가 열림", await evj(`(async () => { const m = await ${AS}; return JSON.stringify([m.linkedTile('claude', ${JSON.stringify(OID(1))}), m.linkedTile('codex', ${JSON.stringify(OID(5))})?.paneId ?? null]); })()`), [null, OP]);
+await shot("o3c-codex-in-place.png");
+await setField("");
+await ev(`(window.__ctSnap = ${JSON.stringify({ cli: "claude", permMode: null, cliMode: CMODE })}, 1)`);
+check("O3 콘솔 오류 0", errors.slice(), []);
+
+// O7 바쁨 — 턴이 도는 중 → 옆에 새 타일(도는 일을 죽이지 않는다)
+let curChat = await chatIdOf(OP);
+await emit({ t: "turnStarted", turn: "o7" }, curChat);
+await sleep(400);
+oc0 = await callCount();
+await menuToConvos(OP);
+check("O7 바닥 줄 Enter = 옆에서 이어서(턴 중)", await footKeys(), "beside");
+await pickConvo(OID(6), "resume-chat");
+await sleep(1500);
+otp = await tabPanes();
+let oBeside = otp?.panes.find((p) => p.id !== OP);
+check("O7 턴 중 [채팅] → 옆에 새 채팅 타일 · 원래 잎 그대로(close 없음)",
+  [otp?.panes.length, oBeside?.kind, oBeside?.conv, await chatIdOf(OP) === curChat, (await callsOf("chat_tile_close", oc0)).length, otp?.focus === oBeside?.id], [2, "chat", OID(6), true, 0, true]);
+await emit({ t: "turnEnded", turn: "o7", outcome: "ok", message: null }, curChat);
+await closeOthers();
+
+// O8 바쁨 — 권한 카드 대기 → [터미널] 도 옆에
+await emit({ t: "permission", requestId: "o8", kind: "command", title: "Bash", detail: "ls", toolName: "Bash" }, curChat);
+await sleep(400);
+oc0 = await callCount();
+await menuToConvos(OP);
+await pickConvo(OID(7), "resume");
+await sleep(1500);
+otp = await tabPanes();
+oBeside = otp?.panes.find((p) => p.id !== OP);
+check("O8 카드 대기 중 [터미널] → 옆에 셸 타일 · 원래 잎 그대로", [otp?.panes.length, oBeside?.kind, oBeside?.autorun?.includes(OID(7)) ?? false, await chatIdOf(OP) === curChat, (await callsOf("chat_tile_close", oc0)).length],
+  [2, "local", true, true, 0]);
+await emit({ t: "permissionResolved", requestId: "o8", decision: "deny", by: "human" }, curChat);
+await closeOthers();
+
+// O9 바쁨 — 살아 있는 백그라운드 에이전트 → 옆에 / 셸만 남으면 쉼 → 그 자리
+await emit({ t: "backgroundTasks", tasks: [{ id: "oa1", kind: "agent", description: "sub", startedAt: Date.now() }] }, curChat);
+await sleep(400);
+oc0 = await callCount();
+await menuToConvos(OP);
+await pickConvo(OID(7), "resume-chat");
+await sleep(1500);
+otp = await tabPanes();
+oBeside = otp?.panes.find((p) => p.id !== OP);
+check("O9 백그라운드 에이전트 중 [채팅] → 옆에 · 원래 잎 그대로", [otp?.panes.length, oBeside?.kind, oBeside?.conv, await chatIdOf(OP) === curChat], [2, "chat", OID(7), true]);
+await closeOthers();
+await emit({ t: "backgroundTasks", tasks: [{ id: "os1", kind: "shell", description: "dev", startedAt: Date.now() }] }, curChat);
+await sleep(400);
+oc0 = await callCount();
+await menuToConvos(OP);
+await pickConvo(OID(7), "resume-chat");
+await waitInPlace(OP, curChat, oc0);
+otp = await tabPanes();
+check("O9 셸만 남음 = 쉼 → 그 자리(타일 수 1 · conv · CLI claude)", [otp?.panes.length, otp?.panes[0]?.id === OP, otp?.panes[0]?.conv, await cliOfPane(OP)], [1, true, OID(7), "claude"]);
+check("O7 · O8 · O9 콘솔 오류 0", errors.slice(), []);
+
+// O10 서버가 거절 → 타일 그대로 · 알림
+await dismissToasts();
+await ev(`(window.__ctOpenFail = '[conversation-elsewhere] that conversation is open elsewhere', 1)`);
+curChat = await chatIdOf(OP);
+oc0 = await callCount();
+await menuToConvos(OP);
+await pickConvo(OID(8), "resume-chat");
+await sleep(1200);
+otp = await tabPanes();
+check("O10 open 거절 → 타일 수 1 · 잎 · conv 그대로 · close 없음 · 알림", [otp?.panes.length, await chatIdOf(OP) === curChat, otp?.panes[0]?.conv, (await callsOf("chat_tile_close", oc0)).length, (await toastText()) !== ""],
+  [1, true, OID(7), 0, true]);
+check("O10 콘솔 오류 0", errors.slice(), []);
+await ev(`(window.__ctOpenFail = null, 1)`);
+await dismissToasts();
+
+// O11 목록 → 기록 보기 시트 → [채팅] 도 같은 규칙(그 자리)
+oc0 = await callCount();
+await menuToConvos(OP);
+await ev(`document.querySelector('[data-fc-row="${OID(8)}"] .main').click()`);
+await sleep(300);
+await press("Enter", 2);
+await waitFor(`!!document.querySelector('[data-convo-viewer] [data-act="resume-chat"]')`, 4000);
+await clickAt(`document.querySelector('[data-convo-viewer] [data-act="resume-chat"]')`);
+await waitInPlace(OP, curChat, oc0);
+otp = await tabPanes();
+check("O11 기록 보기 [채팅] → 그 자리(타일 수 1 · 같은 잎 · conv · 옛 항목 close)", [otp?.panes.length, otp?.panes[0]?.id === OP, otp?.panes[0]?.conv, (await callsOf("chat_tile_close", oc0)).map((a) => a.chat === curChat)],
+  [1, true, OID(8), [true]]);
+check("O11 콘솔 오류 0", errors.slice(), []);
+
+// O4 [터미널] → 그 채팅 타일 자리에 셸 타일(타일 수 그대로 · 옛 채팅 항목 close)
+curChat = await chatIdOf(OP);
+oc0 = await callCount();
+await menuToConvos(OP);
+await pickConvo(OID(2), "resume");
+await sleep(1500);
+otp = await tabPanes();
+const oTerm = otp?.panes.find((p) => p.kind === "local");
+check("O4 터미널로 열기 → launch_spec{resume} · 그 자리 셸 타일(타일 수 1 · 재개 한 줄) · 포커스 · 옛 채팅 항목 close",
+  [(await callsOf("agent_session_launch_spec", oc0)).map((a) => a.id + ":" + a.mode), otp?.panes.length, oTerm?.autorun?.includes(OID(2)) ?? false, otp?.focus === oTerm?.id,
+    (await callsOf("chat_tile_close", oc0)).map((a) => a.chat === curChat)],
+  [[`${OID(2)}:resume`], 1, true, true, [true]]);
+check("O4 콘솔 오류 0", errors.slice(), []);
+
+// O5 폴더 "" = 홈 — 목록의 폴더 = 홈(머리줄 폴더 칩과 같은 판정) · 채팅 타일을 새로 연다
+await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, 1)`);
+const os2 = await openCT("claude", { cli: "claude", permMode: null, cliMode: CMODE });
+OP = os2.id;
+OTAB = os2.tab;
+await ev(`(async () => { const t = await ${W}; const tab = t.residentWindowTabs().find((x) => x.id === ${JSON.stringify(OTAB)}); const st = [tab.root];
+  while (st.length) { const x = st.pop(); if (x.type === 'leaf') { if (x.pane.id === ${JSON.stringify(OP)}) x.pane.chat.cwd = ''; } else st.push(x.a, x.b); } return 1; })()`);
+await sleep(300);
+await menuToConvos(OP);
+opk = await picker();
+check("O5 타일 폴더 \"\" → 목록 폴더 = 홈", [opk?.anchor, opk?.where, opk?.rows], [OP, "C:/Users/h", [OID(4)]]);
+await key("Escape");
+check("O 예외 0", errors.slice(), []);
+
+// O6 원격 창 — 터미널 타일과 같은 규칙(줄이 선다 · 눌러도 오류 없음)
+LABEL = "remote-h-1";
+await bootPage({ remote: true, width: 1280, height: 860 });
+errors.length = 0;
+await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, window.__ctSnap = { cli: 'claude', status: 'ready', cliMode: ${JSON.stringify(CMODE)} }, 1)`);
+await pushMirror({ ...MIRROR_PANE, chat: { ...MIRROR_PANE.chat, cli: "claude" } });
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]')`, 8000);
+const ORP = await ev(`document.querySelector('${L}')?.closest('[data-pane]')?.dataset.pane ?? ''`);
+// 원격 창의 첫 알림(저장된 배치)이 메뉴 오른쪽 위를 덮는다 — 걷고 누른다
+await ev(`([...document.querySelectorAll('.toasts .toast .x')].forEach((b) => b.click()), 1)`);
+await waitFor(`!document.querySelector('.toasts .toast')`, 3000);
+om = await menuToConvos(ORP, "o6-remote-menu.png");
+opk = await picker();
+check("O6 원격 창 — 대화 ▸ 이 폴더의 지난 대화 · 누르면 그 타일 폴더의 목록", [om.ok, om.item?.all, opk?.anchor, opk?.where, opk?.rows], [true, ["folder-conversations"], ORP, "C:/src/proj", [OID(1), OID(2)]]);
+await key("Escape");
+await ev(`(window.__ctSnap = null, window.__convOthers = null, 1)`);
+check("O6 원격 창 예외 0", errors.slice(), []);
+
+// ═══ E. Esc — 한 번 = (열린 것 닫기 →) 정지 · 쉬는 중 · 빈 칸의 두 번 = 되감기 고르기(chat-tile-esc) ═══════════════════
+LABEL = "main";
+subGenNow = 1;
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const EVK = { keyDown: "keyDown", keyUp: "keyUp" };
+/** 쉼 없이 Esc 하나(press 는 220ms 쉰다) */
+const escNow = async () => {
+  await send("Input.dispatchKeyEvent", { type: EVK.keyDown, code: "Escape", key: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+  await send("Input.dispatchKeyEvent", { type: EVK.keyUp, code: "Escape", key: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+};
+/** 글자 사건까지 싣는 Enter — 포커스 단추는 이것으로만 눌린다(실제 자판과 같다 · `press` 는 keyDown 뿐) */
+const enterReal = async () => {
+  await send("Input.dispatchKeyEvent", { type: "keyDown", code: "Enter", key: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", code: "Enter", key: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await sleep(250);
+};
+const escTwice = async (gap = 60) => {
+  await escNow();
+  await sleep(gap);
+  await escNow();
+  await sleep(450);
+};
+const interrupts = (from) => callsOf("chat_tile_interrupt", from);
+const pickerUp = () => ev(`!!document.querySelector('[data-chat-tile-rewind-picker]')`);
+/** 합성 키 사건 — IME 조합 흉내(CDP 로는 isComposing 을 못 싣는다) · 같은 JS 차례에 이어서 */
+const synthEsc = (opts) =>
+  ev(`(() => { const el = ${FIELD}; el.focus(); for (const o of ${JSON.stringify(opts)}) { if (o.compEnd) el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '한' }));
+    else el.dispatchEvent(new KeyboardEvent('keydown', { key: o.key ?? 'Escape', code: 'Escape', keyCode: o.keyCode ?? 27, isComposing: !!o.composing, bubbles: true, cancelable: true })); } return 1; })()`);
+
+let es = await openCT("claude", { permMode: null, cliMode: CMODE, commands: CLAUDE_CMDS });
+let EC = es.chat.chatId;
+check("E 기록이 선다(사람 말 셋)", await seedRecord(EC, claudeRec, { ...READY_C, conversationId: RVC }, 3), true);
+await setField("");
+let e0 = await callCount();
+
+// E1 쉬는 중 · 빈 칸 — Esc 한 번은 아무 일 없음 · 두 번 = 되감기 고르기(포커스 목록 · 최신 위)
+await escNow();
+await sleep(650);
+check("E1 Esc 한 번 → 고르기 없음 · op 없음", [await pickerUp(), (await rwCalls(e0)).length, (await interrupts(e0)).length], [false, 0, 0]);
+await ev(`${FIELD}.focus()`);
+await escTwice();
+await waitFor(`!!document.querySelector('[data-chat-tile-rewind-picker]')`, 3000);
+let epk = await rwPicker();
+check("E1 Esc Esc → 고르기 목록(/rewind 와 같은 것) · 포커스 목록 · 첫 줄 최신 · 보내기 · 되감기 op 없음",
+  [epk?.rows, epk?.sel, epk?.focus, (await callsOf("chat_tile_send", e0)).length, (await rwCalls(e0)).length, (await interrupts(e0)).length], [[UA[1], UA[0]], UA[1], true, 0, 0, 0]);
+await shot("esc-rewind-picker.png");
+
+// E2 ↓ ↑ · Enter → 카드(미리 보기 묻기) · 묻는 동안 Enter 는 아무 일 없음 · 미리 보기가 오면 [실행]에 포커스 · Enter = 실행 op
+await press("ArrowDown");
+check("E2 ↓ → 둘째 줄", (await rwPicker())?.sel, UA[0]);
+await press("ArrowUp");
+check("E2 ↑ → 첫 줄", (await rwPicker())?.sel, UA[1]);
+await press("Enter");
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-rewind-card]')`, 3000);
+await sleep(200);
+let ecard = await rwCard();
+check("E2 Enter → 목록 닫힘 · 카드 loading · dryRun 하나 · 포커스 카드", [await pickerUp(), ecard?.phase, (await rwCalls(e0)).map(rwShape), ecard?.focus], [false, "loading", [[RW_KEYS, UA[1], "both", true]], "card"]);
+await enterReal();
+check("E2 묻는 동안 Enter → 카드 그대로 · 실행 op 없음", [(await rwCard())?.phase, (await rwCalls(e0)).filter((a) => a.dryRun === false).length], ["loading", 0]);
+await emit(pv(UA[1], "both", { files: ["src/a.ts"], insertions: 1, deletions: 1 }), EC);
+await sleep(400);
+ecard = await rwCard();
+check("E2 미리 보기 → [실행] 위험 색 · 포커스 [실행]", [ecard?.phase, ecard?.confirm?.text, ecard?.focus], ["ready", "파일과 대화 되감기", "confirm"]);
+await shot("esc-rewind-card.png");
+await enterReal();
+check("E2 Enter → 실행 op 하나(dryRun:false · 미리 본 범위)", (await rwCalls(e0)).filter((a) => a.dryRun === false).map(rwShape), [[RW_KEYS, UA[1], "both", false]]);
+await setRecord(claudeRec.slice(0, 2));
+await emit(rwDone(UA[1], "files", { skippedLinks: 0 }), EC);
+await emit(rwDone(UA[1], "conversation"), EC);
+await waitFor(`!document.querySelector('${L} [data-chat-tile-rewind-card]')`, 4000);
+await setRecord(claudeRec);
+await emit({ t: "turnStarted", turn: "e1" }, EC);
+await emit({ t: "turnEnded", turn: "e1", outcome: "ok", message: null }, EC);
+await waitFor(`document.querySelectorAll('${L} [data-item="user"]').length === 3`, 6000);
+await sleep(300);
+check("E2 되감은 뒤 — 카드 닫힘 · 흔적", [await rwCard(), (await rwTraces()).pop()?.[0]], [null, "both"]);
+
+// E3 Esc 로 목록 · 카드 닫힘 — 닫은 Esc 는 두 번 누름의 첫 번째가 아니다
+await setField("");
+await sleep(700);
+await escTwice();
+await waitFor(`!!document.querySelector('[data-chat-tile-rewind-picker]')`, 3000);
+e0 = await callCount();
+await escNow();
+await sleep(120);
+await escNow();
+await sleep(500);
+check("E3 목록에서 Esc → 닫힘 · 곧바로 한 번 더 Esc 는 다시 열지 않는다 · 포커스 입력 칸", [await pickerUp(), (await fieldState()).focus], [false, true]);
+await sleep(700);
+await escTwice();
+await waitFor(`!!document.querySelector('[data-chat-tile-rewind-picker]')`, 3000);
+await press("Enter");
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-rewind-card]')`, 3000);
+await emit(pv(UA[1], "both", { files: ["src/a.ts"], insertions: 1, deletions: 1 }), EC);
+await sleep(400);
+e0 = await callCount();
+await escNow();
+await sleep(120);
+await escNow();
+await sleep(500);
+check("E3 카드에서 Esc → 닫힘 · 실행 op 없음 · 곧바로 Esc 는 목록을 열지 않는다 · 포커스 입력 칸",
+  [await rwCard(), (await rwCalls(e0)).length, await pickerUp(), (await fieldState()).focus], [null, 0, false, true]);
+
+// E4 입력 칸에 글이 있으면 Esc Esc 무시(글 그대로) · 첨부 없음
+await sleep(700);
+await setField("쓰던 글");
+e0 = await callCount();
+await escTwice();
+check("E4 글이 있으면 Esc Esc → 고르기 없음 · 글 그대로 · op 없음", [await pickerUp(), (await fieldState()).value, (await rwCalls(e0)).length], [false, "쓰던 글", 0]);
+await setField("");
+
+// E5 느린 두 번(간격 밖)은 무시
+await sleep(700);
+await escNow();
+await sleep(800);
+await escNow();
+await sleep(400);
+check("E5 느린 두 번(800ms) → 고르기 없음", await pickerUp(), false);
+await sleep(700);
+
+// E6 IME 조합 — 조합 중 Esc(isComposing · 229) · 조합 끝 직후 Esc 는 세지 않는다 · 같은 합성 길의 보통 Esc 두 번은 연다(대조)
+await synthEsc([{ composing: true }, { composing: true }]);
+await sleep(300);
+check("E6 조합 중 Esc 둘(isComposing) → 고르기 없음", await pickerUp(), false);
+await synthEsc([{ keyCode: 229 }, { keyCode: 229 }]);
+await sleep(300);
+check("E6 keyCode 229 Esc 둘 → 고르기 없음", await pickerUp(), false);
+await synthEsc([{ compEnd: true }, {}, {}]);
+await sleep(300);
+check("E6 조합 끝 직후 Esc 둘 → 고르기 없음", await pickerUp(), false);
+await sleep(700);
+await synthEsc([{}, {}]);
+check("E6 대조 — 같은 합성 길의 보통 Esc 둘 → 고르기 열림", await waitFor(`!!document.querySelector('[data-chat-tile-rewind-picker]')`, 3000), true);
+await press("Escape");
+await sleep(700);
+
+// E7 열린 메뉴 · 풍선은 Esc 가 닫기만(정지 없음) — 쉬는 중 모델 메뉴
+await clickAt(`document.querySelector('${L} [data-chat-model-chip]')`);
+check("E7 모델 메뉴 열림", await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000), true);
+e0 = await callCount();
+await escNow();
+await sleep(120);
+await escNow();
+await sleep(500);
+check("E7 모델 메뉴 Esc → 닫힘 · 곧바로 Esc 는 고르기를 열지 않는다", [await ev(`!document.querySelector('[data-flip-model-menu]')`), await pickerUp()], [true, false]);
+await sleep(700);
+
+// E8 답하는 중 — 모드 메뉴 · `/` 메뉴 · 백그라운드 목록이 열려 있으면 Esc 는 닫기만 · 닫힌 뒤 Esc = 정지 한 번(연타해도 한 번) · 되감기 없음
+await emit({ t: "turnStarted", turn: "e8" }, EC);
+await emit({ t: "textDelta", item: "e8t", text: "답하는 중…" }, EC);
+await emit({ t: "backgroundTasks", tasks: [{ id: "eb1", kind: "shell", description: "npm run dev", startedAt: Date.now() }] }, EC);
+await sleep(500);
+check("E8 [중지] 말풍선에 (Esc)", await ev(`(() => { const b = document.querySelector('${L} ${STOP}'); return b ? (b.getAttribute('title') || b.getAttribute('data-tip')) : null; })()`), "중단 (Esc)");
+e0 = await callCount();
+check("E8 모드 메뉴 열림", await openModeMenu(), true);
+await press("Escape");
+check("E8 모드 메뉴 Esc → 닫힘 · 정지 없음", [await ev(`!document.querySelector('[data-chat-tile-mode-menu]')`), (await interrupts(e0)).length], [true, 0]);
+await typeIn("/");
+check("E8 `/` 메뉴 열림", await waitFor(`!!document.querySelector('[data-chat-tile-slash-menu]')`, 2000), true);
+await press("Escape");
+check("E8 `/` 메뉴 Esc → 닫힘 · 정지 없음 · 글 그대로", [await ev(`!document.querySelector('[data-chat-tile-slash-menu]')`), (await interrupts(e0)).length, (await fieldState()).value], [true, 0, "/"]);
+await setField("");
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+check("E8 백그라운드 목록 열림", await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 2000), true);
+await press("Escape");
+check("E8 백그라운드 목록 Esc → 닫힘 · 정지 없음", [await ev(`!document.querySelector('[data-chat-tile-bg-popover]')`), (await interrupts(e0)).length], [true, 0]);
+// 포커스가 입력 칸에 있는 채로 풍선만 열린 때(칩을 누른 뒤 입력 칸으로) — 몸이 닫는다
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 2000);
+await ev(`${FIELD}.focus()`);
+await press("Escape");
+check("E8 입력 칸 포커스 · 풍선 열림 Esc → 풍선만 닫힘 · 정지 없음", [await ev(`!document.querySelector('[data-chat-tile-bg-popover]')`), (await interrupts(e0)).length], [true, 0]);
+await sleep(600);
+await ev(`${FIELD}.focus()`);
+await escNow();
+await escNow();
+await escNow();
+await sleep(500);
+check("E8 답하는 중 Esc ×3 → interrupt 하나{chat, epoch} · 되감기 없음", [(await interrupts(e0)).map((a) => [a.chat === EC, typeof a.epoch]), await pickerUp(), (await rwCalls(e0)).length], [[[true, "number"]], false, 0]);
+await sleep(1100);
+await escNow();
+await sleep(300);
+check("E8 간격(1 s) 뒤 Esc → 한 번 더 · ■ 와 같은 기준", (await interrupts(e0)).length, 2);
+await emit({ t: "turnEnded", turn: "e8", outcome: "interrupted", message: null }, EC);
+await emit({ t: "backgroundTasks", tasks: [] }, EC);
+await sleep(300);
+await escNow();
+await sleep(150);
+await escNow();
+await sleep(400);
+check("E8 정지 뒤 쉬는 중 — 곧바로 Esc Esc 는 정지 간격 안이라도 되감기(정지 Esc 는 이미 세지 않았다)", await pickerUp(), true);
+await press("Escape");
+await sleep(700);
+
+// E9 카드 대기 중 — Esc = 정지(■ 와 같음) · 결정 op 는 나가지 않는다 · 카드 단추에 포커스가 있어도 같다
+await emit({ t: "turnStarted", turn: "e9" }, EC);
+await emit({ t: "permission", requestId: "e9-p", kind: "command", title: "npm test", detail: "npm test", toolName: "Bash", input: { command: "npm test" } }, EC);
+await cardUp("e9-p");
+e0 = await callCount();
+await ev(`${FIELD}.focus()`);
+await press("Escape");
+check("E9 카드 대기 · 입력 칸 Esc → interrupt 하나 · decide 0 · 카드 그대로", [(await interrupts(e0)).length, (await callsOf("chat_tile_decide", e0)).length, await ev(`!!document.querySelector('${L} [data-chat-tile-perm="e9-p"] [data-chat-tile-allow]')`)], [1, 0, true]);
+await sleep(1100);
+await ev(`document.querySelector('${L} [data-chat-tile-perm="e9-p"] [data-chat-tile-allow]').focus()`);
+await press("Escape");
+check("E9 카드의 [허용]에 포커스 · Esc → interrupt 하나 더 · decide 0", [(await interrupts(e0)).length, (await callsOf("chat_tile_decide", e0)).length], [2, 0]);
+// 말풍선 캡처 — 앱 툴팁 층(진짜 포인터 호버)
+const stopAt = await evj(`(() => { const b = document.querySelector('${L} ${STOP}'); const R = b.getBoundingClientRect(); return JSON.stringify({ x: Math.round(R.left + R.width / 2), y: Math.round(R.top + R.height / 2) }); })()`);
+await mouse("mouseMoved", stopAt.x - 30, stopAt.y, { buttons: 0 });
+await mouse("mouseMoved", stopAt.x, stopAt.y, { buttons: 0 });
+await sleep(1400);
+check("E9 [중지] 호버 → 앱 말풍선 '중단' + Esc 키 칩", await ev(`(() => { const t = document.querySelector('.tip.on'); return t ? [t.textContent.replace(/\\s+/g, ' ').trim(), !!t.querySelector('kbd.keycap')] : null; })()`).then((v) => v && v[0].startsWith("중단") && v[1]), true);
+await shot("esc-stop-tooltip.png");
+await mouse("mouseMoved", 5, 5, { buttons: 0 });
+await resolve("e9-p", "deny", EC);
+await emit({ t: "turnEnded", turn: "e9", outcome: "interrupted", message: null }, EC);
+await sleep(500);
+check("E 콘솔 오류 0", errors.slice(), []);
+
+// E10 전역 층(팔레트)이 떠 있으면 Esc 는 그쪽 — 답하는 중이어도 정지하지 않는다
+await emit({ t: "turnStarted", turn: "e10" }, EC);
+await sleep(300);
+e0 = await callCount();
+await ev(`${FIELD}.focus()`);
+await ev(`(async () => (await ${importApp("app/overlays.svelte.ts")}).openPalette())()`);
+await waitFor(`!!document.querySelector('.palette')`, 3000);
+await press("Escape");
+check("E10 팔레트 Esc → 팔레트 닫힘 · 정지 없음", [await ev(`!document.querySelector('.palette')`), (await interrupts(e0)).length], [true, 0]);
+await emit({ t: "turnEnded", turn: "e10", outcome: "ok", message: null }, EC);
+await sleep(400);
+
+// E11 Codex 타일 — 같은 동작(Esc Esc → 고르기 · Enter → 카드 · 미리 보기 뒤 [실행] 포커스 · 답하는 중 Esc = 정지)
+await closeCT(es);
+es = await openCT("codex", { cli: "codex", permMode: null, cliMode: CXMODE });
+let EX = es.chat.chatId;
+check("E11 Codex 기록이 선다", await seedRecord(EX, codexRec, { t: "ready", cli: "codex", version: "0.172.0", model: "gpt-6-sol", models: [], efforts: {}, conversationId: RVC }, 2), true);
+await setField("");
+e0 = await callCount();
+await escTwice();
+await waitFor(`!!document.querySelector('[data-chat-tile-rewind-picker]')`, 3000);
+check("E11 Codex Esc Esc → 고르기(최신 위) · 포커스 목록", [(await rwPicker())?.rows, (await rwPicker())?.focus], [[TA[1], TA[0]], true]);
+await press("Enter");
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-rewind-card]')`, 3000);
+await emit(pv(TA[1], "conversation", { turns: 2 }), EX);
+await sleep(400);
+check("E11 Codex 카드 → dryRun conversation · 포커스 [대화 되감기]", [(await rwCalls(e0)).map(rwShape), (await rwCard())?.focus], [[[RW_KEYS, TA[1], "conversation", true]], "confirm"]);
+await press("Escape");
+check("E11 Codex 카드 Esc → 닫힘 · 실행 op 없음", [await rwCard(), (await rwCalls(e0)).filter((a) => a.dryRun === false).length], [null, 0]);
+await emit({ t: "turnStarted", turn: "x1" }, EX);
+await sleep(300);
+e0 = await callCount();
+await ev(`${FIELD}.focus()`);
+await escNow();
+await escNow();
+await sleep(400);
+check("E11 Codex 답하는 중 Esc Esc → interrupt 하나 · 되감기 없음", [(await interrupts(e0)).map((a) => a.chat === EX), await pickerUp()], [[true], false]);
+await emit({ t: "turnEnded", turn: "x1", outcome: "interrupted", message: null }, EX);
+await sleep(300);
+check("E11 콘솔 오류 0", errors.slice(), []);
+
+// E12 원격 창 — 같은 동작(정지 · 되감기 모두 원격 창에 허용된 사람 op)
+LABEL = "remote-h-1";
+subGenNow = 1;
+await bootPage({ remote: true, width: 1280, height: 860 });
+errors.length = 0;
+await ev(`(window.__ctSnap = ${JSON.stringify({ cliMode: CMODE, commands: CLAUDE_CMDS })}, 1)`);
+await gMirror(G_PANE);
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]')`, 8000);
+check("E12 원격 — 기록이 선다", await seedRecord(CHAT, claudeRec, READY_C, 3), true);
+await setField("");
+e0 = await callCount();
+await escTwice();
+await waitFor(`!!document.querySelector('[data-chat-tile-rewind-picker]')`, 3000);
+check("E12 원격 Esc Esc → 고르기 · 포커스 목록", [(await rwPicker())?.sel, (await rwPicker())?.focus], [UA[1], true]);
+await press("Enter");
+await waitFor(`!!document.querySelector('${L} [data-chat-tile-rewind-card]')`, 3000);
+await emit(pv(UA[1], "both", { files: ["src/a.ts"], insertions: 1, deletions: 1 }), CHAT);
+await sleep(400);
+check("E12 원격 미리 보기 → 포커스 [실행]", (await rwCard())?.focus, "confirm");
+await enterReal();
+check("E12 원격 Enter → 실행 op 하나", (await rwCalls(e0)).map((a) => [a.anchor, a.scope, a.dryRun]), [[UA[1], "both", true], [UA[1], "both", false]]);
+await emit(rwDone(UA[1], "files", { skippedLinks: 0 }), CHAT);
+await emit(rwDone(UA[1], "conversation"), CHAT);
+await waitFor(`!document.querySelector('${L} [data-chat-tile-rewind-card]')`, 3000);
+await setField("");
+await emit({ t: "turnStarted", turn: "rm1" }, CHAT);
+await sleep(300);
+e0 = await callCount();
+await ev(`${FIELD}.focus()`);
+await escNow();
+await escNow();
+await sleep(400);
+check("E12 원격 답하는 중 Esc Esc → interrupt 하나 · 말풍선 (Esc)", [(await interrupts(e0)).map((a) => a.chat === CHAT), await ev(`(() => { const b = document.querySelector('${L} ${STOP}'); return b ? (b.getAttribute('title') || b.getAttribute('data-tip')) : null; })()`)],
+  [[true], "중단 (Esc)"]);
+await emit({ t: "turnEnded", turn: "rm1", outcome: "interrupted", message: null }, CHAT);
+await sleep(300);
+await ev(`(window.__ctSnap = null, 1)`);
+check("E12 원격 콘솔 오류 0", errors.slice(), []);
 
 console.log(bad === 0 ? "ALL OK" : `${bad} FAILED`);
 ws.close();

@@ -25,6 +25,12 @@
 //!   `thread/resume` 만으로도 CLI 가 스스로 턴을 연다(막을 수 없다 — 사람 글 없는 턴은 그대로 그린다).
 //! - 속도 등급은 턴 몸의 `serviceTierForTurn` 에만 — CLI 는 없는 값도 받으므로 그 모델의 `serviceTiers` 밖은 어댑터가 거절한다(`review/start` 에는 칸이 없다).
 //! - MCP 상태 읽기(`mcpServerStatus/list`)는 쪽이 크다 — 작은 쪽으로 나눠 읽고 이름 · 상태 · 인증 낱말 · 도구 수 · 플러그인 여부만 꺼낸다([`mcp_rows_codex`]).
+//! - **하위 에이전트는 따로 스레드이고 그 알림이 같은 연결로 섞여 온다**(`params.threadId` 로만 가려진다) — 본 스레드가 아닌 줄은 본 대화의 줄 · 턴 상태 ·
+//!   사용량에 닿지 않는다. 채팅 타일은 작업 진행(이름 마디 · 도구 수 · 마지막 도구 · 턴 끝)으로만 쓰고 메시지 · 생각 · 출력 글은 싣지 않으며, 사이드 채팅 · 프로듀서는 버린다.
+//!   하위 스레드의 승인 요청은 카드로 뜨고, 그 스레드의 턴이 도는 동안은 본 턴이 끝나도 거두지 않는다.
+//! - 채팅 타일 백그라운드 작업에는 알리는 칸이 없다 — 본 턴(하위 턴)이 끝날 때 `item/completed` 를 받지 않은 unified exec 명령(`processId`) · 턴이 도는
+//!   하위 에이전트를 백그라운드로 본다. 목록 요청(`backgroundTerminals/list`)은 부르지 않고 시작 · 끝 줄로 센다. 끊기(`turn/interrupt`)는 명령을 죽이지
+//!   않으며, Codex 는 작업이 끝나도 스스로 턴을 열지 않는다(실측). 모델이 떼어 낸 프로세스(`Start-Process` 등)는 Codex 도 모른다.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -32,9 +38,9 @@ use serde_json::{json, Value};
 
 use super::event::{
     cap, clip, commands_ev, effort_ok, goal_view, image_markdown, mcp_row_name, mcp_summary, model_ok, one_line, push_mcp_row, rewind_error, rewind_ev, semver3,
-    slash_desc, slash_name_ok, str_of, tier_ok, tiers_of, tile_input, uuid_ok, word_ok, Cli, CompactPhase, Decision, Dropped, Ev, GoalAction, GoalView, McpRow,
-    Mode, Outcome, PermKind, ResolvedBy, ReviewPhase, ReviewTarget, RewindMore, RewindPhase, SessionAllow, SlashCommand, Step, TileAnswer, Tier, UserImage,
-    COMMANDS_MAX, DETAIL_MAX, MCP_ROWS_MAX,
+    slash_desc, slash_name_ok, str_of, task_id_ok, task_text, tier_ok, tiers_of, tile_input, uuid_ok, word_ok, BgTask, Cli, CompactPhase, Decision, Dropped, Ev,
+    GoalAction, GoalView, McpRow, Mode, Outcome, PermKind, ResolvedBy, ReviewPhase, ReviewTarget, RewindMore, RewindPhase, SessionAllow, SlashCommand, Step,
+    TaskView, TileAnswer, Tier, UserImage, BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, MCP_ROWS_MAX,
 };
 use super::claude::TILE_USE_TERMINAL;
 use super::Adapter;
@@ -312,6 +318,43 @@ enum Purpose {
     Goal,
     Review,
     McpList(u32),
+    /// 채팅 타일만 — 사람이 누른 작업 [중지]의 `turn/interrupt` · `thread/backgroundTerminals/terminate`. 멈춤은 뒤따르는 끝 줄로만 안다.
+    StopTask,
+}
+
+/// 채팅 타일 — 하위 에이전트 스레드 하나. `task` = 그 에이전트 작업의 id(본 대화가 띄운 하위 스레드 id — 그 아래 스레드도 같은 작업에 든다).
+struct SubThread {
+    task: String,
+    turn: Option<String>,
+}
+
+/// 채팅 타일 — `item/completed` 를 아직 받지 않은 unified exec 명령(`processId` 있음). `view` 는 백그라운드로 넘어간 뒤에만 있다.
+struct Term {
+    thread: String,
+    process: String,
+    /// 본 스레드 명령이면 그 도구 줄 id(= 작업 id).
+    main: bool,
+    description: String,
+    view: Option<TaskView>,
+    stopping: bool,
+    born: u64,
+}
+
+/// 기억하는 하위 스레드 · 에이전트 작업 · 터미널 수.
+const SUBS_MAX: usize = 64;
+const AGENTS_MAX: usize = 64;
+const TERMS_MAX: usize = 64;
+
+/// 하위 스레드 줄 가운데 도구로 세지 않는 것 — 말 · 생각 · 사람 말 · 하위 활동 표지.
+const SUB_NOT_TOOL: [&str; 6] = ["userMessage", "agentMessage", "reasoning", "plan", "subAgentActivity", "contextCompaction"];
+
+fn agent_name(path: &str) -> String {
+    task_text(path.trim_end_matches('/').rsplit('/').next().unwrap_or(""))
+}
+
+/// 백그라운드 터미널 멈추기의 `processId` — 숫자 글만(아니면 CLI 가 `-32600`).
+fn process_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// 한 쪽 크기 · 쪽 수 상한 — 쪽마다 도구 스키마가 실려 몸이 크다(실측 7 줄에 약 720KB).
@@ -372,6 +415,8 @@ struct Pending {
     session: bool,
     /// 채팅 타일의 질문 — `questions` 배열(답은 질문 `id` 열쇠).
     question: Option<Value>,
+    /// 채팅 타일 — 하위 스레드가 물었다. 그 스레드의 턴이 도는 동안은 본 턴이 끝나도 CLI 가 답을 기다린다.
+    thread: Option<String>,
 }
 
 pub(crate) struct Codex {
@@ -458,6 +503,16 @@ pub(crate) struct Codex {
     review_label: Option<String>,
     review_note: bool,
     review_root: Option<String>,
+    /// 채팅 타일 — 하위 스레드(id →) · 에이전트 작업(하위 스레드 id →, 들어온 순서) · 살아 있는 unified exec 명령(item id →) ·
+    /// 백그라운드 목록의 id(들어온 순서) · 마지막으로 낸 목록.
+    subs: BTreeMap<String, SubThread>,
+    agents: BTreeMap<String, TaskView>,
+    agent_order: VecDeque<(u64, String)>,
+    terms: BTreeMap<String, Term>,
+    /// 작업이 선 차례 — 같은 턴 끝에 함께 넘어간 것은 이 차례로 목록에 든다.
+    born: u64,
+    bg_order: Vec<String>,
+    bg_sent: Option<Vec<BgTask>>,
 }
 
 /// 답의 `cwd` 는 `/` 구분자로 온다.
@@ -582,6 +637,13 @@ impl Codex {
             review_label: None,
             review_note: false,
             review_root: None,
+            subs: BTreeMap::new(),
+            agents: BTreeMap::new(),
+            agent_order: VecDeque::new(),
+            born: 0,
+            terms: BTreeMap::new(),
+            bg_order: Vec::new(),
+            bg_sent: None,
         }
     }
 
@@ -1014,6 +1076,9 @@ impl Codex {
                 Step::ev(Ev::Notice { code: "review-failed", detail: Some(e) })
             }
             (Purpose::McpList(gen), e) => self.on_mcp_page(gen, e, r),
+            // `{terminated:false}` 는 이미 끝난 것이다(실측) — 오류가 아니다. 멈춤은 뒤따르는 끝 줄로만 안다
+            (Purpose::StopTask, None) => Step::default(),
+            (Purpose::StopTask, Some(e)) => Step::ev(Ev::Notice { code: "stop-task-failed", detail: Some(e) }),
         }
     }
 
@@ -1031,6 +1096,8 @@ impl Codex {
         let key = raw_id.to_string();
         let p = &v["params"];
         let mut session = false;
+        // 하위 스레드의 승인도 카드로 뜨고 같은 id 로 답한다 — 어느 스레드인지는 거두는 때만 가른다
+        let sub = if self.tile && !self.is_main(p) { str_of(&p["threadId"]) } else { None };
         let ev = match method {
             "item/commandExecution/requestApproval" => {
                 let reason = p["reason"].as_str().unwrap_or("");
@@ -1072,7 +1139,7 @@ impl Codex {
                     let line = json!({"jsonrpc": "2.0", "id": raw_id, "error": {"code": UNSUPPORTED, "message": TILE_USE_TERMINAL}}).to_string();
                     return Step { evs: vec![Ev::Notice { code: "needs-terminal", detail: Some(method.into()) }], stdin: vec![line] };
                 };
-                self.pending.insert(key, Pending { raw_id, elicitation: false, session: false, question: Some(questions) });
+                self.pending.insert(key, Pending { raw_id, elicitation: false, session: false, question: Some(questions), thread: sub });
                 return Step::ev(ev);
             }
             "mcpServer/elicitation/request" if p["_meta"]["codex_approval_kind"] == "mcp_tool_call" => {
@@ -1099,7 +1166,7 @@ impl Codex {
                     input: input.and_then(tile_input),
                     session_allow: None,
                 };
-                self.pending.insert(key, Pending { raw_id, elicitation: true, session: false, question: None });
+                self.pending.insert(key, Pending { raw_id, elicitation: true, session: false, question: None, thread: sub });
                 return Step::ev(ev);
             }
             "mcpServer/elicitation/request" => {
@@ -1113,7 +1180,7 @@ impl Codex {
                 return Step { evs: vec![Ev::Notice { code: "unsupported-request", detail: Some(one_line(method)) }], stdin: vec![line] };
             }
         };
-        self.pending.insert(key, Pending { raw_id, elicitation: false, session, question: None });
+        self.pending.insert(key, Pending { raw_id, elicitation: false, session, question: None, thread: sub });
         Step::ev(ev)
     }
 
@@ -1121,6 +1188,11 @@ impl Codex {
         let p = &v["params"];
         let item = &p["item"];
         let item_id = || item["id"].as_str().unwrap_or("").to_string();
+        // 하위 에이전트 스레드의 줄은 같은 연결로 섞여 온다 — 본 대화의 줄 · 턴 상태 · 사용량에 닿지 않게 여기서 가른다(채팅 타일은 작업 진행으로만 쓰고,
+        // 사이드 채팅 · 프로듀서는 버린다). 거둔 요청 알림은 어느 스레드 것이든 그 요청 장부를 본다
+        if method != "serverRequest/resolved" && !self.is_main(p) {
+            return if self.tile { self.on_sub(method, p) } else { Step::default() };
+        }
         let ev = match method {
             // 사람 글 없이 서는 턴(목표 · resume 뒤 CLI 스스로)도 같은 길이다. 검토 턴은 여기 id(B)로만 끊긴다
             "turn/started" => {
@@ -1156,7 +1228,11 @@ impl Codex {
                 // 시작한 압축 항목이 끝나지 않은 턴 — 끊었으면 멈춤, 아니면 실패로 "압축하는 중" 줄을 닫는다
                 let unfinished = self.tile && self.compact_trigger.is_some();
                 (self.compact_trigger, self.compact_pre, self.compact_post) = (None, None, None);
-                let mut evs = self.resolve_all(ResolvedBy::Cli);
+                let mut evs = if self.tile { self.resolve_turn(None) } else { self.resolve_all(ResolvedBy::Cli) };
+                // 끝나지 않은 명령 · 하위 에이전트는 백그라운드로 남는다 — 턴 끝보다 먼저 낸다(화면이 턴 끝 알림을 고를 때 목록을 안다)
+                if self.tile {
+                    evs.extend(self.main_turn_left());
+                }
                 if unfinished {
                     evs.push(match outcome {
                         Outcome::Interrupted => Ev::Notice { code: "compact-canceled", detail: None },
@@ -1242,6 +1318,9 @@ impl Codex {
                 }
                 return Step { evs, stdin: Vec::new() };
             }
+            // 채팅 타일만 — 하위 에이전트를 띄운 표지가 에이전트 줄이다. 끝 · 다른 활동 표지 · 기다림(`wait`)은 따로 줄을 만들지 않는다(그 줄에 접힌다)
+            "item/started" | "item/completed" if self.tile && item["type"] == "subAgentActivity" => return self.on_spawn(item, method == "item/started"),
+            "item/started" | "item/completed" if self.tile && item["type"] == "collabAgentToolCall" && item["tool"] == "wait" => return Step::default(),
             "item/commandExecution/outputDelta" => {
                 Ev::ToolOutput { item: p["itemId"].as_str().unwrap_or("").into(), text: p["delta"].as_str().unwrap_or("").into() }
             }
@@ -1282,6 +1361,10 @@ impl Codex {
                         other => (other.to_string(), item["tool"].as_str().or(item["name"].as_str()).unwrap_or("").to_string()),
                     };
                     self.tools.insert(id.clone());
+                    if self.tile && kind == "commandExecution" {
+                        let main = self.thread.clone().unwrap_or_default();
+                        self.track_term(item, &main, true);
+                    }
                     Ev::ToolStarted { item: id, name, summary: one_line(&summary), input: None }
                 }
             },
@@ -1290,9 +1373,19 @@ impl Codex {
                 "userMessage" | "reasoning" => return Step::default(),
                 kind => {
                     let id = item_id();
+                    // 백그라운드로 넘어간 명령의 끝은 턴 뒤 옛 턴 id 로 온다 — 도구 줄과 함께 작업 · 목록도 닫는다
+                    let task_evs = if self.tile && kind == "commandExecution" { self.term_done(item) } else { Vec::new() };
                     if !self.tools.remove(&id) {
-                        self.dropped.unknown += 1;
-                        return Step::default();
+                        if task_evs.is_empty() {
+                            self.dropped.unknown += 1;
+                        }
+                        return Step { evs: task_evs, stdin: Vec::new() };
+                    }
+                    if !task_evs.is_empty() {
+                        let ok = item["status"] == "completed" && item["exitCode"].as_i64().unwrap_or(0) == 0;
+                        let mut evs = vec![Ev::ToolFinished { item: id, ok, output: item["aggregatedOutput"].as_str().map(cap) }];
+                        evs.extend(task_evs);
+                        return Step { evs, stdin: Vec::new() };
                     }
                     let status = item["status"].as_str().unwrap_or("completed");
                     let (ok, output) = match kind {
@@ -1345,6 +1438,273 @@ impl Codex {
             .into_keys()
             .map(|request_id| Ev::PermissionResolved { request_id, decision: None, by })
             .collect()
+    }
+
+    /// 본 스레드의 줄 — `threadId` 가 없거나(옛 판 · 스레드 전) 본 스레드 id 다.
+    fn is_main(&self, p: &Value) -> bool {
+        match (p["threadId"].as_str(), self.thread.as_deref()) {
+            (Some(t), Some(main)) => t == main,
+            _ => true,
+        }
+    }
+
+    /// 턴 끝에 거두는 요청 — 본 턴(`None`)이면 턴이 도는 하위 스레드의 것은 남기고, 하위 턴이면 그 스레드의 것만.
+    fn resolve_turn(&mut self, thread: Option<&str>) -> Vec<Ev> {
+        let live = |t: &str| self.subs.get(t).is_some_and(|s| s.turn.is_some());
+        let ended: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|(_, p)| match thread {
+                None => !p.thread.as_deref().is_some_and(live),
+                Some(t) => p.thread.as_deref() == Some(t),
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        ended
+            .into_iter()
+            .map(|request_id| {
+                self.pending.remove(&request_id);
+                Ev::PermissionResolved { request_id, decision: None, by: ResolvedBy::Cli }
+            })
+            .collect()
+    }
+
+    fn task_ev(&self, id: &str) -> Option<Ev> {
+        let view = self.agents.get(id).cloned().or_else(|| self.terms.get(id).and_then(|t| t.view.clone()))?;
+        Some(Ev::Task { task: view })
+    }
+
+    /// 지금 목록 — 바뀌었을 때만. 에이전트는 백그라운드로 넘어가 도는 동안 · 터미널은 백그라운드로 넘어가 끝나지 않은 동안.
+    fn bg_ev(&mut self) -> Option<Ev> {
+        let (agents, terms) = (&self.agents, &self.terms);
+        self.bg_order.retain(|id| {
+            agents.get(id).is_some_and(|a| a.background && a.status == "running") || terms.get(id).is_some_and(|t| t.view.is_some())
+        });
+        let now: Vec<BgTask> = self
+            .bg_order
+            .iter()
+            .take(BG_TASKS_MAX)
+            .filter_map(|id| match (self.agents.get(id), self.terms.get(id)) {
+                (Some(a), _) => Some(BgTask { id: id.clone(), kind: "agent", description: a.description.clone(), started_at: None }),
+                (None, Some(t)) => Some(BgTask { id: id.clone(), kind: "shell", description: t.description.clone(), started_at: None }),
+                _ => None,
+            })
+            .collect();
+        if self.bg_sent.as_ref() == Some(&now) || (self.bg_sent.is_none() && now.is_empty()) {
+            return None;
+        }
+        self.bg_sent = Some(now.clone());
+        Some(Ev::BackgroundTasks { tasks: now })
+    }
+
+    fn enter_bg(&mut self, id: &str) {
+        if !self.bg_order.iter().any(|x| x == id) {
+            self.bg_order.push(id.to_string());
+        }
+    }
+
+    /// 본 스레드의 `subAgentActivity` — `started` 가 에이전트 줄(도구 이름 `Agent` · 요약 = 이름 마디)과 작업을 연다. 띄움 표지의 끝은 그 줄만 닫는다.
+    /// 다른 활동(`completed` · `interacted` · `interrupted`)은 줄을 만들지 않는다 — 작업의 끝은 하위 스레드의 `turn/completed` 로 안다.
+    fn on_spawn(&mut self, item: &Value, started: bool) -> Step {
+        let id = item["id"].as_str().filter(|s| word_ok(s)).map(str::to_string);
+        if item["kind"] != "started" {
+            return Step::default();
+        }
+        let Some(item_id) = id else { return Step::default() };
+        if !started {
+            if !self.tools.remove(&item_id) {
+                return Step::default();
+            }
+            return Step::ev(Ev::ToolFinished { item: item_id, ok: true, output: None });
+        }
+        let Some(thread) = item["agentThreadId"].as_str().filter(|s| task_id_ok(s)).map(str::to_string) else { return Step::default() };
+        let name = agent_name(item["agentPath"].as_str().unwrap_or(""));
+        self.tools.insert(item_id.clone());
+        let mut evs = vec![Ev::ToolStarted { item: item_id.clone(), name: "Agent".into(), summary: name.clone(), input: None }];
+        self.remember_sub(&thread, &thread);
+        let view = TaskView {
+            id: thread.clone(),
+            item: Some(item_id),
+            kind: "agent",
+            background: false,
+            status: "running",
+            description: name,
+            activity: None,
+            tools: None,
+            ms: None,
+            started_at: None,
+        };
+        if self.agents.insert(thread.clone(), view).is_none() {
+            self.born += 1;
+            self.agent_order.push_back((self.born, thread.clone()));
+        }
+        while self.agent_order.len() > AGENTS_MAX {
+            let at = self.agent_order.iter().position(|(_, i)| self.agents.get(i).is_none_or(|a| a.status != "running")).unwrap_or(0);
+            if let Some((_, old)) = self.agent_order.remove(at) {
+                self.agents.remove(&old);
+            }
+        }
+        evs.extend(self.task_ev(&thread));
+        Step { evs, stdin: Vec::new() }
+    }
+
+    fn remember_sub(&mut self, thread: &str, task: &str) {
+        self.subs.entry(thread.to_string()).or_insert_with(|| SubThread { task: task.to_string(), turn: None });
+        // 턴이 없는 스레드부터 잊는다
+        while self.subs.len() > SUBS_MAX {
+            let Some(old) = self.subs.iter().find(|(_, s)| s.turn.is_none()).map(|(k, _)| k.clone()).or_else(|| self.subs.keys().next().cloned()) else { break };
+            self.subs.remove(&old);
+        }
+    }
+
+    /// unified exec 명령(`processId` 있음)만 — 끝(`item/completed`)을 받을 때까지 쥔다.
+    fn track_term(&mut self, item: &Value, thread: &str, main: bool) {
+        let (Some(id), Some(process)) = (item["id"].as_str().filter(|s| task_id_ok(s)), item["processId"].as_str().filter(|s| process_ok(s))) else { return };
+        if thread.is_empty() || self.terms.len() >= TERMS_MAX && !self.terms.contains_key(id) {
+            return;
+        }
+        let description = task_text(&display_command(item));
+        self.born += 1;
+        let born = self.born;
+        self.terms.insert(id.to_string(), Term { thread: thread.to_string(), process: process.to_string(), main, description, view: None, stopping: false, born });
+    }
+
+    /// 터미널 하나를 백그라운드 작업으로 — 본 스레드 명령이면 그 도구 줄에 싣는다.
+    fn term_to_bg(&mut self, id: &str) -> Option<Ev> {
+        let t = self.terms.get_mut(id).filter(|t| t.view.is_none())?;
+        t.view = Some(TaskView {
+            id: id.to_string(),
+            item: t.main.then(|| id.to_string()).filter(|s| word_ok(s)),
+            kind: "shell",
+            background: true,
+            status: "running",
+            description: t.description.clone(),
+            activity: None,
+            tools: None,
+            ms: None,
+            started_at: None,
+        });
+        self.enter_bg(id);
+        self.task_ev(id)
+    }
+
+    /// 명령의 끝 — 백그라운드로 넘어간 것이면 작업을 닫고 목록에서 뺀다. 사람이 멈춘 것은 멈춤.
+    fn term_done(&mut self, item: &Value) -> Vec<Ev> {
+        let Some(t) = item["id"].as_str().and_then(|id| self.terms.remove(id)) else { return Vec::new() };
+        let Some(mut view) = t.view else { return Vec::new() };
+        // 멈추라고 보낸 뒤 제 발로 끝난 것(`terminated:false`)은 완료다
+        view.status = match (item["status"].as_str(), item["exitCode"].as_i64()) {
+            (Some("completed"), Some(0) | None) => "completed",
+            _ if t.stopping => "stopped",
+            _ => "failed",
+        };
+        view.ms = item["durationMs"].as_u64().or(view.ms);
+        // 끝난 작업의 합계는 이 사건으로만 남는다(서버 · 화면이 쥔다) — 목록에서는 곧 뺀다
+        let mut evs = vec![Ev::Task { task: view }];
+        evs.extend(self.bg_ev());
+        evs
+    }
+
+    /// 본 턴의 끝 — 끝나지 않은 본 스레드 명령과 턴이 도는 하위 에이전트는 백그라운드로 넘어간다.
+    fn main_turn_left(&mut self) -> Vec<Ev> {
+        let main = self.thread.clone().unwrap_or_default();
+        let mut evs = Vec::new();
+        let mut left: Vec<(u64, String, bool)> =
+            self.terms.iter().filter(|(_, t)| t.thread == main && t.view.is_none()).map(|(k, t)| (t.born, k.clone(), true)).collect();
+        left.extend(
+            self.agent_order.iter().filter(|(_, id)| self.agents.get(id).is_some_and(|a| a.status == "running" && !a.background)).map(|(n, id)| (*n, id.clone(), false)),
+        );
+        left.sort();
+        for (_, id, term) in left {
+            if term {
+                evs.extend(self.term_to_bg(&id));
+                continue;
+            }
+            if let Some(a) = self.agents.get_mut(&id) {
+                a.background = true;
+            }
+            self.enter_bg(&id);
+            evs.extend(self.task_ev(&id));
+        }
+        evs.extend(self.bg_ev());
+        evs
+    }
+
+    /// 하위 에이전트 스레드의 줄 — 작업 진행 재료로만. 메시지 · 생각 글 · 출력 델타 · 사용량은 싣지 않는다(본 대화에도, 작업에도).
+    fn on_sub(&mut self, method: &str, p: &Value) -> Step {
+        let Some(tid) = p["threadId"].as_str().map(str::to_string) else { return Step::default() };
+        let Some(task) = self.subs.get(&tid).map(|s| s.task.clone()) else { return Step::default() };
+        let root = tid == task;
+        let item = &p["item"];
+        let mut evs = Vec::new();
+        match method {
+            "turn/started" => {
+                if let Some(s) = self.subs.get_mut(&tid) {
+                    s.turn = str_of(&p["turn"]["id"]);
+                }
+                let main_idle = self.live_turn.is_none();
+                if let Some(a) = self.agents.get_mut(&task).filter(|_| root) {
+                    if a.status != "running" {
+                        (a.status, a.ms) = ("running", None);
+                    }
+                    a.background = a.background || main_idle;
+                    if a.background {
+                        self.enter_bg(&task);
+                    }
+                    evs.extend(self.task_ev(&task));
+                    evs.extend(self.bg_ev());
+                }
+            }
+            "turn/completed" => {
+                if let Some(s) = self.subs.get_mut(&tid) {
+                    s.turn = None;
+                }
+                // 하위가 돌리던 명령은 턴이 끝나도 죽지 않는다(끊어도 · 실측) — 남은 것은 셸 작업으로 목록에 낸다
+                // 사람이 멈추라고 보낸 터미널은 끝 줄을 기다린다(목록에 잠깐 끼지 않게)
+                let left: Vec<String> = self.terms.iter().filter(|(_, t)| t.thread == tid && t.view.is_none() && !t.stopping).map(|(k, _)| k.clone()).collect();
+                for id in left {
+                    evs.extend(self.term_to_bg(&id));
+                }
+                if let Some(a) = self.agents.get_mut(&task).filter(|_| root) {
+                    let t = &p["turn"];
+                    a.status = match t["status"].as_str().unwrap_or("") {
+                        "completed" => "completed",
+                        "interrupted" => "stopped",
+                        _ => "failed",
+                    };
+                    a.ms = t["durationMs"].as_u64().or(a.ms);
+                    evs.extend(self.task_ev(&task));
+                }
+                evs.extend(self.bg_ev());
+                evs.extend(self.resolve_turn(Some(&tid)));
+            }
+            // 하위가 띄운 하위 — 같은 작업으로 센다
+            "item/started" if item["type"] == "subAgentActivity" => {
+                if let Some(child) = item["agentThreadId"].as_str().filter(|s| task_id_ok(s) && item["kind"] == "started") {
+                    self.remember_sub(child, &task);
+                }
+            }
+            "item/started" => {
+                let kind = item["type"].as_str().unwrap_or("");
+                if kind.is_empty() || SUB_NOT_TOOL.contains(&kind) {
+                    return Step::default();
+                }
+                if kind == "commandExecution" {
+                    self.track_term(item, &tid, false);
+                }
+                let activity = if kind == "commandExecution" { task_text(&display_command(item)) } else { task_text(kind) };
+                if let Some(a) = self.agents.get_mut(&task).filter(|a| a.status == "running") {
+                    a.tools = Some(a.tools.unwrap_or(0).saturating_add(1));
+                    if !activity.is_empty() {
+                        a.activity = Some(activity);
+                    }
+                    evs.extend(self.task_ev(&task));
+                }
+            }
+            "item/completed" if item["type"] == "commandExecution" => evs.extend(self.term_done(item)),
+            _ => {}
+        }
+        Step { evs, stdin: Vec::new() }
     }
 }
 
@@ -1830,8 +2190,51 @@ impl Adapter for Codex {
         Ok(Step::line(self.request(Purpose::McpList(gen), "mcpServerStatus/list", params)))
     }
 
+    /// 지금 백그라운드 목록에 있는 id 만 — 셸은 그 스레드의 `thread/backgroundTerminals/terminate`, 에이전트는 그 작업 스레드들의 `turn/interrupt` 와
+    /// (끊어도 명령은 살아남으므로 · 실측) 그 스레드들의 살아 있는 터미널 `terminate`. 턴 중에도 받는다. 사건은 CLI 의 끝 줄이 낸다.
+    fn encode_stop_task(&mut self, task_id: &str) -> Result<Step, &'static str> {
+        if !self.tile {
+            return Err("unsupported");
+        }
+        if !self.ready {
+            return Err("not-ready");
+        }
+        if !self.bg_order.iter().any(|t| t == task_id) {
+            return Err("no-such-task");
+        }
+        let mut sends: Vec<(&'static str, Value)> = Vec::new();
+        if let Some(t) = self.terms.get_mut(task_id).filter(|t| t.view.is_some()) {
+            t.stopping = true;
+            sends.push(("thread/backgroundTerminals/terminate", json!({"threadId": t.thread, "processId": t.process})));
+        } else if self.agents.contains_key(task_id) {
+            let mut threads: Vec<(&String, &SubThread)> = self.subs.iter().filter(|(_, s)| s.task == task_id).collect();
+            threads.sort_by_key(|(t, _)| t.as_str() != task_id);
+            for (t, s) in &threads {
+                if let Some(turn) = &s.turn {
+                    sends.push(("turn/interrupt", json!({"threadId": t, "turnId": turn})));
+                }
+            }
+            let owned: Vec<String> = threads.iter().map(|(t, _)| (*t).clone()).collect();
+            for term in self.terms.values_mut().filter(|x| owned.contains(&x.thread)) {
+                term.stopping = true;
+                sends.push(("thread/backgroundTerminals/terminate", json!({"threadId": term.thread, "processId": term.process})));
+            }
+        }
+        if sends.is_empty() {
+            return Err("no-such-task");
+        }
+        let stdin = sends.into_iter().map(|(m, params)| self.request(Purpose::StopTask, m, params)).collect();
+        Ok(Step { evs: Vec::new(), stdin })
+    }
+
     fn close_pending(&mut self) -> Vec<Ev> {
         self.live_turn = None;
+        self.subs.clear();
+        self.agents.clear();
+        self.agent_order.clear();
+        self.terms.clear();
+        self.bg_order.clear();
+        self.bg_sent = None;
         self.queued.clear();
         self.skills_pending.clear();
         self.mcp_read = None;

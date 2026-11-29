@@ -684,9 +684,9 @@ fn codex_odd_requests_are_answered_at_once_and_counted() {
     assert!(a.on_line(r#"{"id":99,"result":{}}"#).evs.is_empty());
     assert_eq!(a.dropped(), Dropped { bad: 1, unknown: 2 });
     // 오류 알림 · 실패한 턴 · 서지 못한 턴
-    let s = a.on_line(r#"{"method":"error","params":{"error":{"message":"stream disconnected"},"threadId":"t","turnId":"u","willRetry":true}}"#);
+    let s = a.on_line(r#"{"method":"error","params":{"error":{"message":"stream disconnected"},"threadId":"01a00000-0000-7000-8000-000000000001","turnId":"u","willRetry":true}}"#);
     assert_eq!(s.evs, vec![Ev::Notice { code: "cli-retrying", detail: Some("stream disconnected".into()) }]);
-    let s = a.on_line(r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"u","status":"failed","error":{"message":"quota"}}}}"#);
+    let s = a.on_line(r#"{"method":"turn/completed","params":{"threadId":"01a00000-0000-7000-8000-000000000001","turn":{"id":"u","status":"failed","error":{"message":"quota"}}}}"#);
     assert_eq!(s.evs, vec![Ev::TurnEnded { turn: Some("u".into()), outcome: Outcome::Error, message: Some("quota".into()) }]);
     let sent = a.encode_user("hi", &[], None).unwrap();
     let id = j(&sent.stdin[0])["id"].as_u64().unwrap();
@@ -1431,7 +1431,7 @@ fn producer_and_core_know_nothing_of_the_side_chat_policy() {
         }
     }
     assert!(include_str!("../server/chat_proc/mod.rs")
-        .contains("| Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } => return,"));
+        .contains("| Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } => return,"));
     assert!(!include_str!("../server/chat_proc/mod.rs").contains("Ev::Review"), "검토 표지는 지금 턴 꼬리에 남는다");
     // 프로듀서의 Codex 는 `approvalPolicy: never` 그대로
     assert!(include_str!("codex.rs").contains("self.approval = \"never\";"));
@@ -1769,7 +1769,8 @@ fn claude_tile_mode_events() {
     // `system/init` — 턴 시작 처리 뒤에 덧붙는다
     let init = |m: &str, model: &str| json!({"type": "system", "subtype": "init", "session_id": S1, "permissionMode": m, "model": model}).to_string();
     let s = a.on_line(&init("plan", "claude-opus-5-5"));
-    assert!(matches!(&s.evs[..], [Ev::TurnStarted { .. }, Ev::UserAccepted { .. }, Ev::CliDefault { .. }, last] if *last == cli_mode("plan", &BASE3)), "{:?}", s.evs);
+    // 보낸 글 없이 선 턴 — 말풍선 짝 대신 자동 턴 표시(`tests_tasks`)
+    assert!(matches!(&s.evs[..], [Ev::TurnStarted { .. }, Ev::TaskTurn { .. }, Ev::CliDefault { .. }, last] if *last == cli_mode("plan", &BASE3)), "{:?}", s.evs);
     a.on_line(r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#);
     let s = a.on_line(&init("plan", "claude-opus-5-5"));
     assert_eq!(s.evs.len(), 2, "같은 모드 — 턴 시작만: {:?}", s.evs);
@@ -3542,7 +3543,7 @@ fn claude_tile_mcp_status_request() {
 }
 
 /// `/goal` 의 이어지는 일은 한 턴 — 합성 user 줄("Stop hook feedback")은 사람 말 · 수락이 아니고 턴은 `result` 하나로 끝난다.
-/// CLI 가 사람 글 없이 연 턴은 지금 길(글 없는 수락).
+/// CLI 가 사람 글 없이 연 턴은 자동 턴(`Ev::TaskTurn`).
 #[test]
 fn claude_tile_goal_turns_open_without_user() {
     let (mut a, _) = claude_tile_ready(Some("default"), false);
@@ -3560,9 +3561,9 @@ fn claude_tile_goal_turns_open_without_user() {
     assert!(matches!(s.evs.last(), Some(Ev::TurnEnded { .. })));
     assert_eq!(a.dropped(), before);
     assert!(s.stdin.is_empty());
-    // 사람 글 없이 CLI 가 연 턴 — 글 없는 수락
+    // 사람 글 없이 CLI 가 연 턴 — 말풍선과 짝짓지 않고 자동 턴 표시(무엇이 끝났는지 모르면 빈 목록)
     let s = a.on_line(&sys_init(json!({})));
-    assert_eq!(s.evs[..2], [Ev::TurnStarted { turn: None }, Ev::UserAccepted { client_id: None, text: None, files: Vec::new() }]);
+    assert_eq!(s.evs[..2], [Ev::TurnStarted { turn: None }, Ev::TaskTurn { tasks: Vec::new() }]);
     // 사이드 채팅은 그대로(합성 줄도 tool_result 가 아니라 버려진다)
     let mut c = Claude::new(&copts(Mode::Fresh, S1));
     assert_eq!(c.on_line(&fix_line(CLAUDE_MCP, 5)), Step::default());

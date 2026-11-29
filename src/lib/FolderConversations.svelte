@@ -55,6 +55,7 @@
     pickerContext,
     pickerLists,
     pickerRemote,
+    pickerResumesInPlace,
     refreshPicker,
     viewFromPicker,
   } from "$lib/app/folder-conversations.svelte.js";
@@ -493,7 +494,7 @@
         <span class="warnq" data-fc-confirm>{t("board.convo.elsewhere.confirm")}</span>
         <span class="grp">{t("app.folderConvos.confirm.hint")}</span>
       {:else}
-        <span class="grp primary"><Keys combo="Enter" />{t("app.folderConvos.keys.resume")}</span>
+        <span class="grp primary"><Keys combo="Enter" />{t(pickerResumesInPlace() ? "app.folderConvos.keys.resumeInPlace" : "app.folderConvos.keys.resume")}</span>
         {#if chatOn}<span class="grp" data-fc-chat><Keys combo="Alt+Enter" />{t("board.convo.openChat")}</span>{/if}
         <span class="grp"><Keys combo="Shift+Enter" />{t("app.folderConvos.keys.fork")}</span>
         {#if selCanForkHere}

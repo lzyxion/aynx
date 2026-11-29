@@ -1,10 +1,10 @@
 /**
  * 타일 머리줄 칩 접기의 재기 · 입히기(DOM) — 판정은 `chip-fit.ts`.
  * 표식 약속(`PaneHeader` · `HeaderChips`): 묶음 `data-chip-fit` 의 직계 자식 — 칩 `data-fit-chip="<id>"` · `data-fit-forms` · `data-fit-pin`,
- * 이름 `data-fit-name`, "+N" `data-chip-more`. 재는 동안의 `data-chip-measure` 는 모든 칩을 그 꼴로 세운다 — 접기가 제 결과로 다시 접히는 고리가 없다.
+ * 이름 `data-fit-name`(하한 `data-fit-name-min` em — 없으면 `TITLE_MIN_PX`), "+N" `data-chip-more`. 재는 동안의 `data-chip-measure` 는 모든 칩을 그 꼴로 세운다 — 접기가 제 결과로 다시 접히는 고리가 없다.
  * 몫은 포커스 밖에서 접힌 `⋯ ⤢ ×` 가 펴졌을 때의 폭이다 — 아니면 호버마다 칩이 접혔다 펴진다.
  */
-import { chipBudget, fitChips, type ChipFitMode, type FitChip, type FitResult, type FitState } from "$lib/pane/chip-fit";
+import { chipBudget, fitChips, TITLE_MIN_PX, type ChipFitMode, type FitChip, type FitResult, type FitState } from "$lib/pane/chip-fit";
 
 /** 칩의 `widths` 자리와 같은 차례 */
 const MEASURE_MODES: readonly ChipFitMode[] = ["full", "compact", "icon"];
@@ -33,6 +33,7 @@ class Fitter {
 
   #chips: MeasuredChip[] = [];
   #nameNatural = 0;
+  #nameMin = 0;
   #nameMargin = 0;
   #fixed: number[] = [];
   #overflowW = OVERFLOW_FALLBACK_PX;
@@ -115,6 +116,7 @@ class Fitter {
       this.#chips = [];
       this.#fixed = [];
       this.#nameNatural = 0;
+      this.#nameMin = 0;
       this.#nameMargin = 0;
       this.#overflowW = OVERFLOW_FALLBACK_PX;
       let content = 0;
@@ -135,8 +137,12 @@ class Fitter {
         } else if (el.dataset.chipMore !== undefined) {
           if (w > 0) this.#overflowW = w;
         } else if (el.dataset.fitName !== undefined) {
-          this.#nameNatural = el.scrollWidth;
-          this.#nameMargin = parseFloat(getComputedStyle(el).marginRight) || 0;
+          const cs = getComputedStyle(el);
+          // 상한(`max-width`)이 있으면 그 이상은 칩 몫을 먹지 않는다 · 하한 `data-fit-name-min`(em)은 칩이 접히기 전까지 지키는 몫
+          const max = parseFloat(cs.maxWidth);
+          this.#nameNatural = Number.isFinite(max) ? Math.min(el.scrollWidth, max) : el.scrollWidth;
+          this.#nameMin = (Number(el.dataset.fitNameMin) || 0) * (parseFloat(cs.fontSize) || 0);
+          this.#nameMargin = parseFloat(cs.marginRight) || 0;
           content += this.#nameNatural + this.#nameMargin;
           cells++;
         } else if (el.getClientRects().length > 0 && w > 0) {
@@ -169,6 +175,7 @@ class Fitter {
       boxWidth,
       nameNatural: this.#nameNatural,
       nameMargin: this.#nameMargin,
+      titleMin: Math.max(TITLE_MIN_PX, this.#nameMin),
       fixed: this.#fixed,
       gap: this.#gap,
     });

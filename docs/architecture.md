@@ -144,7 +144,8 @@ stdin 에는 사람 글(+사람이 첨부한 그림 · 파일 — 서버가 앱 
 사람 제어만 닿는다. 압축은 사람 op 하나(`chat_tile_compact` — 띄우지 않는다 · 턴 중에는 거절) · 맥락 사용량은 받기만 한다.
 되감기는 사람 op 하나(`chat_tile_rewind` — 미리 보기 뒤에만 실행 · 턴 중 · 권한 대기 중에는 거절 · 실행은 띄우지 않는다)이고 CLI 자신의 되감기만 쓴다.
 검토(Codex `review/start` — 같은 대화 안 · 사람이 대상을 고른다 · 앱은 git 을 부르지 않는다) · 목표(Codex `thread/goal/*` — `origin:"user"` 는 사람 op 에서만 ·
-한도는 고정 값 다섯 중 하나) · 속도 등급(턴 몸의 `serviceTierForTurn` — 사용자 config 에 쓰지 않는다 · 띄우지 않는다)도 사람 op 하나씩이다. MCP 상태는 이름 ·
+한도는 고정 값 다섯 중 하나) · 속도 등급(턴 몸의 `serviceTierForTurn` — 사용자 config 에 쓰지 않는다 · 띄우지 않는다) ·
+백그라운드 작업 멈추기(`chat_tile_stop_task` — Claude `stop_task` · Codex 는 백그라운드 터미널 `thread/backgroundTerminals/terminate` · 하위 에이전트 스레드의 `turn/interrupt` · 지금 목록에 있는 작업만 · 띄우지 않는다 · 서버가 스스로 부르지 않는다)도 사람 op 하나씩이다. MCP 상태는 이름 ·
 상태 · 인증 낱말 · 도구 수만 받는다(값 · URL · 머리글 · 명령 · 오류 글은 싣지 않는다). 어댑터가 스스로 짓는 줄은 악수(Codex `model/list` · `collaborationMode/list` ·
 `skills/list`) · CLI 가 물은 것에 대한 고정 답 · 사람이 MCP 상태 보기를 열 때의 읽기(Claude `mcp_status` · Codex `mcpServerStatus/list` 와 그 다음 쪽) ·
 사람이 연 모델 메뉴의 설정 읽기(Claude `get_settings` — 실효 모델 · 강도 낱말만 · 답의 나머지는 남기지 않는다)뿐이고 대화를 바꾸지 않는다.

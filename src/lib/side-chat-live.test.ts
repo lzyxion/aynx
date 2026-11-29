@@ -11,7 +11,10 @@ import {
   liveBusy,
   markSendFailed,
   parseCompactNotice,
+  parseTaskTurnDetail,
   pendingPermissions,
+  TASK_TURN_NOTICE,
+  taskTurnDetail,
   seedLive,
   setSentLink,
   type LiveEntry,
@@ -565,5 +568,35 @@ describe("foldLive — 채팅 타일 검토 · 목표 · 속도 · MCP 상태", 
     s = foldLive(s, { t: "turnEnded", turn: "B", outcome: "ok", message: null });
     s = foldLive(s, { t: "review", phase: "done", label: "new", text: null });
     expect(s.entries.filter((e) => e.kind === "notice").map((e) => (e.kind === "notice" ? e.code : ""))).toEqual(["reviewing", "reviewed"]);
+  });
+});
+
+describe("채팅 타일 자동 턴 표시 줄 — `taskTurn`", () => {
+  const ended = (s: LiveState) => foldLive(s, { t: "turnEnded", turn: null, outcome: "ok", message: null });
+  it("턴 시작 바로 뒤 · 말풍선 없이 · 그 턴의 답과 함께 걷힌다(알림처럼 남지 않는다)", () => {
+    let s = foldAll(emptyLive("ready"), [
+      { t: "turnStarted", turn: null },
+      { t: "taskTurn", tasks: [{ kind: "agent", status: "completed", description: "머리줄 칩: 고침" }] },
+      { t: "text", item: null, text: "끝났습니다" },
+    ]);
+    expect(s.entries.map((e) => e.kind)).toEqual(["notice", "text"]);
+    const n = s.entries[0];
+    expect(n.kind === "notice" && n.code).toBe(TASK_TURN_NOTICE);
+    expect(n.kind === "notice" ? parseTaskTurnDetail(n.detail) : null).toEqual({ status: "completed", kind: "agent", description: "머리줄 칩: 고침" });
+    s = clearEnded(ended(s));
+    expect(s.entries).toEqual([]);
+    expect(taskTurnDetail([])).toBeNull();
+    expect(parseTaskTurnDetail(null)).toBeNull();
+  });
+
+  it("작업 사건은 꼬리에 줄을 만들지 않는다 · 도구 줄은 호출 id 를 싣는다", () => {
+    const s = foldAll(emptyLive("ready"), [
+      { t: "turnStarted", turn: null },
+      { t: "toolStarted", item: "toolu_1", name: "Agent", summary: "Run checks" },
+      { t: "task", task: { id: "a1", item: "toolu_1", kind: "agent", background: true, status: "running", description: "Run checks", activity: null, tools: null, ms: null } },
+      { t: "backgroundTasks", tasks: [{ id: "a1", kind: "agent", description: "Run checks" }] },
+    ]);
+    expect(s.entries.map((e) => e.kind)).toEqual(["tool"]);
+    expect(entryItem(s.entries[0])?.tool?.id).toBe("toolu_1");
   });
 });

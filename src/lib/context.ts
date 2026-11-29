@@ -396,6 +396,8 @@ export interface TranscriptTool {
   error: boolean;
   /** `error` 보다 앞선다. 옛 답 · 꼬리에는 없다 */
   denied?: boolean;
+  /** 도구 호출 id — 채팅 타일이 그 줄에 작업 진행을 싣는 열쇠. 결과만 만난 줄 · 옛 답에는 없다 */
+  id?: string;
 }
 
 /**

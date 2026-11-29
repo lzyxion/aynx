@@ -107,6 +107,35 @@ fn claude_lines_normalise_and_skip_injected_meta_and_sidechain_lines() {
     assert!(p.cursor.is_none(), "파일 맨 앞까지 읽었다");
 }
 
+/// 채팅 타일 — 백그라운드 작업이 끝나 CLI 가 스스로 연 턴의 합성 알림 글은 사람 말풍선이 아니다(출처가 있어도 없어도) · 도구 줄은 호출 id 를 싣는다.
+#[test]
+fn claude_task_notification_turns_hide_and_tools_carry_ids() {
+    let sdk = |content: Value, extra: Value| {
+        let mut v = c_user(content, json!({"userType": "external", "entrypoint": "sdk-cli", "version": "2.1.332"}));
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let note = "<task-notification>
+<task-id>a1</task-id>
+<status>completed</status>
+</task-notification>";
+    let file = lines(&[
+        sdk(json!("go"), json!({"promptSource": "sdk"})),
+        c_tool("toolu_a1", "Agent", json!({"description": "Run checks", "prompt": "do it"})),
+        c_result("toolu_a1", json!("Async agent launched")),
+        sdk(json!(note), json!({})),
+        sdk(json!(note), json!({"origin": {"kind": "task-notification"}})),
+        c_asst(json!([{"type": "text", "text": "done"}])),
+    ]);
+    let p = page(&file, None, 40, claude_events);
+    assert_eq!(roles(&p), ["user", "tool", "assistant"]);
+    let t = p.items[1].tool.as_ref().unwrap();
+    assert_eq!((t.id.as_deref(), t.summary.as_str()), (Some("toolu_a1"), "Run checks"));
+    assert!(serde_json::to_string(&p.items[1]).unwrap().contains("\"id\":\"toolu_a1\""));
+}
+
 /// 사이드 채팅 v2 — stream-json 으로 보낸 대화(spike 3차 1a 의 실제 줄 모양: `origin` 없음 · `entrypoint:"sdk-cli"` ·
 /// `promptSource:"sdk"`). 사람이 보낸 글은 `<` · `Caveat:` 로 시작해도 보이고, `set_model` 이 남긴 `/model` 세 줄과 끊김 표식은 숨는다.
 #[test]

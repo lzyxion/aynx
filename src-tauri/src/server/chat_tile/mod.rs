@@ -4,8 +4,10 @@
 //! - 열쇠는 `ct-` 로 시작한다 — 사이드 채팅 · 프로듀서 표는 이 id 를 `[wrong-chat-kind]` 로 거절한다.
 //! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기(같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]).
 //!   `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
-//! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태 · 설정 읽기)에서만
-//!   짓는다. 서버가 권한 요청에 대신 답하는 길 · MCP → stdin 길은 없다(→ docs/invariants.md 전문 4).
+//! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태 · 설정 읽기 ·
+//!   백그라운드 작업 멈추기)에서만 짓는다. 서버가 권한 요청에 대신 답하는 길 · 작업을 스스로 멈추는 길 · MCP → stdin 길은 없다(→ docs/invariants.md 전문 4).
+//! - 작업(하위 에이전트 · 셸 — Claude `system/task_*` · Codex 하위 스레드 · unified exec 명령)은 받기만 한다 — 진행 · 백그라운드 목록에 서버가 처음 본 시각만 얹고(`startedAt`), 띄우거나 프로세스가 끝나면 목록을 비운다.
+//!   **백그라운드 에이전트가 살아 있으면 도는 턴과 같이 본다**(떼어 둔 항목의 TTL) — 셸만 남은 것은 아니다(끝나지 않는 개발 서버가 항목을 영영 붙들지 않게).
 //! - **목표는 사람이 정한다** — 서버는 스스로 목표를 정하거나 · 이어 하거나 · 멈추거나 · 지우지 않는다(Aynx 밖에서 선 목표도 사람 단추만). [중지]만 `active`
 //!   Codex 목표의 멈춤을 함께 보낸다(끊기만으로는 CLI 가 곧 다음 턴을 연다). 목표 글 · 지침 · 브랜치 · sha · MCP 이름은 로그에 남기지 않는다.
 //! - MCP 상태는 어댑터의 허용 목록 줄만 받아 두고, 스냅숏이 `aynx`(Aynx 세션 서버) · `picked`(Aynx 가 실은 외부 서버) 표를 얹는다.
@@ -29,7 +31,7 @@
 //! - 사이드 채팅 표에 있는 대화의 resume 은 `[conversation-in-side-chat]` — 장부가 아니라 두 표를 맞대 본다.
 //! - **첨부는 사본을 두지 않는다** — cwd 가 사용자 저장소라 앱 첨부 자리의 경로 줄만 글에 붙인다(서버가 그 자리 안의 실제 파일인지 다시 본다).
 //!
-//! **로그**: 채팅 id · 세대 · pid · 끝 코드 · 버린 줄 수 · 되감기 범위와 결과 낱말 · 검토 대상 종류 · 목표 낱말과 한도만. 글 · 모델 답 · 도구 출력 · 경로 · 토큰 ·
+//! **로그**: 채팅 id · 세대 · pid · 끝 코드 · 버린 줄 수 · 되감기 범위와 결과 낱말 · 검토 대상 종류 · 목표 낱말과 한도 · 작업 멈춤(작업 id 없이)만. 글 · 모델 답 · 도구 출력 · 경로 · 토큰 ·
 //! 기준점 · 목표 글 · 검토 지침 · MCP 줄 · CLI 오류 글은 남기지 않는다.
 
 mod launch;
@@ -52,8 +54,8 @@ use super::side_chat::{DETACH_TTL, FOLDER_MISSING, STALE_CHAT};
 use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
 use crate::side_chat::event::{
-    model_ok, review_target, rewind_scope, slash_name_ok, tier_ok, uuid_ok, word_ok, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase, SlashCommand, TileAnswer,
-    Tier, GOAL_BUDGETS, OBJECTIVE_CHARS,
+    model_ok, review_target, rewind_scope, slash_name_ok, task_id_ok, tier_ok, uuid_ok, word_ok, BgTask, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase,
+    SlashCommand, TaskView, TileAnswer, Tier, GOAL_BUDGETS, OBJECTIVE_CHARS,
 };
 use crate::side_chat::{store, Cli, Decision, Ev};
 
@@ -119,6 +121,7 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "chat_tile_set_tier"
             | "chat_tile_mcp_status"
             | "chat_tile_cli_settings"
+            | "chat_tile_stop_task"
             | "chat_tile_close"
             | "chat_tile_subscribe"
             | "chat_tile_unsubscribe"
@@ -210,7 +213,38 @@ pub(super) struct State {
     pub(super) first: Option<(String, Option<String>)>,
     /// 지금 세대가 이어 갈 대화 없이 떴다 — 이어 간 대화의 `CliDefault` 는 그 대화의 마지막 모델이라 배우지 않는다.
     first_learn: bool,
+    /// 이 프로세스가 알린 작업(최근 [`TASKS_KEEP`] 개 · 끝난 것은 합계까지) · 지금 백그라운드 목록 — 띄우면 비운다. 끝나면 목록과 도는 작업을 비운다.
+    tasks: Vec<TaskView>,
+    background: Vec<BgTask>,
     core: Core,
+}
+
+/// 스냅숏에 싣는 작업 수 — 넘으면 끝난 것부터 뺀다.
+const TASKS_KEEP: usize = 64;
+
+/// 처음 본 시각 — 같은 id 를 이미 알면 그 값(진행 · 목록이 다시 와도 시계가 돌아가지 않게).
+fn task_seen_at(st: &State, id: &str) -> Option<u64> {
+    st.tasks
+        .iter()
+        .find(|t| t.id == id)
+        .and_then(|t| t.started_at)
+        .or_else(|| st.background.iter().find(|t| t.id == id).and_then(|t| t.started_at))
+}
+
+/// 백그라운드 에이전트가 살아 있다 — 떼어 둔 항목의 TTL 이 도는 턴과 같이 본다. 셸만 남은 것은 아니다.
+fn bg_agents(st: &State) -> bool {
+    st.background.iter().any(|t| t.kind == "agent")
+}
+
+fn note_task(st: &mut State, task: &TaskView) {
+    match st.tasks.iter_mut().find(|t| t.id == task.id) {
+        Some(t) => *t = task.clone(),
+        None => st.tasks.push(task.clone()),
+    }
+    while st.tasks.len() > TASKS_KEEP {
+        let at = st.tasks.iter().position(|t| t.status != "running").unwrap_or(0);
+        st.tasks.remove(at);
+    }
 }
 
 #[derive(Clone)]
@@ -442,6 +476,15 @@ impl chat_proc::Host for ChatTile {
                 g.auto = false;
             }
         }
+        // 작업 시각은 서버 시계 하나 — 창마다 세는 걸린 시간이 같은 기준을 쓴다
+        if let Ev::Task { task } = ev {
+            task.started_at = task_seen_at(st, &task.id).or_else(|| Some(crate::agent_sessions::edit::now_ms().max(0) as u64));
+        }
+        if let Ev::BackgroundTasks { tasks } = ev {
+            for t in tasks.iter_mut() {
+                t.started_at = task_seen_at(st, &t.id).or_else(|| Some(crate::agent_sessions::edit::now_ms().max(0) as u64));
+            }
+        }
         if let Ev::UserAccepted { client_id, text, files } = ev {
             let at = match client_id.as_deref() {
                 Some(id) => st.sent.iter().position(|s| s.client_id == id),
@@ -527,10 +570,15 @@ impl chat_proc::Host for ChatTile {
                 rewind_ended(self, st, proc, ev);
             }
             Ev::Rewind { .. } => rewind_ended(self, st, proc, ev),
+            Ev::Task { task } => note_task(st, task),
+            Ev::BackgroundTasks { tasks } => st.background = tasks.clone(),
             Ev::Exited { .. } => {
                 st.rewinding = None;
                 st.rewind_ok = None;
                 st.cli_default = None;
+                // 작업은 그 프로세스와 함께 끝났다 — 끝난 합계만 남긴다
+                st.background.clear();
+                st.tasks.retain(|t| t.status != "running");
                 self.cv.notify_all();
             }
             _ => {}
@@ -625,6 +673,9 @@ fn spawn(chat: &Arc<ChatTile>, st: &mut State) -> Result<(), WireError> {
     // 새 프로세스는 아직 MCP 상태를 알리지 않았다
     st.mcp_asked = None;
     st.settings_asked = None;
+    // 새 프로세스는 목록을 알리지 않는다(다시 띄우면 빈 목록 — 실측)
+    st.tasks.clear();
+    st.background.clear();
     if let Some(m) = st.mcp_status.as_mut() {
         m.stale = true;
     }
@@ -811,6 +862,7 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
         "chat_tile_set_tier" => op_set_tier(body(b)?),
         "chat_tile_mcp_status" => op_mcp_status(body(b)?),
         "chat_tile_cli_settings" => op_cli_settings(body(b)?),
+        "chat_tile_stop_task" => op_stop_task(body(b)?),
         "chat_tile_close" => {
             let c: ChatBody = body(b)?;
             id_check(&c.chat)?;
@@ -862,6 +914,8 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         "cliModel": st.cli_model,
         "cliDefault": st.cli_default.as_ref().map(|(model, effort)| json!({ "model": model, "effort": effort })),
         "defaultKnown": st.first.is_some(),
+        "tasks": st.tasks,
+        "background": st.background,
     })
 }
 
@@ -1051,6 +1105,8 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             cli_default: None,
                             first: None,
                             first_learn: false,
+                            tasks: Vec::new(),
+                            background: Vec::new(),
                             core: Core::new(),
                         }),
                         cv: Condvar::new(),
@@ -1606,6 +1662,34 @@ fn op_cli_settings(b: EpochBody) -> Result<Value, WireError> {
     Ok(json!(true))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StopTaskBody {
+    chat: String,
+    epoch: u64,
+    task_id: String,
+}
+
+/// **사람이 누른 백그라운드 작업 [중지]** — 이 함수가 `encode_stop_task` 를 부르는 유일한 곳이다. 지금 목록에 있는 id 만 받는다 · 띄우지 않는다 ·
+/// 턴 중에도 받는다. 답은 "보냈다" 뿐 — CLI 는 없는 id 에도 성공으로 답하므로(Claude · Codex 의 `terminated:false`) 멈춤은 뒤따르는 작업 끝 · 목록 사건으로만 안다.
+fn op_stop_task(b: StopTaskBody) -> Result<Value, WireError> {
+    let gone = || fail("no-such-task", "that background task is not running");
+    if !task_id_ok(&b.task_id) {
+        return Err(gone());
+    }
+    let chat = find(&b.chat)?;
+    let mut st = lock(&chat.st);
+    check_epoch(&st, b.epoch)?;
+    if !st.background.iter().any(|t| t.id == b.task_id) {
+        return Err(gone());
+    }
+    let Some(a) = st.core.adapter() else { return Err(gone()) };
+    let step = a.encode_stop_task(&b.task_id).map_err(|w| fail(w, "the task was not stopped"))?;
+    log::line(format!("chat tile {} — stop task (process {})", chat.id, st.core.id()));
+    chat_proc::apply(&*chat, &mut st, step);
+    Ok(json!(true))
+}
+
 /// 같은 `(연결, 창)` 의 옛 구독은 갈음한다. 이미 끊긴 연결이면 덧붙이지 않고 스냅숏만.
 fn op_subscribe(b: SubBody, conn: u64) -> Result<Value, WireError> {
     let chat = find(&b.chat)?;
@@ -1737,6 +1821,18 @@ pub(crate) fn live_count() -> usize {
     lock(&TABLE).chats.len()
 }
 
+/// 자원 모니터의 뿌리 `(채팅 id, 산 CLI pid)` — 표 잠금은 사본만, 항목 잠금은 하나씩 손잡이 복사만(표 → 항목 순서). 끝난 프로세스는 뺀다.
+pub(crate) fn live_pids() -> Vec<(String, u32)> {
+    let chats: Vec<Arc<ChatTile>> = lock(&TABLE).chats.values().cloned().collect();
+    chats
+        .into_iter()
+        .filter_map(|c| {
+            let job = lock(&c.st).core.job()?;
+            job.running_pid().map(|pid| (c.id.clone(), pid))
+        })
+        .collect()
+}
+
 /// ms · 0 = [`DETACH_TTL`].
 static TTL_OVERRIDE_MS: AtomicU64 = AtomicU64::new(0);
 
@@ -1753,7 +1849,7 @@ pub(crate) fn set_detach_ttl_for_test(d: Option<Duration>) {
     wake_reaper();
 }
 
-/// 도는 턴은 끝까지 두지만, 사람이 없어 끝날 수 없는 권한 요청을 기다리는 턴은 TTL 에 닫는다.
+/// 도는 턴 · 살아 있는 백그라운드 에이전트는 끝까지 두지만, 사람이 없어 끝날 수 없는 권한 요청을 기다리는 항목은 TTL 에 닫는다.
 fn expire(now: Instant) -> (usize, Option<Instant>) {
     let ttl = ttl();
     let mut t = lock(&TABLE);
@@ -1765,7 +1861,7 @@ fn expire(now: Instant) -> (usize, Option<Instant>) {
         let due = at + ttl;
         if due > now {
             next = Some(next.map_or(due, |n| n.min(due)));
-        } else if st.core.status() == Status::Running && !st.core.has_pending() {
+        } else if (st.core.status() == Status::Running || bg_agents(&st)) && !st.core.has_pending() {
             let again = now + Duration::from_secs(1);
             next = Some(next.map_or(again, |n| n.min(again)));
         } else {

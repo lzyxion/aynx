@@ -39,16 +39,20 @@ import {
   cancelRewind,
   changeRewindScope,
   confirmRewind,
+  chatTileIdleAt,
   chatTileLiveOf,
   chatTileWorking,
   compactChatTile,
   decideChatTile,
   newChatInPlace,
   observeChatTile,
+  provideChatTileDraft,
   releaseChatTile,
   retuneChatTile,
   sendChatTile,
   setChatTilePermMode,
+  stopChatTileTask,
+  swapChatTileConversation,
   switchChatTileCli,
   takeChatTileDraft,
   type ChatTileTarget,
@@ -67,7 +71,7 @@ let seq = 0;
 let gone = false;
 let snapExtra: Partial<ChatTileSnapshot> = {};
 /** 다음 `chat_tile_cli_settings` · `chat_tile_set_model` 의 거절 글 — null = 성공 */
-let refuse: { settings: string | null; model: string | null } = { settings: null, model: null };
+let refuse: { settings: string | null; model: string | null; stop?: string | null } = { settings: null, model: null };
 
 function snap(chat: string): ChatTileSnapshot {
   return { chat, cli: "claude", model: "", effort: null, cwd: "C:/src/proj", epoch: 1, seq, status: "ready", conversationId: null, mcpServers: [], liveTurn: [], pending: [], ...snapExtra };
@@ -98,6 +102,9 @@ function server() {
         return true;
       case "chat_tile_set_model":
         if (refuse.model) throw new Error(refuse.model);
+        return true;
+      case "chat_tile_stop_task":
+        if (refuse.stop) throw new Error(refuse.stop);
         return true;
       case "chat_tile_unsubscribe":
       case "chat_tile_close":
@@ -437,7 +444,21 @@ describe("탭 점 · 알림 재료", () => {
     expect(noteChatTileEvent).not.toHaveBeenCalled();
     expect(chatTileStatusOf(tg.paneId)).toBe("permission");
     emit(subs[0], tg.chat, { t: "permission", requestId: "r1", kind: "command", title: "Bash", detail: "pwd", toolName: "Bash" });
-    expect(noteChatTileEvent).toHaveBeenLastCalledWith(tg.paneId, "claude", expect.objectContaining({ t: "permission", requestId: "r1" }), { pendingBefore: 1, pendingAfter: 2 });
+    expect(noteChatTileEvent).toHaveBeenLastCalledWith(tg.paneId, "claude", expect.objectContaining({ t: "permission", requestId: "r1" }), { pendingBefore: 1, pendingAfter: 2, bgAgents: 0, bgDone: null });
+  });
+
+  it("Codex — 마지막 백그라운드 에이전트가 끝나 빠지면 bgDone(턴이 서지 않는다)", async () => {
+    server();
+    const tg = target({ cli: "codex" });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    const a = { id: "s1", item: "call_1", kind: "agent", background: true, status: "running", description: "ping", activity: null, tools: null, ms: null } as const;
+    emit(subs[0], tg.chat, { t: "task", task: a });
+    emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [{ id: "s1", kind: "agent", description: "ping" }] });
+    expect(vi.mocked(noteChatTileEvent).mock.lastCall?.[3]).toMatchObject({ bgAgents: 1, bgDone: null });
+    emit(subs[0], tg.chat, { t: "task", task: { ...a, status: "completed", ms: 900 } });
+    emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [] });
+    expect(vi.mocked(noteChatTileEvent).mock.lastCall?.[3]).toMatchObject({ bgAgents: 0, bgDone: "stop" });
   });
 
   it("실행 점 · 걷기에서 dropChatTileStatus · 배너 걷기", async () => {
@@ -943,6 +964,44 @@ describe("`/` 메뉴 재료 · 맥락 사용량 · 압축", () => {
     expect(switchChatTileCli(tg, "claude", "남지 않음")).toBe(false);
     expect(pane.chat?.chatId).toBe(fresh);
     expect(switchChatTileCli(target(), "codex")).toBe(false);
+  });
+
+  it("swapChatTileConversation — 쉬는 잎만 · 받은 명세 그대로(옛 permMode · tier 없음) · 쓰던 글은 몸이 내놓은 것 · 턴 · 카드 · 백그라운드 에이전트 · 원격이면 false(셸만은 쉼)", async () => {
+    server();
+    const tg = target({ cli: "codex", cwd: "C:/src/new", conv: CONV, permMode: "plan", tier: "fast" });
+    snapExtra = { cli: "codex" };
+    const pane: PaneSpec = { id: tg.paneId, kind: "chat", chat: { chatId: tg.chat, cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "plan", tier: "fast" } };
+    state.panes.set(tg.paneId, pane);
+    const before = pane.chat;
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    const stop = provideChatTileDraft(tg.chat, () => "쓰던 글");
+    const next = { chatId: "ct-00000000-0000-4000-8000-0000000000ff", cli: "claude" as const, model: "", effort: "", cwd: "C:/src/other", conv: "2b4e28ba-2fa1-41d2-883f-000000000001" };
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: null });
+    expect([chatTileIdleAt(tg.paneId), swapChatTileConversation(tg.paneId, next)]).toEqual([false, false]);
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: null, outcome: "ok", message: null });
+    emit(subs[0], tg.chat, { t: "permission", requestId: "r1", kind: "command", title: "Bash", detail: "ls", toolName: "Bash" });
+    expect(chatTileIdleAt(tg.paneId)).toBe(false);
+    emit(subs[0], tg.chat, { t: "permissionResolved", requestId: "r1", decision: "deny", by: "human" });
+    emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [{ id: "a1", kind: "agent", description: "d", startedAt: 1 }] });
+    expect(chatTileIdleAt(tg.paneId)).toBe(false);
+    emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [{ id: "s1", kind: "shell", description: "dev", startedAt: 2 }] });
+    expect(chatTileIdleAt(tg.paneId)).toBe(true);
+    state.remote = true;
+    try {
+      expect(swapChatTileConversation(tg.paneId, next)).toBe(false);
+    } finally {
+      state.remote = false;
+    }
+    expect(pane.chat).toBe(before);
+    expect(swapChatTileConversation(tg.paneId, next)).toBe(true);
+    expect(state.panes.get(tg.paneId)).toBe(pane);
+    expect(pane.chat).toEqual(next);
+    expect(takeChatTileDraft(next.chatId)).toBe("쓰던 글");
+    // 서버 open 은 부르는 쪽이 먼저 했다 · 옛 항목 닫기는 잎이 한다
+    expect([calls("chat_tile_open").length, calls("chat_tile_close").length]).toEqual([0, 0]);
+    expect(swapChatTileConversation(target().paneId, next)).toBe(false);
+    stop();
   });
 });
 
@@ -1717,5 +1776,69 @@ describe("검토 · 목표 · 속도 · MCP 상태", () => {
     const fresh = state.panes.get(cur.paneId)!;
     expect(fresh.chat).toMatchObject({ cli: "codex", tier: "priority" });
     expect(fresh.chat?.chatId).not.toBe(cur.chat);
+  });
+});
+
+describe("작업 — 하위 에이전트 · 백그라운드 목록 · 자동 턴 · [중지]", () => {
+  const agent = { id: "a1", item: "toolu_1", kind: "agent" as const, background: true, status: "running" as const, description: "머리줄 칩", activity: null, tools: null, ms: null, startedAt: 1 };
+
+  it("사건 접기 — 작업 줄 · 목록 통째로 · 자동 턴 흔적 · 프로세스 끝은 비움", async () => {
+    server();
+    const tg = target();
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    emit(subs[0], tg.chat, { t: "task", task: agent });
+    emit(subs[0], tg.chat, { t: "task", task: { ...agent, activity: "Running cargo test", tools: 3 } });
+    emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [{ id: "a1", kind: "agent", description: "머리줄 칩", startedAt: 1 }, { id: "s1", kind: "shell", description: "dev", startedAt: 2 }] });
+    const l = chatTileLiveOf(tg.chat)!;
+    expect(l.tasks.a1).toMatchObject({ activity: "Running cargo test", tools: 3 });
+    expect(l.background.map((b) => b.id)).toEqual(["a1", "s1"]);
+    // 턴이 없어도 에이전트가 살아 있으면 탭 점 · 닫기 물음은 "작업 중" — 보내기는 막지 않는다
+    expect(chatTileBusy(tg.paneId)).toBe(true);
+    expect(chatTileStatusOf(tg.paneId)).toBe("running");
+    expect(chatTileWorking(l)).toBe(false);
+    emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [{ id: "s1", kind: "shell", description: "dev", startedAt: 2 }] });
+    expect(chatTileBusy(tg.paneId)).toBe(false);
+    expect(chatTileStatusOf(tg.paneId)).toBeNull();
+    // 알림 턴 — 표시 줄 흔적 · 말풍선 없음
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: null });
+    emit(subs[0], tg.chat, { t: "taskTurn", tasks: [{ kind: "agent", status: "completed", description: "머리줄 칩" }] });
+    const after = chatTileLiveOf(tg.chat)!;
+    expect(after.taskTurns).toEqual([expect.objectContaining({ task: { kind: "agent", status: "completed", description: "머리줄 칩" } })]);
+    expect(after.state.entries.some((e) => e.kind === "user")).toBe(false);
+    emit(subs[0], tg.chat, { t: "exited", code: 0, reason: "exit" });
+    expect(chatTileLiveOf(tg.chat)!.background).toEqual([]);
+    expect(chatTileLiveOf(tg.chat)!.tasks).toEqual({});
+  });
+
+  it("스냅숏의 작업 · 목록을 받는다(다시 붙는 창) · 옛 서버는 빈 것", async () => {
+    server();
+    snapExtra = { tasks: [agent], background: [{ id: "a1", kind: "agent", description: "머리줄 칩", startedAt: 1 }] };
+    const tg = target();
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(chatTileLiveOf(tg.chat)!.background).toHaveLength(1);
+    expect(chatTileLiveOf(tg.chat)!.tasks.a1.item).toBe("toolu_1");
+    expect(chatTileStatusOf(tg.paneId)).toBe("running");
+  });
+
+  it("[중지] — 목록의 줄만 · 한 번 · 누른 줄은 빠질 때까지 잠금 · 거절은 풀고 글", async () => {
+    server();
+    const tg = target();
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(await stopChatTileTask(tg.chat, "a1")).toBe(false);
+    emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [{ id: "a1", kind: "agent", description: "d", startedAt: 1 }, { id: "s1", kind: "shell", description: "dev", startedAt: 2 }] });
+    expect(await stopChatTileTask(tg.chat, "a1")).toBe(true);
+    expect(calls("chat_tile_stop_task")).toEqual([{ chat: tg.chat, epoch: 1, taskId: "a1" }]);
+    expect(Object.keys(chatTileLiveOf(tg.chat)!.stopping)).toEqual(["a1"]);
+    expect(await stopChatTileTask(tg.chat, "a1")).toBe(false);
+    expect(calls("chat_tile_stop_task")).toHaveLength(1);
+    emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [{ id: "s1", kind: "shell", description: "dev", startedAt: 2 }] });
+    expect(chatTileLiveOf(tg.chat)!.stopping).toEqual({});
+    refuse.stop = "[no-such-task] that background task is not running";
+    expect(await stopChatTileTask(tg.chat, "s1")).toBe(false);
+    expect(chatTileLiveOf(tg.chat)!.stopping).toEqual({});
+    expect(chatTileLiveOf(tg.chat)!.stopError).toContain("[no-such-task]");
   });
 });

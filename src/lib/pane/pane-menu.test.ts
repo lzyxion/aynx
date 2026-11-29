@@ -346,7 +346,7 @@ describe("menuItemsFor — 구분선", () => {
     expect(marks).toEqual(["convo", "server", "output", "ai-permission", "close"]);
   });
 
-  it("이 폴더의 지난 대화 — 터미널 타일에만 · 단축키 글자는 부르는 쪽이 넘긴 그대로", () => {
+  it("이 폴더의 지난 대화 — 터미널 · 채팅 타일에만 · 단축키 글자는 부르는 쪽이 넘긴 그대로", () => {
     for (const kind of ["localfs", "sftp", "start", "doc"] as const) {
       expect(itemOf(kind, "folder-conversations"), kind).toBeUndefined();
     }
@@ -358,6 +358,18 @@ describe("menuItemsFor — 구분선", () => {
     );
     // 사용자가 단축키를 풀었으면(빈 글자) 적지 않는다
     expect(itemOf("local", "folder-conversations", { ...off, folderConvoHint: "" })?.hint).toBeUndefined();
+  });
+
+  it("채팅 타일도 '대화 ▸ 이 폴더의 지난 대화' — 터미널 타일과 같은 이름 · 아이콘 · 단축키 글자 · 원격 창 · 폰에서도", () => {
+    const hint = { ...off, folderConvoHint: "Ctrl+Shift+Y" };
+    for (const ctx of [hint, { ...hint, remoteWindow: true }, { ...hint, solo: true, phone: { flip: null } }]) {
+      expect(flyoutOf("chat", "convo", ctx)).toEqual(["folder-conversations"]);
+      expect(itemOf("chat", "folder-conversations", ctx)).toEqual(itemOf("local", "folder-conversations", ctx));
+    }
+    // 사이드 채팅 · 오케스트레이션 이어 가기는 로컬 터미널 타일의 것 — 채팅 타일에는 오지 않는다
+    expect(flyoutOf("chat", "convo", { ...hint, sideChatFork: true, orchContinue: true })).toEqual(["folder-conversations"]);
+    const g = menuItemsFor("chat", hint, ko).find((r) => rowId(r) === "convo") as PaneMenuGroup;
+    expect([g.label, g.icon, g.separator]).toEqual(["대화", "conversations", true]);
   });
 
   it("사이드 채팅에서 이어 가기(사이드 채팅 v2 6단계) — 로컬 타일 · 부르는 쪽이 대화를 안다고 할 때만 · '대화 ▸' 의 지난 대화 바로 아래 · 두 메뉴 모두", () => {
@@ -400,7 +412,7 @@ describe("menuItemsFor — 구분선", () => {
       "continue-side-chat",
       "continue-orchestration",
     ]);
-    // 세션이 없는 타일에는 묶음째 없다
+    // 세션이 없는 타일(채팅 타일 말고)에는 묶음째 없다
     for (const kind of ["localfs", "sftp", "doc", "query"] as const) expect(actionsOf(kind, { ...hint, sideChatFork: true }), kind).not.toContain("convo");
     expect(menuItemsFor("local", off, en).filter(isGroup).find((x) => x.flyout === "convo")?.label).toBe("Conversations");
   });

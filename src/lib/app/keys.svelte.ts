@@ -188,6 +188,12 @@ export function anyModalOpen(): boolean {
   );
 }
 
+/** 아래 Escape 사슬이 받을 층이 떠 있다 — 타일이 제 Esc(채팅 타일의 정지 · 되감기)를 쓰기 전에 묻는다. 사슬에 줄을 더하면 여기도 */
+export function appEscapeLayerOpen(target: EventTarget | null): boolean {
+  if (anyModalOpen() || keygenVisible() || vaultUnlockVisible()) return true;
+  return !isEditableTarget(target) && (conversationViewOpen() || sessionSheetOpen() || coverViewOpen());
+}
+
 /** [`isEditableTarget`] 보다 좁다 — 검색 칸은 타일의 일부라 `Ctrl+D` 가 타일을 닫고, 이름 변경 칸은 키를 그 칸에 남긴다 */
 export function isInlineEditTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.closest("[data-inline-edit]") !== null;

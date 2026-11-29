@@ -5,8 +5,9 @@
 //! 고정 답(모르는 요청 거절 · 대화형 도구 거절) · 채팅 타일의 목록 읽기(Codex `skills/list` — 악수 끝 한 번) · 사람이 연 MCP 상태 읽기의 다음 쪽
 //! (Codex `mcpServerStatus/list`)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일은 더해 사람의 칩
 //! [`Adapter::encode_set_perm_mode`] · 늘 허용 · 질문 답 [`Adapter::encode_tile_answer`] · 압축 [`Adapter::encode_compact`] · 되감기 [`Adapter::encode_rewind`] ·
-//! 검토 [`Adapter::encode_review`] · 목표 [`Adapter::encode_goal`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`] · 모델 메뉴의 설정 읽기 [`Adapter::encode_cli_settings`] · 모델 되돌리기 [`Adapter::encode_model_default`]).
-//! 맥락 사용량 · MCP 상태 · 목표 상태는 CLI 가 알린 줄에서 받기만 한다.
+//! 검토 [`Adapter::encode_review`] · 목표 [`Adapter::encode_goal`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`] · 모델 메뉴의 설정 읽기 [`Adapter::encode_cli_settings`] · 모델 되돌리기 [`Adapter::encode_model_default`] ·
+//! 백그라운드 작업 멈추기 [`Adapter::encode_stop_task`]).
+//! 맥락 사용량 · MCP 상태 · 목표 상태 · 작업 진행 · 백그라운드 목록은 CLI 가 알린 줄에서 받기만 한다.
 //! 권한 결정은 사람의 그 자리 결정, 또는 사람이 그 채팅에 정한 모드 · 허용 목록([`perm`])에 따라 세션 서버가 대신 낸 **허용**이다.
 //! 사람이 그 글에 붙인 그림(첨부 자리 안의 파일만 · 서버가 본다)도 그 사람 글의 일부로 같은 줄에 든다.
 
@@ -23,6 +24,10 @@ pub(crate) mod perm;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_tasks;
+#[cfg(test)]
+mod tests_tasks_codex;
 
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use event::{Cli, Decision, Ev, Step, UserImage};
@@ -79,7 +84,7 @@ Web search (Aynx side chat):
 - Answer in the language the person writes in.";
 
 /// 두 어댑터의 같은 얼굴. 오류 값은 프런트가 받는 짧은 낱말(`not-ready` · `no-turn` · `bad-model` · `bad-effort` · `unknown-request` · `bad-mode` ·
-/// `bad-answer` · `no-session-allow` · `turn-running` · `bad-skill` · `unsupported` · `rewind-running` · `bad-anchor` · `bad-tier`)이다.
+/// `bad-answer` · `no-session-allow` · `turn-running` · `bad-skill` · `unsupported` · `rewind-running` · `bad-anchor` · `bad-tier` · `no-such-task`)이다.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) trait Adapter: Send {
     fn cli(&self) -> Cli;
@@ -136,6 +141,10 @@ pub(crate) trait Adapter: Send {
     }
     /// 채팅 타일만(Claude) — 사람이 연 모델 메뉴의 설정 읽기 한 번. 답은 `Ev::CliDefault`(실효 모델 · 강도 낱말)로 · 모르면 사건 없음.
     fn encode_cli_settings(&mut self) -> Result<Step, &'static str> {
+        Err("unsupported")
+    }
+    /// 채팅 타일만 — 사람이 누른 백그라운드 작업 [중지] 한 번. 어댑터가 아는 지금 목록 밖의 id 는 `Err("no-such-task")`.
+    fn encode_stop_task(&mut self, _task_id: &str) -> Result<Step, &'static str> {
         Err("unsupported")
     }
     fn close_pending(&mut self) -> Vec<Ev>;

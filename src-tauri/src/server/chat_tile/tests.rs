@@ -137,6 +137,7 @@ fn chat_tile_stdin_only_human() {
         (".encode_set_tier(", "fn op_set_tier("),
         (".encode_mcp_status(", "fn op_mcp_status("),
         (".encode_cli_settings(", "fn op_cli_settings("),
+        (".encode_stop_task(", "fn op_stop_task("),
     ] {
         assert_eq!(src.matches(enc).count(), 1, "{enc}");
         assert!(body_of(&src, f).contains(enc), "{f}");
@@ -161,7 +162,7 @@ fn chat_tile_stdin_only_human() {
     assert!(send.find(".encode_tile_skills(").unwrap() < send.find(".encode_user(").unwrap());
     assert!(body_of(&src, "fn op_compact(").contains(".encode_compact(instructions.as_deref())"));
     assert!(body_of(&src, "fn op_rewind(").contains(".encode_rewind(&b.anchor, scope, b.dry_run, last_seen.as_deref())"));
-    assert_eq!(src.matches("chat_proc::apply(").count(), 13, "사람의 op 열둘 + [중지] 의 목표 멈춤");
+    assert_eq!(src.matches("chat_proc::apply(").count(), 14, "사람의 op 열셋 + [중지] 의 목표 멈춤");
     for f in [
         "fn op_send(",
         "fn op_interrupt(",
@@ -175,6 +176,7 @@ fn chat_tile_stdin_only_human() {
         "fn op_goal(",
         "fn op_mcp_status(",
         "fn op_cli_settings(",
+        "fn op_stop_task(",
     ] {
         assert_eq!(body_of(&src, f).matches("chat_proc::apply(&*chat, &mut st, step)").count(), 1, "{f}");
     }
@@ -932,6 +934,10 @@ mod live {
         }
         // 장부 — 턴이 선 뒤 이 채팅 id 로 link
         assert!(linked(&chat), "대화 장부에 link");
+        // 자원 뿌리 — 산 CLI 의 pid 하나
+        let roots: Vec<(String, u32)> = super::super::live_pids().into_iter().filter(|(c, _)| *c == chat).collect();
+        assert_eq!(roots.len(), 1, "{roots:?}");
+        assert!(os::pid_alive(roots[0].1));
 
         // ── 옛 세대 ──
         assert!(a.err(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": 0, "text": "x", "clientId": "c9" })).await.contains("[stale-chat]"));
@@ -998,6 +1004,7 @@ mod live {
         assert!(crate::chat_token::authenticate(Some(&bearer)).is_none(), "닫으면 그 순간 토큰이 없다");
         let evs = a.until(&chat, |e| t(e) == "exited").await;
         assert_eq!(evs.last().unwrap()["ev"]["reason"], "closed");
+        assert!(!super::super::live_pids().iter().any(|(c, _)| *c == chat), "끝난 CLI 는 자원 뿌리에서 빠진다");
         assert!(!linked(&chat), "닫기가 장부를 놓는다");
         assert_eq!(a.ok(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await, false, "멱등");
         assert!(a.err(Grade::Write, "chat_tile_subscribe", json!({ "chat": chat, "window": "main" })).await.contains("[session-gone]"));
@@ -1803,6 +1810,215 @@ mod live {
         }
         assert_eq!(a.ok(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await, true);
         a.until(&chat, |e| t(e) == "exited").await;
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        super::super::set_fake_for_test(None);
+        super::super::set_enabled_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Claude 작업 — 백그라운드 목록 · 작업 줄의 스냅숏(서버 시각) · 턴 밖 권한 요청에 답하기 · 에이전트가 살아 있는 떼어 둔 항목은 TTL 에 닫지 않음 ·
+    /// [중지](`chat_tile_stop_task` — 목록 밖 id 거절 · `task_id` 칸) → 목록에서 빠짐 · CLI 가 연 알림 턴은 표시 줄 · 말풍선 짝 없음 ·
+    /// 프로세스가 끝나면 목록을 비움 · 셸만 남은 떼어 둔 항목은 TTL 에 닫힘 · 작업 지시 · 요약 · 출력 파일은 사건 · 스냅숏 · 로그에 없다.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn chat_tile_claude_background_tasks() {
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("claudebg");
+        let tile = root.join("tile");
+        std::fs::create_dir_all(&tile).unwrap();
+        let stdin_log = root.join("stdin.txt");
+        fake_tile(&root, "claude", vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned())]);
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        super::super::close_all();
+        let chat = new_id(720);
+        a.ok(Grade::Write, "chat_tile_open", open_body(&chat, &tile, json!("main"))).await;
+        let sub = json!({ "chat": chat, "window": "main" });
+        let gen = a.ok(Grade::Write, "chat_tile_subscribe", sub.clone()).await["subGen"].as_u64().unwrap();
+        let e1 = a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": 0, "text": "bg", "clientId": "c1" })).await["epoch"].as_u64().unwrap();
+        let mut evs = a.until(&chat, |e| t(e) == "turnEnded").await;
+        // 턴 밖 — 백그라운드 에이전트의 권한 요청
+        evs.extend(a.until(&chat, |e| t(e) == "permission").await);
+        let req = evs.last().unwrap()["ev"]["requestId"].as_str().unwrap().to_string();
+        let bg = evs.iter().rev().find(|e| t(&e["ev"]) == "backgroundTasks").unwrap();
+        let ids: Vec<&str> = bg["ev"]["tasks"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["a00000000000000a1", "b000000s1"]);
+        assert!(bg["ev"]["tasks"][0]["startedAt"].as_u64().is_some(), "서버 시각");
+        let task = evs.iter().find(|e| t(&e["ev"]) == "task").unwrap();
+        assert_eq!((&task["ev"]["task"]["item"], &task["ev"]["task"]["status"]), (&json!("toolu_bgA"), &json!("running")));
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["status"], "ready", "턴은 끝났다");
+        assert_eq!(snap["background"].as_array().unwrap().len(), 2);
+        assert_eq!(snap["pending"].as_array().unwrap().len(), 1, "턴 끝에도 거두지 않았다");
+        let started = snap["tasks"].as_array().unwrap().iter().find(|x| x["id"] == "a00000000000000a1").unwrap()["startedAt"].clone();
+        assert_eq!(started, bg["ev"]["tasks"][0]["startedAt"], "같은 작업은 같은 시각");
+        // 턴 밖이어도 사람이 답한다
+        assert_eq!(a.ok(Grade::Write, "chat_tile_decide", json!({ "chat": chat, "epoch": e1, "requestId": req, "decision": "allow" })).await, true);
+        let prog = a.until(&chat, |e| t(e) == "task" && e["task"]["activity"].is_string()).await;
+        let p = &prog.last().unwrap()["ev"]["task"];
+        assert_eq!((&p["activity"], &p["tools"], &p["startedAt"]), (&json!("Running tests"), &json!(1), &started));
+        evs.extend(prog);
+        // 떼어 둠 — 에이전트가 살아 있으면 쉬는 항목이어도 TTL 에 닫지 않는다
+        super::super::set_detach_ttl_for_test(Some(Duration::from_millis(200)));
+        a.ok(Grade::Write, "chat_tile_unsubscribe", json!({ "chat": chat, "window": "main", "subGen": gen })).await;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert!(super::listed(&chat), "백그라운드 에이전트는 도는 턴과 같다");
+        a.ok(Grade::Write, "chat_tile_subscribe", sub.clone()).await;
+        // [중지] — 목록 밖 id · 틀린 꼴은 보내지 않는다
+        let stop = |id: &str| json!({ "chat": chat, "epoch": e1, "taskId": id });
+        for bad in ["nope", "a b", ""] {
+            assert!(a.err(Grade::Write, "chat_tile_stop_task", stop(bad)).await.contains("[no-such-task]"), "{bad}");
+        }
+        assert!(a.err(Grade::Write, "chat_tile_stop_task", json!({ "chat": chat, "epoch": e1 + 99, "taskId": "a00000000000000a1" })).await.contains("[stale-chat]"));
+        assert_eq!(a.ok(Grade::Write, "chat_tile_stop_task", stop("a00000000000000a1")).await, true);
+        let stopped = a.until(&chat, |e| t(e) == "turnEnded").await;
+        let k = kinds(&stopped);
+        let i = k.iter().position(|x| x == "turnStarted").unwrap();
+        assert_eq!(k[i + 1], "taskTurn", "{k:?}");
+        assert!(!k.contains(&"userAccepted".to_string()), "알림 턴은 말풍선과 짝짓지 않는다");
+        let turn = stopped.iter().find(|e| t(&e["ev"]) == "taskTurn").unwrap();
+        assert_eq!(turn["ev"]["tasks"], json!([{ "kind": "agent", "status": "stopped", "description": "Run checks" }]));
+        let left = stopped.iter().rev().find(|e| t(&e["ev"]) == "backgroundTasks").unwrap();
+        assert_eq!(left["ev"]["tasks"].as_array().unwrap().len(), 1);
+        evs.extend(stopped);
+        let lines = stdin_lines(&stdin_log);
+        let sent: Vec<&Value> = lines.iter().filter(|v| v["request"]["subtype"] == "stop_task").collect();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["request"], json!({ "subtype": "stop_task", "task_id": "a00000000000000a1" }));
+        assert!(a.err(Grade::Write, "chat_tile_stop_task", stop("a00000000000000a1")).await.contains("[no-such-task]"), "목록에서 빠졌다");
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        no_secret(&chat, &evs, &snap);
+        for x in evs.iter().chain([&snap]) {
+            let s = x.to_string();
+            assert!(!s.contains("SECRET-BG") && !s.contains("output_file") && !s.contains("outputFile"), "{s}");
+        }
+        // 프로세스가 끝나면 목록 · 도는 작업을 비운다
+        a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "die", "clientId": "c2" })).await;
+        a.until(&chat, |e| t(e) == "exited").await;
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["background"], json!([]));
+        assert!(snap["tasks"].as_array().unwrap().iter().all(|x| x["status"] != "running"), "{snap}");
+        // 셸만 남은 떼어 둔 항목은 쉬는 항목이다 — TTL 에 닫힌다
+        a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": snap["epoch"], "text": "bgsh", "clientId": "c3" })).await;
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["background"][0]["kind"], "shell");
+        let gen = a.ok(Grade::Write, "chat_tile_subscribe", sub.clone()).await["subGen"].as_u64().unwrap();
+        a.ok(Grade::Write, "chat_tile_unsubscribe", json!({ "chat": chat, "window": "main", "subGen": gen })).await;
+        let closed = a.until(&chat, |e| t(e) == "exited").await;
+        assert_eq!(closed.last().unwrap()["ev"]["reason"], "closed");
+        assert!(!super::listed(&chat));
+        super::super::set_detach_ttl_for_test(None);
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        super::super::set_fake_for_test(None);
+        super::super::set_enabled_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Codex 작업 — 하위 스레드 줄은 본 대화 · 맥락 칩에 섞이지 않음 · 백그라운드 목록(에이전트 · 터미널) 스냅숏 · 턴 밖 하위 승인에 답하기 · 에이전트가 살아 있는
+    /// 떼어 둔 항목은 TTL 에 닫지 않음 · [중지] 에이전트 = 하위 `turn/interrupt` + 그 스레드 터미널 `terminate` · 셸 = `terminate` · 목록 밖 id 거절 ·
+    /// 프로세스가 끝나면 목록을 비움 · 하위 메시지 글 · 출력 델타는 사건 · 스냅숏 · 로그에 없다.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn chat_tile_codex_background_tasks() {
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("codexbg");
+        let tile = root.join("tile");
+        std::fs::create_dir_all(&tile).unwrap();
+        let stdin_log = root.join("stdin.txt");
+        fake_tile(&root, "codex", vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned())]);
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        super::super::close_all();
+        let chat = new_id(730);
+        let mut open = open_body(&chat, &tile, json!("main"));
+        open["cli"] = json!("codex");
+        a.ok(Grade::Write, "chat_tile_open", open).await;
+        let sub = json!({ "chat": chat, "window": "main" });
+        let gen = a.ok(Grade::Write, "chat_tile_subscribe", sub.clone()).await["subGen"].as_u64().unwrap();
+        let e1 = a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": 0, "text": "bg", "clientId": "c1" })).await["epoch"].as_u64().unwrap();
+        let mut evs = a.until(&chat, |e| t(e) == "permission").await;
+        let k = kinds(&evs);
+        assert_eq!(k.iter().filter(|x| *x == "turnStarted").count(), 1, "하위 턴은 본 턴이 아니다: {k:?}");
+        assert_eq!(k.iter().filter(|x| *x == "turnEnded").count(), 1);
+        assert!(!k.contains(&"contextUsage".to_string()), "하위 사용량은 맥락 칩에 닿지 않는다");
+        assert!(k.iter().position(|x| x == "backgroundTasks").unwrap() < k.iter().position(|x| x == "turnEnded").unwrap());
+        let tools: Vec<(&str, &str)> = evs.iter().filter(|e| t(&e["ev"]) == "toolStarted").map(|e| (e["ev"]["name"].as_str().unwrap(), e["ev"]["summary"].as_str().unwrap())).collect();
+        assert_eq!(tools, [("Agent", "checks"), ("command", "npm run dev")]);
+        let req = evs.last().unwrap()["ev"]["requestId"].as_str().unwrap().to_string();
+        assert_eq!(req, "900");
+        let bg = evs.iter().rev().find(|e| t(&e["ev"]) == "backgroundTasks").unwrap();
+        let rows: Vec<(&str, &str)> = bg["ev"]["tasks"].as_array().unwrap().iter().map(|x| (x["id"].as_str().unwrap(), x["kind"].as_str().unwrap())).collect();
+        assert_eq!(rows, [(super::FAKE_SUB, "agent"), ("exec-fake-main", "shell")]);
+        assert!(bg["ev"]["tasks"][0]["startedAt"].as_u64().is_some(), "서버 시각");
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["status"], "ready", "턴은 끝났다");
+        assert_eq!(snap["background"].as_array().unwrap().len(), 2);
+        assert_eq!(snap["pending"].as_array().unwrap().len(), 1, "턴 끝에도 거두지 않았다");
+        let shell = snap["tasks"].as_array().unwrap().iter().find(|x| x["id"] == "exec-fake-main").unwrap().clone();
+        assert_eq!((&shell["item"], &shell["kind"], &shell["description"]), (&json!("exec-fake-main"), &json!("shell"), &json!("npm run dev")));
+        // 턴 밖이어도 사람이 답한다 — 같은 id 로
+        assert_eq!(a.ok(Grade::Write, "chat_tile_decide", json!({ "chat": chat, "epoch": e1, "requestId": req, "decision": "allow" })).await, true);
+        let prog = a.until(&chat, |e| t(e) == "task" && e["task"]["activity"] == "cargo test").await;
+        assert_eq!(prog.last().unwrap()["ev"]["task"]["tools"], 1);
+        evs.extend(prog);
+        let answered: Vec<Value> = stdin_lines(&stdin_log).into_iter().filter(|v| v["id"] == 900).collect();
+        assert_eq!(answered, [json!({ "jsonrpc": "2.0", "id": 900, "result": { "decision": "accept" } })]);
+        // 떼어 둠 — 에이전트가 살아 있으면 쉬는 항목이어도 TTL 에 닫지 않는다
+        super::super::set_detach_ttl_for_test(Some(Duration::from_millis(200)));
+        a.ok(Grade::Write, "chat_tile_unsubscribe", json!({ "chat": chat, "window": "main", "subGen": gen })).await;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert!(super::listed(&chat), "백그라운드 에이전트는 도는 턴과 같다");
+        a.ok(Grade::Write, "chat_tile_subscribe", sub.clone()).await;
+        super::super::set_detach_ttl_for_test(None);
+        // [중지] — 목록 밖 id · 틀린 꼴 · 옛 세대는 보내지 않는다
+        let stop = |id: &str| json!({ "chat": chat, "epoch": e1, "taskId": id });
+        for bad in ["exec-fake-sub", "nope", "a b", ""] {
+            assert!(a.err(Grade::Write, "chat_tile_stop_task", stop(bad)).await.contains("[no-such-task]"), "{bad}");
+        }
+        assert!(a.err(Grade::Write, "chat_tile_stop_task", json!({ "chat": chat, "epoch": e1 + 99, "taskId": super::FAKE_SUB })).await.contains("[stale-chat]"));
+        let before = stdin_lines(&stdin_log).len();
+        assert_eq!(a.ok(Grade::Write, "chat_tile_stop_task", stop(super::FAKE_SUB)).await, true);
+        let stopped = a.until(&chat, |e| t(e) == "backgroundTasks").await;
+        let agent = stopped.iter().rev().find(|e| t(&e["ev"]) == "task" && e["ev"]["task"]["id"] == super::FAKE_SUB).unwrap();
+        assert_eq!(agent["ev"]["task"]["status"], "stopped");
+        let left: Vec<&str> = stopped.last().unwrap()["ev"]["tasks"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
+        assert_eq!(left, ["exec-fake-main"]);
+        assert!(!kinds(&stopped).contains(&"turnStarted".to_string()), "Codex 는 스스로 턴을 열지 않는다");
+        evs.extend(stopped);
+        let sent: Vec<Value> = stdin_lines(&stdin_log).into_iter().skip(before).collect();
+        assert_eq!(sent.iter().map(|v| (v["method"].as_str().unwrap_or(""), v["params"].clone())).collect::<Vec<_>>(), [
+            ("turn/interrupt", json!({ "threadId": super::FAKE_SUB, "turnId": super::FAKE_SUB_TURN })),
+            ("thread/backgroundTerminals/terminate", json!({ "threadId": super::FAKE_SUB, "processId": "502" })),
+        ]);
+        // 셸 멈추기 — 본 스레드의 터미널
+        let before = stdin_lines(&stdin_log).len();
+        assert_eq!(a.ok(Grade::Write, "chat_tile_stop_task", stop("exec-fake-main")).await, true);
+        let gone = a.until(&chat, |e| t(e) == "backgroundTasks").await;
+        assert_eq!(gone.last().unwrap()["ev"]["tasks"], json!([]));
+        assert!(gone.iter().any(|e| t(&e["ev"]) == "task" && e["ev"]["task"]["status"] == "stopped"));
+        evs.extend(gone);
+        let sent: Vec<Value> = stdin_lines(&stdin_log).into_iter().skip(before).collect();
+        assert_eq!(sent.iter().map(|v| (v["method"].as_str().unwrap_or(""), v["params"].clone())).collect::<Vec<_>>(), [
+            ("thread/backgroundTerminals/terminate", json!({ "threadId": super::FAKE_THREAD, "processId": "501" })),
+        ]);
+        assert!(a.err(Grade::Write, "chat_tile_stop_task", stop("exec-fake-main")).await.contains("[no-such-task]"), "목록에서 빠졌다");
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["background"], json!([]));
+        no_secret(&chat, &evs, &snap);
+        // 프로세스가 끝나면 목록 · 도는 작업을 비운다
+        let e2 = a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "bg", "clientId": "c2" })).await["epoch"].as_u64().unwrap();
+        a.until(&chat, |e| t(e) == "permission").await;
+        assert_eq!(a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await["background"].as_array().unwrap().len(), 2);
+        a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": e2, "text": "die", "clientId": "c3" })).await;
+        a.until(&chat, |e| t(e) == "exited").await;
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["background"], json!([]));
+        assert!(snap["tasks"].as_array().unwrap().iter().all(|x| x["status"] != "running"), "{snap}");
         assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
         let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
         super::super::set_fake_for_test(None);
@@ -2838,6 +3054,8 @@ fn chat_tile_claude_env_has_checkpointing() {
     super::set_enabled_for_test(Some(true));
     let name = super::launch::CLAUDE_CHECKPOINT_ENV;
     assert_eq!(name, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING");
+    // 이 시험을 돌리는 환경(예: Claude Code 안)에 같은 변수가 이미 있을 수 있다 — Codex 는 바깥 값을 그대로 물려받을 뿐 더하지 않는다
+    let outer = std::env::var(name).ok();
     for (cli, want) in [("claude", true), ("codex", false)] {
         let id = new_id(if want { 420 } else { 421 });
         open_cli(&id, cli, &cwd, Value::Null).unwrap();
@@ -2845,10 +3063,11 @@ fn chat_tile_claude_env_has_checkpointing() {
         let st = super::lock(&chat.st);
         let proc = super::super::chat_proc::ProcId::next();
         let l = super::launch::prepare(&chat.id, &st, proc).unwrap();
-        let got: Vec<&(String, String)> = l.env.iter().filter(|(k, _)| k == name).collect();
-        assert_eq!(got.len(), usize::from(want), "{cli}");
+        let got: Vec<&str> = l.env.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect();
         if want {
-            assert_eq!(got[0].1, "1");
+            assert_eq!(got, ["1"], "{cli}");
+        } else {
+            assert_eq!(got, outer.as_deref().into_iter().collect::<Vec<_>>(), "{cli} 는 싣지 않는다");
         }
         drop(l);
         drop(st);
@@ -2925,7 +3144,7 @@ fn fake_log(line: &str) {
     }
 }
 
-/// 가짜 Codex — 글 `hold` 는 끊기를 기다리는 턴 · `die` 는 끝 코드 3 · 그 밖은 곧 끝나는 턴. 검토는 실측 꼴(답 A · `turn/started` B · 끝 A) ·
+/// 가짜 Codex — 글 `hold` 는 끊기를 기다리는 턴 · `die` 는 끝 코드 3 · `bg` 는 하위 에이전트 · 백그라운드 터미널을 남기는 턴([`fake_codex_bg`]) · 그 밖은 곧 끝나는 턴. 검토는 실측 꼴(답 A · `turn/started` B · 끝 A) ·
 /// 목표를 active 로 놓으면 사람 글 없는 턴이 곧 서서 끊기를 기다린다 · MCP 읽기는 1.2초 뒤에 답한다. `thread/resume` 뒤에는 시작 알림이 없다.
 fn fake_codex() -> i32 {
     use std::io::BufRead;
@@ -2933,11 +3152,19 @@ fn fake_codex() -> i32 {
     let aynx = crate::instance::mcp_name(crate::instance::DEV);
     let (mut n, mut held, mut objective, mut budget) = (0u32, None::<String>, String::new(), Value::Null);
     let mut cur = ("gpt-x".to_string(), "low".to_string());
+    let mut gone: Vec<&str> = Vec::new();
     let turn_end = |t: &str, status: &str| fake_out(&json!({ "method": "turn/completed", "params": { "threadId": th, "turn": { "id": t, "status": status, "error": null } } }));
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         fake_log(&line);
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        // 하위 스레드의 승인에 사람이 답했다 — 그 하위가 명령을 띄운다
+        if v["id"] == 900 && v.get("result").is_some() {
+            fake_out(&json!({ "method": "item/started", "params": { "threadId": FAKE_SUB, "turnId": FAKE_SUB_TURN, "item": { "type": "commandExecution", "id": "exec-fake-sub",
+                "command": "cargo test", "commandActions": [{ "type": "unknown", "command": "cargo test" }], "processId": "502", "source": "unifiedExecStartup", "status": "inProgress" } } }));
+            fake_out(&json!({ "method": "item/commandExecution/outputDelta", "params": { "threadId": FAKE_SUB, "turnId": FAKE_SUB_TURN, "itemId": "exec-fake-sub", "delta": "SECRET-S7-out" } }));
+            continue;
+        }
         let ok = |r: Value| fake_out(&json!({ "id": v["id"], "result": r }));
         let p = &v["params"];
         match v["method"].as_str().unwrap_or("") {
@@ -2972,16 +3199,36 @@ fn fake_codex() -> i32 {
                 match p["input"][0]["text"].as_str() {
                     Some("hold") => held = Some(t),
                     Some("die") => return 3,
+                    Some("bg") => fake_codex_bg(&t),
                     _ => {
                         fake_out(&json!({ "method": "item/completed", "params": { "item": { "type": "agentMessage", "id": format!("a{n}"), "text": "ok" } } }));
                         turn_end(&t, "completed");
                     }
                 }
             }
+            // 실측 — 하위 스레드의 끊기는 그 하위 턴만 끝낸다(본 스레드에 활동 표지 없음)
+            "turn/interrupt" if p["threadId"] == FAKE_SUB => {
+                ok(json!({}));
+                fake_out(&json!({ "method": "turn/completed", "params": { "threadId": FAKE_SUB, "turn": { "id": FAKE_SUB_TURN, "rootTurnId": "u1", "status": "interrupted", "durationMs": 4200 } } }));
+            }
             "turn/interrupt" => {
                 ok(json!({}));
                 if let Some(t) = held.take() {
                     turn_end(&t, "interrupted");
+                }
+            }
+            // 실측 — 살아 있는 것은 `terminated:true` 뒤 그 명령의 끝(failed −1 · 옛 턴 id) · 없는 것은 `terminated:false`
+            "thread/backgroundTerminals/terminate" => {
+                let pid = p["processId"].as_str().unwrap_or("");
+                let hit = [(FAKE_SUB, "502", "exec-fake-sub", FAKE_SUB_TURN), (th, "501", "exec-fake-main", "u1")]
+                    .into_iter()
+                    .find(|(thread, id, ..)| p["threadId"] == *thread && pid == *id && !gone.contains(id));
+                ok(json!({ "terminated": hit.is_some() }));
+                if let Some((thread, id, item, turn)) = hit {
+                    gone.push(id);
+                    fake_out(&json!({ "method": "item/completed", "params": { "threadId": thread, "turnId": turn, "item": { "type": "commandExecution", "id": item,
+                        "command": "x", "processId": id, "source": "unifiedExecStartup", "status": "failed", "exitCode": -1, "durationMs": 900,
+                        "aggregatedOutput": if thread == FAKE_SUB { "SECRET-S7-out" } else { "dev server up" } } } }));
                 }
             }
             "review/start" => {
@@ -3030,6 +3277,55 @@ fn fake_codex() -> i32 {
     0
 }
 
+/// 가짜 Codex 의 하위 에이전트 스레드 · 그 턴.
+const FAKE_SUB: &str = "01a00000-0000-7000-8000-0000000000f9";
+const FAKE_SUB_TURN: &str = "01a00000-0000-7000-8000-0000000000fa";
+
+/// 실측(spike12) 순서 — 본 턴이 하위 에이전트를 띄우고(기다리지 않음) · unified exec 명령을 띄운 채 끝난다. 하위 스레드의 말 · 출력 · 사용량이 섞여 오고,
+/// 턴 뒤 하위 스레드가 승인을 묻는다(`id` 900).
+fn fake_codex_bg(t: &str) {
+    let th = FAKE_THREAD;
+    let item = |ev: &str, thread: &str, turn: &str, it: Value| fake_out(&json!({ "method": format!("item/{ev}"), "params": { "threadId": thread, "turnId": turn, "item": it } }));
+    let spawn = json!({ "type": "subAgentActivity", "id": "call_fakespawn1", "kind": "started", "agentThreadId": FAKE_SUB, "agentPath": "/root/checks", "model": "gpt-x" });
+    item("started", th, t, spawn.clone());
+    fake_out(&json!({ "method": "thread/status/changed", "params": { "threadId": FAKE_SUB, "status": { "type": "idle" } } }));
+    item("completed", th, t, spawn);
+    fake_out(&json!({ "method": "turn/started", "params": { "threadId": FAKE_SUB, "turn": { "id": FAKE_SUB_TURN, "rootTurnId": t, "status": "inProgress" } } }));
+    item("started", FAKE_SUB, FAKE_SUB_TURN, json!({ "type": "agentMessage", "id": "msg-sub", "text": "" }));
+    fake_out(&json!({ "method": "item/agentMessage/delta", "params": { "threadId": FAKE_SUB, "turnId": FAKE_SUB_TURN, "itemId": "msg-sub", "delta": "SECRET-S7-sub" } }));
+    item("completed", FAKE_SUB, FAKE_SUB_TURN, json!({ "type": "agentMessage", "id": "msg-sub", "text": "SECRET-S7-sub" }));
+    fake_out(&json!({ "method": "thread/tokenUsage/updated", "params": { "threadId": FAKE_SUB, "turnId": FAKE_SUB_TURN,
+        "tokenUsage": { "last": { "totalTokens": 99999, "reasoningOutputTokens": 0 }, "modelContextWindow": 1000 } } }));
+    item("started", th, t, json!({ "type": "commandExecution", "id": "exec-fake-main", "command": "npm run dev", "commandActions": [{ "type": "unknown", "command": "npm run dev" }],
+        "processId": "501", "source": "unifiedExecStartup", "status": "inProgress" }));
+    fake_out(&json!({ "method": "item/commandExecution/outputDelta", "params": { "threadId": th, "turnId": t, "itemId": "exec-fake-main", "delta": "dev server up" } }));
+    item("completed", th, t, json!({ "type": "agentMessage", "id": "msg-main", "text": "started" }));
+    fake_out(&json!({ "method": "turn/completed", "params": { "threadId": th, "turn": { "id": t, "status": "completed", "error": null } } }));
+    fake_out(&json!({ "method": "item/commandExecution/requestApproval", "id": 900, "params": { "threadId": FAKE_SUB, "turnId": FAKE_SUB_TURN, "itemId": "exec-fake-sub",
+        "command": "cargo test", "cwd": "C:/src/proj", "startedAtMs": 1, "environmentId": null } }));
+}
+
+/// 가짜 Claude 의 백그라운드 작업 — (작업 id, 종류, 설명, run id).
+type FakeTask = (&'static str, &'static str, &'static str, &'static str);
+const BG_AGENT: FakeTask = ("a00000000000000a1", "local_agent", "Run checks", "run-a");
+const BG_SHELL: FakeTask = ("b000000s1", "local_bash", "Dev server", "run-s");
+
+fn fake_bg_list(bg: &[FakeTask]) {
+    let tasks: Vec<Value> = bg.iter().map(|(id, ty, d, run)| json!({ "task_id": id, "run_id": run, "task_type": ty, "description": d })).collect();
+    fake_out(&json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks }));
+}
+
+/// 실측 순서 — 도구 호출 → 목록 → 작업 시작 → 도구 결과(곧 끝난다).
+fn fake_bg_start(bg: &[FakeTask], t: FakeTask, tool: &str, name: &str) {
+    let (id, ty, d, run) = t;
+    fake_out(&json!({ "type": "assistant", "message": { "model": "claude-haiku-5-5", "role": "assistant",
+        "content": [{ "type": "tool_use", "id": tool, "name": name, "input": { "description": d, "run_in_background": true } }] }, "parent_tool_use_id": null }));
+    fake_bg_list(bg.iter().take_while(|x| x.0 != id).chain([&t]).copied().collect::<Vec<_>>().as_slice());
+    fake_out(&json!({ "type": "system", "subtype": "task_started", "task_id": id, "run_id": run, "tool_use_id": tool, "description": d, "task_type": ty,
+        "is_backgrounded": true, "prompt": "SECRET-BG-prompt" }));
+    fake_out(&json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool, "content": "launched" }] }, "parent_tool_use_id": null }));
+}
+
 /// 가짜 Claude — 초기화 답 · 사람 글마다 MCP 칸이 든 `system/init` 과 한 턴 · `mcp_status` 답은 실측 꼴(`config` 에 머리글 · 명령 · 인자 · URL 값) ·
 /// `get_settings` 답은 0.8초 뒤 실측 꼴(`effective` · `sources` 에 환경 · 훅 값).
 fn fake_claude() -> i32 {
@@ -3039,6 +3335,7 @@ fn fake_claude() -> i32 {
     let aynx = crate::instance::mcp_name(crate::instance::DEV);
     let mcp = mcp.replace("\"aynx-sessions\"", &format!("\"{aynx}\""));
     let settings = include_str!("../../side_chat/fixtures/claude-2.1.332-settings.jsonl").lines().next().unwrap_or("").replace("SECRET-", "SECRET-S7-");
+    let mut bg: Vec<FakeTask> = Vec::new();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         fake_log(&line);
@@ -3052,11 +3349,58 @@ fn fake_claude() -> i32 {
                 fake_out(&serde_json::from_str(&settings.replace("\"RID\"", &format!("\"{id}\""))).unwrap());
             }
             (Some("user"), _) => {
+                let text = v["message"]["content"].as_str().unwrap_or("");
+                if text == "die" {
+                    return 3;
+                }
                 fake_out(&json!({ "type": "system", "subtype": "init", "session_id": "11111111-2222-4333-8444-0000000000f2", "model": "claude-haiku-5-5",
                     "permissionMode": "default", "tools": ["mcp__blender__a"],
                     "mcp_servers": [{ "name": "blender", "status": "pending", "source": "user" }, { "name": aynx, "status": "connected", "source": "dynamic" }] }));
+                match text {
+                    "bg" => {
+                        bg = vec![BG_AGENT, BG_SHELL];
+                        fake_bg_start(&bg, BG_AGENT, "toolu_bgA", "Agent");
+                        fake_bg_start(&bg, BG_SHELL, "toolu_bgB", "Bash");
+                    }
+                    "bgsh" => {
+                        bg = vec![BG_SHELL];
+                        fake_bg_start(&bg, BG_SHELL, "toolu_bgC", "Bash");
+                    }
+                    _ => {}
+                }
                 fake_out(&json!({ "type": "assistant", "message": { "model": "claude-haiku-5-5", "role": "assistant", "content": [{ "type": "text", "text": "ok" }] }, "parent_tool_use_id": null }));
                 fake_out(&json!({ "type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "result": "ok" }));
+                if text == "bg" {
+                    // 턴 밖 — 백그라운드 에이전트의 권한 요청(실측 꼴: `agent_id` · parent 칸 없음)
+                    fake_out(&json!({ "type": "control_request", "request_id": "p-bg", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "display_name": "Bash",
+                        "input": { "command": "npm test", "description": "Run tests" }, "description": "Run tests", "permission_suggestions": [],
+                        "tool_use_id": "toolu_sub1", "agent_id": BG_AGENT.0 } }));
+                }
+            }
+            (Some("control_response"), _) if v["response"]["request_id"] == "p-bg" => {
+                fake_out(&json!({ "type": "assistant", "message": { "role": "assistant", "content": [{ "type": "text", "text": "SECRET-BG-sub" }] }, "parent_tool_use_id": "toolu_bgA" }));
+                fake_out(&json!({ "type": "system", "subtype": "task_progress", "task_id": BG_AGENT.0, "run_id": "run-a", "tool_use_id": "toolu_bgA",
+                    "description": "Running tests", "last_tool_name": "Bash", "usage": { "total_tokens": 9, "tool_uses": 1, "duration_ms": 1500 } }));
+            }
+            (Some("control_request"), Some("stop_task")) => {
+                let tid = v["request"]["task_id"].as_str().unwrap_or("");
+                if let Some(at) = bg.iter().position(|b| b.0 == tid) {
+                    let (task, _, _, run) = bg.remove(at);
+                    fake_out(&json!({ "type": "system", "subtype": "task_updated", "task_id": task, "run_id": run, "patch": { "status": "killed", "end_time": 1 } }));
+                    fake_out(&json!({ "type": "system", "subtype": "task_notification", "task_id": task, "run_id": run, "tool_use_id": "toolu_x", "status": "stopped",
+                        "summary": "SECRET-BG-summary", "output_file": "C:/SECRET-BG-out/task.output" }));
+                    fake_bg_list(&bg);
+                    fake_out(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": {} } }));
+                    if task == BG_AGENT.0 {
+                        fake_out(&json!({ "type": "system", "subtype": "init", "session_id": "11111111-2222-4333-8444-0000000000f2", "model": "claude-haiku-5-5", "permissionMode": "default" }));
+                        fake_out(&json!({ "type": "assistant", "message": { "model": "claude-haiku-5-5", "role": "assistant", "content": [{ "type": "text", "text": "stopped" }] }, "parent_tool_use_id": null }));
+                        fake_out(&json!({ "type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "result": "stopped",
+                            "origin": { "kind": "task-notification", "producer": "session-task", "runId": run } }));
+                    }
+                } else {
+                    // 실측 — 없는 id 에도 성공으로 답한다
+                    fake_out(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": {} } }));
+                }
             }
             _ => {}
         }

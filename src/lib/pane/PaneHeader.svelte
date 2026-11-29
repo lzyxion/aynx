@@ -28,7 +28,8 @@
   import type { TmuxCardView } from "$lib/pane/tmux-sessions.svelte.js";
   import type { ForwardsCardView } from "$lib/pane/forward-menu.svelte.js";
   import type { ChipMoreItem } from "$lib/pane/chip-more-menu.svelte.js";
-  import { chipFolder } from "$lib/pane-chips";
+  import { chatTileFolder, chipFolder } from "$lib/pane-chips";
+  import { localHomeDir } from "$lib/app/local-home.svelte.js";
   import { localReportedFolder, reportedCwd } from "$lib/app/pane-cwd.svelte.js";
   import { queryLiveOf } from "$lib/app/query-live.svelte.js";
   import { findDbConn } from "$lib/app/db-conns.svelte.js";
@@ -131,6 +132,14 @@
     if (path?.view === "new") return t("orch.library.newAlbum");
     return displayName(pane);
   });
+
+  /**
+   * 타일이 맡긴 이름(채팅 타일의 대화 제목) — 채팅 타일에는 사람이 붙이는 타일 이름이 없어 이것이 타일 이름보다 먼저다.
+   * 서면 타일 이름은 읽는 글(`.sr-info`)과 말풍선으로만 남는다 — 제목만 읽히면 어느 CLI 인지 모른다.
+   */
+  const lentName = $derived(tools?.name?.()?.trim() || null);
+  /** 맡긴 이름의 몫(em) — 칩은 이름이 이만큼 남을 때까지 접히지 않고, 이름은 상한까지만 는다 */
+  const LENT_NAME_MIN_EM = 8;
 
   const head = $derived.by(() => {
     const label = host ? hostLabel(host) : "";
@@ -290,7 +299,10 @@
   });
 
   /** 카드가 없는 타일에서 타일 코드를 확인하는 길이 이 말풍선이다 — 잘리지 않아도 늘 단다 */
-  const baseNameTip = $derived(pane.kind === "local" || pane.kind === "query" || nameTitle !== null ? null : `${shownName} · ${code}`);
+  const baseNameTip = $derived.by(() => {
+    if (pane.kind === "local" || pane.kind === "query" || nameTitle !== null) return null;
+    return lentName === null ? `${shownName} · ${code}` : `${lentName}\n${shownName} · ${code}`;
+  });
   const nameTip = $derived.by(() => {
     const extra = tools?.nameTip?.() ?? null;
     if (extra === null) return baseNameTip;
@@ -300,15 +312,18 @@
 
   // ── 기준 폴더 ──────
   const terminal = $derived(pane.kind === "local" || pane.kind === "ssh");
-  const folder = $derived(
-    !terminal
-      ? null
-      : chipFolder({
-          reported: pane.kind === "local" ? localReportedFolder(pane) : reportedCwd(pane.id),
-          start: pane.cwd,
-          tmux: pane.kind === "ssh" && !!pane.tmux,
-        }),
-  );
+  const folder = $derived.by(() => {
+    if (pane.kind === "chat") {
+      const cwd = pane.chat?.cwd ?? "";
+      return chatTileFolder(cwd, cwd.trim() ? null : localHomeDir());
+    }
+    if (!terminal) return null;
+    return chipFolder({
+      reported: pane.kind === "local" ? localReportedFolder(pane) : reportedCwd(pane.id),
+      start: pane.cwd,
+      tmux: pane.kind === "ssh" && !!pane.tmux,
+    });
+  });
   const localCard = $derived.by(() => {
     const ai = pane.kind === "local" ? paneAi(pane) : null;
     return localInfoCard(
@@ -347,10 +362,10 @@
   class="pane-head"
   class:active
   class:term={pane.kind === "local" || pane.kind === "ssh"}
+  class:chat={pane.kind === "chat"}
   class:talk={flip === "convo"}
-  class:has-tools={tools !== null}
+  class:has-tools={tools?.bar !== undefined}
   class:keep-tools={tools?.keepBar === true}
-  class:whole-name={tools?.wholeName === true}
   bind:this={headEl}
   data-pane-head={pane.id}
   draggable="true"
@@ -378,11 +393,16 @@
     <span
       class="pane-name"
       data-fit-name
+      data-fit-name-min={lentName === null ? null : LENT_NAME_MIN_EM}
       class:preview={docPreview}
+      class:lent={lentName !== null}
       bind:this={nameEl}
       title={nameTip}
       aria-describedby={infoDesc === null ? null : infoDescId}
-      data-session-info={infoDesc === null ? null : pane.id}>{shownName}</span
+      data-session-info={infoDesc === null ? null : pane.id}
+      >{lentName ?? shownName}{#if lentName !== null}<span
+          class="sr-info"> · {shownName}</span
+        >{/if}</span
     >
     {#if unsaved}
       <span class="unsaved" title={t("pane.header.doc.unsaved")} aria-label={t("pane.header.doc.unsaved")}>●</span>
@@ -417,7 +437,7 @@
     {@render tools.tail()}
   {/if}
   </div>
-  {#if tools}
+  {#if tools?.bar}
     <div class="pane-tools" data-pane-tools={pane.id}>{@render tools.bar(true)}</div>
   {/if}
   {#if infoDesc !== null}
@@ -553,6 +573,16 @@
     color: var(--head-fg);
   }
 
+  /* 채팅 타일 — 면은 앱 것이지만 칩은 터미널 타일처럼 한 색(같은 AI 타일이 모양만 다르다) */
+  .pane-head.chat {
+    --head-dim: var(--fg-3);
+    --chip-folder: var(--fg-1);
+    --chip-branch: var(--fg-1);
+    --chip-resource: var(--fg-1);
+    --chip-tint: 12%;
+    --chip-tint-hover: 18%;
+  }
+
   /*
    * `--flip-ink`(0 터미널 · 1 대화)는 `pane/flip-motion.ts` 가 수로 등록한다 — 뒤집는 동안은 그쪽 계단 키프레임이 정한다.
    * 판 색은 타일 상자의 `--flip-ink` 가 같은 계단으로 바꾼다(`theme.css` 의 `.tile-frame.flips`).
@@ -621,10 +651,6 @@
   /* 모자란 폭은 이름이 먼저 먹는다 — 도구줄 끝의 [저장] 이 먼저 잘리지 않게 */
   .pane-head.keep-tools .pane-ident {
     flex-shrink: 10000;
-  }
-
-  .pane-head.has-tools.whole-name .pane-ident {
-    max-width: none;
   }
 
   .pane-head.keep-tools .pane-tools {
@@ -732,6 +758,11 @@
     line-height: 1;
     color: var(--accent);
     cursor: default;
+  }
+
+  /* 맡긴 이름(대화 제목)의 상한 — 한글 20자쯤. 하한(`data-fit-name-min`)은 칩 접기가 지킨다 */
+  .pane-name.lent {
+    max-width: 20em;
   }
 
   /* 기울어진 끝 글자가 말줄임 칸에 잘리지 않게 오른쪽 여유 */

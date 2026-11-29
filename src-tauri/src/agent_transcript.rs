@@ -129,7 +129,8 @@ fn claude_human_text(text: &str, origin: Option<&str>, sdk: bool) -> bool {
     match origin {
         Some("human") => !t.starts_with("[Request interrupted"),
         Some(_) => false,
-        None if sdk => !(t.starts_with("[Request interrupted") || local_command_marker(t)),
+        // 백그라운드 작업이 끝나 CLI 가 스스로 연 턴의 합성 알림 글 — 사람 말이 아니다
+        None if sdk => !(t.starts_with("[Request interrupted") || local_command_marker(t) || t.starts_with("<task-notification>")),
         None => {
             !(t.starts_with('<')
                 || t.starts_with("[Request interrupted")
@@ -901,6 +902,9 @@ pub struct ToolCall {
     pub error: bool,
     /// 화면의 "거절됨" — `error` 보다 앞선다.
     pub denied: bool,
+    /// 도구 호출 id — 채팅 타일이 그 줄에 작업 진행을 싣는 열쇠. 결과만 만난 줄 · 옛 답에는 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 /// `role` — `user` · `assistant` · `tool` · `interrupted`(끊긴 턴 — 글 없음). **`Debug` 없음**.
@@ -1350,6 +1354,7 @@ fn assemble(lines: Vec<LineOut>) -> Vec<TranscriptItem> {
                             waits.insert(id.clone(), cell);
                         }
                     }
+                    let call_id = (!id.is_empty()).then(|| id.clone());
                     if !id.is_empty() {
                         calls.insert(id, items.len());
                     }
@@ -1370,6 +1375,7 @@ fn assemble(lines: Vec<LineOut>) -> Vec<TranscriptItem> {
                             output_truncated: false,
                             error: false,
                             denied: false,
+                            id: call_id,
                         }),
                         at,
                         link: None,
@@ -1418,6 +1424,7 @@ fn assemble(lines: Vec<LineOut>) -> Vec<TranscriptItem> {
                                 output_truncated,
                                 error,
                                 denied,
+                                id: None,
                             }),
                             at,
                             link: None,

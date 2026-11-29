@@ -7,6 +7,8 @@ import {
   readyWorktrees,
 } from "$lib/app/agent-sessions.svelte.js";
 import { viewConversation } from "$lib/app/conversation-viewer.svelte.js";
+import { chatTileIdleAt, swapChatTileConversation } from "$lib/app/chat-tile-live.svelte.js";
+import { isRemote } from "$lib/ipc";
 import {
   ensureRemoteConversations,
   loadRemoteConversations,
@@ -15,11 +17,14 @@ import {
 import { isRemoteConversation, sshScopeFolder } from "$lib/remote-conversations";
 import { forgetFocusOrigin, rememberFocusOrigin, returnFocus } from "$lib/app/focus-return.svelte.js";
 import { reportedCwd } from "$lib/app/pane-cwd.svelte.js";
+import { localHomeDir } from "$lib/app/local-home.svelte.js";
+import { chatTileFolder } from "$lib/pane-chips";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { activeTab, paneOf, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import type { AgentConversation } from "$lib/agent-sessions";
 import {
   folderLists,
+  pickerPlace,
   resolveFolderContext,
   scopeChips,
   type FolderContext,
@@ -52,7 +57,11 @@ function paneFolder(pane: PaneSpec): string | null {
     return pane.cwd?.trim() || null;
   }
   if (pane.kind === "start" && pane.startProject && !pane.startProject.host) return pane.startProject.folder;
-  if (pane.kind === "chat") return pane.chat?.cwd?.trim() || null;
+  // `""` = 홈 — 머리줄 폴더 칩과 같은 판정(탭 폴백 `resolveFolderContext` 은 등록된 프로젝트 안 폴더만 보니 홈이 끼어들지 않는다)
+  if (pane.kind === "chat") {
+    const cwd = pane.chat?.cwd ?? "";
+    return chatTileFolder(cwd, cwd.trim() ? null : localHomeDir());
+  }
   return null;
 }
 
@@ -158,15 +167,50 @@ export function openFromPicker(s: AgentConversation, mode: "resume" | "fork" | "
   const at = anchor;
   open = false;
   forgetFocusOrigin(FOCUS_KEY);
-  const how = inNewTab ? "tab" : "beside";
-  if (mode === "chat") void openConversationInChat(s, at ?? undefined, how);
-  else if (isRemoteConversation(s)) void openRemoteConversation(s, mode, at ?? undefined, how);
-  else void openConversation(s, mode, at ?? undefined, how, into);
+  openPicked(s, mode, at, inNewTab, into);
+}
+
+/** 목록 바닥 줄의 Enter 이름 — 지금 누르면 그 자리에 서는가 */
+export function pickerResumesInPlace(): boolean {
+  return placeOf("resume", anchor, inNewTab, false) === "inPlace";
+}
+
+/**
+ * 자리는 누른 때에 정한다(`pickerPlace`) — 쉬는 채팅 타일에서 고른 재개는 그 자리(채팅 = 대화 갈아 끼우기 · 터미널 = 타일 바꾸기), 아니면 옆 · 폰은 새 탭.
+ * 기록 보기 시트도 목록에서 왔으면 이 길을 탄다(`ConversationView.open`).
+ */
+function placeOf(mode: "resume" | "fork" | "chat", at: { tabId: string; paneId: string } | null, newTab: boolean, remoteConv: boolean) {
+  const tab = at ? (residentWindowTabs().find((x) => x.id === at.tabId) ?? null) : null;
+  const pane = tab && at ? findPane(tab.root, at.paneId) : null;
+  const anchorChat = pane?.kind === "chat";
+  return pickerPlace({ mode, newTab, remoteWindow: isRemote, remoteConv, anchorChat, idle: anchorChat && at !== null && chatTileIdleAt(at.paneId) });
+}
+
+function openPicked(
+  s: AgentConversation,
+  mode: "resume" | "fork" | "chat",
+  at: { tabId: string; paneId: string } | null,
+  newTab: boolean,
+  into?: string,
+): void {
+  if (mode === "chat" && isRemoteConversation(s)) return;
+  const place = placeOf(mode, at, newTab, isRemoteConversation(s));
+  const where = at ?? undefined;
+  if (place === "inPlace" && at) {
+    if (mode === "chat") void openConversationInChat(s, at, "beside", swapChatTileConversation);
+    else void openConversation(s, "resume", at, "replace", undefined, () => chatTileIdleAt(at.paneId));
+    return;
+  }
+  const how = place === "tab" ? "tab" : "beside";
+  if (mode === "chat") void openConversationInChat(s, where, how);
+  else if (isRemoteConversation(s)) void openRemoteConversation(s, mode, where, how);
+  else void openConversation(s, mode, where, how, into);
 }
 
 export function viewFromPicker(s: AgentConversation): void {
   const at = anchor;
+  const newTab = inNewTab;
   closeFolderConversations();
-  const how = inNewTab ? "tab" : "beside";
-  void tick().then(() => viewConversation(s, at ?? undefined, how));
+  const how = newTab ? "tab" : "beside";
+  void tick().then(() => viewConversation(s, at ?? undefined, how, (c, mode) => openPicked(c, mode, at, newTab)));
 }

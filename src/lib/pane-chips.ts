@@ -52,6 +52,14 @@ export function chipFolder(o: { reported: string | null | undefined; start: stri
   return s ? s : null;
 }
 
+/** 채팅 타일은 명세의 타일 폴더 그대로(바뀌지 않는다) · `""` = 홈 — 홈을 아직 모르면 모름 */
+export function chatTileFolder(cwd: string | null | undefined, home: string | null | undefined): string | null {
+  const c = cwd?.trim();
+  if (c) return c;
+  const h = home?.trim();
+  return h ? h : null;
+}
+
 export function folderUnknownTipKey(o: { tmux: boolean }): "pane.header.folder.unknown.tmux" | "pane.header.folder.unknown.shell" {
   return o.tmux ? "pane.header.folder.unknown.tmux" : "pane.header.folder.unknown.shell";
 }

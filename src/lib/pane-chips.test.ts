@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { branchChipText, chipFolder, folderNameOf, folderUnknownTipKey, gitHeadKey, parseGitHead, shouldReadHead } from "./pane-chips";
+import { branchChipText, chatTileFolder, chipFolder, folderNameOf, folderUnknownTipKey, gitHeadKey, parseGitHead, shouldReadHead } from "./pane-chips";
 import { pane as en } from "./i18n/en/pane";
 import { pane as ko } from "./i18n/ko/pane";
 
@@ -32,6 +32,15 @@ describe("chipFolder — 기준 폴더", () => {
   });
   it("tmux 타일은 모른다 — 시작 폴더가 있어도", () => {
     expect(chipFolder({ reported: null, start: "~/api", tmux: true })).toBeNull();
+  });
+});
+
+describe("chatTileFolder — 채팅 타일의 기준 폴더", () => {
+  it("명세의 폴더 → 빈 값이면 홈 → 홈도 모르면 모름", () => {
+    expect(chatTileFolder("C:/src/proj", "C:\Users\me")).toBe("C:/src/proj");
+    expect(chatTileFolder("", "C:\Users\me")).toBe("C:\Users\me");
+    expect(chatTileFolder(" ", null)).toBeNull();
+    expect(chatTileFolder(undefined, " ")).toBeNull();
   });
 });
 

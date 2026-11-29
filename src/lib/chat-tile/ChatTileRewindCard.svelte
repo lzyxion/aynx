@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * 되감기 확인 카드 — 대화 끝(입력 칸 위)의 꼬리 카드 자리. 되감기는 사람이 [실행]을 눌러야만 시작한다.
-   * [실행]은 고른 범위의 미리 보기가 `can:true` 로 온 뒤에만 서고 첫 포커스는 [취소]다(Enter 가 곧바로 되감지 않게).
+   * [실행]은 고른 범위의 미리 보기가 `can:true` 로 온 뒤에만 선다 — 묻는 동안 포커스는 카드 자신, 서면 [실행]으로 옮겨 Enter 로 확정한다(미리 보기 전의 Enter 는 되감지 않는다).
    * 범위를 바꾸면 미리 보기를 다시 묻는다(`onscope`) — 실행은 미리 본 범위에만 된다.
    */
   import { onMount, tick } from "svelte";
@@ -41,10 +41,27 @@
   let cardEl = $state<HTMLElement | null>(null);
   let actionsEl = $state<HTMLElement | null>(null);
   let cancelEl = $state<HTMLButtonElement | null>(null);
+  let confirmEl = $state<HTMLButtonElement | null>(null);
 
+  // 묻는 동안은 카드 자신이 쥔다 — 고르기 목록의 Enter 를 곧바로 한 번 더 눌러도 [취소]가 눌리지 않게(Esc 는 카드가 받는다)
   onMount(() => {
-    void tick().then(() => cancelEl?.focus({ preventScroll: true }));
+    void tick().then(() => (ask.phase === "loading" ? cardEl : cancelEl)?.focus({ preventScroll: true }));
   });
+
+  // 미리 보기가 오면 [실행](없으면 [취소])으로 — 카드 · [취소]에 그대로 있을 때만(사람이 옮긴 포커스는 두고)
+  $effect(() => {
+    if (ask.phase !== "ready") return;
+    const go = confirmEl ?? cancelEl;
+    void tick().then(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body || a === cardEl || (a === cancelEl && go === confirmEl)) go?.focus({ preventScroll: true });
+    });
+  });
+
+  /** 누르고 있는 Enter 의 되풀이가 미리 보기 뒤 [실행]을 누르지 않게 */
+  function onConfirmKey(ev: KeyboardEvent): void {
+    if (ev.repeat && (ev.key === "Enter" || ev.key === " ")) ev.preventDefault();
+  }
 
   // 미리 보기가 오면 카드가 자란다 — 단추 줄이 다시 보이게
   $effect(() => {
@@ -135,6 +152,7 @@
   class="card"
   class:touch
   role="group"
+  tabindex="-1"
   aria-labelledby={headId}
   aria-busy={ask.phase !== "ready"}
   data-chat-tile-rewind-card={ask.phase}
@@ -194,7 +212,15 @@
       >
     {/if}
     {#if canConfirm}
-      <button type="button" class="btn btn-sm danger" data-chat-tile-rewind-confirm disabled={applying || busy} onclick={onconfirm}>
+      <button
+        bind:this={confirmEl}
+        type="button"
+        class="btn btn-sm danger"
+        data-chat-tile-rewind-confirm
+        disabled={applying || busy}
+        onkeydown={onConfirmKey}
+        onclick={onconfirm}
+      >
         {#if applying}<span class="spin" aria-hidden="true"><UiIcon name="sync" size={13} /></span>{/if}{t(rewindConfirmKey(ask.scope))}
       </button>
     {/if}
@@ -216,6 +242,10 @@
     overflow: hidden;
     box-sizing: border-box;
     max-height: var(--perm-room, none);
+  }
+
+  .card:focus {
+    outline: none;
   }
 
   .main {

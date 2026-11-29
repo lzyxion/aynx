@@ -135,7 +135,8 @@
     }
     confirming = false;
     closeConversationView(false);
-    if (isRemoteConversation(s)) void openRemoteConversation(s, "resume", v.at, v.how);
+    if (v.open) v.open(s, "resume");
+    else if (isRemoteConversation(s)) void openRemoteConversation(s, "resume", v.at, v.how);
     else void openConversation(s, "resume", v.at, v.how);
   }
 
@@ -152,7 +153,8 @@
     if (!s || !v || chatState !== "ok") return;
     confirming = false;
     closeConversationView(false);
-    void openConversationInChat(s, v.at, v.how);
+    if (v.open) v.open(s, "chat");
+    else void openConversationInChat(s, v.at, v.how);
   }
 
   function fork(): void {
@@ -161,7 +163,8 @@
     if (!s || !v || !s.cwdExists) return;
     confirming = false;
     closeConversationView(false);
-    if (isRemoteConversation(s)) void openRemoteConversation(s, "fork", v.at, v.how);
+    if (v.open) v.open(s, "fork");
+    else if (isRemoteConversation(s)) void openRemoteConversation(s, "fork", v.at, v.how);
     else void openConversation(s, "fork", v.at, v.how);
   }
 
@@ -285,9 +288,11 @@
           {#if link}
             <button
               type="button"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-secondary btn-sm ico"
               data-act="goto"
-              onclick={gotoTile}>{t("board.convo.goto")}</button
+              aria-label={t("board.convo.goto")}
+              title={t("board.convo.goto")}
+              onclick={gotoTile}><UiIcon name="arrow-right" size={14} /></button
             >
           {:else}
             <button
@@ -299,21 +304,24 @@
               onclick={fork}>{t("board.convo.fork")}</button
             >
             {#if chatState !== "hidden"}
+              <!-- 지난 대화 줄(`ConvoRowActions`)과 같은 아이콘 단추 — 이 시트에는 Enter 가 없어 이름에 키를 붙이지 않는다 -->
               <button
                 type="button"
-                class="btn btn-secondary btn-sm"
+                class="btn btn-secondary btn-sm ico"
                 data-act="resume"
-                title={conv.cwdExists ? undefined : t("board.convo.missing.title")}
+                aria-label={t("board.convo.openTerminal")}
+                title={conv.cwdExists ? t("board.convo.openTerminal") : t("board.convo.missing.title")}
                 disabled={!conv.cwdExists}
-                onclick={resume}>{t("board.convo.openTerminal")}</button
+                onclick={resume}><UiIcon name="terminal" size={14} /></button
               >
               <button
                 type="button"
-                class="btn btn-secondary btn-sm"
+                class="btn btn-secondary btn-sm ico"
                 data-act="resume-chat"
-                title={chatBlocked ?? undefined}
+                aria-label={t("board.convo.openChat")}
+                title={chatBlocked ?? t("board.convo.openChat")}
                 disabled={chatBlocked !== null}
-                onclick={openChat}>{t("board.convo.openChat")}</button
+                onclick={openChat}><UiIcon name="chat" size={14} /></button
               >
             {:else}
               <button
@@ -429,6 +437,12 @@
     flex: 0 0 auto;
     width: 24px;
     padding: 0;
+  }
+
+  .ico {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
   }
 
   .meta {

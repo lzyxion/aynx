@@ -12,6 +12,8 @@ export interface ConversationView {
   at?: { tabId: string; paneId: string };
   /** 없으면 `replace` */
   how?: "replace" | "beside" | "tab";
+  /** 있으면 시트의 [터미널] [채팅] [새 대화로 계속] 이 이 길로 연다 — 지난 대화 목록에서 왔을 때 목록과 같은 자리 규칙 */
+  open?: (conv: AgentConversation, mode: "resume" | "fork" | "chat") => void;
   /** 오케스트레이션 작업자의 고정 대화 — 쪽을 그 Attempt 의 고정 파일에서만 받고 재개 · 새 대화로 계속은 내지 않는다(작업자는 Run 이 부린다) */
   worker?: { runId: string; attemptId: string };
 }
@@ -32,9 +34,10 @@ export function viewConversation(
   conv: AgentConversation,
   at?: { tabId: string; paneId: string },
   how: "replace" | "beside" | "tab" = "replace",
+  open?: ConversationView["open"],
 ): void {
   rememberReturn();
-  viewing = { conv, at, how };
+  viewing = { conv, at, how, ...(open ? { open } : {}) };
 }
 
 function rememberReturn(): void {

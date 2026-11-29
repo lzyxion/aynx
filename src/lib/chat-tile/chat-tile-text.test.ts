@@ -12,6 +12,7 @@ import {
   chatPermView,
   chatTileErrorText,
   chatTileNoticeText,
+  taskTurnText,
   mcpArgsText,
   rewindActionKey,
   rewindCardLines,
@@ -570,5 +571,18 @@ describe("검토 · 목표 · 속도 · MCP 상태 문구", () => {
     expect(mine(koPane).length).toBeGreaterThan(60);
     expect(mine(koPane)).toEqual(mine(enPane));
     for (const k of mine(koPane)) expect(koPane[k as keyof typeof koPane]).not.toContain("패널");
+  });
+});
+
+describe("작업 문구", () => {
+  it("자동 턴 표시 줄 — 끝 · 멈춤 · 실패 · 모름", () => {
+    expect(taskTurnText({ kind: "agent", status: "completed", description: "채팅 타일 머리줄 칩" })).toBe("백그라운드 작업 완료 · 에이전트 · 채팅 타일 머리줄 칩");
+    expect(taskTurnText({ kind: "shell", status: "stopped", description: "dev" })).toBe("백그라운드 작업 멈춤 · 셸 · dev");
+    expect(taskTurnText({ kind: "other", status: "failed", description: "x" })).toBe("백그라운드 작업 실패 · 작업 · x");
+    expect(taskTurnText(null)).toBe("백그라운드 작업 알림으로 이어 가는 답");
+    expect(chatTileNoticeText("task-turn", "completed:agent:a:b")).toBe("백그라운드 작업 완료 · 에이전트 · a:b");
+    expect(chatTileNoticeText("task-turn", null)).toBe("백그라운드 작업 알림으로 이어 가는 답");
+    expect(chatTileNoticeText("stop-task-failed", "nope")).toContain("nope");
+    expect(chatTileErrorText(new Error("[no-such-task] that background task is not running"))).toBe("이미 끝났거나 목록에 없는 작업입니다");
   });
 });

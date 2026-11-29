@@ -209,6 +209,29 @@ export function canForkHere(s: Pick<AgentConversation, "cwd">, base: string | nu
   return base !== null && s.cwd !== "" && pathKey(s.cwd) !== pathKey(base);
 }
 
+// ── 고른 대화가 서는 자리 ──
+
+export type PickerPlace = "tab" | "beside" | "inPlace";
+
+export interface PickerPlaceInput {
+  mode: "resume" | "fork" | "chat";
+  /** 폰 — 새 탭 */
+  newTab: boolean;
+  /** 원격 창은 명세를 쓰지 않는다 — 갈아 끼우기도 자리 바꾸기도 없다 */
+  remoteWindow: boolean;
+  remoteConv: boolean;
+  anchorChat: boolean;
+  /** 그 채팅 타일이 쉬는 중(`app/chat-tile-live` 의 `chatTileIdleAt`) */
+  idle: boolean;
+}
+
+/** 쉬는 채팅 타일에서 고른 재개(터미널 · 채팅)만 그 자리 — 바쁘면 도는 일을 죽이지 않게 옆에 */
+export function pickerPlace(o: PickerPlaceInput): PickerPlace {
+  if (o.newTab) return "tab";
+  if (o.mode === "fork" || o.remoteWindow || o.remoteConv || !o.anchorChat || !o.idle) return "beside";
+  return "inPlace";
+}
+
 export type RowState = "ok" | "open" | "missing" | "elsewhere";
 
 export function resumeOutcome(state: RowState, confirmed: boolean): "focus" | "none" | "confirm" | "resume" {

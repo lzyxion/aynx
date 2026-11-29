@@ -42,6 +42,7 @@
     pictureKey,
     userPictures,
     type LiveRow,
+    type ToolTaskView,
   } from "$lib/transcript";
   import { sentMatches } from "$lib/pane/ai-flip-keys";
 
@@ -79,6 +80,7 @@
     cardItem,
     itemCard,
     userAction,
+    toolTask,
   }: {
     /** 바뀌면(열림 포함) 처음부터 · `null` 이면 아무것도 읽지 않는다 */
     convKey: string | null;
@@ -145,6 +147,8 @@
     itemCard?: Snippet<[TranscriptItem, boolean]>;
     /** 받은 쪽 사람 줄의 복사 단추 곁에 그린다(꼬리 · 보내는 중 줄에는 없다) — 없으면 아무것도 그리지 않는다 */
     userAction?: Snippet<[TranscriptItem]>;
+    /** 채팅 타일만 — 그 도구 호출이 띄운 작업의 진행(도는 표시 · 지금 하는 일 · 합계 · 멈춤/실패 표지). 없거나 `null` 이면 보통 줄 */
+    toolTask?: (tool: NonNullable<TranscriptItem["tool"]>) => ToolTaskView | null;
   } = $props();
 
   /** 보내는 중 말풍선이 있으면 그 앞 턴은 끝난 것이다 */
@@ -668,24 +672,31 @@
   {:else if item.tool}
     {@const h = toolHeadline(item.tool)}
     {@const flag = toolFlag(item.tool)}
+    {@const task = toolTask?.(item.tool) ?? null}
     <li class="item tool" class:err={flag === "error"} class:denied={flag === "denied"} data-item="tool">
       <button
         type="button"
         class="tline"
         aria-expanded={expanded}
         data-tool={h.name ?? ""}
+        data-tool-task={task ? (task.running ? "running" : (task.flag?.tone ?? "done")) : undefined}
         onclick={ontoggle}
       >
-        {#if spinning}
+        {#if spinning || task?.running}
           <span class="spin" data-tool-running aria-hidden="true"></span>
+        {:else if task?.done}
+          <span class="tdone" aria-hidden="true"><UiIcon name="check" size={12} /></span>
         {/if}
         <span class="chev" aria-hidden="true"
           ><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span
         >
         <span class="tname">{toolLabel(h.name)}</span>
         {#if h.summary}<span class="tsum">— {h.summary}</span>{/if}
-        {#if flag === "denied"}<span class="tflag denied" data-tool-denied>{t("board.viewer.tool.denied")}</span>
+        {#if task?.activity}<span class="tact" data-tool-task-activity>· {task.activity}</span>{/if}
+        {#if task?.flag}<span class="tflag" class:denied={task.flag.tone === "stopped"} data-tool-task-flag={task.flag.tone}>{task.flag.text}</span>
+        {:else if flag === "denied"}<span class="tflag denied" data-tool-denied>{t("board.viewer.tool.denied")}</span>
         {:else if flag === "error"}<span class="tflag">{t("board.viewer.tool.error")}</span>{/if}
+        {#if task?.stats}<span class="tstat" data-tool-task-stats>{task.stats}</span>{/if}
       </button>
       {#if expanded}
         <div class="tbody" data-tool-body>
@@ -1223,6 +1234,31 @@
   .tflag {
     flex: 0 0 auto;
     color: var(--err);
+  }
+
+  /* 작업 진행(채팅 타일) — 지금 하는 일은 요약 뒤에서 줄어들고 합계는 오른쪽 끝 */
+  .tact {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--fg-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tstat {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding-left: var(--space-2);
+    color: var(--fg-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .tdone {
+    flex: 0 0 auto;
+    display: inline-flex;
+    color: var(--ok);
   }
 
   .item.tool.err .tname {

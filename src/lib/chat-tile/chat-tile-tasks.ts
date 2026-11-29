@@ -1,0 +1,177 @@
+// 채팅 타일의 작업(하위 에이전트 · 셸 — Claude · Codex 가 같은 사건으로 낸다) — 사건 접기 · 도구 줄 · 백그라운드 칩 · 목록 줄의 순수 판정. 값 import 없음.
+// 재료는 서버가 받기만 한 작업 id · 종류 · 설명 · 지금 하는 일 · 수치뿐이다(작업 지시 · 마지막 답 · 출력 파일은 오지 않는다).
+// 걸린 시간은 서버가 처음 본 시각(`startedAt`)에서 화면 시계로 센다 — 진행 줄이 올 때만 바뀌면 멈춘 것처럼 보인다. 끝난 뒤에는 CLI 가 알린 값.
+
+import type { BgTaskWire, TaskKind, TaskStatus, TaskViewWire } from "$lib/side-chat-api";
+
+/** 기억하는 작업 수 — 서버 `TASKS_KEEP` 과 같다 */
+export const TASKS_MAX = 64;
+/** [중지] 를 누른 줄을 잠가 두는 상한 — 목록에서 빠지지 않으면 푼다 */
+export const STOP_WAIT_MS = 15_000;
+
+const KINDS: readonly TaskKind[] = ["agent", "shell", "other"];
+const STATUSES: readonly TaskStatus[] = ["running", "completed", "failed", "stopped"];
+
+function str(v: unknown): string {
+  return typeof v === "string" ? v : "";
+}
+
+function num(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
+/** 꼴이 틀린 줄은 버린다 */
+export function taskOf(v: unknown): TaskViewWire | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const id = str(o.id);
+  if (id === "") return null;
+  const kind = KINDS.includes(o.kind as TaskKind) ? (o.kind as TaskKind) : "other";
+  const status = STATUSES.includes(o.status as TaskStatus) ? (o.status as TaskStatus) : "running";
+  const started = num(o.startedAt);
+  return {
+    id,
+    item: typeof o.item === "string" && o.item !== "" ? o.item : null,
+    kind,
+    background: o.background === true,
+    status,
+    description: str(o.description),
+    activity: typeof o.activity === "string" && o.activity !== "" ? o.activity : null,
+    tools: num(o.tools),
+    ms: num(o.ms),
+    ...(started !== null ? { startedAt: started } : {}),
+  };
+}
+
+export function bgOf(v: unknown): BgTaskWire[] {
+  if (!Array.isArray(v)) return [];
+  const out: BgTaskWire[] = [];
+  for (const x of v) {
+    if (!x || typeof x !== "object") continue;
+    const o = x as Record<string, unknown>;
+    const id = str(o.id);
+    if (id === "" || out.some((b) => b.id === id)) continue;
+    const started = num(o.startedAt);
+    out.push({
+      id,
+      kind: KINDS.includes(o.kind as TaskKind) ? (o.kind as TaskKind) : "other",
+      description: str(o.description),
+      ...(started !== null ? { startedAt: started } : {}),
+    });
+  }
+  return out;
+}
+
+/** 스냅숏의 작업 목록 → id 표 */
+export function tasksOf(v: unknown): Record<string, TaskViewWire> {
+  const out: Record<string, TaskViewWire> = {};
+  if (!Array.isArray(v)) return out;
+  for (const x of v) {
+    const t = taskOf(x);
+    if (t) out[t.id] = t;
+  }
+  return out;
+}
+
+/** 사건 `task` — 같은 id 는 갈음한다 · 넘치면 끝난 것부터 뺀다 */
+export function upsertTask(tasks: Record<string, TaskViewWire>, t: TaskViewWire): Record<string, TaskViewWire> {
+  const next = { ...tasks, [t.id]: t };
+  const ids = Object.keys(next);
+  if (ids.length <= TASKS_MAX) return next;
+  const drop = ids.find((id) => next[id].status !== "running") ?? ids[0];
+  delete next[drop];
+  return next;
+}
+
+/** 프로세스가 끝났다 — 도는 작업은 그와 함께 끝났다(끝난 합계는 남긴다) */
+export function endedTasks(tasks: Record<string, TaskViewWire>): Record<string, TaskViewWire> {
+  const out: Record<string, TaskViewWire> = {};
+  for (const [id, t] of Object.entries(tasks)) if (t.status !== "running") out[id] = t;
+  return out;
+}
+
+/** "작업 중" 으로 보는 백그라운드 작업 수 — 에이전트만(셸만 남은 것은 칩만 남는다 · CLI 의 `session_state_changed` 와 같다) */
+export function bgAgentCount(background: readonly BgTaskWire[]): number {
+  return background.filter((b) => b.kind === "agent").length;
+}
+
+/** 입력 칸 아랫줄 칩 — 0 이면 없음 */
+export function bgChip(background: readonly BgTaskWire[]): { n: number } | null {
+  return background.length > 0 ? { n: background.length } : null;
+}
+
+/** `m:ss` · 한 시간부터 `h:mm:ss` */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** 도는 동안은 화면 시계 · 끝나면 CLI 가 알린 값(없으면 모름) */
+export function taskElapsed(t: Pick<TaskViewWire, "status" | "ms" | "startedAt">, now: number): number | null {
+  if (t.status !== "running") return t.ms;
+  if (typeof t.startedAt === "number") return Math.max(0, now - t.startedAt);
+  return t.ms;
+}
+
+/** 도구 줄에 싣는 것 — 그 호출이 띄운 작업이 없으면 null */
+export interface ToolTaskLine {
+  running: boolean;
+  status: TaskStatus;
+  activity: string | null;
+  tools: number | null;
+  elapsed: number | null;
+}
+
+export function toolTaskLine(tasks: Record<string, TaskViewWire>, item: string | null | undefined, now: number): ToolTaskLine | null {
+  if (!item) return null;
+  let t: TaskViewWire | null = null;
+  for (const x of Object.values(tasks)) if (x.item === item) t = x;
+  if (!t) return null;
+  return {
+    running: t.status === "running",
+    status: t.status,
+    activity: t.status === "running" && t.kind === "agent" ? t.activity : null,
+    tools: t.kind === "agent" ? t.tools : null,
+    elapsed: taskElapsed(t, now),
+  };
+}
+
+/** 목록 풍선 한 줄 */
+export interface BgRow {
+  id: string;
+  kind: TaskKind;
+  description: string;
+  activity: string | null;
+  elapsed: number | null;
+  stopping: boolean;
+}
+
+export function bgRows(background: readonly BgTaskWire[], tasks: Record<string, TaskViewWire>, stopping: Record<string, number>, now: number): BgRow[] {
+  return background.map((b) => {
+    const t = tasks[b.id];
+    const started = b.startedAt ?? t?.startedAt;
+    return {
+      id: b.id,
+      kind: b.kind,
+      description: b.description || t?.description || "",
+      activity: b.kind === "agent" ? (t?.activity ?? null) : null,
+      elapsed: typeof started === "number" ? Math.max(0, now - started) : (t?.ms ?? null),
+      stopping: b.id in stopping && now - stopping[b.id] < STOP_WAIT_MS,
+    };
+  });
+}
+
+/** 목록에서 빠진 id · 시한이 지난 것은 잠금을 푼다 */
+export function keepStopping(stopping: Record<string, number>, background: readonly BgTaskWire[], now: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, at] of Object.entries(stopping)) if (background.some((b) => b.id === id) && now - at < STOP_WAIT_MS) out[id] = at;
+  return out;
+}
+
+/** 화면 시계를 돌릴지 — 도는 작업이 있는 동안만 */
+export function tasksTicking(tasks: Record<string, TaskViewWire>, background: readonly BgTaskWire[]): boolean {
+  return background.length > 0 || Object.values(tasks).some((t) => t.status === "running");
+}

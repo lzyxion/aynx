@@ -52,7 +52,7 @@ import { t } from "$lib/i18n/i18n.svelte.js";
 import { stripReason } from "$lib/error-reason";
 import { settings } from "$lib/settings.svelte.js";
 import { conversationTarget, shouldShowStartScreen, type ConversationTarget } from "$lib/project-start";
-import { listPanes, newAiPane, newChatTilePane, newProjectStartPane, type PaneSpec } from "$lib/session";
+import { listPanes, newAiPane, newChatTilePane, newProjectStartPane, type ChatTileSpec, type PaneSpec } from "$lib/session";
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import { focusAuxStream } from "$lib/app/workspace-status.svelte.js";
 import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
@@ -523,6 +523,7 @@ export type ConversationPlace = "replace" | "beside" | "tab";
 /**
  * 남의 탭에는 끼우지 않는다 — 끼우는 탭은 그 워크트리의 탭뿐이다(지금 탭에 자동 분할하면 타일이 많은 탭에서 너무 작아진다 · 사용자 결정).
  * 탭 제목에 대화 제목을 쓰지 않는다 — 탭 제목은 `workspaces.json` 에 저장되고 첫 프롬프트일 수 있는 제목은 화면에만 둔다.
+ * `stillIdle` 은 `replace` 를 명세를 받은 뒤에 다시 본다 — 그 사이 일을 시작한 타일은 갈지 않고 옆에 연다.
  */
 export async function openConversation(
   s: AgentConversation,
@@ -530,6 +531,7 @@ export async function openConversation(
   at?: { tabId: string; paneId: string },
   how: ConversationPlace = "replace",
   into?: string,
+  stillIdle?: () => boolean,
 ): Promise<void> {
   if (mode === "resume" && goToOpenConversation(s)) return;
   let spec;
@@ -544,7 +546,7 @@ export async function openConversation(
   if (mode === "resume") links[pane.id] = { agent: s.agent, id: s.id.toLowerCase(), pending: true, launch: true };
   // 가져와 계속이면 원래 폴더가 아니라 새 타일이 서는 폴더
   const label = scopeLabelOf({ ...s, cwd: spec.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
-  placeOpened(pane, spec.cwd, label, at, how);
+  placeOpened(pane, spec.cwd, label, at, how === "replace" && stillIdle && !stillIdle() ? "beside" : how);
 }
 
 /** 줄 · 시트 · 팔레트가 쓰는 판정 */
@@ -564,22 +566,29 @@ const chatOpening = new Map<string, Promise<boolean>>();
 /**
  * 같은 대화를 채팅 모양으로(fork 아님) — 서버에 먼저 세우고(띄우지 않음) 성공했을 때만 잎을 놓는다. 열려 있으면 그 타일로 간다.
  * 거절이면 알림만(타일 없음) · 장부를 다시 읽는다. 참 = 열었거나 갔다.
+ * `swap` 은 새 잎 대신 `at` 채팅 잎의 명세를 갈아 끼운다(`app/chat-tile-live` 의 `swapChatTileConversation` — 순환 때문에 받아서 쓴다) · 거짓이면 `how` 자리.
  */
 export function openConversationInChat(
   s: AgentConversation,
   at?: { tabId: string; paneId: string },
   how: ConversationPlace = "replace",
+  swap?: (paneId: string, spec: ChatTileSpec) => boolean,
 ): Promise<boolean> {
   // 열기가 끝나기 전의 두 번째 누름은 같은 약속을 받는다 — 서버에 두 항목을 세우지 않게
   const key = conversationLinkKey(s.agent, s.id);
   const running = chatOpening.get(key);
   if (running) return running;
-  const p = openInChat(s, at, how).finally(() => chatOpening.delete(key));
+  const p = openInChat(s, at, how, swap).finally(() => chatOpening.delete(key));
   chatOpening.set(key, p);
   return p;
 }
 
-async function openInChat(s: AgentConversation, at: { tabId: string; paneId: string } | undefined, how: ConversationPlace): Promise<boolean> {
+async function openInChat(
+  s: AgentConversation,
+  at: { tabId: string; paneId: string } | undefined,
+  how: ConversationPlace,
+  swap: ((paneId: string, spec: ChatTileSpec) => boolean) | undefined,
+): Promise<boolean> {
   if (goToOpenConversation(s)) return true;
   const st = conversationChatState(s, Date.now());
   if (st !== "ok") {
@@ -600,7 +609,15 @@ async function openInChat(s: AgentConversation, at: { tabId: string; paneId: str
   const conv = s.id.toLowerCase();
   // 목록의 모델은 그 대화의 마지막 모델(모델 없이 resume 하면 이어 가는 값) — CLI 별 기억은 쓰지 않는다
   const last = cliDefaultOf({ model: s.model });
-  const pane = newChatTilePane({ chatId: chat, cli, model: "", effort: "", cwd: snap.cwd, conv, ...(last ? { seen: seenSpecOf(last) } : {}) });
+  const spec: ChatTileSpec = { chatId: chat, cli, model: "", effort: "", cwd: snap.cwd, conv, ...(last ? { seen: seenSpecOf(last) } : {}) };
+  // 옛 대화의 연결은 잎이 옛 항목을 닫으며 푼다(`releaseChatTile`) — 그 뒤 `seedChatTileLink` 가 명세의 새 `conv` 로 다시 세운다
+  if (at && swap?.(at.paneId, spec)) {
+    links[at.paneId] = { agent: cli, id: conv, pending: false, launch: false };
+    noteFolderOpened(null, snap.cwd);
+    focusTile(at.tabId, at.paneId);
+    return true;
+  }
+  const pane = newChatTilePane(spec);
   // 잎이 마운트되기 전에도 "열림"(`seedChatTileLink` 와 같은 값)
   links[pane.id] = { agent: cli, id: conv, pending: false, launch: false };
   const label = scopeLabelOf({ ...s, cwd: snap.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);

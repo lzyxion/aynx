@@ -1,6 +1,6 @@
-//! 로컬 자원 모니터 — 로컬 타일(셸 아래 프로세스 트리) · 앱 자신 · 이 PC 전체의 CPU · 메모리 표본.
+//! 로컬 자원 모니터 — 로컬 타일(셸 아래 프로세스 트리) · 채팅 타일(CLI 아래 트리) · 앱 자신 · 이 PC 전체의 CPU · 메모리 표본.
 //!
-//! - **상시 수집 · 간격만 바뀐다**(사용자 결정) — 간격은 순수 함수 [`pace`] 하나가 정한다. **세션 0 이면 쉰다**(프로세스 목록을 읽지 않는다).
+//! - **상시 수집 · 간격만 바뀐다**(사용자 결정) — 간격은 순수 함수 [`pace`] 하나가 정한다. **세션 · 산 채팅 타일 CLI 가 0 이면 쉰다**(프로세스 목록을 읽지 않는다).
 //!   이벤트 방송은 쓰지 않는다(당김뿐).
 //! - **자진 종료에 끼지 않는다** — `serve::Busy` 에 자원 칸은 없고 이 스레드는 세션 · 임대를 쥐지 않는다(시험 `idle_exit_ignores_resources`).
 //! - **명령줄 인자는 읽지 않는다**(토큰이 섞일 수 있다) — sysinfo 갱신은 CPU 시간 · 메모리뿐이다(시험 `never_reads_command_lines`).
@@ -9,7 +9,8 @@
 //! - 메모리는 뿌리에 귀속된 프로세스만 **전용 작업 집합**(작업 관리자 "메모리" 칸과 같은 기준 · 사용자 결정) — 작업 집합을 더하면 나눠 쓰는
 //!   DLL · WebView2 공용 코드가 겹쳐 앱 몫이 두 배쯤 보인다. 뿌리 밖(다른 프로그램)의 프로세스는 열지 않는다.
 //! - 귀속은 **가장 가까운 뿌리 조상** — pid 재사용은 시작 시각으로 거른다.
-//! - 서버의 몫에는 서버가 띄운 헤드리스 턴 · 검증 명령 · conhost 도 든다(타일 셸 트리 밖). WSL 타일은 Windows 쪽 `wsl.exe` 트리만 보인다.
+//! - 채팅 타일 CLI 는 제 타일 몫이다(열쇠 = 채팅 id `ct-…`). 서버의 몫에는 서버가 띄운 헤드리스 턴 · 검증 명령 · 사이드 채팅 · 프로듀서 CLI ·
+//!   conhost 도 든다(타일 트리 밖). WSL 타일은 Windows 쪽 `wsl.exe` 트리만 보인다.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Condvar, LazyLock, Mutex};
@@ -353,6 +354,9 @@ fn current_roots(gui_pid: Option<u32>) -> HashMap<u32, Bucket> {
             roots.insert(pid, Bucket::Tile(stream));
         }
     }
+    for (chat, pid) in super::chat_tile::live_pids() {
+        roots.insert(pid, Bucket::Tile(chat));
+    }
     roots
 }
 
@@ -405,7 +409,8 @@ fn sampler() {
     let mut reader: Option<Reader> = None;
     let mut prev: Option<(u64, PrevCpu)> = None;
     loop {
-        let sessions = super::sessions::live_count();
+        // 채팅 타일 CLI 는 세션이 아니다(`serve::Busy` 밖) — 간격만 같은 셈으로 정한다.
+        let sessions = super::sessions::live_count() + super::chat_tile::live_pids().len();
         let step = pace(sessions, leased(state().touched, Instant::now()));
         let wait = match step {
             Pace::Rest => {
@@ -417,7 +422,7 @@ fn sampler() {
             }
             Pace::Every(d) => {
                 let r = reader.get_or_insert_with(|| {
-                    log::line(format!("resource sampler sampling ({sessions} session(s))"));
+                    log::line(format!("resource sampler sampling ({sessions} session(s) or chat tile CLI(s))"));
                     Reader::new()
                 });
                 sample_once(r, &mut prev);
@@ -555,6 +560,24 @@ mod tests {
         let m = os::private_memory(std::process::id()).expect("전용 작업 집합");
         assert!(m > 0 && m < 64 * 1024 * 1024 * 1024, "{m}");
         assert_eq!(os::private_memory(0), None);
+    }
+
+    /// 채팅 타일 CLI 는 서버 아래에서 떠도 제 타일 몫이다 — 사이드 채팅 CLI(뿌리 없음)는 서버 몫 그대로.
+    #[test]
+    fn chat_tile_cli_is_its_tile() {
+        // server(20) → claude(40) → node(41) · server → side-chat claude(50)
+        let procs = vec![
+            p(20, Some(1), 100, 0, 0, "aynx.exe"),
+            p(40, Some(20), 101, 0, 0, "claude.exe"),
+            p(41, Some(40), 102, 0, 0, "node.exe"),
+            p(50, Some(20), 103, 0, 0, "claude.exe"),
+        ];
+        let roots = HashMap::from([(20, Bucket::Server), (40, tile("ct-1"))]);
+        let a = attribute(&procs, &roots);
+        assert_eq!(a.get(&41), Some(&tile("ct-1")));
+        assert_eq!(a.get(&50), Some(&Bucket::Server));
+        let s = summarize(&procs, &roots, |_| 0.0);
+        assert!(sample_of(1, &s, SystemUsage::default()).tiles.contains_key("ct-1"));
     }
 
     #[test]

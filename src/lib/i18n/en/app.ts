@@ -715,6 +715,7 @@ export const app: Record<keyof typeof koApp, string> = {
   "folderConvos.empty.filter": "No conversations match",
   "folderConvos.showProject": "Show the whole project · {n}",
   "folderConvos.keys.resume": "resume beside",
+  "folderConvos.keys.resumeInPlace": "resume in place",
   "folderConvos.keys.fork": "continue as new",
   "folderConvos.keys.forkHere": "continue here",
   "folderConvos.forkHere": "Bring here",

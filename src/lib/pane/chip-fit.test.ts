@@ -204,6 +204,16 @@ describe("chipBudget — 이름 최소 폭", () => {
     const short = fit([folder, branch, ai], chipBudget({ boxWidth: box, nameNatural: 40, nameMargin: 4, gap: GAP }));
     expect(short.step).toBeLessThan(r.step);
   });
+
+  it("큰 몫(채팅 타일 대화 제목 8em)을 주면 칩이 그만큼 먼저 접힌다 — 몫보다 짧은 이름은 제 폭만", () => {
+    expect(chipBudget({ boxWidth: 400, nameNatural: 300, titleMin: 104, gap: GAP })).toBe(400 - 104);
+    expect(chipBudget({ boxWidth: 400, nameNatural: 80, titleMin: 104, gap: GAP })).toBe(400 - 80);
+    // 제목이 몫까지 줄 동안은 칩이 그대로 → 그보다 좁으면 칩이 접힌다
+    const chips = [folder, branch, resource];
+    const wide = chipBudget({ boxWidth: 104 + total([90, 120, 110]), nameNatural: 260, titleMin: 104, gap: GAP });
+    expect(fit(chips, wide).step).toBe(0);
+    expect(fit(chips, wide - 1).step).toBeGreaterThan(0);
+  });
 });
 
 describe("머리줄 칩 접기 — 배선", () => {

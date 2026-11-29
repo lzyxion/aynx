@@ -231,11 +231,86 @@ pub(crate) enum Ev {
     ServiceTiers { by_model: BTreeMap<String, Vec<Tier>>, thread: Option<String> },
     /// 채팅 타일만 — 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도(낱말만 · 모르면 None). 고른 모델이 있으면 내지 않는다 — 그때 CLI 가 알리는 것은 고른 값이다.
     CliDefault { model: String, effort: Option<String> },
+    /// 채팅 타일만 — 본 대화가 띄운 하위 에이전트 · 셸 작업 하나의 지금 상태(시작 · 진행 · 끝). 턴 밖에서도 온다.
+    Task { task: TaskView },
+    /// 채팅 타일만 — 지금 살아 있는 백그라운드 작업 **전체**(받을 때마다 통째로 바꾼다).
+    BackgroundTasks { tasks: Vec<BgTask> },
+    /// 채팅 타일만(Claude) — CLI 가 사람 글 없이 연 턴(백그라운드 작업이 끝난 알림). `TurnStarted` 바로 뒤에 온다 · 무엇이 끝났는지 모르면 빈 목록.
+    TaskTurn { tasks: Vec<TaskNote> },
     /// 어댑터가 낼 때는 악수 실패(`protocol`)다 — 서버는 그 프로세스를 닫는다.
     Exited {
         code: Option<i32>,
         reason: &'static str,
     },
+}
+
+/// 작업 하나 — **허용 목록**: id · 종류 · 설명 · 지금 하는 일 · 수치뿐. 작업 지시(`prompt`) · 마지막 답(`summary`) · 출력 파일 경로 ·
+/// 하위 에이전트 줄의 내용은 어댑터가 읽지도 싣지도 않는다.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TaskView {
+    pub id: String,
+    /// 본 대화의 도구 호출 id(`tool_use_id`) — 그 도구 줄에 진행을 싣는다.
+    pub item: Option<String>,
+    /// "agent" | "shell" | "other"
+    pub kind: &'static str,
+    pub background: bool,
+    /// "running" | "completed" | "failed" | "stopped"
+    pub status: &'static str,
+    /// [`task_text`] 를 지난 것.
+    pub description: String,
+    /// 에이전트가 지금 하는 일(진행 줄의 설명) — [`task_text`] 를 지난 것.
+    pub activity: Option<String>,
+    pub tools: Option<u32>,
+    pub ms: Option<u64>,
+    /// 세션 서버가 처음 본 때(ms · 유닉스 시각) — 어댑터는 채우지 않는다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<u64>,
+}
+
+/// 백그라운드 목록 한 줄 — 지금 하는 일은 [`TaskView`] 가 같은 id 로 싣는다.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BgTask {
+    pub id: String,
+    pub kind: &'static str,
+    pub description: String,
+    /// 세션 서버가 처음 본 때 — 어댑터는 채우지 않는다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<u64>,
+}
+
+/// 자동 턴 표시 줄의 재료 — 끝난 작업 하나.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TaskNote {
+    pub kind: &'static str,
+    pub status: &'static str,
+    pub description: String,
+}
+
+/// 작업 id 상한(바이트) · 설명 · 지금 하는 일 상한(바이트) · 목록 상한.
+pub(crate) const TASK_ID_BYTES: usize = 64;
+const TASK_TEXT_BYTES: usize = 240;
+pub(crate) const BG_TASKS_MAX: usize = 32;
+
+/// 작업 id — 1–64 바이트 · ASCII 영숫자와 `-_` 만.
+pub(crate) fn task_id_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= TASK_ID_BYTES && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+
+/// 설명 · 지금 하는 일 — 한 줄 · 240 바이트.
+pub(crate) fn task_text(s: &str) -> String {
+    clip(&one_line(s), TASK_TEXT_BYTES).0
+}
+
+/// CLI 의 `task_type` — 모르는 값은 "other".
+pub(crate) fn task_kind(s: &str) -> &'static str {
+    match s {
+        "local_agent" => "agent",
+        "local_bash" => "shell",
+        _ => "other",
+    }
 }
 
 /// `/` 메뉴 한 줄 — 이름 · 설명은 CLI 가 알린 그대로([`slash_desc`] · 상한). 스킬 파일 경로 · 명령 몸은 싣지 않는다.
