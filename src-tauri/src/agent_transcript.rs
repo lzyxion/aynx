@@ -967,6 +967,9 @@ pub struct TranscriptPage {
     /// 최신 쪽에서만 · **표시 전용** — 화면은 이 글자를 터미널에 보내지 않는다(보내는 글은 고정 허용 목록의 낱말뿐 — `pane/flip-model.ts`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last: Option<LastModel>,
+    /// 최신 쪽에서만 · **표시 전용**(채팅 타일 머리줄) — 목록과 같은 제목(`agent_sessions::conversation_title_of`), 대체 글이면 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// Claude = `type:"assistant"` 줄의 `message.model` · 같은 줄 최상위 `effort`, Codex = `type:"turn_context"` 의 `payload.model` · `payload.effort`.
@@ -1094,6 +1097,7 @@ fn read_page_in<R: Read + Seek>(
                 items: Vec::new(),
                 cursor: None,
                 last: None,
+                title: None,
             })
         }
         Some(b) => {
@@ -1189,6 +1193,7 @@ fn read_page_in<R: Read + Seek>(
         items,
         cursor: (more && cursor > 0).then_some(cursor),
         last,
+        title: None,
     })
 }
 
@@ -1742,8 +1747,9 @@ pub(crate) fn page_of_file(
     let io = |e: std::io::Error| tr!(ko: "대화 파일을 읽지 못했습니다: {e}", en: "Could not read the conversation file: {e}");
     let size = f.metadata().map_err(io)?.len();
     let mut page = read_page_from(f, size, before, limit.unwrap_or(LIMIT_DEFAULT), parse)?;
-    // 모델 · 강도 · 되감기 기준점은 화면 전용 — 오케스트레이션(MCP `read_worker`)으로는 싣지 않는다
+    // 모델 · 강도 · 되감기 기준점 · 제목은 화면 전용 — 오케스트레이션(MCP `read_worker`)으로는 싣지 않는다
     page.last = None;
+    page.title = None;
     for it in &mut page.items {
         it.anchor = None;
     }
@@ -1757,20 +1763,26 @@ enum Source {
 }
 
 fn source_of(t: &'static SessionTarget, roots: &[PathBuf], id: &str) -> Result<Source, String> {
+    located_source(t, roots, id).map(|(s, _)| s)
+}
+
+/// 둘째 값 = 색인이 고른 파일([`crate::agent_sessions::conversation_file`]) — 제목은 목록과 같은 이 파일에서 낸다.
+fn located_source(t: &'static SessionTarget, roots: &[PathBuf], id: &str) -> Result<(Source, PathBuf), String> {
     let path = crate::agent_sessions::conversation_file(t, roots, id)?;
     if t.id == "claude" {
         let cut = claude_cut(&path);
-        return Ok(Source::File(path, cut));
+        return Ok((Source::File(path.clone(), cut), path));
     }
     let id = id.to_ascii_lowercase();
     let files = crate::agent_sessions::codex_files_of(roots, &id);
     // 되감은 직후의 새 조각에는 턴이 없어 색인이 옛 파일을 고를 수 있다 — 이름(만든 순)이 가장 늦은 것이 지금 조각이다
-    let newest = files.last().cloned().unwrap_or(path);
+    let newest = files.last().cloned().unwrap_or_else(|| path.clone());
     let segs = codex_segments(&files, &newest, &id);
-    match segs.as_slice() {
-        [(only, _)] => Ok(Source::File(only.clone(), Arc::default())),
-        _ => Segments::open(&segs).map(Source::Segments).map_err(|e| tr!(ko: "대화 파일을 읽지 못했습니다: {e}", en: "Could not read the conversation file: {e}")),
-    }
+    let src = match segs.as_slice() {
+        [(only, _)] => Source::File(only.clone(), Arc::default()),
+        _ => Segments::open(&segs).map(Source::Segments).map_err(|e| tr!(ko: "대화 파일을 읽지 못했습니다: {e}", en: "Could not read the conversation file: {e}"))?,
+    };
+    Ok((src, path))
 }
 
 fn transcript_in(
@@ -1781,18 +1793,26 @@ fn transcript_in(
     limit: Option<usize>,
 ) -> Result<TranscriptPage, String> {
     let limit = limit.unwrap_or(LIMIT_DEFAULT);
-    match source_of(t, roots, id)? {
+    let (src, located) = located_source(t, roots, id)?;
+    let mut page = match src {
         Source::File(path, cut) => {
             let io = |e: std::io::Error| tr!(ko: "대화 파일을 읽지 못했습니다: {e}", en: "Could not read the conversation file: {e}");
             let f = std::fs::File::open(&path).map_err(io)?;
             let size = f.metadata().map_err(io)?.len();
-            read_page_in(f, size, before, limit, t.transcript, &cut)
+            read_page_in(f, size, before, limit, t.transcript, &cut)?
         }
         Source::Segments(s) => {
             let size = s.total;
-            read_page_from(s, size, before, limit, t.transcript)
+            read_page_from(s, size, before, limit, t.transcript)?
         }
+    };
+    // 목록을 받지 않은 채팅 타일 머리줄도 같은 제목을 본다 — 대체 글("Codex · 브랜치")은 싣지 않는다(화면이 제 대체를 고른다)
+    if before.is_none() {
+        page.title = crate::agent_sessions::conversation_title_of(t, roots, &located)
+            .filter(|(_, src)| *src != crate::agent_sessions::TitleSource::Fallback)
+            .map(|(title, _)| title);
     }
+    Ok(page)
 }
 
 // ---------------------------------------------------------------------------

@@ -177,9 +177,17 @@ pub(crate) enum Ev {
     McpServers {
         names: Vec<String>,
     },
-    /// 채팅 타일만 — CLI 자신의 권한 모드. `choices` = 칩이 고를 수 있는 값(어댑터가 정한다 · bypass · 묻지 않기 · 전체 접근은 들지 않는다).
+    /// 채팅 타일만 — CLI 자신의 권한 모드(권한 축만 · Codex 의 계획은 [`Ev::CliCollab`]). `choices` = 칩이 고를 수 있는 값(어댑터가 정한다 · bypass ·
+    /// 묻지 않기는 들지 않는다 · 전체 접근은 Codex `fullAccess` 하나 — 사람이 그 타일에서 고를 때만 실린다).
     /// `chosen` 은 어댑터가 채우지 않는다 — 세션 서버가 다시 띄울 때 쓸 값(사람이 고른 것)을 얹는다.
     CliMode {
+        mode: String,
+        choices: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        chosen: Option<String>,
+    },
+    /// 채팅 타일만(Codex) — 작업 모드(`default` | `plan` · CLI 가 알린 모르는 값은 `custom`). `choices` 의 `plan` 은 CLI 가 알렸을 때만. `chosen` 은 [`Ev::CliMode`] 와 같다.
+    CliCollab {
         mode: String,
         choices: Vec<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -617,7 +625,7 @@ pub(crate) fn commands_ev(mut commands: Vec<SlashCommand>, terminal: Vec<String>
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SessionAllow {
-    /// "mode" | "rules" | "dirs" | "command"
+    /// "mode" | "rules" | "dirs" | "command" | "mcp"(`서버 · 도구`)
     pub kind: &'static str,
     pub detail: String,
 }

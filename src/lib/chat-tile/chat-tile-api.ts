@@ -39,6 +39,10 @@ export interface ChatTileSnapshot {
   permMode?: string | null;
   /** 아직 한 번도 안 띄웠으면 `null` */
   cliMode?: ChatTileCliMode | null;
+  /** Codex 만 — 서버가 다시 띄울 때 쓸 협업 모드(사람이 고른 것 · 없으면 `null`) · 옛 서버는 칸이 없다 */
+  collabMode?: string | null;
+  /** Codex 만 — 마지막으로 CLI 가 알린 협업 모드 · 고를 수 있는 값. 한 번도 안 알렸으면 `null` · 옛 서버는 칸이 없다 */
+  cliCollab?: ChatTileCliMode | null;
   /** 셋 다 한 번도 알리지 않았으면 `null` · 옛 서버는 칸이 없다 */
   commands?: ChatTileCommands | null;
   context?: ChatTileContext | null;
@@ -109,7 +113,7 @@ export interface ChatTileCompaction {
   postTokens: number | null;
 }
 
-/** 마지막으로 CLI 가 알린 권한 모드 · 칩이 고를 수 있는 값 */
+/** 마지막으로 CLI 가 알린 권한 모드(또는 Codex 협업 모드 — `cliCollab`) · 칩이 고를 수 있는 값 */
 export interface ChatTileCliMode {
   mode: string;
   choices: string[];
@@ -150,6 +154,8 @@ export function chatTileOpen(a: {
   mode: ChatTileMode;
   /** 서버가 받을 수 없는 값은 조용히 버린다(복원을 막지 않는다) */
   permMode?: string | null;
+  /** Codex 협업 모드(default · plan) — 권한 모드와 따로 · 받을 수 없는 값은 서버가 버린다 */
+  collabMode?: string | null;
   /** Codex 속도 등급 — 옛 서버는 칸을 버린다 */
   tier?: string | null;
 }): Promise<ChatTileSnapshot> {
@@ -160,6 +166,7 @@ export function chatTileOpen(a: {
     effort: a.effort ?? null,
     mode: a.mode,
     permMode: a.permMode ?? null,
+    collabMode: a.collabMode ?? null,
     tier: a.tier ?? null,
   });
 }
@@ -255,6 +262,11 @@ export function chatTileDecide(
 /** CLI 자신의 권한 모드 — 참 = 산 CLI 에 보냈다 · 거짓 = 표에만 적었다(다음 띄우기가 쓴다) */
 export function chatTileSetPermMode(chat: string, epoch: number, mode: string): Promise<boolean> {
   return invoke("chat_tile_set_perm_mode", { chat, epoch, mode });
+}
+
+/** Codex 협업 모드(default · plan) — 권한 모드와 따로다. 참 = 산 CLI 에 보냈다 · 거짓 = 표에만 적었다(다음 띄우기 · 턴이 쓴다) */
+export function chatTileSetCollabMode(chat: string, epoch: number, mode: string): Promise<boolean> {
+  return invoke("chat_tile_set_collab_mode", { chat, epoch, mode });
 }
 
 export function chatTileClose(chat: string): Promise<boolean> {

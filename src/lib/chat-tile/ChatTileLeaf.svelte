@@ -25,6 +25,7 @@
           cwd: spec.cwd,
           conv: spec.conv ?? null,
           permMode: spec.permMode ?? null,
+          collabMode: spec.collabMode ?? null,
           tier: spec.tier ?? null,
           seen: cliDefaultOf(spec.seen),
         }

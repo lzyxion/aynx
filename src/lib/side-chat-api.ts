@@ -20,7 +20,8 @@ export type ExitReason = "closed" | "protocol" | "start-timeout" | "exit" | "cra
 export type SideChatStatus = "stopped" | "starting" | "ready" | "running";
 /** [이 대화에서 늘 허용] 이 실을 것의 요약 — 실을 값 자체는 서버 어댑터의 대기 장부에만 있다 */
 export interface SessionAllowView {
-  kind: "mode" | "rules" | "dirs" | "command";
+  /** `mcp` 의 `detail` = `서버 · 도구` */
+  kind: "mode" | "rules" | "dirs" | "command" | "mcp";
   detail: string;
 }
 
@@ -70,6 +71,8 @@ export type SideChatEv =
   | { t: "mcpServers"; names: string[] }
   /** 채팅 타일만 — CLI 자신의 권한 모드. `chosen` = 서버가 다시 띄울 때 쓸 값(없으면 사용자 CLI 설정) */
   | { t: "cliMode"; mode: string; choices: string[]; chosen?: string | null }
+  /** 채팅 타일 Codex 만 — CLI 의 협업 모드(default · plan). `chosen` 은 `cliMode` 와 같은 뜻(서버가 다시 띄울 때 쓸 값) */
+  | { t: "cliCollab"; mode: string; choices: string[]; chosen?: string | null }
   /** 채팅 타일만 — `/` 메뉴 재료(스킬 경로는 오지 않는다) · `terminal` = CLI 가 터미널 전용이라 알린 이름 */
   | { t: "commands"; commands: SlashCommandView[]; terminal: string[] }
   /** 채팅 타일만 — 받기만 한 맥락 사용량 · `window` 모름 = null */
@@ -348,7 +351,7 @@ export const EV_TAGS: ReadonlySet<string> = new Set([
   "ready", "turnStarted", "userAccepted", "textDelta", "text", "toolStarted", "toolOutput", "toolFinished",
   "permission", "permissionResolved", "turnEnded", "modelChanged", "effortChanged", "notice", "mcpServers", "exited",
   "permissionAuto", "permPolicy", "cliMode", "commands", "contextUsage", "compaction", "rewindCaps", "rewind",
-  "mcpStatus", "goal", "review", "serviceTiers", "cliDefault", "task", "backgroundTasks", "taskTurn",
+  "mcpStatus", "goal", "review", "serviceTiers", "cliDefault", "task", "backgroundTasks", "taskTurn", "cliCollab",
 ]);
 
 /** 모르는 꼬리표는 버린다 — 새 사건은 Rust 와 함께 이 표에 넣는다. */

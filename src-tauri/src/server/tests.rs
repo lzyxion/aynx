@@ -185,7 +185,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 43, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 44, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 22(타일 권한 카드 — `server::tile_permission`) — 스냅숏 = 읽기 · 사람의 결정 = 쓰기(승인 등급은 거부), MIN 은 그대로.
     assert_eq!(frame::TILE_PERMISSION_PROTOCOL, 22);
@@ -238,7 +238,14 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 43);
+    assert_eq!(frame::PROTOCOL_MAX, 44);
+    // 판 44(Codex 채팅 타일 협업 모드 op `chat_tile_set_collab_mode` · 열기 몸 `collabMode` · 스냅숏 `collabMode` · `cliCollab` · 사건 `cliCollab` ·
+    // Codex 권한 모드 autoReview · fullAccess) — MIN 은 그대로 · 승인 등급 프레임이 아니라 사람의 쓰기.
+    assert_eq!(frame::CHAT_TILE_COLLAB_PROTOCOL, 44);
+    assert!(frame::check_grade("chat_tile_set_collab_mode", Grade::Write).is_ok());
+    assert_eq!(frame::check_grade("chat_tile_set_collab_mode", Grade::Approve).unwrap_err().code, code::APPROVE_REFUSED);
+    assert_eq!(frame::check_grade("chat_tile_set_collab_mode", Grade::Read).unwrap_err().code, code::GRADE_MISMATCH);
+    assert!(super::chat_tile::is_op("chat_tile_set_collab_mode"));
     // 판 43(채팅 타일 review · goal · 속도 등급 · MCP 상태 · 설정 읽기 op · 열기 몸 `tier` · 스냅숏 · 사건 넷) — MIN 은 그대로.
     assert_eq!(frame::CHAT_TILE_EXTRA_PROTOCOL, 43);
     for op in ["chat_tile_review", "chat_tile_goal", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings", "chat_tile_stop_task"] {
@@ -2406,7 +2413,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 43);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 44);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

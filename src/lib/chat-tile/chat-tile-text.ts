@@ -11,6 +11,7 @@ import { scopeHasFiles, type ChatTileRewindAsk, type ChatTileRewindTrace } from 
 
 const ERROR_KEY: readonly [ErrorReason, Key][] = [
   ["conversation-busy", "pane.chatTile.err.busy"],
+  ["conversation-recent", "pane.chatTile.err.recent"],
   ["chat-tile-off", "pane.chatTile.err.off"],
   ["bad-cwd", "pane.chatTile.err.cwd"],
   ["cli-not-found", "pane.chatTile.err.notFound"],
@@ -283,6 +284,8 @@ export function sessionAllowLabel(s: SessionAllowView, full = false): string {
       return t("pane.chatTile.perm.session.dirs", { detail: full ? s.detail : shortDetail(s.detail) });
     case "command":
       return t("pane.chatTile.perm.session.command");
+    case "mcp":
+      return t("pane.chatTile.perm.session.mcp", { detail: full ? s.detail : shortDetail(s.detail) });
   }
 }
 

@@ -8,6 +8,7 @@
    * - stdin 에 닿는 것은 사람이 친 글 · 사람이 누른 카드 결정 · [중지] · 모델/강도/권한 모드 고르기뿐이다 — 이 면은 글을 짓지 않는다.
    *   카드 결정에는 결정 낱말과 사람이 친 글 · 고른 답만 싣는다(늘 허용의 제안 · 규칙 · 모드는 서버 어댑터가 고른다).
    * - 모드 칩은 CLI 가 알린 모드를 보인다 — 칩 밖 모드(사용자 설정의 bypass 등)는 표지일 뿐 고르는 줄이 없다.
+   *   Codex 는 칩 하나 · 풍선 하나에 두 축(작업 모드 · 실행 권한)이고 풍선은 고른 뒤에도 열려 있다(`ChatTileCodexMenu`).
    * - 카드가 기다리는 동안은 턴 중과 같다 — 입력 칸은 남아 글을 칠 수 있고 보내기만 막힌다(그 자리가 [중지]). 입력 칸의 글은 카드 답이 되지 않는다.
    * - 턴이 끝나면(`ended` 가 늘면) 기록을 한 번 받고, 받은 뒤에야 그 턴의 꼬리를 걷는다(`clearEndedChatTile`).
    *   기록에 없는 끊긴 턴의 부분 답(Codex) · 기록 읽기가 숨기는 `/` 명령의 말 · 출력(Claude `/context` · `/goal`)은 받은 쪽에 다시 끼운다
@@ -38,6 +39,8 @@
   import ChatTilePlanBlock from "$lib/chat-tile/ChatTilePlanBlock.svelte";
   import ChatTileModeChip from "$lib/chat-tile/ChatTileModeChip.svelte";
   import ChatTileModeMenu from "$lib/chat-tile/ChatTileModeMenu.svelte";
+  import ChatTileCodexChip from "$lib/chat-tile/ChatTileCodexChip.svelte";
+  import ChatTileCodexMenu from "$lib/chat-tile/ChatTileCodexMenu.svelte";
   import ChatTileSlashMenu from "$lib/chat-tile/ChatTileSlashMenu.svelte";
   import ChatTileContextMeter from "$lib/chat-tile/ChatTileContextMeter.svelte";
   import ChatTileContextPopover from "$lib/chat-tile/ChatTileContextPopover.svelte";
@@ -78,7 +81,7 @@
   import { tabOfPane } from "$lib/app/tabs.svelte.js";
   import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
   import { openUsageView } from "$lib/app/usage-view.svelte.js";
-  import { chatModeView, isPlanItem } from "$lib/chat-tile/chat-tile-mode";
+  import { chatModeView, codexControlsView, collabModeOk, isPlanItem } from "$lib/chat-tile/chat-tile-mode";
   import type { ChatTileDecision, ReviewTargetWire } from "$lib/chat-tile/chat-tile-api";
   import { agentConversationImage, agentConversationTranscript, type TranscriptItem, type TranscriptPage, type TranscriptPicture } from "$lib/context";
   import { ConvImageCache } from "$lib/conv-images.svelte";
@@ -109,6 +112,7 @@
     retuneChatTile,
     reviewChatTile,
     sendChatTile,
+    setChatTileCollabMode,
     setChatTilePermMode,
     stopChatTileTask,
     switchChatTileCli,
@@ -132,7 +136,7 @@
   import { resolvePathLink, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import { stripReason } from "$lib/error-reason";
   import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskTurnText } from "$lib/chat-tile/chat-tile-text";
-  import { chatTileDefaultLocked, chatTileModelChip, dropDefaultAlias, isPlanRow, withLocals, withPartials, withPlans } from "$lib/chat-tile/chat-tile-view";
+  import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, withLocals, withPartials, withPlans, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
   import { stageAgentFiles, stageFsPaths, stageLocalPaths } from "$lib/agent-attachments";
   import { decodeFsDrag, fsDragEmpty, FS_DRAG_TYPE } from "$lib/fs-drag";
@@ -178,7 +182,10 @@
   async function fetchPage(before: number | null): Promise<TranscriptPage> {
     const c = conv;
     if (!c) throw new Error("no-conversation");
+    const seq = before === null ? ++pageTitleSeq : 0;
     const page = await agentConversationTranscript(target.cli, c, before, PAGE);
+    // 늦게 온 옛 응답이 새 응답을 덮지 않게 — 대화 id 가 바뀐 뒤의 응답은 `chatTileTitle` 이 id 로 버린다
+    if (before === null && seq === pageTitleSeq) pageTitle = { conv: c, title: page.title ?? null, empty: page.items.length === 0 };
     const partials = untrack(() => live?.partials ?? []);
     const locals = untrack(() => live?.locals ?? []);
     const plans = untrack(() => live?.plans ?? []);
@@ -214,15 +221,22 @@
     return t("board.viewer.error", { e: stripReason(e instanceof Error ? e.message : String(e)) });
   }
 
-  /** 목록을 따로 불러오지 않는다 — 이미 받은 대화 목록에 있을 때만 */
+  /** 기록 최신 쪽이 실은 제목(`fetchPage` 가 받을 때마다) — 목록을 따로 불러오지 않아도 머리줄이 같은 제목을 본다 */
+  let pageTitle = $state<ChatTilePageTitle | null>(null);
+  let pageTitleSeq = 0;
   const title = $derived.by(() => {
     const id = conv ?? target.conv;
     const list = conversationList();
-    if (!id || !list) return null;
-    for (const s of [...list.groups.flatMap((g) => g.sessions), ...list.others]) {
-      if (s.agent === target.cli && s.id === id) return s.title.trim() || null;
+    let listed: { title: string; fallback: boolean } | null = null;
+    if (id && list) {
+      for (const s of [...list.groups.flatMap((g) => g.sessions), ...list.others]) {
+        if (s.agent === target.cli && s.id === id) {
+          listed = { title: s.title, fallback: s.titleSource === "fallback" };
+          break;
+        }
+      }
     }
-    return null;
+    return chatTileTitle({ conv: id ?? null, listed, page: pageTitle, entries: st?.entries ?? [] });
   });
 
   // ── 꼬리 → 줄 ──
@@ -594,9 +608,14 @@
   // ── 권한 모드(CLI 자신의 모드) ──
 
   const modeView = $derived(chatModeView(target.cli, live?.cliMode ?? null, live?.permMode ?? null));
+  // Codex 는 칩 하나에 두 축(작업 모드 · 실행 권한) — 축마다 CLI 가 알린 것 ?? 사람이 고른 것
+  const codexView = $derived(codexControlsView(live?.cliMode ?? null, live?.permMode ?? null, live?.cliCollab ?? null, live?.collabMode ?? null));
   let modeOpen = $state(false);
   let modeBtn = $state<HTMLElement | null>(null);
-  const modeLocked = $derived(!!live?.gone || !live?.attached || !!live?.modeBusy);
+  const modeMenuId = `ct-codex-${++faceSeq}`;
+  // Codex 풍선은 이어서 고르니 바꾸는 중에도 닫지 않는다 — 그동안 누름은 풍선이 버린다
+  const modeBusy = $derived(!!live?.modeBusy);
+  const modeLocked = $derived(!!live?.gone || !live?.attached || (!isCodex && modeBusy));
   $effect(() => {
     if (modeLocked || !visible) modeOpen = false;
   });
@@ -628,10 +647,27 @@
     );
   }
 
+  /** Codex — 고른 축만 바꾸고 풍선은 그대로(다른 축을 이어서) */
+  function pickCodexPerm(mode: string): void {
+    runOnMenu(
+      () => (!modeBusy && mode !== codexView.perm.current && codexView.perm.choices.includes(mode) ? { tg: target, mode } : null),
+      () => {},
+      (x) => void setChatTilePermMode(x.tg, x.mode),
+    );
+  }
+
+  function pickCodexCollab(mode: string): void {
+    runOnMenu(
+      () => (!modeBusy && collabModeOk(mode) && mode !== codexView.collab.current && codexView.collab.choices.includes(mode) ? { tg: target, mode } : null),
+      () => {},
+      (x) => void setChatTileCollabMode(x.tg, x.mode),
+    );
+  }
+
   // ── 계획 덩어리 · 결정 흔적 ──
 
   // 안내 줄은 지금 Codex Plan 일 때 마지막 계획 덩어리 하나에만
-  const codexPlanMode = $derived(isCodex && modeView.current === "plan");
+  const codexPlanMode = $derived(isCodex && codexView.plan);
   const lastLivePlan = $derived.by(() => {
     const es = st?.entries ?? [];
     for (let i = es.length - 1; i >= 0; i--) {
@@ -1602,7 +1638,11 @@
     onclick={() => pickEl?.click()}><UiIcon name="plus" size={20} /></button
   >
   <span class="lead-gap" aria-hidden="true"></span>
-  <ChatTileModeChip cli={target.cli} view={modeView} open={modeOpen} busy={modeLocked} touch={phone} ontoggle={toggleMode} />
+  {#if isCodex}
+    <ChatTileCodexChip view={codexView} open={modeOpen} busy={modeLocked} touch={phone} controls={modeMenuId} ontoggle={toggleMode} />
+  {:else}
+    <ChatTileModeChip cli={target.cli} view={modeView} open={modeOpen} busy={modeLocked} touch={phone} ontoggle={toggleMode} />
+  {/if}
   {#if ctxView}
     <ChatTileContextMeter
       view={ctxView}
@@ -1827,7 +1867,20 @@
     />
   {/if}
   {#if modeOpen && modeBtn && !modeLocked}
-    <ChatTileModeMenu cli={target.cli} view={modeView} trigger={modeBtn} touch={phone} onpick={pickMode} onclose={closeMode} />
+    {#if isCodex}
+      <ChatTileCodexMenu
+        id={modeMenuId}
+        view={codexView}
+        trigger={modeBtn}
+        busy={modeBusy}
+        touch={phone}
+        oncollab={pickCodexCollab}
+        onperm={pickCodexPerm}
+        onclose={closeMode}
+      />
+    {:else}
+      <ChatTileModeMenu cli={target.cli} view={modeView} trigger={modeBtn} touch={phone} onpick={pickMode} onclose={closeMode} />
+    {/if}
   {/if}
   {#if ctxOpen && ctxBtn && ctxView}
     <ChatTileContextPopover

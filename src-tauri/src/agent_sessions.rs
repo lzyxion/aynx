@@ -2,6 +2,7 @@
 //! 화면의 단어는 "대화"다. 코드 이름 `agent_sessions` 는 CLI 들이 스스로를 "session" 이라 부르는 말 그대로 둔다.
 //! 대화 파일은 90 MB 까지 자라므로 통째로 읽지 않는다 — 앞과 꼬리만 읽고 `(경로, mtime, 크기)` 캐시에 둔다.
 //! 묶기 비교는 `crate::worktree::comparable` 한 벌이다 — OS 분기가 없다.
+//! Codex 는 표본이 턴을 못 본 대화(0.172 페이지형)를 로컬 상태 DB(`codex_state`)의 증거 · 이름 · 저장된 제목 · 첫 말로 받는다 — 원격 목록은 표본만 본다.
 //!
 //! ## 개인정보 — 제목은 화면에만
 //!
@@ -55,6 +56,14 @@ pub(crate) struct Parsed {
     started_at: Option<i64>,
     model: Option<String>,
     forked_from: Option<String>,
+    /// 표본(앞 · 꼬리)에서 대화를 봤다(Codex = 턴 줄). 거짓인 Codex 메타는 상태 DB 의 증거가 있어야 목록에 선다([`admitted`]).
+    turns: bool,
+}
+
+impl Parsed {
+    pub(crate) fn sampled_turns(&self) -> bool {
+        self.turns
+    }
 }
 
 pub(crate) enum Layout {
@@ -68,12 +77,15 @@ pub(crate) enum SessionSource {
     JsonlFiles {
         layout: Layout,
         head_bytes: u64,
-        /// 대화가 아니면(빈 대화 · 사이드체인 · 비대화형) `None`.
+        /// 대화가 아니면(빈 대화 · 사이드체인 · 비대화형) `None`. Codex 는 메타만 맞으면 `Some` 이고 턴을 봤는지는
+        /// [`Parsed::sampled_turns`] — 상태 DB 가 없는 쪽(원격)은 그것이 참인 것만 받는다.
         parse: fn(&Chunk) -> Option<Parsed>,
     },
 }
 
 type CustomTitles = fn(&Path) -> HashMap<String, String>;
+/// 루트와 id 들 → 받아들인 상태 DB 행(cwd 대조는 파일마다 [`admitted`] 가 한다) — 훑기 한 번에 한 번 부른다.
+type StateRows = fn(&Path, &[&str]) -> HashMap<String, codex_state::ThreadRow>;
 
 /// 지난 대화를 남기는 에이전트 CLI 하나 — 에이전트를 더하는 자리는 이 표 한 줄이다.
 pub(crate) struct SessionTarget {
@@ -88,6 +100,8 @@ pub(crate) struct SessionTarget {
     pub(crate) resume_argv: fn(&str) -> Vec<String>,
     pub(crate) fork_argv: Option<fn(&str) -> Vec<String>>,
     custom_titles: Option<CustomTitles>,
+    /// 로컬 목록 · 제목만 — 원격 목록은 부르지 않는다.
+    state_rows: Option<StateRows>,
     pub(crate) usage: Option<crate::agent_usage::UsageSource>,
     pub(crate) limits: crate::agent_usage::LimitSource,
     pub(crate) transcript: crate::agent_transcript::LineEvents,
@@ -153,6 +167,7 @@ pub(crate) const TARGETS: &[SessionTarget] = &[
         resume_argv: claude_resume,
         fork_argv: Some(claude_fork),
         custom_titles: None,
+        state_rows: None,
         usage: Some(crate::agent_usage::CLAUDE_USAGE),
         limits: crate::agent_usage::LimitSource::HelperFile,
         transcript: crate::agent_transcript::claude_events,
@@ -167,12 +182,13 @@ pub(crate) const TARGETS: &[SessionTarget] = &[
         source: SessionSource::JsonlFiles {
             layout: Layout::DateTree,
             head_bytes: 128 * 1024,
-            parse: codex_parse,
+            parse: codex_sample,
         },
         id_ok: uuid_shape,
         resume_argv: codex_resume,
         fork_argv: Some(codex_fork),
         custom_titles: Some(codex_custom_titles),
+        state_rows: Some(codex_state::rows),
         usage: Some(crate::agent_usage::CODEX_USAGE),
         limits: crate::agent_usage::LimitSource::RolloutTail,
         transcript: crate::agent_transcript::codex_events,
@@ -357,6 +373,7 @@ fn claude_parse(c: &Chunk) -> Option<Parsed> {
     if p.ai_title.is_none() {
         p.ai_title = summary;
     }
+    p.turns = true;
     Some(p)
 }
 
@@ -397,7 +414,14 @@ fn codex_meta(first: &Value) -> Option<&Value> {
     }
 }
 
+/// 표본에서 턴을 본 대화만 — 원격 목록 · 시험이 쓰는 옛 판정.
+#[cfg(test)]
 fn codex_parse(c: &Chunk) -> Option<Parsed> {
+    codex_sample(c).filter(|p| p.turns)
+}
+
+/// 메타가 맞으면 `Some` — 턴을 봤는지는 `turns`(목록 표 `parse` — [`Parsed::sampled_turns`]).
+fn codex_sample(c: &Chunk) -> Option<Parsed> {
     let meta = codex_meta(c.head.first()?)?;
     let id = str_of(&meta["id"])
         .filter(|s| uuid_shape(s))?
@@ -412,7 +436,6 @@ fn codex_parse(c: &Chunk) -> Option<Parsed> {
             .map(str::to_ascii_lowercase),
         ..Default::default()
     };
-    let mut turns = false;
     for (in_head, v) in c
         .head
         .iter()
@@ -421,7 +444,7 @@ fn codex_parse(c: &Chunk) -> Option<Parsed> {
         .chain(c.tail.iter().map(|v| (false, v)))
     {
         if v["type"] == "turn_context" {
-            turns = true;
+            p.turns = true;
             if let Some(m) = str_of(&v["payload"]["model"]) {
                 p.model = Some(m.to_owned());
             }
@@ -429,7 +452,7 @@ fn codex_parse(c: &Chunk) -> Option<Parsed> {
             p.prompt = codex_prompt(v);
         }
     }
-    turns.then_some(p)
+    Some(p)
 }
 
 /// 나중 줄이 이긴다. `root` 는 `<CODEX_HOME>/sessions` 다.
@@ -753,6 +776,51 @@ pub(crate) fn record(
     }
 }
 
+/// 상태 DB 를 한 번 열어 이 파일들의 행을 모은다 — 같은 id 는 한 번. 표에 `state_rows` 가 없으면 비어 있다.
+fn state_rows_of<'a>(
+    t: &SessionTarget,
+    root: &Path,
+    ps: impl Iterator<Item = &'a Parsed>,
+) -> HashMap<String, codex_state::ThreadRow> {
+    let Some(read) = t.state_rows else {
+        return HashMap::new();
+    };
+    let ids: Vec<&str> = ps.map(|p| p.id.as_str()).collect();
+    read(root, &ids)
+}
+
+/// 상태 DB 행을 파일 표본에 얹는다 — 행은 id 로 찾고 **이 파일의** 메타 cwd 와 맞을 때만 쓴다(같은 id 의 다른 파일이 cwd 가 달라도).
+/// 이름은 사람이 붙인 이름 자리(`session_index.jsonl` 이 여전히 먼저), 제목은 저장된 제목 → 표본의 첫 말 → DB 의 첫 말.
+/// `need_convo` — 목록은 표본이 턴을 봤거나 행이 대화라는 증거일 때만 받는다. id 를 아는 제목 조회([`conversation_title_of`])는 묻지 않는다.
+fn admitted(
+    p: Arc<Parsed>,
+    rows: &HashMap<String, codex_state::ThreadRow>,
+    need_convo: bool,
+) -> Option<Arc<Parsed>> {
+    let row = rows.get(&p.id).filter(|r| r.fits(&p.cwd));
+    if need_convo && !p.turns && !row.is_some_and(|r| r.convo) {
+        return None;
+    }
+    let Some(row) = row else { return Some(p) };
+    let name = row.name.as_ref().filter(|_| p.custom_title.is_none());
+    let prompt = row
+        .title
+        .as_ref()
+        .or_else(|| row.first.as_ref().filter(|_| p.prompt.is_none()))
+        .filter(|t| p.prompt.as_ref() != Some(*t));
+    if name.is_none() && prompt.is_none() {
+        return Some(p);
+    }
+    let mut q = (*p).clone();
+    if let Some(n) = name {
+        q.custom_title = Some(n.clone());
+    }
+    if let Some(pr) = prompt {
+        q.prompt = Some(pr.clone());
+    }
+    Some(Arc::new(q))
+}
+
 /// `keys` 는 [`crate::worktree::comparable`] 로 편 것.
 fn owner_of(keys: &[String], cwd: &str) -> Option<usize> {
     let c = crate::worktree::comparable(cwd);
@@ -787,8 +855,14 @@ fn scan(
         let SessionSource::JsonlFiles { layout, .. } = &t.source;
         for root in roots {
             let titles = t.custom_titles.map(|f| f(root)).unwrap_or_default();
-            for f in candidates(layout, root) {
-                let Some(p) = parsed_of(t, &f) else { continue };
+            let files: Vec<(FileStamp, Arc<Parsed>)> = candidates(layout, root)
+                .into_iter()
+                .filter_map(|f| parsed_of(t, &f).map(|p| (f, p)))
+                .collect();
+            let rows = state_rows_of(t, root, files.iter().map(|(_, p)| &**p));
+            for (f, p) in files {
+                // 거르기가 먼저 — 받지 않은 최근 파일이 같은 id 의 옛 대화 파일을 가리지 않게
+                let Some(p) = admitted(p, &rows, true) else { continue };
                 if !seen.insert((t.id, p.id.clone())) {
                     continue;
                 }
@@ -878,7 +952,7 @@ pub(crate) fn join_argv(argv: &[String]) -> Result<String, String> {
     Ok(argv.join(" "))
 }
 
-/// 지운 · 옮긴 파일의 낡은 항목을 믿지 않는다 — 루트 아래 · 파일이 아직 있는 것만. 같은 id 면 가장 최근 파일(목록이 보여 주는 것)이 이긴다.
+/// [`locate`] 의 Claude 빠른 길. 지운 · 옮긴 파일의 낡은 항목을 믿지 않는다 — 루트 아래 · 파일이 아직 있는 것만. 같은 id 면 가장 최근 파일(목록이 보여 주는 것)이 이긴다.
 fn cached_hit(agent: &str, roots: &[PathBuf], id: &str) -> Option<(PathBuf, String)> {
     let mut hit: Vec<(i64, PathBuf, String)> = {
         let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -899,32 +973,43 @@ fn cached_hit(agent: &str, roots: &[PathBuf], id: &str) -> Option<(PathBuf, Stri
         .map(|(_, path, cwd)| (path, cwd))
 }
 
-/// 포크 파일은 부모 id 도 이름에 품으니 파싱한 id 로 확정한다.
+/// id 를 아는 조회의 한 길. Claude 는 목록 캐시([`cached_hit`])를 먼저 보고, 못 맞히면 이름이 곧 id 인 파일을 파싱해 확정한다.
+/// Codex 는 캐시도 파싱(앞 · 꼬리 표본)도 거치지 않는다 — 턴 줄이 가운데에만 있는 최신 파일을 표본이 못 알아보면 목록 뒤의 캐시에는
+/// 표본이 알아본 옛 파일만 남아, 그것이 이기면 낡은 mtime 이 `edit::locate_idle` 로 간다. 이름에 id 가 든 파일을 최근 mtime 먼저
+/// (같으면 이름 내림차순) 첫 줄 메타로만 고른다([`codex_meta_cwd`]).
 fn locate(t: &'static SessionTarget, roots: &[PathBuf], id: &str) -> Option<(PathBuf, String)> {
     let SessionSource::JsonlFiles { layout, .. } = &t.source;
+    if matches!(layout, Layout::DirPerProject) {
+        if let Some(hit) = cached_hit(t.id, roots, id) {
+            return Some(hit);
+        }
+    }
     for root in roots {
-        let files: Vec<PathBuf> = match layout {
+        let hit = match layout {
             Layout::DirPerProject => entries_desc(root)
                 .into_iter()
-                .map(|d| d.join(format!("{id}.jsonl")))
-                .filter(|p| p.is_file())
-                .collect(),
-            Layout::DateTree => candidates(layout, root)
-                .into_iter()
-                .map(|s| s.path)
-                .filter(|p| {
-                    p.file_name()
-                        .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains(id))
-                })
-                .collect(),
-        };
-        for f in files.into_iter().filter_map(stamp) {
-            if let Some(p) = parsed_of(t, &f).filter(|p| p.id == id) {
-                return Some((f.path.clone(), p.cwd.clone()));
+                .filter_map(|d| stamp(d.join(format!("{id}.jsonl"))))
+                .find_map(|f| parsed_of(t, &f).filter(|p| p.id == id).map(|p| (f.path, p.cwd.clone()))),
+            Layout::DateTree => {
+                let mut files: Vec<FileStamp> = codex_named_paths(root, id).into_iter().filter_map(stamp).collect();
+                files.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms).then_with(|| b.path.file_name().cmp(&a.path.file_name())));
+                files.into_iter().find_map(|f| codex_meta_cwd(&f.path, id).map(|cwd| (f.path, cwd)))
             }
+        };
+        if hit.is_some() {
+            return hit;
         }
     }
     None
+}
+
+/// 받는 것은 [`codex_meta`] 가 받는 출처(exec · 서브에이전트 제외) · 같은 id(포크는 부모 id 도 이름에 품는다) · 빈 칸 아닌 cwd 뿐이다.
+/// 턴 줄은 보지 않으니 id 를 아는 조회만 쓴다 — 목록의 거르기는 그대로이고, 캐시에도 넣지 않는다.
+fn codex_meta_cwd(path: &Path, id: &str) -> Option<String> {
+    let first = first_line_json(path)?;
+    let meta = codex_meta(&first)?;
+    str_of(&meta["id"]).filter(|x| x.eq_ignore_ascii_case(id))?;
+    str_of(&meta["cwd"]).map(str::to_owned)
 }
 
 /// `into` — 새 대화로 계속을 기록된 폴더가 아니라 이 폴더에서 연다(기록된 폴더가 지워졌어도 된다).
@@ -968,11 +1053,8 @@ fn launch_spec_in(
                 tr!(ko: "폴더가 없습니다: {into}", en: "The folder does not exist: {into}"),
             );
         }
-        cached_hit(t.id, roots, &id)
-            .or_else(|| locate(t, roots, &id))
-            .ok_or_else(
-                || tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation"),
-            )?;
+        locate(t, roots, &id)
+            .ok_or_else(|| tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation"))?;
         return Ok(LaunchSpec {
             cwd: into.to_string(),
             command: join_argv(&argv)?,
@@ -1003,7 +1085,7 @@ pub(crate) enum CwdMiss {
     NoFolder(String),
 }
 
-/// 화면이 넘긴 경로는 받지 않는다 — 목록과 같은 색인에서만 고르고, 지금 폴더로 있을 때만 준다.
+/// 화면이 넘긴 경로는 받지 않는다 — 기록된 cwd 는 [`conversation_file`] 과 같은 길([`locate`])로 고른 파일의 것이고, 지금 폴더로 있을 때만 준다.
 pub(crate) fn recorded_cwd_in(
     t: &'static SessionTarget,
     roots: &[PathBuf],
@@ -1013,16 +1095,15 @@ pub(crate) fn recorded_cwd_in(
         return Err(CwdMiss::BadId);
     }
     let id = id.to_ascii_lowercase();
-    let (_, cwd) = cached_hit(t.id, roots, &id)
-        .or_else(|| locate(t, roots, &id))
-        .ok_or(CwdMiss::NotFound)?;
+    let (_, cwd) = locate(t, roots, &id).ok_or(CwdMiss::NotFound)?;
     if !Path::new(&cwd).is_dir() {
         return Err(CwdMiss::NoFolder(cwd));
     }
     Ok(cwd)
 }
 
-/// 화면이 넘긴 경로는 받지 않는다 — 목록과 같은 색인에서만 골라, 돌려주는 경로는 언제나 그 에이전트의 루트 아래이고 파싱해 같은 id 로 확인된 파일이다.
+/// 화면이 넘긴 경로는 받지 않는다 — 돌려주는 경로는 언제나 그 에이전트의 루트 아래이고 같은 id 로 확인된 파일이다([`locate`] — Claude 는
+/// 목록 캐시나 파싱, Codex 는 첫 줄 메타).
 /// 예외 — Claude 는 파싱이 대화를 못 알아봐도 이름이 곧 id 인 파일을 쓴다([`named_file`]): 큰 요청 기록 줄이 앞 · 꼬리를 차지하는 동안 파싱이 `None` 이다.
 pub(crate) fn conversation_file(
     t: &'static SessionTarget,
@@ -1035,8 +1116,7 @@ pub(crate) fn conversation_file(
         );
     }
     let id = id.to_ascii_lowercase();
-    cached_hit(t.id, roots, &id)
-        .or_else(|| locate(t, roots, &id))
+    locate(t, roots, &id)
         .map(|(path, _)| path)
         .or_else(|| named_file(t, roots, &id))
         .ok_or_else(|| tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation"))
@@ -1054,24 +1134,29 @@ pub(crate) fn first_line_json(path: &Path) -> Option<Value> {
 pub(crate) fn codex_files_of(roots: &[PathBuf], id: &str) -> Vec<PathBuf> {
     const FILES_MAX: usize = 64;
     let id = id.to_ascii_lowercase();
-    let mut out: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        for y in entries_desc(root).into_iter().filter(|d| d.is_dir()) {
-            for m in entries_desc(&y).into_iter().filter(|d| d.is_dir()) {
-                for d in entries_desc(&m).into_iter().filter(|d| d.is_dir()) {
-                    out.extend(entries_desc(&d).into_iter().filter(|p| {
-                        is_jsonl(p) && p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains(&id))
-                    }));
-                }
-            }
-        }
-    }
+    let mut out: Vec<PathBuf> = roots.iter().flat_map(|root| codex_named_paths(root, &id)).collect();
     out.retain(|p| {
         first_line_json(p).is_some_and(|v| v["type"] == "session_meta" && str_of(&v["payload"]["id"]).is_some_and(|x| x.eq_ignore_ascii_case(&id)))
     });
     out.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
     let over = out.len().saturating_sub(FILES_MAX);
     out.drain(..over);
+    out
+}
+
+/// `<root>/YYYY/MM/DD/` 아래 이름에 `id` 가 든 `.jsonl` — 이름만 보고 내용은 읽지 않는다. 순서는 정하지 않는다.
+fn codex_named_paths(root: &Path, id: &str) -> Vec<PathBuf> {
+    let id = id.to_ascii_lowercase();
+    let mut out = Vec::new();
+    for y in entries_desc(root).into_iter().filter(|d| d.is_dir()) {
+        for m in entries_desc(&y).into_iter().filter(|d| d.is_dir()) {
+            for d in entries_desc(&m).into_iter().filter(|d| d.is_dir()) {
+                out.extend(entries_desc(&d).into_iter().filter(|p| {
+                    is_jsonl(p) && p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains(&id))
+                }));
+            }
+        }
+    }
     out
 }
 
@@ -1095,13 +1180,30 @@ pub(crate) fn conversation_title_at(
     roots: &[PathBuf],
     path: &Path,
 ) -> Option<String> {
+    conversation_title_of(t, roots, path).map(|(title, _)| title)
+}
+
+/// [`conversation_title_at`] 과 출처 — 목록과 같은 규칙([`admitted`] 가 상태 DB 행을 얹은 뒤 [`record`] — 이름 → AI 제목 → 저장된 제목 · 첫 말 → 대체 글).
+/// id 를 아는 조회라 대화라는 증거는 묻지 않는다(그 대화가 맞는지는 `path` 를 고른 [`conversation_file`] 이 봤다).
+pub(crate) fn conversation_title_of(
+    t: &'static SessionTarget,
+    roots: &[PathBuf],
+    path: &Path,
+) -> Option<(String, TitleSource)> {
     let f = stamp(path.to_path_buf())?;
     let p = parsed_of(t, &f)?;
-    let titles = match (t.custom_titles, roots.iter().find(|r| path.starts_with(r))) {
+    let root = roots.iter().find(|r| path.starts_with(r));
+    let titles = match (t.custom_titles, root) {
         (Some(read), Some(root)) => read(root),
         _ => HashMap::new(),
     };
-    Some(record(t, &p, f.mtime_ms, titles.get(&p.id), true).title)
+    let rows = match root {
+        Some(root) => state_rows_of(t, root, std::iter::once(&*p)),
+        None => HashMap::new(),
+    };
+    let p = admitted(p, &rows, false)?;
+    let r = record(t, &p, f.mtime_ms, titles.get(&p.id), true);
+    Some((r.title, r.title_source))
 }
 
 #[cfg(test)]
@@ -1136,6 +1238,7 @@ pub async fn agent_session_launch_spec(
 }
 
 pub(crate) mod codex_rpc;
+pub(crate) mod codex_state;
 pub(crate) mod delete;
 pub(crate) mod edit;
 pub(crate) mod rename;

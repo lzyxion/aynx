@@ -14,6 +14,7 @@ import {
   chatTileRewind,
   chatTileSend,
   chatTileSetEffort,
+  chatTileSetCollabMode,
   chatTileSetModel,
   chatTileSetPermMode,
   chatTileSetTier,
@@ -37,7 +38,7 @@ import {
 import { reviewTargetError, reviewWireOf } from "$lib/chat-tile/chat-tile-review";
 import { claudeGoalSet, goalBudgetOk, goalObjectiveError, goalViewOf } from "$lib/chat-tile/chat-tile-goal";
 import { mcpRowsInherit, mcpRowsOf, mcpStatusOf, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
-import { permModeOk, planOf } from "$lib/chat-tile/chat-tile-mode";
+import { collabModeOk, legacyCodexMode, legacyCodexView, permModeOk, planOf } from "$lib/chat-tile/chat-tile-mode";
 import { bgAgentCount, bgOf, endedTasks, keepStopping, STOP_WAIT_MS, taskOf, tasksOf, upsertTask } from "$lib/chat-tile/chat-tile-tasks";
 import { chatTileBgDoneNotifyKind } from "$lib/chat-tile/chat-tile-status";
 import {
@@ -66,7 +67,7 @@ import {
 import { addSent, clearEnded, compactNoticeDetail, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
 import { findPaneAnywhere, tabOfPane } from "$lib/app/tabs.svelte.js";
 import type { ChatTileSpec } from "$lib/session";
-import { mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
+import { chatTileModesOf, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
 import { cliSeenSeed, rememberCliSeen } from "$lib/app/chat-tile-seen";
 import { noteChatTileConversation, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
 import { setChatTileBusy } from "$lib/app/chat-tile-busy";
@@ -110,6 +111,8 @@ export interface ChatTileTarget {
   conv: string | null;
   /** 명세의 `permMode` — 서버 표에서 잊혔을 때 다시 세우며 싣는다 */
   permMode: string | null;
+  /** 명세의 `collabMode`(Codex 만) — `permMode` 와 같이 싣는다 */
+  collabMode?: string | null;
   /** 명세의 `tier`(Codex 속도 등급) — 다시 세우며 싣는다 */
   tier?: string | null;
   /** 명세의 `seen` — 표시 전용(산 `cliDefault` 가 없을 때 칩이 보인다) · 서버에 싣지 않는다 */
@@ -177,6 +180,12 @@ export interface ChatTileLive {
   permSessions: Record<string, SessionAllowView>;
   /** 모드를 보내는 중 — 칩을 흐리게 */
   modeBusy: boolean;
+  /** Codex 만 — 마지막으로 CLI 가 알린 협업 모드(default · plan) · 고를 수 있는 값. 권한 모드(`cliMode`)와 따로다 · 모르면 null */
+  cliCollab: ChatTileCliMode | null;
+  /** Codex 만 — 서버가 쓸 협업 모드(사람이 고른 것) · null = CLI 기본. Claude 는 늘 null */
+  collabMode: string | null;
+  /** 협업 모드를 보내는 중 */
+  collabBusy: boolean;
   /** 이 창에서 보낸 결정(`requestId` →) — 답이 닿으면 계획 · 늘 허용 흔적을 짓고 지운다 */
   decided: Record<string, { decision: ChatTileDecision; message: string | null }>;
   /** 답한 Claude 계획 — 꼬리를 걷은 뒤에도 사람이 본 글 · 결과를 기록 쪽에 얹는다(`withPlans`). 화면 상태에만 — 명세 · 로그에 싣지 않는다 */
@@ -362,6 +371,12 @@ const settingsAsks = new Map<string, number>();
 const sentTimes = new Map<string, number>();
 const turnStarts = new Map<string, number>();
 const SENT_TIMES_MAX = 64;
+/**
+ * 모드 고르기마다 새 표(`perm|채팅` · `collab|채팅` →) — 앞 고르기의 늦은 답이 뒤 고르기 · 바쁨 표를 건드리지 않게.
+ * 세대는 서버가 쥔 값을 알린 사건(`chosen`) · 스냅숏마다 +1 — 보낸 뒤 서버 값이 먼저 닿았으면 늦은 답으로 덮지 않는다.
+ */
+const modeMarks = new Map<string, symbol>();
+const modeGens = new Map<string, number>();
 let clientSeq = 0;
 let rewindSeq = 0;
 let reconnectWatch = false;
@@ -378,11 +393,36 @@ function reasonIs(e: unknown, code: string): boolean {
   return errText(e).includes(`[${code}]`);
 }
 
+type ModeKind = "perm" | "collab";
+
+function modeKey(kind: ModeKind, chat: string): string {
+  return `${kind}|${chat}`;
+}
+
+function bumpMode(kind: ModeKind, chat: string): void {
+  const k = modeKey(kind, chat);
+  modeGens.set(k, (modeGens.get(k) ?? 0) + 1);
+}
+
+function modeGen(kind: ModeKind, chat: string): number {
+  return modeGens.get(modeKey(kind, chat)) ?? 0;
+}
+
+/** 스냅숏 · 사건의 협업 칸 — 낱말이 아닌 고를 값은 버린다 */
+function collabOf(raw: unknown): ChatTileCliMode | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.mode !== "string") return null;
+  return { mode: r.mode, choices: Array.isArray(r.choices) ? r.choices.filter((c): c is string => typeof c === "string") : [] };
+}
+
 // ── 붙기 · 다시 맞추기 ──
 
+/** 옛 Codex `plan` 은 여기서도 옮긴다 — 파싱을 거치지 않은 명세(창 이관 사본 등)가 넓은 권한으로 다시 세워지지 않게 */
 function remember(tg: ChatTileTarget): ChatTileTarget {
   const cur = targets.get(tg.chat);
-  const next = { ...tg, conv: tg.conv ?? cur?.conv ?? null };
+  const modes = chatTileModesOf(tg.cli, tg.permMode, tg.collabMode ?? null);
+  const next = { ...tg, ...modes, conv: tg.conv ?? cur?.conv ?? null };
   targets.set(tg.chat, next);
   return next;
 }
@@ -410,7 +450,9 @@ function asSeed(s: ChatTileSnapshot): SideChatSnapshot {
   };
 }
 
+/** `prev` 는 같은 CLI 의 사본만 — 다른 CLI 의 모드가 새 사본에 새지 않게(부르는 쪽이 거른다) */
 function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
+  const modes = chatTileModesOf(tg.cli, tg.permMode, tg.collabMode ?? null);
   return {
     cli: tg.cli,
     state: prev?.state ?? { ...emptyLive("stopped", tg.model, tg.conv), effort: tg.effort || null },
@@ -428,9 +470,12 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     partials: prev?.partials ?? [],
     locals: prev?.locals ?? [],
     cliMode: prev?.cliMode ?? null,
-    permMode: prev ? prev.permMode : tg.permMode,
+    permMode: prev ? prev.permMode : modes.permMode,
     permSessions: prev?.permSessions ?? {},
     modeBusy: prev?.modeBusy ?? false,
+    cliCollab: prev?.cliCollab ?? null,
+    collabMode: prev ? prev.collabMode : modes.collabMode,
+    collabBusy: prev?.collabBusy ?? false,
     decided: prev?.decided ?? {},
     plans: prev?.plans ?? [],
     traces: prev?.traces ?? [],
@@ -486,18 +531,28 @@ function keepSessions(state: LiveState, sessions: Record<string, SessionAllowVie
   return out;
 }
 
-/** 메인 PC 창만 명세를 새 객체로 — 칩 밖 값(bypass 등)은 명세에 굳히지 않는다 */
-function writePermMode(chat: string, permMode: string | null): void {
+/**
+ * 다시 세울 때의 값(`targets`)과 메인 PC 창의 명세를 새 객체로 — `undefined` 칸은 그대로 둔다. 칩 밖 값(bypass 등)은 굳히지 않는다.
+ * 바뀐 칸이 없으면 명세를 갈지 않는다(자동 저장을 흔들지 않게). 잎이 이미 다른 채팅으로 바뀌었으면 쓰지 않는다.
+ */
+function writeModes(chat: string, permMode: string | null | undefined, collabMode: string | null | undefined): void {
   const tg = targets.get(chat);
   if (!tg) return;
-  const value = permMode !== null && permModeOk(tg.cli, permMode) ? permMode : null;
-  if (tg.permMode !== value) targets.set(chat, { ...tg, permMode: value });
+  const perm = permMode === undefined ? undefined : permMode !== null && permModeOk(tg.cli, permMode) ? permMode : null;
+  const collab = collabMode === undefined ? undefined : tg.cli === "codex" && collabModeOk(collabMode) ? collabMode : null;
+  const nextTg = { ...tg, ...(perm !== undefined ? { permMode: perm } : {}), ...(collab !== undefined ? { collabMode: collab } : {}) };
+  if (nextTg.permMode !== tg.permMode || (nextTg.collabMode ?? null) !== (tg.collabMode ?? null)) targets.set(chat, nextTg);
   if (isRemote) return;
   const pane = findPaneAnywhere(tg.paneId);
-  if (pane?.kind !== "chat" || !pane.chat || (pane.chat.permMode ?? null) === value) return;
+  if (pane?.kind !== "chat" || !pane.chat || pane.chat.chatId !== chat) return;
+  const permSame = perm === undefined || (pane.chat.permMode ?? null) === perm;
+  const collabSame = collab === undefined || (pane.chat.collabMode ?? null) === collab;
+  if (permSame && collabSame) return;
   const next = { ...pane.chat };
-  if (value === null) delete next.permMode;
-  else next.permMode = value;
+  if (perm === null) delete next.permMode;
+  else if (perm !== undefined) next.permMode = perm;
+  if (collab === null) delete next.collabMode;
+  else if (collab !== undefined) next.collabMode = collab;
   pane.chat = next;
 }
 
@@ -550,8 +605,14 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     if (ev.input !== undefined) inputs[ev.requestId] = ev.input;
     if (ev.sessionAllow) sessions[ev.requestId] = ev.sessionAllow;
   }
-  // 옛 서버(칸 없음)는 모드를 모른다 — 명세를 지우지 않는다
+  // 옛 서버(칸 없음)는 모드를 모른다 — 명세를 지우지 않는다. 협업 칸도 따로 같다(Claude 는 늘 null)
   const knowsMode = snap.permMode !== undefined;
+  const knowsCollab = snap.cli === "codex" && snap.collabMode !== undefined;
+  const modes = chatTileModesOf(snap.cli, knowsMode ? (snap.permMode ?? null) : base.permMode, knowsCollab ? (snap.collabMode ?? null) : base.collabMode);
+  // 옛 `plan` 을 옮겼다 — 서버가 협업 칸을 몰라도 그 값을 명세에 쓴다
+  const migrated = knowsMode && snap.permMode === "plan" && modes.permMode !== "plan";
+  if (knowsMode) bumpMode("perm", chat);
+  if (knowsCollab || migrated) bumpMode("collab", chat);
   lives[chat] = {
     ...base,
     cli: snap.cli,
@@ -568,7 +629,10 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     permSessions: keepSessions(state, sessions),
     pick: snap.model,
     cliMode: snap.cliMode ?? null,
-    permMode: knowsMode ? (snap.permMode ?? null) : base.permMode,
+    permMode: knowsMode ? (migrated ? modes.permMode : (snap.permMode ?? null)) : base.permMode,
+    // 옛 서버(칸 없음)는 협업을 알리지 않는다 — 이 창이 본 값을 둔다
+    cliCollab: snap.cli !== "codex" ? null : snap.cliCollab === undefined ? base.cliCollab : collabOf(snap.cliCollab),
+    collabMode: snap.cli !== "codex" ? null : modes.collabMode,
     commands: snap.commands ? commandsOf(snap.commands) : cachedCommands(snap.cli, tg.cwd),
     context: snap.context ?? null,
     lastCompaction: snap.lastCompaction ?? null,
@@ -593,7 +657,7 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
   checkPreviewEpoch(chat);
   if (snap.status === "running") holdRewind(chat, "[turn-running]");
   if (snap.commands) cacheCommands(snap.cli, tg.cwd, commandsOf(snap.commands));
-  if (knowsMode) writePermMode(chat, snap.permMode ?? null);
+  if (knowsMode || knowsCollab) writeModes(chat, knowsMode ? modes.permMode : undefined, knowsCollab || migrated ? modes.collabMode : undefined);
   const seen = lives[chat].cliDefault;
   if (seen) noteSeen(chat, seen, snap.defaultKnown === true);
   if (snap.status === "running" && conv) noteConversation(chat, conv);
@@ -633,6 +697,7 @@ async function openAndSubscribe(chat: string, token: symbol | undefined): Promis
     effort: tg.effort || null,
     mode: openMode(tg),
     permMode: tg.permMode,
+    collabMode: tg.cli === "codex" ? (tg.collabMode ?? null) : null,
     tier: tg.cli === "codex" && tierWordOk(tg.tier) ? tg.tier : null,
   });
   if (alive.get(chat) !== token) {
@@ -853,11 +918,41 @@ function apply(chat: string, e: ChatTileEvent): void {
   if (ev.t === "exited") holdRewind(chat, "[exited]");
   if (ev.t === "mcpServers") l.mcpServers = ev.names;
   if (ev.t === "cliMode") {
-    l.cliMode = { mode: ev.mode, choices: Array.isArray(ev.choices) ? ev.choices.filter((c) => typeof c === "string") : [] };
+    const seen = { mode: ev.mode, choices: Array.isArray(ev.choices) ? ev.choices.filter((c) => typeof c === "string") : [] };
     // 칸이 없으면 서버가 쥔 값이 바뀌지 않았다(사람이 고른 적 없음)
+    const has = "chosen" in ev;
+    const chosen = has ? (ev.chosen ?? null) : null;
+    if (l.cli === "codex" && legacyCodexMode(seen.choices, chosen, l.cliCollab)) {
+      // 옛 서버 — 스냅숏(`legacy_codex_snapshot`)과 같은 두 축으로. 고른 값이 없으면 앞서 옮긴 읽기 전용 + 계획이 그 서버의 `plan` 이다
+      const v = legacyCodexView(seen, has ? chosen === "plan" : l.permMode === "readOnly" && l.collabMode === "plan");
+      l.cliMode = v.cliMode;
+      l.cliCollab = v.cliCollab;
+      if (has) {
+        // 옛 `plan` = 읽기 전용 + 계획 · 그 밖은 계획이 아니다(그 서버에 협업 칸이 없다) — 알린 값은 명세에 쓰지 않는다
+        const modes = chatTileModesOf("codex", chosen, null);
+        bumpMode("perm", chat);
+        bumpMode("collab", chat);
+        l.permMode = modes.permMode;
+        l.collabMode = modes.collabMode;
+        writeModes(chat, l.permMode, l.collabMode);
+      }
+    } else {
+      l.cliMode = seen;
+      if (has) {
+        bumpMode("perm", chat);
+        l.permMode = chosen;
+        writeModes(chat, chosen, undefined);
+      }
+    }
+  }
+  // 협업 모드는 Codex 만 — Claude 사본에는 받지 않는다(계획은 권한 모드 안에 있다)
+  if (ev.t === "cliCollab" && l.cli === "codex") {
+    l.cliCollab = collabOf(ev);
     if ("chosen" in ev) {
-      l.permMode = ev.chosen ?? null;
-      writePermMode(chat, l.permMode);
+      bumpMode("collab", chat);
+      const chosen = ev.chosen ?? null;
+      l.collabMode = collabModeOk(chosen) ? chosen : null;
+      writeModes(chat, undefined, l.collabMode);
     }
   }
   const conv = l.state.conversationId;
@@ -936,6 +1031,10 @@ function leave(chat: string, unsubscribe = true): void {
   turnStarts.delete(chat);
   endMcpWait(chat);
   settingsAsks.delete(chat);
+  for (const kind of ["perm", "collab"] as const) {
+    modeMarks.delete(modeKey(kind, chat));
+    modeGens.delete(modeKey(kind, chat));
+  }
   delete lives[chat];
   if (tg) {
     setChatTileBusy(tg.paneId, false);
@@ -1694,29 +1793,82 @@ export async function askCliSettings(tg: ChatTileTarget): Promise<boolean> {
 }
 
 /**
- * CLI 자신의 권한 모드 — 성공(산 CLI 에 보냄 · 표에만 적음 둘 다)이면 참. 칩 밖 값은 보내지 않는다.
- * 칩 글자는 CLI 가 알린 `cliMode` 가 맞춘다 — 여기서는 다시 띄울 때의 값(`permMode`)만 고친다.
+ * 모드 하나를 보낸다 — 성공(산 CLI 에 보냄 · 표에만 적음 둘 다)이면 참. 뒤 고르기가 시작됐거나 보낸 뒤 서버 값(`chosen` 사건 ·
+ * 스냅숏)이 먼저 닿았으면 이 답으로 사본 · 명세를 덮지 않는다(참은 그대로 — 보내기는 받혔다). 바쁨 표는 마지막 고르기만 푼다.
  */
-export async function setChatTilePermMode(tg: ChatTileTarget, mode: string): Promise<boolean> {
+async function sendMode(tg: ChatTileTarget, kind: ModeKind, mode: string, send: (chat: string, epoch: number) => Promise<boolean>): Promise<boolean> {
   const chat = tg.chat;
-  if (!permModeOk(tg.cli, mode)) return false;
   remember(tg);
-  const l = lives[chat];
-  if (l) l.modeBusy = true;
+  const key = modeKey(kind, chat);
+  const mark = Symbol();
+  modeMarks.set(key, mark);
+  const busy = (v: boolean) => {
+    const l = lives[chat];
+    if (!l) return;
+    if (kind === "perm") l.modeBusy = v;
+    else l.collabBusy = v;
+  };
+  busy(true);
+  let gen = modeGen(kind, chat);
   try {
-    await withEpoch(chat, (epoch) => chatTileSetPermMode(chat, epoch, mode));
+    // 세대는 시도마다 잰다 — `stale-chat` 의 다시 붙기 스냅숏은 이 보내기보다 앞선 서버 값이다
+    const live = await withEpoch(chat, (epoch) => {
+      gen = modeGen(kind, chat);
+      return send(chat, epoch);
+    });
+    if (modeMarks.get(key) !== mark || modeGen(kind, chat) !== gen) return true;
     const after = lives[chat];
-    if (after) after.permMode = mode;
-    writePermMode(chat, mode);
+    // 산 CLI 가 없었다(표에만 적음) — 알릴 CLI 가 없으니 지난 프로세스가 알린 값이 새 값을 가리지 않게 그 축만 고친다(choices 는 그대로)
+    const seen = !live && after ? (kind === "perm" ? after.cliMode : after.cliCollab) : null;
+    if (kind === "perm") {
+      // 옛 서버(협업 choices 빈 목록)의 Codex 권한은 옛 `plan` 을 갈음한다 — 계획을 남기면 다시 열기가 그 짝을 옮기지 못한다
+      const legacy = !!after && after.cli === "codex" && after.cliCollab?.choices.length === 0;
+      if (after) {
+        after.permMode = mode;
+        if (seen) after.cliMode = { mode, choices: seen.choices };
+        if (legacy) {
+          bumpMode("collab", chat);
+          after.collabMode = null;
+          after.cliCollab = { mode: "default", choices: [] };
+        }
+      }
+      writeModes(chat, mode, legacy ? null : undefined);
+    } else {
+      if (after) {
+        after.collabMode = mode;
+        if (seen) after.cliCollab = { mode, choices: seen.choices };
+      }
+      writeModes(chat, undefined, mode);
+    }
     return true;
   } catch (e) {
     const after = lives[chat];
-    if (after) after.error = errText(e);
+    if (after && modeMarks.get(key) === mark) after.error = errText(e);
     return false;
   } finally {
-    const after = lives[chat];
-    if (after) after.modeBusy = false;
+    if (modeMarks.get(key) === mark) {
+      modeMarks.delete(key);
+      busy(false);
+    }
   }
+}
+
+/**
+ * CLI 자신의 권한 모드 — 칩 밖 값은 보내지 않는다. Codex 협업 모드(계획)는 따로다(`setChatTileCollabMode`).
+ * 칩 글자는 CLI 가 알린 `cliMode` 가 맞춘다 — 여기서는 다시 띄울 때의 값(`permMode`)만 고친다.
+ */
+export function setChatTilePermMode(tg: ChatTileTarget, mode: string): Promise<boolean> {
+  if (!permModeOk(tg.cli, mode)) return Promise.resolve(false);
+  return sendMode(tg, "perm", mode, (chat, epoch) => chatTileSetPermMode(chat, epoch, mode));
+}
+
+/**
+ * Codex 협업 모드(default · plan) — 권한 모드를 바꾸지 않는다. Claude · 틀린 값은 보내지 않는다.
+ * 칩 글자는 CLI 가 알린 `cliCollab` 이 맞춘다 — 여기서는 서버가 쓸 값(`collabMode`)만 고친다.
+ */
+export function setChatTileCollabMode(tg: ChatTileTarget, mode: string): Promise<boolean> {
+  if (tg.cli !== "codex" || !collabModeOk(mode)) return Promise.resolve(false);
+  return sendMode(tg, "collab", mode, (chat, epoch) => chatTileSetCollabMode(chat, epoch, mode));
 }
 
 /** 사람이 타일을 닫았다 — 서버 close + 연결 표 풀기 + 사본 지우기. 원격 창 · 이관 중이면 구독만 푼다(관찰자가 남았으면 그대로) */

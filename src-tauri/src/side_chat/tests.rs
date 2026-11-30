@@ -809,6 +809,11 @@ fn events_serialize_with_tag_t_and_camel_case() {
     );
     assert_eq!(v(Ev::CliMode { mode: "custom".into(), choices: vec![], chosen: None }), json!({"t": "cliMode", "mode": "custom", "choices": []}));
     assert_eq!(
+        v(Ev::CliCollab { mode: "plan".into(), choices: vec!["default".into(), "plan".into()], chosen: Some("plan".into()) }),
+        json!({"t": "cliCollab", "mode": "plan", "choices": ["default", "plan"], "chosen": "plan"})
+    );
+    assert_eq!(v(Ev::CliCollab { mode: "default".into(), choices: vec!["default".into()], chosen: None }), json!({"t": "cliCollab", "mode": "default", "choices": ["default"]}));
+    assert_eq!(
         v(Ev::PermissionResolved { request_id: "0".into(), decision: Some(Decision::Allow), by: ResolvedBy::Human }),
         json!({"t": "permissionResolved", "requestId": "0", "decision": "allow", "by": "human"})
     );
@@ -1243,8 +1248,8 @@ fn codex_external_mcp_args() {
     assert!(!a.iter().any(|x| x.contains("approval_mode='approve'") && !x.starts_with("mcp_servers.aynx-sessions-dev.")), "외부 서버는 늘 묻는다");
 }
 
-/// Codex 실측 MCP 승인(`mcpServer/elicitation/request{_meta.codex_approval_kind: mcp_tool_call}`) → `permission{kind: mcpTool}`(도구 이름은 앞선
-/// `item/started{mcpToolCall}` 에서) · 답은 elicitation 꼴 `{action: accept|decline, content: null}`(id 그대로) · 끝 줄은 도구 카드의 실패(거절 문구).
+/// Codex 실측 MCP 승인(`mcpServer/elicitation/request{_meta.codex_approval_kind: mcp_tool_call}`) → `permission{kind: mcpTool}`(0.164 에는
+/// `_meta.tool_name` 이 없어 도구 이름은 앞선 `item/started{mcpToolCall}` 에서) · 답은 elicitation 꼴 `{action: accept|decline, content: null}`(id 그대로) · 끝 줄은 도구 카드의 실패(거절 문구).
 /// 도구 승인이 아닌 elicitation(폼 입력)은 예전처럼 곧바로 취소.
 #[test]
 fn codex_mcp_approval_maps_to_the_permission_card() {
@@ -2067,7 +2072,7 @@ fn side_chat_adapters_refuse_tile_ops() {
         ("server/producer/mod.rs", include_str!("../server/producer/mod.rs")),
         ("side_chat/guard.rs", include_str!("guard.rs")),
     ] {
-        for m in ["encode_set_perm_mode", "encode_tile_answer", "TileAnswer"] {
+        for m in ["encode_set_perm_mode", "encode_set_collab_mode", "encode_tile_answer", "TileAnswer"] {
             assert!(!src.contains(m), "{name}: {m}");
         }
     }
@@ -2075,9 +2080,14 @@ fn side_chat_adapters_refuse_tile_ops() {
 
 /// 채팅 타일 Codex — 악수 줄을 먹여 준비시킨다. 스레드 답의 정책 칸은 `thread_extra` 로.
 fn codex_tile_ready(perm: Option<&str>, collab: Value, thread_extra: Value) -> (Codex, Vec<Ev>, Vec<String>) {
+    codex_tile_ready_with(perm, None, collab, thread_extra)
+}
+
+/// [`codex_tile_ready`] + 서버가 넘긴 작업 모드.
+fn codex_tile_ready_with(perm: Option<&str>, work: Option<&str>, collab: Value, thread_extra: Value) -> (Codex, Vec<Ev>, Vec<String>) {
     let mut o = xtile(Mode::Fresh, None, &[]);
     o.perm_mode = perm;
-    let mut a = Codex::tile(&o);
+    let mut a = Codex::tile(&o).with_collab_mode(work);
     a.handshake();
     let hs: Vec<&str> = lines(CODEX_HANDSHAKE).collect();
     let mut thread = json!({"thread": {"id": T1, "cliVersion": "0.172.0"}, "model": "gpt-6.2-astra", "reasoningEffort": "high"});
@@ -2104,6 +2114,29 @@ fn on_request(sandbox: &str) -> Value {
     json!({"approvalPolicy": "on-request", "sandbox": {"type": sandbox, "networkAccess": false}})
 }
 
+const PERM4: [&str; 4] = ["readOnly", "auto", "autoReview", "fullAccess"];
+
+fn cli_collab(mode: &str, choices: &[&str]) -> Ev {
+    Ev::CliCollab { mode: mode.into(), choices: choices.iter().map(|s| s.to_string()).collect(), chosen: None }
+}
+
+/// 사람 글 하나의 `turn/start` 몸.
+fn turn_of(a: &mut Codex) -> Value {
+    let s = a.encode_user("hi", &[], None).unwrap();
+    let t = j(&s.stdin[0]);
+    assert_eq!(t["method"], "turn/start");
+    t["params"].clone()
+}
+
+/// 권한 칸 셋 — 없으면 `Null`.
+fn policy_of(t: &Value) -> (Value, Value, Value) {
+    (t["approvalPolicy"].clone(), t["sandboxPolicy"].clone(), t["approvalsReviewer"].clone())
+}
+
+fn tile_settings(s: Value) -> String {
+    json!({"method": "thread/settings/updated", "params": {"threadId": T1, "threadSettings": s}}).to_string()
+}
+
 #[test]
 fn codex_tile_handshake_negotiates_experimental() {
     let mut a = Codex::tile(&xtile(Mode::Fresh, None, &[]));
@@ -2115,12 +2148,13 @@ fn codex_tile_handshake_negotiates_experimental() {
     let (_, evs, _) = codex_tile_ready(None, collab_ok(), on_request("readOnly"));
     assert!(matches!(evs[0], Ev::Ready { .. }));
     let caps = Ev::RewindCaps { files: false, conversation: true };
-    assert_eq!(evs[1..], [cli_mode("readOnly", &["readOnly", "auto", "plan"]), caps.clone()]);
-    // 계획 목록 오류는 악수 실패가 아니다 — 칩에 계획이 없을 뿐
+    assert_eq!(evs[1..], [cli_mode("readOnly", &PERM4), cli_collab("default", &["default", "plan"]), caps.clone()]);
+    // 계획 목록 오류는 악수 실패가 아니다 — 작업 모드 칩에 계획이 없을 뿐(권한 칩은 그대로)
     let (mut a, evs, _) = codex_tile_ready(None, json!({"id": 3, "error": {"code": -32600, "message": "experimental"}}), on_request("readOnly"));
     assert!(!evs.iter().any(|e| matches!(e, Ev::Exited { .. } | Ev::Notice { code: "handshake-failed", .. })), "{evs:?}");
-    assert_eq!(evs[1..], [cli_mode("readOnly", &["readOnly", "auto"]), caps]);
+    assert_eq!(evs[1..], [cli_mode("readOnly", &PERM4), cli_collab("default", &["default"]), caps]);
     assert_eq!(a.encode_set_perm_mode("plan"), Err("bad-mode"));
+    assert_eq!(a.encode_set_collab_mode("plan"), Err("bad-mode"));
     // 사이드 채팅 · 프로듀서는 false · 목록 요청 없음
     for mut x in [Codex::new(&xopts(Mode::Fresh, &[])), Codex::new(&xopts(Mode::Fresh, &[])).producer("p".into())] {
         assert_eq!(j(&x.handshake()[0])["params"]["capabilities"], json!({"experimentalApi": false}));
@@ -2130,83 +2164,228 @@ fn codex_tile_handshake_negotiates_experimental() {
 }
 
 #[test]
-fn codex_tile_mode_from_thread_and_turn() {
-    assert_eq!(codex::codex_mode(Some("on-request"), Some("readOnly")), "readOnly");
-    assert_eq!(codex::codex_mode(Some("on-request"), Some("workspaceWrite")), "auto");
-    for (ap, sb) in [(Some("never"), Some("dangerFullAccess")), (Some("untrusted"), Some("workspaceWrite")), (Some("on-request"), None), (None, None)] {
-        assert_eq!(codex::codex_mode(ap, sb), "custom");
+fn codex_tile_mode_from_native_settings() {
+    let m = codex::codex_mode;
+    assert_eq!(m(Some("on-request"), Some("readOnly"), None), "readOnly", "검토자 칸이 없는 CLI 는 사람 검토");
+    assert_eq!(m(Some("on-request"), Some("readOnly"), Some("user")), "readOnly");
+    assert_eq!(m(Some("on-request"), Some("workspaceWrite"), Some("user")), "auto");
+    assert_eq!(m(Some("on-request"), Some("workspaceWrite"), Some("auto_review")), "autoReview");
+    assert_eq!(m(Some("on-request"), Some("workspaceWrite"), Some("guardian_subagent")), "autoReview", "옛 이름");
+    assert_eq!(m(Some("never"), Some("dangerFullAccess"), None), "fullAccess");
+    assert_eq!(m(Some("never"), Some("dangerFullAccess"), Some("auto_review")), "fullAccess", "묻지 않으니 검토자는 보지 않는다");
+    for (ap, sb, rv) in [
+        (Some("never"), Some("readOnly"), None),
+        (Some("never"), Some("workspaceWrite"), None),
+        (Some("on-request"), Some("dangerFullAccess"), None),
+        (Some("untrusted"), Some("workspaceWrite"), None),
+        (Some("on-failure"), Some("workspaceWrite"), None),
+        (Some("on-request"), Some("readOnly"), Some("auto_review")),
+        (Some("on-request"), Some("workspaceWrite"), Some("other")),
+        (Some("custom"), Some("workspaceWrite"), None),
+        (Some("on-request"), None, None),
+        (None, None, None),
+    ] {
+        assert_eq!(m(ap, sb, rv), "custom", "{ap:?} {sb:?} {rv:?}");
     }
     let (_, evs, _) = codex_tile_ready(None, collab_ok(), on_request("workspaceWrite"));
-    assert_eq!(evs[1], cli_mode("auto", &["readOnly", "auto", "plan"]));
-    let (_, evs, _) = codex_tile_ready(None, collab_ok(), json!({"approvalPolicy": "never", "sandbox": {"type": "dangerFullAccess"}}));
-    assert_eq!(evs[1], cli_mode("custom", &["readOnly", "auto", "plan"]));
+    assert_eq!(evs[1], cli_mode("auto", &PERM4));
+    let (_, evs, _) = codex_tile_ready(None, collab_ok(), json!({"approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "sandbox": {"type": "workspaceWrite"}}));
+    assert_eq!(evs[1], cli_mode("autoReview", &PERM4));
+    let (_, evs, _) = codex_tile_ready(None, collab_ok(), json!({"approvalPolicy": "never", "approvalsReviewer": "user", "sandbox": {"type": "dangerFullAccess"}}));
+    assert_eq!(evs[1], cli_mode("fullAccess", &PERM4));
+    // 세분 정책(객체) · 모르는 샌드박스는 보이기만 — 고를 수 없고 고르지 않으면 싣지 않는다
+    let (mut a, evs, _) = codex_tile_ready(None, collab_ok(), json!({"approvalPolicy": {"granular": {"sandbox_approval": true}}, "sandbox": {"type": "externalSandbox"}}));
+    assert_eq!(evs[1], cli_mode("custom", &PERM4));
+    assert_eq!(a.encode_set_perm_mode("custom"), Err("bad-mode"));
+    assert_eq!(policy_of(&turn_of(&mut a)), (Value::Null, Value::Null, Value::Null), "고르지 않으면 사용자 설정 그대로");
     let (_, evs, _) = codex_tile_ready(None, collab_ok(), json!({}));
-    assert_eq!(evs.len(), 2, "정책 칸이 없으면 아직 모른다");
-    assert!(matches!(evs[1], Ev::RewindCaps { .. }));
+    assert_eq!(evs[1..], [cli_collab("default", &["default", "plan"]), Ev::RewindCaps { files: false, conversation: true }], "정책 칸이 없으면 권한은 아직 모른다");
+    // 실행 때 받은 값이 넷(과 옛 `plan`) 밖이면 고르지 않은 것으로
+    for bad in ["dangerFullAccess", "never", "custom", "default", ""] {
+        let (mut b, evs, _) = codex_tile_ready(Some(bad), collab_ok(), on_request("readOnly"));
+        assert_eq!(evs[1], cli_mode("readOnly", &PERM4), "{bad}");
+        assert_eq!(policy_of(&turn_of(&mut b)), (Value::Null, Value::Null, Value::Null), "{bad}");
+    }
+}
 
-    let turns = std::cell::RefCell::new(Vec::<Value>::new());
-    let (mut a, _, _) = codex_tile_ready(None, collab_ok(), on_request("readOnly"));
-    let send = |a: &mut Codex| {
-        let s = a.encode_user("hi", &[], None).unwrap();
-        let t = j(&s.stdin[0]);
-        assert_eq!(t["method"], "turn/start");
-        turns.borrow_mut().push(t["params"].clone());
-        t["params"].clone()
+/// 넷의 줄 꼴 · 모든 바꿈(넓은 데서 나오기 포함) — 넓히는 짝은 고른 `fullAccess` 의 턴에만 · 권한만 고르면 작업 모드 칸은 없다.
+#[test]
+fn codex_tile_perm_wire_all_transitions() {
+    let want = |m: &str| match m {
+        "readOnly" => (json!("on-request"), json!({"type": "readOnly"}), json!("user")),
+        "auto" => (json!("on-request"), json!({"type": "workspaceWrite"}), json!("user")),
+        "autoReview" => (json!("on-request"), json!({"type": "workspaceWrite"}), json!("auto_review")),
+        "fullAccess" => (json!("never"), json!({"type": "dangerFullAccess"}), json!("user")),
+        _ => unreachable!(),
     };
-    let t = send(&mut a);
+    for from in PERM4 {
+        for to in PERM4 {
+            let (mut a, _, _) = codex_tile_ready(None, collab_ok(), json!({"approvalPolicy": {"granular": {}}, "sandbox": {"type": "readOnly"}}));
+            let s = a.encode_set_perm_mode(from).unwrap();
+            assert_eq!((s.evs, s.stdin.len()), (vec![cli_mode(from, &PERM4)], 0), "사건 즉시 · stdin 없음");
+            assert_eq!(policy_of(&turn_of(&mut a)), want(from), "{from}");
+            a.encode_set_perm_mode(to).unwrap();
+            let t = turn_of(&mut a);
+            assert_eq!(policy_of(&t), want(to), "{from} → {to}");
+            assert!(t.get("collaborationMode").is_none(), "{from} → {to}");
+            let s = t.to_string();
+            assert_eq!(s.contains("dangerFullAccess") || s.contains("\"never\""), to == "fullAccess", "{s}");
+            assert!(!s.contains("\"untrusted\""));
+        }
+    }
+}
+
+/// 고른 모드가 이미 CLI 의 것이면 처음엔 싣지 않는다(사용자 config 의 세부) · 한 번 실은 뒤로는 매 턴 · 바뀐 칸만 오는 알림.
+#[test]
+fn codex_tile_perm_native_settings_and_restore() {
+    let native_auto = json!({"approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": {"type": "workspaceWrite", "networkAccess": true}});
+    let (mut a, evs, _) = codex_tile_ready(Some("auto"), collab_ok(), native_auto);
+    assert_eq!(evs[1], cli_mode("auto", &PERM4));
+    assert_eq!(policy_of(&turn_of(&mut a)), (Value::Null, Value::Null, Value::Null), "다시 띄운 타일 — 이미 그 모드");
+    // 다르면 첫 턴부터 · 알림이 늦거나 옛 값을 말해도 고른 값을 싣는다(넓은 값이 남지 않게)
+    let (mut b, _, _) = codex_tile_ready(Some("auto"), collab_ok(), on_request("readOnly"));
+    assert_eq!(turn_of(&mut b)["sandboxPolicy"], json!({"type": "workspaceWrite"}));
+    b.on_line(&tile_settings(json!({"approvalPolicy": "on-request", "sandboxPolicy": {"type": "workspaceWrite"}})));
+    assert_eq!(turn_of(&mut b)["sandboxPolicy"], json!({"type": "workspaceWrite"}), "한 번 실은 뒤로는 매 턴");
+    b.encode_set_perm_mode("fullAccess").unwrap();
+    turn_of(&mut b);
+    b.on_line(&tile_settings(json!({"approvalPolicy": "never", "sandboxPolicy": {"type": "dangerFullAccess"}})));
+    b.encode_set_perm_mode("readOnly").unwrap();
+    assert_eq!(policy_of(&turn_of(&mut b)), (json!("on-request"), json!({"type": "readOnly"}), json!("user")), "Full Access 에서 나온다");
+    let (mut r, _, _) = codex_tile_ready(Some("autoReview"), collab_ok(), on_request("workspaceWrite"));
+    assert_eq!(turn_of(&mut r)["approvalsReviewer"], "auto_review");
+    r.encode_set_perm_mode("auto").unwrap();
+    assert_eq!(policy_of(&turn_of(&mut r)), (json!("on-request"), json!({"type": "workspaceWrite"}), json!("user")), "검토 맡기기에서 나온다");
+
+    // 고르지 않은 타일 — CLI 가 알린 것(바뀐 칸만)을 보인다
+    let (mut c, _, _) = codex_tile_ready(None, collab_ok(), on_request("workspaceWrite"));
+    assert_eq!(c.on_line(&tile_settings(json!({"approvalsReviewer": "guardian_subagent"}))).evs, vec![cli_mode("autoReview", &PERM4)]);
+    assert_eq!(c.on_line(&tile_settings(json!({"approvalsReviewer": "auto_review"}))).evs, vec![], "같은 모드는 되풀이하지 않는다");
+    assert_eq!(c.on_line(&tile_settings(json!({"approvalsReviewer": "user"}))).evs, vec![cli_mode("auto", &PERM4)]);
+    assert_eq!(c.on_line(&tile_settings(json!({"approvalPolicy": "never", "sandboxPolicy": {"type": "dangerFullAccess"}}))).evs, vec![cli_mode("fullAccess", &PERM4)]);
+    assert_eq!(c.on_line(&tile_settings(json!({"sandboxPolicy": {"type": "readOnly"}}))).evs, vec![cli_mode("custom", &PERM4)], "never + readOnly");
+    let s = c.on_line(&tile_settings(json!({"model": "gpt-6.1-terra"})));
+    assert!(!s.evs.iter().any(|e| matches!(e, Ev::CliMode { .. } | Ev::CliCollab { .. })), "정책 칸이 없는 알림은 그대로: {:?}", s.evs);
+    assert_eq!(c.on_line(&tile_settings(json!({"collaborationMode": {"mode": "plan", "settings": {}}}))).evs, vec![cli_collab("plan", &["default", "plan"])]);
+    assert_eq!(c.on_line(&tile_settings(json!({"collaborationMode": {"mode": "pairProgramming"}}))).evs, vec![cli_collab("custom", &["default", "plan"])]);
+    assert_eq!(c.on_line(&tile_settings(json!({"collaborationMode": null}))).evs, vec![cli_collab("default", &["default", "plan"])]);
+    assert_eq!(c.dropped(), Dropped::default(), "채팅 타일은 아는 알림");
+    // 사람이 고른 값이 있으면 그것을 보인다(다음 턴에 실린다)
+    c.encode_set_perm_mode("auto").unwrap();
+    assert!(c.on_line(&tile_settings(json!({"approvalPolicy": "on-request", "sandboxPolicy": {"type": "readOnly"}}))).evs.is_empty());
+}
+
+/// 작업 모드는 권한과 따로 — 작업 모드만 고르면 물려받은 권한 그대로 · 권한을 바꿔도 계획 그대로.
+#[test]
+fn codex_tile_collab_axis_keeps_permissions() {
+    let (mut a, _, _) = codex_tile_ready(None, collab_ok(), on_request("workspaceWrite"));
+    let t = turn_of(&mut a);
     let mut keys: Vec<&str> = t.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort();
     assert_eq!(keys, ["input", "model", "threadId"], "사람이 고른 적이 없으면 1단계 그대로");
-    let s = a.encode_set_perm_mode("auto").unwrap();
-    assert_eq!((s.evs, s.stdin.len()), (vec![cli_mode("auto", &["readOnly", "auto", "plan"])], 0), "사건 즉시 · stdin 없음");
-    let t = send(&mut a);
-    assert_eq!((&t["approvalPolicy"], &t["sandboxPolicy"]), (&json!("on-request"), &json!({"type": "workspaceWrite"})));
-    assert!(t.get("collaborationMode").is_none());
-    a.encode_set_perm_mode("plan").unwrap();
-    let t = send(&mut a);
-    assert_eq!(t["sandboxPolicy"], json!({"type": "readOnly"}));
+    let s = a.encode_set_collab_mode("plan").unwrap();
+    assert_eq!((s.evs, s.stdin.len()), (vec![cli_collab("plan", &["default", "plan"])], 0), "사건 즉시 · stdin 없음");
+    let t = turn_of(&mut a);
     assert_eq!(t["collaborationMode"], json!({"mode": "plan", "settings": {"model": "gpt-6.2-astra", "reasoning_effort": null, "developer_instructions": null}}));
-    a.encode_set_perm_mode("auto").unwrap();
-    let t = send(&mut a);
-    assert_eq!((t["collaborationMode"]["mode"].as_str(), &t["sandboxPolicy"]), (Some("default"), &json!({"type": "workspaceWrite"})), "계획에서 나온다");
-    a.encode_set_perm_mode("readOnly").unwrap();
-    let t = send(&mut a);
-    assert_eq!((t["collaborationMode"]["mode"].as_str(), &t["sandboxPolicy"]), (Some("default"), &json!({"type": "readOnly"})));
-    for bad in ["fullAccess", "never", "dangerFullAccess", "untrusted", "custom", "default", ""] {
+    assert_eq!(policy_of(&t), (Value::Null, Value::Null, Value::Null), "물려받은 권한 그대로");
+    a.encode_set_perm_mode("fullAccess").unwrap();
+    let t = turn_of(&mut a);
+    assert_eq!((t["collaborationMode"]["mode"].as_str(), &t["sandboxPolicy"]), (Some("plan"), &json!({"type": "dangerFullAccess"})));
+    a.encode_set_collab_mode("default").unwrap();
+    let t = turn_of(&mut a);
+    assert_eq!((t["collaborationMode"]["mode"].as_str(), &t["sandboxPolicy"]), (Some("default"), &json!({"type": "dangerFullAccess"})), "계획에서 나와도 권한 그대로");
+    for bad in ["readOnly", "auto", "fullAccess", "custom", "Plan", ""] {
+        assert_eq!(a.encode_set_collab_mode(bad), Err("bad-mode"), "{bad}");
+    }
+    for bad in ["plan_x", "never", "dangerFullAccess", "untrusted", "custom", "default", ""] {
         assert_eq!(a.encode_set_perm_mode(bad), Err("bad-mode"), "{bad}");
     }
-    for t in turns.borrow().iter() {
-        let s = t.to_string();
-        for bad in ["\"never\"", "\"untrusted\"", "dangerFullAccess", "danger-full-access"] {
-            assert!(!s.contains(bad), "{bad}: {s}");
-        }
-    }
-    // `thread/settings/updated` — 사람이 고른 모드가 있으면 그것 · 없으면 사용자 설정을 다시 센다
-    let settings = |ap: &str, sb: &str| {
-        json!({"method": "thread/settings/updated", "params": {"threadId": T1, "threadSettings": {"approvalPolicy": ap, "sandboxPolicy": {"type": sb}}}}).to_string()
-    };
-    assert!(a.on_line(&settings("on-request", "workspaceWrite")).evs.is_empty(), "사람이 고른 readOnly 그대로");
+    // 기본에서 기본은 싣지 않는다 · CLI 가 계획이라 알렸으면 기본을 싣는다
     let (mut b, _, _) = codex_tile_ready(None, collab_ok(), on_request("readOnly"));
-    assert_eq!(b.on_line(&settings("on-request", "workspaceWrite")).evs, vec![cli_mode("auto", &["readOnly", "auto", "plan"])]);
-    assert_eq!(b.on_line(&settings("untrusted", "workspaceWrite")).evs, vec![cli_mode("custom", &["readOnly", "auto", "plan"])]);
-    assert_eq!(b.dropped(), Dropped::default(), "채팅 타일은 아는 알림");
-    // 다시 띄울 때의 모드는 첫 턴부터
-    let (mut c, evs, _) = codex_tile_ready(Some("auto"), collab_ok(), on_request("readOnly"));
-    assert_eq!(evs[1], cli_mode("auto", &["readOnly", "auto", "plan"]));
-    let s = c.encode_user("hi", &[], None).unwrap();
-    assert_eq!(j(&s.stdin[0])["params"]["sandboxPolicy"], json!({"type": "workspaceWrite"}));
-    // 계획을 알리지 않은 CLI 에는 계획 칸을 싣지 않는다
-    let (mut d, _, _) = codex_tile_ready(Some("plan"), json!({"id": 3, "error": {"code": -32600, "message": "x"}}), on_request("readOnly"));
-    let s = d.encode_user("hi", &[], None).unwrap();
-    assert!(j(&s.stdin[0])["params"].get("collaborationMode").is_none());
+    assert!(b.encode_set_collab_mode("default").is_ok());
+    assert!(turn_of(&mut b).get("collaborationMode").is_none());
+    b.on_line(&tile_settings(json!({"collaborationMode": {"mode": "plan"}})));
+    assert_eq!(turn_of(&mut b)["collaborationMode"]["mode"], "default");
+    // 다시 띄울 때 서버가 넘긴 작업 모드 · 모르는 값은 버린다
+    let (mut c, evs, _) = codex_tile_ready_with(None, Some("plan"), collab_ok(), on_request("readOnly"));
+    assert!(evs.contains(&cli_collab("plan", &["default", "plan"])), "{evs:?}");
+    assert_eq!(turn_of(&mut c)["collaborationMode"]["mode"], "plan");
+    let (mut x, _, _) = codex_tile_ready_with(None, Some("bogus"), collab_ok(), on_request("readOnly"));
+    assert!(turn_of(&mut x).get("collaborationMode").is_none());
+    // 고른 모델이 없어도 스레드 모델이면 계획을 싣는다 · 고른 모델이 있으면 그것
+    let (mut m, _, _) = codex_tile_ready_with(None, Some("plan"), collab_ok(), json!({"model": null}));
+    assert_eq!(m.encode_user("hi", &[], None).unwrap_err(), "not-ready", "모델 이름을 모르면 계획 없이 보내지 않는다");
+    m.encode_set_model("gpt-6.1-terra").unwrap();
+    assert_eq!(turn_of(&mut m)["collaborationMode"]["settings"]["model"], "gpt-6.1-terra");
+    let (mut n, _, _) = codex_tile_ready_with(None, Some("plan"), collab_ok(), json!({"model": null}));
+    n.encode_set_collab_mode("default").unwrap();
+    assert!(turn_of(&mut n).get("collaborationMode").is_none(), "Default 로 풀린다");
+    // 목록 답이 준비보다 늦어도 계획은 막지 않는다(CLI 가 판단) · 늦은 답이 계획을 알리면 그대로
+    let mut l = Codex::tile(&xtile(Mode::Fresh, None, &[])).with_collab_mode(Some("plan"));
+    l.handshake();
+    let hs: Vec<&str> = lines(CODEX_HANDSHAKE).collect();
+    let thread = json!({"id": 4, "result": {"thread": {"id": T1, "cliVersion": "0.172.0"}, "model": "gpt-6.2-astra"}});
+    for line in [hs[0].to_string(), hs[2].to_string(), thread.to_string()] {
+        l.on_line(&line);
+    }
+    assert_eq!(turn_of(&mut l)["collaborationMode"]["mode"], "plan");
+    assert_eq!(l.on_line(&collab_ok().to_string()).evs, vec![cli_collab("plan", &["default", "plan"])]);
+    assert_eq!(turn_of(&mut l)["collaborationMode"]["mode"], "plan");
     // 모델 이름을 모르면 계획은 아직
     let mut e = Codex::tile(&xtile(Mode::Fresh, None, &[]));
     e.handshake();
     for l in [lines(CODEX_HANDSHAKE).next().unwrap().to_string(), collab_ok().to_string()] {
         e.on_line(&l);
     }
+    assert_eq!(e.encode_set_collab_mode("plan"), Err("not-ready"));
     assert_eq!(e.encode_set_perm_mode("plan"), Err("not-ready"));
-    assert!(e.encode_set_perm_mode("auto").is_ok());
+    assert!(e.encode_set_perm_mode("fullAccess").is_ok());
+    // 사이드 채팅 · 프로듀서는 두 축 다 모른다
+    for mut y in [Codex::new(&xopts(Mode::Fresh, &[])), Codex::new(&xopts(Mode::Fresh, &[])).producer("p".into())] {
+        assert_eq!(y.encode_set_collab_mode("plan"), Err("unsupported"));
+        assert_eq!(y.encode_set_perm_mode("fullAccess"), Err("unsupported"));
+    }
+}
+
+/// 권한 칸에 계획이 들던 옛 저장 값 — `readOnly` + 계획(실행 때 · 칩 op 로 직접 받아도).
+#[test]
+fn codex_tile_legacy_plan_is_read_only_plus_plan() {
+    let (mut a, evs, _) = codex_tile_ready(Some("plan"), collab_ok(), on_request("workspaceWrite"));
+    assert_eq!(evs[1..3], [cli_mode("readOnly", &PERM4), cli_collab("plan", &["default", "plan"])]);
+    let t = turn_of(&mut a);
+    assert_eq!(policy_of(&t), (json!("on-request"), json!({"type": "readOnly"}), json!("user")));
+    assert_eq!(t["collaborationMode"]["mode"], "plan");
+    let (mut b, _, _) = codex_tile_ready(Some("fullAccess"), collab_ok(), on_request("readOnly"));
+    assert_eq!(turn_of(&mut b)["sandboxPolicy"], json!({"type": "dangerFullAccess"}));
+    let s = b.encode_set_perm_mode("plan").unwrap();
+    assert_eq!((s.evs, s.stdin.len()), (vec![cli_mode("readOnly", &PERM4), cli_collab("plan", &["default", "plan"])], 0));
+    let t = turn_of(&mut b);
+    assert_eq!((policy_of(&t), t["collaborationMode"]["mode"].as_str()), ((json!("on-request"), json!({"type": "readOnly"}), json!("user")), Some("plan")));
+    // 서버가 작업 모드를 따로 넘기면 그것
+    let (mut c, _, _) = codex_tile_ready_with(Some("plan"), Some("default"), collab_ok(), on_request("readOnly"));
+    let t = turn_of(&mut c);
+    assert!(t.get("collaborationMode").is_none() && t.get("sandboxPolicy").is_none(), "{t}");
+}
+
+/// 계획을 알리지 않은 CLI 로 다시 띄운 계획 — 기본으로 조용히 보내지 않는다(턴 줄 없음 · 칩엔 계획이 낯선 값으로) · Default 가 풀고 권한은 그대로.
+#[test]
+fn codex_tile_restored_plan_without_cli_support_blocks_turns() {
+    let no_plan = || json!({"id": 3, "error": {"code": -32600, "message": "x"}});
+    for (perm, work, want) in [
+        (Some("fullAccess"), Some("plan"), (json!("never"), json!({"type": "dangerFullAccess"}), json!("user"))),
+        (Some("plan"), None, (json!("on-request"), json!({"type": "readOnly"}), json!("user"))),
+    ] {
+        let (mut d, evs, _) = codex_tile_ready_with(perm, work, no_plan(), on_request("workspaceWrite"));
+        assert!(evs.contains(&cli_collab("plan", &["default"])), "{perm:?}: {evs:?}");
+        assert_eq!(d.encode_user("hi", &[], Some("c1")).unwrap_err(), "unsupported", "{perm:?}");
+        assert_eq!(d.encode_user("again", &[], None).unwrap_err(), "unsupported", "되풀이해도 막힌다");
+        assert_eq!(d.encode_set_collab_mode("plan"), Err("bad-mode"), "살아 있는 세션에서 새로 고르는 계획은 거절");
+        let s = d.encode_set_collab_mode("default").unwrap();
+        assert_eq!(s.evs, vec![cli_collab("default", &["default"])]);
+        let t = turn_of(&mut d);
+        assert!(t.get("collaborationMode").is_none(), "{t}");
+        assert_eq!(policy_of(&t), want, "{perm:?}: 고른 권한 그대로");
+    }
 }
 
 #[test]
@@ -2223,7 +2402,7 @@ fn codex_tile_accept_for_session_same_command_only() {
     assert_eq!(j(&d.stdin[0]), json!({"jsonrpc": "2.0", "id": 5, "result": {"decision": "acceptForSession"}}));
     assert_eq!(d.evs, vec![Ev::PermissionResolved { request_id: "5".into(), decision: Some(Decision::Allow), by: ResolvedBy::Human }]);
     let mut out: Vec<String> = d.stdin.clone();
-    // 파일 승인 · apply_patch 감싸개 · MCP 승인에는 없다(대기는 남는다)
+    // 파일 승인 · apply_patch 감싸개 · 옛 CLI(`_meta.persist` 없음)의 MCP 승인에는 없다(대기는 남는다)
     let mut it = lines(CODEX_APPLY_PATCH);
     a.on_line(it.next().unwrap());
     for l in it {
@@ -2247,6 +2426,111 @@ fn codex_tile_accept_for_session_same_command_only() {
     for bad in ["\"acceptWithExecpolicyAmendment\"", "\"availableDecisions\"", "proposedExecpolicyAmendment"] {
         assert!(!code.contains(bad), "{bad}");
     }
+}
+
+/// Codex 0.172 꼴 MCP 도구 승인(`mcp_tool_call.rs` — 폼 · 빈 스키마 · `_meta.tool_name` · `_meta.persist`)의 한 줄.
+fn codex_mcp_approval_172(id: u64, server: &str, tool: Value, persist: Value) -> Value {
+    json!({"method": "mcpServer/elicitation/request", "id": id, "params": {"threadId": T1, "turnId": "t1",
+        "serverName": server, "mode": "form", "message": "Allow?", "requestedSchema": {"type": "object", "properties": {}},
+        "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": tool, "persist": persist, "tool_params": {}}}})
+}
+
+/// 늘 허용 = `_meta.persist: "session"` 답 — 그 요청의 `_meta.tool_name` 으로 보이고(동시 요청 · 막 시작한 다른 도구와 섞이지 않는다), 한 번 허용 ·
+/// 거절에는 `_meta` 가 없고 `always` 는 어디에도 없다.
+#[test]
+fn codex_tile_mcp_session_allow_uses_the_request_tool() {
+    let (mut a, _, _) = codex_tile_ready(None, collab_ok(), on_request("readOnly"));
+    // 막 시작한 도구는 peek — 그래도 카드 · 늘 허용은 요청이 말한 도구
+    a.on_line(lines(CODEX_MCP_APPROVAL).next().unwrap());
+    let mut cards = Vec::new();
+    for (id, tool, persist) in [(21, "write", json!("session")), (22, "read", json!(["session", "always"])), (23, "list", json!("session"))] {
+        let s = a.on_line(&codex_mcp_approval_172(id, "ask", json!(tool), persist).to_string());
+        assert!(s.stdin.is_empty());
+        let Ev::Permission { request_id, title, tool_name, input, session_allow, .. } = s.evs[0].clone() else { panic!("{:?}", s.evs) };
+        assert_eq!((title.as_str(), tool_name.as_str()), (format!("ask · {tool}").as_str(), format!("mcp__ask__{tool}").as_str()));
+        assert_eq!(input.unwrap()["tool"], tool);
+        assert_eq!(session_allow, Some(SessionAllow { kind: "mcp", detail: format!("ask · {tool}") }));
+        cards.push(request_id);
+    }
+    let d = a.encode_tile_answer(&cards[0], TileAnswer::AllowSession).unwrap();
+    assert_eq!(j(&d.stdin[0]), json!({"jsonrpc": "2.0", "id": 21, "result": {"action": "accept", "content": null, "_meta": {"persist": "session"}}}));
+    assert_eq!(d.evs, vec![Ev::PermissionResolved { request_id: "21".into(), decision: Some(Decision::Allow), by: ResolvedBy::Human }]);
+    assert_eq!(a.encode_tile_answer(&cards[0], TileAnswer::AllowSession), Err("unknown-request"), "한 번만 답한다");
+    let d = a.encode_decision(&cards[1], Decision::Allow, None).unwrap();
+    assert_eq!(j(&d.stdin[0]), json!({"jsonrpc": "2.0", "id": 22, "result": {"action": "accept", "content": null}}), "한 번 허용은 기억하지 않는다");
+    let d = a.encode_decision(&cards[2], Decision::Deny, None).unwrap();
+    assert_eq!(j(&d.stdin[0]), json!({"jsonrpc": "2.0", "id": 23, "result": {"action": "decline", "content": null}}));
+    // 지어낸 결정 — 없는 요청 · 질문 답 꼴
+    assert_eq!(a.encode_tile_answer("99", TileAnswer::AllowSession), Err("unknown-request"));
+    let s = a.on_line(&codex_mcp_approval_172(24, "ask", json!("write"), json!("session")).to_string());
+    let Ev::Permission { request_id, .. } = &s.evs[0] else { panic!("{:?}", s.evs) };
+    assert_eq!(a.encode_tile_answer(request_id, TileAnswer::Answers(&json!({"q": "x"}))), Err("bad-answer"));
+    let src = include_str!("codex.rs").replace("\r\n", "\n");
+    let code = src.split("#[cfg(test)]").next().unwrap();
+    assert!(!code.contains("\"persist\": \"always\"") && !code.contains("\"always\"}"), "always 는 내지 않는다");
+}
+
+/// CLI 가 지은 꼴이 아니면 늘 허용을 내지 않는다 — 카드 · 한 번 허용 · 거절은 그대로, 지어낸 늘 허용은 `[no-session-allow]` 이고 대기는 남는다.
+#[test]
+fn codex_tile_mcp_session_allow_only_for_the_cli_shape() {
+    let good = codex_mcp_approval_172(30, "ask", json!("write"), json!("session"));
+    let edit = |f: &dyn Fn(&mut Value)| {
+        let mut v = good.clone();
+        f(&mut v);
+        v
+    };
+    let long = "t".repeat(129);
+    let clipped = format!("ask · {}", "t".repeat(128));
+    let cases: Vec<(&str, Value, &str)> = vec![
+        ("persist 없음", edit(&|v| { v["params"]["_meta"].as_object_mut().unwrap().remove("persist"); }), "ask · write"),
+        ("persist always 만", edit(&|v| v["params"]["_meta"]["persist"] = json!("always")), "ask · write"),
+        ("persist 배열에 session 없음", edit(&|v| v["params"]["_meta"]["persist"] = json!(["always"])), "ask · write"),
+        ("persist 숫자", edit(&|v| v["params"]["_meta"]["persist"] = json!(1)), "ask · write"),
+        ("URL 모드", edit(&|v| v["params"]["mode"] = json!("url")), "ask · write"),
+        ("url 칸", edit(&|v| v["params"]["url"] = json!("https://example.com/verify")), "ask · write"),
+        ("입력 칸이 있는 폼", edit(&|v| v["params"]["requestedSchema"]["properties"] = json!({"code": {"type": "string"}})), "ask · write"),
+        ("필수 칸", edit(&|v| v["params"]["requestedSchema"]["required"] = json!(["code"])), "ask · write"),
+        ("스키마 딴 칸", edit(&|v| v["params"]["requestedSchema"]["title"] = json!("Verify")), "ask · write"),
+        ("스키마 없음", edit(&|v| { v["params"].as_object_mut().unwrap().remove("requestedSchema"); }), "ask · write"),
+        ("도구 이름 공백", edit(&|v| v["params"]["_meta"]["tool_name"] = json!("bad name")), "ask · bad name"),
+        // 보이는 이름은 128 바이트까지
+        ("도구 이름 129자", edit(&|v| v["params"]["_meta"]["tool_name"] = json!(long)), clipped.as_str()),
+        ("도구 이름 빈 글", edit(&|v| v["params"]["_meta"]["tool_name"] = json!("")), "ask"),
+        ("도구 이름 숫자", edit(&|v| v["params"]["_meta"]["tool_name"] = json!(7)), "ask"),
+        ("서버 이름 이상", edit(&|v| v["params"]["serverName"] = json!("a/b")), "a/b · write"),
+        // 옛 CLI — 도구 이름 칸이 없으면 막 시작한 도구(peek)를 보이기만 한다
+        ("도구 이름 칸 없음", edit(&|v| { v["params"]["_meta"].as_object_mut().unwrap().remove("tool_name"); }), "ask · peek"),
+    ];
+    for (why, line, title_want) in cases {
+        let (mut a, _, _) = codex_tile_ready(None, collab_ok(), on_request("readOnly"));
+        a.on_line(lines(CODEX_MCP_APPROVAL).next().unwrap());
+        let s = a.on_line(&line.to_string());
+        assert!(s.stdin.is_empty(), "{why}");
+        let Ev::Permission { request_id, kind, title, session_allow, .. } = s.evs[0].clone() else { panic!("{why}: {:?}", s.evs) };
+        assert_eq!((kind, session_allow), (PermKind::McpTool, None), "{why}");
+        assert_eq!(title, title_want, "{why}");
+        assert_eq!(a.encode_tile_answer(&request_id, TileAnswer::AllowSession), Err("no-session-allow"), "{why}");
+        let d = a.encode_decision(&request_id, Decision::Allow, None).unwrap();
+        assert_eq!(j(&d.stdin[0])["result"], json!({"action": "accept", "content": null}), "{why}");
+    }
+    // 도구 승인이 아닌 elicitation 은 예전처럼 곧바로 취소 — persist 가 붙어 있어도
+    let (mut a, _, _) = codex_tile_ready(None, collab_ok(), on_request("readOnly"));
+    let s = a.on_line(&edit(&|v| { v["params"]["_meta"].as_object_mut().unwrap().remove("codex_approval_kind"); }).to_string());
+    assert_eq!(j(&s.stdin[0]), json!({"jsonrpc": "2.0", "id": 30, "result": {"action": "cancel"}}));
+    assert!(!s.evs.iter().any(|e| matches!(e, Ev::Permission { .. })));
+}
+
+/// 사이드 채팅(채팅 타일이 아님)은 늘 허용이 없다 — 도구 이름은 요청의 것으로 보인다.
+#[test]
+fn codex_side_chat_mcp_approval_has_no_session_allow() {
+    let mut a = codex_ready();
+    a.on_line(lines(CODEX_MCP_APPROVAL).next().unwrap());
+    let s = a.on_line(&codex_mcp_approval_172(40, "ask", json!("write"), json!("session")).to_string());
+    let Ev::Permission { request_id, title, tool_name, input, session_allow, .. } = s.evs[0].clone() else { panic!("{:?}", s.evs) };
+    assert_eq!((title.as_str(), tool_name.as_str(), input, session_allow), ("ask · write", "mcp__ask__write", None, None));
+    assert_eq!(a.encode_tile_answer(&request_id, TileAnswer::AllowSession), Err("unsupported"));
+    let d = a.encode_decision(&request_id, Decision::Allow, None).unwrap();
+    assert_eq!(j(&d.stdin[0])["result"], json!({"action": "accept", "content": null}));
 }
 
 #[test]
@@ -2466,7 +2750,7 @@ fn commands_of(evs: &[Ev]) -> Vec<&Ev> {
 
 /// 압축 · 사용량 시험에서 모드 · 목록 · MCP 상태 · CLI 기본 사건은 걸러 본다.
 fn no_chrome(evs: Vec<Ev>) -> Vec<Ev> {
-    evs.into_iter().filter(|e| !matches!(e, Ev::CliMode { .. } | Ev::Commands { .. } | Ev::McpStatus { .. } | Ev::CliDefault { .. })).collect()
+    evs.into_iter().filter(|e| !matches!(e, Ev::CliMode { .. } | Ev::CliCollab { .. } | Ev::Commands { .. } | Ev::McpStatus { .. } | Ev::CliDefault { .. })).collect()
 }
 
 fn ok_end() -> Ev {

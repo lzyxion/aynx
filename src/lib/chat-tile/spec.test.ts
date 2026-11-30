@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   chatTileIdOk,
+  chatTileModesOf,
   mergeSeen,
   newChatTileId,
   parseChatTileSpec,
@@ -65,13 +66,14 @@ describe("parseChatTileSpec", () => {
     const base = { chatId: ID, model: "", effort: "", cwd: "" };
     expect(parseChatTileSpec({ ...base, cli: "claude", permMode: "acceptEdits" })?.permMode).toBe("acceptEdits");
     expect(parseChatTileSpec({ ...base, cli: "claude", permMode: "auto" })?.permMode).toBe("auto");
-    expect(parseChatTileSpec({ ...base, cli: "codex", permMode: "readOnly" })?.permMode).toBe("readOnly");
+    for (const m of ["readOnly", "auto", "autoReview", "fullAccess"]) expect(parseChatTileSpec({ ...base, cli: "codex", permMode: m })?.permMode).toBe(m);
     for (const [cli, bad] of [
       ["claude", "bypassPermissions"],
       ["claude", "dontAsk"],
       ["claude", "readOnly"],
+      ["claude", "fullAccess"],
       ["codex", "acceptEdits"],
-      ["codex", "fullAccess"],
+      ["codex", "default"],
       ["codex", 3],
     ] as const) {
       const out = parseChatTileSpec({ ...base, cli, permMode: bad });
@@ -79,12 +81,39 @@ describe("parseChatTileSpec", () => {
       expect(out).not.toHaveProperty("permMode");
     }
   });
+
+  it("옛 Codex permMode plan → readOnly + collabMode plan(넓은 권한으로 되살리지 않는다) · Claude plan 은 그대로", () => {
+    const base = { chatId: ID, model: "", effort: "", cwd: "" };
+    expect(parseChatTileSpec({ ...base, cli: "codex", permMode: "plan" })).toEqual({ ...base, cli: "codex", permMode: "readOnly", collabMode: "plan" });
+    // 협업 칸이 따로 있으면 그것을 지킨다 — 권한은 여전히 readOnly
+    expect(parseChatTileSpec({ ...base, cli: "codex", permMode: "plan", collabMode: "default" })).toMatchObject({ permMode: "readOnly", collabMode: "default" });
+    const claude = parseChatTileSpec({ ...base, cli: "claude", permMode: "plan", collabMode: "plan" });
+    expect(claude?.permMode).toBe("plan");
+    expect(claude).not.toHaveProperty("collabMode");
+  });
+
+  it("collabMode — Codex 만 · default · plan 만 · 권한 모드와 따로", () => {
+    const base = { chatId: ID, model: "", effort: "", cwd: "" };
+    expect(parseChatTileSpec({ ...base, cli: "codex", collabMode: "plan" })).toEqual({ ...base, cli: "codex", collabMode: "plan" });
+    expect(parseChatTileSpec({ ...base, cli: "codex", permMode: "fullAccess", collabMode: "default" })).toMatchObject({ permMode: "fullAccess", collabMode: "default" });
+    for (const bad of ["Plan", "readOnly", "", 3, null]) expect(parseChatTileSpec({ ...base, cli: "codex", collabMode: bad })).not.toHaveProperty("collabMode");
+  });
+
+  it("chatTileModesOf — 서버 값도 같은 이주 · 틀린 값은 null", () => {
+    expect(chatTileModesOf("codex", "plan", null)).toEqual({ permMode: "readOnly", collabMode: "plan" });
+    expect(chatTileModesOf("codex", "auto", "plan")).toEqual({ permMode: "auto", collabMode: "plan" });
+    expect(chatTileModesOf("codex", "bypass", "x")).toEqual({ permMode: null, collabMode: null });
+    expect(chatTileModesOf("claude", "plan", "plan")).toEqual({ permMode: "plan", collabMode: null });
+    expect(chatTileModesOf("gemini", "plan", "plan")).toEqual({ permMode: null, collabMode: null });
+  });
 });
 
 describe("saveChatTileSpec", () => {
-  it("permMode 는 conv 뒤 · 없으면 칸 없음", () => {
-    const out = saveChatTileSpec({ permMode: "plan", conv: CONV, cwd: "", effort: "", model: "", cli: "codex", chatId: ID });
+  it("permMode 는 conv 뒤 · collabMode 는 그 뒤 · 없으면 칸 없음", () => {
+    const out = saveChatTileSpec({ permMode: "readOnly", conv: CONV, cwd: "", effort: "", model: "", cli: "codex", chatId: ID });
     expect(Object.keys(out)).toEqual(["chatId", "cli", "model", "effort", "cwd", "conv", "permMode"]);
+    const both = saveChatTileSpec({ tier: "priority", collabMode: "plan", permMode: "readOnly", cwd: "", effort: "", model: "", cli: "codex", chatId: ID });
+    expect(Object.keys(both)).toEqual(["chatId", "cli", "model", "effort", "cwd", "permMode", "collabMode", "tier"]);
     expect(Object.keys(saveChatTileSpec({ chatId: ID, cli: "codex", model: "", effort: "", cwd: "", permMode: "auto" }))).toEqual([
       "chatId",
       "cli",
@@ -159,14 +188,14 @@ describe("tier — Codex 속도 등급(명세에는 이 칸 하나)", () => {
   });
 
   it("저장 키 순서 — permMode 뒤 · 없으면 칸 없음", () => {
-    const out = saveChatTileSpec({ tier: "priority", permMode: "plan", conv: CONV, cwd: "", effort: "", model: "", cli: "codex", chatId: ID });
+    const out = saveChatTileSpec({ tier: "priority", permMode: "readOnly", conv: CONV, cwd: "", effort: "", model: "", cli: "codex", chatId: ID });
     expect(Object.keys(out)).toEqual(["chatId", "cli", "model", "effort", "cwd", "conv", "permMode", "tier"]);
     expect(Object.keys(saveChatTileSpec({ chatId: ID, cli: "codex", model: "", effort: "", cwd: "", tier: "priority" }))).toEqual(["chatId", "cli", "model", "effort", "cwd", "tier"]);
     expect(saveChatTileSpec({ chatId: ID, cli: "codex", model: "", effort: "", cwd: "" })).not.toHaveProperty("tier");
   });
 
   it("탭 저장 ↔ 복원 · 원격 거울 · 분할 복제가 칸을 잇는다(권한 모드와 달리 복제도 물려받는다)", () => {
-    const chat: ChatTileSpec = { chatId: ID, cli: "codex", model: "gpt-6.2-sol", effort: "", cwd: "C:/w", permMode: "plan", tier: "priority" };
+    const chat: ChatTileSpec = { chatId: ID, cli: "codex", model: "gpt-6.2-sol", effort: "", cwd: "C:/w", permMode: "readOnly", collabMode: "plan", tier: "priority" };
     const pane = newChatTilePane(chat);
     const saved = JSON.parse(JSON.stringify(saveNode(leafOf(pane))));
     const back = listPanes(restoreNode(parseNode(saved)!))[0];
@@ -175,6 +204,15 @@ describe("tier — Codex 속도 등급(명세에는 이 칸 하나)", () => {
     const copy = clonePane(pane);
     expect(copy.chat?.tier).toBe("priority");
     expect(copy.chat?.permMode).toBeUndefined();
+    expect(copy.chat?.collabMode).toBeUndefined();
+  });
+
+  it("옛 배치 파일의 Codex plan 은 복원하며 readOnly + 협업 plan 이 된다", () => {
+    const saved = JSON.parse(
+      JSON.stringify(saveNode(leafOf(newChatTilePane({ chatId: ID, cli: "codex", model: "", effort: "", cwd: "C:/w", permMode: "plan" })))),
+    );
+    const back = listPanes(restoreNode(parseNode(saved)!))[0];
+    expect(back.chat).toEqual({ chatId: ID, cli: "codex", model: "", effort: "", cwd: "C:/w", permMode: "readOnly", collabMode: "plan" });
     // 탭 템플릿은 채팅 잎을 싣지 않는다 — 명세 칸이 새지 않는다
     expect(TEMPLATE_SKIP_KINDS).toContain("chat");
   });

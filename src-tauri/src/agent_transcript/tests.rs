@@ -919,6 +919,50 @@ fn transcript_is_found_by_id_only_and_refuses_bad_ids() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 채팅 타일 머리줄 — 목록을 받지 않아도 최신 쪽이 목록과 같은 제목을 싣는다. 표본에 첫 말이 없는 0.172 페이지형은 상태 DB 의 첫 말,
+/// 그것도 없으면(대체 글뿐) 싣지 않는다. 더 오래된 쪽 · 오케스트레이션 길(`page_of_file`)에는 없다.
+#[test]
+fn latest_page_carries_the_list_title_for_the_tile_header() {
+    let dir = temp_dir("title");
+    let croot = dir.join("claude").join("projects");
+    let pdir = croot.join("-w-p");
+    std::fs::create_dir_all(&pdir).unwrap();
+    let cfile = pdir.join(format!("{U1}.jsonl"));
+    std::fs::write(&cfile, lines(&[c_user(json!("hello there"), json!({"origin": {"kind": "human"}})), c_asst(json!([{"type": "text", "text": "hi"}]))])).unwrap();
+    let xhome = dir.join("codex");
+    let xroot = xhome.join("sessions");
+    let day = xroot.join("2026").join("11").join("30");
+    std::fs::create_dir_all(&day).unwrap();
+    let (x2, x3) = ("01a22000-0000-7000-8000-000000000002", "01a22000-0000-7000-8000-000000000003");
+    let paginated = |id: &str| {
+        let meta = json!({"type": "session_meta", "payload": {"id": id, "cwd": "/w", "source": "vscode", "cli_version": "0.172.0", "history_mode": "paginated"}});
+        let answers: Vec<Value> = (0..3).map(|i| x_item(json!({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": format!("a{i}")}]}))).collect();
+        lines(&[vec![meta], answers].concat())
+    };
+    std::fs::write(day.join(format!("rollout-2026-11-30T00-00-00-{x2}.jsonl")), paginated(x2)).unwrap();
+    std::fs::write(day.join(format!("rollout-2026-11-30T00-00-01-{x3}.jsonl")), paginated(x3)).unwrap();
+    let db = rusqlite::Connection::open(xhome.join(crate::agent_sessions::codex_state::DB_FILE)).unwrap();
+    db.execute_batch(&format!(
+        "CREATE TABLE threads (id TEXT PRIMARY KEY, source TEXT, cwd TEXT, title TEXT, first_user_message TEXT, has_user_event INTEGER, archived INTEGER);
+         INSERT INTO threads VALUES ('{x2}', 'vscode', '/w', 'Tidy the parser', 'Tidy the parser', 0, 0);"
+    ))
+    .unwrap();
+    drop(db);
+    let claude = crate::agent_sessions::target("claude").unwrap();
+    let codex = crate::agent_sessions::target("codex").unwrap();
+    let (croots, xroots) = (vec![croot], vec![xroot]);
+    assert_eq!(transcript_in(claude, &croots, U1, None, None).unwrap().title.as_deref(), Some("hello there"));
+    let latest = transcript_in(codex, &xroots, x2, None, Some(2)).unwrap();
+    assert_eq!(latest.title.as_deref(), Some("Tidy the parser"));
+    assert!(latest.cursor.is_some(), "더 오래된 쪽이 있다");
+    let older = transcript_in(codex, &xroots, x2, latest.cursor, Some(2)).unwrap();
+    assert!(older.title.is_none(), "더 오래된 쪽에는 싣지 않는다");
+    assert!(transcript_in(codex, &xroots, x3, None, None).unwrap().title.is_none(), "대체 글은 싣지 않는다");
+    let worker = page_of_file(std::fs::File::open(&cfile).unwrap(), None, None, claude_events).unwrap();
+    assert!(worker.title.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ---- 전방 증분 읽기(오케스트레이션 6단계 — `forward.rs`) — 같은 합성 표본 · 같은 줄 파서 ----
 
 fn fwd(s: &str, start: u64, parse: LineEvents, budget: forward::Budget) -> forward::FwdPage {

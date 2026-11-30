@@ -4,7 +4,7 @@
 //! **stdin 에 닿는 것은 사람이 보낸 글과 사람의 권한 결정뿐**(→ docs/invariants.md 전문 4) — 어댑터가 스스로 짓는 줄은 악수 · CLI 가 물은 것에 대한
 //! 고정 답(모르는 요청 거절 · 대화형 도구 거절) · 채팅 타일의 목록 읽기(Codex `skills/list` — 악수 끝 한 번) · 사람이 연 MCP 상태 읽기의 다음 쪽
 //! (Codex `mcpServerStatus/list`)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일은 더해 사람의 칩
-//! [`Adapter::encode_set_perm_mode`] · 늘 허용 · 질문 답 [`Adapter::encode_tile_answer`] · 압축 [`Adapter::encode_compact`] · 되감기 [`Adapter::encode_rewind`] ·
+//! [`Adapter::encode_set_perm_mode`] · [`Adapter::encode_set_collab_mode`] · 늘 허용 · 질문 답 [`Adapter::encode_tile_answer`] · 압축 [`Adapter::encode_compact`] · 되감기 [`Adapter::encode_rewind`] ·
 //! 검토 [`Adapter::encode_review`] · 목표 [`Adapter::encode_goal`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`] · 모델 메뉴의 설정 읽기 [`Adapter::encode_cli_settings`] · 모델 되돌리기 [`Adapter::encode_model_default`] ·
 //! 백그라운드 작업 멈추기 [`Adapter::encode_stop_task`]).
 //! 맥락 사용량 · MCP 상태 · 목표 상태 · 작업 진행 · 백그라운드 목록은 CLI 가 알린 줄에서 받기만 한다.
@@ -99,6 +99,10 @@ pub(crate) trait Adapter: Send {
     fn encode_decision(&mut self, request_id: &str, decision: Decision, message: Option<&str>) -> Result<Step, &'static str>;
     /// 채팅 타일만 — 기본 몸 `Err("unsupported")`. 사이드 채팅 · 프로듀서 어댑터(같은 타입의 `tile: false`)와 `ProducerGuard` 는 이 몸을 쓴다.
     fn encode_set_perm_mode(&mut self, _mode: &str) -> Result<Step, &'static str> {
+        Err("unsupported")
+    }
+    /// 채팅 타일만(Codex) — 사람이 고른 작업 모드(`default` | `plan`). 권한 축은 건드리지 않는다. 답은 `Ev::CliCollab`.
+    fn encode_set_collab_mode(&mut self, _mode: &str) -> Result<Step, &'static str> {
         Err("unsupported")
     }
     /// 채팅 타일만 — [이 대화에서 늘 허용] · 질문 답. 무엇을 실을지는 어댑터가 제 대기 장부에서 고른다(프런트가 보낸 글자를 믿지 않는다). 오류면 대기에서 빼지 않는다.

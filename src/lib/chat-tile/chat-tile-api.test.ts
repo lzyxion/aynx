@@ -16,6 +16,7 @@ import {
   chatTileOpen,
   chatTileRewind,
   chatTileSend,
+  chatTileSetCollabMode,
   chatTileSetEffort,
   chatTileSetModel,
   chatTileSetPermMode,
@@ -65,7 +66,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
     await chatTileSetEffort(CHAT, 2, null);
     await chatTileClose(CHAT);
     expect(vi.mocked(invoke).mock.calls).toEqual([
-      ["chat_tile_open", { chat: CHAT, cli: "claude", model: "", effort: null, mode: { kind: "fresh", cwd: null }, permMode: null, tier: null }],
+      ["chat_tile_open", { chat: CHAT, cli: "claude", model: "", effort: null, mode: { kind: "fresh", cwd: null }, permMode: null, collabMode: null, tier: null }],
       ["chat_tile_send", { chat: CHAT, epoch: 2, text: "안녕", clientId: "c-17", images: [], files: [], skills: [] }],
       ["chat_tile_decide", { chat: CHAT, epoch: 2, requestId: "r1", decision: "allow", message: null, answers: null }],
       ["chat_tile_unsubscribe", { chat: CHAT, subGen: 5 }],
@@ -82,7 +83,8 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
     await chatTileDecide(CHAT, 3, "r9", "allowSession");
     await chatTileDecide(CHAT, 3, "r8", "deny", "둘로 나눠 줘");
     await chatTileDecide(CHAT, 3, "r10", "answer", null, { "Which color?": "Red, Green" });
-    await chatTileOpen({ chat: CHAT, cli: "codex", model: "", mode: { kind: "fresh", cwd: null }, permMode: "plan" });
+    await chatTileOpen({ chat: CHAT, cli: "codex", model: "", mode: { kind: "fresh", cwd: null }, permMode: "readOnly", collabMode: "plan" });
+    await chatTileSetCollabMode(CHAT, 3, "plan");
     const calls = vi.mocked(invoke).mock.calls;
     expect(calls[0]).toEqual(["chat_tile_set_perm_mode", { chat: CHAT, epoch: 3, mode: "acceptEdits" }]);
     expect(calls[1]).toEqual(["chat_tile_decide", { chat: CHAT, epoch: 3, requestId: "r9", decision: "allowSession", message: null, answers: null }]);
@@ -92,7 +94,9 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
       expect(cmd).toBe("chat_tile_decide");
       expect(Object.keys(args as object).sort()).toEqual(["answers", "chat", "decision", "epoch", "message", "requestId"]);
     }
-    expect(calls[4][1]).toMatchObject({ permMode: "plan" });
+    expect(calls[4][1]).toMatchObject({ permMode: "readOnly", collabMode: "plan" });
+    // 협업 모드는 권한 모드와 다른 명령 — 같은 열쇠 셋
+    expect(calls[5]).toEqual(["chat_tile_set_collab_mode", { chat: CHAT, epoch: 3, mode: "plan" }]);
   });
 
   it("검토 · 목표 · 속도 · MCP 상태 · 설정 읽기 — 명령 이름 · 열쇠(목표 시작 · 멈춤은 명령이 다르다)", async () => {
@@ -119,7 +123,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
       ["chat_tile_mcp_status", { chat: CHAT, epoch: 3 }],
       ["chat_tile_cli_settings", { chat: CHAT, epoch: 3 }],
       ["chat_tile_stop_task", { chat: CHAT, epoch: 3, taskId: "a1" }],
-      ["chat_tile_open", { chat: CHAT, cli: "codex", model: "", effort: null, mode: { kind: "fresh", cwd: null }, permMode: null, tier: "priority" }],
+      ["chat_tile_open", { chat: CHAT, cli: "codex", model: "", effort: null, mode: { kind: "fresh", cwd: null }, permMode: null, collabMode: null, tier: "priority" }],
     ]);
   });
 

@@ -296,6 +296,7 @@ const stub = (remote, sc = false) => `
       if (cmd === 'chat_tile_compact') return window.__ctCompactFail ? Promise.reject(new Error(window.__ctCompactFail)) : Promise.resolve(true);
       if (cmd === 'chat_tile_rewind') { if (window.__ctRewindFail) return Promise.reject(new Error(window.__ctRewindFail)); if (args.dryRun) window.__ctProc.add(args.chat); return Promise.resolve({ epoch: 1 }); }
       if (cmd === 'chat_tile_set_perm_mode') return window.__ctModeFail ? Promise.reject(new Error(window.__ctModeFail)) : Promise.resolve(true);
+      if (cmd === 'chat_tile_set_collab_mode') return window.__ctModeFail ? Promise.reject(new Error(window.__ctModeFail)) : Promise.resolve(true);
       if (cmd === 'chat_tile_send') { if (window.__ctSendFail) return Promise.reject(new Error(window.__ctSendFail)); window.__ctProc.add(args.chat); window.__ctConv.add(args.chat); return Promise.resolve({ epoch: 1 }); }
       // 7단계 — 검토 · 목표(시작/멈춤 두 명령) · 속도 · MCP 읽기
       if (cmd === 'chat_tile_review') { if (window.__ctReviewFail) return Promise.reject(new Error(window.__ctReviewFail)); window.__ctProc.add(args.chat); return Promise.resolve({ epoch: 1 }); }
@@ -1049,7 +1050,13 @@ check("㉕ 예외 0", errors.slice(), []);
 await bootPage({ remote: false, width: 1280, height: 860 });
 errors.length = 0;
 const CLAUDE3 = ["default", "acceptEdits", "plan"];
-const CODEX3 = ["readOnly", "auto", "plan"];
+// Codex 는 두 축 — 실행 권한 넷(메뉴 순서) · 작업 모드(Default/Plan). Plan 은 권한이 아니다
+const CODEX_PERMS = ["auto", "autoReview", "fullAccess", "readOnly"];
+const COLLAB = ["default", "plan"];
+const COLLAB_CMD = "chat_tile_set_collab_mode";
+const codexChip = () =>
+  evj(`(() => { const b = document.querySelector('${L} [data-chat-tile-codex-chip]'); return b ? JSON.stringify({ mode: b.dataset.chatTileModeChip, collab: b.dataset.collab, perm: b.dataset.perm, foreign: b.dataset.foreign, text: b.textContent.trim(), title: b.title, aria: b.getAttribute('aria-label'), warm: b.classList.contains('warm'), hint: b.classList.contains('warm-hint'), disabled: b.disabled }) : 'null'; })()`);
+const collabSegs = () => evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-codex-menu] [data-chat-tile-collab]')].map((b) => [b.dataset.chatTileCollab, b.getAttribute('aria-checked'), b.getAttribute('aria-disabled')]))`);
 /** 채팅 잎 하나를 독 우클릭 [채팅으로 열기] 로 연다 — 스냅숏 덧칸은 열기 전에 고른다 */
 const openChatTile = async (cli, extra) => {
   await ev(`(window.__ctSnap = ${JSON.stringify(extra)}, 1)`);
@@ -1300,29 +1307,83 @@ await sleep(400);
 await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(spec.tab)}, ${JSON.stringify(spec.id)}); })()`);
 await sleep(500);
 
-// ㊵ E4 Codex — Read only · Auto · Plan(다음 메시지부터는 칩 말풍선) · 사용자 config 밖이면 Custom 표지
-spec = await openChatTile("codex", { permMode: null, cliMode: { mode: "readOnly", choices: CODEX3 } });
+// ㊵ E4 Codex — 칩 하나(Plan 이면 Plan · 아니면 권한 이름) · 풍선 하나에 작업 모드 둘 + 실행 권한 넷 · 축마다 따로 · 고른 뒤에도 열림
+spec = await openChatTile("codex", { permMode: null, cliMode: { mode: "readOnly", choices: CODEX_PERMS }, cliCollab: { mode: "default", choices: COLLAB } });
 const CX = spec.chat.chatId;
-check("㊵ E4 Codex 칩 = Read only(중성 면)", await modeChip(), { mode: "readOnly", foreign: "false", text: "Read only", accent: false, disabled: false });
+const NEXT = "다음 메시지부터 적용됩니다";
+const cxChipOf = (collab, perm, text, warm, hint) => ({ mode: collab === "plan" ? "plan" : perm, collab, perm, foreign: "false", text, title: `${collab === "plan" ? "Plan" : "Default"} · ${({ auto: "Ask for approval", autoReview: "Approve for me", fullAccess: "Full Access", readOnly: "Read Only" })[perm]} · ${NEXT}`,
+  aria: `작업 모드 ${collab === "plan" ? "Plan" : "Default"}, 실행 권한 ${({ auto: "Ask for approval", autoReview: "Approve for me", fullAccess: "Full Access", readOnly: "Read Only" })[perm]} — 바꾸기`, warm, hint, disabled: false });
+check("㊵ E4 Codex 칩 = Read Only · 말풍선 · aria 에 두 축", await codexChip(), cxChipOf("default", "readOnly", "Read Only", false, false));
+check("㊵ E4 Codex 칩은 하나 · Claude 칩 없음", await ev(`document.querySelectorAll('${L} [data-chat-tile-mode-chip]').length === 1 && !!document.querySelector('${L} [data-chat-tile-codex-chip]')`), true);
 await openModeMenu();
-check("㊵ E4 Codex 메뉴 = Read only · Auto · Plan · 짧은 설명 · 안내 줄 없음 · 칩 말풍선에 다음 메시지부터", [await menuRows(), await ev(`[...document.querySelectorAll('[data-chat-tile-mode-menu] button')].map((b) => b.querySelector('.cmm-word').textContent).join(' · ')`),
-  await evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-mode-menu] [data-chat-tile-mode] .cmm-desc')].map((d) => d.textContent.trim()))`),
-  await ev(`!document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode-next]')`), await ev(`!document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode-foreign]')`),
-  await ev(`(() => { const c = document.querySelector('${L} [data-chat-tile-mode-chip]'); return c ? (c.title || c.dataset.tip || null) : null; })()`)],
-  [CODEX3, "Read only · Auto · Plan", ["편집 · 명령은 묻습니다", "작업 폴더 안에서는 묻지 않습니다", "계획만 세웁니다"], true, true, "권한 모드 — Read only · 다음 메시지부터 적용됩니다"]);
+check("㊵ E4 Codex 풍선 — dialog · 작업 모드 둘(Default 고름) · 권한 넷(영어 이름 · 짧은 설명)", [
+  await ev(`document.querySelector('[data-chat-tile-codex-menu]')?.getAttribute('role') ?? null`),
+  await collabSegs(),
+  await menuRows(),
+  await ev(`[...document.querySelectorAll('[data-chat-tile-codex-menu] [data-chat-tile-mode] .cxm-word')].map((w) => w.textContent.trim()).join(' · ')`),
+  await evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-codex-menu] [data-chat-tile-mode] .cxm-desc')].map((d) => d.textContent.replace(/\\s+/g, ' ').trim()))`),
+  await ev(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode][aria-checked="true"]')?.dataset.chatTileMode ?? null`)],
+  ["dialog", [["default", "true", null], ["plan", "false", null]], CODEX_PERMS, "Ask for approval · Approve for me · Full Access · Read Only",
+    ["폴더 밖 쓰기 · 네트워크 · 위험한 명령은 실행 전에 묻습니다", "승인이 필요한 요청은 자동 검토가 대신 판단합니다", "묻지 않고 폴더 밖 · 네트워크까지 실행합니다", "읽기 · 조회만 하고, 변경은 승인을 요청합니다"], "readOnly"]);
 await shot("e4-mode-menu-codex.png");
 c0 = await callCount();
-await clickAt(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode="auto"]')`);
+await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode="auto"]')`);
 await sleep(300);
-check("㊵ E4 [Auto] = set_perm_mode{mode:auto}", (await callsOf("chat_tile_set_perm_mode", c0)).map((a) => [keysOf(a), a.chat === CX, a.mode]), [[["chat", "epoch", "mode"], true, "auto"]]);
-await emit({ t: "cliMode", mode: "custom", choices: CODEX3 }, CX);
+check("㊵ E4 [Ask for approval] = set_perm_mode{mode:auto} 만 · 풍선 그대로", [(await callsOf("chat_tile_set_perm_mode", c0)).map((a) => [keysOf(a), a.chat === CX, a.mode]), (await callsOf(COLLAB_CMD, c0)).length, await ev(`!!document.querySelector('[data-chat-tile-codex-menu]')`)],
+  [[[["chat", "epoch", "mode"], true, "auto"]], 0, true]);
+c0 = await callCount();
+await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-collab="plan"]')`);
+await sleep(300);
+check("㊵ E4 [Plan] = set_collab_mode{mode:plan} 만 · 권한은 그대로 · 풍선 그대로", [(await callsOf(COLLAB_CMD, c0)).map((a) => [keysOf(a), a.chat === CX, a.mode]), (await callsOf("chat_tile_set_perm_mode", c0)).length, await ev(`!!document.querySelector('[data-chat-tile-codex-menu]')`)],
+  [[[["chat", "epoch", "mode"], true, "plan"]], 0, true]);
+c0 = await callCount();
+await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode="fullAccess"]')`);
+await sleep(300);
+check("㊵ E4 이어서 [Full Access] = set_perm_mode{mode:fullAccess}", (await callsOf("chat_tile_set_perm_mode", c0)).map((a) => a.mode), ["fullAccess"]);
+await emit({ t: "cliCollab", mode: "plan", choices: COLLAB, chosen: "plan" }, CX);
+await emit({ t: "cliMode", mode: "fullAccess", choices: CODEX_PERMS, chosen: "fullAccess" }, CX);
+await sleep(300);
+check("㊵ E4 Plan + Full Access → 칩 글은 Plan · 테두리 표지 · 말풍선 · aria 에 Full Access", await codexChip(), cxChipOf("plan", "fullAccess", "Plan", false, true));
+await shot("e4-codex-plan-full.png");
+await key("Escape");
 await sleep(200);
-check("㊵ E4 Codex custom → Custom (사용자 설정) 표지", await modeChip(), { mode: "custom", foreign: "true", text: "Custom (사용자 설정)", accent: false, disabled: false });
+check("㊵ E4 Esc → 풍선 닫힘 · 칩에 포커스", [await ev(`!document.querySelector('[data-chat-tile-codex-menu]')`), await ev(`document.activeElement?.hasAttribute('data-chat-tile-codex-chip') ?? false`)], [true, true]);
+await emit({ t: "cliCollab", mode: "default", choices: COLLAB, chosen: "default" }, CX);
+await sleep(300);
+check("㊵ E4 Default + Full Access → 칩 Full Access(따뜻한 면)", await codexChip(), cxChipOf("default", "fullAccess", "Full Access", true, false));
+// 키보드 — 칩에서 ↑ 로 열고 방향키는 포커스만(고르기 없음) · 바깥 누름으로 닫힘
+await ev(`(document.querySelector('${L} [data-chat-tile-codex-chip]').focus(), 1)`);
+c0 = await callCount();
+await key("ArrowUp");
+await waitFor(`!!document.querySelector('[data-chat-tile-codex-menu]')`, 2000);
+await sleep(200);
+check("㊵ E4 ↑ → 풍선 · 고른 작업 모드에 포커스", await ev(`document.activeElement?.dataset.chatTileCollab ?? null`), "default");
+await key("ArrowRight");
+await sleep(150);
+check("㊵ E4 → 는 포커스만 옮긴다(고르기 0)", [await ev(`document.activeElement?.dataset.chatTileCollab ?? null`), (await callsOf(COLLAB_CMD, c0)).length, (await callsOf("chat_tile_set_perm_mode", c0)).length], ["plan", 0, 0]);
+await clickAt(`document.querySelector('${L} [data-flip-input]')`);
+await sleep(200);
+check("㊵ E4 바깥 누름 → 닫힘", await ev(`!document.querySelector('[data-chat-tile-codex-menu]')`), true);
+// Plan 을 알리지 않은 Codex — Plan 칸은 흐리고 눌러도 보내지 않는다
+await emit({ t: "cliCollab", mode: "default", choices: ["default"], chosen: "default" }, CX);
+await sleep(200);
 await openModeMenu();
-check("㊵ E4 custom 메뉴 — 표지 줄 + 고르는 줄 셋", [await ev(`document.querySelector('[data-chat-tile-mode-menu]').firstElementChild?.dataset.chatTileModeForeign ?? null`), await menuRows()], ["custom", CODEX3]);
+c0 = await callCount();
+await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-collab="plan"]')`);
+await sleep(200);
+check("㊵ E4 Plan 못 씀 → 흐린 칸 · 안내 · 보내기 0", [await collabSegs(), await ev(`!!document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-plan-off]')`), (await callsOf(COLLAB_CMD, c0)).length],
+  [[["default", "true", null], ["plan", "false", "true"]], true, 0]);
+await key("Escape");
+await emit({ t: "cliCollab", mode: "default", choices: COLLAB, chosen: "default" }, CX);
+await emit({ t: "cliMode", mode: "custom", choices: CODEX_PERMS }, CX);
+await sleep(200);
+check("㊵ E4 Codex custom → Custom (사용자 설정) 표지", [(await codexChip()).text, (await codexChip()).foreign], ["Custom (사용자 설정)", "true"]);
+await openModeMenu();
+check("㊵ E4 custom 풍선 — 표지 줄 + 고르는 줄 넷 · 체크 없음", [await ev(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode-foreign]')?.dataset.chatTileModeForeign ?? null`), await menuRows(),
+  await ev(`!document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode][aria-checked="true"]')`)], ["custom", CODEX_PERMS, true]);
 await shot("e4-mode-foreign-codex.png");
 await key("Escape");
-await emit({ t: "cliMode", mode: "auto", choices: CODEX3, chosen: "auto" }, CX);
+await emit({ t: "cliMode", mode: "auto", choices: CODEX_PERMS, chosen: "auto" }, CX);
 
 // ㊶ E9 Codex apply_patch 명령 카드 — diff 가 위 · 실제 명령 전체가 밑 · 늘 허용 없음
 const PATCH = "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-const old = 1;\n+const neu = 2;\n*** End Patch";
@@ -1386,9 +1447,9 @@ check("㊷ E10 plan delta → 계획 덩어리(흐르는 중 · 안내 없음 ·
 await emit({ t: "text", item: "i1#plan", text: "## 계획\n\n1. 첫 단계\n2. 둘째 단계" }, CX);
 await sleep(300);
 check("㊷ E10 plan 끝 · 모드가 Plan 이 아님 → 안내 줄 없음", await planBlock(), { streaming: "false", h2: "계획", buttons: 0, hint: false, assistant: false });
-await emit({ t: "cliMode", mode: "plan", choices: CODEX3, chosen: "plan" }, CX);
+await emit({ t: "cliCollab", mode: "plan", choices: COLLAB, chosen: "plan" }, CX);
 await sleep(300);
-check("㊷ E10 모드 Plan → 안내 줄 · 단추 없음", await planBlock(), { streaming: "false", h2: "계획", buttons: 0, hint: true, assistant: false });
+check("㊷ E10 작업 모드 Plan → 안내 줄 · 단추 없음", await planBlock(), { streaming: "false", h2: "계획", buttons: 0, hint: true, assistant: false });
 await shot("e10-codex-plan-block.png");
 await emit({ t: "turnEnded", turn: "e9", outcome: "ok", message: null }, CX);
 await sleep(600);
@@ -1499,7 +1560,7 @@ await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(sp
 await sleep(500);
 
 // F2 Codex 계획 — 턴 뒤 · 기록에서도 계획 덩어리 · 안내 줄은 지금 Plan 일 때 마지막 덩어리에만
-spec = await openChatTile("codex", { permMode: "plan", cliMode: { mode: "plan", choices: CODEX3 } });
+spec = await openChatTile("codex", { permMode: null, cliMode: { mode: "auto", choices: CODEX_PERMS }, cliCollab: { mode: "plan", choices: COLLAB } });
 const CXF = spec.chat.chatId;
 await emit({ t: "ready", cli: "codex", version: "0.172.0", model: "gpt-6.2-astra", models: [], efforts: {}, conversationId: "01a21e84-57cc-76a1-8a1a-a12687c1e036" }, CXF);
 const H0 = await nowMs();
@@ -1523,9 +1584,9 @@ const codexAfter = [
 ];
 check("F2 턴 뒤(기록) — 보통 답 말풍선이 아니라 계획 덩어리 · 안내 줄은 마지막 덩어리 하나", [await planBlocks(), await ev(`[...document.querySelectorAll('${L} [data-item="assistant"]')].some((x) => x.textContent.includes('계획'))`)], [codexAfter, false]);
 await shot("f2-codex-plan-after-turn.png");
-await emit({ t: "cliMode", mode: "auto", choices: CODEX3, chosen: "auto" }, CXF);
+await emit({ t: "cliCollab", mode: "default", choices: COLLAB, chosen: "default" }, CXF);
 await sleep(300);
-check("F2 모드를 Auto 로 → 안내 줄 없음(덩어리는 그대로)", (await planBlocks()).map((b) => [b.h2, b.hint]), [["첫 계획", false], ["둘째 계획", false]]);
+check("F2 작업 모드를 Default 로 → 안내 줄 없음(덩어리는 그대로)", (await planBlocks()).map((b) => [b.h2, b.hint]), [["첫 계획", false], ["둘째 계획", false]]);
 
 // F3 Codex 새 파일 승인 카드 — 모든 줄 + · 경로는 머리에 한 번 · 긴 줄은 감싼다(가로 스크롤 없음)
 const NEW_PATH = "C:\\Users\\h\\AppData\\Local\\Temp\\proj\\x2.txt";
@@ -1684,18 +1745,24 @@ await emit({ t: "turnEnded", turn: "r3", outcome: "ok", message: null }, CHAT);
 await sleep(500);
 
 // ㊸ E11 원격 창 — 칩이 돈다 · 명세에 permMode 를 쓰지 않는다
-await emit({ t: "cliMode", mode: "readOnly", choices: CODEX3 }, CHAT);
+await emit({ t: "cliMode", mode: "readOnly", choices: CODEX_PERMS }, CHAT);
 await sleep(300);
-check("㊸ E11 원격 — 칩 Read only", (await modeChip()).text, "Read only");
+check("㊸ E11 원격 — 칩 Read Only", (await modeChip()).text, "Read Only");
 await openModeMenu();
 c0 = await callCount();
-await clickAt(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode="plan"]')`);
+await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-collab="plan"]')`);
 await sleep(300);
-check("㊸ E11 원격 — [Plan] = set_perm_mode{chat, epoch, mode:plan}", (await callsOf("chat_tile_set_perm_mode", c0)).map((a) => [keysOf(a), a.chat === CHAT, a.mode]), [[["chat", "epoch", "mode"], true, "plan"]]);
-await emit({ t: "cliMode", mode: "plan", choices: CODEX3, chosen: "plan" }, CHAT);
+check("㊸ E11 원격 — [Plan] = set_collab_mode{chat, epoch, mode:plan} · 권한 보내기 없음", [(await callsOf(COLLAB_CMD, c0)).map((a) => [keysOf(a), a.chat === CHAT, a.mode]), (await callsOf("chat_tile_set_perm_mode", c0)).length],
+  [[[["chat", "epoch", "mode"], true, "plan"]], 0]);
+await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode="autoReview"]')`);
+await sleep(300);
+check("㊸ E11 원격 — 이어서 [Approve for me] = set_perm_mode{mode:autoReview}", (await callsOf("chat_tile_set_perm_mode", c0)).map((a) => a.mode), ["autoReview"]);
+await key("Escape");
+await emit({ t: "cliCollab", mode: "plan", choices: COLLAB, chosen: "plan" }, CHAT);
+await emit({ t: "cliMode", mode: "autoReview", choices: CODEX_PERMS, chosen: "autoReview" }, CHAT);
 await sleep(300);
 spec = await chatSpec();
-check("㊸ E11 원격 — 칩 Plan · 명세에 permMode 없음", [(await modeChip()).text, "permMode" in (spec?.chat ?? {})], ["Plan", false]);
+check("㊸ E11 원격 — 칩 Plan · 명세에 permMode · collabMode 없음", [(await modeChip()).text, "permMode" in (spec?.chat ?? {}), "collabMode" in (spec?.chat ?? {})], ["Plan", false, false]);
 await shot("e11-remote-mode.png");
 
 // K 원격 창 — 카드 대기 중 입력 칸: 친 글 · Enter 막힘 · 주변 칩 · 포커스 없어도 [중지] · 답한 뒤 그대로 보냄
@@ -1784,11 +1851,12 @@ await emit({ t: "permissionResolved", requestId: "m-mcp", decision: "deny", by: 
 await sleep(300);
 
 // ㊹ E13 폰 — 모드 칩 · 메뉴가 화면 안 · 질문 · 패치 카드도 화면 안 · 단추 줄이 보인다
-await emit({ t: "cliMode", mode: "readOnly", choices: CODEX3 }, CHAT);
+await emit({ t: "cliMode", mode: "readOnly", choices: CODEX_PERMS }, CHAT);
 await sleep(300);
 check("㊹ E13 폰 — 칩이 입력 칸 안", await ev(`(() => { const c = document.querySelector('${L} [data-chat-tile-mode-chip]'); const w = document.querySelector('${L} [data-flip-composer] .wrap'); if (!c || !w) return false; const C = c.getBoundingClientRect(), W2 = w.getBoundingClientRect(); return C.left >= W2.left && C.right <= W2.right && C.bottom <= W2.bottom; })()`), true);
 await openModeMenu();
-check("㊹ E13 폰 — 모드 메뉴가 화면 안 · 줄 셋", await menuIn(), { inside: true, rows: 3 });
+check("㊹ E13 폰 — Codex 풍선이 화면 안 · 권한 줄 넷", await menuIn(), { inside: true, rows: 4 });
+check("㊹ E13 폰 — 풍선 폭은 입력 칸 상자 안 · 넘치면 안에서 구른다", await ev(`(() => { const m = document.querySelector('[data-chat-tile-codex-menu]'); const w = document.querySelector('${L} [data-flip-composer] .wrap'); if (!m || !w) return false; const M = m.getBoundingClientRect(), W2 = w.getBoundingClientRect(); return M.width <= W2.width + 0.5 && (m.scrollHeight <= m.clientHeight + 1 || getComputedStyle(m).overflowY === 'auto'); })()`), true);
 await shot("e13-phone-mode-menu.png");
 await key("Escape");
 await emit({ t: "permission", requestId: "m-q", kind: "tool", title: "request_user_input", detail: "", toolName: "request_user_input",
@@ -2298,7 +2366,7 @@ const CODEX_CMDS = {
   ],
   terminal: [],
 };
-gs = await openCT("codex", { permMode: null, cliMode: { mode: "readOnly", choices: ["readOnly", "auto", "plan"] }, commands: CODEX_CMDS });
+gs = await openCT("codex", { permMode: null, cliMode: { mode: "readOnly", choices: CODEX_PERMS }, commands: CODEX_CMDS });
 let GX = gs.chat.chatId;
 await typeIn("/");
 gm = await slashMenu();
@@ -2858,7 +2926,7 @@ await setRecord(claudeRec);
 await closeCT(gs);
 
 // S21 · S22 Codex — 대화만 · 범위 고르기 없음 · 턴 수 · 기록 기준 바뀐 파일 · "Codex는 파일을 되돌리지 않습니다" · done → 다시 읽기 · 빈 칸에 글
-gs = await openCT("codex", { cli: "codex", permMode: null, cliMode: { mode: "readOnly", choices: ["readOnly", "auto", "plan"] } });
+gs = await openCT("codex", { cli: "codex", permMode: null, cliMode: { mode: "readOnly", choices: CODEX_PERMS } });
 let RX = gs.chat.chatId;
 check("S21 Codex 기록이 선다", await seedRecord(RX, codexRec, { t: "ready", cli: "codex", version: "0.172.0", model: "gpt-6-sol", models: [], efforts: {}, conversationId: RVC }, 2), true);
 r0 = await callCount();
@@ -3028,7 +3096,7 @@ const tierMenu = () =>
 const tierChip = () => evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-tier-chip]'); return c ? JSON.stringify({ id: c.dataset.chatTileTierChip, title: c.title, chip: document.querySelector('${L} [data-chat-model-chip]').title }) : 'null'; })()`);
 const READY_X7 = { t: "ready", cli: "codex", version: "0.172.0", model: "gpt-6.2-sol", models: ["gpt-6.2-sol", "gpt-mini"], efforts: {}, conversationId: CONV };
 const TIERS = { byModel: { "gpt-6.2-sol": [{ id: "priority", name: "Fast", description: "2x speed, increased usage" }], "gpt-mini": [] }, thread: "default" };
-const CXMODE = { mode: "readOnly", choices: ["readOnly", "auto", "plan"] };
+const CXMODE = { mode: "readOnly", choices: CODEX_PERMS };
 const turn = async (chat, id, run) => {
   await emit({ t: "turnStarted", turn: id }, chat);
   if (run) await run();
@@ -4906,7 +4974,7 @@ check("T 콘솔 오류 0", errors.slice(), []);
 // T12 Codex 타일 — 같은 사건 · 같은 화면(에이전트 줄 = 띄움 표지 줄 · 이름 마디 · 셸 작업 id = 명령 줄 id)
 await bootPage({ remote: false, width: 1280, height: 860 });
 errors.length = 0;
-const TX = await openChatTile("codex", { cli: "codex", status: "ready", cliMode: { mode: "auto", choices: CODEX3 } });
+const TX = await openChatTile("codex", { cli: "codex", status: "ready", cliMode: { mode: "auto", choices: CODEX_PERMS } });
 const XTC = TX.chat.chatId;
 const XTAB = TX.tab;
 const XCONV = "01a21e84-57cc-76a1-b8f1-0000000000c2";

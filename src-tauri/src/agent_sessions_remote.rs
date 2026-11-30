@@ -290,7 +290,7 @@ pub(crate) fn codex_tokens(lines: &[Value]) -> Option<u64> {
     })
 }
 
-/// 로컬과 같은 다듬기(`chunk_from_parts`) · 같은 파서.
+/// 로컬과 같은 다듬기(`chunk_from_parts`) · 같은 파서. 원격에는 상태 DB 를 읽는 길이 없어 표본이 턴을 본 대화만 받는다.
 pub(crate) fn parse_fetched(f: &Listed, got: Fetched) -> (Option<Parsed>, Option<u64>) {
     let Ok(t) = local::target(f.agent) else {
         return (None, None);
@@ -312,7 +312,7 @@ pub(crate) fn parse_fetched(f: &Listed, got: Fetched) -> (Option<Parsed>, Option
     } else {
         None
     };
-    (parse(&chunk), tokens)
+    (parse(&chunk).filter(Parsed::sampled_turns), tokens)
 }
 
 /// 셈은 머리 한 번에 파일 전체가 온 때만 선다 — 큰 파일은 머리 · 꼬리 사이를 모르므로 세지 않는다.

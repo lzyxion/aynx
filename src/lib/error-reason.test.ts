@@ -135,8 +135,8 @@ describe("withReason — 프런트가 스스로 만드는 실패", () => {
 });
 
 describe("채팅 모양 AI 타일의 이유 코드", () => {
-  it("새 다섯이 표에 있고 화면 글에서 떨어진다", () => {
-    for (const code of ["wrong-chat-kind", "bad-cwd", "conversation-busy", "chat-tile-off", "not-ready"] as const) {
+  it("열기 · 대화 판정 낱말이 표에 있고 화면 글에서 떨어진다", () => {
+    for (const code of ["wrong-chat-kind", "bad-cwd", "conversation-busy", "conversation-recent", "chat-tile-off", "not-ready"] as const) {
       expect(REASONS).toContain(code);
       expect(hasReason(`[${code}] chat tile`, code)).toBe(true);
       expect(stripReason(`[${code}] chat tile`)).toBe("chat tile");

@@ -7,6 +7,9 @@
 //! - `chat_tile_decide` 는 **승인 등급이 아니다**(쓰기 등급).
 //! - 서버 op `chat_tile_goal` 은 명령 둘로 부른다 — 정하기 · 이어 하기 `chat_tile_goal_start`(원격 창에서 재확인) · 멈춤 · 지우기 `chat_tile_goal_stop`.
 //!   원격 분류(`remote/deny.rs`)가 명령 이름으로 갈리므로 낱말은 각 명령이 먼저 가른다.
+//! - **판 44 미만 서버에는 Codex 계획 · 자동 검토 · 전체 접근을 버려지는 꼴로 보내지 않는다** — 옛 서버는 모르는 칸 · 낱말을 버려 사용자 설정의
+//!   권한으로 뜬다. 열기는 옛 꼴(판 40~43 의 `permMode: "plan"` = 읽기 전용 + 계획)로 같은 권한이 서는 것만 옮기고 나머지는 `[server-outdated]` ·
+//!   그 서버의 스냅숏은 판 44 꼴로 고쳐 돌려준다([`legacy_codex_snapshot`]).
 //! - **로그**: 몸(사람 글)은 남기지 않는다. 이 파일은 MCP 자격 증명을 모른다(소스 훑기 시험이 지킨다).
 
 use std::collections::HashMap;
@@ -19,7 +22,8 @@ use tauri::Manager;
 use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
-    CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL,
+    CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL,
+    CHAT_TILE_SLASH_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -95,12 +99,95 @@ fn extra_protocol() -> Result<(), String> {
     }
 }
 
+fn collab_outdated() -> String {
+    with_reason(
+        SERVER_OUTDATED,
+        tr!(
+            ko: "세션 서버가 이전 판이라 Codex 채팅 타일의 계획 · 자동 검토 · 전체 접근을 쓸 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+            en: "The session server is an older version and cannot use plan, auto-review or full access in Codex chat tiles — restart it in Settings › Session server (open shell sessions will close)"
+        ),
+    )
+}
+
+/// 판 44 미만이면 협업 모드 op · Codex 새 권한 모드를 보내지 않는다 — 옛 서버는 모르는 op · `[bad-mode]` 로 거절하거나 열기 칸을 버린다.
+fn collab_protocol() -> Result<(), String> {
+    match client::negotiated_protocol() {
+        Some(p) if p < CHAT_TILE_COLLAB_PROTOCOL => Err(collab_outdated()),
+        _ => Ok(()),
+    }
+}
+
+/// 판 44 에 선 Codex 권한 모드 — 낱말이 Claude 와 겹치지 않아 CLI 를 몰라도 가른다.
+const COLLAB_ERA_PERM: [&str; 2] = ["autoReview", "fullAccess"];
+
+/// 순수 — 열기 몸의 `(permMode, collabMode)` 를 그 판 서버가 **같은 실효 권한으로** 받을 꼴로. 판 44 이상(또는 모름)은 그대로.
+/// Codex 만 가른다(Claude 에는 협업 모드가 없다 — 버린다):
+/// - 판 40 미만은 `permMode` 칸 자체를 버린다 — 고른 권한 · 작업 모드가 하나라도 있으면 `Err`.
+/// - 판 40~43 은 `collabMode` · 새 권한 모드를 버리고 옛 `permMode: "plan"` 은 읽기 전용 + 계획이다(물려받은 권한을 갈음한다). 그래서
+///   계획 + 읽기 전용 = 옛 `plan` · 고른 권한만(협업은 물려받음) · 고른 권한 + Default 만 옮긴다. 권한 없는 계획 · Default 는 물려받은
+///   권한 · 계획을 지킬 꼴이 없어 `Err`.
+fn open_modes_for(protocol: Option<u32>, cli: &str, perm: Option<String>, collab: Option<String>) -> Result<(Option<String>, Option<String>), ()> {
+    if cli != "codex" {
+        return Ok((perm, None));
+    }
+    let Some(p) = protocol.filter(|p| *p < CHAT_TILE_COLLAB_PROTOCOL) else {
+        return Ok((perm, collab));
+    };
+    if p < CHAT_TILE_PERM_PROTOCOL {
+        return if perm.is_none() && collab.is_none() { Ok((None, None)) } else { Err(()) };
+    }
+    if perm.as_deref().is_some_and(|m| COLLAB_ERA_PERM.contains(&m)) {
+        return Err(());
+    }
+    match (collab.as_deref(), perm.as_deref()) {
+        // 옛 명세의 `permMode: "plan"` 은 이미 읽기 전용 + 계획이다
+        (Some("plan"), Some("readOnly" | "plan")) | (None, Some("plan")) => Ok((Some("plan".into()), None)),
+        (Some("plan"), _) | (Some("default"), None | Some("plan")) => Err(()),
+        _ => Ok((perm, None)),
+    }
+}
+
+/// 순수 — 판 43 이하 서버의 Codex 스냅숏을 판 44 꼴로: 옛 `permMode: "plan"` = 권한 `readOnly` + 협업 `plan` · `cliMode` 의 `plan` 은 협업 칸(`cliCollab`)으로.
+/// 옛 서버에서는 협업 모드를 고를 수 없으므로 `cliCollab.choices` 는 비운다(판 44 서버는 늘 `default` 를 싣는다 — 프런트가 이 빈 목록으로 옛 서버를 안다).
+/// 사건은 여기서 고치지 않는다 — 프런트(`app/chat-tile-live.svelte.ts`)가 같은 규칙으로 옮긴다.
+fn legacy_codex_snapshot(snap: &mut Value) {
+    if snap.get("cli").and_then(Value::as_str) != Some("codex") {
+        return;
+    }
+    let chosen_plan = snap.get("permMode").and_then(Value::as_str) == Some("plan");
+    if chosen_plan {
+        snap["permMode"] = json!("readOnly");
+    }
+    snap["collabMode"] = if chosen_plan { json!("plan") } else { Value::Null };
+    let collab = snap.get_mut("cliMode").and_then(Value::as_object_mut).map(|m| {
+        if let Some(Value::Array(c)) = m.get_mut("choices") {
+            c.retain(|x| x != "plan");
+        }
+        let seen_plan = m.get("mode").and_then(Value::as_str) == Some("plan");
+        if seen_plan {
+            // Aynx 가 건 계획만 샌드박스를 안다 — 사용자가 건 계획은 모르는 정책이다
+            m.insert("mode".into(), json!(if chosen_plan { "readOnly" } else { "custom" }));
+        }
+        json!({ "mode": if seen_plan { "plan" } else { "default" }, "choices": [] })
+    });
+    snap["cliCollab"] = collab.unwrap_or(Value::Null);
+}
+
+/// 판 44 미만 서버의 답(스냅숏)만 고친다.
+fn shaped(mut snap: Value) -> Value {
+    if client::negotiated_protocol().is_some_and(|p| p < CHAT_TILE_COLLAB_PROTOCOL) {
+        legacy_codex_snapshot(&mut snap);
+    }
+    snap
+}
+
 async fn call(kind: Grade, op: &str, body: Value) -> Result<Value, String> {
     check_protocol()?;
     client::request(kind, op, body).await.map_err(wire_message)
 }
 
 /// **띄우지 않는다** — 첫 보내기가 띄운다. 옛 서버는 `permMode` · `tier` 를 버린다(모드 · 속도는 사용자 설정으로 뜬다 — 거절하지 않는다).
+/// 단 Codex 가 고른 권한 · 작업 모드는 판 44 미만 서버에 옛 꼴로 옮길 수 있을 때만 보낸다([`open_modes_for`]) — 버려지면 다른 권한으로 뜬다.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn chat_tile_open(
@@ -111,16 +198,16 @@ pub async fn chat_tile_open(
     effort: Option<String>,
     mode: Value,
     perm_mode: Option<String>,
+    collab_mode: Option<String>,
     tier: Option<String>,
 ) -> Result<Value, String> {
     let label = webview.window().label().to_string();
     let home = (!crate::remote::is_remote_label(&label)).then_some(label);
-    call(
-        Grade::Write,
-        "chat_tile_open",
-        json!({ "chat": chat, "cli": cli, "model": model, "effort": effort, "mode": mode, "window": home, "permMode": perm_mode, "tier": tier }),
-    )
-    .await
+    check_protocol()?;
+    let (perm_mode, collab_mode) = open_modes_for(client::negotiated_protocol(), &cli, perm_mode, collab_mode).map_err(|_| collab_outdated())?;
+    let body = json!({ "chat": chat, "cli": cli, "model": model, "effort": effort, "mode": mode, "window": home, "permMode": perm_mode,
+        "collabMode": collab_mode, "tier": tier });
+    call(Grade::Write, "chat_tile_open", body).await.map(shaped)
 }
 
 /// 프로세스가 없으면 서버가 여기서 띄우고 준비를 기다린다 — 그래서 시한이 길다. 첨부 경로는 서버가 다시 본다.
@@ -174,12 +261,23 @@ pub async fn chat_tile_set_effort(chat: String, epoch: u64, effort: Option<Strin
     call(Grade::Write, "chat_tile_set_effort", json!({ "chat": chat, "epoch": epoch, "effort": effort })).await
 }
 
-/// CLI 자신의 권한 모드(칩) — 고를 수 있는 값은 서버가 다시 본다.
+/// CLI 자신의 권한 모드(칩) — 고를 수 있는 값은 서버가 다시 본다. Codex 의 자동 검토 · 전체 접근은 판 44 서버에만.
 #[tauri::command]
 pub async fn chat_tile_set_perm_mode(chat: String, epoch: u64, mode: String) -> Result<Value, String> {
     check_protocol()?;
     perm_protocol()?;
+    if COLLAB_ERA_PERM.contains(&mode.as_str()) {
+        collab_protocol()?;
+    }
     call(Grade::Write, "chat_tile_set_perm_mode", json!({ "chat": chat, "epoch": epoch, "mode": mode })).await
+}
+
+/// Codex 협업 모드(칩 · `default` | `plan`) — 고를 수 있는 값 · CLI 는 서버가 다시 본다. 판 44 서버에만.
+#[tauri::command]
+pub async fn chat_tile_set_collab_mode(chat: String, epoch: u64, mode: String) -> Result<Value, String> {
+    check_protocol()?;
+    collab_protocol()?;
+    call(Grade::Write, "chat_tile_set_collab_mode", json!({ "chat": chat, "epoch": epoch, "mode": mode })).await
 }
 
 /// 사람의 권한 결정 — 그 자리의 카드에만(서버가 대신 답하는 길은 없다). 결정 낱말과 질문 답뿐 — 늘 허용이 실을 제안은 서버가 고른다.
@@ -305,7 +403,7 @@ pub async fn chat_tile_close(chat: String) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn chat_tile_attach(chat: String) -> Result<Value, String> {
-    call(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await
+    call(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await.map(shaped)
 }
 
 #[tauri::command]
@@ -344,9 +442,12 @@ fn unregister<T>(subs: &mut Subs<T>, window: &str, gen: u64, chat: &str) -> bool
 #[tauri::command]
 pub async fn chat_tile_subscribe(webview: tauri::Webview, chat: String, channel: Channel<Value>) -> Result<Value, String> {
     let label = webview.window().label().to_string();
-    let v = call(Grade::Write, "chat_tile_subscribe", json!({ "chat": chat, "window": label })).await?;
+    let mut v = call(Grade::Write, "chat_tile_subscribe", json!({ "chat": chat, "window": label })).await?;
     let gen = v.get("subGen").and_then(Value::as_u64).ok_or_else(|| "bad chat tile subscribe reply".to_string())?;
     register(&mut channels(), &label, gen, &chat, channel);
+    if let Some(snap) = v.get_mut("snapshot") {
+        *snap = shaped(snap.take());
+    }
     Ok(v)
 }
 
@@ -617,6 +718,97 @@ mod tests {
         assert_eq!(super::super::ipc::frame::CHAT_TILE_EXTRA_PROTOCOL, 43);
     }
 
+    /// 협업 모드 op · Codex 자동 검토 · 전체 접근은 판 44 서버에만 · 열기는 막지 않고 옛 서버가 같은 권한으로 받을 꼴로만 옮긴다 ·
+    /// 옛 서버의 스냅숏은 판 44 꼴로(`plan` = 읽기 전용 + 계획).
+    #[test]
+    fn chat_tile_collab_needs_protocol_44() {
+        let src = include_str!("chat_tile_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let body = |sig: &str| {
+            let at = src.find(sig).unwrap();
+            let b = &src[at..];
+            b[..b.find("\n}").unwrap()].to_string()
+        };
+        let set = body("pub async fn chat_tile_set_collab_mode(");
+        assert!(set.contains("chat: String, epoch: u64, mode: String"));
+        assert!(set.find("check_protocol()?").unwrap() < set.find("collab_protocol()?").unwrap());
+        assert!(set.contains("json!({ \"chat\": chat, \"epoch\": epoch, \"mode\": mode })"));
+        let perm = body("pub async fn chat_tile_set_perm_mode(");
+        assert!(perm.contains("if COLLAB_ERA_PERM.contains(&mode.as_str()) {\n        collab_protocol()?;\n    }"));
+        let open = body("pub async fn chat_tile_open(");
+        assert!(open.contains("collab_mode: Option<String>,") && open.contains("\"collabMode\": collab_mode"));
+        assert!(open.contains("open_modes_for(client::negotiated_protocol(), &cli, perm_mode, collab_mode)"));
+        assert!(open.find("open_modes_for(").unwrap() < open.find("call(Grade::Write, \"chat_tile_open\"").unwrap());
+        for (sig, n) in [("pub async fn chat_tile_open(", 1), ("pub async fn chat_tile_attach(", 1), ("pub async fn chat_tile_subscribe(", 1)] {
+            assert_eq!(body(sig).matches("shaped").count(), n, "{sig}");
+        }
+        for b in [&set, &perm, &open] {
+            assert!(!b.contains("window: String"));
+        }
+        let guard = body("fn collab_protocol(");
+        assert!(guard.contains("p < CHAT_TILE_COLLAB_PROTOCOL"));
+        assert!(body("fn collab_outdated(").contains("SERVER_OUTDATED"));
+        assert_eq!(super::super::ipc::frame::CHAT_TILE_COLLAB_PROTOCOL, 44);
+
+        let s = |x: &str| Some(x.to_string());
+        let old = Some(43);
+        for p in [None, Some(44), Some(45)] {
+            assert_eq!(open_modes_for(p, "codex", s("fullAccess"), s("plan")), Ok((s("fullAccess"), s("plan"))), "{p:?}");
+        }
+        // 판 40~43 — 같은 실효 권한으로 옮길 수 있는 것만
+        for old in [Some(40), Some(43)] {
+            assert_eq!(open_modes_for(old, "codex", None, None), Ok((None, None)));
+            assert_eq!(open_modes_for(old, "codex", s("readOnly"), None), Ok((s("readOnly"), None)));
+            assert_eq!(open_modes_for(old, "codex", s("auto"), s("default")), Ok((s("auto"), None)));
+            assert_eq!(open_modes_for(old, "codex", s("readOnly"), s("default")), Ok((s("readOnly"), None)));
+            assert_eq!(open_modes_for(old, "codex", s("readOnly"), s("plan")), Ok((s("plan"), None)), "옛 계획 = 읽기 전용");
+            assert_eq!(open_modes_for(old, "codex", s("plan"), None), Ok((s("plan"), None)), "옛 명세 그대로");
+            assert_eq!(open_modes_for(old, "codex", s("plan"), s("plan")), Ok((s("plan"), None)));
+            for (perm, collab) in [
+                (s("fullAccess"), None),
+                (s("autoReview"), None),
+                (s("fullAccess"), s("plan")),
+                (s("auto"), s("plan")),
+                // 옛 계획은 물려받은 권한을 읽기 전용으로 갈음한다
+                (None, s("plan")),
+                // 권한 없이 Default 를 지킬 꼴이 없다 — 물려받은 계획이 그대로 돈다
+                (None, s("default")),
+                (s("plan"), s("default")),
+            ] {
+                assert_eq!(open_modes_for(old, "codex", perm.clone(), collab.clone()), Err(()), "{old:?} {perm:?} {collab:?}");
+            }
+        }
+        // 판 38 · 39 — 권한 칸 자체를 버린다: 고른 값이 하나라도 있으면 거절
+        for old in [Some(38), Some(39)] {
+            assert_eq!(open_modes_for(old, "codex", None, None), Ok((None, None)));
+            for (perm, collab) in [(s("readOnly"), None), (s("auto"), None), (s("plan"), None), (None, s("plan")), (None, s("default")), (s("readOnly"), s("plan"))] {
+                assert_eq!(open_modes_for(old, "codex", perm.clone(), collab.clone()), Err(()), "{old:?} {perm:?} {collab:?}");
+            }
+            assert_eq!(open_modes_for(old, "claude", s("plan"), None), Ok((s("plan"), None)), "Claude 는 옛 서버도 막지 않는다");
+        }
+        // Claude 는 협업 모드가 없다 · 계획은 Claude 권한 모드 그대로
+        assert_eq!(open_modes_for(old, "claude", s("plan"), s("plan")), Ok((s("plan"), None)));
+        assert_eq!(open_modes_for(Some(44), "claude", s("acceptEdits"), s("plan")), Ok((s("acceptEdits"), None)));
+
+        let mut snap = json!({ "cli": "codex", "permMode": "plan", "cliMode": { "mode": "plan", "choices": ["readOnly", "auto", "plan"] } });
+        legacy_codex_snapshot(&mut snap);
+        assert_eq!(snap["permMode"], "readOnly");
+        assert_eq!(snap["collabMode"], "plan");
+        assert_eq!(snap["cliMode"], json!({ "mode": "readOnly", "choices": ["readOnly", "auto"] }));
+        assert_eq!(snap["cliCollab"], json!({ "mode": "plan", "choices": [] }));
+        let mut snap = json!({ "cli": "codex", "permMode": null, "cliMode": { "mode": "plan", "choices": ["readOnly", "auto", "plan"] } });
+        legacy_codex_snapshot(&mut snap);
+        assert_eq!((&snap["permMode"], &snap["collabMode"]), (&Value::Null, &Value::Null), "알린 값은 고른 값이 되지 않는다");
+        assert_eq!(snap["cliMode"]["mode"], "custom", "사용자가 건 계획의 샌드박스는 모른다");
+        let mut snap = json!({ "cli": "codex", "permMode": "auto", "cliMode": null });
+        legacy_codex_snapshot(&mut snap);
+        assert_eq!((&snap["permMode"], &snap["collabMode"], &snap["cliCollab"]), (&json!("auto"), &Value::Null, &Value::Null));
+        let claude = json!({ "cli": "claude", "permMode": "plan", "cliMode": { "mode": "plan", "choices": ["default", "plan"] } });
+        let mut same = claude.clone();
+        legacy_codex_snapshot(&mut same);
+        assert_eq!(same, claude, "Claude 계획은 손대지 않는다");
+    }
+
     /// 명령은 모두 `async fn` · 창 라벨은 웹뷰에서 · 등급은 서버 표와 같다 · 승인 등급 없음 · 방송 없음(소스 훑기).
     #[test]
     fn commands_mirror_the_server_ops() {
@@ -631,6 +823,7 @@ mod tests {
             ("chat_tile_set_model", "chat_tile_set_model", "Grade::Write"),
             ("chat_tile_set_effort", "chat_tile_set_effort", "Grade::Write"),
             ("chat_tile_set_perm_mode", "chat_tile_set_perm_mode", "Grade::Write"),
+            ("chat_tile_set_collab_mode", "chat_tile_set_collab_mode", "Grade::Write"),
             ("chat_tile_decide", "chat_tile_decide", "Grade::Write"),
             ("chat_tile_close", "chat_tile_close", "Grade::Write"),
             ("chat_tile_attach", "chat_tile_attach", "Grade::Read"),

@@ -127,6 +127,8 @@ export type ErrorReason =
   | "wrong-chat-kind"
   | "bad-cwd"
   | "conversation-busy"
+  /** 열린 곳은 없는데 방금 쓰였다(2분 창) — 열림(`conversation-busy`)과 다른 문구 */
+  | "conversation-recent"
   | "chat-tile-off"
   | "not-ready"
   /** 채팅 타일의 권한 모드 · 결정 — `unsupported` = 그 어댑터가 받지 않는 동작 */
@@ -297,6 +299,7 @@ export const REASONS: readonly ErrorReason[] = [
   "wrong-chat-kind",
   "bad-cwd",
   "conversation-busy",
+  "conversation-recent",
   "chat-tile-off",
   "not-ready",
   "bad-mode",

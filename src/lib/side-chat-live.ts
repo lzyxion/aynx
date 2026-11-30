@@ -286,6 +286,7 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
     case "mcpServers":
       return { ...s, mcp: ev.names };
     case "cliMode":
+    case "cliCollab":
     case "commands":
     case "contextUsage":
     case "rewindCaps":

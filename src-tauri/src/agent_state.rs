@@ -415,6 +415,11 @@ pub(crate) fn release_stream(agent: &'static str, id: &str, stream: &str) {
     table().convos.release(agent, id, stream, crate::agent_signal::now_ms());
 }
 
+#[cfg(test)]
+pub(crate) fn forget_conversation_for_test(agent: &str, id: &str) {
+    table().convos.forget(agent, id);
+}
+
 pub(crate) fn conversation_links() -> Vec<ConvoLinkRow> {
     table().conversation_links(crate::agent_signal::now_ms())
 }

@@ -6,14 +6,18 @@
 //! - 전역 지침 파일은 싣지 않는다 — `developerInstructions` 는 앱 고정 지침 + 사람의 사이드 채팅 지침뿐이다.
 //! - 승인 요청이 아닌 서버 요청(`item/tool/requestUserInput` · 폼 · URL elicitation · 모르는 것)은 곧바로 거절 · 취소로 답한다 — 영영 기다리지 않게.
 //! - 채팅 타일([`tile_argv`] · [`Codex::tile`])은 위의 끄기 · 정책 · 지침을 싣지 않는다 — 사용자 `config.toml` 이 정한다.
-//!   사람이 칩에서 모드를 고른 뒤에만 매 `turn/start` 에 정책 프리셋을 싣는다(`approvalPolicy` 는 늘 `"on-request"` · 샌드박스는 `readOnly` | `workspaceWrite` —
-//!   **`"never"` · `"untrusted"` · `dangerFullAccess` 를 내는 길은 없다**). 계획 = `collaborationMode` — 그래서 채팅 타일 악수만 `experimentalApi:true` 다.
-//! - 채팅 타일의 [이 대화에서 늘 허용] = `acceptForSession` — 일반 명령 승인만(같은 명령 글자만 덮는다). 파일 승인 · apply_patch 감싸개에 주면 그 세션의
-//!   모든 패치를 묻지 않으므로 내지 않는다. `acceptWithExecpolicyAmendment`(실행 정책을 고친다) · `availableDecisions` 는 쓰지 않는다.
+//!   축이 둘이다 — 권한([`TILE_MODES`] · [`preset`] 하나가 `approvalPolicy` · `sandboxPolicy` · `approvalsReviewer` 셋을 정한다)과 작업 모드([`COLLAB_MODES`] ·
+//!   `collaborationMode`). 사람이 그 축을 고른 뒤에만 `turn/start` 에 싣고, 고르지 않은 축 · 고른 축의 고르지 않은 세부는 CLI 의 것 그대로다.
+//!   **넓히는 짝(`never` + `dangerFullAccess`)은 사람이 그 타일에서 고른 `fullAccess` 하나뿐**이고 `"untrusted"` 를 내는 길은 없다. 어댑터는 승인 요청에
+//!   스스로 허용으로 답하지 않는다(`autoReview` 의 검토는 CLI 가 한다). 계획 = `collaborationMode` — 그래서 채팅 타일 악수만 `experimentalApi:true` 다.
+//! - 채팅 타일의 [이 대화에서 늘 허용] = 일반 명령 승인의 `acceptForSession`(같은 명령 글자만 덮는다) · MCP 도구 승인의 `_meta.persist: "session"`
+//!   (그 서버의 그 도구만 — CLI 가 `persist` 로 제안한 요청만, [`mcp_session_ok`]). 파일 승인 · apply_patch 감싸개에 주면 그 세션의 모든 패치를
+//!   묻지 않으므로 내지 않는다. `acceptWithExecpolicyAmendment`(실행 정책을 고친다) · `availableDecisions` · MCP 의 `always` 는 쓰지 않는다.
 //! - 채팅 타일의 질문(`item/tool/requestUserInput`)은 카드 — 비밀 질문(`isSecret`)이 하나라도 있으면 글을 어디에도 싣지 않고 터미널 안내로 거절한다.
 //! - 채팅 타일의 스킬 목록은 악수 끝 `skills/list` 한 번 — 사건에는 이름 · 설명만, 경로는 어댑터에만 남아 사람이 고른 이름의 `skill` 항목에 실린다.
 //!   `thread/compact/start` 는 턴 중에도 CLI 가 받아 돌던 턴을 끊으므로 어댑터 · 서버가 먼저 거절한다. 맥락 사용량은 `tokenUsage` 알림에서 받기만 한다.
-//! - 외부 MCP 서버의 도구 승인은 늘 `prompt` 다 — 묻지 않기는 CLI 에 맡기지 않고 세션 서버가 채팅의 모드 · 허용 목록으로 답한다.
+//! - 외부 MCP 서버의 도구 승인은 늘 `prompt` 다 — 묻지 않기는 CLI 에 맡기지 않고 세션 서버가 채팅의 모드 · 허용 목록으로 답한다. 예외는 채팅 타일에서
+//!   사람이 카드에서 누른 [이 대화에서 늘 허용] 하나(CLI 의 세션 기억 — 설정 파일에 남지 않는다).
 //! - 한 번 실은 모델 · 강도는 다음 턴에도 남는다(`null` 은 "그대로") — CLI 기본으로 되돌리려면 처음 값(이어 간 대화는 서버가 넘긴 값 · 아니면 스레드가 처음
 //!   알린 `model` · `reasoningEffort`)을 이름으로 다시 싣는다(실측). 모델 되돌리기의 확인은 `thread/settings/updated.threadSettings.model` 이다.
 //! - 채팅 타일 되감기 = `thread/revert{threadId, beforeTurnId}` — 대화만 자르고 파일은 그대로다. 미리 보기는 `thread/turns/list` 읽기로 빠질 턴을 센다.
@@ -85,30 +89,76 @@ pub(crate) struct TileOpts<'a> {
     pub mcp: Option<Mcp<'a>>,
     /// 서버가 브로커로 준비한 외부 서버(`agent_mcp::launch_ok` 를 지난 것).
     pub external: &'a [crate::agent_mcp::McpServer],
-    /// 사람이 그 타일 칩에서 고른 모드([`TILE_MODES`]) — 매 `turn/start` 에 싣는다. `None` = 사용자 config 그대로(칸을 싣지 않는다).
+    /// 사람이 그 타일 칩에서 고른 권한([`TILE_MODES`] · 옛 저장 값 [`LEGACY_PLAN`] = `readOnly` + 계획) — `turn/start` 에 싣는다. `None` = 사용자 config 그대로.
+    /// 작업 모드는 [`Codex::with_collab_mode`] 로.
     pub perm_mode: Option<&'a str>,
 }
 
-/// 채팅 타일 칩이 낼 수 있는 값 — `plan` 은 `collaborationMode/list` 가 알렸을 때만 고를 수 있다.
-pub(crate) const TILE_MODES: [&str; 3] = ["readOnly", "auto", "plan"];
+/// 채팅 타일 권한 칩이 낼 수 있는 값 — 늘 넷 다 고를 수 있다. `plan` 은 권한이 아니다([`COLLAB_MODES`]).
+pub(crate) const TILE_MODES: [&str; 4] = ["readOnly", "auto", "autoReview", "fullAccess"];
+/// 작업 모드 칩 — `plan` 은 `collaborationMode/list` 가 알렸을 때만 고를 수 있다.
+pub(crate) const COLLAB_MODES: [&str; 2] = ["default", "plan"];
+/// 권한 칸에 계획이 들던 때의 저장 값 — 받으면 `readOnly` + 작업 모드 `plan` 으로 읽는다.
+pub(crate) const LEGACY_PLAN: &str = "plan";
 
-/// 스레드 답(`approvalPolicy` · `sandbox.type`) · `thread/settings/updated`(`approvalPolicy` · `sandboxPolicy.type`)를 칩 낱말로.
-pub(crate) fn codex_mode(approval: Option<&str>, sandbox: Option<&str>) -> &'static str {
-    match (approval, sandbox) {
-        (Some("on-request"), Some("readOnly")) => "readOnly",
-        (Some("on-request"), Some("workspaceWrite")) => "auto",
-        _ => "custom",
-    }
+/// 권한 낱말 → (`approvalPolicy`, `sandboxPolicy.type`, `approvalsReviewer`). 넓히는 짝은 `fullAccess` 의 것 하나뿐이다 — 낱말을 여기 밖에 두지 않는다.
+fn preset(mode: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    Some(match mode {
+        "readOnly" => ("on-request", "readOnly", "user"),
+        "auto" => ("on-request", "workspaceWrite", "user"),
+        "autoReview" => ("on-request", "workspaceWrite", "auto_review"),
+        "fullAccess" => ("never", "dangerFullAccess", "user"),
+        _ => return None,
+    })
 }
 
-/// 스레드 설정 몸 하나(스레드 답 · `threadSettings`)의 모드 — 정책 칸이 없으면 모른다.
-fn settings_mode(s: &Value) -> Option<&'static str> {
-    let approval = s["approvalPolicy"].as_str()?;
-    if s["collaborationMode"]["mode"] == "plan" {
-        return Some("plan");
+/// CLI 가 알린 정책을 칩 낱말로 — 넷 밖은 `custom`(보이기만 · 고를 수 없다). 검토자 칸이 없는 CLI 는 사람 검토 · 옛 이름 `guardian_subagent` = `auto_review` ·
+/// 묻지 않는 `fullAccess` 는 검토자를 보지 않는다.
+pub(crate) fn codex_mode(approval: Option<&str>, sandbox: Option<&str>, reviewer: Option<&str>) -> &'static str {
+    let reviewer = match reviewer {
+        None => "user",
+        Some("guardian_subagent") => "auto_review",
+        Some(r) => r,
+    };
+    TILE_MODES
+        .into_iter()
+        .find(|m| preset(m).is_some_and(|(a, s, r)| approval == Some(a) && sandbox == Some(s) && (*m == "fullAccess" || r == reviewer)))
+        .unwrap_or("custom")
+}
+
+/// CLI 가 알린 지금 설정(스레드 답 · `thread/settings/updated` — 바뀐 칸만 올 수 있어 온 칸만 고친다). 낱말이 아닌 값(세분 정책 등)은 `"custom"`.
+#[derive(Debug, Default, Clone)]
+struct Native {
+    approval: Option<String>,
+    sandbox: Option<String>,
+    reviewer: Option<String>,
+    collab: Option<String>,
+}
+
+impl Native {
+    fn merge(&mut self, s: &Value) {
+        let word = |v: &Value| v.as_str().unwrap_or("custom").to_string();
+        if let Some(a) = s.get("approvalPolicy").filter(|v| !v.is_null()) {
+            self.approval = Some(word(a));
+        }
+        if let Some(sb) = s.get("sandboxPolicy").or(s.get("sandbox")).filter(|v| !v.is_null()) {
+            self.sandbox = Some(word(&sb["type"]));
+        }
+        if let Some(r) = s.get("approvalsReviewer").filter(|v| !v.is_null()) {
+            self.reviewer = Some(word(r));
+        }
+        // `null` = 작업 모드를 실은 적 없음(기본)
+        if let Some(c) = s.get("collaborationMode") {
+            let m = c["mode"].as_str().unwrap_or("default");
+            self.collab = Some(if COLLAB_MODES.contains(&m) { m.to_string() } else { "custom".into() });
+        }
     }
-    let sandbox = s["sandboxPolicy"]["type"].as_str().or(s["sandbox"]["type"].as_str());
-    Some(codex_mode(Some(approval), sandbox))
+
+    /// 정책 칸을 아직 못 받았으면 모른다.
+    fn perm(&self) -> Option<&'static str> {
+        let approval = self.approval.as_deref()?;
+        Some(codex_mode(Some(approval), self.sandbox.as_deref(), self.reviewer.as_deref()))
+    }
 }
 
 /// `*** Begin Patch` ~ 마지막 `*** End Patch`(포함) — 실행되는 바로 그 글. `-Command '…'` 안이면 `''` 를 `'` 로, 큰따옴표 글이면 백틱 이스케이프
@@ -155,6 +205,38 @@ pub(crate) fn apply_patch_text(command: &str) -> Option<String> {
 /// apply_patch 감싸개 — 이 명령의 `acceptForSession` 은 패치 전부를 덮을 수 있어 내지 않는다.
 fn patch_command(full: &str) -> bool {
     full.contains("--codex-run-as-apply-patch") || (full.contains("apply_patch") && full.contains("*** Begin Patch"))
+}
+
+/// MCP 도구 이름의 상한(MCP 명세 1~128자) — 카드 제목도 이만큼만 싣는다.
+const MCP_IDENT_MAX: usize = 128;
+
+fn mcp_ident_ok(s: &str) -> bool {
+    (1..=MCP_IDENT_MAX).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+}
+
+/// MCP 도구 승인에 [이 대화에서 늘 허용] 을 낼 수 있나 — CLI 가 지은 도구 승인 꼴 그대로일 때만(Codex 0.172 `mcp_tool_call.rs`): 폼 모드 · 빈
+/// 객체 스키마 · `_meta.tool_name` 과 서버 이름이 온전 · `_meta.persist` 가 `"session"` 이거나 그것을 품은 배열. 그 밖(URL · 입력 칸이 있는 폼 ·
+/// 옛 CLI · 꼴이 어긋남)은 한 번 허용 · 거절만 — 세션 범위를 막 시작한 도구 이름으로 짐작하지 않는다.
+fn mcp_session_ok(p: &Value) -> bool {
+    let meta = &p["_meta"];
+    let schema_empty = p["requestedSchema"].as_object().is_some_and(|o| {
+        o.get("type").and_then(Value::as_str) == Some("object")
+            && o.get("properties").and_then(Value::as_object).is_some_and(serde_json::Map::is_empty)
+            && o.get("required").is_none_or(|r| r.as_array().is_some_and(Vec::is_empty))
+            && o.keys().all(|k| matches!(k.as_str(), "type" | "properties" | "required"))
+    });
+    let persist = match &meta["persist"] {
+        Value::String(s) => s == "session",
+        Value::Array(a) => a.iter().any(|x| x == "session"),
+        _ => false,
+    };
+    meta["codex_approval_kind"] == "mcp_tool_call"
+        && p["mode"] == "form"
+        && p.get("url").is_none()
+        && schema_empty
+        && persist
+        && p["serverName"].as_str().is_some_and(mcp_ident_ok)
+        && meta["tool_name"].as_str().is_some_and(mcp_ident_ok)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -407,12 +489,22 @@ fn mcp_rows_codex(data: &Value, prev: &[McpRow]) -> Vec<McpRow> {
     out
 }
 
+/// [이 대화에서 늘 허용] 의 답 꼴 — 요청을 받을 때 어댑터가 고른다(사람 결정은 이 값을 바꾸지 못한다).
+#[derive(Clone, Copy, PartialEq)]
+enum SessionReply {
+    /// 일반 명령 승인 — `{decision: acceptForSession}`.
+    Command,
+    /// MCP 도구 승인 — `{action: accept, content: null, _meta: {persist: session}}`. CLI 가 `_meta.persist` 로 세션 기억을 제안하고
+    /// 도구 이름을 실은 요청만([`mcp_session_ok`]).
+    McpTool,
+}
+
 /// 답에는 받은 id 를 그대로(숫자 · 문자열) 돌려준다. `elicitation` 이면 답 꼴이 `{action}` 이다.
 struct Pending {
     raw_id: Value,
     elicitation: bool,
-    /// 채팅 타일의 일반 명령 승인만 — `acceptForSession` 을 낼 수 있다.
-    session: bool,
+    /// 채팅 타일만 — [이 대화에서 늘 허용] 을 받을 수 있는 요청과 그 답 꼴.
+    session: Option<SessionReply>,
     /// 채팅 타일의 질문 — `questions` 배열(답은 질문 `id` 열쇠).
     question: Option<Value>,
     /// 채팅 타일 — 하위 스레드가 물었다. 그 스레드의 턴이 도는 동안은 본 턴이 끝나도 CLI 가 답을 기다린다.
@@ -450,19 +542,25 @@ pub(crate) struct Codex {
     /// (경로들, 설명 글 `path\n<diff>`, 채팅 타일 카드의 diff — `tile_change_diff`)
     files: BTreeMap<String, (Vec<String>, String, String)>,
     tools: BTreeSet<String>,
-    /// 승인 요청(elicitation)에는 도구 이름 칸이 없어 막 시작한 도구 이름을 붙인다.
+    /// 옛 CLI 의 승인 요청(elicitation)에는 도구 이름 칸(`_meta.tool_name`)이 없어 막 시작한 도구 이름을 붙인다 — 보이기만, 늘 허용에는 쓰지 않는다.
     mcp_calls: BTreeMap<String, String>,
     dropped: Dropped,
     /// 채팅 타일 — 스레드 몸에 정책 · 지침을 싣지 않고, 권한 모드 · 계획 · 질문 · 늘 허용을 다룬다.
     tile: bool,
-    /// 사람이 고른 모드 — 매 `turn/start` 에 싣는다.
+    /// 사람이 고른 권한([`TILE_MODES`]) · 작업 모드([`COLLAB_MODES`]).
     perm_mode: Option<String>,
-    /// 사용자 config 가 정한 모드(스레드 답 · `thread/settings/updated`).
-    config_mode: Option<&'static str>,
+    collab_mode: Option<String>,
+    /// CLI 가 알린 지금 설정.
+    native: Native,
     plan_ok: bool,
+    /// `collaborationMode/list` 가 답했다(오류 포함) — 답 전에는 계획 지원을 모르는 것이지 없는 것이 아니다.
+    collab_known: bool,
+    /// 이 프로세스가 권한 칸을 한 번 실었다 — 그 뒤로는 매 턴 싣는다(CLI 가 알린 값이 늦을 수 있어 그것으로 거르지 않는다).
+    policy_sent: bool,
     /// `collaborationMode` 를 한 번 실었다 — 계획에서 나올 때 `default` 를 실어야 한다(남는 칸이다).
     collab_sent: bool,
     mode_sent: Option<(String, Vec<String>)>,
+    collab_ev_sent: Option<(String, Vec<String>)>,
     /// 채팅 타일 — `skills/list` 의 켜진 스킬(줄 · 경로). 경로는 사건 · 스냅숏에 싣지 않는다.
     skills: Vec<(SlashCommand, String)>,
     cmd_sent: Option<Vec<SlashCommand>>,
@@ -606,10 +704,14 @@ impl Codex {
             dropped: Dropped::default(),
             tile: false,
             perm_mode: None,
-            config_mode: None,
+            collab_mode: None,
+            native: Native::default(),
             plan_ok: false,
+            collab_known: false,
+            policy_sent: false,
             collab_sent: false,
             mode_sent: None,
+            collab_ev_sent: None,
             skills: Vec::new(),
             cmd_sent: None,
             skills_pending: Vec::new(),
@@ -798,12 +900,14 @@ impl Codex {
             mcp: o.mcp,
             external: o.external,
         };
-        let perm_mode = o.perm_mode.filter(|m| TILE_MODES.contains(m)).map(str::to_string);
+        let legacy = o.perm_mode == Some(LEGACY_PLAN);
+        let perm_mode = if legacy { Some("readOnly") } else { o.perm_mode.filter(|m| TILE_MODES.contains(m)) };
         let word = |w: Option<&str>| w.filter(|w| word_ok(w)).map(str::to_string);
         Codex {
             tile: true,
             instructions: String::new(),
-            perm_mode,
+            perm_mode: perm_mode.map(str::to_string),
+            collab_mode: legacy.then(|| LEGACY_PLAN.to_string()),
             first_model: word(o.first_model),
             first_effort: word(o.first_effort),
             ..Codex::new(&base)
@@ -816,12 +920,29 @@ impl Codex {
         self
     }
 
-    fn choices(&self) -> Vec<String> {
-        let mut c: Vec<String> = TILE_MODES[..2].iter().map(|s| s.to_string()).collect();
-        if self.plan_ok {
-            c.push("plan".into());
+    /// 채팅 타일 — 서버가 기억한 작업 모드([`COLLAB_MODES`] 밖은 버린다 · `None` = 그대로). 다시 띄울 때 쓴다.
+    pub(crate) fn with_collab_mode(mut self, mode: Option<&str>) -> Self {
+        if let Some(m) = mode.filter(|m| self.tile && COLLAB_MODES.contains(m)) {
+            self.collab_mode = Some(m.to_string());
         }
-        c
+        self
+    }
+
+    fn collab_choices(&self) -> Vec<String> {
+        COLLAB_MODES.iter().filter(|m| **m != "plan" || self.plan_ok).map(|s| s.to_string()).collect()
+    }
+
+    /// 고른 계획을 실을 수 없으면 턴을 막는 이유 — 조용히 기본으로 보내면 넓은 권한(Full Access)이 계획 없이 돈다.
+    /// 목록이 아직 답하지 않았으면 막지 않는다(CLI 가 판단한다). 풀려면 사람이 Default 를 고르거나 모델을 고른다.
+    fn collab_blocked(&self) -> Option<&'static str> {
+        if !self.tile || self.collab_mode.as_deref() != Some("plan") {
+            return None;
+        }
+        if self.collab_known && !self.plan_ok {
+            return Some("unsupported");
+        }
+        // `collaborationMode.settings.model` 은 이름이어야 한다
+        (self.model.is_empty() && self.thread_model.is_none()).then_some("not-ready")
     }
 
     /// 채팅 타일 · 준비된 뒤 · 바뀌었을 때만.
@@ -829,8 +950,8 @@ impl Codex {
         if !self.tile || !self.ready {
             return None;
         }
-        let mode = self.perm_mode.clone().or_else(|| self.config_mode.map(str::to_string))?;
-        let now = (mode, self.choices());
+        let mode = self.perm_mode.clone().or_else(|| self.native.perm().map(str::to_string))?;
+        let now = (mode, TILE_MODES.iter().map(|s| s.to_string()).collect::<Vec<String>>());
         if self.mode_sent.as_ref() == Some(&now) {
             return None;
         }
@@ -838,18 +959,41 @@ impl Codex {
         Some(Ev::CliMode { mode: now.0, choices: now.1, chosen: None })
     }
 
-    /// `turn/start` 의 정책 칸 — 사람이 고른 모드가 있을 때만. 남는 칸이라 매 턴 싣는다.
+    /// [`Self::mode_ev`] 의 작업 모드 짝 — CLI 가 알리지 않았으면 `default`. 고른 계획은 고를 수 없어도 그대로 알린다
+    /// (choices 밖이면 프런트가 낯선 값으로 보이고 Default 로 풀 수 있다).
+    fn collab_ev(&mut self) -> Option<Ev> {
+        if !self.tile || !self.ready {
+            return None;
+        }
+        let mode = self.collab_mode.clone().or_else(|| self.native.collab.clone()).unwrap_or_else(|| "default".into());
+        let now = (mode, self.collab_choices());
+        if self.collab_ev_sent.as_ref() == Some(&now) {
+            return None;
+        }
+        self.collab_ev_sent = Some(now.clone());
+        Some(Ev::CliCollab { mode: now.0, choices: now.1, chosen: None })
+    }
+
+    /// `turn/start` 의 정책 칸 — 축마다 사람이 고른 것이 있을 때만(남는 칸이다). 권한은 처음 한 번만 CLI 가 이미 그 모드면 싣지 않는다 —
+    /// 사용자 config 의 세부(네트워크 · 쓰기 경로)를 덮지 않게. 한 번 실은 뒤로는 매 턴 싣는다.
     fn add_policy(&mut self, params: &mut Value) {
-        let Some(m) = self.perm_mode.clone().filter(|_| self.tile) else { return };
-        let (sandbox, collab) = match m.as_str() {
-            "auto" => ("workspaceWrite", None),
-            // 계획 모드를 알리지 않은 CLI 에는 싣지 않는다(실으면 턴이 거절된다)
-            "plan" if self.plan_ok => ("readOnly", Some("plan")),
-            _ => ("readOnly", None),
+        if !self.tile {
+            return;
+        }
+        if let Some((m, (approval, sandbox, reviewer))) = self.perm_mode.clone().and_then(|m| preset(&m).map(|p| (m, p))) {
+            if self.policy_sent || self.native.perm() != Some(m.as_str()) {
+                params["approvalPolicy"] = json!(approval);
+                params["sandboxPolicy"] = json!({"type": sandbox});
+                params["approvalsReviewer"] = json!(reviewer);
+                self.policy_sent = true;
+            }
+        }
+        // 실을 수 없는 계획은 [`Self::collab_blocked`] 가 턴 전에 막는다
+        let collab = match self.collab_mode.as_deref() {
+            Some("plan") => "plan",
+            Some(_) if self.collab_sent || self.native.collab.as_deref().is_some_and(|c| c != "default") => "default",
+            _ => return,
         };
-        params["approvalPolicy"] = json!("on-request");
-        params["sandboxPolicy"] = json!({"type": sandbox});
-        let Some(collab) = collab.or(self.collab_sent.then_some("default")) else { return };
         let model = if self.model.is_empty() { self.thread_model.clone().map(Value::String).unwrap_or(Value::Null) } else { json!(self.model) };
         params["collaborationMode"] =
             json!({"mode": collab, "settings": {"model": model, "reasoning_effort": self.effort, "developer_instructions": null}});
@@ -935,6 +1079,7 @@ impl Codex {
             evs.push(Ev::CliDefault { model, effort: self.unpicked_effort() });
         }
         evs.extend(self.mode_ev());
+        evs.extend(self.collab_ev());
         if self.tile && (!self.tiers.is_empty() || self.thread_tier.is_some()) {
             evs.push(Ev::ServiceTiers { by_model: self.tiers.clone(), thread: self.thread_tier.clone() });
         }
@@ -993,11 +1138,12 @@ impl Codex {
             }
             // 오류는 악수 실패가 아니다 — 칩에 계획이 없을 뿐
             (Purpose::CollabList, e) => {
+                self.collab_known = true;
                 self.plan_ok = e.is_none()
                     && r["data"].as_array().into_iter().flatten().any(|m| {
                         [&m["mode"], &m["name"]].into_iter().filter_map(Value::as_str).any(|s| s.eq_ignore_ascii_case("plan"))
                     });
-                Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() }
+                Step { evs: self.collab_ev().into_iter().collect(), stdin: Vec::new() }
             }
             (Purpose::Thread, None) => {
                 let Some(id) = r["thread"]["id"].as_str() else {
@@ -1012,7 +1158,7 @@ impl Codex {
                 self.thread_effort = str_of(&r["reasoningEffort"]).filter(|e| word_ok(e));
                 self.cli_model = self.thread_model.clone();
                 if self.tile {
-                    self.config_mode = settings_mode(r).or(self.config_mode);
+                    self.native.merge(r);
                     self.history_mode = str_of(&r["thread"]["historyMode"]);
                     self.thread_tier = r["serviceTier"].as_str().filter(|t| tier_ok(t)).map(str::to_string);
                 }
@@ -1139,12 +1285,17 @@ impl Codex {
                     let line = json!({"jsonrpc": "2.0", "id": raw_id, "error": {"code": UNSUPPORTED, "message": TILE_USE_TERMINAL}}).to_string();
                     return Step { evs: vec![Ev::Notice { code: "needs-terminal", detail: Some(method.into()) }], stdin: vec![line] };
                 };
-                self.pending.insert(key, Pending { raw_id, elicitation: false, session: false, question: Some(questions), thread: sub });
+                self.pending.insert(key, Pending { raw_id, elicitation: false, session: None, question: Some(questions), thread: sub });
                 return Step::ev(ev);
             }
             "mcpServer/elicitation/request" if p["_meta"]["codex_approval_kind"] == "mcp_tool_call" => {
                 let server = p["serverName"].as_str().unwrap_or("").to_string();
-                let tool = self.mcp_calls.get(&server).cloned().unwrap_or_default();
+                // 요청의 `_meta.tool_name` 이 기준 — 같은 서버의 도구가 동시에 물을 수 있다. 그 칸이 없는 옛 CLI 만 막 시작한 도구 이름으로 짐작한다
+                let tool = match p["_meta"].get("tool_name") {
+                    None => self.mcp_calls.get(&server).cloned().unwrap_or_default(),
+                    Some(t) => t.as_str().map(|t| clip(&one_line(t), MCP_IDENT_MAX).0).unwrap_or_default(),
+                };
+                let session = (self.tile && mcp_session_ok(p)).then_some(SessionReply::McpTool);
                 let params = &p["_meta"]["tool_params"];
                 let shown = if params.as_object().is_some_and(|o| !o.is_empty()) {
                     serde_json::to_string_pretty(params).unwrap_or_default()
@@ -1164,9 +1315,9 @@ impl Codex {
                     detail: cap(&shown),
                     tool_name: format!("mcp__{server}__{tool}"),
                     input: input.and_then(tile_input),
-                    session_allow: None,
+                    session_allow: session.map(|_| SessionAllow { kind: "mcp", detail: format!("{server} · {tool}") }),
                 };
-                self.pending.insert(key, Pending { raw_id, elicitation: true, session: false, question: None, thread: sub });
+                self.pending.insert(key, Pending { raw_id, elicitation: true, session, question: None, thread: sub });
                 return Step::ev(ev);
             }
             "mcpServer/elicitation/request" => {
@@ -1180,6 +1331,7 @@ impl Codex {
                 return Step { evs: vec![Ev::Notice { code: "unsupported-request", detail: Some(one_line(method)) }], stdin: vec![line] };
             }
         };
+        let session = session.then_some(SessionReply::Command);
         self.pending.insert(key, Pending { raw_id, elicitation: false, session, question: None, thread: sub });
         Step::ev(ev)
     }
@@ -1307,11 +1459,8 @@ impl Codex {
             // 옛 압축 알림 · 스킬 바뀜(목록은 악수 끝에 한 번만 읽는다) · 되감기 끝(답이 이미 말했다)
             "thread/compacted" | "skills/changed" | "thread/reverted" if self.tile => return Step::default(),
             "thread/settings/updated" if self.tile => {
-                let mode = settings_mode(&p["threadSettings"]);
-                if mode.is_some() {
-                    self.config_mode = mode;
-                }
-                let mut evs: Vec<Ev> = self.mode_ev().into_iter().collect();
+                self.native.merge(&p["threadSettings"]);
+                let mut evs: Vec<Ev> = self.mode_ev().into_iter().chain(self.collab_ev()).collect();
                 if let Some(m) = str_of(&p["threadSettings"]["model"]).filter(|m| word_ok(m)) {
                     self.cli_model = Some(m);
                     evs.extend(self.restored_ev());
@@ -1940,7 +2089,11 @@ impl Adapter for Codex {
     }
 
     /// 채팅 타일의 스킬 항목은 글 뒤에 — 글의 `$이름` 도 그대로 간다(둘 다 실어도 주입은 한 번).
+    /// 실을 수 없는 계획이면 아무것도 먹지 않고 거절한다(고른 스킬도 다음 턴에 남는다).
     fn encode_user(&mut self, text: &str, images: &[UserImage], client_id: Option<&str>) -> Result<Step, &'static str> {
+        if let Some(why) = self.collab_blocked() {
+            return Err(why);
+        }
         let picked = std::mem::take(&mut self.skills_pending);
         let thread = self.thread.clone().filter(|_| self.ready).ok_or("not-ready")?;
         let mut input: Vec<Value> = images.iter().map(|im| json!({"type": "localImage", "path": im.path})).collect();
@@ -2035,19 +2188,40 @@ impl Adapter for Codex {
         })
     }
 
-    /// stdin 없음 — 다음 `turn/start` 부터 싣는다.
+    /// stdin 없음 — 다음 `turn/start` 부터 싣는다. 작업 모드는 건드리지 않는다(옛 값 [`LEGACY_PLAN`] 만 `readOnly` + 계획).
     fn encode_set_perm_mode(&mut self, mode: &str) -> Result<Step, &'static str> {
         if !self.tile {
             return Err("unsupported");
         }
-        if !self.choices().iter().any(|c| c == mode) {
-            return Err("bad-mode");
+        if mode == LEGACY_PLAN {
+            let mut s = self.encode_set_collab_mode(LEGACY_PLAN)?;
+            self.perm_mode = Some("readOnly".into());
+            if let Some(e) = self.mode_ev() {
+                s.evs.insert(0, e);
+            }
+            return Ok(s);
         }
-        if mode == "plan" && self.model.is_empty() && self.thread_model.is_none() {
-            return Err("not-ready");
+        if !TILE_MODES.contains(&mode) {
+            return Err("bad-mode");
         }
         self.perm_mode = Some(mode.to_string());
         Ok(Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() })
+    }
+
+    /// stdin 없음 — 다음 `turn/start` 부터 싣는다. 권한은 건드리지 않는다.
+    fn encode_set_collab_mode(&mut self, mode: &str) -> Result<Step, &'static str> {
+        if !self.tile {
+            return Err("unsupported");
+        }
+        if !self.collab_choices().iter().any(|c| c == mode) {
+            return Err("bad-mode");
+        }
+        // `collaborationMode.settings.model` 은 이름이어야 한다
+        if mode == "plan" && self.model.is_empty() && self.thread_model.is_none() {
+            return Err("not-ready");
+        }
+        self.collab_mode = Some(mode.to_string());
+        Ok(Step { evs: self.collab_ev().into_iter().collect(), stdin: Vec::new() })
     }
 
     fn encode_tile_answer(&mut self, request_id: &str, answer: TileAnswer<'_>) -> Result<Step, &'static str> {
@@ -2056,8 +2230,12 @@ impl Adapter for Codex {
         }
         let p = self.pending.get(request_id).ok_or("unknown-request")?;
         let result = match answer {
-            TileAnswer::AllowSession if p.session => json!({"decision": "acceptForSession"}),
-            TileAnswer::AllowSession => return Err("no-session-allow"),
+            TileAnswer::AllowSession => match p.session {
+                Some(SessionReply::Command) => json!({"decision": "acceptForSession"}),
+                // `always`(설정 파일에 남는다)는 내지 않는다
+                Some(SessionReply::McpTool) => json!({"action": "accept", "content": null, "_meta": {"persist": "session"}}),
+                None => return Err("no-session-allow"),
+            },
             TileAnswer::Answers(given) => {
                 let qs = p.question.as_ref().ok_or("bad-answer")?;
                 let checked = crate::tile_permission::checked_answers(&json!({"questions": qs}), given).ok_or("bad-answer")?;

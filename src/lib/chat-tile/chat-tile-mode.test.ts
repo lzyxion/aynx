@@ -1,11 +1,29 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CLAUDE_MODES, CLI_MODE_WORD, CODEX_MODES, chatModeView, cliModeWord, isPlanItem, permModeOk, planOf } from "./chat-tile-mode";
+import {
+  CLAUDE_MODES,
+  CLI_MODE_WORD,
+  CODEX_MODES,
+  COLLAB_MODES,
+  chatModeView,
+  cliModeWord,
+  codexControlsView,
+  codexPermWord,
+  collabModeOk,
+  collabWord,
+  isPlanItem,
+  legacyCodexMode,
+  legacyCodexView,
+  permModeOk,
+  planOf,
+} from "./chat-tile-mode";
+
+const CODEX4 = ["auto", "autoReview", "fullAccess", "readOnly"];
 
 describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
   it("아직 모름 → current null · CLI 별 기본 줄(Claude 에 auto 없음)", () => {
     expect(chatModeView("claude", null, null)).toEqual({ current: null, foreign: false, choices: ["default", "acceptEdits", "plan"] });
-    expect(chatModeView("codex", null, null)).toEqual({ current: null, foreign: false, choices: ["readOnly", "auto", "plan"] });
+    expect(chatModeView("codex", null, null)).toEqual({ current: null, foreign: false, choices: CODEX4 });
   });
 
   it("CLI 가 알린 것이 사람이 고른 것보다 먼저 · 알림이 없으면 고른 것", () => {
@@ -23,14 +41,14 @@ describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
     const b = chatModeView("claude", { mode: "bypassPermissions", choices: ["default", "acceptEdits", "plan"] }, null);
     expect(b).toMatchObject({ current: "bypassPermissions", foreign: true });
     expect(chatModeView("claude", { mode: "dontAsk", choices: ["default"] }, null).foreign).toBe(true);
-    expect(chatModeView("codex", { mode: "custom", choices: ["readOnly", "auto", "plan"] }, null).foreign).toBe(true);
+    expect(chatModeView("codex", { mode: "custom", choices: CODEX4 }, null).foreign).toBe(true);
     // 서버 목록에 섞여 와도 칩이 내지 않는 값은 줄로 서지 않는다
     const leak = chatModeView("claude", { mode: "default", choices: ["default", "bypassPermissions", "dontAsk"] }, null);
     expect(leak.choices).toEqual(["default"]);
-    expect(chatModeView("codex", { mode: "readOnly", choices: ["readOnly", "fullAccess", "never"] }, null).choices).toEqual(["readOnly"]);
+    expect(chatModeView("codex", { mode: "readOnly", choices: ["readOnly", "plan", "never", "dangerFullAccess"] }, null).choices).toEqual(["readOnly"]);
   });
 
-  it("Codex plan 을 못 쓰면(choices 에 없음) 메뉴에 없다", () => {
+  it("Codex 가 알리지 않은 권한은 줄에서 빠진다", () => {
     expect(chatModeView("codex", { mode: "auto", choices: ["readOnly", "auto"] }, null)).toEqual({ current: "auto", foreign: false, choices: ["readOnly", "auto"] });
   });
 });
@@ -38,15 +56,99 @@ describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
 describe("permModeOk — 명세 · open 에 실을 수 있는 값", () => {
   it("CLI 별 표", () => {
     for (const m of CLAUDE_MODES) expect(permModeOk("claude", m)).toBe(true);
+    expect([...CODEX_MODES]).toEqual(CODEX4);
     for (const m of CODEX_MODES) expect(permModeOk("codex", m)).toBe(true);
     expect(permModeOk("claude", "readOnly")).toBe(false);
+    expect(permModeOk("claude", "fullAccess")).toBe(false);
     expect(permModeOk("codex", "default")).toBe(false);
     expect(permModeOk("codex", "acceptEdits")).toBe(false);
-    for (const bad of ["bypassPermissions", "dontAsk", "fullAccess", "never", "untrusted", "dangerFullAccess", "", "Manual", null, undefined, 3]) {
+    // Plan 은 Codex 권한이 아니다 — 작업 모드(collabModeOk)
+    expect(permModeOk("codex", "plan")).toBe(false);
+    for (const bad of ["bypassPermissions", "dontAsk", "never", "untrusted", "dangerFullAccess", "", "Manual", "Full Access", null, undefined, 3]) {
       expect(permModeOk("claude", bad)).toBe(false);
       expect(permModeOk("codex", bad)).toBe(false);
     }
     expect(permModeOk("gemini", "plan")).toBe(false);
+  });
+});
+
+describe("collabModeOk — Codex 작업 모드", () => {
+  it("default · plan 만", () => {
+    expect([...COLLAB_MODES]).toEqual(["default", "plan"]);
+    expect(collabModeOk("default")).toBe(true);
+    expect(collabModeOk("plan")).toBe(true);
+    for (const bad of ["Plan", "auto", "fullAccess", "", null, undefined, 1, {}]) expect(collabModeOk(bad)).toBe(false);
+  });
+});
+
+describe("codexControlsView — 칩 하나 · 두 축", () => {
+  it("아직 모름 → 둘 다 null · 고를 수 있는 줄은 전부", () => {
+    const v = codexControlsView(null, null, null, null);
+    expect(v).toEqual({
+      perm: { current: null, foreign: false, choices: CODEX4 },
+      collab: { current: null, foreign: false, choices: ["default", "plan"] },
+      plan: false,
+      full: false,
+    });
+  });
+
+  it("알린 것이 고른 것보다 먼저 · 알림이 없으면 고른 것", () => {
+    const v = codexControlsView({ mode: "readOnly", choices: CODEX4 }, "auto", { mode: "plan", choices: ["default", "plan"] }, "default");
+    expect([v.perm.current, v.collab.current, v.plan]).toEqual(["readOnly", "plan", true]);
+    const w = codexControlsView(null, "autoReview", null, "plan");
+    expect([w.perm.current, w.collab.current, w.plan]).toEqual(["autoReview", "plan", true]);
+  });
+
+  it("Full Access 는 Plan 이어도 표지 — 축은 서로 독립", () => {
+    expect(codexControlsView(null, "fullAccess", null, "plan")).toMatchObject({ plan: true, full: true });
+    expect(codexControlsView(null, "fullAccess", null, "default")).toMatchObject({ plan: false, full: true });
+    expect(codexControlsView(null, "auto", null, "plan")).toMatchObject({ plan: true, full: false });
+  });
+
+  it("Plan 을 알리지 않은 Codex → choices 에 plan 없음 · custom 권한은 표지", () => {
+    const v = codexControlsView({ mode: "custom", choices: CODEX4 }, null, { mode: "default", choices: ["default"] }, null);
+    expect(v.collab.choices).toEqual(["default"]);
+    expect(v.perm).toMatchObject({ current: "custom", foreign: true });
+    expect(v.full).toBe(false);
+  });
+
+  it("모르는 작업 모드는 표지 · Plan 으로 읽지 않는다", () => {
+    const v = codexControlsView(null, "auto", { mode: "pairing", choices: ["default", "plan", "pairing"] }, null);
+    expect(v.collab).toEqual({ current: "pairing", foreign: true, choices: ["default", "plan"] });
+    expect(v.plan).toBe(false);
+  });
+
+  it("고를 수 없는 Plan(고른 Plan 을 못 싣는 CLI · 옛 서버의 빈 choices)도 칩은 Plan · 표지는 아니다", () => {
+    const v = codexControlsView(null, "fullAccess", { mode: "plan", choices: ["default"] }, "plan");
+    expect(v).toMatchObject({ plan: true, full: true, collab: { current: "plan", foreign: false, choices: ["default"] } });
+    const old = codexControlsView({ mode: "custom", choices: ["readOnly", "auto"] }, null, { mode: "plan", choices: [] }, null);
+    expect(old).toMatchObject({ plan: true, collab: { current: "plan", foreign: false, choices: [] } });
+  });
+
+  it("영어 이름 — 번역하지 않는다", () => {
+    expect(CODEX4.map(codexPermWord)).toEqual(["Ask for approval", "Approve for me", "Full Access", "Read Only"]);
+    expect([collabWord("default"), collabWord("plan"), collabWord("x"), codexPermWord("toString")]).toEqual(["Default", "Plan", "x", "toString"]);
+  });
+});
+
+describe("옛 서버(판 44 미만)의 Codex 모드", () => {
+  it("legacyCodexMode — choices · chosen 의 plan 또는 앞서 본 빈 협업 choices", () => {
+    expect(legacyCodexMode(["readOnly", "auto", "plan"], undefined, null)).toBe(true);
+    expect(legacyCodexMode(["readOnly", "auto"], "plan", null)).toBe(true);
+    expect(legacyCodexMode(["readOnly", "auto"], "auto", { mode: "default", choices: [] })).toBe(true);
+    // 판 44 서버는 협업 choices 에 늘 default 를 싣는다
+    expect(legacyCodexMode(CODEX4, "auto", { mode: "plan", choices: ["default"] })).toBe(false);
+    expect(legacyCodexMode(CODEX4, null, null)).toBe(false);
+  });
+
+  it("legacyCodexView — 스냅숏 고치기(legacy_codex_snapshot)와 같은 규칙", () => {
+    const seen = { mode: "plan", choices: ["readOnly", "auto", "plan"] };
+    expect(legacyCodexView(seen, true)).toEqual({ cliMode: { mode: "readOnly", choices: ["readOnly", "auto"] }, cliCollab: { mode: "plan", choices: [] } });
+    expect(legacyCodexView(seen, false).cliMode.mode).toBe("custom");
+    expect(legacyCodexView({ mode: "auto", choices: ["readOnly", "auto", "plan"] }, false)).toEqual({
+      cliMode: { mode: "auto", choices: ["readOnly", "auto"] },
+      cliCollab: { mode: "default", choices: [] },
+    });
   });
 });
 

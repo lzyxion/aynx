@@ -60,10 +60,11 @@ function snap(over: Partial<SideChatSnapshot> = {}): SideChatSnapshot {
   };
 }
 
-describe("foldLive — cliMode", () => {
+describe("foldLive — cliMode · cliCollab", () => {
   it("꼬리에 항목을 남기지 않고 같은 객체를 돌려준다(채팅 타일 상태 층이 따로 쥔다)", () => {
     const s = foldLive(emptyLive(), ready);
     expect(foldLive(s, { t: "cliMode", mode: "plan", choices: ["default", "acceptEdits", "plan"], chosen: "plan" })).toBe(s);
+    expect(foldLive(s, { t: "cliCollab", mode: "plan", choices: ["default", "plan"], chosen: "plan" })).toBe(s);
   });
 });
 

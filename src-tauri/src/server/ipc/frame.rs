@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 43;
+pub(crate) const PROTOCOL_MAX: u32 = 44;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -120,6 +120,11 @@ pub(crate) const CHAT_TILE_REWIND_PROTOCOL: u32 = 42;
 
 /// 채팅 타일 review · goal · 속도 등급 · MCP 상태 · 설정 읽기 op · 열기 몸 tier · 스냅숏 mcpStatus · goal · tier · tiers · 사건 mcpStatus · goal · review · serviceTiers
 pub(crate) const CHAT_TILE_EXTRA_PROTOCOL: u32 = 43;
+
+/// Codex 채팅 타일의 협업 모드 op(`chat_tile_set_collab_mode`) · 열기 몸 collabMode · 스냅숏 collabMode · cliCollab · 사건 cliCollab ·
+/// Codex 권한 모드 autoReview · fullAccess(계획은 권한 모드가 아니다). 낮은 서버는 collabMode 를 버리고 새 권한 모드를 버리므로
+/// GUI 프록시가 옛 꼴(`permMode: "plan"`)로 옮길 수 있는 것만 보내고 나머지는 `[server-outdated]` 로 거절한다.
+pub(crate) const CHAT_TILE_COLLAB_PROTOCOL: u32 = 44;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -341,7 +346,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "chat_tile_open" | "chat_tile_send" | "chat_tile_interrupt" | "chat_tile_set_model" | "chat_tile_set_effort"
         | "chat_tile_set_perm_mode" | "chat_tile_decide" | "chat_tile_compact" | "chat_tile_rewind" | "chat_tile_close" | "chat_tile_subscribe"
         | "chat_tile_unsubscribe" | "chat_tile_review" | "chat_tile_goal" | "chat_tile_set_tier" | "chat_tile_mcp_status"
-        | "chat_tile_cli_settings" | "chat_tile_stop_task" => Some(Grade::Write),
+        | "chat_tile_cli_settings" | "chat_tile_stop_task" | "chat_tile_set_collab_mode" => Some(Grade::Write),
         // 타일 권한 카드의 결정은 **승인 등급 프레임이 아니다** — CLI 훅의 응답으로만 가고 PTY 에 쓰지 않는다.
         "tile_permission_snapshot" => Some(Grade::Read),
         "tile_permission_decide" | "tile_permission_face" => Some(Grade::Write),

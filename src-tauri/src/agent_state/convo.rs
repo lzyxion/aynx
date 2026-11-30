@@ -108,6 +108,12 @@ impl ConvoLinks {
             .collect()
     }
 
+    /// 서버가 다시 뜬 것처럼 — 그 대화의 행만 잊는다(다른 시험의 행은 그대로).
+    #[cfg(test)]
+    pub(crate) fn forget(&mut self, agent: &str, id: &str) {
+        self.map.retain(|(a, i), _| !(*a == agent && i.eq_ignore_ascii_case(id)));
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.map.len()

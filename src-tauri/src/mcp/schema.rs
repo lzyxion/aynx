@@ -7,6 +7,7 @@
 //! - DB 도구는 구조 · 읽기 조회 · **쓰기 작업안 초안**(`create_db_write_plan` — 저장만)이다. `db_query` 설명은 **"행이 모델 제공자로 간다"** 를 밝힌다.
 //!   작업자 · 검토자 · 사이드 채팅에는 DB 도구가 없다.
 //! - 목록은 조정자가 돼도 · DB 권한이 바뀌어도 바뀌지 않는다 — Codex 는 대화 중 목록 갱신을 받지 않는다. 판정은 호출마다 서버다.
+//! - `readOnlyHint` 는 세션 읽기 일곱에만 붙는다([`mark_read_only`]) — Codex 가 Auto 에서 묻지 않고 부르는 도구가 되므로 넓히기 전에 부작용을 확인한다.
 
 use serde_json::{json, Value};
 
@@ -160,6 +161,24 @@ pub(super) fn tools_list_for(caller: &crate::orchestration::Caller, db: bool, or
 
 /// 전역 토큰의 13개(설정 화면의 도구 목록도 여기서 읽는다 — `insight.rs`).
 pub(super) fn base_tools() -> Value {
+    let mut v = base_tool_schemas();
+    mark_read_only(&mut v);
+    v
+}
+
+/// `annotations.readOnlyHint` 는 [`crate::chat_token::READ_TOOLS`](세션 읽기 일곱 — 거울을 빌려 읽기만 한다)에만 붙인다.
+/// Codex 는 이 힌트가 있으면 Auto 에서 묻지 않으니, 작업안 · DB(연결을 연다) · 조율 도구는 읽기처럼 보여도 붙이지 않는다.
+/// 힌트는 CLI 의 묻기만 줄일 뿐 권한 판정은 그대로 호출마다 서버다.
+fn mark_read_only(v: &mut Value) {
+    let Some(list) = v.get_mut("tools").and_then(Value::as_array_mut) else { return };
+    for t in list {
+        if t["name"].as_str().is_some_and(|n| crate::chat_token::READ_TOOLS.contains(&n)) {
+            t["annotations"] = json!({ "readOnlyHint": true });
+        }
+    }
+}
+
+fn base_tool_schemas() -> Value {
     json!({
         "tools": [
             {

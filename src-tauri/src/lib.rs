@@ -647,6 +647,7 @@ pub fn run() {
             server::chat_tile_proxy::chat_tile_set_model,
             server::chat_tile_proxy::chat_tile_set_effort,
             server::chat_tile_proxy::chat_tile_set_perm_mode,
+            server::chat_tile_proxy::chat_tile_set_collab_mode,
             server::chat_tile_proxy::chat_tile_decide,
             server::chat_tile_proxy::chat_tile_compact,
             server::chat_tile_proxy::chat_tile_rewind,

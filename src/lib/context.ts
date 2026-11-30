@@ -465,6 +465,8 @@ export interface TranscriptPage {
     /** 메뉴로 덮어 둔 값 뒤에 새 답이 남았나를 이것으로만 가린다(`pane/flip-model-ack.ts`) */
     at?: number;
   };
+  /** 최신 쪽에서만 · 표시 전용(채팅 타일 머리줄) — 목록과 같은 규칙의 제목, 대체 글이면 없다 */
+  title?: string;
 }
 
 /**

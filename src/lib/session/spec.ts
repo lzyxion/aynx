@@ -329,8 +329,13 @@ export interface ChatTileSpec {
   cwd: string;
   /** 첫 턴이 선 뒤에만 — 있으면 다시 세울 때 resume */
   conv?: string;
-  /** 사람이 그 타일에서 고른 CLI 권한 모드 — 없으면 사용자 CLI 설정. Claude: default · acceptEdits · plan · auto / Codex: readOnly · auto · plan */
+  /**
+   * 사람이 그 타일에서 고른 CLI 권한 모드 — 없으면 사용자 CLI 설정. Claude: default · acceptEdits · plan · auto /
+   * Codex: readOnly · auto(Ask) · autoReview · fullAccess. 옛 Codex `plan` 은 읽을 때 `readOnly` + `collabMode: "plan"` 이 된다.
+   */
   permMode?: string;
+  /** Codex 만 — 사람이 고른 협업 모드(default · plan). 권한 모드와 따로다 · 없으면 CLI 기본 */
+  collabMode?: string;
   /** 사람이 고른 Codex 속도 등급 id — 없으면 CLI 기본(스레드 · 사용자 config) */
   tier?: string;
   /** 표시 전용 — 이 대화가 마지막으로 알린 CLI 기본(모델 · 강도). 서버에 모델로 보내지 않는다 */

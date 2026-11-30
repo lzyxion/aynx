@@ -81,7 +81,11 @@
   제한(Claude `--tools` 다섯 · Codex `read-only` 샌드박스 + `on-request`)은 그대로다 — Auto 는 범위를 넓히지 않고 사람이 그 채팅에 위임한 사전 정책이다(범위 = 그 채팅의
   그 네 종류). **채팅 모양 AI 타일의 권한 답은 사람의 그 자리 결정뿐**이다(창의 카드, 또는 메신저 다리의 [허용] · [거절] — 아래 메신저 다리). 서버가 대신 답하는 모드 · 허용 목록은 없다. [이 대화에서 늘 허용]은
   사람이 누른 CLI 자신의 세션 규칙(설정 파일에 쓰지 않음 — 서버가 대기 기록에서 고른 제안을 목적지 `session` 으로 고쳐 싣는다 · 터미널 모양 카드와 같은 판정)이다. 입력 칸의 권한 모드 칩은 CLI
-  자신의 모드(TUI 의 Shift+Tab)를 사람이 고르는 것이고 bypass · 묻지 않기 · 전체 접근은 내지 않는다. 계획 승인 · 질문 답도 같은 사람 결정 op 하나(`chat_tile_decide`)로만 간다.
+  자신의 모드(TUI 의 Shift+Tab)를 사람이 고르는 것이다. Claude 는 bypass · 묻지 않기를 내지 않는다. **Codex 는(2026-11-30 사용자 결정) 협업 모드(default · plan —
+  `chat_tile_set_collab_mode`)와 CLI 자신의 권한(`readOnly` · `auto` = Ask for approval · `autoReview` = Approve for me · `fullAccess` — `chat_tile_set_perm_mode`)을
+  따로 고른다**(칩 하나가 Plan 또는 권한 영어 이름을 보이고 팝오버에 둘 다 · 고른 뒤에도 열려 있다). 바꾸는 길은 그 타일의 사람 Tauri 명령(→ 세션 서버 op — 원격 창은 같은 문)뿐이고,
+  Approve for me 의 자동 검토는 Codex CLI 자신이 하며 서버는 승인 답을 지어 쓰지 않는다. `fullAccess` 는 이 Codex 사람 타일 길에서만 열린다(전에는 금지) — 새 일반 권한 길이 아니고
+  다른 클라이언트 · MCP · 채팅 · 타일 토큰 · 메신저 다리 · Claude 는 그대로 막힌다. 고르지 않은 값은 사용자 CLI 설정에서 물려받은 그대로이고, 옛 `plan` 값은 plan + `readOnly` 로 읽는다. 계획 승인 · 질문 답도 같은 사람 결정 op 하나(`chat_tile_decide`)로만 간다.
   되감기도 사람 op 하나(`chat_tile_rewind` — 미리 보기 뒤 확인 · 턴 중 거절)이고 CLI 자신의 되감기만 쓴다(Claude `rewind_files` = 파일 · `rewind_conversation` = 대화 ·
   Codex `thread/revert` = 대화만). 서버는 스스로 되감지 않고, 앱은 체크포인트를 짓지 않고 사용자 저장소 · CLI 설정에 쓰지 않는다.
   **목표(goal)는 사람이 정하는 위임**이다 — 사람이 Codex 목표 글과 토큰 한도(고정 값 다섯 중 하나 · 반드시)를 정하는 것(`chat_tile_goal`)이 사람 결정이고, 그 뒤 CLI 가

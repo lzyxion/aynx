@@ -90,6 +90,43 @@ fn producer_tools_list() {
     crate::chat_token::revoke("pc-tl-on", p_on);
 }
 
+/// `readOnlyHint` 는 진짜 `tools/list` 경로(채팅 타일 · 사이드 채팅 · 전역 · 타일 · 프로듀서)에서 세션 읽기 일곱에만 — 작업안 · DB ·
+/// 조율 도구와 모르는 이름에는 없다(Codex 는 이 힌트가 있으면 Auto 에서 묻지 않는다).
+#[test]
+fn read_only_hint_only_on_session_reads() {
+    let p_tile = crate::server::chat_proc::ProcId::next();
+    let p_prod = crate::server::chat_proc::ProcId::next();
+    crate::chat_token::insert_producer_for_test("pc-roh", p_prod, "C:/repo", true);
+    let callers = [
+        Caller::ChatTile { chat: "ct-roh".into(), proc: p_tile },
+        Caller::SideChat { chat: "sc-roh".into() },
+        Caller::Global,
+        Caller::Tile { stream: "tile-roh".into() },
+        Caller::Producer { chat: "pc-roh".into(), proc: p_prod },
+    ];
+    for c in &callers {
+        let v = rpc(c, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+        let tools = v["result"]["tools"].as_array().unwrap();
+        for t in tools {
+            let n = t["name"].as_str().unwrap();
+            let hinted = t["annotations"]["readOnlyHint"] == json!(true);
+            assert_eq!(hinted, crate::chat_token::READ_TOOLS.contains(&n), "{c:?} · {n}");
+        }
+        for r in crate::chat_token::READ_TOOLS {
+            assert!(tools.iter().any(|t| t["name"] == r && t["annotations"]["readOnlyHint"] == json!(true)), "{c:?} · {r}");
+        }
+    }
+    // 변경 · 작업안 · 조율 도구는 이름으로도 못 박는다(프로듀서 목록에 다 있다).
+    let v = rpc(&callers[4], mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+    let tools = v["result"]["tools"].as_array().unwrap();
+    for n in ["create_execution_plan", "request_execution", "wait_for_operation", "spawn_worker", "complete_run", "adopt_run"] {
+        let t = tools.iter().find(|t| t["name"] == n).unwrap_or_else(|| panic!("{n} 이 프로듀서 목록에 없다"));
+        assert!(t.get("annotations").is_none(), "{n}");
+    }
+    assert!(!tools.iter().any(|t| t["name"] == "send_command"), "모르는 이름은 목록에 없다");
+    crate::chat_token::revoke("pc-roh", p_prod);
+}
+
 /// 목록은 **늘** 세션 읽기 일곱(연결 여부 · 맡긴 저장소 · DB 권한과 무관 — Codex 는 대화 중 갱신을 받지 않는다) · 스키마는 전역의 그 칸 그대로 ·
 /// 안내는 사이드 채팅 갈래(작업안 · DB 절 없음).
 #[test]

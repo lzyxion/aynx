@@ -167,6 +167,22 @@ fn a_tail_starting_on_a_line_start_keeps_that_line() {
     assert_eq!(p.expect("turn_context 를 잃지 않는다").id, X1);
 }
 
+/// 원격에는 상태 DB 가 없다 — 메타만 맞고 표본에 턴이 없는 Codex 롤아웃은 로컬 표가 `Some` 을 내도 원격 목록에는 서지 않는다.
+#[test]
+fn remote_list_still_needs_a_sampled_turn() {
+    let meta = json!({"type": "session_meta", "payload": {"id": X1, "cwd": "/w", "source": "vscode", "history_mode": "paginated"}});
+    let user = json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}});
+    let body = lines(&[meta, user]);
+    let f = Listed {
+        agent: "codex",
+        size: body.len() as u64,
+        mtime_ms: 1,
+        path: format!("/r/x/2026/11/30/rollout-a-{X1}.jsonl"),
+    };
+    let (p, _) = parse_fetched(&f, Fetched { head: Some(body), tail: None });
+    assert!(p.is_none());
+}
+
 #[test]
 fn batches_respect_file_and_byte_caps_but_always_take_one() {
     let many: Vec<Listed> = (0..100)

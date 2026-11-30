@@ -916,3 +916,119 @@ fn codex_lone_turn_right_after_the_extended_head_is_kept() {
     assert_eq!(conversation_file(codex(), std::slice::from_ref(&root), U3).unwrap(), p);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 앞 128 KB · 꼬리 64 KB 사이에만 `turn_context` 가 있는 롤아웃 — 목록 표본에는 턴이 안 보인다.
+fn codex_mid_turn_rollout(meta: Value) -> String {
+    let filler = |i: usize| json!({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": format!("{i} {}", "y".repeat(1000))}]}});
+    let mut vs = vec![meta];
+    vs.push(json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Add a retry loop"}]}}));
+    vs.extend((0..300).map(filler));
+    vs.push(json!({"type": "turn_context", "payload": {"cwd": "/w", "model": "gpt-test"}}));
+    vs.extend((0..150).map(filler));
+    lines(&vs)
+}
+
+/// 콜드 재시작에서 id 를 아는 Codex 채팅 타일 — 턴 줄이 모두 가운데에 있어도 재개(cwd) · 대화 기록(파일)을 잃지 않는다. 목록 거르기는 그대로다.
+#[test]
+fn codex_known_id_is_found_by_meta_when_every_turn_is_between_the_reads() {
+    let root = temp_dir("codex-mid-turn");
+    let day = root.join("2026").join("11").join("30");
+    std::fs::create_dir_all(&day).unwrap();
+    let cwd = root.to_string_lossy().into_owned();
+    let body = codex_mid_turn_rollout(codex_meta_line(U3, &cwd, json!("cli"), None));
+    let turn = body.find("{\"type\":\"turn_context\"").unwrap() as u64;
+    assert!(turn > 128 * 1024 + 4 * 1024 && body.len() as u64 - turn > 64 * 1024 + 4 * 1024, "턴 줄이 앞 · 꼬리 밖에 있다");
+    let p = day.join(format!("rollout-2026-11-30T00-00-00-{U3}.jsonl"));
+    std::fs::write(&p, &body).unwrap();
+    assert!(codex_parse(&read_chunk(&p, 128 * 1024).unwrap()).is_none(), "표본에는 턴이 없다");
+    let roots = [root.clone()];
+    // 콜드 — 캐시에 아무것도 없다
+    assert_eq!(recorded_cwd_in(codex(), &roots, U3), Ok(cwd.clone()));
+    assert_eq!(conversation_file(codex(), &roots, &U3.to_ascii_uppercase()).unwrap(), p);
+    // 목록은 여전히 빼고, 그 뒤(캐시에 `None` 이 든 뒤)에도 id 로는 찾는다
+    let list = scan(&[(codex(), roots.to_vec())], std::slice::from_ref(&cwd), 10);
+    assert!(list.groups[0].sessions.is_empty() && list.others.is_empty(), "목록 거르기는 그대로");
+    assert_eq!(recorded_cwd_in(codex(), &roots, U3), Ok(cwd.clone()));
+    assert_eq!(conversation_file(codex(), &roots, U3).unwrap(), p);
+    let r = launch_spec_in(codex(), &roots, U3, "resume", None).unwrap();
+    assert_eq!((r.cwd.as_str(), r.command.as_str()), (cwd.as_str(), format!("codex resume {U3}").as_str()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 같은 id 의 파일이 둘 — 최근 파일은 표본이 못 알아보고 옛 파일은 알아본다. 콜드에서도, 목록 훑기로 캐시에 옛 파일만 든 뒤에도 최근
+/// mtime 파일을 고른다(옛 파일의 낡은 mtime 이 `edit::locate_idle` 로 가지 않게). mtime 이 이름보다 먼저이고, 같으면 이름 내림차순.
+#[test]
+fn codex_known_id_takes_the_newest_file_over_an_older_sampleable_one() {
+    use std::time::{Duration, SystemTime};
+    let root = temp_dir("codex-newest");
+    let day = root.join("2026").join("11").join("30");
+    std::fs::create_dir_all(&day).unwrap();
+    let (new_cwd, old_cwd) = (root.join("new"), root.join("old"));
+    std::fs::create_dir_all(&new_cwd).unwrap();
+    std::fs::create_dir_all(&old_cwd).unwrap();
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    // 이름은 옛 파일이 더 크다
+    let newer = day.join(format!("rollout-2026-11-30T00-00-00-{U4}.jsonl"));
+    let older = day.join(format!("rollout-2026-11-30T09-00-00-{U4}.jsonl"));
+    std::fs::write(&newer, codex_mid_turn_rollout(codex_meta_line(U4, &s(&new_cwd), json!("cli"), None))).unwrap();
+    let mut vs = vec![codex_meta_line(U4, &s(&old_cwd), json!("cli"), None)];
+    vs.extend(codex_body());
+    std::fs::write(&older, lines(&vs)).unwrap();
+    let now = SystemTime::now();
+    let at = |p: &Path, t: SystemTime| std::fs::OpenOptions::new().write(true).open(p).unwrap().set_modified(t).unwrap();
+    at(&older, now - Duration::from_secs(3600));
+    at(&newer, now);
+    assert!(codex_parse(&read_chunk(&older, 128 * 1024).unwrap()).is_some(), "옛 파일은 표본이 알아본다");
+    assert!(codex_parse(&read_chunk(&newer, 128 * 1024).unwrap()).is_none(), "최근 파일은 못 알아본다");
+    let roots = [root.clone()];
+    let newest_wins = |when: &str| {
+        assert_eq!(conversation_file(codex(), &roots, U4).unwrap(), newer, "{when}");
+        assert_eq!(recorded_cwd_in(codex(), &roots, U4), Ok(s(&new_cwd)), "{when}");
+    };
+    newest_wins("콜드");
+    // 목록 훑기 — 캐시에는 표본이 알아본 옛 파일만 대화로 든다
+    let list = scan(&[(codex(), roots.to_vec())], &[s(&new_cwd), s(&old_cwd)], 10);
+    let listed = |c: &Path| list.groups.iter().find(|g| g.cwd == s(c)).map_or(0, |g| g.sessions.len());
+    assert_eq!((listed(&new_cwd), listed(&old_cwd)), (0, 1), "목록에는 옛 파일만 든다");
+    newest_wins("목록 훑기 뒤");
+    at(&newer, now - Duration::from_secs(3600));
+    assert_eq!(conversation_file(codex(), &roots, U4).unwrap(), older, "mtime 이 같으면 이름 내림차순");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 메타로 받는 길도 exec · 서브에이전트 · 이름만 맞는 파일 · 빈 cwd · 첫 줄이 메타가 아닌 파일은 받지 않는다.
+#[test]
+fn codex_meta_lookup_rejects_bad_sources_ids_and_cwds() {
+    let root = temp_dir("codex-meta-reject");
+    let day = root.join("2026").join("11").join("30");
+    std::fs::create_dir_all(&day).unwrap();
+    let cwd = root.to_string_lossy().into_owned();
+    let (a, b, c, d, e) = (
+        "31111111-1111-4111-8111-111111111111",
+        "32222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333",
+        "34444444-4444-4444-8444-444444444444",
+        "35555555-5555-4555-8555-555555555555",
+    );
+    let meta = |id: &str, cwd: &str, src: Value| codex_meta_line(id, cwd, src, None);
+    let cases: [(&str, &str, Value); 5] = [
+        (a, "exec", meta(a, &cwd, json!("exec"))),
+        (b, "subagent", meta(b, &cwd, json!({"subagent": {"other": "guardian"}}))),
+        // 이름에는 이 id 가 있지만 첫 줄의 id 는 다르다
+        (c, "name-only", meta(U4, &cwd, json!("cli"))),
+        (d, "empty-cwd", meta(d, "  ", json!("cli"))),
+        (e, "not-meta", json!({"type": "turn_context", "payload": {"id": e, "cwd": cwd}})),
+    ];
+    for (i, (id, _, meta)) in cases.iter().enumerate() {
+        let p = day.join(format!("rollout-2026-11-30T0{i}-00-00-{id}.jsonl"));
+        std::fs::write(&p, lines(std::slice::from_ref(meta))).unwrap();
+    }
+    let roots = [root.clone()];
+    for (id, why, _) in &cases {
+        assert_eq!(recorded_cwd_in(codex(), &roots, id), Err(CwdMiss::NotFound), "{why}");
+        assert!(conversation_file(codex(), &roots, id).is_err(), "{why}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+mod state_db;

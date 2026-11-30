@@ -36,6 +36,9 @@ const ko = (key: Key, p?: Record<string, string | number>) => translate("ko", ke
 describe("chatTileErrorText", () => {
   it("이유 코드 → 문구", () => {
     expect(chatTileErrorText(new Error("[conversation-busy] open in another tile"))).toBe(ko("pane.chatTile.err.busy"));
+    // 열림과 방금 쓰임은 다른 문구 — 다시 시도는 사람이 누를 때만
+    expect(chatTileErrorText(new Error("[conversation-recent] just written"))).toBe(ko("pane.chatTile.err.recent"));
+    expect(ko("pane.chatTile.err.recent")).not.toBe(ko("pane.chatTile.err.busy"));
     expect(chatTileErrorText("[chat-tile-off] chat tiles are off")).toBe(ko("pane.chatTile.err.off"));
     expect(chatTileErrorText("[bad-cwd] not a folder")).toBe(ko("pane.chatTile.err.cwd"));
     expect(chatTileErrorText("[cli-not-found] claude.exe")).toBe(ko("pane.chatTile.err.notFound"));
@@ -324,6 +327,11 @@ describe("되감기 문구", () => {
 });
 
 describe("sessionAllowLabel — 단추 글이 실제 효과를 말한다", () => {
+  it("MCP 도구 — 그 서버 · 도구 이름을 말한다(명령 문구를 빌리지 않는다)", () => {
+    expect(sessionAllowLabel({ kind: "mcp", detail: "ask · peek" })).toBe(ko("pane.chatTile.perm.session.mcp", { detail: "ask · peek" }));
+    expect(sessionAllowLabel({ kind: "mcp", detail: "ask · peek" })).not.toBe(ko("pane.chatTile.perm.session.command"));
+  });
+
   it("넷", () => {
     expect(sessionAllowLabel({ kind: "mode", detail: "acceptEdits" })).toBe(ko("pane.chatTile.perm.session.mode"));
     expect(sessionAllowLabel({ kind: "rules", detail: "npm test:*" })).toBe(ko("pane.chatTile.perm.session.rules", { detail: "npm test:*" }));

@@ -602,7 +602,7 @@ fn bridge_answers_cards_through_one_function() {
 
 /// 다리가 채팅 모양 AI 타일에 닿는 창구는 **목록 읽기 `bridge_targets` · 넣기 `bridge_send` · 카드 읽기 `bridge_cards` · 카드 답 `bridge_resolve` 넷뿐**이다.
 /// 넣기 몸은 창의 보내기와 같은 `send_text` 하나(첨부 · 스킬 없이) · 카드 답은 창의 결정과 같은 `decide_plain` 하나(허용 · 거절 · 사유 없음 · 도구 권한
-/// 카드만). 그 몸들은 채팅 타일의 다른 사람 op(끊기 · 모델 · 강도 · 권한 모드 · 압축 · 되감기 · 검토 · 목표 · 속도 · MCP 상태 · 설정 읽기 · 작업 멈추기 ·
+/// 카드만). 그 몸들은 채팅 타일의 다른 사람 op(끊기 · 모델 · 강도 · 권한 모드 · 협업 모드 · 압축 · 되감기 · 검토 · 목표 · 속도 · MCP 상태 · 설정 읽기 · 작업 멈추기 ·
 /// 닫기 · 늘 허용 · 질문 답)와 stdin 줄 짓기에 닿지 않는다.
 #[test]
 fn bridge_chat_tile_upper_bound() {
@@ -661,7 +661,7 @@ fn bridge_chat_tile_upper_bound() {
     assert_eq!(tile.matches("decide_plain(").count() - tile.matches("fn decide_plain(").count(), 2, "op_decide · bridge_resolve");
     assert!(fn_body("fn op_decide(").contains("decide_plain(&chat, &mut st, &b.request_id, decision, b.message.as_deref())?"));
     let resolve_bad = [
-        "encode_", "op_", "start_ready", "spawn(", "chat_proc::", "interrupt", "goal", "rewind", "compact", "model", "effort", "perm_mode", "tier", "stop_task",
+        "encode_", "op_", "start_ready", "spawn(", "chat_proc::", "interrupt", "goal", "rewind", "compact", "model", "effort", "perm_mode", "collab", "tier", "stop_task",
         "close", "AllowSession", "Answers", "TileAnswer", "mcp", "settings", "kill(", "subscribe", "send_text",
     ];
     for w in resolve_bad {
@@ -679,7 +679,7 @@ fn bridge_chat_tile_upper_bound() {
     assert_eq!(send.matches("send_text(").count(), 1);
     assert!(send.contains("send_text(&chat, st, epoch, text, &[], &[], &[], &client_id)"), "첨부 · 스킬 없음");
     let bad = [
-        "encode_", "op_", "start_ready", "spawn(", "chat_proc::", "interrupt", "goal", "rewind", "compact", "model", "effort", "perm_mode", "tier", "stop_task",
+        "encode_", "op_", "start_ready", "spawn(", "chat_proc::", "interrupt", "goal", "rewind", "compact", "model", "effort", "perm_mode", "collab", "tier", "stop_task",
         "close", "decide", "Decision", "AllowSession", "Answers", "mcp", "settings", "kill(", "subscribe",
     ];
     for (name, b) in [("bridge_send", &send), ("bridge_targets", &targets)] {

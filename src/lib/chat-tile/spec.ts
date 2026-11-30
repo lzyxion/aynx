@@ -3,7 +3,7 @@
 import type { ChatTileSpec, PaneSpec } from "$lib/session/spec";
 import type { TierView } from "$lib/side-chat-api";
 import type { ChatTileTiers } from "./chat-tile-api";
-import { permModeOk } from "./chat-tile-mode";
+import { collabModeOk, permModeOk } from "./chat-tile-mode";
 
 const ID_RE = /^ct-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** `orch-tab` 의 `WORD_RE` 와 같은 꼴(서버 `word_ok` 근사) */
@@ -86,11 +86,25 @@ export function parseChatTileSpec(raw: unknown): ChatTileSpec | null {
   };
   if (typeof r.conv === "string" && CONV_RE.test(r.conv)) out.conv = r.conv;
   // 틀린 모드는 칸만 버린다 — 잎은 사용자 CLI 설정으로 산다
-  if (permModeOk(r.cli, r.permMode)) out.permMode = r.permMode;
+  const modes = chatTileModesOf(r.cli, r.permMode, r.collabMode);
+  if (modes.permMode !== null) out.permMode = modes.permMode;
+  if (modes.collabMode !== null) out.collabMode = modes.collabMode;
   if (r.cli === "codex" && tierWordOk(r.tier)) out.tier = r.tier;
   const seen = cliDefaultOf(r.seen);
   if (seen) out.seen = seenSpecOf(seen);
   return out;
+}
+
+/**
+ * 명세 · 서버 값의 권한 모드와 Codex 협업 모드(`default` · `plan`)를 함께 거른다 — 틀린 값은 null.
+ * 옛 Codex 명세의 `permMode: "plan"` 은 `readOnly` + 협업 `plan` 으로 옮긴다 — 되살린 계획이 전보다 넓은 권한으로 돌지 않게.
+ * 협업 모드는 Codex 만 — Claude 의 계획은 권한 모드 안에 있다.
+ */
+export function chatTileModesOf(cli: unknown, permMode: unknown, collabMode: unknown): { permMode: string | null; collabMode: string | null } {
+  const codex = cli === "codex";
+  const collab = codex && collabModeOk(collabMode) ? collabMode : null;
+  if (codex && permMode === "plan") return { permMode: "readOnly", collabMode: collab ?? "plan" };
+  return { permMode: typeof cli === "string" && permModeOk(cli, permMode) ? permMode : null, collabMode: collab };
 }
 
 /** 속도 등급 id 의 꼴(서버 `word_ok` · 32 바이트) — 이 모델이 고를 수 있는지는 `tierOffered` */
@@ -137,6 +151,7 @@ export function saveChatTileSpec(p: ChatTileSpec): ChatTileSpec {
   const out: ChatTileSpec = { chatId: p.chatId, cli: p.cli, model: p.model, effort: p.effort, cwd: p.cwd };
   if (p.conv) out.conv = p.conv;
   if (p.permMode) out.permMode = p.permMode;
+  if (p.collabMode) out.collabMode = p.collabMode;
   if (p.tier) out.tier = p.tier;
   const seen = cliDefaultOf(p.seen);
   if (seen) out.seen = seenSpecOf(seen);

@@ -26,6 +26,7 @@ import { chatTileBusy } from "$lib/app/chat-tile-busy";
 import { noteChatTileEvent } from "$lib/app/chat-tile-notify";
 import { dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
+import { codexControlsView } from "$lib/chat-tile/chat-tile-mode";
 import {
   askCliSettings,
   askMcpStatus,
@@ -50,6 +51,7 @@ import {
   releaseChatTile,
   retuneChatTile,
   sendChatTile,
+  setChatTileCollabMode,
   setChatTilePermMode,
   stopChatTileTask,
   swapChatTileConversation,
@@ -110,6 +112,7 @@ function server() {
       case "chat_tile_close":
       case "chat_tile_set_effort":
       case "chat_tile_set_perm_mode":
+      case "chat_tile_set_collab_mode":
       case "chat_tile_decide":
       case "chat_tile_compact":
       case "chat_tile_set_tier":
@@ -155,7 +158,7 @@ describe("붙기 — 서버 표에 없으면 다시 세운다", () => {
     observe(tg);
     await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
     expect(vi.mocked(invoke).mock.calls.map(([c]) => c)).toEqual(["chat_tile_subscribe", "chat_tile_open", "chat_tile_subscribe"]);
-    expect(calls("chat_tile_open")[0]).toEqual({ chat: tg.chat, cli: "claude", model: "", effort: null, mode: { kind: "fresh", cwd: "C:/src/proj" }, permMode: null, tier: null });
+    expect(calls("chat_tile_open")[0]).toEqual({ chat: tg.chat, cli: "claude", model: "", effort: null, mode: { kind: "fresh", cwd: "C:/src/proj" }, permMode: null, collabMode: null, tier: null });
     expect(calls("chat_tile_send")).toEqual([]);
   });
 
@@ -539,16 +542,19 @@ describe("권한 모드 · 늘 허용 · 질문 답", () => {
   it("원격 창은 명세를 쓰지 않는다 — 사본만", async () => {
     state.remote = true;
     server();
-    snapExtra = { permMode: "auto", cliMode: { mode: "auto", choices: ["readOnly", "auto", "plan"] } };
+    const CODEX = ["auto", "autoReview", "fullAccess", "readOnly"];
+    snapExtra = { cli: "codex", permMode: "auto", cliMode: { mode: "auto", choices: CODEX } };
     const tg = target({ cli: "codex" });
     const spec = mainSpec(tg);
     observe(tg);
     await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
-    emit(subs[0], tg.chat, { t: "cliMode", mode: "plan", choices: ["readOnly", "auto", "plan"], chosen: "plan" });
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "autoReview", choices: CODEX, chosen: "autoReview" });
     expect(await setChatTilePermMode(tg, "readOnly")).toBe(true);
-    expect(chatTileLiveOf(tg.chat)?.permMode).toBe("readOnly");
+    expect(await setChatTileCollabMode(tg, "plan")).toBe(true);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "readOnly", collabMode: "plan" });
     expect(specOf(tg)).toBe(spec);
     expect(spec).not.toHaveProperty("permMode");
+    expect(spec).not.toHaveProperty("collabMode");
   });
 
   it("setChatTilePermMode — 거짓 답(표에만 적음)도 성공 · 명세 · 바쁨 표 · 칩 밖 값은 보내지 않는다", async () => {
@@ -688,13 +694,248 @@ describe("권한 모드 · 늘 허용 · 질문 답", () => {
     expect(chatTileLiveOf(tg.chat)?.error).toBe("[no-session-allow] x");
   });
 
-  it("다시 세우기(open)에 명세의 permMode 를 싣는다", async () => {
+  it("다시 세우기(open)에 명세의 permMode · collabMode 를 싣는다 — Claude 는 협업 칸을 싣지 않는다", async () => {
+    server();
+    gone = true;
+    const tg = target({ cli: "codex", permMode: "fullAccess", collabMode: "plan" });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(calls("chat_tile_open")[0]).toMatchObject({ cli: "codex", permMode: "fullAccess", collabMode: "plan" });
+    gone = true;
+    const c = target({ permMode: "plan", collabMode: "plan" });
+    observe(c);
+    await vi.waitFor(() => expect(chatTileLiveOf(c.chat)?.subGen).toBeTypeOf("number"));
+    expect(calls("chat_tile_open")[1]).toMatchObject({ cli: "claude", permMode: "plan", collabMode: null });
+    expect(chatTileLiveOf(c.chat)?.collabMode).toBeNull();
+  });
+
+  it("옛 Codex permMode plan — 다시 세우기는 readOnly + 협업 plan 으로(넓은 권한으로 돌지 않는다)", async () => {
     server();
     gone = true;
     const tg = target({ cli: "codex", permMode: "plan" });
     observe(tg);
     await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
-    expect(calls("chat_tile_open")[0]).toMatchObject({ cli: "codex", permMode: "plan" });
+    expect(calls("chat_tile_open")[0]).toMatchObject({ cli: "codex", permMode: "readOnly", collabMode: "plan" });
+  });
+
+  it("옛 서버 스냅숏 · 사건의 Codex chosen plan 도 readOnly + 협업 plan 으로 명세에 쓴다", async () => {
+    server();
+    snapExtra = { cli: "codex", permMode: "plan" };
+    const tg = target({ cli: "codex" });
+    const spec = mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "readOnly", collabMode: "plan" });
+    expect(specOf(tg)).toEqual({ ...spec, permMode: "readOnly", collabMode: "plan" });
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "auto", choices: [], chosen: "auto" });
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "readOnly", choices: [], chosen: "plan" });
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "readOnly", collabMode: "plan" });
+    expect(specOf(tg)).toMatchObject({ permMode: "readOnly", collabMode: "plan" });
+  });
+
+  it("스냅숏 · 사건 cliCollab — 권한 모드와 따로 · chosen 이 있으면 명세 갈음 · 틀린 값은 쓰지 않는다", async () => {
+    server();
+    snapExtra = { cli: "codex", permMode: "auto", collabMode: "plan", cliCollab: { mode: "plan", choices: ["default", "plan"] } };
+    const tg = target({ cli: "codex" });
+    const spec = mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "auto", collabMode: "plan", cliCollab: { mode: "plan", choices: ["default", "plan"] } });
+    expect(specOf(tg)).toEqual({ ...spec, permMode: "auto", collabMode: "plan" });
+    // 칸이 없으면 서버 값이 바뀌지 않았다
+    emit(subs[0], tg.chat, { t: "cliCollab", mode: "default", choices: ["default", "plan"] });
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ collabMode: "plan", cliCollab: { mode: "default" } });
+    emit(subs[0], tg.chat, { t: "cliCollab", mode: "default", choices: ["default", "plan"], chosen: "default" });
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "auto", collabMode: "default" });
+    expect(specOf(tg)).toMatchObject({ permMode: "auto", collabMode: "default" });
+    emit(subs[0], tg.chat, { t: "cliCollab", mode: "weird", choices: [], chosen: "weird" });
+    expect(chatTileLiveOf(tg.chat)?.collabMode).toBeNull();
+    expect(specOf(tg)).not.toHaveProperty("collabMode");
+    expect(specOf(tg)?.permMode).toBe("auto");
+  });
+
+  it("Claude 사본은 협업 칸을 받지 않는다 — 스냅숏 · 사건 · 고르기 모두", async () => {
+    server();
+    snapExtra = { collabMode: "plan", cliCollab: { mode: "plan", choices: ["default", "plan"] } };
+    const tg = target();
+    const spec = mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    emit(subs[0], tg.chat, { t: "cliCollab", mode: "plan", choices: ["default", "plan"], chosen: "plan" });
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ collabMode: null, cliCollab: null });
+    expect(await setChatTileCollabMode(tg, "plan")).toBe(false);
+    expect(calls("chat_tile_set_collab_mode")).toEqual([]);
+    expect(specOf(tg)).toBe(spec);
+  });
+
+  it("setChatTileCollabMode — 권한 모드를 건드리지 않는다 · 틀린 값은 보내지 않는다 · 바쁨 표", async () => {
+    server();
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    let busyDuring: boolean | undefined;
+    vi.mocked(invoke).mockImplementation(async (cmd, a) => {
+      if (cmd === "chat_tile_set_collab_mode") {
+        busyDuring = chatTileLiveOf((a as { chat: string }).chat)?.collabBusy;
+        return false;
+      }
+      return base(cmd, a);
+    });
+    snapExtra = { cli: "codex", permMode: "fullAccess" };
+    const tg = target({ cli: "codex", permMode: "fullAccess" });
+    const spec = mainSpec(tg, { permMode: "fullAccess" });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(await setChatTileCollabMode(tg, "plan")).toBe(true);
+    expect(busyDuring).toBe(true);
+    expect(calls("chat_tile_set_collab_mode")).toEqual([{ chat: tg.chat, epoch: 1, mode: "plan" }]);
+    expect(calls("chat_tile_set_perm_mode")).toEqual([]);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "fullAccess", collabMode: "plan", collabBusy: false, modeBusy: false });
+    expect(specOf(tg)).toEqual({ ...spec, collabMode: "plan" });
+    for (const bad of ["Plan", "readOnly", "fullAccess", ""]) expect(await setChatTileCollabMode(tg, bad)).toBe(false);
+    expect(calls("chat_tile_set_collab_mode")).toHaveLength(1);
+  });
+
+  it("늦은 답은 새 고르기 · 먼저 닿은 서버 값을 덮지 않는다", async () => {
+    server();
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    const waits: Array<{ mode: string; done: (v: boolean) => void }> = [];
+    vi.mocked(invoke).mockImplementation(async (cmd, a) => {
+      if (cmd === "chat_tile_set_collab_mode" || cmd === "chat_tile_set_perm_mode") {
+        return new Promise<boolean>((done) => waits.push({ mode: (a as { mode: string }).mode, done }));
+      }
+      return base(cmd, a);
+    });
+    snapExtra = { cli: "codex" };
+    const tg = target({ cli: "codex" });
+    mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    // 앞 고르기(plan) · 뒤 고르기(default) — 앞의 답이 늦게 닿는다
+    const first = setChatTileCollabMode(tg, "plan");
+    const second = setChatTileCollabMode(tg, "default");
+    await vi.waitFor(() => expect(waits).toHaveLength(2));
+    waits[1].done(true);
+    expect(await second).toBe(true);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ collabMode: "default", collabBusy: false });
+    waits[0].done(true);
+    expect(await first).toBe(true);
+    expect(chatTileLiveOf(tg.chat)?.collabMode).toBe("default");
+    expect(specOf(tg)?.collabMode).toBe("default");
+    // 보낸 뒤 다른 창의 고르기(chosen)가 먼저 닿았다 — 이 창의 답으로 덮지 않는다
+    const third = setChatTilePermMode(tg, "fullAccess");
+    await vi.waitFor(() => expect(waits).toHaveLength(3));
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "readOnly", choices: [], chosen: "readOnly" });
+    waits[2].done(true);
+    expect(await third).toBe(true);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "readOnly", modeBusy: false });
+    expect(specOf(tg)?.permMode).toBe("readOnly");
+  });
+
+  const viewOf = (chat: string) => {
+    const l = chatTileLiveOf(chat)!;
+    return codexControlsView(l.cliMode, l.permMode, l.cliCollab, l.collabMode);
+  };
+
+  it("옛 서버의 Codex cliMode 사건 — choices 의 plan 은 협업 칸으로 · 알린 값은 명세에 쓰지 않는다 · 고른 plan 만 읽기 전용", async () => {
+    server();
+    snapExtra = { cli: "codex" };
+    const tg = target({ cli: "codex" });
+    const spec = mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    // 사용자가 건 계획 — 샌드박스는 모른다
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "plan", choices: ["readOnly", "auto", "plan"] });
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({
+      cliMode: { mode: "custom", choices: ["readOnly", "auto"] },
+      cliCollab: { mode: "plan", choices: [] },
+      permMode: null,
+      collabMode: null,
+    });
+    expect(specOf(tg)).toBe(spec);
+    expect(viewOf(tg.chat)).toMatchObject({ plan: true, collab: { current: "plan", foreign: false, choices: [] } });
+    // 옛 chosen plan = 읽기 전용 + 계획
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "plan", choices: ["readOnly", "auto", "plan"], chosen: "plan" });
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ cliMode: { mode: "readOnly" }, permMode: "readOnly", collabMode: "plan" });
+    expect(specOf(tg)).toEqual({ ...spec, permMode: "readOnly", collabMode: "plan" });
+    // choices 에 plan 이 없어도 앞서 본 옛 꼴(빈 협업 choices)로 안다 — 다른 chosen 은 계획을 걷는다
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "auto", choices: ["readOnly", "auto"], chosen: "auto" });
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ cliMode: { mode: "auto" }, cliCollab: { mode: "default", choices: [] }, permMode: "auto", collabMode: null });
+    expect(specOf(tg)).toEqual({ ...spec, permMode: "auto" });
+    expect(viewOf(tg.chat).plan).toBe(false);
+  });
+
+  it("옛 꼴 스냅숏 뒤 chosen 없는 plan 사건 — 앞서 옮긴 읽기 전용 + 계획이면 샌드박스를 안다 · 권한을 고르면 계획을 걷는다", async () => {
+    server();
+    snapExtra = {
+      cli: "codex",
+      permMode: "readOnly",
+      collabMode: "plan",
+      cliMode: { mode: "readOnly", choices: ["readOnly", "auto"] },
+      cliCollab: { mode: "plan", choices: [] },
+    };
+    const tg = target({ cli: "codex" });
+    const spec = mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(viewOf(tg.chat)).toMatchObject({ plan: true, collab: { foreign: false } });
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "plan", choices: ["readOnly", "auto", "plan"] });
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ cliMode: { mode: "readOnly", choices: ["readOnly", "auto"] }, cliCollab: { mode: "plan", choices: [] } });
+    expect(await setChatTilePermMode(tg, "auto")).toBe(true);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "auto", collabMode: null, cliCollab: { mode: "default", choices: [] } });
+    expect(specOf(tg)).toEqual({ ...spec, permMode: "auto" });
+  });
+
+  it("고른 Plan 을 싣지 못하는 판 44 CLI — 칩은 Plan · Plan 줄은 고를 수 없고 Default 는 고를 수 있다", async () => {
+    server();
+    snapExtra = { cli: "codex", permMode: "fullAccess", collabMode: "plan", cliCollab: { mode: "plan", choices: ["default"] } };
+    const tg = target({ cli: "codex" });
+    mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(viewOf(tg.chat)).toMatchObject({ plan: true, full: true, collab: { current: "plan", foreign: false, choices: ["default"] } });
+    expect(await setChatTileCollabMode(tg, "default")).toBe(true);
+    expect(chatTileLiveOf(tg.chat)?.collabMode).toBe("default");
+  });
+
+  it("산 CLI 없는 성공(거짓 답) — 고른 축의 칩 값을 고친다(choices 그대로) · 참 답 · 실패 · 먼저 닿은 서버 값은 그대로", async () => {
+    server();
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    const CODEX = ["auto", "autoReview", "fullAccess", "readOnly"];
+    let reply: boolean | Error = false;
+    const waits: Array<(v: boolean) => void> = [];
+    let hold = false;
+    vi.mocked(invoke).mockImplementation(async (cmd, a) => {
+      if (cmd === "chat_tile_set_perm_mode" || cmd === "chat_tile_set_collab_mode") {
+        if (hold) return new Promise<boolean>((done) => waits.push(done));
+        if (reply instanceof Error) throw reply;
+        return reply;
+      }
+      return base(cmd, a);
+    });
+    snapExtra = { cli: "codex", permMode: "auto", cliMode: { mode: "auto", choices: CODEX }, cliCollab: { mode: "default", choices: ["default", "plan"] } };
+    const tg = target({ cli: "codex" });
+    mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(await setChatTilePermMode(tg, "readOnly")).toBe(true);
+    expect(await setChatTileCollabMode(tg, "plan")).toBe(true);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ cliMode: { mode: "readOnly", choices: CODEX }, cliCollab: { mode: "plan", choices: ["default", "plan"] } });
+    expect(viewOf(tg.chat)).toMatchObject({ plan: true, perm: { current: "readOnly" } });
+    // 산 CLI 에 보냈다 — 칩은 CLI 가 알릴 때까지 그대로
+    reply = true;
+    expect(await setChatTilePermMode(tg, "fullAccess")).toBe(true);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "fullAccess", cliMode: { mode: "readOnly" } });
+    // 실패 — 칩 · 고른 값 모두 그대로
+    reply = new Error("[bad-mode] no");
+    expect(await setChatTilePermMode(tg, "auto")).toBe(false);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "fullAccess", cliMode: { mode: "readOnly" } });
+    // 보낸 뒤 서버 값(chosen)이 먼저 닿았다 — 늦은 거짓 답이 칩을 덮지 않는다
+    hold = true;
+    const late = setChatTilePermMode(tg, "autoReview");
+    await vi.waitFor(() => expect(waits).toHaveLength(1));
+    emit(subs[0], tg.chat, { t: "cliMode", mode: "auto", choices: CODEX, chosen: "auto" });
+    waits[0](false);
+    expect(await late).toBe(true);
+    expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "auto", cliMode: { mode: "auto" }, modeBusy: false });
   });
 });
 
@@ -895,9 +1136,13 @@ describe("`/` 메뉴 재료 · 맥락 사용량 · 압축", () => {
 
   it("newChatInPlace — 같은 잎(pane id) · 명세의 chat 만 새 chatId · 같은 cli/model/effort/cwd · permMode · conv 없음 · 입력 칸 포커스 · 일하는 중이면 false", async () => {
     server();
-    const tg = target({ cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "plan" });
+    const tg = target({ cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "readOnly", collabMode: "plan" });
     snapExtra = { cli: "codex" };
-    const pane: PaneSpec = { id: tg.paneId, kind: "chat", chat: { chatId: tg.chat, cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "plan" } };
+    const pane: PaneSpec = {
+      id: tg.paneId,
+      kind: "chat",
+      chat: { chatId: tg.chat, cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "readOnly", collabMode: "plan" },
+    };
     state.panes.set(tg.paneId, pane);
     const before = pane.chat;
     observe(tg);

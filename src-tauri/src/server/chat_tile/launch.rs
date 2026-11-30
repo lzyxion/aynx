@@ -1,7 +1,7 @@
 //! 채팅 타일 실행 재료 — 파일은 쓰지만 아무것도 띄우지 않는다(띄우기는 공용 코어 `chat_proc::start` 하나).
 //!
 //! - **제한 인자가 없다** — 사용자 설정 · 지침 · 도구 · 훅 · 사용자 MCP 를 그대로 쓴다(인자는 어댑터의 `tile_argv` 고정 배열 하나).
-//!   권한 모드는 사람이 그 타일에서 고른 값(`State.perm_mode` — 서버가 고를 수 있는 값만 넣는다)일 때만 어댑터가 싣는다.
+//!   권한 모드 · Codex 협업 모드는 사람이 그 타일에서 고른 값(`State.perm_mode` · `State.collab_mode` — 서버가 고를 수 있는 값만 넣는다)일 때만 어댑터가 싣는다.
 //!   사용자 추가 인자(`[ai.args]`)는 싣지 않고, 사용자 CLI 설정 파일은 쓰지 않는다.
 //! - 토큰 값은 Claude 임시 자리의 `--mcp-config` 본문 · Codex 프로세스 환경에만. 임시 자리는 `<데이터 루트>/chat-tile/.run/<id>-<세대>/`.
 //! - 외부 MCP 는 AI 타일과 같은 고르기를 이 프로세스가 저장된 설정에서 직접 읽는다 — op 몸 · 프런트 인자에 목록이 없다.
@@ -22,7 +22,7 @@ use crate::side_chat::{claude, codex, Adapter, Cli, Ev};
 
 pub(crate) const CLAUDE_CHECKPOINT_ENV: &str = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING";
 
-fn chat_tile_root() -> Option<PathBuf> {
+pub(super) fn chat_tile_root() -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(f) = lock(&super::FAKE).as_ref() {
         return Some(f.root.clone());
@@ -193,8 +193,8 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
             let launch = crate::codex_launch::codex_launch_env();
             crate::codex_launch::apply_tile_path(&mut add, launch.as_ref());
             a.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));
-            // 속도 등급은 턴 몸에만 — 실행 인자 · 사용자 config 에는 싣지 않는다
-            (a, Box::new(codex::Codex::tile(&o).with_tier(st.tier.as_deref())))
+            // 속도 등급 · 협업 모드는 턴 몸에만 — 실행 인자 · 사용자 config 에는 싣지 않는다
+            (a, Box::new(codex::Codex::tile(&o).with_tier(st.tier.as_deref()).with_collab_mode(st.collab_mode.as_deref())))
         }
     };
     #[cfg(test)]

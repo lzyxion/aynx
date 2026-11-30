@@ -4,7 +4,7 @@
 //! - 열쇠는 `ct-` 로 시작한다 — 사이드 채팅 · 프로듀서 표는 이 id 를 `[wrong-chat-kind]` 로 거절한다.
 //! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 몸([`send_text`] — 창의 보내기 · 메신저 다리의 넣기) · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기
 //!   (같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]). `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
-//! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태 · 설정 읽기 ·
+//! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 협업 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태 · 설정 읽기 ·
 //!   백그라운드 작업 멈추기)에서만 짓는다. 서버가 권한 요청에 대신 답하는 길 · 작업을 스스로 멈추는 길 · MCP → stdin 길은 없다(→ docs/invariants.md 전문 4).
 //! - **메신저 다리의 창구는 [`bridge_targets`](판정 재료 읽기) · [`bridge_send`](짝지은 사람의 글 — 보내기 몸 그대로 · 첨부 · 스킬 · `/` 글 없음) ·
 //!   [`bridge_cards`](도구 권한 카드 읽기) · [`bridge_resolve`](짝지은 사람의 [허용] · [거절] — 결정 몸 [`decide_plain`] 그대로 · 도구 권한 카드만 · 사유 없음) 넷뿐**이고,
@@ -23,7 +23,11 @@
 //!   두 CLI 모두 턴 중 · 권한 대기 중에도 되감으므로 `[turn-running]` 이 유일한 방어다. Claude 기준점 · 마지막 사람 말은 서버가 기록 파일에서 읽는다(프런트 글자가 아니다).
 //!   Claude 대화 되감기의 `done` 은 기록에 표지가 적힐 때까지(상한 [`MARK_WAIT`]) 잡아 둔다 — 창들이 다시 읽는 기록이 이미 잘려 있게. 그동안 CLI 에는 보내는 것이 없다.
 //! - 스킬은 이름만 받는다 — 경로는 어댑터가 제 목록에서 찾는다. 목록 · 맥락 사용량은 CLI 가 알린 것을 받아 두기만 한다.
-//! - 권한 모드는 **CLI 자신의 모드**다 — 사람이 고른 값([`offered`] 를 지난 것)만 `perm_mode` 에 남아 다시 띄울 때 실린다. bypass · 묻지 않기 · 전체 접근은 고를 수 없다.
+//! - 권한 모드는 **CLI 자신의 모드**다 — 사람이 고른 값([`offered`] 를 지난 것)만 `perm_mode` 에 남아 다시 띄울 때 실린다. Claude bypass · 묻지 않기는 고를 수 없다.
+//!   Codex 의 전체 접근(`fullAccess`)은 **사람이 그 타일 칩에서 고른 값으로만** 선다 — 서버는 낱말 넷(`auto` · `autoReview` · `fullAccess` · `readOnly`)만
+//!   받고 CLI 정책 글자(승인 정책 · 샌드박스 이름)는 어댑터만 안다. Codex 계획은 권한 모드가 아니라 **협업 모드**(`collab_mode` · `default` | `plan`)다.
+//! - **Codex 는 CLI 가 알린 값을 사람이 고른 값으로 굳히지 않는다**(권한 · 협업 모두 — 알린 모드를 따라가는 것은 Claude 뿐). 열기의 옛 `permMode: "plan"` 은
+//!   협업 `plan` + 권한 `readOnly`(옛 계획의 샌드박스)로 옮긴다([`open_modes`]).
 //! - 결정의 몸에는 결정 낱말(+ 질문 답)뿐 — 늘 허용이 실을 제안 · 규칙 · 목적지는 어댑터가 제 대기 장부에서 고른다(프런트가 고르지 못한다).
 //! - 사건 `chat-tile-event` 는 본문이 있어 `client::RELAYED` 에 넣지 않는다 — 받을 구독을 몸의 `subs` 에 싣는다.
 //!
@@ -33,6 +37,8 @@
 //!   도는 턴은 끝까지, 쉬거나 권한을 기다리면 TTL 에 닫는다. 새 항목은 첫 구독 전까지 떼어 둔 상태다.
 //! - **끝 정리는 토큰 먼저**(채팅 타일 토큰은 칸이 곧 생존) — `on_ending` 은 그 세대만 거두고, 표에서 빼는 닫기는 칸째 잊는다.
 //! - 대화 장부의 열림은 **항목 수명** — 항목이 대화를 쥐면 link, 표에서 빠질 때만 release([`unlink`]). 프로세스 끝은 놓지 않는다.
+//!   모두 닫기가 놓은 Codex 대화만 놓인 시각이 서버 수명 밖에 남는다([`released`] — 같은 채팅 id 의 resume 에만 쓰인다).
+//! - resume 거절 낱말은 갈래마다 다르다 — 열려 있음 `[conversation-busy]` · 방금 쓰임 `[conversation-recent]` · 파일 없음 `[conversation-not-found]`.
 //! - 사이드 채팅 표에 있는 대화의 resume 은 `[conversation-in-side-chat]` — 장부가 아니라 두 표를 맞대 본다.
 //! - **첨부는 사본을 두지 않는다** — cwd 가 사용자 저장소라 앱 첨부 자리의 경로 줄만 글에 붙인다(서버가 그 자리 안의 실제 파일인지 다시 본다).
 //!
@@ -40,6 +46,7 @@
 //! 기준점 · 목표 글 · 검토 지침 · MCP 줄 · CLI 오류 글은 남기지 않는다.
 
 mod launch;
+mod released;
 
 #[cfg(test)]
 mod tests;
@@ -74,24 +81,34 @@ const SENT_MAX: usize = 32;
 /// 질문 답 몸(직렬화) — 바이트.
 const ANSWERS_MAX: usize = 64 * 1024;
 
-/// 칩이 내는 값 — Claude 의 `auto` 는 CLI 가 알렸을 때만(`CliModeSeen.choices`), Codex 의 `plan` 은 알린 choices 가 있으면 그 안에 있을 때만.
+/// 칩이 내는 값 — Claude 의 `auto` 는 CLI 가 알렸을 때만(`CliModeSeen.choices`), Codex 는 CLI 가 choices 를 알렸으면 그 안에 있을 때만.
 const CLAUDE_MODES: [&str; 3] = ["default", "acceptEdits", "plan"];
-const CODEX_MODES: [&str; 3] = ["readOnly", "auto", "plan"];
+/// `auto` = 묻기(Ask) · `autoReview` = CLI 의 자동 검토 · `fullAccess` = CLI 자신의 전체 접근 프리셋(사람이 칩에서 고를 때만).
+const CODEX_MODES: [&str; 4] = ["auto", "autoReview", "fullAccess", "readOnly"];
+/// Codex 협업 모드 — 권한 모드와 따로 간다.
+const CODEX_COLLAB: [&str; 2] = ["default", "plan"];
+/// 판 43 까지의 Codex 계획 낱말 — 열기에서만 읽고([`open_modes`]) 고를 수는 없다.
+const LEGACY_CODEX_PLAN: &str = "plan";
 
-/// 마지막으로 CLI 가 알린 모드 · 고를 수 있는 값.
+/// 마지막으로 CLI 가 알린 모드 · 고를 수 있는 값(권한 · 협업 같은 꼴).
 #[derive(Clone)]
 struct CliModeSeen {
     mode: String,
     choices: Vec<String>,
 }
 
-/// **고를 수 있는 값만** — bypass · 묻지 않기 · Codex 전체 접근 · `custom` 은 여기를 지나지 못한다. 순수.
+/// **고를 수 있는 값만** — Claude bypass · 묻지 않기 · `custom` · CLI 정책 글자는 여기를 지나지 못한다. 순수.
 fn offered(cli: Cli, seen: Option<&CliModeSeen>, mode: &str) -> bool {
     let told = |m: &str| seen.is_some_and(|s| s.choices.iter().any(|c| c == m));
     match cli {
         Cli::Claude => CLAUDE_MODES.contains(&mode) || (mode == "auto" && told("auto")),
-        Cli::Codex => CODEX_MODES.contains(&mode) && (mode != "plan" || seen.is_none() || told("plan")),
+        Cli::Codex => CODEX_MODES.contains(&mode) && (seen.is_none() || told(mode)),
     }
+}
+
+/// Codex 협업 모드 — `default`(계획에서 나오기)는 늘 · `plan` 은 CLI 가 알린 choices 가 있으면 그 안에 있을 때만. 순수.
+fn collab_offered(seen: Option<&CliModeSeen>, mode: &str) -> bool {
+    CODEX_COLLAB.contains(&mode) && (mode == "default" || seen.is_none_or(|s| s.choices.iter().any(|c| c == mode)))
 }
 
 /// 열기 · 명세에서 받는 값 — Claude `auto` 는 띄우기 전에는 쓸 수 있는지 몰라 버린다.
@@ -99,6 +116,22 @@ fn open_mode_ok(cli: Cli, mode: &str) -> bool {
     match cli {
         Cli::Claude => CLAUDE_MODES.contains(&mode),
         Cli::Codex => CODEX_MODES.contains(&mode),
+    }
+}
+
+/// 순수 — 열기 몸의 `(permMode, collabMode)` 를 표에 적을 값으로. 틀린 값은 버린다(복원을 막지 않는다) · `None` 은 "서버 값 그대로".
+/// Codex 의 옛 `permMode: "plan"`(판 43 까지 — 읽기 전용 샌드박스의 계획)은 권한 `readOnly` + 협업 `plan` 이다 — 몸에 따로 실린 `collabMode` 가
+/// 있으면 협업은 그것이 이긴다. 옛 명세가 없는 칸(`None`)은 그대로 `None` — 사용자 CLI 설정을 이어받는다. Claude 는 협업 모드가 없다.
+fn open_modes(cli: Cli, perm: Option<String>, collab: Option<String>) -> (Option<String>, Option<String>) {
+    match cli {
+        Cli::Claude => (perm.filter(|m| open_mode_ok(cli, m)), None),
+        Cli::Codex => {
+            let collab = collab.filter(|c| CODEX_COLLAB.contains(&c.as_str()));
+            if perm.as_deref() == Some(LEGACY_CODEX_PLAN) {
+                return (Some("readOnly".into()), collab.or_else(|| Some(LEGACY_CODEX_PLAN.into())));
+            }
+            (perm.filter(|m| open_mode_ok(cli, m)), collab)
+        }
     }
 }
 
@@ -119,6 +152,7 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "chat_tile_set_model"
             | "chat_tile_set_effort"
             | "chat_tile_set_perm_mode"
+            | "chat_tile_set_collab_mode"
             | "chat_tile_decide"
             | "chat_tile_compact"
             | "chat_tile_rewind"
@@ -180,10 +214,14 @@ pub(super) struct State {
     detached: Option<Instant>,
     sent: VecDeque<Sent>,
     pub(super) mcp: Vec<String>,
-    /// 사람이 그 타일에서 고른(또는 고른 뒤 CLI 가 옮긴) 모드 — 다시 띄울 때 싣는다. None = 사용자 CLI 설정 그대로.
+    /// 사람이 그 타일에서 고른(Claude 는 고른 뒤 CLI 가 옮긴 것도) 모드 — 다시 띄울 때 싣는다. None = 사용자 CLI 설정 그대로.
     pub(super) perm_mode: Option<String>,
     /// 띄운 뒤에도 지우지 않는다(다음 CLI 가 곧 다시 알린다).
     cli_mode: Option<CliModeSeen>,
+    /// Codex 만 — 사람이 그 타일에서 고른 협업 모드(`default` | `plan`). 다시 띄울 때 싣는다. None = CLI 기본 그대로. CLI 가 알린 값으로 채우지 않는다.
+    pub(super) collab_mode: Option<String>,
+    /// Codex 만 — 마지막으로 CLI 가 알린 협업 모드 · 고를 수 있는 값. 띄운 뒤에도 지우지 않는다.
+    cli_collab: Option<CliModeSeen>,
     /// 마지막 `Ev::Commands` · `Ev::ContextUsage` · `Ev::Compaction{Done}` — 띄운 뒤에도 지우지 않는다.
     commands: Option<CommandsSeen>,
     context: Option<ContextSeen>,
@@ -461,15 +499,18 @@ impl chat_proc::Host for ChatTile {
         &mut st.core
     }
 
-    /// 다른 창(원격)이 사람 말풍선을 그리게 보낸 글을 얹는다. CLI 가 옮긴 모드(계획 승인 · 제안 수락)는 사람이 고른 적이 있을 때만 따라간다 —
-    /// 사용자 설정을 명세에 굳히지 않는다.
+    /// 다른 창(원격)이 사람 말풍선을 그리게 보낸 글을 얹는다. Claude 가 옮긴 모드(계획 승인 · 제안 수락)는 사람이 고른 적이 있을 때만 따라간다 —
+    /// 사용자 설정을 명세에 굳히지 않는다. **Codex 는 따라가지 않는다** — 알린 값(사용자 config 의 전체 접근 포함)이 사람이 고른 값이 되지 않게.
     fn shape(&self, st: &mut State, ev: &mut Ev) {
         if let Ev::CliMode { mode, choices, chosen } = ev {
             let seen = CliModeSeen { mode: mode.clone(), choices: choices.clone() };
-            if st.perm_mode.is_some() && offered(st.cli, Some(&seen), mode) {
+            if st.cli == Cli::Claude && st.perm_mode.is_some() && offered(st.cli, Some(&seen), mode) {
                 st.perm_mode = Some(mode.clone());
             }
             *chosen = st.perm_mode.clone();
+        }
+        if let Ev::CliCollab { chosen, .. } = ev {
+            *chosen = st.collab_mode.clone();
         }
         // resume 한 CLI 는 압축 전 기준점을 "못 찾음" 으로 거절한다 — 다시 해도 안 되는 까닭으로 바꿔 알린다
         if let Ev::Rewind { phase: RewindPhase::Failed, scope, error: Some(e), .. } = ev {
@@ -542,6 +583,7 @@ impl chat_proc::Host for ChatTile {
             }
             Ev::McpServers { names } => st.mcp = names.clone(),
             Ev::CliMode { mode, choices, .. } => st.cli_mode = Some(CliModeSeen { mode: mode.clone(), choices: choices.clone() }),
+            Ev::CliCollab { mode, choices, .. } => st.cli_collab = Some(CliModeSeen { mode: mode.clone(), choices: choices.clone() }),
             Ev::Commands { commands, terminal } => st.commands = Some(CommandsSeen { commands: commands.clone(), terminal: terminal.clone() }),
             Ev::ContextUsage { used, window, source } => st.context = Some(ContextSeen { used: *used, window: *window, source }),
             Ev::Compaction { phase: CompactPhase::Done, trigger, pre_tokens, post_tokens } => {
@@ -820,9 +862,12 @@ struct OpenBody {
     /// GUI 가 웹뷰 라벨로 채운다(원격 창은 `null`) — 책임 창으로만 쓴다.
     #[serde(default)]
     window: Option<String>,
-    /// 명세가 기억한 모드 — 틀린 값은 거절하지 않고 버린다(복원을 막지 않는다).
+    /// 명세가 기억한 모드 — 틀린 값은 거절하지 않고 버린다(복원을 막지 않는다). Codex 의 옛 `plan` 은 [`open_modes`] 가 옮긴다.
     #[serde(default)]
     perm_mode: Option<String>,
+    /// 명세가 기억한 Codex 협업 모드(판 44) — 틀린 값 · Claude 는 버린다.
+    #[serde(default)]
+    collab_mode: Option<String>,
     /// 명세가 기억한 Codex 속도 등급 — 꼴이 틀리면 `[bad-tier]` · Claude 는 버린다.
     #[serde(default)]
     tier: Option<String>,
@@ -946,6 +991,7 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
         "chat_tile_set_model" => op_set_model(body(b)?),
         "chat_tile_set_effort" => op_set_effort(body(b)?),
         "chat_tile_set_perm_mode" => op_set_perm_mode(body(b)?),
+        "chat_tile_set_collab_mode" => op_set_collab_mode(body(b)?),
         "chat_tile_decide" => op_decide(body(b)?),
         "chat_tile_compact" => op_compact(body(b)?),
         "chat_tile_rewind" => op_rewind(body(b)?),
@@ -991,6 +1037,8 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         "pending": st.core.pending(),
         "permMode": st.perm_mode,
         "cliMode": st.cli_mode.as_ref().map(|c| json!({ "mode": c.mode, "choices": c.choices })),
+        "collabMode": st.collab_mode,
+        "cliCollab": st.cli_collab.as_ref().map(|c| json!({ "mode": c.mode, "choices": c.choices })),
         "commands": st.commands.as_ref().map(|c| json!({ "commands": c.commands, "terminal": c.terminal })),
         "context": st.context.as_ref().map(|c| json!({ "used": c.used, "window": c.window, "source": c.source })),
         "lastCompaction": st.last_compaction.as_ref().map(|c| json!({ "trigger": c.trigger, "preTokens": c.pre_tokens, "postTokens": c.post_tokens })),
@@ -1090,8 +1138,31 @@ fn resume_cwd(cli: Cli, chat: &str, conv: &str) -> Result<String, WireError> {
         r.streams.retain(|s| s != chat);
     }
     let now = crate::agent_sessions::edit::now_ms();
-    crate::agent_sessions::edit::locate_idle(t, &roots, conv, now, &links).map_err(|msg| fail("conversation-busy", msg))?;
+    if cli == Cli::Codex {
+        if let Some(at) = released::released_at(conv, chat, u64::try_from(now).unwrap_or(0)) {
+            with_release(&mut links, t.id, conv, at);
+        }
+    }
+    use crate::agent_sessions::edit::{check_idle, Refusal};
+    check_idle(t, &roots, conv, now, &links).map_err(|r| match r {
+        Refusal::Linked(m) => fail("conversation-busy", m),
+        Refusal::RecentWrite(m) => fail("conversation-recent", m),
+        Refusal::NotFound(m) => fail("conversation-not-found", m),
+    })?;
     Ok(cwd.to_string_lossy().replace('\\', "/"))
+}
+
+/// 순수 — 지난 서버가 남긴 놓인 시각을 장부 행에 얹는다(더 늦은 쪽). link 는 건드리지 않는다 — 다른 곳의 열림은 그대로 막힌다.
+fn with_release(links: &mut Vec<crate::agent_state::convo::ConvoLinkRow>, agent: &str, conv: &str, at: u64) {
+    match links.iter_mut().find(|r| r.agent == agent && r.id.eq_ignore_ascii_case(conv)) {
+        Some(r) => r.released_at = Some(r.released_at.map_or(at, |x| x.max(at))),
+        None => links.push(crate::agent_state::convo::ConvoLinkRow {
+            agent: agent.to_owned(),
+            id: conv.to_ascii_lowercase(),
+            streams: Vec::new(),
+            released_at: Some(at),
+        }),
+    }
 }
 
 fn tile_enabled() -> bool {
@@ -1178,6 +1249,8 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             mcp: Vec::new(),
                             perm_mode: None,
                             cli_mode: None,
+                            collab_mode: None,
+                            cli_collab: None,
                             commands: None,
                             context: None,
                             last_compaction: None,
@@ -1227,8 +1300,12 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
             st.model = b.model;
             st.effort = b.effort;
             // `None` 은 서버가 쥔 값을 지우지 않는다 — 원격 창이 고른 값을 메인 PC 명세가 아직 모를 수 있다
-            if let Some(m) = b.perm_mode.take().filter(|m| open_mode_ok(cli, m)) {
+            let (perm, collab) = open_modes(cli, b.perm_mode.take(), b.collab_mode.take());
+            if let Some(m) = perm {
                 st.perm_mode = Some(m);
+            }
+            if let Some(c) = collab {
+                st.collab_mode = Some(c);
             }
             if let Some(t) = b.tier.take() {
                 st.tier = Some(t);
@@ -1486,6 +1563,31 @@ fn op_set_perm_mode(b: PermModeBody) -> Result<Value, WireError> {
     Ok(json!(true))
 }
 
+/// Codex 협업 모드 칩(`default` | `plan`) — 이 함수가 `encode_set_collab_mode` 를 부르는 유일한 곳이다. 권한 모드와 같은 꼴: 프로세스가 없으면 다음 띄우기가 쓰고,
+/// 턴 중에도 받는다. Claude 는 `[unsupported]`(계획은 Claude 권한 모드다).
+fn op_set_collab_mode(b: PermModeBody) -> Result<Value, WireError> {
+    if !word_ok(&b.mode) {
+        return Err(fail("bad-mode", "invalid collaboration mode"));
+    }
+    let chat = find(&b.chat)?;
+    let mut st = lock(&chat.st);
+    check_epoch(&st, b.epoch)?;
+    if st.cli != Cli::Codex {
+        return Err(fail("unsupported", "this CLI has no collaboration modes in the chat form"));
+    }
+    if !collab_offered(st.cli_collab.as_ref(), &b.mode) {
+        return Err(fail("bad-mode", "this collaboration mode cannot be chosen here"));
+    }
+    let Some(a) = st.core.adapter() else {
+        st.collab_mode = Some(b.mode);
+        return Ok(json!(false));
+    };
+    let step = a.encode_set_collab_mode(&b.mode).map_err(|w| fail(w, "the collaboration mode was not changed"))?;
+    st.collab_mode = Some(b.mode);
+    chat_proc::apply(&*chat, &mut st, step);
+    Ok(json!(true))
+}
+
 /// 결정 낱말 넷 — 그 밖의 것은 어댑터에 닿지 않는다.
 enum Decided<'a> {
     Plain(Decision),
@@ -1546,8 +1648,11 @@ fn decide_plain(chat: &ChatTile, st: &mut State, request_id: &str, decision: Dec
     Ok(())
 }
 
-/// 늘 허용이 모드 제안(`acceptEdits`)이면 그 모드 — 서버 자신의 대기 기록에서 읽는다(프런트 글자가 아니다).
+/// 늘 허용이 모드 제안(`acceptEdits`)이면 그 모드 — 서버 자신의 대기 기록에서 읽는다(프런트 글자가 아니다). Claude 만 — Codex 의 권한 모드는 칩에서만 선다.
 fn session_mode(st: &State, request_id: &str) -> Option<String> {
+    if st.cli != Cli::Claude {
+        return None;
+    }
     st.core.pending().into_iter().find_map(|e| match e {
         Ev::Permission { request_id: id, session_allow: Some(s), .. } if id == request_id && s.kind == "mode" => {
             offered(st.cli, st.cli_mode.as_ref(), &s.detail).then(|| s.detail.clone())
@@ -2000,15 +2105,40 @@ pub(crate) fn set_home(ids: &[String], window: &str) {
     }
 }
 
+/// 놓은 Codex 대화는 표지로 남긴다([`released`]) — 서버가 다시 떠도 같은 타일의 resume 이 닫힘의 꼬리 쓰기에 막히지 않게.
 pub(crate) fn close_all() -> usize {
     let chats: Vec<Arc<ChatTile>> = lock(&TABLE).chats.drain().map(|(_, c)| c).collect();
+    let mut owned: Vec<(String, String)> = Vec::new();
     for c in &chats {
         crate::chat_token::forget(&c.id);
         let mut st = lock(&c.st);
+        if st.cli == Cli::Codex {
+            if let Some(conv) = st.linked.clone() {
+                owned.push((conv.to_ascii_lowercase(), c.id.clone()));
+            }
+        }
         unlink(c, &mut st);
         st.core.kill("closed");
     }
+    note_released(&owned);
     chats.len()
+}
+
+/// 잠금 밖 — 장부에서 정말 놓인(남은 스트림 없음) 대화만 그 놓인 시각으로 적는다.
+fn note_released(owned: &[(String, String)]) {
+    if owned.is_empty() {
+        return;
+    }
+    let rows = crate::agent_state::conversation_links();
+    let marks: Vec<released::Mark> = owned
+        .iter()
+        .filter_map(|(conv, chat)| {
+            let r = crate::agent_state::convo::row_of(&rows, cli_name(Cli::Codex), conv)?;
+            let at = r.released_at.filter(|_| r.streams.is_empty())?;
+            Some(released::Mark { conv: conv.clone(), chat: chat.clone(), at })
+        })
+        .collect();
+    released::note(&marks, crate::agent_signal::now_ms());
 }
 
 pub(crate) fn live_count() -> usize {

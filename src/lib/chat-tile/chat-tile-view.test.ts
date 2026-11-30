@@ -7,10 +7,62 @@ vi.mock("$lib/i18n/i18n.svelte.js", async () => {
   return { t: (key: Key, p?: Record<string, string | number>) => tr("ko", key, p) };
 });
 
-import { chatTileDefaultLocked, chatTileModelChip, cliDefaultOf, dropDefaultAlias, shownCliDefault, isPlanRow, localCommandOf, withLocals, withPartials, withPlans } from "./chat-tile-view";
-import { addSent, emptyLive, foldAll } from "$lib/side-chat-live";
+import {
+  chatTileDefaultLocked,
+  chatTileModelChip,
+  chatTileTitle,
+  cliDefaultOf,
+  dropDefaultAlias,
+  livePromptTitle,
+  shownCliDefault,
+  isPlanRow,
+  localCommandOf,
+  withLocals,
+  withPartials,
+  withPlans,
+} from "./chat-tile-view";
+import { addSent, emptyLive, foldAll, type LiveEntry } from "$lib/side-chat-live";
 
 const item = (role: TranscriptItem["role"], text: string | null = null): TranscriptItem => ({ role, text, truncated: false, images: 0, tool: null, at: 5 });
+
+describe("chatTileTitle — 목록을 받지 않았거나 목록에 없는 대화도 머리줄에 제목", () => {
+  const C = "01a22000-0000-7000-8000-000000000001";
+  const D = "01a22000-0000-7000-8000-000000000002";
+  const user = (n: number, text: string, accepted = true, failed = false): LiveEntry => ({ n, kind: "user", text, clientId: `c${n}`, accepted, failed });
+  const base = { conv: C, listed: null, page: null, entries: [] as LiveEntry[] };
+
+  it("목록(이름 바꾸기 포함)이 먼저 · 목록의 대체 글은 기록 제목에 진다", () => {
+    const page = { conv: C, title: "Tidy the parser", empty: false };
+    expect(chatTileTitle({ ...base, listed: { title: " Renamed ", fallback: false }, page })).toBe("Renamed");
+    expect(chatTileTitle({ ...base, listed: { title: "Codex · main", fallback: true }, page })).toBe("Tidy the parser");
+    expect(chatTileTitle({ ...base, listed: { title: "Codex · main", fallback: true }, page: { ...page, title: null } })).toBe("Codex · main");
+  });
+
+  it("목록이 없으면 기록 최신 쪽의 제목 — 다른 대화 id 의 늦은 응답은 버린다", () => {
+    expect(chatTileTitle({ ...base, page: { conv: C, title: "Tidy the parser", empty: false } })).toBe("Tidy the parser");
+    expect(chatTileTitle({ ...base, conv: D, page: { conv: C, title: "Tidy the parser", empty: false } })).toBeNull();
+    expect(chatTileTitle({ ...base, conv: null, page: { conv: C, title: "Tidy the parser", empty: false } })).toBeNull();
+  });
+
+  it("떠 있는 동안 — 아직 id 가 없거나 빈 대화면 받아들여진 첫 사람 말, 이어 간 대화의 나중 말은 첫 말로 내세우지 않는다", () => {
+    const entries = [user(1, "/model gpt"), user(2, "pending", false), user(3, "failed", true, true), user(4, "  Fix the\n login   redirect ")];
+    expect(chatTileTitle({ ...base, conv: null, entries })).toBe("Fix the login redirect");
+    expect(chatTileTitle({ ...base, entries })).toBe("Fix the login redirect");
+    expect(chatTileTitle({ ...base, page: { conv: C, title: null, empty: true }, entries })).toBe("Fix the login redirect");
+    expect(chatTileTitle({ ...base, page: { conv: C, title: null, empty: false }, entries })).toBeNull();
+    // 기록 제목이 서면 그것
+    expect(chatTileTitle({ ...base, page: { conv: C, title: "From history", empty: false }, entries })).toBe("From history");
+  });
+
+  it("livePromptTitle — 주입 글 · 태그 · 길이", () => {
+    expect(livePromptTitle([user(1, "<environment_context>x</environment_context>"), user(2, "# AGENTS.md rules")])).toBeNull();
+    expect(livePromptTitle([user(1, "Explain this <linked_content id=1>secret</linked_content>")])).toBe("Explain this");
+    const long = livePromptTitle([user(1, "abcdefghij".repeat(10))]);
+    expect(long?.endsWith("…")).toBe(true);
+    expect(Array.from(long ?? "").length).toBe(81);
+    expect(livePromptTitle([])).toBeNull();
+  });
+});
 
 describe("cliDefaultOf · chatTileModelChip — 고르지 않았으면 CLI 가 알린 실제 값을 흐리게", () => {
   const LV = ["low", "medium", "high", "xhigh", "max"];

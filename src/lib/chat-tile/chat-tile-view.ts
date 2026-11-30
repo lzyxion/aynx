@@ -1,13 +1,67 @@
-// 채팅 타일 화면의 순수 판정 — 모델 칩 · 메뉴 줄 · 턴이 끝난 뒤 기록에 없는 부분 답 · 기록이 숨기는 `/` 명령 끼우기.
+// 채팅 타일 화면의 순수 판정 — 머리줄 제목 · 모델 칩 · 메뉴 줄 · 턴이 끝난 뒤 기록에 없는 부분 답 · 기록이 숨기는 `/` 명령 끼우기.
 
 import type { TranscriptItem } from "$lib/context";
-import type { LiveState } from "$lib/side-chat-live";
+import type { LiveEntry, LiveState } from "$lib/side-chat-live";
 import { sentMatches } from "$lib/pane/ai-flip-keys";
 import { effortLabel, modelLabel } from "$lib/model-order";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { mergeSeen, type ChatTileCliDefault } from "./spec";
 
 export { cliDefaultOf, type ChatTileCliDefault } from "./spec";
+
+// ── 머리줄 제목 ──
+
+/** 목록 제목과 같은 상한(Rust `TITLE_MAX_CHARS`) */
+const TITLE_MAX = 80;
+
+/** 기록 최신 쪽이 실은 제목 — 받은 그 대화 id 의 것 */
+export interface ChatTilePageTitle {
+  conv: string;
+  title: string | null;
+  /** 그 쪽에 항목이 하나도 없었다(아직 첫 말 전) */
+  empty: boolean;
+}
+
+/**
+ * 떠 있는 동안의 첫 사람 말 — 목록의 첫 말과 같은 다듬기(공백 한 칸 · 태그처럼 보이는 첫 토막에서 자르기 · 80자).
+ * 받아들여진 말만 · `/` 명령 · 주입 글(`<…>` · AGENTS.md)은 제목이 아니다.
+ */
+export function livePromptTitle(entries: readonly LiveEntry[]): string | null {
+  for (const e of entries) {
+    if (e.kind !== "user" || !e.accepted || e.failed) continue;
+    const raw = e.text.trimStart();
+    if (raw === "" || raw.startsWith("/") || raw.startsWith("<") || raw.startsWith("# AGENTS")) continue;
+    const tag = raw.search(/<[A-Za-z_]/);
+    const joined = (tag >= 0 ? raw.slice(0, tag) : raw).split(/\s+/).filter(Boolean).join(" ");
+    if (joined === "") continue;
+    const chars = Array.from(joined);
+    return chars.length <= TITLE_MAX ? joined : `${chars.slice(0, TITLE_MAX).join("").trimEnd()}…`;
+  }
+  return null;
+}
+
+/**
+ * 머리줄 제목 — 목록의 제목(이름 바꾸기가 곧바로 보인다) → 기록 최신 쪽의 같은 규칙 제목(지금 대화 id 의 것만) →
+ * 떠 있는 동안의 첫 사람 말(기록을 아직 못 받았거나 빈 대화였을 때만 — 이어 간 대화의 나중 말을 첫 말로 내세우지 않는다) →
+ * 목록의 대체 글. 모르면 null(이름 자리는 CLI 이름).
+ */
+export function chatTileTitle(o: {
+  conv: string | null;
+  listed: { title: string; fallback: boolean } | null;
+  page: ChatTilePageTitle | null;
+  entries: readonly LiveEntry[];
+}): string | null {
+  const listed = o.listed && o.listed.title.trim() !== "" ? o.listed : null;
+  if (listed && !listed.fallback) return listed.title.trim();
+  const page = o.conv !== null && o.page?.conv === o.conv ? o.page : null;
+  const fromPage = page?.title?.trim();
+  if (fromPage) return fromPage;
+  if (!page || page.empty) {
+    const live = livePromptTitle(o.entries);
+    if (live) return live;
+  }
+  return listed ? listed.title.trim() : null;
+}
 
 /** 칩이 보일 CLI 기본 — 이 프로세스가 알린 값 ?? 타일이 기억한 값(`seen`). 산 값의 강도를 모르면 같은 모델의 기억한 강도로 */
 export function shownCliDefault(live: ChatTileCliDefault | null, seen: ChatTileCliDefault | null): ChatTileCliDefault | null {

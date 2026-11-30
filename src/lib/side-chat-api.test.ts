@@ -63,6 +63,7 @@ describe("EV_TAGS", () => {
     expect([...EV_TAGS].sort()).toEqual([...tags].sort());
     expect(isSideChatEvent(env("c1", 1, { t: "mcpServers", names: ["github"] }))).toBe(true);
     expect(isSideChatEvent(env("c1", 1, { t: "cliMode", mode: "default", choices: ["default", "acceptEdits", "plan"] }))).toBe(true);
+    expect(isSideChatEvent(env("c1", 1, { t: "cliCollab", mode: "plan", choices: ["default", "plan"], chosen: "plan" }))).toBe(true);
     expect(isSideChatEvent(env("c1", 1, { t: "commands", commands: [{ name: "compact", description: "", hint: "", kind: "builtin", aliases: [] }], terminal: ["doctor"] }))).toBe(true);
     expect(isSideChatEvent(env("c1", 1, { t: "contextUsage", used: 36149, window: 1000000, source: "turn" }))).toBe(true);
     expect(isSideChatEvent(env("c1", 1, { t: "compaction", phase: "done", trigger: "manual", preTokens: 36241, postTokens: 8335 }))).toBe(true);

@@ -82,7 +82,7 @@ fn chat_tile_spawns_only_from_the_send_op() {
     assert_eq!(goal.matches("start_ready(").count(), 1);
     assert!(goal.contains("let starts = matches!(action, GoalAction::Set { .. } | GoalAction::Resume);"));
     assert!(goal.contains("} else if starts {\n        start_ready(&chat, st)?\n    } else {\n        return Err(fail(\"not-started\""), "정하기 · 이어 하기 갈래 안");
-    for f in ["fn op_set_tier(", "fn op_mcp_status(", "fn op_cli_settings(", "fn op_interrupt(", "fn goal_action<"] {
+    for f in ["fn op_set_tier(", "fn op_mcp_status(", "fn op_cli_settings(", "fn op_interrupt(", "fn goal_action<", "fn op_set_perm_mode(", "fn op_set_collab_mode("] {
         assert!(!body_of(&src, f).contains("spawn(") && !body_of(&src, f).contains("start_ready("), "{f}");
     }
     let rewind = body_of(&src, "fn op_rewind(");
@@ -143,6 +143,7 @@ fn chat_tile_stdin_only_human() {
         (".encode_set_effort(", "fn op_set_effort("),
         (".encode_interrupt(", "fn op_interrupt("),
         (".encode_set_perm_mode(", "fn op_set_perm_mode("),
+        (".encode_set_collab_mode(", "fn op_set_collab_mode("),
         (".encode_tile_answer(", "fn op_decide("),
         (".encode_compact(", "fn op_compact("),
         (".encode_tile_skills(", "fn send_text<"),
@@ -176,7 +177,7 @@ fn chat_tile_stdin_only_human() {
     assert!(body.find(".encode_tile_skills(").unwrap() < body.find(".encode_user(").unwrap());
     assert!(body_of(&src, "fn op_compact(").contains(".encode_compact(instructions.as_deref())"));
     assert!(body_of(&src, "fn op_rewind(").contains(".encode_rewind(&b.anchor, scope, b.dry_run, last_seen.as_deref())"));
-    assert_eq!(src.matches("chat_proc::apply(").count(), 15, "사람의 op 열셋(보내기는 보내기 몸 · 결정은 늘 허용 · 질문 답만) + 허용 · 거절의 결정 몸 + [중지] 의 목표 멈춤");
+    assert_eq!(src.matches("chat_proc::apply(").count(), 16, "사람의 op 열넷(보내기는 보내기 몸 · 결정은 늘 허용 · 질문 답만) + 허용 · 거절의 결정 몸 + [중지] 의 목표 멈춤");
     assert_eq!(body.matches("chat_proc::apply(&**chat, &mut st, step)").count(), 1, "보내기 몸");
     assert!(!send.contains("chat_proc::apply("), "창의 보내기는 보내기 몸을 거친다");
     for f in [
@@ -184,6 +185,7 @@ fn chat_tile_stdin_only_human() {
         "fn op_set_model(",
         "fn op_set_effort(",
         "fn op_set_perm_mode(",
+        "fn op_set_collab_mode(",
         "fn op_decide(",
         "fn op_compact(",
         "fn op_rewind(",
@@ -203,6 +205,9 @@ fn chat_tile_stdin_only_human() {
     // 다시 띄울 때의 `--permission-mode` 값은 서버 표의 `perm_mode` 하나에서만
     assert_eq!(launch.matches("perm_mode: st.perm_mode.as_deref(),").count(), 2);
     assert_eq!(code_of(&launch).matches("perm_mode").count(), 4, "그 두 줄 밖에는 없다");
+    // Codex 협업 모드도 서버 표의 `collab_mode` 하나에서만 · 어댑터 짓기에 한 번
+    assert_eq!(code_of(&launch).matches("collab_mode").count(), 2);
+    assert_eq!(launch.matches(".with_collab_mode(st.collab_mode.as_deref())").count(), 1);
     for (name, s) in [("mod.rs", code_of(&src)), ("launch.rs", code_of(&launch))] {
         for bad in ["answer_by", "perm::", "guard::", "PermissionAuto", "policy_answer", "input_target", "\"write\"", "server::sessions", "super::sessions", "session_core", "chat_proc::push("] {
             assert!(!s.contains(bad), "{name}: {bad}");
@@ -649,6 +654,176 @@ fn chat_tile_and_side_chat_refuse_each_other() {
     super::set_enabled_for_test(None);
     super::set_fake_for_test(None);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 가짜 Codex 롤아웃 하나(`<루트>/2026/11/30/rollout-…-<id>.jsonl` — 메타에 cwd) · 10분 전에 쓰인 것으로.
+fn codex_conversation(root: &Path, id: &str, cwd: &Path) -> std::path::PathBuf {
+    let day = root.join("2026").join("11").join("30");
+    std::fs::create_dir_all(&day).unwrap();
+    let meta = json!({ "type": "session_meta", "payload": { "id": id, "timestamp": "2026-11-30T00:00:00.000Z", "cwd": cwd.to_string_lossy(),
+        "originator": "codex_vscode", "source": "vscode" } });
+    let path = day.join(format!("rollout-2026-11-30T00-00-00-{id}.jsonl"));
+    std::fs::write(&path, format!("{meta}\n")).unwrap();
+    set_mtime(&path, std::time::SystemTime::now() - std::time::Duration::from_secs(600));
+    path
+}
+
+fn set_mtime(path: &Path, at: std::time::SystemTime) {
+    std::fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(at).unwrap();
+}
+
+/// 닫힘의 꼬리 — CLI 가 놓인 직후 롤아웃에 마지막 줄을 덧붙인다(mtime = 지금).
+fn tail_write(path: &Path) {
+    use std::io::Write;
+    writeln!(std::fs::OpenOptions::new().append(true).open(path).unwrap(), "{{\"type\":\"turn_context\",\"payload\":{{}}}}").unwrap();
+    set_mtime(path, std::time::SystemTime::now());
+}
+
+fn fake_no_cli_codex(root: &Path, conv_root: &Path) {
+    super::set_fake_for_test(Some(FakeCli {
+        exe: "no-such-cli.exe".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        root: root.to_path_buf(),
+        mcp_port: None,
+        conv_roots: vec![("codex", conv_root.to_path_buf())],
+        servers: Vec::new(),
+    }));
+}
+
+fn open_codex(chat: &str, conv: &str) -> Result<Value, super::super::ipc::WireError> {
+    handle("chat_tile_open", json!({ "chat": chat, "cli": "codex", "model": "", "effort": "", "mode": { "kind": "resume", "conv": conv }, "window": "main" }), 0)
+}
+
+/// 서버 재시작 — 모두 닫기가 놓은 Codex 대화는 같은 채팅 id 가 곧바로 다시 세운다(닫힘의 꼬리 쓰기가 "방금 쓰임" 이 아니다). 다른 채팅 ·
+/// 놓인 뒤의 바깥 쓰기 · 다른 곳의 진짜 link · 없거나 깨진 표지는 그대로 막히고, 방금 쓰임은 열림과 다른 낱말이다. 빈 둘째 모두 닫기는 표지를 지우지 않는다.
+#[test]
+fn chat_tile_codex_reopens_after_a_clean_close_all_across_restart() {
+    use super::released::{self, Mark};
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("released");
+    let conv_root = root.join("xsess");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let pid = std::process::id();
+    let conv = format!("01a07a7a-0000-7000-8000-{pid:012x}");
+    let file = codex_conversation(&conv_root, &conv, &cwd);
+    fake_no_cli_codex(&root, &conv_root);
+    super::set_enabled_for_test(Some(true));
+    let marks = root.join("released.json");
+    let (a, b) = (new_id(60), new_id(61));
+    let restart = || crate::agent_state::forget_conversation_for_test("codex", &conv);
+    let now = || crate::agent_signal::now_ms();
+
+    // 같은 채팅 — 닫기 → 꼬리 쓰기 → 빈 둘째 닫기(서버 끝) → 새 메모리 장부
+    let snap = open_codex(&a, &conv).unwrap();
+    assert_eq!(snap["cwd"], slash(&cwd).as_str());
+    assert!(linked(&a));
+    assert!(super::close_all() >= 1);
+    tail_write(&file);
+    let saved = std::fs::read(&marks).expect("표지 파일");
+    assert_eq!(super::close_all(), 0);
+    assert_eq!(std::fs::read(&marks).unwrap(), saved, "빈 둘째 모두 닫기는 쓰지 않는다");
+    let text = String::from_utf8(saved).unwrap();
+    for bad in [slash(&cwd), slash(&conv_root), "rollout".into(), "token".into()] {
+        assert!(!text.contains(&bad), "표지에 {bad}");
+    }
+    restart();
+    assert!(reason(open_codex(&b, &conv)).contains("[conversation-recent]"), "다른 채팅은 표지로 풀리지 않는다");
+    assert!(!listed(&b));
+    let snap = open_codex(&a, &conv).unwrap();
+    assert_eq!(snap["conversationId"], conv.as_str());
+    assert!(linked(&a), "다시 세우면 다시 link");
+
+    // 다른 곳의 진짜 link — 표지가 있어도 열림
+    assert!(super::close_all() >= 1);
+    tail_write(&file);
+    restart();
+    let other = format!("s-other-released-{pid}");
+    crate::agent_state::link_stream("codex", &conv, &other);
+    assert!(reason(open_codex(&a, &conv)).contains("[conversation-busy]"));
+    restart();
+
+    // 놓인 뒤 유예보다 늦은 바깥 쓰기 — 놓인 지 60초 · 50초 전에 쓰임
+    released::note(&[Mark { conv: conv.clone(), chat: a.clone(), at: now() - 60_000 }], now());
+    set_mtime(&file, std::time::SystemTime::now() - std::time::Duration::from_secs(50));
+    assert!(reason(open_codex(&a, &conv)).contains("[conversation-recent]"));
+    // 같은 표지 · 쓰기가 유예 안이면 통과
+    set_mtime(&file, std::time::SystemTime::now() - std::time::Duration::from_secs(58));
+    open_codex(&a, &conv).unwrap();
+    assert_eq!(handle("chat_tile_close", json!({ "chat": a }), 0).unwrap(), json!(true));
+    restart();
+
+    // 오래된 · 깨진 · 없는 표지 = 옛 규칙(방금 쓰임)
+    tail_write(&file);
+    let old = format!("{{\"v\":1,\"marks\":[{{\"conv\":\"{conv}\",\"chat\":\"{a}\",\"at\":{}}}]}}", now() - 10 * 60_000);
+    std::fs::write(&marks, old).unwrap();
+    assert!(reason(open_codex(&a, &conv)).contains("[conversation-recent]"), "오래된 표지");
+    std::fs::write(&marks, b"{\"v\":1,\"marks\":[{\"conv\":\"x\"").unwrap();
+    assert!(reason(open_codex(&a, &conv)).contains("[conversation-recent]"), "깨진 표지");
+    std::fs::remove_file(&marks).unwrap();
+    assert!(reason(open_codex(&a, &conv)).contains("[conversation-recent]"), "표지 없음(옛 판)");
+    assert!(!listed(&a));
+
+    // 깨진 파일 위의 모두 닫기는 새 표지로 갈아 끼운다
+    std::fs::write(&marks, b"not json").unwrap();
+    set_mtime(&file, std::time::SystemTime::now() - std::time::Duration::from_secs(600));
+    open_codex(&a, &conv).unwrap();
+    assert!(super::close_all() >= 1);
+    tail_write(&file);
+    restart();
+    open_codex(&a, &conv).unwrap();
+    assert_eq!(handle("chat_tile_close", json!({ "chat": a }), 0).unwrap(), json!(true));
+
+    // 파일이 없는 대화는 "열려 있음" 이 아니다
+    let t = crate::agent_sessions::target("codex").unwrap();
+    let missing = format!("01a07a7b-0000-7000-8000-{pid:012x}");
+    let r = crate::agent_sessions::edit::check_idle(t, std::slice::from_ref(&conv_root), &missing, now() as i64, &[]);
+    assert!(matches!(r, Err(crate::agent_sessions::edit::Refusal::NotFound(_))));
+
+    restart();
+    super::set_enabled_for_test(None);
+    super::set_fake_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 표지 파일의 순수 판정 — 판 · 칸 · 값이 하나라도 틀리면 전부 버린다 · 같은 대화는 갈아 끼움 · 오래된 · 미래 것은 뺌 · 같은 채팅 id 만.
+#[test]
+fn chat_tile_release_marks_are_strict_and_bounded() {
+    use super::released::{find, merge, parse, Mark};
+    let conv = "01a07a7a-0000-7000-8000-0000000000aa";
+    let chat = "ct-1";
+    let now = 10_000_000u64;
+    let m = |conv: &str, chat: &str, at: u64| Mark { conv: conv.into(), chat: chat.into(), at };
+    let good = format!("{{\"v\":1,\"marks\":[{{\"conv\":\"{conv}\",\"chat\":\"{chat}\",\"at\":{}}}]}}", now - 1_000);
+    assert_eq!(parse(good.as_bytes()), Some(vec![m(conv, chat, now - 1_000)]));
+    for bad in [
+        good.replace("\"v\":1", "\"v\":2"),
+        good.replace("\"at\"", "\"path\":\"C:/x\",\"at\""),
+        good.replace(conv, "not-a-uuid"),
+        good.replace(conv, &conv.to_ascii_uppercase()),
+        good.replace(chat, "sc-1"),
+        good.replace(chat, "ct-"),
+        good.replace(chat, "ct-../x"),
+        "[]".into(),
+        String::new(),
+    ] {
+        assert_eq!(parse(bad.as_bytes()), None, "{bad}");
+    }
+    let marks = vec![m(conv, chat, now - 1_000)];
+    assert_eq!(find(&marks, &conv.to_ascii_uppercase(), chat, now), Some(now - 1_000));
+    assert_eq!(find(&marks, conv, "ct-2", now), None, "다른 채팅");
+    assert_eq!(find(&marks, conv, chat, now - 2_000), None, "미래 시각");
+    assert_eq!(find(&marks, conv, chat, now - 1_000 + crate::agent_state::convo::KEEP_MS), None, "오래됨");
+
+    let other = "01a07a7a-0000-7000-8000-0000000000bb";
+    let merged = merge(vec![m(conv, chat, now - 5_000), m(other, "ct-2", now - 4_000), m(other, "ct-3", 1)], &[m(conv, "ct-9", now - 10)], now);
+    assert_eq!(merged, vec![m(conv, "ct-9", now - 10), m(other, "ct-2", now - 4_000)], "같은 대화는 새것이 갈아 끼우고 오래된 것은 빠진다");
+    let many: Vec<Mark> = (0..100u64).map(|i| m(&format!("01a07a7a-0000-7000-8000-{i:012x}"), chat, now - 100 + i)).collect();
+    let capped = merge(Vec::new(), &many, now);
+    assert_eq!(capped.len(), 64);
+    assert_eq!(capped[0].at, now - 1, "새것부터");
+    assert!(merge(Vec::new(), &[m("bad", chat, now)], now).is_empty(), "틀린 표지는 적지 않는다");
 }
 
 /// 첨부 판정 — 개수 · 빈 글은 표 앞에서 · 경로는 띄우기 전에 서버가 다시 본다(첨부 자리 밖은 거절 · 프로세스 없음). 이유 낱말은 사이드 채팅 그대로.
@@ -2229,7 +2404,8 @@ fn attach(chat: &str) -> Value {
     handle("chat_tile_attach", json!({ "chat": chat }), 0).unwrap()
 }
 
-/// 프로세스가 없으면 표에만(`false`) · 다음 띄우기의 인자에 그 값 · 고를 수 없는 값(bypass · 묻지 않기 · 전체 접근 · 알리지 않은 auto)은 `[bad-mode]` ·
+/// 프로세스가 없으면 표에만(`false`) · 다음 띄우기의 인자에 그 값 · 고를 수 없는 값(bypass · 묻지 않기 · Claude 에 Codex 낱말 · 알리지 않은 auto ·
+/// Codex 에 계획 · CLI 정책 글자)은 `[bad-mode]` ·
 /// 열기의 틀린 `permMode` 는 버리고 열린다 · `null` 은 서버가 쥔 값을 지우지 않는다.
 #[test]
 fn chat_tile_set_perm_mode_rules() {
@@ -2265,14 +2441,18 @@ fn chat_tile_set_perm_mode_rules() {
         assert_eq!(open_cli(&b, "claude", &cwd, json!(bad)).unwrap()["permMode"], Value::Null, "{bad}");
     }
     assert!(open_cli(&b, "claude", &cwd, json!(3)).is_err(), "몸 꼴은 그대로 본다");
-    // Codex — 칩 셋 · 계획은 CLI 가 알리기 전에는 받아 둔다
+    // Codex — 칩 넷(CLI 가 알리기 전에는 받아 둔다) · 계획은 권한 모드가 아니다 · CLI 정책 글자는 받지 않는다
     let c = new_id(202);
     open_cli(&c, "codex", &cwd, json!("auto")).unwrap();
     assert_eq!(attach(&c)["permMode"], "auto");
-    for bad in ["fullAccess", "dangerFullAccess", "never", "custom", "acceptEdits", "default"] {
+    for bad in ["plan", "dangerFullAccess", "danger-full-access", "never", "untrusted", "custom", "acceptEdits", "default", "workspaceWrite"] {
         assert!(reason(set_mode(&c, 0, bad)).contains("[bad-mode]"), "{bad}");
     }
-    assert_eq!(set_mode(&c, 0, "plan").unwrap(), json!(false));
+    for ok in ["readOnly", "autoReview", "fullAccess", "auto"] {
+        assert_eq!(set_mode(&c, 0, ok).unwrap(), json!(false), "{ok}");
+        assert_eq!(attach(&c)["permMode"], ok);
+    }
+    assert_eq!(attach(&c)["collabMode"], Value::Null, "권한 모드는 협업 모드를 건드리지 않는다");
     assert_eq!(open_cli(&new_id(203), "codex", &cwd, json!("acceptEdits")).unwrap()["permMode"], Value::Null);
     for id in [&a, &b, &c, &new_id(203)] {
         handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
@@ -2485,12 +2665,14 @@ fn chat_tile_frontend_cannot_choose_the_suggestion() {
     assert_eq!(claude.matches("session_pick(&req[\"permission_suggestions\"], &self.cwd)").count(), 1);
 }
 
-/// 내는 쪽(실행 인자 · 줄 · 고를 수 있는 값)에 넓히는 모드가 없다 — 읽는 쪽(사용자 설정 표지 · 시험)만 그 낱말을 안다.
+/// 내는 쪽(실행 인자 · 줄 · 고를 수 있는 값)에 Claude 의 넓히는 모드가 없다 — 읽는 쪽(사용자 설정 표지 · 시험)만 그 낱말을 안다.
+/// Codex 전체 접근은 사람이 칩에서 고른 낱말 `fullAccess` 로만 서버를 지난다 — 서버 · 실행 재료는 CLI 정책 글자를 모르고(어댑터만 옮긴다),
+/// 알린 값이 고른 값이 되는 길이 없다(`chat_tile_codex_modes_never_adopt_observed`).
 #[test]
 fn chat_tile_never_offers_wider_modes() {
     let code_only = |s: &str| code_of(lf(s).split("#[cfg(test)]").next().unwrap());
     for (name, s) in [("chat_tile/mod.rs", code_of(&src())), ("chat_tile/launch.rs", code_only(include_str!("launch.rs")))] {
-        for bad in ["bypassPermissions", "dontAsk", "dangerFullAccess", "danger-full-access", "\"never\"", "\"untrusted\"", "acceptWithExecpolicyAmendment"] {
+        for bad in ["bypassPermissions", "dontAsk", "dangerFullAccess", "danger-full-access", "\"never\"", "\"untrusted\"", "acceptWithExecpolicyAmendment", "approvalPolicy", "sandboxPolicy"] {
             assert!(!s.contains(bad), "{name}: {bad}");
         }
     }
@@ -2499,19 +2681,223 @@ fn chat_tile_never_offers_wider_modes() {
         assert!(!claude.contains(bad), "claude.rs: {bad}");
     }
     let codex = code_only(include_str!("../../side_chat/codex.rs"));
-    assert!(!codex.contains("dangerFullAccess") && !codex.contains("\"untrusted\""));
-    // `"never"` 은 프로듀서의 `producer()` 하나뿐
-    assert_eq!(codex.matches("\"never\"").count(), 1);
-    let producer = body_of(&codex, "pub(crate) fn producer(");
-    assert!(producer.contains("self.approval = \"never\";"));
+    assert!(!codex.contains("\"untrusted\""));
     assert_eq!(crate::side_chat::claude::TILE_MODES, ["default", "acceptEdits", "plan", "auto"]);
-    assert_eq!(crate::side_chat::codex::TILE_MODES, ["readOnly", "auto", "plan"]);
-    // 서버가 받는 값도 같은 둘레
-    for m in ["bypassPermissions", "dontAsk", "fullAccess", "dangerFullAccess", "never", "custom"] {
+    // 서버가 받는 값의 둘레 — Claude 는 셋(+ CLI 가 알린 auto) · Codex 는 권한 넷 · 협업 둘
+    assert_eq!(super::CODEX_MODES, ["auto", "autoReview", "fullAccess", "readOnly"]);
+    assert_eq!(super::CODEX_COLLAB, ["default", "plan"]);
+    for m in ["bypassPermissions", "dontAsk", "dangerFullAccess", "never", "untrusted", "custom", "workspaceWrite", "onRequest"] {
         for cli in [Cli::Claude, Cli::Codex] {
             assert!(!super::offered(cli, None, m), "{m}");
+            assert!(!super::open_mode_ok(cli, m), "{m}");
         }
+        assert!(!super::collab_offered(None, m), "{m}");
     }
+    for m in ["fullAccess", "autoReview", "readOnly"] {
+        assert!(!super::offered(Cli::Claude, None, m) && !super::open_mode_ok(Cli::Claude, m), "Claude: {m}");
+        assert!(super::offered(Cli::Codex, None, m) && super::open_mode_ok(Cli::Codex, m), "Codex: {m}");
+    }
+    assert!(!super::offered(Cli::Codex, None, "plan") && !super::open_mode_ok(Cli::Codex, "plan"), "Codex 계획은 권한 모드가 아니다");
+}
+
+/// Codex 권한 · 협업 모드는 CLI 가 알린 choices 가 있으면 그 안의 것만 고를 수 있다(협업 `default` 는 늘) · 알리기 전에는 받아 둔다.
+#[test]
+fn chat_tile_codex_offered_follows_told_choices() {
+    let seen = |choices: &[&str]| super::CliModeSeen { mode: "readOnly".into(), choices: choices.iter().map(|s| s.to_string()).collect() };
+    let told = seen(&["readOnly", "auto"]);
+    assert!(super::offered(Cli::Codex, Some(&told), "auto"));
+    for m in ["autoReview", "fullAccess"] {
+        assert!(!super::offered(Cli::Codex, Some(&told), m), "알리지 않은 {m}");
+        assert!(super::offered(Cli::Codex, Some(&seen(&["readOnly", "auto", "autoReview", "fullAccess"])), m), "{m}");
+    }
+    assert!(!super::offered(Cli::Codex, Some(&seen(&["readOnly", "custom"])), "custom"), "알려도 둘레 밖");
+    let collab = seen(&["default"]);
+    assert!(super::collab_offered(Some(&collab), "default"));
+    assert!(!super::collab_offered(Some(&collab), "plan"), "계획을 알리지 않은 CLI");
+    assert!(super::collab_offered(Some(&seen(&["default", "plan"])), "plan"));
+    assert!(super::collab_offered(Some(&seen(&[])), "default"), "계획에서 나오기는 늘");
+    assert!(super::collab_offered(None, "plan"));
+}
+
+/// 열기의 옛 Codex `permMode: "plan"` = 협업 `plan` + 권한 `readOnly` · 따로 실린 협업 값이 이긴다 · 옛 명세가 없는 칸은 이어받기 그대로 ·
+/// 옛 `auto` 는 그대로 `auto` · Claude 계획은 Claude 권한 모드 그대로 · 틀린 값은 버린다. 순수.
+#[test]
+fn chat_tile_open_modes_migrate_legacy_plan() {
+    let s = |x: &str| Some(x.to_string());
+    let open = super::open_modes;
+    assert_eq!(open(Cli::Codex, s("plan"), None), (s("readOnly"), s("plan")));
+    assert_eq!(open(Cli::Codex, s("plan"), s("default")), (s("readOnly"), s("default")), "따로 실린 협업 값");
+    assert_eq!(open(Cli::Codex, s("plan"), s("bogus")), (s("readOnly"), s("plan")), "틀린 협업 값은 버리고 옛 계획을 잇는다");
+    assert_eq!(open(Cli::Codex, s("auto"), None), (s("auto"), None), "옛 auto 는 그대로");
+    assert_eq!(open(Cli::Codex, None, None), (None, None), "이어받기 그대로");
+    assert_eq!(open(Cli::Codex, None, s("plan")), (None, s("plan")));
+    assert_eq!(open(Cli::Codex, s("fullAccess"), s("plan")), (s("fullAccess"), s("plan")));
+    assert_eq!(open(Cli::Codex, s("dangerFullAccess"), s("never")), (None, None));
+    assert_eq!(open(Cli::Claude, s("plan"), s("plan")), (s("plan"), None), "Claude 에는 협업 모드가 없다");
+    assert_eq!(open(Cli::Claude, s("fullAccess"), None), (None, None));
+}
+
+fn set_collab(chat: &str, epoch: u64, mode: &str) -> Result<Value, super::super::ipc::WireError> {
+    handle("chat_tile_set_collab_mode", json!({ "chat": chat, "epoch": epoch, "mode": mode }), 0)
+}
+
+fn open_cli_collab(chat: &str, cli: &str, cwd: &Path, perm: Value, collab: Value) -> Result<Value, super::super::ipc::WireError> {
+    handle(
+        "chat_tile_open",
+        json!({ "chat": chat, "cli": cli, "model": "", "mode": { "kind": "fresh", "cwd": slash(cwd) }, "window": "main", "permMode": perm, "collabMode": collab }),
+        0,
+    )
+}
+
+/// 협업 모드 op — Codex 만 · 프로세스가 없으면 표에만(`false`) · 둘레 밖 · 옛 세대 · 틀린 종류 거절 · 열기의 옛 `plan` 옮기기 · `null` 은 서버 값을 지우지 않는다 ·
+/// 권한 모드와 서로 건드리지 않는다 · 스냅숏 `collabMode` · `cliCollab`.
+#[test]
+fn chat_tile_set_collab_mode_rules() {
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("collabmode");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    let a = new_id(260);
+    let snap = open_cli(&a, "codex", &cwd, Value::Null).unwrap();
+    assert_eq!((&snap["collabMode"], &snap["cliCollab"], &snap["permMode"]), (&Value::Null, &Value::Null, &Value::Null), "고른 적 없음 · 띄운 적 없음");
+    assert_eq!(set_collab(&a, 0, "plan").unwrap(), json!(false), "표에만 적었다");
+    assert_eq!((&attach(&a)["collabMode"], &attach(&a)["permMode"]), (&json!("plan"), &Value::Null), "협업 모드는 권한 모드를 건드리지 않는다");
+    for bad in ["readOnly", "fullAccess", "auto", "custom", "Plan", "a b", ""] {
+        assert!(reason(set_collab(&a, 0, bad)).contains("[bad-mode]"), "{bad}");
+    }
+    assert_eq!(attach(&a)["collabMode"], "plan", "거절은 값을 바꾸지 않는다");
+    assert!(reason(set_collab(&a, 7, "default")).contains("[stale-chat]"));
+    assert!(reason(set_collab("pc-0001", 0, "default")).contains("[wrong-chat-kind]"));
+    assert!(reason(set_collab(&new_id(299), 0, "default")).contains("[session-gone]"));
+    assert_eq!(set_collab(&a, 0, "default").unwrap(), json!(false));
+    assert_eq!(attach(&a)["collabMode"], "default");
+    // 열기 — null 은 지우지 않는다 · 옛 plan 은 읽기 전용 + 계획 · 따로 실린 협업 값이 이긴다
+    assert_eq!(open_cli_collab(&a, "codex", &cwd, Value::Null, Value::Null).unwrap()["collabMode"], "default");
+    let snap = open_cli(&a, "codex", &cwd, json!("plan")).unwrap();
+    assert_eq!((&snap["permMode"], &snap["collabMode"]), (&json!("readOnly"), &json!("plan")), "옛 계획");
+    let snap = open_cli_collab(&a, "codex", &cwd, json!("plan"), json!("default")).unwrap();
+    assert_eq!((&snap["permMode"], &snap["collabMode"]), (&json!("readOnly"), &json!("default")));
+    let snap = open_cli_collab(&a, "codex", &cwd, json!("fullAccess"), json!("plan")).unwrap();
+    assert_eq!((&snap["permMode"], &snap["collabMode"]), (&json!("fullAccess"), &json!("plan")));
+    let snap = open_cli_collab(&a, "codex", &cwd, json!("dangerFullAccess"), json!("never")).unwrap();
+    assert_eq!((&snap["permMode"], &snap["collabMode"]), (&json!("fullAccess"), &json!("plan")), "틀린 값은 버리고 서버 값 그대로");
+    // 새 항목의 옛 auto 는 그대로 · 이어받기
+    let b = new_id(261);
+    let snap = open_cli(&b, "codex", &cwd, json!("auto")).unwrap();
+    assert_eq!((&snap["permMode"], &snap["collabMode"]), (&json!("auto"), &Value::Null));
+    // Claude — 협업 모드가 없다(계획은 Claude 권한 모드)
+    let c = new_id(262);
+    let snap = open_cli_collab(&c, "claude", &cwd, json!("plan"), json!("plan")).unwrap();
+    assert_eq!((&snap["permMode"], &snap["collabMode"]), (&json!("plan"), &Value::Null));
+    assert!(reason(set_collab(&c, 0, "plan")).contains("[unsupported]"));
+    assert!(reason(set_collab(&c, 0, "default")).contains("[unsupported]"));
+    assert_eq!(attach(&c)["collabMode"], Value::Null);
+    for id in [&a, &b, &c] {
+        handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
+    }
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Codex 는 CLI 가 알린 권한 · 협업 모드를 사람이 고른 값으로 굳히지 않는다 — 고른 값이 있어도 따라가지 않는다(사용자 config 의 전체 접근이 칩 값이 되지 않게) ·
+/// 사건의 `chosen` 은 서버가 다시 띄울 때 쓸 값 · 스냅숏은 알린 값을 `cliMode` · `cliCollab` 에만 · Codex 늘 허용은 모드를 옮기지 않는다.
+#[test]
+fn chat_tile_codex_modes_never_adopt_observed() {
+    use super::super::chat_proc::{self, Host};
+    use crate::side_chat::event::{PermKind, SessionAllow};
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("codexobserved");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    let all = ["auto", "autoReview", "fullAccess", "readOnly"];
+    let mode_ev = |m: &str| Ev::CliMode { mode: m.into(), choices: all.iter().map(|s| s.to_string()).collect(), chosen: None };
+    let collab_ev = |m: &str| Ev::CliCollab { mode: m.into(), choices: vec!["default".into(), "plan".into()], chosen: None };
+
+    // 고른 적 없음 — 알린 값은 칩 값이 되지 않는다
+    let a = new_id(270);
+    open_cli(&a, "codex", &cwd, Value::Null).unwrap();
+    let chat = super::find(&a).unwrap();
+    {
+        let mut st = super::lock(&chat.st);
+        let mut ev = mode_ev("fullAccess");
+        chat.shape(&mut st, &mut ev);
+        assert_eq!(st.perm_mode, None);
+        assert!(matches!(&ev, Ev::CliMode { chosen: None, .. }));
+        let mut ev = collab_ev("plan");
+        chat.shape(&mut st, &mut ev);
+        assert_eq!(st.collab_mode, None);
+        assert!(matches!(&ev, Ev::CliCollab { chosen: None, .. }));
+        chat_proc::push(&*chat, &mut st, mode_ev("fullAccess"));
+        chat_proc::push(&*chat, &mut st, collab_ev("plan"));
+    }
+    let snap = attach(&a);
+    assert_eq!((&snap["permMode"], &snap["collabMode"]), (&Value::Null, &Value::Null));
+    assert_eq!(snap["cliMode"], json!({ "mode": "fullAccess", "choices": all }));
+    assert_eq!(snap["cliCollab"], json!({ "mode": "plan", "choices": ["default", "plan"] }));
+    // 알린 choices 가 둘레가 된다 — 계획을 알렸으니 고를 수 있다
+    assert_eq!(set_collab(&a, 0, "plan").unwrap(), json!(false));
+
+    // 고른 값이 있어도 따라가지 않는다
+    let b = new_id(271);
+    open_cli_collab(&b, "codex", &cwd, json!("readOnly"), json!("default")).unwrap();
+    let chat_b = super::find(&b).unwrap();
+    {
+        let mut st = super::lock(&chat_b.st);
+        let mut ev = mode_ev("fullAccess");
+        chat_b.shape(&mut st, &mut ev);
+        assert_eq!(st.perm_mode.as_deref(), Some("readOnly"), "알린 전체 접근이 고른 값을 덮지 않는다");
+        assert!(matches!(&ev, Ev::CliMode { chosen: Some(c), .. } if c == "readOnly"));
+        let mut ev = collab_ev("plan");
+        chat_b.shape(&mut st, &mut ev);
+        assert_eq!(st.collab_mode.as_deref(), Some("default"));
+        assert!(matches!(&ev, Ev::CliCollab { chosen: Some(c), .. } if c == "default"));
+        // 모드 제안이 붙은 카드가 와도 Codex 늘 허용은 모드를 옮기지 않는다
+        let perm = Ev::Permission {
+            request_id: "r1".into(),
+            kind: PermKind::Command,
+            title: "cargo build".into(),
+            detail: String::new(),
+            tool_name: "commandExecution".into(),
+            input: None,
+            session_allow: Some(SessionAllow { kind: "mode", detail: "fullAccess".into() }),
+        };
+        chat_proc::push(&*chat_b, &mut st, perm);
+        assert_eq!(super::session_mode(&st, "r1"), None);
+    }
+    // Claude 는 그대로 따라간다(사람이 고른 적이 있을 때만)
+    let c = new_id(272);
+    open_cli(&c, "claude", &cwd, json!("plan")).unwrap();
+    let chat_c = super::find(&c).unwrap();
+    {
+        let mut st = super::lock(&chat_c.st);
+        let mut ev = Ev::CliMode { mode: "default".into(), choices: vec!["default".into(), "acceptEdits".into(), "plan".into()], chosen: None };
+        chat_c.shape(&mut st, &mut ev);
+        assert_eq!(st.perm_mode.as_deref(), Some("default"));
+    }
+    let src = src();
+    let shape = body_of(&src, "fn shape(");
+    assert!(shape.contains("if st.cli == Cli::Claude && st.perm_mode.is_some() && offered(st.cli, Some(&seen), mode) {"));
+    assert_eq!(shape.matches("st.collab_mode =").count(), 0, "알린 협업 모드는 고른 값이 되지 않는다");
+    assert!(shape.contains("*chosen = st.collab_mode.clone();"));
+    assert!(body_of(&src, "fn session_mode(").contains("if st.cli != Cli::Claude {\n        return None;\n    }"));
+    let on_event = body_of(&src, "fn on_event(");
+    assert!(!on_event.contains("st.perm_mode =") && !on_event.contains("st.collab_mode ="));
+    // 표에 적는 곳은 사람 op(칩 · 열기의 명세)와 Claude 의 늘 허용 · 알린 모드뿐
+    assert_eq!(code_of(&src).matches("st.collab_mode = Some(").count(), 3, "열기 · 칩(프로세스 없음 · 있음)");
+    let set = body_of(&src, "fn op_set_collab_mode(");
+    assert!(set.find("st.collab_mode = Some(b.mode);\n    chat_proc::apply").unwrap() > set.find(".encode_set_collab_mode(&b.mode)").unwrap());
+    assert!(set.find("if st.cli != Cli::Codex {").unwrap() < set.find("st.core.adapter()").unwrap());
+    for id in [&a, &b, &c] {
+        handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
+    }
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 // ---------------------------------------------------------------------------
