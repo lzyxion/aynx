@@ -91,7 +91,8 @@ export interface MessengerAgentInput {
   paneId: string;
   stream: string;
   label: string;
-  kind: "stop" | "permission";
+  /** `failed` 는 채팅 모양 AI 타일만 낸다 */
+  kind: "stop" | "permission" | "failed";
   agent: string | null;
   turnMs: number | null;
   tools: number | null;
@@ -102,19 +103,22 @@ export interface MessengerAgentInput {
 /** 규칙은 사건 순간에 판정하고 파일 수는 그 뒤에 잰다(못 재면 빼고 그대로 보낸다) */
 export function messengerAgent(input: MessengerAgentInput): void {
   const { kind, agent } = input;
-  const extra = kind === "stop" ? { durationMs: input.turnMs } : undefined;
-  if (!shouldSendMessenger(kind === "stop" ? "agent-stop" : "agent-permission", settings.messenger, facts(extra))) return;
+  // 와이어의 `failed` 는 `stop` 이다 — 서버의 중복 거르기(`turns.owns`)가 `stop` · `permission` 만 안다
+  const wire = kind === "permission" ? "permission" : "stop";
+  const extra = wire === "stop" ? { durationMs: input.turnMs } : undefined;
+  if (!shouldSendMessenger(wire === "stop" ? "agent-stop" : "agent-permission", settings.messenger, facts(extra))) return;
   if (!coalesce(input.paneId, kind, Date.now())) return;
   const event = agentEvent(kind, agent, t);
   const conversation: ConversationRef | null =
     settings.messenger.includeConversation && input.conversation
-      ? { agent: input.conversation.agent, id: input.conversation.id, event: kind }
+      ? { agent: input.conversation.agent, id: input.conversation.id, event: wire }
       : null;
+  const grade: MessengerGrade = kind === "permission" ? "action" : kind === "failed" ? "failed" : "done";
   const measure = input.files;
   void (async () => {
     const files = measure ? await measure().catch(() => null) : null;
     const second = agentStatsLine({ turnMs: input.turnMs, tools: input.tools, files }, t);
-    post(input.label, event, second, conversation, kind === "permission" ? "action" : "done", { stream: input.stream, kind });
+    post(input.label, event, second, conversation, grade, { stream: input.stream, kind: wire });
   })();
 }
 

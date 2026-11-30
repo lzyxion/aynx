@@ -2,10 +2,15 @@
 //! 세션이 아니다 — `session_core` 에 오르지 않고 떨어진 세션 목록 · 거울 · `serve::Busy` 에 들지 않는다.
 //!
 //! - 열쇠는 `ct-` 로 시작한다 — 사이드 채팅 · 프로듀서 표는 이 id 를 `[wrong-chat-kind]` 로 거절한다.
-//! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기(같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]).
-//!   `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
+//! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 몸([`send_text`] — 창의 보내기 · 메신저 다리의 넣기) · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기
+//!   (같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]). `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
 //! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태 · 설정 읽기 ·
 //!   백그라운드 작업 멈추기)에서만 짓는다. 서버가 권한 요청에 대신 답하는 길 · 작업을 스스로 멈추는 길 · MCP → stdin 길은 없다(→ docs/invariants.md 전문 4).
+//! - **메신저 다리의 창구는 [`bridge_targets`](판정 재료 읽기) · [`bridge_send`](짝지은 사람의 글 — 보내기 몸 그대로 · 첨부 · 스킬 · `/` 글 없음) ·
+//!   [`bridge_cards`](도구 권한 카드 읽기) · [`bridge_resolve`](짝지은 사람의 [허용] · [거절] — 결정 몸 [`decide_plain`] 그대로 · 도구 권한 카드만 · 사유 없음) 넷뿐**이고,
+//!   다리에 사건을 미는 곳은 `on_event` 하나다(잠금 순서 채팅 → 다리 한 방향 · 시험 `chat_tile_bridge_surface` · `bridge_chat_tile_upper_bound`).
+//!   다리 글은 `clientId` 가 `mb-` 로 시작할 뿐 창의 글과 같은 사람 말풍선이고, 다리의 결정은 창의 결정과 같은 `by: human` 이다. 계획 승인 · 질문 답 ·
+//!   늘 허용은 창에서만. 다리는 이 표의 다른 op 에 닿지 않는다.
 //! - 작업(하위 에이전트 · 셸 — Claude `system/task_*` · Codex 하위 스레드 · unified exec 명령)은 받기만 한다 — 진행 · 백그라운드 목록에 서버가 처음 본 시각만 얹고(`startedAt`), 띄우거나 프로세스가 끝나면 목록을 비운다.
 //!   **백그라운드 에이전트가 살아 있으면 도는 턴과 같이 본다**(떼어 둔 항목의 TTL) — 셸만 남은 것은 아니다(끝나지 않는 개발 서버가 항목을 영영 붙들지 않게).
 //! - **목표는 사람이 정한다** — 서버는 스스로 목표를 정하거나 · 이어 하거나 · 멈추거나 · 지우지 않는다(Aynx 밖에서 선 목표도 사람 단추만). [중지]만 `active`
@@ -50,11 +55,12 @@ use serde_json::{json, Value};
 
 use super::chat_proc::{self, Core, ProcExit, ProcId, Status};
 use super::ipc::WireError;
+use super::messenger_bridge::logic::{chat_card_brief, chat_gate, chat_gone_reason, slash_text, BgEntry, ChatCard, ChatNote, ChatView, Refusal as BridgeRefusal, BRIDGE_CLIENT};
 use super::side_chat::{DETACH_TTL, FOLDER_MISSING, STALE_CHAT};
 use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
 use crate::side_chat::event::{
-    model_ok, review_target, rewind_scope, slash_name_ok, task_id_ok, tier_ok, uuid_ok, word_ok, BgTask, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase,
+    model_ok, PermKind, review_target, rewind_scope, slash_name_ok, task_id_ok, tier_ok, uuid_ok, word_ok, BgTask, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase,
     SlashCommand, TaskView, TileAnswer, Tier, GOAL_BUDGETS, OBJECTIVE_CHARS,
 };
 use crate::side_chat::{store, Cli, Decision, Ev};
@@ -216,6 +222,8 @@ pub(super) struct State {
     /// 이 프로세스가 알린 작업(최근 [`TASKS_KEEP`] 개 · 끝난 것은 합계까지) · 지금 백그라운드 목록 — 띄우면 비운다. 끝나면 목록과 도는 작업을 비운다.
     tasks: Vec<TaskView>,
     background: Vec<BgTask>,
+    /// 막 끝난 턴의 마지막 모델 글 — `shape` 가 꼬리가 비기 전에 떼어 두고 `on_event` 가 다리에 넘긴다. 스냅숏 · 로그에 없다.
+    turn_text: Option<String>,
     core: Core,
 }
 
@@ -495,6 +503,10 @@ impl chat_proc::Host for ChatTile {
                 *files = s.files;
             }
         }
+        // 기록 전 — `TurnEnded` 를 기록하면 꼬리가 빈다
+        if let Ev::TurnEnded { .. } = ev {
+            st.turn_text = last_model_text(st.core.live_turn());
+        }
     }
 
     fn on_event(&self, st: &mut State, proc: ProcId, seq: u64, ev: &Ev) {
@@ -502,6 +514,8 @@ impl chat_proc::Host for ChatTile {
         if st.held.is_some() {
             release_held(self, st);
         }
+        // 목록을 갈아 끼우기 전 — 백그라운드 목록의 "앞" 이 재료다
+        let note = bridge_note(st, ev);
         match ev {
             Ev::Ready { conversation_id, model, .. } => {
                 if conversation_id.is_some() {
@@ -584,6 +598,10 @@ impl chat_proc::Host for ChatTile {
             _ => {}
         }
         emit(self, st, proc, seq, ev);
+        // 잠금 순서는 채팅 → 다리 한 방향 — 다리는 다리 잠금 · 비교 · 태스크 넘기기만 한다
+        if let Some(note) = note {
+            super::messenger_bridge::on_chat_event(&self.id, note);
+        }
     }
 
     /// **그 세대의 토큰을 먼저** 거둔다 — 끝 사건을 본 쪽에게 남은 것이 없게. 장부는 놓지 않는다([`unlink`]).
@@ -612,6 +630,80 @@ fn learn_first(first: &mut Option<(String, Option<String>)>, model: &str, effort
         Some((m, e @ None)) if m == model => *e = effort.map(str::to_string),
         Some(_) => {}
     }
+}
+
+/// 순수 — 턴 꼬리의 마지막 모델 글(이어진 조각은 같은 항목끼리 잇고 `Text` 는 갈음한다 · 도구 같은 다른 사건이 끼면 새 조각). 비었으면 `None`.
+fn last_model_text(evs: &[Ev]) -> Option<String> {
+    let mut pieces: Vec<(Option<&str>, String)> = Vec::new();
+    let mut open = false;
+    for ev in evs {
+        let (item, text, replace) = match ev {
+            Ev::TextDelta { item, text } => (item.as_deref(), text, false),
+            Ev::Text { item, text } => (item.as_deref(), text, true),
+            _ => {
+                open = false;
+                continue;
+            }
+        };
+        match pieces.last_mut() {
+            Some((i, acc)) if open && *i == item => {
+                if replace {
+                    acc.clear();
+                }
+                acc.push_str(text);
+            }
+            _ => pieces.push((item, text.clone())),
+        }
+        open = true;
+    }
+    pieces.into_iter().rev().map(|(_, t)| t).find(|t| !t.trim().is_empty())
+}
+
+fn bg_entries(st: &State, l: &[BgTask]) -> Vec<BgEntry> {
+    l.iter().map(|b| BgEntry { kind: b.kind, status: st.tasks.iter().find(|t| t.id == b.id).map(|t| t.status) }).collect()
+}
+
+/// 메신저 다리에 미는 재료 — 다리가 보는 사건만(글 조각마다 부르지 않는다). 백그라운드 목록을 갈아 끼우기 전에 부른다.
+fn bridge_note(st: &mut State, ev: &Ev) -> Option<ChatNote> {
+    let cli = cli_name(st.cli);
+    Some(match ev {
+        Ev::UserAccepted { client_id, .. } => ChatNote::Accepted { bridge: client_id.as_deref().is_some_and(|c| c.starts_with(BRIDGE_CLIENT)) },
+        Ev::TurnEnded { outcome, .. } => ChatNote::Ended {
+            outcome: *outcome,
+            bg_agents: st.background.iter().filter(|t| t.kind == "agent").count(),
+            text: st.turn_text.take(),
+            cli,
+            conversation: st.conversation.clone().or_else(|| st.conv_seen.clone()),
+        },
+        Ev::BackgroundTasks { tasks } => ChatNote::Background {
+            cli,
+            running: st.core.status() == Status::Running,
+            before: bg_entries(st, &st.background),
+            after: bg_entries(st, tasks),
+        },
+        Ev::Permission { .. } => ChatNote::Permission { card: bridge_card(ev, st.core.id().get()) },
+        Ev::PermissionResolved { request_id, decision, by } => ChatNote::Resolved { request_id: request_id.clone(), reason: chat_gone_reason(*decision, *by) },
+        Ev::Exited { .. } => ChatNote::Exited,
+        _ => return None,
+    })
+}
+
+/// 다리가 단추로 답할 수 있는 카드 — **도구 권한뿐**. 계획 승인 · 질문(Claude `AskUserQuestion` · `EnterPlanMode` · `ExitPlanMode` · Codex `request_user_input`)은
+/// 앱에서만 — 둘 다 `PermKind::Tool` 이라 종류만으로는 가르지 못해 도구 이름으로 가른다.
+fn bridge_answerable(kind: PermKind, tool: &str) -> bool {
+    match kind {
+        PermKind::Command | PermKind::FileChange | PermKind::McpTool => true,
+        PermKind::Tool => !crate::side_chat::claude::INTERACTIVE.contains(&tool) && tool != "request_user_input",
+    }
+}
+
+/// 카드 하나의 다리 몫 — 도구 권한 카드만 · 도구 이름은 사람 말로 · 제목 · 내용은 한 줄 요약으로만 나간다(계획 글 · 질문 글은 싣지 않는다).
+fn bridge_card(ev: &Ev, epoch: u64) -> Option<ChatCard> {
+    let Ev::Permission { request_id, kind, title, detail, tool_name, .. } = ev else { return None };
+    bridge_answerable(*kind, tool_name).then(|| {
+        let (tool, summary) = chat_card_brief(*kind, tool_name, title, detail);
+        ChatCard { request_id: request_id.clone(), epoch, tool, summary }
+    })
 }
 
 /// 되감기 답(미리 보기 · 끝 · 실패)의 장부 반영.
@@ -682,7 +774,7 @@ fn spawn(chat: &Arc<ChatTile>, st: &mut State) -> Result<(), WireError> {
     Ok(())
 }
 
-/// 프로세스가 없으면 띄우고 준비를 기다린다 — **`spawn(` 을 부르는 유일한 함수**. 부르는 곳은 `op_send` · `op_rewind`(미리 보기) · `op_review` ·
+/// 프로세스가 없으면 띄우고 준비를 기다린다 — **`spawn(` 을 부르는 유일한 함수**. 부르는 곳은 [`send_text`] · `op_rewind`(미리 보기) · `op_review` ·
 /// `op_goal`(정하기 · 이어 하기)뿐.
 fn start_ready<'a>(chat: &'a Arc<ChatTile>, mut st: MutexGuard<'a, State>) -> Result<MutexGuard<'a, State>, WireError> {
     if !st.core.has_proc() {
@@ -1107,6 +1199,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             first_learn: false,
                             tasks: Vec::new(),
                             background: Vec::new(),
+                            turn_text: None,
                             core: Core::new(),
                         }),
                         cv: Condvar::new(),
@@ -1163,7 +1256,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
     Err(fail(SESSION_GONE, "the chat tile changed while opening — try again"))
 }
 
-/// 사람이 보낸 글 — 이 함수가 `encode_user` 를 부르는 유일한 곳이다(프로세스가 없으면 [`start_ready`] 가 띄운다).
+/// 창의 보내기 — 몸 검사 · 첨부 판정 뒤 [`send_text`].
 fn op_send(b: SendBody) -> Result<Value, WireError> {
     if (b.text.trim().is_empty() && b.images.is_empty() && b.files.is_empty()) || b.text.len() > TEXT_MAX {
         return Err(fail("bad-text", "the message is empty or too long"));
@@ -1185,18 +1278,35 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
     let images = super::side_chat::chat_images(&b.images, cli == Cli::Claude).map_err(as_tile)?;
     let files = super::side_chat::files_checked(&b.files).map_err(as_tile)?;
     let st = lock(&chat.st);
-    check_epoch(&st, b.epoch)?;
-    let mut st = start_ready(&chat, st)?;
+    let epoch = send_text(&chat, st, b.epoch, &b.text, &images, &files, &b.skills, &b.client_id)?;
+    Ok(json!({ "epoch": epoch }))
+}
+
+/// **사람 글 하나를 그 CLI 에** — 이 함수가 `encode_user` 를 부르는 유일한 곳이다(프로세스가 없으면 [`start_ready`] 가 띄운다). 부르는 곳은 창의 보내기
+/// [`op_send`] 와 메신저 다리의 [`bridge_send`] 둘뿐 — 글 · 그림 · 파일은 부르는 쪽이 다시 본 것이다. 돌려주는 것은 그 글이 간 세대.
+#[allow(clippy::too_many_arguments)]
+fn send_text<'a>(
+    chat: &'a Arc<ChatTile>,
+    st: MutexGuard<'a, State>,
+    epoch: u64,
+    said: &str,
+    images: &[crate::side_chat::UserImage],
+    files: &[super::side_chat::AttachedFile],
+    skills: &[String],
+    client_id: &str,
+) -> Result<u64, WireError> {
+    check_epoch(&st, epoch)?;
+    let mut st = start_ready(chat, st)?;
     let epoch = st.core.id();
     let Some(a) = st.core.adapter() else {
         return Err(fail("exited", "the CLI exited before it was ready"));
     };
     // 꼬리는 서버가 다시 본 경로로만 짓는다 — 사용자 저장소(cwd)에는 쓰지 않는다
-    let text = super::side_chat::with_file_refs(&b.text, &files);
-    if !b.skills.is_empty() {
-        a.encode_tile_skills(&b.skills).map_err(|w| fail(w, "the skill was not found"))?;
+    let text = super::side_chat::with_file_refs(said, files);
+    if !skills.is_empty() {
+        a.encode_tile_skills(skills).map_err(|w| fail(w, "the skill was not found"))?;
     }
-    let step = a.encode_user(&text, &images, Some(&b.client_id)).map_err(|w| fail(w, "the message was not sent"))?;
+    let step = a.encode_user(&text, images, Some(client_id)).map_err(|w| fail(w, "the message was not sent"))?;
     let names = images
         .iter()
         .map(|im| im.path.as_str())
@@ -1206,9 +1316,78 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
     if st.sent.len() >= SENT_MAX {
         st.sent.pop_front();
     }
-    st.sent.push_back(Sent { client_id: b.client_id, text: b.text, files: names });
-    chat_proc::apply(&*chat, &mut st, step);
-    Ok(json!({ "epoch": epoch }))
+    st.sent.push_back(Sent { client_id: client_id.to_string(), text: said.to_string(), files: names });
+    chat_proc::apply(&**chat, &mut st, step);
+    Ok(epoch.get())
+}
+
+// ---------------------------------------------------------------------------
+// 메신저 다리의 창구 — 목록 읽기와 보내기 둘뿐(→ docs/invariants.md 전문 4)
+// ---------------------------------------------------------------------------
+
+fn bridge_view(chat: &ChatTile, st: &State) -> ChatView {
+    ChatView {
+        id: chat.id.clone(),
+        epoch: st.core.id().get(),
+        cli: cli_name(st.cli),
+        status: st.core.status(),
+        pending: st.core.pending().len(),
+        bg_agents: st.background.iter().filter(|t| t.kind == "agent").count(),
+        goal_active: st.goal.as_ref().is_some_and(|g| g.status == "active"),
+        rewinding: st.held.is_some() || st.rewinding.as_ref().is_some_and(|r| r.at.elapsed() <= REWIND_WAIT),
+        conversation: st.conversation.clone(),
+        cwd: st.cwd.clone(),
+    }
+}
+
+/// 다리가 고를 재료 — 표의 항목마다 판정 · 이름표 재료뿐(글 · 답 · 토큰 없음). 블로킹 · 잠금은 하나씩 잡고 놓는다.
+pub(crate) fn bridge_targets() -> Vec<ChatView> {
+    let chats: Vec<Arc<ChatTile>> = lock(&TABLE).chats.values().cloned().collect();
+    let mut v: Vec<ChatView> = chats.iter().map(|c| bridge_view(c, &lock(&c.st))).collect();
+    v.sort_by(|a, b| a.id.cmp(&b.id));
+    v
+}
+
+/// **다리의 넣기** — 짝지은 사람의 메신저 글을 창의 보내기와 같은 몸([`send_text`])으로만 보낸다. 채팅 잠금 안에서 문지기를 다시 본다 ·
+/// 첨부 · 스킬 없음 · `/` 글은 거절 · 다른 사람 op 에는 닿지 않는다. 블로킹 — 다리는 다리 잠금을 쥐지 않은 채 블로킹 풀에서 부른다.
+pub(crate) fn bridge_send(id: &str, epoch: u64, text: &str, enabled: bool) -> Result<(), BridgeRefusal> {
+    if slash_text(text) {
+        return Err(BridgeRefusal::Slash);
+    }
+    if text.trim().is_empty() || text.len() > TEXT_MAX {
+        return Err(BridgeRefusal::NotSent);
+    }
+    let chat = find(id).map_err(|_| BridgeRefusal::NoTile)?;
+    let st = lock(&chat.st);
+    chat_gate(enabled, &bridge_view(&chat, &st), false)?;
+    let hex = crate::token::generate_token().ok_or(BridgeRefusal::NotSent)?;
+    let client_id = format!("{BRIDGE_CLIENT}{}", &hex[..32]);
+    send_text(&chat, st, epoch, text, &[], &[], &[], &client_id).map(|_| ()).map_err(|_| BridgeRefusal::NotSent)
+}
+
+/// 지금 서 있는 카드 가운데 다리가 단추로 답할 수 있는 것(→ [`bridge_card`]). 블로킹 · 부르는 쪽은 잠금을 쥐지 않는다.
+pub(crate) fn bridge_cards(id: &str) -> Vec<ChatCard> {
+    let Ok(chat) = find(id) else { return Vec::new() };
+    let st = lock(&chat.st);
+    let epoch = st.core.id().get();
+    st.core.pending().into_iter().filter_map(|e| bridge_card(e, epoch)).collect()
+}
+
+/// **다리의 카드 답** — 짝지은 사람의 [허용] · [거절] 누름을 창의 결정과 같은 결정 몸([`decide_plain`] · 사유 없음)으로만 보낸다. 도구 권한 카드만 ·
+/// 계획 · 질문 · 세션 허용 · 질문 답은 없다. `Ok(false)` = 이미 풀린 요청(먼저 온 결정이 이겼다) · `Err` = 세대가 바뀜 · 표에 없음 · 다리가 답하지 못하는 카드.
+/// 블로킹 — 다리는 다리 잠금을 쥐지 않은 채 블로킹 풀에서 부른다.
+pub(crate) fn bridge_resolve(id: &str, epoch: u64, request_id: &str, allow: bool) -> Result<bool, ()> {
+    let chat = find(id).map_err(|_| ())?;
+    let mut st = lock(&chat.st);
+    check_epoch(&st, epoch).map_err(|_| ())?;
+    if !st.core.is_pending(request_id) {
+        return Ok(false);
+    }
+    if !st.core.pending().into_iter().any(|e| bridge_card(e, epoch).is_some_and(|c| c.request_id == request_id)) {
+        return Err(());
+    }
+    let decision = if allow { Decision::Allow } else { Decision::Deny };
+    decide_plain(&chat, &mut st, request_id, decision, None).map(|_| true).map_err(|_| ())
 }
 
 fn op_interrupt(b: EpochBody) -> Result<Value, WireError> {
@@ -1313,8 +1492,9 @@ enum Decided<'a> {
     Tile(TileAnswer<'a>),
 }
 
-/// **권한 요청의 답은 사람의 이 op 하나** — 이 함수가 `encode_decision` · `encode_tile_answer` 를 부르는 유일한 곳이다. 두 창이 같은 카드에 답하면 둘째는
-/// `[unknown-request]`. 늘 허용이 실을 제안은 어댑터가 고르고, 그것이 모드 제안이면 칩을 고른 것과 같이 `perm_mode` 에 남긴다(다시 띄워도).
+/// **권한 요청의 답은 사람의 결정뿐** — 창의 이 op(허용 · 거절은 결정 몸 [`decide_plain`] · 늘 허용 · 질문 답은 이 함수가 `encode_tile_answer` 를
+/// 부르는 유일한 곳)와 메신저 다리의 [`bridge_resolve`](허용 · 거절만). 두 곳이 같은 카드에 답하면 둘째는 `[unknown-request]`(대기는 채팅 잠금 안에서 빠진다).
+/// 늘 허용이 실을 제안은 어댑터가 고르고, 그것이 모드 제안이면 칩을 고른 것과 같이 `perm_mode` 에 남긴다(다시 띄워도).
 fn op_decide(b: DecideBody) -> Result<Value, WireError> {
     let decided = match b.decision.as_str() {
         "allow" => Decided::Plain(Decision::Allow),
@@ -1332,24 +1512,38 @@ fn op_decide(b: DecideBody) -> Result<Value, WireError> {
     if !st.core.is_pending(&b.request_id) {
         return Err(fail("unknown-request", "no such permission request is waiting"));
     }
-    let session_mode = match decided {
-        Decided::Tile(TileAnswer::AllowSession) => session_mode(&st, &b.request_id),
+    let answer = match decided {
+        Decided::Plain(decision) => {
+            decide_plain(&chat, &mut st, &b.request_id, decision, b.message.as_deref())?;
+            return Ok(json!(true));
+        }
+        Decided::Tile(answer) => answer,
+    };
+    let session_mode = match answer {
+        TileAnswer::AllowSession => session_mode(&st, &b.request_id),
         _ => None,
     };
     let Some(a) = st.core.adapter() else {
         return Err(fail("unknown-request", "no such permission request is waiting"));
     };
-    let step = match decided {
-        Decided::Plain(decision) => a.encode_decision(&b.request_id, decision, b.message.as_deref()),
-        Decided::Tile(answer) => a.encode_tile_answer(&b.request_id, answer),
-    }
-    .map_err(|w| fail(w, "the decision was not sent"))?;
+    let step = a.encode_tile_answer(&b.request_id, answer).map_err(|w| fail(w, "the decision was not sent"))?;
     // 어댑터가 받아들인 뒤에만 — 거절이면 그 요청은 대기에 남는다
     if let Some(m) = session_mode {
         st.perm_mode = Some(m);
     }
     chat_proc::apply(&*chat, &mut st, step);
     Ok(json!(true))
+}
+
+/// **허용 · 거절의 결정 몸** — 이 함수가 `encode_decision` 을 부르는 유일한 곳이다. 부르는 곳은 창의 결정 [`op_decide`] · 다리의 카드 답
+/// [`bridge_resolve`](사유 없음) 둘. 부르는 쪽이 채팅 잠금 안에서 세대 · 대기를 이미 봤다.
+fn decide_plain(chat: &ChatTile, st: &mut State, request_id: &str, decision: Decision, message: Option<&str>) -> Result<(), WireError> {
+    let Some(a) = st.core.adapter() else {
+        return Err(fail("unknown-request", "no such permission request is waiting"));
+    };
+    let step = a.encode_decision(request_id, decision, message).map_err(|w| fail(w, "the decision was not sent"))?;
+    chat_proc::apply(chat, st, step);
+    Ok(())
 }
 
 /// 늘 허용이 모드 제안(`acceptEdits`)이면 그 모드 — 서버 자신의 대기 기록에서 읽는다(프런트 글자가 아니다).
@@ -1939,6 +2133,23 @@ pub(crate) fn set_fake_for_test(f: Option<FakeCli>) {
 #[cfg(test)]
 pub(crate) fn set_enabled_for_test(on: Option<bool>) {
     *lock(&TEST_ENABLED) = on;
+}
+
+/// 다른 표의 통합 시험(메신저 다리)이 쓰는 채팅 타일 가짜 CLI(`tests::fake_tile_cli`) — 실험 설정도 켠다.
+#[cfg(test)]
+pub(crate) fn tile_fake_for_test(root: &Path, cli: &str, env: Vec<(String, String)>) {
+    let mut env = env;
+    env.push((tests::TILE_FAKE_ENV.into(), cli.into()));
+    set_fake_for_test(Some(FakeCli {
+        exe: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+        args: [tests::TILE_FAKE_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect(),
+        env,
+        root: root.to_path_buf(),
+        mcp_port: None,
+        conv_roots: Vec::new(),
+        servers: Vec::new(),
+    }));
+    set_enabled_for_test(Some(true));
 }
 
 #[cfg(test)]

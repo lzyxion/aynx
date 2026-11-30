@@ -136,12 +136,12 @@ CLI cwd 밖) · 새 채팅은 사람이 마지막에 고른 모드. 바꾸는 �
 `producer_slow_receiver_alone` · `producer_two_windows_one_decision`) ·
 앱은 토큰 · 볼트 값을 사건 · 스냅숏에 구조적으로 싣지 않는다.
 ⑤ **채팅 모양 AI 타일 프로세스는 GUI 요청(사람 창 — 주 창 · 보조 창 · 원격 웹 창 — Tauri 명령 → `chat_tile_open` 으로 세우고, 띄우는 것은 보내기 `chat_tile_send` 와
-사람이 누른 되감기 미리 보기 `chat_tile_rewind{dryRun}` · 검토 `chat_tile_review` · 목표 정하기 · 이어 하기 `chat_tile_goal{set|resume}`(같은 대화 · 사용자 글 없음))로만 선다.**
+사람이 누른 되감기 미리 보기 `chat_tile_rewind{dryRun}` · 검토 `chat_tile_review` · 목표 정하기 · 이어 하기 `chat_tile_goal{set|resume}`(같은 대화 · 사용자 글 없음), 그리고 메신저 다리의 넣기(짝지은 사람의 글 — 보내기와 같은 몸 `send_text` · 이어 갈 대화가 있는 쉬는 항목만 · 전문 4)로만 선다.**
 셸 없는 CLI 하나 · `spawn_in_job` · 공용 정화. **사용자 설정 · 지침 · 도구 · 사용자 MCP 그대로**(사이드 채팅의 제한 인자 없음 · 권한 모드 인자는 사람이 그 타일 칩에서 고른 값을 다시 띄울 때만 · Codex 는 채팅 타일 악수만 `experimentalApi` ·
 Claude 는 파일 체크포인트 환경 `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1` 하나를 더 싣는다 — 사본은 CLI 자신의 `~/.claude/file-history`) · cwd = 타일 폴더 ·
-stdin 에는 사람 글(+사람이 첨부한 그림 · 파일 — 서버가 앱 첨부 폴더 안의 실제 파일인지 · 하나 10 MB · 합쳐 8개로 다시 확인 ·
-파일은 **사본을 두지 않고** 그 첨부 폴더의 경로 줄(`Attached file: …` — 서버가 지은 고정 꼬리)만 붙인다 · 사용자 저장소에는 쓰지 않는다 · 판 39) · 사람 결정 ·
-사람 제어만 닿는다. 압축은 사람 op 하나(`chat_tile_compact` — 띄우지 않는다 · 턴 중에는 거절) · 맥락 사용량은 받기만 한다.
+stdin 에는 사람 글(창의 보내기 — +사람이 첨부한 그림 · 파일 — 서버가 앱 첨부 폴더 안의 실제 파일인지 · 하나 10 MB · 합쳐 8개로 다시 확인 ·
+파일은 **사본을 두지 않고** 그 첨부 폴더의 경로 줄(`Attached file: …` — 서버가 지은 고정 꼬리)만 붙인다 · 사용자 저장소에는 쓰지 않는다 · 판 39 · 또는 메신저 다리의 글 — 첨부 · 스킬 · `/` 명령 없음) · 사람 결정(창의 카드 · 다리의 허용 · 거절) ·
+사람 제어(창만)만 닿는다. 압축은 사람 op 하나(`chat_tile_compact` — 띄우지 않는다 · 턴 중에는 거절) · 맥락 사용량은 받기만 한다.
 되감기는 사람 op 하나(`chat_tile_rewind` — 미리 보기 뒤에만 실행 · 턴 중 · 권한 대기 중에는 거절 · 실행은 띄우지 않는다)이고 CLI 자신의 되감기만 쓴다.
 검토(Codex `review/start` — 같은 대화 안 · 사람이 대상을 고른다 · 앱은 git 을 부르지 않는다) · 목표(Codex `thread/goal/*` — `origin:"user"` 는 사람 op 에서만 ·
 한도는 고정 값 다섯 중 하나) · 속도 등급(턴 몸의 `serviceTierForTurn` — 사용자 config 에 쓰지 않는다 · 띄우지 않는다) ·
@@ -149,6 +149,7 @@ stdin 에는 사람 글(+사람이 첨부한 그림 · 파일 — 서버가 앱 
 상태 · 인증 낱말 · 도구 수만 받는다(값 · URL · 머리글 · 명령 · 오류 글은 싣지 않는다). 어댑터가 스스로 짓는 줄은 악수(Codex `model/list` · `collaborationMode/list` ·
 `skills/list`) · CLI 가 물은 것에 대한 고정 답 · 사람이 MCP 상태 보기를 열 때의 읽기(Claude `mcp_status` · Codex `mcpServerStatus/list` 와 그 다음 쪽) ·
 사람이 연 모델 메뉴의 설정 읽기(Claude `get_settings` — 실효 모델 · 강도 낱말만 · 답의 나머지는 남기지 않는다)뿐이고 대화를 바꾸지 않는다.
+다리의 창구는 `chat_tile::bridge_targets` · `bridge_send` · `bridge_resolve` · `bridge_cards` 넷이고, 사건은 `on_event` 가 `messenger_bridge::on_chat_event` 로 민다(잠금 순서 채팅 → 다리 한 방향).
 
 <a id="arch-orch-workers"></a>
 ### 작업자

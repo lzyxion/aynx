@@ -743,6 +743,15 @@ fn conversation_lines_in(
     conversation_block(event, title.as_deref(), &tail)
 }
 
+/// 채팅 모양 AI 타일(`ct-`)의 알림에는 대화 파일의 "묻는 도구" 줄을 싣지 않는다 — 하위 에이전트의 도구 호출은 본 대화 파일에 없어 꼬리의
+/// 도구가 묻는 도구가 아니다(부모의 `Agent` 등). 그 줄은 세션 서버가 서 있는 카드에서 붙인다(`messenger_bridge::permission_notice` — 웹훅에는 없다).
+fn convo_for_stream(stream: Option<&str>, mut convo: Vec<ConvoLine>) -> Vec<ConvoLine> {
+    if stream.is_some_and(|s| s.starts_with(crate::server::chat_tile::ID_PREFIX)) {
+        convo.retain(|l| !matches!(l, ConvoLine::PendingTool { .. }));
+    }
+    convo
+}
+
 /// 설정의 `include_conversation` 을 여기서 다시 본다(프런트가 가리킴을 보냈어도). 블로킹.
 fn conversation_lines(c: &ConversationRef) -> Vec<ConvoLine> {
     conversation_lines_in(crate::settings::messenger_include_conversation(), c, None)
@@ -997,6 +1006,7 @@ pub async fn messenger_send(
                 .unwrap_or_default(),
             None => Vec::new(),
         };
+        let convo = convo_for_stream(stream.as_deref(), convo);
         for (channel, url) in &targets {
             let text = channel.channel().render(&message, &convo);
             if let Err(e) = post(*channel, url, &text, message.alert).await {

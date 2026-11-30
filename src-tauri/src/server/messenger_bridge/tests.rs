@@ -517,6 +517,8 @@ fn bridge_has_no_approval_path() {
     let bad = [
         "Grade::Approve", "request_approve", "approve_operation", "ops_approve", "approve_in", "tile_permission_decide", "decide(",
         "delegation::", "orchestration::", "vault_ops", "hub::vault", "producer::",
+        // 채팅 타일 — op 이름(`chat_tile_decide` 등)과 stdin 줄 짓기를 모른다(창구는 `bridge_chat_tile_upper_bound`)
+        "chat_tile_", "encode_",
     ];
     let server_side = [
         include_str!("../messenger_bridge.rs"),
@@ -571,6 +573,342 @@ fn bridge_answers_cards_through_one_function() {
     assert!(emit.contains("real_watchers(") && emit.contains("w != BRIDGE_WINDOW") && !emit.contains(" watchers(&ev"));
     // 창 라벨이 될 수 없는 글자(Tauri 라벨은 영숫자 · `-` · `/` · `:` · `_`)
     assert!(crate::server::tile_permission::BRIDGE_WINDOW.chars().any(|c| !(c.is_ascii_alphanumeric() || "-/:_".contains(c))));
+    // 3단계 — 채팅 모양 카드의 결정은 따로 한 길: 다리의 `chat_tile::bridge_resolve(` 한 곳(바깥 `RealEnv`) · 그 칸을 부르는 곳은 카드 누름 하나
+    let mut chat_calls = Vec::new();
+    for (path, body) in sources() {
+        for (i, line) in body.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains("bridge_resolve(") && !code.contains("fn bridge_resolve(") {
+                chat_calls.push(format!("{path}:{}", i + 1));
+            }
+        }
+    }
+    assert_eq!(chat_calls.len(), 1, "{chat_calls:?}");
+    assert!(chat_calls[0].starts_with("server/messenger_bridge.rs"), "{chat_calls:?}");
+    assert!(bridge.contains("super::chat_tile::bridge_resolve(id, epoch, request_id, allow).ok()"));
+    assert_eq!(bridge.lines().filter(|l| l.split("//").next().unwrap_or("").contains(".chat_resolve(")).count(), 1);
+    assert!(press.contains("env.chat_resolve(&stream, epoch, &rid, allow)"), "카드 누름 안");
+    // 채팅 표 쪽 — 결정 몸 하나 · 허용 · 거절 둘뿐 · 사유 없음
+    let tile = include_str!("../chat_tile/mod.rs").replace("\r\n", "\n");
+    let f = &tile[tile.find("pub(crate) fn bridge_resolve(").unwrap()..];
+    let f = &f[..f.find("\n}\n").unwrap()];
+    assert_eq!(f.matches("decide_plain(").count(), 1);
+    assert!(f.contains("let decision = if allow { Decision::Allow } else { Decision::Deny };"));
+    assert!(f.contains("decide_plain(&chat, &mut st, request_id, decision, None)"), "사유 없음");
+    for bad in ["AllowSession", "Answers", "TileAnswer", ".answer", "encode_", "op_", "session_mode", "perm_mode", "message"] {
+        assert!(!f.contains(bad), "bridge_resolve: {bad}");
+    }
+}
+
+/// 다리가 채팅 모양 AI 타일에 닿는 창구는 **목록 읽기 `bridge_targets` · 넣기 `bridge_send` · 카드 읽기 `bridge_cards` · 카드 답 `bridge_resolve` 넷뿐**이다.
+/// 넣기 몸은 창의 보내기와 같은 `send_text` 하나(첨부 · 스킬 없이) · 카드 답은 창의 결정과 같은 `decide_plain` 하나(허용 · 거절 · 사유 없음 · 도구 권한
+/// 카드만). 그 몸들은 채팅 타일의 다른 사람 op(끊기 · 모델 · 강도 · 권한 모드 · 압축 · 되감기 · 검토 · 목표 · 속도 · MCP 상태 · 설정 읽기 · 작업 멈추기 ·
+/// 닫기 · 늘 허용 · 질문 답)와 stdin 줄 짓기에 닿지 않는다.
+#[test]
+fn bridge_chat_tile_upper_bound() {
+    let code_of = |s: &str| -> String {
+        let s = s.replace("\r\n", "\n");
+        let s = s.split("#[cfg(test)]\nmod tests {").next().unwrap().to_string();
+        s.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n")
+    };
+    let files = [
+        ("messenger_bridge.rs", include_str!("../messenger_bridge.rs")),
+        ("logic.rs", include_str!("logic.rs")),
+        ("tg.rs", include_str!("tg.rs")),
+        ("dc.rs", include_str!("dc.rs")),
+        ("sl.rs", include_str!("sl.rs")),
+        ("sock.rs", include_str!("sock.rs")),
+    ];
+    let mut words: Vec<String> = Vec::new();
+    for (name, src) in files {
+        let code = code_of(src);
+        for (at, _) in code.match_indices("chat_tile::") {
+            let w: String = code[at + "chat_tile::".len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            assert!(name == "messenger_bridge.rs", "{name}: chat_tile::{w} — 창구는 바깥(`RealEnv`) 하나에만");
+            words.push(w);
+        }
+    }
+    words.sort();
+    assert_eq!(words, ["bridge_cards", "bridge_resolve", "bridge_send", "bridge_targets"], "창구 넷 · 한 번씩");
+    // 창구는 `RealEnv` 의 두 칸 안 · 넣기 칸을 부르는 곳은 채팅 넣기 하나
+    let bridge = code_of(include_str!("../messenger_bridge.rs"));
+    let body = |sig: &str, end: &str| -> String {
+        let at = bridge.find(sig).unwrap_or_else(|| panic!("{sig}"));
+        let rest = &bridge[at..];
+        rest[..rest.find(end).unwrap()].to_string()
+    };
+    assert!(body("    fn chats(&self) -> Vec<ChatView> {", "\n    }\n").contains("super::chat_tile::bridge_targets()"));
+    assert!(body("    fn chat_send(&self, id: &str, epoch: u64, text: &str, enabled: bool) -> Result<(), Refusal> {", "\n    }\n").contains("super::chat_tile::bridge_send(id, epoch, text, enabled)"));
+    assert_eq!(bridge.matches(".chat_send(").count(), 1);
+    let inject = body("async fn inject_chat(", "\n}\n");
+    assert!(inject.contains(".chat_send(&key, epoch, &body, enabled)"));
+    assert!(inject.find("logic::slash_text(text)").unwrap() < inject.find(".chat_send(").unwrap());
+    // 채팅 표 쪽 — 다리 창구 넷의 몸
+    let tile = include_str!("../chat_tile/mod.rs").replace("\r\n", "\n");
+    let tile = tile[..tile.find("/// 모델을 부르지 않는 가짜 CLI.").unwrap()].to_string();
+    let fn_body = |sig: &str| -> String {
+        let at = tile.find(sig).unwrap_or_else(|| panic!("{sig}"));
+        let rest = &tile[at..];
+        rest[..rest.find("\n}").unwrap()].to_string()
+    };
+    let send = fn_body("pub(crate) fn bridge_send(");
+    let targets = fn_body("pub(crate) fn bridge_targets(");
+    let view = fn_body("fn bridge_view(");
+    let cards = fn_body("pub(crate) fn bridge_cards(");
+    let resolve = fn_body("pub(crate) fn bridge_resolve(");
+    // 카드 답 — 결정 몸 `decide_plain(` 하나 · 그 몸을 부르는 곳은 창의 결정 · 다리의 카드 답 둘
+    assert_eq!(resolve.matches("decide_plain(").count(), 1);
+    assert_eq!(tile.matches("decide_plain(").count() - tile.matches("fn decide_plain(").count(), 2, "op_decide · bridge_resolve");
+    assert!(fn_body("fn op_decide(").contains("decide_plain(&chat, &mut st, &b.request_id, decision, b.message.as_deref())?"));
+    let resolve_bad = [
+        "encode_", "op_", "start_ready", "spawn(", "chat_proc::", "interrupt", "goal", "rewind", "compact", "model", "effort", "perm_mode", "tier", "stop_task",
+        "close", "AllowSession", "Answers", "TileAnswer", "mcp", "settings", "kill(", "subscribe", "send_text",
+    ];
+    for w in resolve_bad {
+        assert!(!resolve.contains(w), "bridge_resolve: {w}");
+    }
+    for w in ["encode_", "op_", "start_ready", "spawn(", "chat_proc::", "decide", "send_text", "kill("] {
+        assert!(!cards.contains(w), "bridge_cards: {w}");
+    }
+    // 도구 권한 카드만 — 계획 · 질문 카드는 다리가 답하지 못한다
+    let answerable = fn_body("fn bridge_answerable(");
+    assert!(answerable.contains("PermKind::Command | PermKind::FileChange | PermKind::McpTool => true"));
+    assert!(answerable.contains("!crate::side_chat::claude::INTERACTIVE.contains(&tool) && tool != \"request_user_input\""));
+    assert!(resolve.contains("bridge_card(e, epoch).is_some_and(|c| c.request_id == request_id)"), "답할 수 있는 카드인지 다시 본다");
+    assert!(cards.contains("bridge_card(e, epoch)"));
+    assert_eq!(send.matches("send_text(").count(), 1);
+    assert!(send.contains("send_text(&chat, st, epoch, text, &[], &[], &[], &client_id)"), "첨부 · 스킬 없음");
+    let bad = [
+        "encode_", "op_", "start_ready", "spawn(", "chat_proc::", "interrupt", "goal", "rewind", "compact", "model", "effort", "perm_mode", "tier", "stop_task",
+        "close", "decide", "Decision", "AllowSession", "Answers", "mcp", "settings", "kill(", "subscribe",
+    ];
+    for (name, b) in [("bridge_send", &send), ("bridge_targets", &targets)] {
+        for w in bad {
+            assert!(!b.contains(w), "{name}: {w}");
+        }
+    }
+    // 판정 재료는 읽기만(목표 · 되감기 상태를 본다 — 부르지 않는다)
+    assert!(view.starts_with("fn bridge_view(chat: &ChatTile, st: &State) -> ChatView {"), "공유 빌림만");
+    for w in ["encode_", "op_", "start_ready", "spawn(", "chat_proc::", "kill("] {
+        assert!(!view.contains(w), "bridge_view: {w}");
+    }
+    // 보내기 몸을 부르는 곳은 창의 보내기 · 다리의 넣기 둘(정의는 `fn send_text<'a>(`)
+    assert_eq!(tile.matches("send_text(").count(), 2, "op_send · bridge_send");
+    assert!(fn_body("fn op_send(").contains("send_text(&chat, st, "));
+    // 다리 글의 표지 · 다리 표지 접두는 채팅 표와 같다
+    assert_eq!(CHAT_PREFIX, crate::server::chat_tile::ID_PREFIX);
+    assert!(send.contains("format!(\"{BRIDGE_CLIENT}{}\", &hex[..32])"));
+}
+
+/// 채팅 타일 카드 — 열쇠는 다리가 뽑은 표지(요청 id 가 아니다) · 같은 항목의 같은 요청은 한 통 · 다른 항목의 같은 요청 id 는 따로 · 표지는 누름 꼴에 맞는다 ·
+/// 요약은 제목 · 내용 한 줄 · 풀린 까닭 낱말.
+#[test]
+fn chat_card_table() {
+    let tok = || crate::token::generate_token().unwrap()[..32].to_string();
+    let mut c = Cards::default();
+    let (t1, t2) = (tok(), tok());
+    assert_ne!(t1, t2);
+    assert!(c.open_chat(&t1, "ct-a", 5, "req-1"));
+    assert!(!c.open_chat(&tok(), "ct-a", 5, "req-1"), "같은 카드에 한 통");
+    assert!(!c.open_chat(&t1, "ct-b", 5, "other"), "표지가 겹치면 열지 않는다");
+    assert!(c.open_chat(&t2, "ct-b", 9, "req-1"), "다른 타일의 같은 요청 id 는 따로");
+    assert_eq!(c.chat_token("ct-a", "req-1").as_deref(), Some(t1.as_str()));
+    assert_eq!(c.chat_token("ct-b", "req-1").as_deref(), Some(t2.as_str()));
+    assert_eq!(c.request_of(&t1).as_deref(), Some("req-1"));
+    assert_eq!(c.chat_tokens("ct-a"), vec![t1.clone()]);
+    // 터미널 카드는 요청 id 가 곧 열쇠 — 채팅 목록에 섞이지 않는다
+    let term = tok();
+    assert!(c.open(&term, "ct-a", 1));
+    assert_eq!(c.request_of(&term), None);
+    assert_eq!(c.chat_tokens("ct-a").len(), 1);
+    // 누름 꼴 그대로(`pa:` · `pd:` + 32 hex) · 단추 데이터 상한 안
+    for (allow, data) in [(true, card_press_data(true, &t1)), (false, card_press_data(false, &t1))] {
+        assert_eq!(parse_card_press(&data), Some((allow, t1.clone())));
+        assert!(data.len() <= tg::DATA_MAX && data.len() <= dc::DATA_MAX && data.len() <= sl::DATA_MAX);
+    }
+    assert_eq!(parse_card_press("pa:req-1"), None, "채팅 요청 id 는 단추가 되지 않는다");
+    // 보낸 뒤 풀림 → 바꿔 쓸 것 · 누르는 중이면 다리가 바꿔 쓴다
+    assert_eq!(c.sent(&t1, Some(77), "lbl"), None);
+    assert!(c.begin_press(&t1).is_some());
+    assert_eq!(c.gone(&t1, "allowed"), None, "누르는 중");
+    c.end_press(&t1);
+    c.sent(&t2, Some(78), "lbl");
+    assert_eq!(c.gone(&t2, "session-ended"), Some((78, "lbl".into(), "session-ended".into())));
+    // 요약 · 까닭
+    use crate::side_chat::event::PermKind;
+    let brief = |kind, tool: &str, title: &str, detail: &str| chat_card_brief(kind, tool, title, detail);
+    assert_eq!(brief(PermKind::Tool, "Bash", "npm test", "Run tests\nmore"), ("Bash".into(), "npm test · Run tests".into()));
+    assert_eq!(brief(PermKind::Tool, "Bash", "", "\n  only detail \u{7}").1, "only detail");
+    assert_eq!(brief(PermKind::Tool, "Bash", "same", "same").1, "same");
+    assert_eq!(brief(PermKind::Tool, "Bash", &"가".repeat(400), "").1.chars().count(), SUMMARY_MAX_CHARS);
+    // 실기(11-30) — 제목이 도구 이름과 같으면 한 번만 · Codex 항목 종류는 사람 말
+    assert_eq!(brief(PermKind::Tool, "WebFetch", "WebFetch", "https://example.net"), ("WebFetch".into(), "https://example.net".into()));
+    let (tool, summary) = brief(PermKind::Command, "commandExecution", "(Invoke-WebRequest x).StatusCode", "샌드박스에서 호스트 이름을 확인할 수 없어\nC:/w");
+    assert!(tool != "commandExecution" && !tool.is_empty(), "{tool}");
+    assert_eq!(summary, "(Invoke-WebRequest x).StatusCode · 샌드박스에서 호스트 이름을 확인할 수 없어");
+    assert_eq!(tool_line(&tool, &summary), tr!(ko: "묻는 도구: 명령 실행 · {summary}", en: "Tool: Run a command · {summary}"));
+    for (kind, raw) in [(PermKind::FileChange, "fileChange"), (PermKind::McpTool, "mcp__srv__get")] {
+        let (shown, s) = brief(kind, raw, "src/a.rs", "");
+        assert!(shown != raw && !shown.is_empty() && s == "src/a.rs", "{shown}");
+    }
+    assert_eq!(brief(PermKind::Tool, "Web\u{7}Fetch", "x", "").0, "WebFetch", "제어 글자");
+    use crate::side_chat::event::ResolvedBy;
+    use crate::side_chat::Decision;
+    assert_eq!(chat_gone_reason(Some(Decision::Allow), ResolvedBy::Human), "allowed");
+    assert_eq!(chat_gone_reason(Some(Decision::Deny), ResolvedBy::Human), "denied");
+    assert_eq!(chat_gone_reason(None, ResolvedBy::Cli), "cli");
+    assert_eq!(chat_gone_reason(None, ResolvedBy::Closed), "session-ended");
+    for r in ["allowed", "denied", "cli", "session-ended"] {
+        assert_ne!(gone_text(r), gone_text("?"), "{r}");
+    }
+}
+
+/// 채팅 타일 넣기 문지기 — 전부 참이어야 넣는다.
+#[test]
+fn chat_gate_table() {
+    let ok = || ChatView { id: "ct-a".into(), epoch: 3, status: crate::server::chat_proc::Status::Ready, conversation: Some("c1".into()), ..ChatView::default() };
+    assert_eq!(chat_gate(true, &ok(), false), Ok(()));
+    let stopped = ChatView { status: crate::server::chat_proc::Status::Stopped, ..ok() };
+    assert_eq!(chat_gate(true, &stopped, false), Ok(()), "쉬는 항목 · 이어 갈 대화 — 보내기 몸이 띄운다");
+    let with = |f: &dyn Fn(&mut ChatView)| {
+        let mut v = ok();
+        f(&mut v);
+        chat_gate(true, &v, false)
+    };
+    assert_eq!(chat_gate(false, &ok(), false), Err(Refusal::Off));
+    assert_eq!(chat_gate(true, &ok(), true), Err(Refusal::Running), "다리 턴이 도는 중(따라가는 중 포함)");
+    assert_eq!(with(&|v| v.pending = 1), Err(Refusal::Asking));
+    assert_eq!(with(&|v| v.conversation = None), Err(Refusal::NotReady), "새 대화의 첫 말은 PC 에서");
+    assert_eq!(with(&|v| { v.status = crate::server::chat_proc::Status::Stopped; v.conversation = None }), Err(Refusal::NotReady));
+    assert_eq!(with(&|v| v.status = crate::server::chat_proc::Status::Running), Err(Refusal::Running));
+    assert_eq!(with(&|v| v.status = crate::server::chat_proc::Status::Starting), Err(Refusal::Running));
+    assert_eq!(with(&|v| v.bg_agents = 1), Err(Refusal::Running));
+    assert_eq!(with(&|v| v.goal_active = true), Err(Refusal::Busy));
+    assert_eq!(with(&|v| v.rewinding = true), Err(Refusal::Busy));
+    // 순서 — 카드가 먼저(앱에서 답할 것) · 꺼짐이 맨 먼저
+    assert_eq!(with(&|v| { v.pending = 1; v.bg_agents = 2; v.conversation = None }), Err(Refusal::Asking));
+    for r in [Refusal::Busy, Refusal::Slash, Refusal::NotSent] {
+        assert!(!refusal_text(r).is_empty() && !refusal_short(r).is_empty());
+    }
+    assert!(listable(Refusal::Busy) && !listable(Refusal::Slash) && !listable(Refusal::NotSent));
+    // `/` 명령 — 글 머리만(앞 공백 무시)
+    for s in ["/compact", "  /goal x", "\n/review"] {
+        assert!(slash_text(s), "{s}");
+    }
+    for s in ["hi /there", "a/b", "", "\\/x"] {
+        assert!(!slash_text(s), "{s}");
+    }
+    assert_eq!(target("ct-123"), Target::Chat("ct-123"));
+    assert_eq!(target("local-s1"), Target::Pty("local-s1"));
+}
+
+/// 프런트 `chat-tile-status.ts` 의 `chatTileTurnNotifyKind` · `chatTileBgDoneNotifyKind` 와 **같은 표**(`chat-tile-status.test.ts`).
+#[test]
+fn chat_notify_tables_match_the_frontend() {
+    use crate::side_chat::event::Outcome;
+    use NotifyKind::{Failed, Stop};
+    // chatTileTurnNotifyKind(outcome, bgAgents)
+    for (outcome, bg, want) in [
+        (Outcome::Ok, 0, Some(Stop)),
+        (Outcome::Error, 0, Some(Failed)),
+        (Outcome::Interrupted, 0, None),
+        (Outcome::Ok, 1, None),
+        (Outcome::Error, 1, Some(Failed)),
+    ] {
+        assert_eq!(chat_turn_notify(outcome, bg), want, "{outcome:?} · {bg}");
+    }
+    // chatTileBgDoneNotifyKind({cli, status, before, after, tasks}) — 작업이 없으면 완료로 본다
+    let ag = |status: Option<&'static str>| BgEntry { kind: "agent", status };
+    let sh = BgEntry { kind: "shell", status: None };
+    for (cli, running, before, after, want) in [
+        ("codex", false, vec![ag(Some("completed")), sh], vec![sh], Some(Stop)),
+        ("codex", false, vec![ag(Some("failed")), sh], vec![sh], Some(Failed)),
+        ("codex", false, vec![ag(Some("stopped")), sh], vec![sh], None),
+        ("codex", false, vec![ag(None), sh], vec![sh], Some(Stop)),
+        ("codex", false, vec![ag(Some("completed")), sh], vec![ag(Some("completed"))], None),
+        ("codex", true, vec![ag(Some("completed")), sh], vec![sh], None),
+        ("codex", false, vec![sh], vec![], None),
+        ("claude", false, vec![ag(Some("completed")), sh], vec![sh], None),
+    ] {
+        assert_eq!(chat_bg_done(cli, running, &before, &after), want, "{cli} {running} {before:?} {after:?}");
+    }
+    // 끝(따라가기를 걷는 때)은 알림과 따로 — 사람이 멈춘 것뿐이어도 끝이다
+    assert!(chat_bg_over("codex", false, &[ag(Some("stopped"))], &[]));
+    assert!(!chat_bg_over("claude", false, &[ag(None)], &[]), "Claude 는 CLI 가 여는 알림 턴의 끝");
+}
+
+/// 한 채널의 다리 턴 표 — 답 · 따라가기 · 끝 · 끊김 · 사람이 연 턴 · 카드.
+#[test]
+fn chat_step_table() {
+    use crate::side_chat::event::Outcome;
+    let id = "ct-x";
+    let ended = |outcome: Outcome, bg: usize| ChatNote::Ended { outcome, bg_agents: bg, text: Some("t".into()), cli: "claude", conversation: None };
+    let bgn = |cli: &'static str, before: Vec<BgEntry>, after: Vec<BgEntry>| ChatNote::Background { cli, running: false, before, after };
+    let ag = BgEntry { kind: "agent", status: Some("completed") };
+    let fresh = || {
+        let mut t = Turns::default();
+        t.begin_from(id, 0, 7);
+        t
+    };
+    // 다리 턴이 아니면 아무것도 하지 않는다
+    let mut t = Turns::default();
+    assert_eq!(chat_step(&mut t, id, &ended(Outcome::Ok, 0), 1), None);
+    assert!(!t.owns(id, 1));
+    // 끝 → 답 · 그 뒤 걸러 내는 동안 owns
+    let mut t = fresh();
+    assert_eq!(chat_step(&mut t, id, &ChatNote::Accepted { bridge: true }, 1), None);
+    assert_eq!(chat_step(&mut t, id, &ended(Outcome::Ok, 0), 2), Some(ChatStep::Answer { kind: NotifyKind::Stop, more: false }));
+    assert!(!t.running(id) && t.owns(id, 3));
+    assert_eq!(chat_step(&mut t, id, &ChatNote::Permission { card: None }, 3), None, "카드는 턴 표가 아니라 카드 표가 맡는다");
+    // 실패 → 답(실패)
+    let mut t = fresh();
+    assert_eq!(chat_step(&mut t, id, &ended(Outcome::Error, 3), 2), Some(ChatStep::Answer { kind: NotifyKind::Failed, more: false }));
+    // 끊김 · 프로세스 끝 → 답 없음 · 걷는다
+    let mut t = fresh();
+    assert_eq!(chat_step(&mut t, id, &ended(Outcome::Interrupted, 0), 2), None);
+    assert!(!t.owns(id, 3));
+    let mut t = fresh();
+    assert_eq!(chat_step(&mut t, id, &ChatNote::Exited, 2), None);
+    assert!(!t.owns(id, 3));
+    // 카드 · 풀림은 턴을 바꾸지 않는다(카드 표 — `on_chat_event`)
+    let mut t = fresh();
+    assert_eq!(chat_step(&mut t, id, &ChatNote::Permission { card: None }, 1), None);
+    assert_eq!(chat_step(&mut t, id, &ChatNote::Resolved { request_id: "r1".into(), reason: "allowed" }, 2), None);
+    assert!(t.running(id));
+    // 따라가기(Claude) — 에이전트가 남은 끝 → 답 + "아직 돕니다" · 그동안 돌고 있음 · 사람이 멈춘 뒤 CLI 가 연 턴의 끝 → 답
+    let mut t = fresh();
+    assert_eq!(chat_step(&mut t, id, &ended(Outcome::Ok, 1), 2), Some(ChatStep::Answer { kind: NotifyKind::Stop, more: true }));
+    assert!(t.running(id) && t.following(id) && t.source(id) == Some(7));
+    assert_eq!(chat_step(&mut t, id, &ended(Outcome::Ok, 1), 3), None, "아직 남은 알림 턴");
+    assert_eq!(chat_step(&mut t, id, &bgn("claude", vec![ag], vec![]), 4), None, "Claude 는 목록이 아니라 알림 턴의 끝");
+    assert_eq!(chat_step(&mut t, id, &ended(Outcome::Ok, 0), 5), Some(ChatStep::Answer { kind: NotifyKind::Stop, more: false }));
+    assert!(!t.running(id) && t.owns(id, 6));
+    // 따라가기(Codex) — 마지막 에이전트가 빠지면 고정 한 줄 · 사람이 멈춘 것뿐이면 조용히 끝
+    let mut t = fresh();
+    chat_step(&mut t, id, &ended(Outcome::Ok, 1), 2);
+    assert_eq!(chat_step(&mut t, id, &bgn("codex", vec![ag], vec![ag]), 3), None);
+    assert_eq!(chat_step(&mut t, id, &bgn("codex", vec![ag], vec![]), 4), Some(ChatStep::BgDone(NotifyKind::Stop)));
+    assert!(!t.running(id));
+    let mut t = fresh();
+    chat_step(&mut t, id, &ended(Outcome::Ok, 1), 2);
+    let stopped = BgEntry { kind: "agent", status: Some("stopped") };
+    assert_eq!(chat_step(&mut t, id, &bgn("codex", vec![stopped], vec![]), 4), None);
+    assert!(!t.running(id) && t.owns(id, 5), "조용히 끝 — 프런트 알림은 계속 걸러 낸다");
+    // 따라가지 않는 다리 턴의 목록 변화는 보지 않는다
+    let mut t = fresh();
+    assert_eq!(chat_step(&mut t, id, &bgn("codex", vec![ag], vec![]), 2), None);
+    assert!(t.running(id));
+    // 따라가는 동안 사람이 창에서 연 턴 → 다리는 손을 뗀다 · 다리 글의 수락은 그대로
+    let mut t = fresh();
+    chat_step(&mut t, id, &ended(Outcome::Ok, 1), 2);
+    assert_eq!(chat_step(&mut t, id, &ChatNote::Accepted { bridge: true }, 3), None);
+    assert!(t.following(id));
+    assert_eq!(chat_step(&mut t, id, &ChatNote::Accepted { bridge: false }, 3), None);
+    assert!(!t.owns(id, 4));
+    // 따라가지 않는 다리 턴 중 사람 말풍선 — 그대로(CLI 가 차례로 받는다)
+    let mut t = fresh();
+    chat_step(&mut t, id, &ChatNote::Accepted { bridge: false }, 1);
+    assert!(t.running(id));
 }
 
 /// 낱말 경계로 찾는다(`SIDE_CHAT_FILES_PROTOCOL` 이 `CHAT_FILE` 로 잡히지 않게).
@@ -715,11 +1053,16 @@ struct FakeEnv {
     discord_on: std::sync::atomic::AtomicBool,
     /// `[messenger] slack_chat`(4단계)
     slack_on: std::sync::atomic::AtomicBool,
+    /// `[messenger] include_conversation = false`(대화 발췌 끔)
+    convo_off: std::sync::atomic::AtomicBool,
     tiles: Mutex<HashMap<String, (TileView, u32)>>,
     writes: Mutex<Vec<(u32, Vec<u8>)>>,
     /// 답 읽기의 각본 — 앞에서 하나씩(마지막 하나는 계속) · 비면 고정 답
     answers: Mutex<std::collections::VecDeque<(Option<String>, Option<u64>)>>,
     titles: Mutex<HashMap<String, String>>,
+    /// 채팅 타일 표의 다리 몫 · 보낸 글(id, 세대, 글)
+    chats: Mutex<Vec<ChatView>>,
+    chat_sends: Mutex<Vec<(String, u64, String)>>,
 }
 
 impl Env for FakeEnv {
@@ -728,6 +1071,7 @@ impl Env for FakeEnv {
             telegram_chat: Some(self.chat_on.load(Ordering::SeqCst)),
             discord_chat: Some(self.discord_on.load(Ordering::SeqCst)),
             slack_chat: Some(self.slack_on.load(Ordering::SeqCst)),
+            include_conversation: Some(!self.convo_off.load(Ordering::SeqCst)),
             ..Default::default()
         }
     }
@@ -759,6 +1103,29 @@ impl Env for FakeEnv {
     }
     fn title(&self, stream: &str) -> Option<String> {
         self.titles.lock().unwrap().get(stream).and_then(|t| clean_title(t))
+    }
+    fn chats(&self) -> Vec<ChatView> {
+        self.chats.lock().unwrap().clone()
+    }
+    /// 제품의 몸처럼 문지기를 다시 본다.
+    fn chat_send(&self, id: &str, epoch: u64, text: &str, enabled: bool) -> Result<(), Refusal> {
+        if slash_text(text) {
+            return Err(Refusal::Slash);
+        }
+        let chats = self.chats.lock().unwrap();
+        let v = chats.iter().find(|v| v.id == id).ok_or(Refusal::NoTile)?;
+        chat_gate(enabled, v, false)?;
+        if v.epoch != epoch {
+            return Err(Refusal::NotSent);
+        }
+        self.chat_sends.lock().unwrap().push((id.to_string(), epoch, text.to_string()));
+        Ok(())
+    }
+    fn chat_cards(&self, _id: &str) -> Vec<ChatCard> {
+        Vec::new()
+    }
+    fn chat_resolve(&self, _id: &str, _epoch: u64, _request_id: &str, _allow: bool) -> Option<bool> {
+        None
     }
 }
 
@@ -1272,4 +1639,261 @@ fn live_card_buttons_with_fake_telegram() {
     server.unblock();
     drop(rt);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// 통합 — 채팅 모양 AI 타일: 가짜 Telegram + 진짜 채팅 표(가짜 CLI)
+// ---------------------------------------------------------------------------
+
+/// 터미널 쪽은 가짜 표 · 채팅 쪽은 진짜 채팅 표의 다리 창구. 대화 제목은 읽지 않는다(사용자 기록 폴더를 열지 않게).
+#[cfg(windows)]
+struct ChatEnv(Arc<FakeEnv>);
+
+#[cfg(windows)]
+impl Env for ChatEnv {
+    fn prefs(&self) -> MessengerPrefs {
+        self.0.prefs()
+    }
+    fn streams(&self) -> Vec<String> {
+        self.0.streams()
+    }
+    fn tile(&self, stream: &str) -> TileView {
+        self.0.tile(stream)
+    }
+    fn local(&self, stream: &str) -> Option<(u32, u64)> {
+        self.0.local(stream)
+    }
+    fn write_pty(&self, id: u32, bytes: &[u8]) -> Result<(), ()> {
+        self.0.write_pty(id, bytes)
+    }
+    fn answer(&self, cli: &str, convo: Option<&str>) -> (Option<String>, Option<u64>) {
+        self.0.answer(cli, convo)
+    }
+    fn fallback_label(&self, stream: &str) -> String {
+        if stream.starts_with(CHAT_PREFIX) {
+            RealEnv.fallback_label(stream)
+        } else {
+            self.0.fallback_label(stream)
+        }
+    }
+    fn title(&self, stream: &str) -> Option<String> {
+        self.0.title(stream)
+    }
+    fn chats(&self) -> Vec<ChatView> {
+        crate::server::chat_tile::bridge_targets()
+    }
+    fn chat_send(&self, id: &str, epoch: u64, text: &str, enabled: bool) -> Result<(), Refusal> {
+        crate::server::chat_tile::bridge_send(id, epoch, text, enabled)
+    }
+    fn chat_cards(&self, id: &str) -> Vec<ChatCard> {
+        crate::server::chat_tile::bridge_cards(id)
+    }
+    fn chat_resolve(&self, id: &str, epoch: u64, request_id: &str, allow: bool) -> Option<bool> {
+        crate::server::chat_tile::bridge_resolve(id, epoch, request_id, allow).ok()
+    }
+}
+
+#[cfg(windows)]
+fn wait_long(what: &str, mut f: impl FnMut() -> bool) {
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    while std::time::Instant::now() < until {
+        if f() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("기다림 실패: {what}");
+}
+
+/// 새 대화는 목록에 서되 넣지 않는다(첫 말은 PC 에서) · `/` 글 거절 · 다리 글 → 그 턴의 마지막 모델 글이 답(대화 파일로 물러나지 않음) · 그 턴의
+/// 프런트 알림은 한 번만 · 백그라운드 에이전트가 남은 턴 = 답 + "아직 돕니다" · 따라가는 동안 선 도구 권한 카드 = 단추 통(표지는 다리가 뽑은 32 hex ·
+/// 메신저 글은 답이 아니다 · 남의 누름 무시 · [허용] = 결정 줄 한 번 · 둘째 누름 "이미") · 에이전트를 멈추면 CLI 가 연 턴의 끝이 따라가기의 답 ·
+/// 다리 턴이 아닌 턴의 권한 알림에 단추 → [거절] · 타일이 닫히면 남은 통은 "타일이 닫혔습니다" · 거절한 글은 CLI 에 닿지 않는다.
+#[cfg(windows)]
+#[test]
+fn live_chat_tile_bridge_with_fake_telegram() {
+    let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let _s = crate::server::tests::live::SESSION_STATE.blocking_lock();
+    let ct = |op: &str, body: Value| crate::server::chat_tile::handle(op, body, 0);
+    let pid = std::process::id();
+    let root = std::env::temp_dir().join(format!("aynx-bridge-chat-{pid}-{}", now_ms()));
+    let tile = root.join("tile");
+    std::fs::create_dir_all(&tile).unwrap();
+    let stdin_log = root.join("stdin.txt");
+    crate::server::chat_tile::tile_fake_for_test(&root, "claude", vec![(crate::server::tests_side_chat::STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned())]);
+    crate::server::chat_tile::close_all();
+    let chat = format!("ct-0000b1d6-1111-4222-8333-{pid:012x}");
+    let cwd = tile.to_string_lossy().replace('\\', "/");
+    ct("chat_tile_open", json!({ "chat": chat, "cli": "claude", "model": "", "mode": { "kind": "fresh", "cwd": cwd }, "window": "main" })).unwrap();
+    let label = RealEnv.fallback_label(&chat);
+    assert!(label.ends_with(" · tile"), "채팅 표의 CLI · 폴더: {label}");
+
+    let (fake, base, server) = start_fake();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let dir = root.join("secrets");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("telegram-bot"), TOKEN).unwrap();
+    std::fs::write(dir.join(CHAT_FILE), r#"{"userId":42,"chatId":42,"name":"Tester"}"#).unwrap();
+    let fenv = Arc::new(FakeEnv::default());
+    fenv.chat_on.store(true, Ordering::SeqCst);
+    let cfg = Config {
+        telegram: tg::Conf { api: Api::at(&base), poll_timeout_secs: 1 },
+        discord: dc::Conf::release(),
+        slack: sl::Conf::release(),
+        dir: Some(dir.clone()),
+        env: Arc::new(ChatEnv(fenv.clone())),
+        backoff: Duration::from_millis(50),
+        conflict_backoff: Duration::from_millis(50),
+        enter_delay: Duration::from_millis(5),
+        ask_grace: Duration::from_millis(100),
+        answer_poll: Duration::from_millis(20),
+        answer_deadline: Duration::from_millis(500),
+        answer_wait: Duration::from_millis(1000),
+    };
+    rt.block_on(async { start(cfg) });
+    let op = |name: &str, body: Value| rt.block_on(handle(name, body));
+    wait_for("롱폴 ok", || op("messenger_bot_status", Value::Null).unwrap()["link"] == "ok");
+    let now = (now_ms() / 1000) as i64;
+    let has = |s: &str| fake.texts().iter().any(|t| t.contains(s));
+    let either = |ko: &str, en: &str| fake.texts().iter().any(|t| t.contains(ko) || t.contains(en));
+
+    // ① 새 대화 — 상태 한 줄은 터미널 타일과 한 목록 · 넣지 않는다
+    fake.message(42, "hi", now, None);
+    wait_for("없음 답장", || has(&format!("· {label} — {}", refusal_short(Refusal::NotReady))));
+    assert!(!root.join(".run").exists(), "거절은 띄우지 않는다");
+
+    // 첫 말은 PC 에서(창의 보내기)
+    let e1 = ct("chat_tile_send", json!({ "chat": chat, "epoch": 0, "text": "hello", "clientId": "c1" })).unwrap()["epoch"].as_u64().unwrap();
+    let idle = || {
+        crate::server::chat_tile::bridge_targets()
+            .into_iter()
+            .any(|v| v.id == chat && v.conversation.is_some() && v.status == crate::server::chat_proc::Status::Ready && v.pending == 0)
+    };
+    wait_long("첫 턴 끝", idle);
+
+    // ② `/` 글 — 거절 한 통
+    fake.message(42, "/compact", now, None);
+    wait_for("/ 거절", || has(&refusal_text(Refusal::Slash)));
+
+    // ③ 다리 글 → `→ 이름표` · 답 = 그 턴의 마지막 모델 글
+    fake.message(42, "from phone", now, None);
+    wait_long("→ 답장", || has(&format!("→ {label}")));
+    let head = format!("<b>🟢 {label}</b>\n");
+    wait_long("답", || fake.texts().iter().any(|t| t.starts_with(&format!("{head}ok"))));
+    assert!(!has("DONE"), "사건 흐름의 글이 있으면 대화 파일로 물러나지 않는다");
+    let before = fake.texts().len();
+    rt.block_on(notify(Notice { text: "<b>턴 끝</b>".into(), stream: Some(chat.clone()), kind: Some("stop".into()), label: None, channel: None, has_tool: false })).unwrap();
+    assert_eq!(fake.texts().len(), before, "다리 턴의 프런트 알림은 한 번 더 가지 않는다");
+    wait_long("쉼", idle);
+
+    // ④ 백그라운드 에이전트가 남은 턴 — 답 + "아직 돕니다" · 따라가는 동안 선 도구 권한 카드 = 단추 통
+    fake.message(42, "bg", now, None);
+    wait_long("따라가기", || either("백그라운드 작업이 아직 돕니다", "Background work is still running"));
+    assert_eq!(fake.texts().iter().filter(|t| t.starts_with(&format!("{head}ok"))).count(), 2, "그 턴의 답");
+    wait_long("단추 통", || fake.button_message(&label).is_some());
+    let (text, allow, deny) = fake.button_message(&label).unwrap();
+    assert!(text.starts_with("🟡") && text.contains("Bash"), "{text}");
+    for d in [&allow, &deny] {
+        let (_, token) = parse_card_press(d).expect("누름 꼴");
+        assert!(!d.contains("p-bg") && token.len() == 32, "단추에는 다리가 뽑은 표지만: {d}");
+    }
+    rt.block_on(notify(Notice { text: "<b>권한</b>".into(), stream: Some(chat.clone()), kind: Some("permission".into()), label: None, channel: None, has_tool: false })).unwrap();
+    assert!(!has("<b>권한</b>"), "따라가는 동안도 프런트 알림은 걸러 낸다(카드는 다리가 이미 보냈다)");
+    // 카드가 선 동안 새 글은 넣지 않는다 · 메신저 글은 권한 답이 아니다
+    fake.message(42, "yes", now, None);
+    wait_for("대기 답장", || has(&format!("· {label} — {}", refusal_short(Refusal::Asking))));
+    let p_bg = || -> Vec<Value> {
+        std::fs::read_to_string(&stdin_log)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["type"] == "control_response" && v["response"]["request_id"] == "p-bg")
+            .collect()
+    };
+    assert!(p_bg().is_empty(), "글로는 답하지 않는다");
+    // 남의 계정 누름은 조용히 · [허용] → 결정 줄 한 번 · 같은 단추 또 누름은 "이미"
+    fake.press("x1", 99, &allow);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(fake.callback_answer("x1").is_none() && p_bg().is_empty());
+    fake.press("k1", 42, &allow);
+    wait_long("허용 답", || fake.callback_answer("k1").is_some_and(|t| t == logic::press_text(PressResult::Allowed)));
+    wait_for("통 바꿈", || fake.edits().iter().any(|t| t.contains(&label) && t.ends_with(&logic::press_text(PressResult::Allowed))));
+    wait_long("결정 줄", || p_bg().len() == 1);
+    assert_eq!(p_bg()[0]["response"]["response"]["behavior"], "allow");
+    fake.press("k1b", 42, &deny);
+    wait_for("이미", || fake.callback_answer("k1b").is_some_and(|t| t == logic::press_text(PressResult::Already)));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(p_bg().len(), 1, "결정 줄은 한 번");
+
+    // ⑤ 사람이 에이전트를 멈춘다 → CLI 가 연 턴의 끝이 따라가기의 답
+    assert_eq!(ct("chat_tile_stop_task", json!({ "chat": chat, "epoch": e1, "taskId": "a00000000000000a1" })).unwrap(), true);
+    wait_long("따라가기 끝", || fake.texts().iter().any(|t| t.starts_with(&format!("{head}stopped"))));
+    let before = fake.texts().len();
+    rt.block_on(notify(Notice { text: "<b>턴 끝 2</b>".into(), stream: Some(chat.clone()), kind: Some("stop".into()), label: None, channel: None, has_tool: false })).unwrap();
+    assert_eq!(fake.texts().len(), before, "끝난 뒤에도 그 턴의 알림은 걸러 낸다");
+    assert!(!state().chans.values().any(|c| c.turns.running(&chat) || c.tending.tends(&chat)), "턴이 끝나면 돌봄도 걷는다");
+
+    // ⑥ 다리 턴이 아닌 턴의 권한 — 프런트 알림(`kind: permission`)에 단추를 달고 그 항목을 돌본다 → [거절]
+    // (다리 턴의 알림 거르기 창 120초가 지난 것과 같게 — 그 턴의 기록을 걷는다)
+    state().chan(Channel::Telegram).turns.drop_stream(&chat);
+    ct("chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "bg", "clientId": "c3" })).unwrap();
+    wait_long("카드", || !crate::server::chat_tile::bridge_cards(&chat).is_empty());
+    let sends = fake.sent().iter().filter(|(m, _)| m == "sendMessage").count();
+    rt.block_on(notify(Notice { text: "<b>권한 물음</b>".into(), stream: Some(chat.clone()), kind: Some("permission".into()), label: None, channel: None, has_tool: false })).unwrap();
+    let (text, _, deny2) = fake.button_message("<b>권한 물음</b>").expect("알림에 단추");
+    assert!(text.contains("Bash"), "묻는 도구 줄: {text}");
+    assert_eq!(fake.sent().iter().filter(|(m, _)| m == "sendMessage").count(), sends + 1, "한 물음에 한 통");
+    assert!(state().chans.values().any(|c| c.tending.tends(&chat)), "단추를 단 항목을 돌본다");
+    assert_ne!(parse_card_press(&deny2).unwrap().1, parse_card_press(&deny).unwrap().1, "카드마다 새 표지");
+    fake.press("k2", 42, &deny2);
+    wait_long("거절 답", || fake.callback_answer("k2").is_some_and(|t| t == logic::press_text(PressResult::Denied)));
+    wait_long("둘째 결정 줄", || p_bg().len() == 2);
+    assert_eq!(p_bg()[1]["response"]["response"]["behavior"], "deny");
+    // 다리가 보낸 카드가 아니면(지난 표지) "이미"
+    fake.press("k3", 42, &card_press_data(true, &id32()));
+    wait_for("모르는 표지", || fake.callback_answer("k3").is_some_and(|t| t == logic::press_text(PressResult::Already)));
+
+    // 거절한 글은 CLI 에 닿지 않았다 · 다리 글은 보낸 그대로
+    let said: Vec<String> = std::fs::read_to_string(&stdin_log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["type"] == "user")
+        .map(|v| v["message"]["content"].as_str().unwrap_or("").to_string())
+        .collect();
+    assert_eq!(said, ["hello", "from phone", "bg", "bg"]);
+
+    // 타일이 닫히면 남은 카드 통은 "타일이 닫혔습니다"
+    assert!(crate::server::chat_tile::bridge_cards(&chat).is_empty(), "거절한 카드는 풀렸다");
+    ct("chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "bg", "clientId": "c4" })).unwrap();
+    wait_long("셋째 카드", || !crate::server::chat_tile::bridge_cards(&chat).is_empty());
+    // 다리가 꺼진 채널 — 단추 없음 · 도구 줄은 대화 발췌를 켠 사람에게만, 그때는 서 있는 카드의 것(대화 파일의 도구 줄이 아니다)
+    fenv.chat_on.store(false, Ordering::SeqCst);
+    let off_msg = |head: &str| fake.sent().into_iter().rfind(|(m, v)| m == "sendMessage" && v["text"].as_str().is_some_and(|t| t.starts_with(head))).map(|(_, v)| v);
+    rt.block_on(notify(Notice { text: "<b>꺼짐</b>".into(), stream: Some(chat.clone()), kind: Some("permission".into()), label: None, channel: None, has_tool: false })).unwrap();
+    let off = off_msg("<b>꺼짐</b>").expect("꺼짐 알림");
+    assert!(off.get("reply_markup").is_none(), "꺼져 있으면 단추 없음");
+    let card = crate::server::chat_tile::bridge_cards(&chat).remove(0);
+    let line = crate::telegram::escape_html(&logic::tool_line(&card.tool, &card.summary));
+    assert_eq!(off["text"].as_str().unwrap(), format!("<b>꺼짐</b>\n{line}"), "발췌 켬 — 카드의 도구 줄");
+    fenv.convo_off.store(true, Ordering::SeqCst);
+    rt.block_on(notify(Notice { text: "<b>발췌 끔</b>".into(), stream: Some(chat.clone()), kind: Some("permission".into()), label: None, channel: None, has_tool: false })).unwrap();
+    let quiet = off_msg("<b>발췌 끔</b>").expect("발췌 끔 알림");
+    assert_eq!(quiet["text"].as_str().unwrap(), "<b>발췌 끔</b>", "발췌 끔 — GUI 가 보낸 글 그대로(도구 줄 없음)");
+    assert!(quiet.get("reply_markup").is_none());
+    fenv.convo_off.store(false, Ordering::SeqCst);
+    fenv.chat_on.store(true, Ordering::SeqCst);
+    rt.block_on(notify(Notice { text: "<b>셋째</b>".into(), stream: Some(chat.clone()), kind: Some("permission".into()), label: None, channel: None, has_tool: false })).unwrap();
+    assert!(fake.button_message("<b>셋째</b>").is_some());
+    assert_eq!(ct("chat_tile_close", json!({ "chat": chat })).unwrap(), true);
+    wait_long("닫힘", || fake.edits().iter().any(|t| t.ends_with(&logic::gone_text("session-ended"))));
+    assert_eq!(p_bg().len(), 2, "닫힘은 결정이 아니다");
+
+    let st = op("messenger_bot_set_token", json!({ "token": null })).unwrap();
+    assert_eq!(st["configured"], false);
+    server.unblock();
+    drop(rt);
+    crate::server::chat_tile::set_fake_for_test(None);
+    crate::server::chat_tile::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
 }

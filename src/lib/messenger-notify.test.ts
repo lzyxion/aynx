@@ -182,6 +182,8 @@ describe("문구 — 평문 (서식은 Rust 가 입힌다)", () => {
     expect(agentEvent("permission", null, ko)).toBe("AI 에이전트 가 권한을 묻고 있습니다");
     expect(agentEvent("stop", "Codex", en)).toContain("Codex");
     expect(agentEvent("stop", "a*b", ko)).toBe("a*b 작업이 끝났습니다");
+    expect(agentEvent("failed", "Codex", ko)).toBe("Codex 답변이 실패했습니다");
+    expect(agentEvent("failed", "Codex", en)).toBe("Codex failed to answer");
   });
 
   it("긴 명령 — 기본은 명령 줄을 싣지 않는다", () => {

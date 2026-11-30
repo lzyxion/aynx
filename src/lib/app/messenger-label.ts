@@ -14,8 +14,13 @@ export function tileLabel(pane: PaneSpec): string {
   return (tab ? displayTabTitle(tab).trim() : "") || paneName(pane, t);
 }
 
+/** 채팅 잎은 셸이 없어 보고된 폴더가 없다 — 명세의 폴더("" = 홈)가 그 자리다 */
+function folderOf(pane: PaneSpec): string | null {
+  return pane.kind === "chat" ? pane.chat?.cwd?.trim() || null : localFolderOf(pane);
+}
+
 export function scopeOf(pane: PaneSpec): string | null {
-  const folder = localFolderOf(pane);
+  const folder = folderOf(pane);
   if (!folder) return null;
   const ready = (id: string) => {
     const w = worktreesOf(id);
@@ -33,5 +38,5 @@ export function messengerLabel(pane: PaneSpec): string {
 
 /** 탭 제목 · 타일 이름은 쓰지 않는다 — 한 탭에 타일이 늘면 탭 제목이 바뀌어 이름표가 타일을 가리키지 못한다 */
 export function bridgeLabel(pane: PaneSpec, agent: string | null): string {
-  return bridgeLabelText(agent, scopeOf(pane), localFolderOf(pane));
+  return bridgeLabelText(agent, scopeOf(pane), folderOf(pane));
 }

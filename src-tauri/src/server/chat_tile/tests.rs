@@ -58,8 +58,9 @@ fn sources_under(dir: &str) -> Vec<(String, String)> {
     files.into_iter().map(|f| (f.to_string_lossy().replace('\\', "/"), std::fs::read_to_string(&f).unwrap())).collect()
 }
 
-/// 띄우기는 공용 코어의 `chat_proc::start` 하나이고, 그것을 부르는 곳은 [`super::spawn`] 하나, 그것은 [`super::start_ready`] 에서만 · 그것은 op
-/// `chat_tile_send` · 되감기 **미리 보기** 갈래 · 검토 · 목표 **정하기 · 이어 하기** 갈래에서만 부른다(되감기 실행 · 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다).
+/// 띄우기는 공용 코어의 `chat_proc::start` 하나이고, 그것을 부르는 곳은 [`super::spawn`] 하나, 그것은 [`super::start_ready`] 에서만 · 그것은 보내기 몸
+/// [`super::send_text`](창의 `chat_tile_send` · 메신저 다리의 `bridge_send`) · 되감기 **미리 보기** 갈래 · 검토 · 목표 **정하기 · 이어 하기** 갈래에서만 부른다
+/// (되감기 실행 · 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기 · 다리의 목록 읽기는 띄우지 않는다).
 #[test]
 fn chat_tile_spawns_only_from_the_send_op() {
     let src = src();
@@ -68,9 +69,15 @@ fn chat_tile_spawns_only_from_the_send_op() {
     assert!(body_of(&src, "fn spawn(").contains("chat_proc::start(chat, st, proc, l)"));
     assert_eq!(src.matches("spawn(chat, &mut st)").count(), 1, "띄우기를 부르는 곳은 하나");
     assert!(body_of(&src, "fn start_ready<").contains("spawn(chat, &mut st)?"));
-    assert_eq!(src.matches("start_ready(&chat, st)?").count(), 4, "start_ready 를 부르는 곳은 넷");
-    assert!(body_of(&src, "fn op_send(").contains("let mut st = start_ready(&chat, st)?;"));
+    assert_eq!(code_of(&src).matches("start_ready(").count(), 4, "start_ready 를 부르는 곳은 넷");
+    assert_eq!(src.matches("start_ready(&chat, st)?").count(), 3, "검토 · 목표 · 되감기 미리 보기");
+    assert!(body_of(&src, "fn send_text<").contains("let mut st = start_ready(chat, st)?;"), "보내기 몸");
     assert!(body_of(&src, "fn op_review(").contains("let mut st = start_ready(&chat, st)?;"));
+    // 보내기 몸을 부르는 곳은 창의 보내기 · 다리의 넣기 둘
+    assert_eq!(src.matches("send_text(&chat, st, ").count(), 2);
+    assert!(body_of(&src, "fn op_send(").contains("send_text(&chat, st, b.epoch, &b.text, &images, &files, &b.skills, &b.client_id)?"));
+    assert!(body_of(&src, "pub(crate) fn bridge_send(").contains("send_text(&chat, st, epoch, text, &[], &[], &[], &client_id)"));
+    assert!(!body_of(&src, "fn op_send(").contains("start_ready("));
     let goal = body_of(&src, "fn op_goal(");
     assert_eq!(goal.matches("start_ready(").count(), 1);
     assert!(goal.contains("let starts = matches!(action, GoalAction::Set { .. } | GoalAction::Resume);"));
@@ -85,7 +92,7 @@ fn chat_tile_spawns_only_from_the_send_op() {
     assert!(branch[..branch.find("\n    }").unwrap()].contains("st = start_ready(&chat, st)?;"));
     assert!(rewind.find("if !b.dry_run {").unwrap() < rewind.find("start_ready(").unwrap());
     assert!(src.contains("\"chat_tile_send\" => op_send(body(b)?)"));
-    for f in ["fn op_open(", "fn op_subscribe(", "fn close(", "fn expire(", "fn op_compact(", "fn on_event(", "fn shape("] {
+    for f in ["fn op_open(", "fn op_subscribe(", "fn close(", "fn expire(", "fn op_compact(", "fn on_event(", "fn shape(", "pub(crate) fn bridge_targets(", "fn bridge_note("] {
         assert!(!body_of(&src, f).contains("spawn(") && !body_of(&src, f).contains("start_ready("), "{f}");
     }
     for (name, s) in [("mod.rs", &src), ("launch.rs", &launch)] {
@@ -107,21 +114,28 @@ fn chat_tile_spawns_only_from_the_send_op() {
 }
 
 /// stdin 에는 사람 글 · 사람 결정 · 사람 제어만 — 줄을 짓는 곳은 사람 op 일곱이고, 서버가 권한 요청에 대신 답하는 길은 없다.
-/// 세션 op `write`(PTY)를 부르지 않고 MCP · 오케스트레이션 · 메신저 다리는 이 표를 모른다.
+/// 세션 op `write`(PTY)를 부르지 않고 MCP · 오케스트레이션은 이 표를 모른다. 메신저 다리가 아는 것은 창구 넷(시험 `bridge_chat_tile_upper_bound`).
 #[test]
 fn chat_tile_stdin_only_human() {
     let src = src();
     let launch = launch_src();
     assert_eq!(src.matches(".encode_user(").count(), 1);
+    let body = body_of(&src, "fn send_text<");
+    assert!(body.contains(".encode_user(&text, images, Some(client_id))"));
+    // 글은 사람 글 + 서버가 다시 본 첨부 경로 꼬리 하나에서만 선다 · 그림은 서버가 다시 본 것만(창의 보내기 — 다리는 첨부가 없다)
+    assert_eq!(body.matches("let text = ").count(), 1);
+    assert!(body.contains("let text = super::side_chat::with_file_refs(said, files);"));
     let send = body_of(&src, "fn op_send(");
-    assert!(send.contains(".encode_user(&text, &images, Some(&b.client_id))"));
-    // 글은 사람 글 + 서버가 다시 본 첨부 경로 꼬리 하나에서만 선다 · 그림은 서버가 다시 본 것만
-    assert_eq!(send.matches("let text = ").count(), 1);
-    assert!(send.contains("let text = super::side_chat::with_file_refs(&b.text, &files);"));
     assert!(send.contains("let images = super::side_chat::chat_images(&b.images, cli == Cli::Claude).map_err(as_tile)?;"));
     assert!(send.contains("let files = super::side_chat::files_checked(&b.files).map_err(as_tile)?;"));
-    assert_eq!(src.matches(".encode_decision(").count(), 1, "결정은 사람 op 하나");
-    assert!(body_of(&src, "fn op_decide(").contains(".encode_decision(&b.request_id, decision, b.message.as_deref())"));
+    assert_eq!(src.matches(".encode_decision(").count(), 1, "결정 몸 하나");
+    let plain = body_of(&src, "fn decide_plain(");
+    assert!(plain.contains(".encode_decision(request_id, decision, message)"));
+    assert_eq!(plain.matches("chat_proc::apply(chat, st, step)").count(), 1);
+    // 결정 몸을 부르는 곳은 창의 결정 · 다리의 카드 답(사유 없음) 둘
+    assert_eq!(code_of(&src).matches("decide_plain(").count() - code_of(&src).matches("fn decide_plain(").count(), 2);
+    assert!(body_of(&src, "fn op_decide(").contains("decide_plain(&chat, &mut st, &b.request_id, decision, b.message.as_deref())?"));
+    assert!(body_of(&src, "pub(crate) fn bridge_resolve(").contains("decide_plain(&chat, &mut st, request_id, decision, None)"));
     assert!(body_of(&src, "fn op_decide(").contains(".encode_tile_answer(&b.request_id, answer)"));
     for (enc, f) in [
         (".encode_set_model(", "fn op_set_model("),
@@ -131,7 +145,7 @@ fn chat_tile_stdin_only_human() {
         (".encode_set_perm_mode(", "fn op_set_perm_mode("),
         (".encode_tile_answer(", "fn op_decide("),
         (".encode_compact(", "fn op_compact("),
-        (".encode_tile_skills(", "fn op_send("),
+        (".encode_tile_skills(", "fn send_text<"),
         (".encode_rewind(", "fn op_rewind("),
         (".encode_review(", "fn op_review("),
         (".encode_set_tier(", "fn op_set_tier("),
@@ -158,13 +172,14 @@ fn chat_tile_stdin_only_human() {
     assert_eq!(enc_goal.matches("\"origin\": \"user\"").count(), 4);
     assert!(!codex_code.contains("\"origin\":\"user\"") && !src.contains("origin"));
     // 스킬은 이름만 · 그다음 사람 글 — 스킬 항목은 그 글과 같은 줄에만 든다
-    assert!(send.contains("a.encode_tile_skills(&b.skills)"));
-    assert!(send.find(".encode_tile_skills(").unwrap() < send.find(".encode_user(").unwrap());
+    assert!(body.contains("a.encode_tile_skills(skills)"));
+    assert!(body.find(".encode_tile_skills(").unwrap() < body.find(".encode_user(").unwrap());
     assert!(body_of(&src, "fn op_compact(").contains(".encode_compact(instructions.as_deref())"));
     assert!(body_of(&src, "fn op_rewind(").contains(".encode_rewind(&b.anchor, scope, b.dry_run, last_seen.as_deref())"));
-    assert_eq!(src.matches("chat_proc::apply(").count(), 14, "사람의 op 열셋 + [중지] 의 목표 멈춤");
+    assert_eq!(src.matches("chat_proc::apply(").count(), 15, "사람의 op 열셋(보내기는 보내기 몸 · 결정은 늘 허용 · 질문 답만) + 허용 · 거절의 결정 몸 + [중지] 의 목표 멈춤");
+    assert_eq!(body.matches("chat_proc::apply(&**chat, &mut st, step)").count(), 1, "보내기 몸");
+    assert!(!send.contains("chat_proc::apply("), "창의 보내기는 보내기 몸을 거친다");
     for f in [
-        "fn op_send(",
         "fn op_interrupt(",
         "fn op_set_model(",
         "fn op_set_effort(",
@@ -182,8 +197,8 @@ fn chat_tile_stdin_only_human() {
     }
     assert_eq!(body_of(&src, "fn op_interrupt(").matches("chat_proc::apply(&*chat, &mut st, pause)").count(), 1);
     assert!(!body_of(&src, "fn op_set_tier(").contains("chat_proc::apply("), "속도는 stdin 없음");
-    for f in ["fn on_event(", "fn shape("] {
-        assert!(!body_of(&src, f).contains(".encode_"), "{f}: 사건을 받고 stdin 에 쓰지 않는다");
+    for f in ["fn on_event(", "fn shape(", "fn bridge_note(", "pub(crate) fn bridge_targets(", "fn bridge_view(", "pub(crate) fn bridge_cards(", "fn bridge_card("] {
+        assert!(!body_of(&src, f).contains(".encode_") && !body_of(&src, f).contains("chat_proc::apply("), "{f}: 사건을 받고 stdin 에 쓰지 않는다");
     }
     // 다시 띄울 때의 `--permission-mode` 값은 서버 표의 `perm_mode` 하나에서만
     assert_eq!(launch.matches("perm_mode: st.perm_mode.as_deref(),").count(), 2);
@@ -194,15 +209,26 @@ fn chat_tile_stdin_only_human() {
         }
     }
     assert!(!launch.contains(".encode_"));
-    for dir in ["src/mcp", "src/orchestration", "src/server/messenger_bridge"] {
+    for dir in ["src/mcp", "src/orchestration"] {
         for (name, s) in sources_under(dir).into_iter().filter(|(n, _)| !n.contains("tests")) {
             let code = code_of(s.split("mod tests {").next().unwrap_or(""));
             assert!(!code.contains("chat_tile::") && !code.contains("\"chat_tile_"), "{name} 가 채팅 타일 표 · op 를 안다");
         }
     }
-    for f in ["src/mcp.rs", "src/orchestration.rs", "src/server/messenger_bridge.rs", "src/server/orchestration_proxy.rs"] {
+    for f in ["src/mcp.rs", "src/orchestration.rs", "src/server/orchestration_proxy.rs"] {
         let code = code_of(&std::fs::read_to_string(f).unwrap());
         assert!(!code.contains("chat_tile::") && !code.contains("\"chat_tile_"), "{f}");
+    }
+    // 메신저 다리 — op 이름은 모르고, 표의 창구는 허용 목록(`bridge_chat_tile_upper_bound`)뿐
+    let mut bridge = sources_under("src/server/messenger_bridge");
+    bridge.push(("src/server/messenger_bridge.rs".into(), std::fs::read_to_string("src/server/messenger_bridge.rs").unwrap()));
+    for (name, s) in bridge.into_iter().filter(|(n, _)| !n.contains("tests")) {
+        let code = code_of(s.split("mod tests {").next().unwrap_or(""));
+        assert!(!code.contains("\"chat_tile_"), "{name} 가 채팅 타일 op 를 안다");
+        for (at, _) in code.match_indices("chat_tile::") {
+            let word: String = code[at + "chat_tile::".len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            assert!(["bridge_targets", "bridge_send", "bridge_cards", "bridge_resolve"].contains(&word.as_str()), "{name}: chat_tile::{word}");
+        }
     }
     use super::super::ipc::{frame, Grade};
     assert_eq!(frame::required_grade("chat_tile_decide"), Some(Grade::Write), "승인 등급 프레임이 아니다");
@@ -669,9 +695,10 @@ fn chat_tile_send_checks_attachments_before_the_table() {
 fn chat_tile_attachments_never_write_the_cwd() {
     let src = src();
     let send = body_of(&src, "fn op_send(");
-    for want in ["side_chat::files_checked(", "side_chat::chat_images(", "with_file_refs("] {
+    for want in ["side_chat::files_checked(", "side_chat::chat_images("] {
         assert!(send.contains(want), "{want}");
     }
+    assert!(body_of(&src, "fn send_text<").contains("with_file_refs("));
     let code = code_of(&src);
     for bad in ["files_in(", "chat_files(", "create_dir", "fs::write", "fs::copy", "OpenOptions"] {
         assert!(!send.contains(bad), "op_send: {bad}");
@@ -679,14 +706,65 @@ fn chat_tile_attachments_never_write_the_cwd() {
     }
 }
 
-/// 채팅 타일은 메신저 다리의 대상이 아니다 — 다리가 읽는 `agent_state` 표(신호 · 띄우며 적은 연결)에 `ct-` 를 싣지 않는다. 장부 행에만 있다.
+/// 다리 턴의 답 = 턴 꼬리의 마지막 모델 글 — 같은 항목의 조각은 잇고 `Text` 는 갈음 · 도구가 끼면 새 조각 · 빈 글은 건너뛴다.
 #[test]
-fn chat_tile_is_not_a_bridge_target() {
+fn chat_tile_last_model_text() {
+    use crate::side_chat::Ev;
+    let d = |item: Option<&str>, t: &str| Ev::TextDelta { item: item.map(str::to_string), text: t.into() };
+    let full = |item: Option<&str>, t: &str| Ev::Text { item: item.map(str::to_string), text: t.into() };
+    let tool = Ev::ToolStarted { item: "t1".into(), name: "Bash".into(), summary: "ls".into(), input: None };
+    assert_eq!(super::last_model_text(&[]), None);
+    assert_eq!(super::last_model_text(&[d(None, "a"), d(None, "b")]).as_deref(), Some("ab"));
+    assert_eq!(super::last_model_text(&[d(Some("m1"), "draft"), full(Some("m1"), "final")]).as_deref(), Some("final"));
+    assert_eq!(super::last_model_text(&[d(None, "before"), tool.clone(), d(None, "after")]).as_deref(), Some("after"), "도구 뒤의 글");
+    assert_eq!(super::last_model_text(&[d(None, "answer"), tool.clone(), d(None, "  ")]).as_deref(), Some("answer"), "빈 끝 조각은 건너뛴다");
+    assert_eq!(super::last_model_text(&[d(Some("a"), "one"), d(Some("b"), "two")]).as_deref(), Some("two"));
+    assert_eq!(super::last_model_text(&[tool]), None);
+}
+
+/// 채팅 타일은 메신저 다리의 **둘째 대상**이다 — 에이전트 상태 표(신호 · 띄우며 적은 연결)에 `ct-` 를 싣지 않고 장부 행에만 있다. 이 표가 다리를
+/// 아는 곳은 순수 층에서 가져온 판정 재료(한 줄)와 `on_event` 안의 사건 밀기 하나뿐이고 · 터미널 카드 표 · 다리의 잠금 쪽 함수는 모른다.
+#[test]
+fn chat_tile_bridge_surface() {
     for (name, s) in sources_under("src/server/chat_tile").into_iter().filter(|(n, _)| !n.ends_with("tests.rs")) {
         let code = code_of(&s);
-        for bad in ["agent_state::record", "agent_state::note_launch", "messenger_bridge", "tile_permission"] {
+        for bad in ["agent_state::record", "agent_state::note_launch", "tile_permission"] {
             assert!(!code.contains(bad), "{name}: {bad}");
         }
+        if !name.ends_with("mod.rs") {
+            assert!(!code.contains("messenger_bridge"), "{name}");
+        }
+    }
+    let src = src();
+    let code = code_of(&src);
+    assert_eq!(code.matches("messenger_bridge").count(), 2, "가져오기 한 줄 · 사건 밀기 하나");
+    assert!(code.contains(
+        "use super::messenger_bridge::logic::{chat_card_brief, chat_gate, chat_gone_reason, slash_text, BgEntry, ChatCard, ChatNote, ChatView, Refusal as BridgeRefusal, BRIDGE_CLIENT};"
+    ));
+    let on_event = body_of(&src, "fn on_event(");
+    assert_eq!(on_event.matches("super::messenger_bridge::on_chat_event(&self.id, note)").count(), 1);
+    assert!(on_event.find("emit(self, st, proc, seq, ev);").unwrap() < on_event.find("on_chat_event(").unwrap(), "창 사건 뒤");
+    // 문지기는 보내기 몸 앞 — 채팅 잠금 안에서 다시
+    let send = body_of(&src, "pub(crate) fn bridge_send(");
+    let (lock_at, gate_at, send_at) = (send.find("let st = lock(&chat.st);").unwrap(), send.find("chat_gate(").unwrap(), send.find("send_text(").unwrap());
+    assert!(send.find("slash_text(text)").unwrap() < lock_at && lock_at < gate_at && gate_at < send_at);
+    assert_eq!(code.matches("chat_gate(").count(), 1);
+    // 사건 재료에 도구 출력 · 권한 입력 · 사람 글은 없다 — 턴의 마지막 모델 글은 `shape` 가 꼬리에서 뗀 것뿐
+    let note = body_of(&src, "fn bridge_note(");
+    for bad in ["input", "detail", "title", "Said", "output", "message"] {
+        assert!(!note.contains(bad), "bridge_note: {bad}");
+    }
+    // 카드의 제목 · 내용은 다리가 답할 수 있는 카드의 한 줄 요약으로만(계획 글 · 질문 글은 싣지 않는다)
+    let card = body_of(&src, "fn bridge_card(");
+    assert!(card.contains("bridge_answerable(*kind, tool_name).then(||") && card.contains("chat_card_brief(*kind, tool_name, title, detail)"));
+    assert_eq!(card.replace("title, detail", "").matches("title").count() + card.replace("title, detail", "").matches("detail").count(), 0, "{card}");
+    for bad in ["input", "session_allow", "Said"] {
+        assert!(!card.contains(bad), "bridge_card: {bad}");
+    }
+    assert!(note.contains("ChatNote::Permission { card: bridge_card(ev, st.core.id().get()) }"));
+    assert!(body_of(&src, "fn shape(").contains("st.turn_text = last_model_text(st.core.live_turn());"));
+    for f in ["fn snapshot(", "fn list(", "fn emit(", "fn ev_wire("] {
+        assert!(!body_of(&src, f).contains("turn_text"), "{f}");
     }
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let root = scratch("bridge");
@@ -1918,6 +1996,109 @@ mod live {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// 메신저 다리의 넣기(`bridge_send`) — 새 대화 · 꺼짐 · `/` · 옛 세대 · 백그라운드 에이전트 · 대기 카드는 거절하고 띄우지 않는다 · 받은 글은
+    /// 창의 보내기와 같은 사람 말풍선(`userAccepted` — 다리 표지 `mb-` · 글 그대로 · 첨부 없음) · stdin 의 사람 글은 보낸 그대로.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn chat_tile_bridge_send_with_fake_cli() {
+        use crate::server::messenger_bridge::logic::Refusal;
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("bridge-send");
+        let tile = root.join("tile");
+        std::fs::create_dir_all(&tile).unwrap();
+        let stdin_log = root.join("stdin.txt");
+        fake_tile(&root, "claude", vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned())]);
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        super::super::close_all();
+        let chat = new_id(730);
+        a.ok(Grade::Write, "chat_tile_open", open_body(&chat, &tile, json!("main"))).await;
+        a.ok(Grade::Write, "chat_tile_subscribe", json!({ "chat": chat, "window": "main" })).await;
+        let send = |epoch: u64, text: &str, on: bool| {
+            let (c, t) = (chat.clone(), text.to_string());
+            tokio::task::spawn_blocking(move || super::super::bridge_send(&c, epoch, &t, on))
+        };
+        // 새 대화의 첫 말은 PC 에서 — 띄우지 않는다
+        assert_eq!(send(0, "hi", true).await.unwrap(), Err(Refusal::NotReady));
+        assert!(!root.join(".run").exists(), "거절은 띄우지 않는다");
+        let e1 = a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": 0, "text": "hello", "clientId": "c1" })).await["epoch"].as_u64().unwrap();
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        let view = super::super::bridge_targets().into_iter().find(|v| v.id == chat).unwrap();
+        assert_eq!((view.epoch, view.status, view.pending, view.conversation.is_some()), (e1, super::super::Status::Ready, 0, true));
+        assert_eq!(send(e1, "/compact", true).await.unwrap(), Err(Refusal::Slash));
+        assert_eq!(send(e1, "  /goal x", true).await.unwrap(), Err(Refusal::Slash));
+        assert_eq!(send(e1, "from phone", false).await.unwrap(), Err(Refusal::Off));
+        assert_eq!(send(e1 + 99, "from phone", true).await.unwrap(), Err(Refusal::NotSent), "옛 세대");
+        assert_eq!(super::super::bridge_send("ct-00000000-1111-4222-8333-000000000999", e1, "x", true), Err(Refusal::NoTile));
+
+        // 받은 글 = 창의 보내기와 같은 사람 말풍선
+        assert_eq!(send(e1, "from phone", true).await.unwrap(), Ok(()));
+        let evs = a.until(&chat, |e| t(e) == "turnEnded").await;
+        let acc = evs.iter().find(|e| t(&e["ev"]) == "userAccepted").expect("말풍선");
+        assert!(acc["ev"]["clientId"].as_str().unwrap().starts_with("mb-"), "{acc}");
+        assert_eq!(acc["ev"]["text"], "from phone");
+        assert!(acc["ev"].get("files").is_none(), "첨부 없음");
+        assert_eq!(evs.last().unwrap()["epoch"], e1, "같은 세대");
+
+        // 백그라운드 에이전트 · 턴 밖 권한 카드가 남은 항목은 거절
+        a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "bg", "clientId": "c2" })).await;
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        // 턴 밖 카드가 곧 뒤따른다 — 카드가 먼저 서 있으면 그 까닭
+        let r = send(e1, "more", true).await.unwrap();
+        assert!(matches!(r, Err(Refusal::Running | Refusal::Asking)), "에이전트가 산 동안: {r:?}");
+        let perm = a.until(&chat, |e| t(e) == "permission").await;
+        let req = perm.last().unwrap()["ev"]["requestId"].as_str().unwrap().to_string();
+        assert_eq!(send(e1, "more", true).await.unwrap(), Err(Refusal::Asking), "카드가 먼저");
+
+        // 다리의 카드 답 — 도구 권한 카드에 [허용] → 사람 결정(`by: human`) · 둘째 누름은 "이미" · 옛 세대는 거절
+        let resolve = |epoch: u64, rid: &str, allow: bool| {
+            let (c, r) = (chat.clone(), rid.to_string());
+            tokio::task::spawn_blocking(move || super::super::bridge_resolve(&c, epoch, &r, allow))
+        };
+        let cards = super::super::bridge_cards(&chat);
+        assert_eq!(cards.iter().map(|c| c.request_id.as_str()).collect::<Vec<_>>(), [req.as_str()]);
+        assert_eq!((cards[0].tool.as_str(), cards[0].epoch), ("Bash", e1));
+        assert_eq!(resolve(e1 + 99, &req, true).await.unwrap(), Err(()), "옛 세대");
+        assert_eq!(resolve(e1, &req, true).await.unwrap(), Ok(true));
+        assert_eq!(resolve(e1, &req, false).await.unwrap(), Ok(false), "먼저 온 결정이 이긴다");
+        assert!(a.err(Grade::Write, "chat_tile_decide", json!({ "chat": chat, "epoch": e1, "requestId": req, "decision": "deny" })).await.contains("[unknown-request]"), "창의 늦은 결정");
+        let evs = a.until(&chat, |e| t(e) == "permissionResolved").await;
+        let done = &evs.last().unwrap()["ev"];
+        assert_eq!((done["decision"].as_str(), done["by"].as_str()), (Some("allow"), Some("human")));
+        // CLI 가 받아 이어 간다(하위 에이전트의 진행)
+        a.until(&chat, |e| t(e) == "task" && e["task"]["activity"].is_string()).await;
+        let answers: Vec<Value> = stdin_lines(&stdin_log).into_iter().filter(|v| v["type"] == "control_response").collect();
+        let allow = answers.iter().find(|v| v["response"]["request_id"] == "p-bg").expect("결정 줄");
+        assert_eq!(allow["response"]["response"]["behavior"], "allow");
+        assert_eq!(answers.iter().filter(|v| v["response"]["request_id"] == "p-bg").count(), 1, "결정 줄은 한 번");
+        assert!(allow["response"]["response"].get("updatedPermissions").is_none(), "세션 허용 없음: {allow}");
+
+        // [거절] — 같은 꼴(사람이 창에서 같은 턴을 다시 연다)
+        a.ok(Grade::Write, "chat_tile_stop_task", json!({ "chat": chat, "epoch": e1, "taskId": "a00000000000000a1" })).await;
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "bg", "clientId": "c3" })).await;
+        let perm = a.until(&chat, |e| t(e) == "permission").await;
+        let req2 = perm.last().unwrap()["ev"]["requestId"].as_str().unwrap().to_string();
+        assert_eq!(resolve(e1, &req2, false).await.unwrap(), Ok(true));
+        let evs = a.until(&chat, |e| t(e) == "permissionResolved").await;
+        let done = &evs.last().unwrap()["ev"];
+        assert_eq!((done["decision"].as_str(), done["by"].as_str()), (Some("deny"), Some("human")));
+        let said: Vec<String> = stdin_lines(&stdin_log)
+            .into_iter()
+            .filter(|v| v["type"] == "user")
+            .map(|v| v["message"]["content"].as_str().unwrap_or("").to_string())
+            .collect();
+        assert_eq!(said, ["hello", "from phone", "bg", "bg"], "거절한 글은 CLI 에 닿지 않는다");
+
+        assert_eq!(a.ok(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await, true);
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        super::super::set_fake_for_test(None);
+        super::super::set_enabled_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Codex 작업 — 하위 스레드 줄은 본 대화 · 맥락 칩에 섞이지 않음 · 백그라운드 목록(에이전트 · 터미널) 스냅숏 · 턴 밖 하위 승인에 답하기 · 에이전트가 살아 있는
     /// 떼어 둔 항목은 TTL 에 닫지 않음 · [중지] 에이전트 = 하위 `turn/interrupt` + 그 스레드 터미널 `terminate` · 셸 = `terminate` · 목록 밖 id 거절 ·
     /// 프로세스가 끝나면 목록을 비움 · 하위 메시지 글 · 출력 델타는 사건 · 스냅숏 · 로그에 없다.
@@ -2096,6 +2277,61 @@ fn chat_tile_set_perm_mode_rules() {
     for id in [&a, &b, &c, &new_id(203)] {
         handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
     }
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 다리의 카드 몫 — 도구 권한 카드만(계획 · 질문 카드는 `bridge_cards` 에 없고 `bridge_resolve` 가 거절) · 요약은 제목 · 내용 한 줄 · 옛 세대 · 없는 요청 ·
+/// 없는 항목 거절. (허용 · 거절이 결정 줄이 되는 것은 가짜 CLI 통합.)
+#[test]
+fn chat_tile_bridge_cards_only_tool_cards() {
+    use super::super::chat_proc;
+    use crate::side_chat::event::PermKind;
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("bridgecards");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    let a = new_id(240);
+    open_cli(&a, "claude", &cwd, Value::Null).unwrap();
+    let chat = super::find(&a).unwrap();
+    let perm = |id: &str, kind: PermKind, tool: &str, title: &str, detail: &str| Ev::Permission {
+        request_id: id.into(),
+        kind,
+        title: title.into(),
+        detail: detail.into(),
+        tool_name: tool.into(),
+        input: None,
+        session_allow: None,
+    };
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, perm("t1", PermKind::Tool, "Bash", "npm test", "Run tests\nsecond line"));
+        chat_proc::push(&*chat, &mut st, perm("c1", PermKind::Command, "commandExecution", "cargo build", ""));
+        chat_proc::push(&*chat, &mut st, perm("f1", PermKind::FileChange, "fileChange", "src/a.rs", "reason"));
+        chat_proc::push(&*chat, &mut st, perm("m1", PermKind::McpTool, "mcp__x__y", "x · y", "{}"));
+        for (id, tool) in [("q1", "AskUserQuestion"), ("p1", "ExitPlanMode"), ("p2", "EnterPlanMode"), ("q2", "request_user_input")] {
+            chat_proc::push(&*chat, &mut st, perm(id, PermKind::Tool, tool, "PLAN-OR-QUESTION-TITLE", "PLAN-OR-QUESTION-BODY"));
+        }
+    }
+    let cards = super::bridge_cards(&a);
+    let mut ids: Vec<&str> = cards.iter().map(|c| c.request_id.as_str()).collect();
+    ids.sort();
+    assert_eq!(ids, ["c1", "f1", "m1", "t1"], "도구 권한 카드만");
+    let t1 = cards.iter().find(|c| c.request_id == "t1").unwrap();
+    assert_eq!((t1.tool.as_str(), t1.summary.as_str(), t1.epoch), ("Bash", "npm test · Run tests", 0));
+    assert!(cards.iter().all(|c| !c.summary.contains("PLAN-OR-QUESTION")));
+    // 계획 · 질문 카드 · 옛 세대 · 표에 없는 항목은 더 답할 수 없다 · 풀린(없는) 요청은 "이미"
+    for id in ["q1", "p1", "p2", "q2"] {
+        assert_eq!(super::bridge_resolve(&a, 0, id, true), Err(()), "{id}");
+    }
+    assert_eq!(super::bridge_resolve(&a, 7, "t1", true), Err(()), "옛 세대");
+    assert_eq!(super::bridge_resolve(&new_id(241), 0, "t1", true), Err(()), "표에 없음");
+    assert_eq!(super::bridge_resolve(&a, 0, "nope", true), Ok(false), "이미 풀린 요청");
+    assert_eq!(super::bridge_cards(&new_id(241)).len(), 0);
+    handle("chat_tile_close", json!({ "chat": a }), 0).unwrap();
     super::set_fake_for_test(None);
     super::set_enabled_for_test(None);
     let _ = std::fs::remove_dir_all(&root);
@@ -2357,7 +2593,9 @@ fn chat_tile_send_skills_rules() {
     assert!(body.contains("skills: Vec<String>,") && !body.contains("path"), "{body}");
     let send = body_of(&src, "fn op_send(");
     assert!(send.find("\"bad-skill\"").unwrap() < send.find("find(&b.chat)?").unwrap(), "표 앞");
-    assert!(send.contains("st.sent.push_back(Sent { client_id: b.client_id, text: b.text, files: names });"), "말풍선 글은 친 그대로");
+    assert!(send.contains("send_text(&chat, st, b.epoch, &b.text, "), "말풍선 글은 친 그대로");
+    let body = body_of(&src, "fn send_text<");
+    assert!(body.contains("st.sent.push_back(Sent { client_id: client_id.to_string(), text: said.to_string(), files: names });"));
 }
 
 /// 사건 셋은 스냅숏의 칸으로 남는다 — 처음엔 셋 다 `null` · 프로세스가 끝나도 남는다 · 지금 턴 꼬리에는 압축 표지만(목록 · 사용량은 칸이 맞춘다).

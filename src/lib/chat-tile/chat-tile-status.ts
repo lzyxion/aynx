@@ -1,5 +1,5 @@
 // 채팅 모양 AI 타일의 탭 점 · 배너 규칙 — 순수 모듈. 띄우는 쪽은 `app/chat-tile-notify.ts` · 상태 표는 `app/chat-tile-status.svelte.ts`.
-// 재료는 이미 오는 사건 · 스냅숏뿐이다 — `agent_state` 표를 쓰지 않아 메신저 다리 대상이 되지 않는다.
+// 재료는 이미 오는 사건 · 스냅숏뿐이다 — `agent_state` 표는 쓰지 않는다(그 표는 터미널 타일의 다리 대상 목록이다).
 
 import type { AgentStatus } from "$lib/agent-status";
 import type { BannerKind } from "$lib/agent-banners";

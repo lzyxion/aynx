@@ -4,7 +4,9 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::agent_state::Phase;
 use crate::i18n::tr;
+use crate::server::chat_proc::Status;
 use crate::session_core::Kind;
+use crate::side_chat::event::Outcome;
 
 /// 이보다 오래된 글(초)은 넣지 않는다 — 서버가 꺼져 있던 동안 쌓인 것.
 pub(crate) const STALE_SECS: i64 = 120;
@@ -130,6 +132,12 @@ pub(crate) enum Refusal {
     Running,
     NoBracketed,
     Leftover,
+    /// 채팅 타일 — 되감기 · 잡아 둔 되감기 끝 · 진행 중인 Codex 목표
+    Busy,
+    /// 채팅 타일에는 `/` 로 시작하는 글을 넣지 않는다(서버에는 프런트의 `/` 가드가 없다)
+    Slash,
+    /// 채팅 타일 — 보내기 몸이 거절했다(띄우기 시한 · 프로세스 바뀜 등)
+    NotSent,
 }
 
 /// **넣기 문지기** — 입력을 기다리는 로컬 AI CLI 타일에만 넣는다(→ docs/invariants.md 전문 4). 전부 참이어야 넣는다.
@@ -195,6 +203,15 @@ pub(crate) fn refusal_text(r: Refusal) -> String {
             ko: "그 타일 입력 줄에 치다 만 글이 있습니다 — 앱에서 비운 뒤 다시 보내세요",
             en: "That tile has unfinished text in its input line — clear it in the app and send again",
         ),
+        Refusal::Busy => tr!(
+            ko: "그 타일이 되감기 · 목표를 처리하는 중입니다 — 끝난 뒤 다시 보내세요",
+            en: "That tile is busy with a rewind or a goal — send again after it finishes",
+        ),
+        Refusal::Slash => tr!(
+            ko: "채팅 타일에는 / 명령을 보낼 수 없습니다 — 앱에서 쓰세요",
+            en: "Slash commands cannot be sent to a chat tile — use them in the app",
+        ),
+        Refusal::NotSent => tr!(ko: "그 타일에 보내지 못했습니다 — 앱에서 확인하세요", en: "Could not send to that tile — check it in the app"),
     }
 }
 
@@ -210,12 +227,249 @@ pub(crate) fn refusal_short(r: Refusal) -> String {
         Refusal::Running => tr!(ko: "실행 중", en: "Running"),
         Refusal::NoBracketed => tr!(ko: "입력 상태를 확인할 수 없습니다", en: "Could not confirm the input state"),
         Refusal::Leftover => tr!(ko: "입력 줄에 치다 만 글이 있습니다", en: "Unfinished text in the input line"),
+        Refusal::Busy => tr!(ko: "되감기 · 목표 진행 중", en: "Busy with a rewind or goal"),
+        Refusal::Slash => tr!(ko: "/ 명령은 앱에서", en: "Slash commands only in the app"),
+        Refusal::NotSent => tr!(ko: "보내지 못했습니다", en: "Could not send"),
     }
 }
 
-/// 꺼짐(`Off`)은 글 하나에 이미 거절했다.
+/// 꺼짐(`Off`)은 글 하나에 이미 거절했다. `/` · 보내기 실패는 글 하나의 일이다.
 pub(crate) fn listable(r: Refusal) -> bool {
-    !matches!(r, Refusal::NoTile | Refusal::Off)
+    !matches!(r, Refusal::NoTile | Refusal::Off | Refusal::Slash | Refusal::NotSent)
+}
+
+// ---------------------------------------------------------------------------
+// 채팅 모양 AI 타일 — 다리의 둘째 대상(→ docs/invariants.md 전문 4)
+// ---------------------------------------------------------------------------
+
+/// 채팅 타일 표의 열쇠 — 다리의 대상 열쇠는 이 접두로 갈린다(시험이 채팅 표의 접두와 견준다).
+pub(crate) const CHAT_PREFIX: &str = "ct-";
+/// 다리가 보낸 글의 `clientId` 머리 — 채팅 표가 사람 말풍선을 다리 글과 창의 글로 가른다.
+pub(crate) const BRIDGE_CLIENT: &str = "mb-";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Target<'a> {
+    /// 터미널 모양 — 세션 스트림
+    Pty(&'a str),
+    /// 채팅 모양 — 채팅 타일 id
+    Chat(&'a str),
+}
+
+pub(crate) fn target(key: &str) -> Target<'_> {
+    if key.starts_with(CHAT_PREFIX) {
+        Target::Chat(key)
+    } else {
+        Target::Pty(key)
+    }
+}
+
+/// 채팅 타일 표 한 줄의 다리 몫 — 판정 재료 · 이름표 재료뿐(글 · 답 · 토큰 없음).
+#[derive(Clone)]
+pub(crate) struct ChatView {
+    pub id: String,
+    /// 그 항목의 프로세스 세대 — 보내기가 그 사이 바뀐 프로세스를 거절한다
+    pub epoch: u64,
+    pub cli: &'static str,
+    pub status: Status,
+    /// 권한 · 계획 · 질문 카드
+    pub pending: usize,
+    pub bg_agents: usize,
+    pub goal_active: bool,
+    /// 되감기 답을 기다림 · 잡아 둔 되감기 끝
+    pub rewinding: bool,
+    pub conversation: Option<String>,
+    pub cwd: String,
+}
+
+impl Default for ChatView {
+    fn default() -> Self {
+        ChatView {
+            id: String::new(),
+            epoch: 0,
+            cli: "claude",
+            status: Status::Stopped,
+            pending: 0,
+            bg_agents: 0,
+            goal_active: false,
+            rewinding: false,
+            conversation: None,
+            cwd: String::new(),
+        }
+    }
+}
+
+/// **채팅 타일 넣기 문지기** — 쉬고 이어 갈 대화가 있는 항목에만(새 대화의 첫 말은 PC 에서). `bridge_turn` = 그 항목에 다리 턴이 돌고 있다
+/// (아직 턴을 열지 않은 다리 글 · 따라가는 중 포함). 다리가 고를 때 · 채팅 잠금 안의 보내기 직전에 같은 함수로 본다.
+pub(crate) fn chat_gate(enabled: bool, v: &ChatView, bridge_turn: bool) -> Result<(), Refusal> {
+    if !enabled {
+        return Err(Refusal::Off);
+    }
+    if v.pending > 0 {
+        return Err(Refusal::Asking);
+    }
+    if v.conversation.is_none() {
+        return Err(Refusal::NotReady);
+    }
+    if !matches!(v.status, Status::Ready | Status::Stopped) || v.bg_agents > 0 || bridge_turn {
+        return Err(Refusal::Running);
+    }
+    if v.goal_active || v.rewinding {
+        return Err(Refusal::Busy);
+    }
+    Ok(())
+}
+
+/// `/` 명령 — 압축 · 목표 · 과금 검토가 다리로 열리지 않게 글 머리만 본다.
+pub(crate) fn slash_text(text: &str) -> bool {
+    text.trim_start().starts_with('/')
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NotifyKind {
+    Stop,
+    Failed,
+}
+
+/// 프런트 `chatTileTurnNotifyKind` 와 같은 표 — 끊은 턴 · 백그라운드 에이전트가 남은 채 끝난 턴은 알리지 않는다.
+pub(crate) fn chat_turn_notify(outcome: Outcome, bg_agents: usize) -> Option<NotifyKind> {
+    match outcome {
+        Outcome::Ok => (bg_agents == 0).then_some(NotifyKind::Stop),
+        Outcome::Error => Some(NotifyKind::Failed),
+        Outcome::Interrupted => None,
+    }
+}
+
+/// 백그라운드 목록 한 줄 — 종류와 그 작업의 마지막 상태(모르면 `None` = 완료로 본다).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BgEntry {
+    pub kind: &'static str,
+    pub status: Option<&'static str>,
+}
+
+fn agents(l: &[BgEntry]) -> impl Iterator<Item = &BgEntry> {
+    l.iter().filter(|b| b.kind == "agent")
+}
+
+/// Codex 의 마지막 백그라운드 에이전트가 목록에서 빠졌다(Codex 는 그때 턴을 열지 않는다 — 실측).
+pub(crate) fn chat_bg_over(cli: &str, running: bool, before: &[BgEntry], after: &[BgEntry]) -> bool {
+    cli == "codex" && !running && agents(before).next().is_some() && agents(after).next().is_none()
+}
+
+/// 프런트 `chatTileBgDoneNotifyKind` 와 같은 표 — 빠진 에이전트가 모두 사람이 멈춘 것이면 알리지 않는다.
+pub(crate) fn chat_bg_done(cli: &str, running: bool, before: &[BgEntry], after: &[BgEntry]) -> Option<NotifyKind> {
+    if !chat_bg_over(cli, running, before, after) {
+        return None;
+    }
+    let ended: Vec<&str> = agents(before).map(|b| b.status.unwrap_or("completed")).collect();
+    if ended.contains(&"failed") {
+        Some(NotifyKind::Failed)
+    } else {
+        ended.contains(&"completed").then_some(NotifyKind::Stop)
+    }
+}
+
+/// 채팅 표가 다리에 미는 사건 — 사건 종류 · 끝 · 백그라운드 재료 · 턴의 마지막 모델 글뿐. **`Debug` 없음**(글).
+pub(crate) enum ChatNote {
+    /// CLI 가 사람 글을 받아 턴을 열었다 — `bridge` = 다리가 보낸 글
+    Accepted { bridge: bool },
+    Ended { outcome: Outcome, bg_agents: usize, text: Option<String>, cli: &'static str, conversation: Option<String> },
+    Background { cli: &'static str, running: bool, before: Vec<BgEntry>, after: Vec<BgEntry> },
+    /// 카드가 섰다 — `card` 는 다리가 단추로 답할 수 있는 도구 권한 카드일 때만(계획 · 질문 카드는 `None` — 그 글은 싣지 않는다)
+    Permission { card: Option<ChatCard> },
+    /// 카드가 풀렸다 — `reason` 은 [`gone_text`] 의 낱말
+    Resolved { request_id: String, reason: &'static str },
+    Exited,
+}
+
+/// 다리가 단추로 답할 수 있는 채팅 타일 카드 하나 — 요청 id · 그 세대 · 도구 이름 · 카드의 제목 · 내용 한 줄. **`Debug` 없음**.
+#[derive(Clone)]
+pub(crate) struct ChatCard {
+    pub request_id: String,
+    pub epoch: u64,
+    pub tool: String,
+    pub summary: String,
+}
+
+/// 카드의 (도구 이름, 요약) — 도구 이름은 Codex 항목 종류면 사람 말로, 요약은 제목 · 내용 첫 줄(도구 이름과 같은 칸은 한 번만) · 제어 글자를 걷고
+/// [`SUMMARY_MAX_CHARS`] 에서 자른다.
+pub(crate) fn chat_card_brief(kind: crate::side_chat::event::PermKind, tool: &str, title: &str, detail: &str) -> (String, String) {
+    use crate::side_chat::event::PermKind;
+    let shown = match kind {
+        PermKind::Command => tr!(ko: "명령 실행", en: "Run a command"),
+        PermKind::FileChange => tr!(ko: "파일 변경", en: "File change"),
+        PermKind::McpTool => tr!(ko: "MCP 도구", en: "MCP tool"),
+        PermKind::Tool => tool.chars().filter(|c| !c.is_control()).collect(),
+    };
+    let line = |s: &str| {
+        let kept: String = s.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").chars().filter(|c| !c.is_control()).collect();
+        kept.trim().to_string()
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for p in [line(title), line(detail)] {
+        if !p.is_empty() && p != tool && p != shown && !parts.contains(&p) {
+            parts.push(p);
+        }
+    }
+    (shown, clip_chars(&parts.join(" · "), SUMMARY_MAX_CHARS))
+}
+
+/// 채팅 타일 카드가 풀린 까닭 → [`gone_text`] 의 낱말. 서버가 대신 답하는 길은 채팅 타일에 없다 — 사람 · CLI · 닫힘뿐.
+pub(crate) fn chat_gone_reason(decision: Option<crate::side_chat::Decision>, by: crate::side_chat::event::ResolvedBy) -> &'static str {
+    use crate::side_chat::event::ResolvedBy;
+    match (by, decision) {
+        (ResolvedBy::Closed, _) => "session-ended",
+        (ResolvedBy::Cli, _) => "cli",
+        (_, Some(crate::side_chat::Decision::Deny)) => "denied",
+        (_, _) => "allowed",
+    }
+}
+
+/// 채팅 타일 사건 하나에 다리가 보낼 것(카드는 따로 — `on_chat_event`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChatStep {
+    /// 그 턴의 답 — `more` = 답 뒤에 "백그라운드 작업이 아직 돕니다" 를 따로 한 통 보낸다(따라가기의 시작)
+    Answer { kind: NotifyKind, more: bool },
+    /// Codex 의 마지막 백그라운드 에이전트가 끝났다(고정 한 줄)
+    BgDone(NotifyKind),
+}
+
+/// 한 채널의 다리 턴 표에 사건 하나를 반영한다 — 돌고 있는 다리 턴(따라가는 중 포함)만 본다.
+pub(crate) fn chat_step(turns: &mut Turns, id: &str, note: &ChatNote, now: u64) -> Option<ChatStep> {
+    if !turns.running(id) {
+        return None;
+    }
+    match note {
+        // 따라가는 동안 사람이 창에서 연 턴 — 그 턴의 알림은 창이 맡는다
+        ChatNote::Accepted { bridge } => {
+            if !bridge && turns.following(id) {
+                turns.drop_stream(id);
+            }
+            None
+        }
+        ChatNote::Ended { outcome, bg_agents, .. } => match chat_turn_notify(*outcome, *bg_agents) {
+            Some(kind) => {
+                turns.end(id, now);
+                Some(ChatStep::Answer { kind, more: false })
+            }
+            None if *outcome == Outcome::Ok => turns.follow(id).then_some(ChatStep::Answer { kind: NotifyKind::Stop, more: true }),
+            None => {
+                turns.drop_stream(id);
+                None
+            }
+        },
+        ChatNote::Background { cli, running, before, after } => {
+            if !turns.following(id) || !chat_bg_over(cli, *running, before, after) {
+                return None;
+            }
+            turns.end(id, now);
+            chat_bg_done(cli, *running, before, after).map(ChatStep::BgDone)
+        }
+        ChatNote::Permission { .. } | ChatNote::Resolved { .. } => None,
+        ChatNote::Exited => {
+            turns.drop_stream(id);
+            None
+        }
+    }
 }
 
 pub(crate) const NOWHERE_MAX_LINES: usize = 5;
@@ -493,6 +747,8 @@ struct Turn {
     asked: bool,
     /// 그 턴을 시작한 글 — 답 · 물음을 그 글의 자리에 다는 채널(Slack 의 스레드)이 쓴다
     source: Option<i64>,
+    /// 채팅 타일 — 답은 보냈고 남은 백그라운드 작업의 끝을 기다린다(그동안도 돌고 있는 턴이다)
+    following: bool,
 }
 
 /// 끝난 뒤 [`TURN_KEEP_MS`] 동안 그 턴의 프런트 알림을 거른다.
@@ -508,7 +764,7 @@ impl Turns {
 
     pub(crate) fn begin(&mut self, stream: &str, now: u64) {
         self.prune(now);
-        self.map.insert(stream.to_string(), Turn { ended_ms: None, asked: false, source: None });
+        self.map.insert(stream.to_string(), Turn { ended_ms: None, asked: false, source: None, following: false });
     }
 
     pub(crate) fn begin_from(&mut self, stream: &str, now: u64, source: i64) {
@@ -551,9 +807,24 @@ impl Turns {
         self.map.contains_key(stream)
     }
 
-    /// 그 스트림에 다리 턴이 돌고 있나(끝나지 않았다).
+    /// 그 스트림에 다리 턴이 돌고 있나(끝나지 않았다 — 따라가는 중 포함).
     pub(crate) fn running(&self, stream: &str) -> bool {
         self.map.get(stream).is_some_and(|t| t.ended_ms.is_none())
+    }
+
+    /// 돌고 있는 다리 턴을 "따라가는 중" 으로 — 처음이면 참(그 턴의 답과 "아직 돕니다" 한 줄을 보낼 차례).
+    pub(crate) fn follow(&mut self, stream: &str) -> bool {
+        match self.map.get_mut(stream) {
+            Some(t) if t.ended_ms.is_none() && !t.following => {
+                t.following = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn following(&self, stream: &str) -> bool {
+        self.map.get(stream).is_some_and(|t| t.ended_ms.is_none() && t.following)
     }
 
     /// 사람이 끊었다 · CLI 가 끝났다 — 답을 보내지 않는다.
@@ -663,6 +934,8 @@ struct SentCard {
     gone: Option<String>,
     /// 다리의 누름이 결정하는 중 — 그 결정의 `gone` 은 다리가 바꿔 쓴다
     deciding: bool,
+    /// 채팅 타일 카드의 요청 id — 그때 열쇠는 다리가 뽑은 표지다(채팅 요청 id 는 32자리 hex 가 아니고 타일끼리 겹칠 수 있다)
+    request: Option<String>,
 }
 
 /// (메시지 id, 이름표, 까닭).
@@ -685,9 +958,35 @@ impl Cards {
         }
         self.map.insert(
             id.to_string(),
-            SentCard { stream: stream.to_string(), epoch, label: String::new(), message_id: None, gone: None, deciding: false },
+            SentCard { stream: stream.to_string(), epoch, label: String::new(), message_id: None, gone: None, deciding: false, request: None },
         );
         true
+    }
+
+    /// 채팅 타일 카드 — 열쇠는 새 표지 `token`(32자리 hex). 같은 항목의 같은 요청이 이미 있거나 표지가 겹치면 거짓(한 카드에 한 통).
+    pub(crate) fn open_chat(&mut self, token: &str, chat: &str, epoch: u64, request: &str) -> bool {
+        if self.map.contains_key(token) || self.chat_token(chat, request).is_some() {
+            return false;
+        }
+        self.map.insert(
+            token.to_string(),
+            SentCard { stream: chat.to_string(), epoch, label: String::new(), message_id: None, gone: None, deciding: false, request: Some(request.to_string()) },
+        );
+        true
+    }
+
+    pub(crate) fn chat_token(&self, chat: &str, request: &str) -> Option<String> {
+        self.map.iter().find(|(_, c)| c.stream == chat && c.request.as_deref() == Some(request)).map(|(k, _)| k.clone())
+    }
+
+    /// 그 채팅 항목의 다리 카드 표지 전부.
+    pub(crate) fn chat_tokens(&self, chat: &str) -> Vec<String> {
+        self.map.iter().filter(|(_, c)| c.stream == chat && c.request.is_some()).map(|(k, _)| k.clone()).collect()
+    }
+
+    /// 채팅 타일 카드면 그 요청 id.
+    pub(crate) fn request_of(&self, token: &str) -> Option<String> {
+        self.map.get(token).and_then(|c| c.request.clone())
     }
 
     pub(crate) fn has(&self, id: &str) -> bool {
@@ -856,6 +1155,7 @@ pub(crate) fn gone_text(reason: &str) -> String {
         "timeout" => tr!(ko: "시간이 지나 터미널로 넘어갔습니다", en: "Timed out — handed over to the terminal"),
         "no-viewer" => tr!(ko: "보는 곳이 없어 터미널로 넘어갔습니다", en: "Nobody was viewing — handed over to the terminal"),
         "session-ended" => tr!(ko: "타일이 닫혔습니다", en: "The tile was closed"),
+        "cli" => tr!(ko: "CLI 가 물음을 거뒀습니다", en: "The CLI withdrew the request"),
         _ => tr!(ko: "다른 곳에서 처리됐습니다", en: "Handled elsewhere"),
     }
 }

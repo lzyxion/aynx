@@ -227,7 +227,7 @@ export interface MessengerMessage {
   grade?: MessengerGrade | null;
 }
 
-export function agentEvent(kind: "stop" | "permission", agent: string | null, tr: Tr): string {
+export function agentEvent(kind: "stop" | "permission" | "failed", agent: string | null, tr: Tr): string {
   const who = agent || tr("app.agent.name.generic");
   return tr(`app.agent.${kind}.body`, { agent: who });
 }

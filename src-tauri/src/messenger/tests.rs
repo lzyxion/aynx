@@ -693,3 +693,16 @@ fn telegram_renders_escaped_html() {
     let long = T.clip_rendered(format!("<b>x</b> {}", "가".repeat(5000)));
     assert!(crate::telegram::units(&long) <= crate::telegram::TEXT_MAX);
 }
+
+/// 채팅 모양 AI 타일(`ct-`)의 알림은 대화 파일의 "묻는 도구" 줄을 싣지 않는다(실기 11-30 — 하위 에이전트의 WebFetch 가 부모의 `Agent` 로 적혔다) ·
+/// 제목 · 발췌는 그대로 · 터미널 타일 알림은 그대로.
+#[test]
+fn chat_tile_alert_drops_the_transcript_tool_line() {
+    let lines = || vec![ConvoLine::Title("t".into()), ConvoLine::PendingTool { name: "Agent".into(), input: Some("x".into()) }];
+    let tools = |v: &[ConvoLine]| v.iter().filter(|l| matches!(l, ConvoLine::PendingTool { .. })).count();
+    let chat = convo_for_stream(Some("ct-0000aaaa-1111-4222-8333-000000000001"), lines());
+    assert_eq!((chat.len(), tools(&chat)), (1, 0));
+    for s in [Some("local-s1"), None] {
+        assert_eq!(tools(&convo_for_stream(s, lines())), 1, "{s:?}");
+    }
+}

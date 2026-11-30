@@ -8,7 +8,7 @@
 // ⑯ Codex 꼴 턴 끝 — 흘러나온 글 · 명령 줄 · 거절됨이 남는다 ⑰ Codex MCP 카드 = 서버 · 도구 · 인자 ⑱ 폰 폭 카드 넘침 없음.
 // ⑲ [+] → 파일 고르기 → 칩 · send{images, files} · 말풍선의 그림 · 파일 이름 ⑳ 빈 글 + 칩만 · 상한(8개 · 10 MB) ㉑ 붙여 넣기 · 입력 칸에 놓기
 // ㉒ 판 거절 · 첨부 판정 오류 문구 ㉓ 숨은 탭의 점 실행 → 권한 → 끝남 · 배너 · 그 탭을 보면 풀림 · 끊긴 턴은 배너 없음
-// ㉔ 메신저 명령 0 ㉕ 사이드 채팅 독 [conversation-in-chat-tile] 문구.
+// ㉔ 메신저(채널 끔 → 0 · 권한 · 끝남 · 실패 = 와이어 stop · 1분 미만 버림 · 봇 이름표 · 미룬 턴의 걸린 시간) ㉕ 사이드 채팅 독 [conversation-in-chat-tile] 문구.
 // J(머리줄 칩 — 터미널 타일과 같은 칩): 폴더 · 브랜치(새 타일 · 자원 없음) · CLI 가 뜨면 자원(표본의 채팅 id) · 대화 제목이 이름 자리 → 칩 · 턴 끝 브랜치 다시 읽기 ·
 // 좁으면 제목 먼저(20em → 8em) → 칩 접힘 → 제목 · 누르기(파일 타일 · 브랜치 타일) · 설정에서 끔 · 터미널 타일과 나란히 · 원격 창.
 // ㉖ 턴이 끝나 기록으로 그린 첨부 말 — 파일 칩 · 그림(경로 글 없음) ㉗ Read 카드 경로 한 번 ㉘ 작은 타일(560×400)의 긴 카드 — 단추가 보이고 긴 몫만 구른다
@@ -198,6 +198,8 @@ const stub = (remote, sc = false) => `
   // 리로드를 넘어 남는 기록 — 리로드 전 닫기가 없었는지 · 뒤의 open/subscribe 를 본다
   const keep = (cmd, args) => { const a = JSON.parse(sessionStorage.getItem('h.ct') || '[]'); a.push([cmd, args]); sessionStorage.setItem('h.ct', JSON.stringify(a)); };
   window.__persistWorkspace = true;
+  // ㉔ 가 시계를 앞당긴다(메신저의 1분 미만 턴 버림 · 30초 묶음을 넘긴다) — 페이지를 다시 띄우면 0
+  { const realNow = Date.now.bind(Date); window.__skew = 0; Date.now = () => realNow() + window.__skew; }
   if (sessionStorage.getItem('h.reload') && sessionStorage.getItem('h.ws')) window.__workspaceSeed = JSON.parse(sessionStorage.getItem('h.ws'));
   window.__ctChan = null; window.__ctIdx = 0; window.__ctSeq = 0;
   // 자원 표본 — 장면이 __resTiles 를 바꾼 순간이 표본 시각이다(서버처럼 since 뒤의 것만 돌려준다)
@@ -251,6 +253,7 @@ const stub = (remote, sc = false) => `
     side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
     agent_states_snapshot: [], local_home: 'C:\\\\Users\\\\h', projects_list: [], host_history_list: {},
     agent_conversation_links: [], save_settings: null,
+    messenger_send: null, messenger_bot_label: null,
   };
   // ㉕ 사이드 채팅 하나 — 그 대화를 채팅 타일이 쥐고 있다고 서버가 거절한다
   const SC = { v: 2, current: 'sc-1', last: { cli: 'claude', model: '', effort: '' },
@@ -925,6 +928,9 @@ const banner = () => evj(`JSON.stringify([...document.querySelectorAll('[data-ag
 await ev(`(async () => { const w = await ${W}; const s = await ${importApp("lib/session.ts")}; w.openTab(s.newTab()); })()`);
 await sleep(800);
 const OTHER = await ev(`(async () => (await ${W}).activeTabId())()`);
+// ㉓ 는 메신저 채널을 끈 채 — ㉔ 첫 장면(꺼져 있으면 0)
+const messengerSet = (body) => ev(`(async () => { const s = await ${SET}; ${body}; return true; })()`);
+await messengerSet(`for (const c of ['discord', 'slack', 'telegram']) s.setMessengerChannel(c, false)`);
 const c5 = await callCount();
 check("㉓ 빈 탭을 본다", OTHER !== TABD, true);
 await emit({ t: "turnStarted", turn: "d5" }, CHD);
@@ -957,8 +963,67 @@ check("㉓ 실패한 턴 → 실패 배너", await banner(), ["failed"]);
 await ev(`(async () => (await ${W}).pickTab(${JSON.stringify(TABD)}))()`);
 await waitFor(`!document.querySelector('[data-agent-banner][data-pane="${PANED}"]')`, 3000);
 
-// ㉔ 메신저 명령 0
-check("㉔ 점 · 배너 사이 invoke 기록에 messenger_ 명령 0", await evj(`JSON.stringify(window.__calls.slice(${c5}).map(([c]) => c).filter((c) => c.startsWith('messenger_')))`), []);
+// ㉔ 메신저 — 터미널 타일과 같은 분업(`app/chat-tile-notify` → `messengerAgent`). 보내기 몸은 스텁이 받는다(실제 전송 · 대화 발췌는 Rust)
+const messengerCalls = (from) => evj(`JSON.stringify(window.__calls.slice(${from}).filter(([c]) => c.startsWith('messenger_')))`);
+check("㉔ 채널을 끄면 점 · 배너 사이 messenger_ 명령 0", await messengerCalls(c5), []);
+await messengerSet(`for (const c of ['discord', 'slack', 'telegram']) s.setMessengerChannel(c, true); s.setMessengerWhen('always'); s.setMessengerTelegramChat(false)`);
+/** 보낸 것의 꼴 — 몸(글자)은 등급 · 종류만 본다 */
+const sentShape = async (from) => (await messengerCalls(from)).map(([c, a]) => c === "messenger_send" ? [c, a.stream === CHD, a.kind, a.message?.grade] : [c, a.stream === CHD]);
+const waitMessenger = (from, n) => waitFor(`window.__calls.slice(${from}).filter(([c]) => c.startsWith('messenger_')).length >= ${n}`, 3000);
+let c6 = await callCount();
+await emit({ t: "turnStarted", turn: "m1" }, CHD);
+await emit({ t: "permission", requestId: "mp1", kind: "command", title: "Bash", detail: "ls", toolName: "Bash", input: { command: "ls" } }, CHD);
+await waitMessenger(c6, 1);
+await emit({ t: "permissionResolved", requestId: "mp1", decision: "allow", by: "human" }, CHD);
+await ev(`(window.__skew += 61000, 1)`);
+await emit({ t: "turnEnded", turn: "m1", outcome: "ok", message: null }, CHD);
+await waitMessenger(c6, 2);
+await sleep(300);
+check("㉔ 채널 켬 · 늘 보냄 → 권한 · 끝남이 한 통씩(스트림 = 채팅 id · 와이어 kind · 등급) · 봇 이름표 없음(말하기 끔)", await sentShape(c6),
+  [["messenger_send", true, "permission", "action"], ["messenger_send", true, "stop", "done"]]);
+c6 = await callCount();
+await emit({ t: "turnStarted", turn: "m2" }, CHD);
+// 30초 묶음은 넘기고 1분은 못 넘긴다
+await ev(`(window.__skew += 31000, 1)`);
+await emit({ t: "turnEnded", turn: "m2", outcome: "ok", message: null }, CHD);
+await sleep(600);
+check("㉔ 1분 미만 턴(31초) → 보내지 않는다", await sentShape(c6), []);
+c6 = await callCount();
+await emit({ t: "turnStarted", turn: "m3" }, CHD);
+await ev(`(window.__skew += 61000, 1)`);
+await emit({ t: "turnEnded", turn: "m3", outcome: "error", message: "boom" }, CHD);
+await waitMessenger(c6, 1);
+await sleep(300);
+check("㉔ 실패한 턴 → 와이어 kind stop · 등급 failed", await sentShape(c6), [["messenger_send", true, "stop", "failed"]]);
+await messengerSet(`s.setMessengerTelegramChat(true)`);
+c6 = await callCount();
+await emit({ t: "turnStarted", turn: "m4" }, CHD);
+await ev(`(window.__skew += 61000, 1)`);
+await emit({ t: "turnEnded", turn: "m4", outcome: "ok", message: null }, CHD);
+await waitMessenger(c6, 2);
+await sleep(300);
+check("㉔ 봇 말하기를 켜면 봇 이름표 → 끝남", await sentShape(c6), [["messenger_bot_label", true], ["messenger_send", true, "stop", "done"]]);
+await messengerSet(`s.setMessengerTelegramChat(false)`);
+// ㉔ 걸린 시간 — 백그라운드 에이전트가 남아 미룬 턴 → CLI 가 연 짧은 알림 턴의 끝은 처음 턴부터 잰다(1분 규칙을 넘는다)
+const DG = { id: "dg1", item: "call_dg1", kind: "agent", background: true, status: "running", description: "ping", activity: null, tools: null, ms: null };
+c6 = await callCount();
+await emit({ t: "turnStarted", turn: "m5" }, CHD);
+await emit({ t: "task", task: DG }, CHD);
+await emit({ t: "backgroundTasks", tasks: [{ id: "dg1", kind: "agent", description: "ping" }] }, CHD);
+await emit({ t: "turnEnded", turn: "m5", outcome: "ok", message: null }, CHD);
+await sleep(600);
+check("㉔ 에이전트가 남은 턴 끝 → 보내지 않는다(미룸)", await sentShape(c6), []);
+await ev(`(window.__skew += 61000, 1)`);
+await emit({ t: "task", task: { ...DG, status: "completed", ms: 60_000 } }, CHD);
+await emit({ t: "backgroundTasks", tasks: [] }, CHD);
+await emit({ t: "turnStarted", turn: "m6" }, CHD);
+await emit({ t: "taskTurn", tasks: [{ kind: "agent", status: "completed", description: "ping" }] }, CHD);
+await emit({ t: "turnEnded", turn: "m6", outcome: "ok", message: null }, CHD);
+await waitMessenger(c6, 1);
+await sleep(300);
+check("㉔ 알림 턴 끝 → 한 통 · 둘째 줄의 시간은 처음 턴부터(1분 넘음)", [await sentShape(c6),
+  /^1분/.test((await callsOf("messenger_send", c6))[0]?.message?.second ?? "")], [[["messenger_send", true, "stop", "done"]], true]);
+await messengerSet(`s.setMessengerWhen('away')`);
 // 하네스가 만든 탭 정리 — 채팅 잎은 쉬는 중이라 묻지 않고 닫힌다
 await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(TABD)}, ${JSON.stringify(PANED)}); })()`);
 await sleep(500);
