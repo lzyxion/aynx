@@ -25,6 +25,11 @@ describe("잎 → 그림", () => {
     expect(leafLogo({ kind: "local", shell: "cmd", autorun: "aider" }, env)).toMatchObject({ icon: "svg:windows" });
   });
 
+  it("채팅 모양 AI 타일은 명세의 CLI 로고", () => {
+    const chat = { chatId: "ct-00000000-0000-0000-0000-000000000000", cli: "codex" as const, model: "", effort: "", cwd: "" };
+    expect(leafLogo({ kind: "chat", chat }, env)).toEqual({ type: "ai", name: "codex" });
+  });
+
   it("SSH · SFTP 는 그 호스트 아이콘(색 포함) · 모르는 별칭은 서버 랙", () => {
     expect(leafLogo({ kind: "ssh", alias: "dev-01" }, env)).toEqual({ type: "host", icon: "svg:ubuntu", fallback: "server", color: null });
     expect(leafLogo({ kind: "sftp", alias: "plain" }, env)).toEqual({ type: "host", icon: null, fallback: "server", color: "#f00" });

@@ -752,7 +752,15 @@
           <ProducerLeaf pane={item.pane} visible={item.shown && !localOrchScreen} />
         {:else if item.pane.kind === "chat"}
           <!-- 이 갈래가 없으면 `{:else}` 로 떨어져 터미널이 선다 -->
-          <ChatTileLeaf pane={item.pane} visible={item.shown} />
+          <ChatTileLeaf
+            pane={item.pane}
+            visible={item.shown}
+            onmenu={(x, y, ctx) => {
+              // 대화 본문 우클릭 — 대화 면과 같은 상자 · 같은 통로(입력 칸은 브라우저 기본 메뉴 그대로)
+              tmc.tileMenuTrigger = null;
+              openTileMenu(item, x, y, ctx);
+            }}
+          />
         {:else if item.pane.kind === "run"}
           <RunBoard pane={item.pane} visible={localOrchScreen ? item.tab.id === activeId || item.tab.id === leavingId : item.shown} />
         {:else if item.pane.kind === "query"}

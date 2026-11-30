@@ -25,16 +25,23 @@ vi.mock("$lib/keybindings", () => ({ displayCombo: vi.fn(), effectiveCombo: vi.f
 vi.mock("$lib/app/doc-dirty.svelte.js", () => ({ isDocDirty: () => false, setDocDirty: vi.fn() }));
 vi.mock("$lib/app/unsaved-docs", () => ({ confirmUnsavedClose: vi.fn() }));
 vi.mock("$lib/app/db-tx", () => ({ confirmDbTxClose: vi.fn(async () => true), dbTxPanes: () => [], hasOpenDbTx: () => false }));
+vi.mock("$lib/app/confirm-dialog.svelte.js", () => ({ askConfirm: vi.fn() }));
 
-import { leafOf, listPanes, newDocPane, newLocalPane, newTab, splitPane } from "$lib/session";
+import { leafOf, listPanes, newChatTilePane, newDocPane, newLocalPane, newTab, splitPane } from "$lib/session";
 import { takeDocSwap } from "$lib/doc-swap";
 import { noteTileClosing, withLayoutAnim } from "$lib/layout-anim.svelte.js";
 import {
-  activeTabId, closePaneIn, detachPane, detachPaneLeavingStart, focusPane, isLoneStart,
-  movePane, openTab, paneOf, promotePane, residentWindowTabs, syncPanes, toggleSync, toggleZoom,
-  replaceTile, restoreNotice, revealPane, unzoomFor,
+  activeTabId, closePaneIn, closeTabsAsked, detachPane, detachPaneLeavingStart, focusPane, isLoneStart,
+  movePane, noteStatus, openTab, paneOf, promotePane, residentWindowTabs, statusOf, syncPanes, toggleSync, toggleZoom,
+  replaceTile, restoreNotice, revealPane, splitActive, unzoomFor,
 } from "./tabs.svelte.js";
 import { revealResidentPane } from "$lib/workspaces/runtime";
+import { invoke } from "$lib/ipc";
+import { refreshChatTileLast } from "$lib/app/chat-tile-seen";
+import { chatTileBusy, setChatTileBusy } from "$lib/app/chat-tile-busy";
+import { setTileWorkProbe } from "$lib/app/working-tiles";
+import { tileWorking } from "$lib/tile-working";
+import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
 
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
@@ -59,6 +66,87 @@ function expectStart(tab: TabSpec, movedId: string) {
   expect(isLoneStart(tab)).toBe(true);
   expect(residentWindowTabs()).toContain(tab);
 }
+
+it("채팅 타일 복제는 원본 모드가 아니라 그 CLI 의 마지막 모드(이 창의 사본)로 선다 · 모르면 칸 없음 · 모델은 원본 것", async () => {
+  const chat = { chatId: "ct-0f8fad5b-d9cb-469f-a165-70867728950e", cli: "claude" as const, model: "fable", effort: "low", cwd: "C:/w", permMode: "plan" };
+  const tab = newTab();
+  tab.root = leafOf(newChatTilePane(chat));
+  openTab(tab);
+  splitActive("row");
+  expect(listPanes(tab.root)[1].chat).not.toHaveProperty("permMode");
+  vi.mocked(invoke).mockResolvedValueOnce({ claude: { model: "opus", effort: "high", permMode: "auto" } });
+  await refreshChatTileLast();
+  splitActive("row");
+  const copy = listPanes(tab.root).find((p) => p.id === paneOf(tab))!;
+  expect(copy.chat).toMatchObject({ permMode: "auto", model: "fable", effort: "low" });
+  expect(copy.chat?.chatId).not.toBe(chat.chatId);
+  expect(listPanes(tab.root)[0].chat?.permMode).toBe("plan");
+});
+
+it("바쁜 채팅 타일이 든 탭 묶음 닫기는 한 번 묻는다 — 취소면 아무것도 닫지 않고 · 한가하면 묻지 않는다", async () => {
+  const chat = { chatId: "ct-1f8fad5b-d9cb-469f-a165-70867728950e", cli: "claude" as const, model: "", effort: "", cwd: "C:/w" };
+  const plain = singleTab();
+  const busyTab = newTab();
+  busyTab.root = leafOf(newChatTilePane(chat));
+  openTab(busyTab);
+  const busyPane = listPanes(busyTab.root)[0].id;
+  setChatTileBusy(busyPane, true);
+  vi.mocked(askConfirm).mockResolvedValueOnce(false);
+  expect(await closeTabsAsked([plain.id, busyTab.id])).toBe(false);
+  expect(askConfirm).toHaveBeenCalledTimes(1);
+  expect(residentWindowTabs().map((t) => t.id)).toEqual(expect.arrayContaining([plain.id, busyTab.id]));
+  vi.mocked(askConfirm).mockResolvedValueOnce(true);
+  expect(await closeTabsAsked([plain.id, busyTab.id])).toBe(true);
+  expect(residentWindowTabs().some((t) => t.id === plain.id || t.id === busyTab.id)).toBe(false);
+  setChatTileBusy(busyPane, false);
+  const idle = newTab();
+  idle.root = leafOf(newChatTilePane({ ...chat, chatId: "ct-2f8fad5b-d9cb-469f-a165-70867728950e" }));
+  openTab(idle);
+  vi.mocked(askConfirm).mockClear();
+  expect(await closeTabsAsked([idle.id])).toBe(true);
+  expect(askConfirm).not.toHaveBeenCalled();
+});
+
+it("셸 타일 — 명령이 도는 중이면 묻고 · 쉬면 바로 닫는다 · 채팅 타일과 섞인 탭 묶음도 한 번만 묻는다", async () => {
+  setTileWorkProbe((id) => {
+    const pane = residentWindowTabs().flatMap((t) => listPanes(t.root)).find((p) => p.id === id);
+    return !!pane && tileWorking({ kind: pane.kind, chatBusy: chatTileBusy(id), agentLive: false, agent: null, shell: statusOf(id) });
+  });
+  try {
+    const tab = singleTab();
+    const shell = listPanes(tab.root)[0];
+    noteStatus(tab.id, shell.id, "running");
+    vi.mocked(askConfirm).mockResolvedValueOnce(false);
+    closePaneIn(tab.id, shell.id);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(residentWindowTabs()).toContain(tab);
+    noteStatus(tab.id, shell.id, "ok");
+    vi.mocked(askConfirm).mockClear();
+    closePaneIn(tab.id, shell.id);
+    expect(askConfirm).not.toHaveBeenCalled();
+    expect(residentWindowTabs()).not.toContain(tab);
+
+    const mixed = singleTab();
+    const busyShell = listPanes(mixed.root)[0];
+    noteStatus(mixed.id, busyShell.id, "running");
+    const chatTab = newTab();
+    chatTab.root = leafOf(newChatTilePane({ chatId: "ct-3f8fad5b-d9cb-469f-a165-70867728950e", cli: "claude", model: "", effort: "", cwd: "C:/w" }));
+    openTab(chatTab);
+    const chatPane = listPanes(chatTab.root)[0].id;
+    setChatTileBusy(chatPane, true);
+    vi.mocked(askConfirm).mockResolvedValueOnce(false);
+    expect(await closeTabsAsked([mixed.id, chatTab.id])).toBe(false);
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(askConfirm).mock.calls[0][0]).toContain("pane.closeWorkingMany.body");
+    expect(residentWindowTabs()).toEqual(expect.arrayContaining([mixed, chatTab]));
+    setChatTileBusy(chatPane, false);
+    noteStatus(mixed.id, busyShell.id, null);
+  } finally {
+    setTileWorkProbe(chatTileBusy);
+  }
+});
 
 it.each(["detach", "handoff"])("마지막 타일 떼기는 시작 타일·포커스·동시 입력을 함께 정리한다 (%s)", (kind) => {
   const tab = singleTab();

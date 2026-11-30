@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_TEMPLATES,
   TAB_TEMPLATE_VERSION,
+  TEMPLATE_CHAT_ID,
   chipCounts,
   cleanTemplateName,
   findByName,
   firstAiLeaf,
+  freshChatLeaves,
   hasRelativeFolders,
   leafChip,
   parseTemplates,
@@ -28,6 +30,7 @@ import {
 import { freshAgentAutorun } from "$lib/agent-sessions";
 import { leafOf, newChatTilePane, newLocalPane, newProjectStartPane, newQueryPane, newRunPane, newSshPane, type PaneNode } from "$lib/session";
 import type { SavedNode } from "$lib/tabs";
+import type { ChatTileSpec } from "$lib/session/spec";
 
 const split = (dir: "row" | "col", a: PaneNode, b: PaneNode, ratio = 0.5): PaneNode => ({ type: "split", dir, ratio, a, b });
 
@@ -335,10 +338,101 @@ describe("첫 AI 잎 — firstAiLeaf · withFirstAi", () => {
   });
 });
 
-describe("채팅 모양 AI 타일 — 템플릿에서 빠진다", () => {
-  it("채팅 잎은 세지 않고 빼며 남는 것만 템플릿이 된다", () => {
-    const chat = newChatTilePane({ chatId: "ct-0f8fad5b-d9cb-469f-a165-70867728950e", cli: "claude", model: "", effort: "", cwd: "C:\\w" });
-    const out = templateFromTree(split("row", leafOf(chat), leafOf(newLocalPane())), null);
+describe("채팅 모양 AI 타일", () => {
+  const LIVE_ID = "ct-0f8fad5b-d9cb-469f-a165-70867728950e";
+  const CONV = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
+  const base = { folder: "C:\\work\\aynx", remote: null };
+
+  function liveChat(over: Partial<ChatTileSpec> = {}): PaneNode {
+    return leafOf(
+      newChatTilePane({
+        chatId: LIVE_ID,
+        cli: "codex",
+        model: "gpt-5",
+        effort: "high",
+        cwd: "C:\\work\\aynx\\api",
+        conv: CONV,
+        permMode: "auto",
+        collabMode: "plan",
+        tier: "fast",
+        seen: { model: "gpt-5", effort: "high" },
+        ...over,
+      }),
+    );
+  }
+
+  it("저장 — CLI · 모델 · 강도 · 권한 · 속도 · 폴더만 남고 대화 · 협업 모드 · 실제 id 는 걷힌다", () => {
+    const out = templateFromTree(split("row", liveChat(), leafOf(newLocalPane())), base);
+    expect(out.skipped).toBe(0);
+    expect(templateLeaves(out.root!)[0]).toEqual({
+      kind: "chat",
+      chat: { chatId: TEMPLATE_CHAT_ID, cli: "codex", model: "gpt-5", effort: "high", cwd: "./api", permMode: "auto", tier: "fast" },
+    });
+    expect(chipCounts(out.root!)).toEqual([
+      { chip: "ai", n: 1 },
+      { chip: "shell", n: 1 },
+    ]);
+  });
+
+  it("저장 — Claude 계획 모드는 걷는다 · Default 모델은 빈 값 그대로", () => {
+    const tree = leafOf(newChatTilePane({ chatId: LIVE_ID, cli: "claude", model: "", effort: "", cwd: "D:\\x", permMode: "plan" }));
+    expect(templateFromTree(tree, base).root).toEqual({ kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "claude", model: "", effort: "", cwd: "D:\\x" } });
+  });
+
+  it("폴더 — 원격 프로젝트 기준은 따르지 않는다 · 상대 폴더는 로컬 기준으로만 푼다", () => {
+    expect(templateFromTree(liveChat({ cwd: "/srv/app" }), { folder: "/srv/app", remote: "web-01" }).root).toMatchObject({ chat: { cwd: "/srv/app" } });
+    const rel: SavedNode = { kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "claude", model: "", effort: "", cwd: "./api" } };
+    expect(hasRelativeFolders(rel)).toBe(true);
+    expect(resolveTemplate(rel, { folder: "C:\\wt\\feat", remote: null })).toMatchObject({ chat: { cwd: "C:\\wt\\feat\\api" } });
+    expect(resolveTemplate(rel, { folder: "/srv/app", remote: "web-01" })).toMatchObject({ chat: { cwd: "" } });
+    expect(resolveTemplate(rel, null)).toMatchObject({ chat: { cwd: "" } });
+    expect(rebaseTemplate(rel, { folder: "C:\\a", remote: null }, { folder: "C:\\a\\api", remote: null })).toMatchObject({ chat: { cwd: "." } });
+  });
+
+  it("열 때 — 늘 새 id · 대화 없음, 두 번 열면 서로 다르다", () => {
+    let n = 0;
+    const newId = () => `ct-00000000-0000-0000-0000-00000000000${++n}`;
+    const stale: SavedNode = {
+      dir: "row",
+      ratio: 0.5,
+      a: { kind: "chat", chat: { chatId: LIVE_ID, cli: "codex", model: "gpt-5", effort: "high", cwd: "C:\\w", conv: CONV, collabMode: "plan", permMode: "auto" } },
+      b: { kind: "local" },
+    };
+    const one = templateLeaves(freshChatLeaves(stale, newId, () => ({ seen: { model: "gpt-5" } })))[0].chat!;
+    const two = templateLeaves(freshChatLeaves(stale, newId))[0].chat!;
+    expect(one).toEqual({ chatId: "ct-00000000-0000-0000-0000-000000000001", cli: "codex", model: "gpt-5", effort: "high", cwd: "C:\\w", permMode: "auto", seen: { model: "gpt-5" } });
+    expect(two.chatId).toBe("ct-00000000-0000-0000-0000-000000000002");
+    expect(two.conv).toBeUndefined();
+    // 템플릿 값이 먼저 — 씨앗은 빈 칸만 채운다
+    const fill = (root: SavedNode) => templateLeaves(freshChatLeaves(root, newId, () => ({ permMode: "acceptEdits" })))[0].chat!;
+    expect(fill(stale).permMode).toBe("auto");
+    expect(fill({ kind: "chat", chat: { chatId: LIVE_ID, cli: "claude", model: "", effort: "", cwd: "" } }).permMode).toBe("acceptEdits");
+    // 원본은 건드리지 않는다
+    expect(templateLeaves(stale)[0].chat?.chatId).toBe(LIVE_ID);
+  });
+
+  it("첫 AI 잎으로 뽑히지 않는다 — 실행 줄은 터미널 AI 잎에만", () => {
+    const tree: SavedNode = {
+      dir: "row",
+      ratio: 0.5,
+      a: { kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "claude", model: "", effort: "", cwd: "" } },
+      b: { kind: "local", autorun: "codex" },
+    };
+    expect(firstAiLeaf(tree)?.autorun).toBe("codex");
+    expect(firstAiLeaf(tree.a)).toBeNull();
+    const out = templateLeaves(withFirstAi(tree, { autorun: "claude" }));
+    expect(out[0]).toEqual(tree.a);
+    expect(out[1].autorun).toBe("claude");
+  });
+
+  it("파일로 쓰고 다시 읽어도 같다", () => {
+    const root = templateFromTree(liveChat(), base).root!;
+    const tpl: TabTemplate = { id: "t-1", name: "chat", root, savedAt: 1 };
+    expect(parseTemplates(JSON.stringify(serializeTemplates([tpl])))).toEqual([tpl]);
+  });
+
+  it("명세를 못 읽은 채팅 잎은 건너뛴 수로 센다", () => {
+    const out = templateFromTree(split("row", leafOf({ id: "p-x", kind: "chat" }), leafOf(newLocalPane())), null);
     expect(out.skipped).toBe(1);
     expect(out.root).toEqual({ kind: "local" });
   });

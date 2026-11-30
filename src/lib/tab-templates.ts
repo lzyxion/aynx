@@ -1,6 +1,8 @@
 import { isSavedSplit, parseNode, saveNode, type SavedLeaf, type SavedNode } from "$lib/tabs";
 import type { PaneKind, PaneNode } from "$lib/session";
 import { freshAgentAutorun } from "$lib/agent-sessions";
+import { lastModeOk } from "$lib/chat-tile/spec";
+import type { ChatTileSpec } from "$lib/session/spec";
 
 /**
  * 탭 템플릿의 순수 층 — 열 때마다 새 세션으로 찍어 낸다.
@@ -13,8 +15,11 @@ export const TAB_TEMPLATE_VERSION = 1;
 export const MAX_TEMPLATE_NAME = 60;
 export const MAX_TEMPLATES = 100;
 
-/** 복원해 봐야 뜻이 없는 한때의 자리 — 프로듀서 채팅은 앨범에, 채팅 잎은 서버 항목 · 대화에 묶여 있다 */
-export const TEMPLATE_SKIP_KINDS: readonly PaneKind[] = ["start", "run", "producer", "chat"];
+/** 복원해 봐야 뜻이 없는 한때의 자리 — 프로듀서 채팅은 앨범에 묶여 있다(채팅 잎은 대화를 걷고 싣는다 — `templateChat`) */
+export const TEMPLATE_SKIP_KINDS: readonly PaneKind[] = ["start", "run", "producer"];
+
+/** 템플릿 파일 속 채팅 잎의 `chatId` 자리 값 — `parseNode` 를 지나기 위한 꼴일 뿐이고, 열 때 `freshChatLeaves` 가 늘 새로 짓는다 */
+export const TEMPLATE_CHAT_ID = "ct-00000000-0000-0000-0000-000000000000";
 
 export interface TabTemplate {
   id: string;
@@ -72,10 +77,28 @@ export function resolveFolder(p: string, base: string): string {
   return b.endsWith(sep) ? `${b}${rest}` : `${b}${sep}${rest}`;
 }
 
-function followsBase(leaf: SavedLeaf, base: FolderBase): "cwd" | "path" | null {
+/** `chatCwd` = `leaf.chat.cwd`(`""` 이 기본 폴더) */
+type FolderField = "cwd" | "path" | "chatCwd";
+const FOLDER_FIELDS: readonly FolderField[] = ["cwd", "path", "chatCwd"];
+
+function folderAt(leaf: SavedLeaf, field: FolderField): string | undefined {
+  return field === "chatCwd" ? leaf.chat?.cwd : leaf[field];
+}
+
+/** `undefined` 면 칸을 지운다. 잎을 그 자리에서 고친다 */
+function setFolder(leaf: SavedLeaf, field: FolderField, value: string | undefined): void {
+  if (field === "chatCwd") {
+    if (leaf.chat) leaf.chat = { ...leaf.chat, cwd: value ?? "" };
+  } else if (value === undefined) delete leaf[field];
+  else leaf[field] = value;
+}
+
+/** 채팅 타일은 메인 PC 에서 돈다 — 원격 프로젝트 기준을 따르지 않는다 */
+function followsBase(leaf: SavedLeaf, base: FolderBase): FolderField | null {
   if (base.remote === null) {
     if (leaf.kind === "local") return "cwd";
     if (leaf.kind === "localfs") return "path";
+    if (leaf.kind === "chat") return "chatCwd";
     return null;
   }
   if (leaf.kind === "ssh" && !leaf.adhoc && leaf.alias === base.remote) return "cwd";
@@ -98,16 +121,30 @@ function cleanLeaf(raw: SavedLeaf, base: FolderBase | null): SavedLeaf {
   if (leaf.kind === "query" && leaf.query) {
     leaf.query = { connId: leaf.query.connId, ...(leaf.query.maxRows !== undefined ? { maxRows: leaf.query.maxRows } : {}) };
   }
+  if (leaf.chat) leaf.chat = templateChat(leaf.chat);
   return base ? relativizeLeaf(leaf, base) : leaf;
+}
+
+/** 대화(`conv` · `seen`)와 한 작업의 모드(계획 · Codex 협업)는 걷는다 — 고른 CLI · 모델 · 강도 · 권한 · 속도만 남긴다 */
+function templateChat(c: ChatTileSpec): ChatTileSpec {
+  return {
+    chatId: TEMPLATE_CHAT_ID,
+    cli: c.cli,
+    model: c.model,
+    effort: c.effort,
+    cwd: c.cwd,
+    ...(lastModeOk(c.cli, c.permMode) ? { permMode: c.permMode } : {}),
+    ...(c.tier ? { tier: c.tier } : {}),
+  };
 }
 
 /** 그 자리에서 고친다 */
 function relativizeLeaf(leaf: SavedLeaf, base: FolderBase): SavedLeaf {
   const field = followsBase(leaf, base);
-  const value = field ? leaf[field] : undefined;
+  const value = field ? folderAt(leaf, field) : undefined;
   if (field && value && !isRelativeFolder(value)) {
     const rel = relativizeFolder(value, base.folder, base.remote === null);
-    if (rel !== null) leaf[field] = rel;
+    if (rel !== null) setFolder(leaf, field, rel);
   }
   return leaf;
 }
@@ -126,7 +163,7 @@ function mapTree(node: SavedNode, fn: (leaf: SavedLeaf) => SavedLeaf | null): Sa
 export function templateFromTree(root: PaneNode, base: FolderBase | null): { root: SavedNode | null; skipped: number } {
   let skipped = 0;
   const out = mapTree(saveNode(root, true), (leaf) => {
-    if (TEMPLATE_SKIP_KINDS.includes(leaf.kind)) {
+    if (TEMPLATE_SKIP_KINDS.includes(leaf.kind) || (leaf.kind === "chat" && !leaf.chat)) {
       skipped += 1;
       return null;
     }
@@ -136,7 +173,12 @@ export function templateFromTree(root: PaneNode, base: FolderBase | null): { roo
 }
 
 export function hasRelativeFolders(root: SavedNode): boolean {
-  return templateLeaves(root).some((l) => (l.cwd !== undefined && isRelativeFolder(l.cwd)) || (l.path !== undefined && isRelativeFolder(l.path)));
+  return templateLeaves(root).some((l) =>
+    FOLDER_FIELDS.some((f) => {
+      const v = folderAt(l, f);
+      return v !== undefined && isRelativeFolder(v);
+    }),
+  );
 }
 
 /** 기준이 없으면 상대 폴더 칸을 지운다 — 그 타일은 기본 폴더에서 연다 */
@@ -144,13 +186,34 @@ export function resolveTemplate(root: SavedNode, base: FolderBase | null): Saved
   return (
     mapTree(root, (raw) => {
       const leaf: SavedLeaf = { ...raw };
-      for (const field of ["cwd", "path"] as const) {
-        const value = leaf[field];
+      for (const field of FOLDER_FIELDS) {
+        const value = folderAt(leaf, field);
         if (value === undefined || !isRelativeFolder(value)) continue;
-        if (base) leaf[field] = resolveFolder(value, base.folder);
-        else delete leaf[field];
+        // 채팅 잎은 원격 폴더 아래로 풀지 않는다(메인 PC 에서 돈다)
+        const usable = base && (field !== "chatCwd" || base.remote === null);
+        setFolder(leaf, field, usable ? resolveFolder(value, base.folder) : undefined);
       }
       return leaf;
+    }) ?? root
+  );
+}
+
+/**
+ * 열 때마다 부른다 — 템플릿에서 선 채팅 타일은 늘 새 항목 · 새 대화다(한 대화는 한 곳). 파일의 `chatId` 는 자리 값이라 믿지 않는다.
+ * `seed` 는 템플릿에 없는 칸만 채운다 — 띄우기 전에 보일 CLI 기본(`seen`) · 저장 때 걷힌 권한 모드 자리의 마지막 고르기.
+ */
+export function freshChatLeaves(
+  root: SavedNode,
+  newId: () => string,
+  seed: (cli: ChatTileSpec["cli"]) => Pick<ChatTileSpec, "seen" | "permMode"> = () => ({}),
+): SavedNode {
+  return (
+    mapTree(root, (leaf) => {
+      if (leaf.kind !== "chat" || !leaf.chat) return leaf;
+      const chat: ChatTileSpec = { ...seed(leaf.chat.cli), ...leaf.chat, chatId: newId() };
+      delete chat.conv;
+      delete chat.collabMode;
+      return { ...leaf, chat };
     }) ?? root
   );
 }
@@ -185,8 +248,13 @@ export interface FirstAiPatch {
   cwd?: string;
 }
 
+/** 실행 줄(`autorun`)을 바꾸는 대상이라 터미널 AI 잎만 — 채팅 잎은 뽑지 않는다 */
+function isTerminalAi(leaf: SavedLeaf): boolean {
+  return leaf.kind !== "chat" && leafChip(leaf) === "ai";
+}
+
 export function firstAiLeaf(root: SavedNode): SavedLeaf | null {
-  return templateLeaves(root).find((l) => leafChip(l) === "ai") ?? null;
+  return templateLeaves(root).find(isTerminalAi) ?? null;
 }
 
 /** 로컬 잎이면 MCP 토큰 표식도 켠다 — AI 타일이다(`newAiPane` 과 같다) */
@@ -194,7 +262,7 @@ export function withFirstAi(root: SavedNode, patch: FirstAiPatch): SavedNode {
   let done = false;
   return (
     mapTree(root, (leaf) => {
-      if (done || leafChip(leaf) !== "ai") return leaf;
+      if (done || !isTerminalAi(leaf)) return leaf;
       done = true;
       const out: SavedLeaf = { ...leaf, autorun: patch.autorun };
       if (patch.cwd !== undefined) out.cwd = patch.cwd;
@@ -221,6 +289,8 @@ export function leafChip(leaf: SavedLeaf): TemplateChip {
       return leaf.autorun ? "ai" : "shell";
     case "ssh":
       return leaf.autorun ? "ai" : "ssh";
+    case "chat":
+      return "ai";
     case "query":
       return "db";
     case "localfs":
@@ -285,12 +355,21 @@ function tailOf(p: string): string {
   return parts[parts.length - 1] || p;
 }
 
+function folderLabel(p: string | undefined): string | undefined {
+  if (!p) return undefined;
+  return p === "." ? "." : isRelativeFolder(p) ? p.slice(2) : tailOf(p);
+}
+
 export function leafTarget(leaf: SavedLeaf): { host?: string; connId?: string; agent?: string; folder?: string; file?: string } {
-  const folder = leaf.cwd ? (leaf.cwd === "." ? "." : isRelativeFolder(leaf.cwd) ? leaf.cwd.slice(2) : tailOf(leaf.cwd)) : undefined;
+  const folder = folderLabel(leaf.cwd);
   const agent = leaf.autorun ? leaf.autorun.trim().split(/\s+/)[0] : undefined;
   switch (leaf.kind) {
     case "local":
       return { ...(agent ? { agent } : {}), ...(folder ? { folder } : {}) };
+    case "chat": {
+      const chatFolder = folderLabel(leaf.chat?.cwd);
+      return { ...(leaf.chat ? { agent: leaf.chat.cli } : {}), ...(chatFolder ? { folder: chatFolder } : {}) };
+    }
     case "ssh":
       return { host: leaf.adhoc ? (leaf.alias ?? leaf.adhoc.host) : (leaf.alias ?? ""), ...(agent ? { agent } : {}), ...(folder ? { folder } : {}) };
     case "query":

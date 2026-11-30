@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 44;
+pub(crate) const PROTOCOL_MAX: u32 = 47;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -125,6 +125,16 @@ pub(crate) const CHAT_TILE_EXTRA_PROTOCOL: u32 = 43;
 /// Codex 권한 모드 autoReview · fullAccess(계획은 권한 모드가 아니다). 낮은 서버는 collabMode 를 버리고 새 권한 모드를 버리므로
 /// GUI 프록시가 옛 꼴(`permMode: "plan"`)로 옮길 수 있는 것만 보내고 나머지는 `[server-outdated]` 로 거절한다.
 pub(crate) const CHAT_TILE_COLLAB_PROTOCOL: u32 = 44;
+
+/// 채팅 타일 마지막 고르기 읽기 op `chat_tile_last` · 사건 `chat-tile-last`
+pub(crate) const CHAT_TILE_LAST_PROTOCOL: u32 = 45;
+
+/// 채팅 타일 턴 중 보내기 — 보내기 답 `delivery` · 쥔 글 취소 op `chat_tile_cancel_held` · 스냅숏 `steer` · `queued` · 사건 `userQueued` · `userDropped`.
+/// 옛 서버는 턴 중 보내기를 모른다(Claude 는 짝을 잃는다) — 창은 스냅숏의 `steer` 로 알고 그 서버에는 턴 중에 보내지 않는다.
+pub(crate) const CHAT_TILE_STEER_PROTOCOL: u32 = 46;
+
+/// 채팅 타일 완료 확인 공유 op `chat_tile_seen` · 방송 `chat-tile-seen`(몸은 채팅 id · 세대 · 번호뿐). 낮으면 GUI 프록시가 보내지 않는다.
+pub(crate) const CHAT_TILE_SEEN_PROTOCOL: u32 = 47;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -342,11 +352,11 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "producer_chat_open" | "producer_chat_send" | "producer_chat_interrupt" | "producer_chat_set_model" | "producer_chat_set_effort"
         | "producer_chat_decide" | "producer_chat_queue_cancel" | "producer_chat_close" | "producer_chat_subscribe"
         | "producer_chat_unsubscribe" => Some(Grade::Write),
-        "chat_tile_attach" | "chat_tile_list" => Some(Grade::Read),
+        "chat_tile_attach" | "chat_tile_list" | "chat_tile_last" => Some(Grade::Read),
         "chat_tile_open" | "chat_tile_send" | "chat_tile_interrupt" | "chat_tile_set_model" | "chat_tile_set_effort"
         | "chat_tile_set_perm_mode" | "chat_tile_decide" | "chat_tile_compact" | "chat_tile_rewind" | "chat_tile_close" | "chat_tile_subscribe"
         | "chat_tile_unsubscribe" | "chat_tile_review" | "chat_tile_goal" | "chat_tile_set_tier" | "chat_tile_mcp_status"
-        | "chat_tile_cli_settings" | "chat_tile_stop_task" | "chat_tile_set_collab_mode" => Some(Grade::Write),
+        | "chat_tile_cli_settings" | "chat_tile_stop_task" | "chat_tile_set_collab_mode" | "chat_tile_cancel_held" | "chat_tile_seen" => Some(Grade::Write),
         // 타일 권한 카드의 결정은 **승인 등급 프레임이 아니다** — CLI 훅의 응답으로만 가고 PTY 에 쓰지 않는다.
         "tile_permission_snapshot" => Some(Grade::Read),
         "tile_permission_decide" | "tile_permission_face" => Some(Grade::Write),

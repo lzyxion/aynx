@@ -2,6 +2,8 @@ import { toast } from "$lib/toast.svelte.js";
 import { showNotice } from "$lib/app/notice";
 import { isAgentPane } from "$lib/app/agent-status.svelte.js";
 import { stageAgentFiles, stageFsPaths } from "$lib/agent-attachments";
+import { attachChatTileFiles, attachChatTileFsDrag } from "$lib/app/chat-tile-attach";
+import { focusPaneBody } from "$lib/pane/focus";
 import { flipViewOf } from "$lib/pane/ai-flip.svelte.js";
 import { baseName } from "$lib/pane/composer-attachments";
 import { stageComposerAttachments } from "$lib/pane/composer-attachments.svelte.js";
@@ -266,11 +268,22 @@ async function pasteAttachment(
   }
 }
 
+/** 채팅 타일은 놓인 곳(대화 영역 · 입력 칸)과 상관없이 입력 칸 칩으로 받는다 — 보내기는 사람이 한다 */
+function attachToChatTile(tabId: string, paneId: string, attach: () => void): void {
+  focusTile(tabId, paneId);
+  focusPaneBody(paneId);
+  attach();
+}
+
 export function pasteFsDrag(tabId: string, paneId: string, drag: FsDrag): void {
   // 동기로 지금 읽는다 — 드롭이 끝나면 끌기 쪽이 그 값을 지운다.
   const sameWindow = fsDragActive() !== null;
   const tab = residentWindowTabs().find((t) => t.id === tabId);
   const pane = tab ? findPane(tab.root, paneId) : null;
+  if (pane?.kind === "chat" && drag.paths.length > 0) {
+    attachToChatTile(tabId, paneId, () => attachChatTileFsDrag(paneId, drag));
+    return;
+  }
   if (!pane || !hasSession(pane.kind) || drag.paths.length === 0) return;
   const action = fsDropAction(fsDropRouteTo(pane, drag, sameWindow), isAgentPane(pane), pane.kind);
   const named = drag.paths.map((p) => ({ name: baseName(p) }));
@@ -303,6 +316,11 @@ export function dropFiles(tabId: string, paneId: string, files: File[]): void {
 
   if (hasSession(pane.kind) && isAgentPane(pane)) {
     void attachFiles(tabId, paneId, files);
+    return;
+  }
+
+  if (pane.kind === "chat") {
+    attachToChatTile(tabId, paneId, () => attachChatTileFiles(paneId, files));
     return;
   }
 

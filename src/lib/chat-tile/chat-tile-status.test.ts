@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatTileBgDoneNotifyKind, chatTileDot, chatTileResolvedBy, chatTileTurnNotifyKind } from "./chat-tile-status";
+import { chatTileBgDoneNotifyKind, chatTileClock, chatTileDot, chatTileResolvedBy, chatTileTime, chatTileTurnNotifyKind } from "./chat-tile-status";
 
 const base = { status: "ready" as const, sending: false, pending: 0, unseen: false };
 
@@ -19,6 +19,36 @@ describe("chatTileDot — 권한 > 실행 > 끝남", () => {
     expect(chatTileDot({ ...base, status: "stopped", unseen: true })).toBe("finished");
     expect(chatTileDot(base)).toBeNull();
     expect(chatTileDot({ ...base, status: "stopped" })).toBeNull();
+  });
+});
+
+describe("chatTileClock · chatTileTime — 점이 바뀐 순간만 기억한다", () => {
+  it("쉬는 중에 처음 보면 시각 없음 · 도는 중에 처음 보면 턴 시작을 모른다(active)", () => {
+    expect(chatTileTime(null, chatTileClock(null, null, 10))).toBeNull();
+    expect(chatTileTime("finished", chatTileClock(null, null, 10))).toBeNull();
+    expect(chatTileTime("running", chatTileClock(null, "running", 10))).toEqual({ kind: "active", at: 10 });
+    expect(chatTileTime("permission", chatTileClock(null, "permission", 10))).toBeNull();
+    expect(chatTileTime(null, null)).toBeNull();
+  });
+
+  it("쉼 → 실행 = 턴 시작 · 권한을 거쳐도 턴 시작은 그대로 · 끝나면 끝난 시각", () => {
+    let c = chatTileClock(null, null, 0);
+    c = chatTileClock(c, "running", 100);
+    expect(chatTileTime("running", c)).toEqual({ kind: "turn", at: 100 });
+    c = chatTileClock(c, "permission", 200);
+    expect(chatTileTime("permission", c)).toEqual({ kind: "asked", at: 200 });
+    c = chatTileClock(c, "running", 300);
+    expect(chatTileTime("running", c)).toEqual({ kind: "turn", at: 100 });
+    c = chatTileClock(c, null, 400);
+    expect(chatTileTime("finished", c)).toEqual({ kind: "ended", at: 400 });
+    expect(chatTileTime(null, c)).toEqual({ kind: "ended", at: 400 });
+    c = chatTileClock(c, "running", 500);
+    expect(chatTileTime("running", c)).toEqual({ kind: "turn", at: 500 });
+  });
+
+  it("같은 점이면 앞 기억을 그대로", () => {
+    const c = chatTileClock(chatTileClock(null, null, 0), "running", 100);
+    expect(chatTileClock(c, "running", 900)).toBe(c);
   });
 });
 

@@ -66,7 +66,22 @@ export interface ChatTileSnapshot {
   /** 이 프로세스가 알린 작업(Claude — 끝난 것은 합계까지) · 지금 백그라운드 목록 — 옛 서버 · Codex 는 칸이 없거나 빈 목록 */
   tasks?: TaskViewWire[];
   background?: BgTaskWire[];
+  /** 턴 중 보내기를 받는다(판 46) — 옛 서버는 칸이 없다(그 서버에는 턴 중에 보내지 않는다) */
+  steer?: boolean;
+  /** 턴 중에 받아 둔 사람 글(보낸 순서) — 옛 서버는 칸이 없다 */
+  queued?: ChatTileQueuedWire[];
 }
+
+/** 받아 둔 사람 글 — `files` = 첨부 이름 */
+export interface ChatTileQueuedWire {
+  clientId: string;
+  text: string;
+  files: string[];
+  state: "passed" | "held";
+}
+
+/** 보내기의 길 — `turn` 새 턴 · `passed` 도는 턴에 넘김 · `held` 서버가 쥠(옛 서버는 칸이 없다) */
+export type ChatTileDelivery = "turn" | "passed" | "held";
 
 /** `stale` = CLI 를 다시 띄운 뒤 아직 알리지 않았다 */
 export interface ChatTileMcpStatus {
@@ -180,8 +195,13 @@ export function chatTileSend(
   images: readonly string[] = [],
   files: readonly string[] = [],
   skills: readonly string[] = [],
-): Promise<{ epoch: number }> {
+): Promise<{ epoch: number; delivery?: ChatTileDelivery }> {
   return invoke("chat_tile_send", { chat, epoch, text, clientId, images, files, skills: [...skills] });
+}
+
+/** 서버가 쥔 글(`held`)만 거둔다 — 넘긴 글은 `[already-passed]` · 답은 사건 `userDropped{canceled}` 로도 온다 */
+export function chatTileCancelHeld(chat: string, epoch: number, clientId: string): Promise<boolean> {
+  return invoke("chat_tile_cancel_held", { chat, epoch, clientId });
 }
 
 /** 사람이 부른 맥락 압축 — 띄우지 않는다(프로세스 없으면 `[not-started]`) · Codex 는 지침을 받지 않는다 */
@@ -281,6 +301,21 @@ export function chatTileAttach(chat: string): Promise<ChatTileSnapshot> {
 export function chatTileList(): Promise<ChatTileRow[]> {
   return invoke("chat_tile_list");
 }
+
+/** 새 타일이 물려받는 사람의 마지막 고르기(CLI 별) — 읽기만 · 거르기는 `parseChatTileLast` */
+export function chatTileLast(): Promise<unknown> {
+  return invoke("chat_tile_last");
+}
+
+/** 다른 창의 고르기 — 몸은 `chatTileLast` 의 표와 같다 */
+export const CHAT_TILE_LAST_EVENT = "chat-tile-last";
+
+/** 완료 확인 공유 — 서버는 방송만 한다(`chat-tile-seen{chat, epoch, seq}`). 판 47 미만 서버면 보내지 않고 `{sent: false}` */
+export function chatTileSeen(chat: string, epoch: number, seq: number): Promise<{ sent: boolean }> {
+  return invoke("chat_tile_seen", { chat, epoch, seq });
+}
+
+export const CHAT_TILE_SEEN_EVENT = "chat-tile-seen";
 
 /** 이 창의 통로 하나 — 다시 부르면 서버 · GUI 모두 갈음 */
 export function chatTileSubscribe(chat: string, channel: Channel<unknown>): Promise<{ subGen: number; snapshot: ChatTileSnapshot }> {

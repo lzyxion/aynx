@@ -5,14 +5,14 @@
 
 import type { ChatTileCliMode } from "./chat-tile-api";
 
-/** 명세 · open 에 실을 수 있는 값 — Claude `auto` 는 서버가 open 에서 버린다(띄우기 전에는 쓸 수 있는지 모른다) */
+/** 명세 · open 에 실을 수 있는 값 — 미지원 모델의 Claude `auto` 는 CLI 가 오류 없이 `default` 로 뜨고 서버가 그 알림을 따라간다 */
 export const CLAUDE_MODES: readonly string[] = ["default", "acceptEdits", "plan", "auto"];
 /** Codex 실행 권한 — 메뉴 순서 그대로(Ask for approval · Approve for me · Full Access · Read Only) */
 export const CODEX_MODES: readonly string[] = ["auto", "autoReview", "fullAccess", "readOnly"];
 /** Codex 작업 모드 */
 export const COLLAB_MODES: readonly string[] = ["default", "plan"];
 
-/** CLI 가 아직 알리지 않았을 때의 메뉴 — Claude `auto` 는 서버가 알린 `choices` 에 있을 때만 */
+/** CLI 가 아직 알리지 않았을 때의 메뉴 — Claude `auto` 는 서버가 알린 `choices` 에 있거나 명세가 이미 쥔 값일 때만 */
 const CLAUDE_FALLBACK: readonly string[] = ["default", "acceptEdits", "plan"];
 
 function modesOf(cli: string): readonly string[] {
@@ -48,7 +48,7 @@ export interface ChatModeView {
   current: string | null;
   /** current 가 choices 밖(사용자 설정의 bypass · 묻지 않기 · Codex custom) */
   foreign: boolean;
-  /** 메뉴 줄 — cliMode.choices, 없으면 CLI 별 기본(Claude 앞 셋 · Codex 셋) */
+  /** 메뉴 줄 — cliMode.choices, 없으면 CLI 별 기본(Claude 앞 셋 · Codex 넷) + 명세의 값 */
   choices: string[];
 }
 
@@ -58,6 +58,8 @@ export function chatModeView(cli: "claude" | "codex", cliMode: ChatTileCliMode |
   const choices = cliMode
     ? cliMode.choices.filter((m) => allowed.includes(m))
     : [...(cli === "claude" ? CLAUDE_FALLBACK : CODEX_MODES)];
+  // 띄우기 전 명세의 값(새 타일이 물려받은 Claude `auto` 등)은 경고 표지가 아니다
+  if (!cliMode && permMode !== null && permModeOk(cli, permMode) && !choices.includes(permMode)) choices.push(permMode);
   const current = cliMode?.mode ?? permMode ?? null;
   return { current, foreign: current !== null && !choices.includes(current), choices };
 }

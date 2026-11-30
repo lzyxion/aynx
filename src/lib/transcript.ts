@@ -121,28 +121,35 @@ export interface LiveRow {
   files?: readonly string[];
   /** 기록의 `upic` 과 같은 모양 */
   sentPics?: readonly { name: string; url: string }[];
+  /** 채팅 타일 — 턴 중에 보내 아직 읽히지 않은 사람 말(흐린 말풍선 · 설명 글 없음). 값은 대기 상태 */
+  waiting?: string;
+  /** 대기 말풍선 아래의 [취소] — 서버가 쥔 글만 */
+  cancel?: { label: string; aria: string; busy: boolean; touch: boolean; run: () => void } | null;
 }
 
 /**
  * 턴이 도는 동안 받은 기록을 어디서 자를까(`null` = 자르지 않는다) — 그 쪽에는 이미 지금 턴의 앞부분이 들어 있어 꼬리와 겹친다.
  * 보낸 말이 있으면 기록의 마지막 사람 말이 그 글일 때만 그 말부터(앞 턴을 자르지 않는다), F5(`userText: null`)면 마지막 사람 말 뒤부터.
+ * `earlier` = 같은 턴에 먼저 읽힌 사람 말(채팅 타일의 끼워 넣은 글 · 앞 → 뒤) — 기록 끝의 사람 말들이 그 차례와 맞으면 턴 첫 말부터 자른다.
+ * 기록에 아직 적히지 않은 뒤쪽 말은 건너뛰고 맞춰 본다.
  */
 export function liveCut(
   items: readonly TranscriptItem[],
-  hold: { userText: string | null } | null,
+  hold: { userText: string | null; earlier?: readonly string[] } | null,
   same: (sent: string, recorded: string | null) => boolean,
 ): number | null {
   if (!hold) return null;
-  let at = -1;
-  for (let i = items.length - 1; i >= 0; i--) {
-    if (items[i].role === "user") {
-      at = i;
-      break;
-    }
+  const users: number[] = [];
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].role === "user") users.push(i);
+  if (users.length === 0) return null;
+  if (hold.userText === null) return users[0] + 1;
+  const turn = [...(hold.earlier ?? []), hold.userText];
+  // 기록의 마지막 사람 말 = 턴의 m 번째 말 — 그 앞 말들이 기록에서도 바로 앞 사람 말들이면 턴 첫 말의 자리
+  for (let m = turn.length - 1; m >= 0; m--) {
+    if (m + 1 > users.length) continue;
+    if (turn.slice(0, m + 1).every((t, k) => same(t, items[users[m - k]].text))) return users[m];
   }
-  if (at < 0) return null;
-  if (hold.userText === null) return at + 1;
-  return same(hold.userText, items[at].text) ? at : null;
+  return null;
 }
 
 /** 수식 없는 `V`(물리 키 — 한글 자판의 ㅍ 도 같다) */

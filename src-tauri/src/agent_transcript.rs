@@ -162,8 +162,37 @@ fn local_command_marker(t: &str) -> bool {
     .any(|m| t.starts_with(m))
 }
 
+/// 턴 중에 받아 **같은 턴에 흡수된** 사람 글 — Claude 는 이 글을 `user` 줄이 아니라 `queued_command` 첨부 줄로만 적는다(2.1.332 실측 ·
+/// 그 글에는 파일 체크포인트도 없어 되감기 기준점을 내지 않는다). 작업 알림(`task-notification`) · 다른 에이전트 글(`origin.kind:"peer"` ·
+/// `isMeta`)은 사람 말이 아니다. 글은 `prompt` 원문(`rendered` 의 `<system-reminder>` 포장이 아니다).
+fn claude_queued(v: &Value) -> Vec<Ev> {
+    let a = &v["attachment"];
+    if a["type"] != "queued_command" || a["commandMode"] != "prompt" || a["isMeta"] == true || v["isMeta"] == true || v["isSidechain"] == true {
+        return Vec::new();
+    }
+    if !a["origin"]["kind"].as_str().is_none_or(|k| k == "human") {
+        return Vec::new();
+    }
+    let (text, images) = match &a["prompt"] {
+        Value::String(s) => (s.clone(), 0),
+        // 그림은 [`image_parts`] 가 같은 차례로 센다
+        Value::Array(parts) => (
+            parts.iter().filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str()).filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n\n"),
+            parts.iter().filter(|p| p["type"] == "image").count() as u32,
+        ),
+        _ => return Vec::new(),
+    };
+    if (text.trim().is_empty() && images == 0) || interrupt_marker(&text) {
+        return Vec::new();
+    }
+    vec![Ev::Text { who: Speaker::User, text, images }]
+}
+
 pub(crate) fn claude_events(v: &Value) -> Vec<Ev> {
     let ty = v["type"].as_str().unwrap_or("");
+    if ty == "attachment" {
+        return claude_queued(v);
+    }
     if !matches!(ty, "user" | "assistant") {
         return Vec::new();
     }
@@ -684,6 +713,8 @@ const IMAGE_LINE_MAX_BYTES: u64 = 48 * 1024 * 1024;
 fn image_parts(v: &Value) -> Vec<&Value> {
     let (parts, kind) = if v["type"] == "user" {
         (&v["message"]["content"], "image")
+    } else if v["type"] == "attachment" && v["attachment"]["type"] == "queued_command" {
+        (&v["attachment"]["prompt"], "image")
     } else if v["type"] == "response_item" && v["payload"]["type"] == "message" {
         (&v["payload"]["content"], "input_image")
     } else {
@@ -1974,7 +2005,7 @@ pub(crate) fn claude_rewind_point(path: &Path, anchor: &str) -> Option<RewindPoi
     let (mut found, mut last, mut before_compact) = (false, None, false);
     for raw in f.split(b'\n').map_while(Result::ok) {
         let boundary = raw.windows(COMPACT_MARK.len()).any(|w| w == COMPACT_MARK);
-        // 사람 줄은 늘 `"type":"user"` 를 품는다 — 나머지 줄은 파싱하지 않는다
+        // 기준점을 내는 사람 줄은 늘 `"type":"user"` 를 품는다(흡수된 끼운 글 = `queued_command` 첨부는 기준점이 없다) — 나머지 줄은 파싱하지 않는다
         if !boundary && !raw.windows(6).any(|w| w == b"\"user\"") {
             continue;
         }

@@ -3,6 +3,7 @@
   import { workspaceMainWindow } from "$lib/app/workspaces.svelte.js";
   import { chatDockAvailable } from "$lib/app/chat-dock.svelte.js";
   import { isRemote } from "$lib/app/window.svelte.js";
+  import { settings } from "$lib/settings.svelte.js";
   import { actionLabel, comboFromEvent, effectiveCombo } from "$lib/keybindings";
   import { comboChips, keyChip, mouseChip, nthChip, type Chip } from "$lib/cheatsheet";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -173,6 +174,15 @@
         reg("files-preview"),
       ]),
     },
+    // 카드 답의 고정 키(`chat-tile/chat-tile-card-keys.ts`) — 채팅 타일이 켜져 있을 때만
+    ...(settings.chatTile
+      ? [
+          {
+            title: t("commands.cheatsheet.chatTile.title"),
+            rows: [fixed("commands.cheatsheet.chatTile.card", [k("Ctrl+1…9")]), fixed("commands.cheatsheet.chatTile.next", [k("Ctrl+Enter")])],
+          },
+        ]
+      : []),
     // 마우스 몸짓 묶음은 두지 않는다 — 단축키 표로 좁힌다
   ]);
 

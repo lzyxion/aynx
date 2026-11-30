@@ -15,7 +15,8 @@
 // 그 타일(화면은 남는다) ⑥ 더 보기 · 0 이 되어도 화면 유지 ⑦ 재개가 갈 자리 1–4 ⑧ 설정 off ⑨ 저장 — 주소만,
 // 제목 없음 ⑩ 예외 0 ⑪ 기록 보기 — 시작 화면 V · 줄 단추 · 머리의 재개 · 이전 더 보기 · Escape/포커스 · 팔레트 Ctrl+Enter.
 // 팔레트의 밖에서 열린 대화 Enter = 기록 시트(시트의 [재개]가 한 번 묻는다). 대시보드 "지난 대화" 줄은 4dda594 에 빠져
-// 그 판(대시보드 V · 대시보드 줄 확인)은 없다. Ⓑ 채팅으로 열기(끔/켬 · 그 자리 갈음 · 템플릿을 골라 둔 채 Alt+Enter).
+// 그 판(대시보드 V · 대시보드 줄 확인)은 없다. Ⓑ 채팅으로 열기(끔/켬 · 그 자리 갈음 · 템플릿을 골라 둔 채 Alt+Enter ·
+// 채팅 잎이 든 템플릿 — 열 때마다 새 chatId · 저장 미리보기).
 // PNG: pstart.png · pstart-light.png · pstart-split.png · viewer.png · pstart-chat.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
@@ -598,6 +599,19 @@ co = JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`));
 check(armedNow === true && co.length === 2 && co[1].mode.conv === id(42) && b1.panes.length === 1 && b1.panes[0].kind === "chat" && (await chatCount()) === n0 + 1, `B3 템플릿을 골라 둔 채 Alt+Enter → 채팅 잎 하나 (armed ${armedNow} · ${JSON.stringify(b1.panes.map((p) => p.kind))})`);
 const launchesB = await ev(`window.__launch.filter(l => l.id === '${id(42)}').length`);
 check(launchesB === 0, "B3 터미널 명세를 묻지 않는다");
+
+// B6 채팅 잎이 든 템플릿 — 열 때마다 새 chatId · 대화 없음 · 템플릿 값 · 상대 폴더 풀기, 저장하면 자리 id 로 돌아간다
+const TPL_CHAT_ID = "ct-00000000-0000-0000-0000-000000000000";
+await ev(`window.__tpl = JSON.stringify({ version: 1, templates: [{ id: 't-2', name: 'Chat tab', projectId: 'P4', root: { dir: 'row', ratio: 0.5, a: { kind: 'chat', chat: { chatId: '${TPL_CHAT_ID}', cli: 'codex', model: 'gpt-5', effort: 'high', cwd: './api', permMode: 'auto' } }, b: { kind: 'local', shell: 'pwsh' } }, savedAt: Date.now() - 3600000 }] })`);
+await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`); await sleep(300);
+const openChatTpl = async () => { await freshStart("P4"); await focusStart(); await key("Digit1", 0, "1"); await sleep(1200); return (await chatState()).panes.find((p) => p.kind === "chat")?.chat ?? null; };
+const c1 = await openChatTpl();
+const c2 = await openChatTpl();
+check(!!c1 && !!c2 && c1.chatId !== c2.chatId && ![c1.chatId, c2.chatId].includes(TPL_CHAT_ID) && !c1.conv && !c2.conv, `B6 두 번 열면 서로 다른 새 chatId · 대화 없음 (${JSON.stringify([c1?.chatId, c2?.chatId, c1?.conv, c2?.conv])})`);
+check(c1?.cli === "codex" && c1?.model === "gpt-5" && c1?.effort === "high" && c1?.permMode === "auto" && c1?.cwd === "C:\\src\\infra\\api", `B6 템플릿 값 · 폴더 풀기 (${JSON.stringify(c1)})`);
+const tplRoot = JSON.parse(await ev(`(async () => { const m = await ${tplMod}; const w = await ${tabsMod}; m.openTabTemplateSave(w.activeTab().id); const f = m.tabTemplateSaveForm(); m.cancelTabTemplateSave(); return JSON.stringify(f?.root ?? null); })()`));
+const tplChat = tplRoot?.a?.chat ?? tplRoot?.chat ?? null;
+check(tplChat?.chatId === TPL_CHAT_ID && tplChat?.cwd === "./api" && !("conv" in tplChat) && !("seen" in tplChat), `B6 저장 미리보기 = 자리 id · 상대 폴더 (${JSON.stringify(tplRoot)})`);
 await ev(`window.__tpl = null`);
 await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`);
 // 끝 — 만든 탭을 걷고 빈 탭 하나

@@ -98,6 +98,8 @@ export interface AgentTileInput {
   tabTitle: string;
   /** 로고 이름(`"claude"` · `"codex"`) — 모르면 `null` */
   ai: string | null;
+  /** 훅 신호가 없는 타일(채팅 타일)이 직접 넘기는 시각 — 있으면 `signals` · `turnStartedAt` 대신 쓴다 */
+  time?: AgentTime;
 }
 
 export interface AgentCardText {
@@ -110,7 +112,7 @@ export function agentCardText(tile: AgentTileInput): AgentCardText {
   return {
     title: tile.place.project ?? (tile.tabTitle.trim() || "?"),
     sub: tile.place.project ? tile.place.worktree : null,
-    time: agentTime(tile.status, tile.signals, tile.turnStartedAt),
+    time: tile.time !== undefined ? tile.time : agentTime(tile.status, tile.signals, tile.turnStartedAt),
   };
 }
 

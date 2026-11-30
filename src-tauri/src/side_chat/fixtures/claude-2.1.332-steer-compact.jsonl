@@ -1,0 +1,21 @@
+{"type":"system","subtype":"init","session_id":"11111111-2222-4333-8444-0000000000b1","model":"claude-haiku-5-5","permissionMode":"default"}
+{"type":"user","message":{"role":"user","content":"Say only hi."},"session_id":"11111111-2222-4333-8444-0000000000b1","parent_tool_use_id":null,"uuid":"UUID_1","isReplay":true}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"hi"}]},"parent_tool_use_id":null,"session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":1,"result":"hi","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"fixture":"압축 op — 사람 글은 서버가 쥔다"}
+{"type":"command_lifecycle","command_uuid":"c0000000-0000-4000-8000-000000000c09","state":"queued","uuid":"c0000000-0000-4000-8000-000000000c01","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"system","subtype":"status","status":"compacting","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"fixture":"압축 중"}
+{"type":"system","subtype":"status","status":null,"compact_result":"success","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"system","subtype":"init","session_id":"11111111-2222-4333-8444-0000000000b1","model":"claude-haiku-5-5","permissionMode":"default"}
+{"type":"system","subtype":"compact_boundary","session_id":"11111111-2222-4333-8444-0000000000b1","compact_metadata":{"trigger":"manual","pre_tokens":36241,"post_tokens":8335}}
+{"type":"user","message":{"role":"user","content":"This session is being continued from a previous conversation."},"session_id":"11111111-2222-4333-8444-0000000000b1","parent_tool_use_id":null,"uuid":"c0000000-0000-4000-8000-000000000c02","isSynthetic":true}
+{"type":"user","message":{"role":"user","content":"<local-command-stdout>Compacted </local-command-stdout>"},"session_id":"11111111-2222-4333-8444-0000000000b1","parent_tool_use_id":null,"uuid":"c0000000-0000-4000-8000-000000000c03","isReplay":true}
+{"type":"user","message":{"role":"user","content":"<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"},"session_id":"11111111-2222-4333-8444-0000000000b1","parent_tool_use_id":null,"uuid":"c0000000-0000-4000-8000-000000000c09","isReplay":true}
+{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"fixture":"쥔 글을 넘긴다(새 턴)"}
+{"type":"command_lifecycle","command_uuid":"UUID_2","state":"started","uuid":"c0000000-0000-4000-8000-000000000c04","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"system","subtype":"init","session_id":"11111111-2222-4333-8444-0000000000b1","model":"claude-haiku-5-5","permissionMode":"default"}
+{"type":"user","message":{"role":"user","content":"After the compaction, answer only 'after compact'."},"session_id":"11111111-2222-4333-8444-0000000000b1","parent_tool_use_id":null,"uuid":"UUID_2","isReplay":true}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"after compact"}]},"parent_tool_use_id":null,"session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":1,"result":"after compact","session_id":"11111111-2222-4333-8444-0000000000b1"}

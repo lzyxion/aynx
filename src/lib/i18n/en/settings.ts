@@ -1410,7 +1410,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "ai.args.preview": "Command to run:",
   "ai.args.invalid": "Not applied — {reason}",
   "ai.args.danger": "This option skips permission checks — it applies to every {agent} Aynx starts",
-  "ai.args.note": "Added only to agents Aynx starts (AI tiles · shell menu · project start screen · resume · continue in a new conversation) — commands you type in a shell stay as typed. Split on spaces, grouped by quotes. No shell syntax (; & | < > ` $) or variables; each argument is re-quoted for the tile's shell.",
+  "ai.args.note": "Added only to agents Aynx starts (AI tiles · shell menu · project start screen · resume · continue in a new conversation) — commands you type in a shell stay as typed. Split on spaces, grouped by quotes. No shell syntax (; & | < > ` $) or variables; each argument is re-quoted for the tile's shell. Not added to chat tiles — pick their permissions with the tile's mode chip.",
   // ── Auto-approval ─────────────────────────────────────────────────────────
   // 늘 보이는 위험 경고 한 줄 — `middle` 과 `middle2` 사이에 `<code>&&</code>` 가 들어간다.
   "automation.pipes.label": "Allow pipes (|)",

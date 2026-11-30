@@ -22,8 +22,8 @@ use tauri::Manager;
 use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
-    CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL,
-    CHAT_TILE_SLASH_PROTOCOL,
+    CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_LAST_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL,
+    CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL, CHAT_TILE_STEER_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -212,6 +212,7 @@ pub async fn chat_tile_open(
 
 /// 프로세스가 없으면 서버가 여기서 띄우고 준비를 기다린다 — 그래서 시한이 길다. 첨부 경로는 서버가 다시 본다.
 /// `skills` 는 이름만(경로는 서버의 어댑터가 제 목록에서 찾는다) — 옛 서버는 칸을 버려 글의 `$이름` 만 가니 판으로 막지 않는다.
+/// 턴 중 보내기는 판 46 서버만 안다 — 창이 스냅숏의 `steer` 로 가른다(이 명령은 턴 상태를 모른다). 판 46 서버의 답에는 `delivery` 가 있다.
 #[tauri::command]
 pub async fn chat_tile_send(
     chat: String,
@@ -396,6 +397,21 @@ pub async fn chat_tile_stop_task(chat: String, epoch: u64, task_id: String) -> R
     call(Grade::Write, "chat_tile_stop_task", json!({ "chat": chat, "epoch": epoch, "taskId": task_id })).await
 }
 
+/// 사람이 쥔 글(끼워 넣을 수 없는 턴 동안 서버가 쥔 것)을 취소한다 — 넘긴 글은 `[already-passed]`. 판 46 서버에만(옛 서버에는 쥔 글이 없다).
+#[tauri::command]
+pub async fn chat_tile_cancel_held(chat: String, epoch: u64, client_id: String) -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < CHAT_TILE_STEER_PROTOCOL) {
+        return Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 채팅 타일의 대기 글을 취소할 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot cancel waiting chat tile messages — restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        ));
+    }
+    call(Grade::Write, "chat_tile_cancel_held", json!({ "chat": chat, "epoch": epoch, "clientId": client_id })).await
+}
+
 #[tauri::command]
 pub async fn chat_tile_close(chat: String) -> Result<Value, String> {
     call(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await
@@ -409,6 +425,24 @@ pub async fn chat_tile_attach(chat: String) -> Result<Value, String> {
 #[tauri::command]
 pub async fn chat_tile_list() -> Result<Value, String> {
     call(Grade::Read, "chat_tile_list", json!({})).await
+}
+
+/// 새 타일이 물려받는 사람의 마지막 고르기(CLI 별 모델 · 강도 · 권한 모드) — 읽기만. 판 45 미만 서버면 빈 표(새 타일은 CLI 기본으로 선다).
+#[tauri::command]
+pub async fn chat_tile_last() -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < CHAT_TILE_LAST_PROTOCOL) {
+        return Ok(json!({}));
+    }
+    call(Grade::Read, "chat_tile_last", json!({})).await
+}
+
+/// 완료 확인 공유 — 이 창에서 사람이 그 채팅 타일의 턴 끝을 봤다. 판 47 미만 서버면 조용히 보내지 않는다(`sent: false`).
+#[tauri::command]
+pub async fn chat_tile_seen(chat: String, epoch: u64, seq: u64) -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < CHAT_TILE_SEEN_PROTOCOL) {
+        return Ok(json!({ "sent": false }));
+    }
+    call(Grade::Write, "chat_tile_seen", json!({ "chat": chat, "epoch": epoch, "seq": seq })).await
 }
 
 // ---------------------------------------------------------------------------
@@ -809,6 +843,21 @@ mod tests {
         assert_eq!(same, claude, "Claude 계획은 손대지 않는다");
     }
 
+    /// 완료 확인은 판 47 서버에만 — 옛 서버면 오류 없이 `sent: false`(`agent_state_seen` · `side_chat_seen` 과 같다) · 몸은 채팅 id · 세대 · 번호뿐.
+    #[test]
+    fn chat_tile_seen_needs_protocol_47() {
+        let src = include_str!("chat_tile_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let at = src.find("pub async fn chat_tile_seen(").unwrap();
+        let b = &src[at..];
+        let b = &b[..b.find("\n}").unwrap()];
+        assert!(b.contains("chat: String, epoch: u64, seq: u64"));
+        assert!(b.contains("p < CHAT_TILE_SEEN_PROTOCOL") && b.contains("return Ok(json!({ \"sent\": false }))"));
+        assert!(!b.contains("SERVER_OUTDATED"));
+        assert!(b.contains("json!({ \"chat\": chat, \"epoch\": epoch, \"seq\": seq })"));
+        assert_eq!(super::super::ipc::frame::CHAT_TILE_SEEN_PROTOCOL, 47);
+    }
+
     /// 명령은 모두 `async fn` · 창 라벨은 웹뷰에서 · 등급은 서버 표와 같다 · 승인 등급 없음 · 방송 없음(소스 훑기).
     #[test]
     fn commands_mirror_the_server_ops() {
@@ -828,6 +877,7 @@ mod tests {
             ("chat_tile_close", "chat_tile_close", "Grade::Write"),
             ("chat_tile_attach", "chat_tile_attach", "Grade::Read"),
             ("chat_tile_list", "chat_tile_list", "Grade::Read"),
+            ("chat_tile_last", "chat_tile_last", "Grade::Read"),
             ("chat_tile_subscribe", "chat_tile_subscribe", "Grade::Write"),
             ("chat_tile_unsubscribe", "chat_tile_unsubscribe", "Grade::Write"),
             ("chat_tile_compact", "chat_tile_compact", "Grade::Write"),
@@ -839,6 +889,8 @@ mod tests {
             ("chat_tile_mcp_status", "chat_tile_mcp_status", "Grade::Write"),
             ("chat_tile_cli_settings", "chat_tile_cli_settings", "Grade::Write"),
             ("chat_tile_stop_task", "chat_tile_stop_task", "Grade::Write"),
+            ("chat_tile_cancel_held", "chat_tile_cancel_held", "Grade::Write"),
+            ("chat_tile_seen", "chat_tile_seen", "Grade::Write"),
         ];
         for (cmd, op, grade) in ops {
             assert!(src.contains(&format!("pub async fn {cmd}(")), "{cmd}");
@@ -862,10 +914,15 @@ mod tests {
             assert!(lib.contains(&format!("server::chat_tile_proxy::{cmd},")), "{cmd} 가 generate_handler! 에 없다");
         }
         // GUI 중계 표(`RELAYED`)에 이 이벤트가 없다 — `client.rs` 가 따로 이 파일의 `on_event` 로 넘긴다.
+        // 마지막 고르기 표(낱말뿐 · 대화 본문 없음) · 완료 확인(채팅 id · 세대 · 번호뿐)만 방송한다.
         let client = include_str!("client.rs");
         let relayed = &client[client.find("const RELAYED").unwrap()..];
         let relayed = &relayed[..relayed.find("];").unwrap()];
+        assert!(relayed.contains("super::chat_tile::SEEN_EVENT,"));
+        let relayed = relayed.replace("super::chat_tile::LAST_EVENT,", "").replace("super::chat_tile::SEEN_EVENT,", "");
         assert!(!relayed.contains("chat_tile") && !relayed.contains("chat-tile"), "RELAYED 에 채팅 타일 사건");
+        assert_eq!(super::super::chat_tile::LAST_EVENT, "chat-tile-last");
+        assert_eq!(super::super::chat_tile::SEEN_EVENT, "chat-tile-seen");
         assert!(client.contains("n if n == super::chat_tile::EVENT => super::chat_tile_proxy::on_event(app, body)"));
         assert_eq!(super::super::chat_tile::EVENT, "chat-tile-event");
     }

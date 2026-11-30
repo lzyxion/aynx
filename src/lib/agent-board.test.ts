@@ -150,6 +150,12 @@ describe("agentCardText — AI 카드의 글자", () => {
     expect(agentCardText(w).time).toEqual({ kind: "asked", at: NOW - 3 * MIN });
   });
 
+  it("직접 넘긴 시각(채팅 타일)이 신호보다 먼저 — null 도 그대로", () => {
+    const at = { kind: "turn" as const, at: NOW - MIN };
+    expect(agentCardText(tile("running", { time: at })).time).toEqual(at);
+    expect(agentCardText(tile("permission", { signals: sig({ signalPermissionAt: NOW }), time: null })).time).toBeNull();
+  });
+
   it("두 줄을 한 줄로", () => {
     expect(cardName("aynx", "feat-y")).toBe("aynx · feat-y");
     expect(cardName("aynx", null)).toBe("aynx");

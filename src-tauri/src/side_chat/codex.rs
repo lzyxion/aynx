@@ -35,6 +35,11 @@
 //! - 채팅 타일 백그라운드 작업에는 알리는 칸이 없다 — 본 턴(하위 턴)이 끝날 때 `item/completed` 를 받지 않은 unified exec 명령(`processId`) · 턴이 도는
 //!   하위 에이전트를 백그라운드로 본다. 목록 요청(`backgroundTerminals/list`)은 부르지 않고 시작 · 끝 줄로 센다. 끊기(`turn/interrupt`)는 명령을 죽이지
 //!   않으며, Codex 는 작업이 끝나도 스스로 턴을 열지 않는다(실측). 모델이 떼어 낸 프로세스(`Start-Process` 등)는 Codex 도 모른다.
+//! - 채팅 타일 턴 중 글(0.172.0 실측) = `turn/steer{expectedTurnId}` — 답 `{turnId}` 는 받아 줄 세운 것이고, 대화에 적히면 `item/started` · `item/completed`
+//!   `userMessage{clientId}` 가 온다(돌던 명령 중에도 곧 적힌다 · 승인 대기 중이면 결정 뒤). 거절은 -32600 셋 — 검토 · 압축 턴(`activeTurnNotSteerable`
+//!   — 검토는 `turn/started` 의 B 가 아니라 답의 A 가 도는 턴이다) · 턴 없음 · id 어긋남. 턴 중 `turn/start` 는 일반 턴이면 같은 턴에 끼우고(같은 턴 id ·
+//!   새 `turn/started` 없음) 검토 · 압축 턴이면 -32603 이다. 끊기 직전에 받아 줄 세운 글은 적힌 채 끝나기도 하고(그 뒤 새 턴 없음) 버려지기도 한다 —
+//!   적히지 않은 채 턴이 끝난 글만 [`Ev::UserBounced`] 로 알린다(서버가 새 턴으로 다시 보낸다 — 적힌 글은 다시 보내지 않는다).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -89,7 +94,7 @@ pub(crate) struct TileOpts<'a> {
     pub mcp: Option<Mcp<'a>>,
     /// 서버가 브로커로 준비한 외부 서버(`agent_mcp::launch_ok` 를 지난 것).
     pub external: &'a [crate::agent_mcp::McpServer],
-    /// 사람이 그 타일 칩에서 고른 권한([`TILE_MODES`] · 옛 저장 값 [`LEGACY_PLAN`] = `readOnly` + 계획) — `turn/start` 에 싣는다. `None` = 사용자 config 그대로.
+    /// 사람이 그 타일 칩에서 고른 권한 · 새 타일이 물려받은 사람의 마지막 권한([`TILE_MODES`] · 옛 저장 값 [`LEGACY_PLAN`] = `readOnly` + 계획) — `turn/start` 에 싣는다. `None` = 사용자 config 그대로.
     /// 작업 모드는 [`Codex::with_collab_mode`] 로.
     pub perm_mode: Option<&'a str>,
 }
@@ -402,6 +407,8 @@ enum Purpose {
     McpList(u32),
     /// 채팅 타일만 — 사람이 누른 작업 [중지]의 `turn/interrupt` · `thread/backgroundTerminals/terminate`. 멈춤은 뒤따르는 끝 줄로만 안다.
     StopTask,
+    /// 채팅 타일만 — 도는 턴에 끼워 넣은 사람 글(`turn/steer`). 그 글은 `steering` 의 요청 id 로 찾는다.
+    Steer,
 }
 
 /// 채팅 타일 — 하위 에이전트 스레드 하나. `task` = 그 에이전트 작업의 id(본 대화가 띄운 하위 스레드 id — 그 아래 스레드도 같은 작업에 든다).
@@ -611,6 +618,12 @@ pub(crate) struct Codex {
     born: u64,
     bg_order: Vec<String>,
     bg_sent: Option<Vec<BgTask>>,
+    /// 채팅 타일 — 끼워 넣었고 아직 대화에 적히지 않은 글 `(clientId, 요청 id, 성공 답을 받았다)`. 적히면(`item/started userMessage`) 뺀다.
+    steering: Vec<(String, u64, bool)>,
+    /// 끼워 넣기를 "끼울 수 없는 턴" 으로 거절한 턴 — 그 턴이 도는 동안은 쥔다.
+    no_steer: Option<String>,
+    /// 끼워 넣기가 턴 없음 · id 어긋남으로 거절된 턴 — 그 턴 id 로는 다시 끼우지 않고 `turn/start`(도는 일반 턴이면 CLI 가 끼운다)로 보낸다.
+    steer_miss: Option<String>,
 }
 
 /// 답의 `cwd` 는 `/` 구분자로 온다.
@@ -746,6 +759,9 @@ impl Codex {
             terms: BTreeMap::new(),
             bg_order: Vec::new(),
             bg_sent: None,
+            steering: Vec::new(),
+            no_steer: None,
+            steer_miss: None,
         }
     }
 
@@ -1225,6 +1241,24 @@ impl Codex {
             // `{terminated:false}` 는 이미 끝난 것이다(실측) — 오류가 아니다. 멈춤은 뒤따르는 끝 줄로만 안다
             (Purpose::StopTask, None) => Step::default(),
             (Purpose::StopTask, Some(e)) => Step::ev(Ev::Notice { code: "stop-task-failed", detail: Some(e) }),
+            // 받아 줄 세웠다 — 읽힘은 뒤따르는 `item/started userMessage{clientId}`
+            (Purpose::Steer, None) => {
+                if let Some(s) = self.steering.iter_mut().find(|s| Some(s.1) == v["id"].as_u64()) {
+                    s.2 = true;
+                }
+                Step::default()
+            }
+            // -32600 셋(실측): 검토 · 압축 턴 = `activeTurnNotSteerable` · 턴 없음 · id 어긋남. 어느 쪽이든 글은 CLI 에 없다 — 서버가 쥐고 다시 보낸다
+            (Purpose::Steer, Some(_)) => {
+                let Some(at) = self.steering.iter().position(|s| Some(s.1) == v["id"].as_u64()) else { return Step::default() };
+                let (id, _, _) = self.steering.remove(at);
+                if v["error"]["data"]["codexErrorInfo"]["activeTurnNotSteerable"].is_object() {
+                    self.no_steer = self.live_turn.clone();
+                } else {
+                    self.steer_miss = self.live_turn.clone();
+                }
+                Step::ev(Ev::UserBounced { client_id: id })
+            }
         }
     }
 
@@ -1393,6 +1427,14 @@ impl Codex {
                 }
                 evs.extend(review_mark);
                 evs.push(Ev::TurnEnded { turn, outcome, message });
+                // 받아 줄 세웠는데 적히지 않은 끼워 넣기는 끊기에 버려진 것이다 — 턴 끝 뒤에 알려 서버가 새 턴으로 보낸다.
+                // 아직 답이 없는 것은 그 답(오류)이 알린다
+                if self.tile {
+                    let (lost, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.steering).into_iter().partition(|s| s.2);
+                    self.steering = wait;
+                    evs.extend(lost.into_iter().map(|(client_id, _, _)| Ev::UserBounced { client_id }));
+                }
+                (self.no_steer, self.steer_miss) = (None, None);
                 return Step { evs, stdin: Vec::new() };
             }
             // 채팅 타일만 — 아래 다섯은 사이드 채팅에서 지금 그대로(`QUIET` · 모르는 알림 · 도구 줄)
@@ -1475,8 +1517,14 @@ impl Codex {
             }
             "item/started" => match item["type"].as_str().unwrap_or("") {
                 "userMessage" => {
+                    let id = str_of(&item["clientId"]);
+                    // 끼워 넣은 글은 턴을 열지 않았다 — 턴 여는 글의 자리(`queued`)를 쓰지 않는다
+                    if let Some(at) = id.as_ref().and_then(|c| self.steering.iter().position(|s| s.0 == *c)) {
+                        self.steering.remove(at);
+                        return Step::ev(Ev::UserAccepted { client_id: id, text: None, files: Vec::new() });
+                    }
                     let queued = self.queued.pop_front().flatten();
-                    Ev::UserAccepted { client_id: str_of(&item["clientId"]).or(queued), text: None, files: Vec::new() }
+                    Ev::UserAccepted { client_id: id.or(queued), text: None, files: Vec::new() }
                 }
                 "agentMessage" | "reasoning" => return Step::default(),
                 kind => {
@@ -2094,6 +2142,9 @@ impl Adapter for Codex {
         if let Some(why) = self.collab_blocked() {
             return Err(why);
         }
+        if self.tile && self.steer() == super::event::Steer::Hold {
+            return Err("turn-held");
+        }
         let picked = std::mem::take(&mut self.skills_pending);
         let thread = self.thread.clone().filter(|_| self.ready).ok_or("not-ready")?;
         let mut input: Vec<Value> = images.iter().map(|im| json!({"type": "localImage", "path": im.path})).collect();
@@ -2102,6 +2153,15 @@ impl Adapter for Codex {
         }
         if self.tile {
             input.extend(picked.into_iter().map(|(name, path)| json!({"type": "skill", "name": name, "path": path})));
+        }
+        // 채팅 타일 — 도는 일반 턴에는 `turn/steer`(같은 턴 · 다음 모델 요청에서 읽힌다 · 모델 · 강도 · 정책 칸은 뜻이 없다). 끼울 수 없는 턴은 서버가
+        // 쥐고(`steer`) 여기 오지 않는다. 턴 id 를 아직 모르거나 그 id 로 거절당했으면 `turn/start` — CLI 에는 "새 턴 또는 도는 턴에 끼우기" 다(실측)
+        let steer_to = self.live_turn.clone().filter(|t| self.tile && self.steer_miss.as_ref() != Some(t));
+        if let (Some(turn), Some(c)) = (steer_to, client_id) {
+            let params = json!({"threadId": thread, "expectedTurnId": turn, "input": input, "clientUserMessageId": c});
+            let line = self.request(Purpose::Steer, "turn/steer", params);
+            self.steering.push((c.to_string(), self.seq, false));
+            return Ok(Step::line(line));
         }
         let mut params = json!({"threadId": thread, "input": input, "model": self.model_json()});
         if let Some(e) = &self.effort {
@@ -2405,7 +2465,21 @@ impl Adapter for Codex {
         Ok(Step { evs: Vec::new(), stdin })
     }
 
+    /// 검토 · 압축 턴은 끼울 수 없다(`turn/steer` 도 턴 중 `turn/start` 도 거절 — 실측). 승인 · 질문 대기 중의 일반 턴은 받아 줄 세우고 카드는 그대로다(실측).
+    fn steer(&self) -> super::event::Steer {
+        use super::event::Steer;
+        if self.review_req || self.compact_req || self.live_turn.as_ref().is_some_and(|t| self.no_steer.as_ref() == Some(t)) {
+            Steer::Hold
+        } else if self.turn_busy() {
+            Steer::Join
+        } else {
+            Steer::Idle
+        }
+    }
+
     fn close_pending(&mut self) -> Vec<Ev> {
+        self.steering.clear();
+        (self.no_steer, self.steer_miss) = (None, None);
         self.live_turn = None;
         self.subs.clear();
         self.agents.clear();

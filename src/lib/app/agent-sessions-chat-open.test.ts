@@ -41,11 +41,11 @@ vi.mock("$lib/project-start", () => ({ conversationTarget: () => ({ kind: "new" 
 vi.mock("$lib/app/recent-worktrees.svelte.js", () => ({ noteFolderOpened: vi.fn() }));
 vi.mock("$lib/app/workspace-status.svelte.js", () => ({ focusAuxStream: vi.fn(() => false) }));
 vi.mock("$lib/app/side-chats.svelte.js", () => ({ sideChatConvMarkOf: () => null }));
-vi.mock("$lib/chat-tile/chat-tile-api", () => ({ chatTileOpen: vi.fn() }));
+vi.mock("$lib/chat-tile/chat-tile-api", () => ({ chatTileOpen: vi.fn(), chatTileLast: vi.fn(async () => ({})), CHAT_TILE_LAST_EVENT: "chat-tile-last" }));
 vi.mock("$lib/chat-tile/chat-tile-text", () => ({ chatTileErrorText: (e: unknown) => String(e) }));
 vi.mock("$lib/remote-conversations", () => ({ isRemoteConversation: () => false }));
 
-import { chatTileOpen } from "$lib/chat-tile/chat-tile-api";
+import { chatTileLast, chatTileOpen } from "$lib/chat-tile/chat-tile-api";
 import { focusTile, openInNewTab } from "$lib/app/tabs.svelte.js";
 import { openConversationInChat } from "./agent-sessions.svelte.js";
 import type { AgentConversation } from "$lib/agent-sessions";
@@ -107,6 +107,22 @@ describe("[채팅으로 열기] 두 번 누름", () => {
     again.resolve();
     expect(await b).toBe(true);
     expect(vi.mocked(chatTileOpen)).toHaveBeenCalledTimes(2);
+  });
+
+  it("새 잎의 명세는 서버에서 새로 읽은 그 CLI 의 마지막 모드(모델 · 강도는 아님) · 서버 open 에는 싣지 않는다(잎의 open 이 싣는다) · 갈아 끼우기는 받은 명세를 넘긴다", async () => {
+    // 서버의 마지막 고르기 — 열기마다 새로 읽는다
+    vi.mocked(chatTileLast).mockResolvedValue({ claude: { model: "opus", effort: "high", permMode: "auto" }, codex: { model: "", effort: "", permMode: "readOnly" } });
+    vi.mocked(chatTileOpen).mockResolvedValue({ cwd: "C:/src/proj" } as never);
+    expect(await openConversationInChat(convo())).toBe(true);
+    expect(h.tabs[0].root.pane.chat?.permMode).toBe("auto");
+    // 모델은 싣지 않는다 — 모델 없이 resume 해 그 대화의 모델을 잇는다
+    expect(h.tabs[0].root.pane.chat).toMatchObject({ model: "", effort: "" });
+    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).toMatchObject({ model: "", effort: null });
+    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).not.toHaveProperty("permMode");
+    expect(vi.mocked(chatTileLast)).toHaveBeenCalled();
+    const swap = vi.fn(() => true);
+    expect(await openConversationInChat(convo({ agent: "codex", id: "3c4e28ba-2fa1-11d2-883f-0016d3cca427" }), { tabId: "t9", paneId: "p9" }, "replace", swap)).toBe(true);
+    expect(swap).toHaveBeenCalledWith("p9", expect.objectContaining({ cli: "codex", permMode: "readOnly" }));
   });
 
   it("다른 대화는 따로 연다", async () => {

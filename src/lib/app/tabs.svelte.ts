@@ -24,8 +24,8 @@ import { isDocDirty, setDocDirty } from "$lib/app/doc-dirty.svelte.js";
 import { dropDocDraft } from "$lib/app/doc-drafts.svelte.js";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { confirmDbTxClose, dbTxPanes, hasOpenDbTx } from "$lib/app/db-tx";
-import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
-import { chatTileBusy } from "$lib/app/chat-tile-busy";
+import { confirmWorkingClose, workingTiles } from "$lib/app/working-tiles";
+import { lastPermModeSeed } from "$lib/app/chat-tile-seen";
 import { unsavedVerdict } from "$lib/unsaved-guard";
 import { autoSplitDir, computeLayout, neighborInDirection, type FocusDir } from "$lib/layout";
 import { autoPlaceTarget, movePaneDwindle, resizePaneStep, type CanvasSize } from "$lib/tree-ops";
@@ -625,6 +625,8 @@ export function splitActive(dir?: SplitDir, customize?: (fresh: PaneSpec) => voi
     return;
   }
   const fresh = clonePane(src);
+  // 복제본은 새 타일이다 — 원본의 모드가 아니라 그 CLI 의 마지막 모드로 선다
+  if (fresh.chat) fresh.chat = { ...fresh.chat, ...lastPermModeSeed(fresh.chat.cli) };
   // 분할 갈래(나선 · 방향 · 자동) 앞에서 한 번 얹는다 — 갈래마다 뒤에서 고쳐 넣으면 하나가 빠진다
   customize?.(fresh);
   unzoom(tab);
@@ -699,7 +701,7 @@ export function dbTxPanesInWindow(): string[] {
   return dbTxPanes(residentWindowTabs().flatMap((tab) => listPanes(tab.root).map((p) => p.id)));
 }
 
-/** 타일 닫기의 모든 입구(× · ⋯ · `close-tile` · `Ctrl+D`)가 지나는 한 곳 — 저장 안 한 문서 · 열린 트랜잭션 · 바쁜 채팅 타일 물음도 여기 하나다 */
+/** 타일 닫기의 모든 입구(× · ⋯ · `close-tile` · `Ctrl+D`)가 지나는 한 곳 — 저장 안 한 문서 · 열린 트랜잭션 · 일하는 타일 물음도 여기 하나다 */
 export function closePaneIn(tabId: string, paneId: string): void {
   if (remoteLayout({ op: "closeTile", tile: paneId })) return;
   const tab = residentWindowTabs().find((t) => t.id === tabId);
@@ -719,15 +721,18 @@ export function closePaneIn(tabId: string, paneId: string): void {
     });
     return;
   }
-  // 채팅 잎이 보낸 말을 처리하는 중(띄우는 중 포함) · 권한을 기다리는 중이면 닫기가 그 턴을 멈춘다
-  if (chatTileBusy(paneId)) {
-    const body = t("pane.chatTile.closeBusy.body");
-    void askConfirm(body, { title: t("pane.chatTile.closeBusy.title"), kind: "warning", okLabel: t("pane.chatTile.closeBusy.ok") }).then((go) => {
+  // 도는 턴 · 권한 대기 · 실행 중인 명령은 닫으면 멈춘다
+  if (workingTiles([paneId]).length > 0) {
+    void confirmWorkingClose([paneId], docNameOf).then((go) => {
       if (go) closePaneNow(tabId, paneId);
     });
     return;
   }
   closePaneNow(tabId, paneId);
+}
+
+export function workingPanesInWindow(): string[] {
+  return workingTiles(residentWindowTabs().flatMap((tab) => listPanes(tab.root).map((p) => p.id)));
 }
 
 /** 타일을 못 찾으면 빈 글자 — 대화가 그 줄을 뺀다 */
@@ -736,8 +741,8 @@ export function docNameOf(paneId: string): string {
   return pane ? paneName(pane, t) : "";
 }
 
-/** 물음이 끝난 뒤에 도는 자리라 탭 · 타일을 다시 찾는다 */
-function closePaneNow(tabId: string, paneId: string): void {
+/** 묻지 않는다 — 물음이 끝난 뒤(원격 창이 이미 물은 닫기 포함)에 도는 자리라 탭 · 타일을 다시 찾는다 */
+export function closePaneNow(tabId: string, paneId: string): void {
   const tab = residentWindowTabs().find((t) => t.id === tabId);
   if (!tab || !findPane(tab.root, paneId)) return;
   setDocDirty(paneId, false);
@@ -1022,6 +1027,7 @@ export async function closeTabsAsked(ids: readonly string[]): Promise<boolean> {
     if (!(await confirmUnsavedClose(unsaved.paneIds, docNameOf))) return false;
   }
   if (!(await confirmDbTxClose(panesOf(alive()).map((p) => p.id), docNameOf))) return false;
+  if (!(await confirmWorkingClose(panesOf(alive()).map((p) => p.id), docNameOf))) return false;
   const targets = alive();
   if (targets.length === 0) return false;
   // 기다리는 동안 닫힌 탭은 건너뛴다

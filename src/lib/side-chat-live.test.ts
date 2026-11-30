@@ -452,6 +452,14 @@ describe("historyHold · liveCut — 턴이 도는 동안 받은 기록의 겹�
     expect(liveCut([a("머리")], hold, sentMatches)).toBeNull();
   });
 
+  it("채팅 타일의 끼워 넣은 말(earlier) — 턴 첫 말부터 자른다 · 뒤 말이 아직 안 적혔어도 · 차례가 다르면 자르지 않는다", () => {
+    const hold = { userText: "끼움", earlier: ["처음"] };
+    expect(liveCut([u("옛"), a("옛 답"), u("처음"), a("도구 뒤"), u("끼움"), a("부분")], hold, sentMatches)).toBe(2);
+    expect(liveCut([u("옛"), a("옛 답"), u("처음"), a("부분")], hold, sentMatches)).toBe(2);
+    expect(liveCut([u("처음"), a("답"), u("다른 말")], hold, sentMatches)).toBeNull();
+    expect(liveCut([u("옛"), u("끼움")], hold, sentMatches)).toBeNull();
+  });
+
   it("끝난 턴의 내 말은 근거가 아니다(경계 뒤의 것만)", () => {
     let s = addSent(foldLive(emptyLive(), ready), "옛 질문", "c1");
     s = foldAll(s, [{ t: "turnStarted", turn: null }, { t: "turnEnded", turn: null, outcome: "ok", message: null }, { t: "turnStarted", turn: null }]);

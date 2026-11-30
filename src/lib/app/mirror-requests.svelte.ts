@@ -1,13 +1,13 @@
 import { Channel, invoke, isRemote } from "../ipc";
-import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
 import { isMainWindow } from "$lib/app/window.svelte.js";
 import { showNotice } from "$lib/app/notice";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { isDocDirty } from "$lib/app/doc-dirty.svelte.js";
 import { hasOpenDbTx } from "$lib/app/db-tx";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
+import { confirmWorkingClose } from "$lib/app/working-tiles";
 import {
-  activeTabId, adoptPane, autoDirFor, closePaneIn, closeTab, currentWorkspaceTabs, docNameOf, focusPane, isLoneStart,
+  activeTabId, adoptPane, autoDirFor, closePaneNow, closeTab, currentWorkspaceTabs, docNameOf, focusPane, isLoneStart,
   mergeTab, movePane, moveTile, openInNewTab, openPaneHere, openPaneInTab, openTab, openTabInWorkspace, placePane, promotePane, renameTab, resizeTile,
   reorderTabs, replaceTile, residentWindowTabs, selectTab, setRemoteLayoutSink, splitActive,
 } from "$lib/app/tabs.svelte.js";
@@ -23,7 +23,8 @@ import {
 } from "$lib/mirror/request";
 
 /**
- * 원격 창: 세션을 끝내는 닫기 · 원격 창 자신의 저장 안 한 문서가 든 닫기는 보내기 전에 여기서 묻는다(행동한 사람이 확인한다).
+ * 원격 창: 일하는 타일(`app/working-tiles`)이 든 닫기 · 원격 창 자신의 저장 안 한 문서가 든 닫기는 보내기 전에 여기서 묻는다(행동한 사람이 확인한다).
+ * 쉬는 세션 타일은 묻지 않고 보낸다 — 메인 PC 와 같은 규칙.
  * 메인 PC 주 창: 원격 창이 들을 수 있는 이벤트가 아니라 GUI 가 주 창에만 여는 채널(`mirror_request_inbox`)로 받는다.
  * 닫기는 확인 창 없이 적용하되 저장 안 한 문서 · 열린 DB 트랜잭션이면 거절한다.
  */
@@ -36,16 +37,6 @@ function refuseText(r: Refusal): string {
   return t(`app.mirror.refuse.${r}`);
 }
 
-function sessionTilesIn(paneIds: readonly string[]): number {
-  return paneIds.filter((id) => {
-    for (const tab of residentWindowTabs()) {
-      const p = findPane(tab.root, id);
-      if (p) return hasSession(p.kind);
-    }
-    return false;
-  }).length;
-}
-
 /** 메인 PC 쪽 저장 안 한 문서 · 열린 트랜잭션은 메인 PC 가 거절한다 — 여기서는 이 창의 것만 묻는다 */
 async function confirmClose(req: Extract<LayoutRequest, { op: "closeTile" | "closeTabs" }>): Promise<boolean> {
   const panes =
@@ -56,17 +47,8 @@ async function confirmClose(req: Extract<LayoutRequest, { op: "closeTile" | "clo
           .flatMap((tab) => listPanes(tab.root).map((p) => p.id));
   const dirty = panes.filter(isDocDirty);
   if (dirty.length > 0 && !(await confirmUnsavedClose(dirty, docNameOf))) return false;
-  const sessions = sessionTilesIn(panes);
-  if (sessions === 0) return true;
-  const body =
-    req.op === "closeTile"
-      ? t("app.mirror.confirmCloseTile")
-      : t("app.mirror.confirmCloseTabs", { tabs: req.tabs.length, sessions });
-  try {
-    return await askConfirm(body, { title: t("app.mirror.confirmTitle"), kind: "warning", danger: true });
-  } catch {
-    return false;
-  }
+  // 일하는 중은 이 창 자신의 구독으로 안다 — 채팅 잎의 사건 · 에이전트 신호(`agent-signal`) · 붙은 터미널의 OSC 133. 메인 PC 는 다시 묻지 않는다
+  return confirmWorkingClose(panes, docNameOf);
 }
 
 /** 조용히 실패한다(토글마다 안내가 쌓이지 않게) — 메인 PC 가 못 받으면 다음 거울 갱신에 되돌아간다(알고 받은 한계 · docs/log/2026-11-04-file-ui-keep.md) */
@@ -217,7 +199,8 @@ export function applyLayoutRequest(req: LayoutRequest, device: string): string |
       if (!at) return fail("missing");
       if (isDocDirty(at.paneId)) return fail("unsaved");
       if (hasOpenDbTx(at.paneId)) return fail("dbtx");
-      closePaneIn(at.tabId, at.paneId);
+      // 일하는 타일은 원격 창이 물었다 — `closePaneIn` 은 메인 PC 화면에 확인 창을 띄운다
+      closePaneNow(at.tabId, at.paneId);
       showNotice(t("app.mirror.closedTile", { device: device || t("app.mirror.someDevice") }));
       return null;
     }

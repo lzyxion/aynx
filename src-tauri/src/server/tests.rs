@@ -185,7 +185,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 44, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 47, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 22(타일 권한 카드 — `server::tile_permission`) — 스냅숏 = 읽기 · 사람의 결정 = 쓰기(승인 등급은 거부), MIN 은 그대로.
     assert_eq!(frame::TILE_PERMISSION_PROTOCOL, 22);
@@ -238,7 +238,25 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 44);
+    assert_eq!(frame::PROTOCOL_MAX, 47);
+    // 판 47(채팅 타일 완료 확인 공유 — chat_tile_seen · chat-tile-seen) — MIN 은 그대로 · 사이드 채팅 확인과 같은 쓰기 등급.
+    assert_eq!(frame::CHAT_TILE_SEEN_PROTOCOL, 47);
+    assert!(frame::check_grade("chat_tile_seen", Grade::Write).is_ok());
+    assert_eq!(frame::check_grade("chat_tile_seen", Grade::Read).unwrap_err().code, code::GRADE_MISMATCH);
+    assert_eq!(frame::required_grade("chat_tile_seen"), frame::required_grade("side_chat_seen"));
+    assert!(super::chat_tile::is_op("chat_tile_seen"));
+    // 판 46(채팅 타일 턴 중 보내기 — 보내기 답 `delivery` · 쥔 글 취소 op `chat_tile_cancel_held` · 스냅숏 `steer` · `queued` · 사건 `userQueued` ·
+    // `userDropped`) — MIN 은 그대로 · 취소는 승인 등급 프레임이 아니라 사람의 쓰기(보내기와 같은 등급).
+    assert_eq!(frame::CHAT_TILE_STEER_PROTOCOL, 46);
+    assert!(frame::check_grade("chat_tile_cancel_held", Grade::Write).is_ok());
+    assert_eq!(frame::check_grade("chat_tile_cancel_held", Grade::Approve).unwrap_err().code, code::APPROVE_REFUSED);
+    assert_eq!(frame::check_grade("chat_tile_cancel_held", Grade::Read).unwrap_err().code, code::GRADE_MISMATCH);
+    assert_eq!(frame::required_grade("chat_tile_send"), frame::required_grade("chat_tile_cancel_held"));
+    assert!(super::chat_tile::is_op("chat_tile_cancel_held"));
+    // 판 45(채팅 타일 마지막 고르기 읽기 op `chat_tile_last` · 사건 `chat-tile-last`) — MIN 은 그대로 · 읽기 등급.
+    assert_eq!(frame::CHAT_TILE_LAST_PROTOCOL, 45);
+    assert!(frame::check_grade("chat_tile_last", Grade::Read).is_ok());
+    assert!(super::chat_tile::is_op("chat_tile_last"));
     // 판 44(Codex 채팅 타일 협업 모드 op `chat_tile_set_collab_mode` · 열기 몸 `collabMode` · 스냅숏 `collabMode` · `cliCollab` · 사건 `cliCollab` ·
     // Codex 권한 모드 autoReview · fullAccess) — MIN 은 그대로 · 승인 등급 프레임이 아니라 사람의 쓰기.
     assert_eq!(frame::CHAT_TILE_COLLAB_PROTOCOL, 44);
@@ -409,10 +427,10 @@ fn pipe_name_is_deterministic_and_hides_the_sid() {
 fn idle_guard_counts_only_uninterrupted_idleness() {
     let t0 = Instant::now();
     let mut g = IdleGuard::new(Duration::from_secs(10), t0);
-    let idle = Busy { clients: 0, sessions: 0, plans: 0, runs: 0 };
+    let idle = Busy { clients: 0, sessions: 0, plans: 0, runs: 0, chat_turns: 0 };
     assert!(!g.observe(idle, t0 + Duration::from_secs(5)));
     // 클라이언트가 붙으면 시계가 지워진다.
-    assert!(!g.observe(Busy { clients: 1, sessions: 0, plans: 0, runs: 0 }, t0 + Duration::from_secs(9)));
+    assert!(!g.observe(Busy { clients: 1, sessions: 0, plans: 0, runs: 0, chat_turns: 0 }, t0 + Duration::from_secs(9)));
     assert!(!g.observe(idle, t0 + Duration::from_secs(12)));
     assert!(!g.observe(idle, t0 + Duration::from_secs(21)));
     assert!(g.observe(idle, t0 + Duration::from_secs(22)));
@@ -423,12 +441,12 @@ fn idle_guard_counts_only_uninterrupted_idleness() {
 fn live_sessions_keep_the_server_alive_without_clients() {
     let t0 = Instant::now();
     let mut g = IdleGuard::new(Duration::from_secs(10), t0);
-    let detached = Busy { clients: 0, sessions: 2, plans: 0, runs: 0 };
+    let detached = Busy { clients: 0, sessions: 2, plans: 0, runs: 0, chat_turns: 0 };
     assert!(!detached.idle());
     assert!(!g.observe(detached, t0 + Duration::from_secs(60)));
     assert!(!g.observe(detached, t0 + Duration::from_secs(3600)));
     // 세션이 모두 끝난 뒤부터 다시 잰다.
-    let idle = Busy { clients: 0, sessions: 0, plans: 0, runs: 0 };
+    let idle = Busy { clients: 0, sessions: 0, plans: 0, runs: 0, chat_turns: 0 };
     assert!(!g.observe(idle, t0 + Duration::from_secs(3601)));
     assert!(g.observe(idle, t0 + Duration::from_secs(3611)));
 }
@@ -529,10 +547,10 @@ fn approve_frames_come_from_one_place() {
 fn running_plans_keep_the_server_alive() {
     let t0 = Instant::now();
     let mut g = IdleGuard::new(Duration::from_secs(10), t0);
-    let running = Busy { clients: 0, sessions: 0, plans: 1, runs: 0 };
+    let running = Busy { clients: 0, sessions: 0, plans: 1, runs: 0, chat_turns: 0 };
     assert!(!running.idle());
     assert!(!g.observe(running, t0 + Duration::from_secs(600)));
-    let idle = Busy { clients: 0, sessions: 0, plans: 0, runs: 0 };
+    let idle = Busy { clients: 0, sessions: 0, plans: 0, runs: 0, chat_turns: 0 };
     assert!(!g.observe(idle, t0 + Duration::from_secs(601)));
     assert!(g.observe(idle, t0 + Duration::from_secs(611)));
 }
@@ -543,12 +561,27 @@ fn running_plans_keep_the_server_alive() {
 fn idle_exit_waits_for_active_runs() {
     let t0 = Instant::now();
     let mut g = IdleGuard::new(Duration::from_secs(10), t0);
-    let active = Busy { clients: 0, sessions: 0, plans: 0, runs: 1 };
+    let active = Busy { clients: 0, sessions: 0, plans: 0, runs: 1, chat_turns: 0 };
     assert!(!active.idle());
     assert!(!g.observe(active, t0 + Duration::from_secs(3600)));
     let idle = Busy::default();
     assert!(!g.observe(idle, t0 + Duration::from_secs(3601)), "Run 이 끝난 뒤부터 시계가 다시 간다");
     assert!(g.observe(idle, t0 + Duration::from_secs(3611)));
+}
+
+/// 도는 채팅 타일 턴이 있으면 창 · 세션이 없어도 끝나지 않는다 — `Busy.chat_turns`(무엇을 세는지는 `chat_tile::running_turns`).
+#[test]
+fn idle_exit_waits_for_running_chat_tile_turns() {
+    let t0 = Instant::now();
+    let mut g = IdleGuard::new(Duration::from_secs(10), t0);
+    let turning = Busy { chat_turns: 1, ..Busy::default() };
+    assert!(!turning.idle());
+    assert!(!g.observe(turning, t0 + Duration::from_secs(3600)));
+    let idle = Busy::default();
+    assert!(!g.observe(idle, t0 + Duration::from_secs(3601)), "턴이 끝난 뒤부터 시계가 다시 간다");
+    assert!(g.observe(idle, t0 + Duration::from_secs(3611)));
+    let serve = lf(include_str!("serve.rs"));
+    assert!(serve.contains("chat_turns: super::chat_tile::running_turns(),"));
 }
 
 /// 출력 프레임 — 이진(머리 JSON + 바이트 그대로, base64 없음) · ACK 는 JSON. JSON 프레임의 모양(판 1 그대로)은 첫 바이트 `{`.
@@ -2413,7 +2446,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 44);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 47);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

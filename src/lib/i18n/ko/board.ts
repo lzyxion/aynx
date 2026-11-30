@@ -138,6 +138,7 @@ export const board = {
   "viewer.you": "나",
   "viewer.images": "이미지 {n}개",
   "viewer.truncated": "…잘림",
+  "viewer.waiting": "읽기를 기다리는 글",
   "viewer.copy": "복사",
   "viewer.copy.done": "복사했습니다",
   "viewer.copy.fail": "복사하지 못했습니다",

@@ -3,12 +3,14 @@
    * 질문 카드(Claude `AskUserQuestion` · Codex `request_user_input`) — 답은 사람이 고른 선택지 이름 · 친 글뿐이다(`cardAnswers`).
    * 고른 것은 이 컴포넌트 안에만 있다가 [답하기]에서 한 번 보낸다(열쇠 = 질문 글 — 서버가 CLI 꼴로 바꾼다). 자동으로 채우지 않는다.
    * Codex 는 하나 고르기만 · 직접 쓰기는 `isOther` 일 때만(선택지가 없으면 늘) — 비밀 질문은 서버가 카드로 내지 않는다.
+   * 키를 받는 카드(`keys`)면 `Ctrl+1…9` = 보이는 질문의 그 선택지(클릭과 같은 `togglePick`) · `Ctrl+Enter` = [다음] · [답하기](`chat-tile-card-keys`).
    */
   import { onMount } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import { cardAnswers, cardQuestions, missingQuestions, questionAnswered, togglePick, type CardQuestion, type QuestionPick } from "$lib/tile-permission";
   import { chatTileNoticeText } from "$lib/chat-tile/chat-tile-text";
-  import { holdCardInView } from "$lib/chat-tile/ChatTilePermCard.svelte";
+  import { holdCardInView, listenCardKeys, takeCardKey } from "$lib/chat-tile/ChatTilePermCard.svelte";
+  import { chatTileCardKey } from "$lib/chat-tile/chat-tile-card-keys";
   import type { LiveEntry } from "$lib/side-chat-live";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
@@ -19,6 +21,8 @@
     agent,
     busy,
     touch = false,
+    keys = false,
+    keyBlocked = () => false,
     onanswer,
     ondecline,
   }: {
@@ -28,6 +32,9 @@
     agent: string;
     busy: boolean;
     touch?: boolean;
+    /** `ChatTilePermCard` 와 같다 */
+    keys?: boolean;
+    keyBlocked?: (ev: KeyboardEvent) => boolean;
     onanswer: (answers: Record<string, string>) => void;
     ondecline: () => void;
   } = $props();
@@ -66,6 +73,8 @@
   const at = $derived(Math.min(step, Math.max(0, questions.length - 1)));
   const shown = $derived(paged ? [questions[at]] : questions);
   const touched = $derived(Object.keys(picks).length > 0);
+  /** [다음]이 서는 자리 — `Ctrl+Enter` 는 여기서 [다음], 아니면 [답하기]다 */
+  const hasNext = $derived(paged && at < questions.length - 1);
 
   const resolvedText = $derived.by(() => {
     const r = perm.resolved;
@@ -91,6 +100,23 @@
   function send(): void {
     if (answers) onanswer(answers);
   }
+
+  function pick(q: CardQuestion, label: string): void {
+    picks = { ...picks, [q.question]: togglePick(q, picks[q.question], label) };
+  }
+
+  $effect(() => {
+    const el = cardEl;
+    if (!el || !keys) return;
+    return listenCardKeys(el, (ev) => {
+      const q = shown.length === 1 ? shown[0] : null;
+      const view = { kind: "question" as const, options: q?.options.length ?? 0, empty: questions.length === 0, next: hasNext, ready: !!answers };
+      const run = takeCardKey(ev, chatTileCardKey(ev, view, { blocked: keyBlocked(ev), busy }));
+      if (run?.act === "pick" && q) pick(q, q.options[run.index].label);
+      else if (run?.act === "next") step = at + 1;
+      else if (run?.act === "answer") send();
+    });
+  });
 </script>
 
 {#if perm.resolved}
@@ -148,8 +174,9 @@
             {#if q.multiSelect}<div class="hint-line">{t("pane.perm.multiHint")}</div>{/if}
             {#if q.options.length > 0}
               <div class="q-opts" role={q.multiSelect ? "group" : "radiogroup"} aria-labelledby={groupId}>
-                {#each q.options as o (o.label)}
+                {#each q.options as o, oi (o.label)}
                   {@const on = picks[q.question]?.labels.includes(o.label) ?? false}
+                  {@const n = keys && oi < 9 ? String(oi + 1) : undefined}
                   <button
                     type="button"
                     class="q-opt"
@@ -157,8 +184,10 @@
                     role={q.multiSelect ? "checkbox" : "radio"}
                     aria-checked={on}
                     data-chat-tile-q-option={o.label}
+                    data-key-hint-end={n}
+                    aria-keyshortcuts={n ? `Control+${n}` : undefined}
                     disabled={busy}
-                    onclick={() => (picks = { ...picks, [q.question]: togglePick(q, picks[q.question], o.label) })}
+                    onclick={() => pick(q, o.label)}
                   >
                     <span class="q-mark" class:box={q.multiSelect} aria-hidden="true"></span>
                     <span class="q-label">{o.label}</span>
@@ -202,12 +231,20 @@
             type="button"
             class="btn btn-secondary btn-sm"
             data-chat-tile-q-next
+            data-key-hint={keys && hasNext ? "↵" : undefined}
+            aria-keyshortcuts={keys && hasNext ? "Control+Enter" : undefined}
             disabled={busy || at === questions.length - 1}
             onclick={() => (step = at + 1)}>{t("pane.perm.next")}</button
           >
         {/if}
-        <button type="button" class="btn btn-primary btn-sm" data-chat-tile-q-answer disabled={busy || !answers} onclick={send}
-          >{t("pane.chatTile.question.answer")}</button
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          data-chat-tile-q-answer
+          data-key-hint={keys && !hasNext ? "↵" : undefined}
+          aria-keyshortcuts={keys && !hasNext ? "Control+Enter" : undefined}
+          disabled={busy || !answers}
+          onclick={send}>{t("pane.chatTile.question.answer")}</button
         >
       {/if}
     </div>
@@ -355,6 +392,17 @@
     min-height: 40px;
   }
 
+  /* 선택지 번호(`data-key-hint-end`) — 줄 오른쪽 끝, 이름 줄에 맞춘다 */
+  .q-opt[data-key-hint-end] {
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .q-opt[data-key-hint-end]::after {
+    grid-column: 3;
+    grid-row: 1;
+    margin-left: var(--space-2);
+  }
+
   /* 낮은 타일(`data-tight` — holdCardInView) — 여백을 줄이고 선택지를 한 줄로(설명 전체는 툴팁) */
   .card:global([data-tight]) {
     gap: var(--space-1);
@@ -375,6 +423,14 @@
     grid-template-columns: auto auto minmax(0, 1fr);
     padding: 2px var(--space-2);
     line-height: 1.3;
+  }
+
+  .card:global([data-tight]) .q-opt[data-key-hint-end] {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+  }
+
+  .card:global([data-tight]) .q-opt[data-key-hint-end]::after {
+    grid-column: 4;
   }
 
   .card:global([data-tight]) .q-desc {

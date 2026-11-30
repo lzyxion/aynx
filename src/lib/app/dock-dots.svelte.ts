@@ -1,4 +1,5 @@
 import { agentKindOf, agentStatusOf, isLiveAgentPane } from "$lib/app/agent-status.svelte.js";
+import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { localReportedFolder, reportedCwd } from "$lib/app/pane-cwd.svelte.js";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { remoteHomeOf } from "$lib/app/remote-home.svelte.js";
@@ -14,6 +15,19 @@ export function dockAgentPanes(): DockAgentPane[] {
   const out: DockAgentPane[] = [];
   for (const tab of residentWindowTabs()) {
     for (const pane of listPanes(tab.root)) {
+      // 채팅 잎 — 폴더는 명세에 고정돼 셸이 알려 주는 값이 없다
+      if (pane.kind === "chat" && pane.chat) {
+        const cli = pane.chat.cli;
+        out.push({
+          id: pane.id,
+          name: aiDisplayName(cli) ?? cli,
+          state: chatTileStatusOf(pane.id),
+          host: null,
+          start: pane.chat.cwd.trim() || null,
+          current: null,
+        });
+        continue;
+      }
       if (pane.kind !== "local" && (pane.kind !== "ssh" || pane.adhoc || !pane.alias?.trim())) continue;
       const kind = agentKindOf(pane);
       if (kind === null || !isLiveAgentPane(pane)) continue;

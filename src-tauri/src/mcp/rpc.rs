@@ -246,8 +246,9 @@ fn tools_call(
     }
     // DB 쓰기 작업안 초안 — 작업안 저장소에 넣을 뿐(실행 · 연결 없음).
     if name == Some(super::db::WRITE_PLAN_TOOL) {
-        // 요청한 타일의 이름표만 거울에서 읽고 곧바로 놓는다(작업안 잠금은 그 뒤 — 락 순서).
-        let requested_by = store.lock().ok().and_then(|m| super::plan::requester_label(caller, &m));
+        // 요청한 타일의 이름표만 거울에서 읽고 곧바로 놓는다(작업안 잠금은 그 뒤 — 락 순서). 채팅 타일은 거울 밖에서.
+        let requested_by = super::plan::chat_tile_requester(caller)
+            .or_else(|| store.lock().ok().and_then(|m| super::plan::requester_label(caller, &m)));
         return tool_result(super::db::create_write_plan(args, &load_delegation(), db, ops, requested_by));
     }
     // DB 도구 — 최대 60초 + 여유를 잔다. 권한은 호출마다 새로 읽는다.
@@ -260,6 +261,8 @@ fn tools_call(
     // 창이 없는 동안 세션 서버가 잇는 거울을 읽기 직전에 지금 화면으로(잠금 앞).
     crate::screen_mirror::flush_dirty();
 
+    // 채팅 타일의 요청자 이름표는 대화 색인을 읽는다 — 거울 잠금 앞에서.
+    let chat_requester = if name == Some("create_execution_plan") { super::plan::chat_tile_requester(caller) } else { None };
     let guard = match store.lock() {
         Ok(guard) => guard,
         Err(_) => return tool_error("internal error"),
@@ -274,7 +277,7 @@ fn tools_call(
         Some("get_command") => get_command(map, &delegation, args),
         Some("get_session_snapshot") => get_session_snapshot(map, &delegation, args),
         Some("compare_command_results") => compare_command_results(map, &delegation, args),
-        Some("create_execution_plan") => create_execution_plan(caller, map, &delegation, ops, args),
+        Some("create_execution_plan") => create_execution_plan(caller, chat_requester, map, &delegation, ops, args),
         Some("request_execution") => request_execution(ops, signal, args),
         Some("get_operation") => get_operation(ops, signal, args),
         Some("get_operation_results") => get_operation_results(map, &delegation, results, args, db),

@@ -42,12 +42,14 @@ import {
   flushTabSave,
   unsavedDocPanesInWindow,
   dbTxPanesInWindow,
+  workingPanesInWindow,
   residentWindowTabs,
   revealPane,
   renameHostInTabs,
 } from "$lib/app/tabs.svelte.js";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { confirmDbTxClose } from "$lib/app/db-tx";
+import { confirmWorkingClose, setTileWorkProbe } from "$lib/app/working-tiles";
 import {
   closeWindowSessions,
   leaveWindowSessions,
@@ -73,7 +75,7 @@ import { mountDbHistory } from "$lib/app/db-history.svelte.js";
 import { mountKeepAwake } from "$lib/app/keep-awake.svelte.js";
 import { listenRemoteHooksAuto, noticeLocalHookRefresh } from "$lib/app/remote-hooks-auto";
 import { mountProjects } from "$lib/app/projects.svelte.js";
-import { listenAgentSignals, syncAgentStates } from "$lib/app/agent-status.svelte.js";
+import { listenAgentSignals, paneWorking, syncAgentStates } from "$lib/app/agent-status.svelte.js";
 import { mountAgentSeen } from "$lib/app/agent-seen.svelte.js";
 import { watchAiFocus } from "$lib/app/ask-ai.svelte.js";
 import { watchShellFocus } from "$lib/app/code-to-term.svelte.js";
@@ -104,6 +106,7 @@ import { noticeOrphanedRuns } from "$lib/app/orchestration.svelte.js";
 export async function boot(): Promise<void> {
   // 폴리필이 볼 손잡이를 무엇보다 먼저 건다 — 부팅 중 묻는 것도 앱 모달로
   if (isRemote) installRemoteUi();
+  setTileWorkProbe(paneWorking);
   // 타일이 뜨기 전에 — 첫 시청자 붙기가 크기 주인 자격을 싣는다
   if (isRemote) startMobile();
   // 가장 먼저 — 예전 페이지가 남긴 세션을 놓는다(닫지 않고 손만 놓는다 — 복원된 타일이 같은 스트림에 다시 붙는다).
@@ -320,6 +323,22 @@ function watchWindowClose(): Promise<() => void> {
       let go = false;
       try {
         go = await confirmDbTxClose(txPanes, docNameOf);
+      } finally {
+        closeAsking = false;
+      }
+      if (!go) {
+        leaveConfirmed = false;
+        cancel();
+        return;
+      }
+    }
+    // 보조 창이 부서지면 이 창의 세션 · 이 창이 책임 창인 채팅 타일이 닫힌다 — 도는 턴 · 명령도 멈춘다
+    const working = workingPanesInWindow();
+    if (working.length > 0) {
+      closeAsking = true;
+      let go = false;
+      try {
+        go = await confirmWorkingClose(working, docNameOf);
       } finally {
         closeAsking = false;
       }

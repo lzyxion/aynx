@@ -3,13 +3,15 @@
    * Claude `ExitPlanMode` 카드 — [계획 승인] = allow · [계속 계획] = deny(사람이 친 고칠 점만 실린다 · 비면 서버 기본 글).
    * 모드는 카드가 바꾸지 않는다 — 승인 뒤 칩은 CLI 가 알린 대로 바뀐다. 파일 경로는 글자로만 보인다(열기 동작 없음).
    * 답한 뒤에도 사람이 본 그 글을 결과와 함께 계획 덩어리로 남긴다(고칠 점은 이 카드에서 보낸 것만).
+   * 키를 받는 카드(`keys`)면 `Ctrl+1` = 승인 · `Ctrl+2` = 계속 계획(단추와 같은 길 — 고칠 점 칸의 글도 함께). 번호는 뜻을 따라 단추 자리와 순서가 반대다.
    */
   import { onMount } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
   import { parseMarkdown } from "$lib/markdown";
   import { planOf } from "$lib/chat-tile/chat-tile-mode";
-  import { holdCardInView } from "$lib/chat-tile/ChatTilePermCard.svelte";
+  import { holdCardInView, listenCardKeys, takeCardKey } from "$lib/chat-tile/ChatTilePermCard.svelte";
+  import { chatTileCardKey } from "$lib/chat-tile/chat-tile-card-keys";
   import ChatTilePlanBlock from "$lib/chat-tile/ChatTilePlanBlock.svelte";
   import type { LiveEntry } from "$lib/side-chat-live";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -19,12 +21,17 @@
     input,
     agent,
     busy,
+    keys = false,
+    keyBlocked = () => false,
     ondecide,
   }: {
     perm: Extract<LiveEntry, { kind: "permission" }>;
     input?: unknown;
     agent: string;
     busy: boolean;
+    /** `ChatTilePermCard` 와 같다 */
+    keys?: boolean;
+    keyBlocked?: (ev: KeyboardEvent) => boolean;
     ondecide: (d: "allow" | "deny", message: string | null) => void;
   } = $props();
 
@@ -53,6 +60,16 @@
     sent = feedback.trim() || null;
     ondecide("deny", sent);
   }
+
+  $effect(() => {
+    const el = cardEl;
+    if (!el || !keys) return;
+    return listenCardKeys(el, (ev) => {
+      const run = takeCardKey(ev, chatTileCardKey(ev, { kind: "plan" }, { blocked: keyBlocked(ev), busy }));
+      if (run?.act === "approve") ondecide("allow", null);
+      else if (run?.act === "keep") keep();
+    });
+  });
 
   function onFeedbackKey(ev: KeyboardEvent): void {
     // 입력 칸의 보내기로 새지 않게 — Enter 는 [계속 계획]
@@ -108,11 +125,23 @@
       onkeydown={onFeedbackKey}
     />
     <div bind:this={actionsEl} class="actions" data-chat-tile-perm-actions>
-      <button type="button" class="btn btn-secondary btn-sm" data-chat-tile-plan-keep disabled={busy} onclick={keep}
-        >{t("pane.chatTile.plan.keep")}</button
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        data-chat-tile-plan-keep
+        data-key-hint={keys ? "2" : undefined}
+        aria-keyshortcuts={keys ? "Control+2" : undefined}
+        disabled={busy}
+        onclick={keep}>{t("pane.chatTile.plan.keep")}</button
       >
-      <button type="button" class="btn btn-primary btn-sm" data-chat-tile-plan-approve disabled={busy} onclick={() => ondecide("allow", null)}
-        >{t("pane.chatTile.plan.approve")}</button
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        data-chat-tile-plan-approve
+        data-key-hint={keys ? "1" : undefined}
+        aria-keyshortcuts={keys ? "Control+1" : undefined}
+        disabled={busy}
+        onclick={() => ondecide("allow", null)}>{t("pane.chatTile.plan.approve")}</button
       >
     </div>
   </div>

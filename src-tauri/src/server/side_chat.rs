@@ -1038,7 +1038,7 @@ fn images_in(root: &Path, paths: &[String], bytes: bool) -> Result<Vec<crate::si
 }
 
 /// `canonicalize` 의 Windows 확장 머리(`\\?\`)를 걷는다(UNC 는 그대로).
-fn plain_path(p: &Path) -> String {
+pub(super) fn plain_path(p: &Path) -> String {
     let s = p.to_string_lossy();
     match s.strip_prefix(r"\\?\") {
         Some(rest) if !rest.starts_with("UNC\\") => rest.to_string(),
@@ -1206,7 +1206,8 @@ fn op_seen(b: SeenBody) -> Value {
     json!({ "sent": sent })
 }
 
-fn seen_payload(chat: &str, cur_epoch: u64, cur_seq: u64, epoch: u64, seq: u64) -> Option<Value> {
+/// 채팅 타일의 완료 확인(`chat_tile::op_seen`)도 이 판정을 쓴다.
+pub(super) fn seen_payload(chat: &str, cur_epoch: u64, cur_seq: u64, epoch: u64, seq: u64) -> Option<Value> {
     if epoch != cur_epoch || seq > cur_seq {
         return None;
     }

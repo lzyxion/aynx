@@ -401,7 +401,7 @@ export function clonePane(src: PaneSpec): PaneSpec {
   // 새 객체로 — 나눠 들면 한쪽의 초안이 다른 쪽에 적힌다.
   if (copy.query) copy.query = { ...copy.query };
   // 새 서버 항목 · 새 대화 — 물려주면 두 타일이 한 채팅 · 한 대화를 잡는다(`agentLink` 와 같은 까닭).
-  // 권한 · 협업 모드도 물려주지 않는다 — 복제가 넓은 모드로 시작하지 않게(새 채팅 · CLI 바꾸기와 같다).
+  // 권한 · 협업 모드도 물려주지 않는다 — 복제본은 새 타일이라 권한은 그 CLI 의 마지막 모드로 서고(`splitActive` 가 싣는다) 계획은 싣지 않는다.
   if (copy.chat) {
     copy.chat = { ...copy.chat, chatId: newChatTileId() };
     delete copy.chat.conv;

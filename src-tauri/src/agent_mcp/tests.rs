@@ -697,6 +697,7 @@ fn tile_autorun_has_no_coordination_preallow() {
             perm_mode: None,
             cwd: "C:/src",
             checkpoints: true,
+            add_dir: None,
         })
         .unwrap()
         .join(" ");

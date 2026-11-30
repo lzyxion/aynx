@@ -4,7 +4,9 @@ import { activeTabId, paneOf, residentWindowTabs } from "$lib/app/tabs.svelte.js
 import { currentWorkspace, workspaceList, type RuntimeWorkspace } from "$lib/app/workspaces.svelte.js";
 import { agentKindOf, agentStatusOf } from "$lib/app/agent-status.svelte.js";
 import { localReportedFolder, reportedCwd } from "$lib/app/pane-cwd.svelte.js";
-import { chipFolder } from "$lib/pane-chips";
+import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
+import { localHomeDir } from "$lib/app/local-home.svelte.js";
+import { chatTileFolder, chipFolder } from "$lib/pane-chips";
 import { buildSnapshot, type MirrorWorkspace, type PaneView } from "$lib/mirror/snapshot";
 import { startBoardSnapshot } from "$lib/start-widgets.svelte.js";
 import type { PaneSpec, TabSpec } from "$lib/session";
@@ -29,7 +31,7 @@ export function scheduleMirrorPublish(): (() => void) | undefined {
     tabs: tabs.filter((tab) => workspaceList().some((w) => w.id === tab.workspaceId && w.materialized)),
     activeTabId: activeTabId(),
     focusOf: (tab) => paneOf(tab),
-    viewOf,
+    viewOf: mirrorPaneView,
     startBoard: startBoardSnapshot(),
   });
   const json = JSON.stringify(snapshot);
@@ -59,7 +61,16 @@ function workspaceRow(w: RuntimeWorkspace, currentActive: string | null, tabs: r
   return row;
 }
 
-function viewOf(pane: PaneSpec): PaneView | null {
+/** 원격 창으로 나간다 — 채팅 타일도 터미널 타일과 같은 칸(AI 이름 · 상태 · 폴더)만 싣는다 */
+export function mirrorPaneView(pane: PaneSpec): PaneView | null {
+  if (pane.kind === "chat" && pane.chat) {
+    const view: PaneView = { ai: pane.chat.cli };
+    const agent = chatTileStatusOf(pane.id);
+    if (agent) view.agent = agent;
+    const folder = chatTileFolder(pane.chat.cwd, pane.chat.cwd.trim() ? null : localHomeDir());
+    if (folder) view.folder = folder;
+    return view;
+  }
   if (pane.kind !== "local" && pane.kind !== "ssh") return null;
   const ai = agentKindOf(pane);
   const view: PaneView = {};

@@ -2,11 +2,15 @@
 //!
 //! - **제한 인자가 없다** — 사용자 설정 · 지침 · 도구 · 훅 · 사용자 MCP 를 그대로 쓴다(인자는 어댑터의 `tile_argv` 고정 배열 하나).
 //!   권한 모드 · Codex 협업 모드는 사람이 그 타일에서 고른 값(`State.perm_mode` · `State.collab_mode` — 서버가 고를 수 있는 값만 넣는다)일 때만 어댑터가 싣는다.
+//!   권한 모드는 새 타일이 물려받은 사람의 마지막 값(`last.rs` — 계획 · 협업 모드는 기억하지 않는다)도 그 자리에 든다.
 //!   사용자 추가 인자(`[ai.args]`)는 싣지 않고, 사용자 CLI 설정 파일은 쓰지 않는다.
+//!   첨부 자리 `--add-dir` 하나는 싣는다 — 사람이 첨부한 파일의 읽기에 카드가 뜨지 않게(Claude 만 · 2.1.332 실측).
 //! - 토큰 값은 Claude 임시 자리의 `--mcp-config` 본문 · Codex 프로세스 환경에만. 임시 자리는 `<데이터 루트>/chat-tile/.run/<id>-<세대>/`.
 //! - 외부 MCP 는 AI 타일과 같은 고르기를 이 프로세스가 저장된 설정에서 직접 읽는다 — op 몸 · 프런트 인자에 목록이 없다.
 //! - Claude 는 파일 체크포인트 환경 하나([`CLAUDE_CHECKPOINT_ENV`])를 싣는다 — 사본은 CLI 자신의 `~/.claude/file-history`(앱은 쓰지 않는다).
 //!   Codex · 사이드 채팅 · 프로듀서 · 헤드리스 턴에는 싣지 않는다.
+//! - Claude 는 요금제 한도 mod 도 터미널 타일과 같은 값으로 싣는다(`claude_usage::tile_env` — `-p` 에서도 `session.measure` 가 돈다 · 2.1.332 실측).
+//!   `headless_env` 가 물려받은 값을 지운 뒤에 더하는 값이라 남는다.
 
 use std::path::PathBuf;
 
@@ -106,6 +110,21 @@ pub(super) fn external_mcp(cli: Cli, cwd: &str, notices: &mut Vec<Ev>) -> Vec<cr
     out
 }
 
+fn attach_root() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(f) = lock(&super::FAKE).as_ref() {
+        return Some(f.root.join("attachments"));
+    }
+    crate::agent_attachments::attachments_root().ok()
+}
+
+/// 폴더를 지금 만든다(없으면 `--add-dir` 가 실패한다). 못 만들면 `None` — 허용 없이 띄운다(그 읽기는 권한 카드).
+/// 경로는 `files_checked` 가 CLI 에 주는 첨부 경로와 같은 모양(실제 경로 · `\\?\` 없음)이어야 그 안으로 본다.
+pub(super) fn attach_dir(root: &std::path::Path) -> Option<String> {
+    std::fs::create_dir_all(root).ok()?;
+    Some(super::super::side_chat::plain_path(&std::fs::canonicalize(root).ok()?))
+}
+
 /// 파일을 쓰지만 아무것도 띄우지 않는다. 인자 검사(`tile_argv`)가 어댑터를 짓기 **전**이다 — 어댑터는 fork 를 스스로 막지 않는다.
 pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
     let root = chat_tile_root().ok_or_else(|| fail("no-data-root", "the app data folder is unknown"))?;
@@ -155,6 +174,7 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 Mode::Fresh => crate::orchestration::spawn::new_uuid().ok_or_else(|| fail("uuid", "no randomness"))?,
                 _ => String::new(),
             };
+            let add_dir = attach_root().and_then(|r| attach_dir(&r));
             let o = claude::TileOpts {
                 exe: &exe,
                 mode,
@@ -166,8 +186,12 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 perm_mode: st.perm_mode.as_deref(),
                 cwd: &st.cwd,
                 checkpoints: true,
+                add_dir: add_dir.as_deref(),
             };
             add.push((CLAUDE_CHECKPOINT_ENV.into(), "1".into()));
+            // 시험은 앱 폴더에 mod 파일을 쓰지 않는다
+            #[cfg(not(test))]
+            add.extend(crate::claude_usage::tile_env("chat"));
             let a = claude::tile_argv(&o).map_err(bad)?;
             (a, Box::new(claude::Claude::tile(&o)))
         }

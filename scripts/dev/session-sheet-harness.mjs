@@ -12,9 +12,10 @@
 //   ③ 판은 덮개 — 떠 있는 동안 · 여닫는 사이 `resize_session` 이 늘지 않고 타일 상자도 그대로.
 //   ④ 몸짓 — 열리는 중간에 transform 애니메이션이 돌고(위에서 내려옴), 닫는 순간 판은 `inert` 로 남아 나가는 전이 중이며
 //      전이가 끝나면 DOM 에서 빠진다. `prefers-reduced-motion: reduce` 면 여닫기 모두 즉시. 콘솔 예외 0.
+//   ⑤ 채팅 타일(`kind: "chat"`)도 AI 카드 — CLI 전에는 유휴 · 실행 · 권한 대기. `chat_tile_*` 는 답하지 않는 스텁이라 점 재료는 직접 적는다.
 //
 //   node scripts/dev/run-harness.mjs session-sheet-harness.mjs <outdir> --size 1280x860
-//     → <outdir>/sheet-open.png · sheet-keyboard.png
+//     → <outdir>/sheet-open.png · sheet-keyboard.png · sheet-chat.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
 import fs from "node:fs";
@@ -76,6 +77,7 @@ const importApp = (file) =>
 const tabsMod = importApp("app/tabs.svelte.ts");
 const sessMod = importApp("lib/session.ts");
 const sheetMod = importApp("app/session-sheet.svelte.ts");
+const chatStatusMod = importApp("app/chat-tile-status.svelte.ts");
 
 /** 진짜 키 — 포커스된 요소로 간다. `wait` 이 0 이면 곧바로 돌아온다(몸짓 중간을 잴 때) */
 const VK = { Escape: 27, Tab: 9, Enter: 13, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, KeyM: 77 };
@@ -119,6 +121,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
       if (cmd === 'plugin:event|listen') { (window.__listeners[args.event] ??= []).push(args.handler); return Promise.resolve(args.handler); }
       if (cmd === 'plugin:event|unlisten') return Promise.resolve(null);
       if (cmd === 'open_local_session') return Promise.resolve({ id: nextSession++, shell: 'pwsh' });
+      if (cmd.startsWith('chat_tile_')) return new Promise(() => {});
       return (cmd in answers) ? Promise.resolve(answers[cmd]) : Promise.reject(new Error('stub: ' + cmd));
     },
     transformCallback: (cb) => { const id = ++n; cbs.set(id, cb); return id; },
@@ -307,6 +310,30 @@ await sleep(300);
 s = await state();
 check(s.open === false && s.focus === `term:${B.id}`, `④ reduce 로 닫아도 키보드는 B1 의 터미널 (${s.focus})`);
 await send("Emulation.setEmulatedMedia", { features: [] });
+
+// ── ⑤ 채팅 타일도 AI 카드 ────────────────────────────────────────────────────
+// `chat_tile_*` 는 스텁이 답하지 않으니 잎의 점 재료는 여기서 직접 적는다 — 판이 그 재료를 읽는지만 본다.
+const chatPane = await ev(`(async () => { const w = await ${tabsMod}; const s = await ${sessMod};
+  const p = s.newChatTilePane({ chatId: 'ct-' + crypto.randomUUID(), cli: 'codex', model: '', effort: '', cwd: '' });
+  w.openInNewTab(p); return p.id; })()`);
+await sleep(400);
+const chatCell = async () =>
+  JSON.parse(await ev(`JSON.stringify((() => { const c = document.querySelector('[data-session-sheet] [data-sheet-cell="${chatPane}"]'); return c ? { kind: c.dataset.cardKind ?? null, state: c.dataset.state ?? null } : null; })())`));
+const activity = (a) => ev(`(async () => (await ${chatStatusMod}).setChatTileActivity(${JSON.stringify(chatPane)}, 'codex', ${JSON.stringify(a)}))()`);
+await TOGGLE({ wait: 400 });
+let cc = await chatCell();
+check(cc?.kind === "ai" && cc.state === "idle", `⑤ CLI 가 뜨기 전 채팅 타일 — AI 카드 · 유휴(끊김 아님) (${JSON.stringify(cc)})`);
+await activity({ status: "ready", sending: false, pending: 0 });
+await activity({ status: "running", sending: false, pending: 0 });
+await sleep(150);
+cc = await chatCell();
+check(cc?.kind === "ai" && cc.state === "running", `⑤ 턴이 돌면 실행 (${JSON.stringify(cc)})`);
+await activity({ status: "running", sending: false, pending: 1 });
+await sleep(150);
+cc = await chatCell();
+check(cc?.state === "input", `⑤ 권한 카드가 기다리면 입력 대기 (${JSON.stringify(cc)})`);
+await shot("sheet-chat.png");
+await press("Escape", { wait: 400 });
 
 const errs = errors.filter((e) => !/stub: /.test(e));
 check(errs.length === 0, `콘솔 예외 0 (${errs.length} · 스텁 거절 제외)`);

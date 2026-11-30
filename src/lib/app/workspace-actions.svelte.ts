@@ -7,6 +7,7 @@ import { closeTab, docNameOf, focusedPane, residentWindowTabs } from "$lib/app/t
 import { focusPaneBody } from "$lib/pane/focus";
 import { isDocDirty } from "$lib/app/doc-dirty.svelte.js";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
+import { confirmWorkingClose } from "$lib/app/working-tiles";
 import { hasSession, listPanes, newTab } from "$lib/session";
 import { isSavedSplit, type SavedNode } from "$lib/tabs";
 import { requestWindow } from "$lib/workspaces/window-events";
@@ -158,6 +159,8 @@ export async function deleteWorkspaceAsked(id = currentWorkspaceId()): Promise<v
     const tabs = residentWindowTabs().filter((tab) => tab.workspaceId === id);
     const dirty = tabs.flatMap((tab) => listPanes(tab.root).map((pane) => pane.id)).filter(isDocDirty);
     if (!await confirmUnsavedClose(dirty, docNameOf)) return;
+    // 아래 "세션 N개" 는 지우기 자체의 확인이다 — 일하는 타일은 그 전에 따로 묻는다
+    if (!await confirmWorkingClose(tabs.flatMap((tab) => listPanes(tab.root).map((pane) => pane.id)), docNameOf)) return;
     const tabCount = workspace.materialized ? tabs.length : workspace.savedTabs.length;
     const sessions = workspace.materialized
       ? tabs.flatMap((tab) => listPanes(tab.root)).filter((pane) => hasSession(pane.kind)).length

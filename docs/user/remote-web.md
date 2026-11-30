@@ -128,7 +128,7 @@ comes back to the remote side as is. So:
   workspace). Closing tiles, closing tabs and renaming also work. Actions aimed at the main PC's current tab or tile, such as split, move, resize and tab order, work only while the main PC is showing that workspace
   (with the notice "This only works in the workspace the main PC screen is showing" — so that the main PC screen is not moved
   behind your back).
-- **Closing something that ends a session** (a tile or tab with a terminal) asks once on the remote side. On the main PC it closes with no confirmation, and a brief notice appears: "Remote <device> closed a tile".
+- **Closing a tile that is still working** (an AI turn running or waiting for permission, or a command running in a terminal) asks once on the remote side, the same as on the main PC. An idle tile closes without asking. On the main PC it closes with no confirmation, and a brief notice appears: "Remote <device> closed a tile".
   If the main PC has an unsaved document or an open DB transaction, it does not close, and the remote side is told why (sort it out on the main PC).
   If the document you edited **in the remote window itself** is unsaved, the remote side asks first, the same as on the PC (**Save and close · Discard and close · Cancel**).
 - **If the main PC window is closed (tray), the layout cannot be changed** — "The layout can only be changed while a main PC window is open" appears (the remote side does not open a main PC window
@@ -183,8 +183,8 @@ Phones and tablets open the same address too, and **they can do the same as a PC
 - **You view one tile at a time.** Clicking the pill in the top strip (the current tile's name and location) shows the tab and tile picker screen — one group per tab, with tile
   rows inside (including agent status). Picking belongs to this phone's screen, so the main PC screen stays as it is (when the main PC switches tabs, the phone follows). The main PC's split
   layout stays as it is, and one tile is shown large on screen — tiles fill to the screen edge with no gaps or rounded corners, and there is no tile header (name, chip row;
-  the top strip's pill gives the name). The **×** (close tab) on a group's header asks the main PC (it asks once if the tab has a session). The small **×** at the right of
-  each tile row closes that tile the same way as the ⋯ menu's close (it asks once if the tile has a session, and closing a tab's last tile closes the tab). Tapping the rest of the row
+  the top strip's pill gives the name). The **×** (close tab) on a group's header asks the main PC (it asks once if a tile in the tab is still working). The small **×** at the right of
+  each tile row closes that tile the same way as the ⋯ menu's close (it asks once if the tile is still working, and closing a tab's last tile closes the tab). Tapping the rest of the row
   only picks the tile.
   **New tab** at the bottom of that screen opens the open sheet below, set to **New tab**. The **gear** in the head is the phone settings screen.
 - **Tile menu**: the **⋯** to the right of the top strip's pill opens the same menu as the ⋯ in a PC tile header (Server › Forwarding · remote files · tmux sessions · AI permissions ·

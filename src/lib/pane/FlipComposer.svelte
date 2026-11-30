@@ -2,7 +2,8 @@
   /**
    * 대화 면 · 채팅 입력 칸 — IME 조합 중의 Enter 는 보내지 않는다(`pane/ai-flip-keys.ts` 의 `composerEnter`). 글은 이 컴포넌트의 상태에만 있다(저장 · 로그 없음).
    * `leading` 을 주면 두 줄 상자, 없으면 한 줄 알약(프로듀서 채팅)이다. `stoppable` 은 `busy` 와 달리 보내기를 막지 않는다 — TUI 는 도는 중에도 다음 말을 대기열에 받는다.
-   * 타일의 대화 면은 `ondropdata` 를 주지 않는다 — 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
+   * 타일 안의 칸(대화 면 · 채팅 타일)은 `ondropdata` 를 주지 않는다 — 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
+   * 여기서 받으면 캔버스까지 올라가지 않아 캔버스의 미리보기가 남는다. 주는 곳은 캔버스 밖(사이드 채팅)뿐이다.
    */
   import { untrack, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -22,6 +23,7 @@
     above,
     gate = null,
     busy = false,
+    steer = false,
     stoppable = false,
     oninterrupt,
     stopTitle,
@@ -48,6 +50,8 @@
     /** 보내기만 막는다 — 칸에 치기는 된다 */
     gate?: ComposerGate | null;
     busy?: boolean;
+    /** 채팅 타일만 — `busy` 여도 보낸다(끼워 넣기): 글이 있으면 [중지] 왼쪽에 보내기가 선다 */
+    steer?: boolean;
     stoppable?: boolean;
     oninterrupt?: () => void;
     /** [중지] 말풍선 — 없으면 기본 문구(채팅 타일만 Esc 표기를 준다) */
@@ -125,9 +129,10 @@
 
   const canSend = $derived((text.trim() !== "" || attachments.length > 0) && attachmentsReady(attachments));
   const stopInPlace = $derived(busy || (stoppable && text.trim() === "" && attachments.length === 0));
+  const steerSend = $derived(busy && steer && (text.trim() !== "" || attachments.length > 0));
 
   function submit(): void {
-    if (!canSend || gate || busy) return;
+    if (!canSend || gate || (busy && !steer)) return;
     if (onsend(text)) text = "";
   }
 
@@ -304,6 +309,7 @@
 </div>
 
 {#snippet sendButton()}
+  {#if steerSend && stopInPlace && oninterrupt}{@render upButton()}{/if}
   {#if stopInPlace && oninterrupt}
     <button
       type="button"
@@ -317,19 +323,24 @@
       }}><span class="stop-mark" aria-hidden="true"></span></button
     >
   {:else}
-    <button
-      type="button"
-      class="send"
-      data-flip-send
-      disabled={!canSend || !!gate}
-      title={t("pane.flip.composer.send")}
-      aria-label={t("pane.flip.composer.send")}
-      onclick={() => {
-        submit();
-        inputEl?.focus({ preventScroll: true });
-      }}><UiIcon name="up" size={16} /></button
-    >
+    {@render upButton()}
   {/if}
+{/snippet}
+
+{#snippet upButton()}
+  <button
+    type="button"
+    class="send"
+    class:beside={steerSend}
+    data-flip-send
+    disabled={!canSend || !!gate}
+    title={t("pane.flip.composer.send")}
+    aria-label={t("pane.flip.composer.send")}
+    onclick={() => {
+      submit();
+      inputEl?.focus({ preventScroll: true });
+    }}><UiIcon name="up" size={16} /></button
+  >
 {/snippet}
 
 <style>
@@ -595,6 +606,11 @@
     color: var(--fg-3);
     background: var(--control-ghost-hover);
     cursor: default;
+  }
+
+  /* 한 줄 알약에서도 [중지] 와 겹치지 않게(두 줄 상자는 줄 안에 나란히 선다) */
+  .wrap:not(.two) .send.beside {
+    right: 43px;
   }
 
   .send.stop {

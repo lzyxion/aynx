@@ -28,6 +28,8 @@ mod tests;
 mod tests_tasks;
 #[cfg(test)]
 mod tests_tasks_codex;
+#[cfg(test)]
+mod tests_steer;
 
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use event::{Cli, Decision, Ev, Step, UserImage};
@@ -84,7 +86,7 @@ Web search (Aynx side chat):
 - Answer in the language the person writes in.";
 
 /// 두 어댑터의 같은 얼굴. 오류 값은 프런트가 받는 짧은 낱말(`not-ready` · `no-turn` · `bad-model` · `bad-effort` · `unknown-request` · `bad-mode` ·
-/// `bad-answer` · `no-session-allow` · `turn-running` · `bad-skill` · `unsupported` · `rewind-running` · `bad-anchor` · `bad-tier` · `no-such-task`)이다.
+/// `bad-answer` · `no-session-allow` · `turn-running` · `bad-skill` · `unsupported` · `rewind-running` · `bad-anchor` · `bad-tier` · `no-such-task` · `turn-held`)이다.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) trait Adapter: Send {
     fn cli(&self) -> Cli;
@@ -150,6 +152,10 @@ pub(crate) trait Adapter: Send {
     /// 채팅 타일만 — 사람이 누른 백그라운드 작업 [중지] 한 번. 어댑터가 아는 지금 목록 밖의 id 는 `Err("no-such-task")`.
     fn encode_stop_task(&mut self, _task_id: &str) -> Result<Step, &'static str> {
         Err("unsupported")
+    }
+    /// 채팅 타일만 — 지금 `encode_user` 하면 그 글이 새 턴을 여는지 · 도는 턴에 끼는지 · 끼울 수 없는 턴인지. 사이드 채팅 · 프로듀서는 묻지 않는다.
+    fn steer(&self) -> event::Steer {
+        event::Steer::Idle
     }
     fn close_pending(&mut self) -> Vec<Ev>;
     fn dropped(&self) -> event::Dropped;

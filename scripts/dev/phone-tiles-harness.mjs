@@ -1,4 +1,5 @@
 // 헤드리스 검증 — **폰 배치의 타일 셋**(2026-11-15): ① 다시 읽으면 마지막으로 보던 타일 ② 같은 탭에 타일 열기 ③ 고르기 화면의 타일 ✕.
+// ③ 의 닫기 물음(2026-11-30)은 메인 PC 와 같은 규칙 — 쉬는 셸 타일은 묻지 않고 · 실행 중인 셸 · 턴이 도는 AI 타일은 묻는다.
 //
 // 원격 창 흉내(`__AYNX_REMOTE__` · 390x844 · 터치) — 배치는 스텁 `mirror_get`(sessionStorage 에 둔 스냅숏 — 다시 읽어도 남는다) ·
 // 이벤트 `mirror-layout` 으로 진짜 받기 길을 지난다. `mirror_request` 는 스텁이 받아 적고, 메인 PC 처럼 적용한 거울을 하네스가 다시 민다.
@@ -7,6 +8,7 @@
 //   node scripts/dev/run-harness.mjs phone-tiles-harness.mjs <outdir> --size 390x844
 //     → <outdir>/1-before.png · 1-reload-keeps.png · 1-gone-follows.png · …
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
+import { fakeAgentSignal } from "./agent-signal-fake.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -380,11 +382,19 @@ if (want(3)) {
   check("③ 요청 = closeTile · 메인 PC 열쇠 · 확인 없음", [(await requests()).map((r) => [r.op, r.tile]), await dialog()], [[["closeTile", "k:ka1"]], null]);
   check("③ ✕ 뒤에도 고르기 화면은 그대로", await ev(`!!document.querySelector('.picker')`), true);
 
-  // 세션 타일 ✕ — 확인 상자
+  // 쉬는 셸 타일 ✕ — 묻지 않고 closeTile(스텁은 거울을 바꾸지 않아 줄이 남는다)
+  const shellStatus = (s) => ev(`(async () => (await ${T}).noteStatus('htA', 'hs1', ${JSON.stringify(s)}))()`);
+  const workingBody = () => ev(`${importApp("i18n/i18n.svelte")}.then((m) => m.t('pane.closeWorking.body'))`);
   await clearRequests();
   await click('[data-tile-close="hs1"]');
-  check("③ 세션 타일 ✕ = 확인 상자", await waitFor(`!!document.querySelector('[data-confirm-dialog]')`, 3000), true);
-  check("③ 세션 확인 문구", await dialog(), await ev(`${importApp("i18n/i18n.svelte")}.then((m) => m.t('app.mirror.confirmCloseTile'))`));
+  check("③ 쉬는 셸 타일 ✕ = 확인 없이 closeTile", [await waitFor(`window.__requests.some((r) => r.op === 'closeTile' && r.tile === 'k:ks1')`, 3000), await dialog()], [true, null]);
+
+  // 명령이 도는 셸 타일 ✕ — 확인 상자
+  await shellStatus("running");
+  await clearRequests();
+  await click('[data-tile-close="hs1"]');
+  check("③ 실행 중인 셸 타일 ✕ = 확인 상자", await waitFor(`!!document.querySelector('[data-confirm-dialog]')`, 3000), true);
+  check("③ 일하는 타일 문구", (await dialog()).startsWith(await workingBody()), true);
   await sleep(300);
   await shot("3-confirm-session.png");
   await answer("Cancel");
@@ -393,6 +403,23 @@ if (want(3)) {
   await waitFor(`!!document.querySelector('[data-confirm-dialog]')`, 3000);
   await answer("Ok");
   check("③ 확인 = closeTile", await waitFor(`window.__requests.some((r) => r.op === 'closeTile' && r.tile === 'k:ks1')`, 3000), true);
+  await shellStatus("ok");
+
+  // 턴이 도는 AI 타일 ✕ — 확인 상자 · 턴이 끝나면 셸에게 CLI 가 도는 명령이어도 묻지 않는다
+  await ev(fakeAgentSignal({ stream: "s-ks1", event: "start", cli: "claude" }));
+  await sleep(300);
+  await clearRequests();
+  await click('[data-tile-close="hs1"]');
+  check("③ 턴이 도는 AI 타일 ✕ = 확인 상자", await waitFor(`!!document.querySelector('[data-confirm-dialog]')`, 3000), true);
+  check("③ AI 타일도 같은 문구", (await dialog()).startsWith(await workingBody()), true);
+  await answer("Cancel");
+  check("③ 취소 = 요청 없음", (await requests()).length, 0);
+  await ev(fakeAgentSignal({ stream: "s-ks1", event: "stop", cli: "claude" }));
+  await shellStatus("running");
+  await sleep(300);
+  await clearRequests();
+  await click('[data-tile-close="hs1"]');
+  check("③ 턴이 끝난 AI 타일 ✕ = 셸 상태와 관계없이 확인 없이 closeTile", [await waitFor(`window.__requests.some((r) => r.op === 'closeTile' && r.tile === 'k:ks1')`, 3000), await dialog()], [true, null]);
 
   // 원격 창 자신의 저장 안 한 문서 — 데스크톱 닫기와 같은 물음
   await clearRequests();
@@ -408,13 +435,19 @@ if (want(3)) {
   await waitFor(`!!document.querySelector('[data-confirm-dialog]')`, 3000);
   await answer("No"); // 버리고 닫기
   check("③ 버리고 닫기 = closeTile", await waitFor(`window.__requests.some((r) => r.op === 'closeTile' && r.tile === 'k:kb1')`, 3000), true);
-  check("③ 세션 확인은 묻지 않는다(파일 타일)", await dialog(), null);
-  // 탭 ✕(closeTabs)도 같은 물음
+  check("③ 일하는 타일 물음은 없다(파일 타일)", await dialog(), null);
+  // 탭 ✕(closeTabs)도 같은 물음 — 위에서 hs1 의 셸 상태를 running 으로 두었지만 AI 가 살아 있어 쉬는 중이다 · AI 가 걷히면 셸 상태로 본다
   await clearRequests();
   await click(`.picker .group-head .round.small`);
-  await sleep(200);
-  check("③ 탭 ✕ — 그 탭에 세션이 있으면 묻는다", await waitFor(`!!document.querySelector('[data-confirm-dialog]')`, 3000), true);
+  check("③ 탭 ✕ — 쉬는 탭은 묻지 않고 closeTabs", [await waitFor(`window.__requests.some((r) => r.op === 'closeTabs')`, 3000), await dialog()], [true, null]);
+  await ev(fakeAgentSignal({ stream: "s-ks1", event: "session-end", cli: "claude" }));
+  await sleep(300);
+  await clearRequests();
+  await click(`.picker .group-head .round.small`);
+  check("③ 탭 ✕ — 그 탭에 실행 중인 셸이 있으면 묻는다", await waitFor(`!!document.querySelector('[data-confirm-dialog]')`, 3000), true);
   await answer("Cancel");
+  check("③ 취소 = 요청 없음", (await requests()).length, 0);
+  await shellStatus("ok");
   await ev(`(async () => (await ${D}).setDocDirty('hb1', false))()`);
   await closeOverlay();
 }

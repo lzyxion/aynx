@@ -22,11 +22,14 @@ import { aiDisplayName } from "$lib/pane-icons";
 import { DB_ENGINE_ICON } from "$lib/db-conn";
 import { leafLogo, type LogoEnv, type TemplateLogo } from "$lib/template-icons";
 import { restoreNode, type SavedLeaf, type SavedNode } from "$lib/tabs";
+import { newChatTileId } from "$lib/chat-tile/spec";
+import { cliSeenSeed, lastPermModeSeed, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { clampScrollback, findFirstPane, listPanes, restoredTab, shellLabel, type PaneNode, type TabSpec } from "$lib/session";
 import {
   chipCounts,
   cleanTemplateName,
   findByName,
+  freshChatLeaves,
   hasRelativeFolders,
   leafChip,
   leafTarget,
@@ -327,7 +330,8 @@ function missingTarget(leaf: SavedLeaf, hostsKnown: boolean): string | null {
 async function buildTree(tpl: TabTemplate, base: FolderBase | null): Promise<PaneNode> {
   if (tpl.projectId && !base && hasRelativeFolders(tpl.root)) showNotice(t("app.tabTemplates.notice.projectGone", { name: tpl.name }));
   await ensureDbConns().catch(() => undefined);
-  const resolved = resolveTemplate(tpl.root, base);
+  if (templateLeaves(tpl.root).some((l) => l.kind === "chat")) await refreshChatTileLast();
+  const resolved = freshChatLeaves(resolveTemplate(tpl.root, base), newChatTileId, (cli) => ({ ...cliSeenSeed(cli), ...lastPermModeSeed(cli) }));
   const checked = replaceMissing(resolved, (leaf) => missingTarget(leaf, hostCache().length > 0));
   if (checked.missing.length > 0) {
     showNotice(t("app.tabTemplates.notice.missing", { name: tpl.name, targets: checked.missing.join(" · ") }));
@@ -437,7 +441,8 @@ export function templateLeafLogo(leaf: SavedLeaf): TemplateLogo {
 }
 
 export function templateLeafLabel(leaf: SavedLeaf): string {
-  if (leafChip(leaf) === "ai" && leaf.autorun) return aiDisplayName(leaf.autorun) ?? chipLabel("ai");
+  const cli = leaf.kind === "chat" ? leaf.chat?.cli : leaf.autorun;
+  if (leafChip(leaf) === "ai" && cli) return aiDisplayName(cli) ?? chipLabel("ai");
   return leafChipLabel(leaf);
 }
 

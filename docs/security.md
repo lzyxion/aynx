@@ -18,6 +18,7 @@ English · [한국어](security.ko.md)
 - **A Codex conversation with an active goal keeps working on its own when its CLI starts.** Opening that conversation in chat form starts Codex's turns again
   the moment the CLI launches (sending a message, previewing a rewind or starting a review) — the same as reopening it in the terminal form. In chat form you stop it with the goal bar's Pause or Clear.
 - **Claude chat tiles run with the CLI's file checkpointing on**, so Claude Code keeps the original copies of files it edits under `~/.claude/file-history` — the same place the terminal form uses. Aynx neither reads nor writes that folder.
+- **Claude chat tiles also get the app's attachment folder as an extra working folder** (`--add-dir`), so files you attach are read without a permission prompt. It is the one folder that also holds files dropped onto terminal AI tiles (kept for 30 days), and Claude treats it like the tile's own folder — in a mode that accepts edits, edits there are not asked about either.
 - **A Codex chat tile lists only the background work Codex itself tracks.** A process the model detaches on its own (for example with `Start-Process`) is not in the background list and keeps running after you stop that task.
 - **Remote web access** binds to `127.0.0.1` and is reachable only through `tailscale serve` on your main PC (started by you or by **Connect** in Settings, which never enables Funnel); devices must be paired at the main PC.
   Vault values, MCP tokens, webhook URLs and bot tokens are never sent to remote windows.

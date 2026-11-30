@@ -6,6 +6,7 @@
     isLiveAgentPane,
     tabAgents,
   } from "$lib/app/agent-status.svelte.js";
+  import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
   import {
     conversationsLoading,
     ensureConversations,
@@ -367,13 +368,18 @@
       alias: pane.kind === "ssh" ? pane.alias ?? null : null,
       agent: isLiveAgentPane(pane) ? { kind: agentKindOf(pane)!, status: agentStatusOf(pane) } : null,
     })));
+    // 채팅 잎 — 주 창의 세션 판 · 워크스페이스 배지에 AI 카드로 잡히고 [타일로 가기]가 chatId 로 찾는다
+    const chatTiles = tabs.flatMap((tab) => listPanes(tab.root).flatMap((pane) => pane.kind === "chat" && pane.chat ? [{
+      workspaceId: tab.workspaceId!, streamId: pane.chat.chatId, tabId: tab.id, paneId: pane.id,
+      status: null, connected: true, kind: "local" as const, alias: null,
+      agent: { kind: pane.chat.cli, status: chatTileStatusOf(pane.id) },
+    }] : []));
     const locations = tabs.flatMap((tab) => listPanes(tab.root).flatMap((pane) => {
       const place = paneProjectLocation(pane, tab.projectFolder);
       return place && tab.workspaceId ? [{ ...place, workspaceId: tab.workspaceId, tabId: tab.id, paneId: pane.id,
         tabKey: tab.tabKey, tileKey: pane.tileKey, projectId: tab.projectId, focusedAt: paneFocusedAt(pane.id) }] : [];
     }));
-    const chatStreams = tabs.flatMap((tab) => listPanes(tab.root)).flatMap((pane) => pane.kind === "chat" && pane.chat ? [pane.chat.chatId] : []);
-    publishWorkspaceStatus(dots, tiles, locations, chatStreams);
+    publishWorkspaceStatus(dots, [...tiles, ...chatTiles], locations);
   });
   $effect(() => {
     if (paletteVisible()) untrack(ensureConversations);

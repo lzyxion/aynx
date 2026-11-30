@@ -59,6 +59,7 @@ import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
 import { chatSpecWithConv, cliDefaultOf, newChatTileId, paneStreamOf, seenSpecOf } from "$lib/chat-tile/spec";
 import { chatTileOpen } from "$lib/chat-tile/chat-tile-api";
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
+import { lastPermModeSeed, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { isRemoteConversation } from "$lib/remote-conversations";
 
 /**
@@ -600,7 +601,7 @@ async function openInChat(
   const chat = newChatTileId();
   let snap;
   try {
-    snap = await chatTileOpen({ chat, cli, model: "", effort: null, mode: { kind: "resume", conv: s.id } });
+    [snap] = await Promise.all([chatTileOpen({ chat, cli, model: "", effort: null, mode: { kind: "resume", conv: s.id } }), refreshChatTileLast()]);
   } catch (e) {
     showNotice(chatTileErrorText(e));
     void loadConversationLinks();
@@ -609,7 +610,17 @@ async function openInChat(
   const conv = s.id.toLowerCase();
   // 목록의 모델은 그 대화의 마지막 모델(모델 없이 resume 하면 이어 가는 값) — CLI 별 기억은 쓰지 않는다
   const last = cliDefaultOf({ model: s.model });
-  const spec: ChatTileSpec = { chatId: chat, cli, model: "", effort: "", cwd: snap.cwd, conv, ...(last ? { seen: seenSpecOf(last) } : {}) };
+  // 권한 모드는 그 CLI 의 마지막 모드 · 같은 CLI 타일에 갈아 끼우면 그 타일의 것(`swapChatTileConversation`) — 서버에는 잎의 open 이 싣는다
+  const spec: ChatTileSpec = {
+    chatId: chat,
+    cli,
+    model: "",
+    effort: "",
+    cwd: snap.cwd,
+    conv,
+    ...(last ? { seen: seenSpecOf(last) } : {}),
+    ...lastPermModeSeed(cli),
+  };
   // 옛 대화의 연결은 잎이 옛 항목을 닫으며 푼다(`releaseChatTile`) — 그 뒤 `seedChatTileLink` 가 명세의 새 `conv` 로 다시 세운다
   if (at && swap?.(at.paneId, spec)) {
     links[at.paneId] = { agent: cli, id: conv, pending: false, launch: false };

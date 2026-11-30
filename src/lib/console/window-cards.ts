@@ -1,11 +1,13 @@
 /**
  * 이 창의 세션 카드 판 — 세션 목록 판과 워크스페이스마다의 배지가 같은 재료를 받는다. 이 창의 타일만 보여 주므로 폴링 · invoke 가 없다.
+ * 채팅 타일도 AI 카드다(`hasSession` 밖이라 따로 싣는다).
  * `$state` 를 만들지 않고 읽기만 한다 — `$derived.by` 안에서 불러야 반응한다.
  */
 
 import { auxAgentTiles, auxPaneWorkspaces } from "$lib/app/workspace-status.svelte.js";
 import { residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import { agentKindOf, agentSignalsOf, agentStatusOf, agentTurnStartedAt } from "$lib/app/agent-status.svelte.js";
+import { chatTileStatusOf, chatTileTimeOf } from "$lib/app/chat-tile-status.svelte.js";
 import { displayTabTitle } from "$lib/app/titles.svelte.js";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { worktreesOf } from "$lib/app/projects.svelte.js";
@@ -33,7 +35,34 @@ export function windowSessionCards(tr: Tr): WindowCards {
   let n = 0;
   for (const tab of residentWindowTabs()) {
     const title = displayTabTitle(tab);
+    const placeOf = (pane: PaneSpec) =>
+      agentPlace(
+        pane,
+        list,
+        (id) => {
+          const w = worktreesOf(id);
+          return w?.state === "ok" ? w.list : null;
+        },
+        remoteHomeOf,
+        title,
+      );
     for (const pane of listPanes(tab.root)) {
+      if (pane.kind === "chat" && pane.chat) {
+        order.set(pane.id, n++);
+        panes.set(pane.id, pane);
+        agents.set(pane.id, {
+          paneId: pane.id,
+          status: chatTileStatusOf(pane.id),
+          signals: null,
+          turnStartedAt: null,
+          time: chatTileTimeOf(pane.id),
+          // 시작 폴더는 명세에 있다 — 로컬 터미널 타일로 보고 같은 판정(`paneStartedIn`)을 받는다
+          place: placeOf({ ...pane, kind: "local", cwd: pane.chat.cwd }),
+          tabTitle: title,
+          ai: pane.chat.cli,
+        });
+        continue;
+      }
       if (!hasSession(pane.kind)) continue;
       order.set(pane.id, n++);
       panes.set(pane.id, pane);
@@ -46,16 +75,7 @@ export function windowSessionCards(tr: Tr): WindowCards {
         status: agentStatusOf(pane),
         signals: agentSignalsOf(pane.id),
         turnStartedAt: agentTurnStartedAt(pane.id),
-        place: agentPlace(
-          pane,
-          list,
-          (id) => {
-            const w = worktreesOf(id);
-            return w?.state === "ok" ? w.list : null;
-          },
-          remoteHomeOf,
-          title,
-        ),
+        place: placeOf(pane),
         tabTitle: title,
         ai,
       });

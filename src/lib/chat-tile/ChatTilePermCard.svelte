@@ -1,4 +1,6 @@
 <script module lang="ts">
+  import type { CardAction, CardKeyResult } from "$lib/chat-tile/chat-tile-card-keys";
+
   function scrollerOf(el: HTMLElement): HTMLElement | null {
     for (let x = el.parentElement; x; x = x.parentElement) {
       const o = getComputedStyle(x).overflowY;
@@ -40,6 +42,26 @@
       ro?.disconnect();
     };
   }
+
+  /**
+   * 카드 키(`chat-tile-card-keys`)를 그 타일의 면에 건다 — 입력 칸 · 카드 안 칸 어디서 난 키든 면을 지난다. 직접 건 리스너라
+   * 위임된 `onkeydown`(입력 칸의 보내기 · 카드 칸의 Enter · 면의 Esc)보다 먼저 돌고, 받은 키는 전파를 끊어 거기까지 가지 않는다.
+   * `defaultPrevented` 는 보지 않는다 — 창 캡처 단계가 브라우저 가속키(`Ctrl+숫자`)의 기본 동작을 먼저 끊어 둔다.
+   */
+  export function listenCardKeys(card: HTMLElement, on: (ev: KeyboardEvent) => void): () => void {
+    const face = card.closest<HTMLElement>("[data-chat-tile-face]");
+    if (!face) return () => {};
+    face.addEventListener("keydown", on);
+    return () => face.removeEventListener("keydown", on);
+  }
+
+  /** 받은 키(`held` 포함)는 기본 동작 · 전파를 끊는다 — 브라우저 가속키 · 앱 단축키 · 입력 칸으로 새지 않게. 할 일이 있으면 돌려준다 */
+  export function takeCardKey(ev: KeyboardEvent, r: CardKeyResult): CardAction | null {
+    if (r.action === "pass") return null;
+    ev.preventDefault();
+    ev.stopPropagation();
+    return r.action === "run" ? r.run : null;
+  }
 </script>
 
 <script lang="ts">
@@ -49,6 +71,7 @@
    * diff 는 요청에 실린 도구 입력으로만 짓는다(파일을 읽지 않는다) — 입력이 없으면 서버의 설명 글을 그대로.
    * 명령은 전체 글 · MCP 는 서버 · 도구 · 인자를 보인다. Codex 패치는 diff 를 위에, 실제로 도는 명령 전체를 밑에 둔다.
    * 모델이 쓴 이유는 그 아래 따로 — 사람이 그 설명만 보고 허용하지 않게.
+   * 키를 받는 카드(`keys`)면 `Ctrl+1/2/3` 이 단추와 같은 콜백을 부른다(`chat-tile-card-keys` · 번호 표시는 `theme.css` 의 `data-key-hint`).
    */
   import { onMount } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -56,6 +79,7 @@
   import type { LiveEntry } from "$lib/side-chat-live";
   import type { SessionAllowView } from "$lib/side-chat-api";
   import { chatPermKindText, chatPermView, sessionAllowLabel } from "$lib/chat-tile/chat-tile-text";
+  import { chatTileCardKey } from "$lib/chat-tile/chat-tile-card-keys";
 
   let {
     perm,
@@ -63,6 +87,8 @@
     sessionAllow,
     agent,
     busy,
+    keys = false,
+    keyBlocked = () => false,
     ondecide,
   }: {
     perm: Extract<LiveEntry, { kind: "permission" }>;
@@ -72,6 +98,10 @@
     sessionAllow?: SessionAllowView;
     agent: string;
     busy: boolean;
+    /** 카드 키를 받는 카드(가장 최근 대기 카드 · 터치 배치 아님) — 단추에 번호가 선다 */
+    keys?: boolean;
+    /** 메뉴 · 풍선 · 앱 전역 층이 떠 있다 — 그동안 키는 흘린다 */
+    keyBlocked?: (ev: KeyboardEvent) => boolean;
     ondecide: (d: "allow" | "deny" | "allowSession") => void;
   } = $props();
 
@@ -84,6 +114,21 @@
     const el = cardEl;
     if (!el || perm.resolved) return;
     return holdCardInView(el, () => actionsEl);
+  });
+
+  function allowSession(): void {
+    pickedSession = true;
+    ondecide("allowSession");
+  }
+
+  $effect(() => {
+    const el = cardEl;
+    if (!el || !keys) return;
+    return listenCardKeys(el, (ev) => {
+      const run = takeCardKey(ev, chatTileCardKey(ev, { kind: "perm", session: !!sessionAllow }, { blocked: keyBlocked(ev), busy }));
+      if (run?.act === "allow" || run?.act === "deny") ondecide(run.act);
+      else if (run?.act === "allowSession") allowSession();
+    });
   });
 
   const view = $derived(chatPermView(perm, input));
@@ -179,23 +224,34 @@
       {/if}
     </div>
     <div bind:this={actionsEl} class="perm-actions" data-chat-tile-perm-actions>
-      <button type="button" class="btn btn-primary btn-sm" data-chat-tile-allow disabled={busy} onclick={() => ondecide("allow")}
-        >{t("pane.chatTile.perm.allow")}</button
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        data-chat-tile-allow
+        data-key-hint={keys ? "1" : undefined}
+        aria-keyshortcuts={keys ? "Control+1" : undefined}
+        disabled={busy}
+        onclick={() => ondecide("allow")}>{t("pane.chatTile.perm.allow")}</button
       >
-      <button type="button" class="btn btn-secondary btn-sm" data-chat-tile-deny disabled={busy} onclick={() => ondecide("deny")}
-        >{t("pane.chatTile.perm.deny")}</button
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        data-chat-tile-deny
+        data-key-hint={keys ? "2" : undefined}
+        aria-keyshortcuts={keys ? "Control+2" : undefined}
+        disabled={busy}
+        onclick={() => ondecide("deny")}>{t("pane.chatTile.perm.deny")}</button
       >
       {#if sessionAllow}
         <button
           type="button"
           class="btn btn-secondary btn-sm session"
           data-chat-tile-perm-session={sessionAllow.kind}
+          data-key-hint={keys ? "3" : undefined}
+          aria-keyshortcuts={keys ? "Control+3" : undefined}
           title={`${sessionAllowLabel(sessionAllow, true)}\n${t("pane.chatTile.perm.session.tip")}`}
           disabled={busy}
-          onclick={() => {
-            pickedSession = true;
-            ondecide("allowSession");
-          }}>{sessionAllowLabel(sessionAllow)}</button
+          onclick={allowSession}>{sessionAllowLabel(sessionAllow)}</button
         >
       {/if}
     </div>

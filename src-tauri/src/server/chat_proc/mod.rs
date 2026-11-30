@@ -205,8 +205,8 @@ impl Core {
             Ev::PermissionResolved { request_id, .. } => {
                 self.pending.remove(request_id);
             }
-            // 화면 칩의 사실(외부 MCP 이름 · 사이드 채팅의 권한 모드 · 채팅 타일의 권한 · 협업 모드 · 작업)이라 지금 턴 꼬리에 넣지 않는다 — 스냅숏의 칸이 맞춘다.
-            Ev::McpServers { .. } | Ev::PermPolicy { .. } | Ev::CliMode { .. } | Ev::CliCollab { .. } | Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } => return,
+            // 화면 칩의 사실(외부 MCP 이름 · 사이드 채팅의 권한 모드 · 채팅 타일의 권한 · 협업 모드 · 작업 · 받아 둔 사람 글)이라 지금 턴 꼬리에 넣지 않는다 — 스냅숏의 칸이 맞춘다.
+            Ev::McpServers { .. } | Ev::PermPolicy { .. } | Ev::CliMode { .. } | Ev::CliCollab { .. } | Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } | Ev::UserQueued { .. } | Ev::UserDropped { .. } | Ev::UserBounced { .. } => return,
             Ev::Exited { .. } => {
                 self.status = Status::Stopped;
                 self.live_turn.clear();

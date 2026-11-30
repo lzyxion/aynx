@@ -56,7 +56,7 @@ import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { focusPaneBody } from "$lib/pane/focus";
 import { isRemote } from "$lib/app/window.svelte.js";
 import { newChatTileId } from "$lib/chat-tile/spec";
-import { cliSeenSeed } from "$lib/app/chat-tile-seen";
+import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import {
   activeTab,
   adoptPane,
@@ -229,13 +229,14 @@ export async function openAiPaneHere(
 
 /**
  * 채팅 모양 AI 타일 — 서버 표에 세우는 것은 잎이 마운트할 때고, CLI 는 첫 보내기가 띄운다.
- * 폴더는 AI 타일과 같은 규칙(`startDirHere("ai")`) · 못 정하면 `""`(서버가 홈).
+ * 폴더는 AI 타일과 같은 규칙(`startDirHere("ai")`) · 못 정하면 `""`(서버가 홈). 모델 · 강도 · 권한 모드는 그 CLI 에서 사람이 마지막으로 고른 값.
  */
 export async function openChatTileHere(cli: { command: string; id: string }, at?: FocusSnapshot): Promise<void> {
   const here = at ?? focusHere();
   if (cli.id !== "claude" && cli.id !== "codex") return;
-  const dir = await startDirHere("ai", here);
-  openPaneHere(newChatTilePane({ chatId: newChatTileId(), cli: cli.id, model: "", effort: "", cwd: dir ?? "", ...cliSeenSeed(cli.id) }));
+  // 서버 기억을 새로 읽는다 — 다른 창(원격 포함)에서 고른 값도 닿게
+  const [dir] = await Promise.all([startDirHere("ai", here), refreshChatTileLast()]);
+  openPaneHere(newChatTilePane({ chatId: newChatTileId(), cli: cli.id, ...lastPickFor(cli.id), cwd: dir ?? "", ...cliSeenSeed(cli.id), ...lastPermModeSeed(cli.id) }));
   await ensureAiCliReady(cli);
 }
 

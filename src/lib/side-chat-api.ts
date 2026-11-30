@@ -111,6 +111,15 @@ export type SideChatEv =
   | { t: "backgroundTasks"; tasks: BgTaskWire[] }
   /** 채팅 타일만(Claude) — CLI 가 사람 글 없이 연 턴(백그라운드 작업 끝 알림) · `turnStarted` 바로 뒤 · 모르면 빈 목록 */
   | { t: "taskTurn"; tasks: TaskNoteWire[] }
+  /**
+   * 채팅 타일만 — 턴 중에 받은 사람 글(`passed` = CLI 에 넘겼고 아직 읽지 않음 · `held` = 서버가 쥠). 같은 `clientId` 가 다시 오면 상태가 바뀐 것.
+   * 끝은 `userAccepted`(읽힘) 또는 `userDropped`. `files` = 첨부 이름
+   */
+  | { t: "userQueued"; clientId: string; text: string; files: string[]; state: "passed" | "held" }
+  /** 채팅 타일만 — 받아 둔 글이 읽히지 않고 빠졌다(`canceled` = 사람이 취소 · `exited` = CLI 끝 · `failed` = 넘기지 못함) */
+  | { t: "userDropped"; clientId: string; reason: "canceled" | "exited" | "failed"; text: string; files: string[] }
+  /** 서버 안에서만 — 창에는 `userQueued{held}` 로 바뀌어 온다(꼬리표 표를 Rust 와 맞추려고 둔다) */
+  | { t: "userBounced"; clientId: string }
   | { t: "exited"; code: number | null; reason: ExitReason };
 
 export type TaskKind = "agent" | "shell" | "other";
@@ -352,6 +361,7 @@ export const EV_TAGS: ReadonlySet<string> = new Set([
   "permission", "permissionResolved", "turnEnded", "modelChanged", "effortChanged", "notice", "mcpServers", "exited",
   "permissionAuto", "permPolicy", "cliMode", "commands", "contextUsage", "compaction", "rewindCaps", "rewind",
   "mcpStatus", "goal", "review", "serviceTiers", "cliDefault", "task", "backgroundTasks", "taskTurn", "cliCollab",
+  "userQueued", "userDropped", "userBounced",
 ]);
 
 /** 모르는 꼬리표는 버린다 — 새 사건은 Rust 와 함께 이 표에 넣는다. */

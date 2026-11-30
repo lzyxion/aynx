@@ -1907,3 +1907,79 @@ fn codex_reverted_thread_reads_history_base() {
     assert_eq!(file_thread_id(&PathBuf::from(format!("C:/x/rollout-2026-11-28T01-00-00-{XB}.jsonl")), XB).as_deref(), Some(XB));
     assert_eq!(file_thread_id(&PathBuf::from("C:/x/rollout-2026-11-28T01-00-00-other.jsonl"), XB), None);
 }
+
+/// 실측(2.1.332 채팅 타일 · 글만 바꿈) — 같은 턴에 흡수된 끼운 글은 `queued_command` 첨부 줄뿐이고 user 줄 · 체크포인트가 없다.
+/// 그 자리의 사람 말로 나오되 기준점은 없고, 다음 턴이 된 글은 보통 user 줄(기준점 있음)이다.
+#[test]
+fn claude_absorbed_steer_reads_as_a_user_message_without_anchor() {
+    let body = include_str!("fixtures/claude-steer-absorbed.jsonl");
+    let p = page(body, None, 40, claude_events);
+    assert_eq!(roles(&p), ["user", "tool", "user", "tool", "assistant", "user", "assistant"]);
+    assert_eq!(
+        anchors(&p),
+        [
+            ("run the slow command, then read a.txt".to_string(), Some("aaaaaaa1-0000-4000-8000-000000000001".to_string())),
+            ("not a.txt, read b.txt instead".to_string(), None),
+            ("sent too late, so this is the next turn".to_string(), Some("aaaaaaa4-0000-4000-8000-000000000004".to_string())),
+        ]
+    );
+    // 쪽을 나눠 읽어도 · 꼬리부터 읽어도 같은 자리에 한 번
+    for limit in [1, 2, 3] {
+        let mut got: Vec<String> = Vec::new();
+        let mut before = None;
+        loop {
+            let q = page(body, before, limit, claude_events);
+            got.splice(0..0, user_texts(&q));
+            match q.cursor {
+                Some(c) => before = Some(c),
+                None => break,
+            }
+        }
+        assert_eq!(got, user_texts(&p), "{limit}");
+    }
+    // 되감기 기준점이 아니다 — 첨부 줄 uuid · 보낸 uuid(source_uuid) 둘 다
+    let dir = temp_dir("steer-absorbed");
+    let path = dir.join("s.jsonl");
+    std::fs::write(&path, body).unwrap();
+    assert_eq!(claude_rewind_point(&path, "ccccccc1-0000-4000-8000-000000000001"), None);
+    assert_eq!(claude_rewind_point(&path, "fffffff1-0000-4000-8000-000000000001"), None);
+    assert_eq!(claude_rewind_point(&path, "aaaaaaa1-0000-4000-8000-000000000001").map(|r| r.last_seen).as_deref(), Some("aaaaaaa4-0000-4000-8000-000000000004"));
+    let _ = std::fs::remove_dir_all(&dir);
+    // 턴 꼬리(메신저 알림)는 마지막 답
+    assert_eq!(tail(body, claude_events).text.as_deref(), Some("ok"));
+}
+
+/// `queued_command` 가운데 사람 글(`commandMode:"prompt"` · 출처 없음 또는 `human`)만 — 작업 알림 · 다른 에이전트 글 · 곁가지는 숨는다.
+/// 그림이 든 글은 user 줄과 같은 차례로 그림 자리가 서고 바이트가 다시 나온다.
+#[test]
+fn claude_queued_commands_show_only_human_prompts() {
+    let q = |attachment: Value, extra: Value| {
+        let mut v = json!({"type": "attachment", "isSidechain": false, "uuid": "ccccccc9-0000-4000-8000-000000000009",
+            "timestamp": "2026-11-30T14:15:50.078Z", "attachment": attachment});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let file = lines(&[
+        c_user(json!("first"), json!({})),
+        q(json!({"type": "queued_command", "prompt": "typed in the terminal", "commandMode": "prompt", "origin": {"kind": "human"}, "humanTurn": true}), json!({})),
+        q(json!({"type": "queued_command", "prompt": "<task-notification>done</task-notification>", "commandMode": "task-notification", "origin": {"kind": "task-notification"}}), json!({})),
+        q(json!({"type": "queued_command", "prompt": "<agent-message>hi</agent-message>", "commandMode": "prompt", "origin": {"kind": "peer", "from": "a1"}, "isMeta": true}), json!({})),
+        q(json!({"type": "queued_command", "prompt": "sidechain", "commandMode": "prompt"}), json!({"isSidechain": true})),
+        q(json!({"type": "hook_success", "content": "hook text"}), json!({})),
+        q(
+            json!({"type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"}, "imagePasteIds": [1], "prompt": [
+                {"type": "text", "text": "[Image #1] look"},
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG_1X1}}]}),
+            json!({}),
+        ),
+    ]);
+    let p = page(&file, None, 40, claude_events);
+    assert_eq!(user_texts(&p), ["first", "typed in the terminal", "[Image #1] look"]);
+    let u = p.items.last().unwrap();
+    assert_eq!((u.images, u.anchor.as_deref()), (1, None));
+    assert_eq!(u.pictures.iter().map(|x| (x.n, x.mime)).collect::<Vec<_>>(), [(0, "image/png")]);
+    let png = data_encoding::BASE64.decode(PNG_1X1.as_bytes()).unwrap();
+    assert_eq!(pic_bytes(&file, &u.pictures[0]).unwrap(), png);
+}

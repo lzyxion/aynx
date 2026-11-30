@@ -1,6 +1,7 @@
 import type { AgentStatus } from "$lib/agent-status";
+import type { AgentTime } from "$lib/agent-board";
 import type { SideChatStatus } from "$lib/side-chat-api";
-import { chatTileDot } from "$lib/chat-tile/chat-tile-status";
+import { chatTileClock, chatTileDot, chatTileTime, type ChatTileClock } from "$lib/chat-tile/chat-tile-status";
 import { hasAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
 
 /**
@@ -16,6 +17,7 @@ interface Row {
   pending: number;
   /** 살아 있는 백그라운드 에이전트 수 */
   bgAgents: number;
+  clock: ChatTileClock;
 }
 
 const rows = $state<Record<string, Row>>({});
@@ -28,7 +30,9 @@ export function setChatTileActivity(
   const cur = rows[paneId];
   const bgAgents = a.bgAgents ?? 0;
   if (cur && cur.cli === cli && cur.status === a.status && cur.sending === a.sending && cur.pending === a.pending && cur.bgAgents === bgAgents) return;
-  rows[paneId] = { cli, status: a.status, sending: a.sending, pending: a.pending, bgAgents };
+  const phase = chatTileDot({ status: a.status, sending: a.sending, pending: a.pending, bgAgents, unseen: false });
+  const clock = chatTileClock(cur?.clock ?? null, phase, Date.now());
+  rows[paneId] = { cli, status: a.status, sending: a.sending, pending: a.pending, bgAgents, clock };
 }
 
 export function dropChatTileStatus(paneId: string): void {
@@ -38,6 +42,11 @@ export function dropChatTileStatus(paneId: string): void {
 export function chatTileStatusOf(paneId: string): AgentStatus | null {
   const r = rows[paneId];
   return r ? chatTileDot({ status: r.status, sending: r.sending, pending: r.pending, bgAgents: r.bgAgents, unseen: hasAgentUnseen(paneId) }) : null;
+}
+
+/** 세션 판 AI 카드의 시각 */
+export function chatTileTimeOf(paneId: string): AgentTime {
+  return chatTileTime(chatTileStatusOf(paneId), rows[paneId]?.clock ?? null);
 }
 
 /** CLI 프로세스가 떠 있나(띄우는 중 포함) — 머리줄 자원 칩이 표본을 당길지 */

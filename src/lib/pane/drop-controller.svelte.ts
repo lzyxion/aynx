@@ -196,11 +196,11 @@ export class DropController {
     this.clearTargets();
     const kind = dragKind(ev.dataTransfer?.types);
     if (kind === null) return;
-    // 엔터를 붙이지 않는다 — 붙여넣기이지 실행이 아니다
+    // 엔터를 붙이지 않는다 — 붙여넣기이지 실행이 아니다(채팅 타일은 `attach` — 칩으로만 들어간다)
     if (kind === "fsfiles") {
       ev.preventDefault();
       ev.stopPropagation();
-      if (!files || files.mode !== "paste") return;
+      if (!files || files.mode === "upload") return;
       const payload = decodeFsDrag(ev.dataTransfer?.getData(FS_DRAG_TYPE) ?? "");
       if (fsDragEmpty(payload)) return;
       if (this.#h.onfspaste) this.#h.onfspaste(files.tabId, files.paneId, payload);

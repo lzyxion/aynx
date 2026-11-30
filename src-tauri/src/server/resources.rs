@@ -726,7 +726,7 @@ mod tests {
         for b in [block("pub(crate) struct Busy {"), block("fn busy(&self) -> Busy {"), block("pub(crate) fn idle(&self) -> bool {")] {
             assert!(!b.contains("resource"), "{b}");
         }
-        assert!(super::super::serve::Busy { clients: 0, sessions: 0, plans: 0, runs: 0 }.idle());
+        assert!(super::super::serve::Busy { clients: 0, sessions: 0, plans: 0, runs: 0, chat_turns: 0 }.idle());
         // 이 파일도 서버의 세션 · 임대를 쥐지 않는다 — 세션 수 · 표만 읽는다.
         let me = include_str!("resources.rs");
         let body = me.split("#[cfg(test)]").next().unwrap();

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   chatTileIdOk,
   chatTileModesOf,
+  lastModeOk,
   mergeSeen,
   newChatTileId,
   parseChatTileSpec,
   parseCliSeen,
+  parseChatTileLast,
   sameSeen,
   saveChatTileSpec,
   seenSpecOf,
@@ -17,7 +19,6 @@ import type { ChatTileSpec } from "$lib/session/spec";
 import { clonePane, leafOf, listPanes, newChatTilePane } from "$lib/session";
 import { parseNode, restoreNode, saveNode } from "$lib/tabs";
 import { sanitizePane } from "$lib/mirror/snapshot";
-import { TEMPLATE_SKIP_KINDS } from "$lib/tab-templates";
 
 const ID = "ct-0f8fad5b-d9cb-469f-a165-70867728950e";
 const CONV = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
@@ -171,6 +172,31 @@ describe("seen — 타일이 기억한 CLI 기본(표시 전용)", () => {
     });
     for (const bad of [null, "", "{", "[]", "3"]) expect(parseCliSeen(bad)).toEqual({});
   });
+
+  it("parseChatTileLast — 서버 표 · 사건 몸 · CLI 별 모델 · 강도(Default 도) · 낱말이 틀린 줄은 버리고 계획 · 칩 밖 모드는 칸만", () => {
+    expect(
+      parseChatTileLast({
+        claude: { model: "opus", effort: "high", permMode: "auto" },
+        codex: { model: "", effort: "", permMode: "readOnly" },
+        gemini: { model: "g", effort: "" },
+      }),
+    ).toEqual({ claude: { model: "opus", effort: "high", permMode: "auto" }, codex: { model: "", effort: "", permMode: "readOnly" } });
+    for (const bad of ["plan", "bypassPermissions", "dontAsk", "readOnly", "custom", 3]) {
+      expect(parseChatTileLast({ claude: { model: "", effort: "", permMode: bad } })).toEqual({ claude: { model: "", effort: "" } });
+    }
+    // Codex — 계획은 권한 모드가 아니다 · 칩 넷은 다 기억한다(전체 접근도)
+    for (const bad of ["acceptEdits", "plan", "default", "dangerFullAccess"]) {
+      expect(parseChatTileLast({ codex: { model: "", effort: "", permMode: bad } })).toEqual({ codex: { model: "", effort: "" } });
+    }
+    for (const ok of ["auto", "autoReview", "readOnly", "fullAccess"]) {
+      expect(parseChatTileLast({ codex: { model: "", effort: "", permMode: ok } })).toEqual({ codex: { model: "", effort: "", permMode: ok } });
+    }
+    expect(parseChatTileLast({ claude: { model: "a b", effort: "" }, codex: { model: "gpt" } })).toEqual({});
+    expect(parseChatTileLast({ claude: { model: "x".repeat(65), effort: "" }, codex: ["gpt", "high"] })).toEqual({});
+    for (const bad of [null, undefined, "", "{}", [], 3]) expect(parseChatTileLast(bad)).toEqual({});
+    expect([lastModeOk("claude", "acceptEdits"), lastModeOk("claude", "plan"), lastModeOk("codex", "auto"), lastModeOk("claude", "dontAsk")]).toEqual([true, false, true, false]);
+    expect([lastModeOk("claude", "auto"), lastModeOk("codex", "fullAccess"), lastModeOk("codex", "plan"), lastModeOk("codex", "autoReview")]).toEqual([true, true, false, true]);
+  });
 });
 
 describe("tier — Codex 속도 등급(명세에는 이 칸 하나)", () => {
@@ -213,8 +239,6 @@ describe("tier — Codex 속도 등급(명세에는 이 칸 하나)", () => {
     );
     const back = listPanes(restoreNode(parseNode(saved)!))[0];
     expect(back.chat).toEqual({ chatId: ID, cli: "codex", model: "", effort: "", cwd: "C:/w", permMode: "readOnly", collabMode: "plan" });
-    // 탭 템플릿은 채팅 잎을 싣지 않는다 — 명세 칸이 새지 않는다
-    expect(TEMPLATE_SKIP_KINDS).toContain("chat");
   });
 
   it("tiersOf · tierOptions · tierOffered — 목록에 있는 id 만 · 모르면 거짓", () => {

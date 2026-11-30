@@ -30,6 +30,11 @@
 //!   읽지 않고, 하위 에이전트의 대화 줄(`parent_tool_use_id`)은 버린다. 백그라운드 작업이 끝나면 CLI 가 **사람 글 없이 턴을 연다**(끝 `result.origin.kind`
 //!   = `task-notification`) — 보낸 글이 없는 턴은 [`Ev::TaskTurn`] 으로 열고 말풍선과 짝짓지 않는다. 그 에이전트의 `can_use_tool`(`agent_id`)은 턴 밖에서도 오고
 //!   턴 끝에도 거두지 않는다. [중지]는 `stop_task`(없는 id 에도 성공 답 — 멈춤은 작업 끝 · 목록 줄로만 안다 · 끊기는 백그라운드 작업을 멈추지 않는다).
+//! - 채팅 타일 턴 중 글(2.1.332 실측): 턴 중에 쓴 사람 줄은 돌던 도구가 끝난 뒤 · 권한 카드에 답한 뒤 **같은 턴**에서 읽힌다(새 `init` 없음).
+//!   `--replay-user-messages` 가 읽는 순간 그 줄을 `isReplay` 로 되돌리고, 사람 줄에 실은 `uuid` 를 그대로 돌려준다(기록 파일의 메시지 id 도 그 값).
+//!   그래서 턴 중 글의 읽힘은 `uuid` 짝으로만 안다([`Claude::on_replay`]). 연달아 보낸 글은 보낸 순서로 재생된다. 끊으면 하던 턴은 `aborted_tools` 로
+//!   끝나고 CLI 가 남은 글로 **스스로 새 턴**을 연다(남은 글이 여럿이면 한 턴 · 재생이 `init` 보다 먼저 올 수 있다). 압축 중의 글은 CLI 가 쥐었다가
+//!   압축 턴 뒤 새 턴으로 읽는다. 재생 줄은 그림 블록도 그대로 돌려준다. resume 은 지난 글을 재생하지 않는다.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -182,12 +187,14 @@ pub(crate) struct TileOpts<'a> {
     pub effort: Option<&'a str>,
     /// 서버가 임시 자리에 쓴 `--mcp-config` 파일 — 늘 싣는다.
     pub mcp_config_file: &'a str,
-    /// 사람이 그 타일 칩에서 고른 모드 — 서버가 다시 띄울 때만 `Some`(그 밖은 사용자 CLI 설정 그대로).
+    /// 사람이 그 타일 칩에서 고른 모드 · 새 타일이 물려받은 사람의 마지막 모드 — `None` 은 사용자 CLI 설정 그대로.
     pub perm_mode: Option<&'a str>,
     /// 채팅의 cwd — 늘 허용의 폴더 제안에서 cwd 자신을 빼고 되감기 파일 경로를 줄이는 데만 쓴다.
     pub cwd: &'a str,
     /// 서버가 체크포인트 환경을 실어 띄운다 — 거짓이면 파일 되감기를 알리지 않는다.
     pub checkpoints: bool,
+    /// 서버가 지금 만든 앱 첨부 자리(`--add-dir`) — `None` 이면 싣지 않는다(첨부 읽기는 권한 카드).
+    pub add_dir: Option<&'a str>,
 }
 
 /// 채팅 타일이 대화형 도구 · 모르는 요청을 거절할 때 모델에게 가는 글(Codex 어댑터도 같은 글을 쓴다).
@@ -206,7 +213,7 @@ pub(crate) const PLAN_KEEP: &str = "The person chose to keep planning. Stay in p
 pub(crate) const TILE_DECLINED_SAID: &str = "The user declined this request and said the following:\n\n";
 
 /// 제한 인자(`--setting-sources` · `--tools` · `--allowedTools` …)를 싣지 않는다 — 미리 허용이 생기면 카드 없이 실행된다.
-/// `--permission-mode` 는 사람이 그 타일에서 고른 값([`TILE_MODES`])일 때만.
+/// `--permission-mode` 는 사람이 그 타일에서 고른 값([`TILE_MODES`])일 때만. `--add-dir` 는 서버가 준 첨부 자리 하나뿐이다.
 pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
     if !model_ok(o.model) || o.effort.is_some_and(|e| !word_ok(e)) || o.first_model.is_some_and(|m| !word_ok(m)) {
         return Err("bad-model");
@@ -231,6 +238,7 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        "--replay-user-messages",
         "--permission-prompt-tool",
         "stdio",
         "--mcp-config",
@@ -248,6 +256,9 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
     }
     if let Some(m) = o.perm_mode {
         a.extend(["--permission-mode".into(), m.into()]);
+    }
+    if let Some(d) = o.add_dir {
+        a.extend(["--add-dir".into(), d.into()]);
     }
     match o.mode {
         Mode::Resume { conv } => a.extend(["--resume".into(), conv.into()]),
@@ -387,8 +398,8 @@ pub(crate) struct Claude {
     controls: BTreeMap<String, Control>,
     efforts: BTreeMap<String, Vec<String>>,
     pending: BTreeMap<String, Pending>,
-    /// 보냈지만 아직 턴이 시작되지 않은 글의 `clientId` — CLI 는 글 하나에 턴 하나.
-    queued: VecDeque<Option<String>>,
+    /// 보냈지만 아직 읽히지 않은 글. 턴을 여는 글은 `init` 이 앞에서 꺼내고, 채팅 타일의 턴 중 글은 그 `uuid` 의 재생 줄이 꺼낸다.
+    queued: VecDeque<Queued>,
     in_turn: bool,
     ready: bool,
     dropped: Dropped,
@@ -442,6 +453,18 @@ pub(crate) struct Claude {
     notified: VecDeque<(Option<String>, TaskNote)>,
     /// 지금 턴을 CLI 가 사람 글 없이 열었다.
     turn_auto: bool,
+}
+
+/// 보낸 사람 글 하나 — `uuid` 는 채팅 타일만(CLI 가 재생 줄 · 기록의 메시지 id 로 그대로 쓴다).
+struct Queued {
+    client: Option<String>,
+    uuid: Option<String>,
+}
+
+/// 채팅 타일 사람 줄의 `uuid` — CLI 가 기록 파일의 메시지 id 로 쓰므로(실측) 대화마다 겹치지 않는 무작위 v4 여야 한다.
+fn new_uuid() -> Option<String> {
+    let h = crate::token::generate_token()?;
+    Some(format!("{}-{}-4{}-8{}-{}", &h[..8], &h[8..12], &h[13..16], &h[17..20], &h[20..32]))
 }
 
 /// 고정 표 — 모르는 값은 "unknown" · "other".
@@ -885,11 +908,29 @@ impl Claude {
             self.last_usage = None;
             evs.push(Ev::TurnStarted { turn: None });
             if !op {
-                evs.push(Ev::UserAccepted { client_id: self.queued.pop_front().flatten(), text: None, files: Vec::new() });
+                evs.push(Ev::UserAccepted { client_id: self.queued.pop_front().and_then(|q| q.client), text: None, files: Vec::new() });
             }
         }
         self.compacting = true;
         evs.push(Ev::Compaction { phase: CompactPhase::Started, trigger: op.then(|| "manual".to_string()), pre_tokens: None, post_tokens: None });
+    }
+
+    /// 채팅 타일 — 사람 줄의 재생(`isReplay`). 보낸 `uuid` 와 짝이 맞는 것만 읽힘이다 — 압축의 `/compact` · `<local-command-stdout>` 재생,
+    /// `init` 이 이미 꺼낸 턴 여는 글의 재생은 짝이 없어 버린다(세지 않는다). 끊긴 뒤 CLI 가 남은 글로 스스로 여는 턴은 `init` 보다 재생이
+    /// 먼저 올 수 있어(실측) 쉬는 중의 재생이 턴을 연다 — 뒤따르는 `init` 은 열린 턴을 다시 열지 않는다.
+    fn on_replay(&mut self, v: &Value) -> Step {
+        let Some(at) = v["uuid"].as_str().and_then(|u| self.queued.iter().position(|q| q.uuid.as_deref() == Some(u))) else {
+            return Step::default();
+        };
+        let client = self.queued.remove(at).and_then(|q| q.client);
+        let mut evs = Vec::new();
+        if !self.in_turn {
+            self.in_turn = true;
+            self.last_usage = None;
+            evs.push(Ev::TurnStarted { turn: None });
+        }
+        evs.push(Ev::UserAccepted { client_id: client, text: None, files: Vec::new() });
+        Step { evs, stdin: Vec::new() }
     }
 
     /// 채팅 타일의 `system` 줄 가운데 `init` 밖 — 상태(모드 · 압축) · 압축 경계. 그 밖은 버린다.
@@ -1385,7 +1426,8 @@ impl Adapter for Claude {
                         let tasks = self.notified.pop_front().map(|(_, n)| n).into_iter().collect();
                         evs.push(Ev::TaskTurn { tasks });
                     } else {
-                        evs.push(Ev::UserAccepted { client_id: self.queued.pop_front().flatten(), text: None, files: Vec::new() });
+                        // 턴을 여는 글은 여기서 읽힌 것으로 본다 — 그 글의 재생 줄은 짝이 없어 버려진다
+                        evs.push(Ev::UserAccepted { client_id: self.queued.pop_front().and_then(|q| q.client), text: None, files: Vec::new() });
                     }
                 }
                 if let Some(sid) = v["session_id"].as_str().filter(|s| *s != self.conversation) {
@@ -1462,6 +1504,9 @@ impl Adapter for Claude {
                 if self.tile && v["isSynthetic"] == true {
                     return Step::default();
                 }
+                if self.tile && v["isReplay"] == true {
+                    return self.on_replay(&v);
+                }
                 // 도구 결과만 — 사용자 글 줄(끊김 표시 등)은 우리가 보낸 것의 메아리다.
                 let evs = v["message"]["content"]
                     .as_array()
@@ -1516,7 +1561,8 @@ impl Adapter for Claude {
                 evs.push(Ev::TurnEnded { turn: None, outcome, message });
                 Step { evs, stdin: Vec::new() }
             }
-            "rate_limit_event" | "keep_alive" => Step::default(),
+            // `command_lifecycle` 은 `uuid` 를 실은 사람 줄의 장부 줄이다 — 읽힘은 재생 줄로만 안다
+            "rate_limit_event" | "keep_alive" | "command_lifecycle" => Step::default(),
             _ => {
                 self.dropped.unknown += 1;
                 Step::default()
@@ -1542,8 +1588,13 @@ impl Adapter for Claude {
             }
             Value::Array(blocks)
         };
-        self.queued.push_back(client_id.map(str::to_string));
-        let line = json!({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": null});
+        let mut line = json!({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": null});
+        // 채팅 타일 — 턴 중의 글은 CLI 가 그 `uuid` 로 재생 줄을 낼 때 읽힌 것이다(`--replay-user-messages`)
+        let uuid = if self.tile { Some(new_uuid().ok_or("not-sent")?) } else { None };
+        if let Some(u) = &uuid {
+            line["uuid"] = json!(u);
+        }
+        self.queued.push_back(Queued { client: client_id.map(str::to_string), uuid });
         Ok(Step::line(line.to_string()))
     }
 
@@ -1750,6 +1801,19 @@ impl Adapter for Claude {
             return Err("no-such-task");
         }
         Ok(Step::line(self.control(Control::StopTask, json!({"subtype": "stop_task", "task_id": task_id}))))
+    }
+
+    /// 압축 중에 보낸 글도 CLI 는 쥐었다가 압축 턴 뒤 새 턴으로 읽지만(실측) 사람이 취소할 수 있게 서버가 쥔다. 권한 카드 대기 중의 글은 카드에
+    /// 답한 뒤 같은 턴에서 읽힌다(실측) — 끼운다.
+    fn steer(&self) -> super::event::Steer {
+        use super::event::Steer;
+        if self.compact_op || self.compacting {
+            Steer::Hold
+        } else if self.in_turn || !self.queued.is_empty() {
+            Steer::Join
+        } else {
+            Steer::Idle
+        }
     }
 
     fn close_pending(&mut self) -> Vec<Ev> {

@@ -62,6 +62,38 @@ export function parseCliSeen(text: string | null): CliSeenMap {
   return out;
 }
 
+/**
+ * 새 타일이 물려받을 모드 — 칩 값 중 `plan` 만 뺀다(한 작업의 모드라 새 타일이 계획 모드로 서지 않게).
+ * Codex 계획은 권한 모드가 아니다(협업 모드 — 기억하지 않는다). 서버 `last.rs` 의 `mode_ok` 와 같은 표.
+ */
+export function lastModeOk(cli: string, v: unknown): v is string {
+  return v !== "plan" && permModeOk(cli, v);
+}
+
+/** 사람이 마지막으로 고른 값(서버 `chat_tile_last` 의 한 줄) — 모델 · 강도 `""` 는 Default(CLI 기본) */
+export interface ChatTileLast {
+  model: string;
+  effort: string;
+  permMode?: string;
+}
+export type ChatTileLastMap = Partial<Record<ChatTileSpec["cli"], ChatTileLast>>;
+
+/** 서버 표 · 사건 `chat-tile-last` 의 몸 — 낱말이 틀린 줄은 버리고 `lastModeOk` 밖 모드는 칸만 버린다 */
+export function parseChatTileLast(raw: unknown): ChatTileLastMap {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const r = raw as Record<string, unknown>;
+  const ok = (v: unknown): v is string => typeof v === "string" && WORD_RE.test(v);
+  const out: ChatTileLastMap = {};
+  for (const cli of ["claude", "codex"] as const) {
+    const row = r[cli];
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    const o = row as Record<string, unknown>;
+    if (!ok(o.model) || !ok(o.effort)) continue;
+    out[cli] = { model: o.model, effort: o.effort, ...(lastModeOk(cli, o.permMode) ? { permMode: o.permMode } : {}) };
+  }
+  return out;
+}
+
 export function newChatTileId(): string {
   return `ct-${crypto.randomUUID().toLowerCase()}`;
 }

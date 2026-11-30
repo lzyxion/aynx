@@ -35,6 +35,10 @@ export function leafLogo(leaf: SavedLeaf, env: LogoEnv): TemplateLogo {
       const ai = leaf.autorun ? aiIconName(leaf.autorun) : null;
       return ai ? { type: "ai", name: ai } : hostLogo(leaf.alias, env);
     }
+    case "chat": {
+      const ai = aiIconName(leaf.chat?.cli ?? "");
+      return ai ? { type: "ai", name: ai } : { type: "ui", name: "ai" };
+    }
     case "sftp":
       return hostLogo(leaf.alias, env);
     case "localfs":

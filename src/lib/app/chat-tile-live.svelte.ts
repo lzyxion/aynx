@@ -1,6 +1,7 @@
 import { isRemote, listen } from "$lib/ipc";
 import { isHandoff } from "$lib/tear";
 import {
+  chatTileCancelHeld,
   chatTileChannel,
   chatTileCliSettings,
   chatTileClose,
@@ -65,11 +66,13 @@ import {
   type TierView,
 } from "$lib/side-chat-api";
 import { addSent, clearEnded, compactNoticeDetail, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
+import { adoptQueued, delivered, enqueue, queuedOf, slashText, takeQueued, type ChatTileQueued } from "$lib/chat-tile/chat-tile-queue";
 import { findPaneAnywhere, tabOfPane } from "$lib/app/tabs.svelte.js";
 import type { ChatTileSpec } from "$lib/session";
 import { chatTileModesOf, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
-import { cliSeenSeed, rememberCliSeen } from "$lib/app/chat-tile-seen";
-import { noteChatTileConversation, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
+import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast, rememberCliSeen } from "$lib/app/chat-tile-seen";
+import { noteChatTileConversation, scheduleConversationRefresh, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
+import { refreshWorktreeChangesAfterTurn } from "$lib/app/worktrees.svelte.js";
 import { setChatTileBusy } from "$lib/app/chat-tile-busy";
 import { dropChatTileStatus, setChatTileActivity } from "$lib/app/chat-tile-status.svelte.js";
 import { noteChatTileEvent } from "$lib/app/chat-tile-notify";
@@ -97,6 +100,8 @@ import {
  * 검토 · 목표 · MCP 읽기 · 모델 메뉴의 설정 읽기도 사람이 누른 단추 · 연 메뉴에서만 한 번 — 목표를 스스로 다시 켜거나 검토 · 읽기를 되풀이하지 않는다.
  * 백그라운드 작업 [중지]도 사람이 누른 줄 하나에 한 번 — 다시 보내지 않고, 멈춤은 목록에서 빠지는 사건으로만 안다.
  * 살아 있는 백그라운드 **에이전트**는 탭 점 · 닫기 물음에서 도는 턴과 같이 본다(셸만 남은 것은 칩만) — 보내기는 막지 않는다(`chatTileWorking` 밖).
+ * 턴 중 보내기(판 46 서버만 — 스냅숏 `steer`)는 꼬리 밖 대기 글(`queued`)로 쥐고, 읽히면(`userAccepted`) 꼬리 끝 사람 말로 굳힌다(`chat-tile/chat-tile-queue`).
+ * "일하는 중"(`chatTileWorking` — 닫기 물음 · 탭 점)과 "지금 보낼 수 있나"(`chatTileSendable`)는 따로 판정한다.
  */
 
 export type { ChatTileRewindAsk, ChatTileRewindTrace } from "$lib/chat-tile/chat-tile-rewind";
@@ -243,6 +248,12 @@ export interface ChatTileLive {
   /** [중지] 의 서버 거절 글 그대로 — 목록 풍선이 보인다 */
   stopError: string | null;
   taskTurns: ChatTileTaskTurnTrace[];
+  /** 서버가 턴 중 보내기를 받는다(스냅숏 `steer`) — 옛 서버면 거짓(턴 중에 보내지 않는다) */
+  steer: boolean;
+  /** 턴 중에 보내 아직 읽히지 않은 글(보낸 순서) — 대화 끝의 흐린 말풍선 */
+  queued: ChatTileQueued[];
+  /** 입력 칸에 되돌릴 글(빠진 대기 글 · 보내지 못한 턴 중 글) — 입력 칸이 받아 간다(`takeChatTileReturns`) */
+  returns: string[];
 }
 
 const PARTIALS_MAX = 20;
@@ -300,7 +311,7 @@ export function awaitingTurn(s: LiveState): boolean {
   return !s.entries.slice(user + 1).some((e) => e.kind === "outcome" || e.kind === "exited");
 }
 
-/** 보내기를 받은 순간부터 턴이 끝날 때까지 + 대기 카드 — 닫기 물음 · 입력 칸이 같은 값을 본다 */
+/** 보내기를 받은 순간부터 턴이 끝날 때까지 + 대기 카드 — 닫기 물음 · 탭 점이 본다(보낼 수 있는지는 `chatTileSendable`) */
 export function chatTileWorking(l: ChatTileLive): boolean {
   return (
     l.sending ||
@@ -311,6 +322,24 @@ export function chatTileWorking(l: ChatTileLive): boolean {
     l.reviewBusy ||
     l.rewindAsk?.phase === "applying"
   );
+}
+
+/**
+ * 일하는 중에 사람 글을 끼워 넣을 수 있다 — 판 46 서버의 도는 턴 · 카드 대기(압축 · 검토 턴은 서버가 쥔다).
+ * 여전히 막는 짧은 바쁨: 앞 보내기의 답 전(`sending` — CLI 를 띄우는 중일 수 있다) · 보낸 뒤 턴이 서기 전(입력 칸의 "시작하는 중") ·
+ * 압축 · 검토 op 뒤 턴이 서기 전(op 가 아직 서버에 닿지 않았을 수 있다) · 되감기 실행 중.
+ */
+export function chatTileSteerOpen(l: ChatTileLive): boolean {
+  if (!l.steer || l.gone || l.sending || l.compactBusy || l.reviewBusy || l.rewindAsk?.phase === "applying") return false;
+  return !(awaitingTurn(l.state) && pendingPermissions(l.state).length === 0);
+}
+
+/** 이 글을 지금 보낼 수 있다 — 쉬는 중은 지금 그대로 · 일하는 중은 끼워 넣기만. `/` 글은 턴 중 · 쥔 글이 있을 때 막는다(서버 판정과 같다) */
+export function chatTileSendable(l: ChatTileLive | null, text: string): boolean {
+  if (!l) return true;
+  if (slashText(text) && l.queued.length > 0) return false;
+  if (!chatTileWorking(l)) return true;
+  return chatTileSteerOpen(l) && !slashText(text);
 }
 
 /** 끝나기 전 상태에서 — 이 턴의 보낸 말(사람 글 없이 선 턴은 null)과 그 턴에 흘러나온 에이전트 글 */
@@ -325,7 +354,9 @@ function partialOf(s: LiveState, at: number, start: number | null): ChatTilePart
   }
   // 지난 턴의 말은 이 턴의 것이 아니다 — 다른 턴에 붙지 않게
   const user = u >= 0 && s.entries[u].n >= s.endedAt ? s.entries[u] : null;
-  const texts = s.entries.flatMap((e) => (e.kind === "text" && e.n >= s.endedAt && e.text.trim() !== "" ? [e.text] : []));
+  // 끼워 넣은 글이 읽혔으면 그 뒤 글만 — 기록 쪽도 마지막 사람 말 뒤에 끼운다(`withPartials`)
+  const from = user ? user.n : s.endedAt;
+  const texts = s.entries.flatMap((e) => (e.kind === "text" && e.n >= from && e.text.trim() !== "" ? [e.text] : []));
   if (texts.length === 0) return null;
   return { userText: user && user.kind === "user" ? user.text : null, texts, at, start };
 }
@@ -340,6 +371,10 @@ function turnClientId(s: LiveState): string | null {
 }
 
 const lives = $state<Record<string, ChatTileLive>>({});
+/**
+ * 완료 확인 공유(`app/agent-seen`)의 재료 — 사건으로 받은 턴 끝(· Codex 백그라운드 에이전트 끝 알림)만 적는다. 다음 `turnStarted` · 떠나기가 걷는다.
+ */
+const turnEnds = $state<Record<string, ChatTileTurnEnd>>({});
 const targets = new Map<string, ChatTileTarget>();
 const observers = new Map<string, number>();
 const buffers = new Map<string, ChatTileEvent[]>();
@@ -383,6 +418,16 @@ let reconnectWatch = false;
 
 export function chatTileLiveOf(chat: string): ChatTileLive | null {
   return lives[chat] ?? null;
+}
+
+export interface ChatTileTurnEnd {
+  paneId: string;
+  epoch: number;
+  seq: number;
+}
+
+export function chatTileTurnEnd(chat: string): ChatTileTurnEnd | null {
+  return turnEnds[chat] ?? null;
 }
 
 function errText(e: unknown): string {
@@ -507,6 +552,9 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     stopping: prev?.stopping ?? {},
     stopError: prev?.stopError ?? null,
     taskTurns: prev?.taskTurns ?? [],
+    steer: prev?.steer ?? false,
+    queued: prev?.queued ?? [],
+    returns: prev?.returns ?? [],
   };
 }
 
@@ -584,7 +632,8 @@ function markBusy(chat: string): void {
 function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): void {
   const prev = lives[chat] ?? null;
   const same = prev !== null && prev.cli === snap.cli;
-  const state = seedLive(asSeed(snap), same ? prev.state : null);
+  const state = seedLive(asSeed(snap), same ? withoutRead(prev.state, snap.liveTurn) : null);
+  const steer = snap.steer === true;
   const tg = targets.get(chat) ?? {
     paneId: "",
     chat,
@@ -653,6 +702,9 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     tasks: tasksOf(snap.tasks),
     background: bgOf(snap.background),
     stopping: keepStopping(base.stopping, bgOf(snap.background), Date.now()),
+    steer,
+    // 옛 서버에는 대기 글이 없다
+    queued: steer ? adoptQueued(base.queued, queuedOf(snap.queued), state) : [],
   };
   checkPreviewEpoch(chat);
   if (snap.status === "running") holdRewind(chat, "[turn-running]");
@@ -665,6 +717,17 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
   buffers.delete(chat);
   for (const e of buf) apply(chat, e);
   markBusy(chat);
+}
+
+/**
+ * 지난 사본에서 이 턴에 읽힌 사람 말 가운데 스냅숏 꼬리(`liveTurn`)가 글과 함께 다시 알릴 것을 뺀다 — 꼬리가 읽힌 자리에 다시 세운다
+ * (끼워 넣은 글이 턴 머리에 남아 순서가 뒤집히지 않게).
+ */
+function withoutRead(s: LiveState, liveTurn: readonly SideChatEv[]): LiveState {
+  const again = new Set(liveTurn.flatMap((e) => (e.t === "userAccepted" && e.clientId !== null && typeof e.text === "string" ? [e.clientId] : [])));
+  if (again.size === 0) return s;
+  const entries = s.entries.filter((e) => !(e.kind === "user" && e.accepted && e.n >= s.endedAt && e.clientId !== null && again.has(e.clientId)));
+  return entries.length === s.entries.length ? s : { ...s, entries };
 }
 
 async function subscribe(chat: string): Promise<void> {
@@ -828,7 +891,26 @@ function apply(chat: string, e: ChatTileEvent): void {
     const c = localCommandOf(l.state, sent ?? start ?? now);
     if (c) l.locals = [...l.locals, c].slice(-PARTIALS_MAX);
   }
-  l.state = foldLive(l.state, ev);
+  if (ev.t === "userQueued") {
+    const r = enqueue(l.state, l.queued, { clientId: ev.clientId, text: ev.text, files: Array.isArray(ev.files) ? ev.files : [], state: ev.state });
+    l.state = r.state;
+    l.queued = r.queued;
+  }
+  if (ev.t === "userDropped") {
+    const { queued, taken } = takeQueued(l.queued, ev.clientId);
+    l.queued = queued;
+    // 사람이 취소한 글은 되돌리지 않는다 — 그 밖은 잃지 않게 입력 칸으로(모든 창 — 보낸 창을 리로드 뒤에는 모른다)
+    const text = taken?.text ?? ev.text;
+    if (ev.reason !== "canceled" && typeof text === "string" && text.trim() !== "") l.returns = [...l.returns, text];
+  }
+  let accepted: SideChatEv = ev;
+  if (ev.t === "userAccepted") {
+    // 대기 글이 읽혔다 — 꼬리 끝(읽힌 자리)에 사람 말로 굳힌다
+    const { queued, taken } = takeQueued(l.queued, ev.clientId);
+    l.queued = queued;
+    if (taken && typeof ev.text !== "string") accepted = { ...ev, text: taken.text, files: [...taken.files] };
+  }
+  l.state = foldLive(l.state, accepted);
   if (ev.t === "task") {
     const task = taskOf(ev.task);
     if (task) l.tasks = upsertTask(l.tasks, task);
@@ -850,9 +932,17 @@ function apply(chat: string, e: ChatTileEvent): void {
     l.stopping = {};
     l.tasks = endedTasks(l.tasks);
   }
+  if (ev.t === "turnStarted") delete turnEnds[chat];
+  // 알림보다 먼저 — 알림과 같은 순간에 완료 확인의 재료가 선다
+  if (tg && (ev.t === "turnEnded" || bgDone)) turnEnds[chat] = { paneId: tg.paneId, epoch: e.epoch, seq: e.seq };
   if (tg) noteChatTileEvent(tg.paneId, tg.cli, ev, { pendingBefore, pendingAfter: pendingPermissions(l.state).length, bgAgents: chatTileBgAgents(l), bgDone });
-  // 턴이 파일을 바꿨을 수 있다 — 터미널 AI 타일의 턴 끝(`app/agent-status`)과 같은 브랜치 칩 다시 읽기
-  if (tg && wasRunning && l.state.status !== "running") refreshPaneGitAfterTurn(tg.paneId);
+  // 턴이 파일을 바꿨을 수 있다 — 터미널 AI 타일의 턴 끝(`app/agent-status`)과 같은 것들을 다시 읽는다
+  if (tg && wasRunning && l.state.status !== "running") {
+    scheduleConversationRefresh();
+    const pane = findPaneAnywhere(tg.paneId);
+    if (pane) refreshWorktreeChangesAfterTurn(pane);
+    refreshPaneGitAfterTurn(tg.paneId);
+  }
   if (ev.t === "permission" && ev.input !== undefined) l.permInputs = { ...l.permInputs, [ev.requestId]: ev.input };
   if (ev.t === "permission" && ev.sessionAllow) l.permSessions = { ...l.permSessions, [ev.requestId]: ev.sessionAllow };
   if (ev.t === "permissionResolved") noteDecision(l, ev);
@@ -1029,6 +1119,7 @@ function leave(chat: string, unsubscribe = true): void {
   filesParts.delete(chat);
   reviewMarks.delete(chat);
   turnStarts.delete(chat);
+  lastSent.delete(chat);
   endMcpWait(chat);
   settingsAsks.delete(chat);
   for (const kind of ["perm", "collab"] as const) {
@@ -1036,6 +1127,7 @@ function leave(chat: string, unsubscribe = true): void {
     modeGens.delete(modeKey(kind, chat));
   }
   delete lives[chat];
+  delete turnEnds[chat];
   if (tg) {
     setChatTileBusy(tg.paneId, false);
     // 이관으로 떠나는 잎도 이 길 — 이 창의 표시만 지운다
@@ -1071,7 +1163,7 @@ async function ready(chat: string): Promise<boolean> {
 
 /**
  * 사람 글 · 사람이 붙인 첨부(앱 첨부 자리의 사본 경로)만 · 낙관 표시 후 서버 — 실패면 말풍선에 실패 표시 · `error`. 참이면 입력 칸을 비운다.
- * 그림 / 파일 판정(`isImageName`)은 서버 · 사이드 채팅과 같은 표다.
+ * 일하는 중이면 끼워 넣기(`steerSend`)로 — 보낼 수 있는지는 `chatTileSendable`. 그림 / 파일 판정(`isImageName`)은 서버 · 사이드 채팅과 같은 표다.
  */
 export function sendChatTile(
   tg: ChatTileTarget,
@@ -1083,16 +1175,22 @@ export function sendChatTile(
   // Claude 스킬은 슬래시 글이다 — 실으면 서버가 `[unsupported]` 로 거절한다
   const picked = tg.cli === "codex" ? [...skills] : [];
   const cur = lives[chat] ?? null;
-  if ((text.trim() === "" && attachments.length === 0) || (cur && chatTileWorking(cur))) return false;
+  if ((text.trim() === "" && attachments.length === 0) || !chatTileSendable(cur, text)) return false;
   const images = attachments.filter((a) => isImageName(a.path)).map((a) => a.path);
   const files = attachments.filter((a) => !isImageName(a.path)).map((a) => a.path);
   const target = remember(tg);
   const clientId = `c${Date.now().toString(36)}${(++clientSeq).toString(36)}`;
-  if (!lives[chat]) lives[chat] = { ...blank(target, null), attached: true };
-  const now = lives[chat];
-  now.state = addSent(now.state, text, clientId, attachments.map((a) => a.name));
+  lastSent.set(chat, clientId);
   sentTimes.set(clientId, Date.now());
   while (sentTimes.size > SENT_TIMES_MAX) sentTimes.delete(sentTimes.keys().next().value as string);
+  const names = attachments.map((a) => a.name);
+  if (cur && chatTileWorking(cur)) {
+    steerSend(chat, { text, clientId, images, files, skills: picked, names });
+    return true;
+  }
+  if (!lives[chat]) lives[chat] = { ...blank(target, null), attached: true };
+  const now = lives[chat];
+  now.state = addSent(now.state, text, clientId, names);
   now.sending = true;
   now.error = null;
   markBusy(chat);
@@ -1102,6 +1200,12 @@ export function sendChatTile(
       const r = await withEpoch(chat, (epoch) => chatTileSend(chat, epoch, text, clientId, images, files, picked));
       const after = lives[chat];
       if (after && r.epoch > after.epoch) after.epoch = r.epoch;
+      // 쥔 글이 있던 서버는 쉬는 중의 글도 쥔다 — 꼬리의 보낸 말을 대기로 옮긴다(사건이 먼저 닿았으면 이미 옮겼다)
+      if (after && (r.delivery === "passed" || r.delivery === "held")) {
+        const q = enqueue(after.state, after.queued, { clientId, text, files: names, state: r.delivery });
+        after.state = q.state;
+        after.queued = q.queued;
+      }
       if (after && target.cli === "claude" && claudeGoalSet(text)) {
         after.goalNotes = [...after.goalNotes, { key: `gn${++rewindSeq}`, at: Date.now() }].slice(-PARTIALS_MAX);
       }
@@ -1118,6 +1222,83 @@ export function sendChatTile(
     }
   })();
   return true;
+}
+
+/**
+ * 턴 중 보내기 — 꼬리에 넣지 않고 대기 글(`sending`)로 낙관 표시 · 바쁨 표(`sending`)를 세우지 않는다(이어서 또 보낼 수 있다).
+ * 답의 길이 `turn`(그 사이 턴이 끝났다)이면 보통의 보낸 말로 꼬리에. 거절이면 말풍선을 걷고 글을 입력 칸에 되돌린다
+ * (`[not-sent]` 는 사건 `userDropped{failed}` 가 이미 되돌렸다).
+ */
+function steerSend(
+  chat: string,
+  m: { text: string; clientId: string; images: string[]; files: string[]; skills: string[]; names: string[] },
+): void {
+  const l = lives[chat];
+  if (!l) return;
+  l.queued = [...l.queued, { clientId: m.clientId, text: m.text, files: m.names, state: "sending" }];
+  l.error = null;
+  void (async () => {
+    try {
+      const r = await withEpoch(chat, (epoch) => chatTileSend(chat, epoch, m.text, m.clientId, m.images, m.files, m.skills));
+      const after = lives[chat];
+      if (!after) return;
+      if (r.epoch > after.epoch) after.epoch = r.epoch;
+      const d = delivered(after.state, after.queued, m.clientId, r.delivery);
+      after.state = d.toEntry ? addSent(d.state, d.toEntry.text, d.toEntry.clientId, d.toEntry.files) : d.state;
+      after.queued = d.queued;
+    } catch (e) {
+      const after = lives[chat];
+      if (!after) return;
+      const { queued, taken } = takeQueued(after.queued, m.clientId);
+      after.queued = queued;
+      if (taken && taken.text.trim() !== "") after.returns = [...after.returns, taken.text];
+      after.error = errText(e);
+    } finally {
+      markBusy(chat);
+    }
+  })();
+}
+
+/** 이 창에서 마지막으로 보낸 글의 `clientId` — 화면이 막 보낸 그림의 미리 보기를 그 글에 단다 */
+const lastSent = new Map<string, string>();
+export function lastSentClientId(chat: string): string | null {
+  return lastSent.get(chat) ?? null;
+}
+
+/** 입력 칸이 되돌릴 글을 한 번 받아 간다(받은 순서 — 먼저 보낸 글이 위) */
+export function takeChatTileReturns(chat: string): string[] {
+  const l = lives[chat];
+  if (!l || l.returns.length === 0) return [];
+  const out = l.returns;
+  l.returns = [];
+  return out;
+}
+
+/**
+ * 사람이 누른 대기 글 [취소] — 서버가 쥔 글만 · 누른 그 한 번. 말풍선은 사건 `userDropped{canceled}` 로 걷힌다.
+ * `[already-passed]`(그 사이 넘어감)는 조용히 단추만 걷는다 — 상태는 곧 `userQueued{passed}` 로 맞는다. 모르는 글이면 다시 맞춘다.
+ */
+export async function cancelChatTileHeld(chat: string, clientId: string): Promise<boolean> {
+  const l = lives[chat];
+  const q = l?.queued.find((x) => x.clientId === clientId);
+  if (!l || !q || q.state !== "held" || q.canceling || q.noCancel) return false;
+  const patch = (p: Partial<ChatTileQueued>) => {
+    const after = lives[chat];
+    if (after) after.queued = after.queued.map((x) => (x.clientId === clientId ? { ...x, ...p } : x));
+  };
+  patch({ canceling: true });
+  try {
+    await withEpoch(chat, (epoch) => chatTileCancelHeld(chat, epoch, clientId));
+    return true;
+  } catch (e) {
+    patch({ canceling: false, ...(reasonIs(e, "already-passed") ? { noCancel: true } : {}) });
+    if (reasonIs(e, "unknown-message")) void resync(chat);
+    else if (!reasonIs(e, "already-passed")) {
+      const after = lives[chat];
+      if (after) after.error = errText(e);
+    }
+    return false;
+  }
 }
 
 /**
@@ -1377,23 +1558,30 @@ export function cancelRewind(chat: string): void {
   setAsk(chat, null);
 }
 
+/** 이 타일 자신의 권한 · 협업 모드 — 그 자리 새 대화 · 같은 CLI 갈아 끼우기가 잇는다(전체 접근 · 계획도 그 타일의 값이라 잇는다) */
+function ownModes(cli: ChatTileSpec["cli"], permMode: unknown, collabMode: unknown): Pick<ChatTileSpec, "permMode" | "collabMode"> {
+  const m = chatTileModesOf(cli, permMode, collabMode);
+  return { ...(m.permMode !== null ? { permMode: m.permMode } : {}), ...(m.collabMode !== null ? { collabMode: m.collabMode } : {}) };
+}
+
 /**
- * 이 자리에 새 채팅 — 같은 cli · model · effort · tier · cwd 의 새 대화로 바꾼다(권한 모드 · 대화는 물려주지 않는다).
- * 원격 창 · 일하는 중이면 거짓.
+ * 이 자리에 새 채팅 — 같은 cli · model · effort · tier · 권한 · 협업 모드 · cwd 의 새 대화로 바꾼다(대화는 물려주지 않는다).
+ * 모드는 이 타일의 것 그대로다(없으면 없음 — 마지막 모드로 채우지 않는다). 원격 창 · 일하는 중이면 거짓.
  */
 export function newChatInPlace(tg: ChatTileTarget): boolean {
   const cur = targets.get(tg.chat) ?? tg;
   const tier = cur.cli === "codex" && tierWordOk(cur.tier) ? { tier: cur.tier } : {};
-  return replaceInPlace(tg, newChatTileId(), { cli: cur.cli, model: cur.model, effort: cur.effort, ...tier }, "");
+  const modes = ownModes(cur.cli, cur.permMode, cur.collabMode ?? null);
+  return replaceInPlace(tg, newChatTileId(), { cli: cur.cli, model: cur.model, effort: cur.effort, ...tier, ...modes }, "");
 }
 
 /**
  * 다른 CLI 의 새 대화로 바꾼다 — 대화 기록은 CLI 마다 따로라 이어받지 않는다(하던 대화는 지난 대화 목록에 남는다).
- * 폴더만 물려준다 — 모델 · 강도 · 권한 모드 · 속도 등급은 CLI 마다 뜻이 다르다. `draft` 는 새 몸의 입력 칸이 한 번 받는다(`takeChatTileDraft`).
+ * 폴더만 물려준다 — 모델 · 강도 · 권한 모드 · 속도 등급은 CLI 마다 뜻이 다르다(모델 · 강도 · 권한 모드는 새 CLI 의 마지막 값). `draft` 는 새 몸의 입력 칸이 한 번 받는다(`takeChatTileDraft`).
  */
 export function switchChatTileCli(tg: ChatTileTarget, cli: SideChatCli, draft = ""): boolean {
   if (cli === (targets.get(tg.chat) ?? tg).cli) return false;
-  return replaceInPlace(tg, newChatTileId(), { cli, model: "", effort: "" }, draft);
+  return replaceInPlace(tg, newChatTileId(), { cli, ...lastPickFor(cli), ...lastPermModeSeed(cli) }, draft);
 }
 
 /** 바꾼 뒤 새 몸이 마운트하며 한 번 받는다 — null 이면 바꾼 자리가 아니다(포커스를 가져가지 않는다) */
@@ -1416,23 +1604,33 @@ export function provideChatTileDraft(chat: string, get: () => string): () => voi
   };
 }
 
-/** 지난 대화를 이 자리에 열어도 된다 — 도는 턴 · 대기 카드 · 살아 있는 백그라운드 에이전트가 없다(셸만 남은 것은 쉼 — `markBusy` 와 같은 기준) */
+/**
+ * 지난 대화를 이 자리에 열어도 된다 — 도는 턴 · 대기 카드 · 살아 있는 백그라운드 에이전트가 없다(셸만 남은 것은 쉼 — `markBusy` 와 같은 기준).
+ * 대기 글도 없다 — 갈아 끼우면 옛 CLI 가 닫혀 그 글이 빠지는데 되돌릴 입력 칸(옛 몸)이 사라진다.
+ */
 export function chatTileIdleAt(paneId: string): boolean {
   const pane = findPaneAnywhere(paneId);
   if (pane?.kind !== "chat" || !pane.chat) return false;
   const l = lives[pane.chat.chatId];
-  return !l || (!chatTileWorking(l) && chatTileBgAgents(l) === 0);
+  return !l || (!chatTileWorking(l) && chatTileBgAgents(l) === 0 && l.queued.length === 0);
 }
 
 /**
  * 서버에 이미 세운 지난 대화의 항목(`next.chatId`)으로 이 잎을 갈아 끼운다 — CLI 바꾸기와 같은 길이고 쓰던 글은 새 몸이 받는다.
+ * 같은 CLI 면 권한 · 협업 모드는 이 타일의 것을 잇는다 — 다른 CLI 면 `next` 의 값(새 CLI 의 마지막 권한 모드 — CLI 바꾸기와 같다).
  * 쉬는 중이 아니거나 원격 창이면 거짓(부르는 쪽이 옆에 연다).
  */
 export function swapChatTileConversation(paneId: string, next: ChatTileSpec): boolean {
   const pane = findPaneAnywhere(paneId);
   if (pane?.kind !== "chat" || !pane.chat || !chatTileIdleAt(paneId)) return false;
   const chat = pane.chat.chatId;
-  return putInPlace(paneId, chat, next, draftSources.get(chat)?.() ?? "");
+  const spec = { ...next };
+  if (pane.chat.cli === next.cli) {
+    delete spec.permMode;
+    delete spec.collabMode;
+    Object.assign(spec, ownModes(spec.cli, pane.chat.permMode, pane.chat.collabMode));
+  }
+  return putInPlace(paneId, chat, spec, draftSources.get(chat)?.() ?? "");
 }
 
 /**
@@ -1442,7 +1640,7 @@ export function swapChatTileConversation(paneId: string, next: ChatTileSpec): bo
 function replaceInPlace(
   tg: ChatTileTarget,
   chatId: string,
-  spec: Pick<ChatTileSpec, "cli" | "model" | "effort" | "tier">,
+  spec: Pick<ChatTileSpec, "cli" | "model" | "effort" | "tier" | "permMode" | "collabMode">,
   draft: string,
 ): boolean {
   const cwd = (targets.get(tg.chat) ?? tg).cwd;
@@ -1453,7 +1651,8 @@ function putInPlace(paneId: string, chat: string, next: ChatTileSpec, draft: str
   // 원격 창은 명세를 쓰지 않는다 — 메인 PC 창에서만
   if (isRemote) return false;
   const l = lives[chat];
-  if (l && chatTileWorking(l)) return false;
+  // 대기 글이 남은 틈(턴 끝 · 다음 턴 전)도 — `chatTileIdleAt` 과 같은 까닭
+  if (l && (chatTileWorking(l) || l.queued.length > 0)) return false;
   const pane = tabOfPane(paneId) ? findPaneAnywhere(paneId) : null;
   if (pane?.kind !== "chat" || pane.chat?.chatId !== chat) return false;
   drafts.set(next.chatId, draft);
@@ -1641,6 +1840,8 @@ export async function retuneChatTile(tg: ChatTileTarget, p: { model?: string; ef
         pane.chat = tier !== undefined ? withTier(next, tier) : next;
       }
     }
+    // 새 타일이 물려받는 한 쌍은 서버가 모델 · 강도 op 에서 적었다(속도 등급은 없다) — 이 창의 사본만 맞춘다
+    if (p.model !== undefined || p.effort !== undefined) void refreshChatTileLast();
     return true;
   } catch (e) {
     const l = lives[chat];
@@ -1816,6 +2017,8 @@ async function sendMode(tg: ChatTileTarget, kind: ModeKind, mode: string, send: 
       gen = modeGen(kind, chat);
       return send(chat, epoch);
     });
+    // 새 타일이 물려받는 권한 모드는 서버가 이 op 에서 적었다(협업 모드는 적지 않는다) — 이 창의 사본만 맞춘다
+    if (kind === "perm") void refreshChatTileLast();
     if (modeMarks.get(key) !== mark || modeGen(kind, chat) !== gen) return true;
     const after = lives[chat];
     // 산 CLI 가 없었다(표에만 적음) — 알릴 CLI 가 없으니 지난 프로세스가 알린 값이 새 값을 가리지 않게 그 축만 고친다(choices 는 그대로)

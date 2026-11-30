@@ -1436,7 +1436,7 @@ fn producer_and_core_know_nothing_of_the_side_chat_policy() {
         }
     }
     assert!(include_str!("../server/chat_proc/mod.rs")
-        .contains("| Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } => return,"));
+        .contains("| Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } | Ev::UserQueued { .. } | Ev::UserDropped { .. } | Ev::UserBounced { .. } => return,"));
     assert!(!include_str!("../server/chat_proc/mod.rs").contains("Ev::Review"), "검토 표지는 지금 턴 꼬리에 남는다");
     // 프로듀서의 Codex 는 `approvalPolicy: never` 그대로
     assert!(include_str!("codex.rs").contains("self.approval = \"never\";"));
@@ -1458,6 +1458,7 @@ fn ctile<'a>(mode: Mode<'a>, model: &'a str, effort: Option<&'a str>) -> claude:
         perm_mode: None,
         cwd: "C:/src/proj",
         checkpoints: true,
+        add_dir: None,
     }
 }
 
@@ -1465,7 +1466,7 @@ fn xtile<'a>(mode: Mode<'a>, mcp: Option<codex::Mcp<'a>>, external: &'a [crate::
     codex::TileOpts { exe: "C:/bin/codex.exe", mode, cwd: "C:/src/proj", model: "", first_model: None, first_effort: None, effort: None, client_version: "0.1.0", mcp, external, perm_mode: None }
 }
 
-/// `--permission-mode` 는 사람이 고른 모드가 있을 때만 — 값 단언은 [`claude_tile_argv_permission_mode`].
+/// `--permission-mode` 는 사람이 고른 모드가 있을 때만 — 값 단언은 [`claude_tile_argv_permission_mode`]. `--add-dir` 는 `add_dir` 가 있을 때만.
 const CLAUDE_TILE_BANNED: [&str; 12] = [
     "--setting-sources",
     "--settings",
@@ -1492,6 +1493,7 @@ fn claude_tile_argv_snapshot() {
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        "--replay-user-messages",
         "--permission-prompt-tool",
         "stdio",
         "--mcp-config",
@@ -1509,6 +1511,18 @@ fn claude_tile_argv_snapshot() {
         }
         assert!(!a.iter().any(|x| x == "--permission-mode"), "perm_mode: None 이면 없음");
         assert!(a.iter().any(|x| x == "stdio"));
+    }
+    // 서버가 준 첨부 자리 하나만 `--add-dir` 로 — 새 대화 · 이어 가기 같게(그 밖의 금지 인자는 그대로 없다)
+    for mode in [Mode::Fresh, Mode::Resume { conv: S2 }] {
+        let mut o = ctile(mode, "", None);
+        o.add_dir = Some("C:/d/attachments");
+        let a = claude::tile_argv(&o).unwrap();
+        let at = a.iter().position(|x| x == "--add-dir").unwrap();
+        assert_eq!(a[at + 1], "C:/d/attachments");
+        assert_eq!(a.iter().filter(|x| x.starts_with("--add-dir")).count(), 1);
+        for bad in CLAUDE_TILE_BANNED.iter().filter(|b| **b != "--add-dir") {
+            assert!(!a.iter().any(|x| x.contains(bad)), "{bad}: {a:?}");
+        }
     }
     assert_eq!(claude::tile_argv(&ctile(Mode::Fork { from: S2 }, "", None)), Err("bad-conversation"));
     assert_eq!(claude::tile_argv(&ctile(Mode::Resume { conv: "x y" }, "", None)), Err("bad-conversation"));

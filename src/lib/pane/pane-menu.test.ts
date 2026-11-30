@@ -962,6 +962,12 @@ describe("menuItemsFor — 폰의 머리줄 줄들(`phone` · 10-20)", () => {
     expect((rows[0] as PaneMenuItem).label).toBe(ko("pane.flip.toTerm"));
   });
 
+  it("채팅 타일도 폴더 · 브랜치 줄이 선다(넘기기 줄은 없다)", () => {
+    const rows = menuItemsFor("chat", { ...off, solo: true, phone: { flip: null } }, ko);
+    expect(rows.slice(0, 3).map(rowId)).toEqual(["files", "branches", "convo"]);
+    expect((rows[2] as PaneMenuItem).separator).toBe(true);
+  });
+
   it("터미널이 아닌 타일은 줄이 없어 맨 윗줄(닫기)에 선도 없다", () => {
     const rows = menuItemsFor("localfs", { ...off, solo: true, phone: { flip: null } }, ko);
     expect(rowId(rows[0])).toBe("close");

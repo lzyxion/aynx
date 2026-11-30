@@ -265,7 +265,8 @@ fn tile_env_values(
     ]
 }
 
-/// 설정을 읽고 mod 파일을 적으므로 블로킹 문맥에서만. **GUI 의 exe** 로 정한다(개발 빌드의 서버는 그림자 사본에서 돈다).
+/// 설정을 읽고 mod 파일을 적으므로 블로킹 문맥에서만. 도우미는 부른 프로세스의 exe 다 — GUI(터미널 타일)든 세션 서버(채팅 타일 —
+/// 개발 빌드는 그림자 사본)든 같은 바이너리라 `claude-usage` 갈래가 있다.
 pub(crate) fn tile_env(shell_id: &str) -> Vec<(String, String)> {
     let enabled = crate::settings::claude_statusline();
     if !enabled {

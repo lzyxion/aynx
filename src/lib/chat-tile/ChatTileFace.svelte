@@ -9,7 +9,9 @@
    *   카드 결정에는 결정 낱말과 사람이 친 글 · 고른 답만 싣는다(늘 허용의 제안 · 규칙 · 모드는 서버 어댑터가 고른다).
    * - 모드 칩은 CLI 가 알린 모드를 보인다 — 칩 밖 모드(사용자 설정의 bypass 등)는 표지일 뿐 고르는 줄이 없다.
    *   Codex 는 칩 하나 · 풍선 하나에 두 축(작업 모드 · 실행 권한)이고 풍선은 고른 뒤에도 열려 있다(`ChatTileCodexMenu`).
-   * - 카드가 기다리는 동안은 턴 중과 같다 — 입력 칸은 남아 글을 칠 수 있고 보내기만 막힌다(그 자리가 [중지]). 입력 칸의 글은 카드 답이 되지 않는다.
+   * - 카드가 기다리는 동안은 턴 중과 같다 — 입력 칸은 남고 보내기 자리는 [중지]. 판 46 서버면 턴 중 · 카드 대기 중에도 글을 끼워 넣는다
+   *   (글이 있을 때만 [중지] 왼쪽에 보내기 · `/` 글은 지금처럼 막는다 · 옛 서버는 보내기를 막는다). 입력 칸의 글은 카드 답이 되지 않는다.
+   *   끼워 넣은 글은 읽힐 때까지 대화 끝의 흐린 말풍선이다(서버가 쥔 글만 [취소]) · 빠진 글(CLI 끝 · 넘기지 못함)은 입력 칸으로 돌아온다.
    * - 턴이 끝나면(`ended` 가 늘면) 기록을 한 번 받고, 받은 뒤에야 그 턴의 꼬리를 걷는다(`clearEndedChatTile`).
    *   기록에 없는 끊긴 턴의 부분 답(Codex) · 기록 읽기가 숨기는 `/` 명령의 말 · 출력(Claude `/context` · `/goal`)은 받은 쪽에 다시 끼운다
    *   (`withPartials` · `withLocals`) — 걷은 뒤 본 글이 사라지지 않게. 답한 Claude 계획은 사람이 본 글 · 결과를 기록 줄에 얹고(`withPlans`),
@@ -26,9 +28,14 @@
    *   목표 띠의 [멈춤] [다시] [지우기]도 누른 그 한 번뿐 · MCP 상태는 풍선을 열 때 · [새로 고침] 때만 CLI 에 묻는다(열린 동안 스스로 묻지 않는다).
    * - 카드 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
    * - Esc 는 고정 키(키바인딩 표 밖) — 카드 대기 중에도 [중지]와 같은 정지일 뿐 카드 답이 아니다 · 전역 Escape 사슬의 층이 떠 있으면 비켜 선다.
+   *   카드 답의 고정 키(`Ctrl+숫자` · `Ctrl+Enter`)는 가장 최근 대기 카드 하나(`keyCard`)가 면에 직접 걸어 받는다 — 같은 층에 비켜 선다.
    */
   import { onDestroy, tick, untrack } from "svelte";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
+  import DomFindBar from "$lib/DomFindBar.svelte";
+  import { registerTileFind } from "$lib/app/tile-find";
+  import { selectAllIn, selectionIn } from "$lib/doc/context-actions";
+  import type { TileMenu } from "$lib/pane/tile-menu-controller.svelte.js";
   import FlipComposer from "$lib/pane/FlipComposer.svelte";
   import FlipModelMenu, { type FlipModelRow } from "$lib/pane/FlipModelMenu.svelte";
   import ChatModelKeyword, { type KeywordView } from "$lib/chat/ChatModelKeyword.svelte";
@@ -72,7 +79,8 @@
     type SlashEntry,
   } from "$lib/chat-tile/chat-tile-slash";
   import { contextView } from "$lib/chat-tile/chat-tile-context";
-  import { setComposerText } from "$lib/chat-tile/composer-text";
+  import { cancellable, slashText } from "$lib/chat-tile/chat-tile-queue";
+  import { composerFillFor, registerComposerFill, setComposerText } from "$lib/chat-tile/composer-text";
   import { isImeKey } from "$lib/pane/ai-flip-keys";
   import { stopReady } from "$lib/pane/flip-convo";
   import { chatTileEsc } from "$lib/chat-tile/chat-tile-esc";
@@ -93,9 +101,11 @@
     askMcpStatus,
     askRewind,
     awaitingTurn,
+    cancelChatTileHeld,
     cancelRewind,
     changeRewindScope,
     chatTileLiveOf,
+    chatTileSteerOpen,
     chatTileTierNow,
     chatTileTierOptions,
     chatTileWorking,
@@ -107,6 +117,7 @@
     dismissChatTileStopError,
     goalChatTile,
     interruptChatTile,
+    lastSentClientId,
     newChatInPlace,
     provideChatTileDraft,
     retuneChatTile,
@@ -117,6 +128,7 @@
     stopChatTileTask,
     switchChatTileCli,
     takeChatTileDraft,
+    takeChatTileReturns,
     type ChatTileLive,
     type ChatTileTarget,
   } from "$lib/app/chat-tile-live.svelte.js";
@@ -133,23 +145,19 @@
   import { runOnMenu } from "$lib/browser/menu-runner";
   import { handheld } from "$lib/app/mobile.svelte.js";
   import { knownAiClis, openPathFromChat } from "$lib/app/panes.svelte.js";
+  import { codeToTerminal } from "$lib/app/code-to-term.svelte.js";
   import { resolvePathLink, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import { stripReason } from "$lib/error-reason";
   import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskTurnText } from "$lib/chat-tile/chat-tile-text";
   import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, withLocals, withPartials, withPlans, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
-  import { stageAgentFiles, stageFsPaths, stageLocalPaths } from "$lib/agent-attachments";
-  import { decodeFsDrag, fsDragEmpty, FS_DRAG_TYPE } from "$lib/fs-drag";
-  import { sessionOfFsKey } from "$lib/fs-drop-route";
-  import { LOCAL_KEY } from "$lib/fs-backend";
-  import { showNotice } from "$lib/app/notice";
-  import { baseName, SIDE_CHAT_ATTACH_MAX_BYTES, type SentPic } from "$lib/pane/composer-attachments";
+  import { attachChatTileFiles } from "$lib/app/chat-tile-attach";
+  import type { SentPic } from "$lib/pane/composer-attachments";
   import {
     clearComposerAttachments,
     composerAttachmentsOf,
     removeComposerAttachment,
     revokeSentPics,
-    stageComposerAttachments,
     takeComposerPictures,
   } from "$lib/pane/composer-attachments.svelte.js";
   import { setPaneTools } from "$lib/pane/pane-tools.svelte.js";
@@ -160,6 +168,7 @@
     live,
     visible,
     onretry,
+    onmenu,
     inputEl = $bindable(null),
   }: {
     target: ChatTileTarget;
@@ -167,6 +176,8 @@
     visible: boolean;
     /** 서버 표에 다시 세우지 못했을 때(`gone`)의 [다시 시도] */
     onretry?: () => void;
+    /** 대화 본문 우클릭 — 대화 면(`AiFlip`)과 같은 타일 메뉴 */
+    onmenu?: (x: number, y: number, ctx: NonNullable<TileMenu["term"]>) => void;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -252,8 +263,25 @@
     if (live?.rewindAsk) out.push({ key: REWIND_ROW, item: null });
     if (reviewOpen) out.push({ key: `${REVIEW_ROW}-${reviewOpen.gen}`, item: null });
     if (goalOpen) out.push({ key: `${GOAL_ROW}-${goalOpen.gen}`, item: null });
+    out.push(...queuedRows(live?.queued ?? []));
     return out;
   });
+  /** 끼워 넣은 글 — 읽힐 때까지 대화 맨 끝(카드 뒤에도) · 보통 말풍선 꼴에 흐림만 */
+  function queuedRows(qs: NonNullable<ChatTileLive["queued"]>): LiveRow[] {
+    return qs.map((q) => {
+      const pics = sentPics[q.clientId];
+      return {
+        key: `q-${q.clientId}`,
+        item: { role: "user", text: q.text, truncated: false, images: 0, tool: null, at: null },
+        files: q.files,
+        sentPics: pics,
+        waiting: q.state,
+        cancel: cancellable(q)
+          ? { label: t("app.actions.cancel"), aria: t("pane.chatTile.queued.cancel", { text: shortDetail(q.text) }), busy: !!q.canceling, touch: phone, run: () => void cancelChatTileHeld(target.chat, q.clientId) }
+          : null,
+      };
+    });
+  }
   function tailRows(st: NonNullable<ChatTileLive["state"]>): LiveRow[] {
     return st.entries.map((e) => {
       // Codex 계획 글은 카드 줄로 그린다(`ChatTilePlanBlock`)
@@ -274,6 +302,13 @@
     });
   }
   const byKey = $derived(new Map((st?.entries ?? []).map((e) => [keyOf(e), e] as const)));
+  /** 도는 턴의 기록 자르기 — 끼워 넣어 읽힌 말이 있으면 그 앞 말들도 실어 턴 첫 말부터 자른다(`liveCut`) */
+  const turnHold = $derived.by(() => {
+    const h = st ? historyHold(st) : null;
+    if (!h || h.userText === null || !st) return h;
+    const users = st.entries.flatMap((e) => (e.kind === "user" && e.n >= st.endedAt ? [e.text] : []));
+    return users.length > 1 ? { ...h, earlier: users.slice(0, -1) } : h;
+  });
 
   const running = $derived(st?.status === "running");
   const awaiting = $derived(!!live?.sending || (st ? awaitingTurn(st) : false));
@@ -305,7 +340,10 @@
   /** 막 보낸 그림의 미리 보기(`clientId` 열쇠) — 그 말이 꼬리에서 걷히거나 면이 사라지면 거둔다 */
   let sentPics = $state<Record<string, SentPic[]>>({});
   $effect(() => {
-    const keep = new Set((st?.entries ?? []).flatMap((e) => (e.kind === "user" && e.clientId ? [e.clientId] : [])));
+    const keep = new Set([
+      ...(st?.entries ?? []).flatMap((e) => (e.kind === "user" && e.clientId ? [e.clientId] : [])),
+      ...(live?.queued ?? []).map((q) => q.clientId),
+    ]);
     untrack(() => {
       const gone = Object.keys(sentPics).filter((k) => !keep.has(k));
       if (gone.length === 0) return;
@@ -321,50 +359,9 @@
     for (const pics of Object.values(untrack(() => sentPics))) revokeSentPics(pics);
   });
 
-  // 같은 타일에 새 채팅이 서면(이 몸이 내려가면) 늦게 끝난 첨부를 걷는다 — 열쇠가 타일 id 라 새 몸에 칩이 남는다
-  let mounted = true;
-  onDestroy(() => (mounted = false));
-  const stillHere = () => mounted && chatTileLiveOf(target.chat)?.gone !== true;
-
-  /** 10 MB — 서버 판정과 같다. 크기를 모르는 것(파일 타일 짐)은 서버가 본다 */
-  function withinSize<T>(items: readonly T[], name: (x: T) => string, size: (x: T) => number | null): T[] {
-    const out: T[] = [];
-    for (const x of items) {
-      if ((size(x) ?? 0) > SIDE_CHAT_ATTACH_MAX_BYTES) showNotice(t("pane.flip.composer.fileTooBig", { name: name(x) }));
-      else out.push(x);
-    }
-    return out;
-  }
-
+  // 놓기는 타일 캔버스가 받아 `app/transfer` 가 같은 길(`app/chat-tile-attach`)로 넣는다 — 입력 칸에는 `ondropdata` 를 주지 않는다
   function attachFiles(files: File[]): void {
-    const ok = withinSize(files, (f) => f.name, (f) => f.size);
-    if (ok.length === 0) return;
-    void stageComposerAttachments(
-      attachKey,
-      ok.map((file) => ({ name: file.name, file })),
-      () => stageAgentFiles("local", 0, ok, t),
-      stillHere,
-    );
-  }
-
-  function onDropData(dt: DataTransfer): void {
-    const files = Array.from(dt.files ?? []);
-    if (files.length > 0) {
-      attachFiles(files);
-      return;
-    }
-    const drag = decodeFsDrag(dt.getData(FS_DRAG_TYPE));
-    if (fsDragEmpty(drag)) return;
-    const paths = withinSize(drag.paths, baseName, () => null);
-    if (paths.length === 0) return;
-    const source = drag.backendKey === LOCAL_KEY ? null : sessionOfFsKey(drag.backendKey);
-    if (drag.backendKey !== LOCAL_KEY && source === null) return;
-    void stageComposerAttachments(
-      attachKey,
-      paths.map((p) => ({ name: baseName(p) })),
-      () => (source === null ? stageLocalPaths(paths, t) : stageFsPaths("download", source, paths, t)),
-      stillHere,
-    );
+    attachChatTileFiles(attachKey, files);
   }
 
   /** 같은 파일을 다시 고를 수 있게 값을 비운다 */
@@ -377,6 +374,8 @@
 
   function send(text: string): boolean {
     closeSlash(false);
+    // 끼워 넣기는 사람 글만 — `/` 글은 턴 중이면 지금처럼 아무 일 없다(메뉴 동작 · 카드 열기도 하지 않는다)
+    if (working && slashText(text)) return false;
     const intent = slashIntent(target.cli, text, slashAll);
     // 터미널 전용 명령은 CLI 에 닿지 않는다 — 글은 남긴다
     if (intent.kind === "terminal") {
@@ -394,12 +393,7 @@
     const ready = attachments.flatMap((a) => (a.path === null ? [] : [{ path: a.path, name: a.name }]));
     if (!sendChatTile(target, text, ready, skillsInText(text, picked))) return false;
     picked = [];
-    const entries = chatTileLiveOf(target.chat)?.state.entries ?? [];
-    let cid: string | undefined;
-    for (let i = entries.length - 1; i >= 0 && cid === undefined; i--) {
-      const e = entries[i];
-      if (e.kind === "user") cid = e.clientId ?? "";
-    }
+    const cid = lastSentClientId(target.chat);
     const pics = takeComposerPictures(attachKey);
     if (cid && pics.length > 0) sentPics = { ...sentPics, [cid]: pics };
     else revokeSentPics(pics);
@@ -437,6 +431,15 @@
     }
     requestAnimationFrame(() => inputEl?.focus({ preventScroll: true }));
   }
+
+  /** 카드 키(`chat-tile-card-keys`)를 받는 카드 — 가장 최근(맨 아래) 대기 카드 하나. 터치 배치는 키보드가 없어 없다 */
+  const keyCard = $derived.by(() => {
+    if (phone || !st) return null;
+    const p = pendingPermissions(st);
+    return p.length > 0 ? p[p.length - 1].requestId : null;
+  });
+  /** 이 타일의 메뉴 · 풍선이나 앱 전역 층이 떠 있으면 카드 키는 그쪽에 비켜 선다(Esc 와 같은 층) */
+  const cardKeyBlocked = (ev: KeyboardEvent) => surfaceOpen || appEscapeLayerOpen(ev.target);
 
   // ── 모델 · 강도 ──
 
@@ -603,6 +606,14 @@
       if (d !== "") setComposerText(el, d);
       else el.focus({ preventScroll: true });
     });
+  });
+
+  // AI 에게 묻기가 채우는 문(`app/ask-ai`) — 채우기까지이고 보내기는 사람이 한다
+  $effect(() => {
+    const el = inputEl;
+    const id = target.paneId;
+    if (!el) return;
+    return untrack(() => registerComposerFill(id, composerFillFor(el)));
   });
 
   // ── 권한 모드(CLI 자신의 모드) ──
@@ -772,6 +783,58 @@
       },
     };
   });
+  const codeActions = {
+    onterm: (code: string, button: HTMLElement) => {
+      const r = button.getBoundingClientRect();
+      codeToTerminal(target.paneId, code, { x: r.right, y: r.bottom + 4, align: "right" }, button);
+    },
+  };
+
+  // ── 대화 안 찾기 · 본문 우클릭 — 대화 면(`AiFlip`)과 같은 부품 · 같은 메뉴 ──
+
+  let bodyEl = $state<HTMLElement | null>(null);
+  let finder = $state<ReturnType<typeof DomFindBar> | null>(null);
+
+  $effect(() => {
+    const id = target.paneId;
+    return untrack(() => registerTileFind(id, () => finder?.show() ?? false));
+  });
+
+  function onFindClose(): void {
+    inputEl?.focus({ preventScroll: true });
+  }
+
+  $effect(() => {
+    const el = bodyEl;
+    if (!el) return;
+    el.addEventListener("contextmenu", onBodyContextMenu);
+    return () => el.removeEventListener("contextmenu", onBodyContextMenu);
+  });
+
+  function onBodyContextMenu(ev: MouseEvent): void {
+    const el = ev.target instanceof Element ? ev.target : null;
+    const body = bodyEl;
+    // 손가락의 길게 누르기는 글 고르기다 — 메뉴를 열지 않는다
+    if (ev.defaultPrevented || !onmenu || !el || !body?.contains(el) || (ev as PointerEvent).pointerType === "touch") return;
+    if (el.closest("input, textarea, [contenteditable], button:not([data-href])")) return;
+    ev.preventDefault();
+    const linkEl = el.closest<HTMLElement>("[data-href], [data-path-link]");
+    const text = selectionIn(body);
+    onmenu(ev.clientX, ev.clientY, {
+      link: linkEl?.getAttribute("data-href") ?? linkEl?.getAttribute("data-path") ?? null,
+      hasSelection: text !== "",
+      hasOutput: false,
+      snippet: null,
+      ask: null,
+      selection: text === "" ? null : text,
+      convo: {
+        selectAll: () => selectAllIn(body),
+        openLink: () => {
+          if (linkEl?.isConnected) linkEl.click();
+        },
+      },
+    });
+  }
 
   // ── 맥락 사용량 · 압축 ──
 
@@ -946,6 +1009,18 @@
     fillGen = f.gen;
     untrack(() => {
       if (el.value.trim() === "") setComposerText(el, f.text);
+    });
+  });
+
+  // 빠진 끼워 넣은 글 — 입력 칸으로(쓰던 글이 있으면 그 앞에 줄을 바꿔 얹는다 · 보내지 않는다)
+  $effect(() => {
+    const el = inputEl;
+    if (!el || (live?.returns.length ?? 0) === 0) return;
+    untrack(() => {
+      const back = takeChatTileReturns(target.chat).join("\n");
+      if (back === "") return;
+      // 포커스는 옮기지 않는다 — CLI 가 끝난 것은 사람이 다른 곳을 보는 동안일 수 있다
+      setComposerText(el, el.value.trim() === "" ? back : `${back}\n${el.value}`, { focus: false });
     });
   });
 
@@ -1359,9 +1434,12 @@
     slashOpen || !!picker || (!!rewindAsk && rewindAsk.phase !== "applying") || !!mcpAnchor || !!bgAnchor || ctxOpen || modeOpen || modelOpen || !!reviewOpen || !!goalOpen,
   );
 
-  /** 한 번에 하나만 열리지만 혹시 겹치면 위에 뜬 것부터 하나 */
+  /** 한 번에 하나만 열리지만 혹시 겹치면 위에 뜬 것부터 하나 — 찾기 띠가 먼저다(띠 안의 Esc 는 띠가 받아 끊는다) */
   function closeInnermost(): void {
-    if (slashOpen) closeSlash(true);
+    if (finder?.isOpen()) {
+      finder.close();
+      onFindClose();
+    } else if (slashOpen) closeSlash(true);
     else if (picker) closePicker(true);
     else if (rewindAsk && rewindAsk.phase !== "applying") cancelRewindCard();
     else if (mcpAnchor) closeMcp(true);
@@ -1393,7 +1471,8 @@
       now: Date.now(),
       composeEndAt,
       appLayer: appEscapeLayerOpen(ev.target),
-      open: surfaceOpen,
+      // 찾기 띠는 카드 키를 막지 않아 `surfaceOpen` 밖이다 — Esc 에서만 닫을 것으로 센다(정지보다 먼저)
+      open: surfaceOpen || !!finder?.isOpen(),
       stoppable: busy && !live?.gone,
       working,
       empty,
@@ -1502,6 +1581,8 @@
       input={live?.permInputs[e.requestId]}
       {agent}
       busy={!!deciding[e.requestId]}
+      keys={keyCard === e.requestId}
+      keyBlocked={cardKeyBlocked}
       ondecide={(d, message) => void decide(e.requestId, d, { message })}
     />
   {:else if e && e.kind === "permission" && (e.toolName === "AskUserQuestion" || e.toolName === "request_user_input")}
@@ -1512,6 +1593,8 @@
       {agent}
       busy={!!deciding[e.requestId]}
       touch={phone}
+      keys={keyCard === e.requestId}
+      keyBlocked={cardKeyBlocked}
       onanswer={(answers) => void decide(e.requestId, "answer", { answers })}
       ondecline={() => void decide(e.requestId, "deny")}
     />
@@ -1522,6 +1605,8 @@
       sessionAllow={live?.permSessions[e.requestId]}
       {agent}
       busy={!!deciding[e.requestId]}
+      keys={keyCard === e.requestId}
+      keyBlocked={cardKeyBlocked}
       ondecide={(d) => void decide(e.requestId, d)}
     />
   {:else if e && e.kind === "text" && isPlanItem(e.item)}
@@ -1787,6 +1872,7 @@
     </div>
   {/if}
 
+  <DomFindBar bind:this={finder} root={bodyEl} scroller={() => bodyEl} label={t("pane.flip.find")} onclose={onFindClose} />
   <TranscriptBody
     {convKey}
     {fetchPage}
@@ -1796,11 +1882,12 @@
     diagrams
     copyable
     paths={pathLinks}
+    {codeActions}
     {pictures}
     {activity}
     live={rows}
     liveCard={card}
-    hold={st ? historyHold(st) : null}
+    hold={turnHold}
     refresh={st?.ended ?? 0}
     onrefreshed={(ok) => ok && clearEndedChatTile(target.chat)}
     onloaded={(ok) => ok && clearEndedChatTile(target.chat)}
@@ -1811,6 +1898,7 @@
     noteCard={traceCard}
     userAction={rewindAction}
     {toolTask}
+    bind:bodyEl
   />
 
   {#if goalView && live?.goal}
@@ -1835,6 +1923,7 @@
     above={slashNote ? slashNoteRow : undefined}
     {gate}
     {busy}
+    steer={!!live && chatTileSteerOpen(live)}
     oninterrupt={stop}
     stopTitle={t("pane.flip.composer.interruptEsc")}
     terminalKeys
@@ -1842,7 +1931,6 @@
     {attachments}
     onremove={(id) => removeComposerAttachment(attachKey, id)}
     onattach={attachFiles}
-    ondropdata={onDropData}
     enterNewline={phone}
     touch={phone}
     bind:inputEl

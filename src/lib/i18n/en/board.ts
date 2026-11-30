@@ -130,6 +130,7 @@ export const board: Record<keyof typeof koBoard, string> = {
   "viewer.you": "You",
   "viewer.images": "{n} image(s)",
   "viewer.truncated": "…truncated",
+  "viewer.waiting": "Waiting to be read",
   "viewer.copy": "Copy",
   "viewer.copy.done": "Copied",
   "viewer.copy.fail": "Couldn't copy",

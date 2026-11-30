@@ -1,0 +1,28 @@
+{"id":"TS1","result":{"turn":{"id":"01a00000-0000-7000-8000-0000000000f1","rootTurnId":"01a00000-0000-7000-8000-0000000000f1","items":[],"itemsView":"notLoaded","status":"inProgress","error":null,"startedAt":null,"completedAt":null}}}
+{"method":"turn/started","params":{"threadId":"01a00000-0000-7000-8000-0000000000e0","turn":{"id":"01a00000-0000-7000-8000-0000000000f1","rootTurnId":"01a00000-0000-7000-8000-0000000000f1","items":[],"status":"inProgress","error":null}}}
+{"method":"item/started","params":{"item":{"type":"userMessage","id":"01a00000-0000-7000-8000-000000000101","clientId":"c1","content":[{"type":"text","text":"Run ping once, then read a.txt.","text_elements":[]}]},"threadId":"01a00000-0000-7000-8000-0000000000e0","turnId":"01a00000-0000-7000-8000-0000000000f1"}}
+{"method":"item/completed","params":{"item":{"type":"userMessage","id":"01a00000-0000-7000-8000-000000000101","clientId":"c1","content":[{"type":"text","text":"Run ping once, then read a.txt.","text_elements":[]}]},"threadId":"01a00000-0000-7000-8000-0000000000e0","turnId":"01a00000-0000-7000-8000-0000000000f1"}}
+{"method":"item/started","params":{"item":{"type":"commandExecution","id":"exec-00000000-0000-4000-8000-000000000c01","command":"ping -n 8 127.0.0.1","status":"inProgress","commandActions":[{"type":"unknown","command":"ping -n 8 127.0.0.1"}]},"threadId":"01a00000-0000-7000-8000-0000000000e0","turnId":"01a00000-0000-7000-8000-0000000000f1"}}
+{"fixture":"턴 중 보내기 c2 — turn/steer"}
+{"id":"ST1","result":{"turnId":"01a00000-0000-7000-8000-0000000000f1"}}
+{"method":"item/started","params":{"item":{"type":"userMessage","id":"01a00000-0000-7000-8000-000000000102","clientId":"c2","content":[{"type":"text","text":"Also start your answer with 'second received'.","text_elements":[]}]},"threadId":"01a00000-0000-7000-8000-0000000000e0","turnId":"01a00000-0000-7000-8000-0000000000f1"}}
+{"method":"item/completed","params":{"item":{"type":"userMessage","id":"01a00000-0000-7000-8000-000000000102","clientId":"c2","content":[{"type":"text","text":"Also start your answer with 'second received'.","text_elements":[]}]},"threadId":"01a00000-0000-7000-8000-0000000000e0","turnId":"01a00000-0000-7000-8000-0000000000f1"}}
+{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"exec-00000000-0000-4000-8000-000000000c01","command":"ping -n 8 127.0.0.1","status":"completed","exitCode":0,"aggregatedOutput":"Reply from 127.0.0.1"},"threadId":"01a00000-0000-7000-8000-0000000000e0","turnId":"01a00000-0000-7000-8000-0000000000f1"}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg_fake0001","text":"second received — a.txt says apples."},"threadId":"01a00000-0000-7000-8000-0000000000e0","turnId":"01a00000-0000-7000-8000-0000000000f1"}}
+{"fixture":"c3 끼움 — 답보다 턴 끝이 먼저 온다"}
+{"method":"turn/completed","params":{"threadId":"01a00000-0000-7000-8000-0000000000e0","turn":{"id":"01a00000-0000-7000-8000-0000000000f1","status":"completed","error":null}}}
+{"id":"ST2","error":{"code":-32600,"message":"no active turn to steer"}}
+{"fixture":"새 턴 c4 · 그 턴에 c5 를 끼우고 곧 끊는다"}
+{"id":"TS2","result":{"turn":{"id":"01a00000-0000-7000-8000-0000000000f2","rootTurnId":"01a00000-0000-7000-8000-0000000000f2","items":[],"itemsView":"notLoaded","status":"inProgress","error":null,"startedAt":null,"completedAt":null}}}
+{"method":"turn/started","params":{"threadId":"01a00000-0000-7000-8000-0000000000e0","turn":{"id":"01a00000-0000-7000-8000-0000000000f2","rootTurnId":"01a00000-0000-7000-8000-0000000000f2","items":[],"status":"inProgress","error":null}}}
+{"method":"item/started","params":{"item":{"type":"userMessage","id":"01a00000-0000-7000-8000-000000000104","clientId":"c4","content":[{"type":"text","text":"Run ping once.","text_elements":[]}]},"threadId":"01a00000-0000-7000-8000-0000000000e0","turnId":"01a00000-0000-7000-8000-0000000000f2"}}
+{"fixture":"c5 끼움 → 받음 → 끊기"}
+{"id":"ST3","result":{"turnId":"01a00000-0000-7000-8000-0000000000f2"}}
+{"id":"INT","result":{}}
+{"method":"turn/completed","params":{"threadId":"01a00000-0000-7000-8000-0000000000e0","turn":{"id":"01a00000-0000-7000-8000-0000000000f2","status":"interrupted","error":null}}}
+{"fixture":"CLI 가 연 압축 턴에 c6 을 끼운다"}
+{"method":"turn/started","params":{"threadId":"01a00000-0000-7000-8000-0000000000e0","turn":{"id":"01a00000-0000-7000-8000-0000000000f3","rootTurnId":"01a00000-0000-7000-8000-0000000000f3","items":[],"status":"inProgress","error":null}}}
+{"fixture":"c6 끼움"}
+{"id":"ST4","error":{"code":-32600,"data":{"message":"cannot steer a compact turn","codexErrorInfo":{"activeTurnNotSteerable":{"turnKind":"compact"}},"additionalDetails":null,"misalignment":null},"message":"cannot steer a compact turn"}}
+{"fixture":"끼울 수 없는 턴 — 쥔다"}
+{"method":"turn/completed","params":{"threadId":"01a00000-0000-7000-8000-0000000000e0","turn":{"id":"01a00000-0000-7000-8000-0000000000f3","status":"completed","error":null}}}

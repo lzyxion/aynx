@@ -1,5 +1,6 @@
 /**
- * 이 창의 세션 타일 → `ConsoleRow[]` — 세션 카드 판과 작업안이 한 함수에서 받는다(두 벌이면 한쪽만 칸을 늘리는 사고가 난다).
+ * 이 창의 세션 타일(+ 채팅 타일) → `ConsoleRow[]` — 세션 카드 판이 받는다. 작업안 대상 표는 `windowTargetLookup` 이 따로 짓는다
+ * (채팅 타일은 작업안 대상이 아니다).
  * `$state` 를 만들지 않고 읽기만 한다 — `$derived.by` 안에서 불러야 반응한다.
  */
 
@@ -20,6 +21,24 @@ export function windowRows(tr: Tr): ConsoleRow[] {
   const inputs: ConsoleRowInput[] = [];
   for (const tab of residentWindowTabs()) {
     for (const pane of listPanes(tab.root)) {
+      if (pane.kind === "chat" && pane.chat) {
+        // 셸이 없어 명령 · 종료 코드가 없고, CLI 가 멈춰도 끊김이 아니라 유휴다
+        inputs.push({
+          streamId: pane.chat.chatId,
+          tabId: tab.id,
+          paneId: pane.id,
+          attention: null,
+          code: tileCode(label, pane.id),
+          label: paneName(pane, tr),
+          status: null,
+          connected: true,
+          lastCommand: null,
+          exit: null,
+          kind: "local",
+          shared: false,
+        });
+        continue;
+      }
       if (!hasSession(pane.kind)) continue;
       const block = lastBlock(pane.id); // 저장소 키는 pane.id 다 (거울 키 streamId 와 다르다)
       inputs.push({

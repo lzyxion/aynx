@@ -5,6 +5,7 @@ import {
   chatTileChannel,
   chatTileCliSettings,
   chatTileStopTask,
+  chatTileCancelHeld,
   chatTileClose,
   chatTileCompact,
   chatTileDecide,
@@ -19,6 +20,7 @@ import {
   chatTileSetCollabMode,
   chatTileSetEffort,
   chatTileSetModel,
+  chatTileSeen,
   chatTileSetPermMode,
   chatTileUnsubscribe,
   isChatTileEvent,
@@ -77,6 +79,12 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
     ]);
   });
 
+  it("완료 확인 — 몸은 채팅 id · 세대 · 번호뿐", async () => {
+    vi.mocked(invoke).mockResolvedValue({ sent: true });
+    await chatTileSeen(CHAT, 4, 31);
+    expect(vi.mocked(invoke).mock.calls).toEqual([["chat_tile_seen", { chat: CHAT, epoch: 4, seq: 31 }]]);
+  });
+
   it("권한 모드 · 결정 넷 · open 의 permMode — 제안 · 규칙 · 목적지 칸은 없다", async () => {
     vi.mocked(invoke).mockResolvedValue(true);
     await chatTileSetPermMode(CHAT, 3, "acceptEdits");
@@ -111,6 +119,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
     await chatTileMcpStatus(CHAT, 3);
     await chatTileCliSettings(CHAT, 3);
     await chatTileStopTask(CHAT, 3, "a1");
+    await chatTileCancelHeld(CHAT, 3, "c5");
     await chatTileOpen({ chat: CHAT, cli: "codex", model: "", mode: { kind: "fresh", cwd: null }, tier: "priority" });
     expect(vi.mocked(invoke).mock.calls).toEqual([
       ["chat_tile_review", { chat: CHAT, epoch: 3, target: { type: "baseBranch", branch: "main" } }],
@@ -123,6 +132,7 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
       ["chat_tile_mcp_status", { chat: CHAT, epoch: 3 }],
       ["chat_tile_cli_settings", { chat: CHAT, epoch: 3 }],
       ["chat_tile_stop_task", { chat: CHAT, epoch: 3, taskId: "a1" }],
+      ["chat_tile_cancel_held", { chat: CHAT, epoch: 3, clientId: "c5" }],
       ["chat_tile_open", { chat: CHAT, cli: "codex", model: "", effort: null, mode: { kind: "fresh", cwd: null }, permMode: null, collabMode: null, tier: "priority" }],
     ]);
   });

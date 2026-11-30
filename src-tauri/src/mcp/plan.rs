@@ -73,15 +73,9 @@ pub(super) fn declaration_args(args: &Value) -> Result<(String, operations::Effe
     Ok((summary, effect))
 }
 
-/// 타일 토큰으로 왔고 그 타일이 거울에 있을 때만. 채팅 타일은 거울에 없어 고정 이름표.
+/// 타일 토큰으로 왔고 그 타일이 거울에 있을 때만. 채팅 타일은 거울에 없다 — [`chat_tile_requester`].
 pub(super) fn requester_label(caller: &crate::orchestration::Caller, map: &HashMap<String, SessionContext>) -> Option<String> {
-    let stream = match caller {
-        crate::orchestration::Caller::Tile { stream } => stream,
-        crate::orchestration::Caller::ChatTile { .. } => {
-            return Some(crate::i18n::tr!(ko: "채팅 모양 AI 타일", en: "AI tile (chat)"));
-        }
-        _ => return None,
-    };
+    let crate::orchestration::Caller::Tile { stream } = caller else { return None };
     let c = map.get(stream)?;
     let label = c.label.trim();
     let code = c.code.trim();
@@ -92,6 +86,16 @@ pub(super) fn requester_label(caller: &crate::orchestration::Caller, map: &HashM
         (false, false) => format!("{code} {label}"),
     };
     Some(text.chars().take(80).collect())
+}
+
+/// 채팅 타일 토큰의 요청자 이름표 — 메신저 다리와 같은 함수(서버가 아는 CLI · 폴더 · 대화 제목뿐 · 프런트 탭 이름은 모른다). 표에 없으면 고정 이름표.
+/// 대화 색인을 읽으므로 **거울 · 작업안 잠금 앞에서** 부른다.
+pub(super) fn chat_tile_requester(caller: &crate::orchestration::Caller) -> Option<String> {
+    let crate::orchestration::Caller::ChatTile { chat, .. } = caller else { return None };
+    Some(
+        crate::server::messenger_bridge::chat_label(chat)
+            .unwrap_or_else(|| crate::i18n::tr!(ko: "채팅 모양 AI 타일", en: "AI tile (chat)")),
+    )
 }
 
 /// 메신저가 창 없이도 이름을 적게 작업안에 붙여 둔다.
@@ -139,8 +143,10 @@ pub(super) fn plan_target_id_eligible(
 /// `create_execution_plan` — 초안을 **저장**한다(실행 없음). 자격 없는 대상 id 는 조용히 뺀다(존재를 흘리지 않는다).
 ///
 /// 같은 호스트 노트는 넣지 않는다 — 거울에 안정 host 키가 없어 `label` 로 지어내면 로컬 셸 등에서 오탐이 난다.
+/// `chat_requester` = 잠금 앞에서 지은 [`chat_tile_requester`].
 pub(super) fn create_execution_plan(
     caller: &crate::orchestration::Caller,
+    chat_requester: Option<String>,
     map: &HashMap<String, SessionContext>,
     delegation: &crate::delegation::Delegation,
     ops: &OperationStore,
@@ -228,7 +234,7 @@ pub(super) fn create_execution_plan(
         let decl = operations::Declaration {
             summary,
             effect,
-            requested_by: requester_label(caller, map),
+            requested_by: chat_requester.or_else(|| requester_label(caller, map)),
             target_labels: target_labels(&targets, map),
         };
         operations::create_plan(

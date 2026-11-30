@@ -283,6 +283,16 @@ impl Env for RealEnv {
     }
 }
 
+/// 채팅 타일의 서버 쪽 이름표 — 다리가 짓는 그 꼴(대체 이름표 CLI · 폴더 + 대화 제목, `named_of`)을 같은 함수로. 작업안 요청자 이름표가 쓴다
+/// (`mcp::plan`). 표에 없으면 `None`. 블로킹(대화 색인을 읽는다) — 잠금 밖에서.
+pub(crate) fn chat_label(id: &str) -> Option<String> {
+    if !matches!(logic::target(id), Target::Chat(_)) {
+        return None;
+    }
+    RealEnv.chat(id)?;
+    Some(logic::named(&RealEnv.fallback_label(id), RealEnv.title(id).as_deref()))
+}
+
 impl RealEnv {
     /// 블로킹 — 다리 잠금 밖에서.
     fn chat(&self, id: &str) -> Option<ChatView> {

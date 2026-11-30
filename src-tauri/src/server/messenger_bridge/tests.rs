@@ -1897,3 +1897,33 @@ fn live_chat_tile_bridge_with_fake_telegram() {
     crate::server::chat_tile::set_enabled_for_test(None);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 작업안 요청자 이름표(`chat_label`)는 다리의 이름표 그대로 — 대체 이름표(CLI · 폴더) + 대화 제목(`named`) · 표에 없거나 채팅 타일 열쇠가
+/// 아니면 `None`. 서버가 아는 값만 쓴다(프런트가 알린 이름표 `labels` 는 보지 않는다).
+#[cfg(windows)]
+#[test]
+fn chat_label_is_the_bridge_label() {
+    let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let _s = crate::server::tests::live::SESSION_STATE.blocking_lock();
+    let pid = std::process::id();
+    let root = std::env::temp_dir().join(format!("aynx-bridge-label-{pid}-{}", now_ms()));
+    let tile = root.join("proj-a");
+    std::fs::create_dir_all(&tile).unwrap();
+    crate::server::chat_tile::tile_fake_for_test(&root, "claude", Vec::new());
+    crate::server::chat_tile::close_all();
+    let chat = format!("ct-0000b1d6-2222-4222-8333-{pid:012x}");
+    assert_eq!(chat_label(&chat), None, "표에 없다");
+    let cwd = tile.to_string_lossy().replace('\\', "/");
+    crate::server::chat_tile::handle("chat_tile_open", json!({ "chat": chat, "cli": "claude", "model": "", "mode": { "kind": "fresh", "cwd": cwd }, "window": "main" }), 0).unwrap();
+    state().labels.insert(chat.clone(), "프런트 이름".into());
+    let label = chat_label(&chat).unwrap();
+    assert_eq!(label, logic::named(&RealEnv.fallback_label(&chat), RealEnv.title(&chat).as_deref()));
+    assert!(label.ends_with(" · proj-a"), "CLI · 폴더(대화가 서기 전이라 제목 없음): {label}");
+    assert!(!label.contains("프런트 이름"));
+    state().labels.remove(&chat);
+    assert_eq!(chat_label("web-1"), None, "터미널 스트림");
+    crate::server::chat_tile::close_all();
+    crate::server::chat_tile::set_fake_for_test(None);
+    crate::server::chat_tile::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}

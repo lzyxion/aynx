@@ -125,6 +125,10 @@ export const commands = {
   "cheatsheet.files.title": "파일 타일",
   "cheatsheet.files.views": "보기 — 아이콘 · 간단히 · 자세히",
 
+  "cheatsheet.chatTile.title": "채팅 타일",
+  "cheatsheet.chatTile.card": "카드 답 — 허용 · 거절 · 선택지",
+  "cheatsheet.chatTile.next": "질문 카드 — 다음 · 답하기",
+
 
   // 마우스 몸짓 칩 — 자리 낱말은 클릭 낱말과 공백으로 띄운다(클릭 낱말은 마우스 아이콘 칩이 된다).
   "cheatsheet.g.rightClick": "우클릭",

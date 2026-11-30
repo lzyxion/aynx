@@ -6,7 +6,7 @@ import type { ChatTileSpec, PaneSpec } from "$lib/session/spec";
 // 실제 상태 모듈 · API 를 부른다 — 반응성 렌더링 대신 구독 수명 · 다시 세우기 · 명세 쓰기를 본다.
 const state = vi.hoisted(() => {
   vi.stubGlobal("$state", <T>(value: T) => value);
-  return { remote: false, handoff: new Set<string>(), panes: new Map<string, PaneSpec>() };
+  return { remote: false, handoff: new Set<string>(), panes: new Map<string, PaneSpec>(), last: {} as unknown };
 });
 vi.mock("$lib/ipc", async (orig) => {
   const real = await orig<typeof import("$lib/ipc")>();
@@ -17,16 +17,19 @@ vi.mock("$lib/app/tabs.svelte.js", () => ({
   findPaneAnywhere: (id: string) => state.panes.get(id) ?? null,
   tabOfPane: (id: string) => (state.panes.has(id) ? { id: "tab-1" } : null),
 }));
-vi.mock("$lib/app/agent-sessions.svelte.js", () => ({ noteChatTileConversation: vi.fn(), unlinkAgentSession: vi.fn() }));
+vi.mock("$lib/app/agent-sessions.svelte.js", () => ({ noteChatTileConversation: vi.fn(), scheduleConversationRefresh: vi.fn(), unlinkAgentSession: vi.fn() }));
+vi.mock("$lib/app/worktrees.svelte.js", () => ({ refreshWorktreeChangesAfterTurn: vi.fn() }));
 vi.mock("$lib/app/chat-tile-notify", () => ({ noteChatTileEvent: vi.fn() }));
 vi.mock("$lib/app/agent-banners.svelte.js", () => ({ dropAgentBanner: vi.fn() }));
 
-import { noteChatTileConversation, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
+import { noteChatTileConversation, scheduleConversationRefresh, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
+import { refreshWorktreeChangesAfterTurn } from "$lib/app/worktrees.svelte.js";
 import { chatTileBusy } from "$lib/app/chat-tile-busy";
 import { noteChatTileEvent } from "$lib/app/chat-tile-notify";
 import { dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { codexControlsView } from "$lib/chat-tile/chat-tile-mode";
+import { refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import {
   askCliSettings,
   askMcpStatus,
@@ -42,6 +45,7 @@ import {
   confirmRewind,
   chatTileIdleAt,
   chatTileLiveOf,
+  chatTileTurnEnd,
   chatTileWorking,
   compactChatTile,
   decideChatTile,
@@ -57,6 +61,11 @@ import {
   swapChatTileConversation,
   switchChatTileCli,
   takeChatTileDraft,
+  cancelChatTileHeld,
+  chatTileSendable,
+  chatTileSteerOpen,
+  lastSentClientId,
+  takeChatTileReturns,
   type ChatTileTarget,
 } from "./chat-tile-live.svelte.js";
 
@@ -73,14 +82,16 @@ let seq = 0;
 let gone = false;
 let snapExtra: Partial<ChatTileSnapshot> = {};
 /** 다음 `chat_tile_cli_settings` · `chat_tile_set_model` 의 거절 글 — null = 성공 */
-let refuse: { settings: string | null; model: string | null; stop?: string | null } = { settings: null, model: null };
+let refuse: { settings: string | null; model: string | null; stop?: string | null; send?: string | null; cancel?: string | null } = { settings: null, model: null };
+/** 판 46 서버의 보내기 답 `delivery` — undefined = 옛 서버(칸 없음) */
+let delivery: string | undefined;
 
 function snap(chat: string): ChatTileSnapshot {
   return { chat, cli: "claude", model: "", effort: null, cwd: "C:/src/proj", epoch: 1, seq, status: "ready", conversationId: null, mcpServers: [], liveTurn: [], pending: [], ...snapExtra };
 }
 
 function server() {
-  subs = []; seq = 0; gone = false; snapExtra = {}; refuse = { settings: null, model: null };
+  subs = []; seq = 0; gone = false; snapExtra = {}; refuse = { settings: null, model: null }; delivery = undefined;
   vi.mocked(invoke).mockImplementation(async (cmd, raw) => {
     const a = raw as { chat: string; channel: Channel<unknown>; subGen: number };
     switch (cmd) {
@@ -93,7 +104,14 @@ function server() {
       case "chat_tile_open":
         gone = false;
         return snap(a.chat);
+      case "chat_tile_last":
+        return state.last;
       case "chat_tile_send":
+        if (refuse.send) throw new Error(refuse.send);
+        return delivery === undefined ? { epoch: 1 } : { epoch: 1, delivery };
+      case "chat_tile_cancel_held":
+        if (refuse.cancel) throw new Error(refuse.cancel);
+        return true;
       case "chat_tile_rewind":
       case "chat_tile_review":
       case "chat_tile_goal_start":
@@ -124,6 +142,12 @@ function server() {
   });
 }
 
+/** 서버의 마지막 고르기 표를 바꾸고 이 창의 사본을 맞춘다 */
+async function setLast(table: unknown): Promise<void> {
+  state.last = table;
+  await refreshChatTileLast();
+}
+
 const calls = (cmd: string) => vi.mocked(invoke).mock.calls.filter(([c]) => c === cmd).map(([, a]) => a as Record<string, unknown>);
 
 function emit(sub: Sub, chat: string, ev: ChatTileEvent["ev"], s = ++seq) {
@@ -145,6 +169,8 @@ afterEach(() => {
   vi.mocked(invoke).mockReset();
   vi.mocked(noteChatTileConversation).mockClear();
   vi.mocked(unlinkAgentSession).mockClear();
+  vi.mocked(scheduleConversationRefresh).mockClear();
+  vi.mocked(refreshWorktreeChangesAfterTurn).mockClear();
   vi.mocked(noteChatTileEvent).mockClear();
   vi.mocked(dropAgentBanner).mockClear();
 });
@@ -257,6 +283,26 @@ describe("사건 — seq 빈틈 · 옛 통로", () => {
   });
 });
 
+describe("완료 확인 공유의 재료 — 사건으로 받은 턴 끝만", () => {
+  it("턴 끝 = 잎 · 세대 · 번호 · 다음 turnStarted · 떠나기가 걷는다 · 스냅숏만으로는 서지 않는다", async () => {
+    server();
+    seq = 7;
+    const tg = target();
+    const release = observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(chatTileTurnEnd(tg.chat)).toBeNull();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: "t1", outcome: "ok", message: null });
+    expect(chatTileTurnEnd(tg.chat)).toEqual({ paneId: tg.paneId, epoch: 1, seq: 9 });
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t2" });
+    expect(chatTileTurnEnd(tg.chat)).toBeNull();
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: "t2", outcome: "interrupted", message: null });
+    expect(chatTileTurnEnd(tg.chat)?.seq).toBe(11);
+    release();
+    expect(chatTileTurnEnd(tg.chat)).toBeNull();
+  });
+});
+
 describe("대화 id — 턴이 선 뒤에만 · 메인 PC 창만", () => {
   it("ready 의 id 는 적지 않고 turnStarted 뒤에 적는다", async () => {
     server();
@@ -301,6 +347,23 @@ describe("대화 id — 턴이 선 뒤에만 · 메인 PC 창만", () => {
     const now = state.panes.get(tg.paneId)?.chat;
     expect(now).not.toBe(spec);
     expect(now).toEqual({ ...spec, model: "opus", effort: "high" });
+  });
+
+  it("모델 · 강도 고르기가 성공하면 사본을 다시 읽는다(적는 것은 서버) · 실패 · 속도 등급만은 읽지 않는다", async () => {
+    server();
+    const tg = target();
+    state.panes.set(tg.paneId, { id: tg.paneId, kind: "chat", chat: { chatId: tg.chat, cli: "claude", model: "", effort: "", cwd: tg.cwd } });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(await retuneChatTile(tg, { model: "opus" })).toBe(true);
+    expect(calls("chat_tile_last")).toHaveLength(1);
+    expect(await retuneChatTile(tg, { effort: "high" })).toBe(true);
+    expect(calls("chat_tile_last")).toHaveLength(2);
+    refuse.model = "[bad-model] no";
+    expect(await retuneChatTile(tg, { model: "fable" })).toBe(false);
+    refuse.model = null;
+    expect(await retuneChatTile(tg, { tier: "" })).toBe(true);
+    expect(calls("chat_tile_last")).toHaveLength(2);
   });
 });
 
@@ -464,6 +527,20 @@ describe("탭 점 · 알림 재료", () => {
     expect(vi.mocked(noteChatTileEvent).mock.lastCall?.[3]).toMatchObject({ bgAgents: 0, bgDone: "stop" });
   });
 
+  it("턴 끝 — 지난 대화 · 사용 한도 · 워크트리 변경 수를 터미널 AI 타일처럼 다시 읽는다(턴 중에는 아니다)", async () => {
+    server();
+    const tg = target();
+    const pane = { id: tg.paneId, kind: "chat", chat: { chatId: tg.chat, cli: "claude", model: "", effort: "", cwd: "C:/src/proj" } } as PaneSpec;
+    state.panes.set(tg.paneId, pane);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    expect(scheduleConversationRefresh).not.toHaveBeenCalled();
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: "t1", outcome: "ok", message: null });
+    expect(scheduleConversationRefresh).toHaveBeenCalledTimes(1);
+    expect(refreshWorktreeChangesAfterTurn).toHaveBeenCalledWith(pane);
+  });
+
   it("실행 점 · 걷기에서 dropChatTileStatus · 배너 걷기", async () => {
     server();
     const tg = target();
@@ -606,6 +683,33 @@ describe("권한 모드 · 늘 허용 · 질문 답", () => {
     expect(await setChatTilePermMode(tg, "plan")).toBe(false);
     expect(chatTileLiveOf(tg.chat)).toMatchObject({ permMode: "acceptEdits", modeBusy: false, error: "[bad-mode] this permission mode cannot be chosen here" });
     expect(specOf(tg)?.permMode).toBe("acceptEdits");
+  });
+
+  it("setChatTilePermMode — 성공하면 사본을 다시 읽는다(원격 창도 — 적는 것은 서버) · 실패는 읽지 않는다", async () => {
+    server();
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    let fail = false;
+    vi.mocked(invoke).mockImplementation(async (cmd, a) => {
+      if (cmd === "chat_tile_set_perm_mode" && fail) throw new Error("[bad-mode] this permission mode cannot be chosen here");
+      return base(cmd, a);
+    });
+    const tg = target();
+    mainSpec(tg);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(await setChatTilePermMode(tg, "auto")).toBe(true);
+    expect(calls("chat_tile_last")).toHaveLength(1);
+    fail = true;
+    expect(await setChatTilePermMode(tg, "acceptEdits")).toBe(false);
+    expect(calls("chat_tile_last")).toHaveLength(1);
+    fail = false;
+    state.remote = true;
+    try {
+      expect(await setChatTilePermMode(tg, "acceptEdits")).toBe(true);
+    } finally {
+      state.remote = false;
+    }
+    expect(calls("chat_tile_last")).toHaveLength(2);
   });
 
   it("permSessions — 권한 사건 · 스냅숏 대기에서 쌓고 답하면 지운다", async () => {
@@ -1134,14 +1238,14 @@ describe("`/` 메뉴 재료 · 맥락 사용량 · 압축", () => {
     expect(calls("chat_tile_send")[1]).toMatchObject({ text: "/docs 표", skills: [] });
   });
 
-  it("newChatInPlace — 같은 잎(pane id) · 명세의 chat 만 새 chatId · 같은 cli/model/effort/cwd · permMode · conv 없음 · 입력 칸 포커스 · 일하는 중이면 false", async () => {
+  it("newChatInPlace — 같은 잎(pane id) · 명세의 chat 만 새 chatId · 같은 cli/model/effort/cwd · 그 타일의 권한 · 협업 모드(전체 접근 · 계획도) · conv 없음 · 입력 칸 포커스 · 일하는 중이면 false", async () => {
     server();
-    const tg = target({ cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "readOnly", collabMode: "plan" });
+    const tg = target({ cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "fullAccess", collabMode: "plan" });
     snapExtra = { cli: "codex" };
     const pane: PaneSpec = {
       id: tg.paneId,
       kind: "chat",
-      chat: { chatId: tg.chat, cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "readOnly", collabMode: "plan" },
+      chat: { chatId: tg.chat, cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "fullAccess", collabMode: "plan" },
     };
     state.panes.set(tg.paneId, pane);
     const before = pane.chat;
@@ -1162,7 +1266,15 @@ describe("`/` 메뉴 재료 · 맥락 사용량 · 압축", () => {
     expect(newChatInPlace(tg)).toBe(true);
     expect(state.panes.get(tg.paneId)).toBe(pane);
     expect(pane.id).toBe(tg.paneId);
-    expect(pane.chat).toEqual({ chatId: expect.stringMatching(/^ct-/), cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new" });
+    expect(pane.chat).toEqual({
+      chatId: expect.stringMatching(/^ct-/),
+      cli: "codex",
+      model: "gpt-5",
+      effort: "high",
+      cwd: "C:/src/new",
+      permMode: "fullAccess",
+      collabMode: "plan",
+    });
     const fresh = pane.chat!.chatId;
     expect(fresh).not.toBe(tg.chat);
     // 새 몸은 빈 글로 입력 칸에 포커스만
@@ -1177,8 +1289,23 @@ describe("`/` 메뉴 재료 · 맥락 사용량 · 압축", () => {
     expect(newChatInPlace(target())).toBe(false);
   });
 
-  it("switchChatTileCli — 같은 잎 · 다른 CLI 의 새 chatId · 폴더만 물려줌 · 쓰던 글 한 번 · 같은 CLI · 원격 · 일하는 중이면 false", async () => {
+  it("newChatInPlace — 모드 · 모델이 없는 타일은 마지막 값으로 채우지 않는다", async () => {
     server();
+    await setLast({ claude: { model: "opus", effort: "high", permMode: "auto" } });
+    const tg = target();
+    const pane: PaneSpec = { id: tg.paneId, kind: "chat", chat: { chatId: tg.chat, cli: "claude", model: "", effort: "", cwd: tg.cwd } };
+    state.panes.set(tg.paneId, pane);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(newChatInPlace(tg)).toBe(true);
+    expect(pane.chat?.chatId).not.toBe(tg.chat);
+    expect(pane.chat).not.toHaveProperty("permMode");
+    expect(pane.chat).toMatchObject({ model: "", effort: "" });
+  });
+
+  it("switchChatTileCli — 같은 잎 · 다른 CLI 의 새 chatId · 폴더 + 새 CLI 의 마지막 모델 · 강도 · 모드 · 쓰던 글 한 번 · 같은 CLI · 원격 · 일하는 중이면 false", async () => {
+    server();
+    await setLast({ claude: { model: "opus", effort: "high", permMode: "auto" }, codex: { model: "gpt-x", effort: "low", permMode: "readOnly" } });
     const tg = target({ cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "plan", tier: "fast" });
     snapExtra = { cli: "codex" };
     const pane: PaneSpec = { id: tg.paneId, kind: "chat", chat: { chatId: tg.chat, cli: "codex", model: "gpt-5", effort: "high", cwd: "C:/src/new", conv: CONV, permMode: "plan", tier: "fast" } };
@@ -1199,7 +1326,7 @@ describe("`/` 메뉴 재료 · 맥락 사용량 · 압축", () => {
     expect(pane.chat).toBe(before);
     expect(switchChatTileCli(tg, "claude", "쓰던 글")).toBe(true);
     expect(state.panes.get(tg.paneId)).toBe(pane);
-    expect(pane.chat).toEqual({ chatId: expect.stringMatching(/^ct-/), cli: "claude", model: "", effort: "", cwd: "C:/src/new" });
+    expect(pane.chat).toEqual({ chatId: expect.stringMatching(/^ct-/), cli: "claude", model: "opus", effort: "high", cwd: "C:/src/new", permMode: "auto" });
     const fresh = pane.chat!.chatId;
     expect(fresh).not.toBe(tg.chat);
     expect(takeChatTileDraft(tg.chat)).toBeNull();
@@ -1247,6 +1374,50 @@ describe("`/` 메뉴 재료 · 맥락 사용량 · 압축", () => {
     expect([calls("chat_tile_open").length, calls("chat_tile_close").length]).toEqual([0, 0]);
     expect(swapChatTileConversation(target().paneId, next)).toBe(false);
     stop();
+  });
+
+  it("swapChatTileConversation — 같은 CLI 면 그 타일의 모드를 잇고 · 없으면 받은 명세의 모드(마지막 모드)도 지운다", async () => {
+    server();
+    const tg = target({ permMode: "acceptEdits" });
+    const pane: PaneSpec = { id: tg.paneId, kind: "chat", chat: { chatId: tg.chat, cli: "claude", model: "", effort: "", cwd: tg.cwd, permMode: "acceptEdits" } };
+    state.panes.set(tg.paneId, pane);
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    const next = { chatId: "ct-00000000-0000-4000-8000-0000000000fe", cli: "claude" as const, model: "", effort: "", cwd: "C:/src/other", conv: CONV, permMode: "auto" };
+    expect(swapChatTileConversation(tg.paneId, next)).toBe(true);
+    expect(pane.chat).toEqual({ ...next, permMode: "acceptEdits" });
+
+    const bare = target();
+    const pane2: PaneSpec = { id: bare.paneId, kind: "chat", chat: { chatId: bare.chat, cli: "claude", model: "", effort: "", cwd: bare.cwd } };
+    state.panes.set(bare.paneId, pane2);
+    observe(bare);
+    await vi.waitFor(() => expect(chatTileLiveOf(bare.chat)?.subGen).toBe(2));
+    const next2 = { ...next, chatId: "ct-00000000-0000-4000-8000-0000000000fd" };
+    expect(swapChatTileConversation(bare.paneId, next2)).toBe(true);
+    expect(pane2.chat).not.toHaveProperty("permMode");
+    expect(pane2.chat?.chatId).toBe(next2.chatId);
+
+    // 다른 CLI 의 대화 — 그 CLI 의 마지막 모드(받은 명세의 값)
+    const cx = target({ cli: "codex", permMode: "fullAccess", collabMode: "plan" });
+    snapExtra = { cli: "codex" };
+    const own = { permMode: "fullAccess", collabMode: "plan" };
+    const pane3: PaneSpec = { id: cx.paneId, kind: "chat", chat: { chatId: cx.chat, cli: "codex", model: "", effort: "", cwd: cx.cwd, ...own } };
+    state.panes.set(cx.paneId, pane3);
+    observe(cx);
+    await vi.waitFor(() => expect(chatTileLiveOf(cx.chat)?.subGen).toBe(3));
+    const next3 = { ...next, chatId: "ct-00000000-0000-4000-8000-0000000000fc" };
+    expect(swapChatTileConversation(cx.paneId, next3)).toBe(true);
+    expect(pane3.chat).toEqual(next3);
+
+    // 같은 Codex — 그 타일의 권한(전체 접근도) · 협업 모드를 잇는다(받은 명세의 마지막 모드는 버린다)
+    const cy = target({ cli: "codex", ...own });
+    const pane4: PaneSpec = { id: cy.paneId, kind: "chat", chat: { chatId: cy.chat, cli: "codex", model: "", effort: "", cwd: cy.cwd, ...own } };
+    state.panes.set(cy.paneId, pane4);
+    observe(cy);
+    await vi.waitFor(() => expect(chatTileLiveOf(cy.chat)?.subGen).toBe(4));
+    const next4 = { ...next, cli: "codex" as const, chatId: "ct-00000000-0000-4000-8000-0000000000fb", permMode: "readOnly" };
+    expect(swapChatTileConversation(cy.paneId, next4)).toBe(true);
+    expect(pane4.chat).toEqual({ ...next4, ...own });
   });
 });
 
@@ -2085,5 +2256,233 @@ describe("작업 — 하위 에이전트 · 백그라운드 목록 · 자동 턴
     expect(await stopChatTileTask(tg.chat, "s1")).toBe(false);
     expect(chatTileLiveOf(tg.chat)!.stopping).toEqual({});
     expect(chatTileLiveOf(tg.chat)!.stopError).toContain("[no-such-task]");
+  });
+});
+
+describe("턴 중 끼워 넣기 — 판 46 서버(스냅숏 steer)", () => {
+  async function steering(over: Partial<ChatTileSnapshot> = {}) {
+    server();
+    snapExtra = { steer: true, queued: [], ...over };
+    const tg = target();
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    return tg;
+  }
+  const L = (tg: ChatTileTarget) => chatTileLiveOf(tg.chat)!;
+  const kinds = (tg: ChatTileTarget) => L(tg).state.entries.map((e) => (e.kind === "user" ? `user:${e.text}` : e.kind === "tool" ? `tool:${e.item}` : e.kind));
+
+  it("옛 서버(steer 없음) — 턴 중 · 카드 대기 중 보내지 않는다 · 대기 글 없음", async () => {
+    server();
+    snapExtra = { queued: [{ clientId: "x", text: "옛", files: [], state: "held" }] };
+    const tg = target();
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect([L(tg).steer, L(tg).queued]).toEqual([false, []]);
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    expect([chatTileSteerOpen(L(tg)), chatTileSendable(L(tg), "이것도")]).toEqual([false, false]);
+    expect(sendChatTile(tg, "이것도")).toBe(false);
+    expect(calls("chat_tile_send")).toEqual([]);
+  });
+
+  it("턴 중 보내기 — 꼬리에 넣지 않고 대기(sending → passed) · 바쁨 표를 세우지 않는다 · 이어서 또 보낸다", async () => {
+    const tg = await steering();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    emit(subs[0], tg.chat, { t: "toolStarted", item: "b1", name: "Bash", summary: "ping" });
+    delivery = "passed";
+    expect(sendChatTile(tg, "b.txt 말고 m1.txt")).toBe(true);
+    const cid = lastSentClientId(tg.chat)!;
+    expect(L(tg).queued).toEqual([{ clientId: cid, text: "b.txt 말고 m1.txt", files: [], state: "sending" }]);
+    expect([L(tg).sending, kinds(tg)]).toEqual([false, ["tool:b1"]]);
+    expect(sendChatTile(tg, "그리고 이것도")).toBe(true);
+    await vi.waitFor(() => expect(L(tg).queued.map((q) => q.state)).toEqual(["passed", "passed"]));
+    expect(calls("chat_tile_send").map((a) => a.text)).toEqual(["b.txt 말고 m1.txt", "그리고 이것도"]);
+  });
+
+  it("읽힘(userAccepted) — 대기에서 빠지고 읽힌 자리(도구 줄 사이)에 보통 말풍선 · 순서", async () => {
+    const tg = await steering();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    emit(subs[0], tg.chat, { t: "toolStarted", item: "b1", name: "Bash", summary: "ping" });
+    delivery = "passed";
+    sendChatTile(tg, "하나");
+    const c1 = lastSentClientId(tg.chat)!;
+    sendChatTile(tg, "둘");
+    const c2 = lastSentClientId(tg.chat)!;
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: c1, text: "하나", files: [], state: "passed" });
+    emit(subs[0], tg.chat, { t: "toolFinished", item: "b1", ok: true, output: "ok" });
+    emit(subs[0], tg.chat, { t: "userAccepted", clientId: c1, text: "하나", files: [] });
+    emit(subs[0], tg.chat, { t: "toolStarted", item: "r1", name: "Read", summary: "a.txt" });
+    expect(kinds(tg)).toEqual(["tool:b1", "user:하나", "tool:r1"]);
+    expect(L(tg).state.entries[1]).toMatchObject({ kind: "user", accepted: true, clientId: c1 });
+    expect(L(tg).queued.map((q) => q.clientId)).toEqual([c2]);
+    emit(subs[0], tg.chat, { t: "userAccepted", clientId: c2, text: "둘", files: [] });
+    expect(kinds(tg)).toEqual(["tool:b1", "user:하나", "tool:r1", "user:둘"]);
+    expect(L(tg).queued).toEqual([]);
+  });
+
+  it("다른 창이 보낸 글 — 사건으로 대기 · 같은 clientId 는 상태만 바뀐다(passed → held → passed)", async () => {
+    const tg = await steering();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "r1", text: "폰에서", files: ["a.png"], state: "passed" });
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "r1", text: "폰에서", files: ["a.png"], state: "held" });
+    expect(L(tg).queued).toEqual([{ clientId: "r1", text: "폰에서", files: ["a.png"], state: "held", canceling: undefined, noCancel: false }]);
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "r1", text: "폰에서", files: ["a.png"], state: "passed" });
+    expect(L(tg).queued.map((q) => [q.clientId, q.state])).toEqual([["r1", "passed"]]);
+  });
+
+  it("빠짐 — canceled 는 걷기만 · exited · failed 는 입력 칸으로(받은 순서) · 한 번만 받아 간다", async () => {
+    const tg = await steering();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    for (const [id, st] of [["a", "held"], ["b", "passed"], ["c", "held"]] as const) emit(subs[0], tg.chat, { t: "userQueued", clientId: id, text: `글 ${id}`, files: [], state: st });
+    emit(subs[0], tg.chat, { t: "userDropped", clientId: "a", reason: "canceled", text: "글 a", files: [] });
+    expect([L(tg).queued.map((q) => q.clientId), L(tg).returns]).toEqual([["b", "c"], []]);
+    emit(subs[0], tg.chat, { t: "exited", code: 0, reason: "exit" });
+    emit(subs[0], tg.chat, { t: "userDropped", clientId: "b", reason: "exited", text: "글 b", files: [] });
+    emit(subs[0], tg.chat, { t: "userDropped", clientId: "c", reason: "failed", text: "글 c", files: [] });
+    expect(L(tg).queued).toEqual([]);
+    expect(takeChatTileReturns(tg.chat)).toEqual(["글 b", "글 c"]);
+    expect(takeChatTileReturns(tg.chat)).toEqual([]);
+  });
+
+  it("스냅숏 queued — 리로드 · 늦게 붙은 창도 같은 그림 · 답 못 받은 이 창의 글은 남긴다 · 읽힌 글은 남기지 않는다", async () => {
+    const tg = await steering({ status: "running", queued: [{ clientId: "s1", text: "압축 뒤", files: [], state: "held" }] });
+    expect(L(tg).queued).toEqual([{ clientId: "s1", text: "압축 뒤", files: [], state: "held" }]);
+    let release!: () => void;
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (cmd, a) => {
+      if (cmd === "chat_tile_send") await new Promise<void>((r) => (release = r));
+      return base(cmd, a);
+    });
+    expect(sendChatTile(tg, "답 전")).toBe(true);
+    const mine = lastSentClientId(tg.chat)!;
+    // 빈틈 → 다시 붙기(스냅숏에는 아직 없다)
+    seq += 1;
+    emit(subs[0], tg.chat, { t: "textDelta", item: "a", text: "x" });
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(2));
+    expect(L(tg).queued.map((q) => [q.clientId, q.state])).toEqual([["s1", "held"], [mine, "sending"]]);
+    release();
+    await vi.waitFor(() => expect(calls("chat_tile_send")).toHaveLength(1));
+  });
+
+  it("다시 붙을 때 꼬리가 다시 알리는 읽힌 글은 읽힌 자리에 선다(턴 머리로 뒤집히지 않는다)", async () => {
+    const tg = await steering();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    emit(subs[0], tg.chat, { t: "userAccepted", clientId: "c1", text: "처음", files: [] });
+    emit(subs[0], tg.chat, { t: "toolStarted", item: "b1", name: "Bash", summary: "" });
+    emit(subs[0], tg.chat, { t: "userAccepted", clientId: "c3", text: "끼움", files: [] });
+    snapExtra = {
+      steer: true,
+      status: "running",
+      liveTurn: [
+        { t: "turnStarted", turn: "t1" },
+        { t: "userAccepted", clientId: "c1", text: "처음", files: [] },
+        { t: "toolStarted", item: "b1", name: "Bash", summary: "" },
+        { t: "userAccepted", clientId: "c3", text: "끼움", files: [] },
+      ],
+    };
+    seq += 1;
+    emit(subs[0], tg.chat, { t: "textDelta", item: "a", text: "x" });
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(2));
+    expect(kinds(tg)).toEqual(["user:처음", "tool:b1", "user:끼움"]);
+  });
+
+  it("답의 길 held · turn — held 는 대기 그대로 · turn(그 사이 턴이 끝남)은 보통의 보낸 말로 꼬리에", async () => {
+    const tg = await steering();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    delivery = "held";
+    sendChatTile(tg, "쥔 글");
+    await vi.waitFor(() => expect(L(tg).queued.map((q) => q.state)).toEqual(["held"]));
+    delivery = "turn";
+    sendChatTile(tg, "새 턴으로");
+    const cid = lastSentClientId(tg.chat)!;
+    await vi.waitFor(() => expect(L(tg).queued).toHaveLength(1));
+    expect(L(tg).state.entries.at(-1)).toMatchObject({ kind: "user", text: "새 턴으로", clientId: cid, accepted: false });
+  });
+
+  it("쉬는 중 보낸 글을 서버가 쥐면(쥔 글이 남은 틈) 꼬리에서 대기로 옮긴다", async () => {
+    const tg = await steering();
+    delivery = "held";
+    expect(sendChatTile(tg, "틈에 보냄")).toBe(true);
+    await vi.waitFor(() => expect(L(tg).sending).toBe(false));
+    expect([kinds(tg), L(tg).queued.map((q) => [q.text, q.state])]).toEqual([[], [["틈에 보냄", "held"]]]);
+  });
+
+  it("거절 — 대기 말풍선을 걷고 글을 입력 칸으로 · error", async () => {
+    const tg = await steering();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    refuse.send = "[bad-text] a message with this clientId is already waiting";
+    sendChatTile(tg, "돌려줘");
+    await vi.waitFor(() => expect(L(tg).error).toContain("[bad-text]"));
+    expect([L(tg).queued, takeChatTileReturns(tg.chat)]).toEqual([[], ["돌려줘"]]);
+  });
+
+  it("보낼 수 있나 — 턴 · 카드 대기 · 압축/검토 턴은 참 · 짧은 바쁨 · 되감기 실행 · `/` 글은 거짓", async () => {
+    const tg = await steering();
+    const l = () => L(tg);
+    expect(chatTileSendable(l(), "/compact")).toBe(true); // 쉬는 중 — 지금 그대로
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    expect([chatTileSendable(l(), "글"), chatTileSendable(l(), "/compact"), chatTileSendable(l(), "  /goal x")]).toEqual([true, false, false]);
+    emit(subs[0], tg.chat, { t: "permission", requestId: "p1", kind: "tool", title: "Edit", detail: "", toolName: "Edit" });
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: "t1", outcome: "ok", message: null });
+    expect(chatTileSendable(l(), "카드 대기 중")).toBe(true);
+    emit(subs[0], tg.chat, { t: "permissionResolved", requestId: "p1", decision: "allow", by: "human" });
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t2" });
+    l().sending = true;
+    expect(chatTileSendable(l(), "앞 보내기 답 전")).toBe(false);
+    l().sending = false;
+    l().compactBusy = true;
+    expect(chatTileSendable(l(), "압축 op 뒤 턴 전")).toBe(false);
+    l().compactBusy = false;
+    l().rewindAsk = { anchor: "a", scope: "conversation", quote: "", text: "", localTurns: null, localFiles: null, phase: "applying", preview: null, error: null, filesDone: false, compacted: false };
+    expect(chatTileSendable(l(), "되감는 중")).toBe(false);
+    l().rewindAsk = null;
+    emit(subs[0], tg.chat, { t: "compaction", phase: "started", trigger: "manual", preTokens: null, postTokens: null });
+    expect(chatTileSendable(l(), "압축 중")).toBe(true);
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "h", text: "쥔", files: [], state: "held" });
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: "t2", outcome: "ok", message: null });
+    expect([chatTileSendable(l(), "/compact"), chatTileSendable(l(), "글")]).toEqual([false, true]);
+  });
+
+  it("보낸 뒤 턴이 서기 전(시작하는 중)은 막는다 — 카드가 뜨면 끼운다", async () => {
+    const tg = await steering();
+    expect(sendChatTile(tg, "첫 말")).toBe(true);
+    await vi.waitFor(() => expect(L(tg).sending).toBe(false));
+    expect([awaitingTurn(L(tg).state), chatTileSteerOpen(L(tg)), sendChatTile(tg, "둘째")]).toEqual([true, false, false]);
+    emit(subs[0], tg.chat, { t: "permission", requestId: "p1", kind: "tool", title: "Edit", detail: "", toolName: "Edit" });
+    expect(chatTileSteerOpen(L(tg))).toBe(true);
+  });
+
+  it("[취소] — 쥔 글만 · 누른 한 번 · already-passed 는 단추만 걷고 오류 없음 · 다시 쥐면 단추가 돌아온다", async () => {
+    const tg = await steering();
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "p", text: "넘긴", files: [], state: "passed" });
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "h", text: "쥔", files: [], state: "held" });
+    expect(await cancelChatTileHeld(tg.chat, "p")).toBe(false);
+    expect(await cancelChatTileHeld(tg.chat, "h")).toBe(true);
+    expect(calls("chat_tile_cancel_held")).toEqual([{ chat: tg.chat, epoch: 1, clientId: "h" }]);
+    expect(L(tg).queued.find((q) => q.clientId === "h")?.canceling).toBe(true);
+    expect(await cancelChatTileHeld(tg.chat, "h")).toBe(false);
+    emit(subs[0], tg.chat, { t: "userDropped", clientId: "h", reason: "canceled", text: "쥔", files: [] });
+    expect([L(tg).queued.map((q) => q.clientId), L(tg).returns]).toEqual([["p"], []]);
+
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "h2", text: "또", files: [], state: "held" });
+    refuse.cancel = "[already-passed] the message was already passed to the CLI";
+    expect(await cancelChatTileHeld(tg.chat, "h2")).toBe(false);
+    expect([L(tg).queued.find((q) => q.clientId === "h2")?.noCancel, L(tg).error]).toEqual([true, null]);
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "h2", text: "또", files: [], state: "passed" });
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "h2", text: "또", files: [], state: "held" });
+    expect(L(tg).queued.find((q) => q.clientId === "h2")?.noCancel).toBe(false);
+  });
+
+  it("대기 글이 남은 틈에는 이 자리 갈아 끼우기를 하지 않는다", async () => {
+    const tg = await steering();
+    state.panes.set(tg.paneId, { id: tg.paneId, kind: "chat", chat: { chatId: tg.chat, cli: "claude", model: "", effort: "", cwd: tg.cwd } });
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    emit(subs[0], tg.chat, { t: "userQueued", clientId: "q", text: "남음", files: [], state: "passed" });
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: "t1", outcome: "interrupted", message: null });
+    expect([chatTileWorking(L(tg)), chatTileIdleAt(tg.paneId), newChatInPlace(tg)]).toEqual([false, false, false]);
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t2" });
+    emit(subs[0], tg.chat, { t: "userAccepted", clientId: "q", text: "남음", files: [] });
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: "t2", outcome: "ok", message: null });
+    expect(chatTileIdleAt(tg.paneId)).toBe(true);
   });
 });

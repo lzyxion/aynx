@@ -105,7 +105,7 @@
     live?: readonly LiveRow[];
     liveCard?: Snippet<[string]>;
     /** 턴이 도는 동안 받은 쪽은 그 턴의 앞부분을 품고 있어 이것으로 잘라 그린다(`liveCut`) — 받는 때에만 읽는다 */
-    hold?: { userText: string | null } | null;
+    hold?: { userText: string | null; earlier?: readonly string[] } | null;
     /** 올라가면 최신 쪽을 한 번 받는다 — 부르는 쪽은 `onrefreshed` 뒤에 꼬리를 걷는다 */
     refresh?: number;
     onrefreshed?: (ok: boolean) => void;
@@ -607,6 +607,8 @@
   copyText: string | null = null,
   sentPics: readonly SentPic[] = [],
   acted = false,
+  waiting: string | null = null,
+  cancel: LiveRow["cancel"] = null,
 )}
   {#if item.role === "user" && mark && "hide" in mark}
     <!-- 같은 깨움을 꼬리가 지금 그린다 — 기록 쪽은 그리지 않는다 -->
@@ -627,7 +629,18 @@
       </li>
     {/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <li class="item user" class:pending={dim} class:copyable={utext.trim() !== ""} data-item="user" title={fmtAt(item.at)} tabindex={copyable ? -1 : undefined}>
+    <li
+      class="item user"
+      class:pending={dim}
+      class:waiting={waiting !== null}
+      class:copyable={utext.trim() !== "" || !!cancel}
+      data-item="user"
+      data-waiting={waiting ?? undefined}
+      title={fmtAt(item.at)}
+      tabindex={copyable ? -1 : undefined}
+    >
+      <!-- 대기 표시는 흐림뿐 — 보조 기술에만 글로 알린다 -->
+      {#if waiting !== null}<span class="sr">{t("board.viewer.waiting")}</span>{/if}
       {#if shownText}<p class="utext">{shownText}</p>{/if}
       {#if pics.length > 0}
         <div class="upics">
@@ -655,7 +668,8 @@
       {#if item.truncated}<span class="cut">{t("board.viewer.truncated")}</span>{/if}
       {#if note}<span class="cut">{note}</span>{/if}
       {#if mark && "note" in mark}<span class="cut" data-wake-unrecorded>{mark.note}</span>{/if}
-      {#if utext.trim() !== ""}{@render msgCopy(utext, "user", acted ? item : null)}{/if}
+      {#if utext.trim() !== ""}{@render msgCopy(utext, "user", acted ? item : null, cancel)}
+      {:else if cancel}<span class="mcopy user">{@render cancelBtn(cancel)}</span>{/if}
     </li>
   {:else if item.role === "assistant"}
     {@const parts = streaming && (diagrams || codeActions) ? splitOpenFence(item.text ?? "") : { done: item.text ?? "", open: null }}
@@ -719,7 +733,11 @@
   {/if}
 {/snippet}
 
-{#snippet msgCopy(text: string, side: "user" | "agent", actItem: TranscriptItem | null = null)}
+{#snippet cancelBtn(c: NonNullable<LiveRow["cancel"]>)}
+  <button type="button" class="wait-x" class:touch={c.touch} data-wait-cancel disabled={c.busy} aria-label={c.aria} onclick={c.run}>{c.label}</button>
+{/snippet}
+
+{#snippet msgCopy(text: string, side: "user" | "agent", actItem: TranscriptItem | null = null, cancel: LiveRow["cancel"] = null)}
   <span class="mcopy" class:user={side === "user"} data-msg-copy={side}>
     <button
       type="button"
@@ -729,6 +747,8 @@
       onclick={() => void copyMessage(text)}><UiIcon name="copy" size={14} /></button
     >
     {#if actItem && userAction}{@render userAction(actItem)}{/if}
+    <!-- 말풍선 오른쪽 끝 — 복사 단추는 호버 때만 비친다 -->
+    {#if cancel}{@render cancelBtn(cancel)}{/if}
   </span>
 {/snippet}
 
@@ -828,6 +848,9 @@
               null,
               agentCopies.get(`l${r.key}`) ?? null,
               r.sentPics ?? [],
+              false,
+              r.waiting ?? null,
+              r.cancel ?? null,
             )}
           {:else if liveCard}
             <li class="item card" data-item="live-card">{@render liveCard(r.key)}</li>
@@ -982,6 +1005,68 @@
     max-width: 78%;
     background: color-mix(in srgb, var(--accent) 18%, var(--surface-raised-solid));
     border-radius: 12px 12px 4px 12px;
+  }
+
+  /* 읽히기 전의 끼워 넣은 글 — 면과 글을 따로 옅게(통째 반투명은 배경 그림 위에서 글이 덜 읽힌다) · 테두리 없음 */
+  .item.user.waiting {
+    background: color-mix(in srgb, var(--surface-hover) 45%, transparent);
+    color: color-mix(in srgb, var(--fg-1) 55%, transparent);
+  }
+
+  /* 면 = 위 `.body.chat .item.user` 의 면을 45 % 로 */
+  .body.chat .item.user.waiting {
+    background: color-mix(in srgb, color-mix(in srgb, var(--accent) 18%, var(--surface-raised-solid)) 45%, transparent);
+  }
+
+  .item.user.waiting .chip,
+  .item.user.waiting .upic {
+    opacity: 0.55;
+  }
+
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 대기 말풍선 아래 오른쪽 — 복사 단추 자리 줄에 선다(늘 보인다) */
+  .wait-x {
+    height: 22px;
+    padding: 0 10px;
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+    background: var(--control-ghost-hover);
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .wait-x:hover:not(:disabled) {
+    color: var(--fg-1);
+  }
+
+  .wait-x:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .wait-x:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+
+  /* 폰 — 누르는 자리만 넓힌다(줄 높이는 그대로) */
+  .wait-x.touch {
+    position: relative;
+  }
+
+  .wait-x.touch::after {
+    content: "";
+    position: absolute;
+    inset: -11px -6px;
   }
 
   .body.avatars .item.assistant,

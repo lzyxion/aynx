@@ -101,6 +101,7 @@ export function isWorktreeTab(tab: TabSpec, folderKey: string): boolean {
     panes.every(
       (p) =>
         (p.kind === "local" && typeof p.cwd === "string" && pathKey(p.cwd) === folderKey) ||
+        (p.kind === "chat" && !!p.chat && pathKey(p.chat.cwd) === folderKey) ||
         isStartScreenFor(p, folderKey),
     )
   );

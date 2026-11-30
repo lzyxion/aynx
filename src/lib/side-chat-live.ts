@@ -297,6 +297,10 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
     case "cliDefault":
     case "task":
     case "backgroundTasks":
+    // 채팅 타일의 대기 글 — 꼬리 밖에서 쥔다(`app/chat-tile-live`)
+    case "userQueued":
+    case "userDropped":
+    case "userBounced":
       return s;
     case "taskTurn":
       return push(s, { kind: "notice", code: TASK_TURN_NOTICE, detail: taskTurnDetail(Array.isArray(ev.tasks) ? ev.tasks : []) });

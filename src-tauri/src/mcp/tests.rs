@@ -1983,14 +1983,24 @@ fn requester_label_only_for_tile_callers_in_the_mirror() {
     assert_eq!(super::plan::requester_label(&Caller::Tile { stream: "nope".into() }, &m), None);
 }
 
-/// 시험 `chat_tile_requester_label_is_fixed` — 채팅 타일은 거울에 없어 고정 이름표(거울 내용과 무관).
+/// 채팅 타일은 거울에 없다 — 거울 이름표는 `None`(거울에 같은 이름의 스트림이 있어도) · 요청자 이름표는 메신저 다리의 함수가 짓고
+/// (표에 있을 때 — `messenger_bridge::tests::chat_label_is_the_bridge_label`) · 표에 없으면 고정 이름표 · 다른 호출자는 `None`.
+/// 두 작업안 도구 모두 거울 잠금 앞에서 짓는다.
 #[test]
-fn chat_tile_requester_label_is_fixed() {
+fn chat_tile_requester_label_uses_the_bridge_label() {
     use crate::orchestration::Caller;
     let caller = Caller::ChatTile { chat: "web-1".into(), proc: crate::server::chat_proc::ProcId::next() };
+    assert_eq!(super::plan::requester_label(&caller, &plan_store()), None);
     let want = crate::i18n::tr!(ko: "채팅 모양 AI 타일", en: "AI tile (chat)");
-    assert_eq!(super::plan::requester_label(&caller, &plan_store()).as_deref(), Some(want.as_str()));
-    assert_eq!(super::plan::requester_label(&caller, &Default::default()).as_deref(), Some(want.as_str()));
+    assert_eq!(super::plan::chat_tile_requester(&caller).as_deref(), Some(want.as_str()));
+    let gone = Caller::ChatTile { chat: "ct-0000dead-1111-4222-8333-000000000000".into(), proc: crate::server::chat_proc::ProcId::next() };
+    assert_eq!(super::plan::chat_tile_requester(&gone).as_deref(), Some(want.as_str()));
+    assert_eq!(super::plan::chat_tile_requester(&Caller::Global), None);
+    assert_eq!(super::plan::chat_tile_requester(&Caller::Tile { stream: "web-1".into() }), None);
+    let rpc = include_str!("rpc.rs").replace("\r\n", "\n");
+    let lock = rpc.find("let guard = match store.lock()").unwrap();
+    assert!(rpc[..lock].contains("let chat_requester = if name == Some(\"create_execution_plan\") { super::plan::chat_tile_requester(caller) }"), "실행 작업안 — 잠금 앞");
+    assert!(rpc.contains("let requested_by = super::plan::chat_tile_requester(caller)\n            .or_else(|| store.lock()"), "DB 쓰기 작업안 — 잠금 앞");
 }
 
 #[test]

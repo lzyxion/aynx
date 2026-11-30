@@ -48,6 +48,21 @@ describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
     expect(chatModeView("codex", { mode: "readOnly", choices: ["readOnly", "plan", "never", "dangerFullAccess"] }, null).choices).toEqual(["readOnly"]);
   });
 
+  it("띄우기 전 명세의 Claude auto(새 타일이 물려받은 값) → foreign 아님 · 메뉴에 auto · CLI 가 알리면 그 목록", () => {
+    expect(chatModeView("claude", null, "auto")).toEqual({ current: "auto", foreign: false, choices: ["default", "acceptEdits", "plan", "auto"] });
+    expect(chatModeView("claude", null, "acceptEdits").choices).toEqual(["default", "acceptEdits", "plan"]);
+    // 칩 밖 값은 메뉴 줄로 서지 않는다
+    expect(chatModeView("claude", null, "bypassPermissions")).toMatchObject({ foreign: true, choices: ["default", "acceptEdits", "plan"] });
+    // 알린 뒤에는 서버 목록이 기준이다(미지원 모델 — default 로 떴다)
+    expect(chatModeView("claude", { mode: "default", choices: ["default", "acceptEdits", "plan"] }, "auto")).toEqual({
+      current: "default",
+      foreign: false,
+      choices: ["default", "acceptEdits", "plan"],
+    });
+    // Codex 는 띄우기 전 메뉴가 넷 다다 — 명세의 값은 늘 그 줄이다
+    for (const m of CODEX4) expect(chatModeView("codex", null, m)).toMatchObject({ current: m, foreign: false, choices: CODEX4 });
+  });
+
   it("Codex 가 알리지 않은 권한은 줄에서 빠진다", () => {
     expect(chatModeView("codex", { mode: "auto", choices: ["readOnly", "auto"] }, null)).toEqual({ current: "auto", foreign: false, choices: ["readOnly", "auto"] });
   });

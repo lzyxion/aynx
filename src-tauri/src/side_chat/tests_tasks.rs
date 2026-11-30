@@ -23,6 +23,7 @@ fn tile() -> Claude {
         perm_mode: None,
         cwd: "C:/src/proj",
         checkpoints: true,
+        add_dir: None,
     };
     let mut a = Claude::tile(&o);
     a.handshake();

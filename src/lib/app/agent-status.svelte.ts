@@ -21,7 +21,9 @@ import { aiDisplayName } from "$lib/pane-icons";
 import type { TabDotAgent } from "$lib/tab-dot";
 import { findPaneByStream, listPanes, type PaneSpec, type TabSpec } from "$lib/session";
 import { clearSignalAttested, markAgentEnded, markSignalAttested, paneAi } from "$lib/app/titles.svelte.js";
-import { activeTabId, focusTile, residentWindowTabs } from "$lib/app/tabs.svelte.js";
+import { activeTabId, findPaneAnywhere, focusTile, residentWindowTabs, statusOf } from "$lib/app/tabs.svelte.js";
+import { chatTileBusy } from "$lib/app/chat-tile-busy";
+import { tileWorking } from "$lib/tile-working";
 import { clearAgentUnseen, hasAgentUnseen, markAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
 import { veilVisible } from "$lib/app/veil.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
@@ -360,6 +362,19 @@ export function agentStatusOf(pane: PaneSpec): AgentStatus | null {
 /** 점이 없어도 산다 — 탭의 명령 점(`tabStatus`)이 이 타일의 `running` 을 접지 않는 기준이다 */
 export function isLiveAgentPane(pane: PaneSpec): boolean {
   return isAgentPane(pane) && (signals[pane.id]?.exitedAt ?? null) === null;
+}
+
+/** 닫기 물음의 재료 — 부팅이 `app/working-tiles` 에 단다(그쪽에서 여기를 부르면 tabs 와 순환). 원격 창도 제 신호 · 셸 상태로 같은 값을 본다 */
+export function paneWorking(paneId: string): boolean {
+  const pane = findPaneAnywhere(paneId);
+  if (!pane) return false;
+  return tileWorking({
+    kind: pane.kind,
+    chatBusy: chatTileBusy(paneId),
+    agentLive: isLiveAgentPane(pane),
+    agent: agentStatusOf(pane),
+    shell: statusOf(paneId),
+  });
 }
 
 export function agentSignalsOf(paneId: string): AgentSignals | null {

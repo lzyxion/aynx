@@ -868,14 +868,17 @@ export async function submitRemoveWorktree(): Promise<void> {
   }
 }
 
-/** ConPTY 자식을 커널이 거두는 데 수십~수백 ms 가 든다 — 그 사이 `git worktree remove` 가 돌면 Windows 에서 폴더가 남는다 */
+/**
+ * ConPTY 자식을 커널이 거두는 데 수십~수백 ms 가 든다 — 그 사이 `git worktree remove` 가 돌면 Windows 에서 폴더가 남는다.
+ * 채팅 타일의 CLI 도 같다 — 닫기는 서버 close(잡 객체 종료)를 기다리지 않고 보낸다.
+ */
 const TAB_CLOSE_SETTLE_MS = 500;
 
 /** 묻는 대화에서 취소했으면 `null` — `closeTabsAsked` 가 `false` 여도 남은 탭이 없으면 취소가 아니다 */
 async function closeTabs(ids: readonly string[]): Promise<number | null> {
   const resident = () => residentWindowTabs().filter((tab) => ids.includes(tab.id));
   const before = resident();
-  const local = before.some((tab) => listPanes(tab.root).some((pane) => pane.kind === "local"));
+  const local = before.some((tab) => listPanes(tab.root).some((pane) => pane.kind === "local" || pane.kind === "chat"));
   const ok = await closeTabsAsked(ids);
   if (!ok && resident().length > 0) return null;
   if (local && before.length > 0) await new Promise((r) => setTimeout(r, TAB_CLOSE_SETTLE_MS));

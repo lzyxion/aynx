@@ -1,0 +1,25 @@
+{"type":"command_lifecycle","command_uuid":"UUID_1","state":"queued","uuid":"c0000000-0000-4000-8000-000000000a01","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"command_lifecycle","command_uuid":"UUID_1","state":"started","uuid":"c0000000-0000-4000-8000-000000000a02","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"system","subtype":"init","session_id":"11111111-2222-4333-8444-0000000000b1","model":"claude-haiku-5-5","permissionMode":"default"}
+{"type":"system","subtype":"status","status":"requesting","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"user","message":{"role":"user","content":"Run ping once, then read a.txt and summarize it."},"session_id":"11111111-2222-4333-8444-0000000000b1","parent_tool_use_id":null,"uuid":"UUID_1","timestamp":"2026-11-30T09:34:31.783Z","isReplay":true}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"tool_use","id":"toolu_fake0001","name":"Bash","input":{"command":"ping -n 8 127.0.0.1","description":"Ping localhost 8 times"}}]},"parent_tool_use_id":null,"session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"fixture":"턴 중 보내기 c2 · c3"}
+{"type":"command_lifecycle","command_uuid":"UUID_2","state":"queued","uuid":"c0000000-0000-4000-8000-000000000a03","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"command_lifecycle","command_uuid":"UUID_3","state":"queued","uuid":"c0000000-0000-4000-8000-000000000a04","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"fixture":"끊기 — 넘긴 두 글은 아직 읽히지 않았다"}
+{"type":"control_response","response":{"subtype":"success","request_id":"INT_RID","response":{"still_queued":["UUID_2","UUID_3"]}}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fake0001","content":"The user doesn't want to proceed with this tool use.","is_error":true}]},"parent_tool_use_id":null,"session_id":"11111111-2222-4333-8444-0000000000b1","uuid":"c0000000-0000-4000-8000-000000000a05"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]},"parent_tool_use_id":null,"session_id":"11111111-2222-4333-8444-0000000000b1","uuid":"c0000000-0000-4000-8000-000000000a06"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","num_turns":3,"session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"command_lifecycle","command_uuid":"UUID_1","state":"cancelled","uuid":"c0000000-0000-4000-8000-000000000a07","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"user","message":{"role":"user","content":"Second: start the answer with 'second received'."},"session_id":"11111111-2222-4333-8444-0000000000b1","parent_tool_use_id":null,"uuid":"UUID_2","isReplay":true}
+{"type":"command_lifecycle","command_uuid":"UUID_2","state":"started","uuid":"c0000000-0000-4000-8000-000000000a08","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"command_lifecycle","command_uuid":"UUID_3","state":"started","uuid":"c0000000-0000-4000-8000-000000000a09","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"system","subtype":"init","session_id":"11111111-2222-4333-8444-0000000000b1","model":"claude-haiku-5-5","permissionMode":"default"}
+{"type":"system","subtype":"status","status":"requesting","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"user","message":{"role":"user","content":"Second: start the answer with 'second received'.\nThird: put 'third received' on the second line."},"session_id":"11111111-2222-4333-8444-0000000000b1","parent_tool_use_id":null,"uuid":"UUID_3","timestamp":"2026-11-30T09:34:36.848Z","isReplay":true}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"second received\nthird received"}]},"parent_tool_use_id":null,"session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":2,"result":"second received\nthird received","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"command_lifecycle","command_uuid":"UUID_2","state":"completed","uuid":"c0000000-0000-4000-8000-000000000a0a","session_id":"11111111-2222-4333-8444-0000000000b1"}
+{"type":"command_lifecycle","command_uuid":"UUID_3","state":"completed","uuid":"c0000000-0000-4000-8000-000000000a0b","session_id":"11111111-2222-4333-8444-0000000000b1"}

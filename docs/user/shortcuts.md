@@ -50,6 +50,8 @@ here. The combinations below are defaults — ones you changed in Settings › S
 - Tiles with no session (hosts · files · settings · documents) also close with `Ctrl+D`.
 - An empty tab (start screen) cannot be split — open something first.
 - Splitting in a chosen direction, port forwarding and detaching to a new window are in the tile menu (the menu button in the header · right-clicking the header).
+- In a chat tile, the newest waiting card takes `Ctrl+1`…`9` and `Ctrl+Enter` while the tile has focus (the numbers show on its buttons) — `1` is always allow · approve and `2` deny · keep planning. These keys are fixed, and `Esc` still stops the turn rather than answering.
+- In a chat tile, `Enter` also sends while a turn runs or a card waits: the message shows faded at the end of the chat until the agent reads it in the same turn. It is not an answer to the card, and `/` commands still wait for the turn to end.
 
 ## Terminal
 

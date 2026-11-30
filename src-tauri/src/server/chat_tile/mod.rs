@@ -1,11 +1,14 @@
 //! 채팅 모양 AI 타일 표 — 세션 서버에 한 벌. 프로세스 몸은 공용 코어 `server::chat_proc` 이고 이 파일은 셋째 주인이다.
-//! 세션이 아니다 — `session_core` 에 오르지 않고 떨어진 세션 목록 · 거울 · `serve::Busy` 에 들지 않는다.
+//! 세션이 아니다 — `session_core` 에 오르지 않고 떨어진 세션 목록 · 거울 · 트레이의 세션 수에 들지 않는다. `serve::Busy` 에는 도는 턴만 든다([`running_turns`]).
 //!
 //! - 열쇠는 `ct-` 로 시작한다 — 사이드 채팅 · 프로듀서 표는 이 id 를 `[wrong-chat-kind]` 로 거절한다.
 //! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 몸([`send_text`] — 창의 보내기 · 메신저 다리의 넣기) · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기
 //!   (같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]). `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
 //! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 협업 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태 · 설정 읽기 ·
 //!   백그라운드 작업 멈추기)에서만 짓는다. 서버가 권한 요청에 대신 답하는 길 · 작업을 스스로 멈추는 길 · MCP → stdin 길은 없다(→ docs/invariants.md 전문 4).
+//!   예외 하나 — 턴 중에 받아 쥔 사람 글은 그 턴이 끝난 뒤 서버가 넘긴다([`queue`] — 사람이 보낸 그 글 그대로 한 번).
+//! - **턴 중 보내기**: 도는 턴에는 끼워 넣고(`passed` — CLI 가 같은 턴에서 읽는다) · 끼워 넣을 수 없는 턴(Claude 압축 · Codex 검토 · 압축)에는 쥔다(`held`).
+//!   카드 대기 중에도 받는다(카드의 답이 아니다). `/` 글 · 압축 · 되감기 · 검토 · 목표 · 모델 되돌리기는 턴 중이면 지금처럼 `[turn-running]`.
 //! - **메신저 다리의 창구는 [`bridge_targets`](판정 재료 읽기) · [`bridge_send`](짝지은 사람의 글 — 보내기 몸 그대로 · 첨부 · 스킬 · `/` 글 없음) ·
 //!   [`bridge_cards`](도구 권한 카드 읽기) · [`bridge_resolve`](짝지은 사람의 [허용] · [거절] — 결정 몸 [`decide_plain`] 그대로 · 도구 권한 카드만 · 사유 없음) 넷뿐**이고,
 //!   다리에 사건을 미는 곳은 `on_event` 하나다(잠금 순서 채팅 → 다리 한 방향 · 시험 `chat_tile_bridge_surface` · `bridge_chat_tile_upper_bound`).
@@ -23,18 +26,24 @@
 //!   두 CLI 모두 턴 중 · 권한 대기 중에도 되감으므로 `[turn-running]` 이 유일한 방어다. Claude 기준점 · 마지막 사람 말은 서버가 기록 파일에서 읽는다(프런트 글자가 아니다).
 //!   Claude 대화 되감기의 `done` 은 기록에 표지가 적힐 때까지(상한 [`MARK_WAIT`]) 잡아 둔다 — 창들이 다시 읽는 기록이 이미 잘려 있게. 그동안 CLI 에는 보내는 것이 없다.
 //! - 스킬은 이름만 받는다 — 경로는 어댑터가 제 목록에서 찾는다. 목록 · 맥락 사용량은 CLI 가 알린 것을 받아 두기만 한다.
-//! - 권한 모드는 **CLI 자신의 모드**다 — 사람이 고른 값([`offered`] 를 지난 것)만 `perm_mode` 에 남아 다시 띄울 때 실린다. Claude bypass · 묻지 않기는 고를 수 없다.
-//!   Codex 의 전체 접근(`fullAccess`)은 **사람이 그 타일 칩에서 고른 값으로만** 선다 — 서버는 낱말 넷(`auto` · `autoReview` · `fullAccess` · `readOnly`)만
+//! - 권한 모드는 **CLI 자신의 모드**다 — 사람이 고른 값([`offered`] 를 지난 것)과 명세가 실은 값([`open_modes`] — 새 타일은 사람이 마지막으로 고른 값)만
+//!   `perm_mode` 에 남아 다시 띄울 때 실린다. Claude bypass · 묻지 않기는 고를 수 없다.
+//!   Codex 의 전체 접근(`fullAccess`)은 **사람이 칩에서 고른 값으로만** 선다(그 타일 · 그 값을 물려받은 새 타일) — 서버는 낱말 넷(`auto` · `autoReview` · `fullAccess` · `readOnly`)만
 //!   받고 CLI 정책 글자(승인 정책 · 샌드박스 이름)는 어댑터만 안다. Codex 계획은 권한 모드가 아니라 **협업 모드**(`collab_mode` · `default` | `plan`)다.
 //! - **Codex 는 CLI 가 알린 값을 사람이 고른 값으로 굳히지 않는다**(권한 · 협업 모두 — 알린 모드를 따라가는 것은 Claude 뿐). 열기의 옛 `permMode: "plan"` 은
 //!   협업 `plan` + 권한 `readOnly`(옛 계획의 샌드박스)로 옮긴다([`open_modes`]).
+//! - 사람의 모델 · 강도 · 권한 모드 op 가 성공하면 CLI 별 마지막 고르기([`last`] — 새 타일이 물려받는다)를 채팅 잠금 밖에서 적는다. 다른 길은 적지 않는다
+//!   (협업 모드 op 도 적지 않는다). Claude 계획 모드는 기억하지 않는다.
 //! - 결정의 몸에는 결정 낱말(+ 질문 답)뿐 — 늘 허용이 실을 제안 · 규칙 · 목적지는 어댑터가 제 대기 장부에서 고른다(프런트가 고르지 못한다).
 //! - 사건 `chat-tile-event` 는 본문이 있어 `client::RELAYED` 에 넣지 않는다 — 받을 구독을 몸의 `subs` 에 싣는다.
+//!   완료 확인(`chat_tile_seen` · 판 47)은 표를 바꾸지 않고 방송만 한다 — 몸이 채팅 id · 세대 · 번호뿐이라 `chat-tile-seen` 은 `RELAYED` 로 모든 창에 간다.
 //!
 //! ## 수명
 //!
 //! - 닫기 = 곧바로. 보조 창 파괴 = 그 창이 책임 창인 항목 닫기(이관 중 제외). 리로드 · 떠나기 · 연결 끊김 = 구독만 떼고 [`DETACH_TTL`] —
 //!   도는 턴은 끝까지, 쉬거나 권한을 기다리면 TTL 에 닫는다. 새 항목은 첫 구독 전까지 떼어 둔 상태다.
+//! - 서버 수명: 도는 턴(권한 카드 대기 · 띄우는 중 · 백그라운드만 남은 것은 아니다)은 서버의 바쁜 이유라 창이 모두 꺼져도 끝까지 간다.
+//!   쉬는 항목은 붙잡지 않는다 — 서버 고아 종료에 닫히고 다음 보내기가 resume 한다.
 //! - **끝 정리는 토큰 먼저**(채팅 타일 토큰은 칸이 곧 생존) — `on_ending` 은 그 세대만 거두고, 표에서 빼는 닫기는 칸째 잊는다.
 //! - 대화 장부의 열림은 **항목 수명** — 항목이 대화를 쥐면 link, 표에서 빠질 때만 release([`unlink`]). 프로세스 끝은 놓지 않는다.
 //!   모두 닫기가 놓은 Codex 대화만 놓인 시각이 서버 수명 밖에 남는다([`released`] — 같은 채팅 id 의 resume 에만 쓰인다).
@@ -45,8 +54,12 @@
 //! **로그**: 채팅 id · 세대 · pid · 끝 코드 · 버린 줄 수 · 되감기 범위와 결과 낱말 · 검토 대상 종류 · 목표 낱말과 한도 · 작업 멈춤(작업 id 없이)만. 글 · 모델 답 · 도구 출력 · 경로 · 토큰 ·
 //! 기준점 · 목표 글 · 검토 지침 · MCP 줄 · CLI 오류 글은 남기지 않는다.
 
+mod last;
 mod launch;
+mod queue;
 mod released;
+
+pub(crate) use last::EVENT as LAST_EVENT;
 
 #[cfg(test)]
 mod tests;
@@ -68,11 +81,13 @@ use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
 use crate::side_chat::event::{
     model_ok, PermKind, review_target, rewind_scope, slash_name_ok, task_id_ok, tier_ok, uuid_ok, word_ok, BgTask, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase,
-    SlashCommand, TaskView, TileAnswer, Tier, GOAL_BUDGETS, OBJECTIVE_CHARS,
+    SlashCommand, Steer, TaskView, TileAnswer, Tier, GOAL_BUDGETS, OBJECTIVE_CHARS,
 };
 use crate::side_chat::{store, Cli, Decision, Ev};
 
 pub(crate) const EVENT: &str = "chat-tile-event";
+/// 몸이 채팅 id · 세대 · 번호뿐이라(본문 · 토큰 · 폴더 없음) GUI 가 모든 창에 중계한다.
+pub(crate) const SEEN_EVENT: &str = "chat-tile-seen";
 pub(crate) const CHAT_TILE: &str = "chat-tile";
 pub(crate) const ID_PREFIX: &str = "ct-";
 const TEXT_MAX: usize = 256 * 1024;
@@ -111,10 +126,10 @@ fn collab_offered(seen: Option<&CliModeSeen>, mode: &str) -> bool {
     CODEX_COLLAB.contains(&mode) && (mode == "default" || seen.is_none_or(|s| s.choices.iter().any(|c| c == mode)))
 }
 
-/// 열기 · 명세에서 받는 값 — Claude `auto` 는 띄우기 전에는 쓸 수 있는지 몰라 버린다.
+/// 열기 · 명세에서 받는 값 — Claude `auto` 도 받는다(미지원 모델이면 CLI 가 오류 없이 `default` 로 뜨고 `shape` 가 그 알림을 따라간다).
 fn open_mode_ok(cli: Cli, mode: &str) -> bool {
     match cli {
-        Cli::Claude => CLAUDE_MODES.contains(&mode),
+        Cli::Claude => CLAUDE_MODES.contains(&mode) || mode == "auto",
         Cli::Codex => CODEX_MODES.contains(&mode),
     }
 }
@@ -162,6 +177,9 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "chat_tile_mcp_status"
             | "chat_tile_cli_settings"
             | "chat_tile_stop_task"
+            | "chat_tile_cancel_held"
+            | "chat_tile_last"
+            | "chat_tile_seen"
             | "chat_tile_close"
             | "chat_tile_subscribe"
             | "chat_tile_unsubscribe"
@@ -213,6 +231,10 @@ pub(super) struct State {
     /// 구독이 0 이 된 순간부터.
     detached: Option<Instant>,
     sent: VecDeque<Sent>,
+    /// 턴 중에 받은 사람 글(보낸 순서 — [`queue`]). 읽히거나 빠지면 뺀다 · 프로세스가 끝나면 비운다.
+    queue: Vec<queue::Waiting>,
+    /// 넘긴 글이 막 튕겼다 — 그 사건을 낸 뒤 쥔 글을 넘긴다.
+    bounced: bool,
     pub(super) mcp: Vec<String>,
     /// 사람이 그 타일에서 고른(Claude 는 고른 뒤 CLI 가 옮긴 것도) 모드 — 다시 띄울 때 싣는다. None = 사용자 CLI 설정 그대로.
     pub(super) perm_mode: Option<String>,
@@ -502,6 +524,17 @@ impl chat_proc::Host for ChatTile {
     /// 다른 창(원격)이 사람 말풍선을 그리게 보낸 글을 얹는다. Claude 가 옮긴 모드(계획 승인 · 제안 수락)는 사람이 고른 적이 있을 때만 따라간다 —
     /// 사용자 설정을 명세에 굳히지 않는다. **Codex 는 따라가지 않는다** — 알린 값(사용자 config 의 전체 접근 포함)이 사람이 고른 값이 되지 않게.
     fn shape(&self, st: &mut State, ev: &mut Ev) {
+        // CLI 에 없는 넘긴 글 — 쥔 글로 되돌린 `userQueued{held}` 로 낸다(창에 튕김 꼴은 나가지 않는다)
+        if let Ev::UserBounced { client_id } = ev {
+            let id = std::mem::take(client_id);
+            *ev = match queue::bounce(st, &id) {
+                Some(e) => {
+                    st.bounced = true;
+                    e
+                }
+                None => Ev::Notice { code: "steer-bounced", detail: None },
+            };
+        }
         if let Ev::CliMode { mode, choices, chosen } = ev {
             let seen = CliModeSeen { mode: mode.clone(), choices: choices.clone() };
             if st.cli == Cli::Claude && st.perm_mode.is_some() && offered(st.cli, Some(&seen), mode) {
@@ -628,6 +661,7 @@ impl chat_proc::Host for ChatTile {
             Ev::Rewind { .. } => rewind_ended(self, st, proc, ev),
             Ev::Task { task } => note_task(st, task),
             Ev::BackgroundTasks { tasks } => st.background = tasks.clone(),
+            Ev::UserAccepted { client_id: Some(c), .. } => st.queue.retain(|w| w.client_id != *c),
             Ev::Exited { .. } => {
                 st.rewinding = None;
                 st.rewind_ok = None;
@@ -643,6 +677,13 @@ impl chat_proc::Host for ChatTile {
         // 잠금 순서는 채팅 → 다리 한 방향 — 다리는 다리 잠금 · 비교 · 태스크 넘기기만 한다
         if let Some(note) = note {
             super::messenger_bridge::on_chat_event(&self.id, note);
+        }
+        // 받아 둔 글 — 끝 사건 뒤에 빠짐을 · 턴 끝 · 튕김 뒤에 쥔 글 넘기기를(stdin 은 다른 스레드가 쓴다)
+        let bounced = std::mem::take(&mut st.bounced);
+        match ev {
+            Ev::Exited { .. } => queue::drop_all(self, st),
+            _ if (bounced || matches!(ev, Ev::TurnEnded { .. })) && st.queue.iter().any(|w| w.held) => queue::flush_soon(self.id.clone()),
+            _ => {}
         }
     }
 
@@ -1001,6 +1042,7 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
         "chat_tile_mcp_status" => op_mcp_status(body(b)?),
         "chat_tile_cli_settings" => op_cli_settings(body(b)?),
         "chat_tile_stop_task" => op_stop_task(body(b)?),
+        "chat_tile_cancel_held" => queue::op_cancel_held(body(b)?),
         "chat_tile_close" => {
             let c: ChatBody = body(b)?;
             id_check(&c.chat)?;
@@ -1015,11 +1057,33 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
             Ok(snapshot(&chat, &st))
         }
         "chat_tile_list" => Ok(list()),
+        "chat_tile_last" => Ok(last::table()),
+        "chat_tile_seen" => Ok(op_seen(body(b)?)),
         _ => Err(WireError::new(super::ipc::frame::code::UNKNOWN_OP, format!("unknown op: {op}"))),
     }
 }
 
-/// 책임 창 · 구독 창 · 토큰 · 임시 경로 · 보낸 글 장부는 싣지 않는다.
+#[derive(Deserialize)]
+struct SeenBody {
+    chat: String,
+    epoch: u64,
+    seq: u64,
+}
+
+/// 완료 확인 — 표를 바꾸지 않고 방송만 한다. 판정은 사이드 채팅과 같은 함수(다른 세대 · 아직 없는 번호는 버린다) · 없는 채팅은 오류가 아니다.
+fn op_seen(b: SeenBody) -> Value {
+    let payload = find(&b.chat).ok().and_then(|chat| {
+        let st = lock(&chat.st);
+        super::side_chat::seen_payload(&chat.id, st.core.id().get(), st.core.seq(), b.epoch, b.seq)
+    });
+    let sent = payload.is_some();
+    if let Some(p) = payload {
+        hub::emit(SEEN_EVENT, p);
+    }
+    json!({ "sent": sent })
+}
+
+/// 책임 창 · 구독 창 · 토큰 · 임시 경로 · 보낸 글 장부(`sent`)는 싣지 않는다 — 받아 둔 글(`queued`)은 사람 글 · 첨부 이름 · 상태만.
 fn snapshot(chat: &ChatTile, st: &State) -> Value {
     json!({
         "chat": chat.id,
@@ -1056,6 +1120,9 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         "defaultKnown": st.first.is_some(),
         "tasks": st.tasks,
         "background": st.background,
+        // 판 46 — 턴 중 보내기를 받는다(옛 서버의 스냅숏에는 이 칸이 없다 · 창은 그때 턴 중 보내기를 막는다)
+        "steer": true,
+        "queued": queue::view(st),
     })
 }
 
@@ -1246,6 +1313,8 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             subs: Vec::new(),
                             detached: Some(Instant::now()),
                             sent: VecDeque::new(),
+                            queue: Vec::new(),
+                            bounced: false,
                             mcp: Vec::new(),
                             perm_mode: None,
                             cli_mode: None,
@@ -1355,12 +1424,14 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
     let images = super::side_chat::chat_images(&b.images, cli == Cli::Claude).map_err(as_tile)?;
     let files = super::side_chat::files_checked(&b.files).map_err(as_tile)?;
     let st = lock(&chat.st);
-    let epoch = send_text(&chat, st, b.epoch, &b.text, &images, &files, &b.skills, &b.client_id)?;
-    Ok(json!({ "epoch": epoch }))
+    let (epoch, delivery) = send_text(&chat, st, b.epoch, &b.text, &images, &files, &b.skills, &b.client_id)?;
+    Ok(json!({ "epoch": epoch, "delivery": delivery }))
 }
 
-/// **사람 글 하나를 그 CLI 에** — 이 함수가 `encode_user` 를 부르는 유일한 곳이다(프로세스가 없으면 [`start_ready`] 가 띄운다). 부르는 곳은 창의 보내기
-/// [`op_send`] 와 메신저 다리의 [`bridge_send`] 둘뿐 — 글 · 그림 · 파일은 부르는 쪽이 다시 본 것이다. 돌려주는 것은 그 글이 간 세대.
+/// **보내기 몸** — 사람 글 하나를 받는다(프로세스가 없으면 [`start_ready`] 가 띄운다). 부르는 곳은 창의 보내기 [`op_send`] 와 메신저 다리의
+/// [`bridge_send`] 둘뿐 — 글 · 그림 · 파일은 부르는 쪽이 다시 본 것이다. CLI 에 쓰는 것은 [`queue::deliver`] 하나.
+/// 돌려주는 것은 그 글이 간 세대와 길 — `turn`(새 턴) · `passed`(도는 턴에 넘김 · 아직 읽지 않음) · `held`(끼워 넣을 수 없는 턴 — 서버가 쥔다).
+/// `/` 로 시작하는 글은 쉬는 때만(턴 중에는 `[turn-running]` — 명령은 끼워 넣지 않는다).
 #[allow(clippy::too_many_arguments)]
 fn send_text<'a>(
     chat: &'a Arc<ChatTile>,
@@ -1371,31 +1442,57 @@ fn send_text<'a>(
     files: &[super::side_chat::AttachedFile],
     skills: &[String],
     client_id: &str,
-) -> Result<u64, WireError> {
+) -> Result<(u64, &'static str), WireError> {
     check_epoch(&st, epoch)?;
     let mut st = start_ready(chat, st)?;
-    let epoch = st.core.id();
+    let epoch = st.core.id().get();
     let Some(a) = st.core.adapter() else {
         return Err(fail("exited", "the CLI exited before it was ready"));
     };
-    // 꼬리는 서버가 다시 본 경로로만 짓는다 — 사용자 저장소(cwd)에는 쓰지 않는다
-    let text = super::side_chat::with_file_refs(said, files);
+    // 스킬 이름은 지금 본다(쥘 글도) — 어댑터에 실리는 것은 넘길 때([`queue::deliver`])뿐이라 여기서는 보고 비운다
     if !skills.is_empty() {
         a.encode_tile_skills(skills).map_err(|w| fail(w, "the skill was not found"))?;
+        let _ = a.encode_tile_skills(&[]);
     }
-    let step = a.encode_user(&text, images, Some(client_id)).map_err(|w| fail(w, "the message was not sent"))?;
-    let names = images
+    let way = a.steer();
+    let held_before = st.queue.iter().any(|w| w.held);
+    if (way != Steer::Idle || held_before) && slash_text(said) {
+        return Err(fail("turn-running", "a turn is running — send the command after it ends"));
+    }
+    if st.queue.iter().any(|w| w.client_id == client_id) {
+        return Err(fail("bad-text", "a message with this clientId is already waiting"));
+    }
+    // 꼬리는 서버가 다시 본 경로로만 짓는다 — 사용자 저장소(cwd)에는 쓰지 않는다
+    let text = super::side_chat::with_file_refs(said, files);
+    let names: Vec<String> = images
         .iter()
         .map(|im| im.path.as_str())
         .chain(files.iter().map(|f| f.path()))
         .filter_map(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect();
-    if st.sent.len() >= SENT_MAX {
-        st.sent.pop_front();
+    let out = queue::Outgoing { text, images: images.to_vec(), skills: skills.to_vec() };
+    // 쥔 글이 있으면 그 뒤에 선다 — 보낸 순서대로 넘긴다
+    if way == Steer::Hold || held_before {
+        st.queue.push(queue::Waiting { client_id: client_id.to_string(), said: said.to_string(), files: names, out, held: true });
+        let ev = st.queue[st.queue.len() - 1].queued_ev();
+        queue::queue_ev(chat, &mut st, ev);
+        queue::flush_held(chat, &mut st);
+        return match st.queue.iter().find(|w| w.client_id == client_id) {
+            Some(w) if w.held => Ok((epoch, "held")),
+            Some(_) => Ok((epoch, "passed")),
+            // 넘기지 못해 빠졌다(`userDropped{failed}` 를 이미 냈다)
+            None => Err(fail("not-sent", "the message was not sent")),
+        };
     }
-    st.sent.push_back(Sent { client_id: client_id.to_string(), text: said.to_string(), files: names });
-    chat_proc::apply(&**chat, &mut st, step);
-    Ok(epoch.get())
+    queue::deliver(chat, &mut st, client_id, said, &names, &out)?;
+    if way == Steer::Idle {
+        return Ok((epoch, "turn"));
+    }
+    let w = queue::Waiting { client_id: client_id.to_string(), said: said.to_string(), files: names, out, held: false };
+    let ev = w.queued_ev();
+    st.queue.push(w);
+    queue::queue_ev(chat, &mut st, ev);
+    Ok((epoch, "passed"))
 }
 
 // ---------------------------------------------------------------------------
@@ -1407,7 +1504,8 @@ fn bridge_view(chat: &ChatTile, st: &State) -> ChatView {
         id: chat.id.clone(),
         epoch: st.core.id().get(),
         cli: cli_name(st.cli),
-        status: st.core.status(),
+        // 받아 둔 사람 글이 있으면 바쁜 타일이다 — 다리 글이 그 앞으로 끼지 않게(쥔 글을 넘기기 전 · 넘긴 글이 읽히기 전)
+        status: if st.queue.is_empty() { st.core.status() } else { Status::Running },
         pending: st.core.pending().len(),
         bg_agents: st.background.iter().filter(|t| t.kind == "agent").count(),
         goal_active: st.goal.as_ref().is_some_and(|g| g.status == "active"),
@@ -1491,6 +1589,19 @@ fn op_interrupt(b: EpochBody) -> Result<Value, WireError> {
 /// ([`State::first`])을 이름으로 다시 지정한다 — 두 CLI 모두 대화 중 기본으로 돌아가는 길이 없고, 같은 대화로 다시 띄워도 마지막 모델로 뜬다(실측).
 /// 프로세스가 없으면 다음 띄우기가 그 모델을 싣는다. 처음 모델을 모르면 `[default-unknown]` · 일하는 중이면 `[turn-running]`.
 fn op_set_model(b: ModelBody) -> Result<Value, WireError> {
+    let (v, (cli, model, effort)) = set_model(b)?;
+    last::note_pick(cli, &model, effort.as_deref());
+    Ok(v)
+}
+
+/// 기억에 적을 그 채팅의 한 쌍 — 채팅 잠금을 놓은 뒤 적는다.
+type PickNote = (Cli, String, Option<String>);
+
+fn pick_note(st: &State) -> PickNote {
+    (st.cli, st.model.clone(), st.effort.clone())
+}
+
+fn set_model(b: ModelBody) -> Result<(Value, PickNote), WireError> {
     if !model_ok(&b.model) {
         return Err(fail("bad-model", "invalid model"));
     }
@@ -1499,7 +1610,7 @@ fn op_set_model(b: ModelBody) -> Result<Value, WireError> {
     check_epoch(&st, b.epoch)?;
     let back = b.model.is_empty() && (st.core.has_proc() || st.conversation.is_some());
     if back && st.model.is_empty() {
-        return Ok(json!(false));
+        return Ok((json!(false), pick_note(&st)));
     }
     let first = match &st.first {
         Some((m, _)) if back => Some(m.clone()),
@@ -1518,13 +1629,20 @@ fn op_set_model(b: ModelBody) -> Result<Value, WireError> {
     .map_err(|w| fail(w, "the model was not changed"))?;
     st.model = b.model;
     st.cli_default = None;
-    let Some(step) = step else { return Ok(json!(false)) };
+    let note = pick_note(&st);
+    let Some(step) = step else { return Ok((json!(false), note)) };
     chat_proc::apply(&*chat, &mut st, step);
-    Ok(json!(true))
+    Ok((json!(true), note))
 }
 
 /// `null` = CLI 기본.
-fn op_set_effort(mut b: EffortBody) -> Result<Value, WireError> {
+fn op_set_effort(b: EffortBody) -> Result<Value, WireError> {
+    let (v, (cli, model, effort)) = set_effort(b)?;
+    last::note_pick(cli, &model, effort.as_deref());
+    Ok(v)
+}
+
+fn set_effort(mut b: EffortBody) -> Result<(Value, PickNote), WireError> {
     b.effort = super::producer::blank_none(b.effort);
     if b.effort.as_deref().is_some_and(|e| !word_ok(e)) {
         return Err(fail("bad-effort", "invalid reasoning effort"));
@@ -1534,16 +1652,23 @@ fn op_set_effort(mut b: EffortBody) -> Result<Value, WireError> {
     check_epoch(&st, b.epoch)?;
     let Some(a) = st.core.adapter() else {
         st.effort = b.effort;
-        return Ok(json!(false));
+        return Ok((json!(false), pick_note(&st)));
     };
     let step = a.encode_set_effort(b.effort.as_deref()).map_err(|w| fail(w, "the reasoning effort was not changed"))?;
     st.effort = b.effort;
+    let note = pick_note(&st);
     chat_proc::apply(&*chat, &mut st, step);
-    Ok(json!(true))
+    Ok((json!(true), note))
 }
 
 /// 칩 — 이 함수가 `encode_set_perm_mode` 를 부르는 유일한 곳이다. 프로세스가 없으면 다음 띄우기가 쓴다. 턴 중에도 받는다(TUI 의 Shift+Tab 처럼).
 fn op_set_perm_mode(b: PermModeBody) -> Result<Value, WireError> {
+    let (v, cli, mode) = set_perm_mode(b)?;
+    last::note_mode(cli, &mode);
+    Ok(v)
+}
+
+fn set_perm_mode(b: PermModeBody) -> Result<(Value, Cli, String), WireError> {
     if !word_ok(&b.mode) {
         return Err(fail("bad-mode", "invalid permission mode"));
     }
@@ -1553,14 +1678,15 @@ fn op_set_perm_mode(b: PermModeBody) -> Result<Value, WireError> {
     if !offered(st.cli, st.cli_mode.as_ref(), &b.mode) {
         return Err(fail("bad-mode", "this permission mode cannot be chosen here"));
     }
+    let cli = st.cli;
     let Some(a) = st.core.adapter() else {
-        st.perm_mode = Some(b.mode);
-        return Ok(json!(false));
+        st.perm_mode = Some(b.mode.clone());
+        return Ok((json!(false), cli, b.mode));
     };
     let step = a.encode_set_perm_mode(&b.mode).map_err(|w| fail(w, "the permission mode was not changed"))?;
-    st.perm_mode = Some(b.mode);
+    st.perm_mode = Some(b.mode.clone());
     chat_proc::apply(&*chat, &mut st, step);
-    Ok(json!(true))
+    Ok((json!(true), cli, b.mode))
 }
 
 /// Codex 협업 모드 칩(`default` | `plan`) — 이 함수가 `encode_set_collab_mode` 를 부르는 유일한 곳이다. 권한 모드와 같은 꼴: 프로세스가 없으면 다음 띄우기가 쓰고,
@@ -2143,6 +2269,24 @@ fn note_released(owned: &[(String, String)]) {
 
 pub(crate) fn live_count() -> usize {
     lock(&TABLE).chats.len()
+}
+
+/// 순수 — 서버를 붙잡는 턴(`serve::Busy`): 모델 · 도구가 도는 턴만. 권한 카드를 기다리는 턴은 사람이 없으면 끝나지 않아 세지 않고(떼어 둔 TTL 도
+/// 그 항목을 닫는다 — [`expire`]) · 띄우는 중 · 백그라운드만 남은 타일도 세지 않는다.
+fn holds_server(status: Status, has_pending: bool) -> bool {
+    status == Status::Running && !has_pending
+}
+
+/// 도는 턴 수 — 표 잠금은 사본만, 항목 잠금은 하나씩(표 → 항목 순서).
+pub(crate) fn running_turns() -> usize {
+    let chats: Vec<Arc<ChatTile>> = lock(&TABLE).chats.values().cloned().collect();
+    chats
+        .iter()
+        .filter(|c| {
+            let st = lock(&c.st);
+            holds_server(st.core.status(), st.core.has_pending())
+        })
+        .count()
 }
 
 /// 자원 모니터의 뿌리 `(채팅 id, 산 CLI pid)` — 표 잠금은 사본만, 항목 잠금은 하나씩 손잡이 복사만(표 → 항목 순서). 끝난 프로세스는 뺀다.

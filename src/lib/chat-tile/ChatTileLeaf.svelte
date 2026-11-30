@@ -8,10 +8,16 @@
   import type { PaneSpec } from "$lib/session";
   import { seedChatTileLink } from "$lib/app/agent-sessions.svelte.js";
   import { chatTileLiveOf, observeChatTile, releaseChatTile, type ChatTileTarget } from "$lib/app/chat-tile-live.svelte.js";
+  import { refreshChatTileLast } from "$lib/app/chat-tile-seen";
   import { cliDefaultOf } from "./spec";
   import ChatTileFace from "./ChatTileFace.svelte";
+  import type { TileMenu } from "$lib/pane/tile-menu-controller.svelte.js";
 
-  let { pane, visible }: { pane: PaneSpec; visible: boolean } = $props();
+  let {
+    pane,
+    visible,
+    onmenu,
+  }: { pane: PaneSpec; visible: boolean; onmenu?: (x: number, y: number, ctx: NonNullable<TileMenu["term"]>) => void } = $props();
 
   const spec = $derived(pane.kind === "chat" ? (pane.chat ?? null) : null);
   const target = $derived.by((): ChatTileTarget | null =>
@@ -43,6 +49,8 @@
     // 상태 층이 사본(`$state`)을 읽고 쓴다 — 추적하면 붙기마다 이 효과가 다시 돌아 떠났다 붙기를 되풀이한다
     untrack(() => {
       seedChatTileLink(pane);
+      // 복제 · CLI 바꾸기(동기 길)가 쓰는 마지막 고르기 사본을 맞춘다
+      void refreshChatTileLast();
       unobserve = observeChatTile(tg);
     });
     return () =>
@@ -68,7 +76,7 @@
   {#if target}
     <!-- 새 채팅(CLI 바꾸기 · /clear)은 몸만 다시 세운다 — 타일 틀 · 머리줄은 그대로 -->
     {#key target.chat}
-      <ChatTileFace {target} {live} {visible} onretry={retry} />
+      <ChatTileFace {target} {live} {visible} onretry={retry} {onmenu} />
     {/key}
   {/if}
 </div>

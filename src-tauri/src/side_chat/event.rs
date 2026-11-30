@@ -245,6 +245,16 @@ pub(crate) enum Ev {
     BackgroundTasks { tasks: Vec<BgTask> },
     /// 채팅 타일만(Claude) — CLI 가 사람 글 없이 연 턴(백그라운드 작업이 끝난 알림). `TurnStarted` 바로 뒤에 온다 · 무엇이 끝났는지 모르면 빈 목록.
     TaskTurn { tasks: Vec<TaskNote> },
+    /// 채팅 타일만 — 세션 서버가 받아 둔 사람 글(턴이 도는 중에 보낸 것). 어댑터는 내지 않는다. `state` = `passed`(CLI 에 넘겼고 아직 읽지 않았다) |
+    /// `held`(끼워 넣을 수 없는 턴 — 그 턴이 끝나면 서버가 새 턴으로 보낸다). 같은 `clientId` 가 다시 오면 상태가 바뀐 것이다.
+    /// 끝은 `UserAccepted`(읽힘) 또는 `UserDropped`(빠짐).
+    UserQueued { client_id: String, text: Said, files: Vec<String>, state: &'static str },
+    /// 채팅 타일만 — 받아 둔 글이 읽히지 않고 빠졌다. 어댑터는 내지 않는다. `reason` = `canceled`(사람이 쥔 글을 취소) | `exited`(CLI 끝남) |
+    /// `failed`(쥔 글을 넘기지 못함). 글 · 첨부 이름은 입력 칸에 되돌릴 수 있게 함께.
+    UserDropped { client_id: String, reason: &'static str, text: Said, files: Vec<String> },
+    /// 채팅 타일만(Codex 어댑터) — 넘긴 글을 CLI 가 받지 않았다(끼워 넣을 수 없는 턴 · 그 사이 턴이 끝남 · 끊기에 버려짐). 세션 서버가
+    /// `UserQueued{held}` 로 바꿔 낸다 — 창에 이 꼴로 나가지 않는다.
+    UserBounced { client_id: String },
     /// 어댑터가 낼 때는 악수 실패(`protocol`)다 — 서버는 그 프로세스를 닫는다.
     Exited {
         code: Option<i32>,
@@ -651,6 +661,17 @@ impl Step {
     pub(crate) fn line(s: String) -> Self {
         Step { evs: Vec::new(), stdin: vec![s] }
     }
+}
+
+/// 채팅 타일 — 지금 보낸 사람 글이 어떻게 되는가(어댑터가 답하고 세션 서버가 고른다).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Steer {
+    /// 도는 턴이 없다 — 새 턴을 연다.
+    Idle,
+    /// 도는 턴(· 아직 턴을 열지 않은 보낸 글 · 카드 대기)에 끼워 넣는다 — CLI 가 같은 턴에서 읽는다.
+    Join,
+    /// 끼워 넣을 수 없는 턴(압축 · 검토) — 서버가 쥐었다가 턴이 끝나면 보낸다.
+    Hold,
 }
 
 /// 사람 글에 붙인 그림 하나 — 서버가 앱 첨부 자리 안의 그림 파일인지 본 뒤에만 선다. `data` 는 Claude 몫 base64(Codex 는 `None`).

@@ -25,6 +25,10 @@ fn launch_src() -> String {
     lf(include_str!("launch.rs"))
 }
 
+fn queue_src() -> String {
+    lf(include_str!("queue.rs"))
+}
+
 fn proxy_src() -> String {
     lf(include_str!("../chat_tile_proxy.rs"))
 }
@@ -119,12 +123,38 @@ fn chat_tile_spawns_only_from_the_send_op() {
 fn chat_tile_stdin_only_human() {
     let src = src();
     let launch = launch_src();
-    assert_eq!(src.matches(".encode_user(").count(), 1);
+    let queue = queue_src();
+    // 사람 글의 문지기는 하나 — `queue::deliver` 만 `encode_user` 를 부르고, 그것을 부르는 곳은 보내기 몸과 쥔 글 넘기기 둘
+    assert_eq!(src.matches(".encode_user(").count(), 0);
+    assert_eq!(queue.matches(".encode_user(").count(), 1);
+    let deliver = body_of(&queue, "pub(super) fn deliver(");
+    assert!(deliver.contains("a.encode_user(&out.text, &out.images, Some(client_id))"));
+    assert_eq!(src.matches("queue::deliver(").count(), 1);
+    assert_eq!(code_of(&queue).matches("deliver(").count() - code_of(&queue).matches("fn deliver(").count(), 1);
+    assert!(body_of(&queue, "pub(super) fn flush_held(").contains("deliver(chat, st, &id, &said, &files, &out)"));
     let body = body_of(&src, "fn send_text<");
-    assert!(body.contains(".encode_user(&text, images, Some(client_id))"));
+    assert!(body.contains("queue::deliver(chat, &mut st, client_id, said, &names, &out)?;"));
+    // 쥔 글은 받은 몸 그대로 다시 간다 — 넘기기 · 튕김은 몸을 짓거나 고치지 않는다
+    for f in ["pub(super) fn flush_held(", "pub(super) fn bounce("] {
+        let b = body_of(&queue, f);
+        assert!(!b.contains("Outgoing {") && !b.contains("with_file_refs") && !b.contains(".text ="), "{f}");
+    }
+    assert_eq!(code_of(&queue).matches("Outgoing {").count(), 1, "구조체 선언뿐 — 몸은 보내기 몸에서만 선다");
+    // 서버가 짓는 사건은 받아 둔 글의 상태 둘뿐 — 그 길은 `queue_ev` 하나
+    assert_eq!(src.matches("chat_proc::push(").count(), 0);
+    assert_eq!(queue.matches("chat_proc::push(").count(), 1);
+    assert!(body_of(&queue, "pub(super) fn queue_ev(").contains("matches!(ev, Ev::UserQueued { .. } | Ev::UserDropped { .. })"));
+    for (at, _) in code_of(&src).match_indices("queue_ev(") {
+        let rest = &code_of(&src)[at..];
+        assert!(rest.starts_with("queue_ev(chat, &mut st, ev)"), "{}", &rest[..60.min(rest.len())]);
+    }
+    for bad in ["log::", "eprintln!", "println!"] {
+        assert!(!code_of(&queue).contains(bad), "queue.rs: {bad}");
+    }
     // 글은 사람 글 + 서버가 다시 본 첨부 경로 꼬리 하나에서만 선다 · 그림은 서버가 다시 본 것만(창의 보내기 — 다리는 첨부가 없다)
     assert_eq!(body.matches("let text = ").count(), 1);
     assert!(body.contains("let text = super::side_chat::with_file_refs(said, files);"));
+    assert!(body.contains("let out = queue::Outgoing { text, images: images.to_vec(), skills: skills.to_vec() };"));
     let send = body_of(&src, "fn op_send(");
     assert!(send.contains("let images = super::side_chat::chat_images(&b.images, cli == Cli::Claude).map_err(as_tile)?;"));
     assert!(send.contains("let files = super::side_chat::files_checked(&b.files).map_err(as_tile)?;"));
@@ -138,15 +168,14 @@ fn chat_tile_stdin_only_human() {
     assert!(body_of(&src, "pub(crate) fn bridge_resolve(").contains("decide_plain(&chat, &mut st, request_id, decision, None)"));
     assert!(body_of(&src, "fn op_decide(").contains(".encode_tile_answer(&b.request_id, answer)"));
     for (enc, f) in [
-        (".encode_set_model(", "fn op_set_model("),
-        (".encode_model_default(", "fn op_set_model("),
-        (".encode_set_effort(", "fn op_set_effort("),
+        (".encode_set_model(", "fn set_model("),
+        (".encode_model_default(", "fn set_model("),
+        (".encode_set_effort(", "fn set_effort("),
         (".encode_interrupt(", "fn op_interrupt("),
-        (".encode_set_perm_mode(", "fn op_set_perm_mode("),
+        (".encode_set_perm_mode(", "fn set_perm_mode("),
         (".encode_set_collab_mode(", "fn op_set_collab_mode("),
         (".encode_tile_answer(", "fn op_decide("),
         (".encode_compact(", "fn op_compact("),
-        (".encode_tile_skills(", "fn send_text<"),
         (".encode_rewind(", "fn op_rewind("),
         (".encode_review(", "fn op_review("),
         (".encode_set_tier(", "fn op_set_tier("),
@@ -172,19 +201,25 @@ fn chat_tile_stdin_only_human() {
     assert_eq!(codex_code.matches("\"origin\": \"user\"").count(), 4);
     assert_eq!(enc_goal.matches("\"origin\": \"user\"").count(), 4);
     assert!(!codex_code.contains("\"origin\":\"user\"") && !src.contains("origin"));
-    // 스킬은 이름만 · 그다음 사람 글 — 스킬 항목은 그 글과 같은 줄에만 든다
-    assert!(body.contains("a.encode_tile_skills(skills)"));
-    assert!(body.find(".encode_tile_skills(").unwrap() < body.find(".encode_user(").unwrap());
+    // 스킬은 이름만 · 그다음 사람 글 — 스킬 항목은 그 글과 같은 줄에만 든다. 보내기 몸은 이름을 보고 비우기만 하고(쥘 글도) 싣는 것은 문지기
+    assert_eq!(src.matches(".encode_tile_skills(").count(), 2);
+    assert!(body.contains("a.encode_tile_skills(skills).map_err(|w| fail(w, \"the skill was not found\"))?;\n        let _ = a.encode_tile_skills(&[]);"));
+    assert_eq!(queue.matches(".encode_tile_skills(").count(), 1);
+    assert!(deliver.find(".encode_tile_skills(&out.skills)").unwrap() < deliver.find(".encode_user(").unwrap());
     assert!(body_of(&src, "fn op_compact(").contains(".encode_compact(instructions.as_deref())"));
     assert!(body_of(&src, "fn op_rewind(").contains(".encode_rewind(&b.anchor, scope, b.dry_run, last_seen.as_deref())"));
-    assert_eq!(src.matches("chat_proc::apply(").count(), 16, "사람의 op 열넷(보내기는 보내기 몸 · 결정은 늘 허용 · 질문 답만) + 허용 · 거절의 결정 몸 + [중지] 의 목표 멈춤");
-    assert_eq!(body.matches("chat_proc::apply(&**chat, &mut st, step)").count(), 1, "보내기 몸");
-    assert!(!send.contains("chat_proc::apply("), "창의 보내기는 보내기 몸을 거친다");
+    assert_eq!(src.matches("chat_proc::apply(").count(), 15, "사람의 op 열셋(결정은 늘 허용 · 질문 답만) + 허용 · 거절의 결정 몸 + [중지] 의 목표 멈춤");
+    assert_eq!(queue.matches("chat_proc::apply(").count(), 1, "사람 글은 문지기 하나");
+    assert_eq!(deliver.matches("chat_proc::apply(chat, st, step)").count(), 1);
+    assert!(!body.contains("chat_proc::apply(") && !send.contains("chat_proc::apply("), "보내기는 문지기를 거친다");
+    // 사건 처리는 stdin 에 쓰지 않는다 — 쥔 글 넘기기는 다른 스레드(`flush_soon`)가 항목을 다시 잡고 한다
+    assert!(body_of(&src, "fn on_event(").contains("queue::flush_soon(self.id.clone())"));
+    assert!(!body_of(&src, "fn on_event(").contains("flush_held("));
     for f in [
         "fn op_interrupt(",
-        "fn op_set_model(",
-        "fn op_set_effort(",
-        "fn op_set_perm_mode(",
+        "fn set_model(",
+        "fn set_effort(",
+        "fn set_perm_mode(",
         "fn op_set_collab_mode(",
         "fn op_decide(",
         "fn op_compact(",
@@ -237,6 +272,21 @@ fn chat_tile_stdin_only_human() {
     }
     use super::super::ipc::{frame, Grade};
     assert_eq!(frame::required_grade("chat_tile_decide"), Some(Grade::Write), "승인 등급 프레임이 아니다");
+}
+
+/// 턴 중 보내기가 다리의 문지기를 느슨하게 하지 않는다 — 다리가 보는 항목은 받아 둔 글이 있으면 "도는 중"(쥔 글을 넘기기 전 · 넘긴 글이 읽히기 전에도) ·
+/// 다리의 넣기는 보내기 몸 그대로(문지기 `chat_gate` 는 채팅 잠금 안에서 먼저) · 쥔 글 취소는 다리의 창구가 아니다.
+#[test]
+fn chat_tile_steer_keeps_the_bridge_gate() {
+    let src = src();
+    let view = body_of(&src, "fn bridge_view(");
+    assert!(view.contains("status: if st.queue.is_empty() { st.core.status() } else { Status::Running },"));
+    let bridge = body_of(&src, "pub(crate) fn bridge_send(");
+    assert!(bridge.find("chat_gate(enabled, &bridge_view(&chat, &st), false)?;").unwrap() < bridge.find("send_text(").unwrap());
+    let gate = lf(include_str!("../messenger_bridge/logic.rs"));
+    let gate = body_of(&gate, "pub(crate) fn chat_gate(");
+    assert!(gate.contains("if !matches!(v.status, Status::Ready | Status::Stopped) || v.bg_agents > 0 || bridge_turn {"));
+    assert!(!queue_src().contains("bridge"), "다리는 받아 둔 글에 닿지 않는다");
 }
 
 /// 환경은 헤드리스 턴 · 사이드 채팅과 같은 공용 정화 한 번 — AYNX 신호 · 권한 결정 토큰 · 스트림 표지 없음. 사용자 추가 인자 · 폴더 신뢰 판정 ·
@@ -897,6 +947,21 @@ fn chat_tile_last_model_text() {
     assert_eq!(super::last_model_text(&[tool]), None);
 }
 
+/// 서버를 붙잡는 것은 모델 · 도구가 도는 턴뿐 — 권한 카드 대기(사람이 없으면 끝나지 않는다) · 띄우는 중 · 쉬는 타일(백그라운드만 남은 것 포함 —
+/// 상태가 `Ready`)은 아니다. 백그라운드 목록은 판정 재료에 없다.
+#[test]
+fn chat_tile_busy_counts_only_running_turns() {
+    use super::super::chat_proc::Status;
+    assert!(super::holds_server(Status::Running, false), "도는 턴");
+    assert!(!super::holds_server(Status::Running, true), "카드 대기");
+    for s in [Status::Stopped, Status::Starting, Status::Ready] {
+        assert!(!super::holds_server(s, false), "{s:?}");
+    }
+    let body = body_of(&src(), "pub(crate) fn running_turns(").to_string();
+    assert!(body.contains("holds_server(st.core.status(), st.core.has_pending())"));
+    assert!(!body.contains("background") && !body.contains("bg_agents"), "백그라운드만 남은 타일은 세지 않는다");
+}
+
 /// 채팅 타일은 메신저 다리의 **둘째 대상**이다 — 에이전트 상태 표(신호 · 띄우며 적은 연결)에 `ct-` 를 싣지 않고 장부 행에만 있다. 이 표가 다리를
 /// 아는 곳은 순수 층에서 가져온 판정 재료(한 줄)와 `on_event` 안의 사건 밀기 하나뿐이고 · 터미널 카드 표 · 다리의 잠금 쪽 함수는 모른다.
 #[test]
@@ -969,7 +1034,7 @@ mod live {
     use super::super::super::tests::live::{config, connect_retry, err_code, hello, ok_body, test_pipe, SESSION_STATE};
     use super::super::super::tests_side_chat::{CWD_LOG_ENV, FAKE_ENV, FAKE_TEST, REWIND_MARK_ENV, STDIN_LOG_ENV};
     use super::super::super::{os, serve};
-    use super::super::{FakeCli, EVENT};
+    use super::super::{FakeCli, EVENT, SEEN_EVENT};
     use super::{linked, new_id, scratch, slash};
     use serde_json::{json, Value};
     use std::collections::VecDeque;
@@ -994,13 +1059,15 @@ mod live {
     struct Client {
         s: BoxStream,
         evs: VecDeque<Value>,
+        /// 완료 확인 방송(`chat-tile-seen`) — 답보다 먼저 올 수 있어 `call` 이 모은다.
+        seen: VecDeque<Value>,
         id: u64,
     }
 
     impl Client {
         async fn connect(pipe: &str) -> Client {
             let (s, _) = connect_retry(pipe).await;
-            let mut c = Client { s, evs: VecDeque::new(), id: 0 };
+            let mut c = Client { s, evs: VecDeque::new(), seen: VecDeque::new(), id: 0 };
             ok_body(c.call(Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await);
             c
         }
@@ -1021,6 +1088,8 @@ mod live {
                     Frame::Event { name, body, .. } => {
                         if name == EVENT {
                             self.evs.push_back(body);
+                        } else if name == SEEN_EVENT {
+                            self.seen.push_back(body);
                         }
                     }
                     f => return f,
@@ -1191,6 +1260,29 @@ mod live {
         let roots: Vec<(String, u32)> = super::super::live_pids().into_iter().filter(|(c, _)| *c == chat).collect();
         assert_eq!(roots.len(), 1, "{roots:?}");
         assert!(os::pid_alive(roots[0].1));
+        assert_eq!(super::super::running_turns(), 0, "끝난 턴은 서버를 붙잡지 않는다");
+
+        // ── 완료 확인 공유(판 47) — 다른 세대 · 아직 없는 번호 · 없는 채팅 · 틀린 id 는 방송하지 않고, 턴 끝 번호면 `chat-tile-seen{chat, epoch, seq}` 하나
+        // (몸은 그 셋뿐 · 표는 그대로) ──
+        let end = evs.last().unwrap()["seq"].as_u64().unwrap();
+        for (c, ep, sq) in [(chat.as_str(), e1 + 1000, end), (chat.as_str(), e1, end + 1000), (new_id(199).as_str(), e1, end), ("a b", e1, end)] {
+            let r = a.ok(Grade::Write, "chat_tile_seen", json!({ "chat": c, "epoch": ep, "seq": sq })).await;
+            assert_eq!(r["sent"], false, "{c} {ep} {sq}");
+        }
+        assert_eq!(err_code(a.call(Grade::Read, "chat_tile_seen", json!({ "chat": chat, "epoch": e1, "seq": end })).await), code::GRADE_MISMATCH);
+        assert!(a.seen.is_empty(), "낡은 확인은 방송하지 않는다: {:?}", a.seen);
+        assert_eq!(a.ok(Grade::Write, "chat_tile_seen", json!({ "chat": chat, "epoch": e1, "seq": end })).await["sent"], true);
+        let seen = loop {
+            if let Some(b) = a.seen.pop_front() {
+                break b;
+            }
+            match a.read().await {
+                Frame::Event { name, body, .. } if name == SEEN_EVENT => break body,
+                Frame::Event { name, body, .. } if name == EVENT => a.evs.push_back(body),
+                _ => {}
+            }
+        };
+        assert_eq!(seen, json!({ "chat": chat, "epoch": e1, "seq": end }));
 
         // ── 옛 세대 ──
         assert!(a.err(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": 0, "text": "x", "clientId": "c9" })).await.contains("[stale-chat]"));
@@ -1207,6 +1299,7 @@ mod live {
         assert_eq!(snap["status"], "running");
         assert_eq!(snap["pending"][0]["requestId"], req.as_str());
         assert!(!snap.to_string().contains(&token), "스냅숏에 토큰");
+        assert_eq!(super::super::running_turns(), 0, "카드를 기다리는 턴은 서버를 붙잡지 않는다");
         let decide = |id: &str, d: &str, ep: u64| json!({ "chat": chat, "epoch": ep, "requestId": id, "decision": d });
         assert!(a.err(Grade::Write, "chat_tile_decide", decide("nope", "allow", e1)).await.contains("[unknown-request]"));
         assert!(a.err(Grade::Write, "chat_tile_decide", decide(&req, "allow", e1 + 1000)).await.contains("[stale-chat]"));
@@ -1238,9 +1331,11 @@ mod live {
         assert_eq!(models(), [json!("sonnet"), json!("claude-haiku-5-5")]);
         a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "long one", "clientId": "c3" })).await;
         a.until(&chat, |e| t(e) == "turnStarted").await;
+        assert_eq!(super::super::running_turns(), 1, "도는 턴은 서버를 붙잡는다");
         assert_eq!(a.ok(Grade::Write, "chat_tile_interrupt", json!({ "chat": chat, "epoch": e1 })).await, true);
         let evs = a.until(&chat, |e| t(e) == "turnEnded").await;
         assert_eq!(evs.last().unwrap()["ev"]["outcome"], "interrupted");
+        assert_eq!(super::super::running_turns(), 0);
 
         // stdin 의 사람 글은 보낸 글 그대로(머리글 · 첨부 꼬리 없음)
         let said: Vec<String> = std::fs::read_to_string(&stdin_log)
@@ -1756,6 +1851,180 @@ mod live {
             servers: Vec::new(),
         }));
         super::super::set_enabled_for_test(Some(true));
+    }
+
+    /// 받아 둔 글의 사건 하나(`userQueued` · `userDropped`)를 `(꼬리표, clientId, 상태 또는 까닭, 글)` 로.
+    fn queued_of(evs: &[Value]) -> Vec<(String, String, String, String)> {
+        evs.iter()
+            .map(|e| &e["ev"])
+            .filter(|e| t(e) == "userQueued" || t(e) == "userDropped")
+            .map(|e| {
+                let word = if t(e) == "userQueued" { &e["state"] } else { &e["reason"] };
+                (t(e).to_string(), e["clientId"].as_str().unwrap().to_string(), word.as_str().unwrap().to_string(), e["text"].as_str().unwrap().to_string())
+            })
+            .collect()
+    }
+
+    fn q(tag: &str, id: &str, word: &str, text: &str) -> (String, String, String, String) {
+        (tag.into(), id.into(), word.into(), text.into())
+    }
+
+    /// stdin 에 그 글이 몇 번 갔나(방법별 — Codex `turn/start` · `turn/steer`).
+    fn codex_sends(log: &std::path::Path, text: &str) -> Vec<String> {
+        stdin_lines(log)
+            .into_iter()
+            .filter(|v| v["params"]["input"][0]["text"] == text)
+            .map(|v| v["method"].as_str().unwrap_or("").to_string())
+            .collect()
+    }
+
+    /// Codex 턴 중 보내기 — 도는 턴에 끼움(`passed` → 적히면 `userAccepted` · 대기 칸이 빈다) · 턴 중 `/` 글 `[turn-running]` · 넘긴 글 취소
+    /// `[already-passed]` · 끊기에 버려진 글은 쥠으로 되돌아가 새 턴으로 **한 번** 다시 간다 · 압축 턴 중의 글은 서버가 쥔다(`held` · stdin 없음) ·
+    /// 쥔 글 취소 · 옛 세대 거절 · 그 턴이 끝나면 보낸 순서로 한 번 · CLI 가 끝나면 남은 글은 `userDropped{exited}`(글과 함께) · 스냅숏 `queued` · `steer`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn chat_tile_steer_codex_with_fake_cli() {
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("steer-codex");
+        let tile = root.join("tile");
+        std::fs::create_dir_all(&tile).unwrap();
+        let stdin_log = root.join("stdin.txt");
+        fake_tile(&root, "codex", vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned())]);
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        super::super::close_all();
+        let chat = new_id(720);
+        let mut open = open_body(&chat, &tile, json!("main"));
+        open["cli"] = json!("codex");
+        let snap = a.ok(Grade::Write, "chat_tile_open", open).await;
+        assert_eq!((&snap["steer"], &snap["queued"]), (&json!(true), &json!([])));
+        a.ok(Grade::Write, "chat_tile_subscribe", json!({ "chat": chat, "window": "main" })).await;
+        let send = |e: u64, text: &str, id: &str| json!({ "chat": chat, "epoch": e, "text": text, "clientId": id });
+        let cancel = |e: u64, id: &str| json!({ "chat": chat, "epoch": e, "clientId": id });
+        let r = a.ok(Grade::Write, "chat_tile_send", send(0, "hi", "c1")).await;
+        let e1 = r["epoch"].as_u64().unwrap();
+        assert_eq!(r["delivery"], "turn");
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+
+        // ── 도는 턴에 끼움 ──
+        assert_eq!(a.ok(Grade::Write, "chat_tile_send", send(e1, "hold", "c2")).await["delivery"], "turn");
+        a.until(&chat, |e| t(e) == "turnStarted").await;
+        assert!(a.err(Grade::Write, "chat_tile_send", send(e1, "/compact", "c9")).await.contains("[turn-running]"), "명령은 끼워 넣지 않는다");
+        assert_eq!(a.ok(Grade::Write, "chat_tile_send", send(e1, "also this", "c3")).await["delivery"], "passed");
+        let evs = a.until(&chat, |e| t(e) == "userAccepted" && e["clientId"] == "c3").await;
+        assert_eq!(queued_of(&evs), [q("userQueued", "c3", "passed", "also this")]);
+        assert_eq!(evs.last().unwrap()["ev"]["text"], "also this", "다른 창도 읽힌 글을 그린다");
+        assert_eq!(a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await["queued"], json!([]), "읽히면 빠진다");
+        assert!(a.err(Grade::Write, "chat_tile_cancel_held", cancel(e1, "c3")).await.contains("[unknown-message]"));
+        assert_eq!(codex_sends(&stdin_log, "also this"), ["turn/steer"]);
+
+        // ── 끊기에 버려진 넘긴 글 — 쥠으로 되돌아가 새 턴으로 한 번 ──
+        assert_eq!(a.ok(Grade::Write, "chat_tile_send", send(e1, "lost", "c4")).await["delivery"], "passed");
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["queued"], json!([{ "clientId": "c4", "text": "lost", "files": [], "state": "passed" }]));
+        assert!(a.err(Grade::Write, "chat_tile_cancel_held", cancel(e1, "c4")).await.contains("[already-passed]"));
+        assert_eq!(a.ok(Grade::Write, "chat_tile_interrupt", json!({ "chat": chat, "epoch": e1 })).await, true);
+        let evs = a.until(&chat, |e| t(e) == "turnEnded" && e["outcome"] == "ok").await;
+        assert_eq!(queued_of(&evs), [q("userQueued", "c4", "passed", "lost"), q("userQueued", "c4", "held", "lost"), q("userQueued", "c4", "passed", "lost")]);
+        let ks = kinds(&evs);
+        let int_end = evs.iter().position(|e| e["ev"]["outcome"] == "interrupted").unwrap();
+        let held = evs.iter().position(|e| e["ev"]["state"] == "held").unwrap();
+        let accepted = ks.iter().position(|k| k == "userAccepted").unwrap();
+        assert!(int_end < held && held < accepted, "끊긴 턴 끝 → 쥠 → 새 턴에서 읽힘: {ks:?}");
+        assert_eq!(codex_sends(&stdin_log, "lost"), ["turn/steer", "turn/start"], "CLI 에 없던 글만 한 번 다시");
+
+        // ── 압축 턴 — 서버가 쥔다 ──
+        assert_eq!(a.ok(Grade::Write, "chat_tile_compact", json!({ "chat": chat, "epoch": e1 })).await, true);
+        a.until(&chat, |e| t(e) == "turnStarted").await;
+        assert_eq!(a.ok(Grade::Write, "chat_tile_send", send(e1, "after compact", "c5")).await["delivery"], "held");
+        assert_eq!(a.ok(Grade::Write, "chat_tile_send", send(e1, "never mind", "c6")).await["delivery"], "held");
+        assert!(codex_sends(&stdin_log, "after compact").is_empty(), "쥔 글은 stdin 에 없다");
+        assert!(a.err(Grade::Write, "chat_tile_cancel_held", cancel(e1 + 1000, "c6")).await.contains("[stale-chat]"));
+        assert_eq!(a.ok(Grade::Write, "chat_tile_cancel_held", cancel(e1, "c6")).await, true);
+        let evs = a.until(&chat, |e| t(e) == "userDropped").await;
+        assert_eq!(queued_of(&evs), [q("userQueued", "c5", "held", "after compact"), q("userQueued", "c6", "held", "never mind"), q("userDropped", "c6", "canceled", "never mind")]);
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        assert_eq!(snap["queued"], json!([{ "clientId": "c5", "text": "after compact", "files": [], "state": "held" }]), "늦게 붙은 창도 같은 그림");
+        a.ok(Grade::Write, "chat_tile_interrupt", json!({ "chat": chat, "epoch": e1 })).await;
+        let evs = a.until(&chat, |e| t(e) == "turnEnded" && e["outcome"] == "ok").await;
+        assert_eq!(queued_of(&evs), [q("userQueued", "c5", "passed", "after compact")]);
+        assert!(kinds(&evs).contains(&"userAccepted".to_string()));
+        assert_eq!(codex_sends(&stdin_log, "after compact"), ["turn/start"], "턴이 끝난 뒤 한 번");
+        assert!(codex_sends(&stdin_log, "never mind").is_empty(), "취소한 글은 가지 않는다");
+
+        // ── CLI 끝 — 남은 글은 글과 함께 빠진다 ──
+        a.ok(Grade::Write, "chat_tile_send", send(e1, "hold", "c7")).await;
+        a.until(&chat, |e| t(e) == "turnStarted").await;
+        a.ok(Grade::Write, "chat_tile_send", send(e1, "lost", "c8")).await;
+        a.until(&chat, |e| t(e) == "userQueued" && e["clientId"] == "c8").await;
+        assert_eq!(a.ok(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await, true);
+        let evs = a.until(&chat, |e| t(e) == "userDropped").await;
+        let ks = kinds(&evs);
+        assert!(ks.iter().position(|k| k == "exited") < ks.iter().position(|k| k == "userDropped"), "끝 사건 뒤: {ks:?}");
+        assert_eq!(queued_of(&evs), [q("userDropped", "c8", "exited", "lost")]);
+
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        super::super::set_fake_for_test(None);
+        super::super::set_enabled_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Claude 턴 중 보내기 — 도는 턴에 끼움(사람 줄에 `uuid` · 재생으로 읽힘) · 압축 중에는 서버가 쥐고 압축이 끝난 뒤 새 턴으로 한 번 ·
+    /// 실행 인자에 `--replay-user-messages`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn chat_tile_steer_claude_with_fake_cli() {
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("steer-claude");
+        let tile = root.join("tile");
+        std::fs::create_dir_all(&tile).unwrap();
+        let stdin_log = root.join("stdin.txt");
+        fake_tile(&root, "claude", vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned())]);
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        super::super::close_all();
+        let chat = new_id(721);
+        a.ok(Grade::Write, "chat_tile_open", open_body(&chat, &tile, json!("main"))).await;
+        a.ok(Grade::Write, "chat_tile_subscribe", json!({ "chat": chat, "window": "main" })).await;
+        let send = |e: u64, text: &str, id: &str| json!({ "chat": chat, "epoch": e, "text": text, "clientId": id });
+        let users = |text: &str| stdin_lines(&stdin_log).into_iter().filter(|v| v["type"] == "user" && v["message"]["content"] == text).collect::<Vec<_>>();
+        let e1 = a.ok(Grade::Write, "chat_tile_send", send(0, "hello", "c1")).await["epoch"].as_u64().unwrap();
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        assert!(super::super::argv_for_test().iter().any(|x| x == "--replay-user-messages"));
+
+        // ── 도는 턴에 끼움 ──
+        assert_eq!(a.ok(Grade::Write, "chat_tile_send", send(e1, "hold", "c2")).await["delivery"], "turn");
+        a.until(&chat, |e| t(e) == "turnStarted").await;
+        assert_eq!(a.ok(Grade::Write, "chat_tile_send", send(e1, "mid turn", "c3")).await["delivery"], "passed");
+        let evs = a.until(&chat, |e| t(e) == "userAccepted" && e["clientId"] == "c3").await;
+        assert_eq!(queued_of(&evs), [q("userQueued", "c3", "passed", "mid turn")]);
+        assert!(!kinds(&evs).contains(&"turnStarted".to_string()), "같은 턴");
+        let line = users("mid turn");
+        assert_eq!(line.len(), 1);
+        assert!(line[0]["uuid"].as_str().is_some_and(crate::side_chat::event::uuid_ok));
+        a.ok(Grade::Write, "chat_tile_interrupt", json!({ "chat": chat, "epoch": e1 })).await;
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+
+        // ── 압축 중 — 쥐었다가 압축 턴이 끝나면 새 턴으로 ──
+        assert_eq!(a.ok(Grade::Write, "chat_tile_compact", json!({ "chat": chat, "epoch": e1 })).await, true);
+        a.until(&chat, |e| t(e) == "compaction").await;
+        assert_eq!(a.ok(Grade::Write, "chat_tile_send", send(e1, "after compact", "c4")).await["delivery"], "held");
+        assert!(users("after compact").is_empty());
+        a.ok(Grade::Write, "chat_tile_interrupt", json!({ "chat": chat, "epoch": e1 })).await;
+        let evs = a.until(&chat, |e| t(e) == "userAccepted" && e["clientId"] == "c4").await;
+        assert_eq!(queued_of(&evs), [q("userQueued", "c4", "held", "after compact"), q("userQueued", "c4", "passed", "after compact")]);
+        a.until(&chat, |e| t(e) == "turnEnded").await;
+        assert_eq!(users("after compact").len(), 1, "한 번");
+
+        assert_eq!(a.ok(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await, true);
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        super::super::set_fake_for_test(None);
+        super::super::set_enabled_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// 값 표지(`SECRET-S7-…`)가 사건 · 스냅숏 · 로그 어디에도 없다.
@@ -2406,7 +2675,7 @@ fn attach(chat: &str) -> Value {
 
 /// 프로세스가 없으면 표에만(`false`) · 다음 띄우기의 인자에 그 값 · 고를 수 없는 값(bypass · 묻지 않기 · Claude 에 Codex 낱말 · 알리지 않은 auto ·
 /// Codex 에 계획 · CLI 정책 글자)은 `[bad-mode]` ·
-/// 열기의 틀린 `permMode` 는 버리고 열린다 · `null` 은 서버가 쥔 값을 지우지 않는다.
+/// 열기의 틀린 `permMode` 는 버리고 열린다(Claude auto 는 받는다) · `null` 은 서버가 쥔 값을 지우지 않는다.
 #[test]
 fn chat_tile_set_perm_mode_rules() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
@@ -2437,9 +2706,12 @@ fn chat_tile_set_perm_mode_rules() {
     assert_eq!(open_cli(&a, "claude", &cwd, json!("plan")).unwrap()["permMode"], "plan");
     assert_eq!(open_cli(&a, "claude", &cwd, json!("bypassPermissions")).unwrap()["permMode"], "plan");
     let b = new_id(201);
-    for bad in ["bypassPermissions", "dontAsk", "auto", "readOnly", "x y"] {
+    for bad in ["bypassPermissions", "dontAsk", "readOnly", "custom", "x y"] {
         assert_eq!(open_cli(&b, "claude", &cwd, json!(bad)).unwrap()["permMode"], Value::Null, "{bad}");
     }
+    // 새 타일이 물려받은 Claude auto — 띄우기 전에도 받는다(쓸 수 있는지는 CLI 가 알린다)
+    assert_eq!(open_cli(&b, "claude", &cwd, json!("auto")).unwrap()["permMode"], "auto");
+    assert_eq!(open_cli(&b, "claude", &cwd, json!("dontAsk")).unwrap()["permMode"], "auto", "금지 낱말은 덮지 않는다");
     assert!(open_cli(&b, "claude", &cwd, json!(3)).is_err(), "몸 꼴은 그대로 본다");
     // Codex — 칩 넷(CLI 가 알리기 전에는 받아 둔다) · 계획은 권한 모드가 아니다 · CLI 정책 글자는 받지 않는다
     let c = new_id(202);
@@ -2460,6 +2732,135 @@ fn chat_tile_set_perm_mode_rules() {
     super::set_fake_for_test(None);
     super::set_enabled_for_test(None);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 마지막 고르기 — 사람 op 셋의 성공만 적는다(Claude 계획 · Codex 협업 모드 · 실패는 안 적음) · Default 도 기억 · 모델 · 강도는 한 쌍 · CLI 별 · 읽기 op ·
+/// CLI 가 옮긴 모드(`shape`)는 안 적음 · 파일은 그 데이터 루트의 `last.json` 한 장.
+#[test]
+fn chat_tile_last_round_trip() {
+    use super::super::chat_proc::Host;
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("last");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    let last = || handle("chat_tile_last", json!({}), 0).unwrap();
+    assert_eq!(last(), json!({}), "고른 적 없음");
+    let a = new_id(260);
+    open_cli(&a, "claude", &cwd, Value::Null).unwrap();
+    set_mode(&a, 0, "acceptEdits").unwrap();
+    assert_eq!(last(), json!({ "claude": { "model": "", "effort": "", "permMode": "acceptEdits" } }));
+    set_mode(&a, 0, "plan").unwrap();
+    assert!(reason(set_mode(&a, 0, "bypassPermissions")).contains("[bad-mode]"));
+    assert_eq!(last()["claude"]["permMode"], "acceptEdits", "계획 모드 · 거절은 적지 않는다");
+    let model = |m: &str| handle("chat_tile_set_model", json!({ "chat": a, "epoch": 0, "model": m }), 0);
+    let effort = |e: Value| handle("chat_tile_set_effort", json!({ "chat": a, "epoch": 0, "effort": e }), 0);
+    model("opus").unwrap();
+    assert_eq!(last()["claude"], json!({ "model": "opus", "effort": "", "permMode": "acceptEdits" }));
+    effort(json!("high")).unwrap();
+    assert_eq!(last()["claude"], json!({ "model": "opus", "effort": "high", "permMode": "acceptEdits" }));
+    model("").unwrap();
+    assert_eq!(last()["claude"], json!({ "model": "", "effort": "high", "permMode": "acceptEdits" }), "Default 도 기억");
+    assert!(model("a b").is_err());
+    assert!(effort(json!("a b")).is_err());
+    assert!(reason(set_mode(&a, 7, "default")).contains("[stale-chat]"));
+    assert_eq!(last()["claude"], json!({ "model": "", "effort": "high", "permMode": "acceptEdits" }), "실패는 적지 않는다");
+    // CLI 가 옮긴 모드는 사람의 고르기가 아니다
+    let chat = super::find(&a).unwrap();
+    {
+        let mut st = super::lock(&chat.st);
+        let mut ev = Ev::CliMode { mode: "default".into(), choices: vec!["default".into(), "acceptEdits".into(), "plan".into()], chosen: None };
+        chat.shape(&mut st, &mut ev);
+        assert_eq!(st.perm_mode.as_deref(), Some("default"));
+    }
+    assert_eq!(last()["claude"]["permMode"], "acceptEdits");
+    // CLI 별 · 파일 한 장
+    let c = new_id(261);
+    open_cli(&c, "codex", &cwd, Value::Null).unwrap();
+    set_mode(&c, 0, "readOnly").unwrap();
+    assert_eq!(last()["codex"], json!({ "model": "", "effort": "", "permMode": "readOnly" }));
+    // Codex 칩 넷은 다 기억한다(전체 접근도 — 새 타일이 그 값으로 선다) · 협업 모드(계획)는 기억이 아니다
+    set_mode(&c, 0, "autoReview").unwrap();
+    assert_eq!(last()["codex"]["permMode"], "autoReview");
+    set_mode(&c, 0, "fullAccess").unwrap();
+    assert_eq!(last()["codex"]["permMode"], "fullAccess");
+    handle("chat_tile_set_collab_mode", json!({ "chat": c, "epoch": 0, "mode": "plan" }), 0).unwrap();
+    assert_eq!(attach(&c)["collabMode"], "plan");
+    assert_eq!(last()["codex"], json!({ "model": "", "effort": "", "permMode": "fullAccess" }), "협업 모드는 적지 않는다");
+    assert_eq!(last()["claude"]["effort"], "high");
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(root.join("last.json")).unwrap()).unwrap();
+    assert_eq!(file, last());
+    for id in [&a, &c] {
+        handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
+    }
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 읽을 때도 버린다 — 계획 모드 · 칩 밖 모드 · CLI 에 없는 모드 · 틀린 낱말 · 모르는 CLI · 깨진 글.
+#[test]
+fn chat_tile_last_parse_drops_bad_rows() {
+    let p = super::last::parse_for_test;
+    assert_eq!(
+        p(r#"{"claude":{"model":"opus","effort":"high","permMode":"auto"},"codex":{"model":"","effort":"","permMode":"auto"},"gemini":{"model":"g"}}"#),
+        json!({ "claude": { "model": "opus", "effort": "high", "permMode": "auto" }, "codex": { "model": "", "effort": "", "permMode": "auto" } })
+    );
+    for bad in ["plan", "bypassPermissions", "dontAsk", "custom", "fullAccess", "readOnly"] {
+        assert_eq!(p(&json!({ "claude": { "model": "", "effort": "", "permMode": bad } }).to_string()), json!({ "claude": { "model": "", "effort": "" } }), "{bad}");
+    }
+    for bad in ["plan", "default", "acceptEdits", "dangerFullAccess", "custom"] {
+        assert_eq!(p(&json!({ "codex": { "permMode": bad } }).to_string()), json!({ "codex": { "model": "", "effort": "" } }), "{bad}");
+    }
+    for ok in ["readOnly", "auto", "autoReview", "fullAccess"] {
+        assert_eq!(p(&json!({ "codex": { "permMode": ok } }).to_string()), json!({ "codex": { "model": "", "effort": "", "permMode": ok } }), "{ok}");
+    }
+    assert_eq!(p(r#"{"claude":{"model":"a b","effort":""},"codex":{"model":"x","effort":"a;b"}}"#), json!({}));
+    for bad in ["", "{", "[]", "3", r#"{"claude":"opus"}"#] {
+        assert_eq!(p(bad), json!({}), "{bad}");
+    }
+}
+
+/// 기억을 적는 곳은 사람 op 셋뿐 — 채팅 잠금을 놓은 뒤(감싼 몸에 잠금이 없다) · 사건 · 결정 · 열기 · 다리 · MCP 에는 없다.
+#[test]
+fn last_written_only_by_human_ops() {
+    let src = src();
+    let code = code_of(&src);
+    assert_eq!(code.matches("last::note_").count(), 3);
+    for (f, call) in [
+        ("fn op_set_model(", "last::note_pick(cli, &model, effort.as_deref());"),
+        ("fn op_set_effort(", "last::note_pick(cli, &model, effort.as_deref());"),
+        ("fn op_set_perm_mode(", "last::note_mode(cli, &mode);"),
+    ] {
+        let b = body_of(&src, f);
+        assert!(b.contains(call), "{f}");
+        assert!(!b.contains("lock("), "{f}: 채팅 잠금 밖에서 적는다");
+    }
+    // 협업 모드(계획) · 열기의 복원 · 대화 놓기 · 권한 카드 답(MCP 세션 허용 포함) · 메신저 다리는 적지 않는다
+    for f in [
+        "fn shape(",
+        "fn op_decide(",
+        "fn op_open(",
+        "fn on_event(",
+        "fn op_set_collab_mode(",
+        "fn open_modes(",
+        "fn note_released(",
+        "pub(crate) fn bridge_send(",
+        "pub(crate) fn bridge_resolve(",
+    ] {
+        assert!(!body_of(&src, f).contains("last::"), "{f}");
+    }
+    assert!(!lf(include_str!("released.rs")).contains("last::"));
+    let last = lf(include_str!("last.rs"));
+    assert_eq!(last.matches("fn update(").count(), 1);
+    assert_eq!(code_of(&last).matches("update(cli,").count(), 2, "note_mode · note_pick 둘");
+    assert!(!last.contains("encode_") && !last.contains("chat_proc"));
+    for dir in ["src/mcp", "src/orchestration", "src/server/messenger_bridge"] {
+        for (name, s) in sources_under(dir) {
+            assert!(!s.contains("note_pick") && !s.contains("note_mode") && !s.contains("chat_tile::last"), "{name}");
+        }
+    }
 }
 
 /// 다리의 카드 몫 — 도구 권한 카드만(계획 · 질문 카드는 `bridge_cards` 에 없고 `bridge_resolve` 가 거절) · 요약은 제목 · 내용 한 줄 · 옛 세대 · 없는 요청 ·
@@ -2549,6 +2950,18 @@ fn chat_tile_mode_tracks_cli_changes() {
         chat.shape(&mut st, &mut ev);
         assert_eq!(st.perm_mode.as_deref(), Some("auto"), "CLI 가 알린 auto 는 따라간다");
     }
+    // 열기의 auto — 미지원 모델이면 CLI 가 default 로 뜨고 알린 값을 따라간다(다시 띄울 때 auto 를 싣지 않는다)
+    let u = new_id(212);
+    open_cli(&u, "claude", &cwd, json!("auto")).unwrap();
+    let chat_u = super::find(&u).unwrap();
+    {
+        let mut st = super::lock(&chat_u.st);
+        assert_eq!(st.perm_mode.as_deref(), Some("auto"));
+        let mut ev = mode_ev("default", &base);
+        chat_u.shape(&mut st, &mut ev);
+        assert_eq!(st.perm_mode.as_deref(), Some("default"), "미지원 모델의 auto 는 CLI 가 알린 default 로");
+        assert!(matches!(&ev, Ev::CliMode { chosen: Some(c), .. } if c == "default"));
+    }
     let b = new_id(211);
     open_cli(&b, "claude", &cwd, Value::Null).unwrap();
     let chat_b = super::find(&b).unwrap();
@@ -2591,9 +3004,9 @@ fn chat_tile_mode_tracks_cli_changes() {
     let decide = body_of(&src, "fn op_decide(");
     let enc = decide.find(".map_err(|w| fail(w, \"the decision was not sent\"))?;").unwrap();
     assert!(decide.find("st.perm_mode = Some(m);").unwrap() > enc);
-    let set = body_of(&src, "fn op_set_perm_mode(");
-    assert!(set.find("st.perm_mode = Some(b.mode);\n    chat_proc::apply").unwrap() > set.find(".encode_set_perm_mode(&b.mode)").unwrap());
-    for id in [&a, &b] {
+    let set = body_of(&src, "fn set_perm_mode(");
+    assert!(set.find("st.perm_mode = Some(b.mode.clone());\n    chat_proc::apply").unwrap() > set.find(".encode_set_perm_mode(&b.mode)").unwrap());
+    for id in [&a, &b, &u] {
         handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
     }
     super::set_fake_for_test(None);
@@ -2981,7 +3394,10 @@ fn chat_tile_send_skills_rules() {
     assert!(send.find("\"bad-skill\"").unwrap() < send.find("find(&b.chat)?").unwrap(), "표 앞");
     assert!(send.contains("send_text(&chat, st, b.epoch, &b.text, "), "말풍선 글은 친 그대로");
     let body = body_of(&src, "fn send_text<");
-    assert!(body.contains("st.sent.push_back(Sent { client_id: client_id.to_string(), text: said.to_string(), files: names });"));
+    assert!(body.contains("queue::deliver(chat, &mut st, client_id, said, &names, &out)?;"));
+    let queue = queue_src();
+    let deliver = body_of(&queue, "pub(super) fn deliver(");
+    assert!(deliver.contains("st.sent.push_back(Sent { client_id: client_id.to_string(), text: said.to_string(), files: files.to_vec() });"));
 }
 
 /// 사건 셋은 스냅숏의 칸으로 남는다 — 처음엔 셋 다 `null` · 프로세스가 끝나도 남는다 · 지금 턴 꼬리에는 압축 표지만(목록 · 사용량은 칸이 맞춘다).
@@ -3710,6 +4126,54 @@ fn chat_tile_claude_env_has_checkpointing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Claude 채팅 타일은 앱 첨부 자리를 `--add-dir` 로 싣는다 — 새 대화 · 이어 가기 같게, 폴더는 지금 만든다. 자리를 못 만들면 인자 없이 뜬다.
+/// Codex 타일에는 없다.
+#[test]
+fn chat_tile_claude_adds_attachment_dir() {
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("adddir");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    let att = root.join("attachments");
+    let added = |id: &str, conv: Option<&str>| {
+        let chat = super::find(id).unwrap();
+        let mut st = super::lock(&chat.st);
+        st.conversation = conv.map(str::to_string);
+        let proc = super::super::chat_proc::ProcId::next();
+        super::note_argv_for_test(&[]);
+        let l = super::launch::prepare(&chat.id, &st, proc).unwrap();
+        drop(l);
+        crate::chat_token::revoke(id, proc);
+        let argv = super::argv_for_test();
+        assert!(!argv.is_empty());
+        argv.iter().position(|x| x == "--add-dir").map(|i| argv[i + 1].clone())
+    };
+    let a = new_id(470);
+    open_cli(&a, "claude", &cwd, Value::Null).unwrap();
+    assert!(!att.exists());
+    let want = super::super::side_chat::plain_path(&std::fs::canonicalize(root.clone()).unwrap().join("attachments"));
+    assert_eq!(added(&a, None).as_deref(), Some(want.as_str()), "새 대화");
+    assert!(att.is_dir(), "폴더를 지금 만든다");
+    assert_eq!(added(&a, Some("11111111-2222-4333-8444-0000000000c1")).as_deref(), Some(want.as_str()), "이어 가기");
+    // 자리에 파일이 있어 폴더를 못 만들면 허용 없이 그대로 뜬다
+    std::fs::remove_dir_all(&att).unwrap();
+    std::fs::write(&att, "x").unwrap();
+    assert_eq!(super::launch::attach_dir(&att), None);
+    assert_eq!(added(&a, None), None, "자리를 못 만들면 인자 없음");
+    handle("chat_tile_close", json!({ "chat": a }), 0).unwrap();
+    std::fs::remove_file(&att).unwrap();
+    let b = new_id(471);
+    open_cli(&b, "codex", &cwd, Value::Null).unwrap();
+    assert_eq!(added(&b, None), None, "Codex 에는 없다");
+    assert!(!att.exists(), "Codex 는 자리를 만들지도 않는다");
+    handle("chat_tile_close", json!({ "chat": b }), 0).unwrap();
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// 되감기를 부르는 길은 사람 op 하나 — MCP · 오케스트레이션 · 프로듀서 · 사이드 채팅 · 메신저 다리는 그 op · 메서드를 모른다.
 #[test]
 fn chat_tile_rewind_has_no_other_caller() {
@@ -3829,6 +4293,26 @@ fn fake_codex() -> i32 {
                         turn_end(&t, "completed");
                     }
                 }
+            }
+            // 실측 꼴 — 도는 턴과 id 가 맞으면 받아 곧 대화에 적는다(글 `lost` 는 받기만 하고 적지 않는다 — 끊기에 버려지는 글) · 턴 없음 · 어긋남은 -32600
+            "turn/steer" => match held.as_deref() {
+                Some(t) if p["expectedTurnId"] == t => {
+                    ok(json!({ "turnId": t }));
+                    if p["input"][0]["text"] != "lost" {
+                        fake_out(&json!({ "method": "item/started", "params": { "turnId": t, "item": { "type": "userMessage", "id": "ms", "clientId": p["clientUserMessageId"] } } }));
+                    }
+                }
+                Some(t) => fake_out(&json!({ "id": v["id"], "error": { "code": -32600, "message": format!("expected active turn id `{}` but found `{t}`", p["expectedTurnId"]) } })),
+                None => fake_out(&json!({ "id": v["id"], "error": { "code": -32600, "message": "no active turn to steer" } })),
+            },
+            // 압축 턴 — 끊기를 기다린다
+            "thread/compact/start" => {
+                n += 1;
+                let t = format!("k{n}");
+                ok(json!({}));
+                fake_out(&json!({ "method": "turn/started", "params": { "turn": { "id": t } } }));
+                fake_out(&json!({ "method": "item/started", "params": { "turnId": t, "item": { "type": "contextCompaction", "id": "cc" } } }));
+                held = Some(t);
             }
             // 실측 — 하위 스레드의 끊기는 그 하위 턴만 끝낸다(본 스레드에 활동 표지 없음)
             "turn/interrupt" if p["threadId"] == FAKE_SUB => {
@@ -3960,11 +4444,33 @@ fn fake_claude() -> i32 {
     let mcp = mcp.replace("\"aynx-sessions\"", &format!("\"{aynx}\""));
     let settings = include_str!("../../side_chat/fixtures/claude-2.1.332-settings.jsonl").lines().next().unwrap_or("").replace("SECRET-", "SECRET-S7-");
     let mut bg: Vec<FakeTask> = Vec::new();
+    // 실측 꼴의 턴 중 글 — `hold` 는 끊기를 기다리는 턴 · `/compact` 는 끊기를 기다리는 압축 · 그동안 온 사람 줄은 곧 `isReplay` 로 돌려준다(같은 턴)
+    let (mut holding, mut compacting) = (false, false);
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         fake_log(&line);
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
         let id = v["request_id"].as_str().unwrap_or("").to_string();
+        if v["type"] == "user" && holding {
+            fake_out(&json!({ "type": "user", "message": v["message"], "parent_tool_use_id": null, "uuid": v["uuid"], "isReplay": true }));
+            continue;
+        }
+        if v["type"] == "control_request" && v["request"]["subtype"] == "interrupt" && (holding || compacting) {
+            fake_out(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": {} } }));
+            if compacting {
+                fake_out(&json!({ "type": "system", "subtype": "status", "status": null, "compact_result": "failed", "compact_error": "Request was aborted." }));
+                fake_out(&json!({ "type": "result", "subtype": "success", "is_error": false, "num_turns": 0, "result": "" }));
+            } else {
+                fake_out(&json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "terminal_reason": "aborted_streaming", "num_turns": 1 }));
+            }
+            (holding, compacting) = (false, false);
+            continue;
+        }
+        if v["type"] == "user" && v["message"]["content"].as_str().is_some_and(|t| t.starts_with("/compact")) {
+            fake_out(&json!({ "type": "system", "subtype": "status", "status": "compacting" }));
+            compacting = true;
+            continue;
+        }
         match (v["type"].as_str(), v["request"]["subtype"].as_str()) {
             (Some("control_request"), Some("initialize")) => fake_out(&serde_json::from_str(&init.replace("\"request_id\":\"r1\"", &format!("\"request_id\":\"{id}\""))).unwrap()),
             (Some("control_request"), Some("mcp_status")) => fake_out(&serde_json::from_str(&mcp.replace("\"RID\"", &format!("\"{id}\""))).unwrap()),
@@ -3989,6 +4495,10 @@ fn fake_claude() -> i32 {
                     "bgsh" => {
                         bg = vec![BG_SHELL];
                         fake_bg_start(&bg, BG_SHELL, "toolu_bgC", "Bash");
+                    }
+                    "hold" => {
+                        holding = true;
+                        continue;
                     }
                     _ => {}
                 }

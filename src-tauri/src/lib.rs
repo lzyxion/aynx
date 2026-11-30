@@ -658,9 +658,12 @@ pub fn run() {
             server::chat_tile_proxy::chat_tile_mcp_status,
             server::chat_tile_proxy::chat_tile_cli_settings,
             server::chat_tile_proxy::chat_tile_stop_task,
+            server::chat_tile_proxy::chat_tile_cancel_held,
             server::chat_tile_proxy::chat_tile_close,
             server::chat_tile_proxy::chat_tile_attach,
             server::chat_tile_proxy::chat_tile_list,
+            server::chat_tile_proxy::chat_tile_last,
+            server::chat_tile_proxy::chat_tile_seen,
             server::chat_tile_proxy::chat_tile_subscribe,
             server::chat_tile_proxy::chat_tile_unsubscribe,
             // 볼트 — **값을 돌려주는 명령은 하나도 없다**(상태 · 목록 · 있는가까지) · MCP 에도 대응하는 도구가 없다.

@@ -66,7 +66,8 @@ pub(crate) enum Exit {
 /// 고아 자진 종료의 조건 묶음 — **바쁜 이유가 하나라도 있으면** 시계가 멈춘다. 살아 있는 세션이 하나라도 있으면 무기한이다.
 ///
 /// - **떨어진 세션으로 남은 쿼리 타일의 DB 연결은 세션으로 센다**(사용자 결정) — 사람이 닫거나 다시 붙일 때까지 서버가 산다.
-/// - **사이드 채팅 · 프로듀서 채팅 · 채팅 타일 프로세스는 바쁜 이유가 아니다** — 끝날 때 닫는다.
+/// - **사이드 채팅 · 프로듀서 채팅 프로세스는 바쁜 이유가 아니다** — 끝날 때 닫는다.
+/// - 채팅 타일은 **도는 턴만** 바쁜 이유다(`chat_turns` — 사용자 결정 · 권한 카드 대기 · 백그라운드만 남은 타일은 아니다). 쉬는 타일은 끝날 때 닫는다.
 /// - 진행 중 작업안(`plans`)과 살아 있는 Run(`runs`)은 바쁜 이유다. orphaned Run 은 아니다 — 그것만 남은 서버는 끝나도 파일이 남는다.
 /// - 자원 모니터는 여기 끼지 않는다(시험 `idle_exit_ignores_resources`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -75,11 +76,12 @@ pub(crate) struct Busy {
     pub sessions: usize,
     pub plans: usize,
     pub runs: usize,
+    pub chat_turns: usize,
 }
 
 impl Busy {
     pub(crate) fn idle(&self) -> bool {
-        self.clients == 0 && self.sessions == 0 && self.plans == 0 && self.runs == 0
+        self.clients == 0 && self.sessions == 0 && self.plans == 0 && self.runs == 0 && self.chat_turns == 0
     }
 }
 
@@ -132,6 +134,7 @@ impl Shared {
             sessions: sessions::live_count() + crate::db::table::kept_count(),
             plans: self.ai.ops.in_progress(),
             runs: self.ai.orch.active_count(),
+            chat_turns: super::chat_tile::running_turns(),
         }
     }
 
@@ -321,7 +324,7 @@ pub(crate) async fn run(cfg: Config) -> Exit {
                 }
                 if guard.observe(shared.busy(), Instant::now()) {
                     break format!(
-                        "idle for {}s with no clients, no sessions, no running plans and no active runs",
+                        "idle for {}s with no clients, no sessions, no running plans, no active runs and no running chat tile turns",
                         cfg.idle.as_secs()
                     );
                 }

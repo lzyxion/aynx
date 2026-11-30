@@ -12,6 +12,24 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+### What's new
+
+- **Chat form AI tiles remember your last picks**: a new chat tile starts with the model, effort and permission mode you last picked (also from a remote window), for Claude Code and Codex separately (Plan is not carried over). Open tiles keep their own settings.
+- **Answer chat tile cards from the keyboard**: while a card waits in the focused chat tile, `Ctrl+1` · `Ctrl+2` · `Ctrl+3` allow, deny or allow in this chat, `Ctrl+1`…`9` pick a question's option and `Ctrl+Enter` moves to the next question or answers, and `Ctrl+1` · `Ctrl+2` approve a plan or keep planning. The numbers show on the newest card's buttons.
+- **Send to a chat tile while it is answering**: type and press Enter during a turn (or while a card waits) and the agent reads your message in the same turn, as Claude Code does in the terminal. The message shows faded at the end of the chat until it is read. During a compaction or review Aynx holds it until that turn ends, and you can **Cancel** it there.
+- **Chat tiles in tab templates**: saving a tab as a template now keeps its chat form AI tiles (CLI, model, effort, permission mode and folder, without Plan). Each time you open the template they start as new, empty chats.
+- **Chat tiles in the session sheet**: chat form AI tiles now show as AI cards in the session sheet, the workspace badges and the alerts dock summary (running, waiting for permission, finished), also from other windows.
+- **Chat tiles catch up with terminal AI tiles**: **Ask AI** (from a terminal, a diff line or a query tile) can send to a chat tile and fills its input box without sending, `Ctrl+F` finds in the chat, code blocks in an answer have **Copy** and **Insert into terminal**, and right-clicking the chat opens the tile menu.
+- **Chat tiles show up in more places**: the agent dots on projects and worktrees (dock, start screen, branch graph), a project's open locations, and the tile picker and bar of the phone layout now include chat tiles. After a turn the conversation list, usage limits and worktree change counts refresh as they do for terminal AI tiles.
+- **Closing a tile asks only while it is working**: a tile that is still working (an AI turn running or waiting for permission, in a chat tile or a terminal AI tile, or a command running in a shell or SSH tile) asks once before it closes, and an idle tile closes right away. The same rule applies to closing several tabs, a second window or a workspace, and in a remote window, which no longer asks for every terminal tile.
+- **Long chat tile turns are no longer cut off after you close the window**: the session server stays up while a chat tile turn is running, even with no terminal sessions left.
+- **Finished chat tile turns are marked seen in every window**: looking at a finished chat tile in one window clears its mark and banner in the others, including remote windows.
+- **Claude plan limits update from chat tiles**: the 5-hour and 7-day usage percentages now refresh when you only use chat form AI tiles.
+- **Plan cards name the chat tile that asked**: a task plan requested from a chat tile shows its CLI, folder and conversation title instead of a fixed label.
+- **Messages sent to Claude Code mid-turn show in conversation views**: a message Claude Code took in while it was working was missing from the conversation history, the AI tile's chat view and reopened chats. It now shows where it was read.
+- **Claude Code chat tiles read attached files without asking**: a file you attach to a chat tile is read without a permission card, in any permission mode.
+- **Drop files on a chat tile**: files dragged from the file explorer or from a file tile onto a chat form AI tile, anywhere on the tile, are attached to its input box.
+
 ## [0.1.7] - 2026-11-24
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and the messenger changes need the new one.

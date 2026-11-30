@@ -8,9 +8,50 @@ export interface ComposerField {
   focus(opts?: FocusOptions): void;
 }
 
-export function setComposerText(el: ComposerField, text: string): void {
+/** `focus: false` = 커서 · 포커스를 옮기지 않는다(사람이 다른 곳을 보는 동안 넣는 글) */
+export function setComposerText(el: ComposerField, text: string, opts: { focus?: boolean } = {}): void {
   el.value = text;
   el.dispatchEvent(new Event("input", { bubbles: true }));
+  if (opts.focus === false) return;
   el.setSelectionRange(text.length, text.length);
   el.focus({ preventScroll: true });
+}
+
+/** 쓰던 글을 지우지 않고 뒤에 잇는다 — 줄이 끝나지 않았으면 줄을 바꿔서 */
+export function appendDraft(current: string, add: string): string {
+  if (current.trim() === "") return add;
+  return /\s$/.test(current) ? current + add : `${current}\n${add}`;
+}
+
+// ── 바깥(AI 에게 묻기)이 입력 칸을 채우는 문 — 얼굴이 서 있는 동안만 적혀 있다(숨은 탭의 잎도 얼굴을 세운다) ──
+
+export interface ComposerFill {
+  /** 보내지 않는다 · 포커스를 옮기지 않는다 */
+  fill(text: string): void;
+  focus(): void;
+}
+
+const fills = new Map<string, ComposerFill>();
+
+/** 같은 문이 아직 적혀 있을 때만 푼다 — 같은 자리 새 채팅이 새 얼굴을 먼저 세울 수 있다 */
+export function registerComposerFill(paneId: string, f: ComposerFill): () => void {
+  fills.set(paneId, f);
+  return () => {
+    if (fills.get(paneId) === f) fills.delete(paneId);
+  };
+}
+
+export function composerFillOf(paneId: string): ComposerFill | null {
+  return fills.get(paneId) ?? null;
+}
+
+/** 칸 하나에 묶은 문 — 커서는 글 끝으로 */
+export function composerFillFor(el: ComposerField): ComposerFill {
+  return {
+    fill: (text) => setComposerText(el, appendDraft(el.value, text), { focus: false }),
+    focus: () => {
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.focus({ preventScroll: true });
+    },
+  };
 }

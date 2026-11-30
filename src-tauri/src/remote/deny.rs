@@ -208,11 +208,17 @@ pub(crate) const ALLOW: &[&str] = &[
     "producer_chat_subscribe", "producer_chat_unsubscribe",
     // 채팅 모양 AI 타일 — 사람의 말 · 권한 카드 결정 · CLI 권한 모드 · Codex 협업 모드(재확인 없음) · 압축 · 되감기(미리 보기 뒤 확인) · 검토 · 목표 멈춤 · 지우기 · 속도 · MCP 상태 읽기 ·
     // 모델 메뉴의 설정 읽기 · 끊기 · 백그라운드 작업 멈추기(끊기와 같은 등급) · 닫기 · 읽기. 원격이 이미 할 수 있는 "타일에 치기" 등급이다(칩은 CLI 자신의 모드뿐 — Claude
-    // bypass · 묻지 않기는 없다). 예외 하나: Codex 전체 접근(`fullAccess`)은 범위를 넓히는 값인데, 사람이 그 타일 칩에서 고르는 값으로 받았고(2026-11-30 사용자 결정)
+    // bypass · 묻지 않기는 없다). 예외 하나: Codex 전체 접근(`fullAccess`)은 범위를 넓히는 값인데, 사람이 칩에서 고르는 값으로 받았고(새 타일에도 이어진다 · 2026-11-30 사용자 결정)
     // 명령 이름으로 갈리는 이 표에서는 값마다 재확인을 걸지 않는다.
     "chat_tile_open", "chat_tile_send", "chat_tile_interrupt", "chat_tile_set_model", "chat_tile_set_effort", "chat_tile_set_perm_mode", "chat_tile_set_collab_mode", "chat_tile_decide",
     "chat_tile_compact", "chat_tile_rewind", "chat_tile_close", "chat_tile_attach", "chat_tile_list", "chat_tile_subscribe", "chat_tile_unsubscribe",
     "chat_tile_review", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings", "chat_tile_stop_task",
+    // 쥔 사람 글 취소 — 보내기와 같은 등급(그 사람이 보낸 글을 거두는 것뿐 · 넘긴 글은 서버가 거절한다).
+    "chat_tile_cancel_held",
+    // 새 타일이 물려받는 마지막 고르기 읽기 — 낱말뿐 · 바꾸는 명령은 없다(쓰기는 위 모델 · 강도 · 권한 모드 op 의 부수 효과).
+    "chat_tile_last",
+    // 완료 확인 공유 — `agent_state_seen` · `side_chat_seen` 과 같다(몸은 채팅 id · 세대 · 번호뿐 · 서버는 방송만).
+    "chat_tile_seen",
     // 사이드 채팅 — 사람의 말 · 권한 결정(`side_chat_decide` · 권한 모드 · 허용 목록 포함, 재확인 없음) · 끊기 · 닫기 · 읽기는 원격이 이미 할 수 있는
     // "셸에 치기" 등급이다(docs/log/2026-11-01-remote-side-chat.md). 사건 본문은 그 채팅을 보는 창의 통로에만 간다.
     "side_chats_load", "side_chats_save", "side_chat_dir", "side_chat_remove",
@@ -581,6 +587,7 @@ mod tests {
             "chat_tile_set_collab_mode", "chat_tile_decide", "chat_tile_compact", "chat_tile_rewind",
             "chat_tile_close", "chat_tile_attach", "chat_tile_list", "chat_tile_subscribe", "chat_tile_unsubscribe",
             "chat_tile_review", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings", "chat_tile_stop_task",
+            "chat_tile_cancel_held", "chat_tile_last", "chat_tile_seen",
         ] {
             assert_eq!(class_of(c), Class::Allow, "{c}");
         }

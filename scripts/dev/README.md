@@ -137,17 +137,41 @@ node scripts/dev/run-harness.mjs side-chat-path-links-harness.mjs <outdir> --siz
 #     scpl-phone-notify-row.png · scpl-phone-notify-open.png
 ```
 
-## chat-tile-harness.mjs — 채팅 모양 AI 타일
+## chat-tile-*-harness.mjs — 채팅 모양 AI 타일 (조각 · 공용 모듈 `chat-tile-kit.mjs` · 전체 `chat-tile-all.mjs`)
 
 (2026-11-27 — `chat-tile/ChatTileLeaf` · `ChatTileFace` · `ChatTilePermCard` · 독 · AI 고르기 상자의 모양 메뉴) 서버 없이 `chat_tile_*` 명령을 스텁이 답하고 사건은
 Channel 로 민다(`__ctEmit`). 스텁 서버 표는 `sessionStorage` 에 남아 모르는 채팅의 subscribe 는 `[session-gone]`(잎이 open 으로 세운다) · `h.gone` 이면 한 번
-`[session-gone]`. 설정 켬/끔의 독 칸(모양 단추 없음 · 우클릭 · Shift+F10 · 메뉴 키 = 모양 메뉴 · 끔이면 메뉴 없음 · 끔 + 기본 채팅 = 터미널) · open{fresh} · send{epoch, clientId} · 흐름 · 도구 줄 · 권한 카드(단추 둘 · diff · 입력 칸 대신 한 줄) · [중지] · 모델/강도 ·
-needs-terminal · 리로드(subscribe 만 · gone 이면 open{resume}) · 턴 중 닫기 물음 · 고르기 상자 우클릭 메뉴 · Alt+Enter · 기본 채팅의 Enter · 원격 창(명세 안 씀) · 폰 400(키 띠 숨김)을 본다.
+`[session-gone]`. 판정은 화면별 **조각**에 나뉘어 있고, 조각은 저마다 `bootPage` 로 시작해 혼자 돈다(앞 조각의 상태에 기대지 않는다).
+
+- `chat-tile-kit.mjs` — CDP 연결 · 키 · 마우스 · `shot` · `check`(집계 · 조각 끝 `done()`) · 스텁 · `bootPage` · 두 조각 이상이 쓰는 도우미 · 자료.
+  **스텁은 여기에만 둔다**(사본을 두면 한쪽이 낡는다). 새 판정은 그 화면의 조각에 넣고, 도우미는 한 조각만 쓰면 그 조각에 · 둘째 조각이 쓰게 되면 공용 모듈로 올린다.
+  스텁은 판 46 서버다(스냅숏 `steer` · `queued` · 턴 중 보내기 답 `delivery` 와 `userQueued` · `chat_tile_cancel_held` → `userDropped{canceled}` · `__ctHold` 면 쥠) —
+  옛 서버 장면은 `window.__ctSetOld(true)`(리로드를 넘어 남는다 · 두 칸 · `delivery` 가 없다).
+
+| 조각 | 보는 것 |
+|---|---|
+| `basics` | 독 칸 · 모양 메뉴 · 여닫기 · 보내기 · 흐름 · 도구 줄 · 권한 카드 · [중지] · 모델/강도 · needs-terminal · 리로드 · 턴 중 닫기 물음 · 고르기 상자 · 머리줄(H) · 카드 대기 중 입력 칸(K) · 첨부 · 탭 점 · 배너 · 메신저 · 사이드 채팅 독 문구 |
+| `cards` | 권한 모드 칩 · 늘 허용 · 계획 · 질문 · 패치 카드(E1–E13) · Codex 두 축 · 카드 키(CK) · 턴이 끝난 뒤(F) · 마지막 고르기(LS) |
+| `remote` | 원격 창 · 폰 400 — 거울로 선 채팅 잎(명세 안 씀) · Codex 카드 · 키 띠 숨김 · 위 두 조각의 원격 몫 |
+| `slash` | `/` 메뉴 · 맥락 사용량 · 압축(S1–S15) · 되감기(S16–S30) · 그 원격 창 · 폰 |
+| `review` | 검토 · 목표 · MCP 상태 · 속도(S31–S46) · 6차 다듬기(S47–S52) · 그 원격 창 · 폰 |
+| `models` | CLI 바꾸기(X) · CLI 기본(Y) · 설정 읽기(Z) · 기억한 CLI 기본(D) · 그 원격 창 · 폰 |
+| `head` | 머리줄 칩(J — 폴더 · 브랜치 · 자원) · 원격 창 |
+| `tasks` | 작업(T — 하위 에이전트 · 백그라운드 칩 · 목록 · [중지]) · Codex · 원격 창 |
+| `convos` | 지난 대화(O — ⋯ 메뉴 · 단축키 · 목록 폴더 · 여는 자리) · 원격 창 |
+| `esc` | Esc(E — 정지 · 되감기 고르기 · IME · 전역 층) · 타일 안 찾기 · 코드 블록 단추 · 본문 우클릭 메뉴 · AI 에게 묻기 채우기(E13) · Codex · 원격 창 |
+| `steer` | 답변 중 끼워 넣기(W — 턴 중 보내기 · 흐린 대기 말풍선 · 읽힌 자리 · 카드 대기 중 · 쥔 글 [취소] · CLI 끝의 되돌림 · 리로드 · 밝은 테마) · 옛 서버의 막힘(K) · 원격 창 · 폰 |
 
 ```bash
-node scripts/dev/run-harness.mjs chat-tile-harness.mjs <outdir> --size 1280x860
-#   → launcher-dock.png · launcher-dock-menu.png · chat-tile-empty.png · chat-tile-midturn.png · chat-tile-perm.png · chat-tile-model-menu.png ·
-#     chat-tile-needs-terminal.png · chat-tile-close-busy.png · launcher-picker.png · launcher-picker-menu.png · chat-tile-remote.png · chat-tile-phone.png
+node scripts/dev/run-harness.mjs chat-tile-cards-harness.mjs <outdir> --size 1280x860   # 조각 하나
+node scripts/dev/chat-tile-all.mjs <outdir> [--jobs 3] [--only cards,esc] [--timeout 600]
+#   전부(또는 이름 일부로 고른 것) — vite 한 벌을 띄워 나눠 쓰고(받은 PID 로만 끈다) · 조각마다 러너가 Edge 를 띄우고 끈다 ·
+#   긴 조각부터 · 첫 조각의 페이지가 가라앉은 뒤 나머지 · 조각 로그 <outdir>/<조각>.log · 스크린샷은 <outdir> 한 곳 · 끝에 조각별 ok/FAIL · 시간 · 합계(실패면 종료 코드 1)
+#   basics → launcher-dock.png · launcher-dock-menu.png · chat-tile-empty.png · chat-tile-midturn.png · chat-tile-perm.png · chat-tile-model-menu.png ·
+#            chat-tile-needs-terminal.png · chat-tile-close-busy.png · launcher-picker.png · launcher-picker-menu.png
+#   remote → chat-tile-remote.png · chat-tile-phone.png
+#   steer  → steer-typing.png · steer-waiting-dark.png · steer-read.png · steer-card.png · steer-held.png · steer-reload-dark.png · steer-waiting-light.png ·
+#            steer-remote.png · steer-phone.png
 ```
 
 ## side-chat-perm-mode-harness.mjs — 사이드 채팅 권한 모드(Manual · Auto)
@@ -414,10 +438,10 @@ HARNESS_REAL=1 CDP_PORT=9222 PAGE_PORT=1420 node scripts/dev/sheet-tile-drag-har
 `Ctrl+Shift+M` 세션 판(2026-11-21 — 지운 대시보드 판들이 보던 것 가운데 살아 있는 넷). 진짜 키로: 열면 키보드가 판으로 · Escape 와
 같은 단축키로 접히고 열기 전 터미널로 돌아옴(전이 뒤까지) · Tab 으로 로빙 칸에 들어가 ←→ · ↑↓(탭 카드) · Home/End · Enter 로 그 탭 · 그
 타일의 터미널로 · 떠 있는 동안과 여닫는 사이 `resize_session` · 타일 상자 그대로 · 여닫기 몸짓(열리는 중간 transform · 닫는 순간 `inert` ·
-`reduce` 면 즉시) · 콘솔 예외 0. 끌기는 위 판이 본다.
+`reduce` 면 즉시) · 채팅 타일도 AI 카드(유휴 · 실행 · 권한 대기 — 점 재료는 직접 적는다) · 콘솔 예외 0. 끌기는 위 판이 본다.
 
 ```bash
-node scripts/dev/run-harness.mjs session-sheet-harness.mjs <outdir> --size 1280x860   # sheet-open.png · sheet-keyboard.png
+node scripts/dev/run-harness.mjs session-sheet-harness.mjs <outdir> --size 1280x860   # sheet-open.png · sheet-keyboard.png · sheet-chat.png
 ```
 
 ## blocks-harness.mjs — 헤드리스 Edge 에 가짜 로컬 세션을 열고 OSC 133/7 바이트를 직접 밀어 넣기

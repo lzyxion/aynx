@@ -204,8 +204,8 @@ function phoneRows(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenuItem[] {
       icon: toConvo ? "conversations" : "terminal",
     });
   }
-  if (kind === "local") rows.push({ action: "files", label: tr("pane.header.folder.unknown"), icon: "folder" });
-  if (kind === "local" || kind === "ssh") rows.push({ action: "branches", label: tr("pane.menu.branches"), icon: "git-branch" });
+  if (kind === "local" || kind === "chat") rows.push({ action: "files", label: tr("pane.header.folder.unknown"), icon: "folder" });
+  if (kind === "local" || kind === "ssh" || kind === "chat") rows.push({ action: "branches", label: tr("pane.menu.branches"), icon: "git-branch" });
   return rows;
 }
 

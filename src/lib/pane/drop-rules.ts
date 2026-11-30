@@ -125,12 +125,13 @@ export function dropPlan(drag: DragCtx, target: DropTarget, zone: DropZone): Dro
       // 쿼리 타일은 놓인 `.sql` 을 새 스크립트 탭으로 스스로 받는다(`QueryView`)
       if (k === "query") return YIELD;
       return {
-        outcome: hasSession(k) && target.agent ? "attach" : "upload",
+        outcome: k === "chat" || (hasSession(k) && target.agent) ? "attach" : "upload",
         accept: true, effect: "copy", preview: "all", split: null,
       };
 
-    // 터미널에 붙여넣는다(실행하지 않는다)
+    // 터미널에 붙여넣는다(실행하지 않는다) · 채팅 타일은 출처를 가리지 않고 입력 칸 칩으로 받는다(`fsPasteLabel` 을 지나지 않는다)
     case "fsfiles":
+      if (k === "chat") return { outcome: "attach", accept: true, effect: "copy", preview: "all", split: null };
       if (hasSession(k)) {
         return { outcome: "paste", accept: true, effect: "copy", preview: "all", split: null };
       }

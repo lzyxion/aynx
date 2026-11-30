@@ -999,6 +999,36 @@ body {
   white-space: pre;
 }
 
+/* 카드 단추의 키 표시(채팅 타일 카드 키) — 글자 왼쪽 `data-key-hint` · 줄 오른쪽 끝 `data-key-hint-end`.
+ * `Keys` 를 쓰지 않고 가상 요소로 그린다 — 단추 이름 · `textContent` 에 번호가 섞이지 않게(대체 글 ""). 글자색을 따라 주 · 보조 단추 모두에서 읽힌다. */
+[data-key-hint]::before,
+[data-key-hint-end]::after {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-style: normal;
+  line-height: 1;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 34%, transparent);
+}
+
+[data-key-hint]::before {
+  content: attr(data-key-hint) / "";
+}
+
+[data-key-hint-end]::after {
+  content: attr(data-key-hint-end) / "";
+}
+
 .menu-input {
   display: block;
   box-sizing: border-box;

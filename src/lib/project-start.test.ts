@@ -3,6 +3,7 @@ import type { AgentConversation, ConversationList } from "$lib/agent-sessions";
 import {
   leafOf,
   newAiPane,
+  newChatTilePane,
   newLocalFsPane,
   newLocalPane,
   newProjectStartPane,
@@ -207,6 +208,15 @@ describe("conversationTarget — 재개가 갈 자리", () => {
     expect(isWorktreeTab(tab("e", split(leafOf(local(MAIN)), leafOf(newProjectStartPane("P", MAIN)))), k)).toBe(
       true,
     );
+  });
+
+  it("2 의 판정 — 채팅 타일은 제 타일 폴더로 로컬 셸과 같이 본다(홈 = 빈 폴더는 아니다)", () => {
+    const k = "c:/src/aynx";
+    const chat = (cwd: string) => newChatTilePane({ chatId: "ct-1", cli: "claude", model: "", effort: "", cwd });
+    expect(isWorktreeTab(tab("a", leafOf(chat(MAIN))), k)).toBe(true);
+    expect(isWorktreeTab(tab("b", split(leafOf(local(MAIN)), leafOf(chat("c:/src/aynx/")))), k)).toBe(true);
+    expect(isWorktreeTab(tab("c", split(leafOf(local(MAIN)), leafOf(chat(FEAT)))), k)).toBe(false);
+    expect(isWorktreeTab(tab("d", leafOf(chat(""))), k)).toBe(false);
   });
 
   it("2 는 지금 탭을 먼저", () => {

@@ -136,6 +136,12 @@ describe("dropPlan — 판정 표", () => {
       expect(dropLabel("attach", kind, en)).toBe("Attach files to the AI prompt");
     });
 
+    it("채팅 타일은 세션 없이도 첨부한다(입력 칸 칩)", () => {
+      const plan = dropPlan(drag, on("chat"), "top");
+      expect(plan).toEqual({ outcome: "attach", accept: true, effect: "copy", preview: "all", split: null });
+      expect(dropLabel("attach", "chat", ko)).toBe("AI 입력창에 파일 첨부");
+    });
+
     it("AI 신원만으로 파일 타일의 복사/업로드 경로를 바꾸지 않는다", () => {
       expect(dropPlan(drag, { ...on("localfs"), agent: true }, "top").outcome).toBe("upload");
     });
@@ -174,6 +180,12 @@ describe("dropPlan — 판정 표", () => {
       ["query", "yield"], // 쿼리 타일이 스스로 받는다(`.sql` → 새 스크립트 탭)
     ])("%s 타일 위 → %s", (kind, outcome) => {
       expect(dropPlan(drag, on(kind), "bottom").outcome).toBe(outcome);
+    });
+
+    it("채팅 타일은 출처(로컬 · SFTP)를 묻지 않고 첨부로 받는다 — 문구는 AI 타일의 첨부와 같다", () => {
+      const plan = dropPlan(drag, on("chat"), "bottom");
+      expect(plan).toEqual({ outcome: "attach", accept: true, effect: "copy", preview: "all", split: null });
+      expect(dropLabel("attach", "chat", en)).toBe("Attach files to the AI prompt");
     });
 
     it("터미널 위에서는 상자 전체를 덮고 받는다", () => {

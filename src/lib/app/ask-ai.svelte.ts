@@ -41,12 +41,15 @@ import { knownAiClis, lastShellMenuAi, openAiPaneBeside } from "$lib/app/panes.s
 import { glowTile } from "$lib/app/tile-glow.svelte.js";
 import { settings } from "$lib/settings.svelte.js";
 import { askSideChat, sideChatAskBasis, sideChatAskTitle } from "$lib/app/side-chat-ask.svelte.js";
+import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
+import { composerFillOf } from "$lib/chat-tile/composer-text";
 import { sideChatAskOffered } from "$lib/side-chat-link";
 import { sideChatCliOk } from "$lib/side-chat";
 
 /**
  * 명령 블록을 AI 타일에 넘기기 — 사람 → AI 타일 방향이고, 붙여 넣기만 하고 Enter 는 보내지 않는다(괄호 붙여넣기가 꺼진
  * 타일에는 넣지 않는다 — 여러 줄이 줄마다 보내진다). 그래서 원시 `send_command` 금지와 부딪히지 않는다(docs/log/2026-09-28-ask-ai-block.md).
+ * 채팅 모양 AI 타일은 입력 칸에 채우기만 한다(`chat_tile_send` 를 부르지 않는다) — CLI 가 아직 안 떴어도 칸은 있다.
  */
 
 export type { AskAnchor } from "$lib/ask-ai";
@@ -89,7 +92,7 @@ export function watchAiFocus(): () => void {
   return $effect.root(() => {
     $effect(() => {
       const pane = focusedPane();
-      if (pane && isAgentPane(pane)) lastFocused.set(pane.id, Date.now());
+      if (pane && (isAgentPane(pane) || pane.kind === "chat")) lastFocused.set(pane.id, Date.now());
     });
   });
 }
@@ -207,8 +210,9 @@ function aiTiles(): AskTile[] {
   const label = currentWindowLabel();
   residentWindowTabs().forEach((tab, i) => {
     for (const pane of listPanes(tab.root)) {
-      if (!isAgentPane(pane)) continue;
-      const ai = agentKindOf(pane) ?? "";
+      const chat = pane.kind === "chat" ? (pane.chat ?? null) : null;
+      if (!chat && !isAgentPane(pane)) continue;
+      const ai = chat?.cli ?? agentKindOf(pane) ?? "";
       out.push({
         paneId: pane.id,
         tabId: tab.id,
@@ -217,7 +221,7 @@ function aiTiles(): AskTile[] {
         code: tileCode(label, pane.id),
         tabTitle: displayTabTitle(tab),
         tabIndex: i + 1,
-        status: agentStatusOf(pane),
+        status: chat ? chatTileStatusOf(pane.id) : agentStatusOf(pane),
         lastFocusedAt: lastFocused.get(pane.id) ?? null,
       });
     }
@@ -229,6 +233,7 @@ function aiTiles(): AskTile[] {
 
 /** 보내지 않는다(Enter 없음) — 괄호 붙여넣기가 꺼진 타일이면 넣지 않는다 */
 function deliver(tabId: string, paneId: string, name: string, text: string, privateNote: boolean): boolean {
+  if (findPaneAnywhere(paneId)?.kind === "chat") return deliverChat(tabId, paneId, text, privateNote);
   const api = termActionsOf(paneId);
   if (!api || !findPaneAnywhere(paneId)) {
     showNotice(t("pane.askai.gone"));
@@ -247,6 +252,22 @@ function deliver(tabId: string, paneId: string, name: string, text: string, priv
   glowTile(paneId, "accent");
   // 탭이 바뀌었으면 그 타일의 터미널은 다음 프레임에야 보인다 — 숨은 textarea 는 포커스를 받지 않는다
   requestAnimationFrame(() => requestAnimationFrame(() => termActionsOf(paneId)?.focus()));
+  if (privateNote) showNotice(t("pane.askai.private"));
+  else toast.info(t("pane.askai.pasted"));
+  return true;
+}
+
+/** 문은 얼굴이 서 있는 동안만 있다 — 숨은 탭의 잎도 얼굴을 세우니 없으면 사라진 타일로 본다 */
+function deliverChat(tabId: string, paneId: string, text: string, privateNote: boolean): boolean {
+  const fill = composerFillOf(paneId);
+  if (!fill) {
+    showNotice(t("pane.askai.gone"));
+    return false;
+  }
+  fill.fill(text);
+  focusTile(tabOfPane(paneId)?.id ?? tabId, paneId);
+  glowTile(paneId, "accent");
+  requestAnimationFrame(() => requestAnimationFrame(() => composerFillOf(paneId)?.focus()));
   if (privateNote) showNotice(t("pane.askai.private"));
   else toast.info(t("pane.askai.pasted"));
   return true;
