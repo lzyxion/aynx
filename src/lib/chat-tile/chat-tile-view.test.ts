@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Key } from "$lib/i18n/keys";
 import type { TranscriptItem } from "$lib/context";
+import type { ConversationList } from "$lib/agent-sessions";
 
 vi.mock("$lib/i18n/i18n.svelte.js", async () => {
   const { translate: tr } = await import("$lib/i18n/dict");
@@ -13,6 +14,7 @@ import {
   chatTileTitle,
   cliDefaultOf,
   dropDefaultAlias,
+  listedTitleOf,
   livePromptTitle,
   shownCliDefault,
   isPlanRow,
@@ -61,6 +63,21 @@ describe("chatTileTitle — 목록을 받지 않았거나 목록에 없는 대�
     expect(long?.endsWith("…")).toBe(true);
     expect(Array.from(long ?? "").length).toBe(81);
     expect(livePromptTitle([])).toBeNull();
+  });
+
+  it("listedTitleOf — 같은 CLI · 같은 id(대소문자 무관)의 줄 · 묶음 밖 줄도 · 없으면 null", () => {
+    const row = (agent: string, id: string, title: string, fallback = false) =>
+      ({ agent, id, title, titleSource: fallback ? "fallback" : "prompt" }) as unknown as ConversationList["others"][number];
+    const list = {
+      groups: [{ sessions: [row("claude", C, "Renamed")] }],
+      others: [row("codex", D.toUpperCase(), "Codex · main", true)],
+      othersMore: false,
+    } as unknown as ConversationList;
+    expect(listedTitleOf(list, "claude", C)).toEqual({ title: "Renamed", fallback: false });
+    expect(listedTitleOf(list, "codex", D)).toEqual({ title: "Codex · main", fallback: true });
+    expect(listedTitleOf(list, "codex", C)).toBeNull();
+    expect(listedTitleOf(list, "claude", null)).toBeNull();
+    expect(listedTitleOf(null, "claude", C)).toBeNull();
   });
 });
 

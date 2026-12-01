@@ -4,6 +4,8 @@
 //! 읽지 않고, 캐시 열쇠는 화면이 넘긴 이름이 아니라 그 세션이 붙은 별칭이다.
 //! 경로는 서버가 준 목록의 것으로 그 루트 아래 `*.jsonl` 만 받고 명령에는 [`crate::ssh::sh_quote`] 로만 들어간다. 대화 본문에서 온 글자는 명령에 들어가지 않는다.
 //! 캐시는 메모리에만 있고 서버에도 이 PC 에도 아무것도 쓰지 않는다. 이 모듈의 자료형은 `Debug` 를 파생하지 않는다.
+//! 목록 캐시를 거치지 않고 대화 파일을 찾는 길은 타일 머리줄 제목([`agent_conversation_title_remote`]) 하나다 — 그 타일 서버의 대화 하나만,
+//! id 로 좁힌 찾기가 목록과 같은 검증(`parse_listing`)을 지나고 캐시는 읽지도 쓰지도 않는다.
 //! "밖에서 열림" 은 서버의 시계로 재야 한다 — 목록 exec 이 서버의 지금을 함께 찍고 그 차이만큼 mtime 을 옮겨 `updatedAt` 으로 낸다.
 //! 루트의 `CLAUDE_CONFIG_DIR` · `CODEX_HOME` 은 exec 셸의 환경에 있을 때만 따른다(대화형 설정 파일에서만 거는 값은 보이지 않는다).
 
@@ -54,20 +56,26 @@ pub(crate) struct Listing {
     pub index: Option<Listed>,
 }
 
+/// 목록 · 제목 찾기가 함께 쓰는 앞부분 — 루트를 서버 환경에서 정해 머리 줄로 찍고, `L <표> <find 인자…>` 가 `<표> <크기> <mtime> <경로>` 줄을 낸다.
+const LIST_PRELUDE: &str = r#"C="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"; XH="${CODEX_HOME:-$HOME/.codex}"; X="$XH/sessions"
+printf 'N %s\nH %s\nC %s\nX %s\n' "$(date +%s)" "$HOME" "$C" "$X"
+if find / -maxdepth 0 -printf '' >/dev/null 2>&1; then
+L() { t=$1; shift; find "$@" -type f -printf "$t %s %T@ %p\n" 2>/dev/null; }
+elif stat -c %s / >/dev/null 2>&1; then
+L() { t=$1; shift; find "$@" -type f -exec stat -c "$t %s %Y %n" {} + 2>/dev/null; }
+else
+L() { t=$1; shift; find "$@" -type f -exec stat -f "$t %z %m %N" {} + 2>/dev/null; }
+fi
+"#;
+
+const INDEX_LINE: &str =
+    r#"if [ -f "$XH/session_index.jsonl" ]; then L i "$XH" -maxdepth 1 -name session_index.jsonl; fi"#;
+
 /// `sh -c` 로 감싼다 — 로그인 셸이 fish 여도 같은 뜻이다.
 pub(crate) fn list_command() -> String {
     let script = format!(
-        r#"C="${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/projects"; XH="${{CODEX_HOME:-$HOME/.codex}}"; X="$XH/sessions"
-printf 'N %s\nH %s\nC %s\nX %s\n' "$(date +%s)" "$HOME" "$C" "$X"
-if find / -maxdepth 0 -printf '' >/dev/null 2>&1; then
-L() {{ t=$1; shift; find "$@" -type f -printf "$t %s %T@ %p\n" 2>/dev/null; }}
-elif stat -c %s / >/dev/null 2>&1; then
-L() {{ t=$1; shift; find "$@" -type f -exec stat -c "$t %s %Y %n" {{}} + 2>/dev/null; }}
-else
-L() {{ t=$1; shift; find "$@" -type f -exec stat -f "$t %z %m %N" {{}} + 2>/dev/null; }}
-fi
-{{ if [ -d "$C" ]; then L c "$C" -mindepth 2 -maxdepth 2 -name '*.jsonl'; fi; if [ -d "$X" ]; then L x "$X" -mindepth 4 -maxdepth 4 -name 'rollout-*.jsonl'; fi; }} | LC_ALL=C sort -k3,3 -rn | head -n {max}
-if [ -f "$XH/session_index.jsonl" ]; then L i "$XH" -maxdepth 1 -name session_index.jsonl; fi
+        r#"{LIST_PRELUDE}{{ if [ -d "$C" ]; then L c "$C" -mindepth 2 -maxdepth 2 -name '*.jsonl'; fi; if [ -d "$X" ]; then L x "$X" -mindepth 4 -maxdepth 4 -name 'rollout-*.jsonl'; fi; }} | LC_ALL=C sort -k3,3 -rn | head -n {max}
+{INDEX_LINE}
 exit 0"#,
         max = MAX_FILES
     );
@@ -1349,6 +1357,146 @@ pub async fn agent_conversation_image_remote(
     }
     let (size, start, data) = parse_view(&r.stdout, Some(before))?;
     crate::agent_transcript::image_in_window(size, start, data, at, len, n).map(tauri::ipc::Response::new)
+}
+
+// ── 5. 타일 머리줄 제목 — 대화 하나만, 캐시 없이 ──
+// 턴마다 불리므로 목록을 훑지 않고 캐시(`HOSTS`)를 읽지도 쓰지도 않는다 — 찾기 exec 한 번(목록과 같은 출력 꼴 · 같은 검증) + 읽기 exec 한 번.
+
+/// Codex 되감기 조각을 몇 개까지 볼지 — 가장 늦은 조각이 아직 턴이 없으면 그 앞 것의 제목이다(목록과 같다).
+const TITLE_FILES_MAX: usize = 4;
+const TITLE_FIND_MAX_BYTES: usize = 64 * 1024;
+
+/// `id` 는 [`SessionTarget::id_ok`] 를 지난 소문자여야 한다 — 무늬에 그대로 들어간다(16진수와 `-` 뿐).
+pub(crate) fn title_find_command(t: &SessionTarget, id: &str) -> String {
+    let find = if t.id == "codex" {
+        format!(
+            r#"if [ -d "$X" ]; then L x "$X" -mindepth 4 -maxdepth 4 -name 'rollout-*{id}.jsonl'; fi | LC_ALL=C sort -k3,3 -rn | head -n {TITLE_FILES_MAX}
+{INDEX_LINE}"#
+        )
+    } else {
+        format!(
+            r#"if [ -d "$C" ]; then L c "$C" -mindepth 2 -maxdepth 2 -name '{id}.jsonl'; fi | LC_ALL=C sort -k3,3 -rn | head -n {TITLE_FILES_MAX}"#
+        )
+    };
+    let script = format!("{LIST_PRELUDE}{find}\nexit 0");
+    format!("sh -c {}", crate::ssh::sh_quote(&script))
+}
+
+/// 찾기 출력 → 읽을 파일들(mtime 내림차순) + Codex 이름표. 이름이 그 id 의 것이 아니면 버린다.
+pub(crate) fn title_items(listing: &Listing, t: &SessionTarget, id: &str) -> Vec<(Listed, FetchItem)> {
+    let want = format!("{id}.jsonl");
+    let mut out: Vec<(Listed, FetchItem)> = listing
+        .files
+        .iter()
+        .filter(|f| f.agent == t.id)
+        .filter(|f| {
+            let name = file_name(&f.path).to_ascii_lowercase();
+            if t.id == "codex" {
+                name.ends_with(&want)
+            } else {
+                name == want
+            }
+        })
+        .take(TITLE_FILES_MAX)
+        .map(|f| (f.clone(), fetch_item(f)))
+        .collect();
+    if t.id == "codex" {
+        if let Some(idx) = &listing.index {
+            out.push((idx.clone(), fetch_item(idx)));
+        }
+    }
+    out
+}
+
+/// 대체 글 · 턴을 못 본 표본 · 다른 대화의 파일이면 `None`. 끝이 잘려 아무것도 못 골랐으면 오류다(없는 것과 가른다).
+pub(crate) fn title_from_fetch(
+    t: &SessionTarget,
+    id: &str,
+    items: &[(Listed, FetchItem)],
+    mut got: HashMap<usize, Fetched>,
+    complete: bool,
+) -> Result<Option<String>, String> {
+    let cut = || tr!(ko: "서버에서 대화를 다 받지 못했습니다", en: "Could not receive the conversation from the server");
+    let mut names = HashMap::new();
+    let mut found: Option<(Parsed, i64)> = None;
+    for (i, (f, it)) in items.iter().enumerate() {
+        let part = got.remove(&i).unwrap_or_default();
+        if !fetched_whole(it, &part) {
+            // 잘린 것을 건너뛰면 옛 조각 · 첫 말이 이름 자리에 설 수 있다 — 틀린 제목보다 오류(다음 턴에 다시 묻는다)
+            if !complete && (f.agent == "index" || found.is_none()) {
+                return Err(cut());
+            }
+            continue;
+        }
+        if f.agent == "index" {
+            names = parse_index(f, part);
+            continue;
+        }
+        if found.is_some() {
+            continue;
+        }
+        if let (Some(p), _) = parse_fetched(f, part) {
+            if p.id.eq_ignore_ascii_case(id) {
+                found = Some((p, f.mtime_ms));
+            }
+        }
+    }
+    let Some((p, mtime)) = found else {
+        return if complete { Ok(None) } else { Err(cut()) };
+    };
+    let custom = if t.id == "codex" { names.get(&p.id) } else { None };
+    let r = local::record(t, &p, mtime, custom, true);
+    Ok((r.title_source != local::TitleSource::Fallback).then_some(r.title))
+}
+
+/// 표시 전용 — 그 타일이 붙은 서버에서 대화 하나의 제목을 목록과 같은 규칙으로. 제목은 화면으로만 간다(로그 없음).
+#[tauri::command]
+pub async fn agent_conversation_title_remote(
+    id: u32,
+    agent: String,
+    conversation: String,
+) -> Result<Option<String>, String> {
+    let (handle, _alias) =
+        crate::server::ssh_ops::tile_handle_and_alias(id).await.ok_or_else(crate::errors::session_gone)?;
+    let t = local::target(&agent)?;
+    if !(t.id_ok)(&conversation) {
+        return Err(
+            tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed"),
+        );
+    }
+    let conv = conversation.to_ascii_lowercase();
+    let r = crate::ssh::run_exec_bytes(
+        handle.clone(),
+        title_find_command(t, &conv),
+        CHECK_TIMEOUT,
+        TITLE_FIND_MAX_BYTES,
+    )
+    .await;
+    if let Some(e) = exec_failure(&r, CHECK_TIMEOUT.as_secs()) {
+        return Err(e);
+    }
+    let listing = parse_listing(&String::from_utf8_lossy(&r.stdout)).ok_or_else(
+        || tr!(ko: "서버의 대화 목록을 읽지 못했습니다", en: "Could not read the server's conversation list"),
+    )?;
+    let items = title_items(&listing, t, &conv);
+    if !items.iter().any(|(f, _)| f.agent != "index") {
+        return Ok(None);
+    }
+    let n = nonce();
+    let fetch: Vec<FetchItem> = items.iter().map(|(_, it)| it.clone()).collect();
+    let bound: u64 = fetch.iter().map(item_bound).sum::<u64>() + 4096;
+    let r = crate::ssh::run_exec_bytes(
+        handle,
+        fetch_command(&n, &fetch),
+        CHECK_TIMEOUT,
+        usize::try_from(bound).unwrap_or(usize::MAX),
+    )
+    .await;
+    if let Some(e) = exec_failure(&r, CHECK_TIMEOUT.as_secs()) {
+        return Err(e);
+    }
+    let (got, complete) = parse_fetch(&n, &r.stdout);
+    title_from_fetch(t, &conv, &items, got, complete)
 }
 
 #[cfg(test)]

@@ -1491,7 +1491,8 @@ PAGE_PORT=1430 node scripts/dev/profile-switcher-harness.mjs <outdir> 9231
 다음 답 뒤 반영 · 일하는 중 잠김 · 권한 대기 · (2026-11-14) Claude Default 줄 `/model default\r` · Default 고리 `/effort auto\r` · TUI 입력 줄에 치다 만 글이면
 안 보냄(흐린 안내 글이면 보냄) · Codex `GPT-6-astra` · 모델 목록(`codex_models` 스텁) → `/model gpt-6-luna --reasoning=high\r` · 칸 → `/model --reasoning=xhigh\r` 를 판정한다. 원격 판은 원격 창 흉내
 (`phone-convo-harness` 와 같은 길 — 탭 명세의 `agentLink`)로 데스크톱 폭 · 폰(400 · 터치)에서 같은 것을 `write_session` 으로 본다 — 메인 PC Codex 타일(목록 → slug 줄)
-· SSH Codex 타일(그 서버 목록을 몰라 게이지만 → `/model --reasoning=high\r`)까지.
+· SSH Codex 타일(그 서버 목록을 몰라 게이지만 → `/model --reasoning=high\r`)까지. (2026-12-01) 데스크톱 판 끝에 SSH 타일 머리줄 대화 제목(A안 — `제목 · 호스트` · 스텁 `agent_conversation_title_remote` · 읽는 때 ·
+좁은 폭의 말줄임 · `ssh-title-wide.png` · `ssh-title-narrow.png`)도 본다.
 
 ```bash
 node scripts/dev/run-harness.mjs flip-composer-harness.mjs <outdir> --size 1280x860

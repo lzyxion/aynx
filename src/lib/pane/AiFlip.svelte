@@ -39,6 +39,8 @@
   import { comboFromEvent, effectiveCombo, resolveBindings } from "$lib/keybindings";
   import { FlipMotion } from "$lib/pane/flip-motion";
   import { flipKeyAction } from "$lib/pane/ai-flip-keys";
+  import { createAiTileTitle } from "$lib/pane/ai-tile-title.svelte.js";
+  import { aiTileTitleOn } from "$lib/pane/ai-tile-title-rule";
   import {
     canFlipPane,
     clearFlipPrefill,
@@ -159,6 +161,15 @@
     if (!flippable && untrack(() => flipViewOf(pane.id)) === "convo") setFlipView(pane.id, "term");
   });
   onDestroy(() => forgetFlip(pane.id));
+
+  const aiTitle = createAiTileTitle({
+    paneId: () => pane.id,
+    on: () => aiTileTitleOn({ flippable, kind: pane.kind }),
+    link: () => link,
+    convoOpen: () => view === "convo" && shown,
+    remote: () => remoteAlias !== null,
+    sessionId: () => sessionId,
+  });
 
   let root = $state<HTMLDivElement | null>(null);
   let termEl = $state<HTMLDivElement | null>(null);
@@ -750,7 +761,10 @@
     const l = link;
     if (!l) throw new Error("no-conversation");
     const alias = remoteAlias;
-    if (alias === null) return await agentConversationTranscript(l.agent, l.id, before, PAGE);
+    if (alias === null) {
+      const load = () => agentConversationTranscript(l.agent, l.id, before, PAGE);
+      return before === null ? await aiTitle.latest(l.id, load) : await load();
+    }
     const sid = sessionId;
     if (sid === null) throw new Error(GONE);
     try {

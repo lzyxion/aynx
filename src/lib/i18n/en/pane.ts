@@ -39,6 +39,7 @@ export const pane: Record<keyof typeof koPane, string> = {
   "header.info.card.agent": "AI",
   "header.info.card.shell": "Shell",
   "header.info.card.folder": "Folder",
+  "header.info.card.conversation": "Conversation",
   // Query tile name card
   "header.info.card.state": "State",
   "header.info.card.engine": "Engine",

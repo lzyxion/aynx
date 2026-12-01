@@ -14,7 +14,7 @@
     type SessionInfo,
   } from "$lib/session-info";
   import { createHoverArm } from "$lib/pane/hover-arm.svelte.js";
-  import { shellLabel, type PaneSpec } from "$lib/session";
+  import { paneName, shellLabel, type PaneSpec } from "$lib/session";
   import type { AiStage } from "$lib/delegation";
   import type { DbAiLevel } from "$lib/db-ai";
   import { displayName, paneAi, resolvedShellOf } from "$lib/app/titles.svelte.js";
@@ -134,12 +134,17 @@
   });
 
   /**
-   * 타일이 맡긴 이름(채팅 타일의 대화 제목) — 채팅 타일에는 사람이 붙이는 타일 이름이 없어 이것이 타일 이름보다 먼저다.
-   * 서면 타일 이름은 읽는 글(`.sr-info`)과 말풍선으로만 남는다 — 제목만 읽히면 어느 CLI 인지 모른다.
+   * 타일이 맡긴 이름(AI 타일의 대화 제목 — 채팅 타일 · 터미널 AI 타일) — 타일 이름보다 먼저다.
+   * 서면 타일 이름은 읽는 글(`.sr-info`)과 말풍선 · 이름 카드 머리로만 남는다 — 제목만 읽히면 어느 CLI 인지 모른다.
    */
   const lentName = $derived(tools?.name?.()?.trim() || null);
   /** 맡긴 이름의 몫(em) — 칩은 이름이 이만큼 남을 때까지 접히지 않고, 이름은 상한까지만 는다 */
   const LENT_NAME_MIN_EM = 8;
+  /**
+   * SSH 타일은 제목 뒤에 호스트(별칭 — `remotePaneName` 이 붙이는 값)를 따로 세운다. 이름 칸의 형제라 칩 접기에는 고정 칸으로
+   * 잡히고(`chip-fit-dom.ts`), 좁아지면 제목만 잘린다. 읽는 글은 이름 칸의 `.sr-info` 가 이미 말한다.
+   */
+  const lentHost = $derived(lentName !== null && pane.kind === "ssh" ? paneName(pane, t) : null);
 
   const head = $derived.by(() => {
     const label = host ? hostLabel(host) : "";
@@ -212,7 +217,13 @@
   });
 
   const nameTitle = $derived(
-    info === null ? null : [head, ...sessionInfoLines(info, t, Date.now())].join("\n"),
+    info === null
+      ? null
+      : [
+          head,
+          ...(lentName === null ? [] : [`${t("pane.header.info.card.conversation")}: ${lentName}`]),
+          ...sessionInfoLines(info, t, Date.now()),
+        ].join("\n"),
   );
 
   // ── 이름 카드 (docs/log/2026-09-28-tile-header-tooltips.md "SSH 이름 카드") ─────────────
@@ -250,7 +261,7 @@
       code,
       address: host ? hostLabel(host) : "",
       color,
-      card: sessionInfoCard(info, t, cardNow),
+      card: sessionInfoCard(info, t, cardNow, lentName),
       anchor,
     };
   });
@@ -298,6 +309,19 @@
     };
   });
 
+  // 호스트 조각도 이름의 일부다 — 올려도 같은 카드(자리는 이름 칸 기준)
+  let hostEl = $state<HTMLSpanElement | null>(null);
+  $effect(() => {
+    const el = hostEl;
+    if (!el) return;
+    el.addEventListener("pointerenter", armCard, { passive: true });
+    el.addEventListener("pointerleave", hideCard, { passive: true });
+    return () => {
+      el.removeEventListener("pointerenter", armCard);
+      el.removeEventListener("pointerleave", hideCard);
+    };
+  });
+
   /** 카드가 없는 타일에서 타일 코드를 확인하는 길이 이 말풍선이다 — 잘리지 않아도 늘 단다 */
   const baseNameTip = $derived.by(() => {
     if (pane.kind === "local" || pane.kind === "query" || nameTitle !== null) return null;
@@ -331,6 +355,7 @@
         ai: ai === null ? null : (aiDisplayName(ai) ?? ai),
         shell: shellLabel(resolvedShellOf(pane.id) ?? pane.shell, t),
         folder,
+        conversation: lentName,
       },
       t,
     );
@@ -404,6 +429,9 @@
           class="sr-info"> · {shownName}</span
         >{/if}</span
     >
+    {#if lentHost !== null}
+      <span class="lent-host" aria-hidden="true" bind:this={hostEl}>· {lentHost}</span>
+    {/if}
     {#if unsaved}
       <span class="unsaved" title={t("pane.header.doc.unsaved")} aria-label={t("pane.header.doc.unsaved")}>●</span>
     {/if}
@@ -763,6 +791,20 @@
   /* 맡긴 이름(대화 제목)의 상한 — 한글 20자쯤. 하한(`data-fit-name-min`)은 칩 접기가 지킨다 */
   .pane-name.lent {
     max-width: 20em;
+  }
+
+  /*
+    SSH 제목 뒤의 호스트 — 이름과 같은 글자. `overflow: clip` 이라 격자 칸의 최소 폭이 제 글자 폭(상한까지)으로 남아 줄지 않고,
+    아주 긴 별칭만 상한에서 말줄임. 왼쪽 음수 여백은 칸 간격을 지워 `제목 · 호스트` 한 덩이로 보이게 한다.
+  */
+  .lent-host {
+    max-width: 12em;
+    margin-left: -6px;
+    margin-right: 4px;
+    font-weight: 500;
+    overflow: clip;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* 기울어진 끝 글자가 말줄임 칸에 잘리지 않게 오른쪽 여유 */

@@ -1,6 +1,7 @@
 // 채팅 타일 화면의 순수 판정 — 머리줄 제목 · 모델 칩 · 메뉴 줄 · 턴이 끝난 뒤 기록에 없는 부분 답 · 기록이 숨기는 `/` 명령 끼우기.
 
 import type { TranscriptItem } from "$lib/context";
+import type { ConversationList } from "$lib/agent-sessions";
 import type { LiveEntry, LiveState } from "$lib/side-chat-live";
 import { sentMatches } from "$lib/pane/ai-flip-keys";
 import { effortLabel, modelLabel } from "$lib/model-order";
@@ -61,6 +62,20 @@ export function chatTileTitle(o: {
     if (live) return live;
   }
   return listed ? listed.title.trim() : null;
+}
+
+/** 읽어 둔 대화 목록에서 그 대화 줄의 제목 — 터미널 AI 타일의 연결 표는 id 를 소문자로 적는다 */
+export function listedTitleOf(
+  list: ConversationList | null,
+  agent: string,
+  id: string | null,
+): { title: string; fallback: boolean } | null {
+  if (!id || !list) return null;
+  const want = id.toLowerCase();
+  for (const s of [...list.groups.flatMap((g) => g.sessions), ...list.others]) {
+    if (s.agent === agent && s.id.toLowerCase() === want) return { title: s.title, fallback: s.titleSource === "fallback" };
+  }
+  return null;
 }
 
 /** 칩이 보일 CLI 기본 — 이 프로세스가 알린 값 ?? 타일이 기억한 값(`seen`). 산 값의 강도를 모르면 같은 모델의 기억한 강도로 */

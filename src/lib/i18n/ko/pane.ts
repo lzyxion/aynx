@@ -44,6 +44,7 @@ export const pane = {
   "header.info.card.agent": "AI",
   "header.info.card.shell": "셸",
   "header.info.card.folder": "폴더",
+  "header.info.card.conversation": "대화",
   // 쿼리 타일 이름 카드
   "header.info.card.state": "상태",
   "header.info.card.engine": "엔진",

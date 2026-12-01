@@ -184,7 +184,7 @@ pub(crate) const ALLOW: &[&str] = &[
     "agent_hooks_remote_install", "agent_hooks_remote_remove", "agent_hooks_take_local_refresh",
     "agent_states_snapshot", "agent_state_forget", "agent_state_interrupt", "agent_state_seen", "agent_conversation_links", "agent_conversation_launched", "resource_snapshot", "agent_sessions_list", "agent_session_launch_spec", "agent_session_rename", "agent_session_delete",
     "agent_sessions_remote_list", "agent_session_remote_launch_spec", "agent_usage_remote_read",
-    "agent_usage_remote_limits", "agent_conversation_transcript_remote", "agent_conversation_transcript",
+    "agent_usage_remote_limits", "agent_conversation_transcript_remote", "agent_conversation_title_remote", "agent_conversation_transcript",
     "agent_conversation_image", "agent_conversation_image_remote",
     "agent_usage_scan", "agent_usage_limits", "agent_usage_summary", "agent_autorun_command", "agent_args_targets",
     "agent_launch_preview", "agent_mcp_validate", "instructions_list", "instruction_save", "instruction_delete",

@@ -31,6 +31,7 @@ Write the next version's section before tagging it — the release workflow stop
 - **Messages sent to Claude Code mid-turn show in conversation views**: a message Claude Code took in while it was working was missing from the conversation history, the AI tile's chat view and reopened chats. It now shows where it was read.
 - **Claude Code chat tiles read attached files without asking**: a file you attach to a chat tile is read without a permission card, in any permission mode.
 - **Drop files on a chat tile**: files dragged from the file explorer or from a file tile onto a chat form AI tile, anywhere on the tile, are attached to its input box.
+- **Terminal AI tiles show the conversation title**: the header of a terminal tile running Claude Code or Codex now shows the conversation title, as chat tiles do. An SSH tile shows `title · host`, and only the title is shortened when the tile is narrow. Tabs, lists and alerts keep the CLI name.
 
 ## [0.1.7] - 2026-11-24
 

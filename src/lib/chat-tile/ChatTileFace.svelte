@@ -156,7 +156,7 @@
   import { stripReason } from "$lib/error-reason";
   import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskTurnText } from "$lib/chat-tile/chat-tile-text";
   import { shownCompactTraces } from "$lib/chat/compact-traces";
-  import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, withLocals, withPartials, withPlans, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
+  import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, listedTitleOf, withLocals, withPartials, withPlans, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
   import { attachChatTileFiles } from "$lib/app/chat-tile-attach";
   import type { SentPic } from "$lib/pane/composer-attachments";
@@ -259,16 +259,7 @@
   let pageTitleSeq = 0;
   const title = $derived.by(() => {
     const id = conv ?? target.conv;
-    const list = conversationList();
-    let listed: { title: string; fallback: boolean } | null = null;
-    if (id && list) {
-      for (const s of [...list.groups.flatMap((g) => g.sessions), ...list.others]) {
-        if (s.agent === target.cli && s.id === id) {
-          listed = { title: s.title, fallback: s.titleSource === "fallback" };
-          break;
-        }
-      }
-    }
+    const listed = listedTitleOf(conversationList(), target.cli, id ?? null);
     return chatTileTitle({ conv: id ?? null, listed, page: pageTitle, entries: st?.entries ?? [] });
   });
 

@@ -13,10 +13,11 @@
 // 점 셋 · 끝의 결과 없는 도구에 스피너 · 머리줄에 로딩 없음 · 끝나면 둘 다 없음 ⑨ 대화를 모르는 AI 타일 — 빈 면 + 입력 칸(문구 없음)
 // ⑯ 훅 10판 `session`(SessionStart) 신호로 연결 · 상태는 그대로 ⑰ 새 id 의 session → 대화 면이 그 대화로 ⑱ F5(재부착 스텁) 뒤에도 연결 유지
 // (타일 명세 사본 → 표) · 대화 면이 그 대화를 읽음 ⑲ 터미널 투명도 — 대화 면 · 머리줄도 판 한 겹으로 같은 진하기 · 넘기는 동안 판과
-// 머리줄 글자가 같은 계단 ⑩ 콘솔 오류 0.
+// 머리줄 글자가 같은 계단 ⑳ 머리줄 대화 제목 — 터미널 면 그대로 기록 한 항목만 읽어 이름 자리에(이름 카드에 대화 줄 · 탭 제목은 CLI 이름 ·
+// 대화를 모르는 AI 타일 · 셸 타일은 없음 · 도구 신호로는 다시 읽지 않고 멈춤에 한 번 · session-end 뒤 걷힘) ⑩ 콘솔 오류 0.
 //
 //   node scripts/dev/run-harness.mjs ai-flip-harness.mjs <outdir> --size 1280x860
-//     → <outdir>/flip-term.png · flip-mid.png · flip-convo.png · flip-follow.png · flip-unknown.png
+//     → <outdir>/flip-term.png · flip-mid.png · flip-convo.png · flip-follow.png · flip-unknown.png · flip-title-head.png
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { fakeAgentSignal } from "./agent-signal-fake.mjs";
@@ -108,6 +109,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   window.__tx.push(U(40, '탭 전환 슬라이드 끝을 천천히 멈추게 해줘'));
   window.__tx.push(A(41, 'tab-slide.svelte.ts 의 곡선을 바꿨습니다. 쓰는 법:\\n\\n\\u0060\\u0060\\u0060ts\\nconst opts = { duration: TAB_SLIDE.ms, easing: TAB_SLIDE.easing };\\nel.animate(frames, opts);\\n\\u0060\\u0060\\u0060\\n'));
   window.__txCalls = [];
+  window.__txTitle = '탭 전환 슬라이드 끝을 천천히 멈추게 하기';
   window.__txMake = (i, text) => A(i, text);
   const answers = {
     list_hosts: { hosts: [], warnings: [] },
@@ -142,7 +144,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         window.__txCalls.push(args);
         const all = window.__tx; const lim = args.limit ?? 40;
         const end = args.before ?? all.length; const start = Math.max(0, end - lim);
-        return Promise.resolve({ items: all.slice(start, end), cursor: start > 0 ? start : null });
+        // 최신 쪽만 제목을 싣는다(Rust 와 같음)
+        return Promise.resolve({ items: all.slice(start, end), cursor: start > 0 ? start : null, ...(args.before == null && window.__txTitle ? { title: window.__txTitle } : {}) });
       }
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false, mark_after_secs: 1 }, app: { status_bar: 'bottom', tile_header: 'always' } });
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
@@ -199,6 +202,13 @@ const flipState = async (paneId) =>
       focusInTerm: term.contains(document.activeElement), boxScroll: box.scrollLeft + box.scrollTop,
       btn: (() => { const b = box.querySelector('[data-flip-toggle]'); return b ? { to: b.dataset.flipTo, label: b.getAttribute('aria-label'), title: b.getAttribute('title'), n: box.querySelectorAll('[data-flip-toggle]').length } : null; })() }); })()`));
 
+/** 머리줄 이름 칸 — 글자(읽는 글 `.sr-info` 뺌) · 맡긴 이름(`lent`) · 이름 카드의 읽는 글 */
+const headName = async (paneId) =>
+  JSON.parse(await ev(`(() => { const n = document.querySelector('.pane-box[data-pane="${paneId}"] > [data-pane-head] .pane-name'); if (!n) return 'null';
+    return JSON.stringify({ text: [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim(), lent: n.classList.contains('lent'),
+      desc: document.getElementById('session-info-${paneId}')?.textContent ?? null }); })()`));
+const TX_TITLE = "탭 전환 슬라이드 끝을 천천히 멈추게 하기";
+
 // ── 셸 타일 하나 + AI 타일 하나 ──────────────────────────────────────────────
 for (let i = 0; i < 50; i++) {
   if ((await ev(`(async () => { try { await ${W}; await ${SESS}; return true; } catch { return false; } })()`)) === true) break;
@@ -249,6 +259,8 @@ check("⑨ unknown conversation → blank + composer, no wording", await ev(`(()
 await shot("flip-unknown.png");
 await ev(`document.querySelector('[data-pane="${ai.id}"] [data-flip-to="term"]').click()`);
 await sleep(800);
+// ⑳ 머리줄 대화 제목 — 대화를 모르는 AI 타일 · 셸 타일은 맡긴 이름이 없다
+check("⑳ unknown conversation · shell tile → no lent title", [(await headName(ai.id)).lent, (await headName(ai.id)).text, (await headName(shell.id)).lent], [false, "Claude Code", false]);
 
 // 훅 신호 — 이 타일 = 이 대화
 const CONV = "11111111-2222-4333-8444-000000000001";
@@ -258,6 +270,15 @@ await sleep(300);
 const AS = importApp("app/agent-sessions.svelte.ts");
 const ST = importApp("app/agent-status.svelte.ts");
 check("⑯ session signal links the tile · state stays idle", await ev(`(async () => { const a = await ${AS}; const st = await ${ST}; const w = await ${W}; const p = w.findPaneAnywhere(${JSON.stringify(ai.id)}); return JSON.stringify([a.agentLinkOf(${JSON.stringify(ai.id)})?.id ?? null, st.agentStatusOf(p), p.agentLink?.id ?? null]); })()`), JSON.stringify([CONV, null, CONV]));
+// ⑳ 연결이 서면 터미널 면 그대로(대화 면을 열지 않고) 기록 한 항목만 읽어 머리줄 이름 자리 = 대화 제목
+for (let i = 0; i < 20 && !(await headName(ai.id)).lent; i++) await sleep(200);
+const tHead = await headName(ai.id);
+check("⑳ term face: head name = conversation title (lent)", [(await flipState(ai.id)).view, tHead.text, tHead.lent], ["term", TX_TITLE, true]);
+check("⑳ light read — latest page, limit 1, this conversation", await ev(`JSON.stringify(window.__txCalls.filter((a) => a.limit === 1).map((a) => [a.id, a.before ?? null]).slice(-1))`), JSON.stringify([[CONV, null]]));
+check("⑳ name card carries the title line · CLI name stays in its head", [tHead.desc?.includes(`대화: ${TX_TITLE}`), tHead.desc?.startsWith("Claude Code")], [true, true]);
+check("⑳ tab title stays the CLI name", await ev(`(async () => { const w = await ${W}; const ti = await ${importApp("app/titles.svelte.ts")}; const s = ti.displayTabTitle(w.tabOfPane(${JSON.stringify(ai.id)})); return [s.includes('Claude Code'), s.includes(${JSON.stringify(TX_TITLE)})]; })()`), [true, false]);
+check("⑳ shell tile still no lent", (await headName(shell.id)).lent, false);
+await shot("flip-title-head.png");
 await focusTerm(ai.id);
 await shot("flip-term.png");
 const before = await flipState(ai.id);
@@ -541,6 +562,29 @@ await sleep(1500);
 check("⑱ convo after F5 reads the linked conversation", [await ev(`window.__txCalls[window.__txCalls.length - 1]?.id ?? null`), await ev(`!!document.querySelector('[data-pane="${back?.id}"] [data-viewer-items]')`)], [CONV2, true]);
 await shot("flip-after-f5.png");
 await ev(`(sessionStorage.clear(), 1)`);
+
+// ⑳ CLI 가 끝나면(session-end) 제목이 걷힌다 — 머리줄은 타일 이름으로
+await ev(`document.querySelector('[data-pane="${back?.id}"] [data-flip-to="term"]')?.click()`);
+await sleep(900);
+check("⑳ after F5, term face: head name = title", [(await headName(back?.id)).text, (await headName(back?.id)).lent], [TX_TITLE, true]);
+// ⑳ 읽는 때 — 도구 신호(시작 시각이 바뀐다)로는 다시 읽지 않고 멈춤에서 한 번
+const lightReads = async () => Number(await ev(`window.__txCalls.filter((a) => a.limit === 1).length`));
+const r0 = await lightReads();
+for (let i = 0; i < 3; i++) {
+  await ev(fakeAgentSignal({ stream: ai.stream, event: "tool", cli: "claude" }));
+  await sleep(120);
+  await ev(fakeAgentSignal({ stream: ai.stream, event: "tool-done", cli: "claude" }));
+  await sleep(120);
+}
+await sleep(500);
+check("⑳ title known: tool · tool-done ×3 → no light read", (await lightReads()) - r0, 0);
+await ev(fakeAgentSignal({ stream: ai.stream, event: "stop", cli: "claude" }));
+await sleep(700);
+check("⑳ stop → one light read", (await lightReads()) - r0, 1);
+await ev(fakeAgentSignal({ stream: ai.stream, event: "session-end", cli: "claude" }));
+await sleep(600);
+const ended = await headName(back?.id);
+check("⑳ session-end → title gone", [ended.lent, ended.text === TX_TITLE, ended.desc?.includes(TX_TITLE) ?? false], [false, false, false]);
 
 // ⑩ 콘솔 오류
 check("⑩ console errors", errors, []);

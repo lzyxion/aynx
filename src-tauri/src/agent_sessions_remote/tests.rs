@@ -978,6 +978,126 @@ fn remote_paging_through_small_windows_matches_reading_the_whole_file() {
     assert!(all.iter().all(|t| !t.contains("비밀")));
 }
 
+// ---- 타일 머리줄 제목 — 대화 하나만 ----
+
+#[test]
+fn title_find_command_names_only_that_conversation() {
+    let c = title_find_command(local::target("claude").unwrap(), U1);
+    assert!(c.starts_with("sh -c '"), "{c}");
+    assert!(c.contains(&format!("-name {}", r"'\''".to_string() + U1 + r".jsonl'\''")), "{c}");
+    assert!(!c.contains("'*.jsonl'") && !c.contains("rollout-") && !c.contains("session_index"), "Claude 는 그 파일만: {c}");
+    let x = title_find_command(local::target("codex").unwrap(), X1);
+    assert!(x.contains(&format!("rollout-*{X1}.jsonl")), "{x}");
+    assert!(x.contains("-mindepth 4 -maxdepth 4") && x.contains("session_index.jsonl"), "{x}");
+    assert!(!x.contains(&format!("head -n {MAX_FILES}")), "목록을 훑지 않는다: {x}");
+    // 목록과 같은 머리 줄(루트) — 같은 검증을 지난다
+    assert!(x.contains(r"N %s\nH %s\nC %s\nX %s"), "{x}");
+    assert!(list_command().contains(r"N %s\nH %s\nC %s\nX %s"), "목록 명령도 같은 앞부분");
+}
+
+fn claude_title_listing(extra: &str) -> Listing {
+    parse_listing(&format!(
+        "N 1\nH /h\nC /h/.claude/projects\nX /h/.codex/sessions\n\
+c 300 1700000002 /h/.claude/projects/-w/{U1}.jsonl\n\
+c 10 1700000003 /h/.claude/projects/-w/11111111-2222-4333-8444-000000000000.jsonl\n{extra}"
+    ))
+    .unwrap()
+}
+
+fn serve(items: &[(Listed, FetchItem)], bodies: &[Vec<u8>]) -> (HashMap<usize, Fetched>, bool) {
+    let parts: Vec<(usize, &str, &[u8])> = bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (i, if items[i].1.head > 0 { "H" } else { "T" }, b.as_slice()))
+        .collect();
+    let out = framed("@@t", &parts, true);
+    parse_fetch("@@t", &out)
+}
+
+#[test]
+fn title_items_keep_only_that_ids_files_under_the_roots() {
+    let t = local::target("claude").unwrap();
+    let l = claude_title_listing(&format!(
+        "c 10 1700000009 /etc/{U1}.jsonl\nc 10 1700000009 /h/.claude/projects/a/../../{U1}.jsonl\n"
+    ));
+    let items = title_items(&l, t, U1);
+    assert_eq!(items.len(), 1, "루트 밖 · `..` · 다른 id 는 버린다");
+    assert_eq!(items[0].0.path, format!("/h/.claude/projects/-w/{U1}.jsonl"));
+}
+
+#[test]
+fn claude_title_is_the_first_prompt_and_fallback_or_missing_is_none() {
+    let t = local::target("claude").unwrap();
+    let l = claude_title_listing("");
+    let items = title_items(&l, t, U1);
+    let (got, complete) = serve(&items, &[lines(&claude_lines("/srv/api"))]);
+    assert_eq!(
+        title_from_fetch(t, U1, &items, got, complete).unwrap().as_deref(),
+        Some("health check 타임아웃 원인 추적")
+    );
+    // 사람의 말이 아직 없다 — 대체 글("Claude Code · main")은 싣지 않는다
+    let only = lines(&[json!({"type":"assistant","cwd":"/srv/api","gitBranch":"main","message":{"model":"m","content":[]}})]);
+    let (got, complete) = serve(&items, &[only]);
+    assert_eq!(title_from_fetch(t, U1, &items, got, complete).unwrap(), None);
+    // 첫 말 전(대화가 아니다)
+    let (got, complete) = serve(&items, &[Vec::new()]);
+    assert_eq!(title_from_fetch(t, U1, &items, got, complete).unwrap(), None);
+    // 파일이 없다
+    let none = parse_listing("N 1\nH /h\nC /h/.claude/projects\nX /h/.codex/sessions\n").unwrap();
+    assert!(title_items(&none, t, U1).is_empty());
+    // 끝이 잘려 아무것도 못 받았다 — 없는 것과 가른다
+    let cut = framed("@@t", &[], false);
+    let (got, complete) = parse_fetch("@@t", &cut);
+    assert!(title_from_fetch(t, U1, &items, got, complete).is_err());
+}
+
+fn codex_body(id: &str, prompt: Option<&str>) -> Vec<u8> {
+    let mut vs = vec![
+        json!({"type":"session_meta","payload":{"id":id,"cwd":"/srv/api","timestamp":"2026-09-27T01:00:00Z","source":"cli"}}),
+        json!({"type":"turn_context","payload":{"model":"gpt-5"}}),
+    ];
+    if let Some(p) = prompt {
+        vs.push(json!({"type":"event_msg","payload":{"type":"user_message","message":p}}));
+    }
+    lines(&vs)
+}
+
+#[test]
+fn codex_title_prefers_the_index_name_and_checks_the_id() {
+    let t = local::target("codex").unwrap();
+    let new_seg = format!("/h/.codex/sessions/2026/09/28/rollout-b-{X1}.jsonl");
+    let old_seg = format!("/h/.codex/sessions/2026/09/27/rollout-a-{X1}.jsonl");
+    let l = parse_listing(&format!(
+        "N 1\nH /h\nC /h/.claude/projects\nX /h/.codex/sessions\n\
+x 100 1700000005 {old_seg}\nx 100 1700000009 {new_seg}\n\
+x 100 1700000009 /h/.codex/sessions/2026/09/27/rollout-a-01a07989-25f8-7e72-99aa-000000000002.jsonl\n\
+i 100 1700000001 /h/.codex/session_index.jsonl\n"
+    ))
+    .unwrap();
+    let items = title_items(&l, t, X1);
+    assert_eq!(items.len(), 3, "그 id 의 조각 둘 + 이름표");
+    assert_eq!(items[0].0.path, new_seg, "가장 늦은 조각이 먼저");
+    assert_eq!(items[2].0.agent, "index");
+    let index = lines(&[json!({"id":X1,"thread_name":"배포 스크립트 dry-run"})]);
+    // 이름표가 이긴다
+    let (got, c) = serve(&items, &[codex_body(X1, Some("새 조각")), codex_body(X1, Some("옛 조각")), index.clone()]);
+    assert_eq!(title_from_fetch(t, X1, &items, got, c).unwrap().as_deref(), Some("배포 스크립트 dry-run"));
+    // 이름표가 없으면 가장 늦은 조각의 첫 말 · 그 조각에 아직 턴이 없으면 그 앞 조각의 것(목록과 같다)
+    let empty_index = Vec::new();
+    let (got, c) = serve(&items, &[codex_body(X1, Some("새 조각")), codex_body(X1, Some("옛 조각")), empty_index.clone()]);
+    assert_eq!(title_from_fetch(t, X1, &items, got, c).unwrap().as_deref(), Some("새 조각"));
+    let no_turn = lines(&[json!({"type":"session_meta","payload":{"id":X1,"cwd":"/srv/api","source":"cli"}})]);
+    let (got, c) = serve(&items, &[no_turn, codex_body(X1, Some("옛 조각")), empty_index.clone()]);
+    assert_eq!(title_from_fetch(t, X1, &items, got, c).unwrap().as_deref(), Some("옛 조각"));
+    // 첫 말이 없다 — 대체 글이라 None
+    let (got, c) = serve(&items, &[codex_body(X1, None), Vec::new(), empty_index.clone()]);
+    assert_eq!(title_from_fetch(t, X1, &items, got, c).unwrap(), None);
+    // 파일 이름은 맞는데 안의 대화가 다른 id — None
+    let other = "01a07989-25f8-7e72-99aa-000000000003";
+    let (got, c) = serve(&items, &[codex_body(other, Some("남의 것")), Vec::new(), index]);
+    assert_eq!(title_from_fetch(t, X1, &items, got, c).unwrap(), None);
+}
+
 #[test]
 fn view_output_must_be_whole_and_the_command_quotes_the_path() {
     let file = b"{\"a\":1}\n{\"b\":2}\n";

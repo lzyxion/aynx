@@ -480,6 +480,7 @@ pub fn run() {
             agent_sessions_remote::agent_usage_remote_read,
             agent_sessions_remote::agent_usage_remote_limits,
             agent_sessions_remote::agent_conversation_transcript_remote,
+            agent_sessions_remote::agent_conversation_title_remote,
             agent_transcript::agent_conversation_transcript,
             agent_transcript::agent_conversation_image,
             agent_sessions_remote::agent_conversation_image_remote,

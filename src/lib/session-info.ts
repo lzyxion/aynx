@@ -101,7 +101,8 @@ export interface InfoRow {
     | "database"
     | "tls"
     | "mode"
-    | "ai";
+    | "ai"
+    | "conversation";
   label: string;
   value: string;
   tone: "normal" | "warn";
@@ -143,9 +144,11 @@ const CARD_LABEL = {
   tls: "pane.header.info.card.tls",
   mode: "pane.header.info.card.mode",
   ai: "pane.header.info.card.ai",
+  conversation: "pane.header.info.card.conversation",
 } as const satisfies Record<InfoRow["key"], Parameters<Tr>[0]>;
 
-export function sessionInfoCard(info: SessionInfo, tr: Tr, now: number): InfoCard {
+/** `conversation` — 머리줄이 대화 제목을 보일 때만(`localInfoCard` 와 같은 맨 위 줄) */
+export function sessionInfoCard(info: SessionInfo, tr: Tr, now: number, conversation?: string | null): InfoCard {
   const method = authLabel(info.auth_method, tr);
   let auth = info.identity ? tr("pane.header.info.card.auth.identity", { method, identity: info.identity }) : method;
   if (info.identity_stored) auth = tr("pane.header.info.card.auth.stored", { auth });
@@ -155,6 +158,7 @@ export function sessionInfoCard(info: SessionInfo, tr: Tr, now: number): InfoCar
   const push = (key: InfoRow["key"], value: string, tone: InfoRow["tone"] = "normal"): void => {
     rows.push({ key, label: tr(CARD_LABEL[key]), value, tone });
   };
+  if (conversation) push("conversation", conversation);
   push("auth", auth);
   if (info.jump) push("jump", info.jump);
   push("connected", relativeTime(info.connected_at_ms, now, tr));
@@ -172,15 +176,19 @@ export function sessionInfoCard(info: SessionInfo, tr: Tr, now: number): InfoCar
   return { rows, warnings };
 }
 
-/** AI 이름 줄은 두지 않는다 — 카드 머리 이름과 같은 말이 겹친다 */
+/**
+ * AI 이름 줄은 두지 않는다 — 카드 머리 이름과 같은 말이 겹친다.
+ * 대화 제목 줄은 머리줄이 제목을 보일 때만 — 잘린 제목 전체를 보는 길이 이 카드뿐이다.
+ */
 export function localInfoCard(
-  facts: { ai: string | null; shell: string; folder: string | null },
+  facts: { ai: string | null; shell: string; folder: string | null; conversation?: string | null },
   tr: Tr,
 ): InfoCard {
   const rows: InfoRow[] = [];
   const push = (key: InfoRow["key"], value: string): void => {
     rows.push({ key, label: tr(CARD_LABEL[key]), value, tone: "normal" });
   };
+  if (facts.conversation) push("conversation", facts.conversation);
   push("shell", facts.shell);
   if (facts.folder !== null) push("folder", facts.folder);
   return { rows, warnings: [] };

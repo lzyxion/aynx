@@ -417,6 +417,16 @@ describe("sessionInfoCard — 이름 카드의 라벨 | 값 줄 (2026-09-28)", (
       "Auth", "Via", "Connected", "Latency", "Server", "Shared", "Forwarding",
     ]);
   });
+
+  it("머리줄이 대화 제목을 보이면 맨 위에 대화 줄 — 없거나 빈 글이면 줄이 없다", () => {
+    const card = sessionInfoCard(full, ko, NOW, "Fix the login redirect");
+    expect(card.rows[0]).toEqual({ key: "conversation", label: "대화", value: "Fix the login redirect", tone: "normal" });
+    expect(card.rows.slice(1).map((r) => r.key)).toEqual(["auth", "jump", "connected", "rtt", "server", "shared", "forward"]);
+    expect(sessionInfoCard(full, en, NOW, "x").rows[0].label).toBe("Conversation");
+    for (const conversation of [null, "", undefined]) {
+      expect(sessionInfoCard(full, ko, NOW, conversation).rows[0].key).toBe("auth");
+    }
+  });
 });
 
 describe("localInfoCard — 로컬 터미널 이름 카드 (2026-10-11)", () => {
@@ -432,6 +442,18 @@ describe("localInfoCard — 로컬 터미널 이름 카드 (2026-10-11)", () => 
   it("AI 가 돌아도 셸 줄(이름과 겹치는 AI 줄은 없다) · 폴더를 모르면 줄이 없다", () => {
     const card = localInfoCard({ ai: "Claude Code", shell: "PowerShell", folder: null }, en);
     expect(card.rows.map((r) => [r.key, r.label, r.value])).toEqual([["shell", "Shell", "PowerShell"]]);
+  });
+
+  it("머리줄이 대화 제목을 보이면 맨 위에 대화 줄 — 없거나 빈 글이면 줄이 없다", () => {
+    const card = localInfoCard({ ai: "Claude Code", shell: "PowerShell", folder: null, conversation: "Fix the login redirect" }, ko);
+    expect(card.rows.map((r) => [r.key, r.label, r.value])).toEqual([
+      ["conversation", "대화", "Fix the login redirect"],
+      ["shell", "셸", "PowerShell"],
+    ]);
+    expect(localInfoCard({ ai: "Codex", shell: "Bash", folder: null, conversation: "x" }, en).rows[0].label).toBe("Conversation");
+    for (const conversation of [null, ""]) {
+      expect(localInfoCard({ ai: null, shell: "Bash", folder: null, conversation }, en).rows.map((r) => r.key)).toEqual(["shell"]);
+    }
   });
 
   it("접근성 글자 — 머리 한 줄 + 라벨: 값", () => {

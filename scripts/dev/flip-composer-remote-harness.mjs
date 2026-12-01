@@ -8,10 +8,14 @@
 // ⑤ 일하는 중(실행 신호) 잠김 ⑦ (2026-11-14) 메인 PC Codex 타일 — 모델 목록(`codex_models`) → 정확히 `/model gpt-6-luna --reasoning=medium` +
 // `\r` ⑧ SSH Codex 타일(그 서버의 목록을 모른다) — 모델 줄 없이 게이지(대체 넷)만 → `/model --reasoning=high` + `\r` ⑨ (2026-11-14) 보낸 뒤
 // 화면에 확인 문구가 뜨면 키워드가 곧바로 · 거절이면 그대로 ⑩ Claude 모델 전환 확인 카드 · 잠금 · [취소] = 정확히 `2` · 사라지면 걷힘 ⑩b Effort 확인도
-// 같은 카드 ⑦b Codex 가 첫 Enter 를 삼켜 입력 줄에 남으면 Enter 하나 더 ⑥ 콘솔 오류 0.
+// 같은 카드 ⑦b Codex 가 첫 Enter 를 삼켜 입력 줄에 남으면 Enter 하나 더 ⑬ (2026-12-01 · 데스크톱만) SSH 타일 머리줄 대화 제목(A안) —
+// 제목 전 `Codex · dev` · 새 연결 → `agent_conversation_title_remote`(세션 번호 · CLI · 대화 id) 한 번 → 제목 조각 + 호스트 조각(같은 굵기 · 색) ·
+// 읽는 글의 대화 줄 · 탭 이름 그대로 · 제목을 아는 채 시작 신호엔 안 읽고 멈춤 신호엔 읽음 · 좁은 폭(420)에서 제목만 말줄임 · 호스트 온전 ·
+// 제목을 모르는 대화도 도구 신호로는 다시 읽지 않음 ·
+// session-end 뒤 걷힘 ⑥ 콘솔 오류 0.
 //
 //   node scripts/dev/run-harness.mjs flip-composer-remote-harness.mjs <outdir> --size 1280x860
-//     → <outdir>/remote-desktop.png · remote-desktop-menu.png · remote-phone.png · remote-phone-menu.png
+//     → <outdir>/remote-desktop.png · remote-desktop-menu.png · remote-phone.png · remote-phone-menu.png · ssh-title-wide.png · ssh-title-narrow.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { fakeAgentSignal } from "./agent-signal-fake.mjs";
 import fs from "node:fs";
@@ -112,7 +116,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   window.__chanV = {};
   /** 원격 뷰어 스트림에 화면 글을 흘린다 */
   window.__feedV = (stream, text) => { const c = window.__chanV[stream]; if (!c) return 'no viewer'; const cb = window.__cbsRef?.get(c.cb); if (!cb) return 'no cb'; cb({ message: new TextEncoder().encode(text).buffer, index: c.idx++ }); return 'ok'; };
-  const cbs = new Map(); window.__cbsRef = cbs; let n = 0; window.__calls = []; window.__writes = []; window.__staged = [];
+  const cbs = new Map(); window.__cbsRef = cbs; let n = 0; window.__calls = []; window.__writes = []; window.__staged = []; window.__viewerIds = {}; window.__titleCalls = []; window.__rTitles = {};
   const evts = new Map();
   window.__emit = (name, payload) => { const ids = evts.get(name) ?? []; for (const id of ids) cbs.get(id)?.({ event: name, id, payload }); return ids.length; };
   const T0 = Date.now() - 3600_000;
@@ -132,6 +136,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
     side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
     tile_permission_face: null, tile_permission_subscribe: null, tile_permission_snapshot: { cards: [] },
+    session_info: { server_version: 'OpenSSH_9.6', auth_method: 'agent', identity: null, jump: null, connected_at_ms: Date.now(), keepalive_secs: 30, rtt_ms: 20 },
     resize_session: null, claim_session_size: true, ack_session: null, detach_session_viewer: null,
     codex_models: { configured: null, models: ['gpt-6-astra', 'gpt-6-luna'],
       levels: { 'gpt-6-astra': { levels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], default: 'low' }, 'gpt-6-luna': { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'medium' } } },
@@ -145,13 +150,15 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
       window.__calls.push([cmd, args]);
       // SSH 타일(스트림 s-s)은 kind 'ssh' 로 답한다 — 아니면 붙지 않는다
       if (cmd === 'probe_session') return Promise.resolve({ state: 'attached', kind: args.kind ?? 'local', sessionEpoch: 1, checkpoint: null });
-      if (cmd === 'attach_session_viewer') { const id = nextViewer++; window.__chanV[args.stream] = { cb: args?.onData?.id, idx: 0 }; return Promise.resolve({ id, kind: args.stream === 's-s' ? 'ssh' : 'local', viewer: true, lease: { stream: args.stream, sessionEpoch: 1, leaseEpoch: 1 }, start: 0, end: 0, replayed: false, overrunBytes: 0, shell: 'pwsh', sizeOwner: true }); }
+      if (cmd === 'attach_session_viewer') { const id = nextViewer++; window.__viewerIds[args.stream] = id; window.__chanV[args.stream] = { cb: args?.onData?.id, idx: 0 }; return Promise.resolve({ id, kind: args.stream === 's-s' ? 'ssh' : 'local', viewer: true, lease: { stream: args.stream, sessionEpoch: 1, leaseEpoch: 1 }, start: 0, end: 0, replayed: false, overrunBytes: 0, shell: 'pwsh', sizeOwner: true }); }
       if (cmd === 'write_session') { window.__writes.push([args.id, args.data]); return Promise.resolve(null); }
       if (cmd === 'stage_agent_attachment') {
         const name = decodeURIComponent(opts?.headers?.['x-file-name'] ?? 'x');
         window.__staged.push(name);
         return Promise.resolve('C:/Users/u/AppData/Roaming/aynx/attachments/abc/' + name);
       }
+      // ⑬ 원격 제목 — 대화 id 마다 \`window.__rTitles\` · 부른 인자는 \`__titleCalls\`
+      if (cmd === 'agent_conversation_title_remote') { window.__titleCalls.push(args); return Promise.resolve(window.__rTitles[args.conversation] ?? null); }
       if (cmd === 'agent_conversation_transcript' || cmd === 'agent_conversation_transcript_remote') {
         const all = window.__tx; const lim = args.limit ?? 40;
         const end = args.before ?? all.length; const start = Math.max(0, end - lim);
@@ -210,6 +217,101 @@ const kwShape = (f) => (!f ? null : { touch: f.touch, logo: f.logo, name: f.name
   label: ["Claude Code", "Opus 5.5", "Effort"].every((w) => f.label?.includes(w)) && f.label === f.title, two: f.two, rowPad: f.rowPad });
 const kwWant = (touch = false) => ({ touch, logo: true, name: true, gauge: true, chev: true, label: true, two: true, rowPad: touch ? "6px" : "4px" });
 const writes = async () => JSON.parse(await ev(`JSON.stringify(window.__writes.map((w) => w[1]))`));
+// ── ⑬ SSH 타일 머리줄 대화 제목(A안 — `제목 · 호스트`, 좁으면 제목만 말줄임) ──
+const CONVS2 = "01a07989-25f8-7e72-99aa-0000000000d4";
+const RTITLE = "탭 전환 슬라이드 끝을 천천히 멈추게 하기";
+const HEAD = `.pane-box[data-pane="cx-s"] > [data-pane-head]`;
+/** 머리줄 이름 칸(직계 글자 · 읽는 글 뺌) · 호스트 조각 · 잘림 · 굵기 · 색 · 이름 카드의 읽는 글 */
+const sshHead = async () =>
+  JSON.parse(await ev(`(() => { const h = document.querySelector('${HEAD}'); const n = h?.querySelector('.pane-name'); if (!n) return 'null';
+    const host = h.querySelector('.lent-host'); const nb = n.getBoundingClientRect(), hb = host?.getBoundingClientRect(), H = h.getBoundingClientRect();
+    const f = (e) => { const s = getComputedStyle(e); return [s.fontWeight, s.color, s.fontStyle]; };
+    return JSON.stringify({ text: [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim(), lent: n.classList.contains('lent'),
+      host: host ? host.textContent.trim() : null, hostCut: host ? host.scrollWidth > host.clientWidth + 0.5 : null,
+      hostIn: hb ? hb.width > 0 && hb.right <= H.right + 0.5 && hb.left >= nb.right - 1 : null,
+      nameCut: n.scrollWidth > n.clientWidth + 0.5, nameW: Math.round(nb.width), hostW: hb ? Math.round(hb.width) : null, em: parseFloat(getComputedStyle(n).fontSize), w: Math.round(H.width),
+      font: f(n), hostFont: host ? f(host) : null, desc: document.getElementById('session-info-cx-s')?.textContent ?? null }); })()`));
+const titleCalls = async () => JSON.parse(await ev(`JSON.stringify(window.__titleCalls.map((a) => [a.id, a.agent, a.conversation]))`));
+/** 머리줄 띠만(아래 몇 px 포함) 2배로 */
+const headShot = async (name) => {
+  const r = JSON.parse(await ev(`(() => { const b = document.querySelector('${HEAD}').getBoundingClientRect(); return JSON.stringify({ x: b.left, y: b.top, width: b.width, height: b.height + 6 }); })()`));
+  const s = await send("Page.captureScreenshot", { format: "png", clip: { ...r, scale: 2 } });
+  if (s.result?.data) {
+    const p = path.join(outdir, name);
+    fs.writeFileSync(p, Buffer.from(s.result.data, "base64"));
+    console.log("PNG " + path.resolve(p));
+  }
+};
+async function titleChecks() {
+  const sid = await ev(`window.__viewerIds['s-s'] ?? null`);
+  await waitFor(`window.__titleCalls.length > 0`, 5000);
+  const h0 = await sshHead();
+  check("⑬ 제목 전 — 머리줄 = CLI · 별칭 · 호스트 조각 없음", [h0?.text, h0?.lent, h0?.host], ["Codex · dev", false, null]);
+  const tab0 = await ev(`(async () => { const t = await ${T}; const ti = await ${importApp("app/titles.svelte.ts")}; return ti.displayTabTitle(t.tabOfPane('cx-s')); })()`);
+  const c0 = await titleCalls();
+  console.log(`info ⑬ 붙을 때 읽은 수: ${c0.length}`);
+  check("⑬ 연결 · 세션이 서면 읽음 — 인자 = 타일 세션 번호 · CLI · 대화 id", [c0.length >= 1, c0.every((a) => JSON.stringify(a) === JSON.stringify([sid, "codex", CONVS]))], [true, true]);
+
+  // 새 연결(시작 신호의 대화 id) → 그 대화의 제목
+  await ev(`(window.__rTitles[${JSON.stringify(CONVS2)}] = ${JSON.stringify(RTITLE)}, 1)`);
+  const n0 = c0.length;
+  await ev(fakeAgentSignal({ stream: "s-s", event: "start", session: CONVS2, cli: "codex" }));
+  await waitFor(`!!document.querySelector('${HEAD} .lent-host')`, 5000);
+  await sleep(300);
+  const h1 = await sshHead();
+  check("⑬ 연결 뒤 — 머리줄 = 제목 조각 + 호스트 조각", [h1?.text, h1?.lent, h1?.host], [RTITLE, true, "· dev"]);
+  const c1 = await titleCalls();
+  check("⑬ 신호 하나에 읽기 하나 · 인자 = 세션 번호 · codex · 새 대화 id", [c1.length - n0, c1.at(-1)], [1, [sid, "codex", CONVS2]]);
+  check("⑬ 호스트 조각 — 이름과 같은 굵기 · 색", h1?.hostFont, h1?.font);
+  check("⑬ 이름 읽는 글 — 머리는 CLI · 별칭 · 대화 줄", [h1?.desc?.startsWith("Codex · dev"), h1?.desc?.includes(`대화: ${RTITLE}`)], [true, true]);
+  // 원격 창 흉내의 탭 이름은 심은 글(`tab-s`)이다 — 제목 전과 같은지만 본다
+  const tab1 = await ev(`(async () => { const t = await ${T}; const ti = await ${importApp("app/titles.svelte.ts")}; return ti.displayTabTitle(t.tabOfPane('cx-s')); })()`);
+  check("⑬ 탭 제목은 그대로", [tab1, tab1?.includes(RTITLE)], [tab0, false]);
+  console.log("info ⑬ 넓은 머리줄:", JSON.stringify(h1));
+  await headShot("ssh-title-wide.png");
+
+  // 제목을 아는 채 시작 신호 → 읽지 않음 · 멈춤 신호 → 읽음
+  const n1 = (await titleCalls()).length;
+  await ev(fakeAgentSignal({ stream: "s-s", event: "start", session: CONVS2, cli: "codex" }));
+  await sleep(800);
+  check("⑬ 제목을 아는 채 시작 신호 → 다시 읽지 않음", (await titleCalls()).length - n1, 0);
+  await ev(fakeAgentSignal({ stream: "s-s", event: "stop", session: CONVS2, cli: "codex" }));
+  await sleep(800);
+  check("⑬ 멈춤 신호 → 읽음", (await titleCalls()).length - n1, 1);
+
+  // 좁은 타일(420 — 더 좁으면 고정된 AI 칩 · "+N" 때문에 8em 을 못 지킨다 — 칩 접기 규칙은 채팅 타일과 한 벌) — 칩이 먼저 접히고 제목만 잘린다 · 호스트는 온전
+  await ev(`(document.querySelector('.pane-box[data-pane="cx-s"]').style.width = '420px', 1)`);
+  await sleep(900);
+  const h2 = await sshHead();
+  console.log("info ⑬ 좁은 머리줄:", JSON.stringify(h2), await ev(`JSON.stringify([...document.querySelectorAll('${HEAD} [data-fit-chip]')].map((c) => c.dataset.fitChip + ':' + c.dataset.fit))`));
+  check("⑬ 좁은 폭 — 제목만 말줄임 · 호스트 조각 온전히 보임 · 제목 몫 8em", [h2?.w <= 420, h2?.text, h2?.nameCut, h2?.hostCut, h2?.hostIn, (h2?.nameW ?? 0) >= Math.floor(8 * (h2?.em ?? 0)) - 1], [true, RTITLE, true, false, true, true]);
+  await headShot("ssh-title-narrow.png");
+  await ev(`(document.querySelector('.pane-box[data-pane="cx-s"]').style.width = '', 1)`);
+  await sleep(500);
+
+  // 제목을 끝내 모르는 대화(스텁이 null) — 턴 시작에 읽고 묶인 다시 읽기(2초 · 5초)가 끝난 뒤엔 도구 신호로 읽지 않는다
+  const CONVS3 = "01a07989-25f8-7e72-99aa-0000000000d5";
+  const n2 = (await titleCalls()).length;
+  await ev(fakeAgentSignal({ stream: "s-s", event: "start", session: CONVS3, cli: "codex" }));
+  await sleep(8500);
+  const c3 = await titleCalls();
+  check("⑬ 모르는 대화 — 한 번 + 묶인 다시 읽기 둘 · 모두 그 대화", [c3.length - n2, c3.slice(n2).every((a) => a[2] === CONVS3)], [3, true]);
+  for (let i = 0; i < 3; i++) {
+    await ev(fakeAgentSignal({ stream: "s-s", event: "tool", cli: "codex" }));
+    await sleep(120);
+    await ev(fakeAgentSignal({ stream: "s-s", event: "tool-done", cli: "codex" }));
+    await sleep(120);
+  }
+  await sleep(600);
+  check("⑬ 제목을 몰라도 도구 신호 ×3 → 다시 읽지 않음", (await titleCalls()).length - c3.length, 0);
+
+  // CLI 가 끝나면 걷힌다
+  await ev(fakeAgentSignal({ stream: "s-s", event: "session-end", cli: "codex" }));
+  await sleep(800);
+  const h3 = await sshHead();
+  check("⑬ CLI 끝 → 제목 · 호스트 조각 걷힘", [h3?.lent, h3?.host, h3?.text === RTITLE, h3?.desc?.includes(RTITLE) ?? false], [false, null, false, false]);
+}
+
 const sample = path.resolve(outdir, "remote-sample.log");
 fs.writeFileSync(sample, "remote attachment\n");
 
@@ -419,6 +521,9 @@ for (const mode of [{ name: "desktop", width: 1280, height: 860, mobile: false }
   await tap(`[data-flip-model-menu] [data-chat-effort="high"]`, touch);
   await sleep(800);
   check(`⑧ ${mode.name}: 칸 → /model --reasoning=high + Enter`, (await writes()).slice(w8).join(""), "/model --reasoning=high\r");
+
+  // ⑬ (2026-12-01 · A안) SSH 타일 머리줄 대화 제목 — 데스크톱만(머리줄 모양은 폭만 다르다). 맨 끝에 session-end 로 CLI 를 끝내니 이 판의 마지막
+  if (!mode.mobile) await titleChecks();
 
   check(`⑥ ${mode.name}: console errors`, errors, []);
 }

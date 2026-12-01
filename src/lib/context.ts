@@ -498,6 +498,14 @@ export async function agentConversationTranscriptRemote(
   });
 }
 
+/**
+ * 원격 대화의 제목 하나(목록과 같은 규칙 · 표시 전용) — 원격 기록 쪽은 제목을 싣지 않는다.
+ * 대체 글 · 파일 없음 · 첫 말 전이면 `null`. 조회마다 SSH exec 하나라 부르는 쪽이 때를 줄인다(`pane/ai-tile-title-rule.ts` 의 `titleRead`)
+ */
+export async function agentConversationTitleRemote(id: number, agent: string, conversation: string): Promise<string | null> {
+  return await invoke<string | null>("agent_conversation_title_remote", { id, agent, conversation });
+}
+
 /** 자리는 줄 하나와 꼭 맞아야 한다. 이 화면에만 */
 export async function agentConversationImage(agent: string, id: string, p: TranscriptPicture): Promise<ArrayBuffer> {
   return await invoke<ArrayBuffer>("agent_conversation_image", { agent, id, at: p.at, len: p.len, n: p.n });
