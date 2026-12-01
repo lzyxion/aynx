@@ -344,7 +344,7 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "side_chat_seen" => tr!(ko: "사이드 채팅 완료 확인 알리기", en: "sharing that a side chat reply was seen"),
         "side_chat_set_perm_mode" => tr!(ko: "사이드 채팅 권한 모드 바꾸기", en: "changing a side chat's permission mode"),
         "side_chat_forget_allow" => tr!(ko: "사이드 채팅 허용 목록에서 빼기", en: "removing an item from a side chat's allow list"),
-        "side_chat_compact" => tr!(ko: "사이드 채팅 맥락 압축", en: "compacting a side chat's context"),
+        "side_chat_compact" => tr!(ko: "사이드 채팅 컨텍스트 압축", en: "compacting a side chat's context"),
         "side_chat_set_tier" => tr!(ko: "사이드 채팅 속도 바꾸기", en: "changing a side chat's speed"),
         "side_chat_mcp_status" => tr!(ko: "사이드 채팅 MCP 상태 보기", en: "viewing a side chat's MCP status"),
         "side_chat_cli_settings" => tr!(ko: "사이드 채팅 CLI 기본 강도 읽기", en: "reading a side chat's CLI default effort"),

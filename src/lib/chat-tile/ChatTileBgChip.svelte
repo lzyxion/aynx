@@ -1,5 +1,6 @@
 <script lang="ts">
   /** "백그라운드 N" 칩 — 살아 있는 백그라운드 작업이 하나라도 있을 때만 선다(부르는 쪽이 판정). 좁은 타일은 도는 표시 + 숫자로 접는다. */
+  import BusyRing from "$lib/BusyRing.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   let { n, open, touch = false, ontoggle }: { n: number; open: boolean; touch?: boolean; ontoggle: (el: HTMLElement) => void } = $props();
@@ -17,7 +18,7 @@
   title={t("pane.chatTile.tasks.chipTitle", { n })}
   onclick={(ev) => ontoggle(ev.currentTarget)}
 >
-  <span class="ring" aria-hidden="true"></span>
+  <BusyRing size={10} ring={10} />
   <span class="word">{t("pane.chatTile.tasks.chip", { n })}</span>
   <span class="num" aria-hidden="true">{n}</span>
 </button>
@@ -57,17 +58,6 @@
     outline-offset: 1px;
   }
 
-  .ring {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    box-sizing: border-box;
-    border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
-    border-top-color: currentColor;
-    border-radius: 50%;
-    animation: bgc-spin 0.9s linear infinite;
-  }
-
   .num {
     display: none;
   }
@@ -86,18 +76,6 @@
 
     .num {
       display: inline;
-    }
-  }
-
-  @keyframes bgc-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .ring {
-      animation: none;
     }
   }
 </style>

@@ -6,6 +6,7 @@
    */
   import { onMount, tick } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
   import { holdCardInView } from "$lib/chat-tile/ChatTilePermCard.svelte";
   import { isImeKey } from "$lib/pane/ai-flip-keys";
   import type { ReviewTargetWire } from "$lib/chat-tile/chat-tile-api";
@@ -181,7 +182,7 @@
     {#if why}<div class="why" data-chat-tile-review-why>{why}</div>{/if}
     <button bind:this={cancelEl} type="button" class="btn btn-secondary btn-sm" data-chat-tile-review-cancel onclick={oncancel}>{t("pane.chatTile.review.cancel")}</button>
     <button type="button" class="btn btn-primary btn-sm" data-chat-tile-review-start disabled={!canStart} title={why ?? undefined} onclick={start}>
-      {#if sending}<span class="spin" aria-hidden="true"><UiIcon name="sync" size={13} /></span>{/if}{t("pane.chatTile.review.start")}
+      {#if sending}<BusyRing size={13} />{/if}{t("pane.chatTile.review.start")}
     </button>
   </div>
 </div>
@@ -382,23 +383,5 @@
   .card.touch .actions .btn {
     height: 40px;
     font-size: var(--t-sm);
-  }
-
-  .spin {
-    flex: none;
-    display: inline-flex;
-    animation: rv-spin 1.1s linear infinite;
-  }
-
-  @keyframes rv-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spin {
-      animation: none;
-    }
   }
 </style>

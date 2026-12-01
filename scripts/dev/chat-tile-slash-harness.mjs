@@ -1,5 +1,5 @@
-// 헤드리스 검증 — **채팅 모양 AI 타일 · `/` 메뉴 · 맥락 · 압축 · 되감기**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
-// G(`/` 메뉴 · 맥락 사용량 · 압축 — docs/log/2026-11-28-chat-tile-stage4-5-contract.md 7절 S1–S15): 메뉴 여는 조건 · 거르기 · 키 · IME · Esc ·
+// 헤드리스 검증 — **채팅 모양 AI 타일 · `/` 메뉴 · 컨텍스트 · 압축 · 되감기**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
+// G(`/` 메뉴 · 컨텍스트 사용량 · 압축 — docs/log/2026-11-28-chat-tile-stage4-5-contract.md 7절 S1–S15): 메뉴 여는 조건 · 거르기 · 키 · IME · Esc ·
 // 터미널 전용 막기 · Aynx 동작 · 새 채팅 · Codex 스킬 · 압축 op 몸 · 미터 세 색 · 풍선 · 압축 표지 · 프로세스 없음 · 작은 타일 · 원격 · 폰.
 // R(되감기 — docs/log/2026-11-28-chat-tile-stage6-contract.md 7절 FE-B S16–S30 · 13절): 기록 줄 단추 · 카드(범위 고르기 · 미리 보기 다시 · N개 더 ·
 // 되돌릴 것 없음 · 기록 없음 · 반쪽 실패) · [실행] 없이는 실행 0 · 흔적 · 대화 되감기 뒤 다시 읽기 · 빈 칸에만 글 · 다른 창 · `/rewind` 고르기 · Codex · 작은 타일 · 원격 · 폰.
@@ -14,7 +14,7 @@ import {
   RVC, pv, rwDone, rwCalls, rwCard, rwTraces, rwPicker, seedRecord, RW_KEYS, rwShape, gMirror, G_PANE, setLabel, setSubGen, done
 } from "./chat-tile-kit.mjs";
 
-// ═══ G. `/` 메뉴 · 맥락 사용량 · 압축(4 · 5단계 — docs/log/2026-11-28-chat-tile-stage4-5-contract.md 7절 S1–S15) ════════════
+// ═══ G. `/` 메뉴 · 컨텍스트 사용량 · 압축(4 · 5단계 — docs/log/2026-11-28-chat-tile-stage4-5-contract.md 7절 S1–S15) ════════════
 setLabel("main");
 setSubGen(1);
 await bootPage({ remote: false, width: 1280, height: 860 });
@@ -48,7 +48,7 @@ let gm = await slashMenu();
 check("S8 목록 없음 — Aynx 줄 · 고정 compact/context · 대기 줄 · 흐린 줄 없음",
   [gm?.groups, gm?.rows?.includes("model") && gm.rows.includes("clear") && gm.rows.includes("usage"), gm?.rows?.filter((n) => n === "compact" || n === "context"), gm?.pending, gm?.off],
   [["aynx", "builtin"], true, ["compact", "context"], true, []]);
-check("S8 목록 전 고정 줄에도 설명(Aynx 문구)", [gm?.descs?.compact, gm?.descs?.context], ["대화 맥락 압축", "맥락 사용량 보기"]);
+check("S8 목록 전 고정 줄에도 설명(Aynx 문구)", [gm?.descs?.compact, gm?.descs?.context], ["대화 컨텍스트 압축", "컨텍스트 사용량 보기"]);
 await shot("g-s8-pending.png");
 await setField("");
 await closeCT(gs);
@@ -222,7 +222,7 @@ check("S7 /clear → 머리줄 이름 자리가 CLI 이름으로", await evj(`((
 gs = gsNew;
 GC = gs.chat.chatId;
 
-// S11 맥락 미터 — 세 색 · 85 % 부터 인라인 [압축] · 풍선 → chat_tile_compact{instructions:null} · 지침 "x"
+// S11 컨텍스트 미터 — 세 색 · 85 % 부터 인라인 [압축] · 풍선 → chat_tile_compact{instructions:null} · 지침 "x"
 await emit(READY_C, GC);
 await emit({ t: "contextUsage", used: 36149, window: 1000000, source: "turn" }, GC);
 await sleep(300);
@@ -237,6 +237,8 @@ await sleep(250);
 check("S11 90% → high · 인라인 [압축]", await meter(), { tone: "high", text: "900k / 1M", inline: "on", leftOfMode: true, inBox: true });
 await shot("g-s11-meter-high.png");
 check("S11 미터 누름 → 풍선", await openPop(), true);
+check("S11 풍선 제목 · 이름표 = \"컨텍스트 사용량\"", await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); return JSON.stringify([p?.querySelector('.ctp-head')?.textContent.trim() ?? null, p?.getAttribute('aria-label') ?? null]); })()`),
+  ["컨텍스트 사용량", "컨텍스트 사용량"]);
 check("S11 풍선 — 수 · 출처 · 지침 칸(Claude) · [지금 압축] 켬 · 입력 칸 위", await popOf(),
   { tokens: "900,000 / 1,000,000 토큰 (90%)", source: "turn", last: null, instr: true, go: "on", tip: "", why: null, srcText: "마지막 턴 기준", inside: true, above: true });
 await shot("g-s11-popover.png");
@@ -251,7 +253,10 @@ await emit({ t: "turnStarted", turn: null }, GC);
 await emit({ t: "compaction", phase: "started", trigger: "manual", preTokens: null, postTokens: null }, GC);
 await sleep(300);
 check("S12 started → \"압축하는 중\" 알림 · [중지] · 인라인 [압축] 흐림", [await noticeOf("compacting"), await ev(`!!document.querySelector('${STOP}')`), (await meter())?.inline],
-  ["맥락을 압축하는 중…", true, "true"]);
+  ["컨텍스트를 압축하는 중…", true, "true"]);
+// 하는 중 줄의 표시 = 앱의 고리 스피너(`BusyRing`) — 도는 아이콘(`>>` 겹화살표 sync)이 아니다 · 줄 높이는 아이콘 줄 그대로
+check("S12 하는 중 줄 — 고리 스피너 하나 · 아이콘 svg 없음 · 13px 상자 · 돈다", await evj(`(() => { const n = document.querySelector('${L} [data-chat-tile-notice="compacting"]'); const r = n?.querySelector('[data-busy-ring]'); const b = r?.getBoundingClientRect(); const ring = r?.firstElementChild; return JSON.stringify([n?.querySelectorAll('[data-busy-ring]').length ?? 0, n?.querySelectorAll('svg').length ?? -1, b ? [Math.round(b.width), Math.round(b.height)] : null, ring ? getComputedStyle(ring).animationName.includes('busy-ring-spin') : false, r?.getAttribute('aria-hidden')]); })()`),
+  [1, 0, [13, 13], true, "true"]);
 await openPop();
 check("S12 턴 중 [지금 압축] 흐림 · 툴팁 · 이유 줄이 보인다", [(await popOf())?.go, (await popOf())?.tip, (await popOf())?.why], ["true", "턴이 끝난 뒤 압축할 수 있습니다", "턴이 끝난 뒤 압축할 수 있습니다"]);
 g0 = await callCount();
@@ -262,7 +267,9 @@ await press("Escape");
 await emit({ t: "compaction", phase: "done", trigger: "manual", preTokens: 36241, postTokens: 8335 }, GC);
 await emit({ t: "contextUsage", used: 900000, window: 1000000, source: "preCompact" }, GC);
 await sleep(300);
-check("S12 done → \"압축했습니다 — 압축 전 36.2k 토큰\"(뒤 수 없음) · started 줄은 갈음됨", [await noticeOf("compacted"), await noticeOf("compacting")], ["맥락을 압축했습니다 — 압축 전 36.2k 토큰", null]);
+check("S12 done → \"압축했습니다 — 압축 전 36.2k 토큰\"(뒤 수 없음) · started 줄은 갈음됨", [await noticeOf("compacted"), await noticeOf("compacting")], ["컨텍스트를 압축했습니다 — 압축 전 36.2k 토큰", null]);
+check("S12 끝난 줄 — 압축 아이콘(compress) · 스피너 없음", await evj(`(() => { const n = document.querySelector('${L} [data-chat-tile-notice="compacted"]'); const d = n?.querySelector('svg path')?.getAttribute('d') ?? ''; return JSON.stringify([n?.querySelectorAll('svg').length ?? 0, d.startsWith('M5 14q-.425'), n?.querySelectorAll('[data-busy-ring]').length ?? -1]); })()`),
+  [1, true, 0]);
 check("S12 압축 뒤 미터 — 압축 전 값 그대로 · 흐림 표지", [(await meter())?.text, await meterStale()], ["900k / 1M", true]);
 await shot("g-s12-compacted.png");
 await emit({ t: "turnEnded", turn: null, outcome: "ok", message: null }, GC);
@@ -469,7 +476,7 @@ check("S10 /approvals → 권한 모드 메뉴", await waitFor(`!!document.query
 await press("Escape");
 await setField("/status");
 await press("Enter");
-check("S10 /status → 맥락 사용량 풍선", await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 2000), true);
+check("S10 /status → 컨텍스트 사용량 풍선", await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 2000), true);
 await press("Escape");
 await setField("/mcp");
 await press("Enter");
@@ -1010,7 +1017,8 @@ await emit({ t: "turnEnded", turn: "c2", outcome: "ok", message: null }, RX);
 await sleep(900);
 check("다음 턴 뒤 — 꼬리 알림은 걷혀도 압축 줄 하나가 기록 쪽에 남는다",
   await evj(`JSON.stringify({ trace: [...document.querySelectorAll('${L} [data-chat-tile-compact-trace]')].map((e) => [e.textContent.trim(), !!e.closest('[data-item="note"]')]), tail: document.querySelectorAll('${L} [data-chat-tile-notice="compacted"]').length })`),
-  { trace: [["맥락을 압축했습니다 — 압축 전 36.2k 토큰", true]], tail: 0 });
+  { trace: [["컨텍스트를 압축했습니다 — 압축 전 36.2k 토큰", true]], tail: 0 });
+check("기록 쪽 압축 줄도 압축 아이콘(compress)", await ev(`(document.querySelector('${L} [data-chat-tile-compact-trace] svg path')?.getAttribute('d') ?? '').startsWith('M5 14q-.425')`), true);
 await shot("p-compact-kept.png");
 // S27 Codex /undo 는 이제 그 CLI 의 명령이 아니다(13-2) — 터미널 전용 줄 없음 · 글로 간다
 await setField("/undo");

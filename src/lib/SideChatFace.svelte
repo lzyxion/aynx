@@ -14,6 +14,7 @@
   import FlipComposer from "$lib/pane/FlipComposer.svelte";
   import DomFindBar from "$lib/DomFindBar.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
   import {
     agentConversationImage,
     agentConversationTranscript,
@@ -637,8 +638,8 @@
   {:else if e && e.kind === "notice" && TILE_NOTICES.has(e.code)}
     <!-- 압축 · MCP 상태 표지는 채팅 타일과 같은 문구 · 그림 -->
     <div class="note" class:hint={e.code !== "compact-failed" && e.code !== "mcp-status-failed"} class:err={e.code === "compact-failed" || e.code === "mcp-status-failed"} data-side-chat-notice={e.code}>
-      {#if e.code === "compacting"}<span class="spin" aria-hidden="true"><UiIcon name="sync" size={13} /></span>
-      {:else if e.code === "compacted"}<UiIcon name="view-compact" size={13} />
+      {#if e.code === "compacting"}<BusyRing size={13} />
+      {:else if e.code === "compacted"}<UiIcon name="compress" size={13} />
       {/if}<span>{chatTileNoticeText(e.code, e.detail)}</span>
     </div>
   {:else if e && e.kind === "notice"}
@@ -658,7 +659,7 @@
   {@const cp = live?.compactions.find((v) => v.key === key)}
   {#if cp}
     <div class="note hint" data-side-chat-compact-trace>
-      <UiIcon name="view-compact" size={13} /><span>{chatTileNoticeText("compacted", cp.detail)}</span>
+      <UiIcon name="compress" size={13} /><span>{chatTileNoticeText("compacted", cp.detail)}</span>
     </div>
   {/if}
 {/snippet}
@@ -1040,24 +1041,6 @@
   .note.hint :global(svg) {
     flex: none;
     margin-top: 1px;
-  }
-
-  .spin {
-    flex: none;
-    display: inline-flex;
-    animation: sc-spin 1.1s linear infinite;
-  }
-
-  @keyframes sc-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spin {
-      animation: none;
-    }
   }
 
   .lead-gap {

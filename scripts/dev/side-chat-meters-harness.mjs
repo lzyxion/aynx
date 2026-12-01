@@ -244,7 +244,7 @@ const meter = (root) =>
 const chip = (root) =>
   evj(`(() => { const k = document.querySelector('${root} [data-chat-model-chip]'); const n = k?.querySelector('[data-chat-model-name]');
     return JSON.stringify({ name: n?.textContent.trim() ?? null, dim: !!n?.hasAttribute('data-cli-default'), tier: document.querySelector('${root} [data-chat-tile-tier-chip]')?.dataset.chatTileTierChip ?? null }); })()`);
-const notices = () => evj(`JSON.stringify([...document.querySelectorAll('${D} [data-side-chat-notice]')].map((n) => [n.dataset.sideChatNotice, n.textContent.trim(), !!n.querySelector('.spin')]))`);
+const notices = () => evj(`JSON.stringify([...document.querySelectorAll('${D} [data-side-chat-notice]')].map((n) => [n.dataset.sideChatNotice, n.textContent.trim(), !!n.querySelector('[data-busy-ring]')]))`);
 const menuBtn = (k) => `document.querySelector('[data-toolbar-menu] [data-menu-key="${k}"]')`;
 
 // ═══ A. 메인 PC · Claude ═══════════════════════════════════════════════════════════
@@ -290,7 +290,7 @@ await ev(`document.querySelector('${D} [data-side-chat-error] .error-x')?.click(
 // ④ 압축 표지
 await emit({ t: "compaction", phase: "started", trigger: "manual", preTokens: null, postTokens: null });
 await sleep(300);
-check("④ 시작 = '압축하는 중' 줄(회전)", (await notices()).map((n) => [n[0], n[2]]), [["compacting", true]]);
+check("④ 시작 = '압축하는 중' 줄(고리 스피너)", (await notices()).map((n) => [n[0], n[2]]), [["compacting", true]]);
 await shot("a4-compacting.png");
 await emit({ t: "compaction", phase: "done", trigger: "manual", preTokens: 36149, postTokens: 8000 });
 await emit({ t: "contextUsage", used: 8000, window: 200000, source: "preCompact" });

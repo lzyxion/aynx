@@ -73,7 +73,7 @@
     conversations: "conversations",
     usage: "chart-column",
     context: "ai-gauge-2",
-    compact: "view-compact",
+    compact: "compress",
     copyHint: "copy",
     diffHint: "git-compare",
     rewind: "undo",

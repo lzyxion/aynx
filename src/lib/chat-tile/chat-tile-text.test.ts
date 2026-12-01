@@ -99,8 +99,8 @@ describe("chatTileNoticeText", () => {
   it("압축 — 도는 중 · 끝(압축 전 수만 · 없음) · 실패 · 멈춤", () => {
     expect(chatTileNoticeText("compacting", "manual")).toBe(ko("pane.chatTile.compact.running"));
     expect(chatTileNoticeText("compacted", "36241>8335")).toBe(ko("pane.chatTile.compact.doneTokens", { pre: "36.2k" }));
-    expect(chatTileNoticeText("compacted", "36241>8335")).toBe("맥락을 압축했습니다 — 압축 전 36.2k 토큰");
-    expect(chatTileNoticeText("compacted", "39200>")).toBe("맥락을 압축했습니다 — 압축 전 39.2k 토큰");
+    expect(chatTileNoticeText("compacted", "36241>8335")).toBe("컨텍스트를 압축했습니다 — 압축 전 36.2k 토큰");
+    expect(chatTileNoticeText("compacted", "39200>")).toBe("컨텍스트를 압축했습니다 — 압축 전 39.2k 토큰");
     expect(chatTileNoticeText("compacted", "25200>27700")).not.toContain("27.7k");
     expect(chatTileNoticeText("compact-canceled", null)).toBe("압축을 중지했습니다");
     expect(chatTileNoticeText("compacted", ">8335")).toBe(ko("pane.chatTile.compact.done"));

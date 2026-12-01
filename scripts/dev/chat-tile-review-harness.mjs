@@ -285,7 +285,7 @@ await sleep(300);
 await emit({ t: "turnStarted", turn: "rvB" }, VX);
 await emit({ t: "review", phase: "started", label: "current changes", text: null }, VX);
 await sleep(300);
-check("S37 시작 표지 = 검토하는 중: label · 회전", [await noticeOf("reviewing"), await ev(`!!document.querySelector('${L} [data-chat-tile-notice="reviewing"] .spin')`)], ["검토하는 중: current changes", true]);
+check("S37 시작 표지 = 검토하는 중: label · 회전", [await noticeOf("reviewing"), await ev(`!!document.querySelector('${L} [data-chat-tile-notice="reviewing"] [data-busy-ring]')`)], ["검토하는 중: current changes", true]);
 v0 = await callCount();
 await clickAt(`document.querySelector('${STOP}')`);
 check("S37 검토 중 [중지] → interrupt 하나", (await callsOf("chat_tile_interrupt", v0)).length, 1);

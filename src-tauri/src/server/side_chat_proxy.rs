@@ -275,7 +275,7 @@ fn check_meters_protocol() -> Result<(), String> {
         return Err(with_reason(
             SERVER_OUTDATED,
             tr!(
-                ko: "세션 서버가 이전 판이라 사이드 채팅의 맥락 압축 · 속도를 쓸 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                ko: "세션 서버가 이전 판이라 사이드 채팅의 컨텍스트 압축 · 속도를 쓸 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
                 en: "The session server is an older version and cannot compact a side chat or change its speed — restart it in Settings › Session server (open shell sessions will close)"
             ),
         ));

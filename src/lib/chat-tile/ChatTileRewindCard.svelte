@@ -6,6 +6,7 @@
    */
   import { onMount, tick } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
   import { holdCardInView } from "$lib/chat-tile/ChatTilePermCard.svelte";
   import { isImeKey } from "$lib/pane/ai-flip-keys";
   import type { RewindScope } from "$lib/side-chat-api";
@@ -193,7 +194,7 @@
           class:pinned={l.key === pinKey}
           data-chat-tile-rewind-line={l.key.replace("pane.chatTile.rewind.", "")}
         >
-          {#if ask.phase === "loading"}<span class="spin" aria-hidden="true"><UiIcon name="sync" size={13} /></span>{/if}<span>{t(l.key, l.vars)}</span>
+          {#if ask.phase === "loading"}<BusyRing size={13} />{/if}<span>{t(l.key, l.vars)}</span>
         </div>
         {#if listAfter(l.key) && claudeFiles.length + moreFiles > 0}{@render fileList(claudeFiles, moreFiles)}{/if}
         {#if listAfter(l.key) && localFiles.length > 0}{@render fileList(localFiles, 0)}{/if}
@@ -221,7 +222,7 @@
         onkeydown={onConfirmKey}
         onclick={onconfirm}
       >
-        {#if applying}<span class="spin" aria-hidden="true"><UiIcon name="sync" size={13} /></span>{/if}{t(rewindConfirmKey(ask.scope))}
+        {#if applying}<BusyRing size={13} />{/if}{t(rewindConfirmKey(ask.scope))}
       </button>
     {/if}
   </div>
@@ -467,23 +468,5 @@
 
   .btn.danger:hover:not(:disabled) {
     background: color-mix(in srgb, var(--err) 88%, var(--fg));
-  }
-
-  .spin {
-    flex: none;
-    display: inline-flex;
-    animation: rw-spin 1.1s linear infinite;
-  }
-
-  @keyframes rw-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spin {
-      animation: none;
-    }
   }
 </style>

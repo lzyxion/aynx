@@ -6,6 +6,7 @@
    */
   import { untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
   import { formatElapsed, type BgRow } from "$lib/chat-tile/chat-tile-tasks";
   import { taskKindText } from "$lib/chat-tile/chat-tile-text";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -132,7 +133,7 @@
     <ul class="rows" data-chat-tile-bg-rows>
       {#each rows as r (r.id)}
         <li class="row" class:stopping={r.stopping} data-chat-tile-bg-row={r.id} data-kind={r.kind}>
-          <span class="ring" aria-hidden="true"></span>
+          <span class="ring"><BusyRing size={10} ring={10} /></span>
           <div class="txt">
             <div class="r1">
               <span class="kind">{taskKindText(r.kind)}</span><span class="sep" aria-hidden="true">·</span><span class="desc" title={r.description}>{r.description}</span>
@@ -229,13 +230,8 @@
 
   .ring {
     flex: none;
-    width: 10px;
-    height: 10px;
-    box-sizing: border-box;
-    border: 1.5px solid color-mix(in srgb, var(--fg-2) 30%, transparent);
-    border-top-color: var(--fg-2);
-    border-radius: 50%;
-    animation: bgp-spin 0.9s linear infinite;
+    display: inline-flex;
+    color: var(--fg-2);
   }
 
   .txt {
@@ -311,17 +307,5 @@
   .note :global(svg) {
     flex: none;
     margin-top: 2px;
-  }
-
-  @keyframes bgp-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .ring {
-      animation: none;
-    }
   }
 </style>

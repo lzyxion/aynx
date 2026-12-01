@@ -63,7 +63,7 @@ fn slash_protocol() -> Result<(), String> {
         Some(p) if p < CHAT_TILE_SLASH_PROTOCOL => Err(with_reason(
             SERVER_OUTDATED,
             tr!(
-                ko: "세션 서버가 이전 판이라 채팅 타일의 맥락 압축을 쓸 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                ko: "세션 서버가 이전 판이라 채팅 타일의 컨텍스트 압축을 쓸 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
                 en: "The session server is an older version and cannot compact chat tile conversations — restart it in Settings › Session server (open shell sessions will close)"
             ),
         )),

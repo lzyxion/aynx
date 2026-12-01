@@ -408,6 +408,8 @@ const WANTED = [
   ["clock", "material-symbols:schedule-outline-rounded"],
   /** 작업안 — 승인 · 실행을 기다리는 할 일 목록(상태바 작업안 칸 · 작업안 타일 머리줄). 자동 승인의 방패와 가른다 */
   ["list-checks", "material-symbols:checklist-outline-rounded"],
+  /** 채팅 타일 — 컨텍스트 압축이 끝난 줄(위아래로 눌러 줄이는 모양) */
+  ["compress", "material-symbols:compress-rounded"],
   /**
    * **오케스트레이션 로고** — 헤드폰(2026-10-31 사용자 결정 · 2026-11-04 Material `headphones` 로 교체). 설정 메뉴 · 팔레트 · 알림 줄 ·
    * 폰 시트 · 타일 메뉴 · 런처 독 칸의 정적 자리. 상태를 말하는 자리(탭 글리프 · 재생 막대)는 `orchestration/EqBars.svelte` 가 그린다.

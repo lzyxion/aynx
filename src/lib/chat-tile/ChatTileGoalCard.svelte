@@ -7,6 +7,7 @@
    */
   import { onMount, tick } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
   import { holdCardInView } from "$lib/chat-tile/ChatTilePermCard.svelte";
   import { isImeKey } from "$lib/pane/ai-flip-keys";
   import { formatTokens } from "$lib/chat-tile/chat-tile-context";
@@ -162,7 +163,7 @@
     {#if why}<div class="why" data-chat-tile-goal-why>{why}</div>{/if}
     <button bind:this={cancelEl} type="button" class="btn btn-secondary btn-sm" data-chat-tile-goal-cancel onclick={oncancel}>{t("pane.chatTile.goal.cancel")}</button>
     <button type="button" class="btn btn-primary btn-sm" data-chat-tile-goal-set disabled={!canSet} title={why ?? undefined} onclick={set}>
-      {#if sending}<span class="spin" aria-hidden="true"><UiIcon name="sync" size={13} /></span>{:else}<UiIcon name="route" size={13} />{/if}{t("pane.chatTile.goal.set")}
+      {#if sending}<BusyRing size={13} />{:else}<UiIcon name="route" size={13} />{/if}{t("pane.chatTile.goal.set")}
     </button>
   </div>
 </div>
@@ -440,23 +441,5 @@
   .card.touch .actions .btn {
     height: 40px;
     font-size: var(--t-sm);
-  }
-
-  .spin {
-    flex: none;
-    display: inline-flex;
-    animation: gl-spin 1.1s linear infinite;
-  }
-
-  @keyframes gl-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spin {
-      animation: none;
-    }
   }
 </style>

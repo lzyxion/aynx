@@ -5,6 +5,7 @@
    */
   import { untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
   import type { ChatTileMcpStatus } from "$lib/chat-tile/chat-tile-api";
   import { mcpAskKey, mcpAuthKey, mcpNeedsLogin, mcpRowIdle, mcpRowsSorted, mcpStateKey, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -160,7 +161,7 @@
   </div>
   {#if asking}
     <div class="line quiet" role="status" data-chat-tile-mcp-asking>
-      <span class="spin" aria-hidden="true"><UiIcon name="sync" size={12} /></span><span>{t(ask === "slow" ? "pane.chatTile.mcp.slow" : "pane.chatTile.mcp.asking")}</span>
+      <BusyRing size={12} /><span>{t(ask === "slow" ? "pane.chatTile.mcp.slow" : "pane.chatTile.mcp.asking")}</span>
     </div>
   {:else if dimKey}
     <div class="line" class:quiet={ask !== "failed"} class:err={ask === "failed"} role="status" data-chat-tile-mcp-dim={ask ?? "stale"}>{t(dimKey)}</div>
@@ -176,7 +177,7 @@
         <li class="row" class:idle={mcpRowIdle(r)} data-chat-tile-mcp-row={r.name} data-state={r.state}>
           <div class="r1">
             {#if r.state === "connecting"}
-              <span class="spin dot-spin" aria-hidden="true"><UiIcon name="sync" size={10} /></span>
+              <span class="dot-spin"><BusyRing size={10} /></span>
             {:else}
               <span class="dot" data-tone={tone(r.state)} aria-hidden="true"></span>
             {/if}
@@ -319,7 +320,8 @@
   }
 
   .dot-spin {
-    width: 10px;
+    flex: none;
+    display: inline-flex;
     color: var(--fg-2);
   }
 

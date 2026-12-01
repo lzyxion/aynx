@@ -36,6 +36,7 @@ Write the next version's section before tagging it — the release workflow stop
 - **Pick terminal or chat under Start new**: clicking an agent on the project start screen opens it in the form set in Settings, and a right-click offers **Terminal** and **Chat**.
 - **Past conversation buttons show their names**: **Terminal**, **Chat** and **Go to tile** are labeled again and the one `Enter` opens is highlighted. Narrow lists show icons only.
 - **Auto is offered before a Claude chat starts**: a Claude Code chat tile lists **Auto** in its permission mode menu before the first message. If Auto is not available for the model or organization, the chip follows the mode Claude Code reports once it starts.
+- **A ring spinner while a chat is busy**: compacting, reviewing, rewinding, setting a goal and reading MCP status in chat tiles and the side chat now show the app's ring spinner instead of a rotating arrow icon, and a finished compaction has its own icon.
 
 ## [0.1.7] - 2026-11-24
 

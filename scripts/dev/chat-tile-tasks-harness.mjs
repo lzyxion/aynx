@@ -30,7 +30,7 @@ const toolLine = (name) =>
       flag: b.querySelector('[data-tool-task-flag]')?.textContent.trim() ?? null }); })()`);
 const bgChipNow = () =>
   evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-bg-chip]'); if (!c) return 'null'; const vis = (s) => { const e = c.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
-    return JSON.stringify({ n: c.dataset.chatTileBgChip, word: vis('.word') ? c.querySelector('.word').textContent.trim() : null, num: vis('.num'), ring: !!c.querySelector('.ring') }); })()`);
+    return JSON.stringify({ n: c.dataset.chatTileBgChip, word: vis('.word') ? c.querySelector('.word').textContent.trim() : null, num: vis('.num'), ring: !!c.querySelector('[data-busy-ring]') }); })()`);
 const bgPop = () =>
   evj(`(() => { const p = document.querySelector('[data-chat-tile-bg-popover]'); if (!p) return 'null'; return JSON.stringify({ title: p.querySelector('.title')?.textContent.trim(),
     rows: [...p.querySelectorAll('[data-chat-tile-bg-row]')].map((r) => ({ id: r.dataset.chatTileBgRow, head: [...r.querySelectorAll('.r1 > span')].map((x) => x.textContent.trim()).join(' '),

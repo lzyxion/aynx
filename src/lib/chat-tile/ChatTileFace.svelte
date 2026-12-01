@@ -41,6 +41,7 @@
   import FlipModelMenu, { type FlipModelRow } from "$lib/pane/FlipModelMenu.svelte";
   import ChatModelKeyword, { type KeywordView } from "$lib/chat/ChatModelKeyword.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
   import ChatTilePermCard from "$lib/chat-tile/ChatTilePermCard.svelte";
   import ChatTilePlanCard from "$lib/chat-tile/ChatTilePlanCard.svelte";
   import ChatTileQuestionCard from "$lib/chat-tile/ChatTileQuestionCard.svelte";
@@ -1674,9 +1675,9 @@
         data-chat-tile-notice={e.code}
       >
         {#if e.code === "needs-terminal"}<UiIcon name="terminal" size={13} />
-        {:else if e.code === "compacting"}<span class="spin" aria-hidden="true"><UiIcon name="sync" size={13} /></span>
-        {:else if e.code === "compacted"}<UiIcon name="view-compact" size={13} />
-        {:else if e.code === "reviewing"}<span class:spin={running} aria-hidden="true"><UiIcon name={running ? "sync" : "list-checks"} size={13} /></span>
+        {:else if e.code === "compacting"}<BusyRing size={13} />
+        {:else if e.code === "compacted"}<UiIcon name="compress" size={13} />
+        {:else if e.code === "reviewing"}{#if running}<BusyRing size={13} />{:else}<UiIcon name="list-checks" size={13} />{/if}
         {:else if e.code === "reviewed"}<UiIcon name="list-checks" size={13} />
         {:else if e.code === "review-stopped"}<UiIcon name="stop" size={13} />
         {:else if e.code === "goal-feedback"}<UiIcon name="route" size={13} />
@@ -1725,7 +1726,7 @@
     </div>
   {:else if cp}
     <div class="note hint" data-chat-tile-compact-trace>
-      <UiIcon name="view-compact" size={13} /><span>{chatTileNoticeText("compacted", cp.detail)}</span>
+      <UiIcon name="compress" size={13} /><span>{chatTileNoticeText("compacted", cp.detail)}</span>
     </div>
   {:else if rw}
     <div class="note trace" data-chat-tile-rewind-trace={rw.scope}>
@@ -2236,22 +2237,9 @@
     margin-top: 1px;
   }
 
-  .spin {
-    flex: none;
-    display: inline-flex;
-    animation: ct-spin 1.1s linear infinite;
-  }
-
-  @keyframes ct-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spin {
-      animation: none;
-    }
+  /* 아이콘 자리와 같은 높이에 선다 */
+  .note :global([data-busy-ring]) {
+    margin-top: 1px;
   }
 
   .slash-note {
