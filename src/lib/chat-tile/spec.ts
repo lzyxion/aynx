@@ -178,6 +178,28 @@ export function tierOffered(tiers: ChatTileTiers | null, model: string, tier: st
   return tierOptions(tiers, model).some((x) => x.id === tier);
 }
 
+/**
+ * 칩 표 · 속도 줄이 보일 지금 등급(채팅 타일 · 사이드 채팅) — 고른 등급은 그 모델의 목록을 몰라도 숨기지 않는다(이름은 다른 모델이 알린 것 · 없으면 id).
+ * 숨기면 칩도 끌 길도 없이 등급이 산다.
+ */
+export function tierNowOf(cli: string, tier: string | null, tiers: ChatTileTiers | null, model: string): TierView | null {
+  if (cli !== "codex" || !tier) return null;
+  const own = tierOptions(tiers, model).find((o) => o.id === tier);
+  if (own) return own;
+  const any = Object.values(tiers?.byModel ?? {})
+    .flat()
+    .find((o) => o.id === tier);
+  return { id: tier, name: any?.name ?? tier, description: "" };
+}
+
+/** 메뉴의 속도 줄 — 지금 모델의 목록 + 목록 밖의 고른 등급 */
+export function tierRowsOf(cli: string, tier: string | null, tiers: ChatTileTiers | null, model: string): TierView[] {
+  if (cli !== "codex") return [];
+  const opts = tierOptions(tiers, model);
+  const now = tierNowOf(cli, tier, tiers, model);
+  return now && !opts.some((o) => o.id === now.id) ? [...opts, now] : opts;
+}
+
 /** 키 순서가 늘 같아야 한다(자동 저장의 문자열 비교) */
 export function saveChatTileSpec(p: ChatTileSpec): ChatTileSpec {
   const out: ChatTileSpec = { chatId: p.chatId, cli: p.cli, model: p.model, effort: p.effort, cwd: p.cwd };

@@ -36,9 +36,10 @@ import {
   type GoalAction,
   type ReviewTargetWire,
 } from "$lib/chat-tile/chat-tile-api";
+import { COMPACT_WAIT_MS } from "$lib/chat-tile/chat-tile-context";
 import { reviewTargetError, reviewWireOf } from "$lib/chat-tile/chat-tile-review";
 import { claudeGoalSet, goalBudgetOk, goalObjectiveError, goalViewOf } from "$lib/chat-tile/chat-tile-goal";
-import { mcpRowsInherit, mcpRowsOf, mcpStatusOf, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
+import { MCP_SLOW_MS, MCP_WAIT_MS, mcpRowsInherit, mcpRowsOf, mcpStatusOf, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
 import { collabModeOk, legacyCodexMode, legacyCodexView, permModeOk, planOf } from "$lib/chat-tile/chat-tile-mode";
 import { bgAgentCount, bgOf, endedTasks, keepStopping, STOP_WAIT_MS, taskOf, tasksOf, upsertTask } from "$lib/chat-tile/chat-tile-tasks";
 import { chatTileBgDoneNotifyKind } from "$lib/chat-tile/chat-tile-status";
@@ -65,11 +66,13 @@ import {
   type TaskViewWire,
   type TierView,
 } from "$lib/side-chat-api";
-import { addSent, clearEnded, compactNoticeDetail, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
+import { addCompactTrace, type CompactTrace } from "$lib/chat/compact-traces";
+import { CliSettingsAsks, cliSettingsWanted } from "$lib/chat/cli-settings-ask";
+import { addSent, clearEnded, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
 import { adoptQueued, delivered, enqueue, queuedOf, slashText, takeQueued, type ChatTileQueued } from "$lib/chat-tile/chat-tile-queue";
 import { findPaneAnywhere, tabOfPane } from "$lib/app/tabs.svelte.js";
 import type { ChatTileSpec } from "$lib/session";
-import { chatTileModesOf, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
+import { chatTileModesOf, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierNowOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
 import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast, rememberCliSeen } from "$lib/app/chat-tile-seen";
 import { noteChatTileConversation, scheduleConversationRefresh, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
 import { refreshWorktreeChangesAfterTurn } from "$lib/app/worktrees.svelte.js";
@@ -128,13 +131,6 @@ export interface ChatTileTarget {
 export interface ChatTileGoalNote {
   key: string;
   at: number;
-}
-
-export interface ChatTileCompactTrace {
-  key: string;
-  at: number;
-  /** 꼬리 알림 줄과 같은 꼴(`compactNoticeDetail`) */
-  detail: string;
 }
 
 /** 이 창이 본 검토 끝 표지 — 꼬리 알림 줄과 같은 낱말(`reviewed` · `review-stopped`) */
@@ -202,7 +198,7 @@ export interface ChatTileLive {
   context: ChatTileContext | null;
   lastCompaction: ChatTileCompaction | null;
   /** 이 창이 본 압축 끝 줄 — 꼬리가 걷힌 뒤에도 타일이 떠 있는 동안 기록 쪽에 남긴다(메모리뿐 · 기록에서 짓지 않는다) */
-  compactions: ChatTileCompactTrace[];
+  compactions: CompactTrace[];
   /** 압축 op 를 보낸 뒤 턴이 설 때까지 — `chatTileWorking` 이 본다 */
   compactBusy: boolean;
   rewindCaps: ChatTileRewindCaps | null;
@@ -258,17 +254,10 @@ export interface ChatTileLive {
 
 const PARTIALS_MAX = 20;
 const COMMANDS_CACHE_MAX = 16;
-/** 턴이 서지 않아도(CLI 가 받지 않음) 바쁨을 푼다 */
-const COMPACT_WAIT_MS = 10_000;
 /** 되감기 op 가 받힌 뒤 사건을 기다리는 시간 — 서버의 응답 시한과 같다 */
 const REWIND_WAIT_MS = 30_000;
 /** 검토 op 뒤 턴이 서지 않아도 바쁨을 푼다 */
 const REVIEW_WAIT_MS = 15_000;
-/** Codex 의 MCP 목록은 몇 초 걸린다 — 넘으면 "오래 걸림" · 시한을 넘으면 멈춘다(다시 묻지 않는다) */
-const MCP_SLOW_MS = 5_000;
-const MCP_WAIT_MS = 15_000;
-/** 모델 메뉴의 설정 읽기 — 서버의 시한과 같다 */
-const SETTINGS_WAIT_MS = 15_000;
 
 /** 첫 보내기 전의 새 타일도 메뉴를 채우게 — 메모리뿐 · 저장하지 않는다 */
 const commandsCache = new Map<string, ChatTileCommands>();
@@ -400,8 +389,7 @@ const filesParts = new Map<string, ChatTileRewindEv>();
 const reviewMarks = new Map<string, symbol>();
 const mcpMarks = new Map<string, symbol>();
 const mcpTimers = new Map<string, ReturnType<typeof setTimeout>[]>();
-/** 설정 읽기를 보낸 때(채팅 →) — 답(`cliDefault`) · 끝 · 시한까지 다시 보내지 않는다 */
-const settingsAsks = new Map<string, number>();
+const settingsAsks = new CliSettingsAsks();
 /** 보낸 때(`clientId` →) · 턴이 선 때(채팅 →) — 기록의 줄과 자리를 맞추는 이 PC 시계 */
 const sentTimes = new Map<string, number>();
 const turnStarts = new Map<string, number>();
@@ -989,7 +977,7 @@ function apply(chat: string, e: ChatTileEvent): void {
     if (l.cliDefault) noteSeen(chat, l.cliDefault, ev.defaultKnown === true);
   }
   if (ev.t === "exited") l.cliDefault = null;
-  if (ev.t === "cliDefault" || ev.t === "exited") settingsAsks.delete(chat);
+  if (ev.t === "cliDefault" || ev.t === "exited") settingsAsks.done(chat);
   if (ev.t === "goal") l.goal = goalViewOf(ev.goal);
   if (ev.t === "serviceTiers") l.tiers = tiersOf({ byModel: ev.byModel, thread: ev.thread });
   if (ev.t === "commands") {
@@ -999,8 +987,7 @@ function apply(chat: string, e: ChatTileEvent): void {
   if (ev.t === "contextUsage") l.context = { used: ev.used, window: ev.window ?? null, source: ev.source };
   if (ev.t === "compaction" && ev.phase === "done") {
     l.lastCompaction = { trigger: ev.trigger ?? null, preTokens: ev.preTokens ?? null, postTokens: ev.postTokens ?? null };
-    const at = Date.now();
-    l.compactions = [...l.compactions, { key: `cp${++rewindSeq}`, at, detail: compactNoticeDetail(ev.preTokens ?? null, ev.postTokens ?? null) }].slice(-PARTIALS_MAX);
+    l.compactions = addCompactTrace(l.compactions, ev.preTokens ?? null, ev.postTokens ?? null);
   }
   if (ev.t === "rewindCaps") l.rewindCaps = { files: ev.files, conversation: ev.conversation };
   if (ev.t === "rewind") noteRewind(chat, ev);
@@ -1121,7 +1108,7 @@ function leave(chat: string, unsubscribe = true): void {
   turnStarts.delete(chat);
   lastSent.delete(chat);
   endMcpWait(chat);
-  settingsAsks.delete(chat);
+  settingsAsks.done(chat);
   for (const kind of ["perm", "collab"] as const) {
     modeMarks.delete(modeKey(kind, chat));
     modeGens.delete(modeKey(kind, chat));
@@ -1752,19 +1739,9 @@ export function chatTileTierOptions(l: ChatTileLive): TierView[] {
   return l.cli === "codex" ? tierOptions(l.tiers, chatTileModelNow(l)) : [];
 }
 
-/**
- * 칩 표 · 속도 줄이 보일 지금 등급 — 고른 등급은 그 목록을 몰라도 숨기지 않는다(이름은 다른 모델이 알린 것 · 없으면 id).
- * 숨기면 칩도 끌 길도 없이 등급이 산다.
- */
+/** 칩 표 · 속도 줄이 보일 지금 등급 — `tierNowOf` */
 export function chatTileTierNow(l: ChatTileLive): TierView | null {
-  if (l.cli !== "codex" || !l.tier) return null;
-  const id = l.tier;
-  const own = chatTileTierOptions(l).find((o) => o.id === id);
-  if (own) return own;
-  const any = Object.values(l.tiers?.byModel ?? {})
-    .flat()
-    .find((o) => o.id === id);
-  return { id, name: any?.name ?? id, description: "" };
+  return tierNowOf(l.cli, l.tier, l.tiers, chatTileModelNow(l));
 }
 
 /** 명세의 `tier` 를 새 객체로 — 빈 값은 칸째 뺀다 */
@@ -1979,18 +1956,8 @@ export async function askMcpStatus(tg: ChatTileTarget): Promise<boolean> {
 export async function askCliSettings(tg: ChatTileTarget): Promise<boolean> {
   const chat = tg.chat;
   const l = lives[chat];
-  if (tg.cli !== "claude" || !l || l.gone || l.pick !== "" || l.state.status === "stopped" || l.state.status === "starting") return false;
-  const at = settingsAsks.get(chat);
-  if (at !== undefined && Date.now() - at < SETTINGS_WAIT_MS) return false;
-  settingsAsks.set(chat, Date.now());
-  try {
-    const asked = await withEpoch(chat, (epoch) => chatTileCliSettings(chat, epoch));
-    if (!asked) settingsAsks.delete(chat);
-    return asked;
-  } catch {
-    settingsAsks.delete(chat);
-    return false;
-  }
+  if (!l || l.gone || !cliSettingsWanted(tg.cli, l.pick, l.state.status)) return false;
+  return settingsAsks.ask(chat, () => withEpoch(chat, (epoch) => chatTileCliSettings(chat, epoch)));
 }
 
 /**

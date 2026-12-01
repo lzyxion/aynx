@@ -4,6 +4,8 @@
 // `side_chat_no_ask: true` 가 남은 외부 서버 하나.
 // 보는 것: ① Manual 칩 모양 · 자리(모델 키워드 바로 왼쪽) ② 카드 [허용 한 번] [이 채팅에서 허용] [거절] · remember ③ 칩 메뉴(라디오 둘 · 허용한 것 · ×)
 // ④ Auto(강조색) ⑤ 대신 답한 끝난 한 줄 ⑥ 독 320 ⑦ 설정 › MCP 에 묻지 않기 없음 · B 원격 데스크톱 · C 폰(44px · 화면 안).
+// 2026-12-01 두 면 맞추기: 카드의 판 = 채팅 타일 카드(머리 · 무엇을 줄 · 경로 · 색 diff) · ⑧ 카드 키 Ctrl+1/2/3(단추 순서 · Ctrl 을 누르는 동안만 번호 ·
+// 독 밖 포커스 · 메뉴는 안 받음) · Esc(턴 중 = 정지 · 메뉴 먼저 · 턴 없으면 독 닫기) · 입력 칸 글 · D Codex 채팅(독 320 · 파일 변경 · 명령 · 안내 줄).
 //
 //   node scripts/dev/run-harness.mjs side-chat-perm-mode-harness.mjs <outdir> --size 1280x860
 import { waitBoot } from "./boot-wait.mjs";
@@ -124,7 +126,7 @@ const DOCK = importApp("app/chat-dock.svelte.ts");
 const ESC = "\x1b", BEL = "\x07";
 const PROMPT = `${ESC}]133;A${BEL}PS C:\\> ${ESC}]133;B${BEL}${ESC}[?2004h`;
 
-const stub = (remote) => `
+const stub = (remote, cli = "claude") => `
   performance.setResourceTimingBufferSize(10000);
   ${remote ? "window.__AYNX_REMOTE__ = true;" : ""}
   try { localStorage.clear(); } catch {}
@@ -137,8 +139,8 @@ const stub = (remote) => `
   window.__feed = (sid, text) => { const c = window.__chan[sid]; if (!c) return 'no session'; const cb = cbs.get(c.cb); if (!cb) return 'no cb'; cb({ message: new TextEncoder().encode(text).buffer, index: c.idx++ }); return 'ok'; };
   const boot = (id) => setTimeout(() => window.__feed(id, ${JSON.stringify(PROMPT)}), 300);
   const NOW = Date.now();
-  const FILE = { v: 2, current: 'chat-a', last: { cli: 'claude', model: '', effort: '' },
-    chats: [{ id: 'chat-a', cli: 'claude', model: '', effort: '', title: '디스크 점검', createdAt: NOW - 600000, usedAt: NOW - 60000, used: [], links: {} }] };
+  const FILE = { v: 2, current: 'chat-a', last: { cli: '${cli}', model: '', effort: '' },
+    chats: [{ id: 'chat-a', cli: '${cli}', model: '', effort: '', title: '디스크 점검', createdAt: NOW - 600000, usedAt: NOW - 60000, used: [], links: {} }] };
   const snap = (cli, model, effort) => ({
     link: null, chat: 'chat-a', cli, model, effort, epoch: 1, leaseEpoch: 1, seq: 2, status: 'stopped',
     conversationId: null, cwd: null, mcpServers: ['filesystem', 'github'], permMode: 'manual', permAllow: [],
@@ -159,7 +161,7 @@ const stub = (remote) => `
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
     side_chat_dir: 'C:/Users/me/side-chats/chat-a',
     codex_models: { configured: 'gpt-6-sol', models: ['gpt-6.1-sol', 'gpt-6-sol'] },
-    side_chat_list: [{ chat: 'chat-a', cli: 'claude', model: '', effort: null, epoch: 1, status: 'stopped', conversationId: null, viewers: 1, detached: false }],
+    side_chat_list: [{ chat: 'chat-a', cli: '${cli}', model: '', effort: null, epoch: 1, status: 'stopped', conversationId: null, viewers: 1, detached: false }],
     agent_states_snapshot: [], local_home: 'C:\\\\Users\\\\h', projects_list: [], host_history_list: {},
     agent_conversation_transcript: { items: [], cursor: null },
   };
@@ -191,7 +193,8 @@ const stub = (remote) => `
       if (cmd === 'side_chats_load') return Promise.resolve({ json: JSON.stringify(FILE), rev: 1 });
       if (cmd === 'side_chats_save') return Promise.resolve({ rev: 2 });
       if (cmd === 'side_chat_subscribe') { window.__sideChan = args.channel.id; return Promise.resolve(null); }
-      if (cmd === 'side_chat_attach') return Promise.resolve(snap('claude', '', null));
+      if (cmd === 'side_chat_attach') return Promise.resolve(snap('${cli}', '', null));
+      if (cmd === 'side_chat_interrupt') return Promise.resolve(true);
       if (cmd === 'side_chat_open') return Promise.resolve({ ...snap(args.cli, args.model, args.effort), epoch: 2, leaseEpoch: 2 });
       if (cmd === 'side_chat_close' || cmd === 'side_chat_set_model' || cmd === 'side_chat_set_effort') return Promise.resolve(true);
       if (cmd === 'side_chat_link') return Promise.resolve({ links: (args.streams ?? []).map((stream) => ({ stream, code: 'p1', label: 'PowerShell 7', kind: 'local', readable: true, closed: false })), changed: true });
@@ -211,9 +214,9 @@ await send("Page.enable");
 await send("Runtime.enable");
 await send("Page.setInterceptFileChooserDialog", { enabled: true });
 let scriptId = null;
-const bootPage = async ({ remote, width, height, mobile = false }) => {
+const bootPage = async ({ remote, width, height, mobile = false, cli = "claude" }) => {
   if (scriptId) await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: scriptId });
-  scriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: stub(remote) })).result.identifier;
+  scriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: stub(remote, cli) })).result.identifier;
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile });
   await send("Page.reload", { ignoreCache: true });
   if (mobile) await waitFor(`!!document.querySelector('.mobile-bar')`, 15000);
@@ -262,6 +265,35 @@ const cardInfo = (root, id) =>
     return JSON.stringify({ auto: auto ? c.dataset.sideChatPermAuto : null, buttons: btns.map((b) => [Object.keys(b.dataset).find((k) => k.startsWith('sideChat')), b.textContent.trim()]),
       inside: btns.every((b) => { const x = b.getBoundingClientRect(); return x.left >= R.left - 0.5 && x.right <= R.right + 0.5; }),
       result: c.querySelector('[data-side-chat-perm-result]')?.textContent.trim() ?? null, h: Math.round(R.height) }); })()`);
+/** 카드의 판(2026-12-01 — 채팅 타일 카드와 같은 `chat/ChatPermCardBody`): 머리 · 무엇을 줄 · 경로 · 색 diff · 명령 · 이유 · 번호 배지 · 넘침 */
+const bodyInfo = (root, id) =>
+  evj(`(() => { const c = document.querySelector('${root} [data-side-chat-perm="${id}"]'); if (!c) return 'null'; const tx = (s) => c.querySelector(s)?.textContent.trim() ?? null;
+    const bg = (s) => { const r = c.querySelector(s); return r ? getComputedStyle(r).backgroundColor : null; };
+    const dock = c.closest('[data-chat-dock], [data-mobile-chat]').getBoundingClientRect(); const R = c.getBoundingClientRect();
+    return JSON.stringify({ head: tx('.perm-title'), kind: tx('.perm-kind'), files: tx('[data-chat-tile-perm-patch-files]'), target: tx('[data-chat-tile-perm-target]'),
+      command: tx('[data-chat-tile-perm-command]'), cwd: tx('[data-chat-tile-perm-cwd] .perm-path'), reason: tx('[data-chat-tile-perm-reason] .perm-reason-text'),
+      rows: [...c.querySelectorAll('[data-chat-tile-perm-diff] .row')].map((r) => r.dataset.op + r.querySelector('.txt').textContent),
+      addBg: bg('.row.add'), delBg: bg('.row.del'), tip: !!c.querySelector('.perm-tip'), pre: !!c.querySelector('[data-chat-tile-perm-text]'),
+      hints: [...c.querySelectorAll('[data-key-hint]')].map((b) => b.dataset.keyHint + ':' + b.getAttribute('aria-keyshortcuts')),
+      inDock: R.left >= dock.left - 0.5 && R.right <= dock.right + 0.5, noHScroll: [c, ...c.querySelectorAll('*')].every((x) => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).overflowX === 'visible') }); })()`);
+// Ctrl+숫자는 진짜 CDP 키로(`chat-tile-kit.mjs` 와 같다)
+const ctrlKey = async (code) => {
+  const d = /\d$/.exec(code)[0];
+  const vk = 48 + Number(d);
+  const base = { code, key: d, modifiers: 2, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  await sleep(250);
+};
+const ctrlDown = () => send("Input.dispatchKeyEvent", { type: "rawKeyDown", code: "ControlLeft", key: "Control", modifiers: 2, windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, location: 1 });
+const ctrlUp = () => send("Input.dispatchKeyEvent", { type: "keyUp", code: "ControlLeft", key: "Control", modifiers: 0, windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, location: 1 });
+/** 배지가 보이는가 — 면의 `data-card-keys-shown` · 단추마다 `::before` 의 opacity */
+const badges = (root, id) =>
+  evj(`(() => { const c = document.querySelector('${root} [data-side-chat-perm="${id}"]'); const f = c?.closest('[data-side-chat-face]');
+    return JSON.stringify({ shown: !!f?.hasAttribute('data-card-keys-shown'), op: [...(c?.querySelectorAll('[data-key-hint]') ?? [])].map((b) => Number(getComputedStyle(b, '::before').opacity)) }); })()`);
+const focusInput = () => ev(`(() => { const t = document.querySelector('${"[data-chat-dock]"} textarea[data-flip-input]'); t?.focus(); return document.activeElement === t; })()`);
+const decides = async (from) => (await callsOf("side_chat_decide", from)).map((a) => [a.requestId, a.decision, a.remember]);
+
 /** 메뉴 자리(2026-11-20 실기 — 칩 끝 정렬이면 독 왼쪽 밖으로 나갔다): 뿌리(독 · 폰 덮개) 안 · 오른쪽 끝 = 입력 칸 상자 오른쪽 끝(±2) · 폭 ≤ min(320, 상자) */
 const menuFit = (root) =>
   evj(`(() => { const m = document.querySelector('[data-chat-perm-menu]'); const r = document.querySelector('${root}'); const w = r?.querySelector('[data-flip-composer] .wrap');
@@ -287,11 +319,18 @@ await shot("perm-chip-manual.png");
 
 // ② 권한 카드 — 단추 셋 · [이 채팅에서 허용] = remember
 await emit({ t: "turnStarted", turn: null });
-await emit({ t: "permission", requestId: "r1", kind: "fileChange", title: "src/main.ts", detail: "--- a\n+++ b", toolName: "fileChange" });
+// 설명 = Codex 꼴 `[이유\n]경로\n<diff>`(`side_chat/codex.rs`)
+await emit({ t: "permission", requestId: "r1", kind: "fileChange", title: "src/main.ts", detail: "tidy imports\nsrc/main.ts\n@@ -1 +1 @@\n-a\n+b", toolName: "fileChange" });
 await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="r1"]')`, 3000);
 const k1 = await cardInfo(D, "r1");
-check("② 카드 단추 셋 = [허용 한 번] [이 채팅에서 허용] [거절] · 카드 안", [k1.buttons, k1.inside],
-  [[["sideChatAllow", "허용 한 번"], ["sideChatAllowChat", "이 채팅에서 허용"], ["sideChatDeny", "거절"]], true]);
+check("② 카드 단추 셋 = [허용 한 번] [거절] [이 채팅에서 허용](채팅 타일 카드와 같은 차례) · 카드 안", [k1.buttons, k1.inside],
+  [[["sideChatAllow", "허용 한 번"], ["sideChatDeny", "거절"], ["sideChatAllowChat", "이 채팅에서 허용"]], true]);
+const b1 = await bodyInfo(D, "r1");
+console.log("info 카드 판:", JSON.stringify(b1));
+check("② 카드 판 = 채팅 타일 카드 — 머리 · 무엇을 줄 · 경로 · 색 diff(지운 줄 · 더한 줄) · 이유 · 설명 pre 없음",
+  [b1.head, b1.kind, b1.files, b1.rows, b1.reason, b1.pre, !!b1.addBg && b1.addBg !== "rgba(0, 0, 0, 0)", !!b1.delBg && b1.delBg !== "rgba(0, 0, 0, 0)" && b1.delBg !== b1.addBg],
+  ["Claude Code가 권한을 묻고 있습니다", "패치를 적용하려 합니다", "src/main.ts", ["hunk@@ -1 +1 @@", "-a", "+b"], "tidy imports", false, true, true]);
+check("② 가장 최근 대기 카드 = 번호 1 · 2 · 3(단추 순서) · aria-keyshortcuts", b1.hints, ["1:Control+1", "2:Control+2", "3:Control+3"]);
 check("② 기다리는 카드 = 점 permission", await pendingDot(), "permission");
 await shot("perm-card.png");
 let c0 = await callCount();
@@ -366,6 +405,10 @@ await sleep(400);
 const k4 = await cardInfo(D, "r4");
 console.log("info 320:", JSON.stringify([a2, nm, k4]));
 check("⑥ 독 320 — 칩 폭 그대로 · 이름 줄임표 · 아래 줄 겹침 없음 · 카드 단추 셋이 카드 안", [a2.w === wide, nm.clipped, a2.noOverlap, a2.sameRow, k4.buttons.length, k4.inside], [true, true, true, true, 3, true]);
+const b4 = await bodyInfo(D, "r4");
+check("⑥ 독 320 — 명령 카드(무엇을 줄 · 명령 · 잘림 경고 없음) · 독 안 · 가로 넘침 없음 · 번호는 이 카드만",
+  [b4.kind, b4.command, await ev(`!document.querySelector('${D} [data-side-chat-perm="r4"] [data-chat-tile-perm-truncated]')`), b4.inDock, b4.noHScroll, b4.hints.length, (await bodyInfo(D, "r1")).hints.length],
+  ["명령을 실행하려 합니다", "Remove-Item build -Recurse", true, true, true, 3, 0]);
 await shot("perm-320.png");
 await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
@@ -392,6 +435,92 @@ check("⑦ 편집 화면 — 묻지 않기 토글 · 이름 없음", [await ev(`
 await shot("settings-mcp-editor.png");
 await key("Escape");
 await key("Escape");
+
+// ⑧ 카드 키(Ctrl+1/2/3 = 단추 순서) · Ctrl 을 누르는 동안만 번호 · 포커스가 독 밖이면 안 받음 · Esc(턴 중 = 정지 · 메뉴 먼저 · 턴 없으면 독 닫기) · 입력 칸 글
+await ev(`(async () => (await ${DOCK}).openChatDock())()`);
+check("⑧ 독 다시 열림", await waitFor(`!!document.querySelector('${D}.open textarea[data-flip-input]')`, 4000), true);
+await sleep(400);
+check("⑧ 입력 칸 글 = 채팅 타일과 같은 \"<CLI>에게 메시지 보내기\" · 정지 단추 툴팁 \"중단 (Esc)\"",
+  [await ev(`document.querySelector('${D} textarea[data-flip-input]').placeholder`), await ev(`document.querySelector('${D} [data-flip-interrupt]')?.title ?? null`)],
+  ["Claude Code에게 메시지 보내기", "중단 (Esc)"]);
+await emit({ t: "permissionResolved", requestId: "r4", decision: "deny", by: "human" });
+await emit({ t: "permission", requestId: "k1", kind: "tool", title: "Read", detail: "C:/elsewhere/notes.md", toolName: "Read" });
+await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="k1"]')`, 3000);
+await focusInput();
+await sleep(200);
+const bk = await bodyInfo(D, "k1");
+check("⑧ 읽기 카드 — 무엇을 줄 · 대상 경로 줄(설명 pre 없음)", [bk.kind, bk.target, bk.pre], ["파일을 읽으려 합니다", "C:/elsewhere/notes.md", false]);
+check("⑧ 평소에는 번호가 안 보인다", await badges(D, "k1"), { shown: false, op: [0, 0, 0] });
+await ctrlDown();
+await sleep(400);
+const bOn = await badges(D, "k1");
+await shot("perm-card-keys.png");
+await ctrlUp();
+await sleep(200);
+check("⑧ Ctrl 을 누르는 동안만 번호(0.15초 뒤) · 떼면 사라짐", [bOn, await badges(D, "k1")], [{ shown: true, op: [1, 1, 1] }, { shown: false, op: [0, 0, 0] }]);
+await ev(`(document.documentElement.dataset.theme = 'light', 1)`);
+await ctrlDown();
+await sleep(400);
+await shot("perm-card-keys-light.png");
+await ctrlUp();
+await ev(`(delete document.documentElement.dataset.theme, 1)`);
+await sleep(200);
+c0 = await callCount();
+check(
+  "⑧ 단추 차례 = 채팅 타일과 같다(허용 한 번 · 거절 · 이 채팅에서 허용)",
+  await ev(`[...document.querySelectorAll('${D} [data-side-chat-perm="k1"] button[data-key-hint]')].map((b) => b.hasAttribute("data-side-chat-allow") ? "allow" : b.hasAttribute("data-side-chat-deny") ? "deny" : b.hasAttribute("data-side-chat-allow-chat") ? "allow-chat" : "?")`),
+  ["allow", "deny", "allow-chat"],
+);
+await ctrlKey("Digit2");
+check("⑧ Ctrl+2 = 둘째 단추 [거절] — 채팅 타일의 Ctrl+2 와 같은 뜻", await decides(c0), [["k1", "deny", false]]);
+await emit({ t: "permissionResolved", requestId: "k1", decision: "deny", by: "human" });
+await emit({ t: "permission", requestId: "k2", kind: "tool", title: "WebFetch", detail: "https://example.test/a", toolName: "WebFetch" });
+await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="k2"] [data-key-hint]')`, 3000);
+c0 = await callCount();
+await ctrlKey("Digit3");
+check("⑧ Ctrl+3 = 셋째 단추 [이 채팅에서 허용] = decide{allow, remember}", await decides(c0), [["k2", "allow", true]]);
+await emit({ t: "permissionResolved", requestId: "k2", decision: "allow", by: "human" });
+await emit({ t: "permission", requestId: "k3", kind: "mcpTool", title: "github · search", detail: '{\n  "q": "aynx"\n}', toolName: "mcp__github__search" });
+await emit({ t: "permission", requestId: "k4", kind: "tool", title: "Grep", detail: "TODO", toolName: "Grep" });
+await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="k4"] [data-key-hint]')`, 3000);
+const b3 = await bodyInfo(D, "k3");
+check("⑧ MCP 카드 — 서버 · 도구 · 인자 · 외부 MCP 표지 · 번호 없음(가장 최근 카드가 아님)",
+  [await ev(`document.querySelector('${D} [data-side-chat-perm="k3"] [data-chat-tile-perm-mcp-server] .perm-path')?.textContent ?? null`), await ev(`document.querySelector('${D} [data-side-chat-perm="k3"] .perm-badge')?.textContent ?? null`), b3.hints.length],
+  ["github", "외부 MCP", 0]);
+// 포커스가 독 밖 — 받지 않는다
+await ev(`(document.activeElement?.blur(), 1)`);
+c0 = await callCount();
+await ctrlKey("Digit1");
+check("⑧ 포커스가 독 밖이면 Ctrl+1 을 받지 않는다", await decides(c0), []);
+await focusInput();
+c0 = await callCount();
+await ctrlKey("Digit1");
+check("⑧ 대기 카드 둘이면 가장 최근(아래) 카드만 — Ctrl+1 = [허용 한 번]", await decides(c0), [["k4", "allow", false]]);
+await emit({ t: "permissionResolved", requestId: "k4", decision: "allow", by: "human" });
+await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="k3"] [data-key-hint]')`, 3000);
+// 메뉴가 떠 있으면 키를 흘린다 · Esc 는 메뉴만
+await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
+c0 = await callCount();
+await ctrlKey("Digit1");
+check("⑧ 모드 메뉴가 떠 있으면 Ctrl+1 을 받지 않는다", await decides(c0), []);
+await key("Escape");
+check("⑧ 턴 중 · 메뉴가 열린 Esc = 메뉴만 닫힘(정지 없음 · 독 그대로)",
+  [await ev(`!!document.querySelector('[data-chat-perm-menu]')`), (await callsOf("side_chat_interrupt", c0)).length, await ev(`!!document.querySelector('${D}.open')`)], [false, 0, true]);
+await emit({ t: "permissionResolved", requestId: "k3", decision: "deny", by: "human" });
+await focusInput();
+c0 = await callCount();
+await key("Escape");
+check("⑧ 턴 중 Esc = 정지 op 한 번 · 독은 열린 채", [(await callsOf("side_chat_interrupt", c0)).map((a) => a.chat), await ev(`!!document.querySelector('${D}.open')`)], [["chat-a"], true]);
+await key("Escape");
+check("⑧ 곧바로 한 번 더 = 삼키기만(정지 다시 안 보냄 · 독 그대로)", [(await callsOf("side_chat_interrupt", c0)).length, await ev(`!!document.querySelector('${D}.open')`)], [1, true]);
+await emit({ t: "turnEnded", turn: null, outcome: "interrupted", message: null });
+await sleep(1100);
+await focusInput();
+c0 = await callCount();
+await key("Escape");
+await sleep(300);
+check("⑧ 턴이 없으면 Esc = 독 닫기(정지 없음)", [(await callsOf("side_chat_interrupt", c0)).length, await ev(`!!document.querySelector('${D}.open')`)], [0, false]);
 
 // ═══ B. 원격 데스크톱 ═════════════════════════════════════════════════════════════
 await bootPage({ remote: true, width: 1400, height: 900 });
@@ -444,7 +573,46 @@ await waitFor(`!!document.querySelector('${M} [data-side-chat-perm="f1"]')`, 300
 await sleep(300);
 const pk = await cardInfo(M, "f1");
 check("C 폰 카드 — 단추 셋 · 카드 안", [pk.buttons.length, pk.inside], [3, true]);
+const pb = await bodyInfo(M, "f1");
+check("C 폰 카드 — 같은 판(머리 · 경로 · 가로 넘침 없음) · 번호 배지 없음", [pb.head, pb.files ?? pb.kind, pb.noHScroll, pb.hints], ["Claude Code가 권한을 묻고 있습니다", "패치를 적용하려 합니다", true, []]);
 await shot("phone-perm-card.png");
+
+// ═══ D. Codex 채팅 · 독 320 — 명령 · 파일 변경 카드 · Codex 안내 줄 ═════════════════════════════
+await bootPage({ remote: false, width: 1280, height: 860, cli: "codex" });
+LABEL = "main";
+errors.length = 0;
+evSeq = 2;
+await ev(`(async () => (await ${DOCK}).openChatDock())()`);
+check("D Codex 독", await waitFor(`!!document.querySelector('${D}.open textarea[data-flip-input]')`), true);
+await ev(`(async () => (await ${DOCK}).setChatDockWidth(320))()`);
+await sleep(500);
+check("D 입력 칸 글 = \"Codex에게 메시지 보내기\"", await ev(`document.querySelector('${D} textarea[data-flip-input]').placeholder`), "Codex에게 메시지 보내기");
+await emit({ t: "turnStarted", turn: null });
+await emit({ t: "permission", requestId: "x1", kind: "fileChange", title: "src/a.ts, src/b.ts",
+  detail: "rename helper\nsrc/a.ts\n@@ -1,2 +1,2 @@\n-export const oldName = 1;\n+export const newName = 1;\n keep();\nsrc/b.ts\n@@ -3 +3 @@\n-oldName();\n+newName();", toolName: "fileChange" });
+await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="x1"]')`, 3000);
+await sleep(300);
+const x1 = await bodyInfo(D, "x1");
+console.log("info Codex 파일 변경:", JSON.stringify(x1));
+check("D 파일 변경 카드 — 경로 둘 · 덩어리마다 경로 머리 · 색 줄 · 이유 · Codex 안내 · 독 안 · 가로 넘침 없음",
+  [x1.head, x1.files, x1.rows.filter((r) => /^[-+]/.test(r)), x1.rows.filter((r) => r.startsWith("hunksrc/")), x1.reason, x1.tip, x1.inDock, x1.noHScroll],
+  ["Codex가 권한을 묻고 있습니다", "src/a.ts · src/b.ts", ["-export const oldName = 1;", "+export const newName = 1;", "-oldName();", "+newName();"], ["hunksrc/a.ts", "hunksrc/b.ts"], "rename helper", true, true, true]);
+check("D 단추 셋이 카드 안(320)", (await cardInfo(D, "x1")).inside, true);
+await shot("codex-perm-320.png");
+await ev(`(document.documentElement.dataset.theme = 'light', 1)`);
+await sleep(200);
+await shot("codex-perm-320-light.png");
+await ev(`(delete document.documentElement.dataset.theme, 1)`);
+await emit({ t: "permissionResolved", requestId: "x1", decision: "allow", by: "human" });
+await emit({ t: "permission", requestId: "x2", kind: "command", title: "npm install --save-dev left-pad", detail: "needs network to install packages\nC:\\src\\proj", toolName: "commandExecution" });
+await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="x2"]')`, 3000);
+await sleep(300);
+const x2 = await bodyInfo(D, "x2");
+check("D 명령 카드 — 명령 · 폴더 · 이유 따로 · 잘림 경고 없음 · Codex 안내",
+  [x2.kind, x2.command, x2.cwd, x2.reason, await ev(`!document.querySelector('${D} [data-side-chat-perm="x2"] [data-chat-tile-perm-truncated]')`), x2.tip, x2.noHScroll],
+  ["명령을 실행하려 합니다", "npm install --save-dev left-pad", "C:\\src\\proj", "needs network to install packages", true, true, true]);
+check("D 답한 카드 = 흐린 카드 + 허용했습니다 줄", (await cardInfo(D, "x1")).result, "허용했습니다");
+await shot("codex-perm-command-320.png");
 
 if (errors.length) console.log("ERRORS\n  " + errors.join("\n  "));
 check("잡히지 않은 예외 · 콘솔 오류 0", errors.length, 0);

@@ -228,6 +228,8 @@ pub(crate) const ALLOW: &[&str] = &[
     // 표시 전용 · 몸은 id · 번호뿐.
     "side_chat_seen",
     "side_chat_set_perm_mode", "side_chat_forget_allow",
+    // 압축 · 속도 · MCP 상태 · 설정 읽기 — 채팅 타일의 같은 명령과 같은 등급.
+    "side_chat_compact", "side_chat_set_tier", "side_chat_mcp_status", "side_chat_cli_settings",
     // 타일 권한 카드 — 사이드 채팅 권한 카드와 같은 등급(재확인 없음). 서버가 그 창이 그 세션을 보는지 다시 본다.
     "tile_permission_decide", "tile_permission_snapshot", "tile_permission_subscribe", "tile_permission_analyze", "tile_permission_face",
     // 오케스트레이션 통합 · 검토 · 정리 — 권한을 새로 주지 않는다.
@@ -342,6 +344,10 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "side_chat_seen" => tr!(ko: "사이드 채팅 완료 확인 알리기", en: "sharing that a side chat reply was seen"),
         "side_chat_set_perm_mode" => tr!(ko: "사이드 채팅 권한 모드 바꾸기", en: "changing a side chat's permission mode"),
         "side_chat_forget_allow" => tr!(ko: "사이드 채팅 허용 목록에서 빼기", en: "removing an item from a side chat's allow list"),
+        "side_chat_compact" => tr!(ko: "사이드 채팅 맥락 압축", en: "compacting a side chat's context"),
+        "side_chat_set_tier" => tr!(ko: "사이드 채팅 속도 바꾸기", en: "changing a side chat's speed"),
+        "side_chat_mcp_status" => tr!(ko: "사이드 채팅 MCP 상태 보기", en: "viewing a side chat's MCP status"),
+        "side_chat_cli_settings" => tr!(ko: "사이드 채팅 CLI 기본 강도 읽기", en: "reading a side chat's CLI default effort"),
         "set_app_icon" => tr!(ko: "앱 아이콘 바꾸기", en: "changing the app icon"),
         "app_icon_add" => tr!(ko: "아바타 넣기", en: "adding an avatar"),
         "app_icon_remove" => tr!(ko: "아바타 지우기", en: "removing an avatar"),
@@ -553,8 +559,12 @@ mod tests {
             "side_chat_open", "side_chat_send", "side_chat_interrupt", "side_chat_set_model", "side_chat_set_effort",
             "side_chat_decide", "side_chat_close", "side_chat_attach", "side_chat_list", "side_chat_subscribe", "side_chat_link",
             "side_chat_seen", "side_chat_set_perm_mode", "side_chat_forget_allow",
+            "side_chat_compact", "side_chat_set_tier", "side_chat_mcp_status", "side_chat_cli_settings",
         ] {
             assert_eq!(class_of(c), Class::Allow, "{c}");
+        }
+        for c in ["side_chat_compact", "side_chat_set_tier", "side_chat_mcp_status", "side_chat_cli_settings"] {
+            assert_ne!(command_label(c), c, "{c}");
         }
         // 타일 권한 카드 — 사이드 채팅 권한 카드와 같은 등급.
         for c in ["tile_permission_decide", "tile_permission_snapshot", "tile_permission_subscribe", "tile_permission_analyze", "tile_permission_face"] {

@@ -46,13 +46,13 @@
     const node = el;
     if (!node) return;
     const r = trigger.getBoundingClientRect();
-    // 왼쪽 끝을 입력 칸 상자(`FlipComposer` 의 `.wrap`)에 맞춘다 — 칩은 그 상자의 아랫줄 왼쪽이다
+    // 오른쪽 끝을 입력 칸 상자(`FlipComposer` 의 `.wrap`)에 맞춘다 — 칩은 그 상자의 아랫줄 오른쪽(사이드 채팅 `ChatPermMenu` 와 같은 기준)
     const box = trigger.closest("[data-flip-composer] .wrap")?.getBoundingClientRect() ?? null;
     if (box) width = Math.min(MAX_W, box.width, window.innerWidth - 2 * EDGE);
     const w = box && width !== null ? width : node.offsetWidth;
     const h = node.offsetHeight;
-    const start = box ? box.left : r.left;
-    left = Math.max(EDGE, Math.min(start, window.innerWidth - EDGE - w));
+    const end = box ? box.right : r.right;
+    left = Math.max(EDGE, Math.min(end - w, window.innerWidth - EDGE - w));
     // 입력 칸 상자 위에 — 친 글을 덮지 않게(자리가 모자라면 칩 아래 · 화면 안)
     const above = (box ? box.top : r.top) - 4 - h;
     top = above >= EDGE ? above : Math.min(r.bottom + 4, Math.max(EDGE, window.innerHeight - EDGE - h));

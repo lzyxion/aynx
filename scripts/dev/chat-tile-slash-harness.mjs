@@ -33,7 +33,7 @@ const slashAria = () => evj(`(() => { const el = ${FIELD}; return JSON.stringify
 const meter = () =>
   evj(`(() => { const b = document.querySelector('${L} [data-chat-tile-context]'); if (!b) return 'null'; const c = document.querySelector('${L} [data-chat-tile-compact-inline]'); const m = document.querySelector('${L} [data-chat-tile-mode-chip]').getBoundingClientRect(); const B = b.getBoundingClientRect();
     const w = document.querySelector('${L} [data-flip-composer] .wrap').getBoundingClientRect();
-    return JSON.stringify({ tone: b.dataset.chatTileContext, text: b.textContent.trim(), inline: c ? (c.getAttribute('aria-disabled') ?? 'on') : null, rightOfMode: B.left >= m.right - 0.5, inBox: B.right <= w.right + 0.5 && (!c || c.getBoundingClientRect().right <= w.right + 0.5) }); })()`);
+    return JSON.stringify({ tone: b.dataset.chatTileContext, text: b.textContent.trim(), inline: c ? (c.getAttribute('aria-disabled') ?? 'on') : null, leftOfMode: (c ?? b).getBoundingClientRect().right <= m.left + 0.5, inBox: B.right <= w.right + 0.5 && (!c || c.getBoundingClientRect().right <= w.right + 0.5) }); })()`);
 const popOf = () =>
   evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); if (!p) return 'null'; const R = p.getBoundingClientRect(); const w = document.querySelector('${L} [data-flip-composer] .wrap').getBoundingClientRect(); const b = p.querySelector('[data-chat-tile-compact]');
     return JSON.stringify({ tokens: p.querySelector('[data-chat-tile-context-tokens]')?.textContent.trim() ?? null, source: p.querySelector('[data-chat-tile-context-source]')?.dataset.chatTileContextSource ?? null,
@@ -226,7 +226,7 @@ GC = gs.chat.chatId;
 await emit(READY_C, GC);
 await emit({ t: "contextUsage", used: 36149, window: 1000000, source: "turn" }, GC);
 await sleep(300);
-check("S11 contextUsage{36149, 1M} → 미터 36.1k / 1M · 중성 · 모드 칩 오른쪽 · 인라인 [압축] 없음", await meter(), { tone: "ok", text: "36.1k / 1M", inline: null, rightOfMode: true, inBox: true });
+check("S11 contextUsage{36149, 1M} → 미터 36.1k / 1M · 중성 · 모드 칩 왼쪽 · 인라인 [압축] 없음", await meter(), { tone: "ok", text: "36.1k / 1M", inline: null, leftOfMode: true, inBox: true });
 await shot("g-s11-meter-ok.png");
 await emit({ t: "contextUsage", used: 720000, window: 1000000, source: "turn" }, GC);
 await sleep(250);
@@ -234,7 +234,7 @@ check("S11 72% → warn", (await meter())?.tone, "warn");
 await shot("g-s11-meter-warn.png");
 await emit({ t: "contextUsage", used: 900000, window: 1000000, source: "turn" }, GC);
 await sleep(250);
-check("S11 90% → high · 인라인 [압축]", await meter(), { tone: "high", text: "900k / 1M", inline: "on", rightOfMode: true, inBox: true });
+check("S11 90% → high · 인라인 [압축]", await meter(), { tone: "high", text: "900k / 1M", inline: "on", leftOfMode: true, inBox: true });
 await shot("g-s11-meter-high.png");
 check("S11 미터 누름 → 풍선", await openPop(), true);
 check("S11 풍선 — 수 · 출처 · 지침 칸(Claude) · [지금 압축] 켬 · 입력 칸 위", await popOf(),

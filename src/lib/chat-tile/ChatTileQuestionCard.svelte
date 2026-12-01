@@ -184,7 +184,7 @@
                     role={q.multiSelect ? "checkbox" : "radio"}
                     aria-checked={on}
                     data-chat-tile-q-option={o.label}
-                    data-key-hint-end={n}
+                    data-key-hint={n}
                     aria-keyshortcuts={n ? `Control+${n}` : undefined}
                     disabled={busy}
                     onclick={() => pick(q, o.label)}
@@ -392,15 +392,10 @@
     min-height: 40px;
   }
 
-  /* 선택지 번호(`data-key-hint-end`) — 줄 오른쪽 끝, 이름 줄에 맞춘다 */
-  .q-opt[data-key-hint-end] {
-    grid-template-columns: auto 1fr auto;
-  }
-
-  .q-opt[data-key-hint-end]::after {
-    grid-column: 3;
-    grid-row: 1;
-    margin-left: var(--space-2);
+  /* 선택지 번호 배지(`theme.css` 의 `data-key-hint`) — 몸(`.body`)의 overflow 가 왼쪽 끝을 자르니 테두리 안쪽까지만 나간다 */
+  .q-opt[data-key-hint]::before {
+    top: -6px;
+    left: -1px;
   }
 
   /* 낮은 타일(`data-tight` — holdCardInView) — 여백을 줄이고 선택지를 한 줄로(설명 전체는 툴팁) */
@@ -423,14 +418,6 @@
     grid-template-columns: auto auto minmax(0, 1fr);
     padding: 2px var(--space-2);
     line-height: 1.3;
-  }
-
-  .card:global([data-tight]) .q-opt[data-key-hint-end] {
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-  }
-
-  .card:global([data-tight]) .q-opt[data-key-hint-end]::after {
-    grid-column: 4;
   }
 
   .card:global([data-tight]) .q-desc {

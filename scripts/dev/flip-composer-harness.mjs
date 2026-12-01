@@ -248,7 +248,7 @@ const menuInfo = async () =>
     return JSON.stringify({ cli: m.dataset.flipModelMenu, inBody: m.parentElement === document.body, models: [...m.querySelectorAll('[data-flip-model]')].map((b) => b.dataset.flipModel),
       checked: [...m.querySelectorAll('[data-flip-model][aria-checked="true"]')].map((b) => b.dataset.flipModel), efforts: [...m.querySelectorAll('[data-chat-effort]')].map((b) => b.dataset.chatEffort),
       effortOn: [...m.querySelectorAll('[data-chat-effort][aria-checked="true"]')].map((b) => b.dataset.chatEffort), ring: !!m.querySelector('.ring'),
-      note: m.querySelector('[data-flip-model-note]')?.textContent.trim() ?? null, cliSwitch: !!m.querySelector('[data-chat-cli]'), custom: !!m.querySelector('[data-chat-model-custom]') }); })()`));
+      note: m.querySelector('[data-flip-model-note]')?.textContent.trim() ?? null, cliSwitch: !!m.querySelector('[data-flip-cli]'), custom: !!m.querySelector('[data-flip-model-custom]') }); })()`));
 
 // ── Claude 타일 ─────────────────────────────────────────────────────────────
 const ai = await openAi("claude");

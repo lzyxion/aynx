@@ -3,6 +3,7 @@
    * 사이드 채팅 하나의 대화 면 — 상태는 `app/side-chat-live.svelte.ts` 가 쥐어 이 컴포넌트가 사라져도 지금 턴을 잃지 않는다.
    * - 턴이 끝나면(`ended` 가 늘면) 기록을 한 번 받고, 받은 뒤에야 그 턴의 꼬리를 걷는다(`clearEndedSideChat`) — 따라가기 폴링은 쓰지 않는다.
    * - 권한 카드의 답은 사람만 낸다(`side_chat_decide`) — [이 채팅에서 허용] = 허용 + 그 종류를 이 채팅의 허용 목록에(종류는 서버가 그 요청에서 읽는다).
+   * - 카드의 판은 채팅 타일과 같다(`chat/ChatPermCardBody`) · 단추 낱말과 뜻은 이 면의 것. 가장 최근 대기 카드는 `Ctrl+1/2/3` = 단추 순서(포커스가 이 면 안일 때만).
    * - 서버가 모드(Manual · Auto) · 허용 목록으로 대신 허용한 요청은 카드 대신 단추 없는 끝난 한 줄(`perm-auto`)로 남는다.
    * - 첨부는 로컬 첨부 자리의 사본만 보낸다 — 서버가 그 자리 안의 실제 파일인지 다시 본다.
    * - [터미널에 넣기]는 입력 줄에 넣기만 하고 Enter 는 사람이 친다. 이 면은 타일이 아니라 `sourcePaneId` 가 없어 새 터미널 줄은 새 탭에 연다.
@@ -67,16 +68,27 @@
   import { openPathFromChat } from "$lib/app/panes.svelte.js";
   import { resolvePathLink, type PathLinkPlace, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
-  import ChatModelPopover from "$lib/chat/ChatModelPopover.svelte";
+  import FlipModelMenu from "$lib/pane/FlipModelMenu.svelte";
   import ChatModelKeyword from "$lib/chat/ChatModelKeyword.svelte";
+  import ChatTileContextMeter from "$lib/chat-tile/ChatTileContextMeter.svelte";
+  import ChatTileContextPopover from "$lib/chat-tile/ChatTileContextPopover.svelte";
+  import ChatTileMcpPopover from "$lib/chat-tile/ChatTileMcpPopover.svelte";
+  import ChatTileTierMark from "$lib/chat-tile/ChatTileTierMark.svelte";
   import ChatPermChip from "$lib/chat/ChatPermChip.svelte";
   import ChatPermMenu from "$lib/chat/ChatPermMenu.svelte";
   import { PERM_AUTO_ICON, policyResultKey } from "$lib/chat/perm-mode";
   import ChatLinkChip from "$lib/chat/ChatLinkChip.svelte";
   import { SideChatControls } from "$lib/chat/side-chat-controls.svelte";
   import { linkSendNames, type LinkChip } from "$lib/side-chat-link";
-  import type { SideChat } from "$lib/side-chat";
+  import { sideChatModelOk, type SideChat } from "$lib/side-chat";
   import type { AiCli } from "$lib/session";
+  import ChatPermCardBody from "$lib/chat/ChatPermCardBody.svelte";
+  import { sidePermView } from "$lib/chat/side-perm-view";
+  import { chatPermKindText, chatTileNoticeText } from "$lib/chat-tile/chat-tile-text";
+  import { shownCompactTraces } from "$lib/chat/compact-traces";
+  import { cardHintController, chatTileCardKey } from "$lib/chat-tile/chat-tile-card-keys";
+  import { takeCardKey } from "$lib/chat-tile/ChatTilePermCard.svelte";
+  import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
 
   let {
     chatId,
@@ -115,12 +127,26 @@
     chat: () => chat,
     offered: () => offered,
     chipLinks: () => chipLinks,
+    cliName: () => cliName,
     focusHome: () => inputEl?.focus({ preventScroll: true }),
     pickFiles: () => pickEl?.click(),
   });
 
   export function closeMenus(): void {
     ctl.closeAll();
+  }
+
+  /** 포커스가 밖에 있어도 떠 있는 것 — 독의 Esc 가 정지 · 닫기보다 먼저 거둔다(`chat/side-chat-esc`) */
+  export function innerOpen(): boolean {
+    return !!finder?.isOpen() || textMenu !== null || ctl.anyOpen;
+  }
+
+  export function closeInner(): void {
+    if (finder?.isOpen()) {
+      finder.close();
+      onFindClose();
+    } else if (textMenu) textMenu = null;
+    else ctl.closeAll();
   }
 
   const codeActions = {
@@ -322,8 +348,10 @@
   });
 
   const byKey = $derived(new Map((st?.entries ?? []).map((e) => [keyOf(e), e] as const)));
+  const compactNotes = $derived(shownCompactTraces(live?.compactions ?? [], st?.entries ?? []));
 
   const busy = $derived(st?.status === "running");
+  const cliKind = $derived(cli === "codex" ? "codex" : "claude");
   const activity = $derived.by((): "running" | "permission" | "idle" => {
     if (!st) return "idle";
     if (pendingPermissions(st).length > 0) return "permission";
@@ -361,6 +389,51 @@
     inputEl?.focus({ preventScroll: true });
   }
 
+  /** 카드 단추 셋 — 순서가 곧 카드 키 번호(`Ctrl+1` = 첫 단추). 채팅 타일 카드와 같은 차례(허용 · 거절 · 계속 허용)라 `Ctrl+2` 는 두 면 모두 거절이다 */
+  const PERM_BUTTONS = 3;
+
+  function decideAt(requestId: string, index: number): void {
+    if (index === 0) void decide(requestId, "allow");
+    else if (index === 1) void decide(requestId, "deny");
+    else void decide(requestId, "allow", true);
+  }
+
+  /** 카드 키(`chat-tile-card-keys`)를 받는 카드 — 가장 최근 대기 카드 하나. 폰 · 태블릿은 키보드가 없어 없다 */
+  const keyCard = $derived.by(() => {
+    if (phone || !st) return null;
+    const p = pendingPermissions(st);
+    return p.length > 0 ? p[p.length - 1].requestId : null;
+  });
+  /** 이 면의 메뉴 · 풍선이나 앱 전역 층이 떠 있으면 비켜 선다(채팅 타일의 `cardKeyBlocked` 와 같은 조건) */
+  const cardKeyBlocked = (ev: KeyboardEvent) => ctl.anyOpen || textMenu !== null || appEscapeLayerOpen(ev.target);
+  /** 단추의 번호(`theme.css` 의 `data-card-keys-shown`) — 이 면에 포커스가 있고 `Ctrl` 을 누르고 있는 동안만 */
+  let cardKeysShown = $state(false);
+  const cardHint = cardHintController((on) => (cardKeysShown = on));
+  $effect(() => {
+    const off = () => cardHint.reset();
+    const onVis = () => document.hidden && off();
+    window.addEventListener("blur", off);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("blur", off);
+      document.removeEventListener("visibilitychange", onVis);
+      off();
+    };
+  });
+  // 면에 직접 건다 — 위임된 `onkeydown`(입력 칸 · 독의 Esc)보다 먼저 돌고, 받은 키는 전파를 끊는다. 포커스가 이 면 밖(타일)이면 오지 않는다
+  $effect(() => {
+    const el = faceEl;
+    const id = keyCard;
+    if (!el || id === null) return;
+    const on = (ev: KeyboardEvent) => {
+      const r = chatTileCardKey(ev, { kind: "row", count: PERM_BUTTONS }, { blocked: cardKeyBlocked(ev), busy: !!deciding[id] });
+      const run = takeCardKey(ev, r);
+      if (run?.act === "pick") decideAt(id, run.index);
+    };
+    el.addEventListener("keydown", on);
+    return () => el.removeEventListener("keydown", on);
+  });
+
   function resolvedText(e: Extract<LiveEntry, { kind: "permission" }>): string {
     const r = e.resolved;
     if (!r) return "";
@@ -371,7 +444,23 @@
     return t("app.chatDock.perm.closed");
   }
 
+  /** 카드의 판은 채팅 타일과 같다(`chat/ChatPermCardBody`) — 단추 · 끝난 줄만 이 면의 것 */
+  function permCardProps(e: Extract<LiveEntry, { kind: "permission" }>) {
+    const view = sidePermView(e);
+    return {
+      view,
+      kindText: chatPermKindText(view, e.toolName),
+      heading: t("pane.chatTile.perm.title", { agent: cliName }),
+      label: t("app.chatDock.perm.aria"),
+      badge: view.kind === "mcp" ? t("app.chatDock.perm.mcp") : null,
+      kindTip: e.title,
+      "data-side-chat-perm": e.requestId,
+    };
+  }
+
   // ── 알림 문구 ─────────────────────────────────────────────────────────────────
+
+  const TILE_NOTICES = new Set(["compacting", "compacted", "compact-failed", "compact-canceled", "mcp-status-failed"]);
 
   function noticeText(code: string, detail: string | null): string {
     const d = detail ?? "";
@@ -469,6 +558,7 @@
   }
 
   function onKeydownCapture(ev: KeyboardEvent): void {
+    cardHint.keydown(ev, keyCard !== null && !cardKeyBlocked(ev));
     if (ev.isComposing) return;
     const combo = comboFromEvent(ev);
     if (combo === null || combo !== effectiveCombo("find", settings.current.keybindings)) return;
@@ -492,45 +582,50 @@
       <span class="perm-auto-title">{e.title || e.toolName || t("app.chatDock.perm.title")}</span>
       <span class="perm-auto-result" data-side-chat-perm-result={e.resolved.by}>{resolvedText(e)}</span>
     </div>
-  {:else if e && e.kind === "permission"}
-    <div class="perm" class:done={e.resolved !== null} data-side-chat-perm={e.requestId} role="group" aria-label={t("app.chatDock.perm.aria")}>
-      <div class="perm-head">
-        <UiIcon name="shield-check" size={16} />
-        <span class="perm-title">{e.title || t("app.chatDock.perm.title")}</span>
-        {#if e.permKind === "mcpTool"}<span class="perm-badge" data-side-chat-perm-mcp>{t("app.chatDock.perm.mcp")}</span>{/if}
-      </div>
-      {#if e.toolName && e.permKind !== "mcpTool"}<div class="perm-tool">{e.toolName}</div>{/if}
-      {#if e.detail}<pre class="perm-detail" class:diff={e.permKind === "fileChange"}>{e.detail}</pre>{/if}
-      {#if e.resolved === null}
-        <div class="perm-actions">
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            data-side-chat-allow
-            disabled={!!deciding[e.requestId]}
-            onclick={() => void decide(e.requestId, "allow")}>{t("app.chatDock.perm.allow")}</button
-          >
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            data-side-chat-allow-chat
-            title={t("app.chatDock.perm.allowChat.title")}
-            disabled={!!deciding[e.requestId]}
-            onclick={() => void decide(e.requestId, "allow", true)}>{t("app.chatDock.perm.allowChat")}</button
-          >
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            data-side-chat-deny
-            disabled={!!deciding[e.requestId]}
-            onclick={() => void decide(e.requestId, "deny")}>{t("app.chatDock.perm.deny")}</button
-          >
-        </div>
+  {:else if e && e.kind === "permission" && e.resolved === null}
+    {@const keyed = keyCard === e.requestId}
+    <ChatPermCardBody {...permCardProps(e)}>
+      {#snippet actions()}
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          data-side-chat-allow
+          data-key-hint={keyed ? "1" : undefined}
+          aria-keyshortcuts={keyed ? "Control+1" : undefined}
+          disabled={!!deciding[e.requestId]}
+          onclick={() => decideAt(e.requestId, 0)}>{t("app.chatDock.perm.allow")}</button
+        >
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-side-chat-deny
+          data-key-hint={keyed ? "2" : undefined}
+          aria-keyshortcuts={keyed ? "Control+2" : undefined}
+          disabled={!!deciding[e.requestId]}
+          onclick={() => decideAt(e.requestId, 1)}>{t("app.chatDock.perm.deny")}</button
+        >
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-side-chat-allow-chat
+          data-key-hint={keyed ? "3" : undefined}
+          aria-keyshortcuts={keyed ? "Control+3" : undefined}
+          title={t("app.chatDock.perm.allowChat.title")}
+          disabled={!!deciding[e.requestId]}
+          onclick={() => decideAt(e.requestId, 2)}>{t("app.chatDock.perm.allowChat")}</button
+        >
+      {/snippet}
+      {#snippet foot()}
         {#if cli === "codex" && e.permKind !== "mcpTool"}<p class="perm-tip">{t("app.chatDock.perm.codexTip")}</p>{/if}
-      {:else}
-        <div class="perm-result" data-side-chat-perm-result={e.resolved.by}>{resolvedText(e)}</div>
-      {/if}
-    </div>
+      {/snippet}
+    </ChatPermCardBody>
+  {:else if e && e.kind === "permission" && e.resolved}
+    {@const by = e.resolved.by}
+    <ChatPermCardBody {...permCardProps(e)} done>
+      {#snippet foot()}
+        <div class="perm-result" data-side-chat-perm-result={by}>{resolvedText(e)}</div>
+      {/snippet}
+    </ChatPermCardBody>
   {:else if e && e.kind === "outcome"}
     <div class="note" class:err={e.outcome === "error"} data-side-chat-outcome={e.outcome}>
       {e.outcome === "interrupted"
@@ -538,6 +633,13 @@
         : e.message
           ? t("app.chatDock.outcome.error.detail", { e: e.message })
           : t("app.chatDock.outcome.error")}
+    </div>
+  {:else if e && e.kind === "notice" && TILE_NOTICES.has(e.code)}
+    <!-- 압축 · MCP 상태 표지는 채팅 타일과 같은 문구 · 그림 -->
+    <div class="note" class:hint={e.code !== "compact-failed" && e.code !== "mcp-status-failed"} class:err={e.code === "compact-failed" || e.code === "mcp-status-failed"} data-side-chat-notice={e.code}>
+      {#if e.code === "compacting"}<span class="spin" aria-hidden="true"><UiIcon name="sync" size={13} /></span>
+      {:else if e.code === "compacted"}<UiIcon name="view-compact" size={13} />
+      {/if}<span>{chatTileNoticeText(e.code, e.detail)}</span>
     </div>
   {:else if e && e.kind === "notice"}
     <div class="note" data-side-chat-notice={e.code}>{noticeText(e.code, e.detail)}</div>
@@ -548,6 +650,15 @@
       <button type="button" class="btn btn-secondary btn-sm" data-side-chat-restart onclick={onrestart}
         >{t("app.chatDock.gate.restart")}</button
       >
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet compactTrace(key: string)}
+  {@const cp = live?.compactions.find((v) => v.key === key)}
+  {#if cp}
+    <div class="note hint" data-side-chat-compact-trace>
+      <UiIcon name="view-compact" size={13} /><span>{chatTileNoticeText("compacted", cp.detail)}</span>
     </div>
   {/if}
 {/snippet}
@@ -565,6 +676,18 @@
     aria-label={t("app.chatDock.plus")}
     onclick={(ev) => ctl.togglePlus(ev.currentTarget)}><UiIcon name="plus" size={20} /></button
   >
+  {#if ctl.ctxView}
+    <span class="lead-gap" aria-hidden="true"></span>
+    <ChatTileContextMeter
+      view={ctl.ctxView}
+      busy={busy || !!live?.meters.compactBusy}
+      canCompact={ctl.canCompact}
+      open={ctl.ctxOpen}
+      touch={phone}
+      ontoggle={(el) => ctl.toggleCtx(el)}
+      oncompact={() => ctl.compact(null)}
+    />
+  {/if}
 {/snippet}
 
 {#snippet linkAbove()}
@@ -575,7 +698,8 @@
 
 {#snippet keyword()}
   <ChatPermChip {ctl} touch={phone} />
-  <ChatModelKeyword {ctl} {cliName} touch={phone} />
+  <ChatModelKeyword view={ctl.keyword} touch={phone} />
+  {#if ctl.tierNow}<ChatTileTierMark tier={ctl.tierNow} />{/if}
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -585,7 +709,12 @@
   aria-label={t("app.chatDock.convo.aria")}
   data-side-chat-face={chatId}
   bind:this={faceEl}
+  data-card-keys-shown={cardKeysShown || undefined}
   onkeydowncapture={onKeydownCapture}
+  onkeyupcapture={(ev) => cardHint.keyup(ev)}
+  onfocusout={(ev) => {
+    if (!(ev.relatedTarget instanceof Node && faceEl?.contains(ev.relatedTarget))) cardHint.reset();
+  }}
   oncontextmenu={onBodyContextMenu}
   ontouchstart={textSel.onTouch}
   ontouchend={textSel.onTouch}
@@ -639,6 +768,8 @@
     onrefreshed={(ok) => ok && clearEndedSideChat(chatId)}
     onloaded={(ok) => ok && clearEndedSideChat(chatId)}
     emptyText={t("app.chatDock.convo.empty")}
+    notes={compactNotes}
+    noteCard={compactTrace}
     bind:bodyEl
   />
   {#if linkNote}{@render linkNote()}{/if}
@@ -653,6 +784,8 @@
     {gate}
     {busy}
     oninterrupt={() => void interruptSideChat(chatId)}
+    stopTitle={t("pane.flip.composer.interruptEsc")}
+    placeholder={t("pane.chatTile.placeholder", { agent: cliName })}
     {attachments}
     onremove={(id) => removeComposerAttachment(attachKey, id)}
     onattach={attachFiles}
@@ -677,7 +810,58 @@
     {/key}
   {/if}
   {#if ctl.modelOpen && ctl.modelBtn}
-    <ChatModelPopover {ctl} trigger={ctl.modelBtn} touch={phone} />
+    <FlipModelMenu
+      cli={chat.cli}
+      models={ctl.models}
+      levels={ctl.efforts}
+      effort={chat.effort}
+      ring
+      warn={ctl.untested ? t("app.chatDock.chip.untested", { v: ctl.untested }) : null}
+      clis={ctl.offered.length > 1 ? ctl.offered : undefined}
+      defaultEffort={ctl.chip?.defaultEffort ?? null}
+      custom={sideChatModelOk}
+      tiers={chat.cli === "codex" && ctl.tierRows.length > 0 ? { rows: ctl.tierRows, current: ctl.tierNow, thread: ctl.meters.tiers?.thread ?? null } : undefined}
+      trigger={ctl.modelBtn}
+      touch={phone}
+      portal={false}
+      onmodel={(m) => ctl.pickModel(m)}
+      oneffort={(e) => ctl.pickEffort(e)}
+      oncli={(c) => ctl.pickCli(c)}
+      ontier={(id) => ctl.pickTier(id)}
+      onclose={(back) => ctl.closeModel(back)}
+    />
+  {/if}
+  {#if ctl.ctxOpen && ctl.ctxBtn && ctl.ctxView}
+    <ChatTileContextPopover
+      cli={cliKind}
+      view={ctl.ctxView}
+      last={ctl.meters.lastCompaction}
+      source={ctl.meters.context?.source ?? ""}
+      status={st?.status ?? "stopped"}
+      canCompact={ctl.canCompact}
+      anchor={ctl.ctxBtn}
+      touch={phone}
+      mcp={ctl.mcpSum}
+      oncompact={(x) => ctl.compactFromPopover(x)}
+      onmcp={() => ctl.mcpFromContext()}
+      onclose={(back) => ctl.closeCtx(back)}
+    />
+  {/if}
+  {#if ctl.mcpAnchor && live}
+    <ChatTileMcpPopover
+      cli={cliKind}
+      status={ctl.mcpStatus}
+      ask={ctl.meters.mcpAsk}
+      error={ctl.meters.mcpError}
+      notStarted={!ctl.meters.mcpStatus && (st?.status ?? "stopped") === "stopped"}
+      anchor={ctl.mcpAnchor}
+      bound={faceEl}
+      touch={phone}
+      loginHint={false}
+      onrefresh={() => ctl.refreshMcp()}
+      onsettings={() => ctl.mcpSettings()}
+      onclose={(back) => ctl.closeMcp(back)}
+    />
   {/if}
   {#if ctl.permOpen && ctl.permBtn}
     <ChatPermMenu {ctl} trigger={ctl.permBtn} touch={phone} />
@@ -739,7 +923,9 @@
     display: none;
   }
 
+  /* 너비 컨테이너 — 맥락 칩이 채팅 타일과 같은 폭 규칙으로 접힌다(독 폭 400 이하 = 고리만) */
   .face {
+    container: sc-face / inline-size;
     position: absolute;
     inset: 0;
     display: flex;
@@ -755,7 +941,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    margin: var(--space-2) var(--space-3) 0;
+    margin: var(--space-2) var(--space-3) var(--space-1);
     padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
     font-size: var(--t-xs);
     color: var(--fg-1);
@@ -788,87 +974,6 @@
   .error-x:hover {
     color: var(--fg-1);
     background: var(--control-ghost-hover);
-  }
-
-  .perm {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    font-size: var(--t-sm);
-    background: var(--surface-field);
-    border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line-strong));
-    border-radius: 10px;
-  }
-
-  .perm.done {
-    border-color: var(--line-strong);
-    opacity: 0.85;
-  }
-
-  .perm-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-weight: var(--fw-semibold);
-  }
-
-  .perm-title {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .perm-badge {
-    flex: none;
-    padding: 1px 8px;
-    font-size: var(--t-xs);
-    font-weight: var(--fw-regular);
-    color: var(--fg-2);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-  }
-
-  .perm-tool {
-    font-family: var(--font-mono);
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-  }
-
-  .perm-detail {
-    margin: 0;
-    max-height: 240px;
-    overflow: auto;
-    padding: var(--space-2) var(--space-3);
-    font-family: var(--font-mono);
-    font-size: var(--t-xs);
-    line-height: 1.5;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: var(--surface-raised-solid);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
-  }
-
-  .perm-detail.diff {
-    white-space: pre;
-    overflow-wrap: normal;
-  }
-
-  .perm-actions {
-    display: flex;
-    gap: var(--space-2);
-  }
-
-  /* 좁은 독(320px)에서는 단추 줄을 바꾼다 */
-  .perm-actions {
-    flex-wrap: wrap;
-  }
-
-  .perm-actions .btn {
-    flex: 1 1 auto;
-    justify-content: center;
-    white-space: nowrap;
   }
 
   .perm-auto {
@@ -916,6 +1021,9 @@
   }
 
   .note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
     font-size: var(--t-xs);
     color: var(--fg-3);
     overflow-wrap: anywhere;
@@ -923,6 +1031,38 @@
 
   .note.err {
     color: var(--err);
+  }
+
+  .note.hint {
+    color: var(--fg-2);
+  }
+
+  .note.hint :global(svg) {
+    flex: none;
+    margin-top: 1px;
+  }
+
+  .spin {
+    flex: none;
+    display: inline-flex;
+    animation: sc-spin 1.1s linear infinite;
+  }
+
+  @keyframes sc-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spin {
+      animation: none;
+    }
+  }
+
+  .lead-gap {
+    flex: none;
+    width: 6px;
   }
 
   .exited {

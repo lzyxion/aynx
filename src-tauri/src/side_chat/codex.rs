@@ -396,14 +396,15 @@ enum Purpose {
     Interrupt,
     /// 채팅 타일만 — 악수 끝의 스킬 목록 읽기.
     SkillsList,
-    /// 채팅 타일만 — 사람이 부른 압축.
+    /// 채팅 타일 · 사이드 채팅 — 사람이 부른 압축.
     Compact,
     /// 채팅 타일만 — 사람이 부른 되감기의 미리 보기(턴 목록 읽기) · 실행. 몸은 `rewind_req`.
     RewindPreview,
     Revert,
-    /// 채팅 타일만 — 사람 op 의 목표 줄 · 검토 · MCP 상태 읽기(몇째 읽기인지 — 늦은 옛 쪽은 버린다).
+    /// 채팅 타일만 — 사람 op 의 목표 줄 · 검토.
     Goal,
     Review,
+    /// 채팅 타일 · 사이드 채팅 — 사람이 연 MCP 상태 읽기(몇째 읽기인지 — 늦은 옛 쪽은 버린다).
     McpList(u32),
     /// 채팅 타일만 — 사람이 누른 작업 [중지]의 `turn/interrupt` · `thread/backgroundTerminals/terminate`. 멈춤은 뒤따르는 끝 줄로만 안다.
     StopTask,
@@ -554,6 +555,8 @@ pub(crate) struct Codex {
     dropped: Dropped,
     /// 채팅 타일 — 스레드 몸에 정책 · 지침을 싣지 않고, 권한 모드 · 계획 · 질문 · 늘 허용을 다룬다.
     tile: bool,
+    /// 채팅 타일 · 사이드 채팅 — 맥락 사용량 · 압축 · MCP 상태 · CLI 기본 모델 · 속도 등급을 다룬다(프로듀서는 거짓). 모두 안정 API 라 악수는 그대로다.
+    meters: bool,
     /// 사람이 고른 권한([`TILE_MODES`]) · 작업 모드([`COLLAB_MODES`]).
     perm_mode: Option<String>,
     collab_mode: Option<String>,
@@ -588,7 +591,7 @@ pub(crate) struct Codex {
     /// 답을 기다리는 되감기의 기준 턴(미리 보기 · 실행은 요청의 `Purpose` 가 가른다) · 마지막 미리 보기가 센 턴 수 `(기준 턴, 수)`.
     rewind_req: Option<String>,
     rewind_turns: Option<(String, u32)>,
-    /// 채팅 타일 — MCP 상태(들어온 순서) · 마지막으로 낸 것 · 사람이 연 읽기.
+    /// MCP 상태(들어온 순서) · 마지막으로 낸 것 · 사람이 연 읽기.
     mcp: Vec<McpRow>,
     mcp_sent: Option<Vec<McpRow>>,
     mcp_read: Option<McpRead>,
@@ -599,7 +602,7 @@ pub(crate) struct Codex {
     goal_set_by_us: Option<String>,
     /// 답을 기다리는 목표 줄이 실패하면 되돌릴 값.
     goal_prev: Option<Option<String>>,
-    /// 채팅 타일 — 모델마다 속도 등급(등급이 있는 모델만) · 스레드의 지금 값 · 사람이 고른 값.
+    /// 모델마다 속도 등급(등급이 있는 모델만) · 스레드의 지금 값 · 사람이 고른 값.
     tiers: BTreeMap<String, Vec<Tier>>,
     thread_tier: Option<String>,
     tier: Option<String>,
@@ -716,6 +719,7 @@ impl Codex {
             mcp_calls: BTreeMap::new(),
             dropped: Dropped::default(),
             tile: false,
+            meters: false,
             perm_mode: None,
             collab_mode: None,
             native: Native::default(),
@@ -813,7 +817,7 @@ impl Codex {
         self.goal_ev(Some(view))
     }
 
-    /// 채팅 타일만 · 바뀌었을 때만(`list` 는 사람이 물었으니 늘 낸다).
+    /// 바뀌었을 때만(`list` 는 사람이 물었으니 늘 낸다).
     fn mcp_ev(&mut self, source: &'static str) -> Option<Ev> {
         if source != "list" && self.mcp_sent.as_ref() == Some(&self.mcp) {
             return None;
@@ -921,6 +925,7 @@ impl Codex {
         let word = |w: Option<&str>| w.filter(|w| word_ok(w)).map(str::to_string);
         Codex {
             tile: true,
+            meters: true,
             instructions: String::new(),
             perm_mode: perm_mode.map(str::to_string),
             collab_mode: legacy.then(|| LEGACY_PLAN.to_string()),
@@ -930,9 +935,15 @@ impl Codex {
         }
     }
 
-    /// 채팅 타일 — 사람이 고른 속도 등급. 턴 몸에만 싣는다(실행 인자 · 스레드 몸 · 사용자 config 에는 없다).
+    /// 사람이 고른 속도 등급. 턴 몸에만 싣는다(실행 인자 · 스레드 몸 · 사용자 config 에는 없다).
     pub(crate) fn with_tier(mut self, tier: Option<&str>) -> Self {
-        self.tier = tier.filter(|t| self.tile && tier_ok(t)).map(str::to_string);
+        self.tier = tier.filter(|t| self.meters && tier_ok(t)).map(str::to_string);
+        self
+    }
+
+    /// 사이드 채팅 — 맥락 사용량 · 압축 · MCP 상태 · CLI 기본 모델 · 속도 등급을 연다(인자 · 정책 · 악수는 그대로). [`Self::with_tier`] 보다 먼저.
+    pub(crate) fn with_meters(mut self) -> Self {
+        self.meters = true;
         self
     }
 
@@ -1091,12 +1102,12 @@ impl Codex {
             conversation_id: self.thread.clone(),
         }];
         // 고른 모델이 없을 때의 스레드 값이 CLI 기본이다 — `model/list` 의 `isDefault` · `defaultReasoningEffort` 는 사용자 config 를 따르지 않는다(실측)
-        if let Some(model) = self.thread_model.clone().filter(|m| self.tile && self.model.is_empty() && word_ok(m)) {
+        if let Some(model) = self.thread_model.clone().filter(|m| self.meters && self.model.is_empty() && word_ok(m)) {
             evs.push(Ev::CliDefault { model, effort: self.unpicked_effort() });
         }
         evs.extend(self.mode_ev());
         evs.extend(self.collab_ev());
-        if self.tile && (!self.tiers.is_empty() || self.thread_tier.is_some()) {
+        if self.meters && (!self.tiers.is_empty() || self.thread_tier.is_some()) {
             evs.push(Ev::ServiceTiers { by_model: self.tiers.clone(), thread: self.thread_tier.clone() });
         }
         if !tested(self.version.as_deref()) {
@@ -1145,7 +1156,7 @@ impl Codex {
                 };
                 if e.is_none() {
                     self.efforts = model_list_efforts(r);
-                    if self.tile {
+                    if self.meters {
                         self.tiers = model_list_tiers(r);
                     }
                 }
@@ -1176,6 +1187,8 @@ impl Codex {
                 if self.tile {
                     self.native.merge(r);
                     self.history_mode = str_of(&r["thread"]["historyMode"]);
+                }
+                if self.meters {
                     self.thread_tier = r["serviceTier"].as_str().filter(|t| tier_ok(t)).map(str::to_string);
                 }
                 let mut evs = self.maybe_ready();
@@ -1262,9 +1275,9 @@ impl Codex {
         }
     }
 
-    /// 채팅 타일만 · 같은 값이면 내지 않는다.
+    /// 같은 값이면 내지 않는다.
     fn context_ev(&mut self, used: u64, window: Option<u64>) -> Option<Ev> {
-        if !self.tile || self.ctx_sent == Some((used, window)) {
+        if !self.meters || self.ctx_sent == Some((used, window)) {
             return None;
         }
         self.ctx_sent = Some((used, window));
@@ -1412,7 +1425,7 @@ impl Codex {
                 self.files.clear();
                 self.compact_req = false;
                 // 시작한 압축 항목이 끝나지 않은 턴 — 끊었으면 멈춤, 아니면 실패로 "압축하는 중" 줄을 닫는다
-                let unfinished = self.tile && self.compact_trigger.is_some();
+                let unfinished = self.meters && self.compact_trigger.is_some();
                 (self.compact_trigger, self.compact_pre, self.compact_post) = (None, None, None);
                 let mut evs = if self.tile { self.resolve_turn(None) } else { self.resolve_all(ResolvedBy::Cli) };
                 // 끝나지 않은 명령 · 하위 에이전트는 백그라운드로 남는다 — 턴 끝보다 먼저 낸다(화면이 턴 끝 알림을 고를 때 목록을 안다)
@@ -1437,8 +1450,8 @@ impl Codex {
                 (self.no_steer, self.steer_miss) = (None, None);
                 return Step { evs, stdin: Vec::new() };
             }
-            // 채팅 타일만 — 아래 다섯은 사이드 채팅에서 지금 그대로(`QUIET` · 모르는 알림 · 도구 줄)
-            "mcpServer/startupStatus/updated" if self.tile => return Step { evs: self.on_mcp_startup(p).into_iter().collect(), stdin: Vec::new() },
+            // MCP 상태 · 압축 · 맥락 사용량은 사이드 채팅도(`meters`), 그 밖의 `self.tile` 갈래는 채팅 타일만 — 프로듀서는 지금 그대로(`QUIET` · 모르는 알림 · 도구 줄)
+            "mcpServer/startupStatus/updated" if self.meters => return Step { evs: self.on_mcp_startup(p).into_iter().collect(), stdin: Vec::new() },
             "thread/goal/updated" if self.tile => {
                 let ev = p["goal"].is_object().then(|| self.goal_from(&p["goal"], p["turnId"].as_str())).flatten();
                 return Step { evs: ev.into_iter().collect(), stdin: Vec::new() };
@@ -1471,21 +1484,21 @@ impl Codex {
             "item/completed" if self.tile && item["type"] == "plan" => {
                 Ev::Text { item: Some(format!("{}#plan", item_id())), text: item["text"].as_str().unwrap_or("").into() }
             }
-            // 채팅 타일만 — 압축 항목은 도구 줄이 아니라 압축 표지. 사이드 채팅은 모르는 종류 갈래(도구 줄) 그대로
-            "item/started" if self.tile && item["type"] == "contextCompaction" => {
+            // 압축 항목은 도구 줄이 아니라 압축 표지. 프로듀서는 모르는 종류 갈래(도구 줄) 그대로
+            "item/started" if self.meters && item["type"] == "contextCompaction" => {
                 let trigger = if self.compact_req { "manual" } else { "auto" };
                 self.compact_trigger = Some(trigger);
                 self.compact_pre = self.last_used;
                 self.compact_post = None;
                 Ev::Compaction { phase: CompactPhase::Started, trigger: Some(trigger.into()), pre_tokens: None, post_tokens: None }
             }
-            "item/completed" if self.tile && item["type"] == "contextCompaction" => {
+            "item/completed" if self.meters && item["type"] == "contextCompaction" => {
                 let trigger = self.compact_trigger.take().unwrap_or(if self.compact_req { "manual" } else { "auto" });
                 let pre = self.compact_pre.take().or(self.last_used);
                 Ev::Compaction { phase: CompactPhase::Done, trigger: Some(trigger.into()), pre_tokens: pre, post_tokens: self.compact_post.take() }
             }
             // 맥락 사용량은 받기만 — 압축 직후의 `last` 는 `totalTokens` 만 차 있다
-            "thread/tokenUsage/updated" if self.tile => {
+            "thread/tokenUsage/updated" if self.meters => {
                 let tu = &p["tokenUsage"];
                 let Some(total) = tu["last"]["totalTokens"].as_u64() else { return Step::default() };
                 let used = total.saturating_sub(tu["last"]["reasoningOutputTokens"].as_u64().unwrap_or(0));
@@ -1499,7 +1512,8 @@ impl Codex {
                 return Step { evs: self.context_ev(used, self.window).into_iter().collect(), stdin: Vec::new() };
             }
             // 옛 압축 알림 · 스킬 바뀜(목록은 악수 끝에 한 번만 읽는다) · 되감기 끝(답이 이미 말했다)
-            "thread/compacted" | "skills/changed" | "thread/reverted" if self.tile => return Step::default(),
+            "thread/compacted" if self.meters => return Step::default(),
+            "skills/changed" | "thread/reverted" if self.tile => return Step::default(),
             "thread/settings/updated" if self.tile => {
                 self.native.merge(&p["threadSettings"]);
                 let mut evs: Vec<Ev> = self.mode_ev().into_iter().chain(self.collab_ev()).collect();
@@ -2142,7 +2156,8 @@ impl Adapter for Codex {
         if let Some(why) = self.collab_blocked() {
             return Err(why);
         }
-        if self.tile && self.steer() == super::event::Steer::Hold {
+        // 사이드 채팅은 압축 턴만 걸린다(검토 · 끼워 넣기 거절은 채팅 타일에만 선다)
+        if self.meters && self.steer() == super::event::Steer::Hold {
             return Err("turn-held");
         }
         let picked = std::mem::take(&mut self.skills_pending);
@@ -2173,7 +2188,7 @@ impl Adapter for Codex {
         if let Some(c) = client_id {
             params["clientUserMessageId"] = json!(c);
         }
-        if let Some(t) = self.tier_for_turn().filter(|_| self.tile) {
+        if let Some(t) = self.tier_for_turn().filter(|_| self.meters) {
             params["serviceTierForTurn"] = json!(t);
         }
         self.add_policy(&mut params);
@@ -2314,7 +2329,7 @@ impl Adapter for Codex {
 
     /// CLI 는 턴 중의 압축을 막지 않고 돌던 턴을 끊는다 — 그래서 여기서 먼저 거절한다. 지침은 받지 않는다.
     fn encode_compact(&mut self, instructions: Option<&str>) -> Result<Step, &'static str> {
-        if !self.tile || instructions.is_some() {
+        if !self.meters || instructions.is_some() {
             return Err("unsupported");
         }
         let thread = self.thread.clone().filter(|_| self.ready).ok_or("not-ready")?;
@@ -2402,7 +2417,7 @@ impl Adapter for Codex {
 
     /// stdin 없음 — 다음 턴 몸부터. 모델 목록을 안 뒤에는 그 모델의 등급 밖을 거절한다(CLI 는 없는 값도 받는다).
     fn encode_set_tier(&mut self, tier: Option<&str>) -> Result<(), &'static str> {
-        if !self.tile {
+        if !self.meters {
             return Err("unsupported");
         }
         if let Some(t) = tier {
@@ -2417,7 +2432,7 @@ impl Adapter for Codex {
 
     /// 사람이 연 풍선의 읽기 — 작은 쪽부터(다음 쪽은 답이 이어 묻는다).
     fn encode_mcp_status(&mut self) -> Result<Step, &'static str> {
-        if !self.tile {
+        if !self.meters {
             return Err("unsupported");
         }
         let thread = self.thread.clone().filter(|_| self.ready).ok_or("not-ready")?;

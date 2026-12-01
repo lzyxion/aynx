@@ -8,7 +8,7 @@
 import {
   errors, send, ev, evj, sleep, shot, waitFor, key, clickAt, check, CONV, CHAT, bootPage, callsOf, callCount, emit, chatSpec, L, STOP,
   composerShape, CT_HEAD, headShape, permCard, actionsSeen, CODEX_PERMS, COLLAB, COLLAB_CMD, modeChip, openModeMenu, keysOf, cardButtons,
-  SESSION_LABEL, menuIn, ctrlKey, hintsOf, PATCH, PATCH_CMD, pushMirror, MIRROR_PANE, setLabel, setSubGen, done
+  SESSION_LABEL, menuIn, ctrlKey, hintsOf, ctrlDown, ctrlUp, badgesOf, PATCH, PATCH_CMD, pushMirror, MIRROR_PANE, setLabel, setSubGen, done
 } from "./chat-tile-kit.mjs";
 let spec, hs, c0, pc;
 
@@ -164,13 +164,19 @@ c0 = await callCount();
 await key("Enter");
 await sleep(400);
 check("K 원격 — 답한 뒤 Enter = 쓰던 글 그대로 send 하나", (await callsOf("chat_tile_send", c0)).map((a) => [a.chat === CHAT, a.text]), [[true, "빌드 뒤에 테스트도"]]);
-// CK 원격 데스크톱 창 — 번호가 보이고 키가 돈다
+// CK 원격 데스크톱 창 — Ctrl 을 누르면 번호가 보이고 키가 돈다
 await emit({ t: "turnStarted", turn: "k2" }, CHAT);
 await emit({ t: "permission", requestId: "k-p2", kind: "command", title: "npm test", detail: "npm test", toolName: "commandExecution", input: { command: "npm test", cwd: "C:\\src\\proj" } }, CHAT);
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-perm="k-p2"]')`, 3000);
 await sleep(300);
 check("CK 원격 — 권한 카드 번호 1 · 2", await hintsOf("k-p2"), ["1", "2"]);
 await ev(`document.querySelector('${L} [data-flip-input]').focus()`);
+await ctrlDown();
+await sleep(350);
+const remoteBadge = (await badgesOf("k-p2"))?.op;
+await ctrlUp();
+await sleep(200);
+check("CK 원격 — Ctrl 을 누르는 동안만 번호가 보인다", [remoteBadge, (await badgesOf("k-p2"))?.op], [["1", "1"], ["0", "0"]]);
 c0 = await callCount();
 await ctrlKey("Digit1");
 check("CK 원격 — Ctrl+1 = decide{allow} 하나", (await callsOf("chat_tile_decide", c0)).map((a) => [a.requestId, a.decision]), [["k-p2", "allow"]]);
@@ -232,8 +238,10 @@ await sleep(300);
 await emit({ t: "cliMode", mode: "readOnly", choices: CODEX_PERMS }, CHAT);
 await sleep(300);
 check("㊹ E13 폰 — 칩이 입력 칸 안", await ev(`(() => { const c = document.querySelector('${L} [data-chat-tile-mode-chip]'); const w = document.querySelector('${L} [data-flip-composer] .wrap'); if (!c || !w) return false; const C = c.getBoundingClientRect(), W2 = w.getBoundingClientRect(); return C.left >= W2.left && C.right <= W2.right && C.bottom <= W2.bottom; })()`), true);
+check("㊹ E13 폰 — 칩은 사이드 채팅 폰과 같은 자리(오른쪽 무리 · 모델 칩 바로 왼쪽)", await ev(`(() => { const c = document.querySelector('${L} [data-chat-tile-mode-chip]'); const m = document.querySelector('${L} [data-chat-model-chip]'); if (!c || !m) return false; const C = c.getBoundingClientRect(), M = m.getBoundingClientRect(); return !!c.closest('[data-flip-in-field]') && C.right <= M.left + 0.5 && M.left - C.right <= 8; })()`), true);
 await openModeMenu();
 check("㊹ E13 폰 — Codex 풍선이 화면 안 · 권한 줄 넷", await menuIn(), { inside: true, rows: 4 });
+check("㊹ E13 폰 — 풍선 오른쪽 끝 = 입력 칸 상자 오른쪽 끝", await ev(`(() => { const m = document.querySelector('[data-chat-tile-codex-menu]'); const w = document.querySelector('${L} [data-flip-composer] .wrap'); return !!m && !!w && Math.abs(m.getBoundingClientRect().right - w.getBoundingClientRect().right) < 1.5; })()`), true);
 check("㊹ E13 폰 — 풍선 폭은 입력 칸 상자 안 · 넘치면 안에서 구른다", await ev(`(() => { const m = document.querySelector('[data-chat-tile-codex-menu]'); const w = document.querySelector('${L} [data-flip-composer] .wrap'); if (!m || !w) return false; const M = m.getBoundingClientRect(), W2 = w.getBoundingClientRect(); return M.width <= W2.width + 0.5 && (m.scrollHeight <= m.clientHeight + 1 || getComputedStyle(m).overflowY === 'auto'); })()`), true);
 await shot("e13-phone-mode-menu.png");
 await key("Escape");
@@ -257,7 +265,7 @@ await waitFor(`!!document.querySelector('${L} [data-chat-tile-perm="m-sess"]')`,
 await sleep(400);
 check("㊹ E13 폰 — 늘 허용 카드 단추 셋이 카드 안 · 화면 안", [await cardButtons("m-sess"), await actionsSeen("m-sess").then((x) => x.actions)],
   [{ buttons: ["허용", "거절", SESSION_LABEL.command], inside: true, scroll: true }, true]);
-check("CK 폰 — 터치 배치에는 카드 키 번호가 없다", [await hintsOf("m-sess"), await ev(`document.querySelectorAll('${L} [data-key-hint], ${L} [data-key-hint-end]').length`)], [[], 0]);
+check("CK 폰 — 터치 배치에는 카드 키 번호가 없다", [await hintsOf("m-sess"), await ev(`document.querySelectorAll('${L} [data-key-hint]').length`)], [[], 0]);
 await shot("e13-phone-session.png");
 await emit({ t: "permissionResolved", requestId: "m-sess", decision: "deny", by: "human" }, CHAT);
 // F 폰 — 새 파일 diff · 긴 규칙 단추 · 답한 계획 덩어리가 화면 안(가로 넘침 없음)

@@ -3243,7 +3243,8 @@ fn codex_tile_token_usage_to_context() {
     assert_eq!(serde_json::to_value(&c).unwrap(), json!({"t": "compaction", "phase": "started", "trigger": null, "preTokens": null, "postTokens": null}));
 }
 
-/// 사이드 채팅 · 프로듀서는 그대로 — 두 메서드는 `unsupported` · 새 줄을 먹여도 목록 · 사용량 · 압축 사건이 없고 줄 처리(재생 글 · `QUIET` · 도구 줄)가 같다.
+/// `meters` 없는 어댑터(프로듀서 · 프로듀서 감싸개)는 그대로 — 두 메서드는 `unsupported` · 새 줄을 먹여도 목록 · 사용량 · 압축 사건이 없고 줄 처리(재생 글 ·
+/// `QUIET` · 도구 줄)가 같다. 사이드 채팅(`with_meters`)의 압축 · 사용량은 `side_chat_meters_*` 시험.
 #[test]
 fn side_chat_adapters_ignore_slash_and_usage() {
     let mut c = Claude::new(&copts(Mode::Fresh, S1));
@@ -3256,7 +3257,7 @@ fn side_chat_adapters_ignore_slash_and_usage() {
         assert_eq!(a.encode_tile_skills(&["a".into()]), Err("unsupported"));
     }
     let new_kind = |e: &Ev| matches!(e, Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Compaction { .. });
-    // 사이드 채팅 Claude — 목록 칸이 있어도 Ready 하나 · 압축 턴은 init 에서 열리고 재생 글도 그대로 선다
+    // `meters` 없는 Claude — 목록 칸이 있어도 Ready 하나 · 압축 턴은 init 에서 열리고 재생 글도 그대로 선다
     c.handshake();
     let s = c.on_line(&claude_init_commands(json!([{"name": "compact", "description": "x", "builtin": true}])));
     assert!(matches!(&s.evs[..], [Ev::Ready { .. }]), "{:?}", s.evs);
@@ -3275,10 +3276,10 @@ fn side_chat_adapters_ignore_slash_and_usage() {
             _ => "other",
         })
         .collect();
-    assert_eq!(kinds, ["turnStarted", "userAccepted", "text", "turnEnded"], "재생 글은 사이드 채팅에서 그대로");
+    assert_eq!(kinds, ["turnStarted", "userAccepted", "text", "turnEnded"], "재생 글은 meters 없는 어댑터에서 그대로");
     assert_eq!(c.dropped(), before);
     assert!(s.stdin.is_empty());
-    // 사이드 채팅 Codex — `tokenUsage` 는 QUIET · 압축 항목은 도구 줄 · 스킬 알림은 모르는 알림
+    // `meters` 없는 Codex — `tokenUsage` 는 QUIET · 압축 항목은 도구 줄 · 스킬 알림은 모르는 알림
     let before = x.dropped();
     assert_eq!(x.on_line(&token_usage(5000, 0, json!(272000))), Step::default());
     assert_eq!(x.dropped(), before);
@@ -3288,13 +3289,13 @@ fn side_chat_adapters_ignore_slash_and_usage() {
     assert!(matches!(&s.evs[..], [Ev::ToolFinished { .. }]));
     let s = feed(&mut x, fix_lines(CODEX_COMPACT));
     assert!(!s.evs.iter().any(new_kind) && s.stdin.is_empty());
-    // 소스 — 사이드 채팅 · 프로듀서 서버는 두 메서드를 모른다
-    for (name, src) in [
-        ("server/side_chat.rs", include_str!("../server/side_chat.rs")),
-        ("server/producer/mod.rs", include_str!("../server/producer/mod.rs")),
-        ("side_chat/guard.rs", include_str!("guard.rs")),
+    // 소스 — 프로듀서 서버는 두 메서드를 모르고, 사이드 채팅 서버는 압축만 안다(사람의 op `side_chat_compact` — 판 48)
+    for (name, src, ms) in [
+        ("server/side_chat.rs", include_str!("../server/side_chat.rs"), &["encode_tile_skills", "skills/list"][..]),
+        ("server/producer/mod.rs", include_str!("../server/producer/mod.rs"), &["encode_compact", "encode_tile_skills", "skills/list"][..]),
+        ("side_chat/guard.rs", include_str!("guard.rs"), &["encode_compact", "encode_tile_skills", "skills/list"][..]),
     ] {
-        for m in ["encode_compact", "encode_tile_skills", "skills/list"] {
+        for m in ms {
             assert!(!src.contains(m), "{name}: {m}");
         }
     }
@@ -4087,7 +4088,7 @@ fn codex_tile_service_tiers_and_turn_field() {
     assert_eq!(a.encode_set_tier(Some("priority")), Err("bad-tier"));
     a.encode_set_model("gpt-x").unwrap();
     assert_eq!(turn(&mut a)["serviceTierForTurn"], "priority", "등급은 남아 있다");
-    // 사이드 채팅 · 프로듀서는 등급을 싣지 않는다
+    // `meters` 없는 어댑터(프로듀서)는 등급을 싣지 않는다
     let mut x = Codex::new(&xopts(Mode::Fresh, &[])).with_tier(Some("priority"));
     x.handshake();
     let s = feed(&mut x, [hs[0].to_string(), models.to_string(), json!({"id": 3, "result": thread["result"]}).to_string()]);
@@ -4095,7 +4096,8 @@ fn codex_tile_service_tiers_and_turn_field() {
     assert!(j(&x.encode_user("hi", &[], None).unwrap().stdin[0])["params"].get("serviceTierForTurn").is_none());
 }
 
-/// 사이드 채팅 · 프로듀서는 그대로 — 다섯 메서드는 `unsupported` · 새 줄을 먹여도 새 사건 넷이 없고 지금 처리(`QUIET` · 도구 줄 · 모르는 알림)와 같다.
+/// `meters` 없는 어댑터(프로듀서)는 그대로 — 다섯 메서드는 `unsupported` · 새 줄을 먹여도 새 사건 넷이 없고 지금 처리(`QUIET` · 도구 줄 · 모르는 알림)와 같다.
+/// 사이드 채팅(`with_meters`)의 MCP 상태 · 속도 등급은 `side_chat_meters_*` 시험.
 #[test]
 fn side_chat_adapters_ignore_stage7() {
     let mut c = Claude::new(&copts(Mode::Fresh, S1));
@@ -4112,13 +4114,13 @@ fn side_chat_adapters_ignore_stage7() {
         assert_eq!(a.encode_model_default("gpt-x").err(), Some("unsupported"));
     }
     let new_kind = |e: &Ev| matches!(e, Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::Review { .. } | Ev::ServiceTiers { .. });
-    // 사이드 채팅 Claude — init 의 MCP 칸 · 합성 줄 · mcp_status 답 꼴을 먹여도 새 사건 없음
+    // `meters` 없는 Claude — init 의 MCP 칸 · 합성 줄 · mcp_status 답 꼴을 먹여도 새 사건 없음
     c.handshake();
     c.on_line(&claude_init(Some("default"), false));
     let s = feed(&mut c, [fix_line(CLAUDE_MCP, 2), fix_line(CLAUDE_MCP, 5), fix_line(CLAUDE_MCP, 0).replace("\"RID\"", "\"r99\""), fix_line(CLAUDE_SETTINGS, 0).replace("\"RID\"", "\"r98\"")]);
     assert!(!s.evs.iter().any(|e| new_kind(e) || matches!(e, Ev::CliDefault { .. })) && s.stdin.is_empty(), "{:?}", s.evs);
     no_secret(&s.evs);
-    // 사이드 채팅 Codex — 시작 알림 · 지움은 QUIET · 바뀜은 모르는 알림 · 검토 항목은 도구 줄 그대로
+    // `meters` 없는 Codex — 시작 알림 · 지움은 QUIET · 바뀜은 모르는 알림 · 검토 항목은 도구 줄 그대로
     let before = x.dropped();
     let s = feed(&mut x, [fix7(23), fix7(25), fix7(20)]);
     assert_eq!(s, Step::default());
@@ -4132,13 +4134,15 @@ fn side_chat_adapters_ignore_stage7() {
     let s = feed(&mut fresh, fix_lines(CODEX_HANDSHAKE));
     assert!(!s.evs.iter().any(new_kind));
     assert!(!s.stdin.iter().any(|l| l.contains("thread/goal") || l.contains("mcpServerStatus")));
-    // 소스 — 사이드 채팅 · 프로듀서 서버는 네 메서드 · 새 줄을 모른다
-    for (name, src) in [
-        ("server/side_chat.rs", include_str!("../server/side_chat.rs")),
-        ("server/producer/mod.rs", include_str!("../server/producer/mod.rs")),
-        ("side_chat/guard.rs", include_str!("guard.rs")),
+    // 소스 — 프로듀서 서버는 이 메서드 · 새 줄을 모르고, 사이드 채팅 서버는 속도 등급 · MCP 상태 읽기 · 설정 읽기만 안다(사람의 op — 판 48)
+    let tile_only = ["encode_review", "encode_goal", "encode_model_default", "get_settings", "review/start", "thread/goal", "mcpServerStatus", "serviceTierForTurn"];
+    let meters = ["encode_set_tier", "encode_mcp_status", "encode_cli_settings", "with_tier"];
+    for (name, src, side) in [
+        ("server/side_chat.rs", include_str!("../server/side_chat.rs"), true),
+        ("server/producer/mod.rs", include_str!("../server/producer/mod.rs"), false),
+        ("side_chat/guard.rs", include_str!("guard.rs"), false),
     ] {
-        for m in ["encode_review", "encode_goal", "encode_set_tier", "encode_mcp_status", "encode_cli_settings", "encode_model_default", "get_settings", "review/start", "thread/goal", "mcpServerStatus", "serviceTierForTurn", "with_tier"] {
+        for m in tile_only.iter().chain(if side { &[][..] } else { &meters[..] }) {
             assert!(!src.contains(m), "{name}: {m}");
         }
     }
@@ -4178,7 +4182,7 @@ fn codex_tile_cli_default_is_the_thread_value() {
     let after = a.on_line(lines(CODEX_CLI_DEFAULT).nth(2).unwrap());
     assert!(!after.evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
     assert!(!a.encode_set_model("gpt-6.1-terra").unwrap().evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
-    // 고른 모델로 뜬 타일 · 사이드 채팅은 내지 않는다
+    // 고른 모델로 뜬 타일 · `meters` 없는 어댑터(프로듀서)는 내지 않는다
     let (_, picked) = codex_default_feed("gpt-6.1-terra");
     assert!(!picked.iter().any(|e| matches!(e, Ev::CliDefault { .. })), "{picked:?}");
     let mut side = Codex::new(&xopts(Mode::Fresh, &[]));
@@ -4208,7 +4212,7 @@ fn claude_tile_cli_default_from_init_until_picked() {
     a.on_line(r#"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok"}"#);
     assert!(matches!(&a.on_line(&fx[1].replace("RID", &id)).evs[0], Ev::ModelChanged { model } if model == "claude-haiku-5-5"));
     assert!(!a.on_line(&fx[2]).evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
-    // 고른 모델로 뜬 타일 · 사이드 채팅은 내지 않는다
+    // 고른 모델로 뜬 타일 · `meters` 없는 어댑터(프로듀서)는 내지 않는다
     let mut p = Claude::tile(&ctile(Mode::Fresh, "opus", None));
     p.handshake();
     p.on_line(&claude_init(Some("default"), false));
@@ -4398,4 +4402,214 @@ fn codex_tile_default_back_by_name() {
     let mut bad = xtile(Mode::Fresh, None, &[]);
     bad.first_effort = Some("a b");
     assert_eq!(codex::tile_argv(&bad).err(), Some("bad-model"));
+}
+
+// ---------------------------------------------------------------------------
+// 사이드 채팅 — 맥락 사용량 · 압축 · MCP 상태 · CLI 기본 모델 · 속도 등급(판 48 · `with_meters`). 인자 · 악수 · 정책은 그대로이고
+// 채팅 타일만 메서드는 계속 `unsupported` 다.
+// ---------------------------------------------------------------------------
+
+fn claude_side(model: &str) -> Claude {
+    let mut o = copts(Mode::Fresh, S1);
+    o.model = model;
+    let mut a = Claude::new(&o).with_meters();
+    a.handshake();
+    a
+}
+
+#[test]
+fn side_chat_meters_claude_usage_default_and_mcp() {
+    let mut a = claude_side("");
+    assert_eq!(a.encode_mcp_status().err(), Some("not-ready"));
+    assert_eq!(a.encode_compact(None).err(), Some("not-ready"));
+    let s = a.on_line(&claude_init(Some("default"), true));
+    assert!(matches!(&s.evs[..], [Ev::Ready { .. }]), "모드 · 목록 · 되감기 캡은 채팅 타일만: {:?}", s.evs);
+    assert_eq!(a.encode_set_perm_mode("default"), Err("unsupported"));
+    assert_eq!(a.encode_rewind(S1, "conversation", true, None).err(), Some("unsupported"));
+    assert_eq!(a.encode_model_default("claude-haiku-5-5").err(), Some("unsupported"));
+    assert_eq!(a.encode_tile_skills(&["a".into()]), Err("unsupported"));
+    assert_eq!(a.encode_stop_task("t1").err(), Some("unsupported"));
+    // 사람 줄에 `uuid` 를 싣지 않는다(재생 짝은 채팅 타일만)
+    let line = a.encode_user("hi", &[], Some("c1")).unwrap();
+    assert!(j(&line.stdin[0]).get("uuid").is_none());
+    let servers = json!([{"name": "aynx-sessions", "status": "connected", "source": "dynamic"}]);
+    let s = a.on_line(&sys_init(json!({"mcp_servers": servers, "tools": ["Read"], "slash_commands": ["compact"]})));
+    assert_eq!(
+        s.evs,
+        vec![
+            Ev::TurnStarted { turn: None },
+            Ev::UserAccepted { client_id: Some("c1".into()), text: None, files: Vec::new() },
+            Ev::CliDefault { model: "claude-haiku-5-5".into(), effort: None },
+            Ev::McpStatus { servers: vec![row("aynx-sessions", "connected", None, Some(0), "app")], source: "init" },
+        ],
+        "목록 · 모드 사건 없음"
+    );
+    // 작업 · 모드 줄은 버린다(채팅 타일만)
+    assert!(a.on_line(&json!({"type": "system", "subtype": "task_started", "task_id": "t1", "session_id": S1}).to_string()).evs.is_empty());
+    assert!(a.on_line(&status_line("acceptEdits")).evs.is_empty());
+    assert_eq!(a.encode_compact(None), Err("turn-running"));
+    let it = json!({"input_tokens": 1200, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 300});
+    let mut top = json!({"input_tokens": 0});
+    top["iterations"] = json!([it]);
+    let s = a.on_line(&claude_result(top, json!({"claude-haiku-5-5": {"contextWindow": 200000}})));
+    assert_eq!(s.evs, vec![Ev::ContextUsage { used: 1500, window: Some(200000), source: "turn" }, ok_end()]);
+    // 사람이 연 MCP 상태 — 답 몸의 `config` · 오류 글은 어디에도 없다
+    let s = a.encode_mcp_status().unwrap();
+    assert!(s.evs.is_empty());
+    let req = j(&s.stdin[0]);
+    assert_eq!(req["request"], json!({"subtype": "mcp_status"}));
+    let s = a.on_line(&fix_line(CLAUDE_MCP, 0).replace("\"RID\"", &req["request_id"].to_string()));
+    assert_eq!(mcp_of(&s.evs).len(), 1);
+    assert_eq!(mcp_of(&s.evs)[0].0, "list");
+    no_secret(&s.evs);
+    // 사람이 부른 압축 — 말풍선 없이 · 재생 글은 버린다 · 압축 뒤 미터는 앞 값(`preCompact`)
+    let line = a.encode_compact(Some("keep the notes")).unwrap();
+    assert_eq!(j(&line.stdin[0])["message"]["content"], "/compact keep the notes");
+    let before = a.dropped();
+    let s = feed(&mut a, fix_lines(CLAUDE_COMPACT));
+    assert_eq!(
+        no_chrome(s.evs),
+        vec![
+            Ev::TurnStarted { turn: None },
+            Ev::Compaction { phase: CompactPhase::Started, trigger: Some("manual".into()), pre_tokens: None, post_tokens: None },
+            Ev::Compaction { phase: CompactPhase::Done, trigger: Some("manual".into()), pre_tokens: Some(36241), post_tokens: Some(8335) },
+            Ev::ContextUsage { used: 1500, window: Some(200000), source: "preCompact" },
+            ok_end(),
+        ]
+    );
+    assert_eq!(a.dropped(), before);
+    // 고른 모델로 뜬 사이드 채팅은 CLI 기본을 내지 않는다
+    let mut p = claude_side("opus");
+    p.on_line(&claude_init(None, false));
+    p.encode_user("hi", &[], None).unwrap();
+    assert!(!p.on_line(&sys_init(json!({}))).evs.iter().any(|e| matches!(e, Ev::CliDefault { .. })));
+}
+
+/// 사이드 채팅(Claude · `with_meters`)의 모델 메뉴 설정 읽기 — 채팅 타일과 같은 판정(`applied` 의 낱말 둘만 · 고른 모델이면 없음 · 고른 강도면 강도 없음).
+#[test]
+fn side_chat_meters_claude_settings_read() {
+    let mut cold = claude_side("");
+    assert_eq!(cold.encode_cli_settings().err(), Some("not-ready"));
+    let answer = |a: &mut Claude, n: usize| {
+        let s = a.encode_cli_settings().unwrap();
+        let req = j(&s.stdin[0]);
+        assert_eq!(req["request"], json!({"subtype": "get_settings"}));
+        let s = a.on_line(&fix_line(CLAUDE_SETTINGS, n).replace("\"RID\"", &req["request_id"].to_string()));
+        assert!(s.stdin.is_empty());
+        no_secret(&s.evs);
+        s.evs
+    };
+    let mut a = claude_side("");
+    a.on_line(&claude_init(Some("default"), true));
+    let before = a.dropped();
+    assert_eq!(answer(&mut a, 0), vec![Ev::CliDefault { model: "claude-fable-5-2".into(), effort: Some("high".into()) }]);
+    assert_eq!(answer(&mut a, 1), vec![], "옛 CLI 의 거절 — 알림 없이 모름");
+    assert_eq!(a.dropped(), before);
+    let mut o = copts(Mode::Fresh, S1);
+    o.model = "";
+    o.effort = Some("low");
+    let mut e = Claude::new(&o).with_meters();
+    e.handshake();
+    e.on_line(&claude_init(Some("default"), true));
+    assert_eq!(answer(&mut e, 0), vec![Ev::CliDefault { model: "claude-fable-5-2".into(), effort: None }], "고른 강도");
+    let mut p = claude_side("opus");
+    p.on_line(&claude_init(Some("default"), true));
+    assert_eq!(answer(&mut p, 0), vec![], "고른 모델");
+}
+
+/// 악수 재료(`CODEX_HANDSHAKE` · 스레드 T1)를 먹인 사이드 채팅 Codex — 악수 · 스레드 몸은 `meters` 없는 것과 같다.
+fn codex_side_ready() -> (Codex, Vec<Ev>) {
+    let mut a = Codex::new(&xopts(Mode::Fresh, &[])).with_meters();
+    assert_eq!(j(&a.handshake()[0])["params"]["capabilities"], json!({"experimentalApi": false}), "악수는 그대로");
+    let s = feed(&mut a, fix_lines(CODEX_HANDSHAKE));
+    assert_eq!(s.stdin.len(), 3, "initialized · model/list · thread/start — 협업 · 스킬 목록은 채팅 타일만");
+    let thread = j(&s.stdin[2]);
+    assert_eq!((&thread["params"]["approvalPolicy"], &thread["params"]["sandbox"]), (&json!("on-request"), &json!("read-only")));
+    (a, s.evs)
+}
+
+#[test]
+fn side_chat_meters_codex_usage_compact_and_mcp() {
+    let (mut a, evs) = codex_side_ready();
+    assert!(matches!(evs[0], Ev::Ready { .. }));
+    assert!(!evs.iter().any(|e| matches!(e, Ev::CliMode { .. } | Ev::CliCollab { .. } | Ev::RewindCaps { .. } | Ev::CliDefault { .. })), "{evs:?}");
+    for m in [a.encode_set_perm_mode("readOnly").err(), a.encode_rewind(T1, "conversation", true, None).err(), a.encode_review(&ReviewTarget::UncommittedChanges).err()] {
+        assert_eq!(m, Some("unsupported"));
+    }
+    assert_eq!(a.encode_goal(&GoalAction::Pause).err(), Some("unsupported"));
+    assert_eq!(a.encode_model_default("gpt-x").err(), Some("unsupported"));
+    let s = a.on_line(&token_usage(5000, 200, json!(272000)));
+    assert_eq!(s.evs, vec![Ev::ContextUsage { used: 4800, window: Some(272000), source: "tokenUsage" }]);
+    assert_eq!(a.encode_compact(Some("x")), Err("unsupported"), "Codex 압축은 지침을 받지 않는다");
+    let s = a.encode_compact(None).unwrap();
+    let req = j(&s.stdin[0]);
+    assert_eq!((&req["method"], &req["params"]), (&json!("thread/compact/start"), &json!({"threadId": T1})));
+    assert_eq!(a.encode_compact(None), Err("turn-running"));
+    assert_eq!(a.encode_user("hi", &[], None).err(), Some("turn-held"), "압축 턴에는 글을 넣지 않는다");
+    let id = req["id"].as_u64().unwrap();
+    let before = a.dropped();
+    let mut fx = fix_lines(CODEX_COMPACT);
+    fx[0] = fx[0].replacen("\"id\":6", &format!("\"id\":{id}"), 1);
+    let s = feed(&mut a, fx);
+    assert_eq!(
+        s.evs,
+        vec![
+            Ev::TurnStarted { turn: Some("01a00000-0000-7000-8000-0000000000c1".into()) },
+            Ev::Compaction { phase: CompactPhase::Started, trigger: Some("manual".into()), pre_tokens: None, post_tokens: None },
+            Ev::ContextUsage { used: 27489, window: Some(258400), source: "tokenUsage" },
+            Ev::Compaction { phase: CompactPhase::Done, trigger: Some("manual".into()), pre_tokens: Some(4800), post_tokens: Some(27489) },
+            Ev::TurnEnded { turn: Some("01a00000-0000-7000-8000-0000000000c1".into()), outcome: Outcome::Ok, message: None },
+        ],
+        "도구 줄이 서지 않는다"
+    );
+    assert_eq!(a.dropped(), before);
+    assert!(a.encode_user("hi", &[], None).is_ok(), "압축 턴이 끝나면 다시 받는다");
+    // CLI 의 옛 압축 알림은 세지 않는다
+    assert_eq!(a.on_line(&json!({"method": "thread/compacted", "params": {"threadId": T1}}).to_string()), Step::default());
+    assert_eq!(a.dropped(), before);
+    // MCP — 시작 알림 · 사람이 연 읽기(쪽 나눔 · 허용 목록 칸만)
+    assert_eq!(mcp_of(&a.on_line(&fix7(23)).evs), vec![("startup", vec![row("blender", "connecting", None, None, "config")])]);
+    let s = a.encode_mcp_status().unwrap();
+    assert_eq!(j(&s.stdin[0])["params"], json!({"threadId": T1, "detail": "toolsAndAuthOnly", "limit": 8}));
+    let s = a.on_line(&codex7(26, &s.stdin[0]));
+    let s = a.on_line(&codex7(27, &s.stdin[0]));
+    assert_eq!(mcp_of(&s.evs).len(), 1);
+    assert_eq!(mcp_of(&s.evs)[0].0, "list");
+    no_secret(&s.evs);
+}
+
+#[test]
+fn side_chat_meters_codex_default_and_tiers() {
+    let mut o = xopts(Mode::Fresh, &[]);
+    o.model = "";
+    o.effort = None;
+    let mut a = Codex::new(&o).with_meters().with_tier(Some("priority"));
+    a.handshake();
+    let hs: Vec<&str> = lines(CODEX_HANDSHAKE).collect();
+    let models = json!({"id": 2, "result": {"data": [
+        {"id": "gpt-x", "hidden": false, "supportedReasoningEfforts": [{"reasoningEffort": "low"}],
+         "serviceTiers": [{"id": "priority", "name": "Fast", "description": "2x speed, increased usage"}]},
+        {"id": "gpt-plain", "hidden": false, "supportedReasoningEfforts": [], "serviceTiers": []}]}});
+    let thread = json!({"id": 3, "result": {"thread": {"id": T1, "cliVersion": "0.172.0"}, "model": "gpt-x", "reasoningEffort": "low", "serviceTier": "default"}});
+    let s = feed(&mut a, [hs[0].to_string(), models.to_string(), thread.to_string()]);
+    let fast = Tier { id: "priority".into(), name: "Fast".into(), description: "2x speed, increased usage".into() };
+    assert!(matches!(s.evs[0], Ev::Ready { .. }));
+    assert_eq!(
+        s.evs[1..],
+        [
+            Ev::CliDefault { model: "gpt-x".into(), effort: Some("low".into()) },
+            Ev::ServiceTiers { by_model: [("gpt-x".to_string(), vec![fast])].into_iter().collect(), thread: Some("default".into()) },
+        ]
+    );
+    let turn = |a: &mut Codex| j(&a.encode_user("hi", &[], None).unwrap().stdin[0])["params"].clone();
+    let t = turn(&mut a);
+    assert_eq!(t["serviceTierForTurn"], "priority");
+    assert!(t.get("approvalPolicy").is_none() && t.get("collaborationMode").is_none(), "턴 몸의 정책 칸은 채팅 타일만");
+    a.on_line(&json!({"method": "turn/completed", "params": {"turn": {"id": "x", "status": "completed"}}}).to_string());
+    assert_eq!(a.encode_set_tier(None), Ok(()));
+    assert!(turn(&mut a).get("serviceTierForTurn").is_none(), "CLI 기본 = 칸 없음");
+    a.on_line(&json!({"method": "turn/completed", "params": {"turn": {"id": "y", "status": "completed"}}}).to_string());
+    for bad in ["turbo", "bad id", ""] {
+        assert_eq!(a.encode_set_tier(Some(bad)), Err("bad-tier"), "{bad}");
+    }
 }

@@ -198,13 +198,13 @@ pub(crate) enum Ev {
         commands: Vec<SlashCommand>,
         terminal: Vec<String>,
     },
-    /// 채팅 타일만 — 맥락 사용량(받기만). `window` = 모르면 None. `source` = "turn" | "command" | "preCompact"(압축 전 값 · 다음 턴까지) | "tokenUsage".
+    /// 채팅 타일 · 사이드 채팅 — 맥락 사용량(받기만). `window` = 모르면 None. `source` = "turn" | "command" | "preCompact"(압축 전 값 · 다음 턴까지) | "tokenUsage".
     ContextUsage {
         used: u64,
         window: Option<u64>,
         source: &'static str,
     },
-    /// 채팅 타일만 — 압축 표지(사람이 부른 것 · CLI 가 스스로 한 것 모두). Done 의 수는 모르면 None.
+    /// 채팅 타일 · 사이드 채팅 — 압축 표지(사람이 부른 것 · CLI 가 스스로 한 것 모두). Done 의 수는 모르면 None.
     Compaction {
         phase: CompactPhase,
         trigger: Option<String>,
@@ -228,16 +228,16 @@ pub(crate) enum Ev {
         skipped_links: Option<u64>,
         error: Option<String>,
     },
-    /// 채팅 타일만 — CLI 가 실은 MCP 서버의 상태(받기만 · 사람이 연 풍선의 읽기). `source` = "init" | "startup" | "list". 같은 내용이면 되풀이하지 않는다(`list` 는 늘 낸다).
+    /// 채팅 타일 · 사이드 채팅 — CLI 가 실은 MCP 서버의 상태(받기만 · 사람이 연 풍선의 읽기). `source` = "init" | "startup" | "list". 같은 내용이면 되풀이하지 않는다(`list` 는 늘 낸다).
     McpStatus { servers: Vec<McpRow>, source: &'static str },
     /// 채팅 타일만 — Codex 스레드 목표. None = 없음(지움).
     Goal { goal: Option<GoalView> },
     /// 채팅 타일만 — Codex 검토 표지. 결과 글은 뒤따르는 모델 글(`Text`)로 오고 표지에는 싣지 않는다(`text` 는 늘 None).
     /// 끝 표지(`Done` · `Stopped`)는 검토 턴이 끝날 때 `TurnEnded` 바로 앞에 낸다 — 결과 글 뒤에 서게.
     Review { phase: ReviewPhase, label: String, text: Option<String> },
-    /// 채팅 타일만 — Codex 모델마다 고를 수 있는 속도 등급 · 스레드의 지금 값.
+    /// 채팅 타일 · 사이드 채팅 — Codex 모델마다 고를 수 있는 속도 등급 · 스레드의 지금 값.
     ServiceTiers { by_model: BTreeMap<String, Vec<Tier>>, thread: Option<String> },
-    /// 채팅 타일만 — 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도(낱말만 · 모르면 None). 고른 모델이 있으면 내지 않는다 — 그때 CLI 가 알리는 것은 고른 값이다.
+    /// 채팅 타일 · 사이드 채팅 — 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도(낱말만 · 모르면 None). 고른 모델이 있으면 내지 않는다 — 그때 CLI 가 알리는 것은 고른 값이다.
     CliDefault { model: String, effort: Option<String> },
     /// 채팅 타일만 — 본 대화가 띄운 하위 에이전트 · 셸 작업 하나의 지금 상태(시작 · 진행 · 끝). 턴 밖에서도 온다.
     Task { task: TaskView },

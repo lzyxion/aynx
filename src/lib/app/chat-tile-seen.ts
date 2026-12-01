@@ -13,32 +13,47 @@ import {
 } from "$lib/chat-tile/spec";
 
 /**
- * 새 채팅 타일이 띄우기 전에 보일 CLI 기본 — CLI 마다 마지막으로 확인한 값 하나. 기기별 표시 편의라 `localStorage` 에만 산다.
- * 쓰는 것은 메인 PC 창뿐이다(`app/chat-tile-live` 가 원격 창에서는 부르지 않는다).
+ * 새 채팅 타일 · 모델을 고르지 않은 사이드 채팅이 띄우기 전에 보일 CLI 기본 — CLI 마다 마지막으로 확인한 값 하나. 기기별 표시 편의라 `localStorage` 에만 산다.
+ * 쓰는 것은 메인 PC 창뿐이다(`app/chat-tile-live` · `app/side-chat-live` 가 원격 창에서는 부르지 않는다).
+ * **기억은 면마다 따로다** — 사이드 채팅의 Claude 는 사용자 설정을 읽지 않고 떠서(`--setting-sources ""`) 기본 모델 · 강도가 채팅 타일과 다를 수 있다.
  */
 const KEY = "aynx.chatTile.cliSeen";
-function read(): CliSeenMap {
+const SIDE_KEY = "aynx.sideChat.cliSeen";
+function read(key: string): CliSeenMap {
   try {
-    return parseCliSeen(localStorage.getItem(KEY));
+    return parseCliSeen(localStorage.getItem(key));
   } catch {
     return {};
   }
 }
 
-export function rememberCliSeen(cli: ChatTileSpec["cli"], v: ChatTileCliDefault): void {
-  const all = read();
+function remember(key: string, cli: ChatTileSpec["cli"], v: ChatTileCliDefault): void {
+  const all = read(key);
   const next = mergeSeen(all[cli] ?? null, v);
   if (sameSeen(all[cli] ?? null, next)) return;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...all, [cli]: next }));
+    localStorage.setItem(key, JSON.stringify({ ...all, [cli]: next }));
   } catch {
-    /* 막힌 저장소 — 새 타일이 Default 로 보일 뿐이다 */
+    /* 막힌 저장소 — Default 로 보일 뿐이다 */
   }
+}
+
+export function rememberCliSeen(cli: ChatTileSpec["cli"], v: ChatTileCliDefault): void {
+  remember(KEY, cli, v);
+}
+
+export function rememberSideCliSeen(cli: ChatTileSpec["cli"], v: ChatTileCliDefault): void {
+  remember(SIDE_KEY, cli, v);
+}
+
+/** 사이드 채팅의 칩 · Default 줄이 읽는다(모르면 null) */
+export function sideCliSeenOf(cli: ChatTileSpec["cli"]): ChatTileCliDefault | null {
+  return read(SIDE_KEY)[cli] ?? null;
 }
 
 /** `conv` 없는 새 명세에 펼친다 — 모르면 칸 없음 */
 export function cliSeenSeed(cli: ChatTileSpec["cli"]): Pick<ChatTileSpec, "seen"> {
-  const v = read()[cli];
+  const v = read(KEY)[cli];
   return v ? { seen: seenSpecOf(v) } : {};
 }
 

@@ -6,13 +6,15 @@
 // F2 Codex 계획 덩어리 · 안내 줄(Plan 일 때 마지막 하나) · F3 새 파일 diff · F4 늘 허용 흔적 · F6 긴 규칙 단추 · F7 질문 안내 · 낮은 타일.
 // CK(카드 키 A안): 권한 Ctrl+1/2/3(늘 허용 단추가 있을 때만 3) · 되풀이 · 맨 숫자는 글자 · 숫자패드 · 대기 카드 둘이면 아래만 · 메뉴 · 타일 밖 포커스는 안 받음 ·
 // 질문 Ctrl+숫자 고름 · Ctrl+Enter [다음] · [답하기] · 계획 Ctrl+1/2 · 번호는 받는 카드에만 · 밝은 테마 · 작은 타일.
+// CB(번호 배지 B2): 평소 안 보임 · Ctrl 0.15초 뒤 보임 · 밀림 0 · 잘림 없음 · 떼면/blur/포커스 나감이면 사라짐 · 빠른 Ctrl+C 는 한 번도 안 보임 ·
+// 안 보일 때 Ctrl+2 그대로 · 타일 밖 포커스면 안 뜸 · 권한 · 질문 · 계획 × 어두운 · 밝은 테마 그림(cb-*.png).
 // LS(마지막 고르기 — 스텁 `chat_tile_last` 는 기본 빈 표): 새 Claude 타일 = 기억한 모델 · 강도 · auto · 새 Codex 타일 = Full Access · 협업 모드는 싣지 않음.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-cards-harness.mjs <outdir> --size 1280x860
 import {
   errors, send, ev, evj, sleep, shot, waitFor, key, clickAt, check, W, bootPage, callsOf, callCount, emit, chatSpec, L, clearField, permCard,
   actionsSeen, quietShot, CODEX_PERMS, COLLAB, COLLAB_CMD, openChatTile, modeChip, openModeMenu, keysOf, cardButtons, cardUp, resolve,
-  SESSION_LABEL, menuIn, ctrlKey, hintsOf, PATCH, PATCH_CMD, setRecord, nowMs, tool, rec, setSubGen, done
+  SESSION_LABEL, menuIn, ctrlKey, hintsOf, ctrlDown, ctrlUp, badgesOf, cardShot, PATCH, PATCH_CMD, setRecord, nowMs, tool, rec, setSubGen, done
 } from "./chat-tile-kit.mjs";
 let spec, c0, pc;
 
@@ -244,9 +246,104 @@ const focusField = () => ev(`(document.querySelector('${L} [data-flip-input]').f
 const CK_EDIT = (rid, extra = {}) => ({ t: "permission", requestId: rid, kind: "tool", title: "Edit", detail: "", toolName: "Edit", input: EDIT_IN, ...extra });
 
 await emit({ t: "turnStarted", turn: "ck" }, CE);
+
+// CB 번호 배지(B2) — 이 면에 포커스가 있고 Ctrl 을 0.15초 넘게 누르는 동안만 · 단추 안은 밀리지 않는다
+const themeNow = await ev(`document.documentElement.dataset.theme ?? ''`);
+const setTheme = (v) => ev(`(${JSON.stringify(v)} ? (document.documentElement.dataset.theme = ${JSON.stringify(v)}) : delete document.documentElement.dataset.theme, 1)`);
+/** Ctrl 을 누른 모습 — 지금 테마(어두운) · 밝은 테마에서 배지가 다 보이고 잘리지 않는지 + 그림. 포커스는 면 안이어야 한다 */
+const badgeShots = async (id, name) => {
+  for (const [theme, label] of [[themeNow, "dark"], ["light", "light"]]) {
+    await setTheme(theme);
+    await sleep(200);
+    await ctrlDown();
+    await sleep(350);
+    const b = await badgesOf(id);
+    check(`CB ${name} ${label} — Ctrl 을 누르면 배지가 다 보이고 잘리지 않는다`, [b.shown, b.op.every((o) => o === "1"), b.clipped], [true, true, []]);
+    await cardShot(id, `cb-${name}-${label}.png`);
+    await ctrlUp();
+    await sleep(200);
+  }
+  await setTheme(themeNow);
+};
+const watchShown = () =>
+  ev(`(() => { const f = document.querySelector('${L} [data-chat-tile-face]'); window.__cbSeen = false; window.__cbObs?.disconnect();
+    window.__cbObs = new MutationObserver(() => { if (f.hasAttribute('data-card-keys-shown')) window.__cbSeen = true; }); window.__cbObs.observe(f, { attributes: true, attributeFilter: ['data-card-keys-shown'] }); return 1; })()`);
+await emit(CK_EDIT("cb1", { sessionAllow: { kind: "mode", detail: "acceptEdits" } }), CE);
+await cardUp("cb1");
+await focusField();
+const cb0 = await badgesOf("cb1");
+check("CB 평소 — 배지 셋이 있지만 안 보인다(opacity 0) · 얼굴에 표시 없음", [cb0.shown, cb0.op], [false, ["0", "0", "0"]]);
+await ctrlDown();
+await sleep(60);
+const cbEarly = await badgesOf("cb1");
+await sleep(290);
+const cbOn = await badgesOf("cb1");
+check("CB Ctrl 0.06초 = 아직 안 뜸 · 0.35초 = 뜸(opacity 1) · 잘림 없음", [cbEarly.shown, cbOn.shown, cbOn.op, cbOn.clipped], [false, true, ["1", "1", "1"], []]);
+check("CB 뜰 때 단추 상자 · 단추 글자 자리가 평소와 같다(밀림 0)", cbOn.layout, cb0.layout);
+await ctrlUp();
+const cbOff = await badgesOf("cb1");
+await sleep(200);
+const cbGone = await badgesOf("cb1");
+check("CB 떼면 바로 사라진다 · 자리 그대로", [cbOff.shown, cbGone.op, cbGone.layout], [false, ["0", "0", "0"], cb0.layout]);
+await ctrlDown();
+await sleep(350);
+const beforeBlur = (await badgesOf("cb1")).shown;
+await ev(`(window.dispatchEvent(new Event('blur')), 1)`);
+await sleep(50);
+const afterBlur = (await badgesOf("cb1")).shown;
+await ctrlDown({ autoRepeat: true });
+await sleep(350);
+check("CB Ctrl 을 누른 채 창 blur → 사라짐 · 돌아와 Ctrl 되풀이가 와도 다시 뜨지 않음", [beforeBlur, afterBlur, (await badgesOf("cb1")).shown], [true, false, false]);
+await ctrlUp();
+await ctrlDown();
+await sleep(350);
+await ev(`(Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }), document.dispatchEvent(new Event('visibilitychange')), delete document.hidden, 1)`);
+await sleep(50);
+check("CB 문서가 숨으면 사라짐", (await badgesOf("cb1")).shown, false);
+await ctrlUp();
+await ctrlDown();
+await sleep(350);
+await ev(`(() => { const i = document.createElement('input'); i.id = 'cb-out'; document.body.append(i); i.focus(); return 1; })()`);
+await sleep(50);
+const afterOut = (await badgesOf("cb1")).shown;
+await ctrlUp();
+await ctrlDown();
+await sleep(350);
+const outside = (await badgesOf("cb1")).shown;
+await ctrlUp();
+await ev(`(document.getElementById('cb-out')?.remove(), 1)`);
+check("CB 포커스가 타일 밖으로 나가면 사라짐 · 타일 밖 칸에서 누른 Ctrl 은 뜨지 않음", [afterOut, outside], [false, false]);
+await focusField();
+await badgeShots("cb1", "perm");
+await watchShown();
+const KEY_C = { code: "KeyC", key: "c", modifiers: 2, windowsVirtualKeyCode: 67, nativeVirtualKeyCode: 67 };
+await ctrlDown();
+await sleep(30);
+await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...KEY_C });
+await send("Input.dispatchKeyEvent", { type: "keyUp", ...KEY_C });
+await ctrlUp();
+await sleep(100);
+await ctrlDown();
+await sleep(30);
+await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...KEY_C });
+await sleep(500);
+await send("Input.dispatchKeyEvent", { type: "keyUp", ...KEY_C });
+await sleep(100);
+await ctrlUp();
+check("CB 빠른 Ctrl+C · 길게 누른 Ctrl+C — 배지가 한 번도 뜨지 않음", await ev(`window.__cbSeen`), false);
+c0 = await callCount();
+await ctrlDown();
+await sleep(30);
+await ctrlKey("Digit2");
+await ctrlUp();
+check("CB 번호가 안 보이는 채(0.15초 전) Ctrl+2 = decide{deny} 그대로 · 배지 한 번도 안 뜸", [await decided(c0), await ev(`window.__cbSeen`)], [[["cb1", "deny", null, null]], false]);
+await ev(`(window.__cbObs?.disconnect(), 1)`);
+await resolve("cb1", "deny", CE);
+await sleep(300);
+
 await emit(CK_EDIT("ck1"), CE);
 await cardUp("ck1");
-check("CK 권한 카드 — 번호 1 · 2(글자 왼쪽 · aria-keyshortcuts) · 단추 글은 그대로", [await hintsOf("ck1"), (await cardButtons("ck1")).buttons], [["1", "2"], ["허용", "거절"]]);
+check("CK 권한 카드 — 번호 1 · 2(배지 · aria-keyshortcuts) · 단추 글은 그대로", [await hintsOf("ck1"), (await cardButtons("ck1")).buttons], [["1", "2"], ["허용", "거절"]]);
 await focusField();
 await send("Input.insertText", { text: "쓰던 글" });
 await shot("ck-perm-card.png");
@@ -319,15 +416,21 @@ await emit({ t: "permission", requestId: "ckq", kind: "tool", title: "AskUserQue
 await cardUp("ckq");
 const ckq = () => evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-q-card="ckq"]'); if (!c) return 'null';
   return JSON.stringify({ count: c.querySelector('[data-chat-tile-q-count]')?.textContent.trim() ?? null, on: [...c.querySelectorAll('[data-chat-tile-q-option][aria-checked="true"]')].map((o) => o.dataset.chatTileQOption).join(',') }); })()`);
-check("CK 질문 카드 — 선택지 번호(줄 끝) · [다음] ↵ ([답하지 않기] · [이전] · [답하기] 없음)", await hintsOf("ckq"), ["end:1", "end:2", "↵"]);
-check("CK 질문 — 번호는 줄 오른쪽 끝", await ev(`(() => { const o = document.querySelector('${L} [data-chat-tile-q-card="ckq"] [data-chat-tile-q-option="Red"]'); const r = o.getBoundingClientRect(); const a = getComputedStyle(o, '::after'); return o.querySelector('.q-label').getBoundingClientRect().right < r.right - parseFloat(a.width) - 4; })()`), true);
+check("CK 질문 카드 — 선택지 번호 · [다음] ↵ ([답하지 않기] · [이전] · [답하기] 없음)", await hintsOf("ckq"), ["1", "2", "↵"]);
 await focusField();
+await badgeShots("ckq", "question");
+// 뜬 뒤의 숫자 키 — 키는 그대로 먹고 배지는 뜬 채
+await ctrlDown();
+await sleep(350);
+await ctrlKey("Digit2");
+check("CB 뜬 뒤 Ctrl+2 = Green 고름 · 배지 그대로 뜬 채", [(await ckq()).on, (await badgesOf("ckq")).shown], ["Green", true]);
+await ctrlUp();
 c0 = await callCount();
 await ctrlKey("Digit1");
 check("CK 질문 Ctrl+1 = Red 고름(결정 없음)", [await ckq(), await decided(c0)], [{ count: "1 / 2", on: "Red" }, []]);
 await shot("ck-question.png");
 await ctrlKey("Enter");
-check("CK 질문 Ctrl+Enter = [다음] · 번호는 둘째 질문 셋 + [답하기] ↵", [await ckq(), await hintsOf("ckq")], [{ count: "2 / 2", on: "" }, ["end:1", "end:2", "end:3", "↵"]]);
+check("CK 질문 Ctrl+Enter = [다음] · 번호는 둘째 질문 셋 + [답하기] ↵", [await ckq(), await hintsOf("ckq")], [{ count: "2 / 2", on: "" }, ["1", "2", "3", "↵"]]);
 await ctrlKey("Enter");
 await ctrlKey("Digit5");
 check("CK 덜 찬 Ctrl+Enter · 선택지보다 큰 Ctrl+5 — 아무 일 없음", [await ckq(), await decided(c0)], [{ count: "2 / 2", on: "" }, []]);
@@ -347,6 +450,7 @@ await cardUp("ckp1");
 check("CK 계획 카드 — 번호 [계속 계획] 2 · [계획 승인] 1", await hintsOf("ckp1"), ["2", "1"]);
 await shot("ck-plan-card.png");
 await focusField();
+await badgeShots("ckp1", "plan");
 c0 = await callCount();
 await ctrlKey("Digit1");
 check("CK 계획 Ctrl+1 = decide{allow} · 글 없음", await decided(c0), [["ckp1", "allow", null, null]]);
@@ -388,11 +492,16 @@ await emit({ t: "permission", requestId: "cksq", kind: "tool", title: "AskUserQu
   input: { questions: [{ question: "Which one of these many options?", header: "Pick", multiSelect: false, options: Array.from({ length: 11 }, (_, i) => ({ label: `option ${i + 1}`, description: "a description line for this option" })) }] } }, CE);
 await cardUp("cksq");
 await sleep(400);
-const tightQ = await evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-q-card="cksq"]'); const o = c.querySelector('[data-chat-tile-q-option="option 1"]'); const O = o.getBoundingClientRect(); const a = getComputedStyle(o, '::after');
+const tightQ = await evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-q-card="cksq"]'); const o = c.querySelector('[data-chat-tile-q-option="option 1"]'); const O = o.getBoundingClientRect(); const a = getComputedStyle(o, '::before');
   return JSON.stringify({ tight: c.hasAttribute('data-tight'), oneLine: O.height < 30, fits: o.scrollWidth <= o.clientWidth + 1, hint: parseFloat(a.width) >= 15.5 }); })()`);
-check("CK 낮은 질문 카드(data-tight) — 선택지 한 줄 · 번호가 줄 안 · 10번째부터 번호 없음", [tightQ, (await hintsOf("cksq")).length], [{ tight: true, oneLine: true, fits: true, hint: true }, 10]);
+check("CK 낮은 질문 카드(data-tight) — 선택지 한 줄 · 번호 배지 · 10번째부터 번호 없음", [tightQ, (await hintsOf("cksq")).length], [{ tight: true, oneLine: true, fits: true, hint: true }, 10]);
 await shot("ck-small-question.png");
 await focusField();
+await ctrlDown();
+await sleep(350);
+check("CB 낮은 질문 카드 — 배지가 몸(overflow)에 잘리지 않는다", (await badgesOf("cksq")).clipped, []);
+await cardShot("cksq", "cb-small-question-dark.png");
+await ctrlUp();
 c0 = await callCount();
 await ctrlKey("Digit9");
 await ctrlKey("Enter");
@@ -449,7 +558,8 @@ await sleep(200);
 check("㊵ E4 Esc → 풍선 닫힘 · 칩에 포커스", [await ev(`!document.querySelector('[data-chat-tile-codex-menu]')`), await ev(`document.activeElement?.hasAttribute('data-chat-tile-codex-chip') ?? false`)], [true, true]);
 await emit({ t: "cliCollab", mode: "default", choices: COLLAB, chosen: "default" }, CX);
 await sleep(300);
-check("㊵ E4 Default + Full Access → 칩 Full Access(따뜻한 면)", await codexChip(), cxChipOf("default", "fullAccess", "Full Access", true, false));
+check("㊵ E4 Default + Full Access → 칩 Full Access(채운 강조 면)", await codexChip(), cxChipOf("default", "fullAccess", "Full Access", true, false));
+await shot("e4-codex-full.png");
 // 키보드 — 칩에서 ↑ 로 열고 방향키는 포커스만(고르기 없음) · 바깥 누름으로 닫힘
 await ev(`(document.querySelector('${L} [data-chat-tile-codex-chip]').focus(), 1)`);
 c0 = await callCount();

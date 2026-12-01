@@ -41,6 +41,10 @@ here. The combinations below are defaults — ones you changed in Settings › S
 
 - The launcher dock's sections — Alerts · Hosts (`Ctrl+Shift+H`) · Projects (`Ctrl+Shift+J`) · DB (`Ctrl+Shift+K`). With focus on the section bar at the top,
   `←` · `→` (and `Home` · `End`) move between sections.
+- In the side chat dock, `Esc` first closes an open menu or the chat list. Then, while the shown chat is answering, it stops the turn (the same as ■) and the dock
+  stays open; otherwise it closes the dock (a pinned dock stays open).
+- The side chat's newest waiting permission card takes `Ctrl+1` · `2` · `3` in button order (Allow once · Deny · Allow in this chat — the same as a chat tile's card) while focus is in the dock
+  (hold `Ctrl` to see the numbers on its buttons).
 
 ## Tiles
 
@@ -50,7 +54,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 - Tiles with no session (hosts · files · settings · documents) also close with `Ctrl+D`.
 - An empty tab (start screen) cannot be split — open something first.
 - Splitting in a chosen direction, port forwarding and detaching to a new window are in the tile menu (the menu button in the header · right-clicking the header).
-- In a chat tile, the newest waiting card takes `Ctrl+1`…`9` and `Ctrl+Enter` while the tile has focus (the numbers show on its buttons) — `1` is always allow · approve and `2` deny · keep planning. These keys are fixed, and `Esc` still stops the turn rather than answering.
+- In a chat tile, the newest waiting card takes `Ctrl+1`…`9` and `Ctrl+Enter` while the tile has focus (hold `Ctrl` to see the numbers on its buttons) — `1` is always allow · approve and `2` deny · keep planning. These keys are fixed, and `Esc` still stops the turn rather than answering.
 - In a chat tile, `Enter` also sends while a turn runs or a card waits: the message shows faded at the end of the chat until the agent reads it in the same turn. It is not an answer to the card, and `/` commands still wait for the turn to end.
 
 ## Terminal

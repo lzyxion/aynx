@@ -168,6 +168,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   const snap = () => ({
     link: null, chat: 'chat-a', cli: 'claude', model: '', effort: null, epoch: 1, leaseEpoch: 1, seq: 2, status: 'running',
     conversationId: null, cwd: null, mcpServers: [],
+    // 판 48 칸 — 원격 창도 같은 맥락 고리 · MCP 상태 풍선
+    context: { used: 36149, window: 200000, source: 'turn' }, mcpStatus: { source: 'init', stale: false, servers: [{ name: 'aynx-sessions', state: 'connected', auth: null, tools: 14, scope: 'app', aynx: true, picked: false }] },
     liveTurn: [{ t: 'turnStarted', turn: 't1' }, { t: 'userAccepted', clientId: null, text: '디스크 남은 공간 알려 줘' }],
     pending: window.__decide === 'done' ? [] : [${JSON.stringify(PERM)}],
   });
@@ -183,7 +185,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
       if (cmd === 'side_chat_attach') return Promise.resolve(snap());
       // ⑧ CLI 바꾸기 — 다시 열기(띄우지 않음)는 그 뜻 그대로의 멈춘 스냅숏 · 모델 · 강도 바꾸기는 받기만
       if (cmd === 'side_chat_open') return Promise.resolve({ ...snap(), cli: args.cli, model: args.model, effort: args.effort, status: 'stopped', seq: 0, liveTurn: [], pending: [] });
-      if (cmd === 'side_chat_close' || cmd === 'side_chat_set_model' || cmd === 'side_chat_set_effort') return Promise.resolve(true);
+      if (cmd === 'side_chat_close' || cmd === 'side_chat_set_model' || cmd === 'side_chat_set_effort' || cmd === 'side_chat_mcp_status') return Promise.resolve(true);
       if (cmd === 'side_chat_decide') {
         // 다른 창이 먼저 답했다 — 서버는 둘째를 '[unknown-request]' 로 돌려준다(그 뒤 attach 에는 카드가 없다)
         window.__decide = 'done';
@@ -204,7 +206,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
 // ── ① 원격 데스크톱 폭 ──────────────────────────────────────────────────────────
 await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
 await send("Page.reload", { ignoreCache: true });
-check("① 원격 데스크톱 — 채팅 독이 마운트", await waitFor(`!!document.querySelector('[data-chat-dock]')`), true);
+// 찬 vite 의 첫 로드는 8초를 넘기곤 한다
+check("① 원격 데스크톱 — 채팅 독이 마운트", await waitFor(`!!document.querySelector('[data-chat-dock]')`, 30000), true);
 await waitFor(`window.__calls.some(([c]) => c === 'side_chats_load')`);
 await sleep(1200);
 errors.length = 0;
@@ -248,6 +251,17 @@ await ev(`window.__sideEmit({ windows: ['main', 'remote-h-1'], chat: 'chat-a', e
 await sleep(700);
 check("④ 다른 창의 사람 글이 곧바로 선다", await ev(`document.querySelector('[data-chat-dock-body]').innerText.includes('다른 창에서 보낸 말')`), true);
 
+// ── ④' 맥락 고리 · MCP 상태 풍선(2026-12-01 — 채팅 타일과 같은 부품 · 원격 창도 같다) ─────────────
+check("④' 원격 독 — + 옆 맥락 고리(숫자 접힘)", await ev(`(() => { const c = document.querySelector('[data-chat-dock] [data-chat-tile-context]'); return !!c && getComputedStyle(c.querySelector('.ctm-word')).display === 'none'; })()`), true);
+const cMcp = await ev(`window.__calls.length`);
+await ev(`document.querySelector('[data-chat-dock] [data-chat-plus]').click()`);
+await waitFor(`!!document.querySelector('[data-toolbar-menu] [data-menu-key="mcp"]')`, 3000);
+await ev(`document.querySelector('[data-toolbar-menu] [data-menu-key="mcp"]').click()`);
+await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 3000);
+check("④' [+] MCP → 상태 풍선 · side_chat_mcp_status(턴 중에도)", [await ev(`!!document.querySelector('[data-chat-tile-mcp-row="aynx-sessions"]')`), await ev(`window.__calls.slice(${cMcp}).filter(([c]) => c === 'side_chat_mcp_status').length`)], [true, 1]);
+await ev(`document.querySelector('[data-chat-tile-mcp-popover]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+await sleep(300);
+
 // ── ⑦ 데스크톱 독의 목록 줄 단추 — 호버에만 보인다 ─────────────────────────────────
 await ev(`document.querySelector('[data-chat-dock-list]').click()`);
 await waitFor(`!!document.querySelector('[data-chat-dock] [data-chat-row-wrap="chat-a"]')`);
@@ -281,38 +295,38 @@ await sleep(300);
 // ── ⑧ 마지막 선택은 CLI 마다(2026-11-01) — Claude opus · high → Codex(low) → Claude 로 돌아오면 opus · high · 새 채팅도 ──────────
 /** 모델 키워드의 말풍선 첫 줄 — `CLI · 모델 · Effort · 강도` */
 const chipText = () => ev(`document.querySelector('[data-chat-dock] [data-chat-model-chip]')?.getAttribute('title')?.split('\\n')[0] ?? null`);
-/** 모델 메뉴의 단추 하나를 누른다(`[data-chat-model="opus"]` · `[data-chat-cli="codex"]` · `[data-chat-effort="high"]` — 필요하면 "답하는 중" 확인 상자에 [지금 바꾸기]) 뒤 닫는다 */
+/** 모델 메뉴의 단추 하나를 누른다(`[data-flip-model="opus"]` · `[data-flip-cli="codex"]` · `[data-chat-effort="high"]` — 필요하면 "답하는 중" 확인 상자에 [지금 바꾸기]) 뒤 닫는다 */
 const pickMenu = async (sel) => {
-  if (!(await ev(`!!document.querySelector('[data-chat-model-menu]')`))) await ev(`document.querySelector('[data-chat-dock] [data-chat-model-chip]').click()`);
-  await waitFor(`!!document.querySelector('[data-chat-model-menu] ${sel}')`, 3000);
-  await ev(`document.querySelector('[data-chat-model-menu] ${sel}').click()`);
+  if (!(await ev(`!!document.querySelector('[data-flip-model-menu]')`))) await ev(`document.querySelector('[data-chat-dock] [data-chat-model-chip]').click()`);
+  await waitFor(`!!document.querySelector('[data-flip-model-menu] ${sel}')`, 3000);
+  await ev(`document.querySelector('[data-flip-model-menu] ${sel}').click()`);
   await sleep(400);
   if (await ev(`!!document.querySelector('[data-confirm-dialog]')`)) {
     await ev(`document.querySelector('[data-confirm-dialog] .actions .btn:not(.btn-secondary)').click()`);
     await sleep(500);
   }
   await sleep(300);
-  if (await ev(`!!document.querySelector('[data-chat-model-menu]')`)) await ev(`document.querySelector('[data-chat-dock] [data-chat-model-chip]').click()`);
+  if (await ev(`!!document.querySelector('[data-flip-model-menu]')`)) await ev(`document.querySelector('[data-chat-dock] [data-chat-model-chip]').click()`);
   await sleep(200);
 };
 const lastOpen = () => ev(`JSON.stringify((window.__calls.filter(([c]) => c === 'side_chat_open').at(-1) ?? [null, null])[1])`);
 const savedLast = () => ev(`JSON.stringify(JSON.parse((window.__calls.filter(([c]) => c === 'side_chats_save').at(-1) ?? [null, { json: '{}' }])[1].json).last ?? null)`);
-await pickMenu('[data-chat-model="opus"]');
+await pickMenu('[data-flip-model="opus"]');
 await pickMenu('[data-chat-effort="high"]');
 check("⑧ Claude 에서 opus · high", await chipText(), "Claude Code · Opus · Effort · High");
-await pickMenu('[data-chat-cli="codex"]');
+await pickMenu('[data-flip-cli="codex"]');
 const toCodex = JSON.parse(await lastOpen());
 check("⑧ Codex 로 — 기억 없음 = 기본 모델 · 기본 강도로 다시 연다", [toCodex?.cli, toCodex?.model, toCodex?.effort], ["codex", "", null]);
 await pickMenu('[data-chat-effort="low"]');
-await pickMenu('[data-chat-cli="claude"]');
+await pickMenu('[data-flip-cli="claude"]');
 const toClaude = JSON.parse(await lastOpen());
 check("⑧ Claude 로 돌아오면 opus · high 로 다시 연다(강도도 실림) · 키워드도 그대로",
   [toClaude?.cli, toClaude?.model, toClaude?.effort, await chipText()],
   ["claude", "opus", "high", "Claude Code · Opus · Effort · High"]);
-await pickMenu('[data-chat-cli="codex"]');
+await pickMenu('[data-flip-cli="codex"]');
 const backCodex = JSON.parse(await lastOpen());
 check("⑧ 다시 Codex — low 가 남았다", [backCodex?.model, backCodex?.effort], ["", "low"]);
-await pickMenu('[data-chat-cli="claude"]');
+await pickMenu('[data-flip-cli="claude"]');
 await sleep(600);
 check("⑧ 저장의 last = {cli, byCli} 새 모양",
   JSON.parse(await savedLast()),
@@ -325,9 +339,9 @@ check("⑧ 새 채팅도 Claude · opus · high", await chipText(), "Claude Code
 /** 모델 메뉴를 열어 모델 줄([값, 글자, ✓])을 읽고(캡처가 있으면 찍고) 닫는다 */
 const modelRows = async (rows, png) => {
   await ev(`document.querySelector('[data-chat-dock] [data-chat-model-chip]').click()`);
-  await waitFor(`document.querySelectorAll('[data-chat-model-menu] [data-chat-model]').length === ${rows}`, 3000);
-  const got = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-chat-model-menu] [data-chat-model]')].map((b) =>
-    [b.dataset.chatModel, b.querySelector('.row-label')?.textContent.trim() ?? null, b.getAttribute('aria-checked') === 'true']))`));
+  await waitFor(`document.querySelectorAll('[data-flip-model-menu] [data-flip-model]').length === ${rows}`, 3000);
+  const got = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-flip-model-menu] [data-flip-model]')].map((b) =>
+    [b.dataset.flipModel, b.querySelector('.row-label')?.textContent.trim() ?? null, b.getAttribute('aria-checked') === 'true']))`));
   if (png) await shot(png);
   await ev(`document.querySelector('[data-chat-dock] [data-chat-model-chip]').click()`);
   await sleep(300);
@@ -337,16 +351,16 @@ const cliDefault = ["", "Default", false];
 check("⑨ Claude — 고정 순서 fable > opus > sonnet > haiku · 고른 opus 는 제자리에 ✓ · 글자는 첫 글자 대문자", await modelRows(5, "chip-models-claude.png"), [
   cliDefault, ["fable", "Fable", false], ["opus", "Opus", true], ["sonnet", "Sonnet", false], ["haiku", "Haiku", false],
 ]);
-await pickMenu('[data-chat-cli="codex"]');
+await pickMenu('[data-flip-cli="codex"]');
 check("⑨ Codex — CLI 기본 ✓ · 버전 먼저(6.1 > 6 > 5.6) · 같은 버전 안 astra > sol > luna · 모르는 gpt-reserve 는 뒤 · GPT 머리글자", await modelRows(7, "chip-models-codex.png"), [
   ["", "Default", true], ["gpt-6.1-astra", "GPT-6.1-Astra", false], ["gpt-6.1-sol", "GPT-6.1-Sol", false], ["gpt-6.1-luna", "GPT-6.1-Luna", false],
   ["gpt-6-sol", "GPT-6-Sol", false], ["gpt-5.6-sol", "GPT-5.6-Sol", false], ["gpt-reserve", "GPT-Reserve", false],
 ]);
-await pickMenu('[data-chat-model="gpt-reserve"]');
+await pickMenu('[data-flip-model="gpt-reserve"]');
 check("⑨ 모르는 이름을 골라도 제자리(맨 뒤)에 ✓ · Default 는 풀림(값은 소문자 그대로 넘긴다)",
   [(await modelRows(7)).filter((r, i) => i === 0 || i === 6), JSON.parse(await ev(`JSON.stringify((window.__calls.filter(([c]) => c === 'side_chat_set_model' || c === 'side_chat_open').at(-1) ?? [null, {}])[1].model ?? null)`))],
   [[["", "Default", false], ["gpt-reserve", "GPT-Reserve", true]], "gpt-reserve"]);
-await pickMenu('[data-chat-cli="claude"]');
+await pickMenu('[data-flip-cli="claude"]');
 
 await ev(`(async () => (await ${chatDockMod}).closeChatDock(false))()`);
 await sleep(300);

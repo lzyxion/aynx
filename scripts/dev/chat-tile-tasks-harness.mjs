@@ -77,7 +77,7 @@ await sleep(1200);
 tl = await toolLine("Agent");
 check("T3 턴이 끝나도(기록 줄) 작업이 살아 있으면 도는 표시", [tl?.task, tl?.spin, tl?.act], ["running", true, "· Running cargo test…"]);
 check("T3 칩 = 도는 표시 + 백그라운드 2", await bgChipNow(), { n: "2", word: "백그라운드 2", num: false, ring: true });
-check("T3 칩은 권한 모드 칩 오른쪽 · 같은 줄", await ev(`(() => { const m = document.querySelector('${L} [data-chat-tile-mode-chip]').getBoundingClientRect(); const c = document.querySelector('${L} [data-chat-tile-bg-chip]').getBoundingClientRect(); return c.left >= m.right && Math.abs((c.top + c.bottom) / 2 - (m.top + m.bottom) / 2) < 3; })()`), true);
+check("T3 칩은 왼쪽 무리([+] 오른쪽) · 권한 모드 칩 왼쪽 · 같은 줄", await ev(`(() => { const p = document.querySelector('${L} [data-chat-tile-plus]').getBoundingClientRect(); const m = document.querySelector('${L} [data-chat-tile-mode-chip]').getBoundingClientRect(); const el = document.querySelector('${L} [data-chat-tile-bg-chip]'); const c = el.getBoundingClientRect(); return !!el.closest('[data-flip-leading]') && c.left >= p.right && c.right <= m.left && Math.abs((c.top + c.bottom) / 2 - (m.top + m.bottom) / 2) < 3; })()`), true);
 check("T3 에이전트가 남아 탭 표식은 작업 중", await tTabDot(), "running");
 await shot("t3-bg-chip.png");
 // 목록 풍선

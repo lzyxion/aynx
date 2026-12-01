@@ -107,6 +107,9 @@ CLI cwd 밖) · 새 채팅은 사람이 마지막에 고른 모드. 바꾸는 �
 `side_chat_decide{remember}` — 원격 창도 같은 문 · MCP · 채팅 토큰 · AI 글에는 없다 — 시험 `side_chat_stdin_only_human`). 대신 답하는 것은 지금 카드가 되는
 네 종류뿐이고(대화형 도구 · 그 밖 서버 요청은 Auto 여도 어댑터가 거절) CLI 쪽 제한은 그대로다(Claude `--tools` 다섯 · Codex `read-only` + `on-request` ·
 금지 인자 없음 — Auto 는 샌드박스 · 도구를 넓히지 않는다). 대신 답한 요청은 카드 대신 끝난 한 줄(`permissionAuto` → `permissionResolved{by: auto | remembered}`)로 남는다.
+사람 제어(판 48 — 채팅 타일 ⑤ 와 같은 몸): 압축은 사람 op 하나(`side_chat_compact` — 띄우지 않는다 · 턴 중에는 거절 · 서버가 스스로 압축하지 않는다) · 사람이 MCP 상태 보기를 열 때의
+읽기 한 번(`side_chat_mcp_status` — Claude `mcp_status` · Codex `mcpServerStatus/list` 와 그 다음 쪽 · 이름 · 상태 · 인증 낱말 · 도구 수만) · 사람이 모델 메뉴를 열 때의 설정 읽기 한 번(`side_chat_cli_settings` — Claude `get_settings` 의 모델 · 강도 낱말만) · Codex 속도 등급(`side_chat_set_tier` —
+stdin 없음 · 턴 몸의 `serviceTierForTurn` 에만). 맥락 사용량 · CLI 기본 모델은 받기만 한다. 셋 다 CLI 쪽 범위(인자 · 도구 · 샌드박스 · Codex 악수의 `experimentalApi:false`)를 바꾸지 않는다.
 ④ **프로듀서 채팅 프로세스**(오케스트레이션 탭의 프로듀서 채팅 잎 — 사이드 채팅과 같은 프로세스 코어 `server/chat_proc/` 위의 별도 레지스트리
 `server/producer/`)도 **GUI 요청(Tauri → 서버 op `producer_album_start` · 귀속 채팅의 `producer_chat_send` — `producer_chat_open` 은 resume · adopt 만, 띄우지 않는다)으로만 선다.** 셸 없는 CLI 하나 · 고정 인자 ·
 같은 `spawn_in_job` · 공용 정화 · cwd = **그 앨범의 저장소**(Claude — 서버가 Run 에서 읽음 · op 몸의 경로를 믿지 않는다) · Codex 는 **서버 빈 폴더**(신뢰된

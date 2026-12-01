@@ -84,10 +84,10 @@
 </button>
 
 <style>
-  /* Claude 칩(`ChatTileModeChip`)과 같은 판 — 좁으면 글자만 줄임표 */
+  /* Claude 칩(`ChatTileModeChip`)과 같은 판 — 좁으면 옆 모델 키워드의 이름이 먼저 준다 · 그래도 모자라면 글자만 줄임표 */
   .cx {
     position: relative;
-    flex: 0 1 auto;
+    flex: 0 0.1 auto;
     min-width: 0;
     max-width: 180px;
     height: 24px;
@@ -137,21 +137,28 @@
     box-shadow: 0 0 0 1px var(--line-strong);
   }
 
-  /* Full Access — 묻지 않고 실행한다는 표지 */
-  .cx.warm,
+  /* Full Access — 묻지 않고 실행한다는 표지. 사이드 채팅 Auto · Claude 칩의 강조와 같은 채움 */
+  .cx.warm {
+    color: var(--on-accent);
+    background: var(--accent);
+  }
+
   .cx.warm:hover:not(:disabled) {
-    color: var(--warn);
-    background: color-mix(in srgb, var(--warn) 14%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent);
+    color: var(--on-accent);
+    background: var(--accent-hover, var(--accent));
+  }
+
+  .cx.warm .cx-caret {
+    color: inherit;
   }
 
   /* Plan + Full Access — 글은 Plan, 테두리 · 아이콘으로만 */
   .cx.warm-hint {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .cx.warm-hint > :global(svg:first-child) {
-    color: var(--warn);
+    color: var(--accent);
   }
 
   .cx.foreign {

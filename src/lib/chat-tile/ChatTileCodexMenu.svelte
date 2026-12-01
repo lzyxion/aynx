@@ -53,7 +53,7 @@
     const node = el;
     if (!node) return;
     const r = trigger.getBoundingClientRect();
-    // 왼쪽 끝을 입력 칸 상자(`FlipComposer` 의 `.wrap`)에 맞춘다 — 칩은 그 상자의 아랫줄 왼쪽이다
+    // 오른쪽 끝을 입력 칸 상자(`FlipComposer` 의 `.wrap`)에 맞춘다 — 칩은 그 상자의 아랫줄 오른쪽(사이드 채팅 `ChatPermMenu` 와 같은 기준)
     const box = trigger.closest("[data-flip-composer] .wrap")?.getBoundingClientRect() ?? null;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -67,7 +67,7 @@
     const up = natural <= above || above >= below;
     const h = Math.min(natural, Math.max(MIN_H, up ? above : below));
     maxH = h < natural ? h : null;
-    left = Math.max(EDGE, Math.min(box ? box.left : r.left, vw - EDGE - width));
+    left = Math.max(EDGE, Math.min((box ? box.right : r.right) - width, vw - EDGE - width));
     top = up ? Math.max(EDGE, anchorTop - GAP - h) : Math.min(r.bottom + GAP, vh - EDGE - h);
   }
 

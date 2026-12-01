@@ -999,13 +999,21 @@ body {
   white-space: pre;
 }
 
-/* 카드 단추의 키 표시(채팅 타일 카드 키) — 글자 왼쪽 `data-key-hint` · 줄 오른쪽 끝 `data-key-hint-end`.
- * `Keys` 를 쓰지 않고 가상 요소로 그린다 — 단추 이름 · `textContent` 에 번호가 섞이지 않게(대체 글 ""). 글자색을 따라 주 · 보조 단추 모두에서 읽힌다. */
-[data-key-hint]::before,
-[data-key-hint-end]::after {
+/* 카드 단추의 키 표시(채팅 타일 카드 키) — 단추 왼쪽 위 모서리에 겹쳐 뜨는 배지. 얼굴의 `data-card-keys-shown`(Ctrl 을 누르는 동안)에만 보인다.
+ * 가상 요소 + `position: absolute` — 단추 이름 · `textContent` 에 번호가 섞이지 않고(대체 글 "") 뜨고 질 때 단추 안 글자가 밀리지 않는다.
+ * 모서리 밖으로 조금 나가니 `overflow` 로 자르는 조상과 붙은 자리(질문 선택지)는 그 컴포넌트가 안쪽으로 당긴다. */
+[data-key-hint] {
+  position: relative;
+}
+
+[data-key-hint]::before {
+  content: attr(data-key-hint) / "";
+  position: absolute;
+  top: -7px;
+  left: -3px;
+  z-index: 1;
   box-sizing: border-box;
   display: inline-flex;
-  flex: none;
   align-items: center;
   justify-content: center;
   min-width: 16px;
@@ -1016,17 +1024,28 @@ body {
   font-weight: 600;
   font-style: normal;
   line-height: 1;
+  color: var(--fg-1);
   border-radius: 4px;
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 34%, transparent);
+  background: var(--surface-raised-solid);
+  box-shadow:
+    inset 0 0 0 1px var(--line-strong),
+    var(--shadow-tile);
+  opacity: 0;
+  transform: translateY(3px) scale(0.85);
+  pointer-events: none;
 }
 
-[data-key-hint]::before {
-  content: attr(data-key-hint) / "";
+[data-card-keys-shown] [data-key-hint]::before {
+  opacity: 1;
+  transform: none;
 }
 
-[data-key-hint-end]::after {
-  content: attr(data-key-hint-end) / "";
+@media (prefers-reduced-motion: no-preference) {
+  [data-key-hint]::before {
+    transition:
+      opacity 90ms ease-out,
+      transform 90ms ease-out;
+  }
 }
 
 .menu-input {

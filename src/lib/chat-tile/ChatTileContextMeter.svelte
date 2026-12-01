@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * 맥락 사용량 칩 — CLI 가 알린 수를 보이기만 한다(앱이 묻지 않는다). 가득 차 가면 곁에 [압축] 이 선다(폰은 풍선 안에서만).
+   * 맥락 사용량 칩 — CLI 가 알린 수를 보이기만 한다(앱이 묻지 않는다). 가득 차 가면 곁에 [압축] 이 선다(폰 · 아주 좁은 타일은 풍선 안에서만).
    * 압축 직후의 수는 미터와 기준이 달라 보이지 않는다 — 압축 전 값을 흐리게 두고 다음 턴 값을 기다린다(`stale`).
    */
   import type { ContextView } from "$lib/chat-tile/chat-tile-context";
@@ -40,6 +40,7 @@
   class:on={open}
   class:touch
   class:stale={view.stale}
+  class:with-compact={view.tone === "high" && !touch}
   data-chat-tile-context={view.tone}
   data-chat-tile-context-stale={view.stale ? "" : undefined}
   aria-haspopup="dialog"
@@ -78,7 +79,6 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    margin-left: 6px;
     padding: 0 9px 0 7px;
     font-family: var(--font-ui);
     font-size: var(--t-xs);
@@ -160,5 +160,22 @@
   .ctm-compact[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
+  }
+
+  /*
+   * 좁은 타일(가장 가까운 너비 컨테이너 = 타일 잎) — 보여 주는 것부터 접는다: 숫자(고리만 · 수는 말풍선에) → 곁의 [압축](풍선에 남는다).
+   * 오른쪽의 고르는 칩(권한 · 모델)은 남긴다. 폰은 이미 짧은 % 이고 [압축] 이 없다.
+   */
+  @container (max-width: 560px) {
+    .ctm.with-compact .ctm-word {
+      display: none;
+    }
+  }
+
+  @container (max-width: 400px) {
+    .ctm:not(.touch) .ctm-word,
+    .ctm-compact {
+      display: none;
+    }
   }
 </style>

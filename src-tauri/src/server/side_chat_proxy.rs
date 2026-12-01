@@ -19,7 +19,8 @@ use tauri::Manager;
 use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
-    SIDE_CHAT_FILES_PROTOCOL, SIDE_CHAT_LINKS_PROTOCOL, SIDE_CHAT_PERM_PROTOCOL, SIDE_CHAT_SEEN_PROTOCOL, SIDE_CHAT_VIEWERS_PROTOCOL,
+    SIDE_CHAT_FILES_PROTOCOL, SIDE_CHAT_LINKS_PROTOCOL, SIDE_CHAT_METERS_PROTOCOL, SIDE_CHAT_PERM_PROTOCOL, SIDE_CHAT_SEEN_PROTOCOL,
+    SIDE_CHAT_VIEWERS_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -264,6 +265,60 @@ pub async fn side_chat_forget_allow(webview: tauri::Webview, chat: String, kind:
     call(Grade::Write, "side_chat_forget_allow", json!({ "chat": chat, "kind": kind })).await
 }
 
+fn meters_outdated() -> bool {
+    client::negotiated_protocol().is_some_and(|p| p < SIDE_CHAT_METERS_PROTOCOL)
+}
+
+/// 옛 판 서버면 압축 · 속도 등급을 보내지 않는다 — 사람이 고른 것이 소리 없이 빠지지 않게.
+fn check_meters_protocol() -> Result<(), String> {
+    if meters_outdated() {
+        return Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 사이드 채팅의 맥락 압축 · 속도를 쓸 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot compact a side chat or change its speed — restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// 사람이 부른 맥락 압축 — 띄우지 않는다. `instructions` 는 Claude 만(Codex 는 `[bad-instructions]`). 서버가 스스로 압축하는 길은 없다.
+#[tauri::command]
+pub async fn side_chat_compact(webview: tauri::Webview, chat: String, epoch: u64, instructions: Option<String>) -> Result<Value, String> {
+    caller(&webview)?;
+    check_meters_protocol()?;
+    call(Grade::Write, "side_chat_compact", json!({ "chat": chat, "epoch": epoch, "instructions": instructions })).await
+}
+
+/// Codex 속도 등급(`tier` 없음 · 빈 값 = CLI 기본) — 다음 턴 몸에만 실린다(stdin 없음).
+#[tauri::command]
+pub async fn side_chat_set_tier(webview: tauri::Webview, chat: String, epoch: u64, tier: Option<String>) -> Result<Value, String> {
+    caller(&webview)?;
+    check_meters_protocol()?;
+    call(Grade::Write, "side_chat_set_tier", json!({ "chat": chat, "epoch": epoch, "tier": tier })).await
+}
+
+/// 사람이 연 MCP 상태 풍선의 읽기 — 답은 사건 `mcpStatus{list}`. 옛 판 서버면 조용히 `false`(읽지 않았다).
+#[tauri::command]
+pub async fn side_chat_mcp_status(webview: tauri::Webview, chat: String, epoch: u64) -> Result<Value, String> {
+    caller(&webview)?;
+    if meters_outdated() {
+        return Ok(json!(false));
+    }
+    call(Grade::Write, "side_chat_mcp_status", json!({ "chat": chat, "epoch": epoch })).await
+}
+
+/// 사람이 연 모델 메뉴의 설정 읽기(Claude) — 답은 사건 `cliDefault`. 옛 판 서버면 조용히 `false`(읽지 않았다).
+#[tauri::command]
+pub async fn side_chat_cli_settings(webview: tauri::Webview, chat: String, epoch: u64) -> Result<Value, String> {
+    caller(&webview)?;
+    if meters_outdated() {
+        return Ok(json!(false));
+    }
+    call(Grade::Write, "side_chat_cli_settings", json!({ "chat": chat, "epoch": epoch })).await
+}
+
 #[tauri::command]
 pub async fn side_chat_close(webview: tauri::Webview, chat: String) -> Result<Value, String> {
     caller(&webview)?;
@@ -425,6 +480,32 @@ mod tests {
         assert_eq!(dedup(vec!["a".into(), "b".into(), "a".into()]), vec!["a".to_string(), "b".to_string()]);
     }
 
+    /// 압축 · 속도 등급은 판 48 서버에만(옛 서버면 `[server-outdated]`) · MCP 상태 · 설정 읽기는 옛 서버면 오류 없이 `false` · 넷 다 사람 창에서만.
+    #[test]
+    fn meters_ops_need_protocol_48() {
+        let src = include_str!("side_chat_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let body = |sig: &str| {
+            let at = src.find(sig).unwrap_or_else(|| panic!("{sig}"));
+            let rest = &src[at..];
+            rest[..rest.find("\n}").unwrap()].to_string()
+        };
+        for f in ["pub async fn side_chat_compact(", "pub async fn side_chat_set_tier("] {
+            let b = body(f);
+            assert!(b.find("caller(&webview)?").unwrap() < b.find("check_meters_protocol()?").unwrap(), "{f}");
+        }
+        assert!(body("pub async fn side_chat_compact(").contains("json!({ \"chat\": chat, \"epoch\": epoch, \"instructions\": instructions })"));
+        assert!(body("pub async fn side_chat_set_tier(").contains("json!({ \"chat\": chat, \"epoch\": epoch, \"tier\": tier })"));
+        for f in ["pub async fn side_chat_mcp_status(", "pub async fn side_chat_cli_settings("] {
+            let read = body(f);
+            assert!(read.contains("caller(&webview)?") && read.contains("if meters_outdated() {\n        return Ok(json!(false));"), "{f}");
+            assert!(!read.contains("SERVER_OUTDATED") && !read.contains("check_meters_protocol"), "{f}");
+        }
+        assert!(body("fn check_meters_protocol(").contains("SERVER_OUTDATED"));
+        assert!(body("fn meters_outdated(").contains("p < SIDE_CHAT_METERS_PROTOCOL"));
+        assert_eq!(super::super::ipc::frame::SIDE_CHAT_METERS_PROTOCOL, 48);
+    }
+
     #[test]
     fn only_human_windows_may_call() {
         for w in ["main", "remote-x", "remote-dev1-3"] {
@@ -459,6 +540,10 @@ mod tests {
             ("side_chat_seen", "Grade::Write"),
             ("side_chat_set_perm_mode", "Grade::Write"),
             ("side_chat_forget_allow", "Grade::Write"),
+            ("side_chat_compact", "Grade::Write"),
+            ("side_chat_set_tier", "Grade::Write"),
+            ("side_chat_mcp_status", "Grade::Write"),
+            ("side_chat_cli_settings", "Grade::Write"),
         ] {
             assert!(src.contains(&format!("pub async fn {op}(webview: tauri::Webview")) || src.contains(&format!("pub async fn {op}(\n    webview: tauri::Webview")), "{op}");
             assert!(src.contains(&format!("{grade},\n        \"{op}\"")) || src.contains(&format!("{grade}, \"{op}\"")), "{op} 등급");

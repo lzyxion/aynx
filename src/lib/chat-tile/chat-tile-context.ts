@@ -5,6 +5,8 @@ import type { ChatTileContext } from "./chat-tile-api";
 export const CONTEXT_WARN = 70; // %
 /** 미터에 [압축] 단추가 선다 */
 export const CONTEXT_HIGH = 85; // %
+/** 압축 op 뒤 턴이 서지 않아도(CLI 가 받지 않음) 바쁨을 푼다 */
+export const COMPACT_WAIT_MS = 10_000;
 
 export interface ContextView {
   used: number;

@@ -1,17 +1,18 @@
 // 헤드리스 검증 — **사이드 채팅 입력 칸 한 줄**(2026-11-13 — 목업 D안: `[+]  입력 … [로고 모델 게이지 ⌄] [보내기]` · `chat/side-chat-controls` ·
-// `ChatModelPopover` · `ChatEffortGauge` · `ChatLinkChip` · `FlipComposer` 의 `leading` · `inField` · `above`).
+// `pane/FlipModelMenu` · `ChatEffortGauge` · `ChatLinkChip` · `FlipComposer` 의 `leading` · `inField` · `above`).
 //
 // 스텁은 `code-to-term-chat-harness.mjs`(가짜 로컬 셸 세션 — 연결할 타일 · 사이드 채팅 명령 · 통로)와 같은 꼴이다. 채팅 하나(`chat-a` —
 // Claude · 기본 모델 · 기본 강도 · 서버 표에서 멈춤 · 외부 MCP 둘 `filesystem` · `github`).
 // 보는 것(판 셋 — 메인 PC 창 · 원격 데스크톱 · 원격 폰):
 // ① 칸 아래 칩 줄 · 머리줄 MCP 칩이 없다 · `[+]` · 모델 키워드가 상자 **안** · 두 줄 상자(2026-11-20 — 글 줄 = 상자 폭 · 아래 줄
 //    `[+] … 키워드 · 보내기` · 빈 칸 76px) · 연결이 없으면 연결 칩도 없다
-// ② `[+]` 뿌리 = 파일 업로드 · 타일 연결(오른쪽 = 지금 연결 이름 ›) · MCP(`2 ›` — 실린 서버가 있을 때만)
+// ② `[+]` 뿌리 = 파일 업로드 · 타일 연결(오른쪽 = 지금 연결 이름 ›) · MCP(오른쪽 = 서버 수 — 채팅 타일 `[+]` 와 같은 줄)
 // ③ 파일 업로드 → 파일 상자가 열린다(`Page.fileChooserOpened`) · 메뉴 닫힘
 // ③' 파일 · 그림 고르기(숨은 칸에 `DOM.setFileInputFiles`) → 칩 둘(그림 = 미리보기 · 파일 = 아이콘 + 이름) · 10 MB 넘는 것은 알림 + 칩 없음 ·
 //    보내기 = `side_chat_send{images: [그림], files: [파일]}` · 칩이 걷힌다(메인 PC · 원격 데스크톱 · 폰 셋 다 — 2026-11-14)
 // ④ 타일 연결 → 하위 갈래(‹ 머리 · 타일 줄 · 끊기) → 타일 고르기 = `side_chat_link{stream}` · 칸 안 위쪽 연결 칩 `🔗 이름 ×` · 뿌리 줄 오른쪽에 그 이름
-// ⑤ MCP → 하위 갈래(‹ MCP · 서버 이름 줄(앞에 MCP 그림) · MCP 설정 열기) · ← 로 뿌리 · [MCP 설정 열기] → 설정 › MCP 서버 목록
+// ⑤ MCP → 채팅 타일과 같은 MCP 상태 풍선(`side_chat_mcp_status` 읽기 · 옛 서버 꼴 스냅숏이면 서버가 실은 이름 줄 · 상태 모름) ·
+//    [MCP 설정 열기] → 설정 › MCP 서버 목록 — 맥락 · 압축 · 속도 · 실제 모델 이름은 `side-chat-meters-harness`
 // ⑥ 연결 칩 × → `side_chat_link{null}` · 칩이 걷힌다
 // ⑦ 모델 메뉴 — CLI 스위치(radiogroup) · 모델 목록 · Effort 게이지 · 첫 포커스 = 고른 모델 줄 · 모델 고르기 = `side_chat_set_model` 뒤에도
 //    **열려 있음** · Effort 칸 누르기 = `side_chat_set_effort` · ← → · Default 고리 · 키워드 막대가 따라 찬다 · [직접 입력…] 칸 · Tab 은 상자 안에서 돈다 ·
@@ -212,6 +213,8 @@ const stub = (remote) => `
       if (cmd === 'side_chat_attach') return Promise.resolve(snap('claude', '', null));
       if (cmd === 'side_chat_open') return Promise.resolve({ ...snap(args.cli, args.model, args.effort), epoch: 2, leaseEpoch: 2 });
       if (cmd === 'side_chat_close' || cmd === 'side_chat_set_model' || cmd === 'side_chat_set_effort') return Promise.resolve(true);
+      // 판 48 칸이 없는 스냅숏(옛 서버 꼴) — 읽기는 오류 없이 거짓
+      if (cmd === 'side_chat_mcp_status') return Promise.resolve(false);
       if (cmd === 'side_chat_link') return Promise.resolve({ links: (args.streams ?? []).map((stream) => ({ stream, code: 'p1', label: 'PowerShell 7', kind: 'local', readable: true, closed: false })), changed: true });
       if (cmd === 'mirror_request') return Promise.resolve(null);
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
@@ -308,19 +311,19 @@ const menuRows = () =>
   evj(`JSON.stringify([...document.querySelectorAll('[data-toolbar-menu] [data-menu-key]')].map((b) => [b.dataset.menuKey, b.querySelector('.tb-label')?.textContent.trim() ?? '', b.querySelector('.tb-more')?.textContent.trim() ?? (b.getAttribute('aria-haspopup') ? '' : null), !!b.querySelector('.menu-mark'), b.disabled]))`);
 const menuKeys = async () => (await menuRows()).map((r) => r[0]);
 const menuBtn = (k) => `document.querySelector('[data-toolbar-menu] [data-menu-key="${k}"]')`;
-const pop = (sel = "") => `document.querySelector('[data-chat-model-menu] ${sel}')`;
+const pop = (sel = "") => `document.querySelector('[data-flip-model-menu] ${sel}')`;
 const popInfo = () =>
-  evj(`(() => { const m = document.querySelector('[data-chat-model-menu]'); if (!m) return 'null';
+  evj(`(() => { const m = document.querySelector('[data-flip-model-menu]'); if (!m) return 'null';
     return JSON.stringify({
-      cli: [...m.querySelectorAll('[data-chat-cli]')].map((b) => [b.dataset.chatCli, b.getAttribute('aria-checked') === 'true']),
-      cliGroup: m.querySelector('[data-chat-cli]')?.parentElement?.getAttribute('role') ?? null,
-      models: [...m.querySelectorAll('[data-chat-model]')].map((b) => [b.dataset.chatModel, b.textContent.trim(), b.getAttribute('aria-checked') === 'true']),
-      custom: !!m.querySelector('[data-chat-model-custom]'),
+      cli: [...m.querySelectorAll('[data-flip-cli]')].map((b) => [b.dataset.flipCli, b.getAttribute('aria-checked') === 'true']),
+      cliGroup: m.querySelector('[data-flip-cli]')?.parentElement?.getAttribute('role') ?? null,
+      models: [...m.querySelectorAll('[data-flip-model]')].map((b) => [b.dataset.flipModel, b.textContent.trim(), b.getAttribute('aria-checked') === 'true']),
+      custom: !!m.querySelector('[data-flip-model-custom]'),
       effort: [...m.querySelectorAll('[data-chat-effort]')].map((b) => b.dataset.chatEffort),
       effortOn: m.querySelector('[data-chat-effort][aria-checked="true"]')?.dataset.chatEffort ?? null,
       now: m.querySelector('[data-chat-effort-now]')?.textContent.trim() ?? null,
       focusIn: m.contains(document.activeElement),
-      focus: document.activeElement?.dataset?.chatModel ?? document.activeElement?.dataset?.chatEffort ?? document.activeElement?.dataset?.chatCli ?? null,
+      focus: document.activeElement?.dataset?.flipModel ?? document.activeElement?.dataset?.chatEffort ?? document.activeElement?.dataset?.flipCli ?? null,
     }); })()`);
 
 // ── ③' 파일 · 그림 첨부 → 보내기 ──────────────────────────────────────────────────────
@@ -471,9 +474,9 @@ await sleep(500);
 // ② [+] 뿌리
 await clickAt(`document.querySelector('${D} [data-chat-plus]')`);
 await waitFor(`!!document.querySelector('[data-toolbar-menu]')`, 3000);
-check("② [+] 뿌리 = 파일 업로드 · 타일 연결(›) · MCP(2 ›) · [+] 열림 표시", [await menuRows(), await ev(`document.querySelector('${D} [data-chat-plus]').getAttribute('aria-expanded')`)], [[
-  ["attach", "파일 업로드", null, true, false], ["link", "타일 연결", "", true, false], ["mcp", "MCP", "2", true, false],
-], "true"]);
+check("② [+] 뿌리 = 파일 업로드 · 타일 연결(›) · MCP(서버 수 2) · [+] 열림 표시", [await menuRows(), await ev(`${menuBtn("mcp")}.querySelector('.menu-kbd')?.textContent.trim() ?? null`), await ev(`document.querySelector('${D} [data-chat-plus]').getAttribute('aria-expanded')`)], [[
+  ["attach", "파일 업로드", null, true, false], ["link", "타일 연결", "", true, false], ["mcp", "MCP", null, true, false],
+], "2", "true"]);
 await shot("home-plus.png");
 
 // ③ 파일 업로드 → 파일 상자
@@ -510,21 +513,19 @@ await clickAt(`document.querySelector('${D} [data-chat-plus]')`);
 await waitFor(`!!${menuBtn("link")}`, 3000);
 check("④ 뿌리 타일 연결 줄 오른쪽 = 연결 이름", (await menuRows())[1][2], linkedShape.link);
 
-// ⑤ MCP 갈래
+// ⑤ MCP 상태 풍선
+const cM = await callCount();
 await clickAt(menuBtn("mcp"));
+await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 3000);
 await sleep(300);
-check("⑤ MCP 갈래 = ‹ MCP · 서버 이름 줄(앞에 MCP 그림) · MCP 설정 열기", (await menuRows()).map((r) => [r[0], r[1], r[3]]), [
-  ["back", "MCP", true], ["server:filesystem", "filesystem", true], ["server:github", "github", true], ["settings", "MCP 설정 열기", true],
-]);
+check("⑤ MCP = [+] 메뉴 닫힘 · 상태 풍선 · side_chat_mcp_status 읽기 · 옛 꼴이면 이름 줄(상태 모름) · 설정 단추",
+  [await ev(`!!document.querySelector('[data-toolbar-menu]')`), (await callsOf("side_chat_mcp_status", cM)).length,
+   await evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-mcp-row]')].map((r) => [r.dataset.chatTileMcpRow, r.dataset.state]))`),
+   await ev(`!!document.querySelector('[data-chat-tile-mcp-settings]')`)],
+  [false, 1, [["filesystem", "unknown"], ["github", "unknown"]], true]);
 await shot("home-plus-mcp.png");
-await ev(`${menuBtn("server:filesystem")}.focus()`);
-await key("ArrowLeft");
-check("⑤ ← = 뿌리로", await menuKeys(), ["attach", "link", "mcp"]);
-await ev(`${menuBtn("mcp")}.focus()`);
-await key("ArrowRight");
-check("⑤ → = MCP 갈래로", (await menuKeys())[0], "back");
-await clickAt(menuBtn("settings"));
-check("⑤ [MCP 설정 열기] → 설정 › MCP 서버 목록", await waitFor(`!!document.getElementById('ai-mcp-servers')`, 5000), true);
+await clickAt(`document.querySelector('[data-chat-tile-mcp-settings]')`);
+check("⑤ [MCP 설정 열기] → 설정 › MCP 서버 목록 · 풍선 닫힘", [await waitFor(`!!document.getElementById('ai-mcp-servers')`, 5000), await ev(`!!document.querySelector('[data-chat-tile-mcp-popover]')`)], [true, false]);
 await key("Escape");
 await sleep(500);
 await ev(`(async () => (await ${DOCK}).openChatDock())()`);
@@ -539,7 +540,7 @@ check("⑥ 연결 칩 × = side_chat_link{streams:[]} · 칩 걷힘", [unl.lengt
 
 // ⑦ 모델 메뉴
 await clickAt(`document.querySelector('${D} [data-chat-model-chip]')`);
-await waitFor(`!!document.querySelector('[data-chat-model-menu]')`, 3000);
+await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
 await sleep(300);
 const p0 = await popInfo();
 check("⑦ 모델 메뉴 — CLI 스위치(radiogroup · Claude) · 모델(Default ✓ 맨 앞) · [직접 입력…] · Effort 6자리 · 첫 포커스 = 고른 모델",
@@ -547,7 +548,7 @@ check("⑦ 모델 메뉴 — CLI 스위치(radiogroup · Claude) · 모델(Defau
   ["radiogroup", [["claude", true], ["codex", false]], ["", "Default", true], true, true, ["", "low", "medium", "high", "xhigh", "max"], "", ""]);
 await shot("home-model.png");
 const c2 = await callCount();
-await clickAt(pop('[data-chat-model="opus"]'));
+await clickAt(pop('[data-flip-model="opus"]'));
 await sleep(500);
 const p1 = await popInfo();
 check("⑦ 모델 opus = side_chat_set_model{opus} · 메뉴는 열린 채 · ✓ 옮김 · 키워드 Opus",
@@ -572,15 +573,15 @@ check("⑦ Default 고리 = 강도 비움 · 막대 빈 칸", [(await popInfo())
 let inside = true;
 for (let i = 0; i < 6; i++) {
   await key("Tab", i % 2 === 1);
-  if ((await ev(`!!document.activeElement?.closest('[data-chat-model-menu]')`)) !== true) inside = false;
+  if ((await ev(`!!document.activeElement?.closest('[data-flip-model-menu]')`)) !== true) inside = false;
 }
 check("⑦ Tab · Shift+Tab 이 상자 밖으로 새지 않는다", inside, true);
 // [직접 입력…]
-await clickAt(pop("[data-chat-model-custom]"));
+await clickAt(pop("[data-flip-model-custom]"));
 await sleep(300);
-const inputFocused = await ev(`document.activeElement?.hasAttribute('data-chat-model-input') ?? false`);
+const inputFocused = await ev(`document.activeElement?.hasAttribute('data-flip-model-input') ?? false`);
 await send("Input.insertText", { text: "claude-x" });
-await ev(`(() => { const i = document.querySelector('[data-chat-model-input]'); i.value = 'claude-x'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+await ev(`(() => { const i = document.querySelector('[data-flip-model-input]'); i.value = 'claude-x'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 const c5 = await callCount();
 await key("Enter");
 await sleep(500);
@@ -588,7 +589,7 @@ check("⑦ [직접 입력…] = 그 줄이 칸(포커스) → Enter = set_model{
   [inputFocused, (await callsOf("side_chat_set_model", c5)).map((a) => a.model), (await popInfo()) !== null, (await shape(D)).name], [true, ["claude-x"], true, "X"]);
 // CLI 스위치 → Codex
 const c6 = await callCount();
-await clickAt(pop('[data-chat-cli="codex"]'));
+await clickAt(pop('[data-flip-cli="codex"]'));
 await sleep(900);
 const pc = await popInfo();
 const opens = await callsOf("side_chat_open", c6);
@@ -598,20 +599,20 @@ check("⑦ CLI → Codex = side_chat_open{codex}(마지막) · 열린 채 · Cod
   [opens.at(-1)?.cli, pc?.cli, pc?.models.map((m) => m[0]), pc?.effort.length],
   ["codex", [["claude", false], ["codex", true]], ["", "gpt-6.1-sol", "gpt-6-sol"], 5]);
 await shot("home-model-codex.png");
-await clickAt(pop('[data-chat-cli="claude"]'));
+await clickAt(pop('[data-flip-cli="claude"]'));
 await sleep(900);
 check("⑦ 다시 Claude — 기억한 claude-x 로", [(await popInfo())?.cli[0], (await shape(D)).name], [["claude", true], "X"]);
 await key("Escape");
 await sleep(300);
 check("⑦ Esc = 닫힘 · 포커스 = 키워드 · 독은 열린 채",
-  [await ev(`!!document.querySelector('[data-chat-model-menu]')`), await ev(`document.activeElement?.hasAttribute('data-chat-model-chip') ?? false`), await ev(`document.querySelector('${D}').classList.contains('open')`)],
+  [await ev(`!!document.querySelector('[data-flip-model-menu]')`), await ev(`document.activeElement?.hasAttribute('data-chat-model-chip') ?? false`), await ev(`document.querySelector('${D}').classList.contains('open')`)],
   [false, true, true]);
 // 바깥 누르기 — 기록 칸을 누르면 닫힌다(독은 그대로)
 await clickAt(`document.querySelector('${D} [data-chat-model-chip]')`);
-await waitFor(`!!document.querySelector('[data-chat-model-menu]')`, 3000);
+await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
 await clickAt(`document.querySelector('${D} [data-chat-dock-list]')`);
 await sleep(300);
-check("⑦ 바깥 누르기 = 닫힘", await ev(`!!document.querySelector('[data-chat-model-menu]')`), false);
+check("⑦ 바깥 누르기 = 닫힘", await ev(`!!document.querySelector('[data-flip-model-menu]')`), false);
 await ev(`document.querySelector('${D} [data-chat-dock-list]').click()`);
 await sleep(300);
 
@@ -659,7 +660,7 @@ await shot("remote-plus.png");
 await key("Escape");
 await attachAndSend(D, "R");
 await clickAt(`document.querySelector('${D} [data-chat-model-chip]')`);
-await waitFor(`!!document.querySelector('[data-chat-model-menu]')`, 3000);
+await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
 const c7 = await callCount();
 await clickAt(pop('[data-chat-effort="medium"]'));
 await sleep(500);
@@ -709,16 +710,16 @@ check("⑩ 폰 타일 연결 갈래가 선다(‹ 머리 · 끊기)", [(await me
 await key("Escape");
 await sleep(200);
 await clickAt(`document.querySelector('${M} [data-chat-model-chip]')`);
-await waitFor(`!!document.querySelector('[data-chat-model-menu]')`, 3000);
+await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
 await sleep(300);
-const pp = await evj(`(() => { const m = document.querySelector('[data-chat-model-menu]'); const r = m.getBoundingClientRect();
-  return JSON.stringify({ inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, row: Math.round(m.querySelector('[data-chat-model]').getBoundingClientRect().height),
-    seg: Math.round(m.querySelector('[data-chat-cli]').getBoundingClientRect().height), effort: Math.round(m.querySelector('[data-chat-effort]').getBoundingClientRect().height) }); })()`);
+const pp = await evj(`(() => { const m = document.querySelector('[data-flip-model-menu]'); const r = m.getBoundingClientRect();
+  return JSON.stringify({ inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, row: Math.round(m.querySelector('[data-flip-model]').getBoundingClientRect().height),
+    seg: Math.round(m.querySelector('[data-flip-cli]').getBoundingClientRect().height), effort: Math.round(m.querySelector('[data-chat-effort]').getBoundingClientRect().height) }); })()`);
 check("⑩ 모델 메뉴 — 화면 안 · 줄 · 세그먼트 · 게이지 칸 44px", pp, { inView: true, row: 44, seg: 44, effort: 44 });
 const c8 = await callCount();
 await clickAt(pop('[data-chat-effort="low"]'));
 await sleep(500);
-check("⑩ 폰 Effort low = set_effort · 메뉴 열린 채", [(await callsOf("side_chat_set_effort", c8)).map((a) => a.effort), await ev(`!!document.querySelector('[data-chat-model-menu]')`)], [["low"], true]);
+check("⑩ 폰 Effort low = set_effort · 메뉴 열린 채", [(await callsOf("side_chat_set_effort", c8)).map((a) => a.effort), await ev(`!!document.querySelector('[data-flip-model-menu]')`)], [["low"], true]);
 await shot("phone-model.png");
 await key("Escape");
 await sleep(200);

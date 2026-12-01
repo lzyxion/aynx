@@ -1,20 +1,24 @@
 import { untrack } from "svelte";
-import { listen } from "../ipc";
+import { isRemote, listen } from "../ipc";
 import {
   onSideChatEvent,
   seqStep,
   sideChatAttach,
+  sideChatCliSettings,
   sideChatClose,
+  sideChatCompact,
   sideChatDecide,
   sideChatForgetAllow,
   sideChatInterrupt,
   sideChatLink,
   sideChatList,
+  sideChatMcpStatus,
   sideChatOpen,
   sideChatSend,
   sideChatSetEffort,
   sideChatSetModel,
   sideChatSetPermMode,
+  sideChatSetTier,
   type Decision,
   type PermMode,
   type SideChatPermView,
@@ -43,6 +47,14 @@ import { sideChatBannerSignal } from "$lib/app/agent-banners.svelte.js";
 import { noteSideChatConversation, setSideChatTiles, sideChats } from "$lib/app/side-chats.svelte.js";
 import { pushKnownLinks, sameLinkStreams, withTileLink, withoutTileLink, type SideChatTileLink } from "$lib/side-chat-link";
 import { t } from "$lib/i18n/i18n.svelte.js";
+import { emptyMeters, foldMeters, metersOf, sideModelNow, type SideMeters } from "$lib/chat/side-meters";
+import { addCompactTrace, type CompactTrace } from "$lib/chat/compact-traces";
+import { CliSettingsAsks, cliSettingsWanted } from "$lib/chat/cli-settings-ask";
+import { COMPACT_WAIT_MS } from "$lib/chat-tile/chat-tile-context";
+import { MCP_SLOW_MS, MCP_WAIT_MS, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
+import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
+import { tierOffered } from "$lib/chat-tile/spec";
+import { rememberSideCliSeen } from "$lib/app/chat-tile-seen";
 
 /**
  * 사이드 채팅의 지금 상태 — 채팅마다 세션 서버의 채팅 프로세스와 맞춘 사본(저장하지 않는다 · F5 = 다시 attach). 주 창만 쓴다.
@@ -78,6 +90,10 @@ export interface SideChatLive {
   historyConv: string | null;
   /** 서버가 모르는 타일은 "닫힘" 보기로 채운다 */
   links: SideChatLinkView[];
+  /** 맥락 · 압축 · MCP 상태 · 속도 등급 · CLI 기본 — 채팅 타일과 같은 칸(`chat/side-meters`) */
+  meters: SideMeters;
+  /** 이 창이 본 압축 끝 — 채팅 타일과 같은 흔적 줄(`chat/compact-traces` · 메모리뿐) */
+  compactions: CompactTrace[];
 }
 
 const lives = $state<Record<string, SideChatLive>>({});
@@ -99,6 +115,7 @@ const JOIN_RETRY_MS = 3000;
 const SETTLED_REASON = /\[(bad-[a-z-]+|wrong-chat-kind|conversation-in-chat-tile|conversation-not-found|conversation-folder-missing|cli-not-found|main-window-only|server-outdated|too-many-links)\]/;
 let clientSeq = 0;
 let reconnectWatch = false;
+const settingsAsks = new CliSettingsAsks();
 
 export function sideChatLiveOf(id: string): SideChatLive | null {
   return lives[id] ?? null;
@@ -152,6 +169,7 @@ export function sideChatErrorText(e: unknown): string {
   if (hasReason(msg, "conversation-folder-missing")) return t("app.chatDock.err.forkFolder");
   if (hasReason(msg, "cli-not-found")) return t("app.chatDock.err.cliNotFound");
   if (hasReason(msg, "server-outdated")) return stripReason(msg);
+  if (hasReason(msg, "turn-held")) return t("app.chatDock.err.turnHeld");
   // 이유 코드는 `server::side_chat` 의 `images_in` · `files_in` 과 맞춘다
   if (hasReason(msg, "too-many-attachments") || hasReason(msg, "too-many-images")) return t("app.chatDock.err.tooMany");
   if (hasReason(msg, "file-too-big") || hasReason(msg, "image-too-big")) return t("app.chatDock.err.tooBig");
@@ -202,7 +220,10 @@ function adopt(id: string, cli: SideChatCli, snap: SideChatSnapshot, prev: SideC
       known ??
       (snap.status === "running" || (same && state.ended > prev.state.ended) ? conv : null),
     links: snap.links ?? [],
+    meters: metersOf(snap, same ? prev.meters : null),
+    compactions: same ? prev.compactions : [],
   };
+  noteCliDefault(id);
   // 저장된 연결이 사람의 뜻이고 서버 표가 따른다 — 서버가 재시작 · TTL 로 잊었으면 다시 건다
   const want = targets.get(id)?.links ?? [];
   if (!sameLinkStreams(want.map((stream) => ({ stream })), snap.links ?? [])) void pushLinks(id);
@@ -252,6 +273,8 @@ function joinUntracked(tg: SideChatTarget): Promise<void> {
         unseen: false,
         historyConv: tg.conversation ?? tg.fork,
         links: prev?.links ?? [],
+        meters: prev?.meters ?? emptyMeters(),
+        compactions: prev?.compactions ?? [],
       };
     } finally {
       joining.delete(tg.id);
@@ -325,6 +348,11 @@ function apply(id: string, e: SideChatEvent): void {
   const ended = l.state.ended;
   const pending = pendingPermissions(l.state).length;
   l.state = foldLive(l.state, e.ev);
+  l.meters = foldMeters(l.meters, e.ev, targets.get(id)?.model ?? l.state.model);
+  if (e.ev.t === "compaction" && e.ev.phase === "done") l.compactions = addCompactTrace(l.compactions, e.ev.preTokens ?? null, e.ev.postTokens ?? null);
+  if (e.ev.t === "cliDefault") noteCliDefault(id);
+  if (e.ev.t === "cliDefault" || e.ev.t === "exited") settingsAsks.done(id);
+  if ((e.ev.t === "mcpStatus" && e.ev.source === "list") || (e.ev.t === "notice" && e.ev.code === "mcp-status-failed")) endMcpWait(id);
   const nowPending = pendingPermissions(l.state).length;
   // 알림보다 먼저 — 턴 끝의 새 알림이 곧바로 풀리지 않게
   sideChatBannerSignal(id, sideChatResolvedBy({ turnStarted: e.ev.t === "turnStarted", permissionsCleared: pending > 0 && nowPending === 0 }));
@@ -346,6 +374,17 @@ function apply(id: string, e: SideChatEvent): void {
     if (conv) l.historyConv = conv;
     if (shown !== id) l.unseen = true;
   }
+}
+
+/**
+ * CLI 별 "마지막으로 확인한 모델" 기억(`app/chat-tile-seen` 의 사이드 채팅 칸 — 채팅 타일과 따로)을 채운다 — 메인 PC 창 · 이어 가거나 갈라 온 대화가 아닐 때만
+ * (이어 간 대화의 값은 그 대화의 마지막 모델이다 · 사이드 채팅 서버는 처음 모델을 알리지 않는다 — `defaultKnown` 은 늘 거짓).
+ */
+function noteCliDefault(id: string): void {
+  const v = lives[id]?.meters.cliDefault;
+  const tg = targets.get(id);
+  if (isRemote || !v || !tg || tg.conversation !== null || tg.fork !== null) return;
+  rememberSideCliSeen(tg.cli, v);
 }
 
 function watchReconnect(): void {
@@ -465,7 +504,13 @@ export async function setSideChatModel(tg: SideChatTarget): Promise<void> {
     }
     await withEpoch(tg.id, (epoch) => sideChatSetModel(tg.id, epoch, tg.model));
     const now = lives[tg.id];
-    if (now) now.state = { ...now.state, model: tg.model };
+    if (now) {
+      now.state = { ...now.state, model: tg.model };
+      now.meters = { ...now.meters, cliDefault: null };
+    }
+    // 새 모델이 고를 수 없는 속도 등급이면 CLI 기본으로 — 채팅 타일과 같다
+    const m = lives[tg.id]?.meters;
+    if (m?.tier && m.tiers && !tierOffered(m.tiers, tg.model, m.tier)) await setSideChatTier(tg.id, "");
   } catch (e) {
     const now = lives[tg.id];
     if (now) now.error = sideChatErrorText(e);
@@ -529,6 +574,114 @@ export async function restartSideChat(tg: SideChatTarget): Promise<void> {
     const l = lives[tg.id];
     if (l) l.error = sideChatErrorText(e);
   }
+}
+
+// ── 압축 · 속도 등급 · MCP 상태 — 채팅 타일의 같은 op 와 같은 규칙 · 거절 문구도 같다(`chatTileErrorText`) ──
+
+const compactMarks = new Map<string, symbol>();
+
+/** 띄우지 않는다. 턴이 서면 바쁨을 풀고, 오지 않으면 잠시 뒤 푼다. 빈 지침은 없음으로 보낸다 */
+export async function compactSideChat(id: string, instructions?: string | null): Promise<boolean> {
+  const l = lives[id];
+  if (!l || l.state.status === "running" || l.sending || l.meters.compactBusy) return false;
+  const instr = instructions && instructions.trim() !== "" ? instructions : null;
+  const mark = Symbol();
+  compactMarks.set(id, mark);
+  l.meters = { ...l.meters, compactBusy: true };
+  l.error = null;
+  const release = () => {
+    if (compactMarks.get(id) !== mark) return;
+    compactMarks.delete(id);
+    const after = lives[id];
+    if (after?.meters.compactBusy) after.meters = { ...after.meters, compactBusy: false };
+  };
+  const timer = setTimeout(release, COMPACT_WAIT_MS);
+  try {
+    await withEpoch(id, (epoch) => sideChatCompact(id, epoch, instr));
+    return true;
+  } catch (e) {
+    clearTimeout(timer);
+    const after = lives[id];
+    if (after) after.error = chatTileErrorText(e);
+    release();
+    return false;
+  }
+}
+
+/** 등급 표의 열쇠 — 고른 모델 · 없으면 CLI 가 알린 실효 이름 */
+export function sideChatTierModel(id: string): string {
+  const l = lives[id];
+  return l ? sideModelNow(l.meters, targets.get(id)?.model ?? "", l.state.model) : "";
+}
+
+/** `""` = CLI 기본 — 등급은 지금 모델의 목록에 있는 id 만 보낸다 */
+export async function setSideChatTier(id: string, tier: string): Promise<boolean> {
+  const l = lives[id];
+  if (!l || l.cli !== "codex") return false;
+  const value = tier === "" ? null : tier;
+  if (value !== null && !tierOffered(l.meters.tiers, sideChatTierModel(id), value)) return false;
+  try {
+    await withEpoch(id, (epoch) => sideChatSetTier(id, epoch, value));
+    const now = lives[id];
+    if (now) now.meters = { ...now.meters, tier: value };
+    return true;
+  } catch (e) {
+    const now = lives[id];
+    if (now) now.error = chatTileErrorText(e);
+    return false;
+  }
+}
+
+const mcpMarks = new Map<string, symbol>();
+const mcpTimers = new Map<string, ReturnType<typeof setTimeout>[]>();
+
+function endMcpWait(id: string): void {
+  for (const x of mcpTimers.get(id) ?? []) clearTimeout(x);
+  mcpTimers.delete(id);
+  mcpMarks.delete(id);
+}
+
+function setMcpAsk(id: string, ask: McpAsk | null, error: string | null = null): void {
+  const l = lives[id];
+  if (l) l.meters = { ...l.meters, mcpAsk: ask, mcpError: error };
+}
+
+/**
+ * 사람이 연 MCP 상태 보기의 읽기 한 번 — 묻는 중이면 보내지 않는다. 답은 사건 `mcpStatus{list}` 로 온다.
+ * 거짓 답(프로세스 없음 · 옛 서버)은 받은 것만 보인다(`lastTurn`). 시한을 넘으면 멈출 뿐 다시 묻지 않는다.
+ */
+export async function askSideChatMcpStatus(id: string): Promise<boolean> {
+  const l = lives[id];
+  if (!l || l.meters.mcpAsk === "asking" || l.meters.mcpAsk === "slow") return false;
+  endMcpWait(id);
+  const mark = Symbol();
+  mcpMarks.set(id, mark);
+  setMcpAsk(id, "asking");
+  const still = () => mcpMarks.get(id) === mark;
+  const phase = (to: McpAsk, done: boolean) => () => {
+    if (!still()) return;
+    if (done) endMcpWait(id);
+    setMcpAsk(id, to);
+  };
+  mcpTimers.set(id, [setTimeout(phase("slow", false), MCP_SLOW_MS), setTimeout(phase("timeout", true), MCP_WAIT_MS)]);
+  try {
+    const asked = await withEpoch(id, (epoch) => sideChatMcpStatus(id, epoch));
+    if (!asked) phase("lastTurn", true)();
+    return asked;
+  } catch (e) {
+    if (still()) {
+      endMcpWait(id);
+      setMcpAsk(id, null, chatTileErrorText(e));
+    }
+    return false;
+  }
+}
+
+/** 사람이 연 모델 메뉴의 설정 읽기 한 번 — 채팅 타일 `askCliSettings` 와 같은 조건 · 중복 억제. 답은 사건 `cliDefault` 로 칩 막대 · 메뉴 강도 머리를 채운다 */
+export async function askSideChatCliSettings(id: string): Promise<boolean> {
+  const l = lives[id];
+  if (!l || !cliSettingsWanted(l.cli, targets.get(id)?.model ?? l.state.model, l.state.status)) return false;
+  return settingsAsks.ask(id, () => withEpoch(id, (epoch) => sideChatCliSettings(id, epoch)));
 }
 
 // ── 연결 칩 ──
@@ -634,6 +787,9 @@ export function dismissSideChatError(id: string): void {
 export async function closeSideChatLive(id: string): Promise<void> {
   subs.get(id)?.();
   subs.delete(id);
+  endMcpWait(id);
+  settingsAsks.done(id);
+  compactMarks.delete(id);
   targets.delete(id);
   buffers.delete(id);
   failedJoins.delete(id);

@@ -32,6 +32,7 @@
     sideChats,
   } from "$lib/app/side-chats.svelte.js";
   import {
+    interruptSideChat,
     joinSideChat,
     removeSideChatLink,
     restartSideChat,
@@ -53,7 +54,8 @@
   import { displayCombo, effectiveCombo } from "$lib/keybindings";
   import { settings } from "$lib/settings.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import { anyModalOpen } from "$lib/app/keys.svelte.js";
+  import { anyModalOpen, appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
+  import { chatDockEsc } from "$lib/chat/side-chat-esc";
   import { veilVisible } from "$lib/app/veil.svelte.js";
   import { handheld, mobileLayout } from "$lib/app/mobile.svelte.js";
   import { shortcutTitle } from "$lib/status-items";
@@ -371,21 +373,37 @@
     closeChatDock(false); // 누른 곳이 곧 갈 곳이다
   }
 
-  /** 고정이면 닫지 않고 흘려보낸다(창의 Escape 사슬이 받는다) — 칸 · 찾기 띠 · 메뉴는 제 Escape 를 먼저 쓰고 전파를 멈춘다 */
+  let composeEndAt: number | null = null;
+  let stopAt: number | null = null;
+
+  /**
+   * 차례는 `chat/side-chat-esc` — 목록 · 면의 메뉴 → 보이는 채팅의 턴이 돌면 정지(■ 와 같은 일) → 독 닫기(고정이면 흘려보내 창의 Escape 사슬이 받는다).
+   * 칸 · 찾기 띠 · 메뉴는 제 Escape 를 먼저 쓰고 전파를 멈춘다.
+   */
   function onKeydown(ev: KeyboardEvent): void {
-    if (ev.key !== "Escape") return;
-    if (ev.isComposing || ev.keyCode === 229) return; // IME 조합을 끄는 Escape 는 칸의 것
-    if (listOpen) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      listOpen = false;
-      void focusHome();
-      return;
-    }
-    if (pinned) return;
+    const chat = section === "chat" ? current : null;
+    const now = Date.now();
+    const act = chatDockEsc(ev, {
+      now,
+      composeEndAt,
+      listOpen,
+      inner: face?.innerOpen() ?? false,
+      running: !!chat && sideChatLiveOf(chat.id)?.state?.status === "running",
+      appLayer: appEscapeLayerOpen(ev.target),
+      stopAt,
+      pinned,
+    });
+    if (act === "pass") return;
     ev.preventDefault();
     ev.stopPropagation();
-    closeChatDock();
+    if (act === "list") {
+      listOpen = false;
+      void focusHome();
+    } else if (act === "inner") face?.closeInner();
+    else if (act === "stop" && chat) {
+      stopAt = now;
+      void interruptSideChat(chat.id);
+    } else if (act === "close") closeChatDock();
   }
 
   // ---------------------------------------------------------------------------
@@ -488,6 +506,7 @@
   tabindex="-1"
   bind:this={dockEl}
   onkeydown={onKeydown}
+  oncompositionend={() => (composeEndAt = Date.now())}
 >
   <div class="top" data-chat-dock-top>
     <span aria-hidden="true"></span>

@@ -3,7 +3,7 @@
 // ⑤ 권한 카드 단추 둘 · diff · [허용] → decide{allow} · 카드가 떠도 입력 칸(빈 칸이면 보내기 자리 = [중지] · 글은 끼워 넣기로 보냄 — 카드 답 아님) ⑥ [중지] → interrupt ⑦ 모델 · 강도 → set_model · set_effort
 // ⑧ needs-terminal 알림 줄 ⑨ 리로드 → 같은 id 로 subscribe(open 없음) · [session-gone] 이면 open{resume} ⑩ 턴 중 닫기 → 확인 상자 → close
 // ⑬ Claude MCP · Write 카드 ⑭ 띄우는 중(보낸 뒤 턴 전) 닫기 → 확인 상자 · AI 고르기 상자의 모양 메뉴 ⑭-2 바쁜 채팅 타일이 든 탭 닫기 → 확인 상자(취소 · 확인 · 한가하면 묻지 않음).
-// ⑲ [+] → 파일 고르기 → 칩 · send{images, files} · 말풍선의 그림 · 파일 이름 ⑳ 빈 글 + 칩만 · 상한(8개 · 10 MB) ㉑ 붙여 넣기 · 입력 칸 · 대화 영역에 놓기(OS 파일 · 파일 짐 — 캔버스가 받아 한 번 · 미리보기 안 남음)
+// ⑲ [+] 메뉴 › 파일 업로드 → 파일 고르기 → 칩 · send{images, files} · 말풍선의 그림 · 파일 이름 ⑳ 빈 글 + 칩만 · 상한(8개 · 10 MB) ㉑ 붙여 넣기 · 입력 칸 · 대화 영역에 놓기(OS 파일 · 파일 짐 — 캔버스가 받아 한 번 · 미리보기 안 남음)
 // ㉒ 판 거절 · 첨부 판정 오류 문구 ㉓ 숨은 탭의 점 실행 → 권한 → 끝남 · 배너 · 그 탭을 보면 풀림 · 끊긴 턴은 배너 없음
 // ㉔ 메신저(채널 끔 → 0 · 권한 · 끝남 · 실패 = 와이어 stop · 1분 미만 버림 · 봇 이름표 · 미룬 턴의 걸린 시간) ㉕ 사이드 채팅 독 [conversation-in-chat-tile] 문구.
 // ㉖ 턴이 끝나 기록으로 그린 첨부 말 — 파일 칩 · 그림(경로 글 없음) ㉗ Read 카드 경로 한 번 ㉘ 작은 타일(560×400)의 긴 카드 — 단추가 보이고 긴 몫만 구른다
@@ -415,12 +415,14 @@ const endTurn = async (turn) => {
   await sleep(400);
 };
 
-// ⑲ [+] → 파일 고르기 → 칩 → send{images, files}
+// ⑲ [+] 메뉴 › 파일 업로드 → 파일 고르기 → 칩 → send{images, files}
 await ev(`(() => { const i = document.querySelector('${L} [data-chat-tile-pick]'); window.__picked = 0; i.click = () => { window.__picked += 1; }; return 1; })()`);
 const plusAt = await evj(`(() => { const b = document.querySelector('${L} [data-chat-tile-plus]'); return b ? JSON.stringify({ label: b.getAttribute('aria-label'), menu: b.hasAttribute('aria-haspopup') }) : 'null'; })()`);
-check("⑲ [+] 단추 — 이름 '파일 업로드' · 메뉴 없음", plusAt, { label: "파일 업로드", menu: false });
+check("⑲ [+] 단추 — 이름 '파일 업로드 · MCP' · 메뉴", plusAt, { label: "파일 업로드 · MCP", menu: true });
 await clickAt(`document.querySelector('${L} [data-chat-tile-plus]')`);
-check("⑲ [+] 누름 = 숨은 파일 고르기", await ev(`window.__picked`), 1);
+await waitFor(`!!document.querySelector('[data-toolbar-menu] [data-menu-key="attach"]')`, 2000);
+await clickAt(`document.querySelector('[data-toolbar-menu] [data-menu-key="attach"]')`);
+check("⑲ [+] › 파일 업로드 = 숨은 파일 고르기 · 메뉴 닫힘", [await ev(`window.__picked`), await ev(`!document.querySelector('[data-toolbar-menu]')`)], [1, true]);
 await pickFiles(["shot.png", "main.ts"]);
 check("⑲ 칩 둘 · 준비됨", await waitFor(`[...document.querySelectorAll('${L} [data-flip-attachment]')].length === 2 && !document.querySelector('${L} [data-flip-attachment].staging')`, 4000), true);
 check("⑲ 칩 이름", (await chips()).map(([n]) => n), ["shot.png", "main.ts"]);

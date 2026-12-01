@@ -10,6 +10,8 @@
     /** 채팅 타일만 — 강도를 고르지 않았을 때 흐리게 채울 CLI 기본 강도 */
     ghost?: string | null;
     title: string;
+    /** 사이드 채팅만 — 확인하지 않은 CLI 버전이면 경고 표 */
+    untested?: string | null;
     open: boolean;
     locked: boolean;
     onopen: (el: HTMLElement) => void;
@@ -20,35 +22,9 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import { aiIconName } from "$lib/pane-icons";
-  import { effortName, keywordModelLabel, type SideChatControls } from "$lib/chat/side-chat-controls.svelte";
-  import { t } from "$lib/i18n/i18n.svelte.js";
 
-  let {
-    ctl,
-    view,
-    cliName = "",
-    touch = false,
-  }: { ctl?: SideChatControls; view?: KeywordView; cliName?: string; touch?: boolean } = $props();
+  let { view: k, touch = false }: { view: KeywordView | null; touch?: boolean } = $props();
 
-  const k = $derived.by((): (KeywordView & { untested: string | null }) | null => {
-    if (view) return { ...view, untested: null };
-    const chat = ctl?.chat;
-    if (!ctl || !chat) return null;
-    const c = ctl;
-    const effortText = t("app.chatDock.effort.chip", { e: effortName(chat.effort) });
-    const head = `${cliName} · ${keywordModelLabel(chat.model)}${c.effortShown ? ` · ${effortText}` : ""}`;
-    return {
-      cli: chat.cli,
-      label: keywordModelLabel(chat.model),
-      efforts: c.effortShown ? c.efforts : [],
-      effort: chat.effort,
-      title: c.untested ? `${head}\n${t("app.chatDock.chip.untested", { v: c.untested })}` : head,
-      open: c.modelOpen,
-      locked: false,
-      onopen: (el) => c.toggleModel(el),
-      untested: c.untested,
-    };
-  });
   const logo = $derived(k ? aiIconName(k.cli) : null);
   const filled = $derived(k ? k.efforts.indexOf(k.effort) + 1 : 0);
   const ghost = $derived(k && filled === 0 && k.ghost ? k.efforts.indexOf(k.ghost) + 1 : 0);

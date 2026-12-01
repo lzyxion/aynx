@@ -174,10 +174,26 @@ fn side_chat_stdin_only_human() {
     // (단계 1 — 공용 코어) 지은 걸음이 stdin 에 닿는 길은 코어의 `apply` 하나이고, 이 표가 그것을 부르는 곳은 사람의 op 다섯(글 · 끊기 · 모델 ·
     // 강도 · 결정)뿐이다. 코어 안에서 stdin 에 줄을 넣는 곳은 `apply`(걸음의 줄)와 띄울 때의 악수 둘뿐이고, 코어는 어댑터의 `encode_*` 를
     // 부르지 않는다(아래 훑기 — 코어 폴더는 빼지 않는다).
-    assert_eq!(SRC.matches("chat_proc::apply(").count(), 6, "사람의 op 다섯 + 서버가 대신 낸 허용 하나");
+    // (판 48) 사람이 부른 압축 · 사람이 연 MCP 상태 · 설정 읽기도 그 op 몸에서만 — 서버는 스스로 압축하거나 읽지 않는다. 속도 등급은 stdin 을 짓지 않는다.
+    assert_eq!(SRC.matches("chat_proc::apply(").count(), 9, "사람의 op 여덟 + 서버가 대신 낸 허용 하나");
     assert!(body_of(SRC, "fn policy_answer(").contains("chat_proc::apply(chat, st, step)"));
-    for f in ["fn op_send(", "fn op_interrupt(", "fn op_set_model(", "fn op_set_effort(", "fn op_decide("] {
+    for f in ["fn op_send(", "fn op_interrupt(", "fn op_set_model(", "fn op_set_effort(", "fn op_decide(", "fn op_compact(", "fn op_mcp_status(", "fn op_cli_settings("] {
         assert_eq!(body_of(SRC, f).matches("chat_proc::apply(&*chat, &mut st, step)").count(), 1, "{f}");
+    }
+    for (call, f, op) in [
+        (".encode_compact(instructions.as_deref())", "fn op_compact(", "\"side_chat_compact\" => op_compact(body(b)?)"),
+        (".encode_mcp_status()", "fn op_mcp_status(", "\"side_chat_mcp_status\" => op_mcp_status(body(b)?)"),
+        (".encode_cli_settings()", "fn op_cli_settings(", "\"side_chat_cli_settings\" => op_cli_settings(body(b)?)"),
+        (".encode_set_tier(b.tier.as_deref())", "fn op_set_tier(", "\"side_chat_set_tier\" => op_set_tier(body(b)?)"),
+    ] {
+        let name = &call[..call.find('(').unwrap() + 1];
+        assert_eq!(SRC.matches(name).count(), 1, "{name} 를 부르는 곳은 하나");
+        assert!(body_of(SRC, f).contains(call), "{f}");
+        assert!(SRC.contains(op), "{op}");
+    }
+    assert!(!body_of(SRC, "fn op_set_tier(").contains("chat_proc::apply("), "속도 등급은 stdin 을 짓지 않는다");
+    for f in ["fn op_compact(", "fn op_mcp_status(", "fn op_cli_settings("] {
+        assert!(!body_of(SRC, f).contains("spawn("), "{f} 띄우지 않는다");
     }
     assert_eq!(CORE_IO.matches(".stdin.send(").count(), 1);
     assert!(body_of(CORE_IO, "pub(crate) fn apply<").contains("if p.stdin.send(line).is_err() {"));
@@ -198,7 +214,10 @@ fn side_chat_stdin_only_human() {
         {
             continue;
         }
-        for bad in ["encode_user(", "encode_decision(", "encode_interrupt(", "encode_set_model(", "encode_set_effort(", "link_header(", "link_headers("] {
+        for bad in [
+            "encode_user(", "encode_decision(", "encode_interrupt(", "encode_set_model(", "encode_set_effort(", "encode_compact(", "encode_mcp_status(",
+            "encode_cli_settings(", "encode_set_tier(", "link_header(", "link_headers(",
+        ] {
             assert!(!src.contains(bad), "{name} 가 {bad} 를 부른다");
         }
         // (5단계) 연결을 바꾸는 것은 op `side_chat_link` 하나 — MCP · 오케스트레이션 · GUI 어디서도 표를 직접 바꾸지 않는다.
@@ -227,6 +246,10 @@ fn side_chat_stdin_only_human() {
     // 승인 등급 프레임은 여전히 `ops_approve` 하나 — 사이드 채팅 결정은 쓰기 등급이다.
     use super::ipc::{frame, Grade};
     assert_eq!(frame::required_grade("side_chat_decide"), Some(Grade::Write));
+    for op in ["side_chat_compact", "side_chat_set_tier", "side_chat_mcp_status", "side_chat_cli_settings"] {
+        assert_eq!(frame::required_grade(op), Some(Grade::Write), "{op}");
+        assert!(super::side_chat::is_side_chat_op(op), "{op}");
+    }
 }
 
 /// 사이드 채팅 파일 첨부(판 32) — 채팅 자기 폴더의 `attachments` 가 링크(정션)나 파일이면 쓰지 않는다(밖으로 새지 않게). 정션을 만드는 데
@@ -393,6 +416,10 @@ fn side_chat_ops_have_grades() {
         "side_chat_seen",
         "side_chat_set_perm_mode",
         "side_chat_forget_allow",
+        "side_chat_compact",
+        "side_chat_set_tier",
+        "side_chat_mcp_status",
+        "side_chat_cli_settings",
     ] {
         assert_eq!(frame::required_grade(op), Some(Grade::Write), "{op}");
         assert!(super::side_chat::is_side_chat_op(op));
@@ -417,6 +444,8 @@ pub(super) const REWIND_MARK_ENV: &str = "AYNX_TEST_CHAT_TILE_REWIND_MARK";
 /// 다시 띄울 때 고르는 시험 이름(libtest `--exact`).
 pub(super) const FAKE_TEST: &str = "server::tests_side_chat::fake_cli";
 const CLAUDE_FIX: &str = include_str!("../side_chat/fixtures/claude-2.1.309.jsonl");
+/// 실측 2.1.332 `get_settings` 답(첫 줄 — `effective` · `sources` 에 `SECRET` 값).
+const CLAUDE_SETTINGS: &str = include_str!("../side_chat/fixtures/claude-2.1.332-settings.jsonl");
 
 /// 가짜 Claude(`-p` stream-json) — stdin 줄마다 길이를 stderr 로 되돌리고(메아리), 재료의 줄을 낸다:
 /// `initialize` → 답(0줄 — 요청 id 를 받은 것으로) · 글 1 → 글만 턴(1–11) · 글 2 → WebFetch 권한 요청(12–20)에서 답을 기다려 **허용**이면
@@ -478,6 +507,12 @@ fn run_fake() -> i32 {
                 if kind == "rewind_conversation" {
                     late_rewind_mark(v["request"]["target_message_uuid"].as_str().unwrap_or(""));
                 }
+            }
+            // (판 48 설정 읽기 시험) 실측 답 · 진짜 CLI 처럼 조금 늦게 — 기다리는 동안의 둘째 읽기를 본다
+            (Some("control_request"), Some("get_settings")) => {
+                let id = v["request_id"].as_str().unwrap_or("");
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                emit(&[&CLAUDE_SETTINGS.lines().next().unwrap_or("").replace("\"RID\"", &format!("\"{id}\""))]);
             }
             (Some("user"), _) => {
                 turn += 1;
@@ -998,6 +1033,97 @@ mod live {
         assert_eq!(perm_file(c3)["mode"], "auto", "새 채팅의 모드는 곧바로 그 채팅에 적힌다");
         a.ok(Grade::Write, "side_chat_set_perm_mode", json!({ "chat": c3, "mode": "manual" })).await;
         assert_eq!(a.ok(Grade::Write, "side_chat_open", open(chat)).await["permMode"], "manual", "옛 채팅은 제 모드");
+
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        side_chat::set_fake_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// (판 48) 사이드 채팅 미터 — 열기 스냅숏의 새 칸(비어 있음 · `defaultKnown:false`) · 띄우기 전 거절(압축 `[not-started]` · MCP 읽기 `false` ·
+    /// Claude 속도 `[unsupported]`) · 첫 턴의 `cliDefault` · `mcpStatus{init}` 사건(채팅 타일과 같은 꼴) · 다시 붙기 스냅숏 · MCP 읽기는 줄 하나를
+    /// 보내고 답을 기다리는 동안 `[mcp-status-busy]` · 설정 읽기도 같은 꼴(`[cli-settings-busy]` · 답의 `SECRET` 값은 사건 · 스냅숏에 없다) · 사람이 부른 압축은 `/compact` 줄 하나(두 번째는 `[turn-running]`) · 낡은 세대 거절. 진짜 CLI 없음.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn side_chat_meters_with_fake_cli() {
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("meters");
+        let log = root.join("stdin.log");
+        let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        side_chat::set_fake_for_test(Some(FakeCli {
+            exe,
+            args: [FAKE_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect(),
+            env: vec![(FAKE_ENV.into(), "1".into()), (STDIN_LOG_ENV.into(), log.to_string_lossy().into_owned())],
+            root: root.to_path_buf(),
+            mcp_port: None,
+            conv_roots: Vec::new(),
+        }));
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        let chat = "sm0001";
+        let snap = a.ok(Grade::Write, "side_chat_open", json!({ "chat": chat, "cli": "claude", "model": "", "mode": { "kind": "fresh" }, "window": "main" })).await;
+        for k in ["context", "lastCompaction", "mcpStatus", "tier", "tiers", "cliModel", "cliDefault"] {
+            assert!(snap.get(k).is_some_and(Value::is_null), "{k}: {snap}");
+        }
+        assert_eq!(snap["defaultKnown"], false);
+
+        // ── 띄우기 전 — 띄우지 않는다 ──
+        assert_eq!(err_code(a.call(Grade::Read, "side_chat_compact", json!({ "chat": chat, "epoch": 0 })).await), code::GRADE_MISMATCH);
+        assert!(a.err(Grade::Write, "side_chat_compact", json!({ "chat": chat, "epoch": 0 })).await.contains("[not-started]"));
+        assert!(a.err(Grade::Write, "side_chat_compact", json!({ "chat": chat, "epoch": 0, "instructions": "a\u{7}b" })).await.contains("[bad-instructions]"));
+        assert!(a.err(Grade::Write, "side_chat_compact", json!({ "chat": chat, "epoch": 99 })).await.contains("[stale-chat]"));
+        assert_eq!(a.ok(Grade::Write, "side_chat_mcp_status", json!({ "chat": chat, "epoch": 0 })).await, false);
+        assert_eq!(a.ok(Grade::Write, "side_chat_cli_settings", json!({ "chat": chat, "epoch": 0 })).await, false);
+        assert!(a.err(Grade::Write, "side_chat_set_tier", json!({ "chat": chat, "epoch": 0, "tier": "priority" })).await.contains("[unsupported]"));
+        assert!(a.err(Grade::Write, "side_chat_set_tier", json!({ "chat": chat, "epoch": 0, "tier": "bad id" })).await.contains("[bad-tier]"));
+        assert_eq!(a.ok(Grade::Write, "side_chat_set_tier", json!({ "chat": chat, "epoch": 0, "tier": "" })).await, false);
+        assert!(a.err(Grade::Write, "side_chat_mcp_status", json!({ "chat": "sm9999", "epoch": 0 })).await.contains("[session-gone]"));
+        assert!(!root.join(".run").exists() || std::fs::read_dir(root.join(".run")).unwrap().next().is_none(), "새 op 는 띄우지 않는다");
+
+        // ── 첫 턴 — CLI 기본 모델 · MCP 줄(채팅 타일 사건과 같은 꼴) ──
+        let r = a.ok(Grade::Write, "side_chat_send", json!({ "chat": chat, "epoch": 0, "text": "hello", "clientId": "c1" })).await;
+        let e1 = r["epoch"].as_u64().unwrap();
+        let evs = a.until(chat, |e| t(e) == "turnEnded").await;
+        let find = |kind: &str| evs.iter().find(|e| t(&e["ev"]) == kind).map(|e| e["ev"].clone());
+        assert_eq!(find("cliDefault"), Some(json!({ "t": "cliDefault", "model": "claude-haiku-5-5", "effort": null, "defaultKnown": false })));
+        assert_eq!(find("mcpStatus"), Some(json!({ "t": "mcpStatus", "source": "init", "servers": [] })));
+        let snap = a.ok(Grade::Read, "side_chat_attach", json!({ "chat": chat, "window": "main" })).await;
+        assert_eq!(snap["cliDefault"], json!({ "model": "claude-haiku-5-5", "effort": null }));
+        assert_eq!(snap["mcpStatus"], json!({ "source": "init", "stale": false, "servers": [] }));
+
+        // ── 사람이 연 MCP 읽기 — 줄 하나 · 답을 기다리는 동안은 다시 받지 않는다 ──
+        assert_eq!(a.ok(Grade::Write, "side_chat_mcp_status", json!({ "chat": chat, "epoch": e1 })).await, true);
+        assert!(a.err(Grade::Write, "side_chat_mcp_status", json!({ "chat": chat, "epoch": e1 })).await.contains("[mcp-status-busy]"));
+        assert!(a.err(Grade::Write, "side_chat_mcp_status", json!({ "chat": chat, "epoch": 0 })).await.contains("[stale-chat]"));
+
+        // ── 사람이 연 모델 메뉴의 설정 읽기 — 줄 하나 · 기다리는 동안 둘째는 거절 · 답은 실효 모델 · 강도 낱말만 · 답 뒤에는 다시 ──
+        let settings = json!({ "chat": chat, "epoch": e1 });
+        assert_eq!(a.ok(Grade::Write, "side_chat_cli_settings", settings.clone()).await, true);
+        assert!(a.err(Grade::Write, "side_chat_cli_settings", settings.clone()).await.contains("[cli-settings-busy]"));
+        assert!(a.err(Grade::Write, "side_chat_cli_settings", json!({ "chat": chat, "epoch": 0 })).await.contains("[stale-chat]"));
+        let evs = a.until(chat, |e| t(e) == "cliDefault").await;
+        assert_eq!(evs.last().unwrap()["ev"], json!({ "t": "cliDefault", "model": "claude-fable-5-2", "effort": "high", "defaultKnown": false }));
+        let snap = a.ok(Grade::Read, "side_chat_attach", json!({ "chat": chat, "window": "main" })).await;
+        assert_eq!(snap["cliDefault"], json!({ "model": "claude-fable-5-2", "effort": "high" }));
+        let shown = format!("{evs:?}{snap}");
+        assert!(!shown.contains("SECRET"), "답의 사용자 설정이 사건 · 스냅숏에 샜다");
+        assert_eq!(a.ok(Grade::Write, "side_chat_cli_settings", settings.clone()).await, true, "답 뒤에는 다시");
+        a.until(chat, |e| t(e) == "cliDefault").await;
+
+        // ── 사람이 부른 압축 — `/compact` 줄 하나 · 그 턴은 압축 표지로 열린다 ──
+        assert_eq!(a.ok(Grade::Write, "side_chat_compact", json!({ "chat": chat, "epoch": e1 })).await, true);
+        assert!(a.err(Grade::Write, "side_chat_compact", json!({ "chat": chat, "epoch": e1 })).await.contains("[turn-running]"));
+        let evs = a.until(chat, |e| t(e) == "permission").await;
+        let k = kinds(&evs);
+        assert_eq!(&k[..2], ["turnStarted", "compaction"], "{k:?}");
+        assert_eq!(evs[1]["ev"]["trigger"], "manual");
+        let sent: Vec<Value> = std::fs::read_to_string(&log).unwrap().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        assert_eq!(sent.iter().filter(|v| v["request"]["subtype"] == "mcp_status").count(), 1);
+        assert_eq!(sent.iter().filter(|v| v["request"]["subtype"] == "get_settings").count(), 2, "기다리는 동안의 둘째는 보내지 않았다");
+        let compacts: Vec<&Value> = sent.iter().filter(|v| v["type"] == "user").collect();
+        assert_eq!(compacts.last().unwrap()["message"]["content"], "/compact");
+        assert_eq!(compacts.len(), 2, "사람 글 하나 + 압축 하나");
 
         assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
         let _ = tokio::time::timeout(Duration::from_secs(5), server).await;

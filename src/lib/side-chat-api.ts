@@ -6,6 +6,7 @@
 
 import { Channel, invoke } from "./ipc";
 import type { TranscriptLink } from "$lib/context";
+import type { ChatTileCompaction, ChatTileContext, ChatTileTiers } from "$lib/chat-tile/chat-tile-api";
 
 export type SideChatCli = "claude" | "codex";
 /** `mcpTool` = 외부 MCP 서버의 도구 */
@@ -75,7 +76,7 @@ export type SideChatEv =
   | { t: "cliCollab"; mode: string; choices: string[]; chosen?: string | null }
   /** 채팅 타일만 — `/` 메뉴 재료(스킬 경로는 오지 않는다) · `terminal` = CLI 가 터미널 전용이라 알린 이름 */
   | { t: "commands"; commands: SlashCommandView[]; terminal: string[] }
-  /** 채팅 타일만 — 받기만 한 맥락 사용량 · `window` 모름 = null */
+  /** 받기만 한 맥락 사용량 · `window` 모름 = null(사이드 채팅은 판 48 부터) */
   | { t: "contextUsage"; used: number; window: number | null; source: string }
   | { t: "compaction"; phase: "started" | "done"; trigger: string | null; preTokens: number | null; postTokens: number | null }
   /** 채팅 타일만 — 이 프로세스가 되감을 수 있는 범위 */
@@ -95,15 +96,15 @@ export type SideChatEv =
       skippedLinks: number | null;
       error: string | null;
     }
-  /** 채팅 타일만 — CLI 가 실은 MCP 서버의 상태(받기만 · 허용 목록 칸뿐) */
+  /** CLI 가 실은 MCP 서버의 상태(받기만 · 허용 목록 칸뿐 · 사이드 채팅은 판 48 부터) */
   | { t: "mcpStatus"; servers: McpRowView[]; source: "init" | "startup" | "list" }
   /** 채팅 타일만 — Codex 스레드 목표 · `null` = 없음(지움) */
   | { t: "goal"; goal: GoalViewWire | null }
   /** 채팅 타일만 — Codex 검토 표지. `label` = CLI 가 지은 짧은 이름 */
   | { t: "review"; phase: "started" | "done" | "stopped"; label: string; text: string | null }
-  /** 채팅 타일만 — Codex 모델마다 고를 수 있는 속도 등급 · 스레드의 지금 값 */
+  /** Codex 모델마다 고를 수 있는 속도 등급 · 스레드의 지금 값(사이드 채팅은 판 48 부터) */
   | { t: "serviceTiers"; byModel: Record<string, TierView[]>; thread: string | null }
-  /** 채팅 타일만 — 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도(모르면 null) · 서버가 이 대화의 처음 모델을 아는지 */
+  /** 모델을 고르지 않고 뜬 CLI 가 알린 실제 모델 · 강도(모르면 null) · 서버가 이 대화의 처음 모델을 아는지(사이드 채팅은 늘 거짓) */
   | { t: "cliDefault"; model: string; effort: string | null; defaultKnown?: boolean }
   /** 채팅 타일만 — 하위 에이전트 · 셸 작업 하나의 지금 상태(턴 밖에서도 온다) */
   | { t: "task"; task: TaskViewWire }
@@ -234,6 +235,15 @@ export interface SideChatSnapshot {
   /** 지금 턴의 사건(지난 턴은 기록 파일) */
   liveTurn: SideChatEv[];
   pending: PermissionEv[];
+  /** 판 48 — 채팅 타일 스냅숏과 같은 이름 · 같은 꼴. 옛 서버는 칸이 없다(= 모름) */
+  context?: ChatTileContext | null;
+  lastCompaction?: ChatTileCompaction | null;
+  mcpStatus?: unknown;
+  tier?: string | null;
+  tiers?: ChatTileTiers | null;
+  cliModel?: string | null;
+  cliDefault?: { model: string; effort: string | null } | null;
+  defaultKnown?: boolean;
 }
 
 export interface SideChatRow {
@@ -330,6 +340,26 @@ export function sideChatSetPermMode(chat: string, mode: PermMode): Promise<SideC
 
 export function sideChatForgetAllow(chat: string, kind: string): Promise<SideChatPermView> {
   return invoke("side_chat_forget_allow", { chat, kind });
+}
+
+/** 사람이 부른 맥락 압축 — 띄우지 않는다. 지침은 Claude 만(Codex 면 `[bad-instructions]`) */
+export function sideChatCompact(chat: string, epoch: number, instructions: string | null): Promise<boolean> {
+  return invoke("side_chat_compact", { chat, epoch, instructions });
+}
+
+/** Codex 속도 등급 — `null` = CLI 기본. 도는 어댑터에 반영했으면 참, 다음 띄우기 값으로만 기억했으면 거짓(서버 메모리뿐) */
+export function sideChatSetTier(chat: string, epoch: number, tier: string | null): Promise<boolean> {
+  return invoke("side_chat_set_tier", { chat, epoch, tier });
+}
+
+/** MCP 상태 읽기 — 답은 사건 `mcpStatus{list}`. 프로세스가 없거나 옛 서버면 오류 없이 거짓 */
+export function sideChatMcpStatus(chat: string, epoch: number): Promise<boolean> {
+  return invoke("side_chat_mcp_status", { chat, epoch });
+}
+
+/** 모델 메뉴의 설정 읽기(Claude) — 답은 사건 `cliDefault`(실효 모델 · 강도). 프로세스가 없거나 Codex · 옛 서버면 오류 없이 거짓 */
+export function sideChatCliSettings(chat: string, epoch: number): Promise<boolean> {
+  return invoke("side_chat_cli_settings", { chat, epoch });
 }
 
 export function sideChatClose(chat: string): Promise<boolean> {

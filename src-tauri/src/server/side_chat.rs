@@ -25,8 +25,9 @@
 //! ## stdin — 사람의 글과 사람의 결정뿐
 //!
 //! stdin 에 줄을 넣는 것은 코어의 쓰기 스레드 하나이고(이 파일은 `chat_proc::apply` 로만 넘긴다) 줄을 짓는 것은 어댑터뿐이다: 악수 · CLI 물음에 대한
-//! 고정 답 · 사람 글(op `side_chat_send` 에서만 — 연결 머리글 · 서버가 확인한 첨부 그림 포함) · 끊기 · 모델 · 강도 바꾸기(사람의 op 에서만) ·
+//! 고정 답 · 사람 글(op `side_chat_send` 에서만 — 연결 머리글 · 서버가 확인한 첨부 그림 포함) · 끊기 · 모델 · 강도 바꾸기 · 압축 · MCP 상태 · 설정 읽기(사람의 op 에서만) ·
 //! 권한 결정(사람의 그 자리 결정은 op `side_chat_decide` 에서만, 그 밖은 사람이 그 채팅에 정한 모드 · 허용 목록에 따라 서버가 대신 내는 허용뿐).
+//! 속도 등급(op `side_chat_set_tier`)은 stdin 을 짓지 않고 다음 턴 몸에만 실린다.
 //! MCP · 오케스트레이션 · AI 문자열에서 여기로 오는 길은 없다(시험 `side_chat_stdin_only_human` → docs/invariants.md 전문 4).
 //!
 //! ## 권한 모드(`side_chat::perm`)
@@ -70,11 +71,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::chat_proc::{self, Core, Launch, ProcExit, ProcId, Spot, Status};
+use super::chat_tile::{cli_default_view, cli_default_wire, mcp_status_wire, CompactSeen, ContextSeen, McpSeen, TiersSeen};
 use super::ipc::WireError;
 use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
 use crate::orchestration::turn;
-use crate::side_chat::event::{model_ok, uuid_ok, word_ok, Mode, ResolvedBy};
+use crate::side_chat::event::{model_ok, tier_ok, uuid_ok, word_ok, CompactPhase, Mode, ResolvedBy};
 use crate::side_chat::perm::{self, ChatPerm, PermMode};
 use crate::side_chat::{claude, codex, store, Adapter, Cli, Decision, Ev};
 
@@ -114,6 +116,10 @@ pub(crate) fn is_side_chat_op(op: &str) -> bool {
             | "side_chat_seen"
             | "side_chat_set_perm_mode"
             | "side_chat_forget_allow"
+            | "side_chat_compact"
+            | "side_chat_set_tier"
+            | "side_chat_mcp_status"
+            | "side_chat_cli_settings"
     )
 }
 
@@ -156,7 +162,28 @@ struct State {
     mcp: Vec<String>,
     /// 서버가 권한 요청에 대신 답할지는 이것만 본다 — 사람의 op 가 바꿀 때마다 저장한다.
     perm: ChatPerm,
+    /// 채팅 타일 스냅숏과 같은 칸들 — 띄운 뒤에도 지우지 않는다(다음 CLI 가 곧 다시 알린다). MCP 줄은 띄우면 `stale`.
+    context: Option<ContextSeen>,
+    last_compaction: Option<CompactSeen>,
+    mcp_status: Option<McpSeen>,
+    /// 사람이 연 MCP 상태 읽기의 답을 기다린다 — 답이 오거나 [`MCP_WAIT`] 가 지나면 다음 읽기를 받는다.
+    mcp_asked: Option<Instant>,
+    /// 모델 메뉴의 설정 읽기가 답을 기다린다 — `cliDefault` 가 오거나 [`SETTINGS_WAIT`] 가 지나면 다음 읽기를 받는다(모르는 답은 사건이 없다).
+    settings_asked: Option<Instant>,
+    /// 사람이 고른 Codex 속도 등급 — 메모리뿐 · 다시 띄울 때 어댑터에 싣는다(턴 몸에만).
+    tier: Option<String>,
+    tiers: Option<TiersSeen>,
+    /// CLI 가 마지막 `Ready` 에 알린 모델 — 고른 모델이 없을 때 속도 등급 표의 열쇠.
+    cli_model: Option<String>,
+    /// 모델을 고르지 않고 뜬 CLI 가 알린 `(모델, 강도)`. 사람이 모델을 고르거나 프로세스가 끝나면 지운다.
+    cli_default: Option<(String, Option<String>)>,
 }
+
+/// 채팅 타일과 같은 시한.
+const MCP_WAIT: Duration = Duration::from_secs(15);
+const SETTINGS_WAIT: Duration = Duration::from_secs(15);
+/// 압축 지침 — 바이트(채팅 타일과 같다).
+const COMPACT_INSTRUCTIONS_MAX: usize = 4 * 1024;
 
 struct Chat {
     id: String,
@@ -197,8 +224,17 @@ fn windows_of(st: &State) -> Vec<String> {
     st.viewers.iter().map(|v| v.window.clone()).collect()
 }
 
-fn event_body(windows: &[String], chat: &str, proc: ProcId, seq: u64, ev: &Ev) -> Value {
-    json!({ "windows": windows, "chat": chat, "epoch": proc, "seq": seq, "ev": ev })
+fn event_body(st: &State, chat: &str, proc: ProcId, seq: u64, ev: &Ev) -> Value {
+    json!({ "windows": windows_of(st), "chat": chat, "epoch": proc, "seq": seq, "ev": ev_wire(st, ev) })
+}
+
+/// 채팅 타일 사건과 같은 꼴 — MCP 줄에는 표 둘을 얹고, CLI 기본에는 되돌릴 수 없음(`defaultKnown:false` — 사이드 채팅에는 Default 로 되돌리는 op 가 없다)을 싣는다.
+fn ev_wire(st: &State, ev: &Ev) -> Value {
+    match ev {
+        Ev::McpStatus { servers, source } => mcp_status_wire(servers, source, &st.mcp),
+        Ev::CliDefault { model, effort } => cli_default_wire(model, effort.as_deref(), false),
+        _ => json!(ev),
+    }
 }
 
 impl chat_proc::Host for Chat {
@@ -229,9 +265,12 @@ impl chat_proc::Host for Chat {
     /// 보는 창이 없으면 `windows: []` — 다시 붙는 창은 스냅숏으로 맞춘다.
     fn on_event(&self, st: &mut State, proc: ProcId, seq: u64, ev: &Ev) {
         match ev {
-            Ev::Ready { conversation_id, .. } => {
+            Ev::Ready { conversation_id, model, .. } => {
                 if conversation_id.is_some() {
                     st.conv_seen = conversation_id.clone();
+                }
+                if model.is_some() {
+                    st.cli_model = model.clone();
                 }
                 self.cv.notify_all();
             }
@@ -247,7 +286,10 @@ impl chat_proc::Host for Chat {
                 }
             }
             Ev::McpServers { names } => st.mcp = names.clone(),
-            Ev::Exited { .. } => self.cv.notify_all(),
+            Ev::Exited { .. } => {
+                st.cli_default = None;
+                self.cv.notify_all();
+            }
             // 사람이 그 채팅에 정한 모드 · 허용 목록이 허용하면 카드 없이 서버가 허용으로 답한다
             Ev::Permission { request_id, kind, title, tool_name, .. } => {
                 let key = perm::key_of(*kind, tool_name, &st.mcp);
@@ -259,14 +301,33 @@ impl chat_proc::Host for Chat {
                         tool_name: tool_name.clone(),
                         by,
                     };
-                    hub::emit(EVENT, event_body(&windows_of(st), &self.id, proc, seq, &shown));
+                    hub::emit(EVENT, event_body(st, &self.id, proc, seq, &shown));
                     policy_answer(self, st, request_id, by);
                     return;
                 }
             }
+            Ev::ContextUsage { used, window, source } => st.context = Some(ContextSeen { used: *used, window: *window, source }),
+            Ev::Compaction { phase: CompactPhase::Done, trigger, pre_tokens, post_tokens } => {
+                st.last_compaction = Some(CompactSeen { trigger: trigger.clone(), pre_tokens: *pre_tokens, post_tokens: *post_tokens })
+            }
+            Ev::McpStatus { servers, source } => {
+                if *source == "list" {
+                    st.mcp_asked = None;
+                }
+                st.mcp_status = Some(McpSeen { servers: servers.clone(), source, stale: false });
+            }
+            Ev::Notice { code: "mcp-status-failed", .. } => st.mcp_asked = None,
+            Ev::ServiceTiers { by_model, thread } => st.tiers = Some(TiersSeen { by_model: by_model.clone(), thread: thread.clone() }),
+            // 고른 모델이 있으면(이 프로세스가 뜬 뒤 고른 것 포함) 받지 않는다
+            Ev::CliDefault { model, effort } => {
+                st.settings_asked = None;
+                if st.model.is_empty() {
+                    st.cli_default = Some((model.clone(), effort.clone()));
+                }
+            }
             _ => {}
         }
-        hub::emit(EVENT, event_body(&windows_of(st), &self.id, proc, seq, ev));
+        hub::emit(EVENT, event_body(st, &self.id, proc, seq, ev));
     }
 
     /// 토큰은 정확히 이 세대만 거둔다 — 늦은 끝 정리가 새 세대의 칸을 건드리지 않게. 대화를 놓았다고 적어야 채팅 지우기가 "방금 쓰임"에 막히지 않는다.
@@ -528,7 +589,7 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             if let Some((dir, _)) = &attach_dir {
                 a.extend(["--add-dir".to_string(), dir.clone()]);
             }
-            (a, Box::new(claude::Claude::new(&o)))
+            (a, Box::new(claude::Claude::new(&o).with_meters()))
         }
         Cli::Codex => {
             let names = user_names;
@@ -565,7 +626,8 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             argv.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));
             // 지침은 이 프로세스가 파일에서 직접 읽는다 — op 몸으로 받지 않는다
             let person = read_capped(&root.join(store::INSTRUCTIONS_FILE));
-            (argv, Box::new(codex::Codex::new(&o).person_instructions(person.as_deref())))
+            let a = codex::Codex::new(&o).person_instructions(person.as_deref()).with_meters().with_tier(st.tier.as_deref());
+            (argv, Box::new(a))
         }
     };
     #[cfg(test)]
@@ -593,6 +655,12 @@ fn spawn(chat: &Arc<Chat>, st: &mut State) -> Result<(), WireError> {
     log::line(format!("side chat {} — started {} (process {proc}, pid {pid})", chat.id, cli_name(st.cli)));
     st.conv_seen = None;
     st.sent.clear();
+    // 새 프로세스는 아직 MCP 상태를 알리지 않았다
+    st.mcp_asked = None;
+    st.settings_asked = None;
+    if let Some(m) = st.mcp_status.as_mut() {
+        m.stale = true;
+    }
     Ok(())
 }
 
@@ -708,6 +776,25 @@ struct ForgetBody {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct CompactBody {
+    chat: String,
+    epoch: u64,
+    #[serde(default)]
+    instructions: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TierBody {
+    chat: String,
+    epoch: u64,
+    /// `None` · 빈 값 = CLI 기본.
+    #[serde(default)]
+    tier: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ChatBody {
     chat: String,
 }
@@ -743,6 +830,10 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
         "side_chat_seen" => Ok(op_seen(body(b)?)),
         "side_chat_set_perm_mode" => op_set_perm_mode(body(b)?),
         "side_chat_forget_allow" => op_forget_allow(body(b)?),
+        "side_chat_compact" => op_compact(body(b)?),
+        "side_chat_set_tier" => op_set_tier(body(b)?),
+        "side_chat_mcp_status" => op_mcp_status(body(b)?),
+        "side_chat_cli_settings" => op_cli_settings(body(b)?),
         _ => Err(WireError::new(super::ipc::frame::code::UNKNOWN_OP, format!("unknown op: {op}"))),
     }
 }
@@ -767,6 +858,15 @@ fn snapshot(chat: &Chat, st: &State, links: Value) -> Value {
         "permAllow": st.perm.allow,
         "liveTurn": st.core.live_turn(),
         "pending": st.core.pending(),
+        // 판 48 — 채팅 타일 스냅숏과 같은 꼴(옛 서버의 스냅숏에는 이 칸들이 없다)
+        "context": st.context.as_ref().map(ContextSeen::view),
+        "lastCompaction": st.last_compaction.as_ref().map(CompactSeen::view),
+        "mcpStatus": st.mcp_status.as_ref().map(|m| m.view(&st.mcp)),
+        "tier": st.tier,
+        "tiers": st.tiers.as_ref().map(TiersSeen::view),
+        "cliModel": st.cli_model,
+        "cliDefault": st.cli_default.as_ref().map(cli_default_view),
+        "defaultKnown": false,
     })
 }
 
@@ -884,6 +984,15 @@ fn op_open(b: OpenBody, conn: u64) -> Result<Value, WireError> {
                         link_note: !crate::chat_token::links_of(&b.chat).is_empty(),
                         mcp: Vec::new(),
                         perm: perm0,
+                        context: None,
+                        last_compaction: None,
+                        mcp_status: None,
+                        mcp_asked: None,
+                        settings_asked: None,
+                        tier: None,
+                        tiers: None,
+                        cli_model: None,
+                        cli_default: None,
                     }),
                     cv: Condvar::new(),
                 });
@@ -1236,6 +1345,7 @@ fn op_set_model(b: ModelBody) -> Result<Value, WireError> {
     let mut st = lock(&chat.st);
     check_epoch(&st, b.epoch)?;
     st.model = b.model.clone();
+    st.cli_default = None;
     let Some(a) = st.core.adapter() else { return Ok(json!(false)) };
     let step = a.encode_set_model(&b.model).map_err(|w| fail(w, "the model was not changed"))?;
     chat_proc::apply(&*chat, &mut st, step);
@@ -1390,6 +1500,114 @@ fn op_forget_allow(b: ForgetBody) -> Result<Value, WireError> {
         note_policy(&chat, &mut st);
     }
     Ok(perm_view(&st.perm))
+}
+
+// ---------------------------------------------------------------------------
+// 압축 · 속도 등급 · MCP 상태 · 설정 읽기(채팅 타일의 같은 op 와 같은 판정 · 같은 오류 낱말)
+// ---------------------------------------------------------------------------
+
+/// 사람이 부른 맥락 압축 — 이 함수가 `encode_compact` 를 부르는 유일한 곳이다(시험 `side_chat_stdin_only_human`). **띄우지 않는다** ·
+/// 서버는 스스로 압축하지 않는다. 지침은 사람 글이라 남기지 않는다.
+fn op_compact(b: CompactBody) -> Result<Value, WireError> {
+    let instructions = b.instructions.filter(|s| !s.trim().is_empty());
+    if instructions
+        .as_deref()
+        .is_some_and(|s| s.len() > COMPACT_INSTRUCTIONS_MAX || s.chars().any(|c| c.is_control() && c != '\n' && c != '\r'))
+    {
+        return Err(fail("bad-instructions", "the compaction instructions are too long or contain control characters"));
+    }
+    let chat = find(&b.chat)?;
+    let mut st = lock(&chat.st);
+    check_epoch(&st, b.epoch)?;
+    if st.cli == Cli::Codex && instructions.is_some() {
+        return Err(fail("bad-instructions", "Codex compaction takes no instructions"));
+    }
+    if st.core.status() == Status::Running {
+        return Err(fail("turn-running", "a turn is running — compact after it ends"));
+    }
+    if !st.core.has_proc() {
+        return Err(fail("not-started", "the CLI is not running — send a message first"));
+    }
+    // Codex 는 빈 스레드의 압축도 받는다 — 끝난 턴이 없으면 압축할 것이 없다
+    if st.cli == Cli::Codex && st.conversation.is_none() {
+        return Err(fail("nothing-to-compact", "there is nothing to compact yet"));
+    }
+    let Some(a) = st.core.adapter() else {
+        return Err(fail("not-started", "the CLI is not running — send a message first"));
+    };
+    let step = a.encode_compact(instructions.as_deref()).map_err(|w| fail(w, "the conversation was not compacted"))?;
+    chat_proc::apply(&*chat, &mut st, step);
+    Ok(json!(true))
+}
+
+/// 다음 턴부터의 Codex 속도 등급 — 이 함수가 `encode_set_tier` 를 부르는 유일한 곳이다. stdin 없음 · 띄우지 않는다(프로세스가 없으면 다음 띄우기가 쓴다).
+fn op_set_tier(mut b: TierBody) -> Result<Value, WireError> {
+    b.tier = b.tier.filter(|t| !t.is_empty());
+    if b.tier.as_deref().is_some_and(|t| !tier_ok(t)) {
+        return Err(fail("bad-tier", "invalid speed tier"));
+    }
+    let chat = find(&b.chat)?;
+    let mut st = lock(&chat.st);
+    check_epoch(&st, b.epoch)?;
+    if st.cli != Cli::Codex && b.tier.is_some() {
+        return Err(fail("unsupported", "this CLI has no speed tiers in the side chat"));
+    }
+    let codex = st.cli == Cli::Codex;
+    let Some(a) = st.core.adapter() else {
+        st.tier = b.tier;
+        return Ok(json!(false));
+    };
+    if codex {
+        a.encode_set_tier(b.tier.as_deref()).map_err(|w| fail(w, "that speed is not available for this model"))?;
+    }
+    st.tier = b.tier;
+    Ok(json!(true))
+}
+
+/// **사람이 연 MCP 상태 풍선의 읽기** — 이 함수가 `encode_mcp_status` 를 부르는 유일한 곳이다. 띄우지 않는다 · 턴 중에도 받는다(대화를 바꾸지 않는 읽기).
+/// 답은 사건 `mcpStatus{list}` 로 온다. 로그 없음.
+fn op_mcp_status(b: EpochBody) -> Result<Value, WireError> {
+    let chat = find(&b.chat)?;
+    let mut st = lock(&chat.st);
+    check_epoch(&st, b.epoch)?;
+    if !st.core.has_proc() {
+        return Ok(json!(false));
+    }
+    if st.mcp_asked.is_some_and(|at| at.elapsed() < MCP_WAIT) {
+        return Err(fail("mcp-status-busy", "the MCP status is still being read"));
+    }
+    let Some(a) = st.core.adapter() else { return Ok(json!(false)) };
+    let step = match a.encode_mcp_status() {
+        Ok(step) => step,
+        Err("unsupported") => return Ok(json!(false)),
+        Err(w) => return Err(fail(w, "the MCP status was not read")),
+    };
+    st.mcp_asked = Some(Instant::now());
+    chat_proc::apply(&*chat, &mut st, step);
+    Ok(json!(true))
+}
+
+/// **사람이 연 모델 메뉴의 설정 읽기**(Claude) — 이 함수가 `encode_cli_settings` 를 부르는 유일한 곳이다. 띄우지 않는다 · 턴 중에도 받는다(대화를 바꾸지 않는 읽기).
+/// 답은 사건 `cliDefault`(실효 모델 · 강도 낱말)로만 오고, 모르면 아무것도 오지 않는다. Codex 는 보낼 것이 없다(`false`). 로그 없음.
+fn op_cli_settings(b: EpochBody) -> Result<Value, WireError> {
+    let chat = find(&b.chat)?;
+    let mut st = lock(&chat.st);
+    check_epoch(&st, b.epoch)?;
+    if st.cli != Cli::Claude || !st.core.has_proc() {
+        return Ok(json!(false));
+    }
+    if st.settings_asked.is_some_and(|at| at.elapsed() < SETTINGS_WAIT) {
+        return Err(fail("cli-settings-busy", "the CLI settings are still being read"));
+    }
+    let Some(a) = st.core.adapter() else { return Ok(json!(false)) };
+    let step = match a.encode_cli_settings() {
+        Ok(step) => step,
+        Err("unsupported") => return Ok(json!(false)),
+        Err(w) => return Err(fail(w, "the CLI settings were not read")),
+    };
+    st.settings_asked = Some(Instant::now());
+    chat_proc::apply(&*chat, &mut st, step);
+    Ok(json!(true))
 }
 
 // ---------------------------------------------------------------------------

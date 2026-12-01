@@ -18,7 +18,9 @@
     anchor,
     bound = null,
     touch = false,
+    loginHint = true,
     onrefresh,
+    onsettings,
     onclose,
   }: {
     cli: "claude" | "codex";
@@ -33,7 +35,11 @@
     /** 위 끝을 이 상자(타일 몸) 안에 — 탭 띠 · 옆 타일을 덮지 않게 */
     bound?: HTMLElement | null;
     touch?: boolean;
+    /** 로그인이 필요한 줄 밑의 "터미널 모양으로" 안내 — 터미널 모양이 없는 사이드 채팅은 끈다 */
+    loginHint?: boolean;
     onrefresh: () => void;
+    /** 주면 바닥에 [MCP 설정 열기](사이드 채팅) */
+    onsettings?: () => void;
     /** `back` = 입력 칸으로 포커스를 돌린다 */
     onclose: (back: boolean) => void;
   } = $props();
@@ -183,10 +189,15 @@
             {#if auth}<span class="sep" aria-hidden="true">·</span><span data-chat-tile-mcp-auth={r.auth}>{t(auth)}</span>{/if}
             {#if r.tools !== null}<span class="sep" aria-hidden="true">·</span><span data-chat-tile-mcp-tools={r.tools}>{t("pane.chatTile.mcp.tools", { n: r.tools })}</span>{/if}
           </div>
-          {#if mcpNeedsLogin(r)}<div class="login" data-chat-tile-mcp-login>{t("pane.chatTile.mcp.loginTerminal")}</div>{/if}
+          {#if loginHint && mcpNeedsLogin(r)}<div class="login" data-chat-tile-mcp-login>{t("pane.chatTile.mcp.loginTerminal")}</div>{/if}
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if onsettings}
+    <button type="button" class="btn btn-ghost btn-sm settings" data-chat-tile-mcp-settings onclick={onsettings}
+      ><UiIcon name="settings" size={13} />{t("app.chatDock.mcp.settings")}</button
+    >
   {/if}
 </div>
 
@@ -351,6 +362,16 @@
 
   .sep {
     color: var(--fg-3);
+  }
+
+  .settings {
+    flex: none;
+    align-self: flex-start;
+    gap: 4px;
+  }
+
+  .mcp.touch .settings {
+    min-height: 40px;
   }
 
   .login {

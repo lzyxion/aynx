@@ -315,17 +315,44 @@ fn note_task(st: &mut State, task: &TaskView) {
     }
 }
 
+/// 이 아래 `*Seen` · `*_view` · `*_wire` 는 사이드 채팅 표(`server::side_chat`)도 쓴다 — 프런트가 같은 부품으로 읽으니 꼴을 함께 바꾼다.
 #[derive(Clone)]
-struct McpSeen {
-    servers: Vec<McpRow>,
-    source: &'static str,
-    stale: bool,
+pub(super) struct McpSeen {
+    pub(super) servers: Vec<McpRow>,
+    pub(super) source: &'static str,
+    pub(super) stale: bool,
+}
+
+impl McpSeen {
+    pub(super) fn view(&self, picked: &[String]) -> Value {
+        json!({ "source": self.source, "stale": self.stale, "servers": mcp_rows_view(&self.servers, crate::instance::mcp_name(crate::instance::DEV), picked) })
+    }
 }
 
 #[derive(Clone)]
-struct TiersSeen {
-    by_model: BTreeMap<String, Vec<Tier>>,
-    thread: Option<String>,
+pub(super) struct TiersSeen {
+    pub(super) by_model: BTreeMap<String, Vec<Tier>>,
+    pub(super) thread: Option<String>,
+}
+
+impl TiersSeen {
+    pub(super) fn view(&self) -> Value {
+        json!({ "byModel": self.by_model, "thread": self.thread })
+    }
+}
+
+/// 창에 내는 `mcpStatus` 사건 — 스냅숏과 같은 표 둘(`aynx` · `picked`)을 얹는다(어댑터는 그것들을 모른다).
+pub(super) fn mcp_status_wire(servers: &[McpRow], source: &str, picked: &[String]) -> Value {
+    json!({ "t": "mcpStatus", "source": source, "servers": mcp_rows_view(servers, crate::instance::mcp_name(crate::instance::DEV), picked) })
+}
+
+/// 창에 내는 `cliDefault` 사건 — `known` = 이 대화의 처음 모델을 알아 Default 로 되돌릴 수 있다.
+pub(super) fn cli_default_wire(model: &str, effort: Option<&str>, known: bool) -> Value {
+    json!({ "t": "cliDefault", "model": model, "effort": effort, "defaultKnown": known })
+}
+
+pub(super) fn cli_default_view(d: &(String, Option<String>)) -> Value {
+    json!({ "model": d.0, "effort": d.1 })
 }
 
 /// 실측 한 번에 약 7.5초 — 쪽을 나눠 읽는 시한.
@@ -401,17 +428,29 @@ struct CommandsSeen {
 }
 
 #[derive(Clone)]
-struct ContextSeen {
-    used: u64,
-    window: Option<u64>,
-    source: &'static str,
+pub(super) struct ContextSeen {
+    pub(super) used: u64,
+    pub(super) window: Option<u64>,
+    pub(super) source: &'static str,
+}
+
+impl ContextSeen {
+    pub(super) fn view(&self) -> Value {
+        json!({ "used": self.used, "window": self.window, "source": self.source })
+    }
 }
 
 #[derive(Clone)]
-struct CompactSeen {
-    trigger: Option<String>,
-    pre_tokens: Option<u64>,
-    post_tokens: Option<u64>,
+pub(super) struct CompactSeen {
+    pub(super) trigger: Option<String>,
+    pub(super) pre_tokens: Option<u64>,
+    pub(super) post_tokens: Option<u64>,
+}
+
+impl CompactSeen {
+    pub(super) fn view(&self) -> Value {
+        json!({ "trigger": self.trigger, "preTokens": self.pre_tokens, "postTokens": self.post_tokens })
+    }
 }
 
 pub(super) struct ChatTile {
@@ -470,11 +509,8 @@ fn emit(chat: &ChatTile, st: &State, proc: ProcId, seq: u64, ev: &Ev) {
 /// 창에 내는 사건 — MCP 줄에는 스냅숏과 같은 표 둘을, CLI 기본에는 처음 모델을 아는지를 얹는다(어댑터는 그것들을 모른다).
 fn ev_wire(st: &State, ev: &Ev) -> Value {
     match ev {
-        Ev::McpStatus { servers, source } => json!({
-            "t": "mcpStatus", "source": source,
-            "servers": mcp_rows_view(servers, crate::instance::mcp_name(crate::instance::DEV), &st.mcp),
-        }),
-        Ev::CliDefault { model, effort } => json!({ "t": "cliDefault", "model": model, "effort": effort, "defaultKnown": st.first.is_some() }),
+        Ev::McpStatus { servers, source } => mcp_status_wire(servers, source, &st.mcp),
+        Ev::CliDefault { model, effort } => cli_default_wire(model, effort.as_deref(), st.first.is_some()),
         _ => json!(ev),
     }
 }
@@ -1104,19 +1140,16 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         "collabMode": st.collab_mode,
         "cliCollab": st.cli_collab.as_ref().map(|c| json!({ "mode": c.mode, "choices": c.choices })),
         "commands": st.commands.as_ref().map(|c| json!({ "commands": c.commands, "terminal": c.terminal })),
-        "context": st.context.as_ref().map(|c| json!({ "used": c.used, "window": c.window, "source": c.source })),
-        "lastCompaction": st.last_compaction.as_ref().map(|c| json!({ "trigger": c.trigger, "preTokens": c.pre_tokens, "postTokens": c.post_tokens })),
+        "context": st.context.as_ref().map(ContextSeen::view),
+        "lastCompaction": st.last_compaction.as_ref().map(CompactSeen::view),
         "rewind": st.rewind_caps.map(|c| json!({ "files": c.files, "conversation": c.conversation })),
         "rewindGen": st.rewind_gen,
-        "mcpStatus": st.mcp_status.as_ref().map(|m| json!({
-            "source": m.source, "stale": m.stale,
-            "servers": mcp_rows_view(&m.servers, crate::instance::mcp_name(crate::instance::DEV), &st.mcp),
-        })),
+        "mcpStatus": st.mcp_status.as_ref().map(|m| m.view(&st.mcp)),
         "goal": st.goal,
         "tier": st.tier,
-        "tiers": st.tiers.as_ref().map(|t| json!({ "byModel": t.by_model, "thread": t.thread })),
+        "tiers": st.tiers.as_ref().map(TiersSeen::view),
         "cliModel": st.cli_model,
-        "cliDefault": st.cli_default.as_ref().map(|(model, effort)| json!({ "model": model, "effort": effort })),
+        "cliDefault": st.cli_default.as_ref().map(cli_default_view),
         "defaultKnown": st.first.is_some(),
         "tasks": st.tasks,
         "background": st.background,

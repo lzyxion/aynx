@@ -727,6 +727,7 @@ export const pane: Record<keyof typeof koPane, string> = {
   "chatTile.tasks.turn.failed": "Background task failed · {kind} · {desc}",
   "chatTile.tasks.turn.unknown": "Continuing after a background task notice",
   "chatTile.err.noSuchTask": "That task has already ended or is not in the list",
+  "chatTile.plus": "Upload file · MCP",
   "chatTile.mcp.title": "MCP servers",
   "chatTile.mcp.refresh": "Refresh",
   "chatTile.mcp.empty": "The CLI reported no MCP servers",

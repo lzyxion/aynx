@@ -26,7 +26,8 @@
    *   대화 되감기 뒤 되감은 글은 입력 칸이 비었을 때만 넣는다(보내지 않는다 · 친 글을 덮지 않는다).
    * - 검토 · 목표(Codex)는 사람이 카드의 단추를 눌러야만 간다 — `/review` · `/goal` 은 카드를 열 뿐이고 실패해도 다시 보내지 않는다.
    *   목표 띠의 [멈춤] [다시] [지우기]도 누른 그 한 번뿐 · MCP 상태는 풍선을 열 때 · [새로 고침] 때만 CLI 에 묻는다(열린 동안 스스로 묻지 않는다).
-   * - 카드 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
+   * - 카드 · `[+]` 메뉴 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
+   * - 입력 칸 아랫줄은 왼쪽 = 보여 주는 것(`[+]` · 맥락 · 백그라운드), 오른쪽 = 고르는 것(권한 모드 · 모델) + 보내기 — 사이드 채팅과 같은 자리.
    * - Esc 는 고정 키(키바인딩 표 밖) — 카드 대기 중에도 [중지]와 같은 정지일 뿐 카드 답이 아니다 · 전역 Escape 사슬의 층이 떠 있으면 비켜 선다.
    *   카드 답의 고정 키(`Ctrl+숫자` · `Ctrl+Enter`)는 가장 최근 대기 카드 하나(`keyCard`)가 면에 직접 걸어 받는다 — 같은 층에 비켜 선다.
    */
@@ -57,6 +58,7 @@
   import ChatTileGoalCard from "$lib/chat-tile/ChatTileGoalCard.svelte";
   import ChatTileGoalBar from "$lib/chat-tile/ChatTileGoalBar.svelte";
   import ChatTileMcpPopover from "$lib/chat-tile/ChatTileMcpPopover.svelte";
+  import ChatTileTierMark from "$lib/chat-tile/ChatTileTierMark.svelte";
   import ChatTileBgChip from "$lib/chat-tile/ChatTileBgChip.svelte";
   import ChatTileBgPopover from "$lib/chat-tile/ChatTileBgPopover.svelte";
   import { bgChip, bgRows, formatElapsed, tasksTicking, toolTaskLine } from "$lib/chat-tile/chat-tile-tasks";
@@ -85,6 +87,7 @@
   import { stopReady } from "$lib/pane/flip-convo";
   import { chatTileEsc } from "$lib/chat-tile/chat-tile-esc";
   import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
+  import { cardHintController } from "$lib/chat-tile/chat-tile-card-keys";
   import { isRemote } from "$lib/ipc";
   import { tabOfPane } from "$lib/app/tabs.svelte.js";
   import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
@@ -132,7 +135,6 @@
     type ChatTileLive,
     type ChatTileTarget,
   } from "$lib/app/chat-tile-live.svelte.js";
-  import AiGlyph from "$lib/AiGlyph.svelte";
   import { offeredAiClis, type AiCli } from "$lib/session";
   import { chatTileCli } from "$lib/ai-launch-pick";
   import { settings } from "$lib/settings.svelte.js";
@@ -141,14 +143,19 @@
   import { sideChatEffortChoices, sideChatModelChoices } from "$lib/side-chat";
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
   import { modelLabel, orderModels } from "$lib/model-order";
-  import { aiDisplayName, aiIconName } from "$lib/pane-icons";
-  import { runOnMenu } from "$lib/browser/menu-runner";
+  import { aiDisplayName } from "$lib/pane-icons";
+  import { runAfterClose, runOnMenu } from "$lib/browser/menu-runner";
+  import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
+  import type { ToolbarMenuRow } from "$lib/browser/toolbar-tools";
+  import { DocImageCache } from "$lib/doc-images.svelte";
+  import { localBackend } from "$lib/fs-backend";
   import { handheld } from "$lib/app/mobile.svelte.js";
   import { knownAiClis, openPathFromChat } from "$lib/app/panes.svelte.js";
   import { codeToTerminal } from "$lib/app/code-to-term.svelte.js";
   import { resolvePathLink, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import { stripReason } from "$lib/error-reason";
   import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskTurnText } from "$lib/chat-tile/chat-tile-text";
+  import { shownCompactTraces } from "$lib/chat/compact-traces";
   import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, withLocals, withPartials, withPlans, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
   import { attachChatTileFiles } from "$lib/app/chat-tile-attach";
@@ -225,6 +232,21 @@
     sync: (ps: readonly TranscriptPicture[]) => {
       picList = ps;
       picCache.sync(ps, untrack(() => convKey), fetchPicture);
+    },
+  };
+
+  // 답 속 그림(`![](경로)`) — 사이드 채팅과 같은 캐시 · 같은 명령. 상대 경로는 타일 폴더 기준(폴더를 모르면 절대 경로만)
+  const imageCache = new DocImageCache();
+  onDestroy(() => imageCache.dispose());
+  const images = {
+    state: (src: string) => imageCache.state(src),
+    broken: (src: string) => imageCache.broken(src),
+    source: (src: string) => imageCache.source(src),
+    sync: (srcs: readonly string[]) => {
+      const dir = target.cwd;
+      // `docPath` 는 그 폴더 안의 가짜 파일 — 상대 경로가 폴더 기준으로 풀린다(`resolveDocLink`)
+      const docPath = dir ? `${dir.replace(/[\\/]+$/, "")}/.chat` : "";
+      imageCache.sync(srcs, { backend: localBackend(), docPath, remote: false, gen: "", noNetwork: true });
     },
   };
 
@@ -372,6 +394,47 @@
     if (files.length > 0) attachFiles(files);
   }
 
+  // ── [+] 메뉴 — 사이드 채팅 `[+]` 와 같은 틀(`ToolbarMenu`) · 같은 줄. 타일 연결은 사이드 채팅에만 ──
+
+  let plusOpen = $state(false);
+  let plusBtn = $state<HTMLElement | null>(null);
+  const plusRows = $derived.by((): ToolbarMenuRow[] => [
+    { key: "attach", icon: "attach-file", label: t("pane.flip.composer.attach") },
+    {
+      key: "mcp",
+      icon: "mcp",
+      label: t("app.chatDock.plus.mcp"),
+      hint: mcpSum ? String(mcpSum.total) : undefined,
+      disabled: !live || live.gone,
+      sep: true,
+    },
+  ]);
+  $effect(() => {
+    if (!visible || live?.gone) plusOpen = false;
+  });
+
+  function togglePlus(el: HTMLElement): void {
+    const was = plusOpen;
+    closeAllSurfaces();
+    plusBtn = el;
+    plusOpen = !was;
+  }
+
+  function closePlus(back: boolean): void {
+    plusOpen = false;
+    if (back) plusBtn?.focus({ preventScroll: true });
+  }
+
+  function pickPlus(key: string): void {
+    if (key === "attach") runAfterClose(() => closePlus(false), () => pickEl?.click());
+    else if (key === "mcp")
+      runOnMenu(
+        () => plusBtn,
+        () => closePlus(false),
+        (el) => openMcp(el),
+      );
+  }
+
   function send(text: string): boolean {
     closeSlash(false);
     // 끼워 넣기는 사람 글만 — `/` 글은 턴 중이면 지금처럼 아무 일 없다(메뉴 동작 · 카드 열기도 하지 않는다)
@@ -440,6 +503,21 @@
   });
   /** 이 타일의 메뉴 · 풍선이나 앱 전역 층이 떠 있으면 카드 키는 그쪽에 비켜 선다(Esc 와 같은 층) */
   const cardKeyBlocked = (ev: KeyboardEvent) => surfaceOpen || appEscapeLayerOpen(ev.target);
+  /** 단추의 번호(`theme.css` 의 `data-card-keys-shown`) — 이 면에 포커스가 있고 `Ctrl` 을 누르고 있는 동안만. 면의 캡처에서 키를 본다 */
+  let cardKeysShown = $state(false);
+  const cardHint = cardHintController((on) => (cardKeysShown = on));
+  $effect(() => {
+    // keyup 을 못 받는 길(창을 떠남 · 문서 숨김)에서 남지 않게
+    const off = () => cardHint.reset();
+    const onVis = () => document.hidden && off();
+    window.addEventListener("blur", off);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("blur", off);
+      document.removeEventListener("visibilitychange", onVis);
+      off();
+    };
+  });
 
   // ── 모델 · 강도 ──
 
@@ -565,27 +643,16 @@
     const list = offeredAiClis(aiList, settings.disabledAgents).flatMap((c) => (chatTileCli(c.id) ? [{ id: c.id, name: c.name }] : []));
     return list.some((c) => c.id === target.cli) ? list : [{ id: target.cli, name: agent }, ...list];
   });
-  let cliRowEl = $state<HTMLElement | null>(null);
 
   /** 확인 없이 바로 — 쓰던 글은 새 몸이 받고 붙인 첨부는 옮기지 않는다 */
-  function pickCli(cli: SideChatCli): void {
-    if (cli === target.cli) return;
+  function pickCli(id: string): void {
+    const cli = cliChoices.find((c) => c.id === id)?.id;
+    if (!cli || cli === target.cli) return;
     runOnMenu(
       () => (!working ? { tg: target, cli, draft: inputEl?.value ?? "" } : null),
       () => closeModel(false),
       (x) => void switchChatTileCli(x.tg, x.cli, x.draft),
     );
-  }
-
-  function onCliKey(ev: KeyboardEvent): void {
-    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight" && ev.key !== "Home" && ev.key !== "End") return;
-    const list = Array.from(cliRowEl?.querySelectorAll<HTMLElement>("[data-chat-tile-cli]") ?? []);
-    if (list.length === 0) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    const i = list.indexOf(ev.currentTarget as HTMLElement);
-    const next = ev.key === "Home" ? 0 : ev.key === "End" ? list.length - 1 : ev.key === "ArrowRight" ? (i + 1) % list.length : (i - 1 + list.length) % list.length;
-    list[next].focus({ preventScroll: true });
   }
 
   // 몸 밖의 갈아 끼우기(지난 대화 목록)도 쓰던 글을 옮기게
@@ -746,10 +813,7 @@
   const traceNotes = $derived.by(() => {
     const inTail = new Set((st?.entries ?? []).flatMap((e) => (e.kind === "permission" ? [e.requestId] : [])));
     const allows = (live?.traces ?? []).filter((x) => !inTail.has(x.requestId)).map((x) => ({ key: x.requestId, at: x.at }));
-    // 꼬리에 압축 끝 알림이 있는 동안은 그 수만큼 최근 것을 그리지 않는다
-    const tailCompacts = (st?.entries ?? []).filter((e) => e.kind === "notice" && e.code === "compacted").length;
-    const cps = live?.compactions ?? [];
-    const compacts = cps.slice(0, Math.max(0, cps.length - tailCompacts)).map((x) => ({ key: x.key, at: x.at }));
+    const compacts = shownCompactTraces(live?.compactions ?? [], st?.entries ?? []);
     const goals = (live?.goalNotes ?? []).map((x) => ({ key: x.key, at: x.at }));
     // 검토 끝 표지도 압축 줄과 같다 — 꼬리에 있는 동안은 그 수만큼 최근 것을 그리지 않는다
     const tailReviews = (st?.entries ?? []).filter((e) => e.kind === "notice" && (e.code === "reviewed" || e.code === "review-stopped")).length;
@@ -1262,6 +1326,7 @@
 
   /** 다른 메뉴 · 카드가 열릴 때 — 검토 · 목표 카드의 글은 버린다 */
   function closeExtras(): void {
+    plusOpen = false;
     mcpAnchor = null;
     bgAnchor = null;
     closeCards();
@@ -1396,7 +1461,7 @@
     // 메뉴가 고른 모델 줄에 포커스를 준 뒤에 옮긴다
     void tick().then(() =>
       requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>('[data-flip-model-menu] [data-chat-tile-tier][tabindex="0"]')?.focus({ preventScroll: true }),
+        document.querySelector<HTMLElement>('[data-flip-model-menu] [data-flip-tier][tabindex="0"]')?.focus({ preventScroll: true }),
       ),
     );
   }
@@ -1410,18 +1475,6 @@
     );
   }
 
-  function onTierKey(ev: KeyboardEvent): void {
-    if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown" && ev.key !== "Home" && ev.key !== "End") return;
-    const box = (ev.currentTarget as HTMLElement).closest("[data-chat-tile-tiers]");
-    const list = Array.from(box?.querySelectorAll<HTMLElement>("[data-chat-tile-tier]") ?? []);
-    if (list.length === 0) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    const i = list.indexOf(ev.currentTarget as HTMLElement);
-    const next = ev.key === "Home" ? 0 : ev.key === "End" ? list.length - 1 : ev.key === "ArrowDown" ? (i + 1) % list.length : (i - 1 + list.length) % list.length;
-    list[next].focus({ preventScroll: true });
-  }
-
   // ── Esc — 한 번 = (가장 안쪽 것 닫기 →) 정지, 쉬는 중 · 빈 칸의 두 번 = 되감기 고르기(`chat-tile-esc`) ──
   // 안쪽 층(고르기 목록 · 카드 · 메뉴 · `/` 메뉴)이 제 Esc 를 먼저 받아 끊는다 — 몸까지 온 Esc 만 여기서 판정한다.
 
@@ -1431,7 +1484,7 @@
   let composeEndAt: number | null = null;
 
   const surfaceOpen = $derived(
-    slashOpen || !!picker || (!!rewindAsk && rewindAsk.phase !== "applying") || !!mcpAnchor || !!bgAnchor || ctxOpen || modeOpen || modelOpen || !!reviewOpen || !!goalOpen,
+    slashOpen || !!picker || (!!rewindAsk && rewindAsk.phase !== "applying") || plusOpen || !!mcpAnchor || !!bgAnchor || ctxOpen || modeOpen || modelOpen || !!reviewOpen || !!goalOpen,
   );
 
   /** 한 번에 하나만 열리지만 혹시 겹치면 위에 뜬 것부터 하나 — 찾기 띠가 먼저다(띠 안의 Esc 는 띠가 받아 끊는다) */
@@ -1442,6 +1495,7 @@
     } else if (slashOpen) closeSlash(true);
     else if (picker) closePicker(true);
     else if (rewindAsk && rewindAsk.phase !== "applying") cancelRewindCard();
+    else if (plusOpen) closePlus(true);
     else if (mcpAnchor) closeMcp(true);
     else if (bgAnchor) closeBg(true);
     else if (ctxOpen) closeCtx(true);
@@ -1451,6 +1505,7 @@
   }
 
   function onFaceKeyCapture(ev: KeyboardEvent): void {
+    cardHint.keydown(ev, keyCard !== null && !cardKeyBlocked(ev));
     if (ev.key !== "Escape") {
       escArmAt = null;
       return;
@@ -1715,19 +1770,17 @@
   <button
     type="button"
     class="plus"
+    class:on={plusOpen}
     class:touch={phone}
     data-chat-tile-plus
     disabled={!!live?.gone}
-    title={t("pane.flip.composer.attach")}
-    aria-label={t("pane.flip.composer.attach")}
-    onclick={() => pickEl?.click()}><UiIcon name="plus" size={20} /></button
+    aria-haspopup="menu"
+    aria-expanded={plusOpen}
+    title={t("pane.chatTile.plus")}
+    aria-label={t("pane.chatTile.plus")}
+    onclick={(ev) => togglePlus(ev.currentTarget)}><UiIcon name="plus" size={20} /></button
   >
   <span class="lead-gap" aria-hidden="true"></span>
-  {#if isCodex}
-    <ChatTileCodexChip view={codexView} open={modeOpen} busy={modeLocked} touch={phone} controls={modeMenuId} ontoggle={toggleMode} />
-  {:else}
-    <ChatTileModeChip cli={target.cli} view={modeView} open={modeOpen} busy={modeLocked} touch={phone} ontoggle={toggleMode} />
-  {/if}
   {#if ctxView}
     <ChatTileContextMeter
       view={ctxView}
@@ -1764,79 +1817,13 @@
 {/snippet}
 
 {#snippet keywordSlot()}
-  <ChatModelKeyword view={keyword} touch={phone} />
-  {#if tierShown}
-    <span class="tier-mark" title={t("pane.chatTile.tier.chip", { name: tierShown.name })} data-chat-tile-tier-chip={tierShown.id}
-      ><UiIcon name="zap" size={12} /></span
-    >
+  {#if isCodex}
+    <ChatTileCodexChip view={codexView} open={modeOpen} busy={modeLocked} touch={phone} controls={modeMenuId} ontoggle={toggleMode} />
+  {:else}
+    <ChatTileModeChip cli={target.cli} view={modeView} open={modeOpen} busy={modeLocked} touch={phone} ontoggle={toggleMode} />
   {/if}
-{/snippet}
-
-{#snippet cliRow()}
-  <div class="cli-row" class:touch={phone} bind:this={cliRowEl} data-chat-tile-cli-row>
-    <div class="seg-group" role="radiogroup" aria-label={t("app.chatDock.cli.aria")} style:--seg-n={cliChoices.length}>
-      {#each cliChoices as x (x.id)}
-        {@const on = x.id === target.cli}
-        {@const logo = aiIconName(x.id)}
-        <button
-          type="button"
-          role="radio"
-          class="seg"
-          class:on
-          aria-checked={on}
-          tabindex={on ? 0 : -1}
-          data-chat-tile-cli={x.id}
-          onkeydown={onCliKey}
-          onclick={() => pickCli(x.id)}
-        >
-          {#if logo}<AiGlyph name={logo} size={14} mono />{:else}<UiIcon name="ai" size={14} />{/if}
-          <span class="seg-name">{x.name}</span>
-        </button>
-      {/each}
-    </div>
-  </div>
-  <hr class="menu-sep" />
-{/snippet}
-
-{#snippet tierRows()}
-  <div class="tiers" data-chat-tile-tiers>
-    <div class="tier-head" id="{slashId}-tier">{t("pane.chatTile.tier.title")}</div>
-    <div role="radiogroup" aria-labelledby="{slashId}-tier">
-      <button
-        type="button"
-        role="radio"
-        class="row menu-row tier-row"
-        aria-checked={tierShown === null}
-        tabindex={tierShown === null ? 0 : -1}
-        data-chat-tile-tier="default"
-        onkeydown={onTierKey}
-        onclick={() => pickTier("")}
-      >
-        <span class="tier-text"
-          ><span class="tier-name">{t("pane.chatTile.tier.default")}</span>{#if live?.tiers?.thread}<span class="tier-desc" data-chat-tile-tier-thread
-              >{live.tiers.thread}</span
-            >{/if}</span
-        >
-        <span class="tier-check" aria-hidden="true">{#if tierShown === null}<UiIcon name="check" size={14} />{/if}</span>
-      </button>
-      {#each tierRowsList as o (o.id)}
-        {@const on = tierShown?.id === o.id}
-        <button
-          type="button"
-          role="radio"
-          class="row menu-row tier-row"
-          aria-checked={on}
-          tabindex={on ? 0 : -1}
-          data-chat-tile-tier={o.id}
-          onkeydown={onTierKey}
-          onclick={() => pickTier(o.id)}
-        >
-          <span class="tier-text"><span class="tier-name">{o.name}</span>{#if o.description}<span class="tier-desc">{o.description}</span>{/if}</span>
-          <span class="tier-check" aria-hidden="true">{#if on}<UiIcon name="check" size={14} />{/if}</span>
-        </button>
-      {/each}
-    </div>
-  </div>
+  <ChatModelKeyword view={keyword} touch={phone} />
+  {#if tierShown}<ChatTileTierMark tier={tierShown} />{/if}
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -1847,7 +1834,12 @@
   role="region"
   aria-label={t("pane.name.chatTile", { agent })}
   data-chat-tile-face={target.chat}
+  data-card-keys-shown={cardKeysShown || undefined}
   onkeydowncapture={onFaceKeyCapture}
+  onkeyupcapture={(ev) => cardHint.keyup(ev)}
+  onfocusout={(ev) => {
+    if (!(ev.relatedTarget instanceof Node && faceEl?.contains(ev.relatedTarget))) cardHint.reset();
+  }}
   onkeydown={onFaceKey}
   onpointerdowncapture={() => (escArmAt = null)}
   oncompositionend={() => (composeEndAt = Date.now())}
@@ -1883,6 +1875,7 @@
     copyable
     paths={pathLinks}
     {codeActions}
+    {images}
     {pictures}
     {activity}
     live={rows}
@@ -1936,6 +1929,17 @@
     bind:inputEl
   />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-chat-tile-pick onchange={onPicked} />
+  {#if plusOpen && plusBtn}
+    <ToolbarMenu
+      label={t("pane.chatTile.plus")}
+      rows={plusRows}
+      trigger={plusBtn}
+      align="left"
+      touch={phone}
+      onpick={pickPlus}
+      onclose={closePlus}
+    />
+  {/if}
   {#if modelOpen && modelBtn && !modelLocked}
     <FlipModelMenu
       cli={target.cli}
@@ -1947,10 +1951,12 @@
       note={t("pane.chatTile.model.note")}
       trigger={modelBtn}
       touch={phone}
-      head={!isRemote && cliChoices.length > 1 ? cliRow : undefined}
-      extra={isCodex && tierRowsList.length > 0 ? tierRows : undefined}
+      clis={!isRemote && cliChoices.length > 1 ? cliChoices : undefined}
+      tiers={isCodex && tierRowsList.length > 0 ? { rows: tierRowsList, current: tierShown, thread: live?.tiers?.thread ?? null } : undefined}
       onmodel={pickModel}
       oneffort={pickEffort}
+      oncli={pickCli}
+      ontier={pickTier}
       onclose={closeModel}
     />
   {/if}
@@ -2058,6 +2064,27 @@
 
   .plus:hover:not(:disabled) {
     background: var(--control-tile-bg-hover);
+  }
+
+  /* 열린 동안 — 사이드 채팅 `[+]` 와 같다(강조 면 · × 로 돈다) */
+  .plus :global(svg) {
+    transition: transform 160ms ease;
+  }
+
+  .plus.on,
+  .plus.on:hover:not(:disabled) {
+    color: var(--control-sel-fg);
+    background: var(--control-sel-bg);
+  }
+
+  .plus.on :global(svg) {
+    transform: rotate(45deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .plus :global(svg) {
+      transition: none;
+    }
   }
 
   .plus:disabled {
@@ -2267,121 +2294,11 @@
     container: ct-face / inline-size;
   }
 
-  .tier-mark {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    color: var(--accent);
-  }
-
-  /* CLI 줄 — 사이드 채팅 모델 풍선(`ChatModelPopover`)의 세그먼트와 같은 모양 */
-  .cli-row {
-    flex: none;
-  }
-
-  .seg-group {
-    display: grid;
-    grid-template-columns: repeat(var(--seg-n), minmax(0, 1fr));
-    gap: 2px;
-    padding: 3px;
-    background: var(--m3-surface-container-low);
-    border-radius: 999px;
-  }
-
-  .seg {
-    min-width: 0;
-    height: 30px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 0 var(--space-2);
-    font-family: var(--font-ui);
-    font-size: var(--t-xs);
-    font-weight: 500;
-    color: var(--control-fg);
-    background: transparent;
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-
-  .cli-row.touch .seg {
-    height: 44px;
-  }
-
-  .seg:not(.on):hover {
-    color: var(--fg-1);
-    background: var(--control-ghost-hover);
-  }
-
-  .seg.on {
-    color: var(--control-sel-fg);
-    background: var(--control-sel-bg);
-  }
-
-  .seg:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
-  }
-
-  .seg-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tiers {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .tier-head {
-    padding: 2px var(--space-3) 2px;
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-  }
-
-  .tier-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: auto;
-    min-height: 36px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-    white-space: normal;
-  }
-
-  .tier-row[aria-checked="true"] .tier-name {
-    font-weight: var(--fw-semibold);
-  }
-
-  .tier-text {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    line-height: 1.3;
-  }
-
-  .tier-desc {
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    overflow-wrap: anywhere;
-  }
-
-  .tier-check {
-    flex: none;
-    width: 16px;
-    display: inline-flex;
-    justify-content: center;
-    color: var(--control-sel-fg);
+  /* 아주 좁은 타일(타일 잎 ≤ 400) — 모델 칩의 강도 막대를 접는다(강도는 말풍선 · 메뉴에 남는다). 권한 칩 · 모델 이름이 자리를 받는다 */
+  @container (max-width: 400px) {
+    .face :global([data-flip-in-field] .kw-gauge) {
+      display: none;
+    }
   }
 
   /* 카드가 기다리는 동안 대화 칸 위아래 여백을 줄여 카드(단추 줄 · 선택지)에 높이를 준다 */

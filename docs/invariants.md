@@ -80,7 +80,8 @@
   토큰 · 타일 토큰 · AI 가 쓴 글에는 없다 · 허용 목록의 종류는 서버가 그 기다리는 요청에서 읽는다(프런트가 보낸 글자를 믿지 않는다). 대신 답하는 것은 카드가 되는
   네 종류(채팅 폴더 밖 읽기 · 파일 바꾸기 · 샌드박스 밖 명령 · 실은 외부 MCP 서버의 도구)뿐이고 대화형 도구 · 그 밖의 서버 요청은 Auto 여도 거절이며, CLI 쪽
   제한(Claude `--tools` 다섯 · Codex `read-only` 샌드박스 + `on-request`)은 그대로다 — Auto 는 범위를 넓히지 않고 사람이 그 채팅에 위임한 사전 정책이다(범위 = 그 채팅의
-  그 네 종류). **채팅 모양 AI 타일의 권한 답은 사람의 그 자리 결정뿐**이다(창의 카드, 또는 메신저 다리의 [허용] · [거절] — 아래 메신저 다리). 서버가 대신 답하는 모드 · 허용 목록은 없다. [이 대화에서 늘 허용]은
+  그 네 종류). 사이드 채팅의 압축(`side_chat_compact`) · MCP 상태 읽기(`side_chat_mcp_status`) · 모델 메뉴의 설정 읽기(`side_chat_cli_settings`) · Codex 속도(`side_chat_set_tier` — stdin 없음)도 사람의
+  Tauri 명령 하나씩이고(판 48 · 채팅 타일의 같은 op 와 같은 판정) 서버는 스스로 압축하거나 읽지 않는다. **채팅 모양 AI 타일의 권한 답은 사람의 그 자리 결정뿐**이다(창의 카드, 또는 메신저 다리의 [허용] · [거절] — 아래 메신저 다리). 서버가 대신 답하는 모드 · 허용 목록은 없다. [이 대화에서 늘 허용]은
   사람이 누른 CLI 자신의 세션 규칙(설정 파일에 쓰지 않음 — 서버가 대기 기록에서 고른 제안을 목적지 `session` 으로 고쳐 싣는다 · 터미널 모양 카드와 같은 판정)이다. 입력 칸의 권한 모드 칩은 CLI
   자신의 모드(TUI 의 Shift+Tab)를 사람이 고르는 것이다. Claude 는 bypass · 묻지 않기를 내지 않는다. **Codex 는(2026-11-30 사용자 결정) 협업 모드(default · plan —
   `chat_tile_set_collab_mode`)와 CLI 자신의 권한(`readOnly` · `auto` = Ask for approval · `autoReview` = Approve for me · `fullAccess` — `chat_tile_set_perm_mode`)을

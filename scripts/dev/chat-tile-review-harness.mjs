@@ -188,7 +188,7 @@ for (const txt of ["/goal", "/goal clear"]) {
 // Claude 는 속도 줄 없음 · `/fast` 는 터미널 안내
 await clickAt(`document.querySelector('${L} [data-chat-model-chip]')`);
 await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
-check("S42 Claude 모델 메뉴 — 속도 줄 없음 · 구분선 하나(모델 | 강도)", [await ev(`document.querySelectorAll('[data-flip-model-menu] [data-chat-tile-tiers]').length`), await ev(`[...document.querySelectorAll('[data-flip-model-menu] hr')].filter((h) => !h.previousElementSibling?.matches('[data-chat-tile-cli-row]')).length`)], [0, 1]);
+check("S42 Claude 모델 메뉴 — 속도 줄 없음 · 구분선 하나(모델 | 강도)", [await ev(`document.querySelectorAll('[data-flip-model-menu] [data-flip-tiers]').length`), await ev(`[...document.querySelectorAll('[data-flip-model-menu] hr')].filter((h) => !h.previousElementSibling?.matches('[data-flip-cli-row]')).length`)], [0, 1]);
 await press("Escape");
 await setField("/fast");
 await sleep(150);
@@ -423,7 +423,7 @@ check("S41 속도 줄 — CLI 기본(default 흐림) · Fast(설명) · 고른 �
   [["default", "priority"], ["CLI 기본", "Fast"], ["default", "2x speed, increased usage"], "default", true]);
 await shot("v-s41-tier-menu.png");
 v0 = await callCount();
-await clickAt(`document.querySelector('[data-flip-model-menu] [data-chat-tile-tier="priority"]')`);
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-tier="priority"]')`);
 await sleep(400);
 check("S41 Fast → chat_tile_set_tier{chat, epoch, tier:priority} · 메뉴 열린 채 · 고른 줄", [(await callsOf("chat_tile_set_tier", v0)).map((a) => [keysOfG(a), a.tier]), (await tierMenu())?.checked],
   [[[["chat", "epoch", "tier"], "priority"]], "priority"]);
@@ -535,7 +535,7 @@ let WX = wsp.chat.chatId;
 await clickAt(`document.querySelector('${L} [data-chat-model-chip]')`);
 await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
 check("S47 CLI 기본 모델 — 속도 줄(스냅숏 cliModel 의 목록)", (await tierMenu())?.rows, ["default", "priority"]);
-await clickAt(`document.querySelector('[data-flip-model-menu] [data-chat-tile-tier="priority"]')`);
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-tier="priority"]')`);
 await sleep(400);
 await press("Escape");
 check("S47 Fast 고름 → 명세 tier · 칩 번개", [(await chatSpec())?.chat?.tier, (await tierChip())?.id], ["priority", "priority"]);
@@ -562,7 +562,7 @@ await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
 wt = await tierMenu();
 check("S47 목록 모름 — 속도 줄에 CLI 기본 + 고른 등급(이름은 다른 모델이 알린 것)", [wt?.rows, wt?.checked, wt?.names], [["default", "priority"], "priority", ["CLI 기본", "Fast"]]);
 let w0 = await callCount();
-await clickAt(`document.querySelector('[data-flip-model-menu] [data-chat-tile-tier="default"]')`);
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-tier="default"]')`);
 await sleep(400);
 check("S47 CLI 기본 → set_tier{null} · 칩 사라짐 · 명세 tier 없음", [(await callsOf("chat_tile_set_tier", w0)).map((a) => a.tier), await tierChip(), "tier" in ((await chatSpec())?.chat ?? {})], [[null], null, false]);
 await press("Escape");
@@ -834,9 +834,9 @@ check("S45 원격 — MCP 풍선 · 묻기 한 번", [await ev(`!!document.query
 await shot("v-s45-remote-mcp.png");
 await press("Escape");
 await clickAt(`document.querySelector('${L} [data-chat-model-chip]')`);
-await waitFor(`!!document.querySelector('[data-flip-model-menu] [data-chat-tile-tier]')`, 3000);
+await waitFor(`!!document.querySelector('[data-flip-model-menu] [data-flip-tier]')`, 3000);
 vr0 = await callCount();
-await clickAt(`document.querySelector('[data-flip-model-menu] [data-chat-tile-tier="priority"]')`);
+await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-tier="priority"]')`);
 await sleep(400);
 check("S45 원격 — 속도 → set_tier{priority} · 칩 번개 · 명세 그대로", [(await callsOf("chat_tile_set_tier", vr0)).map((a) => a.tier), (await tierChip())?.id, JSON.stringify(await chatSpec()) === JSON.stringify(vSpecR)],
   [["priority"], "priority", true]);

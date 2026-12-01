@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { cardKeyAction, cardKeyOf, chatTileCardKey, type CardKeyEvent, type CardKeyState, type CardKeyView } from "./chat-tile-card-keys";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CARD_HINT_DELAY_MS,
+  cardHintController,
+  cardKeyAction,
+  cardKeyOf,
+  chatTileCardKey,
+  type CardKeyEvent,
+  type CardKeyState,
+  type CardKeyView,
+} from "./chat-tile-card-keys";
 
 const k = (code: string, over: Partial<CardKeyEvent> = {}): CardKeyEvent => ({ code, key: code, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false, ...over });
 const ok: CardKeyState = { blocked: false, busy: false };
@@ -72,6 +81,15 @@ describe("cardKeyAction — 카드 종류별 표", () => {
     expect(cardKeyAction({ kind: "num", n: 1 }, q({ empty: true, options: 0 }))).toBeNull();
     expect(cardKeyAction({ kind: "enter" }, q({ empty: true, options: 0 }))).toBeNull();
   });
+
+  it("단추 줄(사이드 채팅) — 번호 = 단추 순서 · 단추 수보다 큰 번호 · Enter 는 아니다", () => {
+    const ROW: CardKeyView = { kind: "row", count: 3 };
+    expect(cardKeyAction({ kind: "num", n: 1 }, ROW)).toEqual({ act: "pick", index: 0 });
+    expect(cardKeyAction({ kind: "num", n: 2 }, ROW)).toEqual({ act: "pick", index: 1 });
+    expect(cardKeyAction({ kind: "num", n: 3 }, ROW)).toEqual({ act: "pick", index: 2 });
+    expect(cardKeyAction({ kind: "num", n: 4 }, ROW)).toBeNull();
+    expect(cardKeyAction({ kind: "enter" }, ROW)).toBeNull();
+  });
 });
 
 describe("chatTileCardKey — 문", () => {
@@ -108,5 +126,95 @@ describe("chatTileCardKey — 문", () => {
     expect(chatTileCardKey(k("Digit2"), q(), ok)).toEqual({ action: "run", run: { act: "pick", index: 1 } });
     expect(chatTileCardKey(k("NumpadEnter"), q({ next: true }), ok)).toEqual({ action: "run", run: { act: "next" } });
     expect(chatTileCardKey(k("Enter"), q({ ready: true }), ok)).toEqual({ action: "run", run: { act: "answer" } });
+  });
+
+  it("단추 줄 — 같은 문(조합 중 · 막힘 · 보내는 중)을 지난다", () => {
+    const ROW: CardKeyView = { kind: "row", count: 3 };
+    expect(chatTileCardKey(k("Digit3"), ROW, ok)).toEqual({ action: "run", run: { act: "pick", index: 2 } });
+    expect(chatTileCardKey(k("Digit1", { isComposing: true }), ROW, ok)).toEqual({ action: "pass" });
+    expect(chatTileCardKey(k("Digit1"), ROW, { blocked: true, busy: false })).toEqual({ action: "pass" });
+    expect(chatTileCardKey(k("Digit1"), ROW, { blocked: false, busy: true })).toEqual({ action: "held" });
+  });
+});
+
+describe("cardHintController — Ctrl 을 누르는 동안만 번호", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const make = () => {
+    const seen: boolean[] = [];
+    const c = cardHintController((on) => seen.push(on));
+    return { c, seen };
+  };
+  const ctrl = (over: Partial<CardKeyEvent> = {}) => ({ code: "ControlLeft", key: "Control", ...over });
+
+  it("0.15초 눌러야 뜨고 떼면 바로 사라진다 · 오른쪽 Ctrl 도 같다", () => {
+    const { c, seen } = make();
+    c.keydown(ctrl(), true);
+    vi.advanceTimersByTime(CARD_HINT_DELAY_MS - 1);
+    expect(c.phase).toBe("pending");
+    vi.advanceTimersByTime(1);
+    expect(c.phase).toBe("shown");
+    c.keyup(ctrl());
+    expect(c.phase).toBe("idle");
+    c.keydown(ctrl({ code: "ControlRight" }), true);
+    vi.advanceTimersByTime(CARD_HINT_DELAY_MS);
+    c.keyup(ctrl({ code: "ControlRight" }));
+    expect(seen).toEqual([true, false, true, false]);
+  });
+
+  it("0.15초 전에 떼면 뜨지 않는다", () => {
+    const { c, seen } = make();
+    c.keydown(ctrl(), true);
+    vi.advanceTimersByTime(100);
+    c.keyup(ctrl());
+    vi.advanceTimersByTime(500);
+    expect(seen).toEqual([]);
+  });
+
+  it("뜨기 전에 다른 키가 오면 그 누름에서는 띄우지 않는다(Ctrl+C 를 길게 눌러도)", () => {
+    const { c, seen } = make();
+    c.keydown(ctrl(), true);
+    c.keydown({ code: "KeyC", key: "c" }, true);
+    vi.advanceTimersByTime(1000);
+    c.keydown(ctrl({ repeat: true }), true);
+    vi.advanceTimersByTime(1000);
+    expect(c.phase).toBe("skip");
+    c.keyup(ctrl());
+    expect(c.phase).toBe("idle");
+    expect(seen).toEqual([]);
+  });
+
+  it("뜬 뒤의 숫자 키 · 되풀이는 상태를 바꾸지 않는다", () => {
+    const { c, seen } = make();
+    c.keydown(ctrl(), true);
+    vi.advanceTimersByTime(CARD_HINT_DELAY_MS);
+    c.keydown({ code: "Digit2", key: "2" }, true);
+    c.keydown(ctrl({ repeat: true }), true);
+    expect(c.phase).toBe("shown");
+    expect(seen).toEqual([true]);
+  });
+
+  it("blur · 포커스 나감(reset) — 뜬 것도 기다리던 것도 끈다", () => {
+    const { c, seen } = make();
+    c.keydown(ctrl(), true);
+    vi.advanceTimersByTime(CARD_HINT_DELAY_MS);
+    c.reset();
+    expect(c.phase).toBe("idle");
+    c.keydown(ctrl(), true);
+    c.reset();
+    vi.advanceTimersByTime(1000);
+    expect(seen).toEqual([true, false]);
+  });
+
+  it("포커스가 오기 전부터 누르던 Ctrl(되풀이) · 조합 중 · 대기 카드 없음은 띄우지 않는다", () => {
+    const { c, seen } = make();
+    c.keydown(ctrl({ repeat: true }), true);
+    c.keydown(ctrl({ isComposing: true }), true);
+    c.keydown(ctrl({ key: "Process", keyCode: 229 }), true);
+    c.keydown(ctrl(), false);
+    vi.advanceTimersByTime(1000);
+    expect(c.phase).toBe("idle");
+    expect(seen).toEqual([]);
   });
 });

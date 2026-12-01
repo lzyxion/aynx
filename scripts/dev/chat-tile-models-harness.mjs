@@ -30,14 +30,14 @@ const openModelMenu = async () => {
   return waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
 };
 const cliMenu = () =>
-  evj(`(() => { const m = document.querySelector('[data-flip-model-menu]'); if (!m) return 'null'; const row = m.querySelector('[data-chat-tile-cli-row]'); const M = m.getBoundingClientRect();
-    const segs = [...m.querySelectorAll('[data-chat-tile-cli]')];
+  evj(`(() => { const m = document.querySelector('[data-flip-model-menu]'); if (!m) return 'null'; const row = m.querySelector('[data-flip-cli-row]'); const M = m.getBoundingClientRect();
+    const segs = [...m.querySelectorAll('[data-flip-cli]')];
     const inM = (e) => { const R = e.getBoundingClientRect(); return R.left >= M.left - 0.5 && R.right <= M.right + 0.5 && R.top >= M.top - 0.5 && R.bottom <= M.bottom + 0.5; };
-    return JSON.stringify({ row: !!row, first: !!row && m.firstElementChild === row, segs: segs.map((s) => s.dataset.chatTileCli), on: segs.filter((s) => s.getAttribute('aria-checked') === 'true').map((s) => s.dataset.chatTileCli),
+    return JSON.stringify({ row: !!row, first: !!row && m.firstElementChild === row, segs: segs.map((s) => s.dataset.flipCli), on: segs.filter((s) => s.getAttribute('aria-checked') === 'true').map((s) => s.dataset.flipCli),
       logos: segs.length > 0 && segs.every((s) => !!s.querySelector('svg')), names: segs.map((s) => s.textContent.trim()), models: m.querySelectorAll('[data-flip-model]').length > 0,
       inside: M.left >= -0.5 && M.right <= innerWidth + 0.5 && M.top >= -0.5 && M.bottom <= innerHeight + 0.5, segsIn: segs.every(inM), noX: document.documentElement.scrollWidth <= innerWidth + 1,
       segH: Math.round(segs[0]?.getBoundingClientRect().height ?? 0) }); })()`);
-const clickCli = (id) => clickAt(`document.querySelector('[data-flip-model-menu] [data-chat-tile-cli="${id}"]')`);
+const clickCli = (id) => clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-cli="${id}"]')`);
 /** 갈아 끼우기를 기다린다 — 옛 항목 close · 새 항목 subscribe(open 뒤) */
 const waitSwap = async (oldChat, from) => {
   await waitFor(`window.__calls.slice(${from}).some(([c, a]) => c === 'chat_tile_close' && a.chat === ${JSON.stringify(oldChat)})`, 5000);
@@ -58,11 +58,11 @@ check("X1 CLI 줄 — 맨 위 · Claude Code | Codex · 로고 · 지금 CLI 고
   [true, true, ["claude", "codex"], ["Claude Code", "Codex"], true, ["claude"], true, true, true]);
 await shot("x1-cli-row.png");
 // ←→ 는 옮기기만 — 고르지 않는다
-await ev(`document.querySelector('[data-flip-model-menu] [data-chat-tile-cli="claude"]').focus()`);
+await ev(`document.querySelector('[data-flip-model-menu] [data-flip-cli="claude"]').focus()`);
 let x0 = await callCount();
 await press("ArrowRight");
-check("X1 → 는 포커스만 Codex 로 · 잎 그대로 · close 없음", [await ev(`document.activeElement?.dataset.chatTileCli ?? null`), (await chatSpec())?.chat?.chatId === XC, (await callsOf("chat_tile_close", x0)).length], ["codex", true, 0]);
-await ev(`document.querySelector('[data-flip-model-menu] [data-chat-tile-cli="claude"]').focus()`);
+check("X1 → 는 포커스만 Codex 로 · 잎 그대로 · close 없음", [await ev(`document.activeElement?.dataset.flipCli ?? null`), (await chatSpec())?.chat?.chatId === XC, (await callsOf("chat_tile_close", x0)).length], ["codex", true, 0]);
+await ev(`document.querySelector('[data-flip-model-menu] [data-flip-cli="claude"]').focus()`);
 
 // X2 빈 대화 — 누르면 바로 바꾼다
 await markFrame();

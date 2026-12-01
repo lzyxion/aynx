@@ -140,6 +140,8 @@ export type ErrorReason =
   | "turn-running"
   | "not-started"
   | "nothing-to-compact"
+  /** Codex 압축 턴 중 — 사람 글을 받지 않는다(채팅 타일 · 사이드 채팅) */
+  | "turn-held"
   | "bad-instructions"
   | "bad-skill"
   /** 채팅 타일 되감기 — `rewind-timeout` · `rewind-failed` 는 프런트가 짓는 낱말(답이 오지 않음 · CLI 가 글 없이 거절) */
@@ -309,6 +311,7 @@ export const REASONS: readonly ErrorReason[] = [
   "turn-running",
   "not-started",
   "nothing-to-compact",
+  "turn-held",
   "bad-instructions",
   "bad-skill",
   "bad-anchor",

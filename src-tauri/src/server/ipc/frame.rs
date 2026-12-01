@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 47;
+pub(crate) const PROTOCOL_MAX: u32 = 48;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -135,6 +135,11 @@ pub(crate) const CHAT_TILE_STEER_PROTOCOL: u32 = 46;
 
 /// 채팅 타일 완료 확인 공유 op `chat_tile_seen` · 방송 `chat-tile-seen`(몸은 채팅 id · 세대 · 번호뿐). 낮으면 GUI 프록시가 보내지 않는다.
 pub(crate) const CHAT_TILE_SEEN_PROTOCOL: u32 = 47;
+
+/// 사이드 채팅 압축 · 속도 등급 · MCP 상태 · 설정 읽기 op(`side_chat_compact` · `side_chat_set_tier` · `side_chat_mcp_status` · `side_chat_cli_settings`) · 스냅숏 context · lastCompaction ·
+/// mcpStatus · tier · tiers · cliModel · cliDefault · defaultKnown · 사건 contextUsage · compaction · mcpStatus · serviceTiers · cliDefault.
+/// 낮으면 GUI 프록시가 읽기는 조용히 `false` · 바꾸는 둘은 `[server-outdated]` 로 답한다.
+pub(crate) const SIDE_CHAT_METERS_PROTOCOL: u32 = 48;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -346,6 +351,8 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         | "side_chat_decide" | "side_chat_close" | "side_chat_link" => Some(Grade::Write),
         "side_chat_seen" => Some(Grade::Write),
         "side_chat_set_perm_mode" | "side_chat_forget_allow" => Some(Grade::Write),
+        // 채팅 타일의 같은 op 와 같은 등급 — MCP 상태 읽기도 stdin 에 줄을 넣는다.
+        "side_chat_compact" | "side_chat_set_tier" | "side_chat_mcp_status" | "side_chat_cli_settings" => Some(Grade::Write),
         "producer_chat_attach" | "producer_chat_status" | "producer_chat_list" | "producer_fork_probe" | "orchestration_album_defaults" => Some(Grade::Read),
         "orchestration_album_widen" | "orchestration_album_set" | "orchestration_rename_album" => Some(Grade::Write),
         "producer_album_start" | "orchestration_artist_remove" => Some(Grade::Write),

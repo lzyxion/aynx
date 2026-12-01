@@ -148,6 +148,10 @@ export function mcpNeedsLogin(r: McpRowView): boolean {
   return r.state === "needsAuth" || (r.state === "failed" && r.auth === "notLoggedIn");
 }
 
+/** Codex 의 MCP 목록은 몇 초 걸린다 — 넘으면 "오래 걸림" · 시한(서버와 같다)을 넘으면 멈춘다(다시 묻지 않는다) */
+export const MCP_SLOW_MS = 5_000;
+export const MCP_WAIT_MS = 15_000;
+
 /** 사람이 연 읽기의 진행 — 묻는 중 · 오래 걸림(Codex 는 몇 초 걸린다) · 시한 넘음 · 물을 길 없음(받은 것만) · CLI 가 읽기를 거절함 */
 export type McpAsk = "asking" | "slow" | "timeout" | "lastTurn" | "failed";
 

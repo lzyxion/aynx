@@ -10,20 +10,20 @@
 //! - 채팅 타일([`tile_argv`] · [`Claude::tile`])은 위 제한을 하나도 싣지 않는다 — 계획 · 질문은 카드로, 그 밖의 대화형 요청은 [`TILE_USE_TERMINAL`] 로 거절한다.
 //! - 채팅 타일의 권한 모드는 CLI 자신의 것이다(`set_permission_mode` · 다시 띄울 때 `--permission-mode`) — 칩이 내는 값은 [`TILE_MODES`] 뿐이고
 //!   `auto` 는 지금 모델의 `supportsAutoMode` 가 참일 때만 고를 수 있다. CLI 가 알린 모드(`system/init` · `system/status`)를 믿는다(미지원 모델의 `auto` 인자는 오류 없이 `default` 로 뜬다).
-//! - 채팅 타일의 CLI 기본 모델은 `system/init.model` 이다 — `initialize` 의 `default` 줄(`resolvedModel`)은 사용자 설정의 `model` 을 따르지 않는다(실측).
-//!   대화 중 Default 는 `set_model{<처음 모델 id>}` 로 되돌린다([`Adapter::encode_model_default`] — 답이 오면 고르지 않은 상태 + `CliDefault`).
-//!   실효 강도는 `get_settings` 답에만 있다 — 사람이 연 모델 메뉴에서만 묻는다. **그 답에는 사용자 CLI 설정 전체(`effective` · `sources` — 환경 값 · 훅 명령)가
+//! - CLI 기본 모델(채팅 타일 · 사이드 채팅)은 `system/init.model` 이다 — `initialize` 의 `default` 줄(`resolvedModel`)은 사용자 설정의 `model` 을 따르지 않는다(실측).
+//!   채팅 타일의 대화 중 Default 는 `set_model{<처음 모델 id>}` 로 되돌린다([`Adapter::encode_model_default`] — 답이 오면 고르지 않은 상태 + `CliDefault`).
+//!   실효 강도는 `get_settings` 답에만 있다 — 사람이 연 모델 메뉴에서만 묻는다(채팅 타일 · 사이드 채팅). **그 답에는 사용자 CLI 설정 전체(`effective` · `sources` — 환경 값 · 훅 명령)가
 //!   함께 온다** — [`Claude::settings_ev`] 가 `applied` 의 모델 · 강도 낱말만 꺼내고, 답 몸은 오류 글 · 셈 · 사건 어디에도 싣지 않는다.
 //! - [이 대화에서 늘 허용]은 [`session_pick`] 이 그 요청의 제안에서 하나를 골라 **목적지 `session` 으로 고쳐** 싣는다 — 설정 파일에 쓰는 제안은 서버 밖으로 나가지 않는다.
-//! - 채팅 타일 압축: `system/status{compacting}` 이 `init` 보다 먼저 와서 거기서 턴을 연다 · 실패는 `status.compact_result` 로만 안다(`result.is_error` 는 늘 거짓) ·
+//! - 압축(채팅 타일 · 사이드 채팅): `system/status{compacting}` 이 `init` 보다 먼저 와서 거기서 턴을 연다 · 실패는 `status.compact_result` 로만 안다(`result.is_error` 는 늘 거짓) ·
 //!   `compact_boundary` 뒤 ~ `result` 의 `<synthetic>` 줄(과 `preserved_messages.uuids`)은 앞선 출력의 재생이라 버린다(재생 줄에는 `isReplay` 가 없다).
 //!   실패 뒤의 `<synthetic>` 글은 알림과 같은 말이라 버린다 · 압축 중 끊었으면 실패가 아니라 `compact-canceled`.
-//! - 채팅 타일 맥락 사용량은 받기만 한다 — `result.usage.iterations` 마지막 원소의 입력 합(최상위 합은 턴 안 누적) · `/context` 줄.
+//! - 맥락 사용량(채팅 타일 · 사이드 채팅)은 받기만 한다 — `result.usage.iterations` 마지막 원소의 입력 합(최상위 합은 턴 안 누적) · `/context` 줄.
 //!   압축의 `post_tokens` 는 시스템 지침 · 도구가 빠진 수라 미터에 넣지 않는다 — 압축 뒤에는 앞 값을 `preCompact` 로 다시 알린다.
 //! - 채팅 타일 되감기: 파일 = `rewind_files`(CLI 체크포인트 환경으로 띄운 턴만 · 미리 보기는 `dry_run`) · 대화 = `rewind_conversation`(미리 보기 요청이 없다).
 //!   **`rewind_conversation` 은 공개 문서에 없는 요청이다** — `error` 답(모르는 요청)이면 `Failed{unsupported}` 와 함께 캡의 대화를 내린다.
 //!   `both` 는 파일 먼저 · 성공했을 때만 대화. CLI 는 턴 중에도 되감으니 턴 판정은 어댑터 · 서버가 먼저 한다.
-//! - 채팅 타일 MCP 상태: `system/init.mcp_servers` 를 받기만 하고, 사람이 연 풍선에서만 `mcp_status` 를 묻는다. **그 답의 `config` 에는 머리글 값
+//! - MCP 상태(채팅 타일 · 사이드 채팅): `system/init.mcp_servers` 를 받기만 하고, 사람이 연 풍선에서만 `mcp_status` 를 묻는다. **그 답의 `config` 에는 머리글 값
 //!   (Aynx 채팅 토큰 포함) · 명령 · 인자 · URL 이 평문으로 있다** — [`mcp_rows_claude`] 가 이름 · 상태 · 출처 · 도구 수만 꺼내고, 답 몸은 오류 글 · 셈 · 사건 어디에도 싣지 않는다.
 //! - `/goal` 이 여는 이어지는 일은 한 턴 안의 합성 user 줄(`isSynthetic` · "Stop hook feedback")로 온다 — 사람 말이 아니라 버린다. 턴은 `result` 하나로 끝난다.
 //! - 채팅 타일 작업: 하위 에이전트 · 셸은 `system/task_*` · `background_tasks_changed`(전체 목록)로 받기만 한다 — 작업 지시 · 마지막 답 · 출력 파일 칸은
@@ -405,6 +405,8 @@ pub(crate) struct Claude {
     dropped: Dropped,
     /// 채팅 타일 — 대화형 도구 · 권한 카드의 `input` · 늘 허용 · 권한 모드가 다르다.
     tile: bool,
+    /// 채팅 타일 · 사이드 채팅 — 맥락 사용량 · 압축 · MCP 상태 · CLI 기본 모델을 다룬다(프로듀서는 거짓). CLI 인자는 바꾸지 않는다.
+    meters: bool,
     cwd: String,
     /// 채팅 타일 — CLI 가 알린 지금 권한 모드 · 마지막으로 낸 `(모드, 고를 수 있는 값)`.
     mode: Option<String>,
@@ -612,6 +614,7 @@ impl Claude {
             ready: false,
             dropped: Dropped::default(),
             tile: false,
+            meters: false,
             cwd: String::new(),
             mode: None,
             mode_sent: None,
@@ -656,7 +659,13 @@ impl Claude {
             append_file: None,
             mcp_allowed: &[],
         };
-        Claude { tile: true, cwd: o.cwd.to_string(), checkpoints: o.checkpoints, conv_rewind: true, ..Claude::new(&base) }
+        Claude { tile: true, meters: true, cwd: o.cwd.to_string(), checkpoints: o.checkpoints, conv_rewind: true, ..Claude::new(&base) }
+    }
+
+    /// 사이드 채팅 — 맥락 사용량 · 압축 · MCP 상태 · CLI 기본 모델을 연다(인자 · 도구 · 권한은 그대로).
+    pub(crate) fn with_meters(mut self) -> Self {
+        self.meters = true;
+        self
     }
 
     fn caps_ev(&self) -> Ev {
@@ -780,11 +789,11 @@ impl Claude {
         Some(Ev::CliMode { mode: now.0, choices: now.1, chosen: None })
     }
 
-    /// 채팅 타일만 — 모델을 고르지 않았을 때의 `system/init.model` · 바뀌었을 때만. 강도는 이 통로로 오지 않는다([`Claude::settings_ev`] 뿐).
+    /// 모델을 고르지 않았을 때의 `system/init.model` · 바뀌었을 때만. 강도는 이 통로로 오지 않는다([`Claude::settings_ev`] 뿐).
     /// 보낸 `set_model` 이 답을 기다리는 동안에도 내지 않는다 — 그 뒤의 `init` 은 고른 모델이다.
     fn default_ev(&mut self, model: &str) -> Option<Ev> {
         let picking = self.controls.values().any(|c| matches!(c, Control::SetModel(_)));
-        if !self.tile || !self.model.is_empty() || picking || self.default_sent.as_deref() == Some(model) {
+        if !self.meters || !self.model.is_empty() || picking || self.default_sent.as_deref() == Some(model) {
             return None;
         }
         self.default_sent = Some(model.to_string());
@@ -795,7 +804,7 @@ impl Claude {
     /// 같은 모델이면 다음 `init` 이 강도를 지우지 않게 [`Claude::default_ev`] 와 같은 기억을 쓴다.
     fn settings_ev(&mut self, applied: &Value) -> Option<Ev> {
         let busy = |e: bool| self.controls.values().any(|c| if e { matches!(c, Control::SetEffort(_)) } else { matches!(c, Control::SetModel(_)) });
-        if !self.tile || !self.model.is_empty() || busy(false) {
+        if !self.meters || !self.model.is_empty() || busy(false) {
             return None;
         }
         let model = applied["model"].as_str().filter(|m| word_ok(m))?.to_string();
@@ -844,9 +853,9 @@ impl Claude {
         self.commands_ev()
     }
 
-    /// 채팅 타일만 · 칸이 없으면 아무것도 · 바뀌었을 때만.
+    /// 칸이 없으면 아무것도 · 바뀌었을 때만.
     fn init_mcp_ev(&mut self, v: &Value) -> Option<Ev> {
-        if !self.tile || !v["mcp_servers"].is_array() {
+        if !self.meters || !v["mcp_servers"].is_array() {
             return None;
         }
         let rows = mcp_rows_claude(&v["mcp_servers"], Some(&v["tools"]));
@@ -857,9 +866,9 @@ impl Claude {
         Some(Ev::McpStatus { servers: rows, source: "init" })
     }
 
-    /// 채팅 타일만 · 같은 값 · 같은 출처면 내지 않는다(`/context` 는 턴 값과 같은 수라 출처가 달라야 알린다).
+    /// 같은 값 · 같은 출처면 내지 않는다(`/context` 는 턴 값과 같은 수라 출처가 달라야 알린다).
     fn context_ev(&mut self, used: u64, window: Option<u64>, source: &'static str) -> Option<Ev> {
-        if !self.tile || self.ctx_sent == Some((used, window, source)) {
+        if !self.meters || self.ctx_sent == Some((used, window, source)) {
             return None;
         }
         self.ctx_sent = Some((used, window, source));
@@ -868,7 +877,7 @@ impl Claude {
 
     /// 압축 뒤 — 마지막으로 낸 값(없으면 압축 전 크기)을 `preCompact` 로 다시 알린다. 다음 턴의 값은 같은 수여도 낸다.
     fn pre_compact_ev(&mut self, pre: Option<u64>) -> Option<Ev> {
-        if !self.tile {
+        if !self.meters {
             return None;
         }
         let (used, window) = match self.ctx_sent.take() {
@@ -933,8 +942,8 @@ impl Claude {
         Step { evs, stdin: Vec::new() }
     }
 
-    /// 채팅 타일의 `system` 줄 가운데 `init` 밖 — 상태(모드 · 압축) · 압축 경계. 그 밖은 버린다.
-    fn tile_system(&mut self, v: &Value) -> Step {
+    /// `system` 줄 가운데 `init` 밖 — 상태(모드 · 압축) · 압축 경계 · 채팅 타일의 작업 줄. 그 밖은 버린다.
+    fn system_rest(&mut self, v: &Value) -> Step {
         let mut evs = Vec::new();
         match v["subtype"].as_str().unwrap_or("") {
             "status" => {
@@ -975,10 +984,10 @@ impl Claude {
                 evs.push(Ev::Compaction { phase: CompactPhase::Done, trigger: str_of(&m["trigger"]), pre_tokens: pre, post_tokens: m["post_tokens"].as_u64() });
                 evs.extend(self.pre_compact_ev(pre));
             }
-            "task_started" => evs.extend(self.on_task_started(v)),
-            "task_progress" => evs.extend(self.on_task_progress(v)),
-            "task_notification" => evs.extend(self.on_task_done(v)),
-            "background_tasks_changed" => evs.push(self.on_bg_list(v)),
+            "task_started" if self.tile => evs.extend(self.on_task_started(v)),
+            "task_progress" if self.tile => evs.extend(self.on_task_progress(v)),
+            "task_notification" if self.tile => evs.extend(self.on_task_done(v)),
+            "background_tasks_changed" if self.tile => evs.push(self.on_bg_list(v)),
             _ => {}
         }
         Step { evs, stdin: Vec::new() }
@@ -1404,9 +1413,9 @@ impl Adapter for Claude {
                 }
             }
             "system" => {
-                // 채팅 타일만 — `status`(모드 · 압축) · `compact_boundary`. 사이드 채팅은 `init` 밖 줄을 버린다
-                if self.tile && v["subtype"] != "init" {
-                    return self.tile_system(&v);
+                // `status`(모드 · 압축) · `compact_boundary` · 작업 줄 — 프로듀서는 `init` 밖 줄을 버린다
+                if self.meters && v["subtype"] != "init" {
+                    return self.system_rest(&v);
                 }
                 if v["subtype"] != "init" {
                     return Step::default();
@@ -1434,16 +1443,18 @@ impl Adapter for Claude {
                     self.conversation = sid.to_string();
                     evs.push(Ev::Notice { code: "conversation-changed", detail: Some(sid.to_string()) });
                 }
-                if self.tile {
+                if self.meters {
                     if let Some(m) = v["model"].as_str().filter(|m| word_ok(m)) {
                         self.resolved = Some(m.to_string());
                         evs.extend(self.default_ev(m));
                     }
+                }
+                if self.tile {
                     self.note_mode(v["permissionMode"].as_str());
                     evs.extend(self.mode_ev());
                     evs.extend(self.align_commands(&v));
-                    evs.extend(self.init_mcp_ev(&v));
                 }
+                evs.extend(self.init_mcp_ev(&v));
                 Step { evs, stdin: Vec::new() }
             }
             "stream_event" => {
@@ -1457,7 +1468,7 @@ impl Adapter for Claude {
             }
             "assistant" => {
                 let mut evs = Vec::new();
-                if self.tile {
+                if self.meters {
                     let m = &v["message"];
                     if m["model"] == "<synthetic>" {
                         // 압축 뒤 앞선 로컬 명령 출력의 재생 · 압축 실패 알림과 같은 글 — 줄째 버린다(세지 않는다)
@@ -1544,6 +1555,8 @@ impl Adapter for Claude {
                 let mut evs = if self.tile { self.resolve_turn() } else { self.resolve_all(ResolvedBy::Cli) };
                 if self.tile {
                     self.settle_auto(&v);
+                }
+                if self.meters {
                     // 압축 턴의 수는 요약 호출의 것이다 — 미터는 다음 턴까지 `preCompact` 를 둔다
                     // 상태 줄 없이 끝난 압축 — 사람이 멈춘 것만 안다
                     if self.compacting && self.compact_stop {
@@ -1709,7 +1722,7 @@ impl Adapter for Claude {
 
     /// 사용자 줄 `/compact[ 지침]` — 사람이 친 `/compact` 와 같은 줄(CLI 가 가로채는 제어 낱말 · 모델 턴이 아니다). 사건 없음.
     fn encode_compact(&mut self, instructions: Option<&str>) -> Result<Step, &'static str> {
-        if !self.tile {
+        if !self.meters {
             return Err("unsupported");
         }
         if !self.ready {
@@ -1769,7 +1782,7 @@ impl Adapter for Claude {
 
     /// 제어 요청 `mcp_status` 한 줄 — 턴 중에도 CLI 가 받는다(실측). 사건은 답이 낸다.
     fn encode_mcp_status(&mut self) -> Result<Step, &'static str> {
-        if !self.tile {
+        if !self.meters {
             return Err("unsupported");
         }
         if !self.ready {
@@ -1780,7 +1793,7 @@ impl Adapter for Claude {
 
     /// 제어 요청 `get_settings` 한 줄 — 턴 중에도 CLI 가 받고 턴을 건드리지 않는다(실측). 사건은 답이 낸다.
     fn encode_cli_settings(&mut self) -> Result<Step, &'static str> {
-        if !self.tile {
+        if !self.meters {
             return Err("unsupported");
         }
         if !self.ready {

@@ -63,10 +63,10 @@
 </button>
 
 <style>
-  /* 사이드 채팅 `ChatPermChip` 과 같은 판 — 좁으면 글자만 줄임표 */
+  /* 사이드 채팅 `ChatPermChip` 과 같은 판 — 좁으면 옆 모델 키워드의 이름이 먼저 준다(줄어드는 몫이 작다) · 그래도 모자라면 글자만 줄임표 */
   .cm {
     position: relative;
-    flex: 0 1 auto;
+    flex: 0 0.1 auto;
     min-width: 0;
     max-width: 180px;
     height: 24px;

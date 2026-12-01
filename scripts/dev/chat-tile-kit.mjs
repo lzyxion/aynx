@@ -138,6 +138,8 @@ export const W = importApp("app/tabs.svelte.ts");
 export const SET = importApp("/src/lib/settings.svelte.ts");
 export const DOCKM = importApp("app/dock.svelte.ts");
 
+/** 답 속 그림 스텁(48px 그러데이션) — 1px 이면 그림에서 보이지 않는다 */
+const PIC48 = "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";
 const ESC = "\x1b", BEL = "\x07";
 const PROMPT = `${ESC}]133;A${BEL}PS C:\\> ${ESC}]133;B${BEL}${ESC}[?2004h`;
 export const CONV = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
@@ -295,6 +297,9 @@ const stub = (remote, sc = false) => `
         return Promise.resolve('C:/Users/h/AppData/Roaming/aynx-dev/attachments/' + String(att).padStart(64, '0') + '/' + name); }
       // 파일 타일 짐(로컬)을 타일에 놓기 — 앱 첨부 자리로 복사한 경로
       if (cmd === 'local_stat') return Promise.resolve({ name: String(args.path).split(/[\\\\/]/).pop(), path: args.path, kind: 'file', size: 20, mtime: null, mode: null, symlinkTarget: null, linkIsDir: false, hidden: false });
+      // 답 속 그림(마크다운 그림 · 그림 링크) — 읽은 경로를 남기고 1px PNG 를 준다
+      if (cmd === 'local_read_preview') { (window.__previews ??= []).push(args.path);
+        return Promise.resolve(Uint8Array.from(atob('${PIC48}'), (c) => c.charCodeAt(0)).buffer); }
       if (cmd === 'create_agent_attachment_dir') { att += 1; return Promise.resolve('C:/Users/h/AppData/Roaming/aynx-dev/attachments/' + String(att).padStart(64, '0')); }
       if (cmd === 'local_copy') return Promise.resolve(args.paths.map((p) => args.destDir + '/' + String(p).split(/[\\\\/]/).pop()));
       // J 머리줄 칩 — git_head 는 Rust GitHead 꼴(장면이 \`__gitHead\` 를 정할 때만 브랜치) · 홈 · resource_snapshot 은 서버 op 의 답 꼴(타일 열쇠 = 스트림 · 채팅 id)
@@ -483,12 +488,42 @@ export const ctrlKey = async (code, extra = {}) => {
   await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   await sleep(250);
 };
-/** 그 카드의 번호 표시(단추 = 글자 · 선택지 줄 = `end:` 글자) — 가상 요소가 실제로 그려졌는지까지 */
+/** 그 카드의 번호 배지(단추 · 선택지 줄) — 가상 요소가 그려지는지까지(보이는지는 `badgesOf` — Ctrl 을 누르는 동안만) */
 export const hintsOf = (id) =>
   evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-perm="${id}"]'); if (!c) return 'null';
-    return JSON.stringify([...c.querySelectorAll('[data-key-hint], [data-key-hint-end]')].map((b) => { const end = b.dataset.keyHintEnd !== undefined; const s = getComputedStyle(b, end ? '::after' : '::before');
+    return JSON.stringify([...c.querySelectorAll('[data-key-hint]')].map((b) => { const s = getComputedStyle(b, '::before');
       const drawn = s.content !== 'none' && s.content !== 'normal' && parseFloat(s.width) >= 15.5 && parseFloat(s.height) >= 15.5;
-      return (end ? 'end:' + b.dataset.keyHintEnd : b.dataset.keyHint) + (drawn ? '' : '(안 그림)') + (b.getAttribute('aria-keyshortcuts') ? '' : '(aria 없음)'); })); })()`);
+      return b.dataset.keyHint + (drawn ? '' : '(안 그림)') + (b.getAttribute('aria-keyshortcuts') ? '' : '(aria 없음)'); })); })()`);
+/** Ctrl 하나만 누르고 있기 · 떼기(물리 키 ControlLeft) — `extra` 로 되풀이(autoRepeat) */
+export const ctrlDown = (extra = {}) =>
+  send("Input.dispatchKeyEvent", { type: "rawKeyDown", code: "ControlLeft", key: "Control", modifiers: 2, windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, location: 1, ...extra });
+export const ctrlUp = () => send("Input.dispatchKeyEvent", { type: "keyUp", code: "ControlLeft", key: "Control", modifiers: 0, windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, location: 1 });
+/**
+ * 그 카드의 배지 상태 — `shown` = 얼굴의 `data-card-keys-shown` · `op` = 배지마다 opacity · `clipped` = 단추는 다 보이는데 배지가 overflow 로 자르는 조상(얼굴까지) 밖으로 나간 것 ·
+ * `layout` = 단추 상자와 단추 글자(가상 요소 뺀 Range)의 자리 — 뜨고 질 때 밀리지 않는지 비교한다
+ */
+export const badgesOf = (id) =>
+  evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-perm="${id}"]'); if (!c) return 'null'; const face = c.closest('[data-chat-tile-face]');
+    const r4 = (r) => [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(',');
+    const els = [...c.querySelectorAll('[data-key-hint]')];
+    const clipped = els.filter((b) => { const B = b.getBoundingClientRect(); const s = getComputedStyle(b, '::before');
+      const x = B.left + b.clientLeft + parseFloat(s.left), y = B.top + b.clientTop + parseFloat(s.top), w = parseFloat(s.width), h = parseFloat(s.height);
+      for (let a = b.parentElement; a && a !== face.parentElement; a = a.parentElement) { const o = getComputedStyle(a); if (o.overflowX === 'visible' && o.overflowY === 'visible') continue;
+        const A = a.getBoundingClientRect(); const L0 = A.left + a.clientLeft, T0 = A.top + a.clientTop;
+        // 굴러서 가려진 줄은 따지지 않는다 — 단추 자신이 다 보일 때 배지만 잘리는지
+        if (B.top < T0 - 0.5 || B.bottom > T0 + a.clientHeight + 0.5) return false;
+        if (x < L0 - 0.5 || y < T0 - 0.5 || x + w > L0 + a.clientWidth + 0.5 || y + h > T0 + a.clientHeight + 0.5) return true; }
+      return false; }).map((b) => b.dataset.keyHint);
+    return JSON.stringify({ shown: face.hasAttribute('data-card-keys-shown'), op: els.map((b) => getComputedStyle(b, '::before').opacity), clipped,
+      layout: els.map((b) => { const g = document.createRange(); g.selectNodeContents(b); return r4(b.getBoundingClientRect()) + '|' + r4(g.getBoundingClientRect()); }) }); })()`);
+/** 그 카드 둘레만 2배로 찍는다(배지가 작다) */
+export const cardShot = async (id, name) => {
+  const r = await evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-perm="${id}"]'); const R = c.getBoundingClientRect(); return JSON.stringify({ x: Math.max(0, R.left - 16), y: Math.max(0, R.top - 16), width: R.width + 32, height: R.height + 32 }); })()`);
+  const res = await send("Page.captureScreenshot", { format: "png", clip: { ...r, scale: 2 } });
+  const p = path.join(outdir, name);
+  fs.writeFileSync(p, Buffer.from(res.result.data, "base64"));
+  console.log("PNG " + path.resolve(p));
+};
 export const PATCH = "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-const old = 1;\n+const neu = 2;\n*** End Patch";
 export const PATCH_CMD = `"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command '$patch = "*** Begin Patch\`n*** Update File: src/a.ts\`n@@\`n-const old = 1;\`n+const neu = 2;\`n*** End Patch"\n& C:\\codex\\codex.exe --codex-run-as-apply-patch $patch'`;
 export const setRecord = (items) => ev(`(window.__transcript = { items: ${JSON.stringify(items)}, cursor: null }, 1)`);
@@ -629,10 +664,10 @@ export const seedRecord = async (chat, items, ready, users) => {
 export const RW_KEYS = ["anchor", "chat", "dryRun", "epoch", "scope"];
 export const rwShape = (a) => [keysOfG(a), a.anchor, a.scope, a.dryRun];
 export const tierMenu = () =>
-  evj(`(() => { const m = document.querySelector('[data-flip-model-menu]'); if (!m) return 'null'; const rows = [...m.querySelectorAll('[data-chat-tile-tier]')]; const R = m.getBoundingClientRect();
-    return JSON.stringify({ rows: rows.map((r) => r.dataset.chatTileTier), checked: rows.find((r) => r.getAttribute('aria-checked') === 'true')?.dataset.chatTileTier ?? null,
+  evj(`(() => { const m = document.querySelector('[data-flip-model-menu]'); if (!m) return 'null'; const rows = [...m.querySelectorAll('[data-flip-tier]')]; const R = m.getBoundingClientRect();
+    return JSON.stringify({ rows: rows.map((r) => r.dataset.flipTier), checked: rows.find((r) => r.getAttribute('aria-checked') === 'true')?.dataset.flipTier ?? null,
       names: rows.map((r) => r.querySelector('.tier-name')?.textContent.trim()), descs: rows.map((r) => r.querySelector('.tier-desc')?.textContent.trim() ?? null),
-      focus: document.activeElement?.dataset?.chatTileTier ?? null, inside: R.left >= -0.5 && R.right <= innerWidth + 0.5 && R.top >= -0.5 && R.bottom <= innerHeight + 0.5 }); })()`);
+      focus: document.activeElement?.dataset?.flipTier ?? null, inside: R.left >= -0.5 && R.right <= innerWidth + 0.5 && R.top >= -0.5 && R.bottom <= innerHeight + 0.5 }); })()`);
 export const TIERS = { byModel: { "gpt-6.2-sol": [{ id: "priority", name: "Fast", description: "2x speed, increased usage" }], "gpt-mini": [] }, thread: "default" };
 export const CXMODE = { mode: "readOnly", choices: CODEX_PERMS };
 export const gMirror = (pane) =>

@@ -13,14 +13,18 @@
 
 <script lang="ts">
   /**
-   * AI 타일 대화 면의 모델 메뉴 — 누름만 올린다. 보내는 줄은 부르는 쪽이 `pane/flip-model.ts` 의 허용 목록으로 짓는다(불변식 4).
+   * 모델 메뉴 하나 — AI 타일 대화 면 · 채팅 타일 · 사이드 채팅이 같이 쓴다. 누름만 올린다 — 보내는 길(허용 목록 · 서버 op · 메뉴 통로)은 부르는 쪽 몫이다(불변식 4).
    * Codex 게이지에 Default 고리가 없는 것은 한 줄로 되돌리는 명령이 없어서다.
-   * `document.body` 로 옮겨 그린다 — 카드 뒤집기(`transform`) 상자 안에서는 `position: fixed` 의 기준이 창이 아니고, 대화 면의 캡처 단계 키가 메뉴 키를 먼저 가로챈다.
+   * 기본은 `document.body` 로 옮겨 그린다 — 카드 뒤집기(`transform`) 상자 안에서는 `position: fixed` 의 기준이 창이 아니고, 대화 면의 캡처 단계 키가 메뉴 키를 먼저 가로챈다.
+   * 사이드 채팅은 `portal={false}` — 독(z-index 100) 밖으로 옮기면 독 뒤로 숨는다.
    */
-  import { untrack, type Snippet } from "svelte";
+  import { untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import AiGlyph from "$lib/AiGlyph.svelte";
   import ChatEffortGauge from "$lib/chat/ChatEffortGauge.svelte";
+  import { aiIconName } from "$lib/pane-icons";
   import { effortName } from "$lib/chat/side-chat-controls.svelte";
+  import type { TierView } from "$lib/side-chat-api";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   let {
@@ -30,13 +34,18 @@
     effort,
     ring,
     defaultEffort = null,
-    note,
+    note = "",
+    warn = null,
+    clis,
+    tiers,
+    custom,
     trigger,
     touch = false,
-    head,
-    extra,
+    portal: toBody = true,
     onmodel,
     oneffort,
+    oncli,
+    ontier,
     onclose,
   }: {
     cli: string;
@@ -45,17 +54,25 @@
     /** `""` = Default 고리(ring 일 때) */
     effort: string;
     ring: boolean;
-    /** Default 고리에 덧붙일 CLI 기본 강도 낱말(채팅 타일 — 넘기지 않으면 지금과 같다) */
+    /** Default 고리에 덧붙일 CLI 기본 강도 낱말(채팅 타일) */
     defaultEffort?: string | null;
-    note: string;
+    note?: string;
+    /** 맨 위 경고 한 줄(사이드 채팅의 확인하지 않은 CLI 버전) */
+    warn?: string | null;
+    /** 주면 맨 위에 CLI 줄 — ←→ 는 옮기기만 하고 고르지 않는다(바꾸면 프로세스를 다시 연다) */
+    clis?: readonly { id: string; name: string }[];
+    /** 주면 바닥에 Codex 속도 줄(구분선 아래) */
+    tiers?: { rows: readonly TierView[]; current: TierView | null; thread: string | null };
+    /** 주면 모델 줄 끝에 [직접 입력…] — 이름 검사. Enter 가 `onmodel` 로 올린다 */
+    custom?: (name: string) => boolean;
     trigger: HTMLElement;
     touch?: boolean;
-    /** 메뉴 맨 위에 그린다 — 채팅 타일의 CLI 줄. 넘기지 않으면 지금과 같다 */
-    head?: Snippet;
-    /** 메뉴 바닥에 그린다(구분선 아래) — 채팅 타일의 Codex 속도 줄. 넘기지 않으면 지금과 같다 */
-    extra?: Snippet;
+    portal?: boolean;
     onmodel: (value: string) => void;
     oneffort: (level: string) => void;
+    oncli?: (id: string) => void;
+    /** `""` = CLI 기본 */
+    ontier?: (id: string) => void;
     /** 참이면 연 단추로 포커스 */
     onclose: (back: boolean) => void;
   } = $props();
@@ -65,8 +82,13 @@
   const anyChecked = $derived(models.some((m) => m.checked));
 
   let el = $state<HTMLElement | null>(null);
+  let inputEl = $state<HTMLInputElement | null>(null);
+  let customOpen = $state(false);
+  let customText = $state("");
+  const customOk = $derived(!!custom && custom(customText.trim()));
 
-  function portal(node: HTMLElement) {
+  function portal(node: HTMLElement, on: boolean) {
+    if (!on) return;
     document.body.appendChild(node);
     return { destroy: () => node.remove() };
   }
@@ -87,6 +109,7 @@
   $effect(() => {
     const node = el;
     if (!node) return;
+    // 붙을 때 한 번만 — 자리 재기가 읽는 것에 매이면 고를 때마다 다시 돌아 포커스를 모델 줄로 빼앗는다
     return untrack(() => {
       place();
       const ro = new ResizeObserver(place);
@@ -114,6 +137,13 @@
     };
   });
 
+  $effect(() => {
+    if (customOpen && inputEl) {
+      inputEl.focus({ preventScroll: true });
+      inputEl.select();
+    }
+  });
+
   function onKey(ev: KeyboardEvent): void {
     const node = el;
     if (!node) return;
@@ -124,7 +154,7 @@
       return;
     }
     if (ev.key === "Tab") {
-      const stops = Array.from(node.querySelectorAll<HTMLElement>('button[tabindex="0"]'));
+      const stops = Array.from(node.querySelectorAll<HTMLElement>('button[tabindex="0"], input'));
       if (stops.length === 0) return;
       const i = stops.indexOf(document.activeElement as HTMLElement);
       const next = ev.shiftKey ? (i <= 0 ? stops.length - 1 : i - 1) : i < 0 || i >= stops.length - 1 ? 0 : i + 1;
@@ -137,19 +167,45 @@
     if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) ev.stopPropagation();
   }
 
-  function rove(ev: KeyboardEvent): void {
-    if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown" && ev.key !== "Home" && ev.key !== "End") return;
-    const list = Array.from(el?.querySelectorAll<HTMLElement>("[data-flip-model]") ?? []);
+  function rove(ev: KeyboardEvent, sel: string, keys: readonly [string, string], wrap: boolean): void {
+    if (ev.key !== keys[0] && ev.key !== keys[1] && ev.key !== "Home" && ev.key !== "End") return;
+    const list = Array.from(el?.querySelectorAll<HTMLElement>(sel) ?? []);
     if (list.length === 0) return;
     ev.preventDefault();
     ev.stopPropagation();
-    const i = list.indexOf(document.activeElement as HTMLElement);
+    const i = list.indexOf(ev.currentTarget as HTMLElement);
     let next: number;
     if (ev.key === "Home") next = 0;
     else if (ev.key === "End") next = list.length - 1;
-    else if (ev.key === "ArrowDown") next = i < 0 || i >= list.length - 1 ? 0 : i + 1;
-    else next = i <= 0 ? list.length - 1 : i - 1;
+    else if (ev.key === keys[1]) next = wrap ? (i + 1) % list.length : i < 0 || i >= list.length - 1 ? 0 : i + 1;
+    else next = wrap ? (i - 1 + list.length) % list.length : i <= 0 ? list.length - 1 : i - 1;
     list[next].focus({ preventScroll: true });
+  }
+
+  const MODEL_ROWS = "[data-flip-model], [data-flip-model-custom]";
+
+  function startCustom(): void {
+    customText = models.find((m) => m.checked)?.value ?? "";
+    customOpen = true;
+  }
+
+  function onCustomKey(ev: KeyboardEvent): void {
+    if (ev.isComposing) return;
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      if (!customOk) return;
+      customOpen = false;
+      onmodel(customText.trim());
+      requestAnimationFrame(() => {
+        const cur = el?.querySelector<HTMLElement>('[data-flip-model][aria-checked="true"]');
+        (cur ?? el?.querySelector<HTMLElement>("[data-flip-model-custom]"))?.focus({ preventScroll: true });
+      });
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation(); // 메뉴를 닫지 않는다 — 입력만 그만둔다
+      customOpen = false;
+      requestAnimationFrame(() => el?.querySelector<HTMLElement>("[data-flip-model-custom]")?.focus({ preventScroll: true }));
+    }
   }
 </script>
 
@@ -161,14 +217,42 @@
   aria-label={t("pane.flip.model.menu")}
   tabindex="-1"
   bind:this={el}
-  use:portal
+  use:portal={toBody}
   style="left:{left}px;top:{top}px"
   onkeydown={onKey}
   data-flip-model-menu={cli}
 >
-  {#if head}{@render head()}{/if}
+  {#if warn}
+    <p class="warn" role="note" data-flip-model-warn><UiIcon name="warning" size={14} /><span>{warn}</span></p>
+  {/if}
+  {#if clis}
+    <div class="cli-row" data-flip-cli-row>
+      <div class="seg-group" role="radiogroup" aria-label={t("app.chatDock.cli.aria")} style:--seg-n={clis.length}>
+        {#each clis as x (x.id)}
+          {@const on = x.id === cli}
+          {@const logo = aiIconName(x.id)}
+          <button
+            type="button"
+            role="radio"
+            class="seg"
+            class:on
+            aria-checked={on}
+            tabindex={on ? 0 : -1}
+            data-flip-cli={x.id}
+            onkeydown={(ev) => rove(ev, "[data-flip-cli]", ["ArrowLeft", "ArrowRight"], true)}
+            onclick={() => oncli?.(x.id)}
+          >
+            {#if logo}<AiGlyph name={logo} size={14} mono />{:else}<UiIcon name="ai" size={14} />{/if}
+            <span class="seg-name">{x.name}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+    <hr class="menu-sep" />
+  {/if}
   {#if models.length > 0}
     <div class="label" id={labelId}>{t("app.chatDock.model.label")}</div>
+    <!-- 넘치면 이 칸만 굴린다 — 상자를 굴리면 글래스 흐림 층이 밀린다 -->
     <div class="models" role="radiogroup" aria-labelledby={labelId}>
       {#each models as m, i (m.value)}
         <button
@@ -180,7 +264,7 @@
           aria-describedby={m.locked ? `${labelId}-why-${i}` : undefined}
           tabindex={m.checked || (!anyChecked && i === 0) ? 0 : -1}
           data-flip-model={m.value}
-          onkeydown={rove}
+          onkeydown={(ev) => rove(ev, MODEL_ROWS, ["ArrowUp", "ArrowDown"], false)}
           onclick={() => {
             if (!m.locked) onmodel(m.value);
           }}
@@ -190,6 +274,33 @@
         </button>
         {#if m.locked}<p class="row-why" id="{labelId}-why-{i}" data-flip-model-locked={m.value}>{m.locked}</p>{/if}
       {/each}
+      {#if custom}
+        {#if customOpen}
+          <input
+            class="custom menu-input"
+            bind:this={inputEl}
+            bind:value={customText}
+            aria-label={t("app.chatDock.chip.custom.aria")}
+            aria-invalid={!customOk}
+            title={customOk ? t("app.chatDock.chip.custom.aria") : t("app.chatDock.chip.custom.bad")}
+            placeholder={t("app.chatDock.cliDefault")}
+            spellcheck="false"
+            autocomplete="off"
+            data-flip-model-input
+            onkeydown={onCustomKey}
+            onblur={() => (customOpen = false)}
+          />
+        {:else}
+          <button
+            type="button"
+            class="row menu-row dim"
+            tabindex="-1"
+            data-flip-model-custom
+            onkeydown={(ev) => rove(ev, MODEL_ROWS, ["ArrowUp", "ArrowDown"], false)}
+            onclick={startCustom}><span class="row-label">{t("app.chatDock.chip.custom")}</span></button
+          >
+        {/if}
+      {/if}
     </div>
     <hr class="menu-sep" />
   {/if}
@@ -202,15 +313,51 @@
     {touch}
     onpick={(e) => oneffort(e)}
   />
-  <p class="note" data-flip-model-note>{note}</p>
-  {#if extra}
+  {#if note}<p class="note" data-flip-model-note>{note}</p>{/if}
+  {#if tiers}
     <hr class="menu-sep" />
-    {@render extra()}
+    <div class="tiers" data-flip-tiers>
+      <div class="tier-head" id="{labelId}-tier">{t("pane.chatTile.tier.title")}</div>
+      <div role="radiogroup" aria-labelledby="{labelId}-tier">
+        <button
+          type="button"
+          role="radio"
+          class="row menu-row tier-row"
+          aria-checked={tiers.current === null}
+          tabindex={tiers.current === null ? 0 : -1}
+          data-flip-tier="default"
+          onkeydown={(ev) => rove(ev, "[data-flip-tier]", ["ArrowUp", "ArrowDown"], true)}
+          onclick={() => ontier?.("")}
+        >
+          <span class="tier-text"
+            ><span class="tier-name">{t("pane.chatTile.tier.default")}</span>{#if tiers.thread}<span class="tier-desc" data-flip-tier-thread
+                >{tiers.thread}</span
+              >{/if}</span
+          >
+          <span class="check" aria-hidden="true">{#if tiers.current === null}<UiIcon name="check" size={14} />{/if}</span>
+        </button>
+        {#each tiers.rows as o (o.id)}
+          {@const on = tiers.current?.id === o.id}
+          <button
+            type="button"
+            role="radio"
+            class="row menu-row tier-row"
+            aria-checked={on}
+            tabindex={on ? 0 : -1}
+            data-flip-tier={o.id}
+            onkeydown={(ev) => rove(ev, "[data-flip-tier]", ["ArrowUp", "ArrowDown"], true)}
+            onclick={() => ontier?.(o.id)}
+          >
+            <span class="tier-text"><span class="tier-name">{o.name}</span>{#if o.description}<span class="tier-desc">{o.description}</span>{/if}</span>
+            <span class="check" aria-hidden="true">{#if on}<UiIcon name="check" size={14} />{/if}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
   {/if}
 </div>
 
 <style>
-  /* `ChatModelPopover` 와 같은 층 · 같은 폭 */
   .fm {
     position: fixed;
     z-index: 41;
@@ -222,6 +369,75 @@
     gap: 6px;
     padding: var(--space-2);
     overflow: hidden;
+  }
+
+  .warn {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+  }
+
+  .warn :global(svg) {
+    flex: none;
+    margin-top: 1px;
+    color: var(--warn);
+  }
+
+  .cli-row {
+    flex: none;
+  }
+
+  .seg-group {
+    display: grid;
+    grid-template-columns: repeat(var(--seg-n), minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+    background: var(--m3-surface-container-low);
+    border-radius: 999px;
+  }
+
+  .seg {
+    min-width: 0;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 var(--space-2);
+    font-family: var(--font-ui);
+    font-size: var(--t-xs);
+    font-weight: 500;
+    color: var(--control-fg);
+    background: transparent;
+    border: none;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .seg:not(.on):hover {
+    color: var(--fg-1);
+    background: var(--control-ghost-hover);
+  }
+
+  .seg.on {
+    color: var(--control-sel-fg);
+    background: var(--control-sel-bg);
+  }
+
+  .seg:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  .seg-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .label {
@@ -245,7 +461,9 @@
     height: 32px;
   }
 
-  .fm.touch .row {
+  .fm.touch .row,
+  .fm.touch .seg,
+  .fm.touch .custom {
     height: 44px;
   }
 
@@ -261,6 +479,10 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .row.dim {
+    color: var(--fg-2);
   }
 
   .row-hint {
@@ -290,6 +512,63 @@
   .row-why {
     margin: 0;
     padding: 0 var(--space-3) 4px;
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+    overflow-wrap: anywhere;
+  }
+
+  .custom {
+    box-sizing: border-box;
+    width: 100%;
+    height: 32px;
+    margin: 0;
+  }
+
+  .custom[aria-invalid="true"] {
+    border-color: var(--err);
+  }
+
+  .tiers {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .tier-head {
+    padding: 2px var(--space-3) 2px;
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+  }
+
+  .tier-row {
+    height: auto;
+    min-height: 36px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    white-space: normal;
+  }
+
+  .fm.touch .tier-row {
+    height: auto;
+  }
+
+  .tier-row[aria-checked="true"] {
+    font-weight: inherit;
+  }
+
+  .tier-row[aria-checked="true"] .tier-name {
+    font-weight: var(--fw-semibold);
+  }
+
+  .tier-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+  }
+
+  .tier-desc {
     font-size: var(--t-xs);
     color: var(--fg-3);
     overflow-wrap: anywhere;
