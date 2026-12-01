@@ -12,9 +12,6 @@ export const CODEX_MODES: readonly string[] = ["auto", "autoReview", "fullAccess
 /** Codex 작업 모드 */
 export const COLLAB_MODES: readonly string[] = ["default", "plan"];
 
-/** CLI 가 아직 알리지 않았을 때의 메뉴 — Claude `auto` 는 서버가 알린 `choices` 에 있거나 명세가 이미 쥔 값일 때만 */
-const CLAUDE_FALLBACK: readonly string[] = ["default", "acceptEdits", "plan"];
-
 function modesOf(cli: string): readonly string[] {
   return cli === "claude" ? CLAUDE_MODES : cli === "codex" ? CODEX_MODES : [];
 }
@@ -48,18 +45,15 @@ export interface ChatModeView {
   current: string | null;
   /** current 가 choices 밖(사용자 설정의 bypass · 묻지 않기 · Codex custom) */
   foreign: boolean;
-  /** 메뉴 줄 — cliMode.choices, 없으면 CLI 별 기본(Claude 앞 셋 · Codex 넷) + 명세의 값 */
+  /** 메뉴 줄 — cliMode.choices, 없으면 칩이 내는 값 전부(Claude 넷 · Codex 넷) */
   choices: string[];
 }
 
 export function chatModeView(cli: "claude" | "codex", cliMode: ChatTileCliMode | null, permMode: string | null): ChatModeView {
   const allowed = modesOf(cli);
-  // 서버가 알린 목록이어도 칩이 내는 값 밖은 메뉴에 두지 않는다
-  const choices = cliMode
-    ? cliMode.choices.filter((m) => allowed.includes(m))
-    : [...(cli === "claude" ? CLAUDE_FALLBACK : CODEX_MODES)];
-  // 띄우기 전 명세의 값(새 타일이 물려받은 Claude `auto` 등)은 경고 표지가 아니다
-  if (!cliMode && permMode !== null && permModeOk(cli, permMode) && !choices.includes(permMode)) choices.push(permMode);
+  // 서버가 알린 목록이어도 칩이 내는 값 밖은 메뉴에 두지 않는다. 띄우기 전 Claude `auto` 는 늘 보인다 —
+  // 미지원 모델이면 CLI 가 오류 없이 `default` 로 뜨고 칩은 알린 모드 · choices 를 따른다
+  const choices = cliMode ? cliMode.choices.filter((m) => allowed.includes(m)) : [...allowed];
   const current = cliMode?.mode ?? permMode ?? null;
   return { current, foreign: current !== null && !choices.includes(current), choices };
 }

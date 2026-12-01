@@ -21,8 +21,8 @@ import {
 const CODEX4 = ["auto", "autoReview", "fullAccess", "readOnly"];
 
 describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
-  it("아직 모름 → current null · CLI 별 기본 줄(Claude 에 auto 없음)", () => {
-    expect(chatModeView("claude", null, null)).toEqual({ current: null, foreign: false, choices: ["default", "acceptEdits", "plan"] });
+  it("아직 모름 → current null · 띄우기 전 줄은 칩이 내는 값 전부(Claude auto 맨 끝)", () => {
+    expect(chatModeView("claude", null, null)).toEqual({ current: null, foreign: false, choices: ["default", "acceptEdits", "plan", "auto"] });
     expect(chatModeView("codex", null, null)).toEqual({ current: null, foreign: false, choices: CODEX4 });
   });
 
@@ -31,7 +31,7 @@ describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
     expect(chatModeView("claude", null, "plan").current).toBe("plan");
   });
 
-  it("서버가 auto 를 알렸을 때만 Claude 메뉴에 auto", () => {
+  it("띄운 뒤에는 서버가 auto 를 알렸을 때만 Claude 메뉴에 auto", () => {
     const v = chatModeView("claude", { mode: "default", choices: ["default", "acceptEdits", "plan", "auto"] }, null);
     expect(v.choices).toEqual(["default", "acceptEdits", "plan", "auto"]);
     expect(chatModeView("claude", { mode: "default", choices: ["default", "acceptEdits", "plan"] }, null).choices).not.toContain("auto");
@@ -48,11 +48,13 @@ describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
     expect(chatModeView("codex", { mode: "readOnly", choices: ["readOnly", "plan", "never", "dangerFullAccess"] }, null).choices).toEqual(["readOnly"]);
   });
 
-  it("띄우기 전 명세의 Claude auto(새 타일이 물려받은 값) → foreign 아님 · 메뉴에 auto · CLI 가 알리면 그 목록", () => {
-    expect(chatModeView("claude", null, "auto")).toEqual({ current: "auto", foreign: false, choices: ["default", "acceptEdits", "plan", "auto"] });
-    expect(chatModeView("claude", null, "acceptEdits").choices).toEqual(["default", "acceptEdits", "plan"]);
+  it("띄우기 전 명세의 Claude auto(새 타일이 물려받은 값) → foreign 아님 · 메뉴 넷 · CLI 가 알리면 그 목록", () => {
+    const four = ["default", "acceptEdits", "plan", "auto"];
+    expect(chatModeView("claude", null, "auto")).toEqual({ current: "auto", foreign: false, choices: four });
+    expect(chatModeView("claude", null, "acceptEdits").choices).toEqual(four);
     // 칩 밖 값은 메뉴 줄로 서지 않는다
-    expect(chatModeView("claude", null, "bypassPermissions")).toMatchObject({ foreign: true, choices: ["default", "acceptEdits", "plan"] });
+    expect(chatModeView("claude", null, "bypassPermissions")).toMatchObject({ foreign: true, choices: four });
+    expect(chatModeView("claude", null, "dontAsk").choices).not.toContain("dontAsk");
     // 알린 뒤에는 서버 목록이 기준이다(미지원 모델 — default 로 떴다)
     expect(chatModeView("claude", { mode: "default", choices: ["default", "acceptEdits", "plan"] }, "auto")).toEqual({
       current: "default",

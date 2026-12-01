@@ -9,6 +9,7 @@
 // CB(번호 배지 B2): 평소 안 보임 · Ctrl 0.15초 뒤 보임 · 밀림 0 · 잘림 없음 · 떼면/blur/포커스 나감이면 사라짐 · 빠른 Ctrl+C 는 한 번도 안 보임 ·
 // 안 보일 때 Ctrl+2 그대로 · 타일 밖 포커스면 안 뜸 · 권한 · 질문 · 계획 × 어두운 · 밝은 테마 그림(cb-*.png).
 // LS(마지막 고르기 — 스텁 `chat_tile_last` 는 기본 빈 표): 새 Claude 타일 = 기억한 모델 · 강도 · auto · 새 Codex 타일 = Full Access · 협업 모드는 싣지 않음.
+// AM(띄우기 전 Auto): 띄우기 전 메뉴 넷 · 고르면 set_perm_mode{auto} · CLI 가 auto 없이 알리면 칩 Manual · 메뉴 셋 · `localStorage` 에 기억 없음.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-cards-harness.mjs <outdir> --size 1280x860
 import {
@@ -867,5 +868,31 @@ await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(sp
 await sleep(500);
 await ev(`(window.__ctLast = null, 1)`);
 check("LS 콘솔 오류 0", errors.slice(), []);
+
+// ═══ AM. 띄우기 전 Claude 메뉴는 늘 넷(Auto 맨 끝) · 미지원으로 뜨면 CLI 가 알린 모드 · choices 를 따른다 · 기기에 기억을 쓰지 않는다
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+const storageKeys = () => evj(`JSON.stringify(Object.keys(localStorage).filter((k) => /autoSeen/i.test(k)))`);
+spec = await openChatTile("claude", { permMode: null, cliMode: null });
+const AM = spec.chat.chatId;
+await openModeMenu();
+check("AM1 띄우기 전 메뉴 = 넷(Auto 맨 끝) · bypass · 묻지 않기 없음", [await menuRows(), await ev(`!document.querySelector('[data-chat-tile-mode="bypassPermissions"], [data-chat-tile-mode="dontAsk"]')`)],
+  [[...CLAUDE3, "auto"], true]);
+await shot("am-before-launch.png");
+c0 = await callCount();
+await clickAt(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode="auto"]')`);
+await sleep(300);
+check("AM2 [Auto] = chat_tile_set_perm_mode{mode:auto} · 칩 Auto",
+  [(await callsOf("chat_tile_set_perm_mode", c0)).map((a) => [a.chat === AM, a.mode]), (await modeChip()).text], [[[true, "auto"]], "Auto"]);
+// 미지원으로 뜸 — CLI 가 auto 없이 default 를 알린다
+await emit({ t: "cliMode", mode: "default", choices: CLAUDE3, chosen: "default" }, AM);
+await sleep(300);
+await openModeMenu();
+check("AM3 CLI 가 auto 없이 알림 → 칩 Manual · 메뉴 셋", [(await modeChip()).text, await menuRows()], ["Manual", CLAUDE3]);
+await key("Escape");
+check("AM4 localStorage 에 autoSeen 열쇠 없음", await storageKeys(), []);
+await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(spec.tab)}, ${JSON.stringify(spec.id)}); })()`);
+await sleep(500);
+check("AM 콘솔 오류 0", errors.slice(), []);
 
 done();

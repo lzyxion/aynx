@@ -35,6 +35,7 @@ Write the next version's section before tagging it — the release workflow stop
 - **A template's AI tile opens in the form you pick**: on the project start screen, pick a template and then a past conversation's **Terminal** or **Chat** button, or an agent under **Start new**, and the template's first AI tile opens in that form. Opening a conversation as a chat no longer drops the template, and templates saved with a chat tile can be picked too. Opening a template without picking keeps the saved form.
 - **Pick terminal or chat under Start new**: clicking an agent on the project start screen opens it in the form set in Settings, and a right-click offers **Terminal** and **Chat**.
 - **Past conversation buttons show their names**: **Terminal**, **Chat** and **Go to tile** are labeled again and the one `Enter` opens is highlighted. Narrow lists show icons only.
+- **Auto is offered before a Claude chat starts**: a Claude Code chat tile lists **Auto** in its permission mode menu before the first message. If Auto is not available for the model or organization, the chip follows the mode Claude Code reports once it starts.
 
 ## [0.1.7] - 2026-11-24
 

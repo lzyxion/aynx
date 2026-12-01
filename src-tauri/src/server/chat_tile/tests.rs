@@ -2673,8 +2673,8 @@ fn attach(chat: &str) -> Value {
     handle("chat_tile_attach", json!({ "chat": chat }), 0).unwrap()
 }
 
-/// 프로세스가 없으면 표에만(`false`) · 다음 띄우기의 인자에 그 값 · 고를 수 없는 값(bypass · 묻지 않기 · Claude 에 Codex 낱말 · 알리지 않은 auto ·
-/// Codex 에 계획 · CLI 정책 글자)은 `[bad-mode]` ·
+/// 프로세스가 없으면 표에만(`false`) · 다음 띄우기의 인자에 그 값 · 고를 수 없는 값(bypass · 묻지 않기 · Claude 에 Codex 낱말 ·
+/// Codex 에 계획 · CLI 정책 글자)은 `[bad-mode]`(Claude auto 는 `chat_tile_claude_auto_before_launch`) ·
 /// 열기의 틀린 `permMode` 는 버리고 열린다(Claude auto 는 받는다) · `null` 은 서버가 쥔 값을 지우지 않는다.
 #[test]
 fn chat_tile_set_perm_mode_rules() {
@@ -2689,7 +2689,7 @@ fn chat_tile_set_perm_mode_rules() {
     assert_eq!((&snap["permMode"], &snap["cliMode"]), (&Value::Null, &Value::Null), "고른 적 없음 · 띄운 적 없음");
     assert_eq!(set_mode(&a, 0, "acceptEdits").unwrap(), json!(false), "표에만 적었다");
     assert_eq!(attach(&a)["permMode"], "acceptEdits");
-    for bad in ["bypassPermissions", "dontAsk", "auto", "readOnly", "fullAccess", "a b", ""] {
+    for bad in ["bypassPermissions", "dontAsk", "readOnly", "fullAccess", "a b", ""] {
         assert!(reason(set_mode(&a, 0, bad)).contains("[bad-mode]"), "{bad}");
     }
     assert_eq!(attach(&a)["permMode"], "acceptEdits", "거절은 값을 바꾸지 않는다");
@@ -3014,6 +3014,58 @@ fn chat_tile_mode_tracks_cli_changes() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Claude `auto` — CLI 가 아직 알리지 않았으면 받아 다음 띄우기의 인자로 싣고, 알린 뒤에는 choices 에 있을 때만 · 미지원 모델이면 알린 모드를
+/// 따라간다 · bypass · 묻지 않기는 띄우기 전에도 거절.
+#[test]
+fn chat_tile_claude_auto_before_launch() {
+    use super::super::chat_proc;
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("autobefore");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    let mode_ev = |m: &str, choices: &[&str]| Ev::CliMode { mode: m.into(), choices: choices.iter().map(|s| s.to_string()).collect(), chosen: None };
+    let a = new_id(220);
+    open_cli(&a, "claude", &cwd, Value::Null).unwrap();
+    assert_eq!(set_mode(&a, 0, "auto").unwrap(), json!(false), "띄우기 전 — 표에만");
+    assert_eq!(attach(&a)["permMode"], "auto");
+    for bad in ["bypassPermissions", "dontAsk"] {
+        assert!(reason(set_mode(&a, 0, bad)).contains("[bad-mode]"), "{bad}");
+    }
+    assert_eq!(attach(&a)["permMode"], "auto");
+    let _ = handle("chat_tile_send", json!({ "chat": a, "epoch": 0, "text": "hi", "clientId": "c1" }), 0);
+    let argv = super::argv_for_test();
+    let at = argv.iter().position(|x| x == "--permission-mode").unwrap_or_else(|| panic!("{argv:?}"));
+    assert_eq!(argv[at + 1], "auto");
+    // 미지원 모델 — CLI 가 auto 없이 default 를 알리면 따라가고, 그 뒤 auto 는 거절
+    let chat = super::find(&a).unwrap();
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, mode_ev("default", &["default", "acceptEdits", "plan"]));
+        assert_eq!(st.perm_mode.as_deref(), Some("default"));
+    }
+    assert_eq!(attach(&a)["permMode"], "default");
+    assert!(reason(set_mode(&a, 0, "auto")).contains("[bad-mode]"), "알린 choices 에 없다");
+    assert_eq!(set_mode(&a, 0, "acceptEdits").unwrap(), json!(false));
+    // 알린 choices 에 있으면 다시 고를 수 있다
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, mode_ev("acceptEdits", &["default", "acceptEdits", "plan", "auto"]));
+    }
+    assert_eq!(set_mode(&a, 0, "auto").unwrap(), json!(false));
+    assert_eq!(attach(&a)["permMode"], "auto");
+    // 순수 문 — 알리기 전에는 auto 를 받고 넓히는 모드는 받지 않는다
+    assert!(super::offered(Cli::Claude, None, "auto"));
+    for m in ["bypassPermissions", "dontAsk"] {
+        assert!(!super::offered(Cli::Claude, None, m), "{m}");
+    }
+    handle("chat_tile_close", json!({ "chat": a }), 0).unwrap();
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// 결정 넷 — 표 앞에서 낱말 · 답 꼴을 본다(`remember` 등은 `[bad-decision]` · 답이 객체가 아니거나 64 KiB 를 넘으면 `[bad-answer]`).
 #[test]
 fn chat_tile_decide_kinds() {
@@ -3096,7 +3148,7 @@ fn chat_tile_never_offers_wider_modes() {
     let codex = code_only(include_str!("../../side_chat/codex.rs"));
     assert!(!codex.contains("\"untrusted\""));
     assert_eq!(crate::side_chat::claude::TILE_MODES, ["default", "acceptEdits", "plan", "auto"]);
-    // 서버가 받는 값의 둘레 — Claude 는 셋(+ CLI 가 알린 auto) · Codex 는 권한 넷 · 협업 둘
+    // 서버가 받는 값의 둘레 — Claude 는 셋(+ 알리기 전이거나 CLI 가 알린 auto) · Codex 는 권한 넷 · 협업 둘
     assert_eq!(super::CODEX_MODES, ["auto", "autoReview", "fullAccess", "readOnly"]);
     assert_eq!(super::CODEX_COLLAB, ["default", "plan"]);
     for m in ["bypassPermissions", "dontAsk", "dangerFullAccess", "never", "untrusted", "custom", "workspaceWrite", "onRequest"] {

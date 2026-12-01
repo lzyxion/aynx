@@ -9,7 +9,8 @@
 //! - 대화형 도구가 `can_use_tool` 로 오면(막았어도) 곧바로 거절 + [`ASK_PLAINLY`]. 모르는 제어 요청은 오류로 답한다(영영 기다리지 않게).
 //! - 채팅 타일([`tile_argv`] · [`Claude::tile`])은 위 제한을 하나도 싣지 않는다 — 계획 · 질문은 카드로, 그 밖의 대화형 요청은 [`TILE_USE_TERMINAL`] 로 거절한다.
 //! - 채팅 타일의 권한 모드는 CLI 자신의 것이다(`set_permission_mode` · 다시 띄울 때 `--permission-mode`) — 칩이 내는 값은 [`TILE_MODES`] 뿐이고
-//!   `auto` 는 지금 모델의 `supportsAutoMode` 가 참일 때만 고를 수 있다. CLI 가 알린 모드(`system/init` · `system/status`)를 믿는다(미지원 모델의 `auto` 인자는 오류 없이 `default` 로 뜬다).
+//!   뜬 CLI 에서 `auto` 는 지금 모델의 `supportsAutoMode` 가 참일 때만 choices 에 든다(띄우기 전에는 서버가 받아 다음 인자로 싣는다). CLI 가 알린 모드
+//!   (`system/init` · `system/status`)를 믿는다(미지원 모델의 `auto` 인자는 오류 없이 `default` 로 뜬다).
 //! - CLI 기본 모델(채팅 타일 · 사이드 채팅)은 `system/init.model` 이다 — `initialize` 의 `default` 줄(`resolvedModel`)은 사용자 설정의 `model` 을 따르지 않는다(실측).
 //!   채팅 타일의 대화 중 Default 는 `set_model{<처음 모델 id>}` 로 되돌린다([`Adapter::encode_model_default`] — 답이 오면 고르지 않은 상태 + `CliDefault`).
 //!   실효 강도는 `get_settings` 답에만 있다 — 사람이 연 모델 메뉴에서만 묻는다(채팅 타일 · 사이드 채팅). **그 답에는 사용자 CLI 설정 전체(`effective` · `sources` — 환경 값 · 훅 명령)가

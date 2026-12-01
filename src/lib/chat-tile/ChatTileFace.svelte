@@ -158,8 +158,7 @@
   import { shownCompactTraces } from "$lib/chat/compact-traces";
   import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, listedTitleOf, withLocals, withPartials, withPlans, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
-  import { attachChatTileFiles } from "$lib/app/chat-tile-attach";
-  import type { SentPic } from "$lib/pane/composer-attachments";
+  import { attachChatTileFiles } from "$lib/app/chat-tile-attach";  import type { SentPic } from "$lib/pane/composer-attachments";
   import {
     clearComposerAttachments,
     composerAttachmentsOf,

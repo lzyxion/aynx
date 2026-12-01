@@ -96,7 +96,7 @@ const SENT_MAX: usize = 32;
 /// 질문 답 몸(직렬화) — 바이트.
 const ANSWERS_MAX: usize = 64 * 1024;
 
-/// 칩이 내는 값 — Claude 의 `auto` 는 CLI 가 알렸을 때만(`CliModeSeen.choices`), Codex 는 CLI 가 choices 를 알렸으면 그 안에 있을 때만.
+/// 칩이 내는 값 — Claude `auto` · Codex 넷 모두 CLI 가 choices 를 알렸으면 그 안에 있을 때만(알리기 전에는 받아 둔다).
 const CLAUDE_MODES: [&str; 3] = ["default", "acceptEdits", "plan"];
 /// `auto` = 묻기(Ask) · `autoReview` = CLI 의 자동 검토 · `fullAccess` = CLI 자신의 전체 접근 프리셋(사람이 칩에서 고를 때만).
 const CODEX_MODES: [&str; 4] = ["auto", "autoReview", "fullAccess", "readOnly"];
@@ -113,10 +113,11 @@ struct CliModeSeen {
 }
 
 /// **고를 수 있는 값만** — Claude bypass · 묻지 않기 · `custom` · CLI 정책 글자는 여기를 지나지 못한다. 순수.
+/// 띄우기 전의 Claude `auto` 는 다음 띄우기의 인자로만 실린다 — 미지원 모델이면 CLI 가 `default` 로 뜨고 `shape` 가 그 알림을 따라간다.
 fn offered(cli: Cli, seen: Option<&CliModeSeen>, mode: &str) -> bool {
     let told = |m: &str| seen.is_some_and(|s| s.choices.iter().any(|c| c == m));
     match cli {
-        Cli::Claude => CLAUDE_MODES.contains(&mode) || (mode == "auto" && told("auto")),
+        Cli::Claude => CLAUDE_MODES.contains(&mode) || (mode == "auto" && (seen.is_none() || told("auto"))),
         Cli::Codex => CODEX_MODES.contains(&mode) && (seen.is_none() || told(mode)),
     }
 }
