@@ -422,9 +422,8 @@ export const app: Record<keyof typeof koApp, string> = {
   "chatDock.permission": "Asking for permission",
   "chatDock.cliDefault": "Default",
   // The [+] inside the composer line · the model menu
-  "chatDock.plus": "Upload file · tile link · MCP",
+  "chatDock.plus": "Upload file · tile link",
   "chatDock.plus.link": "Link a tile",
-  "chatDock.plus.mcp": "MCP",
   "chatDock.cli.aria": "CLI",
   "chatDock.model.label": "Model",
   "chatDock.effort.chip": "Effort · {e}",

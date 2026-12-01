@@ -26,7 +26,8 @@
    *   대화 되감기 뒤 되감은 글은 입력 칸이 비었을 때만 넣는다(보내지 않는다 · 친 글을 덮지 않는다).
    * - 검토 · 목표(Codex)는 사람이 카드의 단추를 눌러야만 간다 — `/review` · `/goal` 은 카드를 열 뿐이고 실패해도 다시 보내지 않는다.
    *   목표 띠의 [멈춤] [다시] [지우기]도 누른 그 한 번뿐 · MCP 상태는 풍선을 열 때 · [새로 고침] 때만 CLI 에 묻는다(열린 동안 스스로 묻지 않는다).
-   * - 카드 · `[+]` 메뉴 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
+   * - 카드 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
+   * - `[+]` 는 메뉴 없이 파일 고르기 · MCP 풍선은 맥락 풍선의 MCP 줄 · `/mcp` 로만 연다.
    * - 입력 칸 아랫줄은 왼쪽 = 보여 주는 것(`[+]` · 맥락 · 백그라운드), 오른쪽 = 고르는 것(권한 모드 · 모델) + 보내기 — 사이드 채팅과 같은 자리.
    * - Esc 는 고정 키(키바인딩 표 밖) — 카드 대기 중에도 [중지]와 같은 정지일 뿐 카드 답이 아니다 · 전역 Escape 사슬의 층이 떠 있으면 비켜 선다.
    *   카드 답의 고정 키(`Ctrl+숫자` · `Ctrl+Enter`)는 가장 최근 대기 카드 하나(`keyCard`)가 면에 직접 걸어 받는다 — 같은 층에 비켜 선다.
@@ -145,9 +146,7 @@
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
   import { modelLabel, orderModels } from "$lib/model-order";
   import { aiDisplayName } from "$lib/pane-icons";
-  import { runAfterClose, runOnMenu } from "$lib/browser/menu-runner";
-  import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
-  import type { ToolbarMenuRow } from "$lib/browser/toolbar-tools";
+  import { runOnMenu } from "$lib/browser/menu-runner";
   import { DocImageCache } from "$lib/doc-images.svelte";
   import { localBackend } from "$lib/fs-backend";
   import { handheld } from "$lib/app/mobile.svelte.js";
@@ -383,47 +382,6 @@
     const files = Array.from(input.files ?? []);
     input.value = "";
     if (files.length > 0) attachFiles(files);
-  }
-
-  // ── [+] 메뉴 — 사이드 채팅 `[+]` 와 같은 틀(`ToolbarMenu`) · 같은 줄. 타일 연결은 사이드 채팅에만 ──
-
-  let plusOpen = $state(false);
-  let plusBtn = $state<HTMLElement | null>(null);
-  const plusRows = $derived.by((): ToolbarMenuRow[] => [
-    { key: "attach", icon: "attach-file", label: t("pane.flip.composer.attach") },
-    {
-      key: "mcp",
-      icon: "mcp",
-      label: t("app.chatDock.plus.mcp"),
-      hint: mcpSum ? String(mcpSum.total) : undefined,
-      disabled: !live || live.gone,
-      sep: true,
-    },
-  ]);
-  $effect(() => {
-    if (!visible || live?.gone) plusOpen = false;
-  });
-
-  function togglePlus(el: HTMLElement): void {
-    const was = plusOpen;
-    closeAllSurfaces();
-    plusBtn = el;
-    plusOpen = !was;
-  }
-
-  function closePlus(back: boolean): void {
-    plusOpen = false;
-    if (back) plusBtn?.focus({ preventScroll: true });
-  }
-
-  function pickPlus(key: string): void {
-    if (key === "attach") runAfterClose(() => closePlus(false), () => pickEl?.click());
-    else if (key === "mcp")
-      runOnMenu(
-        () => plusBtn,
-        () => closePlus(false),
-        (el) => openMcp(el),
-      );
   }
 
   function send(text: string): boolean {
@@ -1317,7 +1275,6 @@
 
   /** 다른 메뉴 · 카드가 열릴 때 — 검토 · 목표 카드의 글은 버린다 */
   function closeExtras(): void {
-    plusOpen = false;
     mcpAnchor = null;
     bgAnchor = null;
     closeCards();
@@ -1475,7 +1432,7 @@
   let composeEndAt: number | null = null;
 
   const surfaceOpen = $derived(
-    slashOpen || !!picker || (!!rewindAsk && rewindAsk.phase !== "applying") || plusOpen || !!mcpAnchor || !!bgAnchor || ctxOpen || modeOpen || modelOpen || !!reviewOpen || !!goalOpen,
+    slashOpen || !!picker || (!!rewindAsk && rewindAsk.phase !== "applying") || !!mcpAnchor || !!bgAnchor || ctxOpen || modeOpen || modelOpen || !!reviewOpen || !!goalOpen,
   );
 
   /** 한 번에 하나만 열리지만 혹시 겹치면 위에 뜬 것부터 하나 — 찾기 띠가 먼저다(띠 안의 Esc 는 띠가 받아 끊는다) */
@@ -1486,7 +1443,6 @@
     } else if (slashOpen) closeSlash(true);
     else if (picker) closePicker(true);
     else if (rewindAsk && rewindAsk.phase !== "applying") cancelRewindCard();
-    else if (plusOpen) closePlus(true);
     else if (mcpAnchor) closeMcp(true);
     else if (bgAnchor) closeBg(true);
     else if (ctxOpen) closeCtx(true);
@@ -1761,15 +1717,12 @@
   <button
     type="button"
     class="plus"
-    class:on={plusOpen}
     class:touch={phone}
     data-chat-tile-plus
     disabled={!!live?.gone}
-    aria-haspopup="menu"
-    aria-expanded={plusOpen}
-    title={t("pane.chatTile.plus")}
-    aria-label={t("pane.chatTile.plus")}
-    onclick={(ev) => togglePlus(ev.currentTarget)}><UiIcon name="plus" size={20} /></button
+    title={t("pane.flip.composer.attach")}
+    aria-label={t("pane.flip.composer.attach")}
+    onclick={() => pickEl?.click()}><UiIcon name="plus" size={20} /></button
   >
   <span class="lead-gap" aria-hidden="true"></span>
   {#if ctxView}
@@ -1920,17 +1873,6 @@
     bind:inputEl
   />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-chat-tile-pick onchange={onPicked} />
-  {#if plusOpen && plusBtn}
-    <ToolbarMenu
-      label={t("pane.chatTile.plus")}
-      rows={plusRows}
-      trigger={plusBtn}
-      align="left"
-      touch={phone}
-      onpick={pickPlus}
-      onclose={closePlus}
-    />
-  {/if}
   {#if modelOpen && modelBtn && !modelLocked}
     <FlipModelMenu
       cli={target.cli}
@@ -2055,27 +1997,6 @@
 
   .plus:hover:not(:disabled) {
     background: var(--control-tile-bg-hover);
-  }
-
-  /* 열린 동안 — 사이드 채팅 `[+]` 와 같다(강조 면 · × 로 돈다) */
-  .plus :global(svg) {
-    transition: transform 160ms ease;
-  }
-
-  .plus.on,
-  .plus.on:hover:not(:disabled) {
-    color: var(--control-sel-fg);
-    background: var(--control-sel-bg);
-  }
-
-  .plus.on :global(svg) {
-    transform: rotate(45deg);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .plus :global(svg) {
-      transition: none;
-    }
   }
 
   .plus:disabled {

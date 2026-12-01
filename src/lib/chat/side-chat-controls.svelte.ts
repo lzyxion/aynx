@@ -323,12 +323,10 @@ export class SideChatControls {
     }
     const links = this.chipLinks;
     const linkMore = links.length === 1 ? links[0].name : links.length > 1 ? String(links.length) : "";
-    // 줄 · 이름 · 그림은 채팅 타일 `[+]` 와 같다(타일 연결만 사이드 채팅에) — MCP 는 상태 풍선을 연다
-    const sum = this.mcpSum;
+    // MCP 상태 풍선은 여기 없다 — 맥락 고리 풍선의 MCP 줄(`mcpFromContext`)로만 연다
     return [
       { key: "attach", icon: "attach-file", label: t("pane.flip.composer.attach") },
       { key: "link", icon: "link", label: t("app.chatDock.plus.link"), more: linkMore },
-      { key: "mcp", icon: "mcp", label: t("app.chatDock.plus.mcp"), hint: sum ? String(sum.total) : undefined, disabled: !this.#live, sep: true },
     ];
   });
 
@@ -354,14 +352,6 @@ export class SideChatControls {
   pickPlus(key: string): void {
     if (key === "link") {
       this.plusView = key;
-      return;
-    }
-    if (key === "mcp") {
-      runOnMenu(
-        () => this.plusBtn,
-        () => this.closePlus(false),
-        (el) => this.openMcp(el),
-      );
       return;
     }
     if (key === "back") {

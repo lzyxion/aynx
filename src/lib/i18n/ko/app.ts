@@ -458,9 +458,8 @@ export const app = {
   "chatDock.permission": "권한을 묻는 중",
   "chatDock.cliDefault": "Default",
   // 입력 칸의 [+] · 모델 메뉴
-  "chatDock.plus": "파일 업로드 · 타일 연결 · MCP",
+  "chatDock.plus": "파일 업로드 · 타일 연결",
   "chatDock.plus.link": "타일 연결",
-  "chatDock.plus.mcp": "MCP",
   "chatDock.cli.aria": "CLI",
   "chatDock.model.label": "모델",
   "chatDock.effort.chip": "Effort · {e}",

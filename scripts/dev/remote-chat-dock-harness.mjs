@@ -255,10 +255,15 @@ check("④ 다른 창의 사람 글이 곧바로 선다", await ev(`document.que
 check("④' 원격 독 — + 옆 맥락 고리(숫자 접힘)", await ev(`(() => { const c = document.querySelector('[data-chat-dock] [data-chat-tile-context]'); return !!c && getComputedStyle(c.querySelector('.ctm-word')).display === 'none'; })()`), true);
 const cMcp = await ev(`window.__calls.length`);
 await ev(`document.querySelector('[data-chat-dock] [data-chat-plus]').click()`);
-await waitFor(`!!document.querySelector('[data-toolbar-menu] [data-menu-key="mcp"]')`, 3000);
-await ev(`document.querySelector('[data-toolbar-menu] [data-menu-key="mcp"]').click()`);
+await waitFor(`!!document.querySelector('[data-toolbar-menu] [data-menu-key="attach"]')`, 3000);
+check("④' 원격 [+] 에 MCP 줄 없음", await ev(`JSON.stringify([...document.querySelectorAll('[data-toolbar-menu] [data-menu-key]')].map((b) => b.dataset.menuKey))`), JSON.stringify(["attach", "link"]));
+await ev(`document.querySelector('[data-chat-dock] [data-chat-plus]').click()`);
+await waitFor(`!document.querySelector('[data-toolbar-menu]')`, 3000);
+await ev(`document.querySelector('[data-chat-dock] [data-chat-tile-context]').click()`);
+await waitFor(`!!document.querySelector('[data-chat-tile-context-mcp]')`, 3000);
+await ev(`document.querySelector('[data-chat-tile-context-mcp]').click()`);
 await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 3000);
-check("④' [+] MCP → 상태 풍선 · side_chat_mcp_status(턴 중에도)", [await ev(`!!document.querySelector('[data-chat-tile-mcp-row="aynx-sessions"]')`), await ev(`window.__calls.slice(${cMcp}).filter(([c]) => c === 'side_chat_mcp_status').length`)], [true, 1]);
+check("④' 맥락 고리 › MCP 줄 → 상태 풍선 · side_chat_mcp_status(턴 중에도)", [await ev(`!!document.querySelector('[data-chat-tile-mcp-row="aynx-sessions"]')`), await ev(`window.__calls.slice(${cMcp}).filter(([c]) => c === 'side_chat_mcp_status').length`)], [true, 1]);
 await ev(`document.querySelector('[data-chat-tile-mcp-popover]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 await sleep(300);
 

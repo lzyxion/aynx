@@ -2,9 +2,9 @@
 // U1 왼쪽 무리 = [+] · 맥락 · 백그라운드(차례대로) · 오른쪽 무리 = 권한 모드 칩 · 모델 칩 · 보내기(권한 칩은 모델 칩 바로 왼쪽)
 // U2 권한 메뉴는 입력 칸 상자 오른쪽 끝에 맞춘다 · 타일 안 — 보통 폭 · 좁은 타일(440) · 아주 좁은 타일(360) · Codex 두 축 풍선
 // U3 좁은 타일 — 줄이 넘치지 않는다 · 맥락 숫자부터 접고(고리만) 고르는 칩은 남는다
-// U4 [+] 메뉴 = 파일 업로드 · MCP — 두 줄이 실제로 돈다(파일 고르기 · MCP 풍선) · 열린 채 Esc 는 메뉴만 닫는다(정지 없음)
+// U4 [+] = 메뉴 없이 파일 고르기(2026-12-01) · MCP 풍선은 맥락 고리 › MCP 줄 · 풍선이 열린 채 Esc 는 풍선만 닫는다(정지 없음)
 // U5 답 속 그림(`![](절대 경로)` · 상대 경로 · 그림 링크) 이 `<img>` 로 선다(타일 폴더 기준 · local_read_preview)
-// 그림: 보통 폭 · 좁은 타일 · Codex 메뉴 · [+] 메뉴 · 밝은/어두운 테마.
+// 그림: 보통 폭 · 좁은 타일 · Codex 메뉴 · 맥락 고리의 MCP 풍선 · 밝은/어두운 테마.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-composer-harness.mjs <outdir> --size 1280x860
 import {
@@ -56,15 +56,25 @@ const openMode = async () => {
   await clickAt(`document.querySelector('${L} [data-chat-tile-mode-chip]')`);
   return waitFor(`!!document.querySelector('[data-chat-tile-mode-menu]')`, 3000);
 };
-const plusMenu = () =>
-  evj(`(() => { const m = document.querySelector('[data-toolbar-menu]'); if (!m) return 'null'; const M = m.getBoundingClientRect(); const f = document.querySelector('${L} [data-chat-tile-face]').getBoundingClientRect();
-    const b = document.querySelector('${L} [data-chat-tile-plus]');
-    return JSON.stringify({ rows: [...m.querySelectorAll('[data-menu-key]')].map((r) => [r.dataset.menuKey, r.querySelector('.tb-label')?.textContent.trim(), !!r.querySelector('.menu-mark svg'), r.disabled]),
-      expanded: b.getAttribute('aria-expanded'), on: b.classList.contains('on'), focusIn: m.contains(document.activeElement),
-      inTile: M.left >= f.left - 0.5 && M.right <= f.right + 0.5 && M.top >= f.top - 0.5 && M.bottom <= f.bottom + 0.5 }); })()`);
+const plusBtnInfo = () =>
+  evj(`(() => { const b = document.querySelector('${L} [data-chat-tile-plus]'); if (!b) return 'null';
+    return JSON.stringify({ label: b.getAttribute('aria-label'), title: b.getAttribute('title') ?? b.getAttribute('data-tip'), haspopup: b.hasAttribute('aria-haspopup'), expanded: b.getAttribute('aria-expanded'),
+      on: b.classList.contains('on'), icon: !!b.querySelector('svg') }); })()`);
+/** 누른 뒤 메뉴가 떴는가 — 이제는 늘 false 여야 한다 */
 const openPlus = async () => {
   await clickAt(`document.querySelector('${L} [data-chat-tile-plus]')`);
-  return waitFor(`!!document.querySelector('[data-toolbar-menu]')`, 2000);
+  return waitFor(`!!document.querySelector('[data-toolbar-menu]')`, 800);
+};
+const MCP_ROWS = [
+  { name: "aynx-sessions", state: "connected", auth: null, tools: 14, scope: "app", aynx: true },
+  { name: "blender", state: "connected", auth: null, tools: 5, scope: "user" },
+];
+/** 맥락 고리 → 맥락 풍선의 MCP 요약 줄 → MCP 풍선 */
+const mcpFromRing = async () => {
+  await clickAt(`document.querySelector('${L} [data-chat-tile-context]')`);
+  if (!(await waitFor(`!!document.querySelector('[data-chat-tile-context-mcp]')`, 2000))) return false;
+  await clickAt(`document.querySelector('[data-chat-tile-context-mcp]')`);
+  return waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 2000);
 };
 
 // ═══ U1 · U2 Claude — 보통 폭 ═══════════════════════════════════════════════════════════
@@ -121,38 +131,38 @@ await shot("u3-narrow-360-light.png");
 await setTheme(themeNow);
 await size(1280);
 
-// ═══ U4 [+] 메뉴 ════════════════════════════════════════════════════════════════════════
-check("U4 [+] 누름 → 메뉴", await openPlus(), true);
-check("U4 메뉴 줄 = 파일 업로드 · MCP(그림 있음) · 단추는 열린 표지 · 메뉴에 포커스 · 타일 안", await plusMenu(),
-  { rows: [["attach", "파일 업로드", true, false], ["mcp", "MCP", true, false]], expanded: "true", on: true, focusIn: true, inTile: true });
-await shot("u4-plus-menu.png");
+// ═══ U4 [+] = 파일 업로드(메뉴 없음) · MCP 풍선 = 맥락 고리 › MCP 줄(2026-12-01) ══════════════════
+await ev(`(() => { const i = document.querySelector('${L} [data-chat-tile-pick]'); window.__picked = 0; i.click = () => { window.__picked += 1; }; return 1; })()`);
+check("U4 [+] 누름 → 메뉴 안 열림 · 숨은 파일 고르기 한 번", [await openPlus(), await ev(`window.__picked`)], [false, 1]);
+check("U4 [+] 단추 = 파일 업로드 · 메뉴 표지 없음(aria-haspopup · aria-expanded · on)", await plusBtnInfo(),
+  { label: "파일 업로드", title: "파일 업로드", haspopup: false, expanded: null, on: false, icon: true });
+await clickAt(`document.querySelector('${L} [data-chat-tile-plus]')`);
+await sleep(200);
+check("U4 [+] 다시 누름 → 또 파일 고르기(열림 상태 없음) · 메뉴 없음", [await ev(`window.__picked`), await ev(`!document.querySelector('[data-toolbar-menu]')`)], [2, true]);
+await emit({ t: "mcpStatus", source: "list", servers: MCP_ROWS }, C);
+await sleep(200);
+let c0 = await callCount();
+check("U4 맥락 고리 › MCP 줄 → 맥락 풍선 닫힘 · MCP 풍선 · CLI 에 한 번 묻는다", await mcpFromRing().then(async (ok) =>
+  [ok, await ev(`!document.querySelector('[data-chat-tile-context-popover]')`), await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 2000), (await callsOf("chat_tile_mcp_status", c0)).length]), [true, true, true, 1]);
+await shot("u4-ring-mcp.png");
 await setTheme("light");
 await sleep(250);
-await shot("u4-plus-menu-light.png");
+await shot("u4-ring-mcp-light.png");
 await setTheme(themeNow);
-await ev(`(() => { const i = document.querySelector('${L} [data-chat-tile-pick]'); window.__picked = 0; i.click = () => { window.__picked += 1; }; return 1; })()`);
-await clickAt(`document.querySelector('[data-toolbar-menu] [data-menu-key="attach"]')`);
-check("U4 [파일 업로드] → 숨은 파일 고르기 한 번 · 메뉴 닫힘", [await ev(`window.__picked`), await ev(`!document.querySelector('[data-toolbar-menu]')`)], [1, true]);
-await openPlus();
-let c0 = await callCount();
-await clickAt(`document.querySelector('[data-toolbar-menu] [data-menu-key="mcp"]')`);
-check("U4 [MCP] → 메뉴 닫힘 · MCP 풍선 · CLI 에 한 번 묻는다",
-  [await ev(`!document.querySelector('[data-toolbar-menu]')`), await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 2000), (await callsOf("chat_tile_mcp_status", c0)).length], [true, true, 1]);
-await shot("u4-plus-mcp.png");
 await press("Escape");
 check("U4 Esc → MCP 풍선 닫힘", await ev(`!document.querySelector('[data-chat-tile-mcp-popover]')`), true);
-// 턴 중 — 메뉴가 열린 채 Esc 는 메뉴만(정지 없음) · 단추로 포커스
+// 턴 중 — 풍선이 열린 채 Esc 는 풍선만(정지 없음) · 입력 칸으로 포커스
 await emit({ t: "turnStarted", turn: "u4" }, C);
 await sleep(300);
-await openPlus();
+await mcpFromRing();
 c0 = await callCount();
 await press("Escape");
-check("U4 턴 중 메뉴 열린 채 Esc → 메뉴만 닫힘 · 정지 없음 · [+] 에 포커스",
-  [await ev(`!document.querySelector('[data-toolbar-menu]')`), (await callsOf("chat_tile_interrupt", c0)).length, await ev(`document.activeElement?.hasAttribute('data-chat-tile-plus') ?? false`)], [true, 0, true]);
-// 한 번에 하나 — 메뉴가 열린 채 권한 칩을 누르면 메뉴가 닫히고 권한 메뉴만
-await openPlus();
+check("U4 턴 중 MCP 풍선 열린 채 Esc → 풍선만 닫힘 · 정지 없음 · 입력 칸에 포커스",
+  [await ev(`!document.querySelector('[data-chat-tile-mcp-popover]')`), (await callsOf("chat_tile_interrupt", c0)).length, await ev(`document.activeElement?.hasAttribute('data-flip-input') ?? false`)], [true, 0, true]);
+// 한 번에 하나 — MCP 풍선이 열린 채 권한 칩을 누르면 풍선이 닫히고 권한 메뉴만
+await mcpFromRing();
 await clickAt(`document.querySelector('${L} [data-chat-tile-mode-chip]')`);
-check("U4 한 번에 하나 — 권한 칩 누름 → [+] 메뉴 닫힘 · 권한 메뉴", [await ev(`!document.querySelector('[data-toolbar-menu]')`), await waitFor(`!!document.querySelector('[data-chat-tile-mode-menu]')`, 2000)], [true, true]);
+check("U4 한 번에 하나 — 권한 칩 누름 → MCP 풍선 닫힘 · 권한 메뉴", [await waitFor(`!document.querySelector('[data-chat-tile-mcp-popover]')`, 2000), await waitFor(`!!document.querySelector('[data-chat-tile-mode-menu]')`, 2000)], [true, true]);
 await press("Escape");
 await emit({ t: "turnEnded", turn: "u4", outcome: "ok", message: null }, C);
 await sleep(300);

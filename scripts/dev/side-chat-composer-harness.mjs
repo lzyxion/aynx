@@ -6,19 +6,19 @@
 // 보는 것(판 셋 — 메인 PC 창 · 원격 데스크톱 · 원격 폰):
 // ① 칸 아래 칩 줄 · 머리줄 MCP 칩이 없다 · `[+]` · 모델 키워드가 상자 **안** · 두 줄 상자(2026-11-20 — 글 줄 = 상자 폭 · 아래 줄
 //    `[+] … 키워드 · 보내기` · 빈 칸 76px) · 연결이 없으면 연결 칩도 없다
-// ② `[+]` 뿌리 = 파일 업로드 · 타일 연결(오른쪽 = 지금 연결 이름 ›) · MCP(오른쪽 = 서버 수 — 채팅 타일 `[+]` 와 같은 줄)
+// ② `[+]` 뿌리 = 파일 업로드 · 타일 연결(오른쪽 = 지금 연결 이름 ›) · MCP 줄 없음(2026-12-01)
 // ③ 파일 업로드 → 파일 상자가 열린다(`Page.fileChooserOpened`) · 메뉴 닫힘
 // ③' 파일 · 그림 고르기(숨은 칸에 `DOM.setFileInputFiles`) → 칩 둘(그림 = 미리보기 · 파일 = 아이콘 + 이름) · 10 MB 넘는 것은 알림 + 칩 없음 ·
 //    보내기 = `side_chat_send{images: [그림], files: [파일]}` · 칩이 걷힌다(메인 PC · 원격 데스크톱 · 폰 셋 다 — 2026-11-14)
 // ④ 타일 연결 → 하위 갈래(‹ 머리 · 타일 줄 · 끊기) → 타일 고르기 = `side_chat_link{stream}` · 칸 안 위쪽 연결 칩 `🔗 이름 ×` · 뿌리 줄 오른쪽에 그 이름
-// ⑤ MCP → 채팅 타일과 같은 MCP 상태 풍선(`side_chat_mcp_status` 읽기 · 옛 서버 꼴 스냅숏이면 서버가 실은 이름 줄 · 상태 모름) ·
+// ⑤ 맥락 고리 › MCP 요약 줄 → 채팅 타일과 같은 MCP 상태 풍선(`side_chat_mcp_status` 읽기 · 옛 서버 꼴 스냅숏이면 서버가 실은 이름 줄 · 상태 모름) ·
 //    [MCP 설정 열기] → 설정 › MCP 서버 목록 — 맥락 · 압축 · 속도 · 실제 모델 이름은 `side-chat-meters-harness`
 // ⑥ 연결 칩 × → `side_chat_link{null}` · 칩이 걷힌다
 // ⑦ 모델 메뉴 — CLI 스위치(radiogroup) · 모델 목록 · Effort 게이지 · 첫 포커스 = 고른 모델 줄 · 모델 고르기 = `side_chat_set_model` 뒤에도
 //    **열려 있음** · Effort 칸 누르기 = `side_chat_set_effort` · ← → · Default 고리 · 키워드 막대가 따라 찬다 · [직접 입력…] 칸 · Tab 은 상자 안에서 돈다 ·
 //    CLI 스위치 → Codex(`side_chat_open{cli:codex}` · 모델 목록 = Codex 캐시 · 강도 칸 넷) → 다시 Claude · Esc = 닫힘 + 키워드로 포커스
 // ⑧ 좁은 폭 — 독 최소 폭(320) · 아주 좁은 창(250)에서도 다 보이고 긴 이름만 줄임표 · 아래 줄이 넘치지 않음(겹침 없음)
-// ⑨ 원격 데스크톱(1400x900) — 같은 모양 · 메뉴 둘
+// ⑨ 원격 데스크톱(1400x900) — 같은 모양 · [+] 뿌리 · 모델 메뉴
 // ⑩ 원격 폰(390x844) — 덮개의 입력 칸도 같은 모양(옛 칸 안 그림 단추 없음) · 메뉴 줄 44px · 모델 메뉴가 화면 안 · 폰에서 Effort 고르기 · 연결 고르기
 // ⑪ 잡히지 않은 예외 · 콘솔 오류 0(`stub:` 거절 제외)
 // ⑫ 키워드 폭 — 폰(`touch`)이든 좁은 독이든 로고 · 이름 · 막대 · ⌄ 를 다 보인다(2026-11-20 — 두 줄 상자 · 11-15 의 300px · 폰 감추기는 걷음).
@@ -145,6 +145,10 @@ const S = importApp("lib/session.ts");
 const SESS = importApp("app/sessions.svelte.ts");
 const PANES = importApp("app/panes.svelte.ts");
 const DOCK = importApp("app/chat-dock.svelte.ts");
+/** 사이드 채팅 사건 하나 — 지금 사본의 `seq + 1` 로(빈틈이면 다시 붙어 버려진다) */
+const sideEmit = (e) =>
+  ev(`(async () => { const l = (await ${importApp("app/side-chat-live.svelte.ts")}).sideChatLiveOf('chat-a'); const cb = window.__cbs.get(window.__sideChan); if (!l || !cb) return false;
+    window.__sideIdx = window.__sideIdx ?? 0; cb({ index: window.__sideIdx++, message: { windows: ['main'], chat: 'chat-a', epoch: l.epoch, seq: l.seq + 1, ev: ${JSON.stringify(e)} } }); return true; })()`);
 
 const ESC = "\x1b", BEL = "\x07";
 const PROMPT = `${ESC}]133;A${BEL}PS C:\\> ${ESC}]133;B${BEL}${ESC}[?2004h`;
@@ -474,9 +478,10 @@ await sleep(500);
 // ② [+] 뿌리
 await clickAt(`document.querySelector('${D} [data-chat-plus]')`);
 await waitFor(`!!document.querySelector('[data-toolbar-menu]')`, 3000);
-check("② [+] 뿌리 = 파일 업로드 · 타일 연결(›) · MCP(서버 수 2) · [+] 열림 표시", [await menuRows(), await ev(`${menuBtn("mcp")}.querySelector('.menu-kbd')?.textContent.trim() ?? null`), await ev(`document.querySelector('${D} [data-chat-plus]').getAttribute('aria-expanded')`)], [[
-  ["attach", "파일 업로드", null, true, false], ["link", "타일 연결", "", true, false], ["mcp", "MCP", null, true, false],
-], "2", "true"]);
+check("② [+] 뿌리 = 파일 업로드 · 타일 연결(›) · [+] 열림 표시", [await menuRows(), await ev(`document.querySelector('${D} [data-chat-plus]').getAttribute('aria-expanded')`)], [[
+  ["attach", "파일 업로드", null, true, false], ["link", "타일 연결", "", true, false],
+], "true"]);
+check("② [+] 에 MCP 줄 없음(2026-12-01 — 맥락 고리 풍선으로)", await ev(`!${menuBtn("mcp")}`), true);
 await shot("home-plus.png");
 
 // ③ 파일 업로드 → 파일 상자
@@ -513,12 +518,16 @@ await clickAt(`document.querySelector('${D} [data-chat-plus]')`);
 await waitFor(`!!${menuBtn("link")}`, 3000);
 check("④ 뿌리 타일 연결 줄 오른쪽 = 연결 이름", (await menuRows())[1][2], linkedShape.link);
 
-// ⑤ MCP 상태 풍선
+// ⑤ MCP 상태 풍선 — 맥락 고리 › MCP 요약 줄로만 연다(옛 서버 꼴 스냅숏엔 맥락 칸이 없어 사건으로 고리를 세운다)
+for (let i = 0; i < 3 && (await ev(`!!document.querySelector('[data-toolbar-menu]')`)); i++) await key("Escape");
+check("⑤ 맥락 사건 → 고리", await sideEmit({ t: "contextUsage", used: 36149, window: 200000, source: "turn" }).then(() => waitFor(`!!document.querySelector('${D} [data-chat-tile-context]')`, 3000)), true);
+await clickAt(`document.querySelector('${D} [data-chat-tile-context]')`);
+check("⑤ 맥락 풍선 › MCP 요약 줄(이름 둘)", await waitFor(`!!document.querySelector('[data-chat-tile-context-mcp]')`, 3000), true);
 const cM = await callCount();
-await clickAt(menuBtn("mcp"));
+await clickAt(`document.querySelector('[data-chat-tile-context-mcp]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 3000);
 await sleep(300);
-check("⑤ MCP = [+] 메뉴 닫힘 · 상태 풍선 · side_chat_mcp_status 읽기 · 옛 꼴이면 이름 줄(상태 모름) · 설정 단추",
+check("⑤ MCP = 메뉴 닫힘 · 상태 풍선 · side_chat_mcp_status 읽기 · 옛 꼴이면 이름 줄(상태 모름) · 설정 단추",
   [await ev(`!!document.querySelector('[data-toolbar-menu]')`), (await callsOf("side_chat_mcp_status", cM)).length,
    await evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-mcp-row]')].map((r) => [r.dataset.chatTileMcpRow, r.dataset.state]))`),
    await ev(`!!document.querySelector('[data-chat-tile-mcp-settings]')`)],
@@ -655,7 +664,7 @@ check("⑫ 원격 데스크톱 기본 독 — 터치 아님 · 메인 PC 와 같
 await shot("remote-desktop.png");
 await clickAt(`document.querySelector('${D} [data-chat-plus]')`);
 await waitFor(`!!document.querySelector('[data-toolbar-menu]')`, 3000);
-check("⑨ [+] 뿌리", await menuKeys(), ["attach", "link", "mcp"]);
+check("⑨ [+] 뿌리(MCP 줄 없음)", await menuKeys(), ["attach", "link"]);
 await shot("remote-plus.png");
 await key("Escape");
 await attachAndSend(D, "R");
@@ -701,7 +710,7 @@ await clickAt(`document.querySelector('${M} [data-chat-plus]')`);
 await waitFor(`!!document.querySelector('[data-toolbar-menu]')`, 3000);
 const ph = await evj(`(() => { const m = document.querySelector('[data-toolbar-menu]'); const r = m.getBoundingClientRect();
   return JSON.stringify({ rows: [...m.querySelectorAll('[data-menu-key]')].map((b) => Math.round(b.getBoundingClientRect().height)), inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }); })()`);
-check("⑩ [+] 메뉴 — 줄 44px · 화면 안", ph, { rows: [44, 44, 44], inView: true });
+check("⑩ [+] 메뉴 — 줄 44px(파일 · 타일 연결) · 화면 안", ph, { rows: [44, 44], inView: true });
 await shot("phone-plus.png");
 // 폰에서 연결 고르기(원격 창의 타일 — 거울의 셸이 없으면 '없음' 줄)
 await clickAt(menuBtn("link"));

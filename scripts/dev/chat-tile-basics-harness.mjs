@@ -415,14 +415,13 @@ const endTurn = async (turn) => {
   await sleep(400);
 };
 
-// ⑲ [+] 메뉴 › 파일 업로드 → 파일 고르기 → 칩 → send{images, files}
+// ⑲ [+] = 파일 업로드(2026-12-01 — 메뉴 없음 · MCP 는 맥락 풍선으로) → 파일 고르기 → 칩 → send{images, files}
 await ev(`(() => { const i = document.querySelector('${L} [data-chat-tile-pick]'); window.__picked = 0; i.click = () => { window.__picked += 1; }; return 1; })()`);
 const plusAt = await evj(`(() => { const b = document.querySelector('${L} [data-chat-tile-plus]'); return b ? JSON.stringify({ label: b.getAttribute('aria-label'), menu: b.hasAttribute('aria-haspopup') }) : 'null'; })()`);
-check("⑲ [+] 단추 — 이름 '파일 업로드 · MCP' · 메뉴", plusAt, { label: "파일 업로드 · MCP", menu: true });
+check("⑲ [+] 단추 — 이름 '파일 업로드' · 메뉴 아님", plusAt, { label: "파일 업로드", menu: false });
 await clickAt(`document.querySelector('${L} [data-chat-tile-plus]')`);
-await waitFor(`!!document.querySelector('[data-toolbar-menu] [data-menu-key="attach"]')`, 2000);
-await clickAt(`document.querySelector('[data-toolbar-menu] [data-menu-key="attach"]')`);
-check("⑲ [+] › 파일 업로드 = 숨은 파일 고르기 · 메뉴 닫힘", [await ev(`window.__picked`), await ev(`!document.querySelector('[data-toolbar-menu]')`)], [1, true]);
+await sleep(300);
+check("⑲ [+] 누름 = 숨은 파일 고르기 · 메뉴 안 열림", [await ev(`window.__picked`), await ev(`!document.querySelector('[data-toolbar-menu]')`)], [1, true]);
 await pickFiles(["shot.png", "main.ts"]);
 check("⑲ 칩 둘 · 준비됨", await waitFor(`[...document.querySelectorAll('${L} [data-flip-attachment]')].length === 2 && !document.querySelector('${L} [data-flip-attachment].staging')`, 4000), true);
 check("⑲ 칩 이름", (await chips()).map(([n]) => n), ["shot.png", "main.ts"]);

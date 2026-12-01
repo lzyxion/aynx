@@ -257,6 +257,14 @@ describe("화면 — 여러 타일 연결(2026-11-18 · 소스 고정)", () => {
     expect(all).toContain("setSideChatLinks(chat, [])");
   });
 
+  it("[+] 에 MCP 줄이 없다(2026-12-01) — MCP 풍선은 맥락 풍선의 MCP 줄로만", () => {
+    const rows = controls.slice(controls.indexOf("readonly plusRows"), controls.indexOf("  togglePlus("));
+    expect(rows).not.toContain('key: "mcp"');
+    const pick = controls.slice(controls.indexOf("  pickPlus(key: string)"), controls.indexOf("  /** 입력 칸 위 연결 칩의 ×"));
+    expect(pick).not.toContain('"mcp"');
+    expect(face).toContain("onmcp={() => ctl.mcpFromContext()}");
+  });
+
   it("뿌리의 타일 연결 줄 — 하나면 이름 · 둘 이상이면 개수", () => {
     expect(controls).toContain('links.length === 1 ? links[0].name : links.length > 1 ? String(links.length) : ""');
   });

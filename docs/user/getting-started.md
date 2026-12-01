@@ -114,7 +114,7 @@ Ask a quick question without leaving your work. The chips under the message box 
 
 The **Manual** · **Auto** chip next to the model sets how the chat asks for permission. **Manual** asks with a card (**Allow once**, **Allow in this chat** or **Deny**); **Auto** lets the app answer file changes, commands and MCP tool calls for you. New chats start in the mode you picked last.
 
-The side chat shares the chat tile's gauges: the ring next to **+** shows how full the context is (click it for the numbers and **Compact now**), **+** › **MCP** shows the state of each MCP server, a model you have not picked shows the CLI's real model name dimmed, and Codex chats pick a **Speed** in the model menu.
+The side chat shares the chat tile's gauges: the ring next to **+** shows how full the context is (click it for the numbers, **Compact now**, and an **MCP** line that shows the state of each MCP server), a model you have not picked shows the CLI's real model name dimmed, and Codex chats pick a **Speed** in the model menu.
 
 ## 8. Session sheet
 

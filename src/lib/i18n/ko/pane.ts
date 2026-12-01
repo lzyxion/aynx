@@ -754,7 +754,6 @@ export const pane = {
   "chatTile.tasks.turn.failed": "백그라운드 작업 실패 · {kind} · {desc}",
   "chatTile.tasks.turn.unknown": "백그라운드 작업 알림으로 이어 가는 답",
   "chatTile.err.noSuchTask": "이미 끝났거나 목록에 없는 작업입니다",
-  "chatTile.plus": "파일 업로드 · MCP",
   "chatTile.mcp.title": "MCP 서버",
   "chatTile.mcp.refresh": "새로 고침",
   "chatTile.mcp.empty": "CLI가 알린 MCP 서버가 없습니다",

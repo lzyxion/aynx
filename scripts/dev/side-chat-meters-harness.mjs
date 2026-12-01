@@ -4,7 +4,7 @@
 // `cliDefault`) · 새 명령 넷(`side_chat_compact` · `side_chat_set_tier` · `side_chat_mcp_status` · `side_chat_cli_settings`).
 // 보는 것:
 // A 메인 PC · Claude(살아 있음) — ① 독 폭(380)은 맥락 고리만(숫자 접힘) · 넓히면(600) 수 ② 풍선의 수 · 출처 · MCP 요약 · [지금 압축] = `side_chat_compact`
-//   ③ 거절 = 채팅 타일과 같은 문구 ④ 압축 표지(시작 → 끝 · 실패 · 멈춤) · 다음 턴이 표지를 걷어도 끝난 압축은 흔적 줄로 남는다 ⑤ 가득 참(85%) 색 · 독 500 에서 곁 [압축] ⑥ `[+]` MCP 줄(서버 수) → 상태 풍선 ·
+//   ③ 거절 = 채팅 타일과 같은 문구 ④ 압축 표지(시작 → 끝 · 실패 · 멈춤) · 다음 턴이 표지를 걷어도 끝난 압축은 흔적 줄로 남는다 ⑤ 가득 참(85%) 색 · 독 500 에서 곁 [압축] ⑥ `[+]` 에 MCP 줄 없음 · 맥락 고리 › MCP 요약 줄(서버 수) → 상태 풍선 ·
 //   읽기 → 답(`mcpStatus{list}`) ⑦ CLI 기본 실제 이름(흐림) — 사건 전 Default · 사건 뒤 이름 · Default 줄 덧붙임 · CLI 별 기억(`aynx.sideChat.cliSeen` — 채팅 타일과 따로)에 남음
 //   ⑧ 모델 메뉴를 열면 설정 읽기(`side_chat_cli_settings`) 한 번 · 답(`cliDefault{effort}`) 뒤 메뉴 강도 머리 · 칩 막대가 흐린 기본 강도
 // B 옛 서버 꼴 스냅숏(칸 없음) + 기억 — 고리 · 속도 표가 없다 · 칩은 기억한 이름(흐림) · 메뉴를 열어도 깨지지 않는다 · 고른 모델이면 설정 읽기 없음
@@ -245,7 +245,12 @@ const chip = (root) =>
   evj(`(() => { const k = document.querySelector('${root} [data-chat-model-chip]'); const n = k?.querySelector('[data-chat-model-name]');
     return JSON.stringify({ name: n?.textContent.trim() ?? null, dim: !!n?.hasAttribute('data-cli-default'), tier: document.querySelector('${root} [data-chat-tile-tier-chip]')?.dataset.chatTileTierChip ?? null }); })()`);
 const notices = () => evj(`JSON.stringify([...document.querySelectorAll('${D} [data-side-chat-notice]')].map((n) => [n.dataset.sideChatNotice, n.textContent.trim(), !!n.querySelector('[data-busy-ring]')]))`);
-const menuBtn = (k) => `document.querySelector('[data-toolbar-menu] [data-menu-key="${k}"]')`;
+/** 맥락 고리를 눌러 풍선의 MCP 요약 줄 글자(없으면 null) — MCP 풍선은 이 줄로만 연다 */
+const mcpRowFromRing = async () => {
+  await clickAt(`document.querySelector('${D} [data-chat-tile-context]')`);
+  await waitFor(`!!document.querySelector('[data-chat-tile-context-mcp]')`, 3000);
+  return ev(`document.querySelector('[data-chat-tile-context-mcp]')?.textContent.trim() ?? null`);
+};
 
 // ═══ A. 메인 PC · Claude ═══════════════════════════════════════════════════════════
 await bootPage({ cli: "claude" });
@@ -327,13 +332,16 @@ await shot("a5-high-wide.png");
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(380))()`);
 await sleep(500);
 
-// ⑥ [+] MCP 줄 → 풍선
+// ⑥ 맥락 고리 › MCP 요약 줄 → 풍선(2026-12-01 — [+] 에는 MCP 줄이 없다)
 await clickAt(`document.querySelector('${D} [data-chat-plus]')`);
 await waitFor(`!!document.querySelector('[data-toolbar-menu]')`, 3000);
-check("⑥ [+] 줄 = 파일 · 타일 연결 · MCP(서버 수 3)", [await evj(`JSON.stringify([...document.querySelectorAll('[data-toolbar-menu] [data-menu-key]')].map((b) => b.dataset.menuKey))`), await ev(`${menuBtn("mcp")}.querySelector('.menu-kbd')?.textContent.trim()`)], [["attach", "link", "mcp"], "3"]);
+check("⑥ [+] 줄 = 파일 · 타일 연결(MCP 줄 없음)", await evj(`JSON.stringify([...document.querySelectorAll('[data-toolbar-menu] [data-menu-key]')].map((b) => b.dataset.menuKey))`), ["attach", "link"]);
 await shot("a6-plus.png");
+await key("Escape");
+await sleep(200);
+check("⑥ 맥락 고리 › MCP 요약 줄(서버 수 3)", await mcpRowFromRing().then((t) => !!t && t.includes("3")), true);
 const c6 = await callCount();
-await clickAt(menuBtn("mcp"));
+await clickAt(`document.querySelector('[data-chat-tile-context-mcp]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 3000);
 await sleep(200);
 check("⑥ MCP = 상태 풍선 · side_chat_mcp_status 한 번 · 묻는 중 줄 · 받은 줄 셋(aynx 먼저) · 로그인 줄의 '터미널 모양' 안내 없음",
@@ -429,9 +437,8 @@ await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 30
 check("C Codex 풍선 — 지침 칸 없음 · 마지막 압축 줄", [await ev(`!!document.querySelector('[data-chat-tile-compact-instr]')`), await ev(`!!document.querySelector('[data-chat-tile-context-last]')`)], [false, true]);
 await key("Escape");
 await ev(`window.__fail.side_chat_mcp_status = '[mcp-status-busy] an earlier read is still waiting'`);
-await clickAt(`document.querySelector('${D} [data-chat-plus]')`);
-await waitFor(`!!${menuBtn("mcp")}`, 3000);
-await clickAt(menuBtn("mcp"));
+await mcpRowFromRing();
+await clickAt(`document.querySelector('[data-chat-tile-context-mcp]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 3000);
 await sleep(300);
 check("C MCP — 다시 띄운 뒤의 지난 줄(stale) 안내 · 읽기 거절 문구", [await ev(`document.querySelector('[data-chat-tile-mcp-dim]')?.dataset.chatTileMcpDim ?? null`), await ev(`document.querySelector('[data-chat-tile-mcp-error]')?.textContent.trim() ?? null`)], ["stale", "조금 뒤 다시 눌러 주세요"]);
