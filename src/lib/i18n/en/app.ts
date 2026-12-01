@@ -749,8 +749,8 @@ export const app: Record<keyof typeof koApp, string> = {
   // AI CLI picker
   "ai.launch.aria": "Choose an AI CLI to open",
   "ai.launch.notInstalled": "Not installed",
-  "ai.launch.terminal": "Open as terminal",
-  "ai.launch.chat": "Open as chat",
+  "ai.launch.terminal": "Terminal",
+  "ai.launch.chat": "Chat",
 
   // ── Restore · reconnect ───────────────────────────────────────────────────
   "restore.tabs": "Restored {count} tabs.",

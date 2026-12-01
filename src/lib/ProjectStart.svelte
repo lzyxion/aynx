@@ -18,7 +18,10 @@
     renameTabTemplate,
     templateSummary,
   } from "$lib/app/tab-templates.svelte.js";
-  import { firstAiLeaf, type FirstAiPatch, type TabTemplate } from "$lib/tab-templates";
+  import { aiLeafTakes, firstAiLeaf, sameAiLeaf, type AiForm, type FirstAiPatch, type TabTemplate } from "$lib/tab-templates";
+  import { chatTileCli, launchFormFor } from "$lib/ai-launch-pick";
+  import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
+  import type { ChatTileSpec } from "$lib/session/spec";
   import { agentSessionLaunchSpec, agentSessionRemoteLaunchSpec } from "$lib/context";
   import { showNotice } from "$lib/app/notice";
   import { stripReason } from "$lib/error-reason";
@@ -51,6 +54,7 @@
     loadConversations,
     openConversation,
     openConversationInChat,
+    openConversationInChatVia,
     readyWorktrees,
     renameConversation,
   } from "$lib/app/agent-sessions.svelte.js";
@@ -73,6 +77,7 @@
   import { isRemote, paneForWorktree, projectTail, type Project } from "$lib/projects";
   import {
     effectiveDefaultShellId,
+    newChatTilePane,
     offeredAiClis,
     shellInfoLabel,
     type AiCli,
@@ -260,19 +265,53 @@
     if (tab && replaceTile(tab.id, paneId, pane)) focusTile(tab.id, pane.id);
   }
 
+  /** 채팅 타일은 메인 PC 에서 돈다 — 원격 프로젝트에는 채팅 모양이 없다 */
+  function chatable(a: StartAction): boolean {
+    return a.kind === "ai" && settings.chatTile && remoteAlias === null && chatTileCli(a.id);
+  }
+
+  /** 누르기 · 글자 키 · Enter 가 여는 모양 — 독의 새 타일 칸과 같은 설정(`[ai] launch_form`) */
+  function formOf(a: StartAction): AiForm {
+    return launchFormFor(chatable(a), settings.aiLaunchForm);
+  }
+
   function runAction(a: StartAction): void {
+    launch(a, formOf(a));
+  }
+
+  /**
+   * 템플릿을 고른 채 AI 단추 — 첫 AI 칸을 이 모양 · 이 CLI 로 바꿔 연다. 모양도 CLI 도 같으면 저장된 그대로(추가 인자 · 모델 · 권한이 산다).
+   * 첫 AI 칸이 그 모양을 못 받으면(SSH 칸 → 채팅) 템플릿 없이 연다.
+   */
+  function launch(a: StartAction, form: AiForm): void {
     const tpl = armedTpl;
     armed = null;
-    // 템플릿을 고른 채 AI CLI 단추 — 템플릿 칸과 같은 CLI 면 저장된 그대로(추가 인자 포함 — "저장된 그대로 열기"의 길),
-    // 다르면 이 단추가 띄우는 줄로 갈아 끼운다
-    const autorun = tpl && a.kind === "ai" ? paneOfAction(a).autorun : undefined;
-    if (tpl && autorun) {
-      const saved = firstAiLeaf(tpl.root)?.autorun;
-      const same = saved !== undefined && aiIconName(saved) !== null && aiIconName(saved) === aiIconName(autorun);
-      void openTemplate(tpl, same ? undefined : { autorun });
+    if (a.kind === "ai" && form === "chat" && !chatable(a)) form = "terminal";
+    const leaf = tpl && a.kind === "ai" ? firstAiLeaf(tpl.root) : null;
+    if (tpl && a.kind === "ai" && leaf && aiLeafTakes(leaf, form)) {
+      if (sameAiLeaf(leaf, form, a.id)) {
+        void openTemplate(tpl);
+        return;
+      }
+      void (async () => {
+        const patch: FirstAiPatch =
+          form === "chat"
+            ? { form, chat: { ...(await freshChatSpec(a.id)), cwd: undefined } } // 폴더는 템플릿 칸의 것
+            : { form, autorun: paneOfAction(a).autorun ?? a.command, ...(shellId ? { shell: shellId } : {}) };
+        await openTemplate(tpl, patch);
+      })();
+      return;
+    }
+    if (a.kind === "ai" && form === "chat") {
+      void (async () => replaceWith(newChatTilePane(await freshChatSpec(a.id))))();
       return;
     }
     replaceWith(paneOfAction(a));
+  }
+
+  async function freshChatSpec(id: string): Promise<ChatTileSpec> {
+    await refreshChatTileLast();
+    return newChatTileSpec(id === "codex" ? "codex" : "claude", start.folder);
   }
 
   function actionTitle(a: StartAction, code: string | null): string {
@@ -297,8 +336,8 @@
   const templates = $derived(projectTabTemplates(start.projectId));
   const TEMPLATE_KEYS = 9;
 
-  /** `firstAi` 를 주면 첫 AI 칸의 실행 줄(· 폴더)을 바꿔 연다. 그 칸의 타일 id 를 돌려준다 */
-  async function openTemplate(tpl: TabTemplate, firstAi?: FirstAiPatch): Promise<string | null> {
+  /** `firstAi` 를 주면 첫 AI 칸을 그 조각(모양 · 실행 줄 · 폴더)으로 바꿔 연다. 그 칸의 타일 id 를 돌려준다 */
+  async function openTemplate(tpl: TabTemplate, firstAi?: FirstAiPatch, beforePlace?: (paneId: string) => void): Promise<string | null> {
     const tab = tabOfPane(paneId);
     if (!tab) return null;
     return openTabTemplate(
@@ -310,13 +349,14 @@
         folder: start.folder,
         ...(remoteAlias !== null ? { host: remoteAlias } : {}),
       },
-      firstAi ? { firstAi } : {},
+      { ...(firstAi ? { firstAi } : {}), ...(beforePlace ? { beforePlace } : {}) },
     );
   }
 
   /**
-   * 고른 템플릿 — AI 타일이 든 템플릿 카드는 곧장 열지 않고 고른 채 선다. 그 동안 `resume` 으로 가는 길 전부와 AI CLI 단추가 첫 AI 칸에
-   * 그 대화 · 그 CLI 를 싣는다. 같은 카드를 다시 누르면 고르기만 푼다 · 고른 동안 위 단추들의 모양은 바꾸지 않는다(사용자 결정).
+   * 고른 템플릿 — AI 칸(터미널 · 채팅 모양 무관)이 든 템플릿 카드는 곧장 열지 않고 고른 채 선다. 그 동안 재개 · 채팅으로 열기와
+   * AI CLI 단추가 첫 AI 칸에 그 대화 · 그 CLI 를 그 모양으로 싣는다(나머지 칸은 저장된 그대로).
+   * 같은 카드를 다시 누르면 고르기만 푼다 · 고른 동안 위 단추들의 모양은 바꾸지 않는다(사용자 결정).
    */
   let armed = $state<string | null>(null);
   /** 목록에서 사라졌으면 `null` */
@@ -330,7 +370,7 @@
   );
 
   function pickTemplate(tpl: TabTemplate): void {
-    // 여는 것이 아니라 토글(사용자 결정) — 저장된 그대로 열기는 같은 CLI 단추
+    // 여는 것이 아니라 토글(사용자 결정) — 저장된 그대로 열기는 같은 모양 · 같은 CLI 단추
     if (armed === tpl.id) {
       armed = null;
       return;
@@ -352,14 +392,14 @@
   }
 
   /**
-   * 재개 줄은 대화의 CLI 것이다(템플릿 칸의 CLI 와 달라도). 폴더는 늘 그 대화의 폴더(명세의 `cwd`)다.
+   * 재개 줄은 대화의 CLI 것이다(템플릿 칸의 CLI 와 달라도). 폴더는 늘 그 대화의 폴더(명세의 `cwd`)다. 저장된 칸이 채팅이어도 터미널로 선다.
    * 첫 AI 칸이 그 대화를 열 수 없는 꼴이면 `false` — 부르는 쪽이 평소 재개로.
    */
   function resumeInTemplate(tpl: TabTemplate, s: AgentConversation): boolean {
     const leaf = firstAiLeaf(tpl.root);
     if (!leaf) return false;
     const remote = isRemoteConversation(s);
-    if (remote ? !(leaf.kind === "ssh" && !leaf.adhoc && leaf.alias === s.host) : leaf.kind !== "local") return false;
+    if (remote ? !(leaf.kind === "ssh" && !leaf.adhoc && leaf.alias === s.host) : leaf.kind !== "local" && leaf.kind !== "chat") return false;
     void (async () => {
       let spec;
       try {
@@ -371,7 +411,7 @@
         return;
       }
       const autorun = resumeAutorunFor(leaf.autorun, s.agent, s.id) ?? spec.command;
-      const pane = await openTemplate(tpl, { autorun, cwd: spec.cwd });
+      const pane = await openTemplate(tpl, { form: "terminal", autorun, cwd: spec.cwd, ...(shellId ? { shell: shellId } : {}) });
       // 재개면 id 를 이미 안다 — 첫 훅 신호 전에도 "열림" 이 서고 두 번 열리지 않는다(`openConversation` 과 같다)
       if (pane) linkOpenedConversation(pane, s.agent, s.id);
     })();
@@ -400,14 +440,19 @@
     return { destroy: () => node.remove() };
   }
 
+  /** 창 밖으로 나가지 않게 */
+  function placeMenu(el: HTMLElement, x: number, y: number): void {
+    const r = el.getBoundingClientRect();
+    const nx = x + r.width > window.innerWidth ? window.innerWidth - r.width - 4 : x;
+    const ny = y + r.height > window.innerHeight ? window.innerHeight - r.height - 4 : y;
+    el.style.left = Math.max(4, nx) + "px";
+    el.style.top = Math.max(4, ny) + "px";
+  }
+
   $effect(() => {
     if (!tplMenuEl || !tplMenu) return;
     (tplMenuEl.querySelector('[role="menuitem"]') as HTMLElement | null)?.focus();
-    const r = tplMenuEl.getBoundingClientRect();
-    const nx = tplMenu.x + r.width > window.innerWidth ? window.innerWidth - r.width - 4 : tplMenu.x;
-    const ny = tplMenu.y + r.height > window.innerHeight ? window.innerHeight - r.height - 4 : tplMenu.y;
-    tplMenuEl.style.left = Math.max(4, nx) + "px";
-    tplMenuEl.style.top = Math.max(4, ny) + "px";
+    placeMenu(tplMenuEl, tplMenu.x, tplMenu.y);
   });
 
   function tplMenuKeydown(ev: KeyboardEvent): void {
@@ -416,6 +461,55 @@
       ev.stopPropagation();
       closeTplMenu();
     }
+  }
+
+  /** 새로 시작 AI 단추의 모양 메뉴 — 독의 새 타일 칸 메뉴와 같은 줄 · 같은 낱말. 채팅을 받는 단추에만 */
+  let formMenu = $state<{ a: StartAction; x: number; y: number } | null>(null);
+  let formMenuEl = $state<HTMLElement | null>(null);
+  const AI_FORMS: readonly AiForm[] = ["terminal", "chat"];
+  const formMenuDefault = $derived<AiForm>(formMenu ? formOf(formMenu.a) : "terminal");
+
+  /** 메뉴 키로 열면 좌표가 없다 — 단추 가운데에 띄운다 */
+  function openFormMenu(ev: MouseEvent, a: StartAction): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    let { clientX: x, clientY: y } = ev;
+    if (x === 0 && y === 0 && ev.currentTarget instanceof HTMLElement) {
+      const r = ev.currentTarget.getBoundingClientRect();
+      x = r.left + r.width / 2;
+      y = r.top + r.height / 2;
+    }
+    formMenu = { a, x, y };
+  }
+
+  function closeFormMenu(): void {
+    formMenu = null;
+  }
+
+  function pickForm(form: AiForm): void {
+    runOnMenu(() => (formMenu ? { a: formMenu.a, form } : null), closeFormMenu, (x) => launch(x.a, x.form));
+  }
+
+  $effect(() => {
+    if (!formMenuEl || !formMenu) return;
+    (formMenuEl.querySelector('[role="menuitem"]') as HTMLElement | null)?.focus();
+    placeMenu(formMenuEl, formMenu.x, formMenu.y);
+  });
+
+  function formMenuKeydown(ev: KeyboardEvent): void {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const from = formMenu ? root?.querySelector<HTMLElement>(`[data-start-action="${formMenu.a.kind === "ai" ? formMenu.a.id : ""}"]`) : null;
+      closeFormMenu();
+      from?.focus();
+      return;
+    }
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+    ev.preventDefault();
+    const rows = [...(formMenuEl?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    rows[(at + (ev.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
   }
 
   function tplRenameDone(): void {
@@ -495,13 +589,23 @@
     return k ? t(k) : null;
   }
 
-  /** 고른 템플릿은 쓰지 않고 거둔다 — 템플릿에는 채팅 잎이 없다 */
+  /**
+   * 템플릿을 고른 채면 템플릿을 열고 첫 AI 칸에 그 대화의 채팅 타일을 세운다(저장된 칸이 터미널이어도).
+   * 첫 AI 칸이 채팅을 못 받으면(SSH 칸) 템플릿 없이 채팅 타일 하나.
+   */
   function chat(s: AgentConversation): void {
     if (chatOf(s) !== "ok") return;
     confirmKey = null;
+    const tpl = armedTpl;
     armed = null;
     const tab = tabOfPane(paneId);
-    void openConversationInChat(s, tab ? { tabId: tab.id, paneId } : undefined);
+    const at = tab ? { tabId: tab.id, paneId } : undefined;
+    const leaf = tpl ? firstAiLeaf(tpl.root) : null;
+    if (tpl && leaf && aiLeafTakes(leaf, "chat")) {
+      void openConversationInChatVia(s, async (spec, link) => (await openTemplate(tpl, { form: "chat", chat: spec }, link)) !== null, at);
+      return;
+    }
+    void openConversationInChat(s, at);
   }
 
   /** 포커스를 되돌린다 — 확인 단추가 사라지며 포커스를 잃지 않게 */
@@ -713,6 +817,7 @@
             data-start-default={isDefault ? "" : undefined}
             title={actionTitle(a, code)}
             onclick={() => runAction(a)}
+            oncontextmenu={chatable(a) ? (ev) => openFormMenu(ev, a) : undefined}
           >
             <span class="ico">
               {#if a.kind === "shell"}
@@ -971,7 +1076,8 @@
     <footer class="keys" data-start-keys>
       {#if convos.length > 0}
         <span><Keys combo="↑↓" /> {t("app.projectStart.keys.move")}</span>
-        <span><Keys combo="Enter" /> {t("board.convo.resume")}</span>
+        <!-- 두 길이 함께 보일 때는 모양 이름(터미널 · 채팅), 하나뿐이면 "재개" -->
+        <span><Keys combo="Enter" /> {t(chatOn ? "board.convo.openTerminal" : "board.convo.resume")}</span>
         {#if chatOn}<span data-start-chat-key><Keys combo="Alt+Enter" /> {t("board.convo.openChat")}</span>{/if}
         <span><Keys combo="Shift+Enter" /> {t("board.convo.fork")}</span>
         {#if forkHereSel}<span class="here"><Keys combo="Ctrl+Shift+Enter" /> {t("app.folderConvos.forkHere")}</span>{/if}
@@ -1036,6 +1142,51 @@
         onclick={() => runOnMenu(() => tplMenu?.id, closeTplMenu, (id) => void deleteTabTemplate(id))}
         >{t("app.tabTemplates.menu.delete")}</button
       >
+    </div>
+  </div>
+{/if}
+
+{#if formMenu && formMenu.a.kind === "ai"}
+  <div class="tpl-portal" use:portal>
+    <button
+      type="button"
+      class="tpl-backdrop"
+      tabindex="-1"
+      aria-label={t("files.menu.close.aria")}
+      onclick={closeFormMenu}
+      oncontextmenu={(ev) => {
+        ev.preventDefault();
+        closeFormMenu();
+      }}
+    ></button>
+    <div
+      class="tpl-menu form-menu menu-surface menu-keyed"
+      role="menu"
+      tabindex="-1"
+      aria-label={formMenu.a.name}
+      data-start-form-menu={formMenu.a.id}
+      style:left="{formMenu.x}px"
+      style:top="{formMenu.y}px"
+      bind:this={formMenuEl}
+      onkeydown={formMenuKeydown}
+    >
+      <p class="menu-title">{formMenu.a.name}</p>
+      {#each AI_FORMS as form (form)}
+        <button
+          type="button"
+          class="menu-row form-row"
+          role="menuitem"
+          data-launch-form={form}
+          data-default={form === formMenuDefault ? "" : undefined}
+          onpointermove={(ev) => {
+            if (document.activeElement !== ev.currentTarget) ev.currentTarget.focus({ preventScroll: true });
+          }}
+          onclick={() => pickForm(form)}
+        >
+          <span class="form-name">{t(form === "chat" ? "app.ai.launch.chat" : "app.ai.launch.terminal")}</span>
+          {#if form === formMenuDefault}<span class="menu-kbd">{t("app.shellmenu.default")}</span>{/if}
+        </button>
+      {/each}
     </div>
   </div>
 {/if}
@@ -1249,7 +1400,9 @@
     color: var(--fg-3);
   }
 
+  /* 여는 단추(`ConvoOpenButton`)가 이 폭으로 글자를 걷는다 */
   .rows {
+    container: convo-list / inline-size;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -1533,6 +1686,25 @@
     z-index: 106;
     min-width: 170px;
     max-width: 260px;
+  }
+
+  /* 독의 새 타일 칸 모양 메뉴(`DockLaunch`)와 같은 폭 · 줄 */
+  .tpl-menu.form-menu {
+    min-width: 200px;
+    max-width: min(320px, calc(100vw - 16px));
+  }
+
+  .form-row {
+    display: flex;
+    align-items: center;
+  }
+
+  .form-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   /* ── 바닥 줄 ── */

@@ -804,8 +804,8 @@ export const app = {
   // AI CLI 고르기 상자
   "ai.launch.aria": "열 AI CLI 고르기",
   "ai.launch.notInstalled": "설치 안 됨",
-  "ai.launch.terminal": "터미널로 열기",
-  "ai.launch.chat": "채팅으로 열기",
+  "ai.launch.terminal": "터미널",
+  "ai.launch.chat": "채팅",
 
   // ── 복원 · 재연결 ────────────────────────────────────────────────────────
   "restore.tabs": "탭 {count}개를 복원했습니다.",

@@ -653,7 +653,9 @@
     font-family: var(--font-ui);
   }
 
+  /* 여는 단추(`ConvoOpenButton`)가 이 폭으로 글자를 걷는다 */
   .rows {
+    container: convo-list / inline-size;
     flex: 1 1 auto;
     overflow-y: auto;
     /* 옆 여백 4 + 줄 안쪽 12 = 16 — 줄 아이콘이 검색칸 · 범위 줄의 16 과 한 세로줄에 선다 */

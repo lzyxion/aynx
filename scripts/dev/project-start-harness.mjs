@@ -15,9 +15,10 @@
 // 그 타일(화면은 남는다) ⑥ 더 보기 · 0 이 되어도 화면 유지 ⑦ 재개가 갈 자리 1–4 ⑧ 설정 off ⑨ 저장 — 주소만,
 // 제목 없음 ⑩ 예외 0 ⑪ 기록 보기 — 시작 화면 V · 줄 단추 · 머리의 재개 · 이전 더 보기 · Escape/포커스 · 팔레트 Ctrl+Enter.
 // 팔레트의 밖에서 열린 대화 Enter = 기록 시트(시트의 [재개]가 한 번 묻는다). 대시보드 "지난 대화" 줄은 4dda594 에 빠져
-// 그 판(대시보드 V · 대시보드 줄 확인)은 없다. Ⓑ 채팅으로 열기(끔/켬 · 그 자리 갈음 · 템플릿을 골라 둔 채 Alt+Enter ·
-// 채팅 잎이 든 템플릿 — 열 때마다 새 chatId · 저장 미리보기).
-// PNG: pstart.png · pstart-light.png · pstart-split.png · viewer.png · pstart-chat.png
+// 그 판(대시보드 V · 대시보드 줄 확인)은 없다. Ⓑ 채팅으로 열기(끔/켬 · 그 자리 갈음). Ⓣ 새로 시작의 AI 단추 = `[ai] launch_form`
+// 의 모양 · 우클릭 모양 메뉴(채팅 못 받는 단추는 없음) · 템플릿 AI 칸은 모양 무관(채팅 칸만 든 템플릿도 고른 채 · 고른 모양으로 첫 칸만 ·
+// 지난 대화 채팅으로 열기 = 템플릿 + 그 대화 채팅 · 재개 = 터미널 · 팔레트는 저장된 모양 · 열 때마다 새 chatId · 저장 미리보기).
+// PNG: pstart.png · pstart-light.png · pstart-split.png · viewer.png · pstart-chat.png · pstart-form-menu.png · pstart-convo-btns-wide.png · pstart-convo-btns-narrow.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
 import fs from "node:fs";
@@ -545,20 +546,20 @@ check((await ev(`window.__ctOpen.length`)) === 0 && (await state()).panes[0].kin
 await setChat(true);
 await freshStart("P4");
 await selectStart(id(41));
-check((await startActs()) === "more:btn.btn-ghost.btn-sm.more|resume:btn.btn-secondary.btn-sm.ico|resume-chat:btn.btn-secondary.btn-sm.ico", `B1 켬 → [⋯][터미널][채팅] 아이콘 단추 (${await startActs()})`);
-const nameOf = async (act) => JSON.parse(await ev(`(() => { const b = ${PS}.querySelector('[data-start-row="${id(41)}"] [data-act="${act}"]'); const r = b.getBoundingClientRect(); return JSON.stringify({ aria: b.getAttribute('aria-label'), title: b.title, text: b.textContent.trim(), icon: !!b.querySelector('svg'), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
+check((await startActs()) === "more:btn.btn-ghost.btn-sm.more|resume:btn.btn-primary.btn-sm.open|resume-chat:btn.btn-secondary.btn-sm.open", `B1 켬 → [⋯][터미널(강조)][채팅] (${await startActs()})`);
+const nameOf = async (act, rid = id(41)) => JSON.parse(await ev(`(() => { const b = ${PS}.querySelector('[data-start-row="${rid}"] [data-act="${act}"]'); const r = b.getBoundingClientRect(); return JSON.stringify({ aria: b.getAttribute('aria-label'), title: b.title, text: b.textContent.trim(), shown: b.innerText.trim(), icon: !!b.querySelector('svg'), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
 const bT = await nameOf("resume"), bC = await nameOf("resume-chat"), bM = await nameOf("more");
-check(bT.aria === "터미널로 열기 (Enter)" && bC.aria === "채팅으로 열기 (Alt+Enter)" && bT.title === bT.aria && bC.title === bC.aria && bT.text === "" && bC.text === "" && bT.icon && bC.icon, `B1 글자 없이 아이콘 · 이름은 aria-label · 말풍선 (${JSON.stringify([bT.aria, bT.title, bC.aria, bC.title])})`);
-check([bT, bC].every((b) => b.w === bM.w && b.h === bM.h && b.top === bM.top), `B1 [⋯] 와 같은 크기 · 한 줄 (${JSON.stringify([bM, bT, bC].map((b) => [b.w, b.h, b.top]))})`);
+check(bT.aria === "터미널 (Enter)" && bC.aria === "채팅 (Alt+Enter)" && bT.title === bT.aria && bC.title === bC.aria && bT.shown === "터미널" && bC.shown === "채팅" && bT.icon && bC.icon, `B1 넓은 목록 = 아이콘 + 글자 · 이름은 aria-label · 말풍선 (${JSON.stringify([bT.aria, bT.title, bC.aria, bC.title])})`);
+check([bT, bC].every((b) => b.w > bM.w && b.h === bM.h && b.top === bM.top), `B1 [⋯] 와 같은 높이 · 한 줄 · 글자만큼 넓다 (${JSON.stringify([bM, bT, bC].map((b) => [b.w, b.h, b.top]))})`);
 // 말풍선 — 앱 툴팁 층이 title 을 data-tip 으로 옮겨 그린다
 await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: bC.x, y: bC.y }); await sleep(900);
 const tipNow = await ev(`[...document.querySelectorAll('.tip')].map(x => x.textContent.trim()).join('|')`);
 // 말풍선은 끝의 "(조합)" 을 키 글자로 따로 그린다
-check(tipNow.includes("채팅으로 열기") && tipNow.includes("Alt+Enter"), `B1 [채팅] 위 말풍선 (${tipNow})`);
+check(tipNow.includes("채팅") && tipNow.includes("Alt+Enter"), `B1 [채팅] 위 말풍선 (${tipNow})`);
 console.log("capture:", await shot("pstart-chat-tip.png"));
 await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 }); await sleep(300);
 const pkeys = await ev(`${PS}.querySelector('[data-start-keys]').textContent.replace(/\\s+/g, ' ').trim()`);
-check(pkeys.includes("Enter 재개 Alt+Enter 채팅으로 열기"), `B1 바닥 줄에 Alt+Enter (${pkeys})`);
+check(pkeys.includes("Enter 터미널 Alt+Enter 채팅"), `B1 바닥 줄 = 두 길의 이름(터미널 · 채팅) (${pkeys})`);
 console.log("capture:", await shot("pstart-chat.png"));
 
 // B2 [채팅으로 열기] → 시작 화면 자리를 채팅 잎이 갈음
@@ -573,45 +574,192 @@ check(b1.tab === b0.tab && b1.panes.length === 1 && b1.panes[0].kind === "chat" 
 await freshStart("P4");
 await selectStart(id(41));
 const goActs = await startActs();
-check(goActs === "more:btn.btn-ghost.btn-sm.more|goto:btn.btn-secondary.btn-sm.ico", `B5 열림 줄 → [⋯][가기] 아이콘 단추 (${goActs})`);
+check(goActs === "more:btn.btn-ghost.btn-sm.more|goto:btn.btn-primary.btn-sm.open", `B5 열림 줄 → [⋯][타일로 가기(강조)] (${goActs})`);
 const bG = await nameOf("goto"), bM2 = await nameOf("more");
-check(bG.aria === "타일로 가기 (Enter)" && bG.title === bG.aria && bG.text === "" && bG.icon, `B5 가기 — 글자 없이 아이콘 · aria-label · 말풍선 (${JSON.stringify([bG.aria, bG.title, bG.text])})`);
-check(bG.w === bM2.w && bG.h === bM2.h && bG.top === bM2.top, `B5 [⋯] 와 같은 크기 · 한 줄 (${JSON.stringify([bM2, bG].map((b) => [b.w, b.h, b.top]))})`);
+check(bG.aria === "타일로 가기 (Enter)" && bG.title === bG.aria && bG.shown === "타일로 가기" && bG.icon, `B5 가기 — 아이콘 + 글자 · aria-label · 말풍선 (${JSON.stringify([bG.aria, bG.title, bG.text])})`);
+check(bG.h === bM2.h && bG.top === bM2.top, `B5 [⋯] 와 같은 높이 · 한 줄 (${JSON.stringify([bM2, bG].map((b) => [b.w, b.h, b.top]))})`);
 await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: bG.x, y: bG.y }); await sleep(900);
 const goTip = await ev(`[...document.querySelectorAll('.tip')].map(x => x.textContent.trim()).join('|')`);
 check(goTip.includes("타일로 가기") && goTip.includes("Enter"), `B5 [가기] 위 말풍선 (${goTip})`);
 console.log("capture:", await shot("pstart-goto-tip.png"));
 await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 }); await sleep(300);
 
-// B3 고른 템플릿이 있어도 Alt+Enter = 채팅 잎 하나(템플릿 안 씀)
-await ev(`window.__tpl = JSON.stringify({ version: 1, templates: [{ id: 't-1', name: 'Dev tab', projectId: 'P4', root: { dir: 'row', ratio: 0.5, a: { kind: 'local', shell: 'pwsh', autorun: 'claude' }, b: { kind: 'local', shell: 'pwsh' } }, savedAt: Date.now() - 3600000 }] })`);
+// B7 단추 모양은 목록 폭을 따른다 — 넓으면 아이콘 + 글자, 440px 아래면 아이콘만(강조색 · 이름 유지)
+const listW = async () => ev(`(() => { const l = ${PS}.querySelector('.rows'); const cs = getComputedStyle(l); return Math.round(l.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)); })()`);
+/** 제목 칸이 남은 폭 — 한글 12자 기준을 잰다 */
+const titleRoom = async (rid) => ev(`(() => { const r = ${PS}.querySelector('[data-start-row="${rid}"]'); const m = r.querySelector('.main'); return Math.round(m.getBoundingClientRect().width); })()`);
+const hangul12 = await ev(`(() => { const s = document.createElement('span'); s.style.cssText = 'position:absolute;visibility:hidden;font-family:var(--font-ui);font-size:var(--t-sm);white-space:nowrap'; s.textContent = '가나다라마바사아자차카타'; ${PS}.appendChild(s); const w = s.getBoundingClientRect().width; s.remove(); return Math.round(w); })()`);
+await selectStart(id(42));
+const wideW = await listW();
+const wB = { t: await nameOf("resume", id(42)), c: await nameOf("resume-chat", id(42)) };
+console.log(`B7 잼 — 넓은 목록 ${wideW}px · 제목 칸 ${await titleRoom(id(42))}px · 단추 폭 터미널 ${wB.t.w} · 채팅 ${wB.c.w} · ⋯ ${(await nameOf("more", id(42))).w} · 한글 12자 ${hangul12}px`);
+console.log("capture:", await shot("pstart-convo-btns-wide.png"));
+check(wideW >= 440 && wB.t.shown === "터미널" && wB.c.shown === "채팅", `B7 넓은 목록(${wideW}px) = 글자 보임`);
+for (const vw of [560, 520, 500]) {
+  await send("Emulation.setDeviceMetricsOverride", { width: vw, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(500);
+  console.log(`B7 잼 — 창 ${vw} · 목록 ${await listW()}px · 제목 칸 ${await titleRoom(id(42))}px · 한글 12자 ${hangul12}px · 글자 ${(await nameOf("resume", id(42))).shown !== ""}`);
+}
+await send("Emulation.setDeviceMetricsOverride", { width: 440, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(600);
+const nW = await listW();
+const nB = { t: await nameOf("resume", id(42)), c: await nameOf("resume-chat", id(42)), m: await nameOf("more", id(42)) };
+const nCls = await startActs();
+console.log("capture:", await shot("pstart-convo-btns-narrow.png"));
+check(nW < 440 && nB.t.shown === "" && nB.c.shown === "" && nB.t.icon && nB.c.icon && nB.t.aria === "터미널 (Enter)" && nB.c.aria === "채팅 (Alt+Enter)" && nB.t.w === nB.m.w && nB.c.w === nB.m.w && nCls.includes("resume:btn.btn-primary.btn-sm.open"), `B7 좁은 목록(${nW}px) = 아이콘만 · 강조색 · aria-label 유지 · [⋯] 와 같은 폭 (${JSON.stringify([nB.t.w, nB.c.w, nB.m.w])} ${nCls})`);
+await send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(500);
+
+// ── Ⓣ 새로 시작의 모양(`[ai] launch_form`) · 우클릭 모양 메뉴 · 템플릿 AI 칸 = 모양 무관 ─────────────────────
+const TPL_CHAT_ID = "ct-00000000-0000-0000-0000-000000000000";
 const tplMod = importApp("app/tab-templates.svelte.ts");
-await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`); await sleep(300);
+const setForm = async (form) => { await ev(`(async () => { const s = await ${setMod}; s.setAiLaunchForm('${form}'); })()`); await sleep(200); };
+/** 지금 탭의 잎 — 모양 · 실행 줄 · 폴더 · 셸 · 채팅 명세 */
+const leaves = async () => JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; ${WALK} const t = w.activeTab(); return JSON.stringify({ tab: t.id, title: t.name ?? t.title, focus: w.paneOf(t), panes: walk(t.root, []).map(p => ({ id: p.id, kind: p.kind, autorun: p.autorun ?? null, cwd: p.cwd ?? null, shell: p.shell ?? null, inject: !!p.injectMcpToken, chat: p.chat ?? null })) }); })()`));
+const clickAct = async (act) => { await ev(`${PS}.querySelector('[data-start-action="${act}"]').click()`); await sleep(1000); };
+const rightClick = async (sel) => {
+  const r = JSON.parse(await ev(`(() => { const b = ${PS}.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: r.x, y: r.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+  await sleep(400);
+};
+const formMenu = async () => JSON.parse(await ev(`(() => { const m = document.querySelector('[data-start-form-menu]'); if (!m) return 'null'; return JSON.stringify({ ai: m.dataset.startFormMenu, title: m.querySelector('.menu-title')?.textContent.trim(), rows: [...m.querySelectorAll('[role="menuitem"]')].map(b => b.dataset.launchForm + ':' + b.querySelector('.form-name').textContent.trim() + (b.dataset.default !== undefined ? '*' + b.querySelector('.menu-kbd').textContent.trim() : '')), focus: document.activeElement?.dataset?.launchForm ?? null }); })()`));
+const consoleErrors = [];
+ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") consoleErrors.push(d.params.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 200)); });
+
+// T1 템플릿 없이 — 누르기 = 설정의 기본 모양
+await setChat(true);
+await setForm("terminal");
+await freshStart("P4");
+await clickAct("claude");
+let L = await leaves();
+check(L.panes.length === 1 && L.panes[0].kind === "local" && L.panes[0].autorun === "claude" && L.panes[0].inject && L.panes[0].cwd === "C:\\src\\infra", `T1 기본 = 터미널 → [Claude Code] = 터미널 AI 타일 (${JSON.stringify(L.panes)})`);
+await setForm("chat");
+await freshStart("P4");
+await clickAct("claude");
+L = await leaves();
+check(L.panes.length === 1 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "claude" && L.panes[0].chat?.cwd === "C:\\src\\infra" && !L.panes[0].chat?.conv && L.focus === L.panes[0].id, `T1 기본 = 채팅 → [Claude Code] = 그 자리 채팅 타일 · 폴더 = 시작 화면 폴더 (${JSON.stringify(L.panes)})`);
 await freshStart("P4");
 await focusStart();
-await key("Digit1", 0, "1"); await sleep(300);
-const armedNow = await ev(`!!${PS}.querySelector('[data-armed]')`);
-await selectStart(id(42));
-const n0 = await chatCount();
-await key("Enter", ALT); await sleep(1200);
-b1 = await chatState();
-co = JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`));
-check(armedNow === true && co.length === 2 && co[1].mode.conv === id(42) && b1.panes.length === 1 && b1.panes[0].kind === "chat" && (await chatCount()) === n0 + 1, `B3 템플릿을 골라 둔 채 Alt+Enter → 채팅 잎 하나 (armed ${armedNow} · ${JSON.stringify(b1.panes.map((p) => p.kind))})`);
-const launchesB = await ev(`window.__launch.filter(l => l.id === '${id(42)}').length`);
-check(launchesB === 0, "B3 터미널 명세를 묻지 않는다");
+await key("KeyX", 0, "x"); await sleep(800);
+L = await leaves();
+check(L.panes.length === 1 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "codex", `T1 기본 = 채팅 → 글자 키 X = Codex 채팅 타일 (${JSON.stringify(L.panes.map((p) => [p.kind, p.chat?.cli]))})`);
 
-// B6 채팅 잎이 든 템플릿 — 열 때마다 새 chatId · 대화 없음 · 템플릿 값 · 상대 폴더 풀기, 저장하면 자리 id 로 돌아간다
-const TPL_CHAT_ID = "ct-00000000-0000-0000-0000-000000000000";
-await ev(`window.__tpl = JSON.stringify({ version: 1, templates: [{ id: 't-2', name: 'Chat tab', projectId: 'P4', root: { dir: 'row', ratio: 0.5, a: { kind: 'chat', chat: { chatId: '${TPL_CHAT_ID}', cli: 'codex', model: 'gpt-5', effort: 'high', cwd: './api', permMode: 'auto' } }, b: { kind: 'local', shell: 'pwsh' } }, savedAt: Date.now() - 3600000 }] })`);
+// T2 우클릭 = 독과 같은 모양 메뉴(두 줄 · 기본 표시) · 항목이 실제로 연다
+await freshStart("P4");
+await rightClick('[data-start-action="claude"]');
+let fm = await formMenu();
+check(fm && fm.ai === "claude" && fm.title === "Claude Code" && JSON.stringify(fm.rows) === JSON.stringify(["terminal:터미널", "chat:채팅*기본"]) && fm.focus === "terminal", `T2 우클릭 → 메뉴 두 줄 · 기본(채팅) 표시 · 첫 줄 포커스 (${JSON.stringify(fm)})`);
+console.log("capture:", await shot("pstart-form-menu.png"));
+await key("Escape"); await sleep(200);
+check((await formMenu()) === null && (await state()).panes[0].kind === "start", "T2 Escape → 메뉴만 닫힌다");
+consoleErrors.length = 0;
+const errBefore = errors.length;
+await rightClick('[data-start-action="claude"]');
+await ev(`document.querySelector('[data-start-form-menu] [data-launch-form="terminal"]').click()`); await sleep(1000);
+L = await leaves();
+check((await formMenu()) === null && L.panes.length === 1 && L.panes[0].kind === "local" && L.panes[0].autorun === "claude" && L.panes[0].inject, `T2 [터미널로 열기] → 메뉴가 닫히고 터미널 AI 타일 (${JSON.stringify(L.panes)})`);
+await setForm("terminal");
+await freshStart("P4");
+await rightClick('[data-start-action="codex"]');
+fm = await formMenu();
+check(fm && JSON.stringify(fm.rows) === JSON.stringify(["terminal:터미널*기본", "chat:채팅"]), `T2 기본 = 터미널이면 기본 표시도 터미널 (${JSON.stringify(fm?.rows)})`);
+await ev(`document.querySelector('[data-start-form-menu] [data-launch-form="chat"]').click()`); await sleep(1000);
+L = await leaves();
+check(L.panes.length === 1 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "codex", `T2 [채팅으로 열기] → Codex 채팅 타일 (${JSON.stringify(L.panes.map((p) => [p.kind, p.chat?.cli]))})`);
+check(consoleErrors.length === 0 && errors.length === errBefore, `T2 메뉴로 열기 — 콘솔 오류 · 예외 0 (${JSON.stringify(consoleErrors)})`);
+
+// T3 채팅 못 받는 단추는 메뉴 없음 — 셸 · 실험 설정 끔 · 원격 프로젝트
+await freshStart("P4");
+await rightClick('[data-start-action="shell"]');
+check((await formMenu()) === null && (await state()).panes[0].kind === "start", "T3 셸 단추 → 메뉴 없음");
+await setChat(false);
+await setForm("chat");
+await rightClick('[data-start-action="claude"]');
+check((await formMenu()) === null, "T3 채팅 타일 끔 → AI 단추에도 메뉴 없음");
+await clickAct("claude");
+L = await leaves();
+check(L.panes[0].kind === "local" && L.panes[0].autorun === "claude", `T3 채팅 타일 끔 → 설정이 채팅이어도 터미널 (${L.panes[0].kind})`);
+await setChat(true);
+await freshStart("P2");
+await sleep(400);
+await rightClick('[data-start-action="claude"]');
+check((await formMenu()) === null && (await state()).panes[0].kind === "start", "T3 원격 프로젝트 → 메뉴 없음");
+
+// 템플릿 — 1 = 터미널 AI 칸 · 2 = 채팅 AI 칸
+await ev(`window.__tpl = JSON.stringify({ version: 1, templates: [
+  { id: 't-1', name: 'Dev tab', projectId: 'P4', root: { dir: 'row', ratio: 0.5, a: { kind: 'local', shell: 'pwsh', autorun: 'claude --model opus', cwd: './api' }, b: { kind: 'local', shell: 'pwsh' } }, savedAt: Date.now() - 3600000 },
+  { id: 't-2', name: 'Chat tab', projectId: 'P4', root: { dir: 'row', ratio: 0.5, a: { kind: 'chat', chat: { chatId: '${TPL_CHAT_ID}', cli: 'codex', model: 'gpt-5', effort: 'high', cwd: './api', permMode: 'auto' } }, b: { kind: 'local', shell: 'pwsh' } }, savedAt: Date.now() - 3600000 },
+] })`);
 await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`); await sleep(300);
-const openChatTpl = async () => { await freshStart("P4"); await focusStart(); await key("Digit1", 0, "1"); await sleep(1200); return (await chatState()).panes.find((p) => p.kind === "chat")?.chat ?? null; };
+const arm = async (digit) => { await freshStart("P4"); await focusStart(); await key(`Digit${digit}`, 0, String(digit)); await sleep(300); return ev(`${PS}.querySelector('[data-armed]')?.dataset.startTemplate ?? null`); };
+const second = (p) => p.kind === "local" && p.shell === "pwsh" && p.autorun === null;
+
+// T4 채팅 칸만 든 템플릿도 고른 채 선다
+check((await arm(2)) === "t-2" && (await state()).panes[0].kind === "start", "T4 채팅 AI 칸만 든 템플릿 → 곧장 열지 않고 고른 채");
+
+// T5 고른 채 + AI 단추(다른 모양) → 첫 AI 칸만 그 모양 · 나머지 칸 그대로
+await setForm("chat");
+await arm(1);
+await clickAct("claude");
+L = await leaves();
+check(L.panes.length === 2 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "claude" && L.panes[0].chat?.cwd === "C:\\src\\infra\\api" && !L.panes[0].chat?.conv && second(L.panes[1]) && L.title === "Dev tab", `T5 터미널 칸 + 채팅 모양 Claude → 첫 칸 = 채팅(칸의 상대 폴더) · 둘째 칸 그대로 (${JSON.stringify(L.panes)})`);
+await setForm("terminal");
+await arm(2);
+await clickAct("codex");
+L = await leaves();
+check(L.panes.length === 2 && L.panes[0].kind === "local" && L.panes[0].autorun === "codex" && L.panes[0].cwd === "C:\\src\\infra\\api" && L.panes[0].inject && L.panes[0].shell === "pwsh" && second(L.panes[1]), `T5 채팅 칸 + 터미널 모양 Codex → 첫 칸 = 터미널 AI 타일 (${JSON.stringify(L.panes)})`);
+await arm(1);
+await rightClick('[data-start-action="codex"]');
+check((await ev(`${PS}.querySelector('[data-armed]')?.dataset.startTemplate ?? null`)) === "t-1", "T5 우클릭 메뉴를 열어도 고르기는 남는다");
+await ev(`document.querySelector('[data-start-form-menu] [data-launch-form="chat"]').click()`); await sleep(1200);
+L = await leaves();
+check(L.panes.length === 2 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "codex" && second(L.panes[1]), `T5 고른 채 메뉴 [채팅으로 열기] → 첫 칸 = Codex 채팅 (${JSON.stringify(L.panes.map((p) => [p.kind, p.chat?.cli ?? p.autorun]))})`);
+await arm(1);
+await clickAct("claude");
+L = await leaves();
+check(L.panes[0].kind === "local" && L.panes[0].autorun === "claude --model opus" && second(L.panes[1]), `T5 같은 모양 · 같은 CLI → 저장된 그대로(추가 인자) (${L.panes[0].autorun})`);
+
+// T6 같은 모양 · 같은 CLI 의 채팅 칸 = 저장된 그대로 — 열 때마다 새 chatId · 대화 없음, 저장하면 자리 id 로 돌아간다
+await setForm("chat");
+const openChatTpl = async () => { await arm(2); await clickAct("codex"); await sleep(300); return (await leaves()).panes.find((p) => p.kind === "chat")?.chat ?? null; };
 const c1 = await openChatTpl();
 const c2 = await openChatTpl();
-check(!!c1 && !!c2 && c1.chatId !== c2.chatId && ![c1.chatId, c2.chatId].includes(TPL_CHAT_ID) && !c1.conv && !c2.conv, `B6 두 번 열면 서로 다른 새 chatId · 대화 없음 (${JSON.stringify([c1?.chatId, c2?.chatId, c1?.conv, c2?.conv])})`);
-check(c1?.cli === "codex" && c1?.model === "gpt-5" && c1?.effort === "high" && c1?.permMode === "auto" && c1?.cwd === "C:\\src\\infra\\api", `B6 템플릿 값 · 폴더 풀기 (${JSON.stringify(c1)})`);
+check(!!c1 && !!c2 && c1.chatId !== c2.chatId && ![c1.chatId, c2.chatId].includes(TPL_CHAT_ID) && !c1.conv && !c2.conv, `T6 두 번 열면 서로 다른 새 chatId · 대화 없음 (${JSON.stringify([c1?.chatId, c2?.chatId, c1?.conv, c2?.conv])})`);
+check(c1?.cli === "codex" && c1?.model === "gpt-5" && c1?.effort === "high" && c1?.permMode === "auto" && c1?.cwd === "C:\\src\\infra\\api", `T6 템플릿 값 · 폴더 풀기 (${JSON.stringify(c1)})`);
 const tplRoot = JSON.parse(await ev(`(async () => { const m = await ${tplMod}; const w = await ${tabsMod}; m.openTabTemplateSave(w.activeTab().id); const f = m.tabTemplateSaveForm(); m.cancelTabTemplateSave(); return JSON.stringify(f?.root ?? null); })()`));
 const tplChat = tplRoot?.a?.chat ?? tplRoot?.chat ?? null;
-check(tplChat?.chatId === TPL_CHAT_ID && tplChat?.cwd === "./api" && !("conv" in tplChat) && !("seen" in tplChat), `B6 저장 미리보기 = 자리 id · 상대 폴더 (${JSON.stringify(tplRoot)})`);
+check(tplChat?.chatId === TPL_CHAT_ID && tplChat?.cwd === "./api" && !("conv" in tplChat) && !("seen" in tplChat), `T6 저장 미리보기 = 자리 id · 상대 폴더 (${JSON.stringify(tplRoot)})`);
+
+// T7 고른 채 + 지난 대화 [채팅으로 열기] → 템플릿이 열리고 첫 AI 칸 = 그 대화의 채팅 타일(저장이 터미널이어도)
+await setForm("terminal");
+const armedT7 = await arm(1);
+await selectStart(id(42));
+await key("Enter", ALT); await sleep(1500);
+L = await leaves();
+co = JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`));
+const open42 = co.filter((c) => c.mode?.kind === "resume" && c.mode.conv === id(42));
+check(armedT7 === "t-1" && open42.length === 1 && L.panes.length === 2 && L.panes[0].kind === "chat" && L.panes[0].chat?.conv === id(42) && L.panes[0].chat?.chatId === open42[0].chat && second(L.panes[1]) && L.title === "Dev tab", `T7 chat_tile_open{resume ${id(42).slice(-2)}} → 템플릿 · 첫 칸 = 그 대화 채팅 · 둘째 칸 그대로 (${JSON.stringify(L.panes.map((p) => [p.kind, p.chat?.conv ?? p.autorun]))})`);
+check((await ev(`window.__launch.filter(l => l.id === '${id(42)}').length`)) === 0, "T7 터미널 명세를 묻지 않는다");
+await freshStart("P4");
+await selectStart(id(42));
+check((await ev(`${PS}.querySelector('[data-start-row="${id(42)}"]')?.dataset.state`)) === "open", "T7 그 대화 = 열림(연결 표)");
+
+// T8 고른 채 + 재개 → 저장이 채팅이어도 터미널 AI 타일 + 재개 줄
+// 앞 판들이 연 대화와 겹치지 않게 새 대화 하나
+await ev(`(() => { const L = ${INFRA_KEY}; const b = L[0]; L.push({ ...b, id: '${id(43)}', title: 'Infra fourth', updatedAt: b.updatedAt - 180_000 }); })()`);
+await ev(`(async () => { const m = await ${convMod}; await m.loadConversations(); })()`);
+const armedT8 = await arm(2);
+await selectStart(id(43));
+await key("Enter"); await sleep(1200);
+L = await leaves();
+check(L.panes.length === 2 && L.panes[0].kind === "local" && armedT8 === "t-2" && L.panes[0].autorun === `claude --resume ${id(43)}` && L.panes[0].cwd === "C:\\src\\infra" && L.panes[0].inject && second(L.panes[1]) && L.title === "Chat tab", `T8 채팅 칸 + 재개 → 터미널 AI 타일 · 재개 줄 · 대화 폴더 (${JSON.stringify(L.panes)})`);
+
+// T9 팔레트로 열기 = 저장된 모양 그대로
+await ev(`(async () => { const m = await ${tplMod}; await m.openTabTemplate('t-2', { kind: 'newTab' }); })()`); await sleep(1000);
+L = await leaves();
+check(L.panes.length === 2 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "codex" && L.panes[0].chat?.model === "gpt-5" && second(L.panes[1]), `T9 팔레트 — 채팅 칸 그대로 (${JSON.stringify(L.panes.map((p) => p.kind))})`);
+await ev(`(async () => { const m = await ${tplMod}; await m.openTabTemplate('t-1', { kind: 'newTab' }); })()`); await sleep(1000);
+L = await leaves();
+check(L.panes[0].kind === "local" && L.panes[0].autorun === "claude --model opus" && second(L.panes[1]), `T9 팔레트 — 터미널 칸 그대로 (${L.panes[0].autorun})`);
+
+await setForm("terminal");
 await ev(`window.__tpl = null`);
 await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`);
 // 끝 — 만든 탭을 걷고 빈 탭 하나

@@ -24,7 +24,7 @@ import { leafLogo, type LogoEnv, type TemplateLogo } from "$lib/template-icons";
 import { restoreNode, type SavedLeaf, type SavedNode } from "$lib/tabs";
 import { newChatTileId } from "$lib/chat-tile/spec";
 import { cliSeenSeed, lastPermModeSeed, refreshChatTileLast } from "$lib/app/chat-tile-seen";
-import { clampScrollback, findFirstPane, listPanes, restoredTab, shellLabel, type PaneNode, type TabSpec } from "$lib/session";
+import { clampScrollback, findFirstPane, listPanes, restoredTab, shellLabel, type PaneNode, type PaneSpec, type TabSpec } from "$lib/session";
 import {
   chipCounts,
   cleanTemplateName,
@@ -326,12 +326,16 @@ function missingTarget(leaf: SavedLeaf, hostsKnown: boolean): string | null {
   return null;
 }
 
-/** SSH 는 연결 대기로 두지 않는다 — 사람이 방금 연 것이다 */
-async function buildTree(tpl: TabTemplate, base: FolderBase | null): Promise<PaneNode> {
+/**
+ * SSH 는 연결 대기로 두지 않는다 — 사람이 방금 연 것이다.
+ * 첫 AI 칸 조각은 폴더를 푼 뒤 · 채팅 잎을 새로 지은 뒤에 씌운다 — 재개 대화를 실은 채팅 조각의 `conv` · 서버에 이미 세운 `chatId` 가 걷히지 않게.
+ */
+async function buildTree(tpl: TabTemplate, base: FolderBase | null, firstAi?: FirstAiPatch): Promise<PaneNode> {
   if (tpl.projectId && !base && hasRelativeFolders(tpl.root)) showNotice(t("app.tabTemplates.notice.projectGone", { name: tpl.name }));
   await ensureDbConns().catch(() => undefined);
   if (templateLeaves(tpl.root).some((l) => l.kind === "chat")) await refreshChatTileLast();
-  const resolved = freshChatLeaves(resolveTemplate(tpl.root, base), newChatTileId, (cli) => ({ ...cliSeenSeed(cli), ...lastPermModeSeed(cli) }));
+  const fresh = freshChatLeaves(resolveTemplate(tpl.root, base), newChatTileId, (cli) => ({ ...cliSeenSeed(cli), ...lastPermModeSeed(cli) }));
+  const resolved = firstAi ? withFirstAi(fresh, firstAi) : fresh;
   const checked = replaceMissing(resolved, (leaf) => missingTarget(leaf, hostCache().length > 0));
   if (checked.missing.length > 0) {
     showNotice(t("app.tabTemplates.notice.missing", { name: tpl.name, targets: checked.missing.join(" · ") }));
@@ -352,23 +356,30 @@ async function buildTree(tpl: TabTemplate, base: FolderBase | null): Promise<Pan
   return node;
 }
 
-/** 늘 새 세션으로 찍어 낸다. `opts.firstAi` 를 실은 타일의 id 를 돌려준다(그 잎이 빈 타일이 됐으면 `null`) */
+/** 바꾼 칸을 실은 타일 — 실행 줄은 그 잎에만 있다(재개 줄은 대화 id 를 담아 하나뿐) · 채팅 조각은 부르는 쪽이 지은 `chatId` */
+function carriesPatch(p: PaneSpec, patch: FirstAiPatch): boolean {
+  return patch.form === "chat" ? p.kind === "chat" && p.chat?.chatId === patch.chat.chatId : p.kind !== "chat" && p.autorun === patch.autorun;
+}
+
+/**
+ * 늘 새 세션으로 찍어 낸다. `opts.firstAi` 를 실은 타일의 id 를 돌려준다(그 잎이 빈 타일이 됐거나 못 놓았으면 `null`).
+ * `opts.beforePlace` 는 그 타일이 트리에 서기 직전에 부른다 — 마운트 전에 대화 연결("열림")을 세우는 자리.
+ */
 export async function openTabTemplate(
   id: string,
   where: TemplateOpenWhere,
-  opts: { firstAi?: FirstAiPatch } = {},
+  opts: { firstAi?: FirstAiPatch; beforePlace?: (paneId: string) => void } = {},
 ): Promise<string | null> {
-  const found = list.find((x) => x.id === id);
-  if (!found) return null;
-  const tpl = opts.firstAi ? { ...found, root: withFirstAi(found.root, opts.firstAi) } : found;
+  const tpl = list.find((x) => x.id === id);
+  if (!tpl) return null;
   const project = tpl.projectId ? projectById(tpl.projectId) : null;
   let base: FolderBase | null = null;
   if (where.kind === "replace") base = { folder: where.folder, remote: where.host ?? (project && isRemote(project) ? project.host : null) };
   else if (project) base = { folder: project.path, remote: isRemote(project) ? project.host : null };
-  const node = await buildTree(tpl, base);
+  const node = await buildTree(tpl, base, opts.firstAi);
   const first = findFirstPane(node);
-  // 바꾼 줄을 실은 타일 — 그 줄은 그 잎에만 있다(재개 줄은 대화 id 를 담아 하나뿐)
-  const firstAi = opts.firstAi ? (listPanes(node).find((p) => p.autorun === opts.firstAi?.autorun)?.id ?? null) : null;
+  const firstAi = opts.firstAi ? (listPanes(node).find((p) => carriesPatch(p, opts.firstAi!))?.id ?? null) : null;
+  if (firstAi) opts.beforePlace?.(firstAi);
   if (where.kind === "replace") {
     if (!replaceTileWithTree(where.tabId, where.paneId, node, tpl.name)) return null;
     focusTile(where.tabId, first.id);

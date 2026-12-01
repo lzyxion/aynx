@@ -33,7 +33,7 @@ check("① 설정 켬 — AI 칸 둘 · 모양 단추 없음", offShape.slice(0,
 await shot("launcher-dock.png");
 await rightClickAt(`document.querySelector('${DOCK_AI("claude")}')`);
 check("① 우클릭 = 모양 메뉴 두 항목 · 기본(터미널) 표시", await evj(`JSON.stringify([...document.querySelectorAll('${DOCK_MENU} [data-launch-form]')].map((b) => [b.dataset.launchForm, b.hasAttribute('data-default'), b.textContent.trim()]))`),
-  [["terminal", true, "터미널로 열기 기본"], ["chat", false, "채팅으로 열기"]]);
+  [["terminal", true, "터미널 기본"], ["chat", false, "채팅"]]);
 check("① 메뉴가 첫 항목에 포커스", await ev(`document.activeElement?.dataset?.launchForm ?? null`), "terminal");
 await shot("launcher-dock-menu.png");
 await key("Escape");
@@ -331,7 +331,7 @@ check("고르기 상자 — 모양 단추 없음", await ev(`document.querySelec
 await shot("launcher-picker.png");
 await rightClickAt(`document.querySelector('[data-ai-launch-row][aria-selected="true"]')`);
 check("고르기 상자 — 우클릭 = 모양 메뉴 · 기본(터미널) 표시 · 다른 쪽은 Alt+Enter", await evj(`JSON.stringify([...document.querySelectorAll('[data-ai-launch-menu] [data-ai-launch-form]')].map((b) => [b.dataset.aiLaunchForm, b.hasAttribute('data-default'), b.textContent.trim()]))`),
-  [["terminal", true, "터미널로 열기 기본"], ["chat", false, "채팅으로 열기 Alt+Enter"]]);
+  [["terminal", true, "터미널 기본"], ["chat", false, "채팅 Alt+Enter"]]);
 await shot("launcher-picker-menu.png");
 await key("Escape");
 check("고르기 상자 — Esc 가 메뉴만 닫는다", await ev(`!document.querySelector('[data-ai-launch-menu]') && !!document.querySelector('[data-ai-launch-picker]')`), true);

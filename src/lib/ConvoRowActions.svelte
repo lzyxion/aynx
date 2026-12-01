@@ -1,13 +1,15 @@
 <script lang="ts">
   import UiIcon from "$lib/UiIcon.svelte";
+  import ConvoOpenButton from "$lib/ConvoOpenButton.svelte";
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import type { ToolbarMenuRow } from "$lib/browser/toolbar-tools";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   /**
-   * 지난 대화 줄의 단추 묶음 `[⋯] [재개]`(채팅 켬이면 `[⋯] [터미널] [채팅]` · 열린 줄은 `[⋯] [타일로 가기]` 아이콘 단추 — 이름은 말풍선 · `aria-label`) — 사용자 결정.
-   * 설정 끔 · 원격의 `[재개]` 만 글자 단추 그대로. 메뉴 순서는 열기 → 이름 → 위험한 것은 맨 아래.
+   * 지난 대화 줄의 단추 묶음 `[⋯] [재개]`(채팅 켬이면 `[⋯] [터미널] [채팅]` · 열린 줄은 `[⋯] [타일로 가기]`) — 여는 단추는 아이콘 + 글자 ·
+   * Enter 로 열리는 것(터미널 · 타일로 가기)은 강조색, 좁은 목록에서는 아이콘만(`ConvoOpenButton` — 사용자 결정 A안).
+   * 설정 끔 · 원격의 `[재개]` 는 글자 단추 그대로. 메뉴 순서는 열기 → 이름 → 위험한 것은 맨 아래.
    * 단추는 Tab 순서에 들지 않는다 — 키보드는 목록이 쥐고 같은 일을 단축키로 한다.
    */
   let {
@@ -43,7 +45,7 @@
     ondelete?: () => void;
     deleteBlocked?: string | null;
     onprimary: () => void;
-    /** 넘기면 [터미널] [채팅] 두 아이콘 단추(열리지 않은 줄) — 설정 끔 · 원격 대화는 넘기지 않는다 */
+    /** 넘기면 [터미널] [채팅] 두 단추(열리지 않은 줄) — 설정 끔 · 원격 대화는 넘기지 않는다 */
     onchat?: () => void;
     /** onchat 이 있을 때 — 툴팁 글이면 [채팅]이 흐리다 */
     chatBlocked?: string | null;
@@ -156,11 +158,12 @@
   {#if onchat && !open}
     {@const termName = `${t("board.convo.openTerminal")} (Enter)`}
     {@const chatName = `${t("board.convo.openChat")} (Alt+Enter)`}
-    <!-- 글자가 없는 단추라 이름은 늘 aria-label 에 — 흐린 까닭은 title 에만 -->
-    <button
-      type="button"
-      class="btn btn-secondary btn-sm ico"
-      tabindex="-1"
+    <!-- 좁으면 글자가 걷히니 이름은 늘 aria-label 에 — 흐린 까닭은 title 에만 -->
+    <ConvoOpenButton
+      kind="terminal"
+      primary
+      text={t("board.convo.openTerminal")}
+      tabindex={-1}
       data-act="resume"
       aria-label={termName}
       title={cwdExists ? termName : t("board.convo.missing.title")}
@@ -170,12 +173,12 @@
       onclick={(ev) => {
         stop(ev);
         onprimary();
-      }}><UiIcon name="terminal" size={14} /></button
-    >
-    <button
-      type="button"
-      class="btn btn-secondary btn-sm ico"
-      tabindex="-1"
+      }}
+    />
+    <ConvoOpenButton
+      kind="chat"
+      text={t("board.convo.openChat")}
+      tabindex={-1}
       data-act="resume-chat"
       aria-label={chatName}
       title={chatBlocked ?? chatName}
@@ -185,14 +188,15 @@
       onclick={(ev) => {
         stop(ev);
         onchat();
-      }}><UiIcon name="chat" size={14} /></button
-    >
+      }}
+    />
   {:else if open}
     {@const gotoName = `${t("board.convo.goto")} (Enter)`}
-    <button
-      type="button"
-      class="btn btn-secondary btn-sm ico"
-      tabindex="-1"
+    <ConvoOpenButton
+      kind="goto"
+      primary
+      text={t("board.convo.goto")}
+      tabindex={-1}
       data-act="goto"
       aria-label={gotoName}
       title={gotoName}
@@ -201,8 +205,8 @@
       onclick={(ev) => {
         stop(ev);
         onprimary();
-      }}><UiIcon name="arrow-right" size={14} /></button
-    >
+      }}
+    />
   {:else}
     <button
       type="button"
@@ -235,8 +239,7 @@
     gap: var(--space-1);
   }
 
-  .more,
-  .ico {
+  .more {
     width: 26px;
     padding: 0;
     justify-content: center;

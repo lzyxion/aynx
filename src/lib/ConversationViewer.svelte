@@ -6,6 +6,7 @@
   import { tick } from "svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import ConvoOpenButton from "$lib/ConvoOpenButton.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { relativeTime } from "$lib/history-search";
   import { stripReason } from "$lib/error-reason";
@@ -286,14 +287,15 @@
             >
           {/if}
           {#if link}
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm ico"
+            <ConvoOpenButton
+              kind="goto"
+              primary
+              text={t("board.convo.goto")}
               data-act="goto"
               aria-label={t("board.convo.goto")}
               title={t("board.convo.goto")}
-              onclick={gotoTile}><UiIcon name="arrow-right" size={14} /></button
-            >
+              onclick={gotoTile}
+            />
           {:else}
             <button
               type="button"
@@ -304,25 +306,26 @@
               onclick={fork}>{t("board.convo.fork")}</button
             >
             {#if chatState !== "hidden"}
-              <!-- 지난 대화 줄(`ConvoRowActions`)과 같은 아이콘 단추 — 이 시트에는 Enter 가 없어 이름에 키를 붙이지 않는다 -->
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm ico"
+              <!-- 지난 대화 줄(`ConvoRowActions`)과 같은 단추 — 이 시트에는 Enter 가 없어 이름에 키를 붙이지 않는다 -->
+              <ConvoOpenButton
+                kind="terminal"
+                primary
+                text={t("board.convo.openTerminal")}
                 data-act="resume"
                 aria-label={t("board.convo.openTerminal")}
                 title={conv.cwdExists ? t("board.convo.openTerminal") : t("board.convo.missing.title")}
                 disabled={!conv.cwdExists}
-                onclick={resume}><UiIcon name="terminal" size={14} /></button
-              >
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm ico"
+                onclick={resume}
+              />
+              <ConvoOpenButton
+                kind="chat"
+                text={t("board.convo.openChat")}
                 data-act="resume-chat"
                 aria-label={t("board.convo.openChat")}
                 title={chatBlocked ?? t("board.convo.openChat")}
                 disabled={chatBlocked !== null}
-                onclick={openChat}><UiIcon name="chat" size={14} /></button
-              >
+                onclick={openChat}
+              />
             {:else}
               <button
                 type="button"
@@ -395,7 +398,9 @@
   }
 
   /* ── 머리 ── */
+  /* 여는 단추(`ConvoOpenButton`)가 이 폭으로 글자를 걷는다 */
   .head {
+    container: convo-list / inline-size;
     flex: 0 0 auto;
     display: flex;
     flex-direction: column;
@@ -437,12 +442,6 @@
     flex: 0 0 auto;
     width: 24px;
     padding: 0;
-  }
-
-  .ico {
-    width: 26px;
-    padding: 0;
-    justify-content: center;
   }
 
   .meta {

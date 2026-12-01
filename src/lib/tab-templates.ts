@@ -2,6 +2,7 @@ import { isSavedSplit, parseNode, saveNode, type SavedLeaf, type SavedNode } fro
 import type { PaneKind, PaneNode } from "$lib/session";
 import { freshAgentAutorun } from "$lib/agent-sessions";
 import { lastModeOk } from "$lib/chat-tile/spec";
+import { aiIconName } from "$lib/pane-icons";
 import type { ChatTileSpec } from "$lib/session/spec";
 
 /**
@@ -241,29 +242,70 @@ export function replaceMissing(
   return { root: out, missing: names };
 }
 
-// ── 첫 AI 잎 ──
+// ── 첫 AI 칸 ──
 
-export interface FirstAiPatch {
-  autorun: string;
-  cwd?: string;
+/** 템플릿의 AI 칸은 모양을 가리지 않는다 — 시작 화면에서 무엇으로 여느냐가 그 칸의 모양을 정한다 */
+export type AiForm = "terminal" | "chat";
+
+/**
+ * 첫 AI 칸에 씌울 조각. `cwd` 를 주지 않으면 그 칸의 폴더 그대로(상대 폴더면 상대 그대로 — 모양이 바뀌어도 칸을 옮긴다).
+ * 터미널 조각의 `shell` 은 채팅 칸을 터미널로 바꿀 때만 쓴다 — 터미널 칸은 저장된 셸 그대로.
+ */
+export type FirstAiPatch =
+  | { form: "terminal"; autorun: string; cwd?: string; shell?: string }
+  | { form: "chat"; chat: Omit<ChatTileSpec, "cwd"> & { cwd?: string } };
+
+function isAiLeaf(leaf: SavedLeaf): boolean {
+  return leafChip(leaf) === "ai";
 }
 
-/** 실행 줄(`autorun`)을 바꾸는 대상이라 터미널 AI 잎만 — 채팅 잎은 뽑지 않는다 */
-function isTerminalAi(leaf: SavedLeaf): boolean {
-  return leaf.kind !== "chat" && leafChip(leaf) === "ai";
+export function aiLeafForm(leaf: SavedLeaf): AiForm {
+  return leaf.kind === "chat" ? "chat" : "terminal";
 }
 
+/** 화면 순서로 첫 AI 칸 — 모양 무관 */
 export function firstAiLeaf(root: SavedNode): SavedLeaf | null {
-  return templateLeaves(root).find(isTerminalAi) ?? null;
+  return templateLeaves(root).find(isAiLeaf) ?? null;
 }
 
-/** 로컬 잎이면 MCP 토큰 표식도 켠다 — AI 타일이다(`newAiPane` 과 같다) */
+/** 채팅 타일은 메인 PC 에서 돈다 — SSH 칸은 채팅으로 바꾸지 않는다 */
+export function aiLeafTakes(leaf: SavedLeaf, form: AiForm): boolean {
+  return form === "terminal" || leaf.kind !== "ssh";
+}
+
+/** 모양도 CLI 도 같으면 바꾸지 않고 저장된 그대로 연다(추가 인자 · 모델 · 권한이 산다) */
+export function sameAiLeaf(leaf: SavedLeaf, form: AiForm, cli: string): boolean {
+  if (aiLeafForm(leaf) !== form) return false;
+  const saved = leaf.kind === "chat" ? leaf.chat?.cli : leaf.autorun;
+  const a = saved ? aiIconName(saved) : null;
+  return a !== null && a === aiIconName(cli);
+}
+
+function leafFolder(leaf: SavedLeaf): string | undefined {
+  const v = leaf.kind === "chat" ? leaf.chat?.cwd : leaf.cwd;
+  return v ? v : undefined;
+}
+
+/**
+ * 첫 AI 칸만 바꾼다(모양까지). 칸이 그 모양을 못 받으면(`aiLeafTakes`) 트리 그대로 — 부르는 쪽이 먼저 본다.
+ * 모양을 바꾸면 다른 모양에 딸린 칸은 버린다 — 터미널 → 채팅은 셸 · 실행 줄 · 스크롤 줄 수, 채팅 → 터미널은 모델 · 강도 · 권한 · 속도.
+ * 로컬 터미널이면 MCP 토큰 표식도 켠다 — AI 타일이다(`newAiPane` 과 같다).
+ */
 export function withFirstAi(root: SavedNode, patch: FirstAiPatch): SavedNode {
   let done = false;
   return (
     mapTree(root, (leaf) => {
-      if (done || !isTerminalAi(leaf)) return leaf;
+      if (done || !isAiLeaf(leaf)) return leaf;
       done = true;
+      if (!aiLeafTakes(leaf, patch.form)) return leaf;
+      if (patch.form === "chat") {
+        const { cwd, ...rest } = patch.chat;
+        return { kind: "chat", chat: { ...rest, cwd: cwd ?? leafFolder(leaf) ?? "" } };
+      }
+      if (leaf.kind === "chat") {
+        const cwd = patch.cwd ?? leafFolder(leaf);
+        return { kind: "local", ...(patch.shell ? { shell: patch.shell } : {}), autorun: patch.autorun, ...(cwd ? { cwd } : {}), injectMcpToken: true };
+      }
       const out: SavedLeaf = { ...leaf, autorun: patch.autorun };
       if (patch.cwd !== undefined) out.cwd = patch.cwd;
       if (out.kind === "local") out.injectMcpToken = true;

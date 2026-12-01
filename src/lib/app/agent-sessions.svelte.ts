@@ -575,11 +575,27 @@ export function openConversationInChat(
   how: ConversationPlace = "replace",
   swap?: (paneId: string, spec: ChatTileSpec) => boolean,
 ): Promise<boolean> {
+  return guardChatOpen(s, () => openInChat(s, at, how, swap, undefined));
+}
+
+/**
+ * 잎이 설 자리를 부르는 쪽이 정한다(시작 화면의 템플릿 첫 AI 칸) — 가드 · 서버에 먼저 세우기는 `openConversationInChat` 과 같다.
+ * `place` 는 명세로 잎을 놓고 그 잎이 서기 직전에 `link(잎 id)` 를 부른다 · 거짓이면 평소 자리(`at` 갈음)에 채팅 타일 하나로.
+ */
+export function openConversationInChatVia(
+  s: AgentConversation,
+  place: (spec: ChatTileSpec, link: (paneId: string) => void) => Promise<boolean>,
+  at?: { tabId: string; paneId: string },
+): Promise<boolean> {
+  return guardChatOpen(s, () => openInChat(s, at, "replace", undefined, place));
+}
+
+function guardChatOpen(s: AgentConversation, run: () => Promise<boolean>): Promise<boolean> {
   // 열기가 끝나기 전의 두 번째 누름은 같은 약속을 받는다 — 서버에 두 항목을 세우지 않게
   const key = conversationLinkKey(s.agent, s.id);
   const running = chatOpening.get(key);
   if (running) return running;
-  const p = openInChat(s, at, how, swap).finally(() => chatOpening.delete(key));
+  const p = run().finally(() => chatOpening.delete(key));
   chatOpening.set(key, p);
   return p;
 }
@@ -589,6 +605,7 @@ async function openInChat(
   at: { tabId: string; paneId: string } | undefined,
   how: ConversationPlace,
   swap: ((paneId: string, spec: ChatTileSpec) => boolean) | undefined,
+  place: ((spec: ChatTileSpec, link: (paneId: string) => void) => Promise<boolean>) | undefined,
 ): Promise<boolean> {
   if (goToOpenConversation(s)) return true;
   const st = conversationChatState(s, Date.now());
@@ -627,6 +644,19 @@ async function openInChat(
     noteFolderOpened(null, snap.cwd);
     focusTile(at.tabId, at.paneId);
     return true;
+  }
+  if (place) {
+    // 잎이 마운트되기 전에도 "열림" — 놓지 못했으면 걷고 평소 자리로
+    const linked: string[] = [];
+    const link = (paneId: string) => {
+      linked.push(paneId);
+      links[paneId] = { agent: cli, id: conv, pending: false, launch: false };
+    };
+    if (await place(spec, link)) {
+      noteFolderOpened(null, snap.cwd);
+      return true;
+    }
+    for (const id of linked) delete links[id];
   }
   const pane = newChatTilePane(spec);
   // 잎이 마운트되기 전에도 "열림"(`seedChatTileLink` 와 같은 값)

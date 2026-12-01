@@ -3,6 +3,7 @@ import { listen } from "$lib/ipc";
 import { CHAT_TILE_LAST_EVENT, chatTileLast } from "$lib/chat-tile/chat-tile-api";
 import {
   mergeSeen,
+  newChatTileId,
   parseChatTileLast,
   parseCliSeen,
   sameSeen,
@@ -94,4 +95,9 @@ export function lastPermModeSeed(cli: ChatTileSpec["cli"]): Pick<ChatTileSpec, "
 export function lastPickFor(cli: ChatTileSpec["cli"]): Pick<ChatTileSpec, "model" | "effort"> {
   const v = last[cli];
   return v ? { model: v.model, effort: v.effort } : { model: "", effort: "" };
+}
+
+/** 새 채팅 타일(새 대화)의 명세 — 사본이 최신이어야 하니 `refreshChatTileLast` 뒤에 부른다. `cwd` `""` = 홈 */
+export function newChatTileSpec(cli: ChatTileSpec["cli"], cwd: string): ChatTileSpec {
+  return { chatId: newChatTileId(), cli, ...lastPickFor(cli), cwd, ...cliSeenSeed(cli), ...lastPermModeSeed(cli) };
 }

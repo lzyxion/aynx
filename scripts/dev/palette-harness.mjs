@@ -297,7 +297,7 @@ await setChat(true);
 await openPalette(); await ev(`${P}.querySelector('input').focus()`); await type("대화 Alpha"); await sleep(600);
 check((await selLabel()) === "Alpha chat plan", `C1 대화 줄이 골라져 있다 (${await selLabel()})`);
 const k1 = await convKeys();
-check(k1?.includes("Alt+↵채팅으로 열기") === true, `C1 켬 → 고른 ok 줄 힌트에 Alt+↵ (${k1})`);
+check(k1?.includes("Alt+↵채팅") === true, `C1 켬 → 고른 ok 줄 힌트에 Alt+↵ (${k1})`);
 const fitC = await ev(`(() => { const r = ${P}.querySelector('[data-row].sel'); const l = r.querySelector('.label'); const list = r.parentElement; return JSON.stringify({ over: r.scrollWidth > r.clientWidth + 1, hscroll: list.scrollWidth > list.clientWidth + 1, label: Math.round(l.getBoundingClientRect().width) }); })()`);
 const fc = JSON.parse(fitC);
 check(!fc.over && !fc.hscroll && fc.label >= 60, `C1 고른 줄이 넘치지 않고 제목이 보인다 (${fitC})`);

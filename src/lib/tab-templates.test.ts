@@ -6,6 +6,8 @@ import {
   chipCounts,
   cleanTemplateName,
   findByName,
+  aiLeafForm,
+  aiLeafTakes,
   firstAiLeaf,
   freshChatLeaves,
   hasRelativeFolders,
@@ -16,6 +18,7 @@ import {
   replaceMissing,
   resolveFolder,
   resolveTemplate,
+  sameAiLeaf,
   serializeTemplates,
   templateCells,
   templateFromTree,
@@ -29,7 +32,7 @@ import {
 } from "$lib/tab-templates";
 import { freshAgentAutorun } from "$lib/agent-sessions";
 import { leafOf, newChatTilePane, newLocalPane, newProjectStartPane, newQueryPane, newRunPane, newSshPane, type PaneNode } from "$lib/session";
-import type { SavedNode } from "$lib/tabs";
+import { parseNode, type SavedLeaf, type SavedNode } from "$lib/tabs";
 import type { ChatTileSpec } from "$lib/session/spec";
 
 const split = (dir: "row" | "col", a: PaneNode, b: PaneNode, ratio = 0.5): PaneNode => ({ type: "split", dir, ratio, a, b });
@@ -318,7 +321,7 @@ describe("첫 AI 잎 — firstAiLeaf · withFirstAi", () => {
 
   it("첫 AI 잎만 바꾼다 — 실행 줄 · 시작 폴더 · MCP 표식, 둘째 AI 잎과 셸은 그대로", () => {
     const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
-    const out = withFirstAi(tree, { autorun: `codex resume ${id}`, cwd: "C:\\work\\other" });
+    const out = withFirstAi(tree, { form: "terminal", autorun: `codex resume ${id}`, cwd: "C:\\work\\other" });
     const leaves = templateLeaves(out);
     expect(leaves[0]).toEqual({ kind: "local", shell: "pwsh", cwd: "." });
     expect(leaves[1]).toEqual({ kind: "local", autorun: `codex resume ${id}`, cwd: "C:\\work\\other", injectMcpToken: true });
@@ -329,12 +332,106 @@ describe("첫 AI 잎 — firstAiLeaf · withFirstAi", () => {
 
   it("폴더를 주지 않으면 잎의 폴더 그대로 · SSH 잎은 MCP 표식을 켜지 않는다", () => {
     const ssh: SavedNode = { kind: "ssh", alias: "web-01", autorun: "claude", cwd: "./api" };
-    expect(withFirstAi(ssh, { autorun: "codex" })).toEqual({ kind: "ssh", alias: "web-01", autorun: "codex", cwd: "./api" });
+    expect(withFirstAi(ssh, { form: "terminal", autorun: "codex" })).toEqual({ kind: "ssh", alias: "web-01", autorun: "codex", cwd: "./api" });
   });
 
   it("AI 잎이 없으면 트리 그대로", () => {
     const plain: SavedNode = { kind: "query", query: { connId: "c1" } };
-    expect(withFirstAi(plain, { autorun: "claude" })).toEqual(plain);
+    expect(withFirstAi(plain, { form: "terminal", autorun: "claude" })).toEqual(plain);
+  });
+});
+
+describe("첫 AI 칸의 모양 — 터미널 ↔ 채팅", () => {
+  const CHAT_ID = "ct-0f8fad5b-d9cb-469f-a165-70867728950e";
+  const CONV = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
+  const chatLeaf: SavedNode = {
+    kind: "chat",
+    chat: { chatId: TEMPLATE_CHAT_ID, cli: "codex", model: "gpt-5", effort: "high", cwd: "./api", permMode: "auto", tier: "fast" },
+  };
+  const termLeaf: SavedNode = { kind: "local", shell: "pwsh", autorun: "claude --model opus", cwd: "./web", injectMcpToken: true, scrollback: 5000 };
+  const chatPatch = (over: Partial<ChatTileSpec> = {}) => ({
+    form: "chat" as const,
+    chat: { chatId: CHAT_ID, cli: "claude" as const, model: "", effort: "", ...over },
+  });
+  /** 파일로 쓰고 다시 읽어도 같은 꼴이어야 한다 */
+  const roundTrips = (root: SavedNode) => expect(parseNode(JSON.parse(JSON.stringify(root)))).toEqual(root);
+
+  it("모양 무관 — 화면 순서로 첫 AI 칸", () => {
+    const tree: SavedNode = { dir: "row", ratio: 0.5, a: { kind: "local", shell: "pwsh" }, b: { dir: "col", ratio: 0.5, a: chatLeaf, b: termLeaf } };
+    expect(firstAiLeaf(tree)).toEqual(chatLeaf);
+    expect(aiLeafForm(chatLeaf as SavedLeaf)).toBe("chat");
+    expect(aiLeafForm(termLeaf as SavedLeaf)).toBe("terminal");
+    expect(aiLeafForm({ kind: "ssh", alias: "web-01", autorun: "claude" })).toBe("terminal");
+  });
+
+  it("터미널 → 채팅 — 셸 · 실행 줄 · 표식 칸은 버리고 상대 폴더는 옮긴다", () => {
+    const out = withFirstAi(termLeaf, chatPatch());
+    expect(out).toEqual({ kind: "chat", chat: { chatId: CHAT_ID, cli: "claude", model: "", effort: "", cwd: "./web" } });
+    roundTrips(out);
+    // 폴더를 주면 그 폴더 · 폴더 없는 칸은 홈("")
+    expect(withFirstAi(termLeaf, chatPatch({ cwd: "C:\\x", conv: CONV }))).toEqual({
+      kind: "chat",
+      chat: { chatId: CHAT_ID, cli: "claude", model: "", effort: "", cwd: "C:\\x", conv: CONV },
+    });
+    expect(withFirstAi({ kind: "local", autorun: "codex" }, chatPatch())).toMatchObject({ chat: { cwd: "" } });
+  });
+
+  it("채팅 → 터미널 — 모델 · 강도 · 권한 · 속도는 버리고 폴더 · 셸 · MCP 표식", () => {
+    const out = withFirstAi(chatLeaf, { form: "terminal", autorun: "claude", shell: "pwsh" });
+    expect(out).toEqual({ kind: "local", shell: "pwsh", autorun: "claude", cwd: "./api", injectMcpToken: true });
+    roundTrips(out);
+    // 재개 — 대화의 폴더 · 셸을 모르면 칸 없이(기본 셸)
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    expect(withFirstAi(chatLeaf, { form: "terminal", autorun: `codex resume ${id}`, cwd: "C:\\w" })).toEqual({
+      kind: "local",
+      autorun: `codex resume ${id}`,
+      cwd: "C:\\w",
+      injectMcpToken: true,
+    });
+    // 폴더가 홈("")이면 폴더 칸 없이
+    const home: SavedNode = { kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "claude", model: "", effort: "", cwd: "" } };
+    expect(withFirstAi(home, { form: "terminal", autorun: "claude" })).toEqual({ kind: "local", autorun: "claude", injectMcpToken: true });
+  });
+
+  it("채팅 → 채팅 — 조각의 명세로 갈고 폴더는 칸의 것", () => {
+    expect(withFirstAi(chatLeaf, chatPatch())).toEqual({ kind: "chat", chat: { chatId: CHAT_ID, cli: "claude", model: "", effort: "", cwd: "./api" } });
+  });
+
+  it("상대 폴더는 바꾼 뒤에도 프로젝트 기준으로 풀린다", () => {
+    const base = { folder: "C:\\wt\\feat", remote: null };
+    expect(resolveTemplate(withFirstAi(termLeaf, chatPatch()), base)).toMatchObject({ chat: { cwd: "C:\\wt\\feat\\web" } });
+    expect(resolveTemplate(withFirstAi(chatLeaf, { form: "terminal", autorun: "claude" }), base)).toMatchObject({ cwd: "C:\\wt\\feat\\api" });
+  });
+
+  it("SSH 칸은 채팅으로 바꾸지 않는다 — 트리 그대로 · 부르는 쪽은 aiLeafTakes 로 안다", () => {
+    const ssh: SavedLeaf = { kind: "ssh", alias: "web-01", autorun: "claude", cwd: "./api" };
+    expect(aiLeafTakes(ssh, "chat")).toBe(false);
+    expect(aiLeafTakes(ssh, "terminal")).toBe(true);
+    expect(aiLeafTakes(termLeaf as SavedLeaf, "chat")).toBe(true);
+    expect(withFirstAi(ssh, chatPatch())).toEqual(ssh);
+    // 첫 AI 칸이 SSH 면 둘째 AI 칸을 대신 바꾸지 않는다
+    const tree: SavedNode = { dir: "row", ratio: 0.5, a: ssh, b: termLeaf };
+    expect(withFirstAi(tree, chatPatch())).toEqual(tree);
+  });
+
+  it("첫 AI 칸만 — 둘째 AI 칸 · 다른 칸은 그대로", () => {
+    const tree: SavedNode = { dir: "row", ratio: 0.5, a: { kind: "query", query: { connId: "c1" } }, b: { dir: "col", ratio: 0.5, a: chatLeaf, b: termLeaf } };
+    const out = templateLeaves(withFirstAi(tree, { form: "terminal", autorun: "codex" }));
+    expect(out[0]).toEqual({ kind: "query", query: { connId: "c1" } });
+    expect(out[1]).toMatchObject({ kind: "local", autorun: "codex" });
+    expect(out[2]).toEqual(termLeaf);
+  });
+
+  it("저장된 그대로 판정 — 모양도 CLI 도 같을 때만", () => {
+    const term = termLeaf as SavedLeaf;
+    const chat = chatLeaf as SavedLeaf;
+    expect(sameAiLeaf(term, "terminal", "claude")).toBe(true);
+    expect(sameAiLeaf(term, "terminal", "codex")).toBe(false);
+    expect(sameAiLeaf(term, "chat", "claude")).toBe(false);
+    expect(sameAiLeaf(chat, "chat", "codex")).toBe(true);
+    expect(sameAiLeaf(chat, "chat", "claude")).toBe(false);
+    expect(sameAiLeaf(chat, "terminal", "codex")).toBe(false);
+    expect(sameAiLeaf({ kind: "local", autorun: "npx some-agent" }, "terminal", "claude")).toBe(false);
   });
 });
 
@@ -411,18 +508,14 @@ describe("채팅 모양 AI 타일", () => {
     expect(templateLeaves(stale)[0].chat?.chatId).toBe(LIVE_ID);
   });
 
-  it("첫 AI 잎으로 뽑히지 않는다 — 실행 줄은 터미널 AI 잎에만", () => {
-    const tree: SavedNode = {
-      dir: "row",
-      ratio: 0.5,
-      a: { kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "claude", model: "", effort: "", cwd: "" } },
-      b: { kind: "local", autorun: "codex" },
-    };
-    expect(firstAiLeaf(tree)?.autorun).toBe("codex");
-    expect(firstAiLeaf(tree.a)).toBeNull();
-    const out = templateLeaves(withFirstAi(tree, { autorun: "claude" }));
-    expect(out[0]).toEqual(tree.a);
-    expect(out[1].autorun).toBe("claude");
+  it("첫 AI 칸으로 뽑힌다 — 화면 순서가 앞이면 터미널 AI 잎보다 먼저", () => {
+    const a: SavedNode = { kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "claude", model: "", effort: "", cwd: "" } };
+    const b: SavedNode = { kind: "local", autorun: "codex" };
+    const tree: SavedNode = { dir: "row", ratio: 0.5, a, b };
+    expect(firstAiLeaf(tree)).toEqual(a);
+    const out = templateLeaves(withFirstAi(tree, { form: "terminal", autorun: "claude" }));
+    expect(out[0]).toEqual({ kind: "local", autorun: "claude", injectMcpToken: true });
+    expect(out[1]).toEqual(b);
   });
 
   it("파일로 쓰고 다시 읽어도 같다", () => {

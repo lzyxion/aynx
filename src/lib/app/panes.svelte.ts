@@ -55,8 +55,7 @@ import { dropDocDraft } from "$lib/app/doc-drafts.svelte.js";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { focusPaneBody } from "$lib/pane/focus";
 import { isRemote } from "$lib/app/window.svelte.js";
-import { newChatTileId } from "$lib/chat-tile/spec";
-import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast } from "$lib/app/chat-tile-seen";
+import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import {
   activeTab,
   adoptPane,
@@ -236,7 +235,7 @@ export async function openChatTileHere(cli: { command: string; id: string }, at?
   if (cli.id !== "claude" && cli.id !== "codex") return;
   // 서버 기억을 새로 읽는다 — 다른 창(원격 포함)에서 고른 값도 닿게
   const [dir] = await Promise.all([startDirHere("ai", here), refreshChatTileLast()]);
-  openPaneHere(newChatTilePane({ chatId: newChatTileId(), cli: cli.id, ...lastPickFor(cli.id), cwd: dir ?? "", ...cliSeenSeed(cli.id), ...lastPermModeSeed(cli.id) }));
+  openPaneHere(newChatTilePane(newChatTileSpec(cli.id, dir ?? "")));
   await ensureAiCliReady(cli);
 }
 
