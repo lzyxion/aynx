@@ -1370,7 +1370,7 @@ export const settings = {
   "ai.start_dir.browse": "찾아보기…",
   "ai.start_dir.dialog": "AI 타일을 열 폴더를 고르세요",
   "ai.chat_tile.label": "채팅 모양 AI 타일 (실험)",
-  "ai.chat_tile.note": "새 타일 메뉴의 에이전트 줄을 우클릭하면 [채팅으로 열기]가 있습니다. 같은 CLI · 설정 · 지침 · MCP로 대화를 채팅 모양으로 엽니다. 로컬 폴더만 됩니다.",
+  "ai.chat_tile.note": "새 타일 메뉴의 에이전트 줄을 우클릭하면 [채팅]이 있습니다. 같은 CLI · 설정 · 지침 · MCP로 대화를 채팅 모양으로 엽니다. 로컬 폴더만 됩니다.",
   "ai.launch_form.label": "AI 타일을 누르면 여는 모양",
   "ai.launch_form.note": "새 타일 메뉴에서 에이전트를 그냥 누르거나 Enter 를 치면 이 모양으로 엽니다. 다른 모양은 우클릭 메뉴(고르기 상자는 Alt+Enter)로 엽니다. 채팅 모양이 없는 에이전트는 늘 터미널입니다.",
   "ai.launch_form.terminal": "터미널",

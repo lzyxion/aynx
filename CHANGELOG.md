@@ -12,31 +12,20 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-01
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and chat tiles and the side chat's new gauges need the new one.
+
 ### What's new
 
-- **Chat form AI tiles remember your last picks**: a new chat tile starts with the model, effort and permission mode you last picked (also from a remote window), for Claude Code and Codex separately (Plan is not carried over). Open tiles keep their own settings.
-- **Answer chat tile cards from the keyboard**: while a card waits in the focused chat tile, `Ctrl+1` · `Ctrl+2` · `Ctrl+3` allow, deny or allow in this chat, `Ctrl+1`…`9` pick a question's option and `Ctrl+Enter` moves to the next question or answers, and `Ctrl+1` · `Ctrl+2` approve a plan or keep planning. Hold `Ctrl` to see the numbers on the newest card's buttons.
-- **The side chat and chat tiles look and work alike**: the side chat's permission card has the chat tile's look (what it wants to do, the path, a colored diff) and takes `Ctrl+1` · `Ctrl+2` · `Ctrl+3` too. Its buttons are now in the same order (**Allow once · Deny · Allow in this chat**), so `Ctrl+2` denies in both. `Esc` in the side chat stops a running turn before it closes the dock. In a chat tile the permission mode chip sits next to the model chip, and images in an answer show as images.
-- **The side chat gains the chat tile's meters**: a context ring next to **+** (click it for the numbers, **Compact now** and MCP server status, as in chat tiles), the real model name in gray while the model is **Default**, and Codex speed in the model menu. The model menu is now the same one in both. The session server changed for this.
-- **Send to a chat tile while it is answering**: type and press Enter during a turn (or while a card waits) and the agent reads your message in the same turn, as Claude Code does in the terminal. The message shows faded at the end of the chat until it is read. During a compaction or review Aynx holds it until that turn ends, and you can **Cancel** it there.
-- **Chat tiles in tab templates**: saving a tab as a template now keeps its chat form AI tiles (CLI, model, effort, permission mode and folder, without Plan). Each time you open the template they start as new, empty chats.
-- **Chat tiles in the session sheet**: chat form AI tiles now show as AI cards in the session sheet, the workspace badges and the alerts dock summary (running, waiting for permission, finished), also from other windows.
-- **Chat tiles catch up with terminal AI tiles**: **Ask AI** (from a terminal, a diff line or a query tile) can send to a chat tile and fills its input box without sending, `Ctrl+F` finds in the chat, code blocks in an answer have **Copy** and **Insert into terminal**, and right-clicking the chat opens the tile menu.
-- **Chat tiles show up in more places**: the agent dots on projects and worktrees (dock, start screen, branch graph), a project's open locations, and the tile picker and bar of the phone layout now include chat tiles. After a turn the conversation list, usage limits and worktree change counts refresh as they do for terminal AI tiles.
-- **Closing a tile asks only while it is working**: a tile that is still working (an AI turn running or waiting for permission, in a chat tile or a terminal AI tile, or a command running in a shell or SSH tile) asks once before it closes, and an idle tile closes right away. The same rule applies to closing several tabs, a second window or a workspace, and in a remote window, which no longer asks for every terminal tile.
-- **Long chat tile turns are no longer cut off after you close the window**: the session server stays up while a chat tile turn is running, even with no terminal sessions left.
-- **Finished chat tile turns are marked seen in every window**: looking at a finished chat tile in one window clears its mark and banner in the others, including remote windows.
-- **Claude plan limits update from chat tiles**: the 5-hour and 7-day usage percentages now refresh when you only use chat form AI tiles.
-- **Plan cards name the chat tile that asked**: a task plan requested from a chat tile shows its CLI, folder and conversation title instead of a fixed label.
-- **Messages sent to Claude Code mid-turn show in conversation views**: a message Claude Code took in while it was working was missing from the conversation history, the AI tile's chat view and reopened chats. It now shows where it was read.
-- **Claude Code chat tiles read attached files without asking**: a file you attach to a chat tile is read without a permission card, in any permission mode.
-- **Drop files on a chat tile**: files dragged from the file explorer or from a file tile onto a chat form AI tile, anywhere on the tile, are attached to its input box.
-- **Terminal AI tiles show the conversation title**: the header of a terminal tile running Claude Code or Codex now shows the conversation title, as chat tiles do. An SSH tile shows `title · host`, and only the title is shortened when the tile is narrow. Tabs, lists and alerts keep the CLI name.
-- **A template's AI tile opens in the form you pick**: on the project start screen, pick a template and then a past conversation's **Terminal** or **Chat** button, or an agent under **Start new**, and the template's first AI tile opens in that form. Opening a conversation as a chat no longer drops the template, and templates saved with a chat tile can be picked too. Opening a template without picking keeps the saved form.
-- **Pick terminal or chat under Start new**: clicking an agent on the project start screen opens it in the form set in Settings, and a right-click offers **Terminal** and **Chat**.
-- **Past conversation buttons show their names**: **Terminal**, **Chat** and **Go to tile** are labeled again and the one `Enter` opens is highlighted. Narrow lists show icons only.
-- **Auto is offered before a Claude chat starts**: a Claude Code chat tile lists **Auto** in its permission mode menu before the first message. If Auto is not available for the model or organization, the chip follows the mode Claude Code reports once it starts.
-- **A ring spinner while a chat is busy**: compacting, reviewing, rewinding, setting a goal and reading MCP status in chat tiles and the side chat now show the app's ring spinner instead of a rotating arrow icon, and a finished compaction has its own icon.
+- **Chat form for AI tiles (experimental)**: turn on **Settings › AI agents › Chat form for AI tiles**, then right-click an agent in the new tile menu and pick **Chat**. The tile runs the same Claude Code or Codex CLI with your settings, instructions and MCP servers, as a chat instead of a terminal. Local folders only.
+- **What a chat tile does**: permission, question and plan cards you can answer with `Ctrl+1`…`9`, the CLI's own permission modes, model · effort · Codex speed, a context ring with **Compact now** and MCP server status, `/` commands, rewind, a background task list with **Stop**, and file attachments by drop or **+**. Press Enter while it is answering and the agent reads your message in the same turn.
+- **Chat tiles everywhere terminal AI tiles are**: past conversations open as **Terminal** or **Chat**, and chat tiles show in tab templates, the session sheet, agent dots, alerts, **Ask AI**, the phone layout and the messenger bridge (notifications, replies, allow · deny).
+- **The side chat matches chat tiles**: the same permission card with `Ctrl+1` · `2` · `3` (buttons are now **Allow once · Deny · Allow in this chat**), the same model menu, a context ring with **Compact now** and MCP server status, and the real model name while the model is **Default**. `Esc` stops a running turn before it closes the dock.
+- **Terminal AI tiles show the conversation title**: the tile header shows the title of the Claude Code or Codex conversation, and an SSH tile shows `title · host`.
+- **Pick terminal or chat on the project start screen**: clicking an agent under **Start new** opens it in the form set in Settings, and a right-click offers **Terminal** and **Chat**. A template's first AI tile opens in the form you pick.
+- **Closing a tile asks only while it is working**: a running AI turn or command asks once before the tile closes, and an idle tile closes right away. The same rule applies to tabs, windows, workspaces and remote windows.
+- **Messages sent to Claude Code mid-turn show in conversation views**: they were missing from the conversation history and the AI tile's chat view.
 
 ## [0.1.7] - 2026-11-24
 
@@ -187,7 +176,9 @@ The app was renamed from **AYNX** to **Aynx**. Uninstall the previous version be
 
 - First public release.
 
-[Unreleased]: https://github.com/lzyxion/aynx/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/lzyxion/aynx/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/lzyxion/aynx/releases/tag/v0.1.8
+[0.1.7]: https://github.com/lzyxion/aynx/releases/tag/v0.1.7
 [0.1.6]: https://github.com/lzyxion/aynx/releases/tag/v0.1.6
 [0.1.5]: https://github.com/lzyxion/aynx/releases/tag/v0.1.5
 [0.1.4]: https://github.com/lzyxion/aynx/releases/tag/v0.1.4

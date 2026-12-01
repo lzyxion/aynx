@@ -1359,7 +1359,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "ai.start_dir.browse": "Browse…",
   "ai.start_dir.dialog": "Choose the folder to open AI tiles in",
   "ai.chat_tile.label": "Chat form for AI tiles (experimental)",
-  "ai.chat_tile.note": "Right-click an agent in the new tile menu for [Open as chat]. It opens the conversation in chat form with the same CLI, settings, instructions and MCP servers. Local folders only.",
+  "ai.chat_tile.note": "Right-click an agent in the new tile menu for [Chat]. It opens the conversation in chat form with the same CLI, settings, instructions and MCP servers. Local folders only.",
   "ai.launch_form.label": "Form an AI tile opens in",
   "ai.launch_form.note": "Clicking an agent in the new tile menu, or pressing Enter, opens it in this form. Use the right-click menu (Alt+Enter in the picker) for the other form. Agents without a chat form always open as a terminal.",
   "ai.launch_form.terminal": "Terminal",
