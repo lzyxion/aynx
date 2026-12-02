@@ -240,7 +240,6 @@ export const files = {
   "host.history.failWith": "마지막 실패 {when} · {reason}",
   // AI 권한 표식 — 단계가 끔이 아니면 서고, `{grants}` 는 단계 이름 + 켜진 헤드리스 칸이다(`$lib/delegation` 의 `grantSummary`).
   "host.delegation.tip": "AI 권한 — {grants}",
-  "host.quick.connect": "빠른 접속으로 연결 —",
   "host.open.none": "열 호스트가 없습니다",
   "host.openall.title": "전체 열기",
   "host.openall.confirm": "{count}개 세션을 한 번에 엽니다. 계속할까요?",

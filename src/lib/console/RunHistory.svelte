@@ -2,6 +2,7 @@
   import AiNote from "$lib/AiNote.svelte";
   import Dropdown from "$lib/Dropdown.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import EmptyState from "$lib/EmptyState.svelte";
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { listen, type UnlistenFn } from "../ipc";
@@ -496,9 +497,9 @@
     </div>
 
     {#if kept.length === 0}
-      <p class="empty" data-history-state="empty" in:emptyIn>{t("board.history.empty", { n: period })}</p>
+      <EmptyState icon="clock" text={t("board.history.empty", { n: period })} intro={emptyIn} data-history-state="empty" />
     {:else if shown.length === 0}
-      <p class="empty" data-history-state="filtered">{t("board.history.empty.filtered")}</p>
+      <EmptyState icon="filter-off" text={t("board.history.empty.filtered")} data-history-state="filtered" />
     {:else}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <div class="days" role="list" aria-label={t("board.history.list.aria")} bind:this={listEl} onkeydown={onListKey}>

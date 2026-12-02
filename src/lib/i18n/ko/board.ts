@@ -170,7 +170,7 @@ export const board = {
   "usage.window.unknown": "한도",
   "usage.reset.stale": "낡음",
   "usage.reset.stale.title": "초기화가 지난 값입니다",
-  "usage.filter.agent.aria": "에이전트 거르기",
+  "usage.filter.agent.aria": "에이전트 필터",
   "usage.filter.period.aria": "기간",
   "usage.filter.all": "전체",
   "usage.period.days": "{n}일",
@@ -315,7 +315,7 @@ export const board = {
   "audit.pill.off": "감사 꺼짐",
 
   // ── 작업안 › 기록 — 감사 로그의 장부 (docs/log/2026-09-28-run-history.md) ─────────
-  "history.filters.aria": "기록 거르기",
+  "history.filters.aria": "기록 필터",
   "history.filter.period": "기간",
   "history.period.days": "{n}일",
   "history.filter.host": "호스트",
@@ -352,7 +352,7 @@ export const board = {
   "history.error": "감사 로그를 읽지 못했습니다.",
   "history.retry": "다시 읽기",
   "history.empty": "최근 {n}일 동안 실행된 작업안이 없습니다",
-  "history.empty.filtered": "거르기에 맞는 실행이 없습니다.",
+  "history.empty.filtered": "필터에 맞는 실행이 없습니다",
   "history.detail.aria": "실행 상세",
   "history.copy": "복사",
   "history.copy.done": "복사됨",

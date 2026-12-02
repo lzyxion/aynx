@@ -1,5 +1,6 @@
 <script lang="ts">
   import UiIcon from "$lib/UiIcon.svelte";
+  import EmptyState from "$lib/EmptyState.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import type { ExitSide } from "$lib/dock-alert-exit";
   import { exitingIn, makeEmptyIn, makeRowExit } from "$lib/row-exit";
@@ -451,7 +452,7 @@
     {/each}
   </div>
   {#if history.length === 0}
-    <p class="note" data-notify-empty in:emptyIn>{t("app.notify.empty")}</p>
+    <EmptyState icon="bell" text={t("app.notify.empty")} intro={emptyIn} data-notify-empty />
   {/if}
 </div>
 
@@ -482,13 +483,6 @@
     padding: 0 var(--space-1);
     font-size: var(--t-xs);
     font-weight: var(--fw-semibold);
-    color: var(--fg-2);
-  }
-
-  .note {
-    margin: 0;
-    padding: var(--space-2);
-    font-size: var(--t-xs);
     color: var(--fg-2);
   }
 

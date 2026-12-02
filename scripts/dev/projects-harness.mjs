@@ -102,7 +102,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     // 길(셸 · 명세 · 점)을 보므로 예전처럼 곧장 열게 끈다 — 시작 화면은 project-start · folder-convos 판이 본다.
     load_settings: { projects: { start_screen: 'off' } }, save_settings: null,
     host_history_list: {},
-    projects_list: PROJECTS,
+    // 빈 상태 판 — 프로젝트가 하나도 없을 때
+    projects_list: sessionStorage.getItem('h-projects-empty') === '1' ? [] : PROJECTS,
     git_worktree_list: [
       { path: 'C:/src/proj', branch: 'main', head: 'a1', bare: false, detached: false },
       { path: 'C:/src/proj-wt/feat-x', branch: 'feat-x', head: 'b2', bare: false, detached: false, created_by_app: true },
@@ -1348,6 +1349,22 @@ check((await dotClass()) === "none", `세션 종료 → 끝남 = 점 없음 (${a
   await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600);
   check((await lists(bH)) === 0, `독이 닫혀 있으면 focus 에도 읽지 않는다 (${await lists(bH)})`);
 }
+
+// ── 빈 상태 (2026-12-02) — 프로젝트 없음 = 글 + [새 프로젝트](`+` 와 같은 폼) · 검색 결과 없음 = 단추 없음 ──
+await showProjects();
+await ev(`(() => { const el = document.querySelector('[data-project-dock] .search'); el.value = 'zzz-none'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(300);
+const pNomatch = JSON.parse(await ev(`JSON.stringify((() => { const e = document.querySelector('[data-project-dock] .empty-state'); return { text: e?.querySelector('.text')?.textContent.trim() ?? null, buttons: e ? e.querySelectorAll('button').length : -1 }; })())`));
+check(pNomatch.text === "맞는 프로젝트가 없습니다" && pNomatch.buttons === 0, `프로젝트 검색 결과 없음 = 글만 · 단추 0 (${JSON.stringify(pNomatch)})`);
+await ev(`sessionStorage.setItem('h-projects-empty', '1')`);
+await reloadBoot(send, ev);
+await showProjects();
+const pNone = JSON.parse(await ev(`JSON.stringify((() => { const e = document.querySelector('[data-project-empty]'); return { text: e?.querySelector('.text')?.textContent.trim() ?? null, btn: e?.querySelector('[data-project-empty-new]')?.textContent.trim() ?? null }; })())`));
+check(pNone.text === "아직 프로젝트가 없습니다" && pNone.btn === "새 프로젝트", `프로젝트 없음 = 글 + [새 프로젝트] (${JSON.stringify(pNone)})`);
+console.log("capture:", await shot("projects-empty.png"));
+await ev(`document.querySelector('[data-project-empty-new]').click()`); await sleep(400);
+check((await ev(`!!document.querySelector('[data-project-form]')`)) === true, "[새 프로젝트] → 프로젝트 폼");
+await key("Escape", 0, "Escape"); await sleep(300);
+await ev(`sessionStorage.removeItem('h-projects-empty')`);
 
 console.log(failed === 0 ? "ALL PASS" : `${failed} FAILED`);
 ws.close();

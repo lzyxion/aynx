@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import EmptyState from "$lib/EmptyState.svelte";
   import HostIcon from "$lib/HostIcon.svelte";
   import DbMenu from "$lib/browser/DbMenu.svelte";
   import FolderEditDialog from "$lib/browser/FolderEditDialog.svelte";
@@ -468,6 +469,7 @@
   <div
     class="body"
     class:drop-root={dropTarget === ""}
+    class:centered={nothing || rows.length === 0}
     bind:this={bodyEl}
     oncontextmenu={openBgMenu}
     onpointerdown={marquee.pointerdown}
@@ -482,14 +484,15 @@
       <p class="warn">{w}</p>
     {/each}
     {#if nothing}
-      <div class="empty" data-db-empty>
-        <p>{t("app.db.dock.empty")}</p>
-        <button type="button" class="btn btn-secondary btn-sm" data-db-empty-new onclick={newDbConn}>
-          <UiIcon name="plus" size={13} />{t("app.query.picker.new")}
-        </button>
-      </div>
+      <EmptyState icon="database" text={t("app.db.dock.empty")} data-db-empty>
+        {#snippet action()}
+          <button type="button" class="btn btn-secondary btn-sm empty-new" data-db-empty-new onclick={newDbConn}>
+            <UiIcon name="plus" size={13} />{t("app.query.picker.new")}
+          </button>
+        {/snippet}
+      </EmptyState>
     {:else if rows.length === 0}
-      <p class="empty">{t("app.db.dock.noMatch")}</p>
+      <EmptyState icon="search-off" text={t("app.db.dock.noMatch")} />
     {:else}
       <ul class="list" aria-label={t("app.db.dock.list.aria")} bind:this={listEl}>
         {@render branch(tree)}
@@ -680,6 +683,12 @@
     overflow-y: auto;
   }
 
+  /* 빈 상태가 남은 높이 가운데에 서게 — 목록이 있을 때는 기둥으로 바꾸지 않는다 */
+  .body.centered {
+    display: flex;
+    flex-direction: column;
+  }
+
   /* 포인터를 받지 않아야 아래 줄의 hover 가 산다 */
   .marquee {
     position: absolute;
@@ -839,19 +848,7 @@
     color: var(--warn);
   }
 
-  .empty {
-    margin: 0;
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--t-xs);
-    line-height: 1.5;
-    color: var(--fg-2);
-  }
-
-  .empty p {
-    margin: 0 0 var(--space-2);
-  }
-
-  .empty .btn {
+  .empty-new {
     display: inline-flex;
     align-items: center;
     gap: 5px;

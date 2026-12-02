@@ -41,7 +41,6 @@
   import { settings, setHostSort } from "$lib/settings.svelte.js";
   import { hostActions } from "$lib/pane/host-actions";
   import * as vault from "$lib/vault";
-  import { parseQuickConnect, quickConnectLabel } from "$lib/quick-connect";
   import { clearHostsClip, hostsClip, setHostsClip } from "$lib/hosts-clipboard.svelte";
   import { DEFAULT_FOLDER_ICON, folderIcon } from "$lib/host-icons";
   import HostList from "$lib/browser/HostList.svelte";
@@ -81,7 +80,6 @@
     onhosts,
     onnotice,
     onopenhosts,
-    onquickconnect,
   } = actions;
   const refreshKey = $derived(actions.refreshKey ?? 0);
 
@@ -161,14 +159,6 @@
         lastOkOf: (alias) => historyOf(hostHistory(), alias)?.last_ok_at ?? null,
       },
     ),
-  );
-
-  /** 검색 결과가 하나라도 있으면 내밀지 않는다 — 줄이 하나 더 있으면 Enter 의 대상이 흔들린다 */
-  const quickTarget = $derived(searching && rows.length === 0 ? parseQuickConnect(query) : null);
-  const quickConnectRow = $derived(
-    quickTarget
-      ? { label: quickConnectLabel(quickTarget), run: () => onquickconnect(quickTarget) }
-      : null,
   );
 
   // ── 다중 선택 ──
@@ -816,6 +806,7 @@
   <div
     class="body"
     class:drop-root={dropTarget === ""}
+    class:centered={rows.length === 0}
     bind:this={bodyEl}
     oncontextmenu={openBgMenu}
     onpointerdown={marquee.pointerdown}
@@ -837,7 +828,7 @@
       {loading}
       noHosts={hosts.length === 0}
       {searching}
-      quickConnect={quickConnectRow}
+      onadd={() => onaddhost(targetFolder)}
       warning={warnings[0]}
       marqueeBox={marquee.box}
       {savedAliases}
@@ -921,6 +912,12 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+  }
+
+  /* 빈 상태(`HostList` 의 `EmptyState`)가 남은 높이 가운데에 서게 — 줄이 있을 때는 기둥으로 바꾸지 않는다 */
+  .body.centered {
+    display: flex;
+    flex-direction: column;
   }
 
   .body.drop-root {

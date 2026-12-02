@@ -50,7 +50,7 @@
     /** 보내기만 막는다 — 칸에 치기는 된다 */
     gate?: ComposerGate | null;
     busy?: boolean;
-    /** 채팅 타일만 — `busy` 여도 보낸다(끼워 넣기): 글이 있으면 [중지] 왼쪽에 보내기가 선다 */
+    /** 채팅 타일만 — 턴 중에도 글이나 첨부를 끼워 넣을 수 있다 */
     steer?: boolean;
     stoppable?: boolean;
     oninterrupt?: () => void;
@@ -128,8 +128,8 @@
   });
 
   const canSend = $derived((text.trim() !== "" || attachments.length > 0) && attachmentsReady(attachments));
-  const stopInPlace = $derived(busy || (stoppable && text.trim() === "" && attachments.length === 0));
   const steerSend = $derived(busy && steer && (text.trim() !== "" || attachments.length > 0));
+  const stopInPlace = $derived((busy && !steerSend) || (stoppable && text.trim() === "" && attachments.length === 0));
 
   function submit(): void {
     if (!canSend || gate || (busy && !steer)) return;
@@ -309,7 +309,6 @@
 </div>
 
 {#snippet sendButton()}
-  {#if steerSend && stopInPlace && oninterrupt}{@render upButton()}{/if}
   {#if stopInPlace && oninterrupt}
     <button
       type="button"
@@ -331,7 +330,6 @@
   <button
     type="button"
     class="send"
-    class:beside={steerSend}
     data-flip-send
     disabled={!canSend || !!gate}
     title={t("pane.flip.composer.send")}
@@ -606,11 +604,6 @@
     color: var(--fg-3);
     background: var(--control-ghost-hover);
     cursor: default;
-  }
-
-  /* 한 줄 알약에서도 [중지] 와 겹치지 않게(두 줄 상자는 줄 안에 나란히 선다) */
-  .wrap:not(.two) .send.beside {
-    right: 43px;
   }
 
   .send.stop {

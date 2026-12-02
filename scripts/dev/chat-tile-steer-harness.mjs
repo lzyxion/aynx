@@ -1,8 +1,8 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · 답변 중 끼워 넣기**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
-// W(판 46 서버 — 스냅숏 `steer`): 턴 중 글이 있으면 [중지] 왼쪽에 보내기 · 없으면 [중지]만 · Enter → send 하나 · 칸 비움 · 흐린 대기 말풍선(면 · 글 색이 보통과 다름 ·
+// W(판 46 서버 — 스냅숏 `steer`): 턴 중 글이나 첨부가 있으면 보내기만 · 빈 칸이면 [중지]만 · Enter → send 하나 · 칸 비움 · 흐린 대기 말풍선(면 · 글 색이 보통과 다름 ·
 // 테두리 · 아래 글 없음) · 읽힘 → 읽힌 자리(도구 줄 사이)에 보통 말풍선(효과 없음) · 연달아 둘의 순서 · 카드 대기 중 보내기(카드 · 카드 키 그대로) ·
 // 쥔 글 [취소] → cancel_held · userDropped{canceled} 로 걷힘(글 안 돌아옴) · already-passed 는 단추만 걷음 · 넘긴 글에는 [취소] 없음 ·
-// userDropped{exited} → 입력 칸에 글(쓰던 글 앞) · 턴 중 `/` 글은 보내지 않음 · Esc = 정지 · 리로드 뒤 스냅숏 queued 로 같은 그림 · 밝은 테마 ·
+// userDropped{exited} → 입력 칸에 글(쓰던 글 앞) · 턴 중 `/` 글은 보내지 않음 · Esc 한 번에 정지하고 글 유지 · 리로드 뒤 스냅숏 queued 로 같은 그림 · 밝은 테마 ·
 // 옛 서버(steer 없음 — 턴 중 · 카드 대기 중 보내기 막힘: basics · remote 의 옛 K 판정) · 원격 데스크톱 · 폰 · 예외 0.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-steer-harness.mjs <outdir> --size 1280x860
@@ -12,11 +12,10 @@ import {
 } from "./chat-tile-kit.mjs";
 let c0;
 
-/** 입력 칸 단추 — 보내기 · [중지] 가 있나 · 보내기가 [중지] 왼쪽 · 보내기 켜짐 */
+/** 입력 칸 단추 — 보내기 · [중지] 유무와 보내기 활성 상태 */
 const buttons = () =>
   evj(`(() => { const r = document.querySelector('${L}'); const s = r?.querySelector('[data-flip-send]'), x = r?.querySelector('${STOP}');
-    const S = s?.getBoundingClientRect(), X = x?.getBoundingClientRect();
-    return JSON.stringify({ send: !!s, stop: !!x, leftOfStop: !!S && !!X ? S.right <= X.left + 0.5 && Math.abs(S.top - X.top) < 2 : null, enabled: s ? !s.disabled : null }); })()`);
+    return JSON.stringify({ send: !!s, stop: !!x, enabled: s ? !s.disabled : null }); })()`);
 /** 대화의 사람 말풍선 — 글 · 대기 상태 · [취소] · 아래 글(설명 글 · `.cut`) 없음 */
 const bubbles = () =>
   evj(`JSON.stringify([...document.querySelectorAll('${L} [data-item="user"]')].map((li) => ({ text: li.querySelector('.utext')?.textContent ?? '', wait: li.dataset.waiting ?? null,
@@ -54,16 +53,16 @@ await emit({ t: "turnStarted", turn: "w1" }, CH);
 await emit({ t: "userAccepted", clientId: c1, text: PING, files: [] }, CH);
 await emit({ t: "toolStarted", item: "b1", name: "Bash", summary: "ping -n 8 127.0.0.1", input: { command: "ping -n 8 127.0.0.1" } }, CH);
 await sleep(400);
-check("W 턴 중 · 빈 칸 — [중지]만(보내기 없음)", await buttons(), { send: false, stop: true, leftOfStop: null, enabled: null });
+check("W 턴 중 · 빈 칸 — [중지]만(보내기 없음)", await buttons(), { send: false, stop: true, enabled: null });
 await typeIn(STEER);
-check("W 턴 중 · 글 있음 — 보내기가 [중지] 왼쪽 · 켜짐", await buttons(), { send: true, stop: true, leftOfStop: true, enabled: true });
+check("W 턴 중 · 글 있음 — 보내기만 켜짐", await buttons(), { send: true, stop: false, enabled: true });
 await shot("steer-typing.png");
 c0 = await callCount();
 await key("Enter");
 await waitFor(`!!document.querySelector('${L} [data-item="user"][data-waiting]')`, 3000);
 await sleep(300);
 const s1 = await lastSendId(c0);
-check("W Enter → send 하나(그 글) · 칸 비움 · [중지]만", [(await callsOf("chat_tile_send", c0)).map((a) => [a.chat === CH, a.text]), await field(), (await buttons()).send], [[[true, STEER]], "", false]);
+check("W Enter → send 하나(그 글) · 칸 비움 · [중지]만", [(await callsOf("chat_tile_send", c0)).map((a) => [a.chat === CH, a.text]), await field(), await buttons()], [[[true, STEER]], "", { send: false, stop: true, enabled: null }]);
 check("W 대기 말풍선 — 대화 끝 · passed · [취소] 없음 · 아래 글 없음", await waiting(), [{ text: STEER, wait: "passed", cancel: null, extra: false, files: [] }]);
 const wl = await look(`!!x.dataset.waiting`), nl = await look(`!x.dataset.waiting`);
 check("W 대기 말풍선 꼴 — 면 · 글 색이 보통과 다름 · 테두리 없음", [wl?.bg !== nl?.bg, wl?.color !== nl?.color, wl?.border, nl?.border], [true, true, "none", "none"]);
@@ -187,9 +186,12 @@ await setField("abc");
 c0 = await callCount();
 await key("Escape");
 await sleep(300);
-check("W 글이 있어도 Esc = 정지 그대로 — interrupt 하나 · 보내지 않음 · 글 남음", [(await callsOf("chat_tile_interrupt", c0)).length, (await callsOf("chat_tile_send", c0)).length, await field()], [1, 0, "abc"]);
+check("W 턴 중 첫 Esc → interrupt 하나 · 보내기 0 · 글 남음",
+  [(await callsOf("chat_tile_interrupt", c0)).map((a) => a.chat), (await callsOf("chat_tile_send", c0)).length, await field()], [[CH], 0, "abc"]);
 await emit({ t: "turnEnded", turn: "w5", outcome: "interrupted", message: null }, CH);
-await setField("");
+await setField("쓰던 글");
+await key("Escape");
+check("W 쉬는 중 첫 Esc → 글 비움 · 되감기 닫힘", [await field(), await ev(`!!document.querySelector('[data-chat-tile-rewind-picker]')`)], ["", false]);
 check("A 예외 0", errors.slice(), []);
 
 // ═══ F. 리로드 — 스냅숏 queued 로 같은 그림 · 밝은 테마 ═══════════════════════════════════
@@ -225,7 +227,7 @@ c0 = await callCount();
 await key("Enter");
 await sleep(300);
 check("K(옛 서버) 턴 중 — 글이 있어도 보내기 없음 · Enter 로 send 0 · 글 남음", [await buttons(), (await callsOf("chat_tile_send", c0)).length, await field()],
-  [{ send: false, stop: true, leftOfStop: null, enabled: null }, 0, "턴 중 글"]);
+  [{ send: false, stop: true, enabled: null }, 0, "턴 중 글"]);
 await setField("");
 await emit({ t: "permission", requestId: "op1", kind: "tool", title: "Edit main.ts", detail: "edit src/main.ts", toolName: "Edit", input: { file_path: "C:/src/proj/src/main.ts", old_string: "a", new_string: "b" } }, OC);
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-perm="op1"]')`, 3000);
@@ -259,7 +261,7 @@ await emit({ t: "turnStarted", turn: "r1" }, CHAT);
 await emit({ t: "toolStarted", item: "rc1", name: "commandExecution", summary: "npm test", input: { command: "npm test" } }, CHAT);
 await sleep(400);
 await typeIn("원격에서 끼워 넣기");
-check("W 원격 — 보내기가 [중지] 왼쪽", await buttons(), { send: true, stop: true, leftOfStop: true, enabled: true });
+check("W 원격 — 글이 있으면 보내기만 켜짐", await buttons(), { send: true, stop: false, enabled: true });
 c0 = await callCount();
 await key("Enter");
 await sleep(400);
@@ -285,7 +287,7 @@ await emit({ t: "turnStarted", turn: "m1" }, CHAT);
 await emit({ t: "textDelta", item: "m", text: "검토하는 중입니다" }, CHAT);
 await ev(`(window.__ctHold = true, 1)`);
 await typeIn("폰에서 보낸 글");
-check("W 폰 — 보내기가 [중지] 왼쪽", await buttons(), { send: true, stop: true, leftOfStop: true, enabled: true });
+check("W 폰 — 글이 있으면 보내기만 켜짐", await buttons(), { send: true, stop: false, enabled: true });
 c0 = await callCount();
 await clickAt(`document.querySelector('${L} [data-flip-send]')`);
 await sleep(400);

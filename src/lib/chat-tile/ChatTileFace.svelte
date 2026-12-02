@@ -9,8 +9,8 @@
    *   카드 결정에는 결정 낱말과 사람이 친 글 · 고른 답만 싣는다(늘 허용의 제안 · 규칙 · 모드는 서버 어댑터가 고른다).
    * - 모드 칩은 CLI 가 알린 모드를 보인다 — 칩 밖 모드(사용자 설정의 bypass 등)는 표지일 뿐 고르는 줄이 없다.
    *   Codex 는 칩 하나 · 풍선 하나에 두 축(작업 모드 · 실행 권한)이고 풍선은 고른 뒤에도 열려 있다(`ChatTileCodexMenu`).
-   * - 카드가 기다리는 동안은 턴 중과 같다 — 입력 칸은 남고 보내기 자리는 [중지]. 판 46 서버면 턴 중 · 카드 대기 중에도 글을 끼워 넣는다
-   *   (글이 있을 때만 [중지] 왼쪽에 보내기 · `/` 글은 지금처럼 막는다 · 옛 서버는 보내기를 막는다). 입력 칸의 글은 카드 답이 되지 않는다.
+   * - 턴 중 · 카드 대기 중에도 입력 칸은 남는다. 판 46 서버에서 글이나 첨부를 끼워 넣을 수 있으면 [중지]가 보내기로 바뀐다.
+   *   턴 중 `/` 글과 옛 서버의 끼워 넣기는 막는다. 입력 칸의 글은 카드 답이 되지 않는다.
    *   끼워 넣은 글은 읽힐 때까지 대화 끝의 흐린 말풍선이다(서버가 쥔 글만 [취소]) · 빠진 글(CLI 끝 · 넘기지 못함)은 입력 칸으로 돌아온다.
    * - 턴이 끝나면(`ended` 가 늘면) 기록을 한 번 받고, 받은 뒤에야 그 턴의 꼬리를 걷는다(`clearEndedChatTile`).
    *   기록에 없는 끊긴 턴의 부분 답(Codex) · 기록 읽기가 숨기는 `/` 명령의 말 · 출력(Claude `/context` · `/goal`)은 받은 쪽에 다시 끼운다
@@ -29,7 +29,7 @@
    * - 카드 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
    * - `[+]` 는 메뉴 없이 파일 고르기 · MCP 풍선은 맥락 풍선의 MCP 줄 · `/mcp` 로만 연다.
    * - 입력 칸 아랫줄은 왼쪽 = 보여 주는 것(`[+]` · 맥락 · 백그라운드), 오른쪽 = 고르는 것(권한 모드 · 모델) + 보내기 — 사이드 채팅과 같은 자리.
-   * - Esc 는 고정 키(키바인딩 표 밖) — 카드 대기 중에도 [중지]와 같은 정지일 뿐 카드 답이 아니다 · 전역 Escape 사슬의 층이 떠 있으면 비켜 선다.
+   * - Esc 는 고정 키 — 열린 층이 먼저 받고, 턴 · 카드 대기 중에는 쓰던 글을 남기고 정지한다. 쉬는 중에는 한 번에 글만 지우고 빈 칸에서 두 번 누르면 되감기를 연다.
    *   카드 답의 고정 키(`Ctrl+숫자` · `Ctrl+Enter`)는 가장 최근 대기 카드 하나(`keyCard`)가 면에 직접 걸어 받는다 — 같은 층에 비켜 선다.
    */
   import { onDestroy, tick, untrack } from "svelte";
@@ -88,7 +88,7 @@
   import { composerFillFor, registerComposerFill, setComposerText } from "$lib/chat-tile/composer-text";
   import { isImeKey } from "$lib/pane/ai-flip-keys";
   import { stopReady } from "$lib/pane/flip-convo";
-  import { chatTileEsc } from "$lib/chat-tile/chat-tile-esc";
+  import { chatTileEsc, chatTileEscInput } from "$lib/chat-tile/chat-tile-esc";
   import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
   import { cardHintController } from "$lib/chat-tile/chat-tile-card-keys";
   import { isRemote } from "$lib/ipc";
@@ -1432,7 +1432,7 @@
     );
   }
 
-  // ── Esc — 한 번 = (가장 안쪽 것 닫기 →) 정지, 쉬는 중 · 빈 칸의 두 번 = 되감기 고르기(`chat-tile-esc`) ──
+  // ── Esc(`chat-tile-esc`) ──
   // 안쪽 층(고르기 목록 · 카드 · 메뉴 · `/` 메뉴)이 제 Esc 를 먼저 받아 끊는다 — 몸까지 온 Esc 만 여기서 판정한다.
 
   let escArmAt: number | null = null;
@@ -1477,7 +1477,6 @@
       escArmAt = null;
       return;
     }
-    const empty = (inputEl?.value ?? "").trim() === "" && attachments.length === 0;
     const r = chatTileEsc(ev, {
       now: Date.now(),
       composeEndAt,
@@ -1486,7 +1485,7 @@
       open: surfaceOpen || !!finder?.isOpen(),
       stoppable: busy && !live?.gone,
       working,
-      empty,
+      ...chatTileEscInput(inputEl?.value ?? "", attachments.length),
       armAt: escArmAt,
       stopAt,
     });
@@ -1495,6 +1494,7 @@
     ev.preventDefault();
     ev.stopPropagation();
     if (r.action === "close") closeInnermost();
+    else if (r.action === "clear" && inputEl) setComposerText(inputEl, "");
     else if (r.action === "stop") stop();
     // Antigravity 는 되감기가 없다 — 두 번 누름은 아무 일도 하지 않는다(터미널 안내도 없다)
     else if (r.action === "rewind" && live && !live.gone && target.cli !== "agy") void openPicker();

@@ -195,14 +195,14 @@ await emit({ t: "userAccepted", clientId: kCid, text: "카드 뒤에 할 일", f
 await sleep(300);
 check("⑤ 답한 카드 = 끝난 한 줄 · 끼워 넣은 글은 답 뒤에 읽혀 보통 말풍선", [await ev(`document.querySelector('${L} [data-chat-tile-perm="p1"]')?.textContent.includes('허용함') ?? false`),
   await ev(`[...document.querySelectorAll('${L} [data-item="user"]')].filter((e) => !e.dataset.waiting && e.textContent.includes('카드 뒤에 할 일')).length`)], [true, 1]);
-await ev(`document.querySelector('${L} [data-flip-input]').focus()`);
-await send("Input.insertText", { text: "카드 뒤에 할 일" });
 
 // ⑥ [중지]
 c0 = await callCount();
 await clickAt(`document.querySelector('${STOP}')`);
 await sleep(300);
 check("⑥ [중지] = chat_tile_interrupt{chat, epoch}", (await callsOf("chat_tile_interrupt", c0)).map((a) => [a.chat === CH, a.epoch]), [[true, 1]]);
+await ev(`document.querySelector('${L} [data-flip-input]').focus()`);
+await send("Input.insertText", { text: "카드 뒤에 할 일" });
 await emit({ t: "text", item: "a1", text: "먼저 파일을 살펴보겠습니다. `src/main.ts:12` 를 봅니다." }, CH);
 await ev(`(window.__transcript = { items: [
   { role: 'user', text: 'src 폴더를 정리해 줘', truncated: false, images: 0, tool: null, at: Date.now() - 5000 },

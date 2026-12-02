@@ -12,6 +12,7 @@
   import { autoRefusals } from "$lib/app/pending-plans.svelte.js";
   import type { OpsController } from "$lib/console/ops-controller.svelte";
   import ExecList from "$lib/console/ExecList.svelte";
+  import EmptyState from "$lib/EmptyState.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   interface Props {
@@ -55,7 +56,7 @@
 </script>
 
 {#if ops.operations.length === 0 && ops.execList.length === 0}
-  <p class="empty">{t("board.plan.empty")}</p>
+  <EmptyState icon="list-checks" text={t("board.plan.empty")} />
 {:else}
   <div class="opsview">
     {#if ops.operations.length > 0}
@@ -177,14 +178,6 @@
 {/if}
 
 <style>
-  .empty {
-    margin: 0;
-    padding: var(--space-4) 0;
-    font-size: var(--t-sm);
-    line-height: 1.5;
-    color: var(--fg-2);
-  }
-
   /* 카드 뼈대는 `ExecList.svelte` 에 베껴 두었다(같은 면) — 한쪽을 고치면 다른 쪽도 본다 */
   .opsview {
     display: flex;

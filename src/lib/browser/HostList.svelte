@@ -2,6 +2,7 @@
   import HostIcon from "$lib/HostIcon.svelte";
   import AgentStatusGlyph from "$lib/AgentStatusGlyph.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import EmptyState from "$lib/EmptyState.svelte";
   import { hostLabel, hostMeta, type HostEntry } from "$lib/hosts";
   import { isCutGroup, isCutHost } from "$lib/hosts-clipboard.svelte";
   import { ROW_ICON_PX } from "$lib/host-icons";
@@ -43,7 +44,7 @@
     loading,
     noHosts,
     searching,
-    quickConnect = null,
+    onadd,
     warning,
     marqueeBox,
     /** 소문자 별칭 */
@@ -69,7 +70,8 @@
     loading: boolean;
     noHosts: boolean;
     searching: boolean;
-    quickConnect?: { label: string; run: () => void } | null;
+    /** 호스트 없음 빈 상태의 [새 호스트] — 찾기 줄의 `+` 와 같은 일 */
+    onadd: () => void;
     warning: string | undefined;
     marqueeBox: Box | null;
     savedAliases: ReadonlySet<string>;
@@ -317,19 +319,15 @@
   <p class="empty">{t("files.host.loading")}</p>
 {:else if noHosts && rows.length === 0}
   <!-- 호스트가 없어도 빈 폴더는 있을 수 있다 — 폴더가 보이는데 "호스트가 없습니다" 가 뜨면 안 된다 -->
-  <p class="empty">{warning ?? t("files.host.empty.nohosts")}</p>
+  <EmptyState icon="server" text={warning ?? t("files.host.empty.nohosts")}>
+    {#snippet action()}
+      <button type="button" class="btn btn-secondary btn-sm empty-new" data-host-empty-new onclick={onadd}>
+        <UiIcon name="plus" size={13} />{t("app.hosts.new")}
+      </button>
+    {/snippet}
+  </EmptyState>
 {:else if rows.length === 0 && searching}
-  <p class="empty">{t("files.host.empty.nomatch")}</p>
-{/if}
-
-<!-- 빠른 접속은 위 사슬 밖에 둔다 — 호스트가 하나도 없는 첫 실행이 이 줄이 가장 쓸모 있는 상태다 -->
-{#if quickConnect}
-  <p class="quick">
-    <button type="button" class="btn btn-secondary quick-btn" onclick={quickConnect.run}>
-      {t("files.host.quick.connect")}
-      <span class="quick-target">{quickConnect.label}</span>
-    </button>
-  </p>
+  <EmptyState icon="search-off" text={t("files.host.empty.nomatch")} />
 {/if}
 
 <!-- 좌표 원점은 부모의 `.body` 다 -->
@@ -502,18 +500,10 @@
     color: var(--fg-2);
   }
 
-  .quick {
-    margin: 0;
-    padding: 0 var(--space-3) var(--space-2);
-  }
-
-  .quick-btn {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .quick-target {
-    font-family: var(--font-mono);
+  .empty-new {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
   }
 
   /* 독 안에서만(`.dock.launcher`) MD3 목록 줄 */

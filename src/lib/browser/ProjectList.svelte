@@ -5,6 +5,7 @@
   import { tick, untrack } from "svelte";
   import { dockKind } from "$lib/app/dock.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
+  import EmptyState from "$lib/EmptyState.svelte";
   import ProjectIcon from "$lib/ProjectIcon.svelte";
   import ProjectMenu from "$lib/browser/ProjectMenu.svelte";
   import { ROW_ICON_PX } from "$lib/host-icons";
@@ -328,11 +329,17 @@
   </div>
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="body" oncontextmenu={openBgMenu}>
+  <div class="body" class:centered={rows.length === 0} oncontextmenu={openBgMenu}>
     {#if projects().length === 0}
-      <p class="empty" data-project-empty>{t("app.projects.empty")}</p>
+      <EmptyState icon="project" text={t("app.projects.empty")} data-project-empty>
+        {#snippet action()}
+          <button type="button" class="btn btn-secondary btn-sm empty-new" data-project-empty-new onclick={() => openProjectForm()}>
+            <UiIcon name="plus" size={13} />{t("app.projects.new")}
+          </button>
+        {/snippet}
+      </EmptyState>
     {:else if rows.length === 0}
-      <p class="empty">{t("app.projects.noMatch")}</p>
+      <EmptyState icon="search-off" text={t("app.projects.noMatch")} />
     {:else}
       <ul class="list" aria-label={t("app.projects.list.aria")} bind:this={listEl}>
         {@render branch(tree)}
@@ -572,6 +579,18 @@
     overflow-y: auto;
   }
 
+  /* 빈 상태가 남은 높이 가운데에 서게 — 목록이 있을 때는 기둥으로 바꾸지 않는다 */
+  .body.centered {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .empty-new {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
   .list {
     margin: 0;
     padding: var(--row-inset);
@@ -785,14 +804,6 @@
     height: 24px;
     padding: 0 var(--space-2);
     font-size: var(--t-xs);
-  }
-
-  .empty {
-    margin: 0;
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--t-xs);
-    line-height: 1.5;
-    color: var(--fg-2);
   }
 
   :global(.dock.launcher) .item {

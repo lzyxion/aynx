@@ -410,6 +410,11 @@ export const UI_ICONS: Readonly<Record<string, UiIcon>> = {
     viewBox: "0 0 24 24",
     body: "<path fill=\"currentColor\" d=\"M9.5 16q-2.725 0-4.612-1.888T3 9.5t1.888-4.612T9.5 3t4.613 1.888T16 9.5q0 1.1-.35 2.075T14.7 13.3l5.6 5.6q.275.275.275.7t-.275.7t-.7.275t-.7-.275l-5.6-5.6q-.75.6-1.725.95T9.5 16m0-2q1.875 0 3.188-1.312T14 9.5t-1.312-3.187T9.5 5T6.313 6.313T5 9.5t1.313 3.188T9.5 14\"/>",
   },
+  "search-off": {
+    source: "material-symbols:search-off-rounded",
+    viewBox: "0 0 24 24",
+    body: "<path fill=\"currentColor\" d=\"m7 17.7l1.4 1.425q.15.15.35.15t.35-.15t.15-.363t-.15-.362L7.7 17l1.425-1.425q.15-.15.15-.35t-.15-.35t-.35-.15t-.35.15L7 16.3l-1.425-1.425q-.15-.15-.35-.15t-.35.15t-.15.35t.15.35L6.3 17l-1.425 1.425q-.15.15-.15.35t.15.35t.35.15t.35-.15zm-3.537 2.838Q2 19.075 2 17t1.463-3.537T7 12t3.538 1.463T12 17t-1.463 3.538T7 22t-3.537-1.463M14.2 14.6q-.3-.325-.637-.662T12.9 13.3q.95-.6 1.525-1.6T15 9.5q0-1.875-1.312-3.187T10.5 5T7.313 6.313T6 9.5q0 .15.013.288t.037.287q-.45.05-.987.2t-.963.35q-.05-.275-.075-.55T4 9.5q0-2.725 1.888-4.612T10.5 3t4.613 1.888T17 9.5q0 1.075-.337 2.038t-.938 1.762l5.575 5.6q.275.275.288.688t-.288.712q-.275.275-.7.275t-.7-.275z\"/>",
+  },
   "dock": {
     source: "material-symbols:left-panel-open-outline-rounded",
     viewBox: "0 0 24 24",
@@ -654,6 +659,11 @@ export const UI_ICONS: Readonly<Record<string, UiIcon>> = {
     source: "material-symbols:filter-alt-outline-rounded",
     viewBox: "0 0 24 24",
     body: "<path fill=\"currentColor\" d=\"M11 20q-.425 0-.712-.288T10 19v-6L4.2 5.6q-.375-.5-.112-1.05T5 4h14q.65 0 .913.55T19.8 5.6L14 13v6q0 .425-.288.713T13 20zm1-7.7L16.95 6h-9.9zm0 0\"/>",
+  },
+  "filter-off": {
+    source: "material-symbols:filter-alt-off-outline-rounded",
+    viewBox: "0 0 24 24",
+    body: "<path fill=\"currentColor\" d=\"m14.8 11.975l-1.425-1.425L16.95 6H8.825l-2-2H19q.625 0 .9.55t-.1 1.05zm-.8 4.85V19q0 .425-.288.713T13 20h-2q-.425 0-.712-.288T10 19v-6.175l-7.9-7.9q-.275-.275-.275-.687t.275-.713q.3-.3.713-.3t.712.3L20.5 20.5q.3.3.288.7t-.313.7q-.3.275-.7.288t-.7-.288zm-.625-6.275\"/>",
   },
   "show-hidden": {
     source: "material-symbols:visibility-outline-rounded",

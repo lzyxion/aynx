@@ -140,7 +140,6 @@ await sleep(300);
 const kCid = (await callsOf("chat_tile_send", c0))[0]?.clientId;
 check("K 원격 — Enter 로 끼워 넣기 send 하나 · decide 0 · 칸 비움 · 빈 칸이면 보내기 단추 대신 [중지]", [(await callsOf("chat_tile_send", c0)).map((a) => a.text), (await callsOf("chat_tile_decide", c0)).length, await composerShape()],
   [["빌드 뒤에 테스트도"], 0, { shown: true, value: "", readonly: false, send: false, stop: true }]);
-await send("Input.insertText", { text: "빌드 뒤에 테스트도" });
 check("K 원격 — 모델 칩은 턴 중처럼 잠김", await ev(`document.querySelector('${L} [data-chat-model-chip]')?.getAttribute('aria-disabled') ?? null`), "true");
 check("K 원격 — 모드 칩은 턴 중처럼 열린다", await openModeMenu(), true);
 await key("Escape");
@@ -153,6 +152,7 @@ c0 = await callCount();
 await clickAt(`document.querySelector('${L} ${STOP}')`);
 await sleep(300);
 check("K 원격 — 카드 대기 중 [중지] = interrupt 하나 · decide 0", [(await callsOf("chat_tile_interrupt", c0)).map((a) => a.chat === CHAT), (await callsOf("chat_tile_decide", c0)).length], [[true], 0]);
+await send("Input.insertText", { text: "빌드 뒤에 테스트도" });
 await clickAt(`document.querySelector('${L} [data-chat-tile-perm="k-p"] [data-chat-tile-deny]')`);
 await emit({ t: "permissionResolved", requestId: "k-p", decision: "deny", by: "human" }, CHAT);
 await emit({ t: "userAccepted", clientId: kCid, text: "빌드 뒤에 테스트도", files: [] }, CHAT);

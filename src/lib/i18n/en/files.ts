@@ -226,7 +226,6 @@ export const files: Record<keyof typeof koFiles, string> = {
   "host.history.fail": "Last failed {when}",
   "host.history.failWith": "Last failed {when} · {reason}",
   "host.delegation.tip": "AI access — {grants}",
-  "host.quick.connect": "Quick connect —",
   "host.open.none": "No hosts to open",
   "host.openall.title": "Open all",
   "host.openall.confirm": "This opens {count} sessions at once. Continue?",

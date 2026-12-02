@@ -1,7 +1,6 @@
 /**
- * 채팅 타일의 Esc 판정 — 한 번 = (열린 것 닫기 →) 정지, 쉬는 중 · 빈 입력 칸의 두 번 = 되감기 고르기.
- * Esc 는 권한 카드의 답이 아니다 — 카드가 기다리는 동안의 Esc 도 [중지](■)와 같은 정지일 뿐이다.
- * 닫기 · 정지 · 삼킨 Esc 는 두 번 누름의 첫 번째로 세지 않는다(연타로 정지 → 곧바로 되감기가 열리지 않게).
+ * 열린 층이 먼저 Esc 를 받고, 턴 · 카드 대기 중에는 쓰던 글을 남기고 정지한다.
+ * 쉬는 중에는 한 번에 글만 지우고, 빈 칸에서만 두 번 눌러 되감기를 연다.
  */
 import { isImeKey, type FlipKeyEvent } from "$lib/pane/ai-flip-keys";
 import { stopReady } from "$lib/pane/flip-convo";
@@ -19,23 +18,29 @@ export interface EscState {
   appLayer: boolean;
   /** 이 타일의 메뉴 · 풍선 · 고르기 목록 · 닫을 수 있는 카드 */
   open: boolean;
-  /** [중지](■)가 서는 때 — 턴이 도는 중 · 카드 대기 */
+  /** 턴이 도는 중 · 카드 대기 */
   stoppable: boolean;
-  /** 그 밖의 일하는 중(보내는 중 · 압축 · 되감기 실행 …) — 되감기를 열지 않는다 */
+  /** 그 밖의 일하는 중(보내는 중 · 압축 · 되감기 실행 등)에는 Esc 를 삼킨다 */
   working: boolean;
+  hasText: boolean;
   /** 입력 칸에 글 · 첨부가 없다 */
   empty: boolean;
-  /** 셈에 든 첫 Esc 의 때 */
+  /** 빈 칸에서 되감기의 첫 Esc 를 누른 때 */
   armAt: number | null;
   /** 마지막으로 정지를 보낸 때 */
   stopAt: number | null;
 }
 
+export function chatTileEscInput(text: string, attachmentCount: number) {
+  const hasText = text.trim() !== "";
+  return { hasText, empty: !hasText && attachmentCount === 0 };
+}
+
 /**
- * `pass` = 손대지 않고 흘린다 · `close` = 가장 안쪽 것 하나 닫기 · `stop` = 정지 보내기 · `held` = 삼키기만(이미 보낸 정지 · 일하는 중 · 누르고 있는 키)
- * `arm` = 첫 번째로 세기 · `rewind` = 되감기 고르기 열기 · `ignore` = 아무 일 없음(글이 있다)
+ * `pass` = 흘리기 · `close` = 가장 안쪽 것 하나 닫기 · `clear` = 입력 글만 지우기 · `stop` = 정지 보내기 · `held` = 삼키기만
+ * `arm` = 되감기의 첫 Esc 로 세기 · `rewind` = 되감기 고르기 열기 · `ignore` = 첨부만 있어 그대로 두기
  */
-export type EscAction = "pass" | "close" | "stop" | "held" | "arm" | "rewind" | "ignore";
+export type EscAction = "pass" | "close" | "clear" | "stop" | "held" | "arm" | "rewind" | "ignore";
 
 export function chatTileEsc(ev: FlipKeyEvent & { repeat?: boolean }, s: EscState): { action: EscAction; armAt: number | null } {
   const none = (action: EscAction) => ({ action, armAt: null });
@@ -48,6 +53,7 @@ export function chatTileEsc(ev: FlipKeyEvent & { repeat?: boolean }, s: EscState
   if (s.open) return none("close");
   if (s.stoppable) return none(stopReady(s.stopAt, s.now) ? "stop" : "held");
   if (s.working) return none("held");
+  if (s.hasText) return none("clear");
   if (!s.empty) return none("ignore");
   if (s.armAt !== null && s.now - s.armAt <= ESC_DOUBLE_MS) return none("rewind");
   return { action: "arm", armAt: s.now };

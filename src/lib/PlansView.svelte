@@ -197,7 +197,13 @@
   </div>
 
   <!-- `tabindex="-1"` — 검토 대기 카드가 없을 때 채팅 독의 키보드 첫 자리 -->
-  <div class="body" data-view={opsView} data-plans-body tabindex="-1">
+  <div
+    class="body"
+    class:fill={isHistory || (ops.operations.length === 0 && ops.execList.length === 0)}
+    data-view={opsView}
+    data-plans-body
+    tabindex="-1"
+  >
     {#if opsView === "history"}
       <RunHistory live={(id) => targetLookup.get(id)?.label ?? null} {exitSide}
         bind:count={historyCount}
@@ -428,6 +434,18 @@
   .body > :global(*) {
     max-width: 1080px;
     margin-inline: auto;
+  }
+
+  /* 기록 · 빈 진행 — 자식이 남은 높이를 채워 빈 상태가 그 가운데에 선다. 기둥 안의 `margin-inline: auto` 는 폭을 줄이니 폭을 적는다 */
+  .body.fill {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .body.fill > :global(*) {
+    box-sizing: border-box;
+    width: 100%;
+    flex: 1 0 auto;
   }
 
   /* 폰 — 카드의 공유 조각은 바꾸지 않고 이 판의 스코프에서만 */

@@ -305,7 +305,6 @@
     onrenamehost: renameHost,
     onduplicatehost: (host) => void duplicateHost(host),
     onforgethostkey: (host) => void forgetHostKeyFor(host),
-    onquickconnect: quickConnect,
     onremovehosts: (names) => void removeHostsAction(names),
     onhostrefs: describeHostRefs,
     onopenconfig: openConfig,

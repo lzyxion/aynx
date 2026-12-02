@@ -89,6 +89,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     reap_window_sessions: null, vault_status: 'none', vault_list: [], mcp_status: { clis: [] },
     'plugin:notification|is_permission_granted': true,
   };
+  // 빈 상태 판 — 호스트가 하나도 없는 첫 실행
+  if (sessionStorage.getItem('h-hosts-empty') === '1') answers.list_hosts = { hosts: [], warnings: [] };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' }, windows: [{ label: 'main' }], webviews: [{ label: 'main', windowLabel: 'main' }] },
     invoke: (cmd, args) => {
@@ -376,6 +378,24 @@ const selBgL = await ev(`getComputedStyle(document.querySelector('.dock .sidebar
 check(selBgL === softL, `라이트 고른 줄 = --glass-pick(평면은 --accent-soft) (${selBgL} · ${softL})`);
 console.log("capture:", await shot("hosts-tree-light.png"));
 await ev(`(async () => { const m = await ${importApp("mode.svelte.ts")}; m.setAppMode('dark'); })()`); await sleep(300);
+
+// ── 빈 상태 (2026-12-02) — 검색 결과 없음은 단추 없음(빠른 접속은 팔레트에만) · 호스트 없음은 [새 호스트] = `+` 와 같은 폼 ──
+const hostsDock = async () => { if ((await dockHidden()) === true || (await ev(`document.querySelector('.dock').getAttribute('data-dock-kind')`)) !== 'hosts') await key("KeyH", 10, "H", 600); };
+await hostsDock();
+await setQuery("root@web-9"); await sleep(300);
+const nomatch = JSON.parse(await ev(`JSON.stringify((() => { const e = document.querySelector('.dock .sidebar .empty-state'); return { text: e?.querySelector('.text')?.textContent.trim() ?? null, buttons: e ? e.querySelectorAll('button').length : -1, quick: document.querySelectorAll('.dock .sidebar .quick, .dock .sidebar .quick-btn').length }; })())`));
+check(nomatch.text === "찾는 항목이 없습니다" && nomatch.buttons === 0 && nomatch.quick === 0, `검색 결과 없음(user@host 꼴) = 글만 · 단추 0 · 빠른 접속 줄 0 (${JSON.stringify(nomatch)})`);
+await setQuery("");
+await ev(`sessionStorage.setItem('h-hosts-empty', '1')`);
+await reload();
+await hostsDock();
+const none = JSON.parse(await ev(`JSON.stringify((() => { const e = document.querySelector('.dock .sidebar .empty-state'); return { text: e?.querySelector('.text')?.textContent.trim() ?? null, btn: e?.querySelector('[data-host-empty-new]')?.textContent.trim() ?? null }; })())`));
+check(none.text === "호스트가 없습니다" && none.btn === "새 호스트", `호스트 없음 = 글 + [새 호스트] (${JSON.stringify(none)})`);
+console.log("capture:", await shot("hosts-tree-empty.png"));
+await ev(`document.querySelector('.dock .sidebar [data-host-empty-new]').click()`); await sleep(400);
+check((await formMode()) === "add", `[새 호스트] → 호스트 추가 폼 (${await formMode()})`);
+await closeForm();
+await ev(`sessionStorage.removeItem('h-hosts-empty')`);
 
 check(errors.length === 0, `콘솔 예외 0 (${errors.join(" / ")})`);
 console.log(failed ? `${failed} FAILED` : "ALL PASS"); process.exit(failed ? 1 : 0);

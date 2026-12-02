@@ -1,6 +1,5 @@
 import { getContext, setContext } from "svelte";
 import type { HostEntry, HostsDrag } from "$lib/hosts";
-import type { QuickConnectTarget } from "$lib/quick-connect";
 
 /** 호스트 트리가 위로 올리는 뜻들 — 주인은 창마다 `+page` 하나라 컨텍스트로 내려간다 */
 export interface HostActions {
@@ -26,7 +25,6 @@ export interface HostActions {
   onnotice?: (message: string) => void;
   /** 어디에 여느냐가 뜻의 일부라 `tabId` · `paneId` 를 받는다 — `Sidebar` 가 프롭으로 받아 채운다 */
   onopenhosts?: (tabId: string, paneId: string, payload: HostsDrag) => void;
-  onquickconnect: (target: QuickConnectTarget) => void;
   /** 없으면 그 항목을 그리지 않는다 */
   onopendb?: (host: HostEntry, dbId: string) => void;
   onadddb?: (host: HostEntry) => void;

@@ -262,7 +262,7 @@ pk = await picker();
 check(pk.rows.length === 1 && pk.rows[0] === id(21), `제목 거르기 — "tests" (${pk.rows.length})`);
 await send("Input.insertText", { text: " zzz" }); await sleep(300);
 pk = await picker();
-check(pk.rows.length === 0 && pk.empty === "거른 글자와 맞는 대화가 없습니다", `맞는 줄이 없으면 한 줄 (${pk.empty})`);
+check(pk.rows.length === 0 && pk.empty === "맞는 대화가 없습니다", `맞는 줄이 없으면 한 줄 (${pk.empty})`);
 await ev(`(() => { const i = ${PICK}.querySelector('[data-fc-filter]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(250);
 check((await picker()).rows.length === 3, "비우면 다시 3줄");
 

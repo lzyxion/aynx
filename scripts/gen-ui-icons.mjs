@@ -304,6 +304,8 @@ const WANTED = [
    * 그 자리가 "찾는 칸" 으로 읽혀야 하기 때문이다.
    */
   ["search", "material-symbols:search-outline-rounded"],
+  /** 빈 상태(`EmptyState`) — 찾은 것이 없을 때 */
+  ["search-off", "material-symbols:search-off-rounded"],
   /**
    * 상태바의 **독 칸** — 호스트 · 프로젝트 · 레이아웃 세 칸을 하나로 합친 입구
    * (docs/log/2026-09-25-unified-dock.md). 왼쪽에 붙어 여닫히는 판 그대로의 그림이다 — 셋 중
@@ -422,6 +424,8 @@ const WANTED = [
   ["view-compact", "material-symbols:view-week-outline-rounded"],
   /** 필터 줄 (`Ctrl+I`) */
   ["filter", "material-symbols:filter-alt-outline-rounded"],
+  /** 빈 상태(`EmptyState`) — 필터에 맞는 것이 없을 때 */
+  ["filter-off", "material-symbols:filter-alt-off-outline-rounded"],
   /** 숨김 파일 보이기 */
   ["show-hidden", "material-symbols:visibility-outline-rounded"],
   /** 새 폴더 */

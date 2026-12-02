@@ -26,7 +26,7 @@ describe("gridMenuRows", () => {
     expect(isGroup(refs) && [refs.separator, refs.disabled]).toEqual([true, true]);
   });
 
-  it("이진 칸은 필터를 흐리고, 쿼리 탭은 '거르기에 더하기'", () => {
+  it("이진 칸은 필터를 흐리고, 쿼리 탭은 '필터에 더하기'", () => {
     const rows = gridMenuRows({ ...base, dataTab: false, bytes: true }, tr);
     const f = rows.find((r) => isGroup(r) && r.flyout === "filter")!;
     expect(isGroup(f) && f.disabled).toBe(true);

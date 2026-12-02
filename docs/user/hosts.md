@@ -317,7 +317,7 @@ The sort button next to the find row switches between two orders. The button's t
 <a id="dock-quick"></a>
 ### Quick connect
 
-Connects on the spot to a target that is not in `~/.ssh/config`. If you type something like `user@host`, `user@host:2222` or `ssh -p 2222 user@host` in the find row and no host matches, a [Quick connect —] button appears (the command palette accepts the same syntax).
+Connects on the spot to a target that is not in `~/.ssh/config`. Type something like `user@host`, `user@host:2222` or `ssh -p 2222 user@host` in the command palette and pick the [Quick connect: …] row. The host list's find row only finds saved hosts.
 
 - Clicking [Save as host] in the notification after connecting keeps it as a `Host` block.
 - Text outside the syntax (shell metacharacters, other flags such as `-i` and `-J`) is not accepted. If you need settings such as a jump host, save it as a host and change them in the form.

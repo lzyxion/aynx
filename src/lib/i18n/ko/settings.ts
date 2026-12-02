@@ -526,7 +526,7 @@ export const settings = {
   "credentials.cleanup.count": "정리 필요 {n}",
   "credentials.filter.all": "전체",
   "credentials.filter.cleanup": "정리 필요",
-  "credentials.filter.aria": "목록 거르기",
+  "credentials.filter.aria": "목록 필터",
   "credentials.search.none": "찾는 항목이 없습니다",
   "credentials.delegation.search.ph": "별칭으로 찾기",
   "credentials.dbai.search.ph": "연결 이름으로 찾기",

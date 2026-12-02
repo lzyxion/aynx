@@ -144,14 +144,18 @@ await sleep(600);
 
 // 과금 클라우드 리뷰(`/code-review ultra` · 별칭 `/review ultra`)는 `/ultrareview` 처럼 막는다 — 다른 인자는 글로 간다
 const ULTRA_NOTE = { kind: "terminal", text: "/code-review ultra은(는) 터미널 모양에서만 됩니다 — 터미널 모양으로 열어 주세요" };
-for (const [typed, esc] of [["/code-review ultra", false], ["/code-review ULTRA 12", true], ["/review ultra", false]]) {
+for (const [command, argsAfterEsc] of [["/code-review ultra", ""], ["/code-review", " ULTRA 12"], ["/review ultra", ""]]) {
   await setField("");
-  await typeIn(typed);
+  await typeIn(command);
   await sleep(150);
-  if (esc) await press("Escape");
+  if (argsAfterEsc) {
+    await press("Escape");
+    await typeIn(argsAfterEsc);
+  }
+  const typed = command + argsAfterEsc;
   g0 = await callCount();
   await press("Enter");
-  check(`${typed}${esc ? " (Esc 뒤)" : ""} + Enter → 보내기 없음 · 터미널 안내 · 글 남음`,
+  check(`${typed}${argsAfterEsc ? " (메뉴 닫은 뒤 인자 입력)" : ""} + Enter → 보내기 없음 · 터미널 안내 · 글 남음`,
     [(await callsOf("chat_tile_send", g0)).length, await slashNoteOf(), (await fieldState()).value], [0, ULTRA_NOTE, typed]);
 }
 await shot("g-code-review-ultra-note.png");

@@ -1,6 +1,6 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · Esc**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
-// E(Esc): 한 번 = (열린 메뉴 · 풍선 · 목록 닫기 →) 정지 한 번(연타 · 카드 대기도 — 결정 op 없음) · 쉬는 중 빈 칸의 두 번 = 되감기 고르기 → ↑↓ Enter → 카드 →
-// 미리 보기 뒤 [실행] 포커스 · Enter = 실행 · Esc 닫기 · 글 · 느린 두 번 · IME 조합은 무시 · 전역 팔레트 먼저 · Codex · 원격 창 · [중지] 말풍선 (Esc).
+// E(Esc): 열린 것 닫기 → 턴 정지(글 유지 · 카드 결정 op 없음) · 쉬는 중 한 번 = 글 지우기 · 빈 칸 두 번 = 되감기 고르기 → ↑↓ Enter → 카드 →
+// 미리 보기 뒤 [실행] 포커스 · Enter = 실행 · Esc 닫기 · 느린 두 번 · IME 조합은 무시 · 전역 팔레트 먼저 · Codex · 원격 창 · [중지] 말풍선 (Esc).
 // E13: Ctrl+F 타일 안 찾기(띠가 열린 Esc 는 띠만 닫음) · 코드 블록 [복사] [터미널에 넣기] · 본문 우클릭 타일 메뉴 · AI 에게 묻기 → 입력 칸 채우기(보내기 op 없음).
 //
 //   node scripts/dev/run-harness.mjs chat-tile-esc-harness.mjs <outdir> --size 1280x860
@@ -11,7 +11,7 @@ import {
   setSubGen, done, rightClickAt, chatSpec
 } from "./chat-tile-kit.mjs";
 
-// ═══ E. Esc — 한 번 = (열린 것 닫기 →) 정지 · 쉬는 중 · 빈 칸의 두 번 = 되감기 고르기(chat-tile-esc) ═══════════════════
+// ═══ E. 채팅 타일 Esc ═══════════════════
 setLabel("main");
 setSubGen(1);
 await bootPage({ remote: false, width: 1280, height: 860 });
@@ -115,16 +115,18 @@ await sleep(500);
 check("E3 카드에서 Esc → 닫힘 · 실행 op 없음 · 곧바로 Esc 는 목록을 열지 않는다 · 포커스 입력 칸",
   [await rwCard(), (await rwCalls(e0)).length, await pickerUp(), (await fieldState()).focus], [null, 0, false, true]);
 
-// E4 입력 칸에 글이 있으면 Esc Esc 무시(글 그대로) · 첨부 없음
+// E4 글을 지운 직후의 Esc 는 빈 칸에서 누른 첫 Esc
 await sleep(700);
 await setField("쓰던 글");
 e0 = await callCount();
-await escTwice();
-check("E4 글이 있으면 Esc Esc → 고르기 없음 · 글 그대로 · op 없음", [await pickerUp(), (await fieldState()).value, (await rwCalls(e0)).length], [false, "쓰던 글", 0]);
-await setField("");
+await escNow();
+check("E4 글이 있는 칸에서 Esc 한 번 → 글 비움 · 포커스 입력 칸 · 고르기와 되감기 호출 없음",
+  [await fieldState(), await pickerUp(), (await rwCalls(e0)).length], [{ value: "", caret: 0, focus: true }, false, 0]);
+await escNow();
+await sleep(700);
+check("E4 곧바로 Esc 한 번 더 → 되감기 고르기 없음", await pickerUp(), false);
 
 // E5 느린 두 번(간격 밖)은 무시
-await sleep(700);
 await escNow();
 await sleep(800);
 await escNow();
@@ -132,7 +134,7 @@ await sleep(400);
 check("E5 느린 두 번(800ms) → 고르기 없음", await pickerUp(), false);
 await sleep(700);
 
-// E6 IME 조합 — 조합 중 Esc(isComposing · 229) · 조합 끝 직후 Esc 는 세지 않는다 · 같은 합성 길의 보통 Esc 두 번은 연다(대조)
+// E6 조합 중 · 조합 끝 직후의 Esc 는 세지 않는다. 같은 합성 경로의 보통 Esc 두 번은 되감기를 연다.
 await synthEsc([{ composing: true }, { composing: true }]);
 await sleep(300);
 check("E6 조합 중 Esc 둘(isComposing) → 고르기 없음", await pickerUp(), false);
@@ -159,7 +161,7 @@ await sleep(500);
 check("E7 모델 메뉴 Esc → 닫힘 · 곧바로 Esc 는 고르기를 열지 않는다", [await ev(`!document.querySelector('[data-flip-model-menu]')`), await pickerUp()], [true, false]);
 await sleep(700);
 
-// E8 답하는 중 — 모드 메뉴 · `/` 메뉴 · 백그라운드 목록이 열려 있으면 Esc 는 닫기만 · 닫힌 뒤 Esc = 정지 한 번(연타해도 한 번) · 되감기 없음
+// E8 답하는 중 — 모드 메뉴 · 백그라운드 목록 · `/` 메뉴를 먼저 닫는다. 그다음 Esc 는 정지 한 번(연타해도 한 번)
 await emit({ t: "turnStarted", turn: "e8" }, EC);
 await emit({ t: "textDelta", item: "e8t", text: "답하는 중…" }, EC);
 await emit({ t: "backgroundTasks", tasks: [{ id: "eb1", kind: "shell", description: "npm run dev", startedAt: Date.now() }] }, EC);
@@ -169,11 +171,6 @@ e0 = await callCount();
 check("E8 모드 메뉴 열림", await openModeMenu(), true);
 await press("Escape");
 check("E8 모드 메뉴 Esc → 닫힘 · 정지 없음", [await ev(`!document.querySelector('[data-chat-tile-mode-menu]')`), (await interrupts(e0)).length], [true, 0]);
-await typeIn("/");
-check("E8 `/` 메뉴 열림", await waitFor(`!!document.querySelector('[data-chat-tile-slash-menu]')`, 2000), true);
-await press("Escape");
-check("E8 `/` 메뉴 Esc → 닫힘 · 정지 없음 · 글 그대로", [await ev(`!document.querySelector('[data-chat-tile-slash-menu]')`), (await interrupts(e0)).length, (await fieldState()).value], [true, 0, "/"]);
-await setField("");
 await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
 check("E8 백그라운드 목록 열림", await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 2000), true);
 await press("Escape");
@@ -184,9 +181,12 @@ await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 2000);
 await ev(`${FIELD}.focus()`);
 await press("Escape");
 check("E8 입력 칸 포커스 · 풍선 열림 Esc → 풍선만 닫힘 · 정지 없음", [await ev(`!document.querySelector('[data-chat-tile-bg-popover]')`), (await interrupts(e0)).length], [true, 0]);
-await sleep(600);
-await ev(`${FIELD}.focus()`);
+await typeIn("/");
+check("E8 `/` 메뉴 열림", await waitFor(`!!document.querySelector('[data-chat-tile-slash-menu]')`, 2000), true);
+await press("Escape");
+check("E8 `/` 메뉴 Esc → 닫힘 · 정지 없음 · 글 그대로", [await ev(`!document.querySelector('[data-chat-tile-slash-menu]')`), (await interrupts(e0)).length, (await fieldState()).value], [true, 0, "/"]);
 await escNow();
+check("E8 메뉴 닫은 다음 Esc → 정지 한 번 · 글 그대로", [(await interrupts(e0)).length, (await fieldState()).value], [1, "/"]);
 await escNow();
 await escNow();
 await sleep(500);
@@ -195,6 +195,7 @@ await sleep(1100);
 await escNow();
 await sleep(300);
 check("E8 간격(1 s) 뒤 Esc → 한 번 더 · ■ 와 같은 기준", (await interrupts(e0)).length, 2);
+await setField("");
 await emit({ t: "turnEnded", turn: "e8", outcome: "interrupted", message: null }, EC);
 await emit({ t: "backgroundTasks", tasks: [] }, EC);
 await sleep(300);
@@ -206,19 +207,21 @@ check("E8 정지 뒤 쉬는 중 — 곧바로 Esc Esc 는 정지 간격 안이�
 await press("Escape");
 await sleep(700);
 
-// E9 카드 대기 중 — Esc = 정지(■ 와 같음) · 결정 op 는 나가지 않는다 · 카드 단추에 포커스가 있어도 같다
+// E9 카드 대기 중 — 쓰던 글과 카드는 그대로, 입력 칸 · 카드 단추에서 Esc 는 정지만 보낸다.
 await emit({ t: "turnStarted", turn: "e9" }, EC);
 await emit({ t: "permission", requestId: "e9-p", kind: "command", title: "npm test", detail: "npm test", toolName: "Bash", input: { command: "npm test" } }, EC);
 await cardUp("e9-p");
 e0 = await callCount();
-await ev(`${FIELD}.focus()`);
+await setField("카드를 기다리는 동안 쓴 글");
 await press("Escape");
-check("E9 카드 대기 · 입력 칸 Esc → interrupt 하나 · decide 0 · 카드 그대로", [(await interrupts(e0)).length, (await callsOf("chat_tile_decide", e0)).length, await ev(`!!document.querySelector('${L} [data-chat-tile-perm="e9-p"] [data-chat-tile-allow]')`)], [1, 0, true]);
+check("E9 카드 대기 · 첫 Esc → interrupt 하나 · decide 0 · 글과 카드 그대로", [(await interrupts(e0)).length, (await callsOf("chat_tile_decide", e0)).length,
+  (await fieldState()).value, await ev(`!!document.querySelector('${L} [data-chat-tile-perm="e9-p"] [data-chat-tile-allow]')`)], [1, 0, "카드를 기다리는 동안 쓴 글", true]);
 await sleep(1100);
 await ev(`document.querySelector('${L} [data-chat-tile-perm="e9-p"] [data-chat-tile-allow]').focus()`);
 await press("Escape");
 check("E9 카드의 [허용]에 포커스 · Esc → interrupt 하나 더 · decide 0", [(await interrupts(e0)).length, (await callsOf("chat_tile_decide", e0)).length], [2, 0]);
 // 말풍선 캡처 — 앱 툴팁 층(진짜 포인터 호버)
+await setField("");
 const stopAt = await evj(`(() => { const b = document.querySelector('${L} ${STOP}'); const R = b.getBoundingClientRect(); return JSON.stringify({ x: Math.round(R.left + R.width / 2), y: Math.round(R.top + R.height / 2) }); })()`);
 await mouse("mouseMoved", stopAt.x - 30, stopAt.y, { buttons: 0 });
 await mouse("mouseMoved", stopAt.x, stopAt.y, { buttons: 0 });
