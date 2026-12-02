@@ -1456,8 +1456,8 @@ PAGE_PORT=1430 node scripts/dev/profile-switcher-harness.mjs <outdir> 9231
 
 ## 터미널 AI 타일 머리줄의 대화 제목
 
-- `ai-flip-harness.mjs` — 로컬 터미널의 기록 한 항목 조회, 제목과 탭 이름, 신호에 따른 갱신, F5 뒤 재부착, CLI 종료.
-- `flip-composer-remote-harness.mjs` — SSH 타일의 세션 번호와 대화 연결, 제목 조회 시점과 횟수, 넓고 좁은 머리줄에서의 제목과 호스트 표시.
+- `ai-tile-title-harness.mjs` — 로컬 터미널의 기록 한 항목 조회, 제목과 탭 이름, 신호에 따른 갱신, F5 뒤 재부착, CLI 종료.
+- `ai-tile-title-remote-harness.mjs` — SSH 타일의 세션 번호와 대화 연결, 제목 조회 시점과 횟수, 넓고 좁은 머리줄에서의 제목과 호스트 표시.
 
 ## block-view-harness.mjs — 명령 블록 리치 보기 카드 (블록 단추 · 커지기 · 형식 · 닫기)
 

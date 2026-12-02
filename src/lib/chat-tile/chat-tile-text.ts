@@ -3,7 +3,7 @@
 import { t } from "$lib/i18n/i18n.svelte.js";
 import type { Key } from "$lib/i18n/keys";
 import { REASONS, hasReason, stripReason, type ErrorReason } from "$lib/error-reason";
-import { lineDiff, patchFiles, patchRows, type DiffRow } from "$lib/tile-permission";
+import { lineDiff, patchFiles, patchRows, type DiffRow } from "$lib/perm-card";
 import type { PermKind, RewindScope, SessionAllowView } from "$lib/side-chat-api";
 import type { ChatTileCli } from "$lib/session/spec";
 import { parseCompactNotice, parseTaskTurnDetail, TASK_TURN_NOTICE } from "$lib/side-chat-live";

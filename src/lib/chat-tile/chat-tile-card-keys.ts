@@ -80,7 +80,7 @@ export type CardKeyResult = { action: "pass" } | { action: "held" } | { action: 
 export function chatTileCardKey(ev: CardKeyEvent, v: CardKeyView, s: CardKeyState): CardKeyResult {
   const k = cardKeyOf(ev);
   if (!k) return { action: "pass" };
-  // 조합 중의 키는 IME 가 먼저 받는다(조합을 끝내는 데 쓰인다) — 결정은 조합이 끝난 뒤 다시 누른 키로만(`ai-flip-keys` 의 `isImeKey` 와 같은 판정)
+  // 조합 중의 키는 IME 가 먼저 받는다(조합을 끝내는 데 쓰인다) — 결정은 조합이 끝난 뒤 다시 누른 키로만(`composer-keys` 의 `isImeKey` 와 같은 판정)
   if (ev.isComposing || ev.key === "Process" || ev.keyCode === 229) return { action: "pass" };
   if (s.blocked) return { action: "pass" };
   const run = cardKeyAction(k, v);

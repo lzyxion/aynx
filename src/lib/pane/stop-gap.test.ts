@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STOP_GAP_MS, stopReady } from "./flip-convo";
+import { STOP_GAP_MS, stopReady } from "./stop-gap";
 
 describe("stopReady — 연타 방지", () => {
   it("처음은 보낸다", () => {

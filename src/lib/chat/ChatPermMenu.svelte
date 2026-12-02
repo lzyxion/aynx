@@ -20,7 +20,7 @@
     const node = el;
     if (!node) return;
     const r = trigger.getBoundingClientRect();
-    // 오른쪽 끝을 칩을 담은 입력 칸 상자(`FlipComposer` 의 `.wrap`)에 맞춘다 — 칩 끝에 맞추면 독 왼쪽 밖으로 나간다
+    // 오른쪽 끝을 칩을 담은 입력 칸 상자(`ChatComposer` 의 `.wrap`)에 맞춘다 — 칩 끝에 맞추면 독 왼쪽 밖으로 나간다
     const box = trigger.closest("[data-flip-composer] .wrap")?.getBoundingClientRect() ?? null;
     if (box) width = Math.min(MAX_W, box.width, window.innerWidth - 2 * EDGE);
     const w = box && width !== null ? width : node.offsetWidth;

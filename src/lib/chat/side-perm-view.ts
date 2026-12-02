@@ -9,7 +9,7 @@
  *   채팅 폴더 밖 읽기 · 검색(`tool`)은 한 줄 경로일 때 `read` 대상.
  */
 import { chatPermView, unifiedRows, type ChatPermSource, type ChatPermView } from "$lib/chat-tile/chat-tile-text";
-import type { DiffRow } from "$lib/tile-permission";
+import type { DiffRow } from "$lib/perm-card";
 
 const ABS_DIR = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/;
 

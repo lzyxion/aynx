@@ -7,7 +7,7 @@
   import { untrack, type Snippet } from "svelte";
   import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
-  import FlipComposer, { type ComposerGate } from "$lib/pane/FlipComposer.svelte";
+  import ChatComposer, { type ComposerGate } from "$lib/pane/ChatComposer.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import { agentConversationTranscript, type TranscriptItem, type TranscriptPage } from "$lib/context";
   import { entryItem, historyHold, pendingPermissions, type LiveEntry } from "$lib/side-chat-live";
@@ -698,7 +698,7 @@
   {:else if sendClosed}
     <div class="readonly-foot" data-producer-closed-foot={sendClosed}>{t(sendClosed === "albumEnded" ? "orch.producer.gate.albumEnded" : "orch.producer.gate.closed")}</div>
   {:else}
-    <FlipComposer
+    <ChatComposer
       prefill={producerFillOf(target.chat)}
       onprefilled={(n) => takeProducerFill(target.chat, n)}
       onsend={send}
@@ -873,7 +873,7 @@
     background: var(--control-ghost-hover);
   }
 
-  /* 좌우 여백 = 아래 입력 칸(`FlipComposer` 의 좁은 여백 12px)과 같게 — 칩 · 항목 글 · 알약 칸의 왼쪽 가장자리가 한 줄에 선다 */
+  /* 좌우 여백 = 아래 입력 칸(`ChatComposer` 의 좁은 여백 12px)과 같게 — 칩 · 항목 글 · 알약 칸의 왼쪽 가장자리가 한 줄에 선다 */
   .foot {
     display: flex;
     flex-direction: column;

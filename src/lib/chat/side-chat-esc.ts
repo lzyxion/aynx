@@ -2,8 +2,8 @@
  * 채팅 독의 Esc 판정 — (열린 것 닫기 →) 턴이 돌면 정지, 아니면 독 닫기(고정이면 흘린다). 채팅 타일(`chat-tile-esc`)과 같은 차례지만
  * 두 번 누름(되감기)은 없다. 칸 · 찾기 띠 · 메뉴처럼 제 Esc 를 받아 끊는 것은 여기까지 오지 않는다 — 여기의 `inner` 는 포커스가 밖에 있는 동안 떠 있는 것.
  */
-import { isImeKey, type FlipKeyEvent } from "$lib/pane/ai-flip-keys";
-import { stopReady } from "$lib/pane/flip-convo";
+import { isImeKey, type ComposerKeyEvent } from "$lib/pane/composer-keys";
+import { stopReady } from "$lib/pane/stop-gap";
 import { ESC_IME_GRACE_MS } from "$lib/chat-tile/chat-tile-esc";
 
 export interface DockEscState {
@@ -25,7 +25,7 @@ export interface DockEscState {
 /** `pass` = 흘린다 · `list` · `inner` = 그것만 닫기 · `stop` = 정지 · `held` = 삼키기만(이미 보낸 정지 · 누르고 있는 키) · `close` = 독 닫기 */
 export type DockEscAction = "pass" | "list" | "inner" | "stop" | "held" | "close";
 
-export function chatDockEsc(ev: FlipKeyEvent & { repeat?: boolean }, s: DockEscState): DockEscAction {
+export function chatDockEsc(ev: ComposerKeyEvent & { repeat?: boolean }, s: DockEscState): DockEscAction {
   if (ev.key !== "Escape") return "pass";
   if (isImeKey(ev) || (s.composeEndAt !== null && s.now - s.composeEndAt < ESC_IME_GRACE_MS)) return "pass";
   if (s.listOpen) return "list";

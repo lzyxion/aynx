@@ -11,7 +11,7 @@
    */
   import { onDestroy, untrack, type Snippet } from "svelte";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
-  import FlipComposer, { type ComposerGate } from "$lib/pane/FlipComposer.svelte";
+  import ChatComposer, { type ComposerGate } from "$lib/pane/ChatComposer.svelte";
   import DomFindBar from "$lib/DomFindBar.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
@@ -68,7 +68,7 @@
   import { openPathFromChat } from "$lib/app/panes.svelte.js";
   import { resolvePathLink, type PathLinkPlace, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
-  import FlipModelMenu from "$lib/pane/FlipModelMenu.svelte";
+  import ChatModelMenu from "$lib/pane/ChatModelMenu.svelte";
   import ChatModelKeyword from "$lib/chat/ChatModelKeyword.svelte";
   import ChatTileContextMeter from "$lib/chat-tile/ChatTileContextMeter.svelte";
   import ChatTileContextPopover from "$lib/chat-tile/ChatTileContextPopover.svelte";
@@ -364,7 +364,7 @@
   });
 
   function send(text: string): boolean {
-    // 칩은 모두 준비된 뒤에만 보낸다(`FlipComposer` 의 `canSend`)
+    // 칩은 모두 준비된 뒤에만 보낸다(`ChatComposer` 의 `canSend`)
     const images = attachments.flatMap((a) => (a.path === null ? [] : [{ path: a.path, name: a.name }]));
     const cid = sendSideChat(chatId, text, linkNames, images);
     if (cid === null) return false;
@@ -775,7 +775,7 @@
     bind:bodyEl
   />
   {#if linkNote}{@render linkNote()}{/if}
-  <FlipComposer
+  <ChatComposer
     prefill={sideChatFillOf(chatId)}
     onprefilled={(n) => takeSideChatFill(chatId, n)}
     onsend={send}
@@ -811,7 +811,7 @@
     {/key}
   {/if}
   {#if ctl.modelOpen && ctl.modelBtn}
-    <FlipModelMenu
+    <ChatModelMenu
       cli={chat.cli}
       models={ctl.models}
       levels={ctl.efforts}

@@ -8,7 +8,7 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
   import { holdCardInView } from "$lib/chat-tile/ChatTilePermCard.svelte";
-  import { isImeKey } from "$lib/pane/ai-flip-keys";
+  import { isImeKey } from "$lib/pane/composer-keys";
   import type { ReviewTargetWire } from "$lib/chat-tile/chat-tile-api";
   import { REVIEW_KINDS, reviewKindKey, reviewTargetError, reviewTargetOf, type ReviewDraft, type ReviewKind } from "$lib/chat-tile/chat-tile-review";
   import { t } from "$lib/i18n/i18n.svelte.js";

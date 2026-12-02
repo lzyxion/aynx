@@ -170,7 +170,7 @@
   const hostByName = $derived(new Map(hosts.map((h) => [h.name, h])));
 
   const zoomCombo = $derived(displayCombo(effectiveCombo("zoom-tile", keybindings)));
-  const flipCombo = $derived(displayCombo(effectiveCombo("flip-convo", keybindings)));
+  const switchCombo = $derived(displayCombo(effectiveCombo("flip-convo", keybindings)));
 
   const hostOf = (pane: PaneSpec) => hostOfPane(pane, hostByName);
 
@@ -604,8 +604,8 @@
           zoomed={item.zoomed}
           {zoomCombo}
           switchState={tileSwitchOf(item.pane)}
-          {flipCombo}
-          onflip={() => void switchTile(item.pane)}
+          {switchCombo}
+          onswitchtile={() => void switchTile(item.pane)}
           menuOpen={tmc.tileMenu?.paneId === item.pane.id}
           tmuxMenuOpen={tm.tmuxMenu?.paneId === item.pane.id}
           forwardMenuOpen={fm.forwardMenu?.paneId === item.pane.id}

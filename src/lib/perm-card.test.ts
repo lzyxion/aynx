@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineDiff, patchFiles, patchRows } from "./tile-permission";
+import { lineDiff, patchFiles, patchRows } from "./perm-card";
 
 describe("patch", () => {
   it("patch — 파일 목록 · 줄 갈래", () => {

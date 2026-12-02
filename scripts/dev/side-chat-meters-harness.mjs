@@ -1,5 +1,5 @@
 // 헤드리스 검증 — **사이드 채팅의 계기**(2026-12-01 — 채팅 타일과 같은 부품: 맥락 칩 `ChatTileContextMeter` · 풍선 `ChatTileContextPopover` ·
-// MCP 상태 풍선 `ChatTileMcpPopover` · 속도 줄(`FlipModelMenu` 의 `tiers`) · 칩 표 `ChatTileTierMark` · 실제 모델 이름 `chatTileModelChip` — `chat/side-meters`).
+// MCP 상태 풍선 `ChatTileMcpPopover` · 속도 줄(`ChatModelMenu` 의 `tiers`) · 칩 표 `ChatTileTierMark` · 실제 모델 이름 `chatTileModelChip` — `chat/side-meters`).
 // 스텁은 `side-chat-perm-mode-harness.mjs` 와 같은 꼴 + 판 48 스냅숏 칸(`context` · `lastCompaction` · `mcpStatus` · `tier` · `tiers` · `cliModel` ·
 // `cliDefault`) · 새 명령 넷(`side_chat_compact` · `side_chat_set_tier` · `side_chat_mcp_status` · `side_chat_cli_settings`).
 // 보는 것:

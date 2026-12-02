@@ -22,7 +22,7 @@ import {
 } from "$lib/side-chat-live";
 import type { SideChatEv, SideChatSnapshot } from "$lib/side-chat-api";
 import { liveCut } from "$lib/transcript";
-import { sentMatches } from "$lib/pane/ai-flip-keys";
+import { sentMatches } from "$lib/pane/composer-keys";
 import type { TranscriptItem } from "$lib/context";
 
 /**

@@ -9,7 +9,7 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
   import { holdCardInView } from "$lib/chat-tile/ChatTilePermCard.svelte";
-  import { isImeKey } from "$lib/pane/ai-flip-keys";
+  import { isImeKey } from "$lib/pane/composer-keys";
   import { formatTokens } from "$lib/chat-tile/chat-tile-context";
   import { GOAL_BUDGET_DEFAULT, GOAL_BUDGETS, GOAL_OBJECTIVE_MAX, goalObjectiveError, type GoalBudget } from "$lib/chat-tile/chat-tile-goal";
   import { t } from "$lib/i18n/i18n.svelte.js";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { composerEnter, sentMatches, type FlipKeyEvent } from "$lib/pane/ai-flip-keys";
+import { composerEnter, sentMatches, type ComposerKeyEvent } from "$lib/pane/composer-keys";
 
-const ev = (key: string, code: string, mods: Partial<FlipKeyEvent> = {}): FlipKeyEvent => ({
+const ev = (key: string, code: string, mods: Partial<ComposerKeyEvent> = {}): ComposerKeyEvent => ({
   key,
   code,
   ctrlKey: false,

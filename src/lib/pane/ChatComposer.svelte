@@ -6,7 +6,7 @@
 
 <script lang="ts">
   /**
-   * 채팅 입력 칸 — IME 조합 중의 Enter 는 보내지 않는다(`pane/ai-flip-keys.ts` 의 `composerEnter`). 글은 이 컴포넌트의 상태에만 있다(저장 · 로그 없음).
+   * 채팅 입력 칸 — IME 조합 중의 Enter 는 보내지 않는다(`pane/composer-keys.ts` 의 `composerEnter`). 글은 이 컴포넌트의 상태에만 있다(저장 · 로그 없음).
    * `leading` 을 주면 두 줄 상자, 없으면 한 줄 알약(프로듀서 채팅)이다.
    * 채팅 타일의 칸은 `ondropdata` 를 주지 않는다 — 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
    * 여기서 받으면 캔버스까지 올라가지 않아 캔버스의 미리보기가 남는다. 주는 곳은 캔버스 밖(사이드 채팅)뿐이다.
@@ -14,7 +14,7 @@
   import { untrack, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import { composerEnter } from "$lib/pane/ai-flip-keys";
+  import { composerEnter } from "$lib/pane/composer-keys";
   import { attachmentsReady, clipboardFiles, type ComposerAttachment } from "$lib/pane/composer-attachments";
   import { FS_DRAG_TYPE } from "$lib/fs-drag";
 

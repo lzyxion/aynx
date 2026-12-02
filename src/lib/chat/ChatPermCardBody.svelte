@@ -8,7 +8,7 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { ChatPermView } from "$lib/chat-tile/chat-tile-text";
-  import type { DiffRow } from "$lib/tile-permission";
+  import type { DiffRow } from "$lib/perm-card";
 
   let {
     view,

@@ -56,8 +56,8 @@
     zoomed = false,
     zoomCombo,
     switchState = "hidden",
-    flipCombo = "",
-    onflip,
+    switchCombo = "",
+    onswitchtile,
     menuOpen = false,
     tmuxMenuOpen = false,
     forwardMenuOpen = false,
@@ -87,9 +87,9 @@
     aiMenuOpen?: boolean;
     zoomed?: boolean;
     zoomCombo: string;
-    flipCombo?: string;
+    switchCombo?: string;
     switchState?: TileSwitchState;
-    onflip?: () => void;
+    onswitchtile?: () => void;
     menuOpen?: boolean;
     tmuxMenuOpen?: boolean;
     forwardMenuOpen?: boolean;
@@ -478,12 +478,12 @@
       class="head-btn flip-toggle"
       data-flip-toggle
       data-flip-to={to}
-      title={reason ? t(reason) : flipCombo ? `${label} (${flipCombo})` : label}
+      title={reason ? t(reason) : switchCombo ? `${label} (${switchCombo})` : label}
       aria-label={label}
       aria-disabled={switchState !== "ok"}
       onclick={(e) => {
         e.stopPropagation();
-        if (switchState === "ok") onflip?.();
+        if (switchState === "ok") onswitchtile?.();
       }}
       ><UiIcon name={to === "chat" ? "conversations" : "terminal"} size={ICON_SIZE} /></button
     >

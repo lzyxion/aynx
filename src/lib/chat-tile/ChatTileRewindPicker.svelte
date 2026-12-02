@@ -6,7 +6,7 @@
    */
   import { onMount, untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import { isImeKey } from "$lib/pane/ai-flip-keys";
+  import { isImeKey } from "$lib/pane/composer-keys";
   import type { TranscriptItem } from "$lib/context";
   import { rewindQuote } from "$lib/chat-tile/chat-tile-rewind";
   import { t } from "$lib/i18n/i18n.svelte.js";

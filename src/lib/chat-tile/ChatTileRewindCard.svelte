@@ -8,7 +8,7 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
   import { holdCardInView } from "$lib/chat-tile/ChatTilePermCard.svelte";
-  import { isImeKey } from "$lib/pane/ai-flip-keys";
+  import { isImeKey } from "$lib/pane/composer-keys";
   import type { RewindScope } from "$lib/side-chat-api";
   import type { ChatTileRewindAsk } from "$lib/chat-tile/chat-tile-rewind";
   import { rewindCardLines, rewindConfirmKey, rewindErrorText, rewindPinnedKey, rewindRetryable, rewindScopeKey, rewindTitleKey } from "$lib/chat-tile/chat-tile-text";

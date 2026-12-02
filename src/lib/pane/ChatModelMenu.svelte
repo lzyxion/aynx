@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** `value` 는 보낼 줄의 재료 — 부르는 쪽이 허용 목록으로 거른다 */
-  export interface FlipModelRow {
+  export interface ChatModelRow {
     value: string;
     label: string;
     checked: boolean;
@@ -46,7 +46,7 @@
     onclose,
   }: {
     cli: string;
-    models: readonly FlipModelRow[];
+    models: readonly ChatModelRow[];
     levels: readonly string[];
     /** `""` = Default 고리 */
     effort: string;

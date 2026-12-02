@@ -2,8 +2,8 @@
  * 열린 층이 먼저 Esc 를 받고, 턴 · 카드 대기 중에는 쓰던 글을 남기고 정지한다.
  * 쉬는 중에는 한 번에 글만 지우고, 빈 칸에서만 두 번 눌러 되감기를 연다.
  */
-import { isImeKey, type FlipKeyEvent } from "$lib/pane/ai-flip-keys";
-import { stopReady } from "$lib/pane/flip-convo";
+import { isImeKey, type ComposerKeyEvent } from "$lib/pane/composer-keys";
+import { stopReady } from "$lib/pane/stop-gap";
 
 /** 두 번 누름의 간격 */
 export const ESC_DOUBLE_MS = 500;
@@ -42,7 +42,7 @@ export function chatTileEscInput(text: string, attachmentCount: number) {
  */
 export type EscAction = "pass" | "close" | "clear" | "stop" | "held" | "arm" | "rewind" | "ignore";
 
-export function chatTileEsc(ev: FlipKeyEvent & { repeat?: boolean }, s: EscState): { action: EscAction; armAt: number | null } {
+export function chatTileEsc(ev: ComposerKeyEvent & { repeat?: boolean }, s: EscState): { action: EscAction; armAt: number | null } {
   const none = (action: EscAction) => ({ action, armAt: null });
   if (ev.key !== "Escape") return none("pass");
   if (ev.ctrlKey || ev.altKey || ev.shiftKey || ev.metaKey) return none("pass");

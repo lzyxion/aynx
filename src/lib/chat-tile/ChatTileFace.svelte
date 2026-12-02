@@ -17,7 +17,7 @@
    *   (`withPartials` · `withLocals`) — 걷은 뒤 본 글이 사라지지 않게. 답한 Claude 계획은 사람이 본 글 · 결과를 기록 줄에 얹고(`withPlans`),
    *   [이 대화에서 늘 허용] · 압축 · 검토 끝 표지는 기록에 남지 않아 이 창이 본 것만 흔적 줄로 둔다(다시 열면 없다 — 기록에서 지어내지 않는다).
    * - 첨부는 앱 첨부 자리의 사본 경로만 보낸다 — 사용자 저장소(타일 폴더)에는 아무것도 쓰지 않는다. 서버가 그 자리 안의 실제 파일인지 다시 본다.
-   * - `/` 메뉴는 `FlipComposer` 를 고치지 않고 받은 칸에 리스너를 건다 — 안의 `bind:value`(글 넣기 = `setComposerText`) · 위임된 `onkeydown`
+   * - `/` 메뉴는 `ChatComposer` 를 고치지 않고 받은 칸에 리스너를 건다 — 안의 `bind:value`(글 넣기 = `setComposerText`) · 위임된 `onkeydown`
    *   (처리한 키는 전파를 끊는다)에 기댄다. 메뉴는 글을 넣거나 Aynx 동작을 할 뿐 보내지 않는다 · 터미널 전용 명령은 보내기 전에 막는다.
    *   정확히 친 이름의 줄은 흐린 줄이어도 고른 줄이다 — 그때 Enter 는 메뉴가 받지 않고 보내기 길로 흘려 막힘 안내를 띄운다.
    *   그대로 보내는 명령을 인자 없이 정확히 친 Enter 도 보내기 길로 흘린다(두 번 누르지 않게). 줄 고르기는 포인터가 실제로 움직였을 때만.
@@ -38,8 +38,8 @@
   import { registerTileFind } from "$lib/app/tile-find";
   import { selectAllIn, selectionIn } from "$lib/doc/context-actions";
   import type { TileMenu } from "$lib/pane/tile-menu-controller.svelte.js";
-  import FlipComposer, { type ComposerGate } from "$lib/pane/FlipComposer.svelte";
-  import FlipModelMenu, { type FlipModelRow } from "$lib/pane/FlipModelMenu.svelte";
+  import ChatComposer, { type ComposerGate } from "$lib/pane/ChatComposer.svelte";
+  import ChatModelMenu, { type ChatModelRow } from "$lib/pane/ChatModelMenu.svelte";
   import ChatModelKeyword, { type KeywordView } from "$lib/chat/ChatModelKeyword.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
@@ -86,8 +86,8 @@
   import { contextView } from "$lib/chat-tile/chat-tile-context";
   import { cancellable, slashText } from "$lib/chat-tile/chat-tile-queue";
   import { composerFillFor, registerComposerFill, setComposerText } from "$lib/chat-tile/composer-text";
-  import { isImeKey } from "$lib/pane/ai-flip-keys";
-  import { stopReady } from "$lib/pane/flip-convo";
+  import { isImeKey } from "$lib/pane/composer-keys";
+  import { stopReady } from "$lib/pane/stop-gap";
   import { chatTileEsc, chatTileEscInput } from "$lib/chat-tile/chat-tile-esc";
   import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
   import { cardHintController } from "$lib/chat-tile/chat-tile-card-keys";
@@ -402,7 +402,7 @@
     }
     // 압축할 수 없으면(턴 중 · 카드 대기) 글을 남긴다
     if (intent.kind === "compact") return startCompact(null);
-    // 칩은 모두 준비된 뒤에만 보낸다(`FlipComposer` 의 `canSend`)
+    // 칩은 모두 준비된 뒤에만 보낸다(`ChatComposer` 의 `canSend`)
     const ready = attachments.flatMap((a) => (a.path === null ? [] : [{ path: a.path, name: a.name }]));
     if (!sendChatTile(target, text, ready, skillsInText(text, picked))) return false;
     picked = [];
@@ -498,7 +498,7 @@
   const TILE_EFFORTS: Readonly<Record<ChatTileCli, readonly string[]>> = { ...EFFORTS, agy: [] };
   const known = $derived(st?.ready ?? cliListsFor(target.cli));
 
-  const models = $derived.by<FlipModelRow[]>(() => {
+  const models = $derived.by<ChatModelRow[]>(() => {
     const ready = known;
     const suggestions =
       ready && ready.models.length > 0 ? ready.models : [...TILE_MODELS[target.cli], ...(isCodex ? (codexList?.models ?? []) : [])];
@@ -1861,7 +1861,7 @@
       />
     </div>
   {/if}
-  <FlipComposer
+  <ChatComposer
     onsend={send}
     leading={lead}
     inField={keywordSlot}
@@ -1882,7 +1882,7 @@
   />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-chat-tile-pick onchange={onPicked} />
   {#if modelOpen && modelBtn && !modelLocked}
-    <FlipModelMenu
+    <ChatModelMenu
       cli={target.cli}
       {models}
       levels={efforts}

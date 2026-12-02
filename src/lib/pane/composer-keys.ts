@@ -1,6 +1,6 @@
 import { unwrapPasted } from "$lib/transcript";
 
-export interface FlipKeyEvent {
+export interface ComposerKeyEvent {
   key: string;
   code: string;
   ctrlKey: boolean;
@@ -11,12 +11,12 @@ export interface FlipKeyEvent {
   keyCode?: number;
 }
 
-export function isImeKey(ev: FlipKeyEvent): boolean {
+export function isImeKey(ev: ComposerKeyEvent): boolean {
   return !!ev.isComposing || ev.key === "Process" || ev.keyCode === 229;
 }
 
 /** IME 조합을 끝내는 Enter 는 보내지 않는다 */
-export function composerEnter(ev: FlipKeyEvent): "send" | "newline" | "none" {
+export function composerEnter(ev: ComposerKeyEvent): "send" | "newline" | "none" {
   if (ev.key !== "Enter" || isImeKey(ev)) return "none";
   if (ev.ctrlKey || ev.altKey || ev.metaKey) return "none";
   return ev.shiftKey ? "newline" : "send";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STOP_GAP_MS } from "$lib/pane/flip-convo";
+import { STOP_GAP_MS } from "$lib/pane/stop-gap";
 import { chatTileEsc, chatTileEscInput, ESC_DOUBLE_MS, ESC_IME_GRACE_MS, type EscState } from "./chat-tile-esc";
 
 const ESC = { key: "Escape", code: "Escape", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false };

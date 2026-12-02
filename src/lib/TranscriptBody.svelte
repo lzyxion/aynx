@@ -44,7 +44,7 @@
     type LiveRow,
     type ToolTaskView,
   } from "$lib/transcript";
-  import { sentMatches } from "$lib/pane/ai-flip-keys";
+  import { sentMatches } from "$lib/pane/composer-keys";
 
   let {
     convKey,
@@ -1153,7 +1153,7 @@
     border-radius: var(--radius-sm);
   }
 
-  /* 입력 칸 칩(`FlipComposer` 의 `.att`)과 같은 그림 크기 · 간격 */
+  /* 입력 칸 칩(`ChatComposer` 의 `.att`)과 같은 그림 크기 · 간격 */
   .chip.file {
     display: inline-flex;
     align-items: center;

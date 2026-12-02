@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerText, cardAnswers, cardQuestions, missingQuestions, questionAnswered, togglePick } from "$lib/tile-permission";
+import { answerText, cardAnswers, cardQuestions, missingQuestions, questionAnswered, togglePick } from "$lib/perm-card";
 
 // 질문 카드(2026-11-02 — Claude AskUserQuestion · 실측 7절): 답 글자의 꼴은 TUI 와 같다(하나 = 이름 · 여러 개 = ", " · 직접 쓴 글 그대로)
 

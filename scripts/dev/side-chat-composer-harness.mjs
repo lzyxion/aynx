@@ -1,5 +1,5 @@
 // 헤드리스 검증 — **사이드 채팅 입력 칸 한 줄**(2026-11-13 — 목업 D안: `[+]  입력 … [로고 모델 게이지 ⌄] [보내기]` · `chat/side-chat-controls` ·
-// `pane/FlipModelMenu` · `ChatEffortGauge` · `ChatLinkChip` · `FlipComposer` 의 `leading` · `inField` · `above`).
+// `pane/ChatModelMenu` · `ChatEffortGauge` · `ChatLinkChip` · `ChatComposer` 의 `leading` · `inField` · `above`).
 //
 // 스텁은 `code-to-term-chat-harness.mjs`(가짜 로컬 셸 세션 — 연결할 타일 · 사이드 채팅 명령 · 통로)와 같은 꼴이다. 채팅 하나(`chat-a` —
 // Claude · 기본 모델 · 기본 강도 · 서버 표에서 멈춤 · 외부 MCP 둘 `filesystem` · `github`).

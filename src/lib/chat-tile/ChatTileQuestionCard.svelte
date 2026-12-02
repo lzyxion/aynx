@@ -7,7 +7,7 @@
    */
   import { onMount } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import { cardAnswers, cardQuestions, missingQuestions, questionAnswered, togglePick, type CardQuestion, type QuestionPick } from "$lib/tile-permission";
+  import { cardAnswers, cardQuestions, missingQuestions, questionAnswered, togglePick, type CardQuestion, type QuestionPick } from "$lib/perm-card";
   import { chatTileNoticeText } from "$lib/chat-tile/chat-tile-text";
   import { holdCardInView, listenCardKeys, takeCardKey } from "$lib/chat-tile/ChatTilePermCard.svelte";
   import { chatTileCardKey } from "$lib/chat-tile/chat-tile-card-keys";

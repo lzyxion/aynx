@@ -8,7 +8,7 @@
   import { producerClis } from "$lib/app/orch-start.svelte.js";
   import { repoStatusOf } from "$lib/app/git-repo";
   import type { Project } from "$lib/projects";
-  import { composerEnter } from "$lib/pane/ai-flip-keys";
+  import { composerEnter } from "$lib/pane/composer-keys";
   import { newProducerChatId } from "../orch-tab";
   import { createArtistLoader } from "../artist-loader.svelte.js";
   import { artistList, runSnapshot } from "../api";

@@ -3,7 +3,7 @@
 import type { TranscriptItem } from "$lib/context";
 import type { ConversationList } from "$lib/agent-sessions";
 import type { LiveEntry, LiveState } from "$lib/side-chat-live";
-import { sentMatches } from "$lib/pane/ai-flip-keys";
+import { sentMatches } from "$lib/pane/composer-keys";
 import { effortLabel, modelLabel } from "$lib/model-order";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { mergeSeen, type ChatTileCliDefault } from "./spec";

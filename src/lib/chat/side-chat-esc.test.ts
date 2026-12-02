@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STOP_GAP_MS } from "$lib/pane/flip-convo";
+import { STOP_GAP_MS } from "$lib/pane/stop-gap";
 import { ESC_IME_GRACE_MS } from "$lib/chat-tile/chat-tile-esc";
 import { chatDockEsc, type DockEscState } from "./side-chat-esc";
 

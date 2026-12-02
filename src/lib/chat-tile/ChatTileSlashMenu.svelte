@@ -33,7 +33,7 @@
     more?: number;
     /** 글이 정말 보내질 때만 빈 결과 줄("보내면 글로 갑니다")을 보인다 */
     sendable?: boolean;
-    /** 입력 칸 상자(`FlipComposer` 의 `.wrap`) */
+    /** 입력 칸 상자(`ChatComposer` 의 `.wrap`) */
     anchor: HTMLElement;
     /** 타일 몸 — 메뉴가 넘지 않을 위 · 옆 경계 */
     bound?: HTMLElement | null;
