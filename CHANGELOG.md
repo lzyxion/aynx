@@ -12,6 +12,20 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-02
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and Antigravity tiles and side chats need the new one.
+
+### What's new
+
+- **Antigravity as a third agent (experimental)**: install the Antigravity CLI (`agy`) and sign in, and Antigravity shows up next to Claude Code and Codex on this PC: in the launcher dock, the new tile menu, the project start screen, tab templates and **Settings › AI agents**. It is not in orchestration, on SSH hosts or in the usage view.
+- **Antigravity chat tiles**: permission cards, Antigravity's four modes (Default · Accept edits · Auto · Plan), model and effort, the context ring, and past conversations you can resume. Aynx's session tools and the external MCP servers you pick with the new **Antigravity** chip in **Settings › MCP** load into the chat.
+- **Antigravity terminal tiles**: `agy` runs in a terminal tile, with status glyphs once you install its hooks from **Settings › AI agents**. This form has no permission cards and gets no MCP servers.
+- **Antigravity in the side chat**: the same **Manual · Auto** chip and cards as the other agents. Antigravity has no tool limits set at launch, so **Auto** allows every shell command and file change in that chat without asking.
+- **Model menu before the first message**: chat tiles and the side chat list the models and effort levels the CLI reported last time, instead of a built-in list.
+- **Launcher dock**: with three AI agents, they sit in one row of equal buttons, showing only the logo when the dock is narrow.
+- **Antigravity logo and avatar**: the logo is in the icon picker for projects and hosts, and Antigravity has its own avatar setting.
+
 ## [0.1.8] - 2026-12-01
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and chat tiles and the side chat's new gauges need the new one.
