@@ -12,6 +12,22 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-02
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and switching a tile between terminal and chat needs the new one.
+
+### What's new
+
+- **Chat tiles are on by default**: the chat form for AI tiles is no longer experimental. Right-click an agent in the new tile menu and pick **Chat**; a normal click still opens a terminal. You can turn it off in **Settings › AI agents**.
+- **Switch a tile between terminal and chat**: on the main PC, the header button of a local Claude Code or Codex tile (`Ctrl+Shift+\`) continues the same conversation in the other form. It works while the agent is idle and once the conversation has started.
+- **The chat view of terminal AI tiles is removed**: the view that sat next to the terminal on local and SSH tiles is gone, along with its permission and question cards and the phone's **AI tile opens to** setting. In a terminal tile you answer in the CLI, or through the messenger bridge.
+- **Antigravity usage and limits**: the usage view and its hover card show Antigravity's plan limits for Gemini models.
+- **Antigravity chat tiles**: question cards, `/` commands, and **Compact now** on the context ring.
+- **Antigravity past conversations**: listed with the other agents' conversations, to resume in a terminal, open as a chat, or delete.
+- **Antigravity side chat**: reading or searching files outside the chat's folder now asks with a permission card. **Auto** allows it without asking.
+- **Chat tile message box**: while a turn runs there is one button, **Send** when you have typed something and **Stop** when the box is empty. When the agent is idle, `Esc` clears the text and keeps attachments.
+- **Empty lists**: the launcher dock and the task plan panel show an icon and one line when a list is empty, with **New host** and **New project** buttons. Quick connect is now in the command palette only.
+
 ## [0.1.9] - 2026-12-02
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and Antigravity tiles and side chats need the new one.
