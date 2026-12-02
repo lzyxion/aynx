@@ -186,14 +186,6 @@ export function agentCommandStarted(pane: PaneSpec, replayed = false): void {
 }
 
 /**
- * Claude 는 Esc 로 끊을 때 훅이 오지 않는다 — 서버 표에 알리고 방송으로 풀린다(여기서 신호를 직접 고치지 않는다).
- * Codex 는 `Interrupt` 훅이 와 같은 사건이 한 번 더 올 수 있다 — 끝난 뒤의 둘째는 서버가 버린다.
- */
-export function noteAgentInterrupted(pane: PaneSpec): void {
-  void invoke("agent_state_interrupt", { stream: pane.historyStreamId ?? pane.id }).catch(() => {});
-}
-
-/**
  * 새 CLI · 셸 복귀는 창만 보므로 Rust 표에도 알린다 — 안 그러면 다음 전이가 옛 서브 에이전트 집합을 이어받아 완료가 서지 않는다.
  * `cause` 는 Rust `agent_state::ForgetCause` 와 같은 글자 — 서버 장부의 띄우며 적은 연결이 이것으로 갈린다.
  */
@@ -281,7 +273,7 @@ export function agentSignal(payload: AgentSignalPayload): boolean {
     if (payload.event === "tool-done") turnTool(pane.id);
     if (typeof payload.session === "string" && payload.session !== "") {
       const kind = agentKindOf(pane);
-      if (kind) linkAgentSession(pane.id, kind, payload.session);
+      if (kind) linkAgentSession(pane.id, kind, payload.session, payload.event === "session");
     }
     // 사람이 끊은 턴도 그 사이 파일을 바꿨을 수 있다
     if (payload.event === "stop" || payload.event === "interrupt" || step.completed) {

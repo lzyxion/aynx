@@ -157,8 +157,6 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
         // 같은 까닭으로 방송하지 않는다.
         n if n == super::producer::EVENT => super::producer_proxy::on_event(app, body),
         n if n == super::chat_tile::EVENT => super::chat_tile_proxy::on_event(app, body),
-        // 몸에 도구 입력 본문이 있어 방송하지 않는다 — 그 세션을 보는 창 중 통로를 건 창에만.
-        n if n == crate::tile_permission::EVENT => super::tile_permission_proxy::on_event(app, body),
         n if RELAYED.contains(&n) => {
             use tauri::Emitter;
             let _ = app.emit(n, body.clone());

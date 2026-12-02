@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * 기록 보기의 몸 — 기록 시트 · AI 타일 대화 면 · 사이드 채팅 · 프로듀서 채팅이 같이 쓴다.
+   * 기록 보기의 몸 — 기록 시트 · 채팅 타일 · 사이드 채팅 · 프로듀서 채팅이 같이 쓴다.
    *
    * - 본문은 글자로만 그린다 — `{@html}` 을 쓰지 않는다. 본문은 이 컴포넌트의 상태에만 있고 사라지면 버린다.
    * - 생각은 싣지 않는다(Rust 가 내지 않는다).
@@ -50,14 +50,10 @@
     convKey,
     fetchPage,
     failureOf,
-    follow = false,
-    followMs = 2000,
     emptyText,
     column = false,
     bodyEl = $bindable(null),
     onloaded,
-    pending = [],
-    onsettled,
     chat = false,
     activity = null,
     live = [],
@@ -87,16 +83,10 @@
     /** `before` 가 없으면 최신 쪽 */
     fetchPage: (before: number | null) => Promise<TranscriptPage>;
     failureOf: (e: unknown) => string;
-    /** 참인 동안만 최신 쪽을 다시 읽는다 — 숨은 면은 읽지 않는다 */
-    follow?: boolean;
-    followMs?: number;
     emptyText?: string;
     column?: boolean;
     bodyEl?: HTMLElement | null;
     onloaded?: (ok: boolean) => void;
-    /** 기록에 나타나면 걷힌다 — 끝내 안 나타나면 걷는 일은 부르는 쪽의 시계 몫이다 */
-    pending?: { id: number; text: string; files?: readonly string[]; pics?: readonly SentPic[] }[];
-    onsettled?: (id: number) => void;
     chat?: boolean;
     activity?: "running" | "permission" | "idle" | null;
     /** `at`(ms) 보다 늦지 않은 마지막 기록 줄 뒤에 선다 · `user` 면 사람 말풍선 판에 담는다 */
@@ -151,7 +141,6 @@
     toolTask?: (tool: NonNullable<TranscriptItem["tool"]>) => ToolTaskView | null;
   } = $props();
 
-  /** 보내는 중 말풍선이 있으면 그 앞 턴은 끝난 것이다 */
   const agentCopies = $derived.by(() => {
     if (!copyable) return new Map<string, string>();
     const seq = [
@@ -159,7 +148,7 @@
       ...live.flatMap((r) => (r.item ? [{ id: `l${r.key}`, item: r.item }] : [])),
     ];
     const busy = activity === "running" || activity === "permission" || live.some((r) => r.streaming);
-    return agentTurnCopies(seq, shownPending.length > 0 || !busy);
+    return agentTurnCopies(seq, !busy);
   });
 
   async function copyMessage(text: string) {
@@ -417,23 +406,6 @@
     };
   });
 
-  $effect(() => {
-    if (!follow || convKey === null) return;
-    const ms = followMs;
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const run = async () => {
-      if (stop) return;
-      await poll();
-      if (!stop) timer = setTimeout(run, ms);
-    };
-    timer = setTimeout(run, 0);
-    return () => {
-      stop = true;
-      if (timer !== null) clearTimeout(timer);
-    };
-  });
-
   /** 꼬리가 있으면 기록 쪽 도구는 돌지 않는다 — 꼬리가 제 것을 안다 */
   const running = $derived.by(() => {
     if ((activity !== "running" && activity !== "permission") || live.length > 0) return new Set<number>();
@@ -556,32 +528,6 @@
     if (!last || last.item?.role !== "user" || last.key === lastLiveUser) return;
     lastLiveUser = last.key;
     void tick().then(toBottom);
-  });
-
-  // ── 보내는 중 말풍선 ──
-
-  const sentCount = (text: string) => items.filter((x) => x.item.role === "user" && sentMatches(text, x.item.text)).length;
-  /** 처음 본 때의 그 수보다 늘어야 걷는다 — 같은 글을 두 번 보내도 헷갈리지 않게 */
-  const baseline = new Map<number, number>();
-  const shownPending = $derived.by(() => {
-    const out: { id: number; text: string; files?: readonly string[]; pics?: readonly SentPic[] }[] = [];
-    for (const p of pending) {
-      if (!baseline.has(p.id)) baseline.set(p.id, sentCount(p.text));
-      if (sentCount(p.text) > (baseline.get(p.id) ?? 0)) continue;
-      out.push(p);
-    }
-    return out;
-  });
-  let lastPendingTop = -1;
-  $effect(() => {
-    const shown = new Set(shownPending.map((p) => p.id));
-    for (const p of pending) if (!shown.has(p.id)) untrack(() => onsettled)?.(p.id);
-    for (const id of [...baseline.keys()]) if (!pending.some((p) => p.id === id)) baseline.delete(id);
-    const top = pending.reduce((m, p) => Math.max(m, p.id), -1);
-    if (top > lastPendingTop) {
-      lastPendingTop = top;
-      void tick().then(toBottom);
-    }
   });
 
   function toggle(k: number): void {
@@ -792,7 +738,7 @@
       <p class="quiet" data-viewer-loading>{t("board.viewer.loading")}</p>
     {:else if failed && items.length === 0 && live.length === 0}
       <p class="quiet" data-viewer-error>{failed}</p>
-    {:else if items.length === 0 && shownPending.length === 0 && live.length === 0 && (notes.length === 0 || !noteCard)}
+    {:else if items.length === 0 && live.length === 0 && (notes.length === 0 || !noteCard)}
       <p class="quiet" data-viewer-empty>{emptyText ?? t("board.viewer.empty")}</p>
     {:else}
       {#if convKey !== null}
@@ -855,20 +801,6 @@
           {:else if liveCard}
             <li class="item card" data-item="live-card">{@render liveCard(r.key)}</li>
           {/if}
-        {/each}
-        {#each shownPending as p (p.id)}
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <li class="item user pending" class:copyable={copyable && p.text.trim() !== ""} data-item="pending" aria-busy="true" tabindex={copyable ? -1 : undefined}>
-            {#if p.text.trim() !== ""}<p class="utext">{p.text}</p>{/if}
-            {#if (p.pics ?? []).length > 0}
-              <div class="upics">
-                {#each p.pics ?? [] as sp, i (i)}<img class="upic" src={sp.url} alt={sp.name} data-sent-pic />{/each}
-              </div>
-            {/if}
-            {#each filesBesidePics(p.files ?? [], p.pics ?? []) as f, i (i)}<span class="chip file" data-sent-file><UiIcon name="file" size={14} /><span>{f}</span></span>{/each}
-            <span class="cut">{t("pane.flip.sending")}</span>
-            {#if copyable && p.text.trim() !== ""}{@render msgCopy(p.text, "user")}{/if}
-          </li>
         {/each}
         {#if activity === "running"}
           <li class="item typing" data-item="typing" role="status" aria-label={t("pane.flip.typing")}>

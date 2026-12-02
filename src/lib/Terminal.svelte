@@ -71,6 +71,7 @@
   import { bell, dropBell } from "$lib/app/bell.svelte.js";
   import {
     agentCommandStarted,
+    agentKindOf,
     agentExit,
     agentOutput,
     agentPromptReturned,
@@ -82,7 +83,7 @@
     onAgentHookSignal,
   } from "$lib/app/agent-status.svelte.js";
   import { messengerLabel } from "$lib/app/messenger-label";
-  import { linkResumedAutorun, seedAgentLink } from "$lib/app/agent-sessions.svelte.js";
+  import { agentLinkOf, linkResumedAutorun, seedAgentLink } from "$lib/app/agent-sessions.svelte.js";
   import { forgetReportedCwd, noteReportedCwd, pathLinkPlace } from "$lib/app/pane-cwd.svelte.js";
   import { notifyFinishedBlock } from "$lib/app/finish-notify";
   import {
@@ -127,7 +128,8 @@
   import { attachKeyHandler } from "$lib/term/key-handlers";
   import { patchTerminalComposition } from "$lib/term/ime-composition-fix";
   import { attachHandheldInput } from "$lib/term/handheld-input";
-  import { flipViewOf } from "$lib/pane/flip-view.svelte.js";
+  import { createAiTileTitle } from "$lib/pane/ai-tile-title.svelte.js";
+  import { aiTileTitleOn } from "$lib/pane/ai-tile-title-rule";
   import { installHiddenRenderGate, type HiddenRenderGate } from "$lib/term/hidden-render-gate";
   import { SnippetSuggestController } from "$lib/term/snippet-suggest.svelte";
   import { RendererAddons } from "$lib/term/renderer-addons";
@@ -241,6 +243,14 @@
     promptPassword?: PromptPassword;
     promptPassphrase?: PromptPassphrase;
   } = $props();
+
+  createAiTileTitle({
+    paneId: () => pane.id,
+    on: () => aiTileTitleOn(pane, agentKindOf(pane)),
+    link: () => agentLinkOf(pane.id),
+    remote: () => pane.kind === "ssh",
+    sessionId: () => sessionOf(pane.id),
+  });
 
   // ── AI 컨텍스트 미러링 ──
   // 공유가 켜진 패널(`aiOn`)만 밀어 올린다(프라이버시) — 로컬은 타일 토글, 원격은 호스트 AI 권한 `read` 이상. `optedIn:false` 는 서버 쪽 데이터를 지운다.
@@ -687,11 +697,8 @@
   let refitSkipped = false;
   let resumeRefit: (() => void) | null = null;
 
-  // 폰의 대화 면에서는 상자를 따라가지 않는다 — 키 띠가 숨고 설 때마다 PTY 크기가 흔들려 TUI 가 다시 그려진다.
-  const refitParked = () => mobileLayout() && flipViewOf(pane.id) === "convo";
-
   $effect(() => {
-    const previewing = dropPreviewing() || refitParked();
+    const previewing = dropPreviewing();
     untrack(() => {
       if (!previewing && refitSkipped) resumeRefit?.();
     });
@@ -700,7 +707,7 @@
   function refit() {
     if (!term || !fit || !container || restoring) return;
     if (container.clientWidth === 0 || container.clientHeight === 0) return;
-    if (dropPreviewing() || refitParked()) {
+    if (dropPreviewing()) {
       refitSkipped = true;
       return;
     }
@@ -2070,9 +2077,6 @@
         get reconnecting() {
           return reconnect !== null;
         },
-        get disposed() {
-          return disposed;
-        },
         get menuLink() {
           return menuLink;
         },
@@ -2583,7 +2587,6 @@
     const unHandheld = (viewer && handheld() ? attachHandheldInput(t, container) : null) ?? (() => {});
     const onFocusIn = (ev: FocusEvent) => {
       if (ev.target !== t.textarea || !lineFieldMode()) return;
-      if (flipViewOf(pane.id) === "convo") return;
       focusLineField();
     };
     if (viewer) container.addEventListener("focusin", onFocusIn, true);
@@ -2613,7 +2616,7 @@
     const scheduleRefit = () => {
       clearTimeout(refitTimer);
       refitTimer = undefined;
-      if (dropPreviewing() || refitParked()) {
+      if (dropPreviewing()) {
         refitSkipped = true;
         return;
       }

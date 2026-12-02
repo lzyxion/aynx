@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  attachmentPaths,
   attachmentsReady,
   baseName,
   clipboardFiles,
@@ -8,31 +7,23 @@ import {
   isImageName,
   removeAttachment,
   settleAttachment,
-  tileAttachPastes,
   type ComposerAttachment,
 } from "$lib/pane/composer-attachments";
-import { shellQuoteAll } from "$lib/fs-drag";
 
 const chip = (id: number, path: string | null = null): ComposerAttachment => ({ id, name: `f${id}.png`, path, url: null });
 
-describe("대화 면 입력 칸의 첨부 칩", () => {
+describe("채팅 입력 칸의 첨부 칩", () => {
   it("준비 · 빼기 · 경로는 칩 차례대로", () => {
     let list = [chip(1), chip(2), chip(3)];
     expect(attachmentsReady(list)).toBe(false);
     list = settleAttachment(list, 2, "/b");
     list = settleAttachment(list, 1, "/a");
-    expect(attachmentPaths(list)).toEqual(["/a", "/b"]);
+    expect(list.map((a) => a.path)).toEqual(["/a", "/b", null]);
     expect(attachmentsReady(list)).toBe(false);
     list = removeAttachment(list, 3);
     expect(attachmentsReady(list)).toBe(true);
     expect(settleAttachment(list, 99, "/x")).toEqual(list);
     expect(attachmentsReady([])).toBe(true);
-  });
-
-  it("AI 타일 보내기의 첨부 몫 = 경로 하나에 붙여넣기 하나(따옴표 친 경로 + 빈칸)", () => {
-    const paths = ["C:\\Users\\me\\AppData\\aynx\\attachments\\ab\\그림 1.png", "/home/me/.aynx/attachments/x/a.png"];
-    expect(tileAttachPastes(paths)).toEqual(paths.map((p) => `${shellQuoteAll([p])} `));
-    expect(tileAttachPastes([])).toEqual([]);
   });
 
   it("그림 이름 · 경로의 이름", () => {

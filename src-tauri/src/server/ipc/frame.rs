@@ -65,12 +65,7 @@ pub(crate) const RESOURCE_PROTOCOL: u32 = 18;
 /// 판 21 에 보는 창 여럿으로 뜻이 바뀌었다 — 판 19 · 20 서버도 거절한다(옛 임대 하나의 뜻과 섞지 않는다).
 pub(crate) const SIDE_CHAT_VIEWERS_PROTOCOL: u32 = 21;
 
-pub(crate) const TILE_PERMISSION_PROTOCOL: u32 = 22;
-
-pub(crate) const TILE_QUESTION_PROTOCOL: u32 = 23;
-
-pub(crate) const TILE_FACE_PROTOCOL: u32 = 24;
-
+// 22 · 23 · 24는 재사용하지 않는다.
 pub(crate) const AGENT_SEEN_PROTOCOL: u32 = 25;
 
 pub(crate) const ALBUM_ARCHIVE_PROTOCOL: u32 = 26;
@@ -310,7 +305,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         | "ssh_exec" | "ssh_exec_cancel" | "chan_open" | "chan_close" | "ssh_copy_id" => Some(Grade::Write),
         // 신호 토큰은 파이프를 타지 않는다 — 토큰 op 는 없다.
         "agent_states_snapshot" | "agent_conversation_links" => Some(Grade::Read),
-        "agent_state_forget" | "agent_state_interrupt" | "agent_state_seen" | "agent_conversation_launched" => Some(Grade::Write),
+        "agent_state_forget" | "agent_state_seen" | "agent_conversation_launched" => Some(Grade::Write),
         // 볼트: **값을 돌려주는 op 는 없다**.
         "vault_status" | "vault_list" | "vault_has" => Some(Grade::Read),
         "vault_create" | "vault_unlock" | "vault_verify_master" | "vault_lock" | "vault_set_master" | "vault_store" | "vault_delete"
@@ -370,9 +365,6 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         | "chat_tile_set_perm_mode" | "chat_tile_decide" | "chat_tile_compact" | "chat_tile_rewind" | "chat_tile_close" | "chat_tile_subscribe"
         | "chat_tile_unsubscribe" | "chat_tile_review" | "chat_tile_goal" | "chat_tile_set_tier" | "chat_tile_mcp_status"
         | "chat_tile_cli_settings" | "chat_tile_stop_task" | "chat_tile_set_collab_mode" | "chat_tile_cancel_held" | "chat_tile_seen" => Some(Grade::Write),
-        // 타일 권한 카드의 결정은 **승인 등급 프레임이 아니다** — CLI 훅의 응답으로만 가고 PTY 에 쓰지 않는다.
-        "tile_permission_snapshot" => Some(Grade::Read),
-        "tile_permission_decide" | "tile_permission_face" => Some(Grade::Write),
         // 메신저 다리는 **승인 등급 프레임이 아니다** — 다리에는 작업안 승인으로 가는 길이 없다.
         "messenger_bot_status" => Some(Grade::Read),
         "messenger_bot_set_token" | "messenger_bot_pair" | "messenger_bot_unpair" | "messenger_bot_test" | "messenger_bot_notify"

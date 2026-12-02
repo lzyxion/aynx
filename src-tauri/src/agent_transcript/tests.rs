@@ -1117,7 +1117,7 @@ fn forward_budget_caps_fields_items_and_bytes() {
 
 const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 
-/// 쪽의 그림 자리로 같은 파일에서 바이트를 다시 꺼낸다(로컬 · 원격이 같은 순수 검사).
+/// 쪽의 그림 자리로 같은 파일에서 바이트를 다시 꺼낸다.
 fn pic_bytes(file: &str, p: &TranscriptImage) -> Result<Vec<u8>, String> {
     image_in_window(file.len() as u64, 0, file.as_bytes(), p.at, p.len, p.n)
 }
@@ -1178,85 +1178,14 @@ fn codex_input_images_get_pictures() {
     assert_eq!((u.text.as_deref(), u.images), (Some("카드 배치 검토. [Image #1]"), 2));
     assert_eq!(u.pictures.len(), 1, "주소 그림은 불러오지 않는다(칩)");
     assert_eq!(pic_bytes(&file, &u.pictures[0]).unwrap(), data_encoding::BASE64.decode(PNG_1X1.as_bytes()).unwrap());
-    // 원격 창처럼 앞뒤가 잘린 조각에서도 같은 답
+    // 그림 줄과 앞뒤 줄 경계만 읽어도 같은 답
     let pic = &u.pictures[0];
     let (s, e) = (pic.at - 1, (pic.at + pic.len + 1).min(file.len() as u64));
     let w = &file.as_bytes()[s as usize..e as usize];
     assert!(image_in_window(file.len() as u64, s, w, pic.at, pic.len, pic.n).is_ok());
 }
 
-/// 최신 쪽은 마지막 답의 모델 · 강도를 싣는다(AI 타일 대화 면의 모델 키워드 — Claude 답 줄 · Codex `turn_context`). 더 오래된 쪽 ·
-/// 부속 에이전트 줄 · 꺾쇠 이름은 아니다. 오케스트레이션 길(`page_of_file`)은 싣지 않는다.
-#[test]
-fn latest_page_carries_the_last_model_and_effort() {
-    let mut old = c_asst(json!([{"type": "text", "text": "앞 답"}]));
-    old["message"]["model"] = json!("claude-sonnet-5-5");
-    old["effort"] = json!("low");
-    let mut side = c_asst(json!([{"type": "text", "text": "부속"}]));
-    side["isSidechain"] = json!(true);
-    side["message"]["model"] = json!("claude-haiku-5-5");
-    let mut synth = c_asst(json!([{"type": "text", "text": "합성"}]));
-    synth["message"]["model"] = json!("<synthetic>");
-    let mut new = c_asst(json!([{"type": "text", "text": "새 답"}]));
-    new["message"]["model"] = json!("claude-opus-5-5");
-    new["effort"] = json!("medium");
-    let file = lines(&[old, new, side, synth]);
-    // 값을 실은 줄(둘째 줄)의 첫머리
-    let new_at = (file.find('\n').unwrap() + 1) as u64;
-    let p = page(&file, None, 40, claude_events);
-    assert_eq!(
-        p.last,
-        Some(LastModel { model: "claude-opus-5-5".into(), effort: Some("medium".into()), at: new_at })
-    );
-    let v = serde_json::to_value(&p).unwrap();
-    assert_eq!(v["last"], json!({"model": "claude-opus-5-5", "effort": "medium", "at": new_at}));
-    // 새 턴의 사람 말이 붙어도 last 와 그 자리는 그대로(값을 실은 줄이 아니다)
-    let more = file.clone() + &lines(&[c_user(json!("다음 질문"), json!({}))]);
-    assert_eq!(page(&more, None, 40, claude_events).last.map(|l| l.at), Some(new_at));
-    // 원격(파일 끝의 창 하나 — 같은 리더)도 파일 기준 자리
-    let mut w = 16usize;
-    let p = loop {
-        let start = more.len().saturating_sub(w);
-        match page_in_window(more.len() as u64, start as u64, &more.as_bytes()[start..], None, 2, claude_events).unwrap() {
-            WindowPage::Page(p) => break p,
-            WindowPage::NeedMore => w *= 4,
-        }
-    };
-    assert_eq!(p.last.map(|l| l.at), Some(new_at));
-    // 더 오래된 쪽(커서 앞)은 싣지 않는다
-    let first_len = (file.find('\n').unwrap() + 1) as u64;
-    assert!(page(&file, Some(first_len), 40, claude_events).last.is_none());
-
-    // Codex — `turn_context` 의 payload(보이는 항목이 없는 줄이어도)
-    let file = lines(&[
-        x_meta(),
-        json!({"type": "turn_context", "payload": {"model": "gpt-6-sol", "effort": "low"}}),
-        json!({"type": "turn_context", "payload": {"model": "gpt-6-astra", "effort": "high"}}),
-        x_item(json!({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "답"}]})),
-    ]);
-    let p = page(&file, None, 40, codex_events);
-    let tc_at = file.match_indices('\n').nth(1).map(|(i, _)| i as u64 + 1).unwrap();
-    assert_eq!(p.last, Some(LastModel { model: "gpt-6-astra".into(), effort: Some("high".into()), at: tc_at }));
-    // 강도 없는 턴 — 모델만
-    let file = lines(&[json!({"type": "turn_context", "payload": {"model": "gpt-6-astra"}})]);
-    assert_eq!(page(&file, None, 40, codex_events).last, Some(LastModel { model: "gpt-6-astra".into(), effort: None, at: 0 }));
-    // 모델을 알 줄이 없으면 없음 · 직렬화에서도 빠진다
-    let file = lines(&[x_meta()]);
-    let p = page(&file, None, 40, codex_events);
-    assert!(p.last.is_none());
-    assert!(serde_json::to_value(&p).unwrap().get("last").is_none());
-
-    // 오케스트레이션의 고정 파일 길은 싣지 않는다
-    let dir = std::env::temp_dir().join(format!("aynx-last-model-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("c.jsonl");
-    std::fs::write(&path, lines(&[json!({"type": "turn_context", "payload": {"model": "gpt-6-astra"}})])).unwrap();
-    let p = page_of_file(std::fs::File::open(&path).unwrap(), None, None, codex_events).unwrap();
-    assert!(p.last.is_none());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-// ---- AI 타일 대화 면의 첨부 경로 걷기(2026-11-14) ----
+// ---- 옛 대화 기록의 첨부 경로 ----
 
 /// 맨 앞의 앱 첨부 자리 경로(붙여넣기 꼴 — `"…"` · `'…'` · 그대로 + 빈칸 하나)만 걷는다. 다른 폴더 · 상대 경로 · 가운데 · hex 아닌 폴더는 그대로.
 #[test]
@@ -1330,7 +1259,7 @@ fn claude_user_attach_paths_become_file_chips() {
     assert!(us[2].files.is_empty() && us[2].text.as_deref() == Some(r#""C:\elsewhere\main.ts" 그대로"#));
 }
 
-/// 실측 모양(2026-11-14 — Claude 2.1.325 · Codex 0.169.0 Windows TUI 에 대화 면과 같은 걸음: 파일 경로 붙여넣기 → 그림 경로 붙여넣기 → 글 → Enter).
+/// 실측 모양(2026-11-14 — Claude 2.1.325 · Codex 0.169.0 Windows TUI 에 파일 경로 붙여넣기 → 그림 경로 붙여넣기 → 글 → Enter).
 /// 경로는 이 PC 의 실제 첨부 자리로 바꿔 짓는다(사용자 이름 · 임시 경로를 저장소에 남기지 않는다).
 /// - Claude: 그림 경로는 `[Image #1]` 자리표 + 그림 블록(+ 따로 선 `isMeta` `[Image: source: …]` 줄) — 파일 경로만 글에 남는다.
 /// - Codex: 이번엔 그림 경로도 바뀌지 않고 글로 남았다(그림 블록 없음) — 둘 다 칩.
@@ -1502,7 +1431,7 @@ fn claude_plan_bodies_come_only_from_the_approved_result_or_the_last_full_write(
         let f = tag(i).file.as_deref().unwrap_or("");
         assert!(f.ends_with(".md") && f.replace('\\', "/").contains("/.claude/plans/"), "{f}");
     }
-    // 대화 면과 같은 파서 — 도구 줄 · 결과는 그대로
+    // 도구 줄 · 결과는 그대로
     assert!(plans.iter().all(|i| i.role == "tool" && i.tool.as_ref().unwrap().output.is_some()));
     assert!(plans[0].tool.as_ref().unwrap().denied);
 }

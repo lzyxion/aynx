@@ -36,7 +36,7 @@
   import { dbAiLevelOf } from "$lib/app/db-ai.svelte.js";
   import { queryAddress, queryCardIcon, queryInfoCard } from "$lib/query/info-card";
   import { markPaneHead, paneToolsOf } from "$lib/pane/pane-tools.svelte.js";
-  import { registerFlipHead } from "$lib/pane/flip-motion";
+  import { switchReasonKey, type TileSwitchState } from "$lib/chat-tile/switch";
 
   /**
    * 타일 머리줄 — 붙을지는 `PaneHost` 가 정한다(`[app] tile_header`) (docs/log/2026-09-02-pane-identity.md).
@@ -55,7 +55,7 @@
     aiMenuOpen = false,
     zoomed = false,
     zoomCombo,
-    flip = null,
+    switchState = "hidden",
     flipCombo = "",
     onflip,
     menuOpen = false,
@@ -87,9 +87,9 @@
     aiMenuOpen?: boolean;
     zoomed?: boolean;
     zoomCombo: string;
-    flip?: "term" | "convo" | null;
     flipCombo?: string;
-    onflip?: (view: "term" | "convo") => void;
+    switchState?: TileSwitchState;
+    onflip?: () => void;
     menuOpen?: boolean;
     tmuxMenuOpen?: boolean;
     forwardMenuOpen?: boolean;
@@ -195,15 +195,6 @@
 
   /** `pointerover` 는 마크업이 아니라 코드에서 건다 — 상호작용이 아닌 캐시 갱신이라 역할을 지어 붙이지 않는다(a11y) */
   let headEl = $state<HTMLDivElement | null>(null);
-  /** 카드 뒤집기(`pane/flip-motion.ts`)가 면이 바뀌는 프레임까지 옛 면 색(`--flip-ink`)을 붙잡는다 */
-  const flipHead = $derived(flip !== null);
-  $effect(() => {
-    const head = headEl;
-    const id = pane.id;
-    if (!head || !flipHead) return;
-    return registerFlipHead(id, head);
-  });
-
   function onHeadPointerOver(): void {
     refreshInfoSoon();
     measureName();
@@ -388,7 +379,6 @@
   class:active
   class:term={pane.kind === "local" || pane.kind === "ssh"}
   class:chat={pane.kind === "chat"}
-  class:talk={flip === "convo"}
   class:has-tools={tools?.bar !== undefined}
   class:keep-tools={tools?.keepBar === true}
   bind:this={headEl}
@@ -479,21 +469,23 @@
     </span>
   {/if}
 
-  {#if flip !== null}
-    {@const to = flip === "term" ? "convo" : "term"}
-    {@const label = t(to === "convo" ? "pane.flip.toConvo" : "pane.flip.toTerm")}
+  {#if switchState !== "hidden"}
+    {@const to = pane.kind === "chat" ? "term" : "chat"}
+    {@const label = t(to === "chat" ? "pane.switch.toChat" : "pane.flip.toTerm")}
+    {@const reason = switchReasonKey(switchState)}
     <button
       type="button"
       class="head-btn flip-toggle"
       data-flip-toggle
       data-flip-to={to}
-      title={flipCombo ? `${label} (${flipCombo})` : label}
+      title={reason ? t(reason) : flipCombo ? `${label} (${flipCombo})` : label}
       aria-label={label}
+      aria-disabled={switchState !== "ok"}
       onclick={(e) => {
         e.stopPropagation();
-        onflip?.(to);
+        if (switchState === "ok") onflip?.();
       }}
-      ><UiIcon name={to === "convo" ? "conversations" : "terminal"} size={ICON_SIZE} /></button
+      ><UiIcon name={to === "chat" ? "conversations" : "terminal"} size={ICON_SIZE} /></button
     >
   {/if}
 
@@ -581,10 +573,7 @@
     color: var(--fg-1);
   }
 
-  /*
-   * 터미널 · AI 타일 — 머리줄을 칠하지 않아 타일 판(터미널 면 `--term-bg-fill` · 대화 면 `--talk-bg-fill`)이 비친다. AI 권한 승인 · 자동 · 모두 색은 단계 신호라
-   * 터미널 글자색으로 바꾸지 않고 터미널 바탕 기준(`theme.css` 의 `--ai-term-lv*`)으로 바꿔 입는다.
-   */
+  /* 터미널 바탕에서 읽히도록 칩도 터미널 팔레트를 따른다. */
   .pane-head.term {
     --head-dim: color-mix(in srgb, var(--head-fg) 62%, transparent);
     --chip-tmux: var(--head-fg);
@@ -611,20 +600,15 @@
     --chip-tint-hover: 18%;
   }
 
-  /*
-   * `--flip-ink`(0 터미널 · 1 대화)는 `pane/flip-motion.ts` 가 수로 등록한다 — 뒤집는 동안은 그쪽 계단 키프레임이 정한다.
-   * 판 색은 타일 상자의 `--flip-ink` 가 같은 계단으로 바꾼다(`theme.css` 의 `.tile-frame.flips`).
-   */
   .pane-head.term {
-    --flip-ink: 0;
-    --head-fg: color-mix(in srgb, var(--fg-1) calc(var(--flip-ink) * 100%), var(--term-fg));
-    --logo-mono: color-mix(in srgb, var(--logo-mono-chrome) calc(var(--flip-ink) * 100%), var(--term-fg));
-    --logo-mono-inverse: color-mix(in srgb, var(--logo-mono-chrome-inverse) calc(var(--flip-ink) * 100%), var(--term-bg));
+    --head-fg: var(--term-fg);
+    --logo-mono: var(--term-fg);
+    --logo-mono-inverse: var(--term-bg);
     background: none;
     /* 미니 게이지의 찬 막대(`--ai-c` ← `--ai-lv*`)는 칩 안에서 같은 값으로 다시 선언한다(아래 `.ai-chip`) */
-    --head-ai-lv2: color-mix(in srgb, var(--ai-lv2) calc(var(--flip-ink) * 100%), var(--ai-term-lv2));
-    --head-ai-lv3: color-mix(in srgb, var(--ai-lv3) calc(var(--flip-ink) * 100%), var(--ai-term-lv3));
-    --head-ai-lv4: color-mix(in srgb, var(--ai-lv4) calc(var(--flip-ink) * 100%), var(--ai-term-lv4));
+    --head-ai-lv2: var(--ai-term-lv2);
+    --head-ai-lv3: var(--ai-term-lv3);
+    --head-ai-lv4: var(--ai-term-lv4);
     --chip-ai-approve: var(--head-ai-lv2);
     --chip-ai-auto: var(--head-ai-lv3);
     --chip-ai-all: var(--head-ai-lv4);
@@ -634,10 +618,6 @@
     --ai-lv2: var(--head-ai-lv2);
     --ai-lv3: var(--head-ai-lv3);
     --ai-lv4: var(--head-ai-lv4);
-  }
-
-  .pane-head.term.talk {
-    --flip-ink: 1;
   }
 
   /* AI 읽기 허용은 머리줄에 색을 입히지 않는다 — 켠 옵션일 뿐 AI 가 지금 이 타일에서 일한다는 뜻이 아니다 */
@@ -890,6 +870,11 @@
   .head-btn:hover {
     color: var(--fg-2);
     background: color-mix(in srgb, var(--fg) 7%, var(--surface-hover));
+  }
+
+  .flip-toggle[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .pane-head.term .head-btn {

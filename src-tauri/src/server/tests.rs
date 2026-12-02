@@ -116,14 +116,15 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::check_grade("agent_conversation_links", Grade::Write).unwrap_err().code, code::GRADE_MISMATCH);
     assert_eq!(frame::check_grade("agent_states_snapshot", Grade::Write).unwrap_err().code, code::GRADE_MISMATCH);
     assert!(frame::check_grade("agent_state_forget", Grade::Write).is_ok());
-    assert!(frame::check_grade("agent_state_interrupt", Grade::Write).is_ok());
-    assert_eq!(frame::check_grade("agent_state_interrupt", Grade::Read).unwrap_err().code, code::GRADE_MISMATCH);
     assert!(frame::check_grade("agent_conversation_launched", Grade::Write).is_ok());
     assert_eq!(frame::check_grade("agent_conversation_launched", Grade::Read).unwrap_err().code, code::GRADE_MISMATCH);
     assert_eq!(frame::check_grade("agent_state_forget", Grade::Read).unwrap_err().code, code::GRADE_MISMATCH);
     assert_eq!(frame::check_grade("agent_state_forget", Grade::Approve).unwrap_err().code, code::APPROVE_REFUSED);
-    // ③-3b2 — 신호 토큰 op 넷과 과도기 볼트 op 는 없다(토큰·볼트 값이 파이프를 타지 않는다).
-    for op in ["signal_issue", "signal_revoke", "signal_written", "signal_live", "vault_credential_transitional"] {
+    // 옛 GUI 가 이 op 를 보내도 서버는 어느 등급으로도 받지 않는다.
+    for op in [
+        "signal_issue", "signal_revoke", "signal_written", "signal_live", "vault_credential_transitional",
+        "tile_permission_face", "tile_permission_snapshot", "tile_permission_decide", "agent_state_interrupt",
+    ] {
         for g in [Grade::Read, Grade::Write] {
             assert_eq!(frame::check_grade(op, g).unwrap_err().code, code::UNKNOWN_OP, "{op}");
         }
@@ -187,12 +188,6 @@ fn grades_are_checked_per_op() {
         ),
         (7, 50, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
-    // 판 22(타일 권한 카드 — `server::tile_permission`) — 스냅숏 = 읽기 · 사람의 결정 = 쓰기(승인 등급은 거부), MIN 은 그대로.
-    assert_eq!(frame::TILE_PERMISSION_PROTOCOL, 22);
-    assert!(frame::check_grade("tile_permission_snapshot", Grade::Read).is_ok());
-    assert!(frame::check_grade("tile_permission_decide", Grade::Write).is_ok());
-    assert_eq!(frame::check_grade("tile_permission_decide", Grade::Approve).unwrap_err().code, code::APPROVE_REFUSED);
-    assert!(super::tile_permission::is_op("tile_permission_decide") && super::tile_permission::is_op("tile_permission_snapshot"));
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
     for op in ["producer_chat_attach", "producer_chat_status", "producer_chat_list"] {
@@ -211,12 +206,6 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::RESOURCE_PROTOCOL, 18);
     // 판 19(사이드 채팅 v2) → 판 21(보는 창 여럿 — 뜻이 바뀌어 사이드 채팅 op 는 21 부터), MIN 은 그대로.
     assert_eq!(frame::SIDE_CHAT_VIEWERS_PROTOCOL, 21);
-    // 판 23(질문 카드의 답 · agent_state_interrupt) — MIN 은 그대로.
-    assert_eq!(frame::TILE_QUESTION_PROTOCOL, 23);
-    // 판 24(면 규칙 — tile_permission_face) — MIN 은 그대로.
-    assert_eq!(frame::TILE_FACE_PROTOCOL, 24);
-    assert!(frame::check_grade("tile_permission_face", Grade::Write).is_ok());
-    assert!(super::tile_permission::is_op("tile_permission_face"));
     // 판 25(완료 확인 공유 — agent_state_seen · agent-seen) — MIN 은 그대로.
     assert_eq!(frame::AGENT_SEEN_PROTOCOL, 25);
     assert!(frame::check_grade("agent_state_seen", Grade::Write).is_ok());

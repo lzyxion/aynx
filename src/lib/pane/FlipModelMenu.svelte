@@ -13,9 +13,7 @@
 
 <script lang="ts">
   /**
-   * 모델 메뉴 하나 — AI 타일 대화 면 · 채팅 타일 · 사이드 채팅이 같이 쓴다. 누름만 올린다 — 보내는 길(허용 목록 · 서버 op · 메뉴 통로)은 부르는 쪽 몫이다(불변식 4).
-   * Codex 게이지에 Default 고리가 없는 것은 한 줄로 되돌리는 명령이 없어서다.
-   * 기본은 `document.body` 로 옮겨 그린다 — 카드 뒤집기(`transform`) 상자 안에서는 `position: fixed` 의 기준이 창이 아니고, 대화 면의 캡처 단계 키가 메뉴 키를 먼저 가로챈다.
+   * 채팅 타일과 사이드 채팅의 모델 메뉴. 고른 값을 적용하는 일은 부르는 쪽이 맡는다.
    * 사이드 채팅은 `portal={false}` — 독(z-index 100) 밖으로 옮기면 독 뒤로 숨는다.
    */
   import { untrack } from "svelte";
@@ -32,7 +30,6 @@
     models,
     levels,
     effort,
-    ring,
     defaultEffort = null,
     note = "",
     warn = null,
@@ -51,9 +48,8 @@
     cli: string;
     models: readonly FlipModelRow[];
     levels: readonly string[];
-    /** `""` = Default 고리(ring 일 때) */
+    /** `""` = Default 고리 */
     effort: string;
-    ring: boolean;
     /** Default 고리에 덧붙일 CLI 기본 강도 낱말(채팅 타일) */
     defaultEffort?: string | null;
     note?: string;
@@ -163,7 +159,7 @@
       stops[next].focus({ preventScroll: true });
       return;
     }
-    // 뒤의 입력 칸 · 대화 면 키가 받지 않게
+    // 뒤의 입력 칸이 받지 않게
     if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) ev.stopPropagation();
   }
 
@@ -307,9 +303,8 @@
   <ChatEffortGauge
     {levels}
     value={effort}
-    nameOf={(e) => (e ? effortName(e) : ring ? effortName("") : "")}
-    noDefault={!ring}
-    defaultEffort={ring ? defaultEffort : null}
+    nameOf={effortName}
+    {defaultEffort}
     {touch}
     onpick={(e) => oneffort(e)}
   />

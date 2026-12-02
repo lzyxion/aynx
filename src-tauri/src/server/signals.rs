@@ -15,7 +15,6 @@ pub(crate) fn is_signal_op(op: &str) -> bool {
         op,
         "agent_states_snapshot"
             | "agent_state_forget"
-            | "agent_state_interrupt"
             | "agent_state_seen"
             | "agent_conversation_links"
             | "agent_conversation_launched"
@@ -28,11 +27,6 @@ struct ForgetArg {
     /// 없으면 옛 뜻(`ForgetCause::Session`)
     #[serde(default)]
     cause: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct StreamArg {
-    stream: String,
 }
 
 #[derive(Deserialize)]
@@ -79,21 +73,6 @@ pub(crate) fn handle(op: &str, b: Value, _ctx: &ConnCtx) -> Result<Value, WireEr
             let a: ForgetArg = body(b)?;
             crate::agent_state::forget_by(&a.stream, crate::agent_state::ForgetCause::parse(a.cause.as_deref()));
             Ok(Value::Null)
-        }
-        "agent_state_interrupt" => {
-            let a: StreamArg = body(b)?;
-            if !crate::tile_env::stream_ok(&a.stream) {
-                return Err(WireError::new(code::BAD_BODY, "bad stream".to_owned()));
-            }
-            // 신호 평면과 같은 이벤트 이름으로 방송해야 창 · 탭 점이 같은 길로 풀린다
-            let payload = crate::agent_state::interrupt(&a.stream);
-            let interrupted = payload.is_some();
-            if let Some(p) = payload {
-                super::hub::emit(crate::agent_signal::EVENT, p);
-            }
-            super::tile_permission::interrupted(&a.stream);
-            super::messenger_bridge::untend(&a.stream);
-            Ok(serde_json::json!({ "interrupted": interrupted }))
         }
         "agent_state_seen" => {
             let a: SeenArg = body(b)?;

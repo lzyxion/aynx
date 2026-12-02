@@ -26,8 +26,7 @@
   import DropOverlay from "$lib/pane/DropOverlay.svelte";
   import PaneHeader from "$lib/pane/PaneHeader.svelte";
   import { albumScreens } from "$lib/app/album-screen.svelte.js";
-  import AiFlip from "$lib/pane/AiFlip.svelte";
-  import { canFlipPane, flipViewOf, setFlipView } from "$lib/pane/ai-flip.svelte.js";
+  import { switchTile, terminalWaitingForChat, tileSwitchOf } from "$lib/app/tile-switch.svelte.js";
   import PanePopovers from "$lib/pane/PanePopovers.svelte";
   import { ChipMoreMenuController, type ChipMoreItem } from "$lib/pane/chip-more-menu.svelte.js";
   import { openResourceView } from "$lib/app/usage-view.svelte.js";
@@ -562,7 +561,6 @@
 >
   {#each boxes as item (item.pane.id)}
     {@const localOrchScreen = isRemote && !!item.tab.orch && !!albumScreens[item.tab.id]?.path}
-    {@const flipFace = isTerminalPane(item.pane) && canFlipPane(item.pane) ? flipViewOf(item.pane.id) : null}
     <!--
       키는 pane.id — 트리 모양 · 소속 탭이 바뀌어도 이 상자는 산다. `out:` 은 두지 않는다 — 상자가 사는 동안
       `<Terminal>` 도 살고 그 언마운트가 곧 세션 종료다. 닫힘의 모양은 `.tile-ghosts` 층의 복제본이 그린다.
@@ -574,8 +572,6 @@
       class:chrome={!isTerminalPane(item.pane) && !item.pane.startProject}
       class:start={!!item.pane.startProject}
       class:bare={item.pane.kind === "start" && !item.pane.startProject && item.paneCount === 1}
-      class:flips={flipFace !== null}
-      class:talk={flipFace === "convo"}
       class:glass-tile={!isTerminalPane(item.pane) && !(item.pane.kind === "start" && !item.pane.startProject)}
       class:hidden={localOrchScreen ? item.pane.kind !== "run" || (item.tab.id !== activeId && item.tab.id !== leavingId) : !item.shown}
       class:leaving={item.tab.id === leavingId}
@@ -607,9 +603,9 @@
           aiMenuOpen={ai.aiMenu?.paneId === item.pane.id || dbm.at?.paneId === item.pane.id}
           zoomed={item.zoomed}
           {zoomCombo}
-          flip={flipFace}
+          switchState={tileSwitchOf(item.pane)}
           {flipCombo}
-          onflip={(v) => setFlipView(item.pane.id, v)}
+          onflip={() => void switchTile(item.pane)}
           menuOpen={tmc.tileMenu?.paneId === item.pane.id}
           tmuxMenuOpen={tm.tmuxMenu?.paneId === item.pane.id}
           forwardMenuOpen={fm.forwardMenu?.paneId === item.pane.id}
@@ -756,7 +752,7 @@
             pane={item.pane}
             visible={item.shown}
             onmenu={(x, y, ctx) => {
-              // 대화 본문 우클릭 — 대화 면과 같은 상자 · 같은 통로(입력 칸은 브라우저 기본 메뉴 그대로)
+              // 채팅 본문 우클릭(입력 칸은 브라우저 기본 메뉴 그대로)
               tmc.tileMenuTrigger = null;
               openTileMenu(item, x, y, ctx);
             }}
@@ -775,51 +771,39 @@
               }}
             />
           {/if}
-        {:else}
-          <!-- 감싸개는 모든 터미널 타일에 늘 선다 — AI 판정에 따라 생겼다 사라지면 `<Terminal>` 이 재마운트된다(= 세션 종료) -->
-          <AiFlip
+        {:else if !terminalWaitingForChat(item.pane.id)}
+          <Terminal
             pane={item.pane}
-            sessionId={sessionOf?.(item.pane.id) ?? null}
-            shown={item.shown}
+            visible={item.shown}
+            active={item.visible && item.focused}
+            onactivity={() => onactivity?.(item.tab.id)}
+            onstatus={(paneId, status) => onstatus?.(item.tab.id, paneId, status)}
+            {onsession}
+            {ontitle}
+            {onshell}
+            {ontmux}
+            {oncommand}
+            onbroadcast={(data, source) => broadcast(item.tab, item.pane.id, data, source)}
+            onrequestedit={() => oneditremote?.(item.tab.id, item.pane.id)}
             onopenpath={(target, line) => onopenpath?.(item.tab.id, item.pane.id, target, line)}
             onmenu={(x, y, ctx) => {
+              // 터미널 본문 우클릭 — 헤더 우클릭과 **같은 메뉴 한 벌**을 커서 자리에 연다
+              // (docs/log/2026-09-05-terminal-context-menu.md). 되돌릴 버튼은 없다.
               tmc.tileMenuTrigger = null;
               openTileMenu(item, x, y, ctx);
             }}
-          >
-            <Terminal
-              pane={item.pane}
-              visible={item.shown}
-              active={item.visible && item.focused}
-              onactivity={() => onactivity?.(item.tab.id)}
-              onstatus={(paneId, status) => onstatus?.(item.tab.id, paneId, status)}
-              {onsession}
-              {ontitle}
-              {onshell}
-              {ontmux}
-              {oncommand}
-              onbroadcast={(data, source) => broadcast(item.tab, item.pane.id, data, source)}
-              onrequestedit={() => oneditremote?.(item.tab.id, item.pane.id)}
-              onopenpath={(target, line) => onopenpath?.(item.tab.id, item.pane.id, target, line)}
-              onmenu={(x, y, ctx) => {
-                // 터미널 본문 우클릭 — 헤더 우클릭과 **같은 메뉴 한 벌**을 커서 자리에 연다
-                // (docs/log/2026-09-05-terminal-context-menu.md). 되돌릴 버튼은 없다.
-                tmc.tileMenuTrigger = null;
-                openTileMenu(item, x, y, ctx);
-              }}
-              {confirmHostKey}
-              {promptPassword}
-              {promptPassphrase}
-              onexit={() => {
-                /*
-                  종료해도 패널과 버퍼는 남긴다 — Terminal 이 스스로 '종료됨' 배너로 넘어가고
-                  (Enter = 다시 접속 · Ctrl+D = 닫기), 상태 배지는 언마운트에서 거둔다.
-                  docs/log/2026-09-03-keys-ended-focus.md
-                */
-              }}
-              onclose={() => onclosepane?.(item.tab.id, item.pane.id)}
-            />
-          </AiFlip>
+            {confirmHostKey}
+            {promptPassword}
+            {promptPassphrase}
+            onexit={() => {
+              /*
+                종료해도 패널과 버퍼는 남긴다 — Terminal 이 스스로 '종료됨' 배너로 넘어가고
+                (Enter = 다시 접속 · Ctrl+D = 닫기), 상태 배지는 언마운트에서 거둔다.
+                docs/log/2026-09-03-keys-ended-focus.md
+              */
+            }}
+            onclose={() => onclosepane?.(item.tab.id, item.pane.id)}
+          />
         {/if}
       </div>
 

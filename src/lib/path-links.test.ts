@@ -112,7 +112,7 @@ describe("findPathLinks — 잡는 모양", () => {
     ]);
     expect(oscLinkAction("file:///C:/pics/a.png", true)).toEqual({ kind: "doc", path: "C:/pics/a.png" });
     expect(oscLinkAction("file:///C:/pics/a.pdf", true)).toBeNull();
-    // 대화 면(사이드 채팅 · AI 타일)도 같은 판정 — 구분자가 있는 그림 경로는 걸고, 맨 이름은 터미널 밖에선 걸지 않는다
+    // 대화 면(사이드 채팅 · 채팅 타일)도 같은 판정 — 구분자가 있는 그림 경로는 걸고, 맨 이름은 터미널 밖에선 걸지 않는다
     expect(codePathLink(String.raw`C:\shots\a.png`)).toMatchObject({ form: "abs" });
     expect(prosePathLinks("saved to out/chart.svg and logo.png").map((m) => m.path)).toEqual(["out/chart.svg"]);
   });

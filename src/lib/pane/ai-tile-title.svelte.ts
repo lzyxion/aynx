@@ -3,19 +3,13 @@
 // 컴포넌트 초기화 중에 불러야 한다(`$effect` · `$derived` 를 만든다).
 
 import { untrack } from "svelte";
-import { agentConversationTitleRemote, agentConversationTranscript, type TranscriptPage } from "$lib/context";
+import { agentConversationTitleRemote, agentConversationTranscript } from "$lib/context";
 import type { AgentLink } from "$lib/agent-sessions";
-import { conversationList } from "$lib/app/agent-sessions.svelte.js";
+import { confirmRecordedConversation, conversationList } from "$lib/app/agent-sessions.svelte.js";
 import { agentSignalsOf } from "$lib/app/agent-status.svelte.js";
 import { chatTileTitle, listedTitleOf, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
 import { setPaneTools } from "$lib/pane/pane-tools.svelte.js";
 import { titleRead, TITLE_RETRY_MS, turnRunning, type TitleReadKeys } from "$lib/pane/ai-tile-title-rule";
-
-export interface AiTileTitle {
-  readonly title: string | null;
-  /** 로컬 최신 쪽(`before === null`) 읽기를 감싼다 — 대화 면이 받은 쪽의 제목도 같은 자리에 적는다 */
-  latest(conv: string, load: () => Promise<TranscriptPage>): Promise<TranscriptPage>;
-}
 
 /** 로컬 연결의 세션 번호 칸 — 로컬 조회는 세션 번호를 쓰지 않는다 */
 const LOCAL_SESSION = 0;
@@ -25,22 +19,24 @@ export function createAiTileTitle(o: {
   /** `aiTileTitleOn` */
   on: () => boolean;
   link: () => AgentLink | null;
-  /** 대화 면이 보이는 동안은 따라가기가 최신 쪽을 읽는다 — 로컬은 따로 읽지 않는다 */
-  convoOpen: () => boolean;
   /** SSH 타일 — 원격 기록은 제목을 싣지 않아 제목 명령으로만 얻는다 */
   remote: () => boolean;
   /** 타일 세션 번호(원격 조회의 `id`) — `null` 이면 끊김 · 아직 안 붙음 */
   sessionId: () => number | null;
-}): AiTileTitle {
+}): void {
   let page = $state<ChatTilePageTitle | null>(null);
   let seq = 0;
 
-  async function latest(conv: string, load: () => Promise<TranscriptPage>): Promise<TranscriptPage> {
+  async function latestLocal(link: AgentLink): Promise<string | undefined> {
     const s = ++seq;
-    const p = await load();
+    const conv = link.id;
+    const p = await agentConversationTranscript(link.agent, conv, null, 1);
     // 늦게 온 옛 응답이 새 것을 덮지 않게 — 다른 대화의 것은 `chatTileTitle` 이 id 로 버린다
-    if (s === seq) page = { conv, title: p.title ?? null, empty: p.items.length === 0 };
-    return p;
+    if (s === seq) {
+      page = { conv, title: p.title ?? null, empty: p.items.length === 0 };
+      if (!page.empty) confirmRecordedConversation(o.paneId(), conv);
+    }
+    return p.title;
   }
 
   async function latestRemote(conv: string, read: () => Promise<string | null>): Promise<string | null> {
@@ -89,8 +85,6 @@ export function createAiTileTitle(o: {
     const next: TitleReadKeys = { link: linkKey, sessionId: remote ? o.sessionId() : LOCAL_SESSION, running, stopAt };
     const prev = seen;
     seen = next;
-    // 로컬은 대화 면이 보이는 동안 그 면의 읽기가 적는다 — 원격 기록은 제목을 싣지 않아 면과 상관없이 읽는다
-    if (!remote && o.convoOpen()) return;
     const l = untrack(o.link);
     if (!l || next.sessionId === null) return;
     const known = untrack(() => page !== null && page.conv === l.id && !!page.title);
@@ -101,7 +95,7 @@ export function createAiTileTitle(o: {
       return retrying(paneId, () => latestRemote(l.id, () => agentConversationTitleRemote(sid, l.agent, l.id)));
     }
     // 한 항목이 가장 가벼운 조회다(Rust 가 1~200 으로 묶는다) — 항목은 버리고 제목만
-    return retrying(paneId, async () => (await latest(l.id, () => agentConversationTranscript(l.agent, l.id, null, 1))).title);
+    return retrying(paneId, () => latestLocal(l));
   });
 
   const title = $derived.by(() => {
@@ -121,11 +115,4 @@ export function createAiTileTitle(o: {
     if (!o.on()) return;
     return setPaneTools(o.paneId(), { name: () => title });
   });
-
-  return {
-    get title() {
-      return title;
-    },
-    latest,
-  };
 }

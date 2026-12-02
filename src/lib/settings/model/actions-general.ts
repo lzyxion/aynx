@@ -127,7 +127,7 @@ export function setClaudeStatusline(on: boolean) {
 }
 
 export function setChatTile(on: boolean) {
-  settings.current.ai.chat_tile = on ? true : undefined;
+  settings.current.ai.chat_tile = on ? undefined : false;
 }
 
 export function setAiLaunchForm(form: string) {

@@ -40,7 +40,7 @@ export function classifyDocHref(href: string): DocHref {
   return anchor === "" ? { kind: "path", path } : { kind: "path", path, anchor };
 }
 
-/** 대화 면의 링크 주소 → 터미널 경로 링크와 같은 토막. 문서 링크와 달리 그 타일 셸의 폴더 기준으로 푼다(부르는 쪽) */
+/** 대화 면의 링크 주소 → 터미널 경로 링크와 같은 토막. 문서 링크와 달리 채팅의 작업 폴더 기준으로 푼다(부르는 쪽) */
 export function hrefPathLink(href: string): PathMatch | null {
   const h = classifyDocHref(href);
   if (h.kind !== "path") return null;

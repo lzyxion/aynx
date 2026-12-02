@@ -1,8 +1,14 @@
+<script lang="ts" module>
+  export interface ComposerGate {
+    text: string;
+  }
+</script>
+
 <script lang="ts">
   /**
-   * 대화 면 · 채팅 입력 칸 — IME 조합 중의 Enter 는 보내지 않는다(`pane/ai-flip-keys.ts` 의 `composerEnter`). 글은 이 컴포넌트의 상태에만 있다(저장 · 로그 없음).
-   * `leading` 을 주면 두 줄 상자, 없으면 한 줄 알약(프로듀서 채팅)이다. `stoppable` 은 `busy` 와 달리 보내기를 막지 않는다 — TUI 는 도는 중에도 다음 말을 대기열에 받는다.
-   * 타일 안의 칸(대화 면 · 채팅 타일)은 `ondropdata` 를 주지 않는다 — 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
+   * 채팅 입력 칸 — IME 조합 중의 Enter 는 보내지 않는다(`pane/ai-flip-keys.ts` 의 `composerEnter`). 글은 이 컴포넌트의 상태에만 있다(저장 · 로그 없음).
+   * `leading` 을 주면 두 줄 상자, 없으면 한 줄 알약(프로듀서 채팅)이다.
+   * 채팅 타일의 칸은 `ondropdata` 를 주지 않는다 — 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
    * 여기서 받으면 캔버스까지 올라가지 않아 캔버스의 미리보기가 남는다. 주는 곳은 캔버스 밖(사이드 채팅)뿐이다.
    */
   import { untrack, type Snippet } from "svelte";
@@ -12,19 +18,14 @@
   import { attachmentsReady, clipboardFiles, type ComposerAttachment } from "$lib/pane/composer-attachments";
   import { FS_DRAG_TYPE } from "$lib/fs-drag";
 
-  import type { ComposerGate } from "$lib/pane/ai-flip.svelte.js";
-
   let {
-    permission = false,
     onsend,
-    onterminal,
     inField,
     leading,
     above,
     gate = null,
     busy = false,
     steer = false,
-    stoppable = false,
     oninterrupt,
     stopTitle,
     prefill = null,
@@ -36,14 +37,11 @@
     placeholder,
     enterNewline = false,
     terminalKeys = false,
-    compact,
     touch = false,
     inputEl = $bindable(null),
   }: {
-    permission?: boolean;
     /** 참이면 보냈다(칸을 비운다) */
     onsend: (text: string) => boolean;
-    onterminal: () => void;
     inField?: Snippet;
     leading?: Snippet;
     above?: Snippet;
@@ -52,14 +50,13 @@
     busy?: boolean;
     /** 채팅 타일만 — 턴 중에도 글이나 첨부를 끼워 넣을 수 있다 */
     steer?: boolean;
-    stoppable?: boolean;
     oninterrupt?: () => void;
-    /** [중지] 말풍선 — 없으면 기본 문구(채팅 타일만 Esc 표기를 준다) */
+    /** [중지] 말풍선 — 없으면 기본 문구(채팅 타일과 사이드 채팅은 Esc 표기를 준다) */
     stopTitle?: string;
     /** 번호가 바뀔 때마다 한 번 채우기만 한다(보내지 않는다) */
     prefill?: { text: string; n: number } | null;
     onprefilled?: (n: number) => void;
-    placeholder?: string;
+    placeholder: string;
     attachments?: readonly ComposerAttachment[];
     onremove?: (id: number) => void;
     onattach?: (files: File[]) => void;
@@ -69,7 +66,6 @@
     enterNewline?: boolean;
     /** 전역 단축키가 이 칸에서도 먹는다(`keybindings` 의 `isTerminalKeysInput`) */
     terminalKeys?: boolean;
-    compact?: boolean;
     /** 두 줄 상자의 아래 줄 여백을 키운다 — 넓힌 누르는 자리가 글 줄을 덮지 않게 */
     touch?: boolean;
     inputEl?: HTMLTextAreaElement | null;
@@ -129,7 +125,7 @@
 
   const canSend = $derived((text.trim() !== "" || attachments.length > 0) && attachmentsReady(attachments));
   const steerSend = $derived(busy && steer && (text.trim() !== "" || attachments.length > 0));
-  const stopInPlace = $derived((busy && !steerSend) || (stoppable && text.trim() === "" && attachments.length === 0));
+  const stopInPlace = $derived(busy && !steerSend);
 
   function submit(): void {
     if (!canSend || gate || (busy && !steer)) return;
@@ -207,36 +203,18 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="composer"
-  class:compact={compact ?? (!!inField || !!leading || !!above)}
+  class:compact={!!inField || !!leading || !!above}
   class:drag-over={dragOver}
   data-flip-composer
   ondragover={onDragOver}
   ondragleave={onDragLeave}
   ondrop={onDrop}
 >
-  {#if permission}
-    <button type="button" class="answer btn btn-secondary btn-sm" data-flip-answer onclick={onterminal}
-      >{t("pane.flip.answerInTerminal")}</button
-    >
-  {:else}
-    {#if gate && !gate.card && !gate.quiet}
-      <div class="gate-line" role="status" data-flip-gate="line">{gate.text}</div>
-    {:else if gate && !gate.quiet}
-      <div class="gate-card" role="status" data-flip-gate="card">
-        <div class="gate-text">{gate.text}</div>
-        {#if gate.terminal}
-          <button type="button" class="btn btn-secondary btn-sm" data-flip-gate-terminal onclick={onterminal}
-            >{t("pane.flip.gate.toTerminal")}</button
-          >
-        {/if}
-        {#if gate.action}
-          <button type="button" class="btn btn-primary btn-sm" data-flip-gate-action onclick={gate.action.run}>{gate.action.label}</button>
-        {/if}
-        {#if gate.tip}<div class="gate-tip">{gate.tip}</div>{/if}
-      </div>
-    {/if}
+  {#if gate}
+    <div class="gate-line" role="status" data-flip-gate="line">{gate.text}</div>
+  {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="wrap" class:two={twoRow} class:blocked={gate?.quiet === true} onmousedown={onWrapMousedown}>
+    <div class="wrap" class:two={twoRow} onmousedown={onWrapMousedown}>
       {#if above}
         <div class="above" data-flip-above>{@render above()}</div>
       {/if}
@@ -278,8 +256,7 @@
         bind:value={text}
         bind:clientWidth={fieldW}
         rows="1"
-        placeholder={gate?.quiet ? gate.text : (placeholder ?? t("pane.flip.composer.placeholder"))}
-        readonly={gate?.quiet === true}
+        {placeholder}
         aria-label={t("pane.flip.composer.aria")}
         spellcheck="false"
         autocomplete="off"
@@ -305,7 +282,6 @@
         {@render sendButton()}
       {/if}
     </div>
-  {/if}
 </div>
 
 {#snippet sendButton()}
@@ -314,8 +290,8 @@
       type="button"
       class="send stop"
       data-flip-interrupt
-      title={stopTitle ?? t(busy ? "pane.flip.composer.interrupt" : "pane.flip.composer.stop")}
-      aria-label={stopTitle ?? t(busy ? "pane.flip.composer.interrupt" : "pane.flip.composer.stop")}
+      title={stopTitle ?? t("pane.flip.composer.interrupt")}
+      aria-label={stopTitle ?? t("pane.flip.composer.interrupt")}
       onclick={() => {
         oninterrupt();
         inputEl?.focus({ preventScroll: true });
@@ -362,10 +338,6 @@
 
   .wrap.two {
     border-radius: 20px;
-  }
-
-  .wrap.blocked {
-    border-style: dashed;
   }
 
   .wrap:focus-within {
@@ -525,39 +497,10 @@
     text-overflow: ellipsis;
   }
 
-  .answer {
-    width: 100%;
-    justify-content: center;
-  }
-
   .gate-line {
     margin-bottom: var(--space-2);
     font-size: var(--t-xs);
     color: var(--fg-3);
-  }
-
-  .gate-card {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-2);
-    margin-bottom: var(--space-2);
-    padding: var(--space-3);
-    font-size: var(--t-sm);
-    color: var(--fg-1);
-    background: var(--surface-field);
-    border: 1px solid var(--line-strong);
-    border-radius: 10px;
-  }
-
-  .gate-card .btn {
-    justify-content: center;
-  }
-
-  .gate-tip {
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    overflow-wrap: anywhere;
   }
 
   .wrap:not(.two) .in-field {

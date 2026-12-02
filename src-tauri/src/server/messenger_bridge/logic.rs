@@ -856,7 +856,6 @@ struct Tend {
 }
 
 /// **다리가 돌보는 스트림** — 다리 턴 ∪ 단추 달린 권한 알림을 보낸 스트림. 다리는 이 스트림의 카드에만 답한다(→ docs/invariants.md 전문 4).
-/// 돌보는 동안 다리는 그 스트림 권한 카드의 **보는 쪽 하나**다(`server::tile_permission` 의 다리 표지).
 #[derive(Default)]
 pub(crate) struct Tending {
     map: HashMap<String, Tend>,
@@ -1148,9 +1147,8 @@ pub(crate) fn card_buttons(id: &str) -> Vec<Button> {
 /// `reason` 은 사건 `gone` 의 까닭 낱말.
 pub(crate) fn gone_text(reason: &str) -> String {
     match reason {
-        "allowed" | "allowed-session" => tr!(ko: "앱에서 허용했습니다", en: "Allowed in the app"),
+        "allowed" => tr!(ko: "앱에서 허용했습니다", en: "Allowed in the app"),
         "denied" => tr!(ko: "앱에서 거절했습니다", en: "Denied in the app"),
-        "released" => tr!(ko: "터미널에서 답하도록 넘겼습니다", en: "Handed over to the terminal"),
         "terminal" => tr!(ko: "터미널에서 답했습니다", en: "Answered in the terminal"),
         "timeout" => tr!(ko: "시간이 지나 터미널로 넘어갔습니다", en: "Timed out — handed over to the terminal"),
         "no-viewer" => tr!(ko: "보는 곳이 없어 터미널로 넘어갔습니다", en: "Nobody was viewing — handed over to the terminal"),

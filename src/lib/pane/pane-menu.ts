@@ -7,6 +7,7 @@
 
 import { hasSession, type PaneKind, type Tr } from "$lib/session";
 import { snippetSaveLabel } from "$lib/snippets";
+import { switchReasonKey, type TileSwitchState } from "$lib/chat-tile/switch";
 import { AI_STAGE_NAME, type AiStage } from "$lib/delegation";
 import { DB_AI_NAME, type DbAiLevel } from "$lib/db-ai";
 
@@ -141,8 +142,8 @@ export interface PaneMenuCtx {
   sideChatFork?: boolean;
   /** 종류만으로 갈리지 않는 빌림(원격 문서 타일) — 참이면 분리를 그리지 않는다 */
   borrowed?: boolean;
-  /** 위 띠 ⋯(`MobileBar`)로 연 메뉴에만 넘긴다. `flip` = AI 타일의 지금 면(넘길 수 없으면 `null`) */
-  phone?: { flip: "term" | "convo" | null };
+  /** 위 띠 ⋯(`MobileBar`)로 연 메뉴에만 넘긴다. */
+  phone?: { flip: TileSwitchState };
   /** 폰 배치 — "분할 · 분리 ▸" 를 그리지 않는다 */
   solo?: boolean;
   /** 오케스트레이션 탭은 앱이 배치를 쥐므로 "분할 · 분리 ▸" 를 그리지 않는다 */
@@ -182,7 +183,7 @@ export interface TermMenuCtx extends PaneMenuCtx {
   sideChat?: boolean;
   /** 손가락으로 고른 선택의 띠(`term/TouchSelection.svelte`)에서 ⋯ 로 열었다 — 띠에 있는 복사 · 붙여넣기 · 모두 선택을 뺀다 */
   barEdits?: boolean;
-  /** AI 타일의 대화 면에서 열었다 — 같은 메뉴에서 붙여넣기 · 화면 지우기만 뺀다 */
+  /** 채팅 타일 본문에서 열었다 — 같은 메뉴에서 붙여넣기 · 화면 지우기만 뺀다 */
   convo?: boolean;
 }
 
@@ -196,12 +197,14 @@ function phoneRows(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenuItem[] {
   const phone = ctx.phone;
   if (phone === undefined) return [];
   const rows: PaneMenuItem[] = [];
-  if (phone.flip !== null) {
-    const toConvo = phone.flip === "term";
+  if (phone.flip !== "hidden") {
+    const toChat = kind === "local";
+    const reason = switchReasonKey(phone.flip);
     rows.push({
       action: "flip",
-      label: tr(toConvo ? "pane.flip.toConvo" : "pane.flip.toTerm"),
-      icon: toConvo ? "conversations" : "terminal",
+      label: tr(toChat ? "pane.switch.toChat" : "pane.flip.toTerm"),
+      icon: toChat ? "conversations" : "terminal",
+      ...(reason ? { disabled: true, title: tr(reason) } : {}),
     });
   }
   if (kind === "local" || kind === "chat") rows.push({ action: "files", label: tr("pane.header.folder.unknown"), icon: "folder" });
@@ -436,7 +439,7 @@ export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): Pan
     );
   }
 
-  // 편집 묶음 — 띠가 이미 낸 줄(`barEdits`)과 대화 면에 없는 것(붙여넣을 자리 · 지울 화면)을 뺀다
+  // 편집 묶음 — 띠가 이미 낸 줄(`barEdits`)과 채팅 본문에 없는 것(붙여넣을 자리 · 지울 화면)을 뺀다
   const edit: PaneMenuItem[] = [];
   if (!ctx.barEdits) {
     if (ctx.hasSelection) edit.push({ action: "copy", label: tr("pane.menu.copy"), icon: "copy" });

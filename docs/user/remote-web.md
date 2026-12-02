@@ -188,8 +188,7 @@ Phones and tablets open the same address too, and **they can do the same as a PC
   only picks the tile.
   **New tab** at the bottom of that screen opens the open sheet below, set to **New tab**. The **gear** in the head is the phone settings screen.
 - **Tile menu**: the **⋯** to the right of the top strip's pill opens the same menu as the ⋯ in a PC tile header (Server › Forwarding · remote files · tmux sessions · AI permissions ·
-  output · close …). Buttons that exist only in the header also appear at the top of this menu — **Switch to conversation / Switch to terminal** on AI tiles,
-  **Open folder** on local terminals, **Open branch tile**. A phone is always one tile in one window, so **Split · Detach ▸** (split left and right · split top and bottom · detach to a new window) is not in this
+  output · close …). Buttons that exist only in the header also appear at the top of this menu — **Open folder** on local terminals, **Open branch tile**. A phone is always one tile in one window, so **Split · Detach ▸** (split left and right · split top and bottom · detach to a new window) is not in this
   menu or the long-press menu (PCs have it, and wide remote windows have it as **Split ▸** without detach). The menu you get by long-pressing the terminal (copy, paste …) is unchanged.
 - **Open sheet**: pressing **+** in the top strip (or New tab on the picker screen) brings up a sheet from the bottom — New tile (default shell · each enabled AI agent ·
   local files), recent hosts (a green dot if connected), **All hosts · projects · DB**, past conversations, task plans (with the number awaiting review), and at the bottom [Alerts] and
@@ -209,8 +208,7 @@ Phones and tablets open the same address too, and **they can do the same as a PC
   Clicking a chip shows that workspace **on the picker screen only** (its head title becomes that name too), and you must click a tile row for the phone to go to that workspace, tab and tile
   — the main PC screen does not move. Pressing **New tab** in that state creates it in that workspace. A chip for a workspace the main PC has not opened yet
   shows only the notice "Not opened on the main PC yet", and New tab is off.
-- **AI tiles first appear on the conversation face.** When you first view an AI tile on a phone, the conversation face shows (change it to Terminal in phone settings › This device › AI tile opens to).
-  On the conversation face, the key strip and input box at the bottom are hidden.
+- **AI tiles** show the form open on the main PC. A terminal tile uses the key strip. A chat tile has its own message box.
 - **Side chat**: the speech bubble in the top strip opens the phone side chat.
 - **Bottom key strip**: (input mode) · **Ctrl** · Esc · Tab · arrows · ^C (Ctrl+C) · ⏎ (Enter) — the order and hiding after the leftmost input mode button are set under the key strip in phone
   settings. **Ctrl** stays on after one press and applies to **the next key** (Ctrl then `c` = Ctrl+C; an arrow = Ctrl+arrow). Pressing it again turns it off.
@@ -228,15 +226,15 @@ Phones and tablets open the same address too, and **they can do the same as a PC
   tile fits the phone again. When the main PC (or another window) takes the size back (by typing, for example), ⤢ turns itself off and the phone draws at that size again.
   This choice is remembered in that browser.
 - **Phone settings** ([Settings] in the sheet · the gear on the picker screen): **This device** — terminal font size (8–24; when it matches the main PC's value, it follows the main PC again) ·
-  Fit to this device (the same value as ⤢) · Input (Input box (default) · Direct — the same value as the key strip's leftmost button) · AI tile opens to (Chat (default) · Terminal) · Key strip (turn each key on or off, reorder) · Theme (**Main PC** (default — the main PC's theme settings as they are) · System = the phone's brightness · Light · Dark). These values are saved **in that
+  Fit to this device (the same value as ⤢) · Input (Input box (default) · Direct — the same value as the key strip's leftmost button) · Key strip (turn each key on or off, reorder) · Theme (**Main PC** (default — the main PC's theme settings as they are) · System = the phone's brightness · Light · Dark). These values are saved **in that
   browser only**, and the main PC's settings do not change (they apply only to the phone screen). **Main PC** — auto-approval can be changed only on the main PC, so only its current
   state shows · notification settings. **Manage this device** — Lock now (same as the status bar lock — the vault locks too) · Disconnect (closes this remote session —
   opening it again shows the unlock screen) · Unpair this device (to use it again, allow it anew on the main PC). [Open all settings] at the very bottom is the same settings screen as on a PC.
 - **Scroll · copy**: drag the terminal up and down to see past output. **Long-press** a word to select it, and keep your finger down and drag to
   extend the selection (hold your finger at the top or bottom edge to scroll on while selecting) — when you lift, **two handles** stand at the ends of the selection and a small bar shows above it (**Copy · Paste · Select all · ⋯**).
   Drag a handle to move that end; **⋯** opens the tile menu (without the three rows already on the bar). Long-pressing an empty spot shows the tile menu right away. Tap the terminal to
-  clear the selection. If the on-screen keyboard is up, it goes down when you long-press; the screen keeps its height until you lift, so the text does not move under your finger. On an AI tile's **conversation face**, in the **side chat** and in a **document tile**, long-press selects text the way the browser does (its own handles), and the app's bar (**Copy · Select all**) shows
-  above the selection in place of the browser's — on the conversation face and in a document tile the bar also has **⋯**, which opens the rest of that menu. Long-pressing a **link** there shows **Open link · Copy link**, and long-pressing an empty spot of a document shows its body menu (Select all · Find · Edit · New document).
+  clear the selection. If the on-screen keyboard is up, it goes down when you long-press; the screen keeps its height until you lift, so the text does not move under your finger. In the **side chat** and in a **document tile**, long-press selects text the way the browser does (its own handles), and the app's bar (**Copy · Select all**) shows
+  above the selection in place of the browser's — in a document tile the bar also has **⋯**, which opens the rest of that menu. Long-pressing a **link** there shows **Open link · Copy link**, and long-pressing an empty spot of a document shows its body menu (Select all · Find · Edit · New document).
   In a **file tile**, long-press a row for its menu (rows do not drag on a phone or touch device).
 - **Data · battery**: terminal tiles not on screen, and terminals while the phone browser is in the background, stop receiving after a short while. When you return, the output from that gap
   is received and drawn (if too much piled up, there is a "some output was lost" notice). If you return after a long time in the background and the connection is cut, the page reloads and

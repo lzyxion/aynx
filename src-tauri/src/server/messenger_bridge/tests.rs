@@ -332,7 +332,7 @@ fn card_table_and_press() {
     assert!(c.open(&id, "s", 3));
     c.forget(&id);
     assert_eq!(c.len(), 0);
-    for r in ["allowed", "allowed-session", "denied", "released", "terminal", "timeout", "no-viewer", "session-ended", "hook-gone"] {
+    for r in ["allowed", "denied", "terminal", "timeout", "no-viewer", "session-ended", "hook-gone"] {
         assert!(!gone_text(r).is_empty());
     }
     for r in [PressResult::Allowed, PressResult::Denied, PressResult::Already, PressResult::Closed, PressResult::Off] {
@@ -515,7 +515,7 @@ fn pty_writes_have_two_sites() {
 #[test]
 fn bridge_has_no_approval_path() {
     let bad = [
-        "Grade::Approve", "request_approve", "approve_operation", "ops_approve", "approve_in", "tile_permission_decide", "decide(",
+        "Grade::Approve", "request_approve", "approve_operation", "ops_approve", "approve_in", "decide(",
         "delegation::", "orchestration::", "vault_ops", "hub::vault", "producer::",
         // 채팅 타일 — op 이름(`chat_tile_decide` 등)과 stdin 줄 짓기를 모른다(창구는 `bridge_chat_tile_upper_bound`)
         "chat_tile_", "encode_",
@@ -543,8 +543,7 @@ fn bridge_has_no_approval_path() {
     }
 }
 
-/// 2단계 — 다리가 권한 카드에 답하는 길은 `server::tile_permission::resolve_from_bridge` 하나이고, 부르는 곳은 다리의 카드 누름 하나뿐이다
-/// (Allow · Deny 둘 — 세션 허용 · 풀기 · 답 없음). 다리 표지는 그 함수 · 보는 창 · 사건 거르기 · 창의 op 거절에만 쓰인다.
+/// 터미널 카드의 결정은 다리의 카드 누름 한 곳에서 Allow · Deny 로만 들어간다.
 #[test]
 fn bridge_answers_cards_through_one_function() {
     let mut calls = Vec::new();
@@ -565,12 +564,9 @@ fn bridge_answers_cards_through_one_function() {
     let f = &perm[perm.find("pub(crate) fn resolve_from_bridge(").unwrap()..];
     let f = &f[..f.find("\n}\n").unwrap()];
     assert!(f.contains("Decision::Allow } else { Decision::Deny }") && !f.contains("AllowSession") && !f.contains("Release") && !f.contains(".answer("));
-    // 창의 op 는 다리 표지를 받지 않는다 · 사건 몸에는 싣지 않는다
-    let op = &perm[perm.find("\"tile_permission_decide\" => {").unwrap()..];
-    assert!(op[..op.find("let w = watchers").unwrap()].contains("b.window == BRIDGE_WINDOW"));
     let emit = &perm[perm.find("fn emit(evs: Vec<Ev>)").unwrap()..];
     let emit = &emit[..emit.find("\n}\n").unwrap()];
-    assert!(emit.contains("real_watchers(") && emit.contains("w != BRIDGE_WINDOW") && !emit.contains(" watchers(&ev"));
+    assert!(emit.contains("messenger_bridge::on_card_events") && !emit.contains("hub::emit"));
     // 창 라벨이 될 수 없는 글자(Tauri 라벨은 영숫자 · `-` · `/` · `:` · `_`)
     assert!(crate::server::tile_permission::BRIDGE_WINDOW.chars().any(|c| !(c.is_ascii_alphanumeric() || "-/:_".contains(c))));
     // 3단계 — 채팅 모양 카드의 결정은 따로 한 길: 다리의 `chat_tile::bridge_resolve(` 한 곳(바깥 `RealEnv`) · 그 칸을 부르는 곳은 카드 누름 하나
@@ -1506,9 +1502,8 @@ fn live_card_buttons_with_fake_telegram() {
         std::thread::spawn(move || http(port, &raw))
     };
 
-    // ① 돌보지 않는 스트림은 예전 그대로 — 보는 창이 없으면 카드 없이 곧바로 빈 출력 · 메신저에는 아무것도 없다.
+    // ① 창이 붙어 있어도 돌보지 않는 스트림은 TUI 가 묻는다.
     let a = open_tile("a", 1);
-    a.detach();
     let label_a = format!("claude · {}", a.stream);
     let got = ask(&a, bash("claude", "Bash", "rm -rf build")).join().unwrap();
     assert!(got.contains(r#""state":"release""#), "{got}");
@@ -1516,6 +1511,7 @@ fn live_card_buttons_with_fake_telegram() {
     assert!(!fake.texts().iter().any(|t| t.contains(&label_a)), "돌보지 않으면 다리는 보지 않는다");
 
     // ② 다리 턴(돌봄) — 보는 창이 하나도 없어도 카드가 서고 단추 통이 나간다 · 남의 누름은 무시 · [허용] → 훅 출력 allow.
+    a.detach();
     tend_as_bridge_turn(&a.stream);
     let waiter = ask(&a, bash("claude", "Bash", "rm -rf build"));
     wait_for("단추 통", || fake.button_message(&label_a).is_some());
@@ -1577,11 +1573,11 @@ fn live_card_buttons_with_fake_telegram() {
     assert!(http(port, &perm_req(port, &a.stream, "post", &a.token, &q)).starts_with("HTTP/1.1 204"));
     waiter.join().unwrap();
 
-    // ⑥ Codex — 대화 면으로 보는 창이 없으면 예전대로 TUI(카드 없음) · 돌보면 TUI 대신 카드 → [거절] → deny.
+    // ⑥ Codex 도 돌보는 동안만 카드가 선다.
     let b = open_tile("b", 2);
     let label_b = format!("claude · {}", b.stream);
     let got = ask(&b, bash("codex", "exec_command", "ls -la")).join().unwrap();
-    assert!(got.contains(r#""state":"release""#), "면 규칙 그대로: {got}");
+    assert!(got.contains(r#""state":"release""#), "{got}");
     tend_as_bridge_turn(&b.stream);
     let waiter = ask(&b, bash("codex", "exec_command", "ls -la"));
     wait_for("Codex 단추 통", || fake.button_message(&label_b).is_some());
@@ -1590,15 +1586,16 @@ fn live_card_buttons_with_fake_telegram() {
     let got = waiter.join().unwrap();
     assert!(got.contains(r#""behavior":"deny""#), "{got}");
 
-    // ⑦ 다리 턴이 아닌 턴 — 사람 창이 보는 동안 선 카드 · 프런트의 권한 알림이 닿으면 그 글에 단추를 달고 돌본다 → 창을 떼도 누름이 먹는다.
+    // ⑦ 다른 채널이 돌보는 스트림의 선 카드 — Telegram 도 권한 알림에 단추를 달고 돌보기 시작한다.
     let c = open_tile("c", 3);
     let label_c = format!("claude · {}", c.stream);
+    state().chan(Channel::Discord).tending.tend(&c.stream);
     let waiter = ask(&c, bash("claude", "Bash", "npm publish"));
     wait_for("카드", || standing(&c.stream) == 1);
     std::thread::sleep(Duration::from_millis(200));
-    assert!(fake.button_message(&label_c).is_none() && !tends(&c.stream), "돌보지 않는 동안은 단추 통이 없다");
+    assert!(fake.button_message(&label_c).is_none(), "Telegram 은 아직 돌보지 않는다");
     rt.block_on(notify(Notice { text: "<b>권한 확인</b>".into(), stream: Some(c.stream.clone()), kind: Some("permission".into()), label: None, channel: None, has_tool: false })).unwrap();
-    assert!(tends(&c.stream), "알림에 단추를 단 스트림은 돌본다");
+    assert!(state().chan(Channel::Telegram).tending.tends(&c.stream), "단추를 단 채널도 돌본다");
     let (text, allow, _) = fake.button_message("<b>권한 확인</b>").expect("알림에 단추");
     assert!(text.starts_with("<b>권한 확인</b>\n") && text.contains("Bash · npm publish"), "{text}");
     // 같은 카드의 알림이 또 와도 한 통 더 보내지 않는다
@@ -1621,15 +1618,25 @@ fn live_card_buttons_with_fake_telegram() {
 
     // ⑧ 알림 글이 이미 "묻는 도구" 줄을 실었으면(`has_tool` — 대화 글자 싣기) 단추를 달 때 다시 덧붙이지 않는다(실기 2026-11-19 — 두 번 나왔다).
     let d = open_tile("d", 4);
+    state().chan(Channel::Discord).tending.tend(&d.stream);
     let waiter = ask(&d, bash("claude", "Bash", "npm test"));
     wait_for("카드", || standing(&d.stream) == 1);
     rt.block_on(notify(Notice { text: "<b>도구 줄 있음</b>".into(), stream: Some(d.stream.clone()), kind: Some("permission".into()), label: None, channel: None, has_tool: true })).unwrap();
     let (text, allow, _) = fake.button_message("<b>도구 줄 있음</b>").expect("알림에 단추");
     assert_eq!(text, "<b>도구 줄 있음</b>", "도구 줄을 덧붙이지 않는다");
-    fake.press("c6", 42, &allow);
-    let got = waiter.join().unwrap();
-    assert!(got.contains(r#""behavior":"allow""#), "{got}");
+    // 이미 보낸 단추도 돌봄이 끝나면 결정할 수 없다. TUI 에서 답하면 훅이 풀린다.
     on_turn_event(&d.stream, TurnEvent::Done, Some("claude"), None);
+    fake.press("c6", 42, &allow);
+    wait_for("돌봄 끝", || fake.callback_answer("c6").is_some_and(|t| t == logic::press_text(PressResult::Closed)));
+    assert_eq!(standing(&d.stream), 1);
+    assert!(http(port, &perm_req(port, &d.stream, "post", &d.token, &bash("claude", "Bash", "npm test"))).starts_with("HTTP/1.1 204"));
+    assert!(waiter.join().unwrap().contains(r#""state":"release""#));
+
+    // Codex 훅이 첫 롱폴 뒤 사라지면 다리가 돌보는 중에도 카드가 내려간다.
+    let first = ask(&b, bash("codex", "exec_command", "ls")).join().unwrap();
+    assert!(first.contains(r#""state":"pending""#), "{first}");
+    assert_eq!(standing(&b.stream), 1);
+    wait_for("훅 끊김", || standing(&b.stream) == 0);
 
     for t in [&a, &b, &c, &d] {
         t.close();

@@ -27,7 +27,7 @@
    * 셸 메뉴에서 고른 셸은 그 한 번만 연다 — 설정의 기본 셸(`[shell] default`)은 건드리지 않는다.
    * 셸 메뉴 · 백드롭은 독 안의 DOM 이다 — 밖이면 독의 바깥 누르기 감지가 메뉴 줄을 누르는 순간 독을 접는다. 독이 쉬는 동안
    * `transform` 이 없고 흐림은 `::before` 에만 걸려(`theme.css`) 안쪽 `fixed` 의 기준은 창 그대로다.
-   * 채팅 모양 실험 설정이 켜지면 AI 칸(Claude Code · Codex · Antigravity)의 누르기는 `[ai] launch_form` 모양 · 우클릭 = 두 모양 메뉴 — 꺼지면 터미널만.
+   * 채팅 모양 설정이 켜지면 AI 칸(Claude Code · Codex · Antigravity)의 누르기는 `[ai] launch_form` 모양 · 우클릭 = 두 모양 메뉴 — 꺼지면 터미널만.
    * AI 칸이 셋 이상이면 글자 칸 자리 한 줄에 같은 폭으로 — 이름이 다 안 들어가면 배지만, 배지도 안 들어가면 한 줄에 둘(`launchLayout`).
    */
   let {

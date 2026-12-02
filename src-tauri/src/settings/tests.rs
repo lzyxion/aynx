@@ -112,7 +112,7 @@ fn sample() -> AppSettings {
             loading_art: None,
             mcp_sessions_enabled: Some(false),
             mcp_sessions_agents: Some(vec!["codex".to_string()]),
-            chat_tile: Some(true),
+            chat_tile: Some(false),
             launch_form: Some("chat".to_string()),
             disabled_agents: vec!["codex".to_string()],
             mcp_servers: vec![crate::agent_mcp::McpServer {
@@ -263,6 +263,30 @@ fn unset_fields_are_not_written() {
     assert!(!text.contains("font_family"), "{text}");
     assert!(!text.contains("chat_tile"), "{text}");
     assert!(!text.contains("launch_form"), "{text}");
+}
+
+#[test]
+fn chat_tile_defaults_on_and_only_saves_false() {
+    let tmp = TempDir::new("채팅타일");
+    let path = tmp.path("settings.toml");
+    assert!(access::chat_tile_enabled_at(&path));
+    for (content, enabled) in [
+        ("[ai]\n", true),
+        ("[ai]\nchat_tile = false\n", false),
+        ("[ai]\nchat_tile = true\n", true),
+        ("[ai\nchat_tile = false\n", true),
+    ] {
+        std::fs::write(&path, content).unwrap();
+        assert_eq!(access::chat_tile_enabled_at(&path), enabled, "{content}");
+        save_at(&path, &load_at(&path)).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        if enabled {
+            assert!(!saved.contains("chat_tile"), "{saved}");
+        } else {
+            assert!(saved.contains("chat_tile = false"), "{saved}");
+        }
+        assert_eq!(access::chat_tile_enabled_at(&path), enabled);
+    }
 }
 
 /// `[ai] launch_form` — `"chat"` 만 남고 틀린 꼴 · 터미널은 접혀 파일에 적히지 않는다.

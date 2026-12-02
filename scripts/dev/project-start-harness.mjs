@@ -125,7 +125,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
       if (cmd === 'open_local_session') return Promise.resolve({ id: nextSession++, shell: args?.shell ?? 'pwsh' });
       if (cmd === 'open_ssh_session') return Promise.resolve({ id: nextSession++ });
       if (cmd === 'git_worktree_list') return Promise.resolve(WT[args.repo] ?? []);
-      if (cmd === 'load_settings') return Promise.resolve(window.__settings ?? {});
+      if (cmd === 'load_settings') return Promise.resolve(window.__settings ?? { ai: { chat_tile: false } });
       if (cmd === 'agent_autorun_command') return Promise.resolve(args.command);
       // 채팅으로 열기(Ⓑ) · 템플릿은 Ⓑ 가 심는다
       if (cmd === 'load_tab_templates') return Promise.resolve(window.__tpl ?? null);
@@ -665,7 +665,7 @@ L = await leaves();
 check(L.panes.length === 1 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "codex", `T2 [채팅으로 열기] → Codex 채팅 타일 (${JSON.stringify(L.panes.map((p) => [p.kind, p.chat?.cli]))})`);
 check(consoleErrors.length === 0 && errors.length === errBefore, `T2 메뉴로 열기 — 콘솔 오류 · 예외 0 (${JSON.stringify(consoleErrors)})`);
 
-// T3 채팅 못 받는 단추는 메뉴 없음 — 셸 · 실험 설정 끔 · 원격 프로젝트
+// T3 채팅 못 받는 단추는 메뉴 없음 — 셸 · 채팅 모양 설정 끔 · 원격 프로젝트
 await freshStart("P4");
 await rightClick('[data-start-action="shell"]');
 check((await formMenu()) === null && (await state()).panes[0].kind === "start", "T3 셸 단추 → 메뉴 없음");

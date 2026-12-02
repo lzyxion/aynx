@@ -306,7 +306,7 @@ pub struct AiPrefs {
     pub mcp_sessions_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_sessions_agents: Option<Vec<String>>,
-    /// 채팅 모양 AI 타일(실험) — `Some(true)` 만 켬. 세션 서버가 새 채팅 타일을 열 때마다 다시 읽는다.
+    /// 채팅 모양 AI 타일 — 껐을 때만 적는다. 세션 서버가 새 대화를 열 때 다시 읽는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_tile: Option<bool>,
     /// 런처의 AI 줄을 누르면 여는 모양 — 프런트만 읽는다. `"chat"` 말고는 `sanitize` 가 접는다(생략 = 터미널).

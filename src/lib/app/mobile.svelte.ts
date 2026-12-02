@@ -7,17 +7,14 @@ import {
   clampFont,
   defaultStrip,
   isDefaultStrip,
-  parseAiFace,
   parseFont,
   parseInputMode,
   parseStrip,
   parseTheme,
   resolveTheme,
-  serializeAiFace,
   serializeInputMode,
   serializeStrip,
   serializeTheme,
-  type AiFace,
   type InputMode,
   type StripPrefs,
   type ThemePref,
@@ -39,7 +36,6 @@ const FONT_KEY = "aynx.remote.fontSize";
 const THEME_KEY = "aynx.remote.theme";
 const STRIP_KEY = "aynx.remote.keyStrip";
 const INPUT_KEY = "aynx.remote.inputMode";
-const AI_FACE_KEY = "aynx.remote.aiFace";
 
 function readKey(key: string): string | null {
   try {
@@ -62,7 +58,6 @@ let fontPref = $state<number | null>(null);
 let themePref = $state<ThemePref>("main");
 let strip = $state<StripPrefs>(defaultStrip());
 let inputPref = $state<InputMode>("field");
-let aiFace = $state<AiFace>("convo");
 /** 반응형이 아니어도 된다 — 누를 때 한 번 읽는다 */
 let lineField: HTMLInputElement | null = null;
 let osDark = $state(true);
@@ -108,7 +103,6 @@ export function startMobile(): void {
   themePref = parseTheme(readKey(THEME_KEY));
   strip = parseStrip(readKey(STRIP_KEY));
   inputPref = parseInputMode(readKey(INPUT_KEY));
-  aiFace = parseAiFace(readKey(AI_FACE_KEY));
   const scheme = window.matchMedia("(prefers-color-scheme: dark)");
   osDark = scheme.matches;
   scheme.addEventListener("change", (e) => (osDark = e.matches));
@@ -156,15 +150,6 @@ export function inputMode(): InputMode {
 export function setInputMode(mode: InputMode): void {
   inputPref = mode;
   writeKey(INPUT_KEY, serializeInputMode(mode));
-}
-
-export function aiFacePref(): AiFace {
-  return aiFace;
-}
-
-export function setAiFacePref(face: AiFace): void {
-  aiFace = face;
-  writeKey(AI_FACE_KEY, serializeAiFace(face));
 }
 
 export function lineFieldMode(): boolean {

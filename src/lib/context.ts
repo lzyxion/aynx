@@ -460,13 +460,6 @@ export interface TranscriptPage {
   items: TranscriptItem[];
   /** 다음 호출의 `before` */
   cursor: number | null;
-  /** 모델 키워드 표시 전용 — 터미널로 보내지 않는다 */
-  last?: {
-    model: string;
-    effort?: string | null;
-    /** 메뉴로 덮어 둔 값 뒤에 새 답이 남았나를 이것으로만 가린다(`pane/flip-model-ack.ts`) */
-    at?: number;
-  };
   /** 최신 쪽에서만 · 표시 전용(채팅 타일 머리줄) — 목록과 같은 규칙의 제목, 대체 글이면 없다 */
   title?: string;
 }
@@ -511,22 +504,6 @@ export async function agentConversationTitleRemote(id: number, agent: string, co
 /** 자리는 줄 하나와 꼭 맞아야 한다. 이 화면에만 */
 export async function agentConversationImage(agent: string, id: string, p: TranscriptPicture): Promise<ArrayBuffer> {
   return await invoke<ArrayBuffer>("agent_conversation_image", { agent, id, at: p.at, len: p.len, n: p.n });
-}
-
-export async function agentConversationImageRemote(
-  id: number,
-  agent: string,
-  conversation: string,
-  p: TranscriptPicture,
-): Promise<ArrayBuffer> {
-  return await invoke<ArrayBuffer>("agent_conversation_image_remote", {
-    id,
-    agent,
-    conversation,
-    at: p.at,
-    len: p.len,
-    n: p.n,
-  });
 }
 
 // ---------------------------------------------------------------------------

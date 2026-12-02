@@ -182,10 +182,10 @@ pub(crate) const ALLOW: &[&str] = &[
     "mcp_status", "mcp_activity", "mcp_tools", "mcp_calls", "list_console_sessions", "list_ai_clis", "codex_models", "take_mcp_notice", "agent_hooks_targets",
     "agent_hooks_status", "agent_hooks_install", "agent_hooks_remove", "agent_hooks_remote_status",
     "agent_hooks_remote_install", "agent_hooks_remote_remove", "agent_hooks_take_local_refresh",
-    "agent_states_snapshot", "agent_state_forget", "agent_state_interrupt", "agent_state_seen", "agent_conversation_links", "agent_conversation_launched", "resource_snapshot", "agent_sessions_list", "agent_session_launch_spec", "agent_session_rename", "agent_session_delete",
+    "agent_states_snapshot", "agent_state_forget", "agent_state_seen", "agent_conversation_links", "agent_conversation_launched", "resource_snapshot", "agent_sessions_list", "agent_session_launch_spec", "agent_session_rename", "agent_session_delete",
     "agent_sessions_remote_list", "agent_session_remote_launch_spec", "agent_usage_remote_read",
     "agent_usage_remote_limits", "agent_conversation_transcript_remote", "agent_conversation_title_remote", "agent_conversation_transcript",
-    "agent_conversation_image", "agent_conversation_image_remote",
+    "agent_conversation_image",
     "agent_usage_scan", "agent_usage_limits", "agent_usage_summary", "agent_autorun_command", "agent_args_targets",
     "agent_launch_preview", "agent_mcp_validate", "instructions_list", "instruction_save", "instruction_delete",
     "instructions_preview", "instructions_apply", "instructions_import_candidates", "instructions_apply_worktree",
@@ -230,8 +230,6 @@ pub(crate) const ALLOW: &[&str] = &[
     "side_chat_set_perm_mode", "side_chat_forget_allow",
     // 압축 · 속도 · MCP 상태 · 설정 읽기 — 채팅 타일의 같은 명령과 같은 등급.
     "side_chat_compact", "side_chat_set_tier", "side_chat_mcp_status", "side_chat_cli_settings",
-    // 타일 권한 카드 — 사이드 채팅 권한 카드와 같은 등급(재확인 없음). 서버가 그 창이 그 세션을 보는지 다시 본다.
-    "tile_permission_decide", "tile_permission_snapshot", "tile_permission_subscribe", "tile_permission_analyze", "tile_permission_face",
     // 오케스트레이션 통합 · 검토 · 정리 — 권한을 새로 주지 않는다.
     "orchestration_report_files",
     "orchestration_cancel_integration", "orchestration_release_hold", "orchestration_reconcile_preview",
@@ -565,10 +563,6 @@ mod tests {
         }
         for c in ["side_chat_compact", "side_chat_set_tier", "side_chat_mcp_status", "side_chat_cli_settings"] {
             assert_ne!(command_label(c), c, "{c}");
-        }
-        // 타일 권한 카드 — 사이드 채팅 권한 카드와 같은 등급.
-        for c in ["tile_permission_decide", "tile_permission_snapshot", "tile_permission_subscribe", "tile_permission_analyze", "tile_permission_face"] {
-            assert_eq!(class_of(c), Class::Allow, "{c}");
         }
         // 배치 거울 — 원격은 받기만 · 배치 바꾸기는 요청으로(재확인 없음).
         assert_eq!(class_of("mirror_get"), Class::Allow);

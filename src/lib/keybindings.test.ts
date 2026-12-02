@@ -259,7 +259,7 @@ describe("레지스트리 모양", () => {
     expect(bypassesEditGuard("open-plans")).toBe(true);
   });
 
-  it("AI 타일 넘기기는 대화 면 입력 칸에서도 지나간다 (같은 키로 터미널 면에 돌아와야 한다)", () => {
+  it("터미널과 채팅 전환은 채팅 타일 입력 칸에서도 동작한다", () => {
     expect(bypassesEditGuard("flip-convo")).toBe(true);
   });
 
@@ -1032,7 +1032,7 @@ describe("문서 편집기의 키 경계 (docs/log/2026-09-27-doc-edit.md F2)", 
 });
 
 
-describe("isTerminalKeysInput — AI 타일 대화 면 입력 칸만 단축키에서 터미널처럼(2026-11-02)", () => {
+describe("isTerminalKeysInput — 채팅 타일 입력 칸만 단축키에서 터미널처럼(2026-11-02)", () => {
   it("표지가 있는 글 칸만 · 글 칸 판정 자체는 그대로(우클릭 메뉴는 웹뷰 것)", () => {
     const composer = target("TEXTAREA", { terminalKeys: true });
     expect(isTerminalKeysInput(composer)).toBe(true);

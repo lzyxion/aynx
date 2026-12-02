@@ -258,7 +258,7 @@ impl AgentStates {
         step
     }
 
-    /// `PermissionRequest` 없는 Codex 질문만 서버가 신호를 보충한다. 답은 대기 시각도 걷는다 — 같은 ms 의 다음 훅과 경합하지 않게.
+    /// `PermissionRequest` 없는 Codex 질문만 서버가 신호를 보충한다. 다음 도구 훅은 대기 시각도 걷는다 — 같은 ms 의 다음 훅과 경합하지 않게.
     pub(crate) fn question_signal(&mut self, stream: &str, waiting: bool, now: u64) -> Value {
         let at = self.map.get_mut(stream).map_or(now, |s| {
             if !waiting {
@@ -347,31 +347,6 @@ pub(crate) fn question_signal(stream: &str, waiting: bool) -> Value {
 
 pub(crate) fn forget(stream: &str) {
     table().forget(stream, crate::agent_signal::now_ms());
-}
-
-/// 대화 면 [중지] — Claude 는 Esc 로 끊을 때 훅이 하나도 오지 않는다(`Stop` · `StopFailure` 없음). 판정 · 적기는 표 잠금 하나 안에서.
-pub(crate) fn interrupt(stream: &str) -> Option<Value> {
-    let at = crate::agent_signal::now_ms();
-    let mut t = table();
-    let cur = t.map.get(stream)?;
-    if !matches!(cur.state, Some(Phase::Running | Phase::Permission)) {
-        return None;
-    }
-    let sig = AgentSignal {
-        stream: stream.to_owned(),
-        event: SignalEvent::Interrupt,
-        detail: None,
-        session: None,
-        // 서버가 만든 신호다 — 판을 비우면 화면이 옛 판 훅으로 읽고 다시 설치를 권한다
-        version: Some(crate::agent_hooks::SCRIPT_VERSION),
-        agent: None,
-        cli: cur.cli,
-    };
-    let step = t.record(&sig, at);
-    drop(t);
-    let mut payload = sig.payload(at as i64);
-    attach(&mut payload, &step);
-    Some(payload)
 }
 
 /// GUI 가 같은 이름으로 창에 중계한다(`client::RELAYED`).
@@ -547,25 +522,6 @@ mod tests {
         assert_eq!(seen(s, before.seq + 9).unwrap()["seq"], before.seq);
         let after = table().map.get(s).cloned().unwrap();
         assert_eq!((after.seq, after.state, after.at_ms), (before.seq, before.state, before.at_ms), "표는 그대로");
-    }
-
-    #[test]
-    fn interrupt_op_only_touches_a_working_stream() {
-        let s = "agent-state-test-interrupt-op";
-        assert!(interrupt(s).is_none(), "항목 없음");
-        let mut start = sig(SignalEvent::Start);
-        start.stream = s.into();
-        start.cli = Some("claude");
-        record(&start, 10);
-        let p = interrupt(s).expect("실행 중이면 적는다");
-        assert_eq!(p["event"], "interrupt");
-        assert_eq!(p["state"], "finished");
-        assert_eq!(p["completed"], false);
-        assert_eq!(p["notify"], false);
-        assert_eq!(p["cli"], "claude");
-        assert_eq!(p["hookVersion"], p["hookLatest"], "옛 판 훅 알림이 뜨지 않는다");
-        assert!(interrupt(s).is_none(), "이미 끝이면 그대로");
-        forget(s);
     }
 
     #[test]

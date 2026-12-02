@@ -221,7 +221,6 @@ The opacity of the app chrome (sidebar, tab bar, docks, glass panels) and of til
 The opacity of the terminal area (where text sits). 100% is opaque.
 
 - Lowering it lets the wallpaper (or the app background if there is none) show through behind the terminal area.
-- The chat view of an AI tile follows the same value, so flipping the tile keeps the same see-through. Code blocks, cards and the chat box stay opaque.
 - This area is for reading text, so it is easier to read when set higher than chrome opacity (for example, chrome 40% and terminal 85%).
 
 <a id="app-icon"></a>
@@ -677,6 +676,10 @@ Examples (tooltip text is a value written to `settings.toml`, so it is in Englis
 
 The **MCP** menu of the settings window manages the server list and which targets to load on the next agent launch.
 The AI agents menu holds CLI install status, the start folder, hooks, launch options and extra arguments.
+
+**Chat form for AI tiles** is on by default. Right-click an agent in the new tile menu to open a local folder in chat form. A normal click opens a terminal by default.
+Turning the setting off keeps existing chat tiles running. Saving writes `chat_tile = false` under `[ai]` only when the setting is off.
+
 Antigravity (`agy`) has a row there too, after Claude Code and Codex; it runs on this PC only (no remote projects or host arguments). Turning it off also removes it from the side chat's agent choices.
 
 The session server selection and the external server list are saved or reverted with the settings window's **[Save]·[Cancel]**, along with the other options.

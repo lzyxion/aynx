@@ -246,7 +246,7 @@ check("E10 팔레트 Esc → 팔레트 닫힘 · 정지 없음", [await ev(`!doc
 await emit({ t: "turnEnded", turn: "e10", outcome: "ok", message: null }, EC);
 await sleep(400);
 
-// E13 타일 안 찾기 · 코드 블록 단추 · 본문 우클릭 · AI 에게 묻기 — 대화 면(`AiFlip`)과 같은 부품
+// E13 타일 안 찾기 · 코드 블록 단추 · 본문 우클릭 · AI 에게 묻기
 const ctrlF = async () => {
   const base = { code: "KeyF", key: "f", modifiers: 2, windowsVirtualKeyCode: 70, nativeVirtualKeyCode: 70 };
   await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });

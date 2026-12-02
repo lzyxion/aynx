@@ -480,6 +480,8 @@ struct Table {
 }
 
 static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Default::default);
+/// 두 채팅 표의 resume 은 서로의 열림 확인부터 제 표 등록까지 한 번에 한다.
+pub(super) static RESUME_LOCK: Mutex<()> = Mutex::new(());
 
 /// `bad-chat` → `wrong-chat-kind` 순서.
 fn id_check(id: &str) -> Result<(), WireError> {
@@ -942,6 +944,8 @@ enum ModeBody {
     },
     Resume {
         conv: String,
+        #[serde(rename = "handoffStream")]
+        handoff_stream: Option<String>,
     },
 }
 
@@ -1100,7 +1104,14 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
         "chat_tile_close" => {
             let c: ChatBody = body(b)?;
             id_check(&c.chat)?;
-            Ok(json!(close(&c.chat)))
+            let Some(chat) = close(&c.chat) else { return Ok(json!(false)) };
+            // 닫기 응답 뒤에 같은 대화를 TUI 로 재개할 수 있다. 감시 스레드가 CLI 종료를 확인하고 proc 을 걷을 때까지 기다린다.
+            let (st, _) = chat.cv.wait_timeout_while(lock(&chat.st), Duration::from_secs(10), |s| s.core.has_proc())
+                .unwrap_or_else(|e| e.into_inner());
+            if st.core.has_proc() {
+                return Err(fail("close-timeout", "the chat CLI has not exited yet"));
+            }
+            Ok(json!(true))
         }
         "chat_tile_subscribe" => op_subscribe(body(b)?, conn),
         "chat_tile_unsubscribe" => op_unsubscribe(body(b)?, conn),
@@ -1230,7 +1241,7 @@ fn conv_roots(t: &'static crate::agent_sessions::SessionTarget) -> Vec<PathBuf> 
 }
 
 /// 대화 색인에서만 cwd 를 얻고, 다른 타일 · 사이드 채팅 · 다른 곳에서 열린 대화는 거절한다. 블로킹(파일) — 표 잠금 앞에서.
-fn resume_cwd(cli: Cli, chat: &str, conv: &str) -> Result<String, WireError> {
+fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>) -> Result<String, WireError> {
     use crate::agent_sessions::{recorded_cwd_in, target, CwdMiss};
     let t = target(cli_name(cli)).map_err(|_| fail("bad-cli", "unknown chat tile CLI"))?;
     let roots = conv_roots(t);
@@ -1260,6 +1271,19 @@ fn resume_cwd(cli: Cli, chat: &str, conv: &str) -> Result<String, WireError> {
     let mut links = crate::agent_state::conversation_links();
     for r in &mut links {
         r.streams.retain(|s| s != chat);
+    }
+    // 그 대화를 이 터미널 하나만 쥐었으면 최근 쓰기도 자기 것이다. 채팅 항목끼리는 넘겨받지 않는다.
+    let row = crate::agent_state::convo::row_of(&links, t.id, conv);
+    let sole_terminal = handoff_stream.filter(|s| {
+        cli != Cli::Agy && !s.is_empty() && !s.starts_with(ID_PREFIX)
+            && row.is_some_and(|r| r.streams.len() == 1 && r.streams[0] == *s)
+    });
+    if let Some(stream) = sole_terminal {
+        use crate::agent_state::Phase;
+        if crate::agent_state::get(stream).is_some_and(|s| matches!(s.state, Some(Phase::Running | Phase::Permission))) {
+            return Err(fail("turn-running", "the terminal is working"));
+        }
+        return Ok(cwd.to_string_lossy().replace('\\', "/"));
     }
     let now = crate::agent_sessions::edit::now_ms();
     if cli == Cli::Codex {
@@ -1325,10 +1349,11 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
         b.tier = None;
     }
     let conv = match &b.mode {
-        ModeBody::Resume { conv } if uuid_ok(conv) => Some(conv.to_ascii_lowercase()),
+        ModeBody::Resume { conv, .. } if uuid_ok(conv) => Some(conv.to_ascii_lowercase()),
         ModeBody::Resume { .. } => return Err(fail("bad-conversation", "invalid conversation id")),
         ModeBody::Fresh { .. } => None,
     };
+    let _resume = conv.as_ref().map(|_| lock(&RESUME_LOCK));
     // 둘째 바퀴는 표가 그 사이 바뀌어 건너뛴 판정이 필요할 때만 돈다.
     for full in [false, true] {
         let same: Option<Option<String>> = lock(&TABLE).chats.get(&b.chat).cloned().and_then(|c| {
@@ -1338,7 +1363,10 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
         let skip = !full && conv.is_some() && same.as_ref().is_some_and(|c| *c == conv);
         let plan = match (&b.mode, &conv) {
             (_, Some(_)) if skip => None,
-            (ModeBody::Resume { .. }, Some(c)) => Some(Plan { conversation: Some(c.clone()), cwd: resume_cwd(cli, &b.chat, c)? }),
+            (ModeBody::Resume { handoff_stream, .. }, Some(c)) => Some(Plan {
+                conversation: Some(c.clone()),
+                cwd: resume_cwd(cli, &b.chat, c, handoff_stream.as_deref())?,
+            }),
             (ModeBody::Fresh { cwd }, _) => {
                 let cwd = fresh_cwd(cwd.as_deref())?;
                 if same.is_none() && !tile_enabled() {
@@ -2220,13 +2248,14 @@ fn op_unsubscribe(b: SubBody, conn: u64) -> Result<Value, WireError> {
 }
 
 /// 멱등 — 순서 고정: **토큰 먼저** → 장부 → 프로세스.
-fn close(id: &str) -> bool {
-    let Some(chat) = lock(&TABLE).chats.remove(id) else { return false };
+fn close(id: &str) -> Option<Arc<ChatTile>> {
+    let chat = lock(&TABLE).chats.remove(id)?;
     crate::chat_token::forget(id);
     let mut st = lock(&chat.st);
     unlink(&chat, &mut st);
     st.core.kill("closed");
-    true
+    drop(st);
+    Some(chat)
 }
 
 // ---------------------------------------------------------------------------
@@ -2279,7 +2308,7 @@ pub(crate) fn close_window(window: &str, gens: &[u64], held: &HashSet<String>) -
         .filter(|c| !held.contains(&c.id) && lock(&c.st).home.as_deref() == Some(window))
         .map(|c| c.id.clone())
         .collect();
-    doomed.iter().filter(|id| close(id)).count()
+    doomed.iter().filter(|id| close(id).is_some()).count()
 }
 
 /// 창 이관 — 받은 창이 책임 창이 된다.
@@ -2471,7 +2500,7 @@ pub(crate) fn set_enabled_for_test(on: Option<bool>) {
     *lock(&TEST_ENABLED) = on;
 }
 
-/// 다른 표의 통합 시험(메신저 다리)이 쓰는 채팅 타일 가짜 CLI(`tests::fake_tile_cli`) — 실험 설정도 켠다.
+/// 다른 표의 통합 시험(메신저 다리)이 쓰는 채팅 타일 가짜 CLI(`tests::fake_tile_cli`) — 실제 설정과 무관하게 채팅 타일을 켠다.
 #[cfg(test)]
 pub(crate) fn tile_fake_for_test(root: &Path, cli: &str, env: Vec<(String, String)>) {
     let mut env = env;

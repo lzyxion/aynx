@@ -7,9 +7,8 @@ import { isOrchTab } from "$lib/orchestration/orch-tab";
 import { openBranchGraphOfPane } from "$lib/app/branch-graph.svelte.js";
 import { borrowsSession, isFileLeafKind, type PaneSpec, type TabSpec } from "$lib/session";
 import { paneHeadShown, paneToolsOf, TOOL_ACTION_PREFIX } from "$lib/pane/pane-tools.svelte.js";
-import { canFlipPane, flipViewOf, setFlipView } from "$lib/pane/ai-flip.svelte.js";
+import { switchTile, tileSwitchOf } from "$lib/app/tile-switch.svelte.js";
 import type { HostBox } from "$lib/pane/boxes";
-import { isTerminalPane } from "$lib/pane/tile-presentation";
 import type { TmuxMenuController } from "$lib/pane/tmux-menu.svelte.js";
 import type { AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
 import { queryAiOf, type DbAiMenuController } from "$lib/pane/db-ai-menu.svelte.js";
@@ -23,6 +22,7 @@ import {
   menuItemsFor,
   terminalMenuItems,
   type PaneMenuAction,
+  type PaneMenuCtx,
   type PaneMenuRow,
   type SnippetSource,
   type TermMenuCtx,
@@ -57,7 +57,7 @@ export interface TileMenu {
     ask: AskBlockRef | null;
     selection?: string | null;
     barEdits?: boolean;
-    /** AI 타일의 대화 면에서 열었다 — 복사는 `selection`, 링크 복사는 `link` 스냅숏으로 하고 나머지 둘은 이 손잡이로 */
+    /** 채팅 타일 본문에서 열었다 — 복사는 `selection`, 링크 복사는 `link` 스냅숏으로 하고 나머지 둘은 이 손잡이로 */
     convo?: { selectAll(): void; openLink(): void };
   } | null;
   /** 문서 타일 본문 우클릭 — `term` 과 같이 누른 순간의 스냅샷이다 */
@@ -133,9 +133,7 @@ export function createTileMenu(h: TileMenuHost) {
     };
     if (term === null) {
       const p = menuBox.pane;
-      const phone = h.solo
-        ? { flip: isTerminalPane(p) && canFlipPane(p) ? flipViewOf(p.id) : null }
-        : undefined;
+      const phone: PaneMenuCtx["phone"] = h.solo ? { flip: tileSwitchOf(p) } : undefined;
       // 도구줄의 ⋯ 줄 · 문서의 "이 파일" 줄은 머리줄이 서 있을 때만 — 아니면 도구줄 끝의 제 ⋯ 가 쥔다
       const head = paneHeadShown(p.id);
       const tools = head ? paneToolsOf(p.id)?.menu?.() : undefined;
@@ -209,7 +207,7 @@ export function createTileMenu(h: TileMenuHost) {
     runOnMenu(() => menuBox, () => closeTileMenu("back"), fn);
   }
 
-  /** 대화 면의 복사 — 터미널 타일의 복사와 같은 한 줄로 알린다 */
+  /** 채팅 본문의 복사 — 터미널 타일의 복사와 같은 한 줄로 알린다 */
   function copyConvoText(text: string | null) {
     if (text === null || text === "") return;
     void writeClipboard(text).then((ok) =>
@@ -309,7 +307,7 @@ export function createTileMenu(h: TileMenuHost) {
         case "close":
           return h.onclosepane?.(m.tab.id, m.pane.id);
         case "flip":
-          return setFlipView(m.pane.id, flipViewOf(m.pane.id) === "term" ? "convo" : "term");
+          return void switchTile(m.pane);
         case "files":
           return h.onopenfiles?.(m.tab.id, m.pane.id);
         case "branches":

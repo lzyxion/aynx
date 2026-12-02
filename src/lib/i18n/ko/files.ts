@@ -426,7 +426,7 @@ export const files = {
   "doc.md.code.copy": "복사",
   "doc.md.code.copied": "복사했습니다",
   "doc.md.code.copyfail": "복사하지 못했습니다",
-  // 문서 타일 · AI 타일 대화 면 · 사이드 채팅 코드 블록의 [터미널에 넣기] — 셸 타일 입력 줄에 넣기만
+  // 문서 타일 · 채팅 타일 · 사이드 채팅 코드 블록의 [터미널에 넣기] — 셸 타일 입력 줄에 넣기만
   "doc.codeterm.button": "터미널에 넣기",
   "doc.codeterm.button.title": "터미널 입력 줄에 넣기",
   "doc.codeterm.picker.aria": "넣을 셸 타일 고르기",

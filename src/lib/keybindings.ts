@@ -158,7 +158,7 @@ export function bypassesEditGuard(action: string): boolean {
     action === "toggle-veil" ||
     action === "quit-app" ||
     action === "go-to-alert" ||
-    // 대화 면의 포커스는 늘 입력 칸이라 가드에 걸면 같은 키로 터미널 면에 돌아오지 못한다
+    // 채팅 입력 칸에서도 같은 키로 터미널로 전환한다
     action === "flip-convo" ||
     action.startsWith("focus-") ||
     action.startsWith("move-") ||
@@ -256,7 +256,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * 단축키에서는 터미널처럼 다루는 글 칸(`data-terminal-keys` — AI 타일 대화 면의 입력 칸)만.
+ * 단축키에서는 터미널처럼 다루는 글 칸(`data-terminal-keys` — 채팅 타일 입력 칸)만.
  * [`isEditableTarget`] 은 바꾸지 않는다 — 우클릭 메뉴 판정은 이 칸에서도 웹뷰의 글 칸 메뉴를 둔다.
  */
 export function isTerminalKeysInput(target: EventTarget | null): boolean {

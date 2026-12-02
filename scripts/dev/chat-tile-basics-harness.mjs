@@ -65,7 +65,7 @@ await clickAt(`document.querySelector('${DOCK_AI("claude")}')`);
 await sleep(800);
 const newLeaves = (await leafIds()).filter((x) => !leavesBefore.includes(x[1]));
 check("① 설정 끔 · 기본 채팅 — 누르기 = 터미널 AI 타일(chat_tile_open 없음)", [(await callsOf("chat_tile_open", c0)).length, newLeaves.map((x) => [x[2] === "chat", /claude/.test(x[3] ?? "")])], [0, [[false, true]]]);
-// 처음 판으로 — 연 터미널 타일 · 바꾼 설정을 걷는다(스텁 설정 = 실험 켬 · 기본 터미널)
+// 처음 판으로 — 연 터미널 타일 · 바꾼 설정을 걷는다(기본값 = 채팅 모양 켬 · 터미널로 열기)
 await bootPage({ remote: false, width: 1280, height: 860 });
 errors.length = 0;
 
@@ -90,7 +90,7 @@ check("H1 띠 · 형태 칩 없음 · 몸의 첫 칸이 머리줄 바로 아래"
 const CH = spec.chat.chatId;
 await shot("chat-tile-empty.png");
 
-// ②-1 입력 칸에서도 앱 단축키(대화 면 입력 칸과 같다) — Ctrl+Shift+P 가 팔레트를 연다
+// ②-1 입력 칸에서도 앱 단축키 — Ctrl+Shift+P 가 팔레트를 연다
 await ev(`document.querySelector('${L} [data-flip-input]').focus()`);
 for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, code: "KeyP", key: "P", modifiers: 2 | 8, windowsVirtualKeyCode: 80, nativeVirtualKeyCode: 80 });
 check("②-1 입력 칸에서 Ctrl+Shift+P → 팔레트", await waitFor(`!!document.querySelector('.palette')`, 3000), true);
@@ -184,7 +184,7 @@ check("K 카드 대기 중 — Enter 는 끼워 넣기 send 하나 · 카드 답
   [["카드 뒤에 할 일"], 0, "", true]);
 hs = await headShape();
 check("H4 카드가 떠도 머리줄 [중지] 없음 · 제목은 그대로", [hs?.stop, hs?.name], [false, LONG_TITLE]);
-check("⑤ 늘 허용 · 모드 칩 · 사이드 채팅 [+] 메뉴 없음", await ev(`!document.querySelector('${L} [data-side-chat-allow-chat], ${L} [data-chat-perm-chip], ${L} [data-chat-plus], ${L} [data-flip-pick]')`), true);
+check("⑤ 늘 허용 · 모드 칩 · 사이드 채팅 [+] 메뉴 없음", await ev(`!document.querySelector('${L} [data-side-chat-allow-chat], ${L} [data-chat-perm-chip], ${L} [data-chat-plus]')`), true);
 await shot("chat-tile-perm.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('${L} [data-chat-tile-allow]')`);

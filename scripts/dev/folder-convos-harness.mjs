@@ -121,7 +121,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
       if (cmd === 'open_ssh_session') return Promise.resolve({ id: nextSession++ });
       if (cmd === 'git_worktree_list') return Promise.resolve(window.__wt[args.repo] ?? []);
       if (cmd === 'git_worktree_add') return Promise.resolve({ path: 'C:/src/proj-wt/' + args.name, branch: args.name, branch_created: true });
-      if (cmd === 'load_settings') return Promise.resolve(window.__settings ?? {});
+      if (cmd === 'load_settings') return Promise.resolve(window.__settings ?? { ai: { chat_tile: false } });
       if (cmd === 'agent_autorun_command') return Promise.resolve(args.command);
       // 채팅으로 열기(Ⓐ) — open 은 __ctHold 면 풀릴 때까지 잡아 두고 __ctFail 이면 한 번 거절한다
       if (cmd === 'agent_conversation_links') { window.__linksReads++; return Promise.resolve([]); }

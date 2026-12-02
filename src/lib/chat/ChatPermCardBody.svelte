@@ -115,7 +115,6 @@
 </div>
 
 <style>
-  /* AI 타일 권한 카드(`pane/TilePermissionCard`)와 같은 판 */
   .perm {
     display: flex;
     flex-direction: column;

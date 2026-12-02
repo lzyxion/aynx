@@ -1,28 +1,21 @@
-// 헤드리스 검증 — **코드 블록 [터미널에 넣기] — 사이드 채팅 · AI 타일 대화 면** (2026-11-12 — `DocCodeBlock` · `app/code-to-term`
-// · `SideChatFace` 의 `codeActions` · `pane/AiFlip` 의 `codeActions`).
-//
-// 스텁은 `convo-path-links-harness.mjs`(가짜 로컬 세션 + Channel 로 출력 먹이기 · 훅 신호로 AI 타일 · 대화 면 `window.__tx`)와
-// `remote-chat-dock-harness.mjs`(사이드 채팅 명령 · 통로)를 합쳤다. 셸 세션은 열리면 곧 프롬프트(OSC 133 A/B) + 괄호 붙여넣기 켬
+// 사이드 채팅의 코드 블록을 셸에 넣는 동작. 스텁은 프롬프트(OSC 133 A/B)와 괄호 붙여넣기 켬
 // (`ESC[?2004h`)을 스스로 먹인다 — `shellReadyForInsert`(그려짐 · 조용함 1초)가 선다. 원격 창은 거울(`mirror-layout`)로 탭을 세우고,
 // `mirror_request` 의 새 탭 요청을 받으면 **메인 PC 처럼 새 id** 의 셸 타일을 거울에 더한다(시청자 붙기 = `attach_session_viewer`).
 //
-// 보는 것(판 넷 — 로컬 사이드 채팅 · 로컬 AI 타일 · 원격 데스크톱 사이드 채팅 · 원격 폰 사이드 채팅):
+// 로컬 · 원격 데스크톱 · 원격 폰의 사이드 채팅에서 확인한다.
 // ① 셸 블록(bash · powershell · 언어 없음)에만 [터미널에 넣기], ts 는 [복사]만 · 자라는 꼬리의 닫히지 않은 울타리엔 단추 없음
 // ② 셸 타일 하나 → 바로 넣기: `write_session` 바이트 = `codeForTerm`(주석 · 빈 줄 빠짐) + 괄호 붙여넣기 · Enter(\r) 없음 · 받는 타일로 포커스
-// ③ 셸 타일 둘 → 고르기 상자(사이드 채팅 = "새 탭에 터미널 열기" · AI 타일 = "새 터미널 열기") · 줄 고르기 → 그 타일 · Esc → 닫힘 · 포커스 = 누른 단추
-// ④ 셸 타일 없음 → 사이드 채팅: 새 탭 + 셸 준비 뒤 넣기 · AI 타일: 그 타일 오른쪽 분할에 새 셸 + 넣기
-// ⑤ AI 타일 자신은 후보에 없음
+// ③ 셸 타일 둘 → 고르기 상자(사이드 채팅 = "새 탭에 터미널 열기") · 줄 고르기 → 그 타일 · Esc → 닫힘 · 포커스 = 누른 단추
+// ④ 셸 타일 없음 → 사이드 채팅: 새 탭 + 셸 준비 뒤 넣기
+// ⑤ 터미널 AI 타일은 셸 후보에서 빠지고 붙여넣기도 받지 않는다
 // ⑥ 원격 데스크톱 · 폰(400x844): 있는 셸에 넣기 · 새 탭 요청 뒤 새로 나타난 셸에 넣기 · 폰은 넣은 뒤 덮개 닫힘
 // ⑦ 콘솔 오류 0(`stub:` 거절 제외)
 // ⑧ 두 번 넣기(2026-11-13 폰 실기) — 셸 없음 → 새 탭 → 다시(같은 셸) → 다른 탭을 보다가 그 셸 고르기(폰은 떼어 둔 시청자가 다시 붙은 뒤) ·
 //    "세션이 끊겨 있습니다" 없음 — 메인 PC 창 · 원격 데스크톱 · 원격 폰
 //
 //   node scripts/dev/run-harness.mjs code-to-term-chat-harness.mjs <outdir> --size 1280x860
-//     → <outdir>/ctt-chat-blocks.png · ctt-chat-newtab.png · ctt-chat-picker.png · ctt-ai-blocks.png · ctt-ai-picker.png ·
-//       ctt-ai-beside.png · ctt-remote.png · ctt-phone-before.png · ctt-phone-after.png
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
-import { fakeAgentSignal } from "./agent-signal-fake.mjs";
 import fs from "node:fs";
 import path from "node:path";
 const [outdir = "out", port = process.env.CDP_PORT ?? "9278"] = process.argv.slice(2);
@@ -332,7 +325,7 @@ const pickerInfo = () =>
     return JSON.stringify({ rows: [...p.querySelectorAll('[data-code-term-row]')].map((r) => r.getAttribute('data-code-term-row')), newText: p.querySelector('[data-code-term-new] .name')?.textContent.trim() ?? null }); })()`);
 const pickerOpen = () => ev(`!!document.querySelector('[data-code-term-picker]')`);
 
-/** ①: 블록 모양 판정(사이드 채팅 · 대화 면 공용) */
+/** ①: 블록 모양 판정 */
 const checkBlocks = async (label, root, withTail) => {
   const info = await blockInfo(root);
   console.log(label, "blocks:", JSON.stringify(info));
@@ -368,10 +361,22 @@ await shot("ctt-chat-blocks.png");
 const tabs0 = await panesNow();
 console.log("tabs at boot:", JSON.stringify(tabs0));
 check("④ (준비) 부팅 뒤 셸 타일 없음", tabs0.flatMap((t) => t.panes).filter((p) => p.kind === "local").length, 0);
+await ev(`(async () => (await ${PANES}).openAiInNewTab({ command: 'claude', id: 'claude' }))()`);
+let ai = null;
+for (let i = 0; i < 50; i++) {
+  await sleep(300);
+  ai = (await panesNow()).flatMap((t) => t.panes).find((p) => p.autorun === "claude" && p.sid != null) ?? null;
+  if (ai) break;
+}
+check("0 AI 타일이 섰다", !!ai, true);
+await sleep(500);
+await ev(`window.__feed(${ai.sid}, ${JSON.stringify(`claude\r\n${ESC}]133;C${BEL}`)})`);
+await sleep(500);
+await openDock();
 await pressTerm(DOCK, "# install deps");
 await waitFor(`!!document.querySelector('[data-code-term-picker]')`, 3000);
 const newTabText = await tr("files.doc.codeterm.picker.newTab");
-check("④ 사이드 채팅 · 셸 없음 → 상자 = 새 탭 줄만", await pickerInfo(), { rows: [], newText: newTabText });
+check("④ 사이드 채팅 · 터미널 AI 타일만 있음 → 상자 = 새 탭 줄만", await pickerInfo(), { rows: [], newText: newTabText });
 await sleep(300);
 await key("Escape");
 check("③ Esc → 상자 닫힘 · 포커스 = 누른 단추", [await pickerOpen(), await ev(`document.activeElement === (${termBtn(DOCK, "# install deps")})`)], [false, true]);
@@ -422,77 +427,6 @@ await waitFor(`!!document.querySelector('[data-code-term-picker]')`, 3000);
 await sleep(300);
 await key("Escape");
 check("③ 셸 둘 · Esc → 닫힘 · 포커스 = 누른 단추", [await pickerOpen(), await ev(`document.activeElement === (${termBtn(DOCK, "ls -la")})`)], [false, true]);
-
-// ════════════════════════════════════════════════════════════════════════════════
-// 판 2 — 로컬 AI 타일 대화 면
-// ════════════════════════════════════════════════════════════════════════════════
-await bootPage({ remote: false, width: 1280, height: 860 });
-await ev(`(async () => (await ${PANES}).openAiInNewTab({ command: 'claude', id: 'claude' }))()`);
-let ai = null;
-for (let i = 0; i < 50; i++) {
-  await sleep(300);
-  ai = (await panesNow()).flatMap((t) => t.panes).find((p) => p.autorun === "claude" && p.sid != null) ?? null;
-  if (ai) break;
-}
-check("0 AI 타일이 섰다", !!ai, true);
-await sleep(500);
-await ev(`window.__feed(${ai.sid}, ${JSON.stringify(`claude\r\n${ESC}]133;C${BEL}`)})`);
-await sleep(500);
-await ev(fakeAgentSignal({ stream: ai.stream, event: "session", session: "11111111-2222-4333-8444-0000000000ab", cli: "claude" }));
-await sleep(300);
-await ev(`document.querySelector('[data-pane="${ai.id}"] [data-flip-to="convo"]')?.click()`);
-const CONVO = `[data-pane="${ai.id}"] [data-flip-convo]`;
-check("0 대화 면에 에이전트 말", await waitFor(`!!document.querySelector('${CONVO} [data-code-block]')`, 8000), true);
-await sleep(400);
-await checkBlocks("AI 대화 면", CONVO, false);
-await shot("ctt-ai-blocks.png");
-
-// ④ 셸 없음 → 상자(새 터미널 줄만 · AI 타일 자신 없음) → 새 셸이 AI 타일 오른쪽 · 준비 뒤 넣기
-await pressTerm(CONVO, "# install deps");
-await waitFor(`!!document.querySelector('[data-code-term-picker]')`, 3000);
-const newText = await tr("files.doc.codeterm.picker.new");
-check("④⑤ AI 대화 면 · 셸 없음 → 상자 = 새 터미널 줄만(AI 타일 줄 없음)", await pickerInfo(), { rows: [], newText });
-await sleep(300);
-await key("Escape");
-check("③ AI · Esc → 닫힘 · 포커스 = 누른 단추", [await pickerOpen(), await ev(`document.activeElement === (${termBtn(CONVO, "# install deps")})`)], [false, true]);
-await pressTerm(CONVO, "# install deps");
-await waitFor(`!!document.querySelector('[data-code-term-picker]')`, 3000);
-w0 = await writeCount();
-const aiTab = (await panesNow()).find((t) => t.panes.some((p) => p.id === ai.id)).tab;
-await clickAt(`document.querySelector('[data-code-term-picker] [data-code-term-new]')`);
-got = await waitWrite(w0, 10000);
-const split = await evj(`(async () => { const w = await ${W}; const t = w.residentWindowTabs().find((x) => x.id === ${JSON.stringify(aiTab)});
-  const find = (n) => { if (n.type !== 'split') return null; if (n.a.type === 'leaf' && n.a.pane.id === ${JSON.stringify(ai.id)} && n.b.type === 'leaf') return { dir: n.dir, b: n.b.pane.id, bKind: n.b.pane.kind }; return find(n.a) ?? find(n.b); };
-  return JSON.stringify(t ? find(t.root) : null); })()`);
-const aiTabPanes = (await panesNow()).find((t) => t.tab === aiTab)?.panes ?? [];
-const sh3 = aiTabPanes.find((p) => p.id === split?.b) ?? null;
-check("④ AI · 새 셸 = 같은 탭 · AI 타일 오른쪽 분할(row, a = AI · b = 새 셸)", [split?.dir, split?.bKind, aiTabPanes.length], ["row", "local", 2]);
-check("④ AI · 준비 뒤 그 셸에 넣기 · Enter 없음", got.map((w) => [w.id, w.data]), [[sh3?.sid, WANT.bash]]);
-check("④ AI · 포커스 = 새 셸 · 입력 칸", [await focusedId(), await termFocused(sh3?.id)], [sh3?.id, true]);
-await shot("ctt-ai-beside.png");
-
-// ② AI · 셸 하나 → 바로 넣기(AI 타일에는 안 감)
-await ev(`(async () => { const w = await ${W}; w.focusTile(${JSON.stringify(aiTab)}, ${JSON.stringify(ai.id)}); })()`);
-await sleep(400);
-w0 = await writeCount();
-await pressTerm(CONVO, "Get-Process");
-got = await waitWrite(w0, 3000);
-check("②⑤ AI · 셸 하나 → 바로 그 셸(AI 세션엔 안 씀)", [await pickerOpen(), got.map((w) => [w.id, w.data])], [false, [[sh3.sid, WANT.powershell]]]);
-
-// ③ AI · 셸 둘 → 상자(AI 타일 없음 · 새 터미널 줄) → 줄 고르기
-await ev(`(async () => { const w = await ${W}; w.focusTile(${JSON.stringify(aiTab)}, ${JSON.stringify(sh3.id)}); })()`);
-await sleep(300);
-const sh4 = await newShellHere();
-check("③ (준비) AI 탭에 셸 둘째", !!sh4, true);
-await pressTerm(CONVO, "ls -la");
-await waitFor(`!!document.querySelector('[data-code-term-picker]')`, 3000);
-const pk2 = await pickerInfo();
-check("③⑤ AI · 셸 둘 → 상자 = 두 셸(AI 타일 없음) + 새 터미널 줄", [pk2?.rows?.slice().sort(), pk2?.rows?.includes(ai.id), pk2?.newText], [[sh3.id, sh4.id].sort(), false, newText]);
-await shot("ctt-ai-picker.png");
-w0 = await writeCount();
-await clickAt(`document.querySelector('[data-code-term-picker] [data-code-term-row="${sh4.id}"]')`);
-got = await waitWrite(w0, 3000);
-check("③ AI · 줄 고르기 → 그 셸", got.map((w) => [w.id, w.data]), [[sh4.sid, WANT.none]]);
 check("⑤ AI 세션에는 붙여넣기가 한 번도 없음", await ev(`window.__writes.filter((w) => w.id === ${ai.sid} && w.source === 'paste').length`), 0);
 
 // ════════════════════════════════════════════════════════════════════════════════

@@ -38,7 +38,7 @@
   import { registerTileFind } from "$lib/app/tile-find";
   import { selectAllIn, selectionIn } from "$lib/doc/context-actions";
   import type { TileMenu } from "$lib/pane/tile-menu-controller.svelte.js";
-  import FlipComposer from "$lib/pane/FlipComposer.svelte";
+  import FlipComposer, { type ComposerGate } from "$lib/pane/FlipComposer.svelte";
   import FlipModelMenu, { type FlipModelRow } from "$lib/pane/FlipModelMenu.svelte";
   import ChatModelKeyword, { type KeywordView } from "$lib/chat/ChatModelKeyword.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -101,7 +101,6 @@
   import { ConvImageCache } from "$lib/conv-images.svelte";
   import { entryItem, historyHold, pendingPermissions, TASK_TURN_NOTICE, type LiveEntry } from "$lib/side-chat-live";
   import type { LiveRow, ToolTaskView } from "$lib/transcript";
-  import type { ComposerGate } from "$lib/pane/ai-flip.svelte.js";
   import {
     askCliSettings,
     askMcpStatus,
@@ -184,7 +183,7 @@
     visible: boolean;
     /** 서버 표에 다시 세우지 못했을 때(`gone`)의 [다시 시도] */
     onretry?: () => void;
-    /** 대화 본문 우클릭 — 대화 면(`AiFlip`)과 같은 타일 메뉴 */
+    /** 대화 본문 우클릭 — 타일 메뉴 */
     onmenu?: (x: number, y: number, ctx: NonNullable<TileMenu["term"]>) => void;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
@@ -213,7 +212,7 @@
     return { ...page, items };
   }
 
-  // 사람 말에 실린 그림 — 기록에서 다시 그린다(사이드 채팅 · 대화 면과 같은 캐시 · 같은 명령)
+  // 사람 말에 실린 그림 — 기록에서 다시 그린다(사이드 채팅과 같은 캐시 · 같은 명령)
   const picCache = new ConvImageCache();
   onDestroy(() => picCache.dispose());
   function fetchPicture(p: TranscriptPicture): Promise<ArrayBuffer> {
@@ -345,7 +344,7 @@
 
   // ── 첨부 ──
 
-  // AI 타일 = 타일 id 열쇠(대화 면 첨부와 같은 규칙)
+  // AI 타일 = 타일 id 열쇠
   const attachKey = $derived(target.paneId);
   const attachments = $derived(composerAttachmentsOf(attachKey));
   onDestroy(() => clearComposerAttachments(untrack(() => attachKey)));
@@ -812,7 +811,7 @@
     },
   };
 
-  // ── 대화 안 찾기 · 본문 우클릭 — 대화 면(`AiFlip`)과 같은 부품 · 같은 메뉴 ──
+  // ── 대화 안 찾기 · 본문 우클릭 ──
 
   let bodyEl = $state<HTMLElement | null>(null);
   let finder = $state<ReturnType<typeof DomFindBar> | null>(null);
@@ -1864,7 +1863,6 @@
   {/if}
   <FlipComposer
     onsend={send}
-    onterminal={() => {}}
     leading={lead}
     inField={keywordSlot}
     above={slashNote ? slashNoteRow : undefined}
@@ -1889,7 +1887,6 @@
       {models}
       levels={efforts}
       {effort}
-      ring
       defaultEffort={chip.defaultEffort}
       note={t("pane.chatTile.model.note")}
       trigger={modelBtn}

@@ -198,7 +198,7 @@ const fit = await evj(`(() => { const f = document.querySelector('${L} [data-cha
   const F = f.getBoundingClientRect(), C = c.getBoundingClientRect(); return JSON.stringify({ face: F.left >= -0.5 && F.right <= innerWidth + 0.5, composer: C.left >= 0 && C.right <= innerWidth + 0.5 && C.bottom <= innerHeight + 0.5 && C.height > 0,
     scroll: document.documentElement.scrollWidth <= innerWidth + 1 }); })()`);
 check("⑫ 폰 — 잎 · 입력 칸이 화면 안 · 가로 넘침 없음", fit, { face: true, composer: true, scroll: true });
-check("⑫ 폰 — 터미널 키 띠 숨김(대화 면과 같게)", await ev(`(() => { const k = document.querySelector('.mobile-keys'); return k ? getComputedStyle(k).display : 'missing'; })()`), "none");
+check("⑫ 폰 — 터미널 키 띠 숨김", await ev(`(() => { const k = document.querySelector('.mobile-keys'); return k ? getComputedStyle(k).display : 'missing'; })()`), "none");
 await shot("chat-tile-phone.png");
 // ⑱ 폰 — 명령 · MCP 카드가 화면 안(명령은 줄바꿈 · 가로 넘침 없음)
 await emit({ t: "permission", requestId: "m-cmd", kind: "command", title: "Set-Content …", detail: "", toolName: "commandExecution",

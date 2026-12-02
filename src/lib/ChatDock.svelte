@@ -997,7 +997,6 @@
     flex: 0 0 auto;
   }
 
-  /* 면 · 테두리 · 글 · 모서리 · 꼬리는 AI 타일 대화 면의 신뢰 말풍선(`pane/AiFlip.svelte` 의 `.trust-hint`)과 같은 값 */
   .link-note {
     position: relative;
     display: flex;
@@ -1035,7 +1034,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* `.trust-go`(AiFlip)와 같은 알약 */
   .link-go {
     flex: none;
     margin-left: auto;

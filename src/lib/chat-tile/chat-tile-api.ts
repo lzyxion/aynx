@@ -158,7 +158,7 @@ export interface ChatTileEvent {
 }
 
 /** `fresh.cwd: null` = 사용자 홈 · fork 는 없다 */
-export type ChatTileMode = { kind: "fresh"; cwd: string | null } | { kind: "resume"; conv: string };
+export type ChatTileMode = { kind: "fresh"; cwd: string | null } | { kind: "resume"; conv: string; handoffStream?: string };
 
 /** 서버 표에 세우기만 한다 — 첫 보내기가 띄운다 */
 export function chatTileOpen(a: {

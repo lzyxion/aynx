@@ -54,6 +54,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 - Tiles with no session (hosts · files · settings · documents) also close with `Ctrl+D`.
 - An empty tab (start screen) cannot be split — open something first.
 - Splitting in a chosen direction, port forwarding and detaching to a new window are in the tile menu (the menu button in the header · right-clicking the header).
+- On the main PC, `Ctrl+Shift+\` switches an idle local Claude or Codex tile between terminal and chat once its conversation is known. Chat tiles must be enabled.
 - In a chat tile, the newest waiting card takes `Ctrl+1`…`9` and `Ctrl+Enter` while the tile has focus (hold `Ctrl` to see the numbers on its buttons) — `1` is always allow · approve and `2` deny · keep planning. These keys are fixed.
 - In a chat tile, `Esc` closes an open menu or picker first. One press stops a running turn, including one waiting for a card, and keeps your draft. When idle, press `Esc` once to clear the text and keep your attachments. With no text or attachments, press `Esc` twice within half a second to open the rewind picker in Claude or Codex.
 - In a chat tile, `Enter` also sends while a turn runs or a card waits: the message shows faded at the end of the chat until the agent reads it in the same turn. It is not an answer to the card, and `/` commands still wait for the turn to end.
@@ -74,7 +75,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 
 - `Ctrl+F` finds in **this tile**, and `Ctrl+Shift+F` finds in all terminals. `Ctrl+F` in a terminal tile is the find window narrowed to that one terminal,
   with the syntax floating in one line at the bottom of the find window. Other tiles have their own find:
-  - An AI tile's **conversation** face — a find bar within the conversation · a document tile — a find bar within the document (the editor's find while editing) · a diff tile — a find bar within the expanded
+  - A **chat tile** — a find bar within the conversation · a document tile — a find bar within the document (the editor's find while editing) · a diff tile — a find bar within the expanded
     patches · a query tile — a find bar within the results when the results table has focus, the Find field of an object list tab while one is shown, otherwise the name find field of the schema tree (the editor's find inside the SQL
     editor) · a file tile — the Find in folder row (the same as `Ctrl+I`).
   - Find bars all work the same way: `Enter` · `F3` next, `Shift+Enter` · `Shift+F3` previous, `Esc` close, [Aa] match case.

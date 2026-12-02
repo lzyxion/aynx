@@ -87,7 +87,7 @@ import {
 } from "$lib/app/overlays.svelte.js";
 import { snippetPromptOpen, snippetSaveOpen } from "$lib/app/snippets.svelte.js";
 import { openTabTemplateSave, tabTemplateSaveOpen } from "$lib/app/tab-templates.svelte.js";
-import { canFlipPane, toggleFlip } from "$lib/pane/ai-flip.svelte.js";
+import { switchTile } from "$lib/app/tile-switch.svelte.js";
 import { projectFormOpen, worktreeRemoveOpen } from "$lib/app/projects.svelte.js";
 import { worktreeBranchOpen } from "$lib/app/worktree-branch.svelte.js";
 import { disambiguateNames, searchTargets } from "$lib/search-registry";
@@ -440,8 +440,8 @@ export function runAction(action: string): void {
     case "flip-convo": {
       const tab = activeTab();
       const pane = tab ? findPane(tab.root, paneOf(tab)) : null;
-      if (pane && canFlipPane(pane)) toggleFlip(pane.id);
-      else showNotice(t("pane.flip.notAi"));
+      if (pane) void switchTile(pane);
+      else showNotice(t("pane.switch.unavailable"));
       break;
     }
     case "command-palette":

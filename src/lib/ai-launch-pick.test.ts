@@ -10,7 +10,7 @@ describe("planAiLaunch", () => {
   });
 
   it("후보가 하나면 상자 없이 곧바로", () => {
-    expect(planAiLaunch([codex], [{ id: "codex", installed: true }], "claude")).toEqual({ mode: "direct", cli: codex, chat: false });
+    expect(planAiLaunch([codex], [{ id: "codex", installed: true }], "claude")).toEqual({ mode: "direct", cli: codex, chat: true });
   });
 
   it("줄 순서 · 숫자 키 · 설치 여부는 후보 그대로", () => {
@@ -19,8 +19,8 @@ describe("planAiLaunch", () => {
       mode: "pick",
       selected: 0,
       rows: [
-        { cli: claude, installed: true, digit: "1", chat: false },
-        { cli: codex, installed: false, digit: "2", chat: false },
+        { cli: claude, installed: true, digit: "1", chat: true },
+        { cli: codex, installed: false, digit: "2", chat: true },
       ],
     });
   });
@@ -48,7 +48,7 @@ describe("planAiLaunch", () => {
   });
 });
 
-describe("planAiLaunch — 채팅 모양(실험 설정)", () => {
+describe("planAiLaunch — 채팅 모양", () => {
   const det = [
     { id: "claude", installed: true },
     { id: "codex", installed: true },

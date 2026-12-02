@@ -200,7 +200,7 @@ export function withPartials(items: readonly TranscriptItem[], partials: readonl
   return out;
 }
 
-/** 사람이 보낸 `/` 명령의 턴 — 기록 읽기는 로컬 명령의 표식(사람 말 · 출력)을 숨긴다(대화 면과 같은 파서) */
+/** 사람이 보낸 `/` 명령의 턴 — 기록 읽기는 로컬 명령의 표식(사람 말 · 출력)을 숨긴다 */
 export interface ChatTileLocal {
   userText: string;
   /** 그 턴에 흘러나온 글 — 기록에 있는 것(모델 답)은 끼울 때 뺀다 */

@@ -161,7 +161,6 @@
       (paneId) => {
         const tab = tabOfPane(paneId);
         if (!tab) return;
-        // 알림으로 와도 터미널 · 대화 면을 바꾸지 않는다
         focusTile(tab.id, paneId);
       },
     );

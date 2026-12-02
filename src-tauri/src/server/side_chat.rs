@@ -983,6 +983,7 @@ fn op_open(b: OpenBody, conn: u64) -> Result<Value, WireError> {
         }
     };
     // 채팅 타일이 쥔 대화는 이어 가지 않는다 — 이미 그 대화를 쥔 이 채팅의 다시 붙기만 통과. 남의 표는 제 잠금 없이 본다
+    let _resume = conversation.as_ref().map(|_| lock(&super::chat_tile::RESUME_LOCK));
     if let Some(conv) = conversation.as_deref() {
         let own = lock(&TABLE).chats.get(&b.chat).cloned();
         let held = own.is_some_and(|c| {

@@ -54,7 +54,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
      load_snippets: null,
      save_snippets: null,
     save_settings: null,
-    load_settings: { app: { status_bar: 'right', status_bar_style: 'flat' }, projects: { start_screen: 'off' }, ai: { start_dir: 'D:\\\\ai-home' } },
+    load_settings: { app: { status_bar: 'right', status_bar_style: 'flat' }, projects: { start_screen: 'off' }, ai: { chat_tile: false, start_dir: 'D:\\\\ai-home' } },
     host_history_list: {},
     projects_list: PROJECTS,
     ssh_remote_home: '/root', local_home: 'C:/Users/me', local_list: [], local_roots: [],
@@ -195,7 +195,7 @@ check(await ev(`(() => { const t=getComputedStyle(document.querySelector('.dock 
 check(await ev(`document.querySelector('.dock [data-launch="shell"] .lbl').textContent.trim()`) === 'PowerShell 7', 'default shell tile follows effective default');
 // 자리(10-28 판 E — `launchLayout`): 1줄 = 셸(글자 두 열) + 로컬 파일 · ☕, 2줄 = Claude · Codex + 지난 대화 · 오케스트레이션
 check(await ev(`(() => { const r=k=>document.querySelector('.dock [data-launch="'+k+'"]').getBoundingClientRect(); const ai=[...document.querySelectorAll('.dock [data-launch="ai"]')].map(b=>b.getBoundingClientRect()); const sh=r('shell'), fs=r('localfs'), aw=r('keep-awake'), cv=r('folder-conversations'), or=r('orchestration-start'); const same=(a,b)=>Math.abs(a.top-b.top)<1; return same(sh,fs) && same(sh,aw) && ai.every(a=>same(a,cv) && same(a,or)) && ai[0].top>sh.bottom && Math.abs(sh.left-ai[0].left)<1 && Math.abs(sh.right-ai[1].right)<1 && Math.abs(ai[0].width-ai[1].width)<1 && fs.left>sh.right && Math.abs(fs.left-cv.left)<1 && Math.abs(aw.left-or.left)<1; })()`) === true, 'grid E: shell spans both text columns on row 1 with localfs · keep-awake; AIs + conversations · orchestration on row 2');
-// 채팅 모양 실험 설정 — 켜도 AI 칸은 판 E 그대로(모양 단추 없음) · 우클릭 = 모양 메뉴(터미널로 · 채팅으로, 기본 표시)
+// 채팅 모양 설정 — 켜도 AI 칸은 판 E 그대로(모양 단추 없음) · 우클릭 = 모양 메뉴(터미널로 · 채팅으로, 기본 표시)
 const gridE = () => ev(`(() => { const ai=[...document.querySelectorAll('.dock [data-launch="ai"]')]; return JSON.stringify([ai.map(b=>b.className.includes('tile') && b.dataset.aiId).join(','), ai.map(b=>Math.round(b.getBoundingClientRect().width)), !!document.querySelector('.dock [data-launch="ai-chat"], .dock [data-launch-pair]')]); })()`);
 const rclick = async (sel) => { const r=await point(sel); for (const type of ['mousePressed','mouseReleased']) await send('Input.dispatchMouseEvent',{type,x:r.x+r.w/2,y:r.y+r.h/2,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1}); await sleep(250); };
 const offGrid = await gridE();

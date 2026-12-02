@@ -130,7 +130,7 @@ describe("게이지 하나로 — 네 자리가 같은 고르개(10-23)", () => 
     expect(chipsSetting).toContain("--chip-ai-approve: var(--ai-term-lv2);");
     expect(chipsSetting).toContain("--ai-lv2: var(--ai-term-lv2);");
     const head = src("./pane/PaneHeader.svelte");
-    expect(head).toContain("var(--ai-term-lv2));");
+    expect(head).toContain("--head-ai-lv2: var(--ai-term-lv2);");
     expect(head).toContain("--chip-ai-approve: var(--head-ai-lv2);");
     expect(head).toContain("--ai-lv2: var(--head-ai-lv2);");
     const css = src("./theme.css");

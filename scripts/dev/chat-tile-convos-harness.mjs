@@ -20,6 +20,9 @@ await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, 1)`);
 const os = await openCT("claude", { cli: "claude", permMode: null, cliMode: CMODE });
 let OP = os.id, OTAB = os.tab;
 const O_HEAD = (paneId) => `document.querySelector('.pane-box[data-pane="${paneId}"] > [data-pane-head]')`;
+const switchButton = (id) => `${O_HEAD(id)}?.querySelector('[data-flip-toggle]')`;
+const switchTip = (id) => evj(`(() => { const b = ${switchButton(id)}; return JSON.stringify(b ? [b.getAttribute('aria-disabled'), b.title] : null); })()`);
+check("새 채팅 전환 단추에 대화가 없는 까닭", await switchTip(OP), ["true", "아직 이어 갈 대화가 없습니다"]);
 const picker = () => evj(`(async () => { const m = await ${FCV}; const p = document.querySelector('[data-folder-convos]'); if (!p) return 'null';
   return JSON.stringify({ anchor: m.folderConversationsAnchor()?.paneId ?? null, source: p.dataset.source, scope: p.dataset.scope, where: p.querySelector('[data-fc-where]')?.getAttribute('title') ?? p.querySelector('[data-fc-where]')?.dataset.tip ?? null,
     rows: [...p.querySelectorAll('[data-fc-row]')].map((r) => r.dataset.fcRow) }); })()`);
@@ -156,6 +159,7 @@ check("O3 콘솔 오류 0", errors.slice(), []);
 let curChat = await chatIdOf(OP);
 await emit({ t: "turnStarted", turn: "o7" }, curChat);
 await sleep(400);
+check("도는 턴의 전환 단추에 일하는 중인 까닭", await switchTip(OP), ["true", "일하는 중에는 전환할 수 없습니다"]);
 oc0 = await callCount();
 await menuToConvos(OP);
 check("O7 바닥 줄 Enter = 옆에서 이어서(턴 중)", await footKeys(), "beside");
@@ -246,6 +250,42 @@ check("O4 터미널로 열기 → launch_spec{resume} · 그 자리 셸 타일(�
   [[`${OID(2)}:resume`], 1, true, true, [true]]);
 check("O4 콘솔 오류 0", errors.slice(), []);
 
+// 같은 대화를 양방향으로 전환한다. 거절 뒤에도 같은 터미널에서 다시 누를 수 있다.
+const termSwitch = switchButton(oTerm.id);
+await waitFor(`${termSwitch}?.getAttribute('aria-disabled') === 'false'`, 5000);
+check("로컬 AI 터미널의 전환 단추", await ev(`${termSwitch}?.getAttribute('aria-label')`), "채팅으로 전환");
+const sourceStream = await ev(`(async () => { const p = (await ${W}).findPaneAnywhere(${JSON.stringify(oTerm.id)}); return p.historyStreamId ?? p.id; })()`);
+await ev(`(window.__ctOpenFail = '[conversation-busy] held', 1)`);
+await clickAt(termSwitch);
+await waitFor(`!!document.querySelector('.toasts .toast')`, 3000);
+check("넘겨받기 거절 뒤 원래 터미널 유지", (await tabPanes()).panes.map((p) => [p.kind, p.id]), [["local", oTerm.id]]);
+await dismissToasts();
+await ev(`(window.__ctOpenFail = null, 1)`);
+oc0 = await callCount();
+await ev(`(() => { const b = ${termSwitch}; b.click(); b.click(); })()`);
+await waitFor(`!!document.querySelector('[data-chat-tile-face]')`, 5000);
+otp = await tabPanes();
+const switched = otp.panes[0];
+check("터미널 → 채팅은 같은 대화 한 잎", otp.panes.map((p) => [p.kind, p.conv]), [["chat", OID(2)]]);
+check("두 번 눌러도 넘겨받기 한 번", (await callsOf("chat_tile_open", oc0)).filter((a) => a.mode.handoffStream).map((a) => a.mode),
+  [{ kind: "resume", conv: OID(2), handoffStream: sourceStream }]);
+const chatSwitch = switchButton(switched.id);
+check("채팅 타일의 전환 단추", await ev(`${chatSwitch}?.getAttribute('aria-label')`), "터미널로 전환");
+ocChat = await chatIdOf(switched.id);
+oc0 = await callCount();
+await ev(`(window.__ctHoldClose = ${JSON.stringify(ocChat)}, 1)`);
+await clickAt(chatSwitch);
+check("채팅 닫기 응답을 기다리는 동안 셸 열기 없음", [
+  await waitFor(`typeof window.__ctFinishClose === 'function'`, 5000),
+  (await callsOf("open_local_session", oc0)).length,
+  (await callsOf("chat_tile_close", oc0)).length,
+], [true, 0, 1]);
+await ev(`(window.__ctHoldClose = null, window.__ctFinishClose(), 1)`);
+check("닫기 응답 뒤 셸이 선다", await waitFor(`window.__calls.slice(${oc0}).some(([cmd]) => cmd === 'open_local_session')`, 5000), true);
+otp = await tabPanes();
+check("채팅 → 터미널은 같은 대화 한 잎 · 고정 재개 명령", [otp.panes.length, otp.panes[0].kind, otp.panes[0].autorun, (await callsOf("agent_session_launch_spec", oc0)).map((a) => [a.id, a.mode])],
+  [1, "local", "claude --resume " + OID(2), [[OID(2), "resume"]]]);
+
 // O5 폴더 "" = 홈 — 목록의 폴더 = 홈(머리줄 폴더 칩과 같은 판정) · 채팅 타일을 새로 연다
 await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, 1)`);
 const os2 = await openCT("claude", { cli: "claude", permMode: null, cliMode: CMODE });
@@ -268,6 +308,7 @@ await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, window.__ctSnap = { 
 await pushMirror({ ...MIRROR_PANE, chat: { ...MIRROR_PANE.chat, cli: "claude" } });
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]')`, 8000);
 const ORP = await ev(`document.querySelector('${L}')?.closest('[data-pane]')?.dataset.pane ?? ''`);
+check("원격 웹 창에서는 전환 단추를 숨긴다", await switchTip(ORP), null);
 // 원격 창의 첫 알림(저장된 배치)이 메뉴 오른쪽 위를 덮는다 — 걷고 누른다
 await ev(`([...document.querySelectorAll('.toasts .toast .x')].forEach((b) => b.click()), 1)`);
 await waitFor(`!document.querySelector('.toasts .toast')`, 3000);

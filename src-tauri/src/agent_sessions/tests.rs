@@ -891,7 +891,7 @@ fn claude_first_prompt_straddling_the_head_is_read_to_its_end() {
 
 /// 2026-11-14 실측(Codex 0.168 — 모양만, 값은 지어냄): 한 턴 대화는 앞 128 KB 를 넘는 큰 줄(`world_state`) **바로 뒤**에 하나뿐인
 /// `turn_context` 가 선다. 앞을 그 줄 끝까지 이어 읽으면 꼬리가 바로 거기서 시작하는데, 꼬리의 첫 줄을 잘린 줄로 버려 턴을 잃고
-/// "대화가 아님" 이 됐다(AI 타일 대화 면 · 목록에서 빠짐). 꼬리를 한 바이트 앞부터 읽어 그 줄을 온전히 쥔다.
+/// "대화가 아님" 이 됐다(목록에서 빠짐). 꼬리를 한 바이트 앞부터 읽어 그 줄을 온전히 쥔다.
 #[test]
 fn codex_lone_turn_right_after_the_extended_head_is_kept() {
     let root = temp_dir("codex-seam");

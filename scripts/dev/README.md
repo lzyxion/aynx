@@ -104,27 +104,16 @@ node scripts/dev/render-web.mjs 520 out.png     # 폭 520 으로 렌더 → 시�
 측정 부분(`.start .card`)은 예시다 — 다른 화면이면 스크립트 안의 표현식을 바꾼다. 세션·설정을
 쓰는 화면은 invoke 가 거부되어 비거나 오류가 난다(그건 CDP 9222 로 실제 앱에서 본다).
 
-## convo-path-links-harness.mjs — AI 타일 대화 면의 파일 경로 링크
-
-`MarkdownBlocks` 의 `paths`(2026-11-11 — `pane/AiFlip.svelte`). `ai-flip-harness` 의 스텁에 `local_stat` · `local_read_text` 를 더하고, 지금 폴더는
-터미널 출력에 OSC 7 을 먹여 알린다. 걸릴 것 / 안 걸릴 것(맨 이름 · 코드 블록 안 · 굵게 안) · 줄 꼬리(`:12` · `:12-20` · `#L12` · `#L12-L20`) ·
-폴더를 모를 때 상대 경로 없음 · 클릭 → stat 경로 · 문서 타일 · 줄 강조(.md 블록 · .ts 줄 띠) · 고른 채 클릭은 안 엶 · Tab → Enter 를 판정한다.
-진짜 마우스 끌기는 헤드리스에서 고르기를 만들지 못해 건너뛴다(스크립트로 건 고르기 + click 이 대신 본다).
-
-```bash
-node scripts/dev/run-harness.mjs convo-path-links-harness.mjs <outdir> --size 1280x860
-```
-
 ## side-chat-path-links-harness.mjs — 사이드 채팅의 파일 경로 링크
 
-`SideChatFace` 의 `pathLinks` → `app/panes` 의 `openPathFromChat`(2026-11-12). `convo-path-links-harness` 의 사이드 채팅 판 — 사이드 채팅 명령 스텁
+`SideChatFace` 의 `pathLinks` → `app/panes` 의 `openPathFromChat`(2026-11-12). 사이드 채팅 명령 스텁
 (`remote-chat-dock-harness` 의 것 · 에이전트 말은 스냅숏의 `liveTurn`)에 파일 명령(`local_stat` · `local_read_text` · `local_home`)을 더했고, `side_chat_dir` 의
 답은 하네스가 풀 때까지 붙잡는다. 걸릴 것 / 안 걸릴 것(`[data-path-link]` · title = 풀린 경로 + `:줄`) · 채팅 폴더를 알기 전엔 절대 · `~/` 만 → 안 뒤엔 상대도 ·
 탭이 없을 때 클릭 → 새 탭에 문서 타일 · 지금 탭의 포커스 타일(셸) 곁에 문서 타일 · 줄 강조(.md · .ts · `#L12`) · `~/` 는 홈에 이어 stat ·
 원격 폰(400x844 · 거울로 탭 하나) 클릭 → 메인 PC 에 `openBeside` 요청 · 덮개 닫힘 · 콘솔 오류 0 을 판정한다. 원격 판은 안내 토스트가 덮개를 덮어 토스트를 숨긴다.
 원격 판(데스크톱 1280x860 · 폰)은 거울 흉내가 `mirror_request` 의 문서 요청을 받아 **메인 PC 처럼 새 id** 의 문서 타일을 거울에 더한다 — 원격 창의 줄이
 그 새 타일에 걸리는지(`app/panes` 의 `setLineOnOpened`)를 옆에 열기(`openBeside`) · 미리 보기 갈아 끼우기(`replaceTile`) · 이미 열린 같은 파일(요청 없음 ·
-거울의 실제 id) · 터미널 · AI 타일 대화 면의 길(`openPathFromTerminal` 을 직접 — 대화 면 클릭 자체는 `convo-path-links-harness`)로 본다.
+거울의 실제 id) · 터미널 경로 링크(openPathFromTerminal)로 본다.
 ⑧(2026-11-13) **사이드 채팅 알림 줄 → 그 채팅** — 스텁에 둘째 채팅(chat-b)을 두고 `notifySideChat` 으로 알린 뒤 [모두 읽음](`resolveFinishedBanners`)으로
 풀어(사이드 채팅 알림은 배너 저장소에 산다 — 지난 알림 줄 = 해결된 배너 기록) 런처 독 알림 칸의 줄(`[data-notify-side-chat]`)이 단추인지 · 누르면 런처 독이
 닫히고 chat-b 가 골라져 채팅 독(채팅 갈래)이 열리는지 · 지워진 채팅(목록에 없는 id 의 배너 — 곧바로 저절로 해결)의 줄은 독만 닫히는지 ·
@@ -312,11 +301,11 @@ node scripts/dev/run-harness.mjs query-list-harness.mjs <outdir> --size 1400x900
 - 판정에서 빼고 수만 찍는 기존 경고 둘: 데이터 탭의 `bind:this={dataRefs[x.n]}`(`binding_property_non_reactive`) · 다시 읽기 부팅의 `MessengerSettings`
   `assignment_value_stale` — 이 기능 밖이다.
 
-## msg-actions-harness.mjs — 대화의 말 복사 (사이드 채팅 · AI 타일 대화 면)
+## msg-actions-harness.mjs — 대화의 말 복사 (사이드 채팅)
 
 `TranscriptBody` 의 `copyable`(2026-11-14 — 목업 F1 · `transcript.ts` 의 `agentTurnCopies`). 스텁은 `code-to-term-chat-harness` 를 줄인 것이고,
 사이드 채팅은 기록이 있는 채팅(`links.claude` · 턴이 돌지 않음)으로 뜬다. 대화 글은 턴 1 = 글 · 도구 · 글(제목 + 코드 울타리), 턴 2 = 글 하나.
-클립보드는 진짜 `writeText` 를 부르되 쓴 글을 `window.__clip` 에 적는다. 판 넷 — 로컬 사이드 채팅 · 로컬 AI 타일 · 원격 데스크톱 · 원격 폰(400x844 · 터치).
+클립보드는 진짜 `writeText` 를 부르되 쓴 글을 `window.__clip` 에 적는다. 판 셋 — 로컬 사이드 채팅 · 원격 데스크톱 · 원격 폰(400x844 · 터치).
 
 ```bash
 node scripts/dev/run-harness.mjs msg-actions-harness.mjs <outdir> --size 1280x860
@@ -324,23 +313,18 @@ node scripts/dev/run-harness.mjs msg-actions-harness.mjs <outdir> --size 1280x86
 
 - ① 사람 말풍선마다 [복사] — 호버 전 숨김(자리는 22px 늘 있음) · 호버에 보임 · 말풍선 바로 아래 · 오른쪽 끝 ② 클립보드 = 말풍선 글 · 토스트 "복사했습니다"
 - ③ 에이전트 [복사]는 턴마다 하나(그 턴 마지막 에이전트 줄 안 · 왼쪽 끝) ④ 턴 글 = 글 조각만 빈 줄로(도구 출력 없음 · 울타리 그대로)
-- ⑤ 말풍선 포커스 → Tab = 그 [복사] ⑥ 진행 중 턴(사이드 채팅 통로의 지금 턴 · AI 타일 훅 start)엔 에이전트 [복사] 없음 · 첨부 칩 있는 사람 말의 [복사] = 글만
+- ⑤ 말풍선 포커스 → Tab = 그 [복사] ⑥ 진행 중 턴(사이드 채팅 통로의 지금 턴)엔 에이전트 [복사] 없음 · 첨부 칩 있는 사람 말의 [복사] = 글만
 - ⑦ 폰 — 말풍선을 누르면 보이고 다른 곳을 누르면 숨음 · 눌러 복사 ⑧ 콘솔 오류 0
-- ⑨ 에이전트 답 아래 단추는 [복사] 하나뿐(2026-11-15 사용자 결정 — 옛 [문서로 내보내기]를 걷음) — 사이드 채팅 · AI 대화 면 · 원격 데스크톱 · 폰
+- ⑨ 에이전트 답 아래 단추는 [복사] 하나뿐(2026-11-15 사용자 결정 — 옛 [문서로 내보내기]를 걷음) — 사이드 채팅 · 원격 데스크톱 · 폰
 
-## code-to-term-chat-harness.mjs — 코드 블록 [터미널에 넣기] (사이드 채팅 · AI 타일 대화 면)
+## code-to-term-chat-harness.mjs — 코드 블록 [터미널에 넣기] (사이드 채팅)
 
-`DocCodeBlock` · `app/code-to-term` 의 사이드 채팅(`SideChatFace`) · AI 타일 대화 면(`pane/AiFlip`) 입구(2026-11-12). 스텁은 `convo-path-links-harness`
-(가짜 로컬 세션 · AI 타일 · `window.__tx`) + `remote-chat-dock-harness`(사이드 채팅 명령)를 합쳤고, 셸 세션은 열리면 곧 프롬프트(OSC 133 A/B) +
-`ESC[?2004h` 를 스스로 먹인다(`shellReadyForInsert` 가 선다). 원격 판은 거울(`mirror-layout`)로 셸 탭을 세우고(시청자 = `probe_session` attached +
-`attach_session_viewer`), `mirror_request` 의 `newTab` 을 받으면 메인 PC 처럼 **새 id** 의 셸 탭을 거울에 더한다. 판 넷 — 로컬 사이드 채팅 · 로컬 AI 타일 ·
-원격 데스크톱 · 원격 폰(400x844).
+사이드 채팅에서 코드 블록을 셸로 보내는 경로를 로컬과 원격 데스크톱·폰에서 확인한다. 셸 스텁은 OSC 133 프롬프트를 내고 괄호 붙여넣기를 켠다. 원격에서 새 탭을 요청하면 메인 PC처럼 새 셸을 거울에 더한다.
 
 - ① 셸 블록(bash · powershell · 언어 없음)에만 [터미널에 넣기], ts 는 [복사]만 · 자라는 꼬리의 닫힌 블록엔 단추 · 닫히지 않은 울타리엔 띠 · 단추 없음
 - ② 셸 하나 → 상자 없이 바로 넣기: `write_session`(출처 `paste`) 바이트 = `codeForTerm`(주석 · 빈 줄 빠짐) 을 괄호 붙여넣기로 감싼 것 · 밖에 `\r` 없음 · 받는 셸로 포커스(xterm 입력 칸)
-- ③ 셸 둘 → 고르기 상자(사이드 채팅 "새 탭에 터미널 열기" · AI 타일 "새 터미널 열기") · 줄 고르기 → 그 셸 · Esc → 닫힘 · 포커스 = 누른 단추
-- ④ 셸 없음 → 사이드 채팅은 새 탭 · AI 타일은 그 타일 오른쪽(`row` 분할 b) 에 새 셸 · 준비 뒤 넣기
-- ⑤ AI 타일은 상자 줄에 없고 그 세션에는 붙여넣기가 한 번도 가지 않는다
+- ③ 셸 둘 → 고르기 상자(사이드 채팅 "새 탭에 터미널 열기") · 줄 고르기 → 그 셸 · Esc → 닫힘 · 포커스 = 누른 단추
+- ④ 셸 없음 → 새 탭에 셸 · 준비 뒤 넣기
 - ⑥ 원격 데스크톱 · 폰: 있는 셸에 바로(시청 임대의 stream) · 다른 탭에만 셸이면 상자 → 새 탭 요청 하나 → 새로 나타난 셸(`hs-2`)에 넣기 · 폰은 넣은 뒤 덮개 닫힘.
   원격 판은 안내 토스트("메인 PC 창이 닫혀 있어…")가 폰 덮개의 단추를 덮어 토스트를 숨긴다. ⑦ 콘솔 오류 0
 - ⑧ (2026-11-13 폰 실기) 두 번 넣기 — 메인 PC 창 · 원격 데스크톱 · 원격 폰마다 셸 없음 → 새 탭에 넣기 → 채팅으로 돌아와 4.5초 뒤 다시(상자 없이 같은 셸) →
@@ -411,23 +395,6 @@ node scripts/dev/run-harness.mjs file-thumbs-harness.mjs <outdir> --size 1100x80
 
 ```bash
 node scripts/dev/run-harness.mjs agent-seen-harness.mjs <outdir> --size 400x844
-```
-
-## trust-bubble-harness.mjs — 대화 면 신뢰 안내 말풍선
-
-`pane/AiFlip.svelte` · `pane/claude-trust.ts`(2026-11-04). Claude 질문은 2.1.318 실측 글자를 가짜 터미널에 넣는다. 말풍선 · 옅은 면(어둡게 · 밝게) · 꼬리 · 칸 막힘 · Enter/글자/보내기가 `write_session` 으로 안 샘 · ✕ · 질문 사라짐 · 다시 물음 · 단추 · 보내기 직전 재확인 · 문장 인용 · 사람이 말한 뒤 · 훅을 받은 뒤 · Codex 모양과 영구 닫기를 판정한다. 폰 400 은 `phone-convo-harness.mjs` 의 "폰 신뢰" 줄.
-
-```bash
-node scripts/dev/run-harness.mjs trust-bubble-harness.mjs <outdir> --size 1280x860
-# <outdir>/trust-claude-dark.png · trust-claude-light.png · trust-codex-dark.png
-```
-
-## phone-convo-harness.mjs — 폰 배치의 AI 타일 첫 화면
-
-`pane/AiFlip.svelte` 의 첫 화면(2026-11-04). 원격 창 흉내로 뜨고 탭은 `applyMirrorTabs` 로 직접 세운다. 처음 볼 때 대화 면 · 움직임 · 포커스 없음 · 숨은 탭 안 넘어감 · 대화 면 = 키 띠 숨음(끈적 Ctrl 풀림 · 치던 글 유지 · 첫 프레임 깜빡임 없음 · 왕복해도 `resize_session` 없음) · 터미널로 돌리면 유지 · 새 CLI = 다시 · 설정 줄 · 옵션 터미널 · 넓은 폭 변화 없음을 판정한다. 화면 키보드 자체는 헤드리스에 없다 — 실제 폰에서 본다.
-
-```bash
-node scripts/dev/run-harness.mjs phone-convo-harness.mjs <outdir> --size 400x844
 ```
 
 ## sheet-tile-drag-harness.mjs — 세션 판 칸 끌기
@@ -1487,48 +1454,10 @@ PAGE_PORT=1430 node scripts/dev/profile-switcher-harness.mjs <outdir> 9231
 - 주입 스크립트는 `blocks-harness.mjs` 안 `script` 를 고쳐 바꾼다. `push_session_block` 호출 수는
   타일의 AI 공유가 켜져 있을 때만 는다(기본 꺼짐 — 프라이버시 게이트 확인용).
 
-## flip-composer-harness.mjs · flip-composer-remote-harness.mjs — AI 타일 대화 면 입력 칸의 [+] · 모델 키워드
+## 터미널 AI 타일 머리줄의 대화 제목
 
-`pane/AiFlip.svelte` · `pane/FlipModelMenu.svelte` · `pane/flip-model.ts`(2026-11-13 — 목업 E2 · E3 · E4). `ai-flip-harness` 의 스텁에 쪽의 `last`
-(마지막 답의 모델 · 강도 — 대화 id 마다 `window.__txLast`)와 `stage_agent_attachment` 를 더했다. [+] 는 진짜 마우스 + `Page.setInterceptFileChooserDialog`
-(`fileChooserOpened` → `DOM.setFileInputFiles`)로 고른다. 첫 답 전 로고만 · `Opus 5.5` · 막대 · 두 줄 상자의 아래 줄 자리(2026-11-20 — 넓은 타일 · 창 300 의 좁은 타일) · [+] → 파일 고르기 창 → 칩 → 괄호 붙여넣기 ·
-메뉴(body · 모델 넷 · ✓ · Effort 다섯 · 고리 없음) → 입력 문으로 나간 글이 정확히 `/model sonnet\r` · `/effort high\r` · 낙관적 표시 없음 · 메뉴 안 Esc ·
-다음 답 뒤 반영 · 일하는 중 잠김 · 권한 대기 · (2026-11-14) Claude Default 줄 `/model default\r` · Default 고리 `/effort auto\r` · TUI 입력 줄에 치다 만 글이면
-안 보냄(흐린 안내 글이면 보냄) · Codex `GPT-6-astra` · 모델 목록(`codex_models` 스텁) → `/model gpt-6-luna --reasoning=high\r` · 칸 → `/model --reasoning=xhigh\r` 를 판정한다. 원격 판은 원격 창 흉내
-(`phone-convo-harness` 와 같은 길 — 탭 명세의 `agentLink`)로 데스크톱 폭 · 폰(400 · 터치)에서 같은 것을 `write_session` 으로 본다 — 메인 PC Codex 타일(목록 → slug 줄)
-· SSH Codex 타일(그 서버 목록을 몰라 게이지만 → `/model --reasoning=high\r`)까지. (2026-12-01) 데스크톱 판 끝에 SSH 타일 머리줄 대화 제목(A안 — `제목 · 호스트` · 스텁 `agent_conversation_title_remote` · 읽는 때 ·
-좁은 폭의 말줄임 · `ssh-title-wide.png` · `ssh-title-narrow.png`)도 본다.
-
-```bash
-node scripts/dev/run-harness.mjs flip-composer-harness.mjs <outdir> --size 1280x860
-node scripts/dev/run-harness.mjs flip-composer-remote-harness.mjs <outdir> --size 1280x860
-```
-
-## ai-flip-harness.mjs — AI 타일 안에서 터미널 ⇄ 대화 넘기기 (단추 · 단축키 · 따라가기 · 입력 칸)
-
-`ask-ai-harness.mjs` 의 스텁(가짜 로컬 세션 · `write_session`/`resize_session` 기록 · 훅 신호)에 `agent_conversation_transcript`
-(창 안의 `window.__tx` 를 끝에서 거꾸로 쪽으로)를 더했다. AI 타일은 `newAiPane('claude')`, 타일 ↔ 대화는 훅 `start` 의 `session`.
-셸 타일은 `openDefaultShell()` 을 곧장 부른다(헤드리스에서 시작 화면 위의 `Ctrl+Shift+N` 이 안 먹는 판이 있다 — ask-ai 도 같은 자리).
-
-```bash
-node scripts/dev/run-harness.mjs ai-flip-harness.mjs <outdir> --size 1280x860
-# <outdir>/flip-unknown.png · flip-term.png · flip-mid.png(움직임 도중) · flip-convo.png · flip-follow.png · flip-sending.png · flip-back.png · flip-permission.png
-```
-
-시나리오: ① 셸 타일엔 단추 없음 · 단축키는 안내 ② AI 타일 단추 ③ 넘김 — 도중 두 층이 움직임 · 끝: 터미널 층 `display:block`
-· 왼쪽 밖 · 포인터 없음 · xterm 폭 그대로 · `resize_session` 0 · 항목 · 코드 블록 [복사] · 키보드는 터미널 · 맨 아래 ④ 넘긴 동안
-출력이 버퍼에 ⑤ 따라가기(맨 아래 = 따라감 · 올려 읽는 중 = 자리 지킴) ⑥ 글자 → 터미널로 · `write` 로 나감 · 타일 상자 안 밀림
-⑦ ↓ 는 대화 면 스크롤 · Enter 삼킴 · 단축키 넘김(포커스 = 입력 칸 · 단추 이름 바뀜) · Escape 돌아옴(CLI 로 안 감) · 터미널 면이면 읽기 멈춤
-⑧ IME(`imeSetComposition`) 조합이 입력 칸에서 · 조합 중 Enter 는 안 보냄 ⑨ 대화를 모르는 AI 타일 — 한 줄 ⑩ 콘솔 오류 0
-⑪ 입력 칸 한 줄 Enter → `hello\r` · 보내는 중 말풍선 → 기록에 나타나면 걷힘 ⑫ Shift+Enter 여러 줄 → `ESC[200~ab\rcd ESC[201~\r`
-⑬ 권한 대기(훅 `waiting`/`permission`) → "터미널에서 답하기 →" · 누르면 터미널. ⑭ 입력 칸 알약 모양(placeholder · 44px · 칸 안 둥근 보내기 단추) · 내 말 오른쪽 말풍선 ⑮ 실행 중 신호면 점 셋 · 끝의 결과 없는
-도구에 스피너 · 머리줄 로딩 없음 · 끝나면 둘 다 없음(`flip-working.png`) ⑯ 훅 10판 `session` 신호로 연결 · 상태 그대로 ⑰ 새 id →
-대화 면이 그 대화로 ⑱ F5 — `probe_session`/`attach_session` 스텁으로 재부착 · 연결이 타일 명세 사본으로 살아남음(`flip-after-f5.png`).
-⑨ 는 이제 빈 면 + 입력 칸(문구 없음).
-⑲ 터미널 투명도 — 기록 스크롤 상자 · 머리줄에서 타일 상자까지 겹친 배경을 합성해 견준다: 100 이면 대화 면이 불투명 크롬 면 색 ·
-60 이면 본문 · 머리줄 모두 칠한 층 하나(상자) · 알파 0.6 · 크롬 면 색(터미널 바탕 안 섞임) · 터미널 면으로 돌아오면 `--term-bg` 0.6 ·
-넘기는 동안 프레임마다 머리줄 · 상자의 `--flip-ink` 가 같음 · 라이트 크롬 + 어두운 터미널에서도 같은 합성. 뒤에 줄무늬를 깔아 찍는다
-(`talk-opacity-60-*.png`).
+- `ai-flip-harness.mjs` — 로컬 터미널의 기록 한 항목 조회, 제목과 탭 이름, 신호에 따른 갱신, F5 뒤 재부착, CLI 종료.
+- `flip-composer-remote-harness.mjs` — SSH 타일의 세션 번호와 대화 연결, 제목 조회 시점과 횟수, 넓고 좁은 머리줄에서의 제목과 호스트 표시.
 
 ## block-view-harness.mjs — 명령 블록 리치 보기 카드 (블록 단추 · 커지기 · 형식 · 닫기)
 

@@ -1,6 +1,6 @@
 <!--
   모바일 키 띠 · 입력 칸. 입력 칸이 기본이다 — 안드로이드 키보드(추천 낱말 줄)로 xterm 에 바로 치면 불안정하다.
-  보내는 곳은 사람 키 입력과 같은 문(`term-actions` · 출처 `keyboard`) 하나다. 지금 타일이 AI 대화 면 · 채팅 모양 AI 타일 · 오케스트레이션 탭이면 띠를 숨긴다 —
+  보내는 곳은 사람 키 입력과 같은 문(`term-actions` · 출처 `keyboard`) 하나다. 지금 타일이 채팅 모양 AI 타일 · 오케스트레이션 탭이면 띠를 숨긴다 —
   언마운트하지 않는다(치던 글이 남는다). 숨을 때 끈적 Ctrl 을 푼다 — 안 그러면 대화 입력 칸의 글이 Ctrl 로 나간다.
 -->
 <script lang="ts">
@@ -10,7 +10,6 @@
   import { STRIP_KEYS } from "$lib/mobile/strip-keys";
   import { armedFieldChar, DEL, emptyFieldDelete, emptyFieldKey } from "$lib/mobile/line-field";
   import { termActionsOf } from "$lib/term-actions";
-  import { flipViewOf } from "$lib/pane/flip-view.svelte.js";
   import { hasSession, listPanes } from "$lib/session";
   import type { BandKey } from "$lib/mobile/keys";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -27,9 +26,7 @@
 
   const orchTab = $derived(!!currentWorkspaceTabs().find((x) => x.id === activeTabId())?.orch);
   /** 칸 · 키가 보이지 않는 CLI 로 새지 않게 — 채팅 모양 AI 타일은 제 입력 칸이 있다 */
-  const hidden = $derived(
-    orchTab || activePane?.kind === "chat" || (target !== null && flipViewOf(target) === "convo"),
-  );
+  const hidden = $derived(orchTab || activePane?.kind === "chat");
   $effect(() => {
     if (hidden && stickyCtrl()) setStickyCtrl(false);
   });

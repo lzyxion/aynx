@@ -7,12 +7,11 @@
   import { untrack, type Snippet } from "svelte";
   import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
-  import FlipComposer from "$lib/pane/FlipComposer.svelte";
+  import FlipComposer, { type ComposerGate } from "$lib/pane/FlipComposer.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import { agentConversationTranscript, type TranscriptItem, type TranscriptPage } from "$lib/context";
   import { entryItem, historyHold, pendingPermissions, type LiveEntry } from "$lib/side-chat-live";
   import type { LiveRow } from "$lib/transcript";
-  import type { ComposerGate } from "$lib/pane/ai-flip.svelte.js";
   import { t, type Key } from "$lib/i18n/i18n.svelte.js";
   import { stripReason } from "$lib/error-reason";
   import {
@@ -703,7 +702,6 @@
       prefill={producerFillOf(target.chat)}
       onprefilled={(n) => takeProducerFill(target.chat, n)}
       onsend={send}
-      onterminal={() => {}}
       inField={deliver}
       {gate}
       placeholder={t("orch.producer.placeholder")}

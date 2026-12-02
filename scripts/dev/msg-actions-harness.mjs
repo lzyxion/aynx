@@ -1,31 +1,28 @@
 // 헤드리스 검증 — **대화의 말 복사** (2026-11-14 — `TranscriptBody` 의 `copyable` · 목업 F1 · `transcript.ts` 의 `agentTurnCopies`).
 //
-// 스텁은 `code-to-term-chat-harness.mjs` 의 것(가짜 로컬 세션 · 훅 신호로 AI 타일 · 대화 면 `window.__tx` · 사이드 채팅 명령 · 통로)을 줄였다.
 // 사이드 채팅은 기록이 있는 채팅(`conversation` = conv-c · 턴이 돌지 않음)으로 뜨고, 지금 턴은 통로로 손으로 흘린다.
 // 대화 글: 턴 1 = 글 · 도구 · 글(제목 + 코드 울타리), 턴 2 = 글 하나.
 //
-// 보는 것(판 넷 — 로컬 사이드 채팅 · 로컬 AI 타일 대화 면 · 원격 데스크톱 사이드 채팅 · 원격 폰 사이드 채팅):
+// 보는 것(판 셋 — 로컬 사이드 채팅 · 원격 데스크톱 사이드 채팅 · 원격 폰 사이드 채팅):
 // ① 사람 말풍선마다 [복사] 하나 — 호버 전 숨김(자리는 있음) · 호버에 보임 · 말풍선 바로 아래 · 오른쪽 끝 맞춤
 // ② 누르면 클립보드 = 말풍선 글 그대로 · 토스트 "복사했습니다"
 // ③ 에이전트 답 [복사]는 턴마다 하나 — 그 턴의 마지막 에이전트 줄 안 · 다음 줄은 사람 말(또는 끝) · 왼쪽 끝 맞춤
 // ④ 에이전트 [복사] = 그 턴의 글 조각만 빈 줄로(도구 기록 없음 · 코드 울타리 그대로)
 // ⑤ 키보드 — 말풍선에 포커스 → Tab = 그 [복사] · 보임
-// ⑥ 진행 중 턴 — 그 턴엔 에이전트 [복사] 없음(사이드 채팅 = 통로의 지금 턴 · AI 타일 = 훅 start) · 첨부 칩이 있는 지금 턴 사람 말의 [복사]에 첨부 이름이 없다
+// ⑥ 진행 중 턴 — 그 턴엔 에이전트 [복사] 없음(사이드 채팅 통로의 지금 턴) · 첨부 칩이 있는 지금 턴 사람 말의 [복사]에 첨부 이름이 없다
 // ⑦ 폰 — 말풍선을 한 번 누르면 보이고 다른 곳을 누르면 숨는다 · 단추를 누르면 복사
 // ⑧ 콘솔 오류 0(`stub:` 거절 제외)
-// ⑨ 에이전트 답 아래 단추는 [복사] 하나뿐(2026-11-15 사용자 결정 — 옛 [문서로 내보내기]를 걷음) — 사이드 채팅 · AI 대화 면 · 원격 · 폰
+// ⑨ 에이전트 답 아래 단추는 [복사] 하나뿐(2026-11-15 사용자 결정 — 옛 [문서로 내보내기]를 걷음) — 사이드 채팅 · 원격 · 폰
 // ⑪ 기록의 파일 첨부(2026-11-14 · 판 32) — 사람 말 U2 에 `files`(Rust `parse_file_refs` 가 꼬리를 떼고 남긴 칸 — 스텁은 그 결과 모양을 준다):
 //    칩 = 이름만(보낼 때와 같은 `data-sent-file`) · 말풍선 글에 `Attached file:` 없음 · [복사] = 꼬리 없는 본문(사이드 채팅 · 원격 데스크톱 · 폰)
-//    · AI 타일 대화 면(앱 첨부 자리 경로를 Rust `strip_attach_paths` 가 걷은 `files` — 같은 칩 · flip-files.png)
 // ⑫ 막 보낸 그림(2026-11-14) — 입력 칸에 그림 + 파일을 붙여 보내면 꼬리 말풍선에 그림 하나(`data-sent-pic` — 입력 칸 미리보기) + 파일 이름 칩 ·
 //    턴이 끝나 기록이 그 말을 받으면(`pictures`) 꼬리의 그림은 걷히고 기록 그림 하나만(둘이 함께 서지 않는다) · 기록 글 맨 앞 `[Image #1]` 은 숨김 ·
 //    사이드 채팅 · 원격 · 폰
 //
 //   node scripts/dev/run-harness.mjs msg-actions-harness.mjs <outdir> --size 1280x860
-//     → <outdir>/sent-chat.png · sent-chat-after.png · sent-remote*.png · sent-phone*.png · files-chat.png · files-remote.png · files-phone.png · copy-chat-hover.png · copy-chat-agent.png · copy-ai-hover.png · copy-ai-agent.png · copy-remote.png · copy-phone-tap.png
+//     → <outdir>/sent-chat.png · sent-chat-after.png · sent-remote*.png · sent-phone*.png · files-chat.png · files-remote.png · files-phone.png · copy-chat-hover.png · copy-chat-agent.png · copy-remote.png · copy-phone-tap.png
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
-import { fakeAgentSignal } from "./agent-signal-fake.mjs";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import path from "node:path";
@@ -127,10 +124,7 @@ const check = (name, got, want) => {
 };
 const importApp = (file) =>
   `(async () => { const e = performance.getEntriesByType('resource').map(r => r.name).find(u => u.includes('${file}')); if (!e) throw new Error('module not loaded yet: ${file}'); return await import(e); })()`;
-const W = importApp("app/tabs.svelte.ts");
-const S = importApp("lib/session.ts");
-const SESS = importApp("app/sessions.svelte.ts");
-const PANES = importApp("app/panes.svelte.ts");
+const CHAT = importApp("app/chat-dock.svelte.ts");
 
 // ── 대화 글 ───────────────────────────────────────────────────────────────────────
 const F = "\u0060".repeat(3);
@@ -244,7 +238,7 @@ const bootPage = async ({ remote, width, height, mobile = false }) => {
   const origin = await ev(`location.origin`);
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   for (let i = 0; i < 50; i++) {
-    if ((await ev(`(async () => { try { await ${W}; await ${SESS}; await ${PANES}; return true; } catch { return false; } })()`)) === true) break;
+    if ((await ev(`(async () => { try { await ${CHAT}; return true; } catch { return false; } })()`)) === true) break;
     await sleep(300);
   }
   await sleep(800);
@@ -390,7 +384,6 @@ async function sentRound(name, root, prefix) {
 // ════════════════════════════════════════════════════════════════════════════════
 await bootPage({ remote: false, width: 1280, height: 860 });
 errors.length = 0;
-const CHAT = importApp("app/chat-dock.svelte.ts");
 const DOCK = "[data-chat-dock-body]";
 await ev(`(async () => (await ${CHAT}).toggleChatDock())()`);
 if (!check("0 사이드 채팅 기록이 섰다", await waitFor(`!!document.querySelector('${DOCK} [data-msg-copy]')`, 10000), true))
@@ -416,42 +409,6 @@ const lub = await rectOf(`(${liveUser}).querySelector('[data-msg-copy="user"] bu
 await clickXY(lub.x, lub.y);
 await sleep(300);
 check("⑥ 지금 턴 사람 말 [복사] = 글만(첨부 이름 없음)", await lastClip(), LIVE_USER);
-
-// ════════════════════════════════════════════════════════════════════════════════
-// 판 2 — 로컬 AI 타일 대화 면
-// ════════════════════════════════════════════════════════════════════════════════
-await bootPage({ remote: false, width: 1280, height: 860 });
-const panesNow = async () =>
-  evj(`(async () => { const w = await ${W}; const s = await ${S}; const ss = await ${SESS};
-    return JSON.stringify(w.residentWindowTabs().map((t) => ({ tab: t.id, panes: s.listPanes(t.root).map((p) => ({ id: p.id, kind: p.kind, autorun: p.autorun ?? null, stream: p.historyStreamId ?? null, sid: ss.sessionOf(p.id) })) }))); })()`);
-await ev(`(async () => (await ${PANES}).openAiInNewTab({ command: 'claude', id: 'claude' }))()`);
-let ai = null;
-for (let i = 0; i < 50; i++) {
-  await sleep(300);
-  ai = (await panesNow()).flatMap((t) => t.panes).find((p) => p.autorun === "claude" && p.sid != null) ?? null;
-  if (ai) break;
-}
-check("0 AI 타일이 섰다", !!ai, true);
-const ESC = "\x1b", BEL = "\x07";
-await ev(`window.__feed(${ai.sid}, ${JSON.stringify(`${ESC}]7;file://pc/C:/proj${BEL}claude\r\n${ESC}]133;C${BEL}`)})`);
-await sleep(500);
-const CONV = "11111111-2222-4333-8444-0000000000cc";
-await ev(fakeAgentSignal({ stream: ai.stream, event: "session", session: CONV, cli: "claude" }));
-await sleep(300);
-await ev(`document.querySelector('[data-pane="${ai.id}"] [data-flip-to="convo"]')?.click()`);
-const CONVO = `[data-pane="${ai.id}"] [data-flip-convo]`;
-check("0 대화 면 기록", await waitFor(`!!document.querySelector('${CONVO} [data-msg-copy]')`, 8000), true);
-await sleep(600);
-await filesRound("AI 대화 면", CONVO, "flip-files.png");
-await desktopRound("AI 대화 면", CONVO, "copy-ai");
-await onlyCopy("AI 대화 면", CONVO);
-// ⑥ 실행 중(훅 start) — 끝 턴은 아직 쓰는 중 → 그 턴의 [복사] 없음 · 끝나면 다시
-await ev(fakeAgentSignal({ stream: ai.stream, event: "start", session: CONV, cli: "claude" }));
-await sleep(600);
-const runningN = await ev(`document.querySelectorAll('${CONVO} [data-msg-copy="agent"]').length`);
-await ev(fakeAgentSignal({ stream: ai.stream, event: "stop", session: CONV, cli: "claude" }));
-await sleep(600);
-check("⑥ AI 대화 면 실행 중 = 끝 턴 [복사] 없음 · 끝나면 다시", [runningN, await ev(`document.querySelectorAll('${CONVO} [data-msg-copy="agent"]').length`)], [1, 2]);
 
 // ════════════════════════════════════════════════════════════════════════════════
 // 판 3 — 원격 데스크톱 사이드 채팅

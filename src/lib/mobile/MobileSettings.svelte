@@ -17,11 +17,9 @@
   import { openSettingsAt } from "$lib/app/overlays.svelte.js";
   import { showNotice } from "$lib/app/notice";
   import {
-    aiFacePref,
     fitThisDevice,
     inputMode,
     keyStrip,
-    setAiFacePref,
     setFitThisDevice,
     setInputMode,
     setKeyStrip,
@@ -32,7 +30,6 @@
   } from "$lib/app/mobile.svelte.js";
   import { closeMobileOverlay } from "$lib/app/mobile-sheets.svelte.js";
   import {
-    AI_FACES,
     FONT_MAX,
     FONT_MIN,
     INPUT_MODES,
@@ -40,7 +37,6 @@
     THEME_PREFS,
     toggleStrip,
     visibleStrip,
-    type AiFace,
     type InputMode,
     type StripId,
     type ThemePref,
@@ -67,10 +63,6 @@
     direct: "app.mobile.settings.inputMode.direct",
   };
 
-  const AI_FACE_LABEL: Record<AiFace, Key> = {
-    convo: "app.mobile.settings.aiFace.convo",
-    term: "app.mobile.settings.aiFace.term",
-  };
 
   function lockNow() {
     closeMobileOverlay();
@@ -210,20 +202,6 @@
                 class:selected={inputMode() === mode}
                 aria-checked={inputMode() === mode}
                 onclick={() => setInputMode(mode)}>{t(INPUT_LABEL[mode])}</button
-              >
-            {/each}
-          </div>
-        </div>
-        <div class="row">
-          <span class="row-name">{t("app.mobile.settings.aiFace")}</span>
-          <div class="seg" role="radiogroup" aria-label={t("app.mobile.settings.aiFace")} data-mobile-ai-face>
-            {#each AI_FACES as face (face)}
-              <button
-                type="button"
-                role="radio"
-                class:selected={aiFacePref() === face}
-                aria-checked={aiFacePref() === face}
-                onclick={() => setAiFacePref(face)}>{t(AI_FACE_LABEL[face])}</button
               >
             {/each}
           </div>

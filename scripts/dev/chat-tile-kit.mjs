@@ -241,7 +241,11 @@ const stub = (remote, sc = false, agy = false) => `
         if (window.__ctGone) { window.__ctGone = false; sessionStorage.removeItem('h.gone'); return Promise.reject(new Error('[session-gone] chat tile is gone')); }
         window.__ctChan = args.channel.id; window.__ctIdx = 0; window.__ctChans[args.chat] = args.channel.id; window.__ctIdxs[args.channel.id] = 0; return Promise.resolve({ subGen: ++subGen, snapshot: snap({ chat: args.chat, cli: cliOf.get(args.chat) }) });
       }
-      if (cmd === 'chat_tile_close') { window.__ctProc.delete(args.chat); window.__ctConv.delete(args.chat); window.__ctAsked.delete(args.chat); return Promise.resolve(true); }
+      if (cmd === 'chat_tile_close') {
+        window.__ctProc.delete(args.chat); window.__ctConv.delete(args.chat); window.__ctAsked.delete(args.chat);
+        if (window.__ctHoldClose === args.chat) return new Promise((ok) => { window.__ctFinishClose = () => ok(true); });
+        return Promise.resolve(true);
+      }
       if (cmd === 'chat_tile_unsubscribe' || cmd === 'chat_tile_decide' || cmd === 'chat_tile_interrupt' || cmd === 'chat_tile_set_effort') return Promise.resolve(true);
       if (cmd === 'chat_tile_set_model') {
         if (args.model !== '' && !WORD.test(args.model)) return Promise.reject(new Error('[bad-model] invalid model'));
@@ -324,7 +328,7 @@ const stub = (remote, sc = false, agy = false) => `
       if (cmd === 'write_session') return Promise.resolve(null);
       if (cmd === 'resize_session' || cmd === 'claim_session_size') return Promise.resolve(true);
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false }, app: { status_bar: 'bottom', tile_header: 'always' }, automation: { auto_approve: false },
-        projects: { start_screen: 'off' }, ai: { start_dir: 'C:\\\\src\\\\proj', chat_tile: true } });
+        projects: { start_screen: 'off' }, ai: { start_dir: 'C:\\\\src\\\\proj' } });
       if (cmd === 'mirror_request') return Promise.resolve(null);
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
       if (cmd === 'plugin:event|unlisten') return Promise.resolve();

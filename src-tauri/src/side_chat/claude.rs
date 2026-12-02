@@ -339,7 +339,7 @@ fn task_status(s: &str) -> &'static str {
 }
 
 /// 늘 허용 제안 하나를 고른다 — 순서 ① `addRules`(`behavior:"allow"`) ② `setMode acceptEdits` ③ `addDirectories`(cwd 자신은 뺀다 · 효과가 없다).
-/// 고른 것은 **목적지를 `session` 으로 고친 사본**이다(터미널 모양의 `tile_permission::session_suggestions` 와 같은 판정) — 그 밖의 모드 제안 · 모르는 종류는 버린다.
+/// 고른 것은 **목적지를 `session` 으로 고친 사본**이다 — 그 밖의 모드 제안 · 모르는 종류는 버린다.
 pub(crate) fn session_pick(suggestions: &Value, cwd: &str) -> Option<(SessionAllow, Value)> {
     let list = suggestions.as_array()?;
     let of = |ty: &'static str| list.iter().filter_map(Value::as_object).filter(move |o| o.get("type").and_then(Value::as_str) == Some(ty));

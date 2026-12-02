@@ -1316,49 +1316,6 @@ pub async fn agent_conversation_transcript_remote(
     }
 }
 
-/// 바이트는 화면으로만.
-#[tauri::command]
-pub async fn agent_conversation_image_remote(
-    id: u32,
-    agent: String,
-    conversation: String,
-    at: u64,
-    len: u64,
-    n: u32,
-) -> Result<tauri::ipc::Response, String> {
-    let (handle, alias) =
-        crate::server::ssh_ops::tile_handle_and_alias(id).await.ok_or_else(crate::errors::session_gone)?;
-    let t = local::listed_target(&agent)?;
-    if !(t.id_ok)(&conversation) {
-        return Err(
-            tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed"),
-        );
-    }
-    if len == 0 || len > crate::agent_transcript::image_line_max() {
-        return Err(tr!(ko: "그 그림을 기록에서 찾지 못했습니다", en: "Could not find that image in the transcript"));
-    }
-    let conv = conversation.to_ascii_lowercase();
-    let path = with_hosts(|h| {
-        h.get(&key_of(&alias))
-            .and_then(|c| conversation_path(c, t.id, &conv))
-    })
-    .ok_or_else(|| tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation"))?;
-    let before = at.saturating_add(len).saturating_add(1);
-    let window = len + 2;
-    let r = crate::ssh::run_exec_bytes(
-        handle,
-        view_command(&path, Some(before), window),
-        VIEW_TIMEOUT,
-        usize::try_from(window + 64).unwrap_or(usize::MAX),
-    )
-    .await;
-    if let Some(e) = exec_failure(&r, VIEW_TIMEOUT.as_secs()) {
-        return Err(e);
-    }
-    let (size, start, data) = parse_view(&r.stdout, Some(before))?;
-    crate::agent_transcript::image_in_window(size, start, data, at, len, n).map(tauri::ipc::Response::new)
-}
-
 // ── 5. 타일 머리줄 제목 — 대화 하나만, 캐시 없이 ──
 // 턴마다 불리므로 목록을 훑지 않고 캐시(`HOSTS`)를 읽지도 쓰지도 않는다 — 찾기 exec 한 번(목록과 같은 출력 꼴 · 같은 검증) + 읽기 exec 한 번.
 

@@ -2041,6 +2041,12 @@ export function setChatTileCollabMode(tg: ChatTileTarget, mode: string): Promise
   return sendMode(tg, "collab", mode, (chat, epoch) => chatTileSetCollabMode(chat, epoch, mode));
 }
 
+/** 터미널 전환은 이 응답까지 기다린다. 옛 잎이 내려갈 때 닫기를 두 번 보내지 않는다. */
+export function closeChatTileEntry(chat: string): Promise<boolean> {
+  closed.add(chat);
+  return chatTileClose(chat);
+}
+
 /** 사람이 타일을 닫았다 — 서버 close + 연결 표 풀기 + 사본 지우기. 원격 창 · 이관 중이면 구독만 푼다(관찰자가 남았으면 그대로) */
 export function releaseChatTile(tg: ChatTileTarget, closing: boolean): void {
   const chat = tg.chat;
@@ -2048,10 +2054,9 @@ export function releaseChatTile(tg: ChatTileTarget, closing: boolean): void {
     if (!observers.has(chat)) leave(chat);
     return;
   }
-  closed.add(chat);
+  if (!closed.has(chat)) void closeChatTileEntry(chat).catch(() => false);
   leave(chat, false);
   setChatTileBusy(tg.paneId, false);
-  void chatTileClose(chat).catch(() => false);
   unlinkAgentSession(tg.paneId);
 }
 

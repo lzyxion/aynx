@@ -1,5 +1,4 @@
-/** 대화 면 입력 칸의 첨부 칩 — 순수 층 */
-import { shellQuoteAll } from "$lib/fs-drag";
+/** 채팅 입력 칸의 첨부 칩 */
 
 export interface ComposerAttachment {
   id: number;
@@ -54,18 +53,6 @@ export function removeAttachment(list: readonly ComposerAttachment[], id: number
 
 export function attachmentsReady(list: readonly ComposerAttachment[]): boolean {
   return list.every((a) => a.path !== null);
-}
-
-export function attachmentPaths(list: readonly ComposerAttachment[]): string[] {
-  return list.flatMap((a) => (a.path === null ? [] : [a.path]));
-}
-
-/**
- * 경로 하나에 붙여넣기 하나 — 보내기는 이것들을 차례로 넣고 틈을 둔 뒤 글을 친다(`TermActions.submitText`).
- * Codex 는 Windows 에서 붙여넣기를 빠른 키 묶음으로 알아봐, 여럿을 한 번에 넣거나 글을 곧바로 이으면 그림(`[Image #N]`)으로 바뀌지 않는다.
- */
-export function tileAttachPastes(paths: readonly string[]): string[] {
-  return paths.map((p) => `${shellQuoteAll([p])} `);
 }
 
 /** 글이 함께 있으면(표 · 웹 문서 복사) 글 붙여넣기로 둔다(빈 목록) */

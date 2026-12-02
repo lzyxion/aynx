@@ -1,10 +1,12 @@
 // 터미널 AI 타일 머리줄 대화 제목의 순수 판정 — 반응 상태는 `ai-tile-title.svelte.ts`.
 
+import type { PaneSpec } from "$lib/session/spec";
 import type { AgentSignals } from "$lib/agent-status";
 
-/** 넘길 수 있는 AI 타일 전부(`canFlipPane` — 로컬 · 별칭이 있는 SSH) */
-export function aiTileTitleOn(o: { flippable: boolean; kind: string }): boolean {
-  return o.flippable && (o.kind === "local" || o.kind === "ssh");
+/** 기록을 읽을 수 있는 터미널은 로컬과 저장된 SSH 별칭뿐이다. */
+export function aiTileTitleOn(pane: Pick<PaneSpec, "kind" | "alias" | "adhoc">, cli: string | null): boolean {
+  if (cli !== "claude" && cli !== "codex") return false;
+  return pane.kind === "local" || (pane.kind === "ssh" && !pane.adhoc && !!pane.alias?.trim());
 }
 
 /** 턴이 도는 중 — 시작 신호가 마지막 멈춤보다 늦다 */

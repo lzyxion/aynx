@@ -22,8 +22,6 @@ export interface TermActions {
   screenSnapshot(): ScreenSnapshot;
   /** 값은 부른 쪽의 메모리에만 머문다(로그 · 저장 · 서버로 나가지 않는다) */
   screenLines(): string[];
-  /** 값은 부른 쪽 메모리에만 머문다 */
-  screenBottom(rows: number): ScreenSnapshot;
   saveScrollback(): void;
   /** 값이 아니라 함수다 — 창구는 마운트에서 한 번 등록되고 이 값은 세션이 붙은 뒤에 채워지며, 메뉴는 동기다 */
   logPath(): string | null;
@@ -43,16 +41,6 @@ export interface TermActions {
   sendText(text: string, enter: boolean): void;
   /** 사람이 친 키로 곧장 보낸다(출처 `keyboard`) */
   sendKeys(data: string): void;
-  /**
-   * 사람이 이 터미널에 친 것과 같은 길이다. `attach` 는 글보다 먼저 이 타일에만 괄호 붙여넣기로 넣는다 —
-   * 터미널 면에 파일을 끌어 놓을 때와 같은 바이트라 CLI 가 같은 식으로 그림으로 바꾼다.
-   */
-  submitText(text: string, attach?: readonly string[]): "ok" | "closed" | "empty" | "no-bracketed";
-  /**
-   * 대화 면의 [중지] — Esc 하나를 이 타일에만 사람 키로 보낸다. 사람이 누른 단추가 만드는 고정 키라 AI 문자열이 PTY 로 가는 길이 아니다.
-   * 동시 입력 형제에게는 싣지 않는다(다른 타일의 턴까지 끊지 않게).
-   */
-  sendEscape(): "ok" | "closed";
 }
 
 const registry = new Map<string, TermActions>();

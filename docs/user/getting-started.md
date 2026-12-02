@@ -55,11 +55,13 @@ Press `Ctrl+Shift+A`, pick **Claude Code** or **Codex**, and press `Enter`. You 
 
 ![A Claude Code tile](../images/getting-started/ai-tile.png)
 
-An AI tile is the agent's own terminal UI running inside Aynx, so you use it exactly as you would in a terminal. The tile header shows:
+A terminal AI tile runs the agent's own terminal UI inside Aynx, so you use it exactly as you would in a terminal. The tile header shows:
 
 - the **folder** the agent works in (set the default in Settings › AI agents),
 - the **CPU and memory** the tile's processes use,
-- on the right, a button that switches between the terminal and a **conversation view** with chat-style permission cards, plus the tile menu, zoom and close.
+- the tile menu, zoom and close on the right.
+
+On the main PC, the header of a local Claude Code or Codex tile also has a button to resume the same conversation in a chat tile. You can switch back when the agent is idle. Chat tiles show permission and question cards. In a terminal tile, you answer in the CLI.
 
 The tab icon and the status bar show when an agent is working, waiting for your permission, or done, so you can leave it and come back.
 

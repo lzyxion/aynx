@@ -253,7 +253,6 @@
 {/if}
 
 <style>
-  /* 권한 카드(`ChatTilePermCard`)와 같은 판 · 질문 몸은 AI 타일 질문 카드(`TilePermissionCard`)의 꼴 */
   .card {
     display: flex;
     flex-direction: column;

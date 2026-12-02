@@ -131,7 +131,6 @@ export function openAgentBanner(id: number): void {
     return;
   }
   resolveChecked(item);
-  // 면(터미널 · 대화)은 바꾸지 않는다 — 터미널 면이면 TUI 로, 대화 면이면 카드로 답한다(사용자 결정)
   focusTile(tab.id, item.paneId);
 }
 

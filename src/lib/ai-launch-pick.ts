@@ -13,7 +13,7 @@ export interface AiLaunchRow {
   /** 아니면 흐리게 — 골라도 열고 설치 안내 */
   installed: boolean;
   digit: string | null;
-  /** 채팅 모양으로도 열 수 있다 — 실험 설정이 켜졌고 채팅 모양이 있는 CLI만 */
+  /** 채팅 모양 설정이 켜져 있고 CLI가 그 모양을 지원할 때만 참 */
   chat: boolean;
 }
 
@@ -47,7 +47,7 @@ export function planAiLaunch(
   offered: readonly AiLaunchCli[],
   detected: readonly { id: string; installed: boolean }[],
   last: string | null,
-  chatOn = false,
+  chatOn = true,
 ): AiLaunchPlan {
   if (offered.length === 0) return { mode: "none" };
   if (offered.length === 1) return { mode: "direct", cli: offered[0], chat: chatOn && chatTileCli(offered[0].id) };

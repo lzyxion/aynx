@@ -86,8 +86,6 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
     side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
-    tile_permission_face: null, tile_permission_subscribe: null,
-    tile_permission_snapshot: { cards: [] },
     probe_session: { state: 'attached', kind: 'local', sessionEpoch: 1, checkpoint: null },
     attach_session_viewer: { id: 7, kind: 'local', viewer: true, lease: { stream: 's', sessionEpoch: 1, leaseEpoch: 1 }, start: 0, end: 0, replayed: false, overrunBytes: 0, shell: 'pwsh', sizeOwner: false },
     resize_session: null, claim_session_size: true, ack_session: null, write_session: null, detach_session_viewer: null,

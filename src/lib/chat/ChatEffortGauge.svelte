@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** `noDefault`(AI 타일 대화 면) — 그 CLI 의 `/effort` 에는 "기본" 이 없어 왼쪽 Default 고리를 세우지 않는다 */
   import { tick } from "svelte";
   import { gaugeKeyStep } from "$lib/ai-gauge";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -9,7 +8,6 @@
     value,
     nameOf,
     touch = false,
-    noDefault = false,
     defaultEffort = null,
     onpick,
   }: {
@@ -19,17 +17,14 @@
     value: string;
     nameOf: (effort: string) => string;
     touch?: boolean;
-    noDefault?: boolean;
     /** Default 가 실제로 뜻하는 단계(CLI 가 알린 값 — 채팅 타일) · Default 일 때 그 단계까지 흐리게 채우고 이름을 덧붙인다 */
     defaultEffort?: string | null;
     onpick: (effort: string) => void;
   } = $props();
 
-  /** 0 = Default · `noDefault` 면 0 부터 단계이고 모르면 -1 */
-  const stops = $derived(noDefault ? [...levels] : ["", ...levels]);
-  const at = $derived(noDefault ? stops.indexOf(value) : Math.max(0, stops.indexOf(value)));
-  const ring = $derived(!noDefault);
-  const hintAt = $derived(ring && defaultEffort ? stops.indexOf(defaultEffort) : -1);
+  const stops = $derived(["", ...levels]);
+  const at = $derived(Math.max(0, stops.indexOf(value)));
+  const hintAt = $derived(defaultEffort ? stops.indexOf(defaultEffort) : -1);
   const ghostTo = $derived(at === 0 ? hintAt : -1);
   const defaultTitle = $derived(hintAt > 0 && defaultEffort ? `${nameOf("")} · ${nameOf(defaultEffort)}` : nameOf(""));
   const labelId = `effort-${Math.random().toString(36).slice(2, 8)}`;
@@ -56,7 +51,7 @@
 
   function shape(i: number): "start" | "mid" | "end" | "only" {
     if (levels.length === 1) return "only";
-    const li = ring ? i - 1 : i;
+    const li = i - 1;
     return li === 0 ? "start" : li === levels.length - 1 ? "end" : "mid";
   }
 </script>
@@ -70,7 +65,6 @@
   </div>
   <div
     class="track"
-    class:no-def={!ring}
     style:--eg-n={levels.length}
     role="radiogroup"
     aria-labelledby={labelId}
@@ -84,11 +78,11 @@
         type="button"
         role="radio"
         class="lv"
-        class:def={ring && i === 0}
+        class:def={i === 0}
         class:on
         aria-checked={on}
-        aria-label={ring && i === 0 ? defaultTitle : nameOf(lv)}
-        title={ring && i === 0 ? defaultTitle : nameOf(lv)}
+        aria-label={i === 0 ? defaultTitle : nameOf(lv)}
+        title={i === 0 ? defaultTitle : nameOf(lv)}
         tabindex={on || (at < 0 && i === 0) ? 0 : -1}
         data-chat-effort={lv}
         bind:this={buttons[i]}
@@ -97,7 +91,7 @@
         }}
       >
         <span class="mark" aria-hidden="true">
-          {#if ring && i === 0}
+          {#if i === 0}
             <span class="ring" class:on></span>
           {:else}
             <span class="seg" class:filled={at >= i} class:ghost={i <= ghostTo} class:on data-shape={shape(i)}></span>
@@ -147,10 +141,6 @@
     grid-template-columns: 44px repeat(var(--eg-n), minmax(0, 1fr));
     gap: 4px;
     outline: none;
-  }
-
-  .track.no-def {
-    grid-template-columns: repeat(var(--eg-n), minmax(0, 1fr));
   }
 
   .lv {

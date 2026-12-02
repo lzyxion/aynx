@@ -396,6 +396,23 @@ describe("끈 에이전트 (`[ai] disabled_agents`)", () => {
   });
 });
 
+describe("채팅 모양 AI 타일", () => {
+  it("생략과 명시한 true는 같은 기본값이고 false만 저장한다", () => {
+    const defaults = emptySettings();
+    for (const value of [undefined, true, false]) {
+      const current = cloneSettings(defaults);
+      current.ai.chat_tile = value;
+      const normalized = normalizeSettings(current);
+      const payload = toPayload(current);
+      expect(sameSettings(defaults, current)).toBe(value !== false);
+      expect(normalized.ai.chat_tile).toBe(value === false ? false : undefined);
+      if (value === false) expect(payload.ai.chat_tile).toBe(false);
+      else expect(payload.ai).not.toHaveProperty("chat_tile");
+      expect(sameSettings(current, normalizeSettings(payload))).toBe(true);
+    }
+  });
+});
+
 describe("AI 타일을 누르면 여는 모양 (`[ai] launch_form`)", () => {
   it("\"chat\" 만 남고 생략 · 틀린 꼴은 터미널(안 적음)", () => {
     expect(normalizeSettings({ ai: { launch_form: "chat" } }).ai.launch_form).toBe("chat");

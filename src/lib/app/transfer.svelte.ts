@@ -4,9 +4,6 @@ import { isAgentPane } from "$lib/app/agent-status.svelte.js";
 import { stageAgentFiles, stageFsPaths } from "$lib/agent-attachments";
 import { attachChatTileFiles, attachChatTileFsDrag } from "$lib/app/chat-tile-attach";
 import { focusPaneBody } from "$lib/pane/focus";
-import { flipViewOf } from "$lib/pane/ai-flip.svelte.js";
-import { baseName } from "$lib/pane/composer-attachments";
-import { stageComposerAttachments } from "$lib/pane/composer-attachments.svelte.js";
 import { fsDragActive, shellQuoteAll, type FsDrag } from "$lib/fs-drag";
 import { fsDropAction, sessionOfFsKey } from "$lib/fs-drop-route";
 import { broadcastInput } from "$lib/sync.svelte.js";
@@ -218,7 +215,7 @@ export function uploadFailed(): number {
 
 async function attachFiles(tabId: string, paneId: string, files: File[]): Promise<void> {
   if (files.length === 0) return;
-  await pasteAttachment(tabId, paneId, files.map((file) => ({ name: file.name, file })), (kind, sid) =>
+  await pasteAttachment(tabId, paneId, (kind, sid) =>
     stageAgentFiles(kind, sid, files, t),
   );
 }
@@ -226,7 +223,6 @@ async function attachFiles(tabId: string, paneId: string, files: File[]): Promis
 async function pasteAttachment(
   tabId: string,
   paneId: string,
-  shown: readonly { name: string; file?: File }[],
   stage: (kind: SessionKind, sid: number) => Promise<readonly string[]>,
 ): Promise<void> {
   const currentPane = () => {
@@ -238,15 +234,6 @@ async function pasteAttachment(
   const api = termActionsOf(paneId);
   if (!pane || !hasSession(pane.kind) || !isAgentPane(pane) || sid === null || !api?.bracketedPaste()) {
     showNotice(t("pane.drop.attach.notready"));
-    return;
-  }
-  if (flipViewOf(paneId) === "convo") {
-    const kind = pane.kind;
-    focusTile(tabId, paneId);
-    await stageComposerAttachments(paneId, shown, () => stage(kind, sid), () => {
-      const now = currentPane();
-      return !!now && isAgentPane(now) && sessionOf(paneId) === sid;
-    });
     return;
   }
   try {
@@ -286,7 +273,6 @@ export function pasteFsDrag(tabId: string, paneId: string, drag: FsDrag): void {
   }
   if (!pane || !hasSession(pane.kind) || drag.paths.length === 0) return;
   const action = fsDropAction(fsDropRouteTo(pane, drag, sameWindow), isAgentPane(pane), pane.kind);
-  const named = drag.paths.map((p) => ({ name: baseName(p) }));
   switch (action.kind) {
     case "notice":
       showNotice(t(action.key));
@@ -295,15 +281,15 @@ export function pasteFsDrag(tabId: string, paneId: string, drag: FsDrag): void {
       broadcastInput([paneId], shellQuoteAll(drag.paths));
       return;
     case "paste":
-      void pasteAttachment(tabId, paneId, named, async () => drag.paths);
+      void pasteAttachment(tabId, paneId, async () => drag.paths);
       return;
     case "upload":
-      void pasteAttachment(tabId, paneId, named, (_, sid) => stageFsPaths("upload", sid, drag.paths, t));
+      void pasteAttachment(tabId, paneId, (_, sid) => stageFsPaths("upload", sid, drag.paths, t));
       return;
     case "download": {
       const source = sessionOfFsKey(drag.backendKey);
       if (source === null) return;
-      void pasteAttachment(tabId, paneId, named, () => stageFsPaths("download", source, drag.paths, t));
+      void pasteAttachment(tabId, paneId, () => stageFsPaths("download", source, drag.paths, t));
       return;
     }
   }

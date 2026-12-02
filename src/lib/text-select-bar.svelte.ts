@@ -1,4 +1,4 @@
-// 글 화면(AI 타일 대화 면 · 사이드 채팅 · 문서 타일)의 고른 글 — 폰 · 태블릿에서 브라우저 띠 대신 세우는 앱 띠(`term/TouchSelection.svelte`)의 자리와,
+// 글 화면(채팅 타일 · 사이드 채팅 · 문서 타일)의 고른 글 — 폰 · 태블릿에서 브라우저 띠 대신 세우는 앱 띠(`term/TouchSelection.svelte`)의 자리와,
 // "이 `contextmenu` 가 손가락에서 왔는가" 의 판정. 고르기 · 손잡이는 브라우저 것이다 — 여기서는 띠만 다룬다.
 // 컴포넌트 초기화 중에 부른다(`$effect` 를 건다).
 import { selectionIn } from "$lib/doc/context-actions";

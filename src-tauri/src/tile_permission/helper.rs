@@ -141,10 +141,6 @@ pub(crate) fn envelope(phase: Phase, cli: Cli, raw: &[u8]) -> Option<String> {
     });
     if phase == Phase::Ask {
         let o = body.as_object_mut()?;
-        o.insert("cwd".into(), json!(s("cwd")));
-        o.insert("permissionMode".into(), json!(s("permission_mode")));
-        o.insert("mcpServer".into(), parsed.get("mcp_server").cloned().unwrap_or(Value::Null));
-        o.insert("suggestions".into(), parsed.get("permission_suggestions").cloned().unwrap_or(Value::Null));
         let budget = MAX_BODY_BYTES - 8 * 1024;
         let mut shown = input;
         for max in [usize::MAX, 16 * 1024, 2 * 1024, 0] {
@@ -159,9 +155,6 @@ pub(crate) fn envelope(phase: Phase, cli: Cli, raw: &[u8]) -> Option<String> {
             if serde_json::to_string(&*o).map_or(0, |t| t.len()) <= budget {
                 break;
             }
-        }
-        if serde_json::to_string(&*o).map_or(0, |t| t.len()) > budget {
-            o.insert("suggestions".into(), Value::Null);
         }
     }
     serde_json::to_string(&body).ok()

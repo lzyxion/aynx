@@ -107,19 +107,6 @@ export function serializeInputMode(mode: InputMode): string | null {
   return mode === "field" ? null : mode;
 }
 
-// ── AI 타일 첫 화면 ──
-
-export type AiFace = "convo" | "term";
-export const AI_FACES: readonly AiFace[] = ["convo", "term"];
-
-export function parseAiFace(raw: string | null): AiFace {
-  return raw?.trim() === "term" ? "term" : "convo";
-}
-
-export function serializeAiFace(face: AiFace): string | null {
-  return face === "convo" ? null : face;
-}
-
 // ── 마지막으로 보던 탭 · 타일 ──
 
 /** 원격 창이 다시 읽은 첫 화면의 씨앗(`$lib/mirror/reduce` 의 `MirrorSeed`) — 메인 PC 에는 가지 않는다 */

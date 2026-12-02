@@ -31,7 +31,6 @@ import {
   scopeLabelForPath,
   scopeLabelOf,
   shortenHome,
-  switchesConversation,
   OTHER_DIRS_MAX,
   type AgentConversation,
   type ConversationList,
@@ -392,26 +391,12 @@ describe("타일 ↔ 대화 연결의 재료 (연결의 수명 = 세션)", () =>
   });
 });
 
-describe("새 CLI · 대화 바꾸기 — Codex 는 첫 질문 전에 대화 신호가 없다 (2026-10-20)", () => {
+describe("새 CLI 시작 때 남길 대화 연결", () => {
   it("linkSurvivesCliStart — 띄우며 적은 연결(재개)만 남고, 훅 · 명세 사본으로 선 연결은 새 CLI 에서 버린다", () => {
     expect(linkSurvivesCliStart(null)).toBe(true);
     expect(linkSurvivesCliStart(undefined)).toBe(true);
     expect(linkSurvivesCliStart({ launch: true })).toBe(true);
     expect(linkSurvivesCliStart({ launch: false })).toBe(false);
-  });
-
-  it("switchesConversation — Codex 의 /new · /clear · /resume · /fork 한 줄만", () => {
-    for (const c of ["/new", "/clear", "/resume", "/fork", "  /new  ", "/resume 0199a1b2-0000-7000-8000-000000000000", "/NEW"]) {
-      expect(switchesConversation("codex", c)).toBe(true);
-    }
-    for (const c of ["/status", "/newx", "new", "다음 /new", "/new\n두 줄", "/compact", ""]) {
-      expect(switchesConversation("codex", c)).toBe(false);
-    }
-  });
-
-  it("switchesConversation — Claude 는 건드리지 않는다(SessionStart 가 곧바로 고쳐 적는다)", () => {
-    expect(switchesConversation("claude", "/clear")).toBe(false);
-    expect(switchesConversation("claude", "/resume")).toBe(false);
   });
 });
 

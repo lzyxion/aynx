@@ -1,6 +1,6 @@
 /**
  * 채팅 모양 AI 타일의 첨부 한 길 — 입력 칸의 [+] · 붙여넣기(`ChatTileFace`)와 타일 위 놓기(`app/transfer`)가 함께 부른다.
- * 열쇠는 타일 id(대화 면 첨부와 같은 규칙). 사본을 두는 사이 타일이 닫히거나 같은 자리에 새 채팅이 서면 늦게 끝난 칩을 걷는다.
+ * 열쇠는 타일 id. 사본을 두는 사이 타일이 닫히거나 같은 자리에 새 채팅이 서면 늦게 끝난 칩을 걷는다.
  */
 import { stageAgentFiles, stageFsPaths, stageLocalPaths } from "$lib/agent-attachments";
 import { chatTileLiveOf } from "$lib/app/chat-tile-live.svelte.js";

@@ -46,7 +46,6 @@ pub(crate) mod signals;
 pub(crate) mod ssh_ops;
 pub(crate) mod ssh_proxy;
 pub(crate) mod tile_permission;
-pub(crate) mod tile_permission_proxy;
 pub(crate) mod tunnel;
 pub(crate) mod vault_ops;
 pub(crate) mod vault_proxy;

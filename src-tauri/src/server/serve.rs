@@ -583,13 +583,6 @@ async fn serve_conn(stream: BoxStream, peer: Peer, shared: Arc<Shared>) {
                 });
                 continue;
             }
-            // 잠금 · 대입뿐이라 고리 안에서(몸 · 응답은 로그에 남기지 않는다).
-            Routed::Session(_)
-                if super::tile_permission::is_op(&op) && negotiated.is_some_and(|p| p < frame::TILE_PERMISSION_PROTOCOL) =>
-            {
-                Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "tile permission ops need protocol 22"))
-            }
-            Routed::Session(body) if super::tile_permission::is_op(&op) => to_frame(id, super::tile_permission::handle(&op, body)),
             // 메신저 요청을 기다리므로 태스크로(몸 · 응답은 로그에 남기지 않는다 — 토큰 · 본문).
             Routed::Session(_)
                 if super::messenger_bridge::is_op(&op) && negotiated.is_some_and(|p| p < frame::MESSENGER_BOT_PROTOCOL) =>

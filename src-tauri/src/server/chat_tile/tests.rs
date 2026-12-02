@@ -495,9 +495,20 @@ fn chat_tile_resume_refuses_open_conversation() {
     let other = format!("s-other-{}", std::process::id());
     let resume = json!({ "kind": "resume", "conv": conv });
 
+    let handoff = json!({ "kind": "resume", "conv": conv, "handoffStream": other });
+    let file = conv_root.join("proj-dir").join(format!("{conv}.jsonl"));
+    std::fs::OpenOptions::new().write(true).open(file).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+    assert!(reason(open(&chat, handoff.clone(), json!("main"))).contains("[conversation-recent]"));
     crate::agent_state::link_stream("claude", &conv, &other);
     assert!(reason(open(&chat, resume.clone(), json!("main"))).contains("[conversation-busy]"));
+    let also = "s-second-owner";
+    crate::agent_state::link_stream("claude", &conv, also);
+    assert!(reason(open(&chat, handoff.clone(), json!("main"))).contains("[conversation-busy]"));
     assert!(!listed(&chat), "거절이면 표에 세우지 않는다");
+    crate::agent_state::release_stream("claude", &conv, also);
+    open(&chat, handoff.clone(), json!("main")).unwrap();
+    assert!(reason(open(&new_id(2), handoff, json!("main"))).contains("[conversation-busy]"));
+    assert_eq!(handle("chat_tile_close", json!({ "chat": chat }), 0).unwrap(), json!(true));
     crate::agent_state::release_stream("claude", &conv, &other);
     // 서버가 다시 뜬 뒤 같은 잎이 다시 세울 때 — 자기 link 는 판정에서 뺀다
     crate::agent_state::link_stream("claude", &conv, &chat);
@@ -711,6 +722,10 @@ fn chat_tile_and_side_chat_refuse_each_other() {
     side_open(&sc, side_resume.clone()).unwrap();
     assert!(side_open(&sc, side_resume).is_ok(), "그 대화를 쥔 사이드 채팅의 다시 붙기");
     assert!(reason(open(&b, resume.clone(), json!("main"))).contains("[conversation-in-side-chat]"));
+    crate::agent_state::link_stream("claude", &conv, "s-side-owner");
+    let handoff = json!({ "kind": "resume", "conv": conv, "handoffStream": "s-side-owner" });
+    assert!(reason(open(&b, handoff, json!("main"))).contains("[conversation-in-side-chat]"));
+    crate::agent_state::release_stream("claude", &conv, "s-side-owner");
     assert!(!listed(&b), "거절이면 표에 세우지 않는다");
     assert!(!linked(&b));
 

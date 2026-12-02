@@ -696,21 +696,6 @@ impl Core {
             .map(|e| e.session_epoch)
     }
 
-    /// 그 세션을 지금 보는 창들(주 + 시청자) — 끝났거나 없으면 `None`, 떨어져 있으면 빈 목록.
-    pub(crate) fn watchers(&self, stream: &str) -> Option<Vec<String>> {
-        let e = self.streams.get(stream).filter(|e| !e.state.ended())?;
-        let mut out: Vec<String> = Vec::new();
-        if let (State::Attached, Some(l)) = (&e.state, &e.lease) {
-            out.push(l.window.clone());
-        }
-        for v in &e.viewers {
-            if !out.contains(&v.window) {
-                out.push(v.window.clone());
-            }
-        }
-        Some(out)
-    }
-
     pub(crate) fn status_of_stream(&self, stream: &str) -> Option<(&'static str, u64)> {
         self.streams.get(stream).map(|e| (e.state.name(), e.session_epoch))
     }

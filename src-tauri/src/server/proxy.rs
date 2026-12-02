@@ -410,14 +410,6 @@ pub async fn agent_state_forget(stream: String, cause: Option<String>) -> Result
         .map(|_| ())
 }
 
-/// 대화 면 [중지] — 창이 TUI 에 Esc 를 보낸 뒤 부른다(Claude 는 Esc 로 끊을 때 훅이 없다 — 실측).
-#[tauri::command]
-pub async fn agent_state_interrupt(stream: String) -> Result<bool, String> {
-    call(Grade::Write, "agent_state_interrupt", json!({ "stream": stream }))
-        .await
-        .map(|v| v.get("interrupted").and_then(Value::as_bool).unwrap_or(false))
-}
-
 /// 완료 확인 공유 — 판 25 미만 서버면 조용히 보내지 않는다.
 #[tauri::command]
 pub async fn agent_state_seen(stream: String, seq: u64) -> Result<(), String> {
@@ -813,7 +805,6 @@ pub(crate) async fn close_window(
     let producer_subs = super::producer_proxy::take_window(label);
     let chat_tile_subs = super::chat_tile_proxy::take_window(label);
     super::side_chat_proxy::forget_window(label);
-    super::tile_permission_proxy::forget_window(label);
     if QUITTING.load(Ordering::SeqCst) {
         send_keep(label, &held_db, &producer_subs, &chat_tile_subs).await;
         return (Vec::new(), Vec::new());

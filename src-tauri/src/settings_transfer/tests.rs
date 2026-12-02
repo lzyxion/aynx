@@ -82,6 +82,7 @@ port = 47821
 host = "pc.tailnet.ts.net"
 
 [ai]
+chat_tile = false
 start_dir = "C:\\work"
 
 [[ai.mcp_servers]]
@@ -384,6 +385,8 @@ fn preview_writes_nothing_and_apply_backs_up() {
     assert!(!r.config.join("backups").exists());
     assert_eq!(std::fs::read_to_string(r.config.join("settings.toml")).unwrap(), "[app]\nlanguage = \"en\"\n");
     let done = apply_at(&r, &zip, &all_choices()).unwrap();
+    let imported = std::fs::read_to_string(r.config.join("settings.toml")).unwrap();
+    assert_eq!(toml::from_str::<crate::settings::AppSettings>(&imported).unwrap().ai.chat_tile, Some(false));
     let backup = std::fs::read(&done.backup).unwrap();
     let back = open_bundle(&backup).unwrap();
     assert!(String::from_utf8_lossy(&back.files["config/settings.toml"]).contains("language = \"en\""));

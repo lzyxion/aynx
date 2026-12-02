@@ -32,8 +32,7 @@
 //!   — 전송 파일에는 없다). 쓰는 바이트는 늘 `ESC[200~` + 걷은 글 + `ESC[201~` 와 잠깐 뒤의 `\r` 둘뿐이다(그 사이 세션이 바뀌면 Enter 를
 //!   버린다). AI 문자열이 이 길에 오르는 일은 없다 — 글은 짝지은 사람의 메신저 글뿐이다.
 //! - **다리에는 작업안 승인 · AI 권한 · 위임 · 앨범 · 볼트로 가는 길이 없다** — 승인 등급 프레임을 만들지 않는다(시험 `bridge_has_no_approval_path`).
-//! - **타일 권한 카드에는 단추로 답한다** — 다리는 그 표의 **보는 쪽 하나**이고, **돌보는 스트림**(다리 턴 ∪ 단추 달린 권한 알림을 보낸
-//!   스트림 — 턴이 끝나면 걷는다) 동안만 "보는 창" 에 다리 표지가 붙는다([`tends`] — 늘 보는 쪽이면 Codex 의 면 규칙이 깨진다).
+//! - 메신저 다리는 돌보는 스트림의 권한 카드만 받는다([`tends`]). 다리 턴이나 단추 달린 권한 알림으로 시작한 돌봄은 턴 끝에 걷는다.
 //!   누름은 짝지은 계정 → 다리가 보낸 카드 → 그 채널의 다리가 **지금** 켜짐을 거쳐 `resolve_from_bridge`(Allow · Deny 둘뿐 — 세션 허용 ·
 //!   사유 · 질문의 답 없음)로 간다. 결정은 **훅 응답으로만** 간다 — PTY 에 쓰지 않고 작업안 승인으로 가는 길도 아니다
 //!   (시험 `bridge_answers_cards_through_one_function`). 질문 카드는 "앱에서 답하세요" 한 통뿐이다. 채팅 모양의 누름은 같은 검사 뒤
@@ -1295,16 +1294,9 @@ async fn chat_reply(cfg: &Arc<Config>, id: &str, j: ChatJob) {
 // 타일 권한 카드에 단추로 답한다
 // ---------------------------------------------------------------------------
 
-/// `server::tile_permission` 의 "보는 창" 이 다리 표지를 덧붙일지 — 잠금 하나 · 비교뿐.
+/// 어느 채널이든 돌보는 동안 그 스트림의 권한 카드를 받을 수 있다.
 pub(crate) fn tends(stream: &str) -> bool {
     state().chans.values().any(|c| c.tending.tends(stream))
-}
-
-/// 대화 면 [중지]는 신호 평면을 지나지 않는다 — 돌봄만 걷는다(다리 턴의 답은 다음 `stop` 에).
-pub(crate) fn untend(stream: &str) {
-    for c in state().chans.values_mut() {
-        c.tending.untend(stream);
-    }
 }
 
 /// 본문은 요약 한 줄로만 — `Debug` 없음.
@@ -1313,7 +1305,7 @@ enum CardJob {
     Rewrite { message_id: i64, label: String, reason: String },
 }
 
-/// 카드 표 잠금 밖에서 불린다 — 그 스레드를 붙들지 않게 판정 · 표 갱신만 하고 보내기는 런타임 태스크로. `auto` · `tui` 는 보지 않는다.
+/// 카드 표 잠금 밖에서 불린다. 판정 · 표 갱신만 하고 보내기는 런타임 태스크로 넘긴다.
 pub(crate) fn on_card_events(evs: &[crate::tile_permission::Ev]) {
     // 도구 입력 본문은 여기서 한 줄로 줄고 그 밖으로 나가지 않는다
     let requests: Vec<(String, String, u64, bool, String, String)> = evs
@@ -1617,7 +1609,7 @@ fn brief(card: &Value) -> Option<CardBrief> {
     Some((id, epoch, tool, summary))
 }
 
-/// `None` 이면 글만 보낸다. 스트림을 돌보는 중으로 적는 것은 **보내기 전**이어야 한다 — 그때부터 다리 표지가 "보는 창" 에 있어야 누름이 먹는다.
+/// `None` 이면 글만 보낸다. 스트림을 돌보는 중으로 적는 것은 **보내기 전**이어야 한다 — 누름이 도착할 때 그 채널이 돌보고 있어야 한다.
 /// 카드 표 · 다리 잠금은 차례로(겹쳐 쥐지 않는다).
 async fn permission_notice(chan: Channel, chat: i64, stream: &str, rendered: &str, has_tool: bool) -> Option<Result<(), ()>> {
     let cfg = state().cfg.clone()?;

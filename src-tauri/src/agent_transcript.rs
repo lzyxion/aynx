@@ -815,10 +815,6 @@ pub struct TranscriptImage {
     pub mime: &'static str,
 }
 
-pub(crate) fn image_line_max() -> u64 {
-    IMAGE_LINE_MAX_BYTES
-}
-
 fn line_images(v: &Value, at: u64, len: u64) -> Vec<TranscriptImage> {
     if len > IMAGE_LINE_MAX_BYTES {
         return Vec::new();
@@ -833,7 +829,7 @@ fn line_images(v: &Value, at: u64, len: u64) -> Vec<TranscriptImage> {
         .collect()
 }
 
-/// 자리가 줄 하나와 꼭 맞아야 한다(쪽 커서와 같은 검사) — 로컬 · 원격이 같다.
+/// 자리가 줄 하나와 꼭 맞아야 한다(쪽 커서와 같은 검사).
 pub(crate) fn image_in_window(
     size: u64,
     start: u64,
@@ -1053,37 +1049,9 @@ pub struct PlanTag {
 pub struct TranscriptPage {
     pub items: Vec<TranscriptItem>,
     pub cursor: Option<u64>,
-    /// 최신 쪽에서만 · **표시 전용** — 화면은 이 글자를 터미널에 보내지 않는다(보내는 글은 고정 허용 목록의 낱말뿐 — `pane/flip-model.ts`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last: Option<LastModel>,
     /// 최신 쪽에서만 · **표시 전용**(채팅 타일 머리줄) — 목록과 같은 제목(`agent_sessions::conversation_title_of`), 대체 글이면 없다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-}
-
-/// Claude = `type:"assistant"` 줄의 `message.model` · 같은 줄 최상위 `effort`, Codex = `type:"turn_context"` 의 `payload.model` · `payload.effort`.
-#[derive(Serialize, Clone, PartialEq, Eq)]
-#[cfg_attr(test, derive(Debug))]
-pub struct LastModel {
-    pub model: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    /// 그 값을 실은 줄의 파일 안 바이트 자리 — 화면이 "덮어 둔 값 뒤에 새 답이 남았나" 를 이것으로만 가린다.
-    pub at: u64,
-}
-
-const MODEL_MAX_CHARS: usize = 80;
-
-pub(crate) fn line_model(v: &Value, at: u64) -> Option<LastModel> {
-    let short = |s: &str| (s.chars().count() <= MODEL_MAX_CHARS).then(|| s.to_owned());
-    let (model, effort) = match v["type"].as_str()? {
-        "assistant" if v["isSidechain"] != true => (&v["message"]["model"], &v["effort"]),
-        "turn_context" => (&v["payload"]["model"], &v["payload"]["effort"]),
-        _ => return None,
-    };
-    let model = crate::agent_sessions::str_of(model).filter(|m| !m.starts_with('<')).and_then(short)?;
-    let effort = crate::agent_sessions::str_of(effort).and_then(short);
-    Some(LastModel { model, effort, at })
 }
 
 // ---------------------------------------------------------------------------
@@ -1185,7 +1153,6 @@ fn read_page_in<R: Read + Seek>(
             return Ok(TranscriptPage {
                 items: Vec::new(),
                 cursor: None,
-                last: None,
                 title: None,
             })
         }
@@ -1212,8 +1179,6 @@ fn read_page_in<R: Read + Seek>(
     let mut extra = 0usize;
     let mut cursor = end;
     let mut more = false;
-    let latest = before.is_none();
-    let mut last: Option<LastModel> = None;
     while let Some((off, raw)) = rev.next_line().map_err(io)? {
         if raw.iter().all(u8::is_ascii_whitespace) {
             cursor = off;
@@ -1226,9 +1191,6 @@ fn read_page_in<R: Read + Seek>(
         if !cut.is_empty() && v["uuid"].as_str().is_some_and(|u| cut.contains(u)) {
             cursor = off;
             continue;
-        }
-        if latest && last.is_none() {
-            last = line_model(&v, off);
         }
         let evs = parse(&v);
         let has_content = !evs.is_empty();
@@ -1281,7 +1243,6 @@ fn read_page_in<R: Read + Seek>(
     Ok(TranscriptPage {
         items,
         cursor: (more && cursor > 0).then_some(cursor),
-        last,
         title: None,
     })
 }
@@ -1297,8 +1258,7 @@ fn norm_path(p: &str) -> String {
     }
 }
 
-/// AI 타일 대화 면이 글 앞에 붙여 넣은 첨부 경로를 걷는다 — 프런트 `tileAttachPastes`(`shellQuote(경로) + " "`)의 꼴이고 앱 첨부
-/// 자리 바로 아래 `<64자 hex>/<이름>` 일 때만. 다른 폴더 · 상대 경로 · 글 가운데의 경로는 그대로 글이다.
+/// 옛 기록의 글 앞에 인용된 앱 첨부 경로만 걷는다. 앱 첨부 자리 바로 아래 `<64자 hex>/<이름>` 이어야 한다.
 fn strip_attach_paths(text: &str, root: &str) -> Option<(Vec<String>, String)> {
     let mut names = Vec::new();
     // 그림 자리표는 남기고 넘어간다(칩 차례가 그림 → 파일일 수 있다)
@@ -1836,8 +1796,7 @@ pub(crate) fn page_of_file(
     let io = |e: std::io::Error| tr!(ko: "대화 파일을 읽지 못했습니다: {e}", en: "Could not read the conversation file: {e}");
     let size = f.metadata().map_err(io)?.len();
     let mut page = read_page_from(f, size, before, limit.unwrap_or(LIMIT_DEFAULT), parse)?;
-    // 모델 · 강도 · 되감기 기준점 · 제목은 화면 전용 — 오케스트레이션(MCP `read_worker`)으로는 싣지 않는다
-    page.last = None;
+    // 되감기 기준점 · 제목은 화면 전용 — 오케스트레이션(MCP `read_worker`)으로는 싣지 않는다
     page.title = None;
     for it in &mut page.items {
         it.anchor = None;

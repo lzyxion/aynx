@@ -59,9 +59,10 @@ English · [한국어](features.ko.md)
 ![The branch graph tile beside a diff tile of uncommitted changes](images/features/git.png)
 
 **AI agents**
-- Claude Code and Codex tiles with hook-driven status glyphs, local and remote, and a chat view next to the terminal view.
+- Claude Code and Codex tiles show hook-driven status on local and SSH sessions.
+- Chat form is on by default. On the main PC, switch a local Claude Code or Codex tile between terminal and chat to continue the same conversation. New AI tiles open in terminal form by default.
 - Antigravity (`agy`) as a third agent on this PC (experimental): terminal tiles, chat tiles, side chat, past conversations list, and usage/limits view. Not in orchestration or on remote hosts.
-- Permission and question cards in the chat view of local AI tiles.
+- Chat tiles show permission requests and questions as cards. In terminal tiles, answer in the CLI or use a configured messenger bridge for supported permission requests.
 - Side chat dock with session chips, image attachments, source chips and a per-chat permission mode (Manual · Auto), on the desktop and in remote windows.
 - Attach files from a file tile to an AI tile; per-agent extra arguments; per-project setup scripts that run before the agent starts.
 - Claude Code or Codex typed in a local PowerShell or Git Bash tile gets the same integration as an AI tile (shell integration on).
@@ -103,7 +104,7 @@ English · [한국어](features.ko.md)
 - Open the app from another PC or a phone browser inside your Tailscale tailnet. The app listens on `127.0.0.1` only;
   `tailscale serve` exposes it (you start it yourself, or **Connect** in Settings on the main PC does), and the app refuses to open if the port is exposed through Funnel.
 - New devices are paired by a person at the main PC, comparing a 6-digit code.
-- A phone layout with a chat view, and approving task plans remotely (the master password is asked again when one is set).
+- A phone layout with side chat, and approving task plans remotely (the master password is asked again when one is set).
 - The main PC always shows an OS notification and a "remote access" indicator while a remote window is open.
 
 ![Settings › Remote access with the one-step Tailscale Connect](images/features/remote-access.png)

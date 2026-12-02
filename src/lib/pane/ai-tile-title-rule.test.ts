@@ -3,12 +3,15 @@ import { emptyAgentSignals } from "$lib/agent-status";
 import { aiTileTitleOn, titleRead, TITLE_RETRY_MS, turnRunning, type TitleReadKeys } from "./ai-tile-title-rule";
 
 describe("터미널 AI 타일 머리줄 대화 제목 — 판정", () => {
-  it("넘길 수 있는 AI 타일(로컬 · SSH)만 — CLI 가 끝난 타일 · 다른 종류는 아니다", () => {
-    expect(aiTileTitleOn({ flippable: true, kind: "local" })).toBe(true);
-    expect(aiTileTitleOn({ flippable: true, kind: "ssh" })).toBe(true);
-    expect(aiTileTitleOn({ flippable: false, kind: "local" })).toBe(false);
-    expect(aiTileTitleOn({ flippable: false, kind: "ssh" })).toBe(false);
-    expect(aiTileTitleOn({ flippable: true, kind: "chat" })).toBe(false);
+  it("로컬과 별칭이 있는 SSH의 Claude · Codex만 제목을 읽는다", () => {
+    for (const cli of ["claude", "codex"]) {
+      expect(aiTileTitleOn({ kind: "local" }, cli)).toBe(true);
+      expect(aiTileTitleOn({ kind: "ssh", alias: "host" }, cli)).toBe(true);
+      expect(aiTileTitleOn({ kind: "ssh", alias: " " }, cli)).toBe(false);
+      expect(aiTileTitleOn({ kind: "ssh", alias: "host", adhoc: { host: "host" } }, cli)).toBe(false);
+      expect(aiTileTitleOn({ kind: "chat" }, cli)).toBe(false);
+    }
+    for (const cli of [null, "agy"]) expect(aiTileTitleOn({ kind: "local" }, cli)).toBe(false);
   });
 
   it("턴이 도는 중 — 시작이 마지막 멈춤보다 늦을 때만", () => {

@@ -53,9 +53,13 @@ pub fn agent_mcp_prefs() -> AiPrefs {
         .unwrap_or_default()
 }
 
-/// `[ai] chat_tile = true` 일 때만 — 없거나 파일이 깨졌으면 끔.
+/// 기본 켬 — 파일이 없거나 깨져도 켬.
 pub fn chat_tile_enabled() -> bool {
-    settings_path().is_some_and(|path| load_at(&path).ai.chat_tile == Some(true))
+    settings_path().is_none_or(|path| chat_tile_enabled_at(&path))
+}
+
+pub(super) fn chat_tile_enabled_at(path: &std::path::Path) -> bool {
+    load_at(path).ai.chat_tile != Some(false)
 }
 
 /// 안 정했거나 파일이 없으면 켬.

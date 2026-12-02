@@ -905,7 +905,7 @@
     onmenu(x, y, { rows, run: (key) => runReadMenu(key, { box, link, sel }, readActions) });
   }
 
-  // 폰 · 태블릿에서 고른 글 위의 띠 — 고르기 · 손잡이는 브라우저 것이다(AI 타일 대화 면과 같은 길)
+  // 폰 · 태블릿에서 고른 글 위의 띠 — 고르기 · 손잡이는 브라우저 것이다
   const textSel = createTextSelectBar({ body: readBox, box: () => bodyEl, on: () => handheld() });
 
   /** 띠는 누르면 사라질 뿐이라 됐는지 알린다(본문 메뉴의 [복사]는 조용하다) */

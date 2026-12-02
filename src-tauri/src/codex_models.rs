@@ -1,4 +1,4 @@
-//! Codex 모델 이름 — 사이드 채팅 칩 · AI 타일 대화 면의 모델 목록. 지어내지 않고 Codex 의 `models_cache.json` · `config.toml` 을 읽기만 한다
+//! Codex 모델 이름 — 사이드 채팅 · 채팅 타일의 모델 목록. 지어내지 않고 Codex 의 `models_cache.json` · `config.toml` 을 읽기만 한다
 //! (드롭다운을 열 때마다 `codex debug models` 를 돌리면 느리다). 파일이 없거나 깨지면 빈 값이고, 파일 내용은 싣지 않는다.
 
 use std::collections::BTreeMap;

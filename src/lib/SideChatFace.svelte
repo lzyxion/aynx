@@ -11,7 +11,7 @@
    */
   import { onDestroy, untrack, type Snippet } from "svelte";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
-  import FlipComposer from "$lib/pane/FlipComposer.svelte";
+  import FlipComposer, { type ComposerGate } from "$lib/pane/FlipComposer.svelte";
   import DomFindBar from "$lib/DomFindBar.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
@@ -45,7 +45,6 @@
   } from "$lib/pane/composer-attachments.svelte.js";
   import { entryItem, historyHold, pendingPermissions, policyResolved, type LiveEntry } from "$lib/side-chat-live";
   import type { LiveRow } from "$lib/transcript";
-  import type { ComposerGate } from "$lib/pane/ai-flip.svelte.js";
   import {
     clearEndedSideChat,
     decideSideChat,
@@ -237,7 +236,7 @@
     },
   };
 
-  // 사람 말에 바로 실린 그림 — 타일 대화 면과 같은 캐시 · 같은 명령(로컬)
+  // 사람 말에 바로 실린 그림 — 채팅 타일과 같은 캐시 · 같은 명령(로컬)
   const picCache = new ConvImageCache();
   onDestroy(() => picCache.dispose());
   function fetchPicture(p: TranscriptPicture): Promise<ArrayBuffer> {
@@ -510,7 +509,7 @@
   let finder = $state<ReturnType<typeof DomFindBar> | null>(null);
   let bodyEl = $state<HTMLElement | null>(null);
 
-  // ── 본문의 글 메뉴 — 마우스는 우클릭 메뉴, 폰 · 태블릿은 고른 글 위의 띠(AI 타일 대화 면과 같은 길 · 타일 메뉴 줄은 없다) ──
+  // ── 본문의 글 메뉴 — 마우스는 우클릭 메뉴, 폰 · 태블릿은 고른 글 위의 띠(타일 메뉴 줄은 없다) ──
   let faceEl = $state<HTMLElement | null>(null);
   const textSel = createTextSelectBar({ body: () => bodyEl, box: () => faceEl, on: () => handheld() });
   /** 줄 · 고른 글 · 링크는 누른 순간의 것 — 메뉴가 닫힌 뒤 불린다 */
@@ -780,7 +779,6 @@
     prefill={sideChatFillOf(chatId)}
     onprefilled={(n) => takeSideChatFill(chatId, n)}
     onsend={send}
-    onterminal={() => {}}
     leading={plus}
     above={chipLinks.length > 0 ? linkAbove : undefined}
     inField={keyword}
@@ -818,7 +816,6 @@
       models={ctl.models}
       levels={ctl.efforts}
       effort={chat.effort}
-      ring
       warn={ctl.untested ? t("app.chatDock.chip.untested", { v: ctl.untested }) : null}
       clis={ctl.offered.length > 1 ? ctl.offered : undefined}
       defaultEffort={ctl.chip?.defaultEffort ?? null}

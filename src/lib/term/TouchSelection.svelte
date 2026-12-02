@@ -1,7 +1,6 @@
 <!--
   손가락으로 고른 터미널 선택의 손잡이 둘 · 작은 띠(원격 창의 터치). 자리는 `Terminal` 이 `touch-select.ts` 로 재서 준다.
   손잡이 끌기는 여기서 받지 않는다 — `.term` 의 터치 몸짓이 `data-term-handle` 을 보고 고르기로 들어간다(`data-term-touch-ui` 안의 나머지는 몸짓 없음).
-  AI 타일의 대화 면(`pane/AiFlip.svelte`)은 띠만 쓴다 — 고르기 · 손잡이는 브라우저 것이다.
 -->
 <script lang="ts">
   import type { Pt } from "$lib/term/touch-select";
@@ -21,7 +20,7 @@
     /** `null` = 띠 없음(손잡이를 끄는 중 · 선택이 화면 밖) */
     barTop: number | null;
     oncopy: () => void;
-    /** 없으면 [붙여넣기] 단추가 없다(대화 면) */
+    /** 없으면 [붙여넣기] 단추가 없다 */
     onpaste?: () => void;
     onselectall: () => void;
     /** ⋯ 단추의 화면 좌표 — 타일 메뉴가 거기서 열린다. 없으면 ⋯ 단추가 없다(사이드 채팅 — 더 열 메뉴가 없다) */

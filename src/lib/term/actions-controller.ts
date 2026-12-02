@@ -16,15 +16,13 @@ import { scrollbackLines } from "$lib/scrollback";
 import type { SessionHandle } from "$lib/session";
 import type { TermActions } from "$lib/term-actions";
 import type { InputSource } from "$lib/term/input-source";
-import { SUBMIT_ATTACH_GAP_MS, SUBMIT_ENTER_DELAY_MS, submitPlan } from "$lib/term/submit-text";
 import type { ClipboardController } from "$lib/term/clipboard-controller.svelte.js";
 
-/** `session` · `reconnecting` · `disposed` · `menuLink` · `logPath` 는 게터라 부르는 그때의 값이다 */
+/** `session` · `reconnecting` · `menuLink` · `logPath` 는 게터라 부르는 그때의 값이다 */
 export interface TermActionsHost {
   readonly t: Terminal;
   readonly session: SessionHandle | null;
   readonly reconnecting: boolean;
-  readonly disposed: boolean;
   readonly menuLink: string | null;
   readonly logPath: string | null;
   readonly clip: ClipboardController;
@@ -65,13 +63,6 @@ export function createTermActions(h: TermActionsHost): TermActions {
     hasScrollback: () => scrollbackLines(t.buffer.active).length > 0,
     // 팔레트는 투명도를 입히기 전의 테마(`termTheme`)다 — 축소판의 바탕은 불투명해야 한다.
     screenSnapshot: () => snapshotScreen(t.buffer.active, { cols: t.cols, rows: t.rows }, settings.termTheme),
-    // 스크롤해 둔 자리가 아니라 화면 바닥(`baseY`)에서 센다
-    screenBottom: (rows: number) => {
-      const b = t.buffer.active;
-      const n = Math.max(0, Math.min(rows, t.rows));
-      const bottom = { viewportY: b.baseY + t.rows - n, length: b.length, getLine: (y: number) => b.getLine(y), getNullCell: () => b.getNullCell() };
-      return snapshotScreen(bottom, { cols: t.cols, rows: n }, settings.termTheme);
-    },
     // `isWrapped` 로 잇지 않는다 — Claude 는 칸 끝까지 채운 행 다음에 `isWrapped` 가 선다(`term/screen-rows.ts`)
     screenLines: () => {
       const b = t.buffer.active;
@@ -115,50 +106,10 @@ export function createTermActions(h: TermActionsHost): TermActions {
       const bytes = bandKeyBytes(key, { ctrl, appCursor: t.modes.applicationCursorKeysMode });
       h.sendAsKey(bytes);
     },
-    submitText: (text: string, attach: readonly string[] = []) => {
-      if (!h.session || h.reconnecting) return "closed";
-      const plan = submitPlan(text);
-      if (plan === null && attach.length === 0) return "empty";
-      const pastes: string[] = [];
-      for (const a of attach) {
-        const bytes = pasteBytes(a, t.modes.bracketedPasteMode);
-        if (bytes === null) return "no-bracketed";
-        pastes.push(bytes);
-      }
-      const typeText = () => {
-        if (plan === null) return; // 그림만 — 아래 Enter 하나
-        if (plan.mode === "paste") h.pasteToTerm(plan.text);
-        else h.sendAsKey(plan.text);
-      };
-      // 틈을 둔다 — 첨부 뒤(Codex 가 붙여넣기 묶음을 경로로 알아보게) · 글 뒤(Codex 가 바로 뒤의 Enter 를 줄바꿈으로 받는다).
-      // 그 사이 세션이 바뀌었거나 끝났으면 남은 걸음을 버린다(다른 세션에 새지 않게).
-      const steps: [() => void, number][] = [
-        ...pastes.map((bytes): [() => void, number] => [() => h.writeInput(bytes, "paste"), SUBMIT_ATTACH_GAP_MS]),
-        [typeText, SUBMIT_ENTER_DELAY_MS],
-        [() => h.sendAsKey("\r"), 0],
-      ];
-      const sent = h.session;
-      const run = (i: number) => {
-        if (i >= steps.length) return;
-        if (i > 0 && (h.session !== sent || h.reconnecting || h.disposed)) return;
-        const [step, gap] = steps[i];
-        step();
-        if (i + 1 < steps.length) setTimeout(() => run(i + 1), gap);
-      };
-      run(0);
-      t.scrollToBottom();
-      return "ok";
-    },
     // 사람 키 문이라 끈적 Ctrl 은 `sendInput` 이 붙인다.
     sendKeys: (data: string) => {
       h.sendAsKey(data);
       t.scrollToBottom();
-    },
-    // `writeInput` 직행 — 동시 입력 형제 · 끈적 Ctrl 을 타지 않는다
-    sendEscape: () => {
-      if (!h.session || h.reconnecting) return "closed";
-      h.writeInput("\x1b", "keyboard");
-      return "ok";
     },
     sendText: (text: string, enter: boolean) => {
       if (text) h.pasteToTerm(text);

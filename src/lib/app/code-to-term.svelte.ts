@@ -66,7 +66,7 @@ export function closeCodeTermPicker(back: "source" | "none"): void {
 
 const lastFocused = new Map<string, number>();
 
-/** AI 타일은 받지 않는다 — AI 타일 대화 면에서 눌러도 그 타일 자신에게 넣는 일은 없다 */
+/** 코드는 셸 타일의 입력 줄에 넣는다 */
 const isShellPane = (pane: PaneSpec): boolean => hasSession(pane.kind) && !isAgentPane(pane);
 
 export function watchShellFocus(): () => void {

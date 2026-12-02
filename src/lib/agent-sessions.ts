@@ -268,16 +268,6 @@ export function linkSurvivesCliStart(link: { launch: boolean } | null | undefine
   return !link || link.launch;
 }
 
-const CODEX_SWITCH_COMMANDS = new Set(["/new", "/clear", "/resume", "/fork"]);
-
-/** Codex 만 — 새 대화가 섰다는 신호가 첫 질문 전에는 오지 않는다(Claude 는 `SessionStart` 가 곧바로 고쳐 적는다) */
-export function switchesConversation(agent: string, text: string): boolean {
-  if (agent !== "codex") return false;
-  const line = text.trim();
-  if (line.includes("\n")) return false;
-  return CODEX_SWITCH_COMMANDS.has(line.split(/\s+/)[0].toLowerCase());
-}
-
 /** Rust `worktree::comparable` 과 같은 규칙 */
 export function pathKey(path: string): string {
   const p = path.trim();

@@ -20,7 +20,6 @@ import {
   resumeAutorunFor,
   resumedConversationOf,
   scopeLabelOf,
-  switchesConversation,
   type AgentConversation,
   type AgentLink,
   type ChatOpenState,
@@ -91,7 +90,7 @@ const LINKS_DEBOUNCE_MS = 800;
  * `pending` = 재개로 연 타일에 미리 적은 것 — 첫 세션 시작이 확정한다(그 뒤의 재시작은 지운다).
  * `launch` = 띄우며 적은 것 — 그 CLI 를 띄우는 셸 명령(OSC 133 `C`)이 지우지 않는다.
  */
-const links = $state<Record<string, { agent: string; id: string; pending: boolean; launch: boolean }>>({});
+const links = $state<Record<string, { agent: string; id: string; pending: boolean; launch: boolean; needsRecord?: boolean }>>({});
 
 export function conversationList(): ConversationList | null {
   return list;
@@ -369,7 +368,7 @@ function dropLink(paneId: string): void {
 /** 세션을 열기 전에 부른다 — 새 세션이 서면 [`agentSessionRestarted`] 가 버린다 */
 export function seedAgentLink(pane: PaneSpec): void {
   if (pane.id in links || !pane.agentLink) return;
-  links[pane.id] = { agent: pane.agentLink.agent, id: pane.agentLink.id.toLowerCase(), pending: false, launch: false };
+  links[pane.id] = { agent: pane.agentLink.agent, id: pane.agentLink.id.toLowerCase(), pending: false, launch: false, needsRecord: true };
   persistResumeAutorun(pane.id, pane.agentLink.agent, pane.agentLink.id);
 }
 
@@ -406,22 +405,21 @@ export function mirrorAgentLink(paneId: string, link: AgentLink | undefined): vo
   links[paneId] = { agent: link.agent, id, pending: false, launch: false };
 }
 
-export function linkAgentSession(paneId: string, agent: string, id: string): void {
+export function linkAgentSession(paneId: string, agent: string, id: string, sessionOnly = false): void {
   const cur = links[paneId];
-  if (cur && !cur.pending && !cur.launch && cur.agent === agent && cur.id === id.toLowerCase()) return;
+  const same = cur?.agent === agent && cur.id === id.toLowerCase();
+  if (same && !cur.pending && !cur.launch) {
+    if (!sessionOnly && cur.needsRecord) delete cur.needsRecord;
+    return;
+  }
   setLink(paneId, agent, id, false);
+  // Claude SessionStart 는 첫 글 · 기록 파일보다 먼저 온다. 이미 재개한 대화는 그 명세가 확인했다.
+  if (sessionOnly && (!same || cur.needsRecord)) links[paneId].needsRecord = true;
 }
 
 /** 링 재생에서는 부르지 않는다 — 실시간 OSC 133 `C` 만 */
 export function agentCliStarted(paneId: string): void {
   if (!linkSurvivesCliStart(links[paneId])) dropLink(paneId);
-}
-
-export function agentPromptSent(paneId: string, text: string): boolean {
-  const l = links[paneId];
-  if (!l || !switchesConversation(l.agent, text)) return false;
-  dropLink(paneId);
-  return true;
 }
 
 export function agentSessionRestarted(paneId: string): void {
@@ -438,6 +436,16 @@ export function unlinkAgentSession(paneId: string): void {
 export function agentLinkOf(paneId: string): AgentLink | null {
   const l = links[paneId];
   return l ? { agent: l.agent, id: l.id } : null;
+}
+
+export function confirmedAgentLinkOf(paneId: string): AgentLink | null {
+  const link = links[paneId];
+  return link && !link.pending && !link.needsRecord ? agentLinkOf(paneId) : null;
+}
+
+export function confirmRecordedConversation(paneId: string, conv: string): void {
+  const link = links[paneId];
+  if (link?.needsRecord && link.id === conv) delete link.needsRecord;
 }
 
 /** 타일이 마운트되기 전에 부른다 — 이관 타일은 산 세션에 다시 붙어 세션 시작 신호가 없으므로 확정된 연결로 적는다 */
@@ -615,33 +623,20 @@ async function openInChat(
     return false;
   }
   const cli = s.agent === "codex" ? "codex" : s.agent === "agy" ? "agy" : "claude";
-  const chat = newChatTileId();
-  let snap;
+  let spec: ChatTileSpec;
   try {
-    [snap] = await Promise.all([chatTileOpen({ chat, cli, model: "", effort: null, mode: { kind: "resume", conv: s.id } }), refreshChatTileLast()]);
+    spec = await resumeChatTile(cli, s.id, s.model);
   } catch (e) {
     showNotice(chatTileErrorText(e));
     void loadConversationLinks();
     return false;
   }
   const conv = s.id.toLowerCase();
-  // 목록의 모델은 그 대화의 마지막 모델(모델 없이 resume 하면 이어 가는 값) — CLI 별 기억은 쓰지 않는다
-  const last = cliDefaultOf({ model: s.model });
-  // 권한 모드는 그 CLI 의 마지막 모드 · 같은 CLI 타일에 갈아 끼우면 그 타일의 것(`swapChatTileConversation`) — 서버에는 잎의 open 이 싣는다
-  const spec: ChatTileSpec = {
-    chatId: chat,
-    cli,
-    model: "",
-    effort: "",
-    cwd: snap.cwd,
-    conv,
-    ...(last ? { seen: seenSpecOf(last) } : {}),
-    ...lastPermModeSeed(cli),
-  };
+  const cwd = spec.cwd;
   // 옛 대화의 연결은 잎이 옛 항목을 닫으며 푼다(`releaseChatTile`) — 그 뒤 `seedChatTileLink` 가 명세의 새 `conv` 로 다시 세운다
   if (at && swap?.(at.paneId, spec)) {
     links[at.paneId] = { agent: cli, id: conv, pending: false, launch: false };
-    noteFolderOpened(null, snap.cwd);
+    noteFolderOpened(null, cwd);
     focusTile(at.tabId, at.paneId);
     return true;
   }
@@ -653,7 +648,7 @@ async function openInChat(
       links[paneId] = { agent: cli, id: conv, pending: false, launch: false };
     };
     if (await place(spec, link)) {
-      noteFolderOpened(null, snap.cwd);
+      noteFolderOpened(null, cwd);
       return true;
     }
     for (const id of linked) delete links[id];
@@ -661,9 +656,22 @@ async function openInChat(
   const pane = newChatTilePane(spec);
   // 잎이 마운트되기 전에도 "열림"(`seedChatTileLink` 와 같은 값)
   links[pane.id] = { agent: cli, id: conv, pending: false, launch: false };
-  const label = scopeLabelOf({ ...s, cwd: snap.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
-  placeOpened(pane, snap.cwd, label, at, how);
+  const label = scopeLabelOf({ ...s, cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
+  placeOpened(pane, cwd, label, at, how);
   return true;
+}
+
+/** 모델을 비워 CLI 가 이어 가게 한다. 목록의 마지막 모델은 표시용이고 권한 모드는 잎이 붙을 때 실린다. */
+export async function resumeChatTile(cli: ChatTileSpec["cli"], id: string, model: string | null, handoffStream?: string): Promise<ChatTileSpec> {
+  const chat = newChatTileId();
+  const mode = { kind: "resume" as const, conv: id, ...(handoffStream ? { handoffStream } : {}) };
+  const [snap] = await Promise.all([chatTileOpen({ chat, cli, mode, model: "", effort: null }), refreshChatTileLast()]);
+  const last = cliDefaultOf({ model });
+  return {
+    chatId: chat, cli, model: "", effort: "", cwd: snap.cwd, conv: id.toLowerCase(),
+    ...(last ? { seen: seenSpecOf(last) } : {}),
+    ...lastPermModeSeed(cli),
+  };
 }
 
 /** 터미널 · 채팅 모양이 같이 쓰는 자리 · 포커스 */

@@ -1,6 +1,6 @@
 // 헤드리스 검증 — **사이드 채팅의 파일 경로 링크** (2026-11-12 — `SideChatFace` 의 `pathLinks` · `app/panes` 의 `openPathFromChat`).
 //
-// `convo-path-links-harness.mjs` 의 사이드 채팅 판. 스텁은 `remote-chat-dock-harness.mjs` 의 사이드 채팅 명령(채팅 하나 · 통로 ·
+// 스텁은 `remote-chat-dock-harness.mjs` 의 사이드 채팅 명령(채팅 하나 · 통로 ·
 // 스냅숏의 `liveTurn` 에 에이전트 말)에 파일 명령(`local_stat` · `local_read_text` · `local_home`)과 가짜 로컬 세션을 더했다.
 // 채팅 폴더(`side_chat_dir`)의 답은 하네스가 풀어 줄 때까지 붙잡아 둔다 — 그 전에는 상대 경로가 걸리지 않아야 한다.
 //
@@ -8,7 +8,7 @@
 // ③ 탭이 없을 때 클릭 → 새 탭에 문서 타일 · 줄 강조 ④ 지금 탭의 포커스 타일(셸) 곁에 문서 타일 · 줄 강조 · `~/` 는 홈에 이어 stat
 // ⑤ 원격 폰(400x844) — 클릭 → 메인 PC 에 요청 · 덮개 닫힘 · 메인 PC 가 새 id 로 세운 문서 타일이 그 줄로 ⑥ 콘솔 오류 0(`stub:` 거절 제외)
 // ⑦ 원격 데스크톱 — 거울 흉내(`mirror_request` 를 받으면 메인 PC 처럼 **새 id** 의 문서 타일을 거울에 더한다)로 옆에 열기 · 미리 보기
-// 갈아 끼우기 · 이미 열린 같은 파일(요청 없음 · 실제 id) · 터미널 · AI 타일 대화 면의 길(`openPathFromTerminal` 직접)이 모두 그 줄로 가는지
+// 갈아 끼우기 · 이미 열린 같은 파일(요청 없음 · 실제 id) · 터미널의 경로 링크(`openPathFromTerminal` 직접)이 모두 그 줄로 가는지
 // (`app/panes` 의 `setLineOnOpened`).
 // ⑧ (2026-11-13) 사이드 채팅 알림 줄 → 그 채팅 — 런처 독 알림 칸의 줄이 단추이고 누르면 런처 독이 닫히고 그 채팅(chat-b)이 골라져 채팅 독이
 // 열린다 · 지워진 채팅의 줄은 독만 닫힌다 · 폰은 알림 덮개의 같은 줄 → 그 채팅의 폰 덮개. 사이드 채팅 알림은 같은 날부터 배너 저장소에 살아
@@ -486,7 +486,7 @@ check("⑦c 같은 파일 다시 클릭", await clickLink(DOCK, "src/lib/foo.ts:
 const againTs = await flashWatch("[data-line-flash]", foo, 40);
 check("⑦c 요청 없음 · 같은 타일", [await reqsSince(q0), await docIdsOf(foo)], [[], [fooId]]);
 check("⑦c 다시 12줄로", againTs, "11");
-// ⑦d 터미널 · AI 타일 대화 면의 길(`openPathFromTerminal` — 대화 면의 경로 클릭이 부르는 함수를 직접) — 미리 보기 갈아 끼우기
+// ⑦d 터미널의 경로 링크(`openPathFromTerminal` — 터미널에서 경로를 열 때 부르는 함수를 직접) — 미리 보기 갈아 끼우기
 const shellTile = (await panesNow()).flatMap((t) => t.panes.map((p) => ({ ...p, tab: t.tab }))).find((p) => p.kind === "local") ?? null;
 q0 = await ev(`window.__requests.length`);
 await ev(`(async () => (await ${PANES}).openPathFromTerminal(${JSON.stringify(shellTile?.tab ?? "")}, ${JSON.stringify(shellTile?.id ?? "")}, { path: 'C:/abs/dir/x.ts' }, 5))()`);

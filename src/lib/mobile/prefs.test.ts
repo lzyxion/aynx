@@ -1,20 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  AI_FACES,
   clampFont,
   FONT_MAX,
   FONT_MIN,
   INPUT_MODES,
   isDefaultStrip,
   moveStrip,
-  parseAiFace,
   parseInputMode,
   parseLastView,
   parseFont,
   parseStrip,
   parseTheme,
   resolveTheme,
-  serializeAiFace,
   serializeInputMode,
   serializeLastView,
   serializeStrip,
@@ -117,20 +114,6 @@ describe("입력 방식", () => {
     expect(p.order).not.toContain("input");
     expect(p.hidden).toEqual([]);
     expect(p.order[0]).toBe("esc");
-  });
-});
-
-describe("AI 타일 첫 화면", () => {
-  it("없거나 모르는 글자는 대화(기본)", () => {
-    for (const raw of [null, "", "convo", "Term", "nope", "{}"]) expect(parseAiFace(raw)).toBe("convo");
-    expect(parseAiFace("term")).toBe("term");
-    expect(parseAiFace(" term ")).toBe("term");
-  });
-
-  it("기본값은 저장하지 않고 왕복한다", () => {
-    expect(serializeAiFace("convo")).toBeNull();
-    expect(serializeAiFace("term")).toBe("term");
-    for (const f of AI_FACES) expect(parseAiFace(serializeAiFace(f))).toBe(f);
   });
 });
 

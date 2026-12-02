@@ -6,14 +6,14 @@ describe("타일 찾기 문", () => {
     expect(openTileFind("none")).toBe(false);
   });
 
-  it("여는 함수의 답을 그대로 돌려준다(대화 면이 아니면 false 등)", () => {
-    let convo = false;
-    const off = registerTileFind("ai", () => convo);
-    expect(openTileFind("ai")).toBe(false);
-    convo = true;
-    expect(openTileFind("ai")).toBe(true);
+  it("채팅 찾기 함수가 열었는지 돌려준다", () => {
+    let ready = false;
+    const off = registerTileFind("chat", () => ready);
+    expect(openTileFind("chat")).toBe(false);
+    ready = true;
+    expect(openTileFind("chat")).toBe(true);
     off();
-    expect(openTileFind("ai")).toBe(false);
+    expect(openTileFind("chat")).toBe(false);
   });
 
   it("다시 적은 뒤 옛 푸는 함수는 새 함수를 지우지 않는다(재마운트 순서)", () => {
