@@ -163,10 +163,37 @@ export const CODEX_SLASH: SlashTable = Object.freeze({
   argsTerminal: Object.freeze([]),
 });
 
-/** Antigravity — 앱이 스스로 하는 줄만. 서버가 CLI 목록을 싣지 않으니 그 밖의 `/글` 은 그대로 보낸다 */
+/** Antigravity — 앱이 스스로 하는 줄 + `available_commands_update` 목록 · TUI 전용 막기(Claude · Codex 와 같은 틀) */
 export const AGY_SLASH: SlashTable = Object.freeze({
-  aynx: Object.freeze([act("model", "model"), actAs("effort", act("effort", "model")), act("new", "newChat", "clear")]),
-  terminal: Object.freeze([]),
+  aynx: Object.freeze([
+    act("model", "model"),
+    actAs("effort", act("effort", "model")),
+    act("permissions", "mode"),
+    act("new", "newChat", "clear"),
+    act("resume", "conversations"),
+    act("usage", "usage", "quota"),
+    act("context", "context"),
+    act("compact", "compact"),
+    act("copy", "copyHint"),
+    act("diff", "diffHint"),
+  ]),
+  terminal: Object.freeze([
+    row("config", "settings"),
+    row("agents"),
+    row("hooks"),
+    row("plugin"),
+    row("skills"),
+    row("changelog"),
+    row("credits"),
+    row("help"),
+    row("mcp"),
+    row("rewind", "undo"),
+    row("fork"),
+    row("login"),
+    row("logout"),
+    row("exit"),
+    row("quit"),
+  ]),
   fixedPass: Object.freeze([]),
   hiddenPrefix: null,
   hidden: Object.freeze([]),
@@ -370,6 +397,8 @@ export function slashIntent(cli: ChatTileCli, text: string, entries: readonly Sl
   const a = aynxRow(t, typed);
   if (a) {
     if (cli === "codex" && a.action === "compact") return { kind: "compact" };
+    // Antigravity `/compact` 는 압축 op, `/compact <글>` 은 압축 뒤 그 글을 이어서 보내므로 글로 보낸다
+    if (cli === "agy" && a.action === "compact") return args === "" ? { kind: "compact" } : { kind: "send" };
     if (args !== "" && t.argsTerminal.includes(low(a.name))) return { kind: "terminal", name: typed };
     return { kind: "aynx", action: a.action, name: a.name, args };
   }

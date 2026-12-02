@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * 맥락 사용량 풍선 — 수 · 출처 · 마지막 압축 · [지금 압축]. 압축은 부르는 쪽이 한다(`runOnMenu` → 사람 op 하나 · 프로세스가 없으면 입력 칸에 넣기만).
-   * 지침 칸은 Claude 만 — Codex 압축은 지침을 받지 않는다(서버도 거절한다). Antigravity 는 압축 칸이 없다(수만 보인다).
+   * 지침 칸은 Claude 만 — Codex · Antigravity 압축은 지침을 받지 않는다(서버도 거절한다). `oncompact` 를 넘기지 않으면 압축 칸이 없다(Antigravity 사이드 채팅).
    * 마지막 압축은 압축 전 수만 보인다 — 압축 뒤 수는 CLI 마다 미터와 기준이 다르다.
    * MCP 요약 줄은 누르면 MCP 상태 풍선으로 바꿔 연다(부르는 쪽) — 이 풍선은 CLI 에 묻지 않는다.
    */
@@ -39,7 +39,8 @@
     touch?: boolean;
     /** `mcpSummary` — null 이면 줄이 없다 */
     mcp?: { total: number; trouble: number } | null;
-    oncompact: (instructions: string | null) => void;
+    /** 없으면 [지금 압축] 칸을 보이지 않는다 */
+    oncompact?: (instructions: string | null) => void;
     onmcp?: () => void;
     /** `back` = 칩으로 포커스를 돌린다 */
     onclose: (back: boolean) => void;
@@ -67,8 +68,8 @@
         ? t("pane.chatTile.ctx.last", { pre: formatTokens(last.preTokens) })
         : t("pane.chatTile.ctx.lastNoTokens"),
   );
-  // Codex 는 프로세스가 없으면 압축할 것이 없다 — Claude 는 입력 칸에 넣어 사람이 보내게 한다
-  const blocked = $derived(!canCompact ? t("pane.chatTile.ctx.busy") : cli === "codex" && status === "stopped" ? t("pane.chatTile.ctx.notStarted") : null);
+  // Codex · Antigravity 는 프로세스가 없으면 압축할 것이 없다 — Claude 는 입력 칸에 넣어 사람이 보내게 한다
+  const blocked = $derived(!canCompact ? t("pane.chatTile.ctx.busy") : cli !== "claude" && status === "stopped" ? t("pane.chatTile.ctx.notStarted") : null);
 
   function place(): void {
     const node = el;
@@ -117,7 +118,7 @@
   });
 
   function compact(): void {
-    if (blocked !== null) return;
+    if (blocked !== null || !oncompact) return;
     const v = instr.trim();
     oncompact(cli === "claude" && v !== "" ? v : null);
   }
@@ -173,7 +174,7 @@
       }}
     />
   {/if}
-  {#if cli !== "agy"}
+  {#if oncompact}
     <button
       type="button"
       class="btn btn-primary btn-sm ctp-go"
@@ -185,7 +186,7 @@
     {#if blocked !== null}
       <div class="ctp-why" data-chat-tile-compact-blocked>{blocked}</div>
     {/if}
-    <div class="ctp-note">{cli === "claude" ? t("pane.chatTile.ctx.autoNote") : t("pane.chatTile.ctx.codexNote")}</div>
+    <div class="ctp-note">{cli === "codex" ? t("pane.chatTile.ctx.codexNote") : t("pane.chatTile.ctx.autoNote")}</div>
   {/if}
   {#if mcp && onmcp}
     <button type="button" class="ctp-mcp" class:trouble={mcp.trouble > 0} data-chat-tile-context-mcp onclick={onmcp}

@@ -5,7 +5,8 @@
  * - Codex 명령: 제목 = 명령 한 줄, 설명 = `[이유\n][폴더]` — 입력이 없어도 잘린 명령이 아니다.
  * - Claude 읽기 · 웹: 설명이 한 줄이면 그 대상(경로 · 주소 · 검색어)이다.
  * - Antigravity(`side_chat/agy.rs`): 제목은 CLI 가 지은 한 줄이라 대상이 아니다 — 명령은 설명 = 명령 그대로,
- *   파일 변경은 설명 = `경로\n[경로\n…]<unified diff>`(첫 `@@` · `diff --git` 줄부터 diff).
+ *   파일 변경은 설명 = `경로\n[경로\n…]<unified diff>`(첫 `@@` · `diff --git` 줄부터 diff),
+ *   채팅 폴더 밖 읽기 · 검색(`tool`)은 한 줄 경로일 때 `read` 대상.
  */
 import { chatPermView, unifiedRows, type ChatPermSource, type ChatPermView } from "$lib/chat-tile/chat-tile-text";
 import type { DiffRow } from "$lib/tile-permission";
@@ -48,6 +49,13 @@ function commandView(base: ChatPermView, perm: ChatPermSource): ChatPermView {
 function agyView(base: ChatPermView, perm: ChatPermSource): ChatPermView {
   if (perm.permKind === "command" && perm.detail.trim() !== "") {
     return { ...base, kind: "command", command: { text: perm.detail.trim(), cwd: null, truncated: false }, text: null };
+  }
+  if (perm.permKind === "tool") {
+    const d = perm.detail.trim();
+    if (d !== "" && !d.includes("\n") && !d.startsWith("{")) {
+      return { ...base, kind: "read", target: d, text: null };
+    }
+    return base;
   }
   if (perm.permKind !== "fileChange") return base;
   const lines = perm.detail.replace(/\r\n/g, "\n").split("\n");

@@ -8,6 +8,9 @@
 //!   돌리므로(끼워 넣기가 아니다) 턴이 도는 동안 [`Adapter::steer`] 는 `Hold` 다.
 //! - 권한 선택지는 한 번 허용 · 한 번 거절 둘뿐(늘 허용 없음) · 요청 id 는 문자열이라 받은 값 그대로 돌려준다. 끊기는 대기 카드에 `cancelled` 로 답한다(ACP 규약).
 //!   어댑터는 권한 요청에 스스로 허용으로 답하지 않는다.
+//! - 채팅 타일은 `clientCapabilities.elicitation.form` 을 알려 `ask_question`(`elicitation/create`)을 질문 카드로 받는다(사이드 채팅은 싣지 않는다).
+//!   답은 사람의 [`Adapter::encode_tile_answer`] 뿐(`action: "accept"`), 거절은 `decline`, 끊기는 `cancel` 이다.
+//! - 채팅 타일은 `available_commands_update` 를 [`Ev::Commands`] 로 싣고, [`Adapter::encode_compact`] 로 지침 없는 `/compact` 턴을 보낸다(사이드 채팅은 싣지 않는다).
 //! - agy 가 신뢰한 폴더(`trustedWorkspaces`)에서는 `default` 모드여도 파일 편집을 묻지 않는다 — 앱은 덮지 않는다.
 //! - 모델 id 는 두 벌 — 칩 값은 `configOptions.model` 의 밑 이름이고, 강도 목록은 `availableModels` 의 `<밑>-<강도>` 에서 짓는다(`session/set_model` 은 쓰지 않는다).
 //! - MCP 는 받은 것만 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)에 싣는다 — Aynx 세션 서버(HTTP · Bearer 토큰) 먼저, 그다음 사람이 고른
@@ -21,8 +24,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde_json::{json, Value};
 
 use super::event::{
-    cap, clip, effort_ok, model_ok, one_line, semver3, str_of, tile_input, uuid_ok, word_ok, Cli, Decision, Dropped, Ev, Mode, Outcome, PermKind, ResolvedBy, Step,
-    Steer, UserImage, DETAIL_MAX, FILE_REF_PREFIX,
+    cap, clip, commands_ev, effort_ok, model_ok, one_line, semver3, slash_desc, slash_name_ok, str_of, tile_input, uuid_ok, word_ok, Cli, CompactPhase, Decision,
+    Dropped, Ev, Mode, Outcome, PermKind, ResolvedBy, SlashCommand, Step, Steer, TileAnswer, UserImage, COMMANDS_MAX, DETAIL_MAX, FILE_REF_PREFIX, HINT_BYTES,
 };
 use super::Adapter;
 
@@ -151,17 +154,30 @@ enum Req {
     /// 띄울 때의 고르기 — 모두 답을 받은 뒤에 준비다.
     Setup(Setup),
     Prompt,
+    Compact { pre_tokens: Option<u64> },
     Model(String),
     ModelDefault(String),
     Effort(Option<String>),
     Mode(&'static str),
 }
 
+/// `elicitation/create` 질문 하나 — 선택지 `(const 값, 표시 이름)` 순서 유지.
+struct ElicitQuestion {
+    key: String,
+    other_key: Option<String>,
+    multi: bool,
+    options: Vec<(String, String)>,
+}
+
+enum PendingKind {
+    Permission { allow: Option<String>, deny: Option<String>, read_tool: bool },
+    Elicitation { input: Value, questions: Vec<ElicitQuestion> },
+}
+
 /// 답에는 받은 id 를 그대로 돌려준다. 선택지 id 는 요청이 준 것만 싣는다.
 struct Pending {
     raw_id: Value,
-    allow: Option<String>,
-    deny: Option<String>,
+    kind: PendingKind,
 }
 
 pub(crate) struct Agy {
@@ -190,6 +206,8 @@ pub(crate) struct Agy {
     ready: bool,
     /// 답을 기다리는 `session/prompt` 의 id.
     prompt: Option<u64>,
+    /// 사람이 부른 `/compact` 턴이 도는 중 — 압축 호출 자체의 `usage_update` 는 미터에 싣지 않는다.
+    compacting: bool,
     text_item: u64,
     text_open: bool,
     tools: BTreeSet<String>,
@@ -242,6 +260,7 @@ impl Agy {
             launch_effort: None,
             ready: false,
             prompt: None,
+            compacting: false,
             text_item: 0,
             text_open: false,
             tools: BTreeSet::new(),
@@ -276,6 +295,11 @@ impl Agy {
     /// 세션 열기 줄에 실제로 든 `(Aynx 서버, 서버 이름 전부)` — 세션 열기 전에는 빈 것.
     pub(crate) fn sent_servers(&self) -> (Option<&str>, &[String]) {
         (self.sent_aynx.as_deref(), &self.sent_names)
+    }
+
+    /// 대기 중인 권한 요청이 MCP 밖 파일 읽기 · 검색(`kind: "read" | "search"`)인지 — `agy_side` 의 고정 규칙이 본다.
+    pub(crate) fn is_read_perm(&self, request_id: &str) -> bool {
+        matches!(self.pending.get(request_id).map(|p| &p.kind), Some(PendingKind::Permission { read_tool: true, .. }))
     }
 
     fn tool_name(&self, name: &str) -> Option<String> {
@@ -511,6 +535,35 @@ impl Agy {
                 evs.push(Ev::TurnEnded { turn: None, outcome, message });
                 Step { evs, stdin: Vec::new() }
             }
+            (Req::Compact { pre_tokens }, e) => {
+                self.prompt = None;
+                self.compacting = false;
+                self.text_open = false;
+                self.tools.clear();
+                let mut evs = self.resolve_all(ResolvedBy::Cli);
+                let (outcome, message) = match e {
+                    Some(m) => {
+                        if code == Some(AUTH_REQUIRED) {
+                            evs.push(Ev::Notice { code: "login-required", detail: None });
+                        }
+                        evs.push(Ev::Notice { code: "compact-failed", detail: Some(m.clone()) });
+                        (Outcome::Error, Some(m))
+                    }
+                    None if r["stopReason"] == "cancelled" => {
+                        evs.push(Ev::Notice { code: "compact-canceled", detail: None });
+                        (Outcome::Interrupted, None)
+                    }
+                    None => {
+                        evs.push(Ev::Compaction { phase: CompactPhase::Done, trigger: Some("manual".into()), pre_tokens, post_tokens: None });
+                        if let Some((used, window)) = self.ctx_sent.take().filter(|(u, _)| *u > 0) {
+                            evs.push(Ev::ContextUsage { used, window, source: "preCompact" });
+                        }
+                        (Outcome::Ok, None)
+                    }
+                };
+                evs.push(Ev::TurnEnded { turn: None, outcome, message });
+                Step { evs, stdin: Vec::new() }
+            }
             (Req::Model(m), None) => {
                 self.model = m.clone();
                 self.merge(&r["configOptions"]);
@@ -538,6 +591,9 @@ impl Agy {
 
     fn on_server_request(&mut self, v: &Value, method: &str) -> Step {
         let raw_id = v["id"].clone();
+        if method == "elicitation/create" {
+            return self.on_elicitation(raw_id, &v["params"]);
+        }
         if method != "session/request_permission" {
             let line = json!({"jsonrpc": "2.0", "id": raw_id, "error": {"code": UNSUPPORTED, "message": "Aynx chat tile does not handle this request"}}).to_string();
             return Step { evs: vec![Ev::Notice { code: "unsupported-request", detail: Some(one_line(method)) }], stdin: vec![line] };
@@ -548,12 +604,14 @@ impl Agy {
         let name = tc["name"].as_str().unwrap_or("");
         let raw = if tc["rawInput"].is_null() { &tc["args"] } else { &tc["rawInput"] };
         let mcp = self.tool_name(name);
-        let kind = match tc["kind"].as_str() {
+        let acp_kind = tc["kind"].as_str();
+        let kind = match acp_kind {
             Some("execute") => PermKind::Command,
             Some("edit") => PermKind::FileChange,
             _ if mcp.is_some() => PermKind::McpTool,
             _ => PermKind::Tool,
         };
+        let read_tool = kind == PermKind::Tool && matches!(acp_kind, Some("read" | "search"));
         let pretty = || serde_json::to_string_pretty(raw).unwrap_or_default();
         let (detail, input) = match kind {
             PermKind::Command => (raw["CommandLine"].as_str().map(str::to_string).unwrap_or_else(pretty), tile_input(raw.clone())),
@@ -564,11 +622,12 @@ impl Agy {
                 let input = tile_input(json!({"server": server, "tool": tool, "arguments": raw})).or_else(|| Some(json!({"server": server, "tool": tool})));
                 (pretty(), input)
             }
+            PermKind::Tool if read_tool => (read_target(tc, raw).unwrap_or_else(pretty), tile_input(raw.clone())),
             PermKind::Tool => (pretty(), tile_input(raw.clone())),
         };
         let option = |k: &str| p["options"].as_array().into_iter().flatten().find(|o| o["kind"] == k).and_then(|o| str_of(&o["optionId"]));
         let (allow, deny) = (option("allow_once"), option("reject_once"));
-        self.pending.insert(key.clone(), Pending { raw_id, allow, deny });
+        self.pending.insert(key.clone(), Pending { raw_id, kind: PendingKind::Permission { allow, deny, read_tool } });
         Step::ev(Ev::Permission {
             request_id: key,
             kind,
@@ -576,6 +635,31 @@ impl Agy {
             detail: cap(&detail),
             tool_name: mcp.unwrap_or_else(|| name.to_string()),
             input: input.filter(|_| !self.side),
+            session_allow: None,
+        })
+    }
+
+    /// `ask_question` (`elicitation/create` · `mode: "form"`) — 채팅 타일 질문 카드로 낸다. 사이드 채팅 · 모르는 꼴은 곧바로 거절.
+    fn on_elicitation(&mut self, raw_id: Value, p: &Value) -> Step {
+        if self.side || p["mode"].as_str() != Some("form") {
+            let line = json!({"jsonrpc": "2.0", "id": raw_id, "result": {"action": "decline"}}).to_string();
+            return Step { evs: vec![Ev::Notice { code: "unsupported-request", detail: Some("elicitation/create".into()) }], stdin: vec![line] };
+        }
+        let Some((input, questions, texts)) = parse_elicitation(&p["requestedSchema"]) else {
+            let line = json!({"jsonrpc": "2.0", "id": raw_id, "result": {"action": "decline"}}).to_string();
+            return Step { evs: vec![Ev::Notice { code: "unsupported-request", detail: Some("elicitation/create".into()) }], stdin: vec![line] };
+        };
+        let key = raw_id.as_str().map(str::to_string).unwrap_or_else(|| raw_id.to_string());
+        let title = texts.first().map(|s| one_line(s)).unwrap_or_else(|| "ask_question".into());
+        let detail = cap(&texts.join("\n"));
+        self.pending.insert(key.clone(), Pending { raw_id, kind: PendingKind::Elicitation { input: input.clone(), questions } });
+        Step::ev(Ev::Permission {
+            request_id: key,
+            kind: PermKind::Tool,
+            title,
+            detail,
+            tool_name: "ask_question".into(),
+            input: Some(input),
             session_allow: None,
         })
     }
@@ -590,8 +674,14 @@ impl Agy {
                 }
                 Ev::TextDelta { item: Some(format!("agy-text-{}", self.text_item)), text: text.to_string() }
             }
-            // 생각 · 제목 · 명령 목록은 싣지 않는다
-            "agent_thought_chunk" | "session_info_update" | "available_commands_update" => return Step::default(),
+            // 생각 · 제목은 싣지 않는다
+            "agent_thought_chunk" | "session_info_update" => return Step::default(),
+            "available_commands_update" => {
+                if self.side {
+                    return Step::default();
+                }
+                return Step::ev(parse_commands(&u["availableCommands"]));
+            }
             "tool_call" => {
                 self.text_open = false;
                 let Some(id) = str_of(&u["toolCallId"]) else {
@@ -617,6 +707,9 @@ impl Agy {
                 return self.tool_done(&id, u);
             }
             "usage_update" => {
+                if self.compacting {
+                    return Step::default();
+                }
                 let Some(used) = u["used"].as_u64() else { return Step::default() };
                 let now = (used, u["size"].as_u64());
                 if self.ctx_sent == Some(now) {
@@ -665,6 +758,16 @@ fn tool_output(u: &Value) -> Option<String> {
     }
     let texts: Vec<&str> = u["content"].as_array().into_iter().flatten().filter_map(|c| c["content"]["text"].as_str()).collect();
     (!texts.is_empty()).then(|| cap(&texts.join("\n")))
+}
+
+/// 읽기 · 검색 권한 카드의 대상 경로 한 줄 — `locations[0].path` 또는 인자의 경로 칸.
+fn read_target(tc: &Value, raw: &Value) -> Option<String> {
+    let loc = tc["locations"].as_array().and_then(|a| a.first()).and_then(|x| str_of(&x["path"]));
+    loc.or_else(|| {
+        ["Path", "AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath", "path"]
+            .into_iter()
+            .find_map(|k| str_of(&raw[k]))
+    })
 }
 
 /// 파일 편집 카드 — `content` 의 `diff` 항목(`oldText` 없음 = 새 파일)을 줄 단위 unified 로(옛 줄 전부 `-` · 새 줄 전부 `+` — 최소 diff 가 아니다).
@@ -723,14 +826,135 @@ fn with_image_refs(text: &str, images: &[UserImage]) -> String {
     format!("{body}{}{}", if tail { "\n" } else { "\n\n" }, refs.join("\n"))
 }
 
+/// `available_commands_update` 의 명령 · 스킬 목록 → [`Ev::Commands`] (채팅 타일 `/` 메뉴).
+fn parse_commands(raw: &Value) -> Ev {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for c in raw.as_array().into_iter().flatten() {
+        if out.len() >= COMMANDS_MAX {
+            break;
+        }
+        let Some(name) = c["name"].as_str().filter(|n| slash_name_ok(n)) else { continue };
+        if !seen.insert(name.to_ascii_lowercase()) {
+            continue;
+        }
+        let description = slash_desc(c["description"].as_str().unwrap_or(""));
+        let hint = c["input"]["hint"].as_str().map(|h| clip(&one_line(h), HINT_BYTES).0).unwrap_or_default();
+        out.push(SlashCommand { name: name.to_string(), description, hint, kind: "builtin", aliases: Vec::new() });
+    }
+    commands_ev(out, Vec::new())
+}
+
+/// `elicitation/create` 의 `requestedSchema` → 질문 카드 `input` · 질문 메타 · 원문 목록.
+/// `q1`, `q2`, … 순서로 읽는다(최대 8개 · 질문 글 중복 불가).
+fn parse_elicitation(schema: &Value) -> Option<(Value, Vec<ElicitQuestion>, Vec<String>)> {
+    let props = schema["properties"].as_object()?;
+    let mut keys: Vec<(usize, &String, &Value)> = props
+        .iter()
+        .filter_map(|(k, v)| Some((k.strip_prefix('q')?.parse::<usize>().ok().filter(|n| *n >= 1)?, k, v)))
+        .collect();
+    keys.sort_by_key(|(n, _, _)| *n);
+    if keys.is_empty() || keys.len() > 8 {
+        return None;
+    }
+    let mut card_qs = Vec::with_capacity(keys.len());
+    let mut meta = Vec::with_capacity(keys.len());
+    let mut texts = Vec::with_capacity(keys.len());
+    let mut seen = BTreeSet::new();
+    for (_, key, prop) in keys {
+        let title = prop["title"].as_str().map(str::trim).filter(|s| !s.is_empty())?;
+        if !seen.insert(title.to_string()) {
+            return None;
+        }
+        let multi = prop["type"].as_str() == Some("array");
+        let raw_opts = if multi {
+            prop["items"]["anyOf"].as_array().or_else(|| prop["items"]["oneOf"].as_array())
+        } else {
+            prop["oneOf"].as_array()
+        };
+        let mut options = Vec::new();
+        let mut card_opts = Vec::new();
+        for o in raw_opts.into_iter().flatten() {
+            let Some(c) = o["const"].as_str().filter(|s| !s.is_empty()) else { continue };
+            let Some(label) = o["title"].as_str().map(str::trim).filter(|s| !s.is_empty()) else { continue };
+            options.push((c.to_string(), label.to_string()));
+            card_opts.push(json!({"label": label}));
+        }
+        let other_name = format!("{key}_other");
+        let other_key = props.contains_key(&other_name).then_some(other_name);
+        let is_other = other_key.is_some() || options.is_empty();
+        card_qs.push(json!({
+            "question": title,
+            "multiSelect": multi,
+            "isOther": is_other,
+            "options": card_opts,
+        }));
+        meta.push(ElicitQuestion { key: key.clone(), other_key, multi, options });
+        texts.push(title.to_string());
+    }
+    let input = tile_input(json!({"questions": card_qs}))?;
+    Some((input, meta, texts))
+}
+
+/// 여러 개 고르기의 답 글자(`선택지1, 선택지2, 직접 쓴 글`)를 선택지 순서대로 떼어 `(고른 const 목록, 남은 직접 글)` 로 나눈다.
+/// 선택지 글자 안에 `, ` 가 있어도 순서대로 앞을 맞추므로 깨지지 않는다.
+fn split_multi_answer(ans: &str, options: &[(String, String)]) -> (Vec<String>, Option<String>) {
+    let mut rest = ans.trim();
+    let mut picked = Vec::new();
+    for (c, label) in options {
+        if rest == label {
+            picked.push(c.clone());
+            rest = "";
+            break;
+        }
+        if let Some(after) = rest.strip_prefix(label.as_str()).and_then(|r| r.strip_prefix(", ")) {
+            picked.push(c.clone());
+            rest = after;
+        }
+    }
+    let other = (!rest.trim().is_empty()).then(|| rest.trim().to_string());
+    (picked, other)
+}
+
+fn build_elicit_content(questions: &[ElicitQuestion], checked: &[(String, String, String)]) -> Value {
+    let mut content = serde_json::Map::new();
+    for (q, (_, ans, _)) in questions.iter().zip(checked.iter()) {
+        if q.multi {
+            let (picked, other) = split_multi_answer(ans, &q.options);
+            if !picked.is_empty() {
+                content.insert(q.key.clone(), json!(picked));
+            }
+            if let Some(text) = other {
+                if let Some(ok) = &q.other_key {
+                    content.insert(ok.clone(), Value::String(text));
+                } else if picked.is_empty() {
+                    content.insert(q.key.clone(), json!([text]));
+                }
+            }
+        } else if let Some((c, _)) = q.options.iter().find(|(_, label)| label == ans) {
+            content.insert(q.key.clone(), Value::String(c.clone()));
+        } else if let Some(ok) = &q.other_key {
+            content.insert(ok.clone(), Value::String(ans.clone()));
+        } else {
+            content.insert(q.key.clone(), Value::String(ans.clone()));
+        }
+    }
+    Value::Object(content)
+}
+
 impl Adapter for Agy {
     fn cli(&self) -> Cli {
         Cli::Agy
     }
 
     fn handshake(&mut self) -> Vec<String> {
+        let caps = if self.side {
+            json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false})
+        } else {
+            json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "elicitation": {"form": {}}})
+        };
         let params = json!({"protocolVersion": 1,
-            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+            "clientCapabilities": caps,
             "clientInfo": {"name": "aynx", "title": "Aynx", "version": self.client_version}});
         vec![self.request(Req::Initialize, "initialize", params)]
     }
@@ -779,7 +1003,11 @@ impl Adapter for Agy {
         let pending = std::mem::take(&mut self.pending);
         let mut evs = Vec::new();
         for (request_id, p) in pending {
-            stdin.push(json!({"jsonrpc": "2.0", "id": p.raw_id, "result": {"outcome": {"outcome": "cancelled"}}}).to_string());
+            let result = match p.kind {
+                PendingKind::Permission { .. } => json!({"outcome": {"outcome": "cancelled"}}),
+                PendingKind::Elicitation { .. } => json!({"action": "cancel"}),
+            };
+            stdin.push(json!({"jsonrpc": "2.0", "id": p.raw_id, "result": result}).to_string());
             evs.push(Ev::PermissionResolved { request_id, decision: None, by: ResolvedBy::Cli });
         }
         Ok(Step { evs, stdin })
@@ -822,18 +1050,72 @@ impl Adapter for Agy {
     }
 
     fn encode_decision(&mut self, request_id: &str, decision: Decision, _message: Option<&str>) -> Result<Step, &'static str> {
+        // 질문의 허용은 답(`encode_tile_answer`)으로만 — 답 없는 허용은 거절한다
+        if decision == Decision::Allow && matches!(self.pending.get(request_id).map(|p| &p.kind), Some(PendingKind::Elicitation { .. })) {
+            return Err("bad-answer");
+        }
         let p = self.pending.remove(request_id).ok_or("unknown-request")?;
-        let chosen = match decision {
-            Decision::Allow => p.allow,
-            Decision::Deny => p.deny,
-        };
-        let outcome = match chosen {
-            Some(id) => json!({"outcome": "selected", "optionId": id}),
-            None => json!({"outcome": "cancelled"}),
+        let result = match p.kind {
+            PendingKind::Permission { allow, deny, .. } => {
+                let chosen = match decision {
+                    Decision::Allow => allow,
+                    Decision::Deny => deny,
+                };
+                let outcome = match chosen {
+                    Some(id) => json!({"outcome": "selected", "optionId": id}),
+                    None => json!({"outcome": "cancelled"}),
+                };
+                json!({"outcome": outcome})
+            }
+            PendingKind::Elicitation { .. } => json!({"action": "decline"}),
         };
         Ok(Step {
             evs: vec![Ev::PermissionResolved { request_id: request_id.to_string(), decision: Some(decision), by: ResolvedBy::Human }],
-            stdin: vec![json!({"jsonrpc": "2.0", "id": p.raw_id, "result": {"outcome": outcome}}).to_string()],
+            stdin: vec![json!({"jsonrpc": "2.0", "id": p.raw_id, "result": result}).to_string()],
+        })
+    }
+
+    fn encode_tile_answer(&mut self, request_id: &str, answer: TileAnswer<'_>) -> Result<Step, &'static str> {
+        if self.side {
+            return Err("unsupported");
+        }
+        let TileAnswer::Answers(given) = answer else {
+            return Err("unsupported");
+        };
+        let p = self.pending.get(request_id).ok_or("unknown-request")?;
+        let PendingKind::Elicitation { input, questions } = &p.kind else {
+            return Err("bad-answer");
+        };
+        let checked = crate::tile_permission::checked_answers(input, given).ok_or("bad-answer")?;
+        let content = build_elicit_content(questions, &checked);
+        let p = self.pending.remove(request_id).ok_or("unknown-request")?;
+        Ok(Step {
+            evs: vec![Ev::PermissionResolved { request_id: request_id.to_string(), decision: Some(Decision::Allow), by: ResolvedBy::Human }],
+            stdin: vec![json!({"jsonrpc": "2.0", "id": p.raw_id, "result": {"action": "accept", "content": content}}).to_string()],
+        })
+    }
+
+    /// `/compact` 압축 턴 — 지침은 받지 않는다(Antigravity `/compact <글>` 은 압축 뒤 그 글을 모델 턴으로 이어서 보낸다).
+    fn encode_compact(&mut self, instructions: Option<&str>) -> Result<Step, &'static str> {
+        if self.side || instructions.is_some() {
+            return Err("unsupported");
+        }
+        let session = self.session.clone().filter(|_| self.ready).ok_or("not-ready")?;
+        if self.prompt.is_some() {
+            return Err("turn-running");
+        }
+        let pre_tokens = self.ctx_sent.map(|(u, _)| u).filter(|&u| u > 0);
+        let prompt = json!([{"type": "text", "text": "/compact"}]);
+        let line = self.request(Req::Compact { pre_tokens }, "session/prompt", json!({"sessionId": session, "prompt": prompt}));
+        self.prompt = Some(self.seq);
+        self.compacting = true;
+        self.text_open = false;
+        Ok(Step {
+            evs: vec![
+                Ev::TurnStarted { turn: None },
+                Ev::Compaction { phase: CompactPhase::Started, trigger: Some("manual".into()), pre_tokens: None, post_tokens: None },
+            ],
+            stdin: vec![line],
         })
     }
 
@@ -860,6 +1142,7 @@ impl Adapter for Agy {
 
     fn close_pending(&mut self) -> Vec<Ev> {
         self.prompt = None;
+        self.compacting = false;
         self.text_open = false;
         self.tools.clear();
         self.setup.clear();

@@ -113,8 +113,8 @@ stdin 없음 · 턴 몸의 `serviceTierForTurn` 에만). 맥락 사용량 · CLI
 **셋째 CLI agy**(판 50 — 2026-12-02): 채팅 타일 ⑤ 와 같은 ACP 어댑터의 사이드 갈래(`Agy::side` — `[exe, "acp", "--process-per-session"]` · 실행 파일 `agy_cli::find`). 도구를 좁히는 인자가 없어
 띄울 때 모드를 `default` 로 고정한다(세우지 못하면 띄우지 않는다). 세션 열기 줄에 사이드 채팅 토큰의 Aynx 서버 · 사람이 사이드 채팅에 고른 외부 서버(채팅 타일과 같은 재료) ·
 agy 가 능력을 알렸을 때만 지침(`_meta.antigravity.systemPrompt.append` — 고정 지침 + 사람 지침 · Codex 와 같은 글 · 같은 상한)을 싣는다. 서버 쪽 고정 규칙 층(`side_chat/agy_side.rs` — 어댑터를 감싼다)이 모드와 무관하게
-실은 Aynx 서버의 읽기 일곱을 고정 허용(`permissionAuto{by: fixed}` — 장부에 카드가 서지 않는다)하고, 싣지 않은 MCP 서버 · 일곱 밖 · 그 밖 도구는 고정 거절(알림 `denied-by-policy` · Auto 여도)한다.
-카드가 되는 셸 · 편집 · 고른 외부 도구에는 위의 모드 · 허용 목록이 같은 코드 · 같은 op 로 적용된다(12-02 사용자 결정) — agy 에는 CLI 쪽 제한이 없어 Auto 는 그 채팅의 셋을 모두 허용한다.
+실은 Aynx 서버의 읽기 일곱을 고정 허용(`permissionAuto{by: fixed}` — 장부에 카드가 서지 않는다)하고, 싣지 않은 MCP 서버 · 일곱 밖 · 읽기/검색(`read` · `search`) 밖의 비-MCP 도구는 고정 거절(알림 `denied-by-policy` · Auto 여도)한다.
+카드가 되는 채팅 폴더 밖 읽기/검색 · 셸 · 편집 · 고른 외부 도구에는 위의 모드 · 허용 목록이 같은 코드 · 같은 op 로 적용된다(12-02 사용자 결정) — agy 에는 CLI 쪽 제한이 없어 Auto 는 그 채팅의 넷을 모두 허용한다.
 갈라 오기 · 기록된 폴더에서 잇기 · 압축 · MCP 상태 · 속도 · 설정 읽기는 없고 자기 대화 잇기(`session/resume`)는 된다. 프로듀서 · 오케스트레이션에는 오르지 않는다.
 ④ **프로듀서 채팅 프로세스**(오케스트레이션 탭의 프로듀서 채팅 잎 — 사이드 채팅과 같은 프로세스 코어 `server/chat_proc/` 위의 별도 레지스트리
 `server/producer/`)도 **GUI 요청(Tauri → 서버 op `producer_album_start` · 귀속 채팅의 `producer_chat_send` — `producer_chat_open` 은 resume · adopt 만, 띄우지 않는다)으로만 선다.** 셸 없는 CLI 하나 · 고정 인자 ·
@@ -164,12 +164,12 @@ stdin 에는 사람 글(창의 보내기 — +사람이 첨부한 그림 · 파�
 `skills/list`) · CLI 가 물은 것에 대한 고정 답 · 사람이 MCP 상태 보기를 열 때의 읽기(Claude `mcp_status` · Codex `mcpServerStatus/list` 와 그 다음 쪽) ·
 사람이 연 모델 메뉴의 설정 읽기(Claude `get_settings` — 실효 모델 · 강도 낱말만 · 답의 나머지는 남기지 않는다)뿐이고 대화를 바꾸지 않는다.
 다리의 창구는 `chat_tile::bridge_targets` · `bridge_send` · `bridge_resolve` · `bridge_cards` 넷이고, 사건은 `on_event` 가 `messenger_bridge::on_chat_event` 로 민다(잠금 순서 채팅 → 다리 한 방향).
-셋째 CLI agy(Antigravity)는 **로컬만**이고(채팅 모양 + 터미널 모양 — 원격 · 지난 대화 목록 없음) 채팅 모양의 통로는 ACP(`agy acp` — 판 49)다 — MCP 는 세션 열기 줄의 `mcpServers` 로만 싣는다: Aynx 세션 서버(전역 `[ai] mcp_sessions_enabled` 가 켜졌을 때 ·
+셋째 CLI agy(Antigravity)는 **로컬만**이고(채팅 모양 + 터미널 모양 + 로컬 지난 대화 목록 — 원격 없음) 채팅 모양의 통로는 ACP(`agy acp` — 판 49)다 — MCP 는 세션 열기 줄의 `mcpServers` 로만 싣는다: Aynx 세션 서버(전역 `[ai] mcp_sessions_enabled` 가 켜졌을 때 ·
 HTTP · 채팅 타일 토큰 Bearer · 토큰은 프로세스 끝 `on_ending` 이 거둔다)와 사람이 고른 외부 서버(Claude · Codex 채팅 타일과 같은 고르기 — 대상 판정은 `agent_args::chat_mcp_agent` ·
 같은 준비 `external_mcp` 의 모양 그대로 — stdio 는 `mcp-run` 도우미 · HTTP 는 헤더 프록시 URL). HTTP 가 하나라도 있으면 `--process-per-session` 을 단다(그때만 agy 가
 HTTP 능력을 알린다 · 없으면 HTTP 만 빼고 열고 `mcp-unavailable` 알림 · stdio 는 남는다). agy 의 MCP 도구 호출은 모드와 상관없이 늘 권한 카드로 오고, 권한 답은 사람의
-[허용] · [거절] 뿐이며(늘 허용 없음), agy 의 악수 · 세션 열기/잇기 · 띄울 때의 모델 · 강도 · 모드 지정 · 끊기 때 대기 카드의 `cancelled` 답이 어댑터가 스스로 짓는 줄이다.
-되감기 · 압축 · 검토 · 목표 · 속도 · 협업 모드 · MCP 상태 · 설정 읽기 · 작업 멈추기는 `[unsupported]`. 프로듀서 · 오케스트레이션 · 지난 대화 목록에는 오르지 않는다(사이드 채팅은 ③ 의 사이드 갈래).
+[허용] · [거절] 뿐이며(늘 허용 없음), 질문은 `elicitation/create` 질문 카드로 받고 `available_commands_update` 로 `/` 메뉴를 채운다. 압축은 지침 없이 `/compact` 를 보내며(지침 · 빈 대화는 거절), agy 의 악수 · 세션 열기/잇기 · 띄울 때의 모델 · 강도 · 모드 지정 · 끊기 때 대기 카드의 `cancelled` 답이 어댑터가 스스로 짓는 줄이다.
+되감기 · 검토 · 목표 · 속도 · 협업 모드 · MCP 상태 · 설정 읽기 · 작업 멈추기는 `[unsupported]`. 프로듀서 · 오케스트레이션에는 오르지 않는다(사이드 채팅은 ③ 의 사이드 갈래).
 터미널 모양은 `agy`(+ `[ai.args].agy`)를 타일의 PTY 에서 돌릴 뿐이다 — MCP · 권한 훅 · 감싸개가 없고(`agent_args::mcp_agent`), 상태는 사람이 설치한
 `~/.gemini/config/hooks.json` 의 우리 이름 항목(`aynx` / `aynx-dev`)이 보내는 신호 `session` · `start` · `stop` 뿐이다.
 

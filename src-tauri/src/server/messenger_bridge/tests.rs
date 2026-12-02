@@ -673,7 +673,7 @@ fn bridge_chat_tile_upper_bound() {
     // 도구 권한 카드만 — 계획 · 질문 카드는 다리가 답하지 못한다
     let answerable = fn_body("fn bridge_answerable(");
     assert!(answerable.contains("PermKind::Command | PermKind::FileChange | PermKind::McpTool => true"));
-    assert!(answerable.contains("!crate::side_chat::claude::INTERACTIVE.contains(&tool) && tool != \"request_user_input\""));
+    assert!(answerable.contains("!crate::side_chat::claude::INTERACTIVE.contains(&tool) && tool != \"request_user_input\" && tool != \"ask_question\""));
     assert!(resolve.contains("bridge_card(e, epoch).is_some_and(|c| c.request_id == request_id)"), "답할 수 있는 카드인지 다시 본다");
     assert!(cards.contains("bridge_card(e, epoch)"));
     assert_eq!(send.matches("send_text(").count(), 1);

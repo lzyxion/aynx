@@ -227,6 +227,7 @@ export const board = {
   "usage.bar.aria": "{label} {pct} 사용",
   "usage.empty.claude": "Aynx 타일에서 Claude Code 를 쓰면 표시됩니다 (Pro·Max)",
   "usage.empty.codex": "Codex 를 쓰면 표시됩니다",
+  "usage.empty.agy": "Antigravity(agy)에 로그인하면 표시됩니다",
   "usage.tokens": "{n} 토큰",
   "usage.remote.pending": "{host}: 큰 대화 {n}개({size})는 아직 세지 않았습니다",
   "usage.remote.pendingClaude": "{host}: Claude 토큰은 [전체 사용량 읽기] 뒤에 더해집니다(큰 대화 {n}개 · {size})",

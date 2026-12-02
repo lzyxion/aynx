@@ -271,4 +271,32 @@ describe("usagePaletteEntries", () => {
     expect(e[0].label).toBe("Claude Code 사용량 — 5시간 24% · 7일 83% · 12분 전 기준");
     expect(e[0].level).toBe("warn");
   });
+
+  it("Antigravity 그룹 창 — 그룹 순서 유지 · 그룹 안 짧은 창 먼저 · 고리는 가장 긴 창 중 사용률이 높은 쪽", () => {
+    const agy: AgentLimits = {
+      agent: "agy",
+      measuredAt: NOW - 5 * MIN,
+      seen: true,
+      windows: [
+        { windowMinutes: 10080, kind: "gemini-weekly", usedPercent: 3.1, resetsAt: Math.floor((NOW + 24 * H) / 1000), group: "Gemini Models" },
+        { windowMinutes: 300, kind: "gemini-5h", usedPercent: 5.8, resetsAt: Math.floor((NOW + 4 * H) / 1000), group: "Gemini Models" },
+        { windowMinutes: 10080, kind: "3p-weekly", usedPercent: 42, resetsAt: null, group: "Claude and GPT models" },
+        { windowMinutes: 300, kind: "3p-5h", usedPercent: 12, resetsAt: null, group: "Claude and GPT models" },
+      ],
+    };
+    const card = limitCard(agy, NOW, ko, "ko-KR");
+    expect(card.rows.map((r) => [r.group, r.label, r.pctText])).toEqual([
+      ["Gemini Models", "5시간", "6%"],
+      ["Gemini Models", "7일", "3%"],
+      ["Claude and GPT models", "5시간", "12%"],
+      ["Claude and GPT models", "7일", "42%"],
+    ]);
+    const rings = usageRings([agy], NOW, ko, "ko-KR", (a) => (a === "agy" ? "Antigravity" : a));
+    expect(rings[0].pct).toBe(42);
+    expect(rings[0].tip).toContain("Gemini Models 5시간");
+    expect(rings[0].tip).toContain("Claude and GPT models 7일");
+    const pal = usagePaletteEntries([agy], NOW, ko, (a) => (a === "agy" ? "Antigravity" : a));
+    expect(pal[0].label).toContain("Gemini Models 5시간 6%");
+    expect(pal[0].label).toContain("Claude and GPT models 7일 42%");
+  });
 });

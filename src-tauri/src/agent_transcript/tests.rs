@@ -2045,6 +2045,10 @@ fn agy_transcript_reads_through_the_agy_target() {
     // 폴더(메타)를 모르면 잇기는 못 찾음 · 기록은 읽힌다
     assert_eq!(crate::agent_sessions::recorded_cwd_in(t, &roots, id), Err(crate::agent_sessions::CwdMiss::NotFound));
     assert!(transcript_in(t, &roots, "0a000000-0000-4000-8000-000000000002", None, None).is_err());
-    assert!(crate::agent_sessions::join_argv(&(t.resume_argv)(id)).is_err(), "터미널 명령이 없다");
+    assert_eq!(
+        crate::agent_sessions::join_argv(&(t.resume_argv)(id)).as_deref(),
+        Ok("agy --conversation 0a000000-0000-4000-8000-000000000001"),
+        "터미널 재개 명령"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

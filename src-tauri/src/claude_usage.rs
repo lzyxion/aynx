@@ -152,6 +152,7 @@ fn from_mod(v: &Value) -> Vec<LimitWindow> {
                     .as_str()
                     .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
                     .map(|t| t.timestamp()),
+                group: None,
             })
         })
         .collect()
@@ -181,6 +182,7 @@ fn from_statusline(v: &Value) -> Vec<LimitWindow> {
                 kind: Some(kind.to_owned()),
                 used_percent: w["used_percentage"].as_f64()?.clamp(0.0, 1000.0),
                 resets_at: w["resets_at"].as_f64().map(|s| s as i64),
+                group: None,
             })
         })
         .collect()

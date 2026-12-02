@@ -179,11 +179,54 @@ pub(crate) fn codex_delete(at: &Located) -> Result<(), String> {
     Ok(())
 }
 
+// ── Antigravity (`agy`) ──
+
+pub(crate) fn agy_delete(at: &Located) -> Result<(), String> {
+    let exe = crate::agy_cli::find().ok_or_else(|| {
+        tr!(
+            ko: "Antigravity CLI(agy)를 찾지 못했습니다",
+            en: "Could not find the Antigravity CLI (agy)"
+        )
+    })?;
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.args(["conversations", "clean", "--yes", &at.id])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().map_err(|e| {
+        tr!(
+            ko: "Antigravity 가 대화를 지우지 못했습니다: {e}",
+            en: "Antigravity could not delete the conversation: {e}"
+        )
+    })?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let msg = err.lines().find(|l| !l.trim().is_empty()).unwrap_or("exit error").trim();
+        return Err(tr!(
+            ko: "Antigravity 가 대화를 지우지 못했습니다: {msg}",
+            en: "Antigravity could not delete the conversation: {msg}"
+        ));
+    }
+    if at.path.exists() {
+        return Err(tr!(
+            ko: "Antigravity 가 지웠다고 답했지만 대화 파일이 남았습니다: {p}",
+            en: "Antigravity reported the conversation deleted, but its file remains: {p}",
+            p = at.path.display()
+        ));
+    }
+    Ok(())
+}
+
 // ── 명령 ──
 
 #[tauri::command]
 pub async fn agent_session_delete(agent: String, id: String) -> Result<(), String> {
-    let t = listed_target(&agent)?;
+    let t = target(&agent)?;
     let links = crate::server::proxy::conversation_links_now().await;
     tauri::async_runtime::spawn_blocking(move || delete_in(t, &(t.roots)(), &id, now_ms(), &links))
         .await

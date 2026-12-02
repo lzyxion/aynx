@@ -36,8 +36,8 @@
     keepFocus?: boolean;
     viewKey: string;
     onview: () => void;
-    onfork: () => void;
-    /** 넘기지 않으면 메뉴에 줄이 없다(아래 둘도 같다) */
+    /** 넘기지 않으면 메뉴에 줄이 없다(아래 셋도 같다) */
+    onfork?: () => void;
     onhere?: () => void;
     onrename?: () => void;
     /** 툴팁 문구 — `null` 이면 된다 */
@@ -59,7 +59,7 @@
 
   const rows = $derived<ToolbarMenuRow[]>([
     { key: "view", icon: "scroll-text", label: t("board.convo.view"), hint: viewKey },
-    ...(open
+    ...(open || !onfork
       ? []
       : [
           {

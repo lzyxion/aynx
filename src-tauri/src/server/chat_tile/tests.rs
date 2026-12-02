@@ -3120,7 +3120,7 @@ fn chat_tile_bridge_cards_only_tool_cards() {
         chat_proc::push(&*chat, &mut st, perm("c1", PermKind::Command, "commandExecution", "cargo build", ""));
         chat_proc::push(&*chat, &mut st, perm("f1", PermKind::FileChange, "fileChange", "src/a.rs", "reason"));
         chat_proc::push(&*chat, &mut st, perm("m1", PermKind::McpTool, "mcp__x__y", "x · y", "{}"));
-        for (id, tool) in [("q1", "AskUserQuestion"), ("p1", "ExitPlanMode"), ("p2", "EnterPlanMode"), ("q2", "request_user_input")] {
+        for (id, tool) in [("q1", "AskUserQuestion"), ("p1", "ExitPlanMode"), ("p2", "EnterPlanMode"), ("q2", "request_user_input"), ("q3", "ask_question")] {
             chat_proc::push(&*chat, &mut st, perm(id, PermKind::Tool, tool, "PLAN-OR-QUESTION-TITLE", "PLAN-OR-QUESTION-BODY"));
         }
     }
@@ -3638,6 +3638,10 @@ fn chat_tile_compact_rules() {
     open_cli(&c, "codex", &cwd, Value::Null).unwrap();
     assert!(reason(compact_op(&c, 0, json!("keep"))).contains("[bad-instructions]"), "Codex + 지침");
     assert!(reason(compact_op(&c, 0, Value::Null)).contains("[not-started]"));
+    let g = new_id(302);
+    open_cli(&g, "agy", &cwd, Value::Null).unwrap();
+    assert!(reason(compact_op(&g, 0, json!("keep"))).contains("[bad-instructions]"), "Antigravity + 지침");
+    assert!(reason(compact_op(&g, 0, Value::Null)).contains("[not-started]"));
     // 몸 꼴
     assert!(handle("chat_tile_compact", json!({ "chat": a, "epoch": "0" }), 0).is_err());
     // 판정 순서 — 턴 중 · 띄움 · 빈 Codex 스레드 · 어댑터
@@ -3651,7 +3655,7 @@ fn chat_tile_compact_rules() {
     assert!(at("\"not-started\"") < at("\"nothing-to-compact\""));
     assert!(at("\"nothing-to-compact\"") < at(".encode_compact("));
     assert!(!body.contains("log::"), "지침은 남기지 않는다");
-    for id in [&a, &c] {
+    for id in [&a, &c, &g] {
         handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
     }
     super::set_fake_for_test(None);

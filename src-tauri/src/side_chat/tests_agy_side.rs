@@ -177,27 +177,31 @@ fn agy_side_forces_default_mode_before_ready() {
 }
 
 /// 순수 판정 — 고정 허용은 실은 Aynx 서버의 읽기 일곱만. 여덟째 도구 · 다른 서버의 같은 이름 · 싣지 않은 같은 이름 서버는 아니다.
+/// MCP 밖 `read` · `search` 도구(`read_tool: true`)만 카드로 넘기고 그 밖의 비-MCP 도구는 거절한다.
 #[test]
 fn agy_side_rule_allows_only_the_seven_reads_of_our_server() {
     let sent = vec![SERVER.to_string(), "fs_tools".to_string()];
     for t in crate::chat_token::READ_TOOLS {
-        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{t}"), Some(SERVER), &sent), Rule::Allow, "{t}");
-        assert_eq!(rule(PermKind::McpTool, &format!("mcp__fs_tools__{t}"), Some(SERVER), &sent), Rule::Card, "외부 서버의 같은 이름 {t}");
-        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{t}"), None, &sent[1..]), Rule::Deny, "싣지 않은 우리 이름 {t}");
-        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}x__{t}"), Some(SERVER), &sent), Rule::Deny, "비슷한 이름 {t}");
-        assert_eq!(rule(PermKind::McpTool, &format!("mcp__other__{t}"), Some(SERVER), &sent), Rule::Deny, "agy 자체 서버 {t}");
-        assert_eq!(rule(PermKind::Tool, t, Some(SERVER), &sent), Rule::Deny, "MCP 가 아닌 {t}");
+        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{t}"), false, Some(SERVER), &sent), Rule::Allow, "{t}");
+        assert_eq!(rule(PermKind::McpTool, &format!("mcp__fs_tools__{t}"), false, Some(SERVER), &sent), Rule::Card, "외부 서버의 같은 이름 {t}");
+        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{t}"), false, None, &sent[1..]), Rule::Deny, "싣지 않은 우리 이름 {t}");
+        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}x__{t}"), false, Some(SERVER), &sent), Rule::Deny, "비슷한 이름 {t}");
+        assert_eq!(rule(PermKind::McpTool, &format!("mcp__other__{t}"), false, Some(SERVER), &sent), Rule::Deny, "agy 자체 서버 {t}");
+        assert_eq!(rule(PermKind::Tool, t, false, Some(SERVER), &sent), Rule::Deny, "MCP 가 아닌 {t}");
     }
     for bad in ["db_query", "create_execution_plan", "request_execution", "list_sessions_x", ""] {
-        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{bad}"), Some(SERVER), &sent), Rule::Deny, "여덟째 {bad}");
+        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{bad}"), false, Some(SERVER), &sent), Rule::Deny, "여덟째 {bad}");
     }
-    assert_eq!(rule(PermKind::McpTool, "mcp__fs_tools__write_file", Some(SERVER), &sent), Rule::Card);
-    assert_eq!(rule(PermKind::McpTool, "list_sessions", Some(SERVER), &sent), Rule::Deny);
+    assert_eq!(rule(PermKind::McpTool, "mcp__fs_tools__write_file", false, Some(SERVER), &sent), Rule::Card);
+    assert_eq!(rule(PermKind::McpTool, "list_sessions", false, Some(SERVER), &sent), Rule::Deny);
     for k in [PermKind::Command, PermKind::FileChange] {
-        assert_eq!(rule(k, "run_command", Some(SERVER), &sent), Rule::Card);
-        assert_eq!(rule(k, &format!("mcp__{SERVER}__list_sessions"), Some(SERVER), &sent), Rule::Card, "셸 · 편집은 늘 카드");
+        assert_eq!(rule(k, "run_command", false, Some(SERVER), &sent), Rule::Card);
+        assert_eq!(rule(k, &format!("mcp__{SERVER}__list_sessions"), false, Some(SERVER), &sent), Rule::Card, "셸 · 편집은 늘 카드");
     }
-    assert_eq!(rule(PermKind::Tool, "browser_subagent", Some(SERVER), &sent), Rule::Deny);
+    assert_eq!(rule(PermKind::Tool, "read_file", true, Some(SERVER), &sent), Rule::Card);
+    assert_eq!(rule(PermKind::Tool, "grep_search", true, Some(SERVER), &sent), Rule::Card);
+    assert_eq!(rule(PermKind::Tool, "browser_subagent", false, Some(SERVER), &sent), Rule::Deny);
+    assert_eq!(rule(PermKind::McpTool, "mcp__other__read_file", true, Some(SERVER), &sent), Rule::Deny, "MCP 는 read_tool 이어도 서버 규칙을 따른다");
 }
 
 /// 실은 Aynx 서버의 읽기 — 카드 없이 허용 줄 하나와 `permissionAuto{fixed}` · 사람이 다시 답할 수 없다 · 토큰은 사건에 없다.
@@ -248,7 +252,7 @@ fn agy_side_fixed_deny_with_the_policy_notice() {
     assert_eq!(s.evs, vec![Ev::Notice { code: "denied-by-policy", detail: Some("mcpTool".into()) }]);
 }
 
-/// 카드 셋 — 셸 · 편집 · 사람이 고른 외부 서버의 도구. 카드에는 `input` · 늘 허용이 없고 사람의 결정이 답한다.
+/// 카드 넷 — 폴더 밖 읽기/검색 · 셸 · 편집 · 사람이 고른 외부 서버의 도구. 카드에는 `input` · 늘 허용이 없고 사람의 결정이 답한다.
 #[test]
 fn agy_side_cards_for_shell_edit_and_picked_servers() {
     let servers = ext();
@@ -256,19 +260,49 @@ fn agy_side_cards_for_shell_edit_and_picked_servers() {
     a.encode_user("go", &[], None).unwrap();
     let shell = lines(DENY).into_iter().find(|l| l.contains("session/request_permission")).unwrap();
     let edit = lines(EDIT_PERMISSION).into_iter().find(|l| l.contains("session/request_permission")).unwrap();
+    let read_req = json!({
+        "jsonrpc": "2.0",
+        "id": "jetski-acp-front:4",
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": SID,
+            "toolCall": {
+                "toolCallId": "c-read",
+                "name": "read_file",
+                "kind": "read",
+                "title": "File ../proj/package.json",
+                "locations": [{"path": "C:/proj/package.json"}],
+                "rawInput": {"Path": "C:/proj/package.json"}
+            },
+            "options": [
+                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"}
+            ]
+        }
+    })
+    .to_string();
+    let search_req = ask("grep_search", "search");
     for (line, kind, id) in [
+        (read_req, PermKind::Tool, "jetski-acp-front:4"),
+        (search_req, PermKind::Tool, "jetski-acp-front:3"),
         (shell.to_string(), PermKind::Command, "jetski-acp-front:2"),
         (edit.to_string(), PermKind::FileChange, "jetski-acp-front:2"),
         (ask("mcp_fs_tools_write_file", "other"), PermKind::McpTool, "jetski-acp-front:3"),
     ] {
         let s = a.on_line(&line);
         assert!(s.stdin.is_empty(), "카드는 사람 몫");
-        let [Ev::Permission { request_id, kind: k, input, session_allow, .. }] = &s.evs[..] else { panic!("{:?}", s.evs) };
+        let [Ev::Permission { request_id, kind: k, detail, input, session_allow, .. }] = &s.evs[..] else { panic!("{:?}", s.evs) };
         assert_eq!((request_id.as_str(), *k), (id, kind));
+        if id == "jetski-acp-front:4" {
+            assert_eq!(detail, "C:/proj/package.json");
+        }
         assert_eq!((input, session_allow), (&None, &None));
         let d = a.encode_decision(id, Decision::Deny, None).unwrap();
         assert_eq!(d.evs, vec![Ev::PermissionResolved { request_id: id.into(), decision: Some(Decision::Deny), by: ResolvedBy::Human }]);
     }
+    // 싣지 않은 MCP 서버는 kind 가 read 여도 고정 거절
+    let s = a.on_line(&ask("mcp_aynx-probe_read_file", "read"));
+    assert_eq!(s.evs, vec![Ev::Notice { code: "denied-by-policy", detail: Some("mcpTool".into()) }]);
 }
 
 /// 고정 규칙은 이 층에만 — 어댑터는 여전히 스스로 답하지 않고(`agy_never_answers_permission_by_itself`), 서버 표 · 프로듀서 가드 · 코어는 이 층을 모른다.

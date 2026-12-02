@@ -121,7 +121,7 @@ struct Epoch {
 pub struct LimitWindow {
     #[serde(default)]
     pub window_minutes: Option<u64>,
-    /// 출처의 이름(`five_hour` · `seven_day` · `primary` · `secondary`) — 라벨은 분으로 짓는다.
+    /// 출처의 이름(`five_hour` · `seven_day` · `primary` · `secondary` · agy 버킷 id) — 라벨은 분으로 짓는다.
     #[serde(default)]
     pub kind: Option<String>,
     /// 0~100.
@@ -129,6 +129,9 @@ pub struct LimitWindow {
     /// epoch 초
     #[serde(default)]
     pub resets_at: Option<i64>,
+    /// 모델 그룹 이름(예: Antigravity "Gemini Models" · "Claude and GPT models") — 없으면 생략.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -230,6 +233,8 @@ pub(crate) enum LimitSource {
     HelperFile,
     /// 최신 롤아웃 꼬리의 `token_count.rate_limits`.
     RolloutTail,
+    /// 공식 `agy -p "/usage" --output-format json` 결과를 캐시한 파일(`agy_usage.rs`).
+    AgyCli,
 }
 
 // ---- Claude Code ----
@@ -447,6 +452,7 @@ fn codex_windows(r: &XRate) -> Option<Vec<LimitWindow>> {
             kind: Some(kind.to_owned()),
             used_percent: w.used_percent?.clamp(0.0, 1000.0),
             resets_at: w.resets_at.map(|s| s as i64),
+            group: None,
         })
     };
     let out: Vec<LimitWindow> = [
@@ -570,6 +576,67 @@ pub(crate) const CODEX_USAGE: UsageSource = UsageSource {
     line: codex_line,
     companions: no_companions,
     conversation_id: codex_conversation_id,
+};
+
+// ---- Antigravity (`agy`) ----
+
+#[derive(Deserialize)]
+struct ALine {
+    #[serde(rename = "type", default)]
+    ty: Option<String>,
+    #[serde(default)]
+    step_index: Option<u64>,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    input_tokens: Option<u64>,
+    #[serde(default)]
+    cache_read_tokens: Option<u64>,
+    #[serde(default)]
+    output_tokens: Option<u64>,
+}
+
+/// `PLANNER_RESPONSE` 줄 — `step_index` 마다 칸마다 큰 값(같은 단계가 다시 적혀도 중복 합산하지 않는다).
+fn agy_line(u: &mut FileUsage, line: &[u8]) {
+    let Ok(v) = serde_json::from_slice::<ALine>(line) else {
+        return;
+    };
+    if v.ty.as_deref() != Some("PLANNER_RESPONSE") {
+        return;
+    }
+    let Some(step) = v.step_index else { return };
+    let Some(day) = day_of(v.created_at.as_deref()) else {
+        return;
+    };
+    let t = Tokens {
+        input: v.input_tokens.unwrap_or(0),
+        cache_read: v.cache_read_tokens.unwrap_or(0),
+        cache_write: 0,
+        output: v.output_tokens.unwrap_or(0),
+    };
+    if t.total() == 0 {
+        return;
+    }
+    let m = u.model_ix(v.model.as_deref().unwrap_or("").trim());
+    u.keyed
+        .entry(format!("s:{step}"))
+        .and_modify(|(_, _, old)| old.max_each(&t))
+        .or_insert((day, m, t));
+}
+
+/// `…/brain/<uuid>/.system_generated/logs/transcript_full.jsonl` → `<uuid>`.
+fn agy_conversation_id(path: &Path, _: &FileUsage) -> Option<String> {
+    let id = path.parent()?.parent()?.parent()?.file_name()?.to_str()?;
+    sessions::uuid_shape(id).then(|| id.to_owned())
+}
+
+pub(crate) const AGY_USAGE: UsageSource = UsageSource {
+    needles: &["PLANNER_RESPONSE"],
+    line: agy_line,
+    companions: no_companions,
+    conversation_id: agy_conversation_id,
 };
 
 // ---------------------------------------------------------------------------
@@ -742,7 +809,11 @@ fn refresh(
         };
         let SessionSource::JsonlFiles { layout, .. } = &t.source;
         for root in roots {
-            for f in sessions::candidates(layout, root) {
+            let files = match layout {
+                Layout::BrainDir => sessions::agy_candidates(root),
+                _ => sessions::candidates(layout, root),
+            };
+            for f in files {
                 let extra = (src.companions)(&f.path);
                 for p in &extra {
                     if let Some(s) = sessions::stamp(p.clone()) {
@@ -995,7 +1066,7 @@ pub(crate) fn summarize_files(
         }
     }
     // 표의 순서로 — 칩 순서가 흔들리지 않게
-    agents.sort_by_key(|a| TARGETS.iter().position(|t| t.id == *a));
+    agents.sort_by_key(|a| all_usage_targets().position(|t| t.id == *a));
 
     let first = all_days.keys().next().copied();
     let start = match period {
@@ -1085,8 +1156,12 @@ pub(crate) fn summarize_files(
     }
 }
 
+fn all_usage_targets() -> impl Iterator<Item = &'static SessionTarget> {
+    TARGETS.iter().chain(std::iter::once(&sessions::AGY))
+}
+
 fn all_sources() -> Vec<(&'static SessionTarget, Vec<PathBuf>)> {
-    TARGETS.iter().map(|t| (t, (t.roots)())).collect()
+    all_usage_targets().map(|t| (t, (t.roots)())).collect()
 }
 
 /// `days` = 기간의 날 수(없으면 기록 전체) · `agent` = 에이전트 거르개 · `local`(기본 참) = 이 PC 를 넣나 · `hosts` = 넣을 원격
@@ -1261,6 +1336,7 @@ fn limits_of(
     t: &'static SessionTarget,
     roots: &[PathBuf],
     claude_file: Option<&Path>,
+    agy_snap: Option<LimitSnap>,
 ) -> AgentLimits {
     let snap = match t.limits {
         LimitSource::HelperFile => claude_file
@@ -1273,6 +1349,7 @@ fn limits_of(
             let SessionSource::JsonlFiles { layout, .. } = &t.source;
             codex_rollout_limits(layout, roots)
         }
+        LimitSource::AgyCli => agy_snap,
     };
     let seen = roots.iter().any(|r| r.is_dir());
     match snap {
@@ -1291,14 +1368,28 @@ fn limits_of(
     }
 }
 
-/// 싸다(파일 한 개 + 꼬리 몇 개) — 대시보드 에이전트 칸이 보이는 동안 1분마다 부른다.
+/// 싸다(파일 몇 개 + 꼬리 몇 개) — 대시보드 에이전트 칸이 보이는 동안 1분마다 부른다.
+/// `force = true`(수동 새로고침)일 때만 `agy -p "/usage"` 완료를 기다리고, 일반 조회는 캐시를 즉시 돌려주며 필요 시 백그라운드 갱신만 건다.
 #[tauri::command]
-pub async fn agent_usage_limits() -> Result<Vec<AgentLimits>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn agent_usage_limits(
+    app: tauri::AppHandle,
+    force: Option<bool>,
+) -> Result<Vec<AgentLimits>, String> {
+    let force = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
         let file = crate::claude_usage::limits_path();
-        TARGETS
-            .iter()
-            .map(|t| limits_of(t, &(t.roots)(), file.as_deref()))
+        let agy_file = if force {
+            crate::agy_usage::refresh_now()
+        } else {
+            crate::agy_usage::maybe_refresh_async(Some(app));
+            crate::agy_usage::read_cached()
+        };
+        let agy_snap = agy_file.map(|f| LimitSnap {
+            at_ms: f.measured_at,
+            windows: f.windows,
+        });
+        all_usage_targets()
+            .map(|t| limits_of(t, &(t.roots)(), file.as_deref(), if t.id == "agy" { agy_snap.clone() } else { None }))
             .collect()
     })
     .await

@@ -614,7 +614,7 @@ async function openInChat(
     if (k) showNotice(t(k));
     return false;
   }
-  const cli = s.agent === "codex" ? "codex" : "claude";
+  const cli = s.agent === "codex" ? "codex" : s.agent === "agy" ? "agy" : "claude";
   const chat = newChatTileId();
   let snap;
   try {

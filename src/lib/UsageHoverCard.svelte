@@ -32,7 +32,10 @@
     <p class="u-none">{t("app.statusbar.usage.card.none")}</p>
   {:else}
     <div class="u-rows">
-      {#each ring.card.rows as r (r.key)}
+      {#each ring.card.rows as r, i (r.key)}
+        {#if r.group && r.group !== ring.card.rows[i - 1]?.group}
+          <div class="u-group" class:first={i === 0}>{r.group}</div>
+        {/if}
         <div class="u-row" class:dim={r.dim} data-level={r.level}>
           <span class="u-label">{r.label}</span>
           <span class="u-bar">
@@ -94,6 +97,15 @@
   }
   .u-row {
     display: contents;
+  }
+  .u-group {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+    font-weight: var(--fw-medium);
+    color: var(--fg-3);
+  }
+  .u-group.first {
+    margin-top: 0;
   }
   .u-row.dim > * {
     opacity: 0.5;

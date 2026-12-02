@@ -83,6 +83,10 @@
   --agent-codex-2: #c3c2bf;
   --agent-codex-3: #9a9996;
   --agent-codex-4: #767573;
+  --agent-agy-1: #74acf0;
+  --agent-agy-2: #a3cbf7;
+  --agent-agy-3: #4d88d4;
+  --agent-agy-4: #376cb0;
   /* 검정 단색 로고의 칠 — 생성기(`mono-logo.js`)가 로고의 검정을 `--logo-mono` 로 바꿔 둔다. `-inverse` 는 흰 자리 */
   --logo-mono-chrome: #f2f2f2;
   --logo-mono-chrome-inverse: #161618;
@@ -230,6 +234,10 @@
   --agent-codex-2: #5f5e5b;
   --agent-codex-3: #454442;
   --agent-codex-4: #2b2a29;
+  --agent-agy-1: #427cd0;
+  --agent-agy-2: #2b61b0;
+  --agent-agy-3: #1e498a;
+  --agent-agy-4: #133261;
   --logo-mono-chrome: #111111;
   --logo-mono-chrome-inverse: #ffffff;
   --logo-mono: var(--logo-mono-chrome);

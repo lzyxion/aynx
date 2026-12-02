@@ -74,6 +74,7 @@
   const EMPTY_KEY: Record<string, Key> = {
     claude: "board.usage.empty.claude",
     codex: "board.usage.empty.codex",
+    agy: "board.usage.empty.agy",
   };
 </script>
 
@@ -122,7 +123,10 @@
           {#if c.empty}
             <p class="hint" data-usage-empty>{t(EMPTY_KEY[c.agent] ?? "board.usage.empty.claude")}</p>
           {:else}
-            {#each c.rows as r (r.key)}
+            {#each c.rows as r, i (r.key)}
+              {#if r.group && r.group !== c.rows[i - 1]?.group}
+                <div class="group-head" class:first={i === 0} data-usage-group={r.group}>{r.group}</div>
+              {/if}
               <div class="row" class:dim={r.dim} data-usage-row={r.label} data-level={r.level}>
                 <span class="w-label">{r.label}</span>
                 <span
@@ -258,6 +262,17 @@
     font-size: var(--t-xs);
     line-height: 1.5;
     color: var(--fg-3);
+  }
+
+  .group-head {
+    margin-top: var(--space-1);
+    font-size: var(--t-xs);
+    font-weight: var(--fw-medium);
+    color: var(--fg-3);
+  }
+
+  .group-head.first {
+    margin-top: 0;
   }
 
   .row {

@@ -1597,7 +1597,7 @@
       keyBlocked={cardKeyBlocked}
       ondecide={(d, message) => void decide(e.requestId, d, { message })}
     />
-  {:else if e && e.kind === "permission" && (e.toolName === "AskUserQuestion" || e.toolName === "request_user_input")}
+  {:else if e && e.kind === "permission" && (e.toolName === "AskUserQuestion" || e.toolName === "request_user_input" || e.toolName === "ask_question")}
     <ChatTileQuestionCard
       perm={e}
       input={live?.permInputs[e.requestId]}
@@ -1743,7 +1743,7 @@
       open={ctxOpen}
       touch={phone}
       ontoggle={toggleCtx}
-      oncompact={target.cli === "agy" ? undefined : () => startCompact(null)}
+      oncompact={() => startCompact(null)}
     />
   {/if}
   {#if bgView}

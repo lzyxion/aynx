@@ -1,4 +1,5 @@
 import { agentUsageLimits, agentUsageScan, agentUsageSummary } from "$lib/context";
+import { listen } from "$lib/ipc";
 import { usageMap, type AgentLimits, type ConversationUsage } from "$lib/agent-usage";
 import { DEFAULT_PERIOD, parseUsageFilter, type UsageFilter, type UsageSummary } from "$lib/usage-board";
 import { withoutDisabled } from "$lib/agent-enabled";
@@ -18,6 +19,7 @@ let limitsTimer: ReturnType<typeof setTimeout> | null = null;
 /** 상태바 경고가 초기화 시각을 지나면 값을 다시 읽지 않아도 걷히게 */
 let clock = $state(Date.now());
 let clockStarted = false;
+let agyListenerStarted = false;
 
 const LIMITS_DEBOUNCE_MS = 3000;
 
@@ -60,14 +62,20 @@ export async function loadUsage(): Promise<void> {
   }
 }
 
-export async function loadLimits(): Promise<void> {
+export async function loadLimits(force = false): Promise<void> {
   const mine = ++limitsSeq;
   if (!clockStarted) {
     clockStarted = true;
     setInterval(() => (clock = Date.now()), 60_000);
   }
+  if (!agyListenerStarted && typeof window !== "undefined") {
+    agyListenerStarted = true;
+    void listen("agy-usage-updated", () => void loadLimits()).catch(() => {
+      // 비-Tauri · 테스트 환경에서는 이벤트가 없다
+    });
+  }
   try {
-    const r = await agentUsageLimits();
+    const r = await agentUsageLimits(force);
     if (mine === limitsSeq) {
       limits = r;
       limitsLoaded = true;

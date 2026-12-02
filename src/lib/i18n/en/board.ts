@@ -219,6 +219,7 @@ export const board: Record<keyof typeof koBoard, string> = {
   "usage.bar.aria": "{label} {pct} used",
   "usage.empty.claude": "Shows up once you use Claude Code in an Aynx tile (Pro and Max)",
   "usage.empty.codex": "Shows up once you use Codex",
+  "usage.empty.agy": "Shows up once you sign in to Antigravity (agy)",
   "usage.tokens": "{n} tokens",
   "usage.remote.pending": "{host}: {n} large conversations ({size}) are not counted yet",
   "usage.remote.pendingClaude": "{host}: Claude tokens are added after [Read full usage] ({n} large conversations · {size})",

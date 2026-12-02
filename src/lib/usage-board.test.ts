@@ -193,6 +193,12 @@ describe("빛깔 — 한 매핑", () => {
       "var(--agent-claude-3)",
       "var(--agent-claude-4)",
     ]);
+    expect([0, 1, 2, 3].map((r) => modelColor("agy", r))).toEqual([
+      "var(--agent-agy-1)",
+      "var(--agent-agy-2)",
+      "var(--agent-agy-3)",
+      "var(--agent-agy-4)",
+    ]);
     expect(modelColor("claude", 4)).toBe("var(--fg-3)");
     expect(modelColor("gemini", 0)).toBe("var(--fg-3)");
     expect(modelColor(null, 0)).toBe("var(--fg-3)");

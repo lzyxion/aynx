@@ -5,7 +5,7 @@
 //! 고정 답(모르는 요청 거절 · 대화형 도구 거절) · 채팅 타일의 목록 읽기(Codex `skills/list` — 악수 끝 한 번) · 사람이 연 MCP 상태 읽기의 다음 쪽
 //! (Codex `mcpServerStatus/list`) · agy 의 악수 · 세션 열기/잇기(서버가 준 Aynx 세션 서버 · 외부 서버 · 사이드 채팅 지침을 싣는다) · 띄울 때의 모델 · 강도 · 모드 지정(사람이 고른 · 물려받은 값 ·
 //! 사이드 채팅은 늘 `default`) · 모르는 요청 거절 · 끊기 때 대기 카드의 `cancelled` 답 · agy 사이드 채팅의 고정 규칙 둘([`agy_side`] — Aynx 읽기 일곱 허용 ·
-//! 싣지 않은 서버 · 그 밖 도구 거절)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일 · 사이드 채팅은 더해
+//! 싣지 않은 서버 · 파일 읽기/검색 밖 비-MCP 도구 거절)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일 · 사이드 채팅은 더해
 //! 사람이 부른 압축 [`Adapter::encode_compact`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`] · 모델 메뉴의 설정 읽기 [`Adapter::encode_cli_settings`] ·
 //! 속도 등급 [`Adapter::encode_set_tier`](stdin 없음), 채팅 타일은 또 사람의 칩
 //! [`Adapter::encode_set_perm_mode`] · [`Adapter::encode_set_collab_mode`] · 늘 허용 · 질문 답 [`Adapter::encode_tile_answer`] · 되감기 [`Adapter::encode_rewind`] ·

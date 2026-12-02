@@ -37,6 +37,8 @@ export interface LimitWindow {
   usedPercent: number;
   /** epoch 초 */
   resetsAt: number | null;
+  /** 모델 그룹 이름(예: Antigravity "Gemini Models") — 없으면 생략 */
+  group?: string | null;
 }
 
 /** Rust `AgentLimits` */
@@ -162,6 +164,8 @@ export function resetText(w: LimitWindow, now: number, tr: Tr, locale: string): 
 export interface LimitRow {
   key: string;
   label: string;
+  /** 모델 그룹 소제목(예: Antigravity) — 없으면 `null` */
+  group: string | null;
   pct: number;
   pctText: string;
   level: LimitLevel;
@@ -184,15 +188,27 @@ export function limitCard(l: AgentLimits, now: number, tr: Tr, locale: string): 
   if (l.windows.length === 0 || l.measuredAt === null) {
     return { agent: l.agent, empty: true, measured: "", stale: false, rows: [] };
   }
-  const windows = [...l.windows].sort((a, b) => (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity));
+  // 그룹 순서는 CLI 가 알린 순서를 지키고, 같은 그룹 안에서만 짧은 창 먼저 정렬한다
+  const groupOrder = new Map<string, number>();
+  for (const w of l.windows) {
+    const g = w.group ?? "";
+    if (!groupOrder.has(g)) groupOrder.set(g, groupOrder.size);
+  }
+  const windows = [...l.windows].sort((a, b) => {
+    const ga = groupOrder.get(a.group ?? "") ?? 0;
+    const gb = groupOrder.get(b.group ?? "") ?? 0;
+    if (ga !== gb) return ga - gb;
+    return (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity);
+  });
   return {
     agent: l.agent,
     empty: false,
     measured: measuredText(l.measuredAt, now, tr),
     stale,
     rows: windows.map((w, i) => ({
-      key: `${w.kind ?? ""}:${w.windowMinutes ?? i}`,
+      key: `${w.group ?? ""}:${w.kind ?? ""}:${w.windowMinutes ?? i}`,
       label: windowLabel(w.windowMinutes, tr),
+      group: w.group ?? null,
       pct: w.usedPercent,
       pctText: `${Math.round(w.usedPercent)}%`,
       level: limitLevel(w.usedPercent),
@@ -234,7 +250,11 @@ export function usageRings(
     }
     const shown = ringWindow(l.windows);
     const parts = card.rows.map((r) =>
-      tr("app.statusbar.usage.window", { label: r.label, pct: r.pctText, reset: r.reset === "" ? "—" : r.reset }),
+      tr("app.statusbar.usage.window", {
+        label: r.group ? `${r.group} ${r.label}` : r.label,
+        pct: r.pctText,
+        reset: r.reset === "" ? "—" : r.reset,
+      }),
     );
     out.push({
       agent: l.agent,
@@ -249,9 +269,14 @@ export function usageRings(
   return out;
 }
 
-/** 가장 긴 창 하나로 고정한다 — 가장 찬 창을 고르면 고리가 소리 없이 다른 창으로 바뀌어 숫자가 헷갈린다 */
+/** 가장 긴 창 하나로 고정한다 — 같은 길이의 그룹 창이 여럿이면(Antigravity) 사용률이 높은 쪽을 보인다 */
 export function ringWindow(windows: readonly LimitWindow[]): LimitWindow {
-  return windows.reduce((a, b) => ((b.windowMinutes ?? -1) > (a.windowMinutes ?? -1) ? b : a));
+  return windows.reduce((a, b) => {
+    const am = a.windowMinutes ?? -1;
+    const bm = b.windowMinutes ?? -1;
+    if (bm !== am) return bm > am ? b : a;
+    return b.usedPercent > a.usedPercent ? b : a;
+  });
 }
 
 export interface UsagePaletteEntry {
@@ -270,11 +295,25 @@ export function usagePaletteEntries(
   const out: UsagePaletteEntry[] = [];
   for (const l of limits) {
     if (l.measuredAt === null) continue;
+    const groupOrder = new Map<string, number>();
+    for (const w of l.windows) {
+      const g = w.group ?? "";
+      if (!groupOrder.has(g)) groupOrder.set(g, groupOrder.size);
+    }
     const live = [...l.windows]
       .filter((w) => !resetPassed(w, now))
-      .sort((a, b) => (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity));
+      .sort((a, b) => {
+        const ga = groupOrder.get(a.group ?? "") ?? 0;
+        const gb = groupOrder.get(b.group ?? "") ?? 0;
+        if (ga !== gb) return ga - gb;
+        return (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity);
+      });
     if (live.length === 0) continue;
-    const parts = live.map((w) => `${windowLabel(w.windowMinutes, tr)} ${Math.round(w.usedPercent)}%`);
+    const parts = live.map((w) => {
+      const wl = windowLabel(w.windowMinutes, tr);
+      const label = w.group ? `${w.group} ${wl}` : wl;
+      return `${label} ${Math.round(w.usedPercent)}%`;
+    });
     const ago = measuredText(l.measuredAt, now, tr);
     const top = Math.max(...live.map((w) => w.usedPercent));
     out.push({

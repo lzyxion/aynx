@@ -19,7 +19,7 @@
   import { isRemoteConversation } from "$lib/remote-conversations";
   import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
   import { openRemoteConversation, remoteConversations } from "$lib/app/remote-conversations.svelte.js";
-  import { chatOpenBlockKey, flatConversations, shortenHome, type AgentConversation } from "$lib/agent-sessions";
+  import { chatOpenBlockKey, conversationCanFork, flatConversations, shortenHome, type AgentConversation } from "$lib/agent-sessions";
   import {
     conversationChatState,
     conversationHome,
@@ -161,7 +161,7 @@
   function fork(): void {
     const s = conv;
     const v = view;
-    if (!s || !v || !s.cwdExists) return;
+    if (!s || !v || !s.cwdExists || !conversationCanFork(s.agent)) return;
     confirming = false;
     closeConversationView(false);
     if (v.open) v.open(s, "fork");
@@ -297,14 +297,16 @@
               onclick={gotoTile}
             />
           {:else}
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              data-act="fork"
-              title={t("board.convo.fork.title")}
-              disabled={!conv.cwdExists}
-              onclick={fork}>{t("board.convo.fork")}</button
-            >
+            {#if conversationCanFork(conv.agent)}
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                data-act="fork"
+                title={t("board.convo.fork.title")}
+                disabled={!conv.cwdExists}
+                onclick={fork}>{t("board.convo.fork")}</button
+              >
+            {/if}
             {#if chatState !== "hidden"}
               <!-- 지난 대화 줄(`ConvoRowActions`)과 같은 단추 — 이 시트에는 Enter 가 없어 이름에 키를 붙이지 않는다 -->
               <ConvoOpenButton

@@ -167,7 +167,10 @@ describe("agy 카드의 몸 — 서버의 제목 · 설명 글만으로", () => 
     expect(v.patch?.rows.filter((r) => r.op === "+").map((r) => r.text)).toEqual(["x", "y"]);
   });
 
-  it("diff 가 없는 모양은 설명 글 그대로 · 외부 MCP 도구는 공통 길", () => {
+  it("폴더 밖 읽기: 한 줄 경로는 read 대상, JSON 은 설명 글 그대로 · diff 없는 편집 · 외부 MCP 도구는 공통 길", () => {
+    const r = sidePermView(perm("tool", "read_file", "File ../proj/package.json", "C:/proj/package.json"), "agy");
+    expect([r.kind, r.target, r.text]).toEqual(["read", "C:/proj/package.json", null]);
+    expect(sidePermView(perm("tool", "grep_search", "Search", '{\n  "q": "x"\n}'), "agy").text).toBe('{\n  "q": "x"\n}');
     expect(sidePermView(perm("fileChange", "edit", "Edit", '{\n  "path": "a"\n}'), "agy").text).toBe('{\n  "path": "a"\n}');
     const m = sidePermView(perm("mcpTool", "mcp__tavily__search", "search", '{"q":"x"}'), "agy");
     expect(m.kind).toBe("mcp");

@@ -74,7 +74,7 @@
   import { sideChatConvBadge } from "$lib/side-chat";
   import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
   import { formatTokens, usageKey } from "$lib/agent-usage";
-  import { chatOpenBlockKey, pathKey, resumeAutorunFor, shortenHome, type AgentConversation, type ChatOpenState } from "$lib/agent-sessions";
+  import { chatOpenBlockKey, conversationCanFork, conversationCanRename, pathKey, resumeAutorunFor, shortenHome, type AgentConversation, type ChatOpenState } from "$lib/agent-sessions";
   import { isRemote, paneForWorktree, projectTail, type Project } from "$lib/projects";
   import {
     effectiveDefaultShellId,
@@ -558,7 +558,7 @@
 
   const forkHereSel = $derived.by(() => {
     const s = selIndex >= 0 ? visible[selIndex] : null;
-    return remoteAlias === null && s !== null && !isRemoteConversation(s) && canForkHere(s, start.folder);
+    return remoteAlias === null && s !== null && !isRemoteConversation(s) && conversationCanFork(s.agent) && canForkHere(s, start.folder);
   });
 
   function resume(s: AgentConversation): void {
@@ -626,7 +626,7 @@
   }
 
   function fork(s: AgentConversation): void {
-    if (!s.cwdExists) return;
+    if (!s.cwdExists || !conversationCanFork(s.agent)) return;
     confirmKey = null;
     const tab = tabOfPane(paneId);
     if (isRemoteConversation(s)) void openRemoteConversation(s, "fork", tab ? { tabId: tab.id, paneId } : undefined, "replace");
@@ -635,7 +635,7 @@
 
   /** 다른 워크트리의 대화를 이 폴더에서 새 대화로 — 로컬만 · 원래 폴더가 지워졌어도 된다 */
   function forkHere(s: AgentConversation): void {
-    if (remoteAlias !== null || isRemoteConversation(s) || !canForkHere(s, start.folder)) return;
+    if (remoteAlias !== null || isRemoteConversation(s) || !conversationCanFork(s.agent) || !canForkHere(s, start.folder)) return;
     confirmKey = null;
     const tab = tabOfPane(paneId);
     void openConversation(s, "fork", tab ? { tabId: tab.id, paneId } : undefined, "replace", start.folder);
@@ -1031,11 +1031,11 @@
                       cwdExists={s.cwdExists}
                       viewKey="V"
                       onview={() => view(s)}
-                      onfork={() => fork(s)}
-                      onhere={remoteAlias === null && !isRemoteConversation(s) && canForkHere(s, start.folder)
+                      onfork={conversationCanFork(s.agent) ? () => fork(s) : undefined}
+                      onhere={remoteAlias === null && !isRemoteConversation(s) && conversationCanFork(s.agent) && canForkHere(s, start.folder)
                         ? () => forkHere(s)
                         : undefined}
-                      onrename={remoteAlias === null && !isRemoteConversation(s) ? () => (renaming = key) : undefined}
+                      onrename={remoteAlias === null && !isRemoteConversation(s) && conversationCanRename(s.agent) ? () => (renaming = key) : undefined}
                       renameBlocked={renameBlockedOf(s, at, key)}
                       ondelete={remoteAlias === null && !isRemoteConversation(s) ? () => void deleteConversation(s) : undefined}
                       deleteBlocked={deleteBlockedReason(s, { open: at, elsewhere: elsewhere.has(key) })}

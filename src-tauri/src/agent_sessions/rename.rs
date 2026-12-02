@@ -128,7 +128,7 @@ pub(crate) fn codex_rename(at: &RenameAt<'_>) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn agent_session_rename(agent: String, id: String, name: String) -> Result<(), String> {
-    let t = listed_target(&agent)?;
+    let t = target(&agent)?;
     let links = crate::server::proxy::conversation_links_now().await;
     tauri::async_runtime::spawn_blocking(move || rename_in(t, &(t.roots)(), &id, &name, now_ms(), &links))
         .await

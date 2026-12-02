@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * 질문 카드(Claude `AskUserQuestion` · Codex `request_user_input`) — 답은 사람이 고른 선택지 이름 · 친 글뿐이다(`cardAnswers`).
+   * 질문 카드(Claude `AskUserQuestion` · Codex `request_user_input` · agy `ask_question`) — 답은 사람이 고른 선택지 이름 · 친 글뿐이다(`cardAnswers`).
    * 고른 것은 이 컴포넌트 안에만 있다가 [답하기]에서 한 번 보낸다(열쇠 = 질문 글 — 서버가 CLI 꼴로 바꾼다). 자동으로 채우지 않는다.
    * Codex 는 하나 고르기만 · 직접 쓰기는 `isOther` 일 때만(선택지가 없으면 늘) — 비밀 질문은 서버가 카드로 내지 않는다.
    * 키를 받는 카드(`keys`)면 `Ctrl+1…9` = 보이는 질문의 그 선택지(클릭과 같은 `togglePick`) · `Ctrl+Enter` = [다음] · [답하기](`chat-tile-card-keys`).

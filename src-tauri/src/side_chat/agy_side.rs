@@ -2,9 +2,10 @@
 //!
 //! agy 에는 CLI 쪽 도구 제한 · 샌드박스가 없어 권한 요청으로만 막는다. 이 층이 카드 없이 답하는 것은 **고정 규칙 둘**뿐이고 모드 · 허용 목록과 무관하다:
 //! - 고정 허용 — 이번 세션 열기 줄에 **실제로 실은** Aynx 세션 서버의 읽기 일곱([`crate::chat_token::READ_TOOLS`]) → `PermissionAuto{by: fixed}`.
-//! - 고정 거절 — 싣지 않은 MCP 서버의 도구 · 실은 Aynx 서버의 일곱 밖 도구 · MCP 가 아닌 그 밖의 도구 → 알림 `denied-by-policy`(Auto 여도 거절).
+//! - 고정 거절 — 싣지 않은 MCP 서버의 도구 · 실은 Aynx 서버의 일곱 밖 도구 · 파일 읽기/검색(`read` · `search`) 밖의 비-MCP 도구 → 알림 `denied-by-policy`(Auto 여도 거절).
 //!
-//! 셸(`execute`) · 파일 편집(`edit`) · 사람이 고른 외부 서버의 도구는 카드로 넘긴다 — 그 뒤는 Claude · Codex 와 같은 사이드 채팅의 모드 · 허용 목록(`server::side_chat`)이 정한다.
+//! 채팅 폴더 밖 읽기/검색(`read` · `search`) · 셸(`execute`) · 파일 편집(`edit`) · 사람이 고른 외부 서버의 도구는 카드로 넘긴다 —
+//! 그 뒤는 Claude · Codex 와 같은 사이드 채팅의 모드 · 허용 목록(`server::side_chat`)이 정한다.
 //! 답은 어댑터의 결정 몸([`Adapter::encode_decision`])으로 짓고, 그 몸이 내는 `PermissionResolved{human}` 은 버린다 — 화면에 카드가 선 적이 없다.
 
 use super::agy::Agy;
@@ -18,10 +19,12 @@ pub(crate) enum Rule {
     Card,
 }
 
-/// `aynx` · `sent` = 세션 열기 줄에 실제로 든 서버([`Agy::sent_servers`]). MCP 도구는 그 이름 중 가장 긴 머리로 가른다.
-pub(crate) fn rule(kind: PermKind, tool_name: &str, aynx: Option<&str>, sent: &[String]) -> Rule {
+/// `aynx` · `sent` = 세션 열기 줄에 실제로 든 서버([`Agy::sent_servers`]). `read_tool` = MCP 밖 `read` · `search` 도구.
+/// MCP 도구는 실린 서버 이름 중 가장 긴 머리로 가른다.
+pub(crate) fn rule(kind: PermKind, tool_name: &str, read_tool: bool, aynx: Option<&str>, sent: &[String]) -> Rule {
     match kind {
         PermKind::Command | PermKind::FileChange => Rule::Card,
+        PermKind::Tool if read_tool => Rule::Card,
         PermKind::Tool => Rule::Deny,
         PermKind::McpTool => {
             let Some(rest) = tool_name.strip_prefix("mcp__") else { return Rule::Deny };
@@ -68,7 +71,8 @@ impl AgySide {
                 continue;
             };
             let (aynx, sent) = self.inner.sent_servers();
-            let decision = match rule(*kind, tool_name, aynx, sent) {
+            let read_tool = self.inner.is_read_perm(request_id);
+            let decision = match rule(*kind, tool_name, read_tool, aynx, sent) {
                 Rule::Card => {
                     out.evs.push(ev);
                     continue;

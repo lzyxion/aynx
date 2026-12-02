@@ -672,3 +672,53 @@ fn summaries_add_files_from_several_sources_and_codex_limits_come_from_bytes() {
     assert_eq!((l.agent, l.seen, l.windows.len()), ("codex", true, 1));
     assert!(remote_codex_limits(None).windows.is_empty());
 }
+
+#[test]
+fn agy_reads_planner_response_tokens_and_dedupes_by_step_index() {
+    let d = temp_dir("agy");
+    let f = d
+        .join("brain")
+        .join(U1)
+        .join(".system_generated")
+        .join("logs")
+        .join("transcript_full.jsonl");
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    let fixture = include_str!("../side_chat/fixtures/agy-1.5.21-transcript.jsonl");
+    std::fs::write(&f, fixture).unwrap();
+
+    let u = one(&f, &AGY_USAGE);
+    let t = sum(&u);
+    assert_eq!(
+        t,
+        Tokens {
+            input: 9894 + 2194 + 2328 + 2299 + 2219 + 2237 + 10872,
+            cache_read: 7837 + 7982 + 8261 + 8511 + 8681,
+            cache_write: 0,
+            output: 44 + 90 + 167 + 59 + 96 + 34 + 135,
+        }
+    );
+    assert_eq!(agy_conversation_id(&f, &u).as_deref(), Some(U1));
+
+    // 같은 step_index 가 더 큰 값으로 다시 적혀도 중복 합산하지 않는다
+    append(
+        &f,
+        &format!(
+            "{}\n",
+            json!({"step_index": 17, "type": "PLANNER_RESPONSE", "created_at": "2026-12-01T11:12:05Z", "model": "gemini-4-neon-high", "input_tokens": 10872, "cache_read_tokens": 0, "output_tokens": 200})
+        ),
+    );
+    let t2 = sum(&one(&f, &AGY_USAGE));
+    assert_eq!(t2.input, t.input);
+    assert_eq!(t2.output, t.output + 65);
+
+    // summarize 경로가 Layout::BrainDir 의 agy 파일을 읽는다
+    let s = summarize(&[(&sessions::AGY, vec![d.clone()])], None, None, day_of(Some("2026-12-01T12:00:00Z")).unwrap());
+    assert_eq!(s.agents, vec!["agy"]);
+    assert_eq!(s.models.len(), 1);
+    assert_eq!(s.models[0].agent, "agy");
+    assert_eq!(s.models[0].model, "gemini-4-neon-high");
+    assert_eq!(s.models[0].conversations, 1);
+    assert_eq!(s.models[0].total, t2.total());
+
+    let _ = std::fs::remove_dir_all(&d);
+}

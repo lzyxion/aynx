@@ -253,7 +253,7 @@ export function dayDetail(s: UsageSummary, date: string): DayDetail {
 // ── 빛깔 ── 에이전트마다 한 빛깔, 모델은 그 밝기로
 
 /** theme.css 의 `--agent-<id>-1..4` 와 짝이다 */
-const AGENT_FAMILY: Record<string, string> = { claude: "--agent-claude", codex: "--agent-codex" };
+const AGENT_FAMILY: Record<string, string> = { claude: "--agent-claude", codex: "--agent-codex", agy: "--agent-agy" };
 export const COLOR_STEPS = 4;
 
 export function modelColor(agent: string | null, rank: number): string {

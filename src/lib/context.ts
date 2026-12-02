@@ -569,8 +569,8 @@ export async function agentUsageRemoteLimits(host: string): Promise<AgentLimits[
   return await invoke<AgentLimits[]>("agent_usage_remote_limits", { host });
 }
 
-export async function agentUsageLimits(): Promise<AgentLimits[]> {
-  return await invoke<AgentLimits[]>("agent_usage_limits");
+export async function agentUsageLimits(force = false): Promise<AgentLimits[]> {
+  return force ? await invoke<AgentLimits[]>("agent_usage_limits", { force: true }) : await invoke<AgentLimits[]>("agent_usage_limits");
 }
 
 /** Rust `agent_args::ArgsTargetInfo` */

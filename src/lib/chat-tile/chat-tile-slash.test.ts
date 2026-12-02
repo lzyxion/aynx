@@ -120,23 +120,60 @@ describe("slashEntries — Codex", () => {
 });
 
 describe("slashEntries · slashIntent — Antigravity", () => {
-  it("앱이 하는 줄(모델 · 강도 · 새 대화)만 · CLI 목록이 없어도 그대로 · 고정 (a) · 터미널 줄 없음", () => {
-    const es = slashEntries("agy", null);
-    expect(es.map((e) => [e.name, e.cls, e.action])).toEqual([
-      ["model", "aynx", "model"],
-      ["effort", "aynx", "model"],
-      ["new", "aynx", "newChat"],
+  const AGY: ChatTileCommands = {
+    commands: [
+      cmd("compact", { description: "Compact the conversation now" }),
+      cmd("goal", { description: "Run until the specified goal is completely finished." }),
+      cmd("plan", { description: "Plan carefully before executing a task." }),
+      cmd("swarm", { description: "Run a swarm" }),
+    ],
+    terminal: [],
+  };
+
+  it("목록이 없으면 aynx 줄 + 고정 터미널 줄(typed) · 목록이 오면 CLI 명령 합치기(compact 중복 제거)", () => {
+    const empty = slashEntries("agy", null);
+    expect(empty.filter((e) => e.cls === "aynx").map((e) => [e.name, e.action])).toEqual([
+      ["model", "model"],
+      ["effort", "model"],
+      ["permissions", "mode"],
+      ["new", "newChat"],
+      ["resume", "conversations"],
+      ["usage", "usage"],
+      ["context", "context"],
+      ["compact", "compact"],
+      ["copy", "copyHint"],
+      ["diff", "diffHint"],
     ]);
-    expect(AGY_SLASH.terminal).toEqual([]);
+    expect(empty.filter((e) => e.cls === "terminal").map((e) => [e.name, e.typed])).toEqual(AGY_SLASH.terminal.map((r) => [r.name, true]));
+    const full = slashEntries("agy", AGY);
+    expect(full.filter((e) => e.name === "compact")).toHaveLength(1);
+    expect(by(full, "compact")).toMatchObject({ cls: "aynx", action: "compact" });
+    expect(by(full, "goal")).toMatchObject({ cls: "pass", group: "builtin", insert: "/goal " });
+    expect(by(full, "plan")).toMatchObject({ cls: "pass", group: "builtin", insert: "/plan " });
+    expect(by(full, "swarm")).toMatchObject({ cls: "pass", group: "builtin", insert: "/swarm " });
   });
 
-  it("그 밖의 `/글` 은 그대로 보낸다 — 되감기 · 압축 · 검토 · 목표 · MCP 도 앱이 받지 않는다", () => {
-    const es = slashEntries("agy", null);
-    for (const text of ["/compact", "/rewind", "/review", "/goal 끝내기", "/mcp", "/resume", "/usage", "/plan 짜 줘", "/fast"]) {
+  it("Aynx 동작 · 인자 없는 `/compact` · TUI 전용 막기 · 나머지 `/글` 은 그대로 보낸다", () => {
+    const es = slashEntries("agy", AGY);
+    expect(slashIntent("agy", "/compact", es)).toEqual({ kind: "compact" });
+    expect(slashIntent("agy", "/COMPACT", es)).toEqual({ kind: "compact" });
+    expect(slashIntent("agy", "/compact 이어서 계속해", es)).toEqual({ kind: "send" });
+    expect(slashIntent("agy", "/model", es)).toMatchObject({ kind: "aynx", action: "model" });
+    expect(slashIntent("agy", "/effort", es)).toMatchObject({ kind: "aynx", action: "model" });
+    expect(slashIntent("agy", "/permissions", es)).toMatchObject({ kind: "aynx", action: "mode" });
+    expect(slashIntent("agy", "/clear", es)).toMatchObject({ kind: "aynx", action: "newChat" });
+    expect(slashIntent("agy", "/resume", es)).toMatchObject({ kind: "aynx", action: "conversations" });
+    expect(slashIntent("agy", "/usage", es)).toMatchObject({ kind: "aynx", action: "usage" });
+    expect(slashIntent("agy", "/quota", es)).toMatchObject({ kind: "aynx", action: "usage" });
+    expect(slashIntent("agy", "/context", es)).toMatchObject({ kind: "aynx", action: "context" });
+    expect(slashIntent("agy", "/copy", es)).toMatchObject({ kind: "aynx", action: "copyHint" });
+    expect(slashIntent("agy", "/diff", es)).toMatchObject({ kind: "aynx", action: "diffHint" });
+    for (const name of ["config", "settings", "agents", "hooks", "plugin", "skills", "changelog", "credits", "help", "mcp", "rewind", "undo", "fork", "login", "logout", "exit", "quit"]) {
+      expect(slashIntent("agy", `/${name}`, es)).toEqual({ kind: "terminal", name });
+    }
+    for (const text of ["/goal 끝내기", "/plan 짜 줘", "/swarm 작업", "/schedule 매일", "/review", "/fast"]) {
       expect(slashIntent("agy", text, es)).toEqual({ kind: "send" });
     }
-    expect(slashIntent("agy", "/model", es)).toMatchObject({ kind: "aynx", action: "model" });
-    expect(slashIntent("agy", "/clear", es)).toMatchObject({ kind: "aynx", action: "newChat" });
   });
 });
 

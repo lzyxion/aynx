@@ -132,7 +132,7 @@ fn agy_handshake_opens_a_session_without_mcp() {
     let init = j(&a.handshake()[0]);
     assert_eq!(init["method"], "initialize");
     assert_eq!(init["params"]["protocolVersion"], 1);
-    assert_eq!(init["params"]["clientCapabilities"], json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false}));
+    assert_eq!(init["params"]["clientCapabilities"], json!({"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "elicitation": {"form": {}}}));
     let s = a.on_line(&reply(lines(HANDSHAKE)[0], 1));
     let new = j(&s.stdin[0]);
     assert_eq!(new["method"], "session/new");
@@ -443,7 +443,7 @@ fn agy_refuses_unknown_requests_and_unsupported_ops() {
     assert_eq!(j(&s.stdin[0])["error"]["code"], -32601);
     assert_eq!(j(&s.stdin[0])["id"], "jetski-acp-front:9");
     assert_eq!(s.evs, vec![Ev::Notice { code: "unsupported-request", detail: Some("fs/read_text_file".into()) }]);
-    assert_eq!(a.encode_compact(None).err(), Some("unsupported"));
+    assert_eq!(a.encode_compact(Some("keep")).err(), Some("unsupported"));
     assert_eq!(a.encode_rewind(SID, "conversation", true, None).err(), Some("unsupported"));
     assert_eq!(a.encode_review(&ReviewTarget::UncommittedChanges).err(), Some("unsupported"));
     assert_eq!(a.encode_goal(&GoalAction::Pause).err(), Some("unsupported"));
@@ -481,6 +481,10 @@ fn agy_never_answers_permission_by_itself() {
     let at = code.find("fn encode_decision(").unwrap();
     let body = &code[at..at + code[at..].find("\n    }").unwrap()];
     assert!(body.contains("\"selected\""));
+    assert_eq!(code.matches("\"accept\"").count(), 1, "질문 답 accept 는 encode_tile_answer 하나뿐");
+    let at = code.find("fn encode_tile_answer(").unwrap();
+    let body = &code[at..at + code[at..].find("\n    }").unwrap()];
+    assert!(body.contains("\"accept\""));
     for bad in ["allow_always", "bypass", "dangerously", "mcp_token", "MCP_TOKEN", "trustedWorkspaces\":"] {
         assert!(!code.contains(bad), "{bad}");
     }
@@ -713,4 +717,200 @@ fn agy_external_tool_names_use_the_longest_server_name() {
         let out = replay(&mut a, &fixture, id, |a, rid| a.encode_decision(rid, Decision::Deny, None).unwrap());
         assert!(out.evs.iter().any(|e| matches!(e, Ev::Permission { tool_name, kind: PermKind::McpTool, .. } if tool_name == want)), "{tool}: {:?}", out.evs);
     }
+}
+
+/// `ask_question` (`elicitation/create` · `mode: "form"`) — 단일 · 복수(쉼표 든 선택지 포함) · 자유 입력 · 거절 · 끊기 · 사이드 채팅 거부.
+#[test]
+fn agy_elicitation_ask_question_card_answers_declines_and_cancels() {
+    let req = |id: &str| {
+        json!({
+            "jsonrpc": "2.0",
+            "method": "elicitation/create",
+            "id": id,
+            "params": {
+                "sessionId": SID,
+                "toolCallId": "call_q",
+                "mode": "form",
+                "message": "The agent has 2 questions.",
+                "requestedSchema": {
+                    "type": "object",
+                    "properties": {
+                        "q2": {
+                            "type": "array",
+                            "title": "Pick fruits",
+                            "items": {"anyOf": [
+                                {"const": "1", "title": "Apple, fresh"},
+                                {"const": "2", "title": "Banana"},
+                                {"const": "3", "title": "Cherry"}
+                            ]}
+                        },
+                        "q2_other": {"type": "string", "title": "Other"},
+                        "q1": {
+                            "type": "string",
+                            "title": "Pick a color",
+                            "oneOf": [
+                                {"const": "1", "title": "Red"},
+                                {"const": "2", "title": "Blue"}
+                            ]
+                        },
+                        "q1_other": {"type": "string", "title": "Other"}
+                    }
+                }
+            }
+        })
+        .to_string()
+    };
+
+    // 1. 선택지 + 쉼표 든 복수 선택 + Other 동시 답
+    let mut a = ready_tile();
+    send(&mut a, "ask me");
+    let s = a.on_line(&req("1"));
+    assert!(s.stdin.is_empty());
+    let Some(Ev::Permission { request_id, kind, tool_name, input, .. }) = s.evs.first() else { panic!("{:?}", s.evs) };
+    assert_eq!((request_id.as_str(), *kind, tool_name.as_str()), ("1", PermKind::Tool, "ask_question"));
+    let qs = input.as_ref().unwrap()["questions"].as_array().unwrap();
+    assert_eq!(qs.len(), 2);
+    assert_eq!((qs[0]["question"].as_str(), qs[0]["multiSelect"].as_bool(), qs[0]["isOther"].as_bool()), (Some("Pick a color"), Some(false), Some(true)));
+    assert_eq!((qs[1]["question"].as_str(), qs[1]["multiSelect"].as_bool(), qs[1]["isOther"].as_bool()), (Some("Pick fruits"), Some(true), Some(true)));
+    // 답 없는 허용은 거절
+    assert_eq!(a.encode_decision("1", Decision::Allow, None), Err("bad-answer"));
+    let ans = json!({"Pick a color": "Blue", "Pick fruits": "Apple, fresh, Cherry, Mango"});
+    let r = a.encode_tile_answer("1", TileAnswer::Answers(&ans)).unwrap();
+    assert_eq!(r.evs, vec![Ev::PermissionResolved { request_id: "1".into(), decision: Some(Decision::Allow), by: ResolvedBy::Human }]);
+    assert_eq!(
+        j(&r.stdin[0]),
+        json!({"jsonrpc": "2.0", "id": "1", "result": {"action": "accept", "content": {"q1": "2", "q2": ["1", "3"], "q2_other": "Mango"}}})
+    );
+
+    // 2. 단일 선택 Other 자유 입력
+    let _ = a.on_line(&req("2"));
+    let other_ans = json!({"Pick a color": "Purple", "Pick fruits": "Banana"});
+    let r = a.encode_tile_answer("2", TileAnswer::Answers(&other_ans)).unwrap();
+    assert_eq!(
+        j(&r.stdin[0])["result"],
+        json!({"action": "accept", "content": {"q1_other": "Purple", "q2": ["2"]}})
+    );
+
+    // 3. 거절 → decline
+    let _ = a.on_line(&req("3"));
+    let r = a.encode_decision("3", Decision::Deny, None).unwrap();
+    assert_eq!(r.evs, vec![Ev::PermissionResolved { request_id: "3".into(), decision: Some(Decision::Deny), by: ResolvedBy::Human }]);
+    assert_eq!(j(&r.stdin[0]), json!({"jsonrpc": "2.0", "id": "3", "result": {"action": "decline"}}));
+
+    // 4. 끊기 → cancel
+    let _ = a.on_line(&req("4"));
+    let r = a.encode_interrupt().unwrap();
+    assert_eq!(j(&r.stdin[1]), json!({"jsonrpc": "2.0", "id": "4", "result": {"action": "cancel"}}));
+    assert_eq!(r.evs, vec![Ev::PermissionResolved { request_id: "4".into(), decision: None, by: ResolvedBy::Cli }]);
+
+    // 5. 사이드 채팅 — clientCapabilities 에 elicitation 없음 · 오면 곧바로 decline
+    let mut side = Agy::side(&opts(Mode::Fresh, "", None), "guide".into());
+    let init = j(&side.handshake()[0]);
+    assert!(init["params"]["clientCapabilities"].get("elicitation").is_none());
+    let s = side.on_line(&req("5"));
+    assert_eq!(s.evs, vec![Ev::Notice { code: "unsupported-request", detail: Some("elicitation/create".into()) }]);
+    assert_eq!(j(&s.stdin[0]), json!({"jsonrpc": "2.0", "id": "5", "result": {"action": "decline"}}));
+}
+
+#[test]
+fn agy_available_commands_update_emits_commands_only_for_tile() {
+    let mut a = ready_tile();
+    let s = a.on_line(lines(TURN)[0]);
+    let Some(Ev::Commands { commands, terminal }) = s.evs.first() else { panic!("{:?}", s.evs) };
+    assert!(terminal.is_empty());
+    let names: Vec<&str> = commands.iter().map(|c| c.name.as_str()).collect();
+    assert!(names.contains(&"compact") && names.contains(&"goal") && names.contains(&"plan") && names.contains(&"swarm"));
+    assert!(commands.iter().all(|c| c.kind == "builtin"));
+    // 잘못된 이름 · 중복 제거 + input.hint 싣기
+    let custom = json!({
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+            "sessionId": SID,
+            "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [
+                    {"name": "compact", "description": "Compact now", "input": {"hint": "<message>"}},
+                    {"name": "COMPACT", "description": "duplicate"},
+                    {"name": "bad name", "description": "invalid"}
+                ]
+            }
+        }
+    });
+    let s = a.on_line(&custom.to_string());
+    assert_eq!(
+        s.evs,
+        vec![Ev::Commands {
+            commands: vec![SlashCommand { name: "compact".into(), description: "Compact now".into(), hint: "<message>".into(), kind: "builtin", aliases: vec![] }],
+            terminal: vec![],
+        }]
+    );
+    // 사이드 채팅은 명령 목록을 싣지 않는다
+    let mut side = Agy::side(&opts(Mode::Fresh, "", None), "guide".into());
+    assert!(side.on_line(lines(TURN)[0]).evs.is_empty());
+}
+
+#[test]
+fn agy_compact_sends_slash_compact_and_reports_lifecycle() {
+    let mut early = Agy::tile(&opts(Mode::Fresh, "", None));
+    assert_eq!(early.encode_compact(None), Err("not-ready"));
+
+    let mut a = ready_tile();
+    assert_eq!(a.encode_compact(Some("keep notes")), Err("unsupported"));
+    // 턴을 한 번 돌려 ctx_sent(9938)를 채운다
+    let id = send(&mut a, "hi");
+    assert_eq!(a.encode_compact(None), Err("turn-running"));
+    let _ = replay(&mut a, TURN, id, |_, _| unreachable!());
+
+    // 1. 정상 압축: /compact 전송 · 압축 중 usage_update 무시 · 완료 시 Compaction{Done} + preCompact + TurnEnded
+    let s = a.encode_compact(None).unwrap();
+    let cid = sent_id(&s.stdin[0]);
+    assert_eq!(j(&s.stdin[0])["method"], "session/prompt");
+    assert_eq!(j(&s.stdin[0])["params"], json!({"sessionId": SID, "prompt": [{"type": "text", "text": "/compact"}]}));
+    assert_eq!(
+        s.evs,
+        vec![
+            Ev::TurnStarted { turn: None },
+            Ev::Compaction { phase: CompactPhase::Started, trigger: Some("manual".into()), pre_tokens: None, post_tokens: None },
+        ]
+    );
+    assert_eq!(a.encode_compact(None), Err("turn-running"));
+    let mid = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SID, "update": {"sessionUpdate": "usage_update", "used": 17907, "size": 1048576}}});
+    assert!(a.on_line(&mid.to_string()).evs.is_empty(), "압축 호출 자체의 usage_update 는 무시한다");
+    let done = a.on_line(&json!({"jsonrpc": "2.0", "id": cid, "result": {"stopReason": "end_turn"}}).to_string());
+    assert_eq!(
+        done.evs,
+        vec![
+            Ev::Compaction { phase: CompactPhase::Done, trigger: Some("manual".into()), pre_tokens: Some(9938), post_tokens: None },
+            Ev::ContextUsage { used: 9938, window: Some(1048576), source: "preCompact" },
+            Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: None },
+        ]
+    );
+    // 압축 뒤 다음 턴에서 같은 수여도 다시 낸다
+    let same = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SID, "update": {"sessionUpdate": "usage_update", "used": 9938, "size": 1048576}}});
+    assert_eq!(a.on_line(&same.to_string()).evs, vec![Ev::ContextUsage { used: 9938, window: Some(1048576), source: "tokenUsage" }]);
+
+    // 2. 중지(cancelled) → compact-canceled
+    let s = a.encode_compact(None).unwrap();
+    let cid = sent_id(&s.stdin[0]);
+    let stop = a.on_line(&json!({"jsonrpc": "2.0", "id": cid, "result": {"stopReason": "cancelled"}}).to_string());
+    assert_eq!(
+        stop.evs,
+        vec![
+            Ev::Notice { code: "compact-canceled", detail: None },
+            Ev::TurnEnded { turn: None, outcome: Outcome::Interrupted, message: None },
+        ]
+    );
+
+    // 3. 오류 → compact-failed
+    let s = a.encode_compact(None).unwrap();
+    let cid = sent_id(&s.stdin[0]);
+    let err = a.on_line(&json!({"jsonrpc": "2.0", "id": cid, "error": {"code": -32603, "message": "boom"}}).to_string());
+    assert_eq!(
+        err.evs,
+        vec![
+            Ev::Notice { code: "compact-failed", detail: Some("boom".into()) },
+            Ev::TurnEnded { turn: None, outcome: Outcome::Error, message: Some("boom".into()) },
+        ]
+    );
 }

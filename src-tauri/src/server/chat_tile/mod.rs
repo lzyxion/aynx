@@ -824,12 +824,12 @@ fn bridge_note(st: &mut State, ev: &Ev) -> Option<ChatNote> {
     })
 }
 
-/// 다리가 단추로 답할 수 있는 카드 — **도구 권한뿐**. 계획 승인 · 질문(Claude `AskUserQuestion` · `EnterPlanMode` · `ExitPlanMode` · Codex `request_user_input`)은
+/// 다리가 단추로 답할 수 있는 카드 — **도구 권한뿐**. 계획 승인 · 질문(Claude `AskUserQuestion` · `EnterPlanMode` · `ExitPlanMode` · Codex `request_user_input` · agy `ask_question`)은
 /// 앱에서만 — 둘 다 `PermKind::Tool` 이라 종류만으로는 가르지 못해 도구 이름으로 가른다.
 fn bridge_answerable(kind: PermKind, tool: &str) -> bool {
     match kind {
         PermKind::Command | PermKind::FileChange | PermKind::McpTool => true,
-        PermKind::Tool => !crate::side_chat::claude::INTERACTIVE.contains(&tool) && tool != "request_user_input",
+        PermKind::Tool => !crate::side_chat::claude::INTERACTIVE.contains(&tool) && tool != "request_user_input" && tool != "ask_question",
     }
 }
 
@@ -1859,14 +1859,17 @@ fn op_compact(b: CompactBody) -> Result<Value, WireError> {
     if st.cli == Cli::Codex && instructions.is_some() {
         return Err(fail("bad-instructions", "Codex compaction takes no instructions"));
     }
+    if st.cli == Cli::Agy && instructions.is_some() {
+        return Err(fail("bad-instructions", "Antigravity compaction takes no instructions"));
+    }
     if st.core.status() == Status::Running {
         return Err(fail("turn-running", "a turn is running — compact after it ends"));
     }
     if !st.core.has_proc() {
         return Err(fail("not-started", "the CLI is not running — send a message first"));
     }
-    // Codex 는 빈 스레드의 압축도 받는다 — 끝난 턴이 없으면 압축할 것이 없다
-    if st.cli == Cli::Codex && st.conversation.is_none() {
+    // Codex · Antigravity 는 빈 세션의 압축도 받는다 — 끝난 턴이 없으면 압축할 것이 없다
+    if matches!(st.cli, Cli::Codex | Cli::Agy) && st.conversation.is_none() {
         return Err(fail("nothing-to-compact", "there is nothing to compact yet"));
     }
     let Some(a) = st.core.adapter() else {

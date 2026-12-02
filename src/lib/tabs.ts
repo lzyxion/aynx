@@ -332,7 +332,7 @@ function parseAdhoc(raw: unknown): SavedLeaf["adhoc"] | null {
 function parseAgentLink(raw: unknown): SavedLeaf["agentLink"] | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { agent, id } = raw as Record<string, unknown>;
-  if (agent !== "claude" && agent !== "codex") return null;
+  if (agent !== "claude" && agent !== "codex" && agent !== "agy") return null;
   if (typeof id !== "string" || !/^[0-9A-Za-z-]{8,64}$/.test(id)) return null;
   return { agent, id: id.toLowerCase() };
 }

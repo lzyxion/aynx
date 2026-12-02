@@ -616,7 +616,7 @@
 
   function chatOffered(item: PaletteItem): boolean {
     if (item.kind !== "conversation" || item.entry === null || onopenconversationchat === undefined) return false;
-    return item.entry.state === "ok" && (item.entry.agent === "claude" || item.entry.agent === "codex");
+    return item.entry.state === "ok" && (item.entry.agent === "claude" || item.entry.agent === "codex" || item.entry.agent === "agy");
   }
 
   /** 대화 줄의 `Alt` = 채팅으로 열기 — 다른 줄 · 다른 상태의 Alt+Enter 는 그냥 Enter */

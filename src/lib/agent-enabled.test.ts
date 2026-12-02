@@ -17,12 +17,13 @@ describe("agent-enabled", () => {
     expect(withoutDisabled(list, (l) => l.agent, null)).toHaveLength(3);
   });
 
-  it("allAgentsDisabled — 아는 에이전트(agy 포함)가 모두 꺼졌을 때만 · 사용량 판정은 claude · codex 만", () => {
+  it("allAgentsDisabled — 아는 에이전트(agy 포함)가 모두 꺼졌을 때만", () => {
     expect(allAgentsDisabled(["codex"])).toBe(false);
     expect(allAgentsDisabled(["codex", "claude"])).toBe(false);
     expect(allAgentsDisabled(["codex", "claude", "agy"])).toBe(true);
     expect(allAgentsDisabled([])).toBe(false);
-    expect(allAgentsDisabled(["codex", "claude"], USAGE_AGENTS)).toBe(true);
+    expect(allAgentsDisabled(["codex", "claude"], USAGE_AGENTS)).toBe(false);
+    expect(allAgentsDisabled(["codex", "claude", "agy"], USAGE_AGENTS)).toBe(true);
     expect(allAgentsDisabled(["agy"], USAGE_AGENTS)).toBe(false);
   });
 

@@ -13,7 +13,7 @@
   import { relativeTime } from "$lib/history-search";
   import { placeDefaultPalette, type CanvasRect } from "$lib/launcher";
   import { comboFromEvent, effectiveCombo, type Overrides } from "$lib/keybindings";
-  import { chatOpenBlockKey, shortenHome, type AgentConversation, type ChatOpenState } from "$lib/agent-sessions";
+  import { chatOpenBlockKey, conversationCanFork, conversationCanRename, shortenHome, type AgentConversation, type ChatOpenState } from "$lib/agent-sessions";
   import { settings } from "$lib/settings.svelte.js";
   import { folderNameOf } from "$lib/pane-chips";
   import { formatTokens, usageKey } from "$lib/agent-usage";
@@ -192,18 +192,18 @@
   }
 
   function fork(s: AgentConversation): void {
-    if (!s.cwdExists) return;
+    if (!s.cwdExists || !conversationCanFork(s.agent)) return;
     openFromPicker(s, "fork");
   }
 
   /** 로컬만 — 원격은 서버의 폴더 판정이 따로라 아직 없다 */
   function forkHere(s: AgentConversation): void {
-    if (remote || !canForkHere(s, baseFolder)) return;
+    if (remote || !conversationCanFork(s.agent) || !canForkHere(s, baseFolder)) return;
     openFromPicker(s, "fork", baseFolder ?? undefined);
   }
 
   const selRow = $derived(selIndex >= 0 ? (rows[selIndex] ?? null) : null);
-  const selCanForkHere = $derived(!remote && selRow !== null && canForkHere(selRow, baseFolder));
+  const selCanForkHere = $derived(!remote && selRow !== null && conversationCanFork(selRow.agent) && canForkHere(selRow, baseFolder));
 
   function view(s: AgentConversation): void {
     viewFromPicker(s);
@@ -459,9 +459,9 @@
                   keepFocus
                   viewKey="Ctrl+Enter"
                   onview={() => view(s)}
-                  onfork={() => fork(s)}
-                  onhere={!remote && canForkHere(s, baseFolder) ? () => forkHere(s) : undefined}
-                  onrename={remote || isRemoteConversation(s) ? undefined : () => (renaming = keyOf(s))}
+                  onfork={conversationCanFork(s.agent) ? () => fork(s) : undefined}
+                  onhere={!remote && conversationCanFork(s.agent) && canForkHere(s, baseFolder) ? () => forkHere(s) : undefined}
+                  onrename={remote || isRemoteConversation(s) || !conversationCanRename(s.agent) ? undefined : () => (renaming = keyOf(s))}
                   renameBlocked={renameBlockedReason(s, { open: st === "open", elsewhere: st === "elsewhere" })}
                   ondelete={remote || isRemoteConversation(s) ? undefined : () => void deleteConversation(s)}
                   deleteBlocked={deleteBlockedReason(s, { open: st === "open", elsewhere: st === "elsewhere" })}

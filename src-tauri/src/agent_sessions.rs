@@ -71,7 +71,7 @@ pub(crate) enum Layout {
     DirPerProject,
     /// Codex — `sessions/YYYY/MM/DD/rollout-….jsonl`. 이름 순이 곧 시작 순이다.
     DateTree,
-    /// Antigravity — `brain/<id>/…/transcript_full.jsonl`([`agy`]). 목록에 오르지 않는다(id 를 아는 조회만).
+    /// Antigravity — `brain/<id>/…/transcript_full.jsonl` + 요약 DB([`agy`]). 로컬 지난 대화 목록 · 사용량에 오른다.
     BrainDir,
 }
 
@@ -199,30 +199,33 @@ pub(crate) const TARGETS: &[SessionTarget] = &[
     },
 ];
 
-/// 지난 대화 목록 밖의 CLI(agy) — [`TARGETS`] 밖이라 목록 · 사용량 · 원격 목록에 오르지 않고, 이름 바꾸기 · 지우기 · 재개 명령 짓기도 없다
-/// (터미널 AI 타일의 `agy --conversation <id>` 는 프런트가 짓는다).
-/// 기록 보기 · 잇기 · 제목은 [`target`] 으로 찾는다.
+/// 원격 · 훅 표([`TARGETS`]) 밖의 로컬 CLI(agy) — 로컬 지난 대화 목록 · 재개 · 기록 보기 · 지우기 · 로컬 사용량 · 한도를 지원한다.
+/// 포크 · 이름 바꾸기 · 원격 목록은 없다.
 pub(crate) const AGY: SessionTarget = SessionTarget {
     id: "agy",
     display: "Antigravity",
     roots: agy::roots,
     source: SessionSource::JsonlFiles {
         layout: Layout::BrainDir,
-        head_bytes: 0,
+        head_bytes: 64 * 1024,
         parse: agy::parse,
     },
     id_ok: uuid_shape,
-    resume_argv: agy::no_argv,
+    resume_argv: agy::resume_argv,
     fork_argv: None,
     custom_titles: None,
     state_rows: None,
-    usage: None,
-    // 목록 · 사용량은 TARGETS 만 돈다 — 쓰이지 않는다
-    limits: crate::agent_usage::LimitSource::RolloutTail,
+    usage: Some(crate::agent_usage::AGY_USAGE),
+    limits: crate::agent_usage::LimitSource::AgyCli,
     transcript: crate::agent_transcript::agy_events,
     rename: None,
-    delete: None,
+    delete: Some(delete::agy_delete),
 };
+
+/// `agent_usage` 전용 — `agy` 의 `brain/<uuid>/.system_generated/logs/transcript_full.jsonl` 목록.
+pub(crate) fn agy_candidates(root: &Path) -> Vec<FileStamp> {
+    agy::candidates(root)
+}
 
 /// id 로 찾는 조회(기록 · 잇기 · 제목) — [`AGY`] 도 찾는다. 목록에 오른 대화만 다루는 명령은 [`listed_target`].
 pub(crate) fn target(id: &str) -> Result<&'static SessionTarget, String> {
@@ -892,6 +895,23 @@ fn scan(
     for (t, roots) in sources {
         let SessionSource::JsonlFiles { layout, .. } = &t.source;
         for root in roots {
+            if matches!(layout, Layout::BrainDir) {
+                for (f, p) in agy::scan_root(root, |f| parsed_of(t, f)) {
+                    if !seen.insert((t.id, p.id.clone())) {
+                        continue;
+                    }
+                    let key = crate::worktree::comparable(&p.cwd);
+                    let ok = *exists
+                        .entry(key)
+                        .or_insert_with(|| Path::new(&p.cwd).is_dir());
+                    let rec = record(t, &p, f.mtime_ms, None, ok);
+                    match owner_of(&keys, &p.cwd) {
+                        Some(i) => groups[i].push(rec),
+                        None => others.push(rec),
+                    }
+                }
+                continue;
+            }
             let titles = t.custom_titles.map(|f| f(root)).unwrap_or_default();
             let files: Vec<(FileStamp, Arc<Parsed>)> = candidates(layout, root)
                 .into_iter()
@@ -952,8 +972,11 @@ fn list_blocking(cwds: Vec<String>, limit: Option<usize>) -> AgentSessionList {
         .take(MAX_CWDS)
         .collect();
     let limit = limit.unwrap_or(LIMIT_DEFAULT).clamp(1, LIMIT_MAX);
-    let sources: Vec<(&'static SessionTarget, Vec<PathBuf>)> =
-        TARGETS.iter().map(|t| (t, (t.roots)())).collect();
+    let sources: Vec<(&'static SessionTarget, Vec<PathBuf>)> = TARGETS
+        .iter()
+        .chain(std::iter::once(&AGY))
+        .map(|t| (t, (t.roots)()))
+        .collect();
     scan(&sources, &cwds, limit)
 }
 
@@ -1276,7 +1299,7 @@ pub async fn agent_session_launch_spec(
     mode: String,
     into: Option<String>,
 ) -> Result<LaunchSpec, String> {
-    let t = listed_target(&agent)?;
+    let t = target(&agent)?;
     tauri::async_runtime::spawn_blocking(move || {
         launch_spec_in(t, &(t.roots)(), &id, &mode, into.as_deref())
     })

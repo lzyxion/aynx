@@ -4,8 +4,8 @@
 /** 설정 파일에 글자 그대로 남는 id */
 export const KNOWN_AGENTS: readonly string[] = ["claude", "codex", "agy"];
 
-/** 사용량 · 한도를 내는 에이전트 — agy 는 사용량을 읽지 않는다(`agent_usage` 밖) */
-export const USAGE_AGENTS: readonly string[] = ["claude", "codex"];
+/** 사용량 · 한도를 내는 에이전트 */
+export const USAGE_AGENTS: readonly string[] = ["claude", "codex", "agy"];
 
 export function agentEnabled(id: string, disabled: readonly string[] | null | undefined): boolean {
   return !(disabled ?? []).includes(id);

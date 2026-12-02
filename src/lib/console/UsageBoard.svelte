@@ -138,7 +138,7 @@
     refreshing = true;
     try {
       await Promise.all([
-        ...(current.local ? [loadLimits(), loadUsage()] : []),
+        ...(current.local ? [loadLimits(true), loadUsage()] : []),
         ...current.hosts.map((host) => loadRemoteConversations(host, true)),
       ]);
       await loadUsageSummary();

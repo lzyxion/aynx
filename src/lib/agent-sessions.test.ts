@@ -12,6 +12,8 @@ import {
   buildScopes,
   chatOpenBlockKey,
   chatOpenState,
+  conversationCanFork,
+  conversationCanRename,
   deleteBlock,
   forkCountOf,
   flatConversations,
@@ -577,6 +579,9 @@ describe("채팅으로 열기 — chatOpenState · chatOpenBlockKey", () => {
     expect(chatOpenState(s("gemini"), ok)).toBe("hidden");
     expect(chatOpenState(s("codex"), ok)).toBe("ok");
     expect(chatOpenState(s("claude"), ok)).toBe("ok");
+    expect(chatOpenState(s("agy"), ok)).toBe("ok");
+    expect([conversationCanFork("claude"), conversationCanFork("codex"), conversationCanFork("agy")]).toEqual([true, true, false]);
+    expect([conversationCanRename("claude"), conversationCanRename("codex"), conversationCanRename("agy")]).toEqual([true, true, false]);
   });
 
   it("missing · sideChat · elsewhere — 순서가 판정이다", () => {

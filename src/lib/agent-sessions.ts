@@ -522,12 +522,22 @@ export function conversationPaletteEntries(
 /** 지난 대화 줄의 [채팅으로 열기] — `hidden` 이면 단추를 그리지 않는다(오늘 UI 그대로) */
 export type ChatOpenState = "hidden" | "ok" | "missing" | "elsewhere" | "sideChat";
 
+/** 새 대화로 계속(포크)을 지원하는 에이전트 — Antigravity 는 포크 명령이 없다 */
+export function conversationCanFork(agent: string): boolean {
+  return agent === "claude" || agent === "codex";
+}
+
+/** 이름 바꾸기를 지원하는 에이전트 — Antigravity 는 CLI 이름 바꾸기가 없다 */
+export function conversationCanRename(agent: string): boolean {
+  return agent === "claude" || agent === "codex";
+}
+
 /** 순서가 판정이다 — 열림이 경로 없음보다, 경로 없음이 사이드 채팅보다, 사이드 채팅이 밖에서 열림보다 먼저 */
 export function chatOpenState(
   s: Pick<AgentConversation, "agent" | "cwdExists">,
   o: { chatTile: boolean; remote: boolean; open: boolean; elsewhere: boolean; sideChat: boolean },
 ): ChatOpenState {
-  if (!o.chatTile || o.remote || o.open || (s.agent !== "claude" && s.agent !== "codex")) return "hidden";
+  if (!o.chatTile || o.remote || o.open || (s.agent !== "claude" && s.agent !== "codex" && s.agent !== "agy")) return "hidden";
   if (!s.cwdExists) return "missing";
   if (o.sideChat) return "sideChat";
   if (o.elsewhere) return "elsewhere";

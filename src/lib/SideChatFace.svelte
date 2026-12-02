@@ -845,7 +845,7 @@
       anchor={ctl.ctxBtn}
       touch={phone}
       mcp={ctl.agy ? null : ctl.mcpSum}
-      oncompact={(x) => ctl.compactFromPopover(x)}
+      oncompact={ctl.agy ? undefined : (x) => ctl.compactFromPopover(x)}
       onmcp={() => ctl.mcpFromContext()}
       onclose={(back) => ctl.closeCtx(back)}
     />
