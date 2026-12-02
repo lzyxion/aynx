@@ -74,6 +74,7 @@ export interface AvatarUsage {
   app: boolean;
   claude: boolean;
   codex: boolean;
+  agy: boolean;
   artists: string[];
   profiles: number;
 }
@@ -87,6 +88,7 @@ export async function avatarUsages(id: string): Promise<AvatarUsage> {
     app: settings.appIcon === id,
     claude: settings.current.ai.avatar_claude === id,
     codex: settings.current.ai.avatar_codex === id,
+    agy: settings.current.ai.avatar_agy === id,
     artists: artists.filter((a) => artistUses(a, id)).map((a) => a.name),
     profiles,
   };
@@ -98,6 +100,7 @@ function usagePoints(u: AvatarUsage): string[] {
   if (u.app) out.push(point(t("settings.avatars.slot.app"), t("settings.avatars.remove.toDefaultApp")));
   if (u.claude) out.push(point(t("settings.avatars.slot.claude"), t("settings.avatars.remove.toDefault")));
   if (u.codex) out.push(point(t("settings.avatars.slot.codex"), t("settings.avatars.remove.toDefault")));
+  if (u.agy) out.push(point(t("settings.avatars.slot.agy"), t("settings.avatars.remove.toDefault")));
   for (const name of u.artists) out.push(point(t("settings.avatars.remove.artist", { name }), t("settings.avatars.remove.toCli")));
   if (u.profiles > 0) {
     out.push(point(t("settings.avatars.remove.profiles", { n: String(u.profiles) }), t("settings.avatars.remove.toDefaultApp")));
@@ -129,6 +132,7 @@ export async function removeUserAppIcon(id: string): Promise<void> {
   if (settings.appIcon === id) setAppIcon(DEFAULT_APP_ICON);
   if (settings.current.ai.avatar_claude === id) setAiAvatar("claude", "");
   if (settings.current.ai.avatar_codex === id) setAiAvatar("codex", "");
+  if (settings.current.ai.avatar_agy === id) setAiAvatar("agy", "");
 }
 
 /** 빈 글자 = 이름 걷기 → "사용자 N" */
@@ -217,6 +221,7 @@ async function replaceAvatar(oldId: string, next: UserAppIcon): Promise<void> {
   if (settings.appIcon === oldId) pickUserAppIcon(next);
   if (settings.current.ai.avatar_claude === oldId) setAiAvatar("claude", next.id);
   if (settings.current.ai.avatar_codex === oldId) setAiAvatar("codex", next.id);
+  if (settings.current.ai.avatar_agy === oldId) setAiAvatar("agy", next.id);
   const artists = await artistList().catch(() => [] as ArtistProfile[]);
   const icon = `user:${next.id.slice("user-".length)}`;
   for (const a of artists.filter((x) => artistUses(x, oldId))) {

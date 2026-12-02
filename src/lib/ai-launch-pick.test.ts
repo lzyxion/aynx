@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carouselOffset, digitRowIndex, launchFormFor, otherLaunchForm, parseLaunchForm, planAiLaunch } from "./ai-launch-pick";
+import { carouselOffset, chatTileCli, digitRowIndex, launchFormFor, otherLaunchForm, parseLaunchForm, planAiLaunch } from "./ai-launch-pick";
 
 const claude = { command: "claude", id: "claude", name: "Claude Code" };
 const codex = { command: "codex", id: "codex", name: "Codex" };
@@ -69,6 +69,35 @@ describe("planAiLaunch — 채팅 모양(실험 설정)", () => {
     expect(planAiLaunch([codex], det, null, true)).toEqual({ mode: "direct", cli: codex, chat: true });
     expect(planAiLaunch([codex], det, null, false)).toEqual({ mode: "direct", cli: codex, chat: false });
     expect(planAiLaunch([gemini], det, null, true)).toEqual({ mode: "direct", cli: gemini, chat: false });
+  });
+});
+
+describe("planAiLaunch — Antigravity(agy)", () => {
+  const det = [
+    { id: "claude", installed: true },
+    { id: "codex", installed: true },
+    { id: "agy", installed: true },
+  ];
+  const agy = { command: "agy", id: "agy", name: "Antigravity" };
+
+  it("보통 후보 — 설정 켬이면 두 모양 · 끔이면 터미널만", () => {
+    const on = planAiLaunch([claude, codex, agy], det, null, true);
+    expect(on.mode === "pick" && on.rows.map((r) => [r.cli.id, r.chat, r.installed, r.digit])).toEqual([
+      ["claude", true, true, "1"],
+      ["codex", true, true, "2"],
+      ["agy", true, true, "3"],
+    ]);
+    const off = planAiLaunch([claude, codex, agy], det, null, false);
+    expect(off.mode === "pick" && off.rows.map((r) => r.chat)).toEqual([false, false, false]);
+  });
+
+  it("혼자면 곧바로 — 채팅을 받는지는 설정을 따른다", () => {
+    expect(planAiLaunch([agy], det, null, true)).toEqual({ mode: "direct", cli: agy, chat: true });
+    expect(planAiLaunch([agy], det, null, false)).toEqual({ mode: "direct", cli: agy, chat: false });
+  });
+
+  it("chatTileCli — 채팅 타일의 셋만", () => {
+    expect(["claude", "codex", "agy", "gemini", ""].map(chatTileCli)).toEqual([true, true, true, false, false]);
   });
 });
 

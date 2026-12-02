@@ -283,6 +283,8 @@ pub struct AiPrefs {
     pub avatar_claude: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_codex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_agy: Option<String>,
     /// 옛 칸 — 읽기만 한다. `sanitize` 가 `icon_style` 로 옮기고 비운다(다시 쓰지 않는다).
     #[serde(default, skip_serializing)]
     pub loading_art: Option<String>,

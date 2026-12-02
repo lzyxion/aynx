@@ -8,12 +8,15 @@ import { Channel, invoke } from "./ipc";
 import type { TranscriptLink } from "$lib/context";
 import type { ChatTileCompaction, ChatTileContext, ChatTileTiers } from "$lib/chat-tile/chat-tile-api";
 
+/** 프로듀서 · 오케스트레이션 · 갈라 오기와 함께 쓴다 — 사이드 채팅 목록 · 열기의 CLI 는 `SideChatAnyCli` */
 export type SideChatCli = "claude" | "codex";
+/** 사이드 채팅만 — Antigravity 는 프로듀서 채팅 · 오케스트레이션 · 갈라 오기에 들지 않는다 */
+export type SideChatAnyCli = SideChatCli | "agy";
 /** `mcpTool` = 외부 MCP 서버의 도구 */
 export type PermKind = "tool" | "command" | "fileChange" | "mcpTool";
 export type Decision = "allow" | "deny";
-/** `auto` · `remembered` = 사람이 그 채팅에 정한 모드(Auto) · 허용 목록으로 서버가 대신 허용했다 */
-export type ResolvedBy = "human" | "cli" | "closed" | "auto" | "remembered";
+/** `auto` · `remembered` = 사람이 그 채팅에 정한 모드(Auto) · 허용 목록으로 서버가 대신 허용했다 · `fixed` = agy 채팅의 Aynx 읽기 도구(모드 무관 · `permissionAuto` 에만) */
+export type ResolvedBy = "human" | "cli" | "closed" | "auto" | "remembered" | "fixed";
 /** Rust `side_chat::perm` 과 같은 값 */
 export type PermMode = "manual" | "auto";
 export type Outcome = "ok" | "interrupted" | "error";
@@ -30,7 +33,8 @@ export interface SessionAllowView {
 export type SideChatEv =
   | {
       t: "ready";
-      cli: SideChatCli;
+      /** `agy` 는 채팅 모양 AI 타일 · 사이드 채팅에서만 온다 — 프로듀서의 CLI 는 `SideChatCli` 그대로 */
+      cli: SideChatAnyCli;
       version: string | null;
       model: string | null;
       models: string[];
@@ -59,7 +63,7 @@ export type SideChatEv =
       sessionAllow?: SessionAllowView;
     }
   | { t: "permissionResolved"; requestId: string; decision: Decision | null; by: ResolvedBy }
-  /** 서버가 카드 없이 대신 허용한 요청 — 곧이어 `permissionResolved` */
+  /** 서버가 카드 없이 대신 허용한 요청 — 곧이어 `permissionResolved`(`fixed` 는 뒤따르지 않는다) */
   | { t: "permissionAuto"; requestId: string; kind: PermKind; title: string; toolName: string; by: ResolvedBy }
   /** `allow` = 종류 열쇠(`outsideRead` · `fileChange` · `command` · `mcp:<서버>`) */
   | { t: "permPolicy"; mode: PermMode; allow: string[] }
@@ -216,7 +220,7 @@ export interface SideChatSnapshot {
   /** 서버가 재시작 · TTL 로 잊었으면 독이 저장된 묶음을 다시 건다 */
   links: SideChatLinkView[];
   chat: string;
-  cli: SideChatCli;
+  cli: SideChatAnyCli;
   model: string;
   effort: string | null;
   /** 프로세스 세대(0 = 아직 안 띄움) — 보내기 · 끊기 · 결정에 싣는다(옛 것이면 `[stale-chat]`) */
@@ -248,7 +252,7 @@ export interface SideChatSnapshot {
 
 export interface SideChatRow {
   chat: string;
-  cli: SideChatCli;
+  cli: SideChatAnyCli;
   model: string;
   effort: string | null;
   epoch: number;
@@ -265,9 +269,10 @@ export type SideChatMode =
   | { kind: "resume"; conv: string; project?: boolean }
   | { kind: "fork"; from: string };
 
+/** `agy` 의 `fork` · `resume{project}` 는 서버가 거절한다 — 갈라 오기는 `SideChatCli` 만 */
 export interface SideChatOpenArgs {
   chat: string;
-  cli: SideChatCli;
+  cli: SideChatAnyCli;
   model: string;
   effort?: string | null;
   mode: SideChatMode;

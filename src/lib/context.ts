@@ -274,12 +274,14 @@ export async function auditStatus(): Promise<AuditStatus> {
 
 /** Rust `TARGETS` 표 — 에이전트를 화면에 손으로 적지 않는다 */
 export interface AgentHooksTarget {
-  /** 명령 인자(`"claude"`·`"codex"`) */
+  /** 명령 인자(`"claude"`·`"codex"`·`"agy"`) */
   id: string;
   /** 제품 이름 — 번역하지 않는다 */
   display: string;
   /** 설치 뒤 그 CLI 안에서 한 번 승인해야 한다(Codex `/hooks`) */
   needsTrustNote: boolean;
+  /** 원격 호스트에 설치할 수 있다(agy = 거짓 — 로컬만) */
+  remote?: boolean;
 }
 
 export async function agentHooksTargets(): Promise<AgentHooksTarget[]> {
@@ -577,6 +579,12 @@ export interface AgentArgsTarget {
   id: string;
   /** 제품 이름 — 번역하지 않는다 */
   display: string;
+  /** 터미널 모양이 MCP 를 싣는다(agy = 거짓) — `terminalMcpCapable` 로 읽는다 */
+  mcp?: boolean;
+  /** 채팅 모양이 MCP 를 싣는다(agy = 참) — 없으면 `mcp` 와 같다 · `anyFormMcpCapable` 로 읽는다 */
+  chatMcp?: boolean;
+  /** 원격 호스트 · 원격 프로젝트에 나온다(agy = 거짓) */
+  remote?: boolean;
 }
 
 export async function agentArgsTargets(): Promise<AgentArgsTarget[]> {

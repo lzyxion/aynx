@@ -40,11 +40,11 @@
     sideChatDot,
     sideChatLiveOf,
   } from "$lib/app/side-chat-live.svelte.js";
-  import { sideChatNewDefault, sideChatCliOk, sideChatCwdLabel, sortSideChats, type SideChat } from "$lib/side-chat";
+  import { sideChatNewDefault, sideChatOfferedClis, sideChatCwdLabel, sortSideChats, type SideChat } from "$lib/side-chat";
   import { knownAiClis } from "$lib/app/panes.svelte.js";
   import { openSettingsAt } from "$lib/app/overlays.svelte.js";
   import { showNotice } from "$lib/app/notice";
-  import { offeredAiClis, type AiCli } from "$lib/session";
+  import type { AiCli } from "$lib/session";
   import { aiDisplayName, aiIconName } from "$lib/pane-icons";
   import { relativeTime } from "$lib/notifications";
   import { effortLabel, modelLabel } from "$lib/model-order";
@@ -107,7 +107,7 @@
   // ---------------------------------------------------------------------------
 
   let clis = $state<AiCli[] | null>(null);
-  const offered = $derived(clis ? offeredAiClis(clis, settings.disabledAgents).filter((c) => sideChatCliOk(c.id)) : null);
+  const offered = $derived(clis ? sideChatOfferedClis(clis, settings.disabledAgents) : null);
 
   let creating = false;
 

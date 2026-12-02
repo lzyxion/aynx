@@ -1,7 +1,7 @@
 import { showNotice } from "$lib/app/notice";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { currentWindowLabel, tileCode } from "$lib/context";
-import { listPanes, offeredAiClis, sessionStreamOf, type PaneSpec } from "$lib/session";
+import { listPanes, sessionStreamOf, type PaneSpec } from "$lib/session";
 import { currentWorkspaceTabs, findPaneAnywhere, focusedPane, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import { isMainWindow, isRemote } from "$lib/app/window.svelte.js";
 import { mobileLayout } from "$lib/app/mobile.svelte.js";
@@ -12,7 +12,7 @@ import { knownAiClis } from "$lib/app/panes.svelte.js";
 import { openChatDockAt } from "$lib/app/chat-dock.svelte.js";
 import { addForkedSideChat, currentSideChat, lastSideChatPick, newSideChat, sideChats } from "$lib/app/side-chats.svelte.js";
 import { addSideChatLink, fillSideChatComposer, setSideChatLinks, sideChatErrorText } from "$lib/app/side-chat-live.svelte.js";
-import { newSideChatId, sideChatCliOk, sideChatForkSource, sideChatForkTitle, sideChatNewDefault, sideChatPickFor } from "$lib/side-chat";
+import { newSideChatId, sideChatForkSource, sideChatOfferedClis, sideChatForkTitle, sideChatNewDefault, sideChatPickFor } from "$lib/side-chat";
 import { sideChatClose, sideChatOpen, type SideChatCli, type SideChatSnapshot } from "$lib/side-chat-api";
 import { agentLinkOf } from "$lib/app/agent-sessions.svelte.js";
 import { SIDE_CHAT_LINK_MAX, linkTileName, orderLinkTiles, type LinkTile, type SideChatTileLink } from "$lib/side-chat-link";
@@ -73,7 +73,7 @@ async function ensureChat(): Promise<string | null> {
   const cur = currentSideChat();
   if (cur) return cur.id;
   const detected = await knownAiClis();
-  const offered = offeredAiClis(detected, settings.disabledAgents).filter((c) => sideChatCliOk(c.id));
+  const offered = sideChatOfferedClis(detected, settings.disabledAgents);
   const pick = sideChatNewDefault(offered, lastSideChatPick());
   if (!pick) return null;
   const chat = await newSideChat(pick.cli.id, pick.model, pick.effort);

@@ -126,7 +126,7 @@
       <span class="pmm-icon" class:auto={m === "auto"} aria-hidden="true"><UiIcon name={m === "auto" ? PERM_AUTO_ICON : PERM_MANUAL_ICON} size={14} /></span>
       <span class="pmm-text">
         <span class="pmm-word">{PERM_MODE_WORD[m]}</span>
-        <span class="pmm-desc">{t(m === "auto" ? "app.chatDock.permMode.auto.desc" : "app.chatDock.permMode.manual.desc")}</span>
+        <span class="pmm-desc">{t(m === "auto" ? "app.chatDock.permMode.auto.desc" : ctl.agy ? "app.chatDock.permMode.manual.agy.desc" : "app.chatDock.permMode.manual.desc")}</span>
       </span>
       <span class="pmm-check" aria-hidden="true">{#if ctl.permMode === m}<UiIcon name="check" size={14} />{/if}</span>
     </button>
@@ -136,7 +136,7 @@
     <div class="menu-title pmm-head" data-perm-allowed-head>{t("app.chatDock.permMode.allowed")}</div>
     <div class="pmm-chips" data-perm-allowed>
       {#each ctl.permAllow as kind (kind)}
-        {@const name = allowKeyLabel(kind, t)}
+        {@const name = allowKeyLabel(kind, t, ctl.chat?.cli)}
         <span class="pmm-chip" data-perm-allow={kind}>
           <span class="pmm-chip-name">{name}</span>
           <button

@@ -172,6 +172,14 @@ describe("paneForProject — 여는 길이 모두 지나는 타일 명세", () =
     expect(pane.injectMcpToken).toBe(true);
   });
 
+  it("로컬 — agy 는 실행 줄만 · MCP 토큰 표식 없음 (전문 1)", () => {
+    const pane = paneForProject(local({ agent: "agy" }), "pwsh");
+    expect(pane.autorun).toBe("agy");
+    expect(pane.injectMcpToken).toBeUndefined();
+    expect(paneForSetup(local({ agent: "agy" }), "C:\\w", true, "Antigravity").injectMcpToken).toBeUndefined();
+    expect(paneForSetup(local(), "C:\\w", true, "Claude Code").injectMcpToken).toBe(true);
+  });
+
   it("로컬 — 에이전트가 없으면(셸) 그 폴더에서 셸만 (autorun · 토큰 표식 없음)", () => {
     const pane = paneForProject(local({ agent: null }));
     expect(pane.cwd).toBe("C:\\Users\\me\\projects\\proj");

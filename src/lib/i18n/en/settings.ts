@@ -804,6 +804,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "avatars.slot.app": "App icon",
   "avatars.slot.claude": "Claude Code",
   "avatars.slot.codex": "Codex",
+  "avatars.slot.agy": "Antigravity",
   "avatars.slot.app.where": "Window · taskbar · tray",
   "avatars.slot.cli.where": "Tabs · alerts · loading screen",
   "avatars.slot.artists": "Orchestration artists",
@@ -1344,6 +1345,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   // Palette group names — product names, the same in both languages.
   "ai.agent.claude": "Claude Code",
   "ai.agent.codex": "Codex",
+  "ai.agent.agy": "Antigravity",
   "ai.agent.enabled.label": "Use agent",
   "ai.agent.enabled.aria": "Use {agent}",
   "ai.agent.enabled.tip": "Off hides it where agents are picked (new AI tile, projects, usage chips) · hooks, extra args, conversations and open tiles stay",

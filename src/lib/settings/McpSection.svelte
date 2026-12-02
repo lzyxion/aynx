@@ -148,7 +148,7 @@
     }
   });
 
-  const AGENT_ORDER = ["claude", "codex"];
+  const AGENT_ORDER = ["claude", "codex", "agy"];
   const agents = $derived.by(() => {
     const seen = new Map<string, string>();
     for (const x of hookTargets()) if (!seen.has(x.id)) seen.set(x.id, x.display);
@@ -216,6 +216,7 @@
   const INSTALL_DOCS: Record<string, string> = {
     claude: "https://code.claude.com/docs/en/setup",
     codex: "https://github.com/openai/codex",
+    agy: "https://antigravity.google/docs/install/",
   };
   function openInstallDoc(url: string): void {
     void openUrl(url).catch(() => window.open(url, "_blank", "noopener"));

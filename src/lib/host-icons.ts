@@ -96,6 +96,8 @@ export function logosNameOf(icon: string | null | undefined): string | null {
 export interface IconGlyph {
   viewBox: string;
   body: string;
+  /** 큐레이션 중 원본 단색판을 실은 것만 (`GeneratedIcon.mono`) — logos · lucide 표에는 없다 */
+  mono?: string;
 }
 
 export function setGlyph(set: IconSetData, name: string): IconGlyph | null {
@@ -255,6 +257,12 @@ export function monoBody(body: string, name: string | null = null): string {
     const cut = MONO_CUT_DEFAULT.has(v) || extra.includes(v);
     return `${attr}="${cut ? "var(--mono-cut, transparent)" : "currentColor"}"`;
   });
+}
+
+/** `HostIcon` 이 그릴 body — 단색이면 로고가 실은 단색판이 먼저다(`<mask>` 로 모양을 정하는 로고는 `monoBody` 로 깨진다) */
+export function glyphBody(logo: IconGlyph, mono: boolean, name: string | null = null): string {
+  if (!mono) return logo.body;
+  return logo.mono ?? monoBody(logo.body, name);
 }
 
 // ── UI 글리프 ──

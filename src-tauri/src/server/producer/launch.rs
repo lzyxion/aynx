@@ -31,6 +31,7 @@ pub(super) fn album_instructions(studio: &str, run: Option<&str>, cli: Cli) -> S
     let tools = match cli {
         Cli::Claude => "You plan with Read, Grep and Glob; you cannot edit files or run commands.",
         Cli::Codex => "You plan with read-only commands in a read-only sandbox; you cannot edit files, reach the network or leave that sandbox.",
+        Cli::Agy => unreachable!("프로듀서 열기는 agy 를 받지 않는다"),
     };
     format!(
         "{intro}\n\
@@ -130,6 +131,7 @@ pub(super) fn prepare(
     let name = match st.cli {
         Cli::Claude => "claude",
         Cli::Codex => "codex",
+        Cli::Agy => return Err(fail("bad-cli", "the producer does not run this CLI")),
     };
     let exe = crate::orchestration::spawn::find_exe(name, std::env::var_os("PATH").as_deref())
         .map(|p| p.to_string_lossy().into_owned())
@@ -210,6 +212,7 @@ pub(super) fn prepare(
             let inner = codex::Codex::new(&o).producer(album_instructions(&st.repo, st.album.as_deref(), Cli::Codex));
             (a, dir.clone(), Box::new(ProducerGuard::new(Box::new(inner), server)))
         }
+        Cli::Agy => unreachable!("위의 이름 고르기가 거절했다"),
     };
     #[cfg(test)]
     let argv = match super::fake().as_ref() {

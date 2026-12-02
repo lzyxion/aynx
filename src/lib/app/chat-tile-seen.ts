@@ -12,6 +12,7 @@ import {
   type ChatTileLastMap,
   type CliSeenMap,
 } from "$lib/chat-tile/spec";
+import { nextCliLists, parseCliLists, type CliLists } from "$lib/side-chat";
 
 /**
  * 새 채팅 타일 · 모델을 고르지 않은 사이드 채팅이 띄우기 전에 보일 CLI 기본 — CLI 마다 마지막으로 확인한 값 하나. 기기별 표시 편의라 `localStorage` 에만 산다.
@@ -50,6 +51,49 @@ export function rememberSideCliSeen(cli: ChatTileSpec["cli"], v: ChatTileCliDefa
 /** 사이드 채팅의 칩 · Default 줄이 읽는다(모르면 null) */
 export function sideCliSeenOf(cli: ChatTileSpec["cli"]): ChatTileCliDefault | null {
   return read(SIDE_KEY)[cli] ?? null;
+}
+
+/**
+ * CLI 가 `ready` 로 마지막에 알린 모델 목록 · 강도 표(`CliLists`) — `ready` 가 없는(띄우기 전) 메뉴가 내장 표보다 먼저 쓴다.
+ * 위 기억과 같은 규칙: 면마다 따로 · 쓰는 것은 메인 PC 창뿐 · 읽기는 지금 값(반응하지 않는다 — 그 면의 `ready` 가 오면 메뉴는 `ready` 를 따른다).
+ */
+const LISTS_KEY = "aynx.chatTile.cliLists";
+const SIDE_LISTS_KEY = "aynx.sideChat.cliLists";
+type CliListsReady = Parameters<typeof nextCliLists>[0];
+
+function readLists(key: string): Record<string, CliLists> {
+  try {
+    return parseCliLists(localStorage.getItem(key));
+  } catch {
+    return {};
+  }
+}
+
+function rememberLists(key: string, cli: string, ready: CliListsReady, defaultOk: boolean): void {
+  const all = readLists(key);
+  const next = nextCliLists(ready, all[cli] ?? null, defaultOk);
+  if (!next || JSON.stringify(all[cli] ?? null) === JSON.stringify(next)) return;
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...all, [cli]: next }));
+  } catch {
+    /* 막힌 저장소 — 띄우기 전 메뉴가 내장 표로 보일 뿐이다 */
+  }
+}
+
+export function rememberCliLists(cli: ChatTileSpec["cli"], ready: CliListsReady, defaultOk: boolean): void {
+  rememberLists(LISTS_KEY, cli, ready, defaultOk);
+}
+
+export function rememberSideCliLists(cli: string, ready: CliListsReady, defaultOk: boolean): void {
+  rememberLists(SIDE_LISTS_KEY, cli, ready, defaultOk);
+}
+
+export function cliListsFor(cli: ChatTileSpec["cli"]): CliLists | null {
+  return readLists(LISTS_KEY)[cli] ?? null;
+}
+
+export function sideCliListsFor(cli: string): CliLists | null {
+  return readLists(SIDE_LISTS_KEY)[cli] ?? null;
 }
 
 /** `conv` 없는 새 명세에 펼친다 — 모르면 칸 없음 */

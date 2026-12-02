@@ -22,6 +22,7 @@
   import { chatTileCli, launchFormFor } from "$lib/ai-launch-pick";
   import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
   import type { ChatTileSpec } from "$lib/session/spec";
+  import { chatTileCliOk } from "$lib/chat-tile/spec";
   import { agentSessionLaunchSpec, agentSessionRemoteLaunchSpec } from "$lib/context";
   import { showNotice } from "$lib/app/notice";
   import { stripReason } from "$lib/error-reason";
@@ -79,6 +80,7 @@
     effectiveDefaultShellId,
     newChatTilePane,
     offeredAiClis,
+    remoteCapable,
     shellInfoLabel,
     type AiCli,
     type PaneSpec,
@@ -217,13 +219,13 @@
   const actions = $derived.by((): StartAction[] => {
     if (!shellList || !clis) return [];
     const out: StartAction[] = [{ kind: "shell" }];
-    // 원격은 서버에 무엇이 깔렸는지 모른다 — 알려진 AI CLI 를 다 세운다
+    // 원격은 서버에 무엇이 깔렸는지 모른다 — 원격을 받는(`remote`) AI CLI 를 다 세운다
     // 설정에서 끈 에이전트는 프로젝트에 적힌 것이어도 세우지 않는다 — 프로젝트 값은 지우지 않는다
     const disabled = settings.disabledAgents;
     const offered =
       remoteAlias !== null
         ? clis.length > 0
-          ? withoutDisabled(clis, (c) => c.id, disabled).map((c) => ({ id: c.id, command: c.command, name: c.name }))
+          ? withoutDisabled(clis.filter(remoteCapable), (c) => c.id, disabled).map((c) => ({ id: c.id, command: c.command, name: c.name }))
           : offeredAiClis(clis, disabled)
         : offeredAiClis(clis, disabled);
     for (const c of offered) out.push({ kind: "ai", id: c.id, command: c.command, name: c.name });
@@ -311,7 +313,7 @@
 
   async function freshChatSpec(id: string): Promise<ChatTileSpec> {
     await refreshChatTileLast();
-    return newChatTileSpec(id === "codex" ? "codex" : "claude", start.folder);
+    return newChatTileSpec(chatTileCliOk(id) ? id : "claude", start.folder);
   }
 
   function actionTitle(a: StartAction, code: string | null): string {

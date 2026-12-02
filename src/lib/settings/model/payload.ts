@@ -190,6 +190,7 @@ export function toPayload(s: AppSettings): AppSettings {
   if (s.ai.icon_style && s.ai.icon_style !== DEFAULT_AI_ICON_STYLE) ai.icon_style = s.ai.icon_style;
   if (s.ai.avatar_claude && s.ai.avatar_claude !== DEFAULT_AI_AVATARS.claude) ai.avatar_claude = s.ai.avatar_claude;
   if (s.ai.avatar_codex && s.ai.avatar_codex !== DEFAULT_AI_AVATARS.codex) ai.avatar_codex = s.ai.avatar_codex;
+  if (s.ai.avatar_agy && s.ai.avatar_agy !== DEFAULT_AI_AVATARS.agy) ai.avatar_agy = s.ai.avatar_agy;
   const args = normalizeStringMap(s.ai.args);
   if (args) ai.args = args;
   const mcpServers = normalizeMcpServers(s.ai.mcp_servers);

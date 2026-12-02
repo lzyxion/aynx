@@ -180,6 +180,8 @@ describe("설정 색인", () => {
     expect(sectionIds.has("avatars")).toBe(false);
     const claudeAvatar = SETTINGS_INDEX.find((e) => e.anchor === "avatar-claude")!;
     expect(settingPath(claudeAvatar, tr)).toEqual(["테마", "아바타", "Claude Code"]);
+    const agyAvatar = SETTINGS_INDEX.find((e) => e.anchor === "avatar-agy")!;
+    expect(settingPath(agyAvatar, tr)).toEqual(["테마", "아바타", "Antigravity"]);
     // 일반의 소제목(2026-11-12) — 파일 타일 줄은 짧은 이름이라 소제목을 단다 · 무입력 자동 잠금은 보안에 있다
     const fileView = SETTINGS_INDEX.find((e) => e.anchor === "files-default-view")!;
     expect(settingPath(fileView, tr)).toEqual(["일반", "파일 타일", "기본 보기"]);

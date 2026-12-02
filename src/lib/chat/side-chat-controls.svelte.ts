@@ -32,7 +32,7 @@ import { linkTilesHere } from "$lib/app/side-chat-ask.svelte.js";
 import { sideChatCliOk, sideChatEffortChoices, sideChatModelChoices, type SideChat } from "$lib/side-chat";
 import { SIDE_CHAT_LINK_MAX, linkTileName, type LinkChip, type LinkTile } from "$lib/side-chat-link";
 import { EFFORTS, MODEL_SUGGESTIONS, type RoleCli } from "$lib/orchestration/config";
-import { effortLabel, modelLabel, orderModels } from "$lib/model-order";
+import { effortLabel, modelLabel, orderModelsOf } from "$lib/model-order";
 import { targetOf } from "$lib/chat/chat-presentation";
 import type { AiCli } from "$lib/session";
 import type { PermMode } from "$lib/side-chat-api";
@@ -45,7 +45,7 @@ import { contextView } from "$lib/chat-tile/chat-tile-context";
 import { mcpSummary } from "$lib/chat-tile/chat-tile-mcp";
 import type { ChatTileMcpStatus } from "$lib/chat-tile/chat-tile-api";
 import { tierNowOf, tierRowsOf } from "$lib/chat-tile/spec";
-import { sideCliSeenOf } from "$lib/app/chat-tile-seen";
+import { sideCliListsFor, sideCliSeenOf } from "$lib/app/chat-tile-seen";
 
 export type PlusView = "root" | "link";
 
@@ -96,22 +96,31 @@ export class SideChatControls {
 
   readonly untested = $derived(this.#live?.state.untested ?? null);
 
+  /** Antigravity 채팅 — 압축 · MCP 상태 보기 없음 */
+  readonly agy = $derived(this.chat?.cli === "agy");
   readonly permMode = $derived<PermMode>(this.#live?.state.perm.mode ?? "manual");
   readonly permAllow = $derived<readonly string[]>(this.#live?.state.perm.allow ?? []);
 
   // ── 모델 ───────────────────────────────────────────────────────────────────
 
+  /** `ready` 가 없으면 그 CLI 가 지난번 `ready` 로 알린 것(`sideCliListsFor` — 읽기는 반응하지 않는다) → 내장 표 */
+  readonly #known = $derived.by(() => {
+    const c = this.chat;
+    if (!c) return null;
+    return this.#live?.state.ready ?? sideCliListsFor(c.cli);
+  });
+
   readonly models = $derived.by<ModelChoice[]>(() => {
     const c = this.chat;
     if (!c) return [];
     const isCodex = c.cli === "codex";
-    const ready = this.#live?.state.ready ?? null;
+    const ready = this.#known;
     const codex = this.codexModels;
     const suggestions =
       ready && ready.models.length > 0
         ? ready.models
         : [...(MODEL_SUGGESTIONS[c.cli as RoleCli] ?? []), ...(isCodex ? (codex?.models ?? []) : [])];
-    const list = orderModels(sideChatModelChoices(c.model, isCodex ? codex?.configured : null, suggestions));
+    const list = orderModelsOf(c.cli, sideChatModelChoices(c.model, isCodex ? codex?.configured : null, suggestions));
     return [
       { value: "", label: t("app.chatDock.cliDefault"), checked: c.model === "", hint: this.chip?.modelHint ?? null },
       ...list.map((m) => ({ value: m, label: modelLabel(m), checked: c.model === m })),
@@ -123,8 +132,7 @@ export class SideChatControls {
   readonly #effortChoices = $derived.by<string[]>(() => {
     const c = this.chat;
     if (!c) return [];
-    const ready = this.#live?.state.ready ?? null;
-    return sideChatEffortChoices(ready?.efforts ?? null, c.model, EFFORTS[c.cli as RoleCli] ?? []);
+    return sideChatEffortChoices(this.#known?.efforts ?? null, c.model, EFFORTS[c.cli as RoleCli] ?? []);
   });
 
   readonly efforts = $derived.by<string[]>(() => {
@@ -196,7 +204,7 @@ export class SideChatControls {
   /** 채팅 타일과 같다 — 턴 · 보내기 · 기다리는 카드 · 압축 중이면 막는다 */
   readonly canCompact = $derived.by(() => {
     const l = this.#live;
-    return !!l && l.attached && l.state.status !== "running" && !l.sending && !l.meters.compactBusy && pendingPermissions(l.state).length === 0;
+    return !this.agy && !!l && l.attached && l.state.status !== "running" && !l.sending && !l.meters.compactBusy && pendingPermissions(l.state).length === 0;
   });
 
   toggleCtx(el: HTMLElement): void {

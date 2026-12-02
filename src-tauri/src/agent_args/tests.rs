@@ -393,6 +393,40 @@ fn resume_and_fork_launches_from_the_session_table() {
     }
 }
 
+/// agy — 인자는 끝에(재개 `--conversation <id>` 뒤) · MCP · 원격 능력 없음 · 다른 에이전트의 인자가 붙지 않는다.
+#[test]
+fn agy_is_a_local_agent_without_mcp_and_takes_its_args_at_the_end() {
+    let agy = target("agy").unwrap();
+    assert_eq!(agent_of_line("agy.exe --model x"), Some(("agy", "--model x".to_string())));
+    assert!(is_agent("agy") && display_of("agy") == Some("Antigravity"));
+    assert!(mcp_agent("claude") && mcp_agent("codex") && !mcp_agent("agy") && !mcp_agent("npm"));
+    assert!(remote_agent("claude") && remote_agent("codex") && !remote_agent("agy") && !remote_agent("npm"));
+    let only_agy = |line: &str, shell: Option<&str>, raw: &str| {
+        let raw = raw.to_owned();
+        with_extra_args(line, shell, move |id| (id == "agy").then(|| raw.clone()))
+    };
+    assert_eq!(only_agy("agy", Some("pwsh"), "--model 'gemini 3'"), "agy --model 'gemini 3'");
+    assert_eq!(
+        only_agy(&format!("agy --conversation {U}"), Some("pwsh"), "--mode plan"),
+        format!("agy --conversation {U} --mode plan")
+    );
+    assert_eq!(with("agy", Some("pwsh"), "--model opus", "--model o3"), "agy", "남의 인자는 붙지 않는다");
+    assert_eq!(only_agy("claude", Some("pwsh"), "--mode plan"), "claude");
+    let pv = preview_in(agy, "--mode plan", true, Some("pwsh"));
+    assert_eq!(pv.line.as_deref(), Some("agy --mode plan"), "codex 장식이 없다");
+    assert_eq!(preview_in(agy, "--dangerously-skip-permissions", true, None).dangerous, v(&["--dangerously-skip-permissions"]));
+    let infos = tauri::async_runtime::block_on(agent_args_targets());
+    let rows: Vec<(&str, bool, bool, bool)> = infos.iter().map(|i| (i.id, i.mcp, i.chat_mcp, i.remote)).collect();
+    assert_eq!(rows, [("claude", true, true, true), ("codex", true, true, true), ("agy", false, true, false)]);
+    // 채팅 타일 능력은 따로 — 터미널 모양 판정(`mcp_agent`)은 agy 에 false 그대로
+    assert!(chat_mcp_agent("claude") && chat_mcp_agent("codex") && chat_mcp_agent("agy") && !chat_mcp_agent("npm"));
+    // 프런트가 기대는 칸 이름
+    let wire = serde_json::to_value(&infos[2]).unwrap();
+    assert_eq!(wire, serde_json::json!({ "id": "agy", "display": "Antigravity", "mcp": false, "chatMcp": true, "remote": false }));
+    // 실행 인자 표에 들어도 지난 대화 목록 · 사용량 · 원격 목록 표에는 없다.
+    assert!(crate::agent_sessions::listed_target("agy").is_err());
+}
+
 #[test]
 fn dangerous_flags_are_reported_not_blocked() {
     let d = |t: &ArgsTarget, s: &str| dangerous_of(&p(s), t);

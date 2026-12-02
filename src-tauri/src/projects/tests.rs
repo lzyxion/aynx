@@ -305,6 +305,13 @@ fn normalize_trims_validates_and_drops_meaningless_fields() {
     let mut unknown = local("x", "n");
     unknown.agent = Some("npm ci".into());
     assert!(normalize(unknown).is_err());
+    // agy 는 로컬 프로젝트에만 — 원격 프로젝트의 에이전트로는 거절.
+    let mut agy = local("x", "n");
+    agy.agent = Some("agy".into());
+    assert_eq!(normalize(agy).unwrap().agent.as_deref(), Some("agy"));
+    let mut agy_remote = remote("r", "dev-01");
+    agy_remote.agent = Some("agy".into());
+    assert!(normalize(agy_remote).is_err());
 
     // 설정 스크립트 — 줄 끝을 맞추고 끝 공백·앞뒤 빈 줄을 뗀다. 공백뿐이면 없음. 제어 문자(탭 말고)는 거절.
     let mut sc = local("x", "n");

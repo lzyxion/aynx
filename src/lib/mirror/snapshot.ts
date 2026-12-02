@@ -56,12 +56,13 @@ export interface MirrorSnapshot {
 }
 
 export interface PaneView {
-  ai?: "claude" | "codex";
+  /** `agy` 는 채팅 타일에서만 */
+  ai?: "claude" | "codex" | "agy";
   agent?: AgentStatus;
   folder?: string;
 }
 
-const AI_KINDS: readonly string[] = ["claude", "codex"];
+const AI_KINDS: readonly string[] = ["claude", "codex", "agy"];
 const AGENT_STATES: readonly string[] = ["running", "permission", "finished"];
 const FOLDER_MAX = 64;
 export const MAX_WORKSPACES = 64;

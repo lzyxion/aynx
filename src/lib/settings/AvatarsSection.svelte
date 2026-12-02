@@ -60,6 +60,7 @@
     { slot: "app", domId: "app-icon", name: "settings.avatars.slot.app", where: "settings.avatars.slot.app.where" },
     { slot: "claude", domId: "avatar-claude", name: "settings.avatars.slot.claude", where: "settings.avatars.slot.cli.where" },
     { slot: "codex", domId: "avatar-codex", name: "settings.avatars.slot.codex", where: "settings.avatars.slot.cli.where" },
+    { slot: "agy", domId: "avatar-agy", name: "settings.avatars.slot.agy", where: "settings.avatars.slot.cli.where" },
   ] as const;
 
   let artists = $state<ArtistProfile[]>([]);
@@ -74,7 +75,12 @@
   });
 
   const full = $derived(avatarLibrary.list.length >= MAX_USER_APP_ICONS);
-  const used = $derived({ app: slotAvatarId("app"), claude: slotAvatarId("claude"), codex: slotAvatarId("codex") });
+  const used = $derived({
+    app: slotAvatarId("app"),
+    claude: slotAvatarId("claude"),
+    codex: slotAvatarId("codex"),
+    agy: slotAvatarId("agy"),
+  });
 
   /** 지운 그림 · 모르는 값이면 `null` — 칩에 세지 않는다 */
   function artistAvatar(a: ArtistProfile): string | null {
@@ -87,6 +93,7 @@
     if (used.app === id) out.push(t("settings.avatars.slot.app"));
     if (used.claude === id) out.push(t("settings.avatars.slot.claude"));
     if (used.codex === id) out.push(t("settings.avatars.slot.codex"));
+    if (used.agy === id) out.push(t("settings.avatars.slot.agy"));
     const names = artists.filter((a) => artistAvatar(a) === id).map((a) => `‘${a.name}’`);
     if (names.length > 0) out.push(t("settings.avatars.tip.artists", { names: names.join(" · ") }));
     return out;
@@ -625,6 +632,10 @@
       <button type="button" class="menu-row" role="menuitem" data-avatar-action="codex"
         onclick={() => runOnMenu(() => m.id, closeMenu, (id) => assignAvatar("codex", id))}
         >{t("settings.avatars.menu.useCli", { cli: t("settings.avatars.slot.codex") })}</button
+      >
+      <button type="button" class="menu-row" role="menuitem" data-avatar-action="agy"
+        onclick={() => runOnMenu(() => m.id, closeMenu, (id) => assignAvatar("agy", id))}
+        >{t("settings.avatars.menu.useCli", { cli: t("settings.avatars.slot.agy") })}</button
       >
       {#if user}
         <div class="menu-sep" role="separator"></div>

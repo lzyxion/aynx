@@ -2,7 +2,7 @@ import { isSavedSplit, parseNode, saveNode, type SavedLeaf, type SavedNode } fro
 import type { PaneKind, PaneNode } from "$lib/session";
 import { freshAgentAutorun } from "$lib/agent-sessions";
 import { lastModeOk } from "$lib/chat-tile/spec";
-import { aiIconName } from "$lib/pane-icons";
+import { aiIconName, aiLineTakesMcpToken } from "$lib/pane-icons";
 import type { ChatTileSpec } from "$lib/session/spec";
 
 /**
@@ -289,7 +289,7 @@ function leafFolder(leaf: SavedLeaf): string | undefined {
 /**
  * 첫 AI 칸만 바꾼다(모양까지). 칸이 그 모양을 못 받으면(`aiLeafTakes`) 트리 그대로 — 부르는 쪽이 먼저 본다.
  * 모양을 바꾸면 다른 모양에 딸린 칸은 버린다 — 터미널 → 채팅은 셸 · 실행 줄 · 스크롤 줄 수, 채팅 → 터미널은 모델 · 강도 · 권한 · 속도.
- * 로컬 터미널이면 MCP 토큰 표식도 켠다 — AI 타일이다(`newAiPane` 과 같다).
+ * 로컬 터미널이면 MCP 토큰 표식도 켠다 — AI 타일이다(`newAiPane` 과 같은 규칙 · agy 는 끈다).
  */
 export function withFirstAi(root: SavedNode, patch: FirstAiPatch): SavedNode {
   let done = false;
@@ -304,11 +304,15 @@ export function withFirstAi(root: SavedNode, patch: FirstAiPatch): SavedNode {
       }
       if (leaf.kind === "chat") {
         const cwd = patch.cwd ?? leafFolder(leaf);
-        return { kind: "local", ...(patch.shell ? { shell: patch.shell } : {}), autorun: patch.autorun, ...(cwd ? { cwd } : {}), injectMcpToken: true };
+        const mcp = aiLineTakesMcpToken(patch.autorun) ? { injectMcpToken: true } : {};
+        return { kind: "local", ...(patch.shell ? { shell: patch.shell } : {}), autorun: patch.autorun, ...(cwd ? { cwd } : {}), ...mcp };
       }
       const out: SavedLeaf = { ...leaf, autorun: patch.autorun };
       if (patch.cwd !== undefined) out.cwd = patch.cwd;
-      if (out.kind === "local") out.injectMcpToken = true;
+      if (out.kind === "local") {
+        if (aiLineTakesMcpToken(patch.autorun)) out.injectMcpToken = true;
+        else delete out.injectMcpToken;
+      }
       return out;
     }) ?? root
   );

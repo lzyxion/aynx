@@ -6,6 +6,7 @@
 // 정확히 친 이름은 늘 그 줄이 고른 줄이다 — 흐린 줄을 건너뛰어 다른 명령(`/doctor` → `/skill-doctor`)이 들어가면 안 된다.
 // 그대로 보내는 명령을 인자 없이 정확히 친 Enter 는 넣지 않고 보낸다(`slashEnterSends`).
 
+import type { ChatTileCli } from "$lib/session/spec";
 import type { ChatTileCommands } from "./chat-tile-api";
 
 export type SlashClass = "pass" | "aynx" | "terminal" | "hidden";
@@ -162,11 +163,21 @@ export const CODEX_SLASH: SlashTable = Object.freeze({
   argsTerminal: Object.freeze([]),
 });
 
+/** Antigravity — 앱이 스스로 하는 줄만. 서버가 CLI 목록을 싣지 않으니 그 밖의 `/글` 은 그대로 보낸다 */
+export const AGY_SLASH: SlashTable = Object.freeze({
+  aynx: Object.freeze([act("model", "model"), actAs("effort", act("effort", "model")), act("new", "newChat", "clear")]),
+  terminal: Object.freeze([]),
+  fixedPass: Object.freeze([]),
+  hiddenPrefix: null,
+  hidden: Object.freeze([]),
+  argsTerminal: Object.freeze([]),
+});
+
 const GROUP_ORDER: readonly SlashGroup[] = ["aynx", "builtin", "skill", "command", "terminal"];
 const NAME_RE = /^[A-Za-z0-9._:-]{1,96}$/;
 
-function tableOf(cli: "claude" | "codex"): SlashTable {
-  return cli === "codex" ? CODEX_SLASH : CLAUDE_SLASH;
+function tableOf(cli: ChatTileCli): SlashTable {
+  return cli === "codex" ? CODEX_SLASH : cli === "agy" ? AGY_SLASH : CLAUDE_SLASH;
 }
 
 const low = (s: string) => s.toLowerCase();
@@ -207,7 +218,7 @@ function cleanAliases(v: unknown): string[] {
 const blank = { insert: "", description: "", hint: "", action: null, skill: false, word: null, typed: false } as const;
 
 /** (b) 줄은 CLI 목록에 없어도 늘 · (c) 는 CLI 목록에 있으면 늘, 목록에 없는 고정 이름은 `typed` · 숨김은 빼고 · Claude 목록이 없으면 고정 (a) 줄 */
-export function slashEntries(cli: "claude" | "codex", cmds: ChatTileCommands | null): SlashEntry[] {
+export function slashEntries(cli: ChatTileCli, cmds: ChatTileCommands | null): SlashEntry[] {
   const t = tableOf(cli);
   const list = Array.isArray(cmds?.commands) ? cmds.commands.filter((c) => c && typeof c.name === "string" && NAME_RE.test(c.name)) : [];
   const out: SlashEntry[] = t.aynx.map((r) => ({ ...blank, name: r.name, aliases: [...r.aliases], group: "aynx", cls: "aynx", action: r.action, word: r.word }));
@@ -348,7 +359,7 @@ export function slashEnterSends(rows: readonly SlashEntry[], at: number, query: 
  * 보내기 직전 — 첫 낱말 전체가 `/이름`(`[A-Za-z0-9._:-]`)일 때만 보고, 정확히 같은 이름(별칭 포함 · 대소문자 무시)만 가른다.
  * 경로 같은 `/etc/hosts` · 목록에 없는 `/x` 는 "send". 고정 표가 `entries` 보다 먼저다.
  */
-export function slashIntent(cli: "claude" | "codex", text: string, entries: readonly SlashEntry[]): SlashIntent {
+export function slashIntent(cli: ChatTileCli, text: string, entries: readonly SlashEntry[]): SlashIntent {
   // 앞 빈칸을 CLI 가 걷어 명령으로 받을 수 있다 — 막는 쪽으로 본다
   const m = /^\/([A-Za-z0-9._:-]+)(?=\s|$)/.exec(text.trimStart());
   if (!m) return { kind: "send" };

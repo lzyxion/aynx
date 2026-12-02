@@ -292,6 +292,15 @@ pub(crate) fn normalize(mut p: Project) -> Result<Project, String> {
         .host
         .map(|h| h.trim().to_string())
         .filter(|h| !h.is_empty());
+    if let (Some(a), Some(_)) = (&p.agent, &p.host) {
+        if !crate::agent_args::remote_agent(a) {
+            return Err(tr!(
+                ko: "{name} 는 원격 프로젝트의 에이전트로 쓸 수 없습니다 — 로컬에서만 씁니다",
+                en: "{name} cannot be the agent of a remote project — it runs locally only",
+                name = crate::agent_args::display_of(a).unwrap_or(a)
+            ));
+        }
+    }
     p.shell = p
         .shell
         .map(|s| s.trim().to_string())

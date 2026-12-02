@@ -374,6 +374,7 @@ impl chat_proc::Host for ProducerChat {
         let agent = match st.cli {
             Cli::Claude => "claude",
             Cli::Codex => "codex",
+            Cli::Agy => unreachable!("프로듀서 열기는 agy 를 받지 않는다"),
         };
         for conv in st.conversation.iter().chain(st.conv_seen.iter()) {
             crate::agent_state::note_released(agent, conv);

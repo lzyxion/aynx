@@ -28,6 +28,8 @@ pub(crate) const SUMMARY_MAX: usize = 200;
 pub(crate) enum Cli {
     Claude,
     Codex,
+    /// 채팅 타일 · 사이드 채팅만 — 프로듀서 · 오케스트레이션의 문자열 판독은 이 값을 내지 않는다.
+    Agy,
 }
 
 /// 갈라 오기의 원본은 Rust 가 색인에서 찾은 대화 id 다 — 경로는 프런트에서 받지 않는다.
@@ -66,6 +68,8 @@ pub(crate) enum ResolvedBy {
     Auto,
     /// 사람이 그 채팅에서 허용한 종류(허용 목록)라 세션 서버가 허용으로 답했다.
     Remembered,
+    /// agy 사이드 채팅의 고정 허용(Aynx 읽기 일곱) — 모드 · 허용 목록과 무관하다. `side_chat::agy_side` 만 쓴다.
+    Fixed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -145,6 +149,7 @@ pub(crate) enum Ev {
         by: ResolvedBy,
     },
     /// 서버가 카드 없이 대신 허용한 요청 — 어댑터는 내지 않는다. 코어 장부에는 `Permission` 으로 적히고 화면으로 나가는 몸만 이 꼴이다.
+    /// 예외: agy 사이드 채팅의 고정 허용은 감싸는 층(`agy_side`)이 이 꼴로 곧바로 낸다(장부에 `Permission` 이 서지 않는다).
     PermissionAuto {
         request_id: String,
         kind: PermKind,

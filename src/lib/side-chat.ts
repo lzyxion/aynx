@@ -1,7 +1,7 @@
 // 사이드 채팅의 순수 층 — 저장 모양(`<데이터 루트>/sidechat/chats.json`) · 띄우는 모양 · 제목. 아무것도 부르지 않는다.
 
-import { nextHistoryStreamId } from "$lib/session";
-import type { SideChatCli, SideChatMode } from "$lib/side-chat-api";
+import { nextHistoryStreamId, offeredAiClis, type AiCli } from "$lib/session";
+import type { SideChatAnyCli, SideChatCli, SideChatMode } from "$lib/side-chat-api";
 import { parseTileLink, parseTileLinks, type SideChatTileLink } from "$lib/side-chat-link";
 
 /** v1(PTY 세션) 사이드 채팅 타일의 스트림 머리 — 옛 판에서 올라온 사용자의 남은 세션을 첫 부팅이 한 번 닫는 데만 남는다. */
@@ -126,7 +126,7 @@ function parseForkedFrom(raw: unknown): SideChat["forkedFrom"] {
   const o = raw as Record<string, unknown>;
   const agent = str(o.agent);
   const conv = str(o.conv);
-  return sideChatCliOk(agent) && UUID_RE.test(conv) ? { agent, conv: conv.toLowerCase() } : null;
+  return sideChatForkCliOk(agent) && UUID_RE.test(conv) ? { agent, conv: conv.toLowerCase() } : null;
 }
 
 /** 깨졌으면 빈 목록 — 이 파일이 깨져도 독은 빈 채로 선다. v1 의 `stream` 칸은 `legacyStreams` 로만 남는다 */
@@ -231,8 +231,19 @@ export function newSideChatId(): string {
   return nextHistoryStreamId().slice(0, 16);
 }
 
-export function sideChatCliOk(cli: string): cli is SideChatCli {
+/** 사이드 채팅 목록 · 열기의 문 — 갈라 오기 판정은 `sideChatForkCliOk`(Antigravity 없음) */
+export function sideChatCliOk(cli: string): cli is SideChatAnyCli {
+  return sideChatForkCliOk(cli) || cli === "agy";
+}
+
+/** 타일 대화에서 갈라 오기 · 프로듀서 · 오케스트레이션이 쓰는 CLI — Antigravity 는 들지 않는다 */
+export function sideChatForkCliOk(cli: string): cli is SideChatCli {
   return cli === "claude" || cli === "codex";
+}
+
+/** 독 · 폰 · 원격 창의 CLI 고르기 — 설치했고 꺼 두지 않은 것만, `list_ai_clis` 차례 그대로 */
+export function sideChatOfferedClis(clis: readonly AiCli[], disabled: readonly string[]): { command: string; id: string; name: string }[] {
+  return offeredAiClis(clis, disabled).filter((c) => sideChatCliOk(c.id));
 }
 
 export function sideChatConversation(chat: Pick<SideChat, "links">, cli: string): string | null {
@@ -258,7 +269,7 @@ export function sideChatForkSource(
   link: { agent: string; id: string } | null | undefined,
 ): { agent: SideChatCli; conv: string } | null {
   if (!mainWindow || kind !== "local" || !link) return null;
-  return sideChatCliOk(link.agent) && UUID_RE.test(link.id) ? { agent: link.agent, conv: link.id.toLowerCase() } : null;
+  return sideChatForkCliOk(link.agent) && UUID_RE.test(link.id) ? { agent: link.agent, conv: link.id.toLowerCase() } : null;
 }
 
 export function sideChatForkTitle(name: string): string {
@@ -341,6 +352,80 @@ export function sideChatEffortChoices(
     if (e && sideChatEffortOk(e) && !out.includes(e)) out.push(e);
   }
   return out;
+}
+
+/**
+ * CLI 가 `ready` 로 마지막에 알린 모델 목록 · 모델별 강도 표 — 띄우기 전 메뉴가 `ready` 대신 같은 함수(`sideChatModelChoices` ·
+ * `sideChatEffortChoices`)에 넣는다. 기억 자리는 `app/chat-tile-seen`(CLI 별 · 면별 `localStorage`).
+ */
+export interface CliLists {
+  /** 빈 목록은 기억하지 않는다 */
+  models: string[];
+  /** 열쇠 `""` = Default(CLI 기본) 모델의 강도 */
+  efforts: Record<string, string[]>;
+}
+
+const LISTS_CLIS_MAX = 8;
+const LISTS_MODELS_MAX = 64;
+const LISTS_LEVELS_MAX = 16;
+
+/** 낱말 · 개수가 하나라도 틀리면 null(없는 것으로) */
+export function cliListsOf(raw: unknown): CliLists | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const word = (v: unknown, ok: (s: string) => boolean): v is string => typeof v === "string" && v !== "" && ok(v);
+  if (!Array.isArray(r.models) || r.models.length === 0 || r.models.length > LISTS_MODELS_MAX) return null;
+  if (!r.models.every((m) => word(m, sideChatModelOk))) return null;
+  if (!r.efforts || typeof r.efforts !== "object" || Array.isArray(r.efforts)) return null;
+  const entries = Object.entries(r.efforts as Record<string, unknown>);
+  if (entries.length > LISTS_MODELS_MAX + 1) return null;
+  const efforts: Record<string, string[]> = {};
+  for (const [k, v] of entries) {
+    if (!sideChatModelOk(k) || !Array.isArray(v) || v.length > LISTS_LEVELS_MAX) return null;
+    if (!v.every((e) => word(e, sideChatEffortOk))) return null;
+    efforts[k] = [...v];
+  }
+  return { models: [...(r.models as string[])], efforts };
+}
+
+/** 기억 전체(`{ [cli]: CliLists }`) — 틀린 줄은 버린다 */
+export function parseCliLists(text: string | null): Record<string, CliLists> {
+  let raw: unknown;
+  try {
+    raw = text ? JSON.parse(text) : null;
+  } catch {
+    return {};
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, CliLists> = {};
+  for (const [cli, v] of Object.entries(raw as Record<string, unknown>).slice(0, LISTS_CLIS_MAX)) {
+    const lists = CLI_RE.test(cli) ? cliListsOf(v) : null;
+    if (lists) out[cli] = lists;
+  }
+  return out;
+}
+
+/**
+ * `ready` 하나로 새 기억 — 통째로 바꾼다. 빈 모델 목록이면 null(기억을 그대로 둔다).
+ * `""` 열쇠는 CLI 기본으로 뜬 새 대화의 것만 믿는다(`defaultOk` — Codex · Antigravity 는 뜬 스레드 모델의 강도를 싣는다) · 아니면 앞 기억의 것을 잇는다.
+ */
+export function nextCliLists(
+  ready: { models: readonly string[]; efforts: Readonly<Record<string, readonly string[]>> },
+  prev: CliLists | null,
+  defaultOk: boolean,
+): CliLists | null {
+  // 전선 값 그대로 올 수 있다(옛 서버 · 칸 없음) — 틀린 모양은 빈 목록과 같이
+  const models = Array.isArray(ready.models) ? sideChatModelChoices("", null, ready.models).slice(0, LISTS_MODELS_MAX) : [];
+  if (models.length === 0 || !ready.efforts || typeof ready.efforts !== "object") return null;
+  const efforts: Record<string, string[]> = {};
+  const put = (k: string, levels: readonly string[]) => {
+    if (!sideChatModelOk(k) || Object.keys(efforts).length >= LISTS_MODELS_MAX + 1) return;
+    efforts[k] = sideChatEffortChoices({ [k]: levels }, k, []).slice(0, LISTS_LEVELS_MAX);
+  };
+  const def = defaultOk ? ready.efforts[""] : prev?.efforts[""];
+  if (def) put("", def);
+  for (const [k, v] of Object.entries(ready.efforts)) if (k !== "" && Array.isArray(v)) put(k, v);
+  return { models, efforts };
 }
 
 export function sortSideChats<T extends Pick<SideChat, "usedAt" | "createdAt">>(chats: readonly T[]): T[] {

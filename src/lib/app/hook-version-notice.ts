@@ -1,6 +1,6 @@
 import type { PaneSpec } from "$lib/session";
 import { createOnceGate, hookNoticeKey, hookOutdated, sentVersionOf } from "$lib/hook-version";
-import { hookTargets, loadHookTargets } from "$lib/app/agent-hooks.svelte.js";
+import { loadHookTargets, remoteHookTargets } from "$lib/app/agent-hooks.svelte.js";
 import { installRemoteHooksOn } from "$lib/app/remote-hooks";
 import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
 import { sessionOf } from "$lib/app/sessions.svelte.js";
@@ -54,7 +54,7 @@ async function reinstallRemote(paneId: string, alias: string, kind: string): Pro
     return;
   }
   await loadHookTargets().catch(() => {});
-  const target = hookTargets().find((x) => x.id === kind);
+  const target = remoteHookTargets().find((x) => x.id === kind);
   if (!target) return;
   await installRemoteHooksOn(id, alias, target);
 }

@@ -45,11 +45,30 @@ export function effectiveDefaultShellId(
 
 /** Rust `AiCli` 계약 */
 export interface AiCli {
-  /** 안정 id (`"claude"` · `"codex"`) — 등록·상태 조회의 키 */
+  /** 안정 id (`"claude"` · `"codex"` · `"agy"`) — 등록·상태 조회의 키 */
   id: string;
   name: string;
   command: string;
   installed: boolean;
+  /** 터미널 모양이 Aynx MCP · 외부 MCP · 타일 MCP 토큰을 싣는다(agy = 거짓) — 옛 서버가 칸을 안 주면 참으로 본다 */
+  mcp?: boolean;
+  /** 원격(SSH) 프로젝트 · 호스트 · 원격 훅에 나온다(agy = 거짓) — 칸이 없으면 참 */
+  remote?: boolean;
+}
+
+/** 터미널 모양이 MCP 를 싣는가 — `mcp` 칸이 거짓인 CLI(agy)만 아니다 · 칸이 없는 행(옛 판 · 폴백)은 참. Aynx 세션 서버 대상 칩이 쓴다 */
+export function terminalMcpCapable(row: { mcp?: boolean } | null | undefined): boolean {
+  return row?.mcp !== false;
+}
+
+/** 어느 모양으로든 MCP 를 싣는가(터미널 또는 채팅) — 외부 MCP 서버 대상 칩이 쓴다 · `chatMcp` 칸이 없으면 `mcp` 와 같다고 본다 */
+export function anyFormMcpCapable(row: { mcp?: boolean; chatMcp?: boolean } | null | undefined): boolean {
+  return terminalMcpCapable(row) || row?.chatMcp === true;
+}
+
+/** `remote` 칸이 거짓인 CLI 만 아니다 */
+export function remoteCapable(row: { remote?: boolean } | null | undefined): boolean {
+  return row?.remote !== false;
 }
 
 /**

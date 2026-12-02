@@ -126,12 +126,13 @@
   let rootEl = $state<HTMLElement | null>(null);
   let avatarsBtn = $state<HTMLButtonElement | null>(null);
 
-  const AVATAR_ANCHORS = new Set(["ai-icon-style", "avatar-library", "app-icon", "avatar-claude", "avatar-codex"]);
+  const AVATAR_ANCHORS = new Set(["ai-icon-style", "avatar-library", "app-icon", "avatar-claude", "avatar-codex", "avatar-agy"]);
 
   const AVATAR_SLOTS = [
     { slot: "app", name: "settings.avatars.slot.app" },
     { slot: "claude", name: "settings.avatars.slot.claude" },
     { slot: "codex", name: "settings.avatars.slot.codex" },
+    { slot: "agy", name: "settings.avatars.slot.agy" },
   ] as const;
 
   function avatarThumb(id: string): string {

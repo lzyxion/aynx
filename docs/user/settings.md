@@ -677,6 +677,7 @@ Examples (tooltip text is a value written to `settings.toml`, so it is in Englis
 
 The **MCP** menu of the settings window manages the server list and which targets to load on the next agent launch.
 The AI agents menu holds CLI install status, the start folder, hooks, launch options and extra arguments.
+Antigravity (`agy`) has a row there too, after Claude Code and Codex; it runs on this PC only (no remote projects or host arguments). Turning it off also removes it from the side chat's agent choices.
 
 The session server selection and the external server list are saved or reverted with the settings window's **[Save]·[Cancel]**, along with the other options.
 Escape, the backdrop and the close button close the settings window. On a server add or edit screen, Escape first returns to the list.
@@ -702,8 +703,9 @@ External MCP servers such as Playwright and filesystem are added, edited and del
 Fields enter the list (the settings draft) only on [Add]/[Save], and they are kept in the file by the settings window's [Save]. The fixed row (session server) has no
 edit screen.
 The **Use** switch in the list and on the add and edit screens turns the server itself on or off, and rows turned off are dimmed.
-The Claude Code · Codex chips choose only the **targets to load into**. Turning a server off keeps the target selection, and the chips remain editable.
-New servers are on by default, and existing entries with no target information appear with both chips selected.
+The Claude Code · Codex · Antigravity chips choose only the **targets to load into**. Turning a server off keeps the target selection, and the chips remain editable.
+Antigravity applies to its chat-form tile only; its terminal-form tile gets no MCP server.
+New servers are on by default with every chip selected, and entries with no target information also appear with every chip selected. An entry saved with only Claude Code · Codex keeps Antigravity off until you select it.
 The list shows all external servers together, and a chip next to the name shows **All projects** or a project name.
 App-wide entries come first, and project entries follow in project name order. The scope is chosen on the add and edit screens, either
 **All projects** or a registered local project, and a new server's default scope is app-wide. App-wide entries apply to all

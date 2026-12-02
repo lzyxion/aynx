@@ -1983,3 +1983,68 @@ fn claude_queued_commands_show_only_human_prompts() {
     let png = data_encoding::BASE64.decode(PNG_1X1.as_bytes()).unwrap();
     assert_eq!(pic_bytes(&file, &u.pictures[0]).unwrap(), png);
 }
+
+/// agy 기록(`transcript_full.jsonl` · 1.5.21 실측 사본) — 사람 말은 `<USER_REQUEST>` 안만 · 도구 결과는 앞 step 의 호출과 짝 · 거절 · 시스템 줄 · 생각.
+#[test]
+fn agy_transcript_pairs_results_with_the_previous_step() {
+    let file = include_str!("../side_chat/fixtures/agy-1.5.21-transcript.jsonl");
+    let p = page(file, None, 200, agy_events);
+    assert_eq!(roles(&p), ["user", "assistant", "user", "tool", "user", "tool", "assistant", "user", "tool", "assistant", "user", "user", "assistant"]);
+    let t = texts(&p);
+    assert_eq!(t[0], "Reply with exactly the word PONG-7341 and nothing else.");
+    assert_eq!(t[1], "PONG-7341");
+    let tools: Vec<&ToolCall> = p.items.iter().filter_map(|i| i.tool.as_ref()).collect();
+    assert_eq!(tools.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["run_command", "write_file", "mcp__aynx-probe__probe_echo"]);
+    assert!(tools[0].error && tools[0].denied && tools[0].output.as_deref().is_some_and(|o| o.starts_with("permission check failed")));
+    assert_eq!(tools[1].output.as_deref(), Some("Created file."), "시각 줄을 걷는다");
+    assert!(!tools[1].error && !tools[1].denied);
+    assert_eq!(tools[2].output.as_deref(), Some("probe-echo:hi"));
+    assert!(!t.iter().any(|x| x.contains("SYSTEM_MESSAGE") || x.contains("ADDITIONAL_METADATA")));
+}
+
+/// 한 step 의 호출이 여럿이면 첫 호출만 짝이 맞는다 — 실측 자료가 없는 꼴이라 짝 없는 결과가 따로 보이는 것까지만 정한다.
+#[test]
+fn agy_transcript_several_calls_in_one_step() {
+    let file = [
+        json!({"step_index": 3, "type": "PLANNER_RESPONSE", "content": "", "tool_calls": [{"name": "view_file", "args": {"Path": "a"}}, {"name": "view_file", "args": {"Path": "b"}}]}),
+        json!({"step_index": 4, "type": "GENERIC", "status": "DONE", "content": "Created At: x\nCompleted At: y\nA"}),
+        json!({"step_index": 5, "type": "GENERIC", "status": "DONE", "content": "B"}),
+        json!({"step_index": 6, "type": "USER_INPUT", "content": "no tags"}),
+        json!({"step_index": 7, "type": "SYSTEM_MESSAGE", "content": "x"}),
+    ]
+    .iter()
+    .map(|v| format!("{v}\n"))
+    .collect::<String>();
+    let p = page(&file, None, 200, agy_events);
+    let tools: Vec<&ToolCall> = p.items.iter().filter_map(|i| i.tool.as_ref()).collect();
+    assert_eq!(tools.len(), 3);
+    assert_eq!((tools[0].name.as_str(), tools[0].output.as_deref()), ("view_file", Some("A")));
+    assert_eq!((tools[1].name.as_str(), tools[1].output.as_deref()), ("view_file", None));
+    assert_eq!((tools[2].name.as_str(), tools[2].output.as_deref()), ("", Some("B")));
+    assert_eq!(roles(&p), ["tool", "tool", "tool"], "꼬리표 없는 사람 줄 · 시스템 줄은 싣지 않는다");
+}
+
+/// 기록 쪽 명령의 길 — `target("agy")` 가 서고 기록 · 제목을 읽지만 목록용 표(`TARGETS`)에는 없다.
+#[test]
+fn agy_transcript_reads_through_the_agy_target() {
+    let t = crate::agent_sessions::target("agy").unwrap();
+    assert!(crate::agent_sessions::TARGETS.iter().all(|x| x.id != "agy"));
+    assert!(crate::agent_sessions::listed_target("agy").is_err());
+    let id = "0a000000-0000-4000-8000-000000000001";
+    let root = std::env::temp_dir().join(format!("aynx-agy-transcript-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let path = root.join("brain").join(id).join(".system_generated").join("logs").join("transcript_full.jsonl");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, include_str!("../side_chat/fixtures/agy-1.5.21-transcript.jsonl")).unwrap();
+    std::fs::create_dir_all(root.join("annotations")).unwrap();
+    std::fs::write(root.join("annotations").join(format!("{id}.pbtxt")), "title:\"Command to Reply PONG-7341\"").unwrap();
+    let roots = vec![root.clone()];
+    let p = transcript_in(t, &roots, id, None, None).unwrap();
+    assert_eq!(p.title.as_deref(), Some("Command to Reply PONG-7341"));
+    assert_eq!(p.items.first().and_then(|i| i.text.as_deref()), Some("Reply with exactly the word PONG-7341 and nothing else."));
+    // 폴더(메타)를 모르면 잇기는 못 찾음 · 기록은 읽힌다
+    assert_eq!(crate::agent_sessions::recorded_cwd_in(t, &roots, id), Err(crate::agent_sessions::CwdMiss::NotFound));
+    assert!(transcript_in(t, &roots, "0a000000-0000-4000-8000-000000000002", None, None).is_err());
+    assert!(crate::agent_sessions::join_argv(&(t.resume_argv)(id)).is_err(), "터미널 명령이 없다");
+    let _ = std::fs::remove_dir_all(&root);
+}

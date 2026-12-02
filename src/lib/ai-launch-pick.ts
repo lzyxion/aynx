@@ -1,5 +1,7 @@
 /** AI CLI 고르기 상자(`AiLaunchPicker.svelte`)의 줄 짓기 — 후보가 하나면 상자 없이 곧바로 연다 */
 
+import type { ChatTileCli } from "$lib/session/spec";
+
 export interface AiLaunchCli {
   command: string;
   id: string;
@@ -11,13 +13,13 @@ export interface AiLaunchRow {
   /** 아니면 흐리게 — 골라도 열고 설치 안내 */
   installed: boolean;
   digit: string | null;
-  /** 채팅 모양으로도 열 수 있다 — 실험 설정이 켜졌고 채팅 모양이 있는 CLI(Claude Code · Codex)만 */
+  /** 채팅 모양으로도 열 수 있다 — 실험 설정이 켜졌고 채팅 모양이 있는 CLI만 */
   chat: boolean;
 }
 
-/** 채팅 모양 AI 타일을 여는 CLI — 서버 채팅 어댑터가 아는 둘 */
-export function chatTileCli(id: string): id is "claude" | "codex" {
-  return id === "claude" || id === "codex";
+/** 채팅 모양 AI 타일을 여는 CLI — 서버 채팅 어댑터가 아는 셋 */
+export function chatTileCli(id: string): id is ChatTileCli {
+  return id === "claude" || id === "codex" || id === "agy";
 }
 
 /** `[ai] launch_form` — 생략 · 모르는 값은 터미널 */

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  AGY_MODES,
   CLAUDE_MODES,
   CLI_MODE_WORD,
   CODEX_MODES,
@@ -65,6 +66,18 @@ describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
     for (const m of CODEX4) expect(chatModeView("codex", null, m)).toMatchObject({ current: m, foreign: false, choices: CODEX4 });
   });
 
+  it("Antigravity — Claude 와 같은 낱말 넷 · 띄우기 전 줄은 넷 다 · 알린 뒤에는 서버 목록", () => {
+    expect(chatModeView("agy", null, null)).toEqual({ current: null, foreign: false, choices: ["default", "acceptEdits", "auto", "plan"] });
+    expect(chatModeView("agy", { mode: "acceptEdits", choices: ["default", "acceptEdits", "auto", "plan"] }, "plan")).toEqual({
+      current: "acceptEdits",
+      foreign: false,
+      choices: ["default", "acceptEdits", "auto", "plan"],
+    });
+    // 어댑터가 바꾸지 못한 CLI 낱말(`accept-edits`)이 오면 표지일 뿐 줄이 아니다
+    expect(chatModeView("agy", { mode: "accept-edits", choices: ["default", "accept-edits"] }, null)).toEqual({ current: "accept-edits", foreign: true, choices: ["default"] });
+    expect(["default", "acceptEdits", "auto", "plan"].map(cliModeWord)).toEqual(["Manual", "Accept edits", "Auto", "Plan"]);
+  });
+
   it("Codex 가 알리지 않은 권한은 줄에서 빠진다", () => {
     expect(chatModeView("codex", { mode: "auto", choices: ["readOnly", "auto"] }, null)).toEqual({ current: "auto", foreign: false, choices: ["readOnly", "auto"] });
   });
@@ -86,6 +99,9 @@ describe("permModeOk — 명세 · open 에 실을 수 있는 값", () => {
       expect(permModeOk("codex", bad)).toBe(false);
     }
     expect(permModeOk("gemini", "plan")).toBe(false);
+    expect([...AGY_MODES]).toEqual(["default", "acceptEdits", "auto", "plan"]);
+    for (const m of AGY_MODES) expect(permModeOk("agy", m)).toBe(true);
+    for (const bad of ["accept-edits", "readOnly", "fullAccess", "bypassPermissions", "Manual", null]) expect(permModeOk("agy", bad)).toBe(false);
   });
 });
 

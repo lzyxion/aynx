@@ -28,7 +28,7 @@ pub struct McpEnv {
 pub struct McpServer {
     pub name: String,
     pub enabled: bool,
-    /// 없으면 두 에이전트 모두(옛 설정 호환), 빈 배열이면 주입하지 않는다. 모르는 id 는 무시한다.
+    /// 없으면 능력이 있는 에이전트 모두(옛 설정 호환 — 터미널 모양은 `mcp_agent`, 채팅 타일은 `chat_mcp_agent`), 빈 배열이면 주입하지 않는다. 모르는 id 는 무시한다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agents: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -210,14 +210,19 @@ pub async fn agent_mcp_validate(server: McpServer, existing_names: Vec<String>) 
     }).await.unwrap_or_else(|_| Some(tr!(ko: "MCP 서버를 검증하지 못했습니다", en: "Could not validate the MCP server")))
 }
 
+/// 터미널 모양 · 셸 타일 — 능력은 `mcp_agent`(agy 는 false).
 fn enabled(servers: &[McpServer], agent: &str) -> Vec<McpServer> {
+    enabled_if(servers, agent, crate::agent_args::mcp_agent(agent))
+}
+
+fn enabled_if(servers: &[McpServer], agent: &str, capable: bool) -> Vec<McpServer> {
     let mut clean = servers.to_vec();
     clean_servers(&mut clean);
     clean
         .into_iter()
         .filter(|s| {
             s.enabled
-                && crate::agent_args::is_agent(agent)
+                && capable
                 && s.agents
                     .as_ref()
                     .is_none_or(|agents| agents.iter().any(|id| id == agent))
@@ -566,14 +571,22 @@ fn sessions_for<'a>(
 }
 
 fn sessions_pref_on(agent: &str, prefs: &crate::settings::AiPrefs) -> bool {
-    crate::agent_args::is_agent(agent)
+    crate::agent_args::mcp_agent(agent)
         && prefs.mcp_sessions_enabled.unwrap_or(true)
         && prefs.mcp_sessions_agents.as_ref().is_none_or(|agents| agents.iter().any(|id| id == agent))
 }
 
 /// 채팅 타일에 Aynx 세션 서버를 싣나 — AI 타일과 같은 설정 판정. 블로킹(설정 파일).
 pub(crate) fn chat_tile_sessions_on(agent: &str) -> bool {
-    sessions_pref_on(agent, &crate::settings::agent_mcp_prefs())
+    chat_tile_pref_on(agent, &crate::settings::agent_mcp_prefs())
+}
+
+/// agy 채팅 타일만 전역 스위치 하나로 — `mcp_agent("agy")` 는 터미널 모양 판정이라 false 그대로 두고, 에이전트 목록(설정 화면에 agy 칩 없음)은 보지 않는다.
+pub(crate) fn chat_tile_pref_on(agent: &str, prefs: &crate::settings::AiPrefs) -> bool {
+    if agent == "agy" {
+        return prefs.mcp_sessions_enabled.unwrap_or(true);
+    }
+    sessions_pref_on(agent, prefs)
 }
 
 /// 파일 실패는 이 장식만 빼고 띄우기는 계속한다. 실행 설정 파일을 쓰기 전에 세션 서버에 주장한다. 블로킹(파일 · 파이프 왕복).
@@ -601,7 +614,7 @@ pub(crate) fn configured_tokens(
     sessions: Option<&SessionsServer>,
     stream: Option<&str>,
 ) -> Vec<String> {
-    if shell.is_some_and(|s| s.starts_with("wsl:")) || !crate::agent_args::is_agent(agent) {
+    if shell.is_some_and(|s| s.starts_with("wsl:")) || !crate::agent_args::mcp_agent(agent) {
         return Vec::new();
     }
     let prefs = crate::settings::agent_mcp_prefs();
@@ -669,8 +682,9 @@ pub(crate) fn side_chat_servers(cwd: Option<&str>) -> Vec<McpServer> {
 }
 
 /// 채팅 타일 — AI 타일과 같은 고르기(프로젝트 덮기 → 켬 · 대상 칩). 사이드 채팅 칩(`side_chat`)은 보지 않는다.
+/// 능력은 `chat_mcp_agent` — 대상이 없는(`None` = 모두) 서버는 agy 채팅 타일에도 실린다.
 pub(crate) fn chat_tile_selected(servers: &[McpServer], agent: &str, project: Option<&str>) -> Vec<McpServer> {
-    enabled(&servers_for_project(servers, project), agent)
+    enabled_if(&servers_for_project(servers, project), agent, crate::agent_args::chat_mcp_agent(agent))
 }
 
 /// 세션 서버가 저장된 설정을 직접 읽는다 — 목록은 op 몸 · 프런트 인자로 오지 않는다. 블로킹.

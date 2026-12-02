@@ -3,17 +3,20 @@
 // Codex 는 두 축이다 — 작업 모드(Default/Plan · `collabMode`)와 실행 권한(`permMode`). Plan 은 권한이 아니다.
 // Codex Full Access(`--yolo`)는 사람이 타일에서 고르는 값으로만 있다(사용자 승인) — AI 가 바꾸는 길은 없다.
 
+import type { ChatTileCli } from "$lib/session/spec";
 import type { ChatTileCliMode } from "./chat-tile-api";
 
 /** 명세 · open 에 실을 수 있는 값 — 미지원 모델의 Claude `auto` 는 CLI 가 오류 없이 `default` 로 뜨고 서버가 그 알림을 따라간다 */
 export const CLAUDE_MODES: readonly string[] = ["default", "acceptEdits", "plan", "auto"];
 /** Codex 실행 권한 — 메뉴 순서 그대로(Ask for approval · Approve for me · Full Access · Read Only) */
 export const CODEX_MODES: readonly string[] = ["auto", "autoReview", "fullAccess", "readOnly"];
+/** Antigravity — Claude 와 같은 id · 낱말(서버 어댑터가 `acceptEdits` ⇄ `accept-edits` 를 바꾼다) */
+export const AGY_MODES: readonly string[] = ["default", "acceptEdits", "auto", "plan"];
 /** Codex 작업 모드 */
 export const COLLAB_MODES: readonly string[] = ["default", "plan"];
 
 function modesOf(cli: string): readonly string[] {
-  return cli === "claude" ? CLAUDE_MODES : cli === "codex" ? CODEX_MODES : [];
+  return cli === "claude" ? CLAUDE_MODES : cli === "codex" ? CODEX_MODES : cli === "agy" ? AGY_MODES : [];
 }
 
 export function permModeOk(cli: string, v: unknown): v is string {
@@ -45,11 +48,11 @@ export interface ChatModeView {
   current: string | null;
   /** current 가 choices 밖(사용자 설정의 bypass · 묻지 않기 · Codex custom) */
   foreign: boolean;
-  /** 메뉴 줄 — cliMode.choices, 없으면 칩이 내는 값 전부(Claude 넷 · Codex 넷) */
+  /** 메뉴 줄 — cliMode.choices, 없으면 칩이 내는 값 전부(CLI 마다 넷) */
   choices: string[];
 }
 
-export function chatModeView(cli: "claude" | "codex", cliMode: ChatTileCliMode | null, permMode: string | null): ChatModeView {
+export function chatModeView(cli: ChatTileCli, cliMode: ChatTileCliMode | null, permMode: string | null): ChatModeView {
   const allowed = modesOf(cli);
   // 서버가 알린 목록이어도 칩이 내는 값 밖은 메뉴에 두지 않는다. 띄우기 전 Claude `auto` 는 늘 보인다 —
   // 미지원 모델이면 CLI 가 오류 없이 `default` 로 뜨고 칩은 알린 모드 · choices 를 따른다

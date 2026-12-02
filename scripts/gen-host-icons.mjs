@@ -28,6 +28,8 @@
  * 2. `npm run gen:icons` 를 돌리고 생성 파일을 함께 커밋한다.
  * 3. 이름이 없으면 스크립트가 **그 자리에서 멈춘다** (조용히 빠뜨리면 고르개에서만 사라져
  *    한참 뒤에 발견된다). 세트에 그 로고가 없으면 다른 세트를 쓰거나 목록에서 뺀다.
+ * 4. 어느 세트에도 없으면 받은 SVG 를 `scripts/host-icons-local/<이름>.svg` 에 그대로 두고 `"local:<이름>"` 으로
+ *    적는다 — 출처 · 판 · 라이선스는 [`LOCAL_ICONS`] 표에 적어야 하고, 스크립트 · href 가 든 SVG 는 거절된다.
  *
  * ## 색
  *
@@ -61,6 +63,53 @@ const SETS = {
   logos: "@iconify-json/logos",
   devicon: "@iconify-json/devicon",
 };
+
+/**
+ * **`local:` 세트** — Iconify 에 없는 로고를 `scripts/host-icons-local/<이름>.svg` 로 저장소에 두고 쓴다.
+ * 패키지가 아니라 출처 · 판 · 라이선스를 읽을 곳이 없으니 여기 한 곳에 적는다(생성 파일 머리의 출처 줄이 이 표에서 나온다).
+ * 파일은 받은 그대로 둔다 — 고치면 출처와 어긋난다.
+ */
+const LOCAL_DIR = resolve(ROOT, "scripts/host-icons-local");
+const LOCAL_ICONS = {
+  antigravity: {
+    origin: "LobeHub Icons @lobehub/icons-static-svg (icons/antigravity-color.svg · icons/antigravity.svg)",
+    version: "1.107.0",
+    license: "MIT",
+    // 선택 — 원본의 단색판. `<mask>` 의 흰 칠로 모양을 정하는 로고는 `monoBody`(흰 칠 = 구멍)로 단색을 만들 수 없다.
+    mono: "antigravity-mono.svg",
+  },
+};
+
+/** `local:<이름>` 하나를 Iconify 아이콘 모양(`{ body, left, top, width, height, mono? }`)으로 읽는다 */
+function loadLocalIcon(iconName) {
+  const spec = LOCAL_ICONS[iconName];
+  if (!spec) throw new Error(`local:${iconName} 가 LOCAL_ICONS 표에 없습니다 (출처를 먼저 적는다)`);
+  const icon = readLocalSvg(`${iconName}.svg`);
+  if (spec.mono) {
+    const mono = readLocalSvg(spec.mono);
+    const vb = (i) => `${i.left} ${i.top} ${i.width} ${i.height}`;
+    if (vb(mono) !== vb(icon)) throw new Error(`${spec.mono}: viewBox 가 컬러판(${vb(icon)})과 다릅니다`);
+    icon.mono = mono.body;
+  }
+  return icon;
+}
+
+/** `scripts/host-icons-local/` 의 SVG 파일 하나 → `{ body, left, top, width, height }` */
+function readLocalSvg(file) {
+  const path = resolve(LOCAL_DIR, file);
+  const svg = readFileSync(path, "utf8"); // 없으면 여기서 멈춘다 — 조용히 빠뜨리지 않는다
+  const open = svg.match(/<svg\b[^>]*>/);
+  const close = svg.lastIndexOf("</svg>");
+  const vb = open?.[0].match(/\bviewBox="([^"]+)"/);
+  if (!open || close < 0 || !vb) throw new Error(`${path}: <svg viewBox="…"> 를 찾을 수 없습니다`);
+  const body = svg.slice(open.index + open[0].length, close).replace(/<title>[\s\S]*?<\/title>/g, "");
+  // body 는 그대로 마크업으로 끼워 넣는다({@html}) — 스크립트 · 외부 참조가 섞인 파일은 받지 않는다.
+  if (/<script|<foreignObject|<style|\son[a-z]+\s*=|href/i.test(body)) {
+    throw new Error(`${path}: script · foreignObject · style · on…= · href 가 든 SVG 는 쓰지 않습니다`);
+  }
+  const [left, top, width, height] = vb[1].trim().split(/[\s,]+/).map(Number);
+  return { body, left, top, width, height };
+}
 
 /**
  * **통째로 싣는 묶음** — 큐레이션과 달리 고르지 않고 전부를 JSON 하나로 낸다 (고르개의 검색이 늦게
@@ -126,6 +175,8 @@ const WANTED = [
   // 이미 있고, 나머지 둘이 logos 전체(7MB)를 받지 않고 본 번들에서 그려지게 여기 둔다. 맨 뒤 규칙은 위와 같다.
   ["mariadb", "logos:mariadb-icon"],
   ["sqlite", "logos:sqlite"],
+  // Antigravity — Iconify 에 없어 저장소에 둔 SVG(`LOCAL_ICONS`) · 이름은 CLI id(`codex` 와 같다)
+  ["agy", "local:antigravity"],
 ];
 
 /** 사람이 읽는 이름 — 고르개 툴팁에 뜬다 (생성 파일에 함께 박는다) */
@@ -166,6 +217,7 @@ const LABELS = {
   codex: "Codex",
   mariadb: "MariaDB",
   sqlite: "SQLite",
+  agy: "Antigravity",
 };
 
 /**
@@ -219,6 +271,7 @@ const KEYWORDS = {
   codex: ["openai", "ai"],
   mariadb: [],
   sqlite: ["db"],
+  agy: ["antigravity", "gemini", "google", "ai"],
 };
 
 /** 세트 하나를 읽어 `{ icons, width, height, license, version }` 로 */
@@ -251,9 +304,9 @@ const rows = [];
 const monoCurated = [];
 for (const [name, ref] of WANTED) {
   const [setName, iconName] = ref.split(":");
-  const set = sets[setName];
+  const set = setName === "local" ? { width: 24, height: 24 } : sets[setName];
   if (!set) throw new Error(`모르는 세트: ${ref}`);
-  const icon = set.icons[iconName];
+  const icon = setName === "local" ? loadLocalIcon(iconName) : set.icons[iconName];
   // 조용히 빠뜨리지 않는다 — 고르개에서만 사라지면 한참 뒤에야 발견된다.
   if (!icon) throw new Error(`${ref} 를 찾을 수 없습니다 (세트에 그 이름이 없다)`);
   const left = icon.left ?? 0;
@@ -272,12 +325,18 @@ for (const [name, ref] of WANTED) {
       `    source: ${JSON.stringify(ref)},\n` +
       `    viewBox: ${JSON.stringify(`${left} ${top} ${width} ${height}`)},\n` +
       `    body: ${JSON.stringify(keep ? icon.body : monoLogo(icon.body))},\n` +
+      (icon.mono ? `    mono: ${JSON.stringify(icon.mono)},\n` : "") +
       `  },`,
   );
 }
 
 const credits = Object.entries(SETS)
   .map(([k, pkg]) => ` *   - \`${k}\` — ${pkg} v${sets[k].version} · 라이선스 ${sets[k].license}`)
+  .concat(
+    Object.entries(LOCAL_ICONS).map(
+      ([k, c]) => ` *   - \`local:${k}\` — ${c.origin} v${c.version} · 라이선스 ${c.license}`,
+    ),
+  )
   .join("\n");
 
 const out = `/**
@@ -285,8 +344,8 @@ const out = `/**
  *
  *     npm run gen:icons        (scripts/gen-host-icons.mjs)
  *
- * Iconify 아이콘 묶음에서 \`scripts/gen-host-icons.mjs\` 의 \`WANTED\` 목록에 적힌 것만
- * 뽑아 온 **컬러 로고**들이다. 아이콘을 더하고 빼는 방법은 그 스크립트의 머리 주석에 있다.
+ * Iconify 아이콘 묶음(과 \`scripts/host-icons-local/\` 의 SVG)에서 \`scripts/gen-host-icons.mjs\` 의
+ * \`WANTED\` 목록에 적힌 것만 뽑아 온 **컬러 로고**들이다. 아이콘을 더하고 빼는 방법은 그 스크립트의 머리 주석에 있다.
  *
  * 출처:
  *
@@ -316,6 +375,8 @@ export interface GeneratedIcon {
   viewBox: string;
   /** SVG 안쪽 마크업 그대로 (색 포함) */
   body: string;
+  /** 단색으로 그릴 때 \`body\` 대신 쓰는 원본의 단색판 (칠 속성 없음 — 그리는 쪽이 \`currentColor\`) · 없으면 \`monoBody(body)\` */
+  mono?: string;
 }
 
 export const GENERATED_ICONS: Readonly<Record<string, GeneratedIcon>> = {

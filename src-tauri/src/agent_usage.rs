@@ -1144,7 +1144,7 @@ fn summarize_with_hosts(
 
 /// 원격 전체 읽기는 서버에서 이 바늘로 줄을 걸러 받는다.
 pub(crate) fn needles_of(agent: &str) -> &'static [&'static str] {
-    match sessions::target(agent).ok().and_then(|t| t.usage.as_ref()) {
+    match sessions::listed_target(agent).ok().and_then(|t| t.usage.as_ref()) {
         Some(src) => src.needles,
         None => &[],
     }
@@ -1152,7 +1152,7 @@ pub(crate) fn needles_of(agent: &str) -> &'static [&'static str] {
 
 /// 답 = 먹은 바이트(마지막 줄바꿈까지). 끝의 반쯤 온 줄은 먹지 않는다(로컬 `catch_up` 과 같은 규칙).
 pub(crate) fn feed_lines(agent: &str, u: &mut FileUsage, bytes: &[u8]) -> u64 {
-    let Some(src) = sessions::target(agent).ok().and_then(|t| t.usage.as_ref()) else {
+    let Some(src) = sessions::listed_target(agent).ok().and_then(|t| t.usage.as_ref()) else {
         return 0;
     };
     let finders: Vec<memchr::memmem::Finder<'_>> = src

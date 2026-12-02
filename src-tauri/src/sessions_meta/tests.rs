@@ -722,7 +722,7 @@ fn agent_args_write_validates_and_keeps_empty_overrides() {
         ..HostMetaPatch::default()
     };
     assert_eq!(patch_document(&after, "web", &cleared).unwrap(), "");
-    for (id, line) in [("claude", "a; rm -rf /"), ("codex", "\"x"), ("gemini", "--x")] {
+    for (id, line) in [("claude", "a; rm -rf /"), ("codex", "\"x"), ("gemini", "--x"), ("agy", "--model x")] {
         let bad = HostMetaPatch {
             agent_args: Some(BTreeMap::from([(id.to_string(), line.to_string())])),
             ..HostMetaPatch::default()

@@ -56,6 +56,7 @@ import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { focusPaneBody } from "$lib/pane/focus";
 import { isRemote } from "$lib/app/window.svelte.js";
 import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
+import { chatTileCliOk } from "$lib/chat-tile/spec";
 import {
   activeTab,
   adoptPane,
@@ -232,7 +233,7 @@ export async function openAiPaneHere(
  */
 export async function openChatTileHere(cli: { command: string; id: string }, at?: FocusSnapshot): Promise<void> {
   const here = at ?? focusHere();
-  if (cli.id !== "claude" && cli.id !== "codex") return;
+  if (!chatTileCliOk(cli.id)) return;
   // 서버 기억을 새로 읽는다 — 다른 창(원격 포함)에서 고른 값도 닿게
   const [dir] = await Promise.all([startDirHere("ai", here), refreshChatTileLast()]);
   openPaneHere(newChatTilePane(newChatTileSpec(cli.id, dir ?? "")));

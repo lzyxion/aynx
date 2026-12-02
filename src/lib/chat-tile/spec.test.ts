@@ -83,6 +83,19 @@ describe("parseChatTileSpec", () => {
     }
   });
 
+  it("Antigravity — 복원 · 권한 모드는 Claude 와 같은 넷 · 협업 모드와 속도 등급은 없다", () => {
+    const base = { chatId: ID, model: "gemini-4-neon", effort: "high", cwd: "C:/w", conv: "0a000000-0000-4000-8000-000000000001" };
+    expect(parseChatTileSpec({ ...base, cli: "agy" })).toEqual({ ...base, cli: "agy" });
+    for (const m of ["default", "acceptEdits", "auto", "plan"]) expect(parseChatTileSpec({ ...base, cli: "agy", permMode: m })?.permMode).toBe(m);
+    for (const bad of ["accept-edits", "readOnly", "fullAccess", "bypassPermissions"]) {
+      expect(parseChatTileSpec({ ...base, cli: "agy", permMode: bad })).not.toHaveProperty("permMode");
+    }
+    const out = parseChatTileSpec({ ...base, cli: "agy", collabMode: "plan", tier: "priority" });
+    expect(out).not.toHaveProperty("collabMode");
+    expect(out).not.toHaveProperty("tier");
+    expect(chatTileModesOf("agy", "plan", "plan")).toEqual({ permMode: "plan", collabMode: null });
+  });
+
   it("옛 Codex permMode plan → readOnly + collabMode plan(넓은 권한으로 되살리지 않는다) · Claude plan 은 그대로", () => {
     const base = { chatId: ID, model: "", effort: "", cwd: "" };
     expect(parseChatTileSpec({ ...base, cli: "codex", permMode: "plan" })).toEqual({ ...base, cli: "codex", permMode: "readOnly", collabMode: "plan" });
@@ -196,6 +209,15 @@ describe("seen — 타일이 기억한 CLI 기본(표시 전용)", () => {
     for (const bad of [null, undefined, "", "{}", [], 3]) expect(parseChatTileLast(bad)).toEqual({});
     expect([lastModeOk("claude", "acceptEdits"), lastModeOk("claude", "plan"), lastModeOk("codex", "auto"), lastModeOk("claude", "dontAsk")]).toEqual([true, false, true, false]);
     expect([lastModeOk("claude", "auto"), lastModeOk("codex", "fullAccess"), lastModeOk("codex", "plan"), lastModeOk("codex", "autoReview")]).toEqual([true, true, false, true]);
+  });
+
+  it("Antigravity 행 — 기억(`chat_tile_last` · CLI 별 기본)에 산다 · 계획은 기억하지 않는다", () => {
+    expect(parseChatTileLast({ agy: { model: "gemini-4-neon", effort: "high", permMode: "acceptEdits" } })).toEqual({
+      agy: { model: "gemini-4-neon", effort: "high", permMode: "acceptEdits" },
+    });
+    expect(parseChatTileLast({ agy: { model: "", effort: "", permMode: "plan" } })).toEqual({ agy: { model: "", effort: "" } });
+    expect([lastModeOk("agy", "auto"), lastModeOk("agy", "default"), lastModeOk("agy", "plan"), lastModeOk("agy", "readOnly")]).toEqual([true, true, false, false]);
+    expect(parseCliSeen(JSON.stringify({ agy: { model: "gemini-4-neon", effort: "high" } }))).toEqual({ agy: { model: "gemini-4-neon", effort: "high" } });
   });
 });
 

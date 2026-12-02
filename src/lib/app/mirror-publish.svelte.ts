@@ -74,7 +74,7 @@ export function mirrorPaneView(pane: PaneSpec): PaneView | null {
   if (pane.kind !== "local" && pane.kind !== "ssh") return null;
   const ai = agentKindOf(pane);
   const view: PaneView = {};
-  if (ai === "claude" || ai === "codex") view.ai = ai;
+  if (ai === "claude" || ai === "codex" || ai === "agy") view.ai = ai;
   const agent = agentStatusOf(pane);
   if (agent) view.agent = agent;
   const folder = chipFolder({

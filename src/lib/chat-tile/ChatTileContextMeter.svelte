@@ -22,8 +22,11 @@
     open: boolean;
     touch?: boolean;
     ontoggle: (el: HTMLElement) => void;
-    oncompact: () => void;
+    /** 없으면 [압축] 을 세우지 않는다(압축이 없는 CLI) */
+    oncompact?: () => void;
   } = $props();
+
+  const inline = $derived(view.tone === "high" && !touch && !!oncompact);
 
   const R = 5.5;
   const C = 2 * Math.PI * R;
@@ -40,7 +43,7 @@
   class:on={open}
   class:touch
   class:stale={view.stale}
-  class:with-compact={view.tone === "high" && !touch}
+  class:with-compact={inline}
   data-chat-tile-context={view.tone}
   data-chat-tile-context-stale={view.stale ? "" : undefined}
   aria-haspopup="dialog"
@@ -58,7 +61,7 @@
   </svg>
   <span class="ctm-word">{touch ? view.short : view.label}</span>
 </button>
-{#if view.tone === "high" && !touch}
+{#if inline}
   <button
     type="button"
     class="btn btn-secondary btn-sm ctm-compact"
@@ -66,7 +69,7 @@
     title={canCompact ? t("pane.chatTile.ctx.compact") : t("pane.chatTile.ctx.busy")}
     data-chat-tile-compact-inline
     onclick={() => {
-      if (canCompact) oncompact();
+      if (canCompact) oncompact?.();
     }}>{t("pane.chatTile.ctx.compactShort")}</button
   >
 {/if}

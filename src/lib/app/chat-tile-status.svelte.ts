@@ -1,6 +1,7 @@
 import type { AgentStatus } from "$lib/agent-status";
 import type { AgentTime } from "$lib/agent-board";
 import type { SideChatStatus } from "$lib/side-chat-api";
+import type { ChatTileCli } from "$lib/session/spec";
 import { chatTileClock, chatTileDot, chatTileTime, type ChatTileClock } from "$lib/chat-tile/chat-tile-status";
 import { hasAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
 
@@ -11,7 +12,7 @@ import { hasAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
  */
 
 interface Row {
-  cli: "claude" | "codex";
+  cli: ChatTileCli;
   status: SideChatStatus;
   sending: boolean;
   pending: number;
@@ -24,7 +25,7 @@ const rows = $state<Record<string, Row>>({});
 
 export function setChatTileActivity(
   paneId: string,
-  cli: "claude" | "codex",
+  cli: ChatTileCli,
   a: { status: SideChatStatus; sending: boolean; pending: number; bgAgents?: number },
 ): void {
   const cur = rows[paneId];
@@ -55,6 +56,6 @@ export function chatTileCliUp(paneId: string): boolean {
   return !!r && r.status !== "stopped";
 }
 
-export function chatTileCliOf(paneId: string): "claude" | "codex" | null {
+export function chatTileCliOf(paneId: string): ChatTileCli | null {
   return rows[paneId]?.cli ?? null;
 }

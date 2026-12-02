@@ -23,6 +23,7 @@ import {
   renameDraft,
   resumedConversationOf,
   resumeAutorunFor,
+  freshAgentAutorun,
   freshLaunchOf,
   sanitizeAgentLink,
   scopeLabelForPath,
@@ -510,6 +511,28 @@ describe("로컬 AI 타일 autorun → 마지막 대화의 재개 줄 (resumeAut
       const agent = autorun.split(" ")[0];
       expect(resumedConversationOf(resumeAutorunFor(autorun, agent, U))).toEqual({ agent, id: U });
     }
+  });
+  it("agy — `agy --conversation <id>` 로 재개 · 추가 인자는 뒤에 · 다른 대화를 고르는 옵션은 받지 않는다", () => {
+    expect(resumeAutorunFor("agy", "agy", U.toUpperCase())).toBe(`agy --conversation ${U}`);
+    expect(resumeAutorunFor("agy --model x", "agy", U)).toBe(`agy --conversation ${U} --model x`);
+    expect(resumeAutorunFor(`agy --conversation ${U}`, "agy", W)).toBe(`agy --conversation ${W}`);
+    expect(resumeAutorunFor(`agy --conversation ${U}`, "agy", U)).toBeNull();
+    expect(resumedConversationOf(`agy --conversation ${U} --model x`)).toEqual({ agent: "agy", id: U });
+    for (const [autorun, agent, id] of [
+      ["agy", "claude", U],
+      ["claude", "agy", U],
+      ["agy -r x", "agy", U],
+      ["agy --resume x", "agy", U],
+      ["agy; calc", "agy", U],
+      ["agy", "agy", `${U}; calc`],
+    ] as const) {
+      expect(resumeAutorunFor(autorun, agent, id)).toBeNull();
+    }
+    for (const cmd of [`agy --conversation not-a-uuid`, `agy -r ${U}`, `agy --conversation ${U} --resume ${U}`, `agy --conversation ${U}; calc`]) {
+      expect(resumedConversationOf(cmd)).toBeNull();
+    }
+    expect(freshLaunchOf(`agy --conversation ${U} --model x`)).toBe("agy --model x");
+    expect(freshAgentAutorun(`agy --conversation ${U}`)).toBe("agy");
   });
   it("freshLaunchOf — 분할 복제는 재개 줄을 새 대화의 실행 줄로 · 그 밖은 그대로", () => {
     expect(freshLaunchOf(`claude --resume ${U} --model opus`)).toBe("claude --model opus");

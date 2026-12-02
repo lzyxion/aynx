@@ -4,7 +4,7 @@
   import {
     glyphFor,
     iconNameOf,
-    monoBody,
+    glyphBody,
     logosNameOf,
     lucideNameOf,
     setGlyph,
@@ -76,7 +76,7 @@
   /** 전역 카운터를 쓰면 서버 렌더와 하이드레이션의 값이 어긋난다 */
   const uid = $props.id();
   const monoFill = $derived(mono && !line);
-  const body = $derived(logo ? uniquifyIds(monoFill ? monoBody(logo.body, name) : logo.body, uid) : "");
+  const body = $derived(logo ? uniquifyIds(glyphBody(logo, monoFill, name), uid) : "");
 </script>
 
 {#if logo}

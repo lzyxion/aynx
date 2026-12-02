@@ -22,7 +22,7 @@ import {
   type Decision,
   type PermMode,
   type SideChatPermView,
-  type SideChatCli,
+  type SideChatAnyCli,
   type SideChatEvent,
   type SideChatLinkView,
   type SideChatSnapshot,
@@ -54,7 +54,7 @@ import { COMPACT_WAIT_MS } from "$lib/chat-tile/chat-tile-context";
 import { MCP_SLOW_MS, MCP_WAIT_MS, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
 import { tierOffered } from "$lib/chat-tile/spec";
-import { rememberSideCliSeen } from "$lib/app/chat-tile-seen";
+import { rememberSideCliLists, rememberSideCliSeen } from "$lib/app/chat-tile-seen";
 
 /**
  * 사이드 채팅의 지금 상태 — 채팅마다 세션 서버의 채팅 프로세스와 맞춘 사본(저장하지 않는다 · F5 = 다시 attach). 주 창만 쓴다.
@@ -65,7 +65,7 @@ import { rememberSideCliSeen } from "$lib/app/chat-tile-seen";
 
 export interface SideChatTarget {
   id: string;
-  cli: SideChatCli;
+  cli: SideChatAnyCli;
   model: string;
   /** 빈 값 = CLI 기본 */
   effort: string;
@@ -77,7 +77,7 @@ export interface SideChatTarget {
 }
 
 export interface SideChatLive {
-  cli: SideChatCli;
+  cli: SideChatAnyCli;
   state: LiveState;
   epoch: number;
   seq: number;
@@ -199,7 +199,7 @@ async function snapshotOf(tg: SideChatTarget): Promise<SideChatSnapshot> {
   });
 }
 
-function adopt(id: string, cli: SideChatCli, snap: SideChatSnapshot, prev: SideChatLive | null): void {
+function adopt(id: string, cli: SideChatAnyCli, snap: SideChatSnapshot, prev: SideChatLive | null): void {
   failedJoins.delete(id);
   const same = prev !== null && prev.cli === cli;
   const state = seedLive(snap, same ? prev.state : null);
@@ -319,7 +319,7 @@ async function resync(id: string): Promise<void> {
 }
 
 /** 턴이 한 번 선 대화만 이어 가기 대상이다(서버와 같은 규칙) */
-function noteConversation(id: string, cli: SideChatCli, conv: string): void {
+function noteConversation(id: string, cli: SideChatAnyCli, conv: string): void {
   noteSideChatConversation(id, cli, conv);
   const tg = targets.get(id);
   if (tg && tg.cli === cli) targets.set(id, { ...tg, conversation: conv });
@@ -351,6 +351,7 @@ function apply(id: string, e: SideChatEvent): void {
   l.meters = foldMeters(l.meters, e.ev, targets.get(id)?.model ?? l.state.model);
   if (e.ev.t === "compaction" && e.ev.phase === "done") l.compactions = addCompactTrace(l.compactions, e.ev.preTokens ?? null, e.ev.postTokens ?? null);
   if (e.ev.t === "cliDefault") noteCliDefault(id);
+  if (e.ev.t === "ready") noteReady(id);
   if (e.ev.t === "cliDefault" || e.ev.t === "exited") settingsAsks.done(id);
   if ((e.ev.t === "mcpStatus" && e.ev.source === "list") || (e.ev.t === "notice" && e.ev.code === "mcp-status-failed")) endMcpWait(id);
   const nowPending = pendingPermissions(l.state).length;
@@ -385,6 +386,14 @@ function noteCliDefault(id: string): void {
   const tg = targets.get(id);
   if (isRemote || !v || !tg || tg.conversation !== null || tg.fork !== null) return;
   rememberSideCliSeen(tg.cli, v);
+}
+
+/** 띄우기 전 메뉴의 CLI 별 기억(사이드 채팅 칸) — 메인 PC 창만 · Default 강도(`""`)는 고르지 않은 새 대화의 것만 */
+function noteReady(id: string): void {
+  const ready = lives[id]?.state.ready;
+  const tg = targets.get(id);
+  if (isRemote || !ready || !tg) return;
+  rememberSideCliLists(tg.cli, ready, tg.model === "" && tg.conversation === null && tg.fork === null);
 }
 
 function watchReconnect(): void {

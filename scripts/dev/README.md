@@ -181,13 +181,18 @@ node scripts/dev/chat-tile-all.mjs <outdir> [--jobs 3] [--only cards,esc] [--tim
 (모델 키워드 바로 왼쪽 · 24px · Manual 중성 면 · Auto 강조색) · 카드 단추 셋([이 채팅에서 허용] = `decide{remember: true}` — 종류 글자 없음) · 칩 메뉴(라디오
 둘 · "이 채팅에서 허용한 것" · × = `forget_allow`) · 서버가 대신 답한 끝난 한 줄 · 독 320 · 설정 › MCP 에 '묻지 않기' 가 없음 · 원격 데스크톱 · 폰(44px)을 본다. 2026-12-01 두 면 맞추기: 카드의 판 = 채팅 타일 카드(`chat/ChatPermCardBody` — 머리 · 무엇을 줄 · 경로 · 색 diff) · ⑧ 카드 키 `Ctrl+1/2/3`(단추 순서 ·
 `Ctrl` 을 누르는 동안만 번호 · 독 밖 포커스 · 메뉴면 안 받음) · Esc(턴 중 = 정지 op 한 번 · 메뉴 먼저 · 턴 없으면 독 닫기) · 입력 칸 글 · D Codex 채팅(독 320 · 파일 변경 · 명령 · 안내 줄).
+2026-12-02 E Antigravity 채팅(그 스텁에만 `list_ai_clis` 에 agy): CLI 고르기 · 칩 · 메뉴 · 카드는 Claude · Codex 와 같다(메뉴 두 줄 · 카드 단추 셋 ·
+[이 채팅에서 허용] 뒤 허용 목록 '셸 명령' · Auto 고르기) · 명령 · 파일 편집 카드 · Auto 로 대신 답한 줄 · 고정 허용 줄(`by: fixed`) · `denied-by-policy` 알림 ·
+컨텍스트 풍선에 압축 · MCP 줄 없음 · 연결 칩 · 부르지 않은 op · 폰 카드.
 
 ```bash
 node scripts/dev/run-harness.mjs side-chat-perm-mode-harness.mjs <outdir> --size 1280x860
 #   → perm-chip-manual.png · perm-card.png · perm-menu-allowed.png · perm-chip-auto.png · perm-auto-line.png · perm-320.png ·
 #     settings-mcp-list.png · settings-mcp-editor.png · remote-perm-menu.png · remote-perm-card.png · phone-perm-chip.png ·
 #     phone-perm-menu.png · phone-perm-card.png · perm-card-keys.png · perm-card-keys-light.png · codex-perm-320.png ·
-#     codex-perm-320-light.png · codex-perm-command-320.png
+#     codex-perm-320-light.png · codex-perm-command-320.png · agy-cli-picker.png · agy-perm-menu.png · agy-perm-command.png ·
+#     agy-perm-menu-allowed.png · agy-perm-file.png · agy-perm-chip-auto.png · agy-policy-lines.png · agy-context.png ·
+#     agy-plus-menu.png · agy-phone-card.png
 ```
 
 ## side-chat-banner-harness.mjs — 사이드 채팅 알림 = AI 타일 알림 배너

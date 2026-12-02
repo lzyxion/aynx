@@ -22,6 +22,7 @@ mod agent_state;
 mod agent_tile;
 mod agent_transcript;
 mod agent_usage;
+mod agy_cli;
 mod app_icon;
 #[cfg(target_os = "windows")]
 mod taskbar_shortcut;

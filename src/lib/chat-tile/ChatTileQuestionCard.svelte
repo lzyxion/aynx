@@ -13,6 +13,7 @@
   import { chatTileCardKey } from "$lib/chat-tile/chat-tile-card-keys";
   import type { LiveEntry } from "$lib/side-chat-live";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import type { ChatTileCli } from "$lib/session/spec";
 
   let {
     perm,
@@ -28,7 +29,7 @@
   }: {
     perm: Extract<LiveEntry, { kind: "permission" }>;
     input?: unknown;
-    cli: "claude" | "codex";
+    cli: ChatTileCli;
     agent: string;
     busy: boolean;
     touch?: boolean;

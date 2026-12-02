@@ -29,7 +29,7 @@
   import { agentArgsTargets, type AgentArgsTarget } from "$lib/context";
   import { settings } from "$lib/settings.svelte.js";
   import { agentEnabled } from "$lib/agent-enabled";
-  import { effectiveDefaultShellId, shellInfoLabel } from "$lib/session";
+  import { effectiveDefaultShellId, remoteCapable, shellInfoLabel } from "$lib/session";
   import { newProjectPath, repoCheckActionKey, repoCheckKey, repoCheckLine } from "$lib/repo-status";
   import {
     browseProjectFolder,
@@ -109,7 +109,7 @@
   const agentOptions = $derived.by(() => {
     const disabled = settings.disabledAgents;
     const out: { id: string | null; label: string }[] = agentTargets
-      .filter((a) => a.id === openedAgent || a.id === draft.agent || agentEnabled(a.id, disabled))
+      .filter((a) => a.id === openedAgent || a.id === draft.agent || (agentEnabled(a.id, disabled) && (!remote || remoteCapable(a))))
       .map((a) => ({ id: a.id, label: a.display }));
     if (draft.agent && !out.some((o) => o.id === draft.agent)) out.unshift({ id: draft.agent, label: draft.agent });
     out.push({ id: null, label: t("app.projects.form.agent.none") });

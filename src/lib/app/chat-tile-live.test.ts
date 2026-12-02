@@ -29,7 +29,7 @@ import { noteChatTileEvent } from "$lib/app/chat-tile-notify";
 import { dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { codexControlsView } from "$lib/chat-tile/chat-tile-mode";
-import { refreshChatTileLast } from "$lib/app/chat-tile-seen";
+import { cliListsFor, refreshChatTileLast, sideCliListsFor } from "$lib/app/chat-tile-seen";
 import {
   askCliSettings,
   askMcpStatus,
@@ -471,6 +471,53 @@ describe("모델 칩 · 끊긴 턴의 본 글", () => {
     emit(subs[0], tg.chat, { t: "text", item: "m3", text: "끝" });
     emit(subs[0], tg.chat, { t: "turnEnded", turn: "t3", outcome: "ok", message: null });
     expect(chatTileLiveOf(tg.chat)?.partials).toHaveLength(1);
+  });
+});
+
+describe("띄우기 전 메뉴의 기억 — ready 가 알린 목록(계약 2026-12-02-cli-model-list-memory)", () => {
+  const READY = { models: ["gpt-6.1-sol", "gpt-6-astra"], efforts: { "": ["low", "high"], "gpt-6.1-sol": ["low", "high"], "gpt-6-astra": ["minimal"] } };
+  let store: Map<string, string>;
+  function stubStorage() {
+    store = new Map();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
+  }
+  // `$state` 흉내는 남긴다 — localStorage 만 걷는다
+  afterEach(() => vi.stubGlobal("localStorage", undefined));
+
+  it("메인 PC 창 · 고르지 않은 새 대화 — 목록과 Default 강도까지", async () => {
+    stubStorage();
+    server();
+    snapExtra = { cli: "codex" };
+    const tg = target({ cli: "codex" });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    emit(subs[0], tg.chat, { t: "ready", cli: "codex", version: null, model: "gpt-6.1-sol", ...READY, conversationId: null });
+    expect(cliListsFor("codex")).toEqual(READY);
+    expect(sideCliListsFor("codex")).toBeNull();
+  });
+
+  it("모델을 고른 타일의 ready 는 Default 강도(`\"\"`)를 믿지 않는다", async () => {
+    stubStorage();
+    server();
+    snapExtra = { cli: "codex", model: "gpt-6-astra" };
+    const tg = target({ cli: "codex", model: "gpt-6-astra" });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    emit(subs[0], tg.chat, { t: "ready", cli: "codex", version: null, model: "gpt-6-astra", models: READY.models, efforts: { ...READY.efforts, "": ["minimal"] }, conversationId: null });
+    expect(cliListsFor("codex")?.models).toEqual(READY.models);
+    expect(Object.keys(cliListsFor("codex")?.efforts ?? {})).not.toContain("");
+  });
+
+  it("원격 창은 적지 않는다", async () => {
+    stubStorage();
+    server();
+    snapExtra = { cli: "codex" };
+    state.remote = true;
+    const tg = target({ cli: "codex" });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    emit(subs[0], tg.chat, { t: "ready", cli: "codex", version: null, model: "gpt-6.1-sol", ...READY, conversationId: null });
+    expect(store.size).toBe(0);
   });
 });
 

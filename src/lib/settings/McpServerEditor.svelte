@@ -402,9 +402,12 @@
     gap: var(--space-2) var(--space-3);
   }
 
+  /* 칩 셋 + 이름표는 좁은 창(480px)에서 한 줄에 못 선다 — 줄을 바꾼다 */
   .agent-chips {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    min-width: 0;
     gap: var(--space-1);
   }
 

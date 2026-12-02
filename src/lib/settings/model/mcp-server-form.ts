@@ -12,8 +12,17 @@ export interface SecretDraft {
   changed: boolean;
 }
 
-/** `agents` 를 생략한 옛 항목이 뜻하는 대상 */
-export const DEFAULT_AGENTS: readonly string[] = ["claude", "codex"];
+/**
+ * `agents` 생략 = 이 목록 전부("모든 에이전트" — agy 는 채팅 모양만). 칸을 늘리면 옛 명시 목록은 새 CLI 를 빼고 남는다 —
+ * 생략으로 되돌리는 것은 사람이 전부를 고른 순간(`collapseAllAgents`)뿐이다.
+ */
+export const DEFAULT_AGENTS: readonly string[] = ["claude", "codex", "agy"];
+
+/** 정확히 전부를 고르면 생략(= 모두) — 모르는 id 가 섞이거나 하나라도 빠지면 명시 목록 그대로 */
+export function collapseAllAgents(agents: readonly string[]): string[] | undefined {
+  const set = new Set(agents);
+  return set.size === DEFAULT_AGENTS.length && DEFAULT_AGENTS.every((id) => set.has(id)) ? undefined : [...set];
+}
 
 export function secretDrafts(entries: { name: string; secret_ref: string }[] | undefined): SecretDraft[] {
   return (entries ?? []).map((entry) => ({ ...entry, value: "", changed: false }));
@@ -84,11 +93,21 @@ export function toggleSideChat(server: AiMcpServer): AiMcpServer {
   return { ...rest, ...sideChatFields(!server.side_chat) };
 }
 
+/** 목록 줄의 대상 칩 하나 — 생략(= 모두)에서 시작하고, 다 고르면 다시 생략 */
+export function setServerAgent(server: AiMcpServer, agent: string, on: boolean): AiMcpServer {
+  const set = new Set<string>(server.agents ?? DEFAULT_AGENTS);
+  if (on) set.add(agent);
+  else set.delete(agent);
+  const { agents: _old, ...rest } = server;
+  const next = collapseAllAgents([...set]);
+  return next === undefined ? rest : { ...rest, agents: next };
+}
+
 export function toggleAgentIn(agents: string[], id: string): string[] {
   return agents.includes(id) ? agents.filter((agent) => agent !== id) : [...agents, id];
 }
 
-/** 대상 칩을 건드리지 않은 옛 항목은 `agents` 생략을 그대로 보존한다 */
+/** 대상 칩을 건드리지 않은 항목은 `agents`(생략 · 명시)를 그대로 보존한다 — 새 항목 · 건드린 칩만 `collapseAllAgents` 를 거친다 */
 export function buildServer(
   f: {
     name: string;
@@ -105,12 +124,13 @@ export function buildServer(
   initial: AiMcpServer | null,
   agentsChanged: boolean,
 ): AiMcpServer {
-  const selectedAgents = agentsChanged || initial === null ? [...f.agents] : initial.agents;
+  const selectedAgents = agentsChanged || initial === null ? collapseAllAgents(f.agents) : initial.agents;
+  const agents = selectedAgents === undefined ? {} : { agents: [...selectedAgents] };
   const scope = f.projectId ? { project_id: f.projectId } : {};
   const side = sideChatFields(f.sideChat);
   return f.transport === "stdio"
-    ? { name: f.name.trim(), enabled: f.enabled, agents: selectedAgents, ...scope, transport: f.transport, command: f.command.trim(), args: [...f.args], env: secretRefs(f.secrets), ...side }
-    : { name: f.name.trim(), enabled: f.enabled, agents: selectedAgents, ...scope, transport: f.transport, url: f.url.trim(), headers: secretRefs(f.secrets), ...side };
+    ? { name: f.name.trim(), enabled: f.enabled, ...agents, ...scope, transport: f.transport, command: f.command.trim(), args: [...f.args], env: secretRefs(f.secrets), ...side }
+    : { name: f.name.trim(), enabled: f.enabled, ...agents, ...scope, transport: f.transport, url: f.url.trim(), headers: secretRefs(f.secrets), ...side };
 }
 
 /** 이름 중복은 같은 범위 안에서만 본다 */

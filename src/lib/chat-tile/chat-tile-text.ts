@@ -5,6 +5,7 @@ import type { Key } from "$lib/i18n/keys";
 import { REASONS, hasReason, stripReason, type ErrorReason } from "$lib/error-reason";
 import { lineDiff, patchFiles, patchRows, type DiffRow } from "$lib/tile-permission";
 import type { PermKind, RewindScope, SessionAllowView } from "$lib/side-chat-api";
+import type { ChatTileCli } from "$lib/session/spec";
 import { parseCompactNotice, parseTaskTurnDetail, TASK_TURN_NOTICE } from "$lib/side-chat-live";
 import { formatTokens } from "./chat-tile-context";
 import { scopeHasFiles, type ChatTileRewindAsk, type ChatTileRewindTrace } from "./chat-tile-rewind";
@@ -87,6 +88,10 @@ export function chatTileNoticeText(code: string, detail: string | null): string 
       return t("pane.chatTile.notice.untested", { detail: d });
     case "handshake-failed":
       return t("pane.chatTile.notice.handshake");
+    case "login-required":
+      return t("pane.chatTile.err.agyLogin");
+    case "mcp-unavailable":
+      return t("pane.chatTile.notice.mcpUnavailable");
     case "mcp-locked":
       return t("pane.chatTile.notice.mcpLocked", { detail: d });
     case "mcp-failed":
@@ -307,12 +312,13 @@ export function chatPermView(perm: ChatPermSource, input: unknown): ChatPermView
     return { ...base, mcp: { ...name, args }, text: null };
   }
   if (kind === "command") {
-    const text = str(input, "command");
+    // Antigravity `run_command` 의 입력은 `CommandLine` · 설명은 `toolSummary`
+    const text = str(input, "command") ?? str(input, "CommandLine");
     if (text === null) {
       // 입력 없음 — Codex 제목은 명령의 한 줄 요약이라 잘렸다고 본다
       return perm.permKind === "command" && perm.title.trim() !== "" ? { ...base, command: { text: perm.title, cwd: null, truncated: true } } : base;
     }
-    const reason = (str(input, "reason") ?? str(input, "description"))?.trim() || null;
+    const reason = (str(input, "reason") ?? str(input, "description") ?? str(input, "toolSummary"))?.trim() || null;
     const truncated = isObj(input) && input.commandTruncated === true;
     return { ...base, command: { text, cwd: str(input, "cwd"), truncated }, reason, patch: patchOf(input), text: null };
   }
@@ -458,7 +464,7 @@ function loadingLine(ask: ChatTileRewindAsk): RewindLine {
 }
 
 /** 카드 본문 줄들 — 키와 값만(파일 목록은 화면이 그린다). 미리 보기가 없으면(오류 뒤) 빈 목록 */
-export function rewindCardLines(ask: ChatTileRewindAsk, cli: "claude" | "codex"): RewindLine[] {
+export function rewindCardLines(ask: ChatTileRewindAsk, cli: ChatTileCli): RewindLine[] {
   if (ask.phase === "loading") return [loadingLine(ask)];
   const p = ask.preview;
   if (!p) return [];

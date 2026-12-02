@@ -71,6 +71,8 @@ pub(crate) enum Layout {
     DirPerProject,
     /// Codex — `sessions/YYYY/MM/DD/rollout-….jsonl`. 이름 순이 곧 시작 순이다.
     DateTree,
+    /// Antigravity — `brain/<id>/…/transcript_full.jsonl`([`agy`]). 목록에 오르지 않는다(id 를 아는 조회만).
+    BrainDir,
 }
 
 pub(crate) enum SessionSource {
@@ -197,7 +199,42 @@ pub(crate) const TARGETS: &[SessionTarget] = &[
     },
 ];
 
+/// 지난 대화 목록 밖의 CLI(agy) — [`TARGETS`] 밖이라 목록 · 사용량 · 원격 목록에 오르지 않고, 이름 바꾸기 · 지우기 · 재개 명령 짓기도 없다
+/// (터미널 AI 타일의 `agy --conversation <id>` 는 프런트가 짓는다).
+/// 기록 보기 · 잇기 · 제목은 [`target`] 으로 찾는다.
+pub(crate) const AGY: SessionTarget = SessionTarget {
+    id: "agy",
+    display: "Antigravity",
+    roots: agy::roots,
+    source: SessionSource::JsonlFiles {
+        layout: Layout::BrainDir,
+        head_bytes: 0,
+        parse: agy::parse,
+    },
+    id_ok: uuid_shape,
+    resume_argv: agy::no_argv,
+    fork_argv: None,
+    custom_titles: None,
+    state_rows: None,
+    usage: None,
+    // 목록 · 사용량은 TARGETS 만 돈다 — 쓰이지 않는다
+    limits: crate::agent_usage::LimitSource::RolloutTail,
+    transcript: crate::agent_transcript::agy_events,
+    rename: None,
+    delete: None,
+};
+
+/// id 로 찾는 조회(기록 · 잇기 · 제목) — [`AGY`] 도 찾는다. 목록에 오른 대화만 다루는 명령은 [`listed_target`].
 pub(crate) fn target(id: &str) -> Result<&'static SessionTarget, String> {
+    TARGETS
+        .iter()
+        .chain(std::iter::once(&AGY))
+        .find(|t| t.id == id)
+        .ok_or_else(|| tr!(ko: "모르는 에이전트입니다: {id}", en: "Unknown agent: {id}"))
+}
+
+/// 지난 대화 목록에 오르는 CLI 만 — 터미널 명령 · 이름 바꾸기 · 지우기 · 원격 · 사용량.
+pub(crate) fn listed_target(id: &str) -> Result<&'static SessionTarget, String> {
     TARGETS
         .iter()
         .find(|t| t.id == id)
@@ -643,6 +680,7 @@ pub(crate) fn candidates(layout: &Layout, root: &Path) -> Vec<FileStamp> {
                 }
             }
         }
+        Layout::BrainDir => {}
     }
     out.sort_by_key(|f| std::cmp::Reverse(f.mtime_ms));
     out.truncate(MAX_FILES_PER_AGENT);
@@ -995,6 +1033,7 @@ fn locate(t: &'static SessionTarget, roots: &[PathBuf], id: &str) -> Option<(Pat
                 files.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms).then_with(|| b.path.file_name().cmp(&a.path.file_name())));
                 files.into_iter().find_map(|f| codex_meta_cwd(&f.path, id).map(|cwd| (f.path, cwd)))
             }
+            Layout::BrainDir => agy::locate(root, id),
         };
         if hit.is_some() {
             return hit;
@@ -1163,6 +1202,10 @@ fn codex_named_paths(root: &Path, id: &str) -> Vec<PathBuf> {
 /// `id` 는 부르는 쪽이 모양을 확인했다(경로 글자 없음).
 fn named_file(t: &'static SessionTarget, roots: &[PathBuf], id: &str) -> Option<PathBuf> {
     let SessionSource::JsonlFiles { layout, .. } = &t.source;
+    // agy 는 폴더를 몰라도(메타가 늦게 적힌다) 기록은 읽는다
+    if matches!(layout, Layout::BrainDir) {
+        return roots.iter().map(|r| agy::transcript(r, id)).find(|p| p.is_file());
+    }
     if !matches!(layout, Layout::DirPerProject) {
         return None;
     }
@@ -1190,6 +1233,10 @@ pub(crate) fn conversation_title_of(
     roots: &[PathBuf],
     path: &Path,
 ) -> Option<(String, TitleSource)> {
+    if let SessionSource::JsonlFiles { layout: Layout::BrainDir, .. } = &t.source {
+        let root = roots.iter().find(|r| path.starts_with(r))?;
+        return agy::title(root, &agy::id_of(root, path)?).map(|title| (title, TitleSource::Ai));
+    }
     let f = stamp(path.to_path_buf())?;
     let p = parsed_of(t, &f)?;
     let root = roots.iter().find(|r| path.starts_with(r));
@@ -1229,7 +1276,7 @@ pub async fn agent_session_launch_spec(
     mode: String,
     into: Option<String>,
 ) -> Result<LaunchSpec, String> {
-    let t = target(&agent)?;
+    let t = listed_target(&agent)?;
     tauri::async_runtime::spawn_blocking(move || {
         launch_spec_in(t, &(t.roots)(), &id, &mode, into.as_deref())
     })
@@ -1237,6 +1284,7 @@ pub async fn agent_session_launch_spec(
     .map_err(|e| e.to_string())?
 }
 
+mod agy;
 pub(crate) mod codex_rpc;
 pub(crate) mod codex_state;
 pub(crate) mod delete;

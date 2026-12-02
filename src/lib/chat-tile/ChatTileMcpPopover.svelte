@@ -9,6 +9,7 @@
   import type { ChatTileMcpStatus } from "$lib/chat-tile/chat-tile-api";
   import { mcpAskKey, mcpAuthKey, mcpNeedsLogin, mcpRowIdle, mcpRowsSorted, mcpStateKey, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import type { ChatTileCli } from "$lib/session/spec";
 
   let {
     cli,
@@ -24,7 +25,7 @@
     onsettings,
     onclose,
   }: {
-    cli: "claude" | "codex";
+    cli: ChatTileCli;
     status: ChatTileMcpStatus | null;
     ask: McpAsk | null;
     /** 읽기 op 의 거절 — 문구로 고른 것 */

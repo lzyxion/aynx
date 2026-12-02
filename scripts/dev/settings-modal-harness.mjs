@@ -58,7 +58,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     session_info: { auth: 'publickey', keyLabel: null, jump: null, banner: null, connectedAt: Date.now() },
     reap_window_sessions: null, vault_status: 'none', vault_list: [], vault_lock: null,
     mcp_status: { name: 'aynx-sessions-dev', running: true, url: 'http://127.0.0.1:43210/mcp' },
-    agent_args_targets: [{ id: 'claude', display: 'Claude Code' }, { id: 'codex', display: 'Codex' }],
+    // agy — 터미널 모양은 MCP 없음(mcp) · 채팅 모양만 외부 MCP(chatMcp) → 세션 서버 칩 둘 · 외부 서버 칩 셋
+    agent_args_targets: [{ id: 'claude', display: 'Claude Code', mcp: true, chatMcp: true }, { id: 'codex', display: 'Codex', mcp: true, chatMcp: true }, { id: 'agy', display: 'Antigravity', mcp: false, chatMcp: true, remote: false }],
     agent_launch_preview: { line: 'claude', error: null, dangerous: [] },
     agent_mcp_validate: null,
     mcp_activity: null, list_forwards: [], session_log_path: null,
@@ -230,7 +231,7 @@ await send('Emulation.clearDeviceMetricsOverride'); await sleep(250); // 넓은 
 const agentState = () => ev(`[...document.querySelectorAll('.settings-view [data-agent]')].map((sec) => { const b = sec.querySelector('[data-agent-expand]'); const body = document.getElementById(b.getAttribute('aria-controls')); return { id: sec.dataset.agent, exp: b.getAttribute('aria-expanded'), h: Math.round(body.getBoundingClientRect().height), inert: body.inert, hooks: sec.querySelector('[data-agent-hooks-badge]')?.dataset.hooksState ?? null, hooksText: sec.querySelector('[data-agent-hooks-badge]')?.textContent.trim() ?? null, install: sec.querySelector('[data-agent-install]')?.textContent.trim(), toggle: !!sec.querySelector('.agent-head [role="switch"], .agent-head input') }; })`);
 let ag = await agentState();
 console.log('agents', JSON.stringify(ag));
-check(ag.length === 2 && ag.every((a) => a.exp === 'false' && a.h === 0 && a.inert && a.toggle), 'agent accordion: collapsed by default, inert body, toggle in head');
+check(ag.length === 3 && ag.every((a) => a.exp === 'false' && a.h === 0 && a.inert && a.toggle), 'agent accordion: collapsed by default, inert body, toggle in head');
 check(ag.find((a) => a.id === 'claude')?.hooks === 'installed' && ag.find((a) => a.id === 'codex')?.hooks === 'partial' && /훅/.test(ag[0].hooksText), 'agent accordion: hook status badge readable while collapsed');
 await shot('ai-accordion-collapsed.png');
 await ev(`document.getElementById('ai-enabled-claude').click()`); await sleep(250);
@@ -334,6 +335,7 @@ const escapeCloseSettings = async (choice) => {
 };
 await ev(`document.querySelector('#ai-mcp-sessions [role="switch"]').click(); document.querySelector('#ai-mcp-sessions .mcp-agents button').click()`); await sleep(100);
 check(await ev(`(async () => { const s=(await ${settingsMod}).settings; return s.current.ai.mcp_sessions_enabled===false && s.current.ai.mcp_sessions_agents.length===1 && s.current.ai.mcp_sessions_agents[0]==='codex' && s.saved.ai.mcp_sessions_enabled===undefined && !window.__calls.some(c=>['register_mcp','mcp_setup_command'].includes(c[0])); })()`), 'pinned switch and targets edit draft without registering globally');
+check(await ev(`(() => { const chips=Array.from(document.querySelectorAll('#ai-mcp-sessions .mcp-agents button')); return chips.length===2 && !chips.some(b=>(b.getAttribute('aria-label')??'').includes('Antigravity')); })()`), 'session server targets leave out Antigravity (terminal form carries no MCP)');
 await ev(`document.querySelector('#ai-mcp-add').click()`); await sleep(100);
 check(await ev(`!!document.querySelector('.settings-panel [data-view="add"] #ai-mcp-name') && !!document.activeElement?.closest('.sub-head')`), 'add opens a sub-view (not a modal) and focuses back');
 await key('Escape');
@@ -343,25 +345,35 @@ await ev(`(() => { for (const [id,value] of [['ai-mcp-name','playwright'],['ai-m
 await sleep(100); await ev(`document.querySelector('#ai-mcp-submit').click()`); await sleep(150);
 check(await ev(`document.querySelector('.settings-panel .mcp-name:nth-child(1)') && Array.from(document.querySelectorAll('.settings-panel .mcp-open .mcp-name')).some(e=>e.textContent==='playwright')`), 'validated server added to list');
 check(await ev(`document.activeElement?.matches('.mcp-open[data-index]') && document.activeElement.textContent.includes('playwright') && !!document.activeElement.closest('.mcp-row').querySelector('.mcp-edit-btn')`), 'after add the summary focuses the new row, which has an edit chevron');
-// 대상 칩(Claude · Codex)만 — 구분선 뒤의 사이드 채팅 칩(2026-10-25 · 기본 꺼짐)은 대상이 아니다
+// 대상 칩(Claude · Codex · Antigravity)만 — 구분선 뒤의 사이드 채팅 칩(2026-10-25 · 기본 꺼짐)은 대상이 아니다
 const TARGET_CHIPS = '.mcp-agents > button:not(.mcp-divider ~ button)';
 const externalRow = `Array.from(document.querySelectorAll('.settings-panel .mcp-row')).find(e=>e.querySelector('.mcp-open .mcp-name')?.textContent==='playwright')`;
-check(await ev(`(() => { const r=${externalRow}; return r.querySelector('[role="switch"]').checked && Array.from(r.querySelectorAll('${TARGET_CHIPS}')).every(b=>b.getAttribute('aria-pressed')==='true'); })()`), 'new server starts enabled with both targets');
+check(await ev(`(() => { const chips=Array.from(${externalRow}.querySelectorAll('${TARGET_CHIPS}')); return chips.length===3 && ['Claude Code','Codex','Antigravity'].every((n,i)=>(chips[i].getAttribute('aria-label')??'').includes(n)); })()`), 'external server target chips: Claude Code, Codex, Antigravity in order');
+check(await ev(`(async () => { const r=${externalRow}; const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return r.querySelector('[role="switch"]').checked && Array.from(r.querySelectorAll('${TARGET_CHIPS}')).every(b=>b.getAttribute('aria-pressed')==='true') && s.agents===undefined; })()`), 'new server starts enabled with all targets (agents omitted = all)');
 await ev(`${externalRow}.querySelector('[role="switch"]').click()`); await sleep(100);
-check(await ev(`(() => { const r=${externalRow}; return r.classList.contains('off') && !r.querySelector('[role="switch"]').checked && Array.from(r.querySelectorAll('${TARGET_CHIPS}')).every(b=>b.getAttribute('aria-pressed')==='true' && !b.disabled); })()`), 'disabled server keeps both targets editable');
+check(await ev(`(() => { const r=${externalRow}; return r.classList.contains('off') && !r.querySelector('[role="switch"]').checked && Array.from(r.querySelectorAll('${TARGET_CHIPS}')).every(b=>b.getAttribute('aria-pressed')==='true' && !b.disabled); })()`), 'disabled server keeps all targets editable');
 await ev(`${externalRow}.querySelector('.mcp-agents button').click()`); await sleep(100);
-check(await ev(`(async () => { const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return s.enabled===false && s.agents.length===1; })()`), 'target chip changes agents without enabling server');
+check(await ev(`(async () => { const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return s.enabled===false && s.agents.join()==='codex,agy'; })()`), 'target chip changes agents without enabling server');
 await ev(`${externalRow}.querySelector('.mcp-open .mcp-name').click()`); await sleep(100);
-check(await ev(`!document.querySelector('#ai-mcp-enabled').checked && Array.from(document.querySelectorAll('.settings-panel .agent-chips button')).filter(b=>b.getAttribute('aria-pressed')==='true').length===1`), 'dialog keeps server switch and target selection independent');
+check(await ev(`!document.querySelector('#ai-mcp-enabled').checked && Array.from(document.querySelectorAll('.settings-panel .agent-chips button')).filter(b=>b.getAttribute('aria-pressed')==='true').length===2`), 'dialog keeps server switch and target selection independent');
 await ev(`document.querySelector('.settings-panel .agent-chips button[aria-pressed="false"]').click()`); await sleep(100);
 await ev(`document.querySelector('#ai-mcp-submit').click()`); await sleep(150);
-check(await ev(`(async () => { const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return s.enabled===false && s.agents.length===2; })()`), 'dialog target edits keep the server disabled');
+check(await ev(`(async () => { const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return s.enabled===false && s.agents===undefined; })()`), 'dialog: ticking every target collapses to omitted agents and keeps the server disabled');
 await ev(`(async () => { const s=(await ${settingsMod}).settings; s.current.ai.mcp_servers[0]={...s.current.ai.mcp_servers[0],agents:undefined}; })()`); await sleep(100);
-check(await ev(`(() => { const r=${externalRow}; return !r.querySelector('[role="switch"]').checked && Array.from(r.querySelectorAll('${TARGET_CHIPS}')).every(b=>b.getAttribute('aria-pressed')==='true'); })()`), 'legacy disabled server without agents displays both targets selected');
+check(await ev(`(() => { const r=${externalRow}; return !r.querySelector('[role="switch"]').checked && Array.from(r.querySelectorAll('${TARGET_CHIPS}')).every(b=>b.getAttribute('aria-pressed')==='true'); })()`), 'legacy disabled server without agents displays all targets selected');
 await ev(`${externalRow}.querySelector('.mcp-open .mcp-name').click()`); await sleep(100);
-check(await ev(`!document.querySelector('#ai-mcp-enabled').checked && Array.from(document.querySelectorAll('.settings-panel .agent-chips button')).every(b=>b.getAttribute('aria-pressed')==='true')`), 'legacy dialog displays both targets while switch stays off');
+check(await ev(`!document.querySelector('#ai-mcp-enabled').checked && Array.from(document.querySelectorAll('.settings-panel .agent-chips button')).every(b=>b.getAttribute('aria-pressed')==='true')`), 'legacy dialog displays all targets while switch stays off');
 await ev(`document.querySelector('#ai-mcp-submit').click()`); await sleep(150);
 check(await ev(`(async () => { const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return s.enabled===false && s.agents===undefined; })()`), 'unchanged legacy form preserves omitted agents');
+// Claude · Codex 만 명시한 옛 항목 — Antigravity 는 꺼진 채 남고 안 건드리면 명시 그대로 · 켜면 셋 다라 생략(= 모두)으로
+await ev(`(async () => { const s=(await ${settingsMod}).settings; s.current.ai.mcp_servers[0]={...s.current.ai.mcp_servers[0],agents:['claude','codex']}; })()`); await sleep(100);
+check(await ev(`(() => { const p=Array.from(${externalRow}.querySelectorAll('${TARGET_CHIPS}')).map(b=>b.getAttribute('aria-pressed')); return p.join()==='true,true,false'; })()`), 'explicit Claude+Codex server shows Antigravity unticked');
+await ev(`${externalRow}.querySelector('.mcp-open .mcp-name').click()`); await sleep(100);
+check(await ev(`Array.from(document.querySelectorAll('.settings-panel .agent-chips button')).map(b=>b.getAttribute('aria-pressed')).join()==='true,true,false'`), 'explicit Claude+Codex dialog shows Antigravity unticked');
+await ev(`document.querySelector('#ai-mcp-submit').click()`); await sleep(150);
+check(await ev(`(async () => { const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return s.agents?.join()==='claude,codex'; })()`), 'unchanged explicit list stays explicit (does not become all)');
+await ev(`Array.from(${externalRow}.querySelectorAll('${TARGET_CHIPS}'))[2].click()`); await sleep(100);
+check(await ev(`(async () => { const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return s.agents===undefined; })()`), 'ticking Antigravity on the row collapses to omitted agents');
 await ev(`${externalRow}.querySelector('[role="switch"]').click()`); await sleep(100);
 
 await ev(`(async () => { const s=(await ${settingsMod}).settings; s.current.ai.start_dir='C:/unsaved-option'; window.__failSave=true; })()`);

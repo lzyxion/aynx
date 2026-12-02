@@ -60,7 +60,9 @@ export function flipRemoteAlias(pane: PaneSpec): string | null {
   return a ? a : null;
 }
 
+/** 대화 면(기록 읽기 · 모델 메뉴)은 Claude · Codex 만 — agy 터미널 타일은 터미널 면 하나다(사용자 결정 12-01) */
 export function canFlipPane(pane: PaneSpec): boolean {
-  if (agentKindOf(pane) === null) return false;
+  const kind = agentKindOf(pane);
+  if (kind !== "claude" && kind !== "codex") return false;
   return pane.kind === "local" || flipRemoteAlias(pane) !== null;
 }

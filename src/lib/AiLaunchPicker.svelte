@@ -103,8 +103,12 @@
     );
   }
 
+  function twoForms(i: number): boolean {
+    return picker?.rows[i]?.chat === true;
+  }
+
   function openMenu(i: number, x: number, y: number): void {
-    if (picker?.rows[i]?.chat !== true) return;
+    if (!twoForms(i)) return;
     sel = i;
     menu = { i, x, y };
     menuPos = null;
@@ -118,7 +122,7 @@
 
   /** 채팅을 받지 않는 줄은 손대지 않는다 — 창 전역 차단이 기본 메뉴를 막는다 */
   function onCardContext(ev: MouseEvent, i: number): void {
-    if (picker?.rows[i]?.chat !== true) return;
+    if (!twoForms(i)) return;
     ev.preventDefault();
     openMenu(i, ev.clientX, ev.clientY);
   }
@@ -174,7 +178,7 @@
     }
     if (ev.key === "Enter" && ev.altKey && !ev.ctrlKey && !ev.shiftKey && !ev.metaKey) {
       stop();
-      if (p.rows[sel]?.chat) choose(sel, otherLaunchForm(launchFormFor(true, settings.aiLaunchForm)));
+      if (twoForms(sel)) choose(sel, otherLaunchForm(launchFormFor(true, settings.aiLaunchForm)));
       return;
     }
     if (ev.key === "Enter") {

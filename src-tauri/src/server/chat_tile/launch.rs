@@ -5,8 +5,10 @@
 //!   권한 모드는 새 타일이 물려받은 사람의 마지막 값(`last.rs` — 계획 · 협업 모드는 기억하지 않는다)도 그 자리에 든다.
 //!   사용자 추가 인자(`[ai.args]`)는 싣지 않고, 사용자 CLI 설정 파일은 쓰지 않는다.
 //!   첨부 자리 `--add-dir` 하나는 싣는다 — 사람이 첨부한 파일의 읽기에 카드가 뜨지 않게(Claude 만 · 2.1.332 실측).
-//! - 토큰 값은 Claude 임시 자리의 `--mcp-config` 본문 · Codex 프로세스 환경에만. 임시 자리는 `<데이터 루트>/chat-tile/.run/<id>-<세대>/`.
-//! - 외부 MCP 는 AI 타일과 같은 고르기를 이 프로세스가 저장된 설정에서 직접 읽는다 — op 몸 · 프런트 인자에 목록이 없다.
+//! - agy 는 첨부 자리 인자 없이 뜬다 — 실행 파일은 [`crate::agy_cli::find`](PATH 밖 설치 자리도 본다).
+//! - 토큰 값은 Claude 임시 자리의 `--mcp-config` 본문 · Codex 프로세스 환경 · agy 어댑터의 세션 열기 줄에만. 임시 자리는 `<데이터 루트>/chat-tile/.run/<id>-<세대>/`.
+//! - 외부 MCP 는 AI 타일과 같은 고르기를 이 프로세스가 저장된 설정에서 직접 읽는다 — op 몸 · 프런트 인자에 목록이 없다. 대상 판정은 채팅 타일 능력
+//!   (`chat_mcp_agent` — agy 포함)이고, 세 CLI 모두 같은 준비 모양(`external_mcp`)을 받는다.
 //! - Claude 는 파일 체크포인트 환경 하나([`CLAUDE_CHECKPOINT_ENV`])를 싣는다 — 사본은 CLI 자신의 `~/.claude/file-history`(앱은 쓰지 않는다).
 //!   Codex · 사이드 채팅 · 프로듀서 · 헤드리스 턴에는 싣지 않는다.
 //! - Claude 는 요금제 한도 mod 도 터미널 타일과 같은 값으로 싣는다(`claude_usage::tile_env` — `-p` 에서도 `session.measure` 가 돈다 · 2.1.332 실측).
@@ -22,7 +24,7 @@ use super::lock;
 use super::{cli_name, fail, State};
 use crate::orchestration::turn;
 use crate::side_chat::event::Mode;
-use crate::side_chat::{claude, codex, Adapter, Cli, Ev};
+use crate::side_chat::{agy, claude, codex, Adapter, Cli, Ev};
 
 pub(crate) const CLAUDE_CHECKPOINT_ENV: &str = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING";
 
@@ -46,10 +48,14 @@ fn mcp_port() -> Option<u16> {
 fn sessions_on(agent: &str) -> bool {
     #[cfg(test)]
     if lock(&super::FAKE).is_some() {
-        return true;
+        return lock(&TEST_PREFS).as_ref().is_none_or(|p| crate::agent_mcp::chat_tile_pref_on(agent, p));
     }
     crate::agent_mcp::chat_tile_sessions_on(agent)
 }
+
+/// 가짜 CLI 시험에서 설정 파일 대신 읽는 `[ai]` — `None` = 켬.
+#[cfg(test)]
+pub(super) static TEST_PREFS: std::sync::Mutex<Option<crate::settings::AiPrefs>> = std::sync::Mutex::new(None);
 
 /// `Debug` 를 파생하지 않는다(토큰).
 struct ChatMcp {
@@ -136,7 +142,11 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
     std::fs::create_dir_all(&dir).map_err(|e| fail("temp-dir", e.to_string()))?;
     let mut spot = Spot::new(dir);
     let name = cli_name(st.cli);
-    let exe = crate::orchestration::spawn::find_exe(name, std::env::var_os("PATH").as_deref())
+    let found = match st.cli {
+        Cli::Agy => crate::agy_cli::find(),
+        Cli::Claude | Cli::Codex => crate::orchestration::spawn::find_exe(name, std::env::var_os("PATH").as_deref()),
+    };
+    let exe = found
         .map(|p| p.to_string_lossy().into_owned())
         .ok_or_else(|| fail("cli-not-found", format!("{name} was not found on PATH (an .exe is required)")));
     #[cfg(test)]
@@ -219,6 +229,24 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
             a.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));
             // 속도 등급 · 협업 모드는 턴 몸에만 — 실행 인자 · 사용자 config 에는 싣지 않는다
             (a, Box::new(codex::Codex::tile(&o).with_tier(st.tier.as_deref()).with_collab_mode(st.collab_mode.as_deref())))
+        }
+        Cli::Agy => {
+            let o = agy::TileOpts {
+                exe: &exe,
+                mode,
+                cwd: &st.cwd,
+                model: &st.model,
+                first_model,
+                first_effort,
+                effort: st.effort.as_deref(),
+                perm_mode: st.perm_mode.as_deref(),
+                client_version: env!("CARGO_PKG_VERSION"),
+                // agy 는 세션 열기 줄(ACP `mcpServers`)로 받는다 — 토큰 · 티켓은 agy 의 대화 DB 에도 남는다(docs/invariants.md 전문 3 · 9)
+                mcp: mcp.as_ref().map(|m| agy::AynxMcp { name: m.name, url: &m.url, token: &m.token }),
+                external: &ext,
+            };
+            let a = agy::tile_argv(&o).map_err(bad)?;
+            (a, Box::new(agy::Agy::tile(&o)))
         }
     };
     #[cfg(test)]

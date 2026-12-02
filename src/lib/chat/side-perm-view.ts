@@ -4,6 +4,8 @@
  * - Codex 파일 변경: 설명 = `[이유\n]경로\n<diff>[\n경로\n<diff>…]`(`side_chat/codex.rs`), 제목 = 경로를 `, ` 로 이은 것.
  * - Codex 명령: 제목 = 명령 한 줄, 설명 = `[이유\n][폴더]` — 입력이 없어도 잘린 명령이 아니다.
  * - Claude 읽기 · 웹: 설명이 한 줄이면 그 대상(경로 · 주소 · 검색어)이다.
+ * - Antigravity(`side_chat/agy.rs`): 제목은 CLI 가 지은 한 줄이라 대상이 아니다 — 명령은 설명 = 명령 그대로,
+ *   파일 변경은 설명 = `경로\n[경로\n…]<unified diff>`(첫 `@@` · `diff --git` 줄부터 diff).
  */
 import { chatPermView, unifiedRows, type ChatPermSource, type ChatPermView } from "$lib/chat-tile/chat-tile-text";
 import type { DiffRow } from "$lib/tile-permission";
@@ -43,8 +45,21 @@ function commandView(base: ChatPermView, perm: ChatPermSource): ChatPermView {
   return { ...base, command: { text: perm.title, cwd, truncated: false }, reason: lines.join("\n") || null, text: null };
 }
 
-export function sidePermView(perm: ChatPermSource): ChatPermView {
+function agyView(base: ChatPermView, perm: ChatPermSource): ChatPermView {
+  if (perm.permKind === "command" && perm.detail.trim() !== "") {
+    return { ...base, kind: "command", command: { text: perm.detail.trim(), cwd: null, truncated: false }, text: null };
+  }
+  if (perm.permKind !== "fileChange") return base;
+  const lines = perm.detail.replace(/\r\n/g, "\n").split("\n");
+  const at = lines.findIndex((l) => l.startsWith("@@") || l.startsWith("diff --git "));
+  const files = lines.slice(0, at).filter((f) => f.trim() !== "");
+  if (at < 0 || files.length === 0) return base;
+  return { ...base, patch: { rows: unifiedRows(lines.slice(at).join("\n")), files, truncated: false }, text: null };
+}
+
+export function sidePermView(perm: ChatPermSource, cli = ""): ChatPermView {
   const base = chatPermView(perm, undefined);
+  if (cli === "agy") return agyView(base, perm);
   if (base.kind === "patch") return fileChangeView(base, perm);
   if (base.kind === "command" && perm.permKind === "command") return commandView(base, perm);
   if ((base.kind === "read" || base.kind === "fetch" || base.kind === "search") && base.text !== null && !base.text.includes("\n")) {

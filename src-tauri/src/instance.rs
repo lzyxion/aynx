@@ -65,6 +65,15 @@ pub const fn instruction_marker_name(dev: bool) -> &'static str {
     }
 }
 
+/// 이름으로 훅을 묶는 CLI(agy `~/.gemini/config/hooks.json`)에 쓰는 우리 항목 이름 — 두 인스턴스가 한 항목을 서로 덮지 않는다.
+pub const fn agent_hook_entry_name(dev: bool) -> &'static str {
+    if dev {
+        "aynx-dev"
+    } else {
+        "aynx"
+    }
+}
+
 /// 이 인스턴스가 **예전에** 쓰던 MCP 서버 이름들 — **이전(migration) 전용 리터럴**. 인스턴스마다 따로 둔다
 /// ([`mcp_name`] 과 같은 격리 원칙). 지금은 비어 있다.
 pub const fn legacy_mcp_names(dev: bool) -> &'static [&'static str] {
@@ -273,6 +282,12 @@ mod tests {
         assert_eq!(instruction_marker_name(false), "aynx");
         assert_eq!(instruction_marker_name(true), "aynx-dev");
         assert_ne!(instruction_marker_name(false), instruction_marker_name(true));
+    }
+
+    #[test]
+    fn agent_hook_entry_names_are_split() {
+        assert_eq!(agent_hook_entry_name(false), "aynx");
+        assert_eq!(agent_hook_entry_name(true), "aynx-dev");
     }
 
     #[test]

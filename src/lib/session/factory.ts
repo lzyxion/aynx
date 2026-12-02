@@ -7,6 +7,7 @@ import { canonQueryTabs, hasSession, isFileLeafKind, storedRowLimit, type ChatTi
 import { findPane, listPanes } from "./tree";
 import { parseOrchMark } from "$lib/orchestration/orch-tab";
 import { freshLaunchOf } from "$lib/agent-sessions";
+import { aiLineTakesMcpToken } from "$lib/pane-icons";
 import { newChatTileId } from "$lib/chat-tile/spec";
 
 let tabSeq = 0;
@@ -96,7 +97,7 @@ export function newAiPane(command: string, cwd?: string): PaneSpec {
     kind: "local",
     historyStreamId: nextHistoryStreamId(),
     autorun: command,
-    injectMcpToken: true,
+    ...(aiLineTakesMcpToken(command) ? { injectMcpToken: true } : {}),
     ...(start ? { cwd: start } : {}),
   };
 }

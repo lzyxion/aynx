@@ -53,15 +53,16 @@ The [Getting started](docs/user/getting-started.md) guide walks through the firs
 ## Status
 
 Personal project under active development; expect breaking changes. It supports **Windows 11** only (WebView2), and installers are **unsigned**. Linux and macOS support is undecided.
-The supported AI agents are **Claude Code** and **Codex** only. On this PC they must be native Windows installs: agents in WSL are not supported, and WSL works only as a plain shell tile.
+The supported AI agents are **Claude Code** and **Codex**, plus **Antigravity** (`agy`, experimental) on this PC only. On this PC they must be native Windows installs: agents in WSL are not supported, and WSL works only as a plain shell tile.
 
 ## AI agents and your account
 
-Aynx runs the official `claude` and `codex` CLIs you install and sign in to yourself, without modifying them, and configures them only through their documented flags, hooks and MCP settings.
+Aynx runs the official `claude`, `codex` and `agy` CLIs you install and sign in to yourself, without modifying them, and configures them only through their documented flags, hooks and MCP settings.
 It never reads, stores or forwards their credentials, and it sends no model requests of its own.
 Terminal and AI tiles run the agents interactively. The side chat and orchestration run them non-interactively (`claude -p`, `codex exec` / `app-server`), and that usage counts toward your own plan or API key like any other use.
-Your use stays subject to each provider's terms: see Anthropic's [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page and OpenAI's [terms of use](https://openai.com/policies/terms-of-use/).
-Aynx is not affiliated with or endorsed by Anthropic or OpenAI.
+Antigravity chat tiles and the side chat talk to `agy acp` (the Agent Client Protocol); Antigravity is not used in orchestration.
+Your use stays subject to each provider's terms: see Anthropic's [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page, OpenAI's [terms of use](https://openai.com/policies/terms-of-use/) and Google's [Antigravity terms](https://antigravity.google/terms).
+Aynx is not affiliated with or endorsed by Anthropic, OpenAI or Google.
 
 ## Download
 

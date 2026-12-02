@@ -10,6 +10,7 @@
 //! - **판 44 미만 서버에는 Codex 계획 · 자동 검토 · 전체 접근을 버려지는 꼴로 보내지 않는다** — 옛 서버는 모르는 칸 · 낱말을 버려 사용자 설정의
 //!   권한으로 뜬다. 열기는 옛 꼴(판 40~43 의 `permMode: "plan"` = 읽기 전용 + 계획)로 같은 권한이 서는 것만 옮기고 나머지는 `[server-outdated]` ·
 //!   그 서버의 스냅숏은 판 44 꼴로 고쳐 돌려준다([`legacy_codex_snapshot`]).
+//! - 판 49 미만 서버에는 agy 열기를 보내지 않는다(옛 서버는 `[bad-cli]`).
 //! - **로그**: 몸(사람 글)은 남기지 않는다. 이 파일은 MCP 자격 증명을 모른다(소스 훑기 시험이 지킨다).
 
 use std::collections::HashMap;
@@ -22,7 +23,7 @@ use tauri::Manager;
 use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
-    CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_LAST_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL,
+    CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_LAST_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL,
     CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL, CHAT_TILE_STEER_PROTOCOL,
 };
 use super::ipc::Grade;
@@ -93,6 +94,20 @@ fn extra_protocol() -> Result<(), String> {
             tr!(
                 ko: "세션 서버가 이전 판이라 채팅 타일의 검토 · 목표 · 속도 · MCP 상태를 쓸 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
                 en: "The session server is an older version and cannot run chat tile reviews, goals, speed or MCP status — restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// 판 49 미만 서버는 agy 채팅 타일을 모른다(`[bad-cli]`) — 열기를 보내지 않는다.
+fn agy_protocol(cli: &str) -> Result<(), String> {
+    match client::negotiated_protocol() {
+        Some(p) if cli == "agy" && p < CHAT_TILE_AGY_PROTOCOL => Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 Antigravity 채팅 타일을 열 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot run Antigravity chat tiles — restart it in Settings › Session server (open shell sessions will close)"
             ),
         )),
         _ => Ok(()),
@@ -204,6 +219,7 @@ pub async fn chat_tile_open(
     let label = webview.window().label().to_string();
     let home = (!crate::remote::is_remote_label(&label)).then_some(label);
     check_protocol()?;
+    agy_protocol(&cli)?;
     let (perm_mode, collab_mode) = open_modes_for(client::negotiated_protocol(), &cli, perm_mode, collab_mode).map_err(|_| collab_outdated())?;
     let body = json!({ "chat": chat, "cli": cli, "model": model, "effort": effort, "mode": mode, "window": home, "permMode": perm_mode,
         "collabMode": collab_mode, "tier": tier });
@@ -626,6 +642,21 @@ mod tests {
         assert!(reap.contains("held.chat_tiles.iter().cloned().collect(),"));
         let handoff = include_str!("../handoff.rs");
         assert!(handoff.contains("\"chatTiles\": chat_tiles"));
+    }
+
+    /// agy 열기는 판 49 서버에만 — 옛 서버는 `[bad-cli]` 로 거절한다. 다른 CLI 의 열기는 막지 않는다.
+    #[test]
+    fn chat_tile_open_agy_needs_protocol_49() {
+        let src = include_str!("chat_tile_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let at = src.find("pub async fn chat_tile_open(").unwrap();
+        let body = &src[at..];
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.find("agy_protocol(&cli)?;").unwrap() < body.find("call(Grade::Write, \"chat_tile_open\"").unwrap());
+        let gate = &src[src.find("fn agy_protocol(").unwrap()..];
+        let gate = &gate[..gate.find("\n}").unwrap()];
+        assert!(gate.contains("cli == \"agy\" && p < CHAT_TILE_AGY_PROTOCOL") && gate.contains("SERVER_OUTDATED"));
+        assert_eq!(super::super::ipc::frame::CHAT_TILE_AGY_PROTOCOL, 49);
     }
 
     /// 첨부는 판 39 서버에만 — 옛 서버는 몸의 칸을 버려 글만 간다.

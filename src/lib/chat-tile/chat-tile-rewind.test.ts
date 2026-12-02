@@ -36,6 +36,11 @@ describe("rewindScopes — 앞이 기본", () => {
     expect(rewindScopes("codex", { files: false, conversation: false })).toEqual([]);
   });
 
+  it("Antigravity — 늘 없다(캡을 알려도) · 단추를 그리지 않는다", () => {
+    expect(rewindScopes("agy", null)).toEqual([]);
+    expect(rewindScopes("agy", { files: true, conversation: true })).toEqual([]);
+  });
+
   it("범위가 건드리는 것", () => {
     expect([scopeHasFiles("files"), scopeHasFiles("both"), scopeHasFiles("conversation")]).toEqual([true, true, false]);
     expect([scopeHasConversation("files"), scopeHasConversation("both"), scopeHasConversation("conversation")]).toEqual([false, true, true]);

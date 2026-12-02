@@ -10,7 +10,7 @@
   import { iconRef } from "$lib/host-icons";
   import { aiIconName, shellIconName } from "$lib/pane-icons";
   import { shellColumn } from "$lib/launcher";
-  import { gridColumn, launchLayout, type LaunchCell } from "$lib/dock-launch-layout";
+  import { DEFAULT_TEXT_WIDTH, gridColumn, gridTemplate, launchLayout, type LaunchCell } from "$lib/dock-launch-layout";
   import { effectiveDefaultShellId, offeredAiClis, shellInfoLabel, shellLabel, type AiCli, type ShellInfo } from "$lib/session";
   import { noneInstalled } from "$lib/app/ai-none-notice";
   import { addLocal, detectedAiClis, knownAiClis, knownShellList, noteShellMenuAi, openAiPaneHere, openChatTileHere, refreshKnownAiClis } from "$lib/app/panes.svelte.js";
@@ -27,7 +27,8 @@
    * 셸 메뉴에서 고른 셸은 그 한 번만 연다 — 설정의 기본 셸(`[shell] default`)은 건드리지 않는다.
    * 셸 메뉴 · 백드롭은 독 안의 DOM 이다 — 밖이면 독의 바깥 누르기 감지가 메뉴 줄을 누르는 순간 독을 접는다. 독이 쉬는 동안
    * `transform` 이 없고 흐림은 `::before` 에만 걸려(`theme.css`) 안쪽 `fixed` 의 기준은 창 그대로다.
-   * 채팅 모양 실험 설정이 켜지면 Claude Code · Codex 칸의 누르기는 `[ai] launch_form` 모양 · 우클릭 = 두 모양 메뉴 — 꺼지면 예전 그대로다.
+   * 채팅 모양 실험 설정이 켜지면 AI 칸(Claude Code · Codex · Antigravity)의 누르기는 `[ai] launch_form` 모양 · 우클릭 = 두 모양 메뉴 — 꺼지면 터미널만.
+   * AI 칸이 셋 이상이면 글자 칸 자리 한 줄에 같은 폭으로 — 이름이 다 안 들어가면 배지만, 배지도 안 들어가면 한 줄에 둘(`launchLayout`).
    */
   let {
     onclose,
@@ -81,7 +82,9 @@
       ? ["localfs", "keep-awake", "folder-conversations", "orchestration-start"]
       : ["localfs", "folder-conversations", "orchestration-start"],
   );
-  const layout = $derived(launchLayout(noAiInstalled ? 1 : aiItems.length, iconKeys.length));
+  /** 셸 칸은 늘 글자 칸 자리 전체라 그 폭을 잰다 — AI 배치가 바뀌어도 이 폭은 그대로라 되먹임이 없다 */
+  let textWidth = $state<number | undefined>(undefined);
+  const layout = $derived(launchLayout(noAiInstalled ? 1 : aiItems.length, iconKeys.length, textWidth || DEFAULT_TEXT_WIDTH));
   const chatOn = $derived(settings.chatTile && !noAiInstalled);
   /** 이 칸이 채팅 모양으로도 열린다 — 아니면 우클릭 메뉴도 없다 */
   function chatCli(id: string): boolean {
@@ -254,9 +257,9 @@
   const awakeTip = $derived(t(keepAwakeOn() ? "app.keepAwake.on" : "app.keepAwake.off"));
 </script>
 
-<div class="launch" role="group" aria-label={t("app.dock.launch.aria")} data-dock-launch>
+<div class="launch" role="group" aria-label={t("app.dock.launch.aria")} data-dock-launch style:grid-template-columns={gridTemplate(layout)}>
   <button type="button" class="tile text" data-launch="shell" data-shell-id={defaultId ?? ""} title={shellTitle}
-    aria-label={shellAria} bind:this={tileEl} onclick={openDefault} oncontextmenu={onTileContext} onkeydown={onTileKey}
+    aria-label={shellAria} bind:this={tileEl} bind:clientWidth={textWidth} onclick={openDefault} oncontextmenu={onTileContext} onkeydown={onTileKey}
     style:grid-row={layout.shell.row} style:grid-column={gridColumn(layout.shell)}>
     <span class="badge"><HostIcon icon={iconRef(shellIconName(defaultId))} size={LOGO_PX} mono /></span>
     <span class="lbl">{defaultName}</span>
@@ -267,12 +270,12 @@
     {@const logo = aiIconName(cli.id)}
     {@const at = layout.ais[i]}
     {@const chat = chatCli(cli.id)}
-    <button type="button" class="tile text" data-launch="ai" data-ai-id={cli.id} title={cli.name} aria-label={cli.name}
+    <button type="button" class="tile text" class:bare={!layout.aiLabels} data-launch="ai" data-ai-id={cli.id} title={cli.name} aria-label={cli.name}
       onclick={() => pickAi(cli)} oncontextmenu={chat ? (ev) => onTileContext(ev, cli) : undefined}
       onkeydown={chat ? (ev) => onTileKey(ev, cli) : undefined}
       style:grid-row={at?.row} style:grid-column={at ? gridColumn(at) : undefined}>
       <span class="badge">{#if logo}<AiGlyph name={logo} size={LOGO_PX} mono />{:else}<UiIcon name="ai" size={LOGO_PX} />{/if}</span>
-      <span class="lbl">{cli.name}</span>
+      {#if layout.aiLabels}<span class="lbl">{cli.name}</span>{/if}
     </button>
   {/each}
   {#if noAiInstalled}
@@ -361,7 +364,7 @@
     flex: 0 0 auto;
     padding: 0 var(--space-3) var(--space-3);
     display: grid;
-    /* `dock-launch-layout.ts` 의 열 셈과 맞춘다 */
+    /* `dock-launch-layout.ts` 의 열 셈과 맞춘다 — 실제 값은 `gridTemplate`(AI 한 줄이면 글자 칸 자리를 더 잘게 나눈다) */
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px 52px;
     grid-auto-rows: 52px;
     gap: 6px;
@@ -401,6 +404,11 @@
     gap: 10px;
     padding: 0 var(--space-3) 0 8px;
     text-align: start;
+  }
+
+  .tile.text.bare {
+    justify-content: center;
+    padding: 0;
   }
 
   /* 판 위에 섞어 불투명하게 — 무늬 구멍이 같은 색으로 메워진다 */

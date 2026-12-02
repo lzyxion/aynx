@@ -426,6 +426,64 @@ pub(crate) fn codex_events(v: &Value) -> Vec<Ev> {
     }
 }
 
+/// Antigravity `transcript_full.jsonl` 한 줄(`step_index` 하나). 사람 말은 `<USER_REQUEST>` 안만 · 생각 · 시스템 줄은 싣지 않는다.
+/// 도구 결과(`GENERIC`)는 호출 **다음** step 이라 호출 id 를 `agy-<step>-<n>` 으로 지어 짝짓는다 — 한 step 에 호출이 여럿이면 첫 호출만 짝이 맞는다
+/// (그런 실측 자료가 없다 · 짝 없는 결과는 이름 없는 도구 줄로 보인다). 중지된 턴의 반쯤 쓴 답은 기록에 없다.
+pub(crate) fn agy_events(v: &Value) -> Vec<Ev> {
+    let step = v["step_index"].as_u64();
+    let call_id = |s: u64, n: usize| format!("agy-{s}-{n}");
+    match v["type"].as_str().unwrap_or("") {
+        "USER_INPUT" => {
+            let Some(text) = v["content"].as_str().and_then(agy_request) else { return Vec::new() };
+            vec![Ev::Text { who: Speaker::User, text, images: 0 }]
+        }
+        "PLANNER_RESPONSE" => {
+            let mut out = Vec::new();
+            if let Some(t) = v["content"].as_str().filter(|t| !t.trim().is_empty()) {
+                out.push(Ev::Text { who: Speaker::Assistant, text: t.to_owned(), images: 0 });
+            }
+            for (n, c) in v["tool_calls"].as_array().into_iter().flatten().enumerate() {
+                let name = c["name"].as_str().unwrap_or("");
+                out.push(Ev::ToolUse {
+                    id: step.map(|s| call_id(s, n)).unwrap_or_default(),
+                    name: crate::side_chat::agy::mcp_name(name).unwrap_or_else(|| name.to_owned()),
+                    input: c["args"].clone(),
+                });
+            }
+            out
+        }
+        "GENERIC" => {
+            let error = v["status"] == "ERROR";
+            let output = match v["error"].as_str().filter(|_| error) {
+                Some(e) => e.to_owned(),
+                None => agy_result_text(v["content"].as_str().unwrap_or("")),
+            };
+            let denied = error && output.contains("user denied permission");
+            let id = step.and_then(|s| s.checked_sub(1)).map(|s| call_id(s, 0)).unwrap_or_default();
+            vec![Ev::ToolResult { id, output, error, denied }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `<USER_REQUEST>\n…\n</USER_REQUEST>` 의 안 — 꼬리표가 없으면 사람 말로 보지 않는다(뒤따르는 메타 · 설정 바뀜 글).
+fn agy_request(content: &str) -> Option<String> {
+    let start = content.find("<USER_REQUEST>")? + "<USER_REQUEST>".len();
+    let end = start + content[start..].find("</USER_REQUEST>")?;
+    let inner = content[start..end].strip_prefix('\n').unwrap_or(&content[start..end]);
+    let inner = inner.strip_suffix('\n').unwrap_or(inner);
+    (!inner.trim().is_empty()).then(|| inner.to_owned())
+}
+
+/// 결과 글 앞의 `Created At:` · `Completed At:` 줄을 걷는다.
+fn agy_result_text(content: &str) -> String {
+    let mut rest = content;
+    while let Some(line) = rest.split('\n').next().filter(|l| l.starts_with("Created At:") || l.starts_with("Completed At:")) {
+        rest = rest.get(line.len() + 1..).unwrap_or("");
+    }
+    rest.to_owned()
+}
+
 /// Codex 계획 모드의 답은 롤아웃에 `<proposed_plan>` 으로 감싼 글로 남는다 — **글 전체가 그 한 쌍(꼬리표는 제 줄)일 때만** 꼬리표를 걷는다.
 /// 일부만 감싼 글 · 꼬리표를 말하는 글은 그대로다.
 fn strip_proposed_plan(t: &str) -> &str {
@@ -1800,6 +1858,9 @@ fn source_of(t: &'static SessionTarget, roots: &[PathBuf], id: &str) -> Result<S
 /// 둘째 값 = 색인이 고른 파일([`crate::agent_sessions::conversation_file`]) — 제목은 목록과 같은 이 파일에서 낸다.
 fn located_source(t: &'static SessionTarget, roots: &[PathBuf], id: &str) -> Result<(Source, PathBuf), String> {
     let path = crate::agent_sessions::conversation_file(t, roots, id)?;
+    if t.id == crate::agent_sessions::AGY.id {
+        return Ok((Source::File(path.clone(), Arc::default()), path));
+    }
     if t.id == "claude" {
         let cut = claude_cut(&path);
         return Ok((Source::File(path.clone(), cut), path));

@@ -3,7 +3,7 @@
    * 권한 모드 메뉴 — 줄은 `view.choices` 뿐이다. 칩 밖 모드(bypass · 묻지 않기 · Codex custom)는 맨 위 고를 수 없는 줄로만 보인다.
    * 고르기는 부르는 쪽의 `runOnMenu`(스냅숏 → 닫기 → 실행)를 탄다 — 이 메뉴는 값을 넘기기만 한다.
    * 줄은 이름 + 짧은 한 문장뿐(사이드 채팅 `ChatPermMenu` 와 같다).
-   * Claude 만 쓴다 — Codex 는 두 축을 한 풍선에서 고른다(`ChatTileCodexMenu`).
+   * Claude · Antigravity 가 쓴다 — Codex 는 두 축을 한 풍선에서 고른다(`ChatTileCodexMenu`).
    */
   import { untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -11,6 +11,7 @@
   import { cliModeWord, type ChatModeView } from "$lib/chat-tile/chat-tile-mode";
   import type { Key } from "$lib/i18n/keys";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import type { ChatTileCli } from "$lib/session/spec";
 
   let {
     cli,
@@ -20,7 +21,7 @@
     onpick,
     onclose,
   }: {
-    cli: "claude" | "codex";
+    cli: ChatTileCli;
     view: ChatModeView;
     trigger: HTMLElement;
     touch?: boolean;

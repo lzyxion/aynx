@@ -24,10 +24,10 @@
   import { joinListedSideChats, removeSideChat, sideChatsHeadDot } from "$lib/app/side-chat-surface.svelte.js";
   import { linkTilesHere } from "$lib/app/side-chat-ask.svelte.js";
   import { linkChipStates } from "$lib/side-chat-link";
-  import { sideChatCliOk, sideChatNewDefault, sortSideChats, type SideChat } from "$lib/side-chat";
+  import { sideChatNewDefault, sideChatOfferedClis, sortSideChats, type SideChat } from "$lib/side-chat";
   import { targetOf, type Dot } from "$lib/chat/chat-presentation";
   import { knownAiClis } from "$lib/app/panes.svelte.js";
-  import { offeredAiClis, type AiCli } from "$lib/session";
+  import type { AiCli } from "$lib/session";
   import { aiDisplayName, aiIconName } from "$lib/pane-icons";
   import { settings } from "$lib/settings.svelte.js";
   import { relativeTime } from "$lib/notifications";
@@ -41,7 +41,7 @@
   const headDot = $derived<Dot>(sideChatsHeadDot());
 
   let clis = $state<AiCli[] | null>(null);
-  const offered = $derived(clis ? offeredAiClis(clis, settings.disabledAgents).filter((c) => sideChatCliOk(c.id)) : null);
+  const offered = $derived(clis ? sideChatOfferedClis(clis, settings.disabledAgents) : null);
 
   let backBtn = $state<HTMLButtonElement | null>(null);
   let listOpen = $state(false);

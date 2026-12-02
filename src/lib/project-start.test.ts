@@ -109,6 +109,12 @@ describe("새로 시작 — 글자 키", () => {
     expect(keyLetter("KeyS")).toBe("S");
   });
 
+  it("agy 는 글자가 없다 · 프로젝트 에이전트면 기본 단추", () => {
+    const agy: StartAction = { kind: "ai", id: "agy", command: "agy", name: "Antigravity" };
+    expect(startKeyOf(agy)).toBeNull();
+    expect(defaultStartAction([...actions, agy], "agy")).toEqual(agy);
+  });
+
   it("수식 없는 글자만 — Shift · Ctrl · Alt · Meta 는 흘려보낸다", () => {
     expect(startActionForKey(ev("KeyC"), actions)).toEqual(actions[1]);
     expect(startActionForKey(ev("KeyX"), actions)).toEqual(actions[2]);

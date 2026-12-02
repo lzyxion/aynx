@@ -1,4 +1,5 @@
 import { newLocalPane, newSshPane, type PaneSpec } from "$lib/session";
+import { aiLineTakesMcpToken } from "$lib/pane-icons";
 import { historyOf, type HostHistory } from "$lib/host-history";
 import { compareNames, compareRecent } from "$lib/list-order";
 import type { Key } from "$lib/i18n/keys";
@@ -196,7 +197,7 @@ export function paneForProject(
   pane.cwd = p.path;
   if (command !== "") {
     pane.autorun = command;
-    pane.injectMcpToken = true;
+    if (aiLineTakesMcpToken(command)) pane.injectMcpToken = true;
   }
   return pane;
 }
@@ -222,7 +223,7 @@ export function paneForSetup(
   }
   const pane = newLocalPane(p.shell ?? shellFallback ?? undefined);
   pane.cwd = folder;
-  if (agent) pane.injectMcpToken = true;
+  if (agent && aiLineTakesMcpToken(agentCommand(agent))) pane.injectMcpToken = true;
   pane.setup = setup;
   return pane;
 }

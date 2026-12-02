@@ -5,6 +5,7 @@ import type { AgentStatus } from "$lib/agent-status";
 import type { AgentTime } from "$lib/agent-board";
 import type { BannerKind } from "$lib/agent-banners";
 import type { BgTaskWire, Outcome, SideChatStatus, TaskViewWire } from "$lib/side-chat-api";
+import type { ChatTileCli } from "$lib/session/spec";
 
 /** 권한 > 실행 > (안 봄이면) 끝남 — 살아 있는 백그라운드 에이전트는 도는 턴과 같다(셸만 남은 것은 아니다) */
 export function chatTileDot(x: { status: SideChatStatus; sending: boolean; pending: number; bgAgents?: number; unseen: boolean }): AgentStatus | null {
@@ -50,7 +51,7 @@ export function chatTileTurnNotifyKind(outcome: Outcome, bgAgents = 0): "stop" |
  * 턴이 돌고 있으면 그 턴 끝이 알리고, 빠진 에이전트가 모두 사람이 멈춘 것이면 알리지 않는다.
  */
 export function chatTileBgDoneNotifyKind(x: {
-  cli: "claude" | "codex";
+  cli: ChatTileCli;
   status: SideChatStatus;
   before: readonly BgTaskWire[];
   after: readonly BgTaskWire[];

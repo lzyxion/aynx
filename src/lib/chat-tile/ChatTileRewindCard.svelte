@@ -13,6 +13,7 @@
   import type { ChatTileRewindAsk } from "$lib/chat-tile/chat-tile-rewind";
   import { rewindCardLines, rewindConfirmKey, rewindErrorText, rewindPinnedKey, rewindRetryable, rewindScopeKey, rewindTitleKey } from "$lib/chat-tile/chat-tile-text";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import type { ChatTileCli } from "$lib/session/spec";
 
   let {
     ask,
@@ -26,7 +27,7 @@
     onscope,
   }: {
     ask: ChatTileRewindAsk;
-    cli: "claude" | "codex";
+    cli: ChatTileCli;
     cwd: string;
     /** 이 CLI 가 되감는 범위 — 둘 이상이면 고르기가 선다 */
     scopes: readonly RewindScope[];

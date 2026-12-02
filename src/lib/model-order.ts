@@ -65,6 +65,11 @@ export function orderModels(models: readonly string[]): string[] {
   return ranked.map((x) => x.m);
 }
 
+/** Antigravity 는 CLI 가 알린 순서 그대로 — `orderModels` 는 `claude-*` 를 맨 앞으로 끌어 올린다(채팅 타일 · 사이드 채팅) */
+export function orderModelsOf(cli: string, models: readonly string[]): string[] {
+  return cli === "agy" ? [...models] : orderModels(models);
+}
+
 /** 화면에 보이는 모델 이름 — 앱의 모든 자리가 이 함수 하나를 쓴다 */
 export function modelLabel(model: string): string {
   const m = model.trim();
@@ -76,6 +81,14 @@ export function modelLabel(model: string): string {
       const name = tier.charAt(0).toUpperCase() + tier.slice(1).toLowerCase();
       return version.length > 0 ? `${name} ${version.join(".")}` : name;
     }
+  }
+  // Antigravity 가 알리는 밑 이름(`gemini-4-neon` · `gemini-pro-orchestrator`) — 낱말 사이는 빈칸
+  if (/^gemini-/i.test(m)) {
+    return m
+      .split("-")
+      .filter((w) => w !== "")
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
   }
   return m
     .split("-")

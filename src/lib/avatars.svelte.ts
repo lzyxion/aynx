@@ -112,8 +112,14 @@ function isAvatarCli(v: string): v is AvatarCli {
   return Object.hasOwn(DEFAULT_AI_AVATARS, v);
 }
 
+const PICKED: Record<AvatarCli, () => string> = {
+  claude: () => settings.aiAvatarClaude,
+  codex: () => settings.aiAvatarCodex,
+  agy: () => settings.aiAvatarAgy,
+};
+
 export function cliAvatarId(cli: AvatarCli): string {
-  const picked = cli === "claude" ? settings.aiAvatarClaude : settings.aiAvatarCodex;
+  const picked = PICKED[cli]();
   return avatarSrc(picked) !== null ? (avatarId(picked) ?? DEFAULT_AI_AVATARS[cli]) : DEFAULT_AI_AVATARS[cli];
 }
 

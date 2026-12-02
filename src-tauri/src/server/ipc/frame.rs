@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 48;
+pub(crate) const PROTOCOL_MAX: u32 = 50;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -140,6 +140,12 @@ pub(crate) const CHAT_TILE_SEEN_PROTOCOL: u32 = 47;
 /// mcpStatus · tier · tiers · cliModel · cliDefault · defaultKnown · 사건 contextUsage · compaction · mcpStatus · serviceTiers · cliDefault.
 /// 낮으면 GUI 프록시가 읽기는 조용히 `false` · 바꾸는 둘은 `[server-outdated]` 로 답한다.
 pub(crate) const SIDE_CHAT_METERS_PROTOCOL: u32 = 48;
+
+/// 채팅 타일 열기 몸의 `cli: "agy"` — 옛 서버는 `[bad-cli]` 로 거절한다. 낮으면 GUI 프록시가 `[server-outdated]` 로 답한다.
+pub(crate) const CHAT_TILE_AGY_PROTOCOL: u32 = 49;
+
+/// 사이드 채팅 열기 몸의 `cli: "agy"` — 옛 서버는 `[bad-cli]` 로 거절한다. 낮으면 GUI 프록시가 `[server-outdated]` 로 답한다.
+pub(crate) const SIDE_CHAT_AGY_PROTOCOL: u32 = 50;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 

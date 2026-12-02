@@ -8,7 +8,6 @@ import {
   type McpRowView,
   type PermissionEv,
   type RewindScope,
-  type SideChatCli,
   type SideChatEv,
   type SideChatStatus,
   type SlashCommandView,
@@ -16,6 +15,7 @@ import {
   type TaskViewWire,
   type TierView,
 } from "$lib/side-chat-api";
+import type { ChatTileCli } from "$lib/session/spec";
 
 /** 서버 `ID_PREFIX` 와 같은 값 */
 export const CHAT_TILE_PREFIX = "ct-";
@@ -23,7 +23,7 @@ export const CHAT_TILE_PREFIX = "ct-";
 /** 그 뒤 사건은 `seq` 다음부터 */
 export interface ChatTileSnapshot {
   chat: string;
-  cli: SideChatCli;
+  cli: ChatTileCli;
   model: string;
   effort: string | null;
   cwd: string;
@@ -140,7 +140,7 @@ export type ChatTileDecision = "allow" | "deny" | "allowSession" | "answer";
 /** 창 라벨은 오지 않는다 */
 export interface ChatTileRow {
   chat: string;
-  cli: SideChatCli;
+  cli: ChatTileCli;
   model: string;
   effort: string | null;
   epoch: number;
@@ -163,7 +163,7 @@ export type ChatTileMode = { kind: "fresh"; cwd: string | null } | { kind: "resu
 /** 서버 표에 세우기만 한다 — 첫 보내기가 띄운다 */
 export function chatTileOpen(a: {
   chat: string;
-  cli: SideChatCli;
+  cli: ChatTileCli;
   model: string;
   effort?: string | null;
   mode: ChatTileMode;

@@ -1,4 +1,5 @@
 import type { SideChatEv } from "$lib/side-chat-api";
+import type { ChatTileCli } from "$lib/session/spec";
 import { agentNotifyMessage, shouldNotifyAgentStop } from "$lib/agent-notify";
 import type { BannerKind } from "$lib/agent-banners";
 import { chatTileResolvedBy, chatTileTurnNotifyKind } from "$lib/chat-tile/chat-tile-status";
@@ -24,7 +25,7 @@ const startedAt = new Map<string, number>();
 /** 백그라운드 에이전트가 남아 알림을 미룬 턴의 시작 — 그 작업 끝의 알림(Claude 가 스스로 연 짧은 턴 · Codex `bgDone`)이 걸린 시간을 여기서 잰다 */
 const deferredAt = new Map<string, number>();
 
-function notifyChatTile(paneId: string, cli: "claude" | "codex", kind: BannerKind, turnMs: number | null): void {
+function notifyChatTile(paneId: string, cli: ChatTileCli, kind: BannerKind, turnMs: number | null): void {
   const pane = findPaneAnywhere(paneId);
   if (!pane) return;
   const agent = aiDisplayName(cli);
@@ -76,7 +77,7 @@ function notifyChatTile(paneId: string, cli: "claude" | "codex", kind: BannerKin
 /** 사건 적용에서만 부른다 — 스냅숏으로 다시 맞춘 지난 일은 알리지 않는다 */
 export function noteChatTileEvent(
   paneId: string,
-  cli: "claude" | "codex",
+  cli: ChatTileCli,
   ev: SideChatEv,
   p: { pendingBefore: number; pendingAfter: number; bgAgents?: number; bgDone?: "stop" | "failed" | null },
 ): void {

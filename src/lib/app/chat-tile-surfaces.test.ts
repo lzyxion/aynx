@@ -5,7 +5,7 @@ import type { PaneSpec, TabSpec } from "$lib/session/spec";
 // 채팅 잎이 터미널 AI 타일만 묻던 표시(독 점 · 프로젝트 위치 · 원격 거울)에 실리는지 — 상태 모듈은 모형으로 갈아 끼운다
 const state = vi.hoisted(() => {
   vi.stubGlobal("$state", <T>(value: T) => value);
-  return { tabs: [] as TabSpec[], chat: new Map<string, AgentStatus | null>(), home: "C:/Users/me" as string | null };
+  return { tabs: [] as TabSpec[], chat: new Map<string, AgentStatus | null>(), home: "C:/Users/me" as string | null, kind: null as string | null };
 });
 vi.mock("$lib/ipc", () => ({ isRemote: false, invoke: vi.fn(() => Promise.resolve()), listen: vi.fn(() => Promise.resolve(() => {})) }));
 vi.mock("$lib/workspaces/window-events", () => ({ requestWindow: vi.fn(() => Promise.resolve(null)) }));
@@ -19,7 +19,7 @@ vi.mock("$lib/app/tabs.svelte.js", () => ({
 vi.mock("$lib/app/chat-tile-status.svelte.js", () => ({ chatTileStatusOf: (id: string) => state.chat.get(id) ?? null }));
 vi.mock("$lib/app/local-home.svelte.js", () => ({ localHomeDir: () => state.home }));
 vi.mock("$lib/app/agent-status.svelte.js", () => ({
-  agentKindOf: () => null,
+  agentKindOf: () => state.kind,
   agentStatusOf: () => null,
   isLiveAgentPane: () => false,
 }));
@@ -76,5 +76,16 @@ describe("mirrorPaneView — 채팅 잎", () => {
     expect(mirrorPaneView(chatPane("p2", "", "codex"))).toEqual({ ai: "codex", folder: "C:/Users/me" });
     state.home = null;
     expect(mirrorPaneView(chatPane("p2", "", "codex"))).toEqual({ ai: "codex" });
+  });
+});
+
+describe("mirrorPaneView — 터미널 AI 타일", () => {
+  it("agy 도 claude · codex 처럼 AI 이름을 싣는다 · 모르는 CLI 는 싣지 않는다", () => {
+    const local: PaneSpec = { id: "p9", kind: "local", autorun: "agy" };
+    state.kind = "agy";
+    expect(mirrorPaneView(local)).toEqual({ ai: "agy" });
+    state.kind = "gemini";
+    expect(mirrorPaneView(local)).toEqual({});
+    state.kind = null;
   });
 });

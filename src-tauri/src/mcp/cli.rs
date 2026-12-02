@@ -48,21 +48,31 @@ pub struct AiCli {
     /// AI 타일이 자동 실행할 명령(= 바이너리 이름).
     pub command: String,
     pub installed: bool,
+    /// 세션 서버 · 외부 MCP 를 싣는 CLI 인가(`crate::agent_args::mcp_agent`).
+    pub mcp: bool,
+    /// 원격(SSH) 타일 · 원격 훅 · 원격 프로젝트에 쓰는 CLI 인가(`crate::agent_args::remote_agent`).
+    pub remote: bool,
 }
 
 /// 설치 여부만 감지한다 — 등록 조회(`mcp get`)는 하지 않는다(빨라야 한다).
+/// `agy` 는 터미널 모양에 MCP 를 싣지 않아 [`ADAPTERS`](시작 때 등록 걷기)에 넣지 않고 여기서만 덧붙인다 — 설치 판정은 채팅 타일이 띄울 때와 같은 [`crate::agy_cli::find`].
 #[tauri::command]
 pub async fn list_ai_clis() -> Result<Vec<AiCli>, ()> {
     tauri::async_runtime::spawn_blocking(|| {
-        ADAPTERS
+        let row = |id: &str, name: &str, command: &str, installed: bool| AiCli {
+            id: id.to_string(),
+            name: name.to_string(),
+            command: command.to_string(),
+            installed,
+            mcp: crate::agent_args::mcp_agent(id),
+            remote: crate::agent_args::remote_agent(id),
+        };
+        let mut out: Vec<AiCli> = ADAPTERS
             .iter()
-            .map(|a| AiCli {
-                id: a.id.to_string(),
-                name: a.display.to_string(),
-                command: a.bin.to_string(),
-                installed: a.installed(),
-            })
-            .collect()
+            .map(|a| row(a.id, a.display, a.bin, a.installed()))
+            .collect();
+        out.push(row("agy", "Antigravity", "agy", crate::agy_cli::find().is_some()));
+        out
     })
     .await
     .map_err(|_| ())

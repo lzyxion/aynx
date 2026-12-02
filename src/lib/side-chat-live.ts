@@ -71,7 +71,7 @@ export interface LiveState {
 }
 
 export function policyResolved(by: ResolvedBy | null | undefined): boolean {
-  return by === "auto" || by === "remembered";
+  return by === "auto" || by === "remembered" || by === "fixed";
 }
 
 /** 채팅 타일의 자동 턴 표시 줄 — 알림 꼴이지만 그 턴의 답 앞에 서야 해서 본문처럼 걷힌다(걷힌 뒤에는 화면의 흔적 줄이 그 자리에) */
@@ -367,7 +367,8 @@ export function foldAll(s: LiveState, evs: readonly SideChatEv[]): LiveState {
 }
 
 /** `prev` 에 끝나지 않은 본문이 있었는데 이제 턴이 돌지 않으면 그 사이 턴이 끝났다 — `ended` 를 늘린다. */
-export function seedLive(snap: SideChatSnapshot, prev: LiveState | null = null): LiveState {
+/** `cli` 는 읽지 않는다 — 채팅 타일(`agy` 포함)의 스냅숏도 이 길로 온다 */
+export function seedLive(snap: Omit<SideChatSnapshot, "cli">, prev: LiveState | null = null): LiveState {
   let s: LiveState = {
     ...emptyLive(snap.status === "running" ? "running" : "stopped", snap.model, snap.conversationId),
     effort: snap.effort ?? null,

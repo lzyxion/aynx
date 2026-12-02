@@ -5,7 +5,7 @@
    */
   import { usageViewOpen } from "$lib/app/usage-view.svelte.js";
   import { enabledAgentLimits, limitsReady, loadLimits } from "$lib/app/agent-usage.svelte.js";
-  import { allAgentsDisabled, withoutDisabled } from "$lib/agent-enabled";
+  import { USAGE_AGENTS, allAgentsDisabled, withoutDisabled } from "$lib/agent-enabled";
   import { settings } from "$lib/settings.svelte.js";
   import { barWidth, limitCard, type AgentLimits } from "$lib/agent-usage";
   import { agentUsageRemoteLimits } from "$lib/context";
@@ -66,7 +66,7 @@
     ),
   );
   const remoteEmpty = $derived(host !== null && remote !== null && cards.length > 0 && cards.every((c) => c.empty));
-  const allOff = $derived(allAgentsDisabled(settings.disabledAgents));
+  const allOff = $derived(allAgentsDisabled(settings.disabledAgents, USAGE_AGENTS));
 
   // 빨리 끝나도 한 바퀴는 채운 뒤 바퀴 끝(`onanimationiteration`)에서 멈춘다
   let spinning = $state(false);

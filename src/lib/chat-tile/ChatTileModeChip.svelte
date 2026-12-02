@@ -1,11 +1,12 @@
 <script lang="ts">
   /**
    * CLI 자신의 권한 모드 칩 — 글자는 CLI 가 알린 모드다. 칩 밖 모드(사용자 설정)는 표지로만 보이고 메뉴에서 다시 고를 수 없다.
-   * 채팅 타일은 Claude 에만 쓴다 — Codex 는 `ChatTileCodexChip`.
+   * 채팅 타일은 Claude · Antigravity 에 쓴다 — Codex 는 `ChatTileCodexChip`.
    */
   import UiIcon from "$lib/UiIcon.svelte";
   import { cliModeWord, type ChatModeView } from "$lib/chat-tile/chat-tile-mode";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import type { ChatTileCli } from "$lib/session/spec";
 
   let {
     cli,
@@ -14,7 +15,7 @@
     busy,
     touch = false,
     ontoggle,
-  }: { cli: "claude" | "codex"; view: ChatModeView; open: boolean; busy: boolean; touch?: boolean; ontoggle: (el: HTMLElement) => void } = $props();
+  }: { cli: ChatTileCli; view: ChatModeView; open: boolean; busy: boolean; touch?: boolean; ontoggle: (el: HTMLElement) => void } = $props();
 
   const word = $derived(view.current === null ? t("pane.chatTile.mode.unknown") : cliModeWord(view.current));
   const label = $derived(view.foreign ? t("pane.chatTile.mode.foreign", { mode: word }) : word);

@@ -87,6 +87,7 @@ describe("chatTileNoticeText", () => {
   it("아는 낱말 · 대화 바뀜은 그리지 않음 · 모르는 낱말은 그대로", () => {
     expect(chatTileNoticeText("mcp-locked", "tavily")).toBe(ko("pane.chatTile.notice.mcpLocked", { detail: "tavily" }));
     expect(chatTileNoticeText("handshake-failed", null)).toBe(ko("pane.chatTile.notice.handshake"));
+    expect(chatTileNoticeText("login-required", null)).toBe(ko("pane.chatTile.err.agyLogin"));
     expect(chatTileNoticeText("conversation-changed", "x")).toBeNull();
     expect(chatTileNoticeText("brand-new", "d")).toBe("brand-new: d");
     expect(chatTileNoticeText("brand-new", null)).toBe("brand-new");
@@ -511,6 +512,22 @@ describe("chatPermView", () => {
       "-",
       "+",
     ]);
+  });
+
+  it("Antigravity 입력(실측 꼴) — 셸은 `CommandLine` · 설명 `toolSummary` · MCP 는 고친 이름 · 파일은 서버 글", () => {
+    const c = chatPermView(perm("run_command", "command", "", "echo aynx-probe"), {
+      CommandLine: "echo aynx-probe",
+      WaitMsBeforeAsync: 5000,
+      toolSummary: "Echo probe string",
+    });
+    expect(c).toMatchObject({ kind: "command", command: { text: "echo aynx-probe", cwd: null, truncated: false }, reason: "Echo probe string", text: null });
+    const m = chatPermView(perm("mcp__aynx-probe__probe_echo", "mcpTool", "", "Run mcp_aynx-probe_probe_echo"), { text: "hi" });
+    expect(m.mcp).toEqual({ server: "aynx-probe", tool: "probe_echo", args: '{\n  "text": "hi"\n}' });
+    expect(chatPermView(perm("write_file", "fileChange", "C:/proj/probe.txt"), { Content: "hello", Path: "C:/proj/probe.txt" })).toMatchObject({
+      kind: "patch",
+      patch: null,
+      text: "C:/proj/probe.txt",
+    });
   });
 
   it("모르는 도구", () => {

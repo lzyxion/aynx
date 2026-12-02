@@ -136,7 +136,7 @@ export function askAiAboutBlock(paneId: string, blockId: number, anchor: AskAnch
 export function askAiWithText(sourcePaneId: string, text: string, summary: string, anchor: AskAnchor, isPrivate: boolean): void {
   const paneId = sourcePaneId;
   void knownAiClis().then((detected) => {
-    const clis: AskCli[] = offeredAiClis(detected, settings.disabledAgents);
+    const clis: AskCli[] = offeredAiClis(detected, settings.disabledAgents).filter((c) => c.id !== NO_ASK_TERMINAL);
     const basis = sideChatAskBasis();
     const sideChat = sideChatAskOffered({ ...basis, hasCli: clis.some((c) => sideChatCliOk(c.id)) }) ? sideChatAskTitle() : null;
     const plan = withSideChatRow(
@@ -205,6 +205,9 @@ function outputOf(paneId: string, block: CommandBlock): AskOutput | null {
   return { lines: ex.tail.length > 0 ? ex.tail : ex.head, droppedBefore: "some" };
 }
 
+/** agy 터미널 타일은 묻기 대상도 새 타일 후보도 아니다(사용자 결정 12-01) — agy 채팅 타일은 그대로 대상이다 */
+const NO_ASK_TERMINAL = "agy";
+
 function aiTiles(): AskTile[] {
   const out: AskTile[] = [];
   const label = currentWindowLabel();
@@ -213,6 +216,7 @@ function aiTiles(): AskTile[] {
       const chat = pane.kind === "chat" ? (pane.chat ?? null) : null;
       if (!chat && !isAgentPane(pane)) continue;
       const ai = chat?.cli ?? agentKindOf(pane) ?? "";
+      if (!chat && ai === NO_ASK_TERMINAL) continue;
       out.push({
         paneId: pane.id,
         tabId: tab.id,

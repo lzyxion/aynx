@@ -1040,6 +1040,99 @@ mod live {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// agy 사이드 채팅도 Claude · Codex 와 같은 모드 · 허용 목록(계약 12-02 §7) — 가짜 agy(`chat_tile::tests::fake_agy` 의 `perm` 글)로:
+    /// `remember` 가 `command` · `fileChange` · `mcp:<서버>`(이름에 `__` 가 든 고른 외부 서버)를 올리고 다음 같은 종류는 `remembered` ·
+    /// 고정 허용(Aynx 읽기)은 `by: fixed` 하나(`permissionResolved` 없음) · Auto 로 바꾸면 기다리던 카드가 `auto` · Auto 여도 고정 거절 ·
+    /// 새 agy 채팅은 마지막 모드. 진짜 agy 없음.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn agy_side_chat_perm_modes_with_fake_cli() {
+        use super::super::chat_tile::tests::{TILE_FAKE_ENV, TILE_FAKE_TEST};
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("agyperm");
+        side_chat::set_fake_for_test(Some(FakeCli {
+            exe: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+            args: [TILE_FAKE_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect(),
+            env: vec![(TILE_FAKE_ENV.into(), "agy".into())],
+            root: root.clone(),
+            mcp_port: Some(1),
+            conv_roots: Vec::new(),
+        }));
+        let ext = json!({ "name": "ext__srv", "enabled": true, "transport": "stdio", "command": "node", "args": ["srv.mjs"], "side_chat": true });
+        side_chat::set_fake_servers_for_test(Some(vec![serde_json::from_value(ext).unwrap()]));
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        let open = |chat: &str| json!({ "chat": chat, "cli": "agy", "model": "", "mode": { "kind": "fresh" }, "window": "main" });
+        let aynx = crate::instance::mcp_name(crate::instance::DEV);
+        let chat = "sa0001";
+        let snap = a.ok(Grade::Write, "side_chat_open", open(chat)).await;
+        assert_eq!((snap["permMode"].as_str(), snap["permAllow"].clone()), (Some("manual"), json!([])), "처음은 Manual");
+        let mut epoch = 0u64;
+        // 글 하나를 보내고 첫 카드(또는 턴 끝)까지의 사건
+        async fn ask(a: &mut Client, chat: &str, epoch: &mut u64, what: &str) -> Vec<Value> {
+            let r = a.ok(Grade::Write, "side_chat_send", json!({ "chat": chat, "epoch": *epoch, "text": format!("perm {what}") })).await;
+            *epoch = r["epoch"].as_u64().unwrap();
+            a.until(chat, |e| t(e) == "permission" || t(e) == "turnEnded").await
+        }
+
+        // ── 카드 셋 · [이 채팅에서 허용] — 종류는 서버가 그 요청에서 읽는다 ──
+        let mut want: Vec<&str> = Vec::new();
+        for (what, kind, key) in [("run_command execute", "command", "command"), ("write_file edit", "fileChange", "fileChange"), ("mcp_ext__srv_write other", "mcpTool", "mcp:ext__srv")] {
+            let evs = ask(&mut a, chat, &mut epoch, what).await;
+            let card = &evs.last().unwrap()["ev"];
+            assert_eq!((t(card), card["kind"].as_str()), ("permission", Some(kind)), "{what}");
+            let req = card["requestId"].clone();
+            a.ok(Grade::Write, "side_chat_decide", json!({ "chat": chat, "epoch": epoch, "requestId": req, "decision": "allow", "remember": true })).await;
+            let evs = a.until(chat, |e| t(e) == "turnEnded").await;
+            want.push(key);
+            let pol = evs.iter().find(|e| t(&e["ev"]) == "permPolicy").expect("목록이 바뀌었다");
+            assert_eq!(pol["ev"], json!({ "t": "permPolicy", "mode": "manual", "allow": want }), "{what}");
+            assert_eq!(evs.iter().find(|e| t(&e["ev"]) == "permissionResolved").unwrap()["ev"]["by"], "human");
+        }
+        // 다음 같은 종류는 카드 없이 `remembered`
+        for what in ["run_command execute", "write_file edit", "mcp_ext__srv_read other"] {
+            let evs = ask(&mut a, chat, &mut epoch, what).await;
+            assert!(!kinds(&evs).contains(&"permission".to_string()), "{what}: {:?}", kinds(&evs));
+            assert_eq!(evs.iter().find(|e| t(&e["ev"]) == "permissionAuto").unwrap()["ev"]["by"], "remembered", "{what}");
+            assert_eq!(evs.iter().find(|e| t(&e["ev"]) == "permissionResolved").unwrap()["ev"]["by"], "remembered", "{what}");
+        }
+        let v = a.ok(Grade::Write, "side_chat_forget_allow", json!({ "chat": chat, "kind": "command" })).await;
+        assert_eq!(v, json!({ "mode": "manual", "allow": ["fileChange", "mcp:ext__srv"] }));
+
+        // ── 고정 허용 — `fixed` 하나 · 결과 줄 없음 ──
+        let evs = ask(&mut a, chat, &mut epoch, &format!("mcp_{aynx}_list_sessions other")).await;
+        let auto: Vec<&Value> = evs.iter().filter(|e| t(&e["ev"]) == "permissionAuto").collect();
+        assert_eq!((auto.len(), auto[0]["ev"]["by"].as_str()), (1, Some("fixed")));
+        assert!(!kinds(&evs).iter().any(|k| k == "permission" || k == "permissionResolved"), "{:?}", kinds(&evs));
+
+        // ── Auto 로 바꾸면 기다리던 카드가 `auto` ──
+        let evs = ask(&mut a, chat, &mut epoch, "run_command execute").await;
+        assert_eq!(t(&evs.last().unwrap()["ev"]), "permission");
+        assert_eq!(a.ok(Grade::Write, "side_chat_set_perm_mode", json!({ "chat": chat, "mode": "auto" })).await["mode"], "auto");
+        let evs = a.until(chat, |e| t(e) == "turnEnded").await;
+        let res = evs.iter().find(|e| t(&e["ev"]) == "permissionResolved").unwrap();
+        assert_eq!((res["ev"]["by"].as_str(), res["ev"]["decision"].as_str()), (Some("auto"), Some("allow")));
+        assert!(std::fs::read_to_string(root.join(".perm").join(format!("{chat}.json"))).unwrap().contains("\"auto\""), "그 채팅에 저장");
+
+        // ── Auto 여도 고정 거절 — 그 밖의 도구 · 싣지 않은 서버 ──
+        for (what, word) in [("browser_subagent other", "tool"), ("mcp_other_x other", "mcpTool")] {
+            let evs = ask(&mut a, chat, &mut epoch, what).await;
+            assert!(!kinds(&evs).iter().any(|k| k == "permissionAuto" || k == "permission"), "{what}: {:?}", kinds(&evs));
+            let n = evs.iter().find(|e| e["ev"]["code"] == "denied-by-policy").expect("거절 알림");
+            assert_eq!(n["ev"]["detail"], word, "{what}");
+        }
+
+        // ── 새 agy 채팅은 마지막 모드 ──
+        assert_eq!(a.ok(Grade::Write, "side_chat_open", open("sa0002")).await["permMode"], "auto");
+
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        side_chat::set_fake_for_test(None);
+        side_chat::set_fake_servers_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// (판 48) 사이드 채팅 미터 — 열기 스냅숏의 새 칸(비어 있음 · `defaultKnown:false`) · 띄우기 전 거절(압축 `[not-started]` · MCP 읽기 `false` ·
     /// Claude 속도 `[unsupported]`) · 첫 턴의 `cliDefault` · `mcpStatus{init}` 사건(채팅 타일과 같은 꼴) · 다시 붙기 스냅숏 · MCP 읽기는 줄 하나를
     /// 보내고 답을 기다리는 동안 `[mcp-status-busy]` · 설정 읽기도 같은 꼴(`[cli-settings-busy]` · 답의 `SECRET` 값은 사건 · 스냅숏에 없다) · 사람이 부른 압축은 `/compact` 줄 하나(두 번째는 `[turn-running]`) · 낡은 세대 거절. 진짜 CLI 없음.

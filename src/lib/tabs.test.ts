@@ -1331,6 +1331,14 @@ describe("채팅 모양 AI 타일 — 명세만 저장하고 같은 chatId 로 �
     expect(parseNode({ kind: "chat", chat })).toEqual({ kind: "chat", chat });
   });
 
+  it("Antigravity 잎도 왕복한다 — 권한 모드는 Claude 와 같은 넷", () => {
+    const agy = { ...chat, cli: "agy" as const, model: "gemini-4-neon", effort: "high", conv: "0a000000-0000-4000-8000-000000000001", permMode: "acceptEdits" };
+    const saved = serialize([tab("t1", leafOf(newChatTilePane(agy)))], "t1");
+    const back = listPanes(deserialize(mustParse(JSON.stringify(saved))).tabs[0].root)[0];
+    expect(back.kind).toBe("chat");
+    expect(back.chat).toEqual(agy);
+  });
+
   it("틀린 chat 명세는 칸만 떨어지고 잎은 시작 타일로 선다", () => {
     for (const bad of [undefined, { ...chat, chatId: "pc-1" }, { ...chat, cli: "gemini" }]) {
       const file = mustParse(JSON.stringify({ version: TAB_FILE_VERSION, activeIndex: 0, workspaces: [{ title: "a", root: { kind: "chat", chat: bad } }] }));

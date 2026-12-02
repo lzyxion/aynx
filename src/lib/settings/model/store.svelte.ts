@@ -219,6 +219,7 @@ class SettingsStore {
   aiIconStyle = $derived<AiIconStyle>((this.current.ai.icon_style ?? DEFAULT_AI_ICON_STYLE) as AiIconStyle);
   aiAvatarClaude = $derived<string>(this.current.ai.avatar_claude ?? DEFAULT_AI_AVATARS.claude);
   aiAvatarCodex = $derived<string>(this.current.ai.avatar_codex ?? DEFAULT_AI_AVATARS.codex);
+  aiAvatarAgy = $derived<string>(this.current.ai.avatar_agy ?? DEFAULT_AI_AVATARS.agy);
   disabledAgents = $derived<readonly string[]>(this.current.ai.disabled_agents ?? []);
   messenger = $derived(resolveMessengerRules(this.current.messenger));
   /** 화면에 그릴 URL 은 이 이름이 아니라 `$lib/wallpaper.svelte.js` 의 `wallpaper.src` 다 */

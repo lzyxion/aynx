@@ -222,6 +222,7 @@ fn fork_repo(cli: Cli, conv: &str) -> Result<String, WireError> {
     let t = target(match cli {
         Cli::Claude => "claude",
         Cli::Codex => "codex",
+        Cli::Agy => return Err(fail("bad-args", "CLI가 올바르지 않습니다")),
     })
     .map_err(|_| fail("bad-args", "CLI가 올바르지 않습니다"))?;
     let cwd = recorded_cwd_in(t, &conv_roots(t), conv).map_err(|e| match e {

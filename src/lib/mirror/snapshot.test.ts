@@ -131,6 +131,7 @@ describe("views — 타일의 보이는 모습(10-16)", () => {
       folder: "proj",
     });
     expect(sanitizeView({ ai: "gemini", agent: "weird", folder: "C:\\" })).toBeNull();
+    expect(sanitizeView({ ai: "agy", agent: "running" })).toEqual({ ai: "agy", agent: "running" });
     expect(sanitizeView({ folder: "~/src/api/" })).toEqual({ folder: "api" });
     expect(sanitizeView(null)).toBeNull();
   });

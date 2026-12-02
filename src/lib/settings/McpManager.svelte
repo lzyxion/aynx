@@ -1,6 +1,7 @@
 <script lang="ts">
   import { mcpStatus, agentArgsTargets, type AgentArgsTarget, type McpStatus } from "$lib/context";
   import { settings, setMcpSessionsEnabled, setMcpSessionsAgent } from "$lib/settings.svelte.js";
+  import { anyFormMcpCapable, terminalMcpCapable } from "$lib/session";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
   import Toggle from "$lib/Toggle.svelte";
@@ -9,7 +10,10 @@
   import McpSessionsView from "./McpSessionsView.svelte";
 
   let { active = false, onloaded }: { active?: boolean; onloaded?: () => void } = $props();
-  let argsTargets = $state<AgentArgsTarget[]>([]);
+  /** 세션 서버 칩 — 터미널 모양이 MCP 를 싣는 CLI 만(agy 채팅 타일은 전역 스위치만 따른다) */
+  let sessionTargets = $state<AgentArgsTarget[]>([]);
+  /** 외부 서버 칩 — 어느 모양으로든 싣는 CLI(agy 는 채팅 모양만) */
+  let externalTargets = $state<AgentArgsTarget[]>([]);
   let mcp = $state<McpStatus | null>(null);
   const enabled = $derived(settings.current.ai.mcp_sessions_enabled ?? true);
   const agents = $derived(settings.current.ai.mcp_sessions_agents ?? ["claude", "codex"]);
@@ -21,7 +25,9 @@
     else external?.showSummary();
   }
   async function loadMcp() {
-    argsTargets = await agentArgsTargets();
+    const rows = await agentArgsTargets();
+    sessionTargets = rows.filter(terminalMcpCapable);
+    externalTargets = rows.filter(anyFormMcpCapable);
     mcp = await mcpStatus();
     onloaded?.();
   }
@@ -30,7 +36,7 @@
   });
 </script>
 
-<ExternalMcpServers bind:this={external} targets={argsTargets} {active}>
+<ExternalMcpServers bind:this={external} targets={externalTargets} {active}>
   {#snippet pinned(open: () => void)}
     <div class="slist-row mcp-row" id="ai-mcp-sessions" class:off={!enabled}>
       <button type="button" id="ai-mcp-sessions-toggle" class="slist-open sessions-open"
@@ -47,7 +53,7 @@
       </button>
       <span class="slist-trail">
         <span class="mcp-agents">
-          {#each argsTargets as target (target.id)}
+          {#each sessionTargets as target (target.id)}
             {@const pressed = agents.includes(target.id)}
             <AgentChip agent={target} {pressed}
               title={t(pressed ? "settings.ai.external.agent_on" : "settings.ai.external.agent_off", { name: mcp?.name || t("settings.ai.sessions.label"), agent: target.display })}
@@ -64,7 +70,7 @@
     </div>
   {/snippet}
   {#snippet pinnedView(back: () => void)}
-    <McpSessionsView {mcp} targets={argsTargets} onback={back} />
+    <McpSessionsView {mcp} targets={sessionTargets} onback={back} />
   {/snippet}
 </ExternalMcpServers>
 

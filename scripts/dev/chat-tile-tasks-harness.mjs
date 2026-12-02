@@ -84,10 +84,10 @@ await shot("t3-bg-chip.png");
 await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
 let bp = await bgPop();
-check("T4 목록 — 제목 · 줄(종류 · 설명 · 지금 하는 일 · 시간 · [중지]) · 안내",
+check("T4 목록 — 제목 · 줄(종류 · 설명 · 지금 하는 일 · 시간 · [중지]) · 안내 줄 없음",
   [bp?.title, bp?.rows.map((r) => [r.id, r.head, r.act, /^\d+:\d\d$/.test(r.time ?? ""), r.stop, r.locked]), bp?.note],
   ["백그라운드 작업 2", [["a1", "에이전트 · 채팅 타일 머리줄 칩", "Running cargo test…", true, "중지", false], ["s1", "셸 · 채팅 타일 하네스 한 번 돌리기", null, true, "중지", false]],
-    "입력 칸의 중지(■)는 지금 답만 멈춥니다. 백그라운드 작업은 여기서 따로 멈춥니다."]);
+    null]);
 await shot("t4-bg-list.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-bg-stop="s1"]')`);

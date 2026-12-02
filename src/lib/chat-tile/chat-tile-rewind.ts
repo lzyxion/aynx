@@ -2,6 +2,7 @@
 // 기준점(`anchor`)은 기록 읽기가 낸 글자 그대로 돌려줄 뿐 여기서 짓지 않는다. 파일 목록은 기록의 도구 입력에서 센 추정이다.
 
 import type { TranscriptItem } from "$lib/context";
+import type { ChatTileCli } from "$lib/session/spec";
 import type { RewindScope, SideChatEv } from "$lib/side-chat-api";
 import type { ChatTileRewindCaps } from "./chat-tile-api";
 
@@ -46,9 +47,10 @@ const PATCH_TOOLS = new Set(["apply_patch", "fileChange"]);
 
 /**
  * 그 CLI 가 채팅 모양에서 되감는 범위 — 앞이 기본. Claude 는 둘 다 되면 `both` · `conversation` · `files`(카드의 범위 고르기 순서).
- * 캡을 모르면(띄운 적 없음) 정적 범위(Claude 파일 · 대화 · Codex 대화). 비면 단추를 그리지 않는다.
+ * 캡을 모르면(띄운 적 없음) 정적 범위(Claude 파일 · 대화 · Codex 대화). 비면 단추를 그리지 않는다(Antigravity 는 늘 — 서버가 되감지 않는다).
  */
-export function rewindScopes(cli: "claude" | "codex", caps: ChatTileRewindCaps | null): RewindScope[] {
+export function rewindScopes(cli: ChatTileCli, caps: ChatTileRewindCaps | null): RewindScope[] {
+  if (cli === "agy") return [];
   if (cli === "codex") return (caps?.conversation ?? true) ? ["conversation"] : [];
   const files = caps?.files ?? true;
   const conversation = caps?.conversation ?? true;

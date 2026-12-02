@@ -475,11 +475,13 @@ mod tests {
         ] {
             assert!(!src.contains("chat_token"), "{name} 가 채팅 토큰 표를 안다");
         }
-        // (2) 서버 표: 토큰 값이 실리는 곳은 실행 재료 둘(Claude 파일 본문 · Codex 환경)뿐 — 스냅숏 · 목록 · 연결 보기 · 사건 · 로그에 없다.
+        // (2) 서버 표: 토큰 값이 실리는 곳은 실행 재료 셋(Claude 파일 본문 · Codex 환경 · agy 어댑터의 세션 열기 줄 — 채팅 타일과 같은 예외)뿐 —
+        // 스냅숏 · 목록 · 연결 보기 · 사건 · 로그에 없다.
         let srv = strip(include_str!("server/side_chat.rs"));
-        assert_eq!(srv.matches("m.token").count(), 2, "토큰 값을 쓰는 곳은 둘");
+        assert_eq!(srv.matches("m.token").count(), 3, "토큰 값을 쓰는 곳은 셋");
         assert!(srv.contains("claude::mcp_config(m.name, &m.url, &m.token)"));
         assert!(srv.contains("add.push((crate::tile_env::MCP_TOKEN_ENV.to_string(), m.token.clone()));"));
+        assert!(srv.contains("mcp: mcp.as_ref().map(|m| agy::AynxMcp { name: m.name, url: &m.url, token: &m.token }),"));
         // 공용 프로세스 코어는 토큰을 모른다 — 실행 재료(`Launch`)를 그대로 넘길 뿐 칸을 읽지 않고, 로그 · 이벤트를 쓰지 않는다.
         let core: Vec<(&str, String)> = [
             ("chat_proc/mod.rs", strip(include_str!("server/chat_proc/mod.rs"))),

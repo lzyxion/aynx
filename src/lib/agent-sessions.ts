@@ -163,6 +163,7 @@ const SHELL_META_RE = /[;&|<>`$]/;
 /** 다른 대화를 고르거나 갈라지게 하는 옵션 — 재개 줄의 추가 인자로 받지 않는다 */
 const CLAUDE_NOT_EXTRA = new Set(["--resume", "-r", "--continue", "-c", "--fork-session", "--session-id"]);
 const CODEX_NOT_EXTRA = new Set(["--last", "--all", "--no-daemon", "resume", "fork"]);
+const AGY_NOT_EXTRA = new Set(["--conversation", "-r", "--resume"]);
 
 function extrasOk(tokens: readonly string[], banned: ReadonlySet<string>): boolean {
   return tokens.every((t) => !SHELL_META_RE.test(t) && !banned.has(t.split("=")[0]) && !t.startsWith("--remote"));
@@ -178,6 +179,9 @@ export function resumedConversationOf(autorun: string | null | undefined): Agent
   if (argv[0] === "claude" && argv[1] === "--resume" && argv.length >= 3 && uuidShaped(argv[2])) {
     return extrasOk(argv.slice(3), CLAUDE_NOT_EXTRA) ? { agent: "claude", id: argv[2].toLowerCase() } : null;
   }
+  if (argv[0] === "agy" && argv[1] === "--conversation" && argv.length >= 3 && uuidShaped(argv[2])) {
+    return extrasOk(argv.slice(3), AGY_NOT_EXTRA) ? { agent: "agy", id: argv[2].toLowerCase() } : null;
+  }
   if (argv[0] !== "codex") return null;
   let i = 1;
   const daemonFirst = argv[i] === "--no-daemon";
@@ -192,7 +196,7 @@ export function resumedConversationOf(autorun: string | null | undefined): Agent
   return extrasOk(extras, CODEX_NOT_EXTRA) ? { agent: "codex", id: id.toLowerCase() } : null;
 }
 
-function launchParts(autorun: string): { agent: "claude" | "codex"; extras: string[] } | null {
+function launchParts(autorun: string): { agent: "claude" | "codex" | "agy"; extras: string[] } | null {
   const argv = autorun.trim().split(/\s+/);
   if (argv[0] === "claude") {
     const resumed = argv[1] === "--resume" && argv.length >= 3 && uuidShaped(argv[2]);
@@ -203,6 +207,11 @@ function launchParts(autorun: string): { agent: "claude" | "codex"; extras: stri
     const resumed = (argv[1] === "resume" || argv[1] === "fork") && argv.length >= 3 && uuidShaped(argv[argv.length - 1]);
     const extras = resumed ? argv.slice(2, -1) : argv.slice(1);
     return extrasOk(extras, CODEX_NOT_EXTRA) ? { agent: "codex", extras } : null;
+  }
+  if (argv[0] === "agy") {
+    const resumed = argv[1] === "--conversation" && argv.length >= 3 && uuidShaped(argv[2]);
+    const extras = resumed ? argv.slice(3) : argv.slice(1);
+    return extrasOk(extras, AGY_NOT_EXTRA) ? { agent: "agy", extras } : null;
   }
   return null;
 }
@@ -224,7 +233,12 @@ export function resumeAutorunFor(autorun: string | null | undefined, agent: stri
   const parts = launchParts(autorun);
   if (!parts || parts.agent !== agent) return null;
   const want = id.toLowerCase();
-  const argv = parts.agent === "claude" ? ["claude", "--resume", want, ...parts.extras] : ["codex", "resume", ...parts.extras, want];
+  const argv =
+    parts.agent === "claude"
+      ? ["claude", "--resume", want, ...parts.extras]
+      : parts.agent === "agy"
+        ? ["agy", "--conversation", want, ...parts.extras]
+        : ["codex", "resume", ...parts.extras, want];
   const line = argv.join(" ");
   const back = resumedConversationOf(line);
   if (!back || back.agent !== parts.agent || back.id !== want) return null;

@@ -31,6 +31,20 @@ fn ev<'a>(t: &'a HookTarget, hook: &str) -> &'a HookEvent {
     t.events.iter().find(|e| e.hook == hook).unwrap()
 }
 
+fn agy() -> &'static HookTarget {
+    target("agy").unwrap()
+}
+
+/// `{ "hooks": { … } }` 모양(Claude · Codex)만 — agy 의 이름 맵 모양은 아래 agy 시험이 따로 본다.
+fn nested_targets() -> impl Iterator<Item = &'static HookTarget> {
+    TARGETS.iter().filter(|t| t.layout == Layout::Nested)
+}
+
+/// 원격에 심는 줄만(agy 는 로컬 전용).
+fn remote_targets() -> impl Iterator<Item = &'static HookTarget> {
+    TARGETS.iter().filter(|t| t.remote)
+}
+
 // ---- 표 ----
 
 #[test]
@@ -68,12 +82,10 @@ fn every_target_maps_to_valid_signal_events_and_details() {
 /// (`available`)는 남는다: 새 에이전트가 신호를 믿을 수 없으면 그 한 칸으로 다시 숨긴다.
 #[test]
 fn codex_is_listed_and_commands_accept_it() {
-    assert!(codex().available && claude().available);
-    let listed: Vec<&str> = tauri::async_runtime::block_on(agent_hooks_targets())
-        .iter()
-        .map(|i| i.id)
-        .collect();
-    assert_eq!(listed, ["claude", "codex"]);
+    assert!(codex().available && claude().available && agy().available);
+    let infos = tauri::async_runtime::block_on(agent_hooks_targets());
+    let listed: Vec<(&str, bool)> = infos.iter().map(|i| (i.id, i.remote)).collect();
+    assert_eq!(listed, [("claude", true), ("codex", true), ("agy", false)]);
     assert!(usable_target("codex").is_ok());
     assert!(usable_target("claude").is_ok());
     assert!(usable_target("gemini").is_err());
@@ -85,6 +97,8 @@ fn codex_is_listed_and_commands_accept_it() {
             .count(),
         6
     );
+    // 원격 명령 셋은 그다음 줄에서 로컬 전용 줄(agy)을 거절한다.
+    assert_eq!(src.matches(concat!("let t = remote", "_capable(t)?;")).count(), 3);
 }
 
 #[test]
@@ -234,7 +248,7 @@ fn local_codex_install_on_this_os() {
 
 #[test]
 fn install_into_an_empty_file_writes_one_group_per_event_with_the_schema_shape() {
-    for t in TARGETS {
+    for t in nested_targets() {
         let dir = temp_dir(&format!("fresh-{}", t.id));
         let settings = dir.join(".agent").join("hooks.json");
         install_at(t, &settings, &dir.join("hooks")).unwrap();
@@ -306,7 +320,7 @@ fn install_into_codex_default_file_fills_the_empty_hooks_object() {
 
 #[test]
 fn install_is_idempotent_and_keeps_other_keys_and_hooks() {
-    for t in TARGETS {
+    for t in nested_targets() {
         let dir = temp_dir(&format!("merge-{}", t.id));
         let settings = dir.join("settings.json");
         std::fs::write(
@@ -370,7 +384,7 @@ fn reinstall_with_nothing_to_change_does_not_write() {
 
 #[test]
 fn remove_takes_only_ours_and_drops_only_what_it_emptied() {
-    for t in TARGETS {
+    for t in nested_targets() {
         let dir = temp_dir(&format!("remove-{}", t.id));
         let settings = dir.join("settings.json");
         std::fs::write(
@@ -415,12 +429,17 @@ fn removing_one_agent_keeps_the_shared_script_while_another_uses_it() {
     let hooks_dir = dir.join("hooks");
     let cl = dir.join("claude.json");
     let cx = dir.join("codex.json");
+    let ag = dir.join("agy.json");
     install_at(claude(), &cl, &hooks_dir).unwrap();
     install_at(codex(), &cx, &hooks_dir).unwrap();
-    remove_at(codex(), &cx, &hooks_dir, std::slice::from_ref(&cl)).unwrap();
+    remove_at(codex(), &cx, &hooks_dir, &[(claude(), cl.clone())]).unwrap();
     assert!(script_at(&hooks_dir).exists(), "Claude 가 아직 쓴다");
     assert!(status_at(claude(), &cl, &hooks_dir).installed);
-    remove_at(claude(), &cl, &hooks_dir, std::slice::from_ref(&cx)).unwrap();
+    // agy 의 이름 맵 파일은 agy 모양으로 읽어야 "아직 쓴다" 가 보인다.
+    install_at(agy(), &ag, &hooks_dir).unwrap();
+    remove_at(claude(), &cl, &hooks_dir, &[(codex(), cx.clone()), (agy(), ag.clone())]).unwrap();
+    assert!(script_at(&hooks_dir).exists(), "agy 가 아직 쓴다");
+    remove_at(agy(), &ag, &hooks_dir, &[(claude(), cl.clone()), (codex(), cx.clone())]).unwrap();
     assert!(!script_at(&hooks_dir).exists(), "아무도 안 쓰면 지운다");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -483,10 +502,9 @@ fn a_moved_script_path_reads_as_partial_and_reinstall_replaces_it() {
         install_at(t, &settings, &new_dir).unwrap();
         let st = status_at(t, &settings, &new_dir);
         assert!(st.installed && !st.partial);
+        let text = std::fs::read_to_string(&settings).unwrap();
         assert!(
-            !std::fs::read_to_string(&settings)
-                .unwrap()
-                .contains("/old/"),
+            !text.contains("/old/") && !text.contains("\\\\old\\\\"),
             "옛 경로 항목은 남지 않는다"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -495,7 +513,7 @@ fn a_moved_script_path_reads_as_partial_and_reinstall_replaces_it() {
 
 #[test]
 fn preview_lists_exactly_the_target_hooks() {
-    for t in TARGETS {
+    for t in nested_targets() {
         let p: Value = serde_json::from_str(&preview(t, "/x/aynx-agent-signal.sh")).unwrap();
         let keys: Vec<&String> = p["hooks"].as_object().unwrap().keys().collect();
         let want: Vec<&str> = t.events.iter().map(|e| e.hook).collect();
@@ -532,7 +550,7 @@ fn a_four_hook_install_reads_partial_and_reinstall_adds_the_fifth() {
     assert_eq!(root["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
     install_into(t, &mut root, script); // 멱등
     assert_eq!(root["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
-    assert!(remove_from(&mut root));
+    assert!(remove_from(t, &mut root));
     assert_eq!(
         root,
         json!({}),
@@ -573,7 +591,7 @@ fn scripts_exit_quietly_without_env_and_never_put_the_token_in_argv() {
 
 #[test]
 fn scripts_carry_the_version_marker_and_send_only_a_waiting_category() {
-    assert_eq!(SCRIPT_VERSION, 13);
+    assert_eq!(SCRIPT_VERSION, 14);
     let marker = format!("aynx-hook-version: {SCRIPT_VERSION}");
     // 5판 — 보내는 본문이 판 번호를 싣는다(원격의 옛 사본을 알아보는 재료). 표식 줄과 같은 수다.
     let field = format!(r#"\"v\":{SCRIPT_VERSION}"#);
@@ -739,7 +757,7 @@ fn scripts_send_only_a_checked_agent_id_for_subagent_events() {
 /// 다섯 벌(서브 에이전트 둘 전)로 설치한 사용자 — "일부만" 으로 읽히고, 다시 설치하면 둘이 붙는다(두 에이전트 모두).
 #[test]
 fn a_five_hook_install_reads_partial_and_reinstall_adds_the_subagent_pair() {
-    for t in TARGETS {
+    for t in nested_targets() {
         let script = "/x/aynx-agent-signal.sh";
         let mut root = json!({});
         install_into(t, &mut root, script);
@@ -804,7 +822,7 @@ fn remote_read_command_reports_missing_with_its_own_exit_code() {
 
 #[test]
 fn remote_install_merges_with_the_same_code_and_quotes_everything() {
-    for t in TARGETS {
+    for t in remote_targets() {
         let existing = r#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say it's done"}]}]}}"#;
         let cmd = remote_install_command(t, Some(existing)).unwrap();
         let dir = cmd.find(r#"mkdir -p "$HOME"/'.config/aynx/hooks'"#).unwrap();
@@ -836,7 +854,7 @@ fn remote_install_merges_with_the_same_code_and_quotes_everything() {
 
 #[test]
 fn remote_install_with_nothing_to_change_writes_only_the_script() {
-    for t in TARGETS {
+    for t in remote_targets() {
         let mut root = json!({"theme": "dark"});
         install_into(t, &mut root, REMOTE_SCRIPT_CMD);
         let cmd = remote_install_command(t, Some(&root.to_string())).unwrap();
@@ -850,7 +868,7 @@ fn remote_install_with_nothing_to_change_writes_only_the_script() {
 
 #[test]
 fn remote_install_on_a_missing_file_starts_from_an_empty_object() {
-    for t in TARGETS {
+    for t in remote_targets() {
         let cmd = remote_install_command(t, None).unwrap();
         let mut want = json!({});
         install_into(t, &mut want, REMOTE_SCRIPT_CMD);
@@ -863,7 +881,7 @@ fn remote_install_on_a_missing_file_starts_from_an_empty_object() {
 
 #[test]
 fn remote_install_refuses_invalid_json_without_writing() {
-    for t in TARGETS {
+    for t in remote_targets() {
         let err = remote_install_command(t, Some("{ not json")).unwrap_err();
         assert!(err.contains(t.remote_shown), "{err}");
         assert!(
@@ -876,7 +894,7 @@ fn remote_install_refuses_invalid_json_without_writing() {
 
 #[test]
 fn remote_remove_writes_only_when_ours_were_there_and_drops_the_script_unless_shared() {
-    for t in TARGETS {
+    for t in remote_targets() {
         // 그 에이전트의 PATH 심은 늘 지운다(2026-10-26 에이전트 활성화).
         let shim = format!(r#"rm -f "$HOME"/'.config/aynx/bin/{}'"#, t.id);
         let rm = format!(r#"rm -f "$HOME"/'.config/aynx/hooks/aynx-agent-signal.sh' && {shim}"#);
@@ -907,7 +925,7 @@ fn remote_remove_writes_only_when_ours_were_there_and_drops_the_script_unless_sh
 
 #[test]
 fn remote_status_reads_like_the_local_one() {
-    for t in TARGETS {
+    for t in remote_targets() {
         let st = remote_status(t, Ok(None));
         assert!(!st.installed && !st.partial && st.error.is_none());
         assert_eq!(st.settings_path, t.remote_shown);
@@ -926,7 +944,7 @@ fn remote_status_reads_like_the_local_one() {
 #[test]
 fn an_oversized_remote_command_is_refused() {
     let big = format!(r#"{{"blob":"{}"}}"#, "a".repeat(REMOTE_COMMAND_MAX));
-    for t in TARGETS {
+    for t in remote_targets() {
         assert!(remote_install_command(t, Some(&big)).is_err());
     }
 }
@@ -1004,7 +1022,7 @@ fn installers_pin_the_cli_and_scripts_send_it() {
         assert!(crate::agent_signal::CLI_IDS.contains(&t.id), "{}", t.id);
         for script in ["/x/aynx-agent-signal.sh", "C:/a/aynx-agent-signal.cmd"] {
             for (_, g) in our_groups(t, script) {
-                let h = &g["hooks"][0];
+                let h = g.get("hooks").map_or(&g, |hs| &hs[0]);
                 for key in ["command", "commandWindows"] {
                     let Some(c) = h.get(key).and_then(Value::as_str) else {
                         continue;
@@ -1024,7 +1042,7 @@ fn installers_pin_the_cli_and_scripts_send_it() {
         r#""/x/aynx-agent-signal.sh" start claude"#
     );
     // 스크립트: 둘째 인자가 CLI 면 범주는 셋째, 본문에 cli 칸.
-    assert!(SH_SCRIPT.contains("  claude|codex) cli=$2; det=$3 ;;"));
+    assert!(SH_SCRIPT.contains("  claude|codex|agy) cli=$2; det=$3 ;;"));
     assert!(SH_SCRIPT.contains(r#"[ -n "$cli" ] && extra="$extra,\"cli\":\"$cli\"""#));
     assert!(CMD_SCRIPT.contains(r#"if "%~2"=="claude" (set "AYNX_CLI=claude" & set "AYNX_DET=%~3")"#));
     assert!(CMD_SCRIPT.contains(r#"if "%~2"=="codex" (set "AYNX_CLI=codex" & set "AYNX_DET=%~3")"#));
@@ -1033,7 +1051,7 @@ fn installers_pin_the_cli_and_scripts_send_it() {
     let cli = CMD_SCRIPT.find(r#"set "AYNX_CLI=""#).unwrap();
     let skip = CMD_SCRIPT.find("if defined AYNX_DET goto send\n").unwrap();
     assert!(cli < skip);
-    let cli = SH_SCRIPT.find("claude|codex)").unwrap();
+    let cli = SH_SCRIPT.find("claude|codex|agy)").unwrap();
     let guard = SH_SCRIPT.find(r#"if [ -z "$det" ] && [ "$1" = waiting ]"#).unwrap();
     assert!(cli < guard);
 }
@@ -1042,7 +1060,7 @@ fn installers_pin_the_cli_and_scripts_send_it() {
 /// 설치하면 새 모양 한 벌이다.
 #[test]
 fn an_entry_without_the_cli_argument_reads_partial() {
-    for t in TARGETS {
+    for t in nested_targets() {
         let script = "/x/aynx-agent-signal.sh";
         let mut root = json!({});
         install_into(t, &mut root, script);
@@ -1162,7 +1180,7 @@ fn real_sh_reads_the_signal_file_only_when_the_env_has_no_url() {
     };
     assert!(got.contains(&format!("Authorization: Bearer {TOK}")), "{got}");
     assert!(got.contains("[http://127.0.0.1:41234/agent-signal]"), "{got}");
-    assert!(got.contains(r#""stream":"s-1","event":"stop","v":13"#), "{got}");
+    assert!(got.contains(r#""stream":"s-1","event":"stop","v":14"#), "{got}");
     assert!(
         !got.split("ARGS:").nth(1).unwrap().contains(TOK),
         "argv 에 토큰 없음: {got}"
@@ -1243,7 +1261,7 @@ fn real_sh_sends_session_end_except_for_clear() {
     };
     assert!(
         got.contains(&format!(
-            r#""event":"session-end","v":13,"session":"{SID}","cli":"codex""#
+            r#""event":"session-end","v":14,"session":"{SID}","cli":"codex""#
         )),
         "{got}"
     );
@@ -1270,7 +1288,7 @@ fn real_sh_sends_session_start_with_only_the_id() {
         return;
     };
     assert!(
-        got.contains(&format!(r#""event":"session","v":13,"session":"{SID}","cli":"claude""#)),
+        got.contains(&format!(r#""event":"session","v":14,"session":"{SID}","cli":"claude""#)),
         "{got}"
     );
     assert!(!got.contains("resume") && !got.contains("transcript"), "source · 경로는 싣지 않는다: {got}");
@@ -1575,7 +1593,7 @@ fn claude_registers_session_start_and_v9_reads_partial() {
 /// 두 에이전트 모두 `SessionEnd` → `session-end` 를 등록하고, 8판 등록(SessionEnd 없음)은 "일부만" 으로 읽힌다.
 #[test]
 fn both_agents_register_session_end_and_v8_reads_partial() {
-    for t in TARGETS {
+    for t in nested_targets() {
         let e = ev(t, "SessionEnd");
         assert_eq!(
             (e.event, e.matcher, e.detail),
@@ -1599,7 +1617,7 @@ fn both_agents_register_session_end_and_v8_reads_partial() {
 #[test]
 fn local_refresh_touches_only_our_outdated_entries() {
     let script = "/x/aynx-agent-signal.sh";
-    for t in TARGETS {
+    for t in nested_targets() {
         let mut root =
             json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine"}]}]}});
         let before = root.clone();
@@ -1662,7 +1680,7 @@ fn local_refresh_touches_only_this_instance_entries() {
         install_into(t, root, script);
         root["hooks"].as_object_mut().unwrap().shift_remove("SessionEnd");
     };
-    for t in TARGETS {
+    for t in nested_targets() {
         // (a) 내 경로 옛 모양 — 갈아 쓴다.
         let mut root = json!({});
         outdated(t, &mut root, mine);
@@ -1725,4 +1743,254 @@ fn local_refresh_at_leaves_another_instance_file_alone() {
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), text);
     assert!(!script_at(&dir).exists());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- 14판: agy (이름 맵 모양 · 로컬만) ----
+
+/// 이 빌드의 우리 항목 이름 — 시험 빌드는 개발 인스턴스라 `aynx-dev`.
+fn agy_name() -> &'static str {
+    crate::instance::agent_hook_entry_name(crate::instance::DEV)
+}
+
+const AGY_WIN_SCRIPT: &str = "C:/Users/me/App Data/Roaming/aynx/hooks/aynx-agent-signal.cmd";
+
+/// agy 1.5.21 실측 표 — 사건 셋 · 매처 없음 · 권한 · 세션 끝 사건 없음 · 원격 없음 · 신뢰 안내 없음.
+#[test]
+fn agy_registers_three_events_locally_only() {
+    let t = agy();
+    let table: Vec<(&str, &str, Option<&str>, Option<&str>)> =
+        t.events.iter().map(|e| (e.hook, e.event, e.matcher, e.detail)).collect();
+    assert_eq!(
+        table,
+        [
+            ("SessionStart", "session", None, None),
+            ("PreInvocation", "start", None, None),
+            ("Stop", "stop", None, None)
+        ]
+    );
+    assert_eq!((t.layout, t.remote, t.needs_trust_note), (Layout::Named, false, false));
+    let path = (t.local_settings)().unwrap();
+    assert!(path.ends_with(Path::new(".gemini").join("config").join("hooks.json")), "{path:?}");
+    assert!(remote_capable(t).is_err(), "원격 명령은 거절");
+    assert!(remote_capable(claude()).is_ok() && remote_capable(codex()).is_ok());
+    for agent in [None, Some("agy"), Some("claude")] {
+        assert!(auto_install_targets(true, agent).iter().all(|t| t.id != "agy"), "{agent:?}");
+    }
+    assert!(crate::agent_signal::CLI_IDS.contains(&"agy"));
+}
+
+/// Windows 처리기 — `cmd` 가 돌리는 한 줄: 따옴표 둘로 싼 역슬래시 경로(공백 있어도) + 사건 + `agy`. 출력하는 칸은 없다.
+#[test]
+fn agy_windows_handler_is_one_cmd_line_with_exactly_two_quotes() {
+    let h = agy_handler(AGY_WIN_SCRIPT, ev(agy(), "Stop"), true);
+    assert_eq!(
+        h,
+        json!({
+            "type": "command",
+            "command": r#""C:\Users\me\App Data\Roaming\aynx\hooks\aynx-agent-signal.cmd" stop agy"#,
+            "timeout": HOOK_TIMEOUT_SECS
+        })
+    );
+    assert_eq!(h["command"].as_str().unwrap().matches('"').count(), 2);
+    assert!(is_ours(&h) && is_mine(&h, AGY_WIN_SCRIPT));
+    let sh = agy_handler("/x/aynx-agent-signal.sh", ev(agy(), "PreInvocation"), false);
+    assert_eq!(sh["command"], r#""/x/aynx-agent-signal.sh" start agy"#);
+}
+
+/// 빈 파일 · 없는 폴더에 설치 — 맨 위 이름 하나 아래 사건 → 처리기 배열(`hooks` 로 싸지 않는다).
+#[test]
+fn agy_install_writes_one_named_entry() {
+    let t = agy();
+    let dir = temp_dir("agy-fresh");
+    let settings = dir.join(".gemini").join("config").join("hooks.json");
+    let hooks_dir = dir.join("hooks");
+    install_at(t, &settings, &hooks_dir).unwrap();
+    let cmd = command_path(&script_at(&hooks_dir));
+    let windows = is_cmd(&cmd);
+    let mut events = Map::new();
+    for e in t.events {
+        events.insert(e.hook.into(), json!([agy_handler(&cmd, e, windows)]));
+    }
+    let mut want = Map::new();
+    want.insert(agy_name().into(), Value::Object(events));
+    assert_eq!(read(&settings), Value::Object(want));
+    let st = status_at(t, &settings, &hooks_dir);
+    assert!(st.installed && !st.partial && st.error.is_none());
+    assert_eq!(serde_json::from_str::<Value>(&st.preview).unwrap(), read(&settings), "미리 보기 = 쓴 것");
+    // 보고용 — 이 PC 의 실제 모양.
+    eprintln!("agy hooks.json:\n{}", std::fs::read_to_string(&settings).unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 남의 이름 · 모르는 키 · 키 순서는 그대로, 다시 설치는 쓰지 않음, 제거는 우리가 비운 것만 지운다.
+#[test]
+fn agy_install_and_remove_touch_only_our_entry() {
+    let t = agy();
+    let dir = temp_dir("agy-merge");
+    let settings = dir.join("hooks.json");
+    let hooks_dir = dir.join("hooks");
+    let original = r#"{
+  "zz-user": {
+    "enabled": true,
+    "Stop": [ { "type": "command", "command": "say done" } ],
+    "PreToolUse": [ { "matcher": "run_command", "hooks": [ { "type": "command", "command": "audit" } ] } ],
+    "PostInvocation": []
+  },
+  "$note": "kept",
+  "aa-tool": { "SessionStart": [ { "type": "command", "command": "echo hi", "timeout": 3 } ] }
+}"#;
+    std::fs::write(&settings, original).unwrap();
+    let before = read(&settings);
+    install_at(t, &settings, &hooks_dir).unwrap();
+    install_at(t, &settings, &hooks_dir).unwrap();
+    let v = read(&settings);
+    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["zz-user", "$note", "aa-tool", agy_name()], "남의 순서 그대로 · 우리 것은 끝에");
+    for k in ["zz-user", "$note", "aa-tool"] {
+        assert_eq!(v[k], before[k], "{k} 는 그대로");
+    }
+    for e in t.events {
+        assert_eq!(v[agy_name()][e.hook].as_array().unwrap().len(), 1, "{} 한 벌", e.hook);
+    }
+    // 같은 값이면 쓰지 않는다.
+    let compact = v.to_string();
+    std::fs::write(&settings, &compact).unwrap();
+    install_at(t, &settings, &hooks_dir).unwrap();
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), compact);
+    // 제거 — 원래 값으로(우리 이름째 빠지고 남의 빈 배열은 남는다).
+    remove_at(t, &settings, &hooks_dir, &[]).unwrap();
+    assert_eq!(read(&settings), before);
+    assert!(!script_at(&hooks_dir).exists());
+    assert!(!status_at(t, &settings, &hooks_dir).partial);
+    // 우리 처리기가 없으면 쓰지 않는다.
+    let text = std::fs::read_to_string(&settings).unwrap();
+    remove_at(t, &settings, &hooks_dir, &[]).unwrap();
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), text);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 다른 인스턴스의 이름 항목은 자동 갱신이 건드리지 않고, 내 것만 지금 모양으로 · 한 벌이 빠진 옛 모양은 "일부만".
+#[test]
+fn agy_refresh_touches_only_this_instance_entry() {
+    let t = agy();
+    let mine = "C:/Users/u/AppData/Roaming/aynx-dev/hooks/aynx-agent-signal.cmd";
+    let theirs = "C:/Users/u/AppData/Roaming/aynx/hooks/aynx-agent-signal.cmd";
+    let other_name = crate::instance::agent_hook_entry_name(!crate::instance::DEV);
+    let entry = |script: &str, skip: Option<&str>| {
+        let mut m = Map::new();
+        for (hook, item) in our_groups(t, script) {
+            if Some(hook) != skip {
+                m.insert(hook.into(), json!([item]));
+            }
+        }
+        Value::Object(m)
+    };
+    // (b) 남의 것뿐 — 무변경.
+    let mut root = json!({});
+    root[other_name] = entry(theirs, Some("PreInvocation"));
+    let before = root.clone();
+    assert_eq!(refresh_entries(t, &mut root, mine), Refresh::Foreign);
+    assert_eq!(root, before);
+    // (a)(c) 내 것이 옛 모양 — 내 이름만 고치고 남의 항목은 그대로.
+    root[agy_name()] = entry(mine, Some("PreInvocation"));
+    assert_eq!(installed_in(t, &root, mine), Installed::Partial);
+    assert_eq!(refresh_entries(t, &mut root, mine), Refresh::Changed);
+    assert_eq!(installed_in(t, &root, mine), Installed::Full);
+    assert_eq!(root[other_name], before[other_name], "남의 항목 보존");
+    assert_eq!(root[agy_name()], entry(mine, None));
+    let current = root.clone();
+    assert_eq!(refresh_entries(t, &mut root, mine), Refresh::Untouched);
+    assert_eq!(root, current);
+    // 우리 것이 없으면 아무것도.
+    let mut user = json!({"u": {"Stop": [{"type": "command", "command": "x"}]}});
+    assert_eq!(refresh_entries(t, &mut user, mine), Refresh::Untouched);
+}
+
+/// agy 파일을 Claude 모양으로 보면 우리 것이 없다고 읽는다 — 그래서 `remove_at` 은 다른 파일을 그 대상의 모양으로 본다.
+#[test]
+fn each_target_reads_files_in_its_own_layout() {
+    let script = "/x/aynx-agent-signal.sh";
+    let mut a = json!({});
+    install_into(agy(), &mut a, script);
+    assert!(has_ours(agy(), &a) && !has_ours(claude(), &a) && !has_ours(codex(), &a));
+    assert_eq!(installed_in(agy(), &a, script), Installed::Full);
+    assert_eq!(installed_in(claude(), &a, script), Installed::None);
+}
+
+/// agy 입력(한 줄 · 키 알파벳 순 · `conversationId`)에서 대화 id 만 뗀다 — `.cmd` 가 깨질 글자를 일부러 넣는다.
+fn agy_stdin(event: &str) -> String {
+    format!(
+        r#"{{"artifactDirectoryPath":"C:\\Users\\u\\.gemini\\antigravity\\brain\\{SID}","conversationId":"{SID}","cwd":"C:\\w","hookEventName":"{event}","lastUserInput":"a & b < c > d | e % f \" g ! h %PATH% !PATH! ^ i","modelName":"m","transcriptPath":"C:\\t.jsonl","workspacePaths":["C:\\w"]}}"#
+    )
+}
+
+fn agy_table() -> Vec<NestCase> {
+    let case = |what, claudecode, codex_thread_id, args, stdin: String, want| NestCase {
+        what,
+        claudecode,
+        codex_thread_id,
+        args,
+        stdin,
+        want,
+    };
+    let with = |ev: &str| nest_body(ev, &[("session", SID), ("cli", "agy")]);
+    vec![
+        case("agy start", None, None, &["start", "agy"], agy_stdin("PreInvocation"), with("start")),
+        case("agy stop", None, None, &["stop", "agy"], agy_stdin("Stop"), with("stop")),
+        case("agy session", None, None, &["session", "agy"], agy_stdin("SessionStart"), with("session")),
+        // session_id 만 있는 입력은 agy 의 id 가 아니다.
+        case(
+            "agy 는 session_id 를 읽지 않는다",
+            None,
+            None,
+            &["start", "agy"],
+            format!(r#"{{"session_id":"{SID}"}}"#),
+            nest_body("start", &[("cli", "agy")]),
+        ),
+        case("agy 빈 입력", None, None, &["stop", "agy"], String::new(), nest_body("stop", &[("cli", "agy")])),
+        // Claude · Codex 안에서 뜬 agy 는 보내지 않는다.
+        case("Claude 안의 agy", Some("1"), None, &["start", "agy"], agy_stdin("PreInvocation"), None),
+        case("Codex 안의 agy", None, Some("t"), &["stop", "agy"], agy_stdin("Stop"), None),
+        case("빈 표지는 없는 것", Some(""), Some(""), &["stop", "agy"], agy_stdin("Stop"), with("stop")),
+    ]
+}
+
+#[test]
+fn real_sh_sends_the_agy_conversation_id() {
+    assert!(CMD_SCRIPT.contains(r#"if "%AYNX_CLI%"=="agy" set AYNX_T=!AYNX_IN:*"conversationId"=!"#));
+    assert!(SH_SCRIPT.contains(r#"[ "$cli" = agy ] && rest=${in#*\"conversationId\"}"#));
+    for c in agy_table() {
+        let mut env = vec![
+            ("AYNX_STREAM", "s-1"),
+            ("AYNX_MCP_URL", "http://127.0.0.1:5555"),
+            ("AYNX_SIGNAL_TOKEN", "feedface"),
+        ];
+        if let Some(v) = c.claudecode {
+            env.push(("CLAUDECODE", v));
+        }
+        if let Some(v) = c.codex_thread_id {
+            env.push(("CODEX_THREAD_ID", v));
+        }
+        let Some(got) = run_sh_script("agy", &env, c.args, &c.stdin, None) else {
+            return;
+        };
+        let body = got.split("[--data] [").nth(1).map(|rest| {
+            let end = rest.find("] [http").expect("본문 뒤에 주소");
+            serde_json::from_str::<Value>(&rest[..end]).expect("본문은 JSON")
+        });
+        assert_eq!(body, c.want, "{}", c.what);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn real_cmd_sends_the_agy_conversation_id() {
+    for c in agy_table() {
+        let Some(got) = run_cmd_script("agycmd", c.claudecode, c.codex_thread_id, c.args, &c.stdin) else {
+            return;
+        };
+        assert!(got.len() <= 1, "{}: {got:?}", c.what);
+        let body = got.first().map(|b| serde_json::from_str::<Value>(b).expect("본문은 JSON"));
+        assert_eq!(body, c.want, "{}", c.what);
+    }
 }

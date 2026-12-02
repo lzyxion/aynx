@@ -243,7 +243,7 @@ export interface AgentSignalPayload {
   notify?: boolean;
   /** 서브 에이전트 id — 없으면 그 서브 에이전트 신호는 세지 않는다 */
   agent?: string | null;
-  /** Rust `agent_signal::CLI_IDS` 둘만 통과 — 분류되지 않은 타일을 그 CLI 의 타일로 치는 근거다 */
+  /** Rust `agent_signal::CLI_IDS` 셋만 통과 — 분류되지 않은 타일을 그 CLI 의 타일로 치는 근거다 */
   cli?: string | null;
 }
 

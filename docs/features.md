@@ -60,6 +60,7 @@ English · [한국어](features.ko.md)
 
 **AI agents**
 - Claude Code and Codex tiles with hook-driven status glyphs, local and remote, and a chat view next to the terminal view.
+- Antigravity (`agy`) as a third agent on this PC (experimental): terminal tiles, chat tiles and the side chat. Not in orchestration, on remote hosts or in the usage view.
 - Permission and question cards in the chat view of local AI tiles.
 - Side chat dock with session chips, image attachments, source chips and a per-chat permission mode (Manual · Auto), on the desktop and in remote windows.
 - Attach files from a file tile to an AI tile; per-agent extra arguments; per-project setup scripts that run before the agent starts.

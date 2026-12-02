@@ -145,7 +145,9 @@ const PROMPT = `${ESC}]133;A${BEL}PS C:\\> ${ESC}]133;B${BEL}${ESC}[?2004h`;
 export const CONV = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
 export const CHAT = "ct-0f1e2d3c-4b5a-4697-8877-665544332211";
 
-const stub = (remote, sc = false) => `
+/** `list_ai_clis` 의 Antigravity 줄 — MCP · 원격 없음 · `bootPage({ agy: true })` 일 때만 */
+export const AGY_ROW = { id: "agy", name: "Antigravity", command: "agy", installed: true, mcp: false, remote: false };
+const stub = (remote, sc = false, agy = false) => `
   performance.setResourceTimingBufferSize(10000);
   ${remote ? "window.__AYNX_REMOTE__ = true;" : ""}
   try { localStorage.clear(); } catch {}
@@ -205,7 +207,7 @@ const stub = (remote, sc = false) => `
     restore_done_sessions: { closed: 0, unclaimed: 0 },
     list_hosts: { hosts: [], warnings: [] },
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
-    list_ai_clis: [{ id: 'claude', name: 'Claude Code', command: 'claude', installed: true }, { id: 'codex', name: 'Codex', command: 'codex', installed: true }],
+    list_ai_clis: [{ id: 'claude', name: 'Claude Code', command: 'claude', installed: true, mcp: true, remote: true }, { id: 'codex', name: 'Codex', command: 'codex', installed: true, mcp: true, remote: true }${agy ? `, ${JSON.stringify(AGY_ROW).replace(/"/g, "'")}` : ""}],
     mcp_status: { clis: [{ id: 'claude', name: 'Claude Code', installed: true, registered: true }] },
     list_group_meta: {}, list_host_meta: {}, list_snippets: [], list_forwards: [],
     session_stats: { bytes: 0 }, local_cwd: null, report_session: null, update_session_context: null,
@@ -338,9 +340,10 @@ const stub = (remote, sc = false) => `
 await send("Page.enable");
 await send("Runtime.enable");
 let scriptId = null;
-export const bootPage = async ({ remote, width, height, mobile = false, fresh = true, sc = false }) => {
+/** `agy` = Antigravity 가 깔린 기기(`list_ai_clis` 에 셋째 줄) — 기본은 둘(다른 조각의 독 · 고르기 줄이 그대로) */
+export const bootPage = async ({ remote, width, height, mobile = false, fresh = true, sc = false, agy = false }) => {
   if (scriptId) await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: scriptId });
-  scriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: stub(remote, sc) })).result.identifier;
+  scriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: stub(remote, sc, agy) })).result.identifier;
   if (fresh) await ev(`(sessionStorage.clear(), 1)`);
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile });
   await send("Page.reload", { ignoreCache: true });
@@ -601,6 +604,34 @@ export const CLAUDE_CMDS = {
     { name: "config", description: "Open config panel", hint: "", kind: "builtin", aliases: ["settings"] },
   ],
   terminal: ["doctor", "color"],
+};
+// Antigravity(`agy acp`) — 서버가 고쳐 싣는 꼴(docs/log/2026-12-01-agy-chat-tile-contract.md §2): 모델 = 밑 이름 · 강도는 밑 이름마다(없으면 빈 목록) ·
+// 권한 모드는 Claude 와 같은 id 넷 · 권한 카드는 늘 허용 없이 둘. 견본 값은 `src-tauri/src/side_chat/fixtures/agy-1.5.21-handshake.jsonl` 에서
+export const AGY_CONV = "0a000000-0000-4000-8000-000000000001";
+export const READY_A = {
+  t: "ready", cli: "agy", version: "1.5.21", model: "gemini-4-neon",
+  models: ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator", "claude-opus-5-5"],
+  efforts: { "": ["low", "medium", "high", "xhigh"], "gemini-4-neon": ["low", "medium", "high", "xhigh"], "gemini-4-carbon": ["low", "medium", "high"], "gemini-pro-orchestrator": [], "claude-opus-5-5": ["low", "medium", "high"] },
+  conversationId: AGY_CONV,
+};
+export const AMODE = { mode: "default", choices: ["default", "acceptEdits", "auto", "plan"] };
+export const CLI_DEFAULT_A = { t: "cliDefault", model: "gemini-4-neon", effort: "high", defaultKnown: true };
+/** 셸 명령 카드(`run_command` · kind execute) — `sessionAllow` 칸 없음 */
+export const AGY_PERM = (requestId) => ({
+  t: "permission", requestId, kind: "command", title: "echo aynx-probe", detail: "", toolName: "run_command",
+  input: { CommandLine: "echo aynx-probe", WaitMsBeforeAsync: 5000, toolSummary: "Echo probe string" },
+});
+/** 독의 Antigravity 칸 우클릭 → [채팅] — 기본 모양(`[ai] launch_form`)과 상관없이 채팅 타일 */
+export const openAgy = async (extra) => {
+  await ev(`(window.__ctSnap = ${JSON.stringify(extra)}, 1)`);
+  await ev(`(async () => (await ${DOCKM}).openDock('alerts'))()`);
+  if (!(await waitFor(`!!document.querySelector('${DOCK_AI("agy")}')`, 6000))) return null;
+  await sleep(300);
+  const from = await callCount();
+  if (!(await dockOpenAs("agy", "chat"))) return null;
+  await waitFor(`!!document.querySelector('${L} [data-chat-tile-mode-chip]') && window.__calls.slice(${from}).filter(([c]) => c === 'chat_tile_subscribe').length >= 2`, 10000);
+  await sleep(500);
+  return chatSpec();
 };
 export const READY_C = { t: "ready", cli: "claude", version: "2.1.332", model: "claude-sonnet-5-5", models: ["opus", "sonnet"], efforts: {}, conversationId: CONV };
 export const keysOfG = (o) => Object.keys(o ?? {}).sort();

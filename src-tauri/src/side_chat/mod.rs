@@ -1,20 +1,26 @@
-//! 사이드 채팅 — 채팅 사이드 독의 백엔드. 어댑터([`claude`] · [`codex`])는 순수하다 — 프로세스를 띄우지 않고 파일 · 환경을 읽지 않는다
+//! 사이드 채팅 — 채팅 사이드 독의 백엔드. 어댑터([`claude`] · [`codex`] · [`agy`])는 순수하다 — 프로세스를 띄우지 않고 파일 · 환경을 읽지 않는다
 //! (docs/log/2026-10-23-side-chat-v2-design.md).
 //!
 //! **stdin 에 닿는 것은 사람이 보낸 글과 사람의 권한 결정뿐**(→ docs/invariants.md 전문 4) — 어댑터가 스스로 짓는 줄은 악수 · CLI 가 물은 것에 대한
 //! 고정 답(모르는 요청 거절 · 대화형 도구 거절) · 채팅 타일의 목록 읽기(Codex `skills/list` — 악수 끝 한 번) · 사람이 연 MCP 상태 읽기의 다음 쪽
-//! (Codex `mcpServerStatus/list`)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일 · 사이드 채팅은 더해
+//! (Codex `mcpServerStatus/list`) · agy 의 악수 · 세션 열기/잇기(서버가 준 Aynx 세션 서버 · 외부 서버 · 사이드 채팅 지침을 싣는다) · 띄울 때의 모델 · 강도 · 모드 지정(사람이 고른 · 물려받은 값 ·
+//! 사이드 채팅은 늘 `default`) · 모르는 요청 거절 · 끊기 때 대기 카드의 `cancelled` 답 · agy 사이드 채팅의 고정 규칙 둘([`agy_side`] — Aynx 읽기 일곱 허용 ·
+//! 싣지 않은 서버 · 그 밖 도구 거절)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일 · 사이드 채팅은 더해
 //! 사람이 부른 압축 [`Adapter::encode_compact`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`] · 모델 메뉴의 설정 읽기 [`Adapter::encode_cli_settings`] ·
 //! 속도 등급 [`Adapter::encode_set_tier`](stdin 없음), 채팅 타일은 또 사람의 칩
 //! [`Adapter::encode_set_perm_mode`] · [`Adapter::encode_set_collab_mode`] · 늘 허용 · 질문 답 [`Adapter::encode_tile_answer`] · 되감기 [`Adapter::encode_rewind`] ·
 //! 검토 [`Adapter::encode_review`] · 목표 [`Adapter::encode_goal`] · 모델 되돌리기 [`Adapter::encode_model_default`] ·
 //! 백그라운드 작업 멈추기 [`Adapter::encode_stop_task`]).
 //! 맥락 사용량 · MCP 상태 · 목표 상태 · 작업 진행 · 백그라운드 목록은 CLI 가 알린 줄에서 받기만 한다.
-//! 권한 결정은 사람의 그 자리 결정, 또는 사람이 그 채팅에 정한 모드 · 허용 목록([`perm`])에 따라 세션 서버가 대신 낸 **허용**이다.
+//! 권한 결정은 사람의 그 자리 결정, 또는 사람이 그 채팅에 정한 모드 · 허용 목록([`perm`])에 따라 세션 서버가 대신 낸 **허용**이다(agy 사이드 채팅은
+//! 그 앞에서 [`agy_side`] 의 고정 규칙 둘이 모드와 무관하게 허용 · 거절한다).
 //! 사람이 그 글에 붙인 그림(첨부 자리 안의 파일만 · 서버가 본다)도 그 사람 글의 일부로 같은 줄에 든다.
 
 pub mod store;
 
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod agy;
+pub(crate) mod agy_side;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod claude;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -27,6 +33,10 @@ pub(crate) mod perm;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_agy;
+#[cfg(test)]
+mod tests_agy_side;
+#[cfg(test)]
 mod tests_tasks;
 #[cfg(test)]
 mod tests_tasks_codex;
@@ -36,7 +46,7 @@ mod tests_steer;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use event::{Cli, Decision, Ev, Step, UserImage};
 
-/// 답변 지침(모델이 읽는 고정 글 · 두 CLI 공용 · 직업 · OS 를 가정하지 않는 범용 글). 프로듀서 채팅에는 싣지 않는다.
+/// 답변 지침(모델이 읽는 고정 글 · 사이드 채팅의 두 CLI 공용 · 직업 · OS 를 가정하지 않는 범용 글). 프로듀서 채팅에는 싣지 않는다.
 pub(crate) const ANSWER_GUIDE: &str = "\
 Answering (Aynx side chat):
 - Lead with the answer, then explain only as far as it helps.
@@ -74,7 +84,7 @@ pub(crate) fn codex_instructions(person: Option<&str>) -> String {
     out
 }
 
-/// 웹 검색 지침(모델이 읽는 고정 글 · 두 CLI 공용). 도구 이름을 부르지 않는다 — 두 CLI 의 검색 도구가 다르다.
+/// 웹 검색 지침(모델이 읽는 고정 글 · 사이드 채팅의 두 CLI 공용). 도구 이름을 부르지 않는다 — 두 CLI 의 검색 도구가 다르다.
 pub(crate) const SEARCH_GUIDE: &str = "\
 Web search (Aynx side chat):
 - For facts that may be recent, changing or uncertain (versions, releases, prices, news, APIs, schedules), search the web instead of answering from memory.
@@ -87,7 +97,7 @@ Web search (Aynx side chat):
 - If sources disagree or you could not confirm something, say so plainly.
 - Answer in the language the person writes in.";
 
-/// 두 어댑터의 같은 얼굴. 오류 값은 프런트가 받는 짧은 낱말(`not-ready` · `no-turn` · `bad-model` · `bad-effort` · `unknown-request` · `bad-mode` ·
+/// 어댑터들의 같은 얼굴. 오류 값은 프런트가 받는 짧은 낱말(`not-ready` · `no-turn` · `bad-model` · `bad-effort` · `unknown-request` · `bad-mode` ·
 /// `bad-answer` · `no-session-allow` · `turn-running` · `bad-skill` · `unsupported` · `rewind-running` · `bad-anchor` · `bad-tier` · `no-such-task` · `turn-held`)이다.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) trait Adapter: Send {

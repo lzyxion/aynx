@@ -532,6 +532,12 @@ fn normalize(patch: &HostMetaPatch) -> Result<Desired, String> {
                 let Some(display) = crate::agent_args::display_of(id) else {
                     return Err(tr!(ko: "모르는 에이전트입니다: {id}", en: "Unknown agent: {id}"));
                 };
+                if !crate::agent_args::remote_agent(id) {
+                    return Err(tr!(
+                        ko: "{display} 는 원격 호스트에서 쓰지 않습니다 — 로컬 전용입니다",
+                        en: "{display} is not used on remote hosts — it is local only"
+                    ));
+                }
                 let line = line.trim();
                 crate::agent_args::parse_args(line).map_err(|e| {
                     tr!(

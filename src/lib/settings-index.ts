@@ -89,6 +89,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("theme", "settings.avatars.slot.app", "app-icon", "settings.theme.avatars.label"),
   row("theme", "settings.avatars.slot.claude", "avatar-claude", "settings.theme.avatars.label"),
   row("theme", "settings.avatars.slot.codex", "avatar-codex", "settings.theme.avatars.label"),
+  row("theme", "settings.avatars.slot.agy", "avatar-agy", "settings.theme.avatars.label"),
 
   // 일반
   row("general", "settings.general.language.label", "app-language"),
@@ -134,6 +135,9 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("ai", "settings.ai.hooks.label", agentAnchor("codex", "hooks"), "settings.ai.agent.codex"),
   row("ai", "settings.ai.codex_no_daemon.label", "ai-codex-no-daemon", "settings.ai.agent.codex"),
   row("ai", "settings.ai.args.label", agentAnchor("codex", "args"), "settings.ai.agent.codex"),
+  row("ai", "settings.ai.agent.enabled.label", agentAnchor("agy", "enabled"), "settings.ai.agent.agy"),
+  row("ai", "settings.ai.hooks.label", agentAnchor("agy", "hooks"), "settings.ai.agent.agy"),
+  row("ai", "settings.ai.args.label", agentAnchor("agy", "args"), "settings.ai.agent.agy"),
 
   // MCP
   row("mcp", "settings.ai.external.list.subhead", "ai-mcp-servers"),

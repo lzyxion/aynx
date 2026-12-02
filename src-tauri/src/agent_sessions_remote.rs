@@ -894,7 +894,7 @@ pub async fn agent_session_remote_launch_spec(
     id: String,
     mode: String,
 ) -> Result<LaunchSpec, String> {
-    let t = local::target(&agent)?;
+    let t = local::listed_target(&agent)?;
     with_hosts(|h| match h.get(&key_of(&alias)) {
         Some(c) => launch_from_cache(c, t, &id, &mode),
         None => Err(tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation")),
@@ -1269,7 +1269,7 @@ pub async fn agent_conversation_transcript_remote(
 ) -> Result<crate::agent_transcript::TranscriptPage, String> {
     let (handle, alias) =
         crate::server::ssh_ops::tile_handle_and_alias(id).await.ok_or_else(crate::errors::session_gone)?;
-    let t = local::target(&agent)?;
+    let t = local::listed_target(&agent)?;
     if !(t.id_ok)(&conversation) {
         return Err(
             tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed"),
@@ -1328,7 +1328,7 @@ pub async fn agent_conversation_image_remote(
 ) -> Result<tauri::ipc::Response, String> {
     let (handle, alias) =
         crate::server::ssh_ops::tile_handle_and_alias(id).await.ok_or_else(crate::errors::session_gone)?;
-    let t = local::target(&agent)?;
+    let t = local::listed_target(&agent)?;
     if !(t.id_ok)(&conversation) {
         return Err(
             tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed"),
@@ -1458,7 +1458,7 @@ pub async fn agent_conversation_title_remote(
 ) -> Result<Option<String>, String> {
     let (handle, _alias) =
         crate::server::ssh_ops::tile_handle_and_alias(id).await.ok_or_else(crate::errors::session_gone)?;
-    let t = local::target(&agent)?;
+    let t = local::listed_target(&agent)?;
     if !(t.id_ok)(&conversation) {
         return Err(
             tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed"),

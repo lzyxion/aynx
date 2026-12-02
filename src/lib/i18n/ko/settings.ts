@@ -814,6 +814,7 @@ export const settings = {
   "avatars.slot.app": "앱 아이콘",
   "avatars.slot.claude": "Claude Code",
   "avatars.slot.codex": "Codex",
+  "avatars.slot.agy": "Antigravity",
   "avatars.slot.app.where": "창 · 작업 표시줄 · 트레이",
   "avatars.slot.cli.where": "탭 · 알림 · 로딩 화면",
   "avatars.slot.artists": "오케스트레이션 아티스트",
@@ -1355,6 +1356,7 @@ export const settings = {
   // 팔레트 색인의 에이전트 묶음 이름 — 제품 이름이라 두 언어가 같다(화면의 블록 제목은 Rust 표의 이름을 쓴다).
   "ai.agent.claude": "Claude Code",
   "ai.agent.codex": "Codex",
+  "ai.agent.agy": "Antigravity",
   "ai.agent.enabled.label": "에이전트 사용",
   "ai.agent.enabled.aria": "{agent} 사용",
   "ai.agent.enabled.tip": "끄면 고르는 자리(새 AI 타일·프로젝트·사용량 칩)에서 숨김 · 훅·추가 인자·대화 기록·열린 타일은 그대로",

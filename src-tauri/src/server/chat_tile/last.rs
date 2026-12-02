@@ -3,7 +3,7 @@
 //! - **적는 곳은 사람 op 셋의 성공뿐** — `op_set_model` · `op_set_effort`(그 채팅의 고친 뒤 모델 · 강도 한 쌍) · `op_set_perm_mode`. 어느 창이 불렀든 같다.
 //!   `shape`(CLI 가 옮긴 모드) · `op_decide`([늘 허용] 의 모드 제안) · open · 메신저 다리 · CLI 가 알린 기본은 적지 않는다(시험 `last_written_only_by_human_ops`).
 //! - 채팅 잠금을 놓은 뒤 부른다 — 이 파일의 잠금 하나만 쥐고 디스크에 쓴다.
-//! - 계획(Claude `plan`) · 칩 밖 모드 · 틀린 낱말은 읽을 때도 쓸 때도 버린다. Codex 전체 접근은 칩 값이라 기억한다.
+//! - 계획(Claude · agy `plan`) · 칩 밖 모드 · 틀린 낱말은 읽을 때도 쓸 때도 버린다. Codex 전체 접근은 칩 값이라 기억한다.
 //!   Codex 협업 모드(계획)도 기억하지 않는다(`op_set_collab_mode` 는 여기를 부르지 않는다). 속도 등급은 없다. Default(모델 `""`)도 기억이다.
 //! - 바뀌면 [`EVENT`] 로 표를 방송한다(GUI 가 그대로 창에 중계 — 다른 창의 사본을 맞춘다).
 
@@ -56,7 +56,7 @@ fn pick_of(cli: Cli, v: &Value) -> Option<Pick> {
     Some(Pick { model: model.into(), effort: effort.into(), perm_mode })
 }
 
-const CLIS: [Cli; 2] = [Cli::Claude, Cli::Codex];
+const CLIS: [Cli; 3] = [Cli::Claude, Cli::Codex, Cli::Agy];
 
 /// 틀린 줄은 버린다 — 파일이 없거나 깨졌으면 빈 표.
 fn parse(text: &str) -> Vec<(Cli, Pick)> {
@@ -80,7 +80,7 @@ fn read_rows() -> Vec<(Cli, Pick)> {
     path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| parse(&t)).unwrap_or_default()
 }
 
-/// 읽기 op 의 답 — `{ claude?: {model, effort, permMode?}, codex?: … }`.
+/// 읽기 op 의 답 — `{ claude?: {model, effort, permMode?}, codex?: …, agy?: … }`.
 pub(super) fn table() -> Value {
     let _g = lock(&FILE);
     view(&read_rows())

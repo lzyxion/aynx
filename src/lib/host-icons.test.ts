@@ -8,6 +8,7 @@ import {
   ICON_PREFIX,
   ICON_SEARCH_CAP,
   folderIcon,
+  glyphBody,
   glyphFor,
   iconNameOf,
   iconRef,
@@ -175,7 +176,7 @@ describe("matchIcons — 사람이 치는 글자로 로고 찾기", () => {
 
   it("빈 글자는 전부 (격자의 평소 모습)", () => {
     expect(matchIcons("")).toEqual([...HOST_ICON_NAMES]);
-    expect(matchIcons("   ")).toHaveLength(36);
+    expect(matchIcons("   ")).toHaveLength(37);
   });
 
   it("접두사가 포함보다 앞에 선다 — 같은 등급 안은 표의 차례", () => {
@@ -195,6 +196,38 @@ describe("matchIcons — 사람이 치는 글자로 로고 찾기", () => {
 
   it("모든 로고가 제 이름으로 자기를 찾는다", () => {
     for (const name of HOST_ICON_NAMES) expect(matchIcons(name), name).toContain(name);
+  });
+
+  it("Antigravity(`agy`) 는 저장소에 둔 SVG 에서 오고 `<title>` 은 걷혀 있다 · 이름 · 별칭으로 찾힌다", () => {
+    const agy = HOST_ICONS.agy;
+    expect(agy.source).toBe("local:antigravity");
+    expect(agy.viewBox).toBe("0 0 24 24");
+    expect(agy.body).not.toMatch(/<title/i);
+    for (const q of ["antigravity", "agy", "google"]) expect(matchIcons(q), q).toContain("agy");
+  });
+
+  it("agy 는 원본 단색판(`mono`)을 싣는다 — 마스크 · 제 색 없이 칠은 그리는 쪽 currentColor", () => {
+    const mono = HOST_ICONS.agy.mono ?? "";
+    expect(mono).toContain("<path");
+    expect(mono).not.toMatch(/<title|<mask|fill="#/i);
+  });
+
+  it("단색판을 실은 큐레이션은 agy 하나뿐 — 나머지 출력은 그대로다", () => {
+    expect(HOST_ICON_NAMES.filter((n) => HOST_ICONS[n].mono !== undefined)).toEqual(["agy"]);
+  });
+});
+
+describe("glyphBody — HostIcon 이 그릴 body", () => {
+  const plain = { viewBox: "0 0 1 1", body: '<path fill="#000"/><path fill="#fff"/>' };
+
+  it("컬러면 body 그대로 (단색판이 있어도)", () => {
+    expect(glyphBody({ ...plain, mono: "<path/>" }, false)).toBe(plain.body);
+  });
+
+  it("단색이면 실은 단색판이 먼저, 없으면 monoBody", () => {
+    expect(glyphBody({ ...plain, mono: "<path/>" }, true)).toBe("<path/>");
+    expect(glyphBody(plain, true)).toBe(monoBody(plain.body));
+    expect(glyphBody(HOST_ICONS.agy, true, "agy")).toBe(HOST_ICONS.agy.mono);
   });
 });
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * 맥락 사용량 풍선 — 수 · 출처 · 마지막 압축 · [지금 압축]. 압축은 부르는 쪽이 한다(`runOnMenu` → 사람 op 하나 · 프로세스가 없으면 입력 칸에 넣기만).
-   * 지침 칸은 Claude 만 — Codex 압축은 지침을 받지 않는다(서버도 거절한다).
+   * 지침 칸은 Claude 만 — Codex 압축은 지침을 받지 않는다(서버도 거절한다). Antigravity 는 압축 칸이 없다(수만 보인다).
    * 마지막 압축은 압축 전 수만 보인다 — 압축 뒤 수는 CLI 마다 미터와 기준이 다르다.
    * MCP 요약 줄은 누르면 MCP 상태 풍선으로 바꿔 연다(부르는 쪽) — 이 풍선은 CLI 에 묻지 않는다.
    */
@@ -12,6 +12,7 @@
   import type { SideChatStatus } from "$lib/side-chat-api";
   import type { Key } from "$lib/i18n/keys";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import type { ChatTileCli } from "$lib/session/spec";
 
   let {
     cli,
@@ -27,7 +28,7 @@
     onmcp,
     onclose,
   }: {
-    cli: "claude" | "codex";
+    cli: ChatTileCli;
     view: ContextView;
     last: ChatTileCompaction | null;
     source: string;
@@ -172,18 +173,20 @@
       }}
     />
   {/if}
-  <button
-    type="button"
-    class="btn btn-primary btn-sm ctp-go"
-    aria-disabled={blocked === null ? undefined : "true"}
-    title={blocked ?? undefined}
-    data-chat-tile-compact
-    onclick={compact}>{t("pane.chatTile.ctx.compact")}</button
-  >
-  {#if blocked !== null}
-    <div class="ctp-why" data-chat-tile-compact-blocked>{blocked}</div>
+  {#if cli !== "agy"}
+    <button
+      type="button"
+      class="btn btn-primary btn-sm ctp-go"
+      aria-disabled={blocked === null ? undefined : "true"}
+      title={blocked ?? undefined}
+      data-chat-tile-compact
+      onclick={compact}>{t("pane.chatTile.ctx.compact")}</button
+    >
+    {#if blocked !== null}
+      <div class="ctp-why" data-chat-tile-compact-blocked>{blocked}</div>
+    {/if}
+    <div class="ctp-note">{cli === "claude" ? t("pane.chatTile.ctx.autoNote") : t("pane.chatTile.ctx.codexNote")}</div>
   {/if}
-  <div class="ctp-note">{cli === "claude" ? t("pane.chatTile.ctx.autoNote") : t("pane.chatTile.ctx.codexNote")}</div>
   {#if mcp && onmcp}
     <button type="button" class="ctp-mcp" class:trouble={mcp.trouble > 0} data-chat-tile-context-mcp onclick={onmcp}
       ><UiIcon name="mcp" size={13} /><span class="ctp-mcp-text">{t("pane.chatTile.mcp.summary", { total: mcp.total, trouble: mcp.trouble })}</span><UiIcon

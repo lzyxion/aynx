@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { AiMcpServer } from "./schema";
 import {
+  DEFAULT_AGENTS,
   buildServer,
   cannotSubmitServer,
+  collapseAllAgents,
+  setServerAgent,
   putServer,
   sameScopeNames,
   scopeIds,
@@ -95,6 +98,44 @@ describe("buildServer", () => {
     const legacy = stdio();
     expect(buildServer(form({ agents: ["claude", "codex"] }), legacy, false).agents).toBeUndefined();
     expect(buildServer(form({ agents: ["codex"] }), legacy, true).agents).toEqual(["codex"]);
+  });
+});
+
+describe("대상 = 모든 에이전트(claude · codex · agy)", () => {
+  it("(a) 목록 없이 저장된 항목 — 편집 화면 · 목록 줄은 칩 셋 다 켜짐(DEFAULT_AGENTS)", () => {
+    expect(DEFAULT_AGENTS).toEqual(["claude", "codex", "agy"]);
+    expect(stdio().agents ?? DEFAULT_AGENTS).toEqual(["claude", "codex", "agy"]);
+  });
+
+  it("(b) Claude · Codex 만 명시한 옛 항목은 명시 그대로 — agy 는 꺼짐 · 안 건드리면 모두로 바뀌지 않는다", () => {
+    const old = stdio({ agents: ["claude", "codex"] });
+    expect(collapseAllAgents(["claude", "codex"])).toEqual(["claude", "codex"]);
+    expect(buildServer(form({ agents: ["claude", "codex"] }), old, false).agents).toEqual(["claude", "codex"]);
+    expect((old.agents ?? DEFAULT_AGENTS).includes("agy")).toBe(false);
+    // 이미 켜진 칩을 다시 켜도 명시 목록 그대로
+    expect(setServerAgent(old, "codex", true).agents).toEqual(["claude", "codex"]);
+  });
+
+  it("(c) 셋 다 고르면 목록을 걷는다(= 모두) — 편집 화면 · 목록 줄 칩 모두", () => {
+    expect(collapseAllAgents(["agy", "claude", "codex"])).toBeUndefined();
+    expect(collapseAllAgents(["claude", "codex", "agy", "agy"])).toBeUndefined();
+    expect(collapseAllAgents(["claude", "codex", "agy", "unknown"])).toEqual(["claude", "codex", "agy", "unknown"]);
+    expect(collapseAllAgents([])).toEqual([]);
+    const s = buildServer(form({ agents: ["claude", "codex", "agy"] }), stdio({ agents: ["claude", "codex"] }), true);
+    expect(s).not.toHaveProperty("agents");
+    const row = setServerAgent(stdio({ agents: ["claude", "codex"] }), "agy", true);
+    expect(row).not.toHaveProperty("agents");
+    expect(row).toEqual(stdio());
+  });
+
+  it("목록 줄 칩 끄기 — 모두(생략)에서 하나 빼면 나머지 둘을 명시한다", () => {
+    expect(setServerAgent(stdio(), "agy", false).agents).toEqual(["claude", "codex"]);
+    expect(setServerAgent(stdio(), "claude", false).agents).toEqual(["codex", "agy"]);
+  });
+
+  it("(d) 새 항목의 기본은 모두 — 칩 셋이 켜진 채 추가하면 agents 를 싣지 않는다", () => {
+    expect(buildServer(form({ agents: [...DEFAULT_AGENTS] }), null, false)).not.toHaveProperty("agents");
+    expect(buildServer(form({ agents: ["claude"] }), null, false).agents).toEqual(["claude"]);
   });
 });
 

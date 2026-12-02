@@ -19,8 +19,8 @@ use tauri::Manager;
 use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
-    SIDE_CHAT_FILES_PROTOCOL, SIDE_CHAT_LINKS_PROTOCOL, SIDE_CHAT_METERS_PROTOCOL, SIDE_CHAT_PERM_PROTOCOL, SIDE_CHAT_SEEN_PROTOCOL,
-    SIDE_CHAT_VIEWERS_PROTOCOL,
+    SIDE_CHAT_AGY_PROTOCOL, SIDE_CHAT_FILES_PROTOCOL, SIDE_CHAT_LINKS_PROTOCOL, SIDE_CHAT_METERS_PROTOCOL, SIDE_CHAT_PERM_PROTOCOL,
+    SIDE_CHAT_SEEN_PROTOCOL, SIDE_CHAT_VIEWERS_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -61,6 +61,20 @@ fn check_protocol() -> Result<(), String> {
             tr!(
                 ko: "세션 서버가 이전 판이라 사이드 채팅을 열 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
                 en: "The session server is an older version and cannot run side chats — restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// 판 50 미만 서버는 agy 사이드 채팅을 모른다(`[bad-cli]`) — 열기를 보내지 않는다.
+fn agy_protocol(cli: &str) -> Result<(), String> {
+    match client::negotiated_protocol() {
+        Some(p) if cli == "agy" && p < SIDE_CHAT_AGY_PROTOCOL => Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 Antigravity 사이드 채팅을 열 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot run Antigravity side chats — restart it in Settings › Session server (open shell sessions will close)"
             ),
         )),
         _ => Ok(()),
@@ -133,6 +147,7 @@ pub async fn side_chat_open(
     mode: Value,
 ) -> Result<Value, String> {
     let window = caller(&webview)?;
+    agy_protocol(&cli)?;
     let snap = call(
         Grade::Write,
         "side_chat_open",
@@ -504,6 +519,21 @@ mod tests {
         assert!(body("fn check_meters_protocol(").contains("SERVER_OUTDATED"));
         assert!(body("fn meters_outdated(").contains("p < SIDE_CHAT_METERS_PROTOCOL"));
         assert_eq!(super::super::ipc::frame::SIDE_CHAT_METERS_PROTOCOL, 48);
+    }
+
+    /// agy 사이드 채팅 열기는 판 50 서버에만 — 옛 서버는 `[bad-cli]` 로 거절한다. 다른 CLI 의 열기는 막지 않는다.
+    #[test]
+    fn side_chat_open_agy_needs_protocol_50() {
+        let src = include_str!("side_chat_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let at = src.find("pub async fn side_chat_open(").unwrap();
+        let body = &src[at..];
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.find("agy_protocol(&cli)?;").unwrap() < body.find("\"side_chat_open\",").unwrap());
+        let gate = &src[src.find("fn agy_protocol(").unwrap()..];
+        let gate = &gate[..gate.find("\n}").unwrap()];
+        assert!(gate.contains("cli == \"agy\" && p < SIDE_CHAT_AGY_PROTOCOL") && gate.contains("SERVER_OUTDATED"));
+        assert_eq!(super::super::ipc::frame::SIDE_CHAT_AGY_PROTOCOL, 50);
     }
 
     #[test]

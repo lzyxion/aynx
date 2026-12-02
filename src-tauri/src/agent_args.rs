@@ -35,6 +35,12 @@ pub(crate) struct ArgsTarget {
     dangerous: &'static [&'static str],
     /// 미리보기 장식 — 파일은 쓰지 않는다.
     preview_decorate: fn(&str, bool) -> String,
+    /// 세션 서버 · 외부 MCP · 권한 훅을 싣는가 — `false` 면 그 장식 전부가 볼트 준비 앞에서 빈 결과다([`mcp_agent`]).
+    pub mcp: bool,
+    /// 채팅 모양 타일에 외부 MCP 를 싣는가([`chat_mcp_agent`]) — agy 는 `mcp` 가 false 여도 참(세션 열기 줄로 싣는다).
+    pub chat_mcp: bool,
+    /// 원격(SSH) 타일 · 원격 프로젝트 · 호스트별 인자에 쓰는가([`remote_agent`]).
+    pub remote: bool,
 }
 
 fn claude_preview(line: &str, _no_daemon: bool) -> String {
@@ -56,6 +62,9 @@ pub(crate) const TARGETS: &[ArgsTarget] = &[
             "--allow-dangerously-skip-permissions",
         ],
         preview_decorate: claude_preview,
+        mcp: true,
+        chat_mcp: true,
+        remote: true,
     },
     ArgsTarget {
         id: "codex",
@@ -67,6 +76,21 @@ pub(crate) const TARGETS: &[ArgsTarget] = &[
         },
         dangerous: &["--dangerously-bypass-approvals-and-sandbox", "--yolo"],
         preview_decorate: codex_preview,
+        mcp: true,
+        chat_mcp: true,
+        remote: true,
+    },
+    // Antigravity — 터미널 AI 타일은 로컬만이고 세션 한정 MCP 수단이 없어 MCP 를 싣지 않는다(docs/invariants.md 전문 1 · 채팅 타일은 `chat_mcp` 로 따로).
+    ArgsTarget {
+        id: "agy",
+        display: "Antigravity",
+        exes: &["agy", "agy.exe", "agy.cmd"],
+        place: Place::End,
+        dangerous: &["--dangerously-skip-permissions"],
+        preview_decorate: claude_preview,
+        mcp: false,
+        chat_mcp: true,
+        remote: false,
     },
 ];
 
@@ -302,6 +326,22 @@ pub(crate) fn display_of(id: &str) -> Option<&'static str> {
     TARGETS.iter().find(|t| t.id == id).map(|t| t.display)
 }
 
+/// 세션 서버 · 외부 MCP · 권한 훅을 싣는 에이전트 — 설정의 "모두"(`None`) · 사용자가 적은 id 목록도 이 밖으로 넓히지 못한다.
+/// agy 는 false 그대로 — 채팅 타일의 세션 서버는 따로 판정한다(`agent_mcp::chat_tile_pref_on`).
+pub(crate) fn mcp_agent(id: &str) -> bool {
+    TARGETS.iter().any(|t| t.id == id && t.mcp)
+}
+
+/// 채팅 모양 타일에 외부 MCP 를 싣는 에이전트 — 서버의 대상 "모두"(`None`)는 채팅 타일에서 이 전부다(`agent_mcp::chat_tile_selected`).
+pub(crate) fn chat_mcp_agent(id: &str) -> bool {
+    TARGETS.iter().any(|t| t.id == id && t.chat_mcp)
+}
+
+/// 원격(SSH)에서 쓰는 에이전트 — 원격 훅 · PATH 심 · 원격 프로젝트 · 호스트별 인자.
+pub(crate) fn remote_agent(id: &str) -> bool {
+    TARGETS.iter().any(|t| t.id == id && t.remote)
+}
+
 fn place(line: &str, t: &ArgsTarget, extras: &[String]) -> String {
     if extras.is_empty() {
         return line.to_owned();
@@ -381,6 +421,11 @@ fn dangerous_of(tokens: &[String], t: &ArgsTarget) -> Vec<String> {
 pub struct ArgsTargetInfo {
     pub id: &'static str,
     pub display: &'static str,
+    pub mcp: bool,
+    /// 프런트가 외부 MCP 서버의 채팅 타일 대상 칩에 쓰는 칸 이름 — 바꾸지 않는다.
+    #[serde(rename = "chatMcp")]
+    pub chat_mcp: bool,
+    pub remote: bool,
 }
 
 #[tauri::command]
@@ -390,6 +435,9 @@ pub async fn agent_args_targets() -> Vec<ArgsTargetInfo> {
         .map(|t| ArgsTargetInfo {
             id: t.id,
             display: t.display,
+            mcp: t.mcp,
+            chat_mcp: t.chat_mcp,
+            remote: t.remote,
         })
         .collect()
 }

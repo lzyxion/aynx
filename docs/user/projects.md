@@ -64,7 +64,7 @@ When you choose a path with [Existing folder] (Browse, leaving the field, or pau
 <a id="project-agent"></a>
 ### Agent
 
-Choose the agent that starts when the project opens: [Claude Code], [Codex] or [None (shell)]. Extra arguments (`--model` and so on) are not set here but in the per-agent extra arguments field in Settings › AI agents (they are added to all terminal AI tiles and resumes — not to chat tiles, whose permissions you pick with the tile's mode chip).
+Choose the agent that starts when the project opens: [Claude Code], [Codex] or [None (shell)] — local projects also offer [Antigravity]. Extra arguments (`--model` and so on) are not set here but in the per-agent extra arguments field in Settings › AI agents (they are added to all terminal AI tiles and resumes — not to chat tiles, whose permissions you pick with the tile's mode chip).
 
 - The old **start command** field no longer exists. Commands written there were moved as follows:
 

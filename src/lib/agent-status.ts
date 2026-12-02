@@ -112,11 +112,11 @@ const HOOK_EVENTS: readonly string[] = [
   "interrupt",
 ];
 
-/** Rust `agent_signal::CLI_IDS` 와 같은 둘 */
-export type SignalCli = "claude" | "codex";
+/** Rust `agent_signal::CLI_IDS` 와 같은 셋 — agy 훅은 `start` · `stop` · `session` 만 낸다 */
+export type SignalCli = "claude" | "codex" | "agy";
 
 export function signalCli(v: unknown): SignalCli | null {
-  return v === "claude" || v === "codex" ? v : null;
+  return v === "claude" || v === "codex" || v === "agy" ? v : null;
 }
 
 /** AI 타일이 아니면 `cli` 를 실은 신호만 받아 그 CLI 로 분류한다 — 신호 토큰은 그 타일의 스트림에만 통하므로 근거가 된다 */

@@ -626,6 +626,43 @@ fn sessions_are_omitted_when_off_untargeted_wsl_or_the_tile_has_no_token() {
     assert!(with_servers("codex", Some("cmd"), &[http("web")], None, sessions).contains("mcp_servers.web.url"));
 }
 
+/// agy 터미널 모양은 MCP 를 싣지 않는다 — "모두"(`None`)든 사용자가 적은 `agy` 든 세션 서버 · 외부 서버 · 권한 훅이 없고,
+/// `configured_tokens` 는 설정을 읽거나 볼트를 준비하기 **앞에서** 빈 결과다(설정 파일 없이 불러도 아무것도 하지 않는다).
+/// 채팅 타일의 고르기(`chat_tile_selected`)만 agy 를 받는다(12-02) — 모두 · `agy` 를 적은 것 · 다른 에이전트만 적은 것은 빠진다.
+#[test]
+fn agy_never_gets_mcp_or_permission_words() {
+    let server = SessionsServer::running(true, 53812, "test-secret", false).unwrap();
+    let default = crate::settings::AiPrefs::default();
+    let named = crate::settings::AiPrefs { mcp_sessions_agents: Some(vec!["agy".into()]), ..default.clone() };
+    for prefs in [&default, &named] {
+        assert!(!sessions_pref_on("agy", prefs));
+        assert!(sessions_for("agy", Some("pwsh"), true, prefs, Some(&server)).is_none());
+    }
+    let mut targeted = stdio("fs");
+    targeted.agents = Some(vec!["agy".into()]);
+    let mut others = stdio("others");
+    others.agents = Some(vec!["claude".into(), "codex".into()]);
+    let mut none = stdio("none");
+    none.agents = Some(vec![]);
+    let servers = [stdio("all"), http("web"), targeted, others, none];
+    assert!(enabled(&servers, "agy").is_empty());
+    let names = |v: Vec<McpServer>| v.into_iter().map(|s| s.name).collect::<Vec<_>>();
+    assert_eq!(names(chat_tile_selected(&servers, "agy", None)), ["all", "web", "fs"], "채팅 타일만 — 모두 · agy 를 적은 것");
+    assert_eq!(names(chat_tile_selected(&servers, "claude", None)), ["all", "web", "others"], "claude 채팅 타일은 그대로");
+    assert_eq!(names(chat_tile_selected(&servers, "codex", None)), ["all", "web", "others"]);
+    assert!(chat_tile_selected(&servers, "npm", None).is_empty());
+    assert_eq!(enabled(&servers, "claude").len(), 3, "claude 에는 그대로");
+    // 사이드 채팅의 고르기는 대상 칩을 보지 않는다(agy 는 사이드 채팅을 열지 못한다)
+    let mut side = stdio("side");
+    side.side_chat = true;
+    side.agents = Some(vec!["agy".into()]);
+    assert_eq!(names(side_chat_selected(&[side], None)), ["side"]);
+    assert_eq!(with_servers("agy", Some("pwsh"), &servers, Some("/tmp/a.json"), Some(&server)), "agy");
+    for inject in [false, true] {
+        assert!(configured_tokens("agy", Some("pwsh"), Some("C:/w"), inject, Some(&server), Some("s-1")).is_empty());
+    }
+}
+
 
 #[test]
 fn http_headers_validate_tokens_reserved_names_duplicates_and_transport() {

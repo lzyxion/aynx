@@ -34,6 +34,8 @@
 //!   협업 `plan` + 권한 `readOnly`(옛 계획의 샌드박스)로 옮긴다([`open_modes`]).
 //! - 사람의 모델 · 강도 · 권한 모드 op 가 성공하면 CLI 별 마지막 고르기([`last`] — 새 타일이 물려받는다)를 채팅 잠금 밖에서 적는다. 다른 길은 적지 않는다
 //!   (협업 모드 op 도 적지 않는다). Claude 계획 모드는 기억하지 않는다.
+//! - agy(Antigravity · ACP)는 이 표에만 선다 — Aynx 세션 서버만 세션 열기 줄로 싣고(외부 MCP 없음) 권한 답은 허용 · 거절뿐이다. Claude · Codex 전용 op(되감기 · 압축 · 검토 ·
+//!   목표 · 속도 · 협업 모드 · MCP 상태 · 설정 읽기 · 작업 멈추기 · 늘 허용 · 질문 답)는 `[unsupported]` 다.
 //! - 결정의 몸에는 결정 낱말(+ 질문 답)뿐 — 늘 허용이 실을 제안 · 규칙 · 목적지는 어댑터가 제 대기 장부에서 고른다(프런트가 고르지 못한다).
 //! - 사건 `chat-tile-event` 는 본문이 있어 `client::RELAYED` 에 넣지 않는다 — 받을 구독을 몸의 `subs` 에 싣는다.
 //!   완료 확인(`chat_tile_seen` · 판 47)은 표를 바꾸지 않고 방송만 한다 — 몸이 채팅 id · 세대 · 번호뿐이라 `chat-tile-seen` 은 `RELAYED` 로 모든 창에 간다.
@@ -54,6 +56,7 @@
 //! **로그**: 채팅 id · 세대 · pid · 끝 코드 · 버린 줄 수 · 되감기 범위와 결과 낱말 · 검토 대상 종류 · 목표 낱말과 한도 · 작업 멈춤(작업 id 없이)만. 글 · 모델 답 · 도구 출력 · 경로 · 토큰 ·
 //! 기준점 · 목표 글 · 검토 지침 · MCP 줄 · CLI 오류 글은 남기지 않는다.
 
+mod convs;
 mod last;
 mod launch;
 mod queue;
@@ -62,7 +65,7 @@ mod released;
 pub(crate) use last::EVENT as LAST_EVENT;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -100,6 +103,8 @@ const ANSWERS_MAX: usize = 64 * 1024;
 const CLAUDE_MODES: [&str; 3] = ["default", "acceptEdits", "plan"];
 /// `auto` = 묻기(Ask) · `autoReview` = CLI 의 자동 검토 · `fullAccess` = CLI 자신의 전체 접근 프리셋(사람이 칩에서 고를 때만).
 const CODEX_MODES: [&str; 4] = ["auto", "autoReview", "fullAccess", "readOnly"];
+/// agy 모드 — Claude 와 같은 낱말(어댑터가 agy 낱말로 옮긴다). 계획도 권한 모드 칩의 값이다.
+const AGY_MODES: [&str; 4] = ["default", "acceptEdits", "auto", "plan"];
 /// Codex 협업 모드 — 권한 모드와 따로 간다.
 const CODEX_COLLAB: [&str; 2] = ["default", "plan"];
 /// 판 43 까지의 Codex 계획 낱말 — 열기에서만 읽고([`open_modes`]) 고를 수는 없다.
@@ -119,6 +124,7 @@ fn offered(cli: Cli, seen: Option<&CliModeSeen>, mode: &str) -> bool {
     match cli {
         Cli::Claude => CLAUDE_MODES.contains(&mode) || (mode == "auto" && (seen.is_none() || told("auto"))),
         Cli::Codex => CODEX_MODES.contains(&mode) && (seen.is_none() || told(mode)),
+        Cli::Agy => AGY_MODES.contains(&mode) && (seen.is_none() || told(mode)),
     }
 }
 
@@ -132,6 +138,7 @@ fn open_mode_ok(cli: Cli, mode: &str) -> bool {
     match cli {
         Cli::Claude => CLAUDE_MODES.contains(&mode) || mode == "auto",
         Cli::Codex => CODEX_MODES.contains(&mode),
+        Cli::Agy => AGY_MODES.contains(&mode),
     }
 }
 
@@ -140,7 +147,7 @@ fn open_mode_ok(cli: Cli, mode: &str) -> bool {
 /// 있으면 협업은 그것이 이긴다. 옛 명세가 없는 칸(`None`)은 그대로 `None` — 사용자 CLI 설정을 이어받는다. Claude 는 협업 모드가 없다.
 fn open_modes(cli: Cli, perm: Option<String>, collab: Option<String>) -> (Option<String>, Option<String>) {
     match cli {
-        Cli::Claude => (perm.filter(|m| open_mode_ok(cli, m)), None),
+        Cli::Claude | Cli::Agy => (perm.filter(|m| open_mode_ok(cli, m)), None),
         Cli::Codex => {
             let collab = collab.filter(|c| CODEX_COLLAB.contains(&c.as_str()));
             if perm.as_deref() == Some(LEGACY_CODEX_PLAN) {
@@ -193,6 +200,7 @@ fn cli_name(cli: Cli) -> &'static str {
     match cli {
         Cli::Claude => "claude",
         Cli::Codex => "codex",
+        Cli::Agy => "agy",
     }
 }
 
@@ -280,6 +288,8 @@ pub(super) struct State {
     pub(super) first: Option<(String, Option<String>)>,
     /// 지금 세대가 이어 갈 대화 없이 떴다 — 이어 간 대화의 `CliDefault` 는 그 대화의 마지막 모델이라 배우지 않는다.
     first_learn: bool,
+    /// agy 만 — 이 세대가 대화 폴더를 장부([`convs`])에 적었다.
+    agy_noted: bool,
     /// 이 프로세스가 알린 작업(최근 [`TASKS_KEEP`] 개 · 끝난 것은 합계까지) · 지금 백그라운드 목록 — 띄우면 비운다. 끝나면 목록과 도는 작업을 비운다.
     tasks: Vec<TaskView>,
     background: Vec<BgTask>,
@@ -407,12 +417,13 @@ const MARK_WAIT: Duration = Duration::from_secs(2);
 const MARK_POLL: Duration = Duration::from_millis(25);
 static NEXT_HOLD: AtomicU64 = AtomicU64::new(1);
 
-/// 순수 — 캡을 아직 모르면(띄운 적 없음) CLI 의 정적 범위: Claude = 셋 · Codex = 대화.
+/// 순수 — 캡을 아직 모르면(띄운 적 없음) CLI 의 정적 범위: Claude = 셋 · Codex = 대화 · agy = 없음.
 fn scope_ok(cli: Cli, caps: Option<&RewindCaps>, scope: &str) -> bool {
     let (files, conversation) = match (cli, caps) {
         (_, Some(c)) => (c.files, c.conversation),
         (Cli::Claude, None) => (true, true),
         (Cli::Codex, None) => (false, true),
+        (Cli::Agy, None) => (false, false),
     };
     match scope {
         "files" => cli == Cli::Claude && files,
@@ -643,6 +654,11 @@ impl chat_proc::Host for ChatTile {
                     st.conversation = st.conv_seen.clone();
                 }
                 relink(self, st);
+                // agy 메타 캐시에는 새 대화가 없다 — 잇기의 폴더는 서버가 쥔 `st.cwd` 로 적는다(세대마다 한 번)
+                if let (Cli::Agy, false, Some(conv)) = (st.cli, st.agy_noted, st.conversation.clone()) {
+                    st.agy_noted = true;
+                    convs::note_soon(conv, st.cwd.clone());
+                }
             }
             Ev::Notice { code: "conversation-changed", detail: Some(id) } => {
                 st.conv_seen = Some(id.clone());
@@ -879,6 +895,7 @@ fn spawn(chat: &Arc<ChatTile>, st: &mut State) -> Result<(), WireError> {
     st.conv_seen = None;
     st.sent.clear();
     st.first_learn = st.conversation.is_none();
+    st.agy_noted = false;
     // 다른 세대의 미리 보기는 쓰지 않는다
     st.rewinding = None;
     st.rewind_ok = None;
@@ -1217,11 +1234,17 @@ fn resume_cwd(cli: Cli, chat: &str, conv: &str) -> Result<String, WireError> {
     use crate::agent_sessions::{recorded_cwd_in, target, CwdMiss};
     let t = target(cli_name(cli)).map_err(|_| fail("bad-cli", "unknown chat tile CLI"))?;
     let roots = conv_roots(t);
-    let cwd = match recorded_cwd_in(t, &roots, conv) {
-        Ok(cwd) => PathBuf::from(cwd),
-        Err(CwdMiss::NoFolder(_)) => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
-        Err(CwdMiss::BadId) => return Err(fail("bad-conversation", "invalid conversation id")),
-        Err(CwdMiss::NotFound) => return Err(fail("conversation-not-found", "that conversation was not found for this CLI")),
+    // agy 는 서버 장부가 먼저 — 없으면 agy 메타 캐시(새 대화가 늦게 오른다)
+    let ledger = if cli == Cli::Agy { convs::cwd_of(conv) } else { None };
+    let cwd = match ledger {
+        Some(c) if !Path::new(&c).is_dir() => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
+        Some(c) => PathBuf::from(c),
+        None => match recorded_cwd_in(t, &roots, conv) {
+            Ok(cwd) => PathBuf::from(cwd),
+            Err(CwdMiss::NoFolder(_)) => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
+            Err(CwdMiss::BadId) => return Err(fail("bad-conversation", "invalid conversation id")),
+            Err(CwdMiss::NotFound) => return Err(fail("conversation-not-found", "that conversation was not found for this CLI")),
+        },
     };
     if !cwd.is_absolute() {
         return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists"));
@@ -1288,6 +1311,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
     let cli = match b.cli.as_str() {
         "claude" => Cli::Claude,
         "codex" => Cli::Codex,
+        "agy" => Cli::Agy,
         _ => return Err(fail("bad-cli", "unknown chat tile CLI")),
     };
     // 빈 모델 = CLI 기본
@@ -1373,6 +1397,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             cli_default: None,
                             first: None,
                             first_learn: false,
+                            agy_noted: false,
                             tasks: Vec::new(),
                             background: Vec::new(),
                             turn_text: None,
@@ -1903,7 +1928,7 @@ fn op_rewind(b: RewindBody) -> Result<Value, WireError> {
     };
     let point = match cli {
         Cli::Claude => Some(claude_last_seen(&conv, &b.anchor)?),
-        Cli::Codex => None,
+        Cli::Codex | Cli::Agy => None,
     };
     let last_seen = point.as_ref().map(|(p, _, _)| p.last_seen.clone());
     let mut st = lock(&chat.st);

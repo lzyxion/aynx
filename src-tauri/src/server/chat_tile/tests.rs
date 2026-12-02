@@ -107,7 +107,11 @@ fn chat_tile_spawns_only_from_the_send_op() {
     assert!(!launch.contains("chat_proc::start("), "실행 재료는 띄우지 않는다");
     // 어댑터는 fork 를 스스로 막지 않는다 — 인자 검사(`tile_argv`)가 어댑터를 짓기 앞이다.
     let prep = body_of(&launch, "pub(super) fn prepare(");
-    for (argv, adapter) in [("claude::tile_argv(&o)", "claude::Claude::tile(&o)"), ("codex::tile_argv(&o)", "codex::Codex::tile(&o)")] {
+    for (argv, adapter) in [
+        ("claude::tile_argv(&o)", "claude::Claude::tile(&o)"),
+        ("codex::tile_argv(&o)", "codex::Codex::tile(&o)"),
+        ("agy::tile_argv(&o)", "agy::Agy::tile(&o)"),
+    ] {
         let a = prep.find(argv).unwrap_or_else(|| panic!("{argv}"));
         let b = prep.find(adapter).unwrap_or_else(|| panic!("{adapter}"));
         assert!(a < b, "{argv} 가 {adapter} 보다 먼저");
@@ -238,8 +242,8 @@ fn chat_tile_stdin_only_human() {
         assert!(!body_of(&src, f).contains(".encode_") && !body_of(&src, f).contains("chat_proc::apply("), "{f}: 사건을 받고 stdin 에 쓰지 않는다");
     }
     // 다시 띄울 때의 `--permission-mode` 값은 서버 표의 `perm_mode` 하나에서만
-    assert_eq!(launch.matches("perm_mode: st.perm_mode.as_deref(),").count(), 2);
-    assert_eq!(code_of(&launch).matches("perm_mode").count(), 4, "그 두 줄 밖에는 없다");
+    assert_eq!(launch.matches("perm_mode: st.perm_mode.as_deref(),").count(), 3, "Claude · Codex · agy");
+    assert_eq!(code_of(&launch).matches("perm_mode").count(), 6, "그 세 줄 밖에는 없다");
     // Codex 협업 모드도 서버 표의 `collab_mode` 하나에서만 · 어댑터 짓기에 한 번
     assert_eq!(code_of(&launch).matches("collab_mode").count(), 2);
     assert_eq!(launch.matches(".with_collab_mode(st.collab_mode.as_deref())").count(), 1);
@@ -329,16 +333,21 @@ fn chat_tile_env_uses_tile_scrub() {
     assert!(prep.contains("a.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));"));
 }
 
-/// 토큰 값이 닿는 곳은 실행 재료 둘(Claude 임시 `--mcp-config` 본문 · Codex 환경)뿐 — GUI 껍데기는 토큰 표를 모르고, 스냅숏 · 목록 · 사건 ·
+/// 토큰 값이 닿는 곳은 실행 재료 셋(Claude 임시 `--mcp-config` 본문 · Codex 환경 · agy 어댑터의 세션 열기 줄)뿐 — GUI 껍데기는 토큰 표를 모르고, 스냅숏 · 목록 · 사건 ·
 /// 로그에 없고, 토큰을 든 구조는 `Debug` 를 파생하지 않는다. (값이 실제로 새지 않는지는 가짜 CLI 통합이 본다.)
 #[test]
 fn chat_tile_token_never_reaches_frontend() {
     let src = src();
     let launch = launch_src();
     assert!(!proxy_src().contains("chat_token"), "chat_tile_proxy.rs 가 채팅 토큰 표를 안다");
-    assert_eq!(launch.matches("m.token").count(), 2, "토큰 값을 쓰는 곳은 둘");
+    assert_eq!(launch.matches("m.token").count(), 3, "토큰 값을 쓰는 곳은 셋");
     assert!(launch.contains("claude::mcp_config(m.name, &m.url, &m.token)"));
     assert!(launch.contains("add.push((crate::tile_env::MCP_TOKEN_ENV.to_string(), m.token.clone()));"));
+    // agy — 어댑터에 넘겨 세션 열기 줄(ACP `mcpServers`)에만 싣는다 · 외부 MCP 는 세 CLI 가 같은 준비(`external_mcp` — 티켓 모양)를 받는다
+    assert!(body_of(&launch, "pub(super) fn prepare(").contains("mcp: mcp.as_ref().map(|m| agy::AynxMcp { name: m.name, url: &m.url, token: &m.token }),"));
+    assert!(launch.contains("let ext = external_mcp(st.cli, &st.cwd, &mut notices);"));
+    assert_eq!(launch.matches("external_mcp(").count(), 2, "정의 + 부르기 하나");
+    assert_eq!(body_of(&launch, "pub(super) fn prepare(").matches("external: &ext,").count(), 2, "Codex · agy");
     assert_eq!(launch.matches("chat_token::issue_tile(").count(), 1);
     assert!(body_of(&launch, "fn chat_mcp(").contains("crate::chat_token::issue_tile(id, proc)"));
     assert!(!src.contains("issue_tile(") && !src.contains(".token"));
@@ -385,6 +394,14 @@ fn chat_tile_ops_take_no_server_list() {
     assert_eq!(launch.matches("agent_mcp::chat_tile_servers(").count(), 1, "설정을 읽는 곳은 하나");
     assert!(body_of(&launch, "fn picked_servers(").contains("crate::agent_mcp::chat_tile_servers(agent, Some(cwd))"));
     assert!(!src.contains("agent_mcp::"));
+    // 채팅 타일 능력(agy 포함)의 고르기는 채팅 타일만 — 사이드 채팅 · 프로듀서 · 터미널 모양 장식은 모른다
+    let mut others = sources_under("src/server/producer");
+    for f in ["src/server/side_chat.rs", "src/agent_tile.rs", "src/agent_autorun.rs"] {
+        others.push((f.into(), std::fs::read_to_string(f).unwrap()));
+    }
+    for (name, s) in others.into_iter().filter(|(n, _)| !n.contains("tests")) {
+        assert!(!s.contains("chat_tile_servers") && !s.contains("chat_tile_selected") && !s.contains("chat_mcp_agent"), "{name}");
+    }
     let proxy = proxy_src();
     for bad in ["McpServer", "mcp_servers", "agent_mcp"] {
         assert!(!proxy.contains(bad), "GUI 프록시가 {bad} 를 싣는다");
@@ -1853,6 +1870,72 @@ mod live {
         super::super::set_enabled_for_test(Some(true));
     }
 
+    /// agy 채팅 타일 — 세션 서버는 세션 열기 줄에만(`--process-per-session`) · 토큰은 사건 · 목록 · 스냅숏에 없고 · 프로세스가 끝나면(닫기 전에도)
+    /// 그 세대의 토큰을 거둔다(`on_ending`). 진짜 agy 없음.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn chat_tile_agy_token_lives_with_the_process() {
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("agytoken");
+        let tile = root.join("tile");
+        std::fs::create_dir_all(&tile).unwrap();
+        let stdin_log = root.join("stdin.txt");
+        super::super::set_fake_for_test(Some(FakeCli {
+            exe: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+            args: [super::TILE_FAKE_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect(),
+            env: vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned()), (super::TILE_FAKE_ENV.into(), "agy".into())],
+            root: root.to_path_buf(),
+            mcp_port: Some(1),
+            conv_roots: Vec::new(),
+            servers: Vec::new(),
+        }));
+        super::super::set_enabled_for_test(Some(true));
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
+        let mut a = Client::connect(&pipe).await;
+        super::super::close_all();
+        let chat = new_id(292);
+        let open = json!({ "chat": chat, "cli": "agy", "model": "", "mode": { "kind": "fresh", "cwd": slash(&tile) }, "window": "main" });
+        a.ok(Grade::Write, "chat_tile_open", open).await;
+        a.ok(Grade::Write, "chat_tile_subscribe", json!({ "chat": chat, "window": "main" })).await;
+        let e1 = a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": 0, "text": "hello", "clientId": "c1" })).await["epoch"].as_u64().unwrap();
+        let evs = a.until(&chat, |e| t(e) == "turnEnded").await;
+        assert!(kinds(&evs).contains(&"ready".to_string()), "{:?}", kinds(&evs));
+        assert!(!evs.iter().any(|e| e["ev"]["code"] == "mcp-unavailable"));
+        let argv = super::super::argv_for_test();
+        assert_eq!(argv[1..], ["acp", "--process-per-session"]);
+        let lines: Vec<Value> = std::fs::read_to_string(&stdin_log).unwrap().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        let open = lines.iter().find(|v| v["method"] == "session/new").expect("세션 열기 줄");
+        let servers = open["params"]["mcpServers"].as_array().unwrap();
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0]["name"], crate::instance::mcp_name(crate::instance::DEV));
+        assert_eq!(servers[0]["url"], "http://127.0.0.1:1/mcp");
+        let bearer = servers[0]["headers"][0]["value"].as_str().unwrap().to_string();
+        let token = bearer.trim_start_matches("Bearer ").to_string();
+        assert!(token.len() > 16);
+        assert!(matches!(
+            crate::chat_token::authenticate(Some(&bearer)),
+            Some(crate::chat_token::Auth::Chat { kind: crate::chat_token::ChatKind::Tile, .. })
+        ));
+        let other: String = lines.iter().filter(|v| v["method"] != "session/new").map(|v| v.to_string()).collect();
+        assert!(!other.contains(&token), "다른 줄에 토큰");
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        for v in [&evs.iter().map(|e| e.to_string()).collect::<String>(), &a.rows().await.iter().map(|r| r.to_string()).collect::<String>(), &snap.to_string()] {
+            assert!(!v.contains(&token), "사건 · 목록 · 스냅숏에 토큰");
+        }
+        // 프로세스 끝 = 그 세대의 토큰을 거둔다 — 항목은 남는다
+        a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": e1, "text": "die", "clientId": "c2" })).await;
+        a.until(&chat, |e| t(e) == "exited").await;
+        assert!(crate::chat_token::authenticate(Some(&bearer)).is_none(), "끝난 세대의 토큰");
+        assert!(a.row(&chat).await.is_some(), "닫기가 아니다");
+        assert_eq!(a.ok(Grade::Write, "chat_tile_close", json!({ "chat": chat })).await, true);
+        assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        super::super::set_fake_for_test(None);
+        super::super::set_enabled_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// 받아 둔 글의 사건 하나(`userQueued` · `userDropped`)를 `(꼬리표, clientId, 상태 또는 까닭, 글)` 로.
     fn queued_of(evs: &[Value]) -> Vec<(String, String, String, String)> {
         evs.iter()
@@ -2822,6 +2905,150 @@ fn chat_tile_last_parse_drops_bad_rows() {
     }
 }
 
+/// agy — 열기(명세의 모드 · Claude 와 같은 낱말) · 칩 · 마지막 고르기의 agy 행(계획은 적지 않음) · 실행 인자는 `acp` 하나 · Claude · Codex 전용 op 는
+/// `[unsupported]` · 잇기의 폴더는 agy 메타에서.
+#[test]
+fn chat_tile_agy_opens_and_refuses_other_ops() {
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("agy");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let home = root.join("agy-home");
+    super::set_fake_for_test(Some(FakeCli {
+        exe: "no-such-cli.exe".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        root: root.clone(),
+        mcp_port: None,
+        conv_roots: vec![("agy", home.clone())],
+        servers: Vec::new(),
+    }));
+    super::set_enabled_for_test(Some(true));
+    let a = new_id(270);
+    let snap = open_cli(&a, "agy", &cwd, json!("plan")).unwrap();
+    assert_eq!((&snap["cli"], &snap["permMode"]), (&json!("agy"), &json!("plan")));
+    assert_eq!(set_mode(&a, 0, "acceptEdits").unwrap(), json!(false));
+    for bad in ["readOnly", "fullAccess", "autoReview", "bypassPermissions", "dontAsk", "accept-edits"] {
+        assert!(reason(set_mode(&a, 0, bad)).contains("[bad-mode]"), "{bad}");
+    }
+    let last = || handle("chat_tile_last", json!({}), 0).unwrap();
+    assert_eq!(last()["agy"], json!({ "model": "", "effort": "", "permMode": "acceptEdits" }));
+    set_mode(&a, 0, "plan").unwrap();
+    assert_eq!(last()["agy"]["permMode"], "acceptEdits", "계획은 적지 않는다");
+    assert_eq!(super::last::parse_for_test(r#"{"agy":{"model":"gemini-4-neon","effort":"low","permMode":"auto"}}"#)["agy"]["permMode"], "auto");
+    // Claude · Codex 전용 op
+    assert!(reason(handle("chat_tile_set_collab_mode", json!({ "chat": a, "epoch": 0, "mode": "plan" }), 0)).contains("[unsupported]"));
+    assert!(reason(review_op(&a, 0, json!({ "type": "uncommittedChanges" }))).contains("[unsupported]"));
+    assert!(reason(goal_op(&a, 0, "set", json!("x"), json!(100_000))).contains("[unsupported]"));
+    assert!(reason(tier_op(&a, 0, json!("fast"))).contains("[unsupported]"));
+    assert!(reason(rewind_op(&a, 0, "0a000000-0000-4000-8000-000000000001", "conversation", true)).contains("[unsupported]"));
+    assert_eq!(handle("chat_tile_cli_settings", json!({ "chat": a, "epoch": 0 }), 0).unwrap(), json!(false));
+    // 띄우기 — 가짜 CLI 가 없어 실패하지만 실행 인자는 그 전에 적힌다
+    let _ = handle("chat_tile_send", json!({ "chat": a, "epoch": 0, "text": "hi", "clientId": "c1" }), 0);
+    assert_eq!(super::argv_for_test(), ["no-such-cli.exe", "acp"]);
+    // 잇기 — 기록 파일 + 메타의 폴더
+    let conv = "0a000000-0000-4000-8000-0000000000a1";
+    let file = home.join("brain").join(conv).join(".system_generated").join("logs").join("transcript_full.jsonl");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, include_str!("../../side_chat/fixtures/agy-1.5.21-transcript.jsonl")).unwrap();
+    std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(600)).unwrap();
+    let b = new_id(271);
+    let resume = |id: &str| handle("chat_tile_open", json!({ "chat": b, "cli": "agy", "model": "", "mode": { "kind": "resume", "conv": id } }), 0);
+    assert!(reason(resume(conv)).contains("[conversation-not-found]"), "메타가 없으면 폴더를 모른다");
+    std::fs::create_dir_all(home.join("cache")).unwrap();
+    let meta = json!({ "conversations": { conv: { "summary": { "Title": "t", "WorkspaceURIs": [format!("file:///{}", slash(&cwd))] } } } });
+    std::fs::write(home.join("cache").join("conversation_metadata.json"), meta.to_string()).unwrap();
+    let snap = resume(conv).unwrap();
+    assert_eq!((&snap["cwd"], &snap["conversationId"]), (&json!(slash(&cwd)), &json!(conv)));
+    for id in [&a, &b] {
+        handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
+    }
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// agy 잇기의 폴더는 서버 장부가 먼저 — 메타 캐시에 없는 대화도 장부로 잇는다 · 둘 다 없으면 `[conversation-not-found]` · 장부의 폴더가 사라졌으면
+/// `FOLDER_MISSING` · 장부를 적는 곳은 `on_event` 의 `TurnStarted` 하나(서버가 쥔 `st.cwd`).
+#[test]
+fn chat_tile_agy_resume_uses_the_server_ledger() {
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("agyledger");
+    let cwd = root.join("work");
+    let gone = root.join("gone");
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::create_dir_all(&gone).unwrap();
+    let home = root.join("agy-home");
+    super::set_fake_for_test(Some(FakeCli {
+        exe: "no-such-cli.exe".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        root: root.clone(),
+        mcp_port: None,
+        conv_roots: vec![("agy", home.clone())],
+        servers: Vec::new(),
+    }));
+    super::set_enabled_for_test(Some(true));
+    let transcript = |conv: &str| {
+        let f = home.join("brain").join(conv).join(".system_generated").join("logs").join("transcript_full.jsonl");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, include_str!("../../side_chat/fixtures/agy-1.5.21-transcript.jsonl")).unwrap();
+        std::fs::OpenOptions::new().write(true).open(&f).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(600)).unwrap();
+    };
+    let (a, c) = ("0a000000-0000-4000-8000-0000000000b1", "0a000000-0000-4000-8000-0000000000b2");
+    transcript(a);
+    transcript(c);
+    let tile = new_id(280);
+    let resume = |id: &str| handle("chat_tile_open", json!({ "chat": tile, "cli": "agy", "model": "", "mode": { "kind": "resume", "conv": id } }), 0);
+    assert!(reason(resume(a)).contains("[conversation-not-found]"), "장부에도 메타에도 없다");
+    let now = u64::try_from(crate::agent_sessions::edit::now_ms()).unwrap();
+    super::convs::note(a, &slash(&cwd), now);
+    super::convs::note(c, &slash(&gone), now);
+    let snap = resume(a).unwrap();
+    assert_eq!((&snap["cwd"], &snap["conversationId"]), (&json!(slash(&cwd)), &json!(a)), "메타 캐시에 없는 대화도 장부로");
+    handle("chat_tile_close", json!({ "chat": tile }), 0).unwrap();
+    std::fs::remove_dir_all(&gone).unwrap();
+    assert!(reason(resume(c)).contains(&format!("[{}]", super::super::side_chat::FOLDER_MISSING)));
+    // 적는 곳은 하나 — `TurnStarted` 의 agy 가지(파일 I/O 는 다른 스레드)
+    let src = src();
+    assert_eq!(code_of(&src).matches("convs::note").count(), 1);
+    let ev = body_of(&src, "fn on_event(");
+    assert!(ev.contains("convs::note_soon(conv, st.cwd.clone());"));
+    assert_eq!(code_of(&src).matches("convs::cwd_of(").count(), 1);
+    assert!(body_of(&src, "fn resume_cwd(").contains("if cli == Cli::Agy { convs::cwd_of(conv) } else { None }"));
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 장부 읽기 — 판 · 깨진 글은 빈 장부 · 틀린 줄(id · 대문자 · 상대 경로 · 제어 문자 · 시각 없음)은 버림 · 같은 대화는 새 줄 · 새것부터 상한.
+#[test]
+fn chat_tile_agy_ledger_parse_drops_bad_rows() {
+    use super::convs::{parse, CAP};
+    let ok = "0a000000-0000-4000-8000-0000000000c1";
+    let row = |conv: &str, cwd: &str, at: u64| json!({ "conv": conv, "cwd": cwd, "at": at });
+    for bad in ["", "{", "[]", r#"{"v":2,"convs":[]}"#, r#"{"convs":[]}"#] {
+        assert!(parse(bad.as_bytes()).is_empty(), "{bad}");
+    }
+    let abs = if cfg!(windows) { "C:/proj" } else { "/proj" };
+    let doc = json!({ "v": 1, "convs": [
+        row(ok, abs, 5),
+        row(ok, abs, 9),
+        row("not-a-uuid", abs, 1),
+        row(&ok.to_ascii_uppercase(), abs, 1),
+        row("0a000000-0000-4000-8000-0000000000c2", "rel/dir", 1),
+        row("0a000000-0000-4000-8000-0000000000c3", &format!("{abs}\nx"), 1),
+        json!({ "conv": "0a000000-0000-4000-8000-0000000000c4", "cwd": abs }),
+    ] });
+    let got = parse(doc.to_string().as_bytes());
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0].conv.as_str(), got[0].at), (ok, 9), "같은 대화는 새 줄");
+    let many: Vec<Value> = (0..CAP as u64 + 5).map(|i| row(&format!("0a000000-0000-4000-8000-{i:012x}"), abs, i)).collect();
+    let got = parse(json!({ "v": 1, "convs": many }).to_string().as_bytes());
+    assert_eq!(got.len(), CAP);
+    assert_eq!(got[0].at, CAP as u64 + 4, "새것부터");
+}
+
 /// 기억을 적는 곳은 사람 op 셋뿐 — 채팅 잠금을 놓은 뒤(감싼 몸에 잠금이 없다) · 사건 · 결정 · 열기 · 다리 · MCP 에는 없다.
 #[test]
 fn last_written_only_by_human_ops() {
@@ -3147,12 +3374,18 @@ fn chat_tile_never_offers_wider_modes() {
     }
     let codex = code_only(include_str!("../../side_chat/codex.rs"));
     assert!(!codex.contains("\"untrusted\""));
+    let agy = code_only(include_str!("../../side_chat/agy.rs"));
+    for bad in ["bypassPermissions", "dontAsk", "dangerously", "allow_always"] {
+        assert!(!agy.contains(bad), "agy.rs: {bad}");
+    }
     assert_eq!(crate::side_chat::claude::TILE_MODES, ["default", "acceptEdits", "plan", "auto"]);
+    assert_eq!(super::AGY_MODES, crate::side_chat::agy::TILE_MODES, "서버 둘레와 어댑터의 칩 값이 같다");
+    assert_eq!(super::AGY_MODES, ["default", "acceptEdits", "auto", "plan"]);
     // 서버가 받는 값의 둘레 — Claude 는 셋(+ 알리기 전이거나 CLI 가 알린 auto) · Codex 는 권한 넷 · 협업 둘
     assert_eq!(super::CODEX_MODES, ["auto", "autoReview", "fullAccess", "readOnly"]);
     assert_eq!(super::CODEX_COLLAB, ["default", "plan"]);
     for m in ["bypassPermissions", "dontAsk", "dangerFullAccess", "never", "untrusted", "custom", "workspaceWrite", "onRequest"] {
-        for cli in [Cli::Claude, Cli::Codex] {
+        for cli in [Cli::Claude, Cli::Codex, Cli::Agy] {
             assert!(!super::offered(cli, None, m), "{m}");
             assert!(!super::open_mode_ok(cli, m), "{m}");
         }
@@ -3161,6 +3394,7 @@ fn chat_tile_never_offers_wider_modes() {
     for m in ["fullAccess", "autoReview", "readOnly"] {
         assert!(!super::offered(Cli::Claude, None, m) && !super::open_mode_ok(Cli::Claude, m), "Claude: {m}");
         assert!(super::offered(Cli::Codex, None, m) && super::open_mode_ok(Cli::Codex, m), "Codex: {m}");
+        assert!(!super::offered(Cli::Agy, None, m) && !super::open_mode_ok(Cli::Agy, m), "agy: {m}");
     }
     assert!(!super::offered(Cli::Codex, None, "plan") && !super::open_mode_ok(Cli::Codex, "plan"), "Codex 계획은 권한 모드가 아니다");
 }
@@ -4249,13 +4483,115 @@ fn chat_tile_rewind_has_no_other_caller() {
     assert_eq!(body.matches(": ").count(), 5, "{body}");
 }
 
+/// agy 채팅 타일의 실행 재료 — 전역 `[ai] mcp_sessions_enabled` 가 켜졌으면(기본) 세션 서버를 세션 열기 줄에 싣고 `--process-per-session` 을 단다 ·
+/// 에이전트 목록(`mcp_sessions_agents`)은 agy 에 닿지 않는다 · 끄면 토큰을 뽑지 않는다.
+/// 외부 MCP(12-02)는 Claude · Codex 와 같은 고르기 · 준비 — 대상 없음(모두)은 실리고 · 다른 에이전트만 고른 것은 빠지고 · 볼트가 잠겨 못 준비한
+/// 비밀 값 서버는 빼고 `mcp-locked`. 외부 HTTP 가 있으니 `--process-per-session` 은 늘 달린다.
+#[test]
+fn chat_tile_agy_launch_carries_the_session_server_by_the_global_switch() {
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("agymcp-prep");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let ext = |v: Value| serde_json::from_value::<crate::agent_mcp::McpServer>(v).unwrap();
+    super::set_fake_for_test(Some(FakeCli {
+        exe: "no-such-cli.exe".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        root: root.clone(),
+        mcp_port: Some(1),
+        conv_roots: Vec::new(),
+        servers: vec![
+            ext(json!({ "name": "ext-one", "enabled": true, "transport": "http", "url": "http://127.0.0.1:9/mcp" })),
+            ext(json!({ "name": "claude-only", "enabled": true, "agents": ["claude", "codex"], "transport": "stdio", "command": "node" })),
+            ext(json!({ "name": "secret", "enabled": true, "agents": ["agy"], "transport": "stdio", "command": "node",
+                "env": [{ "name": "TOKEN", "secret_ref": "global/x/TOKEN:ref" }] })),
+        ],
+    }));
+    super::set_enabled_for_test(Some(true));
+    let id = new_id(291);
+    open_cli(&id, "agy", &cwd, Value::Null).unwrap();
+    let name = crate::instance::mcp_name(crate::instance::DEV);
+    let prefs = |on: Option<bool>, agents: Option<Vec<String>>| crate::settings::AiPrefs { mcp_sessions_enabled: on, mcp_sessions_agents: agents, ..Default::default() };
+    for (p, want) in [
+        (None, true),
+        (Some(prefs(None, None)), true),
+        (Some(prefs(Some(true), Some(vec!["claude".into()]))), true),
+        (Some(prefs(Some(false), None)), false),
+        (Some(prefs(Some(false), Some(vec!["agy".into()]))), false),
+    ] {
+        *super::lock(&super::launch::TEST_PREFS) = p;
+        let chat = super::find(&id).unwrap();
+        let st = super::lock(&chat.st);
+        let proc = super::super::chat_proc::ProcId::next();
+        super::note_argv_for_test(&[]);
+        let mut l = super::launch::prepare(&chat.id, &st, proc).unwrap();
+        drop(st);
+        let argv = super::argv_for_test();
+        assert!(argv.iter().any(|a| a == "--process-per-session"), "{argv:?}");
+        assert!(matches!(&l.notices[0], crate::side_chat::Ev::McpServers { names } if names == &["ext-one"]), "{:?}", l.notices);
+        assert!(l.notices.iter().any(|n| matches!(n, crate::side_chat::Ev::Notice { code: "mcp-locked", detail: Some(d) } if d == "secret")), "{:?}", l.notices);
+        // 어댑터가 짓는 세션 열기 줄
+        let init = l.adapter.handshake();
+        let mut first: Value = serde_json::from_str(include_str!("../../side_chat/fixtures/agy-1.5.21-handshake.jsonl").lines().next().unwrap()).unwrap();
+        first["id"] = serde_json::from_str::<Value>(&init[0]).unwrap()["id"].clone();
+        let s = l.adapter.on_line(&first.to_string());
+        let open: Value = serde_json::from_str(&s.stdin[0]).unwrap();
+        let servers = open["params"]["mcpServers"].as_array().unwrap().clone();
+        let env_has_token = l.env.iter().any(|(k, _)| k == crate::tile_env::MCP_TOKEN_ENV);
+        drop(l);
+        assert!(!env_has_token, "agy 는 환경으로 받지 않는다");
+        let last = servers.last().unwrap();
+        assert_eq!(last, &json!({ "type": "http", "name": "ext-one", "url": "http://127.0.0.1:9/mcp", "headers": [] }), "외부 서버는 Aynx 뒤");
+        if want {
+            assert_eq!(servers.len(), 2, "{servers:?}");
+            assert_eq!((servers[0]["type"].as_str(), servers[0]["name"].as_str(), servers[0]["url"].as_str()), (Some("http"), Some(name), Some("http://127.0.0.1:1/mcp")));
+            let bearer = servers[0]["headers"][0]["value"].as_str().unwrap().to_string();
+            assert_eq!(servers[0]["headers"][0]["name"], "Authorization");
+            assert!(matches!(
+                crate::chat_token::authenticate(Some(&bearer)),
+                Some(crate::chat_token::Auth::Chat { kind: crate::chat_token::ChatKind::Tile, proc: p, .. }) if p == proc
+            ));
+            crate::chat_token::revoke(&id, proc);
+            assert!(crate::chat_token::authenticate(Some(&bearer)).is_none());
+        } else {
+            assert_eq!(servers.len(), 1, "{servers:?}");
+            assert!(!crate::chat_token::revoke(&id, proc), "끄면 토큰을 뽑지 않는다");
+        }
+    }
+    *super::lock(&super::launch::TEST_PREFS) = None;
+    handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 설정 판정 — agy 채팅 타일은 전역 스위치 하나(기본 켬) · 목록은 보지 않는다. 터미널 모양 판정(`mcp_agent`)과 Claude · Codex 의 판정은 그대로.
+#[test]
+fn chat_tile_agy_pref_is_the_global_switch_only() {
+    use crate::agent_mcp::chat_tile_pref_on;
+    let p = |on: Option<bool>, agents: Option<&[&str]>| crate::settings::AiPrefs {
+        mcp_sessions_enabled: on,
+        mcp_sessions_agents: agents.map(|a| a.iter().map(|s| s.to_string()).collect()),
+        ..Default::default()
+    };
+    assert!(chat_tile_pref_on("agy", &p(None, None)));
+    assert!(chat_tile_pref_on("agy", &p(Some(true), Some(&["claude"]))));
+    assert!(chat_tile_pref_on("agy", &p(Some(true), Some(&[]))));
+    assert!(!chat_tile_pref_on("agy", &p(Some(false), Some(&["agy"]))));
+    assert!(!crate::agent_args::mcp_agent("agy"), "터미널 모양은 그대로 MCP 없음");
+    assert!(chat_tile_pref_on("claude", &p(None, None)) && !chat_tile_pref_on("claude", &p(Some(true), Some(&["codex"]))));
+    assert!(!chat_tile_pref_on("codex", &p(Some(false), None)));
+    assert!(!chat_tile_pref_on("npm", &p(None, None)));
+}
+
 // ---------------------------------------------------------------------------
 // 가짜 채팅 타일 CLI — Codex app-server · Claude stream-json 의 7단계 줄(검토 · 목표 · MCP 상태 · 속도). 값 자리는 `SECRET-S7-…` 표지.
 // ---------------------------------------------------------------------------
 
-/// `codex` | `claude` — 이 환경이 있을 때만 [`fake_tile_cli`] 가 그 CLI 로 돈다.
-pub(super) const TILE_FAKE_ENV: &str = "AYNX_TEST_CHAT_TILE_FAKE";
-pub(super) const TILE_FAKE_TEST: &str = "server::chat_tile::tests::fake_tile_cli";
+/// `codex` | `claude` | `agy` — 이 환경이 있을 때만 [`fake_tile_cli`] 가 그 CLI 로 돈다.
+pub(in crate::server) const TILE_FAKE_ENV: &str = "AYNX_TEST_CHAT_TILE_FAKE";
+pub(in crate::server) const TILE_FAKE_TEST: &str = "server::chat_tile::tests::fake_tile_cli";
 const FAKE_THREAD: &str = "01a00000-0000-7000-8000-0000000000f1";
 
 #[test]
@@ -4263,8 +4599,61 @@ fn fake_tile_cli() {
     match std::env::var(TILE_FAKE_ENV).as_deref() {
         Ok("codex") => std::process::exit(fake_codex()),
         Ok("claude") => std::process::exit(fake_claude()),
+        Ok("agy") => std::process::exit(fake_agy()),
         _ => {}
     }
+}
+
+/// 가짜 agy — 실측 악수 두 줄(요청 id 만 바꿈) · 글마다 글 한 조각과 끝 답 · 글 `die` 는 끝 코드 3 ·
+/// 마지막 줄 `perm <도구 이름> <kind>` 는 실측 꼴의 권한 요청 하나를 내고 그 답이 오면 턴을 끝낸다.
+fn fake_agy() -> i32 {
+    use std::io::BufRead;
+    let hs: Vec<&str> = include_str!("../../side_chat/fixtures/agy-1.5.21-handshake.jsonl").lines().filter(|l| !l.trim().is_empty()).collect();
+    let ask = include_str!("../../side_chat/fixtures/agy-1.5.21-mcp-permission.jsonl").lines().find(|l| l.contains("session/request_permission")).unwrap();
+    let (mut n, mut held) = (0u32, None::<(Value, Value, Value)>);
+    let end = |sid: &Value, id: &Value| {
+        fake_out(&json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": sid,
+            "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "ok" } } } }));
+        fake_out(&json!({ "jsonrpc": "2.0", "id": id, "result": { "stopReason": "end_turn" } }));
+    };
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        fake_log(&line);
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if v.get("result").is_some() && held.as_ref().is_some_and(|(p, _, _)| *p == v["id"]) {
+            let (_, sid, id) = held.take().unwrap();
+            end(&sid, &id);
+            continue;
+        }
+        let answer = |fixture: &str| {
+            let mut r: Value = serde_json::from_str(fixture).unwrap();
+            r["id"] = v["id"].clone();
+            fake_out(&r);
+        };
+        match v["method"].as_str().unwrap_or("") {
+            "initialize" => answer(hs[0]),
+            "session/new" => answer(hs[1]),
+            "session/prompt" => {
+                let text = v["params"]["prompt"][0]["text"].as_str().unwrap_or("");
+                if text == "die" {
+                    return 3;
+                }
+                if let Some((name, kind)) = text.lines().last().and_then(|l| l.strip_prefix("perm ")).and_then(|r| r.split_once(' ')) {
+                    n += 1;
+                    let mut r: Value = serde_json::from_str(ask).unwrap();
+                    r["id"] = json!(format!("jetski-acp-front:{}", 100 + n));
+                    r["params"]["toolCall"]["name"] = json!(name);
+                    r["params"]["toolCall"]["kind"] = json!(kind);
+                    fake_out(&r);
+                    held = Some((r["id"].clone(), v["params"]["sessionId"].clone(), v["id"].clone()));
+                    continue;
+                }
+                end(&v["params"]["sessionId"], &v["id"]);
+            }
+            _ => {}
+        }
+    }
+    0
 }
 
 fn fake_out(v: &Value) {

@@ -11,12 +11,14 @@
 //! ## 띄우기
 //!
 //! - 게으르게 — `side_chat_send` 에서만 [`spawn`] 한다. 생성은 코어의 잡 생성 하나다(`SPAWN_LOCK` · 생성과 동시에 Job — 검증 · 헤드리스 턴과 같은 몸).
-//! - 실행 파일은 PATH 의 `.exe` 만 · 인자는 어댑터의 고정 배열 · 사용자 추가 인자 없음 · 환경은 `turn::headless_env` 정화.
+//! - 실행 파일은 PATH 의 `.exe` 만(agy 는 채팅 타일과 같은 `agy_cli::find` — 설치 자리도 본다) · 인자는 어댑터의 고정 배열 · 사용자 추가 인자 없음 ·
+//!   환경은 `turn::headless_env` 정화.
 //! - 서버 임시 자리 `<데이터 루트>/sidechat/.run/<id>-<epoch>/` 는 `.` 이 든 이름이라 채팅 id 와 겹치지 않는다. 사용자 CLI 설정 · CLAUDE.md 는 읽기만 한다.
 //! - 대화 id 는 턴이 한 번 선 뒤에만 이어 가기 대상으로 적는다 — 첫 턴 전에 죽은 새 대화는 CLI 에 아직 없다.
 //!
 //! ## 타일 대화 이어 가기
 //!
+//! - agy 채팅은 갈라 오기 · 기록된 폴더에서 잇기(`resume{project}`)가 없다(`[unsupported]`) — 자기 대화를 그 채팅 폴더에서 잇기만.
 //! - `fork{from}` 은 대화 id 하나만 받는다(경로 없음) — cwd 는 서버가 대화 색인의 기록된 시작 cwd 로 정한다(`[conversation-not-found]` ·
 //!   `[conversation-folder-missing]`). 갈라 오기라 원본 파일 · 도는 타일은 그대로다. 경로는 어디에도 저장하지 않는다.
 //! - 타일의 대화를 그냥 이어 가는 길은 없다 — Claude 는 쓰기 잠금이 없어 도는 타일과 한 파일에 둘이 쓰면 대화가 갈라진다.
@@ -26,7 +28,8 @@
 //!
 //! stdin 에 줄을 넣는 것은 코어의 쓰기 스레드 하나이고(이 파일은 `chat_proc::apply` 로만 넘긴다) 줄을 짓는 것은 어댑터뿐이다: 악수 · CLI 물음에 대한
 //! 고정 답 · 사람 글(op `side_chat_send` 에서만 — 연결 머리글 · 서버가 확인한 첨부 그림 포함) · 끊기 · 모델 · 강도 바꾸기 · 압축 · MCP 상태 · 설정 읽기(사람의 op 에서만) ·
-//! 권한 결정(사람의 그 자리 결정은 op `side_chat_decide` 에서만, 그 밖은 사람이 그 채팅에 정한 모드 · 허용 목록에 따라 서버가 대신 내는 허용뿐).
+//! 권한 결정(사람의 그 자리 결정은 op `side_chat_decide` 에서만, 그 밖은 사람이 그 채팅에 정한 모드 · 허용 목록에 따라 서버가 대신 내는 허용뿐 —
+//! agy 채팅은 그 앞에서 고정 규칙 층 `side_chat::agy_side` 가 모드와 무관하게 Aynx 읽기 일곱 허용 · 그 밖 거절을 낸다).
 //! 속도 등급(op `side_chat_set_tier`)은 stdin 을 짓지 않고 다음 턴 몸에만 실린다.
 //! MCP · 오케스트레이션 · AI 문자열에서 여기로 오는 길은 없다(시험 `side_chat_stdin_only_human` → docs/invariants.md 전문 4).
 //!
@@ -35,16 +38,19 @@
 //! - 저장은 `<sidechat>/.perm/<id>.json` — 채팅 폴더(= CLI cwd) 밖이어야 한다.
 //! - 바꾸는 길은 사람의 op 셋(`side_chat_set_perm_mode` · `side_chat_forget_allow` · `side_chat_decide{remember}`)뿐 — `remember` 의 종류는 몸이 아니라
 //!   서버의 pending 에서 읽는다. CLI 쪽 제한(Claude `--tools` · Codex `read-only` + `on-request`)은 그대로이고, 어댑터가 카드 없이 거절하는 요청은 Auto 여도 거절이다.
+//! - agy 채팅도 같은 모드 · 목록 · op 를 쓰지만 CLI 쪽 제한이 없다 — Auto 는 그 채팅의 셸 명령 · 파일 편집 · 고른 외부 MCP 도구를 모두 허용한다
+//!   (docs/invariants.md 전문 4). `agy_side` 의 고정 거절은 Auto 여도 거절이다.
 //!
 //! ## 연결 · 채팅 MCP 토큰
 //!
-//! - 채팅 토큰은 [`prepare`] 가 그 세대로 뽑고 끝 정리 · 띄우기 실패가 거둔다. 값은 Claude 임시 `--mcp-config` · Codex 프로세스 환경에만 — 로그 · 이벤트 · 스냅숏에 없다.
+//! - 채팅 토큰은 [`prepare`] 가 그 세대로 뽑고 끝 정리 · 띄우기 실패가 거둔다. 값은 Claude 임시 `--mcp-config` · Codex 프로세스 환경 · agy 어댑터의 세션 열기 줄에만 —
+//!   로그 · 이벤트 · 스냅숏에 없다.
 //! - 연결은 op `side_chat_link` 만 바꾼다. 읽기 판정은 MCP 호출마다 서버가 한다. 연결 머리글에는 값 · 출력을 붙이지 않는다(AI 가 도구로 읽는다).
 //!
 //! ## 외부 MCP
 //!
 //! - 사람이 설정에서 사이드 채팅에 고른 외부 서버만 싣는다 — 이 프로세스가 저장된 설정을 직접 읽고 op 몸에 서버 목록 칸이 없다(시험
-//!   `side_chat_ops_take_no_server_list`). 사용자 CLI 설정의 서버는 싣지 않는다.
+//!   `side_chat_ops_take_no_server_list`). 사용자 CLI 설정의 서버는 싣지 않는다(agy 는 자기 설정의 서버를 늘 불러온다 — 그 도구는 고정 거절).
 //! - 비밀 값은 AI 타일과 같은 브로커 티켓으로 — 인자 · 파일 · 프런트에 값이 없다. 볼트가 잠겼으면 비밀 값이 있는 서버만 뺀다.
 //! - 외부 서버의 도구는 CLI 에 미리 허용하지 않는다 — 묻지 않기는 권한 모드(Auto · 허용 목록의 `mcp:<서버>`)만 정한다.
 //!
@@ -78,7 +84,7 @@ use crate::errors::{with_reason, SESSION_GONE};
 use crate::orchestration::turn;
 use crate::side_chat::event::{model_ok, tier_ok, uuid_ok, word_ok, CompactPhase, Mode, ResolvedBy};
 use crate::side_chat::perm::{self, ChatPerm, PermMode};
-use crate::side_chat::{claude, codex, store, Adapter, Cli, Decision, Ev};
+use crate::side_chat::{agy, agy_side, claude, codex, store, Adapter, Cli, Decision, Ev};
 
 pub(crate) const EVENT: &str = "side-chat-event";
 /// 몸이 채팅 id · 세대 · 번호뿐이라(본문 · 토큰 없음) GUI 가 모든 창에 중계한다.
@@ -390,6 +396,7 @@ fn cli_name(cli: Cli) -> &'static str {
     match cli {
         Cli::Claude => "claude",
         Cli::Codex => "codex",
+        Cli::Agy => "agy",
     }
 }
 
@@ -520,7 +527,11 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
     std::fs::create_dir_all(&dir).map_err(|e| fail("temp-dir", e.to_string()))?;
     let mut spot = Spot::new(dir);
     let name = cli_name(st.cli);
-    let exe = crate::orchestration::spawn::find_exe(name, std::env::var_os("PATH").as_deref())
+    let found = match st.cli {
+        Cli::Agy => crate::agy_cli::find(),
+        Cli::Claude | Cli::Codex => crate::orchestration::spawn::find_exe(name, std::env::var_os("PATH").as_deref()),
+    };
+    let exe = found
         .map(|p| p.to_string_lossy().into_owned())
         .ok_or_else(|| fail("cli-not-found", format!("{name} was not found on PATH (an .exe is required)")));
     #[cfg(test)]
@@ -628,6 +639,31 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             let person = read_capped(&root.join(store::INSTRUCTIONS_FILE));
             let a = codex::Codex::new(&o).person_instructions(person.as_deref()).with_meters().with_tier(st.tier.as_deref());
             (argv, Box::new(a))
+        }
+        // 도구를 좁히는 인자가 없다 — 모드는 어댑터가 띄울 때 `default` 로 고정하고, 권한 답은 고정 규칙 층(`agy_side`)과 이 채팅의 모드 · 허용 목록 · 사람의 카드뿐
+        Cli::Agy => {
+            let mode = match st.conversation.as_deref() {
+                Some(c) => Mode::Resume { conv: c },
+                None => Mode::Fresh,
+            };
+            let o = agy::TileOpts {
+                exe: &exe,
+                mode,
+                cwd: &cwd_s,
+                model: &st.model,
+                first_model: None,
+                first_effort: None,
+                effort: st.effort.as_deref(),
+                perm_mode: None,
+                client_version: env!("CARGO_PKG_VERSION"),
+                // 채팅 타일과 같은 예외 — 토큰 · 티켓은 세션 열기 줄에만 · agy 의 대화 DB 에도 남는다(docs/invariants.md 전문 3 · 9)
+                mcp: mcp.as_ref().map(|m| agy::AynxMcp { name: m.name, url: &m.url, token: &m.token }),
+                external: &ext,
+            };
+            let argv = agy::tile_argv(&o).map_err(bad)?;
+            let person = read_capped(&root.join(store::INSTRUCTIONS_FILE));
+            let a = agy::Agy::side(&o, crate::side_chat::codex_instructions(person.as_deref()));
+            (argv, Box::new(agy_side::AgySide::new(a)))
         }
     };
     #[cfg(test)]
@@ -919,11 +955,16 @@ fn op_open(b: OpenBody, conn: u64) -> Result<Value, WireError> {
     let cli = match b.cli.as_str() {
         "claude" => Cli::Claude,
         "codex" => Cli::Codex,
+        "agy" => Cli::Agy,
         _ => return Err(fail("bad-cli", "unknown side chat CLI")),
     };
     // 빈 모델 = CLI 기본
     if !model_ok(&b.model) || b.effort.as_deref().is_some_and(|e| !word_ok(e)) {
         return Err(fail("bad-model", "invalid model"));
+    }
+    // agy 는 자기 대화를 그 채팅 폴더에서 잇기만 한다 — 타일 대화를 갈라 오거나 기록된 폴더에서 잇지 않는다
+    if cli == Cli::Agy && matches!(b.mode, ModeBody::Fork { .. } | ModeBody::Resume { project: true, .. }) {
+        return Err(fail("unsupported", "an Antigravity side chat can only resume its own conversation"));
     }
     // 폴더는 색인에서만 — 파일을 찾으므로 표 잠금 앞에서
     let (conversation, fork_from, cwd) = match b.mode {
@@ -1519,6 +1560,9 @@ fn op_compact(b: CompactBody) -> Result<Value, WireError> {
     let chat = find(&b.chat)?;
     let mut st = lock(&chat.st);
     check_epoch(&st, b.epoch)?;
+    if st.cli == Cli::Agy {
+        return Err(fail("unsupported", "Antigravity side chats cannot be compacted"));
+    }
     if st.cli == Cli::Codex && instructions.is_some() {
         return Err(fail("bad-instructions", "Codex compaction takes no instructions"));
     }
@@ -2126,5 +2170,69 @@ mod image_tests {
         let both = with_file_refs(LINK_HEADER_NONE, &[f("/c/attachments/a.ts")]);
         let (names, rest) = parse_file_refs(&both).unwrap();
         assert_eq!((names, parse_link_note(rest).map(|(_, r)| r)), (vec!["a.ts".to_string()], Some("")));
+    }
+
+    /// agy 사이드 채팅 — 모드 · 허용 목록은 Claude · Codex 와 같은 저장 · op(새 채팅은 `_last.json` 을 물려받는다) · 갈라 오기 · 폴더 잇기 · 압축 거절 ·
+    /// 실행 재료(세션 열기 줄에 사이드 채팅 토큰의 Aynx 서버 · 고정 지침 + 사람 지침의 `_meta` · 알림에 토큰 없음).
+    #[test]
+    fn agy_side_chat_ops_and_launch() {
+        let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+        let base = std::env::temp_dir().join(format!("aynx-sidechat-agy-{}", crate::token::generate_token().unwrap()));
+        let root = base.join("sidechat");
+        std::fs::create_dir_all(&root).unwrap();
+        perm::save_last(&root, PermMode::Auto).unwrap();
+        std::fs::write(root.join(store::INSTRUCTIONS_FILE), "Be brief.").unwrap();
+        set_fake_for_test(Some(FakeCli {
+            exe: "no-such-cli.exe".into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            root: root.clone(),
+            mcp_port: Some(53812),
+            conv_roots: Vec::new(),
+        }));
+        let pid = std::process::id();
+        let id = format!("sc-agy-{pid}");
+        let conv = format!("7d7d7d7d-0000-4000-8000-{pid:012x}");
+        let open = |mode: Value| handle("side_chat_open", json!({ "chat": id, "cli": "agy", "model": "", "mode": mode, "window": "main" }), 0);
+        for mode in [json!({ "kind": "fork", "from": conv }), json!({ "kind": "resume", "conv": conv, "project": true })] {
+            assert!(reason(open(mode.clone()).unwrap_err()).starts_with("[unsupported] "), "{mode}");
+        }
+        let snap = open(json!({ "kind": "fresh" })).unwrap();
+        assert_eq!((&snap["cli"], &snap["permMode"], &snap["permAllow"]), (&json!("agy"), &json!("auto"), &json!([])), "새 채팅은 마지막 모드");
+        assert!(root.join(perm::DIR).join(format!("{id}.json")).is_file(), "그 채팅에 적힌다");
+        assert_eq!(handle("side_chat_set_perm_mode", json!({ "chat": id, "mode": "manual" }), 0).unwrap(), json!({ "mode": "manual", "allow": [] }));
+        assert_eq!(handle("side_chat_forget_allow", json!({ "chat": id, "kind": "command" }), 0).unwrap(), json!({ "mode": "manual", "allow": [] }));
+        let e = reason(handle("side_chat_decide", json!({ "chat": id, "epoch": 0, "requestId": "r1", "decision": "allow", "remember": true }), 0).unwrap_err());
+        assert!(e.starts_with("[unknown-request] "), "remember 도 Claude · Codex 와 같은 판정: {e}");
+        assert!(reason(handle("side_chat_compact", json!({ "chat": id, "epoch": 0 }), 0).unwrap_err()).starts_with("[unsupported] "));
+        assert_eq!(perm::load_or_init(&root, "sc-other"), ChatPerm::default(), "agy 채팅이 고른 모드도 마지막 모드가 된다");
+        // 자기 대화 잇기는 된다
+        assert_eq!(open(json!({ "kind": "resume", "conv": conv })).unwrap()["conversationId"], json!(conv));
+        assert_eq!(handle("side_chat_open", json!({ "chat": id, "cli": "agy", "model": "", "mode": { "kind": "fresh" }, "window": "main" }), 0).unwrap()["permMode"], "manual");
+
+        let chat = find(&id).unwrap();
+        let proc = ProcId::next();
+        let st = lock(&chat.st);
+        let mut l = prepare(&id, &st, proc).unwrap();
+        drop(st);
+        assert_eq!((l.name, l.adapter.cli()), ("agy", Cli::Agy));
+        let hs = l.adapter.handshake();
+        let mut init: Value = serde_json::from_str(include_str!("../side_chat/fixtures/agy-1.5.21-handshake.jsonl").lines().next().unwrap()).unwrap();
+        init["id"] = serde_json::from_str::<Value>(&hs[0]).unwrap()["id"].clone();
+        let s = l.adapter.on_line(&init.to_string());
+        let line: Value = serde_json::from_str(&s.stdin[0]).unwrap();
+        let ours = &line["params"]["mcpServers"][0];
+        assert_eq!(ours["name"], crate::instance::mcp_name(crate::instance::DEV));
+        assert_eq!(ours["url"], format!("{}/mcp", crate::tile_env::base_url(53812)));
+        let bearer = ours["headers"][0]["value"].as_str().unwrap().to_string();
+        assert!(bearer.len() > "Bearer ".len());
+        let append = line["params"]["_meta"]["antigravity"]["systemPrompt"]["append"].as_str().unwrap();
+        assert!(append.starts_with(crate::side_chat::ANSWER_GUIDE) && append.ends_with("Side chat instructions (from the person):\nBe brief."), "{append}");
+        let shown = format!("{:?}{}", l.notices, serde_json::to_string(&l.notices).unwrap());
+        assert!(!shown.contains(&bearer["Bearer ".len()..]) && !l.argv.concat().contains(&bearer["Bearer ".len()..]));
+        crate::chat_token::revoke(&id, proc);
+        assert_eq!(handle("side_chat_close", json!({ "chat": id }), 0).unwrap(), json!(true));
+        set_fake_for_test(None);
+        let _ = std::fs::remove_dir_all(base);
     }
 }

@@ -28,31 +28,45 @@ export function shellIconName(shellId: string | null | undefined): string {
   return UNKNOWN_SHELL_ICON;
 }
 
-/** 부분 일치 — 받는 값이 우리가 띄운 명령(`PaneSpec.autorun` · `AiCli.id`)뿐이라 안전하다 */
+/**
+ * 부분 일치 — 받는 값이 우리가 띄운 명령(`PaneSpec.autorun` · `AiCli.id`)뿐이라 안전하다. `agy` 는 짧아 첫 낱말로만 보고,
+ * 부분 일치보다 먼저 본다(`agy --model claude-…` 가 Claude 로 읽히지 않게).
+ */
 export function aiIconName(cliIdOrCommand: string): string | null {
   const s = cliIdOrCommand.trim().toLowerCase();
   if (!s) return null;
+  const first = s.split(/\s+/, 1)[0];
+  if (first === "agy" || first === "agy.exe") return "agy";
   if (s.includes("claude")) return "claude";
   if (s.includes("codex")) return "codex";
   return null;
 }
 
 /**
+ * 로컬 AI 타일이 MCP 토큰(`injectMcpToken`)을 싣는가 — `list_ai_clis` 의 `mcp` 가 거짓인 agy 만 아니다(세션 한정 MCP 수단이 없다 · 전문 1).
+ * 명세를 짓는 자리(새 타일 · 프로젝트 · 템플릿)에는 CLI 행이 없어 실행 줄로 본다 — 새 CLI 의 `mcp` 가 거짓이면 여기도 고친다.
+ */
+export function aiLineTakesMcpToken(command: string): boolean {
+  return aiIconName(command) !== "agy";
+}
+
+/**
  * AI 타일은 CLI 가 바꾸는 창 제목(OSC)을 무시하고 이 이름을 쓴다.
- * Rust `mcp/cli.rs` 의 어댑터 `display` 와 같은 값이다(그쪽이 원본 — 새 CLI 를 더하면 둘 다 고친다).
+ * Rust `mcp/cli.rs` 의 `list_ai_clis` 행 `name` 과 같은 값이다(그쪽이 원본 — 새 CLI 를 더하면 둘 다 고친다).
  */
 export function aiDisplayName(cliIdOrCommand: string): string | null {
   const icon = aiIconName(cliIdOrCommand);
   if (icon === "claude") return "Claude Code";
   if (icon === "codex") return "Codex";
+  if (icon === "agy") return "Antigravity";
   return null;
 }
 
-export type AiCliKind = "claude" | "codex";
+export type AiCliKind = "claude" | "codex" | "agy";
 
 /**
  * [`aiIconName`] 과 일부러 규칙이 다르다 — 사용자가 친 아무 줄(OSC 133 `B`~`C`)이라 부분 일치면
- * `vim claude.md` 같은 줄에 타일이 Claude 로 둔갑한다. 조각마다 실행 파일이 정확히 `claude`·`codex` 일 때만, 여럿이면 마지막 것.
+ * `vim claude.md` 같은 줄에 타일이 Claude 로 둔갑한다. 조각마다 실행 파일이 정확히 `claude`·`codex`·`agy` 일 때만, 여럿이면 마지막 것.
  * 역슬래시는 이스케이프로 보지 않는다 — 윈도우 경로의 구분자다.
  */
 export function aiFromCommandLine(cmdline: string): AiCliKind | null {
@@ -147,7 +161,7 @@ function aiOfSegment(tokens: readonly string[]): AiCliKind | null {
     if (pkg !== undefined) return pkg;
     exe = executableName(tokens[i]);
   }
-  return exe === "claude" || exe === "codex" ? exe : null;
+  return exe === "claude" || exe === "codex" || exe === "agy" ? exe : null;
 }
 
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;

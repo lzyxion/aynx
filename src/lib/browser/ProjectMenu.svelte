@@ -19,7 +19,7 @@
     runProjectSetupScript,
     worktreeNameError,
   } from "$lib/app/projects.svelte.js";
-  import { hookTargets, loadHookTargets } from "$lib/app/agent-hooks.svelte.js";
+  import { loadHookTargets, remoteHookTargets } from "$lib/app/agent-hooks.svelte.js";
   import { openBranchGraph } from "$lib/app/branch-graph.svelte.js";
   import { openDiff } from "$lib/app/diff-view.svelte.js";
   import { startOrchestrationHere } from "$lib/app/orchestration.svelte.js";
@@ -518,10 +518,10 @@
       </button>
     {/if}
     {#if isRemote(project)}
-      {#if hookTargets().length > 0}
+      {#if remoteHookTargets().length > 0}
         <div class="ctx-sep menu-sep" role="separator"></div>
       {/if}
-      {#each hookTargets() as target (target.id)}
+      {#each remoteHookTargets() as target (target.id)}
         <button
           type="button"
           class="ctx-item menu-row"

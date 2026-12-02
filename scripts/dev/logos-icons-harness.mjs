@@ -11,7 +11,7 @@
 // 쓰는 호스트) · lab-01(아이콘 없음) · nas-01(아이콘 없음, 색 `#e5484d` — lucide 가 입을 호스트 색). `set_host_meta` 스텁은 호스트 표의 아이콘을 실제로 바꾼다.
 //
 // 보는 것: ① 독의 db-01 줄이 표를 늦게 받아 로고로 선다(받은 파일 = 별도 JSON 한 벌, 한 번) ② lab-01 편집 폼
-// 표시 탭 — 빈 칸 격자 = 큐레이션 36(`host-icons.test.ts` 의 `matchIcons("   ")`) ③ `mongodb` → logos 결과 · Enter = `svg:logos:mongodb-icon` (정사각 표장이 글씨 로고보다 먼저) · 칸에 이름
+// 표시 탭 — 빈 칸 격자 = 큐레이션 37(`host-icons.test.ts` 의 `matchIcons("   ")`) ③ `mongodb` → logos 결과 · Enter = `svg:logos:mongodb-icon` (정사각 표장이 글씨 로고보다 먼저) · 칸에 이름
 // ④ `a` 한 글자 = 200칸 + "N개 더" 한 줄 ⑤ 저장 → `set_host_meta` 의 icon · 독의 lab-01 줄이 그 로고.
 // ⑥ lucide("기본" 칸, 같은 로그의 Lucide 절): nas-01 폼 — 로고 칸에서 `hard-drive` = 이모지로 안 떨어지고
 // "기본에서 N개" · 기본 칸 빈 격자 = 고른 24 · `database` → Enter = `svg:lucide:database` · 미리보기가 호스트 색 ·
@@ -125,7 +125,7 @@ const gridState = `(() => {
 })()`;
 const g0 = await ev(gridState);
 console.log("grid (empty):", JSON.stringify(g0));
-check(g0.picks === 36 && g0.notes.length === 0, `빈 칸 = 큐레이션 36칸, 안내 없음 (${g0.picks})`);
+check(g0.picks === 37 && g0.notes.length === 0, `빈 칸 = 큐레이션 37칸, 안내 없음 (${g0.picks})`);
 
 // ── ③ mongodb ────────────────────────────────────────────────────────────────
 await typeIcon("mongodb"); await sleep(400);

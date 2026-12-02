@@ -393,10 +393,11 @@ describe("admitHookSignal — 신호가 밝힌 CLI 로 분류 (스크립트 8판
   it("미분류 타일은 cli 가 있으면 받고 그 CLI 로 분류한다", () => {
     expect(admitHookSignal(false, "codex")).toEqual({ admit: true, attest: "codex" });
     expect(admitHookSignal(false, "claude")).toEqual({ admit: true, attest: "claude" });
+    expect(admitHookSignal(false, "agy")).toEqual({ admit: true, attest: "agy" });
   });
 
   it("미분류 타일에 온 cli 없는 옛 신호 · 모르는 cli 는 버린다", () => {
-    for (const cli of [undefined, null, "", "gemini", "Codex", 1]) {
+    for (const cli of [undefined, null, "", "gemini", "Codex", "AGY", 1]) {
       expect(admitHookSignal(false, cli)).toEqual({ admit: false, attest: null });
     }
     expect(signalCli("codex")).toBe("codex");

@@ -108,6 +108,7 @@ fn sample() -> AppSettings {
             icon_style: Some("avatar".to_string()),
             avatar_claude: Some("user-0123456789ab".to_string()),
             avatar_codex: Some("grok".to_string()),
+            avatar_agy: Some("claude".to_string()),
             loading_art: None,
             mcp_sessions_enabled: Some(false),
             mcp_sessions_agents: Some(vec!["codex".to_string()]),
@@ -2245,7 +2246,7 @@ fn app_icon_is_kept_verbatim_and_absent_when_unset() {
     assert!(!std::fs::read_to_string(&path).unwrap().contains("app_icon"));
 }
 
-/// AI 아이콘 모양 · CLI 별 아바타 — `[ai] icon_style` · `avatar_claude` · `avatar_codex` 는 "보관만"(공백만 떼고 빈 값은 접음).
+/// AI 아이콘 모양 · CLI 별 아바타 — `[ai] icon_style` · `avatar_claude` · `avatar_codex` · `avatar_agy` 는 "보관만"(공백만 떼고 빈 값은 접음).
 /// 옛 칸 `loading_art = "character"` 는 `icon_style = "avatar"` 로 옮겨지고(새 칸이 비었을 때만) 파일에 다시 쓰이지 않는다
 /// (docs/log/2026-10-31-avatars.md).
 #[test]
@@ -2281,10 +2282,12 @@ loading_art = \"character\"
     std::fs::write(&path, "[ai]
 avatar_claude = \" grok \"
 avatar_codex = \"  \"
+avatar_agy = \" user-0123456789ab \"
 ").expect("쓰기");
     let s = load_at(&path);
     assert_eq!(s.ai.avatar_claude.as_deref(), Some("grok"));
     assert_eq!(s.ai.avatar_codex, None);
+    assert_eq!(s.ai.avatar_agy.as_deref(), Some("user-0123456789ab"));
 
     let path = tmp.path("unset.toml");
     save_at(&path, &AppSettings::default()).expect("저장");

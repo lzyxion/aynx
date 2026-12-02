@@ -185,7 +185,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 48, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 50, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 22(타일 권한 카드 — `server::tile_permission`) — 스냅숏 = 읽기 · 사람의 결정 = 쓰기(승인 등급은 거부), MIN 은 그대로.
     assert_eq!(frame::TILE_PERMISSION_PROTOCOL, 22);
@@ -238,7 +238,11 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 48);
+    assert_eq!(frame::PROTOCOL_MAX, 50);
+    // 판 50(사이드 채팅 열기의 `cli: "agy"` — 새 op 없음) — MIN 은 그대로 · 낮은 서버에는 GUI 프록시가 agy 사이드 채팅 열기를 보내지 않는다.
+    assert_eq!(frame::SIDE_CHAT_AGY_PROTOCOL, 50);
+    // 판 49(채팅 타일 열기의 `cli: "agy"` — 새 op 없음) — MIN 은 그대로 · 낮은 서버에는 GUI 프록시가 agy 열기를 보내지 않는다.
+    assert_eq!(frame::CHAT_TILE_AGY_PROTOCOL, 49);
     // 판 48(사이드 채팅 압축 · 속도 등급 · MCP 상태 · 설정 읽기 — 채팅 타일의 같은 op 와 같은 쓰기 등급) — MIN 은 그대로.
     assert_eq!(frame::SIDE_CHAT_METERS_PROTOCOL, 48);
     for (side, tile) in [
@@ -2459,7 +2463,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 48);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 50);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

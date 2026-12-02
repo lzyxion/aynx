@@ -120,6 +120,12 @@ describe("modelLabel — 앱의 모든 자리의 모델 표시 글자", () => {
     expect(modelLabel("codex-auto-review")).toBe("Codex-Auto-Review");
   });
 
+  it("Antigravity 밑 이름 — gemini-* 는 낱말마다 첫 글자 대문자 · 빈칸으로", () => {
+    expect(modelLabel("gemini-4-neon")).toBe("Gemini 4 Neon");
+    expect(modelLabel("gemini-pro-orchestrator")).toBe("Gemini Pro Orchestrator");
+    expect(modelLabel("gemini-pro-orchestrator-argon")).toBe("Gemini Pro Orchestrator Argon");
+  });
+
   it("모르는 이름 · 직접 입력 · 빈 값 — 같은 낱말 규칙(나머지 글자는 그대로)", () => {
     expect(modelLabel("default")).toBe("Default");
     expect(modelLabel("gpteam-x")).toBe("Gpteam-X");

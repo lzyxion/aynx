@@ -2,7 +2,7 @@
   import { tick, type Snippet } from "svelte";
   import type { AgentArgsTarget } from "$lib/context";
   import { settings, setAiMcpServers } from "$lib/settings.svelte.js";
-  import { DEFAULT_AGENTS, scopeIds, serverSummary, sortForDisplay, toggleSideChat } from "$lib/settings/model/mcp-server-form";
+  import { DEFAULT_AGENTS, scopeIds, setServerAgent, serverSummary, sortForDisplay, toggleSideChat } from "$lib/settings/model/mcp-server-form";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import InfoNote from "./InfoNote.svelte";
   import AgentChip from "./AgentChip.svelte";
@@ -87,11 +87,7 @@
   });
 
   function toggle(index: number, agent: string, on: boolean) {
-    const server = list[index];
-    const agents = new Set<string>(server.agents ?? DEFAULT_AGENTS);
-    if (on) agents.add(agent);
-    else agents.delete(agent);
-    setAiMcpServers(list.map((value, i) => i === index ? { ...value, agents: [...agents] } : value));
+    setAiMcpServers(list.map((value, i) => i === index ? setServerAgent(value, agent, on) : value));
   }
 
   function countsText(server: (typeof list)[number]): string {

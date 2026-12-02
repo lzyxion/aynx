@@ -5,7 +5,6 @@
    * 목록이 비면 닫는다(부르는 쪽).
    */
   import { untrack } from "svelte";
-  import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
   import { formatElapsed, type BgRow } from "$lib/chat-tile/chat-tile-tasks";
   import { taskKindText } from "$lib/chat-tile/chat-tile-text";
@@ -155,7 +154,6 @@
       {/each}
     </ul>
   {/if}
-  <div class="note" data-chat-tile-bg-note><UiIcon name="info" size={12} /><span>{t("pane.chatTile.tasks.note")}</span></div>
 </div>
 
 <style>
@@ -291,21 +289,5 @@
 
   .bgp.touch .stop {
     min-height: 40px;
-  }
-
-  .note {
-    flex: none;
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    padding-top: var(--space-1);
-    border-top: 1px solid var(--line);
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-  }
-
-  .note :global(svg) {
-    flex: none;
-    margin-top: 2px;
   }
 </style>

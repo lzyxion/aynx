@@ -333,6 +333,17 @@ describe("외부 MCP 대상 에이전트", () => {
     ] } });
     expect(s.ai.mcp_servers).toEqual([good]);
   });
+
+  it("생략(= claude · codex · agy 전부)과 Claude · Codex 명시는 다른 값이다 — 저장에서 합치지 않는다", () => {
+    const base = { name: "pw", enabled: true, transport: "http", url: "https://example.com/mcp" };
+    const omitted = normalizeSettings({ ai: { mcp_servers: [base] } });
+    const pair = normalizeSettings({ ai: { mcp_servers: [{ ...base, agents: ["claude", "codex"] }] } });
+    const all = normalizeSettings({ ai: { mcp_servers: [{ ...base, agents: ["claude", "codex", "agy"] }] } });
+    expect(toPayload(omitted).ai.mcp_servers![0]).not.toHaveProperty("agents");
+    expect(toPayload(pair).ai.mcp_servers![0].agents).toEqual(["claude", "codex"]);
+    expect(sameSettings(omitted, pair)).toBe(false);
+    expect(sameSettings(omitted, all)).toBe(true);
+  });
 });
 
 describe("세션 MCP 다음 실행 설정", () => {
@@ -340,7 +351,8 @@ describe("세션 MCP 다음 실행 설정", () => {
     const defaults = normalizeSettings({ ai: { mcp_sessions_enabled: true, mcp_sessions_agents: ["codex", "claude"] } });
     expect(toPayload(defaults).ai).toEqual({});
     expect(sameSettings(defaults, emptySettings())).toBe(true);
-    for (const agents of [[], ["claude"], ["codex"], ["unknown"]]) {
+    // agy 는 세션 서버 대상이 아니다 — 셋을 적어도 "모두"로 접지 않는다
+    for (const agents of [[], ["claude"], ["codex"], ["unknown"], ["claude", "codex", "agy"]]) {
       const s = normalizeSettings({ ai: { mcp_sessions_enabled: false, mcp_sessions_agents: agents } });
       expect(toPayload(s).ai).toEqual({ mcp_sessions_enabled: false, mcp_sessions_agents: agents });
       expect(sameSettings(s, normalizeSettings(toPayload(s)))).toBe(true);
@@ -806,18 +818,22 @@ describe("AI 아이콘 모양 · CLI 별 아바타 `[ai] icon_style` · `avatar_
     expect(toPayload(normalizeSettings({ ai: { icon_style: "logo" } })).ai).toEqual({});
   });
 
-  it("아바타 칸은 앱 아이콘 id 모양만 받고, 기본(claude · gpt)과 같으면 비운다", () => {
-    const s = normalizeSettings({ ai: { avatar_claude: " grok ", avatar_codex: "user-0123456789ab" } });
+  it("아바타 칸은 앱 아이콘 id 모양만 받고, 기본(claude · gpt · gemini)과 같으면 비운다", () => {
+    const s = normalizeSettings({ ai: { avatar_claude: " grok ", avatar_codex: "user-0123456789ab", avatar_agy: " claude " } });
     expect(s.ai.avatar_claude).toBe("grok");
     expect(s.ai.avatar_codex).toBe("user-0123456789ab");
-    expect(toPayload(s).ai).toEqual({ avatar_claude: "grok", avatar_codex: "user-0123456789ab" });
-    const d = normalizeSettings({ ai: { avatar_claude: "claude", avatar_codex: "gpt" } });
+    expect(s.ai.avatar_agy).toBe("claude");
+    expect(toPayload(s).ai).toEqual({ avatar_claude: "grok", avatar_codex: "user-0123456789ab", avatar_agy: "claude" });
+    const d = normalizeSettings({ ai: { avatar_claude: "claude", avatar_codex: "gpt", avatar_agy: "gemini" } });
     expect(d.ai.avatar_claude).toBeUndefined();
     expect(d.ai.avatar_codex).toBeUndefined();
+    expect(d.ai.avatar_agy).toBeUndefined();
     for (const bad of ["luna", "user-../../x", "user:0123456789ab", ""]) {
       expect(normalizeSettings({ ai: { avatar_claude: bad } }).ai.avatar_claude, bad).toBeUndefined();
+      expect(normalizeSettings({ ai: { avatar_agy: bad } }).ai.avatar_agy, bad).toBeUndefined();
     }
     expect(sameSettings(s, normalizeSettings({ ai: { avatar_claude: "gemini", avatar_codex: "user-0123456789ab" } }))).toBe(false);
+    expect(sameSettings(s, normalizeSettings({ ai: { avatar_claude: "grok", avatar_codex: "user-0123456789ab" } }))).toBe(false);
     expect(sameSettings(s, cloneSettings(s))).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 // 채팅 모양 AI 타일 명세(`PaneSpec.chat`)의 순수 층 — 배치 파일 · 창 이관 · 원격 거울로 나가므로 토큰 칸은 없다.
 
-import type { ChatTileSpec, PaneSpec } from "$lib/session/spec";
+import type { ChatTileCli, ChatTileSpec, PaneSpec } from "$lib/session/spec";
 import type { TierView } from "$lib/side-chat-api";
 import type { ChatTileTiers } from "./chat-tile-api";
 import { collabModeOk, permModeOk } from "./chat-tile-mode";
@@ -12,6 +12,13 @@ const CONV_RE = /^[A-Za-z0-9-]{8,80}$/;
 const CWD_MAX = 4096;
 /** CLI 가 알린 모델 · 강도 낱말(빈 값 없음) */
 const CLI_WORD_RE = /^[A-Za-z0-9._:[\]-]{1,64}$/;
+
+/** 복원 · 기억이 받는 CLI */
+export const CHAT_TILE_CLIS: readonly ChatTileCli[] = ["claude", "codex", "agy"];
+
+export function chatTileCliOk(v: unknown): v is ChatTileCli {
+  return typeof v === "string" && (CHAT_TILE_CLIS as readonly string[]).includes(v);
+}
 
 /** 모델을 고르지 않고 뜬 CLI 가 알린 실제 값(서버 `cliDefault`) — 강도는 모르면 null(Claude 는 설정 읽기 전까지 null) */
 export interface ChatTileCliDefault {
@@ -55,7 +62,7 @@ export function parseCliSeen(text: string | null): CliSeenMap {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const r = raw as Record<string, unknown>;
   const out: CliSeenMap = {};
-  for (const cli of ["claude", "codex"] as const) {
+  for (const cli of CHAT_TILE_CLIS) {
     const v = cliDefaultOf(r[cli]);
     if (v) out[cli] = v;
   }
@@ -84,7 +91,7 @@ export function parseChatTileLast(raw: unknown): ChatTileLastMap {
   const r = raw as Record<string, unknown>;
   const ok = (v: unknown): v is string => typeof v === "string" && WORD_RE.test(v);
   const out: ChatTileLastMap = {};
-  for (const cli of ["claude", "codex"] as const) {
+  for (const cli of CHAT_TILE_CLIS) {
     const row = r[cli];
     if (!row || typeof row !== "object" || Array.isArray(row)) continue;
     const o = row as Record<string, unknown>;
@@ -107,7 +114,7 @@ export function parseChatTileSpec(raw: unknown): ChatTileSpec | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   if (!chatTileIdOk(r.chatId)) return null;
-  if (r.cli !== "claude" && r.cli !== "codex") return null;
+  if (!chatTileCliOk(r.cli)) return null;
   const word = (v: unknown) => (typeof v === "string" && WORD_RE.test(v) ? v : "");
   const out: ChatTileSpec = {
     chatId: r.chatId,

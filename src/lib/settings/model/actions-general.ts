@@ -118,7 +118,8 @@ export function setAiIconStyle(key: string) {
 export function setAiAvatar(cli: keyof typeof DEFAULT_AI_AVATARS, id: string) {
   const value = isAppIconId(id) && id !== DEFAULT_AI_AVATARS[cli] ? id : undefined;
   if (cli === "claude") settings.current.ai.avatar_claude = value;
-  else settings.current.ai.avatar_codex = value;
+  else if (cli === "codex") settings.current.ai.avatar_codex = value;
+  else settings.current.ai.avatar_agy = value;
 }
 
 export function setClaudeStatusline(on: boolean) {

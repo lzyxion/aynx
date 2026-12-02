@@ -316,11 +316,14 @@ export interface PaneSpec {
   chat?: ChatTileSpec;
 }
 
+/** 채팅 타일만의 CLI — `agy` 는 채팅 모양 전용이라 `SideChatCli` · `RoleCli` 에 넣지 않는다(사이드 채팅 · 오케스트레이션에 새지 않게) */
+export type ChatTileCli = "claude" | "codex" | "agy";
+
 /** 토큰을 싣지 않는다 — 배치 파일 · 창 이관 · 원격 거울로 나간다 */
 export interface ChatTileSpec {
   /** "ct-" + crypto.randomUUID()(소문자) — 서버 표의 열쇠 */
   chatId: string;
-  cli: "claude" | "codex";
+  cli: ChatTileCli;
   /** "" = CLI 기본 */
   model: string;
   /** "" = CLI 기본 */

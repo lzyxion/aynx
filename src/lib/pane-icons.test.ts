@@ -61,6 +61,19 @@ describe("aiIconName — AI CLI id·명령 → 로고 이름", () => {
     expect(aiIconName("codex exec")).toBe("codex");
   });
 
+  it("agy 는 첫 낱말일 때만 — 낱말 안 · 뒤의 agy 로는 둔갑하지 않는다", () => {
+    expect(aiIconName("agy")).toBe("agy");
+    expect(aiIconName(" AGY ")).toBe("agy");
+    expect(aiIconName("agy.exe")).toBe("agy");
+    expect(aiIconName("agy --conversation 0f3c2a1e-1234-4abc-9def-0123456789ab")).toBe("agy");
+    for (const s of ["lagy", "agyx", "C:/Users/agyeman/x.exe", "vim agy.md", "echo agy"]) expect(aiIconName(s)).toBeNull();
+  });
+
+  it("agy 의 인자에 든 claude · codex 로 둔갑하지 않는다 — 첫 낱말이 먼저", () => {
+    expect(aiIconName("agy --model claude-opus-4")).toBe("agy");
+    expect(aiIconName("agy --model codex-x")).toBe("agy");
+  });
+
   it("모르는 CLI 는 null — 부르는 쪽이 셸 아이콘으로 떨어뜨린다", () => {
     expect(aiIconName("aider")).toBeNull();
     expect(aiIconName("")).toBeNull();
@@ -73,6 +86,9 @@ describe("aiFromCommandLine — 사용자가 친 명령 한 줄 → AI CLI", () 
     expect(aiFromCommandLine("codex")).toBe("codex");
     expect(aiFromCommandLine("claude --resume --model opus")).toBe("claude");
     expect(aiFromCommandLine("  codex exec 'ls'  ")).toBe("codex");
+    expect(aiFromCommandLine("agy")).toBe("agy");
+    expect(aiFromCommandLine("agy --conversation abc")).toBe("agy");
+    expect(aiFromCommandLine("C:\\Users\\me\\AppData\\Local\\agy\\bin\\agy.exe")).toBe("agy");
   });
 
   it("경로와 윈도우 확장자를 떼고 본다", () => {
@@ -97,6 +113,8 @@ describe("aiFromCommandLine — 사용자가 친 명령 한 줄 → AI CLI", () 
     expect(aiFromCommandLine('git commit -m "claude 얘기"')).toBeNull();
     expect(aiFromCommandLine("echo codex")).toBeNull();
     expect(aiFromCommandLine("sudo claude")).toBeNull(); // 러너 목록에 없다
+    expect(aiFromCommandLine("agyx")).toBeNull();
+    expect(aiFromCommandLine("vim agy.md")).toBeNull();
   });
 
   it("빈 줄·공백은 null", () => {
@@ -184,6 +202,7 @@ describe("가리키는 이름은 전부 실재하는 아이콘이다", () => {
     shellIconName(null),
     aiIconName("claude"),
     aiIconName("codex"),
+    aiIconName("agy"),
   ];
 
   it.each(names)("%s 가 생성 세트에 있다", (name) => {
@@ -197,6 +216,7 @@ describe("aiDisplayName — AI CLI id·명령 → 타일 이름", () => {
     expect(aiDisplayName("claude")).toBe("Claude Code");
     expect(aiDisplayName("claude --resume")).toBe("Claude Code");
     expect(aiDisplayName("codex")).toBe("Codex");
+    expect(aiDisplayName("agy")).toBe("Antigravity");
   });
   it("모르는 CLI·빈 값은 null (부르는 쪽이 평소 규칙으로 떨어진다)", () => {
     expect(aiDisplayName("aider")).toBeNull();

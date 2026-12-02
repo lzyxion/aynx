@@ -450,6 +450,14 @@ describe("newAiPane / injectMcpToken — AI 타일과 토큰 주입 표식(Stage
     expect(codex.injectMcpToken).toBe(true);
   });
 
+  it("agy 타일은 토큰 주입 표식이 없다 — 세션 한정 MCP 수단이 없는 CLI(전문 1)", () => {
+    const agy = newAiPane("agy", "C:/src/proj");
+    expect(agy.autorun).toBe("agy");
+    expect(agy).not.toHaveProperty("injectMcpToken");
+    expect(clonePane(agy)).not.toHaveProperty("injectMcpToken");
+    expect(newAiPane("agy --conversation 11111111-2222-4333-8444-000000000001")).not.toHaveProperty("injectMcpToken");
+  });
+
   it("newAiPane(command, cwd) 는 시작 폴더를 담고, 없거나 공백뿐이면 키를 두지 않는다", () => {
     expect(newAiPane("claude", "C:/src/proj").cwd).toBe("C:/src/proj");
     // 앞뒤 공백은 떼고, 공백뿐이면 "안 정함"(= 홈)이라 키 자체를 두지 않는다.

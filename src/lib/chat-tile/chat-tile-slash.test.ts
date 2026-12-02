@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatTileCommands } from "./chat-tile-api";
 import type { SlashCommandView } from "$lib/side-chat-api";
 import {
+  AGY_SLASH,
   CLAUDE_SLASH,
   CODEX_SLASH,
   exactSlash,
@@ -115,6 +116,27 @@ describe("slashEntries — Codex", () => {
     // 고정 터미널 전용 이름은 친 글이 있을 때만(목록에 없으니 늘 typed)
     expect(es.filter((e) => e.cls === "terminal").map((e) => [e.name, e.typed])).toEqual(CODEX_SLASH.terminal.map((r) => [r.name, true]));
     expect(slashEntries("codex", null).every((e) => e.cls === "aynx" || e.typed)).toBe(true);
+  });
+});
+
+describe("slashEntries · slashIntent — Antigravity", () => {
+  it("앱이 하는 줄(모델 · 강도 · 새 대화)만 · CLI 목록이 없어도 그대로 · 고정 (a) · 터미널 줄 없음", () => {
+    const es = slashEntries("agy", null);
+    expect(es.map((e) => [e.name, e.cls, e.action])).toEqual([
+      ["model", "aynx", "model"],
+      ["effort", "aynx", "model"],
+      ["new", "aynx", "newChat"],
+    ]);
+    expect(AGY_SLASH.terminal).toEqual([]);
+  });
+
+  it("그 밖의 `/글` 은 그대로 보낸다 — 되감기 · 압축 · 검토 · 목표 · MCP 도 앱이 받지 않는다", () => {
+    const es = slashEntries("agy", null);
+    for (const text of ["/compact", "/rewind", "/review", "/goal 끝내기", "/mcp", "/resume", "/usage", "/plan 짜 줘", "/fast"]) {
+      expect(slashIntent("agy", text, es)).toEqual({ kind: "send" });
+    }
+    expect(slashIntent("agy", "/model", es)).toMatchObject({ kind: "aynx", action: "model" });
+    expect(slashIntent("agy", "/clear", es)).toMatchObject({ kind: "aynx", action: "newChat" });
   });
 });
 
@@ -416,6 +438,7 @@ describe("모듈", () => {
     expect(Object.isFrozen(CLAUDE_SLASH)).toBe(true);
     expect(Object.isFrozen(CLAUDE_SLASH.terminal)).toBe(true);
     expect(Object.isFrozen(CODEX_SLASH.aynx[0])).toBe(true);
+    expect(Object.isFrozen(AGY_SLASH.aynx)).toBe(true);
   });
 
   it("스킬 경로를 싣지 않는다 — 넣는 글은 이름뿐", () => {

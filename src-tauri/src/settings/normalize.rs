@@ -124,6 +124,7 @@ impl AppSettings {
         self.ai.launch_form = self.ai.launch_form.take().filter(|v| v.trim() == "chat").map(|_| "chat".to_owned());
         fold_empty(&mut self.ai.avatar_claude);
         fold_empty(&mut self.ai.avatar_codex);
+        fold_empty(&mut self.ai.avatar_agy);
         if let Some(s) = &mut self.ai.notify_focused_after_secs {
             *s = (*s).min(MAX_AFTER_SECS);
         }

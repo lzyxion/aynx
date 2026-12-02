@@ -58,7 +58,6 @@ import {
   type GoalViewWire,
   type RewindScope,
   type SessionAllowView,
-  type SideChatCli,
   type SideChatEv,
   type SideChatSnapshot,
   type BgTaskWire,
@@ -71,9 +70,9 @@ import { CliSettingsAsks, cliSettingsWanted } from "$lib/chat/cli-settings-ask";
 import { addSent, clearEnded, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
 import { adoptQueued, delivered, enqueue, queuedOf, slashText, takeQueued, type ChatTileQueued } from "$lib/chat-tile/chat-tile-queue";
 import { findPaneAnywhere, tabOfPane } from "$lib/app/tabs.svelte.js";
-import type { ChatTileSpec } from "$lib/session";
+import type { ChatTileCli, ChatTileSpec } from "$lib/session";
 import { chatTileModesOf, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierNowOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
-import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast, rememberCliSeen } from "$lib/app/chat-tile-seen";
+import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast, rememberCliLists, rememberCliSeen } from "$lib/app/chat-tile-seen";
 import { noteChatTileConversation, scheduleConversationRefresh, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
 import { refreshWorktreeChangesAfterTurn } from "$lib/app/worktrees.svelte.js";
 import { setChatTileBusy } from "$lib/app/chat-tile-busy";
@@ -112,7 +111,7 @@ export type { ChatTileRewindAsk, ChatTileRewindTrace } from "$lib/chat-tile/chat
 export interface ChatTileTarget {
   paneId: string;
   chat: string;
-  cli: SideChatCli;
+  cli: ChatTileCli;
   model: string;
   effort: string;
   cwd: string;
@@ -149,7 +148,7 @@ export interface ChatTileReviewTrace {
 }
 
 export interface ChatTileLive {
-  cli: SideChatCli;
+  cli: ChatTileCli;
   state: LiveState;
   epoch: number;
   seq: number;
@@ -262,15 +261,15 @@ const REVIEW_WAIT_MS = 15_000;
 /** 첫 보내기 전의 새 타일도 메뉴를 채우게 — 메모리뿐 · 저장하지 않는다 */
 const commandsCache = new Map<string, ChatTileCommands>();
 
-function cacheKey(cli: SideChatCli, cwd: string): string {
+function cacheKey(cli: ChatTileCli, cwd: string): string {
   return `${cli}|${cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}`;
 }
 
-function cachedCommands(cli: SideChatCli, cwd: string): ChatTileCommands | null {
+function cachedCommands(cli: ChatTileCli, cwd: string): ChatTileCommands | null {
   return commandsCache.get(cacheKey(cli, cwd)) ?? null;
 }
 
-function cacheCommands(cli: SideChatCli, cwd: string, c: ChatTileCommands): void {
+function cacheCommands(cli: ChatTileCli, cwd: string, c: ChatTileCommands): void {
   const k = cacheKey(cli, cwd);
   commandsCache.delete(k);
   commandsCache.set(k, c);
@@ -464,11 +463,10 @@ function openMode(tg: ChatTileTarget): ChatTileMode {
   return tg.conv ? { kind: "resume", conv: tg.conv } : { kind: "fresh", cwd: tg.cwd || null };
 }
 
-function asSeed(s: ChatTileSnapshot): SideChatSnapshot {
+function asSeed(s: ChatTileSnapshot): Omit<SideChatSnapshot, "cli"> {
   return {
     links: [],
     chat: s.chat,
-    cli: s.cli,
     model: s.model,
     effort: s.effort,
     epoch: s.epoch,
@@ -971,6 +969,8 @@ function apply(chat: string, e: ChatTileEvent): void {
     l.reviews = [...l.reviews, { key: `rv${++rewindSeq}`, at: Date.now(), code, label: ev.label }].slice(-PARTIALS_MAX);
   }
   if (ev.t === "ready" && typeof ev.model === "string" && ev.model !== "") l.cliModel = ev.model;
+  // 띄우기 전 메뉴의 CLI 별 기억 — Default 강도(`""`)는 고르지 않은 새 대화의 것만
+  if (ev.t === "ready" && !isRemote && tg && l.state.ready) rememberCliLists(tg.cli, l.state.ready, l.pick === "" && tg.conv === null);
   if (ev.t === "cliDefault") {
     l.cliDefault = l.pick === "" ? cliDefaultOf(ev) : null;
     if (typeof ev.defaultKnown === "boolean") l.defaultKnown = ev.defaultKnown;
@@ -1566,7 +1566,7 @@ export function newChatInPlace(tg: ChatTileTarget): boolean {
  * 다른 CLI 의 새 대화로 바꾼다 — 대화 기록은 CLI 마다 따로라 이어받지 않는다(하던 대화는 지난 대화 목록에 남는다).
  * 폴더만 물려준다 — 모델 · 강도 · 권한 모드 · 속도 등급은 CLI 마다 뜻이 다르다(모델 · 강도 · 권한 모드는 새 CLI 의 마지막 값). `draft` 는 새 몸의 입력 칸이 한 번 받는다(`takeChatTileDraft`).
  */
-export function switchChatTileCli(tg: ChatTileTarget, cli: SideChatCli, draft = ""): boolean {
+export function switchChatTileCli(tg: ChatTileTarget, cli: ChatTileCli, draft = ""): boolean {
   if (cli === (targets.get(tg.chat) ?? tg).cli) return false;
   return replaceInPlace(tg, newChatTileId(), { cli, ...lastPickFor(cli), ...lastPermModeSeed(cli) }, draft);
 }

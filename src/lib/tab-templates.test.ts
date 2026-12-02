@@ -335,6 +335,13 @@ describe("첫 AI 잎 — firstAiLeaf · withFirstAi", () => {
     expect(withFirstAi(ssh, { form: "terminal", autorun: "codex" })).toEqual({ kind: "ssh", alias: "web-01", autorun: "codex", cwd: "./api" });
   });
 
+  it("agy 로 바꾸면 MCP 표식을 싣지 않는다 — 앞 CLI 의 표식도 걷는다", () => {
+    const leaf: SavedNode = { kind: "local", autorun: "claude", cwd: ".", injectMcpToken: true };
+    expect(withFirstAi(leaf, { form: "terminal", autorun: "agy" })).toEqual({ kind: "local", autorun: "agy", cwd: "." });
+    const chat: SavedNode = { kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "agy", model: "", effort: "", cwd: "./api" } };
+    expect(withFirstAi(chat, { form: "terminal", autorun: "agy" })).toEqual({ kind: "local", autorun: "agy", cwd: "./api" });
+  });
+
   it("AI 잎이 없으면 트리 그대로", () => {
     const plain: SavedNode = { kind: "query", query: { connId: "c1" } };
     expect(withFirstAi(plain, { form: "terminal", autorun: "claude" })).toEqual(plain);
@@ -432,6 +439,18 @@ describe("첫 AI 칸의 모양 — 터미널 ↔ 채팅", () => {
     expect(sameAiLeaf(chat, "chat", "claude")).toBe(false);
     expect(sameAiLeaf(chat, "terminal", "codex")).toBe(false);
     expect(sameAiLeaf({ kind: "local", autorun: "npx some-agent" }, "terminal", "claude")).toBe(false);
+    const agy: SavedLeaf = { kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "agy", model: "", effort: "", cwd: "./api" } };
+    expect(sameAiLeaf(agy, "chat", "agy")).toBe(true);
+    expect(sameAiLeaf(agy, "chat", "claude")).toBe(false);
+    expect(sameAiLeaf(chat, "chat", "agy")).toBe(false);
+  });
+
+  it("Antigravity 채팅 칸 — 첫 AI 칸으로 갈고 · 저장은 계획 모드를 걷는다", () => {
+    expect(withFirstAi(termLeaf, chatPatch({ cli: "agy" }))).toEqual({ kind: "chat", chat: { chatId: CHAT_ID, cli: "agy", model: "", effort: "", cwd: "./web" } });
+    const tree = leafOf(newChatTilePane({ chatId: CHAT_ID, cli: "agy", model: "gemini-4-neon", effort: "", cwd: "D:/w", permMode: "plan" }));
+    expect(templateFromTree(tree, null).root).toEqual({ kind: "chat", chat: { chatId: TEMPLATE_CHAT_ID, cli: "agy", model: "gemini-4-neon", effort: "", cwd: "D:/w" } });
+    const auto = leafOf(newChatTilePane({ chatId: CHAT_ID, cli: "agy", model: "", effort: "", cwd: "D:/w", permMode: "auto" }));
+    expect(templateFromTree(auto, null).root).toMatchObject({ chat: { cli: "agy", permMode: "auto" } });
   });
 });
 

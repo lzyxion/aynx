@@ -200,7 +200,7 @@ export type AiIconStyle = keyof typeof AI_ICON_STYLES;
 export const DEFAULT_AI_ICON_STYLE: AiIconStyle = "logo";
 
 /** 키는 로고 이름(`aiIconName`)과 같은 CLI 낱말, 값은 앱 아이콘 id(내장 키) */
-export const DEFAULT_AI_AVATARS = { claude: "claude", codex: "gpt" } as const;
+export const DEFAULT_AI_AVATARS = { claude: "claude", codex: "gpt", agy: "gemini" } as const;
 
 /** 키가 그대로 `[terminal] right_click` 에 저장된다 */
 export const RIGHT_CLICK_MODES = {

@@ -1,6 +1,6 @@
 //! 앱 아이콘 고르기 — 창 · 작업 표시줄 아이콘을 내장 캐릭터 아이콘이나 사용자가 넣은 그림 중 하나로 바꾼다
 //! (docs/log/2026-10-04-app-icon-switch.md · docs/log/2026-10-22-custom-app-icon.md).
-//! 후보(내장 넷 + 사용자 그림)가 곧 앱의 아바타 라이브러리다 — 같은 id 를 `[app] app_icon` · `[ai] avatar_claude` · `avatar_codex` ·
+//! 후보(내장 넷 + 사용자 그림)가 곧 앱의 아바타 라이브러리다 — 같은 id 를 `[app] app_icon` · `[ai] avatar_claude` · `avatar_codex` · `avatar_agy` ·
 //! 오케스트레이션 아티스트(`orchestration/artists.rs` 의 `icon_ok` 가 [`normalize`] 를 빌린다)가 함께 쓴다(docs/log/2026-10-31-avatars.md).
 //!
 //! 불변식:

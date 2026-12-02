@@ -6,7 +6,7 @@
 <a id="inv-1"></a>
 ## 1. Aynx 세션 서버의 MCP 등록 범위
 
-- **Aynx 세션 서버는 CLI 전역에 등록하지 않는다 — Aynx 가 띄우는 로컬 AI 타일(터미널 · 채팅 모양)과 감싸개가 있는 로컬 셸 타일(PowerShell · Git Bash · 셸 통합 켬 — 그 셸에서 친 `claude` · `codex`)에만 실리고 MCP 토큰은 사용자 CLI 설정 파일에 없다** → [docs/log/2026-10-03-mcp-sessions-inject.md](log/2026-10-03-mcp-sessions-inject.md) · [docs/log/2026-10-26-agent-enable.md](log/2026-10-26-agent-enable.md).
+- **Aynx 세션 서버는 CLI 전역에 등록하지 않는다 — Aynx 가 띄우는 로컬 AI 타일(터미널 · 채팅 모양)과 감싸개가 있는 로컬 셸 타일(PowerShell · Git Bash · 셸 통합 켬 — 그 셸에서 친 `claude` · `codex`)에만 실리고 MCP 토큰은 사용자 CLI 설정 파일에 없다** — 로컬 AI 타일 가운데 **agy(Antigravity)의 터미널 모양에는 MCP 를 싣지 않는다**(agy 의 MCP 설정이 전역 · 프로젝트 파일뿐이라 세션 한정 수단이 없다 · `agent_args::mcp_agent`) · **agy 채팅 모양에는 세션 서버와 사람이 고른 외부 MCP 를 ACP 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)로 싣는다**(세션 서버의 토큰 자리는 전문 9 · 판정은 전역 `[ai] mcp_sessions_enabled` 하나 — `agent_mcp::chat_tile_pref_on` · 외부 MCP 는 Claude · Codex 채팅 타일과 같은 고르기 · 준비 — 대상 판정은 채팅 타일 능력 `agent_args::chat_mcp_agent` 이고 티켓이 남는 자리는 전문 3) → [docs/log/2026-10-03-mcp-sessions-inject.md](log/2026-10-03-mcp-sessions-inject.md) · [docs/log/2026-10-26-agent-enable.md](log/2026-10-26-agent-enable.md).
 
 <a id="inv-2"></a>
 ## 2. 볼트와 비밀
@@ -53,7 +53,8 @@
   때문에, 이 값만은 볼트가 **열려 있는 동안** **세션 서버의** 루프백 실행 브로커가 `aynx mcp-run` 도우미(별도
   프로세스)를 거쳐 그 서버 자식 환경에 평문으로 넘긴다. 브로커는 64자 실행 티켓만 확인하고 상대
   프로세스는 확인하지 않는다. 티켓은 Claude `--mcp-config` 파일·Codex `-c` 인자(셸 첫 입력 → 스크롤백·
-  셸 히스토리 · 감싸개가 있는 로컬 셸 타일은 그 타일의 장식 파일)에 남고 설정을 바꾸거나 세션 서버가 끝날 때까지(GUI 를 꺼도 산다) 다시 쓸 수 있다 — 그러니 **이 값은 같은 사용자 계정의
+  셸 히스토리 · 감싸개가 있는 로컬 셸 타일은 그 타일의 장식 파일) · agy 채팅 타일 · 사이드 채팅의 대화 DB(`~/.gemini/antigravity-cli/conversations/<대화 id>.db` —
+  세션 열기 줄의 `mcpServers` 를 agy 가 그대로 남긴다 · 도우미 인자 · 프록시 URL)에 남고 설정을 바꾸거나 세션 서버가 끝날 때까지(GUI 를 꺼도 산다) 다시 쓸 수 있다 — 그러니 **이 값은 같은 사용자 계정의
   프로세스, 그 타일(로컬 AI 타일 · 감싸개가 있는 로컬 셸 타일 전부)의 AI 에이전트 자신을 포함해, 에게 노출된다고 본다**(마스터 암호는 볼트를 여는
   순간만 지킨다). 알고 받은 한계(사용자 결정): 평문 `.mcp.json` 과 같은 등급이고, 디스크·
   설정 파일·프런트·MCP RPC 에는 여전히 값이 없다. 볼트가 잠기면 브로커도 값을 내주지 않는다 →
@@ -80,7 +81,15 @@
   토큰 · 타일 토큰 · AI 가 쓴 글에는 없다 · 허용 목록의 종류는 서버가 그 기다리는 요청에서 읽는다(프런트가 보낸 글자를 믿지 않는다). 대신 답하는 것은 카드가 되는
   네 종류(채팅 폴더 밖 읽기 · 파일 바꾸기 · 샌드박스 밖 명령 · 실은 외부 MCP 서버의 도구)뿐이고 대화형 도구 · 그 밖의 서버 요청은 Auto 여도 거절이며, CLI 쪽
   제한(Claude `--tools` 다섯 · Codex `read-only` 샌드박스 + `on-request`)은 그대로다 — Auto 는 범위를 넓히지 않고 사람이 그 채팅에 위임한 사전 정책이다(범위 = 그 채팅의
-  그 네 종류). 사이드 채팅의 압축(`side_chat_compact`) · MCP 상태 읽기(`side_chat_mcp_status`) · 모델 메뉴의 설정 읽기(`side_chat_cli_settings`) · Codex 속도(`side_chat_set_tier` — stdin 없음)도 사람의
+  그 네 종류). **예외 — agy(Antigravity) 사이드 채팅**(2026-12-02 사용자 결정): (가) agy 에는 CLI 쪽 도구 제한 · 샌드박스가 없다 — 띄울 때 agy 의 모드를
+  `default` 로 고정하는 것이 전부다(세우지 못하면 띄우지 않는다). (나) 서버(세션 서버 안 고정 규칙 층 `side_chat::agy_side`)가 모드와 무관하게 카드 없이 내는 답은
+  **고정 허용**(그 세션 열기 줄에 실제로 실은 Aynx 세션 서버의 읽기 일곱 — 채팅 토큰이 연결한 타일로 좁혀진다 · `by: fixed`)과 **고정 거절**(싣지 않은 MCP 서버의 도구 ·
+  실은 Aynx 서버의 일곱 밖 도구 · MCP 가 아닌 그 밖의 도구 — 알림 `denied-by-policy` · **Auto 여도 거절**)이다. (다) 카드가 되는 것은 셸 명령 · 파일 편집 · 사람이
+  사이드 채팅에 고른 외부 MCP 서버의 도구 셋이고, 그 셋에는 Claude · Codex 와 같은 **사람이 그 채팅에 정한 모드 · 허용 목록**(같은 저장 · 같은 op · 종류 `command` ·
+  `fileChange` · `mcp:<서버>`)이 적용된다(2026-12-02 사용자 결정). agy 에는 CLI 쪽 제한이 없어 위의 "Auto 는 범위를 넓히지 않는다" 가 성립하지 않는다 — **agy 채팅의
+  Auto 는 그 채팅의 모든 셸 명령 · 파일 편집 · 고른 외부 MCP 도구를 묻지 않고 허용한다.** (라) 사용자 자신의 agy 설정(권한 규칙 · 훅 · 규칙 파일 · 자체 MCP 서버)은 그대로
+  적용되고, agy 가 신뢰한 폴더(채팅 폴더 `%APPDATA%\aynx\sidechat\…` 를 포함하는 폴더)의 편집은 `default` 여도 묻지 않는다 — 알고 받은 한계.
+  사이드 채팅의 압축(`side_chat_compact`) · MCP 상태 읽기(`side_chat_mcp_status`) · 모델 메뉴의 설정 읽기(`side_chat_cli_settings`) · Codex 속도(`side_chat_set_tier` — stdin 없음)도 사람의
   Tauri 명령 하나씩이고(판 48 · 채팅 타일의 같은 op 와 같은 판정) 서버는 스스로 압축하거나 읽지 않는다. **채팅 모양 AI 타일의 권한 답은 사람의 그 자리 결정뿐**이다(창의 카드, 또는 메신저 다리의 [허용] · [거절] — 아래 메신저 다리). 서버가 대신 답하는 모드 · 허용 목록은 없다. [이 대화에서 늘 허용]은
   사람이 누른 CLI 자신의 세션 규칙(설정 파일에 쓰지 않음 — 서버가 대기 기록에서 고른 제안을 목적지 `session` 으로 고쳐 싣는다 · 터미널 모양 카드와 같은 판정)이다. 입력 칸의 권한 모드 칩은 CLI
   자신의 모드(TUI 의 Shift+Tab)를 사람이 고르는 것이다. Claude 는 bypass · 묻지 않기를 내지 않는다. **Codex 는(2026-11-30 사용자 결정) 협업 모드(default · plan —
@@ -187,7 +196,11 @@
   조율하지도 못한다** — 타일의 목록에 타일 도구 · 조율 도구가 없고, 불러도 서버가 거절한다(호출자 갈래에 타일이 없어 모르는 도구 — 시험
   `tile_token_cannot_open_or_coordinate`).
   **채팅 모양 AI 타일**은 세션이 없어 `crate::chat_token` 의 채팅 타일 토큰(종류 `tile` — `(채팅, 프로세스 세대)`)을 받는다. 범위는 터미널 모양
-  AI 타일과 같고(13 + DB · 조율 없음), 값은 그 프로세스의 임시 `--mcp-config` · 환경에만 둔다.
+  AI 타일과 같고(13 + DB · 조율 없음), 값은 그 프로세스의 임시 `--mcp-config` · 환경에만 둔다 — 예외 하나: **agy(Antigravity) 채팅 타일은 ACP 세션 열기 줄
+  (`session/new` · `session/resume` 의 `mcpServers` Bearer 머리글)로 받고, agy 는 그 값을 자기 대화 DB 파일(`~/.gemini/antigravity-cli/conversations/<대화 id>.db`)에 남긴다**
+  (값은 `(채팅, 프로세스 세대)` 토큰이고 그 프로세스가 끝나면 서버가 거둔다 — 토큰 표는 메모리뿐). agy 터미널 모양 타일은 토큰을 받지 않는다.
+  **agy 사이드 채팅도 같은 예외다** — 사이드 채팅 토큰(종류 `side` — 읽기 일곱 · 연결한 타일만)을 같은 세션 열기 줄로 받고 agy 대화 DB 에 남는다(함께 실은 외부
+  서버의 실행 티켓 · 프록시 URL 도 그 줄에 든다 — 전문 3 의 agy 대화 DB 와 같은 자리).
   **조정자 토큰은 없다 — 조정자는 프로듀서 채팅의 채팅 토큰(종류 `producer`)에 서버 표가 붙인 역할**(Run 세대 ↔ 자리 묶음
   `Slot.coordinator = (gen, Seat{chat, proc})` — 묶음이 서는 길은 둘뿐: **사람의 앨범 시작 op**(`producer_album_start` — **Run 은 이 길로만 열린다** · 띄운 세대 · 묶음 · 귀속과 Run 이 한 잠금에서) ·
   조정자 없는 멈춘 Run 을 **그 앨범에 귀속된** 프로듀서 채팅이 `adopt_run`(세대 +1 · 알림 `run-adopted` · 판정은 `adopt_verdict` 하나 · 시간 한도 · 보류는 `not-adoptable` · 사람 [재개] 는
@@ -247,6 +260,8 @@
   (같은 장식의 Codex `Interrupt` 훅만은 **신호 경로**로 그 타일의 신호 전용 토큰을 써 `interrupt` 하나를 보낸다 — 상태 점 전용 그대로 ·
   대화 면 [중지]는 Esc 키 하나(사람 키) + 서버 op `agent_state_interrupt`.)
   채팅 모양 AI 타일은 신호 · 권한 결정 토큰이 없다(상태 · 권한은 구조화 통로로).
+  **agy(Antigravity) 훅은 로컬만** — 이 PC 의 `~/.gemini/config/hooks.json` 에 사람이 [설치] 를 눌렀을 때만 쓰고(신호 전용 · 권한 훅 없음),
+  원격 훅 · PATH 심 · 원격 프로젝트 · 호스트별 인자에는 agy 가 없다(`agent_args::remote_agent` · `agent_hooks` 의 원격 명령은 거절).
 
 <a id="inv-12"></a>
 ## 12. 에이전트 포워딩

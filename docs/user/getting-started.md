@@ -114,6 +114,8 @@ Ask a quick question without leaving your work. The chips under the message box 
 
 The **Manual** · **Auto** chip next to the model sets how the chat asks for permission. **Manual** asks with a card (**Allow once**, **Allow in this chat** or **Deny**); **Auto** lets the app answer file changes, commands and MCP tool calls for you. New chats start in the mode you picked last.
 
+**Antigravity** can be picked as the side chat's agent too. The chip and cards work the same, but Antigravity has no tool limits set at launch, so **Auto** allows every shell command, file change and picked MCP tool in that chat without asking. Antigravity itself does not ask about file changes in folders it trusts, even in **Manual**.
+
 The side chat shares the chat tile's gauges: the ring next to **+** shows how full the context is (click it for the numbers, **Compact now**, and an **MCP** line that shows the state of each MCP server), a model you have not picked shows the CLI's real model name dimmed, and Codex chats pick a **Speed** in the model menu.
 
 ## 8. Session sheet

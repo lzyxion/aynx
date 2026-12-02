@@ -17,7 +17,7 @@
   import InfoNote from "$lib/settings/InfoNote.svelte";
   import NotePopover from "$lib/settings/NotePopover.svelte";
   import { closeNote } from "$lib/settings/note-popover.svelte.js";
-  import { MAX_SCROLLBACK, MIN_SCROLLBACK } from "$lib/session";
+  import { MAX_SCROLLBACK, MIN_SCROLLBACK, remoteCapable } from "$lib/session";
   import { tabOfField, type HostFormTab } from "$lib/host-form-tabs";
   import { t, type Key } from "$lib/i18n/i18n.svelte.js";
   import { isRemote } from "$lib/ipc";
@@ -130,7 +130,8 @@
     }
     if (argsTargets.length > 0 || argsTargetsTried) return;
     argsTargetsTried = true;
-    void agentArgsTargets().then((list) => (argsTargets = list));
+    // 원격을 받지 않는 CLI(agy)는 호스트에 칸이 없다
+    void agentArgsTargets().then((list) => (argsTargets = list.filter(remoteCapable)));
   });
   let argsPreview = $state<Record<string, AgentLaunchPreview | null>>({});
 

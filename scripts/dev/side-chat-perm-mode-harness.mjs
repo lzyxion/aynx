@@ -6,6 +6,9 @@
 // ④ Auto(강조색) ⑤ 대신 답한 끝난 한 줄 ⑥ 독 320 ⑦ 설정 › MCP 에 묻지 않기 없음 · B 원격 데스크톱 · C 폰(44px · 화면 안).
 // 2026-12-01 두 면 맞추기: 카드의 판 = 채팅 타일 카드(머리 · 무엇을 줄 · 경로 · 색 diff) · ⑧ 카드 키 Ctrl+1/2/3(단추 순서 · Ctrl 을 누르는 동안만 번호 ·
 // 독 밖 포커스 · 메뉴는 안 받음) · Esc(턴 중 = 정지 · 메뉴 먼저 · 턴 없으면 독 닫기) · 입력 칸 글 · D Codex 채팅(독 320 · 파일 변경 · 명령 · 안내 줄).
+// 2026-12-02 E Antigravity 채팅(목록에 agy 가 있는 것은 E 의 스텁뿐 — A~D 는 그대로): CLI 고르기 · 칩 · 메뉴 · 카드는 Claude · Codex 와 같다(메뉴 두 줄 ·
+// 카드 단추 셋 · [이 채팅에서 허용] 뒤 허용 목록 줄 '셸 명령' · Auto 로 바꾸기) · 명령 · 파일 편집 카드 · 고정 허용 줄 · denied-by-policy 알림 ·
+// 컨텍스트 풍선에 압축 · MCP 줄 없음 · 연결 칩 · 폰. 고정 허용은 Rust `side_chat/agy_side.rs` 처럼 `permissionAuto{by: fixed}` 하나만 쏜다.
 //
 //   node scripts/dev/run-harness.mjs side-chat-perm-mode-harness.mjs <outdir> --size 1280x860
 import { waitBoot } from "./boot-wait.mjs";
@@ -150,7 +153,7 @@ const stub = (remote, cli = "claude") => `
     restore_done_sessions: { closed: 0, unclaimed: 0 },
     list_hosts: { hosts: [], warnings: [] },
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
-    list_ai_clis: [{ id: 'claude', name: 'Claude Code', command: 'claude', installed: true }, { id: 'codex', name: 'Codex', command: 'codex', installed: true }],
+    list_ai_clis: [{ id: 'claude', name: 'Claude Code', command: 'claude', installed: true }, { id: 'codex', name: 'Codex', command: 'codex', installed: true }${cli === "agy" ? ", { id: 'agy', name: 'Antigravity', command: 'agy', installed: true }" : ""}],
     mcp_status: { clis: [{ id: 'claude', name: 'Claude Code', installed: true, registered: true }, { id: 'codex', name: 'Codex', installed: true, registered: true }] },
     list_group_meta: {}, list_host_meta: {}, list_snippets: [], list_forwards: [],
     session_stats: { bytes: 0 }, local_cwd: null, report_session: null, update_session_context: null,
@@ -613,6 +616,137 @@ check("D 명령 카드 — 명령 · 폴더 · 이유 따로 · 잘림 경고 �
   ["명령을 실행하려 합니다", "npm install --save-dev left-pad", "C:\\src\\proj", "needs network to install packages", true, true, true]);
 check("D 답한 카드 = 흐린 카드 + 허용했습니다 줄", (await cardInfo(D, "x1")).result, "허용했습니다");
 await shot("codex-perm-command-320.png");
+
+// ═══ E. Antigravity 채팅 — 칩 · 메뉴 · 카드는 Claude · Codex 와 같다 · 압축 · MCP 줄 없음 · 연결 칩 그대로 ═══════════════
+await bootPage({ remote: false, width: 1280, height: 860, cli: "agy" });
+LABEL = "main";
+errors.length = 0;
+evSeq = 2;
+const e0 = await callCount();
+await ev(`(async () => (await ${DOCK}).openChatDock())()`);
+check("E agy 독 · 모드 칩", await waitFor(`!!document.querySelector('${D}.open [data-chat-perm-chip]')`), true);
+await sleep(500);
+check("E 입력 칸 글 = \"Antigravity에게 메시지 보내기\"", await ev(`document.querySelector('${D} textarea[data-flip-input]').placeholder`), "Antigravity에게 메시지 보내기");
+await clickAt(`document.querySelector('${D} [data-chat-model-chip]')`);
+await waitFor(`!!document.querySelector('[data-flip-model-menu] [data-flip-cli-row]')`, 3000);
+await sleep(300);
+check("E CLI 고르기 = Claude Code · Codex · Antigravity(차례) · 지금 = Antigravity",
+  await evj(`JSON.stringify([...document.querySelectorAll('[data-flip-model-menu] [data-flip-cli]')].map((b) => [b.dataset.flipCli, b.querySelector('.seg-name').textContent.trim(), b.getAttribute('aria-checked') === 'true']))`),
+  [["claude", "Claude Code", false], ["codex", "Codex", false], ["agy", "Antigravity", true]]);
+await shot("agy-cli-picker.png");
+await key("Escape");
+const g0 = await chipInfo(D);
+check("E 칩 = Manual · 중성 면 · 겹침 없음", [g0.mode, g0.word, g0.accentBg, g0.noOverlap], ["manual", "Manual", false, true]);
+await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
+await sleep(300);
+const gm = await menuInfo();
+check("E 메뉴 = 라디오 둘(Manual ✓ · agy 설명 / Auto · 기존 설명) · 허용 목록 없음 · 화면 안",
+  [gm.modes, gm.head, gm.allow, gm.inView],
+  [[["manual", "menuitemradio", true, "셸 명령 · 파일 바꾸기는 카드로 묻습니다 — Antigravity 가 신뢰한 폴더에서는 파일 바꾸기를 묻지 않습니다"],
+    ["auto", "menuitemradio", false, "파일 바꾸기 · 명령 · MCP 도구까지 묻지 않습니다"]], null, [], true]);
+await shot("agy-perm-menu.png");
+await key("Escape");
+// 셸 명령 카드 — 단추 셋 · 명령 = 설명 글
+await emit({ t: "turnStarted", turn: null });
+await emit({ t: "permission", requestId: "g1", kind: "command", title: "Run command", detail: "npm test -- --run", toolName: "run_command" });
+await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="g1"]')`, 3000);
+await focusInput();
+await sleep(300);
+const gk1 = await cardInfo(D, "g1");
+const gb1 = await bodyInfo(D, "g1");
+console.log("info agy 명령 카드:", JSON.stringify([gk1, gb1]));
+check("E 명령 카드 — 단추 셋(Claude · Codex 와 같은 차례) · 머리 · 명령 · 번호 1 · 2 · 3", [gk1.buttons, gb1.head, gb1.kind, gb1.command, gb1.hints],
+  [[["sideChatAllow", "허용 한 번"], ["sideChatDeny", "거절"], ["sideChatAllowChat", "이 채팅에서 허용"]], "Antigravity가 권한을 묻고 있습니다", "명령을 실행하려 합니다", "npm test -- --run",
+    ["1:Control+1", "2:Control+2", "3:Control+3"]]);
+await shot("agy-perm-command.png");
+let ge = await callCount();
+await ctrlKey("Digit3");
+check("E Ctrl+3 = [이 채팅에서 허용] = decide{allow, remember: true}", await decides(ge), [["g1", "allow", true]]);
+await emit({ t: "permissionResolved", requestId: "g1", decision: "allow", by: "human" });
+await emit({ t: "permPolicy", mode: "manual", allow: ["command"] });
+await sleep(300);
+check("E 허용 목록이 서면 칩 = Manual 그대로", (await chipInfo(D)).mode, "manual");
+await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
+await sleep(300);
+const gm2 = await menuInfo();
+check("E 메뉴의 허용 목록 = \"이 채팅에서 허용한 것\" · 셸 명령(샌드박스 낱말 아님)", [gm2.head, gm2.allow], ["이 채팅에서 허용한 것", [["command", "셸 명령"]]]);
+await shot("agy-perm-menu-allowed.png");
+await key("Escape");
+// 파일 편집 카드 — 설명 = 경로 줄 + unified diff(`side_chat/agy.rs` 의 edit_card)
+await emit({ t: "permission", requestId: "g2", kind: "fileChange", title: "Edit main.ts", detail: "src/main.ts\n@@ -1,1 +1,1 @@\n-a\n+b\n", toolName: "replace_file_content" });
+await waitFor(`!!document.querySelector('${D} [data-side-chat-perm="g2"]')`, 3000);
+await focusInput();
+await sleep(300);
+const gb2 = await bodyInfo(D, "g2");
+check("E 파일 편집 카드 — 경로 · 색 diff · 단추 셋 · 가로 넘침 없음",
+  [gb2.files, gb2.rows, (await cardInfo(D, "g2")).buttons.length, gb2.noHScroll], ["src/main.ts", ["hunk@@ -1,1 +1,1 @@", "-a", "+b"], 3, true]);
+await shot("agy-perm-file.png");
+ge = await callCount();
+await ctrlKey("Digit2");
+check("E Ctrl+2 = [거절]", await decides(ge), [["g2", "deny", false]]);
+await emit({ t: "permissionResolved", requestId: "g2", decision: "deny", by: "human" });
+// Auto 로 — 같은 op · 칩 강조색
+await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
+ge = await callCount();
+await clickAt(`document.querySelector('[data-perm-mode="auto"]')`);
+await sleep(500);
+const ga = await chipInfo(D);
+check("E Auto 고르기 = side_chat_set_perm_mode{auto} · 메뉴 닫힘 · 칩 Auto · 강조색 면",
+  [(await callsOf("side_chat_set_perm_mode", ge)).map((a) => [a.chat, a.mode]), await ev(`!!document.querySelector('[data-chat-perm-menu]')`), ga.mode, ga.word, ga.accentBg],
+  [[["chat-a", "auto"]], false, "auto", "Auto", true]);
+await shot("agy-perm-chip-auto.png");
+// 서버가 Auto 로 대신 답한 줄 · 고정 허용(Aynx 읽기 도구 — `permissionResolved` 없음) · 고정 거절 알림
+await emit({ t: "permissionAuto", requestId: "g4", kind: "command", title: "Run command", toolName: "run_command", by: "auto" });
+await emit({ t: "permissionResolved", requestId: "g4", decision: "allow", by: "auto" });
+await emit({ t: "permissionAuto", requestId: "g3", kind: "mcpTool", title: "aynx · list_sessions", toolName: "mcp_aynx-sessions_list_sessions", by: "fixed" });
+await emit({ t: "notice", code: "denied-by-policy", detail: "tool" });
+await sleep(400);
+const gl4 = await cardInfo(D, "g4");
+const gl3 = await cardInfo(D, "g3");
+check("E Auto 로 대신 답한 줄 = 기존 글", [gl4.auto, gl4.buttons.length, gl4.result], ["auto", 0, "Auto 로 허용했습니다"]);
+check("E 고정 허용 = 끝난 한 줄 · 고정 허용 글 · 그림이 Auto 줄과 다름(방패)",
+  [gl3.auto, gl3.buttons.length, gl3.result, await ev(`document.querySelector('${D} [data-side-chat-perm="g3"] .perm-auto-icon svg')?.outerHTML === document.querySelector('${D} [data-side-chat-perm="g4"] .perm-auto-icon svg')?.outerHTML`)],
+  ["fixed", 0, "Aynx 읽기 도구라 묻지 않고 허용했습니다", false]);
+check("E denied-by-policy 알림 글", await ev(`document.querySelector('${D} [data-side-chat-notice="denied-by-policy"]')?.textContent.trim() ?? null`), "사이드 채팅에서 허용하지 않는 요청이라 묻지 않고 거절했습니다.");
+await shot("agy-policy-lines.png");
+// 컨텍스트 고리 풍선 — 압축 · MCP 줄 없음
+await emit({ t: "contextUsage", used: 40000, window: 200000, source: "tokenUsage" });
+await waitFor(`!!document.querySelector('${D} [data-chat-tile-context]')`, 3000);
+await clickAt(`document.querySelector('${D} [data-chat-tile-context]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 3000);
+await sleep(300);
+check("E 컨텍스트 풍선 = agy 꼴 · 압축 단추 · 지침 칸 · MCP 줄 없음",
+  [await ev(`document.querySelector('[data-chat-tile-context-popover]').dataset.chatTileContextPopover`), await ev(`!!document.querySelector('[data-chat-tile-compact], [data-chat-tile-compact-instr]')`), await ev(`!!document.querySelector('[data-chat-tile-context-mcp]')`)],
+  ["agy", false, false]);
+await shot("agy-context.png");
+await key("Escape");
+// 타일 연결 줄 — agy 채팅에도 다른 CLI 와 같이 선다(고르기 · 칩은 `side-chat-composer-harness` ④ 가 CLI 와 무관하게 본다 — 이 판에는 연결할 타일이 없다)
+await clickAt(`document.querySelector('${D} [data-chat-plus]')`);
+await waitFor(`!!document.querySelector('[data-toolbar-menu]')`, 3000);
+check("E [+] 메뉴에 타일 연결 줄", await ev(`(() => { const b = document.querySelector('[data-toolbar-menu] [data-menu-key="link"]'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true'; })()`), true);
+await shot("agy-plus-menu.png");
+for (let i = 0; i < 3 && (await ev(`!!document.querySelector('[data-toolbar-menu]')`)); i++) await key("Escape");
+check("E 부르지 않은 op — 압축 · MCP 상태 · CLI 설정 읽기 (모드 바꾸기는 Auto 고르기 한 번뿐)",
+  await Promise.all(["side_chat_set_perm_mode", "side_chat_compact", "side_chat_mcp_status", "side_chat_cli_settings"].map(async (c) => (await callsOf(c, e0)).length)),
+  [1, 0, 0, 0]);
+
+// 폰 — 같은 문 · 같은 칩 · 단추 셋
+await bootPage({ remote: true, width: 390, height: 844, mobile: true, cli: "agy" });
+LABEL = "remote-h-1";
+errors.length = 0;
+evSeq = 2;
+await waitFor(`!!document.querySelector('[data-signal="side-chat"]')`, 8000);
+await ev(`document.querySelector('[data-signal="side-chat"]').click()`);
+check("E 폰 덮개 — 모드 칩 Manual", await waitFor(`document.querySelector('${M} [data-chat-perm-chip]')?.dataset.chatPermChip === 'manual'`), true);
+await emit({ t: "permission", requestId: "gp", kind: "command", title: "Run command", detail: "dir", toolName: "run_command" });
+await waitFor(`!!document.querySelector('${M} [data-side-chat-perm="gp"]')`, 3000);
+await sleep(300);
+const gpk = await cardInfo(M, "gp");
+check("E 폰 카드 — 단추 셋 · 카드 안", [gpk.buttons.length, gpk.inside], [3, true]);
+await shot("agy-phone-card.png");
 
 if (errors.length) console.log("ERRORS\n  " + errors.join("\n  "));
 check("잡히지 않은 예외 · 콘솔 오류 0", errors.length, 0);

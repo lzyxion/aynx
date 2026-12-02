@@ -1431,7 +1431,7 @@ fn producer_and_core_know_nothing_of_the_side_chat_policy() {
         ("server/chat_proc/io.rs", include_str!("../server/chat_proc/io.rs")),
         ("side_chat/guard.rs", include_str!("guard.rs")),
     ] {
-        for bad in ["perm::", "PermissionAuto", "answer_by", "ResolvedBy::Auto", "ResolvedBy::Remembered"] {
+        for bad in ["perm::", "PermissionAuto", "answer_by", "ResolvedBy::Auto", "ResolvedBy::Remembered", "ResolvedBy::Fixed"] {
             assert!(!src.contains(bad), "{name} 에 {bad}");
         }
     }

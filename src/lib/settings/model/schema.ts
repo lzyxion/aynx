@@ -142,6 +142,7 @@ export interface AiPrefs {
   /** 앱 아이콘 id(내장 키 · `user-<12hex>`) */
   avatar_claude?: string | null;
   avatar_codex?: string | null;
+  avatar_agy?: string | null;
   /** 옛 칸 — 정규화가 `character` 를 `icon_style = "avatar"` 로 옮기고(새 칸이 비었을 때만) 버린다(Rust 도 같다) */
   loading_art?: string | null;
   /**

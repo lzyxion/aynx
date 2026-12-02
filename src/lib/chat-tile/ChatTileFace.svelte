@@ -69,7 +69,8 @@
   import { mcpSummary } from "$lib/chat-tile/chat-tile-mcp";
   import type { Key } from "$lib/i18n/keys";
   import { filesAfter, rewindable, rewindScopes, userTurnsFrom } from "$lib/chat-tile/chat-tile-rewind";
-  import type { RewindScope, SideChatCli } from "$lib/side-chat-api";
+  import type { RewindScope } from "$lib/side-chat-api";
+  import type { ChatTileCli } from "$lib/session/spec";
   import {
     exactSlash,
     skillsInText,
@@ -144,7 +145,8 @@
   import { loadCodexModels, type CodexModels } from "$lib/app/side-chats.svelte.js";
   import { sideChatEffortChoices, sideChatModelChoices } from "$lib/side-chat";
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
-  import { modelLabel, orderModels } from "$lib/model-order";
+  import { cliListsFor } from "$lib/app/chat-tile-seen";
+  import { modelLabel, orderModelsOf } from "$lib/model-order";
   import { aiDisplayName } from "$lib/pane-icons";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import { DocImageCache } from "$lib/doc-images.svelte";
@@ -491,11 +493,18 @@
     if (modelLocked || !visible) modelOpen = false;
   });
 
+  // `ready` 가 없으면 그 CLI 가 지난번 `ready` 로 알린 것(`cliListsFor` — 읽기는 반응하지 않는다) → 내장 표.
+  // 오케스트레이션 표(`RoleCli`)에 없는 Antigravity 의 내장 표는 비어 있다
+  const TILE_MODELS: Readonly<Record<ChatTileCli, readonly string[]>> = { ...MODEL_SUGGESTIONS, agy: [] };
+  const TILE_EFFORTS: Readonly<Record<ChatTileCli, readonly string[]>> = { ...EFFORTS, agy: [] };
+  const known = $derived(st?.ready ?? cliListsFor(target.cli));
+
   const models = $derived.by<FlipModelRow[]>(() => {
-    const ready = st?.ready ?? null;
+    const ready = known;
     const suggestions =
-      ready && ready.models.length > 0 ? ready.models : [...MODEL_SUGGESTIONS[target.cli], ...(isCodex ? (codexList?.models ?? []) : [])];
-    const list = dropDefaultAlias(orderModels(sideChatModelChoices(model, isCodex ? codexList?.configured : null, suggestions)), model);
+      ready && ready.models.length > 0 ? ready.models : [...TILE_MODELS[target.cli], ...(isCodex ? (codexList?.models ?? []) : [])];
+    const choices = sideChatModelChoices(model, isCodex ? codexList?.configured : null, suggestions);
+    const list = dropDefaultAlias(orderModelsOf(target.cli, choices), model);
     return [
       {
         value: "",
@@ -508,7 +517,7 @@
     ];
   });
   const efforts = $derived.by<string[]>(() => {
-    const list = sideChatEffortChoices(st?.ready?.efforts ?? null, model, EFFORTS[target.cli]);
+    const list = sideChatEffortChoices(known?.efforts ?? null, model, TILE_EFFORTS[target.cli]);
     return effort === "" || list.includes(effort) ? list : [effort, ...list];
   });
   /** Codex 속도 등급 — 지금 모델이 알린 것만(Claude 는 늘 빈 목록) */
@@ -587,7 +596,7 @@
   let aiList = $state<AiCli[] | null>(null);
   if (!isRemote) void knownAiClis().then((v) => (aiList = v));
   /** 런처 [채팅] 과 같은 출처 — 지금 CLI 가 목록에서 빠졌어도(끈 에이전트) 고른 칸은 남긴다 */
-  const cliChoices = $derived.by((): { id: SideChatCli; name: string }[] => {
+  const cliChoices = $derived.by((): { id: ChatTileCli; name: string }[] => {
     if (!aiList) return [];
     const list = offeredAiClis(aiList, settings.disabledAgents).flatMap((c) => (chatTileCli(c.id) ? [{ id: c.id, name: c.name }] : []));
     return list.some((c) => c.id === target.cli) ? list : [{ id: target.cli, name: agent }, ...list];
@@ -1487,7 +1496,8 @@
     ev.stopPropagation();
     if (r.action === "close") closeInnermost();
     else if (r.action === "stop") stop();
-    else if (r.action === "rewind" && live && !live.gone) void openPicker();
+    // Antigravity 는 되감기가 없다 — 두 번 누름은 아무 일도 하지 않는다(터미널 안내도 없다)
+    else if (r.action === "rewind" && live && !live.gone && target.cli !== "agy") void openPicker();
   }
 
   // 입력 칸 갈고리 — 사건은 칸 자신에 건다(위임된 `onkeydown` 보다 먼저 돈다)
@@ -1733,7 +1743,7 @@
       open={ctxOpen}
       touch={phone}
       ontoggle={toggleCtx}
-      oncompact={() => startCompact(null)}
+      oncompact={target.cli === "agy" ? undefined : () => startCompact(null)}
     />
   {/if}
   {#if bgView}
@@ -1919,7 +1929,7 @@
       {canCompact}
       anchor={ctxBtn}
       touch={phone}
-      mcp={mcpSum}
+      mcp={target.cli === "agy" ? null : mcpSum}
       oncompact={compactFromPopover}
       onmcp={mcpFromContext}
       onclose={closeCtx}

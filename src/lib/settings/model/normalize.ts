@@ -106,6 +106,7 @@ import {
   type AppTokenKey,
 } from "./options";
 import { APP_TOKEN_KEYS } from "./internal";
+import { DEFAULT_AGENTS } from "./mcp-server-form";
 import { migrateFileView } from "$lib/session/spec";
 
 /** 옛 두 값(`tree` · `navigate`)은 `details` 로 옮기고 기본값이면 칸을 비운다. `session/spec` 는 배럴 대신 직접 부른다(배럴은 세션 열기까지 끌고 온다) */
@@ -234,6 +235,7 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     a.ai.icon_style === b.ai.icon_style &&
     a.ai.avatar_claude === b.ai.avatar_claude &&
     a.ai.avatar_codex === b.ai.avatar_codex &&
+    a.ai.avatar_agy === b.ai.avatar_agy &&
     sameStringMap(a.ai.args, b.ai.args) &&
     sameMcpServers(a.ai.mcp_servers, b.ai.mcp_servers) &&
     (a.ai.mcp_sessions_enabled ?? true) === (b.ai.mcp_sessions_enabled ?? true) &&
@@ -441,6 +443,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       icon_style: known(ai.icon_style, AI_ICON_STYLES) ?? (ai.loading_art === "character" ? "avatar" : undefined),
       avatar_claude: avatarChoice(ai.avatar_claude, DEFAULT_AI_AVATARS.claude),
       avatar_codex: avatarChoice(ai.avatar_codex, DEFAULT_AI_AVATARS.codex),
+      avatar_agy: avatarChoice(ai.avatar_agy, DEFAULT_AI_AVATARS.agy),
       args: normalizeStringMap(ai.args),
       mcp_servers: normalizeMcpServers(ai.mcp_servers),
       mcp_sessions_enabled: ai.mcp_sessions_enabled === false ? false : undefined,
@@ -634,7 +637,7 @@ function sameMcpServers(a: AiMcpServer[] | null | undefined, b: AiMcpServer[] | 
       (server.headers ?? []).length === (other.headers ?? []).length && (server.headers ?? []).every((entry, index) => entry.name === other.headers?.[index]?.name && entry.secret_ref === other.headers?.[index]?.secret_ref) &&
       server.command === other.command && server.url === other.url && sameStringList(server.args ?? [], other.args ?? []) &&
       !!server.side_chat === !!other.side_chat &&
-      sameStringList(server.agents ?? ["claude", "codex"], other.agents ?? ["claude", "codex"]);
+      sameStringList(server.agents ?? DEFAULT_AGENTS, other.agents ?? DEFAULT_AGENTS);
   });
 }
 

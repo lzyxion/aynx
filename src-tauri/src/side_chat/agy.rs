@@ -1,0 +1,872 @@
+//! Antigravity 어댑터 — `agy acp`(Agent Client Protocol 1 · stdio 줄 단위 JSON-RPC). 채팅 타일([`Agy::tile`])과 사이드 채팅([`Agy::side`])이 쓴다. 순수
+//! (docs/log/2026-12-01-agy-chat-tile-contract.md · 2026-12-02-agy-side-chat-contract.md).
+//!
+//! - 사이드 갈래: 모드는 띄울 때 `default` 로 고정(실패하면 띄우기 실패) · 모드 칩 사건 · 모드 바꾸기 · 모델 되돌리기 없음 · 카드 `input` 없음 ·
+//!   지침은 agy 가 `_meta.antigravity.systemPrompt.append` 능력을 알렸을 때만 세션 열기 줄의 `_meta` 로. 권한 답의 고정 규칙은 감싸는 층(`agy_side`)이 정한다.
+//!
+//! - 턴의 끝은 `session/prompt` 요청의 **답**이다(턴 시작 알림이 없다) — 보내는 순간 턴을 연다. 도는 중의 둘째 prompt 는 agy 가 첫 턴 **뒤에**
+//!   돌리므로(끼워 넣기가 아니다) 턴이 도는 동안 [`Adapter::steer`] 는 `Hold` 다.
+//! - 권한 선택지는 한 번 허용 · 한 번 거절 둘뿐(늘 허용 없음) · 요청 id 는 문자열이라 받은 값 그대로 돌려준다. 끊기는 대기 카드에 `cancelled` 로 답한다(ACP 규약).
+//!   어댑터는 권한 요청에 스스로 허용으로 답하지 않는다.
+//! - agy 가 신뢰한 폴더(`trustedWorkspaces`)에서는 `default` 모드여도 파일 편집을 묻지 않는다 — 앱은 덮지 않는다.
+//! - 모델 id 는 두 벌 — 칩 값은 `configOptions.model` 의 밑 이름이고, 강도 목록은 `availableModels` 의 `<밑>-<강도>` 에서 짓는다(`session/set_model` 은 쓰지 않는다).
+//! - MCP 는 받은 것만 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)에 싣는다 — Aynx 세션 서버(HTTP · Bearer 토큰) 먼저, 그다음 사람이 고른
+//!   외부 서버(서버가 준비한 실행 모양 그대로 — stdio 는 `mcp-run` 도우미 인자 · HTTP 는 헤더 프록시 URL, 티켓이 든다). HTTP 가 하나라도 있으면
+//!   `--process-per-session` 을 단다 — agy 는 그때만 `mcpCapabilities.http` 를 알린다(1.5.21 실측). 능력이 없으면 HTTP 만 빼고 `mcp-unavailable` 알림(stdio 는 남는다).
+//!   토큰 · 티켓 · 프록시 URL · 도우미 경로는 그 한 줄에만 — `Ev` · 알림 · 오류 글에 싣지 않고, 든 구조는 `Debug` 를 파생하지 않는다. 클라이언트 fs · terminal 능력은 알리지 않는다.
+//! - 로그인이 없으면 오류 -32000 — 자격 증명은 agy 가 쥔다.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use serde_json::{json, Value};
+
+use super::event::{
+    cap, clip, effort_ok, model_ok, one_line, semver3, str_of, tile_input, uuid_ok, word_ok, Cli, Decision, Dropped, Ev, Mode, Outcome, PermKind, ResolvedBy, Step,
+    Steer, UserImage, DETAIL_MAX, FILE_REF_PREFIX,
+};
+use super::Adapter;
+
+/// 확인한 버전의 시작 — 같은 major · minor 의 이 patch 이상. 그 밖은 `notice{untested-version}` 만 낸다.
+pub(crate) const TESTED_FROM: [u64; 3] = [1, 5, 21];
+
+pub(crate) fn tested(version: Option<&str>) -> bool {
+    version.and_then(semver3).is_some_and(|v| v[..2] == TESTED_FROM[..2] && v[2] >= TESTED_FROM[2])
+}
+
+/// 칩 값 — Claude 채팅 타일과 같은 낱말. `WIRE_MODES` 와 자리가 짝이다.
+pub(crate) const TILE_MODES: [&str; 4] = ["default", "acceptEdits", "auto", "plan"];
+const WIRE_MODES: [&str; 4] = ["default", "accept-edits", "auto", "plan"];
+/// `availableModels` 에서 강도를 찾는 낱말 — 목록의 순서다.
+const EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
+
+const UNSUPPORTED: i64 = -32601;
+const AUTH_REQUIRED: i64 = -32000;
+
+fn wire_mode(m: &str) -> Option<&'static str> {
+    TILE_MODES.iter().position(|x| *x == m).map(|i| WIRE_MODES[i])
+}
+
+fn tile_mode(w: &str) -> Option<&'static str> {
+    WIRE_MODES.iter().position(|x| *x == w).map(|i| TILE_MODES[i])
+}
+
+/// 채팅 타일 인자 재료 — 인자는 `acp` 하나뿐이고 나머지는 악수 뒤의 줄로 싣는다.
+pub(crate) struct TileOpts<'a> {
+    pub exe: &'a str,
+    /// Fresh | Resume 만 — Fork 는 Err("bad-conversation").
+    pub mode: Mode<'a>,
+    /// 절대 경로.
+    pub cwd: &'a str,
+    pub model: &'a str,
+    /// 이어 가는 대화의 처음 모델 · 강도(서버가 기억한 것) — 고르지 않은 칸에 싣는다. 어댑터는 고르지 않은 것으로 다룬다.
+    pub first_model: Option<&'a str>,
+    pub first_effort: Option<&'a str>,
+    pub effort: Option<&'a str>,
+    /// 사람이 그 타일에서 고른 · 새 타일이 물려받은 모드([`TILE_MODES`]). `None` = agy 설정 그대로.
+    pub perm_mode: Option<&'a str>,
+    pub client_version: &'a str,
+    /// Aynx 세션 서버(서버가 지은 값) — `None` 이고 외부도 없으면 `mcpServers: []`.
+    pub mcp: Option<AynxMcp<'a>>,
+    /// 사람이 고른 외부 서버 — 서버가 준비한 실행 모양(티켓 · 프록시 URL 이 든다 · 비밀 값 · 헤더 값은 없다).
+    pub external: &'a [crate::agent_mcp::McpServer],
+}
+
+/// `Debug` 를 파생하지 않는다(토큰).
+pub(crate) struct AynxMcp<'a> {
+    pub name: &'a str,
+    pub url: &'a str,
+    pub token: &'a str,
+}
+
+/// 서버 하나를 세션 열기 줄에 — 실측 모양 그대로.
+fn mcp_entry(name: &str, url: &str, token: &str) -> Value {
+    json!({"type": "http", "name": name, "url": url, "headers": [{"name": "Authorization", "value": format!("Bearer {token}")}]})
+}
+
+/// 실을 외부 서버 — Aynx 이름 · 앞선 같은 이름 · 실행 모양이 아닌 것은 뺀다(Claude 처럼 Aynx 서버를 덮지 않는다).
+fn carried<'b>(o: &TileOpts<'b>) -> Vec<&'b crate::agent_mcp::McpServer> {
+    let ours = o.mcp.as_ref().map(|m| m.name);
+    let mut seen = BTreeSet::new();
+    o.external
+        .iter()
+        .filter(|s| Some(s.name.as_str()) != ours && crate::agent_mcp::launch_ok(s) && seen.insert(s.name.as_str()))
+        .collect()
+}
+
+/// 외부 서버 하나 — 실측 모양(stdio 는 `type` 없음). 환경 · 머리글은 비운다 — 값은 브로커 · 프록시가 붙인다.
+fn ext_entry(s: &crate::agent_mcp::McpServer) -> ExtEntry {
+    let http = s.transport == "http";
+    let entry = if http {
+        json!({"type": "http", "name": s.name, "url": s.url.as_deref().unwrap_or_default(), "headers": []})
+    } else {
+        json!({"name": s.name, "command": s.command.as_deref().unwrap_or_default(), "args": s.args, "env": []})
+    };
+    ExtEntry { name: s.name.clone(), http, entry }
+}
+
+/// `Debug` 를 파생하지 않는다(티켓 · 프록시 URL).
+struct ExtEntry {
+    name: String,
+    http: bool,
+    entry: Value,
+}
+
+pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
+    if !model_ok(o.model) || [o.effort, o.first_model, o.first_effort].into_iter().flatten().any(|w| !word_ok(w)) {
+        return Err("bad-model");
+    }
+    match o.mode {
+        Mode::Fork { .. } => return Err("bad-conversation"),
+        Mode::Resume { conv } if !uuid_ok(conv) => return Err("bad-conversation"),
+        _ => {}
+    }
+    if o.perm_mode.is_some_and(|m| !TILE_MODES.contains(&m)) {
+        return Err("bad-mode");
+    }
+    let mut argv = vec![o.exe.to_string(), "acp".to_string()];
+    // 이 인자 없이는 agy 가 HTTP MCP 능력을 알리지 않는다 — stdio 만이면 달지 않는다
+    if o.mcp.is_some() || carried(o).iter().any(|s| s.transport == "http") {
+        argv.push("--process-per-session".to_string());
+    }
+    Ok(argv)
+}
+
+/// `mcp_<서버>_<도구>` → `mcp__<서버>__<도구>` — 이름을 모르는 서버(사용자 agy 설정)는 첫 `_` 에서 자른다(서버 이름에 `_` 가 있으면 틀린다).
+pub(crate) fn mcp_name(name: &str) -> Option<String> {
+    let (server, tool) = name.strip_prefix("mcp_")?.split_once('_')?;
+    (!server.is_empty() && !tool.is_empty()).then(|| format!("mcp__{server}__{tool}"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Setup {
+    Model,
+    Effort,
+    Mode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Req {
+    Initialize,
+    Session,
+    /// 띄울 때의 고르기 — 모두 답을 받은 뒤에 준비다.
+    Setup(Setup),
+    Prompt,
+    Model(String),
+    ModelDefault(String),
+    Effort(Option<String>),
+    Mode(&'static str),
+}
+
+/// 답에는 받은 id 를 그대로 돌려준다. 선택지 id 는 요청이 준 것만 싣는다.
+struct Pending {
+    raw_id: Value,
+    allow: Option<String>,
+    deny: Option<String>,
+}
+
+pub(crate) struct Agy {
+    cwd: String,
+    resume: Option<String>,
+    client_version: String,
+    /// 사람이 고른 모델(밑 이름) · 강도 — 빈 값 · `None` = 고르지 않음.
+    model: String,
+    effort: Option<String>,
+    first_model: Option<String>,
+    first_effort: Option<String>,
+    perm_mode: Option<&'static str>,
+    seq: u64,
+    requests: BTreeMap<u64, Req>,
+    setup: VecDeque<Setup>,
+    session: Option<String>,
+    version: Option<String>,
+    models: Vec<String>,
+    efforts: BTreeMap<String, Vec<String>>,
+    /// agy 가 알린 지금 값(모드는 agy 낱말).
+    cur_model: Option<String>,
+    cur_effort: Option<String>,
+    cur_mode: Option<String>,
+    /// 세션이 열릴 때의 강도 — 강도 칩의 "CLI 기본" 으로 되돌릴 값.
+    launch_effort: Option<String>,
+    ready: bool,
+    /// 답을 기다리는 `session/prompt` 의 id.
+    prompt: Option<u64>,
+    text_item: u64,
+    text_open: bool,
+    tools: BTreeSet<String>,
+    pending: BTreeMap<String, Pending>,
+    mode_sent: Option<String>,
+    ctx_sent: Option<(u64, Option<u64>)>,
+    dropped: Dropped,
+    /// 실은 Aynx 서버의 이름.
+    mcp_server: Option<String>,
+    /// `(url, 토큰)` — 세션 열기 줄을 지을 때 꺼내 쓰고 비운다.
+    mcp_secret: Option<(String, String)>,
+    /// 외부 서버 항목 — 세션 열기 줄을 지을 때 꺼내 쓰고 비운다.
+    mcp_ext: Vec<ExtEntry>,
+    /// 실은 서버 이름 전부(긴 것 먼저) — 도구 이름을 이 이름으로 먼저 자른다.
+    mcp_names: Vec<String>,
+    /// 세션 열기 줄에 실제로 든 서버 — Aynx 서버(든 때만)와 이름 전부. 능력이 없어 뺀 서버는 들지 않는다.
+    sent_aynx: Option<String>,
+    sent_names: Vec<String>,
+    /// 사이드 채팅 갈래.
+    side: bool,
+    /// 사이드 채팅 지침 — 능력이 있을 때만 세션 열기 줄의 `_meta` 로.
+    append: Option<String>,
+}
+
+impl Agy {
+    pub(crate) fn tile(o: &TileOpts<'_>) -> Self {
+        let word = |w: Option<&str>| w.filter(|w| word_ok(w)).map(str::to_string);
+        Agy {
+            cwd: o.cwd.to_string(),
+            resume: match o.mode {
+                Mode::Resume { conv } => Some(conv.to_string()),
+                Mode::Fresh | Mode::Fork { .. } => None,
+            },
+            client_version: o.client_version.to_string(),
+            model: o.model.to_string(),
+            effort: word(o.effort),
+            first_model: word(o.first_model),
+            first_effort: word(o.first_effort),
+            perm_mode: o.perm_mode.and_then(|m| TILE_MODES.into_iter().find(|x| *x == m)),
+            seq: 0,
+            requests: BTreeMap::new(),
+            setup: VecDeque::new(),
+            session: None,
+            version: None,
+            models: Vec::new(),
+            efforts: BTreeMap::new(),
+            cur_model: None,
+            cur_effort: None,
+            cur_mode: None,
+            launch_effort: None,
+            ready: false,
+            prompt: None,
+            text_item: 0,
+            text_open: false,
+            tools: BTreeSet::new(),
+            pending: BTreeMap::new(),
+            mode_sent: None,
+            ctx_sent: None,
+            dropped: Dropped::default(),
+            mcp_server: o.mcp.as_ref().map(|m| m.name.to_string()),
+            mcp_secret: o.mcp.as_ref().map(|m| (m.url.to_string(), m.token.to_string())),
+            mcp_ext: carried(o).into_iter().map(ext_entry).collect(),
+            mcp_names: {
+                let mut n: Vec<String> = o.mcp.as_ref().map(|m| m.name.to_string()).into_iter().chain(carried(o).iter().map(|s| s.name.clone())).collect();
+                n.sort_by_key(|x| std::cmp::Reverse(x.len()));
+                n
+            },
+            sent_aynx: None,
+            sent_names: Vec::new(),
+            side: false,
+            append: None,
+        }
+    }
+
+    /// 사이드 채팅 갈래 — 모드는 `o.perm_mode` 와 상관없이 `default` 로 고정한다.
+    pub(crate) fn side(o: &TileOpts<'_>, instructions: String) -> Self {
+        let mut a = Self::tile(o);
+        a.side = true;
+        a.perm_mode = Some(TILE_MODES[0]);
+        a.append = Some(instructions);
+        a
+    }
+
+    /// 세션 열기 줄에 실제로 든 `(Aynx 서버, 서버 이름 전부)` — 세션 열기 전에는 빈 것.
+    pub(crate) fn sent_servers(&self) -> (Option<&str>, &[String]) {
+        (self.sent_aynx.as_deref(), &self.sent_names)
+    }
+
+    fn tool_name(&self, name: &str) -> Option<String> {
+        let rest = name.strip_prefix("mcp_")?;
+        let known = self.mcp_names.iter().find_map(|s| Some((s, rest.strip_prefix(s.as_str())?.strip_prefix('_').filter(|t| !t.is_empty())?)));
+        match known {
+            Some((server, tool)) => Some(format!("mcp__{server}__{tool}")),
+            None => mcp_name(name),
+        }
+    }
+
+    /// 세션 열기 줄의 `mcpServers` — Aynx 서버 먼저 · 외부 서버. 능력이 없으면 HTTP 만 빼고 알림 하나.
+    fn session_servers(&mut self, http: bool) -> (Value, Option<Ev>) {
+        let mut out = Vec::new();
+        let mut dropped = false;
+        if let Some((url, token)) = self.mcp_secret.take() {
+            let aynx = self.mcp_server.clone();
+            match (http, aynx.as_deref()) {
+                (true, Some(name)) => {
+                    out.push(mcp_entry(name, &url, &token));
+                    self.sent_names.push(name.to_string());
+                    self.sent_aynx = Some(name.to_string());
+                }
+                _ => dropped = true,
+            }
+        }
+        for e in std::mem::take(&mut self.mcp_ext) {
+            if e.http && !http {
+                dropped = true;
+            } else {
+                self.sent_names.push(e.name);
+                out.push(e.entry);
+            }
+        }
+        (Value::Array(out), dropped.then_some(Ev::Notice { code: "mcp-unavailable", detail: None }))
+    }
+
+    fn request(&mut self, req: Req, method: &str, params: Value) -> String {
+        self.seq += 1;
+        self.requests.insert(self.seq, req);
+        json!({"jsonrpc": "2.0", "id": self.seq, "method": method, "params": params}).to_string()
+    }
+
+    fn config_line(&mut self, req: Req, config: &str, value: &str) -> String {
+        let params = json!({"sessionId": self.session, "configId": config, "value": value});
+        self.request(req, "session/set_config_option", params)
+    }
+
+    fn mode_line(&mut self, req: Req, wire: &str) -> String {
+        let params = json!({"sessionId": self.session, "modeId": wire});
+        self.request(req, "session/set_mode", params)
+    }
+
+    fn handshake_failed(code: Option<i64>, message: Option<String>) -> Step {
+        let notice = if code == Some(AUTH_REQUIRED) {
+            Ev::Notice { code: "login-required", detail: None }
+        } else {
+            Ev::Notice { code: "handshake-failed", detail: message }
+        };
+        Step { evs: vec![notice, Ev::Exited { code: None, reason: "protocol" }], stdin: Vec::new() }
+    }
+
+    /// `configOptions` — 온 칸만 고친다. 모델 목록은 처음 한 번(세션 답)만 받는다.
+    fn merge(&mut self, opts: &Value) {
+        for o in opts.as_array().into_iter().flatten() {
+            let now = o["currentValue"].as_str().filter(|v| word_ok(v)).map(str::to_string);
+            match o["id"].as_str() {
+                Some("model") => {
+                    if self.models.is_empty() {
+                        self.models = o["options"].as_array().into_iter().flatten().filter_map(|x| x["value"].as_str()).filter(|v| word_ok(v)).map(str::to_string).collect();
+                    }
+                    self.cur_model = now.or(self.cur_model.take());
+                }
+                Some("thought_level") => self.cur_effort = now.or(self.cur_effort.take()),
+                Some("mode") => self.cur_mode = now.or(self.cur_mode.take()),
+                _ => {}
+            }
+        }
+    }
+
+    /// 밑 이름마다 `availableModels` 에 `<밑>-<강도>` 가 있는 강도들 — 강도 없는 모델은 빈 목록.
+    fn efforts_of(&self, available: &Value) -> BTreeMap<String, Vec<String>> {
+        let ids: BTreeSet<&str> = available.as_array().into_iter().flatten().filter_map(|m| m["modelId"].as_str()).collect();
+        self.models.iter().map(|m| (m.clone(), EFFORTS.iter().filter(|e| ids.contains(format!("{m}-{e}").as_str())).map(|e| e.to_string()).collect())).collect()
+    }
+
+    /// 띄울 때의 고르기 다음 줄 — 이미 그 값이면 건너뛴다. 남은 것이 없으면 준비.
+    fn next_setup(&mut self) -> Step {
+        while let Some(s) = self.setup.pop_front() {
+            let line = match s {
+                Setup::Model => {
+                    let want = if self.model.is_empty() { self.first_model.clone() } else { Some(self.model.clone()) };
+                    match want.filter(|m| self.cur_model.as_ref() != Some(m)) {
+                        Some(m) => self.config_line(Req::Setup(s), "model", &m),
+                        None => continue,
+                    }
+                }
+                Setup::Effort => match self.effort.clone().or(self.first_effort.clone()).filter(|e| self.cur_effort.as_ref() != Some(e)) {
+                    Some(e) => self.config_line(Req::Setup(s), "thought_level", &e),
+                    None => continue,
+                },
+                Setup::Mode => match self.perm_mode.and_then(wire_mode).filter(|w| self.cur_mode.as_deref() != Some(*w)) {
+                    Some(w) => self.mode_line(Req::Setup(s), w),
+                    None => continue,
+                },
+            };
+            return Step::line(line);
+        }
+        self.ready = true;
+        let mut efforts = self.efforts.clone();
+        if let Some(l) = self.cur_model.as_ref().and_then(|m| self.efforts.get(m)) {
+            efforts.insert(String::new(), l.clone());
+        }
+        let mut evs = vec![Ev::Ready {
+            cli: Cli::Agy,
+            version: self.version.clone(),
+            model: self.cur_model.clone(),
+            models: self.models.clone(),
+            efforts,
+            conversation_id: self.session.clone(),
+        }];
+        evs.extend(self.mode_ev());
+        if let Some(model) = self.cur_model.clone().filter(|_| self.model.is_empty()) {
+            evs.push(Ev::CliDefault { model, effort: self.cur_effort.clone() });
+        }
+        if !tested(self.version.as_deref()) {
+            evs.push(Ev::Notice { code: "untested-version", detail: self.version.clone() });
+        }
+        Step { evs, stdin: Vec::new() }
+    }
+
+    /// 준비된 뒤 · 바뀌었을 때만. agy 가 알린 모르는 모드는 `custom`(보이기만).
+    fn mode_ev(&mut self) -> Option<Ev> {
+        if !self.ready || self.side {
+            return None;
+        }
+        let mode = tile_mode(self.cur_mode.as_deref()?).unwrap_or("custom").to_string();
+        if self.mode_sent.as_ref() == Some(&mode) {
+            return None;
+        }
+        self.mode_sent = Some(mode.clone());
+        Some(Ev::CliMode { mode, choices: TILE_MODES.iter().map(|s| s.to_string()).collect(), chosen: None })
+    }
+
+    fn resolve_all(&mut self, by: ResolvedBy) -> Vec<Ev> {
+        std::mem::take(&mut self.pending).into_keys().map(|request_id| Ev::PermissionResolved { request_id, decision: None, by }).collect()
+    }
+
+    fn on_response(&mut self, v: &Value) -> Step {
+        let Some(req) = v["id"].as_u64().and_then(|id| self.requests.remove(&id)) else {
+            self.dropped.unknown += 1;
+            return Step::default();
+        };
+        let code = v["error"]["code"].as_i64();
+        let error = v.get("error").map(|e| one_line(e["message"].as_str().unwrap_or("error")));
+        let r = &v["result"];
+        match (req, error) {
+            (Req::Initialize | Req::Session, Some(e)) => Self::handshake_failed(code, Some(e)),
+            (Req::Initialize, None) => {
+                if r["protocolVersion"] != 1 {
+                    return Self::handshake_failed(None, Some(format!("protocol {}", r["protocolVersion"])));
+                }
+                self.version = str_of(&r["agentInfo"]["version"]);
+                let caps = &r["agentCapabilities"];
+                let (servers, notice) = self.session_servers(caps["mcpCapabilities"]["http"] == true);
+                let (method, mut params) = match self.resume.clone() {
+                    Some(id) => ("session/resume", json!({"sessionId": id, "cwd": self.cwd, "mcpServers": servers})),
+                    None => ("session/new", json!({"cwd": self.cwd, "mcpServers": servers})),
+                };
+                // 잇기에도 다시 싣는다(실을 필요가 있는지는 미실측) · 능력이 없으면 알림 없이 싣지 않는다
+                if let Some(text) = self.append.clone().filter(|_| caps["_meta"]["antigravity"]["systemPrompt"]["append"] == true) {
+                    params["_meta"] = json!({"antigravity": {"systemPrompt": {"append": text}}});
+                }
+                let line = self.request(Req::Session, method, params);
+                Step { evs: notice.into_iter().collect(), stdin: vec![line] }
+            }
+            (Req::Session, None) => {
+                let Some(id) = str_of(&r["sessionId"]).or(self.resume.clone()) else {
+                    return Self::handshake_failed(None, None);
+                };
+                self.session = Some(id);
+                self.merge(&r["configOptions"]);
+                self.efforts = self.efforts_of(&r["models"]["availableModels"]);
+                if self.cur_mode.is_none() {
+                    self.cur_mode = str_of(&r["modes"]["currentModeId"]);
+                }
+                self.launch_effort = self.cur_effort.clone();
+                self.setup = [Setup::Model, Setup::Effort, Setup::Mode].into();
+                self.next_setup()
+            }
+            // 사이드 채팅은 `default` 를 세우지 못하면 띄우지 않는다 — agy 자신의 모드가 묻지 않는 모드일 수 있다
+            (Req::Setup(Setup::Mode), Some(e)) if self.side => Step {
+                evs: vec![Ev::Notice { code: "set-mode-failed", detail: Some(e) }, Ev::Exited { code: None, reason: "protocol" }],
+                stdin: Vec::new(),
+            },
+            (Req::Setup(s), e) => {
+                let mut evs = Vec::new();
+                match e {
+                    None => {
+                        self.merge(&r["configOptions"]);
+                        if let (Setup::Mode, Some(w)) = (s, self.perm_mode.and_then(wire_mode)) {
+                            self.cur_mode = Some(w.to_string());
+                        }
+                    }
+                    Some(e) => evs.push(Ev::Notice {
+                        code: match s {
+                            Setup::Model => "set-model-failed",
+                            Setup::Effort => "set-effort-failed",
+                            Setup::Mode => "set-mode-failed",
+                        },
+                        detail: Some(e),
+                    }),
+                }
+                let mut next = self.next_setup();
+                evs.append(&mut next.evs);
+                Step { evs, stdin: next.stdin }
+            }
+            (Req::Prompt, e) => {
+                self.prompt = None;
+                self.text_open = false;
+                self.tools.clear();
+                let mut evs = self.resolve_all(ResolvedBy::Cli);
+                let (outcome, message) = match e {
+                    Some(m) => {
+                        if code == Some(AUTH_REQUIRED) {
+                            evs.push(Ev::Notice { code: "login-required", detail: None });
+                        }
+                        (Outcome::Error, Some(m))
+                    }
+                    None if r["stopReason"] == "cancelled" => (Outcome::Interrupted, None),
+                    None => (Outcome::Ok, None),
+                };
+                evs.push(Ev::TurnEnded { turn: None, outcome, message });
+                Step { evs, stdin: Vec::new() }
+            }
+            (Req::Model(m), None) => {
+                self.model = m.clone();
+                self.merge(&r["configOptions"]);
+                Step::ev(Ev::ModelChanged { model: m })
+            }
+            (Req::ModelDefault(m), None) => {
+                self.model.clear();
+                self.merge(&r["configOptions"]);
+                Step::ev(Ev::CliDefault { model: m, effort: self.cur_effort.clone() })
+            }
+            (Req::Model(_) | Req::ModelDefault(_), Some(e)) => Step::ev(Ev::Notice { code: "set-model-failed", detail: Some(e) }),
+            (Req::Effort(effort), None) => {
+                self.effort = effort.clone();
+                self.merge(&r["configOptions"]);
+                Step::ev(Ev::EffortChanged { effort })
+            }
+            (Req::Effort(_), Some(e)) => Step::ev(Ev::Notice { code: "set-effort-failed", detail: Some(e) }),
+            (Req::Mode(w), None) => {
+                self.cur_mode = Some(w.to_string());
+                Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() }
+            }
+            (Req::Mode(_), Some(e)) => Step::ev(Ev::Notice { code: "set-mode-failed", detail: Some(e) }),
+        }
+    }
+
+    fn on_server_request(&mut self, v: &Value, method: &str) -> Step {
+        let raw_id = v["id"].clone();
+        if method != "session/request_permission" {
+            let line = json!({"jsonrpc": "2.0", "id": raw_id, "error": {"code": UNSUPPORTED, "message": "Aynx chat tile does not handle this request"}}).to_string();
+            return Step { evs: vec![Ev::Notice { code: "unsupported-request", detail: Some(one_line(method)) }], stdin: vec![line] };
+        }
+        let key = raw_id.as_str().map(str::to_string).unwrap_or_else(|| raw_id.to_string());
+        let p = &v["params"];
+        let tc = &p["toolCall"];
+        let name = tc["name"].as_str().unwrap_or("");
+        let raw = if tc["rawInput"].is_null() { &tc["args"] } else { &tc["rawInput"] };
+        let mcp = self.tool_name(name);
+        let kind = match tc["kind"].as_str() {
+            Some("execute") => PermKind::Command,
+            Some("edit") => PermKind::FileChange,
+            _ if mcp.is_some() => PermKind::McpTool,
+            _ => PermKind::Tool,
+        };
+        let pretty = || serde_json::to_string_pretty(raw).unwrap_or_default();
+        let (detail, input) = match kind {
+            PermKind::Command => (raw["CommandLine"].as_str().map(str::to_string).unwrap_or_else(pretty), tile_input(raw.clone())),
+            PermKind::FileChange => edit_card(tc).unwrap_or_else(|| (pretty(), tile_input(raw.clone()))),
+            PermKind::McpTool => {
+                let tool_name = mcp.as_deref().unwrap_or("");
+                let (server, tool) = tool_name.strip_prefix("mcp__").and_then(|r| r.split_once("__")).unwrap_or(("", ""));
+                let input = tile_input(json!({"server": server, "tool": tool, "arguments": raw})).or_else(|| Some(json!({"server": server, "tool": tool})));
+                (pretty(), input)
+            }
+            PermKind::Tool => (pretty(), tile_input(raw.clone())),
+        };
+        let option = |k: &str| p["options"].as_array().into_iter().flatten().find(|o| o["kind"] == k).and_then(|o| str_of(&o["optionId"]));
+        let (allow, deny) = (option("allow_once"), option("reject_once"));
+        self.pending.insert(key.clone(), Pending { raw_id, allow, deny });
+        Step::ev(Ev::Permission {
+            request_id: key,
+            kind,
+            title: one_line(tc["title"].as_str().unwrap_or(name)),
+            detail: cap(&detail),
+            tool_name: mcp.unwrap_or_else(|| name.to_string()),
+            input: input.filter(|_| !self.side),
+            session_allow: None,
+        })
+    }
+
+    fn on_update(&mut self, u: &Value) -> Step {
+        let ev = match u["sessionUpdate"].as_str().unwrap_or("") {
+            "agent_message_chunk" => {
+                let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty() && u["content"]["type"] == "text") else { return Step::default() };
+                if !self.text_open {
+                    self.text_item += 1;
+                    self.text_open = true;
+                }
+                Ev::TextDelta { item: Some(format!("agy-text-{}", self.text_item)), text: text.to_string() }
+            }
+            // 생각 · 제목 · 명령 목록은 싣지 않는다
+            "agent_thought_chunk" | "session_info_update" | "available_commands_update" => return Step::default(),
+            "tool_call" => {
+                self.text_open = false;
+                let Some(id) = str_of(&u["toolCallId"]) else {
+                    self.dropped.unknown += 1;
+                    return Step::default();
+                };
+                if !self.tools.insert(id.clone()) {
+                    return self.tool_done(&id, u);
+                }
+                let name = u["name"].as_str().unwrap_or("");
+                let started = Ev::ToolStarted {
+                    item: id.clone(),
+                    name: self.tool_name(name).unwrap_or_else(|| name.to_string()),
+                    summary: one_line(u["title"].as_str().unwrap_or("")),
+                    input: None,
+                };
+                let mut s = self.tool_done(&id, u);
+                s.evs.insert(0, started);
+                return s;
+            }
+            "tool_call_update" => {
+                let Some(id) = str_of(&u["toolCallId"]) else { return Step::default() };
+                return self.tool_done(&id, u);
+            }
+            "usage_update" => {
+                let Some(used) = u["used"].as_u64() else { return Step::default() };
+                let now = (used, u["size"].as_u64());
+                if self.ctx_sent == Some(now) {
+                    return Step::default();
+                }
+                self.ctx_sent = Some(now);
+                Ev::ContextUsage { used, window: now.1, source: "tokenUsage" }
+            }
+            "current_mode_update" => {
+                if let Some(m) = str_of(&u["currentModeId"]).filter(|m| word_ok(m)) {
+                    self.cur_mode = Some(m);
+                }
+                return Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() };
+            }
+            "config_option_update" => {
+                self.merge(&u["configOptions"]);
+                return Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() };
+            }
+            _ => {
+                self.dropped.unknown += 1;
+                return Step::default();
+            }
+        };
+        Step::ev(ev)
+    }
+
+    /// 끝 상태(`completed` · `failed`)일 때만 · 시작을 본 도구만.
+    fn tool_done(&mut self, id: &str, u: &Value) -> Step {
+        let status = u["status"].as_str().unwrap_or("");
+        if !matches!(status, "completed" | "failed") || !self.tools.remove(id) {
+            return Step::default();
+        }
+        Step::ev(Ev::ToolFinished { item: id.to_string(), ok: status == "completed", output: tool_output(u) })
+    }
+}
+
+fn tool_output(u: &Value) -> Option<String> {
+    match &u["rawOutput"] {
+        Value::String(s) if !s.is_empty() => return Some(cap(s)),
+        Value::Object(o) => {
+            if let Some(s) = o.get("output").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                return Some(cap(s));
+            }
+        }
+        _ => {}
+    }
+    let texts: Vec<&str> = u["content"].as_array().into_iter().flatten().filter_map(|c| c["content"]["text"].as_str()).collect();
+    (!texts.is_empty()).then(|| cap(&texts.join("\n")))
+}
+
+/// 파일 편집 카드 — `content` 의 `diff` 항목(`oldText` 없음 = 새 파일)을 줄 단위 unified 로(옛 줄 전부 `-` · 새 줄 전부 `+` — 최소 diff 가 아니다).
+/// 상한을 넘으면 패치를 줄여 `patchTruncated`. diff 항목이 없으면 `None`.
+fn edit_card(tc: &Value) -> Option<(String, Option<Value>)> {
+    let diffs: Vec<&Value> = tc["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "diff" && c["path"].is_string()).collect();
+    if diffs.is_empty() {
+        return None;
+    }
+    let lines = |s: &str| s.split_terminator('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).to_string()).collect::<Vec<_>>();
+    let mut files = Vec::new();
+    let mut patch = String::new();
+    for d in &diffs {
+        let path = d["path"].as_str().unwrap_or("");
+        files.push(path.to_string());
+        if diffs.len() > 1 {
+            patch.push_str(&format!("diff --git a/{path} b/{path}\n"));
+        }
+        let old = lines(d["oldText"].as_str().unwrap_or(""));
+        let new = lines(d["newText"].as_str().unwrap_or(""));
+        let range = |n: usize| if n == 0 { "0,0".to_string() } else { format!("1,{n}") };
+        patch.push_str(&format!("@@ -{} +{} @@\n", range(old.len()), range(new.len())));
+        for l in &old {
+            patch.push_str(&format!("-{l}\n"));
+        }
+        for l in &new {
+            patch.push_str(&format!("+{l}\n"));
+        }
+    }
+    let detail = format!("{}\n{}", files.join("\n"), patch);
+    let mut max = patch.len();
+    loop {
+        let (body, cut) = clip(&patch, max);
+        let mut o = json!({"files": files, "patchKind": "unified", "patch": body});
+        if cut {
+            o["patchTruncated"] = json!(true);
+        }
+        if o.to_string().len() <= DETAIL_MAX || max == 0 {
+            return Some((detail, tile_input(o)));
+        }
+        max /= 2;
+    }
+}
+
+/// 그림은 바이트가 아니라 경로 꼬리로 — `server::side_chat::with_file_refs` 와 같은 꼴(기록 보기가 같은 판독으로 칩을 짓는다).
+fn with_image_refs(text: &str, images: &[UserImage]) -> String {
+    if images.is_empty() {
+        return text.to_string();
+    }
+    let refs: Vec<String> = images.iter().map(|im| format!("{FILE_REF_PREFIX}{}", im.path)).collect();
+    if text.trim().is_empty() {
+        return refs.join("\n");
+    }
+    let body = text.trim_end_matches(['\n', '\r']);
+    let tail = body.rsplit('\n').next().is_some_and(|l| l.starts_with(FILE_REF_PREFIX));
+    format!("{body}{}{}", if tail { "\n" } else { "\n\n" }, refs.join("\n"))
+}
+
+impl Adapter for Agy {
+    fn cli(&self) -> Cli {
+        Cli::Agy
+    }
+
+    fn handshake(&mut self) -> Vec<String> {
+        let params = json!({"protocolVersion": 1,
+            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+            "clientInfo": {"name": "aynx", "title": "Aynx", "version": self.client_version}});
+        vec![self.request(Req::Initialize, "initialize", params)]
+    }
+
+    fn on_line(&mut self, line: &str) -> Step {
+        let v: Value = match serde_json::from_str(line) {
+            Ok(v @ Value::Object(_)) => v,
+            _ => {
+                self.dropped.bad += 1;
+                return Step::default();
+            }
+        };
+        match (v["method"].as_str().map(str::to_string), v.get("id").is_some()) {
+            (Some(m), true) => self.on_server_request(&v, &m),
+            (Some(m), false) if m == "session/update" => self.on_update(&v["params"]["update"]),
+            (None, true) => self.on_response(&v),
+            _ => {
+                self.dropped.unknown += 1;
+                Step::default()
+            }
+        }
+    }
+
+    /// 보내는 순간 턴을 연다 — agy 는 턴 시작을 알리지 않는다.
+    fn encode_user(&mut self, text: &str, images: &[UserImage], client_id: Option<&str>) -> Result<Step, &'static str> {
+        let session = self.session.clone().filter(|_| self.ready).ok_or("not-ready")?;
+        if self.prompt.is_some() {
+            return Err("turn-held");
+        }
+        let prompt = json!([{"type": "text", "text": with_image_refs(text, images)}]);
+        let line = self.request(Req::Prompt, "session/prompt", json!({"sessionId": session, "prompt": prompt}));
+        self.prompt = Some(self.seq);
+        self.text_open = false;
+        Ok(Step {
+            evs: vec![Ev::TurnStarted { turn: None }, Ev::UserAccepted { client_id: client_id.map(str::to_string), text: None, files: Vec::new() }],
+            stdin: vec![line],
+        })
+    }
+
+    /// 대기 카드는 `cancelled` 로 답하고 닫는다 — 턴의 끝은 prompt 답(`stopReason: cancelled`)이 알린다.
+    fn encode_interrupt(&mut self) -> Result<Step, &'static str> {
+        let (Some(session), Some(_)) = (self.session.clone(), self.prompt) else {
+            return Err("no-turn");
+        };
+        let mut stdin = vec![json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}}).to_string()];
+        let pending = std::mem::take(&mut self.pending);
+        let mut evs = Vec::new();
+        for (request_id, p) in pending {
+            stdin.push(json!({"jsonrpc": "2.0", "id": p.raw_id, "result": {"outcome": {"outcome": "cancelled"}}}).to_string());
+            evs.push(Ev::PermissionResolved { request_id, decision: None, by: ResolvedBy::Cli });
+        }
+        Ok(Step { evs, stdin })
+    }
+
+    fn encode_set_model(&mut self, model: &str) -> Result<Step, &'static str> {
+        if !word_ok(model) || (!self.models.is_empty() && !self.models.iter().any(|m| m == model)) {
+            return Err("bad-model");
+        }
+        if self.session.is_none() {
+            return Err("not-ready");
+        }
+        Ok(Step::line(self.config_line(Req::Model(model.to_string()), "model", model)))
+    }
+
+    /// 답이 오면 고르지 않은 상태 + `CliDefault`.
+    fn encode_model_default(&mut self, model: &str) -> Result<Step, &'static str> {
+        if self.side {
+            return Err("unsupported");
+        }
+        if !word_ok(model) || (!self.models.is_empty() && !self.models.iter().any(|m| m == model)) {
+            return Err("bad-model");
+        }
+        if self.session.is_none() {
+            return Err("not-ready");
+        }
+        Ok(Step::line(self.config_line(Req::ModelDefault(model.to_string()), "model", model)))
+    }
+
+    /// `None` = 세션이 열릴 때의 강도로 — agy 에는 "기본" 낱말이 없다.
+    fn encode_set_effort(&mut self, effort: Option<&str>) -> Result<Step, &'static str> {
+        if effort.is_some_and(|e| !effort_ok(&self.efforts, e)) {
+            return Err("bad-effort");
+        }
+        if self.session.is_none() {
+            return Err("not-ready");
+        }
+        let value = effort.map(str::to_string).or(self.launch_effort.clone()).ok_or("bad-effort")?;
+        Ok(Step::line(self.config_line(Req::Effort(effort.map(str::to_string)), "thought_level", &value)))
+    }
+
+    fn encode_decision(&mut self, request_id: &str, decision: Decision, _message: Option<&str>) -> Result<Step, &'static str> {
+        let p = self.pending.remove(request_id).ok_or("unknown-request")?;
+        let chosen = match decision {
+            Decision::Allow => p.allow,
+            Decision::Deny => p.deny,
+        };
+        let outcome = match chosen {
+            Some(id) => json!({"outcome": "selected", "optionId": id}),
+            None => json!({"outcome": "cancelled"}),
+        };
+        Ok(Step {
+            evs: vec![Ev::PermissionResolved { request_id: request_id.to_string(), decision: Some(decision), by: ResolvedBy::Human }],
+            stdin: vec![json!({"jsonrpc": "2.0", "id": p.raw_id, "result": {"outcome": outcome}}).to_string()],
+        })
+    }
+
+    /// 사건은 답(`{}`)과 `current_mode_update` 가 낸다.
+    fn encode_set_perm_mode(&mut self, mode: &str) -> Result<Step, &'static str> {
+        if self.side {
+            return Err("unsupported");
+        }
+        let w = wire_mode(mode).ok_or("bad-mode")?;
+        if !self.ready {
+            return Err("not-ready");
+        }
+        let req = Req::Mode(w);
+        Ok(Step::line(self.mode_line(req, w)))
+    }
+
+    fn steer(&self) -> Steer {
+        if self.prompt.is_some() {
+            Steer::Hold
+        } else {
+            Steer::Idle
+        }
+    }
+
+    fn close_pending(&mut self) -> Vec<Ev> {
+        self.prompt = None;
+        self.text_open = false;
+        self.tools.clear();
+        self.setup.clear();
+        self.resolve_all(ResolvedBy::Closed)
+    }
+
+    fn dropped(&self) -> Dropped {
+        self.dropped
+    }
+}

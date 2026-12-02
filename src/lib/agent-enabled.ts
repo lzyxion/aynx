@@ -2,7 +2,10 @@
 // 설치된 훅 · 대화 기록 · 이미 열린 타일 등은 그대로라 다시 켜면 원래대로 돌아온다.
 
 /** 설정 파일에 글자 그대로 남는 id */
-export const KNOWN_AGENTS: readonly string[] = ["claude", "codex"];
+export const KNOWN_AGENTS: readonly string[] = ["claude", "codex", "agy"];
+
+/** 사용량 · 한도를 내는 에이전트 — agy 는 사용량을 읽지 않는다(`agent_usage` 밖) */
+export const USAGE_AGENTS: readonly string[] = ["claude", "codex"];
 
 export function agentEnabled(id: string, disabled: readonly string[] | null | undefined): boolean {
   return !(disabled ?? []).includes(id);
@@ -16,8 +19,8 @@ export function withoutDisabled<T>(
   return list.filter((item) => agentEnabled(idOf(item), disabled));
 }
 
-export function allAgentsDisabled(disabled: readonly string[] | null | undefined): boolean {
-  return KNOWN_AGENTS.every((id) => !agentEnabled(id, disabled));
+export function allAgentsDisabled(disabled: readonly string[] | null | undefined, ids: readonly string[] = KNOWN_AGENTS): boolean {
+  return ids.every((id) => !agentEnabled(id, disabled));
 }
 
 /** 모르는 id 는 뒤에 남긴다 — 새 버전의 에이전트를 끈 파일을 옛 버전이 저장해도 값이 살아 있게. */

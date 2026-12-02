@@ -1,4 +1,4 @@
-//! 에이전트 훅 신호 — 에이전트 CLI(Claude Code · Codex)의 훅이 턴 시작 · 도구 · 입력 대기 · 턴 끝을 한 줄로 알려 오는 길 (docs/log/2026-09-24-agent-hook-signals.md).
+//! 에이전트 훅 신호 — 에이전트 CLI(Claude Code · Codex · agy)의 훅이 턴 시작 · 도구 · 입력 대기 · 턴 끝을 한 줄로 알려 오는 길 (docs/log/2026-09-24-agent-hook-signals.md).
 //! 설치기는 `crate::agent_hooks`.
 //!
 //! MCP 도구가 아니다 — 같은 문지기를 지나는 다른 경로(`POST /agent-signal`)이고, 에이전트 상태 표 갱신과 UI 신호 하나뿐이라 작업안 · 세션 · 승인 어떤 상태도 바꾸지 않는다.
@@ -30,7 +30,7 @@ pub(crate) const MAX_BODY_BYTES: usize = 4 * 1024;
 pub(crate) const WAITING_DETAILS: &[&str] = &["permission", "idle", "other"];
 
 /// 설치기가 명령 인자로 박는 `crate::agent_hooks::TARGETS` 의 id. 신호 토큰이 그 타일의 스트림에만 통하므로 화면은 이것으로 그 타일을 그 CLI 의 타일로 친다.
-pub(crate) const CLI_IDS: &[&str] = &["claude", "codex"];
+pub(crate) const CLI_IDS: &[&str] = &["claude", "codex", "agy"];
 
 pub(crate) const VERSION_MAX: u32 = 9999;
 

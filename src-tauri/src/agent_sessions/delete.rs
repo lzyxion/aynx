@@ -183,7 +183,7 @@ pub(crate) fn codex_delete(at: &Located) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn agent_session_delete(agent: String, id: String) -> Result<(), String> {
-    let t = target(&agent)?;
+    let t = listed_target(&agent)?;
     let links = crate::server::proxy::conversation_links_now().await;
     tauri::async_runtime::spawn_blocking(move || delete_in(t, &(t.roots)(), &id, now_ms(), &links))
         .await
