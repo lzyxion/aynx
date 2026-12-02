@@ -129,7 +129,7 @@ pub struct LimitWindow {
     /// epoch 초
     #[serde(default)]
     pub resets_at: Option<i64>,
-    /// 모델 그룹 이름(예: Antigravity "Gemini Models" · "Claude and GPT models") — 없으면 생략.
+    /// 모델 그룹 이름(선택) — 없으면 생략.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
 }

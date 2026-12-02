@@ -2,6 +2,7 @@
 //!
 //! - 자격증명 · OAuth 토큰 파일은 읽지 않고, 문서화되지 않은 내부 엔드포인트도 부르지 않는다.
 //! - print 모드의 `/usage` 는 에이전트 턴을 열지 않고 쿼터를 소모하지 않으며 대화 기록을 남기지 않는다(agy 1.1.11+).
+//! - `Claude and GPT models`(`3p-*`) 등 타사 모델 그룹은 제외하고 Gemini 모델 한도만 소제목(`group: None`) 없이 표시한다.
 //! - 실행에 수 초~수십 초 걸릴 수 있어 일반 조회(`agent_usage_limits`)는 디스크 캐시(`<config_root>/usage/agy-limits.json`)를 즉시
 //!   돌려주고, 쿨다운이 지났을 때만 백그라운드 스레드 하나로 갱신한 뒤 완료 이벤트([`UPDATED_EVENT`])를 보낸다.
 //! - 사람이 [새로고침]을 눌렀을 때(`force = true`)만 쿨다운을 건너뛰고 완료를 기다린다.
@@ -54,8 +55,31 @@ pub(crate) fn limits_path() -> Option<PathBuf> {
     Some(usage_dir()?.join("agy-limits.json"))
 }
 
+fn contains_gemini(s: &str) -> bool {
+    s.to_ascii_lowercase().contains("gemini")
+}
+
+/// Antigravity `/usage` 의 Gemini 모델 한도만 남긴다(Claude · GPT 등 타사 모델 그룹 제외).
+fn is_gemini_window(group: Option<&str>, kind: Option<&str>) -> bool {
+    group.is_some_and(contains_gemini) || kind.is_some_and(contains_gemini)
+}
+
+/// 이전 판 캐시(`group` 이 실린 `agy-limits.json`)도 즉시 Gemini 전용 · 소제목 없음 모양으로 정규화한다.
+fn normalize_cached(mut snap: LimitsFile) -> Option<LimitsFile> {
+    if snap.windows.iter().any(|w| w.group.is_some()) {
+        snap.windows
+            .retain(|w| is_gemini_window(w.group.as_deref(), w.kind.as_deref()));
+        for w in &mut snap.windows {
+            w.group = None;
+        }
+        snap.windows
+            .sort_by_key(|w| w.window_minutes.unwrap_or(u64::MAX));
+    }
+    (!snap.windows.is_empty()).then_some(snap)
+}
+
 pub(crate) fn read_cached() -> Option<LimitsFile> {
-    read_limits_file(&limits_path()?)
+    normalize_cached(read_limits_file(&limits_path()?)?)
 }
 
 #[cfg(not(test))]
@@ -121,7 +145,7 @@ fn parse_json_payload(bytes: &[u8]) -> Option<Value> {
         .find_map(|l| serde_json::from_str::<Value>(l).ok())
 }
 
-/// `agy -p "/usage" --output-format json` 출력 → 그룹 순서를 유지하고 그룹 안에서는 짧은 창 먼저.
+/// `agy -p "/usage" --output-format json` 출력 → Gemini 모델 한도만 추려 짧은 창 먼저 정렬한다(소제목 없이 표시).
 pub(crate) fn parse_usage_json(bytes: &[u8]) -> Option<Vec<LimitWindow>> {
     let v = parse_json_payload(bytes)?;
     if v.get("status").and_then(Value::as_str).is_some_and(|s| !s.eq_ignore_ascii_case("SUCCESS")) {
@@ -130,33 +154,33 @@ pub(crate) fn parse_usage_json(bytes: &[u8]) -> Option<Vec<LimitWindow>> {
     let groups = v["command"]["data"]["groups"].as_array()?;
     let mut out = Vec::new();
     for g in groups {
-        let group = g["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let group = g["name"].as_str().map(str::trim).filter(|s| !s.is_empty());
         let Some(buckets) = g["buckets"].as_array() else {
             continue;
         };
-        let mut group_rows: Vec<LimitWindow> = buckets
-            .iter()
-            .filter_map(|b| {
-                let rem = b["remaining_fraction"].as_f64().filter(|f| f.is_finite())?;
-                let used_percent = ((1.0 - rem) * 100.0).clamp(0.0, 100.0);
-                let kind = b["id"]
-                    .as_str()
-                    .or_else(|| b["window"].as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-                Some(LimitWindow {
-                    window_minutes: window_minutes(b["window"].as_str()),
-                    kind,
-                    used_percent,
-                    resets_at: parse_reset_time(b["reset_time"].as_str()),
-                    group: group.clone(),
-                })
+        let group_rows = buckets.iter().filter_map(|b| {
+            let kind = b["id"]
+                .as_str()
+                .or_else(|| b["window"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            if !is_gemini_window(group, kind.as_deref()) {
+                return None;
+            }
+            let rem = b["remaining_fraction"].as_f64().filter(|f| f.is_finite())?;
+            let used_percent = ((1.0 - rem) * 100.0).clamp(0.0, 100.0);
+            Some(LimitWindow {
+                window_minutes: window_minutes(b["window"].as_str()),
+                kind,
+                used_percent,
+                resets_at: parse_reset_time(b["reset_time"].as_str()),
+                group: None,
             })
-            .collect();
-        group_rows.sort_by_key(|w| w.window_minutes.unwrap_or(u64::MAX));
+        });
         out.extend(group_rows);
     }
+    out.sort_by_key(|w| w.window_minutes.unwrap_or(u64::MAX));
     (!out.is_empty()).then_some(out)
 }
 
@@ -285,39 +309,33 @@ mod tests {
     const SAMPLE: &str = r#"{"conversation_id":"","status":"SUCCESS","response":"...","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.969,"reset_time":"2026-12-08T11:10:57Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.942,"reset_time":"2026-12-02T09:57:51Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}"#;
 
     #[test]
-    fn parses_groups_and_sorts_windows_within_each_group() {
+    fn keeps_only_gemini_windows_sorted_without_group_header() {
         let ws = parse_usage_json(SAMPLE.as_bytes()).expect("parse");
-        assert_eq!(ws.len(), 4);
-        // Gemini Models 먼저, 안에서 5h → weekly
-        assert_eq!(ws[0].group.as_deref(), Some("Gemini Models"));
+        assert_eq!(ws.len(), 2);
+        // Gemini Models 만 남고 Claude and GPT models(3p-*) 는 제외, 소제목(group) 없음, 5h → weekly 순
+        assert_eq!(ws[0].group, None);
         assert_eq!(ws[0].kind.as_deref(), Some("gemini-5h"));
         assert_eq!(ws[0].window_minutes, Some(300));
         assert!((ws[0].used_percent - 5.8).abs() < 0.01);
         assert!(ws[0].resets_at.is_some());
 
-        assert_eq!(ws[1].group.as_deref(), Some("Gemini Models"));
+        assert_eq!(ws[1].group, None);
         assert_eq!(ws[1].kind.as_deref(), Some("gemini-weekly"));
         assert_eq!(ws[1].window_minutes, Some(10080));
         assert!((ws[1].used_percent - 3.1).abs() < 0.01);
         assert!(ws[1].resets_at.is_some());
+    }
 
-        // Claude and GPT models — 미시작(epoch 0) 리셋 시각은 None
-        assert_eq!(ws[2].group.as_deref(), Some("Claude and GPT models"));
-        assert_eq!(ws[2].kind.as_deref(), Some("3p-5h"));
-        assert_eq!(ws[2].window_minutes, Some(300));
-        assert_eq!(ws[2].used_percent, 0.0);
-        assert_eq!(ws[2].resets_at, None);
-
-        assert_eq!(ws[3].group.as_deref(), Some("Claude and GPT models"));
-        assert_eq!(ws[3].kind.as_deref(), Some("3p-weekly"));
-        assert_eq!(ws[3].window_minutes, Some(10080));
-        assert_eq!(ws[3].resets_at, None);
+    #[test]
+    fn ignores_third_party_only_groups() {
+        let only_3p = br#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":0.5,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}"#;
+        assert!(parse_usage_json(only_3p).is_none());
     }
 
     #[test]
     fn tolerates_leading_diagnostic_lines_and_rejects_errors() {
         let with_warn = format!("WARN something\n{SAMPLE}\n");
-        assert_eq!(parse_usage_json(with_warn.as_bytes()).unwrap().len(), 4);
+        assert_eq!(parse_usage_json(with_warn.as_bytes()).unwrap().len(), 2);
         assert!(parse_usage_json(br#"{"status":"ERROR","command":{"data":{"groups":[]}}}"#).is_none());
         assert!(parse_usage_json(br#"{"status":"SUCCESS","command":{"data":{"groups":[]}}}"#).is_none());
         assert!(parse_usage_json(b"not json").is_none());
@@ -333,10 +351,61 @@ mod tests {
         assert_eq!(window_minutes(Some("0h")), None);
         assert_eq!(window_minutes(Some("unknown")), None);
 
-        let clamp = br#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"G","buckets":[{"id":"a","window":"5h","remaining_fraction":-0.2},{"id":"b","window":"weekly","remaining_fraction":1.5}]}]}}}"#;
+        let clamp = br#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"a","window":"5h","remaining_fraction":-0.2},{"id":"b","window":"weekly","remaining_fraction":1.5}]}]}}}"#;
         let ws = parse_usage_json(clamp).unwrap();
+        assert_eq!(ws.len(), 2);
+        assert_eq!(ws[0].group, None);
         assert_eq!(ws[0].used_percent, 100.0);
         assert_eq!(ws[1].used_percent, 0.0);
+    }
+
+    #[test]
+    fn normalizes_legacy_cached_limits_and_preserves_new_cache() {
+        let legacy = LimitsFile {
+            windows: vec![
+                LimitWindow {
+                    window_minutes: Some(10080),
+                    kind: Some("gemini-weekly".into()),
+                    used_percent: 3.1,
+                    resets_at: Some(1_700_000_000),
+                    group: Some("Gemini Models".into()),
+                },
+                LimitWindow {
+                    window_minutes: Some(300),
+                    kind: Some("gemini-5h".into()),
+                    used_percent: 5.8,
+                    resets_at: Some(1_700_000_000),
+                    group: Some("Gemini Models".into()),
+                },
+                LimitWindow {
+                    window_minutes: Some(300),
+                    kind: Some("3p-5h".into()),
+                    used_percent: 0.0,
+                    resets_at: None,
+                    group: Some("Claude and GPT models".into()),
+                },
+            ],
+            measured_at: 1_700_000_000_000,
+        };
+        let norm = normalize_cached(legacy).expect("normalized");
+        assert_eq!(norm.windows.len(), 2);
+        assert_eq!(norm.windows[0].kind.as_deref(), Some("gemini-5h"));
+        assert_eq!(norm.windows[0].group, None);
+        assert_eq!(norm.windows[1].kind.as_deref(), Some("gemini-weekly"));
+        assert_eq!(norm.windows[1].group, None);
+
+        // 이미 정규화된 캐시(group: None)는 버킷 id 에 "gemini" 가 없어도 그대로 유지한다
+        let already = LimitsFile {
+            windows: vec![LimitWindow {
+                window_minutes: Some(300),
+                kind: Some("5h".into()),
+                used_percent: 10.0,
+                resets_at: None,
+                group: None,
+            }],
+            measured_at: 1_700_000_000_000,
+        };
+        assert_eq!(normalize_cached(already.clone()), Some(already));
     }
 
     #[test]
