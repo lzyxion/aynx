@@ -12,6 +12,19 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-03
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and switching Antigravity tiles between terminal and chat needs the new one.
+
+### What's new
+
+- **Direct editing for agent instruction files**: **Settings › Instructions** now edits your real instruction files (`CLAUDE.md`, `AGENTS.md`, etc.) directly instead of syncing marker blocks. Saved templates apply once to chosen files, and project instruction files have their own subview.
+- **Antigravity tile switching & background tasks**: local Antigravity (`agy`) tiles can now switch both ways between terminal and chat (`Ctrl+Shift+\`), and Antigravity chat tiles show running background shell commands and subagent tasks.
+- **Keep last chat settings on resume**: opening a past conversation as a chat tile preserves its last model, effort level and permission mode.
+- **Launcher dock order**: **Projects** and **Hosts** swapped positions in the launcher dock along with their default shortcuts (`Ctrl+Shift+H` for Projects, `Ctrl+Shift+J` for Hosts), placing **Hosts** next to **Databases**.
+- **Fixed: Windows OS notification banners**: NSIS per-user installs now register Aynx's notification AppUserModelID alongside the custom taskbar icon shortcut, restoring OS toast banners when unfocused.
+- **Fixed: closing a dead tile & `Ctrl+D`**: `Ctrl+D` now applies only to terminals, and closing an exited tile no longer cascades into closing sibling tiles.
+
 ## [0.1.10] - 2026-12-02
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and switching a tile between terminal and chat needs the new one.
