@@ -34,7 +34,7 @@ At first the window looks almost empty. That's because Aynx keeps its menus in t
 
 | Dock | Mouse | Keys | What's in it |
 |---|---|---|---|
-| **Launcher dock** | Hover the **left edge** | `Ctrl+Shift+H` · `J` · `K` | Launch buttons, alerts, hosts, projects, databases |
+| **Launcher dock** | Hover the **left edge** | `Ctrl+Shift+H` · `J` · `K` | Launch buttons, alerts, projects, hosts, databases |
 | **Side chat** | Hover the **right edge** | `Ctrl+Shift+[` | A chat with an AI agent beside your work |
 | **Bottom dock** | Hover the **bottom center** | none | Your favorites and launch buttons |
 
@@ -47,7 +47,7 @@ The **launcher dock** is where most things start:
 
 ![The launcher dock](../images/getting-started/launcher-dock.png)
 
-The top rows are launch buttons: your default shell, Claude Code, Codex, the file browser, the side chat and orchestration. Below them are the **Alerts**, **Hosts**, **Projects** and **DB** sections. `Ctrl+Shift+H`, `J` and `K` open the dock straight on Hosts, Projects and DB.
+The top rows are launch buttons: your default shell, Claude Code, Codex, the file browser, the side chat and orchestration. Below them are the **Alerts**, **Projects**, **Hosts** and **DB** sections. `Ctrl+Shift+H`, `J` and `K` open the dock straight on Projects, Hosts and DB.
 
 ## 4. Open an AI agent
 
@@ -86,7 +86,7 @@ Press `Ctrl+Shift+/` (or `?` outside a terminal) for the full shortcut list. See
 
 ## 6. Add an SSH host
 
-Open the launcher dock on its Hosts section (hover the left edge, or `Ctrl+Shift+H`) and press **+**.
+Open the launcher dock on its Hosts section (hover the left edge, or `Ctrl+Shift+J`) and press **+**.
 
 ![The host form](../images/getting-started/host-form.png)
 

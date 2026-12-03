@@ -1,6 +1,6 @@
 import { tick } from "svelte";
 
-/** 메뉴 안 이름 칸 한 벌. 칸의 `<input>` 에는 반드시 `data-inline-edit` 을 붙인다 — 그 표를 보고 전역 `Ctrl+D`(타일 닫기) · `Alt+화살표` 가 비켜난다 */
+/** 메뉴 안 이름 칸 한 벌. 칸의 `<input>` 에는 반드시 `data-inline-edit` 을 붙인다 — 그 표를 보고 전역 `Ctrl+Shift+Q`(타일 닫기) · `Alt+화살표` 가 비켜난다 */
 export interface InlineEdit {
   value: string;
   error: string | null;

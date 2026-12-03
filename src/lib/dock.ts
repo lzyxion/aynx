@@ -55,17 +55,6 @@ export const LAUNCHER_SEGMENTS: readonly LauncherSegment[] = [
     hints: [],
   },
   {
-    kind: "hosts",
-    action: "open-hosts-dock",
-    icon: "server",
-    labelKey: "app.dock.title.hosts",
-    hints: [
-      { keys: "↵", labelKey: "app.dock.hint.connect" },
-      { keys: "Ctrl+↵", labelKey: "app.dock.hint.newTab" },
-      { keys: "F2", labelKey: "app.dock.hint.edit" },
-    ],
-  },
-  {
     kind: "projects",
     action: "open-projects-dock",
     icon: "project",
@@ -74,6 +63,17 @@ export const LAUNCHER_SEGMENTS: readonly LauncherSegment[] = [
       { keys: "↵", labelKey: "app.dock.hint.open" },
       { keys: "Ctrl+↵", labelKey: "app.dock.hint.here" },
       { keys: "Ins", labelKey: "app.dock.hint.worktree" },
+    ],
+  },
+  {
+    kind: "hosts",
+    action: "open-hosts-dock",
+    icon: "server",
+    labelKey: "app.dock.title.hosts",
+    hints: [
+      { keys: "↵", labelKey: "app.dock.hint.connect" },
+      { keys: "Ctrl+↵", labelKey: "app.dock.hint.newTab" },
+      { keys: "F2", labelKey: "app.dock.hint.edit" },
     ],
   },
   {

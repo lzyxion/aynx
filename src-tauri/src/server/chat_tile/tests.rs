@@ -3022,6 +3022,26 @@ fn chat_tile_agy_resume_uses_the_server_ledger() {
     let snap = resume(a).unwrap();
     assert_eq!((&snap["cwd"], &snap["conversationId"]), (&json!(slash(&cwd)), &json!(a)), "메타 캐시에 없는 대화도 장부로");
     handle("chat_tile_close", json!({ "chat": tile }), 0).unwrap();
+    // agy 터미널 단독 소유 handoffStream 전환 허용 · 둘째 소유자가 있으면 거절
+    let term = format!("s-agy-term-{}", std::process::id());
+    crate::agent_state::link_stream("agy", a, &term);
+    assert!(reason(resume(a)).contains("[conversation-busy]"), "handoff 없이 열면 거절");
+    let handoff = handle(
+        "chat_tile_open",
+        json!({ "chat": tile, "cli": "agy", "model": "", "mode": { "kind": "resume", "conv": a, "handoffStream": term } }),
+        0,
+    );
+    assert_eq!(handoff.unwrap()["conversationId"], a, "단독 agy 터미널은 채팅으로 넘길 수 있다");
+    handle("chat_tile_close", json!({ "chat": tile }), 0).unwrap();
+    crate::agent_state::link_stream("agy", a, "s-agy-second");
+    let blocked = handle(
+        "chat_tile_open",
+        json!({ "chat": tile, "cli": "agy", "model": "", "mode": { "kind": "resume", "conv": a, "handoffStream": term } }),
+        0,
+    );
+    assert!(reason(blocked).contains("[conversation-busy]"));
+    crate::agent_state::release_stream("agy", a, "s-agy-second");
+    crate::agent_state::release_stream("agy", a, &term);
     std::fs::remove_dir_all(&gone).unwrap();
     assert!(reason(resume(c)).contains(&format!("[{}]", super::super::side_chat::FOLDER_MISSING)));
     // 적는 곳은 하나 — `TurnStarted` 의 agy 가지(파일 I/O 는 다른 스레드)

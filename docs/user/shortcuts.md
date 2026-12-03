@@ -39,7 +39,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 
 ## Dock
 
-- The launcher dock's sections — Alerts · Hosts (`Ctrl+Shift+H`) · Projects (`Ctrl+Shift+J`) · DB (`Ctrl+Shift+K`). With focus on the section bar at the top,
+- The launcher dock's sections — Alerts · Projects (`Ctrl+Shift+H`) · Hosts (`Ctrl+Shift+J`) · DB (`Ctrl+Shift+K`). With focus on the section bar at the top,
   `←` · `→` (and `Home` · `End`) move between sections.
 - In the side chat dock, `Esc` first closes an open menu or the chat list. Then, while the shown chat is answering, it stops the turn (the same as ■) and the dock
   stays open; otherwise it closes the dock (a pinned dock stays open).
@@ -51,7 +51,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 - **Move** detaches the tile, splits the space in that direction in two and inserts it again (the same as Hyprland dwindle's `movewindow`). If the adjoining neighbor is a single tile,
   the two swap places.
 - **Resize** pushes the nearest split line on that axis in the arrow's direction (the same as `resizeactive`). Holding the key keeps it moving.
-- Tiles with no session (hosts · files · settings · documents) also close with `Ctrl+D`.
+- Close any tile (terminal, chat, file, document, query, diff, start) with `Ctrl+Shift+Q` (Close tile). `Ctrl+D` is terminal-only (EOF in a live shell, close on an exited terminal).
 - An empty tab (start screen) cannot be split — open something first.
 - Splitting in a chosen direction, port forwarding and detaching to a new window are in the tile menu (the menu button in the header · right-clicking the header).
 - On the main PC, `Ctrl+Shift+\` switches an idle local Claude or Codex tile between terminal and chat once its conversation is known. Chat tiles must be enabled.
@@ -89,7 +89,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 
 ## File tiles
 
-- These follow Explorer's conventions. The tree in the hosts dock (`Ctrl+Shift+H`) uses the same keys.
+- These follow Explorer's conventions. The tree in the hosts dock (`Ctrl+Shift+J`) uses the same keys.
 - `Delete` asks once before deleting.
 - `Backspace` goes **back** (not to the parent folder), and `Shift+Backspace` goes forward. The mouse thumb buttons (4 · 5) also go
   back and forward. For the parent folder, click the parent segment in the path field.

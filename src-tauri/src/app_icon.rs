@@ -14,7 +14,9 @@
 //!   작업 표시줄 · Alt+Tab 의 `ICON_BIG` 이 그대로면 화면 어디에도 변화가 없다.
 //! - **Windows 작업 표시줄은 창을 같은 exe 경로(또는 앱 ID)의 시작 메뉴 바로 가기와 묶어 바로 가기 아이콘을 그린다** — 그래서 창을
 //!   만들기 전에 바로 가기와 다른 앱 ID(`<identifier>.window`)를 걸고([`set_process_app_id`]) 그 앱 ID 의 바로 가기도 우리가 만든다
-//!   ([`sync_taskbar`]). 대가: 시작 메뉴 바로 가기를 고정하면 그 단추와 실행 중인 창이 따로 선다(docs/log/2026-10-06-taskbar-app-id.md).
+//!   ([`sync_taskbar`]). NSIS(`currentUser`)가 만든 같은 경로의 바로 가기를 덮어쓰면 `tauri-plugin-notification` 이 쓰는 `<identifier>`
+//!   AUMID 등록이 사라져 OS 알림 배너가 뜨지 않으므로, [`sync_taskbar`] 가 `HKCU\Software\Classes\AppUserModelId\<identifier>` 도 함께 맞춘다.
+//!   대가: MSI 의 시작 메뉴 바로 가기를 고정하면 그 단추와 실행 중인 창이 따로 선다(docs/log/2026-10-06-taskbar-app-id.md).
 
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -133,13 +135,16 @@ pub fn sync_taskbar<R: Runtime>(app: &AppHandle<R>) {
         ) else {
             return;
         };
-        let _ = app;
+        let icons = data.join("app-icons");
         let spec = crate::taskbar_shortcut::Spec {
             app_id: app_id.clone(),
+            notify_app_id: app.config().identifier.clone(),
             name: crate::instance::WINDOW_TITLE.to_owned(),
             exe,
-            ico: data.join("app-icons").join("current.ico"),
+            ico: icons.join("current.ico"),
             ico_bytes: ico_from_png(png),
+            png: icons.join("current.png"),
+            png_bytes: png.to_vec(),
         };
         tauri::async_runtime::spawn_blocking(move || crate::taskbar_shortcut::sync(&spec));
     }

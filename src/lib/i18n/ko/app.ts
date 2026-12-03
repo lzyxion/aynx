@@ -1383,8 +1383,6 @@ export const app = {
   "projects.worktree.ask.row.busy": "다른 워크트리에서 열림",
   "projects.worktree.ask.row.ambiguous": "여러 원격에 있어 정할 수 없음",
   "projects.worktree.remoteCreating": "원격에서 워크트리를 만듭니다: {path}",
-  "projects.worktree.instructionsApplied": "{message} · 지침 {count}개 파일 반영",
-  "projects.worktree.instructionsFailed": "지침을 반영하지 못했습니다: {reason}",
   "projects.worktree.reveal": "폴더 열기",
   "projects.worktrees.loading": "읽는 중…",
   "projects.worktrees.offline": "접속 후 표시됩니다",

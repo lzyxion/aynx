@@ -1,4 +1,5 @@
 import type { PaneKind } from "$lib/session/spec";
+import { chatTileCliOk } from "./spec";
 
 export interface TileSwitchInput {
   kind: PaneKind;
@@ -10,7 +11,7 @@ export interface TileSwitchInput {
 }
 
 export function tileSwitchState({ kind, cli, conv, busy, enabled, remote }: TileSwitchInput) {
-  if (!enabled || remote || (kind !== "local" && kind !== "chat") || (cli !== "claude" && cli !== "codex")) return "hidden";
+  if (!enabled || remote || (kind !== "local" && kind !== "chat") || !chatTileCliOk(cli)) return "hidden";
   if (busy) return "busy";
   return conv ? "ok" : "missing";
 }

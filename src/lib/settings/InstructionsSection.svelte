@@ -1,249 +1,299 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import {
-    agentArgsTargets, instructionSave, instructionsList, instructionsPreview, sideChatInstructionsLoad,
-    type AgentArgsTarget, type FileChange, type Instruction, type InstructionList,
+    instructionFilesList, instructionsList, sideChatInstructionsLoad,
+    type InstructionFileEntry, type InstructionTemplate, type InstructionTemplateList,
   } from "$lib/context";
   import { projects } from "$lib/app/project-list.svelte.js";
   import {
-    displayInstructionPath, formToInstruction, instructionFileGroups, instructionTargetSummary, instructionToForm,
-    pendingInstructionCount, type InstructionFileGroup, type InstructionFileRow,
+    displayInstructionPath, formatInstructionBytes, groupInstructionFiles, instructionTargetKey, summarizeProjectFiles,
+    type InstructionFileGroup, type InstructionTemplateForm,
   } from "$lib/settings/model/instruction-form";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { stripReason } from "$lib/error-reason";
   import UiIcon from "$lib/UiIcon.svelte";
   import InfoNote from "./InfoNote.svelte";
-  import Toggle from "$lib/Toggle.svelte";
-  import AgentChip from "./AgentChip.svelte";
   import StatusChip from "./StatusChip.svelte";
   import SubViewStack from "./SubViewStack.svelte";
   import InstructionEditor from "./InstructionEditor.svelte";
-  import InstructionsApply from "./InstructionsApply.svelte";
-  import InstructionsImport from "./InstructionsImport.svelte";
+  import InstructionFileEditor from "./InstructionFileEditor.svelte";
+  import InstructionProjectsView from "./InstructionProjectsView.svelte";
+  import InstructionTemplateApply from "./InstructionTemplateApply.svelte";
   import SideChatInstructionEditor from "./SideChatInstructionEditor.svelte";
 
-  /** 지침은 설정 창 [저장]/[취소]와 무관하게 자기 파일에 즉시 저장한다 — 에이전트가 읽는 파일에 쓰는 일은 별도 [반영]이다 */
+  /** 지침은 설정 창 [저장]/[취소]와 무관하게 즉시 저장한다 — 파일 편집은 그 파일에, 템플릿은 라이브러리에 */
   let { active = true, onloaded }: { active?: boolean; onloaded?: () => void } = $props();
-  let list = $state<InstructionList>({ items: [], broken: [] });
-  let targets = $state<AgentArgsTarget[]>([]);
-  const projectTargets: AgentArgsTarget[] = [{ id: "claude", display: "Claude Code" }, { id: "codex", display: "Codex" }];
+  let list = $state<InstructionTemplateList>({ items: [], broken: [] });
   let loading = $state(false);
-  let saving = $state(false);
   let error = $state<string | null>(null);
-  let notice = $state<"saved" | "deleted" | "imported" | "side-saved" | null>(null);
+  let notice = $state<string | null>(null);
   /** 못 읽었으면 `null` — 줄은 서되 편집은 막는다 */
   let sideText = $state<string | null>(null);
-  let importedCount = $state(0);
-  let importFailures = $state<{ source: string; reason: string }[]>([]);
   let request = 0;
-  /** 지침 파일 상태 — 목록 읽기와 따로 돈다(원격은 연결을 빌려 몇 초 걸린다). 다시 읽는 동안 지난 결과를 둔다. */
-  let preview = $state<FileChange[] | null>(null);
-  let previewLoading = $state(false);
-  let previewError = $state<string | null>(null);
-  let previewRequest = 0;
-  const fileGroups = $derived(preview ? instructionFileGroups(preview) : []);
-  const pendingCount = $derived(preview ? pendingInstructionCount(preview) : 0);
-  const actionKeys = {
-    create: "settings.instructions.action.create", update: "settings.instructions.action.update",
-    delete: "settings.instructions.action.delete",
-  } as const;
+  /** 지침 파일 — 템플릿 읽기와 따로 돈다(원격은 연결을 빌려 몇 초 걸린다). 다시 읽는 동안 지난 결과를 둔다. */
+  let files = $state<InstructionFileEntry[] | null>(null);
+  let filesLoading = $state(false);
+  let filesError = $state<string | null>(null);
+  let filesRequest = 0;
+  const fileGroups = $derived(files ? groupInstructionFiles(files, projects().map((project) => project.id)) : []);
+  const globalGroup = $derived(fileGroups.find((group) => group.scope === "global") ?? null);
+  const projectGroups = $derived(fileGroups.filter((group) => group.scope === "project"));
+  const projectSummary = $derived(summarizeProjectFiles(projectGroups));
+  /** 프로젝트 하위 화면의 찾기 · 필터 — 파일 편집에 갔다 와도 남고, 섹션을 떠나면 지운다 */
+  let projectQuery = $state("");
+  let projectOnlyExisting = $state(false);
+  const agentNames: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 
-  type View = { kind: "summary" } | { kind: "add" } | { kind: "edit"; name: string } | { kind: "apply" } | { kind: "import" } | { kind: "side-chat" };
+  type View =
+    | { kind: "summary" }
+    | { kind: "projects" }
+    | { kind: "file"; entry: InstructionFileEntry; projectName: string | null; from: "summary" | "projects" }
+    | { kind: "add"; draft?: InstructionTemplateForm }
+    | { kind: "edit"; name: string }
+    | { kind: "apply"; name: string }
+    | { kind: "side-chat" };
   let view = $state<View>({ kind: "summary" });
   let dir = $state<"fwd" | "back" | null>(null);
   let rootEl = $state<HTMLElement | null>(null);
   let addBtn = $state<HTMLButtonElement | null>(null);
-  let applyBtn = $state<HTMLButtonElement | null>(null);
-  let importBtn = $state<HTMLButtonElement | null>(null);
   let sideBtn = $state<HTMLButtonElement | null>(null);
-  const viewKey = $derived(view.kind === "edit" ? "edit-" + view.name : view.kind);
+  /** 요약 · 프로젝트 하위 화면으로 돌아갈 때 포커스를 돌려줄 줄 — `data-focus` 값 */
+  let returnTo: string | null = null;
+  let projectReturnTo: string | null = null;
+  let addSeq = 0;
+  const viewKey = $derived(
+    view.kind === "file" ? "file-" + instructionTargetKey(view.entry.target)
+      : view.kind === "edit" || view.kind === "apply" ? view.kind + "-" + view.name
+        : view.kind === "add" ? "add-" + addSeq : view.kind,
+  );
   const editing = $derived.by(() => {
     const current = view;
     return current.kind === "edit" ? list.items.find((item) => item.name === current.name) ?? null : null;
+  });
+  const applying = $derived.by(() => {
+    const current = view;
+    return current.kind === "apply" ? list.items.find((item) => item.name === current.name) ?? null : null;
   });
   const onescape = $derived(view.kind === "summary" ? null : back);
 
   $effect(() => {
     if (!active) {
       request++;
-      previewRequest++;
+      filesRequest++;
       loading = false;
-      previewLoading = false;
-      untrack(() => void closeSub(false));
+      filesLoading = false;
+      untrack(() => {
+        projectQuery = "";
+        projectOnlyExisting = false;
+        void closeSub(false);
+      });
     } else untrack(() => void refresh());
   });
 
+  function reason(e: unknown, fallback: string): string {
+    return stripReason(typeof e === "string" ? e : e instanceof Error ? e.message : fallback);
+  }
+
   async function refresh(): Promise<void> {
-    if (!active || saving) return;
+    if (!active) return;
     const current = ++request;
     loading = true;
     error = null;
+    void loadFiles();
     try {
       const side = sideChatInstructionsLoad().then((text) => text, () => null);
-      const [instructions, agents] = await Promise.all([instructionsList(), agentArgsTargets()]);
+      const templates = await instructionsList();
       const sideLoaded = await side;
       if (current !== request) return;
       sideText = sideLoaded;
-      if (current !== request) return;
-      list = instructions;
-      targets = agents.filter((agent) => agent.id === "claude" || agent.id === "codex");
-      if (targets.length === 0) targets = [{ id: "claude", display: "Claude Code" }, { id: "codex", display: "Codex" }];
+      list = templates;
       onloaded?.();
-      void loadPreview();
     } catch (e) {
-      if (current === request) error = stripReason(typeof e === "string" ? e : e instanceof Error ? e.message : t("settings.instructions.error.load"));
+      if (current === request) error = reason(e, t("settings.instructions.error.load"));
     } finally {
       if (current === request) loading = false;
     }
   }
 
-  async function loadPreview(): Promise<void> {
+  async function loadFiles(): Promise<void> {
     if (!active) return;
-    const current = ++previewRequest;
-    previewLoading = true;
+    const current = ++filesRequest;
+    filesLoading = true;
     try {
-      const changes = await instructionsPreview();
-      if (current !== previewRequest) return;
-      preview = changes;
-      previewError = null;
+      const entries = await instructionFilesList();
+      if (current !== filesRequest) return;
+      files = entries;
+      filesError = null;
     } catch (e) {
-      if (current !== previewRequest) return;
-      preview = null;
-      previewError = stripReason(typeof e === "string" ? e : e instanceof Error ? e.message : t("settings.instructions.error.preview"));
+      if (current !== filesRequest) return;
+      files = null;
+      filesError = reason(e, t("settings.instructions.files.error.load"));
     } finally {
-      if (current === previewRequest) previewLoading = false;
+      if (current === filesRequest) filesLoading = false;
     }
   }
 
+  function projectName(projectId: string | null): string | null {
+    if (projectId === null) return null;
+    return projects().find((project) => project.id === projectId)?.name ?? t("settings.instructions.project.unknown", { id: projectId });
+  }
+  function groupLabel(group: InstructionFileGroup): string {
+    if (group.scope === "global") return t("settings.instructions.scope.global");
+    const name = projectName(group.projectId) ?? "";
+    return group.host ? `${name} (${group.host})` : name;
+  }
   function projectBase(projectId: string | null): string | null {
     return projectId ? projects().find((project) => project.id === projectId)?.path ?? null : null;
   }
-  function displayPath(change: FileChange): string {
-    return displayInstructionPath(change.path, change.scope === "project" ? projectBase(change.projectId) : null);
+  function fileTitle(entry: InstructionFileEntry): string {
+    return entry.target.kind === "global" ? agentNames[entry.target.agent] ?? entry.target.agent : entry.label;
   }
-  function groupLabel(group: InstructionFileGroup): string {
-    const name = group.scope === "global" ? t("settings.instructions.scope.global")
-      : group.projectId ? projects().find((project) => project.id === group.projectId)?.name ?? t("settings.instructions.project.unknown", { id: group.projectId })
-        : displayInstructionPath(group.firstPath, null).replace(/\/[^/]*$/, "");
-    return group.host ? `${name} (${group.host})` : name;
+  function fileDetail(entry: InstructionFileEntry): string {
+    if (entry.reason && (entry.status === "unavailable" || entry.status === "error")) return stripReason(entry.reason);
+    const path = entry.target.kind === "global" ? displayInstructionPath(entry.path, null)
+      : displayInstructionPath(entry.path, entry.host ? null : projectBase(entry.target.projectId));
+    return entry.status === "missing" ? `${path} · ${t("settings.instructions.files.create")}` : path;
   }
-  function fileTitle(row: InstructionFileRow): string {
-    return row.relative ?? displayPath(row.changes[0]);
+  function fileState(entry: InstructionFileEntry): { tone: "ok" | "off" | "idle" | "bad"; text: string } {
+    switch (entry.status) {
+      case "ready":
+        return { tone: "ok", text: entry.bytes === null ? t("settings.instructions.files.state.ready") : formatInstructionBytes(entry.bytes) };
+      case "missing":
+        return { tone: "off", text: t("settings.instructions.files.state.missing") };
+      case "unavailable":
+        return { tone: "idle", text: t(entry.host ? "settings.instructions.files.state.remote" : "settings.instructions.files.state.skipped") };
+      default:
+        return { tone: "bad", text: t("settings.instructions.files.state.error") };
+    }
   }
-  function fileDetail(row: InstructionFileRow, scope: InstructionFileGroup["scope"]): string {
-    if (row.relative === null && row.reason && row.instructions.length === 0) return stripReason(row.reason);
-    const parts: string[] = [];
-    if (scope === "global") parts.push(targets.find((target) => target.id === row.agent)?.display ?? row.agent ?? "");
-    else if (row.changes.length > 1) parts.push(t("settings.instructions.files.worktrees", { count: row.changes.length }));
-    if (row.instructions.length > 0) parts.push(t("settings.instructions.files.count", { count: row.instructions.length }));
-    return parts.filter(Boolean).join(" · ");
-  }
-  function fileState(row: InstructionFileRow): { tone: "bad" | "warn" | "idle" | "ok"; text: string } {
-    const status = row.status;
-    if (status.kind === "error") return { tone: "bad", text: t("settings.instructions.action.error") };
-    if (status.kind === "pending") return { tone: "warn", text: status.action
-      ? t("settings.instructions.files.state.pending", { action: t(actionKeys[status.action]) })
-      : t("settings.instructions.files.state.pending.count", { count: status.count }) };
-    if (status.kind === "skipped") return { tone: "idle", text: t("settings.instructions.files.state.skipped") };
-    return { tone: "ok", text: t("settings.instructions.files.state.same") };
-  }
+  const openable = (entry: InstructionFileEntry): boolean => entry.status === "ready" || entry.status === "missing";
+  const fileFocus = (entry: InstructionFileEntry): string => "file:" + instructionTargetKey(entry.target);
 
-  function openSub(next: View): void {
-    if (loading || saving) return;
+  function openSub(next: View, focus: string | null = null): void {
+    if (loading) return;
+    if (view.kind === "summary") returnTo = focus;
+    else if (view.kind === "projects") projectReturnTo = focus;
+    if (next.kind === "add") addSeq++;
     dir = "fwd";
     view = next;
     const panel = rootEl?.closest<HTMLElement>(".settings-panel");
     if (panel) panel.scrollTop = 0;
   }
+  function openFile(entry: InstructionFileEntry, group: InstructionFileGroup, from: "summary" | "projects"): void {
+    openSub({ kind: "file", entry, projectName: projectName(group.projectId), from }, fileFocus(entry));
+  }
 
-  async function closeSub(returnFocus: boolean, name: string | null = null): Promise<void> {
+  /** 프로젝트 하위 화면에서 연 파일만 그리로 돌아간다 — 나머지 하위 화면의 부모는 요약이다 */
+  const parentOf = (current: View): "summary" | "projects" =>
+    current.kind === "file" && current.from === "projects" ? "projects" : "summary";
+
+  /** `returnFocus` 가 거짓이면(섹션을 떠남 · 팔레트 앵커) 어디서든 요약으로 곧장 간다. `focus` 를 안 주면 들어올 때 적어 둔 줄. */
+  async function closeSub(returnFocus: boolean, focus?: string | null): Promise<void> {
     if (view.kind === "summary") return;
-    const fromApply = view.kind === "apply";
-    const fromImport = view.kind === "import";
     const fromSide = view.kind === "side-chat";
+    const to = returnFocus ? parentOf(view) : "summary";
+    let target: string | null;
     dir = returnFocus ? "back" : null;
-    view = { kind: "summary" };
-    // 저장 · 삭제 · 가져오기 · 반영 뒤 모두 이 길로 돌아온다
-    void loadPreview();
+    if (to === "projects") {
+      target = focus === undefined ? projectReturnTo : focus;
+      view = { kind: "projects" };
+    } else {
+      target = focus === undefined ? returnTo : focus;
+      returnTo = null;
+      view = { kind: "summary" };
+    }
+    projectReturnTo = null;
     if (!returnFocus) return;
     await tick();
-    const el = name === null ? (fromApply ? applyBtn : fromImport ? importBtn : fromSide ? sideBtn : addBtn)
-      : rootEl?.querySelector<HTMLElement>('.instruction-open[data-name="' + CSS.escape(name) + '"]') ?? addBtn;
+    // 프로젝트 하위 화면은 줄을 못 찾으면(필터로 빠짐) SettingsSubView 가 잡은 뒤로 단추에 둔다
+    const el = (target ? rootEl?.querySelector<HTMLElement>('[data-focus="' + CSS.escape(target) + '"]') : null)
+      ?? (to === "projects" ? null : fromSide ? sideBtn : addBtn);
     el?.scrollIntoView({ block: "nearest" });
     el?.focus({ preventScroll: true });
   }
-  function back(): void { if (!saving) void closeSub(true, view.kind === "edit" ? view.name : null); }
+  function back(): void { void closeSub(true); }
   /** 팔레트의 앵커는 요약에 있으므로 같은 섹션의 하위 화면에서도 먼저 요약을 연다. */
   export function showSummary(): void { void closeSub(false); }
 
-  function put(item: Instruction, previousName: string | null): void {
+  function put(item: InstructionTemplate, previousName: string | null): void {
     list = { ...list, items: [...list.items.filter((old) => old.name !== previousName && old.name !== item.name), item]
       .sort((a, b) => a.name.localeCompare(b.name)) };
   }
-  function saved(item: Instruction): void {
+  function templateSaved(item: InstructionTemplate): void {
     put(item, view.kind === "edit" ? view.name : null);
-    notice = "saved";
-    void closeSub(true, item.name);
+    notice = t("settings.instructions.saved");
+    void closeSub(true, "tpl:" + item.name);
   }
-  function imported(items: Instruction[], failures: { source: string; reason: string }[]): void {
-    for (const item of items) put(item, null);
-    importedCount = items.length;
-    importFailures = failures;
-    notice = "imported";
+  function templateDeleted(): void {
+    const name = view.kind === "edit" ? view.name : null;
+    list = { ...list, items: list.items.filter((item) => item.name !== name) };
+    notice = t("settings.instructions.deleted");
+    void closeSub(true, "add");
+  }
+  const fileNotices = {
+    saved: "settings.instructions.files.saved",
+    deleted: "settings.instructions.files.deleted",
+    applied: "settings.instructions.files.applied",
+  } as const;
+  function fileChanged(key: keyof typeof fileNotices, path: string): void {
+    notice = t(fileNotices[key], { path: displayInstructionPath(path, null) });
+    void loadFiles();
     void closeSub(true);
   }
   function sideSaved(text: string): void {
     sideText = text;
-    notice = "side-saved";
+    notice = t("settings.instructions.side_chat.saved");
     void closeSub(true);
-  }
-  function deleted(): void {
-    const name = view.kind === "edit" ? view.name : null;
-    list = { ...list, items: list.items.filter((item) => item.name !== name) };
-    notice = "deleted";
-    void closeSub(true);
-  }
-
-  async function saveRow(item: Instruction, next: Instruction): Promise<void> {
-    if (saving || loading) return;
-    saving = true;
-    error = null;
-    // Toggle의 화면도 실패 때 원래 값으로 돌아가도록 먼저 초안을 표시하고 실패하면 되돌린다.
-    put(next, item.name);
-    try {
-      const saved = await instructionSave(next, item.name);
-      put(saved, item.name);
-      notice = "saved";
-      void loadPreview();
-    } catch (e) {
-      put(item, next.name);
-      error = stripReason(typeof e === "string" ? e : e instanceof Error ? e.message : t("settings.instructions.error.save"));
-    } finally { saving = false; }
-  }
-  function toggleAgent(item: Instruction, id: string): void {
-    const form = instructionToForm(item);
-    form.agents = form.agents.includes(id) ? form.agents.filter((agent) => agent !== id) : [...form.agents, id];
-    const next = formToInstruction(form);
-    if (!next) { error = t("settings.instructions.error.agents"); return; }
-    void saveRow(item, next);
-  }
-  function scopeLabel(item: Instruction): string {
-    const label = item.scope === "global" ? t("settings.instructions.scope.global")
-      : item.projects.length === 0 || item.projects.length > 2
-        ? t("settings.instructions.scope.count", { count: item.projects.length })
-        : item.projects.map((id) => projects().find((project) => project.id === id)?.name
-          ?? t("settings.instructions.project.unknown", { id })).join(" · ");
-    return item.subpath ? label + " · " + item.subpath : label;
   }
 </script>
 
+<!-- 지침 파일 줄 하나 — 요약의 전역과 프로젝트 하위 화면이 같이 쓴다(스타일도 이 파일의 것) -->
+{#snippet fileRow(entry: InstructionFileEntry, group: InstructionFileGroup, from: "summary" | "projects")}
+  {@const title = fileTitle(entry)}
+  {@const detail = fileDetail(entry)}
+  {@const chip = fileState(entry)}
+  <li class="slist-row">
+    <button type="button" class="slist-open file-open" data-focus={fileFocus(entry)}
+      disabled={loading || !openable(entry)} title={entry.reason ? stripReason(entry.reason) : entry.path}
+      aria-label={t("settings.instructions.files.open.aria", { path: entry.path })}
+      onclick={() => openFile(entry, group, from)}>
+      <span class="slist-lead" aria-hidden="true"><UiIcon name="file-text" size={16} /></span>
+      <span class="slist-text">
+        <span class="slist-title">
+          <span class="slist-name" class:mono={entry.target.kind === "project"}>{title}</span>
+          <StatusChip tone={chip.tone}>{chip.text}</StatusChip>
+        </span>
+        <span class="slist-sup detail" class:mono={!entry.reason}>{detail}</span>
+      </span>
+    </button>
+    <span class="slist-trail">
+      {#if openable(entry)}<span class="slist-chev" aria-hidden="true"><UiIcon name="chevron" size={16} /></span>{/if}
+    </span>
+  </li>
+{/snippet}
+{#snippet projectFileRow(entry: InstructionFileEntry, group: InstructionFileGroup)}
+  {@render fileRow(entry, group, "projects")}
+{/snippet}
+
 <SubViewStack view={viewKey} {dir} {onescape} bind:root={rootEl}>
-  {#if view.kind === "add" || view.kind === "edit"}
-    <InstructionEditor item={editing} {targets} onback={back} onsaved={saved} ondeleted={deleted} />
-  {:else if view.kind === "apply"}
-    <InstructionsApply onback={back} onapplied={() => { notice = null; }} />
-  {:else if view.kind === "import"}
-    <InstructionsImport onback={back} onimported={imported} onbusy={(busy) => { saving = busy; }} />
+  {#if view.kind === "file"}
+    {@const fromProjects = view.from === "projects"}
+    <InstructionFileEditor entry={view.entry} templates={list.items} projectName={view.projectName}
+      backLabel={fromProjects ? t("settings.instructions.projects.name") : undefined}
+      backAria={fromProjects ? t("settings.instructions.projects.back.aria") : undefined} onback={back}
+      onsaved={(path) => fileChanged("saved", path)} ondeleted={(path) => fileChanged("deleted", path)}
+      onsaveAsTemplate={(draft) => openSub({ kind: "add", draft })} />
+  {:else if view.kind === "projects"}
+    <InstructionProjectsView groups={projectGroups} loaded={files !== null} loading={filesLoading} error={filesError} {notice}
+      bind:query={projectQuery} bind:onlyExisting={projectOnlyExisting} labelOf={groupLabel} row={projectFileRow}
+      onrefresh={() => void loadFiles()} onback={back} />
+  {:else if view.kind === "add"}
+    <InstructionEditor item={null} draft={view.draft ?? null} onback={back} onsaved={templateSaved} ondeleted={templateDeleted} />
+  {:else if view.kind === "edit"}
+    <InstructionEditor item={editing} onback={back} onsaved={templateSaved} ondeleted={templateDeleted}
+      onapply={(name) => openSub({ kind: "apply", name })} />
+  {:else if view.kind === "apply" && applying}
+    <InstructionTemplateApply template={applying} onback={back} onapplied={(path) => fileChanged("applied", path)} />
   {:else if view.kind === "side-chat"}
     <SideChatInstructionEditor text={sideText ?? ""} onback={back} onsaved={sideSaved} />
   {:else}
@@ -253,141 +303,109 @@
         {#snippet note()}{t("settings.instructions.note")}{/snippet}
       </InfoNote>
     </p>
+    {#if notice}<p class="note notice" role="status">{notice}</p>{/if}
+
+    <div class="list-head" id="instructions-files">
+      <h4 class="subhead">{t("settings.instructions.global.subhead")}</h4>
+      <div class="size-row">
+        {#if filesLoading}<span class="file-state" role="status">{t("settings.instructions.files.loading")}</span>{/if}
+        <button type="button" class="btn btn-sm btn-secondary instruction-action" disabled={filesLoading}
+          onclick={() => void loadFiles()}>
+          <UiIcon name="refresh" size={12} /><span>{t("settings.instructions.files.refresh")}</span>
+        </button>
+      </div>
+    </div>
+    <p class="note files-note">{t("settings.instructions.files.note")}</p>
+    {#if filesError}
+      <p class="error" role="alert">{filesError}</p>
+    {:else if files && !globalGroup}
+      <p class="slist-empty">{t("settings.instructions.files.empty")}</p>
+    {/if}
+    {#if globalGroup}
+      {@const group = globalGroup}
+      <ul class="slist" aria-label={t("settings.instructions.global.subhead")}>
+        {#each group.entries as entry (instructionTargetKey(entry.target))}
+          {@render fileRow(entry, group, "summary")}
+        {/each}
+      </ul>
+    {/if}
+
+    <h4 class="subhead">{t("settings.instructions.projects.subhead")}</h4>
+    <ul class="slist" aria-label={t("settings.instructions.projects.subhead")}>
+      <li class="slist-row">
+        <button type="button" id="instructions-projects" class="slist-open" data-focus="projects" disabled={loading}
+          aria-label={t("settings.instructions.projects.open.aria")} onclick={() => openSub({ kind: "projects" }, "projects")}>
+          <span class="slist-lead" aria-hidden="true"><UiIcon name="folder" size={16} /></span>
+          <span class="slist-text">
+            <span class="slist-title">
+              <span class="slist-name">{t("settings.instructions.projects.name")}</span>
+              {#if files !== null}
+                {#if projectGroups.length === 0}
+                  <StatusChip tone="off">{t("settings.instructions.projects.state.none")}</StatusChip>
+                {:else if projectSummary.fileCount > 0}
+                  <StatusChip tone="ok">{t("settings.instructions.projects.state.files", { files: projectSummary.fileCount, projects: projectSummary.projectCount })}</StatusChip>
+                {:else}
+                  <StatusChip tone="off">{t("settings.instructions.projects.state.projects", { projects: projectSummary.projectCount })}</StatusChip>
+                {/if}
+              {/if}
+            </span>
+            <span class="slist-sup" class:error-text={!!filesError}>{filesError ?? t("settings.instructions.projects.detail")}</span>
+          </span>
+        </button>
+        <span class="slist-trail"><span class="slist-chev" aria-hidden="true"><UiIcon name="chevron" size={16} /></span></span>
+      </li>
+    </ul>
 
     <div class="list-head">
-      <h4 class="subhead">{t("settings.instructions.list.subhead")}</h4>
+      <h4 class="subhead">{t("settings.instructions.templates.subhead")}</h4>
       <div class="size-row">
-        <button type="button" id="instructions-import" class="btn btn-sm btn-secondary instruction-action" bind:this={importBtn}
-          disabled={loading || saving} onclick={() => openSub({ kind: "import" })}>
-          <span>{t("settings.instructions.import")}</span><UiIcon name="chevron" size={12} />
-        </button>
         <button type="button" id="instructions-add" class="btn btn-sm btn-secondary instruction-action" bind:this={addBtn}
-          disabled={loading || saving} onclick={() => openSub({ kind: "add" })}>
+          data-focus="add" disabled={loading} onclick={() => openSub({ kind: "add" }, "add")}>
           <UiIcon name="plus" size={12} /><span>{t("settings.instructions.add")}</span><UiIcon name="chevron" size={12} />
         </button>
       </div>
     </div>
-    {#if notice}<p class="note notice" role="status">{notice === "imported" ? t("settings.instructions.import.done", { count: importedCount }) : t(notice === "saved" ? "settings.instructions.saved" : notice === "side-saved" ? "settings.instructions.side_chat.saved" : "settings.instructions.deleted")}</p>{/if}
-    {#if notice === "imported"}
-      {#each importFailures as failure (failure.source)}
-        <p class="error" role="alert">{t("settings.instructions.import.failed", { source: failure.source, reason: failure.reason })}</p>
-      {/each}
-    {/if}
+    <p class="note files-note">{t("settings.instructions.templates.note")}</p>
     {#if loading}<p class="note" role="status">{t("settings.instructions.loading")}</p>{/if}
     {#if error}
       <p class="error" role="alert">{error}</p>
-      <button type="button" class="btn btn-sm btn-ghost" disabled={loading || saving} onclick={() => void refresh()}>{t("settings.instructions.retry")}</button>
+      <button type="button" class="btn btn-sm btn-ghost" disabled={loading} onclick={() => void refresh()}>{t("settings.instructions.retry")}</button>
     {/if}
     <div id="instructions-list">
       {#if list.items.length > 0}
-        <ul class="slist instruction-rows" aria-label={t("settings.instructions.list")}>
+        <ul class="slist" aria-label={t("settings.instructions.list")}>
           {#each list.items as item (item.name)}
-            {@const target = item.enabled && preview ? instructionTargetSummary(item.name, preview, displayPath) : null}
-            <li class="slist-row instruction-row" class:off={!item.enabled}>
-              <!-- 칩 · 스위치는 이 단추 밖에 따로 선다 — 단추 안 단추는 무효 마크업이다 -->
-              <button type="button" class="slist-open instruction-open" data-name={item.name} disabled={loading || saving}
+            <li class="slist-row">
+              <!-- [적용]은 이 단추 밖에 따로 선다 — 단추 안 단추는 무효 마크업이다 -->
+              <button type="button" class="slist-open" data-focus={"tpl:" + item.name} disabled={loading}
                 aria-label={t("settings.instructions.edit.aria", { name: item.name })}
-                onclick={() => openSub({ kind: "edit", name: item.name })}>
+                onclick={() => openSub({ kind: "edit", name: item.name }, "tpl:" + item.name)}>
                 <span class="slist-lead" aria-hidden="true"><UiIcon name="scroll-text" size={16} /></span>
                 <span class="slist-text">
-                  <span class="slist-title instruction-title">
-                    <span class="slist-name">{item.description || item.name}</span>
-                    <span class="slist-pill scope" class:project={item.scope === "project"} title={scopeLabel(item)}>{scopeLabel(item)}</span>
-                  </span>
-                  {#if !item.enabled}
-                    <span class="slist-sup instruction-detail">{t("settings.instructions.off")}</span>
-                  {:else if target}
-                    <span class="slist-sup instruction-detail target" title={target.first}>
-                      <UiIcon name="arrow-right" size={12} /><span class="slist-mono target-path">{target.first}</span>
-                      {#if target.more > 0}<span class="target-more">{t("settings.instructions.target.more", { count: target.more })}</span>{/if}
-                    </span>
-                  {:else if item.description}<span class="slist-sup instruction-detail" title={item.name}><span class="slist-mono">{item.name}</span></span>{/if}
+                  <span class="slist-title"><span class="slist-name">{item.description || item.name}</span></span>
+                  {#if item.description}<span class="slist-sup mono" title={item.name}>{item.name}</span>{/if}
                 </span>
               </button>
               <span class="slist-trail">
-                <span class="instruction-agents">
-                {#if item.scope === "global"}
-                  {#each targets as target (target.id)}
-                    <AgentChip agent={target} pressed={item.targets.includes("*") || item.targets.includes(target.id)}
-                      disabled={loading || saving} title={t("settings.instructions.agent.toggle", { agent: target.display })}
-                      onclick={() => toggleAgent(item, target.id)} />
-                  {/each}
-                {:else}
-                  {#each projectTargets as target (target.id)}
-                    <AgentChip agent={target} pressed fixed title={t("settings.instructions.agents.project.help")} />
-                  {/each}
-                {/if}
-                </span>
-                <span class="slist-switch">
-                  <Toggle checked={item.enabled} disabled={loading || saving}
-                    label={t("settings.instructions.enabled.aria", { name: item.name })} title={t("settings.instructions.enabled.help")}
-                    onchange={(enabled) => void saveRow(item, { ...item, enabled })} />
-                </span>
+                <button type="button" class="btn btn-sm btn-ghost" data-focus={"apply:" + item.name} disabled={loading}
+                  aria-label={t("settings.instructions.template.apply.aria", { name: item.name })}
+                  onclick={() => openSub({ kind: "apply", name: item.name }, "apply:" + item.name)}>{t("settings.instructions.template.apply")}</button>
                 <span class="slist-chev" aria-hidden="true"><UiIcon name="chevron" size={16} /></span>
               </span>
             </li>
           {/each}
         </ul>
-      {:else if !loading && !error}<p class="slist-empty instruction-empty">{t("settings.instructions.empty")}</p>{/if}
+      {:else if !loading && !error}<p class="slist-empty">{t("settings.instructions.empty")}</p>{/if}
     </div>
     {#each list.broken as broken (broken.name)}
-      <p class="broken" role="alert">{t("settings.instructions.broken", { name: broken.name, reason: stripReason(broken.reason) })}</p>
-    {/each}
-
-    <div class="list-head">
-      <h4 class="subhead">{t("settings.instructions.files.subhead")}</h4>
-      <div class="size-row">
-        {#if previewLoading}
-          <span class="file-state" role="status">{t("settings.instructions.files.checking")}</span>
-        {:else if preview}
-          <span class="file-state" role="status"><i class="dot" class:warn={pendingCount > 0} aria-hidden="true"></i>{pendingCount > 0
-            ? t("settings.instructions.files.pending", { count: pendingCount }) : t("settings.instructions.files.clean")}</span>
-        {/if}
-        <button type="button" id="instructions-apply" class="btn btn-sm instruction-action {pendingCount > 0 ? 'btn-primary' : 'btn-secondary'}"
-          bind:this={applyBtn} disabled={loading || saving} onclick={() => openSub({ kind: "apply" })}>
-          <span>{t(pendingCount > 0 ? "settings.instructions.preview.open" : "settings.instructions.files.preview")}</span><UiIcon name="chevron" size={12} />
-        </button>
-      </div>
-    </div>
-    <p class="note files-note">{t("settings.instructions.files.note")}</p>
-    {#if previewError}
-      <p class="error" role="alert">{previewError}</p>
-      <button type="button" class="btn btn-sm btn-ghost" disabled={previewLoading} onclick={() => void loadPreview()}>{t("settings.instructions.retry")}</button>
-    {:else if preview && fileGroups.length === 0}
-      <p class="slist-empty">{t("settings.instructions.files.empty")}</p>
-    {/if}
-    {#each fileGroups as group (group.id)}
-      <p class="file-group">{groupLabel(group)}</p>
-      <ul class="slist" aria-label={groupLabel(group)}>
-        {#each group.rows as row (row.key)}
-          {@const title = fileTitle(row)}
-          {@const detail = fileDetail(row, group.scope)}
-          {@const chip = fileState(row)}
-          <li class="slist-row">
-            <button type="button" class="slist-open file-open" disabled={loading || saving}
-              aria-label={t("settings.instructions.files.open.aria", { path: title })} onclick={() => openSub({ kind: "apply" })}>
-              <span class="slist-lead" aria-hidden="true"><UiIcon name="file-text" size={16} /></span>
-              <span class="slist-text">
-                <span class="slist-title">
-                  <span class="slist-name mono" title={row.changes[0].path}>{title}</span>
-                  <StatusChip tone={chip.tone} title={row.reason ? stripReason(row.reason) : undefined}>{chip.text}</StatusChip>
-                </span>
-                {#if detail || row.duplicates.length > 0}
-                  <span class="slist-sup">{detail}{#if row.duplicates.length > 0}<span class="dup" title={row.duplicates.join(", ")}>{detail ? " · " : ""}{t("settings.instructions.files.duplicates")}</span>{/if}</span>
-                {/if}
-              </span>
-            </button>
-            <span class="slist-trail"><span class="slist-chev" aria-hidden="true"><UiIcon name="chevron" size={16} /></span></span>
-          </li>
-        {/each}
-      </ul>
+      <p class="error" role="alert">{t("settings.instructions.broken", { name: broken.name, reason: stripReason(broken.reason) })}</p>
     {/each}
 
     <h4 class="subhead">{t("settings.instructions.side_chat.subhead")}</h4>
     <ul class="slist" aria-label={t("settings.instructions.side_chat.subhead")}>
       <li class="slist-row">
         <button type="button" id="instructions-side-chat" class="slist-open" bind:this={sideBtn}
-          disabled={loading || saving || sideText === null} aria-label={t("settings.instructions.side_chat.edit.aria")}
+          disabled={loading || sideText === null} aria-label={t("settings.instructions.side_chat.edit.aria")}
           onclick={() => openSub({ kind: "side-chat" })}>
           <span class="slist-lead" aria-hidden="true"><UiIcon name="chat" size={16} /></span>
           <span class="slist-text">
@@ -412,18 +430,10 @@
   .note { font-size: var(--t-xs); color: var(--fg-2); line-height: 1.5; }
   .notice { margin-top: 0; }
   .files-note { margin: 0 0 var(--space-2); }
-  .error, .broken { font-size: var(--t-xs); color: var(--err); overflow-wrap: anywhere; }
-  /* 범위는 분류라 제3색 — 강조색은 선택 · 주 동작에 남긴다 */
-  .scope.project { color: var(--tertiary); background: var(--tertiary-soft); }
-  .instruction-agents { display: inline-flex; align-items: center; gap: var(--space-1); }
-  .target { display: flex; align-items: center; gap: var(--space-1); }
-  .target-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .target-more { flex: 0 0 auto; }
-  .file-state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--fg-2); white-space: nowrap; }
-  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
-  .dot.warn { background: var(--warn); }
-  .file-group { margin: var(--space-3) 0 var(--space-1); font-size: var(--t-xs); color: var(--fg-2); overflow-wrap: anywhere; }
-  /* 공용 `.slist-name` 이 UI 글꼴을 쥐고 있어 세 클래스로 덮는다 */
-  .slist .slist-name.mono { font-family: var(--font-mono); }
-  .dup { color: var(--warn); }
+  .error { font-size: var(--t-xs); color: var(--err); overflow-wrap: anywhere; }
+  .file-state { display: inline-flex; align-items: center; font-size: var(--t-xs); color: var(--fg-2); white-space: nowrap; }
+  .detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 공용 `.slist-name` · `.slist-sup` 이 UI 글꼴 · 색을 쥐고 있어 세 클래스로 덮는다 */
+  .slist .slist-name.mono, .slist .slist-sup.mono { font-family: var(--font-mono); }
+  .slist .slist-sup.error-text { color: var(--err); }
 </style>

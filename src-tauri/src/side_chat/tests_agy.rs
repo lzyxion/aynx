@@ -17,6 +17,8 @@ const CANCEL: &str = include_str!("fixtures/agy-1.5.21-cancel.jsonl");
 const RESUME: &str = include_str!("fixtures/agy-1.5.21-resume.jsonl");
 const CONFIG: &str = include_str!("fixtures/agy-1.5.21-config.jsonl");
 const PLAN: &str = include_str!("fixtures/agy-1.5.21-plan.jsonl");
+const BG_SHELL: &str = include_str!("fixtures/agy-1.5.22-bg-shell.jsonl");
+const SUBAGENT: &str = include_str!("fixtures/agy-1.5.22-subagent.jsonl");
 
 /// 자료의 견본 세션 id.
 const SID: &str = "0a000000-0000-4000-8000-000000000001";
@@ -913,4 +915,190 @@ fn agy_compact_sends_slash_compact_and_reports_lifecycle() {
             Ev::TurnEnded { turn: None, outcome: Outcome::Error, message: Some("boom".into()) },
         ]
     );
+}
+
+#[test]
+fn agy_background_shell_promotes_and_completes_without_sync_false_positives() {
+    // 1. 실측 백그라운드 셸: `run_command` 가 열린 채 `agent_message_chunk` 도착 시 승격 → 끝 줄 도착 시 해제
+    let mut a = ready_tile();
+    let id = send(&mut a, "run slow bg");
+    let out = replay(&mut a, BG_SHELL, id, |a, rid| a.encode_decision(rid, Decision::Allow, None).unwrap());
+    let tasks: Vec<&TaskView> = out.evs.iter().filter_map(|e| if let Ev::Task { task } = e { Some(task) } else { None }).collect();
+    assert_eq!(tasks.len(), 2, "승격(running) + 완료(completed): {tasks:?}");
+    assert_eq!(tasks[0].id, "call_16596094990746383277");
+    assert_eq!(tasks[0].item.as_deref(), Some("call_16596094990746383277"));
+    assert_eq!((tasks[0].kind, tasks[0].background, tasks[0].status), ("shell", true, "running"));
+    assert_eq!(tasks[0].description, "Slow bg probe");
+    assert_eq!(tasks[1].status, "completed");
+
+    let bgs: Vec<&Vec<BgTask>> = out.evs.iter().filter_map(|e| if let Ev::BackgroundTasks { tasks } = e { Some(tasks) } else { None }).collect();
+    assert_eq!(bgs.len(), 2, "등록 1회 + 해제 1회: {bgs:?}");
+    assert_eq!(bgs[0].len(), 1);
+    assert_eq!((bgs[0][0].id.as_str(), bgs[0][0].kind, bgs[0][0].description.as_str()), ("call_16596094990746383277", "shell", "Slow bg probe"));
+    assert!(bgs[1].is_empty());
+
+    // 승격은 텍스트 조각 직전에, 완료는 ToolFinished 뒤 · TurnEnded 전에 온다
+    let promoted = out.evs.iter().position(|e| matches!(e, Ev::Task { task } if task.status == "running")).unwrap();
+    let text = out.evs.iter().position(|e| matches!(e, Ev::TextDelta { text, .. } if text == "BG_LAUNCHED")).unwrap();
+    let done = out.evs.iter().position(|e| matches!(e, Ev::Task { task } if task.status == "completed")).unwrap();
+    let ended = out.evs.iter().position(|e| matches!(e, Ev::TurnEnded { .. })).unwrap();
+    assert!(promoted < text && text < done && done < ended);
+
+    // 2. 동기 `run_command` 및 같은 단계의 병렬 `run_command` 는 백그라운드 작업을 만들지 않는다
+    let mut a = ready_tile();
+    let id = send(&mut a, "parallel sync");
+    for call in ["call_sync_1", "call_sync_2"] {
+        let line = json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": call, "name": "run_command",
+                "status": "in_progress", "kind": "execute", "title": "echo hi",
+                "rawInput": {"CommandLine": "echo hi", "toolSummary": "Echo"}
+            }}
+        });
+        assert!(!a.on_line(&line.to_string()).evs.iter().any(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. })));
+    }
+    for call in ["call_sync_1", "call_sync_2"] {
+        let line = json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call_update", "toolCallId": call, "name": "run_command", "status": "completed"
+            }}
+        });
+        assert!(!a.on_line(&line.to_string()).evs.iter().any(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. })));
+    }
+    let done = a.on_line(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}).to_string());
+    assert!(!done.evs.iter().any(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. })));
+    assert_eq!(a.encode_stop_task("call_sync_1"), Err("unsupported"));
+}
+
+#[test]
+fn agy_subagent_tracks_lifecycle_activity_and_never_leaks_prompt() {
+    let mut a = ready_tile();
+    let id = send(&mut a, "delegate");
+    let out = replay(&mut a, SUBAGENT, id, |a, rid| a.encode_decision(rid, Decision::Allow, None).unwrap());
+
+    // Prompt 원문은 어떤 사건에도 실리지 않는다
+    assert!(!evs_text(&out.evs).contains("SECRET_PROMPT_DO_NOT_LEAK"));
+
+    // 본 대화 도구 줄은 `invoke_subagent` 하나뿐 — 하위 에이전트의 `<uuid>:call_...` 은 중복 도구 줄로 나지 않는다
+    let started: Vec<(&str, &str)> = out
+        .evs
+        .iter()
+        .filter_map(|e| if let Ev::ToolStarted { name, summary, .. } = e { Some((name.as_str(), summary.as_str())) } else { None })
+        .collect();
+    assert_eq!(started, vec![("invoke_subagent", "File Reader (research)")]);
+    assert_eq!(out.evs.iter().filter(|e| matches!(e, Ev::ToolFinished { .. })).count(), 1);
+
+    // 하위 에이전트의 권한 요청은 정상적으로 카드로 나고 답할 수 있다
+    assert!(out.evs.iter().any(|e| matches!(e, Ev::Permission { request_id, tool_name, .. } if request_id == "jetski-acp-front:3" && tool_name == "run_command")));
+    assert_eq!(out.stdin.len(), 1);
+
+    // Task 흐름: 시작(running, activity: None) → 하위 도구 시작(activity: Some) → 하위 도구 끝(activity: None) → 턴 끝(completed)
+    let tasks: Vec<&TaskView> = out.evs.iter().filter_map(|e| if let Ev::Task { task } = e { Some(task) } else { None }).collect();
+    assert_eq!(tasks.len(), 4, "{tasks:?}");
+    assert_eq!((tasks[0].id.as_str(), tasks[0].kind, tasks[0].status, tasks[0].description.as_str()), ("call_7346732835411953363", "agent", "running", "File Reader (research)"));
+    assert_eq!(tasks[0].activity, None);
+    assert_eq!(tasks[1].activity.as_deref(), Some("Run sleep and output"));
+    assert_eq!(tasks[2].activity, None);
+    assert_eq!(tasks[3].status, "completed");
+
+    let bgs: Vec<&Vec<BgTask>> = out.evs.iter().filter_map(|e| if let Ev::BackgroundTasks { tasks } = e { Some(tasks) } else { None }).collect();
+    assert_eq!(bgs.len(), 2);
+    assert_eq!(bgs[0].len(), 1);
+    assert_eq!(bgs[0][0].kind, "agent");
+    assert!(bgs[1].is_empty());
+
+    // 턴 끝 작업 마감은 TurnEnded 바로 앞
+    let finished_task = out.evs.iter().position(|e| matches!(e, Ev::Task { task } if task.status == "completed")).unwrap();
+    let cleared_bg = out.evs.iter().rposition(|e| matches!(e, Ev::BackgroundTasks { tasks } if tasks.is_empty())).unwrap();
+    let ended = out.evs.iter().position(|e| matches!(e, Ev::TurnEnded { .. })).unwrap();
+    assert!(finished_task < cleared_bg && cleared_bg < ended);
+}
+
+#[test]
+fn agy_subagent_edge_cases_and_side_chat_silence() {
+    // 1. `invoke_subagent` 자체가 실패하면 즉시 failed + 백그라운드 해제
+    let mut a = ready_tile();
+    let _id = send(&mut a, "fail spawn");
+    let _ = a.on_line(
+        &json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": "call_sub_fail", "name": "invoke_subagent",
+                "status": "in_progress", "rawInput": {"Role": "Broken", "TypeName": "research"}
+            }}
+        })
+        .to_string(),
+    );
+    let fail = a.on_line(
+        &json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call_update", "toolCallId": "call_sub_fail", "name": "invoke_subagent", "status": "failed"
+            }}
+        })
+        .to_string(),
+    );
+    assert!(fail.evs.iter().any(|e| matches!(e, Ev::Task { task } if task.id == "call_sub_fail" && task.status == "failed")));
+    assert!(fail.evs.iter().any(|e| matches!(e, Ev::BackgroundTasks { tasks } if tasks.is_empty())));
+
+    // 2. `manage_subagents(Action: "kill_all")` 완료 시 살아 있는 에이전트를 stopped 로 마감
+    let _ = a.on_line(
+        &json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": "call_sub_1", "name": "invoke_subagent",
+                "status": "in_progress", "rawInput": {"Role": "Worker", "TypeName": "research"}
+            }}
+        })
+        .to_string(),
+    );
+    let _ = a.on_line(
+        &json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": "call_kill", "name": "manage_subagents",
+                "status": "in_progress", "rawInput": {"Action": "kill_all"}
+            }}
+        })
+        .to_string(),
+    );
+    let killed = a.on_line(
+        &json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call_update", "toolCallId": "call_kill", "name": "manage_subagents", "status": "completed"
+            }}
+        })
+        .to_string(),
+    );
+    assert!(killed.evs.iter().any(|e| matches!(e, Ev::Task { task } if task.id == "call_sub_1" && task.status == "stopped")));
+    assert!(killed.evs.iter().any(|e| matches!(e, Ev::BackgroundTasks { tasks } if tasks.is_empty())));
+
+    // 3. 턴 취소(cancelled) 시 남은 실행 중 작업은 stopped + 백그라운드 해제
+    let mut a = ready_tile();
+    let id = send(&mut a, "cancel");
+    let _ = a.on_line(
+        &json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": "call_sub_cancel", "name": "invoke_subagent",
+                "status": "in_progress", "rawInput": {"Role": "Worker", "TypeName": "self"}
+            }}
+        })
+        .to_string(),
+    );
+    let canceled = a.on_line(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "cancelled"}}).to_string());
+    assert!(canceled.evs.iter().any(|e| matches!(e, Ev::Task { task } if task.id == "call_sub_cancel" && task.status == "stopped")));
+    assert!(canceled.evs.iter().any(|e| matches!(e, Ev::BackgroundTasks { tasks } if tasks.is_empty())));
+
+    // 4. 사이드 채팅은 백그라운드 셸 · 하위 에이전트에서 Task · BackgroundTasks 를 내지 않는다
+    let mut side = Agy::side(&opts(Mode::Fresh, "", None), "guide".into());
+    let _ = handshake(&mut side);
+    for fixture in [BG_SHELL, SUBAGENT] {
+        let sid = send(&mut side, "side");
+        let out = replay(&mut side, fixture, sid, |s, rid| s.encode_decision(rid, Decision::Allow, None).unwrap());
+        assert!(!out.evs.iter().any(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. })));
+    }
 }

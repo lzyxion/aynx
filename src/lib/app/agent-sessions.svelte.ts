@@ -58,7 +58,7 @@ import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
 import { chatSpecWithConv, cliDefaultOf, newChatTileId, paneStreamOf, seenSpecOf } from "$lib/chat-tile/spec";
 import { chatTileOpen } from "$lib/chat-tile/chat-tile-api";
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
-import { lastPermModeSeed, refreshChatTileLast } from "$lib/app/chat-tile-seen";
+import { lastPermModeSeed, lastPickFor, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { isRemoteConversation } from "$lib/remote-conversations";
 
 /**
@@ -661,16 +661,29 @@ async function openInChat(
   return true;
 }
 
-/** 모델을 비워 CLI 가 이어 가게 한다. 목록의 마지막 모델은 표시용이고 권한 모드는 잎이 붙을 때 실린다. */
+/**
+ * 서버의 마지막 고르기(모델 · 강도 · 권한 모드)를 먼저 읽어 `chatTileOpen` 과 명세 양쪽에 싣는다.
+ * 잎이 마운트할 때는 이미 표에 선 `chat` 에 `subscribe` 만 하므로, `chatTileOpen` 에 빠지면 서버 스냅숏(`permMode: null`)이 명세를 덮어쓴다.
+ */
 export async function resumeChatTile(cli: ChatTileSpec["cli"], id: string, model: string | null, handoffStream?: string): Promise<ChatTileSpec> {
   const chat = newChatTileId();
   const mode = { kind: "resume" as const, conv: id, ...(handoffStream ? { handoffStream } : {}) };
-  const [snap] = await Promise.all([chatTileOpen({ chat, cli, mode, model: "", effort: null }), refreshChatTileLast()]);
+  await refreshChatTileLast();
+  const pick = lastPickFor(cli);
+  const perm = lastPermModeSeed(cli);
+  const snap = await chatTileOpen({
+    chat,
+    cli,
+    mode,
+    model: pick.model,
+    effort: pick.effort || null,
+    permMode: perm.permMode ?? null,
+  });
   const last = cliDefaultOf({ model });
   return {
-    chatId: chat, cli, model: "", effort: "", cwd: snap.cwd, conv: id.toLowerCase(),
-    ...(last ? { seen: seenSpecOf(last) } : {}),
-    ...lastPermModeSeed(cli),
+    chatId: chat, cli, ...pick, cwd: snap.cwd, conv: id.toLowerCase(),
+    ...(pick.model === "" && last ? { seen: seenSpecOf(last) } : {}),
+    ...perm,
   };
 }
 

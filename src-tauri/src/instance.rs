@@ -56,15 +56,6 @@ pub const fn mcp_name(dev: bool) -> &'static str {
     }
 }
 
-/// 지침 관리 블록의 표시 이름 — 사용자 홈 파일 안에서도 두 인스턴스가 서로를 덮지 않는다.
-pub const fn instruction_marker_name(dev: bool) -> &'static str {
-    if dev {
-        "aynx-dev"
-    } else {
-        "aynx"
-    }
-}
-
 /// 이름으로 훅을 묶는 CLI(agy `~/.gemini/config/hooks.json`)에 쓰는 우리 항목 이름 — 두 인스턴스가 한 항목을 서로 덮지 않는다.
 pub const fn agent_hook_entry_name(dev: bool) -> &'static str {
     if dev {
@@ -275,13 +266,6 @@ mod tests {
         assert_eq!(mcp_name(false), "aynx-sessions");
         assert_eq!(mcp_name(true), "aynx-sessions-dev");
         assert_ne!(mcp_name(false), mcp_name(true));
-    }
-
-    #[test]
-    fn instruction_marker_names_are_split() {
-        assert_eq!(instruction_marker_name(false), "aynx");
-        assert_eq!(instruction_marker_name(true), "aynx-dev");
-        assert_ne!(instruction_marker_name(false), instruction_marker_name(true));
     }
 
     #[test]

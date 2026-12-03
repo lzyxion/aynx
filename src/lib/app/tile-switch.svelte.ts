@@ -2,7 +2,7 @@ import { flatConversations } from "$lib/agent-sessions";
 import { lastHookSignal } from "$lib/agent-status";
 import { chatTileClose } from "$lib/chat-tile/chat-tile-api";
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
-import { paneStreamOf } from "$lib/chat-tile/spec";
+import { chatTileCliOk, paneStreamOf } from "$lib/chat-tile/spec";
 import { switchReasonKey, tileSwitchState, type TileSwitchInput, type TileSwitchState } from "$lib/chat-tile/switch";
 import { agentSessionLaunchSpec } from "$lib/context";
 import { stripReason } from "$lib/error-reason";
@@ -47,7 +47,7 @@ export async function switchTile(pane: PaneSpec): Promise<void> {
   const reason = switchReasonKey(tileSwitchState(input), input);
   if (reason) return showNotice(t(reason));
   const { cli, conv } = input;
-  if (!conv || (cli !== "claude" && cli !== "codex")) return;
+  if (!conv || !chatTileCliOk(cli)) return;
   const stream = paneStreamOf(pane);
   const tabId = tabOfPane(pane.id)?.id;
   if (!tabId) return;

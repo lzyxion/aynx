@@ -11,6 +11,10 @@
 //! - 채팅 타일은 `clientCapabilities.elicitation.form` 을 알려 `ask_question`(`elicitation/create`)을 질문 카드로 받는다(사이드 채팅은 싣지 않는다).
 //!   답은 사람의 [`Adapter::encode_tile_answer`] 뿐(`action: "accept"`), 거절은 `decline`, 끊기는 `cancel` 이다.
 //! - 채팅 타일은 `available_commands_update` 를 [`Ev::Commands`] 로 싣고, [`Adapter::encode_compact`] 로 지침 없는 `/compact` 턴을 보낸다(사이드 채팅은 싣지 않는다).
+//! - 채팅 타일은 순수 ACP 신호만으로 백그라운드 셸 · 하위 에이전트를 [`Ev::Task`] · [`Ev::BackgroundTasks`] 로 옮긴다(사이드 채팅은 싣지 않는다 ·
+//!   `agy 1.5.22 acp` 실측): `run_command` 가 `in_progress` 인 채로 다음 단계(`agent_message_chunk` · `usage_update`)가 진행되면 백그라운드 셸로 승격하고,
+//!   `invoke_subagent` 는 호출 자체가 완료(스폰)된 뒤에도 턴이 끝날 때까지 실행 중 에이전트로 유지하며 `<하위-uuid>:<call_id>` 도구 줄은 해당 에이전트의 `activity` 로
+//!   접는다(`Prompt` 는 읽지 않는다). 개별 작업 중지 RPC 가 없어 `encode_stop_task` 는 기본 `unsupported` 다.
 //! - agy 가 신뢰한 폴더(`trustedWorkspaces`)에서는 `default` 모드여도 파일 편집을 묻지 않는다 — 앱은 덮지 않는다.
 //! - 모델 id 는 두 벌 — 칩 값은 `configOptions.model` 의 밑 이름이고, 강도 목록은 `availableModels` 의 `<밑>-<강도>` 에서 짓는다(`session/set_model` 은 쓰지 않는다).
 //! - MCP 는 받은 것만 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)에 싣는다 — Aynx 세션 서버(HTTP · Bearer 토큰) 먼저, 그다음 사람이 고른
@@ -24,8 +28,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde_json::{json, Value};
 
 use super::event::{
-    cap, clip, commands_ev, effort_ok, model_ok, one_line, semver3, slash_desc, slash_name_ok, str_of, tile_input, uuid_ok, word_ok, Cli, CompactPhase, Decision,
-    Dropped, Ev, Mode, Outcome, PermKind, ResolvedBy, SlashCommand, Step, Steer, TileAnswer, UserImage, COMMANDS_MAX, DETAIL_MAX, FILE_REF_PREFIX, HINT_BYTES,
+    cap, clip, commands_ev, effort_ok, model_ok, one_line, semver3, slash_desc, slash_name_ok, str_of, task_id_ok, task_text, tile_input, uuid_ok, word_ok,
+    BgTask, Cli, CompactPhase, Decision, Dropped, Ev, Mode, Outcome, PermKind, ResolvedBy, SlashCommand, Step, Steer, TaskView, TileAnswer, UserImage,
+    BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, FILE_REF_PREFIX, HINT_BYTES,
 };
 use super::Adapter;
 
@@ -44,6 +49,8 @@ const EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 
 const UNSUPPORTED: i64 = -32601;
 const AUTH_REQUIRED: i64 = -32000;
+/// 기억하는 작업 상한 — Claude 어댑터 · 서버(`TASKS_KEEP`)와 같다.
+const TASKS_MAX: usize = 64;
 
 fn wire_mode(m: &str) -> Option<&'static str> {
     TILE_MODES.iter().position(|x| *x == m).map(|i| WIRE_MODES[i])
@@ -180,6 +187,12 @@ struct Pending {
     kind: PendingKind,
 }
 
+/// 아직 백그라운드로 승격되지 않은 본 대화 `run_command` 호출 — 권한 대기(`pending`) 중에는 승격하지 않는다.
+struct OpenShell {
+    description: String,
+    pending: bool,
+}
+
 pub(crate) struct Agy {
     cwd: String,
     resume: Option<String>,
@@ -230,6 +243,17 @@ pub(crate) struct Agy {
     side: bool,
     /// 사이드 채팅 지침 — 능력이 있을 때만 세션 열기 줄의 `_meta` 로.
     append: Option<String>,
+    /// 채팅 타일 전용 — 추적 중인 작업(백그라운드 셸 · 하위 에이전트) · 시작 순서.
+    tasks: BTreeMap<String, TaskView>,
+    task_order: VecDeque<String>,
+    /// 아직 백그라운드로 승격되지 않은 본 대화 `run_command` 호출.
+    open_shells: BTreeMap<String, OpenShell>,
+    /// `<하위-uuid>:<call_id>` 로 처음 본 하위 에이전트 uuid → 작업 id(`invoke_subagent` 호출 id).
+    subagent_uuids: BTreeMap<String, String>,
+    /// 진행 중인 `manage_subagents(Action: "kill_all")` 호출 id.
+    kill_all_calls: BTreeSet<String>,
+    /// 마지막으로 낸 `BackgroundTasks` 목록(변했을 때만 다시 낸다).
+    bg_sent: Vec<BgTask>,
 }
 
 impl Agy {
@@ -280,6 +304,12 @@ impl Agy {
             sent_names: Vec::new(),
             side: false,
             append: None,
+            tasks: BTreeMap::new(),
+            task_order: VecDeque::new(),
+            open_shells: BTreeMap::new(),
+            subagent_uuids: BTreeMap::new(),
+            kill_all_calls: BTreeSet::new(),
+            bg_sent: Vec::new(),
         }
     }
 
@@ -448,6 +478,142 @@ impl Agy {
         std::mem::take(&mut self.pending).into_keys().map(|request_id| Ev::PermissionResolved { request_id, decision: None, by }).collect()
     }
 
+    fn remember_task(&mut self, view: TaskView) {
+        let id = view.id.clone();
+        if self.tasks.insert(id.clone(), view).is_none() {
+            self.task_order.push_back(id);
+        }
+        // 끝난 것부터 잊는다 — 도는 작업은 진행 · 끝을 받아야 한다
+        while self.task_order.len() > TASKS_MAX {
+            let at = self.task_order.iter().position(|i| self.tasks.get(i).is_none_or(|t| t.status != "running")).unwrap_or(0);
+            if let Some(old) = self.task_order.remove(at) {
+                self.tasks.remove(&old);
+            }
+        }
+    }
+
+    /// 지금 살아 있는 백그라운드 작업 전체 — 직전 스냅숏과 다를 때만 낸다.
+    fn bg_ev(&mut self) -> Option<Ev> {
+        if self.side {
+            return None;
+        }
+        let mut tasks = Vec::new();
+        for id in &self.task_order {
+            if tasks.len() >= BG_TASKS_MAX {
+                break;
+            }
+            if let Some(t) = self.tasks.get(id).filter(|t| t.background && t.status == "running") {
+                tasks.push(BgTask { id: t.id.clone(), kind: t.kind, description: t.description.clone(), started_at: None });
+            }
+        }
+        if tasks == self.bg_sent {
+            return None;
+        }
+        self.bg_sent = tasks.clone();
+        Some(Ev::BackgroundTasks { tasks })
+    }
+
+    /// `run_command` 가 끝 줄 없이 열려 있는 채로 다음 단계(`agent_message_chunk` · `usage_update`)가 진행되면 백그라운드 셸로 승격한다.
+    fn promote_shells(&mut self) -> Vec<Ev> {
+        if self.side || self.open_shells.is_empty() {
+            return Vec::new();
+        }
+        let ready_ids: Vec<String> = self.open_shells.iter().filter(|(_, s)| !s.pending).map(|(id, _)| id.clone()).collect();
+        if ready_ids.is_empty() {
+            return Vec::new();
+        }
+        let mut evs = Vec::new();
+        for id in ready_ids {
+            let Some(sh) = self.open_shells.remove(&id) else { continue };
+            let view = TaskView {
+                id: id.clone(),
+                item: Some(id),
+                kind: "shell",
+                background: true,
+                status: "running",
+                description: sh.description,
+                activity: None,
+                tools: None,
+                ms: None,
+                started_at: None,
+            };
+            self.remember_task(view.clone());
+            evs.push(Ev::Task { task: view });
+        }
+        evs.extend(self.bg_ev());
+        evs
+    }
+
+    /// `<하위-uuid>:<call_id>` 를 살아 있는 하위 에이전트 작업 하나에 묶는다.
+    fn bind_subagent(&mut self, sub_uuid: &str) -> Option<String> {
+        if let Some(id) = self.subagent_uuids.get(sub_uuid) {
+            if self.tasks.get(id).is_some_and(|t| t.kind == "agent" && t.status == "running") {
+                return Some(id.clone());
+            }
+        }
+        let bound: BTreeSet<&str> = self.subagent_uuids.values().map(String::as_str).collect();
+        if let Some(id) = self
+            .task_order
+            .iter()
+            .find(|id| !bound.contains(id.as_str()) && self.tasks.get(*id).is_some_and(|t| t.kind == "agent" && t.status == "running"))
+            .cloned()
+        {
+            self.subagent_uuids.insert(sub_uuid.to_string(), id.clone());
+            return Some(id);
+        }
+        let running: Vec<&String> =
+            self.task_order.iter().filter(|id| self.tasks.get(*id).is_some_and(|t| t.kind == "agent" && t.status == "running")).collect();
+        (running.len() == 1).then(|| running[0].clone())
+    }
+
+    /// 하위 에이전트 소속 도구(`<하위-uuid>:<call_id>`) — 묶인 에이전트가 있으면 본 대화 도구 줄 대신 그 에이전트의 `activity` 만 갱신한다.
+    /// 권한 요청(`session/request_permission`)은 별도 경로라 영향을 받지 않는다.
+    fn on_subagent_tool(&mut self, sub_uuid: &str, u: &Value) -> Option<Step> {
+        if self.side {
+            return None;
+        }
+        let task_id = self.bind_subagent(sub_uuid)?;
+        let status = u["status"].as_str().unwrap_or("");
+        let next = if matches!(status, "completed" | "failed") { None } else { Some(subagent_activity(u)) };
+        let rec = self.tasks.get_mut(&task_id)?;
+        if rec.activity == next {
+            return Some(Step::default());
+        }
+        rec.activity = next;
+        Some(Step::ev(Ev::Task { task: rec.clone() }))
+    }
+
+    fn stop_running_agents(&mut self) -> Vec<Ev> {
+        let mut evs = Vec::new();
+        for id in self.task_order.clone() {
+            if let Some(rec) = self.tasks.get_mut(&id).filter(|t| t.kind == "agent" && t.status == "running") {
+                rec.status = "stopped";
+                rec.activity = None;
+                evs.push(Ev::Task { task: rec.clone() });
+            }
+        }
+        self.subagent_uuids.clear();
+        evs.extend(self.bg_ev());
+        evs
+    }
+
+    /// `session/prompt` 답 — agy 는 백그라운드 셸 · 하위 에이전트가 모두 끝난 뒤에 턴을 닫으므로, 남은 실행 중 작업을 함께 마감한다.
+    fn finish_turn_tasks(&mut self, status: &'static str) -> Vec<Ev> {
+        self.open_shells.clear();
+        self.kill_all_calls.clear();
+        self.subagent_uuids.clear();
+        let mut evs = Vec::new();
+        for id in self.task_order.clone() {
+            if let Some(rec) = self.tasks.get_mut(&id).filter(|t| t.status == "running") {
+                rec.status = status;
+                rec.activity = None;
+                evs.push(Ev::Task { task: rec.clone() });
+            }
+        }
+        evs.extend(self.bg_ev());
+        evs
+    }
+
     fn on_response(&mut self, v: &Value) -> Step {
         let Some(req) = v["id"].as_u64().and_then(|id| self.requests.remove(&id)) else {
             self.dropped.unknown += 1;
@@ -522,16 +688,17 @@ impl Agy {
                 self.text_open = false;
                 self.tools.clear();
                 let mut evs = self.resolve_all(ResolvedBy::Cli);
-                let (outcome, message) = match e {
+                let (outcome, message, task_status) = match e {
                     Some(m) => {
                         if code == Some(AUTH_REQUIRED) {
                             evs.push(Ev::Notice { code: "login-required", detail: None });
                         }
-                        (Outcome::Error, Some(m))
+                        (Outcome::Error, Some(m), "failed")
                     }
-                    None if r["stopReason"] == "cancelled" => (Outcome::Interrupted, None),
-                    None => (Outcome::Ok, None),
+                    None if r["stopReason"] == "cancelled" => (Outcome::Interrupted, None, "stopped"),
+                    None => (Outcome::Ok, None, "completed"),
                 };
+                evs.extend(self.finish_turn_tasks(task_status));
                 evs.push(Ev::TurnEnded { turn: None, outcome, message });
                 Step { evs, stdin: Vec::new() }
             }
@@ -541,26 +708,27 @@ impl Agy {
                 self.text_open = false;
                 self.tools.clear();
                 let mut evs = self.resolve_all(ResolvedBy::Cli);
-                let (outcome, message) = match e {
+                let (outcome, message, task_status) = match e {
                     Some(m) => {
                         if code == Some(AUTH_REQUIRED) {
                             evs.push(Ev::Notice { code: "login-required", detail: None });
                         }
                         evs.push(Ev::Notice { code: "compact-failed", detail: Some(m.clone()) });
-                        (Outcome::Error, Some(m))
+                        (Outcome::Error, Some(m), "failed")
                     }
                     None if r["stopReason"] == "cancelled" => {
                         evs.push(Ev::Notice { code: "compact-canceled", detail: None });
-                        (Outcome::Interrupted, None)
+                        (Outcome::Interrupted, None, "stopped")
                     }
                     None => {
                         evs.push(Ev::Compaction { phase: CompactPhase::Done, trigger: Some("manual".into()), pre_tokens, post_tokens: None });
                         if let Some((used, window)) = self.ctx_sent.take().filter(|(u, _)| *u > 0) {
                             evs.push(Ev::ContextUsage { used, window, source: "preCompact" });
                         }
-                        (Outcome::Ok, None)
+                        (Outcome::Ok, None, "completed")
                     }
                 };
+                evs.extend(self.finish_turn_tasks(task_status));
                 evs.push(Ev::TurnEnded { turn: None, outcome, message });
                 Step { evs, stdin: Vec::new() }
             }
@@ -665,22 +833,24 @@ impl Agy {
     }
 
     fn on_update(&mut self, u: &Value) -> Step {
-        let ev = match u["sessionUpdate"].as_str().unwrap_or("") {
+        match u["sessionUpdate"].as_str().unwrap_or("") {
             "agent_message_chunk" => {
                 let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty() && u["content"]["type"] == "text") else { return Step::default() };
+                let mut evs = self.promote_shells();
                 if !self.text_open {
                     self.text_item += 1;
                     self.text_open = true;
                 }
-                Ev::TextDelta { item: Some(format!("agy-text-{}", self.text_item)), text: text.to_string() }
+                evs.push(Ev::TextDelta { item: Some(format!("agy-text-{}", self.text_item)), text: text.to_string() });
+                Step { evs, stdin: Vec::new() }
             }
             // 생각 · 제목은 싣지 않는다
-            "agent_thought_chunk" | "session_info_update" => return Step::default(),
+            "agent_thought_chunk" | "session_info_update" => Step::default(),
             "available_commands_update" => {
                 if self.side {
                     return Step::default();
                 }
-                return Step::ev(parse_commands(&u["availableCommands"]));
+                Step::ev(parse_commands(&u["availableCommands"]))
             }
             "tool_call" => {
                 self.text_open = false;
@@ -688,52 +858,99 @@ impl Agy {
                     self.dropped.unknown += 1;
                     return Step::default();
                 };
+                if let Some((sub_uuid, _)) = split_subagent_call(&id) {
+                    if let Some(step) = self.on_subagent_tool(sub_uuid, u) {
+                        return step;
+                    }
+                }
                 if !self.tools.insert(id.clone()) {
-                    return self.tool_done(&id, u);
+                    return self.on_tool_update(&id, u);
                 }
                 let name = u["name"].as_str().unwrap_or("");
-                let started = Ev::ToolStarted {
+                let status = u["status"].as_str().unwrap_or("");
+                let mut evs = vec![Ev::ToolStarted {
                     item: id.clone(),
                     name: self.tool_name(name).unwrap_or_else(|| name.to_string()),
-                    summary: one_line(u["title"].as_str().unwrap_or("")),
+                    summary: tool_summary(name, u),
                     input: None,
-                };
-                let mut s = self.tool_done(&id, u);
-                s.evs.insert(0, started);
-                return s;
+                }];
+                if !self.side && task_id_ok(&id) {
+                    match name {
+                        "run_command" if !matches!(status, "completed" | "failed") => {
+                            self.open_shells.insert(id.clone(), OpenShell { description: shell_desc(u), pending: status == "pending" });
+                        }
+                        "invoke_subagent" if status != "failed" => {
+                            let view = TaskView {
+                                id: id.clone(),
+                                item: Some(id.clone()),
+                                kind: "agent",
+                                background: true,
+                                status: "running",
+                                description: subagent_desc(u),
+                                activity: None,
+                                tools: None,
+                                ms: None,
+                                started_at: None,
+                            };
+                            self.remember_task(view.clone());
+                            evs.push(Ev::Task { task: view });
+                            evs.extend(self.bg_ev());
+                        }
+                        "manage_subagents" if raw_input(u)["Action"].as_str() == Some("kill_all") => {
+                            self.kill_all_calls.insert(id.clone());
+                        }
+                        _ => {}
+                    }
+                }
+                let mut done = self.tool_done(&id, u);
+                evs.append(&mut done.evs);
+                Step { evs, stdin: done.stdin }
             }
             "tool_call_update" => {
                 let Some(id) = str_of(&u["toolCallId"]) else { return Step::default() };
-                return self.tool_done(&id, u);
+                if let Some((sub_uuid, _)) = split_subagent_call(&id) {
+                    if let Some(step) = self.on_subagent_tool(sub_uuid, u) {
+                        return step;
+                    }
+                }
+                self.on_tool_update(&id, u)
             }
             "usage_update" => {
                 if self.compacting {
                     return Step::default();
                 }
-                let Some(used) = u["used"].as_u64() else { return Step::default() };
-                let now = (used, u["size"].as_u64());
-                if self.ctx_sent == Some(now) {
-                    return Step::default();
+                let mut evs = self.promote_shells();
+                if let Some(used) = u["used"].as_u64() {
+                    let now = (used, u["size"].as_u64());
+                    if self.ctx_sent != Some(now) {
+                        self.ctx_sent = Some(now);
+                        evs.push(Ev::ContextUsage { used, window: now.1, source: "tokenUsage" });
+                    }
                 }
-                self.ctx_sent = Some(now);
-                Ev::ContextUsage { used, window: now.1, source: "tokenUsage" }
+                Step { evs, stdin: Vec::new() }
             }
             "current_mode_update" => {
                 if let Some(m) = str_of(&u["currentModeId"]).filter(|m| word_ok(m)) {
                     self.cur_mode = Some(m);
                 }
-                return Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() };
+                Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() }
             }
             "config_option_update" => {
                 self.merge(&u["configOptions"]);
-                return Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() };
+                Step { evs: self.mode_ev().into_iter().collect(), stdin: Vec::new() }
             }
             _ => {
                 self.dropped.unknown += 1;
-                return Step::default();
+                Step::default()
             }
-        };
-        Step::ev(ev)
+        }
+    }
+
+    fn on_tool_update(&mut self, id: &str, u: &Value) -> Step {
+        if let Some(sh) = self.open_shells.get_mut(id) {
+            sh.pending = u["status"].as_str() == Some("pending");
+        }
+        self.tool_done(id, u)
     }
 
     /// 끝 상태(`completed` · `failed`)일 때만 · 시작을 본 도구만.
@@ -742,8 +959,94 @@ impl Agy {
         if !matches!(status, "completed" | "failed") || !self.tools.remove(id) {
             return Step::default();
         }
-        Step::ev(Ev::ToolFinished { item: id.to_string(), ok: status == "completed", output: tool_output(u) })
+        self.open_shells.remove(id);
+        let mut evs = vec![Ev::ToolFinished { item: id.to_string(), ok: status == "completed", output: tool_output(u) }];
+        if !self.side {
+            let mut changed = false;
+            if let Some(rec) = self.tasks.get_mut(id).filter(|t| t.status == "running") {
+                match (rec.kind, status) {
+                    ("shell", "completed") => {
+                        rec.status = "completed";
+                        evs.push(Ev::Task { task: rec.clone() });
+                        changed = true;
+                    }
+                    ("shell" | "agent", "failed") => {
+                        rec.status = "failed";
+                        rec.activity = None;
+                        evs.push(Ev::Task { task: rec.clone() });
+                        changed = true;
+                    }
+                    // `invoke_subagent` 의 `completed` 는 스폰 완료 — 하위 에이전트는 계속 돈다
+                    _ => {}
+                }
+            }
+            if changed {
+                evs.extend(self.bg_ev());
+            }
+            if self.kill_all_calls.remove(id) && status == "completed" {
+                evs.extend(self.stop_running_agents());
+            }
+        }
+        Step { evs, stdin: Vec::new() }
     }
+}
+
+fn raw_input(u: &Value) -> &Value {
+    if u["rawInput"].is_null() { &u["args"] } else { &u["rawInput"] }
+}
+
+/// 하위 에이전트 소속 도구 id — `<uuid>:<call_id>` 꼴일 때만 나눈다.
+fn split_subagent_call(id: &str) -> Option<(&str, &str)> {
+    let (prefix, rest) = id.split_once(':')?;
+    (uuid_ok(prefix) && !rest.is_empty()).then_some((prefix, rest))
+}
+
+/// 셸 작업 설명 — `toolSummary` 우선 · 없으면 `title` · `CommandLine`.
+fn shell_desc(u: &Value) -> String {
+    let raw = raw_input(u);
+    let picked = raw["toolSummary"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| u["title"].as_str().map(str::trim).filter(|s| !s.is_empty()))
+        .or_else(|| raw["CommandLine"].as_str().map(str::trim).filter(|s| !s.is_empty()))
+        .unwrap_or("run_command");
+    task_text(picked)
+}
+
+/// 하위 에이전트 설명 — `Role` · `TypeName` 만 읽는다(`Prompt` 는 절대 읽지 않는다).
+fn subagent_desc(u: &Value) -> String {
+    let raw = raw_input(u);
+    let role = raw["Role"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let kind = raw["TypeName"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let text = match (role, kind) {
+        (Some(r), Some(k)) if !r.eq_ignore_ascii_case(k) => format!("{r} ({k})"),
+        (Some(r), _) => r.to_string(),
+        (None, Some(k)) => k.to_string(),
+        (None, None) => "subagent".to_string(),
+    };
+    task_text(&text)
+}
+
+fn tool_summary(name: &str, u: &Value) -> String {
+    if name == "invoke_subagent" {
+        return subagent_desc(u);
+    }
+    one_line(u["title"].as_str().unwrap_or(""))
+}
+
+fn subagent_activity(u: &Value) -> String {
+    let name = u["name"].as_str().unwrap_or("");
+    if name == "run_command" {
+        return shell_desc(u);
+    }
+    let picked = u["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with("Run "))
+        .or_else(|| (!name.is_empty()).then_some(name))
+        .unwrap_or("tool");
+    task_text(picked)
 }
 
 fn tool_output(u: &Value) -> Option<String> {
@@ -1146,6 +1449,12 @@ impl Adapter for Agy {
         self.text_open = false;
         self.tools.clear();
         self.setup.clear();
+        self.open_shells.clear();
+        self.subagent_uuids.clear();
+        self.kill_all_calls.clear();
+        self.bg_sent.clear();
+        self.tasks.retain(|_, t| t.status != "running");
+        self.task_order.retain(|id| self.tasks.contains_key(id));
         self.resolve_all(ResolvedBy::Closed)
     }
 

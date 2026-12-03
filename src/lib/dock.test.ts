@@ -329,9 +329,9 @@ describe("writeDockWidth", () => {
 });
 
 describe("런처 칸 표 (LAUNCHER_SEGMENTS)", () => {
-  it("칸이 알림 · H · J · K(호스트 · 프로젝트 · DB) 순서다 — 설정은 칸이 아니다 (알림은 2026-10-18 통합 독)", () => {
-    expect(LAUNCHER_SEGMENTS.map((s) => s.kind)).toEqual(["alerts", "hosts", "projects", "db"]);
-    expect(LAUNCHER_SEGMENTS.map((s) => s.action)).toEqual([null, "open-hosts-dock", "open-projects-dock", "open-db-dock"]);
+  it("칸이 알림 · H · J · K(프로젝트 · 호스트 · DB) 순서다 — 설정은 칸이 아니다 (알림은 2026-10-18 통합 독)", () => {
+    expect(LAUNCHER_SEGMENTS.map((s) => s.kind)).toEqual(["alerts", "projects", "hosts", "db"]);
+    expect(LAUNCHER_SEGMENTS.map((s) => s.action)).toEqual([null, "open-projects-dock", "open-hosts-dock", "open-db-dock"]);
     expect(isLauncherKind("settings")).toBe(false);
     expect(isLauncherKind(null)).toBe(false);
     for (const s of LAUNCHER_SEGMENTS) expect(isLauncherKind(s.kind)).toBe(true);
@@ -379,12 +379,12 @@ describe("런처 칸 표 (LAUNCHER_SEGMENTS)", () => {
   });
 
   it("옆 칸은 끝에서 감싼다", () => {
-    expect(adjacentSegment("alerts", 1)).toBe("hosts");
-    expect(adjacentSegment("hosts", 1)).toBe("projects");
-    expect(adjacentSegment("projects", 1)).toBe("db");
+    expect(adjacentSegment("alerts", 1)).toBe("projects");
+    expect(adjacentSegment("projects", 1)).toBe("hosts");
+    expect(adjacentSegment("hosts", 1)).toBe("db");
     expect(adjacentSegment("db", 1)).toBe("alerts");
     expect(adjacentSegment("alerts", -1)).toBe("db");
-    expect(adjacentSegment("projects", -1)).toBe("hosts");
+    expect(adjacentSegment("hosts", -1)).toBe("projects");
   });
 });
 

@@ -188,7 +188,8 @@ pub(crate) const ALLOW: &[&str] = &[
     "agent_conversation_image",
     "agent_usage_scan", "agent_usage_limits", "agent_usage_summary", "agent_autorun_command", "agent_args_targets",
     "agent_launch_preview", "agent_mcp_validate", "instructions_list", "instruction_save", "instruction_delete",
-    "instructions_preview", "instructions_apply", "instructions_import_candidates", "instructions_apply_worktree",
+    "instruction_files_list", "instruction_file_read", "instruction_file_save", "instruction_file_delete",
+    "instruction_template_apply",
     // 작업안 · 감사(승인 · 대상 고치기는 REAUTH)
     "list_operations", "operation_results", "reject_operation", "test_auto_approval", "cancel_operation",
     "set_reviewing_operations", "take_unseen_operation_results", "list_audit", "audit_runs", "audit_status",

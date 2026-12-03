@@ -272,16 +272,16 @@ describe("레지스트리 모양", () => {
     expect(isBrowserChromeCombo("Ctrl+Shift+KeyS")).toBe(true);
   });
 
-  it("프로젝트 독(`open-projects-dock`)은 `Ctrl+Shift+J` 이고 어느 자리와도 겹치지 않는다", () => {
+  it("프로젝트 독(`open-projects-dock`)은 `Ctrl+Shift+H` 이고 어느 자리와도 겹치지 않는다", () => {
     // docs/log/2026-09-24-projects.md — 호스트 독 안의 가짜 폴더에서 자기 독으로 나왔다.
     const projects = ACTIONS.find((a) => a.id === "open-projects-dock");
     expect(projects, "open-projects-dock").toBeDefined();
-    expect(projects?.def).toBe("Ctrl+Shift+KeyJ");
+    expect(projects?.def).toBe("Ctrl+Shift+KeyH");
     expect(projects?.scope).toBe("global");
     expect(translate("ko", actionLabel("open-projects-dock").key)).toBe("독: 프로젝트");
-    // KeyJ 를 쓰는 다른 기본값이 없고, 웹뷰가 가로채 막는 조합(`BROWSER_CHROME_COMBOS`)도 아니다.
-    expect(ACTIONS.filter((a) => a.def.endsWith("KeyJ")).map((a) => a.id)).toEqual(["open-projects-dock"]);
-    expect(isBrowserChromeCombo("Ctrl+Shift+KeyJ")).toBe(false);
+    // KeyH 를 쓰는 다른 기본값이 없고, 웹뷰가 가로채 막는 조합(`BROWSER_CHROME_COMBOS`)도 아니다.
+    expect(ACTIONS.filter((a) => a.def.endsWith("KeyH")).map((a) => a.id)).toEqual(["open-projects-dock"]);
+    expect(isBrowserChromeCombo("Ctrl+Shift+KeyH")).toBe(false);
     // 토글이라 입력칸(검색 칸) 안에서도 같은 키로 닫힌다.
     expect(bypassesEditGuard("open-projects-dock")).toBe(true);
   });
@@ -355,7 +355,7 @@ describe("레지스트리 모양", () => {
 
   it("독 칸 id 는 `open-*-dock` 하나로 통일했다 — 옛 `open-hosts` · `open-projects` 는 없다 (2026-10-21 사용자 승인 예외)", () => {
     for (const id of ["open-hosts", "open-projects"]) expect(ACTIONS.some((a) => a.id === id), id).toBe(false);
-    expect(ACTIONS.find((a) => a.id === "open-hosts-dock")?.def).toBe("Ctrl+Shift+KeyH");
+    expect(ACTIONS.find((a) => a.id === "open-hosts-dock")?.def).toBe("Ctrl+Shift+KeyJ");
   });
 
   it("테마 프로필 전환(`switch-profile`)은 `Ctrl+Shift+U` 이고 어느 자리와도 겹치지 않는다", () => {

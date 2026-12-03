@@ -344,7 +344,7 @@ When to show the name tag and button row on a tile (tile menu · maximize · clo
 
 - **Always**: visible even with one tile.
 - **2+ tiles**: hidden when there is one tile.
-- **Hidden**: no header, shortcuts only. Close (`Ctrl+D`) and the maximize, SFTP and remote editing shortcuts still
+- **Hidden**: no header, shortcuts only. Close tile (`Ctrl+Shift+Q`; `Ctrl+D` on exited terminals) and the maximize, SFTP and remote editing shortcuts still
   work, but tearing a tile out to a new window by dragging its header, and the tile menu, are unavailable.
 - The tile menu contains **Split · Detach ▸** (split left and right · split top and bottom · detach to a new window) · Port forwarding… · Edit remote file… · AI access… ·
   Join broadcast input. Right-clicking the header opens the same menu.
@@ -753,104 +753,38 @@ Pressing expand (⌄) on the **Aynx session server row** at the top of the list 
 
 ## Instructions
 
+<a id="instructions-files"></a>
+Settings › **Instructions** manages the real markdown instruction files that Claude Code and Codex read, plus a library of reusable templates.
+The screen has four groups: **Global** instruction files, a single **Projects** row that opens the project files, **Instruction templates** for storing reusable markdown snippets, and **Side chat** instructions at the bottom (never written to files; applied from the next new chat).
+
+### Instruction files
+
+The app reads and writes actual files directly without injecting managed block comments — each file is its own single source of truth. **[Refresh]** checks the files again.
+
+- **Global**: `$CLAUDE_CONFIG_DIR/CLAUDE.md` (or `~/.claude/CLAUDE.md` if unset) for Claude Code, and `$CODEX_HOME/AGENTS.md` (or `~/.codex/AGENTS.md` if unset) for Codex, listed directly on the screen. Parent folders are created automatically on save. Global applies only to this PC; remote home files are never written.
+
+<a id="instructions-projects"></a>
+- **Projects**: the **Project instructions** row shows how many files exist across how many registered projects; click it to open the project list. It lists `AGENTS.md` for every registered local or remote project (even if not created yet) along with any existing `CLAUDE.md`, `.claude/CLAUDE.md`, or `CLAUDE.local.md` at the project root. Missing project folders or WSL paths appear as skipped and are never created. Type in **Filter projects…** to narrow by project name, host, file name, or path, and pick **Existing only** to hide files that don't exist yet. The filter stays while you open and close files, and clears when you leave Settings › Instructions.
+- **Remote (SSH) projects**: borrows an already open interactive SSH tile connection to that host (case-insensitive alias, smallest session id). With no open connection, the project appears as **Connection needed**. No new or headless connection is opened, and the vault is never accessed. Files under home appear as `~/…` paths, existing permissions and line endings are preserved on replacement, and each host operation has a 20-second limit.
+
+Click any available file row to open the file editor directly (Back or Esc returns to the list you opened it from):
+- Edit and **[Save]** writes plain markdown atomically, preserving existing line endings.
+- **[Delete file]** removes the file after confirmation.
+- **[Save as template]** copies the current editor body into the template editor without modifying the original file.
+- When templates exist, you can also insert a template into the editor draft (append or replace) before saving.
+
 <a id="instructions-list"></a>
-Settings › **Instructions** manages the markdown instructions that Claude Code and Codex read, in one place.
-The screen has two groups: **My instructions** is where you write them, and **Instruction files** shows the files they are written to.
-**Side chat** instructions sit at the bottom; they are never written to files and apply from the next new chat.
-
-Use **Add instruction ›** or **Edit ›** in the list to set the name, description, scope and body.
-The description becomes the `##` heading inside the managed block, and the name is used if it is empty.
-The second line of an enabled instruction shows the file it goes into (`→ path`, plus "+N more" when there are several).
-A disabled instruction shows **Off · not written to files**.
-
-**Instruction files** lists only files the app writes a managed block to. Project files are folded across worktrees,
-so `AGENTS.md` appears once with "N worktrees". Each row has a state chip: **Up to date**, **Not applied** (with the action or
-the number of files), **Not checked** (for example, a remote project with no open connection) or **Error**.
-**Same text outside the block** means an instruction's body also exists outside the managed block in that file —
-remove it there so the agent reads it once. The header shows how many changes are waiting; **Preview** (or **Preview · Apply**
-when something is waiting) and any row open the preview screen. The state is read again whenever the list changes.
+### Instruction templates
 
 <a id="instructions-add"></a>
-Add, save and delete, as well as the list's on switch and target chips, **save immediately** to
-`<config root>/instructions/<name>.md`. They are unrelated to the settings window's [Save]·[Cancel].
-Delete really removes the library file with no confirmation. Content still in agent files is removed on the next [Apply].
+Templates live in `<config root>/instructions/<name>.md` and hold only a name, optional description, and markdown body.
+Add, save, and delete **save immediately** and are unrelated to the settings window's [Save]·[Cancel]. Legacy library files with older front matter remain readable as templates.
 
-- **Global**: writes to the chosen agent's home file. For Claude it is `$CLAUDE_CONFIG_DIR/CLAUDE.md` (or `~/.claude/CLAUDE.md` if unset),
-  and for Codex it is `$CODEX_HOME/AGENTS.md` (or `~/.codex/AGENTS.md` if unset).
-- **Project**: writes an `AGENTS.md` managed block in every worktree of the chosen local or remote projects.
-  All agents read the same body, so project entries do not distinguish agents.
-  If `CLAUDE.md`·`.claude/CLAUDE.md`·`CLAUDE.local.md` already exist, an `@AGENTS.md` import is written in the managed block of
-  `CLAUDE.md` as needed. If none of the three exist, `CLAUDE.md` is not created.
-  Project entries pointing at the same worktree or subfolder are combined as a union, once each. WSL paths are skipped in the preview.
+Use **Apply** on a template row (or **Apply to file…** in the template editor) to write the template's markdown directly to a chosen global file or project file (`AGENTS.md` or `CLAUDE.md`, optionally inside a relative **Subfolder** such as `packages/api` if that folder already exists):
+- If the target file does not exist yet, it is created with the template body.
+- If the target file already exists, choose **Replace all** or **Append to end**, check the plain-markdown preview, and apply once. After applying, the target file stays independent.
 
-### Subfolder instructions
-
-In a project scope's **Subfolder (optional)**, enter a path relative to the repository, such as `packages/api`.
-Leave it empty for the repository root. `\` is normalized to `/`, and leading and trailing `/` are removed.
-It must be 200 characters or fewer and cannot contain empty path segments, `.`, `..`, drive letters, `:` or control characters. It cannot be set for global scope.
-In the library it is saved as `  subprojectPath: "packages/api"` under the rulesync-compatible `agentsmd:`.
-
-Entries with the same subfolder are combined into `<worktree>/<subfolder>/AGENTS.md` in each worktree.
-If the subfolder does not exist, it is skipped with **The subfolder does not exist** and the folder is not created. The same rule applies to local and SSH.
-
-| Tool | When subfolder instructions are read |
-| --- | --- |
-| Claude Code | Read as needed when working with files in that subfolder. This holds even when run from the root. |
-| Codex | Reads `AGENTS.md` from the repository root down to the launch folder (cwd). It must be launched in that subfolder or below it. When launched from the root, subfolder instructions are not read. |
-
-For Claude, Claude instruction files higher up can shadow a subfolder `AGENTS.md`.
-If any folder from the subfolder up to the worktree root has `CLAUDE.md`·`.claude/CLAUDE.md`·`CLAUDE.local.md`,
-an `@AGENTS.md` managed block is ensured in that subfolder's `CLAUDE.md`. If the same import line already exists outside the block, it is not added.
-If that path has no Claude files at all, `CLAUDE.md` is not created.
-
-If you turn off or delete an instruction or change its subfolder, the next apply also removes the managed block of the old subfolder.
-This does not scan the repository. It uses the project id and written subfolder set in `<data root>/instructions-written.json` (roots and bodies excluded).
-If a full apply removed the blocks from all worktrees, the record is cleared. On an error or no connection, the record stays for the next apply.
-A missing folder does not block cleanup. A single apply to a new worktree also includes subfolders, while removal from the record is confirmed only on a full apply.
-
-### Remote (SSH) projects
-
-Project instructions can also choose remote projects. **An SSH tile connection to that host must be open at preview and apply time.**
-Aliases ignore case, and if there are several connections, the interactive connection with the smallest session id is borrowed.
-With no connection, only that project is skipped, and a reason is shown telling you to open a tile and preview again.
-No new or headless connection is created, and no password or vault access is requested.
-
-Worktrees are listed through remote git (excluding bare), and if that fails, the one registered project path is used.
-`~` is relative to the SFTP home, and reading, existence checks and writing are done over SFTP. Missing project or worktree folders are not created.
-The managed block and line endings of existing files are preserved, and permissions and ownership are kept on replacement. If a file cannot be replaced, it is written in place.
-New files use LF and the server's default permissions. The time limit per project is 20 seconds, and other projects keep being processed even after an error.
-On a timeout or disconnect, some files may already have been applied, so check the state with another preview.
-The list shows the project name and host alias, and files under home appear as `~/…` paths.
-**Global means only the home files on this PC. The global files of remote hosts are not written.**
-
-<a id="instructions-import"></a>
-**Import ›** chooses global or a local project and copies candidates from existing files into the library.
-Global reads the home files of Claude and Codex, and a project reads `AGENTS.md`·`CLAUDE.md`·`.claude/CLAUDE.md`·
-`CLAUDE.local.md`·`.rulesync/rules/*.md`. Remote projects cannot be chosen yet.
-It imports the body with release and dev managed blocks stripped out, and files with only a block do not appear as candidates.
-Files with broken markers appear as rows that cannot be selected, along with the reason.
-Choose checkboxes and names, expand a body to check it, then press **[Import]**. If one row fails, the other candidates keep being saved.
-
-**Importing makes a copy.** The original text stays in its file, so applying adds the same content again inside the block.
-Remove it from the original; until then the file shows **Same text outside the block**.
-
-<a id="instructions-apply"></a>
-**Preview · Apply ›** shows the action and reason per path, and a warning when the same text is also outside the block.
-Expand a row to check the new block, then press **[Apply]**.
-Unchanged files are collapsed into a count, and you can apply only when there is a file to create, change or delete.
-Check the error rows in the apply results, and use **Preview again** to read the current file state.
-
-The app manages only what is between the `aynx:begin`·`aynx:end` comments (`aynx-dev` for dev builds).
-Content outside the block is preserved, and **the inside of the block is overwritten**. Files with broken markers stay as errors and are not fixed.
-Instructions turned off or deleted drop out of the managed block on the next apply.
-Whether to commit to the repository or exclude with `.gitignore`·`.git/info/exclude` is up to you, and the app does not operate git.
-It does not apply to agent conversations already open; agents read it **from the next launch**.
-
-For a **new local worktree**, the project's enabled instructions are applied automatically right after creation, before tiles and agents open.
-Only the one new worktree is written, and the repository's main folder and global files are left alone. With no enabled project instructions, nothing is written.
-A local apply failure appears as a warning notification, and the worktree still opens.
-A **new remote worktree** is also applied automatically after a successful add and before the agent's first input, on that one worktree through that tile's connection.
-Only enabled instructions of registered projects matching the host alias and repository path are written, and a failure leaves one log line while preparation continues.
+The app never runs git commands and never auto-writes instructions when creating a worktree. Changes take effect on the agent's **next launch**.
 
 ## Auto-approval
 

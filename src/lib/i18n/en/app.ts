@@ -1316,8 +1316,6 @@ export const app: Record<keyof typeof koApp, string> = {
   "projects.worktree.ask.row.busy": "open in another worktree",
   "projects.worktree.ask.row.ambiguous": "on several remotes — ambiguous",
   "projects.worktree.remoteCreating": "Creating the worktree on the remote: {path}",
-  "projects.worktree.instructionsApplied": "{message} · Instructions applied to {count} files",
-  "projects.worktree.instructionsFailed": "Could not apply instructions: {reason}",
   "projects.worktree.reveal": "Open folder",
   "projects.worktrees.loading": "Reading…",
   "projects.worktrees.offline": "Shown once connected",

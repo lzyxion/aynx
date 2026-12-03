@@ -122,7 +122,7 @@
       title: t("commands.cheatsheet.open.title"),
       rows: keep([
         reg("new-shell", "commands.cheatsheet.open.shell"),
-        many(["open-hosts-dock", "open-projects-dock", "open-db-dock"], "commands.cheatsheet.open.dock", "/"),
+        many(["open-projects-dock", "open-hosts-dock", "open-db-dock"], "commands.cheatsheet.open.dock", "/"),
         ...(chatDockAvailable() ? [reg("open-chat-dock")] : []),
         reg("open-plans"),
         reg("open-sftp", "commands.cheatsheet.open.sftp"),

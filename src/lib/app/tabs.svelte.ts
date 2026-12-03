@@ -701,7 +701,7 @@ export function dbTxPanesInWindow(): string[] {
   return dbTxPanes(residentWindowTabs().flatMap((tab) => listPanes(tab.root).map((p) => p.id)));
 }
 
-/** 타일 닫기의 모든 입구(× · ⋯ · `close-tile` · `Ctrl+D`)가 지나는 한 곳 — 저장 안 한 문서 · 열린 트랜잭션 · 일하는 타일 물음도 여기 하나다 */
+/** 타일 닫기의 모든 입구(× · ⋯ · `close-tile` · 죽은 터미널 `Ctrl+D`)가 지나는 한 곳 — 저장 안 한 문서 · 열린 트랜잭션 · 일하는 타일 물음도 여기 하나다 */
 export function closePaneIn(tabId: string, paneId: string): void {
   if (remoteLayout({ op: "closeTile", tile: paneId })) return;
   const tab = residentWindowTabs().find((t) => t.id === tabId);

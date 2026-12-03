@@ -66,7 +66,7 @@ English · [한국어](features.ko.md)
 - Side chat dock with session chips, image attachments, source chips and a per-chat permission mode (Manual · Auto), on the desktop and in remote windows.
 - Attach files from a file tile to an AI tile; per-agent extra arguments; per-project setup scripts that run before the agent starts.
 - Claude Code or Codex typed in a local PowerShell or Git Bash tile gets the same integration as an AI tile (shell integration on).
-- Manage agent instructions in one place and write them into each agent's instruction file as a managed block.
+- Edit global and project agent instruction files (`CLAUDE.md`, `AGENTS.md`) directly, and save reusable templates to apply to other global or project files.
 - External MCP servers (stdio / HTTP) scoped app-wide or per project; their secret environment values and headers can stay in the vault.
 - Usage view for Claude Code and Codex, from this PC or a connected host.
 

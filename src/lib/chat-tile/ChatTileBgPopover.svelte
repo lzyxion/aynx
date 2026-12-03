@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * 백그라운드 작업 목록 풍선 — MCP 풍선과 같은 통로 · 모양. 줄 = 종류 · 설명 · (에이전트) 지금 하는 일 · 걸린 시간 · [중지].
+   * 백그라운드 작업 목록 풍선 — MCP 풍선과 같은 통로 · 모양. 줄 = 종류 · 설명 · (에이전트) 지금 하는 일 · 걸린 시간 · (지원 시) [중지].
    * [중지]는 사람이 누른 줄 하나에 한 번 — 누른 줄은 목록에서 빠질 때까지 "멈추는 중" 으로 잠긴다(시한 뒤 풀림 · 부르는 쪽 상태).
-   * 목록이 비면 닫는다(부르는 쪽).
+   * 개별 중지가 없는 CLI(agy 등)는 `onstop` 을 비워 단추를 숨긴다. 목록이 비면 닫는다(부르는 쪽).
    */
   import { untrack } from "svelte";
   import BusyRing from "$lib/BusyRing.svelte";
@@ -16,7 +16,7 @@
     anchor,
     bound = null,
     touch = false,
-    onstop,
+    onstop = undefined,
     onclose,
   }: {
     rows: readonly BgRow[];
@@ -25,7 +25,8 @@
     anchor: HTMLElement;
     bound?: HTMLElement | null;
     touch?: boolean;
-    onstop: (id: string) => void;
+    /** 없으면 개별 작업 중지 단추를 숨긴다(agy 처럼 개별 중지 RPC 가 없는 CLI) */
+    onstop?: (id: string) => void;
     /** `back` = 입력 칸으로 포커스를 돌린다 */
     onclose: (back: boolean) => void;
   } = $props();
@@ -140,16 +141,18 @@
             {#if r.activity}<div class="r2" title={r.activity} data-chat-tile-bg-activity>{r.activity}</div>{/if}
           </div>
           {#if r.elapsed !== null}<span class="time" data-chat-tile-bg-time>{formatElapsed(r.elapsed)}</span>{/if}
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm stop"
-            aria-disabled={r.stopping ? "true" : undefined}
-            title={t("pane.chatTile.tasks.stopTitle")}
-            data-chat-tile-bg-stop={r.id}
-            onclick={() => {
-              if (!r.stopping) onstop(r.id);
-            }}>{r.stopping ? t("pane.chatTile.tasks.stopping") : t("pane.chatTile.tasks.stop")}</button
-          >
+          {#if onstop}
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm stop"
+              aria-disabled={r.stopping ? "true" : undefined}
+              title={t("pane.chatTile.tasks.stopTitle")}
+              data-chat-tile-bg-stop={r.id}
+              onclick={() => {
+                if (!r.stopping) onstop(r.id);
+              }}>{r.stopping ? t("pane.chatTile.tasks.stopping") : t("pane.chatTile.tasks.stop")}</button
+            >
+          {/if}
         </li>
       {/each}
     </ul>

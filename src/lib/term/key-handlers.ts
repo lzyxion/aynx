@@ -45,10 +45,11 @@ export function attachKeyHandler(t: Terminal, h: KeyHost): void {
     const dead = h.deadState();
     if (!dead) return false;
 
-    // 시도 중이면 무시한다(연타 방지).
+    // 시도 중이거나 키 반복이면 무시한다(연타 · 꾹 누름 방지).
     if (ev.code === "Enter" && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey) {
       ev.preventDefault();
-      if (!dead.connecting) {
+      ev.stopPropagation();
+      if (!ev.repeat && !dead.connecting) {
         if (h.ended) void h.reconnectEnded();
         else void h.connectDeferred();
       }
@@ -57,7 +58,9 @@ export function attachKeyHandler(t: Terminal, h: KeyHost): void {
 
     if (ev.ctrlKey && ev.code === "KeyD" && !ev.altKey && !ev.shiftKey && !ev.metaKey) {
       ev.preventDefault();
-      h.onclose?.();
+      // 닫기 직후 승격된 형제 타일이나 창 전역 핸들러로 같은 keydown 이 번지지 않도록 전파를 여기서 끊는다.
+      ev.stopPropagation();
+      if (!ev.repeat) h.onclose?.();
       return true;
     }
 

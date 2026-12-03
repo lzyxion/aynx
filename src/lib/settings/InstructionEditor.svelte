@@ -1,68 +1,56 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { instructionDelete, instructionSave, type AgentArgsTarget, type Instruction } from "$lib/context";
-  import { projects } from "$lib/app/project-list.svelte.js";
+  import { instructionDelete, instructionSave, type InstructionTemplate } from "$lib/context";
   import {
-    emptyInstructionForm, formToInstruction, instructionFormProblems, instructionProblemKeys, instructionToForm,
-    type InstructionForm,
+    emptyTemplateForm, formToTemplate, templateFormProblems, templateProblemKeys, templateToForm,
+    type InstructionTemplateForm,
   } from "$lib/settings/model/instruction-form";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { stripReason } from "$lib/error-reason";
   import SettingsSubView from "./SettingsSubView.svelte";
-  import ChoiceChips, { type ChoiceEntry } from "./ChoiceChips.svelte";
-  import AgentChip from "./AgentChip.svelte";
-  import Toggle from "$lib/Toggle.svelte";
-  import MultiDropdown from "$lib/MultiDropdown.svelte";
 
-  let { item, targets, onback, onsaved, ondeleted }: {
-    item: Instruction | null;
-    targets: AgentArgsTarget[];
+  /** 템플릿은 라이브러리에만 저장한다 — 파일에 넣는 일은 [파일에 적용…]이 따로 한다. `draft` 는 "템플릿으로 저장"이 채운 새 템플릿 초안이다. */
+  let { item, draft = null, onback, onsaved, ondeleted, onapply }: {
+    item: InstructionTemplate | null;
+    draft?: InstructionTemplateForm | null;
     onback: () => void;
-    onsaved: (item: Instruction) => void;
+    onsaved: (item: InstructionTemplate) => void;
     ondeleted: () => void;
+    onapply?: (name: string) => void;
   } = $props();
 
   const initial = untrack(() => item);
   const adding = initial === null;
   const uid = $props.id();
-  const projectTargets: AgentArgsTarget[] = [{ id: "claude", display: "Claude Code" }, { id: "codex", display: "Codex" }];
-  const scopes: readonly ChoiceEntry[] = [
-    ["global", "settings.instructions.scope.global"], ["project", "settings.instructions.scope.project"],
-  ];
-  let form = $state<InstructionForm>(initial ? instructionToForm(initial) : emptyInstructionForm());
+  const seed = untrack(() => draft);
+  const start: InstructionTemplateForm = initial ? templateToForm(initial) : seed ? { ...seed } : emptyTemplateForm();
+  let form = $state<InstructionTemplateForm>({ ...start });
   let busy = $state(false);
   let tried = $state(false);
   let error = $state<string | null>(null);
   let cancelButton = $state<HTMLButtonElement>();
   let closed = false;
-  const problems = $derived(instructionFormProblems(form));
-  const knownProjects = $derived(projects());
-  // 목록에서 사라진 id도 초안에서 조용히 버리지 않는다 — 사용자가 직접 해제할 수 있게 둔다.
-  const missingProjects = $derived(form.projects.filter((id) => !knownProjects.some((project) => project.id === id)));
-  const projectOptions = $derived([
-    ...knownProjects.map((project) => ({ value: project.id, label: project.name, hint: project.host ?? undefined })),
-    ...missingProjects.map((id) => ({ value: id, label: t("settings.instructions.project.unknown", { id }) })),
-  ]);
-  const hasRemoteProject = $derived(knownProjects.some((project) => project.host !== null && form.projects.includes(project.id)));
+  const problems = $derived(templateFormProblems(form));
+  const dirty = $derived(form.name !== start.name || form.description !== start.description || form.body !== start.body);
 
   onMount(() => () => { closed = true; });
   $effect(() => { if (busy) cancelButton?.focus(); });
 
-  function toggleAgent(id: string): void {
-    form.agents = form.agents.includes(id) ? form.agents.filter((agent) => agent !== id) : [...form.agents, id];
+  function reason(e: unknown, fallback: string): string {
+    return stripReason(typeof e === "string" ? e : e instanceof Error ? e.message : fallback);
   }
   async function save(): Promise<void> {
     if (busy) return;
     tried = true;
     error = null;
-    const next = formToInstruction(form);
+    const next = formToTemplate(form);
     if (!next) return;
     busy = true;
     try {
       const saved = await instructionSave(next, initial?.name ?? null);
       if (!closed) onsaved(saved);
     } catch (e) {
-      if (!closed) error = stripReason(typeof e === "string" ? e : e instanceof Error ? e.message : t("settings.instructions.error.save"));
+      if (!closed) error = reason(e, t("settings.instructions.error.save"));
     } finally { busy = false; }
   }
   async function remove(): Promise<void> {
@@ -73,7 +61,7 @@
       await instructionDelete(initial.name);
       if (!closed) ondeleted();
     } catch (e) {
-      if (!closed) error = stripReason(typeof e === "string" ? e : e instanceof Error ? e.message : t("settings.instructions.error.delete"));
+      if (!closed) error = reason(e, t("settings.instructions.error.delete"));
     } finally { busy = false; }
   }
 </script>
@@ -89,66 +77,13 @@
           aria-invalid={tried && problems.includes("name")}
           aria-describedby={tried && problems.includes("name") ? uid + "-name-error" : undefined} />
         {#if tried && problems.includes("name")}
-          <p class="field-error" id="{uid}-name-error" role="alert">{t(instructionProblemKeys.name)}</p>
+          <p class="field-error" id="{uid}-name-error" role="alert">{t(templateProblemKeys.name)}</p>
         {/if}
       </div>
       <div class="field">
         <label for="{uid}-description">{t("settings.instructions.field.description")}</label>
         <input id="{uid}-description" class="value" bind:value={form.description} aria-describedby="{uid}-description-help" />
         <p class="note" id="{uid}-description-help">{t("settings.instructions.description.help")}</p>
-      </div>
-      <div class="field">
-        <span id="{uid}-scope-label">{t("settings.instructions.field.scope")}</span>
-        <ChoiceChips id="{uid}-scope" labelledby="{uid}-scope-label" entries={scopes} value={form.scope} disabled={busy}
-          onpick={(scope) => { form.scope = scope === "project" ? "project" : "global"; if (form.scope === "global") form.subpath = ""; }} />
-      </div>
-      {#if form.scope === "project"}
-        <div class="field">
-          <span id="{uid}-projects-label">{t("settings.instructions.field.projects")}</span>
-          {#if projectOptions.length > 0}
-            <div class="project-picker">
-              <MultiDropdown id="{uid}-projects" bind:values={form.projects} options={projectOptions} disabled={busy}
-                labelledby="{uid}-projects-label" placeholder={t("settings.instructions.field.projects")}
-                placeholderMany={(count) => t("settings.instructions.scope.count", { count })}
-                ariaInvalid={tried && problems.includes("projects")}
-                describedby={tried && problems.includes("projects") ? uid + "-projects-error" : undefined} />
-            </div>
-            {#if hasRemoteProject}<p class="note">{t("settings.instructions.projects.connection")}</p>{/if}
-          {:else}
-            <p class="note">{t("settings.instructions.projects.empty")}</p>
-          {/if}
-          {#if tried && problems.includes("projects")}<p class="field-error" id="{uid}-projects-error" role="alert">{t(instructionProblemKeys.projects)}</p>{/if}
-        </div>
-        <div class="field">
-          <label for="{uid}-subpath">{t("settings.instructions.field.subpath")}</label>
-          <input id="{uid}-subpath" class="value" bind:value={form.subpath} placeholder="packages/api"
-            autocomplete="off" spellcheck="false" aria-invalid={tried && problems.includes("subpath")}
-            aria-describedby={uid + "-subpath-help" + (tried && problems.includes("subpath") ? " " + uid + "-subpath-error" : "")} />
-          <p class="note" id="{uid}-subpath-help">{t("settings.instructions.subpath.help")}</p>
-          {#if tried && problems.includes("subpath")}
-            <p class="field-error" id="{uid}-subpath-error" role="alert">{t(instructionProblemKeys.subpath)}</p>
-          {/if}
-        </div>
-      {/if}
-      <div class="field">
-        <label for="{uid}-enabled">{t("settings.instructions.field.enabled")}</label>
-        <Toggle id="{uid}-enabled" bind:checked={form.enabled} disabled={busy} title={t("settings.instructions.enabled.help")} />
-      </div>
-      <div class="field">
-        <span id="{uid}-agents-label">{t("settings.instructions.field.agents")}</span>
-        <div class="agent-chips" role="group" aria-labelledby="{uid}-agents-label">
-          {#if form.scope === "project"}
-            {#each projectTargets as target (target.id)}
-              <AgentChip agent={target} pressed fixed showLabel title={t("settings.instructions.agents.project.help")} />
-            {/each}
-          {:else}
-            {#each targets as target (target.id)}
-              <AgentChip agent={target} pressed={form.agents.includes(target.id)} disabled={busy} showLabel
-                title={t("settings.instructions.agent.toggle", { agent: target.display })} onclick={() => toggleAgent(target.id)} />
-            {/each}
-          {/if}
-        </div>
-        {#if form.scope === "global" && tried && problems.includes("agents")}<p class="field-error" role="alert">{t(instructionProblemKeys.agents)}</p>{/if}
       </div>
       <div class="field">
         <label for="{uid}-body">{t("settings.instructions.field.body")}</label>
@@ -160,9 +95,15 @@
     <p class="note">{t("settings.instructions.library.help")}</p>
     {#if error}<p class="field-error" role="alert">{error}</p>{/if}
     <div class="form-actions">
-      {#if !adding}
+      {#if initial}
         <button type="button" class="btn btn-sm btn-ghost delete" disabled={busy}
           title={t("settings.instructions.delete.title")} onclick={() => void remove()}>{t("settings.instructions.delete")}</button>
+        {#if onapply}
+          <!-- 고친 채로 넘어가면 적용은 저장된 본문을 쓴다 — 헷갈리지 않게 먼저 저장하게 한다 -->
+          <button type="button" class="btn btn-sm btn-secondary" disabled={busy || dirty}
+            title={dirty ? t("settings.instructions.template.apply_to.dirty") : undefined}
+            onclick={() => onapply?.(initial.name)}>{t("settings.instructions.template.apply_to")}</button>
+        {/if}
       {/if}
       <span class="spacer"></span>
       <button type="button" class="btn btn-sm btn-ghost" bind:this={cancelButton} onclick={onback}>{t("settings.actions.cancel")}</button>
@@ -175,14 +116,12 @@
   .instruction-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .field { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }
-  .field > label, .field > span { font-size: var(--t-xs); color: var(--fg-2); }
+  .field > label { font-size: var(--t-xs); color: var(--fg-2); }
   .field > .value { box-sizing: border-box; width: 100%; min-width: 0; }
   .body-input { min-height: 240px; font-family: var(--font-mono); line-height: 1.5; resize: vertical; }
   .note { margin: 0; color: var(--fg-2); font-size: var(--t-xs); line-height: 1.5; }
   form > .note { margin-top: var(--space-2); }
   .field-error { margin: 0; color: var(--err); font-size: var(--t-xs); overflow-wrap: anywhere; }
-  .agent-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .project-picker { width: 100%; min-width: 0; }
   .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
   .spacer { flex: 1 1 auto; }
   .delete:hover { color: var(--err); background: var(--err-soft); }

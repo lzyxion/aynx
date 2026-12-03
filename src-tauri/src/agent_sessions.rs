@@ -1122,18 +1122,30 @@ fn launch_spec_in(
             command: join_argv(&argv)?,
         });
     }
-    let cwd = recorded_cwd_in(t, roots, &id).map_err(|m| match m {
-        CwdMiss::BadId => {
-            tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed")
+    // agy 는 서버 폴더 장부를 먼저 본다 — 새 채팅 타일 대화가 메타 캐시에 늦게 오르더라도 곧바로 터미널 전환이 되게
+    let ledger = if t.id == AGY.id { crate::server::chat_tile::convs::cwd_of(&id) } else { None };
+    let cwd = match ledger {
+        Some(c) if !Path::new(&c).is_dir() => {
+            return Err(tr!(
+                ko: "대화의 폴더가 없습니다: {cwd}",
+                en: "The conversation's folder no longer exists: {cwd}",
+                cwd = c
+            ));
         }
-        CwdMiss::NotFound => {
-            tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation")
-        }
-        CwdMiss::NoFolder(cwd) => tr!(
-            ko: "대화의 폴더가 없습니다: {cwd}",
-            en: "The conversation's folder no longer exists: {cwd}"
-        ),
-    })?;
+        Some(c) => c,
+        None => recorded_cwd_in(t, roots, &id).map_err(|m| match m {
+            CwdMiss::BadId => {
+                tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed")
+            }
+            CwdMiss::NotFound => {
+                tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation")
+            }
+            CwdMiss::NoFolder(cwd) => tr!(
+                ko: "대화의 폴더가 없습니다: {cwd}",
+                en: "The conversation's folder no longer exists: {cwd}"
+            ),
+        })?,
+    };
     Ok(LaunchSpec {
         cwd,
         command: join_argv(&argv)?,

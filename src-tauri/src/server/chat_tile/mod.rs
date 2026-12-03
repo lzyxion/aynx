@@ -56,7 +56,7 @@
 //! **로그**: 채팅 id · 세대 · pid · 끝 코드 · 버린 줄 수 · 되감기 범위와 결과 낱말 · 검토 대상 종류 · 목표 낱말과 한도 · 작업 멈춤(작업 id 없이)만. 글 · 모델 답 · 도구 출력 · 경로 · 토큰 ·
 //! 기준점 · 목표 글 · 검토 지침 · MCP 줄 · CLI 오류 글은 남기지 않는다.
 
-mod convs;
+pub(crate) mod convs;
 mod last;
 mod launch;
 mod queue;
@@ -1275,7 +1275,7 @@ fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>) ->
     // 그 대화를 이 터미널 하나만 쥐었으면 최근 쓰기도 자기 것이다. 채팅 항목끼리는 넘겨받지 않는다.
     let row = crate::agent_state::convo::row_of(&links, t.id, conv);
     let sole_terminal = handoff_stream.filter(|s| {
-        cli != Cli::Agy && !s.is_empty() && !s.starts_with(ID_PREFIX)
+        !s.is_empty() && !s.starts_with(ID_PREFIX)
             && row.is_some_and(|r| r.streams.len() == 1 && r.streams[0] == *s)
     });
     if let Some(stream) = sole_terminal {

@@ -1,39 +1,39 @@
-// 이름 규칙은 Rust `agent_instructions::name_ok` 와 같다. 본문은 손대지 않는다.
-import type { FileChange, ImportCandidate, Instruction } from "$lib/context";
+// 지침 화면의 순수 함수 — 이름 · 하위 폴더 · 덧붙이기 규칙은 Rust `agent_instructions` 와 같아야 한다.
+import type { ApplyMode, InstructionFileEntry, InstructionTarget, InstructionTemplate } from "$lib/context";
 
-export interface InstructionForm {
+export interface InstructionTemplateForm {
   name: string;
   description: string;
-  agents: string[];
-  enabled: boolean;
-  scope: Instruction["scope"];
-  projects: string[];
-  subpath: string;
   body: string;
 }
 
-export function emptyInstructionForm(): InstructionForm {
-  return { name: "", description: "", agents: ["claude", "codex"], enabled: true, scope: "global", projects: [], subpath: "", body: "" };
+export function emptyTemplateForm(): InstructionTemplateForm {
+  return { name: "", description: "", body: "" };
 }
 
-export function instructionToForm(item: Instruction): InstructionForm {
-  return {
-    name: item.name,
-    description: item.description ?? "",
-    agents: item.targets.includes("*") ? ["claude", "codex"] : [...item.targets],
-    enabled: item.enabled,
-    scope: item.scope,
-    projects: [...item.projects],
-    subpath: item.subpath ?? "",
-    body: item.body,
-  };
+export function templateToForm(item: InstructionTemplate): InstructionTemplateForm {
+  return { name: item.name, description: item.description ?? "", body: item.body };
 }
 
+/** Rust `name_ok` */
 export function instructionNameOk(name: string): boolean {
   return name.length >= 1 && name.length <= 48 && !/[^a-z0-9_-]/.test(name);
 }
 
-/** Rust normalize_subpath와 같은 판정. null은 루트, undefined는 잘못된 경로다. */
+export type TemplateFormProblem = "name";
+export const templateProblemKeys = { name: "settings.instructions.error.name" } as const;
+
+export function templateFormProblems(form: InstructionTemplateForm): TemplateFormProblem[] {
+  return instructionNameOk(form.name.trim()) ? [] : ["name"];
+}
+
+/** 본문은 손대지 않는다 */
+export function formToTemplate(form: InstructionTemplateForm): InstructionTemplate | null {
+  if (templateFormProblems(form).length > 0) return null;
+  return { name: form.name.trim(), description: form.description.trim() || null, body: form.body };
+}
+
+/** Rust `normalize_subpath` 와 같은 판정. null은 루트, undefined는 잘못된 경로다. */
 export function normalizeInstructionSubpath(value: string): string | null | undefined {
   if (value === "") return null;
   const path = value.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
@@ -43,65 +43,23 @@ export function normalizeInstructionSubpath(value: string): string | null | unde
   return path;
 }
 
-export type InstructionFormProblem = "name" | "agents" | "projects" | "subpath";
-export const instructionProblemKeys = {
-  name: "settings.instructions.error.name",
-  agents: "settings.instructions.error.agents",
-  projects: "settings.instructions.error.projects",
-  subpath: "settings.instructions.error.subpath",
-} as const;
+const MAX_NAME = 48;
 
-export function instructionFormProblems(form: InstructionForm): InstructionFormProblem[] {
-  const problems: InstructionFormProblem[] = [];
-  if (!instructionNameOk(form.name.trim())) problems.push("name");
-  if (form.scope === "global" && !form.agents.some((id) => id === "claude" || id === "codex")) problems.push("agents");
-  if (form.scope === "project" && form.projects.length === 0) problems.push("projects");
-  // 전역에서는 하위 폴더 칸이 숨겨진다 — 남아 있던 값은 검사하지 않고 버린다(아래 formToInstruction).
-  if (form.scope === "project" && normalizeInstructionSubpath(form.subpath) === undefined) problems.push("subpath");
-  return problems;
+function slug(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
-export function formToInstruction(form: InstructionForm): Instruction | null {
-  if (instructionFormProblems(form).length > 0) return null;
-  const agents = ["claude", "codex"].filter((id) => form.agents.includes(id));
-  return {
-    name: form.name.trim(),
-    description: form.description.trim() || null,
-    targets: form.scope === "project" || agents.length === 2 ? ["*"] : agents,
-    enabled: form.enabled,
-    scope: form.scope,
-    projects: form.scope === "project" ? [...new Set(form.projects)] : [],
-    subpath: form.scope === "project" ? normalizeInstructionSubpath(form.subpath) ?? null : null,
-    body: form.body,
-  };
-}
-
-export interface InstructionImportSelection {
-  candidate: ImportCandidate;
-  name: string;
-  selected: boolean;
-}
-
-/** 이름 외의 출처 메타와 본문은 가져온 그대로 보존한다 */
-export function importSelectionToInstruction(selection: InstructionImportSelection): Instruction | null {
-  const { candidate, selected } = selection;
-  const name = selection.name.trim();
-  if (!selected || candidate.skipped !== null || !instructionNameOk(name)) return null;
-  return {
-    name, description: candidate.description, targets: [...candidate.targets], enabled: true,
-    scope: candidate.scope, projects: [...candidate.projects], subpath: candidate.subpath, body: candidate.body,
-  };
-}
-
-export function selectedImportInstructions(selections: readonly InstructionImportSelection[]): Instruction[] {
-  return selections.flatMap((selection) => {
-    const item = importSelectionToInstruction(selection);
-    return item ? [item] : [];
-  });
-}
-
-export function canApplyInstructions(changes: readonly FileChange[]): boolean {
-  return changes.some((change) => ["create", "update", "delete"].includes(change.action));
+/** "템플릿으로 저장"의 이름 제안 — 영문 소문자 · 숫자만 남기고, 겹치면 `-2` · `-3` … 을 붙인다. 언제나 `instructionNameOk` 를 지킨다. */
+export function suggestTemplateName(label: string, projectName: string | null, existingNames: readonly string[]): string {
+  const parts = [projectName ? slug(projectName) : "", slug(label)].filter(Boolean);
+  const base = parts.join("-").slice(0, MAX_NAME).replace(/-+$/, "") || "template";
+  const taken = new Set(existingNames);
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const suffix = "-" + n;
+    const name = base.slice(0, MAX_NAME - suffix.length).replace(/-+$/, "") + suffix;
+    if (!taken.has(name)) return name;
+  }
 }
 
 function normalizeInstructionPath(path: string): string {
@@ -111,7 +69,7 @@ function normalizeInstructionPath(path: string): string {
     : normalized.replace(/\/+/g, "/");
 }
 
-/** 미리 보기는 프로젝트 부모 폴더 기준으로, 원본 경로는 손대지 않는다. */
+/** 프로젝트 부모 폴더 기준으로 줄여 보인다. 원본 경로는 손대지 않는다. */
 export function displayInstructionPath(path: string, base: string | null): string {
   const normalized = normalizeInstructionPath(path);
   if (base === null) return normalized;
@@ -127,126 +85,118 @@ export function displayInstructionPath(path: string, base: string | null): strin
     : normalized;
 }
 
-export interface InstructionChangeGroup {
-  id: string;
-  host: string | null;
-  scope: FileChange["scope"];
-  projectId: string | null;
-  changes: FileChange[];
-  unchanged: FileChange[];
-  unchangedCount: number;
-}
-
-export function groupInstructionChanges(changes: readonly FileChange[]): InstructionChangeGroup[] {
-  const groups = new Map<string, InstructionChangeGroup>();
-  for (const change of changes) {
-    const directory = change.path.replace(/\\/g, "/").replace(/\/[^/]*$/, "");
-    const id = change.scope === "global" ? "global" : "project:" + (change.projectId ?? directory);
-    let group = groups.get(id);
-    if (!group) {
-      group = { id, host: change.host, scope: change.scope, projectId: change.projectId, changes: [], unchanged: [], unchangedCount: 0 };
-      groups.set(id, group);
-    }
-    if (change.action === "unchanged") {
-      group.unchanged.push(change);
-      group.unchangedCount++;
-    } else group.changes.push(change);
+export function formatInstructionBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
   }
-  const order = (a: FileChange, b: FileChange) =>
-    Number(canApplyInstructions([b])) - Number(canApplyInstructions([a])) || a.path.localeCompare(b.path);
-  for (const group of groups.values()) {
-    group.changes.sort(order);
-    group.unchanged.sort((a, b) => a.path.localeCompare(b.path));
-  }
-  return [...groups.values()].sort((a, b) =>
-    Number(b.scope === "global") - Number(a.scope === "global") ||
-    Number(canApplyInstructions(b.changes)) - Number(canApplyInstructions(a.changes)) || a.id.localeCompare(b.id),
-  );
-}
-
-type PendingAction = "create" | "update" | "delete";
-const isPending = (change: FileChange): change is FileChange & { action: PendingAction } =>
-  change.action === "create" || change.action === "update" || change.action === "delete";
-
-export function pendingInstructionCount(changes: readonly FileChange[]): number {
-  return changes.filter(isPending).length;
-}
-
-/** 블록도 없고 바꿀 것도 없는 줄은 앱이 건드리지 않는 파일이라 요약에서 숨긴다 */
-export function instructionFileVisible(change: FileChange): boolean {
-  return change.block !== null || change.action !== "unchanged";
-}
-
-export type InstructionFileStatus =
-  | { kind: "error" }
-  | { kind: "pending"; action: PendingAction | null; count: number }
-  | { kind: "skipped" }
-  | { kind: "same" };
-
-export function instructionFileStatus(changes: readonly FileChange[]): InstructionFileStatus {
-  if (changes.some((change) => change.action === "error")) return { kind: "error" };
-  const pending = changes.filter(isPending);
-  if (pending.length > 0) return { kind: "pending", action: pending.length === 1 ? pending[0].action : null, count: pending.length };
-  if (changes.length > 0 && changes.every((change) => change.action === "skipped")) return { kind: "skipped" };
-  return { kind: "same" };
-}
-
-export interface InstructionFileRow {
-  key: string;
-  /** 워크트리 안 상대 경로(프로젝트에서 접은 줄). null 이면 `changes[0].path` 를 그대로 보인다 */
-  relative: string | null;
-  changes: FileChange[];
-  agent: string | null;
-  instructions: string[];
-  duplicates: string[];
-  /** 접은 줄 가운데 첫 오류 · 건너뜀 사유 */
-  reason: string | null;
-  status: InstructionFileStatus;
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
 export interface InstructionFileGroup {
+  /** `"global"` 또는 `"project:<projectId>"` */
   id: string;
-  scope: FileChange["scope"];
-  host: string | null;
+  scope: "global" | "project";
   projectId: string | null;
-  firstPath: string;
-  rows: InstructionFileRow[];
+  host: string | null;
+  entries: InstructionFileEntry[];
 }
 
-const union = (lists: string[][]): string[] => [...new Set(lists.flat())].sort((a, b) => a.localeCompare(b));
-
-/** 요약의 "지침 파일" — 프로젝트는 워크트리마다 같은 (하위 폴더, 파일 이름) 줄을 하나로 접는다. 폴더 경로뿐인 줄(건너뜀 등)은 접지 않는다. */
-export function instructionFileGroups(changes: readonly FileChange[]): InstructionFileGroup[] {
-  return groupInstructionChanges(changes.filter(instructionFileVisible)).map((group) => {
-    const all = [...group.changes, ...group.unchanged];
-    const folded = new Map<string, { relative: string | null; changes: FileChange[] }>();
-    for (const change of all) {
-      const name = change.path.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "";
-      const file = group.scope === "project" && /\.md$/i.test(name);
-      const relative = file ? (change.subpath ? change.subpath + "/" : "") + name : null;
-      const key = relative !== null ? "rel:" + relative : "path:" + change.path;
-      const entry = folded.get(key);
-      if (entry) entry.changes.push(change);
-      else folded.set(key, { relative, changes: [change] });
+/** 전역이 먼저, 그다음 프로젝트 — `projectOrder` 가 있으면 그 순서, 없거나 모르는 id 는 받은 순서. 묶음 안의 줄 순서는 그대로다. */
+export function groupInstructionFiles(
+  entries: readonly InstructionFileEntry[], projectOrder: readonly string[] = [],
+): InstructionFileGroup[] {
+  const groups = new Map<string, InstructionFileGroup>();
+  for (const entry of entries) {
+    const target = entry.target;
+    const id = target.kind === "global" ? "global" : "project:" + target.projectId;
+    let group = groups.get(id);
+    if (!group) {
+      group = target.kind === "global"
+        ? { id, scope: "global", projectId: null, host: null, entries: [] }
+        : { id, scope: "project", projectId: target.projectId, host: entry.host, entries: [] };
+      groups.set(id, group);
     }
-    const rows = [...folded].map(([key, entry]): InstructionFileRow => ({
-      key,
-      relative: entry.relative,
-      changes: entry.changes,
-      agent: entry.changes[0].agent,
-      instructions: union(entry.changes.map((change) => change.instructions)),
-      duplicates: union(entry.changes.map((change) => change.duplicates)),
-      reason: entry.changes.find((change) => change.reason && (change.action === "error" || change.action === "skipped"))?.reason ?? null,
-      status: instructionFileStatus(entry.changes),
-    })).sort((a, b) => (a.relative ?? a.changes[0].path).localeCompare(b.relative ?? b.changes[0].path));
-    return { id: group.id, scope: group.scope, host: group.host, projectId: group.projectId, firstPath: all[0].path, rows };
-  });
+    group.entries.push(entry);
+  }
+  const all = [...groups.values()];
+  const rank = (group: InstructionFileGroup): number => {
+    if (group.scope === "global") return -1;
+    const i = projectOrder.indexOf(group.projectId ?? "");
+    return i < 0 ? projectOrder.length : i;
+  };
+  // 안정 정렬 — 같은 순위는 받은 순서를 지킨다
+  return all.map((group, i) => ({ group, i }))
+    .sort((a, b) => rank(a.group) - rank(b.group) || a.i - b.i)
+    .map(({ group }) => group);
 }
 
-/** 지침 하나가 들어가는 파일 — 첫 경로와 나머지 수. 표시 경로가 같은 줄은 하나로 센다. */
-export function instructionTargetSummary(
-  name: string, changes: readonly FileChange[], display: (change: FileChange) => string,
-): { first: string; more: number } | null {
-  const paths = [...new Set(changes.filter((change) => change.instructions.includes(name)).map(display))];
-  return paths.length > 0 ? { first: paths[0], more: paths.length - 1 } : null;
+/** 요약의 프로젝트 줄 칩 — `fileCount` 는 실제로 있는 파일만 센다 */
+export function summarizeProjectFiles(groups: readonly InstructionFileGroup[]): { projectCount: number; fileCount: number } {
+  let projectCount = 0;
+  let fileCount = 0;
+  for (const group of groups) {
+    if (group.scope !== "project") continue;
+    projectCount++;
+    fileCount += group.entries.filter((entry) => entry.exists).length;
+  }
+  return { projectCount, fileCount };
+}
+
+/** 프로젝트 하위 화면의 찾기 · 필터 — 묶음 이름 · 호스트 · 남은 줄의 이름 · 경로 중 하나에 대소문자 없이 들어 있으면 남긴다 */
+export function filterInstructionProjectGroups(
+  groups: readonly InstructionFileGroup[], query: string, onlyExisting: boolean,
+  labelOf: (group: InstructionFileGroup) => string,
+): InstructionFileGroup[] {
+  const needle = query.trim().toLowerCase();
+  const out: InstructionFileGroup[] = [];
+  for (const group of groups) {
+    if (group.scope !== "project") continue;
+    const entries = onlyExisting ? group.entries.filter((entry) => entry.exists) : group.entries;
+    if (entries.length === 0) continue;
+    if (needle) {
+      const hit = (text: string): boolean => text.toLowerCase().includes(needle);
+      if (!hit(labelOf(group)) && !hit(group.host ?? "") && !entries.some((entry) => hit(entry.label) || hit(entry.path))) continue;
+    }
+    out.push(entries === group.entries ? group : { ...group, entries });
+  }
+  return out;
+}
+
+function lineEnding(text: string): string {
+  return text.includes("\r\n") ? "\r\n" : "\n";
+}
+
+function normalizeNewlines(text: string, newline: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\n/g, newline);
+}
+
+/** Rust `append_separator` — 앞 글의 공백 · 개행은 지우지 않는다 */
+function appendSeparator(text: string, newline: string): string {
+  if (text === "") return "";
+  let separator = "";
+  if (!text.endsWith("\n")) separator += newline;
+  const last = text.replace(/[\r\n]+$/, "").split("\n").pop() ?? "";
+  if (!text.endsWith(newline + newline) && last.trim() !== "") separator += newline;
+  return separator;
+}
+
+/** Rust `compose_applied` 의 거울 — 화면 미리 보기용. 표식 주석 없이 순수 Markdown 이다. */
+export function composeAppliedPreview(existing: string | null, templateBody: string, mode: ApplyMode): string {
+  const newline = existing === null ? "\n" : lineEnding(existing);
+  if (existing === null || existing === "" || mode !== "append") return normalizeNewlines(templateBody, newline);
+  const tail = templateBody.replace(/^[\r\n]+/, "");
+  if (tail === "") return existing;
+  return existing + appendSeparator(existing, newline) + normalizeNewlines(tail, newline);
+}
+
+/** `{#each}` 키 · 포커스 손잡이 — 대상마다 하나 */
+export function instructionTargetKey(target: InstructionTarget): string {
+  return target.kind === "global"
+    ? JSON.stringify(["global", target.agent])
+    : JSON.stringify(["project", target.projectId, target.subpath ?? "", target.file]);
 }

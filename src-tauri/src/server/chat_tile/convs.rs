@@ -91,7 +91,7 @@ pub(super) fn note(conv: &str, cwd: &str, now_ms: u64) {
     }
 }
 
-pub(super) fn cwd_of(conv: &str) -> Option<String> {
+pub(crate) fn cwd_of(conv: &str) -> Option<String> {
     let p = path()?;
     let _g = lock(&IO);
     read(&p).into_iter().find(|e| e.conv.eq_ignore_ascii_case(conv)).map(|e| e.cwd)

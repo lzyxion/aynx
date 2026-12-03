@@ -143,23 +143,18 @@ const STUB = `
     agent_sessions_list: { groups: [], others: [], othersMore: false },
     term_theme_list: [], restore_done_sessions: { closed: 0, unclaimed: 0 }, git_worktree_list: [],
     side_chats_load: { json: null, rev: 1 }, side_chat_list: [], agent_states_snapshot: [],
-    // 지침 요약 — 전역 켜짐 · 프로젝트 · 꺼짐 하나씩, 미리 보기는 전역 고침 · 워크트리 셋 중 하나 만듦 · 블록 밖 같은 글 · 원격 건너뜀
+    // 지침 요약 — 템플릿 둘(설명 있음 · 없음), 파일은 전역 있음 · 없음 · 로컬 프로젝트 둘 · 원격 연결 필요
     instructions_list: { items: [
-      { name: 'house-style', description: '공용 코드 규칙', targets: ['*'], enabled: true, scope: 'global', projects: [], subpath: null, body: '# rules' },
-      { name: 'proj-rules', description: '프로젝트 규칙', targets: ['*'], enabled: true, scope: 'project', projects: ['P1', 'P2'], subpath: null, body: '# proj' },
-      { name: 'old-notes', description: null, targets: ['claude'], enabled: false, scope: 'global', projects: [], subpath: null, body: '# old' },
+      { name: 'house-style', description: '공용 코드 규칙', body: '# rules' },
+      { name: 'old-notes', description: null, body: '# old' },
     ], broken: [] },
     side_chat_instructions_load: '답은 한국어로.',
-    instructions_import_candidates: [],
-    instructions_preview: [
-      { path: 'C:\\\\Users\\\\me\\\\.claude\\\\CLAUDE.md', host: null, scope: 'global', projectId: null, agent: 'claude', action: 'update', reason: null, block: '## 공용 코드 규칙', subpath: null, instructions: ['house-style'], duplicates: [] },
-      { path: 'C:\\\\Users\\\\me\\\\.codex\\\\AGENTS.md', host: null, scope: 'global', projectId: null, agent: 'codex', action: 'unchanged', reason: null, block: '## 공용 코드 규칙', subpath: null, instructions: ['house-style'], duplicates: [] },
-      { path: 'C:\\\\src\\\\proj\\\\AGENTS.md', host: null, scope: 'project', projectId: 'P1', agent: null, action: 'unchanged', reason: null, block: '## 프로젝트 규칙', subpath: null, instructions: ['proj-rules'], duplicates: ['proj-rules'] },
-      { path: 'C:\\\\src\\\\proj\\\\CLAUDE.md', host: null, scope: 'project', projectId: 'P1', agent: null, action: 'unchanged', reason: null, block: null, subpath: null, instructions: [], duplicates: [] },
-      { path: 'C:\\\\src\\\\proj-wt1\\\\AGENTS.md', host: null, scope: 'project', projectId: 'P1', agent: null, action: 'create', reason: null, block: '## 프로젝트 규칙', subpath: null, instructions: ['proj-rules'], duplicates: [] },
-      { path: 'C:\\\\src\\\\proj-wt1\\\\CLAUDE.md', host: null, scope: 'project', projectId: 'P1', agent: null, action: 'unchanged', reason: null, block: null, subpath: null, instructions: [], duplicates: [] },
-      { path: 'C:\\\\src\\\\proj-wt2\\\\AGENTS.md', host: null, scope: 'project', projectId: 'P1', agent: null, action: 'unchanged', reason: null, block: '## 프로젝트 규칙', subpath: null, instructions: ['proj-rules'], duplicates: [] },
-      { path: '~/projects/api', host: 'dev-01', scope: 'project', projectId: 'P2', agent: null, action: 'skipped', reason: '열린 연결이 없습니다 — 타일을 열고 다시 미리 보세요', block: null, subpath: null, instructions: [], duplicates: [] },
+    instruction_files_list: [
+      { target: { kind: 'global', agent: 'claude' }, path: 'C:\\\\Users\\\\me\\\\.claude\\\\CLAUDE.md', label: 'CLAUDE.md', host: null, exists: true, status: 'ready', reason: null, bytes: 2458 },
+      { target: { kind: 'global', agent: 'codex' }, path: 'C:\\\\Users\\\\me\\\\.codex\\\\AGENTS.md', label: 'AGENTS.md', host: null, exists: false, status: 'missing', reason: null, bytes: null },
+      { target: { kind: 'project', projectId: 'P1', file: 'AGENTS.md', subpath: null }, path: 'C:\\\\src\\\\proj\\\\AGENTS.md', label: 'AGENTS.md', host: null, exists: true, status: 'ready', reason: null, bytes: 512 },
+      { target: { kind: 'project', projectId: 'P1', file: 'CLAUDE.md', subpath: null }, path: 'C:\\\\src\\\\proj\\\\CLAUDE.md', label: 'CLAUDE.md', host: null, exists: true, status: 'ready', reason: null, bytes: 120 },
+      { target: { kind: 'project', projectId: 'P2', file: 'AGENTS.md', subpath: null }, path: '~/projects/api', label: 'AGENTS.md', host: 'dev-01', exists: false, status: 'unavailable', reason: '열린 연결이 없습니다 — 타일을 열고 다시 시도하세요', bytes: null },
     ],
     load_tab_templates: TPL, save_tab_templates: null,
     remote_status: { enabled: true, listening: true, port: 8765, host: 'mypc.tail1234.ts.net', funnel: 'off', tailscaleCli: true },
@@ -349,7 +344,7 @@ const OPENERS = {
   triggers: ["#trg-add"],
   automation: ["#auto-bundles", "#auto-allow"],
   mcp: ["#ai-mcp-add"],
-  instructions: ["#instructions-add", "#instructions-import", "#instructions-apply"],
+  instructions: ["#instructions-projects", "#instructions-add"],
   credentials: ["#vault-items", "#delegation-targets", "#db-ai-targets"],
   remote: ['[data-remote-card-toggle="guide"]'],
 };
@@ -466,6 +461,8 @@ console.log("chip instructions summary:", await shot("chip-instructions-summary"
 await ev(`(() => { const p = document.querySelector('.settings-panel'); if (p) p.scrollTop = p.scrollHeight; return 1; })()`);
 await sleep(200);
 console.log("chip instructions side chat:", await shot("chip-instructions-sidechat"));
+await ev(`document.querySelector('${VIS} #instructions-projects')?.click()`); await sleep(500);
+console.log("chip instructions projects:", await shot("chip-instructions-projects"));
 await openSection("general"); await openSection("ai");
 await ev(`document.querySelector('${VIS} .slist-open')?.click()`); await sleep(600);
 await ev(`(() => { const p = document.querySelector('.settings-panel'); const el = [...document.querySelectorAll('${VIS} [id$="-hooks"]')][0]; if (p && el) p.scrollTop = Math.max(0, el.getBoundingClientRect().top - p.getBoundingClientRect().top - 200); return 1; })()`);

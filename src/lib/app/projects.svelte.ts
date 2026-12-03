@@ -15,7 +15,7 @@ import { rememberFocusOrigin, returnFocus } from "$lib/app/focus-return.svelte.j
 import { rememberTarget } from "$lib/app/prompts.svelte.js";
 import { lookupHost } from "$lib/app/hosts.svelte.js";
 import { defaultShellId, knownAiClis } from "$lib/app/panes.svelte.js";
-import { instructionsApplyWorktree, worktreeSetupCount } from "$lib/context";
+import { worktreeSetupCount } from "$lib/context";
 import { activeTab, closeTabsAsked, openInNewTab, openPaneHere, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import { listPanes, type PaneSpec } from "$lib/session";
 import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
@@ -613,18 +613,6 @@ export async function openProjectInNewWorktree(p: Project, name: string): Promis
       "git_worktree_add",
       { repo: p.path, name: name.trim(), dir: p.worktreeDir },
     );
-    // 에이전트가 뜨기 전에 새 폴더에 지침을 쓴다 — 실패해도 워크트리 열기는 계속한다
-    let instructionFiles = 0;
-    try {
-      const changes = await instructionsApplyWorktree(p.id, added.path);
-      instructionFiles = changes.filter((change) => change.action === "create" || change.action === "update").length;
-      const failed = changes.find((change) => change.action === "error" || (change.action === "skipped" && change.reason));
-      if (failed?.reason) {
-        toast.info(t("app.projects.worktree.instructionsFailed", { reason: stripReason(failed.reason) }));
-      }
-    } catch (e) {
-      toast.info(t("app.projects.worktree.instructionsFailed", { reason: stripReason(e instanceof Error ? e.message : String(e)) }));
-    }
     const pane = hasSetupScript(p)
       ? await setupPaneFor(p, added.path, true)
       : await localPaneFor(p, added.path);
@@ -638,13 +626,9 @@ export async function openProjectInNewWorktree(p: Project, name: string): Promis
         ? "app.projects.worktree.created"
         : "app.projects.worktree.checkedOut";
     const message = t(key, { branch: added.branch, remote: added.tracked ?? "", path: where });
-    const text =
-      instructionFiles > 0
-        ? t("app.projects.worktree.instructionsApplied", { message, count: instructionFiles })
-        : message;
-    if (!canRevealWorktree(p)) toast.success(text);
+    if (!canRevealWorktree(p)) toast.success(message);
     else
-      toast.success(text, {
+      toast.success(message, {
         action: {
           label: t("app.projects.worktree.reveal"),
           run: () => void revealItemInDir(where).catch(() => {}),

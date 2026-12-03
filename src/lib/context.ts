@@ -648,64 +648,86 @@ export async function agentMcpValidate(server: AiMcpServer, existingNames: strin
 }
 
 // 에이전트 지침 — 실패를 삼키지 않는다: 편집 초안을 남기고 화면에 이유를 보여 주어야 한다.
-export interface Instruction {
+// 실제 지침 파일이 원본이고, 템플릿은 사람이 고른 파일에 한 번 넣을 뿐이다(Rust agent_instructions 와 같은 계약).
+export interface InstructionTemplate {
   name: string;
   description: string | null;
-  targets: string[];
-  enabled: boolean;
-  scope: "global" | "project";
-  projects: string[];
-  subpath: string | null;
   body: string;
 }
 
-/** 깨진 관리 표시는 skipped 사유로 전달한다 */
-export interface ImportCandidate {
-  source: string;
-  label: string;
-  suggestedName: string;
-  description: string | null;
-  targets: string[];
-  scope: "global" | "project";
-  projects: string[];
-  subpath: string | null;
-  body: string;
-  skipped: string | null;
+export interface BrokenInstruction {
+  name: string;
+  reason: string;
 }
 
-export interface InstructionList {
-  items: Instruction[];
-  broken: { name: string; reason: string }[];
+export interface InstructionTemplateList {
+  items: InstructionTemplate[];
+  broken: BrokenInstruction[];
 }
 
-/** Rust agent_instructions::FileChange — nullable 칸도 IPC 계약 그대로다. */
-export interface FileChange {
+export type InstructionTarget =
+  | { kind: "global"; agent: "claude" | "codex" | (string & {}) }
+  | {
+    kind: "project";
+    projectId: string;
+    file: "AGENTS.md" | "CLAUDE.md" | ".claude/CLAUDE.md" | "CLAUDE.local.md" | (string & {});
+    subpath?: string | null;
+  };
+
+export type FileStatus = "ready" | "missing" | "unavailable" | "error";
+
+export interface InstructionFileEntry {
+  target: InstructionTarget;
   path: string;
+  label: string;
   host: string | null;
-  scope: "global" | "project";
-  projectId: string | null;
-  agent: string | null;
-  action: "create" | "update" | "delete" | "unchanged" | "skipped" | "error";
+  exists: boolean;
+  status: FileStatus;
   reason: string | null;
-  block: string | null;
-  /** 프로젝트 하위 폴더(저장소 상대). 루트 · 전역은 null */
-  subpath: string | null;
-  /** 이 파일의 관리 블록에 들어가는 지침 이름(이름순) */
-  instructions: string[];
-  /** 그 가운데 본문이 관리 블록 밖에도 그대로 있는 지침 */
-  duplicates: string[];
+  /** 원격 파일은 크기를 모를 수 있다 */
+  bytes: number | null;
 }
 
-export function instructionsList(): Promise<InstructionList> {
-  return invoke<InstructionList>("instructions_list");
+export interface InstructionFileContent {
+  target: InstructionTarget;
+  path: string;
+  exists: boolean;
+  body: string;
 }
 
-export function instructionSave(item: Instruction, previousName: string | null): Promise<Instruction> {
-  return invoke<Instruction>("instruction_save", { item, previousName });
+export type ApplyMode = "replace" | "append";
+
+export function instructionsList(): Promise<InstructionTemplateList> {
+  return invoke<InstructionTemplateList>("instructions_list");
+}
+
+export function instructionSave(item: InstructionTemplate, previousName: string | null): Promise<InstructionTemplate> {
+  return invoke<InstructionTemplate>("instruction_save", { item, previousName });
 }
 
 export function instructionDelete(name: string): Promise<void> {
   return invoke<void>("instruction_delete", { name });
+}
+
+/** 전역 둘 → 로컬 프로젝트 → 원격 프로젝트(열린 연결을 빌린다) */
+export function instructionFilesList(): Promise<InstructionFileEntry[]> {
+  return invoke<InstructionFileEntry[]>("instruction_files_list");
+}
+
+export function instructionFileRead(target: InstructionTarget): Promise<InstructionFileContent> {
+  return invoke<InstructionFileContent>("instruction_file_read", { target });
+}
+
+export function instructionFileSave(target: InstructionTarget, body: string): Promise<InstructionFileContent> {
+  return invoke<InstructionFileContent>("instruction_file_save", { target, body });
+}
+
+export function instructionFileDelete(target: InstructionTarget): Promise<void> {
+  return invoke<void>("instruction_file_delete", { target });
+}
+
+export function instructionTemplateApply(templateName: string, target: InstructionTarget, mode: ApplyMode): Promise<InstructionFileContent> {
+  return invoke<InstructionFileContent>("instruction_template_apply", { templateName, target, mode });
 }
 
 export function sideChatInstructionsLoad(): Promise<string> {
@@ -715,21 +737,4 @@ export function sideChatInstructionsLoad(): Promise<string> {
 /** 빈 글이면 파일을 지운다. 새로 띄우는 채팅부터 실린다 */
 export function sideChatInstructionsSave(text: string): Promise<void> {
   return invoke<void>("side_chat_instructions_save", { text });
-}
-
-export function instructionsImportCandidates(projectId: string | null): Promise<ImportCandidate[]> {
-  return invoke<ImportCandidate[]>("instructions_import_candidates", { projectId });
-}
-
-/** 타일을 열기 전에 await 한다 */
-export function instructionsApplyWorktree(projectId: string, path: string): Promise<FileChange[]> {
-  return invoke<FileChange[]>("instructions_apply_worktree", { projectId, path });
-}
-
-export function instructionsPreview(): Promise<FileChange[]> {
-  return invoke<FileChange[]>("instructions_preview");
-}
-
-export function instructionsApply(): Promise<FileChange[]> {
-  return invoke<FileChange[]>("instructions_apply");
 }

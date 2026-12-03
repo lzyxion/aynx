@@ -5,7 +5,7 @@ const ready: TileSwitchInput = { kind: "local", cli: "claude", conv: "conversati
 
 describe.each(["local", "chat"] as const)("%s 대화 전환", (kind) => {
   const tile = { ...ready, kind };
-  it.each(["claude", "codex"])("%s의 쉬는 대화를 이어 간다", (cli) => {
+  it.each(["claude", "codex", "agy"])("%s의 쉬는 대화를 이어 간다", (cli) => {
     expect(tileSwitchState({ ...tile, cli })).toBe("ok");
   });
   it("일하는 중이면 대화 확인보다 먼저 막는다", () => {
@@ -16,7 +16,7 @@ describe.each(["local", "chat"] as const)("%s 대화 전환", (kind) => {
   it("설정 끔 · 원격 창 · 지원하지 않는 CLI 는 숨긴다", () => {
     expect(tileSwitchState({ ...tile, enabled: false })).toBe("hidden");
     expect(tileSwitchState({ ...tile, remote: true })).toBe("hidden");
-    expect(tileSwitchState({ ...tile, cli: "agy" })).toBe("hidden");
+    expect(tileSwitchState({ ...tile, cli: "gemini" })).toBe("hidden");
     expect(tileSwitchState({ ...tile, cli: null })).toBe("hidden");
   });
 });

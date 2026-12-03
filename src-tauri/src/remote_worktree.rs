@@ -481,14 +481,6 @@ pub(crate) async fn prepare(t: PrepTarget<'_>) -> Prepared {
         })
         .await;
     }
-    // add 성공 뒤 · 에이전트 첫 입력 전에 그 워크트리 하나만 쓴다. 실패해도 준비는 계속한다.
-    if let Some(path) = added.path.as_deref() {
-        if let Err(reason) = crate::agent_instructions::remote::apply_worktree(
-            &t.handle, t.session, t.alias, &wt.repo, path,
-        ).await {
-            eprintln!("원격 워크트리 지침: {} — {}", t.alias, reason.replace(['\r', '\n'], " "));
-        }
-    }
     emit("ready", &|ev| ev.branch_created = Some(added.created));
     Prepared::Ready
 }

@@ -57,10 +57,31 @@ const convo = (over: Partial<AgentConversation> = {}): AgentConversation => ({
 });
 
 function deferredOpen() {
-  let resolve!: (v: unknown) => void;
-  let reject!: (e: unknown) => void;
-  vi.mocked(chatTileOpen).mockImplementation(() => new Promise((ok, no) => ((resolve = ok), (reject = no))) as never);
-  return { resolve: (cwd = "C:/src/proj") => resolve({ cwd }), reject: (e: unknown) => reject(e) };
+  let resolve: ((v: unknown) => void) | null = null;
+  let reject: ((e: unknown) => void) | null = null;
+  let settled: { ok: true; value: unknown } | { ok: false; err: unknown } | null = null;
+  vi.mocked(chatTileOpen).mockImplementation(
+    () =>
+      new Promise((ok, no) => {
+        if (settled) {
+          if (settled.ok) ok(settled.value);
+          else no(settled.err);
+          return;
+        }
+        resolve = ok;
+        reject = no;
+      }) as never,
+  );
+  return {
+    resolve: (cwd = "C:/src/proj") => {
+      if (resolve) resolve({ cwd });
+      else settled = { ok: true, value: { cwd } };
+    },
+    reject: (e: unknown) => {
+      if (reject) reject(e);
+      else settled = { ok: false, err: e };
+    },
+  };
 }
 
 beforeEach(() => {
@@ -109,20 +130,28 @@ describe("[채팅으로 열기] 두 번 누름", () => {
     expect(vi.mocked(chatTileOpen)).toHaveBeenCalledTimes(2);
   });
 
-  it("새 잎의 명세는 서버에서 새로 읽은 그 CLI 의 마지막 모드(모델 · 강도는 아님) · 서버 open 에는 싣지 않는다(잎의 open 이 싣는다) · 갈아 끼우기는 받은 명세를 넘긴다", async () => {
-    // 서버의 마지막 고르기 — 열기마다 새로 읽는다
+  it("새 잎의 명세와 서버 open 모두 서버에서 새로 읽은 그 CLI 의 마지막 모델 · 강도 · 권한 모드를 싣는다 · 갈아 끼우기는 받은 명세를 넘긴다", async () => {
+    // 서버의 마지막 고르기 — 열기마다 먼저 읽고 chatTileOpen 과 명세 양쪽에 싣는다
     vi.mocked(chatTileLast).mockResolvedValue({ claude: { model: "opus", effort: "high", permMode: "auto" }, codex: { model: "", effort: "", permMode: "readOnly" } });
     vi.mocked(chatTileOpen).mockResolvedValue({ cwd: "C:/src/proj" } as never);
-    expect(await openConversationInChat(convo())).toBe(true);
-    expect(h.tabs[0].root.pane.chat?.permMode).toBe("auto");
-    // 모델은 싣지 않는다 — 모델 없이 resume 해 그 대화의 모델을 잇는다
-    expect(h.tabs[0].root.pane.chat).toMatchObject({ model: "", effort: "" });
-    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).toMatchObject({ model: "", effort: null });
-    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).not.toHaveProperty("permMode");
+    expect(await openConversationInChat(convo({ model: "claude-sonnet-4-5" }))).toBe(true);
+    expect(h.tabs[0].root.pane.chat).toMatchObject({ model: "opus", effort: "high", permMode: "auto" });
+    expect(h.tabs[0].root.pane.chat).not.toHaveProperty("seen");
+    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).toMatchObject({ model: "opus", effort: "high", permMode: "auto" });
     expect(vi.mocked(chatTileLast)).toHaveBeenCalled();
+
+    // 모델이 Default("")인 CLI 는 목록의 마지막 모델을 표시용 seen 으로 남긴다
     const swap = vi.fn(() => true);
-    expect(await openConversationInChat(convo({ agent: "codex", id: "3c4e28ba-2fa1-11d2-883f-0016d3cca427" }), { tabId: "t9", paneId: "p9" }, "replace", swap)).toBe(true);
-    expect(swap).toHaveBeenCalledWith("p9", expect.objectContaining({ cli: "codex", permMode: "readOnly" }));
+    expect(
+      await openConversationInChat(
+        convo({ agent: "codex", id: "3c4e28ba-2fa1-11d2-883f-0016d3cca427", model: "gpt-5.4" }),
+        { tabId: "t9", paneId: "p9" },
+        "replace",
+        swap,
+      ),
+    ).toBe(true);
+    expect(vi.mocked(chatTileOpen).mock.calls[1][0]).toMatchObject({ model: "", effort: null, permMode: "readOnly" });
+    expect(swap).toHaveBeenCalledWith("p9", expect.objectContaining({ cli: "codex", model: "", effort: "", permMode: "readOnly", seen: { model: "gpt-5.4" } }));
   });
 
   it("다른 대화는 따로 연다", async () => {

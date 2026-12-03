@@ -1,59 +1,37 @@
 import { describe, expect, it } from "vitest";
-import type { FileChange, ImportCandidate, Instruction } from "$lib/context";
+import type { InstructionFileEntry, InstructionTarget, InstructionTemplate } from "$lib/context";
 import {
-  canApplyInstructions, displayInstructionPath, emptyInstructionForm, formToInstruction, groupInstructionChanges,
-  instructionFileGroups, instructionFileStatus, instructionFileVisible, instructionFormProblems, instructionNameOk,
-  instructionProblemKeys, instructionTargetSummary, instructionToForm, normalizeInstructionSubpath,
-  importSelectionToInstruction, pendingInstructionCount, selectedImportInstructions, type InstructionForm,
+  composeAppliedPreview, displayInstructionPath, emptyTemplateForm, filterInstructionProjectGroups, formatInstructionBytes,
+  formToTemplate, groupInstructionFiles, instructionNameOk, summarizeProjectFiles, type InstructionFileGroup, instructionTargetKey, normalizeInstructionSubpath, suggestTemplateName,
+  templateFormProblems, templateProblemKeys, templateToForm, type InstructionTemplateForm,
 } from "./instruction-form";
 
-const form = (patch: Partial<InstructionForm> = {}): InstructionForm => ({
-  ...emptyInstructionForm(), name: "response-rules", ...patch,
-});
-const change = (patch: Partial<FileChange> = {}): FileChange => ({
-  path: "/home/user/.claude/CLAUDE.md", scope: "global", projectId: null, host: null, agent: "claude",
-  action: "update", reason: null, block: "## Response\nBe concise.\n", subpath: null, instructions: [], duplicates: [], ...patch,
+const form = (patch: Partial<InstructionTemplateForm> = {}): InstructionTemplateForm => ({
+  ...emptyTemplateForm(), name: "response-rules", ...patch,
 });
 
-describe("지침 폼", () => {
-  it("기본값은 전역 · 두 에이전트 · 켬이다", () => {
-    expect(emptyInstructionForm()).toEqual({
-      name: "", description: "", agents: ["claude", "codex"], enabled: true, scope: "global", projects: [], subpath: "", body: "",
-    });
+describe("템플릿 폼", () => {
+  it("기본값은 빈 세 칸이다", () => {
+    expect(emptyTemplateForm()).toEqual({ name: "", description: "", body: "" });
   });
-  it("앞뒤 공백을 다듬고 빈 설명은 null, 본문은 원문을 보존한다", () => {
-    expect(formToInstruction(form({ name: "  rule_1-2  ", description: " \n ", body: "  # body\r\n\n", projects: ["unused"] })))
-      .toEqual({ name: "rule_1-2", description: null, targets: ["*"], enabled: true, scope: "global", projects: [], subpath: null, body: "  # body\r\n\n" });
-    expect(formToInstruction(form({ description: "  응답 규칙  " }))?.description).toBe("응답 규칙");
+  it("이름 · 설명은 다듬고 빈 설명은 null, 본문은 원문을 보존한다", () => {
+    expect(formToTemplate(form({ name: "  rule_1-2  ", description: " \n ", body: "  # body\r\n\n" })))
+      .toEqual({ name: "rule_1-2", description: null, body: "  # body\r\n\n" });
+    expect(formToTemplate(form({ description: "  응답 규칙  " }))?.description).toBe("응답 규칙");
   });
-  it("두 에이전트는 *, 하나는 해당 id, 하나도 없으면 저장을 거절한다", () => {
-    expect(formToInstruction(form({ agents: ["codex", "claude", "claude"] }))?.targets).toEqual(["*"]);
-    for (const id of ["claude", "codex"]) expect(formToInstruction(form({ agents: [id] }))?.targets).toEqual([id]);
-    expect(formToInstruction(form({ agents: [] }))).toBeNull();
-    expect(instructionFormProblems(form({ agents: [] }))).toEqual(["agents"]);
-    expect(instructionProblemKeys.agents).toBe("settings.instructions.error.agents");
-    expect(formToInstruction(form({ agents: ["unknown"] }))).toBeNull();
+  it("열고 그대로 저장하면 같은 템플릿이다", () => {
+    const item: InstructionTemplate = { name: "rule", description: "설명", body: "text\r\n" };
+    expect(formToTemplate(templateToForm(item))).toEqual(item);
+    expect(templateToForm({ ...item, description: null }).description).toBe("");
   });
-  it("프로젝트가 없으면 거절하고, 프로젝트 지침은 에이전트를 나누지 않는다", () => {
-    expect(formToInstruction(form({ scope: "project" }))).toBeNull();
-    expect(instructionFormProblems(form({ scope: "project" }))).toEqual(["projects"]);
-    expect(formToInstruction(form({ scope: "project", projects: ["p1", "p1", "p2"], agents: [] })))
-      .toMatchObject({ targets: ["*"], projects: ["p1", "p2"] });
-  });
-  it("항목을 열고 저장해도 이름·본문·범위·대상이 유지되며 배열을 공유하지 않는다", () => {
-    const item: Instruction = {
-      name: "rule", description: "설명", targets: ["codex"], enabled: false, scope: "project", projects: ["p1"], subpath: null, body: "text\r\n",
-    };
-    const draft = instructionToForm(item);
-    expect(formToInstruction(draft)).toEqual({ ...item, targets: ["*"] });
-    draft.projects.push("p2");
-    draft.agents.push("claude");
-    expect(item.projects).toEqual(["p1"]);
-    expect(item.targets).toEqual(["codex"]);
-    const global = { ...item, scope: "global" as const, projects: [] };
-    expect(formToInstruction(instructionToForm(global))).toEqual(global);
-    expect(instructionToForm({ ...global, targets: ["*"], description: null }))
-      .toMatchObject({ agents: ["claude", "codex"], description: "" });
+  it("잘못된 이름은 자르거나 고치지 않고 거절한다", () => {
+    expect(formToTemplate(form({ name: "  a  " }))?.name).toBe("a");
+    for (const name of ["  ", "Bad", "a".repeat(49), "한글"]) {
+      expect(formToTemplate(form({ name })), name).toBeNull();
+      expect(templateFormProblems(form({ name })), name).toEqual(["name"]);
+    }
+    expect(templateFormProblems(form())).toEqual([]);
+    expect(templateProblemKeys.name).toBe("settings.instructions.error.name");
   });
 });
 
@@ -63,225 +41,43 @@ describe("백엔드와 같은 이름 판정", () => {
     for (const name of ["", "a".repeat(49), "A", "한글", "a b", "../a", "a.md", "a/b", "a\\b", "a\n", "a\r", "a\0", "ａ"])
       expect(instructionNameOk(name), name).toBe(false);
   });
-  it("변환은 trim한 이름을 검증하며 잘못된 이름을 자르거나 고쳐 저장하지 않는다", () => {
-    expect(formToInstruction(form({ name: "  a  " }))?.name).toBe("a");
-    for (const name of ["  ", "Bad", "a".repeat(49)]) {
-      expect(formToInstruction(form({ name }))).toBeNull();
-      expect(instructionFormProblems(form({ name }))).toContain("name");
-    }
-  });
 });
 
-describe("미리 보기 경로 표시", () => {
-  it("섞인 구분자와 중복 구분자를 / 하나로 정리한다", () => {
-    expect(displayInstructionPath(String.raw`C:/Users//me/e2e\\repo-a\AGENTS.md`, null))
-      .toBe("C:/Users/me/e2e/repo-a/AGENTS.md");
+describe("템플릿 이름 제안", () => {
+  it("프로젝트 이름과 파일 이름을 ASCII 조각으로 잇는다", () => {
+    expect(suggestTemplateName("CLAUDE.md", null, [])).toBe("claude-md");
+    expect(suggestTemplateName("AGENTS.md", "My API", [])).toBe("my-api-agents-md");
+    expect(suggestTemplateName(".claude/CLAUDE.md", "api", [])).toBe("api-claude-claude-md");
   });
-  it("verbatim 접두를 걷고 base도 같은 방식으로 정규화한다", () => {
-    expect(displayInstructionPath(String.raw`\\?\C:\Users\me\e2e\repo-a\AGENTS.md`, null))
-      .toBe("C:/Users/me/e2e/repo-a/AGENTS.md");
-    expect(displayInstructionPath("C:/Users/me/e2e/repo-a/AGENTS.md", String.raw`\\?\C:\Users\me\e2e\repo-a`))
-      .toBe("repo-a/AGENTS.md");
+  it("ASCII 가 하나도 없는 프로젝트 이름은 빼고, 다 비면 template 이다", () => {
+    expect(suggestTemplateName("AGENTS.md", "한글 프로젝트", [])).toBe("agents-md");
+    expect(suggestTemplateName("", "가나", [])).toBe("template");
   });
-  it("본 저장소와 옆 워크트리는 base 부모 기준 상대 경로로 표시한다", () => {
-    const base = String.raw`C:\Users\me\e2e\\repo-a/`;
-    expect(displayInstructionPath(String.raw`C:/Users/me/e2e/repo-a\AGENTS.md`, base)).toBe("repo-a/AGENTS.md");
-    expect(displayInstructionPath(String.raw`C:/Users/me/e2e/repo-a-wt1\AGENTS.md`, base)).toBe("repo-a-wt1/AGENTS.md");
-    expect(displayInstructionPath("/home/me/e2e/repo-a/AGENTS.md", "/home/me/e2e/repo-a"))
-      .toBe("repo-a/AGENTS.md");
+  it("겹치면 -2, -3 … 을 붙인다", () => {
+    expect(suggestTemplateName("CLAUDE.md", null, ["claude-md"])).toBe("claude-md-2");
+    expect(suggestTemplateName("CLAUDE.md", null, ["claude-md", "claude-md-2"])).toBe("claude-md-3");
+    expect(suggestTemplateName("", null, ["template"])).toBe("template-2");
   });
-  it("Windows 드라이브 경로는 대소문자를 무시해 비교하고 표시 문자는 유지한다", () => {
-    expect(displayInstructionPath(String.raw`c:\USERS\ME\E2E\Repo-A-WT1\AGENTS.md`, "C:/Users/me/e2e/repo-a"))
-      .toBe("Repo-A-WT1/AGENTS.md");
+  it("긴 이름도 48자 안에서 유효하고 겹치지 않는다", () => {
+    const long = "x".repeat(60);
+    const first = suggestTemplateName("AGENTS.md", long, []);
+    expect(first.length).toBeLessThanOrEqual(48);
+    expect(instructionNameOk(first)).toBe(true);
+    const second = suggestTemplateName("AGENTS.md", long, [first]);
+    expect(second).not.toBe(first);
+    expect(second.length).toBeLessThanOrEqual(48);
+    expect(instructionNameOk(second)).toBe(true);
+    expect(second.endsWith("-2")).toBe(true);
   });
-  it("base 부모 밖이나 이름 접두만 같은 폴더는 정규화한 전체 경로로 표시한다", () => {
-    const base = "C:/Users/me/e2e/repo-a";
-    expect(displayInstructionPath(String.raw`C:\Users\me\other\AGENTS.md`, base)).toBe("C:/Users/me/other/AGENTS.md");
-    expect(displayInstructionPath(String.raw`C:\Users\me\e2e-other\AGENTS.md`, base)).toBe("C:/Users/me/e2e-other/AGENTS.md");
-    expect(displayInstructionPath(String.raw`D:\Users\me\e2e\repo-a\AGENTS.md`, base))
-      .toBe("D:/Users/me/e2e/repo-a/AGENTS.md");
-  });
-  it("Windows 드라이브가 아닌 경로는 대소문자를 구분한다", () => {
-    expect(displayInstructionPath("/home/ME/e2e/repo-a/AGENTS.md", "/home/me/e2e/repo-a"))
-      .toBe("/home/ME/e2e/repo-a/AGENTS.md");
-  });
-  it("전역 경로는 전체 경로를 정규화해서 표시한다", () => {
-    expect(displayInstructionPath(String.raw`C:\Users\me\.claude/CLAUDE.md`, null)).toBe("C:/Users/me/.claude/CLAUDE.md");
-    expect(displayInstructionPath("/home//me/.claude/CLAUDE.md", null)).toBe("/home/me/.claude/CLAUDE.md");
-  });
-  it("UNC 앞 //는 유지하고 내부 중복 구분자는 정리한다", () => {
-    expect(displayInstructionPath(String.raw`\\server\share//e2e\repo-a\AGENTS.md`, null))
-      .toBe("//server/share/e2e/repo-a/AGENTS.md");
-    expect(displayInstructionPath("//server//share/e2e/repo-a-wt1/AGENTS.md", String.raw`\\server\share\e2e\repo-a`))
-      .toBe("repo-a-wt1/AGENTS.md");
-  });
-  it("verbatim UNC 접두를 일반 UNC 경로로 정리한다", () => {
-    expect(displayInstructionPath(String.raw`\\?\UNC\server\share\e2e\repo-a\AGENTS.md`, null))
-      .toBe("//server/share/e2e/repo-a/AGENTS.md");
-    expect(displayInstructionPath(String.raw`\\?\UNC\server\share\e2e\repo-a-wt1\AGENTS.md`, String.raw`\\?\UNC\server\share\e2e\repo-a`))
-      .toBe("repo-a-wt1/AGENTS.md");
-  });
-});
-
-describe("미리 보기 · 반영 목록", () => {
-  it("만듦·고침·지움만 반영 가능한 변경이다", () => {
-    expect(canApplyInstructions([])).toBe(false);
-    for (const action of ["unchanged", "skipped", "error"] as const)
-      expect(canApplyInstructions([change({ action })])).toBe(false);
-    for (const action of ["create", "update", "delete"] as const)
-      expect(canApplyInstructions([change({ action: "error" }), change({ action })])).toBe(true);
-  });
-  it("전역 / 프로젝트별로 묶고 변경을 먼저, 변경 없음은 세어서 따로 둔다", () => {
-    const rows = [
-      change({ scope: "project", projectId: "p2", path: "/p2/AGENTS.md", action: "unchanged" }),
-      change({ scope: "project", projectId: "p1", path: "/p1/AGENTS.md", action: "update" }),
-      change({ scope: "project", projectId: "p1", path: "/wt/AGENTS.md", action: "delete" }),
-      change({ action: "error", path: "/home/a", reason: "permission" }),
-      change({ action: "create", path: "/home/z" }),
-      change({ action: "unchanged" }),
-      change({ scope: "project", projectId: "p1", path: "/p1/CLAUDE.md", action: "skipped", reason: "remote" }),
-      change({ scope: "project", projectId: "p1", path: "/wt/CLAUDE.md", action: "unchanged" }),
-    ];
-    const before = structuredClone(rows);
-    const groups = groupInstructionChanges(rows);
-    expect(groups.map((group) => group.id)).toEqual(["global", "project:p1", "project:p2"]);
-    expect(groups[0].changes.map((row) => row.action)).toEqual(["create", "error"]);
-    expect(groups[1].changes.map((row) => row.action)).toEqual(["update", "delete", "skipped"]);
-    expect(groups.map((group) => group.unchangedCount)).toEqual([1, 1, 1]);
-    expect(groups[0].changes[1].reason).toBe("permission");
-    expect(groups[0].changes[0].block).toBe(rows[4].block);
-    expect(rows).toEqual(before);
-  });
-  it("프로젝트 id가 없는 결과는 경로의 폴더로 묶는다 (Windows 경로도)", () => {
-    const groups = groupInstructionChanges([
-      change({ scope: "project", path: "C:\\repo\\AGENTS.md" }),
-      change({ scope: "project", path: "C:\\repo\\CLAUDE.md" }),
-      change({ scope: "project", path: "/other/AGENTS.md" }),
-    ]);
-    expect(groups).toHaveLength(2);
-    expect(groups.find((group) => group.id === "project:C:/repo")?.changes).toHaveLength(2);
-  });
-});
-
-describe("요약의 지침 파일", () => {
-  const project = (path: string, patch: Partial<FileChange> = {}) =>
-    change({ scope: "project", projectId: "p1", agent: null, path, action: "unchanged", ...patch });
-
-  it("블록이 없고 바꿀 것도 없는 줄만 숨긴다", () => {
-    expect(instructionFileVisible(change({ action: "unchanged", block: null }))).toBe(false);
-    expect(instructionFileVisible(change({ action: "unchanged" }))).toBe(true);
-    for (const action of ["create", "update", "delete", "skipped", "error"] as const)
-      expect(instructionFileVisible(change({ action, block: null })), action).toBe(true);
-    expect(pendingInstructionCount([change({ action: "create" }), change({ action: "delete" }), change({ action: "skipped" }), change({ action: "unchanged" })])).toBe(2);
-  });
-
-  it("칩 판정 — 오류 > 반영 전(한 줄이면 동작, 여럿이면 수) > 건너뜀뿐 > 같음", () => {
-    expect(instructionFileStatus([change({ action: "update" }), change({ action: "error" })])).toEqual({ kind: "error" });
-    expect(instructionFileStatus([change({ action: "create" }), change({ action: "unchanged" })])).toEqual({ kind: "pending", action: "create", count: 1 });
-    expect(instructionFileStatus([change({ action: "create" }), change({ action: "update" })])).toEqual({ kind: "pending", action: null, count: 2 });
-    expect(instructionFileStatus([change({ action: "skipped" }), change({ action: "skipped" })])).toEqual({ kind: "skipped" });
-    expect(instructionFileStatus([change({ action: "skipped" }), change({ action: "unchanged" })])).toEqual({ kind: "same" });
-    expect(instructionFileStatus([change({ action: "unchanged" })])).toEqual({ kind: "same" });
-  });
-
-  it("프로젝트는 워크트리마다 같은 (하위 폴더, 파일 이름) 줄을 접고 지침 · 같은 글을 합친다", () => {
-    const groups = instructionFileGroups([
-      project("C:\\src\\proj\\AGENTS.md", { instructions: ["a", "b"], duplicates: ["b"] }),
-      project("C:\\src\\proj-wt1\\AGENTS.md", { action: "create", instructions: ["a", "b"] }),
-      project("C:\\src\\proj-wt2\\AGENTS.md", { instructions: ["b", "a"] }),
-      project("C:\\src\\proj\\CLAUDE.md", { block: null }),
-      project("C:\\src\\proj\\CLAUDE.md", { block: "@AGENTS.md" }),
-      project("C:\\src\\proj\\packages\\api\\AGENTS.md", { subpath: "packages/api", instructions: ["c"] }),
-      project("C:\\src\\proj-wt1\\packages\\api\\AGENTS.md", { subpath: "packages/api", instructions: ["c"] }),
-    ]);
-    expect(groups).toHaveLength(1);
-    const rows = groups[0].rows;
-    expect(rows.map((row) => [row.relative, row.changes.length])).toEqual([
-      ["AGENTS.md", 3], ["CLAUDE.md", 1], ["packages/api/AGENTS.md", 2],
-    ]);
-    expect(rows[0]).toMatchObject({ instructions: ["a", "b"], duplicates: ["b"], status: { kind: "pending", action: "create", count: 1 } });
-    expect(rows[1]).toMatchObject({ instructions: [], status: { kind: "same" } });
-    expect(rows[2].status).toEqual({ kind: "same" });
-  });
-
-  it("폴더 경로뿐인 줄(건너뜀)은 접지 않고 사유를 남긴다 · 전역은 파일마다 한 줄", () => {
-    const groups = instructionFileGroups([
-      change({ path: "C:/Users/me/.claude/CLAUDE.md", agent: "claude", instructions: ["a"] }),
-      change({ path: "C:/Users/me/.codex/AGENTS.md", agent: "codex", action: "unchanged", instructions: ["a"] }),
-      change({ path: "C:/Users/me/.codex/AGENTS.md.bak", agent: "codex", action: "unchanged", block: null }),
-      project("~/projects/api", { projectId: "p2", host: "dev-01", action: "skipped", reason: "연결 없음", block: null }),
-      project("~/projects/api-wt", { projectId: "p2", host: "dev-01", action: "skipped", reason: "연결 없음", block: null }),
-    ]);
-    expect(groups.map((group) => group.id)).toEqual(["global", "project:p2"]);
-    expect(groups[0].rows.map((row) => [row.relative, row.agent, row.status.kind])).toEqual([
-      [null, "claude", "pending"], [null, "codex", "same"],
-    ]);
-    expect(groups[1].host).toBe("dev-01");
-    expect(groups[1].rows.map((row) => [row.relative, row.reason, row.status.kind])).toEqual([
-      [null, "연결 없음", "skipped"], [null, "연결 없음", "skipped"],
-    ]);
-  });
-
-  it("지침별 경로 — 첫 경로와 '외 N개', 같은 표시 경로는 한 번", () => {
-    const rows = [
-      change({ path: "/p/AGENTS.md", scope: "project", instructions: ["a"] }),
-      change({ path: "/p-wt/AGENTS.md", scope: "project", instructions: ["a", "b"] }),
-      change({ path: "/p-wt/AGENTS.md", scope: "project", instructions: ["a"] }),
-      change({ path: "/q/AGENTS.md", scope: "project", instructions: [] }),
-    ];
-    const display = (row: FileChange) => row.path.slice(1);
-    expect(instructionTargetSummary("a", rows, display)).toEqual({ first: "p/AGENTS.md", more: 1 });
-    expect(instructionTargetSummary("b", rows, display)).toEqual({ first: "p-wt/AGENTS.md", more: 0 });
-    expect(instructionTargetSummary("z", rows, display)).toBeNull();
-  });
-});
-
-const candidate = (patch: Partial<ImportCandidate> = {}): ImportCandidate => ({
-  source: "/repo/AGENTS.md", label: "AGENTS.md", suggestedName: "repo-agents", description: null,
-  targets: ["*"], scope: "project", projects: ["p1"], subpath: null, body: "# Original\nBody", skipped: null, ...patch,
-});
-
-describe("가져오기 후보 복사", () => {
-  it("편집한 이름을 검증하고 후보의 본문과 메타를 보존하며 배열은 복사한다", () => {
-    const source = candidate({ description: "규칙", targets: ["codex"], scope: "global", projects: [] });
-    const item = importSelectionToInstruction({ candidate: source, name: "  copied-rule  ", selected: true });
-    expect(item).toEqual({ name: "copied-rule", description: "규칙", targets: ["codex"], enabled: true,
-      scope: "global", projects: [], subpath: null, body: source.body });
-    item?.targets.push("claude");
-    item?.projects.push("p2");
-    expect(source.targets).toEqual(["codex"]);
-    expect(source.projects).toEqual([]);
-    for (const name of ["", "Bad", "a".repeat(49)])
-      expect(importSelectionToInstruction({ candidate: source, name, selected: true })).toBeNull();
-  });
-  it("선택한 정상 후보만 화면 순서대로 변환하며 원본을 바꾸지 않는다", () => {
-    const rows = [
-      { candidate: candidate(), name: "second", selected: true },
-      { candidate: candidate(), name: "off", selected: false },
-      { candidate: candidate({ skipped: "깨진 표시" }), name: "broken", selected: true },
-      { candidate: candidate(), name: "Bad", selected: true },
-      { candidate: candidate({ targets: ["claude"], projects: ["p2"] }), name: "first", selected: true },
-    ];
-    const before = structuredClone(rows);
-    expect(selectedImportInstructions(rows).map((item) => item.name)).toEqual(["second", "first"]);
-    expect(selectedImportInstructions(rows)[1]).toMatchObject({ targets: ["claude"], projects: ["p2"] });
-    expect(rows).toEqual(before);
-  });
-});
-
-
-describe("원격 지침 표시", () => {
-  it("프로젝트 묶음에 호스트를 보존하고 홈 경로를 짧게 표시한다", () => {
-    const rows = [change({ path: "~/projects/api/AGENTS.md", scope: "project", projectId: "p", host: "dev-01", agent: null })];
-    const groups = groupInstructionChanges(rows);
-    expect(groups[0].host).toBe("dev-01");
-    expect(groups[0].projectId).toBe("p");
-    expect(displayInstructionPath(rows[0].path, "~/projects/api")).toBe("api/AGENTS.md");
+  it("잘라낸 끝에 - 가 남지 않는다", () => {
+    const name = suggestTemplateName("b", "a".repeat(47), []);
+    expect(name).toBe("a".repeat(47));
+    expect(instructionNameOk(name)).toBe(true);
   });
 });
 
 describe("하위 폴더 경로", () => {
-  it("구분자와 끝 /를 정규화하고 빈 칸은 루트로 저장한다", () => {
+  it("구분자와 끝 /를 정규화하고 빈 칸은 루트다", () => {
     expect(normalizeInstructionSubpath("")).toBeNull();
     expect(normalizeInstructionSubpath("/pkg/api/")).toBe("pkg/api");
     expect(normalizeInstructionSubpath("/")).toBeNull();
@@ -289,25 +85,166 @@ describe("하위 폴더 경로", () => {
     expect(normalizeInstructionSubpath("/" + "a".repeat(200) + "//")).toBe("a".repeat(200));
     expect(normalizeInstructionSubpath("가".repeat(200))).toBe("가".repeat(200));
     expect(normalizeInstructionSubpath("😀".repeat(200))).toBe("😀".repeat(200));
-    expect(formToInstruction(form({ scope: "project", projects: ["p"], subpath: "pkg/api/" }))?.subpath).toBe("pkg/api");
   });
-  it("잘못된 상대 경로는 저장하지 않는다", () => {
-    for (const path of ["pkg//api", "pkg/./api", "..", "pkg/../api", "C:/api", "C:api", "a:b", "a\n", "a\r", "a\0", "a\u0085", "a".repeat(201)]) {
+  it("잘못된 상대 경로는 undefined 다", () => {
+    for (const path of ["pkg//api", "pkg/./api", "..", "pkg/../api", "C:/api", "C:api", "a:b", "a\n", "a\r", "a\0", "a\u0085", "a".repeat(201)])
       expect(normalizeInstructionSubpath(path), path).toBeUndefined();
-      expect(formToInstruction(form({ scope: "project", projects: ["p"], subpath: path })), path).toBeNull();
-    }
   });
-  it("전역에서는 숨겨진 하위 폴더 칸의 남은 값을 무시한다", () => {
-    // 프로젝트에서 적어 두고 전역으로 바꾼 경우 — 칸이 안 보이므로 거절하지 않고 버린다.
-    expect(instructionFormProblems(form({ subpath: "pkg/api" }))).toEqual([]);
-    expect(instructionFormProblems(form({ subpath: "../bad" }))).toEqual([]);
-    expect(formToInstruction(form({ subpath: "pkg/api" }))?.subpath).toBeNull();
+});
+
+describe("경로 표시", () => {
+  it("중복 구분자와 역슬래시를 정리한다", () => {
+    expect(displayInstructionPath(String.raw`C:/Users//me/e2e\\repo-a\AGENTS.md`, null)).toBe("C:/Users/me/e2e/repo-a/AGENTS.md");
   });
-  it("편집과 가져오기가 subpath를 보존한다", () => {
-    const item = formToInstruction(form({ scope: "project", projects: ["p"], subpath: "pkg/api" }))!;
-    expect(formToInstruction(instructionToForm(item))).toEqual(item);
-    const source: ImportCandidate = { source: "rule.md", label: "rule", suggestedName: "rule", description: null,
-      targets: ["*"], scope: "project", projects: ["p"], subpath: "pkg/api", body: "body", skipped: null };
-    expect(importSelectionToInstruction({ candidate: source, name: "rule", selected: true })?.subpath).toBe("pkg/api");
+  it("verbatim 접두를 걷고 base도 같은 방식으로 정규화한다", () => {
+    expect(displayInstructionPath(String.raw`\\?\C:\Users\me\e2e\repo-a\AGENTS.md`, null)).toBe("C:/Users/me/e2e/repo-a/AGENTS.md");
+    expect(displayInstructionPath("C:/Users/me/e2e/repo-a/AGENTS.md", String.raw`\\?\C:\Users\me\e2e\repo-a`)).toBe("repo-a/AGENTS.md");
+  });
+  it("base 부모 기준 상대 경로로 보이고, Windows 드라이브는 대소문자를 무시한다", () => {
+    const base = String.raw`C:\Users\me\e2e\\repo-a/`;
+    expect(displayInstructionPath(String.raw`C:/Users/me/e2e/repo-a\AGENTS.md`, base)).toBe("repo-a/AGENTS.md");
+    expect(displayInstructionPath(String.raw`c:\USERS\ME\E2E\Repo-A\AGENTS.md`, "C:/Users/me/e2e/repo-a")).toBe("Repo-A/AGENTS.md");
+    expect(displayInstructionPath("/home/me/e2e/repo-a/AGENTS.md", "/home/me/e2e/repo-a")).toBe("repo-a/AGENTS.md");
+  });
+  it("base 부모 밖 · 접두만 같은 폴더 · 대소문자가 다른 POSIX 경로는 전체 경로다", () => {
+    const base = "C:/Users/me/e2e/repo-a";
+    expect(displayInstructionPath(String.raw`C:\Users\me\other\AGENTS.md`, base)).toBe("C:/Users/me/other/AGENTS.md");
+    expect(displayInstructionPath(String.raw`C:\Users\me\e2e-other\AGENTS.md`, base)).toBe("C:/Users/me/e2e-other/AGENTS.md");
+    expect(displayInstructionPath("/home/ME/e2e/repo-a/AGENTS.md", "/home/me/e2e/repo-a")).toBe("/home/ME/e2e/repo-a/AGENTS.md");
+  });
+  it("UNC 앞 //는 유지하고 verbatim UNC 도 일반 UNC 로 보인다", () => {
+    expect(displayInstructionPath(String.raw`\\server\share//e2e\repo-a\AGENTS.md`, null)).toBe("//server/share/e2e/repo-a/AGENTS.md");
+    expect(displayInstructionPath(String.raw`\\?\UNC\server\share\e2e\repo-a\AGENTS.md`, null)).toBe("//server/share/e2e/repo-a/AGENTS.md");
+    expect(displayInstructionPath(String.raw`\\?\UNC\server\share\e2e\repo-a\AGENTS.md`, String.raw`\\?\UNC\server\share\e2e\repo-a`))
+      .toBe("repo-a/AGENTS.md");
+  });
+});
+
+describe("파일 크기 표시", () => {
+  it("B · KB · MB", () => {
+    expect(formatInstructionBytes(0)).toBe("0 B");
+    expect(formatInstructionBytes(512)).toBe("512 B");
+    expect(formatInstructionBytes(1023)).toBe("1023 B");
+    expect(formatInstructionBytes(1024)).toBe("1.0 KB");
+    expect(formatInstructionBytes(2458)).toBe("2.4 KB");
+    expect(formatInstructionBytes(20 * 1024)).toBe("20 KB");
+    expect(formatInstructionBytes(3 * 1024 * 1024)).toBe("3.0 MB");
+  });
+});
+
+const global = (agent: string): InstructionFileEntry => ({
+  target: { kind: "global", agent }, path: `C:/Users/me/.${agent}/X.md`, label: "X.md", host: null,
+  exists: true, status: "ready", reason: null, bytes: 10,
+});
+const local = (projectId: string, file: string, host: string | null = null): InstructionFileEntry => ({
+  target: { kind: "project", projectId, file, subpath: null }, path: `/p/${projectId}/${file}`, label: file, host,
+  exists: false, status: "missing", reason: null, bytes: null,
+});
+
+describe("지침 파일 묶음", () => {
+  it("전역이 먼저이고, 프로젝트는 받은 순서 · 묶음 안 순서를 지킨다", () => {
+    const groups = groupInstructionFiles([
+      local("a", "AGENTS.md"), global("claude"), local("b", "AGENTS.md", "dev"), local("a", "CLAUDE.md"), global("codex"),
+    ]);
+    expect(groups.map((group) => group.id)).toEqual(["global", "project:a", "project:b"]);
+    expect(groups[0].entries.map((entry) => (entry.target as { agent: string }).agent)).toEqual(["claude", "codex"]);
+    expect(groups[1].entries.map((entry) => entry.label)).toEqual(["AGENTS.md", "CLAUDE.md"]);
+    expect(groups[1]).toMatchObject({ scope: "project", projectId: "a", host: null });
+    expect(groups[2]).toMatchObject({ scope: "project", projectId: "b", host: "dev" });
+    expect(groups[0]).toMatchObject({ scope: "global", projectId: null, host: null });
+  });
+  it("프로젝트 순서가 주어지면 그 순서, 모르는 id 는 뒤에 받은 순서로", () => {
+    const groups = groupInstructionFiles([local("x", "AGENTS.md"), local("a", "AGENTS.md"), local("b", "AGENTS.md")], ["b", "a"]);
+    expect(groups.map((group) => group.id)).toEqual(["project:b", "project:a", "project:x"]);
+  });
+  it("빈 목록은 빈 묶음이다", () => {
+    expect(groupInstructionFiles([])).toEqual([]);
+  });
+});
+
+const ready = (projectId: string, file: string, host: string | null = null): InstructionFileEntry =>
+  ({ ...local(projectId, file, host), exists: true, status: "ready", bytes: 10 });
+
+describe("프로젝트 지침 요약", () => {
+  it("프로젝트 묶음만 세고, 파일은 실제로 있는 것만 센다", () => {
+    const groups = groupInstructionFiles([global("claude"), ready("a", "AGENTS.md"), local("a", "CLAUDE.md"), local("b", "AGENTS.md")]);
+    expect(summarizeProjectFiles(groups)).toEqual({ projectCount: 2, fileCount: 1 });
+  });
+  it("전역뿐이면 둘 다 0", () => {
+    expect(summarizeProjectFiles(groupInstructionFiles([global("claude"), global("codex")]))).toEqual({ projectCount: 0, fileCount: 0 });
+  });
+});
+
+describe("프로젝트 지침 필터", () => {
+  const names: Record<string, string> = { a: "Alpha API", b: "Beta Web" };
+  const labelOf = (group: InstructionFileGroup): string => names[group.projectId ?? ""] ?? "";
+  const groups = groupInstructionFiles([
+    global("claude"), ready("a", "AGENTS.md"), local("a", "CLAUDE.md"), local("b", "AGENTS.md", "dev-01"),
+  ]);
+  const ids = (list: InstructionFileGroup[]): string[] => list.map((group) => group.id);
+
+  it("전역 묶음은 늘 뺀다", () => {
+    expect(ids(filterInstructionProjectGroups(groups, "", false, labelOf))).toEqual(["project:a", "project:b"]);
+  });
+  it("있는 파일만이면 줄을 거르고, 남은 줄이 없는 묶음은 뺀다", () => {
+    const out = filterInstructionProjectGroups(groups, "", true, labelOf);
+    expect(ids(out)).toEqual(["project:a"]);
+    expect(out[0].entries.map((entry) => entry.label)).toEqual(["AGENTS.md"]);
+    expect(groups[1].entries).toHaveLength(2);
+  });
+  it("찾는 글자는 대소문자 없이 이름 · 호스트 · 줄 이름 · 경로에 맞춘다", () => {
+    expect(ids(filterInstructionProjectGroups(groups, "  alpha ", false, labelOf))).toEqual(["project:a"]);
+    expect(ids(filterInstructionProjectGroups(groups, "DEV-01", false, labelOf))).toEqual(["project:b"]);
+    expect(ids(filterInstructionProjectGroups(groups, "claude.md", false, labelOf))).toEqual(["project:a"]);
+    expect(ids(filterInstructionProjectGroups(groups, "/p/b/", false, labelOf))).toEqual(["project:b"]);
+    expect(ids(filterInstructionProjectGroups(groups, "nothing", false, labelOf))).toEqual([]);
+  });
+  it("찾기는 거른 뒤 남은 줄에만 맞춘다", () => {
+    expect(ids(filterInstructionProjectGroups(groups, "claude.md", true, labelOf))).toEqual([]);
+  });
+});
+
+describe("적용 미리 보기 (Rust compose_applied 의 거울)", () => {
+  it("파일이 없거나 비었거나 교체면 템플릿 본문이 전부다", () => {
+    expect(composeAppliedPreview(null, "# T\n", "append")).toBe("# T\n");
+    expect(composeAppliedPreview("", "# T\n", "append")).toBe("# T\n");
+    expect(composeAppliedPreview("old\n", "# T\n", "replace")).toBe("# T\n");
+    expect(composeAppliedPreview(null, "a\r\nb", "replace")).toBe("a\nb");
+  });
+  it("교체는 기존 파일의 줄 끝을 따른다", () => {
+    expect(composeAppliedPreview("old\r\n", "a\nb\n", "replace")).toBe("a\r\nb\r\n");
+  });
+  it("덧붙이기는 빈 줄 하나를 사이에 둔다", () => {
+    expect(composeAppliedPreview("old", "new", "append")).toBe("old\n\nnew");
+    expect(composeAppliedPreview("old\n", "new\n", "append")).toBe("old\n\nnew\n");
+    expect(composeAppliedPreview("old\n\n", "new", "append")).toBe("old\n\nnew");
+  });
+  it("덧붙이기는 템플릿 앞 개행을 걷고, 앞 글의 공백은 지우지 않는다", () => {
+    expect(composeAppliedPreview("old\n", "\n\n\nnew", "append")).toBe("old\n\nnew");
+    expect(composeAppliedPreview("old\n  \n", "new", "append")).toBe("old\n  \nnew");
+  });
+  it("템플릿이 개행뿐이면 기존 글 그대로다", () => {
+    expect(composeAppliedPreview("old", "\n\n", "append")).toBe("old");
+  });
+  it("CRLF 파일에는 CRLF 로 덧붙인다", () => {
+    expect(composeAppliedPreview("old\r\n", "a\nb", "append")).toBe("old\r\n\r\na\r\nb");
+    expect(composeAppliedPreview("old", "a", "append").includes("<!--")).toBe(false);
+  });
+});
+
+describe("대상 키", () => {
+  it("대상마다 다르고 같은 대상은 같다", () => {
+    const targets: InstructionTarget[] = [
+      { kind: "global", agent: "claude" },
+      { kind: "global", agent: "codex" },
+      { kind: "project", projectId: "p", file: "AGENTS.md" },
+      { kind: "project", projectId: "p", file: "CLAUDE.md" },
+      { kind: "project", projectId: "p", file: "AGENTS.md", subpath: "pkg" },
+      { kind: "project", projectId: "q", file: "AGENTS.md" },
+    ];
+    const keys = targets.map(instructionTargetKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(instructionTargetKey({ kind: "project", projectId: "p", file: "AGENTS.md", subpath: null }))
+      .toBe(instructionTargetKey({ kind: "project", projectId: "p", file: "AGENTS.md" }));
   });
 });

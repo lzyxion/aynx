@@ -1953,7 +1953,7 @@
       anchor={bgAnchor}
       bound={faceEl}
       touch={phone}
-      onstop={stopTask}
+      onstop={target.cli === "agy" ? undefined : stopTask}
       onclose={closeBg}
     />
   {/if}

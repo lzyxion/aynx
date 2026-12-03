@@ -4,8 +4,13 @@
 //! - 아이콘 파일은 경로 하나로 고정하고 **내용만** 바꾼다 — 셸이 따로 만든 고정 · 암시적 바로 가기도 같은 경로를 계속 가리키게.
 //! - 전역 알림만으로는 작업 표시줄이 갱신되지 않는다 — 바로 가기마다 `SHCNE_UPDATEITEM` 도 보낸다(Chromium `profile_shortcut_manager_win.cc`).
 //! - MSI 의 바로 가기(모든 사용자)는 건드리지 않는다.
+//! - NSIS(`currentUser`)의 시작 메뉴 바로 가기는 `%APPDATA%\...\Programs\<name>.lnk` 로 경로가 겹쳐 덮어쓰게 되는데, 그러면
+//!   `tauri-plugin-notification` 이 쓰는 Tauri `identifier`(예: `io.github.lzyxion.aynx`) AUMID 등록이 사라져 Windows 11 이 OS 알림
+//!   배너를 표시하지 않는다. 그래서 `HKCU\Software\Classes\AppUserModelId\<identifier>` 레지스트리 키(`DisplayName` · `IconUri` ·
+//!   `IconBackgroundColor`)도 함께 유지해 시작 메뉴 바로 가기를 둘로 늘리지 않으면서 OS 알림과 선택한 아이콘을 살린다.
 //!
-//! 알고 받은 대가: 시작 메뉴에 Aynx 가 둘 보이고, 앱을 제거해도 이 `.lnk` 와 `.ico` 는 남는다. 실패는 삼킨다(그림만 빌드 아이콘으로 남는다).
+//! 알고 받은 대가: MSI 설치본에서는 시작 메뉴에 Aynx 가 둘 보이고, 앱을 제거해도 이 `.lnk` · 아이콘 파일 · HKCU AUMID 키는 남는다.
+//! 실패는 삼킨다(그림만 빌드 아이콘으로 남는다).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -24,22 +29,43 @@ use windows::Win32::UI::Shell::{
     SHCNF_PATHW,
 };
 
+use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE,
+    REG_SZ,
+};
+
 pub struct Spec {
     /// `app_icon::set_process_app_id` 가 창에 건 앱 ID 와 같아야 한다.
     pub app_id: String,
+    /// `tauri-plugin-notification` 이 쓰는 Tauri `identifier` — OS 알림 배너용 HKCU AUMID 키에 등록한다.
+    pub notify_app_id: String,
     pub name: String,
     pub exe: PathBuf,
     /// 고정 경로 — 이 파일의 **내용**만 바뀐다.
     pub ico: PathBuf,
     pub ico_bytes: Vec<u8>,
+    /// 알림 배너(`IconUri`)용 PNG — `ico` 와 같은 그림.
+    pub png: PathBuf,
+    pub png_bytes: Vec<u8>,
 }
 
 /// 겹친 고르기(빠른 연타)가 같은 파일 · 바로 가기를 동시에 쓰지 않게.
 static LOCK: Mutex<()> = Mutex::new(());
 
-/// **블로킹**(파일 · COM) — `spawn_blocking` 에서.
+/// **블로킹**(파일 · 레지스트리 · COM) — `spawn_blocking` 에서.
 pub fn sync(spec: &Spec) {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let png_ok = match write_if_changed(&spec.png, &spec.png_bytes) {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("[aynx] 알림 아이콘 파일 {} 을 쓰지 못했습니다: {e}", spec.png.display());
+            false
+        }
+    };
+    if let Err(code) = sync_notify_aumid(spec, png_ok.then_some(spec.png.as_path())) {
+        eprintln!("[aynx] OS 알림 앱 ID({})를 등록하지 못했습니다 (Win32 {code})", spec.notify_app_id);
+    }
     let ico_changed = match write_if_changed(&spec.ico, &spec.ico_bytes) {
         Ok(changed) => changed,
         Err(e) => {
@@ -55,6 +81,68 @@ pub fn sync(spec: &Spec) {
     if com.is_ok() {
         // SAFETY: 위에서 성공한 CoInitializeEx 의 짝.
         unsafe { CoUninitialize() };
+    }
+}
+
+fn notify_aumid_subkey(notify_app_id: &str) -> Option<String> {
+    let id = notify_app_id.trim();
+    if id.is_empty() || id.contains('\\') || id.contains('\0') {
+        return None;
+    }
+    Some(format!(r"Software\Classes\AppUserModelId\{id}"))
+}
+
+fn wide_nul(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// `HKCU\Software\Classes\AppUserModelId\<notify_app_id>` 에 표시 이름과 아이콘을 적어 Windows 11 이 토스트 배너를 띄우게 한다.
+fn sync_notify_aumid(spec: &Spec, icon_png: Option<&Path>) -> Result<(), u32> {
+    let Some(subkey) = notify_aumid_subkey(&spec.notify_app_id) else {
+        return Ok(());
+    };
+    let subkey_w = wide_nul(&subkey);
+    let mut hkey: HKEY = std::ptr::null_mut();
+    // SAFETY: `subkey_w` 는 NUL 로 끝나는 UTF-16 경로이고 `hkey` 는 유효한 출력 포인터다.
+    let rc = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey_w.as_ptr(),
+            0,
+            std::ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            std::ptr::null(),
+            &mut hkey,
+            std::ptr::null_mut(),
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        return Err(rc);
+    }
+    let result = (|| {
+        set_reg_sz(hkey, "DisplayName", &spec.name)?;
+        if let Some(png) = icon_png {
+            set_reg_sz(hkey, "IconUri", &png.to_string_lossy())?;
+            set_reg_sz(hkey, "IconBackgroundColor", "0")?;
+        }
+        Ok(())
+    })();
+    // SAFETY: 위에서 성공적으로 연 레지스트리 핸들을 닫는다.
+    unsafe { RegCloseKey(hkey) };
+    result
+}
+
+fn set_reg_sz(hkey: HKEY, name: &str, value: &str) -> Result<(), u32> {
+    let name_w = wide_nul(name);
+    let val_w = wide_nul(value);
+    let bytes = std::mem::size_of_val(val_w.as_slice()) as u32;
+    // SAFETY: `name_w` 와 `val_w` 는 NUL 로 끝나는 UTF-16 이고 `bytes` 는 NUL 포함 바이트 길이다.
+    let rc = unsafe { RegSetValueExW(hkey, name_w.as_ptr(), 0, REG_SZ, val_w.as_ptr().cast(), bytes) };
+    if rc == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(rc)
     }
 }
 
@@ -215,4 +303,31 @@ unsafe fn string_propvariant(s: &str) -> windows::core::Result<PROPVARIANT> {
 fn from_wide(buf: &[u16]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..len])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notify_aumid_subkey_builds_path_and_rejects_bad_ids() {
+        assert_eq!(
+            notify_aumid_subkey("io.github.lzyxion.aynx").as_deref(),
+            Some(r"Software\Classes\AppUserModelId\io.github.lzyxion.aynx")
+        );
+        assert_eq!(
+            notify_aumid_subkey("io.github.lzyxion.aynx-dev").as_deref(),
+            Some(r"Software\Classes\AppUserModelId\io.github.lzyxion.aynx-dev")
+        );
+        assert_eq!(notify_aumid_subkey(""), None);
+        assert_eq!(notify_aumid_subkey("   "), None);
+        assert_eq!(notify_aumid_subkey(r"bad\path"), None);
+        assert_eq!(notify_aumid_subkey("bad\0id"), None);
+    }
+
+    #[test]
+    fn wide_nul_appends_utf16_terminator() {
+        assert_eq!(wide_nul("Aynx"), vec![b'A' as u16, b'y' as u16, b'n' as u16, b'x' as u16, 0]);
+        assert_eq!(wide_nul("0"), vec![b'0' as u16, 0]);
+    }
 }

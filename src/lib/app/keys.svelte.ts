@@ -24,7 +24,6 @@ import {
   activeTab,
   activeTabId,
   closeFocusedTile,
-  closePaneIn,
   closeTabAsked,
   cycleTab,
   moveFocus,
@@ -131,7 +130,8 @@ import { confirmDialogOpen, dismissConfirm } from "$lib/app/confirm-dialog.svelt
 
 /**
  * 창 하나에 keydown 핸들러가 하나뿐이고, 그 하나가 여기 있다.
- * `Ctrl+D` · `?` 는 키바인딩 해석보다 먼저 본다 — 다시 묶었더라도 세션 없는 타일 위에서는 셸과 같은 뜻(닫기)이 먼저 읽혀야 한다.
+ * `?` 는 키바인딩 해석보다 먼저 본다 — 세션 없는 타일 위에서 단축키 도움말을 연다.
+ * `Ctrl+D` 는 터미널 전용이다(살아 있는 셸은 EOF · 죽은 터미널만 `term/key-handlers.ts` 에서 닫기). 그 밖의 타일 닫기는 `close-tile`(`Ctrl+Shift+Q`) 하나다.
  * 키와 팔레트는 `runAction` 몸통 하나를 지난다 — 둘로 나누면 한쪽만 고쳐 조용히 어긋난다.
  */
 
@@ -194,25 +194,9 @@ export function appEscapeLayerOpen(target: EventTarget | null): boolean {
   return !isEditableTarget(target) && (conversationViewOpen() || sessionSheetOpen() || coverViewOpen());
 }
 
-/** [`isEditableTarget`] 보다 좁다 — 검색 칸은 타일의 일부라 `Ctrl+D` 가 타일을 닫고, 이름 변경 칸은 키를 그 칸에 남긴다 */
+/** [`isEditableTarget`] 보다 좁다 — 이름 변경 · 단축키 기록 칸처럼 앱 전역 조합(`close-tile` · `Alt+화살표` 등)까지 비켜나야 하는 임시 입력칸 표식이다 */
 export function isInlineEditTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.closest("[data-inline-edit]") !== null;
-}
-
-function handleTileClose(ev: KeyboardEvent): boolean {
-  if (ev.code !== "KeyD") return false;
-  if (!ev.ctrlKey || ev.altKey || ev.shiftKey || ev.metaKey) return false;
-  if (anyModalOpen() || isInlineEditTarget(ev.target)) return false;
-  // 문서 편집기 안의 `Ctrl+D` 는 편집기의 것이다 — 문서 타일은 세션이 없어 아래로 가면 타일이 닫힌다.
-  if (isInDocEditor(ev.target)) return false;
-  const tab = activeTab();
-  if (!tab) return false;
-  const paneId = paneOf(tab);
-  const pane = findPane(tab.root, paneId);
-  if (!pane || hasSession(pane.kind)) return false;
-  ev.preventDefault();
-  closePaneIn(tab.id, paneId);
-  return true;
 }
 
 /** `ev.key` 로 보지 않는다 — 한국어 IME 가 켜지면 모든 키가 `"Process"` 로 뭉개져 이 문이 조용히 닫힌다 */
@@ -727,9 +711,6 @@ export function onWindowKeydown(ev: KeyboardEvent): void {
     handleOrchEscape(ev);
     return;
   }
-
-  // 타일 닫기(`Ctrl+D`)는 **키바인딩 해석보다 먼저**다.
-  if (handleTileClose(ev)) return;
 
   if (handleCheatSheetKey(ev)) return;
 

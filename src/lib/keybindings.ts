@@ -53,15 +53,15 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: "close-tab", scope: "global", def: "Ctrl+Shift+KeyW" },
   // 셸은 "찾아서 포커스" 가 아니라 언제나 새로 연다 — 나란히 여는 것이 정상인 타일이다
   { id: "new-shell", scope: "global", def: "Ctrl+Shift+KeyN" },
-  // 헤더 `×` 와 같은 경로 · 확인창 없음. `Ctrl+D` 는 세션 없는 타일에서만 돌아(살아 있는 셸에서는 EOF) 붙어 있는 SSH 를 키보드로 닫는 길은 이것뿐이다
+  // 헤더 `×` 와 같은 경로. `Ctrl+D` 는 터미널 전용(살아 있는 셸에서는 EOF · 죽은 터미널에서만 닫기)이고, 모든 타일을 키보드로 닫는 통일은 이것 하나다
   { id: "close-tile", scope: "global", def: "Ctrl+Shift+KeyQ" },
   { id: "next-tab", scope: "global", def: "Ctrl+Tab" },
   { id: "prev-tab", scope: "global", def: "Ctrl+Shift+Tab" },
   { id: "split", scope: "global", def: "Ctrl+Shift+KeyD" },
   { id: "open-settings", scope: "global", def: "Ctrl+Comma" },
-  // 독 칸 셋(H · J · K)은 같은 키로 열고 닫는다. `open-hosts` · `open-projects` 에서 옮길 때 옛 id 별칭은 두지 않았다(오버라이드 없음을 사용자가 확인)
-  { id: "open-hosts-dock", scope: "global", def: "Ctrl+Shift+KeyH" },
-  { id: "open-projects-dock", scope: "global", def: "Ctrl+Shift+KeyJ" },
+  // 독 칸 셋(H · J · K)은 칸 순서(프로젝트 · 호스트 · DB)와 같은 키로 열고 닫는다.
+  { id: "open-projects-dock", scope: "global", def: "Ctrl+Shift+KeyH" },
+  { id: "open-hosts-dock", scope: "global", def: "Ctrl+Shift+KeyJ" },
   { id: "open-db-dock", scope: "global", def: "Ctrl+Shift+KeyK" },
   // Shift 가 있어야 앱 몫이다 — `Ctrl+[`(Shift 없음)는 터미널에서 ESC 와 같은 키라 묶지 않는다. 작업안 `]` 와 한 쌍
   { id: "open-chat-dock", scope: "global", def: "Ctrl+Shift+BracketLeft" },

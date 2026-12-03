@@ -148,11 +148,11 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("mcp", "settings.ai.sessions.view.calls", "ai-mcp-sessions-calls", "settings.ai.sessions.label"),
 
   // 지침
-  row("instructions", "settings.instructions.side_chat.name", "instructions-side-chat"),
-  row("instructions", "settings.instructions.list", "instructions-list"),
+  row("instructions", "settings.instructions.global.subhead", "instructions-files"),
+  row("instructions", "settings.instructions.projects.name", "instructions-projects"),
+  row("instructions", "settings.instructions.templates.subhead", "instructions-list"),
   row("instructions", "settings.instructions.add", "instructions-add"),
-  row("instructions", "settings.instructions.import", "instructions-import"),
-  row("instructions", "settings.instructions.preview.open", "instructions-apply"),
+  row("instructions", "settings.instructions.side_chat.name", "instructions-side-chat"),
 
   // 자동 승인
   row("automation", "settings.automation.approve.label", "auto-approve"),

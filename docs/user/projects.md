@@ -1,6 +1,6 @@
 # Projects guide
 
-This guide explains the **Projects section** of the launcher dock (`Ctrl+Shift+J`), its form, worktrees and the project start screen. The dock and the form show only names and short hints. The background, exceptions and interactions with other features are written here.
+This guide explains the **Projects section** of the launcher dock (`Ctrl+Shift+H`), its form, worktrees and the project start screen. The dock and the form show only names and short hints. The background, exceptions and interactions with other features are written here.
 
 ---
 

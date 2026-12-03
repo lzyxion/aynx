@@ -28,12 +28,6 @@ impl From<SessionHandle> for ExecHandle {
     }
 }
 
-impl ExecHandle {
-    pub(crate) fn server(id: u32) -> Self {
-        ExecHandle::Server(id)
-    }
-}
-
 type Boxed<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
 pub(crate) type RemoteText = fn(u32, String, Duration, Arc<AtomicBool>) -> Boxed<ExecOutcome>;
 pub(crate) type RemoteBytes = fn(u32, String, Duration, usize) -> Boxed<ExecBytes>;

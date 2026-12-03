@@ -128,7 +128,7 @@
   const combosOf = (item: StatusItem) =>
     mergeCombos((item.tipActions ?? [item.action]).map(comboOf).filter((c): c is string => !!c));
 
-  const launcherTip = $derived(shortcutTitle(t("app.dock.launcher.open"), comboOf("open-hosts-dock")));
+  const launcherTip = $derived(shortcutTitle(t("app.dock.launcher.open"), comboOf("open-projects-dock")));
   const vertical = $derived(position === "left" || position === "right");
 
   // ── 사용량 호버 카드 ──

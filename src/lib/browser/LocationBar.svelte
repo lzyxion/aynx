@@ -130,7 +130,7 @@
         }}
         onkeydown={(ev) => {
           // Escape = **한 겹 벗기** — 고치던 경로를 되돌리고 타일 몸으로 물러난다. 그래야 그 자리에서
-          // 곧바로 ↑↓·`Ctrl+D`·`Alt+화살표` 가 먹는다.
+          // 곧바로 ↑↓·`Ctrl+Shift+Q`·`Alt+화살표` 가 먹는다.
           if (ev.key !== "Escape") return;
           ev.preventDefault();
           ev.stopPropagation();

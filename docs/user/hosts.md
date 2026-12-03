@@ -293,7 +293,7 @@ In headless connections, the IdentityFile's passphrase is **taken from the vault
 
 ## Host dock
 
-The **Hosts section** of the launcher dock (`Ctrl+Shift+H`) is the list of hosts in `~/.ssh/config`. The right-click menu of a row opens the actions below.
+The **Hosts section** of the launcher dock (`Ctrl+Shift+J`) is the list of hosts in `~/.ssh/config`. The right-click menu of a row opens the actions below.
 
 <a id="folder-icon"></a>
 ### Edit folder — name · icon · color

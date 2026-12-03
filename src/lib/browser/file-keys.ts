@@ -56,7 +56,7 @@ export class FileKeys {
   /**
    * 창 전역에서 잡고 `active` 로 거른다 — 목록은 포커스를 받을 수 없는 `<div>` 라 키가 오지 않는다.
    * 버튼 위의 Enter · Space 는 비켜 간다 — 여기서 또 "열기" 로 읽으면 한 번에 두 가지가 일어난다.
-   * 전역 조합(`Alt+화살표` · `Ctrl+D` …)은 여기서 아무것도 하지 않고 지나간다 (docs/log/2026-09-03-hosts-toolbar-tile-focus.md).
+   * 전역 조합(`Alt+화살표` · `Ctrl+Shift+Q` …)은 여기서 아무것도 하지 않고 지나간다 (docs/log/2026-09-03-hosts-toolbar-tile-focus.md).
    */
   onKeydown = (ev: KeyboardEvent) => {
     const h = this.#h;

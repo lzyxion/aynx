@@ -137,7 +137,7 @@
             <UiIcon name="warning" size={12} />{t("settings.keys.conflict.short")}<span class="sr-only">{clashText}</span>
           </span>
         {/if}
-        <!-- 기록 중에만 `data-inline-edit` — 앱 전역 조합(`Ctrl+D` 등)이 비켜나야 그 조합도 기록된다 (docs/log/2026-09-03-hosts-toolbar-tile-focus.md) -->
+        <!-- 기록 중에만 `data-inline-edit` — 앱 전역 조합(`Ctrl+Shift+Q` 등)이 비켜나야 그 조합도 기록된다 (docs/log/2026-09-03-hosts-toolbar-tile-focus.md) -->
         <button
           type="button"
           class="key-combo"
