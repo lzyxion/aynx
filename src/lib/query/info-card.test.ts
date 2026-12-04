@@ -22,7 +22,6 @@ const open = (over: Partial<QueryLive> = {}): QueryLive => ({
   state: "open",
   serverVersion: "PostgreSQL 16.2",
   dialect: "postgres",
-  writable: false,
   autoCommit: true,
   ...over,
 });
@@ -56,7 +55,7 @@ describe("queryInfoCard — 줄", () => {
     expect(keys(c)).toEqual(["engine", "server", "conn", "jump", "database", "tls", "mode", "ai"]);
     expect(val(c, "server")).toBe("PostgreSQL 16.2");
     expect(val(c, "tls")).toBe("app.query.form.tls.verify-ca");
-    expect(val(c, "mode")).toBe("pane.query.readOnly");
+    expect(val(c, "mode")).toBe("pane.query.autoCommit");
     expect(val(c, "ai")).toBe("pane.query.ask.level.schema");
   });
 
@@ -70,11 +69,11 @@ describe("queryInfoCard — 줄", () => {
     expect(keys(c)).toEqual(["engine", "server", "mode"]);
   });
 
-  it("쓰기 모드 — 자동 · 수동 커밋 · 판 12 서버(모름)", () => {
-    const m = (autoCommit: boolean | undefined) => val(queryInfoCard({ name: "x", conn: pg, live: open({ writable: true, autoCommit }), ai: "off" }, tr), "mode");
-    expect(m(true)).toBe("pane.header.info.card.mode.write.auto");
-    expect(m(false)).toBe("pane.header.info.card.mode.write.manual");
-    expect(m(undefined)).toBe("pane.header.info.card.mode.write");
+  it("모드 = 커밋 방식 — 자동 · 수동 · 판 12 서버(모름)면 줄 없음", () => {
+    const m = (autoCommit: boolean | undefined) => val(queryInfoCard({ name: "x", conn: pg, live: open({ autoCommit }), ai: "off" }, tr), "mode");
+    expect(m(true)).toBe("pane.query.autoCommit");
+    expect(m(false)).toBe("pane.query.autoCommit.manual");
+    expect(m(undefined)).toBeUndefined();
   });
 
   it("연결 중 · 끊김 — 상태 줄이 맨 위(끊김은 경고색), 서버 버전 · 모드는 없다", () => {

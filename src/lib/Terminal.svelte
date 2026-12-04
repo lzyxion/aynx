@@ -578,6 +578,10 @@
     return pathLinkPlace(pane, shell?.cwd() ?? null);
   }
   let disposed = false;
+  /** 접속 중 띄운 호스트 키 · 비밀번호 · 암호구 창 — 타일이 사라지면 거둔다. 남기면 닫힌 타일의 물음에 답이 가서 접속을 다시 시도한다 */
+  const asks = new AbortController();
+  const tileAsk = <P, R>(f: ((p: P, signal?: AbortSignal) => Promise<R>) | undefined) =>
+    f ? (p: P) => f(p, asks.signal) : undefined;
   // 세션이 붙을 때 미리 받아 둔다 — ⋯ 메뉴 항목은 `PaneHost` 의 `$derived` 라 `await` 할 수 없다.
   let logPath: string | null = null;
 
@@ -1276,9 +1280,9 @@
         onData: (buf) => onData(buf, count),
         cols: t.cols,
         rows: t.rows,
-        confirmHostKey: interactive ? confirmHostKey : undefined,
-        promptPassword: interactive ? promptPassword : undefined,
-        promptPassphrase: interactive ? promptPassphrase : undefined,
+        confirmHostKey: interactive ? tileAsk(confirmHostKey) : undefined,
+        promptPassword: interactive ? tileAsk(promptPassword) : undefined,
+        promptPassphrase: interactive ? tileAsk(promptPassphrase) : undefined,
         onExit: handleExit,
         localCwd,
         start: sshStart ?? undefined,
@@ -2632,6 +2636,7 @@
 
     return () => {
       disposed = true;
+      asks.abort();
       void unOwner.then((un) => un());
       clearTimeout(viewerRetryTimer);
       clearTimeout(viewerParkTimer);

@@ -24,6 +24,7 @@ import { isDocDirty, setDocDirty } from "$lib/app/doc-dirty.svelte.js";
 import { dropDocDraft } from "$lib/app/doc-drafts.svelte.js";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { confirmDbTxClose, dbTxPanes, hasOpenDbTx } from "$lib/app/db-tx";
+import { confirmDbEditsClose, dbEditPanes, hasDbEdits } from "$lib/app/db-edits";
 import { confirmWorkingClose, workingTiles } from "$lib/app/working-tiles";
 import { lastPermModeSeed } from "$lib/app/chat-tile-seen";
 import { unsavedVerdict } from "$lib/unsaved-guard";
@@ -731,6 +732,10 @@ export function unsavedDocPanesInWindow(): string[] {
   return residentWindowTabs().flatMap((tab) => listPanes(tab.root).map((p) => p.id)).filter(isDocDirty);
 }
 
+export function dbEditPanesInWindow(): string[] {
+  return dbEditPanes(residentWindowTabs().flatMap((tab) => listPanes(tab.root).map((p) => p.id)));
+}
+
 export function dbTxPanesInWindow(): string[] {
   return dbTxPanes(residentWindowTabs().flatMap((tab) => listPanes(tab.root).map((p) => p.id)));
 }
@@ -748,9 +753,9 @@ export function closePaneIn(tabId: string, paneId: string): void {
     });
     return;
   }
-  // 열린 트랜잭션은 닫으면 서버가 되돌린다
-  if (hasOpenDbTx(paneId)) {
-    void confirmDbTxClose([paneId], docNameOf).then((go) => {
+  // 데이터 탭에 모아 둔 셀 변경은 화면에만 있다 · 열린 트랜잭션은 닫으면 서버가 되돌린다 — 둘 다면 차례로 묻는다
+  if (hasDbEdits(paneId) || hasOpenDbTx(paneId)) {
+    void (async () => (await confirmDbEditsClose([paneId], docNameOf)) && (await confirmDbTxClose([paneId], docNameOf)))().then((go) => {
       if (go) closePaneNow(tabId, paneId);
     });
     return;
@@ -1064,6 +1069,7 @@ export async function closeTabsAsked(ids: readonly string[]): Promise<boolean> {
   if (unsaved.kind === "ask") {
     if (!(await confirmUnsavedClose(unsaved.paneIds, docNameOf))) return false;
   }
+  if (!(await confirmDbEditsClose(panesOf(alive()).map((p) => p.id), docNameOf))) return false;
   if (!(await confirmDbTxClose(panesOf(alive()).map((p) => p.id), docNameOf))) return false;
   if (!(await confirmWorkingClose(panesOf(alive()).map((p) => p.id), docNameOf))) return false;
   const targets = alive();

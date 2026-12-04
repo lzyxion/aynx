@@ -122,7 +122,7 @@ fn quote_ident(s: &str) -> String {
 }
 
 impl Sqlite {
-    /// `writable` 은 다시 붙기 뒤의 모양을 잇는 자리 — 지금 `db_open` 은 늘 거짓.
+    /// 사람 타일(`db_open`)은 참으로 열고(못 열면 거짓으로 다시), AI 읽기 연결은 늘 거짓이다.
     pub(crate) fn open(path: &Path, writable: bool) -> Result<Sqlite, String> {
         let conn = open_conn(path, writable)?;
         let interrupt = conn.get_interrupt_handle();
@@ -287,8 +287,8 @@ impl Sqlite {
                 )));
             }
             return Err(EngineError::Message(tr!(
-                ko: "읽기 전용 모드에서는 데이터를 바꾸는 문장을 실행하지 않습니다 — 위 띠의 '읽기 전용'을 눌러 쓰기를 켠 뒤 실행하세요",
-                en: "Statements that change data do not run in read-only mode — click 'Read-only' in the bar above to turn on writing first"
+                ko: "이 연결은 읽기 전용이라 데이터를 바꾸는 문장을 실행하지 않습니다",
+                en: "This connection is read-only, so statements that change data do not run"
             )));
         }
         let ncol = stmt.column_count();
@@ -304,7 +304,7 @@ impl Sqlite {
         let mut counted: u64 = 0;
         let mut out_rows: Vec<Vec<Value>> = Vec::new();
         let mut truncated = false;
-        let mut cell_truncated = false;
+        let mut cut_cells: Vec<[usize; 2]> = Vec::new();
         if ncol == 0 {
             stmt.execute([]).map_err(engine_err)?;
         } else {
@@ -324,6 +324,7 @@ impl Sqlite {
                 }
                 let mut line = Vec::with_capacity(ncol);
                 let mut line_size = 2usize;
+                let mut line_cut: Vec<usize> = Vec::new();
                 for (i, col) in columns.iter_mut().enumerate() {
                     let v = row.get_ref(i).map_err(engine_err)?;
                     if col.ty.is_empty() {
@@ -332,7 +333,9 @@ impl Sqlite {
                         }
                     }
                     let (j, cut) = value::to_json(value::from_sqlite(v));
-                    cell_truncated |= cut;
+                    if cut {
+                        line_cut.push(i);
+                    }
                     line_size += approx_len(&j);
                     line.push(j);
                 }
@@ -344,6 +347,7 @@ impl Sqlite {
                     break;
                 }
                 size += line_size;
+                cut_cells.extend(line_cut.into_iter().map(|c| [out_rows.len(), c]));
                 out_rows.push(line);
             }
         }
@@ -353,8 +357,10 @@ impl Sqlite {
             columns,
             rows: out_rows,
             truncated,
-            cell_truncated,
+            cell_truncated: !cut_cells.is_empty(),
+            cut_cells,
             affected,
+            matched: None,
             elapsed_ms: started.elapsed().as_millis() as u64,
             tx: None,
         })

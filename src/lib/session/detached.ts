@@ -23,7 +23,6 @@ export interface DetachedSession {
   unclaimed: boolean;
   /** 쿼리 타일(`db`)의 연결 id(`db-connections.json`) */
   conn: string | null;
-  writable: boolean;
   /** 떨어진 지 10분이면 서버가 되돌린다 */
   inTx: boolean;
 }
@@ -57,7 +56,6 @@ export function parseDetached(raw: unknown): DetachedSession[] {
       aiRead: o.aiRead === true,
       unclaimed: o.unclaimed === true,
       conn: str(o.conn),
-      writable: o.writable === true,
       inTx: o.inTx === true,
     });
   }
@@ -111,8 +109,8 @@ export function iconPaneForDetached(s: DetachedSession): PaneSpec {
 }
 
 export function detachedDbStatus(s: DetachedSession, aiName: string | null, tr: Tr): string {
-  const parts = [s.writable ? tr("app.detached.db.write") : tr("app.detached.db.readOnly")];
-  if (s.writable && s.inTx) parts.push(tr("app.detached.db.tx"));
+  const parts: string[] = [];
+  if (s.inTx) parts.push(tr("app.detached.db.tx"));
   if (aiName) parts.push(`AI ${aiName}`);
   return parts.join(" · ");
 }

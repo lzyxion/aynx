@@ -37,6 +37,7 @@
   import DomFindBar from "$lib/DomFindBar.svelte";
   import { registerTileFind } from "$lib/app/tile-find";
   import { selectAllIn, selectionIn } from "$lib/doc/context-actions";
+  import { fieldEditMenu } from "$lib/doc/field-menu";
   import type { TileMenu } from "$lib/pane/tile-menu-controller.svelte.js";
   import ChatComposer, { type ComposerGate } from "$lib/pane/ChatComposer.svelte";
   import ChatModelMenu, { type ChatModelRow } from "$lib/pane/ChatModelMenu.svelte";
@@ -176,6 +177,7 @@
     visible,
     onretry,
     onmenu,
+    onfieldmenu,
     inputEl = $bindable(null),
   }: {
     target: ChatTileTarget;
@@ -185,6 +187,8 @@
     onretry?: () => void;
     /** 대화 본문 우클릭 — 타일 메뉴 */
     onmenu?: (x: number, y: number, ctx: NonNullable<TileMenu["term"]>) => void;
+    /** 입력 칸 우클릭 — 편집 메뉴(줄 · 실행은 `doc/field-menu.ts`) */
+    onfieldmenu?: (x: number, y: number, menu: NonNullable<TileMenu["doc"]>) => void;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -853,6 +857,22 @@
         },
       },
     });
+  }
+
+  $effect(() => {
+    const el = inputEl;
+    if (!el) return;
+    el.addEventListener("contextmenu", onFieldContextMenu);
+    return () => el.removeEventListener("contextmenu", onFieldContextMenu);
+  });
+
+  /** 폰 · 손가락은 브라우저 것 그대로 — 길게 누르기의 [붙여넣기] 띠가 그 길로 뜬다 */
+  function onFieldContextMenu(ev: MouseEvent): void {
+    const el = ev.currentTarget;
+    if (ev.defaultPrevented || !onfieldmenu || phone || (ev as PointerEvent).pointerType === "touch") return;
+    if (!(el instanceof HTMLTextAreaElement)) return;
+    ev.preventDefault();
+    onfieldmenu(ev.clientX, ev.clientY, fieldEditMenu(el, t));
   }
 
   // ── 맥락 사용량 · 압축 ──

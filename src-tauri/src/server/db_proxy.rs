@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 
 use super::client;
 use super::ipc::frame::{
-    DB_AUTOCOMMIT_PROTOCOL, DB_PROTOCOL, DB_READ_QUERY_PROTOCOL, DB_SCRIPT_PROTOCOL, DB_TEST_PROTOCOL, DB_TX_PROTOCOL, DB_TX_SERIAL_PROTOCOL, DB_TX_VERDICT_PROTOCOL,
+    DB_AUTOCOMMIT_PROTOCOL, DB_EDIT_PROTOCOL, DB_PROTOCOL, DB_READ_QUERY_PROTOCOL, DB_SCRIPT_PROTOCOL, DB_TEST_PROTOCOL, DB_TX_PROTOCOL, DB_TX_SERIAL_PROTOCOL,
+    DB_TX_VERDICT_PROTOCOL,
 };
 use super::ipc::Grade;
 use super::ssh_proxy::lang;
@@ -93,6 +94,20 @@ fn check_read_query_protocol() -> Result<(), String> {
     }
 }
 
+/// 화면은 `db_open` 답의 `rowEdit` 로 편집을 끈다 — 이것은 그 사이 서버가 바뀐 틈을 막는다.
+fn check_edit_protocol() -> Result<(), String> {
+    match client::negotiated_protocol() {
+        Some(p) if p < DB_EDIT_PROTOCOL => Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 셀을 편집할 수 없습니다. 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot edit cells. Restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn reach_error(e: super::ipc::WireError) -> String {
     match e.code.as_str() {
         "not-connected" | "closed" | "io" | "timeout" => tr!(
@@ -159,6 +174,8 @@ pub async fn db_open(
                 o.insert("txVerdicts".into(), Value::Bool(ready));
                 let serial = client::negotiated_protocol().is_none_or(|p| p >= DB_TX_SERIAL_PROTOCOL);
                 o.insert("txSerial".into(), Value::Bool(serial));
+                let edit = client::negotiated_protocol().is_none_or(|p| p >= DB_EDIT_PROTOCOL);
+                o.insert("rowEdit".into(), Value::Bool(edit));
             }
             Ok(v)
         }
@@ -316,6 +333,27 @@ pub async fn db_script(
         Grade::Write,
         "db_script",
         json!({ "handle": handle, "lease": lease, "sql": sql, "queryId": query_id, "maxRows": max_rows, "timeoutMs": ms, "txId": tx_id }),
+        None,
+    )
+    .await
+}
+
+/// 데이터 탭의 셀 편집 한 묶음 — 줄마다 `UPDATE` 하나. 원자성(전부 또는 없음) · 줄마다 정확히 한 행은 서버가 진다(`db::table::edit_apply`).
+#[tauri::command]
+pub async fn db_edit_apply(
+    handle: u64,
+    lease: u64,
+    statements: Vec<String>,
+    query_id: String,
+    timeout_ms: Option<u64>,
+    tx_id: Option<u64>,
+) -> Result<Value, String> {
+    check_edit_protocol()?;
+    let (_, ms) = crate::db::clamp_limits(None, timeout_ms);
+    dcall(
+        Grade::Write,
+        "db_edit_apply",
+        json!({ "handle": handle, "lease": lease, "statements": statements, "queryId": query_id, "timeoutMs": ms, "txId": tx_id }),
         None,
     )
     .await

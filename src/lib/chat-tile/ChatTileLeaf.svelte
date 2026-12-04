@@ -17,7 +17,13 @@
     pane,
     visible,
     onmenu,
-  }: { pane: PaneSpec; visible: boolean; onmenu?: (x: number, y: number, ctx: NonNullable<TileMenu["term"]>) => void } = $props();
+    onfieldmenu,
+  }: {
+    pane: PaneSpec;
+    visible: boolean;
+    onmenu?: (x: number, y: number, ctx: NonNullable<TileMenu["term"]>) => void;
+    onfieldmenu?: (x: number, y: number, menu: NonNullable<TileMenu["doc"]>) => void;
+  } = $props();
 
   const spec = $derived(pane.kind === "chat" ? (pane.chat ?? null) : null);
   const target = $derived.by((): ChatTileTarget | null =>
@@ -76,7 +82,7 @@
   {#if target}
     <!-- 새 채팅(CLI 바꾸기 · /clear)은 몸만 다시 세운다 — 타일 틀 · 머리줄은 그대로 -->
     {#key target.chat}
-      <ChatTileFace {target} {live} {visible} onretry={retry} {onmenu} />
+      <ChatTileFace {target} {live} {visible} onretry={retry} {onmenu} {onfieldmenu} />
     {/key}
   {/if}
 </div>

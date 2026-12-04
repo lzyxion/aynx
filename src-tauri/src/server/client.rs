@@ -58,7 +58,7 @@ fn request_timeout(op: &str) -> Duration {
         // 보통은 [`request_timed`] 가 몸의 `timeoutMs` + 여유를 따로 준다 — 이것은 그 문을 거치지 않았을 때의 바깥 상한.
         "db_query" => Duration::from_millis(crate::db::TIMEOUT_MAX_MS + 30_000),
         // 서버의 전체 시한 + 커밋 대기 + 여유. 몸이 시한을 실어도 늘 이 바깥 상한을 쓴다.
-        "db_script" => crate::db::script::SCRIPT_TIMEOUT + Duration::from_secs(180),
+        "db_script" | "db_edit_apply" => crate::db::script::SCRIPT_TIMEOUT + Duration::from_secs(180),
         // 마스터 걸기는 Argon2 를 두 번 유도한다.
         "vault_create" | "vault_unlock" | "vault_set_master" | "vault_store" | "vault_status" | "vault_list" => {
             Duration::from_secs(20)

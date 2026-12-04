@@ -40,6 +40,12 @@ describe("dataSelectSql — 조회 문장", () => {
   it("[SQL 로 열기] 글은 쪽 크기 그대로 + `;`", () => {
     expect(dataSelectSql("postgres", users, 1, 100, false)).toBe(`SELECT * FROM "public"."users" LIMIT 100 OFFSET 100;`);
   });
+  it("기본 키를 알면 그 순서로 · 고른 정렬 뒤에는 동점 가르기로(같은 열은 한 번만)", () => {
+    expect(dataSelectSql("postgres", users, 0, 100, true, ["id"])).toBe(`SELECT * FROM "public"."users" ORDER BY "id" LIMIT 101`);
+    expect(dataSelectSql("mysql", { name: "t", where: "x = 1" }, 1, 100, false, ["a", "b"])).toBe("SELECT * FROM `t` WHERE (x = 1) ORDER BY `a`, `b` LIMIT 100 OFFSET 100;");
+    expect(dataSelectSql("postgres", { name: "t", sort: { col: "status", dir: "desc" } }, 0, 100, true, ["id"])).toBe(`SELECT * FROM "t" ORDER BY "status" DESC, "id" LIMIT 101`);
+    expect(dataSelectSql("postgres", { name: "t", sort: { col: "id", dir: "desc" } }, 0, 100, true, ["id"])).toBe(`SELECT * FROM "t" ORDER BY "id" DESC LIMIT 101`);
+  });
   it("줄 주석이 뒤를 먹지 않게 줄을 바꿔 닫는다", () => {
     expect(dataSelectSql("postgres", { name: "t", where: "id = 1 -- 메모" }, 0, 100, true)).toBe(`SELECT * FROM "t" WHERE (id = 1 -- 메모\n) LIMIT 101`);
     expect(dataSelectSql("mysql", { name: "t", where: "id = 1 # x" }, 0, 100, true)).toBe("SELECT * FROM `t` WHERE (id = 1 # x\n) LIMIT 101");
@@ -163,8 +169,8 @@ describe("칸으로 거르기 · 외래 키 조건", () => {
     expect(sqlLiteral("mysql", true)).toBe("1");
     expect(sqlLiteral("sqlite", false)).toBe("0");
     expect(sqlLiteral("postgres", "O'Brien")).toBe("'O''Brien'");
-    expect(sqlLiteral("postgres", "a\\b")).toBe("'a\\b'");
-    expect(sqlLiteral("mysql", "a\\b'c")).toBe("'a\\\\b''c'");
+    expect(sqlLiteral("postgres", "a\\b")).toBe("E'a\\\\b'");
+    expect(sqlLiteral("mysql", "a\\b'c")).toBe("_utf8mb4 X'615C622763'");
     expect(sqlLiteral("postgres", "9007199254740993")).toBe("'9007199254740993'");
     expect(sqlLiteral("postgres", null)).toBeNull();
     expect(sqlLiteral("postgres", { $bytes: 2, hex: "abcd" })).toBeNull();

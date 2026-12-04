@@ -455,6 +455,9 @@ pub(super) fn resolve_conn(d: conns::DbConn, known: impl Fn(&str) -> bool) -> Re
 pub(super) type Borrow = (DbIdentity, zeroize::Zeroizing<String>);
 
 /// 비밀번호 자리는 엔진에 넘기기 전에 정한다(`settle_password`) — 그래야 인증에 쓴 바로 그 값을 담는다.
+/// 사람 타일의 연결은 처음부터 쓰기다(읽기 전용 모드 없음 — 안전의 마지막 선은 DB 계정 권한). 쓰기로 바꾸지 못하면 읽기 전용으로 두고
+/// 쓰기 문장은 DB · 엔진의 거절 그대로 보인다 — SQLite 는 OS 가 쓰기를 막은 파일도 `READ_WRITE` 로 열리고(쓰기만 DB 가 거절) 그래도
+/// 못 열면 읽기 전용으로 연다.
 async fn open_engine(
     stream: &str,
     target: &ConnRef,
@@ -470,13 +473,24 @@ async fn open_engine(
     let borrow = |used: Option<zeroize::Zeroizing<String>>| used.map(|pw| (ident, pw));
     match resolved {
         Resolved::Sqlite(path) => {
-            let s = tokio::task::spawn_blocking(move || Sqlite::open(std::path::Path::new(&path), false))
-                .await
-                .map_err(|_| task_failed())??;
+            let s = tokio::task::spawn_blocking(move || {
+                let p = std::path::Path::new(&path);
+                Sqlite::open(p, true).or_else(|_| Sqlite::open(p, false))
+            })
+            .await
+            .map_err(|_| task_failed())??;
             Ok((Engine::Sqlite(Arc::new(s)), None))
         }
-        Resolved::Pg(t) => Ok((Engine::Pg(Arc::new(Pg::connect(stream, t, secrets).await?)), borrow(used))),
-        Resolved::Mysql(t) => Ok((Engine::Mysql(Arc::new(Mysql::connect(stream, t, secrets).await?)), borrow(used))),
+        Resolved::Pg(t) => {
+            let p = Pg::connect(stream, t, secrets).await?;
+            let _ = p.set_write(true).await;
+            Ok((Engine::Pg(Arc::new(p)), borrow(used)))
+        }
+        Resolved::Mysql(t) => {
+            let m = Mysql::connect(stream, t, secrets).await?;
+            let _ = m.set_write(true).await;
+            Ok((Engine::Mysql(Arc::new(m)), borrow(used)))
+        }
     }
 }
 
@@ -1159,6 +1173,50 @@ pub(crate) async fn script(
     timeout_ms: u64,
     tx_expect: Option<u64>,
 ) -> Result<ScriptOut, String> {
+    run_script(handle, lease, ScriptSrc::Text(sql), query_id, max_rows, timeout_ms, tx_expect).await
+}
+
+/// 데이터 탭의 셀 편집 한 묶음(`db_edit_apply`) — 스크립트와 같은 길이고 원자성도 같다: 작업 밖이면 트랜잭션 하나로 커밋, 작업 안(자동 커밋 끔이면
+/// 저절로 연 작업 포함)이면 세이브포인트 하나. 다른 점은 둘 — 줄마다 `UPDATE` 하나만(`script::plan_edits`) · 줄마다 짚은 행이 정확히 하나(`Ctl::with_each_one`).
+pub(crate) async fn edit_apply(
+    handle: u64,
+    lease: u64,
+    statements: Vec<String>,
+    query_id: String,
+    timeout_ms: u64,
+    tx_expect: Option<u64>,
+) -> Result<ScriptOut, String> {
+    run_script(handle, lease, ScriptSrc::Edits(statements), query_id, 1, timeout_ms, tx_expect).await
+}
+
+enum ScriptSrc {
+    Text(String),
+    Edits(Vec<String>),
+}
+
+impl ScriptSrc {
+    fn plan(&self, d: Dialect, mode: ScriptMode) -> Result<Vec<script::Planned>, script::PlanError> {
+        match self {
+            ScriptSrc::Text(sql) => script::plan(sql, d, mode),
+            ScriptSrc::Edits(list) => script::plan_edits(list, d, mode),
+        }
+    }
+
+    fn ctl(&self, cancelled: Arc<AtomicBool>, timeout_ms: u64) -> Arc<script::Ctl> {
+        let ctl = script::Ctl::new(cancelled, timeout_ms, script::SCRIPT_TIMEOUT);
+        Arc::new(if matches!(self, ScriptSrc::Edits(_)) { ctl.with_each_one() } else { ctl })
+    }
+}
+
+async fn run_script(
+    handle: u64,
+    lease: u64,
+    src: ScriptSrc,
+    query_id: String,
+    max_rows: usize,
+    timeout_ms: u64,
+    tx_expect: Option<u64>,
+) -> Result<ScriptOut, String> {
     let e = lookup(handle, Some(lease))?;
     // 작업 id 검사는 조정 장치 안에서, 모드는 든 뒤에 읽는다 — 끝날 때까지 다른 요청이 바꾸지 못한다.
     let cancelled = claim(&e, Work::Script, query_id, |e| match tx_expect {
@@ -1176,7 +1234,7 @@ pub(crate) async fn script(
     } else {
         ScriptMode::ReadOnly
     };
-    let mut plan = match script::plan(&sql, d, mode) {
+    let mut plan = match src.plan(d, mode) {
         Ok(p) => p,
         Err(pe) => {
             let mut out = script::refused(&pe);
@@ -1188,7 +1246,7 @@ pub(crate) async fn script(
         }
     };
     // 조회만 든 스크립트는 작업을 열지 않고 `READ ONLY` 트랜잭션 하나로(단문과 같은 규칙).
-    let reads = auto_off.then(|| script::plan(&sql, d, ScriptMode::ReadOnly).ok()).flatten();
+    let reads = (auto_off && matches!(src, ScriptSrc::Text(_))).then(|| src.plan(d, ScriptMode::ReadOnly).ok()).flatten();
     if let Some(p) = &reads {
         mode = ScriptMode::ReadOnly;
         plan = p.clone();
@@ -1201,7 +1259,7 @@ pub(crate) async fn script(
     if mode == ScriptMode::InWork {
         lock(&e.tx).touch(Instant::now());
     }
-    let mut ctl = Arc::new(script::Ctl::new(cancelled.clone(), timeout_ms, script::SCRIPT_TIMEOUT));
+    let mut ctl = src.ctl(cancelled.clone(), timeout_ms);
     let started = Instant::now();
     let mut run = script::execute(e.engine.clone(), plan.clone(), mode, max_rows, Arc::clone(&ctl))
         .await
@@ -1215,12 +1273,12 @@ pub(crate) async fn script(
     }
     // SQLite — 실행 전 판정이라 그 문장은 돌지 않았다(앞 문장은 조회뿐) — 작업을 열고 다시.
     if refused_read && d == Dialect::Sqlite {
-        plan = script::plan(&sql, d, ScriptMode::InWork).map_err(|pe| pe.message())?;
+        plan = src.plan(d, ScriptMode::InWork).map_err(|pe| pe.message())?;
         mode = ScriptMode::InWork;
         begin_work(&e).await?;
         opened_now = true;
         lock(&e.tx).touch(Instant::now());
-        ctl = Arc::new(script::Ctl::new(cancelled, timeout_ms, script::SCRIPT_TIMEOUT));
+        ctl = src.ctl(cancelled, timeout_ms);
         run = script::execute(e.engine.clone(), plan.clone(), mode, max_rows, Arc::clone(&ctl))
             .await
             .map_err(|err| message(err, false, false, timeout_ms))?;
@@ -1538,7 +1596,8 @@ pub(crate) async fn definition(handle: u64, lease: u64, target: super::definitio
     r.map_err(|err| message(err, timed_out, false, ms))
 }
 
-/// 끌 때 열린 작업이 있으면 먼저 되돌린다(화면이 확인을 먼저 받는다 — 끄기는 늘 안전한 쪽이라는 `write-toggle` 규칙).
+/// 사람 화면은 켜기만 보낸다(옛 서버가 읽기 전용으로 연 연결을 한 번 조용히 바꾸기 · 자동 커밋 값을 싣는 `db_set_write`). 끄기는 옛
+/// GUI 를 위해 남는다 — 끌 때 열린 작업이 있으면 먼저 되돌린다.
 pub(crate) async fn set_write(handle: u64, lease: u64, on: bool) -> Result<bool, String> {
     let e = lookup(handle, Some(lease))?;
     let flag = claim(&e, Work::Mode, String::new(), no_check)?;

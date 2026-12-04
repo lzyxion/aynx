@@ -41,6 +41,8 @@ export interface DbOpened {
   txVerdicts?: boolean;
   /** 판 15 표지(GUI 프록시가 얹는다) — 진단용 */
   txSerial?: boolean;
+  /** 판 51 표지(GUI 프록시가 얹는다) — 거짓이면 데이터 탭 셀 편집(`db_edit_apply`)을 끈다 */
+  rowEdit?: boolean;
 }
 
 /** Rust `db::table::Tested` — 비밀 없음 */
@@ -92,6 +94,8 @@ export interface DbQueryResult {
   rows: Cell[][];
   truncated: boolean;
   cellTruncated: boolean;
+  /** 판 51 — 서버가 자른 칸의 `[행, 열]`(없으면 칸이 없다) */
+  cutCells?: [number, number][];
   affected?: number;
   elapsedMs: number;
   tx?: DbTxView;
@@ -126,7 +130,8 @@ export type DbScriptOutcome =
   | "workUndone"
   | "workEnded";
 
-export type DbScriptReason = "error" | "cancelled" | "timedOut" | "commitFailed";
+/** `maxAffected` = AI 작업안의 상한 · `rowCount` = 셀 편집의 한 문장이 정확히 한 행에 닿지 않았다 */
+export type DbScriptReason = "error" | "cancelled" | "timedOut" | "commitFailed" | "maxAffected" | "rowCount";
 
 /** Rust `db::script::ScriptOut` */
 export interface DbScriptResult {
@@ -313,7 +318,7 @@ export function dbQuery(o: {
   timeoutMs?: number;
   /** 0 = 작업 없음 — 서버의 지금 작업과 다르면 `[db-tx-stale]` */
   txId?: number;
-  /** 데이터 탭 — 쓰기 모드여도 서버가 읽기 전용으로 돌리고 열린 작업이 있으면 거절한다(`db::table::query_read`). 좁히기만 한다 */
+  /** 데이터 탭 — 쓰기 연결이어도 서버가 읽기 전용으로 돌리고 열린 작업이 있으면 거절한다(`db::table::query_read`). 좁히기만 한다 */
   readOnly?: boolean;
 }): Promise<DbQueryResult> {
   return invoke<DbQueryResult>("db_query", {
@@ -345,6 +350,21 @@ export function dbScript(o: {
     queryId: o.queryId,
     maxRows: o.maxRows ?? null,
     timeoutMs: o.timeoutMs ?? null,
+    txId: o.txId ?? null,
+  });
+}
+
+/**
+ * 데이터 탭의 셀 편집 한 묶음 — 줄마다 `UPDATE` 하나. 서버가 묶음 전체를 원자적으로(작업 밖 = 트랜잭션 하나 · 작업 안 = 세이브포인트 하나)
+ * 돌리고 줄마다 정확히 한 행에 닿았는지 본다. 답의 `failed.index` 는 줄 번호다.
+ */
+export function dbEditApply(o: { handle: number; lease: number; statements: string[]; queryId: string; txId?: number }): Promise<DbScriptResult> {
+  return invoke<DbScriptResult>("db_edit_apply", {
+    handle: o.handle,
+    lease: o.lease,
+    statements: o.statements,
+    queryId: o.queryId,
+    timeoutMs: null,
     txId: o.txId ?? null,
   });
 }

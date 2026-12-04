@@ -3,9 +3,11 @@
  *
  * - WHERE 글(사람이 친 것 · 칸 거르기가 지은 것)은 그대로 실린다 — **읽기 전용 보장은 서버의 `db_query{readOnly}` 가 진다.** 여기서는 문장 모양만 짓는다.
  * - 쪽은 한 줄 더 받아 "다음 있음" 만 안다 — `COUNT(*)` 는 돌리지 않는다. 정렬은 받아 둔 줄을 화면에서 하지 않고 `ORDER BY` 로 다시 조회한다.
+ * - 기본 키를 알면 늘 그 순서로 줄을 세운다(고른 정렬이 있으면 뒤의 동점 가르기로). PG 는 `ORDER BY` 가 없으면 UPDATE 한 행을 표 뒤로
+ *   보내 셀을 고쳐 [적용]하면 그 행이 쪽에서 사라지고, 쪽 넘김도 겹치거나 빠질 수 있다.
  */
 import type { Cell, DbDefinitionTarget, DbDialect, DbQueryResult } from "./query-backend";
-import { qualifiedName, quoteIdent } from "./sql-quote";
+import { qualifiedName, quoteIdent, sqlStringLiteral } from "./sql-quote";
 import { DEFINITION_KINDS } from "./definition";
 import { QUERY_DATA_PAGE_SIZES, type QueryDataPageSize, type QueryDataTab } from "$lib/session";
 
@@ -39,12 +41,14 @@ export interface DataQuery {
   sort?: QueryDataTab["sort"];
 }
 
-/** `probe` = 서버로 가는 문장(한 줄 더 · 끝 `;` 없음), 아니면 사람이 읽을 [SQL 로 열기] 글. `page` 는 0 기준 */
-export function dataSelectSql(dialect: DbDialect, d: DataQuery, page: number, pageSize: number, probe: boolean): string {
+/** `probe` = 서버로 가는 문장(한 줄 더 · 끝 `;` 없음), 아니면 사람이 읽을 [SQL 로 열기] 글. `page` 는 0 기준. `pks` = 기본 키 열(차례대로) */
+export function dataSelectSql(dialect: DbDialect, d: DataQuery, page: number, pageSize: number, probe: boolean, pks: readonly string[] = []): string {
   const parts = [`SELECT * FROM ${qualifiedName(dialect, d.schema ?? null, d.name)}`];
   const where = cleanWhere(d.where ?? "");
   if (where !== "") parts.push(`WHERE ${wrapWhere(where)}`);
-  if (d.sort) parts.push(`ORDER BY ${quoteIdent(d.sort.col, dialect)} ${d.sort.dir === "desc" ? "DESC" : "ASC"}`);
+  const order = d.sort ? [`${quoteIdent(d.sort.col, dialect)} ${d.sort.dir === "desc" ? "DESC" : "ASC"}`] : [];
+  for (const k of pks) if (k !== d.sort?.col) order.push(quoteIdent(k, dialect));
+  if (order.length > 0) parts.push(`ORDER BY ${order.join(", ")}`);
   const p = Math.max(0, Math.floor(page));
   parts.push(`LIMIT ${probe ? pageSize + 1 : pageSize}`);
   if (p > 0) parts.push(`OFFSET ${p * pageSize}`);
@@ -70,13 +74,12 @@ export function withWhere(d: QueryDataTab, where: string): QueryDataTab {
 
 // ── 칸으로 거르기 · 외래 키 따라가기 ─────────────────────────────────
 
-/** MySQL 은 기본 모드에서 `\` 가 이스케이프라 `\` 도 두 번 쓴다. NULL · 바이트는 리터럴로 만들지 않는다(`null`) */
+/** 글자는 `sqlStringLiteral`(서버 설정과 상관없이 바이트 그대로). NULL · 바이트는 리터럴로 만들지 않는다(`null`) */
 export function sqlLiteral(dialect: DbDialect, c: Cell): string | null {
   if (c === null || typeof c === "object") return null;
   if (typeof c === "boolean") return dialect === "postgres" ? (c ? "true" : "false") : c ? "1" : "0";
   if (typeof c === "number") return String(c);
-  const body = (dialect === "mysql" ? c.replaceAll("\\", "\\\\") : c).replaceAll("'", "''");
-  return `'${body}'`;
+  return sqlStringLiteral(dialect, c);
 }
 
 export function cellCondition(dialect: DbDialect, col: string, c: Cell, op: "eq" | "ne"): string | null {

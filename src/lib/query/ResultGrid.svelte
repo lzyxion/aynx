@@ -36,6 +36,7 @@
   import { fkColumnIndex, fkValues } from "./data-tab";
   import { filterLabel, filterRows, withFilter, type RowFilter } from "./grid-filter";
   import { saveTextAs } from "./sql-file-io";
+  import { cellInputText, editKey, type GridEditHooks } from "./cell-edit";
 
   /**
    * 쿼리 결과 표 — 가상 스크롤(행 1만까지).
@@ -44,6 +45,8 @@
    *   SQL 을 다시 돌리지 않고, 행 상한으로 잘린 결과도 따로 알리지 않는다(사용자 결정). 복사 · 내보내기 · 찾기는 보이는 행 · 순서를 따른다.
    * - 칸 우클릭 리스너는 표 상자에 **직접** 건다(`gridContext`) — Svelte 의 위임 `oncontextmenu` 는 타일 층 `PaneHost` 의 네이티브 리스너보다 늦다.
    * - 표 안 찾기는 DOM 이 아니라 그리는 칸 글자에서 찾고, 칠은 보이는 줄의 칸만 그때그때 `Range` 로 만든다.
+   * - 셀 편집(`edit` — 데이터 탭만)은 받은 결과의 `[행, 열]` 로 짚는다 — 표가 스스로 정렬 · 거르는 동안(`rows !== result.rows`)은 끈다.
+   *   편집 칸은 행 밖(캔버스)에 떠 있어 가상 스크롤로 그 행이 사라져도 남는다. 손대지 않고 떠나면 바꾸지 않는다(NULL 이 빈 글로 바뀌지 않게).
    */
   let {
     result,
@@ -64,6 +67,7 @@
     onfollow,
     refs = [],
     onfollowref,
+    edit,
   }: {
     result: DbQueryResult;
     name: string;
@@ -91,6 +95,8 @@
     refs?: readonly { table: string; columns: readonly string[]; refColumns: readonly string[] }[];
     /** 값들은 `refs[ref].refColumns` 차례 */
     onfollowref?: (ref: number, values: Cell[]) => void;
+    /** 있으면 칸 편집 — 더블클릭 · F2 = 편집, Enter · 메뉴 = 값 자세히 보기 */
+    edit?: GridEditHooks;
   } = $props();
 
   const ROW_H = 22;
@@ -118,6 +124,7 @@
   function setFilters(next: RowFilter[]) {
     filters = next;
     detail = null;
+    editing = null;
     anchor = head = null;
     if (findOpen && !findFrame) findFrame = requestAnimationFrame(refind);
   }
@@ -129,8 +136,9 @@
     }
     const cur = localSort;
     localSort = !cur || cur.col !== name ? { col: name, dir: "asc" } : cur.dir === "asc" ? { col: name, dir: "desc" } : null;
-    // 줄 순서가 바뀌니 고른 칸 · 칸 보기는 걷는다(다른 값을 가리키지 않게)
+    // 줄 순서가 바뀌니 고른 칸 · 칸 보기 · 편집 칸은 걷는다(다른 값을 가리키지 않게)
     detail = null;
+    editing = null;
     anchor = null;
     head = null;
   }
@@ -333,7 +341,7 @@
   $effect(() => {
     if (result !== lastResult) {
       lastResult = result;
-      anchor = head = detail = null;
+      anchor = head = detail = editing = null;
       filters = [];
       if (scroller) scroller.scrollTop = 0;
       scrollTop = 0;
@@ -402,6 +410,8 @@
   }
 
   function onKey(ev: KeyboardEvent) {
+    // 편집 칸 · 머리 · 칸 안 단추의 키는 그쪽 것이다(칸은 tabindex=-1 이라 누른 칸이 포커스를 쥔다 — 칸의 키는 여기 것)
+    if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLButtonElement) return;
     if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey) {
       if (ev.code === "KeyC") {
         ev.preventDefault();
@@ -412,12 +422,96 @@
       }
       return;
     }
+    const plain = !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey;
+    if (editOn && plain && head && (ev.key === "Enter" || ev.key === "F2")) {
+      ev.preventDefault();
+      if (ev.key === "F2") startEdit(head.r, head.c);
+      else detail = { ...head };
+      return;
+    }
     if (ev.key === "Escape" && (detail || range)) {
       ev.preventDefault();
       ev.stopPropagation();
       if (detail) detail = null;
       else anchor = head = null;
     }
+  }
+
+  // ── 셀 편집 ─────────────────────────────────────────────────────────────────────
+
+  const editOn = $derived(edit !== undefined && rows === result.rows);
+  let editing = $state<{ r: number; c: number; text: string; touched: boolean } | null>(null);
+  let editInput = $state<HTMLInputElement | null>(null);
+
+  /** 모은 변경이 있으면 그 값 */
+  function shownCell(r: number, c: number): Cell {
+    const e = editOn ? edit?.edits.get(editKey(r, c)) : undefined;
+    return e ? e.value : (rows[r]?.[c] ?? null);
+  }
+
+  /** `false` = 고칠 수 없는 칸(부르는 쪽이 상세 카드로) */
+  function startEdit(r: number, c: number): boolean {
+    if (!edit || !editOn || !edit.canEdit(r, c)) return false;
+    const cur = edit.edits.get(editKey(r, c));
+    editing = { r, c, text: cur ? (cur.value ?? "") : cellInputText(rows[r]?.[c] ?? null), touched: false };
+    detail = null;
+    anchor = head = { r, c };
+    reveal(r, c);
+    void tick().then(() => {
+      editInput?.focus({ preventScroll: true });
+      editInput?.select();
+    });
+    return true;
+  }
+
+  function commitEdit() {
+    const e = editing;
+    if (!e) return;
+    editing = null;
+    if (e.touched) edit?.onedit(e.r, e.c, e.text);
+  }
+
+  /** 고칠 수 있는 다음(앞) 칸 — 줄 끝에서 다음 줄로 */
+  function stepEdit(from: { r: number; c: number }, dir: 1 | -1) {
+    const n = columns.length;
+    const total = rows.length * n;
+    let i = from.r * n + from.c;
+    for (let k = 0; k < total; k++) {
+      i += dir;
+      if (i < 0 || i >= total) return;
+      const r = Math.floor(i / n);
+      if (edit?.canEdit(r, i % n)) {
+        startEdit(r, i % n);
+        return;
+      }
+    }
+  }
+
+  function editKeydown(ev: KeyboardEvent) {
+    if (ev.isComposing) return;
+    if (ev.key === "Enter" || ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.key === "Enter") commitEdit();
+      else editing = null;
+      scroller?.focus({ preventScroll: true });
+    } else if (ev.key === "Tab") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const at = editing;
+      commitEdit();
+      if (at) stepEdit(at, ev.shiftKey ? -1 : 1);
+      if (!editing) scroller?.focus({ preventScroll: true });
+    }
+  }
+
+  function reveal(r: number, c: number) {
+    const box = scroller;
+    if (!box || lefts[c] === undefined) return;
+    box.scrollTo({
+      top: revealOffset(box.scrollTop, Math.max(ROW_H, viewH - HEAD_H), r * ROW_H, ROW_H),
+      left: revealOffset(box.scrollLeft, Math.max(1, box.clientWidth - GUTTER_W), lefts[c] - GUTTER_W, widths[c]),
+    });
   }
 
   // ── 외래 키 · 칸 우클릭 메뉴 ─────────────────────────────────────────────────────
@@ -437,6 +531,9 @@
    * (menu-runner 의 "스냅샷 → 닫기 → 실행")
    */
   type CellSnap = {
+    /** 메뉴가 떠 있는 사이 결과가 바뀌었으면 편집 줄은 하지 않는다 */
+    res: DbQueryResult;
+    r: number;
     c: number;
     col: string;
     cell: Cell;
@@ -463,7 +560,7 @@
       if (!inRange(r, c)) anchor = head = { r, c };
       scroller?.focus({ preventScroll: true });
       const back = onfollowref ? refs.slice(0, REFS_MAX).map((x) => fkValues({ columns: x.refColumns }, columns, row)) : [];
-      const snap: CellSnap = { c, col: col.name, cell: row[c] ?? null, follow: followOf(row, col.name), back };
+      const snap: CellSnap = { res: result, r, c, col: col.name, cell: row[c] ?? null, follow: followOf(row, col.name), back };
       cellSnap = snap;
       const menuRows = gridMenuRows(
         {
@@ -472,6 +569,10 @@
           charting,
           follow: snap.follow ? (fks[snap.follow.fk]?.refTable ?? null) : null,
           refs: back.flatMap((v, i) => (refs[i] ? [{ table: refs[i].table, columns: refs[i].columns, ok: v !== null }] : [])),
+          edit:
+            edit && editOn
+              ? { editable: edit.canEdit(r, c), nullable: edit.nullable(c), changed: edit.edits.has(editKey(r, c)) }
+              : undefined,
         },
         t,
       );
@@ -484,6 +585,16 @@
   function pickCell(id: string) {
     const m = cellSnap;
     if (!m) return;
+    if (id === "edit" || id === "detail" || id === "null" || id === "revert") {
+      if (m.res !== result) return;
+      if (id === "edit") startEdit(m.r, m.c);
+      else if (id === "detail") detail = { r: m.r, c: m.c };
+      else if (!edit || !editOn) return;
+      else if (id === "null") {
+        if (edit.canEdit(m.r, m.c) && edit.nullable(m.c)) edit.onedit(m.r, m.c, null);
+      } else edit.onrevert(m.r, m.c);
+      return;
+    }
     if (id === "eq" || id === "ne" || id === "and") {
       if (onfilter) onfilter(m.col, m.cell, id);
       else if (cellKind(m.cell) !== "bytes") {
@@ -559,7 +670,7 @@
 
   const detailText = $derived.by(() => {
     if (!detail) return "";
-    const c = rows[detail.r]?.[detail.c] ?? null;
+    const c = shownCell(detail.r, detail.c);
     return cellKind(c) === "bytes" ? (cellExport(c) ?? "") : cellDisplay(c);
   });
 
@@ -703,13 +814,18 @@
             <span
               class="gutter rowpick"
               class:sel={rowPicked(r)}
+              class:failed={editOn && edit!.failedRow === r}
               style:width="{GUTTER_W}px"
               onpointerdown={(ev) => rowDown(ev, r)}
               onpointerenter={() => rowEnter(r)}
-              data-query-row-pick={r}>{rowBase + r + 1}</span
+              data-query-row-pick={r}
+              data-query-row-failed={(editOn && edit!.failedRow === r) || undefined}>{rowBase + r + 1}</span
             >
             {#each columns as _c, c (c)}
-              {@const v = row[c] ?? null}
+              {@const k = editKey(r, c)}
+              {@const changed = editOn && edit!.edits.has(k)}
+              {@const sent = editOn && !changed && edit!.sent.has(k)}
+              {@const v = changed ? shownCell(r, c) : (row[c] ?? null)}
               {@const kind = cellKind(v)}
               {@const text = cellDisplay(v)}
               {@const go = followOf(row, columns[c].name)}
@@ -718,8 +834,10 @@
                 class:fk={go !== null}
                 class:null={kind === "null"}
                 class:bytes={kind === "bytes"}
-                class:num={kind === "number"}
+                class:num={kind === "number" || (changed && cellKind(row[c] ?? null) === "number")}
                 class:sel={inRange(r, c)}
+                class:changed
+                class:sent
                 role="gridcell"
                 tabindex="-1"
                 style:left="{lefts[c]}px"
@@ -727,8 +845,12 @@
                 title={kind === "text" ? tipOf(text, widths[c]) : undefined}
                 onpointerdown={(ev) => down(ev, r, c)}
                 onpointerenter={() => enter(r, c)}
-                ondblclick={() => (detail = { r, c })}
+                ondblclick={() => {
+                  if (!startEdit(r, c)) detail = { r, c };
+                }}
                 data-c={c}
+                data-query-cell-changed={changed || undefined}
+                data-query-cell-sent={sent || undefined}
                 >{shownCellText(text)}{#if go}<button
                     type="button"
                     class="fk-go"
@@ -746,6 +868,27 @@
             {/each}
           </div>
         {/each}
+        {#if editing}
+          <input
+            bind:this={editInput}
+            class="cell-input"
+            style:top="{HEAD_H + editing.r * ROW_H}px"
+            style:left="{lefts[editing.c]}px"
+            style:width="{widths[editing.c]}px"
+            aria-label={t("pane.query.cell.edit.aria", { col: columns[editing.c]?.name ?? "" })}
+            spellcheck="false"
+            autocomplete="off"
+            bind:value={editing.text}
+            oninput={() => {
+              if (editing) editing.touched = true;
+            }}
+            onkeydown={editKeydown}
+            onblur={commitEdit}
+            onpointerdown={(ev) => ev.stopPropagation()}
+            ondblclick={(ev) => ev.stopPropagation()}
+            data-query-cell-input
+          />
+        {/if}
       </div>
     </div>
     {#if detail}
@@ -1146,6 +1289,42 @@
   .cell.sel {
     background: var(--accent-soft);
     color: var(--fg);
+  }
+
+  /* 바꾼 칸 = 3차색 면(원래 면과 섞음) + 왼쪽 띠. 띠는 inset 그림자라 고름 · 줄무늬 · 행 고름 위에서도 남는다 */
+  .cell.changed {
+    background: color-mix(in srgb, var(--tertiary-soft) 55%, transparent);
+    box-shadow: inset 2px 0 0 var(--tertiary);
+  }
+
+  .cell.sel.changed {
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)), color-mix(in srgb, var(--tertiary-soft) 55%, transparent);
+  }
+
+  /* 보냈고 커밋 전 — 띠만 */
+  .cell.sent {
+    box-shadow: inset 2px 0 0 var(--tertiary);
+  }
+
+  /* z-index 없이 — 붙박이 줄 번호 칸(z 1) 아래로 지나간다 */
+  .cell-input {
+    position: absolute;
+    box-sizing: border-box;
+    height: 22px;
+    margin: 0;
+    padding: 0 7px;
+    font: inherit;
+    color: var(--fg);
+    background: var(--surface-field);
+    border: none;
+    border-radius: 0;
+    outline: 1px solid var(--focus-border);
+    outline-offset: -1px;
+  }
+
+  .gutter.rowpick.failed {
+    color: var(--err);
+    box-shadow: inset 2px 0 0 var(--err);
   }
 
   .gutter.rowpick {

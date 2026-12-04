@@ -27,7 +27,6 @@ function row(over: Partial<DetachedSession> = {}): DetachedSession {
     aiRead: false,
     unclaimed: true,
     conn: null,
-    writable: false,
     inTx: false,
     ...over,
   };
@@ -83,10 +82,10 @@ describe("detached query tiles (2026-11-09 ② — DB 타일도 떨어진 세션
       { stream: "life-9", kind: "db", conn: "Conn_0001" },
     ]);
     expect(list.map((s) => s.stream)).toEqual(["query:tk-1"]);
-    expect(list[0]).toMatchObject({ kind: "db", conn: "Conn_0001", writable: true, inTx: true, shell: null, alias: null });
+    expect(list[0]).toMatchObject({ kind: "db", conn: "Conn_0001", inTx: true, shell: null, alias: null });
     // 판 28 이하 서버의 세션 줄에는 DB 칸이 없다 — 꺼짐으로 읽는다.
     const [old] = parseDetached([{ stream: "a", kind: "local", home: "main", shell: "pwsh" }]);
-    expect(old).toMatchObject({ conn: null, writable: false, inTx: false });
+    expect(old).toMatchObject({ conn: null, inTx: false });
   });
 
   it("names a db row by its connection name (falls back to the id)", () => {
@@ -96,10 +95,10 @@ describe("detached query tiles (2026-11-09 ② — DB 타일도 떨어진 세션
     expect(detachedName(db, tr)).toBe("Conn_0001");
   });
 
-  it("states mode, open transaction and AI permission", () => {
-    expect(detachedDbStatus(row({ kind: "db" }), "Read", tr)).toBe("app.detached.db.readOnly · AI Read");
-    expect(detachedDbStatus(row({ kind: "db", writable: true }), null, tr)).toBe("app.detached.db.write");
-    expect(detachedDbStatus(row({ kind: "db", writable: true, inTx: true }), "Ask", tr)).toBe("app.detached.db.write · app.detached.db.tx · AI Ask");
+  it("states an open transaction and AI permission (empty when neither)", () => {
+    expect(detachedDbStatus(row({ kind: "db" }), "Read", tr)).toBe("AI Read");
+    expect(detachedDbStatus(row({ kind: "db" }), null, tr)).toBe("");
+    expect(detachedDbStatus(row({ kind: "db", inTx: true }), "Ask", tr)).toBe("app.detached.db.tx · AI Ask");
   });
 
   it("reattaches through a query tile with the same tile key", () => {

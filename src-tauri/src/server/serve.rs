@@ -610,6 +610,9 @@ async fn serve_conn(stream: BoxStream, peer: Peer, shared: Arc<Shared>) {
             Routed::Session(_) if op == "db_script" && negotiated.is_some_and(|p| p < frame::DB_SCRIPT_PROTOCOL) => {
                 Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "db_script needs protocol 10"))
             }
+            Routed::Session(_) if op == "db_edit_apply" && negotiated.is_some_and(|p| p < frame::DB_EDIT_PROTOCOL) => {
+                Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "db_edit_apply needs protocol 51"))
+            }
             Routed::Session(_) if op == "db_test" && negotiated.is_some_and(|p| p < frame::DB_TEST_PROTOCOL) => {
                 Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "db_test needs protocol 28"))
             }

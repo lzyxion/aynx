@@ -696,6 +696,7 @@ pub fn run() {
             server::db_proxy::db_close,
             server::db_proxy::db_tx,
             server::db_proxy::db_script,
+            server::db_proxy::db_edit_apply,
             db::conns::db_conn_list,
             db::conns::db_conn_save,
             db::conns::db_folders_load,

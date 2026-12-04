@@ -818,14 +818,14 @@ async fn query(engine: &Engine, sql: &str, max_rows: usize, ms: u64) -> Result<A
     Ok(AiOutcome { value: v, rows: Some(total) })
 }
 
-/// 사람 타일의 "쓰기를 켜라" 안내는 AI 연결에 뜻이 없다 — 사람의 쓰기 모드는 AI 에 번지지 않는다.
+/// 엔진의 "이 연결은 읽기 전용" 안내는 AI 에게 까닭을 말하지 않는다 — AI 연결은 늘 읽기 전용이고 사람 타일과 무관하다.
 const AI_READ_ONLY: &str = "db_query is read-only: statements that change data never run on the AI connection (the user's query tile write mode does not apply to it, and this server has no write tools).";
 
-/// 엔진이 사람 타일에 내는 안내 줄(두 언어)과 글자 그대로 같아야 AI 문구로 바뀐다.
+/// 엔진이 읽기 전용 연결에 내는 안내 줄(두 언어)과 글자 그대로 같아야 AI 문구로 바뀐다.
 fn read_only_text(m: &str) -> String {
     const TILE_HINTS: [&str; 2] = [
-        "읽기 전용 모드에서는 데이터를 바꾸는 문장을 실행하지 않습니다 — 위 띠의 '읽기 전용'을 눌러 쓰기를 켠 뒤 실행하세요",
-        "Statements that change data do not run in read-only mode — click 'Read-only' in the bar above to turn on writing first",
+        "이 연결은 읽기 전용이라 데이터를 바꾸는 문장을 실행하지 않습니다",
+        "This connection is read-only, so statements that change data do not run",
     ];
     let mut out = m.to_string();
     for h in TILE_HINTS {
@@ -1040,7 +1040,9 @@ mod tests {
             rows: (0..400).map(|_| vec![json!(big)]).collect(),
             truncated: false,
             cell_truncated: false,
+            cut_cells: Vec::new(),
             affected: None,
+            matched: None,
             elapsed_ms: 3,
             tx: None,
         };

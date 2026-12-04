@@ -73,8 +73,8 @@ export async function queryConnLabel(q: QuerySpec): Promise<{ name: string; engi
 
 // ── 연결 열기 ──
 
-/** 서버에 가는 것은 id 하나다 — 서버가 같은 파일에서 연결을 다시 읽는다 */
-export async function openDbForTile(stream: string, q: QuerySpec): Promise<DbOpenOutcome> {
+/** 서버에 가는 것은 id 하나다 — 서버가 같은 파일에서 연결을 다시 읽는다. `signal` = 타일이 닫히면 띄워 둔 물음 창을 거둔다 */
+export async function openDbForTile(stream: string, q: QuerySpec, signal?: AbortSignal): Promise<DbOpenOutcome> {
   await ensureDbConns();
   const d = findDbConn(q.connId);
   const ref = { id: q.connId };
@@ -84,8 +84,12 @@ export async function openDbForTile(stream: string, q: QuerySpec): Promise<DbOpe
     reattach: () => dbOpen(stream, ref, undefined, undefined, true),
     open: (password, ssh) => dbOpen(stream, ref, password, ssh),
     via,
-    gates: { confirm: confirmHostKey, promptPassword, promptPassphrase },
-    askPassword: promptPassword,
+    gates: {
+      confirm: (p) => confirmHostKey(p, signal),
+      promptPassword: (p) => promptPassword(p, signal),
+      promptPassphrase: (p) => promptPassphrase(p, signal),
+    },
+    askPassword: (p) => promptPassword(p, signal),
     target: { id: q.connId, name: d?.name ?? q.name ?? q.connId, who, via },
     ensureUnlocked: ensureVaultUnlocked,
     flushSaves: () => void flushVaultSaves(),
@@ -429,8 +433,13 @@ export function setConnVia(via: string | null): void {
 
 export const connTestUi = $state<{ state: ConnTestState }>({ state: idleConnTest() });
 
+/** 도는 시도가 띄운 물음 창 — 회차가 바뀌면(폼 닫기 · 새 시도) 거둔다. 남기면 닫힌 폼의 물음에 답이 가서 테스트를 한 번 더 보낸다 */
+let connTestAsk: AbortController | null = null;
+
 /** 도는 시도의 답은 회차가 버린다 */
 export function clearConnTest(): void {
+  connTestAsk?.abort();
+  connTestAsk = null;
   connTestUi.state = resetConnTest(connTestUi.state);
 }
 
@@ -458,6 +467,9 @@ export async function startConnTest(): Promise<void> {
   const typed = draft.engine === "sqlite" ? "" : connPw.text;
   connTestUi.state = beginConnTest(connTestUi.state, connFormKey(dbPicker.form), Date.now());
   const gen = connTestUi.state.gen;
+  connTestAsk?.abort();
+  const ask = new AbortController();
+  connTestAsk = ask;
   const live = () => connTestUi.state.gen === gen;
   const stream = newConnTestStream();
   const via = draft.via ?? null;
@@ -466,11 +478,11 @@ export async function startConnTest(): Promise<void> {
     open: (password, ssh) => dbTest(stream, draft, password, ssh),
     via,
     gates: {
-      confirm: (p) => (live() ? confirmHostKey(p) : Promise.resolve("reject" as const)),
-      promptPassword: (p) => (live() ? promptPassword({ ...p, noSave: true }) : Promise.resolve(null)),
-      promptPassphrase: (p) => (live() ? promptPassphrase({ ...p, noSave: true }) : Promise.resolve(null)),
+      confirm: (p) => (live() ? confirmHostKey(p, ask.signal) : Promise.resolve("reject" as const)),
+      promptPassword: (p) => (live() ? promptPassword({ ...p, noSave: true }, ask.signal) : Promise.resolve(null)),
+      promptPassphrase: (p) => (live() ? promptPassphrase({ ...p, noSave: true }, ask.signal) : Promise.resolve(null)),
     },
-    askPassword: (p) => (live() ? promptPassword(p) : Promise.resolve(null)),
+    askPassword: (p) => (live() ? promptPassword(p, ask.signal) : Promise.resolve(null)),
     noSave: true,
     target: { id: draft.id, name: draft.name, who, via },
     ...(typed !== "" ? { formPassword: typed } : {}),
@@ -486,6 +498,7 @@ export async function startConnTest(): Promise<void> {
     : out.kind === "cancelled"
       ? ({ kind: "cancelled" } as const)
       : ({ kind: "error", reason: connTestReason(out.raw ?? out.message), message: out.message } as const);
+  if (connTestAsk === ask) connTestAsk = null;
   connTestUi.state = finishConnTest(connTestUi.state, gen, phase);
 }
 
@@ -589,37 +602,4 @@ export async function deleteConn(id: string): Promise<void> {
   } finally {
     dbPicker.busy = false;
   }
-}
-
-// ── 쓰기 켜기 확인 대화 ──
-
-export const dbWriteConfirm = $state<{ open: boolean; target: string }>({ open: false, target: "" });
-let writeResolve: ((ok: boolean) => void) | null = null;
-
-export function dbWriteConfirmVisible(): boolean {
-  return dbWriteConfirm.open;
-}
-
-async function writeTarget(q: QuerySpec): Promise<string> {
-  await ensureDbConns();
-  const d = findDbConn(q.connId);
-  if (!d) return q.name ?? q.connId;
-  const where = d.via ?? (d.engine === "sqlite" ? d.path : d.host);
-  return where ? `${d.name} · ${where}` : d.name;
-}
-
-/** 이미 떠 있으면 앞의 물음은 물러선 것(`false`)으로 닫는다 */
-export async function askDbWrite(q: QuerySpec): Promise<boolean> {
-  const target = await writeTarget(q);
-  writeResolve?.(false);
-  dbWriteConfirm.target = target;
-  dbWriteConfirm.open = true;
-  return new Promise<boolean>((resolve) => (writeResolve = resolve));
-}
-
-export function closeDbWriteConfirm(ok = false): void {
-  dbWriteConfirm.open = false;
-  const r = writeResolve;
-  writeResolve = null;
-  r?.(ok);
 }

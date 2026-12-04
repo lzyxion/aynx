@@ -67,7 +67,7 @@ import { isRemote } from "$lib/app/window.svelte.js";
 import { handheld } from "$lib/app/mobile.svelte.js";
 import { openNextAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { openBranchGraphHere } from "$lib/app/branch-graph.svelte.js";
-import { closeDbWriteConfirm, dbPickerVisible, dbWriteConfirmVisible, escapeDbPicker, openDbPicker } from "$lib/app/query.svelte.js";
+import { dbPickerVisible, escapeDbPicker, openDbPicker } from "$lib/app/query.svelte.js";
 import { askAiAboutLastBlock, askPickerOpen, closeAskPicker } from "$lib/app/ask-ai.svelte.js";
 import { closeCodeTermPicker, codeTermPickerOpen } from "$lib/app/code-to-term.svelte.js";
 import { closeNewDoc, newDocBoxOpen } from "$lib/app/new-doc.svelte.js";
@@ -167,7 +167,6 @@ export function anyModalOpen(): boolean {
     keyPickVisible() ||
     forwardVisible() ||
     dbPickerVisible() ||
-    dbWriteConfirmVisible() ||
     uploadVisible() ||
     remoteEditVisible() ||
     hostFormVisible() ||
@@ -668,11 +667,6 @@ export function onWindowKeydown(ev: KeyboardEvent): void {
     if (dbPickerVisible()) {
       ev.preventDefault();
       escapeDbPicker();
-      return;
-    }
-    if (dbWriteConfirmVisible()) {
-      ev.preventDefault();
-      closeDbWriteConfirm(false);
       return;
     }
     if (uploadVisible()) {

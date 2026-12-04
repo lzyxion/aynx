@@ -51,6 +51,8 @@ pub(crate) enum GuardError {
     Ambiguous,
     /// MySQL 클라이언트 명령이라 서버 SQL 이 아니다.
     Delimiter,
+    /// 셀 편집(`script::plan_edits`)은 줄마다 `UPDATE` 하나만 받는다.
+    EditOnly,
 }
 
 impl GuardError {
@@ -70,20 +72,20 @@ impl GuardError {
                 en: "MySQL executable comments (/*! … */) are not accepted"
             ),
             GuardError::IntoFile => tr!(
-                ko: "읽기 전용 모드에서는 서버에 파일을 쓰는 INTO OUTFILE/DUMPFILE 을 실행하지 않습니다.",
-                en: "Read-only mode does not run INTO OUTFILE/DUMPFILE, which writes a file on the server."
+                ko: "읽기 전용 실행에서는 서버에 파일을 쓰는 INTO OUTFILE/DUMPFILE 을 실행하지 않습니다.",
+                en: "A read-only run does not run INTO OUTFILE/DUMPFILE, which writes a file on the server."
             ),
             GuardError::Transaction { dialect: Dialect::Postgres } => tr!(
-                ko: "PostgreSQL 쓰기 모드는 트랜잭션 문장(BEGIN · COMMIT · ROLLBACK · SAVEPOINT · PREPARE TRANSACTION)을 받지 않습니다 — 여러 문장을 한 트랜잭션으로 묶으려면 위 띠의 스위치를 '수동 커밋'으로 바꾸거나 [트랜잭션 작업 시작]을 쓰세요.",
-                en: "PostgreSQL write mode does not accept transaction statements (BEGIN · COMMIT · ROLLBACK · SAVEPOINT · PREPARE TRANSACTION) — to group statements in one transaction, switch to 'Manual commit' or use [Start transaction] in the bar above."
+                ko: "PostgreSQL: 트랜잭션 문장(BEGIN · COMMIT · ROLLBACK · SAVEPOINT · PREPARE TRANSACTION)은 그대로 실행하지 않습니다. 수식어 없는 BEGIN · COMMIT · ROLLBACK 을 한 문장씩 실행하거나 [시작] · [커밋] · [되돌리기]를 누르세요.",
+                en: "PostgreSQL: transaction statements (BEGIN · COMMIT · ROLLBACK · SAVEPOINT · PREPARE TRANSACTION) are not run as written. Run a plain BEGIN, COMMIT or ROLLBACK on its own, or click [Begin], [Commit] or [Roll back]."
             ),
             GuardError::Transaction { dialect: Dialect::Mysql } => tr!(
-                ko: "MySQL · MariaDB 쓰기 모드는 트랜잭션 문장(BEGIN · START TRANSACTION · COMMIT · ROLLBACK · SAVEPOINT · XA)과 autocommit · completion_type 을 바꾸는 SET 을 받지 않습니다 — 여러 문장을 한 트랜잭션으로 묶으려면 위 띠의 스위치를 '수동 커밋'으로 바꾸거나 [트랜잭션 작업 시작]을 쓰세요.",
-                en: "MySQL · MariaDB write mode does not accept transaction statements (BEGIN · START TRANSACTION · COMMIT · ROLLBACK · SAVEPOINT · XA) or SET statements that change autocommit · completion_type — to group statements in one transaction, switch to 'Manual commit' or use [Start transaction] in the bar above."
+                ko: "MySQL · MariaDB: 트랜잭션 문장(BEGIN · START TRANSACTION · COMMIT · ROLLBACK · SAVEPOINT · XA)과 autocommit · completion_type 을 바꾸는 SET 은 그대로 실행하지 않습니다. 수식어 없는 BEGIN · COMMIT · ROLLBACK 을 한 문장씩 실행하거나 [시작] · [커밋] · [되돌리기]를 누르세요.",
+                en: "MySQL · MariaDB: transaction statements (BEGIN · START TRANSACTION · COMMIT · ROLLBACK · SAVEPOINT · XA) and SET statements that change autocommit · completion_type are not run as written. Run a plain BEGIN, COMMIT or ROLLBACK on its own, or click [Begin], [Commit] or [Roll back]."
             ),
             GuardError::Transaction { dialect: Dialect::Sqlite } => tr!(
-                ko: "SQLite 쓰기 모드는 트랜잭션 문장(BEGIN · COMMIT · END · ROLLBACK · SAVEPOINT · RELEASE)을 받지 않습니다 — 여러 문장을 한 트랜잭션으로 묶으려면 위 띠의 스위치를 '수동 커밋'으로 바꾸거나 [트랜잭션 작업 시작]을 쓰세요.",
-                en: "SQLite write mode does not accept transaction statements (BEGIN · COMMIT · END · ROLLBACK · SAVEPOINT · RELEASE) — to group statements in one transaction, switch to 'Manual commit' or use [Start transaction] in the bar above."
+                ko: "SQLite: 트랜잭션 문장(BEGIN · COMMIT · END · ROLLBACK · SAVEPOINT · RELEASE)은 그대로 실행하지 않습니다. 수식어 없는 BEGIN · COMMIT · ROLLBACK 을 한 문장씩 실행하거나 [시작] · [커밋] · [되돌리기]를 누르세요.",
+                en: "SQLite: transaction statements (BEGIN · COMMIT · END · ROLLBACK · SAVEPOINT · RELEASE) are not run as written. Run a plain BEGIN, COMMIT or ROLLBACK on its own, or click [Begin], [Commit] or [Roll back]."
             ),
             GuardError::ImplicitCommit => tr!(
                 ko: "트랜잭션 작업 중에는 MySQL · MariaDB 가 암묵적으로 커밋하는 문장(DDL · 계정 · 권한 · 관리 문장 · LOAD DATA)을 실행하지 않습니다 — [커밋]이나 [되돌리기]로 작업을 끝낸 뒤 스위치가 '자동 커밋'인 상태로 실행하세요.",
@@ -110,14 +112,18 @@ impl GuardError {
                 en: "DELIMITER is a mysql client command and is not supported — scripts are split only on semicolons."
             ),
             GuardError::SessionLock => tr!(
-                ko: "MySQL · MariaDB 쓰기 모드는 세션에 남는 잠금(LOCK TABLES · UNLOCK · FLUSH TABLES … WITH READ LOCK / FOR EXPORT)을 받지 않습니다 — 타일을 떠나도 연결이 잠금을 쥔 채 남습니다.",
-                en: "MySQL · MariaDB write mode does not accept locks that stay on the session (LOCK TABLES · UNLOCK · FLUSH TABLES … WITH READ LOCK / FOR EXPORT) — the connection would keep holding them after you leave the tile."
+                ko: "MySQL · MariaDB: 세션에 남는 잠금(LOCK TABLES · UNLOCK · FLUSH TABLES … WITH READ LOCK / FOR EXPORT)은 실행하지 않습니다. 타일을 떠나도 연결이 잠금을 쥔 채 남기 때문입니다.",
+                en: "MySQL · MariaDB: locks that stay on the session (LOCK TABLES · UNLOCK · FLUSH TABLES … WITH READ LOCK / FOR EXPORT) are not run. The connection would keep holding them after you leave the tile."
+            ),
+            GuardError::EditOnly => tr!(
+                ko: "셀 편집은 UPDATE 문장 하나씩만 보냅니다",
+                en: "Cell edits send one UPDATE statement at a time"
             ),
             GuardError::ReadOnly { dialect, .. } => {
                 let list = allowed(*dialect).join(" · ");
                 tr!(
-                    ko: "읽기 전용 모드에서는 조회 문장({list})만 실행합니다. 위 띠의 '읽기 전용'을 눌러 쓰기를 켜면 실행할 수 있습니다.",
-                    en: "Read-only mode runs only query statements ({list}). Click 'Read-only' in the bar above to turn on writing."
+                    ko: "읽기 전용 실행에서는 조회 문장({list})만 실행합니다.",
+                    en: "A read-only run accepts only query statements ({list})."
                 )
             }
         }

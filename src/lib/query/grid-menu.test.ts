@@ -37,4 +37,29 @@ describe("gridMenuRows", () => {
     const rows = gridMenuRows({ ...base, follow: "t", refs: [{ table: "x", columns: ["a"], ok: true }] }, tr);
     for (const r of rows) if (r.icon) expect(UI_ICONS).toHaveProperty(r.icon);
   });
+
+  it("편집이 켜진 표 — 편집 · 값 자세히 보기 · NULL 로 · 원래 값으로 뒤에 구분선 · 복사", () => {
+    const rows = gridMenuRows({ ...base, edit: { editable: true, nullable: false, changed: false } }, tr);
+    expect(ids(rows)).toEqual(["tool:edit", "tool:detail", "tool:null", "tool:revert", "tool:copy", "copy-as▸", "filter▸"]);
+    const by = (a: string) => rows.find((r) => !isGroup(r) && r.action === a)!;
+    expect([by("tool:edit").disabled, by("tool:null").disabled, by("tool:revert").disabled]).toEqual([false, true, true]);
+    expect(by("tool:copy").separator).toBe(true);
+    expect((by("tool:detail") as { hint?: string }).hint).toBe("Enter");
+    for (const r of rows) if (r.icon) expect(UI_ICONS).toHaveProperty(r.icon);
+  });
+
+  it("고칠 수 없는 칸(잘림 · 바이트)은 편집 · NULL 로를 흐리고, 바꾼 칸만 원래 값으로", () => {
+    const rows = gridMenuRows({ ...base, edit: { editable: false, nullable: true, changed: true } }, tr);
+    const by = (a: string) => rows.find((r) => !isGroup(r) && r.action === a)!;
+    expect([by("tool:edit").disabled, by("tool:detail").disabled, by("tool:null").disabled, by("tool:revert").disabled]).toEqual([
+      true,
+      undefined,
+      true,
+      false,
+    ]);
+  });
+
+  it("편집이 꺼진 표는 복사 앞에 구분선이 없다", () => {
+    expect(gridMenuRows(base, tr)[0]).toMatchObject({ action: "tool:copy", separator: false });
+  });
 });

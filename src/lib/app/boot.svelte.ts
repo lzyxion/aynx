@@ -42,6 +42,7 @@ import {
   flushTabSave,
   unsavedDocPanesInWindow,
   dbTxPanesInWindow,
+  dbEditPanesInWindow,
   workingPanesInWindow,
   residentWindowTabs,
   revealPane,
@@ -49,6 +50,7 @@ import {
 } from "$lib/app/tabs.svelte.js";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { confirmDbTxClose } from "$lib/app/db-tx";
+import { confirmDbEditsClose } from "$lib/app/db-edits";
 import { confirmWorkingClose, setTileWorkProbe } from "$lib/app/working-tiles";
 import {
   closeWindowSessions,
@@ -315,6 +317,22 @@ function watchWindowClose(): Promise<() => void> {
         return;
       }
       leaveConfirmed = true;
+    }
+    // 데이터 탭에 모아 둔(적용 안 한) 셀 변경은 창과 함께 사라진다
+    const editPanes = dbEditPanesInWindow();
+    if (editPanes.length > 0) {
+      closeAsking = true;
+      let go = false;
+      try {
+        go = await confirmDbEditsClose(editPanes, docNameOf);
+      } finally {
+        closeAsking = false;
+      }
+      if (!go) {
+        leaveConfirmed = false;
+        cancel();
+        return;
+      }
     }
     // 보조 창이 사라지면 연결이 닫혀 서버가 열린 트랜잭션을 되돌린다
     const txPanes = dbTxPanesInWindow();

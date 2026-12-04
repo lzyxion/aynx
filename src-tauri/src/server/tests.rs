@@ -162,7 +162,7 @@ fn grades_are_checked_per_op() {
         assert_eq!(frame::check_grade(op, Grade::Write).unwrap_err().code, code::GRADE_MISMATCH, "{op}");
         assert!(super::db_ops::is_db_op(op), "{op}");
     }
-    for op in ["db_open", "db_test", "db_query", "db_cancel", "db_set_write", "db_close", "db_tx", "db_script"] {
+    for op in ["db_open", "db_test", "db_query", "db_cancel", "db_set_write", "db_close", "db_tx", "db_script", "db_edit_apply"] {
         assert!(frame::check_grade(op, Grade::Write).is_ok(), "{op}");
         assert_eq!(frame::check_grade(op, Grade::Read).unwrap_err().code, code::GRADE_MISMATCH, "{op}");
         assert_eq!(frame::check_grade(op, Grade::Approve).unwrap_err().code, code::APPROVE_REFUSED, "{op}");
@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 50, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 51, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,7 +227,9 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 50);
+    assert_eq!(frame::PROTOCOL_MAX, 51);
+    // 판 51(데이터 탭 셀 편집 — 새 op `db_edit_apply`(쓰기) · 결과 칸 `cutCells`) — MIN 은 그대로 · 낮은 서버면 GUI 가 편집을 끈다.
+    assert_eq!(frame::DB_EDIT_PROTOCOL, 51);
     // 판 50(사이드 채팅 열기의 `cli: "agy"` — 새 op 없음) — MIN 은 그대로 · 낮은 서버에는 GUI 프록시가 agy 사이드 채팅 열기를 보내지 않는다.
     assert_eq!(frame::SIDE_CHAT_AGY_PROTOCOL, 50);
     // 판 49(채팅 타일 열기의 `cli: "agy"` — 새 op 없음) — MIN 은 그대로 · 낮은 서버에는 GUI 프록시가 agy 열기를 보내지 않는다.
@@ -1906,7 +1908,8 @@ pub(in crate::server) mod live {
         let open = json!({ "stream": "tile-db-1", "window": "main", "conn": conn, "lang": "en" });
         let o = ok_body(ask(&mut a, i, sn, Grade::Write, "db_open", open).await);
         assert_eq!(o["dialect"], "sqlite");
-        assert_eq!((o["writable"].as_bool(), o["reattached"].as_bool(), o["lease"].as_u64()), (Some(false), Some(false), Some(1)));
+        // 사람 타일의 연결은 처음부터 쓰기다(읽기 전용 모드 없음).
+        assert_eq!((o["writable"].as_bool(), o["reattached"].as_bool(), o["lease"].as_u64()), (Some(true), Some(false), Some(1)));
         assert!(o["serverVersion"].as_str().unwrap().starts_with("SQLite 3."), "{o}");
         let handle = o["handle"].as_u64().unwrap();
         let q = |lease: u64, sql: &str| json!({ "handle": handle, "lease": lease, "sql": sql, "queryId": "q1", "maxRows": 2 });
@@ -1943,7 +1946,9 @@ pub(in crate::server) mod live {
             }
             other => panic!("옛 임대가 통과: {other:?}"),
         }
-        // 읽기 전용 — INSERT 거절(엔진 readonly()) · 다중 문장·ATTACH 거절(가드).
+        // 읽기 전용(옛 GUI 의 쓰기 끄기 — op 는 남는다) — INSERT 거절(엔진 readonly()) · 다중 문장·ATTACH 거절(가드).
+        let off = ok_body(ask(&mut a, i, sn, Grade::Write, "db_set_write", json!({ "handle": handle, "lease": 2, "on": false })).await);
+        assert_eq!(off["writable"], false);
         for sql in ["INSERT INTO t(name) VALUES ('x')", "SELECT 1; SELECT 2", "ATTACH 'x.db' AS x"] {
             assert_eq!(err_code(ask(&mut a, i, sn, Grade::Write, "db_query", q(2, sql)).await), db, "{sql}");
         }
@@ -2452,7 +2457,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 50);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 51);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });
@@ -2606,7 +2611,7 @@ pub(in crate::server) mod live {
         }
         assert!(!names.contains(&"life-8"), "리로드로 떼어 둔 것은 목록에 없다: {names:?}");
         let r6 = &rows.iter().find(|(s, _)| s == "life-6").unwrap().1;
-        assert_eq!((r6["home"].as_str(), r6["conn"].as_str(), r6["writable"].as_bool(), r6["inTx"].as_bool()), (Some("tray-main"), conn["id"].as_str(), Some(false), Some(false)), "{r6}");
+        assert_eq!((r6["home"].as_str(), r6["conn"].as_str(), r6["writable"].as_bool(), r6["inTx"].as_bool()), (Some("tray-main"), conn["id"].as_str(), Some(true), Some(false)), "{r6}");
         assert!(r6["detachedAt"].as_u64().is_some() && r6["unclaimed"] == false, "{r6}");
         // 서버 고아 시계가 세션으로 센다(사람이 닫거나 붙일 때까지 서버가 산다).
         assert!(crate::db::table::kept_count() >= 3);
@@ -2760,7 +2765,9 @@ pub(in crate::server) mod live {
         assert_eq!(ok_body(call(&mut old, 1, Grade::Read, "hello", hello(7, 8)).await)["protocol"], 8);
         assert_eq!(err_code(call(&mut old, 2, Grade::Write, "db_tx", txop(h, 1, "state", 0)).await), code::PROTOCOL_MISMATCH);
         drop(old);
-        assert!(db_err(call(&mut a, req(), Grade::Write, "db_tx", txop(h, 1, "begin", 0)).await).contains("쓰기"));
+        // 사람 연결은 쓰기로 열린다 — 읽기 전용 거절은 옛 GUI 의 쓰기 끄기로 세운다.
+        ok_body(call(&mut a, req(), Grade::Write, "db_set_write", json!({ "handle": h, "lease": 1, "on": false })).await);
+        assert!(db_err(call(&mut a, req(), Grade::Write, "db_tx", txop(h, 1, "begin", 0)).await).contains("읽기 전용"));
         ok_body(call(&mut a, req(), Grade::Write, "db_set_write", json!({ "handle": h, "lease": 1, "on": true })).await);
 
         // ── ② 시작 → 문장 → 커밋 ──
@@ -2954,11 +2961,11 @@ pub(in crate::server) mod live {
             None => json!({ "handle": h, "lease": lease, "on": on }),
         };
 
-        // ── ① 기본 켬 · 읽기 전용에서는 끌 수 없다 ──
+        // ── ① 기본 켬 · 읽기 전용에서는 끌 수 없다(쓰기로 열린 연결을 같은 요청이 먼저 끈다) ──
         let o = ok_body(call(&mut a, req(), Grade::Write, "db_open", open("ac-1")).await);
         let h = o["handle"].as_u64().unwrap();
         assert_eq!(o["autoCommit"], true, "{o}");
-        assert!(db_err(call(&mut a, req(), Grade::Write, "db_set_write", sw(h, 1, false, Some(false))).await).contains("쓰기"));
+        assert!(db_err(call(&mut a, req(), Grade::Write, "db_set_write", sw(h, 1, false, Some(false))).await).contains("읽기 전용"));
         let w = ok_body(call(&mut a, req(), Grade::Write, "db_set_write", sw(h, 1, true, Some(false))).await);
         assert_eq!((w["writable"].as_bool(), w["autoCommit"].as_bool()), (Some(true), Some(false)), "{w}");
 
@@ -3192,7 +3199,8 @@ pub(in crate::server) mod live {
         assert_eq!(err_code(call(&mut old, 2, Grade::Write, "db_script", sc(h, 1, "SELECT 1", 0)).await), code::PROTOCOL_MISMATCH);
         drop(old);
 
-        // ── ② 읽기 전용 — 여러 SELECT 를 한 요청으로(결과는 문장별) ──
+        // ── ② 읽기 전용(옛 GUI 의 쓰기 끄기) — 여러 SELECT 를 한 요청으로(결과는 문장별) ──
+        ok_body(call(&mut a, req(), Grade::Write, "db_set_write", json!({ "handle": h, "lease": 1, "on": false })).await);
         let r = ok_body(call(&mut a, req(), Grade::Write, "db_script", sc(h, 1, &format!("SELECT count(*) FROM t /* {SQL_MARK} */; SELECT 2"), 0)).await);
         assert_eq!((r["outcome"].as_str(), r["results"].as_array().map(Vec::len)), (Some("readOnly"), Some(2)), "{r}");
         assert_eq!(r["results"][0]["rows"], json!([[1]]));

@@ -53,6 +53,8 @@ mod tx_verdict_tests;
 #[cfg(test)]
 mod script_tests;
 #[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
 mod ai_tests;
 #[cfg(test)]
 #[path = "db/tests/ai_write.rs"]
@@ -113,6 +115,9 @@ pub(crate) struct ColumnOut {
     pub ty: String,
 }
 
+/// 네트워크 엔진이 받은 행을 화면 꼴로 펴 낸 것 — 컬럼 · 행 · 행 상한에 잘림 · 잘린 칸([`QueryOut::cut_cells`]).
+pub(crate) type Shaped = (Vec<ColumnOut>, Vec<Vec<serde_json::Value>>, bool, Vec<[usize; 2]>);
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct QueryOut {
@@ -120,8 +125,15 @@ pub(crate) struct QueryOut {
     pub rows: Vec<Vec<serde_json::Value>>,
     pub truncated: bool,
     pub cell_truncated: bool,
+    /// 판 51 — [`value::CELL_MAX`] 에서 자른 칸의 `[행, 열]`(실린 행만). 데이터 탭이 잘린 칸 · 그 칸을 키로 쓰는 행을 편집에서 뺀다.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cut_cells: Vec<[usize; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub affected: Option<u64>,
+    /// WHERE 가 짚은 행 수가 `affected`(바뀐 행 수)와 다를 때만 — MySQL 은 값이 같은 행을 바뀐 수에서 뺀다(`Rows matched`).
+    /// 셀 편집의 "정확히 한 행" 검사(`script::Ctl`)만 읽는다 — 화면에는 싣지 않는다.
+    #[serde(skip)]
+    pub matched: Option<u64>,
     pub elapsed_ms: u64,
     /// 표가 채운다(엔진은 늘 `None`). 판 8 GUI 는 모르는 칸이라 무시한다.
     #[serde(skip_serializing_if = "Option::is_none")]

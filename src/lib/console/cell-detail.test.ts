@@ -82,18 +82,12 @@ describe("cellLink — DB · 원격 파일의 연결 상태", () => {
     ...over,
   });
 
-  it("쿼리 타일은 사본의 상태 · 쓰기 켬(연결됐을 때만), 사본이 없으면 모름", () => {
+  it("쿼리 타일은 사본의 상태, 사본이 없으면 모름", () => {
     const q = pane({ kind: "query", query: { connId: "c1" } });
     expect(cellLink(q, src())).toBeNull();
-    expect(cellLink(q, src({ queryLive: () => ({ state: "open", writable: true }) }))).toEqual({ state: "open", writable: true });
-    expect(cellLink(q, src({ queryLive: () => ({ state: "connecting", writable: false }) }))).toEqual({
-      state: "connecting",
-      writable: false,
-    });
-    expect(cellLink(q, src({ queryLive: () => ({ state: "closed", writable: true }) }))).toEqual({
-      state: "closed",
-      writable: false,
-    });
+    expect(cellLink(q, src({ queryLive: () => ({ state: "open" }) }))).toEqual({ state: "open" });
+    expect(cellLink(q, src({ queryLive: () => ({ state: "connecting" }) }))).toEqual({ state: "connecting" });
+    expect(cellLink(q, src({ queryLive: () => ({ state: "closed" }) }))).toEqual({ state: "closed" });
   });
 
   it("SFTP · 원격 문서는 원본 터미널 — 없거나 끊김이면 끊김", () => {

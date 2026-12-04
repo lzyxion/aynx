@@ -752,9 +752,14 @@
             pane={item.pane}
             visible={item.shown}
             onmenu={(x, y, ctx) => {
-              // 채팅 본문 우클릭(입력 칸은 브라우저 기본 메뉴 그대로)
+              // 채팅 본문 우클릭
               tmc.tileMenuTrigger = null;
               openTileMenu(item, x, y, ctx);
+            }}
+            onfieldmenu={(x, y, menu) => {
+              // 입력 칸 우클릭 — 편집 메뉴(줄은 채팅 타일이 지어 온다)
+              tmc.tileMenuTrigger = null;
+              openTileMenu(item, x, y, null, menu);
             }}
           />
         {:else if item.pane.kind === "run"}
@@ -765,7 +770,7 @@
               pane={item.pane}
               visible={item.shown}
               onmenu={(x, y, grid) => {
-                // 결과 표 칸 우클릭 — 문서 본문 우클릭과 같은 상자 · 같은 통로(줄은 표가 지어 온다)
+                // 결과 표 칸 · 스크립트 편집기 우클릭 — 문서 본문 우클릭과 같은 상자 · 같은 통로(줄은 표 · 편집기가 지어 온다)
                 tmc.tileMenuTrigger = null;
                 openTileMenu(item, x, y, null, grid);
               }}

@@ -224,7 +224,7 @@ const stub = () => `
         const h = nextHandle++;
         const d = args?.conn?.id === ${q(CONN_LITE.id)} ? 'sqlite' : 'postgres';
         dialects[h] = d;
-        return Promise.resolve({ handle: h, lease: 1, dialect: d, serverVersion: d === 'sqlite' ? '3.45.0' : '16.2', writable: false, reattached: !!args?.reattachOnly, scripts: true });
+        return Promise.resolve({ handle: h, lease: 1, dialect: d, serverVersion: d === 'sqlite' ? '3.45.0' : '16.2', writable: true, reattached: !!args?.reattachOnly, scripts: true });
       }
       if (cmd === 'db_schema') return Promise.resolve(dialects[args.handle] === 'sqlite' ? { schemas: [{ name: 'main' }] } : { schemas: [{ name: 'public' }, { name: 'audit' }] });
       if (cmd === 'db_objects') {

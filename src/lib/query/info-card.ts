@@ -55,17 +55,9 @@ export function queryInfoCard(c: QueryCardIn, tr: Tr): InfoCard {
   if (conn && conn.engine !== "sqlite") {
     push("tls", tr(`app.query.form.tls.${conn.tls_mode ?? "prefer"}` as "app.query.form.tls.prefer"));
   }
-  if (state === "open" && live) {
-    push(
-      "mode",
-      !live.writable
-        ? tr("pane.query.readOnly")
-        : live.autoCommit === undefined
-          ? tr("pane.header.info.card.mode.write")
-          : live.autoCommit
-            ? tr("pane.header.info.card.mode.write.auto")
-            : tr("pane.header.info.card.mode.write.manual"),
-    );
+  // 사람 연결은 늘 쓰기라 모드는 커밋 방식뿐이다 — 판 12 서버(모름)면 줄이 없다
+  if (state === "open" && live?.autoCommit !== undefined) {
+    push("mode", live.autoCommit ? tr("pane.query.autoCommit") : tr("pane.query.autoCommit.manual"));
   }
   if (c.ai !== "off") push("ai", tr(`pane.query.ask.level.${c.ai}` as "pane.query.ask.level.read"));
   return { rows, warnings: [] };

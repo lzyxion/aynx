@@ -134,7 +134,8 @@ export interface HostKeyPrompt {
   allowOnce: boolean;
 }
 
-export type ConfirmHostKey = (prompt: HostKeyPrompt) => Promise<HostKeyDecision>;
+/** `signal` 이 끊기면(물은 타일이 닫힘) 창을 거두고 `"reject"` 로 답한다 */
+export type ConfirmHostKey = (prompt: HostKeyPrompt, signal?: AbortSignal) => Promise<HostKeyDecision>;
 
 export interface PasswordPrompt {
   alias: string;
@@ -162,7 +163,7 @@ export interface DbPasswordTarget {
 }
 
 /** 돌려준 문자열은 invoke 한 번에만 쓰이고 곧바로 버려진다 */
-export type PromptPassword = (prompt: PasswordPrompt) => Promise<string | null>;
+export type PromptPassword = (prompt: PasswordPrompt, signal?: AbortSignal) => Promise<string | null>;
 
 /** 틀린 값으로 서버의 인증 시도 한도를 태우지 않게 막는다 */
 export const MAX_PASSWORD_ATTEMPTS = 3;
@@ -181,7 +182,7 @@ export interface PassphrasePrompt {
 }
 
 /** 돌려준 값을 금고에 담는 것은 프런트다(`app/prompts` 의 `flushVaultSaves`) — 세션 열기는 담는 일을 알 필요가 없다 */
-export type PromptPassphrase = (prompt: PassphrasePrompt) => Promise<string | null>;
+export type PromptPassphrase = (prompt: PassphrasePrompt, signal?: AbortSignal) => Promise<string | null>;
 
 /** 키 파일 하나당 센다 */
 export const MAX_PASSPHRASE_ATTEMPTS = 3;

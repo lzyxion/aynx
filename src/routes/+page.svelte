@@ -102,7 +102,6 @@
   import KeyPickDialog from "$lib/dialogs/KeyPickDialog.svelte";
   import ForwardDialog from "$lib/dialogs/ForwardDialog.svelte";
   import DbPickerDialog from "$lib/dialogs/DbPickerDialog.svelte";
-  import DbWriteDialog from "$lib/dialogs/DbWriteDialog.svelte";
   import { addHostDb, openHostDb } from "$lib/app/query.svelte.js";
   import UploadDialog from "$lib/dialogs/UploadDialog.svelte";
   import RemoteEditDialog from "$lib/dialogs/RemoteEditDialog.svelte";
@@ -807,7 +806,6 @@
 
 <ForwardDialog />
 <DbPickerDialog />
-<DbWriteDialog />
 <UploadDialog />
 <RemoteEditDialog />
 <!-- 가림막이 떠 있으면 그리지 않는다 -->

@@ -1,17 +1,19 @@
 <script lang="ts">
-  /** 쿼리 타일의 실행 줄 — 상태와 명령은 부모가 쥐고 여기는 그리기만 한다 */
+  /**
+   * 쿼리 타일의 실행 줄 — 상태와 명령은 부모가 쥐고 여기는 그리기만 한다.
+   * 왼쪽은 `자동 | 수동` 스위치 하나다(사람 연결은 늘 쓰기 — 읽기 전용 모드는 없다). 수동이면 [시작] [커밋] [되돌리기] 가 서고,
+   * 작업이 열리면 스위치는 숨고 그 자리에 "트랜잭션 활성화" 칩이 선다. 경과 · 방치 경고 · [연장] 은 결과 칸(`QueryView`)에 있다.
+   */
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { displayCombo } from "$lib/keybindings";
   import type { DbAiLevel } from "$lib/db-ai";
   import type { DbOpened, DbTxAction } from "$lib/query/query-backend";
-  import type { WritePill } from "$lib/query/write-toggle";
   import type { AutoCommitToggle } from "$lib/query/auto-commit";
   import type { RunLineFit } from "$lib/query/bar-fit";
   import { formatClock, type TxButtons, type TxChip, type TxSeen } from "$lib/query/tx-work";
 
   let {
-    pill,
     fit,
     acToggle,
     txShown,
@@ -19,7 +21,6 @@
     txSupported,
     opened,
     chip,
-    chipLabel,
     tx,
     askLevel,
     askCombo,
@@ -29,7 +30,6 @@
     scriptSupported,
     runOff,
     scriptTitle,
-    onPill,
     onModeKey,
     setAutoCommit,
     txCall,
@@ -38,7 +38,6 @@
     cancel,
     run,
   }: {
-    pill: WritePill;
     fit: RunLineFit;
     acToggle: AutoCommitToggle;
     txShown: boolean;
@@ -46,7 +45,6 @@
     txSupported: boolean;
     opened: DbOpened | null;
     chip: TxChip | null;
-    chipLabel: string;
     tx: TxSeen | null;
     askLevel: DbAiLevel;
     askCombo: string | null;
@@ -56,7 +54,6 @@
     scriptSupported: boolean;
     runOff: boolean;
     scriptTitle: string;
-    onPill: () => Promise<void>;
     onModeKey: (ev: KeyboardEvent) => void;
     setAutoCommit: (on: boolean) => Promise<void>;
     txCall: (action: DbTxAction) => Promise<void>;
@@ -65,32 +62,29 @@
     cancel: () => boolean;
     run: () => Promise<void>;
   } = $props();
+
+  const working = $derived(chip !== null);
 </script>
 
 <div class="runline" role="toolbar" aria-label={t("pane.query.runline")} data-query-runline>
-  <button
-    type="button"
-    class="ro"
-    class:on={pill.writable}
-    disabled={pill.disabled}
-    aria-pressed={pill.writable}
-    aria-label={pill.writable ? t("pane.query.write") : t("pane.query.readOnly")}
-    title={pill.writable ? t("pane.query.write.title") : t("pane.query.readOnly.title")}
-    onclick={() => void onPill()}
-    data-query-readonly={pill.writable ? undefined : ""}
-    data-query-writable={pill.writable ? "" : undefined}
-    ><UiIcon name={pill.writable ? "lock-open" : "lock"} size={11} />{#if fit.pillLabel}<span class="ro-label"
-        >{pill.writable ? t("pane.query.write") : t("pane.query.readOnly")}</span
-      >{/if}</button
-  >
+  {#if txSupported && opened && chip}
+    <span
+      class="txstat"
+      class:warn={chip.warn}
+      title={t("pane.query.tx.chip.title", { n: chip.statements, elapsed: chip.elapsed, left: formatClock(chip.idleLeftMs) })}
+      data-query-tx={tx?.view.state}
+      data-query-tx-warn={chip.warn ? "" : undefined}
+    >
+      <span class="dot" aria-hidden="true"></span>
+      {#if fit.chipLabel}<span class="tx-label">{t("pane.query.tx.active")}</span>{/if}
+    </span>
+  {/if}
   {#if acToggle.shown}
     <div
       class="seg"
-      class:locked={acToggle.lockedByWork}
       role="radiogroup"
       aria-label={t("pane.query.commitMode")}
       tabindex="-1"
-      title={acToggle.lockedByWork ? t("pane.query.autoCommit.locked") : undefined}
       onkeydown={onModeKey}
       data-query-autocommit={acToggle.on ? "on" : "off"}
     >
@@ -100,7 +94,7 @@
         aria-checked={acToggle.on}
         aria-disabled={acToggle.disabled}
         tabindex={acToggle.on ? 0 : -1}
-        title={acToggle.lockedByWork ? t("pane.query.autoCommit.locked") : t("pane.query.autoCommit.on.title")}
+        title={t("pane.query.autoCommit.on.title")}
         onclick={() => void setAutoCommit(true)}
         data-query-commit-mode="auto">{t("pane.query.commitMode.auto")}</button
       ><button
@@ -109,7 +103,7 @@
         aria-checked={!acToggle.on}
         aria-disabled={acToggle.disabled}
         tabindex={acToggle.on ? -1 : 0}
-        title={acToggle.lockedByWork ? t("pane.query.autoCommit.locked") : t("pane.query.autoCommit.off.title")}
+        title={t("pane.query.autoCommit.off.title")}
         onclick={() => void setAutoCommit(false)}
         data-query-commit-mode="manual"
         >{fit.modeLong ? t("pane.query.commitMode.manual") : t("pane.query.commitMode.manual.short")}</button
@@ -117,11 +111,11 @@
     </div>
   {/if}
   {#if txShown}
-    {#if fit.idleTx || txb.begin.shown}
+    {#if fit.idleTx || !working}
       <button
         type="button"
         class="tb"
-        disabled={!txb.begin.shown || txb.begin.disabled}
+        disabled={txb.begin.disabled}
         title={t("pane.query.tx.begin.title")}
         aria-label={t("pane.query.tx.begin")}
         onclick={() => void txCall("begin")}
@@ -129,11 +123,11 @@
         >{#if fit.txLabels}{t("pane.query.tx.begin.short")}{:else}<UiIcon name="list-checks" size={12} />{/if}</button
       >
     {/if}
-    {#if fit.idleTx || txb.end.shown}
+    {#if fit.idleTx || working}
       <button
         type="button"
         class="tb"
-        disabled={!txb.end.shown || txb.end.disabled}
+        disabled={txb.end.disabled}
         title={t("pane.query.tx.commit.title")}
         aria-label={t("pane.query.tx.commit")}
         onclick={() => void txCall("commit")}
@@ -143,36 +137,12 @@
       <button
         type="button"
         class="tb"
-        disabled={!txb.end.shown || txb.end.disabled}
+        disabled={txb.end.disabled}
         title={t("pane.query.tx.rollback.title")}
         aria-label={t("pane.query.tx.rollback")}
         onclick={() => void txCall("rollback")}
         data-query-tx-rollback
         >{#if fit.txLabels}{t("pane.query.tx.rollback")}{:else}<UiIcon name="undo" size={12} />{/if}</button
-      >
-    {/if}
-  {/if}
-  {#if txSupported && opened && chip}
-    <span
-      class="txstat"
-      class:warn={chip.warn}
-      title={t("pane.query.tx.chip.title", { n: chip.statements, elapsed: chip.elapsed, left: formatClock(chip.idleLeftMs) })}
-      data-query-tx={tx?.view.state}
-      data-query-tx-warn={chip.warn ? "" : undefined}
-    >
-      {#if chip.warn}<UiIcon name="warning" size={12} />{:else}<span class="dot" aria-hidden="true"></span>{/if}
-      {#if chipLabel}<span class="tx-label">{chipLabel}</span>{/if}
-    </span>
-    {#if txb.extend.shown}
-      <button
-        type="button"
-        class="tb warn"
-        disabled={txb.extend.disabled}
-        title={t("pane.query.tx.extend.title")}
-        aria-label={t("pane.query.tx.extend")}
-        onclick={() => void txCall("extend")}
-        data-query-tx-extend
-        >{#if fit.txLabels}{t("pane.query.tx.extend")}{:else}<UiIcon name="refresh" size={12} />{/if}</button
       >
     {/if}
   {/if}
@@ -214,52 +184,6 @@
 </div>
 
 <style>
-  /* 쓰기 켬은 의미색(위험)만 쓴다 — 새 색 없음(끊김 띠 · 취소 단추와 같은 토큰) */
-  .ro {
-    flex: 0 0 auto;
-    align-self: center;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 1px 8px;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    line-height: 1.6;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    background: var(--bg-chip);
-    color: var(--fg-chip);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .ro:hover:not(:disabled) {
-    color: var(--fg);
-    background: var(--bg-hover);
-  }
-
-  .ro.on {
-    color: var(--err);
-    background: var(--err-soft);
-    border-color: color-mix(in srgb, var(--err) 45%, transparent);
-    font-weight: var(--fw-semibold);
-  }
-
-  .ro.on:hover:not(:disabled) {
-    color: var(--err);
-    background: color-mix(in srgb, var(--err) 22%, var(--err-soft));
-  }
-
-  .ro:disabled {
-    cursor: default;
-    opacity: 0.6;
-  }
-
-  .ro:focus-visible {
-    outline: 1px solid var(--focus-border);
-    outline-offset: 1px;
-  }
-
   .sp {
     flex: 1 1 auto;
   }
@@ -317,11 +241,6 @@
     cursor: not-allowed;
   }
 
-  /* 많이 흐리면 "꺼짐" 으로 읽힌다 — 덜 흐리게 */
-  .seg.locked {
-    opacity: 0.7;
-  }
-
   .seg button:focus-visible {
     outline: 1px solid var(--focus-border);
     outline-offset: -1px;
@@ -373,12 +292,6 @@
     color: var(--fg-3);
   }
 
-  .tb.warn {
-    color: var(--warn);
-    border-color: color-mix(in srgb, var(--warn) 55%, transparent);
-    background: var(--warn-soft);
-  }
-
   .tb.run {
     color: var(--on-accent);
     background: var(--accent);
@@ -406,15 +319,19 @@
     background: color-mix(in srgb, var(--err) 88%, var(--fg));
   }
 
+  /* 스위치 자리에 서는 알약 — 방치 상한이 다가오면 색만 경고색으로 바뀐다 */
   .txstat {
     flex: 0 1 auto;
     min-width: 0;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    margin-left: 2px;
-    color: var(--fg-1);
-    font-variant-numeric: tabular-nums;
+    padding: 2px 8px;
+    line-height: 1.4;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--on-accent-soft);
     white-space: nowrap;
     overflow: hidden;
   }
@@ -431,11 +348,17 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    font-weight: var(--fw-semibold);
   }
 
   .txstat.warn {
     color: var(--warn);
-    font-weight: var(--fw-semibold);
+    background: var(--warn-soft);
+    border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+  }
+
+  .txstat.warn .dot {
+    background: var(--warn);
   }
 
   .elapsed {

@@ -48,22 +48,22 @@ function queryDetail(conn: DbConn | null, tr: Tr): string | null {
 }
 
 /** SFTP · 원격 문서는 원본 터미널의 세션을 빌려 쓴다 — 원본 카드가 없거나(원본 타일을 닫음) 끊김이면 끊김 */
-export type CellLink = { state: "open" | "connecting" | "closed"; writable: boolean };
+export type CellLink = { state: "open" | "connecting" | "closed" };
 
 export interface LinkSources {
-  queryLive: (paneId: string) => { state: "connecting" | "open" | "closed"; writable: boolean } | null;
+  queryLive: (paneId: string) => { state: "connecting" | "open" | "closed" } | null;
   sourceState: (paneId: string) => SessionCard["state"] | null;
 }
 
 export function cellLink(pane: PaneSpec, src: LinkSources): CellLink | null {
   if (pane.kind === "query") {
     const live = src.queryLive(pane.id);
-    return live ? { state: live.state, writable: live.state === "open" && live.writable } : null;
+    return live ? { state: live.state } : null;
   }
   const remote = pane.kind === "sftp" || ((pane.kind === "doc" || pane.kind === "image") && !!pane.sourcePaneId);
   if (!remote) return null;
   const s = pane.sourcePaneId ? src.sourceState(pane.sourcePaneId) : null;
-  return { state: s === null || s === "off" ? "closed" : "open", writable: false };
+  return { state: s === null || s === "off" ? "closed" : "open" };
 }
 
 export function cellDetail(pane: PaneSpec, tr: Tr, connOf: (id: string) => DbConn | null): string | null {

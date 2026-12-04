@@ -133,7 +133,7 @@ comes back to the remote side as is. So:
   If the document you edited **in the remote window itself** is unsaved, the remote side asks first, the same as on the PC (**Save and close · Discard and close · Cancel**).
 - **If the main PC window is closed (tray), the layout cannot be changed** — "The layout can only be changed while a main PC window is open" appears (the remote side does not open a main PC window
   behind your back).
-- A query tile opened with [Open separately here] belongs to the remote window, so closing it does nothing on the main PC.
+- A query tile opened with [Open separately here] belongs to the remote window, so closing it does nothing on the main PC. Its data tabs are read-only: [editing cells](query-tile.md#cell-edit) is only on the main PC.
 - Pressing too quickly in a row (over 10 times a second) is briefly refused.
 
 ## Moving files between this device and the main PC

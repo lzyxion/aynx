@@ -222,6 +222,25 @@ console.log("passphrase modal closed after cancel:", await ev(`!document.querySe
 // 취소의 뜻은 "이 키는 빼고 계속" — 백엔드가 그 키를 건너뛰면 **비밀번호 차례**다.
 console.log("password modal now open:", await ev(`!!document.querySelector('#pw-input')`));
 
+// ── ⑤ 비밀번호 창이 뜬 채 SSH 타일을 닫으면 창도 거둔다 — 남은 창에 답하면 닫힌 타일로 접속을 다시 시도했다(12-04) ──
+const importApp = (file) =>
+  `(async () => { const e = performance.getEntriesByType('resource').map(r => r.name).find(u => u.includes('${file}')); if (!e) throw new Error('module not loaded yet: ${file}'); return await import(e); })()`;
+const W = importApp("app/tabs.svelte.ts");
+const S = importApp("lib/session.ts");
+const callsBefore = await ev(`window.__ppCalls.length`);
+// 앞 단계(③ 독 더블클릭)로 SSH 타일이 둘이다 — 창을 띄운 것은 뒤의 것이라 둘 다 닫는다
+const sshPanes = JSON.parse(await ev(`(async () => { const w = await ${W}; const s = await ${S};
+  const tab = w.residentWindowTabs().find((t) => t.id === w.activeTabId());
+  return JSON.stringify(s.listPanes(tab.root).filter((p) => p.kind === 'ssh').map((p) => ({ tab: tab.id, id: p.id }))); })()`));
+for (const p of sshPanes) await ev(`(async () => { const w = await ${W}; w.closePaneNow(${JSON.stringify(p.tab)}, ${JSON.stringify(p.id)}); return true; })()`);
+await sleep(1200);
+const orphan = await ev(`!!document.querySelector('#pw-input')`);
+console.log("password modal gone after closing the tiles (want true):", !orphan);
+await sleep(800);
+const callsAfter = await ev(`window.__ppCalls.length`);
+console.log("no further open_ssh_session after close (want true):", callsAfter === callsBefore);
+const closeBad = (sshPanes.length ? 0 : 1) + (orphan ? 1 : 0) + (callsAfter === callsBefore ? 0 : 1);
+
 // (예전 ⑤ — 모달의 [에이전트에 넣기] 체크박스(`.agentopt`) → `ssh-add` 타일 — 는 볼트 ② 에서 빠졌다:
 // 75cc26a "에이전트 안내 제거", docs/log/2026-09-19-vault.md. 그 자리의 "이 앱에 저장 (볼트)" 는 vault-harness.mjs 가 본다.)
 
@@ -232,6 +251,6 @@ const exc = events
   .slice(0, 6);
 if (exc.length) console.log("EXC", exc);
 ws.close();
-const bad = excs + exc.length;
-console.log(bad ? `${bad} EXC (식 ${excs} · 페이지 ${exc.length})` : "no EXC");
+const bad = excs + exc.length + closeBad;
+console.log(bad ? `${bad} FAIL (식 ${excs} · 페이지 ${exc.length} · 타일 닫기 ${closeBad})` : "no EXC");
 process.exit(bad ? 1 : 0);

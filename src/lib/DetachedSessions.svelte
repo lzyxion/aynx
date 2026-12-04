@@ -51,7 +51,10 @@
     if (s.kind === "db") {
       const level = s.conn ? dbAiLevelOf(s.conn) : "off";
       const ai = level === "off" ? null : t(DB_AI_NAME[level]);
-      return t("app.detached.metaDb", { window, detached: when(s.detachedAt), status: detachedDbStatus(s, ai, t) });
+      const status = detachedDbStatus(s, ai, t);
+      return status
+        ? t("app.detached.metaDb", { window, detached: when(s.detachedAt), status })
+        : t("app.detached.metaDbBare", { window, detached: when(s.detachedAt) });
     }
     return t("app.detached.meta", { window, detached: when(s.detachedAt), output: when(s.lastOutputAt) });
   }

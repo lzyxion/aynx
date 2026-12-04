@@ -5,7 +5,6 @@ export interface QueryLive {
   state: "connecting" | "open" | "closed";
   serverVersion: string | null;
   dialect: DbDialect | null;
-  writable: boolean;
   /** 판 13 보다 오래된 서버면 `undefined` */
   autoCommit: boolean | undefined;
 }
@@ -30,7 +29,6 @@ export function noteQueryLive(paneId: string, v: QueryLive | null): void {
     o.state === v.state &&
     o.serverVersion === v.serverVersion &&
     o.dialect === v.dialect &&
-    o.writable === v.writable &&
     o.autoCommit === v.autoCommit
   )
     return;

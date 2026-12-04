@@ -111,8 +111,8 @@ impl Refusal {
     pub(crate) fn message(&self) -> String {
         match self {
             Refusal::ReadOnly => tr!(
-                ko: "트랜잭션 작업은 쓰기 모드에서만 시작합니다 — 위 띠의 '읽기 전용'을 눌러 쓰기를 켜세요",
-                en: "A transaction starts only in write mode — click 'Read-only' in the bar above to turn on writing"
+                ko: "이 연결은 읽기 전용이라 트랜잭션을 시작할 수 없습니다",
+                en: "This connection is read-only, so a transaction cannot start"
             ),
             Refusal::AlreadyOpen => tr!(
                 ko: "이미 열린 트랜잭션 작업이 있습니다 — [커밋]이나 [되돌리기]로 먼저 끝내세요",

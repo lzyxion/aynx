@@ -5,6 +5,8 @@
 //! - 영향 행 수는 엔진이 알려 준 수다 — **트리거 · 외래 키 연쇄 · CTE 안의 쓰기는 세지 않는다**(AI 작업안의 `maxAffected` 가 기댄다).
 //! - 커밋을 보낸 뒤에는 끊지 않는다 — 답을 못 받으면 **결과 불명**(다시 보내지 않는다).
 //! - GUI 가 사라져도 실행기는 서버 태스크라 끝까지 간다(커밋 또는 되돌림) — 반쯤 실행한 트랜잭션을 열어 두지 않는다.
+//! - **데이터 탭의 셀 편집**(`db_edit_apply`)도 이 길이다 — [`plan_edits`] 가 문장마다 `UPDATE` 하나만 받고, [`Ctl::with_each_one`] 이
+//!   문장마다 짚은 행이 정확히 하나인지 본다(아니면 그 자리에서 멈추고 묶음 전체를 되돌린다).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -158,6 +160,8 @@ pub(crate) enum Stop {
     TimedOut,
     /// [`Ctl::with_affected_cap`] 을 넘었다 — 커밋하지 않고 되돌린다.
     OverLimit,
+    /// [`Ctl::with_each_one`] — 한 문장이 짚은 행이 하나가 아니었다(그 문장이 `done` 의 끝이다). 커밋하지 않고 되돌린다.
+    RowCount,
 }
 
 pub(crate) struct Ctl {
@@ -171,6 +175,8 @@ pub(crate) struct Ctl {
     affected_cap: Option<u64>,
     affected: Mutex<u64>,
     over: AtomicBool,
+    each_one: bool,
+    row_count: AtomicBool,
 }
 
 impl Ctl {
@@ -185,7 +191,16 @@ impl Ctl {
             affected_cap: None,
             affected: Mutex::new(0),
             over: AtomicBool::new(false),
+            each_one: false,
+            row_count: AtomicBool::new(false),
         }
+    }
+
+    /// 셀 편집 — 문장마다 WHERE 가 짚은 행(MySQL 은 `Rows matched` — 값이 같아 바뀌지 않은 행도 센다)이 정확히 하나여야 한다.
+    /// 아니면 그 자리에서 멈춘다(다음 문장을 시작하지 않고 커밋 대신 되돌린다).
+    pub(crate) fn with_each_one(mut self) -> Ctl {
+        self.each_one = true;
+        self
     }
 
     /// 합이 상한을 넘으면 그 자리에서 멈춘다(다음 문장을 시작하지 않고 커밋 대신 되돌린다). 영향 행을 모르는 문장(DDL 등)은 0 으로 센다.
@@ -204,7 +219,11 @@ impl Ctl {
 
     /// 그 문장의 시한(ms). 취소됐거나 전체 시한이 다 됐으면 `None`.
     pub(crate) fn begin_stmt(&self) -> Option<u64> {
-        if self.cancelled.load(Ordering::SeqCst) || self.timed_out.load(Ordering::SeqCst) || self.over.load(Ordering::SeqCst) {
+        if self.cancelled.load(Ordering::SeqCst)
+            || self.timed_out.load(Ordering::SeqCst)
+            || self.over.load(Ordering::SeqCst)
+            || self.row_count.load(Ordering::SeqCst)
+        {
             return None;
         }
         let now = Instant::now();
@@ -233,6 +252,8 @@ impl Ctl {
             Some(Stop::TimedOut)
         } else if self.over.load(Ordering::SeqCst) {
             Some(Stop::OverLimit)
+        } else if self.row_count.load(Ordering::SeqCst) {
+            Some(Stop::RowCount)
         } else {
             None
         }
@@ -249,6 +270,9 @@ impl Ctl {
 
     /// 넘으면 그 결과의 뒤 행부터 빼고 `truncated`.
     pub(crate) fn keep(&self, mut out: QueryOut) -> QueryOut {
+        if self.each_one && out.matched.or(out.affected) != Some(1) {
+            self.row_count.store(true, Ordering::SeqCst);
+        }
         if let Some(cap) = self.affected_cap {
             let mut sum = Self::lock(&self.affected);
             *sum = sum.saturating_add(out.affected.unwrap_or(0));
@@ -357,8 +381,8 @@ impl EngineRun {
 /// 계획을 세운 뒤 쓰기 · 작업 상태가 바뀌었다.
 pub(crate) fn state_changed() -> EngineError {
     EngineError::Message(tr!(
-        ko: "실행 직전에 쓰기 모드 · 트랜잭션 작업 상태가 바뀌었습니다 — 다시 실행하세요",
-        en: "Write mode or the transaction state changed just before running — run again"
+        ko: "실행 직전에 커밋 방식이나 트랜잭션 상태가 바뀌었습니다. 다시 실행하세요",
+        en: "The commit mode or transaction state changed just before running. Run again"
     ))
 }
 
@@ -417,6 +441,47 @@ pub(crate) async fn execute(
     }
 }
 
+/// `db_edit_apply` 의 문장 목록 — 줄마다 **`UPDATE` 하나**만 받는다(가드 · 모드 검사는 [`plan`] 과 같다). 자리(`start` · `end`)는
+/// 목록의 번호(`i` · `i + 1`)다 — 화면이 실패한 줄을 그 번호로 짚는다. 하나라도 거절이면 아무것도 돌려주지 않는다(실행 0).
+pub(crate) fn plan_edits(statements: &[String], dialect: Dialect, mode: ScriptMode) -> Result<Vec<Planned>, PlanError> {
+    if statements.len() > STATEMENTS_MAX {
+        return Err(PlanError::TooMany(statements.len()));
+    }
+    if statements.iter().map(String::len).sum::<usize>() > SCRIPT_BYTES_MAX {
+        return Err(PlanError::TooLarge);
+    }
+    if statements.is_empty() {
+        return Err(PlanError::Split(GuardError::Empty));
+    }
+    let total = statements.len();
+    let mut out = Vec::with_capacity(total);
+    for (i, sql) in statements.iter().enumerate() {
+        let refuse = |err: GuardError| PlanError::Statement { index: i, start: i, end: i + 1, total, err };
+        let spans = guard::split_script(sql, dialect).map_err(refuse)?;
+        let [(s, e)] = spans.as_slice() else {
+            return Err(refuse(GuardError::EditOnly));
+        };
+        let checked = guard::check_mode(&sql[*s..*e], dialect, mode.guard_mode()).map_err(refuse)?;
+        if checked.keyword != "UPDATE" {
+            return Err(refuse(GuardError::EditOnly));
+        }
+        out.push(Planned {
+            text: checked.sql.to_string(),
+            keyword: checked.keyword,
+            start: i,
+            end: i + 1,
+        });
+    }
+    Ok(out)
+}
+
+fn row_count_text() -> String {
+    tr!(
+        ko: "이 행을 기본 키로 정확히 하나 찾지 못했습니다(다른 곳에서 바뀌었거나 지워졌을 수 있습니다). 묶음 전체를 되돌렸습니다",
+        en: "This row was not found as exactly one row by its primary key (it may have been changed or deleted elsewhere). The whole batch was rolled back"
+    )
+}
+
 // ── 화면 꼴 ──
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -445,7 +510,7 @@ pub(crate) struct ScriptOut {
     /// `committed` · `rolledBack` · `readOnly` · `refused` · `unknown` · `disconnected` · `work` · `workUndone` · `workEnded` —
     /// 저절로 연 작업의 첫 실행이라 작업까지 닫았으면 `rolledBack` + [`ScriptOut::work_closed`].
     pub outcome: &'static str,
-    /// `error` · `cancelled` · `timedOut` · `commitFailed` · `maxAffected`(없으면 끝까지 갔다).
+    /// `error` · `cancelled` · `timedOut` · `commitFailed` · `maxAffected` · `rowCount`(없으면 끝까지 갔다).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
     /// 거절이면 나뉜 수 — 나누기부터 거절이면 0.
@@ -509,8 +574,9 @@ fn failure_text(e: &EngineError, ctl: &Ctl, ms: u64) -> String {
                 en: "Stopped after the time limit ({secs} s)",
                 secs = ms.div_ceil(1000)
             ),
-            // 상한은 문장 사이에서만 멈춘다(끊지 않는다).
+            // 상한 · 행 수 검사는 문장 사이에서만 멈춘다(끊지 않는다).
             Stop::OverLimit => tr!(ko: "영향 행 상한을 넘었습니다", en: "Over the affected-row limit"),
+            Stop::RowCount => row_count_text(),
         },
         EngineError::Busy => EngineError::busy_message(),
         EngineError::Message(m) | EngineError::ReadOnlyRefused(m) | EngineError::Unconfirmed(m) => m.clone(),
@@ -540,10 +606,18 @@ pub(crate) fn report(plan: &[Planned], run: EngineRun, mode: ScriptMode, ctl: &C
             message: failure_text(e, ctl, stmt_ms),
         })
     });
+    // 행 수 검사에 걸린 문장은 성공해 `done` 의 끝에 있다 — 그 문장을 실패 자리로 짚는다.
+    let failed = failed.or_else(|| {
+        (run.failed.is_none() && run.stopped == Some(Stop::RowCount) && n > 0).then(|| {
+            let p = &plan[n - 1];
+            ScriptFailed { index: n - 1, start: p.start, end: p.end, message: row_count_text() }
+        })
+    });
     let stop_reason = |s: Stop| match s {
         Stop::Cancelled => "cancelled",
         Stop::TimedOut => "timedOut",
         Stop::OverLimit => "maxAffected",
+        Stop::RowCount => "rowCount",
     };
     let reason = match (&run.failed, run.stopped) {
         (Some(EngineError::Interrupted), _) => Some(stop_reason(ctl.interrupt_reason())),

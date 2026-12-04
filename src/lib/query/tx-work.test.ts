@@ -71,20 +71,21 @@ describe("txIdOf · txOpen — 문장 · 끝내기에 싣는 작업 id", () => {
 });
 
 describe("txButtons — 단추의 모양", () => {
-  const base = { writable: true, tx: null as TxSeen | null, now: 1_000, running: false, busy: false, connected: true };
-  it("쓰기 모드 · 작업 없음 → [트랜잭션 작업 시작]만", () => {
+  const base = { writable: true, manual: true, tx: null as TxSeen | null, now: 1_000, running: false, busy: false, connected: true };
+  it("수동 · 작업 없음 → 셋이 서고 [시작]만 켜짐", () => {
     const b = txButtons(base);
-    expect(b.begin).toEqual({ shown: true, disabled: false });
-    expect(b.end.shown).toBe(false);
+    expect(b.shown).toBe(true);
+    expect(b.begin).toEqual({ disabled: false });
+    expect(b.end).toEqual({ disabled: true });
     expect(b.extend.shown).toBe(false);
+    expect(txButtons({ ...base, manual: false }).shown).toBe(false);
+    expect(txButtons({ ...base, writable: false }).shown).toBe(false);
   });
-  it("읽기 전용이면 시작 단추가 없다", () => {
-    expect(txButtons({ ...base, writable: false }).begin.shown).toBe(false);
-  });
-  it("작업 중 → [커밋] · [되돌리기] · 시작 단추 숨김 · 경고 때만 [연장]", () => {
-    const b = txButtons({ ...base, tx: open() });
-    expect(b.begin.shown).toBe(false);
-    expect(b.end).toEqual({ shown: true, disabled: false });
+  it("작업 중 → 자동이어도 선다 · [시작] 꺼짐 · [커밋] · [되돌리기] 켜짐 · 경고 때만 [연장]", () => {
+    const b = txButtons({ ...base, manual: false, tx: open() });
+    expect(b.shown).toBe(true);
+    expect(b.begin.disabled).toBe(true);
+    expect(b.end).toEqual({ disabled: false });
     expect(b.extend.shown).toBe(false);
     expect(txButtons({ ...base, tx: open({ idleLeftMs: 30_000 }) }).extend).toEqual({ shown: true, disabled: false });
   });
@@ -163,7 +164,7 @@ describe("커밋 중 끊김(Codex 검토 반영 2) — 끊김 이벤트가 커�
     m.send();
     expect(m.tx!.view.state).toBe("ending");
     expect(txIdOf(m.tx)).toBe(7);
-    expect(txButtons({ writable: true, tx: m.tx, now: 0, running: false, busy: false, connected: true }).end.disabled).toBe(true);
+    expect(txButtons({ writable: true, manual: false, tx: m.tx, now: 0, running: false, busy: false, connected: true }).end.disabled).toBe(true);
     m.disconnectEvent();
     expect(m.tx!.view.state).toBe("ending");
     expect(m.notes).toEqual([]);
@@ -216,9 +217,9 @@ describe("실행 막기 · 작업 밖 결과 불명(Codex 검토 반영 2)", () 
     expect(runBlocked({ ...base, connected: false })).toBe(true);
     expect(runBlocked({ ...base, tx: open({ state: "ending" }) })).toBe(true);
   });
-  it("[트랜잭션 작업 시작] 은 쓰기 모드 · 작업 없음이면 늘(수동 커밋에서도) — 끝내는 중 · 작업 중엔 숨김", () => {
-    const o = { writable: true, tx: null as TxSeen | null, now: 0, running: false, busy: false, connected: true };
-    expect(txButtons(o).begin.shown).toBe(true);
-    expect(txButtons({ ...o, tx: open({ state: "ending" }) }).begin.shown).toBe(false);
+  it("[시작] 은 작업이 없을 때만 켜진다 — 끝내는 중 · 작업 중엔 꺼짐", () => {
+    const o = { writable: true, manual: true, tx: null as TxSeen | null, now: 0, running: false, busy: false, connected: true };
+    expect(txButtons(o).begin.disabled).toBe(false);
+    expect(txButtons({ ...o, tx: open({ state: "ending" }) }).begin.disabled).toBe(true);
   });
 });

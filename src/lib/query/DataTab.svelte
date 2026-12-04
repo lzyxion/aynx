@@ -3,10 +3,16 @@
    * 쿼리 타일의 데이터 탭 하나 — 하위 탭 [데이터 | 구조 | DDL].
    *
    * - 조회는 늘 **읽기 전용**이다(`runData` → `db_query{readOnly}`) — 트랜잭션 작업이 열려 있으면 보내지 않는다.
+   * - 셀 편집은 따로 쓴다 — 바꾼 칸을 모아 두었다가 [적용] 한 번에 `applyEdits`(`db_edit_apply`)로. 쪽 · 정렬 · WHERE · 새로 고침 · 탭 닫기
+   *   전에는 `settle()` 이 적용 · 버리기 · 취소를 묻는다. 수동 커밋이면 [적용] 이 연 작업은 이 탭의 것이라(`ownWork`) 막지 않고 "커밋 전"
+   *   으로 보이며, 그 작업이 끝나면 다시 읽는다. 원격 창은 편집하지 않는다(`remote/deny.rs`).
    * - 서버는 연결당 작업 하나라 다른 일이 없을 때(`waiting` 아님)만 보내고, 구조를 읽는 동안은 `onmeta` 로 알려 트리 · 다른 데이터 탭이 기다리게 한다.
    * - 행 값 · 쪽 번호는 저장하지 않는다 — WHERE · 정렬 · 쪽 크기만 `onchange` 로 명세에 남는다. 숨은 탭은 조회를 보내지 않는다.
    */
   import { untrack } from "svelte";
+  import { isRemote } from "$lib/ipc";
+  import { askPick } from "$lib/app/confirm-dialog.svelte.js";
+  import { writeClipboard } from "$lib/clipboard";
   import UiIcon from "$lib/UiIcon.svelte";
   import Dropdown from "$lib/Dropdown.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -18,6 +24,25 @@
   import WhereField from "./WhereField.svelte";
   import { filterItems, sqlComplete, whereKeywords } from "./sql-complete";
   import { qualifiedName } from "./sql-quote";
+  import {
+    BANDED_BLOCKS,
+    NO_EDITS,
+    applyVerdict,
+    cellEditable,
+    cutSet,
+    editBlock,
+    editCounts,
+    editScript,
+    editStatements,
+    keyIndexes,
+    remapEdits,
+    withEdit,
+    withSentValues,
+    withoutEdit,
+    type CellEdits,
+    type EditGrid,
+    type GridEditHooks,
+  } from "./cell-edit";
   import { columnList, type Load } from "./schema-tree";
   import {
     cleanWhere,
@@ -47,10 +72,12 @@
     type DbOpened,
     type DbQueryResult,
     type DbTableDetail,
+    type DbScriptResult,
     type Cell,
   } from "./query-backend";
 
   type RunData = (tab: number, sql: string, maxRows: number) => Promise<{ ok: true; r: DbQueryResult } | { ok: false; message: string; cancelled: boolean } | null>;
+  type ApplyEdits = (tab: number, statements: string[]) => Promise<{ ok: true; r: DbScriptResult } | { ok: false; message: string } | null>;
 
   let {
     n,
@@ -61,8 +88,11 @@
     waiting,
     treeReading = false,
     inWork,
+    ownWork = false,
     running,
     runData,
+    applyEdits,
+    onedits,
     oncancel,
     onchange,
     onopensql,
@@ -82,8 +112,13 @@
     /** 이 탭의 조회와 같은 순간에 출발해 겹쳤으면(서버 Busy) 오류 대신 다시 읽는다 */
     treeReading?: boolean;
     inWork: boolean;
+    /** 열린 작업이 이 탭의 셀 편집이 연 것이다 — 조회는 여전히 막히지만 편집은 그 작업 안에서 이어 간다 */
+    ownWork?: boolean;
     running: boolean;
     runData: RunData;
+    applyEdits?: ApplyEdits;
+    /** 모은(아직 보내지 않은) 칸 수 — 타일 · 창 닫기 물음(`app/db-edits`) */
+    onedits?: (cells: number) => void;
     oncancel: () => void;
     onchange: (d: QueryDataTab) => void;
     onopensql: (sql: string) => void;
@@ -155,7 +190,17 @@
     const my = ++seq;
     const p = page;
     const sz = size;
-    const r = await runData(n, dataSelectSql(dialect, data, p, sz, true), sz + 1);
+    // 기본 키 순서로 세우려면 키를 먼저 안다(`data-tab` 머리말) — 못 읽으면 순서 없이 읽는다
+    if (detail === null) {
+      try {
+        const v = await readDetail(o);
+        if (!disposed && detail === null) detail = { state: "ok", value: v };
+      } catch {
+        // 조용히 — 순서 · ↗ 만 없다
+      }
+      if (disposed || my !== seq) return;
+    }
+    const r = await runData(n, dataSelectSql(dialect, data, p, sz, true, pks), sz + 1);
     if (disposed || my !== seq) return;
     loading = false;
     if (r === null) {
@@ -165,7 +210,15 @@
     }
     if (r.ok) {
       const pg = pageOf(r.r, sz);
+      const before = grid;
       shown = { result: pg.result, hasNext: pg.hasNext, page: p };
+      loadedWhere = data.where ?? "";
+      sent = NO_EDITS;
+      failedRow = null;
+      if (edits.size > 0) {
+        const after = gridOf(pg.result);
+        edits = before && after ? remapEdits(before, after, edits) : NO_EDITS;
+      }
     } else if (!r.cancelled && treeHit) {
       needLoad = true;
     } else {
@@ -178,7 +231,13 @@
     needLoad = true;
   }
 
-  function applyWhere() {
+  /** 모은 변경이 있으면 묻고 나서 다시 읽는다 */
+  async function reloadAsked(p = page) {
+    if (await settle()) reload(p);
+  }
+
+  async function applyWhere() {
+    if (!(await settle())) return;
     const w = cleanWhere(whereText);
     whereText = w;
     if ((data.where ?? "") !== w) onchange(withWhere(data, w));
@@ -189,7 +248,7 @@
 
   function clearWhere() {
     whereText = "";
-    applyWhere();
+    void applyWhere();
     whereEl?.focus();
   }
 
@@ -197,7 +256,7 @@
     if (ev.isComposing) return;
     if (ev.key === "Enter") {
       ev.preventDefault();
-      applyWhere();
+      void applyWhere();
     } else if (ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
@@ -211,17 +270,24 @@
     const p = poke;
     if (p === lastPoke) return;
     lastPoke = p;
-    untrack(() => {
-      whereText = data.where ?? "";
-      reload(0);
-    });
+    untrack(() =>
+      void settle().then((go) => {
+        // 취소면 덮인 조건을 지금 보이는 쪽의 조건으로 되돌린다
+        if (!go) {
+          if ((data.where ?? "") !== loadedWhere) onchange(withWhere(data, loadedWhere));
+          return;
+        }
+        whereText = data.where ?? "";
+        reload(0);
+      }),
+    );
   });
 
   function filterBy(col: string, cell: Cell, op: "eq" | "ne" | "and") {
     const cond = cellCondition(dialect, col, cell, op === "ne" ? "ne" : "eq");
     if (cond === null) return;
     whereText = op === "and" ? andCondition(data.where ?? "", cond) : cond;
-    applyWhere();
+    void applyWhere();
   }
 
   /** SQLite 는 이 탭이 스키마 없이 열렸으면 `main` 도 없이 — 트리가 여는 탭과 같은 열쇠여야 이미 열린 탭을 찾는다(`findDataTab`) */
@@ -247,34 +313,27 @@
     onfollow({ schema: otherSchema(x.schema), name: x.table, where });
   }
 
-  function sortBy(col: string) {
+  async function sortBy(col: string) {
+    if (!(await settle())) return;
     onchange(withSort(data, nextSort(data.sort, col)));
     reload(0);
   }
 
-  function pickSize(v: string) {
+  async function pickSize(v: string) {
     const k = Number(v);
     if (!(QUERY_DATA_PAGE_SIZES as readonly number[]).includes(k) || k === size) return;
+    if (!(await settle())) return;
     onchange(withPageSize(data, k));
     reload(0);
   }
 
   function openSql() {
-    onopensql(dataSelectSql(dialect, data, shown?.page ?? page, size, false));
+    onopensql(dataSelectSql(dialect, data, shown?.page ?? page, size, false, pks));
   }
 
   const sizeItems = $derived(QUERY_DATA_PAGE_SIZES.map((k) => ({ value: String(k), label: t("pane.query.data.pageSize.option", { n: k }) })));
   const busy = $derived(loading || waiting);
   const span = $derived(shown ? rowSpan(shown.page, size, shown.result.rows.length) : null);
-  const lead = $derived(
-    [
-      t("pane.query.data.readOnly"),
-      span ? t("pane.query.data.rows", { from: span.from.toLocaleString(), to: span.to.toLocaleString() }) : t("pane.query.data.rows.none"),
-      shown?.hasNext ? t("pane.query.data.more") : null,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  );
   const whereDirty = $derived(cleanWhere(whereText) !== (data.where ?? ""));
 
   // ── 구조 · DDL ─────────────────────────────────────────────────────────
@@ -293,7 +352,24 @@
       ? detail.value.foreignKeys.map((f) => ({ columns: f.columns, refSchema: f.refSchema || null, refTable: f.refTable, refColumns: f.refColumns }))
       : [],
   );
-  const pks = $derived<string[]>(detail?.state === "ok" ? detail.value.columns.filter((c) => c.pk > 0).map((c) => c.name) : []);
+  const pks = $derived<string[]>(
+    detail?.state === "ok"
+      ? detail.value.columns
+          .filter((c) => c.pk > 0)
+          .sort((a, b) => a.pk - b.pk)
+          .map((c) => c.name)
+      : [],
+  );
+  /** 기본 키(순번 차례) — 구조를 아직 못 읽었으면 `null`(편집을 막는다) */
+  const keys = $derived<string[] | null>(
+    detail?.state === "ok"
+      ? detail.value.columns
+          .filter((c) => c.pk > 0)
+          .sort((a, b) => a.pk - b.pk)
+          .map((c) => c.name)
+      : null,
+  );
+  const notNull = $derived(new Set(detail?.state === "ok" ? detail.value.columns.filter((c) => c.notNull).map((c) => c.name) : []));
   const refs = $derived<DbForeignKey[]>(detail?.state === "ok" ? detail.value.referencedBy : []);
 
   /** 읽는 동안 부모에 알린다 — 서버는 연결당 작업 하나 */
@@ -306,7 +382,7 @@
     }
   }
 
-  // 외래 키(↗) — 데이터를 처음 읽은 뒤 연결이 한가할 때 조용히 한 번(실패하면 ↗ 만 없다)
+  // 외래 키(↗) · 기본 키 — 조회 앞에서 못 읽었으면 데이터를 읽은 뒤 연결이 한가할 때 조용히 한 번 더(실패하면 ↗ 만 없다)
   let fkConn = "";
   $effect(() => {
     if (!visible || !opened || !shown || loading || needLoad || waiting || detail !== null) return;
@@ -372,15 +448,175 @@
   }
 
   /** 지금 보이는 하위 탭의 ↻ 와 같다 — DB 타일의 F5(`QueryView`)도 이것을 부른다 */
-  export function refresh() {
+  export async function refresh() {
     if (sub !== "data") {
       if (!waiting) refreshSub();
       return;
     }
     if (running || busy || inWork || !opened) return;
+    if (!(await settle())) return;
     dataSpinning = true;
-    if (whereDirty) applyWhere();
+    if (whereDirty) void applyWhere();
     else reload();
+  }
+
+  // ── 셀 편집 ─────────────────────────────────────────────────────────────
+
+  let edits = $state.raw<CellEdits>(NO_EDITS);
+  /** 수동 커밋에서 보냈고 아직 커밋 전인 칸 — 다시 읽으면 걷는다 */
+  let sent = $state.raw<CellEdits>(NO_EDITS);
+  let failedRow = $state<number | null>(null);
+  let applyError = $state<string | null>(null);
+  let applying = $state(false);
+  let sqlOpen = $state(false);
+  // svelte-ignore state_referenced_locally
+  let loadedWhere = data.where ?? "";
+
+  const block = $derived(
+    shown
+      ? editBlock({
+          kind: data.kind,
+          remote: isRemote || applyEdits === undefined,
+          rowEdit: opened?.rowEdit === true,
+          writable: opened?.writable === true,
+          keys,
+          columns: shown.result.columns,
+        })
+      : null,
+  );
+  const blockBand = $derived(block !== null && BANDED_BLOCKS.includes(block) ? block : null);
+
+  function gridOf(result: DbQueryResult): EditGrid | null {
+    if (block !== null || keys === null) return null;
+    const keyIdx = keyIndexes(result.columns, keys);
+    return keyIdx ? { dialect, columns: result.columns, rows: result.rows, keyIdx, cut: cutSet(result) } : null;
+  }
+  const grid = $derived(shown ? gridOf(shown.result) : null);
+  /** 편집기에서 연 작업이면 편집을 막는다(모은 것은 보인다) */
+  const foreignWork = $derived(inWork && !ownWork);
+  const editHooks = $derived.by<GridEditHooks | undefined>(() => {
+    const g = grid;
+    if (!g) return undefined;
+    return {
+      edits,
+      sent,
+      failedRow,
+      canEdit: (r, c) => !foreignWork && !applying && cellEditable(g, r, c),
+      nullable: (c) => !notNull.has(g.columns[c]?.name ?? ""),
+      onedit: (r, c, v) => {
+        edits = withEdit(edits, r, c, g.rows[r]?.[c] ?? null, v);
+        failedRow = null;
+      },
+      onrevert: (r, c) => {
+        edits = withoutEdit(edits, r, c);
+      },
+    };
+  });
+  const counts = $derived(editCounts(edits));
+  const stmts = $derived(grid && edits.size > 0 ? editStatements(grid, data.schema ?? null, data.name, edits) : []);
+  const canApply = $derived(stmts.length > 0 && !applying && !foreignWork && !waiting && !loading && opened !== null);
+
+  const lead = $derived(
+    [
+      editHooks ? null : t("pane.query.data.readOnly"),
+      span ? t("pane.query.data.rows", { from: span.from.toLocaleString(), to: span.to.toLocaleString() }) : t("pane.query.data.rows.none"),
+      shown?.hasNext ? t("pane.query.data.more") : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  $effect(() => onedits?.(edits.size));
+
+  function discardEdits() {
+    edits = NO_EDITS;
+    failedRow = null;
+    applyError = null;
+    sqlOpen = false;
+  }
+
+  /** `true` = 반영됐다(자동 커밋은 커밋까지 · 수동 커밋은 열린 작업 안에) */
+  async function apply(): Promise<boolean> {
+    const g = grid;
+    const list = stmts;
+    if (!g || !applyEdits || !canApply) return false;
+    const batch = edits;
+    applying = true;
+    applyError = null;
+    failedRow = null;
+    const res = await applyEdits(n, list.map((x) => x.sql));
+    applying = false;
+    if (disposed) return false;
+    if (res === null) {
+      applyError = t("pane.query.data.edit.busy");
+      return false;
+    }
+    if (!res.ok) {
+      applyError = res.message;
+      return false;
+    }
+    const v = applyVerdict(res.r, list, t("pane.query.data.edit.failed"));
+    if (v.kind === "done") {
+      sqlOpen = false;
+      if (v.committed) {
+        edits = NO_EDITS;
+        reload();
+      } else if (shown && edits === batch) {
+        // 수동 커밋 — 다시 읽지 않는다(열린 작업 밖의 읽기 전용 조회는 이 값을 못 본다). 보낸 값을 그대로 남기고 "커밋 전" 띠만
+        shown = { ...shown, result: withSentValues(shown.result, batch) };
+        sent = new Map([...sent, ...batch]);
+        edits = NO_EDITS;
+      }
+      return true;
+    }
+    applyError = v.message;
+    if (v.kind === "failed") {
+      failedRow = v.row;
+      if (v.workGone) sent = NO_EDITS;
+    } else reload();
+    return false;
+  }
+
+  /** 모은 변경이 없으면 바로 `true` — 있으면 적용 · 버리기 · 취소. 데이터 탭 닫기(`QueryView`)도 부른다 */
+  export async function settle(): Promise<boolean> {
+    if (edits.size === 0) return true;
+    if (applying) return false;
+    const c = editCounts(edits);
+    let pick = "cancel";
+    try {
+      pick = await askPick(t("pane.query.data.edit.ask.body", { name: fullName, cells: c.cells, rows: c.rows }), {
+        title: t("pane.query.data.edit.ask.title"),
+        choices: [
+          { label: t("pane.query.data.edit.ask.cancel"), result: "cancel", tone: "secondary", cancel: true },
+          { label: t("pane.query.data.edit.ask.discard"), result: "discard", tone: "secondary", cancel: false },
+          { label: t("pane.query.data.edit.ask.apply"), result: "apply", tone: "primary", cancel: false },
+        ],
+      });
+    } catch {
+      return false;
+    }
+    if (disposed) return false;
+    if (pick === "discard") {
+      discardEdits();
+      return true;
+    }
+    return pick === "apply" ? apply() : false;
+  }
+
+  // 이 탭이 연 작업이 끝났다(커밋 · 되돌리기 · 방치 되돌림 · 끊김) — 커밋 전 표시를 걷고 다시 읽는다
+  let wasOwn = false;
+  $effect(() => {
+    const own = ownWork;
+    untrack(() => {
+      if (wasOwn && !own) {
+        sent = NO_EDITS;
+        reload();
+      }
+      wasOwn = own;
+    });
+  });
+
+  async function copySql() {
+    await writeClipboard(editScript(stmts));
   }
 
   // ── WHERE 칸 자동완성 ──────────────
@@ -421,7 +657,7 @@
       class="tbtn"
       aria-label={t("pane.query.data.prev")}
       disabled={busy || inWork || !shown || shown.page === 0}
-      onclick={() => reload((shown?.page ?? 1) - 1)}
+      onclick={() => void reloadAsked((shown?.page ?? 1) - 1)}
       data-query-data-prev><UiIcon name="chevron-left" size={12} /></button
     >
     <span class="pg" data-query-data-page={shown?.page ?? page}>{t("pane.query.data.page", { n: (shown?.page ?? page) + 1 })}</span>
@@ -430,11 +666,11 @@
       class="tbtn"
       aria-label={t("pane.query.data.next")}
       disabled={busy || inWork || !shown?.hasNext}
-      onclick={() => reload((shown?.page ?? 0) + 1)}
+      onclick={() => void reloadAsked((shown?.page ?? 0) + 1)}
       data-query-data-next><UiIcon name="chevron" size={12} /></button
     >
     <span class="size" data-query-data-size>
-      <Dropdown value={String(size)} options={sizeItems} ariaLabel={t("pane.query.data.pageSize")} disabled={busy} onchange={pickSize} />
+      <Dropdown value={String(size)} options={sizeItems} ariaLabel={t("pane.query.data.pageSize")} disabled={busy} onchange={(v) => void pickSize(v)} />
     </span>
   </span>
 {/snippet}
@@ -503,7 +739,7 @@
           aria-label={t("pane.query.data.refresh")}
           aria-busy={dataReading}
           disabled={busy || inWork || !opened}
-          onclick={refresh}
+          onclick={() => void refresh()}
           onanimationiteration={() => {
             if (!dataReading) dataSpinning = false;
           }}
@@ -511,8 +747,15 @@
         >
       {/if}
     </div>
-    {#if inWork}
+    {#if ownWork}
+      <div class="band pending" role="status" data-query-data-uncommitted>{t("pane.query.data.edit.uncommitted")}</div>
+    {:else if inWork}
       <div class="band" role="status" data-query-data-blocked="tx">{t("pane.query.data.inWork")}</div>
+    {/if}
+    {#if blockBand}
+      <div class="band lock" role="status" data-query-edit-blocked={blockBand}
+        ><UiIcon name="lock" size={12} /><span>{t(`pane.query.data.edit.block.${blockBand}` as "pane.query.data.edit.block.noKey")}</span></div
+      >
     {/if}
     {#if error}
       <div class="band err" role="alert" data-query-data-error>{error}</div>
@@ -538,12 +781,38 @@
             onfollow={onfollow ? follow : undefined}
             {refs}
             onfollowref={onfollow ? followRef : undefined}
+            edit={editHooks}
           />
         {/key}
       {:else if !error}
         <p class="note">{loading ? t("pane.query.data.loading") : waiting && needLoad ? t("pane.query.data.waiting") : ""}</p>
       {/if}
     </div>
+    {#if applyError}
+      <div class="band err" role="alert" data-query-edit-error>{applyError}</div>
+    {/if}
+    {#if edits.size > 0 || applying}
+      {#if sqlOpen && stmts.length > 0}
+        <div class="sqlcard" data-query-edit-sql-card>
+          <pre>{editScript(stmts)}</pre>
+          <button type="button" class="tbtn" onclick={() => void copySql()} data-query-edit-sql-copy
+            ><UiIcon name="copy" size={12} /><span>{t("pane.query.detail.copy")}</span></button
+          >
+        </div>
+      {/if}
+      <div class="editbar" data-query-edit-bar>
+        <span class="ecount" data-query-edit-count>{t("pane.query.data.edit.count", { cells: counts.cells, rows: counts.rows })}</span>
+        <span class="ehint">{t("pane.query.data.edit.hint")}</span>
+        <span class="sp"></span>
+        <button type="button" class="tbtn" aria-expanded={sqlOpen} disabled={stmts.length === 0} onclick={() => (sqlOpen = !sqlOpen)} data-query-edit-sql
+          >{sqlOpen ? t("pane.query.data.edit.sqlHide") : t("pane.query.data.edit.sql")}</button
+        >
+        <button type="button" class="tbtn" disabled={applying} onclick={discardEdits} data-query-edit-discard>{t("pane.query.data.edit.discard")}</button>
+        <button type="button" class="tbtn apply" disabled={!canApply} aria-busy={applying} onclick={() => void apply()} data-query-edit-apply
+          >{t("pane.query.data.edit.apply")}</button
+        >
+      </div>
+    {/if}
   {:else if sub === "structure"}
     <div class="struct" data-query-data-structure>
       {#if detail === null || detail.state === "loading"}
@@ -886,6 +1155,85 @@
 
   .band.err {
     background: var(--err-soft);
+  }
+
+  .band.pending {
+    background: color-mix(in srgb, var(--tertiary-soft) 55%, transparent);
+    box-shadow: inset 2px 0 0 var(--tertiary);
+  }
+
+  .band.lock {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--fg-2);
+    background: var(--surface-field);
+  }
+
+  .editbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 3px 8px;
+    border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--tertiary-soft) 30%, transparent);
+  }
+
+  .ecount {
+    flex: 0 0 auto;
+    color: var(--tertiary);
+    font-weight: var(--fw-semibold);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ehint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg-3);
+  }
+
+  .sp {
+    flex: 1 1 auto;
+  }
+
+  .tbtn.apply:not(:disabled) {
+    color: var(--on-tertiary);
+    background: var(--tertiary);
+  }
+
+  .tbtn.apply:hover:not(:disabled) {
+    color: var(--on-tertiary);
+    background: color-mix(in srgb, var(--tertiary) 85%, var(--fg));
+  }
+
+  .sqlcard {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    max-height: 30%;
+    padding: 6px 8px;
+    border-top: 1px solid var(--line);
+    background: var(--surface-field);
+  }
+
+  .sqlcard pre {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-height: 100%;
+    margin: 0;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-1);
+    white-space: pre-wrap;
+    word-break: break-all;
+    user-select: text;
   }
 
   .grid {

@@ -43,8 +43,9 @@ English · [한국어](features.ko.md)
 - File tiles (SFTP and local) with places panel, several views, preview, upload, drag and drop, and editing remote files in a
   local editor. Local file tiles refresh on their own when files change (remote ones refresh on demand).
 - Document tiles: Markdown preview (mermaid, table of contents, GFM) with in-app editing (`Ctrl+S`, conflict detection), local and remote.
-- Query tiles for PostgreSQL, MySQL / MariaDB and SQLite — direct or through a host's SSH connection. Read-only by default;
-  writes are turned on per tile and run in a transaction. Results as a table or a chart (line / bar / scatter).
+- Query tiles for PostgreSQL, MySQL / MariaDB and SQLite — direct or through a host's SSH connection. Auto or manual commit,
+  and transactions you begin and end yourself. Results as a table or a chart (line / bar / scatter).
+  Edit cells in a table's data tab and apply them together, one `UPDATE` per row by primary key.
   Database passwords live only in the vault.
 
 ![A file tile beside a document tile rendering Markdown and mermaid](images/features/files-docs.png)

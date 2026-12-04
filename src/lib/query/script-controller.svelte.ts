@@ -40,6 +40,8 @@ export interface ScriptTabsHost {
   readonly editor: ScriptTabsEditor | null;
   readonly disposed: boolean;
   dropResults(n: number): void;
+  /** 데이터 탭에 모은 셀 변경을 닫기 전에 매듭짓는다(적용 · 버리기 · 취소) — `false` 면 닫지 않는다 */
+  settleData?(n: number): Promise<boolean>;
 }
 
 export const docKey = (n: number) => String(n);
@@ -221,6 +223,8 @@ export function createScriptTabs(h: ScriptTabsHost) {
       }
       if (!ok || h.disposed) return;
     }
+    if (!isScriptTab(x) && h.settleData && !(await h.settleData(n))) return;
+    if (h.disposed) return;
     const r = closeTab(tabs, activeN, n);
     if (!r) return;
     const wasActive = n === activeN;
@@ -259,6 +263,11 @@ export function createScriptTabs(h: ScriptTabsHost) {
         ok = false;
       }
       if (!ok || h.disposed) return;
+    }
+    // 셀 변경을 모은 데이터 탭은 하나씩 묻는다 — 하나라도 취소면 하나도 닫지 않는다
+    for (const x of pick().filter((y) => !isScriptTab(y))) {
+      if (h.settleData && !(await h.settleData(x.n))) return;
+      if (h.disposed) return;
     }
     const ns = pick().map((x) => x.n);
     const r = closeTabsN(tabs, activeN, n, ns);

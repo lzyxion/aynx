@@ -142,13 +142,15 @@ fn plan_limits_statements_and_size_and_reports_utf16_positions() {
     assert_eq!((f.start, f.end), (14, 27));
 }
 
-fn row_out(rows: usize, cell: &str) -> QueryOut {
+pub(super) fn row_out(rows: usize, cell: &str) -> QueryOut {
     QueryOut {
         columns: vec![],
         rows: (0..rows).map(|_| vec![json!(cell)]).collect(),
         truncated: false,
         cell_truncated: false,
+        cut_cells: Vec::new(),
         affected: None,
+        matched: None,
         elapsed_ms: 0,
         tx: None,
     }
@@ -186,7 +188,7 @@ fn ctl_keeps_results_within_the_budget_and_stops_on_cancel_or_deadline() {
 
 // ── SQLite — 실행기를 엔진 연결에 바로 ──
 
-fn sqlite_file(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+pub(super) fn sqlite_file(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!(
         "aynx-script-test-{tag}-{}-{}",
         std::process::id(),
@@ -199,7 +201,7 @@ fn sqlite_file(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     (dir, file)
 }
 
-fn count(file: &std::path::Path, sql: &str) -> i64 {
+pub(super) fn count(file: &std::path::Path, sql: &str) -> i64 {
     rusqlite::Connection::open(file).unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
@@ -342,7 +344,7 @@ async fn sqlite_script_time_limit_and_cancel_roll_everything_back() {
 const CONN: u64 = 7_700_101;
 const CONN_DROP: u64 = 7_700_102;
 
-fn env(name: &str) -> Option<String> {
+pub(super) fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
@@ -355,9 +357,9 @@ fn secrets(pw: &str) -> OpenSecrets {
     }
 }
 
-type ConnRow<'a> = (&'a str, DbEngine, &'a str, u16, Option<&'a str>, &'a str);
+pub(super) type ConnRow<'a> = (&'a str, DbEngine, &'a str, u16, Option<&'a str>, &'a str);
 
-fn write_conns(tag: &str, rows: &[ConnRow<'_>]) -> std::path::PathBuf {
+pub(super) fn write_conns(tag: &str, rows: &[ConnRow<'_>]) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("aynx-script-it-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let list: Vec<DbConn> = rows
@@ -383,7 +385,7 @@ fn write_conns(tag: &str, rows: &[ConnRow<'_>]) -> std::path::PathBuf {
     file
 }
 
-async fn open_on(conn: u64, stream: &str, id: &str, pw: &str) -> table::Opened {
+pub(super) async fn open_on(conn: u64, stream: &str, id: &str, pw: &str) -> table::Opened {
     table::conn_opened(conn);
     match table::open(stream.into(), stream.into(), conn, ConnRef { id: id.into() }, secrets(pw)).await {
         Ok(o) => o,
@@ -407,13 +409,13 @@ fn tx_state(r: &ScriptOut) -> Value {
 
 // ── PostgreSQL ──
 
-async fn pg_admin(url: &str) -> tokio_postgres::Client {
+pub(super) async fn pg_admin(url: &str) -> tokio_postgres::Client {
     let (c, conn) = tokio_postgres::Config::from_str(url).unwrap().connect(NoTls).await.expect("관리 연결");
     tokio::spawn(conn);
     c
 }
 
-async fn pg_count(a: &tokio_postgres::Client, sql: &str) -> i64 {
+pub(super) async fn pg_count(a: &tokio_postgres::Client, sql: &str) -> i64 {
     a.query_one(sql, &[]).await.unwrap().get(0)
 }
 
@@ -422,7 +424,11 @@ async fn pg_suite(a: &tokio_postgres::Client, id: &str, pw: &str, label: &str) {
         .await
         .unwrap();
     let o = open_on(CONN, &format!("txs2-pg-{label}"), id, pw).await;
-    // ── 읽기 전용 스크립트 ──
+    // 사람 타일은 처음부터 쓰기로 열린다.
+    let r = s(&o, "SELECT 1; SELECT count(*)::int FROM txs2_t; SELECT 'x'", 0).await;
+    assert_eq!((r.outcome, r.results.len()), ("committed", 3), "{r:?}");
+    // ── 읽기 전용 스크립트(옛 서버 · set_write(false) 경로) ──
+    table::set_write(o.handle, o.lease, false).await.unwrap();
     let r = s(&o, "SELECT 1; SELECT count(*)::int FROM txs2_t; SELECT 'x'", 0).await;
     assert_eq!((r.outcome, r.results.len()), ("readOnly", 3), "{r:?}");
     let r = s(&o, "SELECT 1; INSERT INTO txs2_t VALUES (1, 1)", 0).await;
@@ -538,7 +544,7 @@ async fn pg_script() {
 
 // ── MySQL · MariaDB ──
 
-async fn my_count(a: &mut mysql_async::Conn, sql: &str) -> i64 {
+pub(super) async fn my_count(a: &mut mysql_async::Conn, sql: &str) -> i64 {
     a.query_first::<i64, _>(sql).await.unwrap().unwrap()
 }
 
@@ -556,7 +562,11 @@ async fn my_suite(url: &str, id: &str, label: &str) {
     .unwrap();
     let maria = a.query_first::<String, _>("SELECT VERSION()").await.unwrap().unwrap().to_lowercase().contains("mariadb");
     let o = open_on(CONN, &format!("txs2-{label}"), id, &pw).await;
-    // ── 읽기 전용 스크립트 ──
+    // 사람 타일은 처음부터 쓰기로 열린다.
+    let r = s(&o, "SELECT 1; SELECT COUNT(*) FROM t; SHOW TABLES", 0).await;
+    assert_eq!((r.outcome, r.results.len()), ("committed", 3), "{r:?}");
+    // ── 읽기 전용 스크립트(옛 서버 · set_write(false) 경로) ──
+    table::set_write(o.handle, o.lease, false).await.unwrap();
     let r = s(&o, "SELECT 1; SELECT COUNT(*) FROM t; SHOW TABLES", 0).await;
     assert_eq!((r.outcome, r.results.len()), ("readOnly", 3), "{r:?}");
     table::set_write(o.handle, o.lease, true).await.unwrap();

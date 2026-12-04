@@ -202,8 +202,8 @@ pub(crate) fn engine_error(e: &mysql_async::Error, flavor: Flavor) -> EngineErro
             "{}
 {}",
             tr!(
-                ko: "읽기 전용 모드에서는 데이터를 바꾸는 문장을 실행하지 않습니다 — 위 띠의 '읽기 전용'을 눌러 쓰기를 켠 뒤 실행하세요",
-                en: "Statements that change data do not run in read-only mode — click 'Read-only' in the bar above to turn on writing first"
+                ko: "이 연결은 읽기 전용이라 데이터를 바꾸는 문장을 실행하지 않습니다",
+                en: "This connection is read-only, so statements that change data do not run"
             ),
             describe(e)
         )),
@@ -698,14 +698,16 @@ impl Mysql {
                 return Err(self.err(e));
             }
         }
-        let (cols, rows, affected) = result.map_err(|e| self.err(e))?;
-        let (columns, rows, truncated, cell_truncated) = shape(&cols, rows, max_rows);
+        let (cols, rows, affected, matched) = result.map_err(|e| self.err(e))?;
+        let (columns, rows, truncated, cut_cells) = shape(&cols, rows, max_rows);
         Ok(QueryOut {
             columns,
             rows,
             truncated,
-            cell_truncated,
+            cell_truncated: !cut_cells.is_empty(),
+            cut_cells,
             affected,
+            matched,
             elapsed_ms: 0,
             tx: None,
         })
@@ -1187,18 +1189,17 @@ fn tx_left_note() -> String {
     )
 }
 
+/// 넷째 = WHERE 가 짚은 행 수(`Rows matched` — 바뀐 수와 다를 때만, [`rows_matched`]).
+type ExecOut = (Arc<[Column]>, Vec<Row>, Option<u64>, Option<u64>);
+
 /// `count` 면(MariaDB `… RETURNING`) 흘려 받은 줄까지 세어 영향 행 수로 준다.
-async fn exec_user(
-    c: &mut Conn,
-    text: &str,
-    max_rows: usize,
-    count: bool,
-) -> Result<(Arc<[Column]>, Vec<Row>, Option<u64>), mysql_async::Error> {
+async fn exec_user(c: &mut Conn, text: &str, max_rows: usize, count: bool) -> Result<ExecOut, mysql_async::Error> {
     let stmt = c.prep(text).await?;
     let r: Result<_, mysql_async::Error> = async {
         let mut result = c.exec_iter(&stmt, ()).await?;
         let cols = result.columns().unwrap_or_default();
         let mut affected = cols.is_empty().then(|| result.affected_rows());
+        let matched = if cols.is_empty() { rows_matched(&result.info()).filter(|m| Some(*m) != affected) } else { None };
         let mut rows = Vec::new();
         let mut seen = 0u64;
         while let Some(row) = result.next().await? {
@@ -1211,13 +1212,21 @@ async fn exec_user(
             affected = Some(seen);
         }
         result.drop_result().await?;
-        Ok((cols, rows, affected))
+        Ok((cols, rows, affected, matched))
     }
     .await;
     if !r.as_ref().err().is_some_and(is_fatal) {
         let _ = c.close(stmt).await;
     }
     r
+}
+
+/// UPDATE 의 OK 꾸러미 덧말 `Rows matched: 1  Changed: 0  Warnings: 0` 의 첫 수. `lc_messages` 로 낱말은 번역돼도 수의 차례는
+/// 같다(서버의 `ER_UPDATE_INFO` 형식 인자 차례). 숫자가 없으면 `None`(바뀐 수를 그대로 쓴다).
+pub(crate) fn rows_matched(info: &str) -> Option<u64> {
+    let start = info.find(|c: char| c.is_ascii_digit())?;
+    let digits: String = info[start..].chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
 }
 
 /// KILL 이 마침 이 문장에 닿았으면(1317) 한 번 더. 시한을 넘으면 연결이 끊긴 것으로 본다.
@@ -1388,7 +1397,7 @@ pub(crate) fn table_object(name: String, ty: &str, comment: Option<String>, rows
     }
 }
 
-fn shape(cols: &[Column], rows: Vec<Row>, max_rows: usize) -> (Vec<ColumnOut>, Vec<Vec<Value>>, bool, bool) {
+fn shape(cols: &[Column], rows: Vec<Row>, max_rows: usize) -> super::Shaped {
     let columns: Vec<ColumnOut> = cols
         .iter()
         .map(|c| ColumnOut {
@@ -1397,15 +1406,18 @@ fn shape(cols: &[Column], rows: Vec<Row>, max_rows: usize) -> (Vec<ColumnOut>, V
         })
         .collect();
     let mut truncated = rows.len() > max_rows;
-    let mut cell_truncated = false;
+    let mut cut_cells: Vec<[usize; 2]> = Vec::new();
     let mut out = Vec::with_capacity(rows.len().min(max_rows));
     let mut size = 0usize;
     for row in rows.iter().take(max_rows) {
         let mut line = Vec::with_capacity(cols.len());
         let mut line_size = 2usize;
+        let mut line_cut: Vec<usize> = Vec::new();
         for (i, col) in cols.iter().enumerate() {
             let (j, cut) = value::to_json(mysql_value::decode(col, row.as_ref(i)));
-            cell_truncated |= cut;
+            if cut {
+                line_cut.push(i);
+            }
             line_size += approx_len(&j);
             line.push(j);
         }
@@ -1414,7 +1426,8 @@ fn shape(cols: &[Column], rows: Vec<Row>, max_rows: usize) -> (Vec<ColumnOut>, V
             break;
         }
         size += line_size;
+        cut_cells.extend(line_cut.into_iter().map(|c| [out.len(), c]));
         out.push(line);
     }
-    (columns, out, truncated, cell_truncated)
+    (columns, out, truncated, cut_cells)
 }

@@ -160,7 +160,7 @@ const stub = () => `
     invoke: (cmd, args) => {
       ${WORKSPACE_STUB}
       window.__calls.push([cmd, args]);
-      if (cmd === 'db_open') return Promise.resolve({ handle: nextHandle++, lease: 1, dialect: 'sqlite', serverVersion: '3.45.0', writable: false, reattached: !!args?.reattachOnly, scripts: true });
+      if (cmd === 'db_open') return Promise.resolve({ handle: nextHandle++, lease: 1, dialect: 'sqlite', serverVersion: '3.45.0', writable: true, reattached: !!args?.reattachOnly, scripts: true });
       if (cmd === 'probe_session') return Promise.resolve({ state: 'none', sessionEpoch: null, checkpoint: null });
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false, mark_after_secs: 1 }, app: { status_bar: 'bottom', tile_header: 'always' }, automation: { auto_approve: false } });
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }

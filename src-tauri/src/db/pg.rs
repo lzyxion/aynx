@@ -548,8 +548,8 @@ impl Pg {
             return EngineError::Message(format!(
                 "{}\n{}",
                 tr!(
-                    ko: "읽기 전용 모드에서는 데이터를 바꾸는 문장을 실행하지 않습니다 — 위 띠의 '읽기 전용'을 눌러 쓰기를 켠 뒤 실행하세요",
-                    en: "Statements that change data do not run in read-only mode — click 'Read-only' in the bar above to turn on writing first"
+                    ko: "이 연결은 읽기 전용이라 데이터를 바꾸는 문장을 실행하지 않습니다",
+                    en: "This connection is read-only, so statements that change data do not run"
                 ),
                 describe(&e)
             ));
@@ -647,13 +647,15 @@ impl Pg {
                 self.run_read(&mut c, text, max_rows, timeout_ms).await.map_err(|e| self.err(e))?
             }
         };
-        let (columns, rows, truncated, cell_truncated) = shape(stmt.columns(), rows, max_rows);
+        let (columns, rows, truncated, cut_cells) = shape(stmt.columns(), rows, max_rows);
         Ok(QueryOut {
             columns,
             rows,
             truncated,
-            cell_truncated,
+            cell_truncated: !cut_cells.is_empty(),
+            cut_cells,
             affected,
+            matched: None,
             elapsed_ms: started.elapsed().as_millis() as u64,
             tx: None,
         })
@@ -664,13 +666,15 @@ impl Pg {
     pub(crate) async fn query_unguarded(&self, sql: &str, max_rows: usize, timeout_ms: u64) -> Result<QueryOut, EngineError> {
         let mut c = self.try_client()?;
         let (stmt, rows, affected) = self.run_read(&mut c, sql, max_rows, timeout_ms).await.map_err(|e| self.err(e))?;
-        let (columns, rows, truncated, cell_truncated) = shape(stmt.columns(), rows, max_rows);
+        let (columns, rows, truncated, cut_cells) = shape(stmt.columns(), rows, max_rows);
         Ok(QueryOut {
             columns,
             rows,
             truncated,
-            cell_truncated,
+            cell_truncated: !cut_cells.is_empty(),
+            cut_cells,
             affected,
+            matched: None,
             elapsed_ms: 0,
             tx: None,
         })
@@ -1166,13 +1170,15 @@ async fn script_in_tx(tx: &Transaction<'_>, stmts: &[Planned], max_rows: usize, 
         ctl.end_stmt();
         match r {
             Ok((stmt, rows, affected)) => {
-                let (columns, rows, truncated, cell_truncated) = shape(stmt.columns(), rows, max_rows);
+                let (columns, rows, truncated, cut_cells) = shape(stmt.columns(), rows, max_rows);
                 done.push(ctl.keep(QueryOut {
                     columns,
                     rows,
                     truncated,
-                    cell_truncated,
+                    cell_truncated: !cut_cells.is_empty(),
+                    cut_cells,
                     affected,
+                    matched: None,
                     elapsed_ms: started.elapsed().as_millis() as u64,
                     tx: None,
                 }));
@@ -1647,7 +1653,7 @@ fn shape(
     cols: &[tokio_postgres::Column],
     rows: Vec<Row>,
     max_rows: usize,
-) -> (Vec<ColumnOut>, Vec<Vec<Value>>, bool, bool) {
+) -> super::Shaped {
     let columns: Vec<ColumnOut> = cols
         .iter()
         .map(|c| ColumnOut {
@@ -1656,19 +1662,22 @@ fn shape(
         })
         .collect();
     let mut truncated = rows.len() > max_rows;
-    let mut cell_truncated = false;
+    let mut cut_cells: Vec<[usize; 2]> = Vec::new();
     let mut out = Vec::with_capacity(rows.len().min(max_rows));
     let mut size = 0usize;
     for row in rows.iter().take(max_rows) {
         let mut line = Vec::with_capacity(cols.len());
         let mut line_size = 2usize;
+        let mut line_cut: Vec<usize> = Vec::new();
         for (i, col) in cols.iter().enumerate() {
             let cell = match row.try_get::<_, Raw>(i) {
                 Ok(raw) => pg_value::decode(col.type_(), raw.0),
                 Err(_) => value::Cell::Text(std::borrow::Cow::Owned(format!("‹{}›", col.type_().name()))),
             };
             let (j, cut) = value::to_json(cell);
-            cell_truncated |= cut;
+            if cut {
+                line_cut.push(i);
+            }
             line_size += approx_len(&j);
             line.push(j);
         }
@@ -1677,7 +1686,8 @@ fn shape(
             break;
         }
         size += line_size;
+        cut_cells.extend(line_cut.into_iter().map(|c| [out.len(), c]));
         out.push(line);
     }
-    (columns, out, truncated, cell_truncated)
+    (columns, out, truncated, cut_cells)
 }

@@ -301,6 +301,28 @@ node scripts/dev/run-harness.mjs query-list-harness.mjs <outdir> --size 1400x900
 - 판정에서 빼고 수만 찍는 기존 경고 둘: 데이터 탭의 `bind:this={dataRefs[x.n]}`(`binding_property_non_reactive`) · 다시 읽기 부팅의 `MessengerSettings`
   `assignment_value_stale` — 이 기능 밖이다.
 
+## query-edit-harness.mjs — 쿼리(DB) 타일 데이터 탭의 셀 직접 수정
+
+`query/cell-edit.ts` · `ResultGrid` 의 `edit` · `DataTab` 의 [적용] 줄 · `query-session` 의 `applyEdits` · `app/db-edits`(2026-12-04). 새 기능이라
+기존 하네스에 끼우지 않고 따로 뒀다 — 스텁이 표(`orders` 150행)를 쥐고 `db_edit_apply` 가 받은 UPDATE 를 그 표에 얹어야 해서 목록 · 실행 줄 하네스의 스텁과 갈린다.
+스텁은 PG 하나(`orders` 기본 키 id · 3번 행 memo 는 잘린 칸 `cutCells` · `audit_log` 기본 키 없음 · `order_view` 뷰), `db_tx` 커밋은 작업 사본을 표에 얹는다.
+`window.__applyFail = i` 면 i 번째 문장이 "정확히 한 행" 에 걸린다(작업 안 = `workUndone` · 수동 · 작업 없음 = `rolledBack` + `workClosed`).
+`window.__rowEdit = false` 는 판 51 앞 서버(`rowEdit` 없음).
+
+```bash
+node scripts/dev/run-harness.mjs query-edit-harness.mjs <outdir> --size 1400x900
+#   → e1-editing · e2-changed · e3-menu · e4-sql · e5-ask · e6-failed · e7-uncommitted · e8-nokey · e9-light (.png)
+```
+
+- (a) 편집 가능 = 띠 없음 · '읽기만' 없음 (b) 두 번 누르기 = 칸 크기 입력 칸 · 포커스 테두리색 · Enter 확정 · 바뀐 칸(3차색 면 · 왼쪽 띠 — 칸 고름 · 행 고름 위에서도) ·
+  `변경 1개 · 1행` (c) Esc · Tab · Shift+Tab · 원래 값으로 돌아오면 걷힘 · NULL 칸을 열고 그냥 떠나도 그대로 · F2
+- (d) 우클릭 메뉴 차례 · 흐림(NOT NULL · 잘린 칸 · 고치지 않은 칸) · [NULL 로] · [원래 값으로] (e) 고른 칸 Enter · 잘린 칸 두 번 = 상세 카드
+- (f) [SQL 보기](PG 백슬래시 = `E'…'`) · [되돌리기] (g) 다음 쪽 전에 묻기(취소 · 버리기 · 적용) (h) 자동 커밋 적용 · 다시 읽음 (i) 실패 = 오류 띠 · 그 행 · 변경 유지
+- (j) 수동 커밋: 적용 = "커밋 전" 띠 · 보낸 칸은 띠만 · 둘째 묶음 실패에도 앞 묶음 유지 · 쿼리 탭 실행 줄 [커밋] 뒤 다시 읽음 — **실행 줄은 쿼리 탭에만 그려진다**
+  (데이터 탭이 보이면 `RunBar` 가 없다) (k) 편집기에서 연 작업 = 막힘 띠 · 두 번 = 상세 카드
+- (n) 데이터 탭 × = 묻기 · 타일 닫기(`closePaneIn`) = [버리고 닫기]/[취소] (l) 기본 키 없음 · 뷰 띠 (m) 쿼리 결과 두 번 = 상세 카드 (o) 옛 서버 = 편집 꺼짐 · 띠 없음
+- 판정에서 빼고 수만 찍는 기존 경고: 데이터 탭의 `bind:this={dataRefs[x.n]}`(`binding_property_non_reactive`).
+
 ## msg-actions-harness.mjs — 대화의 말 복사 (사이드 채팅)
 
 `TranscriptBody` 의 `copyable`(2026-11-14 — 목업 F1 · `transcript.ts` 의 `agentTurnCopies`). 스텁은 `code-to-term-chat-harness` 를 줄인 것이고,
@@ -607,6 +629,7 @@ node scripts/dev/passphrase-harness.mjs outdir 9224   # passphrase-prompt.png
 ```
 
 - 판정 없이 값을 찍는 캡처용이지만, 식이 예외(`EXC …`)로 끝나거나 페이지 예외가 있으면 종료 코드 1 이다(2026-11-21).
+- 마지막에 비밀번호 창이 뜬 채 SSH 타일을 모두 닫는다. 창이 남거나 `open_ssh_session` 이 더 나가면 종료 코드 1 이다(2026-12-04).
 - **암호구의 값은 찍지 않는다** — 단언은 `typeof`·`length` 뿐이다(`keygen-harness.mjs` 와
   같은 규칙). "DOM 에 안 남는다"·"우리가 찍는 로그에 안 섞인다" 도 함께 본다.
 - **주입 스크립트 안의 주석에 백틱을 쓰지 않는다** — 템플릿 리터럴이 거기서 끝나

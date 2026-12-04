@@ -33,6 +33,7 @@ pub(crate) fn is_db_op(op: &str) -> bool {
             | "db_close"
             | "db_tx"
             | "db_script"
+            | "db_edit_apply"
     )
 }
 
@@ -153,6 +154,20 @@ struct Script {
     query_id: String,
     #[serde(default)]
     max_rows: Option<u64>,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+    #[serde(default)]
+    tx_id: Option<u64>,
+}
+
+/// 데이터 탭의 셀 편집 한 묶음 — 줄마다 `UPDATE` 하나(`db::script::plan_edits` 가 다시 본다).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EditApply {
+    handle: u64,
+    lease: u64,
+    statements: Vec<String>,
+    query_id: String,
     #[serde(default)]
     timeout_ms: Option<u64>,
     #[serde(default)]
@@ -308,6 +323,17 @@ pub(crate) async fn handle(op: &str, mut b: Value, ctx: &ConnCtx) -> Result<Valu
                     ms()
                 )),
                 Err(_) => log::line(format!("db_script handle {handle} sql {len} B failed ({} ms)", ms())),
+            }
+            r.map(|out| json!(out)).map_err(derr)
+        }
+        "db_edit_apply" => {
+            let q: EditApply = body(b)?;
+            let (_, timeout) = db::clamp_limits(None, q.timeout_ms);
+            let (handle, n) = (q.handle, q.statements.len());
+            let r = table::edit_apply(q.handle, q.lease, q.statements, q.query_id, timeout, q.tx_id).await;
+            match &r {
+                Ok(out) => log::line(format!("db_edit_apply handle {handle} stmts {}/{n} {} ({} ms)", out.results.len(), out.outcome, ms())),
+                Err(_) => log::line(format!("db_edit_apply handle {handle} stmts {n} failed ({} ms)", ms())),
             }
             r.map(|out| json!(out)).map_err(derr)
         }

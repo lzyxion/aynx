@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 50;
+pub(crate) const PROTOCOL_MAX: u32 = 51;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -141,6 +141,9 @@ pub(crate) const CHAT_TILE_AGY_PROTOCOL: u32 = 49;
 
 /// 사이드 채팅 열기 몸의 `cli: "agy"` — 옛 서버는 `[bad-cli]` 로 거절한다. 낮으면 GUI 프록시가 `[server-outdated]` 로 답한다.
 pub(crate) const SIDE_CHAT_AGY_PROTOCOL: u32 = 50;
+
+/// 데이터 탭 셀 편집 op `db_edit_apply` · 결과의 `cutCells`. 낮으면 GUI 프록시가 `db_open` 답의 `rowEdit` 를 거짓으로 둔다(편집을 끈다).
+pub(crate) const DB_EDIT_PROTOCOL: u32 = 51;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -343,7 +346,9 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "orchestration_cleanup" | "orchestration_discard_temp" => Some(Grade::Write),
         // `db_query` 는 읽기 전용 모드여도 사람이 친 글자를 엔진에 넣으므로 쓰기.
         "db_schema" | "db_objects" | "db_table_detail" | "db_definition" => Some(Grade::Read),
-        "db_open" | "db_test" | "db_query" | "db_cancel" | "db_set_write" | "db_close" | "db_tx" | "db_script" => Some(Grade::Write),
+        "db_open" | "db_test" | "db_query" | "db_cancel" | "db_set_write" | "db_close" | "db_tx" | "db_script" | "db_edit_apply" => {
+            Some(Grade::Write)
+        }
         // 관찰 임대를 갱신하지만 세션 · 파일 · 권한은 바꾸지 않는다.
         "resource_snapshot" => Some(Grade::Read),
         // 사이드 채팅 · 프로듀서 채팅의 권한 결정 · 권한 모드도 승인 등급 프레임이 아니다 — 작업안 승인과 다른 길.

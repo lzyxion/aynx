@@ -84,6 +84,8 @@ pub(crate) const HOME_ONLY: &[&str] = &[
     "messenger_bot_unpair",
     // 봇 토큰 · 짝을 지운다(토큰 해제와 같은 쪽). 웹훅만 넣는 `messenger_set_webhook` 은 ALLOW.
     "messenger_replace_bot_with_webhook",
+    // 데이터 탭 셀 편집 — 원격 창의 데이터 탭은 읽기만(사용자 결정). 원격 창의 편집기 · 스크립트 실행(`db_query` · `db_script`)은 그대로다.
+    "db_edit_apply",
 ];
 
 /// 마스터가 없으면 그대로 통과.
@@ -325,6 +327,7 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "messenger_bot_pair" => tr!(ko: "메신저 연결 요청 허용 · 거절", en: "allowing or denying a messenger pairing"),
         "messenger_bot_unpair" => tr!(ko: "메신저 연결 끊기", en: "unpairing a messenger"),
         "messenger_replace_bot_with_webhook" => tr!(ko: "메신저 봇을 웹훅으로 바꾸기", en: "switching a messenger bot to a webhook"),
+        "db_edit_apply" => tr!(ko: "데이터 탭 셀 변경 적용", en: "applying data tab cell changes"),
         "side_chats_load" => tr!(ko: "사이드 채팅 목록 읽기", en: "reading the side chats"),
         "side_chats_save" => tr!(ko: "사이드 채팅 목록 저장", en: "saving the side chats"),
         "side_chat_dir" => tr!(ko: "사이드 채팅 폴더 만들기", en: "creating a side chat folder"),

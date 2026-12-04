@@ -43,7 +43,35 @@ const FOCUS_PASSWORD = "password";
 const FOCUS_KEY_PICK = "key-pick";
 const FOCUS_VAULT = "vault-unlock";
 
+let nextAsk = 0;
+
+/**
+ * 물은 쪽(닫힌 타일)이 `signal` 을 끊으면 그 칸만 줄에서 빼고 `cancel` 로 답한다 — 남기면 닫힌 타일의 창이 떠 있고 답은 갈 데가 없다.
+ * 맨 앞 칸(보이는 창)이었으면 입력 칸도 비운다.
+ */
+function withdrawOnAbort(
+  signal: AbortSignal | undefined,
+  q: { id: number }[],
+  id: number,
+  focus: string,
+  onHead: () => void,
+  cancel: () => void,
+): void {
+  if (!signal) return;
+  const drop = () => {
+    const i = q.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    if (i === 0) onHead();
+    q.splice(i, 1);
+    if (q.length === 0) returnFocus(focus);
+    cancel();
+  };
+  if (signal.aborted) drop();
+  else signal.addEventListener("abort", drop, { once: true });
+}
+
 interface Pending {
+  id: number;
   prompt: HostKeyPrompt;
   resolve: (decision: HostKeyDecision) => void;
 }
@@ -54,10 +82,12 @@ export function hostKeyPrompt(): HostKeyPrompt | null {
   return queue[0]?.prompt ?? null;
 }
 
-export const confirmHostKey = (prompt: HostKeyPrompt) =>
+export const confirmHostKey = (prompt: HostKeyPrompt, signal?: AbortSignal) =>
   new Promise<HostKeyDecision>((resolve) => {
     if (queue.length === 0) rememberFocusOrigin(FOCUS_HOST_KEY);
-    queue.push({ prompt, resolve });
+    const id = ++nextAsk;
+    queue.push({ id, prompt, resolve });
+    withdrawOnAbort(signal, queue, id, FOCUS_HOST_KEY, () => {}, () => resolve("reject"));
   });
 
 /** 모든 버튼과 Escape 가 이 한 문을 지난다 — Escape · 바깥 클릭은 언제나 `"reject"`(모르는 채로 닫는 것은 거부) */
@@ -224,6 +254,7 @@ export async function submitVaultUnlock(): Promise<void> {
 // 저장 체크를 켰을 때만 접속이 선 뒤 금고로 간다.
 
 interface PendingPassword {
+  id: number;
   prompt: PasswordPrompt;
   resolve: (value: string | null) => void;
 }
@@ -245,10 +276,22 @@ export function passwordVisible(): boolean {
   return !vaultUnlockVisible() && hostKeyPrompt() === null && pwQueue.length > 0;
 }
 
-export const promptPassword = (prompt: PasswordPrompt) =>
+export const promptPassword = (prompt: PasswordPrompt, signal?: AbortSignal) =>
   new Promise<string | null>((resolve) => {
     if (pwQueue.length === 0) rememberFocusOrigin(FOCUS_PASSWORD);
-    pwQueue.push({ prompt, resolve });
+    const id = ++nextAsk;
+    pwQueue.push({ id, prompt, resolve });
+    withdrawOnAbort(
+      signal,
+      pwQueue,
+      id,
+      FOCUS_PASSWORD,
+      () => {
+        pw.value = "";
+        pw.save = false;
+      },
+      () => resolve(null),
+    );
   });
 
 /** 어느 경로로 닫히든 입력 칸을 즉시 비운다 */
@@ -273,6 +316,7 @@ export function resolvePassword(value: string | null): void {
 const FOCUS_PASSPHRASE = "passphrase";
 
 interface PendingPassphrase {
+  id: number;
   prompt: PassphrasePrompt;
   resolve: (value: string | null) => void;
 }
@@ -298,10 +342,22 @@ export function passphraseVisible(): boolean {
   );
 }
 
-export const promptPassphrase = (prompt: PassphrasePrompt) =>
+export const promptPassphrase = (prompt: PassphrasePrompt, signal?: AbortSignal) =>
   new Promise<string | null>((resolve) => {
     if (ppQueue.length === 0) rememberFocusOrigin(FOCUS_PASSPHRASE);
-    ppQueue.push({ prompt, resolve });
+    const id = ++nextAsk;
+    ppQueue.push({ id, prompt, resolve });
+    withdrawOnAbort(
+      signal,
+      ppQueue,
+      id,
+      FOCUS_PASSPHRASE,
+      () => {
+        pp.value = "";
+        pp.save = false;
+      },
+      () => resolve(null),
+    );
   });
 
 /** 모든 버튼과 Escape 가 이 한 문을 지난다 — 암호구가 지워지는 유일한 자리 */

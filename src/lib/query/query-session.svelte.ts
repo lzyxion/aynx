@@ -1,8 +1,7 @@
-// 쿼리 타일의 연결 · 실행 · 결과 · 쓰기 토글 · 트랜잭션 작업 상태 — 진실은 서버의 답이고 쓰기 상태는 저장하지 않는다(머리말은 `QueryView.svelte`).
+// 쿼리 타일의 연결 · 실행 · 결과 · 커밋 방식 · 트랜잭션 작업 상태 — 진실은 서버의 답이고 화면은 저장하지 않는다(머리말은 `QueryView.svelte`).
 // `$effect` · 리스너 · `onDestroy` 는 부모가 쥔다 — 언마운트는 `stopTimers()` → (탭 저장) → `release()` 순서다.
 // `await` 뒤에는 게터(`h.disposed` · `h.editor` · `h.sc`)와 이 안의 상태를 그때그때 다시 읽는다.
-import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
-import { askDbWrite, openDbForTile } from "$lib/app/query.svelte.js";
+import { openDbForTile } from "$lib/app/query.svelte.js";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { stripReason } from "$lib/error-reason";
 import { isHandoff } from "$lib/tear";
@@ -16,6 +15,7 @@ import {
   classifyDbError,
   dbCancel,
   dbClose,
+  dbEditApply,
   dbQuery,
   dbScript,
   dbSetWrite,
@@ -24,10 +24,10 @@ import {
   type DbErrorKind,
   type DbOpened,
   type DbQueryResult,
+  type DbScriptResult,
   type DbTxAction,
   type DbTxView,
 } from "$lib/query/query-backend";
-import { toggleWrite, writePill } from "$lib/query/write-toggle";
 import {
   freshEnded,
   runBlocked,
@@ -43,6 +43,7 @@ import {
   type TxSeen,
 } from "$lib/query/tx-work";
 import { autoCommitOff, autoCommitToggle, runRoute } from "$lib/query/auto-commit";
+import { scriptTxWrap, txVerbOf, type TxVerb } from "$lib/query/tx-verb";
 
 export interface QuerySessionEditor {
   getText(): string;
@@ -72,7 +73,13 @@ export type ConnState =
 
 /** `base` = 편집기 시작 자리 · `text` = 보낸 때의 편집기 글(바뀌었으면 짚지 않는다 — 모르면 `null`) */
 type Sent = { base: number; text: string | null };
-export type Outcome = { kind: "none" } | { kind: "cancelled" } | { kind: "nothing" } | (RunShown & { sent: Sent });
+/** `txHint` = 친 트랜잭션 문장에 할 일이 없었다(오류 아님 — `tx-verb`) */
+export type Outcome =
+  | { kind: "none" }
+  | { kind: "cancelled" }
+  | { kind: "nothing" }
+  | { kind: "txHint"; key: "pane.query.tx.verb.none" | "pane.query.tx.verb.already" }
+  | (RunShown & { sent: Sent });
 const NONE: Outcome = { kind: "none" };
 const NO_SENT: Sent = { base: 0, text: null };
 
@@ -132,8 +139,10 @@ export function createQuerySession(h: QuerySessionHost) {
     if (conn.state === "connecting" && opening) return;
     conn = { state: "connecting" };
     opening = true;
+    const ask = new AbortController();
+    openAsk = ask;
     try {
-      const r = await openDbForTile(h.stream, $state.snapshot(h.spec) as QuerySpec);
+      const r = await openDbForTile(h.stream, $state.snapshot(h.spec) as QuerySpec, ask.signal);
       if (r.ok) {
         if (h.disposed) {
           void dbClose(r.opened.handle, r.opened.lease).catch(() => {});
@@ -142,6 +151,7 @@ export function createQuerySession(h: QuerySessionHost) {
         conn = { state: "open", o: r.opened };
         lost = null;
         seeTx(r.opened.tx);
+        if (!r.opened.writable) void makeWritable();
         // 떼어 둔 동안 끝난 스크립트 — 보낸 글을 모르니 편집기는 짚지 않는다
         if (r.opened.lastScript) {
           const s = r.opened.lastScript;
@@ -152,9 +162,32 @@ export function createQuerySession(h: QuerySessionHost) {
       }
     } finally {
       opening = false;
+      if (openAsk === ask) openAsk = null;
     }
   }
   let opening = false;
+  /** 여는 중 띄운 비밀번호 · 호스트 키 창 — 타일이 닫히면(`release`) 거둔다 */
+  let openAsk: AbortController | null = null;
+
+  /**
+   * 사람 연결은 늘 쓰기다 — 지금 서버는 쓰기로 열지만, 앱보다 오래 산 옛 서버는 읽기 전용으로 열거나 그렇게 연 연결에 다시 붙인다.
+   * 그때 한 번 조용히 바꾼다(판을 가르지 않는다 — `db_set_write` 는 옛 서버도 안다). 실패하면 읽기 전용으로 두고 쓰기 문장은 엔진의
+   * 거절 그대로 보인다.
+   */
+  async function makeWritable() {
+    // `conn` 은 $state 라 `opened` 는 프록시다 — 받은 원본이 아니라 이것과 견준다
+    const o = opened;
+    if (!o) return;
+    switching = true;
+    try {
+      const r = await dbSetWrite(o.handle, o.lease, true);
+      if (!h.disposed && opened === o) conn = { state: "open", o: { ...o, writable: r.writable, autoCommit: r.autoCommit ?? o.autoCommit } };
+    } catch {
+      // 위 머리말 — 읽기 전용으로 둔다
+    } finally {
+      switching = false;
+    }
+  }
 
   function stopTimers() {
     if (txTimer) clearInterval(txTimer);
@@ -163,6 +196,7 @@ export function createQuerySession(h: QuerySessionHost) {
 
   /** 탭 저장 뒤에 부른다 */
   function release() {
+    openAsk?.abort();
     const o = opened;
     if (o) {
       const handoff = isHandoff(h.pane.id);
@@ -246,8 +280,9 @@ export function createQuerySession(h: QuerySessionHost) {
       setOutcome(tab, { kind: "nothing" });
       return;
     }
-    const route = runRoute({ text: target.text, dialect: o.dialect, inWork: txOpen(tx), autoCommitOff: acOff, scriptSupported });
-    if (route === "script") return runScriptOn(target, whole);
+    const verb = txSupported ? txVerbOf(target.text, o.dialect) : null;
+    if (verb) return runTxVerb(verb, tab);
+    if (runRoute({ text: target.text, dialect: o.dialect, scriptSupported }) === "script") return runScriptOn(target, whole);
     const queryId = startRun(tab);
     try {
       const txId = txSupported ? txIdOf(tx) : undefined;
@@ -270,6 +305,17 @@ export function createQuerySession(h: QuerySessionHost) {
     }
   }
 
+  /** 친 `BEGIN` · `COMMIT` · `ROLLBACK` 한 문장 = [시작] · [커밋] · [되돌리기] — 할 일이 없으면 조용한 안내 한 줄 */
+  async function runTxVerb(verb: TxVerb, tab: number) {
+    if (verb === "begin" ? txOpen(tx) : !txOpen(tx)) {
+      setOutcome(tab, { kind: "txHint", key: verb === "begin" ? "pane.query.tx.verb.already" : "pane.query.tx.verb.none" });
+      return;
+    }
+    setOutcome(tab, NONE);
+    h.editor?.setMarks(docKey(tab), []);
+    await txCall(verb);
+  }
+
   async function runScript() {
     const o = opened;
     const editor = h.editor;
@@ -283,12 +329,24 @@ export function createQuerySession(h: QuerySessionHost) {
     await runScriptOn(target, whole);
   }
 
-  /** `whole` = 보낸 때의 편집기 글(멈춘 문장 짚기 · 거터) */
-  async function runScriptOn(target: { from: number; to: number; text: string }, whole: string) {
+  /**
+   * `whole` = 보낸 때의 편집기 글(멈춘 문장 짚기 · 거터). 작업이 없으면 스크립트를 감싼 `BEGIN …; COMMIT` 을 떼고 보낸다(`tx-verb`) —
+   * 수동 커밋이면 서버가 작업을 저절로 열고 커밋하지 않으므로, 끝까지 성공해 그 작업이 남았으면 떼어 낸 `COMMIT` 대로 커밋한다.
+   */
+  async function runScriptOn(sent: { from: number; to: number; text: string }, whole: string) {
     const o = opened;
     if (!o || runOff || !scriptSupported) return;
     const tab = h.sc.activeN;
+    const verb = txSupported ? txVerbOf(sent.text, o.dialect) : null;
+    if (verb) return runTxVerb(verb, tab);
+    const wrap = txOpen(tx) ? null : scriptTxWrap(sent.text, o.dialect);
+    const target = wrap ? { from: sent.from + wrap.from, to: sent.from + wrap.to, text: sent.text.slice(wrap.from, wrap.to) } : sent;
+    if (target.text.trim() === "") {
+      setOutcome(tab, { kind: "nothing" });
+      return;
+    }
     const queryId = startRun(tab);
+    let commitAfter = false;
     try {
       const txId = txSupported ? txIdOf(tx) : undefined;
       const r = await dbScript({ handle: o.handle, lease: o.lease, sql: target.text, queryId, maxRows: h.maxRows, txId });
@@ -301,6 +359,7 @@ export function createQuerySession(h: QuerySessionHost) {
         if (failed && tab === h.sc.activeN) locate(failed);
       }
       seeTx(r.tx, tab);
+      commitAfter = wrap !== null && r.outcome === "work" && !r.reason && !r.failed && txOpen(tx);
     } catch (e) {
       const m = errorMessage(e);
       if (h.disposed) return;
@@ -308,6 +367,15 @@ export function createQuerySession(h: QuerySessionHost) {
       if (txSupported && (txOpen(tx) || kind === "txStale") && conn.state === "open") void refreshTx(tab);
     } finally {
       endRun();
+    }
+    if (!commitAfter || h.disposed || opened !== o) return;
+    const shown = outcomes[tab];
+    await txCall("commit");
+    // 요약은 커밋 전 결과("작업 안")로 그려졌다 — 커밋이 섰고 그 사이 결과가 바뀌지 않았으면 "커밋됨" 으로 고치고, 같은 말인 끝 알림은 걷는다
+    const cur = outcomes[tab];
+    if (!h.disposed && cur === shown && cur?.kind === "script" && !txOpen(tx) && tx?.view.ended?.outcome === "committed") {
+      setOutcome(tab, { ...cur, r: { ...cur.r, outcome: "committed" } });
+      notes[tab] = null;
     }
   }
 
@@ -321,8 +389,8 @@ export function createQuerySession(h: QuerySessionHost) {
   }
 
   /**
-   * 데이터 탭의 조회 — 도는 실행 칸을 함께 써서 연결당 하나 규칙이 쿼리 실행과 같다. 늘 **읽기 전용**이고 작업이 열려 있으면 보내지도
-   * 않는다. 결과는 탭 결과 칸에 내리지 않는다. `null` = 보내지 못함.
+   * 데이터 탭의 조회 — 도는 실행 칸을 함께 써서 연결당 하나 규칙이 쿼리 실행과 같다. 조회는 늘 **읽기 전용**이고 작업이 열려 있으면
+   * 보내지도 않는다(셀 편집의 쓰기는 따로 — `applyEdits`). 결과는 탭 결과 칸에 내리지 않는다. `null` = 보내지 못함.
    */
   async function runData(tab: number, sql: string, maxRows: number): Promise<{ ok: true; r: DbQueryResult } | { ok: false; message: string; cancelled: boolean } | null> {
     const o = opened;
@@ -341,6 +409,37 @@ export function createQuerySession(h: QuerySessionHost) {
     }
   }
 
+  /** 데이터 탭의 셀 편집이 연 작업(수동 커밋) — 그 탭만 이 작업 안에서 계속 편집한다. 작업이 끝나면 저절로 풀린다(`editWorkTab`) */
+  let editWork = $state<{ id: number; tab: number } | null>(null);
+  const editWorkTab = $derived(editWork !== null && txOpen(tx) && tx!.view.id === editWork.id ? editWork.tab : null);
+
+  /**
+   * 데이터 탭의 [적용] — 줄마다 `UPDATE` 하나를 한 묶음으로(`db_edit_apply`). 자동 커밋이면 서버가 한 트랜잭션으로 커밋하고, 수동 커밋이면
+   * 열린 작업에 넣는다(없으면 서버가 연다 — 그 작업은 이 탭의 것으로 적는다). 다른 곳에서 연 작업이 있으면 보내지 않는다. `null` = 보내지 못함.
+   */
+  async function applyEdits(tab: number, statements: string[]): Promise<{ ok: true; r: DbScriptResult } | { ok: false; message: string } | null> {
+    const o = opened;
+    if (!o || runOff || (txOpen(tx) && editWorkTab !== tab)) return null;
+    const queryId = startRun(tab);
+    try {
+      const r = await dbEditApply({ handle: o.handle, lease: o.lease, statements, queryId, txId: txSupported ? txIdOf(tx) : undefined });
+      if (!h.disposed) {
+        seeTx(r.tx, tab);
+        if (r.outcome === "work" && txOpen(tx)) editWork = { id: tx!.view.id, tab };
+      }
+      return { ok: true, r };
+    } catch (e) {
+      const m = errorMessage(e);
+      if (!h.disposed) {
+        if (classifyDbError(m) !== "outdated") lostIfReopen(m);
+        if (txSupported && conn.state === "open") void refreshTx(tab);
+      }
+      return { ok: false, message: stripReason(m) };
+    } finally {
+      endRun();
+    }
+  }
+
   function cancel(): boolean {
     const o = opened;
     if (!o || !running) return false;
@@ -349,38 +448,6 @@ export function createQuerySession(h: QuerySessionHost) {
   }
 
   const elapsed = $derived(running ? Math.max(0, now - running.startedAt) : 0);
-
-  // ── 쓰기 토글 ─────────────────────────
-
-  const pill = $derived(
-    writePill({ writable: opened ? opened.writable : null, running: running !== null, switching: switching || txBusy || tx?.view.state === "ending" }),
-  );
-
-  async function onPill() {
-    const o = opened;
-    if (!o || pill.disabled) return;
-    switching = true;
-    try {
-      const hadTx = txOpen(tx);
-      const w = await toggleWrite({
-        writable: o.writable,
-        ask: () => askDbWrite($state.snapshot(h.spec) as QuerySpec),
-        set: (on) => dbSetWrite(o.handle, o.lease, on),
-        txOpen: hadTx,
-        askRollback: askTxWriteOff,
-      });
-      // 그 사이 연결이 바뀌었으면 옛 답은 버린다. 쓰기를 끄면 서버가 자동 커밋을 켬으로 돌린다
-      if (w !== null && !h.disposed && opened === o)
-        conn = { state: "open", o: { ...o, writable: w, autoCommit: o.autoCommit === undefined ? undefined : true } };
-      // 작업 중 끄기는 서버가 되돌렸다 — 결과를 읽어 온다
-      if (w !== null && hadTx && txSupported) await refreshTx();
-    } catch (e) {
-      const m = errorMessage(e);
-      if (!h.disposed && !lostIfReopen(m)) showError(stripReason(m));
-    } finally {
-      switching = false;
-    }
-  }
 
   // ── 커밋 방식 ───────────────────────
 
@@ -429,14 +496,15 @@ export function createQuerySession(h: QuerySessionHost) {
       ? t("pane.query.script.title.work")
       : acOff
         ? t("pane.query.script.title.manual")
-        : opened?.writable
-          ? t("pane.query.script.title.write")
-          : t("pane.query.script.title.read"),
+        : opened?.writable === false
+          ? t("pane.query.script.title.read")
+          : t("pane.query.script.title.write"),
   );
   const chip = $derived(txChip(tx, txNow));
   const txb = $derived(
     txButtons({
       writable: opened?.writable === true,
+      manual: acOff,
       tx,
       now: txNow,
       running: running !== null,
@@ -444,7 +512,7 @@ export function createQuerySession(h: QuerySessionHost) {
       connected: opened !== null,
     }),
   );
-  const txShown = $derived(txSupported && opened?.writable === true);
+  const txShown = $derived(txSupported && txb.shown);
 
   /** `tab` = 알림을 내릴 탭(`QueryView` 머리말 "알림") */
   function seeTx(view: DbTxView | undefined, tab = h.sc.activeN) {
@@ -524,21 +592,6 @@ export function createQuerySession(h: QuerySessionHost) {
     }
   }
 
-  /** 확인 상자를 못 띄우면 끄지 않는다 */
-  async function askTxWriteOff(): Promise<boolean> {
-    try {
-      return await askConfirm(t("pane.query.tx.writeOff.body", { n: tx?.view.statements ?? 0 }), {
-        title: t("pane.query.tx.writeOff.title"),
-        kind: "warning",
-        okLabel: t("pane.query.tx.writeOff.ok"),
-        cancelLabel: t("pane.query.tx.writeOff.cancel"),
-        danger: true,
-      });
-    } catch {
-      return false;
-    }
-  }
-
   /** 표시만 — 경고 · 되돌림은 서버 이벤트. 부모 `$effect` 의 몸(`tx` 를 읽어 추적한다) */
   function syncTxClock() {
     const on = txOpen(tx);
@@ -584,9 +637,6 @@ export function createQuerySession(h: QuerySessionHost) {
     get elapsed() {
       return elapsed;
     },
-    get pill() {
-      return pill;
-    },
     get acOff() {
       return acOff;
     },
@@ -611,6 +661,9 @@ export function createQuerySession(h: QuerySessionHost) {
     get txShown() {
       return txShown;
     },
+    get editWorkTab() {
+      return editWorkTab;
+    },
     loseConn,
     dropResults,
     open,
@@ -620,9 +673,9 @@ export function createQuerySession(h: QuerySessionHost) {
     run,
     runScript,
     runData,
+    applyEdits,
     locate,
     cancel,
-    onPill,
     setAutoCommit,
     onModeKey,
     seeTx,

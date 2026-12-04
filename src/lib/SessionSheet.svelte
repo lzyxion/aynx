@@ -599,7 +599,6 @@
     class="cell {face ? `s-${face}` : link?.state === 'closed' ? 'bare s-off' : 'bare'}"
     class:vivid={album?.vivid}
     data-album-pulse={pulse ?? undefined}
-    class:w-on={link?.writable}
     class:source={dimmed === cell.paneId}
     class:just={justMoved === cell.paneId}
     draggable={canDragCell(leafOfCell(tab.id, cell.paneId), mobileLayout()) ? "true" : undefined}
@@ -679,7 +678,6 @@
           <span class="schip {link.state === 'open' ? 's-idle' : link.state === 'closed' ? 's-off' : 's-connecting'}"
             >{t(LINK_KEY[link.state])}</span
           >
-          {#if link.writable}<span class="schip s-fail">{t("pane.query.write")}</span>{/if}
         </span>
       {/if}
     {:else}
@@ -1089,17 +1087,6 @@
 
   .cell.bare:not(.vivid) .ico {
     opacity: 0.7;
-  }
-
-  .cell.w-on::after {
-    content: "";
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--err);
   }
 
   /* ── 칸 말풍선 ── */

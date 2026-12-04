@@ -23,16 +23,19 @@
   import { hasTabBar, initialPick, initialTab, panelCounts, resultTabs, type StmtStatus } from "./run-panel";
   import { scriptSummary } from "./script-run";
   import type { KeptPick } from "./ResultChart.svelte";
+  import TxClock from "./TxClock.svelte";
 
   /**
    * 문장별 결과 패널 — 요약 줄 · 문장 목록 · 결과 표(또는 개수 줄). 문장이 둘 이상이면 결과마다 탭이다.
-   * 표가 서면 개수는 표의 상태 줄 맨 앞으로 옮긴다 — 아래 줄이 둘로 서지 않게.
+   * 표가 서면 개수는 표의 상태 줄 맨 앞으로 옮긴다 — 아래 줄이 둘로 서지 않게. 열린 작업의 경과(`tx`)는 요약 줄 오른쪽 끝에, 요약 줄이
+   * 없으면(행을 돌려준 단문) 표의 상태 줄 끝에 선다.
    */
   let {
     shown,
     name,
     limit,
     begin = null,
+    tx = null,
     onlocate,
     view = $bindable(),
     chartPick = $bindable(),
@@ -40,8 +43,10 @@
     shown: RunShown;
     name: string;
     limit: RowLimitProps;
-    /** needsWork 결과의 [트랜잭션 작업 시작] — 쓰기 모드 · 작업 없음일 때만 부르는 쪽이 준다 */
+    /** needsWork 결과의 [트랜잭션 시작] — 쓰기 연결 · 작업 없음일 때만 부르는 쪽이 준다 */
     begin?: { disabled: boolean; onclick: () => void } | null;
+    /** 열린 작업의 경과 — 없으면 `null` */
+    tx?: { elapsed: string; warn: boolean } | null;
     onlocate: (row: PanelRow) => void;
     /** 부르는 쪽이 들고 있어 다시 실행해도 남는다 */
     view?: "grid" | "chart";
@@ -237,6 +242,10 @@
   }
 </script>
 
+{#snippet clock()}
+  {#if tx}<TxClock {...tx} />{/if}
+{/snippet}
+
 <div class="run" data-query-script={shown.kind === "script" ? shown.r.outcome : undefined} data-query-run-kind={shown.kind}>
   {#if !quiet}
   <div
@@ -265,6 +274,7 @@
       >
     {/if}
     {#if head.ms !== undefined}<span class="sum-ms">{t("pane.query.status.ms", { ms: head.ms })}</span>{/if}
+    {#if tx}<TxClock {...tx} />{/if}
   </div>
   {/if}
 
@@ -363,7 +373,7 @@
   {#if grid}
     <div class="detail">
       {#key grid}
-        <ResultGrid result={grid} {name} {limit} lead={single ? undefined : countsText} bind:view bind:chartPick />
+        <ResultGrid result={grid} {name} {limit} lead={single ? undefined : countsText} tail={quiet && tx ? clock : undefined} bind:view bind:chartPick />
       {/key}
     </div>
   {:else}

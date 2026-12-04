@@ -4,6 +4,10 @@
   import type { EditorHandle } from "$lib/doc-editor-cm";
   import type { CompleteFn } from "$lib/doc-editor-complete";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import { handheld } from "$lib/app/mobile.svelte.js";
+  import { docMenuItems, pickDocRows } from "$lib/doc-menu";
+  import { runEditMenu } from "$lib/doc/context-actions";
+  import type { GridTileMenu } from "./grid-menu";
   import { blockInsert } from "./definition";
   import type { RunMark } from "./run-panel";
 
@@ -21,6 +25,7 @@
     oncancel,
     onchange,
     complete,
+    onmenu,
   }: {
     docKey: string;
     initial: string;
@@ -31,6 +36,8 @@
     oncancel: () => boolean;
     onchange: (text: string) => void;
     complete?: CompleteFn;
+    /** 편집기 우클릭 — 타일 메뉴 상자에 편집 메뉴를 연다 */
+    onmenu?: GridTileMenu;
   } = $props();
 
   let host = $state<HTMLElement | null>(null);
@@ -163,6 +170,30 @@
     const pos = Math.max(s.from, s.to);
     handle.insertAt(pos, blockInsert(handle.getText(), pos, text));
     handle.focus();
+  }
+
+  $effect(() => {
+    const el = host;
+    if (!el) return;
+    el.addEventListener("contextmenu", onContextMenu);
+    return () => el.removeEventListener("contextmenu", onContextMenu);
+  });
+
+  /** 문서 타일 편집기의 메뉴에서 저장을 뺀 것. 찾기 칸 같은 글 칸 · 폰 · 손가락은 브라우저 것 그대로 */
+  function onContextMenu(ev: MouseEvent): void {
+    const el = ev.target instanceof Element ? ev.target : null;
+    const ed = handle;
+    if (ev.defaultPrevented || !onmenu || !ed || !el || handheld() || (ev as PointerEvent).pointerType === "touch") return;
+    if (!el.closest(".cm-editor") || el.closest("input, textarea")) return;
+    ev.preventDefault();
+    const hist = ed.historyState();
+    const sel = ed.selectedText();
+    const all = docMenuItems(
+      { mode: "edit", link: null, hasSelection: sel !== "", canFind: true, canEdit: false, markdown: false, canUndo: hist.undo, canRedo: hist.redo },
+      t,
+    );
+    const rows = pickDocRows(all, (key) => key !== "save", true);
+    onmenu(ev.clientX, ev.clientY, { rows, run: (key) => runEditMenu(ed, key, sel, async () => false) });
   }
 
   let wantFocus = false;

@@ -46,10 +46,12 @@
     type DbTxView,
   } from "$lib/query/query-backend";
   import { formatClock, txOpen } from "$lib/query/tx-work";
-  import { chipText, fitRunLine, type ChipParts } from "$lib/query/bar-fit";
+  import { fitRunLine } from "$lib/query/bar-fit";
+  import TxClock from "$lib/query/TxClock.svelte";
   import { queryTreeLayout, TREE_DROP_W } from "$lib/pane/head-span";
   import { DROPDOWN_GAP, DROPDOWN_MARGIN } from "$lib/dropdown";
   import { noteDbTx } from "$lib/app/db-tx";
+  import { noteDbEdits } from "$lib/app/db-edits";
   import { noteQueryLive } from "$lib/app/query-live.svelte.js";
   import { noteQueryMaxRows, noteQueryName, openConnForm, queryConnLabel, queryStreamOf } from "$lib/app/query.svelte.js";
   import type { DbEngine } from "$lib/db-conn";
@@ -64,9 +66,11 @@
 
   /**
    * 쿼리 타일의 몸통 — 상태와 동작은 `query/query-session` · `query/script-controller` 이고, 효과 · 리스너 · 수명은 여기다.
-   * 연결 · 쓰기 모드 · 자동 커밋 · 트랜잭션 작업 · 도는 실행은 연결 하나에 하나라 모든 탭이 같이 쓴다.
+   * 연결 · 자동 커밋 · 트랜잭션 작업 · 도는 실행은 연결 하나에 하나라 모든 탭이 같이 쓴다. 사람 연결은 늘 쓰기다(읽기 전용 모드 없음 —
+   * 안전의 마지막 선은 DB 계정 권한).
    * `Ctrl+T` · `Ctrl+W` 는 이 타일에 포커스가 있을 때만이고, 같은 조합을 전역 단축키에 묶었으면 전역이 이긴다.
-   * 데이터 탭의 조회는 늘 읽기 전용이다(`db_query{readOnly}` — 서버가 가드 · 엔진 모두, 열린 작업이면 거절).
+   * 데이터 탭의 조회는 늘 읽기 전용이다(`db_query{readOnly}` — 서버가 가드 · 엔진 모두, 열린 작업이면 거절). 데이터 탭의 셀 편집은 조회와
+   * 따로 [적용] 한 번에 보낸다(`ses.applyEdits` → `db_edit_apply` — 원격 창에는 없다).
    *
    * ## 수명
    * - `stream`(영속 키 `tileKey`)으로 다시 열면 서버가 떼어 둔(10분) 연결에 다시 붙는다(`reattached` — 비밀번호를 다시 묻지 않는다).
@@ -119,8 +123,12 @@
     dropResults(n) {
       ses.dropResults(n);
       delete resultViews[n];
+      delete editCells[n];
     },
+    settleData: (n) => dataRefs[n]?.settle() ?? Promise.resolve(true),
   });
+  /** 데이터 탭마다 모아 둔(적용 안 한) 셀 수 — 타일 · 창 닫기 물음(`app/db-edits`) */
+  const editCells = $state<Record<number, number>>({});
 
   // ── 세션 ────────────────────────────────────────────────────────────────
 
@@ -176,6 +184,7 @@
     disposed = true;
     unlistenState?.();
     noteDbTx(pane.id, null);
+    noteDbEdits(pane.id, null);
     noteQueryLive(pane.id, null);
     ses.stopTimers();
     sc.flushPending();
@@ -222,6 +231,7 @@
     ses.syncTxClock();
   });
   $effect(() => noteDbTx(pane.id, txOpen(ses.tx) ? (ses.tx?.view.statements ?? 0) : null));
+  $effect(() => noteDbEdits(pane.id, Object.values(editCells).reduce((a, b) => a + b, 0)));
 
   // ── 행 상한 ─────────────────────────────────────────────────────────────
 
@@ -557,26 +567,14 @@
       state: ses.conn.state,
       serverVersion: ses.opened?.serverVersion || null,
       dialect: ses.opened?.dialect ?? null,
-      writable: ses.opened?.writable === true,
       autoCommit: ses.opened?.autoCommit,
     });
   });
   const sqlLang = $derived(ses.opened ? `sql-${ses.opened.dialect}` : null);
 
-  const chipParts = $derived<ChipParts | null>(
-    ses.txSupported && ses.opened && ses.chip
-      ? {
-          name: t("pane.query.tx.chip.name"),
-          stmts: t("pane.query.tx.chip.stmts", { n: ses.chip.statements }),
-          time: ses.chip.warn ? t("pane.query.tx.warn", { left: formatClock(ses.chip.idleLeftMs) }) : ses.chip.elapsed,
-          warn: ses.chip.warn,
-        }
-      : null,
-  );
   const fit = $derived(
     fitRunLine({
       width: workW,
-      pill: ses.pill.writable ? t("pane.query.write") : t("pane.query.readOnly"),
       mode: ses.acToggle.shown
         ? {
             long: [t("pane.query.commitMode.auto"), t("pane.query.commitMode.manual")],
@@ -586,15 +584,15 @@
       tx: ses.txShown
         ? { begin: t("pane.query.tx.begin.short"), commit: t("pane.query.tx.commit"), rollback: t("pane.query.tx.rollback"), working: ses.chip !== null }
         : null,
-      chip: chipParts,
-      extend: ses.txb.extend.shown ? t("pane.query.tx.extend") : null,
+      chip: ses.txSupported && ses.opened && ses.chip ? t("pane.query.tx.active") : null,
       ask: true,
       elapsed: ses.running ? "00.0s" : null,
       script: ses.scriptSupported && ses.opened ? t("pane.query.script") : null,
       run: ses.running ? t("pane.query.cancel") : t("pane.query.run"),
     }),
   );
-  const chipLabel = $derived(chipParts ? chipText(chipParts, fit) : "");
+  /** 결과 칸의 경과 · 방치 경고 줄 */
+  const txClock = $derived(ses.txSupported && ses.opened && ses.chip ? { elapsed: ses.chip.elapsed, warn: ses.chip.warn } : null);
 
   // ── AI 에 묻기 ──────────────────────────────────────────────────────────
   let askBtn = $state<HTMLButtonElement | null>(null);
@@ -708,6 +706,10 @@
     }),
   );
 </script>
+
+{#snippet emptyClock()}
+  {#if txClock}<TxClock {...txClock} />{/if}
+{/snippet}
 
 {#snippet queryToggle()}
   {@render treeToggle(true)}
@@ -877,8 +879,11 @@
                   waiting={ses.runOff || treeBusyReading || dataMeta > 0}
                   treeReading={treeBusyReading}
                   inWork={txOpen(ses.tx)}
+                  ownWork={ses.editWorkTab === x.n}
                   running={ses.running?.tab === x.n}
                   runData={ses.runData}
+                  applyEdits={ses.applyEdits}
+                  onedits={(c) => (editCells[x.n] = c)}
                   oncancel={ses.cancel}
                   onchange={(d) => sc.setData(x.n, d)}
                   onopensql={sc.openSql}
@@ -904,6 +909,7 @@
           oncancel={ses.cancel}
           onchange={sc.onDraft}
           complete={completer.complete}
+          {onmenu}
         />
       </div>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -922,7 +928,6 @@
       ></div>
       {#if !sqlHidden}
       <RunBar
-        pill={ses.pill}
         {fit}
         acToggle={ses.acToggle}
         txShown={ses.txShown}
@@ -930,7 +935,6 @@
         txSupported={ses.txSupported}
         opened={ses.opened}
         chip={ses.chip}
-        {chipLabel}
         tx={ses.tx}
         {askLevel}
         {askCombo}
@@ -940,7 +944,6 @@
         scriptSupported={ses.scriptSupported}
         runOff={ses.runOff}
         scriptTitle={ses.scriptTitle}
-        onPill={ses.onPill}
         onModeKey={ses.onModeKey}
         setAutoCommit={ses.setAutoCommit}
         txCall={ses.txCall}
@@ -1004,7 +1007,8 @@
             shown={runShown}
             name={sc.activeTab ? sc.tabLabel(sc.activeTab) : ""}
             limit={rowLimit}
-            begin={ses.txb.begin.shown ? { disabled: ses.txb.begin.disabled, onclick: () => void ses.txCall("begin") } : null}
+            begin={ses.txSupported && ses.opened?.writable && !txOpen(ses.tx) ? { disabled: ses.txb.begin.disabled, onclick: () => void ses.txCall("begin") } : null}
+            tx={txClock}
             onlocate={ses.locate}
             bind:view={() => resultViews[sc.activeN]?.view, (v) => (resultViews[sc.activeN] = { ...resultViews[sc.activeN], view: v })}
             bind:chartPick={
@@ -1015,28 +1019,44 @@
           <p class="out-note" data-query-cancelled>{t("pane.query.cancelled")}</p>
         {:else if ses.outcome.kind === "nothing"}
           <p class="out-note">{t("pane.query.nothing")}</p>
+        {:else if ses.outcome.kind === "txHint"}
+          <p class="out-note" data-query-tx-hint>{t(ses.outcome.key)}</p>
         {:else}
           <div class="out-note hint">
             {#if ses.running?.tab === sc.activeN}
               <p>{t("pane.query.running")}</p>
             {:else}
               <p class="keys">
-                <span><Keys combo="Ctrl+Enter" />{t("pane.query.run")}</span>
-                <span><Keys combo="Alt+X" />{t("pane.query.script")}</span>
+                <span><Keys combo="Ctrl+Enter" />{t("pane.query.keys.run")}</span>
+                <span><Keys combo="Alt+X" />{t("pane.query.keys.script")}</span>
                 <span><Keys combo="Esc" />{t("pane.query.cancel")}</span>
                 <span><Keys combo="Ctrl+T" />{t("pane.query.tab.add")}</span>
               </p>
             {/if}
-            {#if txOpen(ses.tx) || ses.opened?.writable}
-              <p class="safety on">
-                {txOpen(ses.tx) ? t("pane.query.tx.hint") : ses.acOff ? t("pane.query.autoCommit.hint") : t("pane.query.write.hint")}
+            {#if ses.opened?.writable}
+              <p class="safety">
+                {txOpen(ses.tx) ? t("pane.query.tx.hint") : ses.acOff ? t("pane.query.autoCommit.hint") : t("pane.query.autoCommit.on.hint")}
               </p>
             {/if}
           </div>
         {/if}
       </div>
+      {#if txClock?.warn && !sqlHidden}
+        <div class="tx-warn" role="alert" data-query-tx-idle-warn>
+          <UiIcon name="warning" size={13} />
+          <span class="msg">{t("pane.query.tx.idleWarn", { left: formatClock(ses.chip?.idleLeftMs ?? 0) })}</span>
+          <button
+            type="button"
+            class="btn btn-sm btn-secondary"
+            disabled={ses.txb.extend.disabled}
+            title={t("pane.query.tx.extend.title")}
+            onclick={() => void ses.txCall("extend")}
+            data-query-tx-extend>{t("pane.query.tx.extend")}</button
+          >
+        </div>
+      {/if}
       {#if !(definition && outTab === "definition") && !runShown && !sqlHidden}
-        <RowLimit {...rowLimit} line />
+        <RowLimit {...rowLimit} line tail={txClock ? emptyClock : undefined} />
       {/if}
       {#if noTab}
         <div class="empty" data-query-empty>
@@ -1570,6 +1590,29 @@
     font-size: var(--t-xs);
   }
 
+  /* 방치 상한 경고 — 결과가 없어도 선다 */
+  .tx-warn {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 5px 10px;
+    border-top: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-size: var(--t-xs);
+  }
+
+  .tx-warn .msg {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: var(--fw-semibold);
+  }
+
   .out-note {
     margin: 0;
     padding: var(--space-3);
@@ -1602,7 +1645,4 @@
     gap: var(--space-1);
   }
 
-  .out-note .safety.on {
-    color: var(--err);
-  }
 </style>

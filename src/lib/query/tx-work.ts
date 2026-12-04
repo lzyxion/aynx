@@ -1,6 +1,6 @@
 /**
- * 트랜잭션 작업은 앱이 소유한다 — [트랜잭션 작업 시작] 으로 열고 [커밋] · [되돌리기] 로만 끝나며, 끝나면 대기다(새 작업을 저절로 열지
- * 않는다). 사람이 친 `BEGIN` · `COMMIT` 은 서버 가드가 계속 거절한다.
+ * 트랜잭션 작업은 앱이 소유한다 — [시작] 으로 열고(편집기에서 `BEGIN` 한 문장만 실행해도 같은 길 · `tx-verb`) [커밋] · [되돌리기] 로만
+ * 끝나며, 끝나면 대기다(새 작업을 저절로 열지 않는다). 문장 안에 섞인 `BEGIN` · `COMMIT` · `SAVEPOINT` 는 서버 가드가 계속 거절한다.
  * 상태와 방치 상한의 시계는 서버의 것이다 — 화면은 받은 순간(`at`) 뒤 흐른 시간만 더하고(프로세스끼리 시계를 맞추지 않는다),
  * 경고 · 되돌림은 서버 이벤트로 온다. [연장] 만 그 시계를 새로 재게 한다.
  */
@@ -55,16 +55,19 @@ export function txChip(t: TxSeen | null, now: number): TxChip | null {
 /** `running` = 문장이 도는 중 · `busy` = 작업 op 를 보낸 중 */
 export interface TxButtons {
   /**
-   * 수동 커밋(자동 커밋 끔)에서도 남는다 — 끔이면 변경 문장이 작업을 저절로 열지만, 조회부터 한 작업으로 묶거나
-   * `SELECT … FOR UPDATE` 로 먼저 잠그려면 명시적으로 연다
+   * [시작] · [커밋] · [되돌리기] 셋이 함께 선다 — 수동 커밋이거나 작업이 열려 있을 때. 수동 커밋에서도 [시작] 을 두는 것은 변경 문장만
+   * 작업을 저절로 열기 때문이다(조회부터 한 작업으로 묶거나 `SELECT … FOR UPDATE` 로 먼저 잠그려면 명시적으로 연다)
    */
-  begin: { shown: boolean; disabled: boolean };
-  end: { shown: boolean; disabled: boolean };
+  shown: boolean;
+  begin: { disabled: boolean };
+  end: { disabled: boolean };
+  /** 결과 칸의 방치 경고 줄에 선다 */
   extend: { shown: boolean; disabled: boolean };
 }
 
 export function txButtons(o: {
   writable: boolean;
+  manual: boolean;
   tx: TxSeen | null;
   now: number;
   running: boolean;
@@ -75,8 +78,9 @@ export function txButtons(o: {
   const chip = txChip(o.tx, o.now);
   const blocked = !o.connected || o.busy || o.running;
   return {
-    begin: { shown: o.writable && !open, disabled: blocked },
-    end: { shown: open, disabled: blocked || (chip?.ending ?? false) },
+    shown: o.writable && (o.manual || open),
+    begin: { disabled: blocked || open },
+    end: { disabled: blocked || !open || (chip?.ending ?? false) },
     extend: { shown: open && (chip?.warn ?? false), disabled: !o.connected || o.busy || (chip?.ending ?? false) },
   };
 }
