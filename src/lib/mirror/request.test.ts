@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PaneSpec, TabSpec } from "$lib/session/spec";
+import type { MirrorNode } from "./snapshot";
 import {
-  LAYOUT_OPS, anyWorkspace, findTabByKey, findTileByKey, homePane, parseLayoutRequest, refusalOf, requestPane, toWire, type LayoutRequest,
+  LAYOUT_OPS, MAX_TREE_DEPTH, MAX_TREE_LEAVES, anyWorkspace, findTabByKey, findTileByKey, homePane, parseLayoutRequest, refusalOf, requestPane, toWire, type LayoutRequest,
 } from "./request";
 
 // 원격 웹 R3 — 원격의 배치 바꾸기 요청: 원격 id → 메인 PC 열쇠, 허용 칸만, 받는 쪽의 다시 거르기.
@@ -10,6 +11,16 @@ const keys = {
   tile: (id: string) => ({ hpane1: "k:t1", hpane2: "i:pane-2" })[id] ?? null,
   tab: (id: string) => ({ htab1: "k:tab1", htab2: "i:tab-2" })[id] ?? null,
 };
+
+const replacement = {
+  op: "replaceChat", tile: "k:t1", expectedChatId: "ct-00000000-0000-4000-8000-000000000001",
+  chat: { chatId: "ct-00000000-0000-4000-8000-000000000002", cli: "codex", model: "", effort: "high", cwd: "C:/작업",
+    conv: "conv-12345", permMode: "readOnly", collabMode: "plan", tier: "fast", seen: { model: "gpt-5" } },
+} satisfies LayoutRequest;
+
+const tileSwitch = {
+  op: "switchTile", tile: "k:t1", expectedCli: "codex", expectedConv: "conv-12345", expectedStream: "s-1",
+} satisfies LayoutRequest;
 
 const ai: PaneSpec = {
   id: "pane-9",
@@ -26,6 +37,9 @@ const ai: PaneSpec = {
   restart: { autorun: "x" },
   openDelay: 300,
 };
+
+const leaf = (pane: PaneSpec = { id: "", kind: "local" }): MirrorNode => ({ type: "leaf", pane });
+const split = (a = leaf(), b = leaf()): Extract<MirrorNode, { type: "split" }> => ({ type: "split", dir: "row", ratio: 0.5, a, b });
 
 describe("requestPane / homePane", () => {
   it("keeps the mirror fields plus cwd · autorun · MCP marker, never ids or run machinery", () => {
@@ -82,18 +96,31 @@ describe("toWire", () => {
   });
 });
 
-describe("anyWorkspace(10-20)", () => {
-  it("닫기 · 이름 바꾸기만 메인 PC 가 보지 않는 워크스페이스에서도 — 화면을 옮겨 겨누는 조작은 아니다", () => {
+describe("anyWorkspace", () => {
+  it("화면을 옮기지 않는 요청은 메인 PC 가 보지 않는 워크스페이스에서도 적용한다", () => {
     expect(anyWorkspace({ op: "closeTile", tile: "k:a" })).toBe(true);
     expect(anyWorkspace({ op: "closeTabs", tabs: ["k:t"] })).toBe(true);
     expect(anyWorkspace({ op: "renameTab", tab: "k:t", name: "x" })).toBe(true);
     expect(anyWorkspace({ op: "fileUi", tile: "k:a", hidden: true })).toBe(true);
+    expect(anyWorkspace(replacement)).toBe(true);
+    expect(anyWorkspace(tileSwitch)).toBe(true);
     for (const req of [
+      { op: "openPane", tab: "k:t", pane: ai },
       { op: "split", tile: "k:a" },
+      { op: "tmuxTile", tile: "k:a", name: null },
       { op: "swapTile", tile: "k:a", dir: "up" },
-      { op: "openBeside", tile: "k:a", pane: { id: "", kind: "local" } },
+      { op: "expandTile", tile: "k:a", dir: "up" },
+      { op: "openBeside", tile: "k:a", pane: ai },
+      { op: "replaceTile", tile: "k:a", pane: ai },
+      { op: "replaceTree", tile: "k:a", root: split() },
       { op: "reorderTab", tab: "k:t", before: null },
-    ] as LayoutRequest[]) expect(anyWorkspace(req), req.op).toBe(false);
+      { op: "moveTile", tile: "k:a", target: "k:b", dir: "row", side: "after" },
+      { op: "promoteTile", tile: "k:a", before: "k:t" },
+      { op: "mergeTab", tab: "k:t", target: "k:a", dir: "row", side: "after" },
+    ] satisfies LayoutRequest[]) expect(anyWorkspace(req), req.op).toBe(true);
+    expect(anyWorkspace({ op: "openPane", pane: ai })).toBe(false);
+    expect(anyWorkspace({ op: "newTab", workspace: "w" })).toBe(false);
+    expect(anyWorkspace({ op: "openOrchTab", workspace: "w" })).toBe(false);
   });
 });
 
@@ -105,6 +132,7 @@ describe("parseLayoutRequest", () => {
       { op: "openPane", pane: p },
       { op: "openBeside", tile: "k:a", pane: p, dir: "row", side: "after" },
       { op: "replaceTile", tile: "k:a", pane: p },
+      { op: "replaceTree", tile: "k:a", root: split(), loneName: "build" },
       { op: "split", tile: "k:a" },
       { op: "tmuxTile", tile: "k:a", name: null },
       { op: "closeTile", tile: "k:a" },
@@ -118,12 +146,107 @@ describe("parseLayoutRequest", () => {
       { op: "expandTile", tile: "k:a", dir: "right" },
       { op: "openOrchTab", runId: "run-1", workspace: "w2" },
       { op: "fileUi", tile: "k:a", view: "icons", zoom: 3, places: false, preview: true, hidden: true },
+      replacement,
+      tileSwitch,
     ];
     expect(samples.map((s) => s.op)).toEqual([...LAYOUT_OPS]);
     expect(parseLayoutRequest({ op: "openOrchTab" })).toEqual({ op: "openOrchTab" });
     expect(toWire({ op: "openOrchTab", runId: "run-1" }, { tile: () => null, tab: () => null })).toEqual({ op: "openOrchTab", runId: "run-1" });
     expect(parseLayoutRequest({ op: "newTab", workspace: "w2" })).toEqual({ op: "newTab", workspace: "w2" });
     for (const s of samples) expect(parseLayoutRequest(s), s.op).toEqual(s);
+  });
+
+  it("트리 요청에서 모든 잎을 거르고 분할과 이름을 보존한다", () => {
+    const input = { ...split(leaf({ ...ai, sourcePaneId: "hpane1" })), px: -24 };
+    const root = { ...input, a: leaf(requestPane({ ...ai, sourcePaneId: "hpane1" }, keys.tile)) };
+    expect(toWire({ op: "newTab", root: input, workspace: "w2" }, keys)).toEqual({ op: "newTab", root, workspace: "w2" });
+    const replace = { op: "replaceTree", tile: "hpane1", root: input, loneName: "group" } as const;
+    const wire = { ...replace, tile: "k:t1", root };
+    expect(toWire(replace, keys)).toEqual(wire);
+    expect(parseLayoutRequest(wire)).toEqual(wire);
+    expect(toWire({ op: "newTab", root, pane: ai }, keys)).toBeNull();
+    expect(parseLayoutRequest({ op: "newTab", root, pane: ai })).toBeNull();
+    expect(parseLayoutRequest({ op: "newTab", root, extra: true })).toBeNull();
+    expect(parseLayoutRequest({ op: "newTab", root: leaf({ ...ai, unknown: true } as PaneSpec) })).toBeNull();
+  });
+
+  it("트리 깊이 · 잎 수와 분할 형식을 양쪽에서 검사한다", () => {
+    let comb = leaf();
+    for (let i = 1; i < MAX_TREE_DEPTH; i += 1) comb = split(comb);
+    const balanced = (leaves: number): MirrorNode => {
+      if (leaves === 1) return leaf();
+      const half = Math.floor(leaves / 2);
+      return split(balanced(half), balanced(leaves - half));
+    };
+    for (const root of [comb, balanced(MAX_TREE_LEAVES)]) {
+      expect(parseLayoutRequest({ op: "newTab", root })).not.toBeNull();
+      expect(toWire({ op: "newTab", root }, keys)).not.toBeNull();
+    }
+    for (const root of [
+      split(comb), balanced(MAX_TREE_LEAVES + 1), { ...split(), dir: "diag" }, { ...split(), ratio: 0.96 },
+      { ...split(), ratio: NaN }, { ...split(), px: Infinity }, { ...split(), px: 0 }, { ...split(), extra: true },
+      { ...leaf(), extra: true }, { type: "leaf", pane: { kind: "" } },
+    ]) {
+      expect(parseLayoutRequest({ op: "newTab", root })).toBeNull();
+      expect(toWire({ op: "replaceTree", tile: "hpane1", root: root as MirrorNode }, keys)).toBeNull();
+    }
+  });
+
+  it("오케스트레이션 보기의 조합을 검사하고 기존 runId 요청도 받는다", () => {
+    for (const req of [
+      { op: "openOrchTab", runId: "r" },
+      { op: "openOrchTab", view: "library" },
+      { op: "openOrchTab", view: "artists", workspace: "w2" },
+      { op: "openOrchTab", view: "album", runId: "r", newTab: true, fromRepo: "C:/repo" },
+    ] satisfies LayoutRequest[]) {
+      expect(parseLayoutRequest(req)).toEqual(req);
+      expect(toWire(req, keys)).toEqual(req);
+    }
+    for (const shape of [
+      { view: "track" }, { view: "album" }, { view: "artists", runId: "r" }, { view: "library", fromRepo: "C:/repo" },
+      { runId: "r", fromRepo: "C:/repo" }, { view: "album", runId: "r", fromRepo: "한".repeat(86) },
+      { newTab: false }, { newTab: null }, { extra: true },
+    ]) {
+      const req = { op: "openOrchTab", ...shape };
+      expect(parseLayoutRequest(req)).toBeNull();
+      expect(toWire(req as LayoutRequest, keys)).toBeNull();
+    }
+  });
+
+  it("replaceChat — 열쇠 변환 · 명세 정규화 · 모르는 칸과 틀린 값 거절", () => {
+    const fromRemote = { ...replacement, tile: "hpane1" };
+    expect(toWire(fromRemote, keys)).toEqual(replacement);
+    expect(toWire({ ...fromRemote, tile: "missing" }, keys)).toBeNull();
+    const legacy = { ...replacement.chat, permMode: "plan", collabMode: undefined };
+    expect(toWire({ ...fromRemote, chat: legacy }, keys)).toEqual(replacement);
+    expect(parseLayoutRequest({ ...replacement, chat: legacy })).toEqual(replacement);
+    for (const bad of [
+      { ...replacement, tile: "pane-3" },
+      { ...replacement, tile: "k:" },
+      { ...replacement, expectedChatId: "ct-invalid" },
+      { ...replacement, unexpected: true },
+      { ...replacement, chat: null },
+      ...[
+        { chatId: replacement.expectedChatId }, { cli: "other" }, { cwd: "😀".repeat(2049) },
+        { model: "x".repeat(65) }, { effort: "two words" }, { conv: "bad id" },
+        { permMode: "bypassPermissions" }, { tier: "x".repeat(33) }, { seen: { model: "gpt-5", token: "no" } }, { token: "no" },
+      ].map((patch) => ({ ...replacement, chat: { ...replacement.chat, ...patch } })),
+    ]) expect(parseLayoutRequest(bad)).toBeNull();
+    expect(toWire({ ...fromRemote, chat: { ...fromRemote.chat, ...{ token: "no" } } }, keys)).toBeNull();
+  });
+
+  it("switchTile — 원격 타일 id 만 바꾸고 기대값과 허용 칸을 검사한다", () => {
+    expect(toWire({ ...tileSwitch, tile: "hpane1" }, keys)).toEqual(tileSwitch);
+    expect(toWire({ ...tileSwitch, tile: "gone" }, keys)).toBeNull();
+    const legacy = { ...tileSwitch, tile: "i:pane-2", expectedStream: "" };
+    expect(parseLayoutRequest(legacy)).toEqual(legacy);
+    for (const patch of [
+      { tile: "pane-3" }, { tile: "i:" }, { tile: `k:${"한".repeat(85)}` },
+      { expectedCli: "other" }, { expectedConv: "bad id" }, { expectedStream: undefined },
+      { expectedStream: null }, { expectedStream: "한".repeat(86) }, { autorun: "claude" },
+    ]) expect(parseLayoutRequest({ ...tileSwitch, ...patch })).toBeNull();
+    expect(refusalOf("[mirror-switch-busy]")).toBe("switch-busy");
+    expect(refusalOf("[mirror-switch-close-failed]")).toBe("switch-close-failed");
   });
 
   it("moveTile 의 stay 는 true 만 — 없으면 예전 그대로(세션 판 끌기 · 2026-11-04)", () => {

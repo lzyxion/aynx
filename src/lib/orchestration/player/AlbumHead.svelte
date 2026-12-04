@@ -6,7 +6,6 @@
 
 <script lang="ts">
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import { isRemote } from "$lib/ipc";
   import {
     RUN_STATE_KEY,
     shownRunState,
@@ -162,7 +161,7 @@
         title={t("orch.integration.export.title", { branch: detail.integration.exportBranch })} onclick={onexport}>{t("orch.integration.export")}</button>
     {/if}
     {#if onnewtab}
-      <button type="button" class="pill" data-album-new-tab disabled={isRemote} title={isRemote ? t("orch.nav.remote") : undefined} onclick={onnewtab}>{t("orch.nav.newTab")}</button>
+      <button type="button" class="pill" data-album-new-tab onclick={onnewtab}>{t("orch.nav.newTab")}</button>
     {/if}
     {#if ended && onlog}
       <button type="button" class="pill" data-album-log onclick={onlog}><UiIcon name="orchestra" size={14} />{t("orch.album.log.open")}</button>

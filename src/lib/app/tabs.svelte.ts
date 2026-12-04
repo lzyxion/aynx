@@ -14,7 +14,7 @@ import { coverViewOpen, leaveCoverView } from "$lib/app/usage-view.svelte.js";
 import { clearTabSlide, requestTabSlide } from "$lib/pane/tab-slide.svelte.js";
 import { focusPaneBody } from "$lib/pane/focus";
 import { isMainWindow, isRemote } from "$lib/app/window.svelte.js";
-import type { LayoutRequest } from "$lib/mirror/request";
+import { MAX_TREE_LEAVES, type LayoutRequest, type OrchTabOptions } from "$lib/mirror/request";
 import { mirrorLayoutChange } from "$lib/mirror/layout-change";
 import { settings } from "$lib/settings.svelte.js";
 import { CLOSE_SLIDE_DELAY_MS, noteTileClosing, withLayoutAnim } from "$lib/layout-anim.svelte.js";
@@ -301,14 +301,39 @@ export function focusPane(tabId: string, paneId: string): void {
   activePane[tabId] = paneId;
 }
 
+/** 원격 요청은 DOM 포커스를 되돌려 놓는 `focusTile` 없이 대상을 겨눈다. */
+export function aimLayoutPane(tab: TabSpec, paneId: string): void {
+  if (tab.workspaceId !== currentWorkspaceId()) {
+    activePane[tab.id] = paneId;
+    return;
+  }
+  if (activeId !== tab.id) selectTab(tab.id);
+  focusPane(tab.id, paneId);
+}
+
+function selectLayoutTab(tab: TabSpec, paneId: string, switchWorkspaces = false): void {
+  activePane[tab.id] = paneId;
+  if (switchWorkspaces || tab.workspaceId === currentWorkspaceId()) {
+    selectTab(tab.id);
+  } else if (tab.workspaceId) {
+    ensureWorkspaceKeys(tab, tab.workspaceId);
+    noteWorkspaceLastTab(tab.workspaceId, tab.tabKey, findPane(tab.root, paneId)?.tileKey);
+  }
+}
+
+/** 배치 애니메이션은 창 전역이라 숨은 탭의 변경으로 켜면 보던 타일이 움직인다. */
+function animateLayout(tab: TabSpec, change: () => void, delay?: number): void {
+  if (tab.id === activeId && tab.workspaceId === currentWorkspaceId()) withLayoutAnim(change, delay);
+  else change();
+}
+
 /**
  * 원격의 새 탭 요청 — 메인 PC 화면은 움직이지 않는다(고르지 않는다). 이번 실행에서 열린(materialized) 워크스페이스만 — cold 는 그 탭 객체가 아직 이 창에 없어 `false`.
  */
-export function openTabInWorkspace(workspaceId: string, tab: TabSpec, pane: PaneSpec | null): boolean {
+export function openTabInWorkspace(workspaceId: string, tab: TabSpec): boolean {
   if (isRemote || workspaceId === currentWorkspaceId()) return false;
   const ws = workspaceList().find((w) => w.id === workspaceId);
   if (!ws?.materialized) return false;
-  if (pane) tab.root = leafOf(pane);
   ensureWorkspaceKeys(tab, workspaceId);
   tabs.push(tab);
   const first = findFirstPane(tab.root);
@@ -340,21 +365,21 @@ export function insertTab(tab: TabSpec, beforeId: string | null): void {
   selectTab(tab.id);
 }
 
-function replaceCurrentTabs(ordered: TabSpec[]): void {
-  let at = 0;
-  tabs = tabs.map((tab) => tab.workspaceId === currentWorkspaceId() ? ordered[at++] : tab);
-}
-
 export function reorderTabs(dragId: string, beforeId: string | null): void {
   if (remoteLayout({ op: "reorderTab", tab: dragId, before: beforeId })) return;
-  replaceCurrentTabs(moveTab(currentWorkspaceTabs(), dragId, beforeId));
+  const from = tabs.find((tab) => tab.id === dragId);
+  if (!from) return;
+  const own = tabs.filter((tab) => tab.workspaceId === from.workspaceId);
+  if (beforeId !== null && !own.some((tab) => tab.id === beforeId)) return;
+  const ordered = moveTab(own, dragId, beforeId);
+  let at = 0;
+  tabs = tabs.map((tab) => tab.workspaceId === from.workspaceId ? ordered[at++] : tab);
 }
 
 export function moveTabBefore(tabId: string, beforeId: string): void {
   // 원격이 방금 요청한 새 탭(아직 거울에 없음)은 맨 뒤에 선다 — 순서는 거울에 선 뒤 끌어서.
   if (isRemote && [...pendingNewTabs.keys()].some((t) => t.id === tabId)) return;
-  if (remoteLayout({ op: "reorderTab", tab: tabId, before: beforeId })) return;
-  replaceCurrentTabs(moveTab(currentWorkspaceTabs(), tabId, beforeId));
+  reorderTabs(tabId, beforeId);
 }
 
 export function closeTab(id: string): void {
@@ -442,12 +467,12 @@ export function placePane(
       const title = loneTileTitle(node.pane, t);
       if (title) tab.title = title;
     }
-    withLayoutAnim(() => {
+    animateLayout(tab, () => {
       tab.root = node;
     });
     return;
   }
-  withLayoutAnim(() => {
+  animateLayout(tab, () => {
     tab.root = insertSubtree(tab.root, targetPaneId, dir, node, side);
   });
 }
@@ -464,69 +489,65 @@ export function placeAuto(tab: TabSpec, pane: PaneSpec, targetPaneId: string): v
     placePane(tab, leafOf(pane), target, autoDirFor(tab, target), "after");
     return;
   }
-  withLayoutAnim(() => {
+  animateLayout(tab, () => {
     tab.root = spiralInsert(tab.root, pane);
   });
 }
 
 export function openPaneHere(pane: PaneSpec, title?: string, projectId?: string): void {
-  if (remoteLayout({ op: "openPane", ...(activeId !== null ? { tab: activeId } : {}), pane, title, projectId })) return;
-  const tab = currentTab();
-  // 오케스트레이션 탭은 다른 타일을 받지 않는다 — 배치는 앱이 쥔다
-  if (isOrchTab(tab)) {
-    openInNewTab(pane, title, undefined, projectId);
+  if (isRemote) {
+    const tab = activeTab();
+    if (tab) remoteLayout({ op: "openPane", tab: tab.id, pane, title, projectId });
+    else openInNewTab(pane, title, undefined, projectId);
     return;
   }
-  // 빈 탭을 대신할 때만 탭 제목을 고친다 — 분할로 끼우는 경우는 남의 탭이다
+  openPaneInTab(currentTab().id, pane, undefined, title, projectId);
+}
+
+/** 사용량 화면을 걷고 포커스를 주는 일은 부르는 쪽의 `focusTile` 이다 */
+export function openPaneInTab(tabId: string, pane: PaneSpec, near?: string, title?: string, projectId?: string): void {
+  if (isRemote) {
+    if (residentWindowTabs().some((t) => t.id === tabId)) remoteLayout({ op: "openPane", tab: tabId, near, pane, title, projectId });
+    else openPaneHere(pane, title, projectId);
+    return;
+  }
+  const tab = residentWindowTabs().find((t) => t.id === tabId);
+  if (!tab) {
+    openPaneHere(pane, title, projectId);
+    return;
+  }
+  // 오케스트레이션 탭의 배치는 앱이 쥔다. 여는 타일은 같은 워크스페이스의 새 탭에 둔다.
+  if (isOrchTab(tab)) {
+    openInNewTab(pane, title, undefined, projectId, tab.workspaceId);
+    return;
+  }
   if (isLoneStart(tab)) {
     if (title) tab.title = title;
     if (projectId) tab.projectId = projectId;
   }
-  placeAuto(tab, pane, paneOf(tab));
-  activePane[tab.id] = pane.id;
-  adoptPane(tab.id, pane.id);
-  selectTab(tab.id);
-}
-
-/** 사용량 화면을 걷고 포커스를 주는 일은 부르는 쪽의 `focusTile` 이다 */
-export function openPaneInTab(tabId: string, pane: PaneSpec, near?: string): void {
-  if (isRemote) {
-    const tab = residentWindowTabs().some((t) => t.id === tabId) ? tabId : activeId;
-    remoteLayout({ op: "openPane", ...(tab !== null ? { tab } : {}), pane });
-    return;
-  }
-  const tab = residentWindowTabs().find((t) => t.id === tabId);
-  if (!tab || isOrchTab(tab)) {
-    openPaneHere(pane);
-    return;
-  }
   placeAuto(tab, pane, near !== undefined && findPane(tab.root, near) ? near : paneOf(tab));
-  activePane[tab.id] = pane.id;
   adoptPane(tab.id, pane.id);
-  selectTab(tab.id);
+  selectLayoutTab(tab, pane.id);
 }
 
 /** 나선 설정이어도 그 타일 옆이다 — 부른 사람이 "이 타일 옆에" 를 골랐다. 원격은 요청을 보냈으면 `true` */
-export function openPaneBeside(tabId: string, paneId: string, pane: PaneSpec, dir?: SplitDir, activate = true): boolean {
-  if (remoteLayout({ op: "openBeside", tile: paneId, pane, ...(dir ? { dir } : {}) })) return true;
+export function openPaneBeside(tabId: string, paneId: string, pane: PaneSpec, dir?: SplitDir, activate = true, side: PaneSide = "after"): boolean {
+  if (remoteLayout({ op: "openBeside", tile: paneId, pane, ...(dir ? { dir } : {}), ...(side === "before" ? { side } : {}) })) return true;
   const tab = residentWindowTabs().find((t) => t.id === tabId);
   if (!tab || !findPane(tab.root, paneId)) return false;
   if (isOrchTab(tab)) {
-    openInNewTab(pane);
+    openInNewTab(pane, undefined, undefined, undefined, tab.workspaceId);
     return true;
   }
-  placePane(tab, leafOf(pane), paneId, dir ?? autoDirFor(tab, paneId), "after");
+  placePane(tab, leafOf(pane), paneId, dir ?? autoDirFor(tab, paneId), side);
   adoptPane(tab.id, pane.id);
   // 사람이 부르지 않은 배치는 포커스를 빼앗지 않는다 — 다른 탭에서 치던 글자가 작업자의 권한 화면으로 가지 않게
-  if (activate) {
-    activePane[tab.id] = pane.id;
-    selectTab(tab.id);
-  }
+  if (activate) selectLayoutTab(tab, pane.id);
   return true;
 }
 
 /**
- * 같은 칸 · 같은 비율로 갈아 끼운다. `keepZoom` 은 원격 창의 요청에 실리지 않는다(메인 PC 는 늘 최대화를 푼다).
+ * 같은 칸 · 같은 비율로 갈아 끼운다. `switchTile` 은 메인 PC 에서 `keepZoom` 으로 적용한다.
  */
 export function replaceTile(
   tabId: string,
@@ -548,7 +569,7 @@ export function replaceTile(
     noteDocSwap(pane.id);
     tab.root = replacePane(tab.root, paneId, pane);
   } else {
-    withLayoutAnim(() => {
+    animateLayout(tab, () => {
       tab.root = replacePane(tab.root, paneId, pane);
     });
   }
@@ -558,7 +579,6 @@ export function replaceTile(
   return true;
 }
 
-/** 원격 창은 여러 타일을 요청 하나로 옮기지 않는다(`queueRemoteNewTab` 과 같은 판단) */
 export function replaceTileWithTree(tabId: string, paneId: string, node: PaneNode, loneName?: string): boolean {
   const found = residentWindowTabs().find((t) => t.id === tabId);
   const lone = found !== undefined && found.root.type === "leaf" && found.root.pane.id === paneId;
@@ -567,12 +587,18 @@ export function replaceTileWithTree(tabId: string, paneId: string, node: PaneNod
     if (ok && lone && loneName && !isRemote && found) found.name = loneName;
     return ok;
   }
-  if (remoteLayout(null)) return false;
+  if (isRemote) {
+    if (countPanes(node) > MAX_TREE_LEAVES) {
+      lockedNotice();
+      return false;
+    }
+    return remoteLayout({ op: "replaceTree", tile: paneId, root: node, ...(lone && loneName ? { loneName } : {}) });
+  }
   const tab = found;
   if (!tab || !findPane(tab.root, paneId)) return false;
   if (unsavedVerdict("replace", [paneId], isDocDirty).kind !== "free") return false;
   if ((tab.zoomedPaneId ?? null) === paneId) tab.zoomedPaneId = null;
-  withLayoutAnim(() => {
+  animateLayout(tab, () => {
     tab.root = replacePaneWithNode(tab.root, paneId, node);
   });
   if (lone && loneName) tab.name = loneName;
@@ -586,8 +612,8 @@ export function replaceTileWithTree(tabId: string, paneId: string, node: PaneNod
  * 워크트리는 새 탭이다 — 탭 상태 점이 탭 단위로 "어느 것이 손을 기다리나" 를 말하므로 한 탭에 에이전트 하나여야 점이 뭉개지지 않는다.
  * 여기 사는 이유: 프로젝트 층에 두면 지난 대화 저장소와 서로를 부른다.
  */
-export function openInNewTab(pane: PaneSpec, title?: string, projectFolder?: string, projectId?: string): void {
-  if (isRemote && remoteLayout({ op: "newTab", pane, title, projectFolder, projectId, ...remoteNewTabWorkspace() })) return;
+export function openInNewTab(pane: PaneSpec, title?: string, projectFolder?: string, projectId?: string, workspaceId?: string): void {
+  if (isRemote && remoteLayout({ op: "newTab", pane, title, projectFolder, projectId, ...remoteNewTabWorkspace(workspaceId) })) return;
   const ws = newTab();
   // 고정 제목(`pinnedTitle`)은 합성 제목에 밀리지 않고 사용자 이름(`name`)에는 진다. `title` 에도 같은 글자를 둔다 —
   // 고정 제목을 모르는 옛 판이 이 배치를 읽어도 같은 이름이 선다
@@ -599,6 +625,11 @@ export function openInNewTab(pane: PaneSpec, title?: string, projectFolder?: str
   if (projectId) ws.projectId = projectId;
   const folder = projectFolder?.trim();
   if (folder) ws.projectFolder = folder;
+  if (workspaceId && workspaceId !== currentWorkspaceId()) {
+    ws.root = leafOf(pane);
+    openTabInWorkspace(workspaceId, ws);
+    return;
+  }
   const tab = openTab(ws);
   placePane(tab, leafOf(pane), findFirstPane(tab.root).id, "row", "after");
   focusPane(tab.id, pane.id);
@@ -612,7 +643,10 @@ export function openInNewTab(pane: PaneSpec, title?: string, projectFolder?: str
 export function splitActive(dir?: SplitDir, customize?: (fresh: PaneSpec) => void): void {
   const tab = currentWorkspaceTabs().find((t) => t.id === activeId);
   if (!tab) return;
-  const targetId = paneOf(tab);
+  splitPaneAt(tab, paneOf(tab), dir, customize);
+}
+
+export function splitPaneAt(tab: TabSpec, targetId: string, dir?: SplitDir, customize?: (fresh: PaneSpec) => void): void {
   const src = findPane(tab.root, targetId);
   if (!src) return;
   if (orchLocked(tab)) return;
@@ -631,12 +665,12 @@ export function splitActive(dir?: SplitDir, customize?: (fresh: PaneSpec) => voi
   customize?.(fresh);
   unzoom(tab);
   if (dir === undefined && settings.tiling === "spiral") {
-    withLayoutAnim(() => {
+    animateLayout(tab, () => {
       tab.root = spiralInsert(tab.root, fresh);
     });
   } else {
     const cut = dir ?? autoDirFor(tab, targetId);
-    withLayoutAnim(() => {
+    animateLayout(tab, () => {
       tab.root = splitPane(tab.root, targetId, cut, fresh);
     });
   }
@@ -754,8 +788,9 @@ export function closePaneNow(tabId: string, paneId: string): void {
     return;
   }
   // 유령은 DOM 이 아직 그대로인 지금 떠 둬야 한다
-  const ghost = noteTileClosing(paneId);
-  withLayoutAnim(
+  const ghost = tab.id === activeId && noteTileClosing(paneId);
+  animateLayout(
+    tab,
     () => {
       tab.root = next;
     },
@@ -783,24 +818,22 @@ export function detachPane(paneId: string): PaneSpec | null {
   return pane;
 }
 
-export function promotePane(paneId: string, beforeId: string | null): void {
+export function promotePane(paneId: string, beforeId: string | null, workspaceId = currentWorkspaceId()): void {
   if (remoteLayout({ op: "promoteTile", tile: paneId, before: beforeId })) return;
   // 떼기 전에 원래 탭을 잡아 둔다 — 새 탭이 그 제목을 이어받는다
   const from = tabOfPane(paneId);
-  if (orchLocked(from)) return;
-  // 원래 탭이 다른 워크스페이스의 마지막 탭이면 시작 타일로 남긴다 — 새 탭은 지금 워크스페이스에 선다
-  const lone =
-    from !== null && isLoneTile(from) && (from.workspaceId === currentWorkspaceId() || workspaceHasOtherTab(from));
+  if (!from || orchLocked(from)) return;
+  // 로컬 세션 목록에서 다른 워크스페이스의 마지막 타일을 가져오면 그쪽에 시작 탭을 남긴다.
+  const lone = isLoneTile(from) && (from.workspaceId === workspaceId || workspaceHasOtherTab(from));
   const pane = detachPane(paneId);
-  if (!pane || !from) return;
+  if (!pane) return;
   const tab = tabFromPane(pane, from); // 같은 패널 객체 — id 유지 = 세션 유지
-  ensureWorkspaceKeys(tab);
+  ensureWorkspaceKeys(tab, workspaceId);
   const at = beforeId === null ? -1 : residentWindowTabs().findIndex((t) => t.id === beforeId);
   if (at < 0) tabs.push(tab);
   else tabs.splice(at, 0, tab);
   if (lone) dropEmptiedTab(from.id);
-  activePane[tab.id] = pane.id;
-  selectTab(tab.id);
+  selectLayoutTab(tab, pane.id);
 }
 
 /** 오케스트레이션 탭은 앱이 쥔 고정 배치다 — 막을 수 없는 길로 무너진 탭은 `app/orch-tab-repair` 가 맞춘다 */
@@ -843,10 +876,10 @@ export function movePane(
   const stay = opts?.stay === true;
   if (remoteLayout({ op: "moveTile", tile: paneId, target: targetPaneId, dir, side, ...(stay ? { stay: true as const } : {}) })) return;
   const target = tabOfPane(targetPaneId);
-  if (!target) return;
   const from = tabOfPane(paneId);
+  if (!target || !from) return;
   if (orchLocked(from) || orchLocked(target)) return;
-  const lone = from !== null && from !== target && isLoneTile(from) && workspaceHasOtherTab(from);
+  const lone = from !== target && isLoneTile(from) && workspaceHasOtherTab(from);
   const viewedGone = lone && from.id === activeId;
   const pane = detachPane(paneId);
   if (!pane) return;
@@ -854,8 +887,8 @@ export function movePane(
   // 애니메이션 플래그는 같은 틱 안 어디서 켜도 그 틱의 DOM 갱신 전체에 걸린다 — 떼기와 붙이기가 한 번에 움직인다
   placePane(target, leafOf(pane), targetPaneId, dir, side);
   adoptPane(target.id, pane.id);
-  activePane[target.id] = pane.id;
-  if (!stay || viewedGone) selectTab(target.id);
+  if (!stay || viewedGone) selectLayoutTab(target, pane.id, from.workspaceId !== target.workspaceId);
+  else activePane[target.id] = pane.id;
 }
 
 /** 옮겨온 패널의 동시 입력 포함 여부는 대상 탭 기준으로 리셋한다 — 원래 탭의 집합은 버린다 */
@@ -886,8 +919,7 @@ export function mergeTab(
   const set = syncPanes.get(target.id);
   if (set) for (const id of moved) set.add(id);
 
-  activePane[target.id] = keepFocus;
-  selectTab(target.id);
+  selectLayoutTab(target, keepFocus, source.workspaceId !== target.workspaceId);
 }
 
 /** 가장자리에서는 감싸 돌지 않는다 */
@@ -914,12 +946,15 @@ function canvasSize(): CanvasSize {
 export function moveTile(dir: FocusDir): void {
   const tab = activeTab();
   if (!tab) return;
-  if (remoteLayout({ op: "swapTile", tile: paneOf(tab), dir })) return;
-  const focused = paneOf(tab);
+  moveTileAt(tab, paneOf(tab), dir);
+}
+
+export function moveTileAt(tab: TabSpec, paneId: string, dir: FocusDir): void {
+  if (remoteLayout({ op: "swapTile", tile: paneId, dir })) return;
   unzoom(tab);
-  const next = movePaneDwindle(tab.root, focused, dir, canvasSize());
+  const next = movePaneDwindle(tab.root, paneId, dir, canvasSize());
   if (next === tab.root) return;
-  withLayoutAnim(() => {
+  animateLayout(tab, () => {
     tab.root = next;
   });
 }
@@ -930,10 +965,13 @@ export function moveTile(dir: FocusDir): void {
 export function resizeTile(dir: FocusDir): void {
   const tab = activeTab();
   if (!tab) return;
-  if (remoteLayout({ op: "expandTile", tile: paneOf(tab), dir })) return;
-  const focused = paneOf(tab);
+  resizeTileAt(tab, paneOf(tab), dir);
+}
+
+export function resizeTileAt(tab: TabSpec, paneId: string, dir: FocusDir): void {
+  if (remoteLayout({ op: "expandTile", tile: paneId, dir })) return;
   unzoom(tab);
-  const next = resizePaneStep(tab.root, focused, dir, RESIZE_STEP_PX, canvasSize());
+  const next = resizePaneStep(tab.root, paneId, dir, RESIZE_STEP_PX, canvasSize());
   if (next !== tab.root) tab.root = next;
 }
 
@@ -943,7 +981,7 @@ export function resizeTile(dir: FocusDir): void {
 /** 구조 조작 · 포커스 이동 앞에 부른다 — 최대화 중이면 결과가 보이지 않는 곳에서 일어난다 */
 export function unzoom(tab: TabSpec | null | undefined): void {
   if (!tab || (tab.zoomedPaneId ?? null) === null) return;
-  withLayoutAnim(() => {
+  animateLayout(tab, () => {
     tab.zoomedPaneId = null;
   });
 }
@@ -1202,7 +1240,7 @@ export function detachPaneLeavingStart(tab: TabSpec, paneId: string): void {
   if (!findPane(tab.root, paneId)) return;
   unzoom(tab);
   const rest = closePane(tab.root, paneId) ?? leafOf(newStartPane());
-  withLayoutAnim(() => {
+  animateLayout(tab, () => {
     tab.root = rest;
   });
   if (activePane[tab.id] === paneId) activePane[tab.id] = findFirstPane(rest).id;
@@ -1218,10 +1256,13 @@ export function detachPaneLeavingStart(tab: TabSpec, paneId: string): void {
 let lockedNoticeAt = 0;
 const LOCKED_NOTICE_GAP_MS = 4000;
 
-/** `app/mirror-requests` 가 건다 — 이 모듈이 그쪽을 부르면 순환이다 */
-let layoutSink: ((req: LayoutRequest) => void) | null = null;
+/** 참 = 적용 · 거짓 = 거절 · null = 적용 여부를 알 수 없는 연결 실패. */
+export type RemoteLayoutResult = boolean | null;
 
-export function setRemoteLayoutSink(sink: ((req: LayoutRequest) => void) | null): void {
+/** `app/mirror-requests` 가 건다 — 이 모듈이 그쪽을 부르면 순환이다 */
+let layoutSink: ((req: LayoutRequest) => Promise<RemoteLayoutResult>) | null = null;
+
+export function setRemoteLayoutSink(sink: typeof layoutSink): void {
   layoutSink = sink;
 }
 
@@ -1233,10 +1274,18 @@ function lockedNotice(): void {
   }
 }
 
+/** 채팅 갈아 끼우기 · 모양 전환은 주 창의 답을 기다린다. */
+export async function requestRemoteLayout(req: LayoutRequest): Promise<RemoteLayoutResult> {
+  if (!isRemote) return false;
+  if (layoutSink) return layoutSink(req);
+  lockedNotice();
+  return false;
+}
+
 /** 원격 창이면 배치를 바꾸지 않고 요청으로 보낸다 — 보냈거나 막았으면 `true`, 메인 PC 창은 늘 `false` */
 function remoteLayout(req: LayoutRequest | null): boolean {
   if (!isRemote) return false;
-  if (req && layoutSink) layoutSink(req);
+  if (req) void requestRemoteLayout(req);
   else lockedNotice();
   return true;
 }
@@ -1253,7 +1302,7 @@ export function queueRemoteFileUi(paneId: string, change: { view?: FileView } & 
   const merged = { ...prev?.change, ...change };
   const timer = setTimeout(() => {
     pendingFileUi.delete(paneId);
-    layoutSink?.({ op: "fileUi", tile: paneId, ...merged });
+    void layoutSink?.({ op: "fileUi", tile: paneId, ...merged });
   }, FILE_UI_DEBOUNCE_MS);
   pendingFileUi.set(paneId, { change: merged, timer });
 }
@@ -1273,16 +1322,14 @@ function queueRemoteNewTab(tab: TabSpec): void {
   queueMicrotask(() => {
     pendingNewTabs.delete(tab);
     const leaves = listPanes(tab.root);
-    if (leaves.length !== 1) {
-      lockedNotice(); // 여러 타일을 한꺼번에 놓는 새 탭(호스트 묶음 끌어 놓기)은 요청 하나로 옮기지 않는다
+    if (leaves.length > MAX_TREE_LEAVES) {
+      lockedNotice();
       return;
     }
     const pane = leaves[0];
     const title = tab.pinnedTitle ?? tab.name;
-    const ws = remoteNewTabWorkspace(tab.workspaceId);
-    remoteLayout(
-      pane.kind === "start" ? { op: "newTab", ...(title ? { title } : {}), ...ws } : { op: "newTab", pane, ...(title ? { title } : {}), ...ws },
-    );
+    const content = leaves.length > 1 ? { root: tab.root } : pane.kind === "start" ? {} : { pane };
+    remoteLayout({ op: "newTab", ...content, title, projectFolder: tab.projectFolder, projectId: tab.projectId, ...remoteNewTabWorkspace(tab.workspaceId) });
   });
 }
 
@@ -1296,9 +1343,9 @@ function remotePlace(tab: TabSpec, node: PaneNode, make: () => LayoutRequest | n
 }
 
 /** 배치 요청이다 — 새 Tauri 명령이 아니다 */
-export function requestOrchTab(runId: string | null): boolean {
+export function requestOrchTab(options: OrchTabOptions = {}): boolean {
   if (!isRemote || !layoutSink) return false;
-  layoutSink({ op: "openOrchTab", ...(runId ? { runId } : {}), ...remoteNewTabWorkspace() });
+  void layoutSink({ op: "openOrchTab", ...options, ...remoteNewTabWorkspace() });
   return true;
 }
 

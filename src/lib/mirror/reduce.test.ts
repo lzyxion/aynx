@@ -56,6 +56,22 @@ describe("reduceMirror", () => {
     expect(r.focus).toEqual({ "htab-1": "hpane-1" });
   });
 
+  it.each([true, false])("모양 전환 후에도 최대화와 새 세션 열쇠를 잇는다 (메인 PC 최대화: %s)", (homeZoom) => {
+    const switched = (pane: PaneSpec) => snapOf({
+      active: "tab-1", tabs: [{ id: "tab-1", key: "A", panes: [pane, term("other", "t2")], focus: pane.id, zoom: homeZoom ? pane.id : undefined }],
+    });
+    const start = reduceMirror(switched(term("before", "t1")), null, null, new Map());
+    const zoomed = { ...localOf("htab-1"), zoomOf: () => "hbefore" };
+    const chat: PaneSpec = {
+      id: "chat", kind: "chat", tileKey: "t1",
+      chat: { chatId: "ct-00000000-0000-4000-8000-000000000001", cli: "claude", model: "", effort: "", cwd: "C:/w" },
+    };
+    const next = reduceMirror(switched(chat), start.memory, zoomed, new Map());
+    expect(next.tabs[0]).toMatchObject({ zoomedPaneId: "hbefore", root: { a: { pane: { id: "hbefore", kind: "chat", chat: chat.chat } } } });
+    const back = reduceMirror(switched(term("after", "t1", { historyStreamId: "fresh-stream" })), next.memory, zoomed, new Map());
+    expect(back.tabs[0]).toMatchObject({ zoomedPaneId: "hbefore", root: { a: { pane: { id: "hbefore", kind: "local", historyStreamId: "fresh-stream" } } } });
+  });
+
   it("keeps ids and the same pane object when home splits a tile", () => {
     const r1 = reduceMirror(one, null, null, new Map());
     const p1 = r1.tabs[0].root.type === "leaf" ? r1.tabs[0].root.pane : null;

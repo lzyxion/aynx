@@ -104,6 +104,20 @@ describe("buildSnapshot · parseSnapshot", () => {
     expect(parseSnapshot(JSON.parse(JSON.stringify(snap)))).toEqual(snap);
   });
 
+  it("라이브 거울에는 확정된 연결만 싣고 저장용 링크는 보존한다", () => {
+    const link = { agent: "claude", id: "conv-12345" };
+    const pane = { ...aiLocal, agentLink: link };
+    const input = {
+      source: "home" as const, workspace: null, activeTabId: "t",
+      tabs: [tab("t", { type: "leaf", pane })], focusOf: () => pane.id,
+    };
+    const unconfirmed = buildSnapshot({ ...input, agentLinkOf: () => null });
+    expect(unconfirmed.tabs[0].root).not.toHaveProperty("pane.agentLink");
+    expect(pane.agentLink).toBe(link);
+    const confirmed = buildSnapshot({ ...input, agentLinkOf: () => link });
+    expect(parseSnapshot(confirmed)?.tabs[0].root).toHaveProperty("pane.agentLink", link);
+  });
+
   it("rejects other versions and broken shapes, keeps good tabs", () => {
     expect(parseSnapshot(null)).toBeNull();
     expect(parseSnapshot({ ...snap, v: 99 })).toBeNull();
@@ -132,6 +146,8 @@ describe("views — 타일의 보이는 모습(10-16)", () => {
     });
     expect(sanitizeView({ ai: "gemini", agent: "weird", folder: "C:\\" })).toBeNull();
     expect(sanitizeView({ ai: "agy", agent: "running" })).toEqual({ ai: "agy", agent: "running" });
+    expect(sanitizeView({ switchBusy: true })).toEqual({ switchBusy: true });
+    expect(sanitizeView({ switchBusy: false })).toBeNull();
     expect(sanitizeView({ folder: "~/src/api/" })).toEqual({ folder: "api" });
     expect(sanitizeView(null)).toBeNull();
   });

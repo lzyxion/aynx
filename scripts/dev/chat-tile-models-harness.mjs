@@ -1,6 +1,6 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · CLI 바꾸기 · CLI 기본 · 설정 읽기**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
 // X(CLI 바꾸기 X1–X7): 모델 메뉴 맨 위 CLI 줄 · 누르면 확인 없이 바로 바꿈(빈 대화 · 대화 · 첨부가 있어도 — 머리 · 탭 제목 · 옛 항목 close · 쓰던 글 옮김 · 첨부는 안 옮김) ·
-// 지금 CLI 누름은 아무 일 없음 · 일하는 중은 칩이 잠겨 메뉴가 닫힘 · 작은 타일 · 좁은 창 · 원격 창 · 폰에는 줄 없음.
+// 지금 CLI 누름은 아무 일 없음 · 일하는 중은 칩이 잠겨 메뉴가 닫힘 · 작은 타일 · 좁은 창 · 원격 창 · 폰에도 CLI 줄이 선다.
 // Y(CLI 기본 Y1–Y11): 띄우기 전 Default · 뜬 뒤 흐린 실제 이름 · 흐린 강도 막대 · 이름표 · 메뉴 Default 줄 덧붙임 · 고르면 밝은 글 · 고른 뒤 알림 무시 ·
 // 산 프로세스의 Default 는 서버 거절 · 리로드(스냅숏) · CLI 끝 · Claude(강도 없음) · 작은 타일 · 좁은 창 · 폰.
 // Z(설정 읽기 Z1–Z9): 띄우기 전 Default 되돌리기(값만 비움 · 다음 보내기가 띄움) · Claude 메뉴를 열면 설정 읽기 한 번 · 답 전 다시 열어도 하나 ·
@@ -525,7 +525,7 @@ check("D5 다시 Claude 로 — Claude 의 기억(흐린 Fable 5.2)", [yc?.name,
 await closeCT((await chatSpec()) ?? ds);
 check("D 예외 0", errors.slice(), []);
 
-// X7 원격 창 · 폰 — CLI 줄 없음(원격 창은 타일 명세를 쓰지 않는다)
+// X7 원격 창 · 폰 — CLI 줄이 보인다(replaceChat 거울 요청으로 전환)
 setLabel("remote-h-1");
 setSubGen(1);
 for (const [mobile, w, h, name] of [[false, 1280, 860, "x7-remote.png"], [true, 400, 844, "x7-phone.png"]]) {
@@ -537,7 +537,7 @@ for (const [mobile, w, h, name] of [[false, 1280, 860, "x7-remote.png"], [true, 
   if (!(await openModelMenu())) await ev(`(${CHIP}.click(), 1)`);
   await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
   xm = await cliMenu();
-  check(`X7 ${mobile ? "폰" : "원격 창"} — 모델 메뉴는 열림 · CLI 줄 없음 · 화면 안`, [xm?.models, xm?.row, xm?.segs, xm?.inside, xm?.noX], [true, false, [], true, true]);
+  check(`X7 ${mobile ? "폰" : "원격 창"} — 모델 메뉴는 열림 · CLI 줄 보임 · 화면 안`, [xm?.models, xm?.row, xm?.segs, xm?.inside, xm?.noX], [true, true, ["claude", "codex"], true, true]);
   await shot(name);
   await press("Escape");
   check(`X7 ${mobile ? "폰" : "원격 창"} 예외 0`, errors.slice(), []);

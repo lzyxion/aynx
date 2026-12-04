@@ -772,38 +772,41 @@
             />
           {/if}
         {:else if !terminalWaitingForChat(item.pane.id)}
-          <Terminal
-            pane={item.pane}
-            visible={item.shown}
-            active={item.visible && item.focused}
-            onactivity={() => onactivity?.(item.tab.id)}
-            onstatus={(paneId, status) => onstatus?.(item.tab.id, paneId, status)}
-            {onsession}
-            {ontitle}
-            {onshell}
-            {ontmux}
-            {oncommand}
-            onbroadcast={(data, source) => broadcast(item.tab, item.pane.id, data, source)}
-            onrequestedit={() => oneditremote?.(item.tab.id, item.pane.id)}
-            onopenpath={(target, line) => onopenpath?.(item.tab.id, item.pane.id, target, line)}
-            onmenu={(x, y, ctx) => {
-              // 터미널 본문 우클릭 — 헤더 우클릭과 **같은 메뉴 한 벌**을 커서 자리에 연다
-              // (docs/log/2026-09-05-terminal-context-menu.md). 되돌릴 버튼은 없다.
-              tmc.tileMenuTrigger = null;
-              openTileMenu(item, x, y, ctx);
-            }}
-            {confirmHostKey}
-            {promptPassword}
-            {promptPassphrase}
-            onexit={() => {
-              /*
-                종료해도 패널과 버퍼는 남긴다 — Terminal 이 스스로 '종료됨' 배너로 넘어가고
-                (Enter = 다시 접속 · Ctrl+D = 닫기), 상태 배지는 언마운트에서 거둔다.
-                docs/log/2026-09-03-keys-ended-focus.md
-              */
-            }}
-            onclose={() => onclosepane?.(item.tab.id, item.pane.id)}
-          />
+          <!-- 거울이 중간의 채팅 잎을 건너뛰어도 새 스트림에는 다시 붙는다. -->
+          {#key isRemote ? item.pane.historyStreamId : undefined}
+            <Terminal
+              pane={item.pane}
+              visible={item.shown}
+              active={item.visible && item.focused}
+              onactivity={() => onactivity?.(item.tab.id)}
+              onstatus={(paneId, status) => onstatus?.(item.tab.id, paneId, status)}
+              {onsession}
+              {ontitle}
+              {onshell}
+              {ontmux}
+              {oncommand}
+              onbroadcast={(data, source) => broadcast(item.tab, item.pane.id, data, source)}
+              onrequestedit={() => oneditremote?.(item.tab.id, item.pane.id)}
+              onopenpath={(target, line) => onopenpath?.(item.tab.id, item.pane.id, target, line)}
+              onmenu={(x, y, ctx) => {
+                // 터미널 본문 우클릭 — 헤더 우클릭과 **같은 메뉴 한 벌**을 커서 자리에 연다
+                // (docs/log/2026-09-05-terminal-context-menu.md). 되돌릴 버튼은 없다.
+                tmc.tileMenuTrigger = null;
+                openTileMenu(item, x, y, ctx);
+              }}
+              {confirmHostKey}
+              {promptPassword}
+              {promptPassphrase}
+              onexit={() => {
+                /*
+                  종료해도 패널과 버퍼는 남긴다 — Terminal 이 스스로 '종료됨' 배너로 넘어가고
+                  (Enter = 다시 접속 · Ctrl+D = 닫기), 상태 배지는 언마운트에서 거둔다.
+                  docs/log/2026-09-03-keys-ended-focus.md
+                */
+              }}
+              onclose={() => onclosepane?.(item.tab.id, item.pane.id)}
+            />
+          {/key}
         {/if}
       </div>
 

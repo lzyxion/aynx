@@ -2,10 +2,13 @@ import { invoke } from "../ipc";
 import { isMainWindow } from "$lib/app/window.svelte.js";
 import { activeTabId, paneOf, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import { currentWorkspace, workspaceList, type RuntimeWorkspace } from "$lib/app/workspaces.svelte.js";
-import { agentKindOf, agentStatusOf } from "$lib/app/agent-status.svelte.js";
+import { confirmedAgentLinkOf } from "$lib/app/agent-sessions.svelte.js";
+import { agentKindOf, agentStatusOf, agentTurnBusy } from "$lib/app/agent-status.svelte.js";
+import { chatTileReplacementBusy } from "$lib/app/chat-tile-live.svelte.js";
 import { localReportedFolder, reportedCwd } from "$lib/app/pane-cwd.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { localHomeDir } from "$lib/app/local-home.svelte.js";
+import { mirrorWaitingForChat } from "$lib/app/tile-switch.svelte.js";
 import { chatTileFolder, chipFolder } from "$lib/pane-chips";
 import { buildSnapshot, type MirrorWorkspace, type PaneView } from "$lib/mirror/snapshot";
 import { startBoardSnapshot } from "$lib/start-widgets.svelte.js";
@@ -19,7 +22,8 @@ export const MIRROR_PUBLISH_DEBOUNCE_MS = 100;
 let lastSent = "";
 
 export function scheduleMirrorPublish(): (() => void) | undefined {
-  if (!isMainWindow) return;
+  // 닫기에 실패하면 옛 채팅으로 되돌린다. 그사이 원격 창은 옛 스냅숏을 유지한다.
+  if (!isMainWindow || mirrorWaitingForChat()) return;
   const workspace = currentWorkspace();
   if (!workspace) return;
   const tabs = residentWindowTabs();
@@ -31,6 +35,7 @@ export function scheduleMirrorPublish(): (() => void) | undefined {
     tabs: tabs.filter((tab) => workspaceList().some((w) => w.id === tab.workspaceId && w.materialized)),
     activeTabId: activeTabId(),
     focusOf: (tab) => paneOf(tab),
+    agentLinkOf: confirmedAgentLinkOf,
     viewOf: mirrorPaneView,
     startBoard: startBoardSnapshot(),
   });
@@ -61,12 +66,13 @@ function workspaceRow(w: RuntimeWorkspace, currentActive: string | null, tabs: r
   return row;
 }
 
-/** 원격 창으로 나간다 — 채팅 타일도 터미널 타일과 같은 칸(AI 이름 · 상태 · 폴더)만 싣는다 */
+/** 원격 창으로 나간다 — 두 모양 모두 AI 이름 · 상태 · 전환 가능 여부 · 폴더만 싣는다. */
 export function mirrorPaneView(pane: PaneSpec): PaneView | null {
   if (pane.kind === "chat" && pane.chat) {
     const view: PaneView = { ai: pane.chat.cli };
     const agent = chatTileStatusOf(pane.id);
     if (agent) view.agent = agent;
+    if (chatTileReplacementBusy(pane.chat.chatId, true)) view.switchBusy = true;
     const folder = chatTileFolder(pane.chat.cwd, pane.chat.cwd.trim() ? null : localHomeDir());
     if (folder) view.folder = folder;
     return view;
@@ -77,6 +83,7 @@ export function mirrorPaneView(pane: PaneSpec): PaneView | null {
   if (ai === "claude" || ai === "codex" || ai === "agy") view.ai = ai;
   const agent = agentStatusOf(pane);
   if (agent) view.agent = agent;
+  if (pane.kind === "local" && agentTurnBusy(pane.id)) view.switchBusy = true;
   const folder = chipFolder({
     reported: pane.kind === "local" ? localReportedFolder(pane) : reportedCwd(pane.id),
     start: pane.cwd,

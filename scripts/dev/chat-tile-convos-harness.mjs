@@ -308,7 +308,7 @@ await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, window.__ctSnap = { 
 await pushMirror({ ...MIRROR_PANE, chat: { ...MIRROR_PANE.chat, cli: "claude" } });
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]')`, 8000);
 const ORP = await ev(`document.querySelector('${L}')?.closest('[data-pane]')?.dataset.pane ?? ''`);
-check("원격 웹 창에서는 전환 단추를 숨긴다", await switchTip(ORP), null);
+check("원격 웹 창에서도 전환 단추가 보이고 대화가 없으면 비활성 안내", await switchTip(ORP), ["true", "아직 이어 갈 대화가 없습니다"]);
 // 원격 창의 첫 알림(저장된 배치)이 메뉴 오른쪽 위를 덮는다 — 걷고 누른다
 await ev(`([...document.querySelectorAll('.toasts .toast .x')].forEach((b) => b.click()), 1)`);
 await waitFor(`!document.querySelector('.toasts .toast')`, 3000);

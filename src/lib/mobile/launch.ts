@@ -1,5 +1,10 @@
 // 폰의 "새 탭에 열기" 시트 · 둘러보기 화면의 재료 — 순수 모듈. 목록은 데스크톱 독(`DockLaunch`)과 같은 출처를 부르는 쪽이 넘긴다.
 
+export type MobileBrowseKind = "projects" | "hosts" | "db";
+
+/** 데스크톱 런처 독(`LAUNCHER_SEGMENTS`)과 같은 순서 */
+export const MOBILE_BROWSE_KINDS: readonly MobileBrowseKind[] = ["projects", "hosts", "db"];
+
 export type LaunchItem =
   | { kind: "shell"; key: string; shellId: string | null; name: string }
   | { kind: "ai"; key: string; id: string; command: string; name: string }
@@ -76,14 +81,12 @@ export function recentProjectIds(
   return out;
 }
 
-/** `elsewhere` — `openPane` 은 메인 PC 가 지금 보는 워크스페이스에서만 된다(주 창이 `elsewhere` 로 거절한다) */
+/** 원격 창이 지금 보는 워크스페이스에 열린 탭이 있으면 그 탭을 겨눌 수 있다. */
 export function sheetHereBlock(at: {
   target: string | null;
   current: string | null;
   hasTab: boolean;
-  homeWorkspace: string | null;
-}): "none" | "elsewhere" | null {
+}): "none" | null {
   if (!at.hasTab || at.current === null || (at.target !== null && at.target !== at.current)) return "none";
-  if (at.homeWorkspace !== null && at.homeWorkspace !== at.current) return "elsewhere";
   return null;
 }

@@ -374,7 +374,11 @@ export function seedAgentLink(pane: PaneSpec): void {
 
 /** 마운트 · 거울 반영 때 — 명세의 `conv` 로 연결 표만 세운다(저장하지 않는다 · 원격 창도) */
 export function seedChatTileLink(pane: PaneSpec): void {
-  if (pane.kind !== "chat" || !pane.chat?.conv) return;
+  if (pane.kind !== "chat") return;
+  if (!pane.chat?.conv) {
+    if (isRemote) delete links[pane.id];
+    return;
+  }
   const agent = pane.chat.cli;
   const id = pane.chat.conv.toLowerCase();
   const cur = links[pane.id];
@@ -401,11 +405,12 @@ export function mirrorAgentLink(paneId: string, link: AgentLink | undefined): vo
     return;
   }
   const id = link.id.toLowerCase();
-  if (cur && cur.agent === link.agent && cur.id === id) return;
+  if (cur && !cur.pending && !cur.needsRecord && cur.agent === link.agent && cur.id === id) return;
   links[paneId] = { agent: link.agent, id, pending: false, launch: false };
 }
 
 export function linkAgentSession(paneId: string, agent: string, id: string, sessionOnly = false): void {
+  if (isRemote) return; // 원격은 `mirrorAgentLink` 로 확정된 연결을 받는다.
   const cur = links[paneId];
   const same = cur?.agent === agent && cur.id === id.toLowerCase();
   if (same && !cur.pending && !cur.launch) {
@@ -551,8 +556,8 @@ export async function openConversation(
     return;
   }
   const pane = newAiPane(spec.command, spec.cwd);
-  // 첫 훅 신호 전에도 "열림" 이 서야 두 번 열리지 않는다
-  if (mode === "resume") links[pane.id] = { agent: s.agent, id: s.id.toLowerCase(), pending: true, launch: true };
+  // 로컬 타일은 첫 훅 신호 전에도 "열림" 이 선다. 원격 요청이면 새 id 와 대화 연결은 메인 PC 에서 실행 줄을 따라 붙는다.
+  if (mode === "resume" && !isRemote) links[pane.id] = { agent: s.agent, id: s.id.toLowerCase(), pending: true, launch: true };
   // 가져와 계속이면 원래 폴더가 아니라 새 타일이 서는 폴더
   const label = scopeLabelOf({ ...s, cwd: spec.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
   placeOpened(pane, spec.cwd, label, at, how === "replace" && stillIdle && !stillIdle() ? "beside" : how);
@@ -575,13 +580,13 @@ const chatOpening = new Map<string, Promise<boolean>>();
 /**
  * 같은 대화를 채팅 모양으로(fork 아님) — 서버에 먼저 세우고(띄우지 않음) 성공했을 때만 잎을 놓는다. 열려 있으면 그 타일로 간다.
  * 거절이면 알림만(타일 없음) · 장부를 다시 읽는다. 참 = 열었거나 갔다.
- * `swap` 은 새 잎 대신 `at` 채팅 잎의 명세를 갈아 끼운다(`app/chat-tile-live` 의 `swapChatTileConversation` — 순환 때문에 받아서 쓴다) · 거짓이면 `how` 자리.
+ * `swap` 은 `at` 채팅 잎의 명세를 갈아 끼운다(`app/chat-tile-live` — 순환 때문에 받아서 쓴다) · 로컬에서 거짓이면 `how` 자리.
  */
 export function openConversationInChat(
   s: AgentConversation,
   at?: { tabId: string; paneId: string },
   how: ConversationPlace = "replace",
-  swap?: (paneId: string, spec: ChatTileSpec) => boolean,
+  swap?: (paneId: string, spec: ChatTileSpec) => Promise<boolean>,
 ): Promise<boolean> {
   return guardChatOpen(s, () => openInChat(s, at, how, swap, undefined));
 }
@@ -612,7 +617,7 @@ async function openInChat(
   s: AgentConversation,
   at: { tabId: string; paneId: string } | undefined,
   how: ConversationPlace,
-  swap: ((paneId: string, spec: ChatTileSpec) => boolean) | undefined,
+  swap: ((paneId: string, spec: ChatTileSpec) => Promise<boolean>) | undefined,
   place: ((spec: ChatTileSpec, link: (paneId: string) => void) => Promise<boolean>) | undefined,
 ): Promise<boolean> {
   if (goToOpenConversation(s)) return true;
@@ -634,11 +639,18 @@ async function openInChat(
   const conv = s.id.toLowerCase();
   const cwd = spec.cwd;
   // 옛 대화의 연결은 잎이 옛 항목을 닫으며 푼다(`releaseChatTile`) — 그 뒤 `seedChatTileLink` 가 명세의 새 `conv` 로 다시 세운다
-  if (at && swap?.(at.paneId, spec)) {
-    links[at.paneId] = { agent: cli, id: conv, pending: false, launch: false };
-    noteFolderOpened(null, cwd);
-    focusTile(at.tabId, at.paneId);
-    return true;
+  if (at && swap) {
+    const swapped = await swap(at.paneId, spec);
+    // 원격의 연결 · 입력 포커스는 거울을 받은 잎이 세운다. 거절된 항목은 swap 이 정리한다.
+    if (swapped) {
+      if (!isRemote) {
+        links[at.paneId] = { agent: cli, id: conv, pending: false, launch: false };
+        focusTile(at.tabId, at.paneId);
+      }
+      noteFolderOpened(null, cwd);
+      return true;
+    }
+    if (isRemote) return false;
   }
   if (place) {
     // 잎이 마운트되기 전에도 "열림" — 놓지 못했으면 걷고 평소 자리로

@@ -202,6 +202,87 @@ fn codex_fork_refusal_is_translated_and_other_errors_pass_through() {
     assert!(other.contains("no rollout found for thread id x"), "{other}");
 }
 
+fn agy_convo(d: &Path, with_db: bool) -> (Located, PathBuf, PathBuf, PathBuf) {
+    let root = d.join("agy-root");
+    let brain = root.join("brain").join(ID);
+    let path = brain.join(".system_generated").join("logs").join("transcript_full.jsonl");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, include_str!("../../side_chat/fixtures/agy-1.5.21-transcript.jsonl")).unwrap();
+    let db = root.join("conversations").join(format!("{ID}.db"));
+    if with_db {
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        std::fs::write(&db, b"sqlite").unwrap();
+    }
+    let ann = root.join("annotations").join(format!("{ID}.pbtxt"));
+    std::fs::create_dir_all(ann.parent().unwrap()).unwrap();
+    std::fs::write(&ann, "title:\"Test\"\n").unwrap();
+    age(&path, 10 * 60_000);
+    (Located { path, root, id: ID.to_owned() }, brain, db, ann)
+}
+
+#[test]
+fn agy_delete_cleans_db_then_removes_leftover_brain_and_annotation() {
+    let d = temp_dir("agy-full");
+    let (at, brain, db, ann) = agy_convo(&d, true);
+    let mut called = None;
+    agy_delete_with(&at, |id| {
+        called = Some(id.to_owned());
+        // `agy conversations clean` 이 DB 만 지우고 `brain/<id>/` 를 남기는 실제 동작을 흉내 낸다.
+        std::fs::remove_file(&db).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(called.as_deref(), Some(ID));
+    assert!(!db.exists());
+    assert!(!brain.exists());
+    assert!(!ann.exists());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn agy_delete_removes_orphaned_brain_without_calling_cli_when_db_is_already_gone() {
+    let d = temp_dir("agy-orphan");
+    let (at, brain, db, ann) = agy_convo(&d, false);
+    assert!(!db.exists());
+    let mut called = false;
+    agy_delete_with(&at, |_| {
+        called = true;
+        Err("should not call cli".into())
+    })
+    .unwrap();
+    assert!(!called);
+    assert!(!brain.exists());
+    assert!(!ann.exists());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn agy_delete_refuses_link_inside_brain_before_touching_db_and_checks_db_removal() {
+    let d = temp_dir("agy-link");
+    let (at, brain, db, _ann) = agy_convo(&d, true);
+    let outside = d.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("precious.txt"), "keep").unwrap();
+    dir_link(&outside, &brain.join("linked"));
+    let mut called = false;
+    let err = agy_delete_with(&at, |_| {
+        called = true;
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(err.contains("linked"), "{err}");
+    assert!(!called, "링크가 있으면 CLI 도 부르지 않는다");
+    assert!(db.is_file() && at.path.is_file());
+    assert_eq!(std::fs::read_to_string(outside.join("precious.txt")).unwrap(), "keep");
+
+    remove_link(&brain.join("linked")).unwrap();
+    // CLI 가 성공을 돌려줘도 DB 가 그대로 남았으면 brain 을 지우지 않고 실패한다.
+    let err = agy_delete_with(&at, |_| Ok(())).unwrap_err();
+    assert!(err.contains(&format!("{ID}.db")), "{err}");
+    assert!(db.is_file() && brain.is_dir());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// **진짜 Codex** 로 — 이 시험이 만든 버리는 스레드만(`AYNX_DELETE_PARENT` 와 그 포크 `AYNX_DELETE_FORK` — 사용자 대화에 쓰지 말 것).
 /// 앱과 같은 길(`delete_in` · 진짜 루트 · 2분 창)을 지난다: 포크가 있는 동안 부모는 Codex 가 거절 → 포크 지우기 → 부모 지우기.
 #[test]

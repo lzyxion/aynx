@@ -302,7 +302,7 @@ describe("resumeOutcome — Enter 가 그 줄에서 하는 일", () => {
 
 
 describe("pickerPlace — 고른 대화가 서는 자리", () => {
-  const base = { mode: "resume" as const, newTab: false, remoteWindow: false, remoteConv: false, anchorChat: true, idle: true };
+  const base = { mode: "resume" as const, newTab: false, remoteConv: false, anchorChat: true, idle: true };
   it("쉬는 채팅 타일의 재개 · 채팅 → 그 자리", () => {
     expect(pickerPlace(base)).toBe("inPlace");
     expect(pickerPlace({ ...base, mode: "chat" })).toBe("inPlace");
@@ -313,11 +313,12 @@ describe("pickerPlace — 고른 대화가 서는 자리", () => {
     expect(pickerPlace({ ...base, anchorChat: false })).toBe("beside");
     expect(pickerPlace({ ...base, mode: "chat", anchorChat: false })).toBe("beside");
     expect(pickerPlace({ ...base, mode: "fork" })).toBe("beside");
-    expect(pickerPlace({ ...base, remoteWindow: true })).toBe("beside");
     expect(pickerPlace({ ...base, remoteConv: true })).toBe("beside");
   });
   it("새 탭(폰)이면 늘 탭", () => {
     expect(pickerPlace({ ...base, newTab: true })).toBe("tab");
+    expect(pickerPlace({ ...base, mode: "chat", newTab: true })).toBe("inPlace");
+    expect(pickerPlace({ ...base, mode: "chat", newTab: true, idle: false })).toBe("tab");
     expect(pickerPlace({ ...base, newTab: true, idle: false, anchorChat: false })).toBe("tab");
   });
 });

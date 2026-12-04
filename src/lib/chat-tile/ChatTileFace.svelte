@@ -91,7 +91,6 @@
   import { chatTileEsc, chatTileEscInput } from "$lib/chat-tile/chat-tile-esc";
   import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
   import { cardHintController } from "$lib/chat-tile/chat-tile-card-keys";
-  import { isRemote } from "$lib/ipc";
   import { tabOfPane } from "$lib/app/tabs.svelte.js";
   import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
   import { openUsageView } from "$lib/app/usage-view.svelte.js";
@@ -397,7 +396,6 @@
       return false;
     }
     if (intent.kind === "aynx") {
-      if (intent.action === "newChat" && isRemote) return false;
       return runSlashAction(intent.action, target, intent.args);
     }
     // 압축할 수 없으면(턴 중 · 카드 대기) 글을 남긴다
@@ -591,9 +589,8 @@
 
   // ── CLI 바꾸기 = 이 자리에 다른 CLI 의 새 대화 ──
 
-  // 원격 창은 명세를 쓰지 않는다 — 줄을 그리지 않는다
   let aiList = $state<AiCli[] | null>(null);
-  if (!isRemote) void knownAiClis().then((v) => (aiList = v));
+  void knownAiClis().then((v) => (aiList = v));
   /** 런처 [채팅] 과 같은 출처 — 지금 CLI 가 목록에서 빠졌어도(끈 에이전트) 고른 칸은 남긴다 */
   const cliChoices = $derived.by((): { id: ChatTileCli; name: string }[] => {
     if (!aiList) return [];
@@ -1048,11 +1045,7 @@
   // ── `/` 메뉴 ──
 
   const slashId = `ct-slash-${++faceSeq}`;
-  // 원격 창은 명세를 쓰지 않는다 — 그 자리 새 채팅은 메인 PC 창에서만
-  const slashAll = $derived.by(() => {
-    const all = slashEntries(target.cli, live?.commands ?? null);
-    return isRemote ? all.filter((e) => e.action !== "newChat") : all;
-  });
+  const slashAll = $derived(slashEntries(target.cli, live?.commands ?? null));
   /** `/` 뒤 글 — null 이면 닫힘 */
   let slashQuery = $state<string | null>(null);
   let slashActive = $state(-1);
@@ -1170,7 +1163,7 @@
       return;
     }
     if (e.cls === "aynx" && e.action) {
-      if (el) setComposerText(el, "");
+      if (el && e.action !== "newChat") setComposerText(el, "");
       runSlashAction(e.action, tg);
       return;
     }
@@ -1213,8 +1206,9 @@
         return true;
       }
       case "newChat":
-        if (!isRemote) newChatInPlace(tg);
-        return true;
+        // 새 몸이 서면 입력 칸도 바뀐다. 거절되면 이 몸에 친 글을 남긴다.
+        void newChatInPlace(tg);
+        return false;
       case "conversations": {
         const tab = tabOfPane(tg.paneId);
         openFolderConversations(tab ? { tabId: tab.id, paneId: tg.paneId } : undefined);
@@ -1891,7 +1885,7 @@
       note={t("pane.chatTile.model.note")}
       trigger={modelBtn}
       touch={phone}
-      clis={!isRemote && cliChoices.length > 1 ? cliChoices : undefined}
+      clis={cliChoices.length > 1 ? cliChoices : undefined}
       tiers={isCodex && tierRowsList.length > 0 ? { rows: tierRowsList, current: tierShown, thread: live?.tiers?.thread ?? null } : undefined}
       onmodel={pickModel}
       oneffort={pickEffort}

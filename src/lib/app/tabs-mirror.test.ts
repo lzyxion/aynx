@@ -31,7 +31,7 @@ import { showNotice } from "$lib/app/notice";
 import {
   activeTabId, applyMirrorTabs, closePaneIn, currentWorkspaceTabs, mirrorLocalChoice, openTab, paneOf, pickTab,
   residentWindowTabs, splitActive, setRemoteLayoutSink, openPaneHere, renameTab, moveTile, closeTabsAsked, movePane,
-  placePane, openPaneBeside, queueRemoteFileUi,
+  placePane, openPaneBeside, queueRemoteFileUi, replaceTileWithTree,
 } from "./tabs.svelte.js";
 import type { LayoutRequest } from "$lib/mirror/request";
 
@@ -47,7 +47,7 @@ it("묶어서 끝값 하나만 요청한다 — 안내는 없다", () => {
   vi.useFakeTimers();
   try {
     const sent: LayoutRequest[] = [];
-    setRemoteLayoutSink((req) => sent.push(req));
+    setRemoteLayoutSink(async (req) => { sent.push(req); return true; });
     for (let zoom = 0; zoom <= 4; zoom++) queueRemoteFileUi("a", { zoom });
     queueRemoteFileUi("a", { hidden: true });
     queueRemoteFileUi("b", { view: "icons" });
@@ -106,7 +106,7 @@ it("applies the mirror and keeps local tab picks", () => {
 // R3 — 요청 몸통이 걸리면 배치 함수는 트리를 바꾸지 않고 요청(원격 id)을 넘긴다.
 it("turns layout edits into requests and leaves the mirror untouched", async () => {
   const sent: LayoutRequest[] = [];
-  setRemoteLayoutSink((req) => sent.push(req));
+  setRemoteLayoutSink(async (req) => { sent.push(req); return true; });
   applyMirrorTabs([mirrored("htab-1", ["hpane-1", "hpane-2"])], "htab-1", { "htab-1": "hpane-2" });
   const before = JSON.stringify(residentWindowTabs());
   splitActive("col");
@@ -133,4 +133,31 @@ it("turns layout edits into requests and leaves the mirror untouched", async () 
   expect(sent[5]).toMatchObject({ op: "openPane", tab: "htab-1", pane: fresh });
   expect(sent[8]).toEqual({ op: "newTab", pane: ssh, workspace: "w" });
   expect(showNotice).not.toHaveBeenCalled();
+});
+
+it("새 탭의 호스트 묶음과 기존 타일에 적용한 템플릿을 분할 트리 하나로 보낸다", async () => {
+  const sent: LayoutRequest[] = [];
+  setRemoteLayoutSink(async (req) => { sent.push(req); return true; });
+  const home = mirrored("htab-1", ["hpane-1"]);
+  applyMirrorTabs([home], home.id, {});
+  const root = mirrored("template", ["a", "b"]).root;
+  expect(replaceTileWithTree(home.id, "hpane-1", root, "group")).toBe(true);
+  const tab = openTab(newTab());
+  placePane(tab, root, paneOf(tab), "row", "after");
+  await Promise.resolve();
+  expect(sent).toEqual([
+    { op: "replaceTree", tile: "hpane-1", root, loneName: "group" },
+    { op: "newTab", root, workspace: "w" },
+  ]);
+  expect(residentWindowTabs()).toEqual([home]);
+  expect(paneOf(home)).toBe("hpane-1");
+});
+
+it("원격 창에 활성 탭이 없으면 보고 있는 워크스페이스에 새 탭을 요청한다", () => {
+  const sent: LayoutRequest[] = [];
+  setRemoteLayoutSink(async (req) => { sent.push(req); return true; });
+  applyMirrorTabs([], null, {});
+  const pane = newLocalPane();
+  openPaneHere(pane);
+  expect(sent).toEqual([{ op: "newTab", pane, workspace: "w" }]);
 });

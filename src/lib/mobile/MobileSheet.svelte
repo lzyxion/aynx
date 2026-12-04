@@ -31,7 +31,7 @@
   import { pendingCount } from "$lib/app/pending-plans.svelte.js";
   import { openPlans } from "$lib/app/plans.svelte.js";
   import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
-  import { mirrorHomeWorkspace, mirrorWorkspaces } from "$lib/app/mirror.svelte.js";
+  import { mirrorWorkspaces } from "$lib/app/mirror.svelte.js";
   import {
     closeMobileOverlay,
     mobileSheetPlace,
@@ -98,7 +98,6 @@
       target: mobileSheetTarget(),
       current: currentWorkspaceId(),
       hasTab: activeTab() !== null,
-      homeWorkspace: mirrorHomeWorkspace(),
     }),
   );
   $effect(() => {
@@ -195,7 +194,6 @@
       ><UiIcon name="close" size={18} /></button
     >
   </header>
-  {#if hereBlock === "elsewhere"}<p class="note" data-sheet-note>{t("app.mobile.sheet.hereElsewhere")}</p>{/if}
 
   <div class="body">
     <section aria-labelledby="mobile-sheet-new">
@@ -232,7 +230,7 @@
         {:else}
           <p class="none">{t("app.mobile.sheet.noRecent")}</p>
         {/each}
-        <button type="button" class="row all" onclick={() => openMobileBrowse("hosts")}>
+        <button type="button" class="row all" onclick={() => openMobileBrowse("projects")}>
           <span class="row-name">{t("app.mobile.sheet.browseAll")}</span>
           <UiIcon name="chevron" size={16} />
         </button>
@@ -382,13 +380,6 @@
   .seg > button:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
-  }
-  .note {
-    flex: 0 0 auto;
-    margin: 0;
-    padding: 0 var(--space-4) var(--space-2);
-    color: var(--fg-2);
-    font-size: var(--t-xs);
   }
   .muted {
     color: var(--fg-2);

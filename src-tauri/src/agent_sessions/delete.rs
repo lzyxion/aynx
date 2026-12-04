@@ -2,6 +2,8 @@
 //! Claude: 링크를 따라가지 않는다 — 딸린 폴더나 그 안에 링크가 하나라도 있으면 아무것도 지우지 않고 거절한다(정션을 따라 다른 저장소를 지운 사고).
 //! 대화 파일을 먼저 지운다 — 도는 CLI 가 쥐고 있으면 여기서 실패해 아무것도 바뀌지 않는다. `file-history/<id>/` 는 남긴다 — 갈라 나간 대화가 옛 체크포인트로 그 백업을 가리킨다.
 //! Codex: 파일을 직접 지우지 않고 app-server `thread/delete` 를 부른다. 오류 문구에는 제목을 싣지 않는다 — 경로 · id · OS 문구만.
+//! Antigravity(`agy`): `agy conversations clean --yes <id>` 가 `conversations/<id>.db` 만 지우고 `brain/<id>/` 를 남기므로,
+//! `brain/<id>/` 안 링크를 먼저 검사한 뒤 DB 가 있을 때만 CLI 로 지우고 `brain/<id>/` 와 남은 `annotations/<id>.pbtxt` 를 링크 안전하게 걷는다.
 
 use serde_json::json;
 
@@ -28,14 +30,21 @@ pub(crate) fn delete_in(
     let at = edit::locate_idle(t, roots, id, now_ms, links)?;
     let out = delete(&at);
     // 일부만 지워졌어도(딸린 폴더 실패) 캐시는 뺀다 — 다음 목록이 있는 그대로를 다시 읽는다.
-    let companion = companion_dir(&at);
+    let companion = companion_dir(t, &at);
     edit::forget_cached(t.id, &at.id, &at.path, Some(&companion));
     crate::agent_usage::forget(&at.path, Some(&companion));
     out
 }
 
-fn companion_dir(at: &Located) -> PathBuf {
-    at.path.with_extension("")
+fn companion_dir(t: &'static SessionTarget, at: &Located) -> PathBuf {
+    match t.source {
+        SessionSource::JsonlFiles { layout: Layout::BrainDir, .. } => agy_brain_dir(at),
+        _ => at.path.with_extension(""),
+    }
+}
+
+fn agy_brain_dir(at: &Located) -> PathBuf {
+    at.root.join("brain").join(&at.id)
 }
 
 // ── 링크를 따라가지 않는 걸음 — OS 를 타는 것은 [`is_link`] 하나다 ──
@@ -96,7 +105,7 @@ pub(crate) fn remove_tree(dir: &Path) -> std::io::Result<()> {
 // ── Claude ──
 
 pub(crate) fn claude_delete(at: &Located) -> Result<(), String> {
-    let companion = companion_dir(at);
+    let companion = at.path.with_extension("");
     // 색인이 고른 파일은 루트 아래 · 이름이 `<id>.jsonl` 이다 — 딸린 폴더도 같은 프로젝트 폴더 안 `<id>` 하나뿐인지 한 번 더 본다.
     if !companion.starts_with(&at.root) || companion.file_name() != Some(std::ffi::OsStr::new(&at.id)) {
         return Err(tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation"));
@@ -182,6 +191,10 @@ pub(crate) fn codex_delete(at: &Located) -> Result<(), String> {
 // ── Antigravity (`agy`) ──
 
 pub(crate) fn agy_delete(at: &Located) -> Result<(), String> {
+    agy_delete_with(at, agy_clean_db)
+}
+
+fn agy_clean_db(id: &str) -> Result<(), String> {
     let exe = crate::agy_cli::find().ok_or_else(|| {
         tr!(
             ko: "Antigravity CLI(agy)를 찾지 못했습니다",
@@ -189,7 +202,7 @@ pub(crate) fn agy_delete(at: &Located) -> Result<(), String> {
         )
     })?;
     let mut cmd = std::process::Command::new(&exe);
-    cmd.args(["conversations", "clean", "--yes", &at.id])
+    cmd.args(["conversations", "clean", "--yes", id])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -211,6 +224,57 @@ pub(crate) fn agy_delete(at: &Located) -> Result<(), String> {
             ko: "Antigravity 가 대화를 지우지 못했습니다: {msg}",
             en: "Antigravity could not delete the conversation: {msg}"
         ));
+    }
+    Ok(())
+}
+
+pub(crate) fn agy_delete_with(at: &Located, clean_db: impl FnOnce(&str) -> Result<(), String>) -> Result<(), String> {
+    let brain_root = at.root.join("brain");
+    let brain = agy_brain_dir(at);
+    if !brain.starts_with(&brain_root) || brain.file_name() != Some(std::ffi::OsStr::new(&at.id)) {
+        return Err(tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation"));
+    }
+    // `agy conversations clean` 을 부르기 전에 `brain/<id>` 안 링크부터 막는다 — 링크가 있으면 아무것도 지우지 않는다.
+    let has_brain = match std::fs::symlink_metadata(&brain) {
+        Ok(md) if is_link(&md) || md.is_dir() => {
+            if let Some(link) = find_link(&brain).map_err(|e| folder_err(&brain, e))? {
+                return Err(tr!(
+                    ko: "대화 폴더 안에 링크가 있어 지우지 않았습니다(아무것도 지우지 않음): {p}",
+                    en: "Not deleted — there is a link inside the conversation folder (nothing was removed): {p}",
+                    p = link.display()
+                ));
+            }
+            true
+        }
+        Ok(_) => false,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(folder_err(&brain, e)),
+    };
+    let db = at.root.join("conversations").join(format!("{}.db", at.id));
+    // `agy conversations clean` 은 `conversations/<id>.db` 만 지우고 `brain/<id>/` 를 남긴다.
+    // 이미 DB 만 사라져 `brain/<id>/` 만 남은 대화는 CLI 가 not found 로 거절하므로 DB 가 있을 때만 부른다.
+    if db.exists() {
+        clean_db(&at.id)?;
+        if db.exists() {
+            return Err(tr!(
+                ko: "Antigravity 가 지웠다고 답했지만 대화 파일이 남았습니다: {p}",
+                en: "Antigravity reported the conversation deleted, but its file remains: {p}",
+                p = db.display()
+            ));
+        }
+    }
+    if has_brain {
+        remove_tree(&brain).map_err(|e| {
+            tr!(
+                ko: "Antigravity 대화 기록 폴더를 지우지 못했습니다({p}): {e}",
+                en: "Could not delete the Antigravity conversation folder ({p}): {e}",
+                p = brain.display()
+            )
+        })?;
+    }
+    let ann = at.root.join("annotations").join(format!("{}.pbtxt", at.id));
+    if std::fs::symlink_metadata(&ann).is_ok_and(|md| md.is_file() && !is_link(&md)) {
+        let _ = std::fs::remove_file(&ann);
     }
     if at.path.exists() {
         return Err(tr!(

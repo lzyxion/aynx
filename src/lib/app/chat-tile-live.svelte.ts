@@ -69,7 +69,7 @@ import { addCompactTrace, type CompactTrace } from "$lib/chat/compact-traces";
 import { CliSettingsAsks, cliSettingsWanted } from "$lib/chat/cli-settings-ask";
 import { addSent, clearEnded, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
 import { adoptQueued, delivered, enqueue, queuedOf, slashText, takeQueued, type ChatTileQueued } from "$lib/chat-tile/chat-tile-queue";
-import { findPaneAnywhere, tabOfPane } from "$lib/app/tabs.svelte.js";
+import { findPaneAnywhere, requestRemoteLayout, type RemoteLayoutResult } from "$lib/app/tabs.svelte.js";
 import type { ChatTileCli, ChatTileSpec } from "$lib/session";
 import { chatTileModesOf, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierNowOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
 import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast, rememberCliLists, rememberCliSeen } from "$lib/app/chat-tile-seen";
@@ -591,14 +591,14 @@ function writeModes(chat: string, permMode: string | null | undefined, collabMod
 }
 
 /**
- * 고르지 않은 동안 CLI 가 알린 값을 타일 명세의 `seen` 으로 — 메인 PC 창 · 바뀌었을 때만(자동 저장을 흔들지 않게).
+ * 고르지 않은 동안 CLI 가 알린 값을 기억(`localStorage`)과 메인 PC 창의 타일 명세 `seen` 으로 적는다.
  * CLI 별 기억은 서버가 이 대화의 처음 모델이라고 한 값(`firstKnown`)만 — 이어 간 대화의 값은 그 대화의 마지막 모델이다.
  */
 function noteSeen(chat: string, v: ChatTileCliDefault, firstKnown: boolean): void {
-  if (isRemote) return;
   const tg = targets.get(chat);
   if (!tg) return;
   if (firstKnown) rememberCliSeen(tg.cli, v);
+  if (isRemote) return;
   const pane = findPaneAnywhere(tg.paneId);
   if (pane?.kind !== "chat" || !pane.chat || pane.chat.chatId !== chat) return;
   const old = cliDefaultOf(pane.chat.seen);
@@ -970,7 +970,7 @@ function apply(chat: string, e: ChatTileEvent): void {
   }
   if (ev.t === "ready" && typeof ev.model === "string" && ev.model !== "") l.cliModel = ev.model;
   // 띄우기 전 메뉴의 CLI 별 기억 — Default 강도(`""`)는 고르지 않은 새 대화의 것만
-  if (ev.t === "ready" && !isRemote && tg && l.state.ready) rememberCliLists(tg.cli, l.state.ready, l.pick === "" && tg.conv === null);
+  if (ev.t === "ready" && tg && l.state.ready) rememberCliLists(tg.cli, l.state.ready, l.pick === "" && tg.conv === null);
   if (ev.t === "cliDefault") {
     l.cliDefault = l.pick === "" ? cliDefaultOf(ev) : null;
     if (typeof ev.defaultKnown === "boolean") l.defaultKnown = ev.defaultKnown;
@@ -1553,22 +1553,22 @@ function ownModes(cli: ChatTileSpec["cli"], permMode: unknown, collabMode: unkno
 
 /**
  * 이 자리에 새 채팅 — 같은 cli · model · effort · tier · 권한 · 협업 모드 · cwd 의 새 대화로 바꾼다(대화는 물려주지 않는다).
- * 모드는 이 타일의 것 그대로다(없으면 없음 — 마지막 모드로 채우지 않는다). 원격 창 · 일하는 중이면 거짓.
+ * 모드는 이 타일의 것 그대로다(없으면 없음 — 마지막 모드로 채우지 않는다). 일하는 중이면 거짓.
  */
-export function newChatInPlace(tg: ChatTileTarget): boolean {
+export async function newChatInPlace(tg: ChatTileTarget): Promise<boolean> {
   const cur = targets.get(tg.chat) ?? tg;
   const tier = cur.cli === "codex" && tierWordOk(cur.tier) ? { tier: cur.tier } : {};
   const modes = ownModes(cur.cli, cur.permMode, cur.collabMode ?? null);
-  return replaceInPlace(tg, newChatTileId(), { cli: cur.cli, model: cur.model, effort: cur.effort, ...tier, ...modes }, "");
+  return (await replaceInPlace(tg, newChatTileId(), { cli: cur.cli, model: cur.model, effort: cur.effort, ...tier, ...modes }, "")) === true;
 }
 
 /**
  * 다른 CLI 의 새 대화로 바꾼다 — 대화 기록은 CLI 마다 따로라 이어받지 않는다(하던 대화는 지난 대화 목록에 남는다).
  * 폴더만 물려준다 — 모델 · 강도 · 권한 모드 · 속도 등급은 CLI 마다 뜻이 다르다(모델 · 강도 · 권한 모드는 새 CLI 의 마지막 값). `draft` 는 새 몸의 입력 칸이 한 번 받는다(`takeChatTileDraft`).
  */
-export function switchChatTileCli(tg: ChatTileTarget, cli: ChatTileCli, draft = ""): boolean {
+export async function switchChatTileCli(tg: ChatTileTarget, cli: ChatTileCli, draft = ""): Promise<boolean> {
   if (cli === (targets.get(tg.chat) ?? tg).cli) return false;
-  return replaceInPlace(tg, newChatTileId(), { cli, ...lastPickFor(cli), ...lastPermModeSeed(cli) }, draft);
+  return (await replaceInPlace(tg, newChatTileId(), { cli, ...lastPickFor(cli), ...lastPermModeSeed(cli) }, draft)) === true;
 }
 
 /** 바꾼 뒤 새 몸이 마운트하며 한 번 받는다 — null 이면 바꾼 자리가 아니다(포커스를 가져가지 않는다) */
@@ -1598,26 +1598,35 @@ export function provideChatTileDraft(chat: string, get: () => string): () => voi
 export function chatTileIdleAt(paneId: string): boolean {
   const pane = findPaneAnywhere(paneId);
   if (pane?.kind !== "chat" || !pane.chat) return false;
-  const l = lives[pane.chat.chatId];
-  return !l || (!chatTileWorking(l) && chatTileBgAgents(l) === 0 && l.queued.length === 0);
+  return !chatTileReplacementBusy(pane.chat.chatId, true);
+}
+
+export function chatTileReplacementBusy(chat: string, resuming: boolean): boolean {
+  const l = lives[chat];
+  return !!l && (chatTileWorking(l) || l.queued.length > 0 || (resuming && chatTileBgAgents(l) > 0));
 }
 
 /**
  * 서버에 이미 세운 지난 대화의 항목(`next.chatId`)으로 이 잎을 갈아 끼운다 — CLI 바꾸기와 같은 길이고 쓰던 글은 새 몸이 받는다.
  * 같은 CLI 면 권한 · 협업 모드는 이 타일의 것을 잇는다 — 다른 CLI 면 `next` 의 값(새 CLI 의 마지막 권한 모드 — CLI 바꾸기와 같다).
- * 쉬는 중이 아니거나 원격 창이면 거짓(부르는 쪽이 옆에 연다).
+ * 로컬에서 거짓이면 부르는 쪽이 옆에 연다. 원격에서 거절이 확인되면 미리 세운 서버 항목을 닫는다.
  */
-export function swapChatTileConversation(paneId: string, next: ChatTileSpec): boolean {
+export async function swapChatTileConversation(paneId: string, next: ChatTileSpec): Promise<boolean> {
   const pane = findPaneAnywhere(paneId);
-  if (pane?.kind !== "chat" || !pane.chat || !chatTileIdleAt(paneId)) return false;
-  const chat = pane.chat.chatId;
-  const spec = { ...next };
-  if (pane.chat.cli === next.cli) {
-    delete spec.permMode;
-    delete spec.collabMode;
-    Object.assign(spec, ownModes(spec.cli, pane.chat.permMode, pane.chat.collabMode));
+  let result: RemoteLayoutResult = false;
+  if (pane?.kind === "chat" && pane.chat && chatTileIdleAt(paneId)) {
+    const chat = pane.chat.chatId;
+    const spec = { ...next };
+    if (pane.chat.cli === next.cli) {
+      delete spec.permMode;
+      delete spec.collabMode;
+      Object.assign(spec, ownModes(spec.cli, pane.chat.permMode, pane.chat.collabMode));
+    }
+    result = await putInPlace(paneId, chat, spec, draftSources.get(chat)?.() ?? "");
   }
-  return putInPlace(paneId, chat, spec, draftSources.get(chat)?.() ?? "");
+  // 답을 잃었으면 주 창이 이미 붙었을 수 있다. 구독이 없다면 서버의 떼어 둔 항목 회수에 맡긴다.
+  if (isRemote && result === false) await chatTileClose(next.chatId).catch(() => false);
+  return result === true;
 }
 
 /**
@@ -1629,20 +1638,22 @@ function replaceInPlace(
   chatId: string,
   spec: Pick<ChatTileSpec, "cli" | "model" | "effort" | "tier" | "permMode" | "collabMode">,
   draft: string,
-): boolean {
+): Promise<RemoteLayoutResult> {
   const cwd = (targets.get(tg.chat) ?? tg).cwd;
   return putInPlace(tg.paneId, tg.chat, { chatId, ...spec, cwd, ...cliSeenSeed(spec.cli) }, draft);
 }
 
-function putInPlace(paneId: string, chat: string, next: ChatTileSpec, draft: string): boolean {
-  // 원격 창은 명세를 쓰지 않는다 — 메인 PC 창에서만
-  if (isRemote) return false;
-  const l = lives[chat];
+async function putInPlace(paneId: string, chat: string, next: ChatTileSpec, draft: string): Promise<RemoteLayoutResult> {
   // 대기 글이 남은 틈(턴 끝 · 다음 턴 전)도 — `chatTileIdleAt` 과 같은 까닭
-  if (l && (chatTileWorking(l) || l.queued.length > 0)) return false;
-  const pane = tabOfPane(paneId) ? findPaneAnywhere(paneId) : null;
+  if (chatTileReplacementBusy(chat, next.conv !== undefined)) return false;
+  const pane = findPaneAnywhere(paneId);
   if (pane?.kind !== "chat" || pane.chat?.chatId !== chat) return false;
   drafts.set(next.chatId, draft);
+  if (isRemote) {
+    const applied = await requestRemoteLayout({ op: "replaceChat", tile: paneId, expectedChatId: chat, chat: next });
+    if (applied !== true) drafts.delete(next.chatId);
+    return applied;
+  }
   pane.chat = next;
   return true;
 }

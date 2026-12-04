@@ -20,6 +20,10 @@ export function chatTileCliOk(v: unknown): v is ChatTileCli {
   return typeof v === "string" && (CHAT_TILE_CLIS as readonly string[]).includes(v);
 }
 
+export function chatTileConvOk(v: unknown): v is string {
+  return typeof v === "string" && CONV_RE.test(v);
+}
+
 /** 모델을 고르지 않고 뜬 CLI 가 알린 실제 값(서버 `cliDefault`) — 강도는 모르면 null(Claude 는 설정 읽기 전까지 null) */
 export interface ChatTileCliDefault {
   model: string;
@@ -123,7 +127,7 @@ export function parseChatTileSpec(raw: unknown): ChatTileSpec | null {
     effort: word(r.effort),
     cwd: typeof r.cwd === "string" && r.cwd.length <= CWD_MAX ? r.cwd : "",
   };
-  if (typeof r.conv === "string" && CONV_RE.test(r.conv)) out.conv = r.conv;
+  if (chatTileConvOk(r.conv)) out.conv = r.conv;
   // 틀린 모드는 칸만 버린다 — 잎은 사용자 CLI 설정으로 산다
   const modes = chatTileModesOf(r.cli, r.permMode, r.collabMode);
   if (modes.permMode !== null) out.permMode = modes.permMode;

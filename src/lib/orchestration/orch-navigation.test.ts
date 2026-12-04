@@ -11,8 +11,10 @@ vi.mock("$lib/app/tabs.svelte.js", () => ({
   residentWindowTabs: () => state.tabs,
   openTab: (tab: TabSpec) => { tab.workspaceId = "w1"; state.tabs.push(tab); state.active = tab.id; },
   pickTab: (id: string) => { state.active = id; },
+  paneOf: (tab: TabSpec) => listPanes(tab.root)[0].id,
   focusTile: vi.fn(), requestOrchTab: vi.fn(() => true),
-  findPaneAnywhere: vi.fn(), openTabInWorkspace: vi.fn(), tabOfPane: vi.fn(),
+  findPaneAnywhere: vi.fn(), tabOfPane: vi.fn(),
+  openTabInWorkspace: (id: string, tab: TabSpec) => { tab.workspaceId = id; state.tabs.push(tab); return true; },
 }));
 vi.mock("$lib/ipc", () => ({ get isRemote() { return state.remote; }, invoke: vi.fn() }));
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
@@ -25,7 +27,11 @@ vi.mock("$lib/toast.svelte.js", () => ({ toast: { info: vi.fn() } }));
 vi.mock("$lib/layout-anim.svelte.js", () => ({ withLayoutAnim: (fn: () => void) => fn() }));
 vi.mock("$lib/app/diff-view.svelte.js", () => ({ openDiff: vi.fn() }));
 vi.mock("$lib/app/overlays.svelte.js", () => ({ openSettingsAt: vi.fn() }));
-vi.mock("$lib/app/workspaces.svelte.js", () => ({ currentWorkspaceId: () => "w1", workspaceList: () => [] }));
+vi.mock("$lib/app/workspaces.svelte.js", () => ({
+  currentWorkspaceId: () => "w1",
+  noteWorkspaceLastTab: vi.fn(),
+  workspaceList: () => [{ id: "w2", materialized: true }, { id: "cold", materialized: false }],
+}));
 vi.mock("$lib/app/orch-pulse.svelte.js", () => ({ runSummaryOf: vi.fn() }));
 vi.mock("$lib/app/orch-home-draft.svelte.js", () => ({ homeDraft: {}, selectHomeStudio: vi.fn() }));
 vi.mock("./api", () => ({ runSnapshot: vi.fn(), runDetail: vi.fn() }));
@@ -37,7 +43,7 @@ vi.mock("$lib/app/album-screen.svelte.js", async () => {
   return { albumScreens: state.screens, orchScreenPath: (tab: TabSpec) => state.screens[tab.id]?.path ?? orchPath(tab) };
 });
 import { orchScreenPath } from "$lib/app/album-screen.svelte.js";
-import { handleOrchEscape, reattachAlbumProducer, newProducerLeaf, navigateOrchTab, openAlbumTab, openArtists, openOrchHome, openOrchPathInNewTab, openStudio, openTrackTab, openOrchNotice } from "$lib/app/orchestration.svelte.js";
+import { handleOrchEscape, reattachAlbumProducer, newProducerLeaf, navigateOrchTab, openAlbumTab, openArtists, openOrchHome, openOrchPathInNewTab, openOrchTabForRemote, openStudio, openTrackTab, openOrchNotice } from "$lib/app/orchestration.svelte.js";
 import { requestOrchTab } from "$lib/app/tabs.svelte.js";
 import { runDetail, runSnapshot } from "./api";
 import { producerChatStatus, type ProducerStatus } from "./producer-api";
@@ -119,10 +125,51 @@ describe("알림과 트랙 진입", () => {
     expect(requestOrchTab).not.toHaveBeenCalled();
   });
 
+  it("원격 창은 앨범 복제의 출처를 보내고 트랙은 앨범으로 · 스튜디오와 초안은 라이브러리로 연다", () => {
+    state.remote = true;
+    openOrchPathInNewTab({ view: "album", runId: "r", fromRepo: "C:/repo" });
+    expect(requestOrchTab).toHaveBeenLastCalledWith({ view: "album", runId: "r", newTab: true, fromRepo: "C:/repo" });
+    openOrchPathInNewTab({ view: "track", runId: "r", taskId: "t" });
+    expect(requestOrchTab).toHaveBeenLastCalledWith({ view: "album", runId: "r", newTab: true });
+    for (const path of [{ view: "studio", repo: "C:/repo" }, { view: "new", fromRepo: "C:/repo" }] satisfies OrchMark[]) {
+      openOrchPathInNewTab(path);
+      expect(requestOrchTab).toHaveBeenLastCalledWith({ view: "library", newTab: true });
+    }
+    expect(state.tabs).toHaveLength(0);
+  });
+
+  it("원격 아티스트는 기존 탭을 고르고 그 탭이 없을 때 새 요청을 보낸다", () => {
+    state.remote = true;
+    openArtists();
+    expect(requestOrchTab).toHaveBeenCalledWith({ view: "artists" });
+    vi.mocked(requestOrchTab).mockClear();
+    const tab = library();
+    state.active = "";
+    openArtists();
+    expect(state.active).toBe(tab.id);
+    expect(tab.orch).toEqual({ view: "library" });
+    expect(orchScreenPath(tab)).toEqual({ view: "artists" });
+    expect(requestOrchTab).not.toHaveBeenCalled();
+  });
+
+  it("메인 PC 는 다른 워크스페이스에 복제 앨범과 아티스트 탭을 열고 자기 화면을 유지한다", () => {
+    const home = library();
+    const album = { view: "album", runId: "r", fromRepo: "C:/repo" } as const;
+    expect(openOrchTabForRemote(album, "w2")).toBe("ok");
+    expect(openOrchTabForRemote(album, "w2")).toBe("ok");
+    expect(openOrchTabForRemote({ ...album, newTab: true }, "w2")).toBe("ok");
+    expect(openOrchTabForRemote({ view: "artists" }, "w2")).toBe("ok");
+    expect(openOrchTabForRemote({ view: "artists" }, "cold")).toBe("cold");
+    expect(openOrchTabForRemote({ view: "artists" }, "missing")).toBe("missing");
+    expect(state.tabs.filter((tab) => tab.workspaceId === "w2").map((tab) => tab.orch)).toEqual([album, album, { view: "artists" }]);
+    expect(state.active).toBe(home.id);
+    expect(home.orch).toEqual({ view: "library" });
+  });
+
   it("원격에 탭이 없으면 기존 배치 요청 뒤 도착한 거울 탭에 트랙 경로를 잇는다", async () => {
     vi.useFakeTimers(); state.remote = true;
     const waiting = openTrackTab("앨범", "트랙", "시도");
-    expect(requestOrchTab).toHaveBeenCalledWith("앨범");
+    expect(requestOrchTab).toHaveBeenCalledWith({ runId: "앨범" });
     const tab = library(); tab.orch = { view: "album", runId: "앨범" };
     await vi.advanceTimersByTimeAsync(100);
     await waiting;

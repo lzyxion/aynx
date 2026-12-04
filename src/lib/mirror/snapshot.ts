@@ -1,11 +1,12 @@
 // 메인 PC 화면 배치 거울의 스냅숏 모양 — 순수 모듈. 원격으로 나가는 칸은 아래 명시 목록뿐이다(→ docs/invariants.md 전문 13).
 // 타일 명세([`sanitizePane`])는 1회용 실행 재료(`autorun` · `cwd` · `setup` · `worktree` · `openDelay` · `restore` 화면 버퍼) ·
 // `injectMcpToken` · `restart` 를 싣지 않는다 — 원격 터미널은 시청자로 붙기만 하고, 남이 시킨 명령을 원격이 다시 돌릴 길이 없어야 한다.
-// `agentLink` 의 대화 id 는 원격이 이미 보는 지난 대화 목록의 열쇠라 새로 나가는 것이 없다.
-// 보이는 모습([`sanitizeView`])은 AI 종류 · 에이전트 상태 · 폴더 마지막 이름 한 토막뿐 — 경로 원문 · 명령 · 토큰 · OSC 제목 원문은 싣지 않는다.
+// 라이브 거울의 `agentLink` 는 확정된 연결만 — 대화 id 는 원격이 이미 보는 지난 대화 목록의 열쇠다.
+// 보이는 모습([`sanitizeView`])은 AI 종류 · 에이전트 상태 · 전환을 막는 턴 · 폴더 마지막 이름 한 토막뿐 — 경로 원문 · 명령 · 토큰 · OSC 제목 원문은 싣지 않는다.
 // 시작 화면(`startBoard`)은 위젯 배치와 시계 표시뿐 — 위젯 안의 호스트 · 프로젝트 줄은 싣지 않는다. 선택 칸이라 판을 올리지 않는다.
 
 import type { AgentStatus } from "$lib/agent-status";
+import type { AgentLink } from "$lib/agent-sessions";
 import { folderNameOf } from "$lib/pane-chips";
 import type { PaneNode, PaneSpec, QuerySpec, TabSpec } from "$lib/session/spec";
 import { parseOrchMark, saveOrchMark } from "$lib/orchestration/orch-tab";
@@ -56,9 +57,10 @@ export interface MirrorSnapshot {
 }
 
 export interface PaneView {
-  /** `agy` 는 채팅 타일에서만 */
   ai?: "claude" | "codex" | "agy";
   agent?: AgentStatus;
+  /** 상태 점의 표시 시효와 별개로 전환을 막는 턴 · 대기 글이 있다. */
+  switchBusy?: true;
   folder?: string;
 }
 
@@ -76,6 +78,7 @@ export function sanitizeView(v: unknown): PaneView | null {
   const out: PaneView = {};
   if (typeof src.ai === "string" && AI_KINDS.includes(src.ai)) out.ai = src.ai as PaneView["ai"];
   if (typeof src.agent === "string" && AGENT_STATES.includes(src.agent)) out.agent = src.agent as AgentStatus;
+  if (src.switchBusy === true) out.switchBusy = true;
   if (typeof src.folder === "string") {
     const leaf = folderNameOf(src.folder).replace(/[\\/]/g, "").trim();
     if (leaf && leaf !== "~" && !/^[A-Za-z]:$/.test(leaf)) out.folder = leaf.slice(0, FOLDER_MAX);
@@ -152,9 +155,17 @@ export function sanitizePane(p: PaneSpec): PaneSpec {
   return out;
 }
 
-function nodeOf(node: PaneNode): MirrorNode {
-  if (node.type === "leaf") return { type: "leaf", pane: sanitizePane(node.pane) };
-  return { type: "split", dir: node.dir, ratio: node.ratio, ...(node.px ? { px: node.px } : {}), a: nodeOf(node.a), b: nodeOf(node.b) };
+function nodeOf(node: PaneNode, agentLinkOf: SnapshotInput["agentLinkOf"]): MirrorNode {
+  if (node.type === "leaf") {
+    const pane = sanitizePane(node.pane);
+    if (agentLinkOf && (pane.kind === "local" || pane.kind === "ssh")) {
+      const link = agentLinkOf(pane.id);
+      if (link) pane.agentLink = link;
+      else delete pane.agentLink;
+    }
+    return { type: "leaf", pane };
+  }
+  return { type: "split", dir: node.dir, ratio: node.ratio, ...(node.px ? { px: node.px } : {}), a: nodeOf(node.a, agentLinkOf), b: nodeOf(node.b, agentLinkOf) };
 }
 
 export interface SnapshotInput {
@@ -164,6 +175,7 @@ export interface SnapshotInput {
   tabs: readonly TabSpec[];
   activeTabId: string | null;
   focusOf: (tab: TabSpec) => string | null;
+  agentLinkOf?: (paneId: string) => AgentLink | null;
   viewOf?: (pane: PaneSpec) => PaneView | null;
   startBoard?: StartBoardSnapshot;
 }
@@ -187,7 +199,7 @@ export function buildSnapshot(input: SnapshotInput): MirrorSnapshot {
         id: tab.id,
         workspaceId: tab.workspaceId ?? fallbackWs,
         title: tab.title,
-        root: nodeOf(tab.root),
+        root: nodeOf(tab.root, input.agentLinkOf),
         focus: input.focusOf(tab),
       };
       if (tab.tabKey) t.tabKey = tab.tabKey;

@@ -97,11 +97,11 @@ export const pane = {
   "switch.toChat": "채팅으로 전환",
   "switch.busy": "일하는 중에는 전환할 수 없습니다",
   "switch.missing": "아직 이어 갈 대화가 없습니다",
-  "switch.unavailable": "로컬 Claude 또는 Codex 타일에서만 전환할 수 있습니다",
-  "switch.localWindow": "메인 PC의 창에서만 전환할 수 있습니다",
+  "switch.unavailable": "메인 PC의 Claude · Codex · Antigravity 타일에서 전환할 수 있습니다",
   "switch.setting": "설정에서 채팅 모양 AI 타일을 켜야 전환할 수 있습니다",
   "switch.changed": "타일이 바뀌어 전환할 수 없습니다",
   "switch.closeFailed": "채팅 종료를 확인하지 못했습니다",
+  "switch.failed": "타일을 전환하지 못했습니다. 다시 시도해 주세요.",
   "flip.toTerm": "터미널로 전환",
   "flip.sending": "보내는 중…",
   "flip.composer.send": "보내기 (Enter)",
@@ -376,6 +376,7 @@ export const pane = {
   // ── 스크롤백 내보내기 · 세션 로그 (docs/log/2026-09-17-scrollback-export-and-logs.md) ──
   // 경로는 자리표시자 하나다 — 이어 붙이면 영어 어순이 깨진다 (conventions 의 i18n 규칙).
   "term.scrollback.saved": "저장했습니다: {path}",
+  "term.scrollback.savedDevice": "이 기기에 저장했습니다: {name}",
   "term.scrollback.reveal": "폴더 열기",
   "term.scrollback.empty": "저장할 내용이 없습니다",
   "term.scrollback.failed": "저장하지 못했습니다: {reason}",

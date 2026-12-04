@@ -215,10 +215,8 @@ export type PickerPlace = "tab" | "beside" | "inPlace";
 
 export interface PickerPlaceInput {
   mode: "resume" | "fork" | "chat";
-  /** 폰 — 새 탭 */
+  /** 폰 — 쉬는 채팅 타일에서 채팅으로 이어갈 때만 제자리 */
   newTab: boolean;
-  /** 원격 창은 명세를 쓰지 않는다 — 갈아 끼우기도 자리 바꾸기도 없다 */
-  remoteWindow: boolean;
   remoteConv: boolean;
   anchorChat: boolean;
   /** 그 채팅 타일이 쉬는 중(`app/chat-tile-live` 의 `chatTileIdleAt`) */
@@ -227,9 +225,8 @@ export interface PickerPlaceInput {
 
 /** 쉬는 채팅 타일에서 고른 재개(터미널 · 채팅)만 그 자리 — 바쁘면 도는 일을 죽이지 않게 옆에 */
 export function pickerPlace(o: PickerPlaceInput): PickerPlace {
-  if (o.newTab) return "tab";
-  if (o.mode === "fork" || o.remoteWindow || o.remoteConv || !o.anchorChat || !o.idle) return "beside";
-  return "inPlace";
+  if (!o.remoteConv && o.anchorChat && o.idle && o.mode !== "fork" && (!o.newTab || o.mode === "chat")) return "inPlace";
+  return o.newTab ? "tab" : "beside";
 }
 
 export type RowState = "ok" | "open" | "missing" | "elsewhere";

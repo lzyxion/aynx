@@ -306,7 +306,7 @@ if (want(2)) {
   check("② 꺼진 칸을 눌러도 그대로", (await click('[data-place="here"]'), await sheetState()).place, "new");
   await closeOverlay();
 
-  // 메인 PC 가 다른 워크스페이스를 보는 중 → 지금 탭에 꺼짐 + 한 줄
+  // 메인 PC 가 다른 워크스페이스를 보는 중이어도 상주 워크스페이스면 지금 탭에 열 수 있다
   await push(snapshot({ tabs: opened, home: "w2", active: { w1: "tB", w2: "tD" }, cold: ["w3"] }));
   check("② 메인 PC 를 따라 w2 로", await view(), ["htD", "hd1"]);
   await ev(`(async () => { const t = await ${T}; t.pickTab('htB'); })()`);
@@ -314,7 +314,7 @@ if (want(2)) {
   check("② 폰은 w1 의 B 로 돌아온다(메인 PC 는 w2)", (await view())[0], "htB");
   await click(".mobile-bar .plus");
   check("② 시트(메인 PC 가 다른 워크스페이스)", await waitFor(`!!document.querySelector('[data-sheet-place]')`), true);
-  check("② 메인 PC 가 다른 워크스페이스 = 새 탭에 고정 + 한 줄", await sheetState(), { place: "new", hereDisabled: true, note: true });
+  check("② 메인 PC 가 다른 워크스페이스여도 상주 워크스페이스 = 지금 탭에 활성", await sheetState(), { place: "here", hereDisabled: false, note: false });
   await sleep(300);
   await shot("2-sheet-elsewhere.png");
   await closeOverlay();

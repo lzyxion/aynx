@@ -101,17 +101,20 @@ describe("새로 시작 — 글자 키", () => {
     ...mods,
   });
 
-  it("S · C · X 는 서로 겹치지 않고 표에 없는 CLI 는 글자가 없다 (시작 명령 R 은 2026-09-28 에 없어졌다)", () => {
+  it("S · C · X · A 는 서로 겹치지 않고 표에 없는 CLI 는 글자가 없다 (시작 명령 R 은 2026-09-28 에 없어졌다)", () => {
     expect(actions.map(startKeyOf)).toEqual(["KeyS", "KeyC", "KeyX", null]);
-    expect(Object.keys(START_KEYS)).toEqual(["shell", "claude", "codex"]);
+    expect(Object.keys(START_KEYS)).toEqual(["shell", "claude", "codex", "agy"]);
     const codes = Object.values(START_KEYS);
     expect(new Set(codes).size).toBe(codes.length);
     expect(keyLetter("KeyS")).toBe("S");
+    expect(keyLetter("KeyA")).toBe("A");
   });
 
-  it("agy 는 글자가 없다 · 프로젝트 에이전트면 기본 단추", () => {
+  it("agy 는 A 키 · 프로젝트 에이전트면 기본 단추", () => {
     const agy: StartAction = { kind: "ai", id: "agy", command: "agy", name: "Antigravity" };
-    expect(startKeyOf(agy)).toBeNull();
+    expect(startKeyOf(agy)).toBe("KeyA");
+    expect(startActionForKey(ev("KeyA"), [...actions, agy])).toEqual(agy);
+    expect(startActionForKey(ev("KeyA"), actions)).toBeNull();
     expect(defaultStartAction([...actions, agy], "agy")).toEqual(agy);
   });
 

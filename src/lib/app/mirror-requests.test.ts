@@ -1,42 +1,97 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import type { TabSpec } from "$lib/session";
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
+import type { PaneSpec, TabSpec } from "$lib/session";
 import type { LayoutRequest } from "$lib/mirror/request";
+import type { PaneView } from "$lib/mirror/snapshot";
+import type { RemoteLayoutResult } from "$lib/app/tabs.svelte.js";
 
 // 원격 창 닫기의 물음 — 일하는 타일은 원격 창이 묻고(쉬는 세션 타일은 묻지 않는다), 메인 PC 는 받은 닫기를 다시 묻지 않는다(화면에 확인 창이 뜨지 않는다).
-const h = vi.hoisted(() => ({ tabs: [] as TabSpec[], sink: null as ((req: LayoutRequest) => void) | null }));
-vi.mock("$lib/ipc", () => ({ Channel: class {}, invoke: vi.fn(async () => undefined), isRemote: true }));
+const h = vi.hoisted(() => {
+  const id = <T>(value: T) => value;
+  vi.stubGlobal("$state", Object.assign(id, { raw: id }));
+  return {
+    tabs: [] as TabSpec[], remote: true, source: "home", view: null as PaneView | null,
+    sink: null as ((req: LayoutRequest) => Promise<RemoteLayoutResult>) | null,
+  };
+});
+vi.mock("$lib/ipc", () => ({ Channel: class {}, invoke: vi.fn(async () => undefined), listen: vi.fn(async () => () => {}), get isRemote() { return h.remote; } }));
 vi.mock("$lib/app/confirm-dialog.svelte.js", () => ({ askConfirm: vi.fn() }));
-vi.mock("$lib/app/window.svelte.js", () => ({ isMainWindow: false }));
+vi.mock("$lib/app/window.svelte.js", () => ({ get isMainWindow() { return !h.remote; }, get isRemote() { return h.remote; } }));
 vi.mock("$lib/app/notice", () => ({ showNotice: vi.fn() }));
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
-vi.mock("$lib/app/doc-dirty.svelte.js", () => ({ isDocDirty: () => false }));
+vi.mock("$lib/app/doc-dirty.svelte.js", () => ({ isDocDirty: vi.fn(() => false), setDocDirty: vi.fn() }));
 vi.mock("$lib/app/db-tx", () => ({ hasOpenDbTx: () => false }));
 vi.mock("$lib/app/unsaved-docs", () => ({ confirmUnsavedClose: vi.fn(async () => true) }));
-vi.mock("$lib/app/tabs.svelte.js", () => ({
-  residentWindowTabs: () => h.tabs, currentWorkspaceTabs: () => h.tabs, docNameOf: (id: string) => id,
-  setRemoteLayoutSink: (f: ((req: LayoutRequest) => void) | null) => { h.sink = f; },
-  closePaneNow: vi.fn(), closePaneIn: vi.fn(), closeTab: vi.fn(),
-}));
+vi.mock("$lib/app/tabs.svelte.js", async (importOriginal) => {
+  const tabs = await importOriginal<typeof import("$lib/app/tabs.svelte.js")>();
+  return {
+    ...tabs,
+    setRemoteLayoutSink: (f: typeof h.sink) => { h.sink = f; tabs.setRemoteLayoutSink(f); },
+    docNameOf: (id: string) => id,
+    replaceTile: vi.fn(tabs.replaceTile), selectTab: vi.fn(tabs.selectTab), focusPane: vi.fn(tabs.focusPane),
+    closePaneNow: vi.fn(), closePaneIn: vi.fn(),
+  };
+});
 vi.mock("$lib/app/mirror.svelte.js", () => ({
-  closeOwnInstance: vi.fn(), isOwnInstance: () => false, mirrorSource: () => "home",
+  closeOwnInstance: vi.fn(), isOwnInstance: () => false, mirrorSource: () => h.source,
+  mirrorViewOf: () => h.view,
   homeTabKey: (id: string) => `i:${id}`, homeTileKey: (id: string) => `i:${id}`,
 }));
-vi.mock("$lib/app/workspaces.svelte.js", () => ({ currentWorkspaceId: () => "w", workspaceList: () => [] }));
+vi.mock("$lib/app/workspaces.svelte.js", () => ({
+  currentWorkspaceId: () => "w",
+  workspaceList: () => [{ id: "w", materialized: true }, { id: "w-hidden", materialized: true }, { id: "w-cold", materialized: false }],
+  ensureWorkspaceKeys: (tab: TabSpec, id = "w") => {
+    tab.workspaceId = id;
+    tab.tabKey ??= tab.id;
+    for (const pane of listPanes(tab.root)) pane.tileKey ??= pane.id;
+  },
+  noteWorkspaceLastTab: vi.fn(), switchWorkspace: vi.fn(),
+}));
+vi.mock("$lib/app/workspace-status.svelte.js", () => ({ focusAuxTile: vi.fn() }));
+vi.mock("$lib/app/bell.svelte.js", () => ({ clearBellMarks: vi.fn(), hasBellMark: () => false }));
+vi.mock("$lib/app/agent-unseen.svelte.js", () => ({ clearAgentUnseen: vi.fn() }));
+vi.mock("$lib/app/console.svelte.js", () => ({ bumpBlocks: vi.fn() }));
+vi.mock("$lib/app/usage-view.svelte.js", () => ({ leaveCoverView: () => false, coverViewOpen: () => false }));
+vi.mock("$lib/pane/tab-slide.svelte.js", () => ({ clearTabSlide: vi.fn(), requestTabSlide: vi.fn() }));
+vi.mock("$lib/layout-anim.svelte.js", () => ({ CLOSE_SLIDE_DELAY_MS: 120, noteTileClosing: vi.fn(), withLayoutAnim: vi.fn((change: () => void) => change()) }));
 vi.mock("$lib/app/orchestration.svelte.js", () => ({ openOrchTabForRemote: vi.fn() }));
 vi.mock("$lib/app/panes.svelte.js", () => ({ applyFileUiChange: vi.fn() }));
+vi.mock("$lib/tear", () => ({ isHandoff: () => false }));
+vi.mock("$lib/app/agent-sessions.svelte.js", () => ({
+  noteChatTileConversation: vi.fn(), scheduleConversationRefresh: vi.fn(), unlinkAgentSession: vi.fn(),
+  conversationList: () => null, resumeChatTile: vi.fn(), linkOpenedConversation: vi.fn(),
+  confirmedAgentLinkOf: (id: string) => h.tabs.flatMap((tab) => listPanes(tab.root)).find((pane) => pane.id === id)?.agentLink ?? null,
+}));
+vi.mock("$lib/app/agent-status.svelte.js", () => ({ agentKindOf: (pane: PaneSpec) => pane.agentLink?.agent ?? null, agentTurnBusy: vi.fn(() => false) }));
+vi.mock("$lib/context", () => ({ agentSessionLaunchSpec: vi.fn() }));
+vi.mock("$lib/settings.svelte.js", () => ({ settings: { chatTile: true } }));
+vi.mock("$lib/app/worktrees.svelte.js", () => ({ refreshWorktreeChangesAfterTurn: vi.fn() }));
+vi.mock("$lib/app/chat-tile-notify", () => ({ noteChatTileEvent: vi.fn() }));
+vi.mock("$lib/app/agent-banners.svelte.js", () => ({ dropAgentBanner: vi.fn() }));
+vi.mock("$lib/app/pane-git.svelte.js", () => ({ refreshPaneGitAfterTurn: vi.fn() }));
 
-import { leafOf, newChatTilePane, newLocalPane, newTab, type PaneSpec } from "$lib/session";
+import { leafOf, listPanes, newAiPane, newChatTilePane, newLocalPane, newTab } from "$lib/session";
 import { invoke } from "$lib/ipc";
 import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
-import { closePaneIn, closePaneNow } from "$lib/app/tabs.svelte.js";
+import { activeTabId, applyMirrorTabs, closePaneIn, closePaneNow, focusPane, paneOf, replaceTile, residentWindowTabs, selectTab } from "$lib/app/tabs.svelte.js";
+import { noteWorkspaceLastTab, switchWorkspace } from "$lib/app/workspaces.svelte.js";
+import { withLayoutAnim } from "$lib/layout-anim.svelte.js";
+import { isDocDirty } from "$lib/app/doc-dirty.svelte.js";
+import { openOrchTabForRemote } from "$lib/app/orchestration.svelte.js";
+import { agentSessionLaunchSpec } from "$lib/context";
+import { linkOpenedConversation, resumeChatTile } from "$lib/app/agent-sessions.svelte.js";
+import { agentTurnBusy } from "$lib/app/agent-status.svelte.js";
+import { showNotice } from "$lib/app/notice";
 import { chatTileBusy, setChatTileBusy } from "$lib/app/chat-tile-busy";
 import { setTileWorkProbe } from "$lib/app/working-tiles";
-import { applyLayoutRequest, startRemoteLayoutRequests } from "./mirror-requests.svelte";
+import { applyLayoutRequest, startMirrorRequests, startRemoteLayoutRequests } from "./mirror-requests.svelte";
+import { chatTileLiveOf, observeChatTile, takeChatTileDraft } from "./chat-tile-live.svelte";
+import { mirrorWaitingForChat, switchTile, terminalWaitingForChat, tileSwitchOf } from "./tile-switch.svelte.js";
 
 const chatPane = (): PaneSpec => newChatTilePane({ chatId: `ct-${crypto.randomUUID()}`, cli: "claude", model: "", effort: "", cwd: "C:/w" });
 
 function tabOf(...panes: PaneSpec[]): TabSpec {
   const tab = newTab();
+  tab.workspaceId = "w";
   tab.root = panes.length === 1 ? leafOf(panes[0]) : { type: "split", dir: "row", ratio: 0.5, a: leafOf(panes[0]), b: leafOf(panes[1]) };
   h.tabs.push(tab);
   return tab;
@@ -46,11 +101,16 @@ const sent = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === "mirror_re
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
-  h.tabs.splice(0);
+  h.remote = true;
+  applyMirrorTabs([], null, {}, false);
+  h.tabs = residentWindowTabs();
+  h.source = "home";
+  h.view = null;
   vi.clearAllMocks();
   setTileWorkProbe(chatTileBusy);
   startRemoteLayoutRequests();
 });
+afterAll(() => vi.unstubAllGlobals());
 
 it("원격 창 — 바쁜 채팅 타일 닫기는 보내기 전에 묻고 · 취소면 보내지 않는다", async () => {
   const p = chatPane();
@@ -121,4 +181,335 @@ it("메인 PC — 원격이 보낸 바쁜 채팅 타일 닫기는 다시 묻지 
   expect(closePaneIn).not.toHaveBeenCalled();
   expect(askConfirm).not.toHaveBeenCalled();
   setChatTileBusy(p.id, false);
+});
+
+function hiddenLayout() {
+  const homePane = newLocalPane();
+  const home = tabOf(homePane);
+  const a = newLocalPane();
+  const b = newLocalPane();
+  const hidden = tabOf(a, b);
+  hidden.workspaceId = "w-hidden";
+  selectTab(home.id);
+  vi.mocked(selectTab).mockClear();
+  h.remote = false;
+  const homeRoot = home.root;
+  const expectSameHome = () => {
+    expect(activeTabId()).toBe(home.id);
+    expect(paneOf(home)).toBe(homePane.id);
+    expect(home.root).toBe(homeRoot);
+    expect(selectTab).not.toHaveBeenCalled();
+    expect(switchWorkspace).not.toHaveBeenCalled();
+    expect(withLayoutAnim).not.toHaveBeenCalled();
+  };
+  return { home, homePane, hidden, a, b, expectSameHome };
+}
+
+const apply = (req: LayoutRequest) => applyLayoutRequest(req, "phone");
+const key = (target: { id: string }) => `i:${target.id}`;
+
+it("숨은 탭에서 방향 이동 · 크기 변경 · 분할 · tmux · 열기 · 교체는 대상 트리만 바꾼다", () => {
+  const { hidden, a, b, expectSameHome } = hiddenLayout();
+  expect(apply({ op: "swapTile", tile: key(a), dir: "right" })).toBeNull();
+  expect(listPanes(hidden.root)).toEqual([b, a]);
+  expect(apply({ op: "expandTile", tile: key(a), dir: "right" })).toBeNull();
+  expect(hidden.root).toMatchObject({ ratio: 0.5125 });
+  expect(apply({ op: "split", tile: key(a), dir: "col" })).toBeNull();
+  expect(listPanes(hidden.root)).toHaveLength(3);
+  expect(apply({ op: "tmuxTile", tile: key(b), name: "build" })).toBeNull();
+  expect(listPanes(hidden.root).find((p) => p.id === paneOf(hidden))?.tmux).toBe("build");
+  const pane = { ...newLocalPane(), cwd: "C:/example" };
+  expect(apply({ op: "openPane", tab: key(hidden), near: key(a), pane })).toBeNull();
+  expect(apply({ op: "openBeside", tile: key(b), pane, dir: "col", side: "before" })).toBeNull();
+  expect(listPanes(hidden.root)).toHaveLength(6);
+  expect(listPanes(hidden.root).find((p) => p.id === paneOf(hidden))?.cwd).toBe(pane.cwd);
+  expect(apply({ op: "replaceTile", tile: key(b), pane })).toBeNull();
+  expect(listPanes(hidden.root).some((p) => p.id === b.id)).toBe(false);
+  expect(noteWorkspaceLastTab).toHaveBeenCalledWith("w-hidden", hidden.tabKey, expect.any(String));
+  expectSameHome();
+});
+
+it("메인 PC 가 같은 워크스페이스를 보고 있으면 분할이 대상 탭을 고른다", () => {
+  const { hidden: target, a } = hiddenLayout();
+  target.workspaceId = "w";
+  expect(apply({ op: "split", tile: key(a), dir: "row" })).toBeNull();
+  expect(activeTabId()).toBe(target.id);
+  expect(listPanes(target.root)).toHaveLength(3);
+  expect(withLayoutAnim).toHaveBeenCalled();
+});
+
+it("지난 대화 재개용 터미널 명세는 메인 PC 의 숨은 채팅 타일을 제자리에서 교체한다", () => {
+  const { hidden, b, expectSameHome } = hiddenLayout();
+  const chat = chatPane();
+  hidden.root = { type: "split", dir: "col", ratio: 0.65, a: leafOf(chat), b: leafOf(b) };
+  const resume = newAiPane("claude --resume conversation", "C:/work");
+  expect(apply({ op: "replaceTile", tile: key(chat), pane: resume })).toBeNull();
+  const [next, preserved] = listPanes(hidden.root);
+  expect(next).toMatchObject({ kind: "local", autorun: resume.autorun, cwd: resume.cwd });
+  expect(next.historyStreamId).not.toBe(resume.historyStreamId);
+  expect(preserved).toBe(b);
+  expect(hidden.root).toMatchObject({ dir: "col", ratio: 0.65 });
+  expectSameHome();
+});
+
+it("숨은 워크스페이스 안에서 탭 순서를 바꾸고 타일을 이동 · 승격 · 병합한다", () => {
+  const { hidden, a, b, expectSameHome } = hiddenLayout();
+  const c = newLocalPane();
+  const other = tabOf(c);
+  other.workspaceId = "w-hidden";
+  const own = () => residentWindowTabs().filter((tab) => tab.workspaceId === "w-hidden");
+  expect(apply({ op: "reorderTab", tab: key(other), before: key(hidden) })).toBeNull();
+  expect(own()).toEqual([other, hidden]);
+  expect(apply({ op: "moveTile", tile: key(a), target: key(c), dir: "row", side: "before" })).toBeNull();
+  expect(listPanes(other.root)).toEqual([a, c]);
+  expect(listPanes(hidden.root)).toEqual([b]);
+  expect(apply({ op: "promoteTile", tile: key(a), before: key(other) })).toBeNull();
+  const promoted = own()[0];
+  expect(listPanes(promoted.root)).toEqual([a]);
+  expect(noteWorkspaceLastTab).toHaveBeenLastCalledWith("w-hidden", promoted.tabKey, a.tileKey);
+  expect(apply({ op: "mergeTab", tab: key(promoted), target: key(b), dir: "row", side: "after" })).toBeNull();
+  expect(own()).toEqual([other, hidden]);
+  expect(listPanes(hidden.root)).toEqual([b, a]);
+  expectSameHome();
+});
+
+it("두 대상의 워크스페이스가 다르면 배치를 바꾸지 않는다", () => {
+  const { home, homePane, hidden, a, expectSameHome } = hiddenLayout();
+  const root = hidden.root;
+  for (const req of [
+    { op: "reorderTab", tab: key(hidden), before: key(home) },
+    { op: "moveTile", tile: key(a), target: key(homePane), dir: "row", side: "after" },
+    { op: "promoteTile", tile: key(a), before: key(home) },
+    { op: "mergeTab", tab: key(hidden), target: key(homePane), dir: "row", side: "after" },
+  ] satisfies LayoutRequest[]) expect(apply(req)).toBe("[mirror-elsewhere]");
+  expect(hidden.root).toBe(root);
+  expectSameHome();
+});
+
+it("트리 교체와 새 탭은 모든 잎에 새 id · 스트림을 단다", () => {
+  const { hidden, a, b, expectSameHome } = hiddenLayout();
+  const shell = { ...newLocalPane(), path: "C:/test" };
+  const root = { type: "split", dir: "col", ratio: 0.6, px: -30, a: leafOf(shell), b: leafOf(shell) } as const;
+  const req = { op: "replaceTree", tile: key(a), root } as const;
+  vi.mocked(isDocDirty).mockReturnValueOnce(true);
+  expect(apply(req)).toBe("[mirror-unsaved]");
+  expect(listPanes(hidden.root)).toEqual([a, b]);
+  expect(apply(req)).toBeNull();
+  expect(apply({ op: "newTab", root, workspace: "w-cold" })).toBe("[mirror-cold]");
+  expect(apply({ op: "newTab", root, workspace: "unknown" })).toBe("[mirror-missing]");
+  expect(apply({ op: "newTab", root, workspace: "w-hidden", title: "group", projectId: "p", projectFolder: " C:/project " })).toBeNull();
+  const inserted = residentWindowTabs().at(-1)!;
+  expect(inserted).toMatchObject({ workspaceId: "w-hidden", pinnedTitle: "group", projectId: "p", projectFolder: "C:/project" });
+  expect(inserted.root).toMatchObject({ dir: "col", ratio: 0.6, px: -30 });
+  const fresh = [...listPanes(hidden.root).filter((p) => p.id !== b.id), ...listPanes(inserted.root)];
+  expect(new Set(fresh.map((p) => p.id)).size).toBe(4);
+  expect(fresh.every((p) => p.id !== shell.id && p.historyStreamId && p.historyStreamId !== shell.historyStreamId)).toBe(true);
+  expect(new Set(fresh.map((p) => p.historyStreamId)).size).toBe(4);
+  expectSameHome();
+});
+
+it("오케스트레이션 새 탭 · 아티스트 요청은 보기 옵션과 워크스페이스를 건넨다", () => {
+  vi.mocked(openOrchTabForRemote).mockReturnValue("ok");
+  for (const req of [
+    { op: "openOrchTab", runId: "r", view: "album", fromRepo: "C:/repo", newTab: true, workspace: "w-hidden" },
+    { op: "openOrchTab", view: "artists", workspace: "w-hidden" },
+  ] satisfies LayoutRequest[]) {
+    expect(apply(req)).toBeNull();
+    const { op: _op, workspace, ...options } = req;
+    expect(openOrchTabForRemote).toHaveBeenLastCalledWith(options, workspace);
+  }
+});
+
+function replaceChat(pane: PaneSpec): Extract<LayoutRequest, { op: "replaceChat" }> {
+  return { op: "replaceChat", tile: `i:${pane.id}`, expectedChatId: pane.chat!.chatId, chat: chatPane().chat! };
+}
+
+it("메인 PC — 비활성 워크스페이스에서도 채팅 명세만 바꾸고 포커스 초안을 넣지 않는다", () => {
+  const active = tabOf(newLocalPane());
+  const pane = chatPane();
+  const hidden = tabOf(pane);
+  hidden.workspaceId = "w-hidden";
+  const req = replaceChat(pane);
+  expect(applyLayoutRequest(req, "phone")).toBeNull();
+  expect(hidden.root).toEqual(leafOf(pane));
+  expect(pane.chat).toEqual(req.chat);
+  expect(active.workspaceId).toBe("w");
+  expect(selectTab).not.toHaveBeenCalled();
+  expect(focusPane).not.toHaveBeenCalled();
+  expect(takeChatTileDraft(req.chat.chatId)).toBeNull();
+  expect(applyLayoutRequest(req, "phone")).toBe("[mirror-missing]");
+  expect(applyLayoutRequest({ ...req, tile: `i:${active.root.type === "leaf" ? active.root.pane.id : ""}` }, "phone")).toBe("[mirror-missing]");
+  expect(applyLayoutRequest({ ...req, tile: "i:missing" }, "phone")).toBe("[mirror-missing]");
+});
+
+it("메인 PC — 바쁜 턴 · 대기 글 · 지난 대화 교체 때 백그라운드 에이전트를 검사한다", async () => {
+  const pane = chatPane();
+  tabOf(pane);
+  const old = pane.chat!;
+  const req = replaceChat(pane);
+  vi.mocked(invoke).mockResolvedValueOnce({ subGen: 1, snapshot: {
+    chat: old.chatId, cli: old.cli, cwd: old.cwd, status: "ready", epoch: 1, seq: 0, liveTurn: [], pending: [],
+  } });
+  const leave = observeChatTile({ paneId: pane.id, chat: old.chatId, cli: old.cli, cwd: old.cwd, model: "", effort: "", conv: null, permMode: null });
+  try {
+    await vi.waitFor(() => expect(chatTileLiveOf(old.chatId)?.subGen).toBe(1));
+    const live = chatTileLiveOf(old.chatId)!;
+    live.sending = true;
+    expect(applyLayoutRequest(req, "phone")).toBe("[mirror-busy]");
+    live.sending = false;
+    live.queued = [{ clientId: "q", text: "대기", files: [], state: "held" }];
+    expect(applyLayoutRequest(req, "phone")).toBe("[mirror-busy]");
+    live.queued = [];
+    live.background = [{ id: "agent", kind: "agent", description: "작업", startedAt: 1 }];
+    expect(applyLayoutRequest({ ...req, chat: { ...req.chat, conv: "conv-12345" } }, "phone")).toBe("[mirror-busy]");
+    expect(pane.chat).toBe(old);
+  } finally {
+    leave();
+  }
+});
+
+it("원격 창 — 적용 · 거절 · 주 창 없음 · 응답 유실을 구분한다", async () => {
+  const pane = chatPane();
+  const req = { ...replaceChat(pane), tile: pane.id };
+  expect(await h.sink!(req)).toBe(true);
+  expect(sent()).toEqual([{ ...req, tile: `i:${pane.id}` }]);
+  vi.mocked(invoke).mockRejectedValueOnce("[mirror-busy]");
+  expect(await h.sink!(req)).toBe(false);
+  expect(showNotice).toHaveBeenLastCalledWith("app.mirror.refuse.busy");
+  vi.mocked(invoke).mockRejectedValueOnce("[mirror-timeout]");
+  expect(await h.sink!(req)).toBeNull();
+  h.source = "file";
+  expect(await h.sink!(req)).toBe(false);
+  expect(showNotice).toHaveBeenLastCalledWith("app.mirror.refuse.no-home");
+});
+
+const conv = "conv-12345";
+
+function switchRequest(pane: PaneSpec): Extract<LayoutRequest, { op: "switchTile" }> {
+  return {
+    op: "switchTile", tile: pane.tileKey ? `k:${pane.tileKey}` : `i:${pane.id}`,
+    expectedCli: "claude", expectedConv: conv, expectedStream: pane.chat?.chatId ?? pane.historyStreamId ?? "",
+  };
+}
+
+function switchableChat(): PaneSpec {
+  const pane = chatPane();
+  pane.chat!.conv = conv;
+  pane.tileKey = "stable";
+  return pane;
+}
+
+it("원격 창 — 늦게 붙은 터미널도 거울의 턴 · 권한 대기를 보고 중복 요청을 막는다", async () => {
+  const pane = { ...newLocalPane(), agentLink: { agent: "claude", id: conv } };
+  tabOf(pane);
+  for (const view of [{ agent: "running" }, { agent: "permission" }, { switchBusy: true }] as const) {
+    h.view = view;
+    expect(tileSwitchOf(pane)).toBe("busy");
+    await switchTile(pane);
+  }
+  expect(sent()).toEqual([]);
+  expect(showNotice).toHaveBeenLastCalledWith("pane.switch.busy");
+  h.view = null;
+  expect(tileSwitchOf(pane)).toBe("ok");
+  vi.mocked(invoke).mockRejectedValueOnce("[mirror-switch-close-failed]");
+  await Promise.all([switchTile(pane), switchTile(pane)]);
+  expect(sent()).toEqual([switchRequest(pane)]);
+  expect(showNotice).toHaveBeenLastCalledWith("pane.switch.closeFailed");
+  expect(agentSessionLaunchSpec).not.toHaveBeenCalled();
+  expect(resumeChatTile).not.toHaveBeenCalled();
+});
+
+it("원격 창 — 채팅의 대화가 확인되면 기존 채팅 id 를 기대값으로 보낸다", async () => {
+  const pane = chatPane();
+  tabOf(pane);
+  expect(tileSwitchOf(pane)).toBe("missing");
+  await switchTile(pane);
+  expect(showNotice).toHaveBeenLastCalledWith("pane.switch.missing");
+  expect(sent()).toEqual([]);
+  pane.chat!.conv = conv;
+  await switchTile(pane);
+  expect(sent()).toEqual([{ ...switchRequest(pane), tile: `i:${pane.id}` }]);
+  expect(agentSessionLaunchSpec).not.toHaveBeenCalled();
+});
+
+it("메인 PC — 숨은 워크스페이스의 채팅 종료를 기다리고 새 스트림 · 최대화를 이어 준다", async () => {
+  h.remote = false;
+  const active = tabOf(newLocalPane());
+  const oldRoot = active.root;
+  const pane = switchableChat();
+  const hidden = tabOf(pane);
+  hidden.workspaceId = "w-hidden";
+  hidden.zoomedPaneId = pane.id;
+  await startMirrorRequests();
+  const { channel } = vi.mocked(invoke).mock.calls.find(([cmd]) => cmd === "mirror_request_inbox")![1] as {
+    channel: { onmessage: (msg: unknown) => void };
+  };
+  vi.mocked(agentSessionLaunchSpec).mockResolvedValueOnce({ command: "claude --resume conv-12345", cwd: "C:/w" });
+  let finishClose!: (ok: boolean) => void;
+  vi.mocked(invoke).mockReturnValueOnce(new Promise<boolean>((resolve) => { finishClose = resolve; }));
+
+  channel.onmessage({ id: 1, device: "phone", request: switchRequest(pane) });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("chat_tile_close", { chat: pane.chat!.chatId }));
+  const next = listPanes(hidden.root)[0];
+  expect(next).toMatchObject({ kind: "local", tileKey: pane.tileKey, historyStreamId: expect.any(String) });
+  expect(terminalWaitingForChat(next.id)).toBe(true);
+  expect(mirrorWaitingForChat()).toBe(true);
+  expect(invoke).not.toHaveBeenCalledWith("mirror_respond", expect.anything());
+  finishClose(true);
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("mirror_respond", { id: 1, error: null }));
+  expect(terminalWaitingForChat(next.id)).toBe(false);
+  expect(mirrorWaitingForChat()).toBe(false);
+  expect(linkOpenedConversation).toHaveBeenCalledWith(next.id, "claude", conv);
+  expect(hidden.zoomedPaneId).toBe(next.id);
+  expect(active.root).toBe(oldRoot);
+  expect(selectTab).not.toHaveBeenCalled();
+  expect(focusPane).not.toHaveBeenCalled();
+  expect(showNotice).not.toHaveBeenCalled();
+  expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBe("[mirror-switch-changed]");
+});
+
+it("메인 PC — 채팅 종료 실패는 같은 자리로 복구하고 원격 창에만 이유를 돌려준다", async () => {
+  h.remote = false;
+  const pane = switchableChat();
+  const tab = tabOf(pane);
+  tab.zoomedPaneId = pane.id;
+  vi.mocked(agentSessionLaunchSpec).mockRejectedValueOnce("could not read conversation");
+  expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBe("[mirror-switch-failed]");
+  vi.mocked(agentSessionLaunchSpec).mockResolvedValueOnce({ command: "claude --resume conv-12345", cwd: "C:/w" });
+  vi.mocked(invoke).mockRejectedValueOnce("[close-timeout]");
+  expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBe("[mirror-switch-close-failed]");
+  expect(tab.root).toEqual(leafOf(pane));
+  expect(tab.zoomedPaneId).toBe(pane.id);
+  expect(mirrorWaitingForChat()).toBe(false);
+  expect(showNotice).not.toHaveBeenCalled();
+});
+
+it("메인 PC — 터미널의 대화 · 스트림 · 턴을 대조하고 채팅 항목을 등록한 뒤 교체한다", async () => {
+  h.remote = false;
+  const pane = { ...newLocalPane(), tileKey: "term", agentLink: { agent: "claude", id: conv } };
+  const tab = tabOf(pane);
+  tab.zoomedPaneId = pane.id;
+  const req = switchRequest(pane);
+  expect(applyLayoutRequest({ ...req, tile: "i:gone" }, "phone")).toBe("[mirror-missing]");
+  expect(await applyLayoutRequest({ ...req, expectedStream: "stale" }, "phone")).toBe("[mirror-switch-changed]");
+  expect(await applyLayoutRequest({ ...req, expectedConv: "conv-67890" }, "phone")).toBe("[mirror-switch-changed]");
+  vi.mocked(agentTurnBusy).mockReturnValueOnce(true);
+  expect(await applyLayoutRequest(req, "phone")).toBe("[mirror-switch-busy]");
+  expect(resumeChatTile).not.toHaveBeenCalled();
+
+  const next = switchableChat().chat!;
+  vi.mocked(resumeChatTile).mockResolvedValueOnce(next);
+  vi.mocked(agentTurnBusy).mockReturnValueOnce(false).mockReturnValueOnce(true);
+  expect(await applyLayoutRequest(req, "phone")).toBe("[mirror-switch-busy]");
+  expect(invoke).toHaveBeenCalledWith("chat_tile_close", { chat: next.chatId });
+  expect(replaceTile).not.toHaveBeenCalled();
+  vi.mocked(resumeChatTile).mockResolvedValueOnce(next);
+  const pending = applyLayoutRequest(req, "phone");
+  expect(await applyLayoutRequest(req, "second phone")).toBe("[mirror-switch-busy]");
+  expect(await pending).toBeNull();
+  expect(resumeChatTile).toHaveBeenLastCalledWith("claude", conv, null, pane.historyStreamId);
+  const chat = listPanes(tab.root)[0];
+  expect(chat).toMatchObject({ kind: "chat", tileKey: pane.tileKey, chat: next });
+  expect(tab.zoomedPaneId).toBe(chat.id);
+  expect(showNotice).not.toHaveBeenCalled();
 });

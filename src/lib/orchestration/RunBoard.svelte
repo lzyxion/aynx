@@ -362,8 +362,6 @@
         key: "newtab",
         icon: "tab",
         label: t("orch.nav.newTab"),
-        disabled: isRemote,
-        title: isRemote ? t("orch.nav.remote") : undefined,
         run: () => openOrchPathInNewTab(path),
       });
     }
@@ -683,7 +681,7 @@
 {/snippet}
 
 {#snippet newTabPill()}
-  <button type="button" class="crumb-pill" data-album-new-tab disabled={isRemote} title={isRemote ? t("orch.nav.remote") : undefined}
+  <button type="button" class="crumb-pill" data-album-new-tab
     onclick={() => openOrchPathInNewTab(path)}>{t("orch.nav.newTab")}</button>
 {/snippet}
 

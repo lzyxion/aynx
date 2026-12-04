@@ -3,14 +3,15 @@
 // 새 탭에 열 때는 원격 창을 대상 워크스페이스로 먼저 옮긴다 — 새 탭 요청이 원격 창의 워크스페이스를 싣는다.
 
 import { currentWorkspaceId, switchWorkspace } from "$lib/app/workspaces.svelte.js";
+import type { MobileBrowseKind } from "$lib/mobile/launch";
 
 export type MobileOverlay = "picker" | "sheet" | "browse" | "settings" | "alerts" | "plans" | "chat";
-export type BrowseKind = "hosts" | "projects" | "db";
+export type BrowseKind = MobileBrowseKind;
 export type SheetPlace = "here" | "new";
 
 let overlay = $state<MobileOverlay | null>(null);
 let target = $state<string | null>(null);
-let browseKind = $state<BrowseKind>("hosts");
+let browseKind = $state<BrowseKind>("projects");
 let place = $state<SheetPlace>("here");
 
 export function mobileOverlay(): MobileOverlay | null {

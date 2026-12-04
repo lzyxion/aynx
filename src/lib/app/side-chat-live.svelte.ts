@@ -1,5 +1,5 @@
 import { untrack } from "svelte";
-import { isRemote, listen } from "../ipc";
+import { listen } from "../ipc";
 import {
   onSideChatEvent,
   seqStep,
@@ -378,21 +378,21 @@ function apply(id: string, e: SideChatEvent): void {
 }
 
 /**
- * CLI 별 "마지막으로 확인한 모델" 기억(`app/chat-tile-seen` 의 사이드 채팅 칸 — 채팅 타일과 따로)을 채운다 — 메인 PC 창 · 이어 가거나 갈라 온 대화가 아닐 때만
+ * CLI 별 "마지막으로 확인한 모델" 기억(`app/chat-tile-seen` 의 사이드 채팅 칸 — 채팅 타일과 따로)을 채운다 — 이어 가거나 갈라 온 대화가 아닐 때만
  * (이어 간 대화의 값은 그 대화의 마지막 모델이다 · 사이드 채팅 서버는 처음 모델을 알리지 않는다 — `defaultKnown` 은 늘 거짓).
  */
 function noteCliDefault(id: string): void {
   const v = lives[id]?.meters.cliDefault;
   const tg = targets.get(id);
-  if (isRemote || !v || !tg || tg.conversation !== null || tg.fork !== null) return;
+  if (!v || !tg || tg.conversation !== null || tg.fork !== null) return;
   rememberSideCliSeen(tg.cli, v);
 }
 
-/** 띄우기 전 메뉴의 CLI 별 기억(사이드 채팅 칸) — 메인 PC 창만 · Default 강도(`""`)는 고르지 않은 새 대화의 것만 */
+/** 띄우기 전 메뉴의 CLI 별 기억(사이드 채팅 칸) — Default 강도(`""`)는 고르지 않은 새 대화의 것만 */
 function noteReady(id: string): void {
   const ready = lives[id]?.state.ready;
   const tg = targets.get(id);
-  if (isRemote || !ready || !tg) return;
+  if (!ready || !tg) return;
   rememberSideCliLists(tg.cli, ready, tg.model === "" && tg.conversation === null && tg.fork === null);
 }
 

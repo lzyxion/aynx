@@ -5,8 +5,9 @@ import type { PaneSpec } from "$lib/session";
 const h = vi.hoisted(() => {
   const id = <T>(value: T) => value;
   vi.stubGlobal("$state", Object.assign(id, { raw: id }));
-  return { tabs: [] as { id: string; root: { type: "leaf"; pane: PaneSpec } }[] };
+  return { remote: false, tabs: [] as { id: string; root: { type: "leaf"; pane: PaneSpec } }[] };
 });
+vi.mock("$lib/ipc", async (orig) => ({ ...await orig<typeof import("$lib/ipc")>(), get isRemote() { return h.remote; } }));
 vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn(async () => "C:/Users/u") }));
 vi.mock("$lib/context", () => ({
   agentConversationLaunched: vi.fn(),
@@ -46,8 +47,8 @@ vi.mock("$lib/chat-tile/chat-tile-text", () => ({ chatTileErrorText: (e: unknown
 vi.mock("$lib/remote-conversations", () => ({ isRemoteConversation: () => false }));
 
 import { chatTileLast, chatTileOpen } from "$lib/chat-tile/chat-tile-api";
-import { focusTile, openInNewTab } from "$lib/app/tabs.svelte.js";
-import { openConversationInChat } from "./agent-sessions.svelte.js";
+import { focusTile, openInNewTab, openPaneBeside } from "$lib/app/tabs.svelte.js";
+import { linkedTile, openConversationInChat, seedChatTileLink } from "./agent-sessions.svelte.js";
 import type { AgentConversation } from "$lib/agent-sessions";
 
 const CONV = "1B4E28BA-2FA1-11D2-883F-0016D3CCA427";
@@ -86,11 +87,42 @@ function deferredOpen() {
 
 beforeEach(() => {
   h.tabs.length = 0;
+  h.remote = false;
   vi.mocked(chatTileOpen).mockReset();
   vi.mocked(openInNewTab).mockClear();
+  vi.mocked(openPaneBeside).mockClear();
   vi.mocked(focusTile).mockClear();
 });
 afterAll(() => vi.unstubAllGlobals());
+
+it.each([true, false])("원격 갈아 끼우기(%s) — 거울 응답을 기다리고 새 타일이나 연결을 직접 만들지 않는다", async (applied) => {
+  h.remote = true;
+  const open = deferredOpen();
+  const swap = vi.fn(async () => applied);
+  const at = { tabId: "t-remote", paneId: "p-remote" };
+  h.tabs.push({ id: at.tabId, root: { type: "leaf", pane: { id: at.paneId, kind: "chat" } } });
+  const result = openConversationInChat(convo(), at, "beside", swap);
+  open.resolve();
+  expect(await result).toBe(applied);
+  expect(swap).toHaveBeenCalledWith(at.paneId, expect.objectContaining({ conv: CONV.toLowerCase() }));
+  expect(linkedTile("claude", CONV)).toBeNull();
+  expect(openPaneBeside).not.toHaveBeenCalled();
+  expect(openInNewTab).not.toHaveBeenCalled();
+  expect(focusTile).not.toHaveBeenCalled();
+});
+
+it("원격에서 새 대화 거울을 받으면 같은 타일의 옛 연결을 걷는다", () => {
+  h.remote = true;
+  const pane: PaneSpec = { id: "p-fresh", kind: "chat", chat: {
+    chatId: "ct-00000000-0000-4000-8000-000000000001", cli: "claude", model: "", effort: "", cwd: "C:/src", conv: CONV,
+  } };
+  h.tabs.push({ id: "t-fresh", root: { type: "leaf", pane } });
+  seedChatTileLink(pane);
+  expect(linkedTile("claude", CONV)).toEqual({ tabId: "t-fresh", paneId: "p-fresh" });
+  pane.chat = { ...pane.chat!, chatId: "ct-00000000-0000-4000-8000-000000000002", conv: undefined };
+  seedChatTileLink(pane);
+  expect(linkedTile("claude", CONV)).toBeNull();
+});
 
 describe("[채팅으로 열기] 두 번 누름", () => {
   it("열기가 끝나기 전의 두 번째 누름은 chat_tile_open 을 다시 부르지 않는다 · 잎 하나", async () => {
@@ -141,7 +173,7 @@ describe("[채팅으로 열기] 두 번 누름", () => {
     expect(vi.mocked(chatTileLast)).toHaveBeenCalled();
 
     // 모델이 Default("")인 CLI 는 목록의 마지막 모델을 표시용 seen 으로 남긴다
-    const swap = vi.fn(() => true);
+    const swap = vi.fn(async () => true);
     expect(
       await openConversationInChat(
         convo({ agent: "codex", id: "3c4e28ba-2fa1-11d2-883f-0016d3cca427", model: "gpt-5.4" }),

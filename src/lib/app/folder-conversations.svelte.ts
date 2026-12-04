@@ -8,7 +8,6 @@ import {
 } from "$lib/app/agent-sessions.svelte.js";
 import { viewConversation } from "$lib/app/conversation-viewer.svelte.js";
 import { chatTileIdleAt, swapChatTileConversation } from "$lib/app/chat-tile-live.svelte.js";
-import { isRemote } from "$lib/ipc";
 import {
   ensureRemoteConversations,
   loadRemoteConversations,
@@ -183,7 +182,7 @@ function placeOf(mode: "resume" | "fork" | "chat", at: { tabId: string; paneId: 
   const tab = at ? (residentWindowTabs().find((x) => x.id === at.tabId) ?? null) : null;
   const pane = tab && at ? findPane(tab.root, at.paneId) : null;
   const anchorChat = pane?.kind === "chat";
-  return pickerPlace({ mode, newTab, remoteWindow: isRemote, remoteConv, anchorChat, idle: anchorChat && at !== null && chatTileIdleAt(at.paneId) });
+  return pickerPlace({ mode, newTab, remoteConv, anchorChat, idle: anchorChat && at !== null && chatTileIdleAt(at.paneId) });
 }
 
 function openPicked(

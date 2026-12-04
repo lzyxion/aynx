@@ -27,11 +27,15 @@ export const START_KEYS = {
   shell: "KeyS",
   claude: "KeyC",
   codex: "KeyX",
+  agy: "KeyA",
 } as const;
 
 export function startKeyOf(a: StartAction): string | null {
   if (a.kind === "shell") return START_KEYS.shell;
-  return a.id === "claude" ? START_KEYS.claude : a.id === "codex" ? START_KEYS.codex : null;
+  if (a.id === "claude") return START_KEYS.claude;
+  if (a.id === "codex") return START_KEYS.codex;
+  if (a.id === "agy") return START_KEYS.agy;
+  return null;
 }
 
 export function defaultStartAction(actions: readonly StartAction[], agent: string | null): StartAction | null {

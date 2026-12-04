@@ -6,17 +6,21 @@ import { isDocDirty } from "$lib/app/doc-dirty.svelte.js";
 import { hasOpenDbTx } from "$lib/app/db-tx";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { confirmWorkingClose } from "$lib/app/working-tiles";
+import { chatTileReplacementBusy } from "$lib/app/chat-tile-live.svelte.js";
 import {
-  activeTabId, adoptPane, autoDirFor, closePaneNow, closeTab, currentWorkspaceTabs, docNameOf, focusPane, isLoneStart,
-  mergeTab, movePane, moveTile, openInNewTab, openPaneHere, openPaneInTab, openTab, openTabInWorkspace, placePane, promotePane, renameTab, resizeTile,
-  reorderTabs, replaceTile, residentWindowTabs, selectTab, setRemoteLayoutSink, splitActive,
+  aimLayoutPane, closePaneNow, closeTab, currentWorkspaceTabs, docNameOf,
+  mergeTab, movePane, moveTileAt, openInNewTab, openPaneBeside, openPaneHere, openPaneInTab, openTab, openTabInWorkspace, promotePane, renameTab, resizeTileAt,
+  reorderTabs, replaceTile, replaceTileWithTree, residentWindowTabs, setRemoteLayoutSink, splitPaneAt,
+  type RemoteLayoutResult,
 } from "$lib/app/tabs.svelte.js";
 import { closeOwnInstance, homeTabKey, homeTileKey, isOwnInstance, mirrorSource } from "$lib/app/mirror.svelte.js";
 import { currentWorkspaceId, workspaceList } from "$lib/app/workspaces.svelte.js";
 import { openOrchTabForRemote } from "$lib/app/orchestration.svelte.js";
 import { applyFileUiChange } from "$lib/app/panes.svelte.js";
+import { applyTileSwitch } from "$lib/app/tile-switch.svelte.js";
+import { isSwitchRefusal, SWITCH_REFUSAL_KEYS } from "$lib/chat-tile/switch";
 import {
-  findPane, hasSession, leafOf, listPanes, newStartPane, newTab, nextHistoryStreamId, type PaneSpec, type TabSpec,
+  findPane, hasSession, leafOf, listPanes, newStartPane, newTab, nextHistoryStreamId, type PaneNode, type PaneSpec, type TabSpec,
 } from "$lib/session";
 import {
   anyWorkspace, findTabByKey, findTileByKey, homePane, isClosing, parseLayoutRequest, refusalOf, toWire, type LayoutRequest, type Refusal,
@@ -34,7 +38,7 @@ import {
 // ---------------------------------------------------------------------------
 
 function refuseText(r: Refusal): string {
-  return t(`app.mirror.refuse.${r}`);
+  return t(isSwitchRefusal(r) ? SWITCH_REFUSAL_KEYS[r] : `app.mirror.refuse.${r}`);
 }
 
 /** 메인 PC 쪽 저장 안 한 문서 · 열린 트랜잭션은 메인 PC 가 거절한다 — 여기서는 이 창의 것만 묻는다 */
@@ -52,41 +56,43 @@ async function confirmClose(req: Extract<LayoutRequest, { op: "closeTile" | "clo
 }
 
 /** 조용히 실패한다(토글마다 안내가 쌓이지 않게) — 메인 PC 가 못 받으면 다음 거울 갱신에 되돌아간다(알고 받은 한계 · docs/log/2026-11-04-file-ui-keep.md) */
-async function sendFileUi(req: Extract<LayoutRequest, { op: "fileUi" }>): Promise<void> {
-  if (mirrorSource() !== "home") return;
+async function sendFileUi(req: Extract<LayoutRequest, { op: "fileUi" }>): Promise<boolean> {
+  if (mirrorSource() !== "home") return false;
   const wire = toWire(req, { tile: homeTileKey, tab: homeTabKey });
-  if (!wire) return;
-  await invoke("mirror_request", { request: wire }).catch(() => {});
+  if (!wire) return false;
+  return invoke("mirror_request", { request: wire }).then(() => true, () => false);
 }
 
-async function sendLayout(req: LayoutRequest): Promise<void> {
+async function sendLayout(req: LayoutRequest): Promise<RemoteLayoutResult> {
   if (req.op === "fileUi") return sendFileUi(req);
   // 원격에서 따로 연 제 타일 — 메인 PC 에는 없는 타일이라 원격 혼자 닫는다.
   if (req.op === "closeTile" && isOwnInstance(req.tile)) {
     closeOwnInstance(req.tile);
-    return;
+    return true;
   }
   if (mirrorSource() !== "home") {
     showNotice(refuseText("no-home"));
-    return;
+    return false;
   }
   const wire = toWire(req, { tile: homeTileKey, tab: homeTabKey });
   if (!wire) {
     showNotice(refuseText("missing"));
-    return;
+    return false;
   }
-  if (isClosing(req) && !(await confirmClose(req))) return;
+  if (isClosing(req) && !(await confirmClose(req))) return false;
   try {
     await invoke("mirror_request", { request: wire });
+    return true;
   } catch (e) {
     const r = refusalOf(e);
     showNotice(r ? refuseText(r) : t("app.mirror.refuse.other", { error: String(e) }));
+    return r === null || r === "timeout" ? null : false;
   }
 }
 
 export function startRemoteLayoutRequests(): void {
   if (!isRemote) return;
-  setRemoteLayoutSink((req) => void sendLayout(req));
+  setRemoteLayoutSink(sendLayout);
 }
 
 // ---------------------------------------------------------------------------
@@ -95,55 +101,51 @@ export function startRemoteLayoutRequests(): void {
 
 const fail = (r: Refusal, why = ""): string => `[mirror-${r}]${why ? ` ${why}` : ""}`;
 
-/** 키보드 포커스는 옮기지 않는다 — `focusTile` 은 다음 프레임에 DOM 포커스를 되돌려 방금 연 새 타일의 포커스를 빼앗는다 */
-function aim(tabId: string, paneId: string): void {
-  if (activeTabId() !== tabId) selectTab(tabId);
-  focusPane(tabId, paneId);
-}
-
 function tabById(id: string): TabSpec | null {
   return residentWindowTabs().find((tab) => tab.id === id) ?? null;
 }
 
 /**
- * 거절 글자 `[mirror-<사유>]` 는 원격이 사람 말로 바꾼다. 대상은 지금 워크스페이스에서만 찾는다 — 다른 워크스페이스의 대상이면 화면이
- * 그리로 옮겨 가므로 `elsewhere` 로 거절한다(화면을 옮기지 않는 닫기 · 이름 바꾸기만 모든 워크스페이스).
+ * 거절 글자 `[mirror-<사유>]` 는 원격이 사람 말로 바꾼다. 대상 조작은 상주 탭 전체에서 찾고 두 대상은 같은 워크스페이스 안에서만 잇는다.
  */
-export function applyLayoutRequest(req: LayoutRequest, device: string): string | null {
+export function applyLayoutRequest(req: LayoutRequest, device: string): string | null | Promise<string | null> {
   const tabs = currentWorkspaceTabs();
   const everywhere = residentWindowTabs();
   const scope = anyWorkspace(req) ? everywhere : tabs;
   const tile = (key: string) => findTileByKey(scope, key);
   const tab = (key: string) => findTabByKey(scope, key);
-  const elsewhere = (key: string) => findTileByKey(everywhere, key) !== null || findTabByKey(everywhere, key) !== null;
-  const lost = (...keys: (string | null | undefined)[]): string =>
-    keys.some((k) => typeof k === "string" && elsewhere(k)) ? fail("elsewhere") : fail("missing");
+  const sameWorkspace = (a: string, b: string): boolean => tabById(a)?.workspaceId === tabById(b)?.workspaceId;
   const fresh = (p: PaneSpec): PaneSpec => {
     const pane = homePane(p, newStartPane().id, (key) => tile(key)?.paneId ?? null);
     // 터미널은 이 창이 새 스트림 열쇠를 단다 — 없으면 스트림이 메인 PC 의 pane id 가 되어 원격(다른 id)이 시청할 열쇠를 모른다.
     if (hasSession(pane.kind)) pane.historyStreamId = nextHistoryStreamId();
     return pane;
   };
+  const freshTree = (node: PaneNode): PaneNode => node.type === "leaf"
+    ? leafOf(fresh(node.pane))
+    : { ...node, a: freshTree(node.a), b: freshTree(node.b) };
   switch (req.op) {
     case "newTab": {
-      if (req.workspace !== undefined && req.workspace !== currentWorkspaceId()) {
-        const t0 = newTab();
-        const pane = req.pane ? fresh(req.pane) : null;
-        if (req.title) {
-          t0.title = req.title;
-          if (pane) t0.pinnedTitle = req.title;
-        }
-        if (pane && req.projectId) t0.projectId = req.projectId;
-        if (pane && req.projectFolder?.trim()) t0.projectFolder = req.projectFolder.trim();
-        if (openTabInWorkspace(req.workspace, t0, pane)) return null;
-        return workspaceList().some((w) => w.id === req.workspace) ? fail("cold") : fail("missing");
-      }
-      if (req.pane) {
+      const workspace = req.workspace;
+      const hidden = workspace !== undefined && workspace !== currentWorkspaceId();
+      if (req.pane && !hidden) {
         openInNewTab(fresh(req.pane), req.title, req.projectFolder, req.projectId);
-      } else {
-        const t0 = openTab(newTab());
-        if (req.title) t0.title = req.title;
+        return null;
       }
+      const t0 = newTab();
+      if (req.title) t0.title = req.title;
+      const root = req.root ? freshTree(req.root) : req.pane ? leafOf(fresh(req.pane)) : null;
+      if (root) {
+        t0.root = root;
+        if (req.title) t0.pinnedTitle = req.title;
+        if (req.projectId) t0.projectId = req.projectId;
+        if (req.projectFolder?.trim()) t0.projectFolder = req.projectFolder.trim();
+      }
+      if (hidden) {
+        if (openTabInWorkspace(workspace, t0)) return null;
+        return workspaceList().some((w) => w.id === workspace) ? fail("cold") : fail("missing");
+      }
+      openTab(t0);
       return null;
     }
     case "openPane": {
@@ -152,46 +154,58 @@ export function applyLayoutRequest(req: LayoutRequest, device: string): string |
         return null;
       }
       const id = tab(req.tab);
-      const spec = id ? tabById(id) : null;
-      if (!id || !spec) return lost(req.tab);
-      if (isLoneStart(spec)) {
-        if (req.title) spec.title = req.title;
-        if (req.projectId) spec.projectId = req.projectId;
-      }
+      if (!id) return fail("missing");
       const near = req.near !== undefined ? tile(req.near) : null;
-      openPaneInTab(id, fresh(req.pane), near && near.tabId === id ? near.paneId : undefined);
+      openPaneInTab(id, fresh(req.pane), near?.tabId === id ? near.paneId : undefined, req.title, req.projectId);
       return null;
     }
     case "openBeside": {
       const at = tile(req.tile);
-      const spec = at ? tabById(at.tabId) : null;
-      if (!at || !spec) return lost(req.tile);
-      const pane = fresh(req.pane);
-      placePane(spec, leafOf(pane), at.paneId, req.dir ?? autoDirFor(spec, at.paneId), req.side ?? "after");
-      adoptPane(spec.id, pane.id);
-      focusPane(spec.id, pane.id);
-      selectTab(spec.id);
-      return null;
+      if (!at) return fail("missing");
+      return openPaneBeside(at.tabId, at.paneId, fresh(req.pane), req.dir, true, req.side) ? null : fail("missing");
     }
     case "replaceTile": {
       const at = tile(req.tile);
-      if (!at) return lost(req.tile);
+      if (!at) return fail("missing");
       return replaceTile(at.tabId, at.paneId, fresh(req.pane), req.title) ? null : fail("unsaved");
+    }
+    case "replaceTree": {
+      const at = tile(req.tile);
+      if (!at) return fail("missing");
+      return replaceTileWithTree(at.tabId, at.paneId, freshTree(req.root), req.loneName) ? null : fail("unsaved");
+    }
+    case "replaceChat": {
+      const at = tile(req.tile);
+      const spec = at ? tabById(at.tabId) : null;
+      const pane = at && spec ? findPane(spec.root, at.paneId) : null;
+      if (pane?.kind !== "chat" || pane.chat?.chatId !== req.expectedChatId) return fail("missing");
+      if (chatTileReplacementBusy(req.expectedChatId, req.chat.conv !== undefined)) return fail("busy");
+      if (everywhere.some((t) => listPanes(t.root).some((p) => p.chat?.chatId === req.chat.chatId))) return fail("busy");
+      // 숨은 워크스페이스도 잎이 마운트돼 있다. 옛 항목 닫기는 잎에 맡기고 이 창의 입력 칸은 겨누지 않는다.
+      pane.chat = req.chat;
+      return null;
+    }
+    case "switchTile": {
+      const at = tile(req.tile);
+      const spec = at ? tabById(at.tabId) : null;
+      const pane = at && spec ? findPane(spec.root, at.paneId) : null;
+      if (!pane) return fail("missing");
+      return applyTileSwitch(pane, req).then((failure) => failure ? fail(failure.reason) : null);
     }
     case "split":
     case "tmuxTile": {
       const at = tile(req.tile);
       const spec = at ? tabById(at.tabId) : null;
       const src = at && spec ? findPane(spec.root, at.paneId) : null;
-      if (!at || !src) return lost(req.tile);
+      if (!at || !spec || !src) return fail("missing");
       if (src.kind === "start") return fail("start");
-      aim(at.tabId, at.paneId);
+      aimLayoutPane(spec, at.paneId);
       if (req.op === "tmuxTile") {
         const name = req.name;
-        splitActive(undefined, (fresh) => {
+        splitPaneAt(spec, at.paneId, undefined, (fresh) => {
           if (name !== null) fresh.tmux = name;
         });
-      } else splitActive(req.dir);
+      } else splitPaneAt(spec, at.paneId, req.dir);
       return null;
     }
     case "closeTile": {
@@ -226,43 +240,48 @@ export function applyLayoutRequest(req: LayoutRequest, device: string): string |
     case "reorderTab": {
       const id = tab(req.tab);
       const before = req.before === null ? null : tab(req.before);
-      if (!id || (req.before !== null && !before)) return lost(req.tab, req.before);
+      if (!id || (req.before !== null && !before)) return fail("missing");
+      if (before && !sameWorkspace(id, before)) return fail("elsewhere");
       reorderTabs(id, before);
       return null;
     }
     case "moveTile": {
       const from = tile(req.tile);
       const to = tile(req.target);
-      if (!from || !to) return lost(req.tile, req.target);
+      if (!from || !to) return fail("missing");
+      if (!sameWorkspace(from.tabId, to.tabId)) return fail("elsewhere");
       movePane(from.paneId, to.paneId, req.dir, req.side, { stay: req.stay === true });
       return null;
     }
     case "promoteTile": {
       const from = tile(req.tile);
       const before = req.before === null ? null : tab(req.before);
-      if (!from || (req.before !== null && !before)) return lost(req.tile, req.before);
-      promotePane(from.paneId, before);
+      if (!from || (req.before !== null && !before)) return fail("missing");
+      if (before && !sameWorkspace(from.tabId, before)) return fail("elsewhere");
+      promotePane(from.paneId, before, tabById(from.tabId)?.workspaceId);
       return null;
     }
     case "mergeTab": {
       const id = tab(req.tab);
       const to = tile(req.target);
-      if (!id || !to) return lost(req.tab, req.target);
+      if (!id || !to) return fail("missing");
+      if (!sameWorkspace(id, to.tabId)) return fail("elsewhere");
       mergeTab(id, to.paneId, req.dir, req.side);
       return null;
     }
     case "swapTile":
     case "expandTile": {
       const at = tile(req.tile);
-      if (!at) return lost(req.tile);
-      aim(at.tabId, at.paneId);
-      if (req.op === "swapTile") moveTile(req.dir);
-      else resizeTile(req.dir);
+      const spec = at ? tabById(at.tabId) : null;
+      if (!at || !spec) return fail("missing");
+      aimLayoutPane(spec, at.paneId);
+      if (req.op === "swapTile") moveTileAt(spec, at.paneId, req.dir);
+      else resizeTileAt(spec, at.paneId, req.dir);
       return null;
     }
     case "openOrchTab": {
-      // 탭만 연다 — 앨범을 열지는 않는다
-      const r = openOrchTabForRemote(req.runId ?? null, req.workspace ?? null);
+      const { op: _op, workspace, ...options } = req;
+      const r = openOrchTabForRemote(options, workspace);
       return r === "ok" ? null : fail(r);
     }
     case "fileUi": {
@@ -283,7 +302,7 @@ async function handle(msg: unknown): Promise<void> {
   const req = parseLayoutRequest(msg.request);
   let error: string | null;
   try {
-    error = req ? applyLayoutRequest(req, device) : fail("invalid");
+    error = req ? await applyLayoutRequest(req, device) : fail("invalid");
   } catch (e) {
     console.warn("[aynx] 원격 배치 요청을 적용하지 못했습니다:", e);
     error = fail("invalid", String(e).slice(0, 120));

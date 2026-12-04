@@ -19,6 +19,7 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager};
 use tokio::sync::oneshot;
 
 use super::windows::is_remote_label;
+use crate::side_chat::event::{model_ok, tier_ok, uuid_ok, word_ok};
 
 /// 몸은 스냅숏(없으면 `null`).
 pub(crate) const MIRROR_EVENT: &str = "mirror-layout";
@@ -96,6 +97,8 @@ pub(crate) fn main_window_gone(app: &AppHandle, label: &str) {
 /// 새 타일 명세(쿼리 초안 포함)까지.
 pub(crate) const REQUEST_MAX_BYTES: usize = 256 * 1024;
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
+// 채팅 닫기만으로 서버가 CLI 종료를 최대 10초 기다린다. 전환은 세션 서버 IPC 응답도 기다린다.
+const SWITCH_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// 원격 창마다 이 시간에 [`RATE_MAX`] 개.
 pub(crate) const RATE_WINDOW: Duration = Duration::from_secs(1);
 pub(crate) const RATE_MAX: usize = 10;
@@ -106,6 +109,8 @@ const MAX_KEY: usize = 256;
 const MAX_NAME: usize = 200;
 const MAX_TABS: usize = 64;
 const MAX_PATH: usize = 4096;
+const MAX_TREE_DEPTH: usize = 16;
+const MAX_TREE_LEAVES: usize = 16;
 /// 프런트 `session/spec.ts` 의 `FILE_ZOOM_MAX` 와 같은 값.
 const FILE_ZOOM_MAX: u32 = 4;
 
@@ -134,13 +139,41 @@ pub(crate) enum FocusDir {
 
 type Pane = Map<String, Value>;
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+pub(crate) enum MirrorNode {
+    Leaf { pane: Pane },
+    Split {
+        dir: SplitDir,
+        ratio: f64,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        px: Option<f64>,
+        a: Box<MirrorNode>,
+        b: Box<MirrorNode>,
+    },
+}
+
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum OrchView {
+    Library,
+    Artists,
+    Album,
+}
+
 /// 프런트 `LayoutRequest` 와 같은 모양. 비어 있을 수 있는 칸은 없으면 싣지 않는다 — `before` · `name`(tmux) 의 `null` 은 뜻이 있어 그대로 싣는다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum LayoutRequest {
     NewTab {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
         pane: Option<Pane>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        root: Option<MirrorNode>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         #[serde(default, rename = "projectFolder", skip_serializing_if = "Option::is_none")]
@@ -175,6 +208,12 @@ pub(crate) enum LayoutRequest {
         pane: Pane,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
+    },
+    ReplaceTree {
+        tile: String,
+        root: MirrorNode,
+        #[serde(default, rename = "loneName", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        lone_name: Option<String>,
     },
     Split {
         tile: String,
@@ -226,12 +265,18 @@ pub(crate) enum LayoutRequest {
         tile: String,
         dir: FocusDir,
     },
-    /// 원격 창에 그 탭이 없을 때 메인 PC 가 앨범 탭(`runId`) · 홈을 연다.
+    /// 라이브러리 · 아티스트 · 앨범을 연다. `newTab` 은 같은 화면을 복제할 때도 새 탭을 세운다.
     OpenOrchTab {
-        #[serde(default, rename = "runId", skip_serializing_if = "Option::is_none")]
+        #[serde(default, rename = "runId", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
         run_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
         workspace: Option<String>,
+        #[serde(default, rename = "newTab", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        new_tab: Option<bool>,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        view: Option<OrchView>,
+        #[serde(default, rename = "fromRepo", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        from_repo: Option<String>,
     },
     /// 파일 타일의 보기 설정 — 화면을 옮기지 않는다.
     FileUi {
@@ -247,6 +292,23 @@ pub(crate) enum LayoutRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hidden: Option<bool>,
     },
+    /// 채팅 타일의 자리 · 포커스는 그대로. 그 사이 다른 대화로 바뀌었으면 거절한다.
+    ReplaceChat {
+        tile: String,
+        #[serde(rename = "expectedChatId")]
+        expected_chat_id: String,
+        chat: Map<String, Value>,
+    },
+    /// 타일의 모양을 바꾸면서 같은 대화를 재개한다. 기대값은 메인 PC 가 현재 타일과 대조한다.
+    SwitchTile {
+        tile: String,
+        #[serde(rename = "expectedCli")]
+        expected_cli: String,
+        #[serde(rename = "expectedConv")]
+        expected_conv: String,
+        #[serde(rename = "expectedStream")]
+        expected_stream: String,
+    },
 }
 
 fn key_ok(k: &str) -> bool {
@@ -261,12 +323,72 @@ fn pane_ok(p: &Pane) -> bool {
     p.get("kind").and_then(Value::as_str).is_some_and(|k| !k.is_empty() && k.len() <= 32)
 }
 
+impl MirrorNode {
+    fn check(&self, depth: usize, leaves: &mut usize) -> bool {
+        if depth > MAX_TREE_DEPTH {
+            return false;
+        }
+        match self {
+            Self::Leaf { pane } => {
+                *leaves += 1;
+                // 프런트 `requestPane` 이 내보내는 칸과 같다. 창 쪽 id 와 실행 중 상태는 받지 않는다.
+                *leaves <= MAX_TREE_LEAVES && pane_ok(pane) && pane.keys().all(|k| matches!(k.as_str(),
+                    "id" | "kind" | "alias" | "adhoc" | "sourcePaneId" | "path" | "fileView" | "fileZoom" |
+                    "filePlaces" | "filePreview" | "fileHidden" | "docMode" | "docOutline" | "docFiles" |
+                    "docEditView" | "docSplit" | "docZoom" | "docPreview" | "shell" | "tmux" | "scrollback" |
+                    "noTmux" | "forceTmux" | "startProject" | "branchGraph" | "diff" | "run" | "producer" |
+                    "chat" | "agentLink" | "query" | "cwd" | "autorun" | "injectMcpToken"
+                ))
+            }
+            Self::Split { ratio, px, a, b, .. } => {
+                (0.05..=0.95).contains(ratio) && px.is_none_or(|p| p.is_finite() && p != 0.0)
+                    && a.check(depth + 1, leaves) && b.check(depth + 1, leaves)
+            }
+        }
+    }
+}
+
+fn chat_id_ok(id: &str) -> bool {
+    id.strip_prefix("ct-").is_some_and(|uuid| uuid.len() == 36 && uuid_ok(uuid) && !uuid.bytes().any(|b| b.is_ascii_uppercase()))
+}
+
+fn chat_conv_ok(s: &str) -> bool {
+    (8..=80).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// `chat-tile/spec.ts` 의 명세와 같은 칸. 거울 요청에서는 틀린 값과 모르는 칸을 거절한다.
+fn chat_ok(chat: &Map<String, Value>, expected: &str) -> bool {
+    let field = |k: &str| chat.get(k).and_then(Value::as_str);
+    let Some(cli @ ("claude" | "codex" | "agy")) = field("cli") else { return false };
+    field("chatId").is_some_and(|id| id != expected && chat_id_ok(id))
+        && field("model").is_some_and(model_ok)
+        && field("effort").is_some_and(model_ok)
+        && field("cwd").is_some_and(|s| s.encode_utf16().count() <= MAX_PATH)
+        && chat.iter().all(|(k, v)| match k.as_str() {
+            "chatId" | "cli" | "model" | "effort" | "cwd" => true,
+            "conv" => v.as_str().is_some_and(chat_conv_ok),
+            "permMode" => match cli {
+                "codex" => matches!(v.as_str(), Some("auto" | "autoReview" | "fullAccess" | "readOnly" | "plan")),
+                _ => matches!(v.as_str(), Some("default" | "acceptEdits" | "plan" | "auto")),
+            },
+            "collabMode" => cli == "codex" && matches!(v.as_str(), Some("default" | "plan")),
+            "tier" => cli == "codex" && v.as_str().is_some_and(tier_ok),
+            "seen" => v.as_object().is_some_and(|seen| {
+                seen.get("model").and_then(Value::as_str).is_some_and(word_ok)
+                    && seen.iter().all(|(k, v)| (k == "model" || k == "effort") && v.as_str().is_some_and(word_ok))
+            }),
+            _ => false,
+        })
+}
+
 impl LayoutRequest {
     fn check(&self) -> bool {
         use LayoutRequest::*;
         match self {
-            NewTab { pane, title, project_folder, project_id, workspace } => {
-                pane.as_ref().is_none_or(pane_ok)
+            NewTab { pane, root, title, project_folder, project_id, workspace } => {
+                (pane.is_none() || root.is_none())
+                    && pane.as_ref().is_none_or(pane_ok)
+                    && root.as_ref().is_none_or(|r| r.check(1, &mut 0))
                     && text_ok(title, MAX_NAME)
                     && text_ok(project_folder, MAX_PATH)
                     && text_ok(project_id, MAX_KEY)
@@ -281,6 +403,9 @@ impl LayoutRequest {
             }
             OpenBeside { tile, pane, .. } => key_ok(tile) && pane_ok(pane),
             ReplaceTile { tile, pane, title } => key_ok(tile) && pane_ok(pane) && text_ok(title, MAX_NAME),
+            ReplaceTree { tile, root, lone_name } => {
+                key_ok(tile) && tile.len() > 2 && root.check(1, &mut 0) && text_ok(lone_name, MAX_NAME)
+            }
             Split { tile, .. } | CloseTile { tile } | SwapTile { tile, .. } | ExpandTile { tile, .. } => key_ok(tile),
             TmuxTile { tile, name } => key_ok(tile) && text_ok(name, MAX_NAME),
             CloseTabs { tabs } => !tabs.is_empty() && tabs.len() <= MAX_TABS && tabs.iter().all(|t| key_ok(t)),
@@ -289,14 +414,24 @@ impl LayoutRequest {
             PromoteTile { tile, before } => key_ok(tile) && before.as_deref().is_none_or(key_ok),
             MoveTile { tile, target, stay, .. } => key_ok(tile) && key_ok(target) && stay.is_none_or(|s| s),
             MergeTab { tab, target, .. } => key_ok(tab) && key_ok(target),
-            OpenOrchTab { run_id, workspace } => [run_id, workspace]
-                .iter()
-                .all(|f| f.as_deref().is_none_or(|s| !s.is_empty() && s.len() <= MAX_KEY)),
+            OpenOrchTab { run_id, workspace, new_tab, view, from_repo } => {
+                [run_id, workspace].iter().all(|f| f.as_deref().is_none_or(|s| !s.is_empty() && s.len() <= MAX_KEY))
+                    && new_tab.is_none_or(|n| n)
+                    && view.is_none_or(|v| (v == OrchView::Album) == run_id.is_some())
+                    && from_repo.as_ref().is_none_or(|r| *view == Some(OrchView::Album) && r.len() <= MAX_KEY)
+            }
             FileUi { tile, view, zoom, places, preview, hidden } => {
                 key_ok(tile)
                     && view.as_deref().is_none_or(|v| matches!(v, "icons" | "compact" | "details"))
                     && zoom.is_none_or(|z| z <= FILE_ZOOM_MAX)
                     && (view.is_some() || zoom.is_some() || places.is_some() || preview.is_some() || hidden.is_some())
+            }
+            ReplaceChat { tile, expected_chat_id, chat } => {
+                key_ok(tile) && tile.len() > 2 && chat_id_ok(expected_chat_id) && chat_ok(chat, expected_chat_id)
+            }
+            SwitchTile { tile, expected_cli, expected_conv, expected_stream } => {
+                key_ok(tile) && tile.len() > 2 && matches!(expected_cli.as_str(), "claude" | "codex" | "agy")
+                    && chat_conv_ok(expected_conv) && expected_stream.len() <= MAX_KEY
             }
         }
     }
@@ -411,9 +546,13 @@ pub async fn mirror_request(app: AppHandle, window: tauri::Window, request: Valu
         pending().remove(&id);
         return Err("[mirror-no-home] the home main window is not listening".into());
     }
-    match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
+    let timeout = if matches!(req, LayoutRequest::SwitchTile { .. }) { SWITCH_REQUEST_TIMEOUT } else { REQUEST_TIMEOUT };
+    match tokio::time::timeout(timeout, rx).await {
         Ok(Ok(None)) => Ok(()),
         Ok(Ok(Some(e))) => Err(e),
+        Ok(Err(_)) if matches!(req, LayoutRequest::ReplaceChat { .. } | LayoutRequest::SwitchTile { .. }) => {
+            Err("[mirror-timeout] the home main window went away before answering".into())
+        }
         Ok(Err(_)) => Err("[mirror-no-home] the home main window went away".into()),
         Err(_) => {
             pending().remove(&id);
@@ -483,15 +622,33 @@ mod tests {
         ts[start..end].split(',').map(|s| s.trim().trim_matches('"').to_string()).filter(|s| !s.is_empty()).collect()
     }
 
+    fn replace_chat() -> Value {
+        json!({
+            "op": "replaceChat", "tile": "k:a", "expectedChatId": "ct-00000000-0000-4000-8000-000000000001",
+            "chat": { "chatId": "ct-00000000-0000-4000-8000-000000000002", "cli": "codex", "cwd": "C:/작업", "model": "", "effort": "high",
+                "conv": "conv-12345", "permMode": "readOnly", "collabMode": "plan", "tier": "fast", "seen": { "model": "gpt-5" } },
+        })
+    }
+
+    fn leaf() -> Value {
+        json!({ "type": "leaf", "pane": { "id": "", "kind": "local" } })
+    }
+
+    fn split(a: Value, b: Value) -> Value {
+        json!({ "type": "split", "dir": "row", "ratio": 0.5, "px": -24.0, "a": a, "b": b })
+    }
+
     #[test]
     fn every_front_op_parses_and_round_trips() {
         let samples = [
             json!({ "op": "newTab" }),
             json!({ "op": "newTab", "pane": { "id": "", "kind": "local", "cwd": "C:/w" }, "title": "t", "projectFolder": "C:/p", "projectId": "p1" }),
             json!({ "op": "newTab", "workspace": "ws-2" }),
+            json!({ "op": "newTab", "workspace": "ws-2", "root": split(leaf(), leaf()) }),
             json!({ "op": "openPane", "tab": "k:tab1", "near": "i:pane-2", "pane": { "id": "", "kind": "sftp" } }),
             json!({ "op": "openBeside", "tile": "k:a", "pane": { "id": "", "kind": "local" }, "dir": "row", "side": "before" }),
             json!({ "op": "replaceTile", "tile": "k:a", "pane": { "id": "", "kind": "local" }, "title": "x" }),
+            json!({ "op": "replaceTree", "tile": "k:a", "root": split(leaf(), leaf()), "loneName": "group" }),
             json!({ "op": "split", "tile": "k:a", "dir": "col" }),
             json!({ "op": "tmuxTile", "tile": "k:a", "name": null }),
             json!({ "op": "closeTile", "tile": "k:a" }),
@@ -505,8 +662,14 @@ mod tests {
             json!({ "op": "swapTile", "tile": "k:a", "dir": "left" }),
             json!({ "op": "expandTile", "tile": "k:a", "dir": "down" }),
             json!({ "op": "openOrchTab", "runId": "run-1", "workspace": "ws-2" }),
+            json!({ "op": "openOrchTab", "view": "library" }),
+            json!({ "op": "openOrchTab", "view": "artists", "workspace": "ws-2" }),
+            json!({ "op": "openOrchTab", "view": "album", "runId": "run-1", "newTab": true, "fromRepo": "C:/repo" }),
             json!({ "op": "fileUi", "tile": "k:a", "view": "icons", "zoom": 3, "places": false, "preview": true, "hidden": true }),
             json!({ "op": "fileUi", "tile": "k:a", "hidden": false }),
+            replace_chat(),
+            switch_tile(),
+            json!({ "op": "switchTile", "tile": "i:pane-2", "expectedCli": "agy", "expectedConv": "conv-12345", "expectedStream": "" }),
         ];
         let mut seen: Vec<String> = Vec::new();
         for s in &samples {
@@ -532,8 +695,21 @@ mod tests {
             json!({ "op": "openPane", "pane": { "id": "" } }),
             json!({ "op": "renameTab", "tab": "k:t", "name": "x".repeat(201) }),
             json!({ "op": "newTab", "workspace": "" }),
+            json!({ "op": "newTab", "pane": { "kind": "local" }, "root": leaf() }),
+            json!({ "op": "newTab", "pane": null, "root": leaf() }),
+            json!({ "op": "newTab", "root": null }),
+            json!({ "op": "replaceTree", "tile": "k:a", "root": leaf(), "extra": true }),
             json!({ "op": "openOrchTab", "runId": "" }),
             json!({ "op": "openOrchTab", "runId": "x", "tile": "k:a" }),
+            json!({ "op": "openOrchTab", "view": "album" }),
+            json!({ "op": "openOrchTab", "view": "library", "runId": "x" }),
+            json!({ "op": "openOrchTab", "view": "library", "runId": null }),
+            json!({ "op": "openOrchTab", "view": "artists", "fromRepo": "C:/repo" }),
+            json!({ "op": "openOrchTab", "runId": "x", "fromRepo": "C:/repo" }),
+            json!({ "op": "openOrchTab", "view": "album", "runId": "x", "fromRepo": "한".repeat(86) }),
+            json!({ "op": "openOrchTab", "view": "track", "runId": "x" }),
+            json!({ "op": "openOrchTab", "newTab": false }),
+            json!({ "op": "openOrchTab", "newTab": null }),
             json!({ "op": "newTab", "workspace": "w".repeat(257) }),
             json!({ "op": "moveTile", "tile": "k:a", "target": "k:b", "dir": "row", "side": "after", "stay": false }),
             json!({ "op": "fileUi", "tile": "k:a" }),
@@ -544,6 +720,9 @@ mod tests {
             json!({ "op": "fileUi", "tile": "k:a", "zoom": 1.5 }),
             json!({ "op": "fileUi", "tile": "k:a", "hidden": "yes" }),
             json!({ "op": "fileUi", "tile": "k:a", "hidden": true, "autorun": "rm" }),
+            json!({ "op": "switchTile", "tile": "k:a" }),
+            json!({ "op": "switchTile", "tile": "k:", "expectedCli": "codex", "expectedConv": "conv-12345", "expectedStream": "s-1" }),
+            json!({ "op": "switchTile", "tile": "pane-3", "expectedCli": "codex", "expectedConv": "conv-12345", "expectedStream": "s-1" }),
             json!({ "tile": "k:a" }),
             json!("closeTile"),
         ] {
@@ -553,6 +732,74 @@ mod tests {
         let many: Vec<String> = (0..65).map(|i| format!("k:{i}")).collect();
         assert!(parse(json!({ "op": "closeTabs", "tabs": many })).is_err());
         assert!(parse(json!({ "op": "closeTile", "tile": format!("k:{}", "a".repeat(300)) })).is_err());
+
+        for (path, value) in [
+            ("dir", json!("diag")), ("ratio", json!(0.04)), ("ratio", json!(0.96)),
+            ("px", json!(0)), ("px", Value::Null), ("extra", json!(true)),
+            ("a", json!({ "type": "leaf", "pane": { "kind": "local", "extra": true } })),
+            ("a", json!({ "type": "leaf", "pane": { "kind": "" } })),
+            ("a", json!({ "type": "leaf", "pane": { "kind": "local" }, "extra": true })),
+        ] {
+            let mut root = split(leaf(), leaf());
+            root[path] = value;
+            assert!(parse(json!({ "op": "replaceTree", "tile": "k:a", "root": root })).is_err(), "{root}");
+        }
+
+        for (path, value) in [
+            ("/tile", json!("pane-3")),
+            ("/tile", json!("k:")),
+            ("/expectedChatId", json!("not-a-chat")),
+            ("/expectedChatId", json!("ct-00000000-0000-4000-8000-00000000000A")),
+            ("/chat", json!([])),
+            ("/chat/chatId", json!("ct-00000000-0000-4000-8000-000000000001")),
+            ("/chat/cli", json!("other")),
+            ("/chat/cwd", json!("😀".repeat(MAX_PATH / 2 + 1))),
+            ("/chat/model", json!("x".repeat(65))),
+            ("/chat/effort", json!("two words")),
+            ("/chat/conv", json!("bad id")),
+            ("/chat/permMode", json!("bypassPermissions")),
+            ("/chat/seen", json!({ "model": "gpt-5", "token": "no" })),
+        ] {
+            let mut bad = replace_chat();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert!(parse(bad).unwrap_err().starts_with("[mirror-invalid]"), "{path}");
+        }
+        let mut bad = replace_chat();
+        bad["chat"]["token"] = json!("no");
+        assert!(parse(bad).unwrap_err().starts_with("[mirror-invalid]"));
+
+        for (field, value) in [
+            ("expectedCli", json!("other")),
+            ("expectedConv", json!("bad id")),
+            ("expectedStream", json!("한".repeat(86))),
+            ("expectedStream", Value::Null),
+            ("autorun", json!("claude")),
+        ] {
+            let mut bad = switch_tile();
+            bad[field] = value;
+            let error = parse(bad.clone()).unwrap_err();
+            assert!(error.starts_with("[mirror-invalid]"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn tree_depth_and_leaf_count_are_bounded() {
+        fn balanced(n: usize) -> Value {
+            if n == 1 { return leaf(); }
+            split(balanced(n / 2), balanced(n - n / 2))
+        }
+        let deep = (1..MAX_TREE_DEPTH).fold(leaf(), |a, _| split(a, leaf()));
+        for root in [&deep, &balanced(MAX_TREE_LEAVES)] {
+            assert!(parse(json!({ "op": "newTab", "root": root })).is_ok());
+        }
+        for root in [split(deep, leaf()), balanced(MAX_TREE_LEAVES + 1)] {
+            assert!(parse(json!({ "op": "newTab", "root": root })).is_err());
+            assert!(parse(json!({ "op": "replaceTree", "tile": "k:a", "root": root })).is_err());
+        }
+    }
+
+    fn switch_tile() -> Value {
+        json!({ "op": "switchTile", "tile": "k:a", "expectedCli": "codex", "expectedConv": "conv-12345", "expectedStream": "s-1" })
     }
 
     #[test]
@@ -580,6 +827,7 @@ mod tests {
     #[test]
     fn answers_and_labels() {
         assert_eq!(respond_error("[mirror-unsaved]"), "[mirror-unsaved]");
+        assert_eq!(respond_error("[mirror-switch-close-failed]"), "[mirror-switch-close-failed]");
         assert_eq!(respond_error("boom"), "[mirror-invalid] boom");
         assert_eq!(respond_error(&"[mirror-x]".repeat(100)).chars().count(), 300);
         assert_eq!(device_id_of("remote-ab12cd-7"), Some("ab12cd"));

@@ -6,7 +6,7 @@
  * - Run 상태의 주인은 세션 서버다.
  */
 
-import { newProducerPane, newRunPane, newTab, type OrchMark, type PaneSpec, type ProducerSpec, type TabSpec } from "$lib/session";
+import { findPane, newProducerPane, newRunPane, newTab, type OrchMark, type PaneSpec, type ProducerSpec, type TabSpec } from "$lib/session";
 import {
   activeTab,
   currentWorkspaceTabs,
@@ -14,6 +14,7 @@ import {
   focusTile,
   openTab,
   openTabInWorkspace,
+  paneOf,
   pickTab,
   requestOrchTab,
   residentWindowTabs,
@@ -44,6 +45,7 @@ import { agentLinkOf } from "$lib/app/agent-sessions.svelte.js";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { isRemote, type Project } from "$lib/projects";
 import { t } from "$lib/i18n/i18n.svelte.js";
+import type { OrchTabOptions } from "$lib/mirror/request";
 import { showNotice } from "$lib/app/notice";
 import { runDetail, runSnapshot } from "$lib/orchestration/api";
 import { interruptedAlbums } from "$lib/orchestration/model/library";
@@ -51,7 +53,7 @@ import { studioLabel } from "$lib/app/studio-projects.svelte.js";
 import type { OrchNotice } from "$lib/orchestration/model/types";
 import { invoke, isRemote as isRemoteWindow } from "../ipc";
 import { openDiff } from "$lib/app/diff-view.svelte.js";
-import { currentWorkspaceId, workspaceList } from "$lib/app/workspaces.svelte.js";
+import { currentWorkspaceId, noteWorkspaceLastTab, workspaceList } from "$lib/app/workspaces.svelte.js";
 import { runSummaryOf } from "$lib/app/orch-pulse.svelte.js";
 import { albumScreens, orchScreenPath } from "./album-screen.svelte.js";
 import type { AlbumFork, AlbumDraft, AlbumStartResult } from "$lib/orchestration/album-draft";
@@ -170,9 +172,9 @@ function newOrchTab(runId: string | null, producer: PaneSpec | null = null): Tab
 }
 
 /** 원격 창은 탭을 만들지 않는다 — 메인 PC 창이 쥔다 */
-function remoteGo(tab: TabSpec | null, runId: string | null = null): void {
+function remoteGo(tab: TabSpec | null, options?: OrchTabOptions): void {
   if (tab) pickTab(tab.id);
-  else if (!requestOrchTab(runId)) showNotice(t("orch.tab.remoteOpen"));
+  else if (!requestOrchTab(options)) showNotice(t("orch.tab.remoteOpen"));
 }
 
 export function openOrchHome(): void {
@@ -210,7 +212,7 @@ export function openAlbumTab(runId?: string | null, fromRepo?: string | null): v
   const path = (tab: TabSpec): OrchMark => ({ view: "album", runId: id, ...(fromRepo ? { fromRepo } : keepAlbumOrigin(orchScreenPath(tab), id)) });
   if (isRemoteWindow) {
     if (found) { navigateOrchTab(found.id, path(found)); pickTab(found.id); }
-    else remoteGo(findAlbumTab(tabs, id), id);
+    else remoteGo(findAlbumTab(tabs, id), { view: "album", runId: id, ...(fromRepo ? { fromRepo } : {}) });
     return;
   }
   if (found) {
@@ -220,7 +222,7 @@ export function openAlbumTab(runId?: string | null, fromRepo?: string | null): v
     if (player) focusTile(found.id, player.id);
     return;
   }
-  openTab(newOrchTab(id));
+  openTab(newOrchTabForPath({ view: "album", runId: id, ...(fromRepo ? { fromRepo } : {}) }));
 }
 
 // 늦게 도착한 알림 조회나 원격 거울이 사람이 뒤에 고른 경로를 덮지 않게 한다.
@@ -237,10 +239,10 @@ export async function openTrackTab(runId: string, taskId: string, attemptId?: st
     return;
   }
   if (!tab) {
-    // 배치 요청은 기존 runId 계약만 보낸다. 거울이 오면 이 창의 보기 경로를 이어 붙인다.
+    // 배치 요청은 앨범까지 연다. 거울이 오면 이 창의 트랙 경로를 이어 붙인다.
     const workspace = currentWorkspaceId();
     const active = activeTab()?.id ?? null;
-    if (!requestOrchTab(runId)) { showNotice(t("orch.tab.remoteOpen")); return; }
+    if (!requestOrchTab({ runId })) { showNotice(t("orch.tab.remoteOpen")); return; }
     for (let n = 0; n < 50 && !tab; n += 1) {
       await new Promise<void>((resolve) => setTimeout(resolve, 100));
       if (seq !== navigationSeq || currentWorkspaceId() !== workspace) return;
@@ -279,7 +281,7 @@ export async function openOrchNotice(notice: Pick<OrchNotice, "runId" | "attempt
 export function navigateOrchTab(tabId: string, path: OrchMark): void {
   navigationSeq += 1;
   const next = orchPath({ orch: path });
-  // 원격 배치 계약은 runId만 받는다. 거울 명세를 직접 고치거나 모르는 칸을 보내지 않는다.
+  // 이미 열린 탭에서의 원격 탐색은 이 창의 보기 경로다. 거울 명세는 직접 고치지 않는다.
   if (isRemoteWindow) {
     const current = albumScreens[tabId];
     albumScreens[tabId] = { ...(next.view === "new" || (next.runId && next.runId === current?.path?.runId) ? current : {}), path: next };
@@ -335,17 +337,26 @@ export function finishAlbumDraft(tabId: string, draft: AlbumDraft, result: Album
 
 export function openOrchPathInNewTab(path: OrchMark): void {
   const next = orchPath({ orch: path });
-  if (isRemoteWindow) { showNotice(t("orch.nav.remote")); return; }
-  const tab = newOrchTab(next.runId ?? null);
-  tab.orch = next;
-  openTab(tab);
+  if (isRemoteWindow) {
+    // 트랙은 그 앨범에서, 스튜디오와 초안은 라이브러리에서 시작한다.
+    const options: OrchTabOptions = next.runId
+      ? { view: "album", runId: next.runId, fromRepo: next.fromRepo }
+      : { view: next.view === "artists" ? "artists" : "library" };
+    remoteGo(null, { ...options, newTab: true });
+    return;
+  }
+  openTab(newOrchTabForPath(next));
 }
 
 export function openArtists(): void {
-  if (isRemoteWindow) { showNotice(t("orch.nav.remote")); return; }
-  openOrchHome();
-  const tab = activeTab();
-  if (tab?.orch) navigateOrchTab(tab.id, { view: "artists" });
+  navigationSeq += 1;
+  const path = { view: "artists" } as const;
+  const found = orchNavigationTab(currentWorkspaceTabs(), activeTab()?.id ?? null);
+  if (found) {
+    navigateOrchTab(found.id, path);
+    pickTab(found.id);
+  } else if (isRemoteWindow) remoteGo(null, path);
+  else openTab(newOrchTabForPath(path));
 }
 
 /** 전역 Esc 사슬의 맨 끝에서만 호출한다(모달·메뉴가 먼저 처리). */
@@ -366,16 +377,37 @@ export function handleOrchEscape(e: KeyboardEvent): boolean {
 }
 
 /** 원격이 다른 워크스페이스를 보고 있으면 그 워크스페이스에 넣기만 한다 — 화면을 옮기지 않는다 */
-export function openOrchTabForRemote(runId: string | null, workspace: string | null): "ok" | "cold" | "missing" {
+export function openOrchTabForRemote({ runId, view, newTab: duplicate, fromRepo }: OrchTabOptions, workspace?: string): "ok" | "cold" | "missing" {
+  const path = orchPath({ orch: { view: view ?? (runId ? "album" : "library"), runId, fromRepo } });
   if (workspace && workspace !== currentWorkspaceId()) {
+    const target = workspaceList().find((w) => w.id === workspace);
+    if (!target) return "missing";
+    if (!target.materialized) return "cold";
     const there = residentWindowTabs().filter((x) => x.workspaceId === workspace);
-    if (runId ? findAlbumTab(there, runId) : findHomeTab(there)) return "ok";
-    if (openTabInWorkspace(workspace, newOrchTab(runId), null)) return "ok";
-    return workspaceList().some((w) => w.id === workspace) ? "cold" : "missing";
+    const found = duplicate ? null : there.find((tab) => {
+      if (!tab.orch) return false;
+      const at = orchPath(tab);
+      if (view === undefined && path.runId) return at.runId === path.runId;
+      return at.view === path.view && at.runId === path.runId && (!path.fromRepo || at.fromRepo === path.fromRepo);
+    });
+    if (found) {
+      noteWorkspaceLastTab(workspace, found.tabKey, findPane(found.root, paneOf(found))?.tileKey);
+      return "ok";
+    }
+    return openTabInWorkspace(workspace, newOrchTabForPath(path)) ? "ok" : "cold";
   }
-  if (runId) openAlbumTab(runId);
+  if (duplicate) openTab(newOrchTabForPath(path));
+  else if (path.runId) openAlbumTab(path.runId, path.fromRepo);
+  else if (path.view === "artists") openArtists();
   else openOrchHome();
   return "ok";
+}
+
+function newOrchTabForPath(path: OrchMark): TabSpec {
+  const tab = newOrchTab(path.runId ?? null);
+  tab.orch = path;
+  if (path.view === "artists") tab.title = tab.pinnedTitle = t("orch.nav.artists");
+  return tab;
 }
 
 /** 잎이 받은 프롭을 고치지 않고 id 로 찾아 객체째 새로 단다([`noteRunBoard`] 와 같은 까닭) */

@@ -1,4 +1,3 @@
-import { isRemote } from "../ipc";
 import { focusPaneBody } from "$lib/pane/focus";
 import { activeTab, paneOf } from "$lib/app/tabs.svelte.js";
 import {
@@ -120,7 +119,7 @@ export function restoreChatDockWidth(): void {
   if (widthRestored) return;
   widthRestored = true;
   width = readChatDockWidth(windowWidth());
-  section = isRemote ? "chat" : readChatDockSection();
+  section = readChatDockSection();
 }
 
 /** 끄는 매 프레임 불린다 — `persist` 는 손을 뗄 때만 참이다(프레임마다 디스크에 쓰지 않게) */

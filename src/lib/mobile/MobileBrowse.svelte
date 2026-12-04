@@ -37,7 +37,7 @@
     setMobileBrowseKind,
     type BrowseKind,
   } from "$lib/app/mobile-sheets.svelte.js";
-  import { openAliases, recentHostRows, recentProjectIds } from "$lib/mobile/launch";
+  import { MOBILE_BROWSE_KINDS, openAliases, recentHostRows, recentProjectIds } from "$lib/mobile/launch";
 
   const NOTE: Record<"loading" | "offline" | "notRepo" | "error", Key> = {
     loading: "app.mobile.browse.note.loading",
@@ -45,11 +45,12 @@
     notRepo: "app.mobile.browse.note.notRepo",
     error: "app.mobile.browse.note.error",
   };
-  const KINDS: { id: BrowseKind; label: Key }[] = [
-    { id: "hosts", label: "app.dock.title.hosts" },
-    { id: "projects", label: "app.dock.title.projects" },
-    { id: "db", label: "app.dock.title.db" },
-  ];
+  const KIND_LABELS: Record<BrowseKind, Key> = {
+    projects: "app.dock.title.projects",
+    hosts: "app.dock.title.hosts",
+    db: "app.dock.title.db",
+  };
+  const KINDS: { id: BrowseKind; label: Key }[] = MOBILE_BROWSE_KINDS.map((id) => ({ id, label: KIND_LABELS[id] }));
   const kind = $derived(mobileBrowseKind());
   let selected = $state<string | null>(null);
 

@@ -3,10 +3,12 @@
 // 새로 여는 타일의 명세는 거울과 같은 허용 칸(`sanitizePane`)에 `cwd` · `autorun` · `injectMcpToken` 만 더한다 — 원격 창은 메인 PC 창과
 // 같은 권한(B)이다. 세션 열쇠(`historyStreamId`) · 타일 열쇠 · id 는 싣지 않는다(메인 PC 가 새로 매긴다).
 
-import { clampFileZoom, isFileView, type FileUiPatch, type FileView, type PaneNode, type PaneSpec, type SplitDir, type TabSpec } from "$lib/session/spec";
+import { clampFileZoom, isFileView, type ChatTileCli, type ChatTileSpec, type FileUiPatch, type FileView, type PaneNode, type PaneSpec, type SplitDir, type TabSpec } from "$lib/session/spec";
+import { chatTileCliOk, chatTileConvOk, chatTileIdOk, parseChatTileSpec } from "$lib/chat-tile/spec";
+import { isSwitchRefusal, type SwitchRefusal } from "$lib/chat-tile/switch";
 import type { PaneSide } from "$lib/session/tree-edit";
 import type { FocusDir } from "$lib/layout";
-import { sanitizePane } from "./snapshot";
+import { sanitizePane, type MirrorNode } from "./snapshot";
 
 /** GUI `LayoutRequest`(serde enum · 모르는 칸 거절)와 같은 목록(시험이 짝을 본다) */
 export const LAYOUT_OPS = [
@@ -14,6 +16,7 @@ export const LAYOUT_OPS = [
   "openPane",
   "openBeside",
   "replaceTile",
+  "replaceTree",
   "split",
   "tmuxTile",
   "closeTile",
@@ -27,16 +30,26 @@ export const LAYOUT_OPS = [
   "expandTile",
   "openOrchTab",
   "fileUi",
+  "replaceChat",
+  "switchTile",
 ] as const;
 
 export type LayoutOp = (typeof LAYOUT_OPS)[number];
 
+export interface OrchTabOptions {
+  runId?: string;
+  view?: "library" | "artists" | "album";
+  newTab?: true;
+  fromRepo?: string;
+}
+
 /** 원격 창 안에서는 대상 칸이 원격 id 이고, 보낼 때([`toWire`]) 메인 PC 열쇠(`k:<tileKey>` · `i:<id>`)가 된다 */
 export type LayoutRequest =
-  | { op: "newTab"; pane?: PaneSpec; title?: string; projectFolder?: string; projectId?: string; workspace?: string }
+  | { op: "newTab"; pane?: PaneSpec; root?: MirrorNode; title?: string; projectFolder?: string; projectId?: string; workspace?: string }
   | { op: "openPane"; tab?: string; near?: string; pane: PaneSpec; title?: string; projectId?: string }
   | { op: "openBeside"; tile: string; pane: PaneSpec; dir?: SplitDir; side?: PaneSide }
   | { op: "replaceTile"; tile: string; pane: PaneSpec; title?: string }
+  | { op: "replaceTree"; tile: string; root: MirrorNode; loneName?: string }
   | { op: "split"; tile: string; dir?: SplitDir }
   | { op: "tmuxTile"; tile: string; name: string | null }
   | { op: "closeTile"; tile: string }
@@ -48,29 +61,56 @@ export type LayoutRequest =
   | { op: "mergeTab"; tab: string; target: string; dir: SplitDir; side: PaneSide }
   | { op: "swapTile"; tile: string; dir: FocusDir }
   | { op: "expandTile"; tile: string; dir: FocusDir }
-  | { op: "openOrchTab"; runId?: string; workspace?: string }
+  | ({ op: "openOrchTab"; workspace?: string } & OrchTabOptions)
   /** 없으면 원격 창의 보기 토글이 다음 거울 갱신에 되돌아간다 */
-  | ({ op: "fileUi"; tile: string; view?: FileView } & FileUiPatch);
+  | ({ op: "fileUi"; tile: string; view?: FileView } & FileUiPatch)
+  | { op: "replaceChat"; tile: string; expectedChatId: string; chat: ChatTileSpec }
+  /** 채팅 id 또는 터미널의 스트림 열쇠 · 스트림 열쇠가 없던 옛 타일은 빈 글자 */
+  | { op: "switchTile"; tile: string; expectedCli: ChatTileCli; expectedConv: string; expectedStream: string };
 
 /** GUI 도 같은 값을 본다(`remote/mirror.rs`) */
 export const MAX_KEY = 256;
 export const MAX_NAME = 200;
 export const MAX_TABS = 64;
+export const MAX_TREE_DEPTH = 16;
+export const MAX_TREE_LEAVES = 16;
 
-/** 주 창 · GUI 가 돌려주는 `[mirror-<사유>]` 머리와 맞춘다 */
+/** 주 창 · GUI 가 돌려주는 공통 거절 머리(`[mirror-<사유>]`) */
 export const REFUSALS = ["no-home", "missing", "elsewhere", "cold", "unsaved", "dbtx", "start", "rate", "timeout", "invalid", "busy"] as const;
-export type Refusal = (typeof REFUSALS)[number];
+export type Refusal = (typeof REFUSALS)[number] | SwitchRefusal;
 
 export function refusalOf(err: unknown): Refusal | null {
   const s = typeof err === "string" ? err : err instanceof Error ? err.message : "";
   const m = /^\[mirror-([a-z-]+)\]/.exec(s);
   if (!m) return null;
-  return (REFUSALS as readonly string[]).includes(m[1]) ? (m[1] as Refusal) : null;
+  if (isSwitchRefusal(m[1])) return m[1];
+  return (REFUSALS as readonly string[]).includes(m[1]) ? (m[1] as (typeof REFUSALS)[number]) : null;
 }
 
-/** 나머지 대상 조작은 메인 PC 의 지금 탭 · 타일을 그 대상으로 옮겨 겨누므로 메인 PC 가 지금 보는 워크스페이스에서만 한다(아니면 `elsewhere`) */
+/** 대상이 명시된 조작은 상주 탭 전체에서 찾는다. */
 export function anyWorkspace(req: LayoutRequest): boolean {
-  return req.op === "closeTile" || req.op === "closeTabs" || req.op === "renameTab" || req.op === "fileUi";
+  switch (req.op) {
+    case "openPane": return req.tab !== undefined;
+    case "openBeside":
+    case "replaceTile":
+    case "replaceTree":
+    case "split":
+    case "tmuxTile":
+    case "closeTile":
+    case "closeTabs":
+    case "renameTab":
+    case "reorderTab":
+    case "moveTile":
+    case "promoteTile":
+    case "mergeTab":
+    case "swapTile":
+    case "expandTile":
+    case "fileUi":
+    case "replaceChat":
+    case "switchTile": return true;
+    case "newTab":
+    case "openOrchTab": return false;
+  }
 }
 
 export function isClosing(req: LayoutRequest): req is Extract<LayoutRequest, { op: "closeTile" | "closeTabs" }> {
@@ -119,12 +159,19 @@ export function toWire(req: LayoutRequest, keys: KeyLookup): LayoutRequest | nul
   switch (req.op) {
     case "newTab": {
       const out: LayoutRequest = { op: "newTab" };
+      if (!hasOnly(req, NEW_TAB_KEYS)) return null;
+      if (req.pane !== undefined && req.root !== undefined) return null;
       if (req.pane) out.pane = pane(req.pane);
+      if (req.root !== undefined) {
+        const root = requestTree(req.root, pane);
+        if (!root) return null;
+        out.root = root;
+      }
       if (req.title) out.title = req.title.slice(0, MAX_NAME);
       if (req.projectFolder) out.projectFolder = req.projectFolder;
       if (req.projectId) out.projectId = req.projectId;
       if (req.workspace) out.workspace = req.workspace.slice(0, MAX_KEY);
-      return out;
+      return out.root ? parseLayoutRequest(out) : out;
     }
     case "openPane": {
       const out: LayoutRequest = { op: "openPane", pane: pane(req.pane) };
@@ -147,6 +194,15 @@ export function toWire(req: LayoutRequest, keys: KeyLookup): LayoutRequest | nul
       if (!k) return null;
       return { ...req, tile: k, pane: pane(req.pane) } as LayoutRequest;
     }
+    case "replaceTree": {
+      const k = tile(req.tile);
+      const root = requestTree(req.root, pane);
+      return parseLayoutRequest({ ...req, tile: k, root });
+    }
+    case "replaceChat":
+      return parseReplaceChat({ op: req.op, tile: tile(req.tile), expectedChatId: req.expectedChatId, chat: req.chat });
+    case "switchTile":
+      return parseSwitchTile({ ...req, tile: tile(req.tile) });
     case "split":
     case "tmuxTile":
     case "closeTile":
@@ -186,12 +242,8 @@ export function toWire(req: LayoutRequest, keys: KeyLookup): LayoutRequest | nul
       const t = tile(req.target);
       return k && t ? { ...req, tab: k, target: t } : null;
     }
-    case "openOrchTab": {
-      const out: LayoutRequest = { op: "openOrchTab" };
-      if (req.runId) out.runId = req.runId.slice(0, MAX_KEY);
-      if (req.workspace) out.workspace = req.workspace.slice(0, MAX_KEY);
-      return out;
-    }
+    case "openOrchTab":
+      return parseLayoutRequest(req);
   }
 }
 
@@ -204,9 +256,66 @@ const optStr = (v: unknown, max = MAX_NAME): v is string | undefined =>
 const splitDir = (v: unknown): v is SplitDir => v === "row" || v === "col";
 const side = (v: unknown): v is PaneSide => v === "before" || v === "after";
 const focusDir = (v: unknown): v is FocusDir => v === "left" || v === "right" || v === "up" || v === "down";
-const paneShape = (v: unknown): v is PaneSpec => isObj(v) && typeof v.kind === "string";
+const paneShape = (v: unknown): v is PaneSpec => isObj(v) && typeof v.kind === "string" && v.kind.length > 0 && byteLength(v.kind) <= 32;
 const optBool = (v: unknown): boolean => v === undefined || typeof v === "boolean";
 const FILE_UI_KEYS = new Set(["op", "tile", "view", "zoom", "places", "preview", "hidden"]);
+const REPLACE_CHAT_KEYS = new Set(["op", "tile", "expectedChatId", "chat"]);
+const SWITCH_TILE_KEYS = new Set(["op", "tile", "expectedCli", "expectedConv", "expectedStream"]);
+const CHAT_KEYS = new Set(["chatId", "cli", "model", "effort", "cwd", "conv", "permMode", "collabMode", "tier", "seen"]);
+const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+const tileKey = (v: unknown): v is string => key(v) && v.length > 2 && (v.startsWith("k:") || v.startsWith("i:")) && byteLength(v) <= MAX_KEY;
+const hasOnly = (v: object, fields: readonly string[]): boolean => Object.keys(v).every((k) => fields.includes(k));
+const NEW_TAB_KEYS = ["op", "pane", "root", "title", "projectFolder", "projectId", "workspace"];
+const REQUEST_PANE_KEYS = [
+  "id", "kind", "alias", "adhoc", "sourcePaneId", "path", "fileView", "fileZoom", "filePlaces", "filePreview", "fileHidden",
+  "docMode", "docOutline", "docFiles", "docEditView", "docSplit", "docZoom", "docPreview", "shell", "tmux", "scrollback",
+  "noTmux", "forceTmux", "startProject", "branchGraph", "diff", "run", "producer", "chat", "agentLink", "query", "cwd", "autorun", "injectMcpToken",
+];
+
+/** 보내는 쪽은 로컬 잎의 1회용 상태를 걷고, 받는 쪽은 허용 목록 밖의 칸을 거절한다. */
+function requestTree(v: unknown, prepare?: (pane: PaneSpec) => PaneSpec): MirrorNode | null {
+  let leaves = 0;
+  const visit = (node: unknown, depth: number): MirrorNode | null => {
+    if (depth > MAX_TREE_DEPTH || !isObj(node)) return null;
+    if (node.type === "leaf") {
+      if (++leaves > MAX_TREE_LEAVES || !hasOnly(node, ["type", "pane"]) || !paneShape(node.pane)) return null;
+      const pane = prepare ? prepare(node.pane) : node.pane;
+      return hasOnly(pane, REQUEST_PANE_KEYS) ? { type: "leaf", pane } : null;
+    }
+    const { dir, ratio, px } = node;
+    if (node.type !== "split" || !hasOnly(node, ["type", "dir", "ratio", "px", "a", "b"]) || !splitDir(dir) ||
+      typeof ratio !== "number" || !Number.isFinite(ratio) || ratio < 0.05 || ratio > 0.95 ||
+      (px !== undefined && (typeof px !== "number" || !Number.isFinite(px) || px === 0))) return null;
+    const a = visit(node.a, depth + 1);
+    if (!a) return null;
+    const b = visit(node.b, depth + 1);
+    return b ? { type: "split", dir, ratio, ...(px !== undefined ? { px } : {}), a, b } : null;
+  };
+  return visit(v, 1);
+}
+
+function parseReplaceChat(r: Record<string, unknown>): Extract<LayoutRequest, { op: "replaceChat" }> | null {
+  if (!tileKey(r.tile) || !chatTileIdOk(r.expectedChatId)) return null;
+  if (Object.keys(r).some((k) => !REPLACE_CHAT_KEYS.has(k)) || !isObj(r.chat) || Object.keys(r.chat).some((k) => !CHAT_KEYS.has(k))) return null;
+  const chat = parseChatTileSpec(r.chat);
+  if (!chat || chat.chatId === r.expectedChatId) return null;
+  // 복원과 달리 잘못된 값을 기본값으로 조용히 바꾸지 않는다. 옛 Codex 계획 표기만 두 축으로 옮긴다.
+  for (const k of ["model", "effort", "cwd", "conv", "permMode", "collabMode", "tier"] as const) {
+    if (chat.cli === "codex" && r.chat.permMode === "plan" && (k === "permMode" || (k === "collabMode" && r.chat[k] === undefined))) continue;
+    if (r.chat[k] !== chat[k]) return null;
+  }
+  const seen = r.chat.seen;
+  if (seen !== undefined && (!isObj(seen) || !chat.seen || seen.model !== chat.seen.model || seen.effort !== chat.seen.effort ||
+    Object.keys(seen).some((k) => k !== "model" && k !== "effort"))) return null;
+  return { op: "replaceChat", tile: r.tile, expectedChatId: r.expectedChatId, chat };
+}
+
+function parseSwitchTile(r: Record<string, unknown>): Extract<LayoutRequest, { op: "switchTile" }> | null {
+  const { tile, expectedCli, expectedConv, expectedStream } = r;
+  if (!tileKey(tile) || !chatTileCliOk(expectedCli) || !chatTileConvOk(expectedConv)) return null;
+  if (typeof expectedStream !== "string" || byteLength(expectedStream) > MAX_KEY || Object.keys(r).some((k) => !SWITCH_TILE_KEYS.has(k))) return null;
+  return { op: "switchTile", tile, expectedCli, expectedConv, expectedStream };
+}
 
 /** GUI 가 이미 걸렀지만 주 창이 한 번 더 거른다 */
 export function parseLayoutRequest(v: unknown): LayoutRequest | null {
@@ -214,8 +323,10 @@ export function parseLayoutRequest(v: unknown): LayoutRequest | null {
   const r = v as Record<string, unknown>;
   switch (v.op as LayoutOp) {
     case "newTab":
+      if (!hasOnly(r, NEW_TAB_KEYS)) return null;
+      if (r.root !== undefined && (r.pane !== undefined || !requestTree(r.root))) return null;
       if ((r.pane !== undefined && !paneShape(r.pane)) || !optStr(r.title) || !optStr(r.projectFolder, 4096) || !optStr(r.projectId, MAX_KEY)) return null;
-      if (r.workspace !== undefined && !(typeof r.workspace === "string" && r.workspace.length > 0 && r.workspace.length <= MAX_KEY)) return null;
+      if (r.workspace !== undefined && (!key(r.workspace) || byteLength(r.workspace) > MAX_KEY)) return null;
       return v as LayoutRequest;
     case "openPane":
       if (!paneShape(r.pane) || (r.tab !== undefined && !key(r.tab)) || (r.near !== undefined && !key(r.near))) return null;
@@ -227,6 +338,8 @@ export function parseLayoutRequest(v: unknown): LayoutRequest | null {
     case "replaceTile":
       if (!key(r.tile) || !paneShape(r.pane) || !optStr(r.title)) return null;
       return v as LayoutRequest;
+    case "replaceTree":
+      return hasOnly(r, ["op", "tile", "root", "loneName"]) && tileKey(r.tile) && requestTree(r.root) && optStr(r.loneName) ? v as LayoutRequest : null;
     case "split":
       if (!key(r.tile) || (r.dir !== undefined && !splitDir(r.dir))) return null;
       return v as LayoutRequest;
@@ -253,7 +366,12 @@ export function parseLayoutRequest(v: unknown): LayoutRequest | null {
     case "expandTile":
       return key(r.tile) && focusDir(r.dir) ? (v as LayoutRequest) : null;
     case "openOrchTab":
-      for (const f of [r.runId, r.workspace]) if (f !== undefined && !(typeof f === "string" && f.length > 0 && f.length <= MAX_KEY)) return null;
+      if (!hasOnly(r, ["op", "runId", "workspace", "view", "newTab", "fromRepo"])) return null;
+      for (const f of [r.runId, r.workspace]) if (f !== undefined && (!key(f) || byteLength(f) > MAX_KEY)) return null;
+      if (r.newTab !== undefined && r.newTab !== true) return null;
+      if (r.view !== undefined && r.view !== "album" && r.view !== "artists" && r.view !== "library") return null;
+      if (r.view !== undefined && (r.view === "album") !== (r.runId !== undefined)) return null;
+      if (r.fromRepo !== undefined && (r.view !== "album" || typeof r.fromRepo !== "string" || byteLength(r.fromRepo) > MAX_KEY)) return null;
       return v as LayoutRequest;
     case "fileUi":
       if (!key(r.tile) || Object.keys(r).some((k) => !FILE_UI_KEYS.has(k))) return null;
@@ -261,6 +379,10 @@ export function parseLayoutRequest(v: unknown): LayoutRequest | null {
       if (!optBool(r.places) || !optBool(r.preview) || !optBool(r.hidden)) return null;
       if ([r.view, r.zoom, r.places, r.preview, r.hidden].every((f) => f === undefined)) return null;
       return v as LayoutRequest;
+    case "replaceChat":
+      return parseReplaceChat(r);
+    case "switchTile":
+      return parseSwitchTile(r);
     default:
       return null;
   }

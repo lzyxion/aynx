@@ -8,6 +8,7 @@ import {
   forgetHook,
   hasHookMaterial,
   isHookSignalEvent,
+  lastHookSignal,
   parseAgentStatesSnapshot,
   parseAgentStateWire,
   signalsFromWire,
@@ -371,6 +372,14 @@ export function paneWorking(paneId: string): boolean {
 
 export function agentSignalsOf(paneId: string): AgentSignals | null {
   return signals[paneId] ?? null;
+}
+
+/** 상태 점의 표시 시효가 지나도 끝 신호를 못 받은 턴은 닫지 않는다. */
+export function agentTurnBusy(paneId: string): boolean {
+  const sig = signals[paneId];
+  if (!sig || sig.exitedAt !== null) return false;
+  const phase = lastHookSignal(sig);
+  return phase === "running" || phase === "permission" || sig.subagents.length > 0;
 }
 
 export function agentSubagentsOf(paneId: string): number {

@@ -3,7 +3,7 @@ import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { activeTab, applyMirrorTabs, focusedPane, mirrorLocalChoice } from "$lib/app/tabs.svelte.js";
 import { setMirrorRepaint, setMirrorWorkspaces } from "$lib/app/workspaces.svelte.js";
 import { setMirroredAgents } from "$lib/app/titles.svelte.js";
-import { mirrorAgentLink } from "$lib/app/agent-sessions.svelte.js";
+import { mirrorAgentLink, seedChatTileLink } from "$lib/app/agent-sessions.svelte.js";
 import { showNotice } from "$lib/app/notice";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { deserialize } from "$lib/tabs";
@@ -71,12 +71,6 @@ function trackLastView(): void {
 
 let workspaceRows = $state<MirrorWorkspace[]>([]);
 
-let homeWorkspaceId = $state<string | null>(null);
-
-export function mirrorHomeWorkspace(): string | null {
-  return homeWorkspaceId;
-}
-
 export function mirrorWorkspaces(): MirrorWorkspace[] {
   return workspaceRows;
 }
@@ -122,16 +116,18 @@ function apply(snap: MirrorSnapshot): void {
   // 워크스페이스를 탭보다 먼저 — 탭 모듈이 활성 탭을 고를 때 그 소속으로 거른다
   setMirrorWorkspaces(snap.workspaces, r.workspaceId);
   if (JSON.stringify(workspaceRows) !== JSON.stringify(snap.workspaces)) workspaceRows = snap.workspaces;
-  const homeWs = snap.workspace?.id ?? snap.workspaces[0]?.id ?? null;
-  if (homeWorkspaceId !== homeWs) homeWorkspaceId = homeWs;
   applyViews(snap, r.memory);
   placeholderKeys = r.placeholderKeys;
   placeholders.clear();
   for (const id of r.placeholders) placeholders.add(id);
   applyMirrorTabs(r.tabs, r.activeId, r.focus, !mobileLayout());
   // 타일 ↔ 대화 연결은 메인 PC 의 것으로 — 붙기 전 · 떼어 둔 동안의 신호를 원격은 못 받는다
-  for (const tab of r.tabs)
-    for (const p of listPanes(tab.root)) if (p.kind === "local" || p.kind === "ssh") mirrorAgentLink(p.id, p.agentLink);
+  for (const tab of r.tabs) {
+    for (const p of listPanes(tab.root)) {
+      if (p.kind === "local" || p.kind === "ssh") mirrorAgentLink(p.id, p.agentLink);
+      if (p.kind === "chat") seedChatTileLink(p);
+    }
+  }
 }
 
 async function fromFile(): Promise<MirrorSnapshot | null> {

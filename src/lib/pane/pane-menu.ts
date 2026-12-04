@@ -305,19 +305,19 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
               ? tr("pane.menu.copy_output.title.ready")
               : tr("pane.menu.copy_output.title.empty"),
         },
+        // tmux 타일에서도 스크롤백 저장은 살아 있다 — 버퍼는 간이 모드에도 있다(원격은 브라우저 다운로드)
+        {
+          action: "save-scrollback" as const,
+          label: tr("pane.menu.save_scrollback"),
+          icon: "file-down",
+          disabled: !ctx.hasScrollback,
+          title: ctx.hasScrollback
+            ? tr("pane.menu.save_scrollback.title.ready")
+            : tr("pane.menu.save_scrollback.title.empty"),
+        },
         ...(ctx.remoteWindow
           ? []
           : [
-              // tmux 타일에서도 스크롤백 저장은 살아 있다 — 버퍼는 간이 모드에도 있다
-              {
-                action: "save-scrollback" as const,
-                label: tr("pane.menu.save_scrollback"),
-                icon: "file-down",
-                disabled: !ctx.hasScrollback,
-                title: ctx.hasScrollback
-                  ? tr("pane.menu.save_scrollback.title.ready")
-                  : tr("pane.menu.save_scrollback.title.empty"),
-              },
               {
                 action: "session-log" as const,
                 label: tr("pane.menu.session_log"),

@@ -5,7 +5,7 @@ import type { PaneSpec, TabSpec } from "$lib/session/spec";
 // 채팅 잎이 터미널 AI 타일만 묻던 표시(독 점 · 프로젝트 위치 · 원격 거울)에 실리는지 — 상태 모듈은 모형으로 갈아 끼운다
 const state = vi.hoisted(() => {
   vi.stubGlobal("$state", <T>(value: T) => value);
-  return { tabs: [] as TabSpec[], chat: new Map<string, AgentStatus | null>(), home: "C:/Users/me" as string | null, kind: null as string | null };
+  return { tabs: [] as TabSpec[], chat: new Map<string, AgentStatus | null>(), home: "C:/Users/me" as string | null, kind: null as string | null, busy: false };
 });
 vi.mock("$lib/ipc", () => ({ isRemote: false, invoke: vi.fn(() => Promise.resolve()), listen: vi.fn(() => Promise.resolve(() => {})) }));
 vi.mock("$lib/workspaces/window-events", () => ({ requestWindow: vi.fn(() => Promise.resolve(null)) }));
@@ -21,8 +21,12 @@ vi.mock("$lib/app/local-home.svelte.js", () => ({ localHomeDir: () => state.home
 vi.mock("$lib/app/agent-status.svelte.js", () => ({
   agentKindOf: () => state.kind,
   agentStatusOf: () => null,
+  agentTurnBusy: () => state.busy,
   isLiveAgentPane: () => false,
 }));
+vi.mock("$lib/app/agent-sessions.svelte.js", () => ({ confirmedAgentLinkOf: () => null }));
+vi.mock("$lib/app/chat-tile-live.svelte.js", () => ({ chatTileReplacementBusy: () => state.busy }));
+vi.mock("$lib/app/tile-switch.svelte.js", () => ({ mirrorWaitingForChat: () => false }));
 vi.mock("$lib/app/pane-cwd.svelte.js", () => ({ localReportedFolder: () => null, reportedCwd: () => null }));
 vi.mock("$lib/app/project-list.svelte.js", () => ({ projects: () => [], projectById: () => null }));
 vi.mock("$lib/app/remote-home.svelte.js", () => ({ remoteHomeOf: () => null }));
@@ -87,5 +91,11 @@ describe("mirrorPaneView — 터미널 AI 타일", () => {
     state.kind = "gemini";
     expect(mirrorPaneView(local)).toEqual({});
     state.kind = null;
+  });
+
+  it("상태 점이 없어도 열린 턴은 전환 금지로 싣는다", () => {
+    state.busy = true;
+    expect(mirrorPaneView({ id: "p9", kind: "local" })).toEqual({ switchBusy: true });
+    state.busy = false;
   });
 });
