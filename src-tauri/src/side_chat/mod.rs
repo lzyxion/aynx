@@ -29,6 +29,7 @@ pub(crate) mod codex;
 pub(crate) mod event;
 pub(crate) mod guard;
 pub(crate) mod perm;
+mod speed;
 
 #[cfg(test)]
 mod tests;
@@ -104,6 +105,10 @@ pub(crate) trait Adapter: Send {
     fn cli(&self) -> Cli;
     fn handshake(&mut self) -> Vec<String>;
     fn on_line(&mut self, line: &str) -> Step;
+    /// 출력 공백이 길어진 채팅의 속도 표시를 일시정지한다.
+    fn speed_idle(&mut self) -> Option<Ev> {
+        None
+    }
     /// `client_id` 는 프런트의 낙관 표시 id — 받아들여지면 `userAccepted{clientId}` 로 돌아온다.
     fn encode_user(&mut self, text: &str, images: &[UserImage], client_id: Option<&str>) -> Result<Step, &'static str>;
     fn encode_interrupt(&mut self) -> Result<Step, &'static str>;

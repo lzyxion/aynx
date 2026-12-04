@@ -84,7 +84,7 @@ use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
 use crate::side_chat::event::{
     model_ok, PermKind, review_target, rewind_scope, slash_name_ok, task_id_ok, tier_ok, uuid_ok, word_ok, BgTask, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase,
-    SlashCommand, Steer, TaskView, TileAnswer, Tier, GOAL_BUDGETS, OBJECTIVE_CHARS,
+    SlashCommand, Steer, TaskView, TileAnswer, Tier, TurnSpeedView, GOAL_BUDGETS, OBJECTIVE_CHARS,
 };
 use crate::side_chat::{store, Cli, Decision, Ev};
 
@@ -256,6 +256,7 @@ pub(super) struct State {
     /// 마지막 `Ev::Commands` · `Ev::ContextUsage` · `Ev::Compaction{Done}` — 띄운 뒤에도 지우지 않는다.
     commands: Option<CommandsSeen>,
     context: Option<ContextSeen>,
+    speed: Option<TurnSpeedView>,
     last_compaction: Option<CompactSeen>,
     /// 마지막 `Ev::RewindCaps` — 띄운 뒤에도 지우지 않는다.
     rewind_caps: Option<RewindCaps>,
@@ -652,6 +653,7 @@ impl chat_proc::Host for ChatTile {
             }
             // 첫 턴 전의 새 대화는 CLI 에 아직 없다 — 턴이 선 뒤에만 이어 갈 대화 · 장부에 적는다.
             Ev::TurnStarted { .. } => {
+                st.speed = None;
                 if st.conv_seen.is_some() {
                     st.conversation = st.conv_seen.clone();
                 }
@@ -674,6 +676,8 @@ impl chat_proc::Host for ChatTile {
             Ev::CliCollab { mode, choices, .. } => st.cli_collab = Some(CliModeSeen { mode: mode.clone(), choices: choices.clone() }),
             Ev::Commands { commands, terminal } => st.commands = Some(CommandsSeen { commands: commands.clone(), terminal: terminal.clone() }),
             Ev::ContextUsage { used, window, source } => st.context = Some(ContextSeen { used: *used, window: *window, source }),
+            Ev::TurnSpeed { .. } => st.speed = TurnSpeedView::from_event(ev),
+            Ev::TurnEnded { .. } => st.speed.iter_mut().for_each(TurnSpeedView::finish),
             Ev::Compaction { phase: CompactPhase::Done, trigger, pre_tokens, post_tokens } => {
                 st.last_compaction = Some(CompactSeen { trigger: trigger.clone(), pre_tokens: *pre_tokens, post_tokens: *post_tokens })
             }
@@ -718,6 +722,7 @@ impl chat_proc::Host for ChatTile {
             Ev::BackgroundTasks { tasks } => st.background = tasks.clone(),
             Ev::UserAccepted { client_id: Some(c), .. } => st.queue.retain(|w| w.client_id != *c),
             Ev::Exited { .. } => {
+                st.speed.iter_mut().for_each(TurnSpeedView::finish);
                 st.rewinding = None;
                 st.rewind_ok = None;
                 st.cli_default = None;
@@ -1150,7 +1155,7 @@ fn op_seen(b: SeenBody) -> Value {
 
 /// 책임 창 · 구독 창 · 토큰 · 임시 경로 · 보낸 글 장부(`sent`)는 싣지 않는다 — 받아 둔 글(`queued`)은 사람 글 · 첨부 이름 · 상태만.
 fn snapshot(chat: &ChatTile, st: &State) -> Value {
-    json!({
+    let mut snap = json!({
         "chat": chat.id,
         "cli": st.cli,
         "model": st.model,
@@ -1185,7 +1190,11 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         // 판 46 — 턴 중 보내기를 받는다(옛 서버의 스냅숏에는 이 칸이 없다 · 창은 그때 턴 중 보내기를 막는다)
         "steer": true,
         "queued": queue::view(st),
-    })
+    });
+    if let Some(speed) = &st.speed {
+        snap["speed"] = json!(speed);
+    }
+    snap
 }
 
 fn list() -> Value {
@@ -1408,6 +1417,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             cli_collab: None,
                             commands: None,
                             context: None,
+                            speed: None,
                             last_compaction: None,
                             rewind_caps: None,
                             rewinding: None,

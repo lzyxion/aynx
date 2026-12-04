@@ -7,6 +7,36 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value;
 
+/// 마지막 출력 속도의 스냅숏. 사건의 `t` 없이 같은 칸 이름으로 보낸다.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TurnSpeedView {
+    tok_s: u32,
+    tokens: u64,
+    gen_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ttft_ms: Option<u64>,
+    samples: Vec<u16>,
+    live: bool,
+    paused: bool,
+    exact: bool,
+}
+
+impl TurnSpeedView {
+    pub(crate) fn from_event(ev: &Ev) -> Option<Self> {
+        let Ev::TurnSpeed { tok_s, tokens, gen_ms, ttft_ms, samples, live, paused, exact } = ev else { return None };
+        Some(Self {
+            tok_s: *tok_s, tokens: *tokens, gen_ms: *gen_ms, ttft_ms: *ttft_ms,
+            samples: samples.clone(), live: *live, paused: *paused, exact: *exact,
+        })
+    }
+
+    pub(crate) fn finish(&mut self) {
+        self.live = false;
+        self.paused = false;
+    }
+}
+
 /// 사람이 보낸 글 — `Debug` 는 길이만(로그 · `Debug` 에 본문을 남기지 않는다).
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -165,6 +195,20 @@ pub(crate) enum Ev {
         turn: Option<String>,
         outcome: Outcome,
         message: Option<String>,
+    },
+    /// 채팅 타일 · 사이드 채팅의 출력 생성 속도. 첫 토큰 대기와 도구 · 권한 대기는 생성 시간에서 뺀다.
+    TurnSpeed {
+        #[serde(rename = "tokS")]
+        tok_s: u32,
+        tokens: u64,
+        #[serde(rename = "genMs")]
+        gen_ms: u64,
+        #[serde(rename = "ttftMs", skip_serializing_if = "Option::is_none")]
+        ttft_ms: Option<u64>,
+        samples: Vec<u16>,
+        live: bool,
+        paused: bool,
+        exact: bool,
     },
     ModelChanged {
         model: String,

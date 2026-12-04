@@ -440,6 +440,23 @@ describe("보내기", () => {
   });
 });
 
+it("속도 스냅숏과 실시간 사건을 대화 꼬리와 별도로 반영한다", async () => {
+  server();
+  const speed = { tokS: 54, tokens: 27, genMs: 500, ttftMs: 800, samples: [54], live: true, paused: false, exact: false };
+  snapExtra = { status: "running", speed };
+  const tg = target();
+  observe(tg);
+  await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.speed).toEqual(speed));
+  const entries = chatTileLiveOf(tg.chat)?.state.entries;
+  emit(subs[0], tg.chat, { t: "turnSpeed", ...speed, paused: true });
+  expect(chatTileLiveOf(tg.chat)?.speed?.paused).toBe(true);
+  expect(chatTileLiveOf(tg.chat)?.state.entries).toBe(entries);
+  emit(subs[0], tg.chat, { t: "exited", code: 0, reason: "exit" });
+  expect(chatTileLiveOf(tg.chat)?.speed).toEqual({ ...speed, live: false });
+  emit(subs[0], tg.chat, { t: "turnStarted", turn: null });
+  expect(chatTileLiveOf(tg.chat)?.speed).toBeNull();
+});
+
 describe("모델 칩 · 끊긴 턴의 본 글", () => {
   it("칩은 고른 값(pick) — CLI 가 알린 실효 이름 · ready 의 모델로 바뀌지 않는다", async () => {
     server();

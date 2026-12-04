@@ -14,11 +14,13 @@ import {
   type BgTaskWire,
   type TaskViewWire,
   type TierView,
+  type TurnSpeedWire,
 } from "$lib/side-chat-api";
 import type { ChatTileCli } from "$lib/session/spec";
 
 /** 서버 `ID_PREFIX` 와 같은 값 */
 export const CHAT_TILE_PREFIX = "ct-";
+export type ChatTileSpeed = TurnSpeedWire;
 
 /** 그 뒤 사건은 `seq` 다음부터 */
 export interface ChatTileSnapshot {
@@ -46,6 +48,7 @@ export interface ChatTileSnapshot {
   /** 셋 다 한 번도 알리지 않았으면 `null` · 옛 서버는 칸이 없다 */
   commands?: ChatTileCommands | null;
   context?: ChatTileContext | null;
+  speed?: ChatTileSpeed | null;
   lastCompaction?: ChatTileCompaction | null;
   /** 한 번도 알리지 않았으면 `null` · 옛 서버는 칸이 없다 */
   rewind?: ChatTileRewindCaps | null;

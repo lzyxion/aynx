@@ -52,7 +52,7 @@ use super::event::{
     TaskView, TileAnswer, Tier, UserImage, BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, MCP_ROWS_MAX,
 };
 use super::claude::TILE_USE_TERMINAL;
-use super::Adapter;
+use super::{speed::SpeedMeter, Adapter};
 
 /// 확인한 버전의 시작 — CLI 가 며칠마다 올라 정확 일치로는 경고가 늘 뜨니 0.x 안에서 이 버전 이상을 받는다(0.x 는 minor 로 오른다).
 /// 그 밖(낮은 버전 · 1.0 이상 · 못 읽은 버전)은 `notice{untested-version}` 만 낸다.
@@ -557,6 +557,9 @@ pub(crate) struct Codex {
     tile: bool,
     /// 채팅 타일 · 사이드 채팅 — 맥락 사용량 · 압축 · MCP 상태 · CLI 기본 모델 · 속도 등급을 다룬다(프로듀서는 거짓). 모두 안정 API 라 악수는 그대로다.
     meters: bool,
+    speed: SpeedMeter,
+    total_out_seen: Option<u64>,
+    turn_out_base: u64,
     /// 사람이 고른 권한([`TILE_MODES`]) · 작업 모드([`COLLAB_MODES`]).
     perm_mode: Option<String>,
     collab_mode: Option<String>,
@@ -720,6 +723,9 @@ impl Codex {
             dropped: Dropped::default(),
             tile: false,
             meters: false,
+            speed: SpeedMeter::default(),
+            total_out_seen: None,
+            turn_out_base: 0,
             perm_mode: None,
             collab_mode: None,
             native: Native::default(),
@@ -1396,6 +1402,10 @@ impl Codex {
             // 사람 글 없이 서는 턴(목표 · resume 뒤 CLI 스스로)도 같은 길이다. 검토 턴은 여기 id(B)로만 끊긴다
             "turn/started" => {
                 self.live_turn = str_of(&p["turn"]["id"]);
+                if self.meters && !self.compact_req {
+                    self.turn_out_base = self.total_out_seen.unwrap_or(0);
+                    self.speed.on_turn_start_now();
+                }
                 let mut evs = vec![Ev::TurnStarted { turn: self.live_turn.clone() }];
                 if std::mem::take(&mut self.review_note) {
                     evs.push(Ev::Review { phase: ReviewPhase::Started, label: self.review_label.clone().unwrap_or_default(), text: None });
@@ -1439,6 +1449,9 @@ impl Codex {
                     });
                 }
                 evs.extend(review_mark);
+                if self.meters {
+                    evs.extend(self.speed.on_turn_end_now());
+                }
                 evs.push(Ev::TurnEnded { turn, outcome, message });
                 // 받아 줄 세웠는데 적히지 않은 끼워 넣기는 끊기에 버려진 것이다 — 턴 끝 뒤에 알려 서버가 새 턴으로 보낸다.
                 // 아직 답이 없는 것은 그 답(오류)이 알린다
@@ -1490,7 +1503,9 @@ impl Codex {
                 self.compact_trigger = Some(trigger);
                 self.compact_pre = self.last_used;
                 self.compact_post = None;
-                Ev::Compaction { phase: CompactPhase::Started, trigger: Some(trigger.into()), pre_tokens: None, post_tokens: None }
+                let mut step = Step::ev(Ev::Compaction { phase: CompactPhase::Started, trigger: Some(trigger.into()), pre_tokens: None, post_tokens: None });
+                step.evs.extend(self.speed.on_pause_now());
+                return step;
             }
             "item/completed" if self.meters && item["type"] == "contextCompaction" => {
                 let trigger = self.compact_trigger.take().unwrap_or(if self.compact_req { "manual" } else { "auto" });
@@ -1500,6 +1515,16 @@ impl Codex {
             // 맥락 사용량은 받기만 — 압축 직후의 `last` 는 `totalTokens` 만 차 있다
             "thread/tokenUsage/updated" if self.meters => {
                 let tu = &p["tokenUsage"];
+                if let Some(total) = tu["total"]["outputTokens"].as_u64() {
+                    self.total_out_seen = Some(total);
+                    if self.compact_trigger.is_none() {
+                        self.speed.on_exact_total(total.saturating_sub(self.turn_out_base));
+                    }
+                } else if self.compact_trigger.is_none() {
+                    if let Some(last_out) = tu["last"]["outputTokens"].as_u64() {
+                        self.speed.on_exact_step(last_out);
+                    }
+                }
                 let Some(total) = tu["last"]["totalTokens"].as_u64() else { return Step::default() };
                 let used = total.saturating_sub(tu["last"]["reasoningOutputTokens"].as_u64().unwrap_or(0));
                 if let Some(w) = tu["modelContextWindow"].as_u64() {
@@ -1524,7 +1549,11 @@ impl Codex {
                 return Step { evs, stdin: Vec::new() };
             }
             // 채팅 타일만 — 하위 에이전트를 띄운 표지가 에이전트 줄이다. 끝 · 다른 활동 표지 · 기다림(`wait`)은 따로 줄을 만들지 않는다(그 줄에 접힌다)
-            "item/started" | "item/completed" if self.tile && item["type"] == "subAgentActivity" => return self.on_spawn(item, method == "item/started"),
+            "item/started" | "item/completed" if self.tile && item["type"] == "subAgentActivity" => {
+                let mut step = self.on_spawn(item, method == "item/started");
+                self.speed.pause_for(&mut step.evs);
+                return step;
+            }
             "item/started" | "item/completed" if self.tile && item["type"] == "collabAgentToolCall" && item["tool"] == "wait" => return Step::default(),
             "item/commandExecution/outputDelta" => {
                 Ev::ToolOutput { item: p["itemId"].as_str().unwrap_or("").into(), text: p["delta"].as_str().unwrap_or("").into() }
@@ -1635,13 +1664,36 @@ impl Codex {
                 let code = if p["willRetry"] == true { "cli-retrying" } else { "cli-error" };
                 Ev::Notice { code, detail: p["error"]["message"].as_str().map(one_line) }
             }
+            "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta"
+            | "item/commandExecution/delta" | "item/fileChange/delta" | "item/plan/delta" if self.meters => {
+                // 계획(사이드) · 명령 · 편집 알림은 종전과 같이 모르는 알림으로 센다. 생성량에만 쓰고 글은 내지 않는다.
+                if !method.starts_with("item/reasoning/") {
+                    self.dropped.unknown += 1;
+                }
+                return Step { evs: self.speed_chunk(p).into_iter().collect(), stdin: Vec::new() };
+            }
             m if QUIET.contains(&m) || m.starts_with("item/reasoning/") => return Step::default(),
             _ => {
                 self.dropped.unknown += 1;
                 return Step::default();
             }
         };
-        Step::ev(ev)
+        let text_delta = matches!(ev, Ev::TextDelta { .. });
+        let mut step = Step::ev(ev);
+        if self.meters {
+            if text_delta {
+                step.evs.extend(self.speed_chunk(p));
+            }
+            self.speed.pause_for(&mut step.evs);
+        }
+        step
+    }
+
+    fn speed_chunk(&mut self, params: &Value) -> Option<Ev> {
+        if self.compact_trigger.is_some() {
+            return None;
+        }
+        self.speed.on_chunk_now(params["delta"].as_str()?)
     }
 
     fn resolve_all(&mut self, by: ResolvedBy) -> Vec<Ev> {
@@ -2140,7 +2192,13 @@ impl Adapter for Codex {
             }
         };
         match (v["method"].as_str().map(str::to_string), v.get("id").is_some()) {
-            (Some(m), true) => self.on_server_request(&v, &m),
+            (Some(m), true) => {
+                let mut step = self.on_server_request(&v, &m);
+                if self.meters && self.is_main(&v["params"]) {
+                    self.speed.pause_for(&mut step.evs);
+                }
+                step
+            }
             (Some(m), false) => self.on_notification(&v, &m),
             (None, true) => self.on_response(&v),
             (None, false) => {
@@ -2148,6 +2206,10 @@ impl Adapter for Codex {
                 Step::default()
             }
         }
+    }
+
+    fn speed_idle(&mut self) -> Option<Ev> {
+        self.speed.idle_now()
     }
 
     /// 채팅 타일의 스킬 항목은 글 뒤에 — 글의 `$이름` 도 그대로 간다(둘 다 실어도 주입은 한 번).
@@ -2516,5 +2578,32 @@ impl Adapter for Codex {
 
     fn dropped(&self) -> Dropped {
         self.dropped
+    }
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::*;
+    use crate::side_chat::tests::xopts;
+
+    #[test]
+    fn codex_uses_turn_delta_of_total_usage_and_preserves_drop_diagnostics() {
+        let mut a = Codex::new(&xopts(Mode::Fresh, &[])).with_meters();
+        let start = r#"{"method":"turn/started","params":{"turn":{"id":"t1"}}}"#;
+        let end = r#"{"method":"turn/completed","params":{"turn":{"id":"t1","status":"completed"}}}"#;
+        let reasoning = r#"{"method":"item/reasoning/textDelta","params":{"delta":"abcdefghijklmnop"}}"#;
+        let command = r#"{"method":"item/commandExecution/delta","params":{"delta":"abcdefghijklmnop"}}"#;
+        let usage = |n: u64| json!({"method": "thread/tokenUsage/updated", "params": {"tokenUsage": {"total": {"outputTokens": n}}}}).to_string();
+
+        a.on_line(&usage(120));
+        a.on_line(start);
+        let dropped = a.dropped().unknown;
+        a.speed.set_test_ms(600);
+        assert!(a.on_line(reasoning).evs.is_empty());
+        a.speed.set_test_ms(1_000);
+        assert!(matches!(&a.on_line(command).evs[..], [Ev::TurnSpeed { tokens: 8, ttft_ms: Some(600), .. }]));
+        assert_eq!(a.dropped().unknown, dropped + 1);
+        a.on_line(&usage(140));
+        assert!(matches!(&a.on_line(end).evs[..], [Ev::TurnSpeed { tok_s: 50, tokens: 20, exact: true, live: false, .. }, Ev::TurnEnded { .. }]));
     }
 }

@@ -83,7 +83,7 @@ fn handshake(a: &mut Agy) -> Step {
     a.on_line(&reply(lines(HANDSHAKE)[1], sent_id(&s.stdin[0])))
 }
 
-fn ready_tile() -> Agy {
+pub(super) fn ready_tile() -> Agy {
     let mut a = Agy::tile(&opts(Mode::Fresh, "", None));
     let s = handshake(&mut a);
     assert!(s.stdin.is_empty() && matches!(s.evs[0], Ev::Ready { .. }));

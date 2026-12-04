@@ -82,7 +82,7 @@ use super::ipc::WireError;
 use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
 use crate::orchestration::turn;
-use crate::side_chat::event::{model_ok, tier_ok, uuid_ok, word_ok, CompactPhase, Mode, ResolvedBy};
+use crate::side_chat::event::{model_ok, tier_ok, uuid_ok, word_ok, CompactPhase, Mode, ResolvedBy, TurnSpeedView};
 use crate::side_chat::perm::{self, ChatPerm, PermMode};
 use crate::side_chat::{agy, agy_side, claude, codex, store, Adapter, Cli, Decision, Ev};
 
@@ -170,6 +170,7 @@ struct State {
     perm: ChatPerm,
     /// 채팅 타일 스냅숏과 같은 칸들 — 띄운 뒤에도 지우지 않는다(다음 CLI 가 곧 다시 알린다). MCP 줄은 띄우면 `stale`.
     context: Option<ContextSeen>,
+    speed: Option<TurnSpeedView>,
     last_compaction: Option<CompactSeen>,
     mcp_status: Option<McpSeen>,
     /// 사람이 연 MCP 상태 읽기의 답을 기다린다 — 답이 오거나 [`MCP_WAIT`] 가 지나면 다음 읽기를 받는다.
@@ -281,6 +282,7 @@ impl chat_proc::Host for Chat {
                 self.cv.notify_all();
             }
             Ev::TurnStarted { .. } => {
+                st.speed = None;
                 if st.conv_seen.is_some() {
                     st.conversation = st.conv_seen.clone();
                 }
@@ -293,6 +295,7 @@ impl chat_proc::Host for Chat {
             }
             Ev::McpServers { names } => st.mcp = names.clone(),
             Ev::Exited { .. } => {
+                st.speed.iter_mut().for_each(TurnSpeedView::finish);
                 st.cli_default = None;
                 self.cv.notify_all();
             }
@@ -313,6 +316,8 @@ impl chat_proc::Host for Chat {
                 }
             }
             Ev::ContextUsage { used, window, source } => st.context = Some(ContextSeen { used: *used, window: *window, source }),
+            Ev::TurnSpeed { .. } => st.speed = TurnSpeedView::from_event(ev),
+            Ev::TurnEnded { .. } => st.speed.iter_mut().for_each(TurnSpeedView::finish),
             Ev::Compaction { phase: CompactPhase::Done, trigger, pre_tokens, post_tokens } => {
                 st.last_compaction = Some(CompactSeen { trigger: trigger.clone(), pre_tokens: *pre_tokens, post_tokens: *post_tokens })
             }
@@ -876,7 +881,7 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
 
 /// `links` 는 부르는 쪽이 채팅 잠금 앞에서 짓는다 — 권한 파일 읽기를 잠금 위에서 하지 않게.
 fn snapshot(chat: &Chat, st: &State, links: Value) -> Value {
-    json!({
+    let mut snap = json!({
         "links": links,
         "chat": chat.id,
         "cli": st.cli,
@@ -903,7 +908,11 @@ fn snapshot(chat: &Chat, st: &State, links: Value) -> Value {
         "cliModel": st.cli_model,
         "cliDefault": st.cli_default.as_ref().map(cli_default_view),
         "defaultKnown": false,
-    })
+    });
+    if let Some(speed) = &st.speed {
+        snap["speed"] = json!(speed);
+    }
+    snap
 }
 
 /// 연결이 이미 끊겼으면 덧붙이지 않는다. 모은 조각은 먼저 낸다 — 스냅숏 뒤 사건이 이어지게.
@@ -1027,6 +1036,7 @@ fn op_open(b: OpenBody, conn: u64) -> Result<Value, WireError> {
                         mcp: Vec::new(),
                         perm: perm0,
                         context: None,
+                        speed: None,
                         last_compaction: None,
                         mcp_status: None,
                         mcp_asked: None,
@@ -2149,6 +2159,45 @@ mod image_tests {
             assert_eq!(handle("side_chat_close", json!({ "chat": id }), 0).unwrap(), json!(true));
         }
         assert!(!holds_conversation(Cli::Claude, &held), "닫은 뒤");
+        set_fake_for_test(None);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn side_chat_snapshot_carries_speed_outside_the_live_tail() {
+        let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+        let base = std::env::temp_dir().join(format!("aynx-sidechat-speed-{}", crate::token::generate_token().unwrap()));
+        set_fake_for_test(Some(FakeCli {
+            exe: "no-such-cli.exe".into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            root: base.clone(),
+            mcp_port: None,
+            conv_roots: Vec::new(),
+        }));
+        let id = format!("sc-speed-{}", std::process::id());
+        let open = handle("side_chat_open", json!({ "chat": id, "cli": "claude", "model": "", "mode": {"kind": "fresh"}, "window": "main" }), 0).unwrap();
+        assert!(open.get("speed").is_none());
+        let chat = find(&id).unwrap();
+        {
+            let mut st = lock(&chat.st);
+            chat_proc::push(&*chat, &mut st, Ev::TurnStarted { turn: None });
+            let speed_ev = Ev::TurnSpeed {
+                tok_s: 54, tokens: 27, gen_ms: 500, ttft_ms: None, samples: vec![54], live: true, paused: true, exact: false,
+            };
+            chat_proc::push(&*chat, &mut st, speed_ev.clone());
+            let snap = snapshot(&chat, &st, json!([]));
+            let expected = serde_json::to_value(TurnSpeedView::from_event(&speed_ev).unwrap()).unwrap();
+            assert_eq!(snap["speed"], expected);
+            assert_eq!(snap["speed"]["tokS"], 54);
+            assert_eq!(snap["speed"]["genMs"], 500);
+            assert!(snap["speed"].get("ttftMs").is_none());
+            assert_eq!(snap["liveTurn"], json!([{"t": "turnStarted", "turn": null}]));
+            chat_proc::push(&*chat, &mut st, Ev::Exited { code: Some(0), reason: "exit" });
+            let snap = snapshot(&chat, &st, json!([]));
+            assert_eq!((&snap["speed"]["live"], &snap["speed"]["paused"]), (&json!(false), &json!(false)));
+        }
+        handle("side_chat_close", json!({ "chat": id }), 0).unwrap();
         set_fake_for_test(None);
         let _ = std::fs::remove_dir_all(base);
     }

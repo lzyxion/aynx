@@ -22,6 +22,17 @@ export type PermMode = "manual" | "auto";
 export type Outcome = "ok" | "interrupted" | "error";
 export type ExitReason = "closed" | "protocol" | "start-timeout" | "exit" | "crash";
 export type SideChatStatus = "stopped" | "starting" | "ready" | "running";
+
+export interface TurnSpeedWire {
+  tokS: number;
+  tokens: number;
+  genMs: number;
+  ttftMs?: number | null;
+  samples: number[];
+  live: boolean;
+  paused: boolean;
+  exact: boolean;
+}
 /** [이 대화에서 늘 허용] 이 실을 것의 요약 — 실을 값 자체는 서버 어댑터의 대기 장부에만 있다 */
 export interface SessionAllowView {
   /** `mcp` 의 `detail` = `서버 · 도구` */
@@ -82,6 +93,7 @@ export type SideChatEv =
   | { t: "commands"; commands: SlashCommandView[]; terminal: string[] }
   /** 받기만 한 맥락 사용량 · `window` 모름 = null(사이드 채팅은 판 48 부터) */
   | { t: "contextUsage"; used: number; window: number | null; source: string }
+  | ({ t: "turnSpeed" } & TurnSpeedWire)
   | { t: "compaction"; phase: "started" | "done"; trigger: string | null; preTokens: number | null; postTokens: number | null }
   /** 채팅 타일만 — 이 프로세스가 되감을 수 있는 범위 */
   | { t: "rewindCaps"; files: boolean; conversation: boolean }
@@ -241,6 +253,7 @@ export interface SideChatSnapshot {
   pending: PermissionEv[];
   /** 판 48 — 채팅 타일 스냅숏과 같은 이름 · 같은 꼴. 옛 서버는 칸이 없다(= 모름) */
   context?: ChatTileContext | null;
+  speed?: TurnSpeedWire | null;
   lastCompaction?: ChatTileCompaction | null;
   mcpStatus?: unknown;
   tier?: string | null;
@@ -394,7 +407,7 @@ export function sideChatList(): Promise<SideChatRow[]> {
 export const EV_TAGS: ReadonlySet<string> = new Set([
   "ready", "turnStarted", "userAccepted", "textDelta", "text", "toolStarted", "toolOutput", "toolFinished",
   "permission", "permissionResolved", "turnEnded", "modelChanged", "effortChanged", "notice", "mcpServers", "exited",
-  "permissionAuto", "permPolicy", "cliMode", "commands", "contextUsage", "compaction", "rewindCaps", "rewind",
+  "permissionAuto", "permPolicy", "cliMode", "commands", "contextUsage", "turnSpeed", "compaction", "rewindCaps", "rewind",
   "mcpStatus", "goal", "review", "serviceTiers", "cliDefault", "task", "backgroundTasks", "taskTurn", "cliCollab",
   "userQueued", "userDropped", "userBounced",
 ]);

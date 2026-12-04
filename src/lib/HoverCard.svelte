@@ -11,6 +11,7 @@
   let {
     anchor,
     side = "vertical",
+    prefer = "below",
     watch,
     minWidth,
     maxWidth,
@@ -23,6 +24,8 @@
     /** 뷰포트 좌표 */
     anchor: TooltipRect;
     side?: "vertical" | "left" | "right";
+    /** `side === "vertical"` 일 때 우선 놓는 쪽 */
+    prefer?: "above" | "below";
     /** 내용의 값 — 바뀌면 다시 잰다(읽기만 한다) */
     watch?: unknown;
     minWidth: number;
@@ -41,12 +44,13 @@
     const node = el;
     const a = anchor;
     const s = side;
+    const p = prefer;
     void watch;
     if (!node) return;
     const box = node.getBoundingClientRect();
     const size = { width: box.width, height: box.height };
     const view = { width: window.innerWidth, height: window.innerHeight };
-    pos = s === "vertical" ? placeTooltip(a, size, view) : placeBeside(a, size, view, s);
+    pos = s === "vertical" ? placeTooltip(a, size, view, p) : placeBeside(a, size, view, s);
   });
 </script>
 

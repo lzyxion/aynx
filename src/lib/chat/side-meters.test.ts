@@ -58,6 +58,16 @@ describe("metersOf — 판 48 스냅숏 칸", () => {
 });
 
 describe("foldMeters — 사건", () => {
+  it("스냅숏 · 속도 사건을 읽고 새 턴과 프로세스 종료를 반영한다", () => {
+    const speed = { tokS: 54, tokens: 27, genMs: 500, ttftMs: 800, samples: [48, 59], live: true, paused: false, exact: false };
+    const m = metersOf({ ...base, status: "running", speed }, null);
+    expect(m.speed).toEqual(speed);
+    const paused = foldMeters(m, { t: "turnSpeed", ...speed, paused: true }, "");
+    expect(paused.speed).toEqual({ ...speed, paused: true });
+    expect(foldMeters(paused, { t: "exited", code: 0, reason: "exit" }, "").speed).toEqual({ ...speed, live: false });
+    expect(foldMeters(paused, { t: "turnStarted", turn: "t2" }, "").speed).toBeNull();
+  });
+
   it("맥락 · 압축 끝 · 등급 표 · 준비의 모델", () => {
     let m = emptyMeters();
     m = foldMeters(m, { t: "contextUsage", used: 10, window: 100, source: "turn" }, "");

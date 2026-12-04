@@ -32,11 +32,13 @@ import {
   type ChatTileMode,
   type ChatTileRewindCaps,
   type ChatTileSnapshot,
+  type ChatTileSpeed,
   type ChatTileTiers,
   type GoalAction,
   type ReviewTargetWire,
 } from "$lib/chat-tile/chat-tile-api";
 import { COMPACT_WAIT_MS } from "$lib/chat-tile/chat-tile-context";
+import { speedOf } from "$lib/chat-tile/chat-tile-speed";
 import { reviewTargetError, reviewWireOf } from "$lib/chat-tile/chat-tile-review";
 import { claudeGoalSet, goalBudgetOk, goalObjectiveError, goalViewOf } from "$lib/chat-tile/chat-tile-goal";
 import { MCP_SLOW_MS, MCP_WAIT_MS, mcpRowsInherit, mcpRowsOf, mcpStatusOf, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
@@ -195,6 +197,7 @@ export interface ChatTileLive {
   /** `/` 메뉴 재료 — 서버가 알린 것 ?? 이 창이 같은 (cli, cwd) 에서 마지막으로 본 것(메모리뿐) ?? null */
   commands: ChatTileCommands | null;
   context: ChatTileContext | null;
+  speed: ChatTileSpeed | null;
   lastCompaction: ChatTileCompaction | null;
   /** 이 창이 본 압축 끝 줄 — 꼬리가 걷힌 뒤에도 타일이 떠 있는 동안 기록 쪽에 남긴다(메모리뿐 · 기록에서 짓지 않는다) */
   compactions: CompactTrace[];
@@ -512,6 +515,7 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     traces: prev?.traces ?? [],
     commands: prev?.commands ?? cachedCommands(tg.cli, tg.cwd),
     context: prev?.context ?? null,
+    speed: prev?.speed ?? null,
     lastCompaction: prev?.lastCompaction ?? null,
     compactions: prev?.compactions ?? [],
     compactBusy: prev?.compactBusy ?? false,
@@ -670,6 +674,7 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     collabMode: snap.cli !== "codex" ? null : modes.collabMode,
     commands: snap.commands ? commandsOf(snap.commands) : cachedCommands(snap.cli, tg.cwd),
     context: snap.context ?? null,
+    speed: speedOf(snap.speed),
     lastCompaction: snap.lastCompaction ?? null,
     compactBusy: base.compactBusy && snap.status !== "running",
     rewindCaps: snap.rewind === undefined ? base.rewindCaps : snap.rewind,
@@ -985,6 +990,9 @@ function apply(chat: string, e: ChatTileEvent): void {
     if (tg) cacheCommands(tg.cli, tg.cwd, l.commands);
   }
   if (ev.t === "contextUsage") l.context = { used: ev.used, window: ev.window ?? null, source: ev.source };
+  if (ev.t === "turnSpeed") l.speed = speedOf(ev);
+  if (ev.t === "turnStarted") l.speed = null;
+  if ((ev.t === "exited" || ev.t === "turnEnded") && l.speed?.live) l.speed = { ...l.speed, live: false, paused: false };
   if (ev.t === "compaction" && ev.phase === "done") {
     l.lastCompaction = { trigger: ev.trigger ?? null, preTokens: ev.preTokens ?? null, postTokens: ev.postTokens ?? null };
     l.compactions = addCompactTrace(l.compactions, ev.preTokens ?? null, ev.postTokens ?? null);

@@ -81,7 +81,12 @@ pub(super) fn on_line<H: Host>(h: &H, proc: ProcId, line: &str) {
 pub(super) fn flush_due<H: Host>(h: &H, proc: ProcId) {
     let mut st = h.state();
     let core = H::core(&mut st);
-    if core.id == proc && core.delta.as_ref().is_some_and(|d| d.since.elapsed() >= Duration::from_millis(DELTA_MS)) {
+    if core.id != proc {
+        return;
+    }
+    if let Some(ev) = core.proc.as_mut().and_then(|p| p.adapter.speed_idle()) {
+        push(h, &mut st, ev);
+    } else if core.delta.as_ref().is_some_and(|d| d.since.elapsed() >= Duration::from_millis(DELTA_MS)) {
         flush(h, &mut st);
     }
 }

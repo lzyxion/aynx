@@ -289,6 +289,7 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
     case "cliCollab":
     case "commands":
     case "contextUsage":
+    case "turnSpeed":
     case "rewindCaps":
     case "rewind":
     case "mcpStatus":

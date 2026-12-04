@@ -60,6 +60,11 @@ function snap(over: Partial<SideChatSnapshot> = {}): SideChatSnapshot {
   };
 }
 
+it("출력 속도 사건은 대화 꼬리를 건드리지 않는다", () => {
+  const s = foldLive(emptyLive(), { t: "textDelta", item: null, text: "hello" });
+  expect(foldLive(s, { t: "turnSpeed", tokS: 54, tokens: 27, genMs: 500, samples: [54], live: true, paused: false, exact: false })).toBe(s);
+});
+
 describe("foldLive — cliMode · cliCollab", () => {
   it("꼬리에 항목을 남기지 않고 같은 객체를 돌려준다(채팅 타일 상태 층이 따로 쥔다)", () => {
     const s = foldLive(emptyLive(), ready);

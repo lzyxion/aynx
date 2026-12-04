@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * 맥락 사용량 풍선 — 수 · 출처 · 마지막 압축 · [지금 압축]. 압축은 부르는 쪽이 한다(`runOnMenu` → 사람 op 하나 · 프로세스가 없으면 입력 칸에 넣기만).
+   * 텔레메트리 팝오버 — 맥락 사용량 · 압축 · MCP · 출력 속도. 압축은 부르는 쪽이 한다(`runOnMenu` → 사람 op 하나 · 프로세스가 없으면 입력 칸에 넣기만).
    * 지침 칸은 Claude 만 — Codex · Antigravity 압축은 지침을 받지 않는다(서버도 거절한다). `oncompact` 를 넘기지 않으면 압축 칸이 없다(Antigravity 사이드 채팅).
    * 마지막 압축은 압축 전 수만 보인다 — 압축 뒤 수는 CLI 마다 미터와 기준이 다르다.
    * MCP 요약 줄은 누르면 MCP 상태 풍선으로 바꿔 연다(부르는 쪽) — 이 풍선은 CLI 에 묻지 않는다.
@@ -9,6 +9,8 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import type { ChatTileCompaction } from "$lib/chat-tile/chat-tile-api";
   import { formatTokens, type ContextView } from "$lib/chat-tile/chat-tile-context";
+  import type { SpeedView } from "$lib/chat-tile/chat-tile-speed";
+  import ChatTileSpeedSpark from "$lib/chat-tile/ChatTileSpeedSpark.svelte";
   import type { SideChatStatus } from "$lib/side-chat-api";
   import type { Key } from "$lib/i18n/keys";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -17,6 +19,7 @@
   let {
     cli,
     view,
+    speed = null,
     last,
     source,
     status,
@@ -29,7 +32,8 @@
     onclose,
   }: {
     cli: ChatTileCli;
-    view: ContextView;
+    view: ContextView | null;
+    speed?: SpeedView | null;
     last: ChatTileCompaction | null;
     source: string;
     status: SideChatStatus;
@@ -57,7 +61,7 @@
 
   const n = (v: number) => v.toLocaleString();
   const big = $derived(
-    view.window === null || view.pct === null
+    view === null ? null : view.window === null || view.pct === null
       ? t("pane.chatTile.ctx.noWindow", { used: n(view.used) })
       : t("pane.chatTile.ctx.tokens", { used: n(view.used), window: n(view.window), pct: String(view.pct) }),
   );
@@ -139,62 +143,87 @@
 <div
   class="ctp menu-surface"
   class:touch
+  class:with-speed={!!speed}
   role="dialog"
-  aria-label={t("pane.chatTile.ctx.title")}
+  aria-label={t(view ? "pane.chatTile.ctx.title" : "pane.chatTile.speed.title")}
   tabindex="-1"
   bind:this={el}
   style="left:{left}px;top:{top}px{width !== null ? `;width:${width}px;min-width:0;max-width:none` : ''}"
   onkeydown={onKey}
   data-chat-tile-context-popover={cli}
 >
-  <div class="ctp-head">{t("pane.chatTile.ctx.title")}</div>
-  <div class="ctp-big" data-tone={view.tone} data-chat-tile-context-tokens>{big}</div>
-  {#if SOURCES.has(source)}
-    <div class="ctp-line" data-chat-tile-context-source={source}>{t(`pane.chatTile.ctx.src.${source}` as Key)}</div>
-  {/if}
-  {#if lastLine}
-    <div class="ctp-line" data-chat-tile-context-last>{lastLine}</div>
-  {/if}
-  {#if cli === "claude"}
-    <input
-      class="ctp-instr"
-      type="text"
-      maxlength="1000"
-      spellcheck="false"
-      autocomplete="off"
-      placeholder={t("pane.chatTile.ctx.instructions")}
-      aria-label={t("pane.chatTile.ctx.instructions")}
-      bind:value={instr}
-      data-chat-tile-compact-instr
-      onkeydown={(ev) => {
-        if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) {
-          ev.preventDefault();
-          compact();
-        }
-      }}
-    />
-  {/if}
-  {#if oncompact}
-    <button
-      type="button"
-      class="btn btn-primary btn-sm ctp-go"
-      aria-disabled={blocked === null ? undefined : "true"}
-      title={blocked ?? undefined}
-      data-chat-tile-compact
-      onclick={compact}>{t("pane.chatTile.ctx.compact")}</button
-    >
-    {#if blocked !== null}
-      <div class="ctp-why" data-chat-tile-compact-blocked>{blocked}</div>
+  {#if view}
+    <div class="ctp-head">{t("pane.chatTile.ctx.title")}</div>
+    <div class="ctp-big" data-tone={view.tone} data-chat-tile-context-tokens>{big}</div>
+    {#if SOURCES.has(source)}
+      <div class="ctp-line" data-chat-tile-context-source={source}>{t(`pane.chatTile.ctx.src.${source}` as Key)}</div>
     {/if}
-    <div class="ctp-note">{cli === "codex" ? t("pane.chatTile.ctx.codexNote") : t("pane.chatTile.ctx.autoNote")}</div>
+    {#if lastLine}
+      <div class="ctp-line" data-chat-tile-context-last>{lastLine}</div>
+    {/if}
+    {#if cli === "claude"}
+      <input
+        class="ctp-instr"
+        type="text"
+        maxlength="1000"
+        spellcheck="false"
+        autocomplete="off"
+        placeholder={t("pane.chatTile.ctx.instructions")}
+        aria-label={t("pane.chatTile.ctx.instructions")}
+        bind:value={instr}
+        data-chat-tile-compact-instr
+        onkeydown={(ev) => {
+          if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) {
+            ev.preventDefault();
+            compact();
+          }
+        }}
+      />
+    {/if}
+    {#if oncompact}
+      <button
+        type="button"
+        class="btn btn-primary btn-sm ctp-go"
+        aria-disabled={blocked === null ? undefined : "true"}
+        title={blocked ?? undefined}
+        data-chat-tile-compact
+        onclick={compact}>{t("pane.chatTile.ctx.compact")}</button
+      >
+      {#if blocked !== null}
+        <div class="ctp-why" data-chat-tile-compact-blocked>{blocked}</div>
+      {/if}
+      <div class="ctp-note">{cli === "codex" ? t("pane.chatTile.ctx.codexNote") : t("pane.chatTile.ctx.autoNote")}</div>
+    {/if}
+    {#if mcp && onmcp}
+      <button type="button" class="ctp-mcp" class:trouble={mcp.trouble > 0} data-chat-tile-context-mcp onclick={onmcp}
+        ><UiIcon name="mcp" size={13} /><span class="ctp-mcp-text">{t("pane.chatTile.mcp.summary", { total: mcp.total, trouble: mcp.trouble })}</span><UiIcon
+          name="chevron"
+          size={12}
+        /></button
+      >
+    {/if}
   {/if}
-  {#if mcp && onmcp}
-    <button type="button" class="ctp-mcp" class:trouble={mcp.trouble > 0} data-chat-tile-context-mcp onclick={onmcp}
-      ><UiIcon name="mcp" size={13} /><span class="ctp-mcp-text">{t("pane.chatTile.mcp.summary", { total: mcp.total, trouble: mcp.trouble })}</span><UiIcon
-        name="chevron"
-        size={12}
-      /></button
-    >
+  {#if speed}
+    <section class="ctp-speed" class:separated={!!view} data-chat-tile-speed-popover>
+      <div class="ctp-head">{t("pane.chatTile.speed.title")}</div>
+      <div class="ctp-speed-main" data-tone={speed.tone} class:muted={!speed.live || speed.paused}>
+        <div class="ctp-speed-reading">
+          <strong>{speed.label}</strong>
+          <span class="ctp-line">{t(speed.paused ? "pane.chatTile.speed.paused" : speed.exact ? "pane.chatTile.speed.exact" : "pane.chatTile.speed.estimated")}</span>
+        </div>
+        <ChatTileSpeedSpark {speed} large />
+      </div>
+      <dl class="ctp-speed-metrics">
+        {#if speed.ttftLabel !== null}
+          <dt>{t("pane.chatTile.speed.ttft")}</dt>
+          <dd>{speed.ttftLabel}</dd>
+        {/if}
+        <dt>{t("pane.chatTile.speed.output")}</dt>
+        <dd>{speed.tokensLabel}</dd>
+        <dt>{t("pane.chatTile.speed.genTime")}</dt>
+        <dd>{speed.genLabel}</dd>
+      </dl>
+    </section>
   {/if}
 </div>
 
@@ -237,6 +266,63 @@
     font-size: var(--t-xs);
     color: var(--fg-2);
     overflow-wrap: anywhere;
+  }
+
+  .ctp.with-speed {
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+  }
+
+  .ctp-speed {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  .ctp-speed.separated {
+    border-top: 1px solid var(--line);
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+  }
+
+  .ctp-speed-main {
+    min-width: 0;
+    color: var(--accent);
+  }
+
+  .ctp-speed-main[data-tone="slow"] {
+    color: var(--warn);
+  }
+
+  .ctp-speed-main[data-tone="fast"] {
+    color: var(--ok);
+  }
+
+  .ctp-speed-main.muted {
+    color: var(--fg-2);
+  }
+
+  .ctp-speed-reading {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    font-size: var(--t-lg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ctp-speed-metrics {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-1) var(--space-2);
+    margin: 0;
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+  }
+
+  .ctp-speed-metrics dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-1);
   }
 
   .ctp-instr {

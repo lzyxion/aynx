@@ -3,7 +3,7 @@
 import type { ChatTileContext } from "./chat-tile-api";
 
 export const CONTEXT_WARN = 70; // %
-/** 미터에 [압축] 단추가 선다 */
+/** 미터가 빨간 경고색으로 바뀐다 */
 export const CONTEXT_HIGH = 85; // %
 /** 압축 op 뒤 턴이 서지 않아도(CLI 가 받지 않음) 바쁨을 푼다 */
 export const COMPACT_WAIT_MS = 10_000;
@@ -15,9 +15,9 @@ export interface ContextView {
   pct: number | null;
   /** pct null 이면 "ok" */
   tone: "ok" | "warn" | "high";
-  /** 칩 글 — "36.1k / 1M" · window 모름이면 "36.1k" */
+  /** 상세 토큰 수 — "36.1k / 1M" · window 모름이면 "36.1k" (호버 카드 · 접근성 이름) */
   label: string;
-  /** 폰 칩 글 — "4%" · 모름이면 "36.1k" */
+  /** 칩 글 — "4%" · window 모름이면 "36.1k" */
   short: string;
   /** 압축 전 값을 다시 보이는 중(`preCompact`) — 다음 턴 값이 올 때까지 칩을 흐린다 */
   stale: boolean;

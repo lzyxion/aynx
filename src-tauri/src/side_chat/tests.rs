@@ -24,7 +24,7 @@ const S2: &str = "11111111-2222-4333-8444-000000000002";
 /// 재료의 가짜 Codex 스레드 id.
 const T1: &str = "01a00000-0000-7000-8000-000000000001";
 
-fn copts<'a>(mode: Mode<'a>, sid: &'a str) -> claude::Opts<'a> {
+pub(super) fn copts<'a>(mode: Mode<'a>, sid: &'a str) -> claude::Opts<'a> {
     claude::Opts {
         exe: "C:/bin/claude.exe",
         mode,
@@ -38,7 +38,7 @@ fn copts<'a>(mode: Mode<'a>, sid: &'a str) -> claude::Opts<'a> {
     }
 }
 
-fn xopts<'a>(mode: Mode<'a>, names: &'a [String]) -> codex::Opts<'a> {
+pub(super) fn xopts<'a>(mode: Mode<'a>, names: &'a [String]) -> codex::Opts<'a> {
     codex::Opts {
         exe: "C:/bin/codex.exe",
         mode,
@@ -1436,7 +1436,7 @@ fn producer_and_core_know_nothing_of_the_side_chat_policy() {
         }
     }
     assert!(include_str!("../server/chat_proc/mod.rs")
-        .contains("| Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } | Ev::UserQueued { .. } | Ev::UserDropped { .. } | Ev::UserBounced { .. } => return,"));
+        .contains("| Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::TurnSpeed { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } | Ev::UserQueued { .. } | Ev::UserDropped { .. } | Ev::UserBounced { .. } => return,"));
     assert!(!include_str!("../server/chat_proc/mod.rs").contains("Ev::Review"), "검토 표지는 지금 턴 꼬리에 남는다");
     // 프로듀서의 Codex 는 `approvalPolicy: never` 그대로
     assert!(include_str!("codex.rs").contains("self.approval = \"never\";"));

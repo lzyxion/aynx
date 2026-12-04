@@ -115,9 +115,9 @@ describe("agy 채팅의 권한 — Claude · Codex 와 같은 칩 · 메뉴 · �
 });
 
 describe("agy 채팅에서 가린 것", () => {
-  it("압축 · MCP 상태 줄 — 컨텍스트 고리 · 풍선에 넘기지 않는다", () => {
+  it("압축 · MCP 상태 줄 — 컨텍스트 풍선에 넘기지 않는다", () => {
     const face = src("./SideChatFace.svelte");
-    expect(face).toContain("oncompact={ctl.agy ? undefined : () => ctl.compact(null)}");
+    expect(face).toContain("oncompact={ctl.agy ? undefined : (x) => ctl.compactFromPopover(x)}");
     expect(face).toContain("mcp={ctl.agy ? null : ctl.mcpSum}");
     expect(src("./chat/side-chat-controls.svelte.ts")).toContain("return !this.agy && !!l && l.attached");
   });

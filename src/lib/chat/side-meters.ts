@@ -1,13 +1,15 @@
-// 사이드 채팅의 계기(맥락 사용량 · 마지막 압축 · MCP 상태 · Codex 속도 등급 · CLI 기본) — 스냅숏 · 사건을 채팅 타일과 같은 판정 함수로 접는 순수 층.
+// 사이드 채팅의 계기 — 스냅숏 · 사건을 채팅 타일과 같은 판정 함수로 접는 순수 층.
 // 칸 이름 · 꼴은 채팅 타일 스냅숏과 같다(서버 판 48). 옛 서버의 스냅숏에는 칸이 없다 — 모두 "모름"(표시 없음)으로 읽는다.
 
-import type { ChatTileCompaction, ChatTileContext, ChatTileMcpStatus, ChatTileTiers } from "$lib/chat-tile/chat-tile-api";
+import type { ChatTileCompaction, ChatTileContext, ChatTileMcpStatus, ChatTileSpeed, ChatTileTiers } from "$lib/chat-tile/chat-tile-api";
 import { mcpRowsInherit, mcpRowsOf, mcpStatusOf, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
+import { speedOf } from "$lib/chat-tile/chat-tile-speed";
 import { cliDefaultOf, tiersOf, tierWordOk, type ChatTileCliDefault } from "$lib/chat-tile/spec";
 import type { SideChatEv, SideChatSnapshot } from "$lib/side-chat-api";
 
 export interface SideMeters {
   context: ChatTileContext | null;
+  speed: ChatTileSpeed | null;
   lastCompaction: ChatTileCompaction | null;
   mcpStatus: ChatTileMcpStatus | null;
   /** 사람이 연 MCP 상태 읽기의 진행 — 시한은 부르는 쪽 */
@@ -27,6 +29,7 @@ export interface SideMeters {
 export function emptyMeters(): SideMeters {
   return {
     context: null,
+    speed: null,
     lastCompaction: null,
     mcpStatus: null,
     mcpAsk: null,
@@ -57,6 +60,7 @@ function compactionOf(raw: unknown): ChatTileCompaction | null {
 export function metersOf(snap: SideChatSnapshot, prev: SideMeters | null): SideMeters {
   return {
     context: contextOf(snap.context),
+    speed: speedOf(snap.speed),
     lastCompaction: compactionOf(snap.lastCompaction),
     mcpStatus: mcpStatusOf(snap.mcpStatus ?? null),
     mcpAsk: prev?.mcpAsk ?? null,
@@ -73,9 +77,13 @@ export function metersOf(snap: SideChatSnapshot, prev: SideMeters | null): SideM
 export function foldMeters(m: SideMeters, ev: SideChatEv, pick: string): SideMeters {
   switch (ev.t) {
     case "turnStarted":
-      return m.compactBusy ? { ...m, compactBusy: false } : m;
+      return m.compactBusy || m.speed ? { ...m, compactBusy: false, speed: null } : m;
     case "contextUsage":
       return { ...m, context: contextOf(ev) };
+    case "turnSpeed":
+      return { ...m, speed: speedOf(ev) };
+    case "turnEnded":
+      return m.speed?.live ? { ...m, speed: { ...m.speed, live: false, paused: false } } : m;
     case "compaction":
       return ev.phase === "done" ? { ...m, lastCompaction: compactionOf(ev) } : m;
     case "mcpStatus": {
@@ -93,7 +101,7 @@ export function foldMeters(m: SideMeters, ev: SideChatEv, pick: string): SideMet
     case "cliDefault":
       return { ...m, cliDefault: pick === "" ? cliDefaultOf(ev) : null };
     case "exited":
-      return { ...m, cliDefault: null, compactBusy: false };
+      return { ...m, cliDefault: null, compactBusy: false, speed: m.speed && { ...m.speed, live: false, paused: false } };
     default:
       return m;
   }

@@ -116,12 +116,12 @@ for (const w of [440, 360]) {
   await shot(`u3-narrow-${w}-mode-menu.png`);
   await press("Escape");
 }
-check("U3 360px — [압축] · 맥락 숫자 접힘(고리만)", [(await row())?.ctxWord, await ev(`!document.querySelector('${L} [data-chat-tile-compact-inline]')?.getBoundingClientRect().width`)], [false, true]);
+check("U3 360px — 바깥 [압축] 없음 · 맥락 숫자 접힘(고리만)", [(await row())?.ctxWord, await ev(`!document.querySelector('${L} [data-chat-tile-compact-inline]')`)], [false, true]);
 await size(440);
-check("U3 440px + [압축] — 숫자만 접힘 · [압축] 은 남음", [(await row())?.ctxWord, await ev(`document.querySelector('${L} [data-chat-tile-compact-inline]')?.getBoundingClientRect().width > 0`)], [false, true]);
+check("U3 440px — 바깥 [압축] 없음 · 맥락 숫자 보임", [(await row())?.ctxWord, await ev(`!document.querySelector('${L} [data-chat-tile-compact-inline]')`)], [true, true]);
 await emit({ t: "contextUsage", used: 36149, window: 1000000, source: "turn" }, C);
 await sleep(300);
-check("U3 440px · [압축] 없음 — 숫자 보임(목업 2절) · 360px — 고리만", [(await row())?.ctxWord, await size(360).then(row).then((x) => x?.ctxWord)], [true, false]);
+check("U3 440px — 숫자 보임 · 360px — 고리만", [(await row())?.ctxWord, await size(360).then(row).then((x) => x?.ctxWord)], [true, false]);
 await size(440);
 await shot("u3-narrow-440-plain.png");
 await setTheme("light");

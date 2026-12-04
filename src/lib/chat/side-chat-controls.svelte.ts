@@ -42,6 +42,7 @@ import { pendingPermissions } from "$lib/side-chat-live";
 import { emptyMeters, sideModelNow, type SideMeters } from "$lib/chat/side-meters";
 import { chatTileModelChip } from "$lib/chat-tile/chat-tile-view";
 import { contextView } from "$lib/chat-tile/chat-tile-context";
+import { speedView } from "$lib/chat-tile/chat-tile-speed";
 import { mcpSummary } from "$lib/chat-tile/chat-tile-mcp";
 import type { ChatTileMcpStatus } from "$lib/chat-tile/chat-tile-api";
 import { tierNowOf, tierRowsOf } from "$lib/chat-tile/spec";
@@ -201,6 +202,7 @@ export class SideChatControls {
   ctxOpen = $state(false);
   ctxBtn = $state<HTMLElement | null>(null);
   readonly ctxView = $derived(contextView(this.meters.context));
+  readonly speedView = $derived(speedView(this.meters.speed));
   /** 채팅 타일과 같다 — 턴 · 보내기 · 기다리는 카드 · 압축 중이면 막는다 */
   readonly canCompact = $derived.by(() => {
     const l = this.#live;
@@ -208,6 +210,7 @@ export class SideChatControls {
   });
 
   toggleCtx(el: HTMLElement): void {
+    if (!this.ctxView && !this.speedView) return;
     const was = this.ctxOpen;
     this.closeAll();
     this.ctxBtn = el;

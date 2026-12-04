@@ -32,7 +32,7 @@ use super::event::{
     BgTask, Cli, CompactPhase, Decision, Dropped, Ev, Mode, Outcome, PermKind, ResolvedBy, SlashCommand, Step, Steer, TaskView, TileAnswer, UserImage,
     BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, FILE_REF_PREFIX, HINT_BYTES,
 };
-use super::Adapter;
+use super::{speed::SpeedMeter, Adapter};
 
 /// 확인한 버전의 시작 — 같은 major · minor 의 이 patch 이상. 그 밖은 `notice{untested-version}` 만 낸다.
 pub(crate) const TESTED_FROM: [u64; 3] = [1, 5, 21];
@@ -228,6 +228,7 @@ pub(crate) struct Agy {
     mode_sent: Option<String>,
     ctx_sent: Option<(u64, Option<u64>)>,
     dropped: Dropped,
+    speed: SpeedMeter,
     /// 실은 Aynx 서버의 이름.
     mcp_server: Option<String>,
     /// `(url, 토큰)` — 세션 열기 줄을 지을 때 꺼내 쓰고 비운다.
@@ -292,6 +293,7 @@ impl Agy {
             mode_sent: None,
             ctx_sent: None,
             dropped: Dropped::default(),
+            speed: SpeedMeter::default(),
             mcp_server: o.mcp.as_ref().map(|m| m.name.to_string()),
             mcp_secret: o.mcp.as_ref().map(|m| (m.url.to_string(), m.token.to_string())),
             mcp_ext: carried(o).into_iter().map(ext_entry).collect(),
@@ -699,6 +701,7 @@ impl Agy {
                     None => (Outcome::Ok, None, "completed"),
                 };
                 evs.extend(self.finish_turn_tasks(task_status));
+                evs.extend(self.speed.on_turn_end_now());
                 evs.push(Ev::TurnEnded { turn: None, outcome, message });
                 Step { evs, stdin: Vec::new() }
             }
@@ -842,10 +845,15 @@ impl Agy {
                     self.text_open = true;
                 }
                 evs.push(Ev::TextDelta { item: Some(format!("agy-text-{}", self.text_item)), text: text.to_string() });
+                evs.extend(self.speed.on_chunk_now(text));
                 Step { evs, stdin: Vec::new() }
             }
-            // 생각 · 제목은 싣지 않는다
-            "agent_thought_chunk" | "session_info_update" => Step::default(),
+            // 생각은 생성량에만 쓰고 제목과 마찬가지로 글을 싣지 않는다.
+            "agent_thought_chunk" => Step {
+                evs: u["content"]["text"].as_str().and_then(|text| self.speed.on_chunk_now(text)).into_iter().collect(),
+                stdin: Vec::new(),
+            },
+            "session_info_update" => Step::default(),
             "available_commands_update" => {
                 if self.side {
                     return Step::default();
@@ -1270,7 +1278,7 @@ impl Adapter for Agy {
                 return Step::default();
             }
         };
-        match (v["method"].as_str().map(str::to_string), v.get("id").is_some()) {
+        let mut step = match (v["method"].as_str().map(str::to_string), v.get("id").is_some()) {
             (Some(m), true) => self.on_server_request(&v, &m),
             (Some(m), false) if m == "session/update" => self.on_update(&v["params"]["update"]),
             (None, true) => self.on_response(&v),
@@ -1278,7 +1286,13 @@ impl Adapter for Agy {
                 self.dropped.unknown += 1;
                 Step::default()
             }
-        }
+        };
+        self.speed.pause_for(&mut step.evs);
+        step
+    }
+
+    fn speed_idle(&mut self) -> Option<Ev> {
+        self.speed.idle_now()
     }
 
     /// 보내는 순간 턴을 연다 — agy 는 턴 시작을 알리지 않는다.
@@ -1291,6 +1305,7 @@ impl Adapter for Agy {
         let line = self.request(Req::Prompt, "session/prompt", json!({"sessionId": session, "prompt": prompt}));
         self.prompt = Some(self.seq);
         self.text_open = false;
+        self.speed.on_turn_start_now();
         Ok(Step {
             evs: vec![Ev::TurnStarted { turn: None }, Ev::UserAccepted { client_id: client_id.map(str::to_string), text: None, files: Vec::new() }],
             stdin: vec![line],
@@ -1460,5 +1475,29 @@ impl Adapter for Agy {
 
     fn dropped(&self) -> Dropped {
         self.dropped
+    }
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::*;
+    use crate::side_chat::tests_agy::ready_tile;
+
+    #[test]
+    fn agy_counts_hidden_thought_and_finishes_with_estimated_usage() {
+        let mut a = ready_tile();
+        let step = a.encode_user("hello", &[], None).unwrap();
+        let prompt: Value = serde_json::from_str(&step.stdin[0]).unwrap();
+        let chunk = |kind: &str| json!({
+            "method": "session/update",
+            "params": {"update": {"sessionUpdate": kind, "content": {"type": "text", "text": "abcdefghijklmnop"}}}
+        }).to_string();
+        a.speed.set_test_ms(850);
+        assert!(a.on_line(&chunk("agent_thought_chunk")).evs.is_empty());
+        a.speed.set_test_ms(1_250);
+        let text = a.on_line(&chunk("agent_message_chunk"));
+        assert!(matches!(&text.evs[..], [Ev::TextDelta { .. }, Ev::TurnSpeed { tokens: 8, ttft_ms: Some(850), .. }]));
+        let end = a.on_line(&json!({"id": prompt["id"], "result": {"stopReason": "end_turn"}}).to_string());
+        assert!(matches!(&end.evs[..], [.., Ev::TurnSpeed { tok_s: 20, tokens: 8, exact: false, live: false, .. }, Ev::TurnEnded { .. }]));
     }
 }

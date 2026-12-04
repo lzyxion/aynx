@@ -261,7 +261,7 @@ check("⑦ 사건 전 — 고르지 않은 Claude 칩 = Default(CLI 를 미리 �
 await shot("a1-dock-ring.png");
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(600))()`);
 await sleep(500);
-check("① 넓힌 독(600) — 수가 선다", (await meter(D)).word, "36.1k / 200k");
+check("① 넓힌 독(600) — 수가 선다", (await meter(D)).word, "18%");
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(380))()`);
 await sleep(500);
 

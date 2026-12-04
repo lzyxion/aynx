@@ -3727,7 +3727,7 @@ fn chat_tile_send_skills_rules() {
 
 /// 사건 셋은 스냅숏의 칸으로 남는다 — 처음엔 셋 다 `null` · 프로세스가 끝나도 남는다 · 지금 턴 꼬리에는 압축 표지만(목록 · 사용량은 칸이 맞춘다).
 #[test]
-fn chat_tile_snapshot_carries_commands_and_context() {
+fn chat_tile_snapshot_carries_commands_context_and_speed() {
     use super::super::chat_proc;
     use crate::side_chat::event::{CompactPhase, SlashCommand};
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
@@ -3739,6 +3739,7 @@ fn chat_tile_snapshot_carries_commands_and_context() {
     let a = new_id(310);
     let snap = open_cli(&a, "claude", &cwd, Value::Null).unwrap();
     assert_eq!((&snap["commands"], &snap["context"], &snap["lastCompaction"]), (&Value::Null, &Value::Null, &Value::Null));
+    assert!(snap.get("speed").is_none());
     let chat = super::find(&a).unwrap();
     let cmd = SlashCommand { name: "compact".into(), description: "Free up context".into(), hint: "<instructions>".into(), kind: "builtin", aliases: vec![] };
     {
@@ -3746,6 +3747,9 @@ fn chat_tile_snapshot_carries_commands_and_context() {
         chat_proc::push(&*chat, &mut st, Ev::TurnStarted { turn: None });
         chat_proc::push(&*chat, &mut st, Ev::Commands { commands: vec![cmd], terminal: vec!["doctor".into()] });
         chat_proc::push(&*chat, &mut st, Ev::ContextUsage { used: 36149, window: Some(1000000), source: "turn" });
+        chat_proc::push(&*chat, &mut st, Ev::TurnSpeed {
+            tok_s: 54, tokens: 27, gen_ms: 500, ttft_ms: Some(800), samples: vec![51, 57], live: true, paused: true, exact: false,
+        });
         chat_proc::push(&*chat, &mut st, Ev::Compaction { phase: CompactPhase::Started, trigger: Some("manual".into()), pre_tokens: None, post_tokens: None });
         let snap = super::snapshot(&chat, &st);
         assert_eq!(snap["lastCompaction"], Value::Null, "시작만으로는 남지 않는다");
@@ -3761,13 +3765,18 @@ fn chat_tile_snapshot_carries_commands_and_context() {
     };
     let snap = attach(&a);
     want(&snap);
+    assert_eq!(snap["speed"], json!({
+        "tokS": 54, "tokens": 27, "genMs": 500, "ttftMs": 800, "samples": [51, 57], "live": true, "paused": true, "exact": false,
+    }));
     let tail: Vec<&str> = snap["liveTurn"].as_array().unwrap().iter().map(|e| e["t"].as_str().unwrap_or("")).collect();
     assert_eq!(tail, ["turnStarted", "compaction", "compaction"], "목록 · 사용량은 꼬리에 없다");
     {
         let mut st = super::lock(&chat.st);
         chat_proc::push(&*chat, &mut st, Ev::Exited { code: Some(0), reason: "exit" });
     }
-    want(&attach(&a));
+    let stopped = attach(&a);
+    want(&stopped);
+    assert_eq!((&stopped["speed"]["live"], &stopped["speed"]["paused"]), (&json!(false), &json!(false)));
     // 다시 열기(다음 띄우기의 뜻)에도 지우지 않는다
     want(&open_cli(&a, "claude", &cwd, Value::Null).unwrap());
     let rows = handle("chat_tile_list", json!({}), 0).unwrap().to_string();

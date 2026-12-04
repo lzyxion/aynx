@@ -230,7 +230,7 @@ GC = gs.chat.chatId;
 await emit(READY_C, GC);
 await emit({ t: "contextUsage", used: 36149, window: 1000000, source: "turn" }, GC);
 await sleep(300);
-check("S11 contextUsage{36149, 1M} → 미터 36.1k / 1M · 중성 · 모드 칩 왼쪽 · 인라인 [압축] 없음", await meter(), { tone: "ok", text: "36.1k / 1M", inline: null, leftOfMode: true, inBox: true });
+check("S11 contextUsage{36149, 1M} → 미터 4% · 중성 · 모드 칩 왼쪽 · 인라인 [압축] 없음", await meter(), { tone: "ok", text: "4%", inline: null, leftOfMode: true, inBox: true });
 await shot("g-s11-meter-ok.png");
 await emit({ t: "contextUsage", used: 720000, window: 1000000, source: "turn" }, GC);
 await sleep(250);
@@ -238,7 +238,7 @@ check("S11 72% → warn", (await meter())?.tone, "warn");
 await shot("g-s11-meter-warn.png");
 await emit({ t: "contextUsage", used: 900000, window: 1000000, source: "turn" }, GC);
 await sleep(250);
-check("S11 90% → high · 인라인 [압축]", await meter(), { tone: "high", text: "900k / 1M", inline: "on", leftOfMode: true, inBox: true });
+check("S11 90% → high · 바깥 [압축] 없음", await meter(), { tone: "high", text: "90%", inline: null, leftOfMode: true, inBox: true });
 await shot("g-s11-meter-high.png");
 check("S11 미터 누름 → 풍선", await openPop(), true);
 check("S11 풍선 제목 · 이름표 = \"컨텍스트 사용량\"", await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); return JSON.stringify([p?.querySelector('.ctp-head')?.textContent.trim() ?? null, p?.getAttribute('aria-label') ?? null]); })()`),
@@ -256,8 +256,8 @@ check("S11 [지금 압축] → chat_tile_compact 열쇠 chat · epoch · instruc
 await emit({ t: "turnStarted", turn: null }, GC);
 await emit({ t: "compaction", phase: "started", trigger: "manual", preTokens: null, postTokens: null }, GC);
 await sleep(300);
-check("S12 started → \"압축하는 중\" 알림 · [중지] · 인라인 [압축] 흐림", [await noticeOf("compacting"), await ev(`!!document.querySelector('${STOP}')`), (await meter())?.inline],
-  ["컨텍스트를 압축하는 중…", true, "true"]);
+check("S12 started → \"압축하는 중\" 알림 · [중지] · 바깥 [압축] 없음", [await noticeOf("compacting"), await ev(`!!document.querySelector('${STOP}')`), (await meter())?.inline],
+  ["컨텍스트를 압축하는 중…", true, null]);
 // 하는 중 줄의 표시 = 앱의 고리 스피너(`BusyRing`) — 도는 아이콘(`>>` 겹화살표 sync)이 아니다 · 줄 높이는 아이콘 줄 그대로
 check("S12 하는 중 줄 — 고리 스피너 하나 · 아이콘 svg 없음 · 13px 상자 · 돈다", await evj(`(() => { const n = document.querySelector('${L} [data-chat-tile-notice="compacting"]'); const r = n?.querySelector('[data-busy-ring]'); const b = r?.getBoundingClientRect(); const ring = r?.firstElementChild; return JSON.stringify([n?.querySelectorAll('[data-busy-ring]').length ?? 0, n?.querySelectorAll('svg').length ?? -1, b ? [Math.round(b.width), Math.round(b.height)] : null, ring ? getComputedStyle(ring).animationName.includes('busy-ring-spin') : false, r?.getAttribute('aria-hidden')]); })()`),
   [1, 0, [13, 13], true, "true"]);
@@ -328,8 +328,9 @@ await clickAt(`document.querySelector('[data-chat-tile-context-popover] [data-ch
 check("S13 stopped Claude [지금 압축] → 칸 \"/compact keep auth\" · invoke 없음 · 풍선 닫힘",
   [(await fieldState()).value, (await callsOf("chat_tile_compact", g0)).length, (await callsOf("chat_tile_send", g0)).length, await popOf()], ["/compact keep auth", 0, 0, null]);
 await setField("");
-await clickAt(`document.querySelector('${L} [data-chat-tile-compact-inline]')`);
-check("S13 인라인 [압축] 도 칸에 \"/compact \" 만", [(await fieldState()).value, (await callsOf("chat_tile_compact", g0)).length], ["/compact ", 0]);
+await openPop();
+await clickAt(`document.querySelector('[data-chat-tile-context-popover] [data-chat-tile-compact]')`);
+check("S13 지침 없는 [지금 압축] 도 칸에 \"/compact \" 만", [(await fieldState()).value, (await callsOf("chat_tile_compact", g0)).length], ["/compact ", 0]);
 await setField("");
 
 // 작은 타일(560×400) — 메뉴 · 미터 · 풍선이 화면 안 · 친 글을 덮지 않는다
@@ -1054,9 +1055,10 @@ g0 = await callCount();
 await press("Enter");
 check("S14 원격 — 쳐서 보낸 /clear 는 잎을 갈지 않고 보내지도 않는다", [(await chatSpec())?.chat?.chatId, (await callsOf("chat_tile_send", g0)).length, (await callsOf("chat_tile_close", g0)).length], [CHAT, 0, 0]);
 await setField("");
-await clickAt(`document.querySelector('${L} [data-chat-tile-compact-inline]')`);
+await openPop();
+await clickAt(`document.querySelector('[data-chat-tile-context-popover] [data-chat-tile-compact]')`);
 gcomp = await callsOf("chat_tile_compact", g0);
-check("S14 원격 — 인라인 [압축] → chat_tile_compact", gcomp.map((a) => [a.chat, a.instructions]), [[CHAT, null]]);
+check("S14 원격 — 팝오버 [지금 압축] → chat_tile_compact", gcomp.map((a) => [a.chat, a.instructions]), [[CHAT, null]]);
 await emit({ t: "turnStarted", turn: null }, CHAT);
 await emit({ t: "turnEnded", turn: null, outcome: "ok", message: null }, CHAT);
 await sleep(500);

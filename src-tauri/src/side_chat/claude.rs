@@ -47,7 +47,7 @@ use super::event::{
     McpRow, Mode, Outcome, PermKind, ResolvedBy, RewindMore, RewindPhase, SessionAllow, SlashCommand, Step, TaskNote, TaskView, TileAnswer, UserImage, ALIASES_MAX,
     BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, HINT_BYTES, REWIND_FILES_MAX, REWIND_PATH_BYTES,
 };
-use super::Adapter;
+use super::{speed::SpeedMeter, Adapter};
 
 /// 확인한 버전의 시작 — CLI 가 며칠마다 올라 정확 일치로는 경고가 늘 뜨니 같은 major · minor 의 이 patch 이상을 받는다.
 /// 그 밖(낮은 버전 · 계열이 바뀐 버전 · 못 읽은 버전)은 `notice{untested-version}` 만 낸다.
@@ -408,6 +408,7 @@ pub(crate) struct Claude {
     tile: bool,
     /// 채팅 타일 · 사이드 채팅 — 맥락 사용량 · 압축 · MCP 상태 · CLI 기본 모델을 다룬다(프로듀서는 거짓). CLI 인자는 바꾸지 않는다.
     meters: bool,
+    speed: SpeedMeter,
     cwd: String,
     /// 채팅 타일 — CLI 가 알린 지금 권한 모드 · 마지막으로 낸 `(모드, 고를 수 있는 값)`.
     mode: Option<String>,
@@ -616,6 +617,7 @@ impl Claude {
             dropped: Dropped::default(),
             tile: false,
             meters: false,
+            speed: SpeedMeter::default(),
             cwd: String::new(),
             mode: None,
             mode_sent: None,
@@ -910,6 +912,15 @@ impl Claude {
         self.context_ev(used, self.window, "turn")
     }
 
+    fn open_turn(&mut self, evs: &mut Vec<Ev>) {
+        self.in_turn = true;
+        self.last_usage = None;
+        if self.meters {
+            self.speed.on_turn_start_now();
+        }
+        evs.push(Ev::TurnStarted { turn: None });
+    }
+
     /// 압축이 턴을 연다 — 사람이 친 `/compact` 는 그 말풍선(`queued`)과, 압축 op 의 줄은 말풍선 없이.
     fn open_compact_turn(&mut self, evs: &mut Vec<Ev>) {
         let op = std::mem::take(&mut self.compact_op);
@@ -921,6 +932,7 @@ impl Claude {
                 evs.push(Ev::UserAccepted { client_id: self.queued.pop_front().and_then(|q| q.client), text: None, files: Vec::new() });
             }
         }
+        evs.extend(self.speed.on_pause_now());
         self.compacting = true;
         evs.push(Ev::Compaction { phase: CompactPhase::Started, trigger: op.then(|| "manual".to_string()), pre_tokens: None, post_tokens: None });
     }
@@ -935,9 +947,7 @@ impl Claude {
         let client = self.queued.remove(at).and_then(|q| q.client);
         let mut evs = Vec::new();
         if !self.in_turn {
-            self.in_turn = true;
-            self.last_usage = None;
-            evs.push(Ev::TurnStarted { turn: None });
+            self.open_turn(&mut evs);
         }
         evs.push(Ev::UserAccepted { client_id: client, text: None, files: Vec::new() });
         Step { evs, stdin: Vec::new() }
@@ -1403,7 +1413,13 @@ impl Adapter for Claude {
         }
         match v["type"].as_str().unwrap_or("") {
             "control_response" => self.on_control_response(&v),
-            "control_request" => self.on_control_request(&v),
+            "control_request" => {
+                let mut step = self.on_control_request(&v);
+                if self.meters && !v["request"]["agent_id"].is_string() {
+                    self.speed.pause_for(&mut step.evs);
+                }
+                step
+            }
             "control_cancel_request" => {
                 let id = v["request_id"].as_str().unwrap_or("");
                 if self.pending.remove(id).is_some() {
@@ -1426,9 +1442,7 @@ impl Adapter for Claude {
                     // 상태 줄 없이 온 압축 — 말풍선 없이 연다
                     self.open_compact_turn(&mut evs);
                 } else if !self.in_turn {
-                    self.in_turn = true;
-                    self.last_usage = None;
-                    evs.push(Ev::TurnStarted { turn: None });
+                    self.open_turn(&mut evs);
                     // 채팅 타일 — 보낸 글이 없는데 선 턴은 CLI 가 스스로 연 것(백그라운드 작업 끝 알림 · 실측)이다. 사람 말풍선과 짝짓지 않는다.
                     // 글이 대기 중이면 사람 턴으로 본다 — 알림 턴이었는지는 끝의 `origin` 으로만 안다(`settle_auto`)
                     if self.tile && self.queued.is_empty() {
@@ -1460,12 +1474,25 @@ impl Adapter for Claude {
             }
             "stream_event" => {
                 let e = &v["event"];
-                match (e["type"].as_str(), e["delta"]["type"].as_str(), e["delta"]["text"].as_str()) {
-                    (Some("content_block_delta"), Some("text_delta"), Some(t)) if !t.is_empty() => {
-                        Step::ev(Ev::TextDelta { item: None, text: t.to_string() })
-                    }
-                    _ => Step::default(),
+                if e["type"] != "content_block_delta" {
+                    return Step::default();
                 }
+                let delta = &e["delta"];
+                let (field, visible) = match delta["type"].as_str() {
+                    Some("text_delta") => ("text", true),
+                    Some("thinking_delta") => ("thinking", false),
+                    Some("input_json_delta") => ("partial_json", false),
+                    _ => return Step::default(),
+                };
+                let Some(text) = delta[field].as_str().filter(|t| !t.is_empty()) else { return Step::default() };
+                let mut evs = Vec::new();
+                if visible {
+                    evs.push(Ev::TextDelta { item: None, text: text.to_string() });
+                }
+                if self.meters && !self.compacting {
+                    evs.extend(self.speed.on_chunk_now(text));
+                }
+                Step { evs, stdin: Vec::new() }
             }
             "assistant" => {
                 let mut evs = Vec::new();
@@ -1484,8 +1511,15 @@ impl Adapter for Claude {
                                 evs.extend(self.context_ev(used, window, "command"));
                             }
                         }
-                    } else if let Some(n) = Some(usage_sum(&m["usage"])).filter(|n| *n > 0) {
-                        self.last_usage = Some(n);
+                    } else {
+                        if let Some(n) = Some(usage_sum(&m["usage"])).filter(|n| *n > 0) {
+                            self.last_usage = Some(n);
+                        }
+                        if !self.compacting {
+                            if let Some(n) = m["usage"]["output_tokens"].as_u64() {
+                                self.speed.on_exact_step(n);
+                            }
+                        }
                     }
                 }
                 for p in v["message"]["content"].as_array().into_iter().flatten() {
@@ -1508,6 +1542,9 @@ impl Adapter for Claude {
                         }
                         _ => {}
                     }
+                }
+                if self.meters {
+                    self.speed.pause_for(&mut evs);
                 }
                 Step { evs, stdin: Vec::new() }
             }
@@ -1565,12 +1602,16 @@ impl Adapter for Claude {
                     }
                     let compacted = self.after_boundary;
                     evs.extend(self.turn_usage(&v, !compacted));
+                    if let Some(n) = v["usage"]["output_tokens"].as_u64().filter(|n| *n > 0) {
+                        self.speed.on_exact_total(n);
+                    }
                     self.after_boundary = false;
                     self.compact_op = false;
                     self.last_usage = None;
                     self.compacting = false;
                     self.compact_stop = false;
                     self.compact_failed = false;
+                    evs.extend(self.speed.on_turn_end_now());
                 }
                 evs.push(Ev::TurnEnded { turn: None, outcome, message });
                 Step { evs, stdin: Vec::new() }
@@ -1610,6 +1651,10 @@ impl Adapter for Claude {
         }
         self.queued.push_back(Queued { client: client_id.map(str::to_string), uuid });
         Ok(Step::line(line.to_string()))
+    }
+
+    fn speed_idle(&mut self) -> Option<Ev> {
+        self.speed.idle_now()
     }
 
     fn encode_interrupt(&mut self) -> Result<Step, &'static str> {
@@ -1850,5 +1895,34 @@ impl Adapter for Claude {
 
     fn dropped(&self) -> Dropped {
         self.dropped
+    }
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::*;
+    use crate::side_chat::tests::copts;
+
+    #[test]
+    fn claude_counts_hidden_deltas_and_replaces_step_usage_with_result_usage() {
+        let opts = copts(Mode::Fresh, "11111111-2222-4333-8444-000000000001");
+        let mut a = Claude::new(&opts).with_meters();
+        let mut producer = Claude::new(&opts);
+        let start = r#"{"type":"system","subtype":"init"}"#;
+        let thought = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"abcdefghijklmnop"}}}"#;
+        let input = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"abcdefghijklmnop"}}}"#;
+        a.on_line(start);
+        producer.on_line(start);
+        a.speed.set_test_ms(700);
+        assert!(a.on_line(thought).evs.is_empty());
+        a.speed.set_test_ms(1_100);
+        assert!(matches!(&a.on_line(input).evs[..], [Ev::TurnSpeed { tokens: 8, ttft_ms: Some(700), live: true, .. }]));
+        assert!(producer.on_line(input).evs.is_empty());
+
+        let tool = r#"{"type":"assistant","message":{"usage":{"output_tokens":12},"content":[{"type":"tool_use","name":"Read","id":"tool"}]}}"#;
+        assert!(matches!(&a.on_line(tool).evs[..], [Ev::ToolStarted { .. }, Ev::TurnSpeed { paused: true, gen_ms: 400, .. }]));
+        a.speed.set_test_ms(4_000);
+        let done = a.on_line(r#"{"type":"result","usage":{"output_tokens":20}}"#);
+        assert!(matches!(&done.evs[..], [Ev::TurnSpeed { tok_s: 50, tokens: 20, exact: true, live: false, .. }, Ev::TurnEnded { .. }]));
     }
 }

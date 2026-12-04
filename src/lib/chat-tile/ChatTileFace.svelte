@@ -84,6 +84,7 @@
     type SlashEntry,
   } from "$lib/chat-tile/chat-tile-slash";
   import { contextView } from "$lib/chat-tile/chat-tile-context";
+  import { speedView } from "$lib/chat-tile/chat-tile-speed";
   import { cancellable, slashText } from "$lib/chat-tile/chat-tile-queue";
   import { composerFillFor, registerComposerFill, setComposerText } from "$lib/chat-tile/composer-text";
   import { isImeKey } from "$lib/pane/composer-keys";
@@ -858,14 +859,16 @@
 
   let faceEl = $state<HTMLElement | null>(null);
   const ctxView = $derived(contextView(live?.context ?? null));
+  const outputSpeed = $derived(speedView(live?.speed ?? null));
   const canCompact = $derived(!!live && !working && pendingN === 0 && !live.gone && !!live.attached);
   let ctxOpen = $state(false);
   let ctxBtn = $state<HTMLElement | null>(null);
   $effect(() => {
-    if (!ctxView || !visible || live?.gone) ctxOpen = false;
+    if ((!ctxView && !outputSpeed) || !visible || live?.gone) ctxOpen = false;
   });
 
   function toggleCtx(el: HTMLElement): void {
+    if (!ctxView && !outputSpeed) return;
     ctxBtn = el;
     modelOpen = false;
     modeOpen = false;
@@ -1195,7 +1198,7 @@
         return true;
       }
       case "context": {
-        const el = faceEl?.querySelector<HTMLElement>("[data-chat-tile-context]");
+        const el = faceEl?.querySelector<HTMLElement>("[data-chat-tile-context], [data-chat-tile-telemetry]");
         if (!el) return true;
         closeRewindUi();
         closeExtras();
@@ -1728,15 +1731,14 @@
     onclick={() => pickEl?.click()}><UiIcon name="plus" size={20} /></button
   >
   <span class="lead-gap" aria-hidden="true"></span>
-  {#if ctxView}
+  {#if ctxView || outputSpeed}
     <ChatTileContextMeter
       view={ctxView}
+      speed={outputSpeed}
       busy={working}
-      {canCompact}
       open={ctxOpen}
       touch={phone}
       ontoggle={toggleCtx}
-      oncompact={() => startCompact(null)}
     />
   {/if}
   {#if bgView}
@@ -1910,10 +1912,11 @@
       <ChatTileModeMenu cli={target.cli} view={modeView} trigger={modeBtn} touch={phone} onpick={pickMode} onclose={closeMode} />
     {/if}
   {/if}
-  {#if ctxOpen && ctxBtn && ctxView}
+  {#if ctxOpen && ctxBtn && (ctxView || outputSpeed)}
     <ChatTileContextPopover
       cli={target.cli}
       view={ctxView}
+      speed={outputSpeed}
       last={live?.lastCompaction ?? null}
       source={live?.context?.source ?? ""}
       status={st?.status ?? "stopped"}

@@ -132,6 +132,10 @@
     pickFiles: () => pickEl?.click(),
   });
 
+  $effect(() => {
+    if (ctl.ctxOpen && !ctl.ctxView && !ctl.speedView) ctl.closeCtx(false);
+  });
+
   export function closeMenus(): void {
     ctl.closeAll();
   }
@@ -678,16 +682,15 @@
     aria-label={t("app.chatDock.plus")}
     onclick={(ev) => ctl.togglePlus(ev.currentTarget)}><UiIcon name="plus" size={20} /></button
   >
-  {#if ctl.ctxView}
+  {#if ctl.ctxView || ctl.speedView}
     <span class="lead-gap" aria-hidden="true"></span>
     <ChatTileContextMeter
       view={ctl.ctxView}
+      speed={ctl.speedView}
       busy={busy || !!live?.meters.compactBusy}
-      canCompact={ctl.canCompact}
       open={ctl.ctxOpen}
       touch={phone}
       ontoggle={(el) => ctl.toggleCtx(el)}
-      oncompact={ctl.agy ? undefined : () => ctl.compact(null)}
     />
   {/if}
 {/snippet}
@@ -831,10 +834,11 @@
       onclose={(back) => ctl.closeModel(back)}
     />
   {/if}
-  {#if ctl.ctxOpen && ctl.ctxBtn && ctl.ctxView}
+  {#if ctl.ctxOpen && ctl.ctxBtn && (ctl.ctxView || ctl.speedView)}
     <ChatTileContextPopover
       cli={cliKind}
       view={ctl.ctxView}
+      speed={ctl.speedView}
       last={ctl.meters.lastCompaction}
       source={ctl.meters.context?.source ?? ""}
       status={st?.status ?? "stopped"}

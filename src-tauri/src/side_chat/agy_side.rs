@@ -114,6 +114,10 @@ impl Adapter for AgySide {
         self.filter(step)
     }
 
+    fn speed_idle(&mut self) -> Option<Ev> {
+        self.inner.speed_idle()
+    }
+
     fn encode_user(&mut self, text: &str, images: &[UserImage], client_id: Option<&str>) -> Result<Step, &'static str> {
         self.inner.encode_user(text, images, client_id)
     }
