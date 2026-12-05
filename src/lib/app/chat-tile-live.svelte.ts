@@ -991,8 +991,8 @@ function apply(chat: string, e: ChatTileEvent): void {
   }
   if (ev.t === "contextUsage") l.context = { used: ev.used, window: ev.window ?? null, source: ev.source };
   if (ev.t === "turnSpeed") l.speed = speedOf(ev);
-  if (ev.t === "turnStarted") l.speed = null;
-  if ((ev.t === "exited" || ev.t === "turnEnded") && l.speed?.live) l.speed = { ...l.speed, live: false, paused: false };
+  // 새 턴에도 지우지 않는다 — 새 턴의 첫 속도 사건까지 지난 값을 둬 계기의 속도 칸이 빠졌다 붙지 않게 한다(턴 끝 없이 끝난 값은 끝난 값으로)
+  if ((ev.t === "exited" || ev.t === "turnEnded" || ev.t === "turnStarted") && l.speed?.live) l.speed = { ...l.speed, live: false, paused: false };
   if (ev.t === "compaction" && ev.phase === "done") {
     l.lastCompaction = { trigger: ev.trigger ?? null, preTokens: ev.preTokens ?? null, postTokens: ev.postTokens ?? null };
     l.compactions = addCompactTrace(l.compactions, ev.preTokens ?? null, ev.postTokens ?? null);

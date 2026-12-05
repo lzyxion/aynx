@@ -76,8 +76,11 @@ export function metersOf(snap: SideChatSnapshot, prev: SideMeters | null): SideM
 /** `pick` = 사람이 고른 모델(`""` = CLI 기본) — 고른 동안 온 CLI 기본은 받지 않는다(서버도 지우지만 고른 직후의 사건이 남을 수 있다) */
 export function foldMeters(m: SideMeters, ev: SideChatEv, pick: string): SideMeters {
   switch (ev.t) {
-    case "turnStarted":
-      return m.compactBusy || m.speed ? { ...m, compactBusy: false, speed: null } : m;
+    case "turnStarted": {
+      // 속도는 지우지 않는다 — 새 턴의 첫 속도 사건까지 지난 값을 둬 계기의 속도 칸이 빠졌다 붙지 않게 한다
+      const speed = m.speed?.live ? { ...m.speed, live: false, paused: false } : m.speed;
+      return m.compactBusy || speed !== m.speed ? { ...m, compactBusy: false, speed } : m;
+    }
     case "contextUsage":
       return { ...m, context: contextOf(ev) };
     case "turnSpeed":

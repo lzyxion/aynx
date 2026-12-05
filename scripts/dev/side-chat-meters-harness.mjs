@@ -4,7 +4,7 @@
 // `cliDefault`) · 새 명령 넷(`side_chat_compact` · `side_chat_set_tier` · `side_chat_mcp_status` · `side_chat_cli_settings`).
 // 보는 것:
 // A 메인 PC · Claude(살아 있음) — ① 독 폭(380)은 맥락 고리만(숫자 접힘) · 넓히면(600) 수 ② 풍선의 수 · 출처 · MCP 요약 · [지금 압축] = `side_chat_compact`
-//   ③ 거절 = 채팅 타일과 같은 문구 ④ 압축 표지(시작 → 끝 · 실패 · 멈춤) · 다음 턴이 표지를 걷어도 끝난 압축은 흔적 줄로 남는다 ⑤ 가득 참(85%) 색 · 독 500 에서 곁 [압축] ⑥ `[+]` 에 MCP 줄 없음 · 맥락 고리 › MCP 요약 줄(서버 수) → 상태 풍선 ·
+//   ③ 거절 = 채팅 타일과 같은 문구 ④ 압축 표지(시작 → 끝 · 실패 · 멈춤) · 다음 턴이 표지를 걷어도 끝난 압축은 흔적 줄로 남는다 ⑤ 가득 참(85%) 색 · 곁 [압축] 없음(압축은 고리를 눌러 여는 풍선에서만) ⑥ `[+]` 에 MCP 줄 없음 · 맥락 고리 › MCP 요약 줄(서버 수) → 상태 풍선 ·
 //   읽기 → 답(`mcpStatus{list}`) ⑦ CLI 기본 실제 이름(흐림) — 사건 전 Default · 사건 뒤 이름 · Default 줄 덧붙임 · CLI 별 기억(`aynx.sideChat.cliSeen` — 채팅 타일과 따로)에 남음
 //   ⑧ 모델 메뉴를 열면 설정 읽기(`side_chat_cli_settings`) 한 번 · 답(`cliDefault{effort}`) 뒤 메뉴 강도 머리 · 칩 막대가 흐린 기본 강도
 // B 옛 서버 꼴 스냅숏(칸 없음) + 기억 — 고리 · 속도 표가 없다 · 칩은 기억한 이름(흐림) · 메뉴를 열어도 깨지지 않는다 · 고른 모델이면 설정 읽기 없음
@@ -273,7 +273,7 @@ const pop = await evj(`(() => { const p = document.querySelector('[data-chat-til
   return JSON.stringify({ cli: p.dataset.chatTileContextPopover, tokens: p.querySelector('[data-chat-tile-context-tokens]').textContent.trim(), source: p.querySelector('[data-chat-tile-context-source]')?.dataset.chatTileContextSource ?? null,
     mcp: p.querySelector('[data-chat-tile-context-mcp]')?.textContent.trim() ?? null, instr: !!p.querySelector('[data-chat-tile-compact-instr]'), blocked: !!p.querySelector('[data-chat-tile-compact-blocked]'),
     inDock: r.left >= d.left - 1 && r.right <= d.right + 1 }); })()`);
-check("② 풍선 — 수(36,149 / 200,000 · 18%) · 출처 · MCP 요약(3 · 문제 1) · Claude 지침 칸 · 막힘 없음 · 독 안", [pop.cli, pop.tokens.includes("36,149") && pop.tokens.includes("200,000") && pop.tokens.includes("18"), pop.source, !!pop.mcp && pop.mcp.includes("3"), pop.instr, pop.blocked, pop.inDock], ["claude", true, "turn", true, true, false, true]);
+check("② 풍선 — 수(36.1k / 200k · 18%) · 출처 · MCP 요약(3 · 문제 1) · Claude 지침 칸 · 막힘 없음 · 독 안", [pop.cli, pop.tokens, pop.source, !!pop.mcp && pop.mcp.includes("3"), pop.instr, pop.blocked, pop.inDock], ["claude", "36.1k / 200k · 18%", "turn", true, true, false, true]);
 await shot("a2-context-popover.png");
 const c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-compact]')`);
@@ -323,11 +323,11 @@ await shot("a4-compact-trace-after-turn.png");
 // ⑤ 가득 참
 await emit({ t: "contextUsage", used: 180000, window: 200000, source: "turn" });
 await sleep(300);
-check("⑤ 90% = high 색 · 독 380 에서는 곁 [압축] 접힘", [(await meter(D)).tone, (await meter(D)).inline], ["high", false]);
+check("⑤ 90% = high 색 · 곁 [압축] 없음", [(await meter(D)).tone, (await meter(D)).inline], ["high", false]);
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(500))()`);
 await sleep(500);
 const m5 = await meter(D);
-check("⑤ 독 500 — 높으면 수는 접고 곁 [압축](채팅 타일의 560 · 400 규칙)", [m5.word, m5.inline], [null, true]);
+check("⑤ 독 500 — 수는 보이고 곁 [압축]은 없다(수는 400 아래에서만 접힌다)", [m5.word, m5.inline], ["90%", false]);
 await shot("a5-high-wide.png");
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(380))()`);
 await sleep(500);

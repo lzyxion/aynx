@@ -1,22 +1,14 @@
 <script lang="ts">
   import { sparklineGeometry, type SpeedView } from "$lib/chat-tile/chat-tile-speed";
 
-  let { speed, large = false }: { speed: SpeedView; large?: boolean } = $props();
+  /** 기본 크기 = 계기 칩 */
+  let { speed, width = 32, height = 13 }: { speed: SpeedView; width?: number; height?: number } = $props();
   const gradient = $props.id();
-  const width = $derived(large ? 220 : 32);
-  const height = $derived(large ? 36 : 13);
   const geometry = $derived(sparklineGeometry(speed.samples, width, height));
 </script>
 
 {#if geometry}
-  <svg
-    width={large ? "100%" : width}
-    {height}
-    viewBox="0 0 {width} {height}"
-    preserveAspectRatio="none"
-    aria-hidden="true"
-    data-chat-tile-speed-spark
-  >
+  <svg {width} {height} viewBox="0 0 {width} {height}" preserveAspectRatio="none" aria-hidden="true" data-chat-tile-speed-spark>
     <defs>
       <linearGradient id={gradient} x2="0" y2="1">
         <stop stop-color="currentColor" stop-opacity="0.24" />

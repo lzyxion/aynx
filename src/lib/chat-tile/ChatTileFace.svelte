@@ -1755,6 +1755,8 @@
     <ChatTileContextMeter
       view={ctxView}
       speed={outputSpeed}
+      source={live?.context?.source ?? ""}
+      last={live?.lastCompaction ?? null}
       busy={working}
       open={ctxOpen}
       touch={phone}
@@ -1762,6 +1764,7 @@
     />
   {/if}
   {#if bgView}
+    {#if ctxView || outputSpeed}<span class="lead-gap" aria-hidden="true"></span>{/if}
     <ChatTileBgChip n={bgView.n} open={!!bgAnchor} touch={phone} ontoggle={toggleBg} />
   {/if}
 {/snippet}

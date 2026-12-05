@@ -653,7 +653,8 @@ impl chat_proc::Host for ChatTile {
             }
             // 첫 턴 전의 새 대화는 CLI 에 아직 없다 — 턴이 선 뒤에만 이어 갈 대화 · 장부에 적는다.
             Ev::TurnStarted { .. } => {
-                st.speed = None;
+                // 속도는 지우지 않는다 — 새 턴의 첫 속도 사건까지 지난 값을 둬 다시 붙는 창에서도 속도 칸이 빠지지 않게 한다
+                st.speed.iter_mut().for_each(TurnSpeedView::finish);
                 if st.conv_seen.is_some() {
                     st.conversation = st.conv_seen.clone();
                 }

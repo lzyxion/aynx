@@ -282,7 +282,8 @@ impl chat_proc::Host for Chat {
                 self.cv.notify_all();
             }
             Ev::TurnStarted { .. } => {
-                st.speed = None;
+                // 속도는 지우지 않는다 — 새 턴의 첫 속도 사건까지 지난 값을 둔다(채팅 타일과 같다)
+                st.speed.iter_mut().for_each(TurnSpeedView::finish);
                 if st.conv_seen.is_some() {
                     st.conversation = st.conv_seen.clone();
                 }
@@ -2193,6 +2194,15 @@ mod image_tests {
             assert_eq!(snap["speed"]["genMs"], 500);
             assert!(snap["speed"].get("ttftMs").is_none());
             assert_eq!(snap["liveTurn"], json!([{"t": "turnStarted", "turn": null}]));
+            // 새 턴이 서도 첫 속도 사건까지 지난 값을 둔다 — 턴 끝 없이 서면 끝난 값으로
+            chat_proc::push(&*chat, &mut st, Ev::TurnStarted { turn: None });
+            let snap = snapshot(&chat, &st, json!([]));
+            assert_eq!((&snap["speed"]["tokS"], &snap["speed"]["live"], &snap["speed"]["paused"]), (&json!(54), &json!(false), &json!(false)));
+            chat_proc::push(&*chat, &mut st, Ev::TurnSpeed {
+                tok_s: 61, tokens: 12, gen_ms: 200, ttft_ms: None, samples: vec![61], live: true, paused: true, exact: false,
+            });
+            let snap = snapshot(&chat, &st, json!([]));
+            assert_eq!((&snap["speed"]["tokS"], &snap["speed"]["live"]), (&json!(61), &json!(true)));
             chat_proc::push(&*chat, &mut st, Ev::Exited { code: Some(0), reason: "exit" });
             let snap = snapshot(&chat, &st, json!([]));
             assert_eq!((&snap["speed"]["live"], &snap["speed"]["paused"]), (&json!(false), &json!(false)));

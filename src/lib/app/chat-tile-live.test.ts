@@ -453,8 +453,15 @@ it("속도 스냅숏과 실시간 사건을 대화 꼬리와 별도로 반영한
   expect(chatTileLiveOf(tg.chat)?.state.entries).toBe(entries);
   emit(subs[0], tg.chat, { t: "exited", code: 0, reason: "exit" });
   expect(chatTileLiveOf(tg.chat)?.speed).toEqual({ ...speed, live: false });
+  // 새 턴이 서도 첫 속도 사건까지 지난 값을 둔다 · 턴 끝 없이 서면 끝난 값으로
   emit(subs[0], tg.chat, { t: "turnStarted", turn: null });
-  expect(chatTileLiveOf(tg.chat)?.speed).toBeNull();
+  expect(chatTileLiveOf(tg.chat)?.speed).toEqual({ ...speed, live: false });
+  emit(subs[0], tg.chat, { t: "turnSpeed", ...speed, paused: true });
+  emit(subs[0], tg.chat, { t: "turnStarted", turn: null });
+  expect(chatTileLiveOf(tg.chat)?.speed).toEqual({ ...speed, live: false });
+  const next = { ...speed, tokS: 61, samples: [61] };
+  emit(subs[0], tg.chat, { t: "turnSpeed", ...next });
+  expect(chatTileLiveOf(tg.chat)?.speed).toEqual(next);
 });
 
 describe("모델 칩 · 끊긴 턴의 본 글", () => {

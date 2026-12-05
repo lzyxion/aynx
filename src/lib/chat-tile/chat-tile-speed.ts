@@ -1,4 +1,4 @@
-// 출력 속도 사건 · 스냅숏의 판독과 캡슐 · 팝오버의 표기. 값 import 없음.
+// 출력 속도 사건 · 스냅숏의 판독과 계기 칩 · 팝오버의 표기. 값 import 없음.
 
 import type { ChatTileSpeed } from "./chat-tile-api";
 

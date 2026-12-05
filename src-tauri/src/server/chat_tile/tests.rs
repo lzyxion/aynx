@@ -3779,6 +3779,14 @@ fn chat_tile_snapshot_carries_commands_context_and_speed() {
     assert_eq!((&stopped["speed"]["live"], &stopped["speed"]["paused"]), (&json!(false), &json!(false)));
     // 다시 열기(다음 띄우기의 뜻)에도 지우지 않는다
     want(&open_cli(&a, "claude", &cwd, Value::Null).unwrap());
+    // 새 턴이 서도 첫 속도 사건까지 지난 값을 둔다 — 새로 고침 · 다시 붙는 창에서도 속도 칸이 빠지지 않는다
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, Ev::TurnStarted { turn: None });
+    }
+    assert_eq!(attach(&a)["speed"], json!({
+        "tokS": 54, "tokens": 27, "genMs": 500, "ttftMs": 800, "samples": [51, 57], "live": false, "paused": false, "exact": false,
+    }));
     let rows = handle("chat_tile_list", json!({}), 0).unwrap().to_string();
     assert!(!rows.contains("commands") && !rows.contains("lastCompaction"), "목록 줄은 그대로");
     handle("chat_tile_close", json!({ "chat": a }), 0).unwrap();

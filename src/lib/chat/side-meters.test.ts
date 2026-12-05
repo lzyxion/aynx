@@ -64,8 +64,14 @@ describe("foldMeters — 사건", () => {
     expect(m.speed).toEqual(speed);
     const paused = foldMeters(m, { t: "turnSpeed", ...speed, paused: true }, "");
     expect(paused.speed).toEqual({ ...speed, paused: true });
-    expect(foldMeters(paused, { t: "exited", code: 0, reason: "exit" }, "").speed).toEqual({ ...speed, live: false });
-    expect(foldMeters(paused, { t: "turnStarted", turn: "t2" }, "").speed).toBeNull();
+    const exited = foldMeters(paused, { t: "exited", code: 0, reason: "exit" }, "");
+    expect(exited.speed).toEqual({ ...speed, live: false });
+    // 새 턴은 속도를 지우지 않는다 — 끝난 값은 그대로(같은 객체) · 실시간 값은 끝난 값으로 · 새 턴의 첫 속도가 바꾼다
+    expect(foldMeters(exited, { t: "turnStarted", turn: "t2" }, "")).toBe(exited);
+    const started = foldMeters(paused, { t: "turnStarted", turn: "t2" }, "");
+    expect(started.speed).toEqual({ ...speed, live: false });
+    const next = { ...speed, tokS: 61, samples: [61] };
+    expect(foldMeters(started, { t: "turnSpeed", ...next }, "").speed).toEqual(next);
   });
 
   it("맥락 · 압축 끝 · 등급 표 · 준비의 모델", () => {

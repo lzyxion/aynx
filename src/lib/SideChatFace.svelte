@@ -687,6 +687,8 @@
     <ChatTileContextMeter
       view={ctl.ctxView}
       speed={ctl.speedView}
+      source={ctl.meters.context?.source ?? ""}
+      last={ctl.meters.lastCompaction}
       busy={busy || !!live?.meters.compactBusy}
       open={ctl.ctxOpen}
       touch={phone}

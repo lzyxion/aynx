@@ -4,6 +4,8 @@
 // U3 좁은 타일 — 줄이 넘치지 않는다 · 맥락 숫자부터 접고(고리만) 고르는 칩은 남는다
 // U4 [+] = 메뉴 없이 파일 고르기(2026-12-01) · MCP 풍선은 맥락 고리 › MCP 줄 · 풍선이 열린 채 Esc 는 풍선만 닫는다(정지 없음)
 // U5 답 속 그림(`![](절대 경로)` · 상대 경로 · 그림 링크) 이 `<img>` 로 선다(타일 폴더 기준 · local_read_preview)
+// U6 계기에 속도가 서도 바탕 · 테두리 없는 글 · 백그라운드 칩과 띄움 · 호버는 채운 칩보다 옅은 바탕 · 좁은 타일에서도 한 줄(2026-12-05)
+//    호버 카드 · 클릭 창 위 칸 = 같은 읽는 칸 · 클릭 창 = 읽는 칸 → 압축 → MCP(구분선은 칸 앞에만)
 // 그림: 보통 폭 · 좁은 타일 · Codex 메뉴 · 맥락 고리의 MCP 풍선 · 밝은/어두운 테마.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-composer-harness.mjs <outdir> --size 1280x860
@@ -186,6 +188,52 @@ check("U5 읽은 경로 — 절대 · 타일 폴더 기준 상대 · 앱 첨부"
 await ev(`document.querySelector('${L} [data-item="assistant"] img.md-img')?.scrollIntoView({ block: 'center' })`);
 await sleep(300);
 await shot("u5-answer-images.png");
+// ═══ U6 계기 + 속도 + 백그라운드 — 알약은 백그라운드 칩만 ═══════════════════════════════════
+await emit({ t: "turnSpeed", tokS: 48, tokens: 612, genMs: 12700, ttftMs: 1800, samples: [30, 42, 51, 47, 55, 49], live: false, paused: false, exact: true }, C);
+await sleep(300);
+const meterLook = () =>
+  evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-telemetry]'); const b = document.querySelector('${L} [data-chat-tile-bg-chip]'); if (!c || !b) return 'null';
+    const cs = getComputedStyle(c); const clear = (v) => v === 'transparent' || /^rgba\\(.*,\\s*0\\)$/.test(v);
+    return JSON.stringify({ clear: clear(cs.backgroundColor), noBorder: parseFloat(cs.borderTopWidth) === 0 && cs.boxShadow === 'none', bg: cs.backgroundColor, chipBg: getComputedStyle(b).backgroundColor,
+      gap: Math.round(b.getBoundingClientRect().left - c.getBoundingClientRect().right), spark: !!c.querySelector('[data-chat-tile-speed-spark]') }); })()`);
+let ml = await meterLook();
+check("U6 속도 + 백그라운드 — 계기는 바탕 · 테두리 없음 · 스파크라인 · 백그라운드 칩과 6px 이상 띄움", ml && [ml.clear, ml.noBorder, ml.spark, ml.gap >= 6], [true, true, true, true]);
+await shot("u6-speed-bg.png");
+const meterAt = await evj(`JSON.stringify((() => { const r = document.querySelector('${L} [data-chat-tile-telemetry]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })())`);
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: meterAt.x, y: meterAt.y });
+await sleep(250);
+ml = await meterLook();
+check("U6 호버 — 옅은 바탕(투명 아님 · 채운 백그라운드 칩과 다른 색)", ml && [ml.clear, ml.bg !== ml.chipBg], [false, true]);
+await shot("u6-speed-bg-hover.png");
+// 호버 카드 · 클릭 창의 위 칸 = 같은 읽는 칸(`ChatTileTelemetryReadout`) — 이름 · 값 한 줄 + 막대 / 작은 스파크라인 + 흐린 덧줄
+const readoutOf = (root) =>
+  evj(`(() => { const p = document.querySelector('${root}'); if (!p) return 'null'; const c = p.querySelector('[data-telemetry-section="context"]'); const s = p.querySelector('[data-telemetry-section="speed"]'); const sp = s?.querySelector('[data-chat-tile-speed-spark]');
+    return JSON.stringify({ tokens: c?.querySelector('[data-chat-tile-context-tokens]')?.textContent.trim() ?? null, ctxSub: c?.querySelector('.ro-sub')?.textContent.trim() ?? null, bar: !!c?.querySelector('.ro-bar'),
+      speed: s?.querySelector('.ro-v')?.textContent.trim() ?? null, speedSub: s?.querySelector('.ro-sub')?.textContent.trim() ?? null, spark: sp ? [sp.getAttribute('width'), sp.getAttribute('height')] : null }); })()`);
+const READOUT = { tokens: "36.1k / 1M · 4%", ctxSub: "마지막 턴 기준", bar: true, speed: "48 tok/s", speedSub: "실측 · 첫 토큰 1.8s · 출력 612 tok · 생성 12.7s", spark: ["56", "16"] };
+check("U6 호버 카드 — 읽는 칸(컨텍스트 · 막대 · 출처 / 생성 속도 · 56×16 스파크라인 · 덧줄)",
+  (await waitFor(`!!document.querySelector('[data-chat-tile-telemetry-tip] [data-telemetry-section="speed"]')`, 2000)) && (await readoutOf("[data-chat-tile-telemetry-tip]")), READOUT);
+await shot("u6-telemetry-card.png");
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+await sleep(200);
+await clickAt(`document.querySelector('${L} [data-chat-tile-context]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 2000);
+await sleep(300);
+check("U6 클릭 창 — 위 칸은 호버 카드와 같은 읽는 칸 · 호버 카드 없음", [await readoutOf("[data-chat-tile-context-popover]"), await ev(`!document.querySelector('[data-chat-tile-telemetry-tip]')`)], [READOUT, true]);
+check("U6 클릭 창 — 구분선은 칸 앞에만(맨 끝 · 연달음 없음) · 지침 칸 + [지금 압축] 한 줄",
+  await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); const k = [...p.children]; const i = p.querySelector('[data-chat-tile-compact-instr]').getBoundingClientRect(); const g = p.querySelector('[data-chat-tile-compact]').getBoundingClientRect();
+    return JSON.stringify([k.every((c, n) => !c.classList.contains('ctp-rule') || (n + 1 < k.length && !k[n + 1].classList.contains('ctp-rule'))), Math.abs(i.top - g.top) < 1 && i.right <= g.left]); })()`),
+  [true, true]);
+await shot("u6-speed-popover.png");
+await press("Escape");
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+await sleep(200);
+await size(360);
+r = await row();
+check("U6 360px · 속도 + 백그라운드 — 한 줄 · 상자 안 · 겹침 · 넘침 없음", [r?.oneLine, r?.inBox, r?.noOverlap, r?.noScroll], [true, true, true, true]);
+await shot("u6-speed-bg-360.png");
+await size(1280);
+
 // 백그라운드 작업이 남으면 닫기가 확인 상자를 띄운다 — 비우고 닫는다
 await emit({ t: "backgroundTasks", tasks: [] }, C);
 await sleep(300);

@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
-   * 맥락 사용량 칩 — 출력 속도가 오면 같은 캡슐에 스파크라인과 수를 더한다. 압축은 눌러서 여는 팝오버(`ChatTileContextPopover`)에서만 실행한다.
-   * 데스크톱도 `%` 로 짧게 보이고(최대치를 모르면 토큰 수), 호버 · 키보드 포커스에서는 표 모양 카드(`ChatTileTelemetryCard`)로 상세를 띄운다.
+   * 맥락 사용량 칩 — 출력 속도가 오면 같은 칩에 스파크라인과 수를 더한다. 속도가 있어도 테두리 · 바탕을 두지 않는다(호버 · 열림만 옅은 바탕).
+   * 채운 알약은 옆의 백그라운드 · 권한 칩 몫이다. 압축은 눌러서 여는 팝오버(`ChatTileContextPopover`)에서만 실행한다.
+   * 데스크톱도 `%` 로 짧게 보이고(최대치를 모르면 토큰 수), 호버 · 키보드 포커스에서는 카드(`ChatTileTelemetryCard`)로 상세를 띄운다.
    * 압축 직후의 수는 미터와 기준이 달라 보이지 않는다 — 압축 전 값을 흐리게 두고 다음 턴 값을 기다린다(`stale`).
    */
+  import type { ChatTileCompaction } from "$lib/chat-tile/chat-tile-api";
   import type { ContextView } from "$lib/chat-tile/chat-tile-context";
   import type { SpeedView } from "$lib/chat-tile/chat-tile-speed";
   import ChatTileSpeedSpark from "$lib/chat-tile/ChatTileSpeedSpark.svelte";
@@ -14,6 +16,8 @@
   let {
     view,
     speed = null,
+    source = "",
+    last = null,
     busy,
     open,
     touch = false,
@@ -21,6 +25,9 @@
   }: {
     view: ContextView | null;
     speed?: SpeedView | null;
+    /** 호버 카드의 덧줄(출처 · 마지막 압축) — 팝오버에 넘기는 값과 같다 */
+    source?: string;
+    last?: ChatTileCompaction | null;
     /** 압축 · 턴이 도는 중 */
     busy: boolean;
     open: boolean;
@@ -66,7 +73,7 @@
   <button
     type="button"
     class="ctm"
-    class:capsule={!!speed}
+    class:has-speed={!!speed}
     class:on={open}
     class:touch
     class:stale={view?.stale}
@@ -113,7 +120,7 @@
     {/if}
   </button>
   {#if hover.anchor && !open && !touch}
-    <ChatTileTelemetryCard {view} {speed} anchor={hover.anchor} />
+    <ChatTileTelemetryCard {view} {speed} {source} {last} anchor={hover.anchor} />
   {/if}
 {/if}
 
@@ -140,21 +147,12 @@
 
   .ctm:hover {
     color: var(--fg-1);
-    background: var(--control-tile-bg);
+    background: var(--control-ghost-hover);
   }
 
   .ctm.on {
-    background: var(--control-tile-bg);
+    background: var(--control-ghost-hover);
     box-shadow: 0 0 0 1px var(--line-strong);
-  }
-
-  .ctm.capsule {
-    background: var(--control-tile-bg);
-    border: 1px solid var(--line);
-  }
-
-  .ctm.capsule:hover {
-    background: var(--control-tile-bg-hover);
   }
 
   .ctm-sep {
@@ -237,22 +235,22 @@
   }
 
   /*
-   * 좁은 타일(가장 가까운 너비 컨테이너 = 타일 잎) — 보여 주는 것부터 접는다(숫자 → 고리만 · 캡슐은 스파크라인 숨기고 축약 속도).
+   * 좁은 타일(가장 가까운 너비 컨테이너 = 타일 잎) — 보여 주는 것부터 접는다(숫자 → 고리만 · 속도가 있으면 % 는 두고 스파크라인 숨기고 축약 속도).
    * 오른쪽의 고르는 칩(권한 · 모델)은 남긴다. 폰은 이미 짧은 % 와 축약 속도다.
    */
   @container (max-width: 400px) {
-    .ctm:not(.touch, .capsule) .ctm-word {
+    .ctm:not(.touch, .has-speed) .ctm-word {
       display: none;
     }
   }
 
   @container (max-width: 380px) {
-    .ctm.capsule:not(.touch) .ctm-speed-full,
-    .ctm.capsule:not(.touch) .ctm-spark {
+    .ctm.has-speed:not(.touch) .ctm-speed-full,
+    .ctm.has-speed:not(.touch) .ctm-spark {
       display: none;
     }
 
-    .ctm.capsule:not(.touch) .ctm-speed-short {
+    .ctm.has-speed:not(.touch) .ctm-speed-short {
       display: inline;
     }
   }

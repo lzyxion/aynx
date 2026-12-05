@@ -102,15 +102,15 @@ await emit({ t: "permissionResolved", requestId: "jetski-acp-front:2", decision:
 await emit({ t: "turnEnded", turn: "a1", outcome: "ok", message: null }, C);
 await sleep(500);
 
-// AG5 가린 것 — 컨텍스트 고리는 보이고 [압축] · MCP 줄이 없다 · `/rewind` 는 그대로 보낸다(안내 없음) · Esc 두 번에 고르기 없음
+// AG5 가린 것 — 컨텍스트 고리는 보이고 지침 칸 · MCP 줄이 없다([지금 압축]은 있다) · `/rewind` 는 그대로 보낸다(안내 없음) · Esc 두 번에 고르기 없음
 await emit({ t: "contextUsage", used: 950000, window: 1000000, source: "turn" }, C);
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-context]')`, 3000);
 check("AG5 고리 · 곁 [압축] 없음", [await ev(`!!document.querySelector('${L} [data-chat-tile-context]')`), await ev(`!!document.querySelector('${L} [data-chat-tile-compact-inline]')`)], [true, false]);
 await clickAt(`document.querySelector('${L} [data-chat-tile-context]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 3000);
-check("AG5 풍선 — 수만(압축 단추 · 지침 칸 · MCP 줄 없음)",
+check("AG5 풍선 — 수 · [지금 압축](지침 칸 · MCP 줄 없음)",
   await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); return JSON.stringify([!!p.querySelector('[data-chat-tile-context-tokens]'), !!p.querySelector('[data-chat-tile-compact]'), !!p.querySelector('[data-chat-tile-compact-instr]'), !!p.querySelector('[data-chat-tile-context-mcp]')]); })()`),
-  [true, false, false, false]);
+  [true, true, false, false]);
 await shot("ag5-context.png");
 await key("Escape");
 await sleep(300);
