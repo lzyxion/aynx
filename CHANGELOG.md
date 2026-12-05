@@ -12,6 +12,20 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-05
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and editing cells in the data tab needs the new one.
+
+### What's new
+
+- **Edit cells in the data tab**: double-click a cell or press `F2`, then **Apply** to save the changes as one transaction. Changed cells are highlighted, and **Show SQL** shows the statements first. Only tables with a primary key can be edited, and only on the main PC.
+- **Auto and manual commit for database tiles**: the read-only and write modes are gone. Like other database clients, statements commit on their own, or in manual mode wait for **Commit** or **Roll back**. **Apply** in the data tab always commits.
+- **Data tab row order**: tables with a primary key are listed in key order, so an edited row no longer jumps to the end on PostgreSQL.
+- **Generation speed in chat tiles and the side chat**: a live tok/s sparkline, with time to first token and output tokens in its hover card.
+- **Remote web and phone**: replace a chat tile in place, switch AI tiles between terminal and chat, arrange tiles in other workspaces, and download a terminal's scrollback.
+- **New hosts start with shell integration off**: existing hosts keep their setting.
+- **Fixed**: closing a database or SSH tile also closes its pending password, passphrase and host key prompts.
+
 ## [0.1.11] - 2026-12-03
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and switching Antigravity tiles between terminal and chat needs the new one.
