@@ -4,8 +4,8 @@
    *
    * - 조회는 늘 **읽기 전용**이다(`runData` → `db_query{readOnly}`) — 트랜잭션 작업이 열려 있으면 보내지 않는다.
    * - 셀 편집은 따로 쓴다 — 바꾼 칸을 모아 두었다가 [적용] 한 번에 `applyEdits`(`db_edit_apply`)로. 쪽 · 정렬 · WHERE · 새로 고침 · 탭 닫기
-   *   전에는 `settle()` 이 적용 · 버리기 · 취소를 묻는다. 수동 커밋이면 [적용] 이 연 작업은 이 탭의 것이라(`ownWork`) 막지 않고 "커밋 전"
-   *   으로 보이며, 그 작업이 끝나면 다시 읽는다. 원격 창은 편집하지 않는다(`remote/deny.rs`).
+   *   전에는 `settle()` 이 적용 · 버리기 · 취소를 묻는다. [적용] 은 커밋 방식과 상관없이 늘 커밋하고 다시 읽는다. 편집기에서 연 작업이
+   *   있으면 편집 · 적용을 막는다. 원격 창은 편집하지 않는다(`remote/deny.rs`).
    * - 서버는 연결당 작업 하나라 다른 일이 없을 때(`waiting` 아님)만 보내고, 구조를 읽는 동안은 `onmeta` 로 알려 트리 · 다른 데이터 탭이 기다리게 한다.
    * - 행 값 · 쪽 번호는 저장하지 않는다 — WHERE · 정렬 · 쪽 크기만 `onchange` 로 명세에 남는다. 숨은 탭은 조회를 보내지 않는다.
    */
@@ -37,7 +37,6 @@
     keyIndexes,
     remapEdits,
     withEdit,
-    withSentValues,
     withoutEdit,
     type CellEdits,
     type EditGrid,
@@ -88,7 +87,6 @@
     waiting,
     treeReading = false,
     inWork,
-    ownWork = false,
     running,
     runData,
     applyEdits,
@@ -112,8 +110,6 @@
     /** 이 탭의 조회와 같은 순간에 출발해 겹쳤으면(서버 Busy) 오류 대신 다시 읽는다 */
     treeReading?: boolean;
     inWork: boolean;
-    /** 열린 작업이 이 탭의 셀 편집이 연 것이다 — 조회는 여전히 막히지만 편집은 그 작업 안에서 이어 간다 */
-    ownWork?: boolean;
     running: boolean;
     runData: RunData;
     applyEdits?: ApplyEdits;
@@ -170,6 +166,16 @@
     });
   });
 
+  // 편집기 작업이 끝나면 다시 읽는다(커밋이면 값이 바뀌었을 수 있다). 모은 변경은 `load` 가 새 쪽에 옮겨 붙인다
+  let wasInWork = false;
+  $effect(() => {
+    const w = inWork;
+    untrack(() => {
+      if (wasInWork && !w) needLoad = true;
+      wasInWork = w;
+    });
+  });
+
   $effect(() => {
     if (visible && sub === "data" && opened && needLoad && !waiting && !inWork && !loading) untrack(() => void load());
   });
@@ -213,7 +219,6 @@
       const before = grid;
       shown = { result: pg.result, hasNext: pg.hasNext, page: p };
       loadedWhere = data.where ?? "";
-      sent = NO_EDITS;
       failedRow = null;
       if (edits.size > 0) {
         const after = gridOf(pg.result);
@@ -463,8 +468,6 @@
   // ── 셀 편집 ─────────────────────────────────────────────────────────────
 
   let edits = $state.raw<CellEdits>(NO_EDITS);
-  /** 수동 커밋에서 보냈고 아직 커밋 전인 칸 — 다시 읽으면 걷는다 */
-  let sent = $state.raw<CellEdits>(NO_EDITS);
   let failedRow = $state<number | null>(null);
   let applyError = $state<string | null>(null);
   let applying = $state(false);
@@ -492,16 +495,14 @@
     return keyIdx ? { dialect, columns: result.columns, rows: result.rows, keyIdx, cut: cutSet(result) } : null;
   }
   const grid = $derived(shown ? gridOf(shown.result) : null);
-  /** 편집기에서 연 작업이면 편집을 막는다(모은 것은 보인다) */
-  const foreignWork = $derived(inWork && !ownWork);
   const editHooks = $derived.by<GridEditHooks | undefined>(() => {
     const g = grid;
     if (!g) return undefined;
     return {
       edits,
-      sent,
       failedRow,
-      canEdit: (r, c) => !foreignWork && !applying && cellEditable(g, r, c),
+      // 편집기에서 연 작업이 있으면 막는다(모은 것은 보인다)
+      canEdit: (r, c) => !inWork && !applying && cellEditable(g, r, c),
       nullable: (c) => !notNull.has(g.columns[c]?.name ?? ""),
       onedit: (r, c, v) => {
         edits = withEdit(edits, r, c, g.rows[r]?.[c] ?? null, v);
@@ -514,7 +515,7 @@
   });
   const counts = $derived(editCounts(edits));
   const stmts = $derived(grid && edits.size > 0 ? editStatements(grid, data.schema ?? null, data.name, edits) : []);
-  const canApply = $derived(stmts.length > 0 && !applying && !foreignWork && !waiting && !loading && opened !== null);
+  const canApply = $derived(stmts.length > 0 && !applying && !inWork && !waiting && !loading && opened !== null);
 
   const lead = $derived(
     [
@@ -534,12 +535,11 @@
     sqlOpen = false;
   }
 
-  /** `true` = 반영됐다(자동 커밋은 커밋까지 · 수동 커밋은 열린 작업 안에) */
+  /** `true` = 커밋됐다 */
   async function apply(): Promise<boolean> {
     const g = grid;
     const list = stmts;
     if (!g || !applyEdits || !canApply) return false;
-    const batch = edits;
     applying = true;
     applyError = null;
     failedRow = null;
@@ -557,22 +557,13 @@
     const v = applyVerdict(res.r, list, t("pane.query.data.edit.failed"));
     if (v.kind === "done") {
       sqlOpen = false;
-      if (v.committed) {
-        edits = NO_EDITS;
-        reload();
-      } else if (shown && edits === batch) {
-        // 수동 커밋 — 다시 읽지 않는다(열린 작업 밖의 읽기 전용 조회는 이 값을 못 본다). 보낸 값을 그대로 남기고 "커밋 전" 띠만
-        shown = { ...shown, result: withSentValues(shown.result, batch) };
-        sent = new Map([...sent, ...batch]);
-        edits = NO_EDITS;
-      }
+      edits = NO_EDITS;
+      reload();
       return true;
     }
     applyError = v.message;
-    if (v.kind === "failed") {
-      failedRow = v.row;
-      if (v.workGone) sent = NO_EDITS;
-    } else reload();
+    if (v.kind === "failed") failedRow = v.row;
+    else reload();
     return false;
   }
 
@@ -601,19 +592,6 @@
     }
     return pick === "apply" ? apply() : false;
   }
-
-  // 이 탭이 연 작업이 끝났다(커밋 · 되돌리기 · 방치 되돌림 · 끊김) — 커밋 전 표시를 걷고 다시 읽는다
-  let wasOwn = false;
-  $effect(() => {
-    const own = ownWork;
-    untrack(() => {
-      if (wasOwn && !own) {
-        sent = NO_EDITS;
-        reload();
-      }
-      wasOwn = own;
-    });
-  });
 
   async function copySql() {
     await writeClipboard(editScript(stmts));
@@ -747,9 +725,7 @@
         >
       {/if}
     </div>
-    {#if ownWork}
-      <div class="band pending" role="status" data-query-data-uncommitted>{t("pane.query.data.edit.uncommitted")}</div>
-    {:else if inWork}
+    {#if inWork}
       <div class="band" role="status" data-query-data-blocked="tx">{t("pane.query.data.inWork")}</div>
     {/if}
     {#if blockBand}
@@ -1155,11 +1131,6 @@
 
   .band.err {
     background: var(--err-soft);
-  }
-
-  .band.pending {
-    background: color-mix(in srgb, var(--tertiary-soft) 55%, transparent);
-    box-shadow: inset 2px 0 0 var(--tertiary);
   }
 
   .band.lock {

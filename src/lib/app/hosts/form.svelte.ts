@@ -118,6 +118,8 @@ export function openAdd(group?: string): void {
   resetForm();
   formUi.argsError = {};
   if (group) hostForm.group = group;
+  // 새 호스트는 셸 통합을 끈 채 시작한다(서버에 아무것도 심지 않음). 사용자가 켜야 심는다. 기존 호스트의 "기본(켬)" 은 그대로
+  hostForm.shellIntegration = "off";
   editOriginal = "";
   inherited = null;
   inheritedIdentitiesOnlyFlag = false;

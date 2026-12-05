@@ -409,24 +409,17 @@ export function createQuerySession(h: QuerySessionHost) {
     }
   }
 
-  /** 데이터 탭의 셀 편집이 연 작업(수동 커밋) — 그 탭만 이 작업 안에서 계속 편집한다. 작업이 끝나면 저절로 풀린다(`editWorkTab`) */
-  let editWork = $state<{ id: number; tab: number } | null>(null);
-  const editWorkTab = $derived(editWork !== null && txOpen(tx) && tx!.view.id === editWork.id ? editWork.tab : null);
-
   /**
-   * 데이터 탭의 [적용] — 줄마다 `UPDATE` 하나를 한 묶음으로(`db_edit_apply`). 자동 커밋이면 서버가 한 트랜잭션으로 커밋하고, 수동 커밋이면
-   * 열린 작업에 넣는다(없으면 서버가 연다 — 그 작업은 이 탭의 것으로 적는다). 다른 곳에서 연 작업이 있으면 보내지 않는다. `null` = 보내지 못함.
+   * 데이터 탭의 [적용] — 줄마다 `UPDATE` 하나를 한 묶음으로(`db_edit_apply`). 커밋 방식과 상관없이 서버가 한 트랜잭션으로 커밋한다(수동 커밋은
+   * 편집기 SQL 에만). 열린 작업이 있으면 보내지 않는다(서버도 거절). `null` = 보내지 못함.
    */
   async function applyEdits(tab: number, statements: string[]): Promise<{ ok: true; r: DbScriptResult } | { ok: false; message: string } | null> {
     const o = opened;
-    if (!o || runOff || (txOpen(tx) && editWorkTab !== tab)) return null;
+    if (!o || runOff || txOpen(tx)) return null;
     const queryId = startRun(tab);
     try {
       const r = await dbEditApply({ handle: o.handle, lease: o.lease, statements, queryId, txId: txSupported ? txIdOf(tx) : undefined });
-      if (!h.disposed) {
-        seeTx(r.tx, tab);
-        if (r.outcome === "work" && txOpen(tx)) editWork = { id: tx!.view.id, tab };
-      }
+      if (!h.disposed) seeTx(r.tx, tab);
       return { ok: true, r };
     } catch (e) {
       const m = errorMessage(e);
@@ -660,9 +653,6 @@ export function createQuerySession(h: QuerySessionHost) {
     },
     get txShown() {
       return txShown;
-    },
-    get editWorkTab() {
-      return editWorkTab;
     },
     loseConn,
     dropResults,

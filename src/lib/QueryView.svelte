@@ -70,7 +70,8 @@
    * 안전의 마지막 선은 DB 계정 권한).
    * `Ctrl+T` · `Ctrl+W` 는 이 타일에 포커스가 있을 때만이고, 같은 조합을 전역 단축키에 묶었으면 전역이 이긴다.
    * 데이터 탭의 조회는 늘 읽기 전용이다(`db_query{readOnly}` — 서버가 가드 · 엔진 모두, 열린 작업이면 거절). 데이터 탭의 셀 편집은 조회와
-   * 따로 [적용] 한 번에 보낸다(`ses.applyEdits` → `db_edit_apply` — 원격 창에는 없다).
+   * 따로 [적용] 한 번에 보내고 커밋 방식과 상관없이 늘 커밋한다(`ses.applyEdits` → `db_edit_apply` — 원격 창에는 없다). 수동 커밋은
+   * 편집기 SQL 에만 걸린다.
    *
    * ## 수명
    * - `stream`(영속 키 `tileKey`)으로 다시 열면 서버가 떼어 둔(10분) 연결에 다시 붙는다(`reattached` — 비밀번호를 다시 묻지 않는다).
@@ -879,7 +880,6 @@
                   waiting={ses.runOff || treeBusyReading || dataMeta > 0}
                   treeReading={treeBusyReading}
                   inWork={txOpen(ses.tx)}
-                  ownWork={ses.editWorkTab === x.n}
                   running={ses.running?.tab === x.n}
                   runData={ses.runData}
                   applyEdits={ses.applyEdits}

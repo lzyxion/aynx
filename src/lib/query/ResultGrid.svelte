@@ -824,7 +824,6 @@
             {#each columns as _c, c (c)}
               {@const k = editKey(r, c)}
               {@const changed = editOn && edit!.edits.has(k)}
-              {@const sent = editOn && !changed && edit!.sent.has(k)}
               {@const v = changed ? shownCell(r, c) : (row[c] ?? null)}
               {@const kind = cellKind(v)}
               {@const text = cellDisplay(v)}
@@ -837,7 +836,6 @@
                 class:num={kind === "number" || (changed && cellKind(row[c] ?? null) === "number")}
                 class:sel={inRange(r, c)}
                 class:changed
-                class:sent
                 role="gridcell"
                 tabindex="-1"
                 style:left="{lefts[c]}px"
@@ -850,7 +848,6 @@
                 }}
                 data-c={c}
                 data-query-cell-changed={changed || undefined}
-                data-query-cell-sent={sent || undefined}
                 >{shownCellText(text)}{#if go}<button
                     type="button"
                     class="fk-go"
@@ -1299,11 +1296,6 @@
 
   .cell.sel.changed {
     background: linear-gradient(var(--accent-soft), var(--accent-soft)), color-mix(in srgb, var(--tertiary-soft) 55%, transparent);
-  }
-
-  /* 보냈고 커밋 전 — 띠만 */
-  .cell.sent {
-    box-shadow: inset 2px 0 0 var(--tertiary);
   }
 
   /* z-index 없이 — 붙박이 줄 번호 칸(z 1) 아래로 지나간다 */

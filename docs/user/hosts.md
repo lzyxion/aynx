@@ -168,8 +168,9 @@ On connecting, a small script (`~/.aynx/integration.sh` · `~/.aynx/rc`) is uplo
 
 - Features this turns on: failure marks, command jump, output copy, status badges, block history, the AI's command reading, and following the current folder.
 - The server's rc files (`~/.bashrc` and so on) are not touched. Commands you run are also recorded, one line each, in `~/.aynx/history` on the server.
-- **Default (on · inherited)** — follows the upper level (`[defaults]`, preset). If nothing is set anywhere, it is on.
-- **Off** — nothing is uploaded to this server (the upload, creating `~/.aynx` and entering commands are all skipped). If it is off at an upper level, "Inherited: off" is shown.
+- **A new host starts with Off.** Pick **Default** or **On** in the form to use it. Hosts you already have keep their setting.
+- **Default (on)** — on, unless `[defaults]` or a preset in `sessions.toml` turns it off (then "Inherited: off" is shown).
+- **Off** — nothing is uploaded to this server (the upload, creating `~/.aynx` and entering commands are all skipped).
 - Even when it is off, **the app does not delete files already uploaded**. Delete them on the server with `rm -rf ~/.aynx`.
 
 <a id="host-log"></a>

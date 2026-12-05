@@ -6,7 +6,7 @@
    * - 생각은 싣지 않는다(Rust 가 내지 않는다).
    * - 코드 블록 단추(`codeActions` — [복사] · [터미널에 넣기])는 닫힌 블록에만 선다 — 자라는 꼬리 글의 닫히지 않은 울타리
    *   (`splitOpenFence`)에는 넘기지 않는다(반쯤 쓴 명령을 넣지 않게).
-   * - 말 복사(`copyable`)는 화면의 글만 — 첨부 · 그림 칩 · "보내는 중" 같은 표식은 넣지 않는다. 답을 아직 쓰는 턴에는 없다.
+   * - 말 복사(`copyable`)는 화면의 글만 — 첨부 · 그림 칩 · "잘림" 같은 표식은 넣지 않는다. 답을 아직 쓰는 턴에는 없다.
    */
   import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";

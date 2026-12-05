@@ -15,11 +15,10 @@ import {
   rowKeyLiterals,
   sameValue,
   withEdit,
-  withSentValues,
   withoutEdit,
   type EditGrid,
 } from "./cell-edit";
-import type { DbColumn, DbQueryResult, DbScriptResult } from "./query-backend";
+import type { DbColumn, DbScriptResult } from "./query-backend";
 
 const cols: DbColumn[] = [
   { name: "id", type: "int8" },
@@ -129,13 +128,6 @@ describe("문장", () => {
   it("짚을 수 없는 행은 건너뛴다", () => {
     expect(editStatements(g(), null, "t", withEdit(NO_EDITS, 2, 1, "nokey", "z"))).toEqual([]);
   });
-
-  it("보낸 값을 행에 넣는다(수동 커밋) — 원래 결과는 그대로", () => {
-    const res: DbQueryResult = { columns: cols, rows: rows.map((r) => r.slice()), truncated: false, elapsedMs: 1 } as DbQueryResult;
-    const next = withSentValues(res, withEdit(NO_EDITS, 1, 1, "Lee", "Park"));
-    expect(next.rows[1][1]).toBe("Park");
-    expect(res.rows[1][1]).toBe("Lee");
-  });
 });
 
 describe("다시 읽은 뒤 옮기기", () => {
@@ -159,25 +151,17 @@ describe("서버 답 읽기", () => {
   ];
   const res = (o: Partial<DbScriptResult>): DbScriptResult => ({ outcome: "committed", total: 2, results: [], elapsedMs: 1, ...o });
 
-  it("자동 커밋 성공 · 수동 커밋(열린 작업 안)", () => {
-    expect(applyVerdict(res({}), stmts, "x")).toEqual({ kind: "done", committed: true });
-    expect(applyVerdict(res({ outcome: "work" }), stmts, "x")).toEqual({ kind: "done", committed: false });
+  it("커밋됐으면 끝 — 커밋 방식과 상관없이 서버가 커밋한다", () => {
+    expect(applyVerdict(res({}), stmts, "x")).toEqual({ kind: "done" });
   });
 
   it("정확히 한 행이 아니면 묶음 전체를 되돌렸다 — 문제였던 행을 짚는다", () => {
     const failed = { index: 1, start: 1, end: 2, message: "rowCount" };
-    expect(applyVerdict(res({ outcome: "rolledBack", reason: "rowCount", failed }), stmts, "x")).toEqual({
-      kind: "failed",
-      row: 7,
-      message: "rowCount",
-      workGone: false,
-    });
-    // 수동 커밋에서 앞 작업이 있으면 savepoint 로 이번 묶음만 — 작업은 남는다
-    expect(applyVerdict(res({ outcome: "work", reason: "rowCount", failed }), stmts, "x")).toMatchObject({ kind: "failed", row: 7, workGone: false });
+    expect(applyVerdict(res({ outcome: "rolledBack", reason: "rowCount", failed }), stmts, "x")).toEqual({ kind: "failed", row: 7, message: "rowCount" });
   });
 
-  it("작업까지 끝났으면 workGone · 모르면 unknown", () => {
-    expect(applyVerdict(res({ outcome: "workEnded", message: "gone" }), stmts, "x")).toEqual({ kind: "failed", row: null, message: "gone", workGone: true });
+  it("열린 작업이 있어 거절 · 모르면 unknown", () => {
+    expect(applyVerdict(res({ outcome: "refused", total: 0, message: "open" }), stmts, "x")).toEqual({ kind: "failed", row: null, message: "open" });
     expect(applyVerdict(res({ outcome: "unknown" }), stmts, "fallback")).toEqual({ kind: "unknown", message: "fallback" });
   });
 });

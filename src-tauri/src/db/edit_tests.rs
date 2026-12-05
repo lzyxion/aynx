@@ -185,6 +185,51 @@ async fn sqlite_edit_batch_is_all_or_nothing_and_one_row_each() {
 // ── 실제 서버 — 표(`table::edit_apply`)를 그대로 ──
 
 const CONN: u64 = 7_700_201;
+const CONN_SQ: u64 = 7_700_202;
+
+/// 표를 거친 SQLite — 수동 커밋이어도 [적용] 은 바로 커밋하고, 열린 작업 안으로는 넣지 않는다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sqlite_edit_commits_even_when_auto_commit_is_off() {
+    let (dir, file) = sqlite_file("edit-table");
+    let list = dir.join("db-connections.json");
+    let row = serde_json::json!([{ "id": "Edit_sqlite", "name": "Edit_sqlite", "engine": "sqlite", "path": file.to_string_lossy() }]);
+    std::fs::write(&list, row.to_string()).unwrap();
+    conns::set_path_override(Some(list));
+    table::conn_opened(CONN_SQ);
+    let secrets = super::net::OpenSecrets { password: None, ssh: Default::default(), vault: false, from_vault: false };
+    let opened = table::open("edit-sq".into(), "edit-sq".into(), CONN_SQ, table::ConnRef { id: "Edit_sqlite".into() }, secrets).await;
+    conns::set_path_override(None);
+    let o = match opened {
+        Ok(o) => o,
+        Err(super::net::OpenError::Msg(m)) => panic!("열기 실패: {m}"),
+        Err(super::net::OpenError::Ssh(e)) => panic!("ssh {e:?}"),
+    };
+    table::set_write(o.handle, o.lease, true).await.unwrap();
+    table::set_auto_commit(o.handle, o.lease, false).unwrap();
+    // 성공 → 커밋 · 작업 없음
+    let r = ed(&o, &["UPDATE \"t\" SET \"v\" = '10' WHERE \"id\" = 1", "UPDATE \"t\" SET \"v\" = '20' WHERE \"id\" = 2"], 0).await;
+    assert_eq!((r.outcome, state(&r)["state"].as_str()), ("committed", Some("none")), "{r:?}");
+    assert_eq!(count(&file, "SELECT count(*) FROM t WHERE v IN (10, 20)"), 2, "밖에서 바로 보인다");
+    // 실패 → 전부 되돌림 · 작업 없음
+    let r = ed(&o, &["UPDATE t SET v = 11 WHERE id = 1", "UPDATE t SET v = 99 WHERE id = 404"], 0).await;
+    assert_eq!(
+        (r.outcome, r.reason, r.failed.as_ref().map(|f| f.index), r.work_closed, state(&r)["state"].as_str()),
+        ("rolledBack", Some("rowCount"), Some(1), false, Some("none")),
+        "{r:?}"
+    );
+    assert_eq!(count(&file, "SELECT count(*) FROM t WHERE v = 11"), 0);
+    // 편집기에서 연 작업 — 거절(실행 0) · 작업은 그대로. 작업 id 를 모르는 화면(0)은 조정 장치에서 거절된다
+    let tid = table::tx_begin(o.handle, o.lease).await.unwrap().id;
+    let r = ed(&o, &["UPDATE t SET v = 12 WHERE id = 1"], tid).await;
+    assert_eq!((r.outcome, r.results.len(), state(&r)["state"].as_str()), ("refused", 0, Some("open")), "{r:?}");
+    assert!(table::edit_apply(o.handle, o.lease, v(&["UPDATE t SET v = 12 WHERE id = 1"]), "e".into(), 5_000, Some(0)).await.is_err());
+    let r = table::edit_apply(o.handle, o.lease, v(&["UPDATE t SET v = 12 WHERE id = 1"]), "e".into(), 5_000, None).await.unwrap();
+    assert_eq!(r.outcome, "refused", "{r:?}");
+    table::tx_end(o.handle, o.lease, tid, false).await.unwrap();
+    assert_eq!(count(&file, "SELECT count(*) FROM t WHERE v = 12"), 0);
+    table::close(o.handle, None).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
 
 async fn ed(o: &table::Opened, list: &[&str], tx: u64) -> ScriptOut {
     table::edit_apply(o.handle, o.lease, v(list), "e".into(), 5_000, Some(tx)).await.expect("편집")
@@ -233,20 +278,25 @@ async fn pg_edit_suite(a: &tokio_postgres::Client, id: &str, pw: &str) {
     let r = ed(&o, &["UPDATE \"public\".\"edit_t\" SET \"n\" = 'abc' WHERE \"id\" = 2"], 0).await;
     assert_eq!((r.outcome, r.reason), ("rolledBack", Some("error")), "{r:?}");
     assert!(r.failed.as_ref().unwrap().message.contains("22P02"), "{:?}", r.failed);
-    // ── ④ 수동 커밋 — 작업이 없으면 서버가 연다 · 둘째 묶음이 실패해도 앞 묶음은 산다 ──
+    // ── ④ 수동 커밋이어도 [적용] 은 바로 커밋 · 작업이 남지 않는다 · 실패하면 전부 되돌림 ──
     table::set_auto_commit(o.handle, o.lease, false).unwrap();
     let r = ed(&o, &["UPDATE \"public\".\"edit_t\" SET \"n\" = '8' WHERE \"id\" = 2"], 0).await;
-    assert_eq!((r.outcome, state(&r)["state"].as_str()), ("work", Some("open")), "{r:?}");
-    let tid = state(&r)["id"].as_u64().unwrap();
-    assert_eq!(pg_count(a, "SELECT count(*) FROM edit_t WHERE n = 8").await, 0, "커밋 전");
-    let r = ed(&o, &["UPDATE \"public\".\"edit_t\" SET \"n\" = '9' WHERE \"id\" = 3", "UPDATE \"public\".\"edit_t\" SET \"n\" = '9' WHERE \"id\" = 404"], tid).await;
-    assert_eq!((r.outcome, r.reason, state(&r)["state"].as_str()), ("workUndone", Some("rowCount"), Some("open")), "{r:?}");
-    table::tx_end(o.handle, o.lease, tid, true).await.unwrap();
-    assert_eq!(pg_count(a, "SELECT count(*) FROM edit_t WHERE id = 2 AND n = 8").await, 1, "앞 묶음은 커밋됐다");
+    assert_eq!((r.outcome, state(&r)["state"].as_str()), ("committed", Some("none")), "{r:?}");
+    assert_eq!(pg_count(a, "SELECT count(*) FROM edit_t WHERE id = 2 AND n = 8").await, 1, "밖에서 바로 보인다");
+    let r = ed(&o, &["UPDATE \"public\".\"edit_t\" SET \"n\" = '9' WHERE \"id\" = 3", "UPDATE \"public\".\"edit_t\" SET \"n\" = '9' WHERE \"id\" = 404"], 0).await;
+    assert_eq!(
+        (r.outcome, r.reason, r.failed.as_ref().map(|f| f.index), r.work_closed, state(&r)["state"].as_str()),
+        ("rolledBack", Some("rowCount"), Some(1), false, Some("none")),
+        "{r:?}"
+    );
     assert_eq!(pg_count(a, "SELECT count(*) FROM edit_t WHERE n = 9").await, 0, "실패한 묶음은 없다");
-    // 작업 없이 첫 묶음이 실패하면 연 작업까지 닫는다
-    let r = ed(&o, &["UPDATE \"public\".\"edit_t\" SET \"n\" = '10' WHERE \"id\" = 404"], 0).await;
-    assert_eq!((r.outcome, r.reason, r.work_closed, state(&r)["state"].as_str()), ("rolledBack", Some("rowCount"), true, Some("none")), "{r:?}");
+    assert_eq!(pg_count(a, "SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%'").await, 0, "열린 트랜잭션 없음");
+    // ── ⑤ 편집기에서 연 작업이 있으면 거절 — 아무것도 돌지 않고 작업은 그대로 ──
+    let tid = table::tx_begin(o.handle, o.lease).await.unwrap().id;
+    let r = ed(&o, &["UPDATE \"public\".\"edit_t\" SET \"n\" = '11' WHERE \"id\" = 3"], tid).await;
+    assert_eq!((r.outcome, r.results.len(), state(&r)["state"].as_str()), ("refused", 0, Some("open")), "{r:?}");
+    table::tx_end(o.handle, o.lease, tid, true).await.unwrap();
+    assert_eq!(pg_count(a, "SELECT count(*) FROM edit_t WHERE n = 11").await, 0);
     table::set_auto_commit(o.handle, o.lease, true).unwrap();
     table::close(o.handle, None).unwrap();
 }
@@ -343,20 +393,25 @@ async fn my_edit_suite(url: &str, id: &str, label: &str) {
     let r = ed(&o, &["UPDATE `edit`.`edit_t` SET `n` = '8' WHERE `id` = 3", "UPDATE `edit`.`edit_t` SET `n` = 'abc' WHERE `id` = 2"], 0).await;
     assert_eq!((r.outcome, r.reason), ("rolledBack", Some("error")), "{r:?}");
     assert_eq!(my_count(&mut a, "SELECT COUNT(*) FROM edit.edit_t WHERE n = 8").await, 0);
-    // ── ⑤ 수동 커밋 — 앞 묶음은 살고 이번 묶음만 ──
+    // ── ⑤ 수동 커밋이어도 [적용] 은 바로 커밋 · 작업이 남지 않는다 · 실패하면 전부 되돌림 ──
     table::set_auto_commit(o.handle, o.lease, false).unwrap();
     let r = ed(&o, &["UPDATE `edit`.`edit_t` SET `n` = '8' WHERE `id` = 2"], 0).await;
-    assert_eq!((r.outcome, state(&r)["state"].as_str()), ("work", Some("open")), "{r:?}");
-    let tid = state(&r)["id"].as_u64().unwrap();
-    let r = ed(&o, &["UPDATE `edit`.`edit_t` SET `n` = '9' WHERE `id` = 3", "UPDATE `edit`.`edit_t` SET `n` = '9' WHERE `id` = 404"], tid).await;
-    assert_eq!((r.outcome, r.reason, state(&r)["state"].as_str()), ("workUndone", Some("rowCount"), Some("open")), "{r:?}");
-    assert_eq!(my_count(&mut a, "SELECT COUNT(*) FROM edit.edit_t WHERE n = 8").await, 0, "커밋 전");
-    table::tx_end(o.handle, o.lease, tid, true).await.unwrap();
-    assert_eq!(my_count(&mut a, "SELECT COUNT(*) FROM edit.edit_t WHERE id = 2 AND n = 8").await, 1, "앞 묶음은 커밋됐다");
-    assert_eq!(my_count(&mut a, "SELECT COUNT(*) FROM edit.edit_t WHERE n = 9").await, 0);
-    let r = ed(&o, &["UPDATE `edit`.`edit_t` SET `n` = '10' WHERE `id` = 404"], 0).await;
-    assert_eq!((r.outcome, r.reason, r.work_closed, state(&r)["state"].as_str()), ("rolledBack", Some("rowCount"), true, Some("none")), "{r:?}");
+    assert_eq!((r.outcome, state(&r)["state"].as_str()), ("committed", Some("none")), "{r:?}");
+    assert_eq!(my_count(&mut a, "SELECT COUNT(*) FROM edit.edit_t WHERE id = 2 AND n = 8").await, 1, "밖에서 바로 보인다");
+    let r = ed(&o, &["UPDATE `edit`.`edit_t` SET `n` = '9' WHERE `id` = 3", "UPDATE `edit`.`edit_t` SET `n` = '9' WHERE `id` = 404"], 0).await;
+    assert_eq!(
+        (r.outcome, r.reason, r.failed.as_ref().map(|f| f.index), r.work_closed, state(&r)["state"].as_str()),
+        ("rolledBack", Some("rowCount"), Some(1), false, Some("none")),
+        "{r:?}"
+    );
+    assert_eq!(my_count(&mut a, "SELECT COUNT(*) FROM edit.edit_t WHERE n = 9").await, 0, "실패한 묶음은 없다");
     assert_eq!(my_count(&mut a, "SELECT COUNT(*) FROM information_schema.innodb_trx").await, 0, "열린 트랜잭션 없음");
+    // ── ⑥ 편집기에서 연 작업이 있으면 거절 — 아무것도 돌지 않고 작업은 그대로 ──
+    let tid = table::tx_begin(o.handle, o.lease).await.unwrap().id;
+    let r = ed(&o, &["UPDATE `edit`.`edit_t` SET `n` = '11' WHERE `id` = 3"], tid).await;
+    assert_eq!((r.outcome, r.results.len(), state(&r)["state"].as_str()), ("refused", 0, Some("open")), "{r:?}");
+    table::tx_end(o.handle, o.lease, tid, true).await.unwrap();
+    assert_eq!(my_count(&mut a, "SELECT COUNT(*) FROM edit.edit_t WHERE n = 11").await, 0);
     table::set_auto_commit(o.handle, o.lease, true).unwrap();
     table::close(o.handle, None).unwrap();
     a.query_drop("DROP DATABASE IF EXISTS edit").await.unwrap();

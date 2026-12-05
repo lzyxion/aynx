@@ -339,7 +339,7 @@
       const item = entryItem(e);
       if (!item) return { key: keyOf(e), item: null };
       if (e.kind === "user") {
-        const note = e.failed ? t("app.chatDock.send.failed") : e.accepted ? null : t("pane.flip.sending");
+        const note = e.failed ? t("app.chatDock.send.failed") : null;
         return { key: keyOf(e), item, dim: !e.accepted, note, files: e.files, sentPics: e.clientId ? sentPics[sentKey(e.clientId)] : undefined };
       }
       return {

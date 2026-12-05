@@ -184,8 +184,6 @@ export function remapEdits(before: EditGrid, after: EditGrid, edits: CellEdits):
 /** 표(`ResultGrid`)가 편집에 쓰는 문 — 칸 번호는 받은 결과의 `[행, 열]` 이다(그래서 표가 행을 스스로 정렬 · 거르는 동안은 끈다) */
 export interface GridEditHooks {
   edits: CellEdits;
-  /** 수동 커밋에서 보냈고 아직 커밋 전인 칸 — 띠만 남는다 */
-  sent: CellEdits;
   /** 마지막 [적용] 에서 문제였던 행 */
   failedRow: number | null;
   canEdit(r: number, c: number): boolean;
@@ -194,20 +192,13 @@ export interface GridEditHooks {
   onrevert(r: number, c: number): void;
 }
 
-/** 보낸 값을 그 행에 넣는다(수동 커밋 — 다시 읽지 않고 그리드에 남긴다). 새 결과 */
-export function withSentValues(result: DbQueryResult, edits: CellEdits): DbQueryResult {
-  const rows = result.rows.map((row) => row.slice());
-  for (const e of edits.values()) if (rows[e.r] && e.c < rows[e.r].length) rows[e.r][e.c] = e.value;
-  return { ...result, rows };
-}
-
 // ── 서버 답 ───────────────────────────────────────────────────────────────
 
 export type ApplyVerdict =
-  /** `committed` = 자동 커밋 · 아니면 열린 작업에 들었다(커밋 전) */
-  | { kind: "done"; committed: boolean }
-  /** 아무것도 바뀌지 않았다 — 모은 변경은 그대로. `row` = 문제였던 행(모르면 `null`). `workGone` = 앞서 보낸(커밋 전) 작업까지 되돌려졌다 */
-  | { kind: "failed"; row: number | null; message: string; workGone: boolean }
+  /** 커밋됐다(커밋 방식과 상관없이 — 서버 `table::edit_apply`) */
+  | { kind: "done" }
+  /** 아무것도 바뀌지 않았다 — 모은 변경은 그대로. `row` = 문제였던 행(모르면 `null`) */
+  | { kind: "failed"; row: number | null; message: string }
   /** 반영됐는지 모른다 — 다시 읽어 확인해야 한다 */
   | { kind: "unknown"; message: string };
 
@@ -216,16 +207,11 @@ export function applyVerdict(r: DbScriptResult, stmts: readonly EditStatement[],
   const message = r.failed?.message ?? r.message ?? fallback;
   switch (r.outcome) {
     case "committed":
-      return { kind: "done", committed: true };
-    case "work":
-      return r.reason || r.failed ? { kind: "failed", row, message, workGone: false } : { kind: "done", committed: false };
+      return { kind: "done" };
     case "rolledBack":
-    case "workUndone":
     case "refused":
     case "readOnly":
-      return { kind: "failed", row, message, workGone: false };
-    case "workEnded":
-      return { kind: "failed", row, message, workGone: true };
+      return { kind: "failed", row, message };
     default:
       return { kind: "unknown", message };
   }

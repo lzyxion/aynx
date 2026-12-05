@@ -3,8 +3,8 @@
 //
 // 스텁: `query-runbar-harness` 의 상태 기계를 PG 로 옮겨 표를 쥐게 했다 — `db_open`(쓰기 · 자동 커밋 · 판 51 `rowEdit`) · `db_set_write` ·
 // `db_tx`(커밋하면 작업 사본을 표에 얹는다) · `db_query`(데이터 탭의 읽기 전용 조회는 `LIMIT n OFFSET m` 대로 표에서 · 그 밖은 `n` 한 칸) ·
-// `db_edit_apply`(받은 UPDATE 를 표에 얹는다 — 수동이면 작업 사본에. `window.__applyFail = i` 면 i 번째 줄이 "정확히 한 행" 에 걸려 묶음 전체를
-// 되돌린다). `orders`(기본 키 id · 150행 · 3번 행 memo 는 잘린 칸) · `audit_log`(기본 키 없음) · `order_view`(뷰). 진짜 DB 는 없다.
+// `db_edit_apply`(커밋 방식과 상관없이 받은 UPDATE 를 표에 얹고 커밋 · 열린 작업이 있으면 거절. `window.__applyFail = i` 면 i 번째 줄이
+// "정확히 한 행" 에 걸려 묶음 전체를 되돌린다). `orders`(기본 키 id · 150행 · 3번 행 memo 는 잘린 칸) · `audit_log`(기본 키 없음) · `order_view`(뷰). 진짜 DB 는 없다.
 //
 // 보는 것:
 // (a) 편집할 수 있는 표 — 띠 없음 · 아래 줄에 "읽기만" 없음
@@ -17,8 +17,8 @@
 // (g) 다음 쪽 전에 묻는다(적용 · 버리기 · 취소) — 취소 = 그대로 · 버리기 = 넘어가고 변경 없음
 // (h) 자동 커밋 [적용] → `db_edit_apply` 한 번(문장 목록) · 다시 읽음 · 줄 걷힘 · 새 값
 // (i) 실패(정확히 한 행이 아님) → 오류 띠 · 그 행 표시 · 모은 변경은 그대로
-// (j) 수동 커밋 [적용] → 작업 안 · "커밋 전" 띠 · 보낸 칸은 띠만 · 계속 편집 · 둘째 묶음 실패해도 앞 묶음 유지 · [커밋] 뒤 다시 읽음
-// (k) 편집기에서 연 작업이면 막힘 띠 · 더블클릭 = 상세 카드
+// (j) 수동 커밋이어도 [적용] → 바로 커밋 · 다시 읽음 · "커밋 전" 띠 없음 · 작업이 남지 않음 · 실패하면 전부 되돌림
+// (k) 편집기에서 연 작업이면 막힘 띠 · 더블클릭 = 상세 카드 · 모은 변경은 보이지만 [적용] 꺼짐 · 작업이 끝나면 저절로 다시 읽음
 // (l) 기본 키 없는 표 · 뷰 — 띠 · 더블클릭 = 상세 카드
 // (m) 편집이 꺼진 표(쿼리 결과) — 더블클릭 = 상세 카드
 // (n) 모은 변경이 있는 채 데이터 탭 닫기 = 묻는다 · 타일 닫기 = 묻는다(버리고 닫기 · 취소)
@@ -26,7 +26,7 @@
 // (p) 콘솔 오류 · 예외 · Svelte 경고 0(`stub:` 거절 제외)
 //
 //   node scripts/dev/run-harness.mjs query-edit-harness.mjs <outdir> --size 1400x900
-//     → <outdir>/e1-editing.png · e2-changed.png · e3-menu.png · e4-sql.png · e5-ask.png · e6-failed.png · e7-uncommitted.png ·
+//     → <outdir>/e1-editing.png · e2-changed.png · e3-menu.png · e4-sql.png · e5-ask.png · e6-failed.png · e7-manual.png ·
 //       e8-nokey.png · e9-light.png
 import { reloadBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
@@ -256,19 +256,15 @@ const stub = () => `
     }
     if (cmd === 'db_edit_apply') {
       window.__applies.push({ statements: a.statements, txId: a.txId });
-      const before = d.tx.state === 'open';
-      const manual = !d.autoCommit;
+      // 서버(table::edit_apply)처럼 — 열린 작업이 있으면 거절, 없으면 커밋 방식과 상관없이 한 트랜잭션으로 커밋
+      if (d.tx.state === 'open') return { outcome: 'refused', total: 0, results: [], message: 'stub: open work', elapsedMs: 0, tx: d.tx };
       const fail = window.__applyFail;
       window.__applyFail = null;
       if (fail !== null) {
         const failed = { index: fail, start: fail, end: fail + 1, message: '이 행을 기본 키로 정확히 하나 찾지 못했습니다(다른 곳에서 바뀌었거나 지워졌을 수 있습니다). 묶음 전체를 되돌렸습니다' };
-        if (before) return { outcome: 'workUndone', reason: 'rowCount', total: a.statements.length, results: [], failed, elapsedMs: 4, tx: d.tx };
-        return { outcome: 'rolledBack', reason: 'rowCount', total: a.statements.length, results: [], failed, elapsedMs: 4, tx: NONE(), ...(manual ? { workClosed: true } : {}) };
+        return { outcome: 'rolledBack', reason: 'rowCount', total: a.statements.length, results: [], failed, elapsedMs: 4, tx: NONE() };
       }
-      if (manual && !before) open();
-      const table = d.tx.state === 'open' ? d.shadow : window.__store.orders;
-      for (const s of a.statements) applyStmt(table, s);
-      if (d.tx.state === 'open') { d.tx = { ...d.tx, statements: d.tx.statements + a.statements.length }; return { outcome: 'work', total: a.statements.length, results: [], elapsedMs: 4, tx: d.tx }; }
+      for (const s of a.statements) applyStmt(window.__store.orders, s);
       return { outcome: 'committed', total: a.statements.length, results: [], elapsedMs: 4, tx: NONE() };
     }
     return undefined;
@@ -322,7 +318,7 @@ const text = (sel) => ev(`(${DIN(sel)}?.textContent ?? '').replace(/\\s+/g, ' ')
 const CELL = (r, c) => `${DT()}?.querySelector('[data-query-result] .row[data-r="${r}"] .cell[data-c="${c}"]')`;
 const cellText = (r, c) => ev(`${CELL(r, c)}?.textContent ?? null`);
 const cellMark = (r, c) =>
-  evj(`(() => { const e = ${CELL(r, c)}; if (!e) return 'null'; return JSON.stringify({ changed: e.hasAttribute('data-query-cell-changed'), sent: e.hasAttribute('data-query-cell-sent') }); })()`);
+  evj(`(() => { const e = ${CELL(r, c)}; if (!e) return 'null'; return JSON.stringify({ changed: e.hasAttribute('data-query-cell-changed') }); })()`);
 const INPUT = () => `${DT()}?.querySelector('[data-query-cell-input]')`;
 const inputAt = () =>
   evj(`(() => { const i = ${INPUT()}; if (!i) return 'null'; const b = i.getBoundingClientRect(); return JSON.stringify({ value: i.value, focused: document.activeElement === i, top: Math.round(b.top), left: Math.round(b.left), w: Math.round(b.width), h: Math.round(b.height) }); })()`);
@@ -552,7 +548,7 @@ check("(i) 서버 표는 그대로", await ev(`window.__store.orders[3][1]`), "c
 await shot("e6-failed.png");
 await clickEl(DIN("[data-query-edit-discard]"));
 
-// (j) 수동 커밋
+// (j) 수동 커밋이어도 [적용] 은 바로 커밋한다
 await toEditor();
 await clickEl(IN('[data-query-commit-mode="manual"]'));
 await waitFor(`${IN("[data-query-autocommit]")}?.getAttribute('data-query-autocommit') === 'off'`, 3000);
@@ -562,47 +558,69 @@ const am = (await calls("db_edit_apply")).length;
 await editCell(0, 2, "hold");
 await key("Enter");
 await clickEl(DIN("[data-query-edit-apply]"));
-await waitFor(`!!${DIN("[data-query-data-uncommitted]")}`, 3000);
+await waitFor(`!${DIN("[data-query-edit-bar]")}`, 4000);
+await waitFor(`(${CELL(0, 2)}?.textContent ?? '') === 'hold'`, 4000);
 check(
-  "(j) 수동 [적용] = 작업 안 · '커밋 전' 띠 · 막힘 띠 없음 · 다시 읽지 않음 · 적용 한 번",
-  [/커밋 전/.test(await text("[data-query-data-uncommitted]")), await has('[data-query-data-blocked="tx"]'), (await calls("db_query")).length === qm, (await calls("db_edit_apply")).length - am],
-  [true, false, true, 1],
+  "(j) 수동 [적용] = 적용 한 번 · 작업 id 0 · 커밋됨 · 다시 읽음",
+  [(await calls("db_edit_apply")).length - am, await ev(`window.__applies.at(-1).txId`), await ev(`window.__store.orders[0][2]`), (await calls("db_query")).length > qm],
+  [1, 0, "hold", true],
 );
-check("(j) 보낸 칸 = 띠만(커밋 전) · 값은 보낸 값", [await cellMark(0, 2), await cellText(0, 2)], [{ changed: false, sent: true }, "hold"]);
+check(
+  "(j) '커밋 전' 띠 없음 · 막힘 띠 없음 · 새 값 · 표시 없음",
+  [await has("[data-query-data-uncommitted]"), await has('[data-query-data-blocked="tx"]'), await cellText(0, 2), (await cellMark(0, 2))?.changed],
+  [false, false, "hold", false],
+);
 await editCell(1, 2, "more");
 await key("Enter");
 await editCell(4, 2, "gone");
 await key("Enter");
-check("(j) 작업 안에서도 계속 편집", await barCount(), "변경 2개 · 2행");
-await ev(`window.__applyFail = 0`);
+await ev(`window.__applyFail = 1`);
 await clickEl(DIN("[data-query-edit-apply]"));
 await waitFor(`!!${DIN("[data-query-edit-error]")}`, 3000);
-const tid = await ev(`window.__applies.at(-1).txId`);
-check("(j) 둘째 묶음 실패 — 작업 id 실음 · 앞 묶음(커밋 전) 그대로 · 이번 변경 그대로", [tid > 0, await has("[data-query-data-uncommitted]"), (await cellMark(0, 2))?.sent, await barCount()], [true, true, true, "변경 2개 · 2행"]);
-await shot("e7-uncommitted.png");
+check(
+  "(j) 실패 = 오류 띠 · 그 행 · 변경 그대로 · 서버 표 그대로",
+  [
+    /정확히 하나/.test(await text("[data-query-edit-error]")),
+    await ev(`${DT()}?.querySelector('[data-query-row-failed]')?.dataset.queryRowPick ?? null`),
+    await barCount(),
+    await evj(`JSON.stringify([window.__store.orders[1][2], window.__store.orders[4][2]])`),
+  ],
+  [true, "4", "변경 2개 · 2행", ["pending", "pending"]],
+);
+await shot("e7-manual.png");
 await clickEl(DIN("[data-query-edit-discard]"));
 await toEditor();
-check("(j) 실행 줄 — 작업 열림", await ev(`${IN("[data-query-tx]")}?.getAttribute('data-query-tx')`), "open");
-await clickEl(IN("[data-query-tx-commit]"));
+check("(j) 실행 줄 — 작업 없음", await ev(`!!${IN("[data-query-tx]")}`), false);
 await toData();
-await waitFor(`!${DIN("[data-query-data-uncommitted]")}`, 4000);
-await waitFor(`(${CELL(0, 2)}?.textContent ?? '') === 'hold' && !${CELL(0, 2)}?.hasAttribute('data-query-cell-sent')`, 4000);
-check("(j) [커밋] 뒤 다시 읽음 · 띠 걷힘 · 커밋된 값", [(await calls("db_query")).length > qm, (await cellMark(0, 2))?.sent, await cellText(0, 2), await ev(`window.__store.orders[0][2]`)], [true, false, "hold", "hold"]);
 
-// (k) 편집기에서 연 작업이면 막힌다
+// (k) 편집기에서 연 작업이면 막힌다 — 모은 변경은 보이지만 [적용] 은 꺼진다
+const ak = (await calls("db_edit_apply")).length;
+await editCell(0, 1, "wait");
+await key("Enter");
 await toEditor();
 await clickEl(IN("[data-query-tx-begin]"));
 await toData();
 await waitFor(`!!${DIN('[data-query-data-blocked="tx"]')}`, 3000);
+check(
+  "(k) 편집기 작업 = 막힘 띠 · 모은 변경 보임 · [적용] 꺼짐",
+  [await has('[data-query-data-blocked="tx"]'), await barCount(), await ev(`${DIN("[data-query-edit-apply]")}?.disabled ?? null`)],
+  [true, "변경 1개 · 1행", true],
+);
+await clickEl(DIN("[data-query-edit-apply]"));
+await clickEl(DIN("[data-query-edit-discard]"));
 await dblEl(CELL(0, 1));
-check("(k) 편집기 작업 = 막힘 띠 · 더블클릭 = 상세 카드", [await has('[data-query-data-blocked="tx"]'), await ev(`!!${INPUT()}`), await has("[data-query-detail]")], [true, false, true]);
+check("(k) 더블클릭 = 상세 카드 · 적용 보내지 않음", [await ev(`!!${INPUT()}`), await has("[data-query-detail]"), (await calls("db_edit_apply")).length - ak], [false, true, 0]);
 await key("Escape");
+const qk = (await calls("db_query")).length;
 await toEditor();
 await clickEl(IN("[data-query-tx-rollback]"));
 await clickEl(IN('[data-query-commit-mode="auto"]'));
 await waitFor(`${IN("[data-query-autocommit]")}?.getAttribute('data-query-autocommit') === 'on'`, 3000);
 await toData();
 check("(k) 되돌린 뒤 막힘 띠 걷힘", await has('[data-query-data-blocked="tx"]'), false);
+await waitFor(`window.__calls.filter((c) => c[0] === 'db_query').length > ${qk}`, 3000);
+await sleep(300);
+check("(k) 작업이 끝나면 저절로 다시 읽음", (await calls("db_query")).length > qk, true);
 
 // (n) 데이터 탭 닫기 · 타일 닫기 전에 묻는다
 await editCell(0, 1, "keep");

@@ -1176,8 +1176,9 @@ pub(crate) async fn script(
     run_script(handle, lease, ScriptSrc::Text(sql), query_id, max_rows, timeout_ms, tx_expect).await
 }
 
-/// 데이터 탭의 셀 편집 한 묶음(`db_edit_apply`) — 스크립트와 같은 길이고 원자성도 같다: 작업 밖이면 트랜잭션 하나로 커밋, 작업 안(자동 커밋 끔이면
-/// 저절로 연 작업 포함)이면 세이브포인트 하나. 다른 점은 둘 — 줄마다 `UPDATE` 하나만(`script::plan_edits`) · 줄마다 짚은 행이 정확히 하나(`Ctl::with_each_one`).
+/// 데이터 탭의 셀 편집 한 묶음(`db_edit_apply`) — 스크립트와 같은 길이고 원자성도 같다. 다른 점은 셋: 자동 커밋을 꺼 두었어도 **늘 트랜잭션
+/// 하나로 커밋**한다(수동 커밋은 편집기 SQL 에만) · 열린 작업이 있으면 거절한다 · 줄마다 `UPDATE` 하나만(`script::plan_edits`)이고 짚은 행이
+/// 정확히 하나(`Ctl::with_each_one`).
 pub(crate) async fn edit_apply(
     handle: u64,
     lease: u64,
@@ -1225,7 +1226,14 @@ async fn run_script(
     })?;
     let _clear = ClearRunning(&e, cancelled.clone());
     let in_work = lock(&e.tx).is_open();
-    let auto_off = e.auto_off() && !in_work;
+    let edits = matches!(src, ScriptSrc::Edits(_));
+    // 셀 편집을 편집기의 작업 안에 넣으면 [적용] 이 커밋되지 않은 채 남는다 — 화면도 막지만 `txId` 없이 온 묶음까지 여기서 거절한다.
+    if edits && in_work {
+        let mut out = script::refused_because(tx::Refusal::AlreadyOpen.message());
+        out.tx = Some(e.tx_view());
+        return Ok(out);
+    }
+    let auto_off = e.auto_off() && !in_work && !edits;
     let d = e.engine.dialect();
     let mut mode = if in_work || auto_off {
         ScriptMode::InWork
@@ -1246,7 +1254,7 @@ async fn run_script(
         }
     };
     // 조회만 든 스크립트는 작업을 열지 않고 `READ ONLY` 트랜잭션 하나로(단문과 같은 규칙).
-    let reads = (auto_off && matches!(src, ScriptSrc::Text(_))).then(|| src.plan(d, ScriptMode::ReadOnly).ok()).flatten();
+    let reads = auto_off.then(|| src.plan(d, ScriptMode::ReadOnly).ok()).flatten();
     if let Some(p) = &reads {
         mode = ScriptMode::ReadOnly;
         plan = p.clone();

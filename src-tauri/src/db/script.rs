@@ -564,6 +564,23 @@ pub(crate) fn refused(e: &PlanError) -> ScriptOut {
     }
 }
 
+/// 문장과 상관없는 까닭으로 실행 전에 거절한다(실행 0).
+pub(crate) fn refused_because(message: String) -> ScriptOut {
+    ScriptOut {
+        outcome: "refused",
+        reason: None,
+        total: 0,
+        results: Vec::new(),
+        failed: None,
+        message: Some(message),
+        elapsed_ms: 0,
+        tx: None,
+        detached: false,
+        needs_work: false,
+        work_closed: false,
+    }
+}
+
 /// 이유 코드 없이 — 목록의 한 줄.
 fn failure_text(e: &EngineError, ctl: &Ctl, ms: u64) -> String {
     match e {
