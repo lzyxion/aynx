@@ -182,7 +182,7 @@
   세션 서버 표에 없으면 켠 연결만 AI 가 파일을 연다(읽기 · 쓰기 작업안 · `db::ai::sqlite_gate` · 비밀번호 없이 연 풀 연결도 같은 문). 이관: 칸 없는 옛 블록은 켬으로 읽고(파일 안 고침) 새 블록 ·
   대상이 바뀐 다시 적기는 `headless = false` 를 적는다. **사람 쿼리 타일은
   처음부터 쓰기 · 자동 커밋**(수동 커밋 · 트랜잭션은 사람이 고른다. 최종 방어선은 DB 계정 권한). 데이터 탭 조회는 늘 읽기 전용이다. 데이터 탭의 셀 직접 수정은 조회와 따로 된 사람 타일의 쓰기다(사람이 [적용]으로 보내는
-`db_edit_apply` · 행마다 기본 키로 UPDATE 하나 · 커밋 방식과 상관없이 늘 커밋 · 열린 작업 안에는 넣지 않음 · 원격 웹 · MCP 길 없음). TLS 신뢰 = 내장 공개 CA + CA 파일(OS 저장소 안 씀 · verify-ca 는 CA 파일만) →
+`db_edit_apply` · 행마다 기본 키로 UPDATE 하나 · 커밋 방식과 상관없이 늘 커밋 · 열린 작업 안에는 넣지 않음 · 원격 창도 편집기 실행(`db_query` · `db_script`)과 같은 등급으로 보냄 · MCP 길 없음). TLS 신뢰 = 내장 공개 CA + CA 파일(OS 저장소 안 씀 · verify-ca 는 CA 파일만) →
   [docs/log/2026-10-12-query-tile.md](log/2026-10-12-query-tile.md) ·
   [docs/log/2026-10-13-db-write-mcp-design.md](log/2026-10-13-db-write-mcp-design.md).
 

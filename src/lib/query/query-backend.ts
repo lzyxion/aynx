@@ -273,11 +273,14 @@ export function dbOpen(
   password?: string,
   ssh?: SshGateCreds,
   reattachOnly = false,
+  takeover = false,
 ): Promise<DbOpened> {
   return invoke<DbOpened>("db_open", {
     stream,
     conn,
     reattachOnly,
+    // 참일 때만 싣는다 — 다른 창이 쥔 연결을 가져온다(그쪽에서 쿼리가 돌면 `[takeover-busy]`)
+    ...(takeover ? { takeover: true } : {}),
     password: password ?? null,
     ssh: ssh
       ? {
@@ -454,7 +457,18 @@ export function dbFoldersSave(json: string): Promise<void> {
 // 오류 분류 — 문구가 아니라 이유 접두어로 (docs/conventions.md "이유 코드")
 // ---------------------------------------------------------------------------
 
-export type DbErrorKind = "reopen" | "cancelled" | "outdated" | "disconnected" | "password" | "txStale" | "needsWork" | "unconfirmed" | "error";
+export type DbErrorKind =
+  | "reopen"
+  | "cancelled"
+  | "outdated"
+  | "disconnected"
+  | "password"
+  | "txStale"
+  | "needsWork"
+  | "unconfirmed"
+  | "takeoverBusy"
+  | "lent"
+  | "error";
 
 export function classifyDbError(message: string): DbErrorKind {
   if (hasReason(message, "server-outdated")) return "outdated";
@@ -465,6 +479,8 @@ export function classifyDbError(message: string): DbErrorKind {
   if (hasReason(message, "db-tx-stale")) return "txStale";
   if (hasReason(message, "db-needs-work")) return "needsWork";
   if (hasReason(message, "db-unconfirmed")) return "unconfirmed";
+  if (hasReason(message, "takeover-busy")) return "takeoverBusy";
+  if (hasReason(message, "db-lent")) return "lent";
   return "error";
 }
 

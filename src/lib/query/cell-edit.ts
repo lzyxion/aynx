@@ -56,13 +56,14 @@ export function editCounts(edits: CellEdits): { cells: number; rows: number } {
 
 // ── 편집할 수 있나 ─────────────────────────────────────────────────────────
 
-/** 띠로 알리는 까닭 — `remote` · `outdated` · `readOnly` · `loading` 은 띠 없이 조용히 끈다 */
-export type EditBlock = "remote" | "outdated" | "readOnly" | "loading" | "view" | "noKey" | "keyColumns";
+/** 띠로 알리는 까닭 — `off` · `outdated` · `readOnly` · `loading` 은 띠 없이 조용히 끈다 */
+export type EditBlock = "off" | "outdated" | "readOnly" | "loading" | "view" | "noKey" | "keyColumns";
 export const BANDED_BLOCKS: readonly EditBlock[] = ["view", "noKey", "keyColumns"];
 
 export function editBlock(o: {
   kind: string;
-  remote: boolean;
+  /** 편집 길이 없다(원격 창에 빌려준 타일 · 적용 손잡이 없음) */
+  off: boolean;
   /** 서버가 `db_edit_apply` 를 아는가(판 51 — `db_open` 의 `rowEdit`) */
   rowEdit: boolean;
   writable: boolean;
@@ -70,7 +71,7 @@ export function editBlock(o: {
   keys: readonly string[] | null;
   columns: readonly DbColumn[];
 }): EditBlock | null {
-  if (o.remote) return "remote";
+  if (o.off) return "off";
   if (!o.rowEdit) return "outdated";
   if (!o.writable) return "readOnly";
   if (o.kind === "view" || o.kind === "matview") return "view";

@@ -98,12 +98,17 @@ function unique(want: string, used: Set<string>): string {
   return id;
 }
 
+/**
+ * `overrides` = 원격에서 따로 연 타일(`own`) · `taken` = 이 창이 가져온 타일의 열쇠(`take` — 같은 id · 같은 `tileKey` 그대로 보통 타일로 선다.
+ * 서버 연결의 열쇠가 `tileKey` 라 `k:` 열쇠만 가져올 수 있다).
+ */
 export function reduceMirror(
   snap: MirrorSnapshot,
   prev: MirrorMemory | null,
   local: MirrorLocal | null,
   overrides: ReadonlyMap<string, PaneSpec>,
   seed: MirrorSeed | null = null,
+  taken: ReadonlySet<string> = new Set(),
 ): MirrorResult {
   const mem = emptyMemory();
   const old = prev ?? emptyMemory();
@@ -123,9 +128,13 @@ export function reduceMirror(
   const paneFor = (incoming: PaneSpec): PaneSpec => {
     const key = paneKeyOf(incoming);
     const id = mem.paneIds.get(key)!;
-    if (mirrorTileMode(incoming.kind) === "own") {
+    const mode = mirrorTileMode(incoming.kind);
+    if (mode === "own") {
       const own = overrides.get(key);
       if (own) return own;
+      placeholders.push(id);
+      placeholderKeys[id] = key;
+    } else if (mode === "take" && !(taken.has(key) && key.startsWith("k:"))) {
       placeholders.push(id);
       placeholderKeys[id] = key;
     }

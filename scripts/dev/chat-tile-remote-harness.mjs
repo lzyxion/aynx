@@ -3,6 +3,7 @@
 // ⑮ Codex 명령 카드 = 명령 전체 · 폴더 · 이유(따로) ⑯ Codex 꼴 턴 끝 — 흘러나온 글 · 명령 줄 · 거절됨이 남는다 ⑰ Codex MCP 카드 = 서버 · 도구 · 인자 ⑱ 폰 폭 카드 넘침 없음.
 // ㉚ Codex 기록의 명령 줄 이름 = 실시간 줄(command) ㊸ 원격 창 칩(명세 안 씀) ㊹ 폰 폭 · H5 원격 창 H6 폰(머리줄 없음)도 입력 칸의 [중지] ·
 // K · CK · F 의 원격 창 · 폰 몫(폰에는 카드 번호 없음).
+// SEEN 턴이 끝난 뒤 붙은 원격 창(넓은 창 = 그 뒤 입력 · 폰 = 곧바로)이 chat_tile_seen 을 스냅숏 세대 · 번호로 한 번 · 돌고 있는 스냅숏이면 보내지 않음.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-remote-harness.mjs <outdir> --size 1280x860
 import {
@@ -289,5 +290,39 @@ await shot("f-phone-plan-done.png");
 
 if (errors.length) console.log("ERRORS\n  " + errors.join("\n  "));
 check("⑫ 잡히지 않은 예외 · 콘솔 오류 0", errors.length, 0);
+
+// ═══ D. 턴이 끝난 뒤 붙은 원격 창 — 사건 없이 스냅숏만으로 완료 확인을 보낸다 ═══════════════════
+// 스텁 기본 스냅숏은 세대 0(띄우기 전)이라 보내지 않는다 — 여기서만 띄운 프로세스(세대 3 · 번호 50)를 준다
+const SEEN_SNAP = { cli: "codex", epoch: 3, status: "ready" };
+const attachAfterEnd = async (opts, extra) => {
+  await bootPage(opts);
+  errors.length = 0;
+  await ev(`(window.__ctSnap = ${JSON.stringify(extra)}, window.__ctSeq = 50, 1)`);
+  await pushMirror(MIRROR_PANE);
+  return waitFor(`!!document.querySelector('${L} [data-chat-tile-face]')`, 8000);
+};
+const nudge = async () => {
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 600, y: 300 });
+  await sleep(120);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 640, y: 340 });
+  await sleep(500);
+};
+check("SEEN 넓은 원격 창 — 턴이 끝난 뒤 붙음 · 채팅 잎", await attachAfterEnd({ remote: true, width: 1280, height: 860 }, SEEN_SNAP), true);
+await nudge();
+await waitFor(`window.__calls.some(([c]) => c === 'chat_tile_seen')`, 3000);
+await nudge();
+check("SEEN 넓은 원격 창 — 그 뒤 입력이 있으면 chat_tile_seen{chat, 스냅숏 세대 · 번호} 한 번", await callsOf("chat_tile_seen"), [{ chat: CHAT, epoch: 3, seq: 50 }]);
+check("SEEN 넓은 원격 창 예외 0", errors.slice(), []);
+
+check("SEEN 폰 — 턴이 끝난 뒤 붙음 · 채팅 잎", await attachAfterEnd({ remote: true, width: 400, height: 844, mobile: true }, SEEN_SNAP), true);
+await waitFor(`window.__calls.some(([c]) => c === 'chat_tile_seen')`, 4000);
+await sleep(600);
+check("SEEN 폰 — 입력 없이 곧바로 chat_tile_seen{chat, 스냅숏 세대 · 번호} 한 번", await callsOf("chat_tile_seen"), [{ chat: CHAT, epoch: 3, seq: 50 }]);
+check("SEEN 폰 예외 0", errors.slice(), []);
+
+check("SEEN 폰 — 돌고 있는 스냅숏 · 채팅 잎", await attachAfterEnd({ remote: true, width: 400, height: 844, mobile: true }, { ...SEEN_SNAP, status: "running" }), true);
+await sleep(1500);
+check("SEEN 폰 — 돌고 있는 스냅숏이면 chat_tile_seen 없음", await callsOf("chat_tile_seen"), []);
+check("SEEN 돌고 있는 스냅숏 예외 0", errors.slice(), []);
 
 done();

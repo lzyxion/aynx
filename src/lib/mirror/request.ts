@@ -3,7 +3,7 @@
 // 새로 여는 타일의 명세는 거울과 같은 허용 칸(`sanitizePane`)에 `cwd` · `autorun` · `injectMcpToken` 만 더한다 — 원격 창은 메인 PC 창과
 // 같은 권한(B)이다. 세션 열쇠(`historyStreamId`) · 타일 열쇠 · id 는 싣지 않는다(메인 PC 가 새로 매긴다).
 
-import { clampFileZoom, isFileView, type ChatTileCli, type ChatTileSpec, type FileUiPatch, type FileView, type PaneNode, type PaneSpec, type SplitDir, type TabSpec } from "$lib/session/spec";
+import { QUERY_SCRIPTS_MAX, clampFileZoom, isFileView, type ChatTileCli, type ChatTileSpec, type FileUiPatch, type FileView, type PaneNode, type PaneSpec, type QueryScript, type SplitDir, type TabSpec } from "$lib/session/spec";
 import { chatTileCliOk, chatTileConvOk, chatTileIdOk, parseChatTileSpec } from "$lib/chat-tile/spec";
 import { isSwitchRefusal, type SwitchRefusal } from "$lib/chat-tile/switch";
 import type { PaneSide } from "$lib/session/tree-edit";
@@ -32,6 +32,7 @@ export const LAYOUT_OPS = [
   "fileUi",
   "replaceChat",
   "switchTile",
+  "queryTabs",
 ] as const;
 
 export type LayoutOp = (typeof LAYOUT_OPS)[number];
@@ -66,7 +67,9 @@ export type LayoutRequest =
   | ({ op: "fileUi"; tile: string; view?: FileView } & FileUiPatch)
   | { op: "replaceChat"; tile: string; expectedChatId: string; chat: ChatTileSpec }
   /** 채팅 id 또는 터미널의 스트림 열쇠 · 스트림 열쇠가 없던 옛 타일은 빈 글자 */
-  | { op: "switchTile"; tile: string; expectedCli: ChatTileCli; expectedConv: string; expectedStream: string };
+  | { op: "switchTile"; tile: string; expectedCli: ChatTileCli; expectedConv: string; expectedStream: string }
+  /** 가져온 쿼리 타일의 탭 · 글 — 메인 PC 가 되찾을 때 최신 글을 읽게. 메인 PC 는 빌려준 동안만 적는다 */
+  | { op: "queryTabs"; tile: string; scripts: QueryScript[]; active: number };
 
 /** GUI 도 같은 값을 본다(`remote/mirror.rs`) */
 export const MAX_KEY = 256;
@@ -107,7 +110,8 @@ export function anyWorkspace(req: LayoutRequest): boolean {
     case "expandTile":
     case "fileUi":
     case "replaceChat":
-    case "switchTile": return true;
+    case "switchTile":
+    case "queryTabs": return true;
     case "newTab":
     case "openOrchTab": return false;
   }
@@ -203,6 +207,8 @@ export function toWire(req: LayoutRequest, keys: KeyLookup): LayoutRequest | nul
       return parseReplaceChat({ op: req.op, tile: tile(req.tile), expectedChatId: req.expectedChatId, chat: req.chat });
     case "switchTile":
       return parseSwitchTile({ ...req, tile: tile(req.tile) });
+    case "queryTabs":
+      return parseQueryTabs({ op: req.op, tile: tile(req.tile), scripts: req.scripts, active: req.active });
     case "split":
     case "tmuxTile":
     case "closeTile":
@@ -317,6 +323,15 @@ function parseSwitchTile(r: Record<string, unknown>): Extract<LayoutRequest, { o
   return { op: "switchTile", tile, expectedCli, expectedConv, expectedStream };
 }
 
+/** 탭 하나하나의 칸은 받는 쪽 `noteQueryTabs`(`canonQueryTabs`)가 다시 거른다 — 여기서는 모양 · 개수만 */
+function parseQueryTabs(r: Record<string, unknown>): Extract<LayoutRequest, { op: "queryTabs" }> | null {
+  const { tile, scripts, active } = r;
+  if (!tileKey(tile) || !hasOnly(r, ["op", "tile", "scripts", "active"])) return null;
+  if (!Array.isArray(scripts) || scripts.length > QUERY_SCRIPTS_MAX || !scripts.every(isObj)) return null;
+  if (typeof active !== "number" || !Number.isInteger(active)) return null;
+  return { op: "queryTabs", tile, scripts: scripts as unknown as QueryScript[], active };
+}
+
 /** GUI 가 이미 걸렀지만 주 창이 한 번 더 거른다 */
 export function parseLayoutRequest(v: unknown): LayoutRequest | null {
   if (!isObj(v) || typeof v.op !== "string") return null;
@@ -383,6 +398,8 @@ export function parseLayoutRequest(v: unknown): LayoutRequest | null {
       return parseReplaceChat(r);
     case "switchTile":
       return parseSwitchTile(r);
+    case "queryTabs":
+      return parseQueryTabs(r);
     default:
       return null;
   }

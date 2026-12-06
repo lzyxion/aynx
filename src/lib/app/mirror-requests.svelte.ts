@@ -3,7 +3,9 @@ import { isMainWindow } from "$lib/app/window.svelte.js";
 import { showNotice } from "$lib/app/notice";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { isDocDirty } from "$lib/app/doc-dirty.svelte.js";
-import { hasOpenDbTx } from "$lib/app/db-tx";
+import { confirmDbTxClose, hasOpenDbTx } from "$lib/app/db-tx";
+import { confirmDbEditsClose } from "$lib/app/db-edits";
+import { lendQueryAtMount, noteQueryTabs, queryLent } from "$lib/app/query.svelte.js";
 import { confirmUnsavedClose } from "$lib/app/unsaved-docs";
 import { confirmWorkingClose } from "$lib/app/working-tiles";
 import { chatTileReplacementBusy } from "$lib/app/chat-tile-live.svelte.js";
@@ -13,18 +15,21 @@ import {
   reorderTabs, replaceTile, replaceTileWithTree, residentWindowTabs, setRemoteLayoutSink, splitPaneAt,
   type RemoteLayoutResult,
 } from "$lib/app/tabs.svelte.js";
-import { closeOwnInstance, homeTabKey, homeTileKey, isOwnInstance, mirrorSource } from "$lib/app/mirror.svelte.js";
+import {
+  closeOwnInstance, dropTakeExpects, expectQueryTiles, homeTabKey, homeTileKey, isOwnInstance, mirrorSource,
+} from "$lib/app/mirror.svelte.js";
 import { currentWorkspaceId, workspaceList } from "$lib/app/workspaces.svelte.js";
 import { openOrchTabForRemote } from "$lib/app/orchestration.svelte.js";
 import { applyFileUiChange } from "$lib/app/panes.svelte.js";
 import { applyTileSwitch } from "$lib/app/tile-switch.svelte.js";
 import { isSwitchRefusal, SWITCH_REFUSAL_KEYS } from "$lib/chat-tile/switch";
 import {
-  findPane, hasSession, leafOf, listPanes, newStartPane, newTab, nextHistoryStreamId, type PaneNode, type PaneSpec, type TabSpec,
+  findPane, hasSession, leafOf, listPanes, newStartPane, newTab, nextHistoryStreamId, type PaneNode, type PaneSpec, type QueryScript, type TabSpec,
 } from "$lib/session";
 import {
   anyWorkspace, findTabByKey, findTileByKey, homePane, isClosing, parseLayoutRequest, refusalOf, toWire, type LayoutRequest, type Refusal,
 } from "$lib/mirror/request";
+import type { MirrorNode } from "$lib/mirror/snapshot";
 
 /**
  * 원격 창: 일하는 타일(`app/working-tiles`)이 든 닫기 · 원격 창 자신의 저장 안 한 문서가 든 닫기는 보내기 전에 여기서 묻는다(행동한 사람이 확인한다).
@@ -51,6 +56,9 @@ async function confirmClose(req: Extract<LayoutRequest, { op: "closeTile" | "clo
           .flatMap((tab) => listPanes(tab.root).map((p) => p.id));
   const dirty = panes.filter(isDocDirty);
   if (dirty.length > 0 && !(await confirmUnsavedClose(dirty, docNameOf))) return false;
+  // 가져온 쿼리 타일의 모은 셀 변경 · 열린 트랜잭션은 이 창의 것이다 — 메인 PC 의 타일이 닫히면 이 창의 연결도 닫힌다
+  if (!(await confirmDbEditsClose(panes, docNameOf))) return false;
+  if (!(await confirmDbTxClose(panes, docNameOf))) return false;
   // 일하는 중은 이 창 자신의 구독으로 안다 — 채팅 잎의 사건 · 에이전트 신호(`agent-signal`) · 붙은 터미널의 OSC 133. 메인 PC 는 다시 묻지 않는다
   return confirmWorkingClose(panes, docNameOf);
 }
@@ -63,8 +71,40 @@ async function sendFileUi(req: Extract<LayoutRequest, { op: "fileUi" }>): Promis
   return invoke("mirror_request", { request: wire }).then(() => true, () => false);
 }
 
+/** 새로 여는 쿼리 타일 수 — 그만큼 거울에 새로 나타난 쿼리 타일을 이 창이 가져온다(`mirror/take`) */
+function queryTilesOpened(req: LayoutRequest): number {
+  const count = (n: MirrorNode): number => (n.type === "leaf" ? (n.pane.kind === "query" ? 1 : 0) : count(n.a) + count(n.b));
+  switch (req.op) {
+    case "newTab":
+      return req.root ? count(req.root) : req.pane?.kind === "query" ? 1 : 0;
+    case "openPane":
+    case "openBeside":
+    case "replaceTile":
+      return req.pane.kind === "query" ? 1 : 0;
+    case "replaceTree":
+      return count(req.root);
+    default:
+      return 0;
+  }
+}
+
+/** 가져온 쿼리 타일의 탭 · 글을 메인 PC 에도 적는다 — 조용히 실패한다(`sendFileUi` 와 같은 결) */
+export function sendQueryTabs(paneId: string, scripts: QueryScript[], active: number): void {
+  if (!isRemote || mirrorSource() !== "home") return;
+  const wire = toWire({ op: "queryTabs", tile: paneId, scripts, active }, { tile: homeTileKey, tab: homeTabKey });
+  if (wire) void invoke("mirror_request", { request: wire }).catch(() => {});
+}
+
 async function sendLayout(req: LayoutRequest): Promise<RemoteLayoutResult> {
   if (req.op === "fileUi") return sendFileUi(req);
+  const queries = queryTilesOpened(req);
+  const expects = queries > 0 ? expectQueryTiles(queries) : [];
+  const r = await sendLayoutNow(req);
+  if (r === false) dropTakeExpects(expects);
+  return r;
+}
+
+async function sendLayoutNow(req: LayoutRequest): Promise<RemoteLayoutResult> {
   // 원격에서 따로 연 제 타일 — 메인 PC 에는 없는 타일이라 원격 혼자 닫는다.
   if (req.op === "closeTile" && isOwnInstance(req.tile)) {
     closeOwnInstance(req.tile);
@@ -119,6 +159,7 @@ export function applyLayoutRequest(req: LayoutRequest, device: string): string |
     const pane = homePane(p, newStartPane().id, (key) => tile(key)?.paneId ?? null);
     // 터미널은 이 창이 새 스트림 열쇠를 단다 — 없으면 스트림이 메인 PC 의 pane id 가 되어 원격(다른 id)이 시청할 열쇠를 모른다.
     if (hasSession(pane.kind)) pane.historyStreamId = nextHistoryStreamId();
+    if (pane.kind === "query") lendQueryAtMount(pane.id);
     return pane;
   };
   const freshTree = (node: PaneNode): PaneNode => node.type === "leaf"
@@ -290,6 +331,13 @@ export function applyLayoutRequest(req: LayoutRequest, device: string): string |
       // 적기만 한다 — 마지막 값(`app/file-ui-last`)은 기기별이라 원격의 고름이 이 창의 새 타일을 바꾸지 않는다
       const { op: _op, tile: _tile, ...change } = req;
       return applyFileUiChange(at.paneId, change) ? null : fail("missing");
+    }
+    case "queryTabs": {
+      const at = tile(req.tile);
+      if (!at) return fail("missing");
+      // 이 창이 쥔 타일이면 적지 않는다 — 낡은 원격 창의 글이 지금 쓰는 글을 덮지 않게
+      if (queryLent(at.paneId)) noteQueryTabs(at.paneId, req.scripts, req.active);
+      return null;
     }
   }
 }

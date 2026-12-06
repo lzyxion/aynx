@@ -37,6 +37,10 @@ export type ErrorReason =
   | "db-needs-work"
   /** 실행 결과 미확인 — 그 문장이 실행 · 반영됐는지 앱은 모른다 */
   | "db-unconfirmed"
+  /** 쿼리 타일 가져오기 · 되찾기(`db_open` 의 `takeover`)를 쥔 쪽이 거절했다 — 그 창에서 쿼리가 도는 중 */
+  | "takeover-busy"
+  /** 원격 창이 쥔 쿼리 타일 연결에 메인 PC 창이 `takeover` 없이 붙으려 했다 — 빌려준 상태로 선다 */
+  | "db-lent"
   /** Run 표의 거절 사유(Rust `orchestration::store::reason` · MCP 와 같은 낱말) — 사람 문구는 `orchestration/model.ts` 의 `ORCH_REASON_KEY` */
   | "not-found"
   | "run-paused"
@@ -216,6 +220,8 @@ export const REASONS: readonly ErrorReason[] = [
   "db-tx-stale",
   "db-needs-work",
   "db-unconfirmed",
+  "takeover-busy",
+  "db-lent",
   "not-found",
   "run-paused",
   "run-stopped",

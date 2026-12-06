@@ -143,18 +143,39 @@ describe("reduceMirror", () => {
     expect(b?.sourcePaneId).toBe("hpane-1");
   });
 
-  it("shows a placeholder for query tiles until the remote opens its own", () => {
+  it("shows a placeholder for query tiles until the remote takes them over with the same id and tileKey", () => {
     const q: PaneSpec = { id: "pane-5", kind: "query", tileKey: "q5", query: { connId: "c1", name: "app.db" } };
     const s = snapOf({ active: "tab-1", tabs: [{ id: "tab-1", key: "A", panes: [term("pane-1", "t1"), q] }] });
     const r1 = reduceMirror(s, null, null, new Map());
     expect(r1.placeholders).toEqual(["hpane-5"]);
     expect(r1.placeholderKeys["hpane-5"]).toBe(paneKeyOf(q));
+    // 따로 열기 사본은 쿼리에 쓰지 않는다
     const own: PaneSpec = { id: "rpane-77", kind: "query", tileKey: "fresh", query: { connId: "c1" } };
     const r2 = reduceMirror(s, r1.memory, localOf("htab-1"), new Map([[paneKeyOf(q), own]]));
-    expect(r2.placeholders).toEqual([]);
-    const b = r2.tabs[0].root.type === "split" && r2.tabs[0].root.b.type === "leaf" ? r2.tabs[0].root.b.pane : null;
-    expect(b).toBe(own);
+    expect(r2.placeholders).toEqual(["hpane-5"]);
+    const r3 = reduceMirror(s, r2.memory, localOf("htab-1"), new Map(), null, new Set([paneKeyOf(q)]));
+    expect(r3.placeholders).toEqual([]);
+    const b = r3.tabs[0].root.type === "split" && r3.tabs[0].root.b.type === "leaf" ? r3.tabs[0].root.b.pane : null;
+    expect(b?.id).toBe("hpane-5");
+    expect(b?.tileKey).toBe("q5");
     expect(liveKeys(s).has(paneKeyOf(q))).toBe(true);
+  });
+
+  it("a query tile without a tileKey cannot be taken over", () => {
+    const q: PaneSpec = { id: "pane-6", kind: "query", query: { connId: "c1" } };
+    const s = snapOf({ active: "tab-1", tabs: [{ id: "tab-1", key: "A", panes: [q] }] });
+    const r = reduceMirror(s, null, null, new Map(), null, new Set([paneKeyOf(q)]));
+    expect(r.placeholders).toEqual(["hpane-6"]);
+  });
+
+  it("unknown kinds still open their own copy", () => {
+    const x: PaneSpec = { id: "pane-7", kind: "plans", tileKey: "p7" } as unknown as PaneSpec;
+    const s = snapOf({ active: "tab-1", tabs: [{ id: "tab-1", key: "A", panes: [x] }] });
+    const r1 = reduceMirror(s, null, null, new Map());
+    expect(r1.placeholders).toEqual(["hpane-7"]);
+    const own = { id: "rpane-8", kind: "plans", tileKey: "fresh" } as unknown as PaneSpec;
+    const r2 = reduceMirror(s, r1.memory, localOf("htab-1"), new Map([[paneKeyOf(x), own]]));
+    expect(r2.placeholders).toEqual([]);
   });
 
   it("never hands out the same id twice", () => {
@@ -172,7 +193,7 @@ describe("mirrorTileMode", () => {
     for (const k of ["start", "localfs", "sftp", "doc", "branches", "diff", "run"]) expect(mirrorTileMode(k)).toBe("render");
     // 걷은 작업안 타일(2026-10-25)은 모르는 종류 — 자리 표시
     expect(mirrorTileMode("plans")).toBe("own");
-    expect(mirrorTileMode("query")).toBe("own");
+    expect(mirrorTileMode("query")).toBe("take");
     expect(mirrorTileMode("something-new")).toBe("own");
   });
 });

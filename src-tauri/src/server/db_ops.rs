@@ -68,6 +68,9 @@ struct Open {
     /// 있는 연결에 **다시 붙기만** 한다 — 없으면 새로 열지 않고 `[session-gone]`.
     #[serde(default, rename = "reattachOnly")]
     reattach_only: bool,
+    /// 판 52 — 다른 창이 쥔 타일을 가져온다. 그 창에서 일이 돌면 `[takeover-busy]`(`table::open_with` · `reattach_only` 둘 다).
+    #[serde(default)]
+    takeover: bool,
 }
 
 /// 터미널 `open_ssh` 의 같은 이름 칸과 같은 뜻(**`Debug` 없음**).
@@ -248,13 +251,13 @@ pub(crate) async fn handle(op: &str, mut b: Value, ctx: &ConnCtx) -> Result<Valu
         "db_open" => {
             let o: Open = body(b)?;
             if o.reattach_only {
-                let r = table::reattach_only(&o.stream, &o.window, ctx.id, &o.conn);
-                log::line(format!("db_open reattach-only hit {}", r.is_ok()));
+                let r = table::reattach_only(&o.stream, &o.window, ctx.id, &o.conn, o.takeover);
+                log::line(format!("db_open reattach-only hit {} takeover {}", r.is_ok(), o.takeover));
                 return r.map(|x| json!(x)).map_err(derr);
             }
             let s = secrets(o.password, o.ssh, true);
             let id = o.conn.id.clone();
-            let r = table::open(o.stream, o.window, ctx.id, o.conn, s).await;
+            let r = table::open_with(o.stream, o.window, ctx.id, o.conn, s, o.takeover).await;
             match &r {
                 Ok(x) => {
                     log::line(format!(

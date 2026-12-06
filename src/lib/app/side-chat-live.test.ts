@@ -10,7 +10,9 @@ vi.mock("$lib/app/agent-banners.svelte.js", () => ({ sideChatBannerSignal: vi.fn
 vi.mock("$lib/app/side-chats.svelte.js", () => ({ noteSideChatConversation: vi.fn(), setSideChatTiles: vi.fn(), sideChats: () => [] }));
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
 
-import { closeSideChatLive, joinSideChat, setShownSideChat, sideChatLiveOf, type SideChatTarget } from "./side-chat-live.svelte.js";
+import { dispatchSideChatEvent, type SideChatEv, type SideChatSnapshot } from "$lib/side-chat-api";
+import { notifySideChat } from "$lib/app/side-chat-notify";
+import { closeSideChatLive, joinSideChat, setShownSideChat, sideChatLiveOf, sideChatTurnEnd, type SideChatTarget } from "./side-chat-live.svelte.js";
 
 const CONV = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
 let n = 0;
@@ -102,5 +104,58 @@ describe("붙기 실패 — open 을 되풀이하지 않는다", () => {
     await ticks(tg, 3);
     await ticks({ ...tg, cli: "codex" }, 3);
     expect(opens()).toBe(2);
+  });
+});
+
+/** `side_chat_attach` 가 이 스냅숏을 준다 */
+function attached(over: Partial<SideChatSnapshot>) {
+  vi.mocked(invoke).mockImplementation(async (cmd, raw) => {
+    const a = raw as { chat: string };
+    switch (cmd) {
+      case "side_chat_subscribe":
+        return null;
+      case "side_chat_attach":
+        return {
+          links: [], chat: a.chat, cli: "claude", model: "", effort: null, epoch: 1, leaseEpoch: 1, seq: 7,
+          status: "ready", conversationId: CONV, liveTurn: [], pending: [], ...over,
+        } satisfies SideChatSnapshot;
+      case "side_chat_close":
+        return true;
+      default:
+        throw new Error(`unexpected invoke: ${cmd}`);
+    }
+  });
+}
+
+const emit = (chat: string, seq: number, ev: SideChatEv) => dispatchSideChatEvent({ chat, epoch: 1, seq, ev });
+
+describe("완료 확인 공유의 재료 — 사건 · 스냅숏으로 안 턴 끝", () => {
+  it("돌지 않는 스냅숏이면 그 번호로 선다 · 알림 0 · 다음 turnStarted 가 걷고 turnEnded 가 다시 세운다 · 닫기가 걷는다", async () => {
+    vi.mocked(notifySideChat).mockClear();
+    attached({});
+    const tg = track(target());
+    await joinSideChat(tg);
+    expect(sideChatTurnEnd(tg.id)).toEqual({ epoch: 1, seq: 7 });
+    expect(notifySideChat).not.toHaveBeenCalled();
+    expect(sideChatLiveOf(tg.id)?.unseen).toBe(false);
+    emit(tg.id, 8, { t: "turnStarted", turn: "t1" });
+    expect(sideChatTurnEnd(tg.id)).toBeNull();
+    emit(tg.id, 9, { t: "turnEnded", turn: "t1", outcome: "ok", message: null });
+    expect(sideChatTurnEnd(tg.id)).toEqual({ epoch: 1, seq: 9 });
+    await closeSideChatLive(tg.id);
+    expect(sideChatTurnEnd(tg.id)).toBeNull();
+  });
+
+  it("돌고 있는 스냅숏 · 띄우기 전(세대 0)은 서지 않는다", async () => {
+    attached({ status: "running" });
+    const a = track(target());
+    await joinSideChat(a);
+    expect(sideChatLiveOf(a.id)?.attached).toBe(true);
+    expect(sideChatTurnEnd(a.id)).toBeNull();
+    attached({ epoch: 0, status: "stopped" });
+    const b = track(target());
+    await joinSideChat(b);
+    expect(sideChatLiveOf(b.id)?.attached).toBe(true);
+    expect(sideChatTurnEnd(b.id)).toBeNull();
   });
 });

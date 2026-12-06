@@ -71,6 +71,7 @@ import { addCompactTrace, type CompactTrace } from "$lib/chat/compact-traces";
 import { CliSettingsAsks, cliSettingsWanted } from "$lib/chat/cli-settings-ask";
 import { addSent, clearEnded, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
 import { adoptQueued, delivered, enqueue, queuedOf, slashText, takeQueued, type ChatTileQueued } from "$lib/chat-tile/chat-tile-queue";
+import { adoptedTurnEnd, type TurnEnd } from "$lib/chat/turn-end";
 import { findPaneAnywhere, requestRemoteLayout, type RemoteLayoutResult } from "$lib/app/tabs.svelte.js";
 import type { ChatTileCli, ChatTileSpec } from "$lib/session";
 import { chatTileModesOf, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierNowOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
@@ -363,7 +364,8 @@ function turnClientId(s: LiveState): string | null {
 
 const lives = $state<Record<string, ChatTileLive>>({});
 /**
- * 완료 확인 공유(`app/agent-seen`)의 재료 — 사건으로 받은 턴 끝(· Codex 백그라운드 에이전트 끝 알림)만 적는다. 다음 `turnStarted` · 떠나기가 걷는다.
+ * 완료 확인 공유(`app/agent-seen`)의 재료 — 사건으로 받은 턴 끝(· Codex 백그라운드 에이전트 끝 알림)과 스냅숏으로 안 턴 끝(`adoptedTurnEnd`)을 적는다.
+ * 다음 `turnStarted` · 떠나기가 걷는다. 스냅숏 쪽은 재료만이다 — 이 창의 알림 · 표식은 사건(`noteChatTileEvent`)에서만 선다.
  */
 const turnEnds = $state<Record<string, ChatTileTurnEnd>>({});
 const targets = new Map<string, ChatTileTarget>();
@@ -410,11 +412,8 @@ export function chatTileLiveOf(chat: string): ChatTileLive | null {
   return lives[chat] ?? null;
 }
 
-export interface ChatTileTurnEnd {
-  paneId: string;
-  epoch: number;
-  seq: number;
-}
+/** 완료 확인 공유의 재료 — 표식 · 배너는 잎 id 로 거둔다 */
+export type ChatTileTurnEnd = TurnEnd & { paneId: string };
 
 export function chatTileTurnEnd(chat: string): ChatTileTurnEnd | null {
   return turnEnds[chat] ?? null;
@@ -697,6 +696,11 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     // 옛 서버에는 대기 글이 없다
     queued: steer ? adoptQueued(base.queued, queuedOf(snap.queued), state) : [],
   };
+  // 꼬리 사건(`buf`)보다 먼저 — 그 뒤의 turnStarted · turnEnded 가 덮는다
+  const paneId = targets.get(chat)?.paneId;
+  const end = adoptedTurnEnd(turnEnds[chat] ?? null, snap, paneId ? { paneId } : null, !same || state.ended > prev.state.ended);
+  if (!end) delete turnEnds[chat];
+  else if (end !== turnEnds[chat]) turnEnds[chat] = end;
   checkPreviewEpoch(chat);
   if (snap.status === "running") holdRewind(chat, "[turn-running]");
   if (snap.commands) cacheCommands(snap.cli, tg.cwd, commandsOf(snap.commands));

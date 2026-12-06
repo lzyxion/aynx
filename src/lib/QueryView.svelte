@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, setContext, tick, untrack } from "svelte";
   import { GRID_TILE_MENU, type GridTileMenu } from "$lib/query/grid-menu";
-  import { listen, type UnlistenFn } from "./ipc";
+  import { isRemote, listen, type UnlistenFn } from "./ipc";
   import { openFindZoneIn, registerTileFind } from "$lib/app/tile-find";
   import UiIcon from "$lib/UiIcon.svelte";
   import Keys from "$lib/Keys.svelte";
@@ -43,7 +43,6 @@
     type DbDialect,
     type DbObjectKind,
     type DbObjects,
-    type DbTxView,
   } from "$lib/query/query-backend";
   import { formatClock, txOpen } from "$lib/query/tx-work";
   import { fitRunLine } from "$lib/query/bar-fit";
@@ -53,7 +52,19 @@
   import { noteDbTx } from "$lib/app/db-tx";
   import { noteDbEdits } from "$lib/app/db-edits";
   import { noteQueryLive } from "$lib/app/query-live.svelte.js";
-  import { noteQueryMaxRows, noteQueryName, openConnForm, queryConnLabel, queryStreamOf } from "$lib/app/query.svelte.js";
+  import {
+    noteQueryLent,
+    noteQueryMaxRows,
+    noteQueryName,
+    openConnForm,
+    queryConnLabel,
+    queryStreamOf,
+    takeLendAtMount,
+  } from "$lib/app/query.svelte.js";
+  import { giveBackTile } from "$lib/app/mirror.svelte.js";
+  import { sendQueryTabs } from "$lib/app/mirror-requests.svelte.js";
+  import { showNotice } from "$lib/app/notice";
+  import { parseDbState } from "$lib/query/takeover";
   import type { DbEngine } from "$lib/db-conn";
   import { askAiWithText } from "$lib/app/ask-ai.svelte.js";
   import { buildDbAskText, dbAskSummary } from "$lib/query/ask-ai-db";
@@ -70,8 +81,14 @@
    * 안전의 마지막 선은 DB 계정 권한).
    * `Ctrl+T` · `Ctrl+W` 는 이 타일에 포커스가 있을 때만이고, 같은 조합을 전역 단축키에 묶었으면 전역이 이긴다.
    * 데이터 탭의 조회는 늘 읽기 전용이다(`db_query{readOnly}` — 서버가 가드 · 엔진 모두, 열린 작업이면 거절). 데이터 탭의 셀 편집은 조회와
-   * 따로 [적용] 한 번에 보내고 커밋 방식과 상관없이 늘 커밋한다(`ses.applyEdits` → `db_edit_apply` — 원격 창에는 없다). 수동 커밋은
+   * 따로 [적용] 한 번에 보내고 커밋 방식과 상관없이 늘 커밋한다(`ses.applyEdits` → `db_edit_apply` — 가져온 원격 창에서도). 수동 커밋은
    * 편집기 SQL 에만 걸린다.
+   *
+   * ## 가져오기 · 되찾기
+   * 원격 창은 메인 PC 와 같은 pane 열쇠 · `tileKey` 로 서서 늘 `takeover` 로 연다 — 연결 · 트랜잭션은 한 번에 한 창만 쥔다. 주인이 바뀌면
+   * 서버가 `moved` 를 알린다(`query/takeover`): 메인 PC 는 빌려준 상태(배너 + [되찾기] · 명세에 적지 않음 · 닫아도 `db_close` 없음),
+   * 원격 창은 자리 표시로 돌아간다. 원격 창이 사라지면(`returned`) 메인 PC 가 스스로 다시 붙는다. 되찾기 · 다시 붙기는 탭 · 글을 명세에서
+   * 다시 읽는다(원격 창이 `queryTabs` 로 보내 둔 것). 빌려준 동안의 새로 고침 · 창 옮기기는 서버가 `[db-lent]` 로 거절해 빌려준 상태로 선다.
    *
    * ## 수명
    * - `stream`(영속 키 `tileKey`)으로 다시 열면 서버가 떼어 둔(10분) 연결에 다시 붙는다(`reattached` — 비밀번호를 다시 묻지 않는다).
@@ -127,6 +144,10 @@
       delete editCells[n];
     },
     settleData: (n) => dataRefs[n]?.settle() ?? Promise.resolve(true),
+    get frozen() {
+      return ses.lent;
+    },
+    onSaved: isRemote ? (scripts, active) => sendQueryTabs(pane.id, scripts, active) : undefined,
   });
   /** 데이터 탭마다 모아 둔(적용 안 한) 셀 수 — 타일 · 창 닫기 물음(`app/db-edits`) */
   const editCells = $state<Record<number, number>>({});
@@ -151,25 +172,64 @@
       return maxRows;
     },
     sc,
+    remoteWindow: isRemote,
     showResultTab() {
       outTab = "result";
     },
+    onMove(action) {
+      if (action === "yield") giveBackTile(pane.id);
+    },
+    onTakeoverBusy() {
+      if (isRemote) {
+        giveBackTile(pane.id);
+        showNotice(t("pane.mirror.take.busy"));
+      } else showNotice(t("pane.query.takeBack.busy"));
+    },
   });
+
+  /** 되찾기 · 돌아온 연결 — 원격 창이 쓰던 탭 · 글이 명세에 와 있다. 옛 결과는 버린다 */
+  function resetFromSpec() {
+    closeDefinition();
+    for (const x of sc.tabs) ses.dropResults(x.n);
+    for (const k of Object.keys(resultViews)) delete resultViews[Number(k)];
+    for (const k of Object.keys(editCells)) delete editCells[Number(k)];
+    dataSeen = [];
+    sc.reloadFromSpec();
+  }
+
+  function takeBack() {
+    resetFromSpec();
+    void ses.open(true);
+  }
   const dialect = $derived<DbDialect>(ses.opened?.dialect ?? (engine === "postgres" ? "postgres" : engine === "sqlite" || engine === null ? "sqlite" : "mysql"));
 
   let unlistenState: UnlistenFn | null = null;
 
   onMount(() => {
-    void ses.open();
-    void listen<{ stream?: string; state?: string; tx?: DbTxView }>("db-state", (ev) => {
-      if (ev.payload?.stream !== stream) return;
-      if (ev.payload.state === "tx") {
-        if (ses.conn.state === "open") ses.seeTx(ev.payload.tx);
-        return;
+    if (!isRemote && takeLendAtMount(pane.id)) ses.lend();
+    else void ses.open();
+    void listen<unknown>("db-state", (ev) => {
+      const e = parseDbState(ev.payload, stream);
+      if (!e) return;
+      switch (e.state) {
+        case "tx":
+          if (ses.conn.state === "open") ses.seeTx(e.tx);
+          return;
+        case "disconnected":
+          ses.lostTx();
+          if (ses.conn.state === "open") ses.loseConn("disconnected", t("pane.query.disconnected"));
+          return;
+        case "moved":
+          ses.seeMove(e.lease, e.remote);
+          return;
+        case "returned":
+          // 쥐고 있던 원격 창이 사라졌다 — 빌려준 타일은 스스로 다시 붙는다
+          if (!isRemote && ses.lent) {
+            resetFromSpec();
+            void ses.open(false);
+          }
+          return;
       }
-      if (ev.payload.state !== "disconnected") return;
-      ses.lostTx();
-      if (ses.conn.state === "open") ses.loseConn("disconnected", t("pane.query.disconnected"));
     }).then((u) => {
       if (disposed) u();
       else unlistenState = u;
@@ -184,6 +244,7 @@
   onDestroy(() => {
     disposed = true;
     unlistenState?.();
+    noteQueryLent(pane.id, false);
     noteDbTx(pane.id, null);
     noteDbEdits(pane.id, null);
     noteQueryLive(pane.id, null);
@@ -233,6 +294,16 @@
   });
   $effect(() => noteDbTx(pane.id, txOpen(ses.tx) ? (ses.tx?.view.statements ?? 0) : null));
   $effect(() => noteDbEdits(pane.id, Object.values(editCells).reduce((a, b) => a + b, 0)));
+  $effect(() => noteQueryLent(pane.id, ses.lent));
+  // 원격 창 — 옛 판 서버는 가져오기를 모른다. 이 창에 남으면 닫기가 메인 PC 의 타일을 닫으니 자리 표시로 돌아간다
+  $effect(() => {
+    const c = ses.conn;
+    if (!isRemote || c.state !== "closed" || c.kind !== "outdated") return;
+    untrack(() => {
+      showNotice(c.message);
+      giveBackTile(pane.id);
+    });
+  });
 
   // ── 행 상한 ─────────────────────────────────────────────────────────────
 
@@ -415,7 +486,7 @@
   // (`PaneHost`)이 다른 타일에 그린 하이라이트를 거두게.
   let fileDrop = $state(false);
   function onFileDragOver(ev: DragEvent) {
-    if (!sqlDropAccepts(ev.dataTransfer?.types)) {
+    if (ses.lent || !sqlDropAccepts(ev.dataTransfer?.types)) {
       fileDrop = false;
       return;
     }
@@ -430,7 +501,7 @@
   }
   function onFileDrop(ev: DragEvent) {
     fileDrop = false;
-    if (!sqlDropAccepts(ev.dataTransfer?.types)) return;
+    if (ses.lent || !sqlDropAccepts(ev.dataTransfer?.types)) return;
     ev.preventDefault();
     ev.stopPropagation();
     const sources = dropSources(ev.dataTransfer);
@@ -654,7 +725,7 @@
   const globalCombos = $derived(resolveBindings(settings.current.keybindings).global);
 
   function onTileKey(ev: KeyboardEvent): void {
-    if (ev.isComposing || ev.keyCode === 229) return;
+    if (ev.isComposing || ev.keyCode === 229 || ses.lent) return;
     const combo = comboFromEvent(ev);
     if (!combo) return;
     if (askCombo && combo === askCombo) {
@@ -769,6 +840,7 @@
     onTabKey={sc.onTabKey}
     newTab={sc.newTab}
     tabMenu={openTabMenu}
+    locked={ses.lent}
   />
 {/snippet}
 
@@ -801,7 +873,14 @@
     </div>
   {/if}
 
-  {#if ses.conn.state === "closed"}
+  {#if ses.lent}
+    <div class="banner lent" role="status" data-query-banner="lent">
+      <span class="msg">{t("pane.query.lent")}</span>
+      {#if !isRemote}
+        <button type="button" class="take-back" onclick={takeBack} data-query-take-back>{t("pane.query.takeBack")}</button>
+      {/if}
+    </div>
+  {:else if ses.conn.state === "closed"}
     <div class="banner" role="alert" data-query-banner={ses.conn.kind}>
       <span class="msg">{ses.conn.message}</span>
       {#if ses.conn.kind !== "outdated"}
@@ -812,7 +891,7 @@
     </div>
   {/if}
 
-  <div class="main">
+  <div class="main" class:lent={ses.lent}>
     {#if treeShown}
       <!-- Svelte 전환은 기본이 local 이라 여닫히는 `{#if}` 에 바로 든 요소여야 돈다 — 그래서 `.side` + `.vsplit` 을 이 상자로 묶는다 -->
       <div class="tree-side" transition:sidePanelGrow={{ motion: treeMotionGate, key: TREE_MOTION }}>
@@ -883,6 +962,7 @@
                   running={ses.running?.tab === x.n}
                   runData={ses.runData}
                   applyEdits={ses.applyEdits}
+                  locked={ses.lent}
                   onedits={(c) => (editCells[x.n] = c)}
                   oncancel={ses.cancel}
                   onchange={(d) => sc.setData(x.n, d)}
@@ -910,6 +990,7 @@
           onchange={sc.onDraft}
           complete={completer.complete}
           {onmenu}
+          frozen={ses.lent}
         />
       </div>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -1304,6 +1385,37 @@
     color: var(--fg-1);
     background: var(--err-soft);
     border-bottom: 1px solid var(--line);
+  }
+
+  /* 오류가 아니다 — 빌려준 상태는 강조 옅은 면 */
+  .banner.lent {
+    color: var(--on-accent-soft);
+    background: var(--accent-soft);
+  }
+
+  .take-back {
+    flex: 0 0 auto;
+    padding: 2px 12px;
+    border: none;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .take-back:hover {
+    background: color-mix(in srgb, var(--accent) 88%, var(--fg));
+  }
+
+  .take-back:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .main.lent {
+    opacity: 0.5;
   }
 
   .banner .msg {

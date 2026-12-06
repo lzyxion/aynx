@@ -114,8 +114,14 @@ switches tabs or closes a tile, the remote window follows right away.
   opens it, it can be picked remotely too).
 - If the main PC's main window is closed (tray), the saved layout is shown — it follows that screen once a main PC window opens again.
 - File, document, branch and diff tiles and the orchestration tab also stay open remotely, and things like moving to another folder remotely change only inside the remote window.
-- **Query tiles are not viewed together** — the main PC tile holds the DB connection and transaction. In its place stands [Open separately here], which opens a new query tile on the same connection
-  (a new connection) in the remote window only.
+- **Query tiles are used by one side at a time.** The DB connection and transaction belong to one window. In the remote window the tile shows "In use on the main PC."
+  with a **[Take over]** button. Pressing it moves the main PC's connection, open transaction and commit mode to the remote window as they are, together with the
+  script tabs and editor text. Result grids are not carried over, so run the query again. A query tile you open from the remote window is taken over right away.
+  - While the remote window uses it, the main PC tile says "In use in a remote window." with a **[Take back]** button. Its tabs, editor and results stay visible but
+    dimmed and cannot be changed. [Take back] returns the connection to the main PC with the latest script text from the remote window, and the remote window goes back
+    to [Take over]. Reloading the main PC window or moving the tile to another window does not take it back. Press [Take back].
+  - While a query is running on the other side, [Take over] and [Take back] are refused with a notice. Try again when it ends.
+  - When the remote window closes or reloads, the main PC takes the connection back on its own.
 
 ## Changing the layout remotely
 
@@ -133,7 +139,8 @@ comes back to the remote side as is. So:
   If the document you edited **in the remote window itself** is unsaved, the remote side asks first, the same as on the PC (**Save and close · Discard and close · Cancel**).
 - **If the main PC window is closed (tray), the layout cannot be changed** — "The layout can only be changed while a main PC window is open" appears (the remote side does not open a main PC window
   behind your back).
-- A query tile opened with [Open separately here] belongs to the remote window, so closing it does nothing on the main PC. Its data tabs are read-only: [editing cells](query-tile.md#cell-edit) is only on the main PC.
+- A query tile taken over by the remote window closes like any other tile: the main PC tile closes too. If it has unapplied cell changes or an open transaction,
+  the remote window asks first, the same as on the PC. Its data tabs can [edit cells](query-tile.md#cell-edit) as on the main PC.
 - Pressing too quickly in a row (over 10 times a second) is briefly refused.
 
 ## Moving files between this device and the main PC

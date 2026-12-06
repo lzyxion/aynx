@@ -45,6 +45,10 @@ pub const DB_TX_STALE: &str = "db-tx-stale";
 pub const DB_NEEDS_WORK: &str = "db-needs-work";
 /// 그 문장이 실행됐는지 · 반영됐는지 앱은 모른다(`EngineError::Unconfirmed`).
 pub const DB_UNCONFIRMED: &str = "db-unconfirmed";
+/// 쿼리 타일 가져오기(`db_open` 의 `takeover`)를 거절했다 — 다른 창에서 그 타일의 일이 도는 중이다. 주인 · 임대는 그대로다.
+pub const TAKEOVER_BUSY: &str = "takeover-busy";
+/// 원격 창이 쥔 쿼리 타일 연결에 메인 PC 창이 `takeover` 없이 붙으려 했다 — 되찾기는 `takeover` 로만. 주인 · 임대는 그대로다.
+pub const DB_LENT: &str = "db-lent";
 
 pub fn with_reason(reason: &str, message: String) -> String {
     format!("[{reason}] {message}")

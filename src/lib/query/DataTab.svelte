@@ -5,12 +5,11 @@
    * - 조회는 늘 **읽기 전용**이다(`runData` → `db_query{readOnly}`) — 트랜잭션 작업이 열려 있으면 보내지 않는다.
    * - 셀 편집은 따로 쓴다 — 바꾼 칸을 모아 두었다가 [적용] 한 번에 `applyEdits`(`db_edit_apply`)로. 쪽 · 정렬 · WHERE · 새로 고침 · 탭 닫기
    *   전에는 `settle()` 이 적용 · 버리기 · 취소를 묻는다. [적용] 은 커밋 방식과 상관없이 늘 커밋하고 다시 읽는다. 편집기에서 연 작업이
-   *   있으면 편집 · 적용을 막는다. 원격 창은 편집하지 않는다(`remote/deny.rs`).
+   *   있으면 편집 · 적용을 막는다. 원격 창에 빌려준 동안(`locked`)은 모은 변경을 버리고 막는다.
    * - 서버는 연결당 작업 하나라 다른 일이 없을 때(`waiting` 아님)만 보내고, 구조를 읽는 동안은 `onmeta` 로 알려 트리 · 다른 데이터 탭이 기다리게 한다.
    * - 행 값 · 쪽 번호는 저장하지 않는다 — WHERE · 정렬 · 쪽 크기만 `onchange` 로 명세에 남는다. 숨은 탭은 조회를 보내지 않는다.
    */
   import { untrack } from "svelte";
-  import { isRemote } from "$lib/ipc";
   import { askPick } from "$lib/app/confirm-dialog.svelte.js";
   import { writeClipboard } from "$lib/clipboard";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -91,6 +90,7 @@
     runData,
     applyEdits,
     onedits,
+    locked = false,
     oncancel,
     onchange,
     onopensql,
@@ -115,6 +115,8 @@
     applyEdits?: ApplyEdits;
     /** 모은(아직 보내지 않은) 칸 수 — 타일 · 창 닫기 물음(`app/db-edits`) */
     onedits?: (cells: number) => void;
+    /** 원격 창에 빌려준 동안 — 연결이 그 창의 것이다 */
+    locked?: boolean;
     oncancel: () => void;
     onchange: (d: QueryDataTab) => void;
     onopensql: (sql: string) => void;
@@ -479,7 +481,7 @@
     shown
       ? editBlock({
           kind: data.kind,
-          remote: isRemote || applyEdits === undefined,
+          off: locked || applyEdits === undefined,
           rowEdit: opened?.rowEdit === true,
           writable: opened?.writable === true,
           keys,
@@ -527,6 +529,9 @@
       .join(" · "),
   );
   $effect(() => onedits?.(edits.size));
+  $effect(() => {
+    if (locked) untrack(discardEdits);
+  });
 
   function discardEdits() {
     edits = NO_EDITS;

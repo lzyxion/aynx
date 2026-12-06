@@ -9,7 +9,7 @@ const h = vi.hoisted(() => {
   const id = <T>(value: T) => value;
   vi.stubGlobal("$state", Object.assign(id, { raw: id }));
   return {
-    tabs: [] as TabSpec[], remote: true, source: "home", view: null as PaneView | null,
+    tabs: [] as TabSpec[], remote: true, source: "home", view: null as PaneView | null, lent: false,
     sink: null as ((req: LayoutRequest) => Promise<RemoteLayoutResult>) | null,
   };
 });
@@ -19,7 +19,8 @@ vi.mock("$lib/app/window.svelte.js", () => ({ get isMainWindow() { return !h.rem
 vi.mock("$lib/app/notice", () => ({ showNotice: vi.fn() }));
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
 vi.mock("$lib/app/doc-dirty.svelte.js", () => ({ isDocDirty: vi.fn(() => false), setDocDirty: vi.fn() }));
-vi.mock("$lib/app/db-tx", () => ({ hasOpenDbTx: () => false }));
+vi.mock("$lib/app/db-tx", () => ({ hasOpenDbTx: () => false, confirmDbTxClose: vi.fn(async () => true) }));
+vi.mock("$lib/app/query.svelte.js", () => ({ lendQueryAtMount: vi.fn(), noteQueryTabs: vi.fn(), queryLent: () => h.lent }));
 vi.mock("$lib/app/unsaved-docs", () => ({ confirmUnsavedClose: vi.fn(async () => true) }));
 vi.mock("$lib/app/tabs.svelte.js", async (importOriginal) => {
   const tabs = await importOriginal<typeof import("$lib/app/tabs.svelte.js")>();
@@ -33,6 +34,7 @@ vi.mock("$lib/app/tabs.svelte.js", async (importOriginal) => {
 });
 vi.mock("$lib/app/mirror.svelte.js", () => ({
   closeOwnInstance: vi.fn(), isOwnInstance: () => false, mirrorSource: () => h.source,
+  expectQueryTiles: vi.fn(() => []), dropTakeExpects: vi.fn(),
   mirrorViewOf: () => h.view,
   homeTabKey: (id: string) => `i:${id}`, homeTileKey: (id: string) => `i:${id}`,
 }));
@@ -84,6 +86,8 @@ import { showNotice } from "$lib/app/notice";
 import { chatTileBusy, setChatTileBusy } from "$lib/app/chat-tile-busy";
 import { setTileWorkProbe } from "$lib/app/working-tiles";
 import { applyLayoutRequest, startMirrorRequests, startRemoteLayoutRequests } from "./mirror-requests.svelte";
+import { dropTakeExpects, expectQueryTiles } from "$lib/app/mirror.svelte.js";
+import { lendQueryAtMount, noteQueryTabs } from "$lib/app/query.svelte.js";
 import { chatTileLiveOf, observeChatTile, takeChatTileDraft } from "./chat-tile-live.svelte";
 import { mirrorWaitingForChat, switchTile, terminalWaitingForChat, tileSwitchOf } from "./tile-switch.svelte.js";
 
@@ -106,6 +110,7 @@ beforeEach(() => {
   h.tabs = residentWindowTabs();
   h.source = "home";
   h.view = null;
+  h.lent = false;
   vi.clearAllMocks();
   setTileWorkProbe(chatTileBusy);
   startRemoteLayoutRequests();
@@ -512,4 +517,42 @@ it("메인 PC — 터미널의 대화 · 스트림 · 턴을 대조하고 채팅
   expect(chat).toMatchObject({ kind: "chat", tileKey: pane.tileKey, chat: next });
   expect(tab.zoomedPaneId).toBe(chat.id);
   expect(showNotice).not.toHaveBeenCalled();
+});
+
+it("원격 창 — 쿼리 타일을 여는 요청은 보내기 전에 가져올 자리를 걸고 · 거절이면 걷는다", async () => {
+  const host = chatPane();
+  tabOf(host);
+  const query: PaneSpec = { id: "", kind: "query", query: { connId: "c1" } };
+  expect(await h.sink!({ op: "openBeside", tile: host.id, pane: query })).toBe(true);
+  expect(expectQueryTiles).toHaveBeenCalledWith(1);
+  expect(dropTakeExpects).not.toHaveBeenCalled();
+  vi.mocked(invoke).mockRejectedValueOnce("[mirror-missing]");
+  expect(await h.sink!({ op: "openBeside", tile: host.id, pane: query })).toBe(false);
+  expect(dropTakeExpects).toHaveBeenCalledTimes(1);
+  vi.mocked(expectQueryTiles).mockClear();
+  await h.sink!({ op: "split", tile: host.id });
+  expect(expectQueryTiles).not.toHaveBeenCalled();
+});
+
+it("메인 PC — 원격 창이 연 쿼리 타일은 열지 않고 빌려준 상태로 선다", () => {
+  h.remote = false;
+  const host = chatPane();
+  tabOf(host);
+  expect(apply({ op: "openBeside", tile: `i:${host.id}`, pane: { id: "", kind: "query", query: { connId: "c1" } } })).toBeNull();
+  const opened = residentWindowTabs().flatMap((t) => listPanes(t.root)).find((p) => p.kind === "query");
+  expect(opened).toBeDefined();
+  expect(lendQueryAtMount).toHaveBeenCalledWith(opened!.id);
+});
+
+it("메인 PC — 원격 창의 탭 · 글은 빌려준 동안만 적는다", () => {
+  h.remote = false;
+  const q: PaneSpec = { id: "q-1", kind: "query", query: { connId: "c1" } };
+  tabOf(q);
+  const req: Extract<LayoutRequest, { op: "queryTabs" }> = { op: "queryTabs", tile: "i:q-1", scripts: [{ n: 1, sql: "select 1" }], active: 1 };
+  expect(apply(req)).toBeNull();
+  expect(noteQueryTabs).not.toHaveBeenCalled();
+  h.lent = true;
+  expect(apply(req)).toBeNull();
+  expect(noteQueryTabs).toHaveBeenCalledWith("q-1", req.scripts, 1);
+  expect(apply({ ...req, tile: "i:none" })).toBe("[mirror-missing]");
 });

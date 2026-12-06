@@ -3,7 +3,7 @@ import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
 import { noteQueryTabs } from "$lib/app/query.svelte.js";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { toast } from "$lib/toast.svelte.js";
-import { QUERY_SCRIPTS_MAX, type PaneSpec, type QueryDataTab, type QueryListTab } from "$lib/session";
+import { QUERY_SCRIPTS_MAX, type PaneSpec, type QueryDataTab, type QueryListTab, type QueryScript } from "$lib/session";
 import {
   addTab,
   closeTab,
@@ -42,9 +42,15 @@ export interface ScriptTabsHost {
   dropResults(n: number): void;
   /** 데이터 탭에 모은 셀 변경을 닫기 전에 매듭짓는다(적용 · 버리기 · 취소) — `false` 면 닫지 않는다 */
   settleData?(n: number): Promise<boolean>;
+  /** 원격 창에 빌려준 동안 — 명세에 적지 않는다(원격 창이 보내 온 탭 · 글을 덮지 않게) */
+  readonly frozen?: boolean;
+  /** 명세에 새로 적은 뒤(원격 창이 메인 PC 에도 보낸다) */
+  onSaved?(scripts: QueryScript[], active: number): void;
 }
 
 export const docKey = (n: number) => String(n);
+/** 탭 번호(`docKey`)와 겹치지 않는 열쇠 */
+const RELOAD_KEY = "reload";
 
 export function createScriptTabs(h: ScriptTabsHost) {
   const initTabs = tabsFromSpec(h.pane.query ?? {});
@@ -57,7 +63,9 @@ export function createScriptTabs(h: ScriptTabsHost) {
   function flushTabs() {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = null;
-    if (h.pane.query) noteQueryTabs(h.pane.id, toScripts(tabs), activeN);
+    if (!h.pane.query || h.frozen) return;
+    const scripts = toScripts(tabs);
+    if (noteQueryTabs(h.pane.id, scripts, activeN)) h.onSaved?.(scripts, activeN);
   }
   function saveTabsSoon() {
     if (saveTimer) clearTimeout(saveTimer);
@@ -327,6 +335,27 @@ export function createScriptTabs(h: ScriptTabsHost) {
     flushTabs();
   }
 
+  /**
+   * 탭 · 글을 명세에서 다시 읽는다(되찾기 · 돌아온 연결 — 원격 창이 쓰던 탭이 명세에 와 있다). 편집기는 이미 본 열쇠의 글을 쥐고 있어
+   * 빈 임시 열쇠로 비켜 선 뒤 옛 열쇠를 모두 버리고 새로 선다.
+   */
+  function reloadFromSpec() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
+    const old = tabs;
+    const next = tabsFromSpec(h.pane.query ?? {});
+    tabs = next.tabs;
+    activeN = next.active;
+    renaming = null;
+    lastScriptN = next.tabs.some((x) => x.n === next.active && isScriptTab(x)) ? next.active : null;
+    const ed = h.editor;
+    if (!ed) return;
+    ed.switchTo(RELOAD_KEY, "");
+    for (const x of old) ed.dropDoc(docKey(x.n));
+    ed.switchTo(docKey(activeN), tabs.find((x) => x.n === activeN)?.text ?? "");
+    ed.dropDoc(RELOAD_KEY);
+  }
+
   /** Delete 키로는 닫지 않는다 — 닫기는 확인이 있는 Ctrl+W · × */
   function onTabKey(ev: KeyboardEvent, n: number) {
     if (renaming !== null) return;
@@ -371,6 +400,7 @@ export function createScriptTabs(h: ScriptTabsHost) {
     dirtyOf,
     flushTabs,
     flushPending,
+    reloadFromSpec,
     onDraft,
     pickTab,
     newTab,

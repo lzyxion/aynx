@@ -43,6 +43,32 @@ describe("쿼리 타일 연결 열기 고리", () => {
     expect(d.askPassword).not.toHaveBeenCalled();
   });
 
+  it("가져오기를 쥔 쪽이 거절하면([takeover-busy]) 새로 열지 않고 그 갈래로 끝낸다", async () => {
+    const reattach = vi.fn(async () => {
+      throw "[takeover-busy] 쿼리가 도는 중입니다";
+    });
+    const { d, calls, order } = deps([], { reattach });
+    expect(await openDbFlow(d)).toEqual({
+      ok: false,
+      kind: "takeoverBusy",
+      message: "쿼리가 도는 중입니다",
+      raw: "[takeover-busy] 쿼리가 도는 중입니다",
+    });
+    expect(calls).toEqual([]);
+    expect(order).toEqual([]);
+  });
+
+  it("원격 창이 쥔 연결이면([db-lent]) 볼트 · 비밀번호를 묻지 않고 빌려준 갈래로 끝낸다", async () => {
+    const reattach = vi.fn(async () => {
+      throw "[db-lent] 원격 창이 쥐고 있습니다";
+    });
+    const { d, calls, order } = deps([], { reattach });
+    expect(await openDbFlow(d)).toMatchObject({ ok: false, kind: "lent", message: "원격 창이 쥐고 있습니다" });
+    expect(calls).toEqual([]);
+    expect(order).toEqual([]);
+    expect(d.askPassword).not.toHaveBeenCalled();
+  });
+
   it("붙을 연결이 없으면(서버가 [session-gone]) 평소 관문으로 연다", async () => {
     const reattach = vi.fn(async () => {
       throw "[session-gone] DB 연결을 찾을 수 없습니다";

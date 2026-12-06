@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 51, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 52, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,7 +227,10 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 51);
+    assert_eq!(frame::PROTOCOL_MAX, 52);
+    // 판 52(쿼리 타일 가져오기 — 새 op 없음 · `db_open` 의 `takeover` · `db-state` 의 `moved` · `returned`) — MIN 은 그대로 · 낮은 서버에는
+    // GUI 프록시가 `takeover` 를 보내지 않는다(옛 서버는 칸을 버리고 도는 일 위로 붙는다).
+    assert_eq!(frame::DB_TAKEOVER_PROTOCOL, 52);
     // 판 51(데이터 탭 셀 편집 — 새 op `db_edit_apply`(쓰기) · 결과 칸 `cutCells`) — MIN 은 그대로 · 낮은 서버면 GUI 가 편집을 끈다.
     assert_eq!(frame::DB_EDIT_PROTOCOL, 51);
     // 판 50(사이드 채팅 열기의 `cli: "agy"` — 새 op 없음) — MIN 은 그대로 · 낮은 서버에는 GUI 프록시가 agy 사이드 채팅 열기를 보내지 않는다.
@@ -2457,7 +2460,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 51);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 52);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });
@@ -2724,6 +2727,140 @@ pub(in crate::server) mod live {
         let o = ok_body(call(&mut a, 24, Grade::Write, "db_open", ro).await);
         assert_eq!((o["handle"].as_u64(), o["reattached"].as_bool()), (Some(ht), Some(true)), "{o}");
         crate::db::table::set_detach_ttl_for_test(None);
+        assert_eq!(ok_body(call(&mut a, 999, Grade::Write, "shutdown", json!({})).await)["stopping"], true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        crate::db::conns::set_path_override(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 쿼리 타일 가져오기 · 되찾기(판 52): ① 붙은 창에서 실행이 도는 동안 다른 창의 `takeover` 는 `[takeover-busy]`(열기 · `reattachOnly`
+    /// 둘 다) · 주인 · 임대 그대로 ② 쉬면 가져온다 = 임대 +1 · `moved{lease, window, remote}` · 옛 임대 `[stale-lease]` ③ 같은 창의 다시 붙기는
+    /// `moved` 없음 ④ 원격 창이 쥔 것에 메인 PC 창이 `takeover` 없이 붙으면 `[db-lent]`(보통 열기 · `reattachOnly`) · 주인 · 임대 그대로 ·
+    /// `moved` 없음 — `takeover` 는 가져온다 ⑤ 메인 PC 창 사이의 `takeover` 없는 이관은 도는 중에도 그대로 붙는다 ⑥ 원격 창의 파괴(GUI 가
+    /// 보내는 그대로 — `reap::window_ops` · `close_body`)는 DB 연결을 닫지 않고 떨어진 세션으로 남긴다 · `returned` · 열린 작업이 산다 →
+    /// 메인 PC 가 보통 열기로 되찾아 커밋 ⑦ 메인 PC 창의 파괴는 지금처럼 닫는다.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn db_takeover_moves_the_tile_and_remote_window_gone_keeps_it() {
+        use crate::reap::{destroyed_event, window_ops, WindowOp};
+        use crate::server::proxy::close_body;
+        let _g = SESSION_STATE.lock().await;
+        let (dir, list, conn) = db_fixture("db-takeover", "Test52_take01");
+        let file = dir.join("life.db");
+        let seen = |sql: &str| -> i64 { rusqlite::Connection::open(&file).unwrap().query_row(sql, [], |r| r.get(0)).unwrap() };
+        let pipe = test_pipe();
+        let own = os::own_image().unwrap();
+        let mut cfg = config(&pipe, None, vec![own], Duration::from_secs(60));
+        cfg.db_conns = Some(list.clone());
+        let server = tokio::spawn(serve::run(cfg));
+        let (mut a, _) = connect_retry(&pipe).await;
+        ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await);
+        // 이벤트만 읽는 연결 · 끊기만 보내는 연결(도는 실행의 응답이 `a` 에 섞이지 않게).
+        let (mut ev, _) = connect_retry(&pipe).await;
+        ok_body(call(&mut ev, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await);
+        let (mut c, _) = connect_retry(&pipe).await;
+        ok_body(call(&mut c, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await);
+        let mut n = 10u64;
+        let mut req = || -> u64 {
+            n += 1;
+            n
+        };
+        const REMOTE: &str = "remote-dev1-1";
+        let stream = "query:take-1";
+        let open = |window: &str, takeover: bool| json!({ "stream": stream, "window": window, "conn": conn.clone(), "takeover": takeover });
+        let q = |h: u64, lease: u64| json!({ "handle": h, "lease": lease, "sql": "SELECT x FROM t", "queryId": "q" });
+        let endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n";
+        async fn run_long(a: &mut BoxStream, id: u64, h: u64, lease: u64, sql: &str) {
+            let long = Frame::Request { id, kind: Grade::Write, op: "db_query".into(),
+                body: json!({ "handle": h, "lease": lease, "sql": sql, "queryId": "q-long", "timeoutMs": 60_000 }) };
+            frame::write_frame(a, &long).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        async fn stop_long(a: &mut BoxStream, c: &mut BoxStream, id: u64, h: u64) {
+            ok_body(call(c, id + 1000, Grade::Write, "db_cancel", json!({ "handle": h, "queryId": "q-long" })).await);
+            loop {
+                if let Frame::Response { id: got, .. } = frame::read_frame(a).await.unwrap().expect("응답") {
+                    if got == id {
+                        break;
+                    }
+                }
+            }
+        }
+
+        let h = ok_body(call(&mut a, req(), Grade::Write, "db_open", open("main", false)).await)["handle"].as_u64().unwrap();
+
+        // ── ① 도는 중 = 거절 · 주인 · 임대 그대로 ──
+        run_long(&mut a, 500, h, 1, endless).await;
+        let e = db_err(call(&mut c, req(), Grade::Write, "db_open", open(REMOTE, true)).await);
+        assert!(e.contains("[takeover-busy]"), "{e}");
+        let mut ro = open(REMOTE, true);
+        ro["reattachOnly"] = json!(true);
+        assert!(db_err(call(&mut c, req(), Grade::Write, "db_open", ro).await).contains("[takeover-busy]"));
+        stop_long(&mut a, &mut c, 500, h).await;
+        ok_body(call(&mut a, req(), Grade::Write, "db_query", q(h, 1)).await);
+
+        // ── ② 쉬면 가져온다 — moved · 옛 임대 낡음 ──
+        let o = ok_body(call(&mut c, req(), Grade::Write, "db_open", open(REMOTE, true)).await);
+        assert_eq!((o["handle"].as_u64(), o["lease"].as_u64(), o["reattached"].as_bool()), (Some(h), Some(2), Some(true)), "{o}");
+        let moved = wait_event(&mut ev, crate::db::EVT_STATE, stream).await;
+        assert_eq!(moved, json!({ "stream": stream, "state": "moved", "lease": 2, "window": REMOTE, "remote": true }));
+        assert!(db_err(call(&mut a, req(), Grade::Write, "db_query", q(h, 1)).await).contains("[stale-lease]"));
+
+        // ── ③ 같은 창의 다시 붙기(리로드) — moved 없음(다음 이벤트가 ④ 의 것) ──
+        let o = ok_body(call(&mut c, req(), Grade::Write, "db_open", open(REMOTE, false)).await);
+        assert_eq!(o["lease"].as_u64(), Some(3));
+
+        // ── ④ 원격 창이 쥔 것에 메인 PC 창이 takeover 없이 = [db-lent](보통 열기 · reattachOnly) · 주인 · 임대 그대로 · moved 없음 ──
+        assert!(db_err(call(&mut a, req(), Grade::Write, "db_open", open("main", false)).await).contains("[db-lent]"));
+        let mut ro = open("main", false);
+        ro["reattachOnly"] = json!(true);
+        assert!(db_err(call(&mut a, req(), Grade::Write, "db_open", ro).await).contains("[db-lent]"));
+        ok_body(call(&mut c, req(), Grade::Write, "db_query", q(h, 3)).await);
+        // takeover 는 그대로 가져온다 — 다음 이벤트가 이것이니 위 거절은 moved 를 내지 않았다.
+        let o = ok_body(call(&mut a, req(), Grade::Write, "db_open", open("main", true)).await);
+        assert_eq!(o["lease"].as_u64(), Some(4));
+        let moved = wait_event(&mut ev, crate::db::EVT_STATE, stream).await;
+        assert_eq!((moved["lease"].as_u64(), moved["window"].as_str(), moved["remote"].as_bool()), (Some(4), Some("main"), Some(false)), "{moved}");
+
+        // ── ⑤ 메인 PC 창 사이의 takeover 없는 이관은 도는 중에도 그대로 붙는다 ──
+        run_long(&mut a, 501, h, 4, endless).await;
+        let o = ok_body(call(&mut c, req(), Grade::Write, "db_open", open("aux-1", false)).await);
+        assert_eq!(o["lease"].as_u64(), Some(5));
+        stop_long(&mut a, &mut c, 501, h).await;
+        let moved = wait_event(&mut ev, crate::db::EVT_STATE, stream).await;
+        assert_eq!((moved["state"].as_str(), moved["lease"].as_u64(), moved["window"].as_str(), moved["remote"].as_bool()), (Some("moved"), Some(5), Some("aux-1"), Some(false)), "{moved}");
+
+        // ── ⑥ 원격 창이 가져가 작업을 연 채 사라짐 = 남김 · returned → 메인 PC 가 보통 열기로 되찾아 커밋 ──
+        let o = ok_body(call(&mut c, req(), Grade::Write, "db_open", open(REMOTE, true)).await);
+        assert_eq!(o["lease"].as_u64(), Some(6));
+        assert_eq!(wait_event(&mut ev, crate::db::EVT_STATE, stream).await["window"], REMOTE);
+        let tx = |lease: u64, action: &str, id: u64| json!({ "handle": h, "lease": lease, "action": action, "txId": id });
+        let tid = ok_body(call(&mut c, req(), Grade::Write, "db_tx", tx(6, "begin", 0)).await)["tx"]["id"].as_u64().unwrap();
+        let ins = json!({ "handle": h, "lease": 6, "sql": "INSERT INTO t VALUES (2)", "queryId": "q", "txId": tid });
+        ok_body(call(&mut c, req(), Grade::Write, "db_query", ins).await);
+        let event = destroyed_event(false);
+        assert_eq!(window_ops(event), &[WindowOp::Close]);
+        ok_body(call(&mut c, req(), Grade::Write, "close_window", close_body(REMOTE, &[], &[], &[], &[], &[], &[])).await);
+        assert_eq!(wait_event(&mut ev, crate::db::EVT_STATE, stream).await, json!({ "stream": stream, "state": "returned" }));
+        let rows = ok_body(call(&mut a, req(), Grade::Read, "sessions_detached", json!({})).await);
+        let row = rows.as_array().unwrap().iter().find(|r| r["kind"] == "db" && r["stream"] == stream).cloned().expect("떨어진 세션 목록에");
+        assert_eq!((row["home"].as_str(), row["inTx"].as_bool()), (Some(REMOTE), Some(true)), "{row}");
+        assert_eq!(seen("SELECT count(*) FROM t"), 1, "아직 커밋 전");
+        // 떼어 둔 것은 [db-lent] 없이 보통 열기(takeover 없음)로 붙는다.
+        let o = ok_body(call(&mut a, req(), Grade::Write, "db_open", open("main", false)).await);
+        assert_eq!((o["handle"].as_u64(), o["lease"].as_u64(), o["tx"]["id"].as_u64(), o["tx"]["statements"].as_u64()), (Some(h), Some(7), Some(tid), Some(1)), "{o}");
+        let moved = wait_event(&mut ev, crate::db::EVT_STATE, stream).await;
+        assert_eq!((moved["window"].as_str(), moved["remote"].as_bool()), (Some("main"), Some(false)), "{moved}");
+        ok_body(call(&mut a, req(), Grade::Write, "db_tx", tx(7, "commit", tid)).await);
+        assert_eq!(seen("SELECT count(*) FROM t"), 2, "원격 창이 연 작업이 살아 메인 PC 에서 커밋됐다");
+
+        // ── ⑦ 메인 PC 창의 파괴는 지금처럼 닫는다 ──
+        let open2 = json!({ "stream": "query:take-2", "window": "aux-d", "conn": conn.clone() });
+        let h2 = ok_body(call(&mut a, req(), Grade::Write, "db_open", open2).await)["handle"].as_u64().unwrap();
+        ok_body(call(&mut c, req(), Grade::Write, "close_window", close_body("aux-d", &[], &[], &[], &[], &[], &[])).await);
+        assert!(db_err(call(&mut a, req(), Grade::Write, "db_query", q(h2, 1)).await).contains("[session-gone]"));
+
+        drop(ev);
+        drop(c);
         assert_eq!(ok_body(call(&mut a, 999, Grade::Write, "shutdown", json!({})).await)["stopping"], true);
         let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
         crate::db::conns::set_path_override(None);

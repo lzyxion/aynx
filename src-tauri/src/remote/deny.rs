@@ -84,8 +84,6 @@ pub(crate) const HOME_ONLY: &[&str] = &[
     "messenger_bot_unpair",
     // 봇 토큰 · 짝을 지운다(토큰 해제와 같은 쪽). 웹훅만 넣는 `messenger_set_webhook` 은 ALLOW.
     "messenger_replace_bot_with_webhook",
-    // 데이터 탭 셀 편집 — 원격 창의 데이터 탭은 읽기만(사용자 결정). 원격 창의 편집기 · 스크립트 실행(`db_query` · `db_script`)은 그대로다.
-    "db_edit_apply",
 ];
 
 /// 마스터가 없으면 그대로 통과.
@@ -257,9 +255,10 @@ pub(crate) const ALLOW: &[&str] = &[
     "load_snippets", "save_snippets", "vault_status", "vault_create", "vault_unlock", "vault_lock", "vault_verify_master", "vault_list",
     "vault_delete", "vault_store_password", "vault_store_mcp_env", "vault_store_passphrase", "vault_has_password",
     "vault_has_passphrase", "vault_store_db_password", "vault_has_db_password",
-    // `db_test` 는 `db_open` 과 같은 결 — 폼 값으로 한 번 붙어 보고 닫는다.
+    // `db_test` 는 `db_open` 과 같은 결 — 폼 값으로 한 번 붙어 보고 닫는다. 데이터 탭 셀 편집(`db_edit_apply`)은 편집기 실행
+    // (`db_query` · `db_script`)과 같은 등급이다(2026-12-05 사용자 결정 — 원격 창도 쓴다).
     "db_open", "db_test", "db_query", "db_cancel", "db_schema", "db_objects", "db_table_detail", "db_definition", "db_set_write",
-    "db_close", "db_tx", "db_script", "db_conn_list", "db_conn_save", "db_folders_load", "db_folders_save", "db_history_list",
+    "db_close", "db_tx", "db_script", "db_edit_apply", "db_conn_list", "db_conn_save", "db_folders_load", "db_folders_save", "db_history_list",
     // 메신저
     "messenger_status", "messenger_set_webhook", "messenger_test", "messenger_send",
     // 상태(토큰 없음) · 짝지은 대화방에 시험 한 통.
@@ -327,7 +326,6 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "messenger_bot_pair" => tr!(ko: "메신저 연결 요청 허용 · 거절", en: "allowing or denying a messenger pairing"),
         "messenger_bot_unpair" => tr!(ko: "메신저 연결 끊기", en: "unpairing a messenger"),
         "messenger_replace_bot_with_webhook" => tr!(ko: "메신저 봇을 웹훅으로 바꾸기", en: "switching a messenger bot to a webhook"),
-        "db_edit_apply" => tr!(ko: "데이터 탭 셀 변경 적용", en: "applying data tab cell changes"),
         "side_chats_load" => tr!(ko: "사이드 채팅 목록 읽기", en: "reading the side chats"),
         "side_chats_save" => tr!(ko: "사이드 채팅 목록 저장", en: "saving the side chats"),
         "side_chat_dir" => tr!(ko: "사이드 채팅 폴더 만들기", en: "creating a side chat folder"),
@@ -618,6 +616,11 @@ mod tests {
         for (image, preview) in [("local_read_image", "local_read_preview"), ("sftp_read_image", "sftp_read_preview")] {
             assert_eq!(class_of(image), class_of(preview), "{image}");
         }
+        // 데이터 탭 셀 편집 — 편집기 실행과 같은 등급(원격 창도 쓴다).
+        for c in ["db_edit_apply", "db_script"] {
+            assert_eq!(class_of(c), class_of("db_query"), "{c}");
+        }
+        assert_eq!(class_of("db_edit_apply"), Class::Allow);
         // 배경 그림 올리기 — `wallpaper_set` 과 같은 등급.
         assert_eq!(class_of("wallpaper_set_bytes"), class_of("wallpaper_set"));
         assert_eq!(class_of("open_ssh_config"), Class::Unsupported);

@@ -26,6 +26,7 @@
     onchange,
     complete,
     onmenu,
+    frozen = false,
   }: {
     docKey: string;
     initial: string;
@@ -38,6 +39,8 @@
     complete?: CompleteFn;
     /** 편집기 우클릭 — 타일 메뉴 상자에 편집 메뉴를 연다 */
     onmenu?: GridTileMenu;
+    /** 읽기 전용(고르기 · 복사는 된다) — 원격 창에 빌려준 동안 */
+    frozen?: boolean;
   } = $props();
 
   let host = $state<HTMLElement | null>(null);
@@ -102,6 +105,7 @@
             { key: "Escape", run: () => oncancel() },
           ],
         });
+        if (frozen) handle.setFrozen(true);
         if (wantFocus) handle.focus();
       },
       (e: unknown) => {
@@ -116,6 +120,11 @@
     if (!handle || l === lastLang) return;
     lastLang = l;
     handle.setLang(l);
+  });
+
+  $effect(() => {
+    const on = frozen;
+    handle?.setFrozen(on);
   });
 
   onDestroy(() => {

@@ -113,6 +113,17 @@ const MAX_TREE_DEPTH: usize = 16;
 const MAX_TREE_LEAVES: usize = 16;
 /// 프런트 `session/spec.ts` 의 `FILE_ZOOM_MAX` 와 같은 값.
 const FILE_ZOOM_MAX: u32 = 4;
+/// 프런트 `session/spec.ts` 의 쿼리 탭 상한과 같은 값(글 길이는 JS `length` 처럼 UTF-16 단위로 잰다).
+const QUERY_SCRIPTS_MAX: usize = 20;
+const QUERY_SCRIPT_N_MAX: u32 = 9999;
+const QUERY_SCRIPT_TITLE_MAX: usize = 60;
+const QUERY_DRAFT_MAX: usize = 32 * 1024;
+const QUERY_DATA_NAME_MAX: usize = 512;
+const QUERY_DATA_WHERE_MAX: usize = 4096;
+const QUERY_DATA_KINDS: &[&str] = &["table", "view", "matview", "foreign", "partition"];
+const QUERY_LIST_KINDS: &[&str] = &["table", "view", "matview", "foreign", "function", "procedure", "sequence", "type"];
+/// `queryTabs` 만의 몸 상한 — 초안 스무 개가 한도까지 차도(UTF-8 3바이트 글자) 들어가게. 다른 op 는 [`REQUEST_MAX_BYTES`].
+pub(crate) const QUERY_TABS_MAX_BYTES: usize = 2 * 1024 * 1024 + 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -155,6 +166,93 @@ pub(crate) enum MirrorNode {
 
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
+}
+
+/// 프런트 `QueryScript`(`session/spec.ts`)와 같은 모양 — 쿼리 탭 · 데이터 탭 · 객체 목록 탭 중 하나.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QueryScript {
+    n: u32,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    sql: Option<String>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    data: Option<QueryDataRef>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    list: Option<QueryListRef>,
+}
+
+/// 프런트 `QueryDataTab` — 저장되는 칸(`where` · `sort` · `pageSize`)까지 같다.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QueryDataRef {
+    kind: String,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    schema: Option<String>,
+    name: String,
+    #[serde(default, rename = "where", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    filter: Option<String>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    sort: Option<QuerySort>,
+    #[serde(default, rename = "pageSize", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    page_size: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QuerySort {
+    col: String,
+    dir: SortDir,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SortDir {
+    Asc,
+    Desc,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QueryListRef {
+    schema: String,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
+}
+
+fn utf16_le(s: &str, max: usize) -> bool {
+    s.encode_utf16().count() <= max
+}
+
+fn db_name_ok(s: &str) -> bool {
+    !s.is_empty() && utf16_le(s, QUERY_DATA_NAME_MAX)
+}
+
+impl QueryScript {
+    fn ok(&self) -> bool {
+        (1..=QUERY_SCRIPT_N_MAX).contains(&self.n)
+            && !(self.data.is_some() && self.list.is_some())
+            && self.title.as_deref().is_none_or(|t| utf16_le(t, QUERY_SCRIPT_TITLE_MAX))
+            && self.sql.as_deref().is_none_or(|s| utf16_le(s, QUERY_DRAFT_MAX))
+            && self.data.as_ref().is_none_or(|d| {
+                QUERY_DATA_KINDS.contains(&d.kind.as_str())
+                    && db_name_ok(&d.name)
+                    && d.schema.as_deref().is_none_or(db_name_ok)
+                    && d.filter.as_deref().is_none_or(|w| utf16_le(w, QUERY_DATA_WHERE_MAX))
+                    && d.sort.as_ref().is_none_or(|s| db_name_ok(&s.col))
+                    && d.page_size.is_none_or(|p| matches!(p, 500 | 1000))
+            })
+            && self.list.as_ref().is_none_or(|l| {
+                db_name_ok(&l.schema) && l.kind.as_deref().is_none_or(|k| QUERY_LIST_KINDS.contains(&k))
+            })
+    }
+}
+
+/// 빈 목록 · 목록에 없는 `active` 는 받는다 — 프런트 `parseQueryTabs` 와 같은 폭이고 주 창의 `canonQueryTabs` 가 맞춘다.
+fn query_tabs_ok(scripts: &[QueryScript]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    scripts.len() <= QUERY_SCRIPTS_MAX && scripts.iter().all(|s| s.ok() && seen.insert(s.n))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -309,6 +407,12 @@ pub(crate) enum LayoutRequest {
         #[serde(rename = "expectedStream")]
         expected_stream: String,
     },
+    /// 쿼리 타일의 편집기 탭 · 초안 — 원격 창이 글을 치는 동안 약 0.8초마다 온다. 화면을 옮기지 않는다.
+    QueryTabs {
+        tile: String,
+        scripts: Vec<QueryScript>,
+        active: u32,
+    },
 }
 
 fn key_ok(k: &str) -> bool {
@@ -433,7 +537,17 @@ impl LayoutRequest {
                 key_ok(tile) && tile.len() > 2 && matches!(expected_cli.as_str(), "claude" | "codex" | "agy")
                     && chat_conv_ok(expected_conv) && expected_stream.len() <= MAX_KEY
             }
+            QueryTabs { tile, scripts, .. } => key_ok(tile) && tile.len() > 2 && query_tabs_ok(scripts),
         }
+    }
+}
+
+/// 몸 상한 — `queryTabs` 만 초안이 실려 넓다.
+fn max_bytes_of(request: &Value) -> usize {
+    if request.get("op").and_then(Value::as_str) == Some("queryTabs") {
+        QUERY_TABS_MAX_BYTES
+    } else {
+        REQUEST_MAX_BYTES
     }
 }
 
@@ -442,8 +556,9 @@ pub(crate) fn parse_request(label: &str, request: &Value, bytes: usize) -> Resul
     if !is_remote_label(label) {
         return Err(format!("[mirror-requester] only remote windows send layout requests (got {label})"));
     }
-    if bytes > REQUEST_MAX_BYTES {
-        return Err(format!("[mirror-invalid] {bytes} bytes > {REQUEST_MAX_BYTES}"));
+    let max = max_bytes_of(request);
+    if bytes > max {
+        return Err(format!("[mirror-invalid] {bytes} bytes > {max}"));
     }
     let req: LayoutRequest =
         serde_json::from_value(request.clone()).map_err(|e| format!("[mirror-invalid] {e}"))?;
@@ -670,6 +785,9 @@ mod tests {
             replace_chat(),
             switch_tile(),
             json!({ "op": "switchTile", "tile": "i:pane-2", "expectedCli": "agy", "expectedConv": "conv-12345", "expectedStream": "" }),
+            query_tabs(),
+            json!({ "op": "queryTabs", "tile": "i:pane-2", "scripts": [{ "n": 1 }], "active": 1 }),
+            json!({ "op": "queryTabs", "tile": "k:q", "scripts": [], "active": 2 }),
         ];
         let mut seen: Vec<String> = Vec::new();
         for s in &samples {
@@ -678,7 +796,10 @@ mod tests {
             seen.push(s["op"].as_str().unwrap().to_string());
         }
         seen.dedup();
-        assert_eq!(seen, front_ops(), "프런트 LAYOUT_OPS 와 GUI LayoutRequest 가 어긋났다");
+        let mut front = front_ops();
+        seen.sort();
+        front.sort();
+        assert_eq!(seen, front, "프런트 LAYOUT_OPS 와 GUI LayoutRequest 가 어긋났다");
     }
 
     #[test]
@@ -800,6 +921,101 @@ mod tests {
 
     fn switch_tile() -> Value {
         json!({ "op": "switchTile", "tile": "k:a", "expectedCli": "codex", "expectedConv": "conv-12345", "expectedStream": "s-1" })
+    }
+
+    fn query_tabs() -> Value {
+        json!({
+            "op": "queryTabs", "tile": "k:q1", "active": 3,
+            "scripts": [
+                { "n": 1, "title": "주문", "sql": "SELECT 1" },
+                { "n": 3, "data": { "kind": "table", "schema": "public", "name": "orders" } },
+                { "n": 4, "data": { "kind": "view", "name": "v", "where": "id > 1", "sort": { "col": "id", "dir": "desc" }, "pageSize": 500 } },
+                { "n": 7, "list": { "schema": "public", "kind": "function" } },
+                { "n": 9, "list": { "schema": "main" } },
+            ],
+        })
+    }
+
+    /// 쿼리 탭 동기화 — 프런트 `session/spec.ts` 상한(탭 수 · 번호 · 제목 · 초안 · 이름 · 종류)과 같은 값으로 거절한다. 몸 상한은 이 op 만 넓다.
+    #[test]
+    fn query_tabs_are_bounded_like_the_front() {
+        let sql_max = "가".repeat(QUERY_DRAFT_MAX);
+        let mut full = query_tabs();
+        full["scripts"] = json!((1..=QUERY_SCRIPTS_MAX as u32).map(|n| json!({ "n": n, "sql": sql_max })).collect::<Vec<_>>());
+        full["active"] = json!(QUERY_SCRIPTS_MAX);
+        let n = serde_json::to_vec(&full).unwrap().len();
+        assert!(n > REQUEST_MAX_BYTES && n <= QUERY_TABS_MAX_BYTES, "{n}");
+        assert!(parse(full).is_ok(), "초안 스무 개가 한도까지 차도 들어간다");
+        let close = json!({ "op": "closeTile", "tile": "k:a" });
+        assert!(parse_request(R, &close, REQUEST_MAX_BYTES + 1).is_err(), "다른 op 의 상한은 그대로");
+        assert!(parse_request(R, &query_tabs(), QUERY_TABS_MAX_BYTES + 1).unwrap_err().starts_with("[mirror-invalid]"));
+
+        let too_many: Vec<Value> = (1..=QUERY_SCRIPTS_MAX as u32 + 1).map(|n| json!({ "n": n })).collect();
+        for (path, value) in [
+            ("/tile", json!("q1")),
+            ("/tile", json!("k:")),
+            ("/active", json!(-1)),
+            ("/active", json!(1.5)),
+            ("/active", Value::Null),
+            ("/scripts", json!(too_many)),
+            ("/scripts/0/n", json!(0)),
+            ("/scripts/0/n", json!(QUERY_SCRIPT_N_MAX + 1)),
+            ("/scripts/0/n", json!(1.5)),
+            ("/scripts/1/n", json!(1)),
+            ("/scripts/0/title", json!("가".repeat(QUERY_SCRIPT_TITLE_MAX + 1))),
+            ("/scripts/0/title", Value::Null),
+            ("/scripts/0/sql", json!("a".repeat(QUERY_DRAFT_MAX + 1))),
+            ("/scripts/0/sql", json!(1)),
+            ("/scripts/1/data/kind", json!("index")),
+            ("/scripts/1/data/name", json!("")),
+            ("/scripts/1/data/name", json!("n".repeat(QUERY_DATA_NAME_MAX + 1))),
+            ("/scripts/1/data/schema", json!("")),
+            ("/scripts/1/data/rows", json!(1)),
+            ("/scripts/2/data/where", json!("w".repeat(QUERY_DATA_WHERE_MAX + 1))),
+            ("/scripts/2/data/sort/dir", json!("up")),
+            ("/scripts/2/data/sort/col", json!("")),
+            ("/scripts/2/data/sort/extra", json!(1)),
+            ("/scripts/2/data/pageSize", json!(100)),
+            ("/scripts/3/list/kind", json!("index")),
+            ("/scripts/3/list/schema", json!("")),
+            ("/scripts/3/list", json!({ "kind": "table" })),
+            ("/scripts/0/autorun", json!("rm")),
+            ("/scripts/1/list", json!({ "schema": "public" })),
+            ("/extra", json!(true)),
+        ] {
+            let mut bad = query_tabs();
+            match bad.pointer_mut(path) {
+                Some(slot) => *slot = value,
+                None => {
+                    let (parent, key) = path.rsplit_once('/').unwrap();
+                    bad.pointer_mut(if parent.is_empty() { "" } else { parent }).unwrap()[key] = value;
+                }
+            }
+            let e = parse(bad.clone()).unwrap_err();
+            assert!(e.starts_with("[mirror-invalid]"), "{path}: {bad}: {e}");
+        }
+        // 제목 · 초안은 UTF-16 단위로 잰다(JS `length` 와 같게) — 한도 그대로는 받는다.
+        let mut edge = query_tabs();
+        edge["scripts"][0]["title"] = json!("가".repeat(QUERY_SCRIPT_TITLE_MAX));
+        assert!(parse(edge.clone()).is_ok());
+        edge["scripts"][0]["title"] = json!("😀".repeat(QUERY_SCRIPT_TITLE_MAX / 2 + 1));
+        assert!(parse(edge).is_err());
+    }
+
+    /// 원격 창이 글을 치는 동안의 `queryTabs`(약 0.8초마다)는 창마다의 빈도 한도에 걸리지 않는다.
+    #[test]
+    fn query_tabs_while_typing_stay_under_the_rate() {
+        let mut r = Rate::default();
+        let t0 = Instant::now();
+        for i in 0..200u64 {
+            assert!(r.admit("remote-a-1", t0 + Duration::from_millis(800 * i)), "{i}");
+        }
+        // 같은 1초에 다른 요청이 몇 개 섞여도 남는다.
+        let t = t0 + Duration::from_millis(800 * 200);
+        assert!(r.admit("remote-a-1", t));
+        for _ in 0..(RATE_MAX - 2) {
+            assert!(r.admit("remote-a-1", t));
+        }
     }
 
     #[test]

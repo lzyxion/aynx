@@ -67,10 +67,10 @@ describe("모은 변경", () => {
 });
 
 describe("편집할 수 있나", () => {
-  const base = { kind: "table", remote: false, rowEdit: true, writable: true, keys: ["id"], columns: cols };
+  const base = { kind: "table", off: false, rowEdit: true, writable: true, keys: ["id"], columns: cols };
   it("원격 · 옛 서버 · 읽기 전용 · 뷰 · 키 모름 · 키 없음 · 키 컬럼 빠짐 차례", () => {
     expect(editBlock(base)).toBeNull();
-    expect(editBlock({ ...base, remote: true })).toBe("remote");
+    expect(editBlock({ ...base, off: true })).toBe("off");
     expect(editBlock({ ...base, rowEdit: false })).toBe("outdated");
     expect(editBlock({ ...base, writable: false })).toBe("readOnly");
     expect(editBlock({ ...base, kind: "view", keys: [] })).toBe("view");

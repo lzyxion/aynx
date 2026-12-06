@@ -35,4 +35,10 @@ describe("DB 오류 접두어 분류", () => {
     expect(classifyDbError("[db-tx-stale] 이 트랜잭션 작업은 이미 끝났습니다")).toBe("txStale");
     expect(stripReason("[db-tx-stale] 이미 끝났습니다")).toBe("이미 끝났습니다");
   });
+
+  it("가져오기 · 되찾기 — 쥔 쪽에서 쿼리가 도는 중", () => {
+    expect(classifyDbError("[takeover-busy] 다른 창에서 쿼리가 도는 중입니다")).toBe("takeoverBusy");
+    expect(classifyDbError("[db-lent] 원격 창이 쥐고 있습니다")).toBe("lent");
+    expect(stripReason("[db-lent] 원격 창")).toBe("원격 창");
+  });
 });

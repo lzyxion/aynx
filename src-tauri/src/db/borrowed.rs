@@ -3,7 +3,7 @@
 //!
 //! ## 불변식(→ docs/invariants.md 전문 8)
 //!
-//! - **담는 곳은 하나** — 사람 타일의 새 열기(`table::open`)가 네트워크 엔진에 비밀번호로 붙은 뒤, 인증에 쓴 바로 그 값(친 값 · 볼트 값).
+//! - **담는 곳은 하나** — 사람 타일의 새 열기(`table::open_with`)가 네트워크 엔진에 비밀번호로 붙은 뒤, 인증에 쓴 바로 그 값(친 값 · 볼트 값).
 //!   [연결 테스트](`table::test`) · 재부착 · AI 연결은 담지 않는다 · "볼트에 저장" 체크와 무관(시험 `borrowed_remembered_only_by_tile_open`).
 //! - **지우는 사건은 셋뿐** — 그 연결 id 의 마지막 사람 타일이 표에서 빠짐([`last_tile_closed`] — 떨어진 세션으로 남은 동안은 그대로) ·
 //!   대상이 바뀜([`lend`] — `DbIdentity::of(.., None).same(..)`) · AI 연결에서 거절됨([`reject`]).
@@ -11,7 +11,7 @@
 //!   타일이 없을 때 볼트 값으로 새로 여는 AI 길은 볼트가 열려 있고 그 연결에 헤드리스 위임(`[[database]] headless`)이 있어야 한다.
 //! - 지울 때 빌린 값으로 연 AI 읽기 연결도 거둔다(`ai::retire_borrowed` — 도는 조회는 끝까지). 쓰기 작업안의 트랜잭션은 끝까지 간다.
 //! - **비밀** — 볼트 값과 같은 규칙: 프로세스 밖(파이프 · GUI · 프런트 · MCP · 로그 · `Debug` · 영속 파일 · 감사)으로 나가지 않는다 · 값을
-//!   돌려주는 op 는 없다. 꺼내는 길은 AI 연결의 [`lend`] 와 끊긴 사람 타일 다시 열기의 [`carry`](`table::open` 하나) 둘뿐 — 접속 한 번에 쓰고 버린다.
+//!   돌려주는 op 는 없다. 꺼내는 길은 AI 연결의 [`lend`] 와 끊긴 사람 타일 다시 열기의 [`carry`](`table::open_with` 하나) 둘뿐 — 접속 한 번에 쓰고 버린다.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -127,7 +127,7 @@ impl Borrowed {
         None
     }
 
-    /// 끊긴 사람 타일을 다시 여는 데 쓸 값 — 항목이 거둬지며 값이 지워지기 전에 잡는다(`table::open` 하나 · 신원이 지금 줄과 같을 때만 쓴다).
+    /// 끊긴 사람 타일을 다시 여는 데 쓸 값 — 항목이 거둬지며 값이 지워지기 전에 잡는다(`table::open_with` 하나 · 신원이 지금 줄과 같을 때만 쓴다).
     pub(crate) fn carry(&self, id: &str) -> Option<(DbIdentity, Zeroizing<String>)> {
         if !self.tiles.contains(id) {
             return None;
@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(callers, vec!["db/table.rs"], "담는 곳");
         let table = &all.iter().find(|(p, _)| p == "db/table.rs").unwrap().1;
         assert_eq!(table.matches("borrowed::remember(").count(), 1);
-        assert!(fn_body(table, "pub(crate) async fn open(").contains("borrowed::remember("), "타일의 새 열기 안");
+        assert!(fn_body(table, "pub(crate) async fn open_with(").contains("borrowed::remember("), "타일의 새 열기 안");
         assert!(!fn_body(table, "pub(crate) async fn test(").contains("borrowed"), "연결 테스트는 담지 않는다");
         let settlers: Vec<&String> = all.iter().filter(|(p, s)| p != "db/net.rs" && s.contains(".settle_password(")).map(|(p, _)| p).collect();
         assert_eq!(settlers, vec!["db/table.rs"], "볼트 값을 미리 정하는 곳");
@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(carriers, ["db/table.rs"], "다시 열기의 사본을 잡는 곳");
         let table = &all.iter().find(|(p, _)| p == "db/table.rs").unwrap().1;
         assert_eq!(table.matches("borrowed::carry(").count(), 1);
-        assert!(fn_body(table, "pub(crate) async fn open(").contains("borrowed::carry("), "타일의 새 열기 안");
+        assert!(fn_body(table, "pub(crate) async fn open_with(").contains("borrowed::carry("), "타일의 새 열기 안");
         let me = &all.iter().find(|(p, _)| p == "db/borrowed.rs").unwrap().1;
         for bad in ["log::line", "eprintln!", "println!", "json!", "Serialize", "hub::", "crate::server", "format!(", "write!("] {
             assert!(!me.contains(bad), "borrowed.rs 에 {bad}");

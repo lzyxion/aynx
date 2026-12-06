@@ -124,6 +124,22 @@ describe("anyWorkspace", () => {
   });
 });
 
+describe("queryTabs", () => {
+  it("원격 id 를 메인 PC 열쇠로 바꾸고 모양 · 개수 · 칸을 양쪽에서 거른다", () => {
+    const req = { op: "queryTabs", tile: "hpane1", scripts: [{ n: 1, sql: "x" }], active: 1 } as const satisfies LayoutRequest;
+    expect(toWire(req, keys)).toEqual({ ...req, tile: "k:t1" });
+    expect(toWire(req, { tile: () => null, tab: () => null })).toBeNull();
+    expect(anyWorkspace(req)).toBe(true);
+    const wire = { op: "queryTabs", tile: "k:t1", scripts: [{ n: 1 }], active: 1 };
+    expect(parseLayoutRequest(wire)).toEqual(wire);
+    expect(parseLayoutRequest({ ...wire, extra: 1 })).toBeNull();
+    expect(parseLayoutRequest({ ...wire, active: 1.5 })).toBeNull();
+    expect(parseLayoutRequest({ ...wire, scripts: ["x"] })).toBeNull();
+    expect(parseLayoutRequest({ ...wire, scripts: Array.from({ length: 21 }, (_, i) => ({ n: i + 1 })) })).toBeNull();
+    expect(parseLayoutRequest({ ...wire, tile: "q" })).toBeNull();
+  });
+});
+
 describe("parseLayoutRequest", () => {
   it("accepts every op in its wire shape", () => {
     const p: PaneSpec = { id: "", kind: "local" };
@@ -148,6 +164,7 @@ describe("parseLayoutRequest", () => {
       { op: "fileUi", tile: "k:a", view: "icons", zoom: 3, places: false, preview: true, hidden: true },
       replacement,
       tileSwitch,
+      { op: "queryTabs", tile: "k:q", scripts: [{ n: 1, sql: "select 1" }, { n: 2, title: "b" }], active: 2 },
     ];
     expect(samples.map((s) => s.op)).toEqual([...LAYOUT_OPS]);
     expect(parseLayoutRequest({ op: "openOrchTab" })).toEqual({ op: "openOrchTab" });

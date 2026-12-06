@@ -1,20 +1,27 @@
 <script lang="ts">
-  // 원격 창의 거울에서 함께 볼 수 없는 타일의 자리 — 서버 상태(DB 연결 · 트랜잭션)를 타일 열쇠로 쥔 타일은 같은 열쇠로 붙으면 메인 PC 의 것을 함께 쥔다.
+  // 원격 창의 거울에서 함께 볼 수 없는 타일의 자리 — 서버 상태(DB 연결 · 트랜잭션)를 타일 열쇠로 쥔 타일. 쿼리 타일은 [가져오기](같은 열쇠로
+  // 메인 PC 의 연결을 넘겨받는다 — 한 번에 한쪽만), 모르는 종류는 [원격에서 따로 열기](새 열쇠)다(`mirror/tile-policy`).
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import { openOwnInstance } from "$lib/app/mirror.svelte.js";
+  import { openOwnInstance, takeOverTile } from "$lib/app/mirror.svelte.js";
   import type { PaneSpec } from "$lib/session";
 
   let { pane }: { pane: PaneSpec } = $props();
 
-  const kindName = $derived(pane.kind === "query" ? t("pane.mirror.kind.query") : pane.kind);
-  const detail = $derived(pane.kind === "query" ? (pane.query?.name ?? "") : "");
+  const take = $derived(pane.kind === "query");
+  const kindName = $derived(take ? t("pane.mirror.kind.query") : pane.kind);
+  const detail = $derived(take ? (pane.query?.name ?? "") : "");
 </script>
 
 <div class="mirror-placeholder" data-tile-focus={pane.id}>
   <p class="title">{t("pane.mirror.placeholder.title", { kind: kindName })}</p>
   {#if detail}<p class="detail">{detail}</p>{/if}
-  <p class="body">{t("pane.mirror.placeholder.body")}</p>
-  <button type="button" class="open" onclick={() => openOwnInstance(pane.id)}>{t("pane.mirror.placeholder.open")}</button>
+  {#if take}
+    <p class="body">{t("pane.mirror.take.body")}</p>
+    <button type="button" class="take" onclick={() => takeOverTile(pane.id)} data-mirror-take>{t("pane.mirror.take.open")}</button>
+  {:else}
+    <p class="body">{t("pane.mirror.placeholder.body")}</p>
+    <button type="button" class="open" onclick={() => openOwnInstance(pane.id)}>{t("pane.mirror.placeholder.open")}</button>
+  {/if}
 </div>
 
 <style>
@@ -61,5 +68,24 @@
   }
   .open:hover {
     border-color: var(--accent);
+  }
+  .take {
+    margin-top: 4px;
+    padding: 5px 14px;
+    border-radius: 6px;
+    border: none;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .take:hover {
+    background: color-mix(in srgb, var(--accent) 88%, var(--fg));
+  }
+  .take:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 </style>

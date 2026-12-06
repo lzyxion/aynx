@@ -25,6 +25,7 @@
     onTabKey,
     newTab,
     tabMenu,
+    locked = false,
   }: {
     head: boolean;
     treeToggle: Snippet<[boolean]>;
@@ -46,6 +47,8 @@
     onTabKey: (ev: KeyboardEvent, n: number) => void;
     newTab: () => void;
     tabMenu: (ev: MouseEvent, n: number) => void;
+    /** 원격 창에 빌려준 동안 — 흐리게 보이고 만질 수 없다 */
+    locked?: boolean;
   } = $props();
 
   function focusRename(el: HTMLInputElement) {
@@ -78,7 +81,7 @@
 
 <div class="tabsrow" class:inhead={head}>
   {#if !head}{@render treeToggle(false)}{/if}
-  <div class="stabs" role="tablist" aria-label={t("pane.query.tabs")} data-query-tabs>
+  <div class="stabs" class:locked role="tablist" aria-label={t("pane.query.tabs")} inert={locked} data-query-tabs>
     {#each tabs as x, i (x.n)}
       {@const on = x.n === activeN}
       {@const label = tabLabel(x)}
@@ -180,6 +183,10 @@
     height: auto;
     padding-left: 6px;
     border-bottom: none;
+  }
+
+  .stabs.locked {
+    opacity: 0.5;
   }
 
   .stabs {

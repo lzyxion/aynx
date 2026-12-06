@@ -45,14 +45,18 @@ export type DbOpenOutcome<T = DbOpened> =
 /** 던지지 않는다 */
 export async function openDbFlow<T = DbOpened>(deps: DbOpenDeps<T>): Promise<DbOpenOutcome<T>> {
   // 떼어 둔 연결(리로드 · GUI 재시작 · 창 이관 뒤)이면 볼트 잠금 해제 · 비밀번호를 묻지 않고 그대로 붙는다
-  let carry = false;
+  let failed = "";
   const again = deps.reattach
     ? await deps.reattach().catch((e: unknown) => {
-        carry = hasReason(errorMessage(e), "db-carry");
+        failed = errorMessage(e);
         return null;
       })
     : null;
   if (again) return { ok: true, opened: again };
+  const carry = hasReason(failed, "db-carry");
+  // 쥔 쪽이 거절했다(가져오기 중 바쁨 · 원격 창에 빌려줌) — 연결은 그쪽에 살아 있으니 새로 열지 않는다
+  const held = classifyDbError(failed);
+  if (held === "takeoverBusy" || held === "lent") return { ok: false, kind: held, message: stripReason(failed), raw: failed };
   // `[db-carry]` = 끊긴 연결이 빌린 비밀번호를 서버가 쥐고 있다 — 볼트를 묻지 않고 한 번 열어 본다. 실패하면 서버가 그 항목을
   // 이미 거뒀으므로 평소 관문(볼트 → 묻기)으로 간다.
   if (carry) {

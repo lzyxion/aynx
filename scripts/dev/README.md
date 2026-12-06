@@ -198,6 +198,8 @@ node scripts/dev/run-harness.mjs side-chat-perm-mode-harness.mjs <outdir> --size
 스텁). 채팅 사건은 두 창에 같이 먹이고, 서버(op `side_chat_seen` → 방송 `side-chat-seen`)는 하네스가 흉내 낸다(두 창의 `__seenOut` 을 모아 두 창에 `__emit`).
 메인 PC 에서 그 채팅을 보면(턴 끝 뒤 입력) 폰의 끝남 배너가 풀리고 · 폰 덮개로 보면 메인 PC 의 실패 배너가 풀리고 · 앞 턴 번호 · 다른 세대의 확인은 버리고 ·
 권한 물음은 확인으로 풀리지 않는지를 본다.
+⑬(2026-12-06) **턴이 끝난 뒤 붙은 창** — 두 창을 새로 고쳐 스냅숏으로만 붙인 뒤, 폰은 덮개로 보자마자 · 메인 PC 는 독을 열고 입력한 뒤 `side_chat_seen` 을
+스냅숏 세대 · 번호로 한 번 보내는지, 돌고 있는 스냅숏(스텁의 `sessionStorage` `scb-running`)이면 보내지 않는지, 스냅숏으로는 배너가 서지 않는지를 본다.
 
 ```bash
 node scripts/dev/run-harness.mjs side-chat-banner-harness.mjs <outdir> --size 1280x860
@@ -322,6 +324,25 @@ node scripts/dev/run-harness.mjs query-edit-harness.mjs <outdir> --size 1400x900
   (데이터 탭이 보이면 `RunBar` 가 없다) (k) 편집기에서 연 작업 = 막힘 띠 · 모은 변경은 보이고 [적용] 꺼짐 · 두 번 = 상세 카드
 - (n) 데이터 탭 × = 묻기 · 타일 닫기(`closePaneIn`) = [버리고 닫기]/[취소] (l) 기본 키 없음 · 뷰 띠 (m) 쿼리 결과 두 번 = 상세 카드 (o) 옛 서버 = 편집 꺼짐 · 띠 없음
 - 판정에서 빼고 수만 찍는 기존 경고: 데이터 탭의 `bind:this={dataRefs[x.n]}`(`binding_property_non_reactive`).
+
+## query-takeover-harness.mjs — 쿼리(DB) 타일 가져오기 · 되찾기
+
+`query/takeover.ts` · `mirror/take.ts` · `MirrorPlaceholder` 의 [가져오기] · `QueryView` 의 빌려준 배너 · [되찾기] · `queryTabs` 요청(2026-12-05). 스텁은
+`query-edit-harness` 의 PG 표(`orders`)에 가져오기 계약만 얹었다 — `db_open` 은 부를 때마다 임대 회차를 올리고(`window.__lastLease`),
+`window.__takeBusy` 면 `takeover` 열기를 `[takeover-busy]` 로 · `window.__lentOpen` 이면 `takeover` 없는 열기를 `[db-lent]` 로 거절한다. `db-state`
+(moved · returned)는 하네스가 직접 쏘고, 메인 PC 창의 `queryTabs` 받기는 `mirror_request_inbox` 의 Channel 에 민다. 원격 창 거울은 `chat-tile-kit` 의 `pushMirror` 꼴.
+서버가 임대를 옮기는지 · `moved` 를 쏘는지는 보지 않는다(cargo 시험 몫).
+
+```bash
+node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900
+#   → qt1-remote-placeholder · qt2-remote-taken · qt3-main-lent · qt4-phone-placeholder (.png)
+```
+
+- 메인 PC 창 — E `moved{remote:true}` = 빌려준 배너 · [되찾기] · 편집기 `aria-readonly` · 실행 꺼짐 · 탭 줄 inert · 빌려준 동안 온 `queryTabs` 만 명세에 적고
+  [되찾기](`db_open` takeover 한 번)가 그 탭 · 글로 선다 · `[takeover-busy]` = 빌려준 상태 + 안내 F `returned` = takeover 없는 열기 G 처음 열기 `[db-lent]` = 조용히 빌려준 상태
+- 원격 창 — A 자리 표시 · [가져오기]([따로 열기] 없음 · 누르기 전 `db_open` 없음) → `db_open(takeover, query:<같은 tileKey>)` 한 번 · 거울의 탭 · 글 B `[takeover-busy]` =
+  자리 표시 + 안내 D 탭 더하기 = `mirror_request{queryTabs}` · 데이터 탭 셀 편집 → `db_edit_apply` C 내 회차 `moved` 무시 · 남의 회차 = 자리 표시 · `db_close` 없음 · 폰 400 = 자리 표시가 화면 안
+- 판마다(메인 PC · 원격 · 폰) 콘솔 오류 · 예외 · Svelte 경고 0 — `binding_property_non_reactive` 는 query-edit 처럼 수만 찍는다.
 
 ## msg-actions-harness.mjs — 대화의 말 복사 (사이드 채팅)
 

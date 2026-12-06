@@ -1171,6 +1171,10 @@ export const pane = {
   "query.connect.cancelled": "연결 안 됨",
   "query.reconnect": "다시 연결",
   "query.disconnected": "연결이 끊겼습니다",
+  "query.moved": "다른 창이 이 DB 연결에 다시 붙었습니다",
+  "query.lent": "원격 창에서 사용 중입니다.",
+  "query.takeBack": "되찾기",
+  "query.takeBack.busy": "원격 창에서 쿼리가 도는 중이라 지금은 되찾을 수 없습니다.",
   "query.tree.show": "스키마 트리 펼치기",
   "query.tree.hide": "스키마 트리 접기",
   "query.tree.resize": "스키마 트리 폭",
@@ -1286,4 +1290,7 @@ export const pane = {
   "mirror.placeholder.body": "이 타일은 메인 PC 에서 DB 연결 · 트랜잭션을 쥐고 있어 원격에서 함께 보지 않습니다. 원격에서 따로 열면 이 창에만 새 타일(새 연결)이 섭니다.",
   "mirror.placeholder.open": "원격에서 따로 열기",
   "mirror.kind.query": "쿼리",
+  "mirror.take.body": "메인 PC 에서 사용 중입니다.",
+  "mirror.take.open": "가져오기",
+  "mirror.take.busy": "메인 PC 에서 쿼리가 도는 중이라 지금은 가져올 수 없습니다.",
 } as const satisfies Record<string, string>;

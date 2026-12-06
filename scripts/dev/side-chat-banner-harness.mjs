@@ -21,6 +21,8 @@
 // ⑪ 콘솔 오류 0(`stub:` 거절 제외)
 // ⑫ 두 창(메인 PC 데스크톱 + 원격 폰 — 같은 Edge 의 둘째 탭) 완료 확인 공유 — 메인 PC 에서 보면(턴 끝 뒤 입력) 폰의 끝남 배너가 풀림 · 폰에서 보면 메인 PC 의
 //    실패 배너가 풀림 · op `side_chat_seen` 몸 = chat · epoch · seq · 앞 턴 번호 · 다른 세대 확인은 버림 · 권한 물음은 안 풀림(서버 방송은 하네스가 흉내)
+// ⑬ 턴이 끝난 뒤 붙은 창(새로 고친 폰 · 메인 PC) — 스냅숏 세대 · 번호로 side_chat_seen 한 번(폰 = 곧바로 · 넓은 창 = 그 뒤 입력) · 돌고 있는 스냅숏이면 없음 ·
+//    스냅숏으로는 배너 없음
 //
 //   node scripts/dev/run-harness.mjs side-chat-banner-harness.mjs <outdir> --size 1280x860
 //     → <outdir>/scb-three.png · scb-pill.png · scb-alerts.png · scb-phone.png · scb-phone-open.png · scb-two-remote-cleared.png · scb-two-home-cleared.png
@@ -149,12 +151,18 @@ const stub = (remote) => `
   const FILE = { v: 2, current: 'chat-a', last: { cli: 'claude', model: '', effort: '' },
     chats: [chat('chat-a', 'alpha', 60000), chat('chat-b', 'beta', 120000), chat('chat-c', 'gamma', 180000)] };
   const seqs = { 'chat-a': 4, 'chat-b': 4, 'chat-c': 4 };
-  const snap = (id = 'chat-a') => ({
-    link: null, chat: id, cli: 'claude', model: '', effort: null, epoch: 1, leaseEpoch: 1, seq: seqs[id] ?? 4, status: 'ready',
-    conversationId: null, cwd: null, mcpServers: [],
-    liveTurn: [{ t: 'turnStarted', turn: 't1' }, { t: 'userAccepted', clientId: null, text: 'hi' }, { t: 'text', item: 'i1', text: 'hello from ' + id }, { t: 'turnEnded', turn: 't1', outcome: 'ok', message: null }],
-    pending: [],
-  });
+  // ⑬ 돌고 있는 스냅숏을 줄 채팅 — 새로 고쳐도 남게 sessionStorage(localStorage 는 위에서 지운다)
+  const RUNNING = (() => { try { return JSON.parse(sessionStorage.getItem('scb-running') ?? '[]'); } catch { return []; } })();
+  const snap = (id = 'chat-a') => {
+    const running = RUNNING.includes(id);
+    const turn = [{ t: 'turnStarted', turn: 't1' }, { t: 'userAccepted', clientId: null, text: 'hi' }, { t: 'text', item: 'i1', text: 'hello from ' + id }, { t: 'turnEnded', turn: 't1', outcome: 'ok', message: null }];
+    return {
+      link: null, chat: id, cli: 'claude', model: '', effort: null, epoch: 1, leaseEpoch: 1, seq: seqs[id] ?? 4, status: running ? 'running' : 'ready',
+      conversationId: null, cwd: null, mcpServers: [],
+      liveTurn: running ? turn.slice(0, 3) : turn,
+      pending: [],
+    };
+  };
   /** 통로로 사건 하나 — 채팅마다 seq 를 잇는다 */
   let chanIdx = 0;
   window.__scFeed = (id, ev) => { const ch = window.__scChan; if (!ch) return 'no channel'; const cb = cbs.get(ch.id); if (!cb) return 'no cb';
@@ -502,6 +510,10 @@ await B.ev(`(async () => (await ${SHEETS}).closeMobileOverlay())()`);
 await sleep(600);
 check("⑫ (준비) 두 창 통로 · 두 창 모두 채팅을 안 봄", [await ev(`!!window.__scChan`), await B.ev(`!!window.__scChan`),
   await ev(`(async () => (await ${LIVE}).shownSideChat())()`), await B.ev(`(async () => (await ${LIVE}).shownSideChat())()`)], [true, true, null, null]);
+/** 보낸 확인을 방송하지 않고 걷는다 */
+const drainSeen = (P) => P.ev(`JSON.stringify((window.__seenOut ?? []).splice(0).map((s) => [s.chat, s.epoch, s.seq]))`).then((v) => JSON.parse(v));
+// 준비에서 연 채팅(chat-a)은 스냅숏으로 안 턴 끝이 있어 확인을 보냈을 수 있다 — 아래 판정에 섞이지 않게 걷는다(그 길은 ⑬ 이 본다)
+console.log("  (참고) 준비 중 보낸 확인:", JSON.stringify([await drainSeen(A), await drainSeen(B)]));
 /** 두 창에 같은 사건(서버는 보는 창 모두에 낸다) */
 const feedBoth = async (chat, e) => [await ev(`window.__scFeed('${chat}', ${JSON.stringify(e)})`), await B.ev(`window.__scFeed('${chat}', ${JSON.stringify(e)})`)];
 const bannersOf = (P) => P.ev(`(async () => JSON.stringify((await ${BANNERS}).agentBannerItems().map((b) => [b.sideChatId ?? b.paneId, b.kind])))()`).then((v) => JSON.parse(v));
@@ -583,6 +595,63 @@ await B.ev(`window.__emit('side-chat-seen', ${JSON.stringify({ chat: "chat-b", e
 await sleep(300);
 check("⑫ 권한 물음은 확인으로 풀리지 않는다", (await bannersOf(B)).filter(([c]) => c === "chat-b"), [["chat-b", "permission"]]);
 check("⑫ 확인 op 몸은 id · 세대 · 번호뿐", JSON.parse(await ev(`JSON.stringify([...new Set(window.__calls.filter(([c]) => c === 'side_chat_seen').flatMap(([, a]) => Object.keys(a)))].sort())`)), ["chat", "epoch", "seq"]);
+
+// ════════════════════════════════════════════════════════════════════════════════
+// ⑬ 턴이 끝난 뒤 붙은 창(2026-12-06) — 새로 고친 창은 사건 없이 스냅숏(돌지 않음 · 세대 1 · 번호 4)으로만 붙는다. 그 턴 끝으로도 확인을 보낸다:
+// 폰은 덮개로 보자마자 · 넓은 창(메인 PC)은 그 뒤 입력이 있어야 한 번. 돌고 있는 스냅숏이면 보내지 않는다. 이 창의 배너는 스냅숏으로 세우지 않는다.
+// ════════════════════════════════════════════════════════════════════════════════
+const turnEndOf = (P, chat) => P.ev(`(async () => JSON.stringify((await ${LIVE}).sideChatTurnEnd('${chat}')))()`).then((v) => JSON.parse(v));
+/** 첫 확인이 올 때까지 걷고 조금 더 기다려 뒤따르는 것까지 */
+const drainUntil = async (P, ms = 4000) => {
+  const all = [];
+  for (let i = 0; i < ms / 200; i++) {
+    all.push(...(await drainSeen(P)));
+    if (all.length) break;
+    await sleep(200);
+  }
+  await sleep(600);
+  all.push(...(await drainSeen(P)));
+  return all;
+};
+await B.ev(`(sessionStorage.setItem('scb-running', JSON.stringify(['chat-b'])), 1)`);
+await B.send("Page.reload", { ignoreCache: true });
+check("⑬ (준비) 폰을 새로 고쳐 다시 섰다", await waitOn(B, `!!document.querySelector('.mobile-bar')`, 20000), true);
+for (let i = 0; i < 50; i++) {
+  if ((await B.ev(`(async () => { try { await ${CHATS}; await ${BANNERS}; await ${LIVE}; await ${SHEETS}; return true; } catch { return false; } })()`)) === true) break;
+  await sleep(300);
+}
+await B.ev(`(() => { const s = document.createElement('style'); s.textContent = '.toast { display: none !important; }'; document.head.append(s); })()`);
+await sleep(800);
+console.log("  (참고) 폰 새로 고침 뒤 덮개 전에 보낸 확인:", JSON.stringify(await drainSeen(B)));
+await B.ev(`(async () => { (await ${CHATS}).selectSideChat('chat-c'); (await ${SHEETS}).openMobileChat(); })()`);
+check("⑬ 폰이 chat-c 덮개를 연다", await waitOn(B, `(async () => !!document.querySelector('[data-mobile-chat]') && (await ${LIVE}).shownSideChat() === 'chat-c')()`, 4000), true);
+const phoneSent = await drainUntil(B);
+check("⑬ 폰 chat-c 턴 끝 = 스냅숏 세대 · 번호", await turnEndOf(B, "chat-c"), { epoch: 1, seq: 4 });
+check("⑬ 폰 → 입력 없이 곧바로 side_chat_seen{chat-c, 1, 4} 한 번", phoneSent, [["chat-c", 1, 4]]);
+check("⑬ 폰 — 스냅숏으로 안 턴 끝은 배너를 세우지 않는다", await bannersOf(B), []);
+await B.ev(`(async () => (await ${SHEETS}).closeMobileOverlay())()`);
+await sleep(500);
+await B.ev(`(async () => { (await ${CHATS}).selectSideChat('chat-b'); (await ${SHEETS}).openMobileChat(); })()`);
+check("⑬ 폰이 chat-b 덮개를 연다(돌고 있는 스냅숏)", await waitOn(B, `(async () => !!document.querySelector('[data-mobile-chat]') && (await ${LIVE}).shownSideChat() === 'chat-b')()`, 4000), true);
+await sleep(1500);
+check("⑬ 폰 — 돌고 있는 스냅숏이면 턴 끝 없음 · side_chat_seen 없음", [await turnEndOf(B, "chat-b"), await drainSeen(B)], [null, []]);
+await B.ev(`(async () => (await ${SHEETS}).closeMobileOverlay())()`);
+await B.ev(`(sessionStorage.removeItem('scb-running'), 1)`);
+
+// 넓은 창 — 메인 PC 창을 새로 고쳐 독을 나중에 연다
+await bootPage({ remote: false, width: 1280, height: 860 });
+console.log("  (참고) 메인 PC 새로 고침 뒤 독 전에 보낸 확인:", JSON.stringify(await drainSeen(A)));
+await ev(`(async () => { (await ${CHATS}).selectSideChat('chat-c'); (await ${CHAT}).openChatDockAt('chat'); })()`);
+check("⑬ 메인 PC 가 보는 채팅 = chat-c", await waitFor(`(async () => (await ${LIVE}).shownSideChat() === 'chat-c')()`, 4000), true);
+await sleep(600);
+check("⑬ 메인 PC chat-c 턴 끝 = 스냅숏 세대 · 번호", await turnEndOf(A, "chat-c"), { epoch: 1, seq: 4 });
+const wideEarly = await drainSeen(A);
+console.log("  (참고) 입력 전에 보낸 확인:", JSON.stringify(wideEarly));
+await mouse("mouseMoved", 300, 500, { buttons: 0 });
+await mouse("mouseMoved", 310, 505, { buttons: 0 });
+check("⑬ 메인 PC(넓은 창) → 그 뒤 입력에 side_chat_seen{chat-c, 1, 4} 한 번", [...wideEarly, ...(await drainUntil(A))], [["chat-c", 1, 4]]);
+check("⑬ 메인 PC — 스냅숏으로 안 턴 끝은 배너를 세우지 않는다", await bannersOf(A), []);
+await closeChatDock();
 B.close();
 await fetch(`http://127.0.0.1:${port}/json/close/${bTarget.id}`).catch(() => {});
 

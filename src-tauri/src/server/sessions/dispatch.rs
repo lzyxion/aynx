@@ -269,9 +269,19 @@ async fn handle_op(op: &str, mut b: Value, ctx: &ConnCtx) -> Result<Value, WireE
             let local = pick(Kind::Local, &held_local);
             let ssh = pick(Kind::Ssh, &held_ssh);
             let held_db: HashSet<String> = d.db_streams.into_iter().collect();
-            let dbs = crate::db::table::close_window(&d.window, &held_db);
-            if dbs > 0 {
-                log::line(format!("window {} gone — closed {dbs} db connection(s)", d.window));
+            // 원격 창(tailnet 브라우저)의 DB 연결은 닫지 않고 남긴다 — 메인 PC 가 같은 타일 열쇠로 되찾는다. 라벨로 서버가 가른다
+            // (몸에 새 칸이 없어 옛 서버는 지금처럼 닫는다).
+            if crate::remote::is_remote_label(&d.window) {
+                let kept = crate::db::table::keep_remote_window(&d.window, &held_db);
+                if kept > 0 {
+                    log::line(format!("remote window {} gone — {kept} db connection(s) kept as detached", d.window));
+                    detached_changed();
+                }
+            } else {
+                let dbs = crate::db::table::close_window(&d.window, &held_db);
+                if dbs > 0 {
+                    log::line(format!("window {} gone — closed {dbs} db connection(s)", d.window));
+                }
             }
             close_ids(local.clone()).await?;
             for id in &ssh {

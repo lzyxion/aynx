@@ -221,6 +221,7 @@ const stub = (remote, sc = false, agy = false) => `
     agent_states_snapshot: [], local_home: 'C:\\\\Users\\\\h', projects_list: [], host_history_list: {},
     agent_conversation_links: [], save_settings: null,
     messenger_send: null, messenger_bot_label: null,
+    chat_tile_seen: { sent: true },
   };
   // ㉕ 사이드 채팅 하나 — 그 대화를 채팅 타일이 쥐고 있다고 서버가 거절한다
   const SC = { v: 2, current: 'sc-1', last: { cli: 'claude', model: '', effort: '' },

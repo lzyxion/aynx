@@ -13,6 +13,7 @@ import {
   FALLBACK_WS, buildSnapshot, parseSnapshot, type MirrorNode, type MirrorSnapshot, type MirrorWorkspace, type PaneView,
 } from "$lib/mirror/snapshot";
 import { liveKeys, paneKeyOf, reduceMirror, type MirrorMemory, type MirrorSeed } from "$lib/mirror/reduce";
+import { claimNewQueryTiles, queryTileKeys, TAKE_WINDOW_MS, type TakeExpect } from "$lib/mirror/take";
 import { parseLastView, serializeLastView } from "$lib/mobile/prefs";
 import { followHomeStartBoard } from "$lib/start-widgets.svelte.js";
 import { mobileLayout } from "$lib/app/mobile.svelte.js";
@@ -25,6 +26,9 @@ import { mobileLayout } from "$lib/app/mobile.svelte.js";
 let memory: MirrorMemory | null = null;
 let last: MirrorSnapshot | null = null;
 const overrides = new Map<string, PaneSpec>();
+/** 이 창이 가져온 쿼리 타일의 열쇠(`k:<tileKey>`) — 메인 PC 와 같은 pane 열쇠 · 같은 연결 */
+const taken = new Set<string>();
+let takeExpects: TakeExpect[] = [];
 const placeholders = new SvelteSet<string>();
 let placeholderKeys: Record<string, string> = {};
 /** 받기 세대 — 늦게 돌아온 `mirror_get` · 파일 읽기가 그사이 온 이벤트를 덮지 않게 */
@@ -110,7 +114,14 @@ function apply(snap: MirrorSnapshot): void {
   if (snap.startBoard) followHomeStartBoard(snap.startBoard);
   const live = liveKeys(snap);
   for (const key of [...overrides.keys()]) if (!live.has(key)) overrides.delete(key);
-  const r = reduceMirror(snap, memory, memory ? mirrorLocalChoice() : null, overrides, memory ? null : seed);
+  for (const key of [...taken]) if (!live.has(key)) taken.delete(key);
+  if (takeExpects.length > 0) {
+    const fresh = new Set([...queryTileKeys(snap)].filter((k) => !taken.has(k)));
+    const c = claimNewQueryTiles(takeExpects, fresh, Date.now());
+    takeExpects = c.rest;
+    for (const k of c.claimed) taken.add(k);
+  }
+  const r = reduceMirror(snap, memory, memory ? mirrorLocalChoice() : null, overrides, memory ? null : seed, taken);
   memory = r.memory;
   seed = null;
   // 워크스페이스를 탭보다 먼저 — 탭 모듈이 활성 탭을 고를 때 그 소속으로 거른다
@@ -208,7 +219,37 @@ function findLeaf(snap: MirrorSnapshot, key: string): PaneSpec | null {
   return null;
 }
 
-/** 서버의 DB 연결 · 트랜잭션은 `tileKey` 가 열쇠라 새 `tileKey` 를 단다 — 메인 PC 의 것과 섞이지 않게 */
+/** 같은 pane 열쇠 · 같은 `tileKey` 그대로 보통 타일로 세운다 — 서버가 같은 연결을 이 창에 넘긴다(쿼리 타일의 [가져오기]) */
+export function takeOverTile(paneId: string): void {
+  const key = placeholderKeys[paneId];
+  if (!key?.startsWith("k:") || !last) return;
+  taken.add(key);
+  apply(last);
+}
+
+/** 가져온 것을 잃었다(거절 · 다른 창이 가져감) — 자리 표시로 돌아간다 */
+export function giveBackTile(paneId: string): void {
+  const key = homeTileKey(paneId);
+  if (!key || !taken.delete(key) || !last) return;
+  apply(last);
+}
+
+/**
+ * 원격 창이 쿼리 타일을 여는 요청을 보내기 **전**에 건다 — 거울 방송이 요청의 답보다 먼저 올 수 있다. 요청이 거절되면 `dropTakeExpects` 로 걷는다.
+ */
+export function expectQueryTiles(count: number): TakeExpect[] {
+  const known = queryTileKeys(last);
+  const until = Date.now() + TAKE_WINDOW_MS;
+  const mine = Array.from({ length: count }, () => ({ until, known }));
+  takeExpects = [...takeExpects, ...mine];
+  return mine;
+}
+
+export function dropTakeExpects(mine: readonly TakeExpect[]): void {
+  takeExpects = takeExpects.filter((e) => !mine.includes(e));
+}
+
+/** 서버의 DB 연결 · 트랜잭션은 `tileKey` 가 열쇠라 새 `tileKey` 를 단다 — 메인 PC 의 것과 섞이지 않게(모르는 종류의 자리 표시) */
 export function openOwnInstance(paneId: string): void {
   const key = placeholderKeys[paneId];
   if (!key || !last) return;

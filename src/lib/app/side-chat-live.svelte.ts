@@ -55,6 +55,7 @@ import { MCP_SLOW_MS, MCP_WAIT_MS, type McpAsk } from "$lib/chat-tile/chat-tile-
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
 import { tierOffered } from "$lib/chat-tile/spec";
 import { rememberSideCliLists, rememberSideCliSeen } from "$lib/app/chat-tile-seen";
+import { adoptedTurnEnd, type TurnEnd } from "$lib/chat/turn-end";
 
 /**
  * 사이드 채팅의 지금 상태 — 채팅마다 세션 서버의 채팅 프로세스와 맞춘 사본(저장하지 않는다 · F5 = 다시 attach). 주 창만 쓴다.
@@ -99,9 +100,10 @@ export interface SideChatLive {
 const lives = $state<Record<string, SideChatLive>>({});
 let shown = $state<string | null>(null);
 /**
- * 완료 확인 공유(`app/agent-seen`)의 재료 — 사건으로 받은 턴 끝만 적는다(스냅숏으로만 안 턴 끝은 그 창에 배너도 없다). 다음 `turnStarted` 가 걷는다.
+ * 완료 확인 공유(`app/agent-seen`)의 재료 — 사건으로 받은 턴 끝과 스냅숏으로 안 턴 끝(`adoptedTurnEnd` — 채팅 타일과 같은 규칙)을 적는다.
+ * 다음 `turnStarted` · 닫기가 걷는다. 스냅숏 쪽은 재료만이다 — 이 창의 알림 · 안 본 표식은 사건에서만 선다.
  */
-const turnEnds = $state<Record<string, { epoch: number; seq: number }>>({});
+const turnEnds = $state<Record<string, TurnEnd>>({});
 
 const targets = new Map<string, SideChatTarget>();
 const subs = new Map<string, () => void>();
@@ -140,11 +142,11 @@ export function setShownSideChat(id: string | null): void {
   if (id && lives[id]?.unseen) lives[id].unseen = false;
 }
 
-export function sideChatTurnEnd(id: string): { epoch: number; seq: number } | null {
+export function sideChatTurnEnd(id: string): TurnEnd | null {
   return turnEnds[id] ?? null;
 }
 
-export function sideChatTurnEnds(): Readonly<Record<string, { epoch: number; seq: number }>> {
+export function sideChatTurnEnds(): Readonly<Record<string, TurnEnd>> {
   return turnEnds;
 }
 
@@ -223,6 +225,10 @@ function adopt(id: string, cli: SideChatAnyCli, snap: SideChatSnapshot, prev: Si
     meters: metersOf(snap, same ? prev.meters : null),
     compactions: same ? prev.compactions : [],
   };
+  // 꼬리 사건(`buf`)보다 먼저 — 그 뒤의 turnStarted · turnEnded 가 덮는다
+  const end = adoptedTurnEnd(turnEnds[id] ?? null, snap, {}, !same || state.ended > prev.state.ended);
+  if (!end) delete turnEnds[id];
+  else if (end !== turnEnds[id]) turnEnds[id] = end;
   noteCliDefault(id);
   // 저장된 연결이 사람의 뜻이고 서버 표가 따른다 — 서버가 재시작 · TTL 로 잊었으면 다시 건다
   const want = targets.get(id)?.links ?? [];
@@ -803,5 +809,6 @@ export async function closeSideChatLive(id: string): Promise<void> {
   buffers.delete(id);
   failedJoins.delete(id);
   delete lives[id];
+  delete turnEnds[id];
   await sideChatClose(id).catch(() => false);
 }

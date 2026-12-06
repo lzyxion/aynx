@@ -254,7 +254,7 @@ In the data tab of a table with a primary key, you can change cell values and se
 - Apply always commits, and the page is read again. [Manual commit](#autocommit) applies only to SQL typed in the editor. While a transaction opened from the editor is open, the data tab cannot be edited or applied, as it cannot be read.
 - Cells cut at 8 KiB ("Long cells cut") and binary cells cannot be edited. Double-clicking them shows the value. Views, tables without a primary key, and results without all key columns show a note and stay read-only. Editing starts once the primary key is known.
 - With unapplied changes, changing the page, sort or WHERE, refreshing, or closing the data tab asks **Cancel · Discard · Apply**. Closing the tile, the app tab or a secondary window asks **Discard and close · Cancel**. Quitting the app or moving the tile to another window does not ask, and the changes are lost.
-- Editing is only on the main PC. A remote web window shows the data tab read-only. The AI has no way to use this. It goes only through the query tile's own connection.
+- A remote web window that has [taken over](remote-web.md) the tile can edit too. The AI has no way to use this. It goes only through the query tile's own connection.
 
 <a id="object-list"></a>
 ## Object list tab

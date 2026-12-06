@@ -287,14 +287,15 @@ describe("사건 — seq 빈틈 · 옛 통로", () => {
   });
 });
 
-describe("완료 확인 공유의 재료 — 사건으로 받은 턴 끝만", () => {
-  it("턴 끝 = 잎 · 세대 · 번호 · 다음 turnStarted · 떠나기가 걷는다 · 스냅숏만으로는 서지 않는다", async () => {
+describe("완료 확인 공유의 재료 — 사건 · 스냅숏으로 안 턴 끝", () => {
+  it("턴 끝 = 잎 · 세대 · 번호 · 다음 turnStarted · 떠나기가 걷는다 · 돌지 않는 스냅숏은 그 번호로 선다", async () => {
     server();
     seq = 7;
     const tg = target();
     const release = observe(tg);
     await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
-    expect(chatTileTurnEnd(tg.chat)).toBeNull();
+    expect(chatTileTurnEnd(tg.chat)).toEqual({ paneId: tg.paneId, epoch: 1, seq: 7 });
+    expect(noteChatTileEvent).not.toHaveBeenCalled();
     emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
     emit(subs[0], tg.chat, { t: "turnEnded", turn: "t1", outcome: "ok", message: null });
     expect(chatTileTurnEnd(tg.chat)).toEqual({ paneId: tg.paneId, epoch: 1, seq: 9 });
@@ -304,6 +305,20 @@ describe("완료 확인 공유의 재료 — 사건으로 받은 턴 끝만", ()
     expect(chatTileTurnEnd(tg.chat)?.seq).toBe(11);
     release();
     expect(chatTileTurnEnd(tg.chat)).toBeNull();
+  });
+
+  it("돌고 있는 스냅숏 · 띄우기 전(세대 0)은 서지 않는다", async () => {
+    server();
+    snapExtra = { status: "running" };
+    const a = target();
+    observe(a);
+    await vi.waitFor(() => expect(chatTileLiveOf(a.chat)?.subGen).toBe(1));
+    expect(chatTileTurnEnd(a.chat)).toBeNull();
+    snapExtra = { epoch: 0, status: "stopped" };
+    const b = target();
+    observe(b);
+    await vi.waitFor(() => expect(chatTileLiveOf(b.chat)?.subGen).toBeTypeOf("number"));
+    expect(chatTileTurnEnd(b.chat)).toBeNull();
   });
 });
 

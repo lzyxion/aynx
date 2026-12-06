@@ -73,16 +73,19 @@ export async function queryConnLabel(q: QuerySpec): Promise<{ name: string; engi
 
 // ── 연결 열기 ──
 
-/** 서버에 가는 것은 id 하나다 — 서버가 같은 파일에서 연결을 다시 읽는다. `signal` = 타일이 닫히면 띄워 둔 물음 창을 거둔다 */
-export async function openDbForTile(stream: string, q: QuerySpec, signal?: AbortSignal): Promise<DbOpenOutcome> {
+/**
+ * 서버에 가는 것은 id 하나다 — 서버가 같은 파일에서 연결을 다시 읽는다. `signal` = 타일이 닫히면 띄워 둔 물음 창을 거둔다.
+ * `takeover` = 다른 창이 쥔 같은 열쇠의 연결을 가져온다(원격 창의 가져오기 · 메인 PC 의 되찾기).
+ */
+export async function openDbForTile(stream: string, q: QuerySpec, signal?: AbortSignal, takeover = false): Promise<DbOpenOutcome> {
   await ensureDbConns();
   const d = findDbConn(q.connId);
   const ref = { id: q.connId };
   const via = d?.via ?? null;
   const who = d ? (d.user && d.database ? `${d.user}@${d.database}` : (d.user ?? d.database ?? "")) : "";
   return openDbFlow({
-    reattach: () => dbOpen(stream, ref, undefined, undefined, true),
-    open: (password, ssh) => dbOpen(stream, ref, password, ssh),
+    reattach: () => dbOpen(stream, ref, undefined, undefined, true, takeover),
+    open: (password, ssh) => dbOpen(stream, ref, password, ssh, false, takeover),
     via,
     gates: {
       confirm: (p) => confirmHostKey(p, signal),
@@ -115,13 +118,13 @@ export function queryStreamOf(pane: PaneSpec): string {
   return `query:${live.tileKey}`;
 }
 
-/** 같은 모양이면 쓰지 않는다 — 저장 디바운스가 헛돌지 않게 */
-export function noteQueryTabs(paneId: string, scripts: QueryScript[], active: number): void {
+/** 같은 모양이면 쓰지 않는다 — 저장 디바운스가 헛돌지 않게. 참 = 적었다 */
+export function noteQueryTabs(paneId: string, scripts: QueryScript[], active: number): boolean {
   const p = paneById(paneId);
-  if (!p?.query) return;
+  if (!p?.query) return false;
   const tabs = canonQueryTabs({ scripts, active });
   const before = canonQueryTabs(p.query);
-  if (JSON.stringify(tabs) === JSON.stringify(before)) return;
+  if (JSON.stringify(tabs) === JSON.stringify(before)) return false;
   const q: QuerySpec = { connId: p.query.connId };
   if (tabs.sql !== undefined) q.sql = tabs.sql;
   if (p.query.maxRows !== undefined) q.maxRows = p.query.maxRows;
@@ -131,6 +134,7 @@ export function noteQueryTabs(paneId: string, scripts: QueryScript[], active: nu
   }
   if (p.query.name) q.name = p.query.name;
   p.query = q;
+  return true;
 }
 
 export function noteQueryMaxRows(paneId: string, rows: QueryRowLimit): void {
@@ -142,6 +146,33 @@ export function noteQueryMaxRows(paneId: string, rows: QueryRowLimit): void {
   if (next === undefined) delete q.maxRows;
   else q.maxRows = next;
   p.query = q;
+}
+
+// ── 원격 창에 빌려준 타일(메인 PC) ──
+
+const lentPanes = new Set<string>();
+const lendAtMount = new Set<string>();
+
+export function noteQueryLent(paneId: string, on: boolean): void {
+  if (on) lentPanes.add(paneId);
+  else lentPanes.delete(paneId);
+}
+
+/** 원격 창이 보낸 탭 · 글(`queryTabs`)은 빌려준 동안만 적는다 — 메인 PC 가 쥔 타일의 글을 덮지 않게 */
+export function queryLent(paneId: string): boolean {
+  return lentPanes.has(paneId);
+}
+
+/**
+ * 원격 창이 연 쿼리 타일 — 그 창이 곧 가져가므로 메인 PC 는 열지 않고 빌려준 상태로 선다. 열면 여기서 비밀번호를 묻거나, 원격 창보다
+ * 늦게 붙어 그 창의 연결을 도로 빼앗는다.
+ */
+export function lendQueryAtMount(paneId: string): void {
+  lendAtMount.add(paneId);
+}
+
+export function takeLendAtMount(paneId: string): boolean {
+  return lendAtMount.delete(paneId);
 }
 
 /** 저장하지 않는 칸이다 */

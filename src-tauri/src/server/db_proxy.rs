@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 
 use super::client;
 use super::ipc::frame::{
-    DB_AUTOCOMMIT_PROTOCOL, DB_EDIT_PROTOCOL, DB_PROTOCOL, DB_READ_QUERY_PROTOCOL, DB_SCRIPT_PROTOCOL, DB_TEST_PROTOCOL, DB_TX_PROTOCOL, DB_TX_SERIAL_PROTOCOL,
-    DB_TX_VERDICT_PROTOCOL,
+    DB_AUTOCOMMIT_PROTOCOL, DB_EDIT_PROTOCOL, DB_PROTOCOL, DB_READ_QUERY_PROTOCOL, DB_SCRIPT_PROTOCOL, DB_TAKEOVER_PROTOCOL, DB_TEST_PROTOCOL, DB_TX_PROTOCOL,
+    DB_TX_SERIAL_PROTOCOL, DB_TX_VERDICT_PROTOCOL,
 };
 use super::ipc::Grade;
 use super::ssh_proxy::lang;
@@ -108,6 +108,20 @@ fn check_edit_protocol() -> Result<(), String> {
     }
 }
 
+/// 옛 서버는 `takeover` 를 버리고 다른 창에서 도는 실행 위로 그대로 붙는다 — 보내지 않는다.
+fn check_takeover_protocol() -> Result<(), String> {
+    match client::negotiated_protocol() {
+        Some(p) if p < DB_TAKEOVER_PROTOCOL => Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 쿼리 타일을 가져올 수 없습니다. 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot take over query tiles. Restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn reach_error(e: super::ipc::WireError) -> String {
     match e.code.as_str() {
         "not-connected" | "closed" | "io" | "timeout" => tr!(
@@ -145,6 +159,7 @@ async fn dcall(kind: Grade, op: &str, mut body: Value, limit: Option<Duration>) 
 }
 
 /// 실패는 사람 문구(글자) 또는 경유 SSH 관문의 `SshOpenError` 객체(프런트의 `runSshGates` 가 묻고 다시 부른다).
+/// `takeover` = 다른 창(원격 창 ⇄ 메인 PC)이 쥔 같은 타일 열쇠의 연결을 가져온다(`db::table::open_with`).
 #[tauri::command]
 pub async fn db_open(
     webview: tauri::Webview,
@@ -153,11 +168,16 @@ pub async fn db_open(
     password: Option<String>,
     ssh: Option<Value>,
     reattach_only: Option<bool>,
+    takeover: Option<bool>,
 ) -> Result<Value, Value> {
     let window = webview.window().label().to_string();
     let password = password.map(zeroize::Zeroizing::new);
     check_protocol().map_err(Value::String)?;
-    let body = json!({
+    let takeover = takeover.unwrap_or(false);
+    if takeover {
+        check_takeover_protocol().map_err(Value::String)?;
+    }
+    let mut body = json!({
         "stream": stream,
         "window": window,
         "conn": conn,
@@ -166,6 +186,9 @@ pub async fn db_open(
         "reattachOnly": reattach_only.unwrap_or(false),
         "lang": lang(),
     });
+    if takeover {
+        body["takeover"] = json!(true);
+    }
     match client::request(Grade::Write, "db_open", body).await {
         Ok(mut v) => {
             // 서버가 `[db-needs-work]` 를 내는 판인가 — 칸은 GUI 가 얹는다(서버 답 모양 그대로).

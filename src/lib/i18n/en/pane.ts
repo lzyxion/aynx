@@ -1142,6 +1142,10 @@ export const pane: Record<keyof typeof koPane, string> = {
   "query.connect.cancelled": "Not connected",
   "query.reconnect": "Reconnect",
   "query.disconnected": "The connection was lost",
+  "query.moved": "Another window reattached to this DB connection",
+  "query.lent": "In use in a remote window.",
+  "query.takeBack": "Take back",
+  "query.takeBack.busy": "A query is running in the remote window, so it cannot be taken back right now.",
   "query.tree.show": "Show the schema tree",
   "query.tree.hide": "Hide the schema tree",
   "query.tree.resize": "Schema tree width",
@@ -1256,4 +1260,7 @@ export const pane: Record<keyof typeof koPane, string> = {
   "mirror.placeholder.body": "This tile holds a database connection and transaction on the main PC, so it is not shared with remote windows. Open it separately to get a new tile (and connection) in this window only.",
   "mirror.placeholder.open": "Open separately here",
   "mirror.kind.query": "Query",
+  "mirror.take.body": "In use on the main PC.",
+  "mirror.take.open": "Take over",
+  "mirror.take.busy": "A query is running on the main PC, so it cannot be taken over right now.",
 };

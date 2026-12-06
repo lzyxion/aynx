@@ -43,6 +43,7 @@ import {
   type TxSeen,
 } from "$lib/query/tx-work";
 import { autoCommitOff, autoCommitToggle, runRoute } from "$lib/query/auto-commit";
+import { moveAction, openRefusal, pendingMoveWins, type MoveAction } from "$lib/query/takeover";
 import { scriptTxWrap, txVerbOf, type TxVerb } from "$lib/query/tx-verb";
 
 export interface QuerySessionEditor {
@@ -63,9 +64,16 @@ export interface QuerySessionHost {
   readonly disposed: boolean;
   readonly maxRows: QueryRowLimit;
   readonly sc: ScriptTabsController;
+  /** 원격 창 — 열기가 늘 가져오기(`takeover`)이고 주인이 바뀌면 자리 표시로 돌아간다 */
+  readonly remoteWindow: boolean;
   showResultTab(): void;
+  /** 주인이 바뀌어 이 창이 할 일(원격 창은 자리 표시로) — 연결 상태를 바꾸기 전에 부른다 */
+  onMove(action: Exclude<MoveAction, "ignore">): void;
+  /** 가져오기 · 되찾기를 쥔 쪽이 거절했다(그쪽에서 쿼리가 도는 중) */
+  onTakeoverBusy(): void;
 }
 
+/** `lent` = 메인 PC 가 원격 창에 빌려줬다(연결은 그 창이 쥔다) */
 export type ConnState =
   | { state: "connecting" }
   | { state: "open"; o: DbOpened }
@@ -88,6 +96,8 @@ export function createQuerySession(h: QuerySessionHost) {
   const opened = $derived(conn.state === "open" ? conn.o : null);
   /** 끊긴 연결의 마지막 손잡이 · 임대 — 닫을 때 서버 표 칸을 거두려고(`QueryView` 머리말 "수명"). 새로 열리면 비운다 */
   let lost: { handle: number; lease: number } | null = null;
+  /** `lend` 로 내준 뒤 — 걷히는 중에 읽는 `$state` 는 바뀌기 전 값이라(Svelte teardown) `release` 는 `conn` 대신 이것으로 가른다 */
+  let handedOver = false;
 
   function loseConn(kind: DbErrorKind, message: string) {
     const o = opened;
@@ -135,14 +145,17 @@ export function createQuerySession(h: QuerySessionHost) {
   let txNow = $state(Date.now());
   let txTimer: ReturnType<typeof setInterval> | null = null;
 
-  async function open() {
+  /** `takeover` = 다른 창이 쥔 연결을 가져온다(원격 창은 늘) */
+  async function open(takeover = h.remoteWindow) {
     if (conn.state === "connecting" && opening) return;
+    const wasLent = lent;
     conn = { state: "connecting" };
     opening = true;
+    pendingMove = null;
     const ask = new AbortController();
     openAsk = ask;
     try {
-      const r = await openDbForTile(h.stream, $state.snapshot(h.spec) as QuerySpec, ask.signal);
+      const r = await openDbForTile(h.stream, $state.snapshot(h.spec) as QuerySpec, ask.signal, takeover);
       if (r.ok) {
         if (h.disposed) {
           void dbClose(r.opened.handle, r.opened.lease).catch(() => {});
@@ -150,6 +163,7 @@ export function createQuerySession(h: QuerySessionHost) {
         }
         conn = { state: "open", o: r.opened };
         lost = null;
+        handedOver = false;
         seeTx(r.opened.tx);
         if (!r.opened.writable) void makeWritable();
         // 떼어 둔 동안 끝난 스크립트 — 보낸 글을 모르니 편집기는 짚지 않는다
@@ -157,8 +171,15 @@ export function createQuerySession(h: QuerySessionHost) {
           const s = r.opened.lastScript;
           setOutcome(h.sc.activeN, { kind: "script", r: s, list: scriptPanel(s, null, r.opened.dialect), sent: NO_SENT });
         }
+        // `await` 사이에 이벤트가 채운다 — 위의 `null` 대입으로 좁혀진 타입을 푼다
+        const p = pendingMove as { lease: number; remote: boolean } | null;
+        pendingMove = null;
+        if (p && pendingMoveWins(p, r.opened.lease)) seeMove(p.lease, p.remote);
       } else if (!h.disposed) {
-        conn = { state: "closed", kind: r.kind, message: r.message };
+        const v = openRefusal(r.kind, { remoteWindow: h.remoteWindow, wasLent });
+        if (v.lend) lend();
+        else conn = { state: "closed", kind: v.kind, message: r.message };
+        if (v.busyNotice) h.onTakeoverBusy();
       }
     } finally {
       opening = false;
@@ -166,6 +187,41 @@ export function createQuerySession(h: QuerySessionHost) {
     }
   }
   let opening = false;
+  /** 여는 동안 온 `moved` — 연결이 서면 회차를 견준다(`takeover.ts`) */
+  let pendingMove: { lease: number; remote: boolean } | null = null;
+  const lent = $derived(conn.state === "closed" && conn.kind === "lent");
+
+  /**
+   * 연결은 남의 것이 됐다 — 들어오는 길(`moved` · 마운트 · `[db-lent]` 거절)이 모두 여기를 지난다. 미룬 탭 저장을 얼리기 전에 내보내고,
+   * 닫기(`release`)가 그 연결을 건드리지 않게 손잡이를 잊고, 띄워 둔 물음을 거두고, 작업 표시를 비운다(닫기 전 물음 · 거울의 `dbtx`
+   * 거절이 낡은 값으로 서지 않게). 얼림 · `queryTabs` 받기 · 셀 변경 버리기는 부모가 `lent` 를 읽어 건다.
+   */
+  function lend() {
+    h.sc.flushPending();
+    openAsk?.abort();
+    lost = null;
+    handedOver = true;
+    tx = null;
+    if (running) endRun();
+    conn = { state: "closed", kind: "lent", message: t("pane.query.lent") };
+  }
+
+  /** 서버 이벤트 `moved` — 여는 중이면 미뤄 둔다 */
+  function seeMove(lease: number, remote: boolean) {
+    if (conn.state === "connecting") {
+      if (!pendingMove || lease > pendingMove.lease) pendingMove = { lease, remote };
+      return;
+    }
+    const action = moveAction({ remoteWindow: h.remoteWindow, lease: opened?.lease ?? null, move: { lease, remote } });
+    if (action === "ignore") return;
+    h.onMove(action);
+    if (action === "reopen") {
+      const o = opened;
+      if (o) lost = { handle: o.handle, lease: o.lease };
+      tx = null;
+      conn = { state: "closed", kind: "reopen", message: t("pane.query.moved") };
+    } else lend();
+  }
   /** 여는 중 띄운 비밀번호 · 호스트 키 창 — 타일이 닫히면(`release`) 거둔다 */
   let openAsk: AbortController | null = null;
 
@@ -197,7 +253,7 @@ export function createQuerySession(h: QuerySessionHost) {
   /** 탭 저장 뒤에 부른다 */
   function release() {
     openAsk?.abort();
-    const o = opened;
+    const o = handedOver ? null : opened;
     if (o) {
       const handoff = isHandoff(h.pane.id);
       // 이관 중 열린 작업의 도는 문장은 끊지 않는다 — 끊으면 그 실행분이 되돌려진다(받는 창이 같은 작업에 다시 붙는다)
@@ -599,6 +655,9 @@ export function createQuerySession(h: QuerySessionHost) {
     get conn() {
       return conn;
     },
+    get lent() {
+      return lent;
+    },
     get opened() {
       return opened;
     },
@@ -657,6 +716,8 @@ export function createQuerySession(h: QuerySessionHost) {
     loseConn,
     dropResults,
     open,
+    lend,
+    seeMove,
     stopTimers,
     release,
     lostIfReopen,

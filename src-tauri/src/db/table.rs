@@ -5,7 +5,7 @@
 //!
 //! - 핸들을 받는 호출은 지금 임대 회차와 같아야 한다 — 옛 임대면 `[stale-lease]`, 없는 핸들은 `[session-gone]`. `db_cancel` 은 임대를 보지 않는다.
 //! - [연결 테스트](`db_test` — [`test`])는 이 표에 오르지 않는다. 볼트 비밀번호는 저장된 줄과 대상이 같을 때만([`test_vault_allowed`]).
-//! - **빌린 비밀번호**(`db::borrowed`)를 담는 곳은 [`open`] 하나 — 인증에 쓴 바로 그 값이고 [연결 테스트] · 재부착 · SQLite 는 담지 않는다. 그 연결 id 의
+//! - **빌린 비밀번호**(`db::borrowed`)를 담는 곳은 [`open_with`] 하나 — 인증에 쓴 바로 그 값이고 [연결 테스트] · 재부착 · SQLite 는 담지 않는다. 그 연결 id 의
 //!   마지막 항목이 표에서 빠질 때([`retire`])만 지운다 — 볼트 잠금 · 가림막 · 창 0개와는 무관하다(→ docs/invariants.md 전문 8).
 //! - 쿼리는 연결 하나에 한 번에 하나(줄 세우지 않는다). 실행 · 작업 시작 · [커밋] · 모드 바꾸기 · 메타 조회 · 방치 되돌리기가 모두 [`claim`] 하나를
 //!   지나고 작업 id · 모드 검증도 그 안에서 한다 — 검증과 엔진 진입 사이에 다른 요청이 끼지 않게.
@@ -17,6 +17,13 @@
 //! - 떼어 두기는 작업 안 문장 · 스크립트를 끊지 않는다 — 끊으면 그 실행분이 되돌려진다.
 //! - 응답 대기를 멈춘 실행은 결과 미확인(`EngineError::Unconfirmed`)이고 그 연결은 버린다 — "이번 실행만 되돌림" 이라 하지 않는다.
 //! - 서버 고아 자진 종료(`serve::Busy`)는 떨어진 세션으로 남은 DB 연결을 세션으로 센다([`kept_count`]).
+//!
+//! ## 가져오기 · 되찾기(원격 창 ⇄ 메인 PC)
+//!
+//! - 같은 타일 열쇠로 다른 창이 다시 붙으면 주인이 바뀐다 — 임대가 오르고 `db-state` `moved` 를 알린다(같은 창의 리로드 재부착은 알리지 않는다).
+//! - `takeover` 로 붙을 때만 붙은 창에서 도는 일이 있으면 거절한다(`[takeover-busy]`). 떼어 둔 것은 그대로 가져온다.
+//! - 원격 창이 쥔(떼어 두지 않은) 것에 메인 PC 창이 `takeover` 없이 붙으면 거절한다(`[db-lent]`) — 리로드 · 창 옮기기가 말없이 되찾지 않게.
+//! - 원격 창의 파괴는 그 창의 DB 연결을 닫지 않고 떨어진 세션으로 남긴다([`keep_remote_window`] · `returned`). 메인 PC 창의 파괴는 닫는다.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -34,7 +41,7 @@ use super::pg::{self, Pg};
 use super::sqlite::Sqlite;
 use super::script::{self, ScriptMode, ScriptOut};
 use super::{conns, guard, tx, Dialect, EngineError, QueryOut, RunEnd, TxEndError};
-use crate::errors::{with_reason, CANCELLED, DB_CARRY, DB_NEEDS_WORK, DB_UNCONFIRMED, SESSION_GONE, STALE_LEASE};
+use crate::errors::{with_reason, CANCELLED, DB_CARRY, DB_LENT, DB_NEEDS_WORK, DB_UNCONFIRMED, SESSION_GONE, STALE_LEASE, TAKEOVER_BUSY};
 use crate::i18n::tr;
 use super::conns::DbEngine;
 
@@ -351,6 +358,26 @@ fn stale() -> String {
     )
 }
 
+fn lent() -> String {
+    with_reason(
+        DB_LENT,
+        tr!(
+            ko: "이 쿼리 타일은 원격 창에서 사용 중입니다.",
+            en: "This query tile is in use in a remote window."
+        ),
+    )
+}
+
+fn takeover_busy() -> String {
+    with_reason(
+        TAKEOVER_BUSY,
+        tr!(
+            ko: "다른 창에서 이 쿼리 타일의 실행이 아직 끝나지 않아 가져오지 않았습니다. 실행이 끝난 뒤 다시 가져오세요.",
+            en: "A run in this query tile has not finished in another window, so it was not taken over. Take it over again after the run ends."
+        ),
+    )
+}
+
 fn task_failed() -> String {
     tr!(ko: "DB 작업이 실패했습니다(작업 스레드)", en: "The database task failed (worker thread)")
 }
@@ -502,12 +529,26 @@ pub(super) fn seat_carried(secrets: &mut OpenSecrets, carried: Option<Borrow>, i
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn open(
     stream: String,
     window: String,
     conn: u64,
     target: ConnRef,
     secrets: OpenSecrets,
+) -> Result<Opened, OpenError> {
+    open_with(stream, window, conn, target, secrets, false).await
+}
+
+/// `takeover` = 다른 창이 쥔 타일을 가져온다 — 그 창에서 일이 돌면 붙지 않고 `[takeover-busy]`(새 엔진도 열지 않는다).
+/// `takeover` 없이 원격 창이 쥔 것에 메인 PC 창이 붙으면 `[db-lent]`(새 엔진을 열지 않는다).
+pub(crate) async fn open_with(
+    stream: String,
+    window: String,
+    conn: u64,
+    target: ConnRef,
+    secrets: OpenSecrets,
+    takeover: bool,
 ) -> Result<Opened, OpenError> {
     if !stream_ok(&stream) {
         return Err(OpenError::Msg(tr!(ko: "타일 열쇠가 올바르지 않습니다", en: "The tile key is invalid")));
@@ -520,8 +561,11 @@ pub(crate) async fn open(
             .filter(|e| e.target == target && e.engine.is_dead())
             .and_then(|_| borrowed::carry(&target.id))
     };
-    if let Some(e) = reattach(&stream, &target, &window, conn) {
-        return Ok(e);
+    match reattach_with(&stream, &target, &window, conn, false, takeover) {
+        Attach::Hit(e) => return Ok(*e),
+        Attach::Busy => return Err(OpenError::Msg(takeover_busy())),
+        Attach::Lent => return Err(OpenError::Msg(lent())),
+        Attach::Miss => {}
     }
     let (engine, borrow) = open_engine(&stream, &target, secrets, carried).await?;
     let mut t = lock(&TABLE);
@@ -530,10 +574,12 @@ pub(crate) async fn open(
         if old.target == target && !old.engine.is_dead() {
             drop(t);
             engine.shutdown();
-            if let Some(e) = reattach(&stream, &target, &window, conn) {
-                return Ok(e);
-            }
-            return Err(OpenError::Msg(gone()));
+            return match reattach_with(&stream, &target, &window, conn, false, takeover) {
+                Attach::Hit(e) => Ok(*e),
+                Attach::Busy => Err(OpenError::Msg(takeover_busy())),
+                Attach::Lent => Err(OpenError::Msg(lent())),
+                Attach::Miss => Err(OpenError::Msg(gone())),
+            };
         }
         retire(&mut t, &old);
     }
@@ -569,17 +615,22 @@ pub(crate) async fn open(
 
 /// 다시 붙기만 한다 — 없거나 참조가 다르거나 끊겼으면 `[session-gone]`(새로 열지 않는다). 끊긴 같은 참조의 항목이 빌린 비밀번호를
 /// 쥐고 있으면 `[db-carry]` 를 덧단다.
-pub(crate) fn reattach_only(stream: &str, window: &str, conn: u64, target: &ConnRef) -> Result<Opened, String> {
+pub(crate) fn reattach_only(stream: &str, window: &str, conn: u64, target: &ConnRef, takeover: bool) -> Result<Opened, String> {
     if !stream_ok(stream) {
         return Err(gone());
     }
-    reattach_with(stream, target, window, conn, true).ok_or_else(|| {
-        let carry = lock(&TABLE)
-            .by_stream
-            .get(stream)
-            .is_some_and(|e| e.target == *target && e.engine.is_dead() && borrowed::can_carry(&target.id));
-        gone_after_reattach(carry)
-    })
+    match reattach_with(stream, target, window, conn, true, takeover) {
+        Attach::Hit(e) => Ok(*e),
+        Attach::Busy => Err(takeover_busy()),
+        Attach::Lent => Err(lent()),
+        Attach::Miss => {
+            let carry = lock(&TABLE)
+                .by_stream
+                .get(stream)
+                .is_some_and(|e| e.target == *target && e.engine.is_dead() && borrowed::can_carry(&target.id));
+            Err(gone_after_reattach(carry))
+        }
+    }
 }
 
 /// 표지는 값이 아니라 있다는 것뿐이다 — 프런트(`query/open-flow`)는 이 표지면 볼트 잠금 해제 관문 앞에서 한 번 열어 본다.
@@ -591,17 +642,41 @@ pub(super) fn gone_after_reattach(carry: bool) -> String {
     }
 }
 
-/// `keep_dead` 면 끊긴 같은 참조의 항목을 표에 둔다 — 뒤따르는 [`open`] 이 그 항목의 빌린 비밀번호로 다시 붙는다.
-fn reattach_with(stream: &str, target: &ConnRef, window: &str, conn: u64, keep_dead: bool) -> Option<Opened> {
+enum Attach {
+    Hit(Box<Opened>),
+    /// 붙을 항목이 없다(참조가 다르거나 끊긴 것은 `keep_dead` 가 아니면 거둔다).
+    Miss,
+    /// 가져오기 거절 — 주인 · 임대는 그대로다.
+    Busy,
+    /// 원격 창이 쥔 것에 메인 PC 창이 `takeover` 없이 붙으려 했다 — 주인 · 임대는 그대로다.
+    Lent,
+}
+
+/// `keep_dead` 면 끊긴 같은 참조의 항목을 표에 둔다 — 뒤따르는 [`open_with`] 이 그 항목의 빌린 비밀번호로 다시 붙는다.
+/// 주인 창이 바뀌면 표 잠금을 놓은 뒤 `moved` 를 알린다 — 옛 주인 창은 임대를 잃었으니 화면을 내려놓는다.
+fn reattach_with(stream: &str, target: &ConnRef, window: &str, conn: u64, keep_dead: bool, takeover: bool) -> Attach {
     let mut t = lock(&TABLE);
-    let e = t.by_stream.get(stream).cloned()?;
+    let Some(e) = t.by_stream.get(stream).cloned() else {
+        return Attach::Miss;
+    };
     if e.target != *target || e.engine.is_dead() {
         if !(keep_dead && e.target == *target) {
             retire(&mut t, &e);
         }
-        return None;
+        return Attach::Miss;
     }
-    e.lease.fetch_add(1, Ordering::SeqCst);
+    let prev = lock(&e.holder).window.clone();
+    // 떼어 둔 것(리로드 · 창 사라짐)은 지켜보는 화면이 없어 그대로 가져온다. 붙은 창에서 도는 일 위로는 가져오지 않는다.
+    let held = e.detached_at().is_none();
+    if takeover && prev != window && held && lock(&e.running).is_some() {
+        return Attach::Busy;
+    }
+    // 메인 PC 의 리로드 · 창 옮기기(보통 열기)가 원격 창이 쓰는 연결을 말없이 되가져오지 않게 한다 — 되찾기는 `takeover` 로만.
+    let remote = crate::remote::is_remote_label;
+    if !takeover && held && remote(&prev) && !remote(window) {
+        return Attach::Lent;
+    }
+    let lease = e.lease.fetch_add(1, Ordering::SeqCst) + 1;
     *lock(&e.holder) = Holder {
         window: window.to_string(),
         conn,
@@ -618,11 +693,19 @@ fn reattach_with(stream: &str, target: &ConnRef, window: &str, conn: u64, keep_d
     if listed {
         crate::server::sessions::detached_changed();
     }
-    Some(opened(&e, true))
-}
-
-fn reattach(stream: &str, target: &ConnRef, window: &str, conn: u64) -> Option<Opened> {
-    reattach_with(stream, target, window, conn, false)
+    if prev != window {
+        crate::server::hub::emit(
+            super::EVT_STATE,
+            serde_json::json!({
+                "stream": e.stream,
+                "state": "moved",
+                "lease": lease,
+                "window": window,
+                "remote": crate::remote::is_remote_label(window),
+            }),
+        );
+    }
+    Attach::Hit(Box::new(opened(&e, true)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1786,6 +1869,30 @@ pub(crate) fn kept_count() -> usize {
 /// 보조 창 닫기 — 떼어 둔 것까지 닫는다(`held` = 이관 중인 stream 은 뺀다).
 pub(crate) fn close_window(window: &str, held: &HashSet<String>) -> usize {
     close_where(|e| !held.contains(&e.stream) && lock(&e.holder).window == window).len()
+}
+
+/// 원격 창의 파괴(`close_window` 의 원격 라벨) — 그 창이 쥔 DB 연결을 닫지 않고 떨어진 세션으로 남긴다(열린 트랜잭션이 되돌려지지 않게 ·
+/// 메인 PC 가 같은 타일 열쇠로 되찾는다). 남긴 것마다 `returned` 를 표 잠금을 놓은 뒤 알린다. 바뀐 수.
+pub(crate) fn keep_remote_window(window: &str, held: &HashSet<String>) -> usize {
+    let kept: Vec<String> = {
+        let t = lock(&TABLE);
+        let now = Instant::now();
+        let kept: Vec<String> = t
+            .by_handle
+            .values()
+            .filter(|e| !held.contains(&e.stream) && lock(&e.holder).window == window)
+            .filter(|e| e.detach(now, How::Kept))
+            .map(|e| e.stream.clone())
+            .collect();
+        if !kept.is_empty() {
+            wake_reaper();
+        }
+        kept
+    };
+    for s in &kept {
+        crate::server::hub::emit(super::EVT_STATE, serde_json::json!({ "stream": s, "state": "returned" }));
+    }
+    kept.len()
 }
 
 /// 이관 — 보낸 창의 `close_window` 가 거두지 않게 쥔 창을 옮긴다.
