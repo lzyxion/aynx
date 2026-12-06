@@ -1,6 +1,6 @@
 [package]
 name = "aynx"
-version = "0.1.12"
+version = "0.1.13"
 description = "A Hyprland-style workspace for AI coding agents."
 authors = ["lzyxion"]
 license = "MIT"

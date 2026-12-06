@@ -12,10 +12,17 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-07
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and taking over a query tile from a remote window needs the new one.
+
 ### What's new
 
 - **Browser tiles**: open a web page as a tile from the dock, the command palette or a link. `Ctrl+L` edits the address and `F12` opens developer tools. Text that is not an address is searched with Google, or with the engine picked in **Settings › General › Search engine**. Pages have their own profile and cannot reach the app, AI or MCP. Sign-ins stay until you clear **Site data** in Settings › General. Remote windows open these pages in the device's own browser.
 - **Links now open in a browser tile by default**: links from terminals, documents, conversations and port forwards. Change it in **Settings › General › Open web links**, or Ctrl+Shift+click a link to open it the other way.
+- **Take over a query tile from a remote window**: the remote window shows **Take over**, which moves the main PC's connection, open transaction and script tabs to it, so it can run queries and edit cells there. One side uses the tile at a time. The main PC gets it back with **Take back**, or on its own when the remote window closes.
+- **Usage and speed gauges**: the last turn's speed stays until the new turn reports its own, the gauges are plain text, and clicking them opens a short view of context, speed, instructions and **Compact now**.
+- **Fixed**: a chat turn that ended before a remote window or phone connected is now marked as seen when you look at it there, so the main PC's notification clears.
 
 ## [0.1.12] - 2026-12-05
 
