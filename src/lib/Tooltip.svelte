@@ -39,6 +39,7 @@
     class="tip"
     class:on={pos !== null}
     aria-hidden="true"
+    data-float
     bind:this={bubble}
     style:left="{pos?.left ?? 0}px"
     style:top="{pos?.top ?? 0}px"

@@ -31,6 +31,7 @@ import { openSnippetSave } from "$lib/app/snippets.svelte.js";
 import { newDocState, openNewDoc } from "$lib/app/new-doc.svelte.js";
 import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
 import { termActionsOf } from "$lib/term-actions";
+import { linkMenuTargetHere, openWebLink } from "$lib/app/web-links.svelte.js";
 import { FLYOUT_EST_WIDTH, FLYOUT_GAP } from "$lib/menu-flyout";
 import type { AskBlockRef } from "$lib/ask-ai";
 import { askAiAboutBlock, askSideChatFromTerminal } from "$lib/app/ask-ai.svelte.js";
@@ -143,6 +144,7 @@ export function createTileMenu(h: TileMenuHost) {
     const termCtx: TermMenuCtx = {
       ...ctx,
       link: term.link,
+      linkTo: linkMenuTargetHere(term.link),
       hasSelection: term.hasSelection,
       snippet: term.snippet,
       askBlock: term.ask,
@@ -273,6 +275,11 @@ export function createTileMenu(h: TileMenuHost) {
           return termActionsOf(m.pane.id)?.openLog();
         case "open-link":
           return convo !== null ? convo.openLink() : termActionsOf(m.pane.id)?.openLink();
+        case "open-link-other":
+          return void (
+            link !== null &&
+            openWebLink(link, { reverse: true, near: m.pane.id, onerror: () => toast.error(tr("pane.term.link.open_failed")) })
+          );
         case "copy-link":
           return convo !== null ? copyConvoText(link) : termActionsOf(m.pane.id)?.copyLink();
         case "copy":

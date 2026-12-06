@@ -52,6 +52,11 @@ English · [한국어](features.ko.md)
 
 ![A query tile on SQLite with its result as a line chart](images/features/query-tile.png)
 
+**Browser tiles**
+- Open a web page as a tile beside your agents and shells, from the dock, the command palette or a link.
+  Links open in a browser tile by default. Ctrl+Shift+click opens one in your external browser, and Settings › General › Open web links switches the default.
+- Pages use their own browser profile and cannot reach the app, AI or MCP. Sign-in popups work, and a remote window opens the page in that device's browser.
+
 **Projects and git**
 - Local and remote projects with git worktrees (one worktree per branch), change badges, and a branch / commit graph tile.
 - Diff tile with line comments that can be handed to an AI tile.

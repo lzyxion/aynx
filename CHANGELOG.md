@@ -12,6 +12,11 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+### What's new
+
+- **Browser tiles**: open a web page as a tile from the dock, the command palette or a link. `Ctrl+L` edits the address and `F12` opens developer tools. Text that is not an address is searched with Google, or with the engine picked in **Settings › General › Search engine**. Pages have their own profile and cannot reach the app, AI or MCP. Sign-ins stay until you clear **Site data** in Settings › General. Remote windows open these pages in the device's own browser.
+- **Links now open in a browser tile by default**: links from terminals, documents, conversations and port forwards. Change it in **Settings › General › Open web links**, or Ctrl+Shift+click a link to open it the other way.
+
 ## [0.1.12] - 2026-12-05
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and editing cells in the data tab needs the new one.

@@ -10,11 +10,14 @@ import { snippetSaveLabel } from "$lib/snippets";
 import { switchReasonKey, type TileSwitchState } from "$lib/chat-tile/switch";
 import { AI_STAGE_NAME, type AiStage } from "$lib/delegation";
 import { DB_AI_NAME, type DbAiLevel } from "$lib/db-ai";
+import { linkIcon, other, type WebLinkTarget } from "$lib/web/links";
 
 /** 누른 결과를 상위 콜백으로 잇는 열쇠다(`PaneHost` 의 `runTileMenu`) */
 export type PaneMenuAction =
   // ── 터미널 우클릭 메뉴에만 ──
   | "open-link"
+  /** 설정의 반대쪽(브라우저 타일 ↔ 외부 브라우저) */
+  | "open-link-other"
   | "copy-link"
   | "copy"
   | "paste"
@@ -159,6 +162,17 @@ export interface PaneMenuCtx {
   docNew?: boolean | null;
 }
 
+/** 링크 메뉴의 둘째 줄 — 설정의 반대쪽. 단축 힌트는 달지 않는다(메뉴 폭 240px) */
+export function otherLinkItem<A extends string>(action: A, to: WebLinkTarget, link: string, tr: Tr): { action: A; label: string; icon: string; title: string } {
+  const flip = other(to);
+  return {
+    action,
+    label: tr(flip === "tile" ? "pane.menu.open_link.tile" : "pane.menu.open_link.external"),
+    icon: linkIcon(flip),
+    title: link,
+  };
+}
+
 export function newDocItem(enabled: boolean, tr: Tr): PaneMenuItem {
   return {
     action: "new-doc",
@@ -176,6 +190,8 @@ export function docPathShown(p: { path: string; alias: string }): string {
 /** 우클릭한 그 순간의 스냅샷 — 메뉴가 떠 있는 동안 화면은 계속 흐른다 */
 export interface TermMenuCtx extends PaneMenuCtx {
   link: string | null;
+  /** 웹 링크를 여는 쪽(설정) — `null` · 없음이면(원격 창 · 웹 주소가 아님) 반대쪽 줄이 없다 */
+  linkTo?: WebLinkTarget | null;
   hasSelection: boolean;
   snippet: SnippetSource | null;
   askBlock?: { fromRow: boolean } | null;
@@ -427,16 +443,16 @@ export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): Pan
   if (split) items.push({ ...split, separator: undefined });
 
   if (ctx.link !== null) {
-    items.push(
-      {
-        action: "open-link",
-        label: tr("pane.menu.open_link"),
-        icon: "external",
-        title: ctx.link,
-        ...(items.length > 0 ? { separator: true } : {}),
-      },
-      { action: "copy-link", label: tr("pane.menu.copy_link"), icon: "copy", title: ctx.link },
-    );
+    const to = ctx.linkTo ?? null;
+    items.push({
+      action: "open-link",
+      label: tr("pane.menu.open_link"),
+      icon: linkIcon(to),
+      title: ctx.link,
+      ...(items.length > 0 ? { separator: true } : {}),
+    });
+    if (to !== null) items.push(otherLinkItem("open-link-other", to, ctx.link, tr));
+    items.push({ action: "copy-link", label: tr("pane.menu.copy_link"), icon: "copy", title: ctx.link });
   }
 
   // 편집 묶음 — 띠가 이미 낸 줄(`barEdits`)과 채팅 본문에 없는 것(붙여넣을 자리 · 지울 화면)을 뺀다

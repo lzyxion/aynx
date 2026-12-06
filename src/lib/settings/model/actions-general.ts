@@ -22,7 +22,12 @@ import {
   IDLE_LOCK_MIN,
   LANGUAGES,
   PROJECT_START_SCREENS,
+  WEB_LINK_TARGETS,
+  DEFAULT_WEB_LINK_TARGET,
+  WEB_SEARCH_ENGINES,
+  DEFAULT_WEB_SEARCH_ENGINE,
   type Language,
+  type WebLinkTarget,
 } from "./options";
 import type { AiMcpServer } from "./schema";
 import { normalizeMcpSessionsAgents } from "./normalize";
@@ -69,6 +74,16 @@ export function setFileDefaultView(key: string) {
 
 export function setFileAutoRefresh(on: boolean) {
   settings.current.files.auto_refresh = on ? undefined : false;
+}
+
+export function setWebLinkTarget(key: string) {
+  const valid: WebLinkTarget = key in WEB_LINK_TARGETS ? (key as WebLinkTarget) : DEFAULT_WEB_LINK_TARGET;
+  settings.current.web.open_links = valid === DEFAULT_WEB_LINK_TARGET ? undefined : valid;
+}
+
+export function setWebSearchEngine(key: string) {
+  const valid = Object.hasOwn(WEB_SEARCH_ENGINES, key) ? key : DEFAULT_WEB_SEARCH_ENGINE;
+  settings.current.web.search_engine = valid === DEFAULT_WEB_SEARCH_ENGINE ? undefined : valid;
 }
 
 export function setAutoCheckUpdates(on: boolean) {

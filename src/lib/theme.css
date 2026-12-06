@@ -644,6 +644,22 @@ html {
   background: var(--bg-base);
 }
 
+/* 브라우저 타일 구멍 — 창 바탕은 `+page` 의 `.app-bg` 가 구멍을 뚫어 대신 칠한다 */
+html[data-web-holes] {
+  background: transparent;
+}
+/* 페이지가 뒤로 가기 전에 그 위로 뜬 면 — 첫 프레임이 페이지 밑에 깔리지 않게 잠깐 감춘다(`app/web-occlusion.svelte.ts`) */
+[data-web-wait] {
+  opacity: 0 !important;
+}
+/* 페이지 구멍과 겹친 글래스 면 — 흐림이 자식 페이지에 닿지 않아 반투명이면 페이지 글자가 그대로 비친다. 거의 불투명하게 */
+:root[data-material="glass"] [data-web-over] {
+  --glass-float: color-mix(in srgb, var(--surface-raised-solid) 96%, color-mix(in srgb, #fff 18%, transparent));
+  --glass-raised: color-mix(in srgb, var(--surface-raised-solid) 96%, color-mix(in srgb, #fff 22%, transparent));
+  --glass-modal: var(--glass-raised);
+  --glass-mid: color-mix(in srgb, var(--surface-raised-solid) 96%, color-mix(in srgb, #fff 14%, transparent));
+}
+
 html,
 body {
   margin: 0;

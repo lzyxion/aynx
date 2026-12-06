@@ -239,8 +239,13 @@ tauri-plugin-updater = { version = "~2.12", default-features = false }
 # 이미 잠금 파일에 있어(tauri 의 선택 의존) 새로 받는 크레이트는 없다.
 tauri = { version = "2", features = ["tray-icon"] }
 # 웹뷰 렌더러 종료 감시(`webview_crash.rs` — ProcessFailed → Reload). wry 가 이미 같은 0.38 을 들고 와서 새로 받는 크레이트는 없다
-# (컨트롤러 형이 tauri 의 것과 같아야 하므로 판을 wry 와 맞춘다).
+# (컨트롤러 형이 tauri 의 것과 같아야 하므로 판을 wry 와 맞춘다). 브라우저 타일(`web_tile/hook.rs`)의 페이지 사건 처리기도 이것이다.
 webview2-com = "0.38"
+# 브라우저 타일(`web_tile/` — docs/log/2026-12-05-browser-tile-plan.md)의 페이지를 wry 로 **직접** 짓는다(`build_as_child`). tauri 의
+# `unstable`(`add_child`)은 모든 창의 주 웹뷰를 자식으로 바꿔 포커스 · 크기 따라가기를 깨서 걷었다. 판은 tauri-runtime-wry 가 잠근 것과
+# 글자 그대로 같다 — 새로 받는 크레이트가 없다. **tauri 를 올릴 때 이 줄도 그 tauri-runtime-wry 의 wry 판으로 함께 올린다**(갈리면 wry 가
+# 둘 빌드되고 drop · 서브클래스 동작을 다시 봐야 한다 — `web_tile.rs` 머리말). 기본 기능은 끈다(필요한 것은 tauri-runtime-wry 가 켰다).
+wry = { version = "=0.55.1", default-features = false }
 # Win32 직접 호출 — tauri 를 통해 같은 0.60 이 이미 들어와 있어 새로 받는 크레이트는 없다.
 # 실제로 쓰는 것만 켠다: HANDLE·HWND 등(Foundation).
 # 다음 넷은 `cwd.rs` 의 PEB 걷기용이다 — OpenProcess(Threading) ·
@@ -286,13 +291,29 @@ windows-sys = { version = "0.60", features = [
 ] }
 # 작업 표시줄 바로 가기(`taskbar_shortcut.rs` — IShellLinkW · IPersistFile · IPropertyStore · SHChangeNotify)는 COM 인터페이스가
 # 있어야 해서 `windows` 크레이트를 직접 쓴다. tauri 가 이미 같은 0.61 을 들고 와서 새로 받는 크레이트는 없다.
+# 브라우저 타일(`web_tile/win.rs` — 호스트 HWND · z · 모서리 · 창 서브클래스)도 wry 의 COM 형과 맞추려고 이 크레이트를 쓴다. 그 몫의
+# Foundation · Gdi · LibraryLoader · HiDpi · KeyboardAndMouse · WindowsAndMessaging 은 wry 가 이미 켠 기능이라 다시 빌드되는 것도 없다.
+# Dwm(팝업 창의 어두운 제목줄) · SystemInformation(새 창의 입력 나이 GetTickCount — `web_tile/popup.rs`)은 tao 가 이미 켠 기능이다.
+# 페이지 사진(`web_tile/snap.rs` — PrintWindow · WIC JPEG)은 Storage_Xps(PrintWindow) · Graphics_Imaging(WIC) 을 더 켠다. System_Ole 은
+# 품질 값(VARIANT)을 쓰는 `IPropertyBag2::Write` 의 조건이고 tao · wry 가 이미 켰다.
 windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Imaging",
   "Win32_Storage_EnhancedStorage",
+  "Win32_Storage_Xps",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Ole",
+  "Win32_System_SystemInformation",
   "Win32_System_Variant",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 

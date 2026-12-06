@@ -101,6 +101,9 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("general", "settings.general.tray.label", "app-tray-on-close"),
   row("general", "settings.general.files_view.label", "files-default-view", "settings.general.files.heading"),
   row("general", "settings.general.files_refresh.label", "files-auto-refresh", "settings.general.files.heading"),
+  row("general", "settings.general.web_links.label", "web-open-links", "settings.general.web.heading"),
+  row("general", "settings.general.web_search.label", "web-search-engine", "settings.general.web.heading"),
+  row("general", "settings.general.web_data.label", "web-site-data", "settings.general.web.heading"),
   row("general", "settings.general.transfer.export.label", "settings-export", "settings.general.transfer.heading"),
   row("general", "settings.general.transfer.import.label", "settings-import", "settings.general.transfer.heading"),
 
@@ -203,7 +206,13 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
 ];
 
 /** 원격 창 화면에서 `{#if !isRemote}` 로 빠지는 줄 — 팔레트가 없는 줄로 데려가지 않게 색인에서도 뺀다 */
-const MAIN_PC_ONLY_ANCHORS: ReadonlySet<string> = new Set(["settings-export", "settings-import"]);
+const MAIN_PC_ONLY_ANCHORS: ReadonlySet<string> = new Set([
+  "settings-export",
+  "settings-import",
+  "web-open-links",
+  "web-search-engine",
+  "web-site-data",
+]);
 
 export function settingsIndexFor(remoteWindow: boolean): readonly SettingsIndexEntry[] {
   if (!remoteWindow) return SETTINGS_INDEX;

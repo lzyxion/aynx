@@ -7,6 +7,7 @@
   import { getVersion } from "@tauri-apps/api/app";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { splashColors, splashIconSrc } from "$lib/splash-memo";
+  import { holdWebPages } from "$lib/app/web-holds.svelte.js";
 
   let {
     booted = false,
@@ -30,6 +31,8 @@
     void getVersion()
       .then((v) => (version = v))
       .catch(() => {});
+    // 부팅 중 열린 브라우저 타일 페이지가 겹침 감지보다 먼저 앞으로 올라와 이 층을 덮지 않게
+    return holdWebPages("splash");
   });
 
   /** 모션을 줄이면 CSS 가 트랜지션을 꺼 `transitionend` 가 오지 않는다 — 이 갈래가 없으면 스플래시가 영영 남는다 */
@@ -50,6 +53,7 @@
 <div
   class="splash"
   class:leaving={booted}
+  data-float
   style:--bg-base={colors?.bg}
   style:--fg-muted={colors?.fg}
   aria-busy={!booted}

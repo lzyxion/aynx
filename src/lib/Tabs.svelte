@@ -35,6 +35,7 @@
   import { menuEscape, menuRows } from "$lib/tabbar/tab-menu";
   import { createTabDrag } from "$lib/tabbar/tab-drag.svelte.js";
   import TabStatusGlyph, { tabIconPane } from "$lib/tabbar/TabStatusGlyph.svelte";
+  import { forgetWebSnapPrefetch, prefetchWebSnaps } from "$lib/app/web-snaps.svelte.js";
 
   let {
     tabs,
@@ -625,7 +626,10 @@
 <svelte:window
   onpointerdown={onWindowPointerDown}
   onkeydowncapture={onWindowKeydown}
-  ondragstart={drag.onWindowDragStart}
+  ondragstart={() => {
+    forgetWebSnapPrefetch();
+    drag.onWindowDragStart();
+  }}
   ondragend={drag.finishTabDrag}
   onresize={() => (frozenWidth = null)}
 />
@@ -703,6 +707,11 @@
           role="tab"
           aria-selected={tab.id === activeId}
           title={displayTabTitle(tab)}
+          onpointerdown={(ev) => {
+            // 떠날 탭의 브라우저 페이지를 클릭 전에 찍어 둔다(`app/web-snaps.svelte.ts`)
+            if (ev.button === 0 && tab.id !== activeId) prefetchWebSnaps();
+          }}
+          onpointercancel={forgetWebSnapPrefetch}
           onclick={(ev) => {
             // 에이전트 점 위의 클릭은 **그 타일로 가기**다 (탭 선택을 겸한다 — `focusTile`).
             // 점은 이 버튼 안의 글자일 뿐이라(버튼 안에 버튼을 둘 수 없다) 여기서 가른다.

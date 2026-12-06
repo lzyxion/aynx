@@ -10,6 +10,7 @@
   import { Unicode11Addon } from "@xterm/addon-unicode11";
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { openWebLink } from "$lib/app/web-links.svelte.js";
   import "@xterm/xterm/css/xterm.css";
   import { settings } from "$lib/settings.svelte.js";
   import { t as tr, type Key } from "$lib/i18n/i18n.svelte.js";
@@ -439,6 +440,14 @@
   let hoveredLink: string | null = null;
   // 우클릭 순간의 스냅샷 — 메뉴 항목이 돌 때 커서는 메뉴 위라 `hoveredLink` 는 이미 `null` 이다.
   let menuLink: string | null = null;
+
+  /** 링크 셋(OSC 8 · 트리거 · 맨 주소)이 함께 쓴다 — Ctrl+클릭 = 설정 쪽 · Ctrl+Shift+클릭 = 반대쪽. 웹 주소가 아니면(트리거의 `mailto:`) OS 가 연다 */
+  function openTermLink(url: string, ev: MouseEvent): void {
+    if (openWebLink(url, { reverse: ev.shiftKey, near: pane.id })) return;
+    void openUrl(url).catch((e: unknown) => {
+      console.error(`[aynx] 링크를 열지 못했습니다: ${url}`, e);
+    });
+  }
 
   // ── 우클릭한 줄 → 명령 블록 ──
   const { snippetSourceAt, askRefAt, blockAnchorOf } = createBlockTarget({
@@ -1916,18 +1925,16 @@
       // xterm 6 에서 세로 스크롤바 폭의 유일한 손잡이다 — FitAddon 도 이 값을 열 계산에서 빼므로 CSS 로 줄이면 칸이 빈다.
       overviewRuler: { width: 10 },
       // OSC 8 주소는 원격이 보낸, 사람 눈에 안 보이는 바이트다 — 원격이 이 PC 의 로컬 파일을 열게 하면 안 된다(`javascript:` 는 더 나쁘다).
-      // xterm 기본 필터(`allowNonHttpProtocols: false`)를 끄고 `oscLinkAction` 이 직접 거른다: http(s) → `openUrl`, 로컬 타일의 로컬
+      // xterm 기본 필터(`allowNonHttpProtocols: false`)를 끄고 `oscLinkAction` 이 직접 거른다: http(s) → `openTermLink`, 로컬 타일의 로컬
       // `file://` → 문서 보기, 그 밖은 아무것도 하지 않는다. `hoveredLink` 에도 http(s) 만 적는다.
-      // Ctrl(⌘)+클릭 · `openUrl` · `hoveredLink` 는 아래 WebLinks 와 같아야 한다 — 사람은 두 종류의 링크를 구별하지 못한다.
+      // Ctrl(⌘)+클릭 · `openTermLink` · `hoveredLink` 는 아래 WebLinks 와 같아야 한다 — 사람은 두 종류의 링크를 구별하지 못한다.
       linkHandler: {
         allowNonHttpProtocols: true,
         activate: (ev, uri) => {
           if (!ev.ctrlKey && !ev.metaKey) return;
           const act = oscLinkAction(uri, pane.kind === "local");
           if (act?.kind === "web") {
-            void openUrl(act.url).catch((e: unknown) => {
-              console.error(`[aynx] 링크를 열지 못했습니다: ${uri}`, e);
-            });
+            openTermLink(act.url, ev);
           } else if (act?.kind === "doc") {
             onopenpath?.({ path: act.path });
           }
@@ -2075,6 +2082,7 @@
       pane.id,
       createTermActions({
         t,
+        paneId: pane.id,
         get session() {
           return session;
         },
@@ -2230,7 +2238,7 @@
 
     // ── 표시 트리거 ──
     // 첫 목록은 여기서 넣는다 — 구독 `$effect` 가 먼저 돌 때 `triggers` 는 아직 null 이다.
-    triggers = attachTriggers(t, tr, (url) => (hoveredLink = url));
+    triggers = attachTriggers(t, tr, (url) => (hoveredLink = url), openTermLink);
     triggers.setTriggers(settings.current.triggers);
 
     // ── 기본 URL 자동 링크 ──
@@ -2240,9 +2248,7 @@
       new WebLinksAddon(
         (ev, uri) => {
           if (!ev.ctrlKey && !ev.metaKey) return;
-          void openUrl(uri).catch((e: unknown) => {
-            console.error(`[aynx] 링크를 열지 못했습니다: ${uri}`, e);
-          });
+          openTermLink(uri, ev);
         },
         {
           hover: (_ev, uri) => (hoveredLink = uri),

@@ -361,6 +361,7 @@
   <button
     type="button"
     class="settings-backdrop"
+    data-float
     tabindex="-1"
     aria-label={t("app.actions.close")}
     onclick={() => closeDock()}
@@ -377,6 +378,7 @@
   class:glass-raised={!launcher}
   data-dock-kind={shown}
   data-dock-side={dockRight ? "right" : "left"}
+  data-float
   role={!launcher ? "dialog" : "presentation"}
   aria-modal={!launcher ? true : undefined}
   aria-label={!launcher ? t("settings.title") : undefined}

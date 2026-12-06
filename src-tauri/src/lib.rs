@@ -112,6 +112,7 @@ mod tile_token;
 mod token;
 mod tray;
 mod updater;
+mod web_tile;
 mod webview_crash;
 mod vault;
 mod wallpaper;
@@ -149,6 +150,8 @@ pub fn session_server_main() -> i32 {
 }
 
 pub fn run() {
+    // tauri 의 이벤트 고리는 이 함수를 부른 스레드에서 돈다 — 브라우저 타일의 UI 스레드 표가 이것을 기준으로 삼는다.
+    web_tile::mark_ui_thread();
     // 옛 제품 이름 시절의 폴더를 한 번만 옮긴다 — **설정·mcp.json 을 쓰기·읽기 전에**(늦으면 설정이 "첫 실행" 으로 보인다).
     settings::migrate_legacy_app_dir();
     mcp::migrate_legacy_home_dir();
@@ -199,6 +202,7 @@ pub fn run() {
             server::client::start(app.handle().clone());
             tray::install(app.handle());
             remote::install(app.handle());
+            web_tile::install(app.handle());
             Ok(())
         })
         // ── 세션 누수 그물 ──────────
@@ -220,12 +224,17 @@ pub fn run() {
             // 메인·보조·떼어 낸 창이 모두 여기를 지나므로 창 생성 경로마다 따로 걸지 않는다.
             app_icon::apply_to_window(&window);
             webview_crash::watch(webview);
+            // 창의 제 웹뷰가 새로 읽힌다 — 그 창의 브라우저 타일 페이지를 닫는다(새 프런트가 다시 연다).
+            if webview.label() == window.label() {
+                web_tile::window_reloading(window.label());
+            }
         })
         // `CloseRequested` 가 아니라 `Destroyed` 다 — 닫기를 막은 창의 세션을 죽이면 살아 있는 화면이 빈 껍데기가 된다.
         .on_window_event(|window, event| {
             use tauri::{Emitter, Manager};
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 webview_crash::forget(window.label());
+                web_tile::window_destroyed(window.label());
                 // 파일 감시 구독은 원격 창 몫도 여기서 걷는다 — 아래 원격 갈래가 먼저 돌아 나간다.
                 local_watch::forget_window(window.label());
                 window
@@ -732,7 +741,25 @@ pub fn run() {
             remote::mirror::mirror_get,
             remote::mirror::mirror_request,
             remote::mirror::mirror_request_inbox,
-            remote::mirror::mirror_respond
+            remote::mirror::mirror_respond,
+            // 브라우저 타일 — 부른 창이 연 페이지에만 닿는다 · 원격 창은 모두 거절(UNSUPPORTED).
+            web_tile::web_tile_open,
+            web_tile::web_tile_bounds,
+            web_tile::web_tile_z,
+            web_tile::web_tile_visible,
+            web_tile::web_tile_sink,
+            web_tile::web_tile_snap,
+            web_tile::web_tile_navigate,
+            web_tile::web_tile_history,
+            web_tile::web_tile_bg,
+            web_tile::web_tile_theme,
+            web_tile::web_tile_focus,
+            web_tile::web_tile_focus_app,
+            web_tile::web_tile_keys,
+            web_tile::web_tile_devtools,
+            web_tile::web_tile_close,
+            web_tile::web_tile_close_all,
+            web_tile::web_tile_clear_data
         ])
         .build(context)
         .expect("error while building tauri application")
@@ -742,6 +769,8 @@ pub fn run() {
                 if tray::active(app) {
                     api.prevent_exit();
                 }
+            } else if let tauri::RunEvent::Exit = event {
+                web_tile::exit();
             }
         });
 }

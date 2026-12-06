@@ -44,6 +44,8 @@ impl AppSettings {
         fold_empty(&mut self.app.accent);
         fold_empty(&mut self.hosts.sort);
         fold_empty(&mut self.files.default_view);
+        fold_empty(&mut self.web.open_links);
+        fold_empty(&mut self.web.search_engine);
         fold_empty(&mut self.projects.start_screen);
         fold_empty(&mut self.dock.layout);
         fold_empty(&mut self.plans.exec_sort);

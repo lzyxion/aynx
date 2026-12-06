@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A Hyprland-style workspace for AI coding agents.</b><br>
-  Tile agents, shells, SSH, files and databases side by side.
+  Tile agents, shells, SSH, files, databases and web pages side by side.
 </p>
 
 <p align="center">

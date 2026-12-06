@@ -262,7 +262,9 @@ const optStr = (v: unknown, max = MAX_NAME): v is string | undefined =>
 const splitDir = (v: unknown): v is SplitDir => v === "row" || v === "col";
 const side = (v: unknown): v is PaneSide => v === "before" || v === "after";
 const focusDir = (v: unknown): v is FocusDir => v === "left" || v === "right" || v === "up" || v === "down";
-const paneShape = (v: unknown): v is PaneSpec => isObj(v) && typeof v.kind === "string" && v.kind.length > 0 && byteLength(v.kind) <= 32;
+// 원격 창은 브라우저 타일을 만들지 못한다 — 페이지는 메인 PC 화면의 자식 창이다
+const paneShape = (v: unknown): v is PaneSpec =>
+  isObj(v) && typeof v.kind === "string" && v.kind.length > 0 && byteLength(v.kind) <= 32 && v.kind !== "web";
 const optBool = (v: unknown): boolean => v === undefined || typeof v === "boolean";
 const FILE_UI_KEYS = new Set(["op", "tile", "view", "zoom", "places", "preview", "hidden"]);
 const REPLACE_CHAT_KEYS = new Set(["op", "tile", "expectedChatId", "chat"]);

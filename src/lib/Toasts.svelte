@@ -72,6 +72,7 @@
       <div
         class="toast glass-raised {t.notice ? 'notice' : t.kind}"
         class:row={t.notice?.row}
+        data-float
         data-toast={t.tag ?? null}
         in:slideIn|global
         out:slideOut|global

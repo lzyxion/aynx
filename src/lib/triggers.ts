@@ -287,12 +287,15 @@ export function cellColumns(line: IBufferLine): number[] {
 
 /** 우클릭 메뉴가 읽는 호버 상태 — 우클릭 순간엔 `leave` 가 아직 오지 않아 마지막 값이 곧 답이다 · 툴팁만인 매치는 알리지 않는다 */
 export type TriggerLinkHover = (url: string | null) => void;
+/** 없으면 OS 가 연다 — 터미널은 앱의 링크 문(`openWebLink`)을 넘긴다 */
+export type TriggerLinkOpen = (url: string, ev: MouseEvent) => void;
 
 /** `t.open()` 뒤에 부를 것 — 데코레이션은 렌더러가 서 있어야 그려진다 */
 export function attachTriggers(
   term: Terminal,
   tr: Tr,
   onlinkhover?: TriggerLinkHover,
+  onlinkopen?: TriggerLinkOpen,
 ): TriggerHighlighter {
   /** 색이 있는 트리거만 */
   let compiled: CompiledTrigger[] = [];
@@ -557,6 +560,10 @@ export function attachTriggers(
             // Ctrl(⌘)+클릭에서만 연다 — 원격이 흘린 글자가 맨 클릭 한 번에 브라우저를 열면 안 된다
             if (!ev.ctrlKey && !ev.metaKey) return;
             hideTip();
+            if (onlinkopen) {
+              onlinkopen(href, ev);
+              return;
+            }
             void openUrl(href).catch((e: unknown) => {
               console.error(`[aynx] 트리거 링크를 열지 못했습니다: ${href}`, e);
             });

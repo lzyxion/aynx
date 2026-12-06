@@ -127,6 +127,7 @@ pub(crate) async fn open_window<R: Runtime>(app: &AppHandle<R>, label: &str) -> 
             .skip_taskbar(true)
             .focused(false)
             .decorations(false)
+            .additional_browser_args(crate::instance::APP_BROWSER_ARGS)
             .build()
             .map_err(|e| e.to_string())
     })

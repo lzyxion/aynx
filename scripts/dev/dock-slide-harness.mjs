@@ -114,7 +114,7 @@ const verifyClose = (label, o, body) => {
 };
 
 // ── ① 프로젝트 독: 폭을 손잡이로 바꾼 뒤 닫는다 ─────────────────────────────
-await key("KeyJ", 10, "J"); await sleep(500);
+await key("KeyH", 10, "H"); await sleep(500);
 const hostsW = await ev(`${importApp("app/dock.svelte")}.then(m => m.dockWidthOf('hosts'))`);
 let r = await rect();
 console.log("projects open rect", r, "hosts width", hostsW);
@@ -134,7 +134,7 @@ await ev(`document.querySelector('.dock').dispatchEvent(new KeyboardEvent('keydo
 await sleep(60);
 console.log("capture:", await shot("dock-closing.png"));
 await sleep(300);
-await key("KeyJ", 10, "J"); await sleep(500);
+await key("KeyH", 10, "H"); await sleep(500);
 verifyClose("projects", await closeAndSample(), "projects");
 
 // ── ② 설정 독 — 가운데 모달(2026-10-02 · 등장 키프레임 2026-10-04)이라 **닫힘은 즉시**다 ─────────────────
@@ -152,7 +152,7 @@ check((await ev(`!!document.querySelector('.dock .settings-view')`)) === true, "
 // ── ③ 호스트를 닫고 → 프로젝트를 연다: 첫 프레임부터 프로젝트 본문 ─────────────
 // (a) 닫히는 도중에 연다 (되돌아오는 길) · (b) 다 닫힌 뒤에 연다
 for (const [label, wait] of [["도중", 60], ["끝난 뒤", 300]]) {
-  await key("KeyH", 10, "H"); await sleep(500);
+  await key("KeyJ", 10, "J"); await sleep(500);
   const o = await ev(`(async () => { const m = await ${importApp("app/dock.svelte")}; const s = ${SAMPLE};
     document.querySelector('.dock').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await new Promise((ok) => setTimeout(ok, ${wait}));
@@ -173,8 +173,8 @@ for (const [label, wait] of [["도중", 60], ["끝난 뒤", 300]]) {
 }
 
 // ── ④ 열린 채로 종류 바꾸기 — 전이 없음 · 폭은 새 종류 ──────────────────────
-await key("KeyJ", 10, "J"); await sleep(500);
-await key("KeyH", 10, "H"); await sleep(40);
+await key("KeyH", 10, "H"); await sleep(500);
+await key("KeyJ", 10, "J"); await sleep(40);
 const sw = await ev(`(() => { const d = document.querySelector('.dock'); return JSON.stringify({ anims: d.getAnimations().length, w: Math.round(d.getBoundingClientRect().width), title: (d.querySelector('.head .title') ?? d.querySelector('.segs .seg[aria-selected="true"] .seg-lbl')).textContent.trim() }); })()`).then(JSON.parse);
 // 2026-09-25 (unified-dock): 런처 세 칸은 **한 폭**이다 — 프로젝트 칸에서 넓힌 폭이 호스트 칸에도 그대로다.
 check(sw.anims === 0 && sw.w === Math.round(r.w) && sw.title === "호스트", `열린 채로 프로젝트→호스트: 전이 없음 · 같은 폭(런처 한 폭) · 칸 이름 (${JSON.stringify(sw)})`);
@@ -182,7 +182,7 @@ await ev(`document.querySelector('.dock').dispatchEvent(new KeyboardEvent('keydo
 
 // ── ⑤ 움직임 줄이기 — 곧장 사라진다 ─────────────────────────────────────────
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-await key("KeyJ", 10, "J"); await sleep(300);
+await key("KeyH", 10, "H"); await sleep(300);
 const red = await ev(`(() => { const d = document.querySelector('.dock'); d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return new Promise((ok) => setTimeout(() => ok(getComputedStyle(d).display), 20)); })()`);
 check(red === "none", `reduce: 닫으면 곧장 display none (${red})`);
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });

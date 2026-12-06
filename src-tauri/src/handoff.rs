@@ -292,6 +292,7 @@ pub async fn open_tear_window(
         // 메인 창의 `transparent:true`(tauri.conf.json)와 맞춘다 — 화면은 늘 불투명하고 창 가장자리 · 첫 프레임만 맞춘다.
         .transparent(true)
         .disable_drag_drop_handler()
+        .additional_browser_args(crate::instance::APP_BROWSER_ARGS)
         .build()
         .map(|_| ())
         .map_err(

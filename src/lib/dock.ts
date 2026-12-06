@@ -275,6 +275,7 @@ export const DOCK_TOOLS: readonly DockTool[] = [
 export const DOCK_ACTION_ICONS: readonly (readonly [action: string, icon: string])[] = [
   ["new-shell", "terminal"],
   ["open-localfs", "folder-open"],
+  ["open-web", "globe"],
   ["command-palette", "command"],
   ["folder-conversations", "conversations"],
   ["open-console", "list"],

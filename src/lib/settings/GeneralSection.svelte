@@ -15,6 +15,10 @@
     FILE_VIEWS,
     setProjectStartScreen,
     PROJECT_START_SCREENS,
+    setWebLinkTarget,
+    WEB_LINK_TARGETS,
+    setWebSearchEngine,
+    WEB_SEARCH_ENGINES,
   } from "$lib/settings.svelte.js";
   import { DEFAULT_UI_FONT_FAMILY, UI_SCALES } from "$lib/ui-scale";
   import { optionEntries, t } from "$lib/i18n/i18n.svelte.js";
@@ -64,12 +68,38 @@
     }
   }
 
+  // ── 사이트 데이터 지우기 — 접속 이력과 같은 두 번 누르기. 앱 자신의 저장소는 건드리지 않는다(Rust `web_tile_clear_data`) ──
+
+  let webDataArmed = $state(false);
+  let webDataCleared = $state(false);
+  let webDataError = $state<string | null>(null);
+
+  async function onClearWebData() {
+    if (!webDataArmed) {
+      webDataArmed = true;
+      webDataCleared = false;
+      return;
+    }
+    webDataArmed = false;
+    webDataError = null;
+    try {
+      await invoke("web_tile_clear_data");
+      webDataCleared = true;
+    } catch (e) {
+      // Rust 가 다 된 문장을 준다(`web_tile_clear_data`).
+      webDataError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
   function uiScaleLabel(pct: number): string {
     return t("settings.general.ui_scale.option", { pct });
   }
 
   const FILE_VIEW_ENTRIES = optionEntries(FILE_VIEWS);
   const PROJECT_START_ENTRIES = optionEntries(PROJECT_START_SCREENS);
+  const WEB_LINK_ENTRIES = optionEntries(WEB_LINK_TARGETS);
+  const WEB_LINK_ICONS: ChoiceIcons = { tile: "globe", external: "external" };
+  const WEB_SEARCH_ENTRIES = optionEntries(WEB_SEARCH_ENGINES);
 
   const FILE_VIEW_ICONS: ChoiceIcons = { icons: "grid", compact: "view-compact", details: "list" };
   const PROJECT_START_ICONS: ChoiceIcons = { auto: "conversations", off: "terminal" };
@@ -236,6 +266,66 @@
     <Toggle id="files-auto-refresh" checked={settings.fileAutoRefresh} onchange={setFileAutoRefresh} />
   {/snippet}
 </SettingRow>
+
+<!-- 원격 창에서는 그리지 않는다 — 원격 창의 링크는 늘 그 기기의 브라우저로 열고, 페이지 프로필은 메인 PC 의 것이다 -->
+{#if !isRemote}
+  <h4 class="subhead">{t("settings.general.web.heading")}</h4>
+  <SettingRow
+    id="web-open-links"
+    label={t("settings.general.web_links.label")}
+    tip={tipOf(t("settings.general.web_links.summary"), t("settings.general.web_links.note"))}
+  >
+    {#snippet control()}
+      <ChoiceChips
+        id="web-open-links"
+        label={t("settings.general.web_links.label")}
+        entries={WEB_LINK_ENTRIES}
+        icons={WEB_LINK_ICONS}
+        value={settings.webLinkTarget}
+        onpick={setWebLinkTarget}
+      />
+    {/snippet}
+  </SettingRow>
+  <SettingRow
+    id="web-search-engine"
+    label={t("settings.general.web_search.label")}
+    tip={tipOf(t("settings.general.web_search.summary"), t("settings.general.web_search.note"))}
+  >
+    {#snippet control()}
+      <ChoiceChips
+        id="web-search-engine"
+        label={t("settings.general.web_search.label")}
+        entries={WEB_SEARCH_ENTRIES}
+        value={settings.webSearchEngine}
+        onpick={setWebSearchEngine}
+      />
+    {/snippet}
+  </SettingRow>
+  <SettingRow
+    id="web-site-data"
+    label={t("settings.general.web_data.label")}
+    tip={tipOf(t("settings.general.web_data.summary"), t("settings.general.web_data.note"))}
+  >
+    {#snippet control()}
+      <button
+        type="button"
+        id="web-site-data"
+        class="btn btn-sm btn-secondary danger"
+        onclick={() => void onClearWebData()}
+        onblur={() => (webDataArmed = false)}
+      >
+        {webDataArmed
+          ? t("settings.general.web_data.clear.confirm")
+          : webDataCleared
+            ? t("settings.general.web_data.clear.done")
+            : t("settings.general.web_data.clear")}
+      </button>
+    {/snippet}
+  </SettingRow>
+  {#if webDataError}
+    <p class="lead" role="alert">{webDataError}</p>
+  {/if}
+{/if}
 
 <h4 class="subhead">{t("settings.general.server.heading")}</h4>
 <SessionServerRow />

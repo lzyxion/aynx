@@ -40,6 +40,7 @@ export function delegateTileFocus(
 /**
  * 세션 없는 타일에도 진짜 키보드 포커스를 준다 — 안쪽 `[data-tile-focus]` 자손이 키를 들으면 그쪽에.
  * 이미 그 타일 안에 포커스가 있으면 건드리지 않는다 — 입력 칸에 치는 중 상자가 포커스를 뺏으면 글자가 사라진다.
+ * 브라우저 타일의 페이지가 키보드를 쥐고 있으면(`[data-page-focus]`) 그대로 둔다 — 앱 문서에 포커스를 두면 안 된다(`app/web-keys.svelte.ts`).
  */
 export function routeTileFocus(
   el: HTMLElement | null,
@@ -48,7 +49,7 @@ export function routeTileFocus(
   if (!el || !paneId) return;
   const raf = requestAnimationFrame(() => {
     const box = el.querySelector<HTMLElement>(`[data-tile-focus="${CSS.escape(paneId)}"]`);
-    if (!box || box.contains(document.activeElement)) return;
+    if (!box || box.contains(document.activeElement) || box.querySelector("[data-page-focus]")) return;
     const inner = box.querySelector<HTMLElement>("[data-tile-focus]");
     (inner ?? box).focus({ preventScroll: true });
   });

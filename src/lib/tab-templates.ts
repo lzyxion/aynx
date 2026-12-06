@@ -4,6 +4,7 @@ import { freshAgentAutorun } from "$lib/agent-sessions";
 import { lastModeOk } from "$lib/chat-tile/spec";
 import { aiIconName, aiLineTakesMcpToken } from "$lib/pane-icons";
 import type { ChatTileSpec } from "$lib/session/spec";
+import { webHost } from "$lib/web/url";
 
 /**
  * 탭 템플릿의 순수 층 — 열 때마다 새 세션으로 찍어 낸다.
@@ -327,7 +328,7 @@ export function templateLeaves(root: SavedNode): SavedLeaf[] {
 }
 
 /** 화면의 낱말은 `app.tabTemplates.chip.<이것>` */
-export type TemplateChip = "ai" | "ssh" | "shell" | "db" | "files" | "doc" | "image" | "git" | "empty";
+export type TemplateChip = "ai" | "ssh" | "shell" | "db" | "files" | "doc" | "image" | "web" | "git" | "empty";
 
 export function leafChip(leaf: SavedLeaf): TemplateChip {
   switch (leaf.kind) {
@@ -346,6 +347,8 @@ export function leafChip(leaf: SavedLeaf): TemplateChip {
       return "doc";
     case "image":
       return "image";
+    case "web":
+      return "web";
     case "branches":
     case "diff":
       return "git";
@@ -354,7 +357,7 @@ export function leafChip(leaf: SavedLeaf): TemplateChip {
   }
 }
 
-const CHIP_ORDER: readonly TemplateChip[] = ["ai", "ssh", "shell", "db", "files", "doc", "image", "git", "empty"];
+const CHIP_ORDER: readonly TemplateChip[] = ["ai", "ssh", "shell", "db", "files", "doc", "image", "web", "git", "empty"];
 
 export function chipCounts(root: SavedNode): { chip: TemplateChip; n: number }[] {
   const counts = new Map<TemplateChip, number>();
@@ -406,7 +409,7 @@ function folderLabel(p: string | undefined): string | undefined {
   return p === "." ? "." : isRelativeFolder(p) ? p.slice(2) : tailOf(p);
 }
 
-export function leafTarget(leaf: SavedLeaf): { host?: string; connId?: string; agent?: string; folder?: string; file?: string } {
+export function leafTarget(leaf: SavedLeaf): { host?: string; connId?: string; agent?: string; folder?: string; file?: string; site?: string } {
   const folder = folderLabel(leaf.cwd);
   const agent = leaf.autorun ? leaf.autorun.trim().split(/\s+/)[0] : undefined;
   switch (leaf.kind) {
@@ -427,6 +430,10 @@ export function leafTarget(leaf: SavedLeaf): { host?: string; connId?: string; a
     case "doc":
     case "image":
       return { ...(leaf.alias ? { host: leaf.alias } : {}), ...(leaf.path ? { file: tailOf(leaf.path) } : {}) };
+    case "web": {
+      const site = webHost(leaf.web?.url ?? "");
+      return site ? { site } : {};
+    }
     default:
       return {};
   }

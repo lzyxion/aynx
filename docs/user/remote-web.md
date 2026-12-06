@@ -122,6 +122,8 @@ switches tabs or closes a tile, the remote window follows right away.
     to [Take over]. Reloading the main PC window or moving the tile to another window does not take it back. Press [Take back].
   - While a query is running on the other side, [Take over] and [Take back] are refused with a notice. Try again when it ends.
   - When the remote window closes or reloads, the main PC takes the connection back on its own.
+- **Browser tiles are not drawn remotely.** The page lives only on the main PC screen. Its place shows the address and title with **Open on this device**,
+  which opens the page in this device's browser. A remote window cannot open new browser tiles, and its links always open in this device's browser.
 
 ## Changing the layout remotely
 

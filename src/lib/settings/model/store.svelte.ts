@@ -38,6 +38,7 @@ import {
 import type { ITheme } from "@xterm/xterm";
 import type { AppSettings, AutomationPrefs } from "./schema";
 import { parseLaunchForm, type AiLaunchForm } from "$lib/ai-launch-pick";
+import { known } from "$lib/settings-codec";
 import {
   APP_TOKENS,
   DEFAULT_BELL,
@@ -47,6 +48,9 @@ import {
   DEFAULT_FONT_SIZE,
   DEFAULT_HOST_SORT,
   DEFAULT_EXEC_SORT,
+  DEFAULT_WEB_LINK_TARGET,
+  DEFAULT_WEB_SEARCH_ENGINE,
+  WEB_SEARCH_ENGINES,
   DEFAULT_MARK_AFTER_SECS,
   DEFAULT_NOTIFY_AFTER_SECS,
   DEFAULT_NOTIFY_FOCUSED_AFTER_SECS,
@@ -72,6 +76,8 @@ import {
   type BellMode,
   type CursorStyle,
   type HostSort,
+  type WebLinkTarget,
+  type SearchEngine,
   type RightClickMode,
   type StatusBarPosition,
   type StatusBarStyle,
@@ -235,6 +241,10 @@ class SettingsStore {
   execSort = $derived<ExecSort>((this.current.plans.exec_sort ?? DEFAULT_EXEC_SORT) as ExecSort);
   fileDefaultView = $derived<FileView>(migrateFileView(this.current.files.default_view) ?? DEFAULT_FILE_VIEW);
   fileAutoRefresh = $derived(this.current.files.auto_refresh ?? true);
+  webLinkTarget = $derived<WebLinkTarget>(this.current.web.open_links === "external" ? "external" : DEFAULT_WEB_LINK_TARGET);
+  webSearchEngine = $derived<SearchEngine>(
+    (known(this.current.web.search_engine, WEB_SEARCH_ENGINES) as SearchEngine | undefined) ?? DEFAULT_WEB_SEARCH_ENGINE,
+  );
   autoCheckUpdates = $derived(this.current.updates.auto_check ?? true);
   projectStartScreen = $derived<StartScreenMode>(
     (this.current.projects.start_screen ?? DEFAULT_PROJECT_START_SCREEN) as StartScreenMode,

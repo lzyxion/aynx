@@ -40,6 +40,7 @@ export const commands = {
   // 브랜치 그래프 (docs/log/2026-09-29-branch-graph.md)
   "palette.action.branchGraph": "브랜치 그래프",
   "palette.action.openDb": "DB 연결 열기…",
+  "palette.action.openWeb": "브라우저 타일 열기",
   "palette.action.alertsDock": "독: 알림",
   // 설정 색인 (docs/log/2026-09-25-palette.md)
   "palette.section.setting": "설정",
@@ -123,6 +124,7 @@ export const commands = {
   "cheatsheet.terminal.menuSwap": "메뉴 ↔ 붙여넣기 반대로",
 
   "cheatsheet.files.title": "파일 타일",
+  "cheatsheet.web.title": "브라우저 타일",
   "cheatsheet.files.views": "보기 — 아이콘 · 간단히 · 자세히",
 
   "cheatsheet.chatTile.title": "채팅 타일",

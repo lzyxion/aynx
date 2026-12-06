@@ -1,6 +1,7 @@
 /** 문서 타일 본문 우클릭 메뉴의 항목 — 순수 층. 무리 순서는 다른 우클릭 메뉴와 같은 규칙(링크 → 클립보드 → 찾기 → 이 문서의 일). */
 
-import { isGroup, newDocItem, type PaneMenuItem, type PaneMenuRow } from "$lib/pane/pane-menu";
+import { isGroup, newDocItem, otherLinkItem, type PaneMenuItem, type PaneMenuRow } from "$lib/pane/pane-menu";
+import { linkIcon, type WebLinkTarget } from "$lib/web/links";
 import type { DocFormat } from "$lib/doc-format";
 import type { Tr } from "$lib/session";
 
@@ -21,6 +22,7 @@ export function pickDocRows(rows: readonly PaneMenuRow[], keep: (key: string) =>
 
 export type DocMenuKey =
   | "open-link"
+  | "open-link-other"
   | "copy-link"
   | "copy"
   | "select-all"
@@ -36,6 +38,8 @@ export type DocMenuKey =
 export interface DocMenuCtx {
   mode: "read" | "edit";
   link: string | null;
+  /** 웹 링크를 여는 쪽(설정) — `null` · 없음이면(원격 창 · 문서 링크) 반대쪽 줄이 없다 */
+  linkTo?: WebLinkTarget | null;
   hasSelection: boolean;
   canFind: boolean;
   /** 편집 중 미리 보기에서는 거짓 */
@@ -140,10 +144,13 @@ export function docMenuItems(ctx: DocMenuCtx, tr: Tr): PaneMenuRow[] {
   const sep = () => rows.length > 0;
   if (ctx.mode === "read") {
     if (ctx.link !== null) {
-      rows.push(
-        item("open-link", tr("pane.menu.open_link"), "external", { title: ctx.link }),
-        item("copy-link", tr("pane.menu.copy_link"), "copy", { title: ctx.link }),
-      );
+      const to = ctx.linkTo ?? null;
+      rows.push(item("open-link", tr("pane.menu.open_link"), linkIcon(to), { title: ctx.link }));
+      if (to !== null) {
+        const o = otherLinkItem("open-link-other", to, ctx.link, tr);
+        rows.push(item("open-link-other", o.label, o.icon, { title: ctx.link }));
+      }
+      rows.push(item("copy-link", tr("pane.menu.copy_link"), "copy", { title: ctx.link }));
     }
     const s = sep();
     if (ctx.hasSelection) rows.push(item("copy", tr("pane.menu.copy"), "copy", { separator: s, hint: "Ctrl+C" }));

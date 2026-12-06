@@ -51,6 +51,8 @@ export function leafLogo(leaf: SavedLeaf, env: LogoEnv): TemplateLogo {
       return { type: "ui", name: "file-text" };
     case "image":
       return { type: "ui", name: "image" };
+    case "web":
+      return { type: "ui", name: "globe" };
     case "branches":
       return { type: "ui", name: "git-branch" };
     case "diff":

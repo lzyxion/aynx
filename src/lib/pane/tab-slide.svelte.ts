@@ -102,7 +102,8 @@ export class TabSlideMotion {
     this.slideSeq = -1;
   };
 
-  startSlide = (s: TabSlide): void => {
+  /** `gate` 가 오면 첫 자리에 세워 두었다가 풀릴 때 움직인다(브라우저 타일이 사진을 거는 동안 — `app/web-snaps.svelte.ts`) */
+  startSlide = (s: TabSlide, gate?: Promise<void>): void => {
     const fromEls = this.tabLayers(s.from);
     const toEls = this.tabLayers(s.to);
     const inFlight = this.slideAnims.some((a) => a.playState === "running" || a.playState === "paused");
@@ -133,6 +134,12 @@ export class TabSlideMotion {
     move(fromEls, fromAt, -s.dir * distance);
     move(toEls, toAt, 0);
     const mine = this.slideAnims;
+    if (gate) {
+      for (const a of mine) a.pause();
+      void gate.then(() => {
+        if (this.slideAnims === mine) for (const a of mine) a.play();
+      });
+    }
     Promise.all(mine.map((a) => a.finished)).then(
       () => {
         if (this.slideAnims === mine) endTabSlide(s.seq);

@@ -10,6 +10,7 @@
     relayingConns,
     type ForwardInfo,
   } from "$lib/forward";
+  import type { WebLinkTarget } from "$lib/web/links";
   import { t as tr } from "$lib/i18n/i18n.svelte.js";
 
   /**
@@ -31,7 +32,7 @@
     left: number;
     top: number;
     onstop: (f: ForwardInfo) => void;
-    onbrowse: (url: string) => void;
+    onbrowse: (url: string, to: WebLinkTarget) => void;
     onadd: () => void;
     onclose: (back: "none" | "trigger") => void;
   } = $props();
@@ -98,14 +99,27 @@
       <span class="flag">{forwardKindFlag(f)}</span>
       <span class="route" title={label}>{label}</span>
       <span class="state" class:on>{forwardStateLabel(f, tr)}</span>
+      <!-- 원격 창에는 `url` 이 없다(`forwardBrowserUrl`) — 두 단추는 메인 PC 에만 선다 -->
       {#if url !== null}
         <button
           type="button"
           class="side"
           role="menuitem"
-          title={tr("app.forward.open")}
-          aria-label={tr("pane.fwmenu.open.aria", { url })}
-          onclick={() => onbrowse(url)}
+          title={tr("pane.menu.open_link.tile")}
+          aria-label={tr("pane.fwmenu.tile.aria", { url })}
+          data-forward-open="tile"
+          onclick={() => onbrowse(url, "tile")}
+        >
+          <UiIcon name="globe" size={13} />
+        </button>
+        <button
+          type="button"
+          class="side"
+          role="menuitem"
+          title={tr("pane.menu.open_link.external")}
+          aria-label={tr("pane.fwmenu.external.aria", { url })}
+          data-forward-open="external"
+          onclick={() => onbrowse(url, "external")}
         >
           <UiIcon name="external" size={13} />
         </button>

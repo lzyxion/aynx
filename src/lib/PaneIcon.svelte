@@ -61,6 +61,8 @@
   <UiIcon name="file-text" {size} />
 {:else if pane.kind === "image"}
   <UiIcon name="image" {size} />
+{:else if pane.kind === "web"}
+  <UiIcon name="globe" {size} />
 {:else if pane.kind === "branches"}
   <UiIcon name="git-branch" {size} />
 {:else if pane.kind === "diff"}

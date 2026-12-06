@@ -578,6 +578,20 @@ describe("terminalMenuItems — 묶음 넷", () => {
     expect(termItem("ssh", "open-link", ctx)?.title).toBe("https://example.com/x");
   });
 
+  it("웹 링크는 설정 쪽 '링크 열기' 아래에 반대쪽 한 줄이 선다 — 아이콘이 갈 곳을 말하고 단축 힌트는 없다", () => {
+    const url = "https://example.com/x";
+    const tile: TermMenuCtx = { ...bare, link: url, hasSelection: false, linkTo: "tile" };
+    expect(termActions("ssh", tile).slice(0, 4)).toEqual(["split", "open-link", "open-link-other", "copy-link"]);
+    expect(termItem("ssh", "open-link", tile)?.icon).toBe("globe");
+    expect(termItem("ssh", "open-link-other", tile)).toMatchObject({ label: "외부 브라우저에서 열기", icon: "external", title: url });
+    expect(termItem("ssh", "open-link-other", tile)?.hint).toBeUndefined();
+    const ext: TermMenuCtx = { ...tile, linkTo: "external" };
+    expect(termItem("ssh", "open-link", ext)?.icon).toBe("external");
+    expect(termItem("ssh", "open-link-other", ext)).toMatchObject({ label: "브라우저 타일에서 열기", icon: "globe" });
+    // 원격 창 · 웹 주소가 아닌 링크 = 지금처럼 한 줄
+    expect(termActions("ssh", { ...tile, linkTo: null })).not.toContain("open-link-other");
+  });
+
   it("아래 절반은 헤더 ⋯ 의 목록 **그대로**다 ('분할' · '출력' 은 위로, '서버' 는 아예 빠진다)", () => {
     for (const kind of ["ssh", "local"] as const) {
       const moved = ["split", "output", "server"];

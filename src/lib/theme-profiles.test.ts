@@ -97,6 +97,8 @@ function settingsFixture(): AppSettings {
     hosts: { sort: "recent" },
     // 모양이 아닌 것 — 파일 타일의 기본 보기도 프로필에 담기면 안 된다
     files: { default_view: "navigate" },
+    // 모양이 아닌 것 — 웹 링크를 여는 곳도 프로필에 담기면 안 된다
+    web: { open_links: "external" },
     // 모양이 아닌 것 — 프로젝트 시작 화면도 프로필에 담기면 안 된다
     projects: { start_screen: "off" },
     dock: { layout: "launcher-right" },

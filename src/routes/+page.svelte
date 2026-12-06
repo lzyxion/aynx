@@ -288,6 +288,10 @@
     syncDynamicColorToMode,
     syncWallpaperTintNow,
   } from "$lib/app/boot.svelte.js";
+  import { syncWebLayer, watchWebLayer } from "$lib/app/web-layer.svelte.js";
+  import { watchWebOcclusion } from "$lib/app/web-occlusion.svelte.js";
+  import { syncWebKeys, watchWebKeys } from "$lib/app/web-keys.svelte.js";
+  import { watchWebTheme } from "$lib/app/web-tiles.svelte.js";
 
   // 저장된 모드는 `settings.toml` 에 있어 동기로 못 읽는다 — 여기서는 기본 모드로 걸고 `boot()` 이 `loadSettings` 뒤 입힌다.
   initAppMode();
@@ -387,6 +391,13 @@
   $effect(() => applyTermOpacity());
   $effect(() => syncDynamicColorToMode());
   $effect(() => syncWallpaperTintNow());
+  // 브라우저 타일 — 페이지는 메인 PC 창에만 선다(원격 창에서는 모두 아무것도 하지 않는다)
+  $effect(() => syncWebLayer());
+  $effect(() => watchWebLayer());
+  $effect(() => watchWebOcclusion());
+  $effect(() => watchWebTheme());
+  $effect(() => syncWebKeys());
+  $effect(() => watchWebKeys());
 
   /** 호스트 폼만 여기서 — 나머지 모달은 자기 파일(`dialogs/*`)이 포커스를 건다 */
   $effect(() => {
@@ -456,6 +467,8 @@
 />
 
 <!-- `z-index: -1` — 창 바탕 위 · 모든 본문 아래라 `.titlebar` · `.body` 에 z-index 를 붙이지 않아도 순서가 맞는다 -->
+<!-- 브라우저 타일 구멍이 있을 때만 선다 — 창 바탕(`html`)을 대신 칠하고 구멍을 뚫는다(`app/web-tiles.svelte.ts` 의 `setWebHole`) -->
+<div class="app-bg" aria-hidden="true"></div>
 {#if wallpaperOn}
   <div class="wallpaper" aria-hidden="true" style={wallpaperStyle}></div>
 {:else if settings.material === "glass"}
@@ -862,6 +875,24 @@
     z-index: -1;
     pointer-events: none;
     background: var(--glass-glow, none);
+  }
+
+  /* 구멍이 없으면 그리지 않는다 — 화면이 지금과 픽셀 하나 다르지 않게. 구멍 좌표는 창 기준이라 세 층 모두 `fixed; inset: 0` 이어야 한다 */
+  .app-bg {
+    display: none;
+  }
+  :global(:root[data-web-holes]) .app-bg {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--bg-base);
+  }
+  :global(:root[data-web-holes]) .app-bg,
+  :global(:root[data-web-holes]) .wallpaper,
+  :global(:root[data-web-holes]) .glass-glow {
+    clip-path: var(--web-holes);
   }
 
   .app {

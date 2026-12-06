@@ -40,6 +40,8 @@ import {
   DEFAULT_AI_AVATARS,
   DEFAULT_DOCK_LAYOUT,
   DEFAULT_EXEC_SORT,
+  DEFAULT_WEB_LINK_TARGET,
+  DEFAULT_WEB_SEARCH_ENGINE,
   DEFAULT_RIGHT_CLICK,
   DEFAULT_STATUS_BAR,
   DEFAULT_STATUS_BAR_STYLE,
@@ -261,6 +263,12 @@ export function toPayload(s: AppSettings): AppSettings {
         ? { default_view: s.files.default_view }
         : {}),
       ...(s.files.auto_refresh === false ? { auto_refresh: false } : {}),
+    },
+    web: {
+      ...(s.web.open_links && s.web.open_links !== DEFAULT_WEB_LINK_TARGET ? { open_links: s.web.open_links } : {}),
+      ...(s.web.search_engine && s.web.search_engine !== DEFAULT_WEB_SEARCH_ENGINE
+        ? { search_engine: s.web.search_engine }
+        : {}),
     },
     projects:
       s.projects.start_screen && s.projects.start_screen !== DEFAULT_PROJECT_START_SCREEN

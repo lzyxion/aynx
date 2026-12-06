@@ -1,4 +1,5 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openWebLink } from "$lib/app/web-links.svelte.js";
+import type { WebLinkTarget } from "$lib/web/links";
 import { showNotice } from "$lib/app/notice";
 import { sessionOf } from "$lib/app/sessions.svelte.js";
 import { residentWindowTabs } from "$lib/app/tabs.svelte.js";
@@ -113,12 +114,9 @@ export async function stopPaneForward(paneId: string, id: number): Promise<void>
   await reloadPaneForwards(paneId);
 }
 
-/** 시스템 기본 브라우저로 — 웹뷰 안에서 열면 돌아올 길이 없다 (docs/log/2026-09-27-forward-open-browser.md) */
-export function openForwardUrl(url: string): void {
-  void openUrl(url).catch((e: unknown) => {
-    console.error(`[aynx] 포워드를 브라우저로 열지 못했습니다: ${url}`, e);
-    showNotice(t("app.forward.open.failed", { url }));
-  });
+/** 고른 쪽 그대로(설정을 보지 않는다) — 타일이면 포워드를 건 타일 옆. 앱 웹뷰 안에서는 열지 않는다(돌아올 길이 없다) */
+export function openForwardUrl(url: string, to: WebLinkTarget, near: string): void {
+  openWebLink(url, { to, near, onerror: () => showNotice(t("app.forward.open.failed", { url })) });
 }
 
 /** 원격(-R)은 로컬 포트가 여러 줄에 같을 수 있어 서버 포트로 부른다 */

@@ -2,8 +2,13 @@
  * 타일 배치 애니메이션의 게이트 — 구조 조작만 [`withLayoutAnim`] 을 지난다. 상시로 걸면 분할선 드래그 · 창 리사이즈가 고무줄처럼 늘어진다.
  * 문서 → 문서 갈아 끼우기(`tabs.replaceTile`)는 지나지 않는다 — 틀은 뚝 바뀌고 본문만 떠오른다(`doc-swap.ts`).
  * 끄는 것은 `transitionend` 가 아니라 타이머다 — 트랜지션이 시작되지 않는 경우가 흔해 이벤트를 기다리면 플래그가 켜진 채 남는다.
+ * 경고: 브라우저 타일이 움직이면 트랜지션을 첫 자리에 멈춰 두고 사진을 기다린다(`app/web-snaps.svelte.ts` 가 거는 `setLayoutAnimHold`).
+ * 그동안은 타이머를 세지 않는다(`web/layout-move.ts` 의 `LayoutClock`) — 플래그가 먼저 꺼지면 `.anim` 이 빠져 멈춘 트랜지션이 취소되고
+ * 타일이 순간이동한다.
  * (docs/log/2026-09-04-tile-layout-anim.md)
  */
+
+import { LayoutClock } from "$lib/web/layout-move";
 
 export const TILE_ENTER_MS = 220;
 
@@ -20,7 +25,30 @@ const HOLD_MS = 260;
 let on = $state(false);
 /** `PaneHost` 가 `--close-delay` 로 읽는다 */
 let delay = $state(0);
-let timer: ReturnType<typeof setTimeout> | undefined;
+
+const clock = new LayoutClock(
+  (fn, ms) => {
+    const id = setTimeout(fn, ms);
+    return () => clearTimeout(id);
+  },
+  () => {
+    on = false;
+    delay = 0;
+  },
+);
+
+export interface LayoutAnimHold {
+  /** `mutate` 바로 뒤에 부른다 — 약속을 돌려주면 풀릴 때까지 트랜지션이 멈춰 있고, 플래그는 그 뒤부터 센다 */
+  hold(): Promise<void> | undefined;
+  /** 분할선을 잡았다 — 멈춘 것을 곧바로 놓는다 */
+  cancel(): void;
+}
+
+let holder: LayoutAnimHold | null = null;
+
+export function setLayoutAnimHold(h: LayoutAnimHold | null): void {
+  holder = h;
+}
 
 export function layoutAnimating(): boolean {
   return on;
@@ -34,13 +62,11 @@ export function layoutSlideDelay(): number {
 export function withLayoutAnim<T>(mutate: () => T, slideDelay = 0): T {
   on = true;
   delay = slideDelay;
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    timer = undefined;
-    on = false;
-    delay = 0;
-  }, HOLD_MS + slideDelay);
-  return mutate();
+  const turn = clock.begin(HOLD_MS + slideDelay);
+  const out = mutate();
+  const held = holder?.hold();
+  if (held) clock.hold(turn, HOLD_MS + slideDelay, held);
+  return out;
 }
 
 /** 닫기 몸통이 트리를 바꾸기 직전에 부른다 — 듣는 쪽은 DOM 이 아직 그대로인 이 순간에 유령을 뜬다. 유령을 세웠으면 `true` */
@@ -59,8 +85,8 @@ export function onTileClosing(fn: (paneId: string) => boolean): () => void {
 
 /** 트랜지션 도중 분할선을 잡은 자리에서 부른다 — 그 순간부터 타일은 손끝을 따라와야 한다 */
 export function cancelLayoutAnim(): void {
-  clearTimeout(timer);
-  timer = undefined;
+  clock.cancel();
   on = false;
   delay = 0;
+  holder?.cancel();
 }

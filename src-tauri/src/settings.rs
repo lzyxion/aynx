@@ -26,7 +26,7 @@ use persistence::{load_at, save_at, settings_path};
 #[allow(unused_imports)]
 pub use schema::{
     AiPrefs, AppSettings, DockPrefs, FilesPrefs, HostsPrefs, MessengerPrefs, PlansPrefs, ProjectsPrefs, RemotePrefs, ShellPrefs,
-    UpdatesPrefs, VaultPrefs,
+    UpdatesPrefs, VaultPrefs, WebPrefs,
 };
 #[cfg(test)]
 use appearance::default_triggers;

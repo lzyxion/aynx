@@ -1939,6 +1939,7 @@ export const app: Record<keyof typeof koApp, string> = {
   "tabTemplates.chip.files": "Files",
   "tabTemplates.chip.doc": "Doc",
   "tabTemplates.chip.image": "Image",
+  "tabTemplates.chip.web": "Browser",
   "tabTemplates.chip.git": "Git",
   "tabTemplates.chip.empty": "Empty tile",
   "tabTemplates.menu.aria": "Template menu",

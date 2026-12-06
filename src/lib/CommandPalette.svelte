@@ -332,9 +332,9 @@
     return [...out].sort((a, b) => a.localeCompare(b));
   });
 
-  /** 파일 타일 층(`scope: "files"`)은 뺀다 — 실행은 그 타일의 키 처리가 하고, 팔레트가 열리면 타일이 포커스를 잃는다 */
+  /** 타일 층(`scope: "files"` · `"web"`)은 뺀다 — 실행은 그 타일의 키 처리가 하고, 팔레트가 열리면 타일이 포커스를 잃는다 */
   const paletteActions = $derived(
-    ACTIONS.filter((a) => a.scope !== "files" && a.id !== "command-palette" && !/^workspace-[1-9]$/.test(a.id)
+    ACTIONS.filter((a) => a.scope !== "files" && a.scope !== "web" && a.id !== "command-palette" && !/^workspace-[1-9]$/.test(a.id)
       && (!["switch-workspace", "next-workspace", "prev-workspace"].includes(a.id) || workspaceMainWindow())
       && (a.id !== "ai-panel" || !noAgents)
       // 채팅 독은 주 창에만 있다(보조 창 · 원격 창에는 독이 마운트되지 않는다)
@@ -359,6 +359,7 @@
     // 오케스트레이션 — 키바인딩 없음(id 결정은 사용자 몫)
     { id: "orchestration-start", key: "orch.start.openAiTile" },
     { id: "orchestration-board", key: "orch.palette.board" },
+    { id: "open-web", key: "commands.palette.action.openWeb" },
   ];
 
   /** 영문 id 도 훑는다 — 한국어 화면에서도 `>set` 이 "설정 열기" 를 찾게(팔레트를 치는 손은 대개 영문 자판이다) */
@@ -561,6 +562,7 @@
         if (a.id.endsWith("-workspace") && !workspaceMainWindow()) continue;
         // 설정 옮기기는 원격 창에 없다 — 메인 PC 의 파일 대화상자를 연다
         if (remoteWindow && (a.id === "export-settings" || a.id === "import-settings")) continue;
+        if (a.id === "open-web" && remoteWindow) continue;
         const label = t(a.key);
         if (!fuzzyMatch(q, actionSearchText(a.id, label))) continue;
         out.push({ kind: "action", key: `a:${a.id}`, id: a.id, label, combo: "" });

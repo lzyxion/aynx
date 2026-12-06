@@ -3,6 +3,7 @@
 import { screenRowsText, type ScreenRow } from "$lib/term/screen-rows";
 import type { Terminal } from "@xterm/xterm";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { openWebLink } from "$lib/app/web-links.svelte.js";
 import { writeClipboard } from "$lib/clipboard";
 import { t as tr } from "$lib/i18n/i18n.svelte.js";
 import { settings } from "$lib/settings.svelte.js";
@@ -21,6 +22,7 @@ import type { ClipboardController } from "$lib/term/clipboard-controller.svelte.
 /** `session` · `reconnecting` · `menuLink` · `logPath` 는 게터라 부르는 그때의 값이다 */
 export interface TermActionsHost {
   readonly t: Terminal;
+  readonly paneId: string;
   readonly session: SessionHandle | null;
   readonly reconnecting: boolean;
   readonly menuLink: string | null;
@@ -44,12 +46,15 @@ export function createTermActions(h: TermActionsHost): TermActions {
     selectAll: () => t.selectAll(),
     // 셸에 `clear` 를 보내지 않는다 — 치고 있던 명령줄이 함께 실행된다.
     clear: () => t.clear(),
+    // 웹 주소가 아니면(트리거의 `mailto:`) OS 가 연다
     openLink: () => {
       const url = h.menuLink;
       if (url === null) return;
+      const failed = () => h.showNote(tr("pane.term.link.open_failed"), false);
+      if (openWebLink(url, { near: h.paneId, onerror: failed })) return;
       void openUrl(url).catch((e: unknown) => {
         console.error(`[aynx] 링크를 열지 못했습니다: ${url}`, e);
-        h.showNote(tr("pane.term.link.open_failed"), false);
+        failed();
       });
     },
     copyLink: () => {

@@ -20,7 +20,8 @@
         "decorations": false,
         "dragDropEnabled": false,
         "transparent": true,
-        "visible": false
+        "visible": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --force-color-profile=srgb"
       }
     ],
     "security": {

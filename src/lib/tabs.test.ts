@@ -18,6 +18,7 @@ import {
   newSshPane,
   newProjectStartPane,
   newStartPane,
+  newWebPane,
   type PaneNode,
   type PaneSpec,
   type TabSpec,
@@ -1013,6 +1014,33 @@ describe("이미지 타일 — 저장과 복원(문서 타일과 같은 무리 �
     const { tabs: restored } = deserialize(file);
     expect(kinds(restored[0].root)).toEqual(["local"]);
     expect(kinds(restored[1].root)).toEqual(["image"]);
+  });
+});
+
+describe("브라우저 타일 — 저장과 복원", () => {
+  it("주소 · 제목만 담고 그대로 돌아온다", () => {
+    const saved = saveNode(leafOf(newWebPane("https://example.com/a", "Example")));
+    expect(JSON.stringify(saved)).toBe('{"kind":"web","web":{"url":"https://example.com/a","title":"Example"}}');
+    const [pane] = listPanes(restoreNode(parseNode(JSON.parse(JSON.stringify(saved)))!));
+    expect(pane.kind).toBe("web");
+    expect(pane.web).toEqual({ url: "https://example.com/a", title: "Example" });
+  });
+
+  it("열 수 없는 주소 · 명세 없는 잎은 빈 주소의 새 타일로 돌아오고 파일은 버리지 않는다", () => {
+    const file = mustParse(
+      JSON.stringify({
+        version: TAB_FILE_VERSION,
+        activeIndex: 0,
+        workspaces: [
+          { title: "웹", root: { dir: "row", ratio: 0.5, a: { kind: "web", web: { url: "javascript:alert(1)" } }, b: { kind: "web" } } },
+        ],
+      }),
+    );
+    const { tabs: restored } = deserialize(file);
+    expect(listPanes(restored[0].root).map((p) => [p.kind, p.web?.url])).toEqual([
+      ["web", ""],
+      ["web", ""],
+    ]);
   });
 });
 

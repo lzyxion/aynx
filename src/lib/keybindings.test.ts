@@ -64,8 +64,8 @@ describe("기본 키맵 — 충돌 0건", () => {
   });
 
   it("같은 층 안에서 기본 조합이 하나도 겹치지 않는다 (조합별로 훑어 확인)", () => {
-    // 파일 층은 전역과 한 창 keydown 을 나눠 쓰므로(`sharesKeys`) 둘을 한 이름공간으로 훑는다
-    for (const scopes of [["terminal"], ["global", "files"]] as const) {
+    // 타일 층(파일 · 브라우저)은 저마다 전역과 한 이름공간이다(`sharesKeys`)
+    for (const scopes of [["terminal"], ["global", "files"], ["global", "web"]] as const) {
       const scope = scopes.join("+");
       const seen = new Map<string, string>();
       for (const action of scopes.flatMap((s) => actionsByScope(s))) {
@@ -173,8 +173,8 @@ describe("기본 키맵 — 충돌 0건", () => {
 });
 
 describe("레지스트리 모양", () => {
-  it("scope 는 terminal · global · files 뿐이다", () => {
-    const scopes: ActionScope[] = ["terminal", "global", "files"];
+  it("scope 는 terminal · global · files · web 뿐이다", () => {
+    const scopes: ActionScope[] = ["terminal", "global", "files", "web"];
     for (const action of ACTIONS) expect(scopes).toContain(action.scope);
   });
 
@@ -182,7 +182,9 @@ describe("레지스트리 모양", () => {
     const terminal = actionsByScope("terminal");
     const global = actionsByScope("global");
     const files = actionsByScope("files");
-    expect(terminal.length + global.length + files.length).toBe(ACTIONS.length);
+    const web = actionsByScope("web");
+    expect(terminal.length + global.length + files.length + web.length).toBe(ACTIONS.length);
+    expect(web.every((a) => a.scope === "web")).toBe(true);
     expect(terminal.every((a) => a.scope === "terminal")).toBe(true);
     expect(global.every((a) => a.scope === "global")).toBe(true);
     expect(files.every((a) => a.scope === "files")).toBe(true);
@@ -199,6 +201,18 @@ describe("레지스트리 모양", () => {
     });
     expect(conflictsWith("files-location", overrides)).toEqual(["new-tab"]);
     expect(conflictsWith("new-tab", overrides)).toEqual(["files-location"]);
+  });
+
+  it("브라우저 타일 층도 전역과만 한 이름공간이다 — 파일 층과는 겹쳐도 충돌이 아니다", () => {
+    expect(sharesKeys("web", "global")).toBe(true);
+    expect(sharesKeys("global", "web")).toBe(true);
+    expect(sharesKeys("web", "files")).toBe(false);
+    expect(sharesKeys("web", "terminal")).toBe(false);
+    // 기본값부터 `files-location` 과 `web-address` 가 같은 `Ctrl+L` 이다
+    expect(conflictsWith("web-address")).toEqual([]);
+    const overrides: Overrides = { "web-devtools": "Ctrl+Shift+KeyT" };
+    expect(conflicts(overrides)).toContainEqual({ scope: "web", combo: "Ctrl+Shift+KeyT", ids: ["new-tab", "web-devtools"] });
+    expect(conflictsWith("new-tab", overrides)).toEqual(["web-devtools"]);
   });
 
   it("탭 직접 전환은 1…9 아홉 줄이고 `Alt+DigitN` 이다", () => {
@@ -553,6 +567,11 @@ describe("resolveBindings — 층별 조합 → 액션 id 맵", () => {
     expect(files.get("F11")).toBe("files-preview");
     expect(global.has("F11") || resolveBindings().terminal.has("F11")).toBe(false);
     expect(global.get("Ctrl+KeyL")).toBeUndefined();
+    const { web } = resolveBindings();
+    expect(web.size).toBe(boundIn("web"));
+    expect(web.get("Ctrl+KeyL")).toBe("web-address");
+    expect(web.get("F12")).toBe("web-devtools");
+    expect(global.has("F12")).toBe(false);
   });
 
   it("오버라이드는 옛 조합을 비우고 새 조합에 앉는다", () => {

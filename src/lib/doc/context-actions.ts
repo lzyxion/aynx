@@ -31,7 +31,7 @@ export function copyText(text: string) {
 /** `editing` 은 메뉴를 띄운 때가 아니라 실행 순간의 값을 읽는다 */
 export interface ReadMenuActions {
   editing(): boolean;
-  openLink(href: string): void;
+  openLink(href: string, how?: { reverse: boolean }): void;
   openDocLink(href: string): void;
   openPreviewDocLink(href: string): void;
   /** `seed` = 고른 글 — 찾을 말로 들어간다 */
@@ -47,6 +47,8 @@ export function runReadMenu(key: string, at: { box: Element; link: string | null
       if (c.kind === "web") return a.openLink(at.link);
       return a.editing() ? a.openPreviewDocLink(at.link) : a.openDocLink(at.link);
     }
+    case "open-link-other":
+      return at.link === null ? undefined : a.openLink(at.link, { reverse: true });
     case "copy-link":
       return at.link === null ? undefined : copyText(at.link);
     case "copy":

@@ -59,6 +59,8 @@
   import { settings } from "$lib/settings.svelte.js";
   import { stripReason } from "$lib/error-reason";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import { linkMenuTargetHere, openWebLink } from "$lib/app/web-links.svelte.js";
+  import { otherLinkItem } from "$lib/pane/pane-menu";
   import type { Decision } from "$lib/side-chat-api";
   import { DocImageCache } from "$lib/doc-images.svelte";
   import { localBackend } from "$lib/fs-backend";
@@ -539,8 +541,11 @@
     if (touch) textSel.clear();
     const text = touch ? "" : textSel.text();
     const rows: ImageMenuExtra[] = [];
+    const linkTo = linkMenuTargetHere(link);
     if (link !== null) {
-      rows.push({ id: "open-link", label: t("pane.menu.open_link") }, { id: "copy-link", label: t("pane.menu.copy_link") });
+      rows.push({ id: "open-link", label: t("pane.menu.open_link") });
+      if (linkTo !== null) rows.push({ id: "open-link-other", label: otherLinkItem("open-link-other", linkTo, link, t).label });
+      rows.push({ id: "copy-link", label: t("pane.menu.copy_link") });
     }
     if (text !== "") rows.push({ id: "copy", label: t("pane.menu.copy") });
     if (!touch) rows.push({ id: "select-all", label: t("pane.menu.select_all") });
@@ -554,6 +559,7 @@
         else if (id === "select-all") selectAllIn(body);
         // 누른 것과 같은 길 — 경로 링크 · 바깥 링크를 본문의 클릭 처리가 가른다
         else if (id === "open-link" && linkEl?.isConnected) linkEl.click();
+        else if (id === "open-link-other" && link !== null) openWebLink(link, { reverse: true });
       },
     };
   }

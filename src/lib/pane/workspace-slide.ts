@@ -28,10 +28,12 @@ function verticalBar(): boolean {
   return document.querySelector(".statusbar.vertical") !== null;
 }
 
-export function playWorkspaceSlide(dir: 1 | -1): void {
-  if (typeof document === "undefined") return;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+/** 움직임이 끝나거나 끊기면 풀린다(브라우저 타일 페이지가 그동안 뒤에 있는다) */
+export function playWorkspaceSlide(dir: 1 | -1): Promise<void> {
+  if (typeof document === "undefined") return Promise.resolve();
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return Promise.resolve();
   const from = workspaceSlideFrom(dir, verticalBar());
+  const done: Promise<unknown>[] = [];
   for (const el of document.querySelectorAll<HTMLElement>(TARGETS)) {
     for (const a of el.getAnimations()) if (a.id === "workspace-slide") a.cancel();
     const anim = el.animate(
@@ -42,5 +44,7 @@ export function playWorkspaceSlide(dir: 1 | -1): void {
       { duration: WORKSPACE_SLIDE.ms, easing: WORKSPACE_SLIDE.ease },
     );
     anim.id = "workspace-slide";
+    done.push(anim.finished.catch(() => {}));
   }
+  return Promise.all(done).then(() => {});
 }

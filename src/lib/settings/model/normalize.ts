@@ -70,6 +70,8 @@ import {
   BELL_MODES,
   CURSOR_STYLES,
   DEFAULT_FILE_VIEW,
+  DEFAULT_WEB_LINK_TARGET,
+  DEFAULT_WEB_SEARCH_ENGINE,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   HOST_SORTS,
@@ -86,6 +88,8 @@ import {
   isAppIconId,
   DOCK_LAYOUTS,
   EXEC_SORTS,
+  WEB_LINK_TARGETS,
+  WEB_SEARCH_ENGINES,
   RIGHT_CLICK_MODES,
   STATUS_BAR_POSITIONS,
   STATUS_BAR_STYLES,
@@ -109,6 +113,18 @@ import { APP_TOKEN_KEYS } from "./internal";
 import { DEFAULT_AGENTS } from "./mcp-server-form";
 import { migrateFileView } from "$lib/session/spec";
 
+/** 기본값(`tile`)이면 칸을 비운다 */
+function webLinkSetting(v: unknown): string | undefined {
+  const key = known(v, WEB_LINK_TARGETS);
+  return key === undefined || key === DEFAULT_WEB_LINK_TARGET ? undefined : key;
+}
+
+/** 기본값(`google`)이면 칸을 비운다 */
+function webSearchSetting(v: unknown): string | undefined {
+  const key = known(v, WEB_SEARCH_ENGINES);
+  return key === DEFAULT_WEB_SEARCH_ENGINE ? undefined : key;
+}
+
 /** 옛 두 값(`tree` · `navigate`)은 `details` 로 옮기고 기본값이면 칸을 비운다. `session/spec` 는 배럴 대신 직접 부른다(배럴은 세션 열기까지 끌고 온다) */
 function fileViewSetting(v: unknown): string | undefined {
   const view = migrateFileView(typeof v === "string" ? v.trim() : v);
@@ -128,6 +144,7 @@ export function emptySettings(): AppSettings {
     vault: {},
     hosts: {},
     files: {},
+    web: {},
     projects: {},
     dock: {},
     plans: {},
@@ -172,6 +189,7 @@ export function cloneSettings(s: AppSettings): AppSettings {
     vault: { ...s.vault },
     hosts: { ...s.hosts },
     files: { ...s.files },
+    web: { ...s.web },
     projects: { ...s.projects },
     dock: { ...s.dock },
     plans: { ...s.plans },
@@ -268,6 +286,8 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     a.hosts.sort === b.hosts.sort &&
     a.files.default_view === b.files.default_view &&
     a.files.auto_refresh === b.files.auto_refresh &&
+    a.web.open_links === b.web.open_links &&
+    a.web.search_engine === b.web.search_engine &&
     a.projects.start_screen === b.projects.start_screen &&
     a.dock.layout === b.dock.layout &&
     a.plans.exec_sort === b.plans.exec_sort &&
@@ -467,6 +487,10 @@ export function normalizeSettings(raw: unknown): AppSettings {
     files: {
       default_view: fileViewSetting((src.files ?? {}).default_view),
       auto_refresh: typeof (src.files ?? {}).auto_refresh === "boolean" ? (src.files ?? {}).auto_refresh : undefined,
+    },
+    web: {
+      open_links: webLinkSetting((src.web ?? {}).open_links),
+      search_engine: webSearchSetting((src.web ?? {}).search_engine),
     },
     projects: { start_screen: known((src.projects ?? {}).start_screen, PROJECT_START_SCREENS) },
     dock: { layout: known((src.dock ?? {}).layout, DOCK_LAYOUTS) },

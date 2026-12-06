@@ -21,10 +21,10 @@ await waitFor(`!!document.querySelector('${DOCK_AI("agy")}')`, 6000);
 check("AG1 독 AI 칸 — 차례 · 이름(aria-label)",
   await evj(`JSON.stringify([...document.querySelectorAll('.dock [data-launch="ai"]')].map((b) => [b.dataset.aiId, b.getAttribute('aria-label')]))`),
   [["claude", "Claude Code"], ["codex", "Codex"], ["agy", "Antigravity"]]);
-// 기본 독 폭(380px) — AI 셋은 셸 칸 아래 한 줄 · 같은 폭 · 이름 없이 배지만 · 셸 칸 폭 안(`launchLayout` 의 row)
-check("AG1 기본 폭 — AI 셋 한 줄 · 같은 폭 · 이름 없음 · 셸 칸 안",
-  await evj(`(() => { const sh = document.querySelector('.dock [data-launch="shell"]').getBoundingClientRect(); const ai = [...document.querySelectorAll('.dock [data-launch="ai"]')]; const r = ai.map((b) => b.getBoundingClientRect());
-    return JSON.stringify([r.every((x) => Math.abs(x.top - r[0].top) < 1), r[0].top > sh.bottom, r.every((x) => Math.abs(x.width - r[0].width) < 1), Math.abs(r[0].left - sh.left) < 1 && Math.abs(r[2].right - sh.right) < 1,
+// 기본 독 폭(380px) — AI 셋은 셸 칸 아래 한 줄 · 같은 폭 · 이름 없이 배지만 · 지난 대화 칸 앞에서 끝난다(`launchLayout` 의 row)
+check("AG1 기본 폭 — AI 셋 한 줄 · 같은 폭 · 이름 없음 · 지난 대화 칸 앞까지",
+  await evj(`(() => { const sh = document.querySelector('.dock [data-launch="shell"]').getBoundingClientRect(); const cv = document.querySelector('.dock [data-launch="folder-conversations"]').getBoundingClientRect(); const ai = [...document.querySelectorAll('.dock [data-launch="ai"]')]; const r = ai.map((b) => b.getBoundingClientRect());
+    return JSON.stringify([r.every((x) => Math.abs(x.top - r[0].top) < 1), r[0].top > sh.bottom, r.every((x) => Math.abs(x.width - r[0].width) < 1), Math.abs(r[0].left - sh.left) < 1 && Math.abs(r[2].right + 6 - cv.left) < 1 && Math.abs(r[0].top - cv.top) < 1,
       ai.every((b) => !b.querySelector('.lbl') && !b.textContent.trim() && !!b.title)]); })()`),
   [true, true, true, true, true]);
 await shot("ag0-dock.png");

@@ -198,6 +198,10 @@ fn sample() -> AppSettings {
             default_view: Some("navigate".to_string()),
             auto_refresh: Some(false),
         },
+        web: WebPrefs {
+            open_links: Some("external".to_string()),
+            search_engine: Some("naver".to_string()),
+        },
         projects: ProjectsPrefs {
             start_screen: Some("off".to_string()),
         },
@@ -304,6 +308,38 @@ fn ai_launch_form_keeps_only_chat() {
     save_at(&path, &s).expect("저장");
     assert!(std::fs::read_to_string(&path).unwrap().contains("launch_form = \"chat\""));
     assert_eq!(load_at(&path).ai.launch_form.as_deref(), Some("chat"));
+}
+
+/// `[web] open_links` — 기본(브라우저 타일)이면 칸이 사라지고 빈 값은 접힌다.
+#[test]
+fn web_open_links_round_trips_and_default_is_not_written() {
+    let tmp = TempDir::new("웹링크");
+    let path = tmp.path("settings.toml");
+    std::fs::write(&path, "[web]
+open_links = \"external\"
+").expect("쓰기");
+    assert_eq!(load_at(&path).web.open_links.as_deref(), Some("external"));
+    std::fs::write(&path, "[web]
+open_links = \"\"
+").expect("쓰기");
+    assert_eq!(load_at(&path).web, WebPrefs::default());
+    let text = toml::to_string_pretty(&AppSettings::default()).expect("직렬화");
+    assert!(!text.contains("[web]"), "{text}");
+}
+
+/// `[web] search_engine` — 기본(Google)은 적히지 않고 빈 값은 접힌다. 모르는 값을 고르는 것은 프런트다.
+#[test]
+fn web_search_engine_round_trips_and_empty_folds() {
+    let tmp = TempDir::new("검색엔진");
+    let path = tmp.path("settings.toml");
+    std::fs::write(&path, "[web]
+search_engine = \"duckduckgo\"
+").expect("쓰기");
+    assert_eq!(load_at(&path).web.search_engine.as_deref(), Some("duckduckgo"));
+    std::fs::write(&path, "[web]
+search_engine = \"\"
+").expect("쓰기");
+    assert_eq!(load_at(&path).web, WebPrefs::default());
 }
 
 #[test]

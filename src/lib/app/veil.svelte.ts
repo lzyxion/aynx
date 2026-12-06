@@ -6,6 +6,9 @@
  * - 가림막을 걷는 것이 곧 볼트를 여는 것이다 — [`closeVeil`] 은 `Veil.svelte` 관문의 `vault_unlock` 성공 뒤에만 불린다. 아무 키 · 클릭에 풀리는 길은 없다.
  * - 메인 PC 창들은 서로 맞춘다 — 걷혔다는 소식을 받은 창은 볼트가 실제로 열렸는지 다시 물은 뒤에만 걷는다.
  *   원격 웹 창은 끼지 않는다(두 이벤트는 `remote/deny.rs` 의 `REMOTE_EMIT_DENIED`).
+ *
+ * 열림(`open`)과 그림(`drawn`)은 다르다 — 볼트 잠금 · 입력 막기(`Veil.svelte` 마운트)는 `open` 즉시, 화면은 그리기 훅(브라우저 타일 페이지를
+ * 뒤로 보내는 순서 · 300ms 한도)이 풀어 준 뒤에 그린다. 페이지(자식 창)는 앱 HTML 위에 그려져 먼저 그리면 가림막 위에 보인다.
  */
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -43,9 +46,56 @@ function broadcastLifted(): void {
 const FOCUS_VEIL = "veil";
 
 let open = $state(false);
+let drawn = $state(false);
+let drawGen = 0;
 
+/** 열림 — 보안 판단은 모두 이것을 본다 */
 export function veilVisible(): boolean {
   return open;
+}
+
+/** 화면에 그려도 된다 — `Veil.svelte` 의 겉모습만 이것을 본다 */
+export function veilDrawn(): boolean {
+  return drawn;
+}
+
+export interface VeilDrawHook {
+  /** 그려도 될 때 `draw` 를 부른다 */
+  raise(draw: () => void): void;
+  lower(): void;
+}
+
+let drawHook: VeilDrawHook | null = null;
+
+/** 그리기 전 순서 — `app/web-layer.svelte.ts` 가 건다. 훅이 빠지면 기다리던 가림막은 바로 그린다 */
+export function setVeilDrawHook(hook: VeilDrawHook): () => void {
+  drawHook = hook;
+  return () => {
+    if (drawHook !== hook) return;
+    drawHook = null;
+    if (open && !drawn) {
+      drawGen++;
+      drawn = true;
+    }
+  };
+}
+
+function beginDraw(): void {
+  const gen = ++drawGen;
+  drawn = false;
+  if (drawHook === null) {
+    drawn = true;
+    return;
+  }
+  drawHook.raise(() => {
+    if (gen === drawGen && open) drawn = true;
+  });
+}
+
+function endDraw(): void {
+  drawGen++;
+  drawn = false;
+  drawHook?.lower();
 }
 
 /** 볼트를 잠그는 자리는 여기 하나다. 이미 떠 있으면 아무 일도 없다 — 인터벌이 매 틱 불러도 잠금이 거듭 나가지 않는다. */
@@ -56,6 +106,7 @@ export function openVeil(): void {
   // 기다리지 않는다 — 실패해도 다음 접근이 여전히 사람에게 묻는다.
   void vault.lock().catch(() => {});
   broadcastRaised();
+  beginDraw();
 }
 
 /**
@@ -66,6 +117,7 @@ export function raiseVeilForRelock(): void {
   if (open) return;
   rememberFocusOrigin(FOCUS_VEIL);
   open = true;
+  beginDraw();
 }
 
 /**
@@ -83,6 +135,7 @@ export async function recheckVaultVeil(replaced = false, windowBoot = false): Pr
 /** 관문을 지난 뒤에만 불린다 — 다른 길이 남으면 "잠김" 카드가 스페이스바 하나에 걷힌다. */
 export function closeVeil(): void {
   open = false;
+  endDraw();
   returnFocus(FOCUS_VEIL);
   broadcastLifted();
   void settleVaultUnlockIfOpen();
@@ -102,6 +155,7 @@ export function listenVeilAcrossWindows(): Promise<UnlistenFn> {
       .then((status) => {
         if (open && status.state !== "locked") {
           open = false;
+          endDraw();
           returnFocus(FOCUS_VEIL);
           void settleVaultUnlockIfOpen();
         }

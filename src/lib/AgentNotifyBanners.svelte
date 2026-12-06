@@ -181,6 +181,7 @@
     {#each view.shown as item (item.id)}
       <div
         class="slot"
+        data-float={item.kind}
         data-agent-banner={item.id}
         data-pane={item.paneId}
         data-side-chat={item.sideChatId}

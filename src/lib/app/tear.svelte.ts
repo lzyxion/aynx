@@ -24,6 +24,7 @@ import {
   runningCommandOf,
 } from "$lib/app/titles.svelte.js";
 import { unsavedVerdict } from "$lib/unsaved-guard";
+import { holdWebPages } from "$lib/app/web-holds.svelte.js";
 import {
   closeTab,
   detachPaneLeavingStart,
@@ -276,6 +277,7 @@ export async function tearOut(screenX: number, screenY: number): Promise<boolean
   if (!p) return false;
   // 예약 기록은 남긴다 — release ACK 이 늦게 와도 자기 것을 알아보게. 지우는 것은 `claimTear` 뿐이다
   endTear();
+  const release = holdWebPages("tear");
   try {
     if (!(await p.stashed)) {
       claimTear(p.token);
@@ -294,6 +296,8 @@ export async function tearOut(screenX: number, screenY: number): Promise<boolean
       t("app.tear.tab.failed", { error: e instanceof Error ? e.message : String(e) }),
     );
     return false;
+  } finally {
+    release();
   }
 }
 
@@ -302,6 +306,7 @@ export async function tearOutPane(screenX: number, screenY: number): Promise<voi
   const p = pendingTear();
   if (!p || p.paneId === undefined) return;
   endTear(); // 기록은 남긴다 — `tearOut` 과 같은 이유다
+  const release = holdWebPages("tear");
   try {
     if (!(await p.stashed)) {
       claimTear(p.token);
@@ -317,6 +322,8 @@ export async function tearOutPane(screenX: number, screenY: number): Promise<voi
     toast.error(
       t("app.tear.pane.failed", { error: e instanceof Error ? e.message : String(e) }),
     );
+  } finally {
+    release();
   }
 }
 

@@ -2,6 +2,7 @@
   import { boxStyle, computeLayout, FULL_RECT, toPx, type DividerBox, type Len, type Rect } from "$lib/layout";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { clampRatio, type PaneNode, type PaneSplit, type SplitDir } from "$lib/session";
+  import { holdWebPages } from "$lib/app/web-holds.svelte.js";
 
   let {
     root,
@@ -26,6 +27,11 @@
     origin: number;
     size: number;
   } | null>(null);
+
+  // 끄는 동안 브라우저 타일 페이지는 뒤로 — 앞이면 늦게 따라오는 페이지가 이웃 타일 · 분할선을 덮는다
+  $effect(() => {
+    if (drag !== null) return holdWebPages("split");
+  });
 
   function px(l: Len, total: number) {
     return toPx(l, total);

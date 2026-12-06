@@ -13,7 +13,7 @@ description (rows that a one-line summary covers have no ⓘ). Circumstances, ex
 
 ## General
 
-The rows are grouped under four headings: **Display** · **Startup & connections** · **File tiles** · **Session server**.
+The rows are grouped under six headings: **Display** · **Startup & connections** · **File tiles** · **Browser tiles** · **Session server** · **Move settings**.
 
 <a id="app-language"></a>
 ### Language
@@ -102,6 +102,30 @@ How newly opened file tiles (both This PC and remote) show folders. The default 
 - **Details** is a list with size, date and permission columns. Folders expand in place.
 - A tile whose view you changed with the toolbar's view buttons (`Ctrl+1/2/3`) remembers its own view. A new tile opens in the view last picked from a toolbar on this device, and uses this value if there is none. Picking a value here clears the last-picked view, so new tiles open in this value again.
 - The old values "tree" and "navigate" are read as **Details** (the old strings in settings files and layout files still load).
+
+<a id="web-open-links"></a>
+### Open web links
+
+Where web addresses from terminals, documents, conversations and port forwards open. The default is **Browser tile**.
+
+- **Browser tile** opens the page in a new tile beside the tile with the link. **External browser** opens your default browser.
+- `Ctrl+Shift+click` or the second row of the right-click menu opens a link the other way.
+- Not shown in a remote window. Links there always open in that device's browser.
+
+<a id="web-search-engine"></a>
+### Search engine
+
+What you type in a browser tile's address bar opens as an address when it looks like one (`http://` or `https://`, `localhost`, an IP address, `host:port`, or a name with a dot such as `example.com`). Anything else is searched with this engine. The default is **Google**, and **Naver**, **Bing** and **DuckDuckGo** are the other choices.
+
+- A name without a dot, such as `devbox`, is searched too. Open it as `http://devbox` or with a port such as `devbox:8080`.
+- `file:`, `javascript:` and other addresses a browser tile cannot open, and paths such as `C:\...`, are refused and never sent to the search engine.
+- Not shown in a remote window.
+
+<a id="web-site-data"></a>
+### Site data
+
+**Clear** removes the cookies, site storage and cache of browser tiles, so you are signed out of every site. Press it twice to confirm.
+The app's own settings and history stay. All browser tiles share this one profile, which is kept apart from the app.
 
 <a id="settings-export"></a>
 ### Move settings

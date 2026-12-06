@@ -9,9 +9,10 @@
    * Escape 를 포함해 다른 어떤 키 · 클릭도 걷지 않는다 — 걷는 문은 이 폼 하나다(`Ctrl+Shift+B` 도 삼켜진다).
    * 다른 창이 이미 볼트를 열어 두었더라도 이 창의 관문은 그대로 선다.
    * 관문 값은 이 컴포넌트에 산다 — 걷히면 인스턴스와 함께 사라지므로 닫히는 길마다 지우는 장치가 필요 없다.
+   * 마운트(입력 막기)는 열림 즉시, 겉모습은 `veilDrawn()` 뒤 — 그 전에는 투명한 채로 입력만 막는다(`app/veil.svelte.ts` 머리말).
    */
   import { onMount, tick } from "svelte";
-  import { closeVeil } from "$lib/app/veil.svelte.js";
+  import { closeVeil, veilDrawn } from "$lib/app/veil.svelte.js";
   import { pendingPlans } from "$lib/app/pending-plans.svelte.js";
   import { resetVeiledTally, veiledTally } from "$lib/app/operation-notify.svelte.js";
   import { windowSessionCards } from "$lib/console/window-cards";
@@ -159,7 +160,7 @@
 
 <!-- z-index 115 — 팔레트 · 검색(110) 위, 토스트(120) 아래 · 위험 토스트는 일부러 뚫고 올라오게 둔다 -->
 <!-- 잠금 카드는 볼트 잠금 해제 모달(`dialogs/VaultUnlockDialog.svelte`)과 한 벌(전역 `.lock-card`)이다 -->
-<div class="veil" role="dialog" aria-label={t("app.veil.title")} aria-modal="true">
+<div class="veil" class:undrawn={!veilDrawn()} role="dialog" aria-label={t("app.veil.title")} aria-modal="true">
   <div class="clock">{clock}</div>
 
   <div class="card lock-card glass-raised modal-rise" bind:this={card} tabindex="-1">
@@ -254,6 +255,12 @@
     -webkit-backdrop-filter: blur(18px) saturate(1.1);
     pointer-events: auto; /* 뒤의 화면을 입력에서 가린다 */
     animation: veil-in 140ms ease-out;
+  }
+
+  /* 그리기 전 — 투명해도 입력은 막는다. 풀리는 순간 `veil-in` 이 처음부터 돈다 */
+  .veil.undrawn {
+    opacity: 0;
+    animation: none;
   }
 
   @keyframes veil-in {

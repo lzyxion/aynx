@@ -6,6 +6,7 @@
   import DocEditor from "$lib/DocEditor.svelte";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
   import type { MdBlock } from "$lib/markdown";
+  import type { LinkHow } from "$lib/web/links";
   import type { DocImageCache } from "$lib/doc-images.svelte";
   import { DOC_SPLIT_DEFAULT } from "$lib/doc-edit-preview";
   import type { DocEditView } from "$lib/session";
@@ -68,7 +69,7 @@
     endSplitDrag: (ev: PointerEvent) => void;
     splitKey: (ev: KeyboardEvent) => void;
     onsplit?: (ratio: number) => void;
-    openLink: (href: string) => void;
+    openLink: (href: string, how?: LinkHow) => void;
     openPreviewDocLink: (href: string) => void;
     onjump: (el: HTMLElement) => void;
     codeActions?: ComponentProps<typeof MarkdownBlocks>["codeActions"];

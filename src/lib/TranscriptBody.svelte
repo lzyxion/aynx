@@ -24,7 +24,8 @@
   import { isRemote } from "$lib/ipc";
   import { writeClipboard } from "$lib/clipboard";
   import { toast } from "$lib/toast.svelte.js";
-  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { openWebLink, tileOfTarget } from "$lib/app/web-links.svelte.js";
+  import type { LinkHow } from "$lib/web/links";
   import {
     linkChips,
     liveCut,
@@ -228,10 +229,8 @@
   });
 
   /** 주소는 `MarkdownBlocks` 가 `isWebUrl` 로 이미 걸렀다 */
-  function openLink(href: string) {
-    void openUrl(href).catch((e: unknown) => {
-      console.error(`[aynx] 링크를 열지 못했습니다: ${href}`, e);
-    });
+  function openLink(href: string, how?: LinkHow) {
+    openWebLink(href, { reverse: how?.reverse === true, near: tileOfTarget(how?.from ?? null) });
   }
 
   /** 손잡이는 여는 순간 지역 값으로 묶는다(docs/conventions.md 의 "메뉴를 닫는 코드") */

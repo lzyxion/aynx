@@ -41,6 +41,7 @@ import {
   openDefaultShell,
   openFilesHere,
   openLocalFsPaneHere,
+  openWebPaneHere,
 } from "$lib/app/panes.svelte.js";
 import { closeDock, dockKind, toggleDock } from "$lib/app/dock.svelte.js";
 import { toggleChatDock } from "$lib/app/chat-dock.svelte.js";
@@ -371,6 +372,9 @@ export function runAction(action: string): void {
       break;
     case "open-localfs":
       openLocalFsPaneHere();
+      break;
+    case "open-web":
+      if (!isRemote) openWebPaneHere();
       break;
     case "ai-panel":
       void openAiLaunchPicker();

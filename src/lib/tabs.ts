@@ -15,6 +15,7 @@ import {
   newProducerPane,
   newChatTilePane,
   newQueryPane,
+  newWebPane,
   canonQueryTabs,
   storedRowLimit,
   type QueryScript,
@@ -39,6 +40,7 @@ import {
   type PaneSpec,
   type ProducerSpec,
   type ChatTileSpec,
+  type WebSpec,
   type OrchMark,
   type SplitDir,
   type TabSpec,
@@ -47,6 +49,7 @@ import { DOC_SPLIT_DEFAULT, clampDocSplit } from "$lib/doc-edit-preview";
 import { DOC_ZOOM_DEFAULT, clampDocZoom } from "$lib/doc-zoom";
 import { newProducerChatId, parseOrchMark, parseProducerSpec, saveOrchMark, saveProducerSpec } from "$lib/orchestration/orch-tab";
 import { parseChatTileSpec, saveChatTileSpec } from "$lib/chat-tile/spec";
+import { parseWebSpec, saveWebSpec } from "$lib/web/spec";
 
 /**
  * 탭 배치 파일(`workspaces.json`)의 저장 · 복원 (docs/log/2026-09-03-workspace-restore.md).
@@ -98,6 +101,7 @@ export interface SavedLeaf {
   run?: { runId: string };
   producer?: ProducerSpec;
   chat?: ChatTileSpec;
+  web?: WebSpec;
 }
 
 /** 키 순서가 늘 같아야 한다(자동 저장의 문자열 비교) */
@@ -236,6 +240,7 @@ function saveLeaf(pane: PaneSpec, workspaceKeys: boolean): SavedLeaf {
   if (pane.kind === "run" && pane.run?.runId) out.run = { runId: pane.run.runId };
   if (pane.kind === "producer" && pane.producer) out.producer = saveProducerSpec(pane.producer);
   if (pane.kind === "chat" && pane.chat) out.chat = saveChatTileSpec(pane.chat);
+  if (pane.kind === "web" && pane.web) out.web = saveWebSpec(pane.web);
   return out;
 }
 
@@ -285,7 +290,7 @@ export function serialize(tabs: readonly TabSpec[], activeId: string | null): Ta
 // ---------------------------------------------------------------------------
 
 // 여기 없는 kind 의 잎이 하나라도 있으면 파일 전체가 `null` 로 떨어진다 — 새 타일 종류는 여기에 넣는다.
-const KNOWN_KINDS: readonly PaneKind[] = ["local", "ssh", "sftp", "localfs", "start", "doc", "image", "branches", "diff", "query", "run", "producer", "chat"];
+const KNOWN_KINDS: readonly PaneKind[] = ["local", "ssh", "sftp", "localfs", "start", "doc", "image", "branches", "diff", "query", "run", "producer", "chat", "web"];
 
 // 걷은 종류 — 파일을 버리지 않고 잎만 뺀다. 지우면 옛 파일이 깨진다.
 export const RETIRED_KINDS: readonly string[] = ["plans"];
@@ -441,6 +446,7 @@ function parseLeaf(raw: Record<string, unknown>): SavedLeaf | null {
     const c = parseChatTileSpec(raw.chat);
     if (c) out.chat = c;
   }
+  if (out.kind === "web") out.web = parseWebSpec(raw.web);
   if (out.kind === "ssh" && !out.alias) return null;
   if (out.kind === "sftp" && !out.alias) return null;
   // 경로 없는 문서 잎도 여기서 버리지 않는다 — null 을 돌려주면 파일 전체가 날아간다([`rebindSftp`] 가 뺀다).
@@ -617,6 +623,8 @@ function basePaneFrom(leaf: SavedLeaf, deferSsh: boolean, firstRun: boolean): Pa
       return leaf.chat ? newChatTilePane(leaf.chat) : newStartPane();
     case "query":
       return newQueryPane(leaf.query ?? { connId: "" });
+    case "web":
+      return newWebPane(leaf.web?.url ?? "", leaf.web?.title);
     default:
       return newStartPane();
   }

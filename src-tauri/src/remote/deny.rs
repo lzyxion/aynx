@@ -118,6 +118,24 @@ pub(crate) const UNSUPPORTED: &[&str] = &[
     "focus_window",
     "open_ssh_config",
     "edit_remote_file",
+    // 브라우저 타일 — 페이지는 메인 PC 창 안의 OS 자식 창이라 원격 창에는 그릴 자리가 없다(원격은 자리 표시 + [이 기기에서 열기]).
+    "web_tile_open",
+    "web_tile_bounds",
+    "web_tile_z",
+    "web_tile_visible",
+    "web_tile_sink",
+    "web_tile_snap",
+    "web_tile_navigate",
+    "web_tile_history",
+    "web_tile_bg",
+    "web_tile_theme",
+    "web_tile_focus",
+    "web_tile_focus_app",
+    "web_tile_keys",
+    "web_tile_devtools",
+    "web_tile_close",
+    "web_tile_close_all",
+    "web_tile_clear_data",
 ];
 
 /// 명시 목록이다 — 새 명령은 넷 중 하나에 넣어야 시험이 지난다.
@@ -357,6 +375,7 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "focus_window" => tr!(ko: "메인 PC 창으로 옮기기", en: "focusing a main PC window"),
         "open_ssh_config" => tr!(ko: "SSH 설정 파일을 메인 PC 편집기로 열기", en: "opening the SSH config in a main PC editor"),
         "edit_remote_file" => tr!(ko: "원격 파일을 메인 PC 편집기로 열기", en: "opening a remote file in a main PC editor"),
+        c if c.starts_with("web_tile_") => tr!(ko: "브라우저 타일", en: "browser tiles"),
         // 재확인 — 앱 모달 `remote-dialog.ts` 의 이름과 같은 말.
         "approve_operation" => tr!(ko: "작업안 승인", en: "approving a task plan"),
         "producer_album_start" => tr!(ko: "앨범 시작하기", en: "starting an album"),
@@ -626,6 +645,17 @@ mod tests {
         assert_eq!(class_of("open_ssh_config"), Class::Unsupported);
         assert_eq!(class_of("no_such_command"), Class::Unknown);
         assert_eq!(class_of("plugin:dialog|open"), Class::Unknown);
+    }
+
+    /// 브라우저 타일 명령은 전부 원격 거절 — 새 `web_tile_*` 명령도 이 표로 온다.
+    #[test]
+    fn web_tile_commands_are_unsupported_remotely() {
+        let names: Vec<String> = registered().into_iter().filter(|n| n.starts_with("web_tile_")).collect();
+        assert_eq!(names.len(), 17, "{names:?}");
+        for n in &names {
+            assert_eq!(class_of(n), Class::Unsupported, "{n}");
+            assert_ne!(command_label(n), *n);
+        }
     }
 
     #[test]

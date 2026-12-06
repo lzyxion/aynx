@@ -500,6 +500,7 @@
   style:--chat-dock-px="{width}px"
   data-chat-dock
   data-dock-side={side}
+  data-float
   role="presentation"
   aria-label={t("app.chatDock.aria")}
   inert={!open}

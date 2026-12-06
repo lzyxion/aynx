@@ -12,7 +12,7 @@ export type SessionKind = "local" | "ssh";
  * 값은 배치 파일에 글자 그대로 남는다 — 바꾸지 않는다. 걷은 `"plans"` 잎은 복원이 뺀다(`tabs.ts` 의 `RETIRED_KINDS`).
  * `"sftp"` · 원격 `"doc"`/`"image"` 는 자기 연결을 열지 않고 원본 터미널의 세션을 빌린다 — 열면 비밀번호 · TOFU 를 또 묻는다.
  */
-export type PaneKind = SessionKind | "sftp" | "localfs" | "start" | "doc" | "image" | "branches" | "diff" | "query" | "run" | "producer" | "chat";
+export type PaneKind = SessionKind | "sftp" | "localfs" | "start" | "doc" | "image" | "branches" | "diff" | "query" | "run" | "producer" | "chat" | "web";
 
 export function isFileLeafKind(kind: PaneKind): kind is "doc" | "image" {
   return kind === "doc" || kind === "image";
@@ -307,13 +307,20 @@ export interface PaneSpec {
   historyStreamId?: string;
   /** `host` 가 있으면 `folder` 는 서버 경로다 — 이 PC 의 폴더로 쓰면 안 된다 */
   startProject?: { projectId: string; folder: string; host?: string };
-  /** 칸을 고칠 때는 객체를 통째로 새로 단다 — 분할 복제가 같은 객체를 나눠 든다(`diff` · `query` · `run` · `producer` · `chat` 도 같다) */
+  /** 칸을 고칠 때는 객체를 통째로 새로 단다 — 분할 복제가 같은 객체를 나눠 든다(`diff` · `query` · `run` · `producer` · `chat` · `web` 도 같다) */
   branchGraph?: { projectId: string; branch?: string; name?: string };
   diff?: DiffSpec;
   query?: QuerySpec;
   run?: { runId: string; name?: string };
   producer?: ProducerSpec;
   chat?: ChatTileSpec;
+  web?: WebSpec;
+}
+
+/** 브라우저 타일 — 배치 파일 · 창 이관 · 원격 거울로 나간다. `url` 이 빈 글자면 새 타일(주소 칸) */
+export interface WebSpec {
+  url: string;
+  title?: string;
 }
 
 /** 채팅 타일만의 CLI — `agy` 는 채팅 모양 전용이라 `SideChatCli` · `RoleCli` 에 넣지 않는다(사이드 채팅 · 오케스트레이션에 새지 않게) */

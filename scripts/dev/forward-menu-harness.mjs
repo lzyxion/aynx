@@ -202,8 +202,8 @@ const menu = await ev(`JSON.stringify((() => {
 console.log("menu:", menu);
 const mm = JSON.parse(menu ?? "null");
 check("메뉴 — 줄 2개 · 추가 줄 · 칩 아래 · aria-expanded", mm?.rows?.length === 2 && !!mm?.add && mm?.under && mm?.expanded === "true", menu);
-check("로컬 줄은 열기+중지, 동적은 중지만, 앱 포워드 줄은 없다",
-  mm?.rows?.[0]?.buttons?.length === 2 && mm?.rows?.[1]?.buttons?.length === 1 && !mm.rows.some((r) => /에이전트|47002/.test(r.text)),
+check("로컬 줄은 타일 열기+외부 열기+중지, 동적은 중지만, 앱 포워드 줄은 없다",
+  mm?.rows?.[0]?.buttons?.length === 3 && mm?.rows?.[1]?.buttons?.length === 1 && !mm.rows.some((r) => /에이전트|47002/.test(r.text)),
   JSON.stringify(mm?.rows?.map((r) => r.buttons)));
 console.log("capture menu:", await shot(`${outdir}/fw-menu.png`));
 
@@ -226,13 +226,13 @@ await ev(`(() => { const b = document.querySelector('[data-forward-chip]'); b.di
 await sleep(300);
 check("칩 두 번 = 열고 닫기", (await ev(`!!document.querySelector('[data-forward-menu]')`)) === false);
 
-// 브라우저에서 열기 — 메뉴가 닫히고 opener 가 불린다
+// 외부 브라우저에서 열기 — 메뉴가 닫히고 opener 가 불린다(타일 열기 단추는 옆에 브라우저 타일을 세워 뒤 판정의 배치를 바꾸니 누르지 않는다)
 await ev(`document.querySelector('[data-forward-chip]').click()`);
 await sleep(400);
-await ev(`document.querySelector('[data-forward-row="1"] button').click()`);
+await ev(`document.querySelector('[data-forward-row="1"] [data-forward-open="external"]').click()`);
 await sleep(400);
 const opened = await ev(`JSON.stringify(window.__opened ?? null)`);
-check("브라우저에서 열기 → opener 호출 · 메뉴 닫힘",
+check("외부 브라우저에서 열기 → opener 호출 · 메뉴 닫힘",
   /127\.0\.0\.1:15432/.test(opened ?? "") && (await ev(`!!document.querySelector('[data-forward-menu]')`)) === false, opened);
 
 // 중지 — 동적 줄

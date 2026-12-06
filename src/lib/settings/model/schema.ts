@@ -245,6 +245,13 @@ export interface ProjectsPrefs {
   start_screen?: string;
 }
 
+export interface WebPrefs {
+  /** 안 정함 = 브라우저 타일 */
+  open_links?: string;
+  /** 안 정함 = Google */
+  search_engine?: string;
+}
+
 export interface DockPrefs {
   layout?: string;
 }
@@ -285,6 +292,7 @@ export interface AppSettings {
   vault: VaultPrefs;
   hosts: HostsPrefs;
   files: FilesPrefs;
+  web: WebPrefs;
   projects: ProjectsPrefs;
   dock: DockPrefs;
   plans: PlansPrefs;

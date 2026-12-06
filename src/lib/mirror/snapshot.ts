@@ -149,6 +149,7 @@ export function sanitizePane(p: PaneSpec): PaneSpec {
   keep("run");
   keep("producer");
   keep("chat");
+  keep("web");
   keep("agentLink");
   const q = sanitizeQuery(p.query);
   if (q) out.query = q;

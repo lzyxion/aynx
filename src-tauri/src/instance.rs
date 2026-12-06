@@ -101,6 +101,15 @@ pub const fn remote_port(dev: bool) -> u16 {
 
 pub const WINDOW_TITLE: &str = window_title(DEV);
 
+/// 앱 웹뷰(모든 창)의 브라우저 인자 — `tauri.conf.json` 메인 창의 `additionalBrowserArgs` 와 같은 값(시험이 맞춰 본다). Rust 로 짓는 창
+/// (`handoff` 떼기 · 원격 창)도 이 값을 준다 — 같은 사용자 폴더의 창끼리 다르면 WebView2 가 환경 만들기를 거절한다.
+/// 값을 주면 wry 기본 인자를 통째로 갈아 끼우므로 그 기본(`msWebOOUI` · `msPdfOOUI` · `msSmartScreenProtection` 끔 · 자동 재생 허용)을 함께 적는다.
+/// 개발 빌드의 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`(CDP 포트)는 이 값 뒤에 붙는다(WebView2 문서).
+/// 경고: 색 관리를 끄고 sRGB 로 고정한다(페이지 `web_tile` 의 `PAGE_BROWSER_ARGS` 와 함께). WebView2 가 실행마다 색 관리를 달리 해서 사진
+/// (`web_tile_snap`)과 진짜 페이지 색이 어긋났다(12-06 실측).
+pub const APP_BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --force-color-profile=srgb";
+
 /// `<config_dir>/aynx[-dev]` — **앱이 소유하는 설정 폴더**. 홈을 못 찾으면 `None`(기본값으로만 동작 · 저장은 오류).
 ///
 /// 폴더 이름이 `identifier` 가 아니라 `aynx` 라 asset 스코프도 `$APPCONFIG` 이 아니라 `$CONFIG/aynx/…` 로 적는다
@@ -116,6 +125,19 @@ pub fn data_root() -> Option<PathBuf> {
 
 pub fn home_root() -> Option<PathBuf> {
     Some(dirs::home_dir()?.join(home_dir_name(DEV)))
+}
+
+/// 브라우저 타일 페이지의 WebView2 사용자 폴더 이름 — 앱 웹뷰의 폴더(`EBWebView`) 옆.
+pub const WEB_PROFILE_DIR: &str = "web-profile";
+
+/// `<앱 로컬 데이터>/web-profile` — **브라우저 타일 페이지 전용** WebView2 프로필(`web_tile`). 앱 웹뷰와 쿠키 · 저장소를 나누지 않는다.
+///
+/// 뿌리는 Tauri 의 앱 로컬 데이터 폴더(`%LOCALAPPDATA%\<identifier>` — `EBWebView` 가 있는 곳)라 개발 빌드는 [`apply_to_context`] 의
+/// `-dev` identifier 로 갈린다. `%LOCALAPPDATA%\aynx` 는 쓰지 않는다 — currentUser NSIS 설치 폴더(`%LOCALAPPDATA%\Aynx`)와 같은 자리라
+/// 업데이트 · 제거가 지운다.
+pub fn web_profile_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
+    use tauri::Manager;
+    Some(app.path().app_local_data_dir().ok()?.join(WEB_PROFILE_DIR))
 }
 
 /// asset 프로토콜 스코프 — `tauri.conf.json` 의 `assetProtocol.scope` 와 같은 모양(테스트가 맞춰 본다).
@@ -255,6 +277,17 @@ mod tests {
         assert_eq!(name(config_root()).as_deref(), Some("aynx-dev"));
     }
 
+    /// 브라우저 타일 프로필은 앱 웹뷰 폴더 **옆**이다 — 같은 폴더면 페이지가 앱의 저장소 · 쿠키를 함께 쓴다.
+    #[test]
+    fn web_profile_sits_beside_the_app_webview_folder() {
+        use tauri::Manager;
+        assert_ne!(WEB_PROFILE_DIR, "EBWebView");
+        let app = tauri::test::mock_app();
+        let dir = web_profile_dir(app.handle()).expect("앱 로컬 데이터 폴더");
+        assert_eq!(dir.file_name().and_then(|n| n.to_str()), Some(WEB_PROFILE_DIR));
+        assert_eq!(dir.parent(), app.handle().path().app_local_data_dir().ok().as_deref());
+    }
+
     #[test]
     fn mcp_token_env_is_split() {
         assert_eq!(mcp_token_env(false), "AYNX_MCP_TOKEN");
@@ -308,6 +341,13 @@ mod tests {
                 assert_ne!(*n, home_dir_name(true));
             }
         }
+    }
+
+    #[test]
+    fn app_browser_args_match_tauri_conf() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(conf["app"]["windows"][0]["additionalBrowserArgs"].as_str(), Some(APP_BROWSER_ARGS));
     }
 
     #[test]

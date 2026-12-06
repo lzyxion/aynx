@@ -2016,6 +2016,7 @@ export const app = {
   "tabTemplates.chip.files": "파일",
   "tabTemplates.chip.doc": "문서",
   "tabTemplates.chip.image": "이미지",
+  "tabTemplates.chip.web": "브라우저",
   "tabTemplates.chip.git": "Git",
   "tabTemplates.chip.empty": "빈 타일",
   "tabTemplates.menu.aria": "템플릿 메뉴",

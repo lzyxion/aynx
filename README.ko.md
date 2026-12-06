@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Hyprland 감성의 AI 코딩 에이전트 작업 공간.</b><br>
-  에이전트, 셸, SSH, 파일, DB를 타일로 나란히 띄웁니다.
+  에이전트, 셸, SSH, 파일, DB, 웹 페이지를 타일로 나란히 띄웁니다.
 </p>
 
 <p align="center">

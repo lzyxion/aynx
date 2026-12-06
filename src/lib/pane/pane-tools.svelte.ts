@@ -24,6 +24,8 @@ export interface PaneTools {
   iconBusy?: () => string | null;
   /** 좁으면 이름이 먼저 준다(기본은 도구 칸이 먼저) — 문서 타일의 [저장] 이 잘리지 않게 */
   keepBar?: boolean;
+  /** 이름 묶음이 이름 길이와 관계없이 같은 폭이다 — 도구줄이 이름에 밀리지 않게(브라우저 타일). 폭은 `PaneHeader` 가 정한다 */
+  fixedName?: boolean;
   /**
    * 머리줄 이름 자리에 설 글자(채팅 타일 · 터미널 AI 타일의 대화 제목 — SSH 면 호스트 조각은 `PaneHeader` 가 붙인다) — 이 머리줄 글자만 바뀌고 탭 · 목록 · 알림의 이름(`paneName`)은 그대로다.
    * `null` 이면 타일 이름. 섰을 때의 폭 상한 · 칩보다 먼저 지키는 몫은 `PaneHeader` 가 정한다.

@@ -175,6 +175,7 @@ export const SETTINGS_SECTION_NAMES = [
   "messenger",
   "shell",
   "files",
+  "web",
   "hosts",
   "projects",
   "plans",

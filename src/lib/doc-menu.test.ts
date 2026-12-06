@@ -37,6 +37,20 @@ describe("docMenuItems — 읽기", () => {
     expect(ids(pickDocRows(rows, (k) => k === "open-link" || k === "copy-link", false))).toEqual(["open-link", "copy-link"]);
   });
 
+  it("웹 링크는 반대쪽 한 줄이 더 서고, 폰의 링크 메뉴도 그 줄을 남긴다 — 문서 링크 · 원격 창(`linkTo` 없음)은 한 줄", () => {
+    const rows = docMenuItems({ ...read, link: "https://x", linkTo: "tile" }, tr);
+    expect(ids(rows).slice(0, 3)).toEqual(["open-link", "open-link-other", "copy-link"]);
+    expect(rows[0]).toMatchObject({ icon: "globe" });
+    expect(rows[1]).toMatchObject({ label: "pane.menu.open_link.external", icon: "external" });
+    expect(ids(pickDocRows(rows, (k) => k === "open-link" || k === "open-link-other" || k === "copy-link", false))).toEqual([
+      "open-link",
+      "open-link-other",
+      "copy-link",
+    ]);
+    expect(ids(docMenuItems({ ...read, link: "./other.md" }, tr)).slice(0, 2)).toEqual(["open-link", "copy-link"]);
+    expect(docMenuItems({ ...read, link: "./other.md" }, tr)[0]).toMatchObject({ icon: "external" });
+  });
+
   it("고른 글 · 링크가 없으면 모두 선택부터 — 편집할 수 없으면 편집이 없다", () => {
     const rows = docMenuItems({ ...read, canEdit: false }, tr);
     expect(ids(rows)).toEqual(["select-all", "find"]);

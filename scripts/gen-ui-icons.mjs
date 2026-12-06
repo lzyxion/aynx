@@ -555,6 +555,8 @@ const WANTED = [
   ["minimap", "material-symbols:picture-in-picture-outline-rounded"],
   // 설정 › 지침 — 지침이 써지는 파일(`→ 경로`)
   ["arrow-right", "material-symbols:arrow-forward-rounded"],
+  // 브라우저 타일(2026-12-05) — 타일 아이콘 · 독 칸 · 팔레트 줄
+  ["globe", "material-symbols:language-rounded"],
 ];
 
 /**

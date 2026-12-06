@@ -10,7 +10,7 @@
   import { iconRef } from "$lib/host-icons";
   import { aiIconName, shellIconName } from "$lib/pane-icons";
   import { shellColumn } from "$lib/launcher";
-  import { DEFAULT_TEXT_WIDTH, gridColumn, gridTemplate, launchLayout, type LaunchCell } from "$lib/dock-launch-layout";
+  import { DEFAULT_ROW_WIDTH, gridColumn, launchLayout, rowTemplate } from "$lib/dock-launch-layout";
   import { effectiveDefaultShellId, offeredAiClis, shellInfoLabel, shellLabel, type AiCli, type ShellInfo } from "$lib/session";
   import { noneInstalled } from "$lib/app/ai-none-notice";
   import { addLocal, detectedAiClis, knownAiClis, knownShellList, noteShellMenuAi, openAiPaneHere, openChatTileHere, refreshKnownAiClis } from "$lib/app/panes.svelte.js";
@@ -21,6 +21,7 @@
   import { shortcutTitle } from "$lib/status-items";
   import { settings } from "$lib/settings.svelte.js";
   import { keepAwakeOn, keepAwakeSupported, toggleKeepAwake } from "$lib/app/keep-awake.svelte.js";
+  import { isRemote } from "$lib/ipc";
 
   /**
    * 독의 실행 단추 — 항목은 전부 메뉴 통로(`runOnMenu` · `runAfterClose`)를 지난다: 스냅샷 → (메뉴와 독) 닫기 → 실행(docs/conventions.md).
@@ -28,7 +29,9 @@
    * 셸 메뉴 · 백드롭은 독 안의 DOM 이다 — 밖이면 독의 바깥 누르기 감지가 메뉴 줄을 누르는 순간 독을 접는다. 독이 쉬는 동안
    * `transform` 이 없고 흐림은 `::before` 에만 걸려(`theme.css`) 안쪽 `fixed` 의 기준은 창 그대로다.
    * 채팅 모양 설정이 켜지면 AI 칸(Claude Code · Codex · Antigravity)의 누르기는 `[ai] launch_form` 모양 · 우클릭 = 두 모양 메뉴 — 꺼지면 터미널만.
-   * AI 칸이 셋 이상이면 글자 칸 자리 한 줄에 같은 폭으로 — 이름이 다 안 들어가면 배지만, 배지도 안 들어가면 한 줄에 둘(`launchLayout`).
+   * 줄마다 따로 잡는 격자다(`launchLayout`): 1줄 = 셸 + 로컬 파일 · 브라우저 · 잠자기 방지, 2줄 = AI 칸 + 지난 대화 · 오케스트레이션.
+   * 아이콘은 줄 오른쪽 끝에 붙고, 셸 칸이 아이콘 칸보다 좁아지는 좁은 독은 아이콘을 두 열로 쌓는다.
+   * AI 칸이 셋 이상이면 2줄 한 줄에 같은 폭 — 이름이 다 안 들어가면 배지만, 배지도 안 들어가면 한 줄에 둘.
    */
   let {
     onclose,
@@ -77,27 +80,22 @@
   const aiItems = $derived(clis ? offeredAiClis(clis, settings.disabledAgents) : []);
   const noAiInstalled = $derived(clis !== null && noneInstalled(clis));
 
-  const iconKeys = $derived(
-    keepAwakeSupported()
-      ? ["localfs", "keep-awake", "folder-conversations", "orchestration-start"]
-      : ["localfs", "folder-conversations", "orchestration-start"],
+  /** 브라우저 칸은 원격 창에 없다 — 페이지는 메인 PC 창에만 선다 */
+  const webOn = !isRemote;
+  /** 1줄 아이콘 — 있는 것만 센다(빠지면 셸 칸이 넓어진다) */
+  const topKeys = $derived(["localfs", ...(webOn ? ["web"] : []), ...(keepAwakeSupported() ? ["keep-awake"] : [])]);
+  const BOTTOM_KEYS = ["folder-conversations", "orchestration-start"];
+  const iconKeys = $derived([...topKeys, ...BOTTOM_KEYS]);
+  /** 1줄 전체 폭을 잰다 — 독 폭만 따르고 칸 배치와 무관해 되먹임이 없다 */
+  let rowWidth = $state<number | undefined>(undefined);
+  const layout = $derived(
+    launchLayout(noAiInstalled ? 1 : aiItems.length, topKeys.length, BOTTOM_KEYS.length, rowWidth || DEFAULT_ROW_WIDTH),
   );
-  /** 셸 칸은 늘 글자 칸 자리 전체라 그 폭을 잰다 — AI 배치가 바뀌어도 이 폭은 그대로라 되먹임이 없다 */
-  let textWidth = $state<number | undefined>(undefined);
-  const layout = $derived(launchLayout(noAiInstalled ? 1 : aiItems.length, iconKeys.length, textWidth || DEFAULT_TEXT_WIDTH));
   const chatOn = $derived(settings.chatTile && !noAiInstalled);
   /** 이 칸이 채팅 모양으로도 열린다 — 아니면 우클릭 메뉴도 없다 */
   function chatCli(id: string): boolean {
     return chatOn && chatTileCli(id);
   }
-  /** 목록에 없는 칸은 그리지 않으니 첫 자리로 둔다 */
-  function iconAt(key: string): LaunchCell {
-    return layout.icons[iconKeys.indexOf(key)] ?? { row: 1, col: 3, span: 1 };
-  }
-  const filesAt = $derived(iconAt("localfs"));
-  const awakeAt = $derived(iconAt("keep-awake"));
-  const convAt = $derived(iconAt("folder-conversations"));
-  const orchAt = $derived(iconAt("orchestration-start"));
 
   type LaunchAi = Pick<AiCli, "command" | "id" | "name">;
   /** `keyed` 면 바깥 누르기로 닫아도 칸으로 포커스를 돌려준다 · `ai` 가 있으면 그 CLI 의 모양 메뉴, 없으면 셸 메뉴 */
@@ -253,65 +251,91 @@
   );
   const filesName = $derived(t("app.dock.launch.localfs"));
   const filesTip = $derived(tip(filesName, "open-localfs"));
+  const webTip = $derived(t("commands.palette.action.openWeb"));
   const awakeName = $derived(t("app.keepAwake.label"));
   const awakeTip = $derived(t(keepAwakeOn() ? "app.keepAwake.on" : "app.keepAwake.off"));
 </script>
 
-<div class="launch" role="group" aria-label={t("app.dock.launch.aria")} data-dock-launch style:grid-template-columns={gridTemplate(layout)}>
-  <button type="button" class="tile text" data-launch="shell" data-shell-id={defaultId ?? ""} title={shellTitle}
-    aria-label={shellAria} bind:this={tileEl} bind:clientWidth={textWidth} onclick={openDefault} oncontextmenu={onTileContext} onkeydown={onTileKey}
-    style:grid-row={layout.shell.row} style:grid-column={gridColumn(layout.shell)}>
-    <span class="badge"><HostIcon icon={iconRef(shellIconName(defaultId))} size={LOGO_PX} mono /></span>
-    <span class="lbl">{defaultName}</span>
-  </button>
-
-  <!-- 모르는 CLI 에는 지어낸 로고를 붙이지 않는다 -->
-  {#each aiItems as cli, i (cli.id)}
-    {@const logo = aiIconName(cli.id)}
-    {@const at = layout.ais[i]}
-    {@const chat = chatCli(cli.id)}
-    <button type="button" class="tile text" class:bare={!layout.aiLabels} data-launch="ai" data-ai-id={cli.id} title={cli.name} aria-label={cli.name}
-      onclick={() => pickAi(cli)} oncontextmenu={chat ? (ev) => onTileContext(ev, cli) : undefined}
-      onkeydown={chat ? (ev) => onTileKey(ev, cli) : undefined}
-      style:grid-row={at?.row} style:grid-column={at ? gridColumn(at) : undefined}>
-      <span class="badge">{#if logo}<AiGlyph name={logo} size={LOGO_PX} mono />{:else}<UiIcon name="ai" size={LOGO_PX} />{/if}</span>
-      {#if layout.aiLabels}<span class="lbl">{cli.name}</span>{/if}
-    </button>
-  {/each}
-  {#if noAiInstalled}
-    {@const at = layout.ais[0]}
-    <button type="button" class="tile text add" data-launch="ai-install" title={t("app.dock.launch.installAiTip")}
-      onclick={openAiSettings} style:grid-row={at?.row} style:grid-column={at ? gridColumn(at) : undefined}>
-      <span class="badge"><UiIcon name="plus" size={LOGO_PX} /></span>
-      <span class="lbl">{t("app.dock.launch.installAi")}</span>
-    </button>
-  {/if}
-
-  <button type="button" class="tile icon" data-launch="localfs" title={filesTip} aria-label={filesTip}
-    onclick={() => act("open-localfs")} style:grid-row={filesAt.row} style:grid-column={gridColumn(filesAt)}>
-    <span class="ico"><UiIcon name="folder-open" size={ICON_PX} filled /></span>
-  </button>
-  {#if keepAwakeSupported()}
-    <!-- 토글은 독을 닫지 않는다 — 바뀐 상태를 그 자리에서 보게 -->
-    <button type="button" class="tile icon" class:on={keepAwakeOn()} data-launch="keep-awake" title={awakeTip}
-      aria-label={awakeName} aria-pressed={keepAwakeOn()} onclick={toggleKeepAwake}
-      style:grid-row={awakeAt.row} style:grid-column={gridColumn(awakeAt)}>
-      <span class="ico"><UiIcon name="away" size={ICON_PX} /></span>
-    </button>
-  {/if}
-  <button type="button" class="tile icon" data-launch="folder-conversations" title={convTip} aria-label={convTip}
-    onclick={() => act("folder-conversations")} style:grid-row={convAt.row} style:grid-column={gridColumn(convAt)}>
-    <span class="ico"><UiIcon name="conversations" size={ICON_PX} /></span>
-  </button>
-  <!-- 칸 id 는 저장된 배치 때문에 `orchestration-start` 그대로 — 누르면 `orchestration-board` -->
-  <button type="button" class="tile icon" data-launch="orchestration-start" title={orchTip} aria-label={orchTip}
-    onclick={() => act("orchestration-board")} style:grid-row={orchAt.row} style:grid-column={gridColumn(orchAt)}>
-    <!-- 로고는 헤드폰 그대로 — 상태로 바꾸지 않는다(사용자 결정). 상태는 개수 배지만 -->
-    <span class="ico"><UiIcon name="orchestra" size={ICON_PX} /></span>
-    {#if orchPulse.live > 0}
-      <span class="orch-badge" class:attention={orchPulse.attention} data-orch-badge={orchPulse.live} aria-hidden="true">{orchPulse.live}</span>
+<!-- 아이콘 칸은 `layout.icons` 가 정한 줄에 선다 — 좁은 독(`stacked`)은 잠자기 방지 · 오케스트레이션이 아랫줄로 내려간다 -->
+{#snippet iconTiles(row: number)}
+  {#each iconKeys as key, j (key)}
+    {@const at = layout.icons[j]}
+    {#if at?.row === row}
+      {#if key === "localfs"}
+        <button type="button" class="tile icon" data-launch="localfs" title={filesTip} aria-label={filesTip}
+          onclick={() => act("open-localfs")} style:grid-column={gridColumn(at)}>
+          <span class="ico"><UiIcon name="folder-open" size={ICON_PX} filled /></span>
+        </button>
+      {:else if key === "web"}
+        <button type="button" class="tile icon" data-launch="web" title={webTip} aria-label={webTip}
+          onclick={() => act("open-web")} style:grid-column={gridColumn(at)}>
+          <span class="ico"><UiIcon name="globe" size={ICON_PX} /></span>
+        </button>
+      {:else if key === "keep-awake"}
+        <!-- 토글은 독을 닫지 않는다 — 바뀐 상태를 그 자리에서 보게 -->
+        <button type="button" class="tile icon" class:on={keepAwakeOn()} data-launch="keep-awake" title={awakeTip}
+          aria-label={awakeName} aria-pressed={keepAwakeOn()} onclick={toggleKeepAwake} style:grid-column={gridColumn(at)}>
+          <span class="ico"><UiIcon name="away" size={ICON_PX} /></span>
+        </button>
+      {:else if key === "folder-conversations"}
+        <button type="button" class="tile icon" data-launch="folder-conversations" title={convTip} aria-label={convTip}
+          onclick={() => act("folder-conversations")} style:grid-column={gridColumn(at)}>
+          <span class="ico"><UiIcon name="conversations" size={ICON_PX} /></span>
+        </button>
+      {:else if key === "orchestration-start"}
+        <!-- 칸 id 는 저장된 배치 때문에 `orchestration-start` 그대로 — 누르면 `orchestration-board` -->
+        <button type="button" class="tile icon" data-launch="orchestration-start" title={orchTip} aria-label={orchTip}
+          onclick={() => act("orchestration-board")} style:grid-column={gridColumn(at)}>
+          <!-- 로고는 헤드폰 그대로 — 상태로 바꾸지 않는다(사용자 결정). 상태는 개수 배지만 -->
+          <span class="ico"><UiIcon name="orchestra" size={ICON_PX} /></span>
+          {#if orchPulse.live > 0}
+            <span class="orch-badge" class:attention={orchPulse.attention} data-orch-badge={orchPulse.live} aria-hidden="true">{orchPulse.live}</span>
+          {/if}
+        </button>
+      {/if}
     {/if}
-  </button>
+  {/each}
+{/snippet}
+
+<div class="launch" role="group" aria-label={t("app.dock.launch.aria")} data-dock-launch>
+  <div class="launch-row" style:grid-template-columns={rowTemplate(layout.rows[0])} bind:clientWidth={rowWidth}>
+    <button type="button" class="tile text" class:bare={!layout.shellLabel} data-launch="shell" data-shell-id={defaultId ?? ""}
+      title={shellTitle} aria-label={shellAria} bind:this={tileEl} onclick={openDefault} oncontextmenu={onTileContext} onkeydown={onTileKey}
+      style:grid-column="1">
+      <span class="badge"><HostIcon icon={iconRef(shellIconName(defaultId))} size={LOGO_PX} mono /></span>
+      {#if layout.shellLabel}<span class="lbl">{defaultName}</span>{/if}
+    </button>
+    {@render iconTiles(1)}
+  </div>
+
+  {#each layout.rows.slice(1) as shape, k (k)}
+    {@const row = k + 2}
+    <div class="launch-row" style:grid-template-columns={rowTemplate(shape)}>
+      <!-- 모르는 CLI 에는 지어낸 로고를 붙이지 않는다 -->
+      {#each aiItems as cli, i (cli.id)}
+        {@const at = layout.ais[i]}
+        {#if at?.row === row}
+          {@const logo = aiIconName(cli.id)}
+          {@const chat = chatCli(cli.id)}
+          <button type="button" class="tile text" class:bare={!layout.aiLabels} data-launch="ai" data-ai-id={cli.id} title={cli.name}
+            aria-label={cli.name} onclick={() => pickAi(cli)} oncontextmenu={chat ? (ev) => onTileContext(ev, cli) : undefined}
+            onkeydown={chat ? (ev) => onTileKey(ev, cli) : undefined} style:grid-column={gridColumn(at)}>
+            <span class="badge">{#if logo}<AiGlyph name={logo} size={LOGO_PX} mono />{:else}<UiIcon name="ai" size={LOGO_PX} />{/if}</span>
+            {#if layout.aiLabels}<span class="lbl">{cli.name}</span>{/if}
+          </button>
+        {/if}
+      {/each}
+      {#if noAiInstalled && layout.ais[0]?.row === row}
+        <button type="button" class="tile text add" class:bare={!layout.aiLabels} data-launch="ai-install"
+          title={t("app.dock.launch.installAiTip")} aria-label={t("app.dock.launch.installAi")}
+          onclick={openAiSettings} style:grid-column={gridColumn(layout.ais[0])}>
+          <span class="badge"><UiIcon name="plus" size={LOGO_PX} /></span>
+          {#if layout.aiLabels}<span class="lbl">{t("app.dock.launch.installAi")}</span>{/if}
+        </button>
+      {/if}
+      {@render iconTiles(row)}
+    </div>
+  {/each}
 </div>
 
 {#if menu}
@@ -360,12 +384,18 @@
 
 <style>
   /* 단색 로고(`HostIcon mono`)의 안쪽 무늬 구멍은 `--mono-cut` 색으로 메운다 — 그 아래 판 색과 같아야 한다 */
+
+  /* 여백 · 간격 · 칸 크기는 `dock-launch-layout.ts` 의 셈과 맞춘다 — 열은 줄마다 `rowTemplate` */
   .launch {
     flex: 0 0 auto;
     padding: 0 var(--space-3) var(--space-3);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .launch-row {
     display: grid;
-    /* `dock-launch-layout.ts` 의 열 셈과 맞춘다 — 실제 값은 `gridTemplate`(AI 한 줄이면 글자 칸 자리를 더 잘게 나눈다) */
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px 52px;
     grid-auto-rows: 52px;
     gap: 6px;
   }

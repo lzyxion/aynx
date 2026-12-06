@@ -153,7 +153,7 @@
   style:--floating-status-inset={bottomInset}
   role="toolbar" tabindex={blocked ? -1 : 0} aria-label={t("app.start.favorites.aria")}
   hidden={blocked} bind:this={root} onfocusin={focusIn} onfocusout={focusOut}>
-  <div class="floating-status-panel" class:expanded aria-hidden={!expanded} inert={!expanded} bind:this={panel}>
+  <div class="floating-status-panel" class:expanded aria-hidden={!expanded} inert={!expanded} data-float bind:this={panel}>
     {@render children()}
   </div>
 </div>

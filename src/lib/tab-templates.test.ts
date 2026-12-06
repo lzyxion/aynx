@@ -12,6 +12,7 @@ import {
   freshChatLeaves,
   hasRelativeFolders,
   leafChip,
+  leafTarget,
   parseTemplates,
   rebaseTemplate,
   relativizeFolder,
@@ -31,7 +32,7 @@ import {
   type TabTemplate,
 } from "$lib/tab-templates";
 import { freshAgentAutorun } from "$lib/agent-sessions";
-import { leafOf, newChatTilePane, newLocalPane, newProjectStartPane, newQueryPane, newRunPane, newSshPane, type PaneNode } from "$lib/session";
+import { leafOf, newChatTilePane, newLocalPane, newProjectStartPane, newQueryPane, newRunPane, newSshPane, newWebPane, type PaneNode } from "$lib/session";
 import { parseNode, type SavedLeaf, type SavedNode } from "$lib/tabs";
 import type { ChatTileSpec } from "$lib/session/spec";
 
@@ -229,6 +230,14 @@ describe("미리보기 · 요약", () => {
       { chip: "db", n: 1 },
     ]);
     expect(leafChip({ kind: "ssh", alias: "x", autorun: "codex" })).toBe("ai");
+  });
+
+  it("브라우저 타일은 웹 칩 · 대상은 사이트", () => {
+    const { root } = templateFromTree(leafOf(newWebPane("https://www.example.com/a", "Example")), null);
+    expect(root).toEqual({ kind: "web", web: { url: "https://www.example.com/a", title: "Example" } });
+    expect(leafChip(root as SavedLeaf)).toBe("web");
+    expect(leafTarget(root as SavedLeaf)).toEqual({ site: "example.com" });
+    expect(leafTarget({ kind: "web", web: { url: "" } })).toEqual({});
   });
 });
 

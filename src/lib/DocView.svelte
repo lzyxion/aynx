@@ -15,6 +15,8 @@
    */
   import { onDestroy, tick, untrack } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { linkMenuTargetHere, openWebLink } from "$lib/app/web-links.svelte.js";
+  import type { LinkHow } from "$lib/web/links";
   import CodeView from "$lib/CodeView.svelte";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
   import type DocEditor from "$lib/DocEditor.svelte";
@@ -418,8 +420,9 @@
     rootEl?.focus({ preventScroll: true });
   }
 
-  /** `MarkdownBlocks` 가 이미 `http`/`https` 만 넘긴다 */
-  function openLink(href: string) {
+  /** 본문 클릭은 `MarkdownBlocks` 가 `http`/`https` 만 넘긴다 · 메뉴는 `reverse` 만 준다 */
+  function openLink(href: string, how?: Partial<LinkHow>) {
+    if (openWebLink(href, { reverse: how?.reverse === true, near: paneId ?? null })) return;
     void openUrl(href).catch((e: unknown) => {
       console.error(`[aynx] 링크를 열지 못했습니다: ${href}`, e);
     });
@@ -885,6 +888,7 @@
       {
         mode: "read",
         link,
+        linkTo: linkMenuTargetHere(link),
         hasSelection: sel !== "",
         canFind: findable,
         canEdit,
@@ -899,7 +903,7 @@
       only === "bar"
         ? pickDocRows(all, (key) => key !== "copy" && key !== "select-all", true)
         : only === "link"
-          ? pickDocRows(all, (key) => key === "open-link" || key === "copy-link", false)
+          ? pickDocRows(all, (key) => key === "open-link" || key === "open-link-other" || key === "copy-link", false)
           : all;
     if (rows.length === 0) return;
     onmenu(x, y, { rows, run: (key) => runReadMenu(key, { box, link, sel }, readActions) });

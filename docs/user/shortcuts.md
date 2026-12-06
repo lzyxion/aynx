@@ -97,6 +97,12 @@ here. The combinations below are defaults — ones you changed in Settings › S
   is active, and are changed in the "File tiles" group of Settings › Shortcuts. The size in icons view is `Ctrl+wheel`.
 - `Esc` clears the selection.
 
+## Browser tiles
+
+- Edit address `Ctrl+L` · page developer tools `F12` work only while that tile is active, and are changed in the "Browser tiles" group of Settings › Shortcuts.
+- App shortcuts keep working while a page has the keyboard. Editing, finding, printing, zooming and reloading keys stay with the page.
+- `Ctrl+Shift+click` on a link opens it the other way from [Open web links](settings.md#web-open-links).
+
 ## Mouse
 
 - The gestures of dragging the header (move tile · to a new tab · to a new window) work only while the tile header is visible. The header can be hidden in Settings ›

@@ -226,6 +226,7 @@
   <div
     class="rcard"
     class:danger={model.risk === "dangerous"}
+    data-float={op.operationId}
     role="group"
     aria-live="off"
     aria-label={t("app.review.label")}

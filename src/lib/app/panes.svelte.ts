@@ -23,6 +23,7 @@ import {
   newLocalFsPane,
   newLocalPane,
   newSftpPane,
+  newWebPane,
   offeredAiClis,
   type AiCli,
   type DocMode,
@@ -57,6 +58,7 @@ import { focusPaneBody } from "$lib/pane/focus";
 import { isRemote } from "$lib/app/window.svelte.js";
 import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { chatTileCliOk } from "$lib/chat-tile/spec";
+import { webUrlAllowed } from "$lib/web/url";
 import {
   activeTab,
   adoptPane,
@@ -299,6 +301,27 @@ export function lastShellMenuAi(): string | null {
 
 export function openLocalFsPaneHere(): void {
   openPaneHere(withLastFileUi(newLocalFsPane()));
+}
+
+// ── 브라우저 타일 ──
+
+/** 빈 주소 = 주소 칸에 포커스를 둔 새 타일 */
+export function openWebPaneHere(url = ""): void {
+  openPaneHere(newWebPane(url));
+}
+
+/** 페이지가 알린 주소 · 제목을 명세에 — 배치 저장 · 템플릿 · 원격 거울이 이 값을 본다. 같은 값이면 쓰지 않는다 */
+export function noteWebPage(paneId: string, url: string, title: string): void {
+  if (!webUrlAllowed(url)) return;
+  const name = title.trim();
+  for (const tab of residentWindowTabs()) {
+    const pane = findPane(tab.root, paneId);
+    if (!pane) continue;
+    if (pane.kind !== "web") return;
+    if (pane.web?.url === url && (pane.web.title ?? "") === name) return;
+    pane.web = name ? { url, title: name } : { url };
+    return;
+  }
 }
 
 /**

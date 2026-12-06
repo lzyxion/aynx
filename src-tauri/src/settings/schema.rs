@@ -34,6 +34,8 @@ pub struct AppSettings {
     pub hosts: HostsPrefs,
     #[serde(default, skip_serializing_if = "FilesPrefs::is_default")]
     pub files: FilesPrefs,
+    #[serde(default, skip_serializing_if = "WebPrefs::is_default")]
+    pub web: WebPrefs,
     #[serde(default, skip_serializing_if = "ProjectsPrefs::is_default")]
     pub projects: ProjectsPrefs,
     #[serde(default, skip_serializing_if = "DockPrefs::is_default")]
@@ -64,6 +66,7 @@ impl Default for AppSettings {
             vault: VaultPrefs::default(),
             hosts: HostsPrefs::default(),
             files: FilesPrefs::default(),
+            web: WebPrefs::default(),
             projects: ProjectsPrefs::default(),
             dock: DockPrefs::default(),
             plans: PlansPrefs::default(),
@@ -119,6 +122,23 @@ pub struct FilesPrefs {
 impl FilesPrefs {
     pub fn is_default(&self) -> bool {
         *self == FilesPrefs::default()
+    }
+}
+
+/// 브라우저 타일. 읽는 쪽은 프런트뿐이고 여기는 왕복만 한다.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct WebPrefs {
+    /// 앱 안 웹 링크를 열 곳 — `"external"`(외부 브라우저)만 적힌다. 없으면 브라우저 타일.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_links: Option<String>,
+    /// 주소 칸에서 주소가 아닌 글을 보낼 검색 엔진 — 기본(`"google"`)이 아닐 때만 적힌다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_engine: Option<String>,
+}
+
+impl WebPrefs {
+    pub fn is_default(&self) -> bool {
+        *self == WebPrefs::default()
     }
 }
 

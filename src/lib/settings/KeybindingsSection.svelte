@@ -24,15 +24,18 @@
   const TERM_ACTIONS: ActionDef[] = actionsByScope("terminal");
   const GLOBAL_ACTIONS: ActionDef[] = actionsByScope("global");
   const FILE_ACTIONS: ActionDef[] = actionsByScope("files");
+  const WEB_ACTIONS: ActionDef[] = actionsByScope("web");
   const SCOPE_LABEL: Record<ActionScope, Key> = {
     terminal: "settings.keys.scope.terminal",
     global: "settings.keys.scope.global",
     files: "settings.keys.scope.files",
+    web: "settings.keys.scope.web",
   };
   const KEY_GROUPS: { scope: ActionScope; actions: ActionDef[] }[] = [
     { scope: "terminal", actions: TERM_ACTIONS },
     { scope: "global", actions: GLOBAL_ACTIONS },
     { scope: "files", actions: FILE_ACTIONS },
+    { scope: "web", actions: WEB_ACTIONS },
   ];
 
   let recording = $state<string | null>(null);
@@ -93,7 +96,7 @@
     if (!isBindableKey(ev)) return;
     const combo = comboFromEvent(ev);
     if (!combo) return;
-    const def = [...TERM_ACTIONS, ...GLOBAL_ACTIONS, ...FILE_ACTIONS].find((a) => a.id === id);
+    const def = KEY_GROUPS.flatMap((g) => g.actions).find((a) => a.id === id);
     if (!def) {
       recording = null;
       return;

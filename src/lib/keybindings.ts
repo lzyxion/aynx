@@ -12,8 +12,10 @@ import type { Key } from "$lib/i18n/keys";
 /**
  * `files` 는 파일 타일이 활성일 때만 잡는 층이다(실행은 `browser/file-keys.ts`). 같은 창 keydown 을 전역 층과 함께 지나
  * 두 층에 같은 조합이 걸리면 둘 다 돈다 — 충돌 판정([`sharesKeys`])에서는 `files` 와 `global` 을 한 이름공간으로 본다.
+ * `web` 은 브라우저 타일 층이다 — 페이지가 키보드를 쥐면 Rust 가 가로채 넘긴다(`web/page-keys.ts`). 전역 층과 같은 집합으로 가로채므로
+ * 충돌 판정에서는 `web` 과 `global` 도 한 이름공간이다.
  */
-export type ActionScope = "terminal" | "global" | "files";
+export type ActionScope = "terminal" | "global" | "files" | "web";
 
 export interface ActionDef {
   /** `settings.toml` 의 키다 — 바꾸면 저장해 둔 오버라이드가 조용히 기본값으로 돌아간다(모르는 id 는 무시된다) */
@@ -123,6 +125,9 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: "files-places", scope: "files", def: "F9" },
   { id: "files-filter", scope: "files", def: "Ctrl+KeyI" },
   { id: "files-preview", scope: "files", def: "F11" },
+  // ── 브라우저 타일 ── 전역 기본값과 겹치지 않는 조합만 고른다(같은 가로채기 집합에 든다)
+  { id: "web-address", scope: "web", def: "Ctrl+KeyL" },
+  { id: "web-devtools", scope: "web", def: "F12" },
 ];
 
 /** 손으로 아홉 줄을 적으면 오타 하나가 남의 설정 파일의 죽은 id 가 된다. 형식은 [`tabIndexOf`] · [`actionLabel`] 의 정규식과 같다 */
@@ -424,6 +429,7 @@ export interface ResolvedBindings {
   terminal: Map<string, string>;
   global: Map<string, string>;
   files: Map<string, string>;
+  web: Map<string, string>;
   effective: Record<string, string>;
 }
 
@@ -432,8 +438,9 @@ export function resolveBindings(overrides: Overrides = {}): ResolvedBindings {
   const terminal = new Map<string, string>();
   const global = new Map<string, string>();
   const files = new Map<string, string>();
+  const web = new Map<string, string>();
   const effective: Record<string, string> = {};
-  const maps = { terminal, global, files };
+  const maps = { terminal, global, files, web };
 
   for (const action of ACTIONS) {
     const combo = effectiveCombo(action.id, overrides);
@@ -441,7 +448,7 @@ export function resolveBindings(overrides: Overrides = {}): ResolvedBindings {
     effective[action.id] = combo;
     maps[action.scope].set(combo, action.id); // last-wins
   }
-  return { terminal, global, files, effective };
+  return { terminal, global, files, web, effective };
 }
 
 export interface Conflict {
@@ -450,15 +457,17 @@ export interface Conflict {
   ids: string[];
 }
 
+/** 타일 층(`files` · `web`)은 저마다 전역 층과만 이름공간을 나눈다 — 두 타일 층끼리는 한 번에 하나만 활성이다 */
 export function sharesKeys(a: ActionScope, b: ActionScope): boolean {
   if (a === b) return true;
-  return (a === "files" && b === "global") || (a === "global" && b === "files");
+  const tile = (s: ActionScope) => s === "files" || s === "web";
+  return (tile(a) && b === "global") || (a === "global" && tile(b));
 }
 
-/** 경고만 한다. 터미널 층은 진입점이 달라 따로 센다. `files` 묶음은 파일 액션이 하나라도 낀 조합만 적는다(전역끼리는 `global` 이 적는다) */
+/** 경고만 한다. 터미널 층은 진입점이 달라 따로 센다. 타일 층 묶음은 그 층 액션이 하나라도 낀 조합만 적는다(전역끼리는 `global` 이 적는다) */
 export function conflicts(overrides: Overrides = {}): Conflict[] {
   const out: Conflict[] = [];
-  for (const scope of ["terminal", "global", "files"] as const) {
+  for (const scope of ["terminal", "global", "files", "web"] as const) {
     const byCombo = new Map<string, string[]>();
     for (const action of ACTIONS) {
       if (!sharesKeys(action.scope, scope)) continue;
@@ -471,7 +480,7 @@ export function conflicts(overrides: Overrides = {}): Conflict[] {
     }
     for (const [combo, ids] of byCombo) {
       if (ids.length < 2) continue;
-      if (scope === "files" && !ids.some((id) => BY_ID.get(id)?.scope === "files")) continue;
+      if ((scope === "files" || scope === "web") && !ids.some((id) => BY_ID.get(id)?.scope === scope)) continue;
       out.push({ scope, combo, ids });
     }
   }

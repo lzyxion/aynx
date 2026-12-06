@@ -5,6 +5,8 @@ import type { StartScreenMode } from "$lib/project-start";
 import type { AppTheme, AutomationPrefs } from "./schema";
 import { DEFAULT_DOCK_LAYOUT, type DockLayout } from "$lib/dock";
 import type { ExecSort } from "$lib/console/exec-rows";
+import type { WebLinkTarget } from "$lib/web/links";
+import type { SearchEngine } from "$lib/web/url";
 
 /** 옛 `[vault] auto_lock_minutes` 의 기본값 — 아무도 읽지 않지만 이 값과 같으면 파일에 안 적는다 */
 export const VAULT_AUTO_LOCK_DEFAULT = 30;
@@ -180,6 +182,28 @@ export const FILE_VIEWS = {
 } as const satisfies Record<FileView, Key>;
 
 export const DEFAULT_FILE_VIEW: FileView = "details";
+
+/** 키는 `[web] open_links` 에 저장되므로 바꾸지 않는다 */
+export const WEB_LINK_TARGETS = {
+  tile: "settings.general.web_links.option.tile",
+  external: "settings.general.web_links.option.external",
+} as const satisfies Record<WebLinkTarget, Key>;
+
+export type { WebLinkTarget };
+
+export const DEFAULT_WEB_LINK_TARGET: WebLinkTarget = "tile";
+
+/** 키는 `[web] search_engine` 에 저장되므로 바꾸지 않는다. 엔진 이름은 고유명사라 두 언어가 같다 */
+export const WEB_SEARCH_ENGINES = {
+  google: "settings.general.web_search.option.google",
+  naver: "settings.general.web_search.option.naver",
+  bing: "settings.general.web_search.option.bing",
+  duckduckgo: "settings.general.web_search.option.duckduckgo",
+} as const satisfies Record<SearchEngine, Key>;
+
+export type { SearchEngine };
+
+export const DEFAULT_WEB_SEARCH_ENGINE: SearchEngine = "google";
 
 /** 키는 `[projects] start_screen` 에 저장되므로 바꾸지 않는다 */
 export const PROJECT_START_SCREENS = {

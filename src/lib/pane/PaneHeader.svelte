@@ -381,6 +381,7 @@
   class:chat={pane.kind === "chat"}
   class:has-tools={tools?.bar !== undefined}
   class:keep-tools={tools?.keepBar === true}
+  class:fixed-name={tools?.fixedName === true}
   bind:this={headEl}
   data-pane-head={pane.id}
   draggable="true"
@@ -656,6 +657,18 @@
     max-width: 40%;
   }
 
+  /*
+    이름 길이와 관계없이 120px(위 40% 상한) — 도구줄이 제자리에 선다. 모자라면 이름이 먼저 0 까지 준다: 도구줄은 150px 를 지키고 그래도
+    모자랄 때만 준다. 150 = 브라우저 도구줄(`WebView.svelte` `.bar.inhead` 왼 4 + 뒤로 · 앞으로 50 + 간격 4 + 주소 칸 92 — 새로 고침 20 포함)
+  */
+  .pane-head.has-tools.fixed-name .pane-ident {
+    flex: 0 10000 120px;
+  }
+
+  .pane-head.has-tools.fixed-name .pane-tools {
+    flex-basis: 150px;
+  }
+
   /* 모자란 폭은 이름이 먼저 먹는다 — 도구줄 끝의 [저장] 이 먼저 잘리지 않게 */
   .pane-head.keep-tools .pane-ident {
     flex-shrink: 10000;
@@ -845,6 +858,12 @@
       border-inline-width: 0;
       margin-inline: calc(-1 * var(--head-act-gap, 0px)) 0;
       overflow: hidden;
+    }
+
+    /* 이름 칸 폭 고정(`fixedName`) 머리줄은 타일 단추가 숨어도 자리를 쥔다 — 접히면 그 몫을 이름 칸이 받아 호버 · 활성마다 이름 폭이 바뀐다 */
+    :global(.pane-box:not(:hover)) > .pane-head.fixed-name:not(.active):not(:focus-within) .head-btn:not(.zoom.on):not([aria-expanded="true"]) {
+      width: 24px;
+      margin-inline: 0;
     }
   }
 

@@ -16,6 +16,7 @@ import { t } from "$lib/i18n/i18n.svelte.js";
 import { loadWorkspaceBoot, migrationProblems } from "$lib/workspaces/boot";
 import { focusPaneBody } from "$lib/pane/focus";
 import { playWorkspaceSlide, workspaceSlideDir } from "$lib/pane/workspace-slide";
+import { holdWebPagesFor } from "$lib/app/web-holds.svelte.js";
 import { coverViewOpen } from "$lib/app/usage-view.svelte.js";
 
 export interface RuntimeWorkspace {
@@ -104,7 +105,10 @@ export function switchWorkspace(id: string, selection?: { tabId: string; paneId?
       void invoke("workspace_bind_window", { workspaceId: target.id, scope });
     },
   });
-  if (dir !== 0 && currentId !== before) void tick().then(() => playWorkspaceSlide(dir));
+  if (dir !== 0 && currentId !== before) {
+    // 바꾸는 순간부터 — 새 워크스페이스의 페이지가 미끄러지는 칸보다 먼저 앞에 서지 않게
+    holdWebPagesFor("workspace-slide", tick().then(() => playWorkspaceSlide(dir)));
+  }
 }
 
 function restoreSelection(workspace: RuntimeWorkspace, selection?: { tabId: string; paneId?: string }): void {

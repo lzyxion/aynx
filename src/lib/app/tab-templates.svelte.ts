@@ -404,6 +404,7 @@ const CHIP_KEY: Record<TemplateChip, Key> = {
   files: "app.tabTemplates.chip.files",
   doc: "app.tabTemplates.chip.doc",
   image: "app.tabTemplates.chip.image",
+  web: "app.tabTemplates.chip.web",
   git: "app.tabTemplates.chip.git",
   empty: "app.tabTemplates.chip.empty",
 };
@@ -464,6 +465,7 @@ export function leafSummary(leaf: SavedLeaf): string {
   if (tg.host) parts.push(tg.host);
   if (tg.connId) parts.push(findDbConn(tg.connId)?.name ?? tg.connId);
   if (tg.file) parts.push(tg.file);
+  if (tg.site) parts.push(tg.site);
   if (tg.folder) parts.push(tg.folder === "." ? t("app.tabTemplates.folder.root") : tg.folder);
   if (leaf.kind === "branches" || leaf.kind === "diff") {
     const pid = leaf.branchGraph?.projectId ?? leaf.diff?.projectId;

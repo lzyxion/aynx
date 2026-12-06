@@ -385,6 +385,7 @@ dependencies = [
  "webview2-com",
  "windows 0.61.3",
  "windows-sys 0.60.2",
+ "wry",
  "x509-cert",
  "zeroize",
 ]

@@ -57,6 +57,7 @@ describe("기본값 왕복", () => {
       vault: {},
       hosts: {},
       files: {},
+      web: {},
       projects: {},
       dock: {},
       plans: {},
@@ -691,6 +692,38 @@ describe("③-4 — 트레이 · 메신저 작업안 결과", () => {
     expect(normalizeSettings({ files: { auto_refresh: false } }).files.auto_refresh).toBe(false);
     expect(normalizeSettings({ files: { auto_refresh: "no" } }).files.auto_refresh).toBeUndefined();
     expect(sameSettings(normalizeSettings({ files: { auto_refresh: false } }), emptySettings())).toBe(false);
+  });
+
+  it("web.open_links 는 외부 브라우저일 때만 파일에 남고(기본 브라우저 타일) 모르는 값은 버린다", () => {
+    const s = emptySettings();
+    expect(toPayload(s).web).toEqual({});
+    s.web.open_links = "external";
+    expect(toPayload(s).web).toEqual({ open_links: "external" });
+    s.web.open_links = "tile";
+    expect(toPayload(s).web).toEqual({});
+    expect(normalizeSettings({ web: { open_links: "external" } }).web.open_links).toBe("external");
+    expect(normalizeSettings({ web: { open_links: "tile" } }).web.open_links).toBeUndefined();
+    expect(normalizeSettings({ web: { open_links: "toString" } }).web.open_links).toBeUndefined();
+    expect(normalizeSettings({ web: { open_links: 3 } }).web.open_links).toBeUndefined();
+    expect(sameSettings(normalizeSettings({ web: { open_links: "external" } }), emptySettings())).toBe(false);
+    const sent = normalizeSettings({ web: { open_links: "external" } });
+    expect(sameSettings(normalizeSettings(toPayload(sent)), sent)).toBe(true);
+  });
+
+  it("web.search_engine 은 Google 이 아닐 때만 파일에 남고 모르는 값은 버린다", () => {
+    const s = emptySettings();
+    s.web.search_engine = "naver";
+    expect(toPayload(s).web).toEqual({ search_engine: "naver" });
+    s.web.search_engine = "google";
+    expect(toPayload(s).web).toEqual({});
+    expect(normalizeSettings({ web: { search_engine: "duckduckgo" } }).web.search_engine).toBe("duckduckgo");
+    expect(normalizeSettings({ web: { search_engine: "google" } }).web.search_engine).toBeUndefined();
+    expect(normalizeSettings({ web: { search_engine: "yahoo" } }).web.search_engine).toBeUndefined();
+    expect(normalizeSettings({ web: { search_engine: "toString" } }).web.search_engine).toBeUndefined();
+    expect(sameSettings(normalizeSettings({ web: { search_engine: "bing" } }), emptySettings())).toBe(false);
+    const sent = normalizeSettings({ web: { open_links: "external", search_engine: "bing" } });
+    expect(toPayload(sent).web).toEqual({ open_links: "external", search_engine: "bing" });
+    expect(sameSettings(normalizeSettings(toPayload(sent)), sent)).toBe(true);
   });
 
   it("tray_on_close 는 끌 때만 파일에 남고(기본 켬) 정규화가 불리언만 받는다", () => {

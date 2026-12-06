@@ -199,14 +199,14 @@ describe("설정 색인", () => {
     expect(SETTINGS_INDEX.filter((e) => e.anchor).length).toBeGreaterThanOrEqual(40);
   });
 
-  it("원격 창의 색인에는 설정 옮기기 두 줄이 없다 (메인 PC 창은 전부 그대로)", () => {
+  it("원격 창의 색인에는 설정 옮기기 · 브라우저 타일 줄이 없다 (메인 PC 창은 전부 그대로)", () => {
     const anchors = (remote: boolean) => settingsIndexFor(remote).map((e) => e.anchor);
+    const mainOnly = ["settings-export", "settings-import", "web-open-links", "web-search-engine", "web-site-data"];
     expect(settingsIndexFor(false)).toBe(SETTINGS_INDEX);
-    expect(anchors(false)).toEqual(expect.arrayContaining(["settings-export", "settings-import"]));
-    expect(anchors(true)).not.toContain("settings-export");
-    expect(anchors(true)).not.toContain("settings-import");
-    // 빠지는 것은 그 둘뿐 — 섹션 줄 · 다른 일반 줄은 남는다
-    expect(settingsIndexFor(true)).toHaveLength(SETTINGS_INDEX.length - 2);
+    expect(anchors(false)).toEqual(expect.arrayContaining(mainOnly));
+    for (const a of mainOnly) expect(anchors(true)).not.toContain(a);
+    // 빠지는 것은 그 줄들뿐 — 섹션 줄 · 다른 일반 줄은 남는다
+    expect(settingsIndexFor(true)).toHaveLength(SETTINGS_INDEX.length - mainOnly.length);
     expect(anchors(true)).toContain("app-language");
   });
 });

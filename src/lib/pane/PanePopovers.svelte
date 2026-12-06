@@ -90,7 +90,7 @@
     left={fm.forwardMenu.left}
     top={fm.forwardMenu.top}
     onstop={(f) => fm.runForwardMenu((m) => void stopPaneForward(m.pane.id, f.id))}
-    onbrowse={(url) => fm.runForwardMenu(() => openForwardUrl(url))}
+    onbrowse={(url, to) => fm.runForwardMenu((m) => openForwardUrl(url, to, m.pane.id))}
     onadd={() => fm.runForwardMenu((m) => onforwardpane?.(m.tab.id, m.pane.id))}
     onclose={fm.closeForwardMenu}
   />

@@ -7,6 +7,7 @@
   import SftpBrowser from "$lib/SftpBrowser.svelte";
   import DocView from "$lib/DocView.svelte";
   import ImageView from "$lib/ImageView.svelte";
+  import WebView from "$lib/WebView.svelte";
   import { noteImagePath } from "$lib/app/panes.svelte.js";
   import { DOC_ZOOM_DEFAULT } from "$lib/doc-zoom";
   import BranchGraph from "$lib/BranchGraph.svelte";
@@ -36,6 +37,7 @@
   import { fileProjectsFor, hostOfPane, isTerminalPane, sourceAlive, tileHeaded } from "$lib/pane/tile-presentation";
   import { createTileMenu } from "$lib/pane/tile-menu-controller.svelte.js";
   import { tabSlide, TabSlideMotion, type TabSlide } from "$lib/pane/tab-slide.svelte.js";
+  import { webSlideGate } from "$lib/app/web-snaps.svelte.js";
   import { DropController } from "$lib/pane/drop-controller.svelte.js";
   import { dropPreview } from "$lib/pane/drop-preview";
   import { setDropPreviewing } from "$lib/drop-preview-state.svelte.js";
@@ -426,6 +428,12 @@
 
   const motion = new TabSlideMotion(() => host);
 
+  /** 떠나거나 들어오는 탭에 브라우저 타일이 보이면 슬라이드는 그 사진을 기다린다 */
+  function slideGate(s: TabSlide): Promise<void> | undefined {
+    const web = boxes.some((b) => b.shown && b.pane.kind === "web" && (b.tab.id === s.from || b.tab.id === s.to));
+    return web ? webSlideGate(s.seq) : undefined;
+  }
+
   // DOM 이 새 상태로 그려진 뒤라 들어오는 탭의 상자가 이미 서 있고, 첫 페인트 전에 첫 키프레임이 얹힌다.
   $effect(() => {
     const s = slide;
@@ -434,7 +442,7 @@
         if (motion.slideSeq !== -1) motion.stopSlide();
       } else if (s.seq !== motion.slideSeq) {
         clearGhosts(); // 닫히던 타일의 유령은 탭 층과 함께 밀리지 않는다 — 시작 때 걷는다
-        motion.startSlide(s);
+        motion.startSlide(s, slideGate(s));
       }
     });
   });
@@ -580,6 +588,7 @@
       class:solo={item.paneCount === 1}
       class:sync={included(item.tab.id, item.pane.id)}
       class:headed={headed(item)}
+      class:web={item.pane.kind === "web"}
       class:bell={isBellFlashing(item.pane.id)}
       class:glow-ok={tileGlowOf(item.pane.id) === "ok"}
       class:glow-accent={tileGlowOf(item.pane.id) === "accent"}
@@ -735,6 +744,13 @@
             onpath={(p) => noteImagePath(item.pane.id, p)}
             onnotice={notice}
           />
+        {:else if item.pane.kind === "web"}
+          <!-- 이 갈래가 없으면 `{:else}` 로 떨어져 터미널이 선다. 원격 창에는 페이지가 없다(`MirrorPlaceholder`) -->
+          {#if isRemote}
+            <MirrorPlaceholder pane={item.pane} />
+          {:else}
+            <WebView pane={item.pane} visible={item.visible} active={item.visible && item.focused} onnotice={notice} />
+          {/if}
         {:else if item.pane.kind === "branches"}
           <!-- 빈 주소면 아무것도 그리지 않는다 — `{:else}` 로 떨어지면 터미널이 선다 -->
           {#if item.pane.branchGraph}
@@ -1051,6 +1067,28 @@
     background-color: color-mix(in srgb, var(--glass-mid) calc(var(--tile-in) * 100%), transparent);
     opacity: 1;
   }
+  /*
+   * 브라우저 타일 — 페이지가 선 동안(`.web-live`) 몸에는 아무것도 칠하지 않는다: 페이지가 뒤로 갈 때 앱 바탕의 구멍으로 비친다.
+   * 글래스 판(흐림 · 면)은 도구줄 높이(`--web-chrome-h`)까지만 깐다.
+   */
+  .pane-box.web {
+    --web-bar-h: 35px;
+    --web-chrome-h: var(--web-bar-h);
+  }
+  .pane-box.web.headed {
+    --web-chrome-h: var(--tile-head-h);
+  }
+  :global(:root[data-material="glass"]) .pane-box.glass-tile.web:has(:global(.web-live)) {
+    background-color: transparent;
+  }
+  :global(:root[data-material="glass"]) .pane-box.glass-tile.web:has(:global(.web-live))::before {
+    bottom: auto;
+    height: var(--web-chrome-h);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    background-color: color-mix(in srgb, var(--glass-mid) calc(var(--tile-in) * 100%), transparent);
+  }
+
   /* 등장 · 닫기 유령의 `opacity` 애니메이션은 이 선언을 이긴다 */
   .pane-box,
   .lines {

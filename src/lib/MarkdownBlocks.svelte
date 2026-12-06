@@ -16,6 +16,7 @@
   import { isMermaidLang } from "$lib/mermaid-text";
   import { isSvgLang } from "$lib/svg-text";
   import UiIcon from "$lib/UiIcon.svelte";
+  import type { LinkHow } from "$lib/web/links";
   import { isWebUrl, linkHost, type MdAlertType, type MdBlock, type MdInline, type MdListItem } from "$lib/markdown";
   import { classifyDocHref, headingSlugs, hrefPathLink, inlineText } from "$lib/doc-links";
   import { codePathLink, splitProsePaths, type PathMatch } from "$lib/path-links";
@@ -44,8 +45,8 @@
     paths,
   }: {
     blocks: MdBlock[];
-    /** 주소는 이미 `isWebUrl` 을 통과했다 */
-    onlink?: (href: string) => void;
+    /** 주소는 이미 `isWebUrl` 을 통과했다 · `reverse` = Shift 를 함께 눌렀다(설정의 반대쪽으로 연다) · `from` = 눌린 요소 */
+    onlink?: (href: string, how?: LinkHow) => void;
     /** 주소는 적힌 그대로 — 푸는 일은 받는 쪽 몫 */
     ondoclink?: (href: string) => void;
     compact?: boolean;
@@ -167,11 +168,18 @@
     if (linkClick === "plain" && selecting(el)) return;
     if (onlink && isWebUrl(href)) {
       ev.preventDefault();
-      onlink(href);
+      onlink(href, { reverse: ev.shiftKey, from: ev.target });
     } else if (ondoclink && isDocLink(href)) {
       ev.preventDefault();
       ondoclink(href);
     }
+  }
+
+  /** Shift+클릭은 링크를 반대쪽으로 연다 — 선택을 넓히면 아래 `selecting` 에 걸려 열리지 않는다 */
+  function onmousedown(ev: MouseEvent) {
+    if (!ev.shiftKey || ev.button !== 0 || !onlink || !(ev.target instanceof Element)) return;
+    const href = ev.target.closest("[data-href]")?.getAttribute("data-href");
+    if (href && isWebUrl(href)) ev.preventDefault();
   }
 
   /** 끌어 고르다 링크 위에서 놓은 클릭은 여는 클릭이 아니다 */
@@ -407,7 +415,7 @@
 
 <!-- 키보드로 여는 길은 경로 링크의 Enter 뿐이다(그 밖의 링크는 초점을 받지 않는 글자) -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="md" class:compact {onclick} {onkeydown} {oncontextmenu} bind:this={rootEl} data-markdown>{@render blockList(blocks)}</div>
+<div class="md" class:compact {onclick} {onmousedown} {onkeydown} {oncontextmenu} bind:this={rootEl} data-markdown>{@render blockList(blocks)}</div>
 
 {#if imgMenu}
   <ImageMenu actions={imageMenuActions(imgMenu.kind, isRemote)} x={imgMenu.x} y={imgMenu.y} onclose={closeImgMenu} onpick={imgMenu.run} />

@@ -99,6 +99,7 @@
   data-closing={!open && lingering ? "" : undefined}
   tabindex="-1"
   data-cover-view
+  data-float
   onkeydown={onKeydown}
 >
   <div class="head">

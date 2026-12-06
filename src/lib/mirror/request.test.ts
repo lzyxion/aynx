@@ -305,6 +305,10 @@ describe("parseLayoutRequest", () => {
       { op: "split", tile: "" },
       { op: "split", tile: "k:a", dir: "diag" },
       { op: "openPane", pane: { id: "" } },
+      // 원격 창은 메인 PC 에 브라우저 타일을 열지 못한다 — 원격 창의 링크는 그 기기의 브라우저로 연다
+      { op: "openPane", pane: { id: "", kind: "web", web: { url: "https://a.com/" } } },
+      { op: "openBeside", tile: "k:a", pane: { id: "", kind: "web", web: { url: "https://a.com/" } } },
+      { op: "newTab", pane: { id: "", kind: "web", web: { url: "https://a.com/" } } },
       { op: "closeTabs", tabs: [] },
       { op: "swapTile", tile: "k:a", dir: "row" },
       { op: "renameTab", tab: "k:t", name: "x".repeat(201) },
