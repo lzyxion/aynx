@@ -341,7 +341,9 @@
       && (a.id !== "open-chat-dock" || chatDockAvailable())
       // 끝내기 · 원격 파일 편집은 메인 PC 전용이다
       && (a.id !== "quit-app" || !remoteWindow)
-      && (a.id !== "edit-remote" || !remoteWindow)),
+      && (a.id !== "edit-remote" || !remoteWindow)
+      // 브라우저 타일은 메인 PC 창에만 선다
+      && (a.id !== "open-web" || !remoteWindow)),
   );
 
   /** 단축키 레지스트리에 없는 명령 — 남은 `Ctrl+Shift` 글자가 없어서다. 조합 칸만 빈다 */
@@ -359,7 +361,6 @@
     // 오케스트레이션 — 키바인딩 없음(id 결정은 사용자 몫)
     { id: "orchestration-start", key: "orch.start.openAiTile" },
     { id: "orchestration-board", key: "orch.palette.board" },
-    { id: "open-web", key: "commands.palette.action.openWeb" },
   ];
 
   /** 영문 id 도 훑는다 — 한국어 화면에서도 `>set` 이 "설정 열기" 를 찾게(팔레트를 치는 손은 대개 영문 자판이다) */
@@ -562,7 +563,6 @@
         if (a.id.endsWith("-workspace") && !workspaceMainWindow()) continue;
         // 설정 옮기기는 원격 창에 없다 — 메인 PC 의 파일 대화상자를 연다
         if (remoteWindow && (a.id === "export-settings" || a.id === "import-settings")) continue;
-        if (a.id === "open-web" && remoteWindow) continue;
         const label = t(a.key);
         if (!fuzzyMatch(q, actionSearchText(a.id, label))) continue;
         out.push({ kind: "action", key: `a:${a.id}`, id: a.id, label, combo: "" });

@@ -99,7 +99,7 @@
 
   .head {
     margin: 0;
-    padding: 0 8px 2px;
+    padding: 0 var(--space-3) 2px;
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.06em;
@@ -112,14 +112,14 @@
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    padding: 4px 8px;
+    padding: 4px var(--space-3);
     font-family: var(--font-ui);
     font-size: var(--row-font);
     color: var(--fg-2);
     text-align: left;
     background: transparent;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-row);
     cursor: pointer;
   }
 

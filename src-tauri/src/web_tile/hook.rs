@@ -1,5 +1,5 @@
-//! 페이지 WebView2 의 사건 처리기 — wry 가 주지 않는 것(주소 · 기록 · 이동 결과 · 포커스 · 렌더러 죽음 · 사이트 권한 · 앱 단축키 · 새 창이
-//! 사람이 연 것인지 · `window.close()`). Windows 전용. 권한 · 새 창 · 닫기 처리기는 팝업(`popup.rs`)에도 건다.
+//! 페이지 WebView2 의 사건 처리기 — wry 가 주지 않는 것(주소 · 기록 · 이동 결과 · 포커스 · 렌더러 죽음 · 사이트 권한 · 앱 단축키 · 페이지
+//! 아이콘 · 새 창이 사람이 연 것인지 · `window.close()`). Windows 전용. 권한 · 새 창 · 닫기 처리기는 팝업(`popup.rs`)에도 건다.
 //!
 //! - 처리기는 UI 스레드에서 불리고 **표(`win.rs` 의 PAGES)를 빌리지 않는다** — 페이지를 닫는 중(`Close`)에도 포커스 사건이 다시 들어온다.
 //!   포커스 기록은 `win::set_focused` 의 따로 된 칸만 만진다.
@@ -14,12 +14,13 @@ use std::rc::Rc;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    take_pwstr, AcceleratorKeyPressedEventHandler, FocusChangedEventHandler, HistoryChangedEventHandler,
-    NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler,
-    ProcessFailedEventHandler, SourceChangedEventHandler, WindowCloseRequestedEventHandler,
+    take_pwstr, AcceleratorKeyPressedEventHandler, FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
+    HistoryChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    PermissionRequestedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler, WindowCloseRequestedEventHandler,
 };
-use windows::core::{BOOL, PWSTR};
+use windows::core::{Interface, BOOL, PWSTR};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
@@ -131,7 +132,86 @@ pub(super) unsafe fn install(
     )?;
 
     deny_permissions(core)?;
+    favicons(sink, core)?;
     accelerators(sink, ctl)
+}
+
+/// 아이콘 한 장의 한도 — 넘으면 아이콘이 없는 것으로 친다(사건 몸이 커지지 않게).
+const FAVICON_MAX: usize = 256 * 1024;
+const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// 사건 `favicon` 의 `png`(순수) — PNG 가 아니거나 비었으면 빈 글자.
+pub(super) fn favicon_body(bytes: Option<&[u8]>) -> String {
+    match bytes {
+        Some(b) if b.len() > PNG_MAGIC.len() && b.starts_with(PNG_MAGIC) => data_encoding::BASE64.encode(b),
+        _ => String::new(),
+    }
+}
+
+/// 스트림을 처음부터 끝까지 — `max` 를 넘거나 읽지 못하면 `None`.
+///
+/// # Safety
+/// 살아 있는 스트림.
+unsafe fn read_stream(stream: &IStream, max: usize) -> Option<Vec<u8>> {
+    stream.Seek(0, STREAM_SEEK_SET, None).ok()?;
+    let mut out = Vec::new();
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        let mut n = 0u32;
+        if stream.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut n)).is_err() {
+            return None;
+        }
+        if n == 0 {
+            return Some(out);
+        }
+        out.extend_from_slice(&buf[..n as usize]);
+        if out.len() > max {
+            return None;
+        }
+    }
+}
+
+/// 페이지 아이콘을 사건 `favicon` 으로 — 브라우저가 이미 받아 둔 그림을 PNG 로 꺼낸다(앱이 사이트에 따로 요청하지 않는다). 아이콘 주소는
+/// 프런트로 보내지 않는다. 페이지에만 건다(팝업에는 없다).
+///
+/// # Safety
+/// UI 스레드에서만.
+unsafe fn favicons(sink: &Sink, core: &ICoreWebView2) -> windows::core::Result<()> {
+    // 이 인터페이스가 없는 옛 런타임에서는 아이콘 없이 간다.
+    let Ok(core) = core.cast::<ICoreWebView2_15>() else { return Ok(()) };
+    let mut tok = 0i64;
+    let s = sink.clone();
+    core.add_FaviconChanged(
+        &FaviconChangedEventHandler::create(Box::new(move |wv, _| {
+            let Some(wv) = wv else { return Ok(()) };
+            // 그림은 늦게 온다 — 어느 페이지의 아이콘인지는 지금 적어 둔다.
+            let mut p = PWSTR::null();
+            wv.Source(&mut p)?;
+            let page = url::clip(&take_pwstr(p));
+            let wv = wv.cast::<ICoreWebView2_15>()?;
+            let mut p = PWSTR::null();
+            wv.FaviconUri(&mut p)?;
+            // 새 문서마다 빈 주소로 한 번 온 뒤 제 아이콘으로 다시 온다. 빈 주소일 때 GetFavicon 은 브라우저의 기본 지구본 그림을 준다 —
+            // 그것을 사이트 아이콘으로 담지 않게 꺼내지 않는다.
+            if take_pwstr(p).is_empty() {
+                s.send(What::Favicon { url: page, png: String::new() });
+                return Ok(());
+            }
+            let s = s.clone();
+            wv.GetFavicon(
+                COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
+                &GetFaviconCompletedHandler::create(Box::new(move |res, stream| {
+                    let bytes = match (res, stream) {
+                        (Ok(()), Some(stream)) => read_stream(&stream, FAVICON_MAX),
+                        _ => None,
+                    };
+                    s.send(What::Favicon { url: page, png: favicon_body(bytes.as_deref()) });
+                    Ok(())
+                })),
+            )
+        })),
+        &mut tok,
+    )
 }
 
 /// 지금 페이지의 주소를 `url` 로.
@@ -270,5 +350,15 @@ mod tests {
         n.start(3);
         assert!(!n.end(2), "옛 페이지의 주소로 새 이동의 주소 칸을 되돌리지 않는다");
         assert!(n.end(3));
+    }
+
+    #[test]
+    fn only_a_png_becomes_a_favicon_body() {
+        let png = [PNG_MAGIC, b"rest"].concat();
+        assert_eq!(favicon_body(Some(&png)), data_encoding::BASE64.encode(&png));
+        assert_eq!(favicon_body(Some(b"<svg onload=alert(1)>")), "");
+        assert_eq!(favicon_body(Some(PNG_MAGIC)), "", "머리만 있는 것은 그림이 아니다");
+        assert_eq!(favicon_body(Some(b"")), "");
+        assert_eq!(favicon_body(None), "");
     }
 }

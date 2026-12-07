@@ -7,6 +7,7 @@ import { DEFAULT_DOCK_LAYOUT, type DockLayout } from "$lib/dock";
 import type { ExecSort } from "$lib/console/exec-rows";
 import type { WebLinkTarget } from "$lib/web/links";
 import type { SearchEngine } from "$lib/web/url";
+import type { PageTheme } from "$lib/web/page-theme";
 
 /** 옛 `[vault] auto_lock_minutes` 의 기본값 — 아무도 읽지 않지만 이 값과 같으면 파일에 안 적는다 */
 export const VAULT_AUTO_LOCK_DEFAULT = 30;
@@ -204,6 +205,18 @@ export const WEB_SEARCH_ENGINES = {
 export type { SearchEngine };
 
 export const DEFAULT_WEB_SEARCH_ENGINE: SearchEngine = "google";
+
+/** 키는 `[web] page_theme` 에 저장되므로 바꾸지 않는다 */
+export const WEB_PAGE_THEMES = {
+  app: "settings.general.web_page_theme.option.app",
+  system: "settings.general.web_page_theme.option.system",
+  light: "settings.general.web_page_theme.option.light",
+  dark: "settings.general.web_page_theme.option.dark",
+} as const satisfies Record<PageTheme, Key>;
+
+export type { PageTheme };
+
+export { DEFAULT_PAGE_THEME as DEFAULT_WEB_PAGE_THEME } from "$lib/web/page-theme";
 
 /** 키는 `[projects] start_screen` 에 저장되므로 바꾸지 않는다 */
 export const PROJECT_START_SCREENS = {

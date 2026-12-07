@@ -16,6 +16,7 @@ import { liveKeys, paneKeyOf, reduceMirror, type MirrorMemory, type MirrorSeed }
 import { claimNewQueryTiles, queryTileKeys, TAKE_WINDOW_MS, type TakeExpect } from "$lib/mirror/take";
 import { parseLastView, serializeLastView } from "$lib/mobile/prefs";
 import { followHomeStartBoard } from "$lib/start-widgets.svelte.js";
+import { followHomeFavorites } from "$lib/favorites.svelte.js";
 import { mobileLayout } from "$lib/app/mobile.svelte.js";
 
 /**
@@ -112,6 +113,7 @@ export function mirrorPlaceholder(paneId: string): boolean {
 function apply(snap: MirrorSnapshot): void {
   last = snap;
   if (snap.startBoard) followHomeStartBoard(snap.startBoard);
+  if (snap.favorites) followHomeFavorites(snap.favorites);
   const live = liveKeys(snap);
   for (const key of [...overrides.keys()]) if (!live.has(key)) overrides.delete(key);
   for (const key of [...taken]) if (!live.has(key)) taken.delete(key);

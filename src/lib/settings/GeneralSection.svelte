@@ -19,6 +19,8 @@
     WEB_LINK_TARGETS,
     setWebSearchEngine,
     WEB_SEARCH_ENGINES,
+    setWebPageTheme,
+    WEB_PAGE_THEMES,
   } from "$lib/settings.svelte.js";
   import { DEFAULT_UI_FONT_FAMILY, UI_SCALES } from "$lib/ui-scale";
   import { optionEntries, t } from "$lib/i18n/i18n.svelte.js";
@@ -100,6 +102,7 @@
   const WEB_LINK_ENTRIES = optionEntries(WEB_LINK_TARGETS);
   const WEB_LINK_ICONS: ChoiceIcons = { tile: "globe", external: "external" };
   const WEB_SEARCH_ENTRIES = optionEntries(WEB_SEARCH_ENGINES);
+  const WEB_PAGE_THEME_ENTRIES = optionEntries(WEB_PAGE_THEMES);
 
   const FILE_VIEW_ICONS: ChoiceIcons = { icons: "grid", compact: "view-compact", details: "list" };
   const PROJECT_START_ICONS: ChoiceIcons = { auto: "conversations", off: "terminal" };
@@ -298,6 +301,21 @@
         entries={WEB_SEARCH_ENTRIES}
         value={settings.webSearchEngine}
         onpick={setWebSearchEngine}
+      />
+    {/snippet}
+  </SettingRow>
+  <SettingRow
+    id="web-page-theme"
+    label={t("settings.general.web_page_theme.label")}
+    tip={tipOf(t("settings.general.web_page_theme.summary"), t("settings.general.web_page_theme.note"))}
+  >
+    {#snippet control()}
+      <ChoiceChips
+        id="web-page-theme"
+        label={t("settings.general.web_page_theme.label")}
+        entries={WEB_PAGE_THEME_ENTRIES}
+        value={settings.webPageTheme}
+        onpick={setWebPageTheme}
       />
     {/snippet}
   </SettingRow>

@@ -72,6 +72,7 @@ import {
   DEFAULT_FILE_VIEW,
   DEFAULT_WEB_LINK_TARGET,
   DEFAULT_WEB_SEARCH_ENGINE,
+  DEFAULT_WEB_PAGE_THEME,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   HOST_SORTS,
@@ -90,6 +91,7 @@ import {
   EXEC_SORTS,
   WEB_LINK_TARGETS,
   WEB_SEARCH_ENGINES,
+  WEB_PAGE_THEMES,
   RIGHT_CLICK_MODES,
   STATUS_BAR_POSITIONS,
   STATUS_BAR_STYLES,
@@ -123,6 +125,12 @@ function webLinkSetting(v: unknown): string | undefined {
 function webSearchSetting(v: unknown): string | undefined {
   const key = known(v, WEB_SEARCH_ENGINES);
   return key === DEFAULT_WEB_SEARCH_ENGINE ? undefined : key;
+}
+
+/** 기본값(`app`)이면 칸을 비운다 */
+function webPageThemeSetting(v: unknown): string | undefined {
+  const key = known(v, WEB_PAGE_THEMES);
+  return key === DEFAULT_WEB_PAGE_THEME ? undefined : key;
 }
 
 /** 옛 두 값(`tree` · `navigate`)은 `details` 로 옮기고 기본값이면 칸을 비운다. `session/spec` 는 배럴 대신 직접 부른다(배럴은 세션 열기까지 끌고 온다) */
@@ -288,6 +296,7 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     a.files.auto_refresh === b.files.auto_refresh &&
     a.web.open_links === b.web.open_links &&
     a.web.search_engine === b.web.search_engine &&
+    a.web.page_theme === b.web.page_theme &&
     a.projects.start_screen === b.projects.start_screen &&
     a.dock.layout === b.dock.layout &&
     a.plans.exec_sort === b.plans.exec_sort &&
@@ -491,6 +500,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     web: {
       open_links: webLinkSetting((src.web ?? {}).open_links),
       search_engine: webSearchSetting((src.web ?? {}).search_engine),
+      page_theme: webPageThemeSetting((src.web ?? {}).page_theme),
     },
     projects: { start_screen: known((src.projects ?? {}).start_screen, PROJECT_START_SCREENS) },
     dock: { layout: known((src.dock ?? {}).layout, DOCK_LAYOUTS) },

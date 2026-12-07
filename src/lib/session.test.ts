@@ -1121,30 +1121,31 @@ describe("tabsToClose — 다른 탭 닫기 · 오른쪽 탭 닫기가 닫을 �
   });
 });
 
-describe("tabFromPane — 떼어 낸 타일의 새 탭은 원래 탭의 제목을 잇는다 (docs/log/2026-09-30-tear-title-and-agent-handoff.md)", () => {
-  // 예전에는 순수 `paneName` 으로 제목을 지어, 셸 id 가 안 실린 로컬 타일(화면에는 "PowerShell 7" · "Claude Code")을
-  // 떼면 새 탭이 "로컬" 이 됐다.
+describe("tabFromPane — 떼어 낸 타일의 새 탭", () => {
+  const ko: Tr = (key, params) => translate("ko", key, params);
   const local: PaneSpec = { id: "pane-9", kind: "local", autorun: "claude" };
+  const project = { title: "Aynx · feat", name: "배포", pinnedTitle: "Aynx · feat", projectFolder: "C:/src/aynx" };
 
-  it("자동 제목은 글자 그대로 — 번호를 새로 매기지 않고 타일 이름으로 바꾸지도 않는다", () => {
-    const t = tabFromPane(local, { title: "탭 3" });
-    expect(t.title).toBe("탭 3");
-    expect(t.name).toBeUndefined();
+  it("원래 탭의 이름 · 고정 제목을 잇지 않는다 — 새 자동 제목이라 화면 제목은 타일 이름이다", () => {
+    const t = tabFromPane(local, project);
+    expect(defaultTabNumber(t.title)).not.toBeNull();
+    expect("name" in t).toBe(false);
+    expect("pinnedTitle" in t).toBe(false);
+    expect(tabDisplayTitle(t, ko)).toBe(paneName(local, ko));
     expect(listPanes(t.root).map((p) => p.id)).toEqual(["pane-9"]); // 같은 패널 객체 (id 유지 = 세션 유지)
   });
 
-  it("사람이 붙인 이름 · 프로젝트 고정 제목과 그 폴더도 함께 잇는다", () => {
-    const t = tabFromPane(local, {
-      title: "탭 4",
-      name: "배포",
-      pinnedTitle: "Aynx · feat",
-      projectFolder: "C:/src/aynx",
-    });
-    expect(t).toMatchObject({ title: "탭 4", name: "배포", pinnedTitle: "Aynx · feat", projectFolder: "C:/src/aynx" });
+  it("프로젝트 폴더는 잇는다 — 새 탭의 새 터미널이 그 폴더에서 연다", () => {
+    expect(tabFromPane(local, project).projectFolder).toBe("C:/src/aynx");
   });
 
-  it("공백뿐인 이름·고정 제목은 없는 것으로 본다", () => {
-    const t = tabFromPane(local, { title: "탭 5", name: "  ", pinnedTitle: "", projectFolder: " " });
+  it("원래 탭이 함께 사라지면(whole) 제목 셋을 글자 그대로 잇는다 — 번호도 새로 매기지 않는다", () => {
+    expect(tabFromPane(local, project, true)).toMatchObject(project);
+    expect(tabFromPane(local, { title: "탭 3" }, true).title).toBe("탭 3");
+  });
+
+  it("공백뿐인 이름 · 고정 제목 · 폴더는 없는 것으로 본다", () => {
+    const t = tabFromPane(local, { title: "탭 5", name: "  ", pinnedTitle: "", projectFolder: " " }, true);
     expect("name" in t).toBe(false);
     expect("pinnedTitle" in t).toBe(false);
     expect("projectFolder" in t).toBe(false);

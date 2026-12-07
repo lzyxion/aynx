@@ -20,6 +20,8 @@
 //! - 페이지 사진(`web_tile_snap` · `snap.rs`)은 부른 창의 프런트 메모리로만 간다 — 자리가 움직이는 동안(탭 슬라이드 · 배치 애니메이션)
 //!   페이지 대신 그리는 데만 쓰고 디스크 · AI · MCP · 원격 창으로 보내지 않는다.
 //!   찍기는 UI 스레드를 거치지 않는다 — 호스트는 `Send` 표(`win.rs` `HOSTS`)에서 읽는다(아래 함정).
+//! - 페이지 아이콘(사건 `favicon` · `hook.rs`)은 WebView2 가 PNG 로 다시 쓴 그림만 부른 창의 프런트로 간다 — 그 창의 타일 아이콘으로
+//!   보이고 북마크에 담는 데만 쓰며 AI · MCP · 원격 창으로 보내지 않는다. 앱이 사이트에 따로 요청하지 않는다.
 //!
 //! 함정(어기면 조용히 깨진다):
 //! - `wry::WebView` 는 `!Send` — UI 스레드 thread_local(`win.rs` · `popup.rs`)에만 살고 `run_on_main_thread` 로만 만진다.
@@ -171,11 +173,13 @@ pub(crate) fn radius_px(radius: f64, scale: f64) -> i32 {
     }
 }
 
+/// 페이지의 `prefers-color-scheme` — 프런트가 설정 `[web] page_theme` 과 앱 테마로 정한다. `System` = OS 설정을 따른다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     Dark,
     Light,
+    System,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -221,6 +225,9 @@ pub(crate) enum What {
     Blocked { url: String },
     /// 페이지가 키보드를 쥔 동안 눌린 앱 단축키(`keys.rs` 의 조합) — 페이지에는 가지 않았다.
     Key { combo: String },
+    /// 페이지 아이콘이 바뀌었다 — `url` = 그때의 페이지 주소 · `png` = WebView2 가 PNG 로 다시 쓴 그림(base64). 아이콘이 없거나 한도를
+    /// 넘으면 빈 글자다(`hook.rs`).
+    Favicon { url: String, png: String },
 }
 
 /// 한 페이지의 사건을 그 주인 창으로 — 페이지 처리기들이 하나씩 쥔다.
@@ -345,7 +352,7 @@ pub async fn web_tile_open(
     let bg = checked_bg(&bg)?;
     let top = imp::top_of(&webview)?;
     let a = app.clone();
-    on_ui(&app, move || imp::open(&a, imp::Open { owner, id, url, rect, dark: theme == Theme::Dark, bg, top })).await?
+    on_ui(&app, move || imp::open(&a, imp::Open { owner, id, url, rect, theme, bg, top })).await?
 }
 
 /// 자리 + 아래 두 모서리 반지름(논리 px — 0 이면 모서리 없음). 페이지 칸은 타일 머리줄 아래라 위 모서리는 늘 각이다.
@@ -438,13 +445,13 @@ pub async fn web_tile_bg(app: AppHandle, webview: Webview, id: String) -> Result
     colour.ok_or_else(|| tr!(ko: "페이지 바탕색을 읽지 못했습니다", en: "Could not read the page background colour"))
 }
 
-/// 부른 창의 페이지들에 테마와 바탕색(로딩 중에 보이는 칠). 테마(`prefers-color-scheme`)는 **페이지 프로필 전체**에 걸린다 — 마지막에
-/// 부른 창의 값이 모든 페이지에 간다.
+/// 부른 창의 페이지들에 테마와 앱 바탕색. 바탕색은 **첫 문서가 뜨기 전**의 페이지에만 칠한다 — 뜬 뒤에는 흰색이다(`win.rs` 의
+/// `whiten_on_commit`). 테마(`prefers-color-scheme`)는 **페이지 프로필 전체**에 걸린다 — 마지막에 부른 창의 값이 모든 페이지에 간다.
 #[tauri::command]
 pub async fn web_tile_theme(app: AppHandle, webview: Webview, theme: Theme, bg: String) -> Result<(), String> {
     let owner = owner_of(&webview)?;
     let bg = checked_bg(&bg)?;
-    on_ui(&app, move || imp::theme(&owner, theme == Theme::Dark, bg)).await?
+    on_ui(&app, move || imp::theme(&owner, theme, bg)).await?
 }
 
 /// 키보드 포커스를 페이지로.
@@ -560,7 +567,7 @@ pub(crate) fn exit() {
 mod imp {
     use tauri::{AppHandle, Webview};
 
-    use super::{HistoryAction, Rect};
+    use super::{HistoryAction, Rect, Theme};
     use crate::i18n::tr;
 
     pub(super) struct Open {
@@ -568,7 +575,7 @@ mod imp {
         pub id: String,
         pub url: String,
         pub rect: Rect,
-        pub dark: bool,
+        pub theme: Theme,
         pub bg: [u8; 3],
         pub top: isize,
     }
@@ -607,7 +614,7 @@ mod imp {
     pub(super) fn read_bg(_owner: &str, _id: &str, _tx: tokio::sync::oneshot::Sender<String>) -> Result<(), String> {
         Err(unsupported())
     }
-    pub(super) fn theme(_owner: &str, _dark: bool, _bg: [u8; 3]) -> Result<(), String> {
+    pub(super) fn theme(_owner: &str, _theme: Theme, _bg: [u8; 3]) -> Result<(), String> {
         Err(unsupported())
     }
     pub(super) fn focus(_owner: &str, _id: &str) -> Result<(), String> {
@@ -694,6 +701,10 @@ mod tests {
             v(What::Key { combo: "Ctrl+KeyL".into() }),
             serde_json::json!({ "window": "main", "id": "p1", "kind": "key", "combo": "Ctrl+KeyL" })
         );
+        assert_eq!(
+            v(What::Favicon { url: "https://a/".into(), png: "iVBORw==".into() }),
+            serde_json::json!({ "window": "main", "id": "p1", "kind": "favicon", "url": "https://a/", "png": "iVBORw==" })
+        );
     }
 
     #[test]
@@ -701,6 +712,8 @@ mod tests {
         let r: Rect = serde_json::from_value(serde_json::json!({ "x": 1, "y": 2.5, "w": 3, "h": 4 })).unwrap();
         assert_eq!(r, Rect { x: 1.0, y: 2.5, w: 3.0, h: 4.0 });
         assert_eq!(serde_json::from_value::<Theme>(serde_json::json!("dark")).unwrap(), Theme::Dark);
+        assert_eq!(serde_json::from_value::<Theme>(serde_json::json!("light")).unwrap(), Theme::Light);
+        assert_eq!(serde_json::from_value::<Theme>(serde_json::json!("system")).unwrap(), Theme::System);
         assert!(serde_json::from_value::<Theme>(serde_json::json!("Dark")).is_err());
         for (s, a) in [("back", HistoryAction::Back), ("forward", HistoryAction::Forward), ("reload", HistoryAction::Reload), ("stop", HistoryAction::Stop)] {
             assert_eq!(serde_json::from_value::<HistoryAction>(serde_json::json!(s)).unwrap(), a);

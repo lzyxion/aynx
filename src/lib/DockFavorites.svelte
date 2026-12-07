@@ -12,7 +12,7 @@
   import { MAX_FAVORITES, favoriteKey, favoriteName, favoriteTitle, resolveFavorites } from "$lib/favorites";
   import { favoriteDropKind, type FavoriteDropKind } from "$lib/favorite-drop";
   import { addDroppedFavorites } from "$lib/app/favorite-drop";
-  import { favorites, moveFavorite, removeFavorite } from "$lib/favorites.svelte.js";
+  import { favorites, favoritesEditable, moveFavorite, removeFavorite } from "$lib/favorites.svelte.js";
   import { openFavorite } from "$lib/app/open-favorite";
   import { projects } from "$lib/app/projects.svelte.js";
   import { workspaceDropBefore } from "$lib/workspaces/sidebar";
@@ -33,6 +33,7 @@
    * 놓을 자리는 벌어진 틈의 옅은 미리보기 칸으로만 보인다 — 점선 · 삽입선 · ＋ 칸은 쓰지 않는다(사용자 결정).
    * `dragover` 에서는 짐의 값을 못 읽어 중복은 놓는 순간에야 안다 — 그래서 끄는 동안에는 틈이 벌어진다.
    * 메뉴는 독 안에 뜬다 — 밖에 두면 독의 바깥 누르기 감지가 메뉴 줄을 누르는 순간 독을 접는다.
+   * 원격 창은 메인 PC 목록을 보이고 열기만 한다(`editable`) — 더하기 · 빼기 · 순서 바꾸기의 입구를 막는다.
    */
   let {
     busy = $bindable(false),
@@ -45,6 +46,8 @@
     count?: number;
     iconSize?: number;
   } = $props();
+
+  const editable = favoritesEditable();
 
   // 호스트 칸은 별칭만 들고 있다. 스스로 한 번 읽는다 — 앱을 켜자마자 독을 열면 상위 캐시가 아직 비어 있다
   const actions = hostActions();
@@ -191,6 +194,7 @@
   }
 
   export function dragOver(ev: DragEvent): void {
+    if (!editable) return;
     const dt = ev.dataTransfer;
     const kind = favoriteDropKind(dt?.types);
     if (!dt || kind === null) return;
@@ -215,6 +219,7 @@
   }
 
   export function drop(ev: DragEvent): void {
+    if (!editable) return;
     const dt = ev.dataTransfer;
     const kind = favoriteDropKind(dt?.types);
     if (!dt || kind === null) return;
@@ -284,7 +289,7 @@
       if (next.join("\u0000") !== cur.join("\u0000")) void flipRow(() => (order = next));
     };
     const down = (ev: PointerEvent) => {
-      if (ev.button !== 0 || drag) return;
+      if (!editable || ev.button !== 0 || drag) return;
       const cell = ev.target instanceof Element ? ev.target.closest<HTMLElement>("[data-dock-fav]") : null;
       if (!cell || !el.contains(cell)) return;
       menu = null;
@@ -350,7 +355,7 @@
 
   /** `Alt+화살표` 는 전역 타일 포커스 키라 여기서 멈춰 세운다 */
   function onKey(ev: KeyboardEvent, key: string): void {
-    if (ev.ctrlKey || ev.metaKey) return;
+    if (!editable || ev.ctrlKey || ev.metaKey) return;
     if (ev.key === "ContextMenu" || (ev.key === "F10" && ev.shiftKey)) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -428,7 +433,7 @@
         onclick={() => press(fav.key)}
         oncontextmenu={(ev) => {
           ev.preventDefault();
-          openMenu(fav.key, ev.clientX, ev.clientY);
+          if (editable) openMenu(fav.key, ev.clientX, ev.clientY);
         }}
         onkeydown={(ev) => onKey(ev, fav.key)}
       >

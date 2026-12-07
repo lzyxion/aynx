@@ -825,14 +825,14 @@ export function detachPane(paneId: string): PaneSpec | null {
 
 export function promotePane(paneId: string, beforeId: string | null, workspaceId = currentWorkspaceId()): void {
   if (remoteLayout({ op: "promoteTile", tile: paneId, before: beforeId })) return;
-  // 떼기 전에 원래 탭을 잡아 둔다 — 새 탭이 그 제목을 이어받는다
+  // 떼기 전에 원래 탭을 잡아 둔다 — 원래 탭이 함께 사라질 때(`lone`)만 새 탭이 그 제목을 이어받는다
   const from = tabOfPane(paneId);
   if (!from || orchLocked(from)) return;
   // 로컬 세션 목록에서 다른 워크스페이스의 마지막 타일을 가져오면 그쪽에 시작 탭을 남긴다.
   const lone = isLoneTile(from) && (from.workspaceId === workspaceId || workspaceHasOtherTab(from));
   const pane = detachPane(paneId);
   if (!pane) return;
-  const tab = tabFromPane(pane, from); // 같은 패널 객체 — id 유지 = 세션 유지
+  const tab = tabFromPane(pane, from, lone); // 같은 패널 객체 — id 유지 = 세션 유지
   ensureWorkspaceKeys(tab, workspaceId);
   const at = beforeId === null ? -1 : residentWindowTabs().findIndex((t) => t.id === beforeId);
   if (at < 0) tabs.push(tab);

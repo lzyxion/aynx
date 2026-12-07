@@ -70,6 +70,8 @@ export const ACTIONS: readonly ActionDef[] = [
   // 로컬 셸 타일에서는 그 셸의 폴더로 로컬 파일 타일을 연다 — 라벨이 둘을 다 적는다
   { id: "open-sftp", scope: "global", def: "Ctrl+Shift+KeyO" },
   { id: "open-localfs", scope: "global", def: "Ctrl+Shift+KeyL" },
+  // 원격 창에서는 아무 일도 없다(브라우저 타일은 메인 PC 창에만 선다)
+  { id: "open-web", scope: "global", def: "Ctrl+Shift+KeyS" },
   { id: "ai-panel", scope: "global", def: "Ctrl+Shift+KeyA" },
   { id: "open-console", scope: "global", def: "Ctrl+Shift+KeyM" },
   // `Ctrl+]`(Shift 없음 — 0x1D, telnet 탈출 등)는 묶지 않아 그대로 셸로 간다
@@ -212,7 +214,7 @@ const BROWSER_CHROME_COMBOS: ReadonlySet<string> = new Set([
   "Ctrl+KeyP", // 인쇄 대화상자
   "Ctrl+Shift+KeyP", // 시스템 인쇄 대화상자 (기본값은 팔레트라 보통 앞에서 걸린다)
   "Ctrl+KeyS", // 페이지 저장 (파일 대화상자)
-  "Ctrl+Shift+KeyS", // 폐기된 배치 저장 조합: 브라우저/셸로 흘리지 않는다.
+  "Ctrl+Shift+KeyS", // 기본값은 브라우저 타일 열기라 보통 앞에서 걸린다 — 다시 묶어 비워도 브라우저로 흘리지 않는다
   "Ctrl+KeyO", // 파일 열기 (파일 대화상자 → 웹뷰가 그 파일로 이동한다)
   "Ctrl+KeyU", // 소스 보기
   "Ctrl+KeyJ", // 다운로드

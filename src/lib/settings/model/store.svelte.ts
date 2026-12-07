@@ -51,6 +51,8 @@ import {
   DEFAULT_WEB_LINK_TARGET,
   DEFAULT_WEB_SEARCH_ENGINE,
   WEB_SEARCH_ENGINES,
+  DEFAULT_WEB_PAGE_THEME,
+  WEB_PAGE_THEMES,
   DEFAULT_MARK_AFTER_SECS,
   DEFAULT_NOTIFY_AFTER_SECS,
   DEFAULT_NOTIFY_FOCUSED_AFTER_SECS,
@@ -78,6 +80,7 @@ import {
   type HostSort,
   type WebLinkTarget,
   type SearchEngine,
+  type PageTheme,
   type RightClickMode,
   type StatusBarPosition,
   type StatusBarStyle,
@@ -244,6 +247,9 @@ class SettingsStore {
   webLinkTarget = $derived<WebLinkTarget>(this.current.web.open_links === "external" ? "external" : DEFAULT_WEB_LINK_TARGET);
   webSearchEngine = $derived<SearchEngine>(
     (known(this.current.web.search_engine, WEB_SEARCH_ENGINES) as SearchEngine | undefined) ?? DEFAULT_WEB_SEARCH_ENGINE,
+  );
+  webPageTheme = $derived<PageTheme>(
+    (known(this.current.web.page_theme, WEB_PAGE_THEMES) as PageTheme | undefined) ?? DEFAULT_WEB_PAGE_THEME,
   );
   autoCheckUpdates = $derived(this.current.updates.auto_check ?? true);
   projectStartScreen = $derived<StartScreenMode>(

@@ -12,11 +12,15 @@ import { invoke, isRemote, listen } from "$lib/ipc";
 import { currentWindowLabel } from "$lib/context";
 import { bandColour, holesClipPath, type Hole, type Rect } from "$lib/web/hole";
 import { parseWebEvent, WEB_TILE_EVENT, type WebEvent } from "$lib/web/events";
+import { originOf, shrinkFavicon } from "$lib/web/favicon";
 import { sinkThenHide, type SinkIo } from "$lib/web/sink-order";
 import { backTarget, restoreVerdict, wantVerdict, type FocusCheck, type RecentPage } from "$lib/web/page-focus";
 import { isEditableTarget } from "$lib/keybindings";
+import { pageScheme, type WebScheme } from "$lib/web/page-theme";
+import { settings } from "$lib/settings.svelte.js";
+import { untrack } from "svelte";
 
-export type WebTheme = "dark" | "light";
+export type WebTheme = WebScheme;
 
 /** 페이지 하나 — 값은 사건이 쓴다(`url` 은 페이지가 스스로 옮겨 간 주소까지) */
 export class WebPage {
@@ -34,6 +38,10 @@ export class WebPage {
   crashed = $state<string | null>(null);
   /** 크기 조절 틈을 칠할 페이지 바탕(`rgb(…)`) — 모르면 `null` */
   bg = $state<string | null>(null);
+  /** 페이지 아이콘과 그 사건 때의 출처 — 문서 안 이동(`pushState`)에는 사건이 다시 오지 않아 주소가 아니라 출처로 견준다 */
+  favicon = $state<{ origin: string; icon: string } | null>(null);
+  /** 아이콘 사건마다 오른다 — 늦게 끝난 앞 그림이 뒤 그림을 덮지 않게 */
+  faviconGen = 0;
   /** 가림막이 한도를 넘겨 보이던 이 페이지를 닫았다 — 타일이 명세의 주소로 다시 연다 */
   lost = $state(false);
   /** Rust 쪽 보이기(명령이 끝난 값) — 숨기는 동안은 아직 `true` */
@@ -191,7 +199,18 @@ function applyWebEvent(page: WebPage, ev: WebEvent): void {
     case "newWindow":
       hooks?.newWindow(page, ev.url);
       return;
+    case "favicon":
+      void applyFavicon(page, ev.url, ev.png);
+      return;
   }
+}
+
+async function applyFavicon(page: WebPage, url: string, png: string): Promise<void> {
+  const gen = ++page.faviconGen;
+  const origin = originOf(url);
+  const icon = origin === null ? null : await shrinkFavicon(png);
+  if (page.faviconGen !== gen) return;
+  page.favicon = origin !== null && icon !== null ? { origin, icon } : null;
 }
 
 // ── 바탕색 ──
@@ -225,14 +244,19 @@ function themeBgHex(): string {
   return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
-function themeOf(): WebTheme {
+function appThemeOf(): "dark" | "light" {
   return typeof document !== "undefined" && document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+
+/** 페이지에 보낼 `prefers-color-scheme` — 설정 `[web] page_theme` 과 앱 테마로 */
+function themeOf(): WebTheme {
+  return pageScheme(settings.webPageTheme, appThemeOf());
 }
 
 let sentTheme = "";
 let themeTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** 앱 테마가 바뀌면 이 창의 페이지들에 — 페이지는 제 박자로 `prefers-color-scheme` 를 따라가 바탕은 조금 뒤에 다시 읽는다 */
+/** 앱 테마 · 페이지 테마 설정이 바뀌면 이 창의 페이지들에 — 페이지는 제 박자로 `prefers-color-scheme` 를 따라가 바탕은 조금 뒤에 다시 읽는다 */
 function syncWebTheme(): void {
   if (pages.size === 0 || isRemote) return;
   const theme = themeOf();
@@ -250,9 +274,15 @@ function syncWebTheme(): void {
   }, 300);
 }
 
-/** 테마 · 색 토큰은 `<html>` 의 속성으로 온다 — 구멍 변수는 `<body>` 에 적어 여기에 걸리지 않는다 */
+/** 테마 · 색 토큰은 `<html>` 의 속성으로 온다 — 구멍 변수는 `<body>` 에 적어 여기에 걸리지 않는다. 페이지 테마 설정은 룬으로 듣는다 */
 export function watchWebTheme(): () => void {
   if (isRemote || typeof MutationObserver === "undefined") return () => {};
+  const stopSetting = $effect.root(() => {
+    $effect(() => {
+      void settings.webPageTheme;
+      untrack(syncWebTheme);
+    });
+  });
   let raf = 0;
   const mo = new MutationObserver(() => {
     if (raf !== 0) return;
@@ -263,14 +293,10 @@ export function watchWebTheme(): () => void {
   });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
   return () => {
+    stopSetting();
     mo.disconnect();
     if (raf !== 0) cancelAnimationFrame(raf);
   };
-}
-
-/** 페이지에 마지막으로 보낸 테마 · 바탕 — 사진 키의 한 조각 */
-export function webThemeKey(): string {
-  return sentTheme;
 }
 
 /** 열 때 함께 보내는 테마 — 이 값을 보낸 셈으로 친다 */

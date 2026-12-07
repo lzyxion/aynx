@@ -64,6 +64,12 @@
   import { HOLE_INSET, innerRadius, inset, inter, rectKey, snapIn, toLogical, type Rect } from "$lib/web/hole";
   import { BoundsPump } from "$lib/web/pump";
   import { addressOrSearch, addressParts, webHost } from "$lib/web/url";
+  import { MAX_WEB_BOOKMARKS, bookmarkAddress, bookmarkFrom, bookmarkName, suggestBookmarks, type WebBookmark } from "$lib/web/bookmarks";
+  import { addWebBookmark, isWebBookmarked, removeWebBookmark, setWebBookmarkIcon, webBookmarks } from "$lib/app/web-bookmarks.svelte.js";
+  import { originOf } from "$lib/web/favicon";
+  import { dropPaneFavicon, showPaneFavicon } from "$lib/app/web-favicons.svelte.js";
+  import { runOnMenu } from "$lib/browser/menu-runner";
+  import { DROPDOWN_GAP } from "$lib/dropdown";
   import { reopenAddress } from "$lib/web/cover-order";
   import { sinkThenHide } from "$lib/web/sink-order";
   import { comboFromEvent, resolveBindings } from "$lib/keybindings";
@@ -494,7 +500,7 @@
     await (stop ? Promise.race([ready, stop]) : ready);
   }
 
-  /** 들어오는 타일 — 같은 문서 · 크기 · 테마의 사진이 있으면 건다. 없으면 바탕색 */
+  /** 들어오는 타일 — 같은 문서 · 크기 · 페이지 바탕색의 사진이 있으면 건다. 없으면 바탕색 */
   async function enterSnap(p: WebPage, my: number): Promise<void> {
     const r = slotRect();
     const url = r ? cachedWebSnap(p, webSnapSize(r)) : null;
@@ -644,6 +650,7 @@
 
   onDestroy(() => {
     disposed = true;
+    dropPaneFavicon(paneId);
     if (wakeTimer !== null) clearTimeout(wakeTimer);
     const p = page;
     page = null;
@@ -689,6 +696,7 @@
     }
     invalid = false;
     editing = false;
+    closeSuggest();
     go(url);
   }
 
@@ -696,16 +704,142 @@
     draft = shownUrl;
     invalid = false;
     editing = true;
+    closeSuggest();
     await tick();
     inputEl?.focus({ preventScroll: true });
     inputEl?.select();
   }
 
+  // ── 북마크 ── 더하기는 주소 칸 단추 하나, 여는 곳은 빈 타일의 목록과 주소 칸 제안 둘이다
+
+  /** 저장할 수 있는 페이지 — 선 페이지의 http · https 주소 */
+  const markUrl = $derived(live && page !== null && bookmarkFrom(page.url, "") !== null ? page.url : null);
+  const marked = $derived(markUrl !== null && isWebBookmarked(markUrl));
+  /** 지금 페이지의 아이콘 — 이동 중이거나 다른 사이트에서 받은 것이면 없다 */
+  const pageIcon = $derived(
+    page !== null && !page.loading && page.favicon !== null && page.favicon.origin === originOf(page.url) ? page.favicon.icon : null,
+  );
+
+  // 타일 아이콘(머리줄 · 탭) — 이동 중에도 같은 사이트면 앞의 것을 둔다(`web/favicon.ts` 의 `headIconStep`)
+  $effect(() => {
+    const id = paneId;
+    const p = live ? page : null;
+    const origin = p ? originOf(p.url) : null;
+    const icon = p?.favicon && p.favicon.origin === origin ? p.favicon.icon : null;
+    untrack(() => showPaneFavicon(id, origin, icon));
+  });
+
+  // 북마크한 페이지를 열면 그 아이콘으로 고친다 — 더할 때 아직 오지 않은 아이콘도 여기서 든다
+  $effect(() => {
+    const url = markUrl;
+    const icon = pageIcon;
+    if (url !== null && icon !== null && marked) untrack(() => setWebBookmarkIcon(url, icon));
+  });
+
+  function toggleBookmark(): void {
+    const p = page;
+    const url = markUrl;
+    if (p === null || url === null) return;
+    if (isWebBookmarked(url)) {
+      removeWebBookmark(url);
+      return;
+    }
+    // 이동 중이면 제목은 아직 앞 페이지 것이다 — 비워 두면 호스트 이름으로 보인다
+    if (addWebBookmark(url, p.loading ? "" : p.title, pageIcon) === "full") onnotice?.(t("pane.web.bookmark.full", { max: MAX_WEB_BOOKMARKS }));
+  }
+
+  function openBookmark(mark: WebBookmark): void {
+    invalid = false;
+    editing = false;
+    closeSuggest();
+    go(mark.url);
+  }
+
+  /** 글을 친 뒤에만 제안한다 — 편집을 열 때의 글은 지금 주소라 그 페이지의 북마크가 걸린다 */
+  let typed = $state(false);
+  /** `-1` = 안 골랐다 — 그때 Enter 는 친 글로 간다 */
+  let suggestSel = $state(-1);
+  let addrEl = $state<HTMLDivElement | null>(null);
+  let suggestEl = $state<HTMLDivElement | null>(null);
+  const suggestions = $derived(typed && (editing || shownUrl === "") ? suggestBookmarks(webBookmarks(), draft) : []);
+  const suggestId = $derived(`web-suggest-${paneId}`);
+
+  function closeSuggest(): void {
+    typed = false;
+    suggestSel = -1;
+  }
+
+  function onAddressInput(): void {
+    typed = true;
+    suggestSel = -1;
+  }
+
+  // 머리줄 안의 주소 칸은 머리줄 상자에 잘린다 — 창 좌표(`fixed`)로 주소 칸 아래에 댄다
+  $effect(() => {
+    const el = suggestEl;
+    const anchor = addrEl;
+    if (!el || !anchor || suggestions.length === 0) return;
+    const r = anchor.getBoundingClientRect();
+    el.style.left = `${r.left}px`;
+    el.style.top = `${r.bottom + DROPDOWN_GAP}px`;
+    el.style.width = `${Math.max(r.width, 240)}px`;
+    const bail = () => closeSuggest();
+    window.addEventListener("resize", bail);
+    return () => window.removeEventListener("resize", bail);
+  });
+
+  // ── 빈 타일 목록의 우클릭 메뉴 ──
+  let markMenu = $state<{ url: string; x: number; y: number } | null>(null);
+  let markMenuEl = $state<HTMLDivElement | null>(null);
+  let marksEl = $state<HTMLDivElement | null>(null);
+
+  function openMarkMenu(url: string, x: number, y: number): void {
+    markMenu = { url, x: Math.max(4, Math.min(x, window.innerWidth - 192)), y: Math.max(4, Math.min(y, window.innerHeight - 52)) };
+    void tick().then(() => markMenuEl?.querySelector<HTMLElement>("[role='menuitem']")?.focus());
+  }
+
+  function closeMarkMenu(back = false): void {
+    const url = markMenu?.url;
+    markMenu = null;
+    if (back && url) marksEl?.querySelector<HTMLElement>(`[data-web-bookmark="${CSS.escape(url)}"]`)?.focus();
+  }
+
+  /** 스냅샷 → 닫기 → 빼기 (docs/conventions.md "메뉴를 닫는 코드") */
+  function removeFromMarkMenu(): void {
+    runOnMenu(() => markMenu?.url, () => (markMenu = null), (url) => {
+      removeWebBookmark(url);
+      inputEl?.focus({ preventScroll: true });
+    });
+  }
+
+  function onMarkKey(ev: KeyboardEvent, url: string): void {
+    if (ev.key !== "ContextMenu" && !(ev.key === "F10" && ev.shiftKey)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    openMarkMenu(url, r.left + 40, r.bottom - 4);
+  }
+
   function onAddressKey(ev: KeyboardEvent): void {
     if (ev.isComposing) return;
+    const n = suggestions.length;
+    if (n > 0 && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) {
+      // 안 고름(-1)을 거쳐 돈다
+      ev.preventDefault();
+      suggestSel = ((suggestSel + 1 + (ev.key === "ArrowDown" ? 1 : n)) % (n + 1)) - 1;
+      return;
+    }
+    if (n > 0 && ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeSuggest();
+      return;
+    }
     if (ev.key === "Enter") {
       ev.preventDefault();
-      submit();
+      const picked = suggestSel >= 0 ? suggestions[suggestSel] : undefined;
+      if (picked) openBookmark(picked);
+      else submit();
     } else if (ev.key === "Escape" && (editing || invalid)) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -721,6 +855,7 @@
   function onAddressBlur(): void {
     if (shownUrl !== "") editing = false;
     invalid = false;
+    closeSuggest();
   }
 
   /** 앱이 이 타일로 포커스를 옮겼다(타일 이동 · 모달 닫기 · 주소 칸 Esc) — 페이지가 있으면 페이지로, 빈 타일이면 주소 칸으로 */
@@ -869,7 +1004,7 @@
         onclick={() => navHistory("forward")}><UiIcon name="chevron" size={14} /></button
       >
     </div>
-    <div class="addr" class:editing={editing || shownUrl === ""} class:invalid>
+    <div class="addr" class:editing={editing || shownUrl === ""} class:invalid bind:this={addrEl}>
       {#if editing || shownUrl === ""}
         <input
           bind:this={inputEl}
@@ -878,8 +1013,14 @@
           type="text"
           spellcheck="false"
           autocomplete="off"
+          role="combobox"
+          aria-expanded={suggestions.length > 0}
+          aria-controls={suggestions.length > 0 ? suggestId : undefined}
+          aria-activedescendant={suggestSel >= 0 ? `${suggestId}-${suggestSel}` : undefined}
+          aria-autocomplete="list"
           aria-label={t("pane.web.address")}
           placeholder={t("pane.web.address.placeholder")}
+          oninput={onAddressInput}
           onkeydown={onAddressKey}
           onblur={onAddressBlur}
         />
@@ -898,7 +1039,53 @@
           ><UiIcon name={loading ? "close" : "refresh"} size={13} /></button
         >
       {/if}
+      {#if markUrl !== null}
+        <button
+          type="button"
+          class="addr-btn"
+          class:marked
+          data-web-bookmark-toggle
+          aria-pressed={marked}
+          title={marked ? t("pane.web.bookmark.remove") : t("pane.web.bookmark.add")}
+          aria-label={marked ? t("pane.web.bookmark.remove") : t("pane.web.bookmark.add")}
+          onclick={toggleBookmark}><UiIcon name="bookmark" size={13} filled={marked} /></button
+        >
+      {/if}
     </div>
+    {#if suggestions.length > 0}
+      <!-- 포커스는 주소 칸에 둔다 — 줄을 눌러도 칸이 포커스를 잃지 않게 `mousedown` 의 기본 동작을 막는다 -->
+      <div
+        class="suggest menu-surface md3-list"
+        id={suggestId}
+        role="listbox"
+        aria-label={t("pane.web.bookmark.suggest")}
+        data-web-suggest
+        bind:this={suggestEl}
+      >
+        {#each suggestions as mark, i (mark.url)}
+          <div
+            class="menu-row sug"
+            class:selected={i === suggestSel}
+            id="{suggestId}-{i}"
+            role="option"
+            tabindex="-1"
+            aria-selected={i === suggestSel}
+            title={mark.url}
+            onmousedown={(ev) => ev.preventDefault()}
+            onclick={() => openBookmark(mark)}
+            onkeydown={() => {}}
+          >
+            {#if mark.icon}
+              <img class="sug-ico" src={mark.icon} alt="" draggable="false" />
+            {:else}
+              <UiIcon name="bookmark" size={14} />
+            {/if}
+            <span class="sug-name">{bookmarkName(mark)}</span>
+            <span class="sug-addr">{bookmarkAddress(mark)}</span>
+          </div>
+        {/each}
+      </div>
+    {/if}
     {#if loading && !head}<span class="progress" aria-hidden="true"></span>{/if}
   </div>
 {/snippet}
@@ -952,10 +1139,68 @@
         {/snippet}
       </EmptyState>
     {:else if page === null && pending === ""}
-      <EmptyState icon="globe" text={t("pane.web.empty")} />
+      {#if webBookmarks().length > 0}
+        <div class="marks" data-web-bookmarks bind:this={marksEl}>
+          <div class="marks-in" role="group" aria-label={t("pane.web.bookmarks")}>
+            <h4 class="marks-head">{t("pane.web.bookmarks")}</h4>
+            {#each webBookmarks() as mark (mark.url)}
+              <button
+                type="button"
+                class="mark"
+                class:menued={markMenu?.url === mark.url}
+                data-web-bookmark={mark.url}
+                title={mark.url}
+                onclick={() => openBookmark(mark)}
+                oncontextmenu={(ev) => {
+                  ev.preventDefault();
+                  openMarkMenu(mark.url, ev.clientX, ev.clientY);
+                }}
+                onkeydown={(ev) => onMarkKey(ev, mark.url)}
+              >
+                <span class="mark-lead" class:pic={mark.icon !== undefined} aria-hidden="true">
+                  {#if mark.icon}
+                    <img src={mark.icon} alt="" draggable="false" />
+                  {:else}
+                    <UiIcon name="globe" size={16} />
+                  {/if}
+                </span>
+                <span class="mark-name">{bookmarkName(mark)}</span>
+                <span class="mark-host">{webHost(mark.url)}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {:else}
+        <EmptyState icon="globe" text={t("pane.web.empty")} />
+      {/if}
     {/if}
   </div>
 </div>
+
+{#if markMenu}
+  {@const target = webBookmarks().find((b) => b.url === markMenu?.url)}
+  <div class="mark-menu-backdrop" role="presentation" onmousedown={() => closeMarkMenu()}></div>
+  <div
+    class="mark-menu menu-surface"
+    role="menu"
+    tabindex="-1"
+    aria-label={target ? bookmarkName(target) : t("pane.web.bookmarks")}
+    bind:this={markMenuEl}
+    style:left={markMenu.x + "px"}
+    style:top={markMenu.y + "px"}
+    onkeydown={(ev) => {
+      if (ev.code === "Escape") {
+        ev.preventDefault();
+        closeMarkMenu(true);
+      }
+      ev.stopPropagation();
+    }}
+  >
+    <button type="button" class="menu-row danger" role="menuitem" data-web-bookmark-remove onclick={removeFromMarkMenu}
+      >{t("pane.web.bookmark.remove")}</button
+    >
+  </div>
+{/if}
 
 <style>
   .web {
@@ -1111,6 +1356,163 @@
   .addr-btn:hover {
     color: var(--fg);
     background: var(--bg-hover);
+  }
+
+  .addr-btn.marked,
+  .addr-btn.marked:hover {
+    color: var(--accent);
+  }
+
+  /* ── 주소 칸 제안 ── 판 · 줄은 전역 `.menu-surface.md3-list` · `.menu-row`. 자리는 스크립트가 창 좌표로 댄다 */
+  .suggest {
+    position: fixed;
+    z-index: 111;
+    box-sizing: border-box;
+    max-width: calc(100vw - 16px);
+  }
+
+  .sug {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .sug :global(.ui-icon) {
+    flex: 0 0 auto;
+    color: var(--fg-3);
+  }
+
+  /* 받은 그림이 16px 이다 — 그 크기 그대로 둔다(줄이면 흐려진다) */
+  .sug-ico {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+    border-radius: 3px;
+  }
+
+  .sug-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sug-addr {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+  }
+
+  /* ── 빈 타일의 북마크 목록 ── 줄은 사이드 독의 목록 줄과 같은 꼴(알약 · 동그란 앞머리) */
+  .marks {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--space-5) var(--space-4) var(--space-4);
+    overflow-y: auto;
+  }
+
+  .marks-in {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    max-width: 380px;
+  }
+
+  .marks-head {
+    margin: 0;
+    padding: 0 var(--space-3) 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--fg-muted);
+  }
+
+  .mark {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 36px;
+    padding: 0 var(--space-3) 0 4px;
+    font-family: var(--font-ui);
+    font-size: var(--t-sm);
+    color: var(--fg-1);
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-row);
+    cursor: pointer;
+  }
+
+  .mark:hover,
+  .mark.menued {
+    background: color-mix(in srgb, var(--fg-1) var(--state-hover), transparent);
+  }
+
+  .mark:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+
+  .mark-lead {
+    flex: 0 0 28px;
+    display: grid;
+    place-items: center;
+    height: 28px;
+    color: var(--m3-on-primary-container);
+    background: var(--m3-primary-container);
+    border-radius: 50%;
+  }
+
+  /* 사이트 아이콘은 제 색을 쓴다 — 톤 원 대신 옅은 중성 면 위에 */
+  .mark-lead.pic {
+    background: color-mix(in srgb, var(--fg-1) 8%, transparent);
+  }
+
+  .mark-lead img {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+    border-radius: 3px;
+  }
+
+  .mark-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .mark-host {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+    text-align: right;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .mark-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 105;
+  }
+
+  .mark-menu {
+    position: fixed;
+    z-index: 106;
+    min-width: 180px;
   }
 
   /* 머리줄 밖 도구줄에서만 — 머리줄 안에서는 아이콘 자리의 고리가 말한다 */

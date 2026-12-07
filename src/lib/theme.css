@@ -1245,6 +1245,16 @@ body {
   mix-blend-mode: normal;
 }
 
+/* 옛 화면은 원 안에서 걷는다(원 = 첫 층 · 크기와 자리는 `theme-reveal.ts` 가 움직인다) — 새 화면의 투명한 자리(브라우저 타일의 구멍)로
+ * 옛 화면에 떠 있던 것이 비치지 않게. */
+::view-transition-old(root) {
+  mask-image: radial-gradient(circle closest-side, #000 calc(100% - 1px), transparent 100%), linear-gradient(#000, #000);
+  mask-repeat: no-repeat;
+  mask-composite: exclude;
+  mask-size: 0 0, 100% 100%;
+  mask-position: 0 0, 0 0;
+}
+
 /* 앱 체크박스 — 여럿 고르기 · 확인에만 쓴다(켬/끔 하나는 토글). 토글 안쪽(`role="switch"`)은 빼고 `:where()` 로 특이도 0
  * — 크기는 `--checkbox-size` 로 바꾼다. */
 :where(input[type="checkbox"]:not([role="switch"])) {

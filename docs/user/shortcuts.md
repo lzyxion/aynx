@@ -26,7 +26,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 - Right-click a row in the workspace list at the very front of the tab bar → **Edit…** · **Delete workspace…** (the menu key and `Shift+F10` do the same), or press `F2` on the row to change its name, icon and color (main window only).
 - In that list, drag a row to reorder it at the insertion line (main window only). `Esc` cancels, and a click with only slight movement switches workspaces.
 - With only one workspace, Delete in the menu and palette is disabled, and the tooltip gives the reason. For a new workspace, enter just a name in **New workspace…** at the end of the list.
-- Old layouts move to workspaces on first run. The old save feature on Ctrl+Shift+S has been retired, and the browser's action on it is blocked (Ctrl+Shift+K is now the DB dock).
+- Old layouts move to workspaces on first run. The old save feature on Ctrl+Shift+S has been retired. That key now opens a browser tile (Ctrl+Shift+K is now the DB dock).
 - **Broadcast input** (`Ctrl+Shift+I` · tab menu) sends the same input to all tiles in this tab. `Ctrl+click` (or the tile menu) takes
   tiles out and puts them back — input goes only to tiles with a border, and a tile taken out receives only its own input. With only one tile, split it or
   drag and drop a host to add more. While it is on, a banner stands above the body, and the only way to turn it off is the same toggle.
@@ -99,7 +99,9 @@ here. The combinations below are defaults — ones you changed in Settings › S
 
 ## Browser tiles
 
+- `Ctrl+Shift+S` opens a browser tile with the address bar focused. It does nothing in a remote window.
 - Edit address `Ctrl+L` · page developer tools `F12` work only while that tile is active, and are changed in the "Browser tiles" group of Settings › Shortcuts.
+- **Bookmarks**: the bookmark button at the end of the address bar saves the current page, and pressing it again removes it. An empty browser tile lists your bookmarks, and typing in the address bar suggests matching ones (`↓` `↑` to pick, `Enter` to open). Right-click a bookmark in the list to remove it. Up to 200. A bookmark shows the site's icon once you have opened the page. The tile header and the tab show the icon of the page that is open.
 - App shortcuts keep working while a page has the keyboard. Editing, finding, printing, zooming and reloading keys stay with the page.
 - `Ctrl+Shift+click` on a link opens it the other way from [Open web links](settings.md#web-open-links).
 

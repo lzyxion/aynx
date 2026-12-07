@@ -726,6 +726,22 @@ describe("③-4 — 트레이 · 메신저 작업안 결과", () => {
     expect(sameSettings(normalizeSettings(toPayload(sent)), sent)).toBe(true);
   });
 
+  it("web.page_theme 은 앱 테마가 아닐 때만 파일에 남고 모르는 값은 버린다", () => {
+    const s = emptySettings();
+    s.web.page_theme = "system";
+    expect(toPayload(s).web).toEqual({ page_theme: "system" });
+    s.web.page_theme = "app";
+    expect(toPayload(s).web).toEqual({});
+    expect(normalizeSettings({ web: { page_theme: "dark" } }).web.page_theme).toBe("dark");
+    expect(normalizeSettings({ web: { page_theme: "app" } }).web.page_theme).toBeUndefined();
+    expect(normalizeSettings({ web: { page_theme: "sepia" } }).web.page_theme).toBeUndefined();
+    expect(normalizeSettings({ web: { page_theme: "toString" } }).web.page_theme).toBeUndefined();
+    expect(sameSettings(normalizeSettings({ web: { page_theme: "light" } }), emptySettings())).toBe(false);
+    const sent = normalizeSettings({ web: { search_engine: "bing", page_theme: "light" } });
+    expect(toPayload(sent).web).toEqual({ search_engine: "bing", page_theme: "light" });
+    expect(sameSettings(normalizeSettings(toPayload(sent)), sent)).toBe(true);
+  });
+
   it("tray_on_close 는 끌 때만 파일에 남고(기본 켬) 정규화가 불리언만 받는다", () => {
     const s = emptySettings();
     expect(toPayload(s).app.tray_on_close).toBeUndefined();

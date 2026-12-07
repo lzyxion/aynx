@@ -103,6 +103,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("general", "settings.general.files_refresh.label", "files-auto-refresh", "settings.general.files.heading"),
   row("general", "settings.general.web_links.label", "web-open-links", "settings.general.web.heading"),
   row("general", "settings.general.web_search.label", "web-search-engine", "settings.general.web.heading"),
+  row("general", "settings.general.web_page_theme.label", "web-page-theme", "settings.general.web.heading"),
   row("general", "settings.general.web_data.label", "web-site-data", "settings.general.web.heading"),
   row("general", "settings.general.transfer.export.label", "settings-export", "settings.general.transfer.heading"),
   row("general", "settings.general.transfer.import.label", "settings-import", "settings.general.transfer.heading"),

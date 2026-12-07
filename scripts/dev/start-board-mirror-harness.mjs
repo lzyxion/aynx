@@ -153,8 +153,10 @@ const P = importApp("theme-profiles.svelte.ts");
 
 const boot = async (width, height, mobile) => {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+  // 옛 문서의 시작 화면을 새 문서로 잘못 보지 않게 표식을 남긴다
+  await ev(`window.__stale = true`);
   await send("Page.reload", { ignoreCache: true });
-  const ok = await waitFor(`!!document.querySelector('[data-launcher]')`, 25000);
+  const ok = await waitFor(`!window.__stale && !!document.querySelector('[data-launcher]')`, 25000);
   await sleep(800);
   return ok;
 };

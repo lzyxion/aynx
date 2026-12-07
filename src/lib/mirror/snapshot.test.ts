@@ -303,3 +303,39 @@ describe("채팅 모양 AI 타일 — 거울", () => {
     expect(mirrorTileMode("chat")).toBe("render");
   });
 });
+
+// 하단 독 즐겨찾기 — 원격 창이 메인 PC 목록을 따른다
+describe("favorites", () => {
+  const base = { source: "home" as const, workspace: { id: "w", name: "W" }, tabs: [], activeTabId: null, focusOf: () => null };
+  const list = [
+    { kind: "host" as const, alias: "web-01" },
+    { kind: "project" as const, id: "P1" },
+    { kind: "db" as const, id: "D1" },
+  ];
+
+  it("round-trips only the references", () => {
+    const dirty = [{ ...list[0], name: "secret-name" }, list[1], { ...list[2], password: "secret-pw" }];
+    const snap = buildSnapshot({ ...base, favorites: dirty });
+    expect(snap.favorites).toEqual(list);
+    expect(JSON.stringify(snap)).not.toContain("secret");
+    expect(parseSnapshot(JSON.parse(JSON.stringify(snap)))?.favorites).toEqual(list);
+    expect(parseSnapshot({ ...JSON.parse(JSON.stringify(snap)), favorites: dirty })?.favorites).toEqual(list);
+  });
+
+  it("keeps an empty list apart from a missing field", () => {
+    const empty = buildSnapshot({ ...base, favorites: [] });
+    expect(parseSnapshot(JSON.parse(JSON.stringify(empty)))?.favorites).toEqual([]);
+    const none = buildSnapshot(base);
+    expect(none).not.toHaveProperty("favorites");
+    expect(parseSnapshot(JSON.parse(JSON.stringify(none)))).not.toHaveProperty("favorites");
+  });
+
+  it("ignores a field that is not a list", () => {
+    const good = JSON.parse(JSON.stringify(buildSnapshot(base)));
+    for (const bad of ["x", 7, {}, null]) {
+      const out = parseSnapshot({ ...good, favorites: bad });
+      expect(out).not.toBeNull();
+      expect(out).not.toHaveProperty("favorites");
+    }
+  });
+});

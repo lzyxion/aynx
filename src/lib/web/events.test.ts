@@ -26,6 +26,12 @@ describe("페이지 사건 읽기", () => {
     expect(parseWebEvent(ev({ kind: "crashed", reason: "gone" }), W)).toEqual({ id: "w1", kind: "crashed", reason: "gone" });
     expect(parseWebEvent(ev({ kind: "blocked", url: "mailto:x" }), W)).toEqual({ id: "w1", kind: "blocked", url: "mailto:x" });
     expect(parseWebEvent(ev({ kind: "key", combo: "Ctrl+KeyL" }), W)).toEqual({ id: "w1", kind: "key", combo: "Ctrl+KeyL" });
+    expect(parseWebEvent(ev({ kind: "favicon", url: "https://a/", png: "" }), W)).toEqual({
+      id: "w1",
+      kind: "favicon",
+      url: "https://a/",
+      png: "",
+    });
   });
 
   it("모양이 틀리면 null", () => {
@@ -39,6 +45,7 @@ describe("페이지 사건 읽기", () => {
     expect(parseWebEvent(ev({ kind: "focus", focused: 1 }), W)).toBeNull();
     expect(parseWebEvent(ev({ kind: "key", combo: "" }), W)).toBeNull();
     expect(parseWebEvent(ev({ kind: "key" }), W)).toBeNull();
+    expect(parseWebEvent(ev({ kind: "favicon", url: "https://a/" }), W)).toBeNull();
     expect(parseWebEvent(ev({ kind: "mystery" }), W)).toBeNull();
   });
 });

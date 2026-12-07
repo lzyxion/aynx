@@ -12,6 +12,16 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+### What's new
+
+- **Browser tile shortcut**: `Ctrl+Shift+S` opens a browser tile. Change it in **Settings › Shortcuts**.
+- **Page theme**: pick whether browser tile pages look light or dark in **Settings › General › Page theme**. The default follows the app theme, and **System** follows your computer's mode.
+- **Site icons in browser tiles**: the tile header and the tab show the icon of the page that is open.
+- **Bookmarks in browser tiles**: save a page with the bookmark button in the address bar. An empty browser tile lists your bookmarks with their site icons, and the address bar suggests them as you type.
+- **Tab names**: a tile you drag out into its own tab or window now takes the tile's name. It used to copy the name of the tab it came from, so a tile pulled out of a project tab made a second tab with the project's name.
+- **Favorites in a remote window**: the bottom dock of a remote window now shows the favorites you set on the main PC.
+- **Fixed**: a browser tile page that sets no background of its own is now white, as in other browsers. With a dark app theme it showed dark text on a dark background. Switching back to a tab with a browser tile after changing the theme no longer slides in an empty tile when the page looks the same in the new theme. Switching the theme with a browser tile open no longer leaves the profile switcher showing over the page. The session list now stays open when you open it while typing in a browser tile page.
+
 ## [0.1.13] - 2026-12-07
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and taking over a query tile from a remote window needs the new one.

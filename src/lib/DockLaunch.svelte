@@ -251,7 +251,7 @@
   );
   const filesName = $derived(t("app.dock.launch.localfs"));
   const filesTip = $derived(tip(filesName, "open-localfs"));
-  const webTip = $derived(t("commands.palette.action.openWeb"));
+  const webTip = $derived(tip(t("commands.palette.action.openWeb"), "open-web"));
   const awakeName = $derived(t("app.keepAwake.label"));
   const awakeTip = $derived(t(keepAwakeOn() ? "app.keepAwake.on" : "app.keepAwake.off"));
 </script>

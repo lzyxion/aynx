@@ -986,6 +986,24 @@ node scripts/dev/run-harness.mjs start-board-mirror-harness.mjs <outdir> --size 
 # <outdir>/board-phone.png · board-wide.png
 ```
 
+## web-bookmarks-harness.mjs — 브라우저 타일 북마크
+
+페이지(WebView2 자식 창) 없이 앱 쪽 화면만 본다 — `web_tile_*` 는 스텁이 받고 페이지 사건(`web-tile`)은 하네스가 흘린다. 북마크 없는 빈 타일 · 주소 칸 단추로 더하기/빼기 · 빈 타일 목록 · 주소 칸 제안(`↓` `↑` · Esc · Enter · 고르지 않은 Enter) · 우클릭 메뉴로 빼기 · 다른 창이 쓴 값(`storage`) · 페이지 아이콘(사건 `favicon` 을 흘려 — 더할 때 함께 · 이미 든 북마크에 · 다른 사이트 것은 빼고 · 32px) · 타일 머리줄과 탭의 아이콘(같은 사이트면 잠깐 둠 · 다른 사이트면 바로 걷음). 떠 있는 제안이 실제 페이지 위에 서는지, WebView2 가 실제로 아이콘을 보내는지는 여기서 못 본다(개발 앱 실기).
+
+```bash
+node scripts/dev/run-harness.mjs web-bookmarks-harness.mjs <outdir> --size 1280x860
+# <outdir>/web-bookmark-toggle.png · web-bookmarks-list.png · web-bookmarks-suggest.png · web-bookmarks-icons.png · web-bookmarks-menu.png
+```
+
+## dock-favorites-mirror-harness.mjs — 원격 창의 하단 독 즐겨찾기 = 메인 PC 목록
+
+원격 창 흉내로 뜨고 스텁 `mirror_get` · 이벤트 `mirror-layout` 으로 실제 받기 길을 지난다(`app/mirror` → `followHomeFavorites`). 독은 고정(핀)으로 띄운다. 메인 PC 순서 · 못 찾은 칸 · 고치는 입구 없음(우클릭 · `Alt+→` · 끌기) · 메인 PC 변경 · 칸 없음 · 빈 목록 · 누르면 열기 · 다시 읽어도 마지막 값, 끝에 메인 PC 창 흉내로 `mirror_publish` 재발행을 본다.
+
+```bash
+node scripts/dev/run-harness.mjs dock-favorites-mirror-harness.mjs <outdir> --size 1280x860
+# <outdir>/dock-favorites-remote.png
+```
+
 ## phone-tiles-harness.mjs — 폰의 타일 셋(마지막 타일 · 같은 탭에 열기 · 목록에서 닫기)
 
 원격 창 흉내(390x844 · 터치)로 뜨고 배치는 스텁 `mirror_get`(sessionStorage 의 스냅숏 — 다시 읽어도 남는다) · 이벤트 `mirror-layout` 으로 진짜 받기 길을 지난다(2026-11-15).

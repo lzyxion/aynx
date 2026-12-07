@@ -283,6 +283,7 @@ describe("레지스트리 모양", () => {
       expect(bypassesEditGuard(id)).toBe(false);
     }
     // 레이아웃 독의 `Ctrl+Shift+K` 는 2026-10-21 DB 독(`open-db-dock`)이 다시 쓴다 — 삼키는 목록에서 빠졌다(아래 시험).
+    // 배치 저장의 `Ctrl+Shift+S` 는 브라우저 타일 열기(`open-web`)가 다시 쓴다 — 비워 둬도 브라우저로 흘리지 않게 목록에는 남는다.
     expect(isBrowserChromeCombo("Ctrl+Shift+KeyS")).toBe(true);
   });
 
@@ -328,6 +329,7 @@ describe("레지스트리 모양", () => {
     expect(ACTIONS.filter((a) => a.def.endsWith("Quote")).map((a) => a.id)).toEqual([]);
     // 목업의 자리 표시 `Ctrl+Shift+L` 은 로컬 파일의 것이다 — 빼앗지 않았다
     expect(resolveBindings().global.get("Ctrl+Shift+KeyL")).toBe("open-localfs");
+    expect(resolveBindings().global.get("Ctrl+Shift+KeyS")).toBe("open-web");
     expect(isBrowserChromeCombo("Ctrl+Shift+BracketLeft")).toBe(false);
     expect(displayCombo(chat?.def)).toBe("Ctrl+Shift+[");
     // 한글 IME 가 켜져도 같은 물리 키 → 같은 조합
@@ -779,7 +781,7 @@ describe("isBrowserChromeCombo — 앱이 뜻을 두지 않은 웹뷰 기본 동
   it("앱 동작과 겹치는 조합은 브라우저 기본 동작만 막는다", () => {
     // 캡처 가드는 전파를 끊지 않는다. 앱 키 핸들러는 같은 이벤트로 앱 동작을 실행한다.
     const overlapping = ACTIONS.filter((a) => isBrowserChromeCombo(a.def)).map((a) => a.id);
-    expect(overlapping).toEqual(["switch-workspace", "command-palette", "find"]);
+    expect(overlapping).toEqual(["open-web", "switch-workspace", "command-palette", "find"]);
   });
 });
 

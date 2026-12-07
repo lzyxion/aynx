@@ -143,6 +143,11 @@ export function parseFavorites(raw: string | null | undefined): Favorite[] {
   } catch {
     return [];
   }
+  return favoritesFrom(data);
+}
+
+/** 이미 읽은 값에서 거른다(저장값 · 거울 스냅숏). 배열이 아니면 빈 목록 */
+export function favoritesFrom(data: unknown): Favorite[] {
   if (!Array.isArray(data)) return [];
   const out: Favorite[] = [];
   const seen = new Set<string>();

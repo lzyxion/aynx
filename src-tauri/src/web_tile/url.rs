@@ -100,7 +100,7 @@ pub(crate) fn page_colour(s: &str) -> Option<String> {
     })
 }
 
-/// 프런트가 넘긴 바탕색(로딩 중에 보이는 칠) — `#rgb` · `#rrggbb` · `rgb()` · `rgba()`. 알파는 버린다(WebView2 바탕은 불투명만 받는다).
+/// 프런트가 넘긴 바탕색(첫 문서가 뜨기 전에 보이는 칠) — `#rgb` · `#rrggbb` · `rgb()` · `rgba()`. 알파는 버린다(WebView2 바탕은 불투명만 받는다).
 pub(crate) fn parse_bg(s: &str) -> Option<[u8; 3]> {
     let s = s.trim();
     if let Some(hex) = s.strip_prefix('#') {

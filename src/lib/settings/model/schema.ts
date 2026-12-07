@@ -250,6 +250,8 @@ export interface WebPrefs {
   open_links?: string;
   /** 안 정함 = Google */
   search_engine?: string;
+  /** 안 정함 = 앱 테마 */
+  page_theme?: string;
 }
 
 export interface DockPrefs {

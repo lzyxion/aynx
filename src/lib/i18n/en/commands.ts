@@ -99,6 +99,7 @@ export const commands: Record<keyof typeof koCommands, string> = {
   "cheatsheet.open.dock": "Dock: projects · hosts · DB",
   "cheatsheet.open.sftp": "Open current folder",
   "cheatsheet.open.localfs": "Local files",
+  "cheatsheet.open.web": "Browser tile",
   "cheatsheet.open.ai": "AI tile",
 
   "cheatsheet.app.title": "App",

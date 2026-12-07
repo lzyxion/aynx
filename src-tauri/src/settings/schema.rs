@@ -134,6 +134,9 @@ pub struct WebPrefs {
     /// 주소 칸에서 주소가 아닌 글을 보낼 검색 엔진 — 기본(`"google"`)이 아닐 때만 적힌다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_engine: Option<String>,
+    /// 페이지의 `prefers-color-scheme` — `"system"` · `"light"` · `"dark"` 만 적힌다. 없으면 앱 테마를 따른다(`"app"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_theme: Option<String>,
 }
 
 impl WebPrefs {

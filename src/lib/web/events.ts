@@ -14,7 +14,9 @@ export type WebEvent =
   | { id: string; kind: "crashed"; reason: string }
   | { id: string; kind: "blocked"; url: string }
   /** 페이지가 키보드를 쥔 동안 눌린 앱 단축키 — 페이지에는 가지 않았다(`web_tile/keys.rs`) */
-  | { id: string; kind: "key"; combo: string };
+  | { id: string; kind: "key"; combo: string }
+  /** 페이지 아이콘이 바뀌었다 — `url` = 그때의 페이지 주소 · `png` = base64(없으면 빈 글자) */
+  | { id: string; kind: "favicon"; url: string; png: string };
 
 const str = (v: unknown): v is string => typeof v === "string";
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
@@ -44,6 +46,8 @@ export function parseWebEvent(payload: unknown, windowLabel: string): WebEvent |
       return str(o.reason) ? { id, kind: "crashed", reason: o.reason } : null;
     case "key":
       return str(o.combo) && o.combo !== "" ? { id, kind: "key", combo: o.combo } : null;
+    case "favicon":
+      return str(o.url) && str(o.png) ? { id, kind: "favicon", url: o.url, png: o.png } : null;
     default:
       return null;
   }

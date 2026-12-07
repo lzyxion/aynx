@@ -236,7 +236,7 @@
     align-items: center;
     gap: var(--space-1);
     min-width: 0;
-    padding: var(--space-1) var(--space-2);
+    padding: var(--space-1) var(--space-3);
     font-size: var(--t-xs);
     font-weight: 600;
     color: var(--fg-2);
@@ -265,12 +265,12 @@
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
-    padding: 3px var(--space-2);
+    padding: 3px var(--space-3);
     font-size: var(--t-xs);
     line-height: 1.5;
     color: var(--fg-1);
     white-space: nowrap;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-row);
     cursor: pointer;
     user-select: none;
   }
@@ -324,7 +324,7 @@
   }
 
   .none {
-    padding: var(--space-2);
+    padding: var(--space-2) var(--space-3);
     font-size: var(--t-xs);
     color: var(--fg-3);
     word-break: break-word;

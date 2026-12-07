@@ -4,6 +4,7 @@
 // 라이브 거울의 `agentLink` 는 확정된 연결만 — 대화 id 는 원격이 이미 보는 지난 대화 목록의 열쇠다.
 // 보이는 모습([`sanitizeView`])은 AI 종류 · 에이전트 상태 · 전환을 막는 턴 · 폴더 마지막 이름 한 토막뿐 — 경로 원문 · 명령 · 토큰 · OSC 제목 원문은 싣지 않는다.
 // 시작 화면(`startBoard`)은 위젯 배치와 시계 표시뿐 — 위젯 안의 호스트 · 프로젝트 줄은 싣지 않는다. 선택 칸이라 판을 올리지 않는다.
+// 하단 독 즐겨찾기(`favorites`)는 가리키는 말(호스트 별칭 · 프로젝트 id · DB 연결 id)뿐 — 이름 · 주소는 원격이 제 목록에서 찾는다. 선택 칸이다.
 
 import type { AgentStatus } from "$lib/agent-status";
 import type { AgentLink } from "$lib/agent-sessions";
@@ -11,6 +12,7 @@ import { folderNameOf } from "$lib/pane-chips";
 import type { PaneNode, PaneSpec, QuerySpec, TabSpec } from "$lib/session/spec";
 import { parseOrchMark, saveOrchMark } from "$lib/orchestration/orch-tab";
 import { parseStartBoard, plainStartBoard, type StartBoardSnapshot } from "$lib/start-widgets";
+import { favoritesFrom, type Favorite } from "$lib/favorites";
 
 /** 모양이 바뀌면 올린다 — 원격은 모르는 판을 버린다 */
 export const MIRROR_VERSION = 2;
@@ -54,6 +56,8 @@ export interface MirrorSnapshot {
   tabs: MirrorTab[];
   views?: Record<string, PaneView>;
   startBoard?: StartBoardSnapshot;
+  /** 빈 배열 = 메인 PC 에 즐겨찾기가 없다 · 칸 없음 = 모른다(저장된 배치) */
+  favorites?: Favorite[];
 }
 
 export interface PaneView {
@@ -179,6 +183,7 @@ export interface SnapshotInput {
   agentLinkOf?: (paneId: string) => AgentLink | null;
   viewOf?: (pane: PaneSpec) => PaneView | null;
   startBoard?: StartBoardSnapshot;
+  favorites?: readonly Favorite[];
 }
 
 export function buildSnapshot(input: SnapshotInput): MirrorSnapshot {
@@ -215,6 +220,7 @@ export function buildSnapshot(input: SnapshotInput): MirrorSnapshot {
   };
   if (views) snap.views = views;
   if (input.startBoard) snap.startBoard = plainStartBoard(input.startBoard);
+  if (input.favorites) snap.favorites = favoritesFrom(input.favorites);
   return snap;
 }
 
@@ -297,6 +303,7 @@ export function parseSnapshot(v: unknown): MirrorSnapshot | null {
   if (views) out.views = views;
   const board = parseStartBoard(v.startBoard);
   if (board) out.startBoard = plainStartBoard(board);
+  if (Array.isArray(v.favorites)) out.favorites = favoritesFrom(v.favorites);
   return out;
 }
 

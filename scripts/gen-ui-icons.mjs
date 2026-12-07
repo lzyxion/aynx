@@ -194,7 +194,7 @@ const WANTED = [
    * 아껴 둔다" 는 뜻이고, 그 결이 책갈피에 더 가깝다. 터미널 우클릭 메뉴와 팔레트의 저장
    * 줄이 **같은 그림**을 쓴다.
    */
-  ["bookmark", "material-symbols:bookmark-outline-rounded"],
+  ["bookmark", "material-symbols:bookmark-outline-rounded", { filled: "bookmark-rounded" }],
   /**
    * 스크롤백 저장 — **파일 한 장으로 내려보낸다**
    * (docs/log/2026-09-17-scrollback-export-and-logs.md). 바로 위 `bookmark` 주석이 비켜 둔

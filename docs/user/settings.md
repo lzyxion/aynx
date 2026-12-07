@@ -121,11 +121,20 @@ What you type in a browser tile's address bar opens as an address when it looks 
 - `file:`, `javascript:` and other addresses a browser tile cannot open, and paths such as `C:\...`, are refused and never sent to the search engine.
 - Not shown in a remote window.
 
+<a id="web-page-theme"></a>
+### Page theme
+
+Whether browser tile pages are told to look light or dark. The default is **App theme**, which follows the app's light or dark theme. **System** follows your computer's light or dark mode, and **Light** and **Dark** stay fixed.
+
+- Only pages that offer both looks change. A page that sets no background of its own is white, as in other browsers.
+- Changes apply to open pages right away.
+- Not shown in a remote window.
+
 <a id="web-site-data"></a>
 ### Site data
 
 **Clear** removes the cookies, site storage and cache of browser tiles, so you are signed out of every site. Press it twice to confirm.
-The app's own settings and history stay. All browser tiles share this one profile, which is kept apart from the app.
+The app's own settings, history and your bookmarks stay. All browser tiles share this one profile, which is kept apart from the app.
 
 <a id="settings-export"></a>
 ### Move settings
@@ -295,7 +304,7 @@ A thin strip that holds usage, notifications and app status. Its position can be
 - There is no menu slot at the front of the status bar. New terminals and past conversations open from the dock's launch panel, the session list with `Ctrl+Shift+M`, and the command palette with `Ctrl+Shift+P`.
 - The middle group (resource rings → divider → usage rings) starts at 28% of the status bar's full length, whether horizontal or vertical. App status and notifications stay at the very end.
 - The slots in the order **Pin · Favorites · Launcher** are on the **favorites dock**, which rises when you hover the bottom center. No separate handle is shown. With a bottom status bar, hover right above the status bar. Files and settings moved to the side dock.
-- This dock is the only place to manage favorites. Pressing one connects to a host or opens a project. Names appear as tooltips. To add one, drag a host, project or DB connection row from the side dock onto this dock (up to 10). Right-click (or the menu key · `Shift+F10`) and choose **Remove** to take one out, and drag or use `Alt+←/→` · `Home`/`End` to change the order. Pin and Launcher stay even with no favorites.
+- This dock is the only place to manage favorites. Pressing one connects to a host or opens a project. Names appear as tooltips. To add one, drag a host, project or DB connection row from the side dock onto this dock (up to 10). Right-click (or the menu key · `Shift+F10`) and choose **Remove** to take one out, and drag or use `Alt+←/→` · `Home`/`End` to change the order. Pin and Launcher stay even with no favorites. A remote window shows the main PC's favorites and only opens them.
 - When you move out of the dock, it collapses downward after a moment. It stays open during a favorites right-click menu, a drag or keyboard use. Turning **Pin** on keeps it raised. **Launcher** opens and closes the side dock.
 - **Top · Bottom** is a horizontal strip.
 - **Left · Right** is a 30px vertical column. Only icons stand, and names go into the dots' tooltips.

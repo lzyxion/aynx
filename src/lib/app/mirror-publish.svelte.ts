@@ -12,6 +12,7 @@ import { mirrorWaitingForChat } from "$lib/app/tile-switch.svelte.js";
 import { chatTileFolder, chipFolder } from "$lib/pane-chips";
 import { buildSnapshot, type MirrorWorkspace, type PaneView } from "$lib/mirror/snapshot";
 import { startBoardSnapshot } from "$lib/start-widgets.svelte.js";
+import { favorites } from "$lib/favorites.svelte.js";
 import type { PaneSpec, TabSpec } from "$lib/session";
 
 /** 주 창만 올린다(GUI 도 `main` 말고는 거절한다) · 워크스페이스가 서기 전에는 빈 화면을 원격에 비추지 않게 올리지 않는다 */
@@ -38,6 +39,7 @@ export function scheduleMirrorPublish(): (() => void) | undefined {
     agentLinkOf: confirmedAgentLinkOf,
     viewOf: mirrorPaneView,
     startBoard: startBoardSnapshot(),
+    favorites: favorites(),
   });
   const json = JSON.stringify(snapshot);
   if (json === lastSent) return;

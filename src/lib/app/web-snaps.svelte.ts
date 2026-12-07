@@ -7,7 +7,7 @@ import { tick, untrack } from "svelte";
 import { invoke, isRemote } from "$lib/ipc";
 import { prefersReducedMotion } from "$lib/console/dashboard-motion";
 import { veilVisible } from "$lib/app/veil.svelte.js";
-import { onWebPageGone, webPagesFront, webThemeKey, type WebPage } from "$lib/app/web-tiles.svelte.js";
+import { onWebPageGone, webPagesFront, type WebPage } from "$lib/app/web-tiles.svelte.js";
 import { setWebLayoutPaused } from "$lib/app/web-holds.svelte.js";
 import { layoutAnimating, setLayoutAnimHold } from "$lib/layout-anim.svelte.js";
 import { tabSlide } from "$lib/pane/tab-slide.svelte.js";
@@ -43,7 +43,7 @@ export function webSnapSize(rect: SnapSize): SnapSize {
 }
 
 function keyOf(page: WebPage, size: SnapSize): string {
-  return snapKey(page.snapGen, size, webThemeKey());
+  return snapKey(page.snapGen, size, page.bg);
 }
 
 export function cachedWebSnap(page: WebPage, size: SnapSize): string | null {

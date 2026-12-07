@@ -28,6 +28,8 @@ export type Reveal = (apply: () => unknown, opts?: RevealOptions) => Promise<voi
 /** 덮는 넓이는 반지름의 제곱이라 천천히 출발해야 고르게 퍼져 보인다 */
 const DURATION_MS = 850;
 const EASING = "cubic-bezier(0.45, 0, 0.25, 1)";
+/** 옛 화면을 걷는 원은 새 화면의 원보다 이만큼 작다 — 두 가장자리가 맞닿으면 그 한 줄이 반투명해져 창 뒤가 비친다 */
+const OLD_INSET_PX = 2;
 
 /** 누른 것으로 볼 요소 — 이벤트가 그 안의 글자 · 아이콘에서 났어도 이것의 가운데를 쓴다 */
 const PICKED = "button, a, label, input, select, [role='button'], [role='option'], [role='menuitem'], [role='radio']";
@@ -133,6 +135,16 @@ export async function revealTheme(origin: RevealPoint, apply: () => unknown, opt
       doc.documentElement.animate(
         { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
         { duration: DURATION_MS, easing: EASING, pseudoElement: "::view-transition-new(root)" },
+      );
+      // 옛 화면은 같은 원 안에서 걷는다 — 마스크의 나머지는 `theme.css`.
+      // 경고: 끝 값을 붙든다(`fill`) — 움직임이 끝나고 전환이 걷히기까지 한 프레임이 남아, 놓으면 옛 화면이 통째로 한 번 비친다
+      const q = Math.max(0, r - OLD_INSET_PX);
+      doc.documentElement.animate(
+        {
+          maskSize: ["0px 0px, 100% 100%", `${2 * q}px ${2 * q}px, 100% 100%`],
+          maskPosition: [`${x}px ${y}px, 0px 0px`, `${x - q}px ${y - q}px, 0px 0px`],
+        },
+        { duration: DURATION_MS, easing: EASING, fill: "forwards", pseudoElement: "::view-transition-old(root)" },
       );
     })
     .catch(() => {

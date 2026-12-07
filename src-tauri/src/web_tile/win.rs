@@ -5,6 +5,8 @@
 //!
 //! - 표(`PAGES`)를 빌린 채 wry 를 부르지 않는다 — `build_as_child` 는 메시지를 펌프하고, 페이지 drop 은 포커스 사건을 다시 부른다. 그래서 표에서
 //!   **꺼낸 뒤** 놓는다.
+//! - 앱 바탕색(`bg`)은 **첫 문서가 뜨기 전**에만 기본 바탕(DefaultBackgroundColor)으로 쓴다 — 뜨면(`ContentLoading`) 흰색으로 바꾸고
+//!   다시 덮지 않는다. 배경을 칠하지 않은 페이지는 흰 캔버스를 전제로 글자색을 고른다(앱이 다크면 검은 바탕에 검은 글자가 됐다).
 //! - 창 서브클래스(창마다 하나 · 페이지가 있는 동안): WM_MOVE → 페이지에 이동 알림 · WM_ACTIVATE → 페이지 포커스 되돌림 · WM_DESTROY → 그 창의
 //!   페이지를 **자식 HWND 가 아직 살아 있을 때** 닫는다(Tauri 의 `Destroyed` 는 자식이 이미 부서진 뒤다).
 
@@ -20,13 +22,13 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Webview};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use webview2_com::ClearBrowsingDataCompletedHandler;
+use webview2_com::{ClearBrowsingDataCompletedHandler, ContentLoadingEventHandler};
 use windows::core::{w, Interface, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use wry::dpi::{PhysicalPosition, PhysicalSize};
@@ -35,7 +37,7 @@ use wry::{WebContext, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindow
 
 use super::popup::{self, Asks, Opener, Seat};
 use super::table::{Hosts, Miss, Table};
-use super::{busy_message, miss_message, radius_px, to_physical, url, window_gone_message, HistoryAction, Phys, Rect, Sink, What};
+use super::{busy_message, miss_message, radius_px, to_physical, url, window_gone_message, HistoryAction, Phys, Rect, Sink, Theme, What};
 use crate::i18n::tr;
 
 /// 짓는 동안 호스트를 두는 곳(물리 px) — 아직 칠하지 않은 컨테이너가 화면에 비치지 않게.
@@ -70,7 +72,7 @@ pub(super) struct Open {
     pub(super) id: String,
     pub(super) url: String,
     pub(super) rect: Rect,
-    pub(super) dark: bool,
+    pub(super) theme: Theme,
     pub(super) bg: [u8; 3],
     pub(super) top: isize,
 }
@@ -85,8 +87,10 @@ struct Page {
     top: isize,
     /// 가라앉았다(`sink`) — 다시 보일 때까지 앞으로 올리지 않는다.
     sunk: Cell<bool>,
-    /// 앱 테마(어두운가 · 바탕) — 새 창 처리기와 함께 쥐고 `theme` 이 고친다(팝업 제목줄 · 바탕).
-    look: Rc<Cell<(bool, [u8; 3])>>,
+    /// 페이지 테마 · 앱 바탕 — 새 창 처리기와 함께 쥐고 `theme` 이 고친다(팝업 제목줄 · 팝업의 첫 문서 전 바탕).
+    look: Rc<Cell<(Theme, [u8; 3])>>,
+    /// 첫 문서가 떴다 — 기본 바탕은 흰색이고 `theme` 이 앱 바탕으로 덮지 않는다(`whiten_on_commit`).
+    committed: Rc<Cell<bool>>,
     _ctx: WebContext,
 }
 
@@ -325,10 +329,10 @@ fn place(p: &Page, to: Phys, radius: i32) -> Result<(), String> {
 
 /// 빈 페이지를 짓고 웹 메시지를 끈 뒤 처리기를 건다. **메시지를 펌프한다** — 표를 빌리지 않은 채로 부른다.
 #[allow(clippy::too_many_arguments)]
-fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, dark: bool, bg: [u8; 3], dir: PathBuf) -> Result<Page, String> {
+fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Theme, bg: [u8; 3], dir: PathBuf) -> Result<Page, String> {
     let mut ctx = WebContext::new(Some(dir));
     let (nav, title) = (sink.clone(), sink.clone());
-    let look = Rc::new(Cell::new((dark, bg)));
+    let look = Rc::new(Cell::new((theme, bg)));
     let asks = Asks::default();
     let (opener, page_asks) = (Opener { sink: sink.clone(), top, look: look.clone() }, asks.clone());
     let bounds = wry::Rect {
@@ -356,8 +360,17 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, dark: bool,
         .build_as_child(&Parent(host))
         .map_err(|e| tr!(ko: "브라우저 페이지를 만들지 못했습니다: {e}", en: "Could not create the browser page: {e}"))?;
     // 여기부터는 실패해도 `page` 를 놓으면 안전하게 닫힌다.
-    let page =
-        Page { ctl: wv.controller(), core: wv.webview(), wv: ManuallyDrop::new(wv), host, top, sunk: Cell::new(false), look, _ctx: ctx };
+    let page = Page {
+        ctl: wv.controller(),
+        core: wv.webview(),
+        wv: ManuallyDrop::new(wv),
+        host,
+        top,
+        sunk: Cell::new(false),
+        look,
+        committed: Rc::default(),
+        _ctx: ctx,
+    };
     // SAFETY: UI 스레드 — 방금 지은 페이지의 COM 객체다.
     unsafe {
         let s = page.core.Settings().map_err(com)?;
@@ -370,15 +383,54 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, dark: bool,
         }
         super::hook::install(sink, id, top, &page.ctl, &page.core).map_err(com)?;
         super::hook::watch_new_windows(&page.core, asks, Seat::Page { top, host, id: id.to_string() }).map_err(com)?;
-        set_scheme(&page.core, dark).map_err(com)?;
+        whiten_on_commit(&page.core, &page.ctl, page.committed.clone()).map_err(com)?;
+        set_scheme(&page.core, theme).map_err(com)?;
     }
     Ok(page)
 }
 
 /// `prefers-color-scheme` — **페이지 프로필 전체**에 걸린다(앱 웹뷰의 프로필과는 따로다).
-unsafe fn set_scheme(core: &ICoreWebView2, dark: bool) -> windows::core::Result<()> {
-    let scheme = if dark { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK } else { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT };
+unsafe fn set_scheme(core: &ICoreWebView2, theme: Theme) -> windows::core::Result<()> {
+    let scheme = match theme {
+        Theme::Dark => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+        Theme::Light => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+        Theme::System => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
+    };
     core.cast::<ICoreWebView2_13>()?.Profile()?.SetPreferredColorScheme(scheme)
+}
+
+/// 문서가 뜬 뒤의 기본 바탕 — 일반 브라우저의 캔버스.
+const WHITE: [u8; 3] = [255, 255, 255];
+
+/// 기본 바탕(DefaultBackgroundColor) — 배경을 칠하지 않은 문서 뒤에 보이는 색.
+///
+/// # Safety
+/// UI 스레드 — 살아 있는 컨트롤러.
+unsafe fn set_default_bg(ctl: &ICoreWebView2Controller, rgb: [u8; 3]) -> windows::core::Result<()> {
+    ctl.cast::<ICoreWebView2Controller2>()?.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { R: rgb[0], G: rgb[1], B: rgb[2], A: 255 })
+}
+
+/// 첫 문서가 커밋되면(`ContentLoading` — 새 문서가 화면을 갈아 끼우기 직전 · 오류 페이지 포함) 기본 바탕을 흰색으로 바꾸고 `committed`
+/// 를 세운다. `NavigationCompleted` 는 늦다 — 오래 읽는 페이지는 그동안 앱 바탕 위에 그려진다.
+///
+/// # Safety
+/// UI 스레드 — 아직 탐색하지 않은 웹뷰의 코어 · 컨트롤러(페이지 · 팝업).
+pub(super) unsafe fn whiten_on_commit(
+    core: &ICoreWebView2,
+    ctl: &ICoreWebView2Controller,
+    committed: Rc<Cell<bool>>,
+) -> windows::core::Result<()> {
+    let ctl = ctl.clone();
+    let mut tok = 0i64;
+    core.add_ContentLoading(
+        &ContentLoadingEventHandler::create(Box::new(move |_, _| {
+            if !committed.replace(true) {
+                set_default_bg(&ctl, WHITE)?;
+            }
+            Ok(())
+        })),
+        &mut tok,
+    )
 }
 
 /// 표에 넣는다 — 실패하면 페이지를 빌림 밖에서 놓고 그 까닭을 돌려준다.
@@ -410,7 +462,7 @@ pub(super) fn top_of(webview: &Webview) -> Result<isize, String> {
 }
 
 pub(super) fn open(app: &AppHandle, req: Open) -> Result<(), String> {
-    let Open { owner, id, url, rect, dark, bg, top } = req;
+    let Open { owner, id, url, rect, theme, bg, top } = req;
     if read(|t| t.contains(&id))? {
         return Err(miss_message(Miss::Exists));
     }
@@ -423,7 +475,7 @@ pub(super) fn open(app: &AppHandle, req: Open) -> Result<(), String> {
     let to = to_physical(rect, scale(top));
     let host = create_host(top, to.w, to.h)?;
     let sink = Sink::new(app, &owner, &id);
-    let page = match build(&sink, &id, host, top, to, dark, bg, dir) {
+    let page = match build(&sink, &id, host, top, to, theme, bg, dir) {
         Ok(p) => p,
         Err(e) => {
             destroy_host(host, top);
@@ -532,16 +584,22 @@ pub(super) fn read_bg(owner: &str, id: &str, tx: tokio::sync::oneshot::Sender<St
     })
 }
 
-pub(super) fn theme(owner: &str, dark: bool, bg: [u8; 3]) -> Result<(), String> {
+/// 앱 바탕은 첫 문서가 아직 뜨지 않은 페이지(`committed` 거짓)에만 — 뜬 페이지는 흰색 그대로다.
+pub(super) fn theme(owner: &str, theme: Theme, bg: [u8; 3]) -> Result<(), String> {
     read(|t| {
         let mut scheme_set = false;
         for (_, p) in t.of_window(owner) {
-            p.look.set((dark, bg));
-            p.wv.set_background_color((bg[0], bg[1], bg[2], 255)).map_err(|e| e.to_string())?;
-            if !scheme_set {
-                // SAFETY: UI 스레드 — 페이지의 코어. 프로필 전체라 한 번이면 된다.
-                unsafe { set_scheme(&p.core, dark) }.map_err(com)?;
-                scheme_set = true;
+            p.look.set((theme, bg));
+            // SAFETY: UI 스레드 — 페이지의 컨트롤러 · 코어.
+            unsafe {
+                if !p.committed.get() {
+                    set_default_bg(&p.ctl, bg).map_err(com)?;
+                }
+                if !scheme_set {
+                    // 프로필 전체라 한 번이면 된다.
+                    set_scheme(&p.core, theme).map_err(com)?;
+                    scheme_set = true;
+                }
             }
         }
         Ok(())
@@ -583,10 +641,29 @@ pub(super) fn clear_data(tx: tokio::sync::oneshot::Sender<Result<(), String>>) -
     Ok(true)
 }
 
+/// 그 창의 앱 페이지가 키보드를 쥐고 있는가 — 포커스 HWND 가 창 안이고 어느 페이지 호스트 밑도 아니다. 표를 못 읽으면 `false`.
+fn app_holds_focus(top: isize) -> bool {
+    // SAFETY: UI 스레드 — 포커스 HWND 와 부모 관계를 읽기만 한다.
+    unsafe {
+        let f = GetFocus();
+        if f.0.is_null() || f == hwnd(top) || !IsChild(hwnd(top), f).as_bool() {
+            return false;
+        }
+        let in_page = |host: isize| f == hwnd(host) || IsChild(hwnd(host), f).as_bool();
+        read(|t| !t.all().any(|(_, p)| p.top == top && in_page(p.host))).unwrap_or(false)
+    }
+}
+
 /// 부른 창의 앱 페이지로 키보드 포커스(어느 스레드에서나 — `with_webview` 가 UI 스레드로 미룬다).
+/// 경고: 앱 페이지가 이미 쥐고 있으면 부르지 않는다 — 쥔 웹뷰에 MoveFocus 를 또 부르면 앱 문서에 `blur` → `focus` 가 튄다. 한 키에
+/// 뒤로 보내기(`web_tile_z`)와 프런트의 요청이 겹쳐, 창 `blur` 에 닫히는 세션 목록이 열리자마자 닫혔다.
 pub(super) fn focus_app(webview: &Webview) -> Result<(), String> {
+    let top = top_of(webview).ok();
     webview
-        .with_webview(|pw| {
+        .with_webview(move |pw| {
+            if top.is_some_and(app_holds_focus) {
+                return;
+            }
             // SAFETY: with_webview 콜백은 UI 스레드에서 돈다 — 그 창의 컨트롤러다.
             let _ = unsafe { pw.controller().MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
         })

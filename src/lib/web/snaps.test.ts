@@ -16,12 +16,14 @@ describe("snapSize · snapKey · snapFits", () => {
     expect(snapSize({ w: 662.4, h: 811 }, 2)).toEqual({ w: 1325, h: 1622 });
   });
 
-  it("changes with generation, size and theme", () => {
-    const base = snapKey(3, { w: 100, h: 50 }, "dark #101010");
-    expect(snapKey(3, { w: 100, h: 50 }, "dark #101010")).toBe(base);
-    expect(snapKey(4, { w: 100, h: 50 }, "dark #101010")).not.toBe(base);
-    expect(snapKey(3, { w: 101, h: 50 }, "dark #101010")).not.toBe(base);
-    expect(snapKey(3, { w: 100, h: 50 }, "light #ffffff")).not.toBe(base);
+  it("changes with generation, size and page background", () => {
+    const white = "rgb(255, 255, 255)";
+    const base = snapKey(3, { w: 100, h: 50 }, white);
+    expect(snapKey(3, { w: 100, h: 50 }, white)).toBe(base);
+    expect(snapKey(4, { w: 100, h: 50 }, white)).not.toBe(base);
+    expect(snapKey(3, { w: 101, h: 50 }, white)).not.toBe(base);
+    expect(snapKey(3, { w: 100, h: 50 }, "rgb(18, 18, 18)")).not.toBe(base);
+    expect(snapKey(3, { w: 100, h: 50 }, null)).not.toBe(base);
   });
 
   it("allows edge rounding only", () => {

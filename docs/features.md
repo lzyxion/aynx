@@ -55,6 +55,7 @@ English · [한국어](features.ko.md)
 **Browser tiles**
 - Open a web page as a tile beside your agents and shells, from the dock, the command palette or a link.
   Links open in a browser tile by default. Ctrl+Shift+click opens one in your external browser, and Settings › General › Open web links switches the default.
+- Bookmark pages from the address bar. An empty browser tile lists them, and the address bar suggests them as you type.
 - Pages use their own browser profile and cannot reach the app, AI or MCP. Sign-in popups work, and a remote window opens the page in that device's browser.
 
 **Projects and git**

@@ -135,7 +135,7 @@ const state = async () =>
   JSON.parse(
     await ev(`(async () => { const w = await ${tabsMod}; const s = await ${sessMod}; const d = await ${dragMod}; const m = await ${sheetMod}; const wm = await ${wsMod}; const tr = await ${tearMod};
       return JSON.stringify({ active: w.activeTabId(), ws: wm.currentWorkspaceId(), open: m.sessionSheetOpen(), dragging: d.draggingPane(), tear: tr.pendingTear() !== null,
-        tabs: w.residentWindowTabs().map(t => ({ id: t.id, ws: t.workspaceId, panes: s.listPanes(t.root).map(p => p.id), kinds: s.listPanes(t.root).map(p => p.kind) })) }); })()`),
+        tabs: w.residentWindowTabs().map(t => ({ id: t.id, ws: t.workspaceId, fixed: t.name ?? t.pinnedTitle ?? null, panes: s.listPanes(t.root).map(p => p.id), kinds: s.listPanes(t.root).map(p => p.kind) })) }); })()`),
   );
 const tabHolding = (st, pane) => st.tabs.find((t) => t.panes.includes(pane));
 const openSheet = async () => {
@@ -317,6 +317,9 @@ check(s1.dragging === null && s1.tear === false, "표시 · 예약 정리");
 
 // ── 10. 탭 줄 = 새 탭 ─────────────────────────────────────────────────────────
 await openSheet();
+// 원래 탭에 고정 제목(프로젝트 탭의 이름)을 둔다 — 떼어 낸 새 탭은 그 이름을 잇지 않는다
+const pinTab = (title) => ev(`(async () => { const t = (await ${tabsMod}).residentWindowTabs().find(t => t.id === ${JSON.stringify(V.tab)}); if (${JSON.stringify(title)} === null) delete t.pinnedTitle; else t.pinnedTitle = ${JSON.stringify(title)}; })()`);
+await pinTab("proj-x");
 s0 = await state();
 const tabEnd = `document.querySelector('.tab[data-tab="${V.tab}"]')`;
 r = await drag(cellSel(D), tabEnd, { fx: 0.1, fy: 0.5 });
@@ -325,6 +328,8 @@ s1 = await state();
 const promoted = tabHolding(s1, D);
 check(r.accepted === true, "탭 줄이 받는다");
 check(!s0.tabs.some((t) => t.id === promoted.id) && promoted.panes.length === 1, "새 탭으로 만들어졌다");
+check(promoted.fixed === null && s1.tabs.find((t) => t.id === V.tab)?.fixed === "proj-x", `새 탭은 원래 탭의 이름을 잇지 않는다 (${promoted.fixed})`);
+await pinTab(null);
 check(promoted.ws === homeWs && s1.active === promoted.id, "지금 워크스페이스의 새 탭 · 그 탭을 본다");
 check(s1.open === false && s1.dragging === null && s1.tear === false, "판이 접히고 표시 · 예약 정리");
 

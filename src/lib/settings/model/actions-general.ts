@@ -26,6 +26,8 @@ import {
   DEFAULT_WEB_LINK_TARGET,
   WEB_SEARCH_ENGINES,
   DEFAULT_WEB_SEARCH_ENGINE,
+  WEB_PAGE_THEMES,
+  DEFAULT_WEB_PAGE_THEME,
   type Language,
   type WebLinkTarget,
 } from "./options";
@@ -84,6 +86,11 @@ export function setWebLinkTarget(key: string) {
 export function setWebSearchEngine(key: string) {
   const valid = Object.hasOwn(WEB_SEARCH_ENGINES, key) ? key : DEFAULT_WEB_SEARCH_ENGINE;
   settings.current.web.search_engine = valid === DEFAULT_WEB_SEARCH_ENGINE ? undefined : valid;
+}
+
+export function setWebPageTheme(key: string) {
+  const valid = Object.hasOwn(WEB_PAGE_THEMES, key) ? key : DEFAULT_WEB_PAGE_THEME;
+  settings.current.web.page_theme = valid === DEFAULT_WEB_PAGE_THEME ? undefined : valid;
 }
 
 export function setAutoCheckUpdates(on: boolean) {

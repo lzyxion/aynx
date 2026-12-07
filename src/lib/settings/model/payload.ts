@@ -42,6 +42,7 @@ import {
   DEFAULT_EXEC_SORT,
   DEFAULT_WEB_LINK_TARGET,
   DEFAULT_WEB_SEARCH_ENGINE,
+  DEFAULT_WEB_PAGE_THEME,
   DEFAULT_RIGHT_CLICK,
   DEFAULT_STATUS_BAR,
   DEFAULT_STATUS_BAR_STYLE,
@@ -269,6 +270,7 @@ export function toPayload(s: AppSettings): AppSettings {
       ...(s.web.search_engine && s.web.search_engine !== DEFAULT_WEB_SEARCH_ENGINE
         ? { search_engine: s.web.search_engine }
         : {}),
+      ...(s.web.page_theme && s.web.page_theme !== DEFAULT_WEB_PAGE_THEME ? { page_theme: s.web.page_theme } : {}),
     },
     projects:
       s.projects.start_screen && s.projects.start_screen !== DEFAULT_PROJECT_START_SCREEN

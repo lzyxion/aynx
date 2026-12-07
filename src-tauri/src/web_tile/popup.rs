@@ -34,8 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{NewWindowFeatures, NewWindowResponse, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
-use super::win::{alive, com, has_page, hwnd, Parent};
-use super::{url, Sink, What};
+use super::win::{alive, com, has_page, hwnd, whiten_on_commit, Parent};
+use super::{url, Sink, Theme, What};
 use crate::i18n::tr;
 
 const POPUP_CLASS: PCWSTR = w!("AYNX_WEB_POPUP");
@@ -230,8 +230,8 @@ pub(super) fn sense(seat: &Seat) -> Senses {
 pub(super) struct Opener {
     pub sink: Sink,
     pub top: isize,
-    /// 앱 테마(어두운가 · 바탕) — 페이지와 같이 쥔다(`win::theme` 이 고친다).
-    pub look: Rc<Cell<(bool, [u8; 3])>>,
+    /// 페이지 테마 · 앱 바탕 — 페이지와 같이 쥔다(`win::theme` 이 고친다).
+    pub look: Rc<Cell<(Theme, [u8; 3])>>,
 }
 
 struct Popup {
@@ -281,8 +281,8 @@ fn open(from: &Opener, uri: &str, f: &NewWindowFeatures) -> Result<ICoreWebView2
         return Err(gone());
     }
     let at = place(from.top, f);
-    let (dark, bg) = from.look.get();
-    let h = create_window(from.top, &at, &url::clip(uri), dark)?;
+    let (theme, bg) = from.look.get();
+    let h = create_window(from.top, &at, &url::clip(uri), dark_title(theme))?;
     let asks = Asks::default();
     let (nav, nest, nest_asks) = (from.sink.clone(), from.clone(), asks.clone());
     let bounds = wry::Rect {
@@ -319,7 +319,7 @@ fn open(from: &Opener, uri: &str, f: &NewWindowFeatures) -> Result<ICoreWebView2
     let (ctl, core) = (wv.controller(), wv.webview());
     let popup = Popup { wv, ctl, owner: from.sink.window.clone(), page: from.sink.id.clone(), _asks: asks.clone() };
     // SAFETY: UI 스레드 — 방금 지은 팝업의 코어. 아직 탐색하지 않았다.
-    let hardened = unsafe { harden(&core, h, &asks) };
+    let hardened = unsafe { harden(&core, &popup.ctl, h, &asks) };
     // 짓는 사이 주인 페이지가 닫혔으면 버린다.
     let failed = match hardened {
         Err(e) => Some(com(e)),
@@ -351,8 +351,8 @@ fn open(from: &Opener, uri: &str, f: &NewWindowFeatures) -> Result<ICoreWebView2
 }
 
 /// # Safety
-/// UI 스레드 — 아직 탐색하지 않은 팝업의 코어.
-unsafe fn harden(core: &ICoreWebView2, h: isize, asks: &Asks) -> windows::core::Result<()> {
+/// UI 스레드 — 아직 탐색하지 않은 팝업의 코어 · 컨트롤러.
+unsafe fn harden(core: &ICoreWebView2, ctl: &ICoreWebView2Controller, h: isize, asks: &Asks) -> windows::core::Result<()> {
     let s = core.Settings()?;
     s.SetIsWebMessageEnabled(false)?;
     s.SetAreHostObjectsAllowed(false)?;
@@ -361,6 +361,8 @@ unsafe fn harden(core: &ICoreWebView2, h: isize, asks: &Asks) -> windows::core::
     }
     super::hook::deny_permissions(core)?;
     super::hook::watch_new_windows(core, asks.clone(), Seat::Popup(h))?;
+    // 팝업도 페이지와 같다 — 앱 바탕은 첫 문서 전에만. `win::theme` 은 팝업을 고치지 않으니 플래그는 처리기만 쥔다.
+    whiten_on_commit(core, ctl, Rc::default())?;
     super::hook::close_requests(core, h)
 }
 
@@ -402,7 +404,38 @@ fn place(top: isize, f: &NewWindowFeatures) -> Frame {
     }
 }
 
-/// 숨긴 채 만든다 — 웹뷰를 지은 뒤 보인다. 주인은 앱 창 · 제목줄 색은 앱 테마 · 아이콘은 앱 창의 것.
+/// 제목줄을 어둡게 할까 — 페이지 테마를 따른다(`System` 이면 OS 의 앱 모드 · 못 읽으면 밝게).
+fn dark_title(theme: Theme) -> bool {
+    match theme {
+        Theme::Dark => true,
+        Theme::Light => false,
+        Theme::System => system_dark(),
+    }
+}
+
+/// OS 의 앱 모드가 다크인가 — `AppsUseLightTheme` 가 0.
+fn system_dark() -> bool {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (key, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), wide("AppsUseLightTheme"));
+    let mut value: u32 = 1;
+    let mut bytes = std::mem::size_of::<u32>() as u32;
+    // SAFETY: 키 · 값 이름은 NUL 로 끝나는 UTF-16, `value` 는 4바이트 쓰기 가능한 자리다.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut bytes,
+        )
+    };
+    rc == 0 && value == 0
+}
+
+/// 숨긴 채 만든다 — 웹뷰를 지은 뒤 보인다. 주인은 앱 창 · 제목줄 색은 페이지 테마 · 아이콘은 앱 창의 것.
 fn create_window(top: isize, at: &Frame, title: &str, dark: bool) -> Result<isize, String> {
     static CLASS: Once = Once::new();
     // SAFETY: UI 스레드의 Win32 호출 — 클래스 등록은 한 번, 주인은 살아 있는 최상위 창이다(부른 쪽이 확인).

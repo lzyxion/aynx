@@ -74,6 +74,7 @@ Tiles split the screen like a tiling window manager (Hyprland's dwindle layout).
 | Action | Keys |
 |---|---|
 | New shell tile | `Ctrl+Shift+N` |
+| New browser tile | `Ctrl+Shift+S` |
 | Split (duplicate the focused tile) | `Ctrl+Shift+D` |
 | Move focus | `Alt+Arrow` |
 | Move the tile | `Alt+Shift+Arrow` |

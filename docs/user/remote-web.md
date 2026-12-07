@@ -113,6 +113,7 @@ switches tabs or closes a tile, the remote window follows right away.
   A workspace the main PC has not opened yet in this run shows only its name and tab count and cannot be picked (it has no sessions to attach to yet — once the main PC
   opens it, it can be picked remotely too).
 - If the main PC's main window is closed (tray), the saved layout is shown — it follows that screen once a main PC window opens again.
+- **The bottom dock shows the main PC's favorites.** Pressing one opens it, as on the main PC. Add, remove and reorder them on the main PC.
 - File, document, branch and diff tiles and the orchestration tab also stay open remotely, and things like moving to another folder remotely change only inside the remote window.
 - **Query tiles are used by one side at a time.** The DB connection and transaction belong to one window. In the remote window the tile shows "In use on the main PC."
   with a **[Take over]** button. Pressing it moves the main PC's connection, open transaction and commit mode to the remote window as they are, together with the

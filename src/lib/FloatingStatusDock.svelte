@@ -4,6 +4,7 @@
   import { dockPinned } from "$lib/floating-dock-pin.svelte.js";
   import { inDockHover } from "$lib/floating-dock";
   import { favoriteDropKind } from "$lib/favorite-drop";
+  import { favoritesEditable } from "$lib/favorites.svelte.js";
 
   /** 하단 중앙 호버 독 — 창 아래 가운데에 커서를 대면 올라온다. 모달 · 가림막(`blocked`) 동안은 고정이어도 숨는다 */
   let {
@@ -84,7 +85,7 @@
     if (was) hoverAt(ev.clientX, ev.clientY, ev.target);
   }
   function dragOver(ev: DragEvent): void {
-    if (favoriteDropKind(ev.dataTransfer?.types) === null) return;
+    if (!favoritesEditable() || favoriteDropKind(ev.dataTransfer?.types) === null) return;
     dragging = true;
     dismissed = false;
     hoverAt(ev.clientX, ev.clientY, ev.target);

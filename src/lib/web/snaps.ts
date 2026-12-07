@@ -20,9 +20,14 @@ export function snapSize(rect: SnapSize, dpr: number): SnapSize {
   return { w: Math.round(rect.w * dpr), h: Math.round(rect.h * dpr) };
 }
 
-/** 같은 키 = 같은 문서(이동 세대) · 같은 크기 · 같은 테마 — 하나라도 다르면 사진을 쓰지 않는다 */
-export function snapKey(gen: number, size: SnapSize, theme: string): string {
-  return `${gen} ${size.w}x${size.h} ${theme}`;
+/**
+ * 같은 키 = 같은 문서(이동 세대) · 같은 크기 · 같은 페이지 바탕색 — 하나라도 다르면 사진을 쓰지 않는다.
+ * 앱 테마 · 페이지에 보낸 색 구성은 넣지 않는다 — 넣으면 테마를 바꿔도 모습이 그대로인 페이지까지 사진을 잃어 빈 바탕색만 미끄러져
+ * 들어온다. 테마를 따라 모습이 바뀐 페이지는 바탕색(`bg` — 테마를 바꾼 뒤 다시 읽은 값)이 달라져 걸러진다: 앞 테마의 사진이 보였다가
+ * 색이 뒤집히지 않게.
+ */
+export function snapKey(gen: number, size: SnapSize, bg: string | null): string {
+  return `${gen} ${size.w}x${size.h} ${bg ?? "-"}`;
 }
 
 export function snapFits(want: SnapSize, natW: number, natH: number): boolean {

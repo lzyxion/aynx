@@ -217,8 +217,39 @@ const before = (await saves()).length;
 await press("ArrowRight");
 s = await state();
 check(s.sel === "T3", `→ 로 다음 카드 (${s.sel})`);
+// 전환이 걷히기 전 프레임마다 옛 화면의 마스크를 적는다 — 움직임이 끝난 뒤 마스크가 처음 값(전부 보임)으로 돌아가면 그 프레임에 옛 카드 줄이 비친다
+await ev(`(() => {
+  window.__oldMask = [];
+  const start = document.startViewTransition.bind(document);
+  document.startViewTransition = (cb) => {
+    const vt = start(cb);
+    let live = true;
+    const end = () => (live = false);
+    vt.finished.then(end, end);
+    const step = () => {
+      if (!live) return;
+      const anim = document.getAnimations().find((a) => a.effect?.pseudoElement === '::view-transition-old(root)');
+      const size = getComputedStyle(document.documentElement, '::view-transition-old(root)').maskSize;
+      window.__oldMask.push([anim ? anim.playState : 'none', size]);
+      requestAnimationFrame(step);
+    };
+    vt.ready.then(() => requestAnimationFrame(step), () => {});
+    return vt;
+  };
+})()`);
 await press("Enter");
-await sleep(700);
+// 원 퍼짐 동안 옛 화면도 원 안에서 걷힌다 — 아니면 새 화면의 투명한 자리(브라우저 타일의 구멍)로 옛 화면의 카드 줄이 비친다
+let oldMasked = false;
+for (let i = 0; i < 12 && !oldMasked; i++) {
+  oldMasked = (await ev(`document.getAnimations().some((a) => a.effect?.pseudoElement === '::view-transition-old(root)' && a.playState === 'running')`)) === true;
+  if (!oldMasked) await sleep(50);
+}
+check(oldMasked, "원 퍼짐 — 옛 화면에도 걷는 움직임이 걸린다");
+await sleep(1200);
+const maskLog = JSON.parse(await ev(`JSON.stringify(window.__oldMask)`));
+const afterRun = maskLog.slice(maskLog.findIndex(([st]) => st === "running"));
+const bare = afterRun.filter(([st, size]) => st !== "running" && /^0px 0px/.test(size));
+check(afterRun.length > 0 && bare.length === 0, `원 퍼짐 — 움직임이 끝난 뒤 옛 화면이 도로 드러나는 프레임이 없다 (${bare.length})`);
 s = await state();
 check(!s.open, "Enter 뒤 닫힌다");
 check(s.focusInTerm, "포커스가 터미널로 돌아간다");

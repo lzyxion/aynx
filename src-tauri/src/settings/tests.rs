@@ -201,6 +201,7 @@ fn sample() -> AppSettings {
         web: WebPrefs {
             open_links: Some("external".to_string()),
             search_engine: Some("naver".to_string()),
+            page_theme: Some("system".to_string()),
         },
         projects: ProjectsPrefs {
             start_screen: Some("off".to_string()),
@@ -338,6 +339,21 @@ search_engine = \"duckduckgo\"
     assert_eq!(load_at(&path).web.search_engine.as_deref(), Some("duckduckgo"));
     std::fs::write(&path, "[web]
 search_engine = \"\"
+").expect("쓰기");
+    assert_eq!(load_at(&path).web, WebPrefs::default());
+}
+
+/// `[web] page_theme` — 기본(앱 테마)은 적히지 않고 빈 값은 접힌다. 모르는 값을 고르는 것은 프런트다.
+#[test]
+fn web_page_theme_round_trips_and_empty_folds() {
+    let tmp = TempDir::new("페이지테마");
+    let path = tmp.path("settings.toml");
+    std::fs::write(&path, "[web]
+page_theme = \"dark\"
+").expect("쓰기");
+    assert_eq!(load_at(&path).web.page_theme.as_deref(), Some("dark"));
+    std::fs::write(&path, "[web]
+page_theme = \"\"
 ").expect("쓰기");
     assert_eq!(load_at(&path).web, WebPrefs::default());
 }

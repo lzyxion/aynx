@@ -260,5 +260,8 @@ MCP·`mcp.json`·거울·라우팅·작업안·실행기·감사는 **세션 서
   사진은 그 창의 메모리에만 있고 밖으로 나가지 않는다(`app/web-snaps.svelte.ts` · 가림막이 오르면 버림).
 - **링크는 문 하나**(`app/web-links.svelte.ts`)를 지나 설정 `[web] open_links` 를 따라 브라우저 타일 또는 외부 브라우저로 간다. 원격 창은
   늘 그 기기의 브라우저다.
+- **테마와 바탕.** 페이지 프로필의 `prefers-color-scheme` 는 설정 `[web] page_theme`(기본 앱 테마 · 시스템 · 라이트 · 다크)을 따른다(판정
+  `web/page-theme.ts` → `web_tile_theme`). 앱 바탕색은 페이지의 첫 문서가 뜨기 전에만 WebView2 기본 바탕으로 쓰고, 문서가 뜨면
+  (`ContentLoading`) 흰색으로 바꿔 다시 덮지 않는다. 배경을 칠하지 않은 페이지는 일반 브라우저처럼 흰 바탕이다(팝업도 같다).
 
 보안 제약은 [전문 15](invariants.md#inv-15) → [docs/log/2026-12-05-browser-tile-plan.md](log/2026-12-05-browser-tile-plan.md).

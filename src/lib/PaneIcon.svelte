@@ -13,6 +13,7 @@
   import { DB_ENGINE_ICON } from "$lib/db-conn";
   import { paneAi, paneIdentity } from "$lib/app/titles.svelte.js";
   import { aiIconName } from "$lib/pane-icons";
+  import { paneFavicon } from "$lib/app/web-favicons.svelte.js";
 
   let {
     pane,
@@ -36,6 +37,8 @@
 
   const remoteAi = $derived(pane.kind === "ssh" ? paneAi(pane) : null);
   const chatAi = $derived(pane.kind === "chat" ? aiIconName(pane.chat?.cli ?? "") : null);
+
+  const favicon = $derived(pane.kind === "web" ? paneFavicon(pane.id) : null);
 
   const queryEngineIcon = $derived.by(() => {
     if (pane.kind !== "query" || !pane.query?.connId) return null;
@@ -61,6 +64,8 @@
   <UiIcon name="file-text" {size} />
 {:else if pane.kind === "image"}
   <UiIcon name="image" {size} />
+{:else if pane.kind === "web" && favicon}
+  <img class="favicon" src={favicon} alt="" width={size} height={size} draggable="false" data-pane-favicon />
 {:else if pane.kind === "web"}
   <UiIcon name="globe" {size} />
 {:else if pane.kind === "branches"}
@@ -84,6 +89,12 @@
 {/if}
 
 <style>
+  .favicon {
+    flex: 0 0 auto;
+    object-fit: contain;
+    border-radius: 3px;
+  }
+
   .pair {
     display: inline-flex;
     flex: 0 0 auto;
