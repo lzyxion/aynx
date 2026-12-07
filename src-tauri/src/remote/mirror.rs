@@ -468,9 +468,11 @@ fn chat_ok(chat: &Map<String, Value>, expected: &str) -> bool {
         && field("model").is_some_and(model_ok)
         && field("effort").is_some_and(model_ok)
         && field("cwd").is_some_and(|s| s.encode_utf16().count() <= MAX_PATH)
+        && !(chat.contains_key("conv") && chat.contains_key("forkFrom"))
         && chat.iter().all(|(k, v)| match k.as_str() {
             "chatId" | "cli" | "model" | "effort" | "cwd" => true,
             "conv" => v.as_str().is_some_and(chat_conv_ok),
+            "forkFrom" => cli != "agy" && v.as_str().is_some_and(chat_conv_ok),
             "permMode" => match cli {
                 "codex" => matches!(v.as_str(), Some("auto" | "autoReview" | "fullAccess" | "readOnly" | "plan")),
                 _ => matches!(v.as_str(), Some("default" | "acceptEdits" | "plan" | "auto")),
@@ -783,6 +785,11 @@ mod tests {
             json!({ "op": "fileUi", "tile": "k:a", "view": "icons", "zoom": 3, "places": false, "preview": true, "hidden": true }),
             json!({ "op": "fileUi", "tile": "k:a", "hidden": false }),
             replace_chat(),
+            json!({
+                "op": "replaceChat", "tile": "k:a", "expectedChatId": "ct-00000000-0000-4000-8000-000000000001",
+                "chat": { "chatId": "ct-00000000-0000-4000-8000-000000000003", "cli": "claude", "cwd": "C:/작업", "model": "", "effort": "",
+                    "forkFrom": "conv-12345" },
+            }),
             switch_tile(),
             json!({ "op": "switchTile", "tile": "i:pane-2", "expectedCli": "agy", "expectedConv": "conv-12345", "expectedStream": "" }),
             query_tabs(),
@@ -888,6 +895,21 @@ mod tests {
         let mut bad = replace_chat();
         bad["chat"]["token"] = json!("no");
         assert!(parse(bad).unwrap_err().starts_with("[mirror-invalid]"));
+        let mut bad_fork = replace_chat();
+        bad_fork["chat"].as_object_mut().unwrap().remove("conv");
+        bad_fork["chat"]["forkFrom"] = json!("bad id");
+        assert!(parse(bad_fork).unwrap_err().starts_with("[mirror-invalid]"));
+        let mut both_fork = replace_chat();
+        both_fork["chat"]["forkFrom"] = json!("conv-12345");
+        assert!(parse(both_fork).unwrap_err().starts_with("[mirror-invalid]"));
+        let mut agy_fork = replace_chat();
+        agy_fork["chat"]["cli"] = json!("agy");
+        agy_fork["chat"].as_object_mut().unwrap().remove("conv");
+        agy_fork["chat"].as_object_mut().unwrap().remove("collabMode");
+        agy_fork["chat"].as_object_mut().unwrap().remove("tier");
+        agy_fork["chat"]["permMode"] = json!("auto");
+        agy_fork["chat"]["forkFrom"] = json!("conv-12345");
+        assert!(parse(agy_fork).unwrap_err().starts_with("[mirror-invalid]"));
 
         for (field, value) in [
             ("expectedCli", json!("other")),

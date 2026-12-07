@@ -121,6 +121,7 @@ export interface ChatTileTarget {
   effort: string;
   cwd: string;
   conv: string | null;
+  forkFrom?: string | null;
   /** 명세의 `permMode` — 서버 표에서 잊혔을 때 다시 세우며 싣는다 */
   permMode: string | null;
   /** 명세의 `collabMode`(Codex 만) — `permMode` 와 같이 싣는다 */
@@ -460,13 +461,17 @@ function collabOf(raw: unknown): ChatTileCliMode | null {
 function remember(tg: ChatTileTarget): ChatTileTarget {
   const cur = targets.get(tg.chat);
   const modes = chatTileModesOf(tg.cli, tg.permMode, tg.collabMode ?? null);
-  const next = { ...tg, ...modes, conv: tg.conv ?? cur?.conv ?? null };
+  const conv = tg.conv ?? cur?.conv ?? null;
+  const forkFrom = conv !== null ? null : (tg.forkFrom ?? cur?.forkFrom ?? null);
+  const next = { ...tg, ...modes, conv, forkFrom };
   targets.set(tg.chat, next);
   return next;
 }
 
 function openMode(tg: ChatTileTarget): ChatTileMode {
-  return tg.conv ? { kind: "resume", conv: tg.conv } : { kind: "fresh", cwd: tg.cwd || null };
+  if (tg.conv) return { kind: "resume", conv: tg.conv };
+  if (tg.forkFrom) return { kind: "fork", from: tg.forkFrom, cwd: tg.cwd || null };
+  return { kind: "fresh", cwd: tg.cwd || null };
 }
 
 function asSeed(s: ChatTileSnapshot): Omit<SideChatSnapshot, "cli"> {
@@ -500,7 +505,7 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     error: null,
     gone: false,
     subGen: null,
-    historyConv: prev?.historyConv ?? tg.conv,
+    historyConv: prev?.historyConv ?? tg.conv ?? tg.forkFrom ?? null,
     mcpServers: prev?.mcpServers ?? [],
     permInputs: prev?.permInputs ?? {},
     pick: prev?.pick ?? tg.model,
@@ -636,11 +641,16 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     effort: snap.effort ?? "",
     cwd: snap.cwd,
     conv: null,
+    forkFrom: null,
     permMode: null,
     tier: null,
   };
   const base = blank(tg, same ? prev : null);
   const conv = snap.conversationId;
+  const forkPromoted =
+    conv !== null &&
+    snap.forkFrom === null &&
+    ((tg.forkFrom ?? null) !== null || (base.historyConv !== null && base.historyConv !== conv));
   const inputs: Record<string, unknown> = { ...base.permInputs };
   const sessions: Record<string, SessionAllowView> = { ...base.permSessions };
   for (const ev of [...snap.liveTurn, ...snap.pending]) {
@@ -654,6 +664,7 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
   const modes = chatTileModesOf(snap.cli, knowsMode ? (snap.permMode ?? null) : base.permMode, knowsCollab ? (snap.collabMode ?? null) : base.collabMode);
   // 옛 `plan` 을 옮겼다 — 서버가 협업 칸을 몰라도 그 값을 명세에 쓴다
   const migrated = knowsMode && snap.permMode === "plan" && modes.permMode !== "plan";
+  const endedNow = same && state.ended > prev.state.ended;
   if (knowsMode) bumpMode("perm", chat);
   if (knowsCollab || migrated) bumpMode("collab", chat);
   lives[chat] = {
@@ -665,8 +676,12 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     attached: true,
     gone: false,
     subGen,
-    // 턴이 서기 전의 대화 id 는 CLI 기록에 아직 없다
-    historyConv: base.historyConv ?? (snap.status === "running" || (same && state.ended > prev.state.ended) ? conv : null),
+    // 갈라 온 타일은 첫 턴 전까지 원본 기록을 보이고, 턴이 끝난 뒤 새 대화 id 로 옮긴다
+    historyConv:
+      ((endedNow || (forkPromoted && snap.status !== "running")) && conv ? conv : null) ??
+      base.historyConv ??
+      snap.forkFrom ??
+      (snap.status === "running" ? conv : null),
     mcpServers: snap.mcpServers ?? base.mcpServers,
     permInputs: keepInputs(state, inputs),
     permSessions: keepSessions(state, sessions),
@@ -712,7 +727,7 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
   if (knowsMode || knowsCollab) writeModes(chat, knowsMode ? modes.permMode : undefined, knowsCollab || migrated ? modes.collabMode : undefined);
   const seen = lives[chat].cliDefault;
   if (seen) noteSeen(chat, seen, snap.defaultKnown === true);
-  if (snap.status === "running" && conv) noteConversation(chat, conv);
+  if ((snap.status === "running" || forkPromoted) && conv) noteConversation(chat, conv);
   const buf = buffers.get(chat) ?? [];
   buffers.delete(chat);
   for (const e of buf) apply(chat, e);
@@ -848,7 +863,7 @@ function resync(chat: string, after = false): Promise<void> {
 function noteConversation(chat: string, conv: string): void {
   const tg = targets.get(chat);
   if (!tg) return;
-  if (tg.conv !== conv) targets.set(chat, { ...tg, conv });
+  if (tg.conv !== conv || tg.forkFrom) targets.set(chat, { ...tg, conv, forkFrom: null });
   if (!isRemote) noteChatTileConversation(tg.paneId, tg.cli, conv);
 }
 

@@ -557,6 +557,10 @@ const WANTED = [
   ["arrow-right", "material-symbols:arrow-forward-rounded"],
   // 브라우저 타일(2026-12-05) — 타일 아이콘 · 독 칸 · 팔레트 줄
   ["globe", "material-symbols:language-rounded"],
+  ["volume-up", "material-symbols:volume-up-outline-rounded"],
+  ["volume-off", "material-symbols:volume-off-outline-rounded"],
+  ["music-note", "material-symbols:music-note-rounded"],
+  ["music-off", "material-symbols:music-off-rounded"],
 ];
 
 /**

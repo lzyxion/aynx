@@ -1082,6 +1082,34 @@ describe("타일이 맡긴 도구 줄(`tools` · 2026-10-20 파일 타일 B안) 
     expect(actionsOf("sftp", { ...off, tools: [] })).toEqual(actionsOf("sftp"));
     expect(termActions("local")).not.toContain("tool:hidden");
   });
+
+  it("도구 줄에 옆목록(북마크 ▸)과 파비콘 주소를 함께 실을 수 있다", () => {
+    const webTools: PaneMenuRow[] = [
+      { action: "tool:reload", label: "새로고침", icon: "refresh" },
+      {
+        flyout: "bookmarks",
+        label: "북마크",
+        icon: "bookmark",
+        separator: true,
+        children: [
+          { action: "tool:bookmark:https://svelte.dev/", label: "Svelte", icon: null, iconSrc: "data:image/png;base64,AA==", title: "https://svelte.dev/" },
+          { action: "tool:bookmark:https://example.com/", label: "example.com", icon: "globe", title: "https://example.com/" },
+        ],
+      },
+      { action: "tool:bookmarks-bar", label: "북마크 바", icon: null, checkbox: true, checked: false },
+    ];
+    const rows = menuItemsFor("web", { ...off, tools: webTools }, ko);
+    expect(rows.map(rowId)).toEqual(["split", "tool:reload", "bookmarks", "tool:bookmarks-bar", "close"]);
+    expect(rows[1].separator).toBe(true);
+    expect(rows[2].separator).toBe(true);
+    expect(rows[3].separator).not.toBe(true);
+    expect(rows[4].separator).toBe(true);
+    const bmGroup = rows.filter(isGroup).find((g) => g.flyout === "bookmarks");
+    expect(bmGroup?.children[0].iconSrc).toBe("data:image/png;base64,AA==");
+    expect(bmGroup?.children[1].icon).toBe("globe");
+    expect(UI_ICONS).toHaveProperty("bookmark");
+    expect(UI_ICONS).toHaveProperty("globe");
+  });
 });
 
 describe("terminalMenuItems — 사이드 채팅에 묻기(사이드 채팅 v2 5단계 · 결정 11)", () => {

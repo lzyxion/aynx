@@ -81,7 +81,7 @@ pub(crate) struct Opts<'a> {
 /// 채팅 타일 인자 재료 — 사용자 `config.toml` 의 MCP · 훅 · 플러그인 · 정책을 그대로 쓴다.
 pub(crate) struct TileOpts<'a> {
     pub exe: &'a str,
-    /// Fresh | Resume 만 — Fork 는 Err("bad-conversation").
+    /// Fresh | Resume | Fork.
     pub mode: Mode<'a>,
     pub cwd: &'a str,
     pub model: &'a str,
@@ -339,8 +339,7 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
         return Err("bad-model");
     }
     match o.mode {
-        Mode::Fork { .. } => return Err("bad-conversation"),
-        Mode::Resume { conv } if !uuid_ok(conv) => return Err("bad-conversation"),
+        Mode::Resume { conv: id } | Mode::Fork { from: id } if !uuid_ok(id) => return Err("bad-conversation"),
         _ => {}
     }
     let mut a: Vec<String> = vec![o.exe.to_string(), "app-server".to_string()];

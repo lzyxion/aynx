@@ -105,7 +105,7 @@ fn chat_tile_spawns_only_from_the_send_op() {
         }
     }
     assert!(!launch.contains("chat_proc::start("), "실행 재료는 띄우지 않는다");
-    // 어댑터는 fork 를 스스로 막지 않는다 — 인자 검사(`tile_argv`)가 어댑터를 짓기 앞이다.
+    // 어댑터의 규칙(`agy` fork 거절 · 잘못된 대화 id)은 어댑터를 짓기 **전** 인자 검사(`tile_argv`)에서 먼저 잡는다.
     let prep = body_of(&launch, "pub(super) fn prepare(");
     for (argv, adapter) in [
         ("claude::tile_argv(&o)", "claude::Claude::tile(&o)"),
@@ -583,8 +583,8 @@ fn chat_tile_open_checks_cwd_and_setting() {
     let gone = handle("chat_tile_send", json!({ "chat": new_id(13), "epoch": 0, "text": "x", "clientId": "c1" }), 0);
     assert!(reason(gone).contains("[session-gone]"));
     assert!(reason(handle("chat_tile_subscribe", json!({ "chat": new_id(13), "window": "main" }), 0)).contains("[session-gone]"));
-    let fork = handle("chat_tile_open", json!({ "chat": new_id(14), "cli": "claude", "model": "", "mode": { "kind": "fork", "from": conv } }), 0);
-    assert_eq!(fork.unwrap_err().code, code::BAD_BODY);
+    let bogus = handle("chat_tile_open", json!({ "chat": new_id(14), "cli": "claude", "model": "", "mode": { "kind": "bogus" } }), 0);
+    assert_eq!(bogus.unwrap_err().code, code::BAD_BODY);
     let badcli = handle("chat_tile_open", json!({ "chat": new_id(14), "cli": "gemini", "model": "", "mode": fresh(json!(null)) }), 0);
     assert!(reason(badcli).contains("[bad-cli]"));
     let badm = handle("chat_tile_open", json!({ "chat": new_id(14), "cli": "claude", "model": "x --dangerously", "mode": fresh(json!(null)) }), 0);
@@ -622,6 +622,131 @@ fn chat_tile_open_checks_cwd_and_setting() {
     assert!(side.unwrap_err().message.contains("[wrong-chat-kind]"));
 
     for id in [&a, &r] {
+        handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
+    }
+    super::set_enabled_for_test(None);
+    super::set_fake_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn chat_tile_open_fork_and_launch() {
+    use super::super::chat_proc::{Host, ProcId};
+    use super::Cli;
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("open-fork");
+    let claude_root = root.join("claude-convs");
+    let codex_root = root.join("codex-convs");
+    let orig_dir = root.join("orig");
+    let gone_dir = root.join("gone");
+    let target_dir = root.join("target-wt");
+    for d in [&orig_dir, &gone_dir, &target_dir] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let pid = std::process::id();
+    let c_conv = format!("5e5e5e5e-0000-4000-8000-{:012x}", pid);
+    let c_gone = format!("6f6f6f6f-0000-4000-8000-{:012x}", pid);
+    let x_conv = format!("7a7a7a7a-0000-4000-8000-{:012x}", pid);
+    claude_conversation(&claude_root, &c_conv, &orig_dir);
+    claude_conversation(&claude_root, &c_gone, &gone_dir);
+    codex_conversation(&codex_root, &x_conv, &orig_dir);
+    std::fs::remove_dir_all(&gone_dir).unwrap();
+
+    super::set_fake_for_test(Some(FakeCli {
+        exe: "no-such-cli.exe".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        root: root.clone(),
+        mcp_port: None,
+        conv_roots: vec![("claude", claude_root), ("codex", codex_root)],
+        servers: Vec::new(),
+    }));
+    super::set_enabled_for_test(Some(true));
+
+    // 원본이 다른 채팅 타일에 열려 있어도 포크는 통과한다
+    let resume_chat = new_id(20);
+    open(&resume_chat, json!({ "kind": "resume", "conv": c_conv }), json!("main")).unwrap();
+
+    let fork_c = new_id(21);
+    let target_s = slash(&target_dir);
+    let snap = open(&fork_c, json!({ "kind": "fork", "from": c_conv, "cwd": target_s }), json!("main")).unwrap();
+    assert_eq!((&snap["conversationId"], &snap["forkFrom"], &snap["cwd"]), (&Value::Null, &json!(c_conv), &json!(target_s)));
+    assert!(!linked(&fork_c), "첫 턴 전 포크는 장부에 link 하지 않는다");
+
+    // 원래 폴더가 사라진 대화도 target_dir 가 있으면 가져올 수 있다
+    let fork_gone = new_id(22);
+    let snap_gone = open(&fork_gone, json!({ "kind": "fork", "from": c_gone, "cwd": target_s }), json!("main")).unwrap();
+    assert_eq!((&snap_gone["forkFrom"], &snap_gone["cwd"]), (&json!(c_gone), &json!(target_s)));
+
+    // Codex 포크
+    let fork_x = new_id(23);
+    let snap_x = handle(
+        "chat_tile_open",
+        json!({ "chat": fork_x, "cli": "codex", "model": "", "effort": "", "mode": { "kind": "fork", "from": x_conv, "cwd": target_s }, "window": "main" }),
+        0,
+    )
+    .unwrap();
+    assert_eq!((&snap_x["conversationId"], &snap_x["forkFrom"], &snap_x["cwd"]), (&Value::Null, &json!(x_conv), &json!(target_s)));
+
+    // launch::prepare 검증 — Claude
+    {
+        let chat = super::find(&fork_c).unwrap();
+        let st = chat.state();
+        let proc = ProcId::next();
+        super::note_argv_for_test(&[]);
+        let l = super::launch::prepare(&chat.id, &st, proc).unwrap();
+        drop(l);
+        crate::chat_token::revoke(&fork_c, proc);
+        let argv = super::argv_for_test();
+        let at = argv.iter().position(|x| x == "--resume").expect("resume flag");
+        assert_eq!((argv[at + 1].as_str(), argv[at + 2].as_str()), (c_conv.as_str(), "--fork-session"));
+        let sid_at = argv.iter().position(|x| x == "--session-id").expect("session-id flag");
+        assert_ne!(argv[sid_at + 1], c_conv);
+    }
+
+    // launch::prepare 검증 — Codex thread/fork + TurnStarted 후 conversationId 승격 · forkFrom 비움
+    {
+        let chat = super::find(&fork_x).unwrap();
+        let mut st = chat.state();
+        let proc = ProcId::next();
+        super::note_argv_for_test(&[]);
+        let mut l = super::launch::prepare(&chat.id, &st, proc).unwrap();
+        let _hs = l.adapter.handshake();
+        let hs_res = r#"{"id":1,"result":{"userAgent":"codex/0.116"}}"#;
+        let step = l.adapter.on_line(hs_res);
+        assert!(step.stdin.iter().any(|line| line.contains("\"method\":\"thread/fork\"") && line.contains(&x_conv)), "{:?}", step.stdin);
+        let new_id_str = format!("8b8b8b8b-0000-4000-8000-{:012x}", pid);
+        chat.on_event(
+            &mut st,
+            proc,
+            1,
+            &super::Ev::Ready { cli: Cli::Codex, version: None, model: None, models: Vec::new(), efforts: Default::default(), conversation_id: Some(new_id_str.clone()) },
+        );
+        chat.on_event(&mut st, proc, 2, &super::Ev::TurnStarted { turn: Some("t1".into()) });
+        drop(l);
+        crate::chat_token::revoke(&fork_x, proc);
+        let after = super::snapshot(&chat, &st);
+        assert_eq!((&after["conversationId"], &after["forkFrom"]), (&json!(new_id_str), &Value::Null));
+    }
+
+    // 오류 분기 — agy · 잘못된 id · 없는 대화 · 잘못된 폴더 · 설정 끔
+    let agy_err = reason(handle(
+        "chat_tile_open",
+        json!({ "chat": new_id(24), "cli": "agy", "model": "", "mode": { "kind": "fork", "from": c_conv, "cwd": target_s }, "window": "main" }),
+        0,
+    ));
+    assert!(agy_err.contains("[unsupported]"), "{agy_err}");
+    assert!(reason(open(&new_id(25), json!({ "kind": "fork", "from": "bad-id", "cwd": target_s }), json!("main"))).contains("[bad-conversation]"));
+    assert!(reason(open(&new_id(26), json!({ "kind": "fork", "from": "9c9c9c9c-0000-4000-8000-000000000009", "cwd": target_s }), json!("main"))).contains("[conversation-not-found]"));
+    let missing = slash(&root.join("missing"));
+    for bad_dir in ["rel", r"\\srv\share", missing.as_str()] {
+        assert!(reason(open(&new_id(27), json!({ "kind": "fork", "from": c_conv, "cwd": bad_dir }), json!("main"))).contains("[bad-cwd]"), "{bad_dir}");
+    }
+    super::set_enabled_for_test(Some(false));
+    assert!(reason(open(&new_id(28), json!({ "kind": "fork", "from": c_conv, "cwd": target_s }), json!("main"))).contains("[chat-tile-off]"));
+    super::set_enabled_for_test(Some(true));
+
+    for id in [&resume_chat, &fork_c, &fork_gone, &fork_x] {
         handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
     }
     super::set_enabled_for_test(None);

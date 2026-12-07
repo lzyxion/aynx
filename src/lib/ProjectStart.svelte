@@ -54,6 +54,7 @@
     linkOpenedConversation,
     loadConversations,
     openConversation,
+    openConversationForkInChat,
     openConversationInChat,
     openConversationInChatVia,
     readyWorktrees,
@@ -90,6 +91,7 @@
     canForkHere,
     effectiveScope,
     folderLists,
+    forkHereForm,
     listForScope,
     nextScope,
     resolveFolderContext,
@@ -638,7 +640,12 @@
     if (remoteAlias !== null || isRemoteConversation(s) || !conversationCanFork(s.agent) || !canForkHere(s, start.folder)) return;
     confirmKey = null;
     const tab = tabOfPane(paneId);
-    void openConversation(s, "fork", tab ? { tabId: tab.id, paneId } : undefined, "replace", start.folder);
+    const at = tab ? { tabId: tab.id, paneId } : undefined;
+    if (forkHereForm(s.agent, chatOn, settings.aiLaunchForm) === "chat") {
+      void openConversationForkInChat(s, start.folder, at, "replace");
+    } else {
+      void openConversation(s, "fork", at, "replace", start.folder);
+    }
   }
 
   /** 시트의 재개 · 새 대화로 계속이 이 타일 자리를 갈아 끼우도록 자리를 함께 넘긴다 */

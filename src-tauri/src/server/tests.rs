@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 52, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 53, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,7 +227,10 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 52);
+    assert_eq!(frame::PROTOCOL_MAX, 53);
+    // 판 53(채팅 타일 포크 — 새 op 없음 · `chat_tile_open` 의 `mode: { kind: "fork" }` · 스냅숏 `forkFrom`) — MIN 은 그대로 · 낮은 서버에는
+    // GUI 프록시가 포크 열기를 보내지 않는다(옛 서버는 `[bad-body]` 로 거절한다).
+    assert_eq!(frame::CHAT_TILE_FORK_PROTOCOL, 53);
     // 판 52(쿼리 타일 가져오기 — 새 op 없음 · `db_open` 의 `takeover` · `db-state` 의 `moved` · `returned`) — MIN 은 그대로 · 낮은 서버에는
     // GUI 프록시가 `takeover` 를 보내지 않는다(옛 서버는 칸을 버리고 도는 일 위로 붙는다).
     assert_eq!(frame::DB_TAKEOVER_PROTOCOL, 52);
@@ -2460,7 +2463,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 52);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 53);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

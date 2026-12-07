@@ -3,7 +3,7 @@ import { isWinAbs, joinNormalize, sepOf, wholePathLink, type PathMatch } from "$
 
 /** 문서 안의 링크 — 순수 모듈 (docs/log/2026-09-27-doc-tile.md "B7 — 상대 링크"). */
 
-/** `other`(`mailto:` · `javascript:` · `file:` · `//host` · 빈 주소)는 아무것도 하지 않는다 */
+/** `other`(`mailto:` · `javascript:` · 호스트/비드라이브 `file:` · `//host` · 빈 주소)는 아무것도 하지 않는다. 로컬 윈도우 `file:///C:/…` 는 경로로 푼다 */
 export type DocHref =
   | { kind: "web"; url: string }
   | { kind: "anchor"; anchor: string }
@@ -18,14 +18,21 @@ function decode(s: string): string {
   }
 }
 
+/** 로컬 윈도우 `file:///C:/…` 에서 드라이브 경로만 꺼낸다 — 호스트 · UNC(`file://host/…` · `file:////…`) · POSIX(`file:///etc/…`)는 거른다 */
+function localWinFileHref(h: string): string | null {
+  const m = /^file:\/\/\/([A-Za-z]:[\\/].*)$/i.exec(h);
+  return m ? m[1] : null;
+}
+
 export function classifyDocHref(href: string): DocHref {
-  const h = href.trim();
-  if (h === "") return { kind: "other" };
-  if (isWebUrl(h)) return { kind: "web", url: h };
-  if (h.startsWith("#")) {
-    const anchor = decode(h.slice(1));
+  const raw = href.trim();
+  if (raw === "") return { kind: "other" };
+  if (isWebUrl(raw)) return { kind: "web", url: raw };
+  if (raw.startsWith("#")) {
+    const anchor = decode(raw.slice(1));
     return anchor === "" ? { kind: "other" } : { kind: "anchor", anchor };
   }
+  const h = localWinFileHref(raw) ?? raw;
   // 윈도우 드라이브(`C:\` · `C:/`)는 스킴이 아니라 경로다
   if (!/^[A-Za-z]:[\\/]/.test(h) && /^[A-Za-z][A-Za-z0-9+.-]*:/.test(h)) return { kind: "other" };
   // `//host/x` 는 다른 기계다

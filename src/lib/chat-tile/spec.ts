@@ -128,6 +128,7 @@ export function parseChatTileSpec(raw: unknown): ChatTileSpec | null {
     cwd: typeof r.cwd === "string" && r.cwd.length <= CWD_MAX ? r.cwd : "",
   };
   if (chatTileConvOk(r.conv)) out.conv = r.conv;
+  if (!out.conv && r.cli !== "agy" && chatTileConvOk(r.forkFrom)) out.forkFrom = r.forkFrom;
   // 틀린 모드는 칸만 버린다 — 잎은 사용자 CLI 설정으로 산다
   const modes = chatTileModesOf(r.cli, r.permMode, r.collabMode);
   if (modes.permMode !== null) out.permMode = modes.permMode;
@@ -215,6 +216,7 @@ export function tierRowsOf(cli: string, tier: string | null, tiers: ChatTileTier
 export function saveChatTileSpec(p: ChatTileSpec): ChatTileSpec {
   const out: ChatTileSpec = { chatId: p.chatId, cli: p.cli, model: p.model, effort: p.effort, cwd: p.cwd };
   if (p.conv) out.conv = p.conv;
+  if (!p.conv && p.forkFrom) out.forkFrom = p.forkFrom;
   if (p.permMode) out.permMode = p.permMode;
   if (p.collabMode) out.collabMode = p.collabMode;
   if (p.tier) out.tier = p.tier;
@@ -233,6 +235,8 @@ export function paneStreamOf(pane: Pick<PaneSpec, "id" | "kind" | "chat" | "hist
  * 원격 창은 메인 PC 의 명세를 고치지 않는다.
  */
 export function chatSpecWithConv(chat: ChatTileSpec | undefined, conv: string | null, remote: boolean): ChatTileSpec | null {
-  if (!chat || conv === null || remote || chat.conv === conv) return null;
-  return { ...chat, conv };
+  if (!chat || conv === null || remote || (chat.conv === conv && !chat.forkFrom)) return null;
+  const next: ChatTileSpec = { ...chat, conv };
+  delete next.forkFrom;
+  return next;
 }

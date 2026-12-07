@@ -7,7 +7,7 @@
 // 쓰기는 `untrack` — 두 표 모두 `$effect` 안에서 등록하므로 제가 쓴 표를 읽어 스스로를 다시 돌리지 않게(`app/doc-dirty.svelte.ts` 와 같은 함정).
 
 import { untrack, type Snippet } from "svelte";
-import type { PaneMenuItem } from "$lib/pane/pane-menu";
+import type { PaneMenuItem, PaneMenuRow } from "$lib/pane/pane-menu";
 
 export interface PaneTools {
   /** 인자 = 머리줄 안에서 그리는가. 없으면 도구줄 칸이 서지 않아 머리줄 배치 · 칩 접기가 도구 없는 타일과 같다(채팅 타일) */
@@ -35,8 +35,8 @@ export interface PaneTools {
   replaceName?: boolean;
   hideIcon?: boolean;
   nameTip?: () => string | null;
-  /** ⋯ 메뉴 맨 위에 얹을 줄 — 액션은 `tool:<열쇠>` 이고 [`run`] 이 그 열쇠로 불린다(`runTileMenu` → `runOnMenu` 통로) */
-  menu?: () => PaneMenuItem[];
+  /** ⋯ 메뉴 맨 위에 얹을 줄 · 옆목록 — 액션은 `tool:<열쇠>` 이고 [`run`] 이 그 열쇠로 불린다(`runTileMenu` → `runOnMenu` 통로) */
+  menu?: () => PaneMenuRow[];
   /** ⋯ 메뉴 [경로 복사] 바로 위 — 머리줄이 서 있을 때만 얹힌다 */
   fileMenu?: () => PaneMenuItem[];
   run?: (key: string) => void;

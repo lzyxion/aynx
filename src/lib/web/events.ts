@@ -16,7 +16,11 @@ export type WebEvent =
   /** 페이지가 키보드를 쥔 동안 눌린 앱 단축키 — 페이지에는 가지 않았다(`web_tile/keys.rs`) */
   | { id: string; kind: "key"; combo: string }
   /** 페이지 아이콘이 바뀌었다 — `url` = 그때의 페이지 주소 · `png` = base64(없으면 빈 글자) */
-  | { id: string; kind: "favicon"; url: string; png: string };
+  | { id: string; kind: "favicon"; url: string; png: string }
+  /** 페이지의 소리 재생 · 음소거 상태 */
+  | { id: string; kind: "audio"; playing: boolean; muted: boolean }
+  /** 페이지 확대/축소 배율 */
+  | { id: string; kind: "zoom"; factor: number };
 
 const str = (v: unknown): v is string => typeof v === "string";
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
@@ -48,6 +52,12 @@ export function parseWebEvent(payload: unknown, windowLabel: string): WebEvent |
       return str(o.combo) && o.combo !== "" ? { id, kind: "key", combo: o.combo } : null;
     case "favicon":
       return str(o.url) && str(o.png) ? { id, kind: "favicon", url: o.url, png: o.png } : null;
+    case "audio":
+      return bool(o.playing) && bool(o.muted) ? { id, kind: "audio", playing: o.playing, muted: o.muted } : null;
+    case "zoom":
+      return typeof o.factor === "number" && Number.isFinite(o.factor) && o.factor > 0
+        ? { id, kind: "zoom", factor: o.factor }
+        : null;
     default:
       return null;
   }

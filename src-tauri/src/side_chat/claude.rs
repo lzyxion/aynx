@@ -178,9 +178,9 @@ pub(crate) fn argv(o: &Opts<'_>) -> Result<Vec<String>, &'static str> {
 /// 채팅 타일 인자 재료 — 제한 인자 없음(사용자 설정 · 훅 · MCP · 도구를 그대로 쓴다).
 pub(crate) struct TileOpts<'a> {
     pub exe: &'a str,
-    /// Fresh | Resume 만 — Fork 는 Err("bad-conversation").
+    /// Fresh | Resume | Fork.
     pub mode: Mode<'a>,
-    /// Fresh 의 `--session-id` (uuid) — Resume 에서는 보지 않는다.
+    /// Fresh · Fork 의 `--session-id` (uuid) — Resume 에서는 보지 않는다.
     pub session_id: &'a str,
     pub model: &'a str,
     /// `model` 이 빈 값일 때 `--model` 에 실을 이 대화의 처음 모델(서버가 기억한 것) — 어댑터는 고르지 않은 것으로 다룬다.
@@ -222,7 +222,7 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
     let conv_ok = match o.mode {
         Mode::Fresh => uuid_ok(o.session_id),
         Mode::Resume { conv } => uuid_ok(conv),
-        Mode::Fork { .. } => false,
+        Mode::Fork { from } => uuid_ok(from) && uuid_ok(o.session_id) && from != o.session_id,
     };
     if !conv_ok {
         return Err("bad-conversation");
@@ -262,8 +262,11 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
         a.extend(["--add-dir".into(), d.into()]);
     }
     match o.mode {
+        Mode::Fresh => a.extend(["--session-id".into(), o.session_id.into()]),
         Mode::Resume { conv } => a.extend(["--resume".into(), conv.into()]),
-        Mode::Fresh | Mode::Fork { .. } => a.extend(["--session-id".into(), o.session_id.into()]),
+        Mode::Fork { from } => {
+            a.extend(["--resume".into(), from.into(), "--fork-session".into(), "--session-id".into(), o.session_id.into()])
+        }
     }
     Ok(a)
 }

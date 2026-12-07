@@ -2,7 +2,7 @@
 export async function checkTooltips({ ev, check, move, click, sleep, key }) {
   check(await ev(`(() => {
     const fixture=document.createElement('div');fixture.id='tooltip-probe';
-    fixture.style.cssText='position:fixed;left:180px;top:120px;z-index:125;padding:20px';
+    fixture.style.cssText='position:fixed;right:8px;top:120px;z-index:125;padding:20px';
     fixture.title='부모 설명';
     const button=document.createElement('button');button.id='tooltip-probe-button';
     button.title='클릭 전 설명';button.setAttribute('aria-label','툴팁 검증');
@@ -34,6 +34,14 @@ export async function checkTooltips({ ev, check, move, click, sleep, key }) {
       'leaving restores latest child and ancestor titles');
     await move(r.x,r.y); await sleep(650);
     check(await shownText('클릭 후 설명') === '클릭 후 설명','reentering shows updated themed tooltip');
+    const longUrl = `https://example.com/${'x'.repeat(400)}`;
+    await ev(`document.querySelector('#tooltip-probe-button').title=${JSON.stringify(longUrl)}`);
+    check(await shownText(longUrl) === longUrl && await ev(`(() => {
+      const tip = document.querySelector('.tip.on');
+      const { left, right, width } = tip.getBoundingClientRect();
+      return left >= 8 && right <= innerWidth - 8 && width === Math.min(360, innerWidth - 16)
+        && tip.scrollWidth <= tip.clientWidth;
+    })()`) === true, 'a long URL wraps and repositions an open tooltip at the right edge');
     await ev(`document.querySelector('#tooltip-probe-button').title='상태 변경 설명'`); await sleep(50);
     check(await shownText('상태 변경 설명') === '상태 변경 설명' && await hovered() === true,'reactive title update refreshes themed tooltip without native fallback');
     await key('ShiftLeft','Shift',8); await sleep(650);

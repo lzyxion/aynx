@@ -56,7 +56,7 @@ import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import { focusAuxStream } from "$lib/app/workspace-status.svelte.js";
 import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
 import { chatSpecWithConv, cliDefaultOf, newChatTileId, paneStreamOf, seenSpecOf } from "$lib/chat-tile/spec";
-import { chatTileOpen } from "$lib/chat-tile/chat-tile-api";
+import { chatTileOpen, type ChatTileMode } from "$lib/chat-tile/chat-tile-api";
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
 import { lastPermModeSeed, lastPickFor, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { isRemoteConversation } from "$lib/remote-conversations";
@@ -674,12 +674,30 @@ async function openInChat(
 }
 
 /**
- * 서버의 마지막 고르기(모델 · 강도 · 권한 모드)를 먼저 읽어 `chatTileOpen` 과 명세 양쪽에 싣는다.
- * 잎이 마운트할 때는 이미 표에 선 `chat` 에 `subscribe` 만 하므로, `chatTileOpen` 에 빠지면 서버 스냅숏(`permMode: null`)이 명세를 덮어쓴다.
+ * 같은 대화를 다른 폴더에서 새 대화(fork)로 채팅 타일에 연다 — 원본 대화와 다른 창 열림을 건드리지 않는다.
  */
-export async function resumeChatTile(cli: ChatTileSpec["cli"], id: string, model: string | null, handoffStream?: string): Promise<ChatTileSpec> {
+export async function openConversationForkInChat(
+  s: AgentConversation,
+  into?: string,
+  at?: { tabId: string; paneId: string },
+  how: ConversationPlace = "replace",
+): Promise<boolean> {
+  if (isRemoteConversation(s) || !settings.chatTile || (s.agent !== "claude" && s.agent !== "codex")) return false;
+  let spec: ChatTileSpec;
+  try {
+    spec = await forkChatTile(s.agent, s.id, into ?? null, s.model);
+  } catch (e) {
+    showNotice(chatTileErrorText(e));
+    return false;
+  }
+  const pane = newChatTilePane(spec);
+  const label = scopeLabelOf({ ...s, cwd: spec.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
+  placeOpened(pane, spec.cwd, label, at, how);
+  return true;
+}
+
+async function openChatTileWithMode(cli: ChatTileSpec["cli"], mode: ChatTileMode, model: string | null): Promise<ChatTileSpec> {
   const chat = newChatTileId();
-  const mode = { kind: "resume" as const, conv: id, ...(handoffStream ? { handoffStream } : {}) };
   await refreshChatTileLast();
   const pick = lastPickFor(cli);
   const perm = lastPermModeSeed(cli);
@@ -693,10 +711,26 @@ export async function resumeChatTile(cli: ChatTileSpec["cli"], id: string, model
   });
   const last = cliDefaultOf({ model });
   return {
-    chatId: chat, cli, ...pick, cwd: snap.cwd, conv: id.toLowerCase(),
+    chatId: chat, cli, ...pick, cwd: snap.cwd,
     ...(pick.model === "" && last ? { seen: seenSpecOf(last) } : {}),
     ...perm,
   };
+}
+
+/**
+ * 서버의 마지막 고르기(모델 · 강도 · 권한 모드)를 먼저 읽어 `chatTileOpen` 과 명세 양쪽에 싣는다.
+ * 잎이 마운트할 때는 이미 표에 선 `chat` 에 `subscribe` 만 하므로, `chatTileOpen` 에 빠지면 서버 스냅숏(`permMode: null`)이 명세를 덮어쓴다.
+ */
+export async function resumeChatTile(cli: ChatTileSpec["cli"], id: string, model: string | null, handoffStream?: string): Promise<ChatTileSpec> {
+  const mode = { kind: "resume" as const, conv: id, ...(handoffStream ? { handoffStream } : {}) };
+  const base = await openChatTileWithMode(cli, mode, model);
+  return { ...base, conv: id.toLowerCase() };
+}
+
+/** 포크 채팅 타일 세우기 — 첫 턴 전까지는 `conv` 대신 `forkFrom` 만 싣는다 */
+export async function forkChatTile(cli: "claude" | "codex", fromId: string, cwd: string | null, model: string | null): Promise<ChatTileSpec> {
+  const base = await openChatTileWithMode(cli, { kind: "fork", from: fromId, cwd }, model);
+  return { ...base, forkFrom: fromId.toLowerCase() };
 }
 
 /** 터미널 · 채팅 모양이 같이 쓰는 자리 · 포커스 */

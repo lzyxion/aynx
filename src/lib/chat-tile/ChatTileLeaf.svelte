@@ -36,6 +36,7 @@
           effort: spec.effort,
           cwd: spec.cwd,
           conv: spec.conv ?? null,
+          forkFrom: spec.forkFrom ?? null,
           permMode: spec.permMode ?? null,
           collabMode: spec.collabMode ?? null,
           tier: spec.tier ?? null,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  chatSpecWithConv,
   chatTileIdOk,
   chatTileModesOf,
   lastModeOk,
@@ -144,6 +145,29 @@ describe("saveChatTileSpec", () => {
     expect(Object.keys(out)).toEqual(["chatId", "cli", "model", "effort", "cwd", "conv"]);
     expect(JSON.stringify(out)).toBe(JSON.stringify({ chatId: ID, cli: "claude", model: "", effort: "", cwd: "C:/a", conv: CONV }));
     expect(Object.keys(saveChatTileSpec({ ...messy, conv: undefined }))).toEqual(["chatId", "cli", "model", "effort", "cwd"]);
+  });
+
+  it("forkFrom — conv 없을 때 Claude · Codex 만 유지 · 첫 턴 뒤 conv 승격 시 제거 · 복제는 버린다", () => {
+    const base = { chatId: ID, cli: "claude" as const, model: "", effort: "", cwd: "C:/wt" };
+    expect(parseChatTileSpec({ ...base, forkFrom: CONV })).toEqual({ ...base, forkFrom: CONV });
+    expect(parseChatTileSpec({ ...base, cli: "codex", forkFrom: CONV })).toEqual({ ...base, cli: "codex", forkFrom: CONV });
+    // conv 가 이미 있으면 forkFrom 은 버린다
+    expect(parseChatTileSpec({ ...base, conv: CONV, forkFrom: "2c5e28ba-2fa1-11d2-883f-0016d3cca427" })).toEqual({ ...base, conv: CONV });
+    // agy · 틀린 id 는 버린다
+    expect(parseChatTileSpec({ ...base, cli: "agy", forkFrom: CONV })).not.toHaveProperty("forkFrom");
+    expect(parseChatTileSpec({ ...base, forkFrom: "bad id" })).not.toHaveProperty("forkFrom");
+
+    const saved = saveChatTileSpec({ ...base, forkFrom: CONV, tier: undefined });
+    expect(Object.keys(saved)).toEqual(["chatId", "cli", "model", "effort", "cwd", "forkFrom"]);
+    expect(saveChatTileSpec({ ...base, conv: CONV, forkFrom: CONV })).not.toHaveProperty("forkFrom");
+
+    const promoted = chatSpecWithConv({ ...base, forkFrom: CONV }, "2c5e28ba-2fa1-11d2-883f-0016d3cca427", false);
+    expect(promoted).toEqual({ ...base, conv: "2c5e28ba-2fa1-11d2-883f-0016d3cca427" });
+    expect(promoted).not.toHaveProperty("forkFrom");
+    expect(chatSpecWithConv({ ...base, conv: CONV, forkFrom: CONV }, CONV, false)).toEqual({ ...base, conv: CONV });
+
+    const copy = clonePane(newChatTilePane({ ...base, forkFrom: CONV }));
+    expect(copy.chat).not.toHaveProperty("forkFrom");
   });
 });
 

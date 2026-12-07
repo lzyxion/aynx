@@ -1073,10 +1073,17 @@
    */
   .pane-box.web {
     --web-bar-h: 35px;
+    --web-bm-bar-h: 28px;
     --web-chrome-h: var(--web-bar-h);
   }
   .pane-box.web.headed {
     --web-chrome-h: var(--tile-head-h);
+  }
+  .pane-box.web:has(:global([data-web-bookmarks-bar])) {
+    --web-chrome-h: calc(var(--web-bar-h) + var(--web-bm-bar-h));
+  }
+  .pane-box.web.headed:has(:global([data-web-bookmarks-bar])) {
+    --web-chrome-h: calc(var(--tile-head-h) + var(--web-bm-bar-h));
   }
   :global(:root[data-material="glass"]) .pane-box.glass-tile.web:has(:global(.web-live)) {
     background-color: transparent;

@@ -151,6 +151,7 @@
     paneOf,
     promotePane,
     renameTab,
+    revealPane,
     reorderTabs,
     pickTab,
     selectTab,
@@ -538,6 +539,7 @@
       ontearmerge={(token, before) => void mergeTearTab(token, before)}
       syncTabs={syncOnTabs}
       onsynctoggle={toggleSync}
+      onrevealpane={revealPane}
     />
   </WindowTitlebar>
   {/if}

@@ -20,6 +20,10 @@ describe("페이지에서 가로챌 조합", () => {
       "Ctrl+Shift+F4",
       "Ctrl+KeyL",
       "F12",
+      "Alt+BracketLeft",
+      "Alt+BracketRight",
+      "Ctrl+KeyD",
+      "Alt+Shift+KeyB",
     ]) {
       expect(combos, c).toContain(c);
     }
@@ -72,7 +76,13 @@ describe("넘어온 키 → 액션", () => {
   it("브라우저 타일 층 먼저, 그다음 전역", () => {
     expect(pageKeyAction("Ctrl+KeyL", b)).toEqual({ scope: "web", id: "web-address" });
     expect(pageKeyAction("F12", b)).toEqual({ scope: "web", id: "web-devtools" });
+    expect(pageKeyAction("Alt+BracketLeft", b)).toEqual({ scope: "web", id: "web-back" });
+    expect(pageKeyAction("Alt+BracketRight", b)).toEqual({ scope: "web", id: "web-forward" });
+    expect(pageKeyAction("Ctrl+KeyD", b)).toEqual({ scope: "web", id: "web-bookmark" });
+    expect(pageKeyAction("Alt+Shift+KeyB", b)).toEqual({ scope: "web", id: "web-bookmarks-bar" });
     expect(pageKeyAction("Alt+ArrowLeft", b)).toEqual({ scope: "global", id: "focus-left" });
+    expect(pageKeyAction("Alt+ArrowRight", b)).toEqual({ scope: "global", id: "focus-right" });
+    expect(pageKeyAction("Ctrl+Shift+KeyB", b)).toEqual({ scope: "global", id: "toggle-veil" });
     expect(pageKeyAction("Ctrl+Shift+KeyP", b)).toEqual({ scope: "global", id: "command-palette" });
     const clash = resolveBindings({ "zoom-tile": "Ctrl+KeyL" });
     expect(pageKeyAction("Ctrl+KeyL", clash)).toEqual({ scope: "web", id: "web-address" });

@@ -23,7 +23,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Webview};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{ClearBrowsingDataCompletedHandler, ContentLoadingEventHandler};
-use windows::core::{w, Interface, PCWSTR};
+use windows::core::{w, Interface, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -567,6 +567,31 @@ pub(super) fn history(owner: &str, id: &str, action: HistoryAction) -> Result<()
             }
         }
         .map_err(com)
+    })
+}
+
+pub(super) fn set_muted(owner: &str, id: &str, muted: bool) -> Result<bool, String> {
+    page(owner, id, |p| {
+        // SAFETY: UI 스레드 — 페이지의 코어.
+        unsafe {
+            let core8 = p.core.cast::<ICoreWebView2_8>().map_err(com)?;
+            core8.SetIsMuted(muted).map_err(com)?;
+            let mut actual = BOOL::default();
+            core8.IsMuted(&mut actual).map_err(com)?;
+            Ok(actual.as_bool())
+        }
+    })
+}
+
+pub(super) fn set_zoom(owner: &str, id: &str, factor: f64) -> Result<f64, String> {
+    page(owner, id, |p| {
+        // SAFETY: UI 스레드 — 페이지의 컨트롤러.
+        unsafe {
+            p.ctl.SetZoomFactor(factor).map_err(com)?;
+            let mut actual = 1.0f64;
+            p.ctl.ZoomFactor(&mut actual).map_err(com)?;
+            Ok(actual)
+        }
     })
 }
 

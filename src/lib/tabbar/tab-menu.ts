@@ -13,13 +13,27 @@ type Box = { contains(node: Node | null): boolean } | null;
  */
 export function menuEscape(
   ev: { key: string; code: string; target: EventTarget | null },
-  open: { ctx: boolean; more: boolean; moreEl: Box; ws?: boolean; wsEls?: readonly Box[] },
-): { ctx: boolean; more: boolean; ws: boolean } {
-  if (ev.key !== "Escape" && ev.code !== "Escape") return { ctx: false, more: false, ws: false };
+  open: {
+    ctx: boolean;
+    more: boolean;
+    moreEl: Box;
+    ws?: boolean;
+    wsEls?: readonly Box[];
+    audio?: boolean;
+    audioEl?: Box;
+  },
+): { ctx: boolean; more: boolean; ws: boolean; audio: boolean } {
+  if (ev.key !== "Escape" && ev.code !== "Escape") return { ctx: false, more: false, ws: false, audio: false };
   const target = ev.target as Node | null;
   const inMore = !!open.moreEl?.contains(target);
   const inWs = (open.wsEls ?? []).some((el) => !!el?.contains(target));
-  return { ctx: open.ctx, more: open.more && !inMore, ws: !!open.ws && !inWs };
+  const inAudio = !!open.audioEl?.contains(target);
+  return {
+    ctx: open.ctx,
+    more: open.more && !inMore,
+    ws: !!open.ws && !inWs,
+    audio: !!open.audio && !inAudio,
+  };
 }
 
 /** Enter 는 버튼이 받는다 */

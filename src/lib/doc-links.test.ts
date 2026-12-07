@@ -8,8 +8,24 @@ describe("classifyDocHref", () => {
     expect(classifyDocHref("http://x.org")).toEqual({ kind: "web", url: "http://x.org" });
   });
 
-  it("다른 스킴 · 스킴 생략 · 빈 주소는 other", () => {
-    for (const h of ["mailto:a@b.c", "javascript:alert(1)", "file:///C:/a.md", "ftp://x/y", "//host/a.md", "", "  ", "#"]) {
+  it("다른 스킴 · 호스트/비드라이브 file: · 스킴 생략 · 빈 주소는 other", () => {
+    for (const h of [
+      "mailto:a@b.c",
+      "javascript:alert(1)",
+      "file://host/share/a.md",
+      "file:////host/share/a.md",
+      "file:///\\\\host\\share\\a.md",
+      "file://localhost/C:/a.md",
+      "file:///etc/passwd",
+      "file://C:/a.md",
+      "file:C:/a.md",
+      "file:///C:a.md",
+      "ftp://x/y",
+      "//host/a.md",
+      "",
+      "  ",
+      "#",
+    ]) {
       expect(classifyDocHref(h)).toEqual({ kind: "other" });
     }
   });
@@ -27,9 +43,13 @@ describe("classifyDocHref", () => {
     expect(classifyDocHref("my%20file.md")).toEqual({ kind: "path", path: "my file.md" });
   });
 
-  it("윈도우 드라이브 경로는 스킴이 아니다", () => {
+  it("윈도우 드라이브 경로와 로컬 file:///C:/… 는 스킴이 아닌 경로", () => {
     expect(classifyDocHref("C:\\a\\b.md")).toEqual({ kind: "path", path: "C:\\a\\b.md" });
     expect(classifyDocHref("C:/a/b.md#x")).toEqual({ kind: "path", path: "C:/a/b.md", anchor: "x" });
+    expect(classifyDocHref("file:///C:/a/b.md")).toEqual({ kind: "path", path: "C:/a/b.md" });
+    expect(classifyDocHref("FILE:///d:/x/y.jpg#L10-L20")).toEqual({ kind: "path", path: "d:/x/y.jpg", anchor: "L10-L20" });
+    expect(classifyDocHref("file:///C:/my%20notes/a.md?raw=1#sec")).toEqual({ kind: "path", path: "C:/my notes/a.md", anchor: "sec" });
+    expect(classifyDocHref("file:///C:\\a\\b.md")).toEqual({ kind: "path", path: "C:\\a\\b.md" });
   });
 
   it("경로 없이 쿼리 + 앵커만이면 anchor", () => {
@@ -121,6 +141,9 @@ describe("hrefPathLink — 대화 면 링크 주소의 파일 경로", () => {
     expect(hrefPathLink("./docs/a.md")).toMatchObject({ path: "./docs/a.md", form: "rel" });
     expect(hrefPathLink("./docs/a.md")?.line).toBeUndefined();
     expect(hrefPathLink("C:/proj/a.md")).toMatchObject({ path: "C:/proj/a.md", form: "abs" });
+    expect(hrefPathLink("file:///C:/proj/a.md")).toMatchObject({ path: "C:/proj/a.md", form: "abs" });
+    expect(hrefPathLink("file:///C:/proj/a.md#L10-L20")).toMatchObject({ path: "C:/proj/a.md", form: "abs", line: 10 });
+    expect(hrefPathLink("file:///C:/Users/me/pic.jpg")).toMatchObject({ path: "C:/Users/me/pic.jpg", form: "abs" });
     // 일부러 건 링크라 맨 이름도 건다(코드 조각 · 평문과 다르다)
     expect(hrefPathLink("README.md")).toMatchObject({ path: "README.md", form: "rel" });
   });
@@ -131,10 +154,14 @@ describe("hrefPathLink — 대화 면 링크 주소의 파일 경로", () => {
     expect(m?.line).toBeUndefined();
   });
 
-  it("웹 주소 · 스킴 · 앵커뿐 · 텍스트 아닌 이름 · 공백은 아니다", () => {
+  it("웹 주소 · 비드라이브/호스트 file: · 앵커뿐 · 텍스트 아닌 이름 · 공백은 아니다", () => {
     expect(hrefPathLink("https://x.dev/a.md")).toBeNull();
     expect(hrefPathLink("mailto:a@b.c")).toBeNull();
-    expect(hrefPathLink("file:///C:/a.md")).toBeNull();
+    expect(hrefPathLink("file://host/share/a.md")).toBeNull();
+    expect(hrefPathLink("file:////host/share/a.md")).toBeNull();
+    expect(hrefPathLink("file://localhost/C:/a.md")).toBeNull();
+    expect(hrefPathLink("file:///etc/a.md")).toBeNull();
+    expect(hrefPathLink("file:///C:/my%20notes/a.md")).toBeNull();
     expect(hrefPathLink("#intro")).toBeNull();
     expect(hrefPathLink("bin/app.exe")).toBeNull();
     // 그림 파일은 2026-11-14 부터 걸린다(여는 쪽이 이미지 타일로 — `path-links` 의 `isOpenablePath`)

@@ -130,6 +130,10 @@ export const ACTIONS: readonly ActionDef[] = [
   // ── 브라우저 타일 ── 전역 기본값과 겹치지 않는 조합만 고른다(같은 가로채기 집합에 든다)
   { id: "web-address", scope: "web", def: "Ctrl+KeyL" },
   { id: "web-devtools", scope: "web", def: "F12" },
+  { id: "web-back", scope: "web", def: "Alt+BracketLeft" },
+  { id: "web-forward", scope: "web", def: "Alt+BracketRight" },
+  { id: "web-bookmark", scope: "web", def: "Ctrl+KeyD" },
+  { id: "web-bookmarks-bar", scope: "web", def: "Alt+Shift+KeyB" },
 ];
 
 /** 손으로 아홉 줄을 적으면 오타 하나가 남의 설정 파일의 죽은 id 가 된다. 형식은 [`tabIndexOf`] · [`actionLabel`] 의 정규식과 같다 */

@@ -11,6 +11,7 @@ import {
   pickerActionForKey,
   pickerPlace,
   canForkHere,
+  forkHereForm,
   resolveFolderContext,
   resumeOutcome,
   scopeChips,
@@ -287,6 +288,19 @@ describe("canForkHere — 여기로 가져와 계속", () => {
     expect(canForkHere({ cwd: "C:\\src\\proj-wt\\a" }, "c:/src/proj-wt/a")).toBe(false);
     expect(canForkHere({ cwd: "C:\\src\\proj-wt\\a" }, null)).toBe(false);
     expect(canForkHere({ cwd: "" }, "C:/src/proj-wt/b")).toBe(false);
+  });
+});
+
+describe("forkHereForm — 여기로 가져오기의 타일 모양", () => {
+  it("채팅 설정 켬 + 기본 모양 chat + 포크·채팅 가능한 CLI 면 chat, 아니면 terminal", () => {
+    expect(forkHereForm("claude", true, "chat")).toBe("chat");
+    expect(forkHereForm("codex", true, "chat")).toBe("chat");
+    expect(forkHereForm("claude", true, "terminal")).toBe("terminal");
+    expect(forkHereForm("codex", true, "terminal")).toBe("terminal");
+    expect(forkHereForm("claude", false, "chat")).toBe("terminal");
+    expect(forkHereForm("codex", false, "chat")).toBe("terminal");
+    expect(forkHereForm("agy", true, "chat")).toBe("terminal");
+    expect(forkHereForm("gemini", true, "chat")).toBe("terminal");
   });
 });
 

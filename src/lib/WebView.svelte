@@ -28,7 +28,7 @@
   import { stripReason } from "$lib/error-reason";
   import { currentZoom } from "$lib/ui-scale";
   import type { PaneSpec } from "$lib/session";
-  import type { PaneMenuItem } from "$lib/pane/pane-menu";
+  import type { PaneMenuRow } from "$lib/pane/pane-menu";
   import { paneHeadShown, setPaneTools } from "$lib/pane/pane-tools.svelte.js";
   import { noteWebPage } from "$lib/app/panes.svelte.js";
   import {
@@ -38,13 +38,18 @@
     openThemeArgs,
     queueWebZ,
     setWebHole,
+    setWebPageMuted,
     setWebPageShown,
+    setWebPageZoom,
     wantWebPageFocus,
     webPagesHidden,
     webSinkIo,
     webZSettled,
     type WebPage,
   } from "$lib/app/web-tiles.svelte.js";
+  import { openWebLink } from "$lib/app/web-links.svelte.js";
+  import { dropPaneWebAudio, setPaneWebAudio } from "$lib/app/web-audio.svelte.js";
+  import { setWebZoomForOrigin, webZoomForOrigin } from "$lib/app/web-zoom.svelte.js";
   import { webMotion } from "$lib/app/web-holds.svelte.js";
   import { layoutAnimating } from "$lib/layout-anim.svelte.js";
   import {
@@ -64,15 +69,39 @@
   import { HOLE_INSET, innerRadius, inset, inter, rectKey, snapIn, toLogical, type Rect } from "$lib/web/hole";
   import { BoundsPump } from "$lib/web/pump";
   import { addressOrSearch, addressParts, webHost } from "$lib/web/url";
-  import { MAX_WEB_BOOKMARKS, bookmarkAddress, bookmarkFrom, bookmarkName, suggestBookmarks, type WebBookmark } from "$lib/web/bookmarks";
-  import { addWebBookmark, isWebBookmarked, removeWebBookmark, setWebBookmarkIcon, webBookmarks } from "$lib/app/web-bookmarks.svelte.js";
+  import {
+    MAX_WEB_BOOKMARKS,
+    bookmarkAddress,
+    bookmarkDragDropBefore,
+    bookmarkFrom,
+    bookmarkName,
+    bookmarkOpenBeside,
+    bookmarkToolAction,
+    bookmarkUrlFromTool,
+    fitBookmarkBar,
+    suggestBookmarks,
+    type WebBookmark,
+  } from "$lib/web/bookmarks";
+  import {
+    addWebBookmark,
+    isWebBookmarked,
+    moveWebBookmark,
+    removeWebBookmark,
+    renameWebBookmark,
+    setWebBookmarkIcon,
+    toggleWebBookmarksBar,
+    webBookmarks,
+    webBookmarksBarShown,
+  } from "$lib/app/web-bookmarks.svelte.js";
+  import { clampZoom, isDefaultZoom, stepZoom, zoomPercent } from "$lib/web/zoom";
+  import { trapTab } from "$lib/focus-trap";
   import { originOf } from "$lib/web/favicon";
   import { dropPaneFavicon, showPaneFavicon } from "$lib/app/web-favicons.svelte.js";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import { DROPDOWN_GAP } from "$lib/dropdown";
   import { reopenAddress } from "$lib/web/cover-order";
   import { sinkThenHide } from "$lib/web/sink-order";
-  import { comboFromEvent, resolveBindings } from "$lib/keybindings";
+  import { comboFromEvent, displayCombo, effectiveCombo, isEditableTarget, resolveBindings } from "$lib/keybindings";
   import { settings } from "$lib/settings.svelte.js";
 
   let {
@@ -199,6 +228,11 @@
     }
     if (p) setWebHole(p.id, r ? { rect: r, radius: rad } : null);
   }
+
+  // `live` 가 켜진 첫 틱엔 `.band` 가 아직 DOM 에 없다 — 마운트 직후 구멍 자리를 입혀 `0×0` 그림자가 뒤로 간 페이지를 가리지 않게 한다
+  $effect(() => {
+    if (bandEl) untrack(updateHole);
+  });
 
   function sync(): void {
     if (!slotEl) return;
@@ -650,7 +684,9 @@
 
   onDestroy(() => {
     disposed = true;
+    clearDragListeners();
     dropPaneFavicon(paneId);
+    dropPaneWebAudio(paneId);
     if (wakeTimer !== null) clearTimeout(wakeTimer);
     const p = page;
     page = null;
@@ -710,7 +746,7 @@
     inputEl?.select();
   }
 
-  // ── 북마크 ── 더하기는 주소 칸 단추 하나, 여는 곳은 빈 타일의 목록과 주소 칸 제안 둘이다
+  // ── 북마크 ── 더하기는 주소 칸 단추 하나, 여는 곳은 빈 타일 목록 · 주소 칸 제안 · 타일 ⋯ 메뉴 · 북마크 바 넷이다
 
   /** 저장할 수 있는 페이지 — 선 페이지의 http · https 주소 */
   const markUrl = $derived(live && page !== null && bookmarkFrom(page.url, "") !== null ? page.url : null);
@@ -755,6 +791,13 @@
     go(mark.url);
   }
 
+  function openBookmarkBeside(mark: WebBookmark): void {
+    invalid = false;
+    editing = false;
+    closeSuggest();
+    openWebLink(mark.url, { to: "tile", near: paneId });
+  }
+
   /** 글을 친 뒤에만 제안한다 — 편집을 열 때의 글은 지금 주소라 그 페이지의 북마크가 걸린다 */
   let typed = $state(false);
   /** `-1` = 안 골랐다 — 그때 Enter 는 친 글로 간다 */
@@ -788,36 +831,321 @@
     return () => window.removeEventListener("resize", bail);
   });
 
-  // ── 빈 타일 목록의 우클릭 메뉴 ──
-  let markMenu = $state<{ url: string; x: number; y: number } | null>(null);
+  // ── 빈 타일 목록 · 북마크 바의 우클릭 메뉴 · 이름 바꾸기 · 끌어서 순서 ──
+  type MarkMenuFrom = "empty" | "bar" | "more";
+  let markMenu = $state<{ url: string; x: number; y: number; from: MarkMenuFrom } | null>(null);
   let markMenuEl = $state<HTMLDivElement | null>(null);
   let marksEl = $state<HTMLDivElement | null>(null);
 
-  function openMarkMenu(url: string, x: number, y: number): void {
-    markMenu = { url, x: Math.max(4, Math.min(x, window.innerWidth - 192)), y: Math.max(4, Math.min(y, window.innerHeight - 52)) };
+  let renameMark = $state<{ url: string; title: string; from: MarkMenuFrom } | null>(null);
+  let renameModalEl = $state<HTMLDivElement | null>(null);
+  let renameInputEl = $state<HTMLInputElement | null>(null);
+
+  let dragUrl = $state<string | null>(null);
+  let dragSurface = $state<"bar" | "empty" | null>(null);
+  let dropBefore = $state<string | null | undefined>(undefined);
+  let suppressClick = false;
+  let dragSession: {
+    url: string;
+    surface: "bar" | "empty";
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | null = null;
+  let dragClean: (() => void) | null = null;
+
+  function clearDragListeners(): void {
+    dragClean?.();
+    dragClean = null;
+    dragSession = null;
+    dragUrl = null;
+    dragSurface = null;
+    dropBefore = undefined;
+  }
+
+  function measureDropBefore(surface: "bar" | "empty", ev: PointerEvent): string | null | undefined {
+    const host = surface === "bar" ? bmTrackEl : marksEl;
+    if (!host) return undefined;
+    const buttons = Array.from(host.querySelectorAll<HTMLElement>("[data-web-bookmark]"));
+    const items = surface === "bar" ? buttons.slice(0, bmVisible) : buttons;
+    const rects = items
+      .map((el) => {
+        const url = el.getAttribute("data-web-bookmark");
+        if (!url) return null;
+        const r = el.getBoundingClientRect();
+        return surface === "bar" ? { url, start: r.left, size: r.width } : { url, start: r.top, size: r.height };
+      })
+      .filter((x): x is { url: string; start: number; size: number } => x !== null);
+    const hit = bookmarkDragDropBefore(rects, surface === "bar" ? ev.clientX : ev.clientY);
+    if (hit !== null) return hit;
+    return surface === "bar" ? (bmOverflow[0]?.url ?? null) : null;
+  }
+
+  function startMarkDrag(ev: PointerEvent, url: string, surface: "bar" | "empty"): void {
+    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || markMenu !== null) return;
+    clearDragListeners();
+    const s = { url, surface, startX: ev.clientX, startY: ev.clientY, active: false };
+    dragSession = s;
+    const onMove = (me: PointerEvent) => {
+      if (dragSession !== s) return;
+      if (!s.active) {
+        if (Math.hypot(me.clientX - s.startX, me.clientY - s.startY) < 5) return;
+        s.active = true;
+        dragUrl = s.url;
+        dragSurface = s.surface;
+      }
+      dropBefore = measureDropBefore(s.surface, me);
+    };
+    const onEnd = () => {
+      if (dragSession !== s) return;
+      const committed = s.active;
+      const before = dropBefore;
+      clearDragListeners();
+      if (committed) {
+        suppressClick = true;
+        setTimeout(() => (suppressClick = false), 0);
+        if (before !== undefined) moveWebBookmark(s.url, before);
+      }
+    };
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onEnd, true);
+    window.addEventListener("pointercancel", onEnd, true);
+    dragClean = () => {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onEnd, true);
+      window.removeEventListener("pointercancel", onEnd, true);
+    };
+  }
+
+  function focusBookmarkTrigger(url: string, from: MarkMenuFrom): void {
+    if (from === "more") {
+      bmMoreEl?.focus();
+      return;
+    }
+    const host = from === "bar" ? bmTrackEl : marksEl;
+    host?.querySelector<HTMLElement>(`[data-web-bookmark="${CSS.escape(url)}"]`)?.focus();
+  }
+
+  function openMarkMenu(url: string, x: number, y: number, from: MarkMenuFrom): void {
+    markMenu = {
+      url,
+      x: Math.max(4, Math.min(x, window.innerWidth - 196)),
+      y: Math.max(4, Math.min(y, window.innerHeight - 124)),
+      from,
+    };
     void tick().then(() => markMenuEl?.querySelector<HTMLElement>("[role='menuitem']")?.focus());
   }
 
   function closeMarkMenu(back = false): void {
-    const url = markMenu?.url;
+    const cur = markMenu;
     markMenu = null;
-    if (back && url) marksEl?.querySelector<HTMLElement>(`[data-web-bookmark="${CSS.escape(url)}"]`)?.focus();
+    if (!back || !cur) return;
+    focusBookmarkTrigger(cur.url, cur.from);
+  }
+
+  function openFromMarkMenu(): void {
+    runOnMenu(() => markMenu, () => (markMenu = null), (cur) => {
+      const target = webBookmarks().find((b) => b.url === cur.url);
+      if (target) openBookmarkBeside(target);
+    });
+  }
+
+  function renameFromMarkMenu(): void {
+    runOnMenu(() => markMenu, () => (markMenu = null), (cur) => {
+      const target = webBookmarks().find((b) => b.url === cur.url);
+      if (!target) return;
+      renameMark = { url: target.url, title: target.title, from: cur.from };
+      if (page?.focused) void invoke("web_tile_focus_app").catch(() => {});
+      void tick().then(() => {
+        renameInputEl?.focus({ preventScroll: true });
+        renameInputEl?.select();
+      });
+    });
   }
 
   /** 스냅샷 → 닫기 → 빼기 (docs/conventions.md "메뉴를 닫는 코드") */
   function removeFromMarkMenu(): void {
-    runOnMenu(() => markMenu?.url, () => (markMenu = null), (url) => {
-      removeWebBookmark(url);
-      inputEl?.focus({ preventScroll: true });
+    runOnMenu(() => markMenu, () => (markMenu = null), (cur) => {
+      removeWebBookmark(cur.url);
+      if (cur.from === "empty") inputEl?.focus({ preventScroll: true });
     });
   }
 
-  function onMarkKey(ev: KeyboardEvent, url: string): void {
+  function closeRenameMark(back = true): void {
+    const cur = renameMark;
+    renameMark = null;
+    if (!back || !cur) return;
+    void tick().then(() => focusBookmarkTrigger(cur.url, cur.from));
+  }
+
+  function submitRenameMark(): void {
+    const cur = renameMark;
+    if (!cur) return;
+    renameWebBookmark(cur.url, cur.title);
+    closeRenameMark(true);
+  }
+
+  function onMarkMenuKey(ev: KeyboardEvent): void {
+    ev.stopPropagation();
+    if (ev.code === "Escape") {
+      ev.preventDefault();
+      closeMarkMenu(true);
+      return;
+    }
+    const menu = markMenuEl;
+    if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key)) return;
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>("[role='menuitem']:not([disabled])"));
+    if (items.length === 0) return;
+    ev.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      ev.key === "Home"
+        ? 0
+        : ev.key === "End"
+          ? items.length - 1
+          : at < 0
+            ? ev.key === "ArrowDown"
+              ? 0
+              : items.length - 1
+            : (at + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+  }
+
+  function onMarkKey(ev: KeyboardEvent, url: string, from: MarkMenuFrom): void {
     if (ev.key !== "ContextMenu" && !(ev.key === "F10" && ev.shiftKey)) return;
     ev.preventDefault();
     ev.stopPropagation();
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-    openMarkMenu(url, r.left + 40, r.bottom - 4);
+    openMarkMenu(url, r.left + 40, r.bottom - 4, from);
+  }
+
+  // ── 북마크 바 · 넘침 메뉴 ──
+  const BM_GAP = 2;
+  const BM_MORE_W = 24;
+  const bookmarksBar = $derived(webBookmarksBarShown());
+  let bmBarEl = $state<HTMLDivElement | null>(null);
+  let bmTrackEl = $state<HTMLDivElement | null>(null);
+  let bmMoreEl = $state<HTMLButtonElement | null>(null);
+  let bmMoreMenuEl = $state<HTMLDivElement | null>(null);
+  let bmVisible = $state<number>(MAX_WEB_BOOKMARKS);
+  let morePos = $state<{ left: number; top: number } | null>(null);
+  const bmOverflow = $derived(webBookmarks().slice(bmVisible));
+  const barDropEnd = $derived(dragSurface === "bar" && (dropBefore === null || (bmOverflow.length > 0 && dropBefore === bmOverflow[0]?.url)));
+
+  function measureBookmarkBar(): void {
+    const bar = bmBarEl;
+    const track = bmTrackEl;
+    if (!bar || !track) {
+      bmVisible = MAX_WEB_BOOKMARKS;
+      return;
+    }
+    const cs = getComputedStyle(bar);
+    const available = bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const widths = Array.from(track.children, (el) => (el as HTMLElement).offsetWidth);
+    bmVisible = fitBookmarkBar(widths, available, BM_GAP, BM_MORE_W);
+  }
+
+  $effect(() => {
+    const bar = bmBarEl;
+    if (!bar) return;
+    const ro = new ResizeObserver(() => measureBookmarkBar());
+    ro.observe(bar);
+    return () => ro.disconnect();
+  });
+
+  $effect(() => {
+    if (!bookmarksBar) return;
+    void webBookmarks();
+    measureBookmarkBar();
+  });
+
+  // 북마크 바를 켜고 끌 때 `.slot` 높이가 달라진다 — 구멍과 WebView2 자리를 곧바로 맞춘다
+  $effect(() => {
+    void bookmarksBar;
+    untrack(sync);
+  });
+
+  $effect(() => {
+    if (!bookmarksBar || bmOverflow.length === 0) morePos = null;
+  });
+
+  $effect(() => {
+    if (morePos === null) return;
+    const onDown = (ev: PointerEvent) => {
+      const target = ev.target;
+      if (!(target instanceof Node)) return;
+      if (bmMoreMenuEl?.contains(target) || bmMoreEl?.contains(target)) return;
+      closeMore();
+    };
+    const bail = () => closeMore();
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("resize", bail);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("resize", bail);
+    };
+  });
+
+  function closeMore(back = false): void {
+    if (morePos === null) return;
+    morePos = null;
+    if (back) bmMoreEl?.focus();
+  }
+
+  async function toggleMore(): Promise<void> {
+    if (morePos !== null) {
+      closeMore();
+      return;
+    }
+    const btn = bmMoreEl;
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    const estW = 220;
+    morePos = {
+      left: Math.max(8, Math.min(r.right - estW, window.innerWidth - estW - 8)),
+      top: r.bottom + DROPDOWN_GAP,
+    };
+    await tick();
+    const menu = bmMoreMenuEl;
+    if (!menu || morePos === null) return;
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    morePos = {
+      left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)),
+      top: Math.max(8, Math.min(r.bottom + DROPDOWN_GAP, window.innerHeight - h - 8)),
+    };
+    menu.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+  }
+
+  function onMoreMenuKey(ev: KeyboardEvent): void {
+    const menu = bmMoreMenuEl;
+    if (!menu) return;
+    if (ev.code === "Escape" || ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeMore(true);
+      return;
+    }
+    if (ev.key === "Tab") {
+      closeMore();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key)) return;
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>("[role='menuitem']:not([disabled])"));
+    if (items.length === 0) return;
+    ev.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      ev.key === "Home"
+        ? 0
+        : ev.key === "End"
+          ? items.length - 1
+          : at < 0
+            ? ev.key === "ArrowDown"
+              ? 0
+              : items.length - 1
+            : (at + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
   }
 
   function onAddressKey(ev: KeyboardEvent): void {
@@ -881,26 +1209,136 @@
     });
   });
 
-  /** `web` 층 단축키 — 페이지에서 넘어왔거나 앱 쪽 도구줄에서 눌렸다 */
-  function runWebAction(id: string): void {
-    if (id === "web-address") {
-      // 치던 글은 지우지 않고 고르기만 한다
-      if (editing && inputEl) {
-        inputEl.focus({ preventScroll: true });
-        inputEl.select();
+  const kb = $derived(settings.current.keybindings);
+  function shortcutHint(id: string): string {
+    const combo = effectiveCombo(id, kb);
+    return combo ? displayCombo(combo) : "";
+  }
+  function withShortcut(label: string, id: string): string {
+    const hint = shortcutHint(id);
+    return hint ? `${label} (${hint})` : label;
+  }
+
+  function toggleMute(): void {
+    const p = page;
+    if (!p || !live) return;
+    void setWebPageMuted(p, !p.muted).catch((e: unknown) =>
+      onnotice?.(stripReason(e instanceof Error ? e.message : String(e))),
+    );
+  }
+
+  function applyZoom(factor: number, saveOrigin: string | null = null): void {
+    const p = page;
+    if (!p || !live) return;
+    const next = clampZoom(factor);
+    if (saveOrigin !== null) setWebZoomForOrigin(saveOrigin, next);
+    zoomBusy = true;
+    void setWebPageZoom(p, next)
+      .catch((e: unknown) => onnotice?.(stripReason(e instanceof Error ? e.message : String(e))))
+      .finally(() => {
+        zoomBusy = false;
+        if (page === p) zoomValue = p.zoom;
+      });
+  }
+
+  $effect(() => {
+    const p = live ? page : null;
+    const id = paneId;
+    if (p && (p.playingAudio || p.muted)) {
+      setPaneWebAudio(id, {
+        playing: p.playingAudio,
+        muted: p.muted,
+        title: p.title,
+        url: p.url,
+        setMuted: (m) => {
+          void setWebPageMuted(p, m).catch((e: unknown) =>
+            onnotice?.(stripReason(e instanceof Error ? e.message : String(e))),
+          );
+        },
+      });
+    } else {
+      dropPaneWebAudio(id);
+    }
+  });
+
+  let zoomOrigin: string | null = null;
+  let zoomValue: number | null = null;
+  let zoomBusy = false;
+
+  $effect(() => {
+    const p = live ? page : null;
+    if (!p) {
+      zoomOrigin = null;
+      zoomValue = null;
+      zoomBusy = false;
+      return;
+    }
+    const origin = originOf(p.url);
+    const zoom = p.zoom;
+    const busy = p.loading;
+    untrack(() => {
+      if (origin !== zoomOrigin) {
+        zoomOrigin = origin;
+        zoomValue = null;
+        const want = webZoomForOrigin(origin);
+        if (Math.abs(want - zoom) >= 0.005) {
+          zoomBusy = true;
+          void setWebPageZoom(p, want)
+            .catch(() => {})
+            .finally(() => {
+              zoomBusy = false;
+              if (page === p) zoomValue = p.zoom;
+            });
+        } else {
+          zoomValue = zoom;
+        }
         return;
       }
-      // 페이지가 키보드를 쥐고 있었으면 앱으로 가져와야 주소 칸에 글이 들어간다
-      void beginEdit().then(() => invoke("web_tile_focus_app").catch(() => {}));
-    } else if (id === "web-devtools") {
-      runTool("devtools");
+      if (busy || zoomBusy || origin === null) return;
+      if (zoomValue === null || Math.abs(zoomValue - zoom) >= 0.001) {
+        zoomValue = zoom;
+        setWebZoomForOrigin(origin, zoom);
+      }
+    });
+  });
+
+  /** `web` 층 단축키 — 페이지에서 넘어왔거나 앱 쪽 도구줄에서 눌렸다 */
+  function runWebAction(id: string): void {
+    switch (id) {
+      case "web-address":
+        // 치던 글은 지우지 않고 고르기만 한다
+        if (editing && inputEl) {
+          inputEl.focus({ preventScroll: true });
+          inputEl.select();
+          return;
+        }
+        // 페이지가 키보드를 쥐고 있었으면 앱으로 가져와야 주소 칸에 글이 들어간다
+        void beginEdit().then(() => invoke("web_tile_focus_app").catch(() => {}));
+        return;
+      case "web-devtools":
+        runTool("devtools");
+        return;
+      case "web-back":
+        navHistory("back");
+        return;
+      case "web-forward":
+        navHistory("forward");
+        return;
+      case "web-bookmark":
+        toggleBookmark();
+        return;
+      case "web-bookmarks-bar":
+        toggleWebBookmarksBar();
+        return;
     }
   }
 
   function onRootKey(ev: KeyboardEvent): void {
+    if (markMenu !== null || renameMark !== null) return;
     const combo = comboFromEvent(ev);
-    const id = combo === null ? undefined : resolveBindings(settings.current.keybindings).web.get(combo);
+    const id = combo === null ? undefined : resolveBindings(kb).web.get(combo);
     if (id === undefined) return;
+    if ((id === "web-back" || id === "web-forward" || id === "web-bookmark") && isEditableTarget(ev.target)) return;
     ev.preventDefault();
     ev.stopPropagation();
     runWebAction(id);
@@ -932,20 +1370,92 @@
 
   // ── ⋯ 메뉴(머리줄이 있을 때) ──
 
-  function menuItems(): PaneMenuItem[] {
+  function menuItems(): PaneMenuRow[] {
     const opened = page?.opened === true;
     const http = webHost(shownUrl) !== "";
+    const marks = webBookmarks();
+    const curZoom = page?.zoom ?? 1.0;
+    const pct = zoomPercent(curZoom);
     return [
       { action: "tool:reload", label: t("pane.web.reload"), icon: "refresh", disabled: !opened },
+      {
+        action: "tool:mute",
+        label: page?.muted ? t("pane.web.audio.unmute") : t("pane.web.audio.mute"),
+        icon: page?.muted ? "volume-up" : "volume-off",
+        disabled: !live,
+      },
+      {
+        flyout: "zoom",
+        label: t("pane.web.menu.zoom", { pct }),
+        icon: "zoom-in",
+        disabled: !live || undefined,
+        children: [
+          { action: "tool:zoom-in", label: t("pane.web.menu.zoomIn"), icon: "zoom-in" },
+          { action: "tool:zoom-out", label: t("pane.web.menu.zoomOut"), icon: "zoom-out" },
+          { action: "tool:zoom-reset", label: t("pane.web.menu.zoomReset"), icon: "reset", disabled: isDefaultZoom(curZoom) },
+        ],
+      },
       { action: "tool:copy-url", label: t("pane.web.menu.copyUrl"), icon: "copy", disabled: shownUrl === "" },
       { action: "tool:external", label: t("pane.web.menu.external"), icon: "external", disabled: !http },
-      { action: "tool:devtools", label: t("pane.web.menu.devtools"), icon: "code", disabled: !opened || page?.crashed != null },
+      {
+        action: "tool:devtools",
+        label: t("pane.web.menu.devtools"),
+        icon: "code",
+        disabled: !opened || page?.crashed != null,
+        hint: shortcutHint("web-devtools") || undefined,
+      },
+      {
+        flyout: "bookmarks",
+        label: t("pane.web.bookmarks"),
+        icon: "bookmark",
+        separator: true,
+        disabled: marks.length === 0 || undefined,
+        title: marks.length === 0 ? t("pane.web.bookmarks.empty") : undefined,
+        children: marks.map((mark) => ({
+          action: bookmarkToolAction(mark.url),
+          label: bookmarkName(mark),
+          icon: mark.icon ? null : "globe",
+          iconSrc: mark.icon,
+          title: mark.url,
+        })),
+      },
+      {
+        action: "tool:bookmarks-bar",
+        label: t("pane.web.menu.bookmarksBar"),
+        icon: null,
+        checkbox: true,
+        checked: webBookmarksBarShown(),
+        hint: shortcutHint("web-bookmarks-bar") || undefined,
+      },
     ];
   }
 
   function runTool(key: string): void {
+    const bookmarkUrl = bookmarkUrlFromTool(key);
+    if (bookmarkUrl !== null) {
+      invalid = false;
+      editing = false;
+      closeSuggest();
+      go(bookmarkUrl);
+      return;
+    }
     const url = shownUrl;
     switch (key) {
+      case "bookmarks-bar":
+        toggleWebBookmarksBar();
+        return;
+      case "mute":
+        toggleMute();
+        return;
+      case "zoom-in":
+        if (page && live) applyZoom(stepZoom(page.zoom, "in"), originOf(page.url));
+        return;
+      case "zoom-out":
+        if (page && live) applyZoom(stepZoom(page.zoom, "out"), originOf(page.url));
+        return;
+      case "zoom-reset":
+        if (page && live) applyZoom(1.0, originOf(page.url));
+        return;
       case "reload":
         navHistory("reload");
         return;
@@ -985,13 +1495,14 @@
 </script>
 
 {#snippet webBar(head: boolean)}
-  <div class="bar" class:inhead={head}>
+  <!-- `head` 가 참이면 `.bar` 가 `PaneHeader` 안에 서 `.web` 밖이다 — 여기서도 `web` 층 단축키를 받는다 -->
+  <div class="bar" class:inhead={head} role="presentation" onkeydown={head ? onRootKey : undefined}>
     <div class="nav" data-head-act role="group" aria-label={t("pane.web.nav")}>
       <button
         type="button"
         class="btn ico"
         disabled={!page?.back}
-        title={t("pane.web.back")}
+        title={withShortcut(t("pane.web.back"), "web-back")}
         aria-label={t("pane.web.back")}
         onclick={() => navHistory("back")}><UiIcon name="chevron-left" size={14} /></button
       >
@@ -999,7 +1510,7 @@
         type="button"
         class="btn ico"
         disabled={!page?.forward}
-        title={t("pane.web.forward")}
+        title={withShortcut(t("pane.web.forward"), "web-forward")}
         aria-label={t("pane.web.forward")}
         onclick={() => navHistory("forward")}><UiIcon name="chevron" size={14} /></button
       >
@@ -1039,6 +1550,32 @@
           ><UiIcon name={loading ? "close" : "refresh"} size={13} /></button
         >
       {/if}
+      {#if live && page && !isDefaultZoom(page.zoom)}
+        {@const pct = zoomPercent(page.zoom)}
+        <button
+          type="button"
+          class="addr-zoom"
+          data-web-zoom-reset
+          title={t("pane.web.zoom.reset", { pct })}
+          aria-label={t("pane.web.zoom.reset", { pct })}
+          onclick={() => {
+            const p = page;
+            if (p) applyZoom(1.0, originOf(p.url));
+          }}>{pct}%</button
+        >
+      {/if}
+      {#if live && page && (page.playingAudio || page.muted)}
+        <button
+          type="button"
+          class="addr-btn audio-btn"
+          class:muted={page.muted}
+          data-web-audio-toggle
+          aria-pressed={page.muted}
+          title={page.muted ? t("pane.web.audio.muted") : t("pane.web.audio.playing")}
+          aria-label={page.muted ? t("pane.web.audio.muted") : t("pane.web.audio.playing")}
+          onclick={toggleMute}><UiIcon name={page.muted ? "volume-off" : "volume-up"} size={13} /></button
+        >
+      {/if}
       {#if markUrl !== null}
         <button
           type="button"
@@ -1046,7 +1583,7 @@
           class:marked
           data-web-bookmark-toggle
           aria-pressed={marked}
-          title={marked ? t("pane.web.bookmark.remove") : t("pane.web.bookmark.add")}
+          title={withShortcut(marked ? t("pane.web.bookmark.remove") : t("pane.web.bookmark.add"), "web-bookmark")}
           aria-label={marked ? t("pane.web.bookmark.remove") : t("pane.web.bookmark.add")}
           onclick={toggleBookmark}><UiIcon name="bookmark" size={13} filled={marked} /></button
         >
@@ -1072,7 +1609,12 @@
             aria-selected={i === suggestSel}
             title={mark.url}
             onmousedown={(ev) => ev.preventDefault()}
-            onclick={() => openBookmark(mark)}
+            onauxclick={(ev) => {
+              if (ev.button !== 1) return;
+              ev.preventDefault();
+              openBookmarkBeside(mark);
+            }}
+            onclick={(ev) => (bookmarkOpenBeside(ev) ? openBookmarkBeside(mark) : openBookmark(mark))}
             onkeydown={() => {}}
           >
             {#if mark.icon}
@@ -1101,6 +1643,71 @@
   onkeydown={onRootKey}
 >
   {#if !inHead}{@render webBar(false)}{/if}
+  {#if bookmarksBar}
+    <div class="bm-bar" role="toolbar" aria-label={t("pane.web.bookmarksBar")} data-web-bookmarks-bar bind:this={bmBarEl}>
+      {#if webBookmarks().length === 0}
+        <span class="bm-empty">{t("pane.web.bookmarksBar.empty")}</span>
+      {:else}
+        <div class="bm-track" bind:this={bmTrackEl}>
+          {#each webBookmarks() as mark, i (mark.url)}
+            <button
+              type="button"
+              class="bm-item"
+              class:active={markUrl === mark.url}
+              class:menued={markMenu?.url === mark.url && markMenu.from === "bar"}
+              class:dragging={dragUrl === mark.url && dragSurface === "bar"}
+              class:drop-before={dragSurface === "bar" && dropBefore === mark.url && dragUrl !== mark.url}
+              class:drop-end={barDropEnd && i === bmVisible - 1 && dragUrl !== mark.url}
+              class:bm-hidden={i >= bmVisible}
+              aria-hidden={i >= bmVisible ? "true" : undefined}
+              tabindex={i >= bmVisible ? -1 : undefined}
+              data-web-bookmark={mark.url}
+              title={mark.url}
+              onmousedown={(ev) => {
+                if (ev.button === 1) ev.preventDefault();
+              }}
+              onpointerdown={(ev) => startMarkDrag(ev, mark.url, "bar")}
+              onauxclick={(ev) => {
+                if (ev.button !== 1) return;
+                ev.preventDefault();
+                openBookmarkBeside(mark);
+              }}
+              onclick={(ev) => {
+                if (suppressClick) return;
+                if (bookmarkOpenBeside(ev)) openBookmarkBeside(mark);
+                else openBookmark(mark);
+              }}
+              oncontextmenu={(ev) => {
+                ev.preventDefault();
+                openMarkMenu(mark.url, ev.clientX, ev.clientY, "bar");
+              }}
+              onkeydown={(ev) => onMarkKey(ev, mark.url, "bar")}
+            >
+              {#if mark.icon}
+                <img class="bm-ico" src={mark.icon} alt="" draggable="false" />
+              {:else}
+                <UiIcon name="globe" size={14} />
+              {/if}
+              <span class="bm-name">{bookmarkName(mark)}</span>
+            </button>
+          {/each}
+        </div>
+        {#if bmOverflow.length > 0}
+          <button
+            type="button"
+            class="bm-more"
+            bind:this={bmMoreEl}
+            data-web-bookmarks-more
+            aria-haspopup="menu"
+            aria-expanded={morePos !== null}
+            title={t("pane.web.bookmarksBar.more", { count: bmOverflow.length })}
+            aria-label={t("pane.web.bookmarksBar.more", { count: bmOverflow.length })}
+            onclick={() => void toggleMore()}><UiIcon name="more" size={14} /></button
+          >
+        {/if}
+      {/if}
+    </div>
+  {/if}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
@@ -1143,19 +1750,35 @@
         <div class="marks" data-web-bookmarks bind:this={marksEl}>
           <div class="marks-in" role="group" aria-label={t("pane.web.bookmarks")}>
             <h4 class="marks-head">{t("pane.web.bookmarks")}</h4>
-            {#each webBookmarks() as mark (mark.url)}
+            {#each webBookmarks() as mark, i (mark.url)}
               <button
                 type="button"
                 class="mark"
-                class:menued={markMenu?.url === mark.url}
+                class:menued={markMenu?.url === mark.url && markMenu.from === "empty"}
+                class:dragging={dragUrl === mark.url && dragSurface === "empty"}
+                class:drop-before={dragSurface === "empty" && dropBefore === mark.url && dragUrl !== mark.url}
+                class:drop-end={dragSurface === "empty" && dropBefore === null && i === webBookmarks().length - 1 && dragUrl !== mark.url}
                 data-web-bookmark={mark.url}
                 title={mark.url}
-                onclick={() => openBookmark(mark)}
+                onmousedown={(ev) => {
+                  if (ev.button === 1) ev.preventDefault();
+                }}
+                onpointerdown={(ev) => startMarkDrag(ev, mark.url, "empty")}
+                onauxclick={(ev) => {
+                  if (ev.button !== 1) return;
+                  ev.preventDefault();
+                  openBookmarkBeside(mark);
+                }}
+                onclick={(ev) => {
+                  if (suppressClick) return;
+                  if (bookmarkOpenBeside(ev)) openBookmarkBeside(mark);
+                  else openBookmark(mark);
+                }}
                 oncontextmenu={(ev) => {
                   ev.preventDefault();
-                  openMarkMenu(mark.url, ev.clientX, ev.clientY);
+                  openMarkMenu(mark.url, ev.clientX, ev.clientY, "empty");
                 }}
-                onkeydown={(ev) => onMarkKey(ev, mark.url)}
+                onkeydown={(ev) => onMarkKey(ev, mark.url, "empty")}
               >
                 <span class="mark-lead" class:pic={mark.icon !== undefined} aria-hidden="true">
                   {#if mark.icon}
@@ -1177,6 +1800,54 @@
   </div>
 </div>
 
+{#if morePos && bmOverflow.length > 0}
+  <div
+    class="bm-more-menu menu-surface"
+    role="menu"
+    tabindex="-1"
+    aria-label={t("pane.web.bookmarks")}
+    data-web-bookmarks-more-menu
+    bind:this={bmMoreMenuEl}
+    style:left={morePos.left + "px"}
+    style:top={morePos.top + "px"}
+    onkeydown={onMoreMenuKey}
+  >
+    {#each bmOverflow as mark (mark.url)}
+      <button
+        type="button"
+        class="menu-row bm-more-row"
+        role="menuitem"
+        title={mark.url}
+        onmousedown={(ev) => {
+          if (ev.button === 1) ev.preventDefault();
+        }}
+        onauxclick={(ev) => {
+          if (ev.button !== 1) return;
+          ev.preventDefault();
+          runOnMenu(() => mark, () => closeMore(), openBookmarkBeside);
+        }}
+        onclick={(ev) => runOnMenu(() => mark, () => closeMore(), bookmarkOpenBeside(ev) ? openBookmarkBeside : openBookmark)}
+        oncontextmenu={(ev) => {
+          ev.preventDefault();
+          runOnMenu(() => mark.url, () => closeMore(), (url) => openMarkMenu(url, ev.clientX, ev.clientY, "more"));
+        }}
+        onkeydown={(ev) => {
+          if (ev.key !== "ContextMenu" && !(ev.key === "F10" && ev.shiftKey)) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+          runOnMenu(() => mark.url, () => closeMore(), (url) => openMarkMenu(url, r.left + 40, r.bottom - 4, "more"));
+        }}
+      >
+        <span class="menu-mark" aria-hidden="true"
+          >{#if mark.icon}<img class="bm-ico" src={mark.icon} alt="" draggable="false" />{:else}<UiIcon name="globe" size={14} />{/if}</span
+        >
+        <span class="bm-more-name">{bookmarkName(mark)}</span>
+      </button>
+    {/each}
+  </div>
+{/if}
+
 {#if markMenu}
   {@const target = webBookmarks().find((b) => b.url === markMenu?.url)}
   <div class="mark-menu-backdrop" role="presentation" onmousedown={() => closeMarkMenu()}></div>
@@ -1188,17 +1859,70 @@
     bind:this={markMenuEl}
     style:left={markMenu.x + "px"}
     style:top={markMenu.y + "px"}
-    onkeydown={(ev) => {
-      if (ev.code === "Escape") {
-        ev.preventDefault();
-        closeMarkMenu(true);
-      }
-      ev.stopPropagation();
-    }}
+    onkeydown={onMarkMenuKey}
   >
+    <button type="button" class="menu-row" role="menuitem" data-web-bookmark-open-beside onclick={openFromMarkMenu}
+      >{t("pane.web.bookmark.openBeside")}</button
+    >
+    <button type="button" class="menu-row" role="menuitem" data-web-bookmark-rename onclick={renameFromMarkMenu}
+      >{t("pane.web.bookmark.rename")}</button
+    >
+    <hr class="menu-sep" />
     <button type="button" class="menu-row danger" role="menuitem" data-web-bookmark-remove onclick={removeFromMarkMenu}
       >{t("pane.web.bookmark.remove")}</button
     >
+  </div>
+{/if}
+
+{#if renameMark}
+  <div class="rename-overlay">
+    <div class="rename-backdrop" role="presentation" onmousedown={() => closeRenameMark(true)}></div>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="rename-modal modal glass-raised"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="web-bookmark-rename-title-{paneId}"
+      tabindex="-1"
+      data-web-bookmark-rename
+      bind:this={renameModalEl}
+      onkeydown={(ev) => {
+        if (renameModalEl && trapTab(ev, renameModalEl)) return;
+        if (ev.code === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeRenameMark(true);
+        }
+      }}
+    >
+      <div class="glass-scroll">
+        <h2 id="web-bookmark-rename-title-{paneId}">{t("pane.web.bookmark.rename.title")}</h2>
+        <p class="rename-url" title={renameMark.url}>{renameMark.url}</p>
+        <form
+          onsubmit={(ev) => {
+            ev.preventDefault();
+            submitRenameMark();
+          }}
+        >
+          <label class="rename-label" for="web-bookmark-rename-input-{paneId}">{t("pane.web.bookmark.rename.label")}</label>
+          <input
+            id="web-bookmark-rename-input-{paneId}"
+            class="rename-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            bind:this={renameInputEl}
+            bind:value={renameMark.title}
+          />
+          <div class="rename-actions">
+            <button type="button" class="rename-btn" onclick={() => closeRenameMark(true)}
+              >{t("pane.web.bookmark.rename.cancel")}</button
+            >
+            <button type="submit" class="rename-btn rename-save">{t("pane.web.bookmark.rename.save")}</button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 {/if}
 
@@ -1270,6 +1994,7 @@
 
   .btn:focus-visible,
   .addr-btn:focus-visible,
+  .addr-zoom:focus-visible,
   .addr-view:focus-visible {
     outline: 1px solid var(--accent);
     outline-offset: -1px;
@@ -1361,6 +2086,32 @@
   .addr-btn.marked,
   .addr-btn.marked:hover {
     color: var(--accent);
+  }
+
+  .addr-btn.audio-btn:not(.muted),
+  .addr-btn.audio-btn:not(.muted):hover {
+    color: var(--fg);
+  }
+
+  .addr-zoom {
+    flex: 0 0 auto;
+    height: 18px;
+    padding: 0 5px;
+    margin: 0 2px;
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: var(--fg-2);
+    background: color-mix(in srgb, var(--fg-1) 8%, transparent);
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .addr-zoom:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
   }
 
   /* ── 주소 칸 제안 ── 판 · 줄은 전역 `.menu-surface.md3-list` · `.menu-row`. 자리는 스크립트가 창 좌표로 댄다 */
@@ -1457,6 +2208,18 @@
     background: color-mix(in srgb, var(--fg-1) var(--state-hover), transparent);
   }
 
+  .mark.dragging {
+    opacity: 0.45;
+  }
+
+  .mark.drop-before {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+
+  .mark.drop-end {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
   .mark:focus-visible {
     outline: 1px solid var(--accent);
     outline-offset: -1px;
@@ -1513,6 +2276,153 @@
     position: fixed;
     z-index: 106;
     min-width: 180px;
+  }
+
+  /* ── 북마크 바 · 넘침 메뉴 ── */
+  .bm-bar {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    height: var(--web-bm-bar-h, 28px);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--tile-inner, var(--bg-panel));
+  }
+
+  .bm-track {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    overflow: hidden;
+  }
+
+  .bm-item {
+    flex: 0 0 auto;
+    max-width: 140px;
+    height: 22px;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 7px;
+    font-family: var(--font-ui);
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .bm-item:hover,
+  .bm-item.menued {
+    color: var(--fg-1);
+    background: var(--bg-hover);
+  }
+
+  .bm-item.active {
+    color: var(--fg-1);
+    background: color-mix(in srgb, var(--fg-1) var(--state-hover), transparent);
+  }
+
+  .bm-item.dragging {
+    opacity: 0.45;
+  }
+
+  .bm-item.drop-before {
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .bm-item.drop-end {
+    box-shadow: inset -2px 0 0 var(--accent);
+  }
+
+  .bm-item:focus-visible,
+  .bm-more:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+
+  .bm-item :global(.ui-icon) {
+    flex: 0 0 auto;
+    color: var(--fg-3);
+  }
+
+  /* 숨은 칩도 폭을 잰 채로 남긴다 — display:none 이면 넓어졌을 때 다시 꺼낼 폭을 못 잰다 */
+  .bm-hidden {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .bm-ico {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+    border-radius: 2px;
+  }
+
+  .bm-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bm-more {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--fg-muted);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .bm-more:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
+  }
+
+  .bm-empty {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 4px;
+    font-family: var(--font-ui);
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+  }
+
+  .bm-more-menu {
+    position: fixed;
+    z-index: 106;
+    min-width: 180px;
+    max-width: 260px;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+
+  .bm-more-row {
+    display: flex;
+    align-items: center;
+  }
+
+  .bm-more-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* 머리줄 밖 도구줄에서만 — 머리줄 안에서는 아이콘 자리의 고리가 말한다 */
@@ -1601,5 +2511,105 @@
 
   .act:hover {
     border-color: var(--accent);
+  }
+
+  /* ── 북마크 이름 바꾸기 ── */
+  .rename-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-4);
+  }
+
+  .rename-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--bg-overlay);
+  }
+
+  .rename-modal {
+    position: relative;
+    width: min(360px, calc(100vw - 32px));
+    padding: var(--space-4);
+    border-radius: var(--radius-lg, 12px);
+  }
+
+  .rename-modal h2 {
+    margin: 0 0 var(--space-1);
+    font-family: var(--font-ui);
+    font-size: var(--t-md, 14px);
+    font-weight: 600;
+    color: var(--fg-1);
+  }
+
+  .rename-url {
+    margin: 0 0 var(--space-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-ui);
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+  }
+
+  .rename-label {
+    display: block;
+    margin-bottom: var(--space-1);
+    font-family: var(--font-ui);
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+  }
+
+  .rename-input {
+    width: 100%;
+    box-sizing: border-box;
+    height: 30px;
+    padding: 0 var(--space-2);
+    font-family: var(--font-ui);
+    font-size: var(--t-sm);
+    color: var(--fg);
+    background: var(--surface-field);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    outline: none;
+  }
+
+  .rename-input:focus {
+    border-color: var(--accent);
+  }
+
+  .rename-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+  }
+
+  .rename-btn {
+    padding: 5px 12px;
+    font-family: var(--font-ui);
+    font-size: var(--t-sm);
+    color: var(--fg);
+    background: var(--surface-raised-solid);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .rename-btn:hover {
+    border-color: var(--line-strong, var(--accent));
+  }
+
+  .rename-save {
+    color: var(--m3-on-primary, var(--bg-base));
+    background: var(--accent);
+    border-color: transparent;
+  }
+
+  .rename-save:hover {
+    filter: brightness(1.06);
   }
 </style>

@@ -1726,7 +1726,7 @@
 {/snippet}
 
 {#snippet rewindAction(it: TranscriptItem)}
-  {#if live && !live.gone && rewindable(it, rewindScopesNow)}
+  {#if live && !live.gone && (target.conv !== null || !!st?.conversationId) && rewindable(it, rewindScopesNow)}
     <button
       type="button"
       class="rw-btn"

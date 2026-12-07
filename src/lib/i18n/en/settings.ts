@@ -714,6 +714,10 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "keybinding.files-preview": "Toggle preview panel",
   "keybinding.web-address": "Edit address",
   "keybinding.web-devtools": "Page developer tools",
+  "keybinding.web-back": "Back",
+  "keybinding.web-forward": "Forward",
+  "keybinding.web-bookmark": "Add or remove bookmark",
+  "keybinding.web-bookmarks-bar": "Toggle bookmarks bar",
   // `workspace-1`…`workspace-9` are generated — one key with a number in it.
   "keybinding.workspace": "Go to tab {n}",
 
@@ -1400,7 +1404,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "ai.chat_tile.label": "Chat form for AI tiles",
   "ai.chat_tile.note": "Right-click an agent in the new tile menu for [Chat]. It opens the conversation in chat form with the same CLI, settings, instructions and MCP servers. Local folders only.",
   "ai.launch_form.label": "Form an AI tile opens in",
-  "ai.launch_form.note": "Clicking an agent in the new tile menu, or pressing Enter, opens it in this form. Use the right-click menu (Alt+Enter in the picker) for the other form. Agents without a chat form always open as a terminal.",
+  "ai.launch_form.note": "Clicking an agent in the new tile menu, or pressing Enter, opens it in this form. 'Bring here' in past conversations also follows this setting. Use the right-click menu (Alt+Enter in the picker) for the other form. Agents without a chat form always open as a terminal.",
   "ai.launch_form.terminal": "Terminal",
   "ai.launch_form.chat": "Chat",
   "ai.start_dir.note.before": "The ",

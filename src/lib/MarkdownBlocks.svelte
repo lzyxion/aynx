@@ -242,6 +242,15 @@
             : t("files.doc.md.alert.caution");
 </script>
 
+<!-- 한 줄로 적는다 — 글자 칸이 pre-wrap 이라 태그 사이 공백이 그대로 보인다. 경로 링크(`hrefPath`)도 그림 확장자라 두 갈래 모두 이 스니펫을 부른다 -->
+{#snippet linkImg(s: { text: string; href: string; image?: true })}{#if linkImages && images && !s.image && isImageLinkHref(s.href)}{@const lim = images.state(s.href)}{#if lim.status === "ok"}<img
+        class="md-img link-img"
+        data-img-src={s.href}
+        src={lim.url}
+        alt={s.text}
+        title={s.text || undefined}
+        onerror={() => images?.broken(s.href)}
+      />{/if}{/if}{/snippet}
 <!-- 한 줄로 적는다 — 글자 칸이 pre-wrap 이라 태그 사이 공백이 그대로 보인다 -->
 {#snippet inl(xs: MdInline[])}{#each xs as s, si (si)}{#if s.kind === "code"}{@const tip = textPathTip(s.text)}{#if tip !== null}<span role="link" tabindex="0" data-path-link data-path={s.text} title={tip}
           ><code class="ic path">{s.text}</code></span
@@ -266,20 +275,13 @@
         data-path-link
         data-href={s.href}
         title={linkTitle(s.href)}>{s.image ? s.text || t("files.doc.md.image", { alt: "" }) : s.text}</span
-      >{:else if s.kind === "link"}<span
+      >{@render linkImg(s)}{:else if s.kind === "link"}<span
         class="link"
         class:live={live(s.href)}
         data-href={live(s.href) ? s.href : undefined}
         title={linkTitle(s.href)}
         >{s.image ? s.text || t("files.doc.md.image", { alt: "" }) : s.text}</span
-      >{#if linkImages && images && !s.image && isImageLinkHref(s.href)}{@const lim = images.state(s.href)}{#if lim.status === "ok"}<img
-            class="md-img link-img"
-            data-img-src={s.href}
-            src={lim.url}
-            alt={s.text}
-            title={s.text || undefined}
-            onerror={() => images?.broken(s.href)}
-          />{/if}{/if}{:else if s.kind === "image"}{@const im = images?.state(s.href)}{#if im?.status === "ok"}<img
+      >{@render linkImg(s)}{:else if s.kind === "image"}{@const im = images?.state(s.href)}{#if im?.status === "ok"}<img
           class="md-img"
           data-img-src={s.href}
           src={im.url}

@@ -181,4 +181,19 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
     await chatTileOpen({ chat: CHAT, cli: "codex", model: "o3", effort: "high", mode: { kind: "resume", conv: "1b4e28ba-2fa1" } });
     for (const [, args] of vi.mocked(invoke).mock.calls) expect(args).not.toHaveProperty("window");
   });
+
+  it("fork 열기 — `{ kind: 'fork', from, cwd }` 를 그대로 넘긴다", async () => {
+    vi.mocked(invoke).mockResolvedValue({ chat: CHAT, cli: "claude", model: "", effort: null, cwd: "C:/wt-b", epoch: 0, seq: 0, status: "stopped", conversationId: null, forkFrom: "1b4e28ba-2fa1", mcpServers: [], liveTurn: [], pending: [] });
+    await chatTileOpen({ chat: CHAT, cli: "claude", model: "", mode: { kind: "fork", from: "1b4e28ba-2fa1", cwd: "C:/wt-b" } });
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("chat_tile_open", {
+      chat: CHAT,
+      cli: "claude",
+      model: "",
+      effort: null,
+      mode: { kind: "fork", from: "1b4e28ba-2fa1", cwd: "C:/wt-b" },
+      permMode: null,
+      collabMode: null,
+      tier: null,
+    });
+  });
 });

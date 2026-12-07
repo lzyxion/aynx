@@ -45,12 +45,33 @@ describe("docImagePlan — 불러올지", () => {
     expect(docImagePlan("/r/a.md", "my%20pic.png?raw=1#x", true)).toEqual({ kind: "load", path: "/r/my pic.png", mime: "image/png" });
   });
 
-  it("스킴 있는 주소 · 스킴 생략 주소는 불러오지 않는다(바깥 추적 방지)", () => {
+  it("로컬 윈도우 file:///C:/… 는 읽고, 호스트 · UNC · POSIX file: 와 바깥 스킴은 건너뛴다", () => {
+    expect(docImagePlan("C:\\docs\\a.md", "file:///C:/Users/me/a.jpg", false, true)).toEqual({
+      kind: "load",
+      path: "C:\\Users\\me\\a.jpg",
+      mime: "image/jpeg",
+    });
+    expect(docImagePlan("", "file:///C:/Users/me/my%20pic.png?v=1#x", false, true)).toEqual({
+      kind: "load",
+      path: "C:\\Users\\me\\my pic.png",
+      mime: "image/png",
+    });
+    expect(docImagePlan("/home/u/README.md", "file:///C:/x.png", true)).toEqual({ kind: "skip", why: "path" });
+    expect(docImagePlan("", "file:///C:/x.png", true)).toEqual({ kind: "skip", why: "path" });
+  });
+
+  it("스킴 있는 주소 · 호스트/비드라이브 file: · 스킴 생략 주소는 불러오지 않는다(바깥 추적 · SMB 방지)", () => {
     for (const src of [
       "https://img.shields.io/badge/x.svg",
       "http://x/y.png",
       "data:image/png;base64,AAAA",
-      "file:///C:/x.png",
+      "file://evil/share/x.png",
+      "file:////evil/share/x.png",
+      "file:///\\\\evil\\share\\x.png",
+      "file://localhost/C:/x.png",
+      "file:///etc/x.png",
+      "file://C:/x.png",
+      "file:C:/x.png",
       "javascript:alert(1)",
       "//cdn.example.com/x.png",
     ]) {
@@ -125,13 +146,32 @@ describe("imageSrcsOfTexts — 사이드 채팅의 에이전트 말들", () => {
       mime: "image/png",
     });
   });
+
+  it("agy 식 file:///C:/… 그림과 링크가 모두 수집되고 로컬 경로로 풀린다", () => {
+    const imgSrc = "file:///C:/Users/me/.gemini/brain/id/makima.jpg";
+    const linkSrc = "file:///C:/Users/me/.gemini/brain/id/makima_link.jpg";
+    const md = `![마키마 월페이퍼](${imgSrc})\n\n[makima_link.jpg](${linkSrc})`;
+    expect(imageSrcsOfTexts([md])).toEqual([imgSrc, linkSrc]);
+    expect(isImageLinkHref(linkSrc)).toBe(true);
+    for (const src of [imgSrc, linkSrc]) {
+      expect(docImagePlan("C:/d/sidechat/aa/.chat", src, false, true)).toEqual({
+        kind: "load",
+        path: src === imgSrc ? String.raw`C:\Users\me\.gemini\brain\id\makima.jpg` : String.raw`C:\Users\me\.gemini\brain\id\makima_link.jpg`,
+        mime: "image/jpeg",
+      });
+    }
+  });
 });
 
 describe("링크 그림 — 사이드 채팅(그림 파일을 가리키는 여느 링크)", () => {
-  it("스킴 없는 경로 + 그림 확장자만", () => {
+  it("스킴 없는 경로 · 로컬 윈도우 file:///C:/… + 그림 확장자만", () => {
     expect(isImageLinkHref("C:/Users/me/sidechat/aa/sunrise.svg")).toBe(true);
+    expect(isImageLinkHref("file:///C:/Users/me/.gemini/brain/id/makima.jpg")).toBe(true);
     expect(isImageLinkHref("out/a.PNG")).toBe(true);
     expect(isImageLinkHref("https://x.test/a.png")).toBe(false);
+    expect(isImageLinkHref("file://evil/share/a.png")).toBe(false);
+    expect(isImageLinkHref("file:////evil/share/a.png")).toBe(false);
+    expect(isImageLinkHref("file:///etc/a.png")).toBe(false);
     expect(isImageLinkHref("notes.md")).toBe(false);
     expect(isImageLinkHref("#a")).toBe(false);
   });

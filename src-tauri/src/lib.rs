@@ -757,6 +757,8 @@ pub fn run() {
             web_tile::web_tile_focus_app,
             web_tile::web_tile_keys,
             web_tile::web_tile_devtools,
+            web_tile::web_tile_mute,
+            web_tile::web_tile_zoom,
             web_tile::web_tile_close,
             web_tile::web_tile_close_all,
             web_tile::web_tile_clear_data

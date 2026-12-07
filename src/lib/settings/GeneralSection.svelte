@@ -30,6 +30,7 @@
   import ChoiceChips, { type ChoiceIcons } from "$lib/settings/ChoiceChips.svelte";
   import ValueSlider from "$lib/settings/ValueSlider.svelte";
   import { clearHostHistory } from "$lib/app/host-history.svelte.js";
+  import { clearWebZooms } from "$lib/app/web-zoom.svelte.js";
   import SessionServerRow from "$lib/settings/SessionServerRow.svelte";
   import UpdatesRows from "$lib/settings/UpdatesRows.svelte";
   import { openSettingsExport, openSettingsImport } from "$lib/app/settings-transfer.svelte.js";
@@ -86,6 +87,7 @@
     webDataError = null;
     try {
       await invoke("web_tile_clear_data");
+      clearWebZooms();
       webDataCleared = true;
     } catch (e) {
       // Rust 가 다 된 문장을 준다(`web_tile_clear_data`).

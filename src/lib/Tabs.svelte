@@ -31,11 +31,13 @@
   import { t } from "$lib/i18n/i18n.svelte.js";
   import TabOverflowMenu from "$lib/tabbar/TabOverflowMenu.svelte";
   import TabContextMenu from "$lib/tabbar/TabContextMenu.svelte";
+  import WebAudioMenu from "$lib/tabbar/WebAudioMenu.svelte";
   import WorkspacePicker from "$lib/tabbar/WorkspacePicker.svelte";
   import { menuEscape, menuRows } from "$lib/tabbar/tab-menu";
   import { createTabDrag } from "$lib/tabbar/tab-drag.svelte.js";
   import TabStatusGlyph, { tabIconPane } from "$lib/tabbar/TabStatusGlyph.svelte";
   import { forgetWebSnapPrefetch, prefetchWebSnaps } from "$lib/app/web-snaps.svelte.js";
+  import { tabWebAudio, windowWebAudio } from "$lib/app/web-audio.svelte.js";
 
   let {
     tabs,
@@ -62,6 +64,7 @@
     ontearmerge,
     syncTabs,
     onsynctoggle,
+    onrevealpane,
   }: {
     tabs: TabSpec[];
     activeId: string | null;
@@ -93,6 +96,7 @@
     ontearmerge?: (token: number, beforeId: string | null) => void;
     syncTabs?: ReadonlySet<string>;
     onsynctoggle?: (tabId: string) => void;
+    onrevealpane?: (paneId: string) => void;
   } = $props();
 
   const dots = $derived.by(() => {
@@ -182,6 +186,7 @@
 
   function openTabMenu(ev: MouseEvent, tab: TabSpec) {
     ev.preventDefault();
+    audioMenu = null;
     ctxTab = tab.id;
     ctxLeft = Math.max(8, Math.min(ev.clientX, window.innerWidth - MENU_WIDTH - 8));
     ctxTop = ev.clientY;
@@ -399,6 +404,34 @@
   let moreButton = $state<HTMLButtonElement | null>(null);
   let moreMenuEl = $state<HTMLElement | null>(null);
 
+  const windowAudio = $derived(windowWebAudio());
+  let audioMenu = $state<{ right: number; top: number } | null>(null);
+  let audioButton = $state<HTMLButtonElement | null>(null);
+  let audioMenuEl = $state<HTMLElement | null>(null);
+
+  function toggleAudioMenu() {
+    if (audioMenu !== null) {
+      audioMenu = null;
+      return;
+    }
+    ctxTab = null;
+    moreMenu = null;
+    wsMenu = null;
+    const r = audioButton?.getBoundingClientRect();
+    if (!r) return;
+    audioMenu = { right: Math.max(8, window.innerWidth - r.right), top: menuTop(r) };
+    void tick().then(() => menuRows(audioMenuEl)[0]?.focus());
+  }
+
+  function closeAudioMenu(back = false) {
+    audioMenu = null;
+    if (back) audioButton?.focus();
+  }
+
+  $effect(() => {
+    if (audioMenu !== null && windowAudio === null) audioMenu = null;
+  });
+
   function toggleMoreMenu() {
     if (moreMenu !== null) {
       moreMenu = null;
@@ -406,6 +439,7 @@
     }
     ctxTab = null;
     wsMenu = null;
+    audioMenu = null;
     const r = moreButton?.getBoundingClientRect();
     if (!r) return;
     moreMenu = { right: Math.max(8, window.innerWidth - r.right), top: menuTop(r) };
@@ -450,6 +484,7 @@
     if (wsCtx !== null && !(node && wsCtxEl?.contains(node))) wsCtx = null;
     if (wsMenu !== null && !(node && (wsMenuEl?.contains(node) || wsButton?.contains(node) || wsCtxEl?.contains(node)))) wsMenu = null;
     if (moreMenu !== null && !(node && (moreMenuEl?.contains(node) || moreButton?.contains(node)))) moreMenu = null;
+    if (audioMenu !== null && !(node && (audioMenuEl?.contains(node) || audioButton?.contains(node)))) audioMenu = null;
   }
 
   /** 캡처 단계다 — 터미널에 포커스가 있어도 Escape 가 메뉴만 닫는다. 목록 안 · 끌기 중의 Escape 는 제 처리가 받는다 */
@@ -460,13 +495,16 @@
       moreEl: moreMenuEl,
       ws: wsMenu !== null && wsDrag === null,
       wsEls: [wsMenuEl, wsCtxEl],
+      audio: audioMenu !== null,
+      audioEl: audioMenuEl,
     });
-    if (!close.ctx && !close.more && !close.ws) return;
+    if (!close.ctx && !close.more && !close.ws && !close.audio) return;
     ev.preventDefault();
     ev.stopPropagation();
     if (close.ctx) ctxTab = null;
     if (close.more) moreMenu = null;
     if (close.ws) closeWsMenu();
+    if (close.audio) audioMenu = null;
   }
 
   // -------------------------------------------------------------------------
@@ -503,6 +541,7 @@
     }
     ctxTab = null;
     moreMenu = null;
+    audioMenu = null;
     const r = wsButton?.getBoundingClientRect();
     if (!r) return;
     wsMenu = { left: Math.max(8, Math.min(r.left, window.innerWidth - MENU_WIDTH - 8)), top: menuTop(r) };
@@ -664,6 +703,7 @@
       {@const lifted = drag.previewDraggedTab === tab.id && drag.followOffset !== null}
       {@const gone = drag.dragOutside && drag.previewDraggedTab === tab.id}
       {@const offset = lifted ? drag.followOffset : drag.dragOutside ? drag.collapsed.offsets[tab.id] : drag.preview.offsets[tab.id]}
+      {@const audio = renaming === tab.id ? null : tabWebAudio(listPanes(tab.root).map((p) => p.id))}
       <div
         class="tab"
         class:active={tab.id === activeId}
@@ -739,6 +779,21 @@
           {/if}
         </button>
         {/if}
+        {#if audio}
+          <button
+            type="button"
+            class="audio"
+            class:muted={audio.muted}
+            data-tab-audio
+            aria-pressed={audio.muted}
+            title={audio.muted ? t("pane.web.audio.muted") : t("pane.web.audio.playing")}
+            aria-label={audio.muted ? t("pane.web.audio.muted") : t("pane.web.audio.playing")}
+            onclick={(ev) => {
+              ev.stopPropagation();
+              audio.toggle();
+            }}><UiIcon name={audio.muted ? "volume-off" : "volume-up"} size={13} /></button
+          >
+        {/if}
         <button
           type="button"
           class="close"
@@ -794,6 +849,28 @@
     </div>
   </div>
 
+  {#if windowAudio}
+    {@const audioLabel = windowAudio.muted
+      ? t("app.tabs.audio.muted", { n: windowAudio.items.length })
+      : t("app.tabs.audio.playing", { n: windowAudio.playingCount })}
+    <button
+      type="button"
+      class="audio-hub"
+      class:playing={windowAudio.playing}
+      class:muted={windowAudio.muted}
+      data-web-audio-hub
+      bind:this={audioButton}
+      aria-haspopup="menu"
+      aria-expanded={audioMenu !== null}
+      title={audioLabel}
+      aria-label={audioLabel}
+      onclick={toggleAudioMenu}
+    >
+      <UiIcon name={windowAudio.muted ? "music-off" : "music-note"} size={14} />
+      {#if windowAudio.items.length > 1}<span class="audio-count">{windowAudio.items.length}</span>{/if}
+    </button>
+  {/if}
+
   <!-- 타일 단위 조작 버튼은 두지 않는다 — 타일 헤더의 ⋯ 메뉴에 있다 (docs/log/2026-09-05-titlebar-cleanup.md) -->
 
   <WorkspacePicker
@@ -818,6 +895,18 @@
       bind:el={moreMenuEl}
       onclose={closeMoreMenu}
       {onselect}
+    />
+  {/if}
+
+  {#if audioMenu && windowAudio}
+    <WebAudioMenu
+      menu={audioMenu}
+      items={windowAudio.items}
+      allMuted={windowAudio.muted}
+      bind:el={audioMenuEl}
+      onclose={closeAudioMenu}
+      onjump={(paneId) => onrevealpane?.(paneId)}
+      ontoggleall={windowAudio.toggleAll}
     />
   {/if}
 
@@ -897,6 +986,46 @@
     color: var(--on-accent);
     background: var(--accent);
   }
+  .audio-hub {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    box-sizing: border-box;
+    min-width: var(--tab-h);
+    height: var(--tab-h);
+    margin-bottom: var(--space-1);
+    padding: 0 6px;
+    font-family: var(--font-ui);
+    font-size: var(--t-xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: var(--fg-2);
+    background: color-mix(in srgb, var(--fg-1) 8%, transparent);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .audio-hub.playing:not(.muted) {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .audio-hub:hover,
+  .audio-hub[aria-expanded="true"] {
+    color: var(--fg-1);
+    background: var(--surface-hover);
+  }
+  .audio-hub.playing:not(.muted)[aria-expanded="true"] {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+  .audio-count {
+    font-size: 10.5px;
+    font-weight: var(--fw-semibold);
+  }
+
   .tabs {
     display: flex;
     align-items: stretch;
@@ -984,7 +1113,7 @@
       justify-content: center;
       padding: 0;
     }
-    .tab:not(.renaming) :is(.title, .unsaved, .syncmark, .close),
+    .tab:not(.renaming) :is(.title, .unsaved, .syncmark, .audio, .close),
     .tab:not(.renaming) :global(.subagents) {
       display: none;
     }
@@ -1142,6 +1271,28 @@
     border-color: var(--line);
   }
 
+  .audio {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    padding: 0 var(--space-1);
+    line-height: 1;
+    color: var(--fg-2);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .audio:hover {
+    color: var(--fg-1);
+  }
+
+  .audio.muted {
+    color: var(--fg-3);
+  }
+
   /* `display: block` 인 SVG 는 버튼 안에서 저절로 가운데 서지 않는다 — flex 로 잡는다 */
   .close {
     flex: 0 0 auto;
@@ -1251,6 +1402,7 @@
     border-radius: 0;
   }
   .tabs[data-tab-style="flat"] .label,
+  .tabs[data-tab-style="flat"] .audio,
   .tabs[data-tab-style="flat"] .close {
     padding-bottom: var(--space-1);
   }

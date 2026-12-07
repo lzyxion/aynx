@@ -133,6 +133,8 @@ pub(crate) const UNSUPPORTED: &[&str] = &[
     "web_tile_focus_app",
     "web_tile_keys",
     "web_tile_devtools",
+    "web_tile_mute",
+    "web_tile_zoom",
     "web_tile_close",
     "web_tile_close_all",
     "web_tile_clear_data",
@@ -651,7 +653,7 @@ mod tests {
     #[test]
     fn web_tile_commands_are_unsupported_remotely() {
         let names: Vec<String> = registered().into_iter().filter(|n| n.starts_with("web_tile_")).collect();
-        assert_eq!(names.len(), 17, "{names:?}");
+        assert_eq!(names.len(), 19, "{names:?}");
         for n in &names {
             assert_eq!(class_of(n), Class::Unsupported, "{n}");
             assert_ne!(command_label(n), *n);

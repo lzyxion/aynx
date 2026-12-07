@@ -60,6 +60,8 @@ export interface PaneMenuItem {
   label: string;
   /** `ui-icons.generated.ts` 의 키 — 오타는 빈 칸으로 조용히 사라지므로 테스트가 생성 목록에 있는지 본다 */
   icon: string | null;
+  /** 파비콘 등 이미지 아이콘 주소(`data:image/png` …) — 있으면 `icon` 대신 `.menu-mark` 자리에 그린다 */
+  iconSrc?: string;
   checkbox?: boolean;
   checked?: boolean;
   disabled?: boolean;
@@ -81,7 +83,9 @@ export type PaneFlyoutId =
   | "insert"
   | "copy-as"
   | "filter"
-  | "refs";
+  | "refs"
+  | "bookmarks"
+  | "zoom";
 
 /** 옆목록(`▸`)을 여는 줄 — 한 켜만 판다(목록 안의 `▸` 는 만들지 않는다) */
 export interface PaneMenuGroup {
@@ -153,7 +157,7 @@ export interface PaneMenuCtx {
   orchTab?: boolean;
   orchContinue?: boolean;
   /** 머리줄 ⋯ · 머리줄 우클릭에만 넘긴다 — 메뉴 맨 위에 얹힌다 */
-  tools?: readonly PaneMenuItem[];
+  tools?: readonly PaneMenuRow[];
   /** 머리줄 ⋯ · 머리줄 우클릭에만 넘긴다 — [경로 복사] 바로 위 */
   fileTools?: readonly PaneMenuItem[];
   /** 복사되는 것은 별칭 없는 `path` */
@@ -251,7 +255,7 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
         : flyoutRow("split", tr("pane.menu.split"), "layout", tr("pane.menu.split.title"), split),
     );
   }
-  const lead = [...phoneRows(kind, ctx, tr), ...(ctx.tools ?? [])];
+  const lead: PaneMenuRow[] = [...phoneRows(kind, ctx, tr), ...(ctx.tools ?? [])];
   const leadHead = lead[0];
   if (leadHead !== undefined) lead[0] = { ...leadHead, separator: true };
   items.push(...lead);

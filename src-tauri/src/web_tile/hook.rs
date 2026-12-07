@@ -15,8 +15,9 @@ use std::rc::Rc;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler, FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
-    HistoryChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler, WindowCloseRequestedEventHandler,
+    HistoryChangedEventHandler, IsDocumentPlayingAudioChangedEventHandler, IsMutedChangedEventHandler, NavigationCompletedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+    SourceChangedEventHandler, WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
 };
 use windows::core::{Interface, BOOL, PWSTR};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -133,6 +134,8 @@ pub(super) unsafe fn install(
 
     deny_permissions(core)?;
     favicons(sink, core)?;
+    audio(sink, core)?;
+    zoom(sink, ctl)?;
     accelerators(sink, ctl)
 }
 
@@ -221,6 +224,69 @@ fn send_source(s: &Sink, wv: &ICoreWebView2) {
     if unsafe { wv.Source(&mut p) }.is_ok() {
         s.send(What::Url { url: url::clip(&take_pwstr(p)) });
     }
+}
+
+fn send_audio(s: &Sink, wv: &ICoreWebView2_8) {
+    let (mut playing, mut muted) = (BOOL::default(), BOOL::default());
+    // SAFETY: UI 스레드의 처리기 안 — 사건을 보낸 코어다.
+    if unsafe { wv.IsDocumentPlayingAudio(&mut playing) }.is_ok() && unsafe { wv.IsMuted(&mut muted) }.is_ok() {
+        s.send(What::Audio { playing: playing.as_bool(), muted: muted.as_bool() });
+    }
+}
+
+/// 페이지의 소리 재생 · 음소거 상태를 사건 `audio` 로(표 `PAGES` 는 빌리지 않는다).
+///
+/// # Safety
+/// UI 스레드에서만.
+unsafe fn audio(sink: &Sink, core: &ICoreWebView2) -> windows::core::Result<()> {
+    // 이 인터페이스가 없는 옛 런타임에서는 소리 표시 없이 간다.
+    let Ok(core8) = core.cast::<ICoreWebView2_8>() else { return Ok(()) };
+    let mut tok = 0i64;
+    let s = sink.clone();
+    core8.add_IsDocumentPlayingAudioChanged(
+        &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |wv, _| {
+            if let Some(wv) = wv {
+                if let Ok(wv8) = wv.cast::<ICoreWebView2_8>() {
+                    send_audio(&s, &wv8);
+                }
+            }
+            Ok(())
+        })),
+        &mut tok,
+    )?;
+    let s = sink.clone();
+    core8.add_IsMutedChanged(
+        &IsMutedChangedEventHandler::create(Box::new(move |wv, _| {
+            if let Some(wv) = wv {
+                if let Ok(wv8) = wv.cast::<ICoreWebView2_8>() {
+                    send_audio(&s, &wv8);
+                }
+            }
+            Ok(())
+        })),
+        &mut tok,
+    )
+}
+
+/// 페이지 확대/축소 배율 변화를 사건 `zoom` 으로.
+///
+/// # Safety
+/// UI 스레드에서만.
+unsafe fn zoom(sink: &Sink, ctl: &ICoreWebView2Controller) -> windows::core::Result<()> {
+    let mut tok = 0i64;
+    let s = sink.clone();
+    ctl.add_ZoomFactorChanged(
+        &ZoomFactorChangedEventHandler::create(Box::new(move |ctl, _| {
+            if let Some(ctl) = ctl {
+                let mut factor = 1.0f64;
+                if ctl.ZoomFactor(&mut factor).is_ok() && factor.is_finite() && factor > 0.0 {
+                    s.send(What::Zoom { factor });
+                }
+            }
+            Ok(())
+        })),
+        &mut tok,
+    )
 }
 
 /// 가장 늦게 시작한 이동(순수) — 이동 id 는 리디렉트에도 같다. 다음 이동에 밀려난 앞 이동의 끝에는 주소를 알리지 않는다: 그때의

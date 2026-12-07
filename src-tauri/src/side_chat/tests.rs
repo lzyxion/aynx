@@ -1524,7 +1524,16 @@ fn claude_tile_argv_snapshot() {
             assert!(!a.iter().any(|x| x.contains(bad)), "{bad}: {a:?}");
         }
     }
-    assert_eq!(claude::tile_argv(&ctile(Mode::Fork { from: S2 }, "", None)), Err("bad-conversation"));
+    let fork = claude::tile_argv(&ctile(Mode::Fork { from: S2 }, "", None)).unwrap();
+    let want_fork: Vec<&str> = head.iter().copied().chain(["--resume", S2, "--fork-session", "--session-id", S1]).collect();
+    assert_eq!(fork, want_fork);
+    for bad in CLAUDE_TILE_BANNED.iter().filter(|b| **b != "--fork-session") {
+        assert!(!fork.iter().any(|x| x.contains(bad)), "{bad}: {fork:?}");
+    }
+    let mut same_sid = ctile(Mode::Fork { from: S2 }, "", None);
+    same_sid.session_id = S2;
+    assert_eq!(claude::tile_argv(&same_sid), Err("bad-conversation"), "갈라 온 id 는 원본과 달라야 한다");
+    assert_eq!(claude::tile_argv(&ctile(Mode::Fork { from: "x y" }, "", None)), Err("bad-conversation"));
     assert_eq!(claude::tile_argv(&ctile(Mode::Resume { conv: "x y" }, "", None)), Err("bad-conversation"));
     let mut bad_sid = ctile(Mode::Fresh, "", None);
     bad_sid.session_id = "nope";
@@ -1558,7 +1567,8 @@ fn codex_tile_argv_snapshot() {
         }
         assert!(!line.iter().any(|x| x.contains("Bearer")), "토큰 값 없음 — 환경 변수 이름만");
     }
-    assert_eq!(codex::tile_argv(&xtile(Mode::Fork { from: T1 }, None, &[])), Err("bad-conversation"));
+    assert_eq!(codex::tile_argv(&xtile(Mode::Fork { from: T1 }, None, &[])).unwrap(), ["C:/bin/codex.exe", "app-server"]);
+    assert_eq!(codex::tile_argv(&xtile(Mode::Fork { from: "../x" }, None, &[])), Err("bad-conversation"));
     assert_eq!(codex::tile_argv(&xtile(Mode::Resume { conv: "../x" }, None, &[])), Err("bad-conversation"));
     let bad = codex::Mcp { url: "http://x/'y", ..mcp };
     assert_eq!(codex::tile_argv(&xtile(Mode::Fresh, Some(bad), &[])), Err("bad-mcp"));
@@ -1569,7 +1579,7 @@ fn codex_tile_argv_snapshot() {
 
 #[test]
 fn codex_tile_thread_request_has_no_policy() {
-    for (mode, method) in [(Mode::Fresh, "thread/start"), (Mode::Resume { conv: T1 }, "thread/resume")] {
+    for (mode, method) in [(Mode::Fresh, "thread/start"), (Mode::Resume { conv: T1 }, "thread/resume"), (Mode::Fork { from: T1 }, "thread/fork")] {
         let mut a = Codex::tile(&xtile(mode, None, &[]));
         let hs = a.handshake();
         assert_eq!(j(&hs[0])["params"]["capabilities"], json!({"experimentalApi": true}), "채팅 타일 악수만 참");

@@ -177,7 +177,19 @@
     },
     // 원격 창에는 페이지가 없다
     ...(!isRemote
-      ? [{ title: t("commands.cheatsheet.web.title"), rows: keep([reg("web-address"), reg("web-devtools")]) }]
+      ? [
+          {
+            title: t("commands.cheatsheet.web.title"),
+            rows: keep([
+              reg("web-address"),
+              reg("web-back"),
+              reg("web-forward"),
+              reg("web-bookmark"),
+              reg("web-bookmarks-bar"),
+              reg("web-devtools"),
+            ]),
+          },
+        ]
       : []),
     // 카드 답의 고정 키(`chat-tile/chat-tile-card-keys.ts`) — 채팅 타일이 켜져 있을 때만
     ...(settings.chatTile

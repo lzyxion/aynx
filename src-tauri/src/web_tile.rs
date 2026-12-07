@@ -121,6 +121,16 @@ pub struct Rect {
 
 /// 좌표 · 크기 한도(논리 px) — 어느 모니터 배치에서도 넘지 않는 값.
 const COORD_MAX: f64 = 100_000.0;
+const ZOOM_MIN: f64 = 0.25;
+const ZOOM_MAX: f64 = 5.0;
+
+pub(crate) fn checked_zoom(factor: f64) -> Result<f64, String> {
+    if factor.is_finite() && (ZOOM_MIN..=ZOOM_MAX).contains(&factor) {
+        Ok(factor)
+    } else {
+        Err(tr!(ko: "확대 배율이 올바르지 않습니다", en: "Invalid zoom factor"))
+    }
+}
 
 impl Rect {
     fn checked(self) -> Result<Self, String> {
@@ -228,6 +238,10 @@ pub(crate) enum What {
     /// 페이지 아이콘이 바뀌었다 — `url` = 그때의 페이지 주소 · `png` = WebView2 가 PNG 로 다시 쓴 그림(base64). 아이콘이 없거나 한도를
     /// 넘으면 빈 글자다(`hook.rs`).
     Favicon { url: String, png: String },
+    /// 페이지의 소리 재생 · 음소거 상태(둘 중 하나가 바뀔 때마다).
+    Audio { playing: bool, muted: bool },
+    /// 페이지 확대/축소 배율(Ctrl+± · Ctrl+휠 · 명령 뒤).
+    Zoom { factor: f64 },
 }
 
 /// 한 페이지의 사건을 그 주인 창으로 — 페이지 처리기들이 하나씩 쥔다.
@@ -487,6 +501,23 @@ pub async fn web_tile_devtools(app: AppHandle, webview: Webview, id: String) -> 
     on_ui(&app, move || imp::devtools(&owner, &id)).await?
 }
 
+/// 페이지의 소리를 끄거나 켠다 — WebView2 자체 음소거 상태(`SetIsMuted`).
+#[tauri::command]
+pub async fn web_tile_mute(app: AppHandle, webview: Webview, id: String, muted: bool) -> Result<bool, String> {
+    let owner = owner_of(&webview)?;
+    checked_id(&id)?;
+    on_ui(&app, move || imp::set_muted(&owner, &id, muted)).await?
+}
+
+/// 페이지의 확대/축소 배율을 바꾼다(`0.25..=5.0`).
+#[tauri::command]
+pub async fn web_tile_zoom(app: AppHandle, webview: Webview, id: String, factor: f64) -> Result<f64, String> {
+    let owner = owner_of(&webview)?;
+    checked_id(&id)?;
+    let factor = checked_zoom(factor)?;
+    on_ui(&app, move || imp::set_zoom(&owner, &id, factor)).await?
+}
+
 #[tauri::command]
 pub async fn web_tile_close(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
     let owner = owner_of(&webview)?;
@@ -626,6 +657,12 @@ mod imp {
     pub(super) fn devtools(_owner: &str, _id: &str) -> Result<(), String> {
         Err(unsupported())
     }
+    pub(super) fn set_muted(_owner: &str, _id: &str, _muted: bool) -> Result<bool, String> {
+        Err(unsupported())
+    }
+    pub(super) fn set_zoom(_owner: &str, _id: &str, _factor: f64) -> Result<f64, String> {
+        Err(unsupported())
+    }
     pub(super) fn close(_owner: &str, _id: &str) -> Result<bool, String> {
         Err(unsupported())
     }
@@ -705,6 +742,24 @@ mod tests {
             v(What::Favicon { url: "https://a/".into(), png: "iVBORw==".into() }),
             serde_json::json!({ "window": "main", "id": "p1", "kind": "favicon", "url": "https://a/", "png": "iVBORw==" })
         );
+        assert_eq!(
+            v(What::Audio { playing: true, muted: false }),
+            serde_json::json!({ "window": "main", "id": "p1", "kind": "audio", "playing": true, "muted": false })
+        );
+        assert_eq!(
+            v(What::Zoom { factor: 1.25 }),
+            serde_json::json!({ "window": "main", "id": "p1", "kind": "zoom", "factor": 1.25 })
+        );
+    }
+
+    #[test]
+    fn zoom_must_be_finite_and_bounded() {
+        for ok in [0.25, 1.0, 1.5, 5.0] {
+            assert_eq!(checked_zoom(ok).unwrap(), ok);
+        }
+        for bad in [0.0, -1.0, 0.24, 5.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(checked_zoom(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

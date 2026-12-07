@@ -3,8 +3,8 @@ import { parseMarkdown, type MdBlock, type MdInline } from "$lib/markdown";
 import { isWinAbs } from "$lib/path-links";
 
 /**
- * 문서 타일의 그림 — 순수 모듈. 불러오는 것은 스킴 없는 경로뿐이다 — `http` · `data:` · `file:` · `//host` 를 불러오면 문서를 여는 것만으로
- * 바깥에 요청이 나가 추적 픽셀이 된다. SVG 도 `<img>` 로만 그린다(`innerHTML` 로 붙이지 않는다 — 스크립트 · 바깥 자원이 돌지 않게).
+ * 문서 타일 · 채팅의 그림 — 순수 모듈. 불러오는 것은 로컬/상대 경로와 로컬 윈도우 `file:///C:/…` 뿐이다 — `http` · `data:` · 호스트/UNC `file:` · `//host` 를
+ * 불러오면 문서를 여는 것만으로 바깥에 요청이 나가 추적 픽셀이나 SMB 연결이 된다. SVG 도 `<img>` 로만 그린다(`innerHTML` 로 붙이지 않는다 — 스크립트 · 바깥 자원이 돌지 않게).
  */
 
 export const DOC_IMAGE_MAX_BYTES = 10 * 1024 * 1024;

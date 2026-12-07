@@ -337,6 +337,46 @@ describe("대화 id — 턴이 선 뒤에만 · 메인 PC 창만", () => {
     expect(chatTileLiveOf(tg.chat)?.historyConv).toBe(CONV);
   });
 
+  it("forkFrom 타일 — open(fork) · 턴 전/중에는 원본 historyConv · 첫 턴 시작에 noteConversation · 턴 끝/재연결에 새 대화로 옮긴다", async () => {
+    const NEW = "2c5e28ba-2fa1-11d2-883f-0016d3cca427";
+    server();
+    gone = true;
+    snapExtra = { status: "stopped", conversationId: null, forkFrom: CONV, cwd: "C:/wt-b" };
+    const tg = target({ forkFrom: CONV, cwd: "C:/wt-b" });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(calls("chat_tile_open")[0].mode).toEqual({ kind: "fork", from: CONV, cwd: "C:/wt-b" });
+    expect(chatTileLiveOf(tg.chat)?.historyConv).toBe(CONV);
+    expect(noteChatTileConversation).not.toHaveBeenCalled();
+
+    emit(subs[0], tg.chat, { t: "ready", cli: "claude", version: "2.1", model: null, models: [], efforts: {}, conversationId: NEW });
+    expect(chatTileLiveOf(tg.chat)?.historyConv).toBe(CONV);
+    expect(noteChatTileConversation).not.toHaveBeenCalled();
+
+    emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+    expect(noteChatTileConversation).toHaveBeenCalledWith(tg.paneId, "claude", NEW);
+    expect(chatTileLiveOf(tg.chat)?.historyConv).toBe(CONV);
+
+    emit(subs[0], tg.chat, { t: "turnEnded", turn: "t1", outcome: "ok", message: null });
+    expect(chatTileLiveOf(tg.chat)?.historyConv).toBe(NEW);
+
+    // 다른 fork 타일이 첫 턴이 끝난 뒤 다시 붙으면 스냅숏(forkFrom: null, conversationId: NEW)만으로 승격한다
+    vi.mocked(noteChatTileConversation).mockClear();
+    snapExtra = { status: "stopped", conversationId: null, forkFrom: CONV, cwd: "C:/wt-b" };
+    const tg2 = target({ forkFrom: CONV, cwd: "C:/wt-b" });
+    observe(tg2);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg2.chat)?.subGen).toBe(2));
+    expect(chatTileLiveOf(tg2.chat)?.historyConv).toBe(CONV);
+    expect(noteChatTileConversation).not.toHaveBeenCalled();
+
+    snapExtra = { status: "stopped", conversationId: NEW, forkFrom: null, liveTurn: [], cwd: "C:/wt-b" };
+    seq += 1; // seq 빈틈으로 재구독(adopt) 유도
+    emit(subs[1], tg2.chat, { t: "textDelta", item: "a", text: "missed" });
+    await vi.waitFor(() => expect(chatTileLiveOf(tg2.chat)?.subGen).toBe(3));
+    expect(chatTileLiveOf(tg2.chat)?.historyConv).toBe(NEW);
+    expect(noteChatTileConversation).toHaveBeenCalledWith(tg2.paneId, "claude", NEW);
+  });
+
   it("원격 창은 연결 표 · 명세를 고치지 않는다", async () => {
     state.remote = true;
     server();

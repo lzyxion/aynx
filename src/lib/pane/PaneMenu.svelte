@@ -73,9 +73,10 @@
     const menu = el?.getBoundingClientRect();
     if (!row || !menu) return;
     const count = items.filter(isGroup).find((g) => g.flyout === kind)?.children.length ?? 0;
+    const estHeight = Math.min(count * FLYOUT_EST_ROW + 8, Math.round(window.innerHeight * 0.6));
     const size = flyoutEl
       ? { width: flyoutEl.offsetWidth, height: flyoutEl.offsetHeight }
-      : { width: FLYOUT_EST_WIDTH, height: count * FLYOUT_EST_ROW + 8 };
+      : { width: FLYOUT_EST_WIDTH, height: estHeight };
     const at = placeFlyout(row, menu, size, {
       width: window.innerWidth,
       height: window.innerHeight,
@@ -290,14 +291,17 @@
       >
         <!-- `.mark` 안에는 공백도 넣지 않는다 — inline-flex 칸이라 공백 노드가 flex 항목이 되어 아이콘이 밀린다 -->
         <span class="mark menu-mark"
-          >{#if item.icon}<UiIcon name={item.icon} size={14} />{/if}</span
+          >{#if item.iconSrc}<img class="menu-ico" src={item.iconSrc} alt="" draggable="false" />{:else if item.icon}<UiIcon
+              name={item.icon}
+              size={14}
+            />{/if}</span
         >{item.label}{#if item.hint}<kbd class="menu-kbd" data-menu-hint>{item.hint}</kbd>{/if}{#if item.checkbox}{@render checkMark(item.checked === true)}{/if}
       </button>
     {/if}
   {/each}
 </div>
 
-{#if openGroup}
+{#if openGroup && !openGroup.disabled && openGroup.children.length > 0}
   <div
     class="flyout menu-surface"
     role="menu"
@@ -322,7 +326,7 @@
         onclick={() => onrun(child.action)}
       >
         <span class="mark menu-mark"
-          >{#if child.icon}<UiIcon
+          >{#if child.iconSrc}<img class="menu-ico" src={child.iconSrc} alt="" draggable="false" />{:else if child.icon}<UiIcon
               name={child.icon}
               size={14}
             />{/if}</span
@@ -372,6 +376,13 @@
 
   .item.parent .chev {
     display: inline-flex;
+  }
+
+  .menu-ico {
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+    border-radius: 2px;
   }
 
   /* 메뉴(20)보다 한 칸 위 — 왼쪽으로 넘어갔을 때 메뉴에 가리지 않게 */

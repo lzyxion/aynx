@@ -23,8 +23,8 @@ use tauri::Manager;
 use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
-    CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_LAST_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL,
-    CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL, CHAT_TILE_STEER_PROTOCOL,
+    CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_FORK_PROTOCOL, CHAT_TILE_LAST_PROTOCOL,
+    CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL, CHAT_TILE_STEER_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -108,6 +108,21 @@ fn agy_protocol(cli: &str) -> Result<(), String> {
             tr!(
                 ko: "세션 서버가 이전 판이라 Antigravity 채팅 타일을 열 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
                 en: "The session server is an older version and cannot run Antigravity chat tiles — restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// 판 53 미만 서버는 `mode.kind == "fork"` 를 모른다(`[bad-body]`) — 열기를 보내지 않는다.
+fn fork_protocol(mode: &Value) -> Result<(), String> {
+    let is_fork = mode.get("kind").and_then(Value::as_str) == Some("fork");
+    match client::negotiated_protocol() {
+        Some(p) if is_fork && p < CHAT_TILE_FORK_PROTOCOL => Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 지난 대화를 채팅 타일로 가져올 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot fork a conversation into a chat tile — restart it in Settings › Session server (open shell sessions will close)"
             ),
         )),
         _ => Ok(()),
@@ -220,6 +235,7 @@ pub async fn chat_tile_open(
     let home = (!crate::remote::is_remote_label(&label)).then_some(label);
     check_protocol()?;
     agy_protocol(&cli)?;
+    fork_protocol(&mode)?;
     let (perm_mode, collab_mode) = open_modes_for(client::negotiated_protocol(), &cli, perm_mode, collab_mode).map_err(|_| collab_outdated())?;
     let body = json!({ "chat": chat, "cli": cli, "model": model, "effort": effort, "mode": mode, "window": home, "permMode": perm_mode,
         "collabMode": collab_mode, "tier": tier });
@@ -657,6 +673,21 @@ mod tests {
         let gate = &gate[..gate.find("\n}").unwrap()];
         assert!(gate.contains("cli == \"agy\" && p < CHAT_TILE_AGY_PROTOCOL") && gate.contains("SERVER_OUTDATED"));
         assert_eq!(super::super::ipc::frame::CHAT_TILE_AGY_PROTOCOL, 49);
+    }
+
+    /// 포크 열기는 판 53 서버에만 — 옛 서버는 `[bad-body]` 로 거절한다. 다른 mode 의 열기는 막지 않는다.
+    #[test]
+    fn chat_tile_open_fork_needs_protocol_53() {
+        let src = include_str!("chat_tile_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let at = src.find("pub async fn chat_tile_open(").unwrap();
+        let body = &src[at..];
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.find("fork_protocol(&mode)?;").unwrap() < body.find("call(Grade::Write, \"chat_tile_open\"").unwrap());
+        let gate = &src[src.find("fn fork_protocol(").unwrap()..];
+        let gate = &gate[..gate.find("\n}").unwrap()];
+        assert!(gate.contains("p < CHAT_TILE_FORK_PROTOCOL") && gate.contains("SERVER_OUTDATED"));
+        assert_eq!(super::super::ipc::frame::CHAT_TILE_FORK_PROTOCOL, 53);
     }
 
     /// 첨부는 판 39 서버에만 — 옛 서버는 몸의 칸을 버려 글만 간다.

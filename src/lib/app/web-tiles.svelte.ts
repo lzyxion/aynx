@@ -15,6 +15,7 @@ import { parseWebEvent, WEB_TILE_EVENT, type WebEvent } from "$lib/web/events";
 import { originOf, shrinkFavicon } from "$lib/web/favicon";
 import { sinkThenHide, type SinkIo } from "$lib/web/sink-order";
 import { backTarget, restoreVerdict, wantVerdict, type FocusCheck, type RecentPage } from "$lib/web/page-focus";
+import { clampZoom } from "$lib/web/zoom";
 import { isEditableTarget } from "$lib/keybindings";
 import { pageScheme, type WebScheme } from "$lib/web/page-theme";
 import { settings } from "$lib/settings.svelte.js";
@@ -31,6 +32,9 @@ export class WebPage {
   back = $state(false);
   forward = $state(false);
   loading = $state(false);
+  playingAudio = $state(false);
+  muted = $state(false);
+  zoom = $state(1.0);
   focused = $state(false);
   /** Rust 쪽 페이지가 섰다 */
   opened = $state(false);
@@ -191,6 +195,7 @@ function applyWebEvent(page: WebPage, ev: WebEvent): void {
     case "crashed":
       page.crashed = ev.reason;
       page.loading = false;
+      page.playingAudio = false;
       page.snapGen++;
       return;
     case "blocked":
@@ -201,6 +206,13 @@ function applyWebEvent(page: WebPage, ev: WebEvent): void {
       return;
     case "favicon":
       void applyFavicon(page, ev.url, ev.png);
+      return;
+    case "audio":
+      page.playingAudio = ev.playing;
+      page.muted = ev.muted;
+      return;
+    case "zoom":
+      page.zoom = ev.factor;
       return;
   }
 }
@@ -561,4 +573,19 @@ export function noteWebKeyOrigin(page: WebPage): void {
 export function wantWebPageFocus(page: WebPage): void {
   wantPage = page.id;
   void queueWebZ();
+}
+
+export function setWebPageMuted(page: WebPage, muted: boolean): Promise<void> {
+  return page.run(async () => {
+    if (!page.opened || page.crashed !== null) return;
+    page.muted = await invoke<boolean>("web_tile_mute", { id: page.id, muted });
+  });
+}
+
+export function setWebPageZoom(page: WebPage, factor: number): Promise<void> {
+  const target = clampZoom(factor);
+  return page.run(async () => {
+    if (!page.opened || page.crashed !== null) return;
+    page.zoom = await invoke<number>("web_tile_zoom", { id: page.id, factor: target });
+  });
 }

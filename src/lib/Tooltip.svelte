@@ -53,13 +53,17 @@
   .tip {
     position: fixed;
     z-index: 130;
-    max-width: 360px;
+    box-sizing: border-box;
+    /* 제목이 바뀌어도 이전 left 에 폭이 묶이지 않게 잰다 */
+    width: max-content;
+    max-width: min(360px, calc(100vw - 16px));
     padding: 6px var(--space-2);
     font-family: var(--font-ui);
     font-size: var(--t-xs);
     line-height: 1.45;
     /* `title` 의 `\n` 을 그대로 줄로 읽는다 */
     white-space: pre-line;
+    overflow-wrap: anywhere;
     color: var(--fg-1);
     /* 무엇 위에든 뜨므로 비치지 않는 판 */
     background: var(--surface-raised-solid);

@@ -632,6 +632,13 @@ export const app: Record<keyof typeof koApp, string> = {
   "tabs.close.aria": "Close the {name} tab",
   "tabs.new": "New tab",
   "tabs.more": "{n} more tabs",
+  "tabs.audio.playing": "Playing audio ({n})",
+  "tabs.audio.muted": "Muted ({n})",
+  "tabs.audio.menu": "Audio & media",
+  "tabs.audio.muteAll": "Mute all",
+  "tabs.audio.unmuteAll": "Unmute all",
+  "tabs.audio.state.playing": "Playing",
+  "tabs.audio.state.muted": "Muted",
 
   "tabs.menu.aria": "Tab menu",
   "tabs.ctx.rename": "Rename",

@@ -3,6 +3,7 @@
  * 대화 제목은 사용자 글자일 수 있어(첫 프롬프트) 화면으로만 넘긴다 — 저장하지 않는다.
  */
 import {
+  conversationCanFork,
   conversationMatches,
   flatConversations,
   localProjects,
@@ -11,6 +12,7 @@ import {
   type AgentConversation,
   type ConversationList,
 } from "$lib/agent-sessions";
+import { chatTileCli, launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
 import { conversationsInFolder } from "$lib/project-start";
 import type { Project, WorktreeInfo } from "$lib/projects";
 
@@ -207,6 +209,11 @@ export function pickerActionForKey(ev: PickerKeyEvent): PickerAction | null {
 /** 기록된 폴더가 지워졌어도 된다(병합 뒤 지운 워크트리의 대화 — CLI 는 id 로 찾는다) */
 export function canForkHere(s: Pick<AgentConversation, "cwd">, base: string | null): boolean {
   return base !== null && s.cwd !== "" && pathKey(s.cwd) !== pathKey(base);
+}
+
+/** "여기로 가져오기" 가 여는 타일 모양 — 채팅 설정이 켜져 있고 기본 모양이 `"chat"` 이며 포크·채팅을 받는 CLI 면 채팅, 아니면 터미널 */
+export function forkHereForm(agent: string, chatOn: boolean, pref: AiLaunchForm): AiLaunchForm {
+  return launchFormFor(chatOn && conversationCanFork(agent) && chatTileCli(agent), pref);
 }
 
 // ── 고른 대화가 서는 자리 ──

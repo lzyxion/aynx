@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
   BOOKMARK_SUGGEST_MAX,
+  BOOKMARK_TOOL_PREFIX,
   MAX_WEB_BOOKMARKS,
   bookmarkAddress,
+  bookmarkDragDropBefore,
   bookmarkFrom,
   bookmarkName,
+  bookmarkOpenBeside,
+  bookmarkToolAction,
+  bookmarkUrlFromTool,
+  fitBookmarkBar,
   hasBookmark,
+  moveBookmark,
   parseBookmarks,
+  parseBookmarksBar,
+  renameBookmark,
   serializeBookmarks,
+  serializeBookmarksBar,
   suggestBookmarks,
   withBookmark,
   withBookmarkIcon,
@@ -162,5 +172,81 @@ describe("아이콘", () => {
     expect(serializeBookmarks([B])).toBe(JSON.stringify([{ url: B.url, title: B.title }]));
     const raw = JSON.stringify([{ ...A, icon: "javascript:alert(1)" }]);
     expect(parseBookmarks(raw)).toEqual([A]);
+  });
+});
+
+describe("북마크 바 저장 · 도구 열쇠 · 맞춤", () => {
+  it("표시 여부 파싱·직렬화 — 기본 꺼짐", () => {
+    for (const raw of [null, undefined, "", "0", "true", "yes"]) expect(parseBookmarksBar(raw)).toBe(false);
+    expect(parseBookmarksBar("1")).toBe(true);
+    expect(serializeBookmarksBar(true)).toBe("1");
+    expect(serializeBookmarksBar(false)).toBe("0");
+  });
+
+  it("도구 열쇠 왕복 — http · https 만 풀고 잘못된 주소는 거른다", () => {
+    expect(bookmarkToolAction("https://example.com/a")).toBe(`tool:${BOOKMARK_TOOL_PREFIX}https://example.com/a`);
+    expect(bookmarkUrlFromTool(`${BOOKMARK_TOOL_PREFIX}https://Example.com`)).toBe("https://example.com/");
+    expect(bookmarkUrlFromTool(`${BOOKMARK_TOOL_PREFIX}about:blank`)).toBeNull();
+    expect(bookmarkUrlFromTool(`${BOOKMARK_TOOL_PREFIX}file:///C:/x`)).toBeNull();
+    expect(bookmarkUrlFromTool("reload")).toBeNull();
+  });
+
+  it("fitBookmarkBar — 빈 목록 · 정확히 맞춤 · 넘침(더 보기 자리 남김) · 아주 좁은 칸", () => {
+    expect(fitBookmarkBar([], 200, 2, 24)).toBe(0);
+    expect(fitBookmarkBar([60, 60], 0, 2, 24)).toBe(0);
+    expect(fitBookmarkBar([60, 60], -10, 2, 24)).toBe(0);
+    // 정확히 맞춤 + 0.5px 여유
+    expect(fitBookmarkBar([60, 60, 60], 184, 2, 24)).toBe(3);
+    expect(fitBookmarkBar([60, 60, 60], 183.6, 2, 24)).toBe(3);
+    // 넘치면 더 보기 단추(24) + 앞 gap(2) = 26px 확보
+    expect(fitBookmarkBar([60, 60, 60], 150, 2, 24)).toBe(2);
+    expect(fitBookmarkBar([60, 60, 60], 86, 2, 24)).toBe(1);
+    expect(fitBookmarkBar([60, 60, 60], 85, 2, 24)).toBe(0);
+    expect(fitBookmarkBar([60], 40, 2, 24)).toBe(0);
+  });
+});
+
+describe("북마크 이름 바꾸기 · 순서 바꾸기 · 옆 타일 판정", () => {
+  it("renameBookmark — 공백 정리 · 빈 이름 허용 · 바뀐 게 없으면 같은 참조", () => {
+    const list = [A, B];
+    const renamed = renameBookmark(list, "HTTPS://GitHub.com/example/repo", "  My   Repo \n ");
+    expect(renamed).toEqual([A, { ...B, title: "My Repo" }]);
+    expect(renameBookmark(renamed, B.url, "My Repo")).toBe(renamed);
+    expect(renameBookmark(renamed, "https://missing.example/", "x")).toBe(renamed);
+    expect(renameBookmark(renamed, "file:///C:/a", "x")).toBe(renamed);
+    expect(renameBookmark(list, A.url, "   ")).toEqual([{ ...A, title: "" }, B]);
+  });
+
+  it("moveBookmark — 앞·끝 이동 · 제자리는 같은 참조 · 없는 주소는 무시", () => {
+    const list = [A, B, C];
+    expect(moveBookmark(list, C.url, A.url)).toEqual([C, A, B]);
+    expect(moveBookmark(list, A.url, null)).toEqual([B, C, A]);
+    expect(moveBookmark(list, A.url, C.url)).toEqual([B, A, C]);
+    expect(moveBookmark(list, A.url, B.url)).toBe(list);
+    expect(moveBookmark(list, C.url, null)).toBe(list);
+    expect(moveBookmark(list, A.url, A.url)).toBe(list);
+    expect(moveBookmark(list, A.url, "https://missing.example/")).toBe(list);
+    expect(moveBookmark(list, "https://missing.example/", A.url)).toBe(list);
+  });
+
+  it("bookmarkDragDropBefore — 반쪽 기준 놓을 자리", () => {
+    const items = [
+      { url: A.url, start: 0, size: 80 },
+      { url: B.url, start: 82, size: 100 },
+    ];
+    expect(bookmarkDragDropBefore(items, 10)).toBe(A.url);
+    expect(bookmarkDragDropBefore(items, 39)).toBe(A.url);
+    expect(bookmarkDragDropBefore(items, 40)).toBe(B.url);
+    expect(bookmarkDragDropBefore(items, 131)).toBe(B.url);
+    expect(bookmarkDragDropBefore(items, 132)).toBeNull();
+    expect(bookmarkDragDropBefore([], 0)).toBeNull();
+  });
+
+  it("bookmarkOpenBeside — 중간 클릭 또는 Ctrl/Meta 클릭", () => {
+    expect(bookmarkOpenBeside({ button: 1 })).toBe(true);
+    expect(bookmarkOpenBeside({ button: 0, ctrlKey: true })).toBe(true);
+    expect(bookmarkOpenBeside({ button: 0, metaKey: true })).toBe(true);
+    expect(bookmarkOpenBeside({ button: 0 })).toBe(false);
+    expect(bookmarkOpenBeside({ button: 2 })).toBe(false);
   });
 });

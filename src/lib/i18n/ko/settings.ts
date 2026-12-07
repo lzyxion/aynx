@@ -725,6 +725,10 @@ export const settings = {
   // 브라우저 타일 층 — 페이지를 보는 중에도 듣는다
   "keybinding.web-address": "주소 입력",
   "keybinding.web-devtools": "페이지 개발자 도구",
+  "keybinding.web-back": "이전 페이지",
+  "keybinding.web-forward": "다음 페이지",
+  "keybinding.web-bookmark": "북마크 추가/제거",
+  "keybinding.web-bookmarks-bar": "북마크 바 토글",
   // `workspace-1`…`workspace-9` 는 코드가 만드는 아홉 줄이라 키 하나로 받는다(id 는 그대로 `settings.toml` 의 키다).
   "keybinding.workspace": "탭 {n}로",
 
@@ -1412,7 +1416,7 @@ export const settings = {
   "ai.chat_tile.label": "채팅 모양 AI 타일",
   "ai.chat_tile.note": "새 타일 메뉴의 에이전트 줄을 우클릭하면 [채팅]이 있습니다. 같은 CLI · 설정 · 지침 · MCP로 대화를 채팅 모양으로 엽니다. 로컬 폴더만 됩니다.",
   "ai.launch_form.label": "AI 타일을 누르면 여는 모양",
-  "ai.launch_form.note": "새 타일 메뉴에서 에이전트를 그냥 누르거나 Enter 를 치면 이 모양으로 엽니다. 다른 모양은 우클릭 메뉴(고르기 상자는 Alt+Enter)로 엽니다. 채팅 모양이 없는 에이전트는 늘 터미널입니다.",
+  "ai.launch_form.note": "새 타일 메뉴에서 에이전트를 그냥 누르거나 Enter 를 치면 이 모양으로 엽니다. 지난 대화의 '여기로 가져오기'도 이 모양을 따릅니다. 다른 모양은 우클릭 메뉴(고르기 상자는 Alt+Enter)로 엽니다. 채팅 모양이 없는 에이전트는 늘 터미널입니다.",
   "ai.launch_form.terminal": "터미널",
   "ai.launch_form.chat": "채팅",
   "ai.start_dir.note.before": "포커스된 로컬 터미널의 ",

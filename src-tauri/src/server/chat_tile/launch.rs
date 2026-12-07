@@ -131,7 +131,7 @@ pub(super) fn attach_dir(root: &std::path::Path) -> Option<String> {
     Some(super::super::side_chat::plain_path(&std::fs::canonicalize(root).ok()?))
 }
 
-/// 파일을 쓰지만 아무것도 띄우지 않는다. 인자 검사(`tile_argv`)가 어댑터를 짓기 **전**이다 — 어댑터는 fork 를 스스로 막지 않는다.
+/// 파일을 쓰지만 아무것도 띄우지 않는다. 인자 검사(`tile_argv`)가 어댑터를 짓기 **전**이다 — 어댑터의 규칙(`agy` fork 거절 · 잘못된 대화 id)을 여기서 먼저 잡는다.
 pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
     let root = chat_tile_root().ok_or_else(|| fail("no-data-root", "the app data folder is unknown"))?;
     let cwd = PathBuf::from(&st.cwd);
@@ -158,9 +158,10 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
     let bad = |w: &'static str| fail(w, "the chat tile settings were refused");
     let mut add: Vec<(String, String)> = Vec::new();
     let mut notices = Vec::new();
-    let mode = match st.conversation.as_deref() {
-        Some(c) => Mode::Resume { conv: c },
-        None => Mode::Fresh,
+    let mode = match (st.conversation.as_deref(), st.fork_from.as_deref()) {
+        (Some(c), _) => Mode::Resume { conv: c },
+        (None, Some(from)) => Mode::Fork { from },
+        (None, None) => Mode::Fresh,
     };
     // 이어 가는 대화는 마지막 모델로 뜬다 — 고르지 않았으면 그 대화의 처음 값을 이름으로 싣는다(새 대화에는 싣지 않는다)
     let first = st.first.as_ref().filter(|_| st.conversation.is_some());
@@ -181,8 +182,8 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
             };
             let mcp_file = spot.write("mcp.json", &claude::mcp_config_with(&body, &ext)).map_err(|e| fail("temp-file", e))?;
             let fresh = match mode {
-                Mode::Fresh => crate::orchestration::spawn::new_uuid().ok_or_else(|| fail("uuid", "no randomness"))?,
-                _ => String::new(),
+                Mode::Fresh | Mode::Fork { .. } => crate::orchestration::spawn::new_uuid().ok_or_else(|| fail("uuid", "no randomness"))?,
+                Mode::Resume { .. } => String::new(),
             };
             let add_dir = attach_root().and_then(|r| attach_dir(&r));
             let o = claude::TileOpts {

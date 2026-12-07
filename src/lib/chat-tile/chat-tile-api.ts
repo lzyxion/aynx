@@ -34,6 +34,8 @@ export interface ChatTileSnapshot {
   seq: number;
   status: SideChatStatus;
   conversationId: string | null;
+  /** 첫 턴 전의 포크 원본 대화 id — 턴이 서면 `null` · 옛 서버는 칸이 없다 */
+  forkFrom?: string | null;
   mcpServers: string[];
   liveTurn: SideChatEv[];
   pending: PermissionEv[];
@@ -149,6 +151,8 @@ export interface ChatTileRow {
   epoch: number;
   status: SideChatStatus;
   conversationId: string | null;
+  /** 첫 턴 전의 포크 원본 대화 id — 턴이 서면 `null` · 옛 서버는 칸이 없다 */
+  forkFrom?: string | null;
   subs: number;
   detached: boolean;
 }
@@ -160,8 +164,11 @@ export interface ChatTileEvent {
   ev: SideChatEv;
 }
 
-/** `fresh.cwd: null` = 사용자 홈 · fork 는 없다 */
-export type ChatTileMode = { kind: "fresh"; cwd: string | null } | { kind: "resume"; conv: string; handoffStream?: string };
+/** `fresh.cwd: null` = 사용자 홈 · `fork.cwd: null` = 원래 대화 폴더 */
+export type ChatTileMode =
+  | { kind: "fresh"; cwd: string | null }
+  | { kind: "resume"; conv: string; handoffStream?: string }
+  | { kind: "fork"; from: string; cwd: string | null };
 
 /** 서버 표에 세우기만 한다 — 첫 보내기가 띄운다 */
 export function chatTileOpen(a: {

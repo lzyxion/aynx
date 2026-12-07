@@ -684,6 +684,13 @@ export const app = {
   "tabs.close.aria": "{name} 탭 닫기",
   "tabs.new": "새 탭",
   "tabs.more": "접힌 탭 {n}개",
+  "tabs.audio.playing": "소리 재생 중 ({n})",
+  "tabs.audio.muted": "음소거됨 ({n})",
+  "tabs.audio.menu": "재생 중인 소리",
+  "tabs.audio.muteAll": "모두 끄기",
+  "tabs.audio.unmuteAll": "모두 켜기",
+  "tabs.audio.state.playing": "재생 중",
+  "tabs.audio.state.muted": "음소거됨",
 
   // 탭 우클릭 메뉴 (`+` 는 메뉴 없이 새 탭 — docs/log/2026-09-25-plus-vs-shell-menu.md)
   "tabs.menu.aria": "탭 메뉴",

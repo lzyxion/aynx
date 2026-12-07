@@ -3,9 +3,11 @@ import {
   conversationList,
   ensureConversations,
   openConversation,
+  openConversationForkInChat,
   openConversationInChat,
   readyWorktrees,
 } from "$lib/app/agent-sessions.svelte.js";
+import { settings } from "$lib/settings.svelte.js";
 import { viewConversation } from "$lib/app/conversation-viewer.svelte.js";
 import { chatTileIdleAt, swapChatTileConversation } from "$lib/app/chat-tile-live.svelte.js";
 import {
@@ -23,6 +25,7 @@ import { activeTab, paneOf, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import type { AgentConversation } from "$lib/agent-sessions";
 import {
   folderLists,
+  forkHereForm,
   pickerPlace,
   resolveFolderContext,
   scopeChips,
@@ -203,7 +206,9 @@ function openPicked(
   const how = place === "tab" ? "tab" : "beside";
   if (mode === "chat") void openConversationInChat(s, where, how);
   else if (isRemoteConversation(s)) void openRemoteConversation(s, mode, where, how);
-  else void openConversation(s, mode, where, how, into);
+  else if (mode === "fork" && into !== undefined && forkHereForm(s.agent, settings.chatTile, settings.aiLaunchForm) === "chat") {
+    void openConversationForkInChat(s, into, where, how);
+  } else void openConversation(s, mode, where, how, into);
 }
 
 export function viewFromPicker(s: AgentConversation): void {

@@ -339,6 +339,8 @@ export interface ChatTileSpec {
   cwd: string;
   /** 첫 턴이 선 뒤에만 — 있으면 다시 세울 때 resume */
   conv?: string;
+  /** 첫 턴 전의 포크 원본 대화 id — 첫 턴이 서서 `conv` 가 생기면 지운다 */
+  forkFrom?: string;
   /**
    * 사람이 그 타일에서 고른 CLI 권한 모드 — 없으면 사용자 CLI 설정. Claude: default · acceptEdits · plan · auto /
    * Codex: readOnly · auto(Ask) · autoReview · fullAccess. 옛 Codex `plan` 은 읽을 때 `readOnly` + `collabMode: "plan"` 이 된다.
