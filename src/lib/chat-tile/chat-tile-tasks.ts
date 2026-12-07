@@ -38,6 +38,7 @@ export function taskOf(v: unknown): TaskViewWire | null {
     description: str(o.description),
     activity: typeof o.activity === "string" && o.activity !== "" ? o.activity : null,
     tools: num(o.tools),
+    tokens: num(o.tokens),
     ms: num(o.ms),
     ...(started !== null ? { startedAt: started } : {}),
   };
@@ -116,12 +117,21 @@ export function taskElapsed(t: Pick<TaskViewWire, "status" | "ms" | "startedAt">
   return t.ms;
 }
 
+/** 에이전트 작업의 수치(도구 줄 · 목록 풍선 같은 규칙) — 토큰 수가 있으면 그것, 없으면 도구 수 */
+export type TaskMeta = { kind: "tokens"; n: number } | { kind: "tools"; n: number };
+
+function taskMeta(t: TaskViewWire | undefined): TaskMeta | null {
+  if (t?.tokens) return { kind: "tokens", n: t.tokens };
+  if (t?.tools) return { kind: "tools", n: t.tools };
+  return null;
+}
+
 /** 도구 줄에 싣는 것 — 그 호출이 띄운 작업이 없으면 null */
 export interface ToolTaskLine {
   running: boolean;
   status: TaskStatus;
   activity: string | null;
-  tools: number | null;
+  meta: TaskMeta | null;
   elapsed: number | null;
 }
 
@@ -134,17 +144,18 @@ export function toolTaskLine(tasks: Record<string, TaskViewWire>, item: string |
     running: t.status === "running",
     status: t.status,
     activity: t.status === "running" && t.kind === "agent" ? t.activity : null,
-    tools: t.kind === "agent" ? t.tools : null,
+    meta: t.kind === "agent" ? taskMeta(t) : null,
     elapsed: taskElapsed(t, now),
   };
 }
 
-/** 목록 풍선 한 줄 */
+/** 목록 풍선 한 줄 — `meta` 는 에이전트만 */
 export interface BgRow {
   id: string;
   kind: TaskKind;
   description: string;
   activity: string | null;
+  meta: TaskMeta | null;
   elapsed: number | null;
   stopping: boolean;
 }
@@ -153,11 +164,13 @@ export function bgRows(background: readonly BgTaskWire[], tasks: Record<string, 
   return background.map((b) => {
     const t = tasks[b.id];
     const started = b.startedAt ?? t?.startedAt;
+    const agent = b.kind === "agent";
     return {
       id: b.id,
       kind: b.kind,
       description: b.description || t?.description || "",
-      activity: b.kind === "agent" ? (t?.activity ?? null) : null,
+      activity: agent ? (t?.activity ?? null) : null,
+      meta: agent ? taskMeta(t) : null,
       elapsed: typeof started === "number" ? Math.max(0, now - started) : (t?.ms ?? null),
       stopping: b.id in stopping && now - stopping[b.id] < STOP_WAIT_MS,
     };

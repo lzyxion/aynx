@@ -105,6 +105,8 @@ fn claude_tile_foreground_agent_progress() {
     assert_eq!((ts[0].status, ts[0].description.as_str(), ts[0].started_at), ("running", "Run ping command", None));
     assert_eq!((ts[1].activity.as_deref(), ts[1].tools, ts[1].ms), (Some("Running Ping localhost six times"), Some(1), Some(1668)));
     assert_eq!((ts[2].status, ts[2].tools, ts[2].ms), ("completed", Some(1), Some(10403)));
+    // 토큰 = `usage.total_tokens`(그 에이전트의 마지막 응답 크기) · 시작 줄에는 없다
+    assert_eq!((ts[0].tokens, ts[1].tokens, ts[2].tokens), (None, Some(24837), Some(28651)));
     assert!(bg_of(&evs).is_empty() && !evs.iter().any(|e| matches!(e, Ev::TaskTurn { .. })));
     // 하위 에이전트의 도구 결과는 본 대화 줄이 아니다 · 그 에이전트의 권한 요청은 카드로 온다
     let finished: Vec<&str> = evs.iter().filter_map(|e| if let Ev::ToolFinished { item, .. } = e { Some(item.as_str()) } else { None }).collect();
@@ -303,6 +305,10 @@ fn claude_tile_task_fields_are_clipped() {
     assert!(!t.description.contains('\n') && t.description.len() <= 240, "{}", t.description.len());
     no_secret(&s.evs);
     assert!(a.on_line(&json!({"type": "system", "subtype": "task_progress", "task_id": "nope", "description": "x"}).to_string()).evs.is_empty(), "모르는 작업");
+    // 토큰은 `usage` 가 빠진 진행 줄에서 앞 값을 지킨다
+    let tok = |a: &mut Claude, usage: Value| tasks_of(&a.on_line(&json!({"type": "system", "subtype": "task_progress", "task_id": "t1", "description": "y", "usage": usage}).to_string()).evs)[0].tokens;
+    assert_eq!(tok(&mut a, json!({"total_tokens": 500, "tool_uses": 1})), Some(500));
+    assert_eq!(tok(&mut a, json!({"tool_uses": 2})), Some(500));
     let s = a.on_line(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": (0..40).map(|i| json!({"task_id": format!("t{i}"), "task_type": "local_bash", "description": "d"})).collect::<Vec<_>>()}).to_string());
     assert_eq!(bg_of(&s.evs)[0].len(), BG_TASKS_MAX);
 }

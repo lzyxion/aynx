@@ -22,6 +22,8 @@ import {
   withLocals,
   withPartials,
   withPlans,
+  withToolIds,
+  turnToolsOf,
 } from "./chat-tile-view";
 import { addSent, emptyLive, foldAll, type LiveEntry } from "$lib/side-chat-live";
 
@@ -258,6 +260,58 @@ describe("withPartials — 끊긴 턴의 본 글을 기록에 다시 끼운다(�
     expect(withPartials(rec, [part(null, ["1"], 1_100, 30_000)])).toEqual(rec);
     expect(withPartials([at("user", "x", 0), { ...item("interrupted"), at: null }], [part("x", ["1"], 0)])).toHaveLength(2);
     expect(withPartials(rec, [])).toEqual(rec);
+  });
+});
+
+describe("withToolIds — agy 기록의 도구 줄을 턴 끝에 본 호출 id 로 되돌린다", () => {
+  const tl = (name: string, id: string | undefined): TranscriptItem => ({
+    ...item("tool"),
+    tool: { name, summary: "", input: null, inputTruncated: false, output: "ok", outputTruncated: false, error: false, ...(id !== undefined ? { id } : {}) },
+  });
+  const ids = (xs: TranscriptItem[]) => xs.map((x) => x.tool?.id ?? null);
+  const turn = (userText: string, tools: [string, string][]) => ({ userText, tools: tools.map(([name, item]) => ({ name, item })) });
+  const rec = [item("user", "앞 일"), tl("invoke_subagent", "agy-2-0"), item("assistant", "앞 답"), item("user", "하위 에이전트로 ping"), tl("view_file", "agy-6-0"), tl("invoke_subagent", "agy-7-0"), item("assistant", "끝")];
+  const last = turn("하위 에이전트로 ping", [["view_file", "call_1"], ["invoke_subagent", "call_2"]]);
+
+  it("정상 짝 — 이름 차례대로 바꾸고 받은 배열은 그대로 · 지난 턴은 건드리지 않는다", () => {
+    const before = ids(rec);
+    const out = withToolIds(rec, [last], { latest: true });
+    expect(ids(out)).toEqual([null, "agy-2-0", null, null, "call_1", "call_2", null]);
+    expect(ids(rec)).toEqual(before);
+  });
+
+  it("턴마다 보낸 말이 맞는 턴에만 — 앞 턴 기억은 앞 턴에", () => {
+    const first = turn("앞 일", [["invoke_subagent", "call_0"]]);
+    expect(ids(withToolIds(rec, [first, last], { latest: true }))).toEqual([null, "call_0", null, null, "call_1", "call_2", null]);
+    // 도구 없는 턴은 기억에 없다 — 사이에 끼어도 맞는 말을 찾는다
+    const more = [...rec, item("user", "고마워"), item("assistant", "네")];
+    expect(ids(withToolIds(more, [last], { latest: true }))).toEqual([null, "agy-2-0", null, null, "call_1", "call_2", null, null, null]);
+  });
+
+  it("이름 · 개수가 어긋나면 그 턴은 그대로", () => {
+    expect(ids(withToolIds(rec, [turn("하위 에이전트로 ping", [["run_command", "call_1"], ["invoke_subagent", "call_2"]])], { latest: true }))).toEqual(ids(rec));
+    expect(ids(withToolIds(rec, [turn("하위 에이전트로 ping", [["invoke_subagent", "call_2"]])], { latest: true }))).toEqual(ids(rec));
+    expect(ids(withToolIds(rec, [turn("다른 말", [["view_file", "call_1"], ["invoke_subagent", "call_2"]])], { latest: true }))).toEqual(ids(rec));
+  });
+
+  it("agy 가 지은 id 가 아니면(Claude · Codex) · 옛 쪽이면 그대로", () => {
+    const claude = [item("user", "하위 에이전트로 ping"), tl("view_file", "toolu_1"), tl("invoke_subagent", "toolu_2")];
+    expect(ids(withToolIds(claude, [last], { latest: true }))).toEqual([null, "toolu_1", "toolu_2"]);
+    const noId = [item("user", "하위 에이전트로 ping"), tl("view_file", undefined), tl("invoke_subagent", "agy-7-0")];
+    expect(ids(withToolIds(noId, [last], { latest: true }))).toEqual([null, null, "agy-7-0"]);
+    expect(ids(withToolIds(rec, [last], { latest: false }))).toEqual(ids(rec));
+  });
+
+  it("turnToolsOf — 이 턴의 보낸 말과 이름 있는 도구 줄만 · 지난 턴 · 도구 없는 턴은 null", () => {
+    const s = foldAll(addSent(emptyLive("ready"), "하위 에이전트로 ping", "c1"), [
+      { t: "turnStarted", turn: null },
+      { t: "toolStarted", item: "call_1", name: "view_file", summary: "", input: null },
+      { t: "text", item: null, text: "중간 글" },
+      { t: "toolStarted", item: "call_2", name: "invoke_subagent", summary: "", input: null },
+    ]);
+    expect(turnToolsOf(s)).toEqual(last);
+    expect(turnToolsOf(foldAll(addSent(emptyLive("ready"), "안녕", "c1"), [{ t: "text", item: null, text: "네" }]))).toBeNull();
+    expect(turnToolsOf(foldAll(s, [{ t: "turnEnded", turn: null, outcome: "ok", message: null }]))).toBeNull();
   });
 });
 

@@ -142,7 +142,10 @@ export type SideChatEv =
 export type TaskKind = "agent" | "shell" | "other";
 export type TaskStatus = "running" | "completed" | "failed" | "stopped";
 
-/** Rust `TaskView` — 작업 지시 · 마지막 답 · 출력 파일은 오지 않는다. `item` = 본 대화의 도구 호출 id · `startedAt` = 서버가 처음 본 시각(ms) */
+/**
+ * Rust `TaskView` — 작업 지시 · 마지막 답 · 출력 파일은 오지 않는다. `item` = 본 대화의 도구 호출 id · `startedAt` = 서버가 처음 본 시각(ms).
+ * `tokens` = 에이전트 작업의 토큰 수(Claude · Codex 만 · 그 밖은 null)
+ */
 export interface TaskViewWire {
   id: string;
   item: string | null;
@@ -152,6 +155,7 @@ export interface TaskViewWire {
   description: string;
   activity: string | null;
   tools: number | null;
+  tokens: number | null;
   ms: number | null;
   startedAt?: number;
 }

@@ -1030,6 +1030,7 @@ impl Claude {
             activity: None,
             tools: None,
             ms: None,
+            tokens: None,
             started_at: None,
         };
         self.remember_task(v["run_id"].as_str().filter(|s| word_ok(s)).map(str::to_string), view.clone());
@@ -1049,6 +1050,8 @@ impl Claude {
         let u = &v["usage"];
         rec.view.tools = u["tool_uses"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).or(rec.view.tools);
         rec.view.ms = u["duration_ms"].as_u64().or(rec.view.ms);
+        // 누적이 아니라 그 에이전트의 마지막 응답 크기(input + cache + output — 실측)
+        rec.view.tokens = u["total_tokens"].as_u64().or(rec.view.tokens);
         Some(Ev::Task { task: rec.view.clone() })
     }
 
@@ -1063,6 +1066,7 @@ impl Claude {
         let u = &v["usage"];
         rec.view.tools = u["tool_uses"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).or(rec.view.tools);
         rec.view.ms = u["duration_ms"].as_u64().or(rec.view.ms);
+        rec.view.tokens = u["total_tokens"].as_u64().or(rec.view.tokens);
         let view = rec.view.clone();
         // 멈춘 셸에는 CLI 가 알림 턴을 열지 않는다(실측)
         if view.background && !(view.kind == "shell" && status == "stopped") {

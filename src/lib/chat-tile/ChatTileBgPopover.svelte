@@ -1,13 +1,14 @@
 <script lang="ts">
   /**
-   * 백그라운드 작업 목록 풍선 — MCP 풍선과 같은 통로 · 모양. 줄 = 종류 · 설명 · (에이전트) 지금 하는 일 · 걸린 시간 · (지원 시) [중지].
-   * [중지]는 사람이 누른 줄 하나에 한 번 — 누른 줄은 목록에서 빠질 때까지 "멈추는 중" 으로 잠긴다(시한 뒤 풀림 · 부르는 쪽 상태).
+   * 백그라운드 작업 목록 풍선 — MCP 풍선과 같은 통로 · 모양. 줄 = 종류 · 설명 · (에이전트) 지금 하는 일 · 토큰/도구 수 · 걸린 시간 ·
+   * (지원 시) 중지 아이콘. 중지는 사람이 누른 줄 하나에 한 번 — 누른 줄은 목록에서 빠질 때까지 "멈추는 중" 으로 잠긴다(시한 뒤 풀림 · 부르는 쪽 상태).
    * 개별 중지가 없는 CLI(agy 등)는 `onstop` 을 비워 단추를 숨긴다. 목록이 비면 닫는다(부르는 쪽).
    */
   import { untrack } from "svelte";
   import BusyRing from "$lib/BusyRing.svelte";
+  import UiIcon from "$lib/UiIcon.svelte";
   import { formatElapsed, type BgRow } from "$lib/chat-tile/chat-tile-tasks";
-  import { taskKindText } from "$lib/chat-tile/chat-tile-text";
+  import { taskKindText, taskMetaText } from "$lib/chat-tile/chat-tile-text";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   let {
@@ -20,7 +21,7 @@
     onclose,
   }: {
     rows: readonly BgRow[];
-    /** [중지] 의 거절 — 문구로 고른 것 */
+    /** 중지의 거절 — 문구로 고른 것 */
     error?: string | null;
     anchor: HTMLElement;
     bound?: HTMLElement | null;
@@ -82,7 +83,7 @@
       onclose(false);
     };
     const onResize = () => onclose(false);
-    // [중지]로 누른 줄이 목록에서 빠지면 포커스가 풍선 밖(본문)으로 떨어진다 — 그때의 Esc 도 닫기
+    // 중지로 누른 줄이 목록에서 빠지면 포커스가 풍선 밖(본문)으로 떨어진다 — 그때의 Esc 도 닫기
     const onEsc = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape" || ev.defaultPrevented) return;
       const a = document.activeElement;
@@ -138,19 +139,31 @@
             <div class="r1">
               <span class="kind">{taskKindText(r.kind)}</span><span class="sep" aria-hidden="true">·</span><span class="desc" title={r.description}>{r.description}</span>
             </div>
-            {#if r.activity}<div class="r2" title={r.activity} data-chat-tile-bg-activity>{r.activity}</div>{/if}
+            {#if r.activity || r.meta}
+              <!-- 좁으면 지금 하는 일이 먼저 말줄임된다 · 수치와 그 앞 점은 좁은 풍선에서 숨는다 -->
+              <div class="r2" class:only-num={!r.activity}>
+                {#if r.activity}<span class="act" title={r.activity} data-chat-tile-bg-activity>{r.activity}</span>{/if}
+                {#if r.meta}<span class="num"
+                    >{#if r.activity}<span class="sep" aria-hidden="true">·</span>{/if}<span data-chat-tile-bg-meta={r.meta.kind}
+                      >{taskMetaText(r.meta)}</span
+                    ></span
+                  >{/if}
+              </div>
+            {/if}
           </div>
           {#if r.elapsed !== null}<span class="time" data-chat-tile-bg-time>{formatElapsed(r.elapsed)}</span>{/if}
           {#if onstop}
+            {@const label = r.stopping ? t("pane.chatTile.tasks.stopping") : t("pane.chatTile.tasks.stopTitle")}
             <button
               type="button"
               class="btn btn-ghost btn-sm stop"
               aria-disabled={r.stopping ? "true" : undefined}
-              title={t("pane.chatTile.tasks.stopTitle")}
+              title={label}
+              aria-label={label}
               data-chat-tile-bg-stop={r.id}
               onclick={() => {
                 if (!r.stopping) onstop(r.id);
-              }}>{r.stopping ? t("pane.chatTile.tasks.stopping") : t("pane.chatTile.tasks.stop")}</button
+              }}><UiIcon name="stop" size={16} filled /></button
             >
           {/if}
         </li>
@@ -199,7 +212,9 @@
     color: var(--err);
   }
 
+  /* 풍선은 fixed 에 폭을 스크립트가 정한다 — 그 폭을 따르는 목록을 컨테이너로 */
   .rows {
+    container: bg-rows / inline-size;
     flex: 0 1 auto;
     min-height: 0;
     margin: 0;
@@ -262,7 +277,7 @@
   }
 
   .desc,
-  .r2 {
+  .act {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -270,8 +285,29 @@
   }
 
   .r2 {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
     font-size: var(--t-xs);
     color: var(--fg-3);
+  }
+
+  .num {
+    flex: none;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 풍선 약 320px 아래(목록 안쪽 폭 = 풍선 - 26px) — 수치를 접는다 */
+  @container bg-rows (max-width: 293px) {
+    .r2.only-num,
+    .num {
+      display: none;
+    }
   }
 
   .time {
@@ -283,14 +319,17 @@
 
   .stop {
     flex: none;
+    width: 24px;
+    padding: 0;
   }
 
   .stop[aria-disabled="true"] {
-    opacity: 0.55;
+    opacity: 0.4;
     cursor: default;
   }
 
   .bgp.touch .stop {
+    width: 40px;
     min-height: 40px;
   }
 </style>

@@ -161,6 +161,9 @@ fn codex_tile_sub_thread_stays_out_of_the_main_turn() {
     let last = ts.last().unwrap();
     assert_eq!((last.status, last.tools, last.activity.as_deref(), last.ms), ("completed", Some(1), Some("ping -n 6 127.0.0.1"), Some(16847)));
     assert!(ts.iter().any(|t| t.status == "running" && t.activity.as_deref() == Some("ping -n 6 127.0.0.1")), "도는 동안 지금 하는 일");
+    // 하위 스레드 사용량은 작업의 토큰으로만 — `last`(99999)이지 누적 `total`(399999)이 아니다 · 본 스레드 값(23486)은 작업에 없다
+    assert_eq!((ts[0].tokens, last.tokens), (None, Some(99999)));
+    assert!(ts.iter().all(|t| t.tokens.is_none_or(|n| n == 99999)), "{ts:?}");
     assert!(bg_of(&evs).is_empty(), "앞에서 끝난 에이전트는 백그라운드 목록에 들지 않는다");
     assert!(!evs.iter().any(|e| matches!(e, Ev::TaskTurn { .. })), "Codex 는 스스로 턴을 열지 않는다");
 }
@@ -327,7 +330,11 @@ fn codex_tile_stop_agent_interrupts_and_terminates() {
     assert_eq!(at, ls.len());
     no_secret(&rest);
     assert!(!rest.iter().any(|e| matches!(e, Ev::Notice { .. } | Ev::TurnEnded { .. } | Ev::ToolFinished { .. })), "{rest:?}");
-    assert_eq!(tasks_of(&rest).iter().map(|t| (t.id.as_str(), t.status, t.ms)).collect::<Vec<_>>(), [(S, "stopped", Some(7649))]);
+    // 끊긴 하위 턴의 마지막 사용량이 먼저 온다(토큰만 바뀐 진행)
+    assert_eq!(
+        tasks_of(&rest).iter().map(|t| (t.id.as_str(), t.status, t.ms, t.tokens)).collect::<Vec<_>>(),
+        [(S, "running", None, Some(99999)), (S, "stopped", Some(7649), Some(99999))]
+    );
     assert_eq!(bg_of(&rest), vec![Vec::new()]);
     assert_eq!(a.encode_stop_task(S), Err("no-such-task"));
 }
@@ -347,6 +354,32 @@ fn codex_tile_sub_terminal_left_after_sub_turn_is_listed() {
     assert_eq!(bg_of(&evs).last().unwrap().iter().map(|(id, k, _)| (id.as_str(), *k)).collect::<Vec<_>>(), [(EX1, "shell")]);
     let s = a.encode_stop_task(EX1).unwrap();
     assert_eq!(j(&s.stdin[0])["params"], json!({"threadId": S, "processId": "56336"}));
+}
+
+/// 하위 스레드 토큰 — 뿌리 하위 스레드의 `last` 만 · 바뀔 때만 사건 · 손자 스레드 · 본 스레드 값은 작업에 싣지 않는다.
+#[test]
+fn codex_tile_sub_tokens_only_from_the_root_sub_thread() {
+    let mut a = ready(true);
+    a.encode_user("go", &[], Some("c1")).unwrap();
+    let ls = lines(AGENT_STOP);
+    let mut at = 0;
+    feed_until(&mut a, &ls, &mut at, &[]);
+    let usage = |thread: &str, last: u64| {
+        json!({"method": "thread/tokenUsage/updated", "params": {"threadId": thread, "turnId": "x",
+            "tokenUsage": {"total": {"totalTokens": last * 10}, "last": {"totalTokens": last}, "modelContextWindow": 258400}}})
+        .to_string()
+    };
+    let s = a.on_line(&usage(S, 1200));
+    assert_eq!(tasks_of(&s.evs).iter().map(|t| (t.id.as_str(), t.tokens)).collect::<Vec<_>>(), [(S, Some(1200))]);
+    assert!(!s.evs.iter().any(|e| matches!(e, Ev::ContextUsage { .. })), "본 대화 맥락 칩에 닿지 않는다");
+    assert_eq!(a.on_line(&usage(S, 1200)), Step::default(), "같은 값은 다시 내지 않는다");
+    assert_eq!(a.on_line(&json!({"method": "thread/tokenUsage/updated", "params": {"threadId": S, "tokenUsage": {}}}).to_string()), Step::default(), "값 없음");
+    // 하위가 띄운 하위(손자) — 같은 작업이지만 토큰은 싣지 않는다
+    let grand = "01a00000-0000-7000-8000-0000000000e9";
+    a.on_line(&json!({"method": "item/started", "params": {"threadId": S, "turnId": ST, "item": {"type": "subAgentActivity", "id": "call_g", "kind": "started", "agentThreadId": grand, "agentPath": "/root/ping/g"}}}).to_string());
+    assert_eq!(a.on_line(&usage(grand, 777)), Step::default());
+    let s = a.on_line(&usage(S, 1500));
+    assert_eq!(tasks_of(&s.evs)[0].tokens, Some(1500));
 }
 
 /// 칸 꼴 — 틀린 id 는 작업을 만들지 않고 · 이름 마디는 한 줄 · 상한 · 숫자가 아닌 processId 는 터미널로 세지 않는다 · 모르는 하위 스레드 줄은 버린다.

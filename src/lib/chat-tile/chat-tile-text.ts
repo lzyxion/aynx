@@ -9,6 +9,7 @@ import type { ChatTileCli } from "$lib/session/spec";
 import { parseCompactNotice, parseTaskTurnDetail, TASK_TURN_NOTICE } from "$lib/side-chat-live";
 import { formatTokens } from "./chat-tile-context";
 import { scopeHasFiles, type ChatTileRewindAsk, type ChatTileRewindTrace } from "./chat-tile-rewind";
+import type { TaskMeta } from "./chat-tile-tasks";
 
 const ERROR_KEY: readonly [ErrorReason, Key][] = [
   ["conversation-busy", "pane.chatTile.err.busy"],
@@ -69,6 +70,10 @@ export function chatTileErrorText(e: unknown): string {
 /** 작업 종류 낱말 — 목록 줄 · 자동 턴 표시 줄 */
 export function taskKindText(kind: string): string {
   return t(kind === "agent" ? "pane.chatTile.tasks.kind.agent" : kind === "shell" ? "pane.chatTile.tasks.kind.shell" : "pane.chatTile.tasks.kind.other");
+}
+
+export function taskMetaText(meta: TaskMeta): string {
+  return meta.kind === "tokens" ? t("pane.chatTile.tasks.tokens", { n: formatTokens(meta.n) }) : t("pane.chatTile.tasks.tools", { n: meta.n });
 }
 
 /** 자동 턴(백그라운드 작업 끝 알림 턴)의 표시 줄 — 무엇이 끝났는지 모르면 일반 문구 */

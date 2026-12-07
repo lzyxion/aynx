@@ -14,7 +14,8 @@
 //! - 채팅 타일은 순수 ACP 신호만으로 백그라운드 셸 · 하위 에이전트를 [`Ev::Task`] · [`Ev::BackgroundTasks`] 로 옮긴다(사이드 채팅은 싣지 않는다 ·
 //!   `agy 1.5.22 acp` 실측): `run_command` 가 `in_progress` 인 채로 다음 단계(`agent_message_chunk` · `usage_update`)가 진행되면 백그라운드 셸로 승격하고,
 //!   `invoke_subagent` 는 호출 자체가 완료(스폰)된 뒤에도 턴이 끝날 때까지 실행 중 에이전트로 유지하며 `<하위-uuid>:<call_id>` 도구 줄은 해당 에이전트의 `activity` 로
-//!   접는다(`Prompt` 는 읽지 않는다). 개별 작업 중지 RPC 가 없어 `encode_stop_task` 는 기본 `unsupported` 다.
+//!   접는다(`Prompt` 는 읽지 않는다). 도구 수는 세지 않는다 — agy 가 하위 도구 호출을 일부만 알려 실제보다 적게 나온다(토큰도 주지 않는다).
+//!   개별 작업 중지 RPC 가 없어 `encode_stop_task` 는 기본 `unsupported` 다.
 //! - agy 가 신뢰한 폴더(`trustedWorkspaces`)에서는 `default` 모드여도 파일 편집을 묻지 않는다 — 앱은 덮지 않는다.
 //! - 모델 id 는 두 벌 — 칩 값은 `configOptions.model` 의 밑 이름이고, 강도 목록은 `availableModels` 의 `<밑>-<강도>` 에서 짓는다(`session/set_model` 은 쓰지 않는다).
 //! - MCP 는 받은 것만 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)에 싣는다 — Aynx 세션 서버(HTTP · Bearer 토큰) 먼저, 그다음 사람이 고른
@@ -537,6 +538,7 @@ impl Agy {
                 activity: None,
                 tools: None,
                 ms: None,
+                tokens: None,
                 started_at: None,
             };
             self.remember_task(view.clone());
@@ -898,6 +900,7 @@ impl Agy {
                                 activity: None,
                                 tools: None,
                                 ms: None,
+                                tokens: None,
                                 started_at: None,
                             };
                             self.remember_task(view.clone());

@@ -1,13 +1,13 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · 작업(하위 에이전트 · 백그라운드)**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
-// T(작업 — 하위 에이전트 · 백그라운드): 에이전트 도구 줄(설명 · 도는 중 지금 하는 일 · 도구 수 · 걸린 시간 · 끝나면 ✓ 합계 · 멈춤 표지) ·
-// "백그라운드 N" 칩(0개면 없음 · 좁으면 숫자) · 목록 풍선(줄 · 걸린 시간 · [중지] → stop_task{taskId} · 멈추는 중 · 빠짐) · 턴이 끝나도 에이전트가 남으면
+// T(작업 — 하위 에이전트 · 백그라운드): 에이전트 도구 줄(설명 · 도는 중 지금 하는 일 · 토큰/도구 수 · 걸린 시간 · 끝나면 ✓ 합계 · 멈춤 표지) ·
+// "백그라운드 N" 칩(0개면 없음 · 좁으면 숫자) · 목록 풍선(줄 · 토큰/도구 수 · 걸린 시간 · 중지 아이콘 → stop_task{taskId} · 멈추는 중 · 빠짐 · 좁은 풍선은 수치를 접음) · 턴이 끝나도 에이전트가 남으면
 // 탭 점 "작업 중"(셸만 남으면 아님) · 자동 턴 표시 줄(꼬리 · 기록 흔적) · 턴 밖 권한 카드에 답하기 · 원격 창 · Codex(같은 사건 — 에이전트 줄 = 이름 마디 ·
-// 칩 · 목록의 에이전트 · 셸 · [중지] · 에이전트가 남으면 작업 중).
+// 칩 · 목록의 에이전트 · 셸 · 중지 · 에이전트가 남으면 작업 중) · agy(턴 끝 다시 읽기 뒤에도 에이전트 줄 ✓ — 기록 도구 id 되돌리기).
 //
 //   node scripts/dev/run-harness.mjs chat-tile-tasks-harness.mjs <outdir> --size 1280x860
 import {
   errors, send, ev, evj, sleep, shot, waitFor, key, clickAt, check, CONV, bootPage, callsOf, callCount, emit, L, CODEX_PERMS, openChatTile,
-  pushMirror, MIRROR_PANE, CMODE, setLabel, setSubGen, done
+  pushMirror, MIRROR_PANE, CMODE, setLabel, setSubGen, done, openAgy, READY_A, AMODE
 } from "./chat-tile-kit.mjs";
 let c0;
 
@@ -35,8 +35,20 @@ const bgPop = () =>
   evj(`(() => { const p = document.querySelector('[data-chat-tile-bg-popover]'); if (!p) return 'null'; return JSON.stringify({ title: p.querySelector('.title')?.textContent.trim(),
     rows: [...p.querySelectorAll('[data-chat-tile-bg-row]')].map((r) => ({ id: r.dataset.chatTileBgRow, head: [...r.querySelectorAll('.r1 > span')].map((x) => x.textContent.trim()).join(' '),
       act: r.querySelector('[data-chat-tile-bg-activity]')?.textContent.trim() ?? null, time: r.querySelector('[data-chat-tile-bg-time]')?.textContent.trim() ?? null,
-      stop: r.querySelector('[data-chat-tile-bg-stop]')?.textContent.trim(), locked: r.querySelector('[data-chat-tile-bg-stop]')?.getAttribute('aria-disabled') === 'true' })),
+      stop: r.querySelector('[data-chat-tile-bg-stop]')?.getAttribute('aria-label'), locked: r.querySelector('[data-chat-tile-bg-stop]')?.getAttribute('aria-disabled') === 'true',
+      meta: (() => { const m = r.querySelector('[data-chat-tile-bg-meta]'); return m ? [m.dataset.chatTileBgMeta, m.textContent.trim()] : null; })() })),
     note: p.querySelector('[data-chat-tile-bg-note]')?.textContent.trim() ?? null, err: p.querySelector('[data-chat-tile-bg-error]')?.textContent.trim() ?? null }); })()`);
+// 중지 단추(아이콘만 · title = aria-label — 호버 중이면 말풍선이 `data-tip` 으로 옮겨 둔다 · 크기) · 둘째 줄의 보이는 글 · 수치가 줄 안에 드는지 · 지금 하는 일 말줄임 · 풍선 폭
+const bgLook = (id) =>
+  evj(`(() => { const p = document.querySelector('[data-chat-tile-bg-popover]'); const r = p?.querySelector('[data-chat-tile-bg-row="${id}"]'); if (!r) return 'null';
+    const b = r.querySelector('[data-chat-tile-bg-stop]'); const r2 = r.querySelector('.r2'); const vis = (e) => !!e && e.getClientRects().length > 0;
+    const inside = (e) => !vis(e) || e.getBoundingClientRect().right <= r2.getBoundingClientRect().right + 0.5;
+    const bb = b?.getBoundingClientRect(); const a = r.querySelector('.act');
+    return JSON.stringify({ icon: !!b && !!b.querySelector('svg') && b.textContent.trim() === '', title: b ? (b.getAttribute('title') ?? b.dataset.tip) === b.getAttribute('aria-label') : null, size: bb ? [Math.round(bb.width), Math.round(bb.height)] : null,
+      r2: r2 ? [...r2.querySelectorAll('.act, .sep, [data-chat-tile-bg-meta]')].filter(vis).map((e) => e.textContent.trim()).join(' ') : null,
+      meta: vis(r.querySelector('[data-chat-tile-bg-meta]')),
+      fit: r2 ? [...r2.querySelectorAll('[data-chat-tile-bg-meta]')].every(inside) : null,
+      clipped: a ? a.scrollWidth > a.clientWidth : null, w: Math.round(p.getBoundingClientRect().width) }); })()`);
 const tTabDot = () => ev(`document.querySelector('[data-tab="${TTAB}"] [data-agent-dot]')?.dataset.agentDot ?? null`);
 
 check("T1 작업이 없으면 칩 없음", await bgChipNow(), null);
@@ -84,17 +96,50 @@ await shot("t3-bg-chip.png");
 await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
 let bp = await bgPop();
-check("T4 목록 — 제목 · 줄(종류 · 설명 · 지금 하는 일 · 시간 · [중지]) · 안내 줄 없음",
+check("T4 목록 — 제목 · 줄(종류 · 설명 · 지금 하는 일 · 시간 · 중지 단추 이름) · 안내 줄 없음",
   [bp?.title, bp?.rows.map((r) => [r.id, r.head, r.act, /^\d+:\d\d$/.test(r.time ?? ""), r.stop, r.locked]), bp?.note],
-  ["백그라운드 작업 2", [["a1", "에이전트 · 채팅 타일 머리줄 칩", "Running cargo test…", true, "중지", false], ["s1", "셸 · 채팅 타일 하네스 한 번 돌리기", null, true, "중지", false]],
+  ["백그라운드 작업 2", [["a1", "에이전트 · 채팅 타일 머리줄 칩", "Running cargo test…", true, "이 백그라운드 작업 멈추기", false], ["s1", "셸 · 채팅 타일 하네스 한 번 돌리기", null, true, "이 백그라운드 작업 멈추기", false]],
     null]);
 await shot("t4-bg-list.png");
+check("T4 토큰 수가 없으면 도구 수 · 셸 줄은 수치 없음", bp?.rows.map((r) => r.meta), [["tools", "도구 34"], null]);
+let lk = await bgLook("a1");
+check("T4 중지 단추 = 아이콘만 · title = aria-label · 24px", [lk?.icon, lk?.title, lk?.size], [true, true, [24, 24]]);
+// 토큰 수
+await emit({ t: "task", task: { ...AGENT, activity: "Running cargo test…", tools: 34, tokens: 29_400 } }, TC);
+await sleep(400);
+bp = await bgPop();
+lk = await bgLook("a1");
+check("T4 둘째 줄 = 지금 하는 일 · 토큰 수(수치는 줄 안)", [bp?.rows[0]?.meta, lk?.r2, lk?.fit],
+  [["tokens", "29.4k 토큰"], "Running cargo test… · 29.4k 토큰", true]);
+check("T4 토큰 수가 오면 에이전트 도구 줄 끝도 토큰 수", /^29\.4k 토큰 · 1\d:\d\d$/.test((await toolLine("Agent"))?.stats ?? ""), true);
+await emit({ t: "task", task: { ...AGENT, activity: "Searching for on_task_progress in src-tauri/src/side_chat/claude.rs and every file that mentions it", tools: 35, tokens: 30_100 } }, TC);
+await sleep(400);
+lk = await bgLook("a1");
+check("T4 긴 일은 말줄임 · 수치는 그대로", [lk?.w >= 320, lk?.meta, lk?.fit, lk?.clipped], [true, true, true, true]);
+await shot("t4-bg-list-tokens.png");
+// 좁은 풍선 — 창 크기가 바뀌면 풍선이 닫히니 좁힌 뒤 다시 연다
+await key("Escape");
+await send("Emulation.setDeviceMetricsOverride", { width: 520, height: 760, deviceScaleFactor: 1, mobile: false });
+await sleep(800);
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
+lk = await bgLook("a1");
+check("T4 좁은 풍선(< 320px) — 수치와 그 앞 점을 숨김 · 지금 하는 일이 말줄임", [lk?.w < 320, lk?.meta, lk?.r2, lk?.fit, lk?.clipped],
+  [true, false, "Searching for on_task_progress in src-tauri/src/side_chat/claude.rs and every file that mentions it", true, true]);
+await shot("t4-bg-list-narrow.png");
+await key("Escape");
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+await sleep(500);
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
+check("T4 넓히면 수치가 돌아온다", (await bgLook("a1"))?.meta, true);
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-bg-stop="s1"]')`);
 await sleep(300);
 bp = await bgPop();
-check("T5 [중지] → stop_task{chat, epoch, taskId} · 그 줄은 멈추는 중으로 잠김", [await callsOf("chat_tile_stop_task", c0), bp?.rows.find((r) => r.id === "s1")?.stop, bp?.rows.find((r) => r.id === "s1")?.locked],
-  [[{ chat: TC, epoch: 1, taskId: "s1" }], "멈추는 중", true]);
+lk = await bgLook("s1");
+check("T5 중지 → stop_task{chat, epoch, taskId} · 그 줄은 멈추는 중으로 잠김(이름 · title 도 멈추는 중)", [await callsOf("chat_tile_stop_task", c0), bp?.rows.find((r) => r.id === "s1")?.stop, bp?.rows.find((r) => r.id === "s1")?.locked, lk?.icon, lk?.title],
+  [[{ chat: TC, epoch: 1, taskId: "s1" }], "멈추는 중", true, true, true]);
 await shot("t5-stopping.png");
 await clickAt(`document.querySelector('[data-chat-tile-bg-stop="s1"]')`);
 await sleep(200);
@@ -130,6 +175,9 @@ check("T7 자동 턴 표시 줄 · 말풍선 없음", [await ev(`document.queryS
 tl = await toolLine("Agent");
 check("T7 끝난 에이전트 줄 — ✓ + 합계(도구 수 · CLI 가 알린 시간)", [tl?.task, tl?.spin, tl?.done, tl?.act, tl?.stats], ["done", false, true, null, "도구 58 · 21:05"]);
 await shot("t7-auto-turn.png");
+await emit({ t: "task", task: { ...AGENT, status: "completed", activity: "Running cargo test…", tools: 58, tokens: 36_400, ms: 1_265_000 } }, TC);
+await sleep(300);
+check("T7 끝난 줄도 토큰 수가 있으면 토큰 수 · 시간", (await toolLine("Agent"))?.stats, "36.4k 토큰 · 21:05");
 await ev(`(window.__transcript.items.push({ role: 'assistant', text: '에이전트가 끝났습니다. 캡처를 확인하고 게이트를 돌렸습니다.', truncated: false, images: 0, tool: null, at: Date.now() + 1000 }), 1)`);
 await emit({ t: "turnEnded", turn: "t2", outcome: "ok", message: null }, TC);
 await sleep(1200);
@@ -218,15 +266,15 @@ await shot("t12-codex-bg-chip.png");
 await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
 bp = await bgPop();
-check("T12 Codex 목록 — 에이전트(이름 마디 · 지금 하는 일) · 셸(명령 글)",
-  bp?.rows.map((r) => [r.id, r.head, r.act, /^\d+:\d\d$/.test(r.time ?? ""), r.stop, r.locked]),
-  [[SUB2, "에이전트 · checks", "cargo test", true, "중지", false], [XEXEC, "셸 · npm run dev", null, true, "중지", false]]);
+check("T12 Codex 목록 — 에이전트(이름 마디 · 지금 하는 일 · 토큰 수가 없으면 도구 수) · 셸(명령 글)",
+  bp?.rows.map((r) => [r.id, r.head, r.act, r.meta, /^\d+:\d\d$/.test(r.time ?? ""), r.stop, r.locked]),
+  [[SUB2, "에이전트 · checks", "cargo test", ["tools", "도구 3"], true, "이 백그라운드 작업 멈추기", false], [XEXEC, "셸 · npm run dev", null, null, true, "이 백그라운드 작업 멈추기", false]]);
 await shot("t12-codex-bg-list.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-bg-stop="${SUB2}"]')`);
 await sleep(300);
 bp = await bgPop();
-check("T12 Codex [중지] → stop_task{taskId: 하위 스레드} · 멈추는 중", [await callsOf("chat_tile_stop_task", c0), bp?.rows.find((r) => r.id === SUB2)?.stop],
+check("T12 Codex 중지 → stop_task{taskId: 하위 스레드} · 멈추는 중", [await callsOf("chat_tile_stop_task", c0), bp?.rows.find((r) => r.id === SUB2)?.stop],
   [[{ chat: XTC, epoch: 1, taskId: SUB2 }], "멈추는 중"]);
 await emit({ t: "task", task: { ...XA2, background: true, status: "stopped", activity: "cargo test", tools: 3, ms: 9_000 } }, XTC);
 await emit({ t: "backgroundTasks", tasks: bgOf(XSH) }, XTC);
@@ -237,7 +285,43 @@ check("T12 Codex 멈춘 에이전트 줄 — 멈춤 표지", (await toolLine("Ag
 await key("Escape");
 check("T12 콘솔 오류 0", errors.slice(), []);
 
-// T13 원격 창 — 스냅숏의 목록으로 칩 · 풍선 · [중지]
+// T12a agy 타일 — 기록의 도구 id(`agy-<step>-<n>`)는 앱이 지은 값이라 턴 끝에 본 호출 id 로 되돌려야 끝난 에이전트 줄이 남는다
+await bootPage({ remote: false, width: 1280, height: 860, agy: true });
+errors.length = 0;
+const TA = await openAgy({ cli: "agy", status: "ready", cliMode: AMODE });
+const ATC = TA.chat.chatId;
+const A0 = Date.now();
+const ACALL = "call_7346732835411953363";
+const AAG = { id: ACALL, item: ACALL, kind: "agent", background: true, status: "running", description: "Pinger (general)", activity: null, tools: null, ms: null, startedAt: A0 - 20_000 };
+await emit(READY_A, ATC);
+await emit({ t: "turnStarted", turn: null }, ATC);
+await emit({ t: "userAccepted", clientId: "a-c1", text: "하위 에이전트로 ping" }, ATC);
+await emit({ t: "toolStarted", item: ACALL, name: "invoke_subagent", summary: "Pinger (general)" }, ATC);
+await emit({ t: "task", task: AAG }, ATC);
+await emit({ t: "backgroundTasks", tasks: bgOf(AAG) }, ATC);
+await emit({ t: "toolFinished", item: ACALL, ok: true, output: null }, ATC);
+await emit({ t: "task", task: { ...AAG, activity: "Ping localhost 100 times" } }, ATC);
+await sleep(1200);
+tl = await toolLine("invoke_subagent");
+check("T12a agy 도는 동안 — 에이전트 줄 · 지금 하는 일", [tl?.task, tl?.spin, tl?.act], ["running", true, "· Ping localhost 100 times"]);
+const AREC = [
+  { role: "user", text: "하위 에이전트로 ping", truncated: false, images: 0, tool: null, at: A0 - 25_000 },
+  { role: "tool", text: null, truncated: false, images: 0, at: A0 - 20_000, tool: { id: "agy-3-0", name: "invoke_subagent", summary: "Pinger (general)", input: null, inputTruncated: false, output: "spawned", outputTruncated: false, error: false } },
+  { role: "assistant", text: "핑을 마쳤습니다.", truncated: false, images: 0, tool: null, at: A0 - 1_000 },
+];
+await ev(`(window.__transcript = { items: ${JSON.stringify(AREC)}, cursor: null }, 1)`);
+await emit({ t: "text", item: "agy-text-1", text: "핑을 마쳤습니다." }, ATC);
+await emit({ t: "task", task: { ...AAG, status: "completed", ms: 33_000 } }, ATC);
+await emit({ t: "backgroundTasks", tasks: [] }, ATC);
+await emit({ t: "turnEnded", turn: null, outcome: "ok", message: null }, ATC);
+await sleep(1500);
+tl = await toolLine("invoke_subagent");
+check("T12a agy 턴 끝 다시 읽기 뒤 — 기록 줄에도 ✓ · 걸린 시간(도구 수 없음)", [tl?.task, tl?.spin, tl?.done, tl?.act, tl?.stats], ["done", false, true, null, "0:33"]);
+check("T12a agy 꼬리는 걷혔다(기록 줄 하나)", await ev(`[...document.querySelectorAll('${L} [data-item="tool"] .tline')].filter((x) => x.dataset.tool === 'invoke_subagent').length`), 1);
+await shot("t12a-agy-agent-done.png");
+check("T12a 콘솔 오류 0", errors.slice(), []);
+
+// T13 원격 창 — 스냅숏의 목록으로 칩 · 풍선 · 중지
 setLabel("remote-h-1");
 await bootPage({ remote: true, width: 1280, height: 860 });
 errors.length = 0;
@@ -250,7 +334,7 @@ await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-bg-stop="a1"]')`);
 await sleep(300);
-check("T13 원격 창 — [중지] = stop_task 하나", (await callsOf("chat_tile_stop_task", c0)).map((a) => a.taskId), ["a1"]);
+check("T13 원격 창 — 중지 = stop_task 하나", (await callsOf("chat_tile_stop_task", c0)).map((a) => a.taskId), ["a1"]);
 await shot("t13-remote.png");
 await ev(`(window.__ctSnap = null, 1)`);
 check("T13 원격 창 예외 0", errors.slice(), []);

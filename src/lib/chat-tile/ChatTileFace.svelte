@@ -156,9 +156,9 @@
   import { codeToTerminal } from "$lib/app/code-to-term.svelte.js";
   import { resolvePathLink, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import { stripReason } from "$lib/error-reason";
-  import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskTurnText } from "$lib/chat-tile/chat-tile-text";
+  import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskMetaText, taskTurnText } from "$lib/chat-tile/chat-tile-text";
   import { shownCompactTraces } from "$lib/chat/compact-traces";
-  import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, listedTitleOf, withLocals, withPartials, withPlans, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
+  import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, listedTitleOf, withLocals, withPartials, withPlans, withToolIds, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
   import { attachChatTileFiles } from "$lib/app/chat-tile-attach";  import type { SentPic } from "$lib/pane/composer-attachments";
   import {
@@ -211,8 +211,11 @@
     const partials = untrack(() => live?.partials ?? []);
     const locals = untrack(() => live?.locals ?? []);
     const plans = untrack(() => live?.plans ?? []);
-    if (partials.length === 0 && locals.length === 0 && plans.length === 0) return page;
-    const items = withPlans(withLocals(withPartials(page.items, partials), locals, { latest: before === null, oldest: page.cursor === null }), plans);
+    const toolIds = untrack(() => live?.toolIds ?? []);
+    if (partials.length === 0 && locals.length === 0 && plans.length === 0 && toolIds.length === 0) return page;
+    // 도구 id 는 받은 기록에서 먼저 — 뒤의 끼우기가 넣은 사람 말에 맞대지 않게
+    const own = withToolIds(page.items, toolIds, { latest: before === null });
+    const items = withPlans(withLocals(withPartials(own, partials), locals, { latest: before === null, oldest: page.cursor === null }), plans);
     return { ...page, items };
   }
 
@@ -726,11 +729,11 @@
     return () => clearInterval(id);
   });
 
-  /** 도구 줄에 그 호출이 띄운 작업의 진행 — 도는 동안 지금 하는 일 · 도구 수 · 걸린 시간, 끝나면 ✓ + 합계(멈춤 · 실패는 표지) */
+  /** 도구 줄에 그 호출이 띄운 작업의 진행 — 도는 동안 지금 하는 일 · 토큰/도구 수 · 걸린 시간, 끝나면 ✓ + 합계(멈춤 · 실패는 표지) */
   function toolTask(tool: NonNullable<TranscriptItem["tool"]>): ToolTaskView | null {
     const line = live ? toolTaskLine(live.tasks, tool.id, now) : null;
     if (!line) return null;
-    const parts = [line.tools !== null ? t("pane.chatTile.tasks.tools", { n: line.tools }) : null, line.elapsed !== null ? formatElapsed(line.elapsed) : null];
+    const parts = [line.meta ? taskMetaText(line.meta) : null, line.elapsed !== null ? formatElapsed(line.elapsed) : null];
     const stats = parts.filter((x): x is string => x !== null).join(" · ") || null;
     const flag =
       line.status === "stopped"

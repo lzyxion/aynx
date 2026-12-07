@@ -330,6 +330,8 @@ pub(crate) struct TaskView {
     pub activity: Option<String>,
     pub tools: Option<u32>,
     pub ms: Option<u64>,
+    /// 에이전트 작업의 토큰 수 — 누적이 아니라 그 에이전트의 마지막 요청 크기(Claude `total_tokens` · Codex `last.totalTokens`).
+    pub tokens: Option<u64>,
     /// 세션 서버가 처음 본 때(ms · 유닉스 시각) — 어댑터는 채우지 않는다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<u64>,

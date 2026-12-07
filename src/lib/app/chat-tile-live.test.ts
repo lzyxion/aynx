@@ -608,7 +608,7 @@ describe("탭 점 · 알림 재료", () => {
     const tg = target({ cli: "codex" });
     observe(tg);
     await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
-    const a = { id: "s1", item: "call_1", kind: "agent", background: true, status: "running", description: "ping", activity: null, tools: null, ms: null } as const;
+    const a = { id: "s1", item: "call_1", kind: "agent", background: true, status: "running", description: "ping", activity: null, tools: null, tokens: null, ms: null } as const;
     emit(subs[0], tg.chat, { t: "task", task: a });
     emit(subs[0], tg.chat, { t: "backgroundTasks", tasks: [{ id: "s1", kind: "agent", description: "ping" }] });
     expect(vi.mocked(noteChatTileEvent).mock.lastCall?.[3]).toMatchObject({ bgAgents: 1, bgDone: null });
@@ -2056,6 +2056,28 @@ describe("검토 · 목표 · 속도 · MCP 상태", () => {
     }
   });
 
+  it("agy 턴 끝 — 이 턴의 도구 호출 id 를 쌓는다 · Claude 는 쌓지 않는다", async () => {
+    const tg = await opened({ cli: "agy", cwd: "C:/src/tool-ids" }, { cli: "agy" });
+    for (const [text, call] of [["하위 에이전트로 ping", "call_1"], ["한 번 더", "call_2"]]) {
+      expect(sendChatTile(tg, text)).toBe(true);
+      await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.sending).toBe(false));
+      emit(subs[0], tg.chat, { t: "turnStarted", turn: null });
+      emit(subs[0], tg.chat, { t: "toolStarted", item: call, name: "invoke_subagent", summary: "Ping", input: null });
+      emit(subs[0], tg.chat, { t: "turnEnded", turn: null, outcome: "ok", message: null });
+    }
+    expect(chatTileLiveOf(tg.chat)!.toolIds).toEqual([
+      { userText: "하위 에이전트로 ping", tools: [{ name: "invoke_subagent", item: "call_1" }] },
+      { userText: "한 번 더", tools: [{ name: "invoke_subagent", item: "call_2" }] },
+    ]);
+    const claude = await opened({ cwd: "C:/src/tool-ids-claude" });
+    expect(sendChatTile(claude, "일")).toBe(true);
+    await vi.waitFor(() => expect(chatTileLiveOf(claude.chat)?.sending).toBe(false));
+    emit(subs[0], claude.chat, { t: "turnStarted", turn: null });
+    emit(subs[0], claude.chat, { t: "toolStarted", item: "toolu_1", name: "Agent", summary: "x", input: null });
+    emit(subs[0], claude.chat, { t: "turnEnded", turn: null, outcome: "ok", message: null });
+    expect(chatTileLiveOf(claude.chat)!.toolIds).toEqual([]);
+  });
+
   it("`/` 명령의 턴 — 보낸 때 · 출력이 남는다(도구가 낀 턴도) · 보통 말은 남기지 않는다", async () => {
     const tg = await opened({ cwd: "C:/src/locals" });
     const before = Date.now();
@@ -2317,7 +2339,7 @@ describe("검토 · 목표 · 속도 · MCP 상태", () => {
 });
 
 describe("작업 — 하위 에이전트 · 백그라운드 목록 · 자동 턴 · [중지]", () => {
-  const agent = { id: "a1", item: "toolu_1", kind: "agent" as const, background: true, status: "running" as const, description: "머리줄 칩", activity: null, tools: null, ms: null, startedAt: 1 };
+  const agent = { id: "a1", item: "toolu_1", kind: "agent" as const, background: true, status: "running" as const, description: "머리줄 칩", activity: null, tools: null, tokens: null, ms: null, startedAt: 1 };
 
   it("사건 접기 — 작업 줄 · 목록 통째로 · 자동 턴 흔적 · 프로세스 끝은 비움", async () => {
     server();

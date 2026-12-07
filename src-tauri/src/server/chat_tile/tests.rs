@@ -2479,6 +2479,10 @@ mod live {
         let prog = a.until(&chat, |e| t(e) == "task" && e["task"]["activity"].is_string()).await;
         let p = &prog.last().unwrap()["ev"]["task"];
         assert_eq!((&p["activity"], &p["tools"], &p["startedAt"]), (&json!("Running tests"), &json!(1), &started));
+        assert_eq!(p["tokens"], 9);
+        let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
+        let row = snap["tasks"].as_array().unwrap().iter().find(|x| x["id"] == "a00000000000000a1").unwrap().clone();
+        assert_eq!(row["tokens"], 9, "리로드 · 나중에 붙은 창");
         evs.extend(prog);
         // 떼어 둠 — 에이전트가 살아 있으면 쉬는 항목이어도 TTL 에 닫지 않는다
         super::super::set_detach_ttl_for_test(Some(Duration::from_millis(200)));

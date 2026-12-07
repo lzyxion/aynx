@@ -27,6 +27,7 @@ const agent = (over: Partial<TaskViewWire> = {}): TaskViewWire => ({
   description: "채팅 타일 머리줄 칩",
   activity: null,
   tools: null,
+  tokens: null,
   ms: null,
   startedAt: 1_000,
   ...over,
@@ -37,7 +38,7 @@ describe("사건 접기 — 작업 줄 · 목록", () => {
     expect(taskOf(null)).toBeNull();
     expect(taskOf({ id: "" })).toBeNull();
     expect(taskOf({ id: "x", kind: "weird", status: "nope", item: "", tools: -1, startedAt: "3" })).toEqual({
-      id: "x", item: null, kind: "other", background: false, status: "running", description: "", activity: null, tools: null, ms: null,
+      id: "x", item: null, kind: "other", background: false, status: "running", description: "", activity: null, tools: null, tokens: null, ms: null,
     });
     expect(taskOf(agent({ activity: "Running cargo test" }))).toEqual(agent({ activity: "Running cargo test" }));
   });
@@ -85,14 +86,23 @@ describe("걸린 시간 · 도구 줄", () => {
     expect(taskElapsed(agent({ startedAt: undefined, ms: 500 }), 9_000)).toBe(500);
   });
 
-  it("toolTaskLine — 그 호출의 작업만 · 에이전트만 지금 하는 일 · 도구 수", () => {
+  it("toolTaskLine — 그 호출의 작업만 · 에이전트만 지금 하는 일 · 수치", () => {
     const m = tasksOf([agent({ activity: "Running cargo test", tools: 34 }), { id: "s", item: "toolu_2", kind: "shell", background: true, status: "running", description: "dev", activity: null, tools: null, ms: null, startedAt: 0 }]);
     expect(toolTaskLine(m, "toolu_9", 5)).toBeNull();
     expect(toolTaskLine(m, undefined, 5)).toBeNull();
-    expect(toolTaskLine(m, "toolu_1", 11_000)).toEqual({ running: true, status: "running", activity: "Running cargo test", tools: 34, elapsed: 10_000 });
-    expect(toolTaskLine(m, "toolu_2", 2_000)).toEqual({ running: true, status: "running", activity: null, tools: null, elapsed: 2_000 });
+    expect(toolTaskLine(m, "toolu_1", 11_000)).toEqual({ running: true, status: "running", activity: "Running cargo test", meta: { kind: "tools", n: 34 }, elapsed: 10_000 });
+    expect(toolTaskLine(m, "toolu_2", 2_000)).toEqual({ running: true, status: "running", activity: null, meta: null, elapsed: 2_000 });
     const done = tasksOf([agent({ status: "stopped", activity: "Running x", tools: 2, ms: 7_000 })]);
-    expect(toolTaskLine(done, "toolu_1", 1e9)).toEqual({ running: false, status: "stopped", activity: null, tools: 2, elapsed: 7_000 });
+    expect(toolTaskLine(done, "toolu_1", 1e9)).toEqual({ running: false, status: "stopped", activity: null, meta: { kind: "tools", n: 2 }, elapsed: 7_000 });
+  });
+
+  it("toolTaskLine — 수치는 목록 줄과 같은 규칙(토큰 우선 · 없으면 도구 수 · 셸은 없음 · 끝난 뒤에도)", () => {
+    const meta = (t: Partial<TaskViewWire>) => toolTaskLine(tasksOf([agent(t)]), "toolu_1", 10_000)?.meta;
+    expect(meta({ tokens: 31_800, tools: 3 })).toEqual({ kind: "tokens", n: 31_800 });
+    expect(meta({ tokens: null, tools: 3 })).toEqual({ kind: "tools", n: 3 });
+    expect(meta({ status: "completed", tokens: 36_400, tools: 4, ms: 269_000 })).toEqual({ kind: "tokens", n: 36_400 });
+    expect(meta({ status: "failed", tokens: null, tools: 4, ms: 269_000 })).toEqual({ kind: "tools", n: 4 });
+    expect(meta({ kind: "shell", tokens: 900, tools: 4 })).toBeNull();
   });
 });
 
@@ -102,10 +112,31 @@ describe("목록 풍선 줄 · 멈추는 중", () => {
     const tasks = tasksOf([agent({ activity: "Running cargo test" }), { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "하네스", activity: "무시", tools: null, ms: null }]);
     const rows = bgRows(bg, tasks, { s1: 9_000 }, 13_000);
     expect(rows).toEqual([
-      { id: "a1", kind: "agent", description: "머리줄 칩", activity: "Running cargo test", elapsed: 12_000, stopping: false },
-      { id: "s1", kind: "shell", description: "하네스", activity: null, elapsed: 8_000, stopping: true },
+      { id: "a1", kind: "agent", description: "머리줄 칩", activity: "Running cargo test", meta: null, elapsed: 12_000, stopping: false },
+      { id: "s1", kind: "shell", description: "하네스", activity: null, meta: null, elapsed: 8_000, stopping: true },
     ]);
     expect(bgRows(bg, tasks, { s1: 0 }, STOP_WAIT_MS + 1)[1].stopping).toBe(false);
+  });
+
+  it("taskOf — 토큰 수(꼴이 틀리면 null)", () => {
+    expect(taskOf(agent({ tokens: 29_400 }))).toMatchObject({ tokens: 29_400 });
+    expect(taskOf({ ...agent(), tokens: "29400" })!.tokens).toBeNull();
+    expect(taskOf({ id: "old", kind: "agent" })!.tokens).toBeNull();
+  });
+
+  it("bgRows — 수치는 토큰 우선 · 없으면 도구 수 · 둘 다 없으면 없음", () => {
+    const bg = bgOf([{ id: "a1", kind: "agent", description: "d" }]);
+    const row = (t: Partial<TaskViewWire>) => bgRows(bg, tasksOf([agent(t)]), {}, 10_000)[0].meta;
+    expect(row({ tokens: 29_400, tools: 12 })).toEqual({ kind: "tokens", n: 29_400 });
+    expect(row({ tokens: null, tools: 3 })).toEqual({ kind: "tools", n: 3 });
+    expect(row({ tokens: null, tools: 0 })).toBeNull();
+    expect(row({})).toBeNull();
+  });
+
+  it("bgRows — 셸 줄에는 수치가 없다", () => {
+    const sh = { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "dev", activity: null, tools: 4, tokens: 900, ms: null };
+    const r = bgRows(bgOf([{ id: "s1", kind: "shell", description: "dev" }]), tasksOf([sh]), {}, 600_000)[0];
+    expect(r.meta).toBeNull();
   });
 
   it("keepStopping — 목록에서 빠지면 · 시한이 지나면 푼다", () => {
@@ -130,9 +161,9 @@ describe("Codex 모양 — 같은 사건 · 다른 재료", () => {
     const spawned = taskOf({ id: SUB, item: "call_fake1", kind: "agent", background: false, status: "running", description: "ping", activity: null, tools: null, ms: null, startedAt: 1_000 });
     let tasks = upsertTask({}, spawned!);
     tasks = upsertTask(tasks, { ...spawned!, activity: "ping -n 6 127.0.0.1", tools: 1 });
-    expect(toolTaskLine(tasks, "call_fake1", 6_000)).toEqual({ running: true, status: "running", activity: "ping -n 6 127.0.0.1", tools: 1, elapsed: 5_000 });
+    expect(toolTaskLine(tasks, "call_fake1", 6_000)).toEqual({ running: true, status: "running", activity: "ping -n 6 127.0.0.1", meta: { kind: "tools", n: 1 }, elapsed: 5_000 });
     tasks = upsertTask(tasks, { ...spawned!, status: "completed", activity: "ping -n 6 127.0.0.1", tools: 1, ms: 16_847 });
-    expect(toolTaskLine(tasks, "call_fake1", 60_000)).toEqual({ running: false, status: "completed", activity: null, tools: 1, elapsed: 16_847 });
+    expect(toolTaskLine(tasks, "call_fake1", 60_000)).toEqual({ running: false, status: "completed", activity: null, meta: { kind: "tools", n: 1 }, elapsed: 16_847 });
     const rows = bgRows([{ id: SUB, kind: "agent", description: "ping", startedAt: 1_000 }], { [SUB]: { ...spawned!, activity: "fileChange" } }, {}, 4_000);
     expect(rows[0]).toMatchObject({ id: SUB, kind: "agent", description: "ping", activity: "fileChange", elapsed: 3_000 });
   });
@@ -140,7 +171,7 @@ describe("Codex 모양 — 같은 사건 · 다른 재료", () => {
   it("셸 — 작업 id = 도구 줄 id(exec-…) · 설명 = 명령 글 · 지금 하는 일 · 도구 수 없음", () => {
     const sh = taskOf({ id: EXEC, item: EXEC, kind: "shell", background: true, status: "running", description: "ping -n 60 127.0.0.1", activity: null, tools: null, ms: null, startedAt: 2_000 })!;
     const tasks = upsertTask({}, sh);
-    expect(toolTaskLine(tasks, EXEC, 5_000)).toEqual({ running: true, status: "running", activity: null, tools: null, elapsed: 3_000 });
+    expect(toolTaskLine(tasks, EXEC, 5_000)).toEqual({ running: true, status: "running", activity: null, meta: null, elapsed: 3_000 });
     expect(bgRows(bgOf([{ id: EXEC, kind: "shell", description: "ping -n 60 127.0.0.1", startedAt: 2_000 }]), tasks, {}, 5_000)[0]).toMatchObject({
       description: "ping -n 60 127.0.0.1",
       activity: null,

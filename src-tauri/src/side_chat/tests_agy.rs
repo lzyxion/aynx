@@ -1002,6 +1002,8 @@ fn agy_subagent_tracks_lifecycle_activity_and_never_leaks_prompt() {
     assert_eq!(tasks[1].activity.as_deref(), Some("Run sleep and output"));
     assert_eq!(tasks[2].activity, None);
     assert_eq!(tasks[3].status, "completed");
+    // 도구 수 · 토큰은 싣지 않는다 — agy 는 하위 도구 호출을 일부만 알리고 토큰은 주지 않는다
+    assert!(tasks.iter().all(|t| t.tools.is_none() && t.tokens.is_none()), "{tasks:?}");
 
     let bgs: Vec<&Vec<BgTask>> = out.evs.iter().filter_map(|e| if let Ev::BackgroundTasks { tasks } = e { Some(tasks) } else { None }).collect();
     assert_eq!(bgs.len(), 2);

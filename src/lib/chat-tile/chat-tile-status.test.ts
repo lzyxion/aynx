@@ -89,7 +89,7 @@ describe("백그라운드 에이전트 — 도는 턴과 같다 · 셸만은 아
 describe("Codex — 마지막 백그라운드 에이전트가 끝나면 알린다(CLI 가 턴을 열지 않는다)", () => {
   const ag = { id: "s1", kind: "agent" as const, description: "ping" };
   const sh = { id: "e1", kind: "shell" as const, description: "npm run dev" };
-  const task = (status: "completed" | "failed" | "stopped") => ({ s1: { id: "s1", item: null, kind: "agent" as const, background: true, status, description: "ping", activity: null, tools: null, ms: null } });
+  const task = (status: "completed" | "failed" | "stopped") => ({ s1: { id: "s1", item: null, kind: "agent" as const, background: true, status, description: "ping", activity: null, tools: null, tokens: null, ms: null } });
   const x = { cli: "codex" as const, status: "ready" as const, before: [ag, sh], after: [sh] };
 
   it("완료 · 실패는 알리고 · 사람이 멈춘 것은 알리지 않는다", () => {

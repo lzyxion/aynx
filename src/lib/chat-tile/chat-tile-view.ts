@@ -260,6 +260,69 @@ export function withLocals(
   return out;
 }
 
+/** 끝난 턴의 본 대화 도구 줄(본 차례) — 그 턴의 보낸 말과 함께 */
+export interface ChatTileTurnTools {
+  userText: string;
+  tools: { name: string; item: string }[];
+}
+
+/** 턴 끝 직전 상태에서 — 이 턴의 보낸 말이 있고 이름 있는 도구 줄이 하나라도 있을 때만 */
+export function turnToolsOf(s: LiveState): ChatTileTurnTools | null {
+  let user: LiveEntry | null = null;
+  for (let i = s.entries.length - 1; i >= 0; i--) {
+    if (s.entries[i].kind === "user") {
+      user = s.entries[i];
+      break;
+    }
+  }
+  if (!user || user.kind !== "user" || user.failed || user.n < s.endedAt) return null;
+  const from = user.n;
+  const tools = s.entries.flatMap((e) => (e.kind === "tool" && e.n > from && e.name !== "" ? [{ name: e.name, item: e.item }] : []));
+  return tools.length > 0 ? { userText: user.text, tools } : null;
+}
+
+const AGY_TOOL_ID = /^agy-\d+-\d+$/;
+
+/**
+ * agy 기록의 도구 id(`agy-<step>-<n>`)는 앱이 짓는 값이라 살아 있을 때의 ACP 호출 id 와 다르다 — 턴 끝에 본 호출 id 로 되돌려
+ * 도구 줄과 작업(`TaskView.item`)이 다시 이어지게 한다. 최신 쪽(`latest`)만 · 턴마다 보낸 말이 맞는 가장 가까운 사람 말 턴에서,
+ * 이름 있는 도구 줄이 모두 `agy-` id 이고 이름 차례가 꼭 같을 때만 바꾼다(틀리게 잇느니 잇지 않는다).
+ */
+export function withToolIds(items: readonly TranscriptItem[], turns: readonly ChatTileTurnTools[], page: { latest: boolean }): TranscriptItem[] {
+  if (!page.latest || turns.length === 0) return items.slice();
+  const out = items.slice();
+  let end = out.length;
+  for (let r = turns.length - 1; r >= 0 && end > 0; r--) {
+    const turn = turns[r];
+    let u = -1;
+    for (let i = end - 1; i >= 0; i--) {
+      if (out[i].role === "user" && sentMatches(turn.userText, out[i].text)) {
+        u = i;
+        break;
+      }
+    }
+    if (u < 0) continue;
+    end = u;
+    let stop = out.findIndex((x, i) => i > u && x.role === "user");
+    if (stop < 0) stop = out.length;
+    const at: number[] = [];
+    for (let i = u + 1; i < stop; i++) {
+      const tool = out[i].tool;
+      if (out[i].role === "tool" && tool && tool.name !== "") at.push(i);
+    }
+    if (at.length !== turn.tools.length) continue;
+    const ok = at.every((i, k) => {
+      const tool = out[i].tool!;
+      return AGY_TOOL_ID.test(tool.id ?? "") && tool.name === turn.tools[k].name;
+    });
+    if (!ok) continue;
+    at.forEach((i, k) => {
+      out[i] = { ...out[i], tool: { ...out[i].tool!, id: turn.tools[k].item } };
+    });
+  }
+  return out;
+}
+
 /** `k` 의 사람 말 턴(다음 사람 말 전까지)과 본 순서대로 맞춰 — 기록에 있는 글은 건너뛰고 없는 글만 그 자리에 */
 function mergeTurn(out: TranscriptItem[], k: number, texts: readonly string[], make: (t: string) => TranscriptItem): void {
   let end = out.findIndex((x, i) => i > k && x.role === "user");

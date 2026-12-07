@@ -607,7 +607,7 @@ describe("채팅 타일 자동 턴 표시 줄 — `taskTurn`", () => {
     const s = foldAll(emptyLive("ready"), [
       { t: "turnStarted", turn: null },
       { t: "toolStarted", item: "toolu_1", name: "Agent", summary: "Run checks" },
-      { t: "task", task: { id: "a1", item: "toolu_1", kind: "agent", background: true, status: "running", description: "Run checks", activity: null, tools: null, ms: null } },
+      { t: "task", task: { id: "a1", item: "toolu_1", kind: "agent", background: true, status: "running", description: "Run checks", activity: null, tools: null, tokens: null, ms: null } },
       { t: "backgroundTasks", tasks: [{ id: "a1", kind: "agent", description: "Run checks" }] },
     ]);
     expect(s.entries.map((e) => e.kind)).toEqual(["tool"]);

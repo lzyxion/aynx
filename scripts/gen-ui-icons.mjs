@@ -443,7 +443,7 @@ const WANTED = [
    */
   ["play", "material-symbols:play-arrow-outline-rounded", { filled: "play-arrow-rounded" }],
   ["pause", "material-symbols:pause-outline-rounded"],
-  ["stop", "material-symbols:stop-outline-rounded"],
+  ["stop", "material-symbols:stop-outline-rounded", { filled: "stop-rounded" }],
   /** 쿼리 타일의 [스크립트 실행] 단추 — 글이 적힌 두루마리(여러 문장을 차례로). 파일 타일 자세히 보기의 `list` 와 가른다 */
   ["scroll-text", "material-symbols:receipt-long-outline-rounded"],
   /**

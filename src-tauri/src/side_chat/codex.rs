@@ -30,7 +30,7 @@
 //! - 속도 등급은 턴 몸의 `serviceTierForTurn` 에만 — CLI 는 없는 값도 받으므로 그 모델의 `serviceTiers` 밖은 어댑터가 거절한다(`review/start` 에는 칸이 없다).
 //! - MCP 상태 읽기(`mcpServerStatus/list`)는 쪽이 크다 — 작은 쪽으로 나눠 읽고 이름 · 상태 · 인증 낱말 · 도구 수 · 플러그인 여부만 꺼낸다([`mcp_rows_codex`]).
 //! - **하위 에이전트는 따로 스레드이고 그 알림이 같은 연결로 섞여 온다**(`params.threadId` 로만 가려진다) — 본 스레드가 아닌 줄은 본 대화의 줄 · 턴 상태 ·
-//!   사용량에 닿지 않는다. 채팅 타일은 작업 진행(이름 마디 · 도구 수 · 마지막 도구 · 턴 끝)으로만 쓰고 메시지 · 생각 · 출력 글은 싣지 않으며, 사이드 채팅 · 프로듀서는 버린다.
+//!   사용량에 닿지 않는다. 채팅 타일은 작업 진행(이름 마디 · 도구 수 · 마지막 도구 · 턴 끝 · 뿌리 스레드의 `last` 토큰)으로만 쓰고 메시지 · 생각 · 출력 글은 싣지 않으며, 사이드 채팅 · 프로듀서는 버린다.
 //!   하위 스레드의 승인 요청은 카드로 뜨고, 그 스레드의 턴이 도는 동안은 본 턴이 끝나도 거두지 않는다.
 //! - 채팅 타일 백그라운드 작업에는 알리는 칸이 없다 — 본 턴(하위 턴)이 끝날 때 `item/completed` 를 받지 않은 unified exec 명령(`processId`) · 턴이 도는
 //!   하위 에이전트를 백그라운드로 본다. 목록 요청(`backgroundTerminals/list`)은 부르지 않고 시작 · 끝 줄로 센다. 끊기(`turn/interrupt`)는 명령을 죽이지
@@ -1795,6 +1795,7 @@ impl Codex {
             activity: None,
             tools: None,
             ms: None,
+            tokens: None,
             started_at: None,
         };
         if self.agents.insert(thread.clone(), view).is_none() {
@@ -1845,6 +1846,7 @@ impl Codex {
             activity: None,
             tools: None,
             ms: None,
+            tokens: None,
             started_at: None,
         });
         self.enter_bg(id);
@@ -1893,7 +1895,7 @@ impl Codex {
         evs
     }
 
-    /// 하위 에이전트 스레드의 줄 — 작업 진행 재료로만. 메시지 · 생각 글 · 출력 델타 · 사용량은 싣지 않는다(본 대화에도, 작업에도).
+    /// 하위 에이전트 스레드의 줄 — 작업 진행 재료로만. 메시지 · 생각 글 · 출력 델타는 싣지 않고, 사용량은 뿌리 스레드의 토큰 수만 작업에 싣는다.
     fn on_sub(&mut self, method: &str, p: &Value) -> Step {
         let Some(tid) = p["threadId"].as_str().map(str::to_string) else { return Step::default() };
         let Some(task) = self.subs.get(&tid).map(|s| s.task.clone()) else { return Step::default() };
@@ -1965,6 +1967,14 @@ impl Codex {
                 }
             }
             "item/completed" if item["type"] == "commandExecution" => evs.extend(self.term_done(item)),
+            // 뿌리 스레드의 마지막 요청 크기만 — `total` 은 요청마다 더해지는 누적이라 Claude 값과 뜻이 다르다(실측)
+            "thread/tokenUsage/updated" if root => {
+                let n = p["tokenUsage"]["last"]["totalTokens"].as_u64();
+                if let Some(a) = self.agents.get_mut(&task).filter(|a| n.is_some() && a.tokens != n) {
+                    a.tokens = n;
+                    evs.extend(self.task_ev(&task));
+                }
+            }
             _ => {}
         }
         Step { evs, stdin: Vec::new() }

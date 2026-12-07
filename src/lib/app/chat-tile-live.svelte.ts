@@ -88,11 +88,13 @@ import { isImageName } from "$lib/pane/composer-attachments";
 import {
   cliDefaultOf,
   localCommandOf,
+  turnToolsOf,
   type ChatTileCliDefault,
   type ChatTileLocal,
   type ChatTilePartial,
   type ChatTilePlanDone,
   type ChatTileSessionTrace,
+  type ChatTileTurnTools,
 } from "$lib/chat-tile/chat-tile-view";
 
 /**
@@ -175,6 +177,8 @@ export interface ChatTileLive {
   partials: ChatTilePartial[];
   /** 사람이 보낸 `/` 명령의 턴(Claude `/context` · `/goal` 등) — 기록 읽기가 숨기는 말 · 출력을 타일이 떠 있는 동안 기록 쪽에 다시 끼운다 */
   locals: ChatTileLocal[];
+  /** agy 만 — 끝난 턴의 도구 호출 id. 기록의 도구 줄에 되돌려 작업과 다시 잇는다(`withToolIds`) */
+  toolIds: ChatTileTurnTools[];
   /** 마지막으로 CLI 가 알린 모드 · 고를 수 있는 값 — 한 번도 안 띄웠으면 null */
   cliMode: ChatTileCliMode | null;
   /** 서버가 다시 띄울 때 쓸 값(사람이 고른 것) — null = 사용자 CLI 설정 */
@@ -502,6 +506,7 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     pick: prev?.pick ?? tg.model,
     partials: prev?.partials ?? [],
     locals: prev?.locals ?? [],
+    toolIds: prev?.toolIds ?? [],
     cliMode: prev?.cliMode ?? null,
     permMode: prev ? prev.permMode : modes.permMode,
     permSessions: prev?.permSessions ?? {},
@@ -885,6 +890,8 @@ function apply(chat: string, e: ChatTileEvent): void {
     }
     const c = localCommandOf(l.state, sent ?? start ?? now);
     if (c) l.locals = [...l.locals, c].slice(-PARTIALS_MAX);
+    const tools = l.cli === "agy" ? turnToolsOf(l.state) : null;
+    if (tools) l.toolIds = [...l.toolIds, tools].slice(-PARTIALS_MAX);
   }
   if (ev.t === "userQueued") {
     const r = enqueue(l.state, l.queued, { clientId: ev.clientId, text: ev.text, files: Array.isArray(ev.files) ? ev.files : [], state: ev.state });
