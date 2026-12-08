@@ -116,16 +116,23 @@ export function openBranchGraph(p: Project, branch?: string | null): void {
   if (worktreesOf(p.id) === undefined) void loadWorktrees(p);
 }
 
-function placeOfPane(pane: PaneSpec | null, tabFolder: string | null): { projectId: string; worktree: string | null } | null {
+type PanePlace = { projectId: string; worktree: string | null };
+type PaneAt = { host: string | null; start: string | null; current: string | null };
+
+function paneAtOf(pane: PaneSpec | null): PaneAt | null {
+  if (pane?.kind === "local") return { host: null, start: pane.cwd?.trim() || null, current: localReportedFolder(pane) };
+  if (pane?.kind === "chat" && pane.chat) return { host: null, start: pane.chat.cwd.trim() || localHomeDir(), current: null };
+  if (pane?.kind === "ssh" && !pane.adhoc && pane.alias?.trim())
+    return { host: pane.alias.trim(), start: pane.cwd?.trim() || null, current: reportedCwd(pane.id)?.trim() || null };
+  if ((pane?.kind === "localfs" || pane?.kind === "doc" || pane?.kind === "image" || pane?.kind === "sftp") && pane.path)
+    return { host: pane.alias?.trim() || null, start: null, current: pane.path };
+  return null;
+}
+
+function placeOfPane(pane: PaneSpec | null, tabFolder: string | null): PanePlace | null {
   if (pane?.kind === "branches" && pane.branchGraph?.projectId) return { projectId: pane.branchGraph.projectId, worktree: null };
   if (pane?.kind === "start" && pane.startProject) return { projectId: pane.startProject.projectId, worktree: pane.startProject.folder };
-  let at: { host: string | null; start: string | null; current: string | null } | null = null;
-  if (pane?.kind === "local") at = { host: null, start: pane.cwd?.trim() || null, current: localReportedFolder(pane) };
-  else if (pane?.kind === "chat" && pane.chat) at = { host: null, start: pane.chat.cwd.trim() || localHomeDir(), current: null };
-  else if (pane?.kind === "ssh" && !pane.adhoc && pane.alias?.trim())
-    at = { host: pane.alias.trim(), start: pane.cwd?.trim() || null, current: reportedCwd(pane.id)?.trim() || null };
-  else if ((pane?.kind === "localfs" || pane?.kind === "doc" || pane?.kind === "image" || pane?.kind === "sftp") && pane.path)
-    at = { host: pane.alias?.trim() || null, start: null, current: pane.path };
+  const at = paneAtOf(pane);
   const folders = projectFolders(projects(), worktreesOf, remoteHomeOf);
   const found =
     (at ? placeOf(at, folders, remoteHomeOf) : null) ??
@@ -133,30 +140,72 @@ function placeOfPane(pane: PaneSpec | null, tabFolder: string | null): { project
   return found ? { projectId: found.projectId, worktree: found.worktree } : null;
 }
 
-export function openBranchGraphHere(): void {
-  const tab = activeTab();
-  const at = placeOfPane(focusedPane(), tab?.projectFolder?.trim() || null);
+/** 탭 폴더 폴백은 로컬이다 — 관계없는 호스트의 목록은 읽지 않는다 */
+function reloadCandidates(pane: PaneSpec | null, tabFolder: string | null): Project[] {
+  const at = paneAtOf(pane);
+  const remote = at?.host?.toLowerCase() ?? null;
+  const local = (at !== null && at.host === null) || tabFolder !== null;
+  return projects().filter((p) => (isRemote(p) ? remote !== null && p.host.trim().toLowerCase() === remote : local));
+}
+
+let settling = false;
+
+/**
+ * 워크트리 목록은 시계로 읽지 않아서(폰 · 셸에서 만든 워크트리) 주 폴더 밖 워크트리의 타일은 못 맞댈 수 있다 —
+ * 못 찾았을 때만 같은 호스트 프로젝트의 목록을 한 번 다시 읽고 다시 찾는다. 찾으면 추가 git 호출은 없다.
+ */
+function openWithPlace(locate: () => { pane: PaneSpec | null; tabFolder: string | null } | null, open: (p: Project, at: PanePlace) => void): void {
+  const first = locate();
+  const at = first ? placeOfPane(first.pane, first.tabFolder) : null;
   const p = at ? projectById(at.projectId) : null;
-  if (!at || !p) {
+  if (at && p) return open(p, at);
+  // 다시 읽는 동안 또 누르면 늦게 시작한 읽기가 먼저 끝난 쪽의 답을 버려서(`loadWorktrees` 의 순번) 안내와 타일이 함께 뜬다
+  if (settling) return;
+  const candidates = first ? reloadCandidates(first.pane, first.tabFolder) : [];
+  if (candidates.length === 0) {
     showNotice(t("app.branches.open.noProject"));
     return;
   }
-  const listing = worktreesOf(p.id);
-  const branch =
-    at.worktree && listing?.state === "ok" ? (listing.list.find((w) => w.path === at.worktree)?.branch ?? null) : null;
-  openBranchGraph(p, branch);
+  settling = true;
+  void Promise.all(candidates.map((c) => loadWorktrees(c)))
+    .then(() => {
+      const again = locate();
+      if (!again) return;
+      const at2 = placeOfPane(again.pane, again.tabFolder);
+      const p2 = at2 ? projectById(at2.projectId) : null;
+      if (at2 && p2) open(p2, at2);
+      else showNotice(t("app.branches.open.noProject"));
+    })
+    .catch(() => showNotice(t("app.branches.open.noProject")))
+    .finally(() => {
+      settling = false;
+    });
+}
+
+export function openBranchGraphHere(): void {
+  // 기다리는 사이 초점이 옮겨 가도 누른 때의 타일로 찾는다
+  const here = { pane: focusedPane(), tabFolder: activeTab()?.projectFolder?.trim() || null };
+  openWithPlace(
+    () => here,
+    (p, at) => {
+      const listing = worktreesOf(p.id);
+      const branch =
+        at.worktree && listing?.state === "ok" ? (listing.list.find((w) => w.path === at.worktree)?.branch ?? null) : null;
+      openBranchGraph(p, branch);
+    },
+  );
 }
 
 export function openBranchGraphOfPane(paneId: string, branch: string | null): void {
-  const tab = tabOfPane(paneId);
-  const pane = tab ? (listPanes(tab.root).find((p) => p.id === paneId) ?? null) : null;
-  const at = placeOfPane(pane, tab?.projectFolder?.trim() || null);
-  const p = at ? projectById(at.projectId) : null;
-  if (!at || !p) {
-    showNotice(t("app.branches.open.noProject"));
-    return;
-  }
-  openBranchGraph(p, branch);
+  openWithPlace(
+    () => {
+      const tab = tabOfPane(paneId);
+      const pane = tab ? (listPanes(tab.root).find((p) => p.id === paneId) ?? null) : null;
+      // 기다리는 사이 타일이 닫혔으면 탭 폴더로 대신 찾지 않는다
+      return pane ? { pane, tabFolder: tab?.projectFolder?.trim() || null } : null;
+    },
+    (p) => openBranchGraph(p, branch),
+  );
 }
 
 /** 객체를 통째로 새로 단다 — 분할 복제가 같은 객체를 나눠 들지 않게 */
