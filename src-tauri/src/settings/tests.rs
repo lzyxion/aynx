@@ -236,6 +236,7 @@ fn sample() -> AppSettings {
             enabled: Some(true),
             port: Some(47900),
             host: Some("mypc.tailnet-abcd.ts.net".to_string()),
+            relay: None,
         },
     }
 }
@@ -3227,6 +3228,7 @@ fn set_remote_connected_touches_only_remote() {
             enabled: Some(true),
             port: Some(50000),
             host: Some("mypc.tail1234.ts.net".to_string()),
+            relay: None,
         }
     );
     let mut expected = load_at(&path);
@@ -3236,6 +3238,53 @@ fn set_remote_connected_touches_only_remote() {
 
     access::set_remote_connected_at(&path, "mypc.tail1234.ts.net", Some(0)).expect("포트 0");
     assert_eq!(load_at(&path).remote.port, None);
+}
+
+/// 중계 켜기 · 끄기는 `[remote] relay` 한 칸만 바꾸고, [연결] 저장은 그 칸을 지우지 않는다.
+#[test]
+fn set_remote_relay_touches_only_its_field() {
+    let tmp = TempDir::new("원격중계");
+    let path = tmp.path("settings.toml");
+    let before = sample();
+    save_at(&path, &before).expect("저장");
+
+    access::set_remote_relay_at(&path, true).expect("켜기");
+    let after = load_at(&path);
+    assert_eq!(after.remote.relay, Some(true));
+    assert_eq!(after.remote.host, before.remote.host);
+    assert_eq!(after.remote.enabled, before.remote.enabled);
+    assert_eq!(after.app, before.app);
+
+    access::set_remote_connected_at(&path, "mypc.tail1234.ts.net", None).expect("연결 저장");
+    assert_eq!(load_at(&path).remote.relay, Some(true), "[연결] 이 중계 칸을 지우지 않는다");
+
+    access::set_remote_relay_at(&path, false).expect("끄기");
+    assert_eq!(load_at(&path).remote.relay, None);
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("relay"));
+}
+
+/// 화면 저장(`save_settings`)은 디스크의 중계 칸을 지킨다 — 칸 없이 보내도(켜짐 유지) · 켜서 보내도(꺼짐 유지).
+#[test]
+fn ui_save_keeps_the_relay_field_on_disk() {
+    let tmp = TempDir::new("화면저장중계");
+    let path = tmp.path("settings.toml");
+    save_at(&path, &sample()).expect("저장");
+    access::set_remote_relay_at(&path, true).expect("켜기");
+
+    let mut from_ui = sample();
+    from_ui.remote.relay = None;
+    from_ui.remote.host = Some("other.tail1234.ts.net".into());
+    let saved = save_from_ui_at(&path, from_ui).expect("화면 저장");
+    assert_eq!(saved.remote.relay, Some(true));
+    let disk = load_at(&path);
+    assert_eq!(disk.remote.relay, Some(true), "칸 없이 저장해 꺼졌다");
+    assert_eq!(disk.remote.host.as_deref(), Some("other.tail1234.ts.net"), "다른 칸은 화면 값");
+
+    access::set_remote_relay_at(&path, false).expect("끄기");
+    let mut from_ui = sample();
+    from_ui.remote.relay = Some(true);
+    save_from_ui_at(&path, from_ui).expect("화면 저장");
+    assert_eq!(load_at(&path).remote.relay, None, "화면이 켜서 보내 켜졌다");
 }
 
 /// 원격 관문 — `[remote]`. 안 정했으면 섹션이 아예 안 적히고, 이름은 공백을 걷고 소문자로 · 빈 이름과 포트 0 은 "안 정함".

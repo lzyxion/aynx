@@ -2,6 +2,7 @@
 //
 // ① 처음 → 하는 중 → 연결됨(저장 전 다른 칸 편집은 그대로 · save_settings 안 부름) ② [serve 끄기] ③ 443 사용 중 → 취소 → 바꾸고 연결
 // ④ 관리 화면(주소 있음/없음) ⑤ 실패 일반 ⑥ CLI 없음 ⑦ 설정 안내 카드의 차례 ⑧ 어느 상태든 줄 높이 · 토글 줄 위치 그대로 · [연결] 이 성공해도 보던 카드를 닫지 않음.
+// ⑨ 로컬 서버 보기 줄(2026-12-07) — 관문 전 막힘 · 8443 확인 · 하는 중 · 켜짐 칩 · 멈춤 · 껐는데 serve 남음 · 켜기 실패 · 기록 줄 relayOpened.
 // 카드 자체(처음 펼침 · 여닫기 · 앵커 · 폭)는 remote-cards-harness.mjs.
 //
 //   node scripts/dev/run-harness.mjs remote-serve-connect-harness.mjs <outdir> --size 1200x900 --timeout 120
@@ -59,12 +60,20 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   performance.setResourceTimingBufferSize(5000);
   // 시험이 고치는 칸 — 답(또는 connect 대기) · 부른 기록
   window.__stub = {
-    status: { enabled: false, listening: false, port: 47822, host: '', funnel: 'off', tailscaleCli: true },
+    status: { enabled: false, listening: false, port: 47822, host: '', funnel: 'off', tailscaleCli: true,
+      relay: { enabled: false, listening: false, publicPort: 8443, port: 47830 } },
     serve: { state: 'none' },
     next: null,        // 다음 remote_serve_connect 의 답 — { reject: '문구' } 면 던진다
     hold: false,       // true 면 connect 가 release() 까지 기다린다
     release: null,
     calls: [],
+    // 로컬 서버 보기 — relayNext · relayHold 는 위 둘과 같은 꼴, relayOff = remote_relay_off 의 답
+    relayServe: { state: 'none' },
+    relayNext: null,
+    relayHold: false,
+    relayRelease: null,
+    relayOff: { serve: 'off' },
+    log: [],
   };
   const answers = {
     list_hosts: { hosts: [], warnings: [] }, get_host_meta: {}, list_group_meta: {}, list_host_meta: {},
@@ -75,7 +84,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     vault_status: 'none', vault_list: [], mcp_status: { clis: [] }, mcp_activity: null, list_forwards: [], session_log_path: null,
     audit_status: { state: 'off', written: 0, failed: 0 }, operation_results: {}, list_console_sessions: [], delegation_list_targets: [],
     list_operations: { pending: [], recent: [] }, agent_usage_scan: { files: 0, elapsedMs: 1, conversations: [] }, agent_usage_limits: [],
-    remote_devices_list: [], remote_log: [],
+    remote_devices_list: [],
     'plugin:notification|is_permission_granted': true, 'plugin:path|resolve_directory': 'C:\\\\Users\\\\me',
     'plugin:event|emit': null, 'plugin:opener|open_url': null,
   };
@@ -90,6 +99,27 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
       if (cmd === 'open_local_session') return Promise.resolve({ id: nextSession++, shell: 'pwsh' });
       if (cmd === 'load_settings') return Promise.resolve({});
       if (cmd === 'remote_status') return Promise.resolve(s.status);
+      if (cmd === 'remote_log') return Promise.resolve(s.log);
+      if (cmd === 'remote_relay_serve_status') { s.calls.push({ cmd, args }); return Promise.resolve(s.relayServe); }
+      if (cmd === 'remote_relay_off') {
+        s.calls.push({ cmd, args });
+        s.status = { ...s.status, relay: { ...s.status.relay, enabled: false, listening: false, error: undefined } };
+        if (s.relayOff.serve === 'off') s.relayServe = { state: 'none' };
+        return Promise.resolve(s.relayOff);
+      }
+      if (cmd === 'remote_relay_connect') {
+        s.calls.push({ cmd, args });
+        const answer = () => {
+          const a = s.relayNext;
+          if (a?.reject) return Promise.reject(a.reject);
+          if (a?.kind === 'connected') {
+            s.relayServe = { state: 'ours' };
+            s.status = { ...s.status, relay: { ...s.status.relay, enabled: true, listening: true } };
+          }
+          return Promise.resolve(a);
+        };
+        return s.relayHold ? new Promise((r) => { s.relayRelease = () => r(answer()); }) : answer();
+      }
       if (cmd === 'remote_serve_status') { s.calls.push({ cmd, args }); return Promise.resolve(s.serve); }
       if (cmd === 'remote_serve_off') { s.calls.push({ cmd, args }); s.serve = { state: 'none' }; return Promise.resolve(null); }
       if (cmd === 'save_settings' || cmd === 'plugin:opener|open_url') s.calls.push({ cmd, args });
@@ -309,6 +339,106 @@ await setStub(`s.status = { ...s.status, tailscaleCli: true }`);
 await sleep(3400);
 check((await ev(`!document.querySelector('[data-remote-status] [data-chip="cli"]')`)) === true, "CLI 가 있으면 Tailscale 칩이 없다");
 
+// ── 로컬 서버 보기(2026-12-07) — 관문이 준비되어야 켠다 · 8443 확인 · 하는 중 · 켜짐 칩 · 멈춤 · 껐는데 serve 남음 · 실패 · 기록 줄 ──
+const RELAY_READ = `JSON.stringify((() => {
+  const row = document.querySelector('[data-remote-relay]');
+  const toggle = document.getElementById('remote-relay');
+  const chip = row?.querySelector('.status-chip');
+  return {
+    state: row?.dataset.state,
+    text: row?.querySelector('.line2')?.textContent.replace(/\\s+/g, ' ').trim(),
+    warn: !!row?.querySelector('.line2')?.classList.contains('warn'),
+    buttons: [...(row?.querySelectorAll('.size-row button') ?? [])].map((b) => b.textContent.trim()),
+    chip: chip ? { text: chip.textContent.trim(), tone: [...chip.classList].find((c) => c !== 'status-chip') } : null,
+    checked: toggle?.checked,
+    disabled: toggle?.disabled,
+    afterConnect: !!document.querySelector('[data-remote-connect] ~ [data-remote-relay]'),
+  };
+})())`;
+const relay = async () => JSON.parse(await ev(RELAY_READ));
+const relayToggle = () => click("#remote-relay");
+await clearCalls();
+const blocked = await relay();
+console.log("relay blocked:", JSON.stringify(blocked));
+check(blocked.state === "blocked" && blocked.text.includes("[연결]한 뒤") && blocked.disabled === true && blocked.checked === false, `관문이 꺼져 있으면 켤 수 없다 (${blocked.text})`);
+check(blocked.afterConnect && blocked.chip === null, "줄은 [연결] 줄 아래 · 꺼짐에는 칩이 없다");
+// 관문을 연다(듣는 중 + serve 443 우리 것)
+await setStub(`s.status = { ...s.status, enabled: true, listening: true, host: '${HOST}' }; s.next = ${CONNECTED}`);
+await click("[data-remote-connect-go]");
+await sleep(400);
+const relayOffRow = await relay();
+check(relayOffRow.state === "off" && relayOffRow.disabled === false && relayOffRow.text.includes("페어링하고 잠금을 푼"), `연결 뒤에는 켤 수 있다 (${relayOffRow.state} · ${relayOffRow.text})`);
+await shot("10-relay-off.png");
+// 8443 사용 중 → 취소
+const R_TARGET = "http://127.0.0.1:5173";
+await setStub(`s.relayNext = { kind: 'confirm', target: '${R_TARGET}' }`);
+await clearCalls();
+await relayToggle();
+await sleep(200);
+const rOther = await relay();
+console.log("relay other:", JSON.stringify(rOther));
+check(rOther.state === "other" && rOther.text.includes(R_TARGET) && rOther.text.includes("8443") && rOther.warn, `8443 사용 중 경고 (${rOther.text})`);
+check(rOther.buttons.join("|") === "취소|바꾸고 켜기" && rOther.checked === false, `단추 [취소] [바꾸고 켜기] · 스위치는 꺼진 채 (${rOther.buttons})`);
+check((await calls("remote_relay_connect"))[0]?.args?.replace === null, "처음 켜기는 replace 없이");
+await click("[data-remote-relay-cancel]");
+check((await relay()).state === "off", "[취소] → 꺼짐");
+// 다시 → 바꾸고 켜기(하는 중을 붙잡아 본다)
+await relayToggle();
+await sleep(200);
+await setStub(`s.relayNext = { kind: 'connected', host: '${HOST}', url: 'https://${HOST}:8443/' }; s.relayHold = true`);
+await clearCalls();
+await click("[data-remote-relay-replace]");
+const rBusy = await relay();
+console.log("relay busy:", JSON.stringify(rBusy));
+check(rBusy.state === "busy" && rBusy.text.includes("8443 serve 거는 중") && rBusy.disabled === true && rBusy.checked === true, `하는 중 (${rBusy.text})`);
+check((await calls("remote_relay_connect"))[0]?.args?.replace === R_TARGET, "[바꾸고 켜기] 가 확인한 대상을 보낸다");
+await shot("11-relay-busy.png");
+await setStub(`s.relayHold = false; s.relayRelease()`);
+await sleep(600);
+const rOn = await relay();
+console.log("relay on:", JSON.stringify(rOn));
+check(rOn.state === "on" && rOn.checked === true && rOn.disabled === false, `켜짐 (${rOn.state})`);
+check(rOn.chip?.text === ":8443 열림" && rOn.chip?.tone === "ok" && !rOn.warn, `칩 :8443 열림 (${JSON.stringify(rOn.chip)})`);
+check((await calls("save_settings")).length === 0, "켜기는 설정 저장을 부르지 않는다(명령만)");
+await shot("12-relay-on.png");
+// 켰는데 멈춤(3초 폴링)
+await setStub(`s.status = { ...s.status, relay: { ...s.status.relay, listening: false, error: 'Funnel 이 중계 포트를 내보내고 있어 닫았습니다.' } }`);
+await sleep(3400);
+const rStop = await relay();
+check(rStop.state === "stopped" && rStop.chip?.text === "열지 못함" && rStop.chip?.tone === "bad" && rStop.text.includes("Funnel") && rStop.warn, `멈춤 (${JSON.stringify(rStop.chip)} · ${rStop.text})`);
+check(rStop.checked === true && rStop.disabled === false, "멈춰도 켠 채 · 끌 수 있다");
+await setStub(`s.status = { ...s.status, relay: { ...s.status.relay, listening: true, error: undefined } }`);
+await sleep(3400);
+// 끄기 — serve 를 못 거둠 → 다시 시도
+await setStub(`s.relayOff = { serve: 'failed', message: 'Access denied' }`);
+await clearCalls();
+await relayToggle();
+await sleep(600);
+const rLeft = await relay();
+console.log("relay leftover:", JSON.stringify(rLeft));
+check((await calls("remote_relay_off")).length === 1, "끄기 = remote_relay_off 한 번");
+check(rLeft.state === "leftover" && rLeft.text.includes("거두지 못했습니다") && rLeft.text.includes("Access denied") && rLeft.warn, `껐지만 serve 남음 (${rLeft.text})`);
+check(rLeft.buttons.join("|") === "다시 시도" && rLeft.checked === false, "단추 [다시 시도] · 스위치 꺼짐");
+await setStub(`s.relayOff = { serve: 'off' }`);
+await click("[data-remote-relay-retry]");
+await sleep(600);
+check((await relay()).state === "off", "다시 시도 → 꺼짐");
+// 켜기 실패
+await setStub(`s.relayNext = { reject: 'tailscale serve 가 실패했습니다: boom' }`);
+await relayToggle();
+await sleep(300);
+const rFail = await relay();
+check(rFail.state === "failed" && rFail.text.includes("boom") && rFail.checked === false && rFail.buttons.length === 0, `켜기 실패 — 문구 · 스위치 꺼짐 · 다시 켜기는 스위치로 (${rFail.text})`);
+// 기록 줄
+await setStub(`s.log = [{ at: new Date().toISOString(), kind: 'relayOpened', deviceId: 'd1', deviceName: '폰', what: 'localhost:5173' }]`);
+await sleep(3400);
+const logLast = await ev(`document.querySelector('[data-remote-log-last]')?.textContent.trim() ?? null`);
+const logDetail = await ev(`[...document.querySelectorAll('[data-remote-log] li')].map((l) => l.textContent.replace(/\\s+/g, ' ').trim()).join('|')`);
+check(String(logLast).includes("로컬 서버 열림") && String(logLast).includes("폰"), `기록 머리 줄 (${logLast})`);
+check(String(logDetail).includes("로컬 서버 열림") && String(logDetail).includes("localhost:5173"), `기록 줄 (${logDetail})`);
+await click("[data-remote-serve-off]");
+await sleep(200);
+
 // ── 줄 높이 · 토글 위치 ──
 console.log("seen:", JSON.stringify(seen));
 const h0 = seen[0].h;
@@ -373,6 +503,8 @@ console.log("narrow:", JSON.stringify(narrow));
 check(narrow.state === "ready", "좁은 창에서도 그려진다");
 const overflow = await ev(`(() => { const r = document.querySelector('[data-remote-connect]'); const b = r.getBoundingClientRect(); return [...r.querySelectorAll('button, .line2')].every(n => { const c = n.getBoundingClientRect(); return c.left >= b.left - 0.5 && c.right <= b.right + 0.5; }); })()`);
 check(overflow === true, "좁은 창에서 줄 밖으로 넘치지 않음");
+const relayOverflow = await ev(`(() => { const r = document.querySelector('[data-remote-relay]'); const b = r.getBoundingClientRect(); return [...r.querySelectorAll('button, .line2, .status-chip, .toggle')].every(n => { const c = n.getBoundingClientRect(); return c.left >= b.left - 0.5 && c.right <= b.right + 0.5; }); })()`);
+check(relayOverflow === true, "좁은 창에서 로컬 서버 보기 줄도 넘치지 않음");
 await shot("9-narrow.png");
 
 ws.close();

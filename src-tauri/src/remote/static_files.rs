@@ -90,6 +90,19 @@ pub(crate) fn gateway_csp(csp: &Csp, script_hashes: &[String]) -> String {
         .join("; ")
 }
 
+/// 원격 창만의 `frame-src` — 중계 출처를 더한다(데스크톱 앱의 CSP 는 그대로). 다른 출처와 함께 둔 `'none'` 은 뜻이 없어 걷는다.
+pub(crate) fn with_frame_src(csp: &Csp, sources: &[String]) -> Csp {
+    let mut map: HashMap<String, CspDirectiveSources> = csp.clone().into();
+    if sources.is_empty() {
+        return Csp::DirectiveMap(map);
+    }
+    let mut list: Vec<String> = map.remove("frame-src").map(Into::into).unwrap_or_default();
+    list.retain(|s| !s.is_empty() && s != "'none'");
+    list.extend(sources.iter().cloned());
+    map.insert("frame-src".to_string(), CspDirectiveSources::List(list));
+    Csp::DirectiveMap(map)
+}
+
 /// HTML 은 CSP 해시·부트스트랩이 빌드마다 바뀌어 저장하지 않는다.
 pub(crate) fn cache_control(path: &str, is_html: bool) -> &'static str {
     if is_html {

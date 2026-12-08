@@ -11,6 +11,7 @@
 //!   0개 셈에만 원격 창을 따로 더한다. 정적 파일 응답에는 `tauri.conf.json` 의 같은 CSP 를 붙인다.
 //! - POST 는 `gate::POST_ROUTES` 만(Origin 필수). GET 의 본문 · `..` 경로 · 이상한 글자는 거절한다(개발 빌드의 자산은 디스크를 읽는다).
 //! - 원격 창의 앱 명령은 모두 `deny.rs` 의 표(메인 PC 전용 · 재확인 · 미지원 · 허용 — 명시 목록)를 지나야 Tauri 에 닿는다.
+//! - "로컬 서버 보기" 중계(`relay.rs`)는 관문과 따로 듣는 리스너이고 관문이 도는 동안만 돈다(관문이 멈추면 함께 멈춘다).
 //!
 //! Funnel 이 보여 닫힌 뒤에는 다음 [`sync`](아무 설정 저장)나 앱 재시작이 다시 시도한다.
 
@@ -23,6 +24,8 @@ mod funnel;
 mod gate;
 mod gateway;
 pub(crate) mod mirror;
+pub(crate) mod relay;
+mod relay_rules;
 pub(crate) mod serve;
 mod static_files;
 mod theme;
@@ -32,6 +35,8 @@ mod ws;
 mod auth_tests;
 #[cfg(test)]
 mod bridge_tests;
+#[cfg(test)]
+mod relay_tests;
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +60,8 @@ pub(crate) struct Gateway {
     /// [`sync`] 요청 번호 — 늦게 끝난 옛 읽기가 새 설정을 덮지 않게.
     sync_seq: AtomicU64,
     auth: Arc<Auth>,
+    /// 중계의 표 · 세션별 대상 — 명령(`remote_relay_ticket`)과 중계 리스너가 함께 본다.
+    relay: Arc<relay::Relay>,
 }
 
 #[derive(Default)]
@@ -66,6 +73,10 @@ struct Inner {
     generation: u64,
     applied_seq: u64,
     status: RemoteStatus,
+    /// 중계 리스너 — `None` = 돌지 않음. 관문의 `stop` 과 따로다(중계만 켜고 끌 때 원격 창 연결을 끊지 않게).
+    relay_stop: Option<tokio::sync::watch::Sender<bool>>,
+    relay_applied: Option<relay::Wanted>,
+    relay_generation: u64,
 }
 
 /// 기본 포트 · 이름 정리까지 마친 `[remote]`.
@@ -108,6 +119,8 @@ pub struct RemoteStatus {
     pub tailscale_cli: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// "로컬 서버 보기" — 원격 창도 CLI 실행 없이 읽는다.
+    pub relay: relay::RelayStatus,
 }
 
 impl Default for RemoteStatus {
@@ -120,6 +133,7 @@ impl Default for RemoteStatus {
             funnel: "unknown",
             tailscale_cli: false,
             error: None,
+            relay: relay::RelayStatus::default(),
         }
     }
 }
@@ -144,6 +158,7 @@ pub(crate) fn install(app: &AppHandle) {
         inner: Arc::default(),
         sync_seq: AtomicU64::new(0),
         auth: Arc::new(Auth::load(crate::instance::config_root())),
+        relay: Arc::default(),
     });
     sync(app);
 }
@@ -159,11 +174,11 @@ pub(crate) fn sync(app: &AppHandle) {
         let Ok(prefs) = tauri::async_runtime::spawn_blocking(crate::settings::remote_prefs).await else {
             return;
         };
-        apply(&app, seq, Config::from_prefs(&prefs, crate::instance::DEV));
+        apply(&app, seq, Config::from_prefs(&prefs, crate::instance::DEV), prefs.relay == Some(true));
     });
 }
 
-fn apply(app: &AppHandle, seq: u64, cfg: Config) {
+fn apply(app: &AppHandle, seq: u64, cfg: Config, relay_on: bool) {
     let Some(gateway) = app.try_state::<Gateway>() else {
         return;
     };
@@ -172,8 +187,14 @@ fn apply(app: &AppHandle, seq: u64, cfg: Config) {
         return;
     }
     inner.applied_seq = seq;
+    let restarted = apply_gateway(app, &gateway, &mut inner, cfg);
+    relay::apply(&gateway, &mut inner, relay_on, restarted);
+}
+
+/// 관문을 닫거나 다시 열었으면 참.
+fn apply_gateway(app: &AppHandle, gateway: &Gateway, inner: &mut Inner, cfg: Config) -> bool {
     if inner.applied.as_ref() == Some(&cfg) && inner.stop.is_some() {
-        return;
+        return false;
     }
     if let Some(stop) = inner.stop.take() {
         let _ = stop.send(true);
@@ -193,14 +214,15 @@ fn apply(app: &AppHandle, seq: u64, cfg: Config) {
         funnel: "unknown",
         tailscale_cli: false,
         error: None,
+        relay: inner.status.relay.clone(),
     };
     if !cfg.enabled {
-        return;
+        return true;
     }
     if let Some(error) = config_error(&cfg, crate::instance::DEV) {
         eprintln!("[aynx] 원격 관문: {error}");
         inner.status.error = Some(error);
-        return;
+        return true;
     }
     let (stop, stopped) = tokio::sync::watch::channel(false);
     inner.stop = Some(stop);
@@ -212,6 +234,7 @@ fn apply(app: &AppHandle, seq: u64, cfg: Config) {
         auth: Arc::clone(&gateway.auth),
     };
     tauri::async_runtime::spawn(gateway::run(handle, cfg, stopped));
+    true
 }
 
 /// 릴리스는 이름이 있어야 하고, 개발 빌드는 이름 없이도 루프백 시험용으로 연다.

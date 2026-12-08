@@ -17,17 +17,23 @@
   import { refreshVault, vaultStatus } from "$lib/app/vault.svelte.js";
   import {
     connectFlow,
+    connectRelay,
     connectRemoteServe,
     detectRemoteHost,
     disconnectAllRemote,
+    refreshRelayServe,
     refreshRemoteAccess,
     refreshRemoteServe,
+    relayConnectFlow,
+    relayOff,
     remoteDevices,
     remoteLog,
+    remoteRelayServe,
     remoteServe,
     remoteStatus,
     renameRemoteDevice,
     resetConnectFlow,
+    resetRelayFlow,
     revokeRemoteDevice,
     serveOffRemote,
   } from "$lib/app/remote-access.svelte.js";
@@ -41,6 +47,8 @@
     hostNote,
     hostNoteIcon,
     logKindKey,
+    relayChip,
+    relayRowState,
     remoteAnchorCard,
     remoteStateView,
     remoteUrl,
@@ -58,6 +66,8 @@
    * - [연결] 은 `[remote]` 의 켬 · 이름 · 포트만 곧바로 저장하고 다른 칸의 미저장 편집은 그대로 둔다 · [serve 끄기] 는 serve 만 걷고 `[remote]` 는 안 바꾼다.
    * - 저장된 켬이고 볼트에 마스터가 없으면 그 사실을 상태 줄의 경고 칩으로 밝힌다(마스터는 선택이다).
    * - 원격 창은 `remote-sessions` 이벤트를 받지 않으므로 보이는 동안 다시 읽는다.
+   * - "로컬 서버 보기" 스위치는 설정 값이 아니라 메인 PC 의 켜기 · 끄기 명령을 부른다(`remote.relay` 칸은 저장이 디스크 값을 지킨다).
+   *   원격 창은 상태만 보인다.
    */
   let { active = false }: { active?: boolean } = $props();
 
@@ -70,6 +80,7 @@
       editing = null;
       accessFresh = false;
       resetConnectFlow();
+      resetRelayFlow();
       return;
     }
     let live = true;
@@ -96,7 +107,11 @@
     void refreshRemoteServe(p).then(() => {
       if (live) serveFresh = true;
     });
-    const id = setInterval(() => void refreshRemoteServe(p), 15_000);
+    void refreshRelayServe();
+    const id = setInterval(() => {
+      void refreshRemoteServe(p);
+      void refreshRelayServe();
+    }, 15_000);
     return () => {
       live = false;
       clearInterval(id);
@@ -151,6 +166,27 @@
     copyTimer = setTimeout(() => (urlCopied = false), 1500);
   }
   $effect(() => () => clearTimeout(copyTimer));
+
+  // ── 로컬 서버 보기 ──
+  /** Rust 가 켜기를 받는 조건 — 관문이 듣고 443 serve 가 우리 것(개발 빌드는 이름 없는 루프백도) */
+  const relayReady = $derived(!!saved.enabled && !!status?.listening && (row.state === "connected" || (DEV_INSTANCE && !saved.host)));
+  const relayRow = $derived(
+    relayRowState({ remote: isRemote, flow: relayConnectFlow(), status, serve: remoteRelayServe(), gatewayReady: relayReady }),
+  );
+  const relayChipView = $derived(relayChip(relayRow));
+  const relayPort = $derived(status?.relay?.publicPort ?? 8443);
+  const relayChecked = $derived(relayRow.state === "busy" ? relayRow.step === "on" : !!status?.relay?.enabled);
+  const relayLocked = $derived(
+    isRemote || relayRow.state === "busy" || relayRow.state === "checking" || (relayRow.state === "blocked" && !relayChecked),
+  );
+  const relayWarn = $derived(
+    ["other", "admin", "failed", "leftover", "stopped"].includes(relayRow.state) ||
+      (relayRow.state === "on" && relayRow.serve !== null && relayRow.serve !== "ours"),
+  );
+  const relayOtherParts = $derived.by(() => {
+    const [before = "", after = ""] = t("settings.remote.relay.other").split("{target}");
+    return { before, after };
+  });
 
   // ── 이름 찾기 ──
   let detecting = $state(false);
@@ -470,6 +506,72 @@
         </div>
       </div>
     {/if}
+
+    <!-- 로컬 서버 보기 — [연결] 줄과 같은 꼴(둘째 줄이 상태 · 오른쪽이 답의 단추 · 칩 · 스위치) -->
+    <div class="srow connect-row" data-remote-relay data-state={relayRow.state}>
+      <span class="name">{t("settings.remote.relay.label")}</span>
+      <div class="hint line2" class:warn={relayWarn} role="status">
+        {#if relayRow.state === "busy"}
+          {t(relayRow.step === "off" ? "settings.remote.relay.busyOff" : "settings.remote.relay.busy")}
+        {:else if relayRow.state === "other"}
+          <span>{relayOtherParts.before}<span class="mono">{relayRow.target}</span>{relayOtherParts.after}</span>
+        {:else if relayRow.state === "admin" || relayRow.state === "failed"}
+          {relayRow.message}
+        {:else if relayRow.state === "stopped"}
+          {relayRow.error}
+        {:else if relayRow.state === "leftover"}
+          {t(relayRow.serve === "funnel" ? "settings.remote.relay.leftover.funnel" : "settings.remote.relay.leftover")}
+          {#if relayRow.message}<span>{relayRow.message}</span>{/if}
+        {:else if relayRow.state === "blocked"}
+          {t("settings.remote.relay.blocked")}
+        {:else if relayRow.state === "on" && relayRow.serve === "funnel"}
+          {t("settings.remote.relay.funnel")}
+        {:else if relayWarn}
+          {t("settings.remote.relay.mismatch")}
+        {:else if relayRow.state === "checking"}
+          {t("settings.remote.connect.checking")}
+        {:else}
+          {t(isRemote ? "settings.remote.relay.note.remote" : "settings.remote.relay.note")}
+        {/if}
+      </div>
+      <div class="size-row">
+        {#if relayRow.state === "other"}
+          {@const target = relayRow.target}
+          <button type="button" class="btn btn-sm btn-secondary" data-remote-relay-cancel onclick={resetRelayFlow}>
+            {t("settings.remote.connect.cancel")}
+          </button>
+          <button type="button" class="btn btn-sm btn-secondary danger" data-remote-relay-replace onclick={() => void connectRelay(target)}>
+            {t("settings.remote.relay.replace")}
+          </button>
+        {:else if relayRow.state === "admin"}
+          {#if relayRow.url}
+            {@const adminUrl = relayRow.url}
+            <button type="button" class="btn btn-sm btn-secondary" data-remote-relay-admin onclick={() => openExternal(adminUrl)}>
+              {t("settings.remote.connect.admin")}
+            </button>
+          {/if}
+          <button type="button" class="btn btn-sm btn-secondary" data-remote-relay-retry onclick={() => void connectRelay()}>
+            {t("settings.remote.connect.retry")}
+          </button>
+        {:else if (relayRow.state === "failed" && relayRow.retry === "off") || (relayRow.state === "leftover" && relayRow.serve === "failed")}
+          <button type="button" class="btn btn-sm btn-secondary" data-remote-relay-retry onclick={() => void relayOff()}>
+            {t("settings.remote.connect.retry")}
+          </button>
+        {/if}
+        {#if relayChipView}
+          <StatusChip tone={relayChipView.tone} data-remote-relay-chip={relayChipView.label}>{t(relayChipView.label, { port: relayPort })}</StatusChip>
+        {/if}
+        <Toggle
+          id="remote-relay"
+          checked={relayChecked}
+          disabled={relayLocked}
+          label={t("settings.remote.relay.label")}
+          title={isRemote ? t("settings.remote.homeOnly") : undefined}
+          data-remote-relay-toggle
+          onchange={(on) => void (on ? connectRelay() : relayOff())}
+        />
+      </div>
+    </div>
 
     <div class="srow wide-field">
       <TipName id="remote-host" for="remote-host" label={t("settings.remote.host.label")} tip={t("settings.remote.host.note")} />

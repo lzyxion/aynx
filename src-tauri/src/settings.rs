@@ -15,7 +15,9 @@ pub use access::{
     agent_extra_args, agent_mcp_prefs, app_icon, app_language, automation_prefs, chat_tile_enabled, claude_statusline, codex_no_daemon,
     idle_lock_min, local_shell_integration, remote_prefs, set_wallpaper_file, wallpaper_file_checked,
 };
-pub(crate) use access::{current_and_sanitized, messenger_include_conversation, messenger_prefs, set_remote_connected, tray_on_close};
+pub(crate) use access::{
+    current_and_sanitized, messenger_include_conversation, messenger_prefs, set_remote_connected, set_remote_relay, tray_on_close,
+};
 #[allow(unused_imports)]
 pub use appearance::{AppTheme, TermPrefs, Trigger, WallpaperPrefs};
 pub use automation::{AllowRule, AutomationPrefs};
@@ -53,15 +55,21 @@ pub async fn load_settings() -> AppSettings {
     .unwrap_or_default()
 }
 
+/// 화면이 보낸 설정을 저장한다. 중계 칸은 켜기 · 끄기 명령(serve 8443 과 짝)만 바꾼다 — 화면이 그 칸을 빼거나 켜서 보내도 디스크 값 그대로.
+pub(crate) fn save_from_ui_at(path: &std::path::Path, mut settings: AppSettings) -> Result<AppSettings, String> {
+    settings.sanitize();
+    settings.remote.relay = load_at(path).remote.relay;
+    save_at(path, &settings)?;
+    Ok(settings)
+}
+
 #[tauri::command]
 pub async fn save_settings(app: tauri::AppHandle, settings: AppSettings) -> Result<(), String> {
     let path = settings_path().ok_or_else(
         || tr!(ko: "설정 디렉터리를 찾을 수 없습니다", en: "Could not find the settings folder"),
     )?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut settings = settings;
-        settings.sanitize();
-        save_at(&path, &settings)?;
+        let settings = save_from_ui_at(&path, settings)?;
         let saved = settings
             .ai
             .mcp_servers

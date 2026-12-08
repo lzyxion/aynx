@@ -196,8 +196,10 @@ x509-cert = { version = "0.2", default-features = false }
 # 원격 웹 클라이언트 관문(`remote/gateway.rs` — 127.0.0.1 HTTP, TLS 는 사용자의 `tailscale serve`). 기존 루프백 리스너(tiny_http)는
 # 블로킹 스레드라 뒤 커밋의 WebSocket·tokio 이벤트와 맞지 않아 hyper 를 tauri 의 tokio 런타임에서 돌린다. 셋 다 reqwest 경유로
 # 이미 잠금 파일에 있다(hyper 1.11 · hyper-util 0.1.20 · http-body-util 0.1.5) — 켜는 기능 `server`·`http1`·`tokio` 의 의존
-# (httparse·httpdate 등)도 이미 있어 **새로 받는 크레이트가 없다**. 클라이언트·http2 는 켜지 않는다.
-hyper = { version = "1", default-features = false, features = ["server", "http1"] }
+# (httparse·httpdate 등)도 이미 있어 **새로 받는 크레이트가 없다**. http2 는 켜지 않는다.
+# `client` 는 "로컬 서버 보기" 중계(`remote/relay.rs`)가 메인 PC 루프백 개발 서버에 붙는 http1 클라이언트 conn 이다 — reqwest 가 이미 켠
+# 기능이라 새로 받는 크레이트가 없다(스트리밍 몸 · 업그레이드를 그대로 넘기려고 reqwest 대신 쓴다).
+hyper = { version = "1", default-features = false, features = ["server", "http1", "client"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 http-body-util = "0.1"
 # 같은 관문이 내는 HTML 의 인라인 `<script>` sha256(CSP 해시 — `remote/static_files.rs`). 이미 전이 의존(0.11)이라 새로 받는 크레이트가 없다.
@@ -265,11 +267,14 @@ wry = { version = "=0.55.1", default-features = false }
 # `Win32_System_Power` 는 잠자기 방지(`keep_awake.rs` — PowerCreateRequest · PowerSetRequest · PowerClearRequest) 하나다 — 게이트뿐.
 # `Win32_System_SystemInformation` 은 오케스트레이션 수락 전 검증(`server/os.rs` 의 `system_cmd`)이 신뢰된 셸 경로를
 # `GetSystemDirectoryW()\cmd.exe` 로 정하는 것 하나다(환경 `ComSpec` 를 믿지 않는다 — 통합 설계 5-3). 게이트뿐.
+# `Win32_NetworkManagement_IpHelper` 는 "로컬 서버 보기" 중계(`remote/relay.rs`)가 대상 포트를 듣는 프로세스를 보는 GetExtendedTcpTable
+# 하나다(앱 자신 · SSH 포트 포워드 포트를 거절) — 게이트뿐.
 # `Win32_System_ProcessStatus` 는 자원 모니터(`server/resources.rs`)가 Aynx 트리 프로세스의 전용 작업 집합을 읽는
 # K32GetProcessMemoryInfo(PROCESS_MEMORY_COUNTERS_EX2) 하나다 — 게이트뿐.
 windows-sys = { version = "0.60", features = [
   "Wdk_System_Threading",
   "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Security_Cryptography",

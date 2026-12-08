@@ -99,6 +99,15 @@ pub const fn remote_port(dev: bool) -> u16 {
     }
 }
 
+/// "로컬 서버 보기" 중계 리스너의 127.0.0.1 포트 — `tailscale serve --https=8443` 이 가리킨다. 관문 기본 포트 둘과 겹치지 않게 그 뒤에 둔다.
+pub const fn relay_port(dev: bool) -> u16 {
+    if dev {
+        47824
+    } else {
+        47823
+    }
+}
+
 pub const WINDOW_TITLE: &str = window_title(DEV);
 
 /// 앱 웹뷰(모든 창)의 브라우저 인자 — `tauri.conf.json` 메인 창의 `additionalBrowserArgs` 와 같은 값(시험이 맞춰 본다). Rust 로 짓는 창

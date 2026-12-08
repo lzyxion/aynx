@@ -10,7 +10,7 @@ Tailscale also handles certificates and TLS.
 - **A person at the main PC lets devices in.** A browser opening it for the first time shows a 6-digit code, and only after you see the same code on the main PC screen and press [Allow]
   is that device paired.
 - **A remote window is almost the same as a main PC window** (permission level B) — settings, hosts, files, source control, DB and terminal tiles included. These work only on the main PC:
-  changing the vault master password · deleting the whole vault · allowing device pairing · the auto-approval policy · the Tailscale connection (starting and stopping serve) · turning remote access on · its name · its port. Approving a task plan,
+  changing the vault master password · deleting the whole vault · allowing device pairing · the auto-approval policy · the Tailscale connection (starting and stopping serve) · turning remote access on · its name · its port · Local server view. Approving a task plan,
   raising AI permissions, starting an album, widening album permissions and deleting an archived album forever **ask for the master password again** at that moment (no prompt if there is no master password).
 - Vault values, MCP tokens and webhook URLs do not leave for the remote side either.
 
@@ -125,6 +125,40 @@ switches tabs or closes a tile, the remote window follows right away.
   - When the remote window closes or reloads, the main PC takes the connection back on its own.
 - **Browser tiles are not drawn remotely.** The page lives only on the main PC screen. Its place shows the address and title with **Open on this device**,
   which opens the page in this device's browser. A remote window cannot open new browser tiles, and its links always open in this device's browser.
+  A page on the main PC's own `localhost` needs [Local server view](#viewing-a-local-server-on-the-main-pc).
+
+## Viewing a local server on the main PC
+
+A dev server on the main PC (`http://localhost:5173`, for example) is not reachable from another device by that address. **Local server view** lets a remote device's
+browser open it through the app.
+
+1. On the main PC, open **Settings › Remote access**, expand the **Remote access** card and turn on **Local server view** (off by default). It starts
+   `tailscale serve` on port **8443** of the same name and shows a `:8443 open` chip. Remote access must be connected first.
+2. In a remote window, a browser tile that shows a `localhost` address has two buttons. **View here** shows the server inside the tile.
+   **Open in new tab** opens it in a new browser tab at `https://<name>:8443/`. A `localhost` link in a terminal, document or chat opens in a new tab.
+
+- **Inside a tile**, the row above the page shows the server address with **Reload** (opens the first address again), **Open in new tab** and **Close**
+  (back to the two buttons). There is no back, forward or address field. Use a new tab when you need them. The page does not load by itself:
+  after you switch tabs or reload the remote window, press **View here** again.
+- Input inside the tile's page does not count for the remote window's idle auto-lock. If you use only that page for longer than the idle time
+  (Settings › Security, 15 minutes if unset), the remote window locks and the page stops. Use a new tab for long sessions, or touch the app now and then.
+- The page in the tile is not the main PC's browser tile. This device opens the same server separately, so sign-in, scroll position and input are its own.
+- **Paired and unlocked devices only.** The tab stops working when that device's remote window locks or is revoked.
+- **`http://localhost`, `http://127.0.0.1` and `http://[::1]` only**, any port. The app's own ports and SSH port forwards are refused.
+- **Other machines on the main PC's network are not opened.** A tile showing an address such as `http://192.168.0.10:3000` has only
+  **Open on this device**, which works when this device can reach that address itself. To reach your home or office network from outside,
+  use a [Tailscale subnet router](https://tailscale.com/docs/features/subnet-routers).
+- **One server per device at a time.** Opening another server from the remote window switches that device to it. Tabs still showing the earlier server
+  then load the new one, and a tile that was showing the earlier server goes back to its two buttons and says which server this device is viewing.
+  Two tiles cannot show two different servers side by side.
+- Live reload (WebSocket) works. The server sees the request as local, so dev servers that check the host name accept it.
+- Servers that forbid being shown inside another page (the default in some frameworks) still show inside the tile. The app lifts that setting for the
+  remote window only.
+- If 8443 already goes somewhere else, the row shows that target, and you have to press [Replace and turn on]. If Funnel is exposing 8443, it does not open.
+- Turning it off removes serve on 8443 too. If you set up 8443 yourself, turn it off with `tailscale serve --https=8443 off`.
+- While it is off, the browser tile shows how to turn it on and has no button, and a `localhost` link opens this device's own `localhost` as before.
+- If you narrowed the Tailscale policy to port 443 (see the security checklist), add `tcp:8443` for your own devices.
+- All servers opened this way share one address in that browser, so they share cookies. Open only servers you trust.
 
 ## Changing the layout remotely
 

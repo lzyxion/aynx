@@ -284,7 +284,7 @@ fn bridge_invoke_channel_and_events_through_a_hidden_window() {
         .build()
         .expect("숨은 창");
     let (out, mut rx) = Outbox::new();
-    bridge::register(label, 1, out.clone());
+    bridge::register(label, 1, out.clone(), [0u8; 32]);
     let handle = app.handle().clone();
 
     bridge::invoke_ungated(&handle, &window, 1, "rt_ping".into(), InvokeBody::Json(json!({"msg":"hi"})), HeaderMap::new(), &out);

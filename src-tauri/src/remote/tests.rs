@@ -41,6 +41,42 @@ fn host_must_be_the_configured_ts_net_name() {
     // 없음 · 둘
     assert_eq!(check_request(&Method::GET, "/", &[], None, &a), Err(Reject::Host));
     assert_eq!(check_request(&Method::GET, "/", &[HOST, HOST], None, &a), Err(Reject::Host));
+    // 중계 공개 포트(8443)로 온 요청은 관문 것이 아니다 — 중계된 페이지와 같은 출처다.
+    for relay in ["mypc.tailnet-abcd.ts.net:8443", "MyPC.Tailnet-ABCD.ts.net:08443"] {
+        assert_eq!(check_request(&Method::GET, "/", &[relay], None, &a), Err(Reject::Host), "{relay}");
+        let origin = format!("https://{relay}");
+        assert_eq!(check_request(&Method::POST, "/remote/unlock", &[relay], Some(&origin), &a), Err(Reject::Host), "{relay}");
+    }
+}
+
+/// 관문 GET 은 다른 출처(같은 이름의 다른 포트 = 중계 포함)에서 최상위 문서 이동만 받는다. 앱 자신의 요청 · ws · POST 는 그대로다.
+#[test]
+fn gateway_gets_from_other_origins_are_top_level_navigations_only() {
+    use super::gateway::fetch_ok;
+    let h = |pairs: &[(&'static str, &'static str)]| {
+        let mut m = hyper::HeaderMap::new();
+        for (k, v) in pairs {
+            m.insert(*k, hyper::header::HeaderValue::from_static(v));
+        }
+        m
+    };
+    let site = |s, m, d| h(&[("sec-fetch-site", s), ("sec-fetch-mode", m), ("sec-fetch-dest", d)]);
+    // 중계된 페이지의 `<img>` · no-cors fetch · iframe · 스크립트.
+    for (m, d) in [("no-cors", "image"), ("no-cors", "empty"), ("cors", "empty"), ("navigate", "iframe"), ("no-cors", "script")] {
+        assert!(!fetch_ok(&Method::GET, &site("same-site", m, d)), "same-site {m} {d}");
+        assert!(!fetch_ok(&Method::GET, &site("cross-site", m, d)), "cross-site {m} {d}");
+    }
+    // 다른 곳에서 링크로 여는 것 · 앱 자신 · 주소창 · 머리 없는 도구.
+    assert!(fetch_ok(&Method::GET, &site("same-site", "navigate", "document")));
+    assert!(fetch_ok(&Method::GET, &site("cross-site", "navigate", "document")));
+    assert!(fetch_ok(&Method::GET, &site("same-origin", "no-cors", "script")));
+    assert!(fetch_ok(&Method::GET, &site("same-origin", "cors", "empty")));
+    assert!(fetch_ok(&Method::GET, &site("none", "navigate", "document")));
+    assert!(fetch_ok(&Method::GET, &h(&[])));
+    // `/remote/ws`(앱 자신 — same-origin) · POST(Origin 판정이 따로 막는다).
+    assert!(fetch_ok(&Method::GET, &site("same-origin", "websocket", "empty")));
+    assert!(fetch_ok(&Method::POST, &site("same-origin", "cors", "empty")));
+    assert!(fetch_ok(&Method::POST, &site("same-site", "cors", "empty")));
 }
 
 #[test]
@@ -66,7 +102,8 @@ fn origin_must_be_the_same_origin() {
         check_request(&Method::GET, "/", &["127.0.0.1:47822"], Some("http://127.0.0.1:47822"), &a),
         Ok(())
     );
-    let with_port = format!("{HOST}:8443");
+    // 다른 https 포트에 건 serve(8443 은 중계 몫이라 관문이 받지 않는다).
+    let with_port = format!("{HOST}:47821");
     assert_eq!(
         check_request(&Method::GET, "/", &[&with_port], Some(&format!("https://{with_port}")), &a),
         Ok(())
@@ -111,6 +148,7 @@ fn config_defaults_and_errors() {
         enabled: Some(true),
         port: Some(0),
         host: Some(" MyPC.Tailnet-ABCD.ts.net ".to_string()),
+        relay: None,
     };
     let cfg = Config::from_prefs(&prefs, false);
     assert_eq!(cfg.port, 47821);
@@ -214,6 +252,26 @@ fn csp_header_is_the_config_policy_plus_inline_hashes() {
     assert_eq!(gateway_csp(&bare, &["'sha256-x'".into()]), "default-src 'self'; img-src data:; script-src 'self' 'sha256-x'");
 }
 
+/// 원격 창의 CSP 는 중계 출처만 틀로 품는다 — 앱의 `frame-src 'none'` 을 바꾸고, 관문 자신의 `frame-ancestors 'none'` 은 그대로.
+#[test]
+fn gateway_csp_frames_only_the_relay_origin() {
+    use super::relay_rules::relay_frame_sources;
+    use super::static_files::with_frame_src;
+    let csp = conf_csp();
+    let named = gateway_csp(&with_frame_src(&csp, &relay_frame_sources(Some("mypc.tailnet-abcd.ts.net"), false, 47823)), &[]);
+    assert!(named.split("; ").any(|d| d == "frame-src https://mypc.tailnet-abcd.ts.net:8443"), "{named}");
+    assert!(named.split("; ").any(|d| d == "frame-ancestors 'none'"), "{named}");
+    let dev = gateway_csp(&with_frame_src(&csp, &relay_frame_sources(None, true, 47824)), &[]);
+    assert!(dev.split("; ").any(|d| d == "frame-src http://127.0.0.1:47824 http://localhost:47824"), "{dev}");
+    // 기존 출처 뒤에 덧붙이고, 없으면 새로 만든다.
+    let src = vec!["https://r:8443".to_string()];
+    let with = Csp::Policy("default-src 'self'; frame-src https://x".to_string());
+    assert_eq!(gateway_csp(&with_frame_src(&with, &src), &[]), "default-src 'self'; frame-src https://x https://r:8443");
+    let bare = Csp::Policy("default-src 'self'".to_string());
+    assert_eq!(gateway_csp(&with_frame_src(&bare, &src), &[]), "default-src 'self'; frame-src https://r:8443");
+    assert_eq!(gateway_csp(&with_frame_src(&csp, &[]), &[]), gateway_csp(&csp, &[]), "더할 것이 없으면 그대로");
+}
+
 #[test]
 fn inline_script_hash_matches_the_browser() {
     // MDN 의 CSP 해시 예(`alert('Hello, world.');`).
@@ -283,11 +341,19 @@ fn status_serializes_for_the_ui() {
         funnel: "unknown",
         tailscale_cli: true,
         error: Some("x".into()),
+        relay: relay::RelayStatus {
+            enabled: true,
+            listening: false,
+            public_port: 8443,
+            port: 47823,
+            error: None,
+        },
     };
     let v = serde_json::to_value(&s).unwrap();
     assert_eq!(
         v,
-        serde_json::json!({"enabled": true, "listening": true, "port": 47821, "host": HOST, "funnel": "unknown", "tailscaleCli": true, "error": "x"})
+        serde_json::json!({"enabled": true, "listening": true, "port": 47821, "host": HOST, "funnel": "unknown", "tailscaleCli": true, "error": "x",
+            "relay": {"enabled": true, "listening": false, "publicPort": 8443, "port": 47823}})
     );
     let v = serde_json::to_value(RemoteStatus::default()).unwrap();
     assert!(v.get("error").is_none());

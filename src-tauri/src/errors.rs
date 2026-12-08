@@ -50,6 +50,13 @@ pub const TAKEOVER_BUSY: &str = "takeover-busy";
 /// 원격 창이 쥔 쿼리 타일 연결에 메인 PC 창이 `takeover` 없이 붙으려 했다 — 되찾기는 `takeover` 로만. 주인 · 임대는 그대로다.
 pub const DB_LENT: &str = "db-lent";
 
+/// 원격 창의 "로컬 서버 보기" 표를 못 냈다 — 메인 PC 에서 중계가 꺼져 있다.
+pub const RELAY_OFF: &str = "relay-off";
+/// 그 주소는 열 수 없다(루프백 http 가 아님 · 모양).
+pub const RELAY_TARGET: &str = "relay-target";
+/// 그 포트는 Aynx 자신 · SSH 포트 포워드의 것이다(또는 이 OS 에서는 알 수 없다).
+pub const RELAY_APP_PORT: &str = "relay-app-port";
+
 pub fn with_reason(reason: &str, message: String) -> String {
     format!("[{reason}] {message}")
 }

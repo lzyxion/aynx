@@ -8,6 +8,8 @@ const tabs = vi.hoisted(() => ({
 vi.mock("$lib/app/tabs.svelte.js", () => tabs);
 const prefs = vi.hoisted(() => ({ settings: { webLinkTarget: "tile" as "tile" | "external" } }));
 vi.mock("$lib/settings.svelte.js", () => prefs);
+const relay = vi.hoisted(() => ({ relayWanted: vi.fn((_url: string) => false), openLocalServer: vi.fn() }));
+vi.mock("$lib/app/local-relay.svelte.js", () => relay);
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { openWebLink, tileOfTarget } from "./web-links.svelte.js";
@@ -62,6 +64,19 @@ describe("openWebLink — 앱 안 웹 링크의 문", () => {
     openWebLink("https://a.com/", { to: "external", onerror });
     await vi.waitFor(() => expect(onerror).toHaveBeenCalledTimes(1));
     quiet.mockRestore();
+  });
+
+  it("원격 창의 루프백 http(중계가 맡는 주소)는 중계로 · 상태를 모르면 꺼졌을 때 원래 주소로", () => {
+    prefs.settings.webLinkTarget = "external";
+    relay.relayWanted.mockImplementation((url: string) => url.startsWith("http://localhost"));
+    relay.openLocalServer.mockClear();
+    const onerror = vi.fn();
+    expect(openWebLink("http://localhost:5173/", { onerror })).toBe(true);
+    expect(relay.openLocalServer).toHaveBeenCalledWith("http://localhost:5173/", { fallback: true, onerror });
+    openWebLink("https://a.com/");
+    expect(relay.openLocalServer).toHaveBeenCalledTimes(1);
+    expect(opened()).toEqual(["https://a.com/"]);
+    relay.relayWanted.mockImplementation(() => false);
   });
 
   it("tileOfTarget — 링크를 품은 타일 상자의 id", () => {

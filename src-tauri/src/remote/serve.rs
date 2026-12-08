@@ -1,12 +1,14 @@
-//! **Tailscale 연결** — 설정 › 원격 접속의 [연결] · [serve 끄기].
+//! **Tailscale 연결** — 설정 › 원격 접속의 [연결] · [serve 끄기](관문 · tailnet 443), 그리고 "로컬 서버 보기" 켜기 · 끄기(중계 · tailnet 8443).
 //!
-//! 불변식:
-//! - **메인 PC 전용**이다(`deny.rs` 의 `HOME_ONLY` — 원격 창에서는 세 명령 모두 거절).
-//! - **실행 인자는 고정이고 포트 숫자(`u16`) 하나만 끼운다** — 프런트 문자열은 인자에 닿지 않는다(`replace` 는 판정 대상과 견주기만 한다).
-//! - **Funnel 길이 없다** — Funnel 을 켜는 인자가 없고, 443 이나 이 포트가 Funnel 로 나가 있으면 확인으로도 덮지 않고 거절한다.
-//! - **남의 443 은 사람이 확인해야 덮는다** — 확인한 대상과 지금 대상이 다르면 다시 묻는다. 끄기는 우리 포트일 때만.
-//! - `[remote]` 저장은 serve 가 우리 포트를 가리키는 것을 **확인한 뒤에만** 하고, 디스크의 설정에서 `[remote]` 한 칸만 바꾼다.
-//! - 토글과 serve 는 따로다 — [serve 끄기] 는 `[remote]` 를 안 바꾸고, 토글은 serve 를 안 건드린다.
+//! 불변식(두 갈래 모두):
+//! - **메인 PC 전용**이다(`deny.rs` 의 `HOME_ONLY` — 원격 창에서는 여섯 명령 모두 거절).
+//! - **실행 인자는 고정이고 포트 숫자(`u16`) 하나만 끼운다** — tailnet 쪽 포트는 [`Public`] 둘 중 하나뿐이고, 프런트 문자열은 인자에 닿지
+//!   않는다(`replace` 는 판정 대상과 견주기만 한다).
+//! - **Funnel 길이 없다** — Funnel 을 켜는 인자가 없고, 그 공개 포트나 이 포트가 Funnel 로 나가 있으면 확인으로도 덮지 않고 거절한다.
+//! - **남의 443 · 8443 은 사람이 확인해야 덮는다** — 확인한 대상과 지금 대상이 다르면 다시 묻는다. serve 끄기는 우리 포트일 때만.
+//! - 저장은 serve 가 우리 포트를 가리키는 것을 **확인한 뒤에만** 하고, 디스크의 설정에서 그 칸만 바꾼다(관문 = `[remote]` · 중계 = `relay`).
+//! - 관문 토글과 serve 는 따로다 — [serve 끄기] 는 `[remote]` 를 안 바꾸고, 토글은 serve 를 안 건드린다. 중계는 켜기 · 끄기가 serve 와 짝이다
+//!   (끄기는 serve 를 못 거둬도 리스너는 멈춘다).
 
 use std::path::Path;
 use std::time::Duration;
@@ -20,36 +22,78 @@ use crate::i18n::tr;
 /// tailnet 에서 serve 가 꺼져 있으면 CLI 가 활성화 주소를 찍고 기다린다 — 그래서 시한 뒤에도 부분 출력을 본다.
 const SERVE_TIMEOUT: Duration = Duration::from_secs(15);
 
-const SERVE_OFF_ARGS: [&str; 3] = ["serve", "--https=443", "off"];
+/// tailnet 쪽 HTTPS 포트 — 이 둘 밖의 값은 인자에 들어가지 않는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Public {
+    /// 관문(443).
+    Gateway,
+    /// "로컬 서버 보기" 중계(8443).
+    Relay,
+}
 
+impl Public {
+    pub(crate) const fn https(self) -> u16 {
+        match self {
+            Public::Gateway => 443,
+            Public::Relay => 8443,
+        }
+    }
+
+    const fn flag(self) -> &'static str {
+        match self {
+            Public::Gateway => "--https=443",
+            Public::Relay => "--https=8443",
+        }
+    }
+
+    const fn off_args(self) -> [&'static str; 3] {
+        ["serve", self.flag(), "off"]
+    }
+}
+
+#[cfg(test)]
+const SERVE_OFF_ARGS: [&str; 3] = Public::Gateway.off_args();
+
+#[cfg(test)]
 fn serve_on_args(port: u16) -> [String; 4] {
+    serve_on_args_at(Public::Gateway, port)
+}
+
+fn serve_on_args_at(public: Public, port: u16) -> [String; 4] {
     [
         "serve".to_string(),
         "--bg".to_string(),
-        "--https=443".to_string(),
+        public.flag().to_string(),
         format!("http://127.0.0.1:{port}"),
     ]
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ServeState {
-    /// 443 또는 이 포트가 공개 인터넷에 나가 있다.
+    /// 그 공개 포트(443 · 8443) 또는 이 포트가 공개 인터넷에 나가 있다.
     Funnel443,
     Ours,
     Other { target: String },
     None,
 }
 
+/// 관문(443) 판정.
+#[cfg(test)]
 pub(crate) fn serve_state(json: &str, port: u16) -> Result<ServeState, String> {
+    serve_state_at(json, Public::Gateway, port)
+}
+
+pub(crate) fn serve_state_at(json: &str, public: Public, port: u16) -> Result<ServeState, String> {
     let json = json.trim();
     if json.is_empty() {
         return Ok(ServeState::None);
     }
+    let https = public.https();
     let cfg: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    if funnels_443(&cfg, 0) || config_funnels(&cfg, port, 0) {
+    if funnels_at(&cfg, https, 0) || config_funnels(&cfg, port, 0) {
         return Ok(ServeState::Funnel443);
     }
-    let roots: Vec<&Value> = webs_443(&cfg).filter_map(|web| web.get("Handlers")?.get("/")).collect();
+    let roots: Vec<&Value> = webs_at(&cfg, https).filter_map(|web| web.get("Handlers")?.get("/")).collect();
     let ours = roots
         .iter()
         .any(|h| h.get("Proxy").and_then(Value::as_str).is_some_and(|p| targets_port(p, port)));
@@ -59,52 +103,54 @@ pub(crate) fn serve_state(json: &str, port: u16) -> Result<ServeState, String> {
     let other = roots
         .first()
         .map(|h| handler_label(h))
-        .or_else(|| tcp_forward_443(&cfg))
-        .or_else(|| foreground_443(&cfg, 0));
+        .or_else(|| tcp_forward_at(&cfg, https))
+        .or_else(|| foreground_at(&cfg, https, 0));
     Ok(other.map_or(ServeState::None, |target| ServeState::Other { target }))
 }
 
 /// `Foreground` 안도 본다(`config_funnels` 와 같은 깊이 제한).
-fn funnels_443(cfg: &Value, depth: u8) -> bool {
+fn funnels_at(cfg: &Value, https: u16, depth: u8) -> bool {
     if depth > 4 {
         return false;
     }
+    let suffix = format!(":{https}");
     let here = cfg
         .get("AllowFunnel")
         .and_then(Value::as_object)
-        .is_some_and(|m| m.iter().any(|(k, on)| k.ends_with(":443") && on.as_bool() == Some(true)));
-    here || foregrounds(cfg).any(|inner| funnels_443(inner, depth + 1))
+        .is_some_and(|m| m.iter().any(|(k, on)| k.ends_with(&suffix) && on.as_bool() == Some(true)));
+    here || foregrounds(cfg).any(|inner| funnels_at(inner, https, depth + 1))
 }
 
 fn foregrounds(cfg: &Value) -> impl Iterator<Item = &Value> {
     cfg.get("Foreground").and_then(Value::as_object).into_iter().flat_map(|m| m.values())
 }
 
-fn webs_443(cfg: &Value) -> impl Iterator<Item = &Value> {
+fn webs_at(cfg: &Value, https: u16) -> impl Iterator<Item = &Value> {
+    let suffix = format!(":{https}");
     cfg.get("Web")
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
-        .filter(|(k, _)| k.ends_with(":443"))
+        .filter(move |(k, _)| k.ends_with(&suffix))
         .map(|(_, web)| web)
 }
 
-fn tcp_forward_443(cfg: &Value) -> Option<String> {
-    cfg.get("TCP")?.get("443")?.get("TCPForward")?.as_str().map(str::to_string)
+fn tcp_forward_at(cfg: &Value, https: u16) -> Option<String> {
+    cfg.get("TCP")?.get(https.to_string())?.get("TCPForward")?.as_str().map(str::to_string)
 }
 
-fn foreground_443(cfg: &Value, depth: u8) -> Option<String> {
+fn foreground_at(cfg: &Value, https: u16, depth: u8) -> Option<String> {
     if depth > 4 {
         return None;
     }
     foregrounds(cfg).find_map(|inner| {
-        let web = webs_443(inner)
+        let web = webs_at(inner, https)
             .filter_map(|web| web.get("Handlers")?.as_object()?.values().next())
             .map(handler_label)
             .next();
-        web.or_else(|| tcp_forward_443(inner))
-            .or_else(|| inner.get("TCP")?.get("443").map(|_| "(foreground)".to_string()))
-            .or_else(|| foreground_443(inner, depth + 1))
+        web.or_else(|| tcp_forward_at(inner, https))
+            .or_else(|| inner.get("TCP")?.get(https.to_string()).map(|_| "(foreground)".to_string()))
+            .or_else(|| foreground_at(inner, https, depth + 1))
     })
 }
 
@@ -220,7 +266,7 @@ fn resolve_port(port: Option<u16>) -> u16 {
     port.filter(|p| *p != 0).unwrap_or(crate::instance::remote_port(crate::instance::DEV))
 }
 
-fn read_state(bin: &Path, port: u16) -> Result<ServeState, String> {
+fn read_state(bin: &Path, public: Public, port: u16) -> Result<ServeState, String> {
     let json = funnel::run_status(bin, &["serve", "status", "--json"]).map_err(|e| {
         tr!(
             ko: "tailscale serve 상태를 읽지 못했습니다(tailscale 이 꺼져 있나요?): {e}",
@@ -228,7 +274,7 @@ fn read_state(bin: &Path, port: u16) -> Result<ServeState, String> {
             e = e
         )
     })?;
-    serve_state(&json, port).map_err(|e| {
+    serve_state_at(&json, public, port).map_err(|e| {
         tr!(
             ko: "tailscale serve 상태를 해석하지 못했습니다: {e}",
             en: "Could not parse the tailscale serve status: {e}",
@@ -256,36 +302,45 @@ fn status_of(state: Result<ServeState, String>) -> ServeStatus {
     ServeStatus { state, target }
 }
 
+/// serve 가 `public` 에서 이 포트를 가리키게 한다. `Ok(None)` = 이제 우리 것(저장해도 된다), `Ok(Some)` = 사람에게 돌려줄 답.
+fn ensure_serve(bin: &Path, public: Public, port: u16, replace: Option<&str>) -> Result<Option<ServeOutcome>, String> {
+    let https = public.https();
+    match plan(&read_state(bin, public, port)?, replace) {
+        Plan::RefuseFunnel => Err(tr!(
+            ko: "{https} 또는 이 포트가 Funnel 로 공개 인터넷에 나가 있어 연결하지 않았습니다. Funnel 을 끈 뒤 다시 시도하세요.",
+            en: "Not connected: port {https} or this port is exposed to the public internet through Funnel. Turn Funnel off and try again.",
+            https = https
+        )),
+        Plan::Confirm(target) => Ok(Some(ServeOutcome::Confirm { target })),
+        Plan::SaveOnly => Ok(None),
+        Plan::Run => {
+            let args = serve_on_args_at(public, port);
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let run = funnel::run_capture(bin, &args, SERVE_TIMEOUT)?;
+            if run.exit != CliExit::Success {
+                return classify_failure(&run).map(Some);
+            }
+            if read_state(bin, public, port)? != ServeState::Ours {
+                if let Some(url) = admin_url(&format!("{}\n{}", run.stdout, run.stderr)) {
+                    return Ok(Some(admin_with_url(url)));
+                }
+                return Err(tr!(
+                    ko: "tailscale serve 를 걸었지만 {https} 이 이 앱을 가리키지 않습니다",
+                    en: "tailscale serve ran, but {https} does not point at this app",
+                    https = https
+                ));
+            }
+            Ok(None)
+        }
+    }
+}
+
 fn connect_blocking(app: &AppHandle, port_arg: Option<u16>, replace: Option<String>) -> Result<ServeOutcome, String> {
     let port = resolve_port(port_arg);
     let host = funnel::detect_host()?;
     let bin = funnel::tailscale_binary().ok_or_else(no_cli)?;
-    match plan(&read_state(&bin, port)?, replace.as_deref()) {
-        Plan::RefuseFunnel => {
-            return Err(tr!(
-                ko: "443 또는 이 포트가 Funnel 로 공개 인터넷에 나가 있어 연결하지 않았습니다. Funnel 을 끈 뒤 다시 시도하세요.",
-                en: "Not connected: port 443 or this port is exposed to the public internet through Funnel. Turn Funnel off and try again."
-            ));
-        }
-        Plan::Confirm(target) => return Ok(ServeOutcome::Confirm { target }),
-        Plan::SaveOnly => {}
-        Plan::Run => {
-            let args = serve_on_args(port);
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            let run = funnel::run_capture(&bin, &args, SERVE_TIMEOUT)?;
-            if run.exit != CliExit::Success {
-                return classify_failure(&run);
-            }
-            if read_state(&bin, port)? != ServeState::Ours {
-                if let Some(url) = admin_url(&format!("{}\n{}", run.stdout, run.stderr)) {
-                    return Ok(admin_with_url(url));
-                }
-                return Err(tr!(
-                    ko: "tailscale serve 를 걸었지만 443 이 이 앱을 가리키지 않습니다",
-                    en: "tailscale serve ran, but 443 does not point at this app"
-                ));
-            }
-        }
+    if let Some(answer) = ensure_serve(&bin, Public::Gateway, port, replace.as_deref())? {
+        return Ok(answer);
     }
     crate::settings::set_remote_connected(&host, port_arg)?;
     super::sync(app);
@@ -296,13 +351,17 @@ fn connect_blocking(app: &AppHandle, port_arg: Option<u16>, replace: Option<Stri
 fn off_blocking(port_arg: Option<u16>) -> Result<(), String> {
     let port = resolve_port(port_arg);
     let bin = funnel::tailscale_binary().ok_or_else(no_cli)?;
-    if read_state(&bin, port)? != ServeState::Ours {
+    if read_state(&bin, Public::Gateway, port)? != ServeState::Ours {
         return Err(tr!(
             ko: "443 이 이 앱을 가리키지 않아 아무것도 바꾸지 않았습니다",
             en: "443 does not point at this app, so nothing was changed"
         ));
     }
-    let run = funnel::run_capture(&bin, &SERVE_OFF_ARGS, SERVE_TIMEOUT)?;
+    serve_off(&bin, Public::Gateway)
+}
+
+fn serve_off(bin: &Path, public: Public) -> Result<(), String> {
+    let run = funnel::run_capture(bin, &public.off_args(), SERVE_TIMEOUT)?;
     if run.exit == CliExit::Success {
         return Ok(());
     }
@@ -314,6 +373,71 @@ fn off_blocking(port_arg: Option<u16>) -> Result<(), String> {
     ))
 }
 
+// ── 로컬 서버 보기(중계 · 8443) ──
+
+fn relay_port() -> u16 {
+    crate::instance::relay_port(crate::instance::DEV)
+}
+
+/// 관문이 켜져 있어야 켠다(중계를 지나는 것은 관문의 열린 세션뿐). 개발 빌드에서 이름이 없으면 serve 없이 루프백 시험용으로만 켠다.
+fn relay_connect_blocking(app: &AppHandle, replace: Option<String>) -> Result<ServeOutcome, String> {
+    let cfg = super::Config::from_prefs(&crate::settings::remote_prefs(), crate::instance::DEV);
+    if !cfg.enabled {
+        return Err(tr!(
+            ko: "원격 접속을 먼저 켜세요. 로컬 서버 보기는 열린 원격 기기만 씁니다.",
+            en: "Turn on remote access first. Only unlocked remote devices can use local server view."
+        ));
+    }
+    if let Some(error) = super::config_error(&cfg, crate::instance::DEV) {
+        return Err(error);
+    }
+    let port = relay_port();
+    let (host, url) = match cfg.host {
+        Some(host) => {
+            let bin = funnel::tailscale_binary().ok_or_else(no_cli)?;
+            if let Some(answer) = ensure_serve(&bin, Public::Relay, port, replace.as_deref())? {
+                return Ok(answer);
+            }
+            let url = format!("https://{host}:{}/", Public::Relay.https());
+            (host, url)
+        }
+        None => (String::new(), format!("http://127.0.0.1:{port}/")),
+    };
+    crate::settings::set_remote_relay(true)?;
+    super::sync(app);
+    Ok(ServeOutcome::Connected { host, url })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayOff {
+    /// 8443 serve 를 어떻게 했나 — `off`(거뒀다) · `none` · `other`(남의 것 — 그대로) · `funnel`(그대로) · `unknown`(CLI 없음 · 못 읽음) · `failed`.
+    pub serve: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// serve 를 못 거둬도 칸은 끄고 리스너는 멈춘다 — 끄기가 serve 에 막히지 않게.
+fn relay_off_blocking(app: &AppHandle) -> Result<RelayOff, String> {
+    let port = relay_port();
+    let serve = match funnel::tailscale_binary() {
+        None => RelayOff { serve: "unknown", message: Some(no_cli()) },
+        Some(bin) => match read_state(&bin, Public::Relay, port) {
+            Ok(ServeState::Ours) => match serve_off(&bin, Public::Relay) {
+                Ok(()) => RelayOff { serve: "off", message: None },
+                Err(e) => RelayOff { serve: "failed", message: Some(e) },
+            },
+            Ok(ServeState::None) => RelayOff { serve: "none", message: None },
+            Ok(ServeState::Other { .. }) => RelayOff { serve: "other", message: None },
+            Ok(ServeState::Funnel443) => RelayOff { serve: "funnel", message: None },
+            Err(e) => RelayOff { serve: "unknown", message: Some(e) },
+        },
+    };
+    crate::settings::set_remote_relay(false)?;
+    super::sync(app);
+    Ok(serve)
+}
+
 /// **메인 PC 전용**(`deny.rs`).
 #[tauri::command]
 pub async fn remote_serve_status(port: Option<u16>) -> Result<ServeStatus, String> {
@@ -322,11 +446,41 @@ pub async fn remote_serve_status(port: Option<u16>) -> Result<ServeStatus, Strin
         status_of(
             funnel::tailscale_binary()
                 .ok_or_else(no_cli)
-                .and_then(|bin| read_state(&bin, port)),
+                .and_then(|bin| read_state(&bin, Public::Gateway, port)),
         )
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// **메인 PC 전용**(`deny.rs`). 8443 이 중계 리스너를 가리키는가.
+#[tauri::command]
+pub async fn remote_relay_serve_status() -> Result<ServeStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        status_of(
+            funnel::tailscale_binary()
+                .ok_or_else(no_cli)
+                .and_then(|bin| read_state(&bin, Public::Relay, relay_port())),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// **메인 PC 전용**(`deny.rs`). serve 8443 걸기 → 확인 뒤 `[remote] relay` 저장 → 리스너 시작. `replace` 는 [`remote_serve_connect`] 와 같다.
+#[tauri::command]
+pub async fn remote_relay_connect(app: AppHandle, replace: Option<String>) -> Result<ServeOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || relay_connect_blocking(&app, replace))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// **메인 PC 전용**(`deny.rs`). serve 8443 거둠(우리 것일 때만) → 칸 끔 → 리스너 멈춤.
+#[tauri::command]
+pub async fn remote_relay_off(app: AppHandle) -> Result<RelayOff, String> {
+    tauri::async_runtime::spawn_blocking(move || relay_off_blocking(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// **메인 PC 전용**(`deny.rs`).
@@ -479,6 +633,52 @@ mod tests {
         for arg in serve_on_args(47821).iter().map(String::as_str).chain(SERVE_OFF_ARGS) {
             assert!(!arg.to_ascii_lowercase().contains("funnel"), "{arg}");
         }
+    }
+
+    /// 중계는 8443 만 본다 — 443 의 관문과 서로를 "남의 것" 으로 보지 않는다.
+    #[test]
+    fn relay_reads_only_8443() {
+        let both = r#"{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true}},"Web":{
+            "a.b.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:47821"}}},
+            "a.b.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:47823"}}}}}"#;
+        assert_eq!(serve_state_at(both, Public::Relay, 47823), Ok(ServeState::Ours));
+        assert_eq!(serve_state_at(both, Public::Gateway, 47821), Ok(ServeState::Ours));
+        assert_eq!(serve_state(MEASURED, 47821), Ok(ServeState::Ours));
+        assert_eq!(serve_state_at(MEASURED, Public::Relay, 47823), Ok(ServeState::None), "443 만 걸린 상태");
+        let vite = r#"{"Web":{"a.b.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5173"}}}}}"#;
+        assert_eq!(serve_state_at(vite, Public::Relay, 47823), Ok(ServeState::Other { target: "http://127.0.0.1:5173".to_string() }));
+        let tcp = r#"{"TCP":{"8443":{"TCPForward":"127.0.0.1:9000"}}}"#;
+        assert_eq!(serve_state_at(tcp, Public::Relay, 47823), Ok(ServeState::Other { target: "127.0.0.1:9000".to_string() }));
+        let fg = r#"{"Foreground":{"s1":{"TCP":{"8443":{"HTTPS":true}}}}}"#;
+        assert_eq!(serve_state_at(fg, Public::Relay, 47823), Ok(ServeState::Other { target: "(foreground)".to_string() }));
+        assert_eq!(serve_state_at(fg, Public::Gateway, 47821), Ok(ServeState::None));
+    }
+
+    #[test]
+    fn relay_funnel_refuses() {
+        let on = r#"{"AllowFunnel":{"a.b.ts.net:8443":true},"Web":{"a.b.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:5173"}}}}}"#;
+        assert_eq!(serve_state_at(on, Public::Relay, 47823), Ok(ServeState::Funnel443));
+        assert_eq!(plan(&serve_state_at(on, Public::Relay, 47823).unwrap(), Some("http://127.0.0.1:5173")), Plan::RefuseFunnel);
+        // 다른 포트가 중계 리스너를 Funnel 로 내보내도 거절.
+        let elsewhere = r#"{"AllowFunnel":{"a.b.ts.net:10000":true},"Web":{"a.b.ts.net:10000":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:47823"}}}}}"#;
+        assert_eq!(serve_state_at(elsewhere, Public::Relay, 47823), Ok(ServeState::Funnel443));
+        // 443 의 Funnel 은 중계 판정과 무관(관문이 따로 본다).
+        let gw = r#"{"AllowFunnel":{"a.b.ts.net:443":true}}"#;
+        assert_eq!(serve_state_at(gw, Public::Relay, 47823), Ok(ServeState::None));
+    }
+
+    #[test]
+    fn relay_args_are_fixed_and_never_funnel() {
+        assert_eq!(serve_on_args_at(Public::Relay, 47823), ["serve", "--bg", "--https=8443", "http://127.0.0.1:47823"]);
+        assert_eq!(Public::Relay.off_args(), ["serve", "--https=8443", "off"]);
+        assert_eq!(Public::Relay.https(), 8443);
+        for arg in serve_on_args_at(Public::Relay, 47823).iter().map(String::as_str).chain(Public::Relay.off_args()) {
+            assert!(!arg.to_ascii_lowercase().contains("funnel"), "{arg}");
+        }
+        assert_eq!(
+            serde_json::to_value(RelayOff { serve: "off", message: None }).unwrap(),
+            serde_json::json!({"serve": "off"})
+        );
     }
 
     #[test]

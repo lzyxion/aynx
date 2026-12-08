@@ -132,7 +132,7 @@ pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Recei
         }
     };
     let (out, mut rx) = Outbox::new();
-    bridge::register(&label, gen, out.clone());
+    bridge::register(&label, gen, out.clone(), session);
     windows::conn_opened();
     eprintln!("[aynx] 원격 관문: 원격 창 열림 — {label}");
     super::activity::conn_opened(&device);

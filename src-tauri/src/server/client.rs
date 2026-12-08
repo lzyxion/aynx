@@ -227,6 +227,12 @@ static CLIENT: LazyLock<Client> = LazyLock::new(|| Client {
     last_pid: Mutex::new(None),
 });
 
+/// 서버 pid 와 서버가 듣는 루프백 포트(신호 · MCP) — 중계(`remote/relay.rs`)가 대상에서 거절한다.
+pub(crate) fn loopback_ports() -> (Option<u32>, Vec<u16>) {
+    let st = lock(&CLIENT.status);
+    (st.server_pid, st.signal_port.into_iter().chain(st.mcp_port).collect())
+}
+
 fn set_status(f: impl FnOnce(&mut Status)) {
     f(&mut lock(&CLIENT.status));
 }

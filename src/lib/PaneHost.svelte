@@ -647,7 +647,7 @@
           : { tabindex: -1, "data-tile-focus": item.pane.id }}
       >
         {#if isRemote && mirrorPlaceholder(item.pane.id)}
-          <MirrorPlaceholder pane={item.pane} />
+          <MirrorPlaceholder pane={item.pane} shown={item.shown} />
         {:else if item.pane.kind === "start"}
           {#if item.pane.startProject}
             <ProjectStart paneId={item.pane.id} start={item.pane.startProject} />
@@ -747,7 +747,7 @@
         {:else if item.pane.kind === "web"}
           <!-- 이 갈래가 없으면 `{:else}` 로 떨어져 터미널이 선다. 원격 창에는 페이지가 없다(`MirrorPlaceholder`) -->
           {#if isRemote}
-            <MirrorPlaceholder pane={item.pane} />
+            <MirrorPlaceholder pane={item.pane} shown={item.shown} />
           {:else}
             <WebView pane={item.pane} visible={item.visible} active={item.visible && item.focused} onnotice={notice} />
           {/if}

@@ -92,6 +92,8 @@ struct Conn {
     gen: u64,
     out: Outbox,
     listeners: Vec<EventId>,
+    /// 그 원격 창의 원격 세션 열쇠 — 세션에 묶이는 명령(`remote_relay_ticket`)이 창 라벨로 찾는다.
+    session: [u8; 32],
 }
 
 /// 가로채기(아무 스레드)와 ws 태스크가 같이 본다.
@@ -135,15 +137,24 @@ pub(crate) async fn open_window<R: Runtime>(app: &AppHandle<R>, label: &str) -> 
     .map_err(|e| e.to_string())?
 }
 
-pub(crate) fn register(label: &str, gen: u64, out: Outbox) {
+pub(crate) fn register(label: &str, gen: u64, out: Outbox, session: [u8; 32]) {
     conns().insert(
         label.to_string(),
         Conn {
             gen,
             out,
             listeners: Vec::new(),
+            session,
         },
     );
+}
+
+/// 살아 있는 원격 창 라벨이면 그 세션 열쇠. 메인 PC 창은 `None`.
+pub(crate) fn session_of(label: &str) -> Option<[u8; 32]> {
+    if !is_remote_label(label) {
+        return None;
+    }
+    conns().get(label).map(|c| c.session)
 }
 
 pub(crate) fn unregister<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, label: &str) {

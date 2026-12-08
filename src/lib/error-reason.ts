@@ -41,6 +41,10 @@ export type ErrorReason =
   | "takeover-busy"
   /** 원격 창이 쥔 쿼리 타일 연결에 메인 PC 창이 `takeover` 없이 붙으려 했다 — 빌려준 상태로 선다 */
   | "db-lent"
+  /** 원격 창의 "로컬 서버 보기" 표(Rust `remote/relay.rs`) — 꺼짐 · 열 수 없는 주소 · 앱 자신의 포트 */
+  | "relay-off"
+  | "relay-target"
+  | "relay-app-port"
   /** Run 표의 거절 사유(Rust `orchestration::store::reason` · MCP 와 같은 낱말) — 사람 문구는 `orchestration/model.ts` 의 `ORCH_REASON_KEY` */
   | "not-found"
   | "run-paused"
@@ -222,6 +226,9 @@ export const REASONS: readonly ErrorReason[] = [
   "db-unconfirmed",
   "takeover-busy",
   "db-lent",
+  "relay-off",
+  "relay-target",
+  "relay-app-port",
   "not-found",
   "run-paused",
   "run-stopped",

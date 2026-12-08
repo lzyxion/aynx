@@ -55,6 +55,10 @@ pub(crate) const HOME_ONLY: &[&str] = &[
     "remote_serve_status",
     "remote_serve_connect",
     "remote_serve_off",
+    // "로컬 서버 보기" 켜기 · 끄기 · 판정 읽기 — 위와 같이 `tailscale serve --https=8443` 을 실행한다. 원격의 급한 끊기는 관문 끄기 · 모두 끊기로 된다.
+    "remote_relay_connect",
+    "remote_relay_off",
+    "remote_relay_serve_status",
     // 원격이 다른 원격에 가짜 배치를 흘리지 못하게.
     "mirror_publish",
     // 원격이 관문 색을 바꾸지 못하게(원격 창은 이 기기 밝기 사본을 칠할 수 있다).
@@ -288,6 +292,8 @@ pub(crate) const ALLOW: &[&str] = &[
     // 원격 관문 — 기기 폐기(자기 기기 포함 — 밖에서 급히 끊는다) · 모두 끊기는 좁히기다.
     "remote_status", "remote_devices_list", "remote_device_revoke", "remote_log", "remote_device_rename",
     "remote_disconnect_all",
+    // 로컬 서버 열기 표 — 그 원격 창 자신의 세션에만 묶이고, 대상은 메인 PC 의 루프백 http 뿐 · 앱 포트 · SSH 포워드 포트는 거절(`remote/relay.rs`).
+    "remote_relay_ticket",
 ];
 
 /// 원격 창이 낼 수 있는 이벤트(머리말 "이벤트 문") — 받는 쪽이 파일을 다시 읽거나 그 창 메모리의 이름 · 모양만 맞춘다(원격이 같은 명령으로
@@ -330,6 +336,9 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "remote_serve_status" => tr!(ko: "tailscale serve 상태 보기", en: "viewing the tailscale serve status"),
         "remote_serve_connect" => tr!(ko: "Tailscale 연결", en: "connecting Tailscale"),
         "remote_serve_off" => tr!(ko: "tailscale serve 끄기", en: "turning off tailscale serve"),
+        "remote_relay_connect" => tr!(ko: "로컬 서버 보기 켜기", en: "turning on local server view"),
+        "remote_relay_off" => tr!(ko: "로컬 서버 보기 끄기", en: "turning off local server view"),
+        "remote_relay_serve_status" => tr!(ko: "로컬 서버 보기의 serve 상태 보기", en: "viewing the local server view serve status"),
         "mirror_publish" => tr!(ko: "메인 PC 화면 배치 알리기", en: "publishing the main PC layout"),
         "remote_gate_theme_set" => tr!(ko: "원격 관문 색 맞추기", en: "setting the remote gate colors"),
         "mirror_request_inbox" => tr!(ko: "원격 배치 요청 받기", en: "receiving remote layout requests"),
@@ -441,7 +450,7 @@ pub(crate) fn reauth_message() -> String {
 
 /// 메인 PC 전용 칸이 바뀌었으면 그 문구(`current` · `next` 둘 다 정리 뒤).
 /// - `[automation]` — 알림 두 칸(`notify_review_requests` · `notify_operation_results`)만 원격에서 바꿀 수 있다.
-/// - `[remote]` — 켜기와 이름 · 포트 바꾸기. 끄기는 된다.
+/// - `[remote]` — 켜기와 이름 · 포트 바꾸기. 끄기는 된다. `relay` 켜기도(그 칸은 저장이 디스크 값 그대로 둔다).
 /// - `[messenger] telegram_chat` · `discord_chat` · `slack_chat` — 켜기만. 끄기는 된다.
 pub(crate) fn settings_home_only(current: &AppSettings, next: &AppSettings, dev: bool) -> Option<String> {
     let mut policy = next.automation.clone();
@@ -471,6 +480,13 @@ pub(crate) fn settings_home_only(current: &AppSettings, next: &AppSettings, dev:
     }
     // 안 정함 = 끔.
     let turned_on = |next: Option<bool>, cur: Option<bool>| next == Some(true) && cur != Some(true);
+    // `save_settings` 는 이 칸을 디스크 값 그대로 두지만, 저장 길이 바뀌어도 원격이 켜지 못하게 여기서도 막는다.
+    if turned_on(next.remote.relay, current.remote.relay) {
+        return Some(home_only_message(&tr!(
+            ko: "로컬 서버 보기 켜기",
+            en: "turning on local server view"
+        )));
+    }
     if turned_on(next.messenger.telegram_chat, current.messenger.telegram_chat)
         || turned_on(next.messenger.discord_chat, current.messenger.discord_chat)
         || turned_on(next.messenger.slack_chat, current.messenger.slack_chat)
@@ -804,6 +820,22 @@ mod tests {
         let mut off_host = off.clone();
         off_host.remote.host = None;
         assert!(settings_home_only(&off, &off_host, false).is_some());
+    }
+
+    /// 로컬 서버 보기 — 켜기 · 끄기 · serve 판정은 메인 PC 전용, 여는 표만 원격 허용. 원격 저장으로 켜지 못한다.
+    #[test]
+    fn relay_is_home_only_but_the_ticket() {
+        for c in ["remote_relay_connect", "remote_relay_off", "remote_relay_serve_status"] {
+            assert_eq!(class_of(c), Class::HomeOnly, "{c}");
+            assert_ne!(command_label(c), c);
+        }
+        assert_eq!(class_of("remote_relay_ticket"), Class::Allow);
+        let cur = settings();
+        let mut on = cur.clone();
+        on.remote.relay = Some(true);
+        assert!(settings_home_only(&cur, &on, false).is_some(), "안 정함 → 켬");
+        assert_eq!(settings_home_only(&on, &cur, false), None, "켬 → 안 정함");
+        assert_eq!(settings_home_only(&on, &on, false), None, "그대로");
     }
 
     #[test]

@@ -10,6 +10,27 @@ export interface RemoteStatus {
   funnel: "off" | "on" | "unknown";
   tailscaleCli: boolean;
   error?: string;
+  /** "로컬 서버 보기" — Rust 는 늘 싣는다(시험 표본은 빼기도 한다) */
+  relay?: RelayStatus;
+}
+
+/** Rust `relay::RelayStatus` */
+export interface RelayStatus {
+  /** `[remote] relay` — 메인 PC 에서 켰는가 */
+  enabled: boolean;
+  /** 지금 쓸 수 있는가(중계가 듣는다) */
+  listening: boolean;
+  /** tailnet 쪽 포트(8443) */
+  publicPort: number;
+  /** 127.0.0.1 포트 */
+  port: number;
+  error?: string;
+}
+
+/** Rust `RelayOff` — 끄기는 serve 를 못 거둬도 칸을 끄고 중계를 멈춘다 */
+export interface RelayOffOutcome {
+  serve: "off" | "none" | "other" | "funnel" | "unknown" | "failed";
+  message?: string;
 }
 
 /** Rust `ServeStatus` — 지금 443 판정 */
@@ -69,6 +90,100 @@ export function connectRowState(i: ConnectRowInput): ConnectRow {
   const url = i.savedEnabled ? remoteUrl(i.savedHost ?? "") : null;
   if (i.serve.state === "ours" && url) return { state: "connected", url };
   return { state: "ready" };
+}
+
+// ── 로컬 서버 보기(중계 · 8443) ──
+
+export type RelayFlow =
+  | { phase: "idle" }
+  | { phase: "busy"; step: "on" | "off" }
+  | { phase: "confirm"; target: string }
+  | { phase: "admin"; message: string; url?: string }
+  | { phase: "failed"; message: string; retry: "on" | "off" }
+  /** 껐지만 8443 serve 를 거두지 못했다(`failed` · `unknown`) 또는 Funnel 이라 그대로 두었다 */
+  | { phase: "leftover"; serve: "failed" | "unknown" | "funnel"; message?: string };
+
+export type RelayRow =
+  | { state: "checking" }
+  | { state: "busy"; step: "on" | "off" }
+  | { state: "other"; target: string }
+  | { state: "admin"; message: string; url?: string }
+  | { state: "failed"; message: string; retry: "on" | "off" }
+  | { state: "leftover"; serve: "failed" | "unknown" | "funnel"; message?: string }
+  /** 원격 접속이 꺼졌거나 연결 전 — 켤 수 없다 */
+  | { state: "blocked" }
+  | { state: "off" }
+  /** 켰고 중계가 듣는다 — `serve` 는 8443 판정(원격 창 · 아직 못 읽음은 `null`) */
+  | { state: "on"; serve: RemoteServeStatus["state"] | null }
+  /** 켰고 아직 듣지 않는다(오류 없음) */
+  | { state: "starting" }
+  | { state: "stopped"; error: string };
+
+export interface RelayRowInput {
+  remote: boolean;
+  flow: RelayFlow;
+  status: RemoteStatus | null;
+  /** 8443 판정(메인 PC 만) */
+  serve: RemoteServeStatus | null;
+  /** 관문이 듣고 tailnet 에 이어졌다(개발 빌드의 이름 없는 루프백 포함) — Rust 가 켜기를 받는 조건 */
+  gatewayReady: boolean;
+}
+
+/** 켬 · 꺼짐은 Rust 의 `relay.enabled` 가 정한다 — 하는 중과 방금의 답이 앞선다 */
+export function relayRowState(i: RelayRowInput): RelayRow {
+  const { flow } = i;
+  if (!i.remote) {
+    switch (flow.phase) {
+      case "busy":
+        return { state: "busy", step: flow.step };
+      case "confirm":
+        return { state: "other", target: flow.target };
+      case "admin":
+        return { state: "admin", message: flow.message, url: flow.url };
+      case "failed":
+        return { state: "failed", message: flow.message, retry: flow.retry };
+    }
+  }
+  const r = i.status?.relay;
+  if (!r) return { state: "checking" };
+  if (r.enabled) {
+    if (r.listening) return { state: "on", serve: i.remote ? null : (i.serve?.state ?? null) };
+    return r.error ? { state: "stopped", error: r.error } : { state: "starting" };
+  }
+  if (i.remote) return { state: "off" };
+  if (flow.phase === "leftover") return { state: "leftover", serve: flow.serve, message: flow.message };
+  return i.gatewayReady ? { state: "off" } : { state: "blocked" };
+}
+
+export interface RelayChip {
+  tone: "ok" | "warn" | "bad" | "idle";
+  label: Key;
+}
+
+/** 줄 오른쪽 칩 — 꺼진 줄에는 없다 */
+export function relayChip(row: RelayRow): RelayChip | null {
+  switch (row.state) {
+    case "on":
+      switch (row.serve) {
+        case null:
+        case "ours":
+          return { tone: "ok", label: "settings.remote.relay.chip.on" };
+        case "funnel":
+          return { tone: "bad", label: "settings.remote.status.funnel.on" };
+        case "none":
+          return { tone: "warn", label: "settings.remote.relay.chip.noserve" };
+        case "other":
+          return { tone: "warn", label: "settings.remote.relay.chip.other" };
+        default:
+          return { tone: "warn", label: "settings.remote.relay.chip.unknown" };
+      }
+    case "starting":
+      return { tone: "idle", label: "settings.remote.relay.chip.starting" };
+    case "stopped":
+      return { tone: "bad", label: "settings.remote.status.notListening" };
+    default:
+      return null;
+  }
 }
 
 /** 한 번에 한 장만 열린다 */
@@ -220,7 +335,8 @@ export type RemoteLogKind =
   | "disconnected"
   | "revoked"
   | "disconnectedAll"
-  | "reauthorized";
+  | "reauthorized"
+  | "relayOpened";
 
 export function logKindKey(kind: string): Key | null {
   switch (kind) {
@@ -242,6 +358,8 @@ export function logKindKey(kind: string): Key | null {
       return "settings.remote.log.disconnectedAll";
     case "reauthorized":
       return "settings.remote.log.reauthorized";
+    case "relayOpened":
+      return "settings.remote.log.relayOpened";
     default:
       return null;
   }

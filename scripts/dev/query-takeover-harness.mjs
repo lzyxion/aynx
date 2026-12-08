@@ -20,16 +20,24 @@
 //   B `[takeover-busy]` = 자리 표시로 돌아감 + 바쁨 안내
 //   D 탭 더하기 = `mirror_request{queryTabs}` · 데이터 탭 셀 편집 → [적용] = `db_edit_apply`
 //   C 내 회차의 `moved` 는 무시 · 남의 회차(`remote:false`) = 자리 표시로 · `db_close` 없음 · 다시 [가져오기] 가 된다
-// 폰(400x844) — A 의 자리 표시 · 단추가 화면 안 · 가로 넘침 없음
+// 원격 창 브라우저 타일(판 2b · 2026-12-07 로컬 서버 보기) — 루프백 http 자리 표시의 단추 둘([여기서 보기] · [새 탭에서 열기]) · 꺼짐 글 ·
+//   표 → 새 창 순서 · 타일 안의 틀(sandbox · src = 표) · 새로고침 · 닫기 · 한 창에 대상 하나(가져가기 · 같은 대상 함께) · 링크도 같은 길
+// 폰(400x844) — A 의 자리 표시 · 단추가 화면 안 · 가로 넘침 없음 · 로컬 서버 보기의 단추 · 얇은 줄 · 틀이 넘치지 않음
 // H 판마다 콘솔 오류 · 예외 · Svelte 경고 0(`stub:` 거절 · 데이터 탭의 `binding_property_non_reactive` 는 query-edit 처럼 수만)
 //
-//   node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900
-//     → <outdir>/qt1-remote-placeholder.png · qt2-remote-taken.png · qt3-main-lent.png · qt4-phone-placeholder.png
+//   node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900 [-- --only=relay]
+//     → <outdir>/qt1-remote-placeholder.png · qt2-remote-taken.png · qt3-main-lent.png · qt4-phone-placeholder.png ·
+//       qt5-remote-relay-placeholder.png · qt6-remote-relay-off.png · qt7-remote-relay-view.png · qt8-remote-relay-other.png ·
+//       qt9-phone-relay-placeholder.png · qt10-phone-relay-view.png
+//   `--only=relay` = 판 2b 와 폰의 로컬 서버 보기만(qt1~qt4 없음)
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
 import path from "node:path";
 const [outdir = "out", port = process.env.CDP_PORT ?? "9279"] = process.argv.slice(2);
+/** `-- --only=relay` = 판 2b(로컬 서버 보기)와 폰의 그 판만 */
+const ONLY = process.argv.slice(2).find((a) => a.startsWith("--only="))?.slice("--only=".length) ?? null;
+if (ONLY !== null && ONLY !== "relay") throw new Error(`--only=${ONLY} 는 모른다(relay 만)`);
 const PAGE_PORT = process.env.PAGE_PORT ?? "1446";
 fs.mkdirSync(outdir, { recursive: true });
 const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
@@ -171,6 +179,7 @@ const stub = (remote) => `
   let nextHandle = 1;
   const dbs = new Map();
   window.__lastLease = 0; window.__takeBusy = false; window.__lentOpen = false;
+  window.__relay = { enabled: true, listening: true, publicPort: 8443, port: 47830 }; window.__ticketReject = null;
   const NONE = () => ({ id: 0, state: 'none', statements: 0, idleLimitMs: 600000, warnMs: 60000, warn: false });
   const COLS = ${q(COLS)};
   const ORDERS = Array.from({ length: 40 }, (_, k) => { const i = k + 1; return [i, 'cust-' + i, i % 3 === 0 ? 'paid' : 'pending', String(i * 100) + '.00', 'memo ' + i]; });
@@ -267,6 +276,11 @@ const stub = (remote) => `
       if (cmd === 'mirror_request_inbox') { window.__inbox = args.channel.id; window.__inboxIdx = 0; return Promise.resolve(null); }
       if (cmd === 'mirror_respond') { window.__responds.push(args); return Promise.resolve(null); }
       if (cmd === 'probe_session') return Promise.resolve({ state: 'none', sessionEpoch: null, checkpoint: null });
+      // 로컬 서버 보기(판 2b) — 중계 상태는 \`window.__relay\` · 표는 \`window.__ticketReject\` 면 그 문구로 거절
+      if (cmd === 'remote_status') return Promise.resolve({ enabled: true, listening: true, port: 47821, host: '', funnel: 'off', tailscaleCli: true, relay: window.__relay });
+      if (cmd === 'remote_relay_ticket') return window.__ticketReject ? Promise.reject(window.__ticketReject)
+        : Promise.resolve({ url: window.__ticketUrl ?? 'http://127.0.0.1:9/.aynx-relay/open?t=T1', target: 'localhost:5173' });
+      if (cmd === 'plugin:opener|open_url') return Promise.resolve(null);
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false, mark_after_secs: 1 }, app: { status_bar: 'bottom', tile_header: 'always' },
         automation: { auto_approve: false }, projects: { start_screen: 'off' } });
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
@@ -361,13 +375,17 @@ const tabsShape = () =>
 const editorText = () => ev(`${IN(".cm-content")}?.textContent ?? null`);
 const state = () => ev(`${Qel()}?.getAttribute('data-query-state') ?? null`);
 const emitDb = (payload) => ev(`window.__emit('db-state', ${q(payload)})`);
-const pushMirror = (pane) =>
+/** 거울에 탭 하나 — 타일 하나, 또는 둘이면 좌우로 나눈다(첫 타일이 초점) */
+const pushMirror = (pane, other = null) =>
   ev(`(async () => {
     const s = await ${SNAP};
-    const tab = { id: 'home-tab', title: 'q', tabKey: 'tk', workspaceId: 'w1', root: { type: 'leaf', pane: ${q(pane)} } };
+    const leaf = (p) => ({ type: 'leaf', pane: p });
+    const root = ${q(other)} === null ? leaf(${q(pane)}) : { type: 'split', dir: 'row', ratio: 0.5, a: leaf(${q(pane)}), b: leaf(${q(other)}) };
+    const tab = { id: 'home-tab', title: 'q', tabKey: 'tk', workspaceId: 'w1', root };
     window.__emit('mirror-layout', s.buildSnapshot({ source: 'home', workspace: { id: 'w1', name: 'W' }, tabs: [tab], activeTabId: 'home-tab', focusOf: () => ${q(pane.id)} }));
     return true;
   })()`);
+let c0 = 0;
 const errorsCheck = (name) => {
   const fresh = errors.filter((e) => !/binding_property_non_reactive/.test(e));
   if (errors.length !== fresh.length) observe(`${name} — 기존 경고(데이터 탭 dataRefs 의 binding_property_non_reactive) 수`, errors.length - fresh.length);
@@ -375,218 +393,451 @@ const errorsCheck = (name) => {
   check(`H ${name} — 콘솔 오류 · 예외 · Svelte 경고 0`, fresh, []);
 };
 
-// ══════════════════════════════════════════════════════════════════════════════════
-// 판 1 — 메인 PC 창(E · F · G)
-// ══════════════════════════════════════════════════════════════════════════════════
-await bootPage({ remote: false, width: 1400, height: 900 });
-await ev(`(async () => { const m = await ${Q}; m.openQueryTile(${q(CONN.id)}, ${q(CONN.name)}); return true; })()`);
-await sleep(1200);
-cur = (await panes()).find((p) => p.kind === "query")?.id ?? null;
-check("E (준비) 쿼리 타일 · 연결 열림", [typeof cur === "string", await waitFor(`${Qel()}?.getAttribute('data-query-state') === 'open'`, 8000)], [true, true]);
-const firstOpen = (await callsSince("db_open", 0))[0] ?? {};
-const stream = firstOpen.stream ?? "";
-const tileKey = stream.replace(/^query:/, "");
-check("E (준비) 메인 PC 의 처음 열기 = 다시 붙기 · takeover 칸 없음", [/^query:.+/.test(stream), firstOpen.reattachOnly, "takeover" in firstOpen], [true, true, false]);
-await ev(`(() => { const c = ${IN(".cm-content")}; c?.focus(); return !!c; })()`);
-await typeText("select 'main'");
-await sleep(1000);
+if (ONLY === null) {
+  // ══════════════════════════════════════════════════════════════════════════════════
+  // 판 1 — 메인 PC 창(E · F · G)
+  // ══════════════════════════════════════════════════════════════════════════════════
+  await bootPage({ remote: false, width: 1400, height: 900 });
+  await ev(`(async () => { const m = await ${Q}; m.openQueryTile(${q(CONN.id)}, ${q(CONN.name)}); return true; })()`);
+  await sleep(1200);
+  cur = (await panes()).find((p) => p.kind === "query")?.id ?? null;
+  check("E (준비) 쿼리 타일 · 연결 열림", [typeof cur === "string", await waitFor(`${Qel()}?.getAttribute('data-query-state') === 'open'`, 8000)], [true, true]);
+  const firstOpen = (await callsSince("db_open", 0))[0] ?? {};
+  const stream = firstOpen.stream ?? "";
+  const tileKey = stream.replace(/^query:/, "");
+  check("E (준비) 메인 PC 의 처음 열기 = 다시 붙기 · takeover 칸 없음", [/^query:.+/.test(stream), firstOpen.reattachOnly, "takeover" in firstOpen], [true, true, false]);
+  await ev(`(() => { const c = ${IN(".cm-content")}; c?.focus(); return !!c; })()`);
+  await typeText("select 'main'");
+  await sleep(1000);
 
-// E 빌려줌 — 남의 회차 · remote:true
-let lease = await ev(`window.__lastLease`);
-await emitDb({ stream, state: "moved", lease: lease + 1, window: "remote-h-1", remote: true });
-check("E moved{remote:true} = 빌려준 배너", await waitFor(`!!${LENT()}`, 3000), true);
-const lentShape = await evj(`(() => { const p = ${Qel()}; const b = ${LENT()}; const ed = ${IN(".cm-content")}; const run = ${IN("[data-query-run]")};
-  return JSON.stringify({ state: p?.getAttribute('data-query-state'), text: (b?.querySelector('.msg')?.textContent ?? '').trim(), role: b?.getAttribute('role') ?? null,
-    takeBack: (${TAKE_BACK()}?.textContent ?? '').trim(), alert: !!p?.querySelector('[role="alert"].banner'), readonly: ed?.getAttribute('aria-readonly') ?? null,
-    runOff: run ? run.disabled : 'missing', tabsInert: ${TABS()}?.inert === true, dim: !!p?.querySelector('.main.lent') }); })()`);
-check("E 빌려준 상태 — 배너 글 · role=status · [되찾기] · 오류 배너 없음", [lentShape?.state, lentShape?.text, lentShape?.role, lentShape?.takeBack, lentShape?.alert],
-  ["closed", "원격 창에서 사용 중입니다.", "status", "되찾기", false]);
-check("E 빌려준 상태 — 편집기 읽기 전용(aria-readonly) · 실행 꺼짐 · 탭 줄 inert · 본문 흐림", [lentShape?.readonly, lentShape?.runOff, lentShape?.tabsInert, lentShape?.dim],
-  ["true", true, true, true]);
-await ev(`(() => { const c = ${IN(".cm-content")}; c?.focus(); return !!c; })()`);
-await typeText("zzz");
-observe("E 빌려준 동안 편집기에 친 글이 들어가지 않음(readOnly — CodeMirror 입력 경로)", !(await editorText())?.includes("zzz"));
-await shot("qt3-main-lent.png");
+  // E 빌려줌 — 남의 회차 · remote:true
+  let lease = await ev(`window.__lastLease`);
+  await emitDb({ stream, state: "moved", lease: lease + 1, window: "remote-h-1", remote: true });
+  check("E moved{remote:true} = 빌려준 배너", await waitFor(`!!${LENT()}`, 3000), true);
+  const lentShape = await evj(`(() => { const p = ${Qel()}; const b = ${LENT()}; const ed = ${IN(".cm-content")}; const run = ${IN("[data-query-run]")};
+    return JSON.stringify({ state: p?.getAttribute('data-query-state'), text: (b?.querySelector('.msg')?.textContent ?? '').trim(), role: b?.getAttribute('role') ?? null,
+      takeBack: (${TAKE_BACK()}?.textContent ?? '').trim(), alert: !!p?.querySelector('[role="alert"].banner'), readonly: ed?.getAttribute('aria-readonly') ?? null,
+      runOff: run ? run.disabled : 'missing', tabsInert: ${TABS()}?.inert === true, dim: !!p?.querySelector('.main.lent') }); })()`);
+  check("E 빌려준 상태 — 배너 글 · role=status · [되찾기] · 오류 배너 없음", [lentShape?.state, lentShape?.text, lentShape?.role, lentShape?.takeBack, lentShape?.alert],
+    ["closed", "원격 창에서 사용 중입니다.", "status", "되찾기", false]);
+  check("E 빌려준 상태 — 편집기 읽기 전용(aria-readonly) · 실행 꺼짐 · 탭 줄 inert · 본문 흐림", [lentShape?.readonly, lentShape?.runOff, lentShape?.tabsInert, lentShape?.dim],
+    ["true", true, true, true]);
+  await ev(`(() => { const c = ${IN(".cm-content")}; c?.focus(); return !!c; })()`);
+  await typeText("zzz");
+  observe("E 빌려준 동안 편집기에 친 글이 들어가지 않음(readOnly — CodeMirror 입력 경로)", !(await editorText())?.includes("zzz"));
+  await shot("qt3-main-lent.png");
 
-// E 빌려준 동안 온 queryTabs = 명세에 적는다 → [되찾기] 가 그 탭 · 글로 선다
-const REMOTE_SCRIPTS = [{ n: 1, title: "원격 글", sql: "select 42" }];
-check("E (준비) 원격 요청 받기 통로가 열려 있다", await ev(`window.__inbox !== null`), true);
-await ev(`window.__inboxPush({ id: 7, device: 'phone', request: ${q({ op: "queryTabs", tile: `k:${tileKey}`, scripts: REMOTE_SCRIPTS, active: 1 })} })`);
-await waitFor(`window.__responds.some((r) => r.id === 7)`, 3000);
-check("E 빌려준 동안 queryTabs — 답 error null · 명세에 적힘",
-  [await evj(`JSON.stringify(window.__responds.find((r) => r.id === 7)?.error ?? null)`), (await panes()).find((p) => p.id === cur)?.query?.scripts ?? null],
-  [null, REMOTE_SCRIPTS]);
-let c0 = await callCount();
-await domClick(TAKE_BACK());
-await waitFor(`${Qel()}?.getAttribute('data-query-state') === 'open'`, 5000);
-check("E [되찾기] = db_open(takeover:true) 한 번(같은 stream) · 연결됨 · 배너 걷힘",
-  [await opensSince(c0), await state(), await ev(`!${LENT()}`)],
-  [[{ stream, reattachOnly: true, takeover: true }], "open", true]);
-check("E [되찾기] 뒤 탭 · 글 = 원격 창이 보낸 것 · 편집기 다시 쓰기 가능", [await tabsShape(), await editorText(), await ev(`${IN(".cm-content")}?.getAttribute('aria-readonly') ?? null`)],
-  [{ names: ["원격 글"], on: "1" }, "select 42", null]);
-
-// E 쥔 동안 온 queryTabs 는 적지 않는다
-await ev(`window.__inboxPush({ id: 8, device: 'phone', request: ${q({ op: "queryTabs", tile: `k:${tileKey}`, scripts: [{ n: 1, title: "낡은 글", sql: "select 0" }], active: 1 })} })`);
-await waitFor(`window.__responds.some((r) => r.id === 8)`, 3000);
-check("E 쥔 동안 온 queryTabs — 답 error null · 명세 그대로",
-  [await evj(`JSON.stringify(window.__responds.find((r) => r.id === 8)?.error ?? null)`), ((await panes()).find((p) => p.id === cur)?.query?.scripts ?? []).map((s) => s.title ?? null)],
-  [null, ["원격 글"]]);
-
-// E 바쁨 — [takeover-busy] 면 빌려준 상태 그대로 + 바쁨 안내
-lease = await ev(`window.__lastLease`);
-await emitDb({ stream, state: "moved", lease: lease + 5, window: "remote-h-1", remote: true });
-await waitFor(`!!${LENT()}`, 3000);
-await ev(`window.__takeBusy = true`);
-c0 = await callCount();
-await domClick(TAKE_BACK());
-await waitFor(`window.__calls.slice(${c0}).some((c) => c[0] === 'db_open')`, 3000);
-await sleep(500);
-check("E 바쁨 — db_open(takeover) 한 번 · 빌려준 배너 · [되찾기] 그대로 · 오류 배너 없음",
-  [await opensSince(c0), await ev(`!!${LENT()}`), await ev(`!!${TAKE_BACK()}`), await ev(`!!${Qel()}?.querySelector('[role="alert"].banner')`)],
-  [[{ stream, reattachOnly: true, takeover: true }], true, true, false]);
-check("E 바쁨 — 안내 토스트", await waitFor(`[...document.querySelectorAll('.toast')].some((e) => e.textContent.includes('원격 창에서 쿼리가 도는 중이라'))`, 3000), true);
-await ev(`window.__takeBusy = false`);
-
-// F returned — 보통 열기(takeover 없음)로 다시 붙는다
-c0 = await callCount();
-await emitDb({ stream, state: "returned" });
-await waitFor(`${Qel()}?.getAttribute('data-query-state') === 'open'`, 5000);
-check("F returned = 보통 열기 한 번(takeover 칸 없음) · 연결됨 · 배너 걷힘", [await opensSince(c0), await state(), await ev(`!${LENT()}`)],
-  [[{ stream, reattachOnly: true, takeover: null }], "open", true]);
-c0 = await callCount();
-await emitDb({ stream, state: "returned" });
-await sleep(500);
-check("F 쥔 동안 온 returned 는 무시(열기 없음)", (await opensSince(c0)).length, 0);
-
-// G 처음 열기가 [db-lent] — 조용히 빌려준 상태
-await ev(`window.__lentOpen = true`);
-const before = new Set((await panes()).filter((p) => p.kind === "query").map((p) => p.id));
-c0 = await callCount();
-await ev(`(async () => { const m = await ${Q}; m.openQueryTile(${q(CONN.id)}, ${q(CONN.name)}); return true; })()`);
-await sleep(1200);
-const firstTile = cur;
-cur = (await panes()).find((p) => p.kind === "query" && !before.has(p.id))?.id ?? null;
-check("G (준비) 새 쿼리 타일", typeof cur === "string", true);
-await waitFor(`!!${LENT()}`, 5000);
-const gOpens = await opensSince(c0);
-check("G [db-lent] = 빌려준 배너 · [되찾기] · 오류 배너 · 바쁨 안내 없음",
-  [await state(), await ev(`!!${LENT()}`), await ev(`!!${TAKE_BACK()}`), await ev(`!!${Qel()}?.querySelector('[role="alert"].banner')`), gOpens.length, gOpens[0]?.takeover ?? null],
-  ["closed", true, true, false, 1, null]);
-await ev(`window.__lentOpen = false`);
-c0 = await callCount();
-await domClick(TAKE_BACK());
-await waitFor(`${Qel()}?.getAttribute('data-query-state') === 'open'`, 5000);
-check("G [되찾기] = takeover 열기 한 번 · 연결됨", [(await opensSince(c0)).map((o) => o.takeover), await state()], [[true], "open"]);
-cur = firstTile;
-check("E (뒤) 앞 타일은 그대로 연결됨", await state(), "open");
-errorsCheck("메인 PC 창");
-
-// ══════════════════════════════════════════════════════════════════════════════════
-// 판 2 — 원격 창(넓은 창 · A · B · D · C)
-// ══════════════════════════════════════════════════════════════════════════════════
-await bootPage({ remote: true, width: 1280, height: 860 });
-await pushMirror(MIRROR_QUERY);
-check("A 자리 표시 + [가져오기]", await waitFor(`!!${PH} && !!${TAKE}`, 8000), true);
-const phShape = await evj(`(() => { const p = ${PH}; if (!p) return 'null'; const t = (s) => (p.querySelector(s)?.textContent ?? '').trim();
-  return JSON.stringify({ title: t('.title'), detail: t('.detail'), body: t('.body'), take: (${TAKE}?.textContent ?? '').trim(), openOwn: !!p.querySelector('.open'),
-    ownText: p.textContent.includes('따로 열기'), query: !!document.querySelector('[data-query-pane]') }); })()`);
-check("A 자리 표시 — 연결 이름 · '메인 PC 에서 사용 중입니다.' · 단추 [가져오기] · [따로 열기] 없음 · 쿼리 타일 없음",
-  [phShape?.detail, phShape?.body, phShape?.take, phShape?.openOwn, phShape?.ownText, phShape?.query], ["shop", "메인 PC 에서 사용 중입니다.", "가져오기", false, false, false]);
-observe("A 자리 표시 제목", phShape?.title);
-check("A 누르기 전 db_open 없음", (await callsSince("db_open", 0)).length, 0);
-await shot("qt1-remote-placeholder.png");
-
-// B 바쁨 — 자리 표시로 돌아가고 바쁨 안내
-await ev(`window.__takeBusy = true`);
-c0 = await callCount();
-await clickEl(TAKE);
-await waitFor(`window.__calls.slice(${c0}).some((c) => c[0] === 'db_open')`, 5000);
-await waitFor(`!!${TAKE} && !document.querySelector('[data-query-pane]')`, 5000);
-check("B [takeover-busy] — db_open(takeover) 한 번 · 자리 표시 · [가져오기] 다시 · 쿼리 타일 없음",
-  [(await opensSince(c0)).map((o) => [o.stream, o.takeover]), await ev(`!!${PH}`), await ev(`!!${TAKE}`), await ev(`!document.querySelector('[data-query-pane]')`)],
-  [[["query:qk1", true]], true, true, true]);
-check("B 바쁨 안내 토스트", await waitFor(`[...document.querySelectorAll('.toast')].some((e) => e.textContent.includes('메인 PC 에서 쿼리가 도는 중이라'))`, 3000), true);
-await ev(`window.__takeBusy = false`);
-
-// A 가져오기
-c0 = await callCount();
-await clickEl(TAKE);
-await waitFor(`!!document.querySelector('[data-query-pane]')?.matches('[data-query-state="open"]')`, 8000);
-cur = await ev(`document.querySelector('[data-query-pane]')?.dataset.queryPane ?? null`);
-check("A [가져오기] = db_open(takeover:true · 같은 tileKey 의 stream) 한 번 · 연결됨", [await opensSince(c0), await state()],
-  [[{ stream: "query:qk1", reattachOnly: true, takeover: true }], "open"]);
-const takenShape = await evj(`(() => { const p = ${Qel()}; const run = ${IN("[data-query-run]")};
-  return JSON.stringify({ ph: !!${PH}, editor: !!${IN(".cm-content")}, readonly: ${IN(".cm-content")}?.getAttribute('aria-readonly') ?? null, run: run ? !run.disabled : 'missing',
-    lent: !!${LENT()}, takeBack: !!${TAKE_BACK()} }); })()`);
-check("A 가져온 뒤 — 자리 표시 없음 · 편집기(쓰기 가능) · 실행 단추 켜짐 · 빌려준 배너 · [되찾기] 없음", takenShape,
-  { ph: false, editor: true, readonly: null, run: true, lent: false, takeBack: false });
-check("A 스크립트 탭 = 거울의 것(이름 · 고른 탭 2) · 편집기 글 = 그 탭의 글", [await tabsShape(), await editorText()],
-  [{ names: ["메인 글", "둘째", "orders"], on: "2" }, "select 2 from orders"]);
-await shot("qt2-remote-taken.png");
-
-// D 탭 더하기 = mirror_request{queryTabs}
-const r0 = await ev(`window.__requests.length`);
-await ev(`(() => { const b = ${TABS()}?.querySelector('[data-query-tab-add]'); b?.click(); return !!b; })()`);
-await waitFor(`window.__requests.slice(${r0}).some((r) => r.op === 'queryTabs')`, 3000);
-await sleep(300);
-const qtReqs = await evj(`JSON.stringify(window.__requests.slice(${r0}).filter((r) => r.op === 'queryTabs'))`);
-const lastReq = qtReqs.at(-1) ?? {};
-const newOn = (await tabsShape())?.on;
-check("D 탭 더하기 → queryTabs 요청 — 대상 k:qk1 · 탭 넷 · 고른 탭 = 새 탭",
-  [lastReq.tile, (lastReq.scripts ?? []).map((s) => s.n), String(lastReq.active), Object.keys(lastReq).sort()],
-  ["k:qk1", [1, 2, 3, Number(newOn)], newOn, ["active", "op", "scripts", "tile"]]);
-observe("D queryTabs 요청 수(탭 더하기 한 번)", qtReqs.length);
-
-// D 데이터 탭 셀 편집 → db_edit_apply
-await clickEl(`${TABS()}?.querySelector('[data-query-tab-data]')`);
-await waitFor(`!!${DT()}?.querySelector('[data-query-result] .row[data-r="1"]')`, 6000);
-await waitFor(`window.__calls.some((c) => c[0] === 'db_table_detail' && c[1].table === 'orders')`, 4000);
-await sleep(500);
-check("D 데이터 탭 — 편집 막힘 띠 없음", await ev(`!${DT()}?.querySelector('[data-query-edit-blocked]')`), true);
-await dblEl(CELL(1, 2));
-const inputUp = await waitFor(`!!${DT()}?.querySelector('[data-query-cell-input]')`, 2000);
-check("D 두 번 누르기 = 칸 안 입력 칸(편집 잠기지 않음)", inputUp, true);
-if (inputUp) {
-  await typeText("remote");
-  await key("Enter");
+  // E 빌려준 동안 온 queryTabs = 명세에 적는다 → [되찾기] 가 그 탭 · 글로 선다
+  const REMOTE_SCRIPTS = [{ n: 1, title: "원격 글", sql: "select 42" }];
+  check("E (준비) 원격 요청 받기 통로가 열려 있다", await ev(`window.__inbox !== null`), true);
+  await ev(`window.__inboxPush({ id: 7, device: 'phone', request: ${q({ op: "queryTabs", tile: `k:${tileKey}`, scripts: REMOTE_SCRIPTS, active: 1 })} })`);
+  await waitFor(`window.__responds.some((r) => r.id === 7)`, 3000);
+  check("E 빌려준 동안 queryTabs — 답 error null · 명세에 적힘",
+    [await evj(`JSON.stringify(window.__responds.find((r) => r.id === 7)?.error ?? null)`), (await panes()).find((p) => p.id === cur)?.query?.scripts ?? null],
+    [null, REMOTE_SCRIPTS]);
   c0 = await callCount();
-  await clickEl(`${DT()}?.querySelector('[data-query-edit-apply]')`);
-  await waitFor(`window.__calls.slice(${c0}).some((c) => c[0] === 'db_edit_apply')`, 4000);
-  check("D [적용] = db_edit_apply 한 번 · 그 문장", (await callsSince("db_edit_apply", c0)).map((a) => a.statements),
-    [[`UPDATE "public"."orders" SET "status" = 'remote' WHERE "id" = 2`]]);
+  await domClick(TAKE_BACK());
+  await waitFor(`${Qel()}?.getAttribute('data-query-state') === 'open'`, 5000);
+  check("E [되찾기] = db_open(takeover:true) 한 번(같은 stream) · 연결됨 · 배너 걷힘",
+    [await opensSince(c0), await state(), await ev(`!${LENT()}`)],
+    [[{ stream, reattachOnly: true, takeover: true }], "open", true]);
+  check("E [되찾기] 뒤 탭 · 글 = 원격 창이 보낸 것 · 편집기 다시 쓰기 가능", [await tabsShape(), await editorText(), await ev(`${IN(".cm-content")}?.getAttribute('aria-readonly') ?? null`)],
+    [{ names: ["원격 글"], on: "1" }, "select 42", null]);
+
+  // E 쥔 동안 온 queryTabs 는 적지 않는다
+  await ev(`window.__inboxPush({ id: 8, device: 'phone', request: ${q({ op: "queryTabs", tile: `k:${tileKey}`, scripts: [{ n: 1, title: "낡은 글", sql: "select 0" }], active: 1 })} })`);
+  await waitFor(`window.__responds.some((r) => r.id === 8)`, 3000);
+  check("E 쥔 동안 온 queryTabs — 답 error null · 명세 그대로",
+    [await evj(`JSON.stringify(window.__responds.find((r) => r.id === 8)?.error ?? null)`), ((await panes()).find((p) => p.id === cur)?.query?.scripts ?? []).map((s) => s.title ?? null)],
+    [null, ["원격 글"]]);
+
+  // E 바쁨 — [takeover-busy] 면 빌려준 상태 그대로 + 바쁨 안내
+  lease = await ev(`window.__lastLease`);
+  await emitDb({ stream, state: "moved", lease: lease + 5, window: "remote-h-1", remote: true });
+  await waitFor(`!!${LENT()}`, 3000);
+  await ev(`window.__takeBusy = true`);
+  c0 = await callCount();
+  await domClick(TAKE_BACK());
+  await waitFor(`window.__calls.slice(${c0}).some((c) => c[0] === 'db_open')`, 3000);
+  await sleep(500);
+  check("E 바쁨 — db_open(takeover) 한 번 · 빌려준 배너 · [되찾기] 그대로 · 오류 배너 없음",
+    [await opensSince(c0), await ev(`!!${LENT()}`), await ev(`!!${TAKE_BACK()}`), await ev(`!!${Qel()}?.querySelector('[role="alert"].banner')`)],
+    [[{ stream, reattachOnly: true, takeover: true }], true, true, false]);
+  check("E 바쁨 — 안내 토스트", await waitFor(`[...document.querySelectorAll('.toast')].some((e) => e.textContent.includes('원격 창에서 쿼리가 도는 중이라'))`, 3000), true);
+  await ev(`window.__takeBusy = false`);
+
+  // F returned — 보통 열기(takeover 없음)로 다시 붙는다
+  c0 = await callCount();
+  await emitDb({ stream, state: "returned" });
+  await waitFor(`${Qel()}?.getAttribute('data-query-state') === 'open'`, 5000);
+  check("F returned = 보통 열기 한 번(takeover 칸 없음) · 연결됨 · 배너 걷힘", [await opensSince(c0), await state(), await ev(`!${LENT()}`)],
+    [[{ stream, reattachOnly: true, takeover: null }], "open", true]);
+  c0 = await callCount();
+  await emitDb({ stream, state: "returned" });
+  await sleep(500);
+  check("F 쥔 동안 온 returned 는 무시(열기 없음)", (await opensSince(c0)).length, 0);
+
+  // G 처음 열기가 [db-lent] — 조용히 빌려준 상태
+  await ev(`window.__lentOpen = true`);
+  const before = new Set((await panes()).filter((p) => p.kind === "query").map((p) => p.id));
+  c0 = await callCount();
+  await ev(`(async () => { const m = await ${Q}; m.openQueryTile(${q(CONN.id)}, ${q(CONN.name)}); return true; })()`);
+  await sleep(1200);
+  const firstTile = cur;
+  cur = (await panes()).find((p) => p.kind === "query" && !before.has(p.id))?.id ?? null;
+  check("G (준비) 새 쿼리 타일", typeof cur === "string", true);
+  await waitFor(`!!${LENT()}`, 5000);
+  const gOpens = await opensSince(c0);
+  check("G [db-lent] = 빌려준 배너 · [되찾기] · 오류 배너 · 바쁨 안내 없음",
+    [await state(), await ev(`!!${LENT()}`), await ev(`!!${TAKE_BACK()}`), await ev(`!!${Qel()}?.querySelector('[role="alert"].banner')`), gOpens.length, gOpens[0]?.takeover ?? null],
+    ["closed", true, true, false, 1, null]);
+  await ev(`window.__lentOpen = false`);
+  c0 = await callCount();
+  await domClick(TAKE_BACK());
+  await waitFor(`${Qel()}?.getAttribute('data-query-state') === 'open'`, 5000);
+  check("G [되찾기] = takeover 열기 한 번 · 연결됨", [(await opensSince(c0)).map((o) => o.takeover), await state()], [[true], "open"]);
+  cur = firstTile;
+  check("E (뒤) 앞 타일은 그대로 연결됨", await state(), "open");
+  errorsCheck("메인 PC 창");
+
+  // ══════════════════════════════════════════════════════════════════════════════════
+  // 판 2 — 원격 창(넓은 창 · A · B · D · C)
+  // ══════════════════════════════════════════════════════════════════════════════════
+  await bootPage({ remote: true, width: 1280, height: 860 });
+  await pushMirror(MIRROR_QUERY);
+  check("A 자리 표시 + [가져오기]", await waitFor(`!!${PH} && !!${TAKE}`, 8000), true);
+  const phShape = await evj(`(() => { const p = ${PH}; if (!p) return 'null'; const t = (s) => (p.querySelector(s)?.textContent ?? '').trim();
+    return JSON.stringify({ title: t('.title'), detail: t('.detail'), body: t('.body'), take: (${TAKE}?.textContent ?? '').trim(), openOwn: !!p.querySelector('.open'),
+      ownText: p.textContent.includes('따로 열기'), query: !!document.querySelector('[data-query-pane]') }); })()`);
+  check("A 자리 표시 — 연결 이름 · '메인 PC 에서 사용 중입니다.' · 단추 [가져오기] · [따로 열기] 없음 · 쿼리 타일 없음",
+    [phShape?.detail, phShape?.body, phShape?.take, phShape?.openOwn, phShape?.ownText, phShape?.query], ["shop", "메인 PC 에서 사용 중입니다.", "가져오기", false, false, false]);
+  observe("A 자리 표시 제목", phShape?.title);
+  check("A 누르기 전 db_open 없음", (await callsSince("db_open", 0)).length, 0);
+  await shot("qt1-remote-placeholder.png");
+
+  // B 바쁨 — 자리 표시로 돌아가고 바쁨 안내
+  await ev(`window.__takeBusy = true`);
+  c0 = await callCount();
+  await clickEl(TAKE);
+  await waitFor(`window.__calls.slice(${c0}).some((c) => c[0] === 'db_open')`, 5000);
+  await waitFor(`!!${TAKE} && !document.querySelector('[data-query-pane]')`, 5000);
+  check("B [takeover-busy] — db_open(takeover) 한 번 · 자리 표시 · [가져오기] 다시 · 쿼리 타일 없음",
+    [(await opensSince(c0)).map((o) => [o.stream, o.takeover]), await ev(`!!${PH}`), await ev(`!!${TAKE}`), await ev(`!document.querySelector('[data-query-pane]')`)],
+    [[["query:qk1", true]], true, true, true]);
+  check("B 바쁨 안내 토스트", await waitFor(`[...document.querySelectorAll('.toast')].some((e) => e.textContent.includes('메인 PC 에서 쿼리가 도는 중이라'))`, 3000), true);
+  await ev(`window.__takeBusy = false`);
+
+  // A 가져오기
+  c0 = await callCount();
+  await clickEl(TAKE);
+  await waitFor(`!!document.querySelector('[data-query-pane]')?.matches('[data-query-state="open"]')`, 8000);
+  cur = await ev(`document.querySelector('[data-query-pane]')?.dataset.queryPane ?? null`);
+  check("A [가져오기] = db_open(takeover:true · 같은 tileKey 의 stream) 한 번 · 연결됨", [await opensSince(c0), await state()],
+    [[{ stream: "query:qk1", reattachOnly: true, takeover: true }], "open"]);
+  const takenShape = await evj(`(() => { const p = ${Qel()}; const run = ${IN("[data-query-run]")};
+    return JSON.stringify({ ph: !!${PH}, editor: !!${IN(".cm-content")}, readonly: ${IN(".cm-content")}?.getAttribute('aria-readonly') ?? null, run: run ? !run.disabled : 'missing',
+      lent: !!${LENT()}, takeBack: !!${TAKE_BACK()} }); })()`);
+  check("A 가져온 뒤 — 자리 표시 없음 · 편집기(쓰기 가능) · 실행 단추 켜짐 · 빌려준 배너 · [되찾기] 없음", takenShape,
+    { ph: false, editor: true, readonly: null, run: true, lent: false, takeBack: false });
+  check("A 스크립트 탭 = 거울의 것(이름 · 고른 탭 2) · 편집기 글 = 그 탭의 글", [await tabsShape(), await editorText()],
+    [{ names: ["메인 글", "둘째", "orders"], on: "2" }, "select 2 from orders"]);
+  await shot("qt2-remote-taken.png");
+
+  // D 탭 더하기 = mirror_request{queryTabs}
+  const r0 = await ev(`window.__requests.length`);
+  await ev(`(() => { const b = ${TABS()}?.querySelector('[data-query-tab-add]'); b?.click(); return !!b; })()`);
+  await waitFor(`window.__requests.slice(${r0}).some((r) => r.op === 'queryTabs')`, 3000);
+  await sleep(300);
+  const qtReqs = await evj(`JSON.stringify(window.__requests.slice(${r0}).filter((r) => r.op === 'queryTabs'))`);
+  const lastReq = qtReqs.at(-1) ?? {};
+  const newOn = (await tabsShape())?.on;
+  check("D 탭 더하기 → queryTabs 요청 — 대상 k:qk1 · 탭 넷 · 고른 탭 = 새 탭",
+    [lastReq.tile, (lastReq.scripts ?? []).map((s) => s.n), String(lastReq.active), Object.keys(lastReq).sort()],
+    ["k:qk1", [1, 2, 3, Number(newOn)], newOn, ["active", "op", "scripts", "tile"]]);
+  observe("D queryTabs 요청 수(탭 더하기 한 번)", qtReqs.length);
+
+  // D 데이터 탭 셀 편집 → db_edit_apply
+  await clickEl(`${TABS()}?.querySelector('[data-query-tab-data]')`);
+  await waitFor(`!!${DT()}?.querySelector('[data-query-result] .row[data-r="1"]')`, 6000);
+  await waitFor(`window.__calls.some((c) => c[0] === 'db_table_detail' && c[1].table === 'orders')`, 4000);
+  await sleep(500);
+  check("D 데이터 탭 — 편집 막힘 띠 없음", await ev(`!${DT()}?.querySelector('[data-query-edit-blocked]')`), true);
+  await dblEl(CELL(1, 2));
+  const inputUp = await waitFor(`!!${DT()}?.querySelector('[data-query-cell-input]')`, 2000);
+  check("D 두 번 누르기 = 칸 안 입력 칸(편집 잠기지 않음)", inputUp, true);
+  if (inputUp) {
+    await typeText("remote");
+    await key("Enter");
+    c0 = await callCount();
+    await clickEl(`${DT()}?.querySelector('[data-query-edit-apply]')`);
+    await waitFor(`window.__calls.slice(${c0}).some((c) => c[0] === 'db_edit_apply')`, 4000);
+    check("D [적용] = db_edit_apply 한 번 · 그 문장", (await callsSince("db_edit_apply", c0)).map((a) => a.statements),
+      [[`UPDATE "public"."orders" SET "status" = 'remote' WHERE "id" = 2`]]);
+  }
+
+  // C 내 회차의 moved 는 무시 · 남의 회차는 자리 표시로
+  const myLease = await ev(`window.__lastLease`);
+  await emitDb({ stream: "query:qk1", state: "moved", lease: myLease, window: "remote-h-1", remote: true });
+  await sleep(600);
+  check("C 내 회차의 moved = 무시(쿼리 타일 · 연결 그대로)", [await ev(`!!${Qel()}`), await state(), await ev(`!${PH}`)], [true, "open", true]);
+  c0 = await callCount();
+  await emitDb({ stream: "query:qk1", state: "moved", lease: myLease + 1, window: "main", remote: false });
+  await waitFor(`!!${TAKE} && !document.querySelector('[data-query-pane]')`, 5000);
+  await sleep(400);
+  check("C 남의 회차의 moved = 자리 표시 · [가져오기] · 쿼리 타일 없음 · db_close 없음(메인 PC 연결을 닫지 않는다)",
+    [await ev(`!!${PH}`), await ev(`!!${TAKE}`), await ev(`!document.querySelector('[data-query-pane]')`), (await callsSince("db_close", c0)).length], [true, true, true, 0]);
+  c0 = await callCount();
+  await clickEl(TAKE);
+  await waitFor(`!!document.querySelector('[data-query-pane]')?.matches('[data-query-state="open"]')`, 8000);
+  check("C 다시 [가져오기] = takeover 열기 한 번 · 연결됨", [(await opensSince(c0)).map((o) => o.takeover), await ev(`document.querySelector('[data-query-pane]')?.getAttribute('data-query-state') ?? null`)],
+    [[true], "open"]);
+  errorsCheck("원격 창");
 }
 
-// C 내 회차의 moved 는 무시 · 남의 회차는 자리 표시로
-const myLease = await ev(`window.__lastLease`);
-await emitDb({ stream: "query:qk1", state: "moved", lease: myLease, window: "remote-h-1", remote: true });
-await sleep(600);
-check("C 내 회차의 moved = 무시(쿼리 타일 · 연결 그대로)", [await ev(`!!${Qel()}`), await state(), await ev(`!${PH}`)], [true, "open", true]);
+// ══════════════════════════════════════════════════════════════════════════════════
+// 판 2b — 원격 창의 브라우저 타일 자리 표시 · 링크 · 로컬 서버 보기(중계)
+//   R1 루프백 http + 중계 켜짐 = 안내 글 + 단추 둘 — [여기서 보기](강조) · [새 탭에서 열기](보통) · 옛 [이 기기에서 열기] 없음
+//   R2 [새 탭에서 열기] = 빈 창 → remote_relay_ticket(그 주소) → opener 끊고 → 표 주소로(창은 진짜로 열지 않는다 — `window.open` 가짜)
+//   R3 표 거절 = 그 창 닫음 · 대괄호 뗀 오류 줄
+//   V1 [여기서 보기] = 표 한 번 → 틀(sandbox 에 allow-top-navigation* · allow-popups-to-escape-sandbox 없음 · allow 빈 값 ·
+//      referrerpolicy no-referrer · src = 표 주소) · 얇은 줄(대상 · 새로고침 · 새 탭 · 닫기) · 저절로 띄우지 않음
+//   V2 새로고침 = 처음 주소로 표를 다시 받아 새 틀 · 거절 = 누르기 전 화면 + 오류 줄
+//   V3 닫기 = 누르기 전 화면(틀 없음)
+//   V4 다른 대상 가져가기 — 앞 타일은 누르기 전 + "이 기기는 지금 … 을 보고 있습니다." · 단추 둘 그대로 · 같은 대상 타일 둘은 함께
+//   V5 링크 · 새 탭으로 다른 대상을 열면 틀이 걷힌다 · 같은 대상이면 그대로
+//   R4 중계 꺼짐(5초 폴링) = 안내 글만 · 단추 없음(보던 틀도 걷힘)
+//   R5 루프백이 아닌 주소 = 지금 그대로([이 기기에서 열기] = 그 주소를 noopener 로)
+//   R6 링크(openWebLink) — 중계 켜짐 = 같은 길 · 꺼진 줄 알면 지금 그대로(opener|open_url)
+// ══════════════════════════════════════════════════════════════════════════════════
+if (ONLY !== null) await bootPage({ remote: true, width: 1280, height: 860 });
+const FAKE_OPEN = `(() => {
+  window.__opened = [];
+  window.open = (u, n, f) => {
+    const w = { opener: window, log: [['open', u, n ?? null, f ?? null]] };
+    w.location = { replace: (x) => w.log.push(['go', x, w.opener === null]) };
+    w.close = () => w.log.push(['close']);
+    window.__opened.push(w);
+    return w;
+  };
+  return true;
+})()`;
+const opened = () => evj(`JSON.stringify(window.__opened.map((w) => w.log))`);
+const WEB = (url, id = "home-w1", title = "Vite App") => ({ id, kind: "web", tileKey: `k-${id}`, web: { url, title } });
+const RELAY_OPEN = `document.querySelector('[data-mirror-relay-open]')`;
+const RELAY_VIEW = `document.querySelector('[data-mirror-relay-view]')`;
+const FRAME = `document.querySelector('[data-mirror-relay-frame]')`;
+const LOCAL_URL = "http://localhost:5173/";
+const TICKET_URL = "http://127.0.0.1:9/.aynx-relay/open?t=T1";
+const SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads";
+/** 거울 타일의 상자 — 원격 창의 pane id 는 메인 PC id 앞에 접두 한 글자(`hhome-…`)라 끝으로 맞춘다 */
+const BOX = (id) => `document.querySelector('.pane-box[data-pane$="${id}"]')`;
+const IN_BOX = (id, sel) => `${BOX(id)}?.querySelector(${q(sel)})`;
+const frameShape = (expr = FRAME) =>
+  evj(`(() => { const f = ${expr}; if (!f) return 'null'; const sb = f.getAttribute('sandbox') ?? '';
+    return JSON.stringify({ sandbox: sb, topNav: /allow-top-navigation/.test(sb), escape: /allow-popups-to-escape-sandbox/.test(sb), allow: f.getAttribute('allow'),
+      referrer: f.getAttribute('referrerpolicy'), src: f.getAttribute('src'), title: f.getAttribute('title') }); })()`);
+await ev(FAKE_OPEN);
+await pushMirror(WEB(LOCAL_URL));
+check("R1 루프백 http + 중계 켜짐 = 단추 둘", await waitFor(`!!${RELAY_OPEN} && !!${RELAY_VIEW}`, 8000), true);
+const r1 = await evj(`(() => { const p = ${PH}; if (!p) return 'null'; return JSON.stringify({ body: (p.querySelector('.body')?.textContent ?? '').trim(),
+  view: (${RELAY_VIEW}?.textContent ?? '').trim(), viewAccent: !!${RELAY_VIEW}?.matches('.take'),
+  tab: (${RELAY_OPEN}?.textContent ?? '').trim(), tabPlain: !!${RELAY_OPEN}?.matches('.open'),
+  buttons: p.querySelectorAll('button').length, oldText: p.textContent.includes('이 기기에서 열기'), url: (p.querySelector('.url')?.textContent ?? '').trim() }); })()`);
+check("R1 글 · [여기서 보기](강조) · [새 탭에서 열기](보통) · 단추 둘뿐 · 옛 단추 없음 · 주소 줄", r1, {
+  body: "메인 PC 의 로컬 서버입니다. 이 기기에서 메인 PC 를 거쳐 엽니다.",
+  view: "여기서 보기",
+  viewAccent: true,
+  tab: "새 탭에서 열기",
+  tabPlain: true,
+  buttons: 2,
+  oldText: false,
+  url: LOCAL_URL,
+});
+check("R1 저절로 띄우지 않음 — 틀 · 표 없음", [await ev(`!${FRAME}`), (await callsSince("remote_relay_ticket", 0)).length], [true, 0]);
+await shot("qt5-remote-relay-placeholder.png");
 c0 = await callCount();
-await emitDb({ stream: "query:qk1", state: "moved", lease: myLease + 1, window: "main", remote: false });
-await waitFor(`!!${TAKE} && !document.querySelector('[data-query-pane]')`, 5000);
+await domClick(RELAY_OPEN);
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+check("R2 빈 창 먼저(noopener 없음) → opener 끊고 표 주소로", await opened(), [[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]]);
+check("R2 remote_relay_ticket 한 번 · 그 주소", await callsSince("remote_relay_ticket", c0), [{ url: LOCAL_URL }]);
+await ev(`window.__opened = []; window.__ticketReject = '[relay-app-port] 5173 포트는 Aynx 가 쓰고 있어 열 수 없습니다.'; true`);
+await domClick(RELAY_OPEN);
+await waitFor(`!!document.querySelector('[data-mirror-relay-error]')`, 3000);
+check("R3 표 거절 = 창 닫음 · 오류 줄(대괄호 뗌)", [await opened(), await ev(`document.querySelector('[data-mirror-relay-error]')?.textContent.trim() ?? null`)],
+  [[[["open", "about:blank", "_blank", null], ["close"]]], "5173 포트는 Aynx 가 쓰고 있어 열 수 없습니다."]);
+// [여기서 보기] 도 같은 거절 = 틀 없이 누르기 전 + 오류 줄
+await domClick(RELAY_VIEW);
+await sleep(300);
+check("R3 [여기서 보기] 거절 = 틀 없음 · 단추 둘 · 오류 줄", [await ev(`!${FRAME}`), await ev(`!!${RELAY_VIEW} && !!${RELAY_OPEN}`),
+  await ev(`document.querySelector('[data-mirror-relay-error]')?.textContent.trim() ?? null`)], [true, true, "5173 포트는 Aynx 가 쓰고 있어 열 수 없습니다."]);
+await ev(`window.__ticketReject = null; true`);
+
+// V1 [여기서 보기]
+c0 = await callCount();
+await clickEl(RELAY_VIEW);
+await waitFor(`!!${FRAME}`, 3000);
+check("V1 [여기서 보기] = 표 한 번(그 주소) · 자리 표시 걷힘 · 오류 줄 걷힘",
+  [await callsSince("remote_relay_ticket", c0), await ev(`!${PH}`), await ev(`!document.querySelector('[data-mirror-relay-error]')`)], [[{ url: LOCAL_URL }], true, true]);
+check("V1 틀 — sandbox · 위로 가기 없음 · 탈출 없음 · allow 빈 값 · no-referrer · src = 표 주소", await frameShape(), {
+  sandbox: SANDBOX, topNav: false, escape: false, allow: "", referrer: "no-referrer", src: TICKET_URL, title: "메인 PC 의 로컬 서버 localhost:5173",
+});
+const bar = await evj(`(() => { const b = document.querySelector('[data-mirror-relay-bar]'); if (!b) return 'null';
+  return JSON.stringify({ where: (b.querySelector('.where')?.textContent ?? '').replace(/\\s+/g, ' ').trim(), reload: !!b.querySelector('[data-mirror-relay-reload]'),
+    tab: !!b.querySelector('[data-mirror-relay-tab]'), close: !!b.querySelector('[data-mirror-relay-close]'),
+    reloadTip: b.querySelector('[data-mirror-relay-reload]')?.title.split('\\n')[0] ?? null }); })()`);
+check("V1 얇은 줄 — 대상 · 메인 PC · 새로고침 · 새 탭 · 닫기", bar, { where: "localhost:5173· 메인 PC", reload: true, tab: true, close: true, reloadTip: "새로고침" });
+await shot("qt7-remote-relay-view.png");
+
+// V2 새로고침 — 처음 주소로 표를 다시 · 새 틀
+await ev(`window.__ticketUrl = 'http://127.0.0.1:9/.aynx-relay/open?t=T2'; true`);
+c0 = await callCount();
+await domClick(`document.querySelector('[data-mirror-relay-reload]')`);
+await waitFor(`${FRAME}?.getAttribute('src')?.endsWith('T2') === true`, 3000);
+check("V2 새로고침 = 처음 주소로 표 한 번 · 틀 src = 새 표", [await callsSince("remote_relay_ticket", c0), await ev(`${FRAME}?.getAttribute('src') ?? null`)],
+  [[{ url: LOCAL_URL }], "http://127.0.0.1:9/.aynx-relay/open?t=T2"]);
+await ev(`window.__ticketUrl = undefined; window.__ticketReject = '[relay-target] 대상 서버에 닿지 못했습니다.'; true`);
+await domClick(`document.querySelector('[data-mirror-relay-reload]')`);
+await waitFor(`!${FRAME} && !!document.querySelector('[data-mirror-relay-error]')`, 3000);
+check("V2 새로고침 거절 = 누르기 전 화면 · 단추 둘 · 오류 줄", [await ev(`!${FRAME}`), await ev(`!!${RELAY_VIEW} && !!${RELAY_OPEN}`),
+  await ev(`document.querySelector('[data-mirror-relay-error]')?.textContent.trim() ?? null`)], [true, true, "대상 서버에 닿지 못했습니다."]);
+await ev(`window.__ticketReject = null; true`);
+
+// V3 닫기
+await clickEl(RELAY_VIEW);
+await waitFor(`!!${FRAME}`, 3000);
+await domClick(`document.querySelector('[data-mirror-relay-close]')`);
+await sleep(200);
+check("V3 닫기 = 누르기 전 화면(틀 없음 · 단추 둘 · 안내 글)", [await ev(`!${FRAME}`), await ev(`!!${RELAY_VIEW} && !!${RELAY_OPEN}`),
+  await ev(`(${PH}?.querySelector('.body')?.textContent ?? '').trim()`)], [true, true, "메인 PC 의 로컬 서버입니다. 이 기기에서 메인 PC 를 거쳐 엽니다."]);
+
+// V4 다른 대상 가져가기 · 같은 대상은 함께
+await pushMirror(WEB(LOCAL_URL, "home-wa", "App A"), WEB("http://localhost:8080/", "home-wb", "API B"));
+await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wb", "[data-mirror-relay-view]")}`, 8000);
+await clickEl(IN_BOX("home-wa", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`, 3000);
+check("V4 (준비) A 가 5173 을 보는 중 · B 는 누르기 전", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`), await ev(`!!${IN_BOX("home-wb", "[data-mirror-relay-view]")}`)], [true, true]);
+await clickEl(IN_BOX("home-wb", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wb", "[data-mirror-relay-frame]")} && !${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`, 3000);
+const v4 = await evj(`JSON.stringify({ aFrame: !!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}, bFrame: !!${IN_BOX("home-wb", "[data-mirror-relay-frame]")},
+  aOther: (${IN_BOX("home-wa", "[data-mirror-relay-other]")}?.textContent ?? '').trim(), aButtons: !!${IN_BOX("home-wa", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wa", "[data-mirror-relay-open]")} })`);
+check("V4 B 가 8080 을 가져감 — A 는 누르기 전 + 다른 대상 안내 · 단추 둘 그대로", v4, {
+  aFrame: false, bFrame: true, aOther: "이 기기는 지금 localhost:8080 을 보고 있습니다. 한 번에 서버 하나만 봅니다.", aButtons: true,
+});
+await shot("qt8-remote-relay-other.png");
+await clickEl(IN_BOX("home-wa", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")} && !${IN_BOX("home-wb", "[data-mirror-relay-frame]")}`, 3000);
+check("V4 A 를 다시 누르면 가져온다 — B 는 다른 대상 안내", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`),
+  await ev(`(${IN_BOX("home-wb", "[data-mirror-relay-other]")}?.textContent ?? '').includes('localhost:5173')`)], [true, true]);
+// 같은 대상 둘
+await pushMirror(WEB(LOCAL_URL, "home-wa", "App A"), WEB("http://localhost:5173/docs", "home-wc", "Docs C"));
+await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wc", "[data-mirror-relay-view]")}`, 8000);
+await clickEl(IN_BOX("home-wa", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`, 3000);
+c0 = await callCount();
+await clickEl(IN_BOX("home-wc", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wc", "[data-mirror-relay-frame]")}`, 3000);
+await sleep(200);
+check("V4 같은 대상 타일 둘 = 함께 본다 · 각자 표(C 의 주소)", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`), await ev(`!!${IN_BOX("home-wc", "[data-mirror-relay-frame]")}`),
+  await callsSince("remote_relay_ticket", c0)], [true, true, [{ url: "http://localhost:5173/docs" }]]);
+
+// 초점 — 틀 안을 누르면 그 타일이 초점 타일(헤드리스 초점 흉내라 관찰만)
+await clickEl(`${BOX("home-wa")}?.querySelector('[data-mirror-relay-bar] .where')`);
+const focusedOf = () => ev(`document.querySelector('.pane-box.focused')?.dataset.pane ?? null`);
+const fBefore = await focusedOf();
+const fr = await rectOf(IN_BOX("home-wc", "[data-mirror-relay-frame]"));
+if (fr) {
+  await btn("mousePressed", fr.x, fr.y);
+  await btn("mouseReleased", fr.x, fr.y);
+}
 await sleep(400);
-check("C 남의 회차의 moved = 자리 표시 · [가져오기] · 쿼리 타일 없음 · db_close 없음(메인 PC 연결을 닫지 않는다)",
-  [await ev(`!!${PH}`), await ev(`!!${TAKE}`), await ev(`!document.querySelector('[data-query-pane]')`), (await callsSince("db_close", c0)).length], [true, true, true, 0]);
+observe("초점 — 틀 안을 누르기 전 → 뒤 초점 타일 · activeElement 가 틀", [fBefore, await focusedOf(), await ev(`document.activeElement?.hasAttribute('data-mirror-relay-frame') ?? false`)]);
+
+// V5 링크로 같은 대상 = 그대로 · 다른 대상 = 틀이 걷힌다
+const LINKS = importApp("app/web-links.svelte.ts");
+await ev(`window.__opened = []; (async () => { (await ${LINKS}).openWebLink('http://localhost:5173/other'); return true; })()`);
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+await sleep(200);
+check("V5 링크 — 같은 대상(5173) = 두 틀 그대로", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`), await ev(`!!${IN_BOX("home-wc", "[data-mirror-relay-frame]")}`)], [true, true]);
+await ev(`window.__opened = []; (async () => { (await ${LINKS}).openWebLink('http://localhost:8080/x'); return true; })()`);
+await waitFor(`!${FRAME}`, 3000);
+check("V5 링크 — 다른 대상(8080) = 두 틀 걷힘 · 누르기 전 안내(다른 대상 안내 아님)", [await ev(`!${FRAME}`), await ev(`!document.querySelector('[data-mirror-relay-other]')`),
+  await ev(`document.querySelectorAll('[data-mirror-relay-view]').length`)], [true, true, 2]);
+await clickEl(IN_BOX("home-wa", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`, 3000);
+await ev(`window.__opened = []; true`);
+await domClick(`${BOX("home-wa")}?.querySelector('[data-mirror-relay-tab]')`);
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+await sleep(200);
+check("V5 줄의 [새 탭] = 처음 주소로 새 창 · 같은 대상이라 틀 그대로", [await opened(), await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`)],
+  [[[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]], true]);
+
+// R4 중계 꺼짐 — 보던 틀도 걷힌다
+await ev(`window.__relay = { ...window.__relay, enabled: false, listening: false }; true`);
+check("R4 중계 꺼짐(폴링) = 안내 글만 · 단추 없음 · 틀 걷힘", await waitFor(`!!document.querySelector('[data-mirror-relay-off]') && !${RELAY_OPEN} && !${RELAY_VIEW} && !${FRAME}`, 8000), true);
+check("R4 안내 글", await ev(`document.querySelector('[data-mirror-relay-off]')?.textContent.trim() ?? null`),
+  "메인 PC 의 로컬 서버입니다. 메인 PC 의 설정 › 원격 접속에서 \"로컬 서버 보기\"를 켜면 이 기기에서 열 수 있습니다.");
+await pushMirror(WEB(LOCAL_URL));
+await waitFor(`!!document.querySelector('[data-mirror-relay-off]')`, 5000);
+await shot("qt6-remote-relay-off.png");
+await ev(`window.__opened = []; true`);
+await pushMirror(WEB("https://example.com/"));
+await waitFor(`!!${PH}?.querySelector('button.open')`, 5000);
+await domClick(`${PH}?.querySelector('button.open')`);
+check("R5 루프백이 아닌 주소 = 지금 그대로(그 주소를 noopener 로) · 중계 글 · 단추 없음",
+  [await opened(), await ev(`!document.querySelector('[data-mirror-relay-off]') && !${RELAY_OPEN} && !${RELAY_VIEW}`)],
+  [[[["open", "https://example.com/", "_blank", "noopener,noreferrer"]]], true]);
 c0 = await callCount();
-await clickEl(TAKE);
-await waitFor(`!!document.querySelector('[data-query-pane]')?.matches('[data-query-state="open"]')`, 8000);
-check("C 다시 [가져오기] = takeover 열기 한 번 · 연결됨", [(await opensSince(c0)).map((o) => o.takeover), await ev(`document.querySelector('[data-query-pane]')?.getAttribute('data-query-state') ?? null`)],
-  [[true], "open"]);
-errorsCheck("원격 창");
+await ev(`window.__opened = []; (async () => { (await ${LINKS}).openWebLink('http://localhost:5173/x'); return true; })()`);
+await sleep(400);
+check("R6 링크 — 중계가 꺼진 줄 알면 지금 그대로(opener|open_url) · 표 없음",
+  [(await callsSince("plugin:opener|open_url", c0)).map((a) => a.url), (await callsSince("remote_relay_ticket", c0)).length, await opened()],
+  [["http://localhost:5173/x"], 0, []]);
+await ev(`window.__relay = { ...window.__relay, enabled: true, listening: true }; true`);
+await pushMirror(WEB(LOCAL_URL));
+await waitFor(`!!${RELAY_OPEN}`, 8000);
+c0 = await callCount();
+await ev(`window.__opened = []; (async () => { (await ${LINKS}).openWebLink('http://localhost:5173/x'); return true; })()`);
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+check("R6 링크 — 중계 켜짐 = 빈 창 → 표(그 주소) → 이동 · opener|open_url 없음",
+  [await opened(), await callsSince("remote_relay_ticket", c0), (await callsSince("plugin:opener|open_url", c0)).length],
+  [[[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]], [{ url: "http://localhost:5173/x" }], 0]);
+errorsCheck("원격 창 로컬 서버 보기");
 
 // ══════════════════════════════════════════════════════════════════════════════════
-// 판 3 — 원격 폰(400x844) · A 의 자리 표시가 화면 안
+// 판 3 — 원격 폰(400x844) · A 의 자리 표시가 화면 안 · 로컬 서버 보기(단추 둘 · 틀 · 얇은 줄)가 넘치지 않음
 // ══════════════════════════════════════════════════════════════════════════════════
 await bootPage({ remote: true, width: 400, height: 844, mobile: true });
-await pushMirror(MIRROR_QUERY);
-check("폰 자리 표시 + [가져오기]", await waitFor(`!!${PH} && !!${TAKE}`, 8000), true);
-await sleep(400);
-const fit = await evj(`(() => { const p = ${PH}; const b = ${TAKE}; if (!p || !b) return 'null'; const P = p.getBoundingClientRect(), B = b.getBoundingClientRect(); const body = p.querySelector('.body');
-  return JSON.stringify({ ph: P.left >= -0.5 && P.right <= innerWidth + 0.5, take: B.left >= 0 && B.right <= innerWidth + 0.5 && B.bottom <= innerHeight + 0.5 && B.width > 0 && B.height > 0,
-    body: !body || body.scrollWidth <= body.clientWidth + 1, scroll: document.documentElement.scrollWidth <= innerWidth + 1 }); })()`);
-check("폰 — 자리 표시 · [가져오기] 화면 안 · 글 넘침 없음 · 가로 넘침 없음", fit, { ph: true, take: true, body: true, scroll: true });
-check("폰 — 누르기 전 db_open 없음", (await callsSince("db_open", 0)).length, 0);
-await shot("qt4-phone-placeholder.png");
+if (ONLY === null) {
+  await pushMirror(MIRROR_QUERY);
+  check("폰 자리 표시 + [가져오기]", await waitFor(`!!${PH} && !!${TAKE}`, 8000), true);
+  await sleep(400);
+  const fit = await evj(`(() => { const p = ${PH}; const b = ${TAKE}; if (!p || !b) return 'null'; const P = p.getBoundingClientRect(), B = b.getBoundingClientRect(); const body = p.querySelector('.body');
+    return JSON.stringify({ ph: P.left >= -0.5 && P.right <= innerWidth + 0.5, take: B.left >= 0 && B.right <= innerWidth + 0.5 && B.bottom <= innerHeight + 0.5 && B.width > 0 && B.height > 0,
+      body: !body || body.scrollWidth <= body.clientWidth + 1, scroll: document.documentElement.scrollWidth <= innerWidth + 1 }); })()`);
+  check("폰 — 자리 표시 · [가져오기] 화면 안 · 글 넘침 없음 · 가로 넘침 없음", fit, { ph: true, take: true, body: true, scroll: true });
+  check("폰 — 누르기 전 db_open 없음", (await callsSince("db_open", 0)).length, 0);
+  await shot("qt4-phone-placeholder.png");
+}
+await pushMirror(WEB("http://localhost:5173/a-rather-long-path/that/should/not/push/the/phone/sideways?with=query&and=more"));
+check("폰 로컬 서버 — 단추 둘", await waitFor(`!!${RELAY_VIEW} && !!${RELAY_OPEN}`, 8000), true);
+await sleep(300);
+const inView = (sel) => `(() => { const e = ${sel}; if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5; })()`;
+check("폰 로컬 서버 — 단추 둘 화면 안 · 가로 넘침 없음", [await ev(inView(RELAY_VIEW)), await ev(inView(RELAY_OPEN)), await ev(`document.documentElement.scrollWidth <= innerWidth + 1`)], [true, true, true]);
+await shot("qt9-phone-relay-placeholder.png");
+await clickEl(RELAY_VIEW);
+await waitFor(`!!${FRAME}`, 3000);
+await sleep(300);
+const pfit = await evj(`(() => { const b = document.querySelector('[data-mirror-relay-bar]'); const f = ${FRAME}; if (!b || !f) return 'null'; const B = b.getBoundingClientRect(), F = f.getBoundingClientRect();
+  const btns = [...b.querySelectorAll('button')].map((x) => x.getBoundingClientRect());
+  return JSON.stringify({ bar: B.left >= -0.5 && B.right <= innerWidth + 0.5 && b.scrollWidth <= b.clientWidth + 1, buttons: btns.length === 3 && btns.every((r) => r.width > 0 && r.right <= innerWidth + 0.5),
+    frame: F.width > 0 && F.height > 100 && F.right <= innerWidth + 0.5 && F.top >= B.bottom - 0.5, scroll: document.documentElement.scrollWidth <= innerWidth + 1,
+    sandbox: f.getAttribute('sandbox'), src: f.getAttribute('src') }); })()`);
+check("폰 로컬 서버 보는 중 — 얇은 줄 · 단추 셋 화면 안 · 틀이 줄 아래 · 가로 넘침 없음 · sandbox · src", pfit,
+  { bar: true, buttons: true, frame: true, scroll: true, sandbox: SANDBOX, src: TICKET_URL });
+await shot("qt10-phone-relay-view.png");
+await domClick(`document.querySelector('[data-mirror-relay-close]')`);
+await sleep(200);
+check("폰 닫기 = 누르기 전 화면", [await ev(`!${FRAME}`), await ev(`!!${RELAY_VIEW}`)], [true, true]);
 errorsCheck("폰");
 
 console.log("\n| 판정 | 항목 | 본 값 | 기대 |\n| --- | --- | --- | --- |");

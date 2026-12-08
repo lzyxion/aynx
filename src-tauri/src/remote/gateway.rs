@@ -1,5 +1,7 @@
 //! 관문 리스너 — hyper(http1)를 tauri 의 tokio 런타임에서 돌린다. 127.0.0.1 하나에만 묶고, 문지기([`check_request`])를 지난 요청을
-//! 단계로 가른다 — 열림만 앱 파일을 받는다. 상한은 루프백 공용 부품 `loopback_http` 의 값을 그대로 쓴다.
+//! 단계로 가른다 — 열림만 앱 파일을 받는다. 동시 연결 · 읽기 시한은 루프백 공용 부품 `loopback_http` 의 값을 그대로 쓰고, 머리 크기만
+//! 중계와 같은 [`MAX_HEAD_BYTES`] 다. 원격 창의 CSP 는 앱 CSP 에 중계 출처의 `frame-src` 만 더한 것이고(타일 안 로컬 서버 보기), 관문 자신은
+//! 어떤 틀에도 들어가지 않는다(`frame-ancestors 'none'` · [`fetch_ok`]).
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -27,8 +29,9 @@ use crate::loopback_http::{MAX_INFLIGHT, READ_TIMEOUT};
 
 /// 붙들고 놓지 않는 연결은 끊는다. 업그레이드된 `/remote/ws` 는 이 상한 밖이다(제 시한은 `ws.rs`).
 const CONN_LIFETIME: Duration = Duration::from_secs(120);
-/// hyper 하한 8KiB 위.
-const MAX_HEAD_BYTES: usize = 16 * 1024;
+/// 요청 머리 상한(hyper 하한 8KiB 위) — 중계와 같은 값. 중계된 대상의 쿠키는 포트를 가리지 않아 관문 요청에도 실리므로, 더 작으면 관문이
+/// 431 로 막혀 원격 창이 잠긴다.
+pub(super) const MAX_HEAD_BYTES: usize = 64 * 1024;
 const FUNNEL_RECHECK: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
@@ -89,6 +92,13 @@ pub(crate) fn check_request(
     Err(Reject::Method)
 }
 
+/// GET 은 다른 출처에서 최상위 문서 이동만 받는다([`super::relay_rules::fetch_site_ok`] — 중계와 달리 iframe 도 거절) — 중계된 페이지의 하위
+/// 자원 요청 · 틀이 쿠키를 싣고 와 무입력 시계를 되감거나 부팅 표를 뽑지 못하게. POST · `/remote/ws` 는 `Origin` 이 같은 출처여야 해 여기서 더
+/// 보지 않는다.
+pub(crate) fn fetch_ok(method: &Method, headers: &hyper::HeaderMap) -> bool {
+    method != Method::GET || super::relay_rules::fetch_site_ok(headers)
+}
+
 fn host_scheme(host: &str, allowed: &Allowed) -> Option<&'static str> {
     let (name, port) = match host.rsplit_once(':') {
         Some((n, p)) => (n, Some(p)),
@@ -98,8 +108,10 @@ fn host_scheme(host: &str, allowed: &Allowed) -> Option<&'static str> {
         None => true,
         Some(p) => !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok(),
     };
+    // 중계 공개 포트로 온 요청은 관문 것이 아니다(중계된 페이지와 같은 출처가 된다).
+    let relay_port = port.is_some_and(|p| p.parse::<u16>().ok() == Some(super::relay_rules::PUBLIC_PORT));
     if let Some(want) = allowed.host.as_deref() {
-        if name.eq_ignore_ascii_case(want) && port_ok(port) {
+        if name.eq_ignore_ascii_case(want) && port_ok(port) && !relay_port {
             return Some("https");
         }
     }
@@ -167,7 +179,15 @@ pub(crate) async fn run(handle: Handle, cfg: Config, mut stopped: watch::Receive
             port,
             loopback: crate::instance::DEV,
         },
-        csp,
+        // 중계가 꺼져 있어도 더한다 — 출처가 고정이다.
+        csp: static_files::with_frame_src(
+            &csp,
+            &super::relay_rules::relay_frame_sources(
+                cfg.host.as_deref(),
+                crate::instance::DEV,
+                crate::instance::relay_port(crate::instance::DEV),
+            ),
+        ),
         auth: Arc::clone(&handle.auth),
         stop: stopped.clone(),
     });
@@ -222,7 +242,7 @@ pub(crate) async fn run(handle: Handle, cfg: Config, mut stopped: watch::Receive
     handle.update(false, |s| s.listening = false);
 }
 
-async fn check_funnel(port: u16) -> Funnel {
+pub(super) async fn check_funnel(port: u16) -> Funnel {
     tauri::async_runtime::spawn_blocking(move || funnel::check(port))
         .await
         .unwrap_or_else(|e| Funnel::Unknown(e.to_string()))
@@ -264,6 +284,9 @@ async fn handle_request(ctx: &Ctx, req: Request<Incoming>) -> Response<Full<Byte
         };
         if let Err(reject) = check_request(req.method(), req.uri().path(), &hosts, origin, &ctx.allowed) {
             return plain(reject.status(), "");
+        }
+        if !fetch_ok(req.method(), req.headers()) {
+            return plain(StatusCode::FORBIDDEN, "");
         }
         origin.is_some()
     };

@@ -24,6 +24,8 @@ pub(crate) enum Kind {
     DisconnectedAll,
     /// 재확인을 거쳐 재확인 명령을 보냈다(`what` = 그 일의 사람 말 이름). 서버에서 통과했는지는 아니다.
     Reauthorized,
+    /// "로컬 서버 보기" 의 대상을 바꿨다(`what` = `localhost:5173`). 요청마다가 아니라 대상이 바뀔 때만.
+    RelayOpened,
 }
 
 impl Kind {
@@ -38,6 +40,7 @@ impl Kind {
             Kind::Revoked => "revoked",
             Kind::DisconnectedAll => "disconnectedAll",
             Kind::Reauthorized => "reauthorized",
+            Kind::RelayOpened => "relayOpened",
         }
     }
 }
@@ -145,13 +148,14 @@ mod tests {
             Kind::Revoked,
             Kind::DisconnectedAll,
             Kind::Reauthorized,
+            Kind::RelayOpened,
         ];
         let names: Vec<&str> = all.iter().map(|k| k.as_str()).collect();
         assert_eq!(
             names,
             [
                 "paired", "unlocked", "unlockFailed", "locked", "connected", "disconnected", "revoked", "disconnectedAll",
-                "reauthorized"
+                "reauthorized", "relayOpened"
             ]
         );
     }

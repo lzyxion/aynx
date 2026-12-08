@@ -109,7 +109,22 @@ pub(super) fn set_remote_connected_at(path: &std::path::Path, host: &str, port: 
         enabled: Some(true),
         host: Some(host.to_string()),
         port: port.filter(|p| *p != 0),
+        relay: settings.remote.relay,
     };
+    save_at(path, &settings)
+}
+
+/// 디스크의 설정에서 `[remote] relay` 한 칸만 바꿔 쓴다(끔 = 칸 없음).
+pub(crate) fn set_remote_relay(on: bool) -> Result<(), String> {
+    let path = settings_path().ok_or_else(
+        || tr!(ko: "설정 디렉터리를 찾을 수 없습니다", en: "Could not find the settings folder"),
+    )?;
+    set_remote_relay_at(&path, on)
+}
+
+pub(super) fn set_remote_relay_at(path: &std::path::Path, on: bool) -> Result<(), String> {
+    let mut settings = load_at(path);
+    settings.remote.relay = on.then_some(true);
     save_at(path, &settings)
 }
 

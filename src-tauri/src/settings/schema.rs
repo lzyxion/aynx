@@ -89,6 +89,9 @@ pub struct RemotePrefs {
     /// 받을 `Host` — 사용자의 MagicDNS 이름. 비면 미설정.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// "로컬 서버 보기" 중계(안 정하면 끔). 메인 PC 의 켜기 · 끄기 명령(`remote/relay.rs`)만 바꾼다 — `save_settings` 는 디스크 값을 그대로 둔다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<bool>,
 }
 
 impl RemotePrefs {

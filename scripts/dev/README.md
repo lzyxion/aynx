@@ -335,13 +335,19 @@ node scripts/dev/run-harness.mjs query-edit-harness.mjs <outdir> --size 1400x900
 
 ```bash
 node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900
-#   → qt1-remote-placeholder · qt2-remote-taken · qt3-main-lent · qt4-phone-placeholder (.png)
+#   → qt1-remote-placeholder · qt2-remote-taken · qt3-main-lent · qt4-phone-placeholder ·
+#     qt5~qt10(로컬 서버 보기 — 자리 표시 · 꺼짐 · 틀로 보는 중 · 다른 대상 · 폰 둘) (.png)
+node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900 -- --only=relay   # 판 2b 와 폰의 그 판만
 ```
 
 - 메인 PC 창 — E `moved{remote:true}` = 빌려준 배너 · [되찾기] · 편집기 `aria-readonly` · 실행 꺼짐 · 탭 줄 inert · 빌려준 동안 온 `queryTabs` 만 명세에 적고
   [되찾기](`db_open` takeover 한 번)가 그 탭 · 글로 선다 · `[takeover-busy]` = 빌려준 상태 + 안내 F `returned` = takeover 없는 열기 G 처음 열기 `[db-lent]` = 조용히 빌려준 상태
 - 원격 창 — A 자리 표시 · [가져오기]([따로 열기] 없음 · 누르기 전 `db_open` 없음) → `db_open(takeover, query:<같은 tileKey>)` 한 번 · 거울의 탭 · 글 B `[takeover-busy]` =
   자리 표시 + 안내 D 탭 더하기 = `mirror_request{queryTabs}` · 데이터 탭 셀 편집 → `db_edit_apply` C 내 회차 `moved` 무시 · 남의 회차 = 자리 표시 · `db_close` 없음 · 폰 400 = 자리 표시가 화면 안
+- 원격 창 브라우저 타일(판 2b · 로컬 서버 보기) — 루프백 http 의 [여기서 보기] · [새 탭에서 열기] · 새 탭 순서(빈 창 → 표 → `opener` 끊기) ·
+  틀(`sandbox` 에 `allow-top-navigation` · `allow-popups-to-escape-sandbox` 없음 · `src` = 표) · 새로고침 · 닫기 · 거절 = 누르기 전 + 오류 줄 ·
+  한 창에 대상 하나(다른 대상이 가져가면 앞 타일은 안내 글 · 같은 대상 둘은 함께 · 링크로 다른 대상을 열면 걷힘) · 꺼짐 · 링크. 표는
+  `window.__ticketUrl`(없으면 `127.0.0.1:9` — 틀이 바깥으로 나가지 않는다) · `window.__ticketReject` 로 고른다. 틀 안을 눌렀을 때의 초점 타일은 관찰만
 - 판마다(메인 PC · 원격 · 폰) 콘솔 오류 · 예외 · Svelte 경고 0 — `binding_property_non_reactive` 는 query-edit 처럼 수만 찍는다.
 
 ## msg-actions-harness.mjs — 대화의 말 복사 (사이드 채팅)

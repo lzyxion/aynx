@@ -90,10 +90,12 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 11. **원격 타일에는 MCP 토큰을 주지 않는다** — 신호 전용 토큰만. `ssh/open.rs` · `remote_signal_file.rs` → [전문 11](docs/invariants.md#inv-11)
 12. 에이전트 포워딩은 **호스트별 옵트인(기본 꺼짐)**, 헤드리스 위임 접속에는 없다. → [전문 12](docs/invariants.md#inv-12)
 13. **원격 웹 클라이언트는 tailnet 안 브라우저만** — 관문은 127.0.0.1, 노출은 `tailscale serve`(Funnel 없음), **앱 명령의 문은
-    `remote/deny.rs` 하나.** tailnet 밖에서 앱에 닿는 길은 메신저 다리 하나뿐이다(전문 4 의 범위만). `remote/` → [전문 13](docs/invariants.md#inv-13)
+    `remote/deny.rs` 하나.** tailnet 밖에서 앱에 닿는 길은 메신저 다리 하나뿐이다(전문 4 의 범위만). 원격 기기가 메인 PC 의 로컬 서버를 여는 길은
+    **중계 하나**(메인 PC 에서만 켬 · 기본 꺼짐 · 루프백만). `remote/` → [전문 13](docs/invariants.md#inv-13)
 14. OS 자격증명 저장은 **(닫힘) OS 저장소 대신 자체 볼트**. → [전문 14](docs/invariants.md#inv-14)
 15. **브라우저 타일의 페이지에는 앱으로 가는 길이 없다.** IPC 없음 · 따로 프로필 · 주소는 http · https 만 · 권한 거절 · 새 창은 사람 입력
-    뒤에만. 페이지 내용 · 주소는 AI · MCP · 메신저로 나가지 않고 원격 창에는 자리 표시만 간다. `web_tile.rs` · `web_tile/` → [전문 15](docs/invariants.md#inv-15)
+    뒤에만. 페이지 내용 · 주소는 AI · MCP · 메신저로 나가지 않고 원격 창에는 자리 표시만 간다(예외 — 메인 PC 의 로컬 서버는 사람이 누르면
+    격리된 틀에 중계로 뜬다). `web_tile.rs` · `web_tile/` → [전문 15](docs/invariants.md#inv-15)
 
 ## 아키텍처 한눈에
 

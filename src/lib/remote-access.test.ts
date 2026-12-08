@@ -8,6 +8,10 @@ import {
   hostNoteIcon,
   activeDevices,
   logKindKey,
+  relayChip,
+  relayRowState,
+  type RelayRowInput,
+  type RelayStatus,
   remoteAnchorCard,
   remoteStateView,
   type RemoteStateInput,
@@ -74,6 +78,83 @@ describe("Tailscale 연결 줄 상태", () => {
     });
     const connected = input({ serve: { state: "ours" }, savedEnabled: true, savedHost: HOST, flow: { phase: "busy", step: "off" } });
     expect(connectRowState(connected)).toEqual({ state: "busy", step: "off" });
+  });
+});
+
+describe("로컬 서버 보기 줄(relayRowState · relayChip)", () => {
+  const relay = (over: Partial<RelayStatus> = {}): RelayStatus => ({ enabled: false, listening: false, publicPort: 8443, port: 47830, ...over });
+  const st = (r: RelayStatus | undefined): RemoteStatus => ({
+    enabled: true,
+    listening: true,
+    port: 47821,
+    host: "a.b.ts.net",
+    funnel: "off",
+    tailscaleCli: true,
+    relay: r,
+  });
+  const input = (over: Partial<RelayRowInput> = {}): RelayRowInput => ({
+    remote: false,
+    flow: { phase: "idle" },
+    status: st(relay()),
+    serve: null,
+    gatewayReady: true,
+    ...over,
+  });
+  const chip = (i: RelayRowInput) => relayChip(relayRowState(i));
+
+  it("상태를 읽기 전 · 옛 상태(relay 없음)는 확인 중 · 칩 없음", () => {
+    expect(relayRowState(input({ status: null }))).toEqual({ state: "checking" });
+    expect(relayRowState(input({ status: st(undefined) }))).toEqual({ state: "checking" });
+    expect(chip(input({ status: null }))).toBeNull();
+  });
+
+  it("꺼짐 — 관문이 준비되어야 켤 수 있다 · 칩 없음", () => {
+    expect(relayRowState(input())).toEqual({ state: "off" });
+    expect(relayRowState(input({ gatewayReady: false }))).toEqual({ state: "blocked" });
+    expect(chip(input())).toBeNull();
+    expect(chip(input({ gatewayReady: false }))).toBeNull();
+  });
+
+  it("켰고 듣는 중 — 8443 이 우리 것이면 초록 · 어긋나면 경고 · Funnel 은 위험", () => {
+    const on = st(relay({ enabled: true, listening: true }));
+    expect(relayRowState(input({ status: on, serve: { state: "ours" } }))).toEqual({ state: "on", serve: "ours" });
+    expect(chip(input({ status: on, serve: { state: "ours" } }))).toEqual({ tone: "ok", label: "settings.remote.relay.chip.on" });
+    // 판정을 아직 못 읽었으면 들은 사실만으로 초록
+    expect(chip(input({ status: on, serve: null }))?.tone).toBe("ok");
+    expect(chip(input({ status: on, serve: { state: "none" } }))).toEqual({ tone: "warn", label: "settings.remote.relay.chip.noserve" });
+    expect(chip(input({ status: on, serve: { state: "other", target: "x" } }))).toEqual({ tone: "warn", label: "settings.remote.relay.chip.other" });
+    expect(chip(input({ status: on, serve: { state: "unknown" } }))).toEqual({ tone: "warn", label: "settings.remote.relay.chip.unknown" });
+    expect(chip(input({ status: on, serve: { state: "funnel" } }))).toEqual({ tone: "bad", label: "settings.remote.status.funnel.on" });
+    // 관문이 준비되지 않았다는 것은 이미 켠 줄을 막지 않는다(끄기는 늘 된다)
+    expect(relayRowState(input({ status: on, gatewayReady: false })).state).toBe("on");
+  });
+
+  it("켰는데 듣지 않음 — 오류가 있으면 멈춤 · 없으면 여는 중", () => {
+    const stopped = st(relay({ enabled: true, error: "Funnel" }));
+    expect(relayRowState(input({ status: stopped }))).toEqual({ state: "stopped", error: "Funnel" });
+    expect(chip(input({ status: stopped }))).toEqual({ tone: "bad", label: "settings.remote.status.notListening" });
+    expect(relayRowState(input({ status: st(relay({ enabled: true })) }))).toEqual({ state: "starting" });
+    expect(chip(input({ status: st(relay({ enabled: true })) }))?.tone).toBe("idle");
+  });
+
+  it("하는 중과 방금의 답이 앞선다 · 껐는데 serve 가 남으면 그 사실", () => {
+    expect(relayRowState(input({ flow: { phase: "busy", step: "on" } }))).toEqual({ state: "busy", step: "on" });
+    expect(relayRowState(input({ flow: { phase: "confirm", target: "http://127.0.0.1:5173" } }))).toEqual({ state: "other", target: "http://127.0.0.1:5173" });
+    expect(relayRowState(input({ flow: { phase: "admin", message: "m" } }))).toEqual({ state: "admin", message: "m", url: undefined });
+    expect(relayRowState(input({ flow: { phase: "failed", message: "m", retry: "on" } }))).toEqual({ state: "failed", message: "m", retry: "on" });
+    const leftover = { phase: "leftover", serve: "failed", message: "x" } as const;
+    expect(relayRowState(input({ flow: leftover }))).toEqual({ state: "leftover", serve: "failed", message: "x" });
+    // 다시 켜졌으면(다른 창) 남은 답보다 지금 상태
+    expect(relayRowState(input({ flow: leftover, status: st(relay({ enabled: true, listening: true })) })).state).toBe("on");
+  });
+
+  it("원격 창 — 상태만 · 흐름 · serve 판정 · 관문 준비를 보지 않는다", () => {
+    const remote = { remote: true, gatewayReady: false };
+    expect(relayRowState(input({ ...remote }))).toEqual({ state: "off" });
+    expect(relayRowState(input({ ...remote, flow: { phase: "busy", step: "on" } }))).toEqual({ state: "off" });
+    const on = st(relay({ enabled: true, listening: true }));
+    expect(relayRowState(input({ ...remote, status: on, serve: { state: "none" } }))).toEqual({ state: "on", serve: null });
+    expect(chip(input({ ...remote, status: on }))?.tone).toBe("ok");
   });
 });
 
@@ -222,7 +303,7 @@ describe("원격 접속 순수 조각", () => {
   });
 
   it("기록 종류마다 문구 키가 있고 모르는 것은 null", () => {
-    for (const k of ["paired", "unlocked", "unlockFailed", "locked", "connected", "disconnected", "revoked", "disconnectedAll", "reauthorized"]) {
+    for (const k of ["paired", "unlocked", "unlockFailed", "locked", "connected", "disconnected", "revoked", "disconnectedAll", "reauthorized", "relayOpened"]) {
       expect(logKindKey(k)).toBe(`settings.remote.log.${k}`);
     }
     expect(logKindKey("nope")).toBeNull();
