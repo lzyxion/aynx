@@ -1,7 +1,7 @@
 //! 브라우저 타일의 Windows 엔진 — 페이지 표(UI 스레드 thread_local) · 호스트 HWND · 짓기 · 닫기 · 자리 · 앞뒤 · 모서리 · 창 서브클래스.
 //! 새 창(팝업)은 `popup.rs` — 페이지를 닫으면 그 페이지의 팝업도 닫는다.
-//! 불변과 함정은 부모(`web_tile.rs`) 머리말에 있다. [`top_of`] · [`focus_app`] · [`snap`] 밖의 함수는 **UI 스레드에서만** 부른다(표가
-//! thread_local 이라 다른 스레드에서는 빈 표를 본다). [`snap`] 은 `Send` 인 호스트 표(`HOSTS`)만 읽는다.
+//! 불변과 함정은 부모(`web_tile.rs`) 머리말에 있다. [`top_of`] · [`focus_app`] · [`snap`] · [`first_frame`] 밖의 함수는 **UI 스레드에서만**
+//! 부른다(표가 thread_local 이라 다른 스레드에서는 빈 표를 본다). [`snap`] · [`first_frame`] 은 `Send` 인 호스트 표(`HOSTS`)만 읽는다.
 //!
 //! - 표(`PAGES`)를 빌린 채 wry 를 부르지 않는다 — `build_as_child` 는 메시지를 펌프하고, 페이지 drop 은 포커스 사건을 다시 부른다. 그래서 표에서
 //!   **꺼낸 뒤** 놓는다.
@@ -641,6 +641,51 @@ pub(super) fn focus(owner: &str, id: &str) -> Result<(), String> {
 pub(super) fn snap(owner: &str, id: &str) -> Result<Vec<u8>, String> {
     let host = hosts().get(owner, id).ok_or_else(|| miss_message(Miss::NotFound))?;
     super::snap::jpeg(host, || hosts().get(owner, id) == Some(host))
+}
+
+/// Chromium 이 페이지를 그리는 표면 창의 클래스 — 호스트 아래에 생기면 곧 첫 프레임이 선다.
+const SURFACE_CLASS: &str = "Intermediate D3D Window";
+/// 실측(12-08 paintprobe): 콜드 프로필은 자리에 놓은 뒤 30~62ms 에 표면 창이 생기고 그 뒤 26~35ms 에 첫 프레임 — 생긴 뒤 60ms 면 6/6 칠해져 있었다.
+const SURFACE_POLL: Duration = Duration::from_millis(5);
+/// 표면 창을 쓰지 않는 환경(소프트웨어 렌더링 등)에서 열기가 늦어지지 않게 — 넘기면 기다리지 않고 돌아간다.
+const SURFACE_LIMIT: Duration = Duration::from_millis(300);
+const SURFACE_SETTLE: Duration = Duration::from_millis(60);
+
+/// tokio 일꾼에서 — 새 페이지의 첫 프레임이 섰다고 볼 수 있을 때까지 기다린다(구멍을 열기 전에). UI 스레드를 거치지 않고 호스트 표만 읽는다.
+pub(super) async fn first_frame(owner: &str, id: &str) {
+    let start = tokio::time::Instant::now();
+    loop {
+        // 표는 이 문장 안에서 놓는다 — await 너머로 쥐지 않는다.
+        let Some(host) = hosts().get(owner, id) else { return };
+        if has_surface(host) {
+            tokio::time::sleep(SURFACE_SETTLE).await;
+            return;
+        }
+        if start.elapsed() >= SURFACE_LIMIT {
+            return;
+        }
+        tokio::time::sleep(SURFACE_POLL).await;
+    }
+}
+
+fn has_surface(host: isize) -> bool {
+    unsafe extern "system" fn visit(h: HWND, lp: LPARAM) -> BOOL {
+        let mut buf = [0u16; 64];
+        // SAFETY: 자손 창의 클래스 이름을 읽기만 한다.
+        let n = unsafe { GetClassNameW(h, &mut buf) } as usize;
+        if String::from_utf16_lossy(&buf[..n]) == SURFACE_CLASS {
+            // SAFETY: lp 는 아래 `found` 의 주소 — EnumChildWindows 가 돌아오기 전까지만 쓴다.
+            unsafe { *(lp.0 as *mut bool) = true };
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    let mut found = false;
+    // SAFETY: 자손 창을 훑기만 한다(어느 스레드에서나) — 죽은 핸들이면 아무것도 찾지 않는다.
+    unsafe {
+        let _ = EnumChildWindows(Some(hwnd(host)), Some(visit), LPARAM(&mut found as *mut bool as isize));
+    }
+    found
 }
 
 /// 주인 페이지가 아직 있는가 — 팝업을 짓는 사이(메시지 펌프)에 닫혔을 수 있다.

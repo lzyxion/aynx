@@ -4,7 +4,7 @@
 //
 //   node scripts/dev/run-harness.mjs web-bookmarks-harness.mjs <outdir> --size 1280x860
 //     → <outdir>/web-bookmark-toggle.png · web-bookmarks-list.png · web-bookmarks-suggest.png · web-bookmarks-icons.png ·
-//       web-bookmarks-menu.png
+//       web-bookmarks-menu.png · web-bookmarks-drag.png · web-bookmarks-bar-drag.png
 import { reloadBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
@@ -290,10 +290,114 @@ check("⑥ 줄이 빠짐", (await rows()).map((r) => r[0]), ["Example Domain", "
 check("⑥ 저장에서도", (await stored()).map((b) => b.url), ["https://example.com/", "https://svelte.dev/docs/svelte/overview", "http://localhost:3000/"]);
 check("⑥ 메뉴가 걷힘", await ev(`!!document.querySelector('.mark-menu')`), false);
 
+// ── ⑥′ 끌어서 순서 바꾸기 — 이웃이 비켜서고(FLIP) 끄는 자리는 빈칸 · 잔상은 한 축으로만 ───────
+const EX = "https://example.com/";
+const LH = "http://localhost:3000/";
+check("⑥′ 목록 하나", await ev(`document.querySelectorAll('.marks').length`), 1);
+// 작은 타일에서는 셋째 줄이 목록 스크롤 밖이다 — 그 타일을 최대화한다(머리줄의 최대화 단추 중 목록 바로 위의 것)
+await ev(`(() => {
+  const m = document.querySelector('.marks').getBoundingClientRect();
+  const btn = [...document.querySelectorAll('.head-btn.zoom')]
+    .map((b) => ({ b, r: b.getBoundingClientRect() }))
+    .filter(({ r }) => r.bottom <= m.top + 1 && r.left >= m.left - 1 && r.right <= m.right + 1)
+    .sort((a, b) => b.r.bottom - a.r.bottom)[0]?.b;
+  btn?.click();
+})()`);
+await sleep(600);
+const mouse = (type, x, y) =>
+  send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+/** 사람 손처럼 여러 번에 나눠 움직인다 */
+const glide = async (from, to, steps = 8) => {
+  for (let k = 1; k <= steps; k++) {
+    await mouse("mouseMoved", from.x + ((to.x - from.x) * k) / steps, from.y + ((to.y - from.y) * k) / steps);
+    await sleep(40);
+  }
+  await sleep(250);
+};
+const boxOf = (expr) =>
+  ev(`(() => { const r = (${expr})?.getBoundingClientRect(); return r ? JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2, l: r.left, t: r.top, r: r.right, b: r.bottom }) : 'null'; })()`).then(JSON.parse);
+const listItem = (url) => `document.querySelector('.marks [data-web-bookmark="${url}"]')`;
+const listOrder = () => ev(`JSON.stringify([...document.querySelectorAll('.marks [data-web-bookmark]')].map((e) => e.dataset.webBookmark))`).then(JSON.parse);
+const ghostBox = () => boxOf(`document.querySelector('[data-web-bookmark-ghost]')`);
+const oldMarks = () => ev(`document.querySelectorAll('.drop-before, .drop-end, .web .dragging').length`);
+const storedUrls = () => stored().then((l) => l.map((b) => b.url));
+{
+  const n = (await opens()).length;
+  const from = await boxOf(listItem(LH));
+  const head = await boxOf(listItem(EX));
+  await mouse("mousePressed", from.x, from.y);
+  await glide(from, { x: from.x + 40, y: head.t + 3 });
+  check("⑥′ 끄는 동안 미리보기 순서", await listOrder(), [LH, EX, SVELTE]);
+  check("⑥′ 저장은 놓기 전까지 그대로", await storedUrls(), [EX, SVELTE, LH]);
+  check("⑥′ 잔상 · 빈칸 · 옛 강조 없음", [!!(await ghostBox()), await ev(`${listItem(LH)}.classList.contains('lifted')`), await oldMarks()], [true, true, 0]);
+  const g = await ghostBox();
+  check("⑥′ 잔상은 세로로만(가로 고정)", Math.abs(g.l - from.l) <= 1, true);
+  await shot("web-bookmarks-drag.png");
+  await glide({ x: from.x + 40, y: head.t + 3 }, { x: from.x, y: head.t - 60 }, 4);
+  check("⑥′ 잔상은 목록 위로 나가지 않는다", (await ghostBox()).t >= head.t - 1, true);
+  await mouse("mouseMoved", from.x, head.t + 3);
+  await sleep(200);
+  await mouse("mouseReleased", from.x, head.t + 3);
+  await sleep(700);
+  check("⑥′ 놓으면 커밋", await storedUrls(), [LH, EX, SVELTE]);
+  check("⑥′ 목록도 그 순서 · 잔상 · 빈칸이 걷힘", [await listOrder(), await ghostBox(), await ev(`document.querySelectorAll('.marks .lifted').length`)], [[LH, EX, SVELTE], null, 0]);
+  check("⑥′ 놓은 뒤 누르기로 열리지 않는다", (await opens()).length, n);
+}
+{
+  const n = (await opens()).length;
+  const from = await boxOf(listItem(SVELTE));
+  const head = await boxOf(listItem(LH));
+  await mouse("mousePressed", from.x, from.y);
+  await glide(from, { x: from.x, y: head.t + 3 });
+  check("⑥′ 취소 전 미리보기", await listOrder(), [SVELTE, LH, EX]);
+  await ev(`window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 }))`);
+  await sleep(700);
+  check("⑥′ 취소하면 제자리 · 저장 그대로", [await listOrder(), await storedUrls(), await ghostBox()], [[LH, EX, SVELTE], [LH, EX, SVELTE], null]);
+  await mouse("mouseReleased", from.x, head.t + 3);
+  await sleep(300);
+  check("⑥′ 취소 뒤 놓기는 아무것도 안 한다", [await storedUrls(), (await opens()).length], [[LH, EX, SVELTE], n]);
+}
+// 북마크 바 — 페이지가 바로 아래 서므로 잔상은 바 안에서 가로로만
+await ev(`(async () => { (await ${MARKS}).setWebBookmarksBarShown(true); })()`);
+const BAR = `document.querySelector('.marks').closest('.web').querySelector('.bm-track')`;
+check("⑥′ 북마크 바가 선다", await waitFor(`(${BAR})?.querySelectorAll('[data-web-bookmark]:not(.bm-hidden)').length === 3`), true);
+{
+  const barItem = (url) => `(${BAR}).querySelector('[data-web-bookmark="${url}"]')`;
+  const barOrder = () => ev(`JSON.stringify([...(${BAR}).querySelectorAll('[data-web-bookmark]:not(.bm-hidden)')].map((e) => e.dataset.webBookmark))`).then(JSON.parse);
+  const from = await boxOf(barItem(LH));
+  const next = await boxOf(barItem(EX));
+  await mouse("mousePressed", from.x, from.y);
+  await glide(from, { x: next.r - 2, y: from.y + 80 });
+  check("⑥′ 바 — 끄는 동안 미리보기 순서", await barOrder(), [EX, LH, SVELTE]);
+  check("⑥′ 바 — 목록 표면은 그대로", await listOrder(), [LH, EX, SVELTE]);
+  const g = await ghostBox();
+  const track = await boxOf(BAR);
+  check("⑥′ 바 — 잔상은 가로로만 · 바 안", [Math.abs(g.t - from.t) <= 1, g.l >= track.l - 1 && g.r <= track.r + 1], [true, true]);
+  await shot("web-bookmarks-bar-drag.png");
+  await mouse("mouseReleased", next.r - 2, from.y + 80);
+  await sleep(700);
+  check("⑥′ 바 — 놓으면 커밋", [await storedUrls(), await barOrder(), await ghostBox()], [[EX, LH, SVELTE], [EX, LH, SVELTE], null]);
+}
+await ev(`(async () => { (await ${MARKS}).setWebBookmarksBarShown(false); })()`);
+await waitFor(`!document.querySelector('.bm-track')`);
+await ev(`document.querySelector('.head-btn.zoom.on')?.click()`);
+await sleep(600);
+
 // ── ⑦ 다른 창이 바꾼 값 ──────────────────────────────────────────────────
+{
+  const from = await boxOf(listItem(EX));
+  check("⑦ 누를 자리에 그 줄이 보인다", await waitFor(`!!document.elementFromPoint(${from.x}, ${from.y})?.closest('[data-web-bookmark="${EX}"]')`, 3000), true);
+  await mouse("mousePressed", from.x, from.y);
+  await glide(from, { x: from.x, y: from.y + 30 }, 4);
+  check("⑦ 끄는 중", !!(await ghostBox()), true);
+}
 await ev(`window.dispatchEvent(new StorageEvent('storage', { key: 'aynx:web-bookmarks', newValue: JSON.stringify([{ url: 'https://example.net/', title: '다른 창' }]) }))`);
 await sleep(300);
 check("⑦ 다른 창이 쓴 목록을 따른다", (await rows()).map((r) => r[0]), ["다른 창"]);
+check("⑦ 끄던 항목이 사라지면 끌기도 조용히 끝난다", await ghostBox(), null);
+await mouse("mouseReleased", 10, 10);
+await sleep(200);
+check("⑦ 놓아도 목록 그대로", (await rows()).map((r) => r[0]), ["다른 창"]);
 
 // ── ⑧ 타일 아이콘을 걷는 때 ─────────────────────────────────────────────
 const heads = (await headIcons())[0];

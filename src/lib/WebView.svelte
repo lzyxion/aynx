@@ -72,16 +72,19 @@
   import {
     MAX_WEB_BOOKMARKS,
     bookmarkAddress,
-    bookmarkDragDropBefore,
+    bookmarkDragSlots,
+    bookmarkDropBefore,
     bookmarkFrom,
     bookmarkName,
     bookmarkOpenBeside,
     bookmarkToolAction,
     bookmarkUrlFromTool,
     fitBookmarkBar,
+    moveBookmark,
     suggestBookmarks,
     type WebBookmark,
   } from "$lib/web/bookmarks";
+  import { insertIndexAt, measureStarts, playFlip } from "$lib/flip";
   import {
     addWebBookmark,
     isWebBookmarked,
@@ -841,18 +844,35 @@
   let renameModalEl = $state<HTMLDivElement | null>(null);
   let renameInputEl = $state<HTMLInputElement | null>(null);
 
+  // 끄는 동안 두 표면은 미리보기 순서(`dragList`)로 그리고 이웃은 FLIP 으로 비켜선다 — 끄는 항목 자리는 빈칸, 커서는 잔상이 따라간다
+  type MarkSurface = "bar" | "empty";
+  let marksInEl = $state<HTMLDivElement | null>(null);
   let dragUrl = $state<string | null>(null);
-  let dragSurface = $state<"bar" | "empty" | null>(null);
-  let dropBefore = $state<string | null | undefined>(undefined);
+  let dragSurface = $state<MarkSurface | null>(null);
+  /** `moveBookmark` 의 `beforeUrl` — 미리보기 순서는 커밋된 목록에서 늘 다시 만든다(다른 창이 목록을 바꿔도 어긋나지 않게) */
+  let dragBefore = $state<string | null>(null);
+  let ghost = $state<{ x: number; y: number; w: number; h: number } | null>(null);
   let suppressClick = false;
   let dragSession: {
     url: string;
-    surface: "bar" | "empty";
+    surface: MarkSurface;
     startX: number;
     startY: number;
     active: boolean;
+    /** 항목 안에서 잡은 자리 */
+    ox: number;
+    oy: number;
+    /** 잔상은 한 축으로만 움직인다 — `fixed` = 다른 축 자리 · `lo`~`hi` = 움직이는 축의 범위 */
+    fixed: number;
+    lo: number;
+    hi: number;
   } | null = null;
   let dragClean: (() => void) | null = null;
+
+  const dragList = $derived(dragUrl !== null ? moveBookmark(webBookmarks(), dragUrl, dragBefore) : null);
+  const barMarks = $derived(dragSurface === "bar" && dragList ? dragList : webBookmarks());
+  const emptyMarks = $derived(dragSurface === "empty" && dragList ? dragList : webBookmarks());
+  const dragMark = $derived(dragUrl !== null ? (webBookmarks().find((b) => b.url === dragUrl) ?? null) : null);
 
   function clearDragListeners(): void {
     dragClean?.();
@@ -860,60 +880,111 @@
     dragSession = null;
     dragUrl = null;
     dragSurface = null;
-    dropBefore = undefined;
+    dragBefore = null;
+    ghost = null;
   }
 
-  function measureDropBefore(surface: "bar" | "empty", ev: PointerEvent): string | null | undefined {
-    const host = surface === "bar" ? bmTrackEl : marksEl;
-    if (!host) return undefined;
-    const buttons = Array.from(host.querySelectorAll<HTMLElement>("[data-web-bookmark]"));
-    const items = surface === "bar" ? buttons.slice(0, bmVisible) : buttons;
-    const rects = items
-      .map((el) => {
-        const url = el.getAttribute("data-web-bookmark");
-        if (!url) return null;
-        const r = el.getBoundingClientRect();
-        return surface === "bar" ? { url, start: r.left, size: r.width } : { url, start: r.top, size: r.height };
-      })
-      .filter((x): x is { url: string; start: number; size: number } => x !== null);
-    const hit = bookmarkDragDropBefore(rects, surface === "bar" ? ev.clientX : ev.clientY);
-    if (hit !== null) return hit;
-    return surface === "bar" ? (bmOverflow[0]?.url ?? null) : null;
+  // 다른 창이 끄는 항목을 지웠으면 조용히 끝낸다
+  $effect(() => {
+    const url = dragUrl;
+    if (url !== null && dragMark === null) untrack(clearDragListeners);
+  });
+
+  function markHost(surface: MarkSurface): HTMLElement | null {
+    return surface === "bar" ? bmTrackEl : marksInEl;
   }
 
-  function startMarkDrag(ev: PointerEvent, url: string, surface: "bar" | "empty"): void {
+  async function flipMarks(surface: MarkSurface, change: () => void, pop: string | null = null): Promise<void> {
+    const host = markHost(surface);
+    const axis = surface === "bar" ? "x" : "y";
+    const before = host ? measureStarts(host, axis) : null;
+    change();
+    if (!host || !before) return;
+    await tick();
+    if (host.isConnected) playFlip(host, before, pop, axis);
+  }
+
+  function beginMarkDrag(s: NonNullable<typeof dragSession>): boolean {
+    const host = markHost(s.surface);
+    const el = host?.querySelector<HTMLElement>(`[data-web-bookmark="${CSS.escape(s.url)}"]`);
+    if (!host || !el) return false;
+    const r = el.getBoundingClientRect();
+    s.ox = s.startX - r.left;
+    s.oy = s.startY - r.top;
+    if (s.surface === "bar") {
+      // 바 아래는 앱 위에 서는 페이지(네이티브 창)라 그리로 나간 잔상은 가려진다 — 바 안에서 가로로만
+      const track = host.getBoundingClientRect();
+      s.fixed = r.top;
+      s.lo = track.left;
+      s.hi = track.right - r.width;
+    } else {
+      const all = host.querySelectorAll<HTMLElement>("[data-web-bookmark]");
+      const first = all[0]!.getBoundingClientRect();
+      const last = all[all.length - 1]!.getBoundingClientRect();
+      const view = marksEl?.getBoundingClientRect();
+      s.fixed = r.left;
+      s.lo = Math.max(first.top, view?.top ?? -Infinity);
+      s.hi = Math.min(last.bottom, view?.bottom ?? Infinity) - r.height;
+    }
+    ghost = { x: r.left, y: r.top, w: r.width, h: r.height };
+    const list = webBookmarks();
+    dragBefore = list[list.findIndex((b) => b.url === s.url) + 1]?.url ?? null;
+    dragSurface = s.surface;
+    dragUrl = s.url;
+    return true;
+  }
+
+  function moveMarkDrag(s: NonNullable<typeof dragSession>, x: number, y: number): void {
+    const clamp = (v: number) => Math.max(s.lo, Math.min(v, s.hi));
+    if (ghost) ghost = s.surface === "bar" ? { ...ghost, x: clamp(x - s.ox), y: s.fixed } : { ...ghost, x: s.fixed, y: clamp(y - s.oy) };
+    const host = markHost(s.surface);
+    if (!host) return;
+    const order = (s.surface === "bar" ? barMarks : emptyMarks).map((b) => b.url);
+    const slots = bookmarkDragSlots(order, s.url, s.surface === "bar" ? bmVisible : order.length);
+    const axis = s.surface === "bar" ? "x" : "y";
+    const before = bookmarkDropBefore(slots, insertIndexAt(host, slots.rest, axis === "x" ? x : y, axis));
+    if (before !== dragBefore) void flipMarks(s.surface, () => (dragBefore = before));
+  }
+
+  function startMarkDrag(ev: PointerEvent, url: string, surface: MarkSurface): void {
     if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || markMenu !== null) return;
     clearDragListeners();
-    const s = { url, surface, startX: ev.clientX, startY: ev.clientY, active: false };
+    const s = { url, surface, startX: ev.clientX, startY: ev.clientY, active: false, ox: 0, oy: 0, fixed: 0, lo: 0, hi: 0 };
     dragSession = s;
     const onMove = (me: PointerEvent) => {
       if (dragSession !== s) return;
       if (!s.active) {
         if (Math.hypot(me.clientX - s.startX, me.clientY - s.startY) < 5) return;
+        if (!beginMarkDrag(s)) return clearDragListeners();
         s.active = true;
-        dragUrl = s.url;
-        dragSurface = s.surface;
       }
-      dropBefore = measureDropBefore(s.surface, me);
+      moveMarkDrag(s, me.clientX, me.clientY);
     };
     const onEnd = () => {
       if (dragSession !== s) return;
-      const committed = s.active;
-      const before = dropBefore;
-      clearDragListeners();
-      if (committed) {
-        suppressClick = true;
-        setTimeout(() => (suppressClick = false), 0);
-        if (before !== undefined) moveWebBookmark(s.url, before);
-      }
+      if (!s.active) return clearDragListeners();
+      const before = dragBefore;
+      suppressClick = true;
+      setTimeout(() => (suppressClick = false), 0);
+      void flipMarks(s.surface, () => {
+        moveWebBookmark(s.url, before);
+        clearDragListeners();
+      }, s.url);
+    };
+    const onCancel = () => {
+      if (dragSession !== s) return;
+      if (!s.active) return clearDragListeners();
+      void flipMarks(s.surface, clearDragListeners);
     };
     window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerup", onEnd, true);
-    window.addEventListener("pointercancel", onEnd, true);
+    window.addEventListener("pointercancel", onCancel, true);
+    window.addEventListener("blur", onCancel);
     dragClean = () => {
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerup", onEnd, true);
-      window.removeEventListener("pointercancel", onEnd, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+      window.removeEventListener("blur", onCancel);
     };
   }
 
@@ -1030,9 +1101,10 @@
   let bmVisible = $state<number>(MAX_WEB_BOOKMARKS);
   let morePos = $state<{ left: number; top: number } | null>(null);
   const bmOverflow = $derived(webBookmarks().slice(bmVisible));
-  const barDropEnd = $derived(dragSurface === "bar" && (dropBefore === null || (bmOverflow.length > 0 && dropBefore === bmOverflow[0]?.url)));
 
   function measureBookmarkBar(): void {
+    // 끄는 동안 재면 미리보기 순서에 따라 넘침 개수가 흔들린다 — 끝나면 아래 효과가 다시 잰다
+    if (dragSurface === "bar") return;
     const bar = bmBarEl;
     const track = bmTrackEl;
     if (!bar || !track) {
@@ -1649,18 +1721,17 @@
         <span class="bm-empty">{t("pane.web.bookmarksBar.empty")}</span>
       {:else}
         <div class="bm-track" bind:this={bmTrackEl}>
-          {#each webBookmarks() as mark, i (mark.url)}
+          {#each barMarks as mark, i (mark.url)}
             <button
               type="button"
               class="bm-item"
               class:active={markUrl === mark.url}
               class:menued={markMenu?.url === mark.url && markMenu.from === "bar"}
-              class:dragging={dragUrl === mark.url && dragSurface === "bar"}
-              class:drop-before={dragSurface === "bar" && dropBefore === mark.url && dragUrl !== mark.url}
-              class:drop-end={barDropEnd && i === bmVisible - 1 && dragUrl !== mark.url}
+              class:lifted={dragUrl === mark.url && dragSurface === "bar"}
               class:bm-hidden={i >= bmVisible}
               aria-hidden={i >= bmVisible ? "true" : undefined}
               tabindex={i >= bmVisible ? -1 : undefined}
+              data-flip-id={i < bmVisible ? mark.url : undefined}
               data-web-bookmark={mark.url}
               title={mark.url}
               onmousedown={(ev) => {
@@ -1748,16 +1819,15 @@
     {:else if page === null && pending === ""}
       {#if webBookmarks().length > 0}
         <div class="marks" data-web-bookmarks bind:this={marksEl}>
-          <div class="marks-in" role="group" aria-label={t("pane.web.bookmarks")}>
+          <div class="marks-in" role="group" aria-label={t("pane.web.bookmarks")} bind:this={marksInEl}>
             <h4 class="marks-head">{t("pane.web.bookmarks")}</h4>
-            {#each webBookmarks() as mark, i (mark.url)}
+            {#each emptyMarks as mark (mark.url)}
               <button
                 type="button"
                 class="mark"
                 class:menued={markMenu?.url === mark.url && markMenu.from === "empty"}
-                class:dragging={dragUrl === mark.url && dragSurface === "empty"}
-                class:drop-before={dragSurface === "empty" && dropBefore === mark.url && dragUrl !== mark.url}
-                class:drop-end={dragSurface === "empty" && dropBefore === null && i === webBookmarks().length - 1 && dragUrl !== mark.url}
+                class:lifted={dragUrl === mark.url && dragSurface === "empty"}
+                data-flip-id={mark.url}
                 data-web-bookmark={mark.url}
                 title={mark.url}
                 onmousedown={(ev) => {
@@ -1799,6 +1869,48 @@
     {/if}
   </div>
 </div>
+
+<!-- 끌기 잔상 — 바 · 목록 안에만 머물러 페이지와 겹치지 않으니 떠 있는 면 표식(`data-float`)을 달지 않는다 -->
+{#if ghost && dragMark}
+  {#if dragSurface === "bar"}
+    <span
+      class="bm-item mark-ghost"
+      aria-hidden="true"
+      data-web-bookmark-ghost
+      style:left="{ghost.x}px"
+      style:top="{ghost.y}px"
+      style:width="{ghost.w}px"
+      style:height="{ghost.h}px"
+    >
+      {#if dragMark.icon}
+        <img class="bm-ico" src={dragMark.icon} alt="" draggable="false" />
+      {:else}
+        <UiIcon name="globe" size={14} />
+      {/if}
+      <span class="bm-name">{bookmarkName(dragMark)}</span>
+    </span>
+  {:else}
+    <span
+      class="mark mark-ghost"
+      aria-hidden="true"
+      data-web-bookmark-ghost
+      style:left="{ghost.x}px"
+      style:top="{ghost.y}px"
+      style:width="{ghost.w}px"
+      style:height="{ghost.h}px"
+    >
+      <span class="mark-lead" class:pic={dragMark.icon !== undefined}>
+        {#if dragMark.icon}
+          <img src={dragMark.icon} alt="" draggable="false" />
+        {:else}
+          <UiIcon name="globe" size={16} />
+        {/if}
+      </span>
+      <span class="mark-name">{bookmarkName(dragMark)}</span>
+      <span class="mark-host">{webHost(dragMark.url)}</span>
+    </span>
+  {/if}
+{/if}
 
 {#if morePos && bmOverflow.length > 0}
   <div
@@ -2170,6 +2282,7 @@
   }
 
   .marks-in {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -2208,16 +2321,21 @@
     background: color-mix(in srgb, var(--fg-1) var(--state-hover), transparent);
   }
 
-  .mark.dragging {
-    opacity: 0.45;
+  /* 자리(크기)는 남긴다 — 그 빈칸이 곧 놓일 자리다 */
+  .mark.lifted,
+  .bm-item.lifted {
+    visibility: hidden;
   }
 
-  .mark.drop-before {
-    box-shadow: inset 0 2px 0 var(--accent);
-  }
-
-  .mark.drop-end {
-    box-shadow: inset 0 -2px 0 var(--accent);
+  .mark-ghost.mark,
+  .mark-ghost.bm-item {
+    position: fixed;
+    z-index: 104;
+    box-sizing: border-box;
+    color: var(--fg-1);
+    background: var(--surface-raised-solid);
+    box-shadow: var(--shadow-tile);
+    pointer-events: none;
   }
 
   .mark:focus-visible {
@@ -2291,7 +2409,9 @@
     background: var(--tile-inner, var(--bg-panel));
   }
 
+  /* `insertIndexAt` 이 칩의 offsetLeft 를 이 줄 기준으로 잰다(목록은 `.marks-in`) */
   .bm-track {
+    position: relative;
     flex: 1 1 0;
     min-width: 0;
     display: flex;
@@ -2327,18 +2447,6 @@
   .bm-item.active {
     color: var(--fg-1);
     background: color-mix(in srgb, var(--fg-1) var(--state-hover), transparent);
-  }
-
-  .bm-item.dragging {
-    opacity: 0.45;
-  }
-
-  .bm-item.drop-before {
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
-
-  .bm-item.drop-end {
-    box-shadow: inset -2px 0 0 var(--accent);
   }
 
   .bm-item:focus-visible,

@@ -4,7 +4,8 @@ import {
   BOOKMARK_TOOL_PREFIX,
   MAX_WEB_BOOKMARKS,
   bookmarkAddress,
-  bookmarkDragDropBefore,
+  bookmarkDragSlots,
+  bookmarkDropBefore,
   bookmarkFrom,
   bookmarkName,
   bookmarkOpenBeside,
@@ -229,17 +230,29 @@ describe("북마크 이름 바꾸기 · 순서 바꾸기 · 옆 타일 판정", 
     expect(moveBookmark(list, "https://missing.example/", A.url)).toBe(list);
   });
 
-  it("bookmarkDragDropBefore — 반쪽 기준 놓을 자리", () => {
-    const items = [
-      { url: A.url, start: 0, size: 80 },
-      { url: B.url, start: 82, size: 100 },
-    ];
-    expect(bookmarkDragDropBefore(items, 10)).toBe(A.url);
-    expect(bookmarkDragDropBefore(items, 39)).toBe(A.url);
-    expect(bookmarkDragDropBefore(items, 40)).toBe(B.url);
-    expect(bookmarkDragDropBefore(items, 131)).toBe(B.url);
-    expect(bookmarkDragDropBefore(items, 132)).toBeNull();
-    expect(bookmarkDragDropBefore([], 0)).toBeNull();
+  it("bookmarkDragSlots — 보이는 것 중 끄는 항목을 뺀 나머지 · 맨 뒤 = 첫 넘침 항목 앞", () => {
+    const D = "https://d.example/";
+    const order = [A.url, B.url, C.url, D];
+    expect(bookmarkDragSlots(order, B.url, 4)).toEqual({ rest: [A.url, C.url, D], end: null });
+    expect(bookmarkDragSlots(order, B.url, 3)).toEqual({ rest: [A.url, C.url], end: D });
+    expect(bookmarkDragSlots(order, C.url, 3)).toEqual({ rest: [A.url, B.url], end: D });
+    expect(bookmarkDragSlots(order, A.url, 0)).toEqual({ rest: [], end: B.url });
+    expect(bookmarkDragSlots([A.url], A.url, 1)).toEqual({ rest: [], end: null });
+  });
+
+  it("bookmarkDropBefore + moveBookmark — 미리보기 순서", () => {
+    const list = [A, B, C];
+    const urls = (l: readonly WebBookmark[]) => l.map((b) => b.url);
+    const slots = bookmarkDragSlots(urls(list), C.url, 3);
+    expect(bookmarkDropBefore(slots, 0)).toBe(A.url);
+    expect(urls(moveBookmark(list, C.url, bookmarkDropBefore(slots, 0)))).toEqual([C.url, A.url, B.url]);
+    expect(bookmarkDropBefore(slots, 1)).toBe(B.url);
+    expect(bookmarkDropBefore(slots, 2)).toBeNull();
+    expect(moveBookmark(list, C.url, bookmarkDropBefore(slots, 2))).toBe(list);
+    // 북마크 바에 둘만 보이면 맨 뒤 = 넘친 C 앞 — 넘침 항목 뒤로 숨지 않는다
+    const bar = bookmarkDragSlots(urls(list), A.url, 2);
+    expect(bookmarkDropBefore(bar, 5)).toBe(C.url);
+    expect(urls(moveBookmark(list, A.url, bookmarkDropBefore(bar, 5)))).toEqual([B.url, A.url, C.url]);
   });
 
   it("bookmarkOpenBeside — 중간 클릭 또는 Ctrl/Meta 클릭", () => {

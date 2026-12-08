@@ -35,6 +35,8 @@
 //! - 페이지가 키보드를 쥐면 앱 단축키는 `AcceleratorKeyPressed` 에서 가로채 사건 `key` 로 넘긴다 — 창마다 프런트가 보낸 조합만(`keys.rs`).
 //! - **찍기(`web_tile_snap`)에 `on_ui` 를 넣지 않는다** — 조작이 시작될 때 UI 스레드가 수십 ms 막혀 앞뒤 `on_ui` 가 찍기를 문(120ms)
 //!   밖으로 밀었다(12-06 실측). 호스트 표(`HOSTS`)는 `PAGES` 와 함께 넣고 빼고, 그 표를 쥔 채 찍지 않는다.
+//! - **열기(`web_tile_open`)는 첫 프레임을 기다린 뒤 돌아온다**(`win.rs` `first_frame` — 호스트 아래 Chromium 표면 창을 본다). 빼면 콜드
+//!   프로필의 첫 열기에 프런트가 연 구멍으로 바탕 화면이 비친다(`open()` 이 돌아올 때 아직 칠하지 않았다 — 12-08 실측).
 //! - 페이지 짓기(`build_as_child`)는 메시지를 펌프한다 — 그사이 다른 명령 · 창 파괴 · F5 가 끼어들 수 있어 지은 뒤 다시 확인한다.
 //!   표(`RefCell`)를 빌린 채로 wry 를 부르지 않는다.
 //!
@@ -349,6 +351,7 @@ fn focus_app_if(had_focus: bool, webview: &Webview) {
 
 /// 페이지를 연다 — 빈 채로 짓고 웹 메시지를 끈 뒤 `url` 로 간다. 자리는 `rect` 이되 **뒤(HWND_BOTTOM)** 로 둔다 — 앱 페이지의 구멍이
 /// 열린 뒤 프런트가 `web_tile_z(front)` 로 올린다(칠하기 전 컨테이너가 바탕 화면을 비추지 않게). 모서리는 `web_tile_bounds` 가 건다.
+/// 새 페이지의 첫 프레임이 섰다고 볼 수 있을 때까지 기다린 뒤 돌아온다(`win.rs` `first_frame` — 머리말 함정).
 #[tauri::command]
 pub async fn web_tile_open(
     app: AppHandle,
@@ -366,7 +369,10 @@ pub async fn web_tile_open(
     let bg = checked_bg(&bg)?;
     let top = imp::top_of(&webview)?;
     let a = app.clone();
-    on_ui(&app, move || imp::open(&a, imp::Open { owner, id, url, rect, theme, bg, top })).await?
+    let (o, i) = (owner.clone(), id.clone());
+    on_ui(&app, move || imp::open(&a, imp::Open { owner: o, id: i, url, rect, theme, bg, top })).await??;
+    imp::first_frame(&owner, &id).await;
+    Ok(())
 }
 
 /// 자리 + 아래 두 모서리 반지름(논리 px — 0 이면 모서리 없음). 페이지 칸은 타일 머리줄 아래라 위 모서리는 늘 각이다.
@@ -621,6 +627,7 @@ mod imp {
     pub(super) fn open(_app: &AppHandle, _req: Open) -> Result<(), String> {
         Err(unsupported())
     }
+    pub(super) async fn first_frame(_owner: &str, _id: &str) {}
     pub(super) fn bounds(_owner: &str, _id: &str, _rect: Rect, _radius: f64) -> Result<(), String> {
         Err(unsupported())
     }

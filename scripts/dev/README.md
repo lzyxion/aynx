@@ -1005,11 +1005,11 @@ node scripts/dev/run-harness.mjs start-board-mirror-harness.mjs <outdir> --size 
 
 ## web-bookmarks-harness.mjs — 브라우저 타일 북마크
 
-페이지(WebView2 자식 창) 없이 앱 쪽 화면만 본다 — `web_tile_*` 는 스텁이 받고 페이지 사건(`web-tile`)은 하네스가 흘린다. 북마크 없는 빈 타일 · 주소 칸 단추로 더하기/빼기 · 빈 타일 목록 · 주소 칸 제안(`↓` `↑` · Esc · Enter · 고르지 않은 Enter) · 우클릭 메뉴로 빼기 · 다른 창이 쓴 값(`storage`) · 페이지 아이콘(사건 `favicon` 을 흘려 — 더할 때 함께 · 이미 든 북마크에 · 다른 사이트 것은 빼고 · 32px) · 타일 머리줄과 탭의 아이콘(같은 사이트면 잠깐 둠 · 다른 사이트면 바로 걷음). 떠 있는 제안이 실제 페이지 위에 서는지, WebView2 가 실제로 아이콘을 보내는지는 여기서 못 본다(개발 앱 실기).
+페이지(WebView2 자식 창) 없이 앱 쪽 화면만 본다 — `web_tile_*` 는 스텁이 받고 페이지 사건(`web-tile`)은 하네스가 흘린다. 북마크 없는 빈 타일 · 주소 칸 단추로 더하기/빼기 · 빈 타일 목록 · 주소 칸 제안(`↓` `↑` · Esc · Enter · 고르지 않은 Enter) · 우클릭 메뉴로 빼기 · 끌어서 순서 바꾸기(목록 · 북마크 바 — CDP 마우스로 끌어 미리보기 순서 · 빈칸 · 한 축 잔상 · 놓기 커밋 · `pointercancel` 되돌림 · 끄는 중 `storage` 로 항목이 사라지면 조용히 끝남) · 다른 창이 쓴 값(`storage`) · 페이지 아이콘(사건 `favicon` 을 흘려 — 더할 때 함께 · 이미 든 북마크에 · 다른 사이트 것은 빼고 · 32px) · 타일 머리줄과 탭의 아이콘(같은 사이트면 잠깐 둠 · 다른 사이트면 바로 걷음). 떠 있는 제안이 실제 페이지 위에 서는지, WebView2 가 실제로 아이콘을 보내는지는 여기서 못 본다(개발 앱 실기).
 
 ```bash
 node scripts/dev/run-harness.mjs web-bookmarks-harness.mjs <outdir> --size 1280x860
-# <outdir>/web-bookmark-toggle.png · web-bookmarks-list.png · web-bookmarks-suggest.png · web-bookmarks-icons.png · web-bookmarks-menu.png
+# <outdir>/web-bookmark-toggle.png · web-bookmarks-list.png · web-bookmarks-suggest.png · web-bookmarks-icons.png · web-bookmarks-menu.png · web-bookmarks-drag.png · web-bookmarks-bar-drag.png
 ```
 
 ## dock-favorites-mirror-harness.mjs — 원격 창의 하단 독 즐겨찾기 = 메인 PC 목록

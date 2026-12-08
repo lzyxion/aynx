@@ -105,15 +105,25 @@ export function moveBookmark(
   return without;
 }
 
-/** 끄는 포인터 위치가 어느 북마크 항목 앞에 놓일지(`null` 이면 맨 뒤) */
-export function bookmarkDragDropBefore(
-  items: readonly { url: string; start: number; size: number }[],
-  pointer: number,
-): string | null {
-  for (const it of items) {
-    if (pointer < it.start + it.size / 2) return it.url;
-  }
-  return null;
+/**
+ * 끄는 동안 놓일 자리를 고르는 대상 — `order` 는 지금 그린 순서, 앞 `visible` 개만 보인다(북마크 바의 넘침).
+ * `rest` = 보이는 것 중 끄는 항목을 뺀 나머지 · `end` = 보이는 것 맨 뒤에 놓을 때의 `beforeUrl`(첫 넘침 항목 · 없으면 `null`).
+ */
+export function bookmarkDragSlots(
+  order: readonly string[],
+  dragUrl: string,
+  visible: number,
+): { rest: string[]; end: string | null } {
+  const shown = order.slice(0, Math.max(0, visible));
+  return {
+    rest: shown.filter((u) => u !== dragUrl),
+    end: order.slice(shown.length).find((u) => u !== dragUrl) ?? null,
+  };
+}
+
+/** `rest` 의 `at` 번째 앞에 끼울 때 `moveBookmark` 에 줄 `beforeUrl` */
+export function bookmarkDropBefore(slots: { rest: readonly string[]; end: string | null }, at: number): string | null {
+  return at >= 0 && at < slots.rest.length ? slots.rest[at]! : slots.end;
 }
 
 /** 중간 클릭(휠) · Ctrl/Meta+클릭은 현재 타일을 덮지 않고 옆 브라우저 타일로 연다 */

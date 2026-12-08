@@ -3,7 +3,7 @@
   import { cubicOut } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
   import { runOnMenu } from "$lib/browser/menu-runner";
-  import { insertIndexAt, measureLefts, playFlip } from "$lib/flip";
+  import { insertIndexAt, measureStarts, playFlip } from "$lib/flip";
   import HostIcon from "$lib/HostIcon.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import ProjectIcon from "$lib/ProjectIcon.svelte";
@@ -135,7 +135,7 @@
   /** `pop` 은 방금 놓인 칸(내려앉는다) */
   async function flipRow(change: () => void, pop: string | null = null): Promise<void> {
     const g = row;
-    const before = g ? measureLefts(g) : null;
+    const before = g ? measureStarts(g) : null;
     change();
     if (!g || !before) return;
     await tick();
@@ -227,7 +227,7 @@
     ev.stopPropagation();
     const before = gap ?? null;
     const g = row;
-    const lefts = g ? measureLefts(g) : null;
+    const lefts = g ? measureStarts(g) : null;
     const result = addDroppedFavorites(kind, (type) => dt.getData(type), before);
     const landed = result.added[0];
     if (landed && g && lefts) void tick().then(() => playFlip(g, lefts, favoriteKey(landed)));

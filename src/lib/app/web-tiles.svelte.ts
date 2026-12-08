@@ -229,7 +229,7 @@ async function applyFavicon(page: WebPage, url: string, png: string): Promise<vo
 
 /** 페이지 바탕을 다시 읽는다 — 투명 · 반투명이면 버린다(틈이 바탕 화면을 비춘다) */
 function refreshWebBg(page: WebPage): void {
-  if (!page.opened) return;
+  // `opened` 를 보지 않는다 — 열기 명령이 첫 프레임을 기다리는 사이 빠른 페이지의 loadEnd 가 먼저 온다(Rust 표에는 이미 있다)
   void invoke<string>("web_tile_bg", { id: page.id })
     .then((raw) => {
       const c = bandColour(raw);

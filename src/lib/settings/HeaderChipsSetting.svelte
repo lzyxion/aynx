@@ -8,7 +8,7 @@
   import { AI_STAGES } from "$lib/delegation";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { moveChip, moveChipTo, type HeaderChipId } from "$lib/header-chips";
-  import { insertIndexAt, measureLefts, playFlip } from "$lib/flip";
+  import { insertIndexAt, measureStarts, playFlip } from "$lib/flip";
   import { resetHeaderChips, setHeaderChipOrder, setHeaderChipShown, settings } from "$lib/settings.svelte.js";
   import type { Key } from "$lib/i18n/keys";
 
@@ -60,7 +60,7 @@
 
   async function flip(change: () => void, pop: HeaderChipId | null = null): Promise<void> {
     const g = groupEl;
-    const before = g ? measureLefts(g) : null;
+    const before = g ? measureStarts(g) : null;
     change();
     if (!g || !before) return;
     await tick();
