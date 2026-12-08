@@ -1313,6 +1313,9 @@ export const pane = {
   "mirror.relay.reloadTip": "처음 연 주소로 다시 엽니다. 페이지 안에서 옮겨 간 주소는 이 창이 읽을 수 없습니다.",
   "mirror.relay.close": "닫기",
   "mirror.relay.off": "메인 PC 의 로컬 서버입니다. 메인 PC 의 설정 › 원격 접속에서 \"로컬 서버 보기\"를 켜면 이 기기에서 열 수 있습니다.",
+  "mirror.start.title": "메인 PC 의 로컬 서버 보기",
+  "mirror.start.body": "원격 창의 브라우저 타일은 메인 PC 에서 돌고 있는 localhost 서버를 엽니다.",
+  "mirror.start.target": "메인 PC 의 {target}",
   "mirror.relay.blocked": "새 탭을 열지 못했습니다. 이 브라우저의 팝업 차단을 확인하세요.",
   // ── 브라우저 타일 ──
   "web.nav": "페이지 이동",

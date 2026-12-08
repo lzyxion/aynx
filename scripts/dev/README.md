@@ -336,7 +336,9 @@ node scripts/dev/run-harness.mjs query-edit-harness.mjs <outdir> --size 1400x900
 ```bash
 node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900
 #   → qt1-remote-placeholder · qt2-remote-taken · qt3-main-lent · qt4-phone-placeholder ·
-#     qt5~qt10(로컬 서버 보기 — 자리 표시 · 꺼짐 · 틀로 보는 중 · 다른 대상 · 폰 둘) (.png)
+#     qt5~qt10(로컬 서버 보기 — 자리 표시 · 꺼짐 · 틀로 보는 중 · 다른 대상 · 폰 둘) ·
+#     qt11~qt15(로컬 서버 열기 상자 — 풀이 · 최근 · 잘못된 글 · 꺼짐 · 폰) ·
+#     qt16~qt19(빈 브라우저 타일 시작 화면 — 풀이 · 보는 중 · 꺼짐 · 폰) (.png)
 node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900 -- --only=relay   # 판 2b 와 폰의 그 판만
 ```
 
@@ -348,6 +350,15 @@ node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400
   틀(`sandbox` 에 `allow-top-navigation` · `allow-popups-to-escape-sandbox` 없음 · `src` = 표) · 새로고침 · 닫기 · 거절 = 누르기 전 + 오류 줄 ·
   한 창에 대상 하나(다른 대상이 가져가면 앞 타일은 안내 글 · 같은 대상 둘은 함께 · 링크로 다른 대상을 열면 걷힘) · 꺼짐 · 링크. 표는
   `window.__ticketUrl`(없으면 `127.0.0.1:9` — 틀이 바깥으로 나가지 않는다) · `window.__ticketReject` 로 고른다. 틀 안을 눌렀을 때의 초점 타일은 관찰만
+- 로컬 서버 열기 상자(L · `LocalServerBox`) — 원격 창 팔레트 `>로컬` → 상자 → `5173` Enter = 같은 새 탭 길(표 `http://localhost:5173/` 한 번) · 최근 줄
+  (`localStorage` `aynx.remote.relayRecent` · 표가 거절된 주소는 넣지 않음) · 최근 줄 클릭 · 잘못된 글(`192.168.0.10:3000` · `https://localhost`)은 창 없이 까닭 줄 ·
+  중계 꺼짐 = 안내 + 입력 막힘. 폰은 시트 "기타" 의 줄 → 위쪽 · 가로 꽉 상자 → [열기] · 최근 줄 44px · '뒤로' = 닫힘. 끝에 메인 PC 창을 띄워
+  팔레트에 그 명령이 없는지 본다(`--only=relay` 에서도)
+- 원격 창 브라우저 타일(S · 2단계) — 독의 `[data-launch="web"]` = `mirror_request` `openPane`(종류 `web` · 주소 없음) 한 번 · 빈 브라우저 타일 거울 = 시작 화면
+  (`[data-mirror-relay-start]`) → 포트 Enter = 표 한 번 · 틀 · 최근 맨 앞 · 메인 PC 로 가는 요청 없음 → ✕ = 시작 화면(칸에 주소) → [새 탭에서 열기] = 빈 창 → 표 →
+  이동 · 잘못된 글 = 표 · 창 없이 까닭 줄 · 최근 칩 · 다른 타일로 갔다 오면 틀 없이 마지막 글 · 꺼짐 = 안내 + 막힘 · 메인 PC 가 루프백 주소를 넣으면 지금의
+  자리 표시(단추 둘) · 비 루프백이면 [이 기기에서 열기]. 폰은 같은 시작 화면(저절로 포커스 없음 · 44px) · 시트 "새 타일" 에 브라우저 없음. 메인 PC 창의 빈
+  브라우저 타일에는 시작 화면이 없다
 - 판마다(메인 PC · 원격 · 폰) 콘솔 오류 · 예외 · Svelte 경고 0 — `binding_property_non_reactive` 는 query-edit 처럼 수만 찍는다.
 
 ## msg-actions-harness.mjs — 대화의 말 복사 (사이드 채팅)

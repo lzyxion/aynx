@@ -291,6 +291,20 @@ it("두 대상의 워크스페이스가 다르면 배치를 바꾸지 않는다"
   expectSameHome();
 });
 
+it("메인 PC — 원격 창이 연 브라우저 타일은 늘 빈 주소로 서고 · 브라우저 타일 분할은 거절한다", () => {
+  const { hidden, a, expectSameHome } = hiddenLayout();
+  // 받는 문(`parseLayoutRequest`)을 지나지 않고 들어와도 주소는 따라오지 않는다
+  const page = { id: "x", kind: "web", web: { url: "http://localhost:5173/", title: "Vite" } } satisfies PaneSpec;
+  expect(apply({ op: "openPane", tab: key(hidden), near: key(a), pane: page })).toBeNull();
+  expect(apply({ op: "replaceTree", tile: key(a), root: { type: "split", dir: "row", ratio: 0.5, a: leafOf(page), b: leafOf(newLocalPane()) } })).toBeNull();
+  const webs = listPanes(hidden.root).filter((p) => p.kind === "web");
+  expect(webs).toHaveLength(2);
+  for (const w of webs) expect(w.web).toEqual({ url: "" });
+  expect(apply({ op: "split", tile: key(webs[0]), dir: "row" })).toBe("[mirror-invalid]");
+  expect(apply({ op: "tmuxTile", tile: key(webs[0]), name: null })).toBe("[mirror-invalid]");
+  expectSameHome();
+});
+
 it("트리 교체와 새 탭은 모든 잎에 새 id · 스트림을 단다", () => {
   const { hidden, a, b, expectSameHome } = hiddenLayout();
   const shell = { ...newLocalPane(), path: "C:/test" };

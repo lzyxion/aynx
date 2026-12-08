@@ -60,6 +60,8 @@
   import AiLaunchPicker from "$lib/AiLaunchPicker.svelte";
   import { profileSwitcherVisible } from "$lib/app/profile-switcher.svelte.js";
   import { filePickerVisible } from "$lib/app/file-picker.svelte.js";
+  import LocalServerBox from "$lib/LocalServerBox.svelte";
+  import { localServerBoxVisible } from "$lib/app/local-server-open.svelte.js";
   import Veil from "$lib/Veil.svelte";
   import SnippetPrompt from "$lib/SnippetPrompt.svelte";
   import SnippetSaveDialog from "$lib/SnippetSaveDialog.svelte";
@@ -759,6 +761,10 @@
 
 {#if filePickerVisible()}
   <FilePicker measureCanvas={tileCanvasRect} keybindings={settings.current.keybindings} />
+{/if}
+
+{#if localServerBoxVisible()}
+  <LocalServerBox measureCanvas={tileCanvasRect} />
 {/if}
 
 {#if profileSwitcherVisible()}

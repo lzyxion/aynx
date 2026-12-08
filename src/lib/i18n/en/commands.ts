@@ -36,6 +36,7 @@ export const commands: Record<keyof typeof koCommands, string> = {
   // 브랜치 그래프 (docs/log/2026-09-29-branch-graph.md)
   "palette.action.branchGraph": "Branch graph",
   "palette.action.openDb": "Open a database connection…",
+  "palette.action.openLocalServer": "Open local server…",
   "palette.action.openWeb": "Open browser tile",
   "palette.action.alertsDock": "Dock: Alerts",
   "palette.section.setting": "Settings",

@@ -296,6 +296,48 @@ describe("parseLayoutRequest", () => {
     expect(toWire({ op: "fileUi", tile: "own", hidden: true }, keys)).toBeNull();
   });
 
+  it("빈 브라우저 타일만 — web 칸이 없거나 {} · { url: '' } 일 때만 받고 주소(루프백도) · 다른 칸은 거절", () => {
+    const web = (w?: unknown) => ({ id: "", kind: "web", ...(w === undefined ? {} : { web: w }) });
+    for (const pane of [web(), web({}), web({ url: "" })]) {
+      expect(parseLayoutRequest({ op: "openPane", pane }), JSON.stringify(pane)).not.toBeNull();
+      expect(parseLayoutRequest({ op: "openBeside", tile: "k:a", pane })).not.toBeNull();
+      expect(parseLayoutRequest({ op: "replaceTile", tile: "k:a", pane })).not.toBeNull();
+      expect(parseLayoutRequest({ op: "newTab", pane })).not.toBeNull();
+    }
+    for (const w of [
+      { url: "http://localhost:5173/" }, { url: "http://127.0.0.1:3000" }, { url: "https://a.com/" }, { url: " " },
+      { url: "", title: "x" }, { title: "x" }, { url: 0 }, { url: null }, null, "http://localhost:5173/", [],
+    ]) {
+      const pane = web(w);
+      for (const req of [
+        { op: "openPane", pane }, { op: "openBeside", tile: "k:a", pane }, { op: "replaceTile", tile: "k:a", pane }, { op: "newTab", pane },
+      ]) expect(parseLayoutRequest(req), JSON.stringify(req)).toBeNull();
+    }
+    // 다른 종류에 실린 web 칸도 거절
+    expect(parseLayoutRequest({ op: "openPane", pane: { id: "", kind: "local", web: { url: "" } } })).toBeNull();
+    // 나무 속 — 빈 잎(web 칸 없음)만 · 주소 실린 잎은 거절
+    expect(parseLayoutRequest({ op: "newTab", root: split(leaf(web() as PaneSpec)) })).not.toBeNull();
+    for (const w of [{ url: "http://localhost:5173/" }, { url: "" }]) {
+      const root = split(leaf(web(w) as PaneSpec));
+      expect(parseLayoutRequest({ op: "newTab", root }), JSON.stringify(w)).toBeNull();
+      expect(parseLayoutRequest({ op: "replaceTree", tile: "k:a", root })).toBeNull();
+    }
+  });
+
+  it("보내는 쪽은 브라우저 타일의 주소를 싣지 않고 받는 쪽은 빈 주소로 세운다", () => {
+    const page: PaneSpec = { id: "hpane1", kind: "web", web: { url: "http://localhost:5173/", title: "Vite" } };
+    expect(requestPane(page, keys.tile)).toEqual({ id: "", kind: "web" });
+    const opened = toWire({ op: "openPane", tab: "htab1", pane: page }, keys);
+    expect(opened).toEqual({ op: "openPane", tab: "k:tab1", pane: { id: "", kind: "web" } });
+    expect(parseLayoutRequest(opened)).toEqual(opened);
+    // 나무는 보내기 전에 잎마다 같은 문을 지난다 — 주소 실린 잎이 있으면 통째로 보내지 않는다 · 빈 잎은 web 칸 없이
+    expect(toWire({ op: "newTab", root: split(leaf(page), leaf()) }, keys)).toBeNull();
+    const blank: PaneSpec = { id: "hpane2", kind: "web", web: { url: "" } };
+    expect(toWire({ op: "newTab", root: split(leaf(blank), leaf()) }, keys)).toEqual({ op: "newTab", root: split(leaf({ id: "", kind: "web" }), leaf()) });
+    expect(homePane(page, "pane-50", () => null)).toEqual({ id: "pane-50", kind: "web", web: { url: "" } });
+    expect(homePane({ id: "", kind: "local", web: { url: "http://localhost:5173/" } }, "pane-51", () => null)).not.toHaveProperty("web");
+  });
+
   it("refuses unknown ops and broken shapes", () => {
     for (const bad of [
       null,
@@ -305,7 +347,7 @@ describe("parseLayoutRequest", () => {
       { op: "split", tile: "" },
       { op: "split", tile: "k:a", dir: "diag" },
       { op: "openPane", pane: { id: "" } },
-      // 원격 창은 메인 PC 에 브라우저 타일을 열지 못한다 — 원격 창의 링크는 그 기기의 브라우저로 연다
+      // 주소가 실린 브라우저 타일은 원격 창이 열지 못한다 — 빈 것만(아래 "빈 브라우저 타일" 시험)
       { op: "openPane", pane: { id: "", kind: "web", web: { url: "https://a.com/" } } },
       { op: "openBeside", tile: "k:a", pane: { id: "", kind: "web", web: { url: "https://a.com/" } } },
       { op: "newTab", pane: { id: "", kind: "web", web: { url: "https://a.com/" } } },

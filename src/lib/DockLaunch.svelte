@@ -21,7 +21,6 @@
   import { shortcutTitle } from "$lib/status-items";
   import { settings } from "$lib/settings.svelte.js";
   import { keepAwakeOn, keepAwakeSupported, toggleKeepAwake } from "$lib/app/keep-awake.svelte.js";
-  import { isRemote } from "$lib/ipc";
 
   /**
    * 독의 실행 단추 — 항목은 전부 메뉴 통로(`runOnMenu` · `runAfterClose`)를 지난다: 스냅샷 → (메뉴와 독) 닫기 → 실행(docs/conventions.md).
@@ -80,10 +79,8 @@
   const aiItems = $derived(clis ? offeredAiClis(clis, settings.disabledAgents) : []);
   const noAiInstalled = $derived(clis !== null && noneInstalled(clis));
 
-  /** 브라우저 칸은 원격 창에 없다 — 페이지는 메인 PC 창에만 선다 */
-  const webOn = !isRemote;
-  /** 1줄 아이콘 — 있는 것만 센다(빠지면 셸 칸이 넓어진다) */
-  const topKeys = $derived(["localfs", ...(webOn ? ["web"] : []), ...(keepAwakeSupported() ? ["keep-awake"] : [])]);
+  /** 1줄 아이콘 — 있는 것만 센다(빠지면 셸 칸이 넓어진다). 원격 창의 브라우저 칸은 빈 타일을 연다(원격 창에서는 로컬 서버 보기 시작 화면) */
+  const topKeys = $derived(["localfs", "web", ...(keepAwakeSupported() ? ["keep-awake"] : [])]);
   const BOTTOM_KEYS = ["folder-conversations", "orchestration-start"];
   const iconKeys = $derived([...topKeys, ...BOTTOM_KEYS]);
   /** 1줄 전체 폭을 잰다 — 독 폭만 따르고 칸 배치와 무관해 되먹임이 없다 */

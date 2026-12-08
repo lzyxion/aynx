@@ -134,6 +134,8 @@ export function requestPane(p: PaneSpec, sourceKey: (id: string) => string | nul
     if (key) out.sourcePaneId = key;
     else delete out.sourcePaneId;
   }
+  // 브라우저 타일은 빈 것만 보낸다 — 원격 기기가 적은 주소로 메인 PC 의 페이지를 움직이는 길이 없다
+  delete out.web;
   if (typeof p.cwd === "string" && p.cwd !== "") out.cwd = p.cwd;
   if (typeof p.autorun === "string" && p.autorun !== "") out.autorun = p.autorun;
   if (p.injectMcpToken === true) out.injectMcpToken = true;
@@ -143,6 +145,7 @@ export function requestPane(p: PaneSpec, sourceKey: (id: string) => string | nul
 export function homePane(p: PaneSpec, id: string, sourceId: (key: string) => string | null): PaneSpec {
   const out = requestPane(p, () => null);
   out.id = id;
+  if (out.kind === "web") out.web = { url: "" };
   if (typeof p.sourcePaneId === "string") {
     const home = sourceId(p.sourcePaneId);
     if (home) out.sourcePaneId = home;
@@ -262,9 +265,12 @@ const optStr = (v: unknown, max = MAX_NAME): v is string | undefined =>
 const splitDir = (v: unknown): v is SplitDir => v === "row" || v === "col";
 const side = (v: unknown): v is PaneSide => v === "before" || v === "after";
 const focusDir = (v: unknown): v is FocusDir => v === "left" || v === "right" || v === "up" || v === "down";
-// 원격 창은 브라우저 타일을 만들지 못한다 — 페이지는 메인 PC 화면의 자식 창이다
+/** 원격 창이 여는 브라우저 타일은 빈 것뿐이다 — `web` 칸이 없거나 `{}` · `{ url: "" }` 일 때만. 주소가 실린 것(루프백도)은 거절 */
+const emptyWeb = (w: unknown): boolean =>
+  w === undefined || (isObj(w) && hasOnly(w, ["url"]) && (w.url === undefined || w.url === ""));
 const paneShape = (v: unknown): v is PaneSpec =>
-  isObj(v) && typeof v.kind === "string" && v.kind.length > 0 && byteLength(v.kind) <= 32 && v.kind !== "web";
+  isObj(v) && typeof v.kind === "string" && v.kind.length > 0 && byteLength(v.kind) <= 32 &&
+  (v.kind === "web" ? emptyWeb(v.web) : v.web === undefined);
 const optBool = (v: unknown): boolean => v === undefined || typeof v === "boolean";
 const FILE_UI_KEYS = new Set(["op", "tile", "view", "zoom", "places", "preview", "hidden"]);
 const REPLACE_CHAT_KEYS = new Set(["op", "tile", "expectedChatId", "chat"]);

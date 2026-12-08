@@ -99,7 +99,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 
 ## Browser tiles
 
-- `Ctrl+Shift+S` opens a browser tile with the address bar focused. It does nothing in a remote window.
+- `Ctrl+Shift+S` opens a browser tile with the address bar focused. In a remote window it opens an empty browser tile, which is where you open a [local server on the main PC](remote-web.md#viewing-a-local-server-on-the-main-pc).
 - Edit address `Ctrl+L` · page developer tools `F12` work only while that tile is active, and are changed in the "Browser tiles" group of Settings › Shortcuts.
 - **Bookmarks**: the bookmark button at the end of the address bar saves the current page, and pressing it again removes it. An empty browser tile lists your bookmarks, and typing in the address bar suggests matching ones (`↓` `↑` to pick, `Enter` to open). Right-click a bookmark in the list to remove it. Up to 200. A bookmark shows the site's icon once you have opened the page. The tile header and the tab show the icon of the page that is open.
 - App shortcuts keep working while a page has the keyboard. Editing, finding, printing, zooming and reloading keys stay with the page.

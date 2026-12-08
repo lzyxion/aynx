@@ -240,7 +240,7 @@ export function applyLayoutRequest(req: LayoutRequest, device: string): string |
       const src = at && spec ? findPane(spec.root, at.paneId) : null;
       if (!at || !spec || !src) return fail("missing");
       if (src.kind === "start") return fail("start");
-      // 분할은 같은 종류를 복제한다 — 원격 창은 브라우저 타일을 만들지 못한다(`mirror/request.ts` 의 `paneShape`)
+      // 분할은 같은 종류를 복제한다 — 브라우저 타일은 주소가 따라가므로 막는다(원격 창은 빈 브라우저 타일만 연다 · `mirror/request.ts` 의 `paneShape`)
       if (src.kind === "web") return fail("invalid");
       aimLayoutPane(spec, at.paneId);
       if (req.op === "tmuxTile") {

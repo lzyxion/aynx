@@ -40,6 +40,7 @@ export const commands = {
   // 브랜치 그래프 (docs/log/2026-09-29-branch-graph.md)
   "palette.action.branchGraph": "브랜치 그래프",
   "palette.action.openDb": "DB 연결 열기…",
+  "palette.action.openLocalServer": "로컬 서버 열기…",
   "palette.action.openWeb": "브라우저 타일 열기",
   "palette.action.alertsDock": "독: 알림",
   // 설정 색인 (docs/log/2026-09-25-palette.md)

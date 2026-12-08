@@ -124,8 +124,10 @@ switches tabs or closes a tile, the remote window follows right away.
   - While a query is running on the other side, [Take over] and [Take back] are refused with a notice. Try again when it ends.
   - When the remote window closes or reloads, the main PC takes the connection back on its own.
 - **Browser tiles are not drawn remotely.** The page lives only on the main PC screen. Its place shows the address and title with **Open on this device**,
-  which opens the page in this device's browser. A remote window cannot open new browser tiles, and its links always open in this device's browser.
+  which opens the page in this device's browser. Links in a remote window always open in this device's browser.
   A page on the main PC's own `localhost` needs [Local server view](#viewing-a-local-server-on-the-main-pc).
+  A remote window can open an **empty** browser tile only. In a remote window, an empty browser tile is the place to open a local server,
+  and the address you type there is not sent to the main PC, where the tile stays empty.
 
 ## Viewing a local server on the main PC
 
@@ -136,6 +138,11 @@ browser open it through the app.
    `tailscale serve` on port **8443** of the same name and shows a `:8443 open` chip. Remote access must be connected first.
 2. In a remote window, a browser tile that shows a `localhost` address has two buttons. **View here** shows the server inside the tile.
    **Open in new tab** opens it in a new browser tab at `https://<name>:8443/`. A `localhost` link in a terminal, document or chat opens in a new tab.
+3. To open a server that has no tile or link yet, type its port or address in the remote window:
+   - **On a PC**, open a browser tile from the dock (or **Open browser tile**, `Ctrl+Shift+S`). The empty tile asks for a port or a `localhost` address
+     and has **View here** and **Open in new tab**. The command palette also has **Open local server…**, which opens a new tab.
+   - **On a phone**, tap **+** and then **Open local server**.
+   - `5173`, `localhost:8000/docs` and `127.0.0.1:3000` all work. The last five addresses you opened are kept in this browser only.
 
 - **Inside a tile**, the row above the page shows the server address with **Reload** (opens the first address again), **Open in new tab** and **Close**
   (back to the two buttons). There is no back, forward or address field. Use a new tab when you need them. The page does not load by itself:

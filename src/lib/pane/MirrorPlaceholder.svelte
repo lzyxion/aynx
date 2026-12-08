@@ -4,13 +4,25 @@
   // 브라우저 타일은 페이지가 메인 PC 창의 자식 창이라 거울에 없다 — 따로 열기 대신 이 기기의 브라우저로 연다. 메인 PC 의 루프백 http 는
   // 이 기기에서 그대로 열면 이 기기 자신을 가리키므로 "로컬 서버 보기" 중계로만 연다(새 탭 · 이 타일 안의 틀 — `app/local-relay`).
   // 경고: 틀의 `sandbox` 에 `allow-top-navigation*` · `allow-popups-to-escape-sandbox` 를 넣지 않는다 — 중계된 페이지가 원격 창을 다른 곳으로 보낸다.
-  import { onDestroy } from "svelte";
+  // 빈 브라우저 타일(원격 창이 독 · 팔레트로 연 것)은 "로컬 서버 보기" 시작 화면이다. 적은 주소는 메인 PC 타일로 보내지 않는다 — 이 창의
+  // 메모리 · 이 브라우저의 최근 목록에만 남는다.
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
   import { openOwnInstance, takeOverTile } from "$lib/app/mirror.svelte.js";
-  import { openLocalServer, relayTileOf, stopViewingLocalServer, viewLocalServer, watchRelayStatus } from "$lib/app/local-relay.svelte.js";
+  import { openLocalServer, relayTileOf, relayUsable, stopViewingLocalServer, viewLocalServer, watchRelayStatus } from "$lib/app/local-relay.svelte.js";
+  import {
+    openRelayAddress,
+    relayRecent,
+    relayStartText,
+    rememberRelayRecent,
+    setRelayStartText,
+  } from "$lib/app/local-server-open.svelte.js";
+  import { mobileLayout } from "$lib/app/mobile.svelte.js";
+  import { focusedPane } from "$lib/app/tabs.svelte.js";
   import { webHost } from "$lib/web/url";
   import { relayAuthority, relayTarget } from "$lib/web/relay";
+  import { parseRelayInput, relayLabel } from "$lib/web/relay-input";
   import type { PaneSpec } from "$lib/session";
 
   /** `shown` 거짓 = 다른 탭 · 다른 타일의 최대화 뒤로 숨었다 — 틀로 보기를 걷는다 */
@@ -19,12 +31,26 @@
   const take = $derived(pane.kind === "query");
   const web = $derived(pane.kind === "web");
   const webUrl = $derived(web ? (pane.web?.url ?? "") : "");
+  /** 메인 PC 가 주소를 넣으면 거짓이 된다 — 그때 시작 화면에서 연 틀은 걷는다 */
+  const blank = $derived(web && (webUrl.trim() === "" || webUrl.trim() === "about:blank"));
   const kindName = $derived(take ? t("pane.mirror.kind.query") : web ? t("pane.mirror.kind.web") : pane.kind);
   const detail = $derived(take ? (pane.query?.name ?? "") : web ? (pane.web?.title ?? "") : "");
 
-  const target = $derived(web ? relayTarget(webUrl) : null);
+  // ── 시작 화면 ──
+  let startInput = $state(untrack(() => relayStartText(pane.id)));
+  /** 시작 화면에서 틀로 연 주소 — 비어 있으면 시작 화면에서 연 것이 없다 */
+  let startUrl = $state("");
+  const parsed = $derived(parseRelayInput(startInput));
+  const relayOff = $derived(relayUsable() === false);
+  const recentRows = $derived(relayRecent().map((url) => ({ url, label: relayLabel(url) ?? url })));
+  const phone = $derived(mobileLayout());
+  let startField = $state<HTMLInputElement | null>(null);
+
+  /** 틀이 보는 주소 — 시작 화면이면 거기서 연 주소 */
+  const relayUrl = $derived(blank ? startUrl : webUrl);
+  const target = $derived(web ? relayTarget(relayUrl) : null);
   const local = $derived(target !== null);
-  const relay = $derived(local ? relayTileOf(pane.id, webUrl) : ({ kind: "off" } as const));
+  const relay = $derived(local ? relayTileOf(pane.id, relayUrl) : ({ kind: "off" } as const));
   let relayError = $state<string | null>(null);
 
   // ── 타일 안에서 보기 ──
@@ -40,8 +66,24 @@
   const viewing = $derived(src !== null && relay.kind === "viewing");
 
   $effect(() => {
-    if (!local) return;
+    if (!local && !blank) return;
     return watchRelayStatus();
+  });
+
+  // 메인 PC 가 이 타일에 주소를 넣었다 — 시작 화면에서 따로 보던 틀은 걷는다
+  $effect(() => {
+    if (blank || startUrl === "") return;
+    startUrl = "";
+    if (src !== null) close();
+  });
+
+  // 방금 연 타일(초점 타일)일 때 한 번만 — 거울이 갱신될 때마다 포커스를 훔치지 않게. 폰은 화면 키보드가 튀어 주지 않는다
+  onMount(() => {
+    if (!blank || mobileLayout() || focusedPane()?.id !== pane.id) return;
+    void tick().then(() => {
+      const el = document.activeElement;
+      if (el === null || el === document.body) startField?.focus({ preventScroll: true });
+    });
   });
 
   // 다른 대상에 밀려났거나 중계가 꺼졌거나 타일이 숨었다 — 누르기 전 화면으로
@@ -86,15 +128,19 @@
     openLocalServer(url, { onerror: (m) => (relayError = m) });
   }
 
-  async function view(url: string): Promise<void> {
+  async function view(url: string, fromStart = false): Promise<void> {
     relayError = null;
     busy = true;
     const mine = ++gen;
-    const r = await viewLocalServer(pane.id, url, () => !destroyed && shown && mine === gen);
+    const r = await viewLocalServer(pane.id, url, () => !destroyed && shown && mine === gen && (!fromStart || blank));
     if (mine !== gen || destroyed) return;
     busy = false;
     if (r.ok) {
       viewUrl = url;
+      if (fromStart) {
+        startUrl = url;
+        rememberRelayRecent(url);
+      }
       src = r.src;
       return;
     }
@@ -111,6 +157,44 @@
     src = null;
     stopViewingLocalServer(pane.id);
   }
+
+  function startView(): void {
+    if (relayOff || busy || !parsed.ok) return;
+    setRelayStartText(pane.id, startInput);
+    void view(parsed.url, true);
+  }
+
+  /** 누른 그 자리에서 창을 연다 — `await` 를 앞에 두지 않는다 */
+  function startNewTab(): void {
+    if (relayOff || !parsed.ok) return;
+    setRelayStartText(pane.id, startInput);
+    relayError = null;
+    openRelayAddress(parsed.url, { onerror: (m) => (relayError = m) });
+  }
+
+  function pickRecent(url: string, label: string): void {
+    if (relayOff || busy) return;
+    startInput = label;
+    setRelayStartText(pane.id, label);
+    void view(url, true);
+  }
+
+  function onStartKey(ev: KeyboardEvent): void {
+    if (ev.isComposing || ev.keyCode === 229) return;
+    if (ev.key !== "Enter" || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    startView();
+  }
+
+  const startHint = $derived.by((): { kind: "will" | "err"; text: string } | null => {
+    if (startInput.trim() === "") return null;
+    if (parsed.ok) return { kind: "will", text: t("pane.mirror.start.target", { target: parsed.label }) };
+    if (parsed.reason === "https") return { kind: "err", text: t("app.localServer.https") };
+    if (parsed.reason === "not-loopback") return { kind: "err", text: t("app.localServer.notLoopback") };
+    if (parsed.reason === "invalid") return { kind: "err", text: t("app.localServer.invalid") };
+    return null;
+  });
 </script>
 
 {#if viewing && src !== null && target !== null}
@@ -159,6 +243,55 @@
         data-mirror-relay-frame
       ></iframe>
     {/key}
+  </div>
+{:else if blank}
+  <div class="mirror-placeholder start" class:phone data-tile-focus={pane.id} data-mirror-relay-start>
+    <span class="mark" aria-hidden="true"><UiIcon name="globe" size={28} /></span>
+    <p class="title">{t("pane.mirror.start.title")}</p>
+    <p class="body">{t("pane.mirror.start.body")}</p>
+    {#if relayOff}
+      <p class="off" role="status" data-mirror-relay-off>{t("app.localServer.off")}</p>
+    {/if}
+    <input
+      class="field"
+      type="text"
+      inputmode="url"
+      enterkeyhint="go"
+      bind:this={startField}
+      bind:value={startInput}
+      oninput={() => (relayError = null)}
+      onkeydown={onStartKey}
+      disabled={relayOff}
+      placeholder={t("app.localServer.placeholder")}
+      aria-label={t("app.localServer.placeholder")}
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="off"
+      spellcheck="false"
+      data-mirror-start-input
+    />
+    {#if startHint && !relayOff}
+      <p class="hint" class:error={startHint.kind === "err"} data-mirror-start-hint={startHint.kind}>{startHint.text}</p>
+    {/if}
+    <div class="actions">
+      <button type="button" class="take" disabled={relayOff || busy || !parsed.ok} onclick={startView} data-mirror-relay-view
+        >{t("pane.mirror.relay.view")}</button
+      >
+      <button type="button" class="open" disabled={relayOff || !parsed.ok} onclick={startNewTab} data-mirror-relay-open
+        >{t("pane.mirror.relay.newTab")}</button
+      >
+    </div>
+    {#if relayError}<p class="body error" role="alert" data-mirror-relay-error>{relayError}</p>{/if}
+    {#if recentRows.length > 0 && !relayOff}
+      <p class="recent-label">{t("app.localServer.recent")}</p>
+      <div class="chips">
+        {#each recentRows as r (r.url)}
+          <button type="button" class="chip" title={r.url} disabled={busy} onclick={() => pickRecent(r.url, r.label)} data-mirror-start-recent={r.url}
+            >{r.label}</button
+          >
+        {/each}
+      </div>
+    {/if}
   </div>
 {:else}
   <div class="mirror-placeholder" data-tile-focus={pane.id}>
@@ -277,6 +410,114 @@
   .open:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  /* 빈 브라우저 타일의 시작 화면 — 공용 빈 상태(`EmptyState`)의 톤 원과 같은 꼴 */
+  .start {
+    overflow-y: auto;
+    justify-content: safe center;
+  }
+  .mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    flex: none;
+    color: var(--fg-2);
+    background: var(--control-tile-bg);
+    border-radius: 50%;
+  }
+  .field {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 320px;
+    height: 34px;
+    margin-top: 4px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--fg);
+    background: var(--surface-field);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    outline: none;
+  }
+  .field:focus-visible {
+    border-color: var(--accent);
+  }
+  .field::placeholder {
+    color: var(--fg-3);
+  }
+  .field:disabled {
+    opacity: 0.6;
+  }
+  .hint {
+    margin: 0;
+    max-width: 320px;
+    font-size: 12px;
+    color: var(--fg-2);
+    overflow-wrap: anywhere;
+  }
+  .off {
+    margin: 0;
+    max-width: 320px;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    border-radius: var(--radius-surface-inner);
+  }
+  .open:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .open:disabled:hover {
+    border-color: var(--line);
+  }
+  .recent-label {
+    margin: 8px 0 0;
+    font-size: 11px;
+    color: var(--fg-3);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    max-width: 360px;
+  }
+  .chip {
+    max-width: 100%;
+    padding: 3px 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: inherit;
+    font-size: 12px;
+    color: var(--fg-2);
+    background: var(--surface-field);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .chip:hover:not(:disabled) {
+    color: var(--fg);
+    border-color: var(--accent);
+  }
+  .chip:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  .phone .field,
+  .phone .take,
+  .phone .open,
+  .phone .chip {
+    min-height: 44px;
+  }
+  .phone .field {
+    font-size: 16px;
   }
 
   /* 타일 안에서 보기 — 머리줄이 없는 타일(폰 · 혼자 · 머리줄 끔)도 있어 조작은 늘 페이지 위 얇은 줄에 둔다 */

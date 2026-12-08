@@ -411,8 +411,8 @@ describe("머리 아이콘 줄 (DOCK_TOOLS) · 동작 그림 (DOCK_ACTION_ICONS)
     for (const [, icon] of DOCK_ACTION_ICONS) expect(Object.keys(UI_ICONS)).toContain(icon);
   });
 
-  it("동작 그림의 액션은 레지스트리 id 거나 팔레트 전용 id(오케스트레이션 · 브라우저 타일)다 · 로컬 파일은 열린 폴더", () => {
-    const known = new Set([...ACTIONS.map((a) => a.id), "orchestration-start", "orchestration-board", "open-web"]);
+  it("동작 그림의 액션은 레지스트리 id 거나 팔레트 전용 id(오케스트레이션 · 브라우저 타일 · 로컬 서버)다 · 로컬 파일은 열린 폴더", () => {
+    const known = new Set([...ACTIONS.map((a) => a.id), "orchestration-start", "orchestration-board", "open-web", "open-local-server"]);
     for (const [action] of DOCK_ACTION_ICONS) expect(known.has(action)).toBe(true);
     expect(new Map(DOCK_ACTION_ICONS).get("open-localfs")).toBe("folder-open");
   });

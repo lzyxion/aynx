@@ -22,13 +22,19 @@
 //   C 내 회차의 `moved` 는 무시 · 남의 회차(`remote:false`) = 자리 표시로 · `db_close` 없음 · 다시 [가져오기] 가 된다
 // 원격 창 브라우저 타일(판 2b · 2026-12-07 로컬 서버 보기) — 루프백 http 자리 표시의 단추 둘([여기서 보기] · [새 탭에서 열기]) · 꺼짐 글 ·
 //   표 → 새 창 순서 · 타일 안의 틀(sandbox · src = 표) · 새로고침 · 닫기 · 한 창에 대상 하나(가져가기 · 같은 대상 함께) · 링크도 같은 길
-// 폰(400x844) — A 의 자리 표시 · 단추가 화면 안 · 가로 넘침 없음 · 로컬 서버 보기의 단추 · 얇은 줄 · 틀이 넘치지 않음
+//   L 로컬 서버 열기 상자(2026-12-08) — 팔레트 `>로컬` → 상자 → `5173` Enter = 같은 새 탭 길 · 최근 줄(연 것만) · 잘못된 글 = 까닭 줄 · 꺼짐 = 안내
+//   S 브라우저 타일(2026-12-08 2단계) — 독의 브라우저 단추 = openPane(web · 주소 없음) 한 번 · 빈 타일 = 시작 화면(Enter = 여기서 보기 · ✕ · 새 탭 ·
+//     잘못된 글 · 최근 칩 · 다시 서면 마지막 글 · 꺼짐) · 메인 PC 가 주소를 넣으면 지금의 자리 표시로
+// 폰(400x844) — A 의 자리 표시 · 단추가 화면 안 · 가로 넘침 없음 · 로컬 서버 보기의 단추 · 얇은 줄 · 틀이 넘치지 않음 ·
+//   시트 "기타" 의 로컬 서버 열기 → 상자(위쪽 · 가로 꽉 · [열기]) · '뒤로' = 닫힘 · 빈 브라우저 타일 시작 화면(포커스 없음 · 44px) · 시트에 브라우저 없음
+// 메인 PC 창 팔레트에는 로컬 서버 열기가 없고 빈 브라우저 타일에 시작 화면이 없다(`--only=relay` 에서도 끝에 한 번 띄운다)
 // H 판마다 콘솔 오류 · 예외 · Svelte 경고 0(`stub:` 거절 · 데이터 탭의 `binding_property_non_reactive` 는 query-edit 처럼 수만)
 //
 //   node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900 [-- --only=relay]
 //     → <outdir>/qt1-remote-placeholder.png · qt2-remote-taken.png · qt3-main-lent.png · qt4-phone-placeholder.png ·
 //       qt5-remote-relay-placeholder.png · qt6-remote-relay-off.png · qt7-remote-relay-view.png · qt8-remote-relay-other.png ·
-//       qt9-phone-relay-placeholder.png · qt10-phone-relay-view.png
+//       qt9-phone-relay-placeholder.png · qt10-phone-relay-view.png · qt11~qt14(로컬 서버 열기 상자 — 풀이 · 최근 · 잘못된 글 · 꺼짐) ·
+//       qt15-phone-local-server-box.png · qt16~qt18(브라우저 타일 시작 화면 — 풀이 · 보는 중 · 꺼짐) · qt19-phone-web-start.png
 //   `--only=relay` = 판 2b 와 폰의 로컬 서버 보기만(qt1~qt4 없음)
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
@@ -114,6 +120,13 @@ const key = async (code, wait = 220) => {
   const vk = KEYS[code];
   await send("Input.dispatchKeyEvent", { type: "rawKeyDown", code, key: code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   await send("Input.dispatchKeyEvent", { type: "keyUp", code, key: code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  await sleep(wait);
+};
+const CTRL = 2;
+const SHIFT = 8;
+const chord = async (code, k, vk, modifiers, wait = 300) => {
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", code, key: k, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", code, key: k, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
   await sleep(wait);
 };
 const typeText = async (text) => {
@@ -801,6 +814,177 @@ await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 
 check("R6 링크 — 중계 켜짐 = 빈 창 → 표(그 주소) → 이동 · opener|open_url 없음",
   [await opened(), await callsSince("remote_relay_ticket", c0), (await callsSince("plugin:opener|open_url", c0)).length],
   [[[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]], [{ url: "http://localhost:5173/x" }], 0]);
+
+// L — 로컬 서버 열기 상자(2026-12-08 · `LocalServerBox` · `app/local-server-open`) — 팔레트 명령 → 상자 → 포트를 적어 Enter = 같은 새 탭 길
+const BOXQ = `document.querySelector('[data-local-server]')`;
+const LS_INPUT = `document.querySelector('[data-ls-input]')`;
+const LS_HINT = `(document.querySelector('[data-ls-hint]')?.textContent ?? '').trim()`;
+const recentStored = () => evj(`localStorage.getItem('aynx.remote.relayRecent') ?? 'null'`);
+const openBoxFromPalette = async () => {
+  await chord("KeyP", "P", 80, CTRL | SHIFT);
+  await waitFor(`!!document.querySelector('[data-palette-foot]')`, 3000);
+  await typeText(">로컬");
+  const row = `document.querySelector('[data-action="open-local-server"]')`;
+  const found = await waitFor(`!!${row}`, 3000);
+  const label = await ev(`(${row}?.querySelector('.label')?.textContent ?? '').trim()`);
+  if (found) await clickEl(row);
+  await waitFor(`!!${BOXQ}`, 3000);
+  return { found, label };
+};
+await ev(`window.__opened = []; true`);
+const lp = await openBoxFromPalette();
+check("L 원격 창 팔레트 '>로컬' = '로컬 서버 열기…' 줄", [lp.found, lp.label.includes("로컬 서버 열기…")], [true, true]);
+const boxShape = await evj(`(() => { const b = ${BOXQ}; if (!b) return 'null'; return JSON.stringify({ role: b.getAttribute('role'), focus: document.activeElement === ${LS_INPUT},
+  placeholder: ${LS_INPUT}?.getAttribute('placeholder') ?? null, inputmode: ${LS_INPUT}?.getAttribute('inputmode') ?? null, keys: !!b.querySelector('[data-ls-keys]'),
+  go: !!b.querySelector('[data-ls-open]'), recent: b.querySelectorAll('[data-ls-recent]').length }); })()`);
+check("L 상자 — dialog · 입력 칸 포커스 · 자리 글 · inputmode url · 키 안내 줄(데스크톱) · [열기] 없음 · 최근 없음", boxShape,
+  { role: "dialog", focus: true, placeholder: "포트 또는 localhost 주소", inputmode: "url", keys: true, go: false, recent: 0 });
+c0 = await callCount();
+await typeText("5173");
+check("L '5173' 풀이 줄", await ev(LS_HINT), "새 탭으로 엽니다 · 메인 PC 의 localhost:5173");
+await shot("qt11-remote-local-server-box.png");
+await key("Enter");
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+await sleep(200);
+check("L Enter = 빈 창 → 표(http://localhost:5173/) 한 번 → 이동 · 상자 닫힘",
+  [await opened(), await callsSince("remote_relay_ticket", c0), await ev(`!${BOXQ}`)],
+  [[[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]], [{ url: LOCAL_URL }], true]);
+check("L 최근 = 연 주소 하나(이 브라우저의 localStorage)", await recentStored(), [LOCAL_URL]);
+await ev(`window.__opened = []; true`);
+await openBoxFromPalette();
+const recentRow = `document.querySelector('[data-ls-recent="${LOCAL_URL}"]')`;
+check("L 다시 열면 최근 줄 — localhost:5173", await ev(`(${recentRow}?.querySelector('.name')?.textContent ?? '').trim()`), "localhost:5173");
+await shot("qt12-remote-local-server-recent.png");
+c0 = await callCount();
+await clickEl(recentRow);
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+check("L 최근 줄 클릭 = 그 주소로 바로 · 상자 닫힘", [await callsSince("remote_relay_ticket", c0), await ev(`!${BOXQ}`)], [[{ url: LOCAL_URL }], true]);
+// 거절된 주소는 최근에 쌓이지 않는다
+await ev(`window.__opened = []; window.__ticketReject = '[relay-target] 대상 서버에 닿지 못했습니다.'; true`);
+await openBoxFromPalette();
+await typeText("8000/docs");
+await key("Enter");
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+await sleep(300);
+check("L 표 거절 = 창 닫음 · 토스트 · 최근에 넣지 않음", [await opened(), await toastHas("대상 서버에 닿지 못했습니다."), await recentStored()],
+  [[[["open", "about:blank", "_blank", null], ["close"]]], true, [LOCAL_URL]]);
+await ev(`window.__ticketReject = null; window.__opened = []; true`);
+for (const [typed, want] of [["192.168.0.10:3000", "메인 PC 의 localhost 주소만 열 수 있습니다."], ["https://localhost", "https 주소는 열 수 없습니다. http 로 적으세요."]]) {
+  await openBoxFromPalette();
+  c0 = await callCount();
+  await typeText(typed);
+  await key("Enter");
+  await sleep(200);
+  check(`L 잘못된 글 '${typed}' = 창 · 표 없음 · 상자 그대로 · 까닭 줄`,
+    [await opened(), (await callsSince("remote_relay_ticket", c0)).length, await ev(`!!${BOXQ}`), await ev(`document.querySelector('[data-ls-hint]')?.dataset.lsHint ?? null`), await ev(LS_HINT)],
+    [[], 0, true, "err", want]);
+  if (typed.startsWith("192")) await shot("qt13-remote-local-server-invalid.png");
+  await key("Escape");
+  check(`L Esc = 상자 닫힘('${typed}')`, await ev(`!${BOXQ}`), true);
+}
+await ev(`window.__relay = { ...window.__relay, enabled: false, listening: false }; true`);
+await openBoxFromPalette();
+check("L 중계 꺼짐 = 안내 · 입력 막힘", [await waitFor(`!!document.querySelector('[data-ls-off]')`, 8000), await ev(`${LS_INPUT}?.disabled ?? null`),
+  await ev(`(document.querySelector('[data-ls-off]')?.textContent ?? '').trim()`)],
+  [true, true, "로컬 서버 보기가 꺼져 있습니다. 메인 PC 의 설정 › 원격 접속에서 켜세요."]);
+await shot("qt14-remote-local-server-off.png");
+await key("Escape");
+await ev(`window.__relay = { ...window.__relay, enabled: true, listening: true }; true`);
+
+// S — 원격 창의 브라우저 타일(2026-12-08 2단계) — 독의 브라우저 단추 = 빈 타일 요청(주소 없음) · 빈 브라우저 타일 = 로컬 서버 보기 시작 화면
+const DOCKM = importApp("app/dock.svelte.ts");
+await ev(`(async () => { (await ${DOCKM}).openDock('alerts'); return true; })()`);
+check("S 원격 창 독에 브라우저 단추", await waitFor(`!!document.querySelector('.dock [data-launch="web"]')`, 4000), true);
+const rq0 = await ev(`window.__requests.length`);
+await domClick(`document.querySelector('.dock [data-launch="web"]')`);
+await waitFor(`window.__requests.length > ${rq0}`, 3000);
+await sleep(200);
+const webReqs = await evj(`JSON.stringify(window.__requests.slice(${rq0}))`);
+check("S 브라우저 단추 = mirror_request openPane 한 번 · 종류 web · 주소 없음",
+  [webReqs.length, webReqs[0]?.op, webReqs[0]?.pane], [1, "openPane", { id: "", kind: "web" }]);
+const START = `document.querySelector('[data-mirror-relay-start]')`;
+const S_INPUT = `document.querySelector('[data-mirror-start-input]')`;
+const S_HINT = `(document.querySelector('[data-mirror-start-hint]')?.textContent ?? '').trim()`;
+const S_VIEW = `${START}?.querySelector('[data-mirror-relay-view]')`;
+const S_OPEN = `${START}?.querySelector('[data-mirror-relay-open]')`;
+const setStartText = async (text) => {
+  await ev(`(() => { const i = ${S_INPUT}; if (!i) return false; i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); return true; })()`);
+  if (text) await typeText(text);
+};
+const BLANK = WEB("", "home-wn", "");
+await pushMirror(BLANK);
+check("S 빈 브라우저 타일 = 시작 화면", await waitFor(`!!${START}`, 8000), true);
+const st = await evj(`(() => { const s = ${START}; if (!s) return 'null'; const t = (q) => (s.querySelector(q)?.textContent ?? '').trim();
+  return JSON.stringify({ title: t('.title'), body: t('.body'), mark: !!s.querySelector('.mark'), placeholder: ${S_INPUT}?.getAttribute('placeholder') ?? null,
+    viewOff: ${S_VIEW}?.disabled ?? null, openOff: ${S_OPEN}?.disabled ?? null, recent: s.querySelectorAll('[data-mirror-start-recent]').length }); })()`);
+check("S 시작 화면 — 제목 · 본문 · 톤 원 · 자리 글 · 빈 글이면 단추 꺼짐 · 최근 칩(L 에서 연 것 하나)", st, {
+  title: "메인 PC 의 로컬 서버 보기", body: "원격 창의 브라우저 타일은 메인 PC 에서 돌고 있는 localhost 서버를 엽니다.", mark: true,
+  placeholder: "포트 또는 localhost 주소", viewOff: true, openOff: true, recent: 1,
+});
+observe("S 방금 연 타일(초점 타일)이면 입력 칸에 포커스 · activeElement · 초점 타일", [await ev(`document.activeElement === ${S_INPUT}`),
+  await ev(`document.activeElement?.tagName + '.' + (document.activeElement?.className ?? '')`), await ev(`document.querySelector('.pane-box.focused')?.dataset.pane ?? null`)]);
+await setStartText("8000/docs");
+check("S '8000/docs' 풀이 줄(조사 없이)", await ev(S_HINT), "메인 PC 의 localhost:8000/docs");
+await shot("qt16-remote-web-start.png");
+c0 = await callCount();
+const rq1 = await ev(`window.__requests.length`);
+await key("Enter");
+await waitFor(`!!${FRAME}`, 3000);
+await sleep(200);
+check("S Enter = 여기서 보기 — 표 한 번(그 주소) · 틀 src = 표 · 시작 화면 걷힘 · 메인 PC 로 가는 요청 없음",
+  [await callsSince("remote_relay_ticket", c0), await ev(`${FRAME}?.getAttribute('src') ?? null`), await ev(`!${START}`), await ev(`window.__requests.length - ${rq1}`)],
+  [[{ url: "http://localhost:8000/docs" }], TICKET_URL, true, 0]);
+check("S 틀로 연 주소가 최근 맨 앞", (await recentStored())[0], "http://localhost:8000/docs");
+check("S 얇은 줄 대상 = localhost:8000", await ev(`(document.querySelector('[data-mirror-relay-bar] .where b')?.textContent ?? '').trim()`), "localhost:8000");
+await shot("qt17-remote-web-start-view.png");
+await domClick(`document.querySelector('[data-mirror-relay-close]')`);
+await sleep(200);
+check("S ✕ = 시작 화면 · 칸에 방금 주소", [await ev(`!!${START}`), await ev(`!${FRAME}`), await ev(`${S_INPUT}?.value ?? null`)], [true, true, "8000/docs"]);
+await ev(`window.__opened = []; true`);
+c0 = await callCount();
+await domClick(S_OPEN);
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+check("S [새 탭에서 열기] = 빈 창 → 표 → 이동", [await opened(), await callsSince("remote_relay_ticket", c0)],
+  [[[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]], [{ url: "http://localhost:8000/docs" }]]);
+await ev(`window.__opened = []; true`);
+c0 = await callCount();
+await setStartText("192.168.0.10:3000");
+await key("Enter");
+await domClick(S_OPEN);
+await sleep(200);
+check("S 잘못된 글 = 표 · 창 없음 · 까닭 줄 · 단추 꺼짐",
+  [(await callsSince("remote_relay_ticket", c0)).length, await opened(), await ev(`document.querySelector('[data-mirror-start-hint]')?.dataset.mirrorStartHint ?? null`), await ev(S_HINT),
+    await ev(`${S_VIEW}?.disabled ?? null`), await ev(`${S_OPEN}?.disabled ?? null`)],
+  [0, [], "err", "메인 PC 의 localhost 주소만 열 수 있습니다.", true, true]);
+c0 = await callCount();
+await clickEl(`document.querySelector('[data-mirror-start-recent="${LOCAL_URL}"]')`);
+await waitFor(`!!${FRAME}`, 3000);
+check("S 최근 칩 = 칸에 넣고 바로 여기서 보기", [await callsSince("remote_relay_ticket", c0), await ev(`!!${FRAME}`)], [[{ url: LOCAL_URL }], true]);
+// 다른 타일로 갔다 돌아오면 — 틀은 다시 띄우지 않고 칸에는 마지막 글
+await pushMirror(WEB("https://example.com/", "home-wx", "x"));
+await waitFor(`!${START}`, 3000);
+await pushMirror(BLANK);
+await waitFor(`!!${START}`, 5000);
+check("S 다시 선 시작 화면 — 틀 없음 · 칸에 이 타일의 마지막 글", [await ev(`!${FRAME}`), await ev(`${S_INPUT}?.value ?? null`)], [true, "localhost:5173"]);
+await ev(`window.__relay = { ...window.__relay, enabled: false, listening: false }; true`);
+check("S 중계 꺼짐 = 안내 · 입력 · 단추 막힘", [await waitFor(`!!${START}?.querySelector('[data-mirror-relay-off]')`, 8000), await ev(`${S_INPUT}?.disabled ?? null`),
+  await ev(`${S_VIEW}?.disabled ?? null`), await ev(`(${START}?.querySelector('[data-mirror-relay-off]')?.textContent ?? '').trim()`)],
+  [true, true, true, "로컬 서버 보기가 꺼져 있습니다. 메인 PC 의 설정 › 원격 접속에서 켜세요."]);
+await shot("qt18-remote-web-start-off.png");
+await ev(`window.__relay = { ...window.__relay, enabled: true, listening: true }; true`);
+await waitFor(`${S_INPUT}?.disabled === false`, 8000);
+// 메인 PC 가 그 타일에 주소를 넣으면 지금의 자리 표시로 · 시작 화면에서 연 틀은 걷힌다
+await ev(`(() => { const i = ${S_INPUT}; i?.focus(); return true; })()`);
+await key("Enter");
+await waitFor(`!!${FRAME}`, 3000);
+await pushMirror(WEB(LOCAL_URL, "home-wn", "Vite App"));
+await waitFor(`!${FRAME} && !${START}`, 3000);
+check("S 메인 PC 가 루프백 주소를 넣음 = 틀 걷힘 · 지금의 자리 표시(단추 둘)",
+  [await ev(`!${FRAME}`), await ev(`!${START}`), await ev(`!!${RELAY_VIEW} && !!${RELAY_OPEN}`)], [true, true, true]);
+await pushMirror(WEB("https://example.com/", "home-wn", "Example"));
+await waitFor(`!!${PH}?.querySelector('button.open')`, 3000);
+check("S 비 루프백 주소 = [이 기기에서 열기] · 시작 화면 없음", [await ev(`(${PH}?.querySelector('button.open')?.textContent ?? '').trim()`), await ev(`!${START}`)],
+  ["이 기기에서 열기", true]);
 errorsCheck("원격 창 로컬 서버 보기");
 
 // ══════════════════════════════════════════════════════════════════════════════════
@@ -838,7 +1022,68 @@ await shot("qt10-phone-relay-view.png");
 await domClick(`document.querySelector('[data-mirror-relay-close]')`);
 await sleep(200);
 check("폰 닫기 = 누르기 전 화면", [await ev(`!${FRAME}`), await ev(`!!${RELAY_VIEW}`)], [true, true]);
+
+// 폰 L — 시트 "기타" 의 로컬 서버 열기 줄 → 같은 상자(위쪽 · 가로 꽉) → [열기]
+await ev(FAKE_OPEN);
+const openBoxFromSheet = async () => {
+  await clickEl(`document.querySelector('.mobile-bar .plus')`);
+  await waitFor(`!!document.querySelector('[data-sheet="local-server"]')`, 3000);
+  await clickEl(`document.querySelector('[data-sheet="local-server"]')`);
+  return waitFor(`!!${BOXQ} && !document.querySelector('[data-sheet="local-server"]')`, 3000);
+};
+check("폰 L 시트 줄 → 상자", await openBoxFromSheet(), true);
+await sleep(300);
+const pbox = await evj(`(() => { const b = ${BOXQ}; if (!b) return 'null'; const r = b.getBoundingClientRect(); const go = b.querySelector('[data-ls-open]');
+  return JSON.stringify({ wide: r.left >= -0.5 && r.right <= innerWidth + 0.5 && r.width >= innerWidth - 32, top: r.top < innerHeight / 3, focus: document.activeElement === ${LS_INPUT},
+    go: !!go && go.disabled, keys: !!b.querySelector('[data-ls-keys]'), scroll: document.documentElement.scrollWidth <= innerWidth + 1 }); })()`);
+check("폰 L 상자 — 화면 위쪽 · 가로를 채움 · 입력 칸 포커스 · [열기](빈 글이면 꺼짐) · 키 안내 줄 없음 · 가로 넘침 없음", pbox,
+  { wide: true, top: true, focus: true, go: true, keys: false, scroll: true });
+c0 = await callCount();
+await typeText("5173");
+await shot("qt15-phone-local-server-box.png");
+await clickEl(`document.querySelector('[data-ls-open]')`);
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+await sleep(200);
+check("폰 L [열기] = 빈 창 → 표 한 번 → 이동 · 상자 닫힘",
+  [await opened(), await callsSince("remote_relay_ticket", c0), await ev(`!${BOXQ}`)],
+  [[[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]], [{ url: LOCAL_URL }], true]);
+await openBoxFromSheet();
+await sleep(300);
+const prow = await rectOf(`document.querySelector('[data-ls-recent]')`);
+check("폰 L 최근 줄 높이 44 이상", (prow?.h ?? 0) >= 44, true);
+await ev(`history.back(); true`);
+check("폰 L 휴대폰 '뒤로' = 상자 닫힘", await waitFor(`!${BOXQ}`, 3000), true);
+
+// 폰 S — 빈 브라우저 타일도 같은 시작 화면 · 저절로 포커스 없음 · 누르는 자리 44 · 시트 "새 타일" 에 브라우저 없음
+await pushMirror(WEB("", "home-wn", ""));
+check("폰 S 빈 브라우저 타일 = 시작 화면", await waitFor(`!!document.querySelector('[data-mirror-relay-start]')`, 8000), true);
+await sleep(300);
+const ps = await evj(`(() => { const s = document.querySelector('[data-mirror-relay-start]'); if (!s) return 'null'; const i = s.querySelector('[data-mirror-start-input]');
+  const tall = [i, s.querySelector('[data-mirror-relay-view]'), s.querySelector('[data-mirror-relay-open]'), ...s.querySelectorAll('[data-mirror-start-recent]')].every((e) => e && e.getBoundingClientRect().height >= 44);
+  return JSON.stringify({ focus: document.activeElement === i, tall, scroll: document.documentElement.scrollWidth <= innerWidth + 1 }); })()`);
+check("폰 S — 저절로 포커스 없음 · 칸 · 단추 · 칩 44 이상 · 가로 넘침 없음", ps, { focus: false, tall: true, scroll: true });
+await shot("qt19-phone-web-start.png");
+await clickEl(`document.querySelector('.mobile-bar .plus')`);
+await waitFor(`!!document.querySelector('[data-sheet="local-server"]')`, 3000);
+check("폰 S 시트 '새 타일' 칸에 브라우저 없음", await evj(`JSON.stringify([...document.querySelectorAll('.sheet [data-launch]')].map((b) => b.dataset.launch).filter((k) => k === 'web'))`), []);
+await key("Escape");
+await waitFor(`!document.querySelector('[data-sheet="local-server"]')`, 3000);
 errorsCheck("폰");
+
+// 메인 PC 창 — 팔레트에 로컬 서버 열기가 없다(브라우저 타일을 연다)
+await bootPage({ remote: false, width: 1280, height: 860 });
+await chord("KeyP", "P", 80, CTRL | SHIFT);
+await waitFor(`!!document.querySelector('[data-palette-foot]')`, 3000);
+await typeText(">로컬");
+await sleep(300);
+check("메인 PC 창 팔레트 '>로컬' = 로컬 서버 열기 없음", [await ev(`!!document.querySelector('[data-palette-foot]')`), await ev(`!document.querySelector('[data-action="open-local-server"]')`)], [true, true]);
+await key("Escape");
+const PANESM = importApp("app/panes.svelte.ts");
+await ev(`(async () => { (await ${PANESM}).openWebPaneHere(); return true; })()`);
+await sleep(800);
+check("메인 PC 창 빈 브라우저 타일 = 시작 화면 없음(지금 그대로)",
+  [(await panes()).some((p) => p.kind === "web"), await ev(`!document.querySelector('[data-mirror-relay-start]')`)], [true, true]);
+errorsCheck("메인 PC 창 팔레트");
 
 console.log("\n| 판정 | 항목 | 본 값 | 기대 |\n| --- | --- | --- | --- |");
 for (const r of rows) console.log(`| ${r[0]} | ${r[1]} | ${r[2].replace(/\|/g, "\\|")} | ${r[3].replace(/\|/g, "\\|")} |`);

@@ -56,6 +56,7 @@ import {
   toggleFolderConversations,
 } from "$lib/app/folder-conversations.svelte.js";
 import { closeFilePicker, filePickerVisible, toggleFilePicker } from "$lib/app/file-picker.svelte.js";
+import { closeLocalServerBox, localServerBoxVisible, toggleLocalServerBox } from "$lib/app/local-server-open.svelte.js";
 import {
   closeProfileSwitcher,
   profileSwitcherVisible,
@@ -150,6 +151,7 @@ export function anyModalOpen(): boolean {
     paletteVisible() ||
     folderConversationsVisible() ||
     filePickerVisible() ||
+    localServerBoxVisible() ||
     workspaceSwitcherVisible() ||
     workspaceNamePrompt.open ||
     workspaceEditPrompt.open ||
@@ -316,6 +318,9 @@ export function runAction(action: string): void {
     case "open-file":
       toggleFilePicker();
       break;
+    case "open-local-server":
+      toggleLocalServerBox();
+      break;
     case "branch-graph":
       openBranchGraphHere();
       break;
@@ -373,8 +378,9 @@ export function runAction(action: string): void {
     case "open-localfs":
       openLocalFsPaneHere();
       break;
+    // 원격 창은 빈 타일만 연다(`mirror/request.ts` 의 `paneShape`)
     case "open-web":
-      if (!isRemote) openWebPaneHere();
+      openWebPaneHere();
       break;
     case "ai-panel":
       void openAiLaunchPicker();
@@ -571,6 +577,11 @@ export function onWindowKeydown(ev: KeyboardEvent): void {
     if (filePickerVisible()) {
       ev.preventDefault();
       closeFilePicker();
+      return;
+    }
+    if (localServerBoxVisible()) {
+      ev.preventDefault();
+      closeLocalServerBox();
       return;
     }
     if (profileSwitcherVisible()) {

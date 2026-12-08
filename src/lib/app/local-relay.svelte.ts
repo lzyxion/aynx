@@ -43,9 +43,12 @@ export function relayWanted(url: string): boolean {
 
 /**
  * 반드시 누른 그 자리(이벤트 처리기 안)에서 부른다 — 빈 창을 곧바로 연다. 실패는 `onerror` · 없으면 토스트.
- * `fallback` = 중계가 꺼져 있었으면 원래 주소를 그대로 연다(상태를 모른 채 누른 링크).
+ * `fallback` = 중계가 꺼져 있었으면 원래 주소를 그대로 연다(상태를 모른 채 누른 링크). `onopen` = 중계로 열렸을 때만.
  */
-export function openLocalServer(url: string, opts: { fallback?: boolean; onerror?: (message: string) => void } = {}): void {
+export function openLocalServer(
+  url: string,
+  opts: { fallback?: boolean; onerror?: (message: string) => void; onopen?: () => void } = {},
+): void {
   const fail = opts.onerror ?? ((message: string) => toast.error(message));
   void openRelayTab(url, { open: () => window.open("about:blank", "_blank"), ticket: askTicket }, { fallback: opts.fallback }).then((r) => {
     // 메인 PC 에서 꺼졌을 수 있다 — 다음 판정이 지난 값을 쓰지 않게
@@ -54,6 +57,7 @@ export function openLocalServer(url: string, opts: { fallback?: boolean; onerror
       // 표가 이 기기의 대상을 바꿨다 — 다른 대상을 틀로 보던 타일은 걷힌다
       const target = relayTarget(url);
       if (r.via === "relay" && target !== null) book = retargetView(book, relayAuthority(target));
+      if (r.via === "relay") opts.onopen?.();
       return;
     }
     fail(r.reason === "blocked" ? t("pane.mirror.relay.blocked") : errorText(r.error));

@@ -1282,6 +1282,9 @@ export const pane: Record<keyof typeof koPane, string> = {
   "mirror.relay.reloadTip": "Opens the first address again. This window cannot read where the page has moved since.",
   "mirror.relay.close": "Close",
   "mirror.relay.off": "A local server on the main PC. Turn on \"Local server view\" in Settings › Remote access on the main PC to open it on this device.",
+  "mirror.start.title": "Local servers on the main PC",
+  "mirror.start.body": "In a remote window, a browser tile opens a localhost server running on the main PC.",
+  "mirror.start.target": "{target} on the main PC",
   "mirror.relay.blocked": "Could not open a new tab. Check this browser's pop-up blocker.",
   // ── Browser tile ──
   "web.nav": "Page navigation",

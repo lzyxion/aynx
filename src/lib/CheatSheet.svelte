@@ -127,7 +127,7 @@
         reg("open-plans"),
         reg("open-sftp", "commands.cheatsheet.open.sftp"),
         reg("open-localfs", "commands.cheatsheet.open.localfs"),
-        ...(isRemote ? [] : [reg("open-web", "commands.cheatsheet.open.web")]),
+        reg("open-web", "commands.cheatsheet.open.web"),
         reg("open-file"),
         reg("ai-panel", "commands.cheatsheet.open.ai"),
       ]),
