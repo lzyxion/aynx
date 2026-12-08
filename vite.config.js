@@ -51,6 +51,7 @@ export default defineConfig(async () => ({
       // 추가·삭제하면 그 파일이 갱신돼야 dev 서버가 따라온다.
       ignored: [
         "**/src-tauri/**",
+        "**/android/**",
         "**/build/**",
         "**/.svelte-kit/output/**",
         "**/.svelte-kit/types/**",

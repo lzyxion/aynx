@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="error_text">#EF9A9A</color>
+    <!-- 어두운 바탕에서는 옅은 파랑 + 짙은 글자 -->
+    <color name="accent">#9DC2F5</color>
+    <color name="on_accent">#0B2545</color>
+    <color name="accent_ripple">#33000000</color>
+    <color name="field_fill">#14FFFFFF</color>
+    <color name="field_stroke">#6E7681</color>
+</resources>

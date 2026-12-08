@@ -377,10 +377,33 @@ xterm 만들기 → 애드온 → `t.open` 순서 · 공유 거울 `$effect` · 
 | MobilePicker.svelte | 탭 · 타일 고르기 화면(모바일 배치를 덮음 · **원격 로컬**) — 워크스페이스 칩 줄(10-20 — 칩은 고르기 화면만 바꿈 · 타일 줄이 원격 창의 워크스페이스를 바꿈 · cold 는 안내) · 탭마다 묶음 · 타일 줄(고르기 + ✕ 타일 닫기 — `closePaneIn`) · 탭 닫기 · 톱니(폰 설정) · 새 탭(곧바로 만들지 않고 시트를 "새 탭에"로 — 보고 있는 워크스페이스가 대상) · Esc · 닫으면 포커스는 알약으로(터미널에 주지 않음) | `MobileBar` | — |
 | MobileSheet.svelte | 열기 시트(아래에서 올라옴 · 막 · Esc) — 맨 위 여는 자리 [지금 탭에 \| 새 탭에](위 띠 `+` = 지금 탭 · 고르기 화면 = 새 탭 · 못 쓰는 자리면 새 탭 고정) · 새 타일 4칸 격자 · 최근 호스트(연결 점) · 전체 보기 → 둘러보기 · 지난 대화 · 작업안(대기 수 · 있으면 그 타일) · 알림(독 알림 칸) · 설정. 지금 탭 = 이 탭에 여는 길(R3 `openPane`) · 새 탭 = 그것 하나뿐인 새 탭(`openInNewTab` → R3 `newTab`) — 새 길 없음 | `MobileBar` | — |
 | MobileBrowse.svelte | 둘러보기 화면 — 뒤로(시트) · [호스트 \| 프로젝트 \| DB] · 최근 + 전체(독과 같은 순수 트리 · 둥지 판) · 두 번 누르기 없음: 폴더 줄 = 펼침, 항목 줄 = 고르기 + 알약([접속] · [열기] · [쿼리 열기]) · 끌기 · 편집 · 메뉴 없음 | `MobileBar` | — |
-| MobileSettings.svelte | 폰 설정 — 이 기기(글자 크기 · 크기 맞추기 · 입력 방식 · 키 띠 하위 화면 · 테마) · 메인 PC(자동 승인 = 읽기 전용 — `[automation]` 은 메인 PC 전용 칸 · 알림 ›) · 이 기기 관리(지금 잠그기 = 가림막 · 연결 끊기 = `POST /remote/lock` · 페어링 해제 = `remote_device_revoke` · 끊기 · 해제는 `askConfirm`) · 전체 설정 | `MobileBar` | — |
+| MobileSettings.svelte | 폰 설정 — 이 기기(글자 크기 · 크기 맞추기 · 입력 방식 · 키 띠 하위 화면 · 테마) · 메인 PC(자동 승인 = 읽기 전용 — `[automation]` 은 메인 PC 전용 칸 · 알림 › = 하위 화면 `MobileNotifySettings`) · 이 기기 관리(지금 잠그기 = 가림막 · 연결 끊기 = `POST /remote/lock` · 페어링 해제 = `remote_device_revoke` · 끊기 · 해제는 `askConfirm`) · 전체 설정 | `MobileBar` | — |
+| MobileNotifySettings.svelte | 폰 설정 › 알림(데스크톱 알림 섹션의 폰 판 — 모달은 폰 폭에서 안 보인다) — 이 기기의 폰 알림 권한(`app/os-notify` `notifyPermissionState` · `askNotifyPermission`) · AI 에이전트 · 터미널 · 작업안 알림 · 메신저(채널별 보내기 · 전송 조건 · 자리 비움 시간만 — 말하기 · 연결은 메인 PC). 줄마다 설명 줄 · [저장] 없이 바꾸는 즉시 `saveSettings`(실패 = `revertSettings` + 알림) · 줄 모양은 `mobile-settings.css` 를 덮개와 나눠 입는다 | `MobileSettings` | — |
+| notify-form.ts | 폰 알림 화면의 숫자 칸 글자 읽기 · 바꾸는 즉시 저장의 줄 세우기(한 번에 하나 · 그사이 바뀌면 끝난 뒤 한 번 더) | `parseCount` · `createSaveQueue` | notify-form.test.ts |
 | MobilePlans.svelte | 폰 작업안(2026-10-25) — 전체 화면 덮개(← 닫기 · 휴대폰 '뒤로' = 닫기) · 몸통 `PlansView` 의 `phone` 꼴(보기 탭 넓은 두 칸 · 거절/승인 44) · 여는 길 = 시트의 작업안 줄 · 알림 화면 [작업안 기록] · `openPlans`/`openPlansAt` 원격 갈래 | `MobileBar` | — |
 | MobileChat.svelte | 폰 사이드 채팅(2026-11-01 — docs/log/2026-11-01-remote-side-chat.md) — 전체 화면 덮개(← 닫기 · 휴대폰 '뒤로' = 닫기 · 제목 ▾ = `chat/ChatHistory` · + 새 채팅) · 몸통 `SideChatFace` 의 `phone`(Enter 줄바꿈 · 누르는 자리 44px · 입력 칸 `[+]` · 모델 키워드는 독과 같은 몸) · 열 때 입력 칸 포커스 없음 · 여는 길 = 상태줄 말풍선(`StatusBar` 의 `onchat` · 점 `sideChatsHeadDot`) · 시트의 줄 · `openSideChatHere` | `MobileBar` | — |
 | MobileKeys.svelte | 지금 타일이 채팅 모양 AI 타일이거나 오케스트레이션 탭이면 띠 전체를 숨긴다(치던 글 유지 · 끈적 Ctrl 풀림) · 키 띠(맨 왼쪽 입력 방식 단추 고정 · 단추가 포커스를 훔치지 않음 · 순서 · 숨김은 폰 설정의 키 띠) · 입력 칸(기본 입력 방식 — 늘 섬 · 터미널을 누르면 이 칸에 포커스(`Terminal` focusin → `app/mobile` `focusLineField`) · [넣기] = 글만 · [보내기] = 글 + Enter · 빈 칸 ⌫ = DEL) → 지금 보이는 터미널의 `term-actions` `bandKey`·`sendText`·`sendKeys` | `+page` 맨 아래 | — |
+
+**공유 받기**(원격 창 · Aynx Android 앱) — 앱이 쥔 공유(글 · 파일)를 이음매 `__AYNX_DEVICE__.share`(`peek` · `file` · `done`)로 끌어와 시트로 보인다.
+믿을 수 없는 입력이라 **사람이 넣을 곳을 눌러야만 들어가고 입력 칸에 넣기만 한다**(Enter · 전송 없음 · 터미널은 `insertText` · `insertCode` 만).
+부팅 뒤 한 번 · 귀띔 이벤트 `aynx-device-share` · 페이지가 다시 보일 때 peek 한다(이벤트가 번들보다 먼저 지나갈 수 있다).
+
+| 파일 | 한 줄 역할 | 주요 진입점 | 테스트 |
+| --- | --- | --- | --- |
+| `browser/device-share.ts` | 이음매 얇은 층 — 모양 검사 · 이음매 없으면 peek `null` · done 무동작 | `peekDeviceShare` · `readDeviceShareFile` · `doneDeviceShare` · `DEVICE_SHARE_EVENT` | device-share.test.ts |
+| `share-inbox.ts` | 순수 — 넣을 곳 순서(지금 타일 · 사이드 채팅 · 나머지 · 파일이 있거나 글이 없으면 셸 뺌) · peek 판정(`ignore`/`show`/`discard` — 넣는 중엔 새 공유 무시) · 미리 보기 · 첨부 상한 | `shareRows` · `shareStep` · `sharePreview` · `shareAttachProblem` | share-inbox.test.ts |
+| `app/share-inbox.svelte.ts` | 상태 · 넣기 — 가림막 뒤에 띄움 · 닫기 = 버리기(`done`) · 새 sid 가 오면 옛것을 끝내고 읽어 둔 파일을 버림 · 넣는 중 실패하면 다시 peek · 채팅 타일 · AI 타일(파일 먼저 · 괄호 붙여넣기 2초 유예) · 셸 · 사이드 채팅 | `startDeviceShare`(`boot` · 원격만) · `pickShareRow` · `discardShare` · `shareSheetRows` | (하네스) |
+| `ShareSheet.svelte` | 시트 — 미리 보기 · 넣을 곳 줄 · 진행 · 오류 · [버리기]. 폰은 덮개 칸 `"share"`(`app/mobile-sheets`)를 빌리고 넓은 배치는 기록 항목을 하나 쌓는다('뒤로' = 버리기) | `+page`(원격 창만) | share-inbox-harness |
+| `app/viewer-wait.ts` | 폰이 떼어 둔 숨은 타일의 시청자가 다시 붙기를 기다림(공유 받기 · 코드 블록 [터미널에 넣기] 공용) | `retryUntilViewerBack` | — |
+| `app/side-chat-attach.ts` | 사이드 채팅 입력 칸 첨부(파일 · 파일 타일 끌기) — `SideChatFace` · 공유 받기 공용 | `attachSideChatFiles` · `attachSideChatFsDrag` · `sideChatAttachKey` | — |
+
+**상시 알림 수**(원격 창 · Aynx Android 앱) — 이 창이 아는 AI 타일의 실행 중 · 권한 대기 수를 이음매 `__AYNX_DEVICE__.activity` 로 넘긴다(숫자만).
+터미널 모양 AI 타일은 이 창 탭의 훅 신호(시효 없음), 채팅 타일은 마운트된 잎(보는 워크스페이스)만 센다. AI 없는 셸 · 사이드 채팅은 세지 않는다.
+
+| 파일 | 한 줄 역할 | 주요 진입점 | 테스트 |
+| --- | --- | --- | --- |
+| `device-activity.ts` | 순수 — AI 타일의 상태 점 → 실행 중/권한 대기 · 세기 · 이음매 찾기(없으면 `null`) | `activityPhase` · `countActivity` · `deviceActivitySeam` | device-activity.test.ts |
+| `app/device-activity.svelte.ts` | 거울이 비춘 타일 상태(`mirrorViewOf`)를 반응형으로 세어 값이 바뀔 때만 · 1초에 한 번까지 넘김 | `startDeviceActivity`(`boot` · 원격만) | — |
 
 ## `start/` — 시작 화면(`StartPage.svelte`)의 위젯 판
 

@@ -231,6 +231,19 @@ MCP·`mcp.json`·거울·라우팅·작업안·실행기·감사는 **세션 서
 
 **로컬 PTY·SSH 세션은 세션 서버 프로세스(`aynx session-server`, `src-tauri/src/server/`)에 산다** — GUI 의 세션 명령은 `server/proxy.rs` 의 같은 이름 파이프 프록시이고, 출력은 이진 프레임 + ACK 크레딧이다. GUI 종료·강제 종료·마지막 창 X(quitAll)는 임대만 풀어 셸이 살고 다시 켜면 복원이 붙는다. **마지막 창을 닫으면 GUI 는 기본으로 트레이에 남는다**(`[app] tray_on_close`, Windows — 나머지 OS 는 스텁이라 GUI 종료). **복원이 데려가지 않은 세션은 닫지 않고 "떨어진 세션" 목록에 남는다**([새 탭에 붙이기]·[닫기] — 독·세션 판·트레이·부팅 안내 · **쿼리 타일의 DB 연결도** — 창이 사라지면 TTL 없이 남고 열린 트랜잭션만 10분 뒤 되돌림, 리로드만 10분 TTL · 원격 창이 가져간 타일은 그 원격 창이 사라져도 닫지 않고 남아 메인 PC 가 되찾는다 → `db/table.rs` 머리말). 타일·보조 창 닫기와 트레이 [모든 세션 종료](세션·서버·GUI 모두)만 세션을 끝낸다. 서버는 세션 0·클라이언트 0·작업안 0·도는 채팅 타일 턴 0 이 10분이면 자진 종료한다. 볼트·신호·브로커·SSH·MCP·거울·작업안도 서버 — GUI 에 남는 것은 창·렌더링·승인 버튼·알림(사전 정책 자동 승인의 시계는 서버 `operations/auto.rs` — 서버 안 `approve_in(method: auto)` 하나, 파이프 승인 프레임 아님, 사람이 검토 중인 작업안은 GUI 가 `ops_reviewing` 으로 알림 · 창 0개 = 볼트 잠금이라 `vault_passphrase` 헤드리스 대상의 무인 실행은 실패한다) → [docs/log/2026-10-09-session-server-local.md](log/2026-10-09-session-server-local.md).
 
+<a id="arch-remote"></a>
+## 원격 웹 클라이언트
+
+원격 창은 GUI 프로세스의 관문(`src-tauri/src/remote/`)이 내는 앱 셸이고, 폴리필(`remote/polyfill.js`)이 `__TAURI_INTERNALS__` 를 관문 ws 로 세운다.
+Aynx Android 앱(`android/`)은 같은 관문 주소를 WebView 로 여는 껍데기라 관문에서는 브라우저와 같다. 앱이 넣는 다리(`AynxAndroid`)는
+기기 쪽 일(알림 · 내려받기 저장 · 클립보드 · 가장자리 색 · 생체 인증 저장분 · 공유 받기 · 상시 알림의 AI 타일 수)만 하고, 폴리필의 앱 껍데기 절이 다리가 있을 때만 그것을 쓴다.
+공유 받기는 다른 앱이 보낸 글 · 파일을 앱(`ShareInbox`)이 쥐고 있다가 페이지가 `__AYNX_DEVICE__.share` 로 끌어오는 것이고, 넣을 곳은 원격 창에서
+사람이 고른다(입력 칸에 넣기만 한다). 파일은 원격 창의 기존 첨부 명령으로 메인 PC 에 간다.
+상시 알림의 수는 메인 PC 주 창이 비춘 AI 타일 상태 점의 실행 중 · 권한 대기 수를 `__AYNX_DEVICE__.activity` 로 넘기는 것이고(`app/device-activity`), 숫자만 건넌다.
+생체 인증 잠금 해제는 폰이 마스터 암호를 Keystore 키로 감싸 두었다가 관문 잠금 해제 쪽(`gate.js`)과 재확인(`polyfill.js`)의 기존
+`/remote/unlock` · `/remote/reauth` 에 사람 대신 넣는 것이라 관문 쪽 길은 그대로다([전문 2](invariants.md#inv-2) 의 예외).
+보안 제약은 [전문 13](invariants.md#inv-13).
+
 <a id="arch-web-tile"></a>
 ## 브라우저 타일
 

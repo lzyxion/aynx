@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- main 의 같은 파일과 targetPackage 만 다르다. 함께 고친다. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_settings"
+        android:shortcutId="connection_settings"
+        android:shortcutShortLabel="@string/shortcut_settings">
+        <intent
+            android:action="io.github.lzyxion.aynx.action.SETTINGS"
+            android:targetClass="io.github.lzyxion.aynx.MainActivity"
+            android:targetPackage="io.github.lzyxion.aynx.dev" />
+    </shortcut>
+</shortcuts>

@@ -81,6 +81,8 @@ import { listenAgentSignals, paneWorking, syncAgentStates } from "$lib/app/agent
 import { mountAgentSeen } from "$lib/app/agent-seen.svelte.js";
 import { watchAiFocus } from "$lib/app/ask-ai.svelte.js";
 import { watchShellFocus } from "$lib/app/code-to-term.svelte.js";
+import { startDeviceShare } from "$lib/app/share-inbox.svelte.js";
+import { startDeviceActivity } from "$lib/app/device-activity.svelte.js";
 import { listenDelegationChanged, orphanDelegationTargets, refreshDelegationTargets } from "$lib/app/delegation.svelte.js";
 import { refreshDbAi } from "$lib/app/db-ai.svelte.js";
 import { ensureDbConns } from "$lib/app/db-conns.svelte.js";
@@ -181,6 +183,9 @@ export async function boot(): Promise<void> {
   }
   // 창 0개 잠금(`relock`)이 걸렸으면 가림막을 세운다(볼트를 다시 잠그지는 않는다) · 메인 PC 창은 마스터가 걸린 볼트가 잠겨 있을 때도 가린다
   void recheckVaultVeil(false, !isRemote);
+  // 기기 앱이 쥔 [공유] — 거울이 선 뒤에야 넣을 곳을 고를 수 있다
+  if (isRemote) startDeviceShare();
+  if (isRemote) startDeviceActivity();
 }
 
 /** 고아 위임(호스트 이름을 바꿔 남은 옛 블록 — 영영 붙지 않는다)을 앱 시작마다 한 번 알리고 고치는 자리로 데려간다 */

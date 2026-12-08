@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- targetPackage 는 applicationId 다. 디버그(.dev)는 src/debug 의 같은 파일이 덮는다. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_settings"
+        android:shortcutId="connection_settings"
+        android:shortcutShortLabel="@string/shortcut_settings">
+        <intent
+            android:action="io.github.lzyxion.aynx.action.SETTINGS"
+            android:targetClass="io.github.lzyxion.aynx.MainActivity"
+            android:targetPackage="io.github.lzyxion.aynx" />
+    </shortcut>
+</shortcuts>

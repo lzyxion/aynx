@@ -7,6 +7,7 @@ import { stripReason } from "$lib/error-reason";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import {
   COMPOSER_ATTACH_MAX,
+  SIDE_CHAT_ATTACH_MAX_BYTES,
   isImageName,
   type SentPic,
   removeAttachment,
@@ -33,17 +34,30 @@ function setList(key: string, list: ComposerAttachment[]): void {
   } else byKey[key] = list;
 }
 
-/** `stage` 는 받은 차례대로 경로를 돌려준다. `still` 이 거짓이면(그 사이 타일이 닫히거나 재접속했다) 칩을 걷는다 */
+/** 10 MB — 서버 판정과 같다. 크기를 모르는 것(파일 타일 짐)은 서버가 본다. 넘는 것은 알리고 뺀다 */
+export function withinAttachSize<T>(items: readonly T[], name: (x: T) => string, size: (x: T) => number | null): T[] {
+  const out: T[] = [];
+  for (const x of items) {
+    if ((size(x) ?? 0) > SIDE_CHAT_ATTACH_MAX_BYTES) showNotice(t("pane.flip.composer.fileTooBig", { name: name(x) }));
+    else out.push(x);
+  }
+  return out;
+}
+
+/**
+ * `stage` 는 받은 차례대로 경로를 돌려준다. `still` 이 거짓이면(그 사이 타일이 닫히거나 재접속했다) 칩을 걷는다.
+ * 돌려주는 값 = 칩이 모두 섰다(실패는 이미 알렸다).
+ */
 export async function stageComposerAttachments(
   key: string,
   items: readonly { name: string; file?: File }[],
   stage: () => Promise<readonly string[]>,
   still: () => boolean = () => true,
-): Promise<void> {
-  if (items.length === 0) return;
+): Promise<boolean> {
+  if (items.length === 0) return false;
   if (composerAttachmentsOf(key).length + items.length > COMPOSER_ATTACH_MAX) {
     showNotice(t("pane.flip.composer.tooMany", { n: COMPOSER_ATTACH_MAX }));
-    return;
+    return false;
   }
   const made: ComposerAttachment[] = items.map((it) => ({
     id: ++seq,
@@ -62,14 +76,16 @@ export async function stageComposerAttachments(
     if (!still() || paths.length !== made.length) {
       drop();
       showNotice(t("pane.drop.attach.notready"));
-      return;
+      return false;
     }
     let list = [...composerAttachmentsOf(key)];
     made.forEach((a, i) => (list = settleAttachment(list, a.id, paths[i])));
     setList(key, list);
+    return true;
   } catch (e) {
     drop();
     showNotice(t("pane.drop.attach.failed", { message: stripReason(e instanceof Error ? e.message : String(e)) }));
+    return false;
   }
 }
 

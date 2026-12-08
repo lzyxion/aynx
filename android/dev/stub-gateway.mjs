@@ -1,0 +1,257 @@
+// 가짜 관문 — 에뮬레이터에서 Android 앱의 다리(`AynxAndroid`)를 진짜 관문 없이 시험한다. 의존성 없음.
+//   node android/dev/stub-gateway.mjs [포트] [마스터 암호]   (기본 8787 · aynx-test · 127.0.0.1 에만 묶인다)
+//   adb reverse tcp:<포트> tcp:<포트>                        → 앱 디버그 빌드에 http://127.0.0.1:<포트> 를 연다
+// 폴리필 · gate.js · gate.css 는 디스크의 진짜 `src-tauri/src/remote/` 파일을 요청마다 읽어 준다(고치고 새로 읽으면 바로 반영).
+// 페어링은 흉내 내지 않는다 — 세션 쿠키가 없으면 `gate.rs` `unlock_page(true)` 꼴의 잠금 해제 쪽, 있으면 시험 화면.
+// 암호를 바꿔 다시 띄우면 "메인 PC 에서 마스터 암호를 바꾼 경우" 가 된다(세션은 메모리뿐이라 다시 잠긴다).
+// ws 는 hello 하나를 보내고 열어 둔다 — 폴리필은 소켓이 닫히면 페이지를 다시 읽는다. invoke · listen · unlisten 에는 빈 성공 답만 준다.
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+
+const PORT = Number(process.argv[2]) || 8787;
+const MASTER = process.argv[3] || "aynx-test";
+const POLYFILL = new URL("../../src-tauri/src/remote/polyfill.js", import.meta.url);
+const GATE_JS = new URL("../../src-tauri/src/remote/gate/gate.js", import.meta.url);
+const GATE_CSS = new URL("../../src-tauri/src/remote/gate/gate.css", import.meta.url);
+const PAGE_JS = new URL("./stub-page.js", import.meta.url);
+// 진짜 관문(`remote/gateway.rs`)의 앱 셸 CSP 와 같은 꼴.
+const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'";
+// `gate.rs` GATE_CSP 와 같다.
+const GATE_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const SESSION_COOKIE = "stub_ses";
+const sessions = new Set();
+
+// `gate.rs` `shell` + `unlock_page(true)` 의 한국어 판과 같은 모양.
+const ICON_LOCK =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></g></svg>';
+const UNLOCK = `<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Aynx</title><link rel="stylesheet" href="/remote/gate.css"><link rel="stylesheet" href="/remote/theme.css"><script src="/remote/gate.js" defer></script></head><body data-page="unlock" data-master="1"><main class="lock-card"><span class="lock-badge">${ICON_LOCK}</span><h1 class="lock-title">잠김</h1><form id="unlock" class="lock-form"><label class="lock-label" for="pw">마스터 암호</label><input id="pw" class="lock-input" type="password" autocomplete="current-password" spellcheck="false" maxlength="1024"><p id="msg" class="msg" role="status" aria-live="polite"></p><button id="open" class="lock-open" type="submit">열기</button></form></main></body></html>
+`;
+
+const BOOT = JSON.stringify({ label: "remote-1", gen: 1, ticket: "stub", lang: "ko", device: "stub" });
+
+const INDEX = `<!doctype html>
+<html lang="ko">
+<head>
+<meta name="aynx-remote" content='${BOOT}'>
+<script src="/remote/polyfill.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aynx stub gateway</title>
+<style>
+  body { margin: 0; font: 16px system-ui, sans-serif; background: #15161a; color: #e8e8ea; }
+  header { position: sticky; top: 0; padding: 12px 16px; background: #2b2d34; }
+  main { padding: 12px 16px 120px; display: grid; gap: 10px; }
+  button, input { font: inherit; padding: 14px; border-radius: 10px; border: 1px solid #555; background: #2b2d34; color: inherit; }
+  #share { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px ui-monospace, monospace; background: #10241a; padding: 10px; border-radius: 8px; min-height: 3em; }
+  #log { white-space: pre-wrap; font: 13px ui-monospace, monospace; background: #0d0e11; padding: 10px; border-radius: 8px; min-height: 6em; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px; background: #2b2d34; }
+</style>
+</head>
+<body>
+<header>Aynx stub gateway <span id="shell"></span> · <span id="vvh"></span></header>
+<main>
+  <button id="notify-ask">Notification.requestPermission()</button>
+  <button id="notify-new">new Notification(...)</button>
+  <button id="notify-invoke">invoke plugin:notification|notify</button>
+  <button id="notify-later">5초 뒤 알림 (앱을 뒤로 보내 보기)</button>
+  <button id="save-small">작은 글 파일 저장</button>
+  <button id="save-big">5 MiB 파일 저장</button>
+  <button id="clip-write">navigator.clipboard.writeText</button>
+  <button id="clip-read">invoke plugin:clipboard-manager|read_text</button>
+  <input id="files" type="file" multiple>
+  <button id="open-url">invoke plugin:opener|open_url (example.com)</button>
+  <button id="window-open">window.open("about:blank") → location.replace</button>
+  <button id="push-state">history.pushState 한 번 (뒤로 키 시험)</button>
+  <button id="bg-swap">바탕색 바꾸기 (가장자리 색)</button>
+  <button id="to-locked">잠금 쪽으로</button>
+  <button id="lock">잠그기 (POST /remote/lock)</button>
+  <button id="reauth">재확인 (마스터 암호 → 표)</button>
+  <input id="text" type="text" placeholder="글 입력 (키보드 높이)">
+  <button id="share-peek">공유 확인 (peek → 파일마다 file())</button>
+  <button id="share-done">공유 버리기 (done)</button>
+  <div id="share"></div>
+  <p><input id="act-running" type="number" min="0" value="2" style="width:5em"> 실행 중 · <input id="act-waiting" type="number" min="0" value="1" style="width:5em"> 권한 대기</p>
+  <button id="act-send">상시 알림 수 보내기 (activity)</button>
+  <div id="log"></div>
+</main>
+<footer id="foot">아래 가장자리</footer>
+<script src="/stub-page.js"></script>
+</body>
+</html>
+`;
+
+const LOCKED = `<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aynx locked (stub)</title></head>
+<body style="margin:0;font:16px system-ui,sans-serif;background:#1e1f24;color:#e8e8ea;padding:24px">
+<p>잠금 쪽 흉내 — 폴리필 없음.</p><p><a href="/" style="color:#9ecbff">시험 화면으로</a></p>
+</body></html>
+`;
+
+function send(res, status, type, body, extra = {}) {
+  if (type.startsWith("application/json")) console.log(`  → ${status} ${String(body).replace(/"ticket":"[^"]*"/, '"ticket":"…"')}`);
+  res.writeHead(status, { "content-type": type, "cache-control": "no-store", ...extra });
+  res.end(body);
+}
+
+const JSON_TYPE = "application/json; charset=utf-8";
+
+function session(req) {
+  for (const pair of String(req.headers.cookie || "").split(";")) {
+    const [k, v] = pair.trim().split("=");
+    if (k === SESSION_COOKIE && sessions.has(v)) return v;
+  }
+  return null;
+}
+
+function readJson(req) {
+  return new Promise((resolve) => {
+    let body = "";
+    req.on("data", (c) => {
+      body += c;
+      if (body.length > 4096) req.destroy();
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(body || "{}") || {});
+      } catch {
+        resolve(null);
+      }
+    });
+  });
+}
+
+// 시험용 가짜 — 실패 셈 · 막음은 없다. 암호는 로그에 찍지 않는다.
+async function postRoute(req, res, path) {
+  const b = await readJson(req);
+  if (!b) return send(res, 400, JSON_TYPE, JSON.stringify({ error: "body" }));
+  if (path === "/remote/unlock") {
+    if (typeof b.password !== "string" || !b.password) return send(res, 400, JSON_TYPE, JSON.stringify({ error: "password" }));
+    if (b.password !== MASTER) return send(res, 401, JSON_TYPE, JSON.stringify({ error: "bad" }));
+    const token = randomBytes(16).toString("hex");
+    sessions.add(token);
+    return send(res, 200, JSON_TYPE, JSON.stringify({ ok: true }), {
+      "set-cookie": `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict`,
+    });
+  }
+  if (path === "/remote/lock") {
+    const s = session(req);
+    if (s) sessions.delete(s);
+    return send(res, 200, JSON_TYPE, JSON.stringify({ ok: true }), { "set-cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
+  }
+  if (path === "/remote/reauth") {
+    if (!session(req)) return send(res, 401, JSON_TYPE, JSON.stringify({ error: "session" }));
+    if (typeof b.cmd !== "string") return send(res, 400, JSON_TYPE, JSON.stringify({ error: "body" }));
+    if (typeof b.password !== "string" || !b.password) return send(res, 400, JSON_TYPE, JSON.stringify({ error: "password" }));
+    if (b.password !== MASTER) return send(res, 401, JSON_TYPE, JSON.stringify({ error: "bad" }));
+    return send(res, 200, JSON_TYPE, JSON.stringify({ ticket: `stub-${randomBytes(4).toString("hex")}` }));
+  }
+  send(res, 404, JSON_TYPE, JSON.stringify({ error: "route" }));
+}
+
+const server = createServer((req, res) => {
+  const path = new URL(req.url || "/", "http://x").pathname;
+  console.log(`${req.method} ${path}`);
+  try {
+    if (req.method === "POST") return void postRoute(req, res, path);
+    if (path === "/") {
+      if (!session(req)) return send(res, 200, "text/html; charset=utf-8", UNLOCK, { "content-security-policy": GATE_CSP });
+      return send(res, 200, "text/html; charset=utf-8", INDEX, { "content-security-policy": CSP });
+    }
+    if (path === "/locked") return send(res, 200, "text/html; charset=utf-8", LOCKED, { "content-security-policy": CSP });
+    if (path === "/remote/polyfill.js") return send(res, 200, "text/javascript; charset=utf-8", readFileSync(POLYFILL));
+    if (path === "/remote/gate.js") return send(res, 200, "text/javascript; charset=utf-8", readFileSync(GATE_JS));
+    if (path === "/remote/gate.css") return send(res, 200, "text/css; charset=utf-8", readFileSync(GATE_CSS));
+    // 진짜는 메인 PC 가 칠한 색. 비우면 gate.css 의 기본값(기기 밝기)을 따른다.
+    if (path === "/remote/theme.css") return send(res, 200, "text/css; charset=utf-8", "");
+    if (path === "/stub-page.js") return send(res, 200, "text/javascript; charset=utf-8", readFileSync(PAGE_JS));
+  } catch (e) {
+    return send(res, 500, "text/plain; charset=utf-8", String(e));
+  }
+  send(res, 404, "text/plain; charset=utf-8", "not found");
+});
+
+// ── WebSocket(RFC 6455) 최소 구현 ──
+function frame(opcode, payload) {
+  const len = payload.length;
+  const head = len < 126 ? Buffer.from([0x80 | opcode, len]) : Buffer.from([0x80 | opcode, 126, len >> 8, len & 0xff]);
+  return Buffer.concat([head, payload]);
+}
+
+server.on("upgrade", (req, socket) => {
+  const path = new URL(req.url || "/", "http://x").pathname;
+  const key = req.headers["sec-websocket-key"];
+  if (path !== "/remote/ws" || typeof key !== "string") {
+    socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
+    return;
+  }
+  const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write(
+    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" + `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+  );
+  socket.setNoDelay(true);
+  socket.write(frame(0x1, Buffer.from(JSON.stringify({ t: "hello", version: "stub" }))));
+  console.log("ws open");
+
+  // invoke · listen · unlisten 은 답을 기다린다 — 폴리필은 돌아올 때의 `tray_status` 에 답이 없으면 페이지를 다시 읽는다.
+  let nextEventId = 1;
+  const onText = (text) => {
+    console.log(`ws <- ${text.slice(0, 200)}`);
+    let m;
+    try {
+      m = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!m || typeof m.id !== "number") return;
+    let b;
+    if (m.t === "invoke" || m.t === "unlisten") b = null;
+    else if (m.t === "listen") b = nextEventId++;
+    else return;
+    socket.write(frame(0x1, Buffer.from(JSON.stringify({ t: "res", id: m.id, ok: true, b }))));
+  };
+
+  let buf = Buffer.alloc(0);
+  socket.on("data", (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    for (;;) {
+      if (buf.length < 2) return;
+      const opcode = buf[0] & 0x0f;
+      const masked = (buf[1] & 0x80) !== 0;
+      let len = buf[1] & 0x7f;
+      let at = 2;
+      if (len === 126) {
+        if (buf.length < 4) return;
+        len = buf.readUInt16BE(2);
+        at = 4;
+      } else if (len === 127) {
+        if (buf.length < 10) return;
+        len = Number(buf.readBigUInt64BE(2));
+        at = 10;
+      }
+      const total = at + (masked ? 4 : 0) + len;
+      if (buf.length < total) return;
+      const mask = masked ? buf.subarray(at, at + 4) : null;
+      const data = Buffer.from(buf.subarray(total - len, total));
+      if (mask) for (let i = 0; i < data.length; i++) data[i] ^= mask[i & 3];
+      buf = buf.subarray(total);
+      if (opcode === 0x8) {
+        socket.end(frame(0x8, Buffer.alloc(0)));
+        return;
+      }
+      if (opcode === 0x9) socket.write(frame(0xa, data));
+      else if (opcode === 0x1) onText(data.toString("utf8"));
+      else if (opcode === 0x2 && data.length >= 5 && data[0] === 3) {
+        // 이진 invoke 도 빈 성공 답(`[2][id]`).
+        socket.write(frame(0x2, Buffer.from([2, data[1], data[2], data[3], data[4]])));
+      }
+    }
+  });
+  socket.on("error", () => {});
+  socket.on("close", () => console.log("ws closed"));
+});
+
+server.listen(PORT, "127.0.0.1", () => console.log(`stub gateway: http://127.0.0.1:${PORT}/  (pid ${process.pid})`));

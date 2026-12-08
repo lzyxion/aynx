@@ -213,10 +213,11 @@ export function uploadFailed(): number {
   return items.filter((i) => i.state === "error").length;
 }
 
-async function attachFiles(tabId: string, paneId: string, files: File[]): Promise<void> {
-  if (files.length === 0) return;
-  await pasteAttachment(tabId, paneId, (kind, sid) =>
-    stageAgentFiles(kind, sid, files, t),
+/** 터미널 AI 타일의 입력 줄에 사본 경로를 넣는다(보내지 않는다) — 놓기와 공유 받기(`app/share-inbox`)가 함께 쓴다. 실패는 알리고 거짓 */
+export async function attachFilesToAgentTile(tabId: string, paneId: string, files: readonly File[]): Promise<boolean> {
+  if (files.length === 0) return false;
+  return pasteAttachment(tabId, paneId, (kind, sid) =>
+    stageAgentFiles(kind, sid, [...files], t),
   );
 }
 
@@ -224,7 +225,7 @@ async function pasteAttachment(
   tabId: string,
   paneId: string,
   stage: (kind: SessionKind, sid: number) => Promise<readonly string[]>,
-): Promise<void> {
+): Promise<boolean> {
   const currentPane = () => {
     const tab = residentWindowTabs().find((tab) => tab.id === tabId);
     return tab ? findPane(tab.root, paneId) : null;
@@ -234,7 +235,7 @@ async function pasteAttachment(
   const api = termActionsOf(paneId);
   if (!pane || !hasSession(pane.kind) || !isAgentPane(pane) || sid === null || !api?.bracketedPaste()) {
     showNotice(t("pane.drop.attach.notready"));
-    return;
+    return false;
   }
   try {
     const paths = await stage(pane.kind, sid);
@@ -242,16 +243,18 @@ async function pasteAttachment(
     const now = currentPane();
     if (!now || !isAgentPane(now) || sessionOf(paneId) !== sid || termActionsOf(paneId) !== api) {
       showNotice(t("pane.drop.attach.notready"));
-      return;
+      return false;
     }
     if (api.insertText(`${shellQuoteAll(paths)} `) !== "ok") {
       showNotice(t("pane.drop.attach.notready"));
-      return;
+      return false;
     }
     focusTile(tabId, paneId);
     api.focus();
+    return true;
   } catch (e) {
     showNotice(t("pane.drop.attach.failed", { message: stripReason(e instanceof Error ? e.message : String(e)) }));
+    return false;
   }
 }
 
@@ -301,12 +304,12 @@ export function dropFiles(tabId: string, paneId: string, files: File[]): void {
   if (!pane) return;
 
   if (hasSession(pane.kind) && isAgentPane(pane)) {
-    void attachFiles(tabId, paneId, files);
+    void attachFilesToAgentTile(tabId, paneId, files);
     return;
   }
 
   if (pane.kind === "chat") {
-    attachToChatTile(tabId, paneId, () => attachChatTileFiles(paneId, files));
+    attachToChatTile(tabId, paneId, () => void attachChatTileFiles(paneId, files));
     return;
   }
 

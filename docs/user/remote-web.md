@@ -1,6 +1,6 @@
 # Remote access guide (remote web client)
 
-**Remote access** opens the app on your main PC (the PC running Aynx) from a **browser** on another PC or phone. **Tailscale** is the only route. The app listens
+**Remote access** opens the app on your main PC (the PC running Aynx) from a **browser** on another PC or phone, or from the [Aynx Android app](#android-app). **Tailscale** is the only route. The app listens
 only on `127.0.0.1`, and what exposes it inside the tailnet (your Tailscale devices) is `tailscale serve` on the main PC (started by [Connect] in Settings or by you).
 Tailscale also handles certificates and TLS.
 
@@ -311,3 +311,35 @@ Phones and tablets open the same address too, and **they can do the same as a PC
 - Full-screen programs (vim, htop …) have no scrollback, so finger selection there covers only what is on screen.
 - There is no pinch zoom that enlarges only the terminal text (the browser's own zoom works).
 - The gateway screens (pairing · unlock) use the language set on the main PC.
+
+## Android app
+
+The Aynx Android app opens the same `https://<name>/` address as a phone browser. It shows the same remote window, and pairing and the remote lock screen work the same way.
+The default device name ends in **Aynx** (`My Phone · Aynx`, or `Aynx · Android` without a Tailscale name).
+
+What the app adds:
+
+- **Phone notifications.** Alerts that a browser would show as web notifications appear as Android notifications.
+- **Keep connected in the background.** A switch in the app keeps the connection open for a short while after you leave the app, so alerts that come soon after still reach the phone.
+  Android pauses the app's page once it has been in the background for a while, and phone notifications stop until you open the app again (see the limits below).
+  While it is on, the notification also counts AI tiles, for example `2 running · 1 waiting for permission`, and shows only its title when nothing is running.
+  The counts are removed after three to five minutes without a change, because they may no longer be current.
+  It counts the AI tiles of the main PC's main window, using the same status dots you see in the app. Tiles that are only in another main PC window are not counted. It shows numbers only, never tile names.
+- **Saving to Downloads.** **Download to this device** and the query tile's save and export rows save files to the phone's Downloads folder.
+- **Share to Aynx.** In another app, tap **Share** and pick **Aynx**. Aynx comes to the front and the remote window asks where to put the text or files. Pick a tile and they go into its input box. Nothing is sent until you send it.
+  If the remote window is locked or not connected yet, the app keeps the shared items until it opens. Up to 8 files of 15 MB each are received; longer text is cut. Only the latest share is kept, and it is lost if Android closes the app.
+- Links that leave the gateway address open in the phone's browser.
+- **Unlock with biometrics.** If the main PC has a master password, tick **Unlock with biometrics next time** on the unlock screen and unlock with the password once.
+  The phone asks for your fingerprint (or another strong biometric) and keeps the password encrypted on the phone. After that the unlock screen asks for your biometric when it opens, and **Unlock with biometrics** asks again if you cancelled.
+  Actions that ask for the master password again in the remote window use it too. Cancel the prompt to type the password instead.
+  The saved password is removed when you enroll a new biometric, change the address, or when it no longer matches (for example after you change the master password on the main PC).
+  To turn it off, open the app's connection settings (long-press the app icon) and press **Turn off** next to **Unlock with biometrics**.
+  Anyone who has your phone and a biometric enrolled on it can open the remote window this way.
+
+Limits:
+
+- The Tailscale app must be running and connected on the phone.
+- When the remote window locks (idle auto-lock or the 12-hour limit), notifications stop until you unlock it again.
+- Phone notifications arrive only while the app's page is running. Android pauses it after about five minutes in the background, and some phones pause it within a minute, even with the background switch on.
+  Alerts from that time are not delivered later as phone notifications. For alerts while you are away from the app, use [messenger notifications](messenger.md).
+- There is no release build yet. Build it from source with the steps in `android/README.md`.

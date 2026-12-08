@@ -359,3 +359,12 @@ GUI 는 **한 개**(single-instance 플러그인 — 둘째 실행은 첫 창을
 | diff 타일의 재료(범위 · 파일 목록 · 헝크 · 상한 · 원격 스크립트) | `diff_view.rs` (범위 검사 순수 `check_scope` · 해석 `parse_unified` · `entries_of`, 로컬 `files_blocking` · `file_blocking` · 상한 읽기 `run_git_capped`, 원격 글자 `remote_files_command` · `remote_file_command`) |
 | squash · rebase 병합을 "병합됨" 으로(독 칩 · 제거 칸 · 그래프 접힘) · 그런 브랜치 지우기 | `merge_detect.rs` (판정 순수 `judge` · 재료 `local_facts` / 원격 셸 함수 `remote_cm_function`, 삭제 `verified_target` → `delete_verified_*`) — 쓰는 곳 `worktree_changes` · `commit_graph` · `worktree::remove_blocking` · `ssh_git_worktree_remove` · `worktree_branch` |
 | 브라우저 타일 페이지의 막음(IPC · 주소 문 · 권한 · SmartScreen) · 새 창 판정 · 이동이 끝난 뒤의 주소 칸 | `web_tile.rs` 머리말 → 막음 `web_tile/win.rs` `build` · 팝업 `web_tile/popup.rs` `open` · 주소 문 `web_tile/url.rs` `allowed` · 새 창 순수 판정 `popup::verdict` · `human` · 이동 끝 `web_tile/hook.rs` `install` · `LastNav` (원격 창 분류 `remote/deny.rs` UNSUPPORTED · [전문 15](invariants.md#inv-15)) |
+| Android 앱의 다리(알림 · 저장 · 클립보드 · 가장자리 색 · 생체 인증 잠금 해제 · 공유 받기 · 상시 알림 수) | 페이지 쪽 `remote/polyfill.js` 의 앱 껍데기 절 · 재확인 절과 `remote/gate/gate.js` 의 잠금 해제 쪽 ↔ 앱 쪽 `android/app/src/main/java/io/github/lzyxion/aynx/Bridge.kt`(규격의 기준) · `MainActivity.kt` (메시지 모양을 양쪽이 맞춘다 · 시험은 가짜 관문 `android/dev/stub-gateway.mjs` · [전문 13](invariants.md#inv-13)) |
+
+## `src-tauri/` 밖 — Android 앱 (`android/`)
+
+원격 창을 여는 Kotlin 껍데기 앱이다. 관문 `https://<이름>.ts.net` 을 WebView 로 열 뿐이고 관문 쪽에 따로 둔 길은 없다([전문 13](invariants.md#inv-13)).
+기기 이름은 UA 의 `AynxAndroid/` 로 `remote/auth.rs` `browser_from_ua` 가 `Aynx` 라 부른다. 빌드 · 시험은 `android/README.md` · 가짜 관문은 `android/dev/stub-gateway.mjs`.
+생체 인증 잠금 해제의 저장(Keystore 키 · 감싼 암호문 · 생체 인증 창)은 `SavedUnlock.kt`, 출처 묶기 판정은 `Bridge.kt` `credVerdict`([전문 2](invariants.md#inv-2) 의 예외).
+공유 받기(intent 받기 · 캐시 복사 · 대기 하나)는 `ShareInbox.kt`, 받을 URI 판정 · 이름 다듬기 · 상한은 `Bridge.kt`(`shareUriAllowed` · `shareFileName`).
+상시 알림의 AI 타일 수(값 기억 · 같은 id 로 다시 띄우기 · 3~5분 조용하면 수 걷기 `armStale`)는 `KeepAliveService.kt` `setActivity`, 글은 앱의 문자열 리소스(`keep_alive_running` · `keep_alive_waiting`).

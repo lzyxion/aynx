@@ -2,6 +2,8 @@
 // 빌드를 거치지 않는 그대로의 파일이다(CSP `script-src 'self'` — 인라인 스크립트·스타일을 쓰지 않는다). 프레임 모양은 `remote/frames.rs` 와 맞춘다.
 // 앱 명령의 문은 관문 `remote/deny.rs` 하나다 — 여기서는 재확인 표 받기와 `NOOP` 만 한다.
 // 재확인 암호는 `POST /remote/reauth` 몸으로만 간다 — ws 프레임에 싣지 않는다.
+// 앱 껍데기 절의 메시지 모양은 Android 앱의 다리(`android/app/src/main/java/io/github/lzyxion/aynx/Bridge.kt` 머리말)와 맞춘다.
+// 프런트가 보는 것은 `__AYNX_DEVICE__`(saveBlob · share · activity) 와 `aynx-device-share` 이벤트뿐이다. 브라우저에서는 둘 다 없다.
 "use strict";
 (() => {
   const meta = document.querySelector('meta[name="aynx-remote"]');
@@ -203,6 +205,8 @@
 
   // ── 재확인 ──
   let reauthChain = Promise.resolve();
+  // 앱 껍데기의 생체 인증 저장분 `{get, clear}` — 아래 앱 껍데기 절이 채운다. 브라우저에서는 늘 null.
+  let shellCred = null;
 
   async function postReauth(body) {
     let res;
@@ -338,6 +342,13 @@
         throw reauthFailure(again);
       }
       if (first.status === 400 && first.data.error === "password") {
+        // 취소 · 실패면 아래 암호 칸으로 그대로 넘어간다.
+        const secret = shellCred ? await shellCred.get() : null;
+        if (typeof secret === "string") {
+          const r = await postReauth({ cmd, password: secret });
+          if (r.status === 200 && typeof r.data.ticket === "string") return r.data.ticket;
+          if (r.status === 401 && r.data.error === "bad") shellCred.clear();
+        }
         const ui = appUi("reauth");
         if (ui) return ui.reauth({ cmd, hasMaster: true, submit: (password) => postReauth({ cmd, password: String(password) }) });
         return askMaster(cmd);
@@ -545,6 +556,279 @@
       () => clearTimeout(timer),
     );
   });
+
+  // ── 앱 껍데기(Aynx Android) ── 앱이 관문 출처의 주 프레임에만 `AynxAndroid` 를 넣는다. 없으면 이 절은 아무것도 하지 않는다.
+  const shell = window.AynxAndroid;
+  if (shell && typeof shell.postMessage === "function") {
+    const post = (m) => {
+      try {
+        shell.postMessage(JSON.stringify(m));
+      } catch {}
+    };
+    const waits = new Map();
+    let nextShellId = 1;
+    // 답이 `ms` 안에 오지 않으면 `late(resolve, reject)`.
+    const ask = (msg, ms, late) =>
+      new Promise((resolve, reject) => {
+        const id = nextShellId++;
+        const timer = setTimeout(() => {
+          waits.delete(id);
+          late(resolve, reject);
+        }, ms);
+        waits.set(id, (m) => {
+          clearTimeout(timer);
+          waits.delete(id);
+          resolve(m);
+        });
+        post({ ...msg, id });
+      });
+    const PERMS = ["granted", "default", "denied"];
+    let notifyPerm = "default";
+    const takePerm = (v) => {
+      if (PERMS.includes(v)) notifyPerm = v;
+      return notifyPerm;
+    };
+    shell.onmessage = (ev) => {
+      let m;
+      try {
+        m = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      if (!m || typeof m !== "object") return;
+      if (m.t === "state" || m.t === "notify-asked") takePerm(m.notify);
+      else if (m.t === "share-ready") {
+        // `hello` 답 바로 뒤에 오면 앱 스크립트가 아직 듣지 않는다. 읽기가 끝난 뒤에 알린다(그래도 프런트는 뜰 때 한 번 peek 한다).
+        const ring = () => window.dispatchEvent(new Event("aynx-device-share"));
+        if (document.readyState === "complete") ring();
+        else window.addEventListener("load", ring, { once: true });
+        return;
+      }
+      const w = m.id !== undefined ? waits.get(m.id) : undefined;
+      const answers = ["notify-asked", "saved", "clip", "cred", "cred-got", "share", "share-chunk"];
+      if (w && answers.includes(m.t)) w(m);
+    };
+    post({ t: "hello", v: 1 });
+
+    // 생체 인증 저장분(재확인). 저장분이 없으면 앱이 생체 인증 창 없이 곧바로 `secret:null` 로 답한다.
+    shellCred = {
+      async get() {
+        const m = await ask({ t: "cred-get", why: "reauth" }, 120000, (resolve) => resolve(null));
+        return m && typeof m.secret === "string" ? m.secret : null;
+      },
+      clear: () => post({ t: "cred-clear" }),
+    };
+
+    // 알림 — WebView 에는 `Notification` 이 없다. 플러그인 JS 와 위의 `notify` 가 이것을 쓴다.
+    if (!window.Notification) {
+      class ShellNotification {
+        constructor(title, options) {
+          this.title = String(title ?? "");
+          this.body = String((options && options.body) || "");
+          this.onclick = this.onclose = this.onerror = this.onshow = null;
+          if (notifyPerm === "granted") post({ t: "notify", title: this.title, body: this.body });
+        }
+        close() {}
+        addEventListener() {}
+        removeEventListener() {}
+        static get permission() {
+          return notifyPerm;
+        }
+        static requestPermission(cb) {
+          const p = ask({ t: "notify-ask" }, 30000, (resolve) => resolve(null)).then((m) => takePerm(m && m.notify));
+          if (typeof cb === "function") p.then(cb);
+          return p;
+        }
+      }
+      window.Notification = ShellNotification;
+    }
+
+    // 저장 — `<a download>` + `blob:` 은 앱이 받지 못한다. 조각씩 읽어 보낸다(통째로 올리지 않는다).
+    const SAVE_MAX = 64 * 1024 * 1024;
+    const SAVE_CHUNK = 256 * 1024;
+    const b64 = (bytes) => {
+      let s = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(s);
+    };
+    async function saveBlob(blob, name) {
+      if (!(blob instanceof Blob) || blob.size > SAVE_MAX) return false;
+      const id = nextShellId++;
+      let settle = () => {};
+      const answer = new Promise((resolve) => {
+        settle = resolve;
+        waits.set(id, (m) => {
+          waits.delete(id);
+          resolve(m.ok === true);
+        });
+      });
+      post({ t: "save-begin", id, name: String(name || "download"), mime: blob.type || "application/octet-stream", size: blob.size });
+      try {
+        // 앱이 먼저 답했으면(거절) 더 보내지 않는다.
+        for (let at = 0; at < blob.size && waits.has(id); at += SAVE_CHUNK) {
+          const buf = await blob.slice(at, at + SAVE_CHUNK).arrayBuffer();
+          post({ t: "save-chunk", id, data: b64(new Uint8Array(buf)) });
+        }
+      } catch {
+        waits.delete(id);
+        post({ t: "save-abort", id });
+        return false;
+      }
+      if (!waits.has(id)) return answer;
+      post({ t: "save-end", id });
+      setTimeout(() => {
+        if (!waits.delete(id)) return;
+        post({ t: "save-abort", id });
+        settle(false);
+      }, 60000);
+      return answer;
+    }
+
+    // 공유 받기 — 다른 앱이 [공유] 로 보낸 것을 앱이 쥐고, 여기서 끌어온다. 넣을 곳은 프런트에서 사람이 고르고 보내지는 않는다.
+    const shareHeads = new Map();
+    const unb64 = (s) => {
+      const bin = atob(s);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+    const share = {
+      async peek() {
+        // 앱은 복사가 끝난 뒤 답한다(파일 여럿이면 몇 초).
+        const m = await ask({ t: "share-peek" }, 120000, (resolve) => resolve(null));
+        const s = m && m.share;
+        if (!s || typeof s !== "object" || typeof s.sid !== "number" || !Array.isArray(s.files)) return null;
+        // 순서가 앱 쪽 파일 번호라 걸러 내지 않는다.
+        const head = {
+          sid: s.sid,
+          text: typeof s.text === "string" ? s.text : null,
+          cut: s.cut === true,
+          files: s.files.map((f) => ({
+            name: String((f && f.name) || "shared"),
+            mime: String((f && f.mime) || "application/octet-stream"),
+            size: Number(f && f.size) || 0,
+          })),
+          skipped: Number(s.skipped) >>> 0,
+        };
+        shareHeads.set(head.sid, head);
+        return head;
+      },
+      async file(sid, index, onProgress) {
+        const head = shareHeads.get(sid);
+        const f = head && head.files[index];
+        if (!f) throw new Error("share: unknown file");
+        const parts = [];
+        let at = 0;
+        for (;;) {
+          const m = await ask({ t: "share-read", sid, file: index, at }, 30000, (_resolve, reject) =>
+            reject(new Error("share: read timed out")),
+          );
+          if (typeof m.data !== "string") throw new Error("share: read failed");
+          if (!m.data) break;
+          const bytes = unb64(m.data);
+          at += bytes.length;
+          if (at > f.size) throw new Error("share: size mismatch");
+          parts.push(bytes);
+          if (typeof onProgress === "function") {
+            try {
+              onProgress(at);
+            } catch {}
+          }
+        }
+        if (at !== f.size) throw new Error("share: size mismatch");
+        return new File(parts, f.name, { type: f.mime });
+      },
+      done(sid) {
+        shareHeads.delete(sid);
+        post({ t: "share-done", sid });
+      },
+    };
+    // AI 타일 수 — 앱이 상시 알림 글에 붙인다. 숫자만 보낸다.
+    let lastActivity = "";
+    const activity = (running, waiting) => {
+      const count = (n) => Math.min(99, Math.max(0, Math.floor(Number(n)) || 0));
+      const r = count(running);
+      const w = count(waiting);
+      const key = `${r}/${w}`;
+      if (key === lastActivity) return;
+      lastActivity = key;
+      post({ t: "activity", running: r, waiting: w });
+    };
+    window.__AYNX_DEVICE__ = { saveBlob, share, activity };
+
+    // 클립보드 — WebView 의 웹 API 읽기는 거절된다. 쓰기는 웹 API 먼저, 거절되면 앱으로.
+    PLUGINS["clipboard-manager|read_text"] = () =>
+      ask({ t: "clip-read" }, 5000, (_resolve, reject) => reject("clipboard read timed out")).then((m) => {
+        // `src/lib/clipboard.ts` 는 이 문장을 "빈 클립보드" 로 읽는다.
+        if (typeof m.text !== "string") throw "The clipboard is empty";
+        return m.text;
+      });
+    const shellWrite = (orig) => (text) =>
+      Promise.resolve()
+        .then(() => orig(text))
+        .catch(() => post({ t: "clip-write", text: String(text) }));
+    const clip = navigator.clipboard;
+    if (clip && typeof clip.writeText === "function") {
+      clip.writeText = shellWrite(clip.writeText.bind(clip));
+    } else {
+      try {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: shellWrite(() => Promise.reject()), readText: () => PLUGINS["clipboard-manager|read_text"]() },
+        });
+      } catch {}
+    }
+
+    // 가장자리 색 — 앱이 상태 표시줄 · 내비게이션 쪽 바탕을 이 색으로 칠한다.
+    const opaqueBg = (x, y) => {
+      for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+        const c = getComputedStyle(el).backgroundColor;
+        const m = /^rgba?\(([^)]*)\)$/.exec(c || "");
+        if (!m) continue;
+        const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+        if (parts.length >= 4 && parseFloat(parts[3]) < 1) continue;
+        return `rgb(${parts.slice(0, 3).join(", ")})`;
+      }
+      return null;
+    };
+    let lastEdge = "";
+    const sendEdge = () => {
+      if (!document.body || document.visibilityState === "hidden") return;
+      const x = Math.floor(innerWidth / 2);
+      const top = opaqueBg(x, 0);
+      const bottom = opaqueBg(x, Math.max(0, innerHeight - 1));
+      if (!top || !bottom) return;
+      const key = `${top}|${bottom}`;
+      if (key === lastEdge) return;
+      lastEdge = key;
+      post({ t: "chrome", top, bottom });
+    };
+    let edgeQueued = false;
+    const edgeSoon = () => {
+      if (edgeQueued) return;
+      edgeQueued = true;
+      requestAnimationFrame(() => {
+        edgeQueued = false;
+        sendEdge();
+      });
+    };
+    const edgeFirst = () => {
+      requestAnimationFrame(() => requestAnimationFrame(sendEdge));
+      setTimeout(sendEdge, 500);
+      setTimeout(sendEdge, 1500);
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", edgeFirst, { once: true });
+    else edgeFirst();
+    // 테마 전환의 바탕 전이가 끝난 뒤 한 번 더.
+    new MutationObserver(() => {
+      edgeSoon();
+      setTimeout(sendEdge, 400);
+    }).observe(document.documentElement, { attributes: true });
+    window.addEventListener("resize", edgeSoon);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") edgeSoon();
+    });
+  }
 
   connect();
 })();

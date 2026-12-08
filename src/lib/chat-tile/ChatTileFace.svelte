@@ -381,7 +381,7 @@
 
   // 놓기는 타일 캔버스가 받아 `app/transfer` 가 같은 길(`app/chat-tile-attach`)로 넣는다 — 입력 칸에는 `ondropdata` 를 주지 않는다
   function attachFiles(files: File[]): void {
-    attachChatTileFiles(attachKey, files);
+    void attachChatTileFiles(attachKey, files);
   }
 
   /** 같은 파일을 다시 고를 수 있게 값을 비운다 */

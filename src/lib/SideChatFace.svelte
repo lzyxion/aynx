@@ -22,10 +22,8 @@
     type TranscriptPicture,
   } from "$lib/context";
   import { ConvImageCache } from "$lib/conv-images.svelte";
-  import { stageAgentFiles, stageFsPaths, stageLocalPaths } from "$lib/agent-attachments";
   import { decodeFsDrag, fsDragEmpty, FS_DRAG_TYPE } from "$lib/fs-drag";
-  import { sessionOfFsKey } from "$lib/fs-drop-route";
-  import { LOCAL_KEY } from "$lib/fs-backend";
+  import { attachSideChatFiles, attachSideChatFsDrag, sideChatAttachKey } from "$lib/app/side-chat-attach";
   import { showNotice } from "$lib/app/notice";
   import { createTextSelectBar } from "$lib/text-select-bar.svelte.js";
   import TouchSelection from "$lib/term/TouchSelection.svelte";
@@ -34,13 +32,12 @@
   import { selectAllIn } from "$lib/doc/context-actions";
   import { writeClipboard } from "$lib/clipboard";
   import { handheld } from "$lib/app/mobile.svelte.js";
-  import { baseName, SIDE_CHAT_ATTACH_MAX_BYTES, type SentPic } from "$lib/pane/composer-attachments";
+  import type { SentPic } from "$lib/pane/composer-attachments";
   import {
     clearComposerAttachments,
     composerAttachmentsOf,
     removeComposerAttachment,
     revokeSentPics,
-    stageComposerAttachments,
     takeComposerPictures,
   } from "$lib/pane/composer-attachments.svelte.js";
   import { entryItem, historyHold, pendingPermissions, policyResolved, type LiveEntry } from "$lib/side-chat-live";
@@ -267,7 +264,7 @@
 
   // ── 첨부 칩 ──
 
-  const attachKey = $derived(`side:${chatId}`);
+  const attachKey = $derived(sideChatAttachKey(chatId));
   const attachments = $derived(composerAttachmentsOf(attachKey));
   onDestroy(() => clearComposerAttachments(untrack(() => attachKey)));
 
@@ -292,24 +289,8 @@
     for (const pics of Object.values(untrack(() => sentPics))) revokeSentPics(pics);
   });
 
-  /** 10 MB — 서버 판정과 같다. 크기를 모르는 것(파일 타일 짐)은 서버가 본다 */
-  function withinSize<T>(items: readonly T[], name: (x: T) => string, size: (x: T) => number | null): T[] {
-    const out: T[] = [];
-    for (const x of items) {
-      if ((size(x) ?? 0) > SIDE_CHAT_ATTACH_MAX_BYTES) showNotice(t("pane.flip.composer.fileTooBig", { name: name(x) }));
-      else out.push(x);
-    }
-    return out;
-  }
-
   function attachFiles(files: File[]): void {
-    const ok = withinSize(files, (f) => f.name, (f) => f.size);
-    if (ok.length === 0) return;
-    void stageComposerAttachments(
-      attachKey,
-      ok.map((file) => ({ name: file.name, file })),
-      () => stageAgentFiles("local", 0, ok, t),
-    );
+    void attachSideChatFiles(chatId, files);
   }
 
   function onDropData(dt: DataTransfer): void {
@@ -320,15 +301,7 @@
     }
     const drag = decodeFsDrag(dt.getData(FS_DRAG_TYPE));
     if (fsDragEmpty(drag)) return;
-    const paths = withinSize(drag.paths, baseName, () => null);
-    if (paths.length === 0) return;
-    const source = drag.backendKey === LOCAL_KEY ? null : sessionOfFsKey(drag.backendKey);
-    if (drag.backendKey !== LOCAL_KEY && source === null) return;
-    void stageComposerAttachments(
-      attachKey,
-      paths.map((p) => ({ name: baseName(p) })),
-      () => (source === null ? stageLocalPaths(paths, t) : stageFsPaths("download", source, paths, t)),
-    );
+    attachSideChatFsDrag(chatId, drag);
   }
 
   // ── 꼬리 → 줄 ────────────────────────────────────────────────────────────────

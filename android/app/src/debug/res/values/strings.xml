@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Aynx Dev</string>
+    <string name="address_invalid">Enter an https address ending in .ts.net, or http://127.0.0.1:&lt;port&gt;.</string>
+</resources>

@@ -69,7 +69,8 @@ export function tileLinkOf(paneId: string): SideChatTileLink | null {
   return { stream: t.stream, name: linkTileName(t) };
 }
 
-async function ensureChat(): Promise<string | null> {
+/** 지금 채팅 — 없으면 마지막 고르기로 새로 연다(CLI 가 없으면 `null`). 공유 받기(`app/share-inbox`)도 쓴다 */
+export async function ensureSideChat(): Promise<string | null> {
   const cur = currentSideChat();
   if (cur) return cur.id;
   const detected = await knownAiClis();
@@ -151,7 +152,7 @@ export async function askSideChat(sourcePaneId: string, text: string): Promise<v
   }
   let id: string | null;
   try {
-    id = await ensureChat();
+    id = await ensureSideChat();
   } catch {
     id = null;
   }

@@ -1036,6 +1036,19 @@ node scripts/dev/run-harness.mjs phone-tiles-harness.mjs <outdir> --size 390x844
 #   3-picker-x.png · 3-confirm-session.png · 3-confirm-unsaved.png
 ```
 
+## share-inbox-harness.mjs — 공유 받기(원격 창 · Android 앱의 이음매 스텁)
+
+`__AYNX_DEVICE__.share` 를 스텁으로 걸고(`window.__share(q, files)` · 늦게 답하는 peek `__peekDelay` · 읽기 지연 `__shareDelay` · 옛 sid 읽기는 reject)
+거울은 채팅 타일 · 터미널 AI 타일(괄호 붙여넣기 켬) · 셸 타일(꺼짐). ① 글 → 채팅 타일 입력 칸(전송 0) ② 글 + 그림 → 사이드 채팅 · 진행 표시 ·
+잘림 · 뺀 파일 ③ 시청자를 떼어 둔 AI 타일에 여러 줄 = 괄호 붙여넣기 하나 ④ 괄호 붙여넣기 꺼진 셸 + 여러 줄 = 거절 · 쓴 바이트 0 ⑤ 파일이면 셸 없음
+⑥ 가림막 ⑦ [버리기] ⑧ '뒤로' = 버리기 ⑨ 이음매 없음 ⑩ 넓은 창 · 밝은 테마 ⑪ 늦은 peek · 떠 있는 중 새 공유 ⑫ 읽는 중 새 공유 ⑬ 이벤트 없이 부팅 때 대기 ⑭ 상시 알림 수(`__AYNX_DEVICE__.activity` → `window.__activity` · 거울의 상태 점을 센다).
+측정(화면 안 · 가로 넘침 · 44px) · 판마다 예외 0.
+
+```bash
+node scripts/dev/run-harness.mjs share-inbox-harness.mjs <outdir> --size 400x844
+# <outdir>/share-web-text.png · share-web-files.png · share-web-progress.png · share-web-fail.png · share-web-wide.png · share-web-light.png
+```
+
 ## toast-position-harness.mjs — 토스트 자리
 
 `Toasts.svelte` 의 자리(2026-11-04): 상태바 네 자리 × 모양 셋에서 오른쪽 끝을 잰다 — 오른쪽 상태바면 그 바로 왼쪽(틈 12px) · 나머지는 창 오른쪽에서 12px. 채팅 독 · 세션 판을 열어도 그대로이고 폰 배치(폭 400)는 오른쪽 끝이다.

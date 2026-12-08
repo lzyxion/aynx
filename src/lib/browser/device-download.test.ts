@@ -1,12 +1,43 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEVICE_DOWNLOAD_MAX_BYTES,
   deviceDownloadRow,
   deviceDownloadSkip,
   deviceDownloadTooBig,
   deviceTooBigReport,
+  saveBlobToDevice,
 } from "./device-download";
+
+describe("기기 껍데기에 저장 맡기기", () => {
+  const g = globalThis as unknown as { __AYNX_DEVICE__?: unknown };
+  afterEach(() => {
+    delete g.__AYNX_DEVICE__;
+    vi.unstubAllGlobals();
+  });
+
+  it("껍데기가 saveBlob 을 세웠으면 그쪽에 넘기고 링크를 만들지 않는다", () => {
+    const saveBlob = vi.fn(() => Promise.resolve(true));
+    g.__AYNX_DEVICE__ = { saveBlob };
+    const createObjectURL = vi.fn(() => "blob:x");
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
+    const blob = new Blob(["hi"]);
+    saveBlobToDevice(blob, "a.txt");
+    expect(saveBlob).toHaveBeenCalledWith(blob, "a.txt");
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("saveBlob 이 함수가 아니면 맡기지 않는다", () => {
+    g.__AYNX_DEVICE__ = { saveBlob: "no" };
+    const createObjectURL = vi.fn(() => "blob:x");
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
+    const click = vi.fn();
+    vi.stubGlobal("document", { createElement: () => ({ click }) });
+    saveBlobToDevice(new Blob(["hi"]), "a.txt");
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(click).toHaveBeenCalledOnce();
+  });
+});
 
 describe("[이 기기로 다운로드] 줄 상태", () => {
   it("파일만(하나든 여럿이든) · 전송 없음이면 켜진다", () => {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 108dp 판에서 그림이 72dp 보이는 자리를 조금 넘게 덮는다. 그림의 둥근 모서리는 마스크 밖으로 빠진다. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/aynx_icon"
+    android:inset="15%" />

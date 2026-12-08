@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connect_title">메인 PC 에 연결</string>
+    <string name="address_help">메인 PC 에 보이는 원격 접속 주소를 적으세요. 예: my-pc.tailnet.ts.net</string>
+    <string name="address_invalid">https 이고 .ts.net 으로 끝나는 주소를 적으세요.</string>
+    <string name="keep_alive_switch">백그라운드에서 연결 유지</string>
+    <string name="connect">연결</string>
+    <string name="bio_row">생체 인증으로 열기</string>
+    <string name="bio_off">끄기</string>
+    <string name="tailscale_note">이 기기에서 Tailscale 이 켜져 있어야 합니다.</string>
+
+    <string name="error_unreachable">메인 PC 에 닿지 못했습니다.</string>
+    <string name="error_ssl">안전한 연결을 만들지 못했습니다.</string>
+    <string name="error_off">메인 PC 의 Aynx 나 원격 접속이 꺼져 있습니다.</string>
+    <string name="error_misdirected">주소가 메인 PC 의 설정과 다릅니다.</string>
+    <string name="error_http">메인 PC 가 오류로 답했습니다(%1$d).</string>
+    <string name="error_crashed">화면이 멈췄습니다.</string>
+    <string name="error_hint">이 기기의 Tailscale 이 켜져 있는지 확인하세요.</string>
+    <string name="retry">다시 시도</string>
+    <string name="retrying">연결하는 중…</string>
+    <string name="change_address">주소 바꾸기</string>
+
+    <string name="saved_toast">내려받기 폴더에 저장했습니다.</string>
+    <string name="save_failed_toast">저장하지 못했습니다.</string>
+    <string name="no_app">이 링크를 열 앱이 없습니다.</string>
+    <string name="share_nothing">공유한 것을 받지 못했습니다. 파일 하나는 15MB 까지입니다.</string>
+
+    <string name="channel_alerts">알림</string>
+    <string name="channel_connection">연결</string>
+    <string name="keep_alive_title">메인 PC 에 연결됨</string>
+    <string name="keep_alive_disconnect">연결 끊기</string>
+    <plurals name="keep_alive_running">
+        <item quantity="other">실행 중 %1$d</item>
+    </plurals>
+    <plurals name="keep_alive_waiting">
+        <item quantity="other">권한 대기 %1$d</item>
+    </plurals>
+    <string name="locked_title">원격 창이 잠겼습니다</string>
+
+    <string name="shortcut_settings">연결 설정</string>
+
+    <string name="bio_title_save">생체 인증으로 열기 켜기</string>
+    <string name="bio_desc_save">마스터 암호를 이 폰에 암호화해 두고, 생체 인증을 통과할 때만 꺼냅니다.</string>
+    <string name="bio_title_unlock">원격 창 열기</string>
+    <string name="bio_title_reauth">마스터 암호 확인</string>
+    <string name="bio_cancel">취소</string>
+</resources>

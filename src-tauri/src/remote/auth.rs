@@ -98,7 +98,10 @@ pub(crate) fn label(raw: &str) -> String {
 }
 
 fn browser_from_ua(ua: &str) -> &'static str {
-    if ua.contains("Edg/") || ua.contains("EdgA/") || ua.contains("EdgiOS/") {
+    // Android 앱의 WebView UA 에도 `Chrome/` 이 있다 — 앱 표식이 먼저다.
+    if ua.contains("AynxAndroid/") {
+        "Aynx"
+    } else if ua.contains("Edg/") || ua.contains("EdgA/") || ua.contains("EdgiOS/") {
         "Edge"
     } else if ua.contains("SamsungBrowser/") {
         "Samsung Internet"

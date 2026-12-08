@@ -17,6 +17,7 @@ import { displayName, displayTabTitle, runningCommandOf } from "$lib/app/titles.
 import { openDefaultShellInNewTab, openShellPaneBeside } from "$lib/app/panes.svelte.js";
 import { isRemote } from "$lib/app/window.svelte.js";
 import { glowTile } from "$lib/app/tile-glow.svelte.js";
+import { retryUntilViewerBack } from "$lib/app/viewer-wait";
 
 /**
  * 코드 블록을 셸 타일에 넣기 — `app/ask-ai.svelte.ts` 의 형제(받는 쪽 · 넣는 바이트 규칙이 달라 일반화하지 않는다).
@@ -109,7 +110,8 @@ export function runCodeTermRow(pick: { row: TermRow; sourcePaneId: string | null
 
 // ── 재료 ──
 
-function shellTiles(): TermTile[] {
+/** 공유 받기(`app/share-inbox`)도 같은 후보를 쓴다 */
+export function shellTiles(): TermTile[] {
   const out: TermTile[] = [];
   const label = currentWindowLabel();
   residentWindowTabs().forEach((tab, i) => {
@@ -132,8 +134,6 @@ function shellTiles(): TermTile[] {
 }
 
 // ── 넣기 ──
-
-const VIEWER_RESUME_TIMEOUT_MS = 6000;
 
 /**
  * 원격 창의 `"closed"` 는 대개 폰 배치가 떼어 둔 시청자다(`mobile/policy` 의 `parkDelayMs`) — 그 타일로 먼저 가서 다시 붙을 때까지 다시 넣어 본다.
@@ -176,26 +176,21 @@ function arrive(tabId: string, paneId: string): void {
 }
 
 async function waitViewerAndDeliver(tabId: string, paneId: string, name: string, code: string, ondone?: () => void): Promise<void> {
-  focusTile(tabOfPane(paneId)?.id ?? tabId, paneId);
-  const started = Date.now();
-  for (;;) {
-    await new Promise((r) => setTimeout(r, READY_POLL_MS));
+  const result = await retryUntilViewerBack(tabId, paneId, () => {
     const api = termActionsOf(paneId);
-    if (!api || !findPaneAnywhere(paneId)) {
-      showNotice(t("files.doc.codeterm.gone"));
-      return;
-    }
-    const result = api.insertCode(code);
-    if (result === "ok") {
-      arrive(tabId, paneId);
-      ondone?.();
-      return;
-    }
-    if (result !== "closed" || Date.now() - started >= VIEWER_RESUME_TIMEOUT_MS) {
-      failNotice(result, name);
-      return;
-    }
+    if (!api || !findPaneAnywhere(paneId)) return "gone" as const;
+    return api.insertCode(code);
+  });
+  if (result === "gone") {
+    showNotice(t("files.doc.codeterm.gone"));
+    return;
   }
+  if (result !== "ok") {
+    failNotice(result, name);
+    return;
+  }
+  arrive(tabId, paneId);
+  ondone?.();
 }
 
 const READY_POLL_MS = 200;

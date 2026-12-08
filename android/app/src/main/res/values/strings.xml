@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Aynx</string>
+
+    <string name="connect_title">Connect to your main PC</string>
+    <string name="address_help">Enter the remote access address shown on your main PC, for example my-pc.tailnet.ts.net.</string>
+    <string name="address_invalid">Enter an https address ending in .ts.net.</string>
+    <string name="keep_alive_switch">Stay connected in the background</string>
+    <string name="connect">Connect</string>
+    <string name="bio_row">Unlock with biometrics</string>
+    <string name="bio_off">Turn off</string>
+    <string name="tailscale_note">Tailscale must be running on this device.</string>
+
+    <string name="error_unreachable">Can\'t reach the main PC.</string>
+    <string name="error_ssl">Couldn\'t make a secure connection.</string>
+    <string name="error_off">Aynx or remote access is off on the main PC.</string>
+    <string name="error_misdirected">This address doesn\'t match the main PC\'s settings.</string>
+    <string name="error_http">The main PC answered with an error (%1$d).</string>
+    <string name="error_crashed">The page stopped.</string>
+    <string name="error_hint">Check that Tailscale is running on this device.</string>
+    <string name="retry">Try again</string>
+    <string name="retrying">Connecting…</string>
+    <string name="change_address">Change address</string>
+
+    <string name="saved_toast">Saved to Downloads.</string>
+    <string name="save_failed_toast">Couldn\'t save the file.</string>
+    <string name="no_app">No app can open this link.</string>
+    <string name="share_nothing">Couldn\'t receive what was shared. Each file can be up to 15 MB.</string>
+
+    <string name="channel_alerts">Alerts</string>
+    <string name="channel_connection">Connection</string>
+    <string name="keep_alive_title">Connected to main PC</string>
+    <string name="keep_alive_disconnect">Disconnect</string>
+    <plurals name="keep_alive_running">
+        <item quantity="one">%1$d running</item>
+        <item quantity="other">%1$d running</item>
+    </plurals>
+    <plurals name="keep_alive_waiting">
+        <item quantity="one">%1$d waiting for permission</item>
+        <item quantity="other">%1$d waiting for permission</item>
+    </plurals>
+    <string name="locked_title">The remote window was locked</string>
+
+    <string name="shortcut_settings">Connection settings</string>
+
+    <string name="bio_title_save">Turn on biometric unlock</string>
+    <string name="bio_desc_save">The master password is kept encrypted on this phone and is released only after biometric authentication.</string>
+    <string name="bio_title_unlock">Unlock the remote window</string>
+    <string name="bio_title_reauth">Confirm the master password</string>
+    <string name="bio_cancel">Cancel</string>
+</resources>

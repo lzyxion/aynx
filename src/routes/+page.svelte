@@ -61,6 +61,7 @@
   import { profileSwitcherVisible } from "$lib/app/profile-switcher.svelte.js";
   import { filePickerVisible } from "$lib/app/file-picker.svelte.js";
   import LocalServerBox from "$lib/LocalServerBox.svelte";
+  import ShareSheet from "$lib/ShareSheet.svelte";
   import { localServerBoxVisible } from "$lib/app/local-server-open.svelte.js";
   import Veil from "$lib/Veil.svelte";
   import SnippetPrompt from "$lib/SnippetPrompt.svelte";
@@ -766,6 +767,9 @@
 {#if localServerBoxVisible()}
   <LocalServerBox measureCanvas={tileCanvasRect} />
 {/if}
+
+<!-- 공유 받기 — 원격 창만 · 폰 배치와 넓은 배치에서 다 선다(그래서 `MobileBar` 안에 두지 않는다) -->
+{#if isRemote}<ShareSheet />{/if}
 
 {#if profileSwitcherVisible()}
   <ProfileSwitcher measureCanvas={tileCanvasRect} keybindings={settings.current.keybindings} />

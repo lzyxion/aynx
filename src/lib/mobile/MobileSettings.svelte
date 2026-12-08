@@ -1,6 +1,7 @@
 <!--
   폰 설정 화면 — 전체 화면 덮개. "이 기기" 값은 이 브라우저의 `localStorage` 에만 산다(메인 PC 의 `settings.toml` 에 쓰지 않는다).
   자동 승인(`[automation]`)은 원격 창의 칸 단위 문(`remote/deny.rs` 의 `settings_home_only`)이 막는 메인 PC 전용 칸이라 읽기 전용 줄이다.
+  알림은 하위 화면(`MobileNotifySettings`)이다 — 데스크톱 설정 모달은 폰 폭에서 제대로 안 보인다.
 -->
 <script lang="ts">
   import { pushOut } from "$lib/mobile/motion";
@@ -14,7 +15,7 @@
   import { raiseVeil } from "$lib/app/veil.svelte.js";
   import { lockThisRemote, revokeRemoteDevice } from "$lib/app/remote-access.svelte.js";
   import { openDock } from "$lib/app/dock.svelte.js";
-  import { openSettingsAt } from "$lib/app/overlays.svelte.js";
+  import { notifyPermissionState, type NotifyPermission } from "$lib/app/os-notify";
   import { showNotice } from "$lib/app/notice";
   import {
     fitThisDevice,
@@ -42,8 +43,28 @@
     type ThemePref,
   } from "$lib/mobile/prefs";
   import { STRIP_KEYS } from "$lib/mobile/strip-keys";
+  import MobileNotifySettings from "$lib/mobile/MobileNotifySettings.svelte";
+  import "$lib/mobile/mobile-settings.css";
 
-  let view = $state<"main" | "keys">("main");
+  type View = "main" | "keys" | "notify";
+  let view = $state<View>("main");
+
+  const VIEW_TITLE: Record<Exclude<View, "main">, Key> = {
+    keys: "app.mobile.settings.keys",
+    notify: "app.mobile.settings.notify",
+  };
+
+  const PERM_SUMMARY: Record<NotifyPermission, Key> = {
+    granted: "app.mobile.settings.notify.summary.granted",
+    default: "app.mobile.settings.notify.summary.default",
+    denied: "app.mobile.settings.notify.summary.denied",
+    unsupported: "app.mobile.settings.notify.summary.unsupported",
+  };
+  /** 알림 화면에서 허용하고 돌아오면 다시 읽는다 */
+  const phonePerm = $derived.by(() => {
+    void view;
+    return notifyPermissionState();
+  });
 
   const font = $derived(terminalFontSize());
   const strip = $derived(keyStrip());
@@ -99,11 +120,6 @@
     openDock("settings");
   }
 
-  function notifySettings() {
-    closeMobileOverlay();
-    openSettingsAt("notifications");
-  }
-
   function move(id: StripId, by: -1 | 1) {
     setKeyStrip(moveStrip(strip, id, by));
   }
@@ -128,7 +144,7 @@
       <button type="button" class="round" title={t("app.mobile.back")} aria-label={t("app.mobile.back")} onclick={() => (view = "main")}
         ><UiIcon name="chevron-left" size={20} /></button
       >
-      <h2 id="mobile-settings-title" class="title">{t("app.mobile.settings.keys")}</h2>
+      <h2 id="mobile-settings-title" class="title">{t(VIEW_TITLE[view])}</h2>
     {:else}
       <h2 id="mobile-settings-title" class="title">{t("app.mobile.settings.title")}</h2>
     {/if}
@@ -144,7 +160,9 @@
   </header>
 
   <div class="body">
-    {#if view === "keys"}
+    {#if view === "notify"}
+      <MobileNotifySettings />
+    {:else if view === "keys"}
       <p class="hint">{t("app.mobile.settings.keys.hint")}</p>
       <ul class="panel keys">
         {#each strip.order as id, i (id)}
@@ -241,8 +259,11 @@
           </span>
           <span class="muted">{t("app.mobile.settings.homeOnly")}</span>
         </div>
-        <button type="button" class="row link" onclick={notifySettings}>
-          <span class="row-name">{t("app.mobile.settings.notify")}</span>
+        <button type="button" class="row link" onclick={() => (view = "notify")}>
+          <span class="row-text">
+            <span class="row-name">{t("app.mobile.settings.notify")}</span>
+            <span class="row-sub">{t(PERM_SUMMARY[phonePerm])}</span>
+          </span>
           <UiIcon name="chevron" size={16} />
         </button>
       </div>
@@ -337,67 +358,11 @@
     overscroll-behavior: contain;
     padding: 0 var(--space-3) var(--space-3);
   }
-  .label {
-    margin: var(--space-3) 0 var(--space-2) var(--space-2);
-    color: var(--accent);
-    font-size: var(--t-xs);
-    font-weight: var(--fw-semibold);
-  }
-  .hint {
-    margin: var(--space-2) var(--space-2) var(--space-3);
-    color: var(--fg-2);
-    font-size: var(--t-sm);
-  }
-  .panel {
-    margin: 0;
-    padding: 4px;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    border-radius: var(--radius-surface-inner);
-    background: var(--m3-surface-container-low);
-  }
-  .row {
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-    min-height: 52px;
-    padding: 6px var(--space-3);
-    border: 0;
-    border-radius: var(--radius-surface-inner);
-    background: transparent;
-    color: var(--fg-1);
-    font: inherit;
-    text-align: left;
-  }
-  .row.link {
-    cursor: pointer;
-  }
   .row.danger {
     color: var(--danger, var(--err, #e5534b));
   }
   .row.danger .row-ico {
     color: inherit;
-  }
-  .row-text {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .row-name {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: var(--t-sm);
-    font-weight: var(--fw-semibold);
-  }
-  .row-sub {
-    color: var(--fg-2);
-    font-size: var(--t-xs);
   }
   .row-ico {
     flex: 0 0 auto;
@@ -409,11 +374,6 @@
     border-radius: 9px;
     background: var(--m3-surface-container-highest);
     color: var(--fg-2);
-  }
-  .muted {
-    flex: 0 0 auto;
-    color: var(--fg-2);
-    font-size: var(--t-xs);
   }
   .stepper {
     flex: 0 0 auto;
@@ -448,43 +408,6 @@
   }
   .mini:disabled {
     opacity: 0.35;
-  }
-  /* 이어 붙은 묶음 — 설정 칩과 같은 규칙 */
-  .seg {
-    flex: 0 0 auto;
-    display: flex;
-    gap: 2px;
-  }
-  .seg button {
-    min-width: 0;
-    height: 38px;
-    padding: 0 12px;
-    border: 0;
-    background: var(--m3-surface-container-high);
-    color: var(--fg-2);
-    font: inherit;
-    font-size: var(--t-xs);
-    cursor: pointer;
-  }
-  .seg > button {
-    border-radius: 6px;
-    transition: border-radius 200ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms ease;
-  }
-  .seg > button:first-child {
-    border-top-left-radius: 19px;
-    border-bottom-left-radius: 19px;
-  }
-  .seg > button:last-child {
-    border-top-right-radius: 19px;
-    border-bottom-right-radius: 19px;
-  }
-  .seg > button.selected {
-    border-radius: 19px;
-  }
-  .seg button.selected {
-    background: var(--control-sel-bg);
-    color: var(--control-sel-fg);
-    font-weight: var(--fw-semibold);
   }
   .chips {
     display: flex;
@@ -537,9 +460,7 @@
     cursor: pointer;
   }
   .round:focus-visible,
-  .row:focus-visible,
   .mini:focus-visible,
-  .seg button:focus-visible,
   .pill:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="address_invalid">https 이고 .ts.net 으로 끝나는 주소나 http://127.0.0.1:&lt;포트&gt; 를 적으세요.</string>
+</resources>

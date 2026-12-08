@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 아이콘 그림의 옅은 하늘빛 배경과 이어지는 색 -->
+    <color name="icon_background">#DCE7F5</color>
+    <color name="error_text">#C62828</color>
+    <!-- 런처 아이콘의 파란 계열. 흰 글자와 대비 7:1 남짓 -->
+    <color name="accent">#1E4E8C</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="accent_ripple">#33FFFFFF</color>
+    <color name="field_fill">#00000000</color>
+    <color name="field_stroke">#8A93A0</color>
+</resources>

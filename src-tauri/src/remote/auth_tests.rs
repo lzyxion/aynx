@@ -182,6 +182,13 @@ fn pair_device_name_prefers_the_tailnet_node() {
 }
 
 #[test]
+fn aynx_android_app_is_named_before_chrome() {
+    let app = "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0.0.0 Mobile Safari/537.36 AynxAndroid/0.1.0";
+    assert_eq!(device_name_from_ua(app), "Aynx · Android");
+    assert_eq!(pair_device_name(Some("My Phone"), app), "My Phone · Aynx");
+}
+
+#[test]
 fn forwarded_ip_must_be_one_whole_address() {
     assert_eq!(client_ip_from_forwarded(" 100.64.0.7 ").map(|ip| ip.to_string()).as_deref(), Some("100.64.0.7"));
     assert_eq!(client_ip_from_forwarded("fd7a:115c:a1e0::1").map(|ip| ip.to_string()).as_deref(), Some("fd7a:115c:a1e0::1"));

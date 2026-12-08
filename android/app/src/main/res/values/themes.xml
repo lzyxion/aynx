@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 시스템 밝기를 따른다. 페이지의 prefers-color-scheme 도 이 테마의 밝음/어두움을 따른다. -->
+    <style name="Theme.Aynx" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Aynx.FilledButton" parent="android:Widget.DeviceDefault.Button">
+        <item name="android:background">@drawable/button_filled</item>
+        <item name="android:textColor">@color/on_accent</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">24dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+</resources>

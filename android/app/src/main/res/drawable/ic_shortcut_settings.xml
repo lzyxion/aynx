@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 바로가기 아이콘: 옅은 원 안의 조절 막대 셋. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="@color/icon_background"
+        android:pathData="M24,0A24,24 0,0 1,48 24A24,24 0,0 1,24 48A24,24 0,0 1,0 24A24,24 0,0 1,24 0z" />
+    <path
+        android:fillColor="#FF1E4E8C"
+        android:pathData="M14,16h20v2h-20zM14,23h20v2h-20zM14,30h20v2h-20zM18,13.5h3v7h-3zM27,20.5h3v7h-3zM20,27.5h3v7h-3z" />
+</vector>

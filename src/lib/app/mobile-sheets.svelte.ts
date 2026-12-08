@@ -5,8 +5,8 @@
 import { currentWorkspaceId, switchWorkspace } from "$lib/app/workspaces.svelte.js";
 import type { MobileBrowseKind } from "$lib/mobile/launch";
 
-/** `local-server` 는 그리는 쪽이 이 띠가 아니라 `LocalServerBox` 다 — 덮개 칸은 휴대폰 '뒤로' 로 닫히게 빌린다 */
-export type MobileOverlay = "picker" | "sheet" | "browse" | "settings" | "alerts" | "plans" | "chat" | "local-server";
+/** `local-server` · `share` 는 그리는 쪽이 이 띠가 아니라 `LocalServerBox` · `ShareSheet` 다 — 덮개 칸은 휴대폰 '뒤로' 로 닫히게 빌린다 */
+export type MobileOverlay = "picker" | "sheet" | "browse" | "settings" | "alerts" | "plans" | "chat" | "local-server" | "share";
 export type BrowseKind = MobileBrowseKind;
 export type SheetPlace = "here" | "new";
 
@@ -64,6 +64,10 @@ export function openMobileChat(): void {
 
 export function openMobileLocalServer(): void {
   overlay = "local-server";
+}
+
+export function openMobileShare(): void {
+  overlay = "share";
 }
 
 export function closeMobileOverlay(): void {

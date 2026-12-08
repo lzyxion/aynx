@@ -38,8 +38,21 @@ export function deviceTooBigReport(
 /** Chromium 은 아주 짧은 사이에 낸 `<a download>` 클릭을 뒤의 것부터 떨어뜨리기도 한다 — 둘째부터 이만큼 띄운다 */
 export const DEVICE_DOWNLOAD_GAP_MS = 250;
 
+/** 기기 껍데기 앱이 세우는 저장 손잡이(`remote/polyfill.js` 의 앱 껍데기 절) — 있으면 저장을 그쪽에 맡긴다 */
+type DeviceShell = { saveBlob?: (blob: Blob, name: string) => Promise<boolean> };
+
 /** URL 은 늦게 거둔다 — 바로 거두면 내려받기가 시작되기 전에 끊기는 브라우저가 있다 */
 export function saveBlobToDevice(blob: Blob, name: string): void {
+  const shell = (globalThis as unknown as { __AYNX_DEVICE__?: DeviceShell }).__AYNX_DEVICE__;
+  if (typeof shell?.saveBlob === "function") {
+    void Promise.resolve(shell.saveBlob(blob, name)).then(
+      (ok) => {
+        if (!ok) console.warn("[aynx] 기기에 저장하지 못했습니다:", name);
+      },
+      (e) => console.warn("[aynx] 기기에 저장하지 못했습니다:", name, e),
+    );
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
