@@ -190,7 +190,7 @@ export const app = {
   "confirmDialog.ok": "확인",
   "remoteReauth.title": "마스터 암호 확인",
   "remoteReauth.title.noMaster": "원격에서 하기 전에 확인",
-  "remoteReauth.lead": "원격에서 이 일을 하려면 메인 PC 볼트의 마스터 암호를 다시 확인합니다.",
+  "remoteReauth.lead": "원격에서 이 일을 하려면 메인 PC 볼트의 마스터 암호를 다시 확인합니다. 확인하면 5분 동안은 다시 묻지 않습니다.",
   "remoteReauth.lead.noMaster": "메인 PC 볼트에 마스터 암호가 없어 암호를 묻지 않습니다 — 페어링된 이 기기에서는 확인만으로 진행됩니다. 마스터 암호는 메인 PC 의 설정 › 보안에서 걸 수 있습니다.",
   "remoteReauth.field": "마스터 암호",
   "remoteReauth.ok": "확인",

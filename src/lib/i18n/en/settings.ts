@@ -1759,7 +1759,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "remote.check.acl.comment.default": "1) Remove the default policy's \"allow all\" rule first — while it remains, the rules below narrow nothing",
   "remote.check.acl.comment.self": "2) Remote access to the main PC (https 443) only between your own devices",
   "remote.check.acl.comment.server": "3) Servers (dev-01 etc.) get tag:server and SSH only — no path from a server to the main PC",
-  "remote.check.master": "With a vault master password, remote unlock and approvals or AI permission changes ask for it again.",
+  "remote.check.master": "With a vault master password, remote unlock and approvals or AI permission changes ask for it again. For approvals and AI permission changes, once confirmed it is not asked again for 5 minutes.",
   "remote.check.lost": "If you lose a device, [Revoke] it under Paired devices. This works from the main PC or any other remote device.",
   "remote.none": "None",
   "remote.guide.title": "Setup guide",

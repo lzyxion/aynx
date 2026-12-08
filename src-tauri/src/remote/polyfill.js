@@ -252,8 +252,8 @@
       title.textContent = L(["마스터 암호 확인", "Confirm master password"]);
       const lead = document.createElement("div");
       lead.textContent = L([
-        "원격에서 이 일을 하려면 메인 PC 볼트의 마스터 암호를 다시 확인합니다.",
-        "To do this remotely, confirm the master password of the main PC's vault again.",
+        "원격에서 이 일을 하려면 메인 PC 볼트의 마스터 암호를 다시 확인합니다. 확인하면 5분 동안은 다시 묻지 않습니다.",
+        "To do this remotely, confirm the master password of the main PC's vault again. Once confirmed, you won't be asked again for 5 minutes.",
       ]);
       lead.style.opacity = "0.8";
       const what = document.createElement("code");
@@ -327,6 +327,8 @@
       const started = Date.now();
       const first = await postReauth({ cmd });
       if (first.status === 200 && typeof first.data.ticket === "string") {
+        // 관문이 이 세션의 유지 시간 안이라고 판정했다(판정은 관문뿐 — 여기서 기억하지 않는다).
+        if (first.data.fresh === true) return first.data.ticket;
         const ui = appUi("reauth");
         if (!ui) return first.data.ticket;
         await ui.reauth({ cmd, hasMaster: false }); // 취소면 거절이 그대로 위로

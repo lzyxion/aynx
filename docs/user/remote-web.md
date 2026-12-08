@@ -11,7 +11,7 @@ Tailscale also handles certificates and TLS.
   is that device paired.
 - **A remote window is almost the same as a main PC window** (permission level B) — settings, hosts, files, source control, DB and terminal tiles included. These work only on the main PC:
   changing the vault master password · deleting the whole vault · allowing device pairing · the auto-approval policy · the Tailscale connection (starting and stopping serve) · turning remote access on · its name · its port · Local server view. Approving a task plan,
-  raising AI permissions, starting an album, widening album permissions and deleting an archived album forever **ask for the master password again** at that moment (no prompt if there is no master password).
+  raising AI permissions, starting an album, widening album permissions and deleting an archived album forever **ask for the master password again** (no prompt if there is no master password). Once confirmed, that remote session is not asked again for 5 minutes.
 - Vault values, MCP tokens and webhook URLs do not leave for the remote side either.
 
 ---
@@ -209,13 +209,15 @@ comes back to the remote side as is. So:
 A remote window also shows the **task plan review card** (at the bottom of the screen), the count badge on the status bar's notification bell, the approval line in the dock's Alerts section, and task plan run result notifications — you can see and approve or reject
 task plans raised by the AI without being at the main PC.
 
-- **Approving and changing AI permissions asks once more at that moment.** Approving a task plan, changing a task plan's targets, a host's AI permission, a DB connection's AI permission,
-  starting an album, widening album permissions, running an orchestration verification, Accept despite failure, deleting an archived album forever, and turning on a local tile's Allow AI to read all show an app modal when pressed remotely.
-  - **If the main PC's vault has a master password**, you type it again. After five wrong attempts you are blocked for a while (1 minute), during which even the right password is not accepted —
+- **Approving and changing AI permissions asks once more.** Approving a task plan, changing a task plan's targets, a host's AI permission, a DB connection's AI permission,
+  starting an album, widening album permissions, running an orchestration verification, Accept despite failure, deleting an archived album forever, and turning on a local tile's Allow AI to read all show an app modal when pressed remotely (except within the 5 minutes below).
+  - **If the main PC's vault has a master password**, you type it again. Once it is confirmed, that remote session does not ask again for 5 minutes.
+    The 5 minutes count from the confirmation and do not extend as you use it. Locking the remote window or the session ending clears it, and opening the remote lock screen does not start it.
+    After five wrong attempts you are blocked for a while (1 minute), during which even the right password is not accepted —
     the modal tells you "Too many attempts — try again in N s".
   - **If there is no master password**, it does not ask and takes only [Confirm] (the modal says so). That means anyone with a paired device can approve,
     so if you plan to approve remotely, it is better to set a master password in Settings › Security on the main PC.
-  - A confirmation is used for **that one action only** (within 60 seconds, that one command). Pressing again asks again.
+  - Each confirmation is still used for **that one action only** (within 60 seconds, that one command). Outside the 5 minutes, pressing again asks again.
 - **Rejecting and cancelling a run do not ask** (they reduce work).
 - Even after approval, the session server always makes the final judgment — it rechecks expiry, run limits, delegation scope and permissions, exactly as for a press on the main PC.
 - Actions sent remotely after reconfirmation stay in the main PC's remote access record (the status bar's remote chip · Settings › Remote access) as, for example, "Confirmed and sent — Approve a task plan", with

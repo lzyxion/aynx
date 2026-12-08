@@ -8,7 +8,7 @@
 //! | 표 | 원격에서 |
 //! | --- | --- |
 //! | [`HOME_ONLY`] | 거절 "메인 PC 에서만 할 수 있습니다" |
-//! | [`REAUTH`] | 그 순간 마스터 암호 재확인(마스터가 없으면 그대로 통과) |
+//! | [`REAUTH`] | 마스터 암호 재확인(마스터가 없으면 그대로 통과 · 맞히면 그 세션에서 5분은 다시 묻지 않음 — `auth::REAUTH_GRACE`) |
 //! | [`UNSUPPORTED`] | 거절 — 메인 PC 의 OS 창 · 편집기 · UAC 를 여는 것 · 창 모양 |
 //! | [`ALLOW`] | 그대로 |
 //!
@@ -945,7 +945,7 @@ mod tests {
     }
 
     /// 모두 승인(2026-10-23) — 호스트 · DB 연결을 'YOLO' 로 올리는 길은 AI 권한 명령 둘뿐이고 둘 다 재확인이다(원격 창에서는 마스터가
-    /// 있으면 그 순간 다시 묻는다). 그 단계를 켜는 전체 스위치(`[automation] auto_approve`)는 `save_settings` 의 메인 PC 전용 칸이다.
+    /// 있으면 다시 묻는다). 그 단계를 켜는 전체 스위치(`[automation] auto_approve`)는 `save_settings` 의 메인 PC 전용 칸이다.
     /// `delegation.toml` 에 `approve_all` · `"all"` 을 적는 제품 코드는 위임 모듈 둘뿐이다(다른 명령이 몰래 올리지 못하게).
     #[test]
     fn raising_to_approve_all_is_reauth() {

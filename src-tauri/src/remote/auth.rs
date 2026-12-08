@@ -12,6 +12,7 @@
 //! - 잠금 해제 · 재확인 실패는 기기마다와 전역 두 겹으로 센다(세션 서버의 `vault_verify_master` 가 셋째 겹). 로그엔 횟수만.
 //! - 볼트 "창 0개" 셈은 세션 수가 아니라 살아 있는 원격 창(ws 연결)으로 한다(`windows.rs`).
 //! - 원격 창 부팅 표 · 재확인 표는 1회용이다 — 시한 안 · 같은 세션(부팅 표는 같은 기기도 · 재확인 표는 그 명령도)에서 한 번만 통한다.
+//! - 재확인 유지([`REAUTH_GRACE`])는 세션 칸이다 — 고정 창(쓴다고 늘지 않는다)이고 세션이 닫히면 함께 사라진다. 세션 밖 표에 두지 않는다.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
@@ -290,6 +291,8 @@ struct Session {
     created: Instant,
     last: Instant,
     idle: Duration,
+    /// 재확인 모달에서 마스터를 마지막으로 맞힌 때 — 원격 가림막 걷기는 적지 않는다.
+    reauthed: Option<Instant>,
 }
 
 impl Session {
@@ -318,6 +321,8 @@ struct Reauth {
 }
 
 pub(crate) const REAUTH_TTL: Duration = Duration::from_secs(60);
+/// 마스터를 맞힌 뒤 그 세션이 암호 없이 재확인 표를 받는 시간(사용자 결정 2026-12-08).
+pub(crate) const REAUTH_GRACE: Duration = Duration::from_secs(5 * 60);
 /// 넘치면 가장 오래된 것부터 버린다.
 const MAX_REAUTHS: usize = 16;
 
@@ -632,6 +637,7 @@ impl AuthState {
                 created: now,
                 last: now,
                 idle,
+                reauthed: None,
             },
         );
         Some(token)
@@ -754,7 +760,7 @@ impl AuthState {
 impl AuthState {
     // ── 재확인 ──
 
-    /// 마스터를 다시 확인했다(또는 마스터가 없다) — 이 세션이 이 명령 한 번에 쓸 표.
+    /// 마스터를 다시 확인했다(또는 마스터가 없거나 유지 중이다) — 이 세션이 이 명령 한 번에 쓸 표.
     pub(crate) fn issue_reauth(&mut self, session: &[u8; 32], cmd: &str, now: Instant) -> Option<Secret> {
         if !self.session_alive(session, now) {
             return None;
@@ -774,6 +780,26 @@ impl AuthState {
             },
         );
         Some(ticket)
+    }
+
+    /// 재확인 모달에서 마스터를 맞혔다 — 유지 시계를 새로 건다.
+    pub(crate) fn reauth_confirmed(&mut self, session: &[u8; 32], now: Instant) {
+        if !self.session_alive(session, now) {
+            return;
+        }
+        if let Some(s) = self.sessions.get_mut(session) {
+            s.reauthed = Some(now);
+        }
+    }
+
+    /// 이 세션이 아직 [`REAUTH_GRACE`] 안인가 — 읽기만(늘리지 않는다).
+    pub(crate) fn reauth_grace(&mut self, session: &[u8; 32], now: Instant) -> bool {
+        self.session_alive(session, now)
+            && self
+                .sessions
+                .get(session)
+                .and_then(|s| s.reauthed)
+                .is_some_and(|t| now.saturating_duration_since(t) < REAUTH_GRACE)
     }
 
     /// 맞든 틀리든 그 표는 끝이다(한 번).

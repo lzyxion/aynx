@@ -1,6 +1,6 @@
 <!--
   폰 작업안 화면 — 전체 화면 덮개(메인 PC 레이아웃을 바꾸지 않는다). 승인은 원격 재확인 규칙 그대로다(`remote/deny.rs` — 마스터가 있으면
-  그 순간 다시 묻는다 · 새 명령 없음).
+  다시 묻는다 · 새 명령 없음).
 -->
 <script lang="ts">
   import { pushOut } from "$lib/mobile/motion";

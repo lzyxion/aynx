@@ -1776,7 +1776,7 @@ export const settings = {
   "remote.check.acl.comment.default": "1) 기본 정책의 \"모두 허용\" 규칙을 먼저 지운다 — 남아 있으면 아래가 좁히지 못한다",
   "remote.check.acl.comment.self": "2) 메인 PC 의 원격 접속(https 443)은 내 기기끼리만",
   "remote.check.acl.comment.server": "3) 서버(dev-01 등)는 tag:server 를 달고 SSH 만 — 서버에서 메인 PC 로 오는 길은 없다",
-  "remote.check.master": "볼트에 마스터 암호를 걸면 원격 가림막을 걷을 때와 승인·AI 권한을 바꿀 때 그 암호를 다시 묻습니다.",
+  "remote.check.master": "볼트에 마스터 암호를 걸면 원격 가림막을 걷을 때와 승인·AI 권한을 바꿀 때 그 암호를 다시 묻습니다. 승인·AI 권한은 한 번 확인하면 5분 동안은 묻지 않습니다.",
   "remote.check.lost": "기기를 잃어버리면 페어링된 기기에서 [폐기]합니다. 메인 PC 와 다른 원격 기기 어디서나 할 수 있습니다.",
   "remote.none": "없음",
   "remote.guide.title": "설정 안내",

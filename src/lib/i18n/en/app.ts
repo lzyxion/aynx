@@ -174,7 +174,7 @@ export const app: Record<keyof typeof koApp, string> = {
   "confirmDialog.ok": "OK",
   "remoteReauth.title": "Confirm master password",
   "remoteReauth.title.noMaster": "Confirm before doing this remotely",
-  "remoteReauth.lead": "To do this from the remote client, confirm the main PC vault's master password again.",
+  "remoteReauth.lead": "To do this from the remote client, confirm the main PC vault's master password again. Once confirmed, you won't be asked again for 5 minutes.",
   "remoteReauth.lead.noMaster": "The main PC vault has no master password, so none is asked — on this paired device a confirmation is enough. You can set a master password on the main PC in Settings › Security.",
   "remoteReauth.field": "Master password",
   "remoteReauth.ok": "Confirm",

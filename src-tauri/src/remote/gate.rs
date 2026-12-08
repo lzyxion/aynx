@@ -25,6 +25,8 @@
 //!
 //! 원격 창의 `deny::REAUTH` 명령은 폴리필이 먼저 여기에 묻는다. 실패 셈은 잠금 해제와 같은 두 겹 + 서버 쪽 셋째 겹이다. 마스터가 없거나
 //! 볼트가 없으면 암호 없이 표를 준다(사용자 결정 — 마스터는 선택). 암호는 이 HTTP 몸으로만 간다 — ws 프레임에도 로그에도 없다.
+//! 여기서 마스터를 맞히면 그 세션은 [`auth::REAUTH_GRACE`] 동안 암호 없이 표를 받는다(`fresh`) — 표 자체는 그대로 명령마다 1회용이고,
+//! `POST /remote/unlock` 의 확인은 유지를 시작하지 않는다.
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -542,23 +544,29 @@ struct ReauthBody {
 pub(crate) enum ReauthCheck<'a> {
     /// 마스터가 없다(볼트 없음 포함) — 암호 없이 표를 준다.
     Pass,
+    /// 마스터가 있고 암호는 없지만 이 세션이 유지 중이다 — 암호 없이 표를 준다(`fresh`).
+    Grace,
     /// 암호가 없다(또는 비었거나 너무 길다) — 폴리필이 칸을 띄운다.
     NeedPassword,
     Verify(&'a str),
 }
 
-pub(crate) fn reauth_check<'a>(status: &Value, password: Option<&'a str>) -> ReauthCheck<'a> {
+/// 암호가 실려 오면 유지 중이어도 그것으로 확인한다.
+pub(crate) fn reauth_check<'a>(status: &Value, password: Option<&'a str>, grace: bool) -> ReauthCheck<'a> {
     if status.get("hasMaster").and_then(Value::as_bool) != Some(true) {
         return ReauthCheck::Pass;
     }
     match password {
         Some(p) if !p.is_empty() && p.len() <= MAX_PASSWORD => ReauthCheck::Verify(p),
+        _ if grace => ReauthCheck::Grace,
         _ => ReauthCheck::NeedPassword,
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReauthVerdict {
+    /// 마스터가 맞았다 — 이것만 유지를 건다.
+    Verified,
     Issue,
     /// 이번 실패로 서버가 막았으면 그 길이(ms).
     Wrong(Option<u64>),
@@ -568,8 +576,9 @@ pub(crate) enum ReauthVerdict {
 
 pub(crate) fn reauth_verdict(v: Result<MasterVerdict, String>) -> ReauthVerdict {
     match v {
+        Ok(MasterVerdict::Ok) => ReauthVerdict::Verified,
         // 그 사이 마스터가 풀렸거나 볼트가 사라졌다 — 마스터 없음과 같다.
-        Ok(MasterVerdict::Ok | MasterVerdict::NoMaster | MasterVerdict::NoVault) => ReauthVerdict::Issue,
+        Ok(MasterVerdict::NoMaster | MasterVerdict::NoVault) => ReauthVerdict::Issue,
         Ok(MasterVerdict::Bad(server_lock)) => ReauthVerdict::Wrong(server_lock),
         Ok(MasterVerdict::Limited(left)) => ReauthVerdict::Limited(left),
         Err(_) => ReauthVerdict::Server,
@@ -594,12 +603,14 @@ async fn reauth(auth: &Arc<Auth>, headers: &HeaderMap, body: Bytes, now: Instant
     let Ok(status) = vault_proxy::status_checked().await else {
         return json_response(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "server" }), &[]);
     };
-    let check = reauth_check(&status, password.as_deref().map(String::as_str));
-    let has_master = check != ReauthCheck::Pass;
+    let grace = auth.lock().reauth_grace(&session, now);
+    let check = reauth_check(&status, password.as_deref().map(String::as_str), grace);
+    let mut verified = false;
     match check {
-        ReauthCheck::Pass => {}
+        ReauthCheck::Pass | ReauthCheck::Grace => {}
         ReauthCheck::NeedPassword => return json_response(StatusCode::BAD_REQUEST, json!({ "error": "password" }), &[]),
         ReauthCheck::Verify(pw) => match reauth_verdict(vault_proxy::verify_master(pw).await) {
+            ReauthVerdict::Verified => verified = true,
             ReauthVerdict::Issue => {}
             ReauthVerdict::Wrong(server_lock) => return unlock_fail(auth, &device, now, server_lock),
             ReauthVerdict::Limited(left) => {
@@ -610,12 +621,17 @@ async fn reauth(auth: &Arc<Auth>, headers: &HeaderMap, body: Bytes, now: Instant
     }
     let ticket = {
         let mut st = auth.lock();
-        if has_master {
+        let at = Instant::now();
+        if matches!(check, ReauthCheck::Verify(_)) {
             st.unlock_succeeded(&device);
         }
-        st.issue_reauth(&session, &b.cmd, Instant::now())
+        if verified {
+            st.reauth_confirmed(&session, at);
+        }
+        st.issue_reauth(&session, &b.cmd, at)
     };
     match ticket {
+        Some(t) if check == ReauthCheck::Grace => json_response(StatusCode::OK, json!({ "ticket": t.as_str(), "fresh": true }), &[]),
         Some(t) => json_response(StatusCode::OK, json!({ "ticket": t.as_str() }), &[]),
         None => json_response(StatusCode::UNAUTHORIZED, json!({ "error": "session" }), &[]),
     }

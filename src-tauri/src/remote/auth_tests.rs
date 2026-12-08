@@ -429,22 +429,72 @@ fn reauth_asks_for_the_master_only_when_one_exists() {
     use serde_json::json;
     // 마스터 없음 · 볼트 없음 · 상태를 모름(hasMaster 칸 없음) — 암호 없이 통과(사용자 결정: 마스터는 선택).
     for status in [json!({"state":"unlocked","hasMaster":false}), json!({"state":"absent"}), json!({})] {
-        assert_eq!(reauth_check(&status, None), ReauthCheck::Pass, "{status}");
-        assert_eq!(reauth_check(&status, Some("x")), ReauthCheck::Pass);
+        for grace in [false, true] {
+            assert_eq!(reauth_check(&status, None, grace), ReauthCheck::Pass, "{status}");
+            assert_eq!(reauth_check(&status, Some("x"), grace), ReauthCheck::Pass);
+        }
     }
     // 마스터 있음 — 암호가 있어야 하고(빈 것·너무 긴 것은 없는 것), 있으면 그것으로 확인.
     let master = json!({"state":"unlocked","hasMaster":true});
-    assert_eq!(reauth_check(&master, None), ReauthCheck::NeedPassword);
-    assert_eq!(reauth_check(&master, Some("")), ReauthCheck::NeedPassword);
+    assert_eq!(reauth_check(&master, None, false), ReauthCheck::NeedPassword);
+    assert_eq!(reauth_check(&master, Some(""), false), ReauthCheck::NeedPassword);
     let long = "a".repeat(1025);
-    assert_eq!(reauth_check(&master, Some(&long)), ReauthCheck::NeedPassword);
-    assert_eq!(reauth_check(&master, Some("pw")), ReauthCheck::Verify("pw"));
-    assert_eq!(reauth_verdict(Ok(MasterVerdict::Ok)), ReauthVerdict::Issue);
+    assert_eq!(reauth_check(&master, Some(&long), false), ReauthCheck::NeedPassword);
+    assert_eq!(reauth_check(&master, Some("pw"), false), ReauthCheck::Verify("pw"));
+    // 유지 중이면 암호 없이 통과 — 그래도 암호가 실려 오면 그것으로 확인한다.
+    assert_eq!(reauth_check(&master, None, true), ReauthCheck::Grace);
+    assert_eq!(reauth_check(&master, Some(""), true), ReauthCheck::Grace);
+    assert_eq!(reauth_check(&master, Some("pw"), true), ReauthCheck::Verify("pw"));
+    // 마스터를 실제로 맞혔을 때만 `Verified`(유지를 건다) — 그 사이 마스터 · 볼트가 사라진 것은 표만.
+    assert_eq!(reauth_verdict(Ok(MasterVerdict::Ok)), ReauthVerdict::Verified);
     assert_eq!(reauth_verdict(Ok(MasterVerdict::NoMaster)), ReauthVerdict::Issue);
     assert_eq!(reauth_verdict(Ok(MasterVerdict::NoVault)), ReauthVerdict::Issue);
     assert_eq!(reauth_verdict(Ok(MasterVerdict::Bad(Some(60_000)))), ReauthVerdict::Wrong(Some(60_000)));
     assert_eq!(reauth_verdict(Ok(MasterVerdict::Limited(5))), ReauthVerdict::Limited(5));
     assert_eq!(reauth_verdict(Err("down".into())), ReauthVerdict::Server);
+}
+
+#[test]
+fn reauth_grace_is_a_fixed_window_in_that_session_only() {
+    let t0 = Instant::now();
+    let mut st = AuthState::new(Vec::new());
+    let (dev, _) = paired(&mut st, t0);
+    // 무입력 시한이 유지보다 길어야 5분 경계를 본다.
+    let idle = REAUTH_GRACE * 4;
+    let a = st.open_session(&dev, idle, t0).unwrap();
+    let b = st.open_session(&dev, idle, t0).unwrap();
+    let (ka, kb) = (session_key(a.as_str()).unwrap(), session_key(b.as_str()).unwrap());
+    assert!(!st.reauth_grace(&ka, t0), "확인 전");
+    st.reauth_confirmed(&ka, t0);
+    assert!(st.reauth_grace(&ka, t0), "확인 뒤");
+    assert!(!st.reauth_grace(&kb, t0), "다른 세션은 아니다");
+    // 쓰는 것으로 늘지 않는다 — 유지 중 표를 받고 입력이 있어도 처음 확인에서 5분.
+    assert!(st.reauth_grace(&ka, t0 + REAUTH_GRACE - S));
+    st.issue_reauth(&ka, "approve_operation", t0 + REAUTH_GRACE - S).expect("표");
+    assert!(st.touch_session(&ka, t0 + REAUTH_GRACE - S));
+    assert!(!st.reauth_grace(&ka, t0 + REAUTH_GRACE), "5분 뒤");
+    // 다시 맞히면 그때부터 새로.
+    st.reauth_confirmed(&ka, t0 + REAUTH_GRACE);
+    assert!(st.reauth_grace(&ka, t0 + REAUTH_GRACE * 2 - S));
+    // 세션이 닫히면(잠금 · 기기 폐기 · 모두 끊기 · 무입력 만료) 함께 사라진다.
+    assert!(st.close_session(a.as_str()));
+    assert!(!st.reauth_grace(&ka, t0 + REAUTH_GRACE));
+    st.reauth_confirmed(&kb, t0);
+    st.drop_sessions();
+    assert!(!st.reauth_grace(&kb, t0));
+    let c = st.open_session(&dev, REAUTH_GRACE * 4, t0).unwrap();
+    let kc = session_key(c.as_str()).unwrap();
+    st.reauth_confirmed(&kc, t0);
+    assert!(st.revoke(&dev));
+    assert!(!st.reauth_grace(&kc, t0));
+    let (dev2, _) = paired(&mut st, t0);
+    let short = st.open_session(&dev2, 60 * S, t0).unwrap();
+    let ks = session_key(short.as_str()).unwrap();
+    st.reauth_confirmed(&ks, t0);
+    assert!(!st.reauth_grace(&ks, t0 + 61 * S), "무입력 만료면 유지도 끝");
+    // 죽은 세션에는 적지 않는다.
+    st.reauth_confirmed(&ks, t0 + 61 * S);
+    assert!(!st.reauth_grace(&ks, t0 + 61 * S));
 }
 
 #[test]
