@@ -1,4 +1,4 @@
-//! 메인 PC 의 자리 비움 판정 — 메신저 알림(`messenger_send`)과 폰 알림 길(`remote/alerts.rs`)이 이 판정 하나를 지난다.
+//! 메인 PC 의 자리 비움 판정 — 메신저 알림(`messenger_send` · AI 타일 알림)과 폰 알림 길(`remote/alerts.rs`)이 이 판정 하나를 지난다.
 //!
 //! - 사실은 메인 PC 창이 알린다(마지막 입력 · 가림막 — [`presence_input`] · [`presence_veil`]). 원격 창은 거절한다(`deny::HOME_ONLY` + 여기서 한 번 더).
 //!   값은 메모리에만 둔다.

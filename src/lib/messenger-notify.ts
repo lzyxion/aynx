@@ -3,14 +3,13 @@
  * 전송 조건(`when` · 자리 비움)은 여기서 보지 않는다 — `messenger_send` 가 메인 PC 의 사실로 본다(Rust `presence.rs` · 폰 알림과 같은 판정).
  * 여기 글자는 평문이다 — 채널 서식과 남의 글자 걷기는 Rust `messenger.rs` 의 `Channel::render` 한 층이 맡는다.
  * 명령 줄은 `include_command` 를 켠 사람에게만 — 비밀이 든 인자가 메신저 서버로 갈 수 있다.
- * 대화에서 나온 글자는 프런트를 지나지 않는다 — 대화의 가리킴만 넘기고 Rust 가 대화 파일에서 읽어 붙인다.
+ * AI 타일의 턴 완료 · 실패 · 권한 대기 알림은 창이 보내지 않는다 — GUI Rust(`messenger/agent.rs`)가 폰 알림과 같은 자리에서 보낸다.
  */
 
-import { blockOutcomeLabel, formatDuration, shortCommand, type Tr } from "$lib/finish-notify";
+import { blockOutcomeLabel, shortCommand, type Tr } from "$lib/finish-notify";
 
+/** AI 타일의 턴 완료 · 실패 · 권한 대기는 없다 — GUI Rust `messenger/agent.rs` 가 판정하고 보낸다 */
 export type MessengerKind =
-  | "agent-stop"
-  | "agent-permission"
   | "command-finish"
   | "osc"
   | "operation-result"
@@ -20,12 +19,7 @@ export type MessengerKind =
 /** 표시 · 낱말은 Rust `messenger.rs` 의 `Grade` 가 그린다 */
 export type MessengerGrade = "action" | "done" | "failed";
 
-/** Rust `remote/alerts.rs` 의 `AGENT_STOP_MIN_MS`(폰 알림)와 같은 값 */
-export const AGENT_STOP_MIN_MS = 60_000;
-
-export const MESSENGER_COALESCE_MS = 30_000;
-
-/** 표는 Rust `orchestration/notice.rs` 의 `messenger_grade` 와 같아야 한다(창이 없으면 세션 서버가 보낸다) */
+/** 표는 Rust `orchestration/notice.rs` 의 `messenger_grade` 와 같아야 한다(창이 없으면 Rust 가 보낸다 — 세션 서버 · GUI 트레이) */
 export function noticeGrade(kind: string): MessengerGrade | null {
   switch (kind) {
     case "verify-approval":
@@ -55,20 +49,6 @@ export function commandGrade(exit: number | null): MessengerGrade {
 
 export function operationGrade(tone: "good" | "bad" | "plain"): MessengerGrade | null {
   return tone === "good" ? "done" : tone === "bad" ? "failed" : null;
-}
-
-export function createCoalesceGate(windowMs = MESSENGER_COALESCE_MS): (key: string, kind: string, now: number) => boolean {
-  const last = new Map<string, number>();
-  return (key, kind, now) => {
-    const k = `${key}\u0000${kind}`;
-    const at = last.get(k);
-    if (at !== undefined && now - at < windowMs) return false;
-    last.set(k, now);
-    if (last.size > 200) {
-      for (const [x, t] of last) if (now - t >= windowMs) last.delete(x);
-    }
-    return true;
-  };
 }
 
 /** 메신저 다리의 타일 이름표 — 서버 대체 이름(`messenger_bridge/logic.rs` 의 `fallback_label`)과 같은 꼴이어야 한다 */
@@ -169,21 +149,12 @@ export function messengerChannels(rules: Pick<MessengerRules, MessengerChannel>)
 
 /**
  * 채널 · 종류 스위치와 걸린 시간만 — 전송 조건은 `messenger_send` 가 본다.
- * `durationMs` 를 모르면 `null` — 턴 완료는 거르지 않고 긴 명령은 보내지 않는다.
+ * `durationMs` 를 모르면 `null` — 긴 명령은 보내지 않는다.
  */
 export function shouldSendMessenger(kind: MessengerKind, rules: MessengerRules, durationMs: number | null = null): boolean {
   if (messengerChannels(rules).length === 0) return false;
   switch (kind) {
-    case "agent-stop": {
-      if (!rules.agentStop) return false;
-      const ms = durationMs;
-      if (typeof ms === "number" && Number.isFinite(ms) && ms < AGENT_STOP_MIN_MS) return false;
-      break;
-    }
     case "orchestration":
-      break;
-    case "agent-permission":
-      if (!rules.agentPermission) return false;
       break;
     case "osc":
       if (!rules.osc) return false;
@@ -214,49 +185,6 @@ export interface MessengerMessage {
   event: string;
   second: string;
   grade?: MessengerGrade | null;
-}
-
-/** 에이전트 이름은 이름표에 있다 — 폰 알림 본문(`remote/alerts.rs` 의 `agent_body`)과 같은 글 */
-export function agentEvent(kind: "stop" | "permission" | "failed", tr: Tr): string {
-  return tr(`app.messenger.agent.${kind}`);
-}
-
-export interface AgentTurnStats {
-  turnMs: number | null;
-  /** `0` 도 뺀다 — `tool-done` 훅이 없는 에이전트일 수 있다 */
-  tools: number | null;
-  files: number | null;
-}
-
-export function agentStatsLine(stats: AgentTurnStats, tr: Tr): string {
-  const parts: string[] = [];
-  const { turnMs, tools, files } = stats;
-  if (typeof turnMs === "number" && Number.isFinite(turnMs) && turnMs > 0) parts.push(formatDuration(turnMs, tr));
-  if (typeof tools === "number" && Number.isFinite(tools) && tools > 0) {
-    parts.push(tools === 1 ? tr("app.messenger.tools.one") : tr("app.messenger.tools", { n: tools }));
-  }
-  if (typeof files === "number" && Number.isFinite(files) && files >= 0) {
-    parts.push(
-      files === 0
-        ? tr("app.messenger.files.none")
-        : files === 1
-          ? tr("app.messenger.files.one")
-          : tr("app.messenger.files", { n: files }),
-    );
-  }
-  return parts.join(" · ");
-}
-
-/** 줄 꼴은 Rust `git_change_snapshot` 의 `"<XY>\t<mtime>\t<경로>"` 와 맞춘다 */
-export function changedFilesBetween(before: readonly string[] | null, after: readonly string[] | null): number | null {
-  if (!before || !after) return null;
-  const a = new Set(before);
-  const b = new Set(after);
-  const paths = new Set<string>();
-  const pathOf = (line: string) => line.slice(line.indexOf("\t", line.indexOf("\t") + 1) + 1);
-  for (const l of a) if (!b.has(l)) paths.add(pathOf(l));
-  for (const l of b) if (!a.has(l)) paths.add(pathOf(l));
-  return paths.size;
 }
 
 export interface CommandFinishEventInput {

@@ -272,7 +272,7 @@ pub(crate) const ALLOW: &[&str] = &[
     "project_upsert", "project_remove", "project_rename_host", "projects_forget_host", "git_worktree_list",
     "git_worktree_changes", "ssh_git_worktree_changes", "git_commit_graph", "ssh_git_commit_graph", "git_commit_files",
     "ssh_git_commit_files", "git_worktree_wip_files", "ssh_git_worktree_wip_files", "git_diff_files",
-    "ssh_git_diff_files", "git_diff_file", "ssh_git_diff_file", "git_change_snapshot", "git_worktree_add",
+    "ssh_git_diff_files", "git_diff_file", "ssh_git_diff_file", "git_worktree_add",
     "git_worktree_remove", "ssh_git_worktree_list", "ssh_worktree_answer", "ssh_git_worktree_remove",
     "git_worktree_branch_choices", "git_worktree_add_preview", "git_branch_delete", "ssh_git_worktree_branch_choices",
     "ssh_git_worktree_add_preview", "ssh_git_branch_delete", "project_setup_line", "worktree_setup_record",

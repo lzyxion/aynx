@@ -341,7 +341,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "messenger.include_command.note": "Adds the finished command line · off sends only the duration and outcome",
   "messenger.include_command.warn": "Command lines can hold secrets such as tokens or passwords — this sends them to the messenger's servers (Discord · Slack · Telegram)",
   "messenger.include_conversation.label": "Include conversation text",
-  "messenger.include_conversation.note": "Adds the conversation title, the start of the last reply (500 characters) and the command being asked about to agent alerts · off sends only the project, duration, tool count and changed-file count",
+  "messenger.include_conversation.note": "Adds the conversation title, the start of the last reply (500 characters) and the command being asked about to agent alerts · off sends only the project and duration",
   "messenger.include_conversation.warn": "Sends the conversation title and the start of the agent's last reply (for permission requests, the tool name and one command line) to the messenger's servers (Discord · Slack · Telegram) · code, paths or secrets in the conversation may go along",
   "messenger.osc.label": "Program messages",
   "messenger.osc.note": "Sends the text of notifications (OSC 9 · 777) from programs in a tile · needs Program messages (under In-app · OS) on",

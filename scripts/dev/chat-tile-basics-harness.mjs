@@ -611,67 +611,24 @@ check("㉓ 실패한 턴 → 실패 배너", await banner(), ["failed"]);
 await ev(`(async () => (await ${W}).pickTab(${JSON.stringify(TABD)}))()`);
 await waitFor(`!document.querySelector('[data-agent-banner][data-pane="${PANED}"]')`, 3000);
 
-// ㉔ 메신저 — 터미널 타일과 같은 분업(`app/chat-tile-notify` → `messengerAgent`). 보내기 몸은 스텁이 받는다(실제 전송 · 대화 발췌는 Rust)
-// 봇 이름표(`messenger_bot_label`)는 알림 판정과 무관하게 신호마다 간다(다리는 봇을 연결한 채널에서 늘 켜짐) — 보내기 꼴에서는 뺀다
+// ㉔ 메신저 — 채팅 타일 알림은 GUI Rust 가 서버의 chat-tile-note 로 보낸다(2026-12-09). 창은 봇 이름표만 보낸다
 const messengerCalls = (from) => evj(`JSON.stringify(window.__calls.slice(${from}).filter(([c]) => c.startsWith('messenger_') && c !== 'messenger_bot_label'))`);
 const labelCalls = (from) => evj(`JSON.stringify(window.__calls.slice(${from}).filter(([c]) => c === 'messenger_bot_label').map(([, a]) => a.stream))`);
 check("㉔ 채널을 끄면 점 · 배너 사이 messenger_ 보내기 0", await messengerCalls(c5), []);
 await messengerSet(`for (const c of ['discord', 'slack', 'telegram']) s.setMessengerChannel(c, true); s.setMessengerWhen('always')`);
-/** 보낸 것의 꼴 — 몸(글자)은 등급 · 종류만 본다 */
-const sentShape = async (from) => (await messengerCalls(from)).map(([c, a]) => c === "messenger_send" ? [c, a.stream === CHD, a.kind, a.message?.grade] : [c, a.stream === CHD]);
-const waitMessenger = (from, n) => waitFor(`window.__calls.slice(${from}).filter(([c]) => c.startsWith('messenger_') && c !== 'messenger_bot_label').length >= ${n}`, 3000);
-let c6 = await callCount();
+const c6 = await callCount();
 await emit({ t: "turnStarted", turn: "m1" }, CHD);
 await emit({ t: "permission", requestId: "mp1", kind: "command", title: "Bash", detail: "ls", toolName: "Bash", input: { command: "ls" } }, CHD);
-await waitMessenger(c6, 1);
 await emit({ t: "permissionResolved", requestId: "mp1", decision: "allow", by: "human" }, CHD);
 await ev(`(window.__skew += 61000, 1)`);
 await emit({ t: "turnEnded", turn: "m1", outcome: "ok", message: null }, CHD);
-await waitMessenger(c6, 2);
-await sleep(300);
-check("㉔ 채널 켬 · 늘 보냄 → 권한 · 끝남이 한 통씩(스트림 = 채팅 id · 와이어 kind · 등급)", await sentShape(c6),
-  [["messenger_send", true, "permission", "action"], ["messenger_send", true, "stop", "done"]]);
-c6 = await callCount();
 await emit({ t: "turnStarted", turn: "m2" }, CHD);
-// 30초 묶음은 넘기고 1분은 못 넘긴다
-await ev(`(window.__skew += 31000, 1)`);
-await emit({ t: "turnEnded", turn: "m2", outcome: "ok", message: null }, CHD);
+await ev(`(window.__skew += 61000, 1)`);
+await emit({ t: "turnEnded", turn: "m2", outcome: "error", message: "boom" }, CHD);
 await sleep(600);
-check("㉔ 1분 미만 턴(31초) → 보내지 않는다", await sentShape(c6), []);
-c6 = await callCount();
-await emit({ t: "turnStarted", turn: "m3" }, CHD);
-await ev(`(window.__skew += 61000, 1)`);
-await emit({ t: "turnEnded", turn: "m3", outcome: "error", message: "boom" }, CHD);
-await waitMessenger(c6, 1);
-await sleep(300);
-check("㉔ 실패한 턴 → 와이어 kind stop · 등급 failed", await sentShape(c6), [["messenger_send", true, "stop", "failed"]]);
-c6 = await callCount();
-await emit({ t: "turnStarted", turn: "m4" }, CHD);
-await ev(`(window.__skew += 61000, 1)`);
-await emit({ t: "turnEnded", turn: "m4", outcome: "ok", message: null }, CHD);
-await waitMessenger(c6, 1);
-await sleep(300);
-check("㉔ 봇 이름표는 스위치 없이 늘 · 그 채팅 id 로 → 끝남 한 통", [(await labelCalls(c6)).every((s) => s === CHD) && (await labelCalls(c6)).length > 0, await sentShape(c6)],
-  [true, [["messenger_send", true, "stop", "done"]]]);
-// ㉔ 걸린 시간 — 백그라운드 에이전트가 남아 미룬 턴 → CLI 가 연 짧은 알림 턴의 끝은 처음 턴부터 잰다(1분 규칙을 넘는다)
-const DG = { id: "dg1", item: "call_dg1", kind: "agent", background: true, status: "running", description: "ping", activity: null, tools: null, ms: null };
-c6 = await callCount();
-await emit({ t: "turnStarted", turn: "m5" }, CHD);
-await emit({ t: "task", task: DG }, CHD);
-await emit({ t: "backgroundTasks", tasks: [{ id: "dg1", kind: "agent", description: "ping" }] }, CHD);
-await emit({ t: "turnEnded", turn: "m5", outcome: "ok", message: null }, CHD);
-await sleep(600);
-check("㉔ 에이전트가 남은 턴 끝 → 보내지 않는다(미룸)", await sentShape(c6), []);
-await ev(`(window.__skew += 61000, 1)`);
-await emit({ t: "task", task: { ...DG, status: "completed", ms: 60_000 } }, CHD);
-await emit({ t: "backgroundTasks", tasks: [] }, CHD);
-await emit({ t: "turnStarted", turn: "m6" }, CHD);
-await emit({ t: "taskTurn", tasks: [{ kind: "agent", status: "completed", description: "ping" }] }, CHD);
-await emit({ t: "turnEnded", turn: "m6", outcome: "ok", message: null }, CHD);
-await waitMessenger(c6, 1);
-await sleep(300);
-check("㉔ 알림 턴 끝 → 한 통 · 둘째 줄의 시간은 처음 턴부터(1분 넘음)", [await sentShape(c6),
-  /^1분/.test((await callsOf("messenger_send", c6))[0]?.message?.second ?? "")], [[["messenger_send", true, "stop", "done"]], true]);
+const labels6 = await labelCalls(c6);
+check("㉔ 채널 켬 · 늘 보냄 → 권한 · 끝남 · 실패에도 창의 messenger_ 보내기 0 · 봇 이름표는 그 채팅 id 로",
+  [await messengerCalls(c6), labels6.length > 0 && labels6.every((s) => s === CHD)], [[], true]);
 await messengerSet(`s.setMessengerWhen('away')`);
 // 하네스가 만든 탭 정리 — 채팅 잎은 쉬는 중이라 묻지 않고 닫힌다
 await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(TABD)}, ${JSON.stringify(PANED)}); })()`);

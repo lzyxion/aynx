@@ -952,11 +952,7 @@ function apply(chat: string, e: ChatTileEvent): void {
   if (ev.t === "turnStarted") delete turnEnds[chat];
   // 알림보다 먼저 — 알림과 같은 순간에 완료 확인의 재료가 선다
   if (tg && (ev.t === "turnEnded" || bgDone)) turnEnds[chat] = { paneId: tg.paneId, epoch: e.epoch, seq: e.seq };
-  if (tg) {
-    // 메신저 중복 거르기의 열쇠. 서버가 매긴 (epoch, seq) 라 이 사건을 받은 창마다 같다
-    const eventKey = `${e.epoch}:${e.seq}`;
-    noteChatTileEvent(tg.paneId, tg.cli, ev, { pendingBefore, pendingAfter: pendingPermissions(l.state).length, bgAgents: chatTileBgAgents(l), bgDone, eventKey });
-  }
+  if (tg) noteChatTileEvent(tg.paneId, tg.cli, ev, { pendingBefore, pendingAfter: pendingPermissions(l.state).length, bgAgents: chatTileBgAgents(l), bgDone });
   // 턴이 파일을 바꿨을 수 있다 — 터미널 AI 타일의 턴 끝(`app/agent-status`)과 같은 것들을 다시 읽는다
   if (tg && wasRunning && l.state.status !== "running") {
     scheduleConversationRefresh();

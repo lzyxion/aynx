@@ -141,7 +141,7 @@ pub(crate) fn messenger_wants(prefs: &crate::settings::MessengerPrefs) -> bool {
 }
 
 /// 프런트 `messengerChannels` 와 같은 규칙(안 정하면 켬).
-fn channels(prefs: &crate::settings::MessengerPrefs) -> Vec<crate::messenger::Channel> {
+pub(crate) fn channels(prefs: &crate::settings::MessengerPrefs) -> Vec<crate::messenger::Channel> {
     let mut out = Vec::new();
     if prefs.discord != Some(false) {
         out.push(crate::messenger::Channel::Discord);

@@ -4,8 +4,9 @@
 //! - 페어링한 기기면 원격 세션이 잠겨 있어도 받는다 — 그래서 제목은 `<어디> · <타일>` 또는 작업안 이름, 본문은 `[대화 제목 · ]무슨 일`뿐이다(대화 제목은 첫 사용자 말의 앞부분일 수 있다 · 그 밖의 대화 글 · 명령 · 출력 · AI 설명 없음).
 //! - 다른 출처의 브라우저 요청은 최상위 이동까지 거절한다([`fetch_ok`]) — 쿠키를 실은 하위 자원 · 틀 · 링크가 흐름을 열지 못하게.
 //! - 기기마다 연결 하나(새 연결이 앞의 것을 끊는다) · 기기 폐기면 곧바로 끊는다([`drop_device`]).
-//! - 보낼지는 메신저 알림과 같은 규칙이다([`wanted`] — 폰 스위치 · 종류 스위치 · 1분 넘는 턴 · 전송 조건은 `presence`). 앱 · OS 알림 스위치는 보지 않는다.
-//! - 이름은 그 타일을 쥔 메인 PC 창이 알린 이름표다(메신저 알림과 같은 규칙 — [`alert_labels_publish`] · 창이 부서지면 [`forget_window`]). 거울 스냅숏에는 싣지 않는다.
+//! - AI 타일의 같은 사건으로 메신저 알림도 여기서 보낸다(`messenger::agent`). 보낼지는 두 갈래가 한 규칙이다([`routes`] — 종류 스위치 · 1분 넘는 턴 ·
+//!   전송 조건 `presence` 는 같고, 폰은 `phone_app` · 메신저는 켠 채널). 앱 · OS 알림 스위치는 보지 않는다.
+//! - 이름은 그 타일을 쥔 메인 PC 창이 알린 이름표다(메신저 알림의 이름도 이것 — [`alert_labels_publish`] · 창이 부서지면 [`forget_window`]). 거울 스냅숏에는 싣지 않는다.
 //! - `event: status` 는 상시 알림의 실행 중 · 권한 대기 · 완료 수 셋뿐이다(번호 · 보관 없음 · 인사 바로 뒤 한 번 + 바뀔 때). 폰 스위치와 상관없이 간다.
 
 use std::collections::{HashMap, VecDeque};
@@ -40,7 +41,7 @@ const SEEN_MAX: usize = 256;
 const LABEL_MAX: usize = 80;
 const PING: &[u8] = b": ping\n\n";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     Stop,
     Failed,
@@ -356,19 +357,44 @@ pub(crate) fn signal_kind(body: &Value) -> Option<Kind> {
     (body.get("notify").and_then(Value::as_bool) == Some(true)).then_some(Kind::Stop)
 }
 
-/// 턴 완료 · 실패는 이보다 짧으면 보내지 않는다. 프런트 `messenger-notify.ts` 의 `AGENT_STOP_MIN_MS` 와 같은 값(두 쪽 시험이 못 박는다).
+/// 턴 완료 · 실패는 이보다 짧으면 보내지 않는다(폰 · 메신저 모두).
 pub(crate) const AGENT_STOP_MIN_MS: u64 = 60_000;
 
-/// 순수 — 폰 스위치(`phone_app`)와 그 종류의 메신저 스위치(실패는 메신저처럼 `agent_stop` 칸). 턴 시간을 모르면 거르지 않는다(메신저와 같다).
-/// 전송 조건(`when` · 자리 비움)은 부르는 쪽이 `presence` 로 본다.
-pub(crate) fn wanted(kind: Kind, prefs: &MessengerPrefs, turn_ms: Option<u64>) -> bool {
-    if prefs.phone_app == Some(false) {
-        return false;
-    }
-    match kind {
+/// 알림이 가는 갈래.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Route {
+    /// `[messenger] phone_app`
+    Phone,
+    /// 켠 채널(`discord` · `slack` · `telegram`)이 하나라도 있을 때
+    Messenger,
+}
+
+/// 순수 — 그 갈래의 스위치와 그 종류의 스위치(실패는 `agent_stop` 칸). 턴 시간을 모르면 거르지 않는다.
+/// 전송 조건(`when` · 자리 비움)은 [`routes`] 가 `presence` 로 본다.
+pub(crate) fn wanted(route: Route, kind: Kind, prefs: &MessengerPrefs, turn_ms: Option<u64>) -> bool {
+    let open = match route {
+        Route::Phone => prefs.phone_app != Some(false),
+        Route::Messenger => !crate::operations::notify::channels(prefs).is_empty(),
+    };
+    open && match kind {
         Kind::Stop | Kind::Failed => prefs.agent_stop != Some(false) && turn_ms.is_none_or(|ms| ms >= AGENT_STOP_MIN_MS),
         Kind::Permission => prefs.agent_permission != Some(false),
         Kind::Plan => prefs.operation_pending != Some(false),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Routes {
+    pub phone: bool,
+    pub messenger: bool,
+}
+
+/// 순수 — 이 사건을 보낼 갈래. 전송 조건은 두 갈래에 같다.
+pub(crate) fn routes(kind: Kind, prefs: &MessengerPrefs, turn_ms: Option<u64>, facts: crate::presence::Facts) -> Routes {
+    let now = crate::presence::send_now(prefs, facts);
+    Routes {
+        phone: now && wanted(Route::Phone, kind, prefs, turn_ms),
+        messenger: now && wanted(Route::Messenger, kind, prefs, turn_ms),
     }
 }
 
@@ -547,12 +573,9 @@ fn agent_alert(kind: Kind, want: Tile, cli: Option<&str>, folder: Option<&str>) 
     alert_text(&labels(), kind, want, cli, folder, home.as_deref())
 }
 
-/// 설정을 읽지 못하면 보내지 않는다.
-async fn allowed(kind: Kind, turn_ms: Option<u64>) -> bool {
-    let Ok(prefs) = tauri::async_runtime::spawn_blocking(crate::settings::messenger_prefs).await else {
-        return false;
-    };
-    wanted(kind, &prefs, turn_ms) && crate::presence::send_now(&prefs, crate::presence::facts())
+/// 설정을 읽지 못하면 아무 데도 보내지 않는다.
+async fn prefs_now() -> Option<MessengerPrefs> {
+    tauri::async_runtime::spawn_blocking(crate::settings::messenger_prefs).await.ok()
 }
 
 /// 세션 서버가 잰 그 턴의 걸린 시간(`turnMs` — 터미널 모양은 `agent_state::attach`, 채팅 타일은 `chat_tile::TurnClock`).
@@ -560,7 +583,27 @@ fn turn_ms(body: &Value) -> Option<u64> {
     body.get("turnMs").and_then(Value::as_u64)
 }
 
-// ── 사건 입구(GUI `server/client.rs`) ──
+fn convo(agent: Option<&str>, id: Option<&str>) -> Option<crate::messenger::agent::Convo> {
+    let (agent, id) = (agent?, id?);
+    (!agent.is_empty() && !id.is_empty()).then(|| crate::messenger::agent::Convo { agent: agent.to_string(), id: id.to_string() })
+}
+
+/// 순수 — 터미널 모양 타일의 대화: 서버 표가 실은 `agentState`(`cli` · `agentRunId`), 없으면 신호 자신의 `cli` · `session`.
+pub(crate) fn signal_conversation(body: &Value) -> Option<crate::messenger::agent::Convo> {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let state = body.get("agentState").unwrap_or(&Value::Null);
+    let agent = text(state, "cli").or_else(|| text(body, "cli"));
+    let id = text(state, "agentRunId").or_else(|| text(body, "session"));
+    convo(agent.as_deref(), id.as_deref())
+}
+
+/// 순수 — 서버 대화 장부에서 그 스트림이 쥔 대화. 신호가 아직 대화를 밝히지 않았을 때(띄우며 적은 연결 — Codex 재개)만 본다.
+pub(crate) fn ledger_conversation(rows: &[crate::agent_state::convo::ConvoLinkRow], stream: &str) -> Option<crate::messenger::agent::Convo> {
+    let row = rows.iter().find(|r| r.streams.iter().any(|s| s == stream))?;
+    convo(Some(&row.agent), Some(&row.id))
+}
+
+// ── 사건 입구(GUI `server/client.rs`) — 폰 알림과 메신저 알림이 여기서 갈린다 ──
 
 pub(crate) fn on_agent_signal(body: &Value) {
     let Some(kind) = signal_kind(body) else {
@@ -571,17 +614,31 @@ pub(crate) fn on_agent_signal(body: &Value) {
     };
     let cli = body.get("cli").and_then(Value::as_str).map(str::to_string);
     let ms = turn_ms(body);
+    let mut convo = signal_conversation(body);
     tauri::async_runtime::spawn(async move {
-        if !allowed(kind, ms).await {
+        let Some(prefs) = prefs_now().await else {
+            return;
+        };
+        let go = routes(kind, &prefs, ms, crate::presence::facts());
+        if !go.phone && !go.messenger {
             return;
         }
-        if let Some((title, body)) = agent_alert(kind, Tile::Stream(&stream), cli.as_deref(), None) {
-            publish(kind, title, body);
+        let Some((title, text)) = agent_alert(kind, Tile::Stream(&stream), cli.as_deref(), None) else {
+            return;
+        };
+        if go.phone {
+            publish(kind, title.clone(), text);
+        }
+        if go.messenger {
+            if convo.is_none() && prefs.include_conversation != Some(false) {
+                convo = ledger_conversation(&crate::server::proxy::conversation_links_now().await, &stream);
+            }
+            crate::messenger::agent::send(&prefs, kind, stream, title, ms, convo).await;
         }
     });
 }
 
-/// 세션 서버의 `chat-tile-note`(판정은 서버가 끝냈다).
+/// 세션 서버의 `chat-tile-note`(판정은 서버가 끝냈다). 메신저 몫의 스트림은 채팅 id 다.
 pub(crate) fn on_chat_note(body: &Value) {
     let Some(kind) = body.get("kind").and_then(Value::as_str).and_then(Kind::of_chat) else {
         return;
@@ -597,12 +654,23 @@ pub(crate) fn on_chat_note(body: &Value) {
     let cli = body.get("cli").and_then(Value::as_str).map(str::to_string);
     let folder = body.get("folder").and_then(Value::as_str).and_then(label);
     let ms = turn_ms(body);
+    let convo = convo(cli.as_deref(), body.get("conv").and_then(Value::as_str));
     tauri::async_runtime::spawn(async move {
-        if !allowed(kind, ms).await {
+        let Some(prefs) = prefs_now().await else {
+            return;
+        };
+        let go = routes(kind, &prefs, ms, crate::presence::facts());
+        if !go.phone && !go.messenger {
             return;
         }
-        if let Some((title, body)) = agent_alert(kind, Tile::Chat(&chat), cli.as_deref(), folder.as_deref()) {
-            publish(kind, title, body);
+        let Some((title, text)) = agent_alert(kind, Tile::Chat(&chat), cli.as_deref(), folder.as_deref()) else {
+            return;
+        };
+        if go.phone {
+            publish(kind, title.clone(), text);
+        }
+        if go.messenger {
+            crate::messenger::agent::send(&prefs, kind, chat, title, ms, convo).await;
         }
     });
 }
@@ -618,7 +686,10 @@ pub(crate) fn on_operation_state(body: &Value) {
     };
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(crate::operations::notify::PENDING_GRACE).await;
-        if !allowed(Kind::Plan, None).await {
+        let Some(prefs) = prefs_now().await else {
+            return;
+        };
+        if !routes(Kind::Plan, &prefs, None, crate::presence::facts()).phone {
             return;
         }
         let Some(op) = crate::server::ai_proxy::pending_operation(&id).await else {

@@ -84,7 +84,7 @@ export function startOrchestrationNotify(): void {
   void listen<unknown>(NOTICE_EVENT, (ev) => {
     if (!isNotice(ev.payload)) return;
     if (show(ev.payload, true)) {
-      // 세션 서버는 붙은 창이 있으면 보내지 않는다 — `drain` 의 사건은 서버가 이미 보냈다.
+      // 창이 없던 동안의 사건은 세션 서버(GUI 없음)나 GUI Rust(트레이)가 이미 보냈다 — `drain` 은 보내지 않는다.
       messengerOrchNotice(ev.payload);
       void ack([ev.payload.id]);
     }

@@ -60,14 +60,14 @@ fn signal_kind_matches_the_front() {
     assert_eq!(signal_kind(&json!({ "event": "session-end", "notify": true })), None);
 }
 
-/// 메신저와 같은 종류 스위치(실패 = `agent_stop` 칸) · 폰 스위치 · 1분 넘는 턴만(모르면 거르지 않는다).
+/// 폰 갈래 — 메신저와 같은 종류 스위치(실패 = `agent_stop` 칸) · 폰 스위치 · 1분 넘는 턴만(모르면 거르지 않는다).
 #[test]
 fn messenger_switches_gate_each_kind() {
     let on = MessengerPrefs::default();
     let long = Some(AGENT_STOP_MIN_MS);
     for k in [Kind::Stop, Kind::Failed, Kind::Permission, Kind::Plan] {
-        assert!(wanted(k, &on, long), "{k:?} — 안 정하면 켬");
-        assert!(!wanted(k, &MessengerPrefs { phone_app: Some(false), ..Default::default() }, long), "{k:?} — 폰 스위치");
+        assert!(wanted(Route::Phone, k, &on, long), "{k:?} — 안 정하면 켬");
+        assert!(!wanted(Route::Phone, k, &MessengerPrefs { phone_app: Some(false), ..Default::default() }, long), "{k:?} — 폰 스위치");
     }
     let off = |f: fn(&mut MessengerPrefs)| {
         let mut p = MessengerPrefs::default();
@@ -75,28 +75,95 @@ fn messenger_switches_gate_each_kind() {
         p
     };
     let no_stop = off(|p| p.agent_stop = Some(false));
-    assert!(!wanted(Kind::Stop, &no_stop, long) && !wanted(Kind::Failed, &no_stop, long) && wanted(Kind::Permission, &no_stop, None));
-    assert!(!wanted(Kind::Permission, &off(|p| p.agent_permission = Some(false)), None));
-    assert!(!wanted(Kind::Plan, &off(|p| p.operation_pending = Some(false)), None));
+    assert!(!wanted(Route::Phone, Kind::Stop, &no_stop, long) && !wanted(Route::Phone, Kind::Failed, &no_stop, long) && wanted(Route::Phone, Kind::Permission, &no_stop, None));
+    assert!(!wanted(Route::Phone, Kind::Permission, &off(|p| p.agent_permission = Some(false)), None));
+    assert!(!wanted(Route::Phone, Kind::Plan, &off(|p| p.operation_pending = Some(false)), None));
     // 메신저 채널을 다 꺼도 폰은 제 스위치만 본다
     let no_channels = off(|p| {
         p.discord = Some(false);
         p.slack = Some(false);
         p.telegram = Some(false);
     });
-    assert!(wanted(Kind::Stop, &no_channels, long));
+    assert!(wanted(Route::Phone, Kind::Stop, &no_channels, long));
+}
+
+/// 메신저 갈래 — 여는 스위치는 켠 채널(폰 스위치는 보지 않는다) · 종류 스위치 · 1분은 폰과 같다.
+#[test]
+fn messenger_route_opens_on_channels() {
+    let long = Some(AGENT_STOP_MIN_MS);
+    let with = |f: fn(&mut MessengerPrefs)| {
+        let mut p = MessengerPrefs::default();
+        f(&mut p);
+        p
+    };
+    let m = |kind, p: &MessengerPrefs, ms| wanted(Route::Messenger, kind, p, ms);
+    assert!(m(Kind::Stop, &MessengerPrefs::default(), long), "안 정하면 세 채널 켬");
+    assert!(m(Kind::Stop, &with(|p| p.phone_app = Some(false)), long), "폰 스위치와 따로");
+    let one = with(|p| {
+        p.discord = Some(false);
+        p.slack = Some(false);
+    });
+    assert!(m(Kind::Permission, &one, None), "채널 하나면 연다");
+    let none = with(|p| {
+        p.discord = Some(false);
+        p.slack = Some(false);
+        p.telegram = Some(false);
+    });
+    for k in [Kind::Stop, Kind::Failed, Kind::Permission] {
+        assert!(!m(k, &none, long), "{k:?} — 채널을 다 끄면 닫힌다");
+    }
+    let no_stop = with(|p| p.agent_stop = Some(false));
+    assert!(!m(Kind::Stop, &no_stop, long) && !m(Kind::Failed, &no_stop, long) && m(Kind::Permission, &no_stop, None));
+    assert!(!m(Kind::Permission, &with(|p| p.agent_permission = Some(false)), None));
+    assert!(!m(Kind::Stop, &MessengerPrefs::default(), Some(AGENT_STOP_MIN_MS - 1)), "1분 미만");
+}
+
+/// 전송 조건은 두 갈래에 같다 — 자리에 있으면(기본 `when = away`) 둘 다 닫히고, `always` 나 창 0개(트레이)면 각자 스위치대로.
+#[test]
+fn routes_share_the_presence_rule() {
+    use crate::presence::Facts;
+    let here = Facts { home_windows: 1, veiled: false, idle: Duration::ZERO };
+    let tray = Facts { home_windows: 0, ..here };
+    let long = Some(AGENT_STOP_MIN_MS);
+    let on = MessengerPrefs::default();
+    assert_eq!(routes(Kind::Stop, &on, long, here), Routes { phone: false, messenger: false });
+    assert_eq!(routes(Kind::Stop, &on, long, tray), Routes { phone: true, messenger: true }, "창이 없어도 메신저가 간다");
+    let always = MessengerPrefs { when: Some("always".into()), ..Default::default() };
+    assert_eq!(routes(Kind::Permission, &always, None, here), Routes { phone: true, messenger: true });
+    let no_phone = MessengerPrefs { phone_app: Some(false), ..Default::default() };
+    assert_eq!(routes(Kind::Stop, &no_phone, long, tray), Routes { phone: false, messenger: true });
+    assert_eq!(routes(Kind::Stop, &on, Some(1_000), tray), Routes { phone: false, messenger: false }, "짧은 턴");
+}
+
+/// 터미널 모양 타일의 대화 — 서버 표의 `agentState` 가 먼저, 없으면 신호 자신의 칸. 장부는 그 스트림을 쥔 대화.
+#[test]
+fn terminal_conversation_comes_from_the_signal_then_the_ledger() {
+    const A: &str = "0123abcd-0000-0000-0000-000000000001";
+    const B: &str = "0123abcd-0000-0000-0000-000000000002";
+    let of = |v: serde_json::Value| signal_conversation(&v).map(|c| (c.agent, c.id));
+    assert_eq!(of(json!({ "cli": "claude", "session": B, "agentState": { "cli": "codex", "agentRunId": A } })), Some(("codex".into(), A.into())));
+    assert_eq!(of(json!({ "cli": "claude", "session": B, "agentState": { "cli": null, "agentRunId": null } })), Some(("claude".into(), B.into())));
+    assert_eq!(of(json!({ "session": B })), None, "CLI 를 모르면 없음");
+    assert_eq!(of(json!({ "cli": "claude", "session": "" })), None);
+    use crate::agent_state::convo::ConvoLinkRow;
+    let row = |agent: &str, id: &str, streams: &[&str]| ConvoLinkRow { agent: agent.into(), id: id.into(), streams: streams.iter().map(|s| s.to_string()).collect(), released_at: None };
+    let rows = [row("claude", A, &["s-1"]), row("codex", B, &["s-2", "ct-9"])];
+    let led = |s| ledger_conversation(&rows, s).map(|c| (c.agent, c.id));
+    assert_eq!(led("s-2"), Some(("codex".into(), B.into())));
+    assert_eq!(led("s-1"), Some(("claude".into(), A.into())));
+    assert_eq!(led("s-3"), None);
 }
 
 #[test]
 fn short_turns_are_not_sent() {
     let on = MessengerPrefs::default();
-    assert_eq!(AGENT_STOP_MIN_MS, 60_000, "프런트 AGENT_STOP_MIN_MS 와 같은 값");
+    assert_eq!(AGENT_STOP_MIN_MS, 60_000, "설정 화면의 \"1분 넘게 걸린 턴만\" 문구와 같은 값");
     for k in [Kind::Stop, Kind::Failed] {
-        assert!(!wanted(k, &on, Some(AGENT_STOP_MIN_MS - 1)), "{k:?}");
-        assert!(wanted(k, &on, Some(AGENT_STOP_MIN_MS)), "{k:?} — 넘거나 같으면");
-        assert!(wanted(k, &on, None), "{k:?} — 모르면 거르지 않는다");
+        assert!(!wanted(Route::Phone, k, &on, Some(AGENT_STOP_MIN_MS - 1)), "{k:?}");
+        assert!(wanted(Route::Phone, k, &on, Some(AGENT_STOP_MIN_MS)), "{k:?} — 넘거나 같으면");
+        assert!(wanted(Route::Phone, k, &on, None), "{k:?} — 모르면 거르지 않는다");
     }
-    assert!(wanted(Kind::Permission, &on, Some(1)), "권한 물음은 시간을 보지 않는다");
+    assert!(wanted(Route::Phone, Kind::Permission, &on, Some(1)), "권한 물음은 시간을 보지 않는다");
 }
 
 #[test]

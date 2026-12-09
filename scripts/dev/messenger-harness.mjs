@@ -1,16 +1,9 @@
-// 헤드리스 검증 — **메신저(Discord) 에이전트 알림의 몸통** (docs/log/2026-09-27-discord-notify.md "둘째 줄").
+// 헤드리스 검증 — **AI 타일 메신저 알림은 창이 보내지 않는다**(2026-12-09 GUI Rust `messenger/agent.rs` 로 옮김).
 //
-// `agent-banner-harness.mjs` 의 스텁 사본. `messenger_send` 를 스텁으로 받아 **프런트가 넘기는 것**을 본다 —
-// 진짜 전송(Discord)과 대화 파일 읽기(Rust)는 여기 없다(그쪽은 `cargo test` 의 `messenger::tests`).
-// AI 타일 하나를 등록 프로젝트의 워크트리 폴더에 두고 `agent-signal` 을 흉내 낸다:
-// 턴 끝은 1분 넘는 턴만 · 30초 묶음이라(2026-11-16) 판이 `stop` 앞에서 페이지 시계(`Date.now`)를 61초 앞당긴다.
-// ① start · tool-done ×3 · stop → `message` = 평문 구조 `{app, label:"Aynx / feat-message · Claude Code",
-//   event:"작업이 끝났습니다", second:"<시간> · 도구 3회 · 파일 2개 변경"}`(마크다운 없음 — 서식은 Rust,
-//   docs/log/2026-09-28-messenger-channels.md) · `channels:["discord","slack","telegram"]`(stub 의 [messenger] 에 slack · telegram 칸이 없어 기본 켬 — 5a09c08 · 2026-11-19) · 타일 `stream` · `kind` · 대화 가리킴 `{agent, id, event:"stop"}` ·
-//   도장은 시작·끝 두 번 · 대화 제목·발췌는 **없다**(그것은 Rust 가 붙인다) ·
-// ② 권한 물음 → 둘째 줄에 도구 수 · 가리킴 event "permission" · 도장은 찍지 않는다 ·
-// ③ 대화 싣기 끔 → 가리킴 `null` · ④ 메신저 끔 → 보내지 않고 턴 시작 도장도 없다 ·
-// ⑤ start 를 못 본 stop → 도구·파일 없음 · ⑥ 프로젝트 밖 폴더 → 탭 · 타일 이름으로 떨어진다 · 마지막에 콘솔 예외 0.
+// `agent-banner-harness.mjs` 의 스텁 사본. AI 타일 하나를 등록 프로젝트의 워크트리 폴더에 두고 `agent-signal` 을 흉내 낸다:
+// ① start · tool-done ×3 · stop(61초 뒤) · ② 권한 물음 → `messenger_send` 0 · `git_change_snapshot` 0 ·
+//   다리 이름표(`messenger_bot_label`)는 그 타일 스트림으로 계속 간다 · ③ 메신저를 꺼도 이름표는 간다 · 마지막에 콘솔 예외 0.
+// 보내기 몸 · 30초 묶음 · 대화 가리킴은 `cargo test` 의 `messenger::agent` · `remote::alerts` 가 본다.
 //
 // usage (권장):
 //   node scripts/dev/run-harness.mjs messenger-harness.mjs <outdir>
@@ -83,8 +76,7 @@ await send("Runtime.enable");
 await send("Page.addScriptToEvaluateOnNewDocument", {
   source: `
   performance.setResourceTimingBufferSize(10000);
-  // 시계 앞당기기 — 턴 끝 알림은 1분 넘는 턴만 · 같은 타일 같은 사건은 30초에 한 통이다(AGENT_STOP_MIN_MS · MESSENGER_COALESCE_MS — 2026-11-16).
-  // 판이 \`stop\` 앞에서 \`__skew\` 를 61초 늘린다(턴 길이와 묶음 간격을 함께 넘긴다).
+  // 시계 앞당기기 — 판이 \`stop\` 앞에서 \`__skew\` 를 61초 늘린다(1분 넘는 턴).
   { const realNow = Date.now.bind(Date); window.__skew = 0; Date.now = () => realNow() + window.__skew; }
   const cbs = new Map(); let n = 0; window.__calls = []; let nextSession = 100;
   window.__listeners = {};
@@ -95,9 +87,6 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   window.__ops = { pending: [], recent: [] };
   window.__settings = { app: { status_bar: 'bottom' }, automation: { auto_approve: false }, ai: { notify_turn_end: true },
     messenger: { when: 'always', include_conversation: true } };
-  // 변경 도장 — 부를 때마다 다음 것을 준다(시작 → 끝). 끝 도장은 a.ts 를 다시 고치고 b.ts 를 새로 더럽혔다.
-  window.__snaps = [[' M\\t1\\ta.ts'], [' M\\t2\\ta.ts', ' M\\t3\\tb.ts']];
-  let snapN = 0;
   const answers = {
     list_hosts: { hosts: [], warnings: [] },
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
@@ -114,7 +103,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     reap_window_sessions: null, vault_status: 'none', vault_list: [], mcp_status: { clis: [] },
     list_ai_clis: [], operation_results: {}, list_console_sessions: [], delegation_list_targets: [],
     audit_status: { state: 'off', written: 0, failed: 0 }, mcp_activity: null, list_forwards: [],
-    messenger_send: null, messenger_status: { configured: true },
+    messenger_send: null, messenger_bot_label: null, messenger_status: { configured: true }, git_change_snapshot: [],
     term_theme_list: [], restore_done_sessions: { closed: 0, unclaimed: 0 },
     'plugin:notification|is_permission_granted': true,
   };
@@ -128,7 +117,6 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
       if (cmd === 'open_local_session') return Promise.resolve({ id: nextSession++, shell: args?.shell ?? 'pwsh' });
       if (cmd === 'list_operations') return Promise.resolve(window.__ops);
       if (cmd === 'load_settings') return Promise.resolve(window.__settings);
-      if (cmd === 'git_change_snapshot') return Promise.resolve(window.__snaps[snapN++ % 2]);
       return (cmd in answers) ? Promise.resolve(answers[cmd]) : Promise.reject(new Error('stub: ' + cmd));
     },
     transformCallback: (cb) => { const id = ++n; cbs.set(id, cb); return id; },
@@ -164,101 +152,42 @@ await ev(`(async () => { const c = await ${cwdMod}; c.noteReportedCwd('${tile.pa
 
 const calls = async (cmd) => JSON.parse(await ev(`JSON.stringify(window.__calls.filter(c => c[0] === '${cmd}').map(c => c[1]))`));
 const resetCalls = () => ev(`window.__calls.length = 0`);
-/** 보냄이 설 때까지 본다(상한 3초) — 보내기 앞의 비동기 일(이름표 · 도장)이 느린 판에 고정 대기가 모자랐다 */
-const waitSent = async (n = 1) => { for (let i = 0; i < 30; i++) { if ((await calls("messenger_send")).length >= n) break; await sleep(100); } await sleep(150); };
 const emit = async (event, extra = {}) => {
   if (event === "stop") await ev(`window.__skew += 61000`);
   await ev(fakeAgentSignal({ stream: tile.stream, ...extra, event }));
   await sleep(120);
 };
+/** 그 타일 스트림으로 간 이름표 수 */
+const labels = async () => (await calls("messenger_bot_label")).filter((a) => a.stream === tile.stream && /Claude Code/.test(a.label ?? ""));
 
 // ── ① 턴 하나 ────────────────────────────────────────────────────────────────
 await resetCalls();
 await emit("start", { session: CONVO });
-check((await calls("git_change_snapshot")).length === 1, "턴 시작 → 도장 한 번");
 for (let i = 0; i < 3; i++) await emit("tool-done");
-await emit("stop", { session: CONVO }); // 시계를 61초 앞당긴 뒤(emit)
-await waitSent();
-{
-  const sent = await calls("messenger_send");
-  const snaps = await calls("git_change_snapshot");
-  check(sent.length === 1, `턴 끝 → 한 번 보냄 (${sent.length})`);
-  const m = sent[0]?.message ?? {};
-  console.log("message:", JSON.stringify(m), "channels:", JSON.stringify(sent[0]?.channels));
-  // 이름표의 가름은 " / " 다(`messenger-label.ts` — 2026-11-16)
-  check(/^Aynx/.test(m.app ?? "") && m.label === "Aynx / feat-message · Claude Code",`이름표 = 프로젝트 / 워크트리 · 타일 (${m.app} / ${m.label})`);
-  check(m.event === "작업이 끝났습니다", `사건 = 평문 · 에이전트 이름 없음 (${m.event})`);
-  check(/^1분 \d+초 · 도구 3회 · 파일 2개 변경$/.test(m.second ?? ""),`둘째 줄 = 시간 · 도구 3회 · 파일 2개 변경 (${m.second})`);
-  check(!/\*\*/.test(JSON.stringify(m)), "서식 없음 — 마크다운은 Rust 가 입힌다");
-  check(JSON.stringify(sent[0]?.channels) === JSON.stringify(["discord", "slack", "telegram"]), `켜진 채널 (${JSON.stringify(sent[0]?.channels)})`);
-  check(typeof sent[0]?.stream === "string" && sent[0].stream !== "" && sent[0]?.kind === "stop", `타일 스트림 · 종류 (${sent[0]?.stream} / ${sent[0]?.kind})`);
-  check(
-    JSON.stringify(sent[0]?.conversation) === JSON.stringify({ agent: "claude", id: CONVO, event: "stop" }),
-    `대화 가리킴 (${JSON.stringify(sent[0]?.conversation)})`,
-  );
-  check(snaps.length === 2 && snaps.every((s) => s.dir === WT + "\\src"), `도장은 시작·끝 두 번, 그 타일의 폴더 (${JSON.stringify(snaps)})`);
-}
+await emit("stop", { session: CONVO });
+await sleep(600);
+check((await calls("messenger_send")).length === 0, "턴 끝 → 창은 메신저로 보내지 않는다");
+check((await calls("git_change_snapshot")).length === 0, "턴마다 git 도장을 찍지 않는다");
+check((await labels()).length >= 1, `턴 끝 → 다리 이름표는 그 타일 스트림으로 (${JSON.stringify(await calls("messenger_bot_label"))})`);
 
 // ── ② 권한 물음 ─────────────────────────────────────────────────────────────
 await resetCalls();
 await emit("start", { session: CONVO });
-await emit("tool-done");
 await emit("waiting", { detail: "permission" });
-await waitSent();
-{
-  const sent = await calls("messenger_send");
-  const line1 = sent[0]?.message?.event;
-  const line2 = sent[0]?.message?.second;
-  check(sent.length === 1 && /권한/.test(line1 ?? ""), `권한 물음 → 보냄 (${line1})`);
-  check(/도구 1회$/.test(line2 ?? "") && !/파일/.test(line2 ?? ""), `둘째 줄 = 도구 수만, 파일은 세지 않는다 (${line2})`);
-  check(sent[0]?.conversation?.event === "permission", "가리킴 event = permission");
-  check(sent[0]?.kind === "permission", `종류 = permission (${sent[0]?.kind})`);
-  check((await calls("git_change_snapshot")).length === 1, "권한 물음은 도장을 찍지 않는다(시작 도장 하나뿐)");
-}
+await sleep(600);
+check((await calls("messenger_send")).length === 0, "권한 물음 → 창은 메신저로 보내지 않는다");
+check((await labels()).length >= 1, "권한 물음 → 다리 이름표");
 await emit("stop", { session: CONVO });
 await sleep(300);
 
-// ── ③ 대화 싣기 끔 → 가리킴 없음 ────────────────────────────────────────────
-await ev(`(async () => { const s = await ${setMod}; s.setMessengerIncludeConversation(false); })()`);
-await resetCalls();
-await emit("start", { session: CONVO });
-await emit("stop", { session: CONVO });
-await waitSent();
-{
-  const sent = await calls("messenger_send");
-  check(sent.length === 1 && sent[0].conversation === null, `대화 싣기 끔 → conversation null (${JSON.stringify(sent[0]?.conversation)})`);
-}
-
-// ── ④ 메신저 끔 → 보내지 않고 도장도 없다 ───────────────────────────────────
+// ── ③ 메신저 끔 → 이름표는 그대로 ───────────────────────────────────────────
 await ev(`(async () => { const s = await ${setMod}; s.setMessengerChannel('discord', false); s.setMessengerChannel('slack', false); s.setMessengerChannel('telegram', false); })()`);
 await resetCalls();
 await emit("start", { session: CONVO });
 await emit("stop", { session: CONVO });
-await sleep(400);
+await sleep(600);
 check((await calls("messenger_send")).length === 0, "메신저 끔 → 보내지 않는다");
-check((await calls("git_change_snapshot")).length === 0, "메신저 끔 → 턴마다 git 을 돌리지 않는다");
-await ev(`(async () => { const s = await ${setMod}; s.setMessengerChannel('discord', true); s.setMessengerChannel('slack', true); s.setMessengerChannel('telegram', true); })()`);
-
-// ── ⑤ start 를 못 본 stop → 도구·파일 없음 ──────────────────────────────────
-await resetCalls();
-await emit("stop", { session: CONVO });
-await waitSent();
-{
-  const sent = await calls("messenger_send");
-  // 시간은 지난 `start` 에서 잰다(배너와 같은 `turnStarted`) — 도구·파일은 그 턴의 셈이 없어 뺀다
-  check(sent.length === 1 && !/도구|파일/.test(sent[0].message?.second ?? ""), `시작을 못 본 턴 → 도구·파일 없음 (${JSON.stringify(sent[0]?.message)})`);
-}
-
-// ── ⑥ 프로젝트 밖 폴더 → 탭·타일 이름 ────────────────────────────────────────
-await ev(`(async () => { const c = await ${cwdMod}; c.noteReportedCwd('${tile.pane}', 'D:\\\\elsewhere'); })()`);
-await resetCalls();
-await emit("stop", { session: CONVO });
-await waitSent();
-{
-  const sent = await calls("messenger_send");
-  const label = sent[0]?.message?.label ?? "";
-  check(sent.length === 1 && !label.includes("Aynx"), `프로젝트 밖 → 탭 · 타일 이름으로 (${label})`);
-}
+check((await labels()).length >= 1, "메신저 끔 → 이름표는 간다(다리 판정은 Rust 몫)");
 
 check(errors.length === 0, `콘솔 예외 0 (${errors.length}) ${errors.slice(0, 3).join(" | ")}`);
 console.log(failed === 0 ? "ALL PASS" : `${failed} FAIL`);

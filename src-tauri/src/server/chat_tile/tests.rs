@@ -1113,7 +1113,7 @@ fn chat_tile_alert_note_matches_the_front_rules() {
     use crate::side_chat::{Cli, Ev};
     let ended = |outcome, bg_agents| ChatNote::Ended { outcome, bg_agents, text: Some("모델 글".into()), cli: "claude", conversation: None };
     let turn_end = Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: Some("글".into()) };
-    let kind = |n: &ChatNote, ev: &Ev| super::alert_note("ct-1", Cli::Claude, "C:/work/proj", n, ev, None).map(|b| b["kind"].as_str().unwrap().to_string());
+    let kind = |n: &ChatNote, ev: &Ev| super::alert_note("ct-1", Cli::Claude, "C:/work/proj", None, n, ev, None).map(|b| b["kind"].as_str().unwrap().to_string());
     assert_eq!(kind(&ended(Outcome::Ok, 0), &turn_end).as_deref(), Some("stop"));
     assert_eq!(kind(&ended(Outcome::Error, 0), &turn_end).as_deref(), Some("failed"));
     assert_eq!(kind(&ended(Outcome::Interrupted, 0), &turn_end), None, "끊은 턴");
@@ -1135,14 +1135,14 @@ fn chat_tile_alert_note_matches_the_front_rules() {
         input: None,
         session_allow: None,
     };
-    let body = super::alert_note("ct-1", Cli::Codex, "C:/work/proj/", &ChatNote::Permission { card: None }, &perm, None).unwrap();
-    assert_eq!(body, json!({ "chat": "ct-1", "kind": "permission", "cli": "codex", "folder": "proj", "requestId": "r-7" }));
+    let body = super::alert_note("ct-1", Cli::Codex, "C:/work/proj/", Some("0123abcd-0000-0000-0000-000000000001"), &ChatNote::Permission { card: None }, &perm, None).unwrap();
+    assert_eq!(body, json!({ "chat": "ct-1", "kind": "permission", "cli": "codex", "folder": "proj", "conv": "0123abcd-0000-0000-0000-000000000001", "requestId": "r-7" }), "대화는 id(가리킴)뿐");
     assert_eq!(kind(&ChatNote::Exited, &Ev::Exited { code: None, reason: "exit" }), None);
-    assert_eq!(super::alert_note("ct-1", Cli::Claude, "C:/", &ended(Outcome::Ok, 0), &turn_end, None).unwrap()["folder"], Value::Null, "드라이브 뿌리");
+    assert_eq!(super::alert_note("ct-1", Cli::Claude, "C:/", None, &ended(Outcome::Ok, 0), &turn_end, None).unwrap()["folder"], Value::Null, "드라이브 뿌리");
     let src = src();
     let on_event = body_of(&src, "fn on_event(");
     assert!(on_event.contains("hub::emit(NOTE_EVENT, body);"));
-    assert_eq!(super::alert_note("ct-1", Cli::Claude, "C:/work/proj", &ended(Outcome::Ok, 0), &turn_end, Some(61_000)).unwrap()["turnMs"], 61_000);
+    assert_eq!(super::alert_note("ct-1", Cli::Claude, "C:/work/proj", None, &ended(Outcome::Ok, 0), &turn_end, Some(61_000)).unwrap()["turnMs"], 61_000);
     let note = body_of(&src, "fn alert_note(");
     for bad in ["title", "detail", "input", "text", "message", "conversation"] {
         assert!(!note.contains(bad), "alert_note: {bad}");

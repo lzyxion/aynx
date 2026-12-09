@@ -37,15 +37,20 @@ vi.mock("$lib/app/os-notify", () => ({
 vi.mock("$lib/app/messenger-label", () => ({
   tileLabel: () => "proj",
   scopeOf: () => null,
-  messengerLabel: () => "proj-m",
   bridgeLabel: (_p: unknown, agent: string | null) => `${agent} · proj`,
 }));
-vi.mock("$lib/app/messenger", () => ({ messengerAgent: vi.fn(), messengerBotLabel: vi.fn() }));
+vi.mock("$lib/app/messenger", () => ({ messengerBotLabel: vi.fn() }));
+// 걸린 시간은 표면 판정에 넘기는 값으로 본다
+vi.mock("$lib/agent-notify", async (orig) => {
+  const m = await orig<typeof import("$lib/agent-notify")>();
+  return { ...m, shouldNotifyAgentStop: vi.fn(m.shouldNotifyAgentStop) };
+});
 
 import { clearAgentUnseen, markAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
 import { chatTileBannerSignal, pushAgentBanner } from "$lib/app/agent-banners.svelte.js";
-import { messengerAgent, messengerBotLabel } from "$lib/app/messenger";
+import { messengerBotLabel } from "$lib/app/messenger";
 import { notifyOs } from "$lib/app/os-notify";
+import { shouldNotifyAgentStop } from "$lib/agent-notify";
 import { noteChatTileEvent } from "./chat-tile-notify";
 
 const PANE = "pane-chat";
@@ -55,13 +60,13 @@ function place(tab: string, conv?: string): void {
 }
 const NO = { pendingBefore: 0, pendingAfter: 0 };
 const banners = () => vi.mocked(pushAgentBanner).mock.calls.map(([b]) => b);
-const sent = () => vi.mocked(messengerAgent).mock.calls.map(([m]) => m);
+const turnMsOf = () => vi.mocked(shouldNotifyAgentStop).mock.calls.map(([x]) => x.turnMs);
 
 afterEach(() => {
   // 표가 시험 사이에 남지 않게
   noteChatTileEvent(PANE, "claude", { t: "exited", code: 0, reason: "exit" } as never, NO);
   vi.useRealTimers();
-  vi.mocked(messengerAgent).mockClear();
+  vi.mocked(shouldNotifyAgentStop).mockClear();
   vi.mocked(messengerBotLabel).mockClear();
   state.settings.notifyPermission = true;
   state.settings.notifyTurnEnd = true;
@@ -78,7 +83,7 @@ afterEach(() => {
   vi.mocked(clearAgentUnseen).mockClear();
 });
 
-describe("소스 — 메신저 길은 하나", () => {
+describe("소스 — 메신저 알림은 창이 보내지 않는다", () => {
   const src = readFileSync(fileURLToPath(new URL("./chat-tile-notify.ts", import.meta.url)), "utf8");
   /** 이름이 든 함수 몸 — 다음 최상위 `function` · `export` 앞까지 */
   const bodyOf = (name: string) => {
@@ -87,52 +92,30 @@ describe("소스 — 메신저 길은 하나", () => {
     const end = rest.search(/\n(export |function |\/\*\*)/);
     return end < 0 ? rest : rest.slice(0, end);
   };
-  it("메신저를 부르는 곳은 notifyChatTile 하나 · 터미널 알림 모듈은 부르지 않는다", () => {
+  it("메신저 보내기가 없다(GUI Rust 가 보낸다) · 다리 이름표는 notifyChatTile 하나 · 터미널 알림 모듈은 부르지 않는다", () => {
     expect(src).not.toContain("$lib/app/agent-notify");
     expect(src).not.toContain("notifyAgent(");
+    expect(src).not.toContain("messengerAgent");
+    expect(src).not.toContain("messenger_send");
     const calls = (s: string, f: string) => s.split(`${f}(`).length - 1;
-    expect(calls(src, "messengerAgent")).toBe(1);
     expect(calls(src, "messengerBotLabel")).toBe(1);
-    const body = bodyOf("notifyChatTile");
-    expect(calls(body, "messengerAgent")).toBe(1);
-    expect(calls(body, "messengerBotLabel")).toBe(1);
+    expect(calls(bodyOf("notifyChatTile"), "messengerBotLabel")).toBe(1);
   });
 });
 
-describe("메신저 — 터미널 타일과 같은 분업", () => {
-  it("턴 끝 · 권한 · 실패 → messengerAgent(스트림 = 채팅 id · 대화 = 명세 conv) · 봇 이름표", () => {
+describe("다리 이름표", () => {
+  it("턴 끝 · 권한 · 실패마다 스트림 = 채팅 id 로 알린다 · 표면 설정을 꺼도 알린다", () => {
     place("tab-b", "conv-1");
+    state.settings.notifyTurnEnd = false;
     noteChatTileEvent(PANE, "claude", { t: "permission", requestId: "r1", kind: "command", title: "Bash", detail: "ls", toolName: "Bash" }, { pendingBefore: 0, pendingAfter: 1 });
     noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t1", outcome: "ok", message: null }, NO);
     noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t2", outcome: "error", message: "boom" }, NO);
-    const conversation = { agent: "claude", id: "conv-1" };
-    expect(sent()).toEqual([
-      expect.objectContaining({ paneId: PANE, stream: "ct-x", label: "proj-m", kind: "permission", turnMs: null, tools: null, files: null, conversation }),
-      expect.objectContaining({ stream: "ct-x", kind: "stop", conversation }),
-      expect.objectContaining({ stream: "ct-x", kind: "failed", conversation }),
+    noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t3", outcome: "interrupted", message: null }, NO);
+    expect(vi.mocked(messengerBotLabel).mock.calls).toEqual([
+      ["ct-x", "Claude Code · proj"],
+      ["ct-x", "Claude Code · proj"],
+      ["ct-x", "Claude Code · proj"],
     ]);
-    expect(messengerBotLabel).toHaveBeenCalledWith("ct-x", expect.stringContaining("proj"));
-  });
-
-  it("사건 열쇠(epoch:seq)를 그대로 싣는다 · 없으면 null", () => {
-    place("tab-b");
-    noteChatTileEvent(PANE, "claude", { t: "permission", requestId: "r1", kind: "command", title: "Bash", detail: "ls", toolName: "Bash" }, { pendingBefore: 0, pendingAfter: 1, eventKey: "3:7" });
-    noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t1", outcome: "ok", message: null }, { ...NO, eventKey: "3:9" });
-    noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t2", outcome: "ok", message: null }, NO);
-    expect(sent().map((m) => [m.kind, m.eventKey])).toEqual([
-      ["permission", "3:7"],
-      ["stop", "3:9"],
-      ["stop", null],
-    ]);
-  });
-
-  it("대화가 아직 없으면 conversation null · 표면 설정을 꺼도 메신저는 제 규칙으로 간다 · 끊은 턴은 없음", () => {
-    place("tab-b");
-    state.settings.notifyTurnEnd = false;
-    noteChatTileEvent(PANE, "codex", { t: "turnEnded", turn: "t1", outcome: "ok", message: null }, NO);
-    noteChatTileEvent(PANE, "codex", { t: "turnEnded", turn: "t2", outcome: "interrupted", message: null }, NO);
-    expect(banners()).toEqual([]);
-    expect(sent()).toEqual([expect.objectContaining({ kind: "stop", conversation: null })]);
   });
 });
 
@@ -147,7 +130,7 @@ describe("걸린 시간 — deferredAt", () => {
     noteChatTileEvent(PANE, "claude", { t: "turnStarted", turn: "t1" }, NO);
     at(10_000);
     noteChatTileEvent(PANE, "claude", ok("t1"), { ...NO, bgAgents: 1 });
-    expect(sent()).toEqual([]);
+    expect(turnMsOf()).toEqual([]);
     // 알림 턴이 또 미뤄져도 처음 시각을 쥔다
     at(200_000);
     noteChatTileEvent(PANE, "claude", { t: "turnStarted", turn: "t2" }, NO);
@@ -157,14 +140,14 @@ describe("걸린 시간 — deferredAt", () => {
     noteChatTileEvent(PANE, "claude", { t: "turnStarted", turn: "t3" }, NO);
     at(302_000);
     noteChatTileEvent(PANE, "claude", ok("t3"), { ...NO, bgAgents: 0 });
-    expect(sent()).toEqual([expect.objectContaining({ kind: "stop", turnMs: 302_000 })]);
+    expect(turnMsOf()).toEqual([302_000]);
     expect(banners()).toEqual([expect.objectContaining({ kind: "stop" })]);
     // 알린 뒤 지웠다 — 다음 턴은 제 시작부터
     at(400_000);
     noteChatTileEvent(PANE, "claude", { t: "turnStarted", turn: "t4" }, NO);
     at(405_000);
     noteChatTileEvent(PANE, "claude", ok("t4"), NO);
-    expect(sent()[1]).toMatchObject({ turnMs: 5_000 });
+    expect(turnMsOf()[1]).toBe(5_000);
   });
 
   it("Codex bgDone 도 미룬 턴의 시작부터", () => {
@@ -176,7 +159,8 @@ describe("걸린 시간 — deferredAt", () => {
     noteChatTileEvent(PANE, "codex", ok("t1"), { ...NO, bgAgents: 1 });
     at(90_000);
     noteChatTileEvent(PANE, "codex", { t: "backgroundTasks", tasks: [] }, { ...NO, bgAgents: 0, bgDone: "failed" });
-    expect(sent()).toEqual([expect.objectContaining({ kind: "failed", turnMs: 90_000 })]);
+    expect(turnMsOf()).toEqual([90_000]);
+    expect(banners()).toEqual([expect.objectContaining({ kind: "failed" })]);
   });
 
   it("사람 글(userAccepted) · exited 는 미룬 시각을 지운다", () => {
@@ -190,7 +174,7 @@ describe("걸린 시간 — deferredAt", () => {
     noteChatTileEvent(PANE, "claude", { t: "turnStarted", turn: "t2" }, NO);
     at(103_000);
     noteChatTileEvent(PANE, "claude", ok("t2"), NO);
-    expect(sent()[0]).toMatchObject({ turnMs: 3_000 });
+    expect(turnMsOf()[0]).toBe(3_000);
 
     at(200_000);
     noteChatTileEvent(PANE, "claude", { t: "turnStarted", turn: "t3" }, NO);
@@ -199,7 +183,7 @@ describe("걸린 시간 — deferredAt", () => {
     at(260_000);
     // 다시 뜬 CLI 의 첫 턴 — 시작이 없으니 걸린 시간을 모른다
     noteChatTileEvent(PANE, "claude", ok("t4"), NO);
-    expect(sent()[1]).toMatchObject({ turnMs: null });
+    expect(turnMsOf()[1]).toBeNull();
   });
 
   it("끊은 턴은 미루지 않는다", () => {
@@ -212,7 +196,7 @@ describe("걸린 시간 — deferredAt", () => {
     noteChatTileEvent(PANE, "claude", { t: "turnStarted", turn: "t2" }, NO);
     at(52_000);
     noteChatTileEvent(PANE, "claude", ok("t2"), NO);
-    expect(sent()).toEqual([expect.objectContaining({ turnMs: 2_000 })]);
+    expect(turnMsOf()).toEqual([2_000]);
   });
 });
 

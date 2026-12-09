@@ -157,7 +157,7 @@ const stub = (remote, sc = false, agy = false) => `
   // 리로드를 넘어 남는 기록 — 리로드 전 닫기가 없었는지 · 뒤의 open/subscribe 를 본다
   const keep = (cmd, args) => { const a = JSON.parse(sessionStorage.getItem('h.ct') || '[]'); a.push([cmd, args]); sessionStorage.setItem('h.ct', JSON.stringify(a)); };
   window.__persistWorkspace = true;
-  // ㉔ 가 시계를 앞당긴다(메신저의 1분 미만 턴 버림 · 30초 묶음을 넘긴다) — 페이지를 다시 띄우면 0
+  // ㉔ 가 시계를 앞당긴다(1분 넘는 턴) — 페이지를 다시 띄우면 0
   { const realNow = Date.now.bind(Date); window.__skew = 0; Date.now = () => realNow() + window.__skew; }
   if (sessionStorage.getItem('h.reload') && sessionStorage.getItem('h.ws')) window.__workspaceSeed = JSON.parse(sessionStorage.getItem('h.ws'));
   window.__ctChan = null; window.__ctIdx = 0; window.__ctSeq = 0;

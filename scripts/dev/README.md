@@ -1397,21 +1397,15 @@ PAGE_PORT=1437 node scripts/dev/agent-banner-harness.mjs <outdir> 9247
   사건으로 따라간다(`windowFocused()` 는 반응형이 아니다).
 - `performance.setResourceTimingBufferSize` 를 넉넉히 건다 — 기본 250 이면 늦게 올린 모듈을 `importApp` 이 못 찾는다.
 
-## messenger-harness.mjs — 메신저 에이전트 알림의 몸통 (둘째 줄 · 대화 가리킴)
+## messenger-harness.mjs — AI 타일 메신저 알림은 창이 보내지 않는다
 
-> 켜진 채널은 `["discord","slack"]` 이다 — 스텁의 `[messenger]` 에 `slack` 칸이 없으면 기본 켬(5a09c08). 등록 여부는 Rust 가 본다.
-
-`agent-banner-harness.mjs` 의 스텁 사본 (docs/log/2026-09-27-discord-notify.md "둘째 줄"). `messenger_send` ·
-`git_change_snapshot` 을 스텁으로 받아 **프런트가 넘기는 것**만 본다: 첫 줄의 프로젝트 · 워크트리 이름, 둘째 줄
-(시간 · 도구 수 · 파일 수), 대화 가리킴 `{agent, id, event}`, 글자 칸에 대화 글자가 없음, 권한 물음·싣기 끔·메신저 끔·
-프로젝트 밖 폴더. 진짜 전송과 대화 파일 읽기는 `cargo test`(`messenger::tests` · `agent_transcript::tests`).
+`agent-banner-harness.mjs` 의 스텁 사본. 턴 끝 · 권한 물음 · 메신저 끔에서 창의 `messenger_send` · `git_change_snapshot` 이
+0 이고 다리 이름표(`messenger_bot_label`)만 그 타일 스트림으로 가는지 본다. 보내기 몸 · 30초 묶음 · 대화 가리킴은 GUI Rust 가
+보내므로 `cargo test`(`messenger::agent` · `remote::alerts`)가 본다.
 
 ```bash
 node scripts/dev/run-harness.mjs messenger-harness.mjs <outdir>   # 러너가 CDP 포트만 넘긴다(ARG_STYLE) — outdir 은 쓰지 않는다
 ```
-
-- 턴 끝 알림은 **1분 넘는 턴만** · 같은 타일 같은 사건은 30초에 한 통이다(`AGENT_STOP_MIN_MS` · `MESSENGER_COALESCE_MS` — 2026-11-16).
-  판은 `stop` 앞에서 페이지 시계(`Date.now`)를 61초 앞당긴다(`window.__skew`). 이름표의 가름은 `" / "`(`messenger-label.ts`).
 
 ## messenger-settings-harness.mjs — 설정 › 알림 › 원격 알림(메신저 다리 1b) · 상태 칩 색
 

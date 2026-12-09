@@ -650,16 +650,8 @@ export const app = {
   "agent.failed.toast": "{name} — {agent} 답변이 실패했습니다",
   // 메신저 알림의 사건 문구 — 평문이다(서식은 Rust 가 채널마다 입힌다) · 첫 줄 이름표는 코드가 붙인다 · `{outcome}` = `pane.block.toast.*`
   // 에이전트 사건은 이름표에 에이전트가 있어 이름을 빼고 쓴다(폰 알림 본문 `remote/alerts.rs` `agent_body` 와 같은 글)
-  "messenger.agent.stop": "작업이 끝났습니다",
-  "messenger.agent.permission": "권한을 묻고 있습니다",
-  "messenger.agent.failed": "답변이 실패했습니다",
   "messenger.command": "명령 {outcome}",
   "messenger.osc": "프로그램 알림 — {text}",
-  "messenger.tools": "도구 {n}회",
-  "messenger.tools.one": "도구 1회",
-  "messenger.files": "파일 {n}개 변경",
-  "messenger.files.one": "파일 1개 변경",
-  "messenger.files.none": "파일 변경 없음",
   "messenger.plan": "작업안 «{name}»",
   "messenger.plan.none": "작업안",
   "messenger.album": "앨범 «{name}»",

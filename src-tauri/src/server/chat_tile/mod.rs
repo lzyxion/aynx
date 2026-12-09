@@ -775,7 +775,8 @@ impl chat_proc::Host for ChatTile {
         emit(self, st, proc, seq, ev);
         let done = matches!(note.as_ref().and_then(alert_kind), Some("stop" | "failed"));
         let turn_ms = st.turn_clock.step(ev, note.as_ref(), done, crate::agent_signal::now_ms());
-        if let Some(body) = note.as_ref().and_then(|n| alert_note(&self.id, st.cli, &st.cwd, n, ev, turn_ms)) {
+        let conv = st.conversation.as_deref().or(st.conv_seen.as_deref());
+        if let Some(body) = note.as_ref().and_then(|n| alert_note(&self.id, st.cli, &st.cwd, conv, n, ev, turn_ms)) {
             hub::emit(NOTE_EVENT, body);
         }
         // 잠금 순서는 채팅 → 다리 한 방향 — 다리는 다리 잠금 · 비교 · 태스크 넘기기만 한다
@@ -886,14 +887,15 @@ fn alert_kind(note: &ChatNote) -> Option<&'static str> {
 }
 
 /// 순수 — [`NOTE_EVENT`] 의 몸. `turnMs` 는 턴 완료 · 실패의 걸린 시간([`TurnClock`])이 있을 때만.
-fn alert_note(chat: &str, cli: Cli, cwd: &str, note: &ChatNote, ev: &Ev, turn_ms: Option<u64>) -> Option<Value> {
+/// `conv` 는 대화 id(가리킴)뿐이다. GUI 가 메신저 알림에 대화 제목 · 발췌를 붙일 때 그 파일을 찾는다(켠 사람에게만).
+fn alert_note(chat: &str, cli: Cli, cwd: &str, conv: Option<&str>, note: &ChatNote, ev: &Ev, turn_ms: Option<u64>) -> Option<Value> {
     let kind = alert_kind(note)?;
     let folder = cwd.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().filter(|f| !f.is_empty() && !f.ends_with(':'));
     let request = match ev {
         Ev::Permission { request_id, .. } => Some(request_id.as_str()),
         _ => None,
     };
-    let mut body = json!({ "chat": chat, "kind": kind, "cli": cli_name(cli), "folder": folder, "requestId": request });
+    let mut body = json!({ "chat": chat, "kind": kind, "cli": cli_name(cli), "folder": folder, "conv": conv, "requestId": request });
     if let Some(ms) = turn_ms {
         body["turnMs"] = json!(ms);
     }

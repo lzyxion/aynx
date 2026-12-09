@@ -244,6 +244,7 @@ Aynx Android 앱(`android/`)은 같은 관문 주소를 WebView 로 여는 껍�
 직접 읽어 띄우고, 그 기기의 페이지는 그 셋의 폰 알림을 건너뛴다(`__AYNX_DEVICE__.alerts` · 앱 안 알림은 그대로 페이지가 띄운다). 알림은 GUI 가 세션 서버 사건
 (`agent-signal` · `chat-tile-note` · `operation-state`)에서 제목 + 한 줄로 짓고, 가려진 WebView 가 멈춘 뒤에도 서비스가 떠 있는 동안 간다.
 보낼지는 메신저 알림과 같은 규칙(폰 스위치 `phone_app` · 종류별 스위치 · `when` · 1분 넘는 턴)이고, 자리 비움은 창들이 알린 사실(입력 · 가림막)로 `presence.rs` 가 판정한다.
+AI 타일의 메신저 알림(턴 끝 · 실패 · 권한)도 같은 자리에서 같은 규칙으로 한 통 보낸다(`messenger/agent.rs`). 창 수와 상관없고 트레이에서도 간다.
 턴 시간은 창 없이도 서버 사건의 `turnMs` 로 잰다.
 생체 인증 잠금 해제는 폰이 마스터 암호를 Keystore 키로 감싸 두었다가 관문 잠금 해제 쪽(`gate.js`)과 재확인(`polyfill.js`)의 기존
 `/remote/unlock` · `/remote/reauth` 에 사람 대신 넣는 것이라 관문 쪽 길은 그대로다([전문 2](invariants.md#inv-2) 의 예외).

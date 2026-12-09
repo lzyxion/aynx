@@ -166,6 +166,11 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
             if n == crate::agent_signal::EVENT {
                 crate::remote::alerts::on_agent_signal(body);
             }
+            // 창이 있으면 주 창이 보낸다. 트레이면 세션 서버는 GUI 가 붙어 있어 보내지 않으므로 여기서 한 통.
+            if n == crate::orchestration::EVT_NOTICE && crate::remote::home_windows(app).is_empty() {
+                let body = body.clone();
+                tauri::async_runtime::spawn(crate::orchestration::notice::send_messenger(body, |e| eprintln!("[tray] {e}")));
+            }
         }
         _ => {}
     }
@@ -296,10 +301,6 @@ async fn run_loop() {
                 // 다시 붙었다 — 창들이 볼트를 다시 본다: 끊긴 사이 서버가 클라이언트 0 으로 잠갔거나, 서버가 바뀌었으면
                 // (볼트는 메모리와 함께 사라졌다) 가림막을 세운다.
                 let prev = lock(&CLIENT.last_pid).replace(welcome.server_pid);
-                // 새 서버는 사건 seq 를 1부터 다시 센다. 메신저 중복 거르기의 옛 열쇠가 새 사건을 막지 않게 비운다.
-                if prev.is_some_and(|p| p != welcome.server_pid) {
-                    crate::messenger::once::forget_all();
-                }
                 if let (Some(prev), Some(app)) = (prev, CLIENT.app.get()) {
                     use tauri::Emitter;
                     let _ = app.emit(

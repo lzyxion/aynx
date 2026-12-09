@@ -11,9 +11,8 @@ vi.mock("$lib/app/titles.svelte.js", () => ({
 }));
 vi.mock("$lib/app/project-list.svelte.js", () => ({ projects: () => [] }));
 vi.mock("$lib/app/worktrees.svelte.js", () => ({ worktreesOf: () => null }));
-vi.mock("$lib/app/agent-turn", () => ({
-  localFolderOf: (p: PaneSpec) => (p.kind === "local" ? (p.cwd ?? null) : null),
-}));
+vi.mock("$lib/app/pane-cwd.svelte.js", () => ({ reportedCwd: () => "" }));
+vi.mock("$lib/start-dir", () => ({ tabProjectFolder: () => null }));
 
 import { bridgeLabel, messengerLabel, tileLabel, tileNames } from "./messenger-label";
 

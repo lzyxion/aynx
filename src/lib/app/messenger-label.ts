@@ -6,8 +6,14 @@ import { displayTabTitle, paneAi } from "$lib/app/titles.svelte.js";
 import { buildScopes, scopeLabelForPath } from "$lib/agent-sessions";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { worktreesOf } from "$lib/app/worktrees.svelte.js";
-import { localFolderOf } from "$lib/app/agent-turn";
+import { reportedCwd } from "$lib/app/pane-cwd.svelte.js";
+import { tabProjectFolder } from "$lib/start-dir";
 import { bridgeLabelText } from "$lib/messenger-notify";
+
+function localFolderOf(pane: PaneSpec): string | null {
+  if (pane.kind !== "local") return null;
+  return reportedCwd(pane.id) || pane.cwd?.trim() || tabProjectFolder(tabOfPane(pane.id)) || null;
+}
 
 /** 탭 제목을 쓴다 — `paneName` 은 로컬 AI 타일에서 셸 라벨이라 Claude 타일이 여럿이면 어느 것인지 못 가른다 */
 export function tileLabel(pane: PaneSpec): string {

@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  agentEvent,
-  agentStatsLine,
-  changedFilesBetween,
-  AGENT_STOP_MIN_MS,
   commandFinishEvent,
   commandGrade,
   bridgeLabelText,
-  createCoalesceGate,
   DEFAULT_MESSENGER_AWAY_AFTER_MIN,
   DEFAULT_MESSENGER_WHEN,
   noticeGrade,
@@ -75,7 +70,6 @@ describe("resolveMessengerRules — 안 정한 칸의 기본값", () => {
   it("전송 조건 기본값은 Rust presence 와 같다", () => {
     expect(DEFAULT_MESSENGER_WHEN).toBe("away");
     expect(DEFAULT_MESSENGER_AWAY_AFTER_MIN).toBe(5);
-    expect(AGENT_STOP_MIN_MS).toBe(60_000);
   });
 
   it("모르는 when 은 기본(away)으로 떨어지고, 0 은 살아남는다", () => {
@@ -89,7 +83,7 @@ describe("resolveMessengerRules — 안 정한 칸의 기본값", () => {
 describe("shouldSendMessenger — 표 하나(전송 조건은 Rust 가 본다)", () => {
   it("켜진 채널이 없으면 아무것도 안 보낸다", () => {
     const off = { ...on, discord: false, slack: false, telegram: false };
-    for (const kind of ["agent-stop", "agent-permission", "osc", "operation-result"] as const) {
+    for (const kind of ["osc", "operation-result", "operation-pending", "orchestration"] as const) {
       expect(shouldSendMessenger(kind, off)).toBe(false);
     }
     expect(shouldSendMessenger("command-finish", off, 3_600_000)).toBe(false);
@@ -97,15 +91,12 @@ describe("shouldSendMessenger — 표 하나(전송 조건은 Rust 가 본다)",
 
   it("when 은 보지 않는다 — away 든 always 든 같은 답", () => {
     for (const when of ["away", "always"] as const) {
-      expect(shouldSendMessenger("agent-stop", { ...on, when })).toBe(true);
+      expect(shouldSendMessenger("operation-result", { ...on, when })).toBe(true);
       expect(shouldSendMessenger("osc", { ...on, when })).toBe(true);
     }
   });
 
   it("사건 칸을 끄면 그 사건만 빠진다", () => {
-    expect(shouldSendMessenger("agent-stop", { ...on, agentStop: false })).toBe(false);
-    expect(shouldSendMessenger("agent-permission", { ...on, agentStop: false })).toBe(true);
-    expect(shouldSendMessenger("agent-permission", { ...on, agentPermission: false })).toBe(false);
     expect(shouldSendMessenger("osc", { ...on, osc: false })).toBe(false);
     // 작업안 실행 결과(③-4) — 제 칸 하나 · 안 정하면 켬
     expect(shouldSendMessenger("operation-result", on)).toBe(true);
@@ -130,15 +121,6 @@ describe("shouldSendMessenger — 표 하나(전송 조건은 Rust 가 본다)",
 });
 
 describe("문구 — 평문 (서식은 Rust 가 입힌다)", () => {
-  it("에이전트 — 이름 없이(이름표에 있다) · 폰 알림 본문과 같은 글", () => {
-    expect(agentEvent("stop", ko)).toBe("작업이 끝났습니다");
-    expect(agentEvent("permission", ko)).toBe("권한을 묻고 있습니다");
-    expect(agentEvent("failed", ko)).toBe("답변이 실패했습니다");
-    expect(agentEvent("stop", en)).toBe("Turn finished");
-    expect(agentEvent("permission", en)).toBe("Asking for permission");
-    expect(agentEvent("failed", en)).toBe("Failed to answer");
-  });
-
   it("긴 명령 — 기본은 명령 줄을 싣지 않는다", () => {
     const base = { commandLine: "deploy --token=SECRET", durationMs: 185_000, exit: 1 };
     const hidden = commandFinishEvent({ ...base, includeCommand: false }, ko);
@@ -171,39 +153,7 @@ describe("문구 — 평문 (서식은 Rust 가 입힌다)", () => {
   });
 });
 
-describe("에이전트 알림 둘째 줄 — 맥락 (대화 글자가 아니다)", () => {
-  it("시간 · 도구 · 파일 — 모르는 칸은 뺀다", () => {
-    expect(agentStatsLine({ turnMs: 750_000, tools: 23, files: 4 }, ko)).toBe("12분 30초 · 도구 23회 · 파일 4개 변경");
-    expect(agentStatsLine({ turnMs: 750_000, tools: null, files: null }, ko)).toBe("12분 30초");
-    expect(agentStatsLine({ turnMs: null, tools: 1, files: 1 }, ko)).toBe("도구 1회 · 파일 1개 변경");
-    expect(agentStatsLine({ turnMs: 42_300, tools: 0, files: 0 }, ko)).toBe("42.3초 · 파일 변경 없음");
-    expect(agentStatsLine({ turnMs: null, tools: null, files: null }, ko)).toBe("");
-    expect(agentStatsLine({ turnMs: null, tools: 2, files: 3 }, en)).toBe("2 tool uses · 3 files changed");
-  });
-
-  it("바뀐 파일 수 — 두 도장의 서로 다른 줄의 경로", () => {
-    const before = [" M\t10\tsrc/a.ts", "??\t5\tnotes.md", " M\t7\tkeep.ts"];
-    const after = [
-      " M\t11\tsrc/a.ts", // 이미 더러웠는데 다시 고침(mtime)
-      " M\t7\tkeep.ts", // 그대로 — 세지 않는다
-      "A \t9\tsrc/new file.ts", // 새로 (경로에 빈칸)
-    ]; // notes.md 는 깨끗해졌다(지웠거나 커밋)
-    expect(changedFilesBetween(before, after)).toBe(3);
-    expect(changedFilesBetween(before, before)).toBe(0);
-    expect(changedFilesBetween(null, after)).toBe(null);
-    expect(changedFilesBetween(before, null)).toBe(null);
-  });
-});
-
-describe("등급 · 거르기 · 묶기 (2026-11-16)", () => {
-  it("짧은 턴은 보내지 않는다 — 걸린 시간을 모르면 거르지 않는다", () => {
-    expect(shouldSendMessenger("agent-stop", on, AGENT_STOP_MIN_MS - 1)).toBe(false);
-    expect(shouldSendMessenger("agent-stop", on, AGENT_STOP_MIN_MS)).toBe(true);
-    expect(shouldSendMessenger("agent-stop", on, null)).toBe(true);
-    // 권한 물음은 시간을 보지 않는다
-    expect(shouldSendMessenger("agent-permission", on, 1)).toBe(true);
-  });
-
+describe("등급 · 거르기 (2026-11-16)", () => {
   it("앨범 사건 — 제 칸 없이 채널만(전송 조건은 Rust)", () => {
     expect(shouldSendMessenger("orchestration", on)).toBe(true);
     expect(shouldSendMessenger("orchestration", { ...on, discord: false, slack: false, telegram: false })).toBe(false);
@@ -240,14 +190,5 @@ describe("등급 · 거르기 · 묶기 (2026-11-16)", () => {
     expect(bridgeLabelText(null, "aynx · main", null)).toBe("aynx / main");
     expect(bridgeLabelText(null, null, "C:\\x\\y")).toBe("y");
     expect(bridgeLabelText(null, null, null)).toBe("");
-  });
-
-  it("같은 타일 · 같은 사건은 30초 안에 한 통", () => {
-    const gate = createCoalesceGate(30_000);
-    expect(gate("p1", "stop", 0)).toBe(true);
-    expect(gate("p1", "stop", 29_999)).toBe(false);
-    expect(gate("p1", "permission", 1_000)).toBe(true);
-    expect(gate("p2", "stop", 1_000)).toBe(true);
-    expect(gate("p1", "stop", 30_000)).toBe(true);
   });
 });

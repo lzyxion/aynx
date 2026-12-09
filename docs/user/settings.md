@@ -83,7 +83,7 @@ Decides whether opening a project or worktree shows a **start screen** first ins
 Decides whether closing the main window (the last window) quits the app or leaves it in the notification area (tray). **On by default.** Either way, **sessions do not end**:
 local shells, SSH and the AI CLIs inside them keep running in the session server, and tiles reattach to the same sessions when you reopen the app.
 
-- **On**: the app stays in the tray when you close the window. OS notifications and messenger messages for task plan run results keep coming. The tooltip shows the number of sessions and the number awaiting approval.
+- **On**: the app stays in the tray when you close the window. OS notifications and messenger messages for task plan run results keep coming, and so do the messenger messages for AI tiles and orchestration. The tooltip shows the number of sessions and the number awaiting approval.
 - Tray menu: **Open** (reopens the main window, starting with the veil if the vault is locked) · **Detached sessions N** (opens the app at that list) ·
   **Quit the GUI (sessions keep running)** · **End all sessions…** (after confirmation, closes every session and quits the session server and the app).
 - **Off**: closing the window quits the app. Sessions stay in the session server.

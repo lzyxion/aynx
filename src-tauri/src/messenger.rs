@@ -1,12 +1,13 @@
 //! 메신저 알림 — 웹훅 채널 · 채널별 서식 (docs/log/2026-09-27-discord-notify.md · docs/log/2026-09-28-messenger-channels.md).
-//! 무엇을 언제 보낼지는 프런트가 정하고, 여기는 채널마다 비밀 한 칸(웹훅 URL)의 보관 · 서식 · HTTPS POST 다.
+//! AI 타일의 턴 완료 · 실패 · 권한 대기는 [`agent`] 가 보낼지 정해 보내고, 그 밖의 알림은 프런트가 정해 `messenger_send` 로 넘긴다.
+//! 여기는 채널마다 비밀 한 칸(웹훅 URL)의 보관 · 서식 · HTTPS POST 다.
 //!
 //! - 채널마다 갈리는 것은 [`Channel`] · [`Webhook`] 의 `match` 한 곳씩 — trait 로 벌리지 않는다(새 채널이 채울 칸을 컴파일러가 센다).
 //! - Telegram · Discord 봇 · Slack 봇의 보내기 · 받기 · 봇 토큰은 세션 서버(`server::messenger_bridge`)가 쥔다 — **이 파일은 봇 토큰 파일을 읽지 않는다**([`send_bot`]).
 //! - 웹훅이 있는 채널은 방법이 한 번에 하나다(웹훅 또는 봇). 봇이 등록돼 있는 동안 웹훅 등록은 거절하고, 봇 → 웹훅은
 //!   [`messenger_replace_bot_with_webhook`](메인 PC 전용)만 간다.
 //! - 서식은 이 한 층에서만 — 프런트는 서식 없는 구조([`Message`])만 넘긴다(채널이 늘어도 프런트가 채널을 모르게).
-//! - 여러 창이 같은 사건으로 부르는 `messenger_send` 는 [`once`] 가 한 번으로 거른다.
+//! - 여러 창이 같은 작업안으로 부르는 `messenger_send` 는 [`once`] 가 한 번으로 거른다.
 //!
 //! ## 웹훅 URL 은 비밀이다 (→ docs/invariants.md 전문 6)
 //!
@@ -28,8 +29,8 @@
 //!
 //! ## 대화에서 나온 글자 — 켠 사람에게만, Rust 안에서만
 //!
-//! `[messenger] include_conversation`(안 정하면 켬)이면 에이전트 알림에 대화 제목 · 마지막 답 앞부분을 싣는다. 프런트는 대화의 가리킴만
-//! 넘기고 글자를 모른다 — 그 글자는 프런트로 돌아가지 않고, 로그·오류 문구에 없고([`conversation_lines`] 는 `Result` 가 아니다), `Debug` 도 없다.
+//! `[messenger] include_conversation`(안 정하면 켬)이면 에이전트 알림에 대화 제목 · 마지막 답 앞부분을 싣는다. [`agent`] 는 대화의 가리킴만
+//! 넘긴다 — 그 글자는 프런트로 가지 않고, 로그·오류 문구에 없고([`conversation_lines`] 는 `Result` 가 아니다), `Debug` 도 없다.
 //!
 //! 재시도 큐 · 속도 제한기는 두지 않는다 — 실패(429 포함)는 그대로 `Err` 로 올라간다(AGENTS.md "방어 기계를 미리 늘리지 않는다").
 
@@ -39,6 +40,7 @@ use std::time::Duration;
 
 use crate::i18n::tr;
 
+pub(crate) mod agent;
 pub(crate) mod md;
 pub(crate) mod once;
 
@@ -498,7 +500,7 @@ impl Grade {
     }
 }
 
-/// 프런트가 넘기는 알림 — 평문이다. 서식은 채널이 입힌다([`Channel::render`]).
+/// 알림 한 통 — 평문이다. 서식은 채널이 입힌다([`Channel::render`]).
 #[derive(serde::Deserialize)]
 pub struct Message {
     /// 첫 줄에는 싣지 않는다(이름표가 빌 때만)
@@ -681,9 +683,8 @@ fn excerpt_lines(text: &str) -> Vec<md::Line> {
     out
 }
 
-/// 글자가 아니라 가리킴이다. `Debug` 없음.
-#[derive(serde::Deserialize)]
-pub struct ConversationRef {
+/// 글자가 아니라 가리킴이다([`agent`] 가 짓는다). `Debug` 없음.
+pub(crate) struct ConversationRef {
     agent: String,
     /// UUID 모양이 아니면 찾지 않는다
     id: String,
@@ -773,7 +774,7 @@ fn convo_for_stream(stream: Option<&str>, mut convo: Vec<ConvoLine>) -> Vec<Conv
     convo
 }
 
-/// 설정의 `include_conversation` 을 여기서 다시 본다(프런트가 가리킴을 보냈어도). 블로킹.
+/// 설정의 `include_conversation` 을 보내는 순간 여기서 다시 본다. 블로킹.
 fn conversation_lines(c: &ConversationRef) -> Vec<ConvoLine> {
     conversation_lines_in(crate::settings::messenger_include_conversation(), c, None)
 }
@@ -976,29 +977,26 @@ pub async fn messenger_test(channel: Channel) -> Result<(), String> {
     }
 }
 
-/// 창(메인 PC · 원격)의 메신저 알림. 전송 조건(`[messenger] when` · 자리 비움)은 메인 PC 의 사실로 여기서 본다(`presence`) — 종류 스위치 ·
-/// 1분 기준 · 다리 턴 건너뛰기는 창이 이미 봤다. 조건이 아니면 조용히 성공한다.
+/// 창(메인 PC · 원격)의 메신저 알림 — 긴 명령 · 프로그램 알림 · 작업안 · 앨범. AI 타일 알림은 여기를 지나지 않는다([`agent`]).
+/// 전송 조건(`[messenger] when` · 자리 비움)은 메인 PC 의 사실로 여기서 본다(`presence`) — 종류 스위치는 창이 이미 봤다. 조건이 아니면 조용히 성공한다.
 /// 원격 창은 같은 타일을 쥐어 같은 사건을 받으므로, 메인 PC 창이 하나라도 있으면 원격 창의 전송은 건너뛴다(`presence::remote_defers`).
-/// 그 밖의 같은 사건(`event_key` · 작업안 id)은 처음 본 호출 하나만 판정한다. 양보 · 기록 · 전송 조건의 순서는 [`once`] 머리말에 있다.
+/// 같은 작업안은 처음 본 호출 하나만 판정한다. 양보 · 기록 · 전송 조건의 순서는 [`once`] 머리말에 있다.
+/// `conversation` 은 받지 않는다 — 대화 글자를 싣는 알림은 [`agent`] 뿐이다.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub async fn messenger_send(
     window: tauri::Window,
     message: Message,
-    conversation: Option<ConversationRef>,
     channels: Vec<Channel>,
     operation: Option<String>,
     stream: Option<String>,
-    kind: Option<String>,
-    event_key: Option<String>,
 ) -> Result<(), String> {
     let remote = crate::remote::is_remote_label(window.label());
     let defers = crate::presence::remote_defers(remote, crate::presence::facts());
-    let key = once::Key::of(operation.as_deref(), stream.as_deref(), kind.as_deref(), event_key.as_deref());
+    let key = operation.as_deref().and_then(once::Key::operation);
     if !once::admit_live(defers, key) || !crate::presence::send_now_live().await {
         return Ok(());
     }
-    deliver(message, conversation, channels, operation, stream, kind).await
+    deliver(message, None, channels, operation, stream, None).await
 }
 
 /// 등록된 채널 각각에 보낸다 — 한 채널의 실패가 다른 채널을 막지 않고, 실패는 문구 하나로 모은다(URL 없음).

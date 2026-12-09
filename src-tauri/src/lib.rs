@@ -581,7 +581,6 @@ pub fn run() {
             diff_view::ssh_git_diff_files,
             diff_view::git_diff_file,
             diff_view::ssh_git_diff_file,
-            worktree::git_change_snapshot,
             worktree::git_worktree_add,
             worktree::git_worktree_remove,
             worktree::ssh_git_worktree_list,

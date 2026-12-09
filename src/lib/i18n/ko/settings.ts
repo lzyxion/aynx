@@ -336,7 +336,7 @@ export const settings = {
   "messenger.include_command.note": "끝난 명령 줄을 함께 전송 · 끄면 걸린 시간·성패만",
   "messenger.include_command.warn": "명령 줄에 섞인 토큰·암호 같은 비밀도 메신저(Discord · Slack · Telegram) 서버로 전송됨",
   "messenger.include_conversation.label": "대화 내용 싣기",
-  "messenger.include_conversation.note": "에이전트 알림에 대화 제목·마지막 답 앞부분(500자)·묻는 명령 포함 · 끄면 프로젝트·걸린 시간·도구 횟수·바뀐 파일 수만",
+  "messenger.include_conversation.note": "에이전트 알림에 대화 제목·마지막 답 앞부분(500자)·묻는 명령 포함 · 끄면 프로젝트·걸린 시간만",
   "messenger.include_conversation.warn": "대화 제목·에이전트 마지막 답 앞부분(권한 요청이면 도구 이름과 명령 한 줄)이 메신저(Discord · Slack · Telegram) 서버로 전송됨 · 대화 속 코드·경로·비밀도 함께 갈 수 있음",
   "messenger.osc.label": "프로그램 메시지",
   "messenger.osc.note": "타일 안 프로그램이 보낸 알림(OSC 9 · 777) 본문 전송 · 앱·OS 의 '프로그램 메시지'가 켜져 있어야 함",

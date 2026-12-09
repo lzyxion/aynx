@@ -174,10 +174,9 @@ impl AiPlane {
                 }
                 // 사건 id 로 큐에 한 번만 섰으므로 같은 사건을 두 번 보내지 않는다.
                 if name == crate::orchestration::EVT_NOTICE {
-                    if let Ok(n) = serde_json::from_value::<NoticeWire>(body) {
-                        log::line(format!("orchestration — notice {} ({}) with no GUI attached — queued", n.id, n.kind));
-                        tokio::spawn(send_notice_messenger(n));
-                    }
+                    let text = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                    log::line(format!("orchestration — notice {} ({}) with no GUI attached — queued", text("id"), text("kind")));
+                    tokio::spawn(crate::orchestration::notice::send_messenger(body, log::line));
                     continue;
                 }
                 if name != crate::operations::EVT_STATE {
@@ -310,60 +309,6 @@ impl AiPlane {
             "ai_db_connections": crate::db::ai::live_count(),
             "runs_active": self.orch.active_count(),
         })
-    }
-}
-
-/// `orchestration::notice::Notice` 의 직렬화 모양과 맞춘다.
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NoticeWire {
-    id: String,
-    kind: String,
-    run_name: String,
-    #[serde(default)]
-    task_title: Option<String>,
-}
-
-/// 창이 없으면 자리 비움으로 본다(`operations::notify` 머리말과 같다).
-async fn send_notice_messenger(n: NoticeWire) {
-    let prefs = match tokio::task::spawn_blocking(crate::settings::messenger_prefs).await {
-        Ok(p) => p,
-        Err(_) => return,
-    };
-    let mut channels = Vec::new();
-    if prefs.discord != Some(false) {
-        channels.push(crate::messenger::Channel::Discord);
-    }
-    if prefs.slack != Some(false) {
-        channels.push(crate::messenger::Channel::Slack);
-    }
-    if prefs.telegram != Some(false) {
-        channels.push(crate::messenger::Channel::Telegram);
-    }
-    if channels.is_empty() {
-        return;
-    }
-    let kind: &'static str = crate::orchestration::notice::kind_word(&n.kind);
-    // 진단성 사건은 메신저로 보내지 않는다(앱 안 알림만).
-    let Some(grade) = crate::orchestration::notice::messenger_grade(kind) else {
-        return;
-    };
-    let text = crate::orchestration::notice::message_text(&crate::orchestration::notice::Notice {
-        id: n.id,
-        run_id: String::new(),
-        run_name: n.run_name.clone(),
-        kind,
-        attempt_id: None,
-        task_title: n.task_title,
-        detail: None,
-        at: 0,
-    });
-    // 이름을 읽을 수 없으면 머리 글자만 쓴다.
-    let label = crate::orchestration::notice::messenger_label(&n.run_name);
-    let message =
-        crate::messenger::Message::plain(crate::instance::window_title(crate::instance::DEV), label, text).graded(Some(grade));
-    if let Err(e) = crate::messenger::send_plain(message, channels).await {
-        log::line(format!("messenger — orchestration notice not sent: {e}"));
     }
 }
 

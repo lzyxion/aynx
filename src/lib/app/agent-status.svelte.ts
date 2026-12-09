@@ -33,7 +33,6 @@ import { agentBannerSignal, dropAgentBanner } from "$lib/app/agent-banners.svelt
 import { agentNotifyKind } from "$lib/agent-notify";
 import {
   agentCliStarted,
-  agentLinkOf,
   agentSessionRestarted,
   linkAgentSession,
   noteConversationSignal,
@@ -41,7 +40,6 @@ import {
   unlinkAgentSession,
 } from "$lib/app/agent-sessions.svelte.js";
 import { noteHookVersion } from "$lib/app/hook-version-notice";
-import { dropTurn, turnBegan, turnEnded, turnSoFar, turnTool } from "$lib/app/agent-turn";
 import { refreshWorktreeChangesAfterTurn } from "$lib/app/worktrees.svelte.js";
 import { refreshPaneGitAfterTurn } from "$lib/app/pane-git.svelte.js";
 
@@ -181,7 +179,6 @@ export function agentCommandStarted(pane: PaneSpec, replayed = false): void {
   commandRunning.add(pane.id);
   commandStartedAt.set(pane.id, Date.now());
   delete turnStarted[pane.id];
-  dropTurn(pane.id);
   clearAgentUnseen([pane.id]);
   forgetHookSignals(pane, replayed ? "replay" : "cli-start");
 }
@@ -210,7 +207,6 @@ export function agentPromptReturned(pane: PaneSpec): void {
   unlinkAgentSession(pane.id);
   forgetHookSignals(pane, "shell-return");
   clearAgentUnseen([pane.id]);
-  dropTurn(pane.id);
   delete turnStarted[pane.id];
 }
 
@@ -238,7 +234,7 @@ export interface AgentSignalPayload {
   agent?: string | null;
   /** Rust `agent_signal::CLI_IDS` 셋만 통과 — 분류되지 않은 타일을 그 CLI 의 타일로 치는 근거다 */
   cli?: string | null;
-  /** 이 턴의 `start` 부터 — Rust `agent_state::attach` 가 싣는다(폰 알림 길이 같은 수로 1분 기준을 본다). 없으면 이 창이 잰다 */
+  /** 이 턴의 `start` 부터 — Rust `agent_state::attach` 가 싣는다(폰 · 메신저 알림이 같은 수로 1분 기준을 본다). 없으면 이 창이 잰다 */
   turnMs?: number;
 }
 
@@ -269,11 +265,7 @@ export function agentSignal(payload: AgentSignalPayload): boolean {
       if (turnEndUnseen(tab.id === activeTabId())) markAgentUnseen(pane.id);
       else clearAgentUnseen([pane.id]);
     } else if (running) clearAgentUnseen([pane.id]);
-    if (payload.event === "start") {
-      turnStarted[pane.id] = signals[pane.id]?.signalRunningAt ?? Date.now();
-      turnBegan(pane);
-    }
-    if (payload.event === "tool-done") turnTool(pane.id);
+    if (payload.event === "start") turnStarted[pane.id] = signals[pane.id]?.signalRunningAt ?? Date.now();
     if (typeof payload.session === "string" && payload.session !== "") {
       const kind = agentKindOf(pane);
       if (kind) linkAgentSession(pane.id, kind, payload.session, payload.event === "session");
@@ -288,16 +280,9 @@ export function agentSignal(payload: AgentSignalPayload): boolean {
     // 새 알림보다 먼저 — 권한 물음 뒤의 `stop` 은 권한 항목을 풀고 곧이어 끝남 항목이 선다
     agentBannerSignal(pane.id, payload.event);
     const notify = agentNotifyKind(payload.event, payload.detail) === "permission" ? "permission" : step.notify ? "stop" : null;
-    // 알리지 않는 완료 · 권한 물음에서는 셈을 이어 간다 — 메인이 다시 돈 뒤의 `stop` 이 서브 에이전트의 도구까지 센다
-    const count = step.notify ? turnEnded(pane.id) : notify ? turnSoFar(pane.id) : null;
     if (notify) {
       const turnMs = typeof payload.turnMs === "number" ? payload.turnMs : turnStart === null ? null : Date.now() - turnStart;
-      notifyAgent(pane, notify, agentKindOf(pane), turnMs, {
-        tools: count?.tools ?? null,
-        files: count?.files ?? null,
-        conversation: agentLinkOf(pane.id),
-        eventKey: typeof payload.seq === "number" ? String(payload.seq) : null,
-      });
+      notifyAgent(pane, notify, agentKindOf(pane), turnMs);
     }
     return true;
   }
@@ -315,7 +300,6 @@ function agentCliEnded(pane: PaneSpec, payload: AgentSignalPayload): boolean {
   unlinkAgentSession(pane.id);
   dropAgentBanner(pane.id);
   clearAgentUnseen([pane.id]);
-  dropTurn(pane.id);
   delete turnStarted[pane.id];
   return true;
 }
@@ -338,7 +322,6 @@ export function agentSessionStart(paneId: string): void {
   commandStartedAt.delete(paneId);
   lastOutput.delete(paneId);
   delete turnStarted[paneId];
-  dropTurn(paneId);
   clearAgentUnseen([paneId]);
   if (!(paneId in signals)) return;
   delete signals[paneId];

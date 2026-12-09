@@ -130,7 +130,7 @@ pub(crate) fn kind_word(k: &str) -> &'static str {
     }
 }
 
-/// 창이 없을 때 서버가 보내는 메신저 글.
+/// 창이 없을 때 Rust 가 보내는 메신저 글([`send_messenger`]).
 pub(crate) fn message_text(n: &Notice) -> String {
     use crate::i18n::tr;
     let task = n.task_title.as_deref().map(|t| clip(t, 60));
@@ -206,6 +206,55 @@ pub(crate) fn message_text(n: &Notice) -> String {
     format!("{what}{why}{who}")
 }
 
+/// [`Notice`] 의 직렬화 모양에서 메신저 글에 쓰는 칸만.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NoticeWire {
+    kind: String,
+    run_name: String,
+    #[serde(default)]
+    task_title: Option<String>,
+}
+
+/// 순수 — 사건 몸에서 메신저 한 통. `None` = 모르는 몸이거나 진단성 사건(앱 안 알림만).
+pub(crate) fn messenger_notice(body: &Value) -> Option<crate::messenger::Message> {
+    let n: NoticeWire = serde_json::from_value(body.clone()).ok()?;
+    let kind = kind_word(&n.kind);
+    let grade = messenger_grade(kind)?;
+    let text = message_text(&Notice {
+        id: String::new(),
+        run_id: String::new(),
+        run_name: n.run_name.clone(),
+        kind,
+        attempt_id: None,
+        task_title: n.task_title,
+        detail: None,
+        at: 0,
+    });
+    Some(
+        crate::messenger::Message::plain(crate::instance::window_title(crate::instance::DEV), messenger_label(&n.run_name), text)
+            .graded(Some(grade)),
+    )
+}
+
+/// 창이 없을 때 한 통 — 세션 서버(붙은 GUI 0개)와 GUI 트레이(메인 PC 창 0개)가 함께 쓴다.
+/// 창이 없으면 자리 비움으로 본다(`operations::notify` 머리말과 같다) — `when` 을 따지지 않는다.
+pub(crate) async fn send_messenger(body: Value, log: impl Fn(String)) {
+    let Some(message) = messenger_notice(&body) else {
+        return;
+    };
+    let Ok(prefs) = tokio::task::spawn_blocking(crate::settings::messenger_prefs).await else {
+        return;
+    };
+    let channels = crate::operations::notify::channels(&prefs);
+    if channels.is_empty() {
+        return;
+    }
+    if let Err(e) = crate::messenger::send_plain(message, channels).await {
+        log(format!("messenger — orchestration notice not sent: {e}"));
+    }
+}
+
 fn clip(text: &str, max: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= max {
@@ -275,6 +324,19 @@ mod tests {
         crate::i18n::set_lang(crate::i18n::Lang::Ko);
         assert_eq!(messenger_label("결제 리팩터"), "앨범 «결제 리팩터»");
         assert_eq!(messenger_label(""), "앨범");
+    }
+
+    #[test]
+    fn messenger_notice_follows_the_grade_table() {
+        use crate::messenger::Grade;
+        let body = |kind: &'static str| serde_json::to_value(notice("x", kind)).unwrap();
+        let m = messenger_notice(&body("verify-approval")).expect("사람 확인은 보낸다");
+        assert_eq!(m.grade(), Some(Grade::Action));
+        assert_eq!(m.debug_lines()[1], message_text(&notice("x", "verify-approval")));
+        assert_eq!(messenger_notice(&body("run-ended")).map(|m| m.grade()), Some(Some(Grade::Done)));
+        assert_eq!(messenger_notice(&body("worker-exited")).map(|m| m.grade()), Some(Some(Grade::Failed)));
+        assert!(messenger_notice(&body("wake-ignored")).is_none(), "진단성 사건은 앱 안 알림만");
+        assert!(messenger_notice(&json!({ "kind": "run-ended" })).is_none(), "모양이 다르면 보내지 않는다");
     }
 
     #[test]
