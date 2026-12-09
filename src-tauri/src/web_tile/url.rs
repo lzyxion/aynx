@@ -2,6 +2,8 @@
 //!
 //! - 갈 수 있는 주소는 `http` · `https`(호스트가 있는 것) · `about:blank` 셋뿐이다. `file:` · `data:` · `blob:` · `javascript:` · 브라우저 내부
 //!   (`edge:` · `chrome:` · `view-source:`) · 외부 앱 스킴(`mailto:` · `ms-settings:` …)은 막는다 — 외부 앱 실행도 이 문이 막는다.
+//! - 예외는 사람이 연 이 PC 의 html 파일([`local_page`]) 하나다. 명령이 받고, 탐색 처리기는 로컬 html 을 연 타일 안에서만 받는다
+//!   (`win.rs` 의 페이지 깃발). 새 창 판정은 [`allowed`] 만 본다.
 //! - 앱 프로토콜 호스트([`APP_HOSTS`] — Tauri 가 WebView2 에서 `http(s)://<스킴>.localhost` 로 내는 것)도 막는다. 페이지에는 그 처리기가 없어
 //!   어차피 닿지 않지만(연결 거절) 이 문이 한 겹 더다. 그 밖의 `localhost` 포트(개발 서버 · 포트 포워드)는 연다.
 //! - 페이지가 낸 바탕색은 믿지 않는다 — `rgb()` · `rgba()` 숫자만 읽어 **우리가 다시 쓴 글자**를 돌려준다([`page_colour`]).
@@ -32,11 +34,31 @@ pub(crate) fn allowed(url: &str) -> bool {
     }
 }
 
+/// 이 PC 드라이브의 `.html` · `.htm` 파일 주소인가 — 프런트 `localPageUrl` 과 같은 판정.
+/// 경고: 호스트가 있는 주소(`file://서버/…`)와 `file:////서버/…` 는 SMB 로 나가므로 거절한다. `file://localhost/…` 는 파서가 호스트를
+/// 지워 버리므로 글자 머리(`file:///`)로 거른다.
+pub(crate) fn local_page(url: &str) -> bool {
+    if !url.get(..8).is_some_and(|h| h.eq_ignore_ascii_case("file:///")) {
+        return false;
+    }
+    let Ok(u) = Url::parse(url) else {
+        return false;
+    };
+    if u.scheme() != "file" || u.host_str().is_some_and(|h| !h.is_empty()) {
+        return false;
+    }
+    let path = u.path();
+    let b = path.as_bytes();
+    let drive = b.len() > 4 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' && b[3] == b'/';
+    let lower = path.to_ascii_lowercase();
+    drive && (lower.ends_with(".html") || lower.ends_with(".htm"))
+}
+
 /// 명령이 받은 주소를 정리해 돌려준다(크로뮴에 넘길 글자). 열 수 없는 주소면 `None`.
 /// 주소창의 "example.com" 같은 손 입력을 고치는 일은 프런트 몫이다 — 여기는 절대 주소만 받는다.
 pub(crate) fn navigable(url: &str) -> Option<String> {
     let url = url.trim();
-    if url.is_empty() || url.len() > URL_MAX || !allowed(url) {
+    if url.is_empty() || url.len() > URL_MAX || !(allowed(url) || local_page(url)) {
         return None;
     }
     Url::parse(url).ok().map(String::from)
@@ -179,6 +201,51 @@ mod tests {
         assert_eq!(navigable("file:///C:/x"), None);
         let long = format!("https://example.com/{}", "a".repeat(URL_MAX));
         assert_eq!(navigable(&long), None);
+    }
+
+    /// 프런트 `web/url.test.ts` 의 `localPageUrl` 표와 같은 예.
+    #[test]
+    fn local_html_pages_only() {
+        for u in [
+            "file:///C:/x.html",
+            "file:///c:/a/b/index.htm",
+            "file:///C:/a%20b/%ED%95%9C%EA%B8%80/x.html",
+            "file:///D:/Docs/REPORT.HTML",
+            "FILE:///C:/x.Htm",
+            "file:///C:/x.html#top",
+            "file:///C:/x.html?a=1",
+            "file:///C:/a%23b%25c.html",
+        ] {
+            assert!(local_page(u), "{u}");
+            assert!(!allowed(u), "새 창 문은 그대로 막는다: {u}");
+        }
+        for u in [
+            "file://server/share/x.html",
+            "file:////server/share/x.html",
+            "file://///server/share/x.html",
+            "file:///\\\\server\\share\\x.html",
+            "file://localhost/C:/x.html",
+            "file:///C:/x.txt",
+            "file:///C:/x.html.txt",
+            "file:///C:/dir/",
+            "file:///C:/x",
+            "file:///C:/xhtml",
+            "file:///x.html",
+            "file:/C:/x.html",
+            "https://example.com/x.html",
+            "C:\\x.html",
+            "",
+        ] {
+            assert!(!local_page(u), "{u}");
+        }
+    }
+
+    #[test]
+    fn navigable_takes_local_pages() {
+        assert_eq!(navigable(" file:///C:/a b/x.html ").as_deref(), Some("file:///C:/a%20b/x.html"));
+        assert_eq!(navigable("file:///C:/x.htm").as_deref(), Some("file:///C:/x.htm"));
+        assert_eq!(navigable("file://server/share/x.html"), None);
+        assert_eq!(navigable("file:///C:/x.txt"), None);
     }
 
     #[test]

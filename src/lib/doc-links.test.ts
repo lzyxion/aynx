@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyDocHref, headingSlugs, hrefPathLink, matchAnchor, resolveDocLink, slugify } from "$lib/doc-links";
+import { classifyDocHref, headingSlugs, hrefPathLink, matchAnchor, pathLinkOfAttrs, resolveDocLink, slugify } from "$lib/doc-links";
 import { parseMarkdown } from "$lib/markdown";
 
 describe("classifyDocHref", () => {
@@ -168,5 +168,19 @@ describe("hrefPathLink — 대화 면 링크 주소의 파일 경로", () => {
     expect(hrefPathLink("img/logo.png")?.path).toBe("img/logo.png");
     expect(hrefPathLink("my%20notes/a.md")).toBeNull();
     expect(hrefPathLink("README")).toBeNull();
+  });
+});
+
+describe("pathLinkOfAttrs — 경로 링크 요소의 속성", () => {
+  it("코드 글자(`data-path`)가 먼저고, 없으면 링크 주소(`data-href`)", () => {
+    expect(pathLinkOfAttrs("src/a.md:3", "docs/b.md")).toMatchObject({ path: "src/a.md", line: 3 });
+    expect(pathLinkOfAttrs(null, "docs/b.md#L5")).toMatchObject({ path: "docs/b.md", line: 5 });
+    expect(pathLinkOfAttrs(null, "file:///C:/p/x.html")).toMatchObject({ path: "C:/p/x.html", form: "abs" });
+  });
+
+  it("웹 주소 · 빈 값은 경로가 아니다", () => {
+    expect(pathLinkOfAttrs(null, "https://x.dev/a.md")).toBeNull();
+    expect(pathLinkOfAttrs(null, null)).toBeNull();
+    expect(pathLinkOfAttrs(null, "")).toBeNull();
   });
 });

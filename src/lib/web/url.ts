@@ -71,6 +71,50 @@ export function webUrlAllowed(url: string): boolean {
   return host !== "" && !APP_HOSTS.includes(host);
 }
 
+/**
+ * 이 PC 드라이브의 `.html` · `.htm` 파일 주소인가 — Rust `local_page` 와 같은 판정. 사람이 연 로컬 페이지만 이 주소를 쓴다.
+ * 경고: 호스트가 있는 주소(`file://서버/…` · `file:////서버/…`)는 SMB 로 나가므로 거절한다. `file://localhost/…` 는 파서가 호스트를 지우므로 글자 머리로 거른다
+ */
+export function localPageUrl(url: string): boolean {
+  if (url.length > WEB_URL_MAX || url.slice(0, 8).toLowerCase() !== "file:///") return false;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "file:" || u.host !== "") return false;
+  const path = u.pathname.toLowerCase();
+  return /^\/[a-z]:\/./.test(path) && (path.endsWith(".html") || path.endsWith(".htm"));
+}
+
+/** 윈도우 드라이브 경로 → 로컬 페이지 주소. html 파일이 아니거나 드라이브 경로가 아니면(UNC 포함) `null` */
+export function localPageUrlOf(path: string): string | null {
+  const m = /^([a-z]):[\\/](.*)$/i.exec(path);
+  if (!m) return null;
+  const segs = (m[2] ?? "").split(/[\\/]+/);
+  // `#` · `?` · `%` 도 파일 이름의 글자다 — 조각마다 인코딩한다
+  const url = `file:///${m[1]}:/${segs.map(encodeURIComponent).join("/")}`;
+  let href: string;
+  try {
+    href = new URL(url).href;
+  } catch {
+    return null;
+  }
+  return localPageUrl(href) ? href : null;
+}
+
+/** 로컬 페이지의 파일 이름 — 제목이 오기 전 타일 이름. 로컬 페이지가 아니면 빈 글자 */
+export function localPageName(url: string): string {
+  if (!localPageUrl(url)) return "";
+  const last = new URL(url).pathname.split("/").pop() ?? "";
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
 function openable(url: string): string | null {
   if (!webUrlAllowed(url)) return null;
   try {
@@ -101,7 +145,7 @@ export function webSearchUrl(text: string, engine: SearchEngine): string | null 
 
 /**
  * 주소 칸의 글 → 열 주소. 주소 모양이면 그 주소(스킴이 없으면 `https://` · 로컬 · 포트를 붙인 주소는 `http://`), 아니면 검색 주소.
- * 막는 스킴 · 로컬 경로 · 열 수 없는 주소 모양은 검색으로도 보내지 않고 `null`
+ * 로컬 페이지 주소는 그대로. 막는 스킴 · 로컬 경로 · 열 수 없는 주소 모양은 검색으로도 보내지 않고 `null`
  */
 export function addressOrSearch(input: string, engine: SearchEngine): string | null {
   const v = input.trim();
@@ -110,6 +154,8 @@ export function addressOrSearch(input: string, engine: SearchEngine): string | n
   const word = !/\s/.test(v);
   const scheme = SCHEME.exec(v)?.[1]?.toLowerCase();
   if (scheme === "about") return openable(v);
+  // 로컬 페이지 주소가 주소 칸에 그대로 있을 때(새로 고치듯 Enter). 맨 경로를 치는 것은 받지 않는다
+  if (scheme === "file") return localPageUrl(v) ? new URL(v).href : null;
   // 띄어쓰기 때문에 호스트가 깨진 것(`https://example.com 이 안 열림`)만 검색이다
   if (scheme === "http" || scheme === "https") return openable(v) ?? (word ? null : webSearchUrl(v, engine));
   if (word && (LOCAL_HOST.test(v) || HOST_PORT.test(v))) return openable(`http://${v}`);

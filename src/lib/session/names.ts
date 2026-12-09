@@ -5,7 +5,7 @@ import { aiDisplayName } from "$lib/pane-icons";
 import { defaultTabNumber, localFsName, tabTitleLabel } from "./factory";
 import { isFileLeafKind, type PaneNode, type PaneSpec, type TabSpec, type Tr } from "./spec";
 import { listPanes } from "./tree";
-import { webHost } from "$lib/web/url";
+import { localPageName, webHost } from "$lib/web/url";
 
 /** Rust `list_shells` 의 라벨(src-tauri/src/pty.rs)을 옮겨 적은 표 — 모르는 id 는 그대로 보여준다 */
 const SHELL_NAMES: Record<string, string> = {
@@ -66,7 +66,10 @@ export function paneName(pane: PaneSpec, tr: Tr): string {
     return aiDisplayName(cli) ?? cli;
   }
   if (pane.kind === "query") return pane.query?.name?.trim() || pane.query?.connId || tr("pane.name.query");
-  if (pane.kind === "web") return pane.web?.title?.trim() || webHost(pane.web?.url ?? "") || tr("pane.name.web");
+  if (pane.kind === "web") {
+    const url = pane.web?.url ?? "";
+    return pane.web?.title?.trim() || webHost(url) || localPageName(url) || tr("pane.name.web");
+  }
   if (pane.kind === "ssh") return pane.alias?.trim() || tr("pane.name.ssh");
   return shellLabel(pane.shell, tr);
 }

@@ -32,6 +32,8 @@ import { newDocState, openNewDoc } from "$lib/app/new-doc.svelte.js";
 import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
 import { termActionsOf } from "$lib/term-actions";
 import { linkMenuTargetHere, openWebLink } from "$lib/app/web-links.svelte.js";
+import { openPathExternally } from "$lib/app/panes.svelte.js";
+import { localBackend } from "$lib/fs-backend";
 import { FLYOUT_EST_WIDTH, FLYOUT_GAP } from "$lib/menu-flyout";
 import type { AskBlockRef } from "$lib/ask-ai";
 import { askAiAboutBlock, askSideChatFromTerminal } from "$lib/app/ask-ai.svelte.js";
@@ -60,6 +62,8 @@ export interface TileMenu {
     barEdits?: boolean;
     /** 채팅 타일 본문에서 열었다 — 복사는 `selection`, 링크 복사는 `link` 스냅숏으로 하고 나머지 둘은 이 손잡이로 */
     convo?: { selectAll(): void; openLink(): void };
+    /** 채팅 본문의 경로 링크를 푼 값 — 링크 요소가 화면에서 사라져도 [기본 앱으로 열기] 가 이 값으로 연다 */
+    pathLink?: { path: string } | { home: string } | null;
   } | null;
   /** 문서 타일 본문 우클릭 — `term` 과 같이 누른 순간의 스냅샷이다 */
   doc?: { rows: PaneMenuRow[]; run: (key: string) => void } | null;
@@ -145,6 +149,7 @@ export function createTileMenu(h: TileMenuHost) {
       ...ctx,
       link: term.link,
       linkTo: linkMenuTargetHere(term.link),
+      linkExternal: (term.pathLink ?? null) !== null && localBackend().canOpenExternal,
       hasSelection: term.hasSelection,
       snippet: term.snippet,
       askBlock: term.ask,
@@ -225,6 +230,7 @@ export function createTileMenu(h: TileMenuHost) {
     const sel = tileMenu?.term?.selection ?? null;
     const convo = tileMenu?.term?.convo ?? null;
     const link = tileMenu?.term?.link ?? null;
+    const pathLink = tileMenu?.term?.pathLink ?? null;
     const docRun = tileMenu?.doc?.run ?? null;
     if (docRun !== null && action.startsWith(TOOL_ACTION_PREFIX)) {
       const key = action.slice(TOOL_ACTION_PREFIX.length);
@@ -280,6 +286,8 @@ export function createTileMenu(h: TileMenuHost) {
             link !== null &&
             openWebLink(link, { reverse: true, near: m.pane.id, onerror: () => toast.error(tr("pane.term.link.open_failed")) })
           );
+        case "open-link-external":
+          return void (pathLink !== null && openPathExternally(pathLink));
         case "copy-link":
           return convo !== null ? copyConvoText(link) : termActionsOf(m.pane.id)?.copyLink();
         case "copy":

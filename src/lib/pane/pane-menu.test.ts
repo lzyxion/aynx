@@ -590,6 +590,15 @@ describe("terminalMenuItems — 묶음 넷", () => {
     expect(termItem("ssh", "open-link-other", ext)).toMatchObject({ label: "브라우저 타일에서 열기", icon: "globe" });
     // 원격 창 · 웹 주소가 아닌 링크 = 지금처럼 한 줄
     expect(termActions("ssh", { ...tile, linkTo: null })).not.toContain("open-link-other");
+    expect(termActions("ssh", tile)).not.toContain("open-link-external");
+  });
+
+  it("채팅 본문의 경로 링크는 '링크 열기' 아래에 '기본 앱으로 열기' — 바깥 앱을 못 여는 창(원격 창)에서는 없다", () => {
+    const path = "C:\\a\\x.html";
+    const ctx: TermMenuCtx = { ...bare, link: path, hasSelection: false, convo: true, linkExternal: true };
+    expect(termActions("chat", ctx).slice(0, 4)).toEqual(["split", "open-link", "open-link-external", "copy-link"]);
+    expect(termItem("chat", "open-link-external", ctx)).toMatchObject({ label: "기본 앱으로 열기", icon: "external", title: path });
+    expect(termActions("chat", { ...ctx, linkExternal: false }).slice(0, 3)).toEqual(["split", "open-link", "copy-link"]);
   });
 
   it("아래 절반은 헤더 ⋯ 의 목록 **그대로**다 ('분할' · '출력' 은 위로, '서버' 는 아예 빠진다)", () => {

@@ -9,7 +9,8 @@
 //! - 페이지 프로필은 앱 웹뷰와 따로다(`instance::web_profile_dir` — 개발 · 릴리스도 갈린다). 로그인(쿠키)은 남는다.
 //! - **SmartScreen(피싱 · 악성 코드 차단)은 페이지에서 켠 채다** — wry 기본 브라우저 인자는 그것을 끄므로 `win.rs` 가 인자를 직접 준다
 //!   (`PAGE_BROWSER_ARGS`) · 평판 검사 설정도 켬으로 둔다.
-//! - 갈 수 있는 주소는 `url.rs` 의 문 하나(http · https · about:blank) — 막으면 사건 `blocked`. 사이트 권한 요청은 모두 거절 · 다운로드는
+//! - 갈 수 있는 주소는 `url.rs` 의 문 하나(http · https · about:blank · 사람이 연 로컬 html 은 로컬 html 을 연 타일 안에서만) — 막으면 사건 `blocked`.
+//!   사이트 권한 요청은 모두 거절 · 다운로드는
 //!   WebView2 기본(받기 폴더) · 실패한 이동은 Chromium 오류 페이지 그대로(사용자 결정) · 개발자 도구는 페이지 · 팝업에만.
 //! - **새 창은 사람이 연 것만**(`IsUserInitiated` + 그 순간의 실제 입력 — `popup::human`) — 기능 칸이 없으면 사건 `newWindow`(프런트가 옆
 //!   타일로), 있으면 작은 OS 창(`popup.rs`).
@@ -290,8 +291,8 @@ pub(crate) fn window_gone_message() -> String {
 
 fn blocked_message() -> String {
     tr!(
-        ko: "브라우저 타일에서 열 수 없는 주소입니다(http · https 만)",
-        en: "This address cannot be opened in a browser tile (http and https only)"
+        ko: "브라우저 타일에서 열 수 없는 주소입니다(http · https · 이 PC 의 html 파일만)",
+        en: "This address cannot be opened in a browser tile (http, https and HTML files on this PC only)"
     )
 }
 

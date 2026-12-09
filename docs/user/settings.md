@@ -118,7 +118,7 @@ Where web addresses from terminals, documents, conversations and port forwards o
 What you type in a browser tile's address bar opens as an address when it looks like one (`http://` or `https://`, `localhost`, an IP address, `host:port`, or a name with a dot such as `example.com`). Anything else is searched with this engine. The default is **Google**, and **Naver**, **Bing** and **DuckDuckGo** are the other choices.
 
 - A name without a dot, such as `devbox`, is searched too. Open it as `http://devbox` or with a port such as `devbox:8080`.
-- `file:`, `javascript:` and other addresses a browser tile cannot open, and paths such as `C:\...`, are refused and never sent to the search engine.
+- `file:`, `javascript:` and other addresses a browser tile cannot open, and paths such as `C:\...`, are refused and never sent to the search engine. The exception is the `file:///` address of an HTML file on this PC, such as a page you opened from a path link.
 - Not shown in a remote window.
 
 <a id="web-page-theme"></a>

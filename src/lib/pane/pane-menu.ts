@@ -18,6 +18,8 @@ export type PaneMenuAction =
   | "open-link"
   /** 설정의 반대쪽(브라우저 타일 ↔ 외부 브라우저) */
   | "open-link-other"
+  /** 경로 링크의 파일을 OS 기본 앱으로 */
+  | "open-link-external"
   | "copy-link"
   | "copy"
   | "paste"
@@ -196,6 +198,8 @@ export interface TermMenuCtx extends PaneMenuCtx {
   link: string | null;
   /** 웹 링크를 여는 쪽(설정) — `null` · 없음이면(원격 창 · 웹 주소가 아님) 반대쪽 줄이 없다 */
   linkTo?: WebLinkTarget | null;
+  /** 채팅 본문의 경로 링크이고 이 창이 로컬 파일을 바깥 앱으로 열 수 있다 */
+  linkExternal?: boolean;
   hasSelection: boolean;
   snippet: SnippetSource | null;
   askBlock?: { fromRow: boolean } | null;
@@ -456,6 +460,7 @@ export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): Pan
       ...(items.length > 0 ? { separator: true } : {}),
     });
     if (to !== null) items.push(otherLinkItem("open-link-other", to, ctx.link, tr));
+    if (ctx.linkExternal) items.push({ action: "open-link-external", label: tr("files.menu.openexternal"), icon: "external", title: ctx.link });
     items.push({ action: "copy-link", label: tr("pane.menu.copy_link"), icon: "copy", title: ctx.link });
   }
 

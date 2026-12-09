@@ -28,4 +28,12 @@ describe("브라우저 타일 명세 읽기", () => {
     expect(parseWebSpec({ url: "https://tauri.localhost/", title: "A" })).toEqual({ url: "", title: "A" });
     expect(parseWebSpec({ url: "about:blank" })).toEqual({ url: "about:blank" });
   });
+
+  it("로컬 html 페이지는 저장 · 복원되고 그 밖의 file 은 비운다", () => {
+    const url = "file:///C:/a%20b/x.html";
+    expect(saveWebSpec({ url, title: "X" })).toEqual({ url, title: "X" });
+    expect(parseWebSpec({ url })).toEqual({ url });
+    expect(saveWebSpec({ url: "file:///C:/x.txt" })).toEqual({ url: "" });
+    expect(parseWebSpec({ url: "file://server/share/x.html" })).toEqual({ url: "" });
+  });
 });

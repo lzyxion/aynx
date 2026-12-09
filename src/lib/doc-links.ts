@@ -1,5 +1,5 @@
 import { isWebUrl, type MdBlock, type MdInline } from "$lib/markdown";
-import { isWinAbs, joinNormalize, sepOf, wholePathLink, type PathMatch } from "$lib/path-links";
+import { codePathLink, isWinAbs, joinNormalize, sepOf, wholePathLink, type PathMatch } from "$lib/path-links";
 
 /** 문서 안의 링크 — 순수 모듈 (docs/log/2026-09-27-doc-tile.md "B7 — 상대 링크"). */
 
@@ -55,6 +55,12 @@ export function hrefPathLink(href: string): PathMatch | null {
   if (m === null) return null;
   const range = h.anchor !== undefined ? /^L(\d+)(?:-L?\d+)?$/.exec(h.anchor) : null;
   return range ? { start: m.start, end: m.end, path: m.path, form: m.form, line: Number(range[1]) } : m;
+}
+
+/** 대화 면의 경로 링크 요소(`[data-path-link]`)의 `data-path` · `data-href` → 그 토막. 푸는 일은 부르는 쪽 몫 */
+export function pathLinkOfAttrs(text: string | null, href: string | null): PathMatch | null {
+  if (text !== null) return codePathLink(text);
+  return href && !isWebUrl(href) ? hrefPathLink(href) : null;
 }
 
 function winRoot(path: string): string | null {

@@ -1295,7 +1295,7 @@ export const pane: Record<keyof typeof koPane, string> = {
   "web.loading": "Loading",
   "web.address": "Address",
   "web.address.placeholder": "Type an address or search",
-  "web.onlyHttp": "Browser tiles open only http and https addresses",
+  "web.onlyHttp": "Browser tiles open only http and https addresses and HTML files on this PC",
   "web.empty": "Enter an address to open it in this tile.",
   "web.bookmarks": "Bookmarks",
   "web.bookmarks.empty": "No saved bookmarks",

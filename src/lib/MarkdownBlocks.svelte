@@ -18,7 +18,7 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import type { LinkHow } from "$lib/web/links";
   import { isWebUrl, linkHost, type MdAlertType, type MdBlock, type MdInline, type MdListItem } from "$lib/markdown";
-  import { classifyDocHref, headingSlugs, hrefPathLink, inlineText } from "$lib/doc-links";
+  import { classifyDocHref, headingSlugs, hrefPathLink, inlineText, pathLinkOfAttrs } from "$lib/doc-links";
   import { codePathLink, splitProsePaths, type PathMatch } from "$lib/path-links";
   import type { DocImageState } from "$lib/doc-images.svelte";
   import { isImageLinkHref } from "$lib/doc-images";
@@ -133,10 +133,8 @@
 
   function pathOfEl(el: Element): PathMatch | null {
     if (!paths || !el.hasAttribute("data-path-link")) return null;
-    const raw = el.getAttribute("data-path");
-    if (raw !== null) return textPathTip(raw) !== null ? codePathLink(raw) : null;
-    const href = el.getAttribute("data-href");
-    return href ? hrefPath(href) : null;
+    const m = pathLinkOfAttrs(el.getAttribute("data-path"), el.getAttribute("data-href"));
+    return m && paths.title(m) !== null ? m : null;
   }
 
   function onkeydown(ev: KeyboardEvent) {

@@ -91,6 +91,8 @@ struct Page {
     look: Rc<Cell<(Theme, [u8; 3])>>,
     /// 첫 문서가 떴다 — 기본 바탕은 흰색이고 `theme` 이 앱 바탕으로 덮지 않는다(`whiten_on_commit`).
     committed: Rc<Cell<bool>>,
+    /// 명령이 이 페이지를 로컬 html 로 연 적이 있다(끄지 않는다). 탐색 처리기와 함께 쥐고, 켜졌으면 페이지가 로컬 html 로 갈 수 있다.
+    local: Rc<Cell<bool>>,
     _ctx: WebContext,
 }
 
@@ -333,6 +335,8 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
     let mut ctx = WebContext::new(Some(dir));
     let (nav, title) = (sink.clone(), sink.clone());
     let look = Rc::new(Cell::new((theme, bg)));
+    let local = Rc::new(Cell::new(false));
+    let nav_local = local.clone();
     let asks = Asks::default();
     let (opener, page_asks) = (Opener { sink: sink.clone(), top, look: look.clone() }, asks.clone());
     let bounds = wry::Rect {
@@ -350,7 +354,7 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
         .with_background_color((bg[0], bg[1], bg[2], 255))
         .with_additional_browser_args(PAGE_BROWSER_ARGS)
         .with_navigation_handler(move |uri| {
-            let ok = url::allowed(&uri);
+            let ok = url::allowed(&uri) || (nav_local.get() && url::local_page(&uri));
             let url = url::clip(&uri);
             nav.send(if ok { What::LoadStart { url } } else { What::Blocked { url } });
             ok
@@ -369,6 +373,7 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
         sunk: Cell::new(false),
         look,
         committed: Rc::default(),
+        local,
         _ctx: ctx,
     };
     // SAFETY: UI 스레드 — 방금 지은 페이지의 COM 객체다.
@@ -486,6 +491,10 @@ pub(super) fn open(app: &AppHandle, req: Open) -> Result<(), String> {
     if epoch_of(&owner) != epoch || !alive(top) {
         return Err(window_gone_message());
     }
+    // 탐색 처리기가 첫 이동부터 보므로 탐색 전에 세운다.
+    if url::local_page(&url) {
+        page.local.set(true);
+    }
     page.wv.load_url(&url).map_err(|e| e.to_string())?;
     // 앱 페이지의 구멍이 아직 닫혀 있으니 뒤에 둔다 — 프런트가 칠한 뒤 앞으로 올린다.
     place(&page, to, 0)?;
@@ -552,7 +561,12 @@ pub(super) fn visible(owner: &str, id: &str, visible: bool) -> Result<bool, Stri
 }
 
 pub(super) fn navigate(owner: &str, id: &str, url: &str) -> Result<(), String> {
-    page(owner, id, |p| p.wv.load_url(url).map_err(|e| e.to_string()))
+    page(owner, id, |p| {
+        if url::local_page(url) {
+            p.local.set(true);
+        }
+        p.wv.load_url(url).map_err(|e| e.to_string())
+    })
 }
 
 pub(super) fn history(owner: &str, id: &str, action: HistoryAction) -> Result<(), String> {

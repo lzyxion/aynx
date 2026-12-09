@@ -10,9 +10,16 @@ const prefs = vi.hoisted(() => ({ settings: { webLinkTarget: "tile" as "tile" | 
 vi.mock("$lib/settings.svelte.js", () => prefs);
 const relay = vi.hoisted(() => ({ relayWanted: vi.fn((_url: string) => false), openLocalServer: vi.fn() }));
 vi.mock("$lib/app/local-relay.svelte.js", () => relay);
+const win = vi.hoisted(() => ({ remote: false }));
+vi.mock("$lib/ipc", async (orig) => ({
+  ...(await orig<typeof import("$lib/ipc")>()),
+  get isRemote() {
+    return win.remote;
+  },
+}));
 
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { openWebLink, tileOfTarget } from "./web-links.svelte.js";
+import { openLocalPage, openWebLink, tileOfTarget } from "./web-links.svelte.js";
 
 const opened = () => vi.mocked(openUrl).mock.calls.map((c) => c[0]);
 
@@ -77,6 +84,30 @@ describe("openWebLink — 앱 안 웹 링크의 문", () => {
     expect(relay.openLocalServer).toHaveBeenCalledTimes(1);
     expect(opened()).toEqual(["https://a.com/"]);
     relay.relayWanted.mockImplementation(() => false);
+  });
+
+  it("openLocalPage — html 경로는 누른 타일 옆 브라우저 타일 · 그 밖은 맡지 않는다(문서 타일로)", () => {
+    prefs.settings.webLinkTarget = "external";
+    expect(openLocalPage("C:\\a b\\x.html", "p1")).toBe(true);
+    const [tab, near, pane] = tabs.openPaneBeside.mock.calls[0];
+    expect([tab, near]).toEqual(["t1", "p1"]);
+    expect(pane).toMatchObject({ kind: "web", web: { url: "file:///C:/a%20b/x.html" } });
+    expect(openLocalPage("D:/x.HTM", null)).toBe(true);
+    expect(tabs.openPaneHere).toHaveBeenCalledTimes(1);
+    for (const p of ["C:\\a\\x.md", "\\\\server\\share\\x.html", "/home/me/x.html"]) expect(openLocalPage(p, "p1")).toBe(false);
+    expect(tabs.openPaneBeside).toHaveBeenCalledTimes(1);
+    expect(opened()).toEqual([]);
+  });
+
+  it("openLocalPage — 원격 창은 맡지 않는다(문서 타일 그대로)", () => {
+    win.remote = true;
+    try {
+      expect(openLocalPage("C:\\x.html", "p1")).toBe(false);
+      expect(tabs.openPaneBeside).not.toHaveBeenCalled();
+      expect(tabs.openPaneHere).not.toHaveBeenCalled();
+    } finally {
+      win.remote = false;
+    }
   });
 
   it("tileOfTarget — 링크를 품은 타일 상자의 id", () => {

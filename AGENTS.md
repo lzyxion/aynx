@@ -94,7 +94,7 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
     **중계 하나**(메인 PC 에서만 켬 · 기본 꺼짐 · 루프백만). Android 앱이 알림을 받는 길은 **`GET /remote/alerts` 하나**(받기만 · 페어링한 기기는
     잠겨도 받는다 · 글은 이름 · 대화 제목뿐 · 그 밖에는 실행 중 · 권한 대기 · 완료 수 셋뿐). `remote/` → [전문 13](docs/invariants.md#inv-13)
 14. OS 자격증명 저장은 **(닫힘) OS 저장소 대신 자체 볼트**. → [전문 14](docs/invariants.md#inv-14)
-15. **브라우저 타일의 페이지에는 앱으로 가는 길이 없다.** IPC 없음 · 따로 프로필 · 주소는 http · https 만 · 권한 거절 · 새 창은 사람 입력
+15. **브라우저 타일의 페이지에는 앱으로 가는 길이 없다.** IPC 없음 · 따로 프로필 · 주소는 http · https 와 사람이 연 로컬 html 만 · 권한 거절 · 새 창은 사람 입력
     뒤에만. 페이지 내용 · 주소는 AI · MCP · 메신저로 나가지 않고 원격 창에는 자리 표시만 간다(예외 — 메인 PC 의 로컬 서버는 사람이 누르면
     격리된 틀에 중계로 뜬다). 원격 창은 **빈 브라우저 타일만** 연다. `web_tile.rs` · `web_tile/` → [전문 15](docs/invariants.md#inv-15)
 

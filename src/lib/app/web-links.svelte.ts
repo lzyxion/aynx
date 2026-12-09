@@ -1,6 +1,7 @@
 // 앱 안 모든 웹 링크의 문 하나 — 터미널 · 트리거 · 문서 · 대화 기록 · 포트 포워딩 · 페이지의 새 창이 여기로 온다.
 // 어디서 열지는 `web/links.ts` 가 정한다(설정 `[web] open_links` · 반대로 열기 · 원격 창).
-// 경고: http · https 밖의 주소는 맡지 않고 `false` 를 돌려준다 — 부르는 쪽이 하던 대로 연다(`mailto:` · 로컬 파일).
+// 경고: `openWebLink` 는 http · https 밖의 주소를 맡지 않고 `false` 를 돌려준다 — 부르는 쪽이 하던 대로 연다(`mailto:` · 로컬 파일).
+// 로컬 html 파일 경로 링크는 `openLocalPage` 가 맡는다(메인 PC 창에서만 · 웹 링크 설정과 상관없이 늘 브라우저 타일).
 // 원격 창의 루프백 http(`localhost:5173`)는 "로컬 서버 보기" 중계로 연다 — 이 기기에서 그대로 열면 이 기기 자신을 가리킨다.
 
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -9,6 +10,7 @@ import { settings } from "$lib/settings.svelte.js";
 import { newWebPane } from "$lib/session";
 import { openPaneBeside, openPaneHere, tabOfPane } from "$lib/app/tabs.svelte.js";
 import { linkMenuTarget, webLinkRoute, type WebLinkHow, type WebLinkTarget } from "$lib/web/links";
+import { localPageUrlOf } from "$lib/web/url";
 import { openLocalServer, relayWanted } from "$lib/app/local-relay.svelte.js";
 
 export interface OpenWebLinkOpts extends WebLinkHow {
@@ -32,6 +34,18 @@ export function openWebLink(url: string, opts: OpenWebLinkOpts = {}): boolean {
       opts.onerror?.(e);
     });
   }
+  return true;
+}
+
+/**
+ * 사람이 누른 로컬 경로 링크가 이 PC 의 html 파일이면 브라우저 타일로 연다. 돌려주는 값 = 맡았는가(아니면 부르는 쪽이 문서 타일로).
+ * 원격 창은 주소 실은 브라우저 타일을 만들지 못한다(불변 15).
+ */
+export function openLocalPage(path: string, near: string | null): boolean {
+  if (isRemote) return false;
+  const url = localPageUrlOf(path);
+  if (url === null) return false;
+  openTile(url, near);
   return true;
 }
 

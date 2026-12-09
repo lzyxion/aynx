@@ -64,7 +64,8 @@
   import { sideChatDir } from "$lib/app/side-chats.svelte.js";
   import { codeToTerminal } from "$lib/app/code-to-term.svelte.js";
   import { closeMobileOverlay } from "$lib/app/mobile-sheets.svelte.js";
-  import { openPathFromChat } from "$lib/app/panes.svelte.js";
+  import { openPathExternally, openPathFromChat } from "$lib/app/panes.svelte.js";
+  import { pathLinkOfAttrs } from "$lib/doc-links";
   import { resolvePathLink, type PathLinkPlace, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
   import ChatModelMenu from "$lib/pane/ChatModelMenu.svelte";
@@ -515,9 +516,15 @@
     const text = touch ? "" : textSel.text();
     const rows: ImageMenuExtra[] = [];
     const linkTo = linkMenuTargetHere(link);
+    // 풀린 경로를 지금 쥔다 — 메뉴가 떠 있는 동안 링크 요소가 화면에서 사라질 수 있다
+    const pathM = linkEl?.hasAttribute("data-path-link")
+      ? pathLinkOfAttrs(linkEl.getAttribute("data-path"), linkEl.getAttribute("data-href"))
+      : null;
+    const pathLink = pathM && localBackend().canOpenExternal ? resolvePathLink(pathM, { kind: "local", cwd: baseDir }) : null;
     if (link !== null) {
       rows.push({ id: "open-link", label: t("pane.menu.open_link") });
       if (linkTo !== null) rows.push({ id: "open-link-other", label: otherLinkItem("open-link-other", linkTo, link, t).label });
+      if (pathLink !== null) rows.push({ id: "open-link-external", label: t("files.menu.openexternal") });
       rows.push({ id: "copy-link", label: t("pane.menu.copy_link") });
     }
     if (text !== "") rows.push({ id: "copy", label: t("pane.menu.copy") });
@@ -533,6 +540,7 @@
         // 누른 것과 같은 길 — 경로 링크 · 바깥 링크를 본문의 클릭 처리가 가른다
         else if (id === "open-link" && linkEl?.isConnected) linkEl.click();
         else if (id === "open-link-other" && link !== null) openWebLink(link, { reverse: true });
+        else if (id === "open-link-external" && pathLink !== null) void openPathExternally(pathLink);
       },
     };
   }

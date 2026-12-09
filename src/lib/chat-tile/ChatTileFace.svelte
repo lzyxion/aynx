@@ -155,6 +155,7 @@
   import { knownAiClis, openPathFromChat } from "$lib/app/panes.svelte.js";
   import { codeToTerminal } from "$lib/app/code-to-term.svelte.js";
   import { resolvePathLink, type PathMatch, type ResolvedPath } from "$lib/path-links";
+  import { pathLinkOfAttrs } from "$lib/doc-links";
   import { stripReason } from "$lib/error-reason";
   import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskMetaText, taskTurnText } from "$lib/chat-tile/chat-tile-text";
   import { shownCompactTraces } from "$lib/chat/compact-traces";
@@ -794,9 +795,10 @@
 
   // ── 경로 링크 ──
 
+  // 폴더를 모르면(홈에서 연 타일) 절대 경로만 건다
+  const pathPlace = $derived({ kind: "local" as const, cwd: target.cwd || null });
   const pathLinks = $derived.by(() => {
-    // 폴더를 모르면(홈에서 연 타일) 절대 경로만 건다
-    const place = { kind: "local" as const, cwd: target.cwd || null };
+    const place = pathPlace;
     const label = (r: NonNullable<ResolvedPath>, m: PathMatch) => ("path" in r ? r.path : `~/${r.home}`) + (m.line !== undefined ? `:${m.line}` : "");
     return {
       title: (m: PathMatch) => {
@@ -805,7 +807,7 @@
       },
       open: (m: PathMatch) => {
         const r = resolvePathLink(m, place);
-        if (r) void openPathFromChat(r, m.line);
+        if (r) void openPathFromChat(r, m.line, target.paneId);
       },
     };
   });
@@ -846,8 +848,12 @@
     ev.preventDefault();
     const linkEl = el.closest<HTMLElement>("[data-href], [data-path-link]");
     const text = selectionIn(body);
+    const pathM = linkEl?.hasAttribute("data-path-link")
+      ? pathLinkOfAttrs(linkEl.getAttribute("data-path"), linkEl.getAttribute("data-href"))
+      : null;
     onmenu(ev.clientX, ev.clientY, {
       link: linkEl?.getAttribute("data-href") ?? linkEl?.getAttribute("data-path") ?? null,
+      pathLink: pathM ? resolvePathLink(pathM, pathPlace) : null,
       hasSelection: text !== "",
       hasOutput: false,
       snippet: null,

@@ -1326,7 +1326,7 @@ export const pane = {
   "web.loading": "읽는 중",
   "web.address": "주소",
   "web.address.placeholder": "주소를 입력하거나 검색하세요",
-  "web.onlyHttp": "브라우저 타일은 http · https 주소만 엽니다",
+  "web.onlyHttp": "브라우저 타일은 http · https 주소와 이 PC 의 html 파일만 엽니다",
   "web.empty": "주소를 입력하면 이 타일에서 엽니다.",
   "web.bookmarks": "북마크",
   "web.bookmarks.empty": "저장된 북마크가 없습니다",

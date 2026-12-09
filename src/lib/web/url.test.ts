@@ -4,6 +4,9 @@ import {
   WEB_URL_MAX,
   addressOrSearch,
   addressParts,
+  localPageName,
+  localPageUrl,
+  localPageUrlOf,
   webHost,
   webSearchUrl,
   webUrlAllowed,
@@ -78,8 +81,8 @@ describe("주소 칸의 글 → 열 주소", () => {
       "javascript:alert(1)",
       "javascript:alert(1) // 띄어쓰기",
       "JavaScript:",
-      "file:///C:/x.html",
-      "file:///C:/My Documents/x.html",
+      "file:///C:/x.txt",
+      "file://server/share/x.html",
       "data:text/html,<b>hi there</b>",
       "edge://settings",
       "chrome://flags",
@@ -96,6 +99,11 @@ describe("주소 칸의 글 → 열 주소", () => {
     ]) {
       expect(open(v), v).toBeNull();
     }
+  });
+
+  it("주소 칸의 로컬 페이지 주소는 그대로(맨 경로는 위에서 null)", () => {
+    expect(open("file:///C:/x.html")).toBe("file:///C:/x.html");
+    expect(open(" file:///C:/My Documents/x.HTM ")).toBe("file:///C:/My%20Documents/x.HTM");
   });
 
   it("주소 모양인데 열 수 없으면 null", () => {
@@ -134,6 +142,57 @@ describe("주소 칸의 글 → 열 주소", () => {
     expect(webUrlAllowed("about:blank")).toBe(true);
     expect(webUrlAllowed("example.com")).toBe(false);
     expect(webUrlAllowed("tauri://localhost")).toBe(false);
+  });
+});
+
+describe("로컬 페이지 — 사람이 연 이 PC 의 html 파일", () => {
+  // Rust `web_tile/url.rs` 의 `local_html_pages_only` 와 같은 표
+  it("드라이브의 .html · .htm 만", () => {
+    for (const u of [
+      "file:///C:/x.html",
+      "file:///c:/a/b/index.htm",
+      "file:///C:/a%20b/%ED%95%9C%EA%B8%80/x.html",
+      "file:///D:/Docs/REPORT.HTML",
+      "FILE:///C:/x.Htm",
+      "file:///C:/x.html#top",
+      "file:///C:/x.html?a=1",
+      "file:///C:/a%23b%25c.html",
+    ]) {
+      expect(localPageUrl(u), u).toBe(true);
+      expect(webUrlAllowed(u), u).toBe(false);
+    }
+    for (const u of [
+      "file://server/share/x.html",
+      "file:////server/share/x.html",
+      "file://///server/share/x.html",
+      "file:///\\\\server\\share\\x.html",
+      "file://localhost/C:/x.html",
+      "file:///C:/x.txt",
+      "file:///C:/x.html.txt",
+      "file:///C:/dir/",
+      "file:///C:/x",
+      "file:///C:/xhtml",
+      "file:///x.html",
+      "file:/C:/x.html",
+      "https://example.com/x.html",
+      "C:\\x.html",
+      "",
+    ]) {
+      expect(localPageUrl(u), u).toBe(false);
+    }
+  });
+
+  it("경로 → 주소 · 조각마다 인코딩", () => {
+    expect(localPageUrlOf("C:\\a b\\한글\\x.html")).toBe("file:///C:/a%20b/%ED%95%9C%EA%B8%80/x.html");
+    expect(localPageUrlOf("d:/docs/Report.HTM")).toBe("file:///d:/docs/Report.HTM");
+    expect(localPageUrlOf("C:\\a\\#1 ?x 100%.html")).toBe("file:///C:/a/%231%20%3Fx%20100%25.html");
+    for (const p of ["C:\\a\\x.md", "C:\\a\\", "\\\\server\\share\\x.html", "//server/share/x.html", "/home/me/x.html", "x.html", ""]) {
+      expect(localPageUrlOf(p), p).toBeNull();
+    }
+    const url = localPageUrlOf("C:\\a\\#1 ?x 100%.html") ?? "";
+    expect(localPageUrl(url)).toBe(true);
+    expect(localPageName(url)).toBe("#1 ?x 100%.html");
+    expect(localPageName("https://example.com/x.html")).toBe("");
   });
 });
 

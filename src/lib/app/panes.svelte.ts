@@ -43,6 +43,7 @@ import { paneCwd, wslCwdToWindows } from "$lib/shell-integration";
 import { startDirFor } from "$lib/start-dir";
 import { localBackend, remoteBackend, type FsBackend } from "$lib/fs-backend";
 import { joinHome } from "$lib/path-links";
+import { stripReason } from "$lib/error-reason";
 import { resolveDocLink } from "$lib/doc-links";
 import { DOC_SPLIT_DEFAULT, clampDocSplit } from "$lib/doc-edit-preview";
 import { DOC_ZOOM_DEFAULT, clampDocZoom } from "$lib/doc-zoom";
@@ -58,7 +59,8 @@ import { focusPaneBody } from "$lib/pane/focus";
 import { isRemote } from "$lib/app/window.svelte.js";
 import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { chatTileCliOk } from "$lib/chat-tile/spec";
-import { webUrlAllowed } from "$lib/web/url";
+import { localPageUrl, webUrlAllowed } from "$lib/web/url";
+import { openLocalPage } from "$lib/app/web-links.svelte.js";
 import {
   activeTab,
   adoptPane,
@@ -312,7 +314,7 @@ export function openWebPaneHere(url = ""): void {
 
 /** 페이지가 알린 주소 · 제목을 명세에 — 배치 저장 · 템플릿 · 원격 거울이 이 값을 본다. 같은 값이면 쓰지 않는다 */
 export function noteWebPage(paneId: string, url: string, title: string): void {
-  if (!webUrlAllowed(url)) return;
+  if (!webUrlAllowed(url) && !localPageUrl(url)) return;
   const name = title.trim();
   for (const tab of residentWindowTabs()) {
     const pane = findPane(tab.root, paneId);
@@ -551,6 +553,7 @@ export async function openPathFromTerminal(
   const remote = pane.kind === "ssh";
   const path = await openableFile(remote ? remoteBackend(sessionOf(pane.id)) : localBackend(), target);
   if (path === null) return;
+  if (!remote && openLocalPage(path, paneId)) return;
   const source = remote ? { paneId: pane.id, alias: pane.alias ?? "" } : undefined;
   if (imageMime(path) !== null) {
     openImage({ tabId, nearPaneId: paneId, path, source });
@@ -627,11 +630,16 @@ async function openableFile(backend: FsBackend, target: { path: string } | { hom
   return path;
 }
 
-/** 채팅 프로세스는 늘 이 PC 라 경로는 로컬이다 */
-export async function openPathFromChat(target: { path: string } | { home: string }, line?: number): Promise<boolean> {
+/** 채팅 프로세스는 늘 이 PC 라 경로는 로컬이다. `near` = 링크를 누른 타일(사이드 채팅은 없다) */
+export async function openPathFromChat(
+  target: { path: string } | { home: string },
+  line?: number,
+  near?: string,
+): Promise<boolean> {
   const path = await openableFile(localBackend(), target);
   if (path === null) return false;
   const tab = activeTab();
+  if (openLocalPage(path, near ?? (tab ? paneOf(tab) : null))) return true;
   if (imageMime(path) !== null) {
     if ((tab ? openImage({ tabId: tab.id, nearPaneId: paneOf(tab), path }) : null) === null) openInNewTab(newImagePane(path));
     return true;
@@ -646,6 +654,19 @@ export async function openPathFromChat(target: { path: string } | { home: string
   }
   if (line !== undefined) setLineOnOpened({ opened, before, path, line });
   return true;
+}
+
+/** 채팅 경로 링크의 [기본 앱으로 열기] — 파일 타일 · 문서 타일과 같은 `openExternal`. 원격 창에는 그 길이 없다 */
+export async function openPathExternally(target: { path: string } | { home: string }): Promise<void> {
+  const backend = localBackend();
+  if (!backend.canOpenExternal || !backend.openExternal) return;
+  const path = await openableFile(backend, target);
+  if (path === null) return;
+  try {
+    await backend.openExternal(path);
+  } catch (e) {
+    showNotice(stripReason(e instanceof Error ? e.message : String(e)));
+  }
 }
 
 /** 원격 문서면 같은 터미널의 세션을 빌려 같은 서버의 파일을 연다. `anchor` 는 저장되지 않는다 */
@@ -685,6 +706,7 @@ export async function openDocLink(tabId: string, paneId: string, link: string, a
       showNotice(t("app.doc.open.missing", { path }));
       return;
     }
+    if (!remote && openLocalPage(path, paneId)) return;
   }
   if (image) {
     openImage({ tabId, nearPaneId: paneId, path, source });

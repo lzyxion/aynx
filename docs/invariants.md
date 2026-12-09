@@ -315,8 +315,13 @@
   프로토콜 · 초기화 스크립트를 걸지 않으며 웹 메시지 · 호스트 객체를 끈다. 앱이 페이지에서 돌리는 스크립트는 바탕색 읽기 하나뿐이다.
   페이지 프로필(`web-profile`)은 앱 웹뷰와 따로이고, 사이트 데이터 지우기는 그 프로필만 지운다 → `src-tauri/src/web_tile.rs` 머리말 ·
   [docs/log/2026-12-05-browser-tile-plan.md](log/2026-12-05-browser-tile-plan.md).
-- **페이지가 갈 곳과 쓸 권한은 좁다.** 주소 문은 http · https · about:blank 하나(`web_tile/url.rs`)이고, 사이트 권한 요청은 모두 거절하며,
-  SmartScreen 은 켠 채다. 다운로드는 WebView2 기본(받기 폴더)이다.
+- **페이지가 갈 곳과 쓸 권한은 좁다.** 주소 문은 http · https · about:blank 와 아래 예외 하나뿐이고(`web_tile/url.rs`), 사이트 권한 요청은
+  모두 거절하며, SmartScreen 은 켠 채다. 다운로드는 WebView2 기본(받기 폴더)이다.
+  **예외는 하나다**(2026-12-09). 사람이 경로 링크를 눌러 연 **이 PC 의 html 파일**(`file:` · 호스트 없음 · 드라이브 경로 · `.html`/`.htm` ·
+  `url.rs` 의 `local_page`)은 브라우저 타일로 연다. 그 타일 안에서는 로컬 html 끼리 오갈 수 있지만, 사람이 로컬 html 을 연 적 없는 타일의 페이지는
+  `file:` 로 가지 못하고(명령이 세우고 끄지 않는 페이지 깃발 · `web_tile/win.rs`), 새 창으로는 열지 못한다(새 창 문은 그대로). 원격 창에는 해당하지 않고
+  (원격 창은 문서 타일로 연다), AI 가 여는 길은 없다(사람의 클릭뿐 · `app/web-links.svelte.ts` 의 `openLocalPage`). 이 페이지의 힘은
+  [docs/security.md](security.md) 의 알고 둔 한계에 있다.
 - **새 창은 사람의 입력이 확인될 때만 연다**(WebView2 의 `IsUserInitiated` 와 그 순간의 실제 입력 · `web_tile/popup.rs` 의 `human`). 팝업도
   페이지와 같은 프로필 · 같은 막음을 받고, WebView2 기본 팝업은 쓰지 않는다.
 - **AI 는 페이지를 조작하지 않고, 페이지 내용 · 주소는 AI · MCP · 메신저로 나가지 않는다.** 세션 서버 · MCP 는 브라우저 타일을 모른다.
