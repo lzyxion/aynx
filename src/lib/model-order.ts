@@ -96,6 +96,12 @@ export function modelLabel(model: string): string {
     .join("-");
 }
 
+/** 하위 에이전트 줄의 모델 글 — 강도가 있으면 뒤에 ` · ` 로 */
+export function modelEffortLabel(model: string, effort: string | null): string {
+  const e = effort ? effortLabel(effort) : "";
+  return e ? `${modelLabel(model)} · ${e}` : modelLabel(model);
+}
+
 /** 빈 값은 빈 글 — 부르는 쪽이 "기본" 글자를 고른다 */
 export function effortLabel(effort: string): string {
   const e = effort.trim();

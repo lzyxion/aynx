@@ -2653,6 +2653,9 @@ mod live {
         let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
         let row = snap["tasks"].as_array().unwrap().iter().find(|x| x["id"] == "a00000000000000a1").unwrap().clone();
         assert_eq!(row["tokens"], 9, "리로드 · 나중에 붙은 창");
+        assert_eq!((&row["agentType"], &row["model"], row.get("effort")), (&json!("general-purpose"), &json!("claude-sub-x"), None), "종류 · 늦게 온 모델도 스냅숏에");
+        let shell = snap["tasks"].as_array().unwrap().iter().find(|x| x["id"] == "b000000s1").unwrap();
+        assert!(shell.get("agentType").is_none() && shell.get("model").is_none(), "값이 없으면 칸을 내지 않는다: {shell}");
         evs.extend(prog);
         // 떼어 둠 — 에이전트가 살아 있으면 쉬는 항목이어도 TTL 에 닫지 않는다
         super::super::set_detach_ttl_for_test(Some(Duration::from_millis(200)));
@@ -2858,6 +2861,8 @@ mod live {
         assert_eq!(snap["pending"].as_array().unwrap().len(), 1, "턴 끝에도 거두지 않았다");
         let shell = snap["tasks"].as_array().unwrap().iter().find(|x| x["id"] == "exec-fake-main").unwrap().clone();
         assert_eq!((&shell["item"], &shell["kind"], &shell["description"]), (&json!("exec-fake-main"), &json!("shell"), &json!("npm run dev")));
+        let agent = snap["tasks"].as_array().unwrap().iter().find(|x| x["id"] == super::FAKE_SUB).unwrap().clone();
+        assert_eq!((&agent["agentType"], &agent["model"], &agent["effort"]), (&json!("checks"), &json!("gpt-x"), &json!("high")), "{agent}");
         // 턴 밖이어도 사람이 답한다 — 같은 id 로
         assert_eq!(a.ok(Grade::Write, "chat_tile_decide", json!({ "chat": chat, "epoch": e1, "requestId": req, "decision": "allow" })).await, true);
         let prog = a.until(&chat, |e| t(e) == "task" && e["task"]["activity"] == "cargo test").await;
@@ -5065,7 +5070,7 @@ const FAKE_SUB_TURN: &str = "01a00000-0000-7000-8000-0000000000fa";
 fn fake_codex_bg(t: &str) {
     let th = FAKE_THREAD;
     let item = |ev: &str, thread: &str, turn: &str, it: Value| fake_out(&json!({ "method": format!("item/{ev}"), "params": { "threadId": thread, "turnId": turn, "item": it } }));
-    let spawn = json!({ "type": "subAgentActivity", "id": "call_fakespawn1", "kind": "started", "agentThreadId": FAKE_SUB, "agentPath": "/root/checks", "model": "gpt-x" });
+    let spawn = json!({ "type": "subAgentActivity", "id": "call_fakespawn1", "kind": "started", "agentThreadId": FAKE_SUB, "agentPath": "/root/checks", "model": "gpt-x", "reasoningEffort": "high" });
     item("started", th, t, spawn.clone());
     fake_out(&json!({ "method": "thread/status/changed", "params": { "threadId": FAKE_SUB, "status": { "type": "idle" } } }));
     item("completed", th, t, spawn);
@@ -5100,8 +5105,9 @@ fn fake_bg_start(bg: &[FakeTask], t: FakeTask, tool: &str, name: &str) {
     fake_out(&json!({ "type": "assistant", "message": { "model": "claude-haiku-5-5", "role": "assistant",
         "content": [{ "type": "tool_use", "id": tool, "name": name, "input": { "description": d, "run_in_background": true } }] }, "parent_tool_use_id": null }));
     fake_bg_list(bg.iter().take_while(|x| x.0 != id).chain([&t]).copied().collect::<Vec<_>>().as_slice());
+    let kind = if ty == "local_agent" { json!("general-purpose") } else { Value::Null };
     fake_out(&json!({ "type": "system", "subtype": "task_started", "task_id": id, "run_id": run, "tool_use_id": tool, "description": d, "task_type": ty,
-        "is_backgrounded": true, "prompt": "SECRET-BG-prompt" }));
+        "subagent_type": kind, "is_backgrounded": true, "prompt": "SECRET-BG-prompt" }));
     fake_out(&json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool, "content": "launched" }] }, "parent_tool_use_id": null }));
 }
 
@@ -5183,7 +5189,7 @@ fn fake_claude() -> i32 {
                 }
             }
             (Some("control_response"), _) if v["response"]["request_id"] == "p-bg" => {
-                fake_out(&json!({ "type": "assistant", "message": { "role": "assistant", "content": [{ "type": "text", "text": "SECRET-BG-sub" }] }, "parent_tool_use_id": "toolu_bgA" }));
+                fake_out(&json!({ "type": "assistant", "message": { "model": "claude-sub-x", "role": "assistant", "content": [{ "type": "text", "text": "SECRET-BG-sub" }] }, "parent_tool_use_id": "toolu_bgA" }));
                 fake_out(&json!({ "type": "system", "subtype": "task_progress", "task_id": BG_AGENT.0, "run_id": "run-a", "tool_use_id": "toolu_bgA",
                     "description": "Running tests", "last_tool_name": "Bash", "usage": { "total_tokens": 9, "tool_uses": 1, "duration_ms": 1500 } }));
             }

@@ -105,6 +105,9 @@ export interface ToolTaskView {
   activity: string | null;
   stats: string | null;
   flag: { text: string; tone: "stopped" | "failed" } | null;
+  /** 하위 에이전트의 종류 칩 · 모델 글(`title` = 원래 값). 모르면 `null` */
+  type: { text: string; title: string } | null;
+  model: { text: string; title: string } | null;
 }
 
 /** 기록 뒤에 붙는 지금 턴의 줄 — `item` 이 없으면 부르는 쪽의 카드(`liveCard(key)`) */

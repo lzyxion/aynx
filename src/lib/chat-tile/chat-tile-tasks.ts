@@ -1,5 +1,5 @@
 // 채팅 타일의 작업(하위 에이전트 · 셸 — Claude · Codex · agy 가 같은 사건으로 낸다) — 사건 접기 · 도구 줄 · 백그라운드 칩 · 목록 줄의 순수 판정. 값 import 없음.
-// 재료는 서버가 받기만 한 작업 id · 종류 · 설명 · 지금 하는 일 · 수치뿐이다(작업 지시 · 마지막 답 · 출력 파일은 오지 않는다).
+// 재료는 서버가 받기만 한 작업 id · 종류 · 설명 · 지금 하는 일 · 수치 · 에이전트 이름표(종류 · 모델 · 강도)뿐이다(작업 지시 · 마지막 답 · 출력 파일은 오지 않는다).
 // 걸린 시간은 서버가 처음 본 시각(`startedAt`)에서 화면 시계로 센다 — 진행 줄이 올 때만 바뀌면 멈춘 것처럼 보인다. 끝난 뒤에는 CLI 가 알린 값.
 
 import type { BgTaskWire, TaskKind, TaskStatus, TaskViewWire } from "$lib/side-chat-api";
@@ -11,6 +11,8 @@ export const STOP_WAIT_MS = 15_000;
 
 const KINDS: readonly TaskKind[] = ["agent", "shell", "other"];
 const STATUSES: readonly TaskStatus[] = ["running", "completed", "failed", "stopped"];
+/** 에이전트 이름표 — 없으면 칸째 없다 */
+const LABELS = ["agentType", "model", "effort"] as const;
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
@@ -29,7 +31,7 @@ export function taskOf(v: unknown): TaskViewWire | null {
   const kind = KINDS.includes(o.kind as TaskKind) ? (o.kind as TaskKind) : "other";
   const status = STATUSES.includes(o.status as TaskStatus) ? (o.status as TaskStatus) : "running";
   const started = num(o.startedAt);
-  return {
+  const t: TaskViewWire = {
     id,
     item: typeof o.item === "string" && o.item !== "" ? o.item : null,
     kind,
@@ -42,6 +44,11 @@ export function taskOf(v: unknown): TaskViewWire | null {
     ms: num(o.ms),
     ...(started !== null ? { startedAt: started } : {}),
   };
+  for (const k of LABELS) {
+    const s = o[k];
+    if (typeof s === "string" && s !== "") t[k] = s;
+  }
+  return t;
 }
 
 export function bgOf(v: unknown): BgTaskWire[] {
@@ -74,9 +81,12 @@ export function tasksOf(v: unknown): Record<string, TaskViewWire> {
   return out;
 }
 
-/** 사건 `task` — 같은 id 는 갈음한다 · 넘치면 끝난 것부터 뺀다 */
+/** 사건 `task` — 같은 id 는 갈음하되 새 줄에 없는 이름표는 앞 값을 지킨다 · 넘치면 끝난 것부터 뺀다 */
 export function upsertTask(tasks: Record<string, TaskViewWire>, t: TaskViewWire): Record<string, TaskViewWire> {
-  const next = { ...tasks, [t.id]: t };
+  const prev = tasks[t.id];
+  const merged = { ...t };
+  if (prev) for (const k of LABELS) if (merged[k] === undefined && prev[k] !== undefined) merged[k] = prev[k];
+  const next = { ...tasks, [t.id]: merged };
   const ids = Object.keys(next);
   if (ids.length <= TASKS_MAX) return next;
   const drop = ids.find((id) => next[id].status !== "running") ?? ids[0];
@@ -133,6 +143,8 @@ export interface ToolTaskLine {
   activity: string | null;
   meta: TaskMeta | null;
   elapsed: number | null;
+  /** 에이전트 이름표 — 하나라도 있을 때만(지난 기록 줄 · 옛 서버에는 없다) */
+  tag?: { type: string | null; model: string | null; effort: string | null };
 }
 
 export function toolTaskLine(tasks: Record<string, TaskViewWire>, item: string | null | undefined, now: number): ToolTaskLine | null {
@@ -146,6 +158,9 @@ export function toolTaskLine(tasks: Record<string, TaskViewWire>, item: string |
     activity: t.status === "running" && t.kind === "agent" ? t.activity : null,
     meta: t.kind === "agent" ? taskMeta(t) : null,
     elapsed: taskElapsed(t, now),
+    ...(t.kind === "agent" && (t.agentType || t.model)
+      ? { tag: { type: t.agentType ?? null, model: t.model ?? null, effort: t.effort ?? null } }
+      : {}),
   };
 }
 

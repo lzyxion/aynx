@@ -332,4 +332,7 @@ pub struct AiPrefs {
     /// 런처의 AI 줄을 누르면 여는 모양 — 프런트만 읽는다. `"chat"` 말고는 `sanitize` 가 접는다(생략 = 터미널).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_form: Option<String>,
+    /// 대화 기록의 끝난 도구를 역할마다 한 줄로 묶기 — 껐을 때만 적는다. 프런트만 읽는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold_tools: Option<bool>,
 }

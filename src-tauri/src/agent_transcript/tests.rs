@@ -1351,6 +1351,71 @@ fn codex_exec_command_reads_like_the_live_command_row() {
     assert_eq!(t, [("command", "cd C:/repo git status"), ("shell", "ls")]);
 }
 
+fn shown(file: &str, parse: LineEvents) -> Vec<(String, String)> {
+    page(file, None, 40, parse).items.iter().filter_map(|i| i.tool.as_ref()).map(|t| (t.name.clone(), t.summary.clone())).collect()
+}
+
+fn pairs(xs: &[(&str, &str)]) -> Vec<(String, String)> {
+    xs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+/// Claude `Grep` · `Glob` 은 실시간 줄처럼 `pattern` — `tool_summary` 는 `path` 를 앞세운 채 그대로(메신저 카드).
+#[test]
+fn claude_search_rows_read_the_pattern_like_the_live_row() {
+    let file = lines(&[c_tool("t1", "Grep", json!({"pattern": "foldTools", "path": "C:\\p\\src"})), c_tool("t2", "Glob", json!({"pattern": "src/lib/tool-*.ts", "path": "C:\\p"}))]);
+    assert_eq!(shown(&file, claude_events), pairs(&[("Grep", "foldTools"), ("Glob", "src/lib/tool-*.ts")]));
+    assert_eq!(tool_summary(&json!({"pattern": "foldTools", "path": "C:\\p\\src"})), "C:\\p\\src");
+}
+
+/// Codex 코드 모드 — `web__run` 은 실시간 `webSearch` 줄 · 첫 검색어, 호출이 여럿인 `exec` 조각은 줄을 이어 모든 호출이 요약에 남는다 ·
+/// `spawn_agent` 는 `task_name`(암호화된 `message` 는 읽지 않는다).
+#[test]
+fn codex_code_mode_rows_read_like_the_live_rows() {
+    let call = |id: &str, src: &str| x_item(json!({"type": "custom_tool_call", "name": "exec", "call_id": id, "input": src}));
+    let file = lines(&[
+        x_meta(),
+        call("a", r#"text(await tools.web__run({search_query:[{q:"IANA example domain"}],response_length:"short"}));"#),
+        call("b", "text(await tools.exec_command({cmd:\"git status --short\"}));\ntext(await tools.exec_command({cmd:\"git nosuchcmd\"}));\n"),
+        call("c", r#"text(await tools.web__run({response_length:"short"}));"#),
+        x_item(json!({"type": "function_call", "name": "spawn_agent", "namespace": "collaboration", "call_id": "d",
+            "arguments": "{\"task_name\":\"tool_roles_summary\",\"message\":\"ENCRYPTED\"}"})),
+    ]);
+    assert_eq!(
+        shown(&file, codex_events),
+        pairs(&[
+            ("webSearch", "IANA example domain"),
+            ("exec", r#"text(await tools.exec_command({cmd:"git status --short"})); text(await tools.exec_command({cmd:"git nosuchcmd"}));"#),
+            ("webSearch", ""),
+            ("spawn_agent", "tool_roles_summary"),
+        ])
+    );
+}
+
+/// Antigravity 기록 인자 — 명령은 `CommandLine` · 읽기는 경로 칸 · 하위 에이전트는 `Role`(없으면 `TypeName`) · `Prompt` 는 읽지 않는다.
+#[test]
+fn agy_rows_read_the_same_fields_as_the_live_rows() {
+    let calls = json!([
+        {"name": "run_command", "args": {"CommandLine": "git status", "toolSummary": "check status", "WaitMsBeforeAsync": 500, "BypassSandbox": false}},
+        {"name": "read_file", "args": {"Path": "C:/proj/package.json"}},
+        {"name": "invoke_subagent", "args": {"Prompt": "secret task", "Role": "Tool Roles Summarizer", "TypeName": "research"}},
+        {"name": "invoke_subagent", "args": {"Prompt": "secret task", "TypeName": "research"}},
+        {"name": "invoke_subagent", "args": {"Prompt": "secret task"}},
+        {"name": "search_web", "args": {"query": "svelte 5"}}
+    ]);
+    let file = lines(&[json!({"step_index": 1, "type": "PLANNER_RESPONSE", "content": "", "tool_calls": calls})]);
+    assert_eq!(
+        shown(&file, agy_events),
+        pairs(&[
+            ("run_command", "git status"),
+            ("read_file", "C:/proj/package.json"),
+            ("invoke_subagent", "Tool Roles Summarizer"),
+            ("invoke_subagent", "research"),
+            ("invoke_subagent", ""),
+            ("search_web", "svelte 5"),
+        ])
+    );
+}
+
 /// 코드 모드 MCP 이름 되돌리기 — 완료 표지가 호출 뒤에 와도 · 같은 alias 를 두 서버가 쓰면 되돌리지 않는다 · 표지가 없으면 그대로.
 #[test]
 fn codex_mcp_server_names_come_back_from_the_completion_marker() {

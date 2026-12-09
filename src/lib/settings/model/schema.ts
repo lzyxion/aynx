@@ -160,6 +160,8 @@ export interface AiPrefs {
   chat_tile?: boolean | null;
   /** 런처의 AI 줄을 누르면 여는 모양 — `"chat"` 만 적는다(생략 = 터미널). `chat_tile` 이 꺼져 있으면 보지 않는다 */
   launch_form?: string | null;
+  /** 대화 기록의 끝난 도구를 역할마다 한 줄로 — 껐을 때만 적는다 */
+  fold_tools?: boolean | null;
 }
 
 /** `[wallpaper]` */

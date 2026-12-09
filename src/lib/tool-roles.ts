@@ -1,0 +1,160 @@
+/**
+ * 도구 이름 → 역할(기록 보기의 아이콘 · 묶음 줄). CLI 마다 이름이 달라 표 하나로 모은다.
+ * 이름의 출처: Claude `side_chat/claude.rs` 의 `tool_summary` · Codex 실시간 `side_chat/codex.rs`(`command` · `fileChange` · `webSearch` · `Agent`)와
+ * 기록 `agent_transcript.rs`(`shell` · `exec_command` · `apply_patch` · `web_search` · `exec` — `shown_tool` 이 실시간 이름으로 바꾸는 것 밖) ·
+ * Antigravity `side_chat/agy.rs` 와 그 시험.
+ */
+
+export type ToolRole = "command" | "read" | "search" | "edit" | "web" | "todo" | "mcp" | "agent" | "other";
+
+const ROLES = new Map<string, ToolRole>(Object.entries({
+  // Claude
+  Bash: "command",
+  PowerShell: "command",
+  BashOutput: "command",
+  KillShell: "command",
+  Read: "read",
+  LS: "read",
+  Grep: "search",
+  Glob: "search",
+  Edit: "edit",
+  MultiEdit: "edit",
+  Write: "edit",
+  NotebookEdit: "edit",
+  WebFetch: "web",
+  WebSearch: "web",
+  TodoWrite: "todo",
+  Agent: "agent",
+  Task: "agent",
+  // Codex
+  command: "command",
+  shell: "command",
+  exec_command: "command",
+  write_stdin: "command",
+  // 코드 모드 조각 — 안쪽 호출이 하나뿐이면 기록이 그 도구로 풀어 이 이름이 남지 않는다
+  exec: "command",
+  fileChange: "edit",
+  apply_patch: "edit",
+  webSearch: "web",
+  web_search: "web",
+  update_plan: "todo",
+  spawn_agent: "agent",
+  // Antigravity
+  run_command: "command",
+  command_status: "command",
+  send_command_input: "command",
+  view_file: "read",
+  view_file_outline: "read",
+  list_dir: "read",
+  read_file: "read",
+  grep_search: "search",
+  find_by_name: "search",
+  codebase_search: "search",
+  write_file: "edit",
+  write_to_file: "edit",
+  replace_file_content: "edit",
+  multi_replace_file_content: "edit",
+  search_web: "web",
+  read_url_content: "web",
+  invoke_subagent: "agent",
+} satisfies Record<string, ToolRole>));
+
+/** 원래 이름(`mcp__서버__도구` 꼴 그대로)으로 본다 */
+export function toolRole(name: string): ToolRole {
+  if (name.startsWith("mcp__")) return "mcp";
+  return ROLES.get(name) ?? "other";
+}
+
+export const ROLE_ICON: Readonly<Record<Exclude<ToolRole, "agent">, string>> = {
+  command: "terminal",
+  read: "file-text",
+  search: "search",
+  edit: "edit",
+  web: "globe",
+  todo: "list-checks",
+  mcp: "mcp",
+  other: "command",
+};
+
+/** 이름 글자를 함께 적는 역할 — 아는 역할은 아이콘만 */
+export const roleShowsName = (role: ToolRole): boolean => role === "mcp" || role === "other";
+
+const TARGETS_MAX = 8;
+const SEARCH_MAX = 24;
+
+const pathParts = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter((x) => x !== "");
+
+/** 같은 이름이 다른 경로에 있으면 윗폴더까지(`ko/pane.ts`) */
+function fileNames(summaries: readonly string[]): string[] {
+  const paths: string[] = [];
+  for (const s of summaries) {
+    for (const raw of s.split(/,\s+/)) {
+      // Antigravity 실시간 줄은 ACP 제목(`File package.json`)이다
+      const p = raw.trim().replace(/^File\s+/, "");
+      if (p !== "" && !paths.includes(p)) paths.push(p);
+    }
+  }
+  const parts = paths.map(pathParts).filter((x) => x.length > 0);
+  const count = new Map<string, Set<string>>();
+  for (const x of parts) {
+    const base = x[x.length - 1];
+    count.set(base, (count.get(base) ?? new Set()).add(x.join("/")));
+  }
+  return parts.map((x) => {
+    const base = x[x.length - 1];
+    return (count.get(base)?.size ?? 0) > 1 && x.length > 1 ? `${x[x.length - 2]}/${base}` : base;
+  });
+}
+
+function commandHead(s: string): string {
+  const w = s.trim().split(/\s+/).filter((x) => x !== "");
+  if (w.length === 0) return "";
+  return w.length > 1 && !w[1].startsWith("-") ? `${w[0]} ${w[1]}` : w[0];
+}
+
+/** 따옴표가 닫히지 않아도(요약이 잘림) 거기까지를 명령으로 본다 */
+const EXEC_CMD = /tools\.exec_command\(\s*\{\s*["']?cmd["']?\s*:\s*(["'`])((?:\\.|(?!\1)[^\\])*)/g;
+
+/** Codex 코드 모드 조각(`tools.` 를 품은 요약)은 그 안의 `exec_command` 명령들만 — 그 밖의 JS 글은 보이지 않는다 */
+const commandHeads = (s: string): string[] =>
+  s.includes("tools.") ? Array.from(s.matchAll(EXEC_CMD), (m) => commandHead(m[2])) : [commandHead(s)];
+
+/** 주소면 호스트(`www.` 뺌), 아니면 `null`(검색어) */
+function webHost(s: string): string | null {
+  const t = s.trim();
+  if (t === "" || /\s/.test(t)) return null;
+  const scheme = /^https?:\/\//i.test(t);
+  let host: string;
+  try {
+    host = new URL(scheme ? t : `https://${t}`).hostname;
+  } catch {
+    return null;
+  }
+  if (!scheme && !/\.[a-z]{2,}$/i.test(host)) return null;
+  return host.replace(/^www\./, "");
+}
+
+const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/** 묶음 줄의 "무엇을" — 같은 것은 한 번 · 처음 나온 차례 · 여덟 개까지. `searches` = 웹 역할의 주소 아닌 것(검색어) 수 */
+export function foldTargets(role: ToolRole, summaries: readonly string[]): { names: string[]; searches: number } {
+  let names: string[] = [];
+  let searches = 0;
+  if (role === "read" || role === "edit") names = fileNames(summaries);
+  else if (role === "command") names = summaries.flatMap(commandHeads);
+  else if (role === "search") names = summaries.map((s) => clip(s.trim(), SEARCH_MAX));
+  else if (role === "web") {
+    for (const s of summaries) {
+      const h = webHost(s);
+      if (h !== null) names.push(h);
+      else if (s.trim() !== "") searches++;
+    }
+  }
+  const out: string[] = [];
+  for (const n of names) {
+    if (n === "" || out.includes(n)) continue;
+    out.push(n);
+    if (out.length >= TARGETS_MAX) break;
+  }
+  return { names: out, searches };
+}

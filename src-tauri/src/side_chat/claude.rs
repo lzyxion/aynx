@@ -28,7 +28,7 @@
 //!   (Aynx 채팅 토큰 포함) · 명령 · 인자 · URL 이 평문으로 있다** — [`mcp_rows_claude`] 가 이름 · 상태 · 출처 · 도구 수만 꺼내고, 답 몸은 오류 글 · 셈 · 사건 어디에도 싣지 않는다.
 //! - `/goal` 이 여는 이어지는 일은 한 턴 안의 합성 user 줄(`isSynthetic` · "Stop hook feedback")로 온다 — 사람 말이 아니라 버린다. 턴은 `result` 하나로 끝난다.
 //! - 채팅 타일 작업: 하위 에이전트 · 셸은 `system/task_*` · `background_tasks_changed`(전체 목록)로 받기만 한다 — 작업 지시 · 마지막 답 · 출력 파일 칸은
-//!   읽지 않고, 하위 에이전트의 대화 줄(`parent_tool_use_id`)은 버린다. 백그라운드 작업이 끝나면 CLI 가 **사람 글 없이 턴을 연다**(끝 `result.origin.kind`
+//!   읽지 않고, 하위 에이전트의 대화 줄(`parent_tool_use_id`)은 버린다(`assistant` 줄의 `message.model` 만 그 작업의 모델로 읽는다). 백그라운드 작업이 끝나면 CLI 가 **사람 글 없이 턴을 연다**(끝 `result.origin.kind`
 //!   = `task-notification`) — 보낸 글이 없는 턴은 [`Ev::TaskTurn`] 으로 열고 말풍선과 짝짓지 않는다. 그 에이전트의 `can_use_tool`(`agent_id`)은 턴 밖에서도 오고
 //!   턴 끝에도 거두지 않는다. [중지]는 `stop_task`(없는 id 에도 성공 답 — 멈춤은 작업 끝 · 목록 줄로만 안다 · 끊기는 백그라운드 작업을 멈추지 않는다).
 //! - 채팅 타일 턴 중 글(2.1.332 실측): 턴 중에 쓴 사람 줄은 돌던 도구가 끝난 뒤 · 권한 카드에 답한 뒤 **같은 턴**에서 읽힌다(새 `init` 없음).
@@ -43,7 +43,7 @@ use serde_json::{json, Map, Value};
 
 use super::event::{
     cap, clip, commands_ev, effort_ok, mcp_row_name, mcp_summary, model_ok, one_line, push_mcp_row, rewind_error, rewind_ev, rewind_scope, semver3, slash_desc,
-    slash_name_ok, split_mcp_tool, str_of, task_id_ok, task_kind, task_text, tile_input, uuid_ok, word_ok, BgTask, Cli, CompactPhase, Decision, Dropped, Ev,
+    slash_name_ok, split_mcp_tool, str_of, task_id_ok, task_kind, task_label, task_text, tile_input, uuid_ok, word_ok, BgTask, Cli, CompactPhase, Decision, Dropped, Ev,
     McpRow, Mode, Outcome, PermKind, ResolvedBy, RewindMore, RewindPhase, SessionAllow, SlashCommand, Step, TaskNote, TaskView, TileAnswer, UserImage, ALIASES_MAX,
     BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, HINT_BYTES, REWIND_FILES_MAX, REWIND_PATH_BYTES,
 };
@@ -1023,19 +1023,14 @@ impl Claude {
 
     fn on_task_started(&mut self, v: &Value) -> Option<Ev> {
         let id = v["task_id"].as_str().filter(|s| task_id_ok(s) && !sub_owned(v))?;
-        let view = TaskView {
-            id: id.to_string(),
-            item: v["tool_use_id"].as_str().filter(|s| word_ok(s)).map(str::to_string),
-            kind: task_kind(v["task_type"].as_str().unwrap_or("")),
-            background: v["is_backgrounded"] == true,
-            status: "running",
-            description: task_text(v["description"].as_str().unwrap_or("")),
-            activity: None,
-            tools: None,
-            ms: None,
-            tokens: None,
-            started_at: None,
-        };
+        let mut view = TaskView::running(
+            id.to_string(),
+            v["tool_use_id"].as_str().filter(|s| word_ok(s)).map(str::to_string),
+            task_kind(v["task_type"].as_str().unwrap_or("")),
+            v["is_backgrounded"] == true,
+            task_text(v["description"].as_str().unwrap_or("")),
+        );
+        view.agent_type = task_label(&v["subagent_type"]);
         self.remember_task(v["run_id"].as_str().filter(|s| word_ok(s)).map(str::to_string), view.clone());
         Some(Ev::Task { task: view })
     }
@@ -1050,11 +1045,24 @@ impl Claude {
         if !activity.is_empty() {
             rec.view.activity = Some(activity);
         }
+        if rec.view.agent_type.is_none() {
+            rec.view.agent_type = task_label(&v["subagent_type"]);
+        }
         let u = &v["usage"];
         rec.view.tools = u["tool_uses"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).or(rec.view.tools);
         rec.view.ms = u["duration_ms"].as_u64().or(rec.view.ms);
         // 누적이 아니라 그 에이전트의 마지막 응답 크기(input + cache + output — 실측)
         rec.view.tokens = u["total_tokens"].as_u64().or(rec.view.tokens);
+        Some(Ev::Task { task: rec.view.clone() })
+    }
+
+    /// 하위 에이전트의 첫 응답이 알린 모델 — 한 번만 싣는다.
+    fn on_sub_model(&mut self, parent: &str, model: &Value) -> Option<Ev> {
+        let rec = self.tasks.values_mut().find(|r| r.view.kind == "agent" && r.view.item.as_deref() == Some(parent))?;
+        if rec.view.model.is_some() {
+            return None;
+        }
+        rec.view.model = Some(task_label(model)?);
         Some(Ev::Task { task: rec.view.clone() })
     }
 
@@ -1414,9 +1422,12 @@ impl Adapter for Claude {
                 return Step::default();
             }
         };
-        // 하위 에이전트의 대화 줄은 버린다 — 진행은 본 대화 쪽 `system/task_*` 줄이 싣는다(그 줄에는 이 칸이 없다).
-        if v["parent_tool_use_id"].is_string() {
-            return Step::default();
+        // 하위 에이전트의 대화 줄은 버린다(모델만 읽는다) — 진행은 본 대화 쪽 `system/task_*` 줄이 싣는다(그 줄에는 이 칸이 없다).
+        if let Some(parent) = v["parent_tool_use_id"].as_str() {
+            if !self.tile || v["type"] != "assistant" {
+                return Step::default();
+            }
+            return self.on_sub_model(parent, &v["message"]["model"]).map(Step::ev).unwrap_or_default();
         }
         match v["type"].as_str().unwrap_or("") {
             "control_response" => self.on_control_response(&v),

@@ -713,6 +713,8 @@ The AI agents menu holds CLI install status, the start folder, hooks, launch opt
 **Chat form for AI tiles** is on by default. Right-click an agent in the new tile menu to open a local folder in chat form. A normal click opens a terminal by default.
 Turning the setting off keeps existing chat tiles running. Saving writes `chat_tile = false` under `[ai]` only when the setting is off.
 
+**Group tool calls** is on by default. Chat tiles, the side chat and the conversation viewer group finished tool calls into one line per kind (commands, reads, searches, edits, web, todos); click the line to see each call. Subagents and the tool that is still running keep their own lines. Turning it off writes `fold_tools = false` under `[ai]`.
+
 Antigravity (`agy`) has a row there too, after Claude Code and Codex; it runs on this PC only (no remote projects or host arguments). Turning it off also removes it from the side chat's agent choices.
 
 The session server selection and the external server list are saved or reverted with the settings window's **[Save]·[Cancel]**, along with the other options.

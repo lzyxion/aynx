@@ -7,9 +7,15 @@
    * - 코드 블록 단추(`codeActions` — [복사] · [터미널에 넣기])는 닫힌 블록에만 선다 — 자라는 꼬리 글의 닫히지 않은 울타리
    *   (`splitOpenFence`)에는 넘기지 않는다(반쯤 쓴 명령을 넣지 않게).
    * - 말 복사(`copyable`)는 화면의 글만 — 첨부 · 그림 칩 · "잘림" 같은 표식은 넣지 않는다. 답을 아직 쓰는 턴에는 없다.
+   * - 도구 줄 묶기(`[ai] fold_tools` · 판정은 `tool-fold.ts`): 접힌 도구의 `lead` · 알림 줄은 제자리에 그리고, 말 복사는 run 의 마지막 보이는 줄로
+   *   옮긴다(`copyAt`). 알약(`toolPills` — 프로듀서 채팅)이 있으면 묶지 않는다.
    */
   import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import AiGlyph from "$lib/AiGlyph.svelte";
+  import { settings } from "$lib/settings.svelte.js";
+  import { ROLE_ICON, foldTargets, roleShowsName, toolRole, type ToolRole } from "$lib/tool-roles";
+  import { foldTools, foldUnit, type ToolFold } from "$lib/tool-fold";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
   import { splitOpenFence } from "$lib/markdown";
   import { imageSrcsOfTexts } from "$lib/doc-images";
@@ -78,6 +84,7 @@
     itemCard,
     userAction,
     toolTask,
+    agentGlyph = null,
   }: {
     /** 바뀌면(열림 포함) 처음부터 · `null` 이면 아무것도 읽지 않는다 */
     convKey: string | null;
@@ -140,6 +147,8 @@
     userAction?: Snippet<[TranscriptItem]>;
     /** 채팅 타일만 — 그 도구 호출이 띄운 작업의 진행(도는 표시 · 지금 하는 일 · 합계 · 멈춤/실패 표지). 없거나 `null` 이면 보통 줄 */
     toolTask?: (tool: NonNullable<TranscriptItem["tool"]>) => ToolTaskView | null;
+    /** 하위 에이전트 줄의 그림 — 그 대화 CLI 의 `AiGlyph` 이름. 없으면 `ai` 아이콘 */
+    agentGlyph?: string | null;
   } = $props();
 
   const agentCopies = $derived.by(() => {
@@ -161,6 +170,28 @@
   /** 이름표가 있는 것만 번역 — 나머지는 CLI 의 이름 그대로 */
   const toolLabel = (name: string | null) =>
     name === null ? t("board.viewer.tool.result") : name === "imageGeneration" ? t("board.viewer.tool.imageGeneration") : name;
+
+  const ROLE_LABEL = {
+    command: "board.viewer.tool.role.command",
+    read: "board.viewer.tool.role.read",
+    search: "board.viewer.tool.role.search",
+    edit: "board.viewer.tool.role.edit",
+    web: "board.viewer.tool.role.web",
+    todo: "board.viewer.tool.role.todo",
+  } as const;
+  /** MCP · 그 밖은 도구 이름 그대로 */
+  const foldLabel = (g: ToolFold) =>
+    g.role === "mcp" || g.role === "other" || g.role === "agent" ? toolLabel(toolHeadline(g.tools[0]).name) : t(ROLE_LABEL[g.role]);
+  const FOLD_TITLE_MAX = 12;
+  function foldTitle(g: ToolFold): string {
+    const lines = g.tools.slice(0, FOLD_TITLE_MAX).map((x) => x.summary || toolLabel(toolHeadline(x).name));
+    if (g.tools.length > FOLD_TITLE_MAX) lines.push("…");
+    return lines.join("\n");
+  }
+  function foldWhat(g: ToolFold): string {
+    const { names, searches } = foldTargets(g.role, g.tools.map((x) => x.summary));
+    return [...names, ...(searches > 0 ? [t("board.viewer.tool.fold.searches", { n: searches })] : [])].join(" · ");
+  }
 
   const STICK_PX = 32;
 
@@ -278,6 +309,7 @@
     cursor = null;
     failed = null;
     open = new Set();
+    openFolds = new Set();
     loadingOlder = false;
     stuck = true;
     if (!key) {
@@ -421,9 +453,9 @@
 
   // ── 에이전트 머리 · 도구 알약 ──
 
-  /** 머리 · 알약 묶음의 경계는 받은 쪽과 꼬리를 건너 이어진다 */
+  /** 머리 · 알약 · 도구 묶음의 경계는 받은 쪽과 꼬리를 건너 이어진다 */
   const flat = $derived.by(() => {
-    if (!agentHead && !toolPills && !turnBreak) return [];
+    if (!agentHead && !toolPills && !turnBreak && !foldOn) return [];
     return [
       ...shown.map((x) => ({ id: `h${x.k}`, item: x.item as TranscriptItem | null, spinning: running.has(x.k) })),
       ...live.map((r) => ({ id: `l${r.key}`, item: r.item, spinning: r.spinning ?? false })),
@@ -520,6 +552,35 @@
     return !p || openPills.has(`${p.run}:${p.pill}`);
   };
   const toolOpen = (id: string, item: TranscriptItem | null, toggled: boolean) => pillToolOpen(item?.tool, pillRuns.at.has(id), toggled);
+
+  const foldOn = $derived(settings.foldTools && !toolPills);
+  const fold = $derived.by(() => {
+    if (!foldOn) return null;
+    const entries = flat.map((f) => ({
+      id: f.id,
+      item: f.item,
+      running: f.spinning || (!!f.item?.tool && !!toolTask?.(f.item.tool)?.running),
+    }));
+    return foldTools(entries, {
+      cards: new Set([...carded.ks].map((k) => `h${k}`)),
+      busy: activity === "running" || activity === "permission",
+      copies: new Set(agentCopies.keys()),
+    });
+  });
+  const flatItem = $derived(new Map(flat.map((f) => [f.id, f.item])));
+  /** 그 자리의 말 복사 — 접힌 도구에 걸린 것도 여기로 옮겨 온다 */
+  const copyFor = (unit: string): string | null => {
+    const moved = fold?.copyAt.get(unit);
+    return agentCopies.get(moved ?? unit) ?? null;
+  };
+
+  let openFolds = $state<Set<string>>(new Set());
+  function toggleFold(key: string): void {
+    const next = new Set(openFolds);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    openFolds = next;
+  }
 
   let lastLiveUser = "";
   $effect(() => {
@@ -632,6 +693,8 @@
     {@const h = toolHeadline(item.tool)}
     {@const flag = toolFlag(item.tool)}
     {@const task = toolTask?.(item.tool) ?? null}
+    {@const role = toolRole(item.tool.name)}
+    {@const label = toolLabel(h.name)}
     <li class="item tool" class:err={flag === "error"} class:denied={flag === "denied"} data-item="tool">
       <button
         type="button"
@@ -641,20 +704,25 @@
         data-tool-task={task ? (task.running ? "running" : (task.flag?.tone ?? "done")) : undefined}
         onclick={ontoggle}
       >
+        <!-- 도는 표시는 펼침 표시 자리에 선다 -->
         {#if spinning || task?.running}
           <span class="spin" data-tool-running aria-hidden="true"></span>
-        {:else if task?.done}
-          <span class="tdone" aria-hidden="true"><UiIcon name="check" size={12} /></span>
+        {:else}
+          <span class="chev" aria-hidden="true"
+            ><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span
+          >
         {/if}
-        <span class="chev" aria-hidden="true"
-          ><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span
-        >
-        <span class="tname">{toolLabel(h.name)}</span>
-        {#if h.summary}<span class="tsum">— {h.summary}</span>{/if}
+        {@render roleGlyph(role, label)}
+        {#if roleShowsName(role)}<span class="tname">{label}</span>{/if}
+        {#if task?.type}<span class="ttype" title={task.type.title} data-tool-task-type={task.type.title}>{task.type.text}</span>{/if}
+        {#if task?.model}<span class="tmdl" title={task.model.title} data-tool-task-model={task.model.title}>{task.model.text}</span>{/if}
+        <!-- Codex 는 맡긴 일 글이 곧 종류(task_name)라 같은 글을 두 번 보이지 않는다 -->
+        {#if h.summary && !(role === "agent" && task?.type && h.summary.trim() === task.type.title.trim())}<span class="tsum" class:task={role === "agent"}>{h.summary}</span>{/if}
         {#if task?.activity}<span class="tact" data-tool-task-activity>· {task.activity}</span>{/if}
         {#if task?.flag}<span class="tflag" class:denied={task.flag.tone === "stopped"} data-tool-task-flag={task.flag.tone}>{task.flag.text}</span>
         {:else if flag === "denied"}<span class="tflag denied" data-tool-denied>{t("board.viewer.tool.denied")}</span>
         {:else if flag === "error"}<span class="tflag">{t("board.viewer.tool.error")}</span>{/if}
+        {#if task?.done}<span class="tdone" aria-hidden="true"><UiIcon name="check" size={12} /></span>{/if}
         {#if task?.stats}<span class="tstat" data-tool-task-stats>{task.stats}</span>{/if}
       </button>
       {#if expanded}
@@ -674,6 +742,49 @@
         </div>
       {/if}
       {#if copyText !== null}{@render msgCopy(copyText, "agent")}{/if}
+    </li>
+  {/if}
+{/snippet}
+
+{#snippet roleGlyph(role: ToolRole, label: string)}
+  <span class="kic" role="img" aria-label={label} title={label}>
+    {#if role !== "agent"}<UiIcon name={ROLE_ICON[role]} size={14} />
+    {:else if agentGlyph}<AiGlyph name={agentGlyph} size={14} />
+    {:else}<UiIcon name="ai" size={14} />{/if}
+  </span>
+{/snippet}
+
+{#snippet foldRow(g: ToolFold, anchor: string)}
+  {@const expanded = openFolds.has(g.key)}
+  {@const label = foldLabel(g)}
+  {@const what = foldWhat(g)}
+  {@const copy = copyFor(foldUnit(anchor))}
+  <li class="item tool fold" data-item="tool-fold">
+    <button type="button" class="tline" aria-expanded={expanded} title={foldTitle(g)} data-tool-fold={g.role} onclick={() => toggleFold(g.key)}>
+      <span class="chev" aria-hidden="true"><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span>
+      <span class="kic" aria-hidden="true"><UiIcon name={g.role === "agent" ? "ai" : ROLE_ICON[g.role]} size={14} /></span>
+      <span class="tname">{label}</span>
+      <span class="cnt" data-tool-fold-count>{g.ids.length}</span>
+      {#if g.failed > 0}<span class="tflag" data-tool-fold-failed>{t("board.viewer.tool.fold.failed", { n: g.failed })}</span>{/if}
+      {#if g.denied > 0}<span class="tflag denied" data-tool-fold-denied>{t("board.viewer.tool.fold.denied", { n: g.denied })}</span>{/if}
+      {#if what}<span class="srcs">{what}</span>{/if}
+    </button>
+    {#if copy !== null}{@render msgCopy(copy, "agent")}{/if}
+  </li>
+  {#if expanded}
+    <li class="item sub-rows" data-tool-fold-rows={g.role}>
+      <ol class="sub">
+        {#each g.ids as id (id)}
+          {@const it = flatItem.get(id)}
+          {#if it && id.startsWith("h")}
+            {@const k = Number(id.slice(1))}
+            {@render row(it, open.has(k), () => toggle(k), false)}
+          {:else if it}
+            {@const key = id.slice(1)}
+            {@render row(it, openLive.has(key), () => toggleLive(key), false)}
+          {/if}
+        {/each}
+      </ol>
     </li>
   {/if}
 {/snippet}
@@ -766,8 +877,12 @@
           {@render lead(`h${k}`)}
           {#if carded.ks.has(k) && itemCard}
             <li class="item card" data-item="card">{@render itemCard(item, k === carded.last)}</li>
+          {:else if fold?.at.has(`h${k}`)}
+            {@render foldRow(fold.at.get(`h${k}`)!, `h${k}`)}
+          {:else if fold?.hidden.has(`h${k}`)}
+            <!-- 묶음에 접혔다 -->
           {:else if item.role !== "tool" || toolShown(`h${k}`)}
-            {@render row(item, toolOpen(`h${k}`, item, open.has(k)), () => toggle(k), running.has(k), false, null, false, [], marks.get(k) ?? null, agentCopies.get(`h${k}`) ?? null, [], true)}
+            {@render row(item, toolOpen(`h${k}`, item, open.has(k)), () => toggle(k), running.has(k), false, null, false, [], marks.get(k) ?? null, copyFor(`h${k}`), [], true)}
           {/if}
           {#each notePlace.after.get(k) ?? [] as nk (nk)}
             <li class="item" class:card={!noteUser.has(nk)} class:user={noteUser.has(nk)} data-item="note">{@render noteCard?.(nk)}</li>
@@ -780,6 +895,10 @@
           {@render lead(`l${r.key}`)}
           {#if r.item && r.item.role === "tool" && !toolShown(`l${r.key}`)}
             <!-- 알약에 접혔다 -->
+          {:else if fold?.at.has(`l${r.key}`)}
+            {@render foldRow(fold.at.get(`l${r.key}`)!, `l${r.key}`)}
+          {:else if fold?.hidden.has(`l${r.key}`)}
+            <!-- 묶음에 접혔다 -->
           {:else if r.item}
             {@render row(
               r.item,
@@ -791,7 +910,7 @@
               r.streaming ?? false,
               r.files ?? [],
               null,
-              agentCopies.get(`l${r.key}`) ?? null,
+              copyFor(`l${r.key}`),
               r.sentPics ?? [],
               false,
               r.waiting ?? null,
@@ -1003,6 +1122,7 @@
   .body.avatars .item.assistant,
   .body.avatars .item.tool,
   .body.avatars .item.pills,
+  .body.avatars .item.sub-rows,
   .body.avatars .item.stopped,
   .body.avatars .item.typing {
     margin-left: 42px;
@@ -1271,14 +1391,94 @@
     white-space: nowrap;
   }
 
+  /* 끝난 작업의 체크는 오른쪽 합계 앞 */
   .tdone {
     flex: 0 0 auto;
     display: inline-flex;
+    margin-left: auto;
+    padding-left: var(--space-2);
     color: var(--ok);
   }
 
-  .item.tool.err .tname {
+  .tdone + .tstat {
+    margin-left: 0;
+    padding-left: var(--space-1);
+  }
+
+  .item.tool.err .tname,
+  .item.tool.err .kic {
     color: var(--err);
+  }
+
+  .kic {
+    flex: 0 0 auto;
+    display: inline-flex;
+    color: var(--fg-3);
+  }
+
+  .tsum.task {
+    font-family: var(--font-ui);
+    color: var(--fg-2);
+  }
+
+  .ttype {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 7px;
+    font-size: 11px;
+    font-weight: var(--fw-semibold);
+    color: var(--on-accent-soft);
+    background: var(--accent-soft);
+    border-radius: 999px;
+  }
+
+  /* 좁으면 맡긴 일보다 먼저 줄어 사라진다 */
+  .tmdl {
+    flex: 0 1000 auto;
+    min-width: 0;
+    color: var(--fg-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cnt {
+    flex: 0 0 auto;
+    color: var(--fg-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .srcs {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--fg-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .item.tool + .item.sub-rows,
+  .item.sub-rows + .item.tool {
+    margin-top: calc(-1 * var(--space-3));
+  }
+
+  .sub {
+    list-style: none;
+    margin: 0 0 0 9px;
+    padding: 0 0 0 var(--space-2);
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--line);
+  }
+
+  .sub > .item.tool + .item.tool {
+    margin-top: 0;
+  }
+
+  .body.avatars .sub > .item.tool {
+    margin-left: 0;
   }
 
   /* 거절됨은 실패가 아니다(사람 · 규칙이 막았다) — 빨강 없이 */

@@ -111,6 +111,11 @@ fn count(evs: &[Ev], f: impl Fn(&Ev) -> bool) -> usize {
 fn no_secret(evs: &[Ev]) {
     let s = serde_json::to_string(evs).unwrap();
     assert!(!s.contains("SECRET-SUB"), "{s}");
+    for task in tasks_of(evs) {
+        for label in [&task.agent_type, &task.model, &task.effort].into_iter().flatten() {
+            assert!(!label.contains("SECRET") && !label.contains('\n') && label.len() <= 64, "{label}");
+        }
+    }
 }
 
 fn stdin_id(line: &str) -> u64 {
@@ -164,6 +169,8 @@ fn codex_tile_sub_thread_stays_out_of_the_main_turn() {
     // 하위 스레드 사용량은 작업의 토큰으로만 — `last`(99999)이지 누적 `total`(399999)이 아니다 · 본 스레드 값(23486)은 작업에 없다
     assert_eq!((ts[0].tokens, last.tokens), (None, Some(99999)));
     assert!(ts.iter().all(|t| t.tokens.is_none_or(|n| n == 99999)), "{ts:?}");
+    // 종류 자리 = 이름 마디 · 모델 · 강도는 띄움 항목에서 — 끝까지 유지
+    assert!(ts.iter().all(|t| (t.agent_type.as_deref(), t.model.as_deref(), t.effort.as_deref()) == (Some("ping"), Some("gpt-x"), Some("high"))), "{ts:?}");
     assert!(bg_of(&evs).is_empty(), "앞에서 끝난 에이전트는 백그라운드 목록에 들지 않는다");
     assert!(!evs.iter().any(|e| matches!(e, Ev::TaskTurn { .. })), "Codex 는 스스로 턴을 열지 않는다");
 }

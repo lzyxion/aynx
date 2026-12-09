@@ -515,21 +515,50 @@ fn codex_mcp_alias(item: &Value) -> Option<Ev> {
     (alias != server).then(|| Ev::McpServer { alias, server: server.to_owned() })
 }
 
-/// 실시간 줄(`side_chat::codex` 의 `command` · 줄을 이은 명령)과 같은 이름표 — 코드 모드 · 함수 호출의 `exec_command` 만.
+/// 실시간 줄(`side_chat::{claude,codex,agy}`)과 같은 이름표 — 턴이 끝나 기록 줄로 갈아 끼워도 묶음 줄 글이 바뀌지 않게.
+/// 메신저 카드 · `pending_input` 이 함께 쓰는 [`tool_summary`] 는 건드리지 않고 여기서만 고른다.
 fn shown_tool(name: String, input: &Value) -> (String, String) {
-    match input["cmd"].as_str() {
-        Some(cmd) if name == "exec_command" => {
-            let joined = cmd.split_whitespace().collect::<Vec<_>>().join(" ");
-            let summary = match cap(&joined, SUMMARY_MAX_CHARS) {
-                (t, true) => format!("{}…", t.trim_end()),
-                (t, false) => t,
-            };
-            ("command".to_owned(), summary)
+    let pick = |keys: &[&str]| keys.iter().find_map(|k| input[*k].as_str().filter(|s| !s.trim().is_empty())).map(first_line).unwrap_or_default();
+    match name.as_str() {
+        "exec_command" if input["cmd"].is_string() => ("command".to_owned(), one_line_capped(input["cmd"].as_str().unwrap_or(""))),
+        // 안쪽 호출이 여럿인 코드 모드 조각 — 줄마다 호출이 있을 수 있어 첫 줄만 두지 않는다
+        "exec" if input.is_string() => (name, one_line_capped(input.as_str().unwrap_or(""))),
+        "web__run" => ("webSearch".to_owned(), input["search_query"][0]["q"].as_str().map(first_line).unwrap_or_default()),
+        // `message` 는 암호화된 글이라 읽지 않는다
+        "spawn_agent" => {
+            let summary = pick(&["task_name"]);
+            (name, summary)
+        }
+        "Grep" | "Glob" => {
+            let summary = pick(&["pattern"]);
+            (name, summary)
+        }
+        "run_command" => {
+            let summary = pick(&["CommandLine"]);
+            (name, summary)
+        }
+        "read_file" | "view_file" | "view_file_outline" | "list_dir" => {
+            let summary = pick(&crate::side_chat::agy::PATH_KEYS);
+            (name, summary)
+        }
+        // `Prompt` 는 읽지 않는다(`side_chat::agy` 와 같은 규칙)
+        "invoke_subagent" => {
+            let summary = pick(&["Role", "TypeName"]);
+            (name, summary)
         }
         _ => {
             let summary = tool_summary(input);
             (name, summary)
         }
+    }
+}
+
+/// 줄바꿈까지 공백 하나로 이어 [`SUMMARY_MAX_CHARS`] 에서 자른다.
+fn one_line_capped(s: &str) -> String {
+    let joined = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    match cap(&joined, SUMMARY_MAX_CHARS) {
+        (t, true) => format!("{}…", t.trim_end()),
+        (t, false) => t,
     }
 }
 

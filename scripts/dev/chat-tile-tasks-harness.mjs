@@ -68,7 +68,7 @@ await emit({ t: "task", task: { ...AGENT, activity: "Running cargo test…", too
 await sleep(1300);
 let tl = await toolLine("Agent");
 check("T2 에이전트 줄 — 설명 · 도는 표시 · 지금 하는 일 · 도구 수 · 걸린 시간(도구 결과가 와도 작업이 끝날 때까지 돈다)",
-  [tl?.task, tl?.spin, tl?.sum, tl?.act, /^도구 34 · 12:4\d$/.test(tl?.stats ?? "")], ["running", true, "— 채팅 타일 머리줄 칩", "· Running cargo test…", true]);
+  [tl?.task, tl?.spin, tl?.sum, tl?.act, /^도구 34 · 12:4\d$/.test(tl?.stats ?? "")], ["running", true, "채팅 타일 머리줄 칩", "· Running cargo test…", true]);
 const tick1 = tl?.stats;
 await sleep(2100);
 tl = await toolLine("Agent");
@@ -232,7 +232,7 @@ await emit({ t: "task", task: { ...XA1, activity: "ping -n 6 127.0.0.1", tools: 
 await sleep(1200);
 tl = await toolLine("Agent");
 check("T12 Codex 에이전트 줄 — 이름 마디 · 도는 표시 · 지금 하는 일(명령 글) · 도구 수 · 걸린 시간",
-  [tl?.task, tl?.spin, tl?.sum, tl?.act, /^도구 1 · 0:2\d$/.test(tl?.stats ?? "")], ["running", true, "— ping", "· ping -n 6 127.0.0.1", true]);
+  [tl?.task, tl?.spin, tl?.sum, tl?.act, /^도구 1 · 0:2\d$/.test(tl?.stats ?? "")], ["running", true, "ping", "· ping -n 6 127.0.0.1", true]);
 check("T12 Codex 앞에서 도는 에이전트 — 칩 없음", await bgChipNow(), null);
 await shot("t12-codex-agent-running.png");
 await emit({ t: "task", task: { ...XA1, status: "completed", activity: "ping -n 6 127.0.0.1", tools: 1, ms: 16_847 } }, XTC);
@@ -260,7 +260,7 @@ await ev(`(window.__transcript = { items: ${JSON.stringify(XREC)}, cursor: null 
 await emit({ t: "turnEnded", turn: "x1", outcome: "ok", message: null }, XTC);
 await sleep(1200);
 tl = await toolLine("Agent");
-check("T12 Codex 턴 뒤(기록 줄) — 살아 있는 에이전트 줄은 돈다", [tl?.task, tl?.spin, tl?.sum, tl?.act], ["running", true, "— checks", "· cargo test"]);
+check("T12 Codex 턴 뒤(기록 줄) — 살아 있는 에이전트 줄은 돈다", [tl?.task, tl?.spin, tl?.sum, tl?.act], ["running", true, "checks", "· cargo test"]);
 check("T12 Codex 칩 = 백그라운드 2 · 탭 표식 작업 중", [await bgChipNow(), await xTabDot()], [{ n: "2", word: "백그라운드 2", num: false, ring: true }, "running"]);
 await shot("t12-codex-bg-chip.png");
 await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);

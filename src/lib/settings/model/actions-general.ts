@@ -152,6 +152,10 @@ export function setChatTile(on: boolean) {
   settings.current.ai.chat_tile = on ? undefined : false;
 }
 
+export function setFoldTools(on: boolean) {
+  settings.current.ai.fold_tools = on ? undefined : false;
+}
+
 export function setAiLaunchForm(form: string) {
   settings.current.ai.launch_form = parseLaunchForm(form) === "chat" ? "chat" : undefined;
 }

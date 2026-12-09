@@ -414,6 +414,21 @@ describe("채팅 모양 AI 타일", () => {
   });
 });
 
+describe("도구 호출 묶기 (`[ai] fold_tools`)", () => {
+  it("기본 켜짐 · false만 저장한다", () => {
+    const defaults = emptySettings();
+    for (const value of [undefined, true, false]) {
+      const current = cloneSettings(defaults);
+      current.ai.fold_tools = value;
+      const payload = toPayload(current);
+      expect(sameSettings(defaults, current)).toBe(value !== false);
+      expect(normalizeSettings(current).ai.fold_tools).toBe(value === false ? false : undefined);
+      if (value === false) expect(payload.ai.fold_tools).toBe(false);
+      else expect(payload.ai).not.toHaveProperty("fold_tools");
+    }
+  });
+});
+
 describe("AI 타일을 누르면 여는 모양 (`[ai] launch_form`)", () => {
   it("\"chat\" 만 남고 생략 · 틀린 꼴은 터미널(안 적음)", () => {
     expect(normalizeSettings({ ai: { launch_form: "chat" } }).ai.launch_form).toBe("chat");

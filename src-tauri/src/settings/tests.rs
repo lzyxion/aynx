@@ -114,6 +114,7 @@ fn sample() -> AppSettings {
             mcp_sessions_agents: Some(vec!["codex".to_string()]),
             chat_tile: Some(false),
             launch_form: Some("chat".to_string()),
+            fold_tools: Some(false),
             disabled_agents: vec!["codex".to_string()],
             mcp_servers: vec![crate::agent_mcp::McpServer {
                 project_id: None,
@@ -267,6 +268,22 @@ fn unset_fields_are_not_written() {
     assert!(!text.contains("font_family"), "{text}");
     assert!(!text.contains("chat_tile"), "{text}");
     assert!(!text.contains("launch_form"), "{text}");
+    assert!(!text.contains("fold_tools"), "{text}");
+}
+
+#[test]
+fn fold_tools_only_saves_false() {
+    let tmp = TempDir::new("도구묶기");
+    let path = tmp.path("settings.toml");
+    for (content, saved_off) in [("[ai]\n", false), ("[ai]\nfold_tools = false\n", true), ("[ai]\nfold_tools = true\n", false)] {
+        std::fs::write(&path, content).unwrap();
+        save_at(&path, &load_at(&path)).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(saved.contains("fold_tools = false"), saved_off, "{saved}");
+        if !saved_off {
+            assert!(!saved.contains("fold_tools"), "{saved}");
+        }
+    }
 }
 
 #[test]

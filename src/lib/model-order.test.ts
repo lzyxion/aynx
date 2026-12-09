@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effortLabel, modelLabel, orderModels } from "./model-order";
+import { effortLabel, modelEffortLabel, modelLabel, orderModels } from "./model-order";
 
 describe("orderModels", () => {
   it("Claude 등급 순 — fable > opus > sonnet > haiku", () => {
@@ -141,5 +141,13 @@ describe("effortLabel", () => {
   it("첫 글자만 대문자 · 빈 값은 빈 글", () => {
     expect(["low", "high", "xhigh", "max"].map(effortLabel)).toEqual(["Low", "High", "Xhigh", "Max"]);
     expect(effortLabel("")).toBe("");
+  });
+});
+
+describe("modelEffortLabel", () => {
+  it("하위 에이전트 줄 — 모델 표기 그대로 · 강도는 뒤에", () => {
+    expect(modelEffortLabel("claude-haiku-5-5", null)).toBe("Haiku 5.5");
+    expect(modelEffortLabel("gpt-6.2-astra", "high")).toBe("GPT-6.2-Astra · High");
+    expect(modelEffortLabel("flash_lite", "")).toBe("Flash_lite");
   });
 });

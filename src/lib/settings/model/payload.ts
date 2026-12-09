@@ -187,6 +187,7 @@ export function toPayload(s: AppSettings): AppSettings {
   if (s.ai.codex_no_daemon === false) ai.codex_no_daemon = false;
   if (s.ai.claude_statusline === false) ai.claude_statusline = false;
   if (s.ai.chat_tile === false) ai.chat_tile = false;
+  if (s.ai.fold_tools === false) ai.fold_tools = false;
   if (s.ai.launch_form === "chat") ai.launch_form = "chat";
   if (s.ai.icon_style && s.ai.icon_style !== DEFAULT_AI_ICON_STYLE) ai.icon_style = s.ai.icon_style;
   if (s.ai.avatar_claude && s.ai.avatar_claude !== DEFAULT_AI_AVATARS.claude) ai.avatar_claude = s.ai.avatar_claude;

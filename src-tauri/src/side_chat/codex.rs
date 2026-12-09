@@ -47,7 +47,7 @@ use serde_json::{json, Value};
 
 use super::event::{
     cap, clip, commands_ev, effort_ok, goal_view, image_markdown, mcp_row_name, mcp_summary, model_ok, one_line, push_mcp_row, rewind_error, rewind_ev, semver3,
-    slash_desc, slash_name_ok, str_of, task_id_ok, task_text, tier_ok, tiers_of, tile_input, uuid_ok, word_ok, BgTask, Cli, CompactPhase, Decision, Dropped, Ev,
+    slash_desc, slash_name_ok, str_of, task_id_ok, task_label, task_text, tier_ok, tiers_of, tile_input, uuid_ok, word_ok, BgTask, Cli, CompactPhase, Decision, Dropped, Ev,
     GoalAction, GoalView, McpRow, Mode, Outcome, PermKind, ResolvedBy, ReviewPhase, ReviewTarget, RewindMore, RewindPhase, SessionAllow, SlashCommand, Step,
     TaskView, TileAnswer, Tier, UserImage, BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, MCP_ROWS_MAX,
 };
@@ -1784,19 +1784,11 @@ impl Codex {
         self.tools.insert(item_id.clone());
         let mut evs = vec![Ev::ToolStarted { item: item_id.clone(), name: "Agent".into(), summary: name.clone(), input: None }];
         self.remember_sub(&thread, &thread);
-        let view = TaskView {
-            id: thread.clone(),
-            item: Some(item_id),
-            kind: "agent",
-            background: false,
-            status: "running",
-            description: name,
-            activity: None,
-            tools: None,
-            ms: None,
-            tokens: None,
-            started_at: None,
-        };
+        let mut view = TaskView::running(thread.clone(), Some(item_id), "agent", false, name.clone());
+        // Codex 에는 종류 값이 없다 — 이름 마디를 종류 자리에 쓴다
+        view.agent_type = task_label(&Value::String(name));
+        view.model = task_label(&item["model"]);
+        view.effort = task_label(&item["reasoningEffort"]);
         if self.agents.insert(thread.clone(), view).is_none() {
             self.born += 1;
             self.agent_order.push_back((self.born, thread.clone()));
@@ -1835,19 +1827,7 @@ impl Codex {
     /// 터미널 하나를 백그라운드 작업으로 — 본 스레드 명령이면 그 도구 줄에 싣는다.
     fn term_to_bg(&mut self, id: &str) -> Option<Ev> {
         let t = self.terms.get_mut(id).filter(|t| t.view.is_none())?;
-        t.view = Some(TaskView {
-            id: id.to_string(),
-            item: t.main.then(|| id.to_string()).filter(|s| word_ok(s)),
-            kind: "shell",
-            background: true,
-            status: "running",
-            description: t.description.clone(),
-            activity: None,
-            tools: None,
-            ms: None,
-            tokens: None,
-            started_at: None,
-        });
+        t.view = Some(TaskView::running(id.to_string(), t.main.then(|| id.to_string()).filter(|s| word_ok(s)), "shell", true, t.description.clone()));
         self.enter_bg(id);
         self.task_ev(id)
     }

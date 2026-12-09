@@ -146,7 +146,7 @@
   import { sideChatEffortChoices, sideChatModelChoices } from "$lib/side-chat";
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
   import { cliListsFor } from "$lib/app/chat-tile-seen";
-  import { modelLabel, orderModelsOf } from "$lib/model-order";
+  import { modelEffortLabel, modelLabel, orderModelsOf } from "$lib/model-order";
   import { aiDisplayName } from "$lib/pane-icons";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import { DocImageCache } from "$lib/doc-images.svelte";
@@ -742,7 +742,12 @@
         : line.status === "failed"
           ? { text: t("pane.chatTile.tasks.failed"), tone: "failed" as const }
           : null;
-    return { running: line.running, done: line.status === "completed", activity: line.activity, stats, flag };
+    const tag = line.tag;
+    const type = tag?.type ? { text: tag.type, title: tag.type } : null;
+    const model = tag?.model
+      ? { text: modelEffortLabel(tag.model, tag.effort), title: tag.effort ? `${tag.model} · ${tag.effort}` : tag.model }
+      : null;
+    return { running: line.running, done: line.status === "completed", activity: line.activity, stats, flag, type, model };
   }
 
   const bgView = $derived(live && !live.gone ? bgChip(live.background) : null);
@@ -1872,6 +1877,7 @@
     noteCard={traceCard}
     userAction={rewindAction}
     {toolTask}
+    agentGlyph={target.cli}
     bind:bodyEl
   />
 

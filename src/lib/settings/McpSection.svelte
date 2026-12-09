@@ -36,6 +36,7 @@
     setChatTile,
     setClaudeStatusline,
     setCodexNoDaemon,
+    setFoldTools,
   } from "$lib/settings.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
@@ -276,6 +277,12 @@
     <TipName id="ai-chat-tile" for="ai-chat-tile" label={t("settings.ai.chat_tile.label")} tip={t("settings.ai.chat_tile.note")} />
     <div class="size-row">
       <Toggle id="ai-chat-tile" checked={settings.chatTile} onchange={setChatTile} />
+    </div>
+  </div>
+  <div class="srow">
+    <TipName id="ai-fold-tools" for="ai-fold-tools" label={t("settings.ai.fold_tools.label")} tip={t("settings.ai.fold_tools.note")} />
+    <div class="size-row">
+      <Toggle id="ai-fold-tools" checked={settings.foldTools} onchange={setFoldTools} />
     </div>
   </div>
   <!-- 채팅 모양이 꺼져 있으면 잠근다 — 값은 남지만 런처는 보지 않는다 -->

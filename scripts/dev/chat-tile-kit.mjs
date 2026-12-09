@@ -329,7 +329,8 @@ const stub = (remote, sc = false, agy = false) => `
       if (cmd === 'write_session') return Promise.resolve(null);
       if (cmd === 'resize_session' || cmd === 'claim_session_size') return Promise.resolve(true);
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false }, app: { status_bar: 'bottom', tile_header: 'always' }, automation: { auto_approve: false },
-        projects: { start_screen: 'off' }, ai: { start_dir: 'C:\\\\src\\\\proj' } });
+        // 도구 줄 묶기는 끈다 — 이 하네스들은 도구 줄을 하나씩 본다. 묶음은 project-start-harness 가 본다
+        projects: { start_screen: 'off' }, ai: { start_dir: 'C:\\\\src\\\\proj', fold_tools: false } });
       if (cmd === 'mirror_request') return Promise.resolve(null);
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
       if (cmd === 'plugin:event|unlisten') return Promise.resolve();

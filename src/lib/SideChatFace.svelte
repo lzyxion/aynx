@@ -764,6 +764,7 @@
     emptyText={t("app.chatDock.convo.empty")}
     notes={compactNotes}
     noteCard={compactTrace}
+    agentGlyph={cli}
     bind:bodyEl
   />
   {#if linkNote}{@render linkNote()}{/if}

@@ -311,7 +311,7 @@ pub(crate) enum Ev {
     },
 }
 
-/// 작업 하나 — **허용 목록**: id · 종류 · 설명 · 지금 하는 일 · 수치뿐. 작업 지시(`prompt`) · 마지막 답(`summary`) · 출력 파일 경로 ·
+/// 작업 하나 — **허용 목록**: id · 종류 · 설명 · 지금 하는 일 · 수치 · 에이전트 이름표(종류 · 모델 · 강도)뿐. 작업 지시(`prompt`) · 마지막 답(`summary`) · 출력 파일 경로 ·
 /// 하위 에이전트 줄의 내용은 어댑터가 읽지도 싣지도 않는다.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -332,9 +332,40 @@ pub(crate) struct TaskView {
     pub ms: Option<u64>,
     /// 에이전트 작업의 토큰 수 — 누적이 아니라 그 에이전트의 마지막 요청 크기(Claude `total_tokens` · Codex `last.totalTokens`).
     pub tokens: Option<u64>,
+    /// 에이전트 종류(Claude `subagent_type` · Codex 에이전트 이름 · agy `TypeName`) — [`task_label`] 을 지난 것.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    /// 에이전트 모델 — [`task_label`] 을 지난 것. Claude 는 하위 에이전트의 첫 응답에서 늦게 온다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// 추론 강도(Codex 만) — [`task_label`] 을 지난 것.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// 세션 서버가 처음 본 때(ms · 유닉스 시각) — 어댑터는 채우지 않는다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<u64>,
+}
+
+impl TaskView {
+    /// 새 작업 — 상태는 도는 중 · 수치와 이름표는 비운다.
+    pub(crate) fn running(id: String, item: Option<String>, kind: &'static str, background: bool, description: String) -> Self {
+        TaskView {
+            id,
+            item,
+            kind,
+            background,
+            status: "running",
+            description,
+            activity: None,
+            tools: None,
+            ms: None,
+            tokens: None,
+            agent_type: None,
+            model: None,
+            effort: None,
+            started_at: None,
+        }
+    }
 }
 
 /// 백그라운드 목록 한 줄 — 지금 하는 일은 [`TaskView`] 가 같은 id 로 싣는다.
@@ -361,6 +392,7 @@ pub(crate) struct TaskNote {
 /// 작업 id 상한(바이트) · 설명 · 지금 하는 일 상한(바이트) · 목록 상한.
 pub(crate) const TASK_ID_BYTES: usize = 64;
 const TASK_TEXT_BYTES: usize = 240;
+const TASK_LABEL_BYTES: usize = 64;
 pub(crate) const BG_TASKS_MAX: usize = 32;
 
 /// 작업 id — 1–64 바이트 · ASCII 영숫자와 `-_` 만.
@@ -371,6 +403,12 @@ pub(crate) fn task_id_ok(s: &str) -> bool {
 /// 설명 · 지금 하는 일 — 한 줄 · 240 바이트.
 pub(crate) fn task_text(s: &str) -> String {
     clip(&one_line(s), TASK_TEXT_BYTES).0
+}
+
+/// 종류 · 모델 · 강도 이름표 — 한 줄 · 64 바이트 · 문자열이 아니거나 비면 `None`.
+pub(crate) fn task_label(v: &Value) -> Option<String> {
+    let s = clip(&one_line(v.as_str()?), TASK_LABEL_BYTES).0;
+    (!s.is_empty()).then_some(s)
 }
 
 /// CLI 의 `task_type` — 모르는 값은 "other".

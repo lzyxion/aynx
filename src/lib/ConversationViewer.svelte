@@ -346,6 +346,7 @@
       {convKey}
       fetchPage={pageOf}
       {failureOf}
+      agentGlyph={conv.agent}
       bind:bodyEl
       onloaded={() => bodyEl?.focus({ preventScroll: true })}
     />

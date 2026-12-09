@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import type { TranscriptItem } from "$lib/context";
+import { foldTools, foldUnit, type FoldEntry } from "./tool-fold";
+
+const tool = (id: string, name: string, over: { error?: boolean; denied?: boolean; running?: boolean } = {}): FoldEntry => ({
+  id,
+  running: over.running ?? false,
+  item: {
+    role: "tool",
+    text: null,
+    truncated: false,
+    images: 0,
+    at: null,
+    tool: { name, summary: id, input: null, inputTruncated: false, output: "ok", outputTruncated: false, error: over.error ?? false, denied: over.denied },
+  },
+});
+const say = (id: string, role: TranscriptItem["role"] = "assistant"): FoldEntry => ({
+  id,
+  running: false,
+  item: { role, text: "글", truncated: false, images: 0, at: null, tool: null },
+});
+const card = (id: string): FoldEntry => ({ id, item: null, running: false });
+const none = { cards: new Set<string>(), busy: false, copies: new Set<string>() };
+const order = (l: ReturnType<typeof foldTools>, flat: FoldEntry[]) =>
+  flat.flatMap((f) => (l.at.has(f.id) ? [`${l.at.get(f.id)!.role}:${l.at.get(f.id)!.ids.length}`] : l.hidden.has(f.id) ? [] : [f.id]));
+
+describe("foldTools", () => {
+  it("역할마다 한 줄 · 첫 도구 자리 · 하나뿐이어도 묶는다 · 에이전트는 제 차례 자리", () => {
+    const flat = [say("a"), tool("1", "Bash"), tool("2", "Read"), tool("3", "Agent"), tool("4", "Bash"), tool("5", "Grep"), say("b")];
+    const l = foldTools(flat, none);
+    expect(order(l, flat)).toEqual(["a", "command:2", "read:1", "3", "search:1", "b"]);
+    expect(l.at.get("1")!.ids).toEqual(["1", "4"]);
+  });
+
+  it("사람 말 · 글 · 중단 줄 · 카드 줄은 run 을 끊는다 · item 없는 줄은 끊지 않는다", () => {
+    const flat = [tool("1", "Bash"), say("u", "user"), tool("2", "Bash"), card("c"), tool("3", "Bash"), say("i", "interrupted"), tool("4", "Bash"), tool("p", "ExitPlanMode"), tool("5", "Bash")];
+    const l = foldTools(flat, { ...none, cards: new Set(["p"]) });
+    expect([...l.at.values()].map((g) => g.ids)).toEqual([["1"], ["2", "3"], ["4"], ["5"]]);
+    expect(l.hidden.has("p")).toBe(false);
+  });
+
+  it("MCP · 그 밖은 이름마다 따로", () => {
+    const flat = [tool("1", "mcp__a__x"), tool("2", "mcp__a__y"), tool("3", "mcp__a__x"), tool("4", "Foo"), tool("5", "Bar")];
+    const l = foldTools(flat, none);
+    expect([...l.at.values()].map((g) => [g.name, g.ids.length])).toEqual([
+      ["mcp__a__x", 2],
+      ["mcp__a__y", 1],
+      ["Foo", 1],
+      ["Bar", 1],
+    ]);
+  });
+
+  it("실패 · 거절을 센다(낱개로 빼지 않는다)", () => {
+    const flat = [tool("1", "Bash", { error: true }), tool("2", "Bash", { denied: true, error: true }), tool("3", "Bash")];
+    const g = foldTools(flat, none).at.get("1")!;
+    expect([g.ids.length, g.failed, g.denied]).toEqual([3, 1, 1]);
+  });
+
+  it("도는 도구는 제 줄 · 턴이 도는 동안 맨 끝 run 의 마지막 도구도", () => {
+    const flat = [say("a"), tool("1", "Bash"), tool("2", "Bash"), tool("3", "Bash")];
+    expect(order(foldTools(flat, { ...none, busy: true }), flat)).toEqual(["a", "command:2", "3"]);
+    expect(order(foldTools(flat, none), flat)).toEqual(["a", "command:3"]);
+    const running = [say("a"), tool("1", "Bash"), tool("2", "Bash", { running: true }), card("c")];
+    expect(order(foldTools(running, { ...none, busy: true }), running)).toEqual(["a", "command:1", "2", "c"]);
+  });
+
+  it("맨 끝이 글이면 마지막 도구도 접힌다", () => {
+    const flat = [tool("1", "Bash"), tool("2", "Read"), say("b")];
+    expect(order(foldTools(flat, { ...none, busy: true }), flat)).toEqual(["command:1", "read:1", "b"]);
+  });
+
+  it("접힌 도구의 말 복사는 run 의 마지막 보이는 자리로", () => {
+    const flat = [tool("1", "Bash"), tool("2", "Agent"), tool("3", "Read"), tool("4", "Bash")];
+    expect(foldTools(flat, { ...none, copies: new Set(["4"]) }).copyAt).toEqual(new Map([[foldUnit("3"), "4"]]));
+    const own = [tool("1", "Bash"), tool("2", "Agent")];
+    expect(foldTools(own, { ...none, copies: new Set(["1"]) }).copyAt).toEqual(new Map([["2", "1"]]));
+    expect(foldTools(own, { ...none, copies: new Set(["2"]) }).copyAt.size).toBe(0);
+  });
+
+  it("묶음 열쇠는 run 첫 도구로 — 뒤에 도구가 붙어도 그대로", () => {
+    const a = foldTools([tool("1", "Bash"), tool("2", "Read")], none);
+    const b = foldTools([tool("1", "Bash"), tool("2", "Read"), tool("3", "Bash")], none);
+    expect([...a.at.values()].map((g) => g.key)).toEqual([...b.at.values()].map((g) => g.key));
+  });
+});

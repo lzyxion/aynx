@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde_json::{json, Value};
 
 use super::event::{
-    cap, clip, commands_ev, effort_ok, model_ok, one_line, semver3, slash_desc, slash_name_ok, str_of, task_id_ok, task_text, tile_input, uuid_ok, word_ok,
+    cap, clip, commands_ev, effort_ok, model_ok, one_line, semver3, slash_desc, slash_name_ok, str_of, task_id_ok, task_label, task_text, tile_input, uuid_ok, word_ok,
     BgTask, Cli, CompactPhase, Decision, Dropped, Ev, Mode, Outcome, PermKind, ResolvedBy, SlashCommand, Step, Steer, TaskView, TileAnswer, UserImage,
     BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, FILE_REF_PREFIX, HINT_BYTES,
 };
@@ -528,19 +528,7 @@ impl Agy {
         let mut evs = Vec::new();
         for id in ready_ids {
             let Some(sh) = self.open_shells.remove(&id) else { continue };
-            let view = TaskView {
-                id: id.clone(),
-                item: Some(id),
-                kind: "shell",
-                background: true,
-                status: "running",
-                description: sh.description,
-                activity: None,
-                tools: None,
-                ms: None,
-                tokens: None,
-                started_at: None,
-            };
+            let view = TaskView::running(id.clone(), Some(id), "shell", true, sh.description);
             self.remember_task(view.clone());
             evs.push(Ev::Task { task: view });
         }
@@ -890,19 +878,9 @@ impl Agy {
                             self.open_shells.insert(id.clone(), OpenShell { description: shell_desc(u), pending: status == "pending" });
                         }
                         "invoke_subagent" if status != "failed" => {
-                            let view = TaskView {
-                                id: id.clone(),
-                                item: Some(id.clone()),
-                                kind: "agent",
-                                background: true,
-                                status: "running",
-                                description: subagent_desc(u),
-                                activity: None,
-                                tools: None,
-                                ms: None,
-                                tokens: None,
-                                started_at: None,
-                            };
+                            let mut view = TaskView::running(id.clone(), Some(id.clone()), "agent", true, subagent_desc(u));
+                            view.agent_type = task_label(&raw_input(u)["TypeName"]);
+                            view.model = task_label(&raw_input(u)["Model"]);
                             self.remember_task(view.clone());
                             evs.push(Ev::Task { task: view });
                             evs.extend(self.bg_ev());
@@ -1039,9 +1017,12 @@ fn subagent_desc(u: &Value) -> String {
     task_text(&text)
 }
 
+/// 하위 에이전트 줄은 `Role`(없으면 `TypeName`)만 — 종류는 칩으로 따로 보인다. 기록 보기(`agent_transcript::shown_tool`)와 같은 칸.
 fn tool_summary(name: &str, u: &Value) -> String {
     if name == "invoke_subagent" {
-        return subagent_desc(u);
+        let raw = raw_input(u);
+        let picked = ["Role", "TypeName"].into_iter().find_map(|k| raw[k].as_str().map(str::trim).filter(|s| !s.is_empty()));
+        return picked.map(one_line).unwrap_or_default();
     }
     one_line(u["title"].as_str().unwrap_or(""))
 }
@@ -1077,12 +1058,11 @@ fn tool_output(u: &Value) -> Option<String> {
 /// 읽기 · 검색 권한 카드의 대상 경로 한 줄 — `locations[0].path` 또는 인자의 경로 칸.
 fn read_target(tc: &Value, raw: &Value) -> Option<String> {
     let loc = tc["locations"].as_array().and_then(|a| a.first()).and_then(|x| str_of(&x["path"]));
-    loc.or_else(|| {
-        ["Path", "AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath", "path"]
-            .into_iter()
-            .find_map(|k| str_of(&raw[k]))
-    })
+    loc.or_else(|| PATH_KEYS.into_iter().find_map(|k| str_of(&raw[k])))
 }
+
+/// 도구 인자의 경로 칸 — 기록 보기(`agent_transcript::shown_tool`)도 이 차례로 읽는다.
+pub(crate) const PATH_KEYS: [&str; 6] = ["Path", "AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath", "path"];
 
 /// 파일 편집 카드 — `content` 의 `diff` 항목(`oldText` 없음 = 새 파일)을 줄 단위 unified 로(옛 줄 전부 `-` · 새 줄 전부 `+` — 최소 diff 가 아니다).
 /// 상한을 넘으면 패치를 줄여 `patchTruncated`. diff 항목이 없으면 `None`.

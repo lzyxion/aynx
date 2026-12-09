@@ -75,6 +75,11 @@ fn no_secret(evs: &[Ev]) {
     let task_evs: Vec<&Ev> = evs.iter().filter(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. } | Ev::TaskTurn { .. })).collect();
     let t = serde_json::to_string(&task_evs).unwrap();
     assert!(!t.contains("SECRET-"), "{t}");
+    for task in tasks_of(evs) {
+        for label in [&task.agent_type, &task.model, &task.effort].into_iter().flatten() {
+            assert!(!label.contains("SECRET") && !label.contains('\n') && label.len() <= 64, "{label}");
+        }
+    }
 }
 
 fn rid_of(step: &Step) -> String {
@@ -100,13 +105,17 @@ fn claude_tile_foreground_agent_progress() {
     let started = evs.iter().find_map(|e| if let Ev::ToolStarted { name, summary, item, .. } = e { Some((name.as_str(), summary.as_str(), item.as_str())) } else { None });
     assert_eq!(started, Some(("Agent", "Run ping command", "toolu_fake0001")), "요약 = input.description");
     let ts = tasks_of(&evs);
-    assert_eq!(ts.len(), 3, "시작 · 진행 · 끝 — 하위 에이전트의 셸은 빠진다: {ts:?}");
+    assert_eq!(ts.len(), 4, "시작 · 진행 · 모델 · 끝 — 하위 에이전트의 셸은 빠진다: {ts:?}");
     assert!(ts.iter().all(|t| t.item.as_deref() == Some("toolu_fake0001") && t.kind == "agent" && !t.background));
     assert_eq!((ts[0].status, ts[0].description.as_str(), ts[0].started_at), ("running", "Run ping command", None));
     assert_eq!((ts[1].activity.as_deref(), ts[1].tools, ts[1].ms), (Some("Running Ping localhost six times"), Some(1), Some(1668)));
-    assert_eq!((ts[2].status, ts[2].tools, ts[2].ms), ("completed", Some(1), Some(10403)));
+    assert_eq!((ts[3].status, ts[3].tools, ts[3].ms), ("completed", Some(1), Some(10403)));
     // 토큰 = `usage.total_tokens`(그 에이전트의 마지막 응답 크기) · 시작 줄에는 없다
-    assert_eq!((ts[0].tokens, ts[1].tokens, ts[2].tokens), (None, Some(24837), Some(28651)));
+    assert_eq!((ts[0].tokens, ts[1].tokens, ts[3].tokens), (None, Some(24837), Some(28651)));
+    // 종류는 시작부터 · 모델은 하위 에이전트의 첫 응답에서(갱신 한 번) · 강도는 Claude 에 없다
+    assert!(ts.iter().all(|t| t.agent_type.as_deref() == Some("general-purpose") && t.effort.is_none()));
+    assert_eq!(ts.iter().map(|t| t.model.as_deref()).collect::<Vec<_>>(), [None, None, Some("claude-haiku-5-5"), Some("claude-haiku-5-5")]);
+    assert_eq!(ts[2].status, "running");
     assert!(bg_of(&evs).is_empty() && !evs.iter().any(|e| matches!(e, Ev::TaskTurn { .. })));
     // 하위 에이전트의 도구 결과는 본 대화 줄이 아니다 · 그 에이전트의 권한 요청은 카드로 온다
     let finished: Vec<&str> = evs.iter().filter_map(|e| if let Ev::ToolFinished { item, .. } = e { Some(item.as_str()) } else { None }).collect();
@@ -151,6 +160,8 @@ fn claude_tile_background_agent_and_auto_turn() {
     let ts = tasks_of(&evs);
     assert!(ts[0].background && ts[0].status == "running" && ts[0].item.as_deref() == Some("toolu_fake0001"));
     assert_eq!(ts.last().unwrap().status, "completed");
+    assert!(ts.iter().all(|t| t.agent_type.as_deref() == Some("general-purpose")));
+    assert_eq!(ts.last().unwrap().model.as_deref(), Some("claude-haiku-5-5"));
     // 첫 턴은 사람 턴 · 마지막 턴은 CLI 가 연 턴 — 표시 줄 하나 · 말풍선 짝 없음
     let starts = evs.iter().filter(|e| matches!(e, Ev::TurnStarted { .. })).count();
     assert_eq!(starts, 2);
@@ -309,6 +320,21 @@ fn claude_tile_task_fields_are_clipped() {
     let tok = |a: &mut Claude, usage: Value| tasks_of(&a.on_line(&json!({"type": "system", "subtype": "task_progress", "task_id": "t1", "description": "y", "usage": usage}).to_string()).evs)[0].tokens;
     assert_eq!(tok(&mut a, json!({"total_tokens": 500, "tool_uses": 1})), Some(500));
     assert_eq!(tok(&mut a, json!({"tool_uses": 2})), Some(500));
+    // 종류 · 모델은 한 줄 · 64 바이트 · 모델은 그 작업 도구 id 의 하위 응답 첫 줄에서 한 번만
+    let sub = |a: &mut Claude, parent: &str, model: &str| {
+        a.on_line(&json!({"type": "assistant", "parent_tool_use_id": parent, "message": {"model": model, "role": "assistant", "content": [{"type": "text", "text": "SECRET-SUB-ANSWER"}]}}).to_string()).evs
+    };
+    assert!(sub(&mut a, "toolu_other", "m").is_empty(), "모르는 도구 id");
+    let s = a.on_line(&json!({"type": "system", "subtype": "task_started", "task_id": "t2", "tool_use_id": "toolu_2", "task_type": "local_agent",
+        "description": "d", "subagent_type": format!("ty\npe{long}")}).to_string());
+    let t = tasks_of(&s.evs)[0].clone();
+    assert!(t.agent_type.as_deref().is_some_and(|x| x.starts_with("ty pe") && x.len() <= 64), "{t:?}");
+    let s = sub(&mut a, "toolu_2", "claude-sub-model");
+    no_secret(&s);
+    assert_eq!(tasks_of(&s).iter().map(|t| (t.id.as_str(), t.model.as_deref())).collect::<Vec<_>>(), [("t2", Some("claude-sub-model"))]);
+    assert!(sub(&mut a, "toolu_2", "claude-sub-model").is_empty() && sub(&mut a, "toolu_2", "other").is_empty(), "한 번만");
+    let p = a.on_line(&json!({"type": "system", "subtype": "task_progress", "task_id": "t2", "description": "y"}).to_string());
+    assert_eq!(tasks_of(&p.evs)[0].model.as_deref(), Some("claude-sub-model"), "진행 줄이 지우지 않는다");
     let s = a.on_line(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": (0..40).map(|i| json!({"task_id": format!("t{i}"), "task_type": "local_bash", "description": "d"})).collect::<Vec<_>>()}).to_string());
     assert_eq!(bg_of(&s.evs)[0].len(), BG_TASKS_MAX);
 }

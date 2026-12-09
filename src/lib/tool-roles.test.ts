@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { foldTargets, roleShowsName, toolRole } from "./tool-roles";
+
+describe("toolRole", () => {
+  it("CLI 마다 다른 이름을 같은 역할로", () => {
+    for (const n of ["Bash", "PowerShell", "command", "shell", "exec_command", "exec", "run_command"]) expect(toolRole(n), n).toBe("command");
+    for (const n of ["Read", "view_file"]) expect(toolRole(n), n).toBe("read");
+    for (const n of ["Grep", "Glob", "grep_search"]) expect(toolRole(n), n).toBe("search");
+    for (const n of ["Edit", "Write", "MultiEdit", "NotebookEdit", "fileChange", "apply_patch", "write_file", "replace_file_content", "write_to_file"])
+      expect(toolRole(n), n).toBe("edit");
+    for (const n of ["WebFetch", "WebSearch", "webSearch", "web_search"]) expect(toolRole(n), n).toBe("web");
+    for (const n of ["TodoWrite", "update_plan"]) expect(toolRole(n), n).toBe("todo");
+    for (const n of ["Agent", "Task", "invoke_subagent"]) expect(toolRole(n), n).toBe("agent");
+  });
+
+  it("mcp__ 는 MCP · 모르는 이름 · 빈 이름 · Object 의 이름은 그 밖", () => {
+    expect(toolRole("mcp__aynx__list_sessions")).toBe("mcp");
+    for (const n of ["ExitPlanMode", "imageGeneration", "", "constructor", "toString", "bash"]) expect(toolRole(n), n).toBe("other");
+    expect(roleShowsName("mcp") && roleShowsName("other") && !roleShowsName("read")).toBe(true);
+  });
+});
+
+describe("foldTargets", () => {
+  it("읽기 · 수정 = 파일 이름 · 요약의 여러 경로를 나눈다 · 같은 이름은 윗폴더까지", () => {
+    expect(foldTargets("read", ["scripts/dev/README.md", "C:\\p\\src\\lib\\PaneHost.svelte", "scripts/dev/README.md"]).names).toEqual(["README.md", "PaneHost.svelte"]);
+    expect(foldTargets("edit", ["src/i18n/ko/pane.ts, src/i18n/en/pane.ts", "src/web_tile.rs"]).names).toEqual(["ko/pane.ts", "en/pane.ts", "web_tile.rs"]);
+  });
+
+  it("명령 = 첫 낱말 둘 · 둘째가 - 로 시작하면 첫 낱말만", () => {
+    expect(foldTargets("command", ["npm run tauri dev", "npm run check", "git status", "ls -la", "node scripts/dev/cdp.mjs eval x"]).names).toEqual([
+      "npm run",
+      "git status",
+      "ls",
+      "node scripts/dev/cdp.mjs",
+    ]);
+  });
+
+  it("Antigravity 제목 꼴 `File …` 은 접두를 떼고 경로로", () => {
+    expect(foldTargets("read", ["File package.json", "File /C:/proj/probe.txt", "File AGENTS.md"]).names).toEqual(["package.json", "probe.txt", "AGENTS.md"]);
+  });
+
+  it("Codex 코드 모드 조각 = 안쪽 exec_command 명령마다 머리 · 잘린 글자열도 · 그런 호출이 없으면 없다", () => {
+    const multi =
+      'const results = await Promise.allSettled([tools.exec_command({cmd:"Get-Content -LiteralPath package.json -TotalCount 20"}),tools.exec_command({cmd:"Get-Content -LiteralPath AGE…';
+    expect(foldTargets("command", [multi]).names).toEqual(["Get-Content"]);
+    const lines = 'text(await tools.exec_command({cmd:"git status --short"})); text(await tools.exec_command({cmd:"git nosuchcmd"}));';
+    expect(foldTargets("command", [lines, "npm run check"]).names).toEqual(["git status", "git nosuchcmd", "npm run"]);
+    expect(foldTargets("command", ['const results = await Promise.allSettled([tools.web__run({search_query:[{q:"x"}]})]);']).names).toEqual([]);
+  });
+
+  it("찾기 = 찾은 글을 짧게", () => {
+    const { names } = foldTargets("search", ["http · https 만", "a".repeat(40)]);
+    expect(names[0]).toBe("http · https 만");
+    expect(names[1].length).toBeLessThanOrEqual(24);
+    expect(names[1].endsWith("…")).toBe(true);
+  });
+
+  it("웹 = 주소면 호스트(www. 뺌) · 검색어는 센다", () => {
+    expect(foldTargets("web", ["https://www.svelte.dev/docs/svelte/snippet", "svelte 5 snippet props", "github.com/sveltejs/svelte/issues/97", "svelte"])).toEqual({
+      names: ["svelte.dev", "github.com"],
+      searches: 2,
+    });
+  });
+
+  it("여덟 개에서 멈춘다 · 할 일 · MCP · 그 밖은 없다", () => {
+    expect(foldTargets("read", Array.from({ length: 12 }, (_, i) => `f${i}.ts`)).names).toHaveLength(8);
+    for (const r of ["todo", "mcp", "other"] as const) expect(foldTargets(r, ["x"]).names).toEqual([]);
+  });
+});

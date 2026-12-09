@@ -987,7 +987,8 @@ fn agy_subagent_tracks_lifecycle_activity_and_never_leaks_prompt() {
         .iter()
         .filter_map(|e| if let Ev::ToolStarted { name, summary, .. } = e { Some((name.as_str(), summary.as_str())) } else { None })
         .collect();
-    assert_eq!(started, vec![("invoke_subagent", "File Reader (research)")]);
+    // 줄 요약은 `Role` 만 — 종류는 칩으로 따로 보이고, 백그라운드 목록 설명(아래)은 종류까지 붙인다
+    assert_eq!(started, vec![("invoke_subagent", "File Reader")]);
     assert_eq!(out.evs.iter().filter(|e| matches!(e, Ev::ToolFinished { .. })).count(), 1);
 
     // 하위 에이전트의 권한 요청은 정상적으로 카드로 나고 답할 수 있다
@@ -1004,6 +1005,8 @@ fn agy_subagent_tracks_lifecycle_activity_and_never_leaks_prompt() {
     assert_eq!(tasks[3].status, "completed");
     // 도구 수 · 토큰은 싣지 않는다 — agy 는 하위 도구 호출을 일부만 알리고 토큰은 주지 않는다
     assert!(tasks.iter().all(|t| t.tools.is_none() && t.tokens.is_none()), "{tasks:?}");
+    // 종류 = `TypeName` · 모델 = `Model` · 강도는 없다 — 끝까지 유지 · 지시 원문은 새 칸에도 없다
+    assert!(tasks.iter().all(|t| (t.agent_type.as_deref(), t.model.as_deref(), t.effort.as_deref()) == (Some("research"), Some("flash_lite"), None)), "{tasks:?}");
 
     let bgs: Vec<&Vec<BgTask>> = out.evs.iter().filter_map(|e| if let Ev::BackgroundTasks { tasks } = e { Some(tasks) } else { None }).collect();
     assert_eq!(bgs.len(), 2);
@@ -1016,6 +1019,24 @@ fn agy_subagent_tracks_lifecycle_activity_and_never_leaks_prompt() {
     let cleared_bg = out.evs.iter().rposition(|e| matches!(e, Ev::BackgroundTasks { tasks } if tasks.is_empty())).unwrap();
     let ended = out.evs.iter().position(|e| matches!(e, Ev::TurnEnded { .. })).unwrap();
     assert!(finished_task < cleared_bg && cleared_bg < ended);
+}
+
+/// `Role` 이 없으면 `TypeName` · 둘 다 없으면 빈 요약 — `Prompt` 로 메우지 않는다.
+#[test]
+fn agy_subagent_row_summary_falls_back_to_type_name_only() {
+    let mut a = ready_tile();
+    let _id = send(&mut a, "delegate");
+    let started = |a: &mut Agy, call: &str, raw: Value| -> Vec<String> {
+        let line = json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": SID, "update": {
+                "sessionUpdate": "tool_call", "toolCallId": call, "name": "invoke_subagent", "status": "in_progress", "rawInput": raw
+            }}
+        });
+        a.on_line(&line.to_string()).evs.into_iter().filter_map(|e| if let Ev::ToolStarted { summary, .. } = e { Some(summary) } else { None }).collect()
+    };
+    assert_eq!(started(&mut a, "call_sub_a", json!({"Prompt": "SECRET", "TypeName": "research"})), ["research"]);
+    assert_eq!(started(&mut a, "call_sub_b", json!({"Prompt": "SECRET", "Role": "  "})), [""]);
 }
 
 #[test]
