@@ -144,14 +144,15 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/aynx-release.jks"
           [ -s "$RUNNER_TEMP/aynx-release.jks" ] || { echo "::error::ANDROID_KEYSTORE_BASE64 did not decode to a file"; exit 1; }
 
-      # gradlew 는 저장소에서 실행 비트가 없어 bash 로 부른다.
+      # gradlew 는 저장소에서 실행 비트가 없어 bash 로 부른다. 단위 시험은 debug 변형에만 있고(`testReleaseUnitTest` 는 없는 태스크)
+      # 이 커밋의 main CI 가 이미 돌렸다.
       - name: build (signed release)
         env:
           AYNX_ANDROID_KEYSTORE: ${{ runner.temp }}/aynx-release.jks
           AYNX_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           AYNX_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           AYNX_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: bash ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+        run: bash ./gradlew --no-daemon assembleRelease
 
       - name: verify signature and version
         id: verify
