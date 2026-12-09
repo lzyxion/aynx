@@ -12,6 +12,22 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-10
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and conversation titles in chat tile alerts need the new one.
+
+### What's new
+
+- **Android app**: `Aynx_0.1.15_android.apk` opens the remote window on a phone with Android 10 or later and Tailscale. It adds phone notifications, optional biometric unlock, saving downloads and receiving text or files shared from other apps into a tile's input box. See [Android app](https://github.com/lzyxion/aynx/blob/main/docs/user/remote-web.md#android-app).
+- **Phone alerts in the background**: with **Stay connected in the background** on, the Android app keeps getting turn finished, failed, permission and plan approval alerts after Android pauses it and after the remote window locks. Its ongoing notification counts running, waiting and finished AI tiles.
+- **Settings › Notifications**: app and OS notifications moved to their own screen. Messengers and the **Aynx phone app** are listed together as remote alerts and follow one set of rules. A bot channel's switch now also turns talking to the bot on and off.
+- **Messenger alerts from AI tiles**: turn finished, failed and permission alerts now also arrive while the window is closed to the tray, and only once when several remote windows are open. The summary line shows only how long the turn took. Orchestration alerts arrive from the tray too.
+- **Fewer password prompts in a remote window**: after you confirm the master password once, approvals and AI permission changes do not ask again for 5 minutes.
+- **Tool calls in chat tiles**: finished tool calls are grouped into one line per kind, and sub-agent lines show their kind and model. Turn it off with **Group tool calls** in Settings.
+- **Local HTML links**: a link to an `.html` file on this PC opens in a browser tile. Right-click a path link in a chat for **Open with the default app**.
+- **Look**: folder icons follow the accent color. The right-click menu of a tile with a header no longer repeats **Split · Detach**.
+- **Fixed**: the desktop no longer shows through for a moment when the first browser tile opens. Neighbors now move aside while you drag a bookmark.
+
 ## [0.1.14] - 2026-12-08
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and sub-agent token counts in chat tiles need the new one.
