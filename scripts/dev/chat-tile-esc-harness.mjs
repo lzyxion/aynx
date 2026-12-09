@@ -284,7 +284,7 @@ await emit({ t: "turnEnded", turn: "e13", outcome: "interrupted", message: null 
 await sleep(800);
 await rightClickAt(`document.querySelector('${L} [data-item="assistant"]')`);
 await waitFor(`!!document.querySelector('[data-action="select-all"]')`, 3000);
-check("E13 본문 우클릭 → 타일 메뉴(분할 · 모두 선택 · 닫기 — 붙여넣기 · 화면 지우기 · 출력 없음)",
+check("E13 본문 우클릭 → 타일 메뉴(모두 선택 · 닫기 — 분할 · 붙여넣기 · 화면 지우기 · 출력 없음)",
   await evj(`JSON.stringify([...document.querySelectorAll('[role="menu"] [data-action], [role="menu"] [data-flyout]')].map((b) => b.dataset.action ?? b.dataset.flyout))`).then((a) => [a.includes("select-all"), a.includes("close"), a.some((x) => ["paste", "clear-screen", "copy-output", "save-scrollback"].includes(x))]),
   [true, true, false]);
 await shot("esc-body-menu.png");

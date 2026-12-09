@@ -87,6 +87,8 @@ export interface TileMenuHost
   readonly keybindings: Record<string, string>;
   syncOn(tabId: string): boolean;
   included(tabId: string, paneId: string): boolean;
+  /** 그 타일에 머리줄(⋯)이 서 있나 — `PaneHost` 가 그리는 판정(`tileHeaded`) 그대로다 */
+  headed(box: HostBox): boolean;
   readonly notice: ((message: string) => void) | undefined;
   readonly tm: TmuxMenuController;
   readonly fm: ForwardMenuController;
@@ -157,6 +159,7 @@ export function createTileMenu(h: TileMenuHost) {
       sideChat: currentWindowLabel() === "main",
       barEdits: term.barEdits,
       convo: term.convo !== undefined,
+      headed: h.headed(menuBox),
     };
     return terminalMenuItems(menuBox.pane.kind, termCtx, tr);
   });

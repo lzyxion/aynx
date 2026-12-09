@@ -516,7 +516,7 @@ describe("terminalMenuItems — 묶음 넷", () => {
     ]);
   });
 
-  it("'분할 · 분리 ▸' 는 링크 · 편집 묶음 · 띠 ⋯ 어디서 열어도 맨 첫 줄이고 선이 없다", () => {
+  it("머리줄이 없으면 '분할 · 분리 ▸' 는 링크 · 편집 묶음 · 띠 ⋯ 어디서 열어도 맨 첫 줄이고 선이 없다", () => {
     for (const ctx of [
       bare,
       { ...bare, link: "https://x", hasSelection: true },
@@ -611,6 +611,50 @@ describe("terminalMenuItems — 묶음 넷", () => {
 
   it("검색 항목은 없다 — 이 앱에 터미널 검색 UI 가 아직 없다", () => {
     expect(termActions("ssh").join(",")).not.toContain("search");
+  });
+});
+
+describe("terminalMenuItems — 머리줄이 서 있는 타일(`headed`)", () => {
+  const ctxs: TermMenuCtx[] = [
+    bare,
+    { ...bare, hasSelection: true },
+    { ...bare, link: "https://x", hasSelection: true },
+    { ...bare, link: "https://x", linkTo: "tile" },
+    { ...bare, hasSelection: true, barEdits: true },
+    { ...onRow, askBlock: { fromRow: true }, sideChat: true },
+    // 링크도 편집 묶음도 없다 — 띠 ⋯ 로 연 채팅 본문
+    { ...bare, hasSelection: true, barEdits: true, convo: true },
+  ];
+
+  it("'분할 · 분리 ▸' 는 ⋯ 에만 있다 — 우클릭 어디에도 없고 첫 줄에 선이 없다", () => {
+    for (const kind of ["ssh", "local", "chat"] as const) {
+      for (const ctx of ctxs) {
+        const rows = terminalMenuItems(kind, { ...ctx, headed: true }, ko);
+        expect(rows.map(rowId)).not.toContain("split");
+        expect(rows[0].separator).toBeFalsy();
+        // 나머지는 머리줄 없는 메뉴에서 분할 줄만 뺀 것 그대로다
+        const without = terminalMenuItems(kind, ctx, ko).slice(1);
+        expect(rows.map(rowId)).toEqual(without.map(rowId));
+        expect(rows.slice(1).map((r) => r.separator === true)).toEqual(without.slice(1).map((r) => r.separator === true));
+      }
+    }
+    expect(actionsOf("ssh")[0]).toBe("split");
+  });
+
+  it("링크도 편집 묶음도 없으면 ⋯ 의 나머지가 선 없이 맨 위에 선다", () => {
+    const rows = terminalMenuItems("chat", { ...bare, hasSelection: true, barEdits: true, convo: true, headed: true }, ko);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows[0].separator).toBeFalsy();
+  });
+
+  it("머리줄이 없으면 지금처럼 맨 첫 줄이다", () => {
+    for (const ctx of ctxs) {
+      for (const headed of [false, undefined]) {
+        const rows = terminalMenuItems("local", { ...ctx, headed }, ko);
+        expect(rowId(rows[0])).toBe("split");
+        expect(rows[0].separator).toBeUndefined();
+      }
+    }
   });
 });
 

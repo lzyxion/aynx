@@ -233,6 +233,7 @@
     },
     syncOn,
     included,
+    headed,
     get notice() {
       return notice;
     },

@@ -209,6 +209,8 @@ export interface TermMenuCtx extends PaneMenuCtx {
   barEdits?: boolean;
   /** 채팅 타일 본문에서 열었다 — 같은 메뉴에서 붙여넣기 · 화면 지우기만 뺀다 */
   convo?: boolean;
+  /** 타일에 머리줄이 서 있다 — ⋯ 메뉴에 닿으니 "분할 · 분리 ▸" 를 우클릭에 두지 않는다 */
+  headed?: boolean;
 }
 
 export interface SnippetSource {
@@ -440,15 +442,15 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
 
 /**
  * 헤더 ⋯ 메뉴와 한 정의다 — 머리줄을 끈 사람에게 타일 조작으로 가는 유일한 마우스 길이라 새 항목이 저절로 따라와야 한다.
- * 맨 위는 ⋯ 와 같은 "분할 · 분리 ▸", 그 아래 링크 · 편집 묶음 · 우클릭한 자리에 하는 일(고른 글자의 사이드 채팅 · "이 블록 ▸" ·
- * 끌어올린 "출력 ▸")이 오고, 그 뒤가 ⋯ 의 나머지다.
+ * 맨 위는 링크 · 편집 묶음 · 우클릭한 자리에 하는 일(고른 글자의 사이드 채팅 · "이 블록 ▸" · 끌어올린 "출력 ▸")이고,
+ * 그 뒤가 ⋯ 의 나머지다. 머리줄이 없는 타일에서만 "분할 · 분리 ▸" 를 맨 위에 얹는다.
  * "서버 ▸" 는 ⋯ 전용이다(우클릭은 화면 위 몸짓 — 팔레트 · `Ctrl+Shift+O` 가 같은 곳으로 간다).
  */
 export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): PaneMenuRow[] {
   const items: PaneMenuRow[] = [];
   const rest = menuItemsFor(kind, ctx, tr);
   const split = rest.find((row) => rowId(row) === "split");
-  if (split) items.push({ ...split, separator: undefined });
+  if (split && ctx.headed !== true) items.push({ ...split, separator: undefined });
 
   if (ctx.link !== null) {
     const to = ctx.linkTo ?? null;
