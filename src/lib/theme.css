@@ -54,7 +54,7 @@
   --on-accent-soft: var(--m3-on-secondary-container);
   --secondary: var(--m3-secondary);
   --secondary-soft: var(--m3-secondary-container);
-  /* 제3색 — "무엇인지"(폴더 · 구문 키워드 · 분류 배지 · 브랜치 줄기). 강조색은 "골라진 것" 에 남는다 */
+  /* 제3색 — "무엇인지"(구문 키워드 · 분류 배지 · 브랜치 줄기) */
   --tertiary: var(--m3-tertiary);
   --tertiary-soft: var(--m3-tertiary-container);
   --bg-hover: var(--m3-surface-container-high);
@@ -151,8 +151,8 @@
   --ai-term-lv3: var(--ai-lv3);
   --ai-term-lv4: var(--ai-lv4);
   --chip-resource: color-mix(in srgb, var(--fg) 40%, var(--fg-muted));
-  /* 폴더 색(세션 타일 그룹 · 파일 브라우저 디렉터리) — 강조색과 같으면 무엇이 선택됐는지 안 읽혀 제3색이다 */
-  --folder: var(--tertiary);
+  /* 폴더 색(세션 타일 그룹 · 파일 브라우저 디렉터리)은 강조색을 따른다 */
+  --folder: var(--accent);
   /* ── 탐색기 줄의 공용 치수 ──
      `SftpBrowser` 와 `Sidebar` 가 같은 값을 읽는다 — 각자 적으면 두 목록의 줄 크기가 어긋난다 */
   --row-pad-y: 3px;

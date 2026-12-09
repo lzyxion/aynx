@@ -161,7 +161,7 @@ describe("테마 전체 — 계열", () => {
       "--tertiary-soft": "var(--m3-tertiary-container)", "--bg-hover": "var(--m3-surface-container-high)",
       "--border": "var(--m3-outline-variant)", "--bg-chip": "var(--m3-surface-container-highest)",
       "--fg-chip": "var(--m3-on-surface-variant)", "--err": "var(--m3-error)", "--err-soft": "var(--m3-error-container)",
-      "--folder": "var(--tertiary)",
+      "--folder": "var(--accent)",
     };
     for (const [token, value] of Object.entries(aliases)) expect(cssValue(cssBlocks[0], token), token).toBe(value);
     for (const [i, dark] of [true, false].entries()) {
