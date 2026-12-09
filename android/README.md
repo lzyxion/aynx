@@ -19,9 +19,47 @@ Tailscale must be running on the phone.
 cd android
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest    # JVM unit tests
+./gradlew assembleRelease      # app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-The version comes from the repository's root `package.json`. There is no release signing yet.
+The version comes from the repository's root `package.json`.
+
+## Release build
+
+`assembleRelease` signs the APK when all four of these environment variables are set:
+
+| Variable | Value |
+|---|---|
+| `AYNX_ANDROID_KEYSTORE` | path to the keystore file |
+| `AYNX_ANDROID_KEYSTORE_PASSWORD` | keystore password |
+| `AYNX_ANDROID_KEY_ALIAS` | key alias |
+| `AYNX_ANDROID_KEY_PASSWORD` | key password |
+
+With none of them set, the build is unsigned (`app-release-unsigned.apk`). With only some set, the build stops with an error.
+A signed build writes `app-release.apk`.
+
+The release workflow (`.github/workflows/release.yml`) builds the signed APK on a version tag and attaches it to the draft
+release as `Aynx_<version>_android.apk`. It reads four repository secrets: `ANDROID_KEYSTORE_BASE64` (the keystore file,
+base64-encoded), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. The tag stops before any build
+if one of them is missing.
+
+Create the keystore once with `keytool` (from the JDK) and keep it outside the repository. `*.keystore` and `*.jks` are
+ignored by `android/.gitignore`, but do not keep it in the working tree either. For example:
+
+```
+mkdir -p ~/keys
+keytool -genkeypair -v -keystore ~/keys/aynx-release.jks -storetype PKCS12 \
+  -alias aynx -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Example"
+ls -l ~/keys/aynx-release.jks    # stop here if the file is missing: the next line would store an empty secret
+base64 -w0 ~/keys/aynx-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+gh secret set ANDROID_KEY_ALIAS --body aynx
+gh secret set ANDROID_KEY_PASSWORD
+```
+
+Back up the keystore and its passwords. Android installs an update over an existing install only when it is signed with
+the same key. If the key is lost or replaced, users must uninstall the app (losing its saved address and biometric
+unlock) before installing the new one.
 
 ## Debug build against a dev gateway
 

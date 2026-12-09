@@ -12,6 +12,24 @@ val appVersionCode: Int = appVersion.split('.').map { it.toInt() }.let { (major,
     major * 10000 + minor * 100 + patch
 }
 
+// release 서명은 환경 변수 넷이 다 있을 때만 건다(로컬은 키 없이 서명 없는 APK). 일부만 있으면 멈춘다.
+// 반쯤 설정된 CI 가 서명 없는 APK 를 릴리스에 올리지 않게 한다. 값은 로그에 찍지 않는다.
+val releaseSigningVars = listOf(
+    "AYNX_ANDROID_KEYSTORE",
+    "AYNX_ANDROID_KEYSTORE_PASSWORD",
+    "AYNX_ANDROID_KEY_ALIAS",
+    "AYNX_ANDROID_KEY_PASSWORD",
+)
+val releaseSigning: Map<String, String>? = run {
+    val values = releaseSigningVars.associateWith { providers.environmentVariable(it).orNull.orEmpty() }
+    val missing = values.filterValues { it.isEmpty() }.keys
+    when {
+        missing.isEmpty() -> values
+        missing.size == releaseSigningVars.size -> null
+        else -> error("release 서명 환경 변수가 일부만 있습니다. 없는 것: ${missing.joinToString()}")
+    }
+}
+
 android {
     namespace = "io.github.lzyxion.aynx"
     compileSdk {
@@ -30,12 +48,26 @@ android {
         versionName = appVersion
     }
 
+    releaseSigning?.let { env ->
+        signingConfigs {
+            create("release") {
+                storeFile = file(env.getValue("AYNX_ANDROID_KEYSTORE"))
+                storePassword = env.getValue("AYNX_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = env.getValue("AYNX_ANDROID_KEY_ALIAS")
+                keyPassword = env.getValue("AYNX_ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
         }
         release {
             isMinifyEnabled = false
+            if (releaseSigning != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

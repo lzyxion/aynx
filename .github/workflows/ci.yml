@@ -3,6 +3,7 @@
 # - main 에 push 하면 돈다(사후 확인). PR 에도 돈다.
 # - release.yml 은 이 워크플로를 다시 돌리지 않고, 태그 커밋에서 이 워크플로(main push)가 성공했는지만 본다.
 # - CDP 하네스(scripts/dev/)는 앱 창이 필요해 여기에 넣지 않는다.
+# - `android` 잡은 Android 앱의 단위 시험과 debug · release(서명 없이) 빌드다. 깨지면 이 커밋에 태그를 붙일 수 없다.
 name: CI
 
 on:
@@ -68,3 +69,36 @@ jobs:
       - name: cargo clippy
         working-directory: src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: android-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      # 러너 이미지의 SDK 구성에 기대지 않는다. 있으면 바로 끝난다.
+      - name: Android SDK (platform 36)
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$sdk" ] || { echo "::error::sdkmanager not found under ANDROID_HOME=$ANDROID_HOME"; exit 1; }
+          set +o pipefail
+          yes | "$sdk" --licenses > /dev/null
+          set -o pipefail
+          "$sdk" --install "platforms;android-36" > /dev/null
+
+      # gradlew 는 저장소에서 실행 비트가 없어 bash 로 부른다. 서명 환경 변수가 없으니 release 는 서명 없이 빌드된다.
+      - name: test and build
+        run: bash ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease

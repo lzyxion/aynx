@@ -366,6 +366,7 @@ GUI 는 **한 개**(single-instance 플러그인 — 둘째 실행은 첫 창을
 
 원격 창을 여는 Kotlin 껍데기 앱이다. 관문 `https://<이름>.ts.net` 을 WebView 로 열고, 관문 쪽에 따로 둔 길은 알림을 받는 `GET /remote/alerts` 하나다([전문 13](invariants.md#inv-13)).
 기기 이름은 UA 의 `AynxAndroid/` 로 `remote/auth.rs` `browser_from_ua` 가 `Aynx` 라 부른다. 빌드 · 시험은 `android/README.md` · 가짜 관문은 `android/dev/stub-gateway.mjs`.
+release 서명(환경 변수 넷 · 일부만 있으면 멈춤)은 `app/build.gradle.kts`, CI 빌드는 `ci.yml` 의 `android` 잡, 릴리스 초안의 서명된 APK 는 `release.yml` 의 `android` 잡.
 생체 인증 잠금 해제의 저장(Keystore 키 · 감싼 암호문 · 생체 인증 창)은 `SavedUnlock.kt`, 출처 묶기 판정은 `Bridge.kt` `credVerdict`([전문 2](invariants.md#inv-2) 의 예외).
 공유 받기(intent 받기 · 캐시 복사 · 대기 하나)는 `ShareInbox.kt`, 받을 URI 판정 · 이름 다듬기 · 상한은 `Bridge.kt`(`shareUriAllowed` · `shareFileName`).
 상시 알림의 AI 타일 수(실행 중 · 권한 대기 · 완료 · 값 기억 · 같은 id 로 다시 띄우기 · 0 인 항목은 뺌)는 `KeepAliveService.kt` `setActivity`, 글은 앱의 문자열 리소스(`keep_alive_running` · `keep_alive_waiting` · `keep_alive_finished`). 상태 표시줄 칩(Android 16 라이브 업데이트 · 가장 급한 수 하나 · 셋 다 0 이면 승격 요청 안 함)의 고르기는 `StatusChip.kt`, 글은 `keep_alive_chip_*`.

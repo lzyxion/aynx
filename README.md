@@ -68,6 +68,7 @@ Aynx is not affiliated with or endorsed by Anthropic, OpenAI or Google.
 
 Get the installer from the [latest release](https://github.com/lzyxion/aynx/releases/latest): `Aynx_<version>_x64-setup.exe` installs for the current user, `Aynx_<version>_x64_en-US.msi` for all users.
 The installers are unsigned, so Windows SmartScreen may warn on first run. Choose **More info → Run anyway**.
+The same release has `Aynx_<version>_android.apk`, the [Android app](docs/user/remote-web.md#android-app) for the remote window (Android 10 or later, installed directly).
 New to Aynx? Start with the [Getting started](docs/user/getting-started.md) guide.
 
 ## Build from source

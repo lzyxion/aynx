@@ -317,6 +317,10 @@ Phones and tablets open the same address too, and **they can do the same as a PC
 The Aynx Android app opens the same `https://<name>/` address as a phone browser. It shows the same remote window, and pairing and the remote lock screen work the same way.
 The default device name ends in **Aynx** (`My Phone · Aynx`, or `Aynx · Android` without a Tailscale name).
 
+To install it, download `Aynx_<version>_android.apk` from the [latest release](https://github.com/lzyxion/aynx/releases/latest) on the phone (Android 10 or later) and open it.
+The first time, Android asks you to allow installing apps from your browser or file manager (**Install unknown apps**).
+Every release is signed with the same key, so a newer APK installs over the old one and keeps your address and settings. To build it yourself instead, follow `android/README.md`.
+
 What the app adds:
 
 - **Phone notifications.** Alerts that a browser would show as web notifications appear as Android notifications.
@@ -346,4 +350,4 @@ Limits:
 - Only the three alerts above arrive that way. Other notifications (a long command finishing, task plan results, the side chat) arrive only while the app's page is running.
   Android pauses it after about five minutes in the background, and some phones pause it within a minute. For those, use [messenger notifications](messenger.md).
 - When the remote window locks (idle auto-lock or the 12-hour limit), the three alerts above keep arriving. Other notifications stop until you unlock it again.
-- There is no release build yet. Build it from source with the steps in `android/README.md`.
+- The app does not update itself. To update, install the new APK over the old one.

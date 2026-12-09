@@ -68,6 +68,7 @@ Aynx는 Anthropic·OpenAI·Google과 제휴하거나 그들의 보증을 받은 
 
 [최신 릴리스](https://github.com/lzyxion/aynx/releases/latest)에서 설치 관리자를 받습니다. `Aynx_<버전>_x64-setup.exe`는 현재 사용자에게, `Aynx_<버전>_x64_en-US.msi`는 모든 사용자에게 설치합니다.
 설치 관리자에 서명이 없어서 처음 실행할 때 Windows SmartScreen 경고가 뜰 수 있습니다. **추가 정보 → 실행**을 누르세요.
+같은 릴리스의 `Aynx_<버전>_android.apk`는 원격 창을 여는 [Android 앱](docs/user/remote-web.md#android-app)입니다(Android 10 이상 · 직접 설치).
 처음이라면 [시작하기](docs/user/getting-started.ko.md) 안내부터 보세요.
 
 ## 소스에서 빌드
