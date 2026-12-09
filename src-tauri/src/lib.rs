@@ -74,6 +74,7 @@ mod orchestration;
 mod output;
 mod policy;
 mod port_forward;
+mod presence;
 mod projects;
 mod fresh_path;
 mod ps_policy;
@@ -202,6 +203,7 @@ pub fn run() {
             server::client::start(app.handle().clone());
             tray::install(app.handle());
             remote::install(app.handle());
+            presence::install(app.handle());
             web_tile::install(app.handle());
             Ok(())
         })
@@ -250,6 +252,8 @@ pub fn run() {
                 let event = reap::destroyed_event(leaving);
                 reap::spawn_reap(window.app_handle(), window.label(), event);
                 server::ai_proxy::forget_reviewing_window(window.label());
+                remote::alerts::forget_window(window.label());
+                presence::forget_window(window.label());
                 let _ = window.app_handle().emit(server::sessions::DETACHED_CHANGED, ());
                 // 원격 창이 밖에서 부서졌다 — 그 ws 연결을 닫게 한다. 볼트 셈은 그 연결이 끝나며 한다.
                 if remote::is_remote_label(window.label()) {
@@ -746,6 +750,10 @@ pub fn run() {
             remote::mirror::mirror_request,
             remote::mirror::mirror_request_inbox,
             remote::mirror::mirror_respond,
+            remote::alerts::alert_labels_publish,
+            // 메인 PC 창이 자리 비움 판정의 사실을 알린다(원격은 HOME_ONLY).
+            presence::presence_input,
+            presence::presence_veil,
             // 브라우저 타일 — 부른 창이 연 페이지에만 닿는다 · 원격 창은 모두 거절(UNSUPPORTED).
             web_tile::web_tile_open,
             web_tile::web_tile_bounds,

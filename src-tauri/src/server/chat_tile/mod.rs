@@ -78,7 +78,9 @@ use serde_json::{json, Value};
 
 use super::chat_proc::{self, Core, ProcExit, ProcId, Status};
 use super::ipc::WireError;
-use super::messenger_bridge::logic::{chat_card_brief, chat_gate, chat_gone_reason, slash_text, BgEntry, ChatCard, ChatNote, ChatView, Refusal as BridgeRefusal, BRIDGE_CLIENT};
+use super::messenger_bridge::logic::{
+    chat_bg_done, chat_card_brief, chat_gate, chat_gone_reason, chat_turn_notify, slash_text, BgEntry, ChatCard, ChatNote, ChatView, Refusal as BridgeRefusal, BRIDGE_CLIENT,
+};
 use super::side_chat::{DETACH_TTL, FOLDER_MISSING, STALE_CHAT};
 use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
@@ -91,6 +93,8 @@ use crate::side_chat::{store, Cli, Decision, Ev};
 pub(crate) const EVENT: &str = "chat-tile-event";
 /// 몸이 채팅 id · 세대 · 번호뿐이라(본문 · 토큰 · 폴더 없음) GUI 가 모든 창에 중계한다.
 pub(crate) const SEEN_EVENT: &str = "chat-tile-seen";
+/// 턴 완료 · 실패 · 권한 대기의 한 줄 — 몸은 채팅 id · 종류 · CLI · 폴더 끝 이름 · 권한 요청 id 뿐(글 · 카드 내용 없음). GUI 가 폰 알림 길에만 쓰고 창에는 중계하지 않는다.
+pub(crate) const NOTE_EVENT: &str = "chat-tile-note";
 pub(crate) const CHAT_TILE: &str = "chat-tile";
 pub(crate) const ID_PREFIX: &str = "ct-";
 const TEXT_MAX: usize = 256 * 1024;
@@ -298,7 +302,37 @@ pub(super) struct State {
     background: Vec<BgTask>,
     /// 막 끝난 턴의 마지막 모델 글 — `shape` 가 꼬리가 비기 전에 떼어 두고 `on_event` 가 다리에 넘긴다. 스냅숏 · 로그에 없다.
     turn_text: Option<String>,
+    turn_clock: TurnClock,
     core: Core,
+}
+
+/// 폰 알림 길의 턴 완료 · 실패에 싣는 걸린 시간(1분 기준) — 프런트 `chat-tile-notify.ts` 의 `startedAt` · `deferredAt` 과 같은 셈이다.
+/// 백그라운드 에이전트로 미룬 턴은 처음 미룬 턴의 시작부터 잰다. 사람 글이 연 턴은 미룬 작업의 끝이 아니다.
+#[derive(Default)]
+pub(super) struct TurnClock {
+    started: Option<u64>,
+    deferred: Option<u64>,
+}
+
+impl TurnClock {
+    /// `done` = 이 사건이 턴 완료 · 실패 알림을 낸다 — 그 알림의 걸린 시간(ms). 시작을 못 봤으면 `None`.
+    pub(super) fn step(&mut self, ev: &Ev, note: Option<&ChatNote>, done: bool, now: u64) -> Option<u64> {
+        match ev {
+            Ev::TurnStarted { .. } => self.started = Some(now),
+            Ev::UserAccepted { .. } => self.deferred = None,
+            _ => {}
+        }
+        if let (false, Some(ChatNote::Ended { outcome: crate::side_chat::event::Outcome::Ok, bg_agents, .. })) = (done, note) {
+            if *bg_agents > 0 && self.deferred.is_none() {
+                self.deferred = self.started;
+            }
+        }
+        let ms = if done { self.deferred.take().or(self.started).map(|at| now.saturating_sub(at)) } else { None };
+        if matches!(ev, Ev::Exited { .. }) {
+            *self = TurnClock::default();
+        }
+        ms
+    }
 }
 
 /// 스냅숏에 싣는 작업 수 — 넘으면 끝난 것부터 뺀다.
@@ -739,6 +773,11 @@ impl chat_proc::Host for ChatTile {
             _ => {}
         }
         emit(self, st, proc, seq, ev);
+        let done = matches!(note.as_ref().and_then(alert_kind), Some("stop" | "failed"));
+        let turn_ms = st.turn_clock.step(ev, note.as_ref(), done, crate::agent_signal::now_ms());
+        if let Some(body) = note.as_ref().and_then(|n| alert_note(&self.id, st.cli, &st.cwd, n, ev, turn_ms)) {
+            hub::emit(NOTE_EVENT, body);
+        }
         // 잠금 순서는 채팅 → 다리 한 방향 — 다리는 다리 잠금 · 비교 · 태스크 넘기기만 한다
         if let Some(note) = note {
             super::messenger_bridge::on_chat_event(&self.id, note);
@@ -834,6 +873,31 @@ fn bridge_note(st: &mut State, ev: &Ev) -> Option<ChatNote> {
         Ev::Exited { .. } => ChatNote::Exited,
         _ => return None,
     })
+}
+
+/// 순수 — 알림 종류. 판정은 다리 · 프런트 `chat-tile-notify.ts` 와 같은 표(백그라운드 에이전트가 남은 턴은 미루고 Codex 는 마지막 에이전트가 빠질 때).
+fn alert_kind(note: &ChatNote) -> Option<&'static str> {
+    Some(match note {
+        ChatNote::Ended { outcome, bg_agents, .. } => chat_turn_notify(*outcome, *bg_agents)?.word(),
+        ChatNote::Background { cli, running, before, after } => chat_bg_done(cli, *running, before, after)?.word(),
+        ChatNote::Permission { .. } => "permission",
+        _ => return None,
+    })
+}
+
+/// 순수 — [`NOTE_EVENT`] 의 몸. `turnMs` 는 턴 완료 · 실패의 걸린 시간([`TurnClock`])이 있을 때만.
+fn alert_note(chat: &str, cli: Cli, cwd: &str, note: &ChatNote, ev: &Ev, turn_ms: Option<u64>) -> Option<Value> {
+    let kind = alert_kind(note)?;
+    let folder = cwd.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().filter(|f| !f.is_empty() && !f.ends_with(':'));
+    let request = match ev {
+        Ev::Permission { request_id, .. } => Some(request_id.as_str()),
+        _ => None,
+    };
+    let mut body = json!({ "chat": chat, "kind": kind, "cli": cli_name(cli), "folder": folder, "requestId": request });
+    if let Some(ms) = turn_ms {
+        body["turnMs"] = json!(ms);
+    }
+    Some(body)
 }
 
 /// 다리가 단추로 답할 수 있는 카드 — **도구 권한뿐**. 계획 승인 · 질문(Claude `AskUserQuestion` · `EnterPlanMode` · `ExitPlanMode` · Codex `request_user_input` · agy `ask_question`)은
@@ -1494,6 +1558,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             tasks: Vec::new(),
                             background: Vec::new(),
                             turn_text: None,
+                            turn_clock: TurnClock::default(),
                             core: Core::new(),
                         }),
                         cv: Condvar::new(),

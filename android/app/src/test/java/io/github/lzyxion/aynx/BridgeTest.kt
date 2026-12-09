@@ -95,14 +95,9 @@ class BridgeTest {
     }
 
     @Test
-    fun activity() {
-        assertEquals(Bridge.In.Activity(2, 1), Bridge.parse("""{"t":"activity","running":2,"waiting":1}"""))
-        assertEquals(Bridge.In.Activity(0, 0), Bridge.parse("""{"t":"activity","running":0,"waiting":0}"""))
-        assertEquals(Bridge.In.Activity(99, 99), Bridge.parse("""{"t":"activity","running":100,"waiting":9007199254740991}"""))
-        assertNull(Bridge.parse("""{"t":"activity","running":2}"""))
-        assertNull(Bridge.parse("""{"t":"activity","running":-1,"waiting":0}"""))
-        assertNull(Bridge.parse("""{"t":"activity","running":1.5,"waiting":0}"""))
-        assertNull(Bridge.parse("""{"t":"activity","running":"2","waiting":0}"""))
+    fun activityIsGone() {
+        // 수는 알림 길로 온다. 페이지가 아직 보내는 옛 메시지는 버린다.
+        assertNull(Bridge.parse("""{"t":"activity","running":2,"waiting":1}"""))
     }
 
     @Test
@@ -142,8 +137,9 @@ class BridgeTest {
 
     @Test
     fun replies() {
-        assertEquals(JSONObject("""{"t":"state","v":1,"notify":"default"}""").toString(),
-            JSONObject(Bridge.state(Bridge.NotifyState.DEFAULT)).toString())
+        assertEquals(JSONObject("""{"t":"state","v":1,"notify":"default","alerts":true}""").toString(),
+            JSONObject(Bridge.state(Bridge.NotifyState.DEFAULT, true)).toString())
+        assertFalse(JSONObject(Bridge.state(Bridge.NotifyState.GRANTED, false)).getBoolean("alerts"))
         val asked = JSONObject(Bridge.notifyAsked(4, Bridge.NotifyState.GRANTED))
         assertEquals("notify-asked", asked.getString("t"))
         assertEquals(4L, asked.getLong("id"))

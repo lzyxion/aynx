@@ -3,7 +3,7 @@ import { listOperations, type Operation } from "$lib/operations";
 import { listConsoleSessions } from "$lib/console/sessions";
 import type { ConsoleSession } from "$lib/console/delegation-rows";
 import { isOpenHeadless, isRunningPlan } from "$lib/running-now";
-import { APP, notifyOs, windowFocused } from "$lib/app/os-notify";
+import { APP, deviceTakesAgentAlerts, notifyOs, windowFocused } from "$lib/app/os-notify";
 import { planNotification } from "$lib/review-notify";
 import { messengerOperationPending } from "$lib/app/messenger";
 import { reasonText, type AutoApprovalReason } from "$lib/settings/model/auto-approval-test";
@@ -153,7 +153,7 @@ async function refresh(): Promise<void> {
     if (kept.size !== refusals.size) refusals = kept;
   }
   // OS 알림 권한이 거절돼도 토스트로 되돌아가지 않는다 — 창이 앞에 없어 아무도 못 보고, 카드 · 배지가 이미 서 있다
-  if (notice !== null) void notifyOs(notice.title, notice.body);
+  if (notice !== null && !deviceTakesAgentAlerts()) void notifyOs(notice.title, notice.body);
 }
 
 function scheduleRefresh(): void {

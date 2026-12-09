@@ -65,7 +65,13 @@ pub async fn mirror_publish(app: AppHandle, window: tauri::Window, snapshot: Val
     admit(window.label(), &snapshot, bytes)?;
     *latest() = Some(snapshot.clone());
     broadcast(&app, &snapshot);
+    super::alerts::status_soon();
     Ok(())
+}
+
+/// 폰 알림 길의 상시 알림 수(`alerts::count_views`) — 주 창이 없으면 `None`.
+pub(crate) fn counts() -> Option<super::alerts::Counts> {
+    super::alerts::count_views(latest().as_ref())
 }
 
 /// 메인 PC 주 창이 없으면(트레이) `null` — 그때 원격은 `workspaces.json` 을 읽는다.
@@ -83,6 +89,7 @@ pub(crate) fn main_window_gone(app: &AppHandle, label: &str) {
     pending().clear();
     if latest().take().is_some() {
         broadcast(app, &Value::Null);
+        super::alerts::status_soon();
     }
 }
 

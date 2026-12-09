@@ -75,10 +75,45 @@ Force-stop the app first (`adb shell am force-stop io.github.lzyxion.aynx.dev`) 
 
 ## Testing the status line
 
-Set the two numbers on the stub page and press **상시 알림 수 보내기**, then go home and pull down the notification shade
-(`adb shell cmd statusbar expand-notifications`). The keep-alive notification shows `2 running · 1 waiting for permission`
-under its title, and nothing when both are 0. The numbers are removed three to five minutes after the page last sent them
-(`STALE_AFTER_MS` in `KeepAliveService.kt`), because a WebView in the background stops running soon after.
+The numbers come over the alert stream (see below) as `event: status` frames, so they only show while the foreground
+service runs. Set the three numbers and a delay on the stub page and press **상시 알림 수 보내기** (or send them from the PC
+as below), go home and pull down the notification shade (`adb shell cmd statusbar expand-notifications`). The keep-alive notification shows
+`2 running · 1 waiting for permission · 3 finished` under its title, leaves out any count that is 0, and shows nothing when all three are 0.
+
+On Android 16 QPR1 (API 36.1) and later the notification also asks to be a Live Update, and the status bar shows a chip with
+the most urgent count: `Perm 1` (waiting for permission) before `Done 3` (finished) before `Run 2` (running). The choice is
+`StatusChip.kt`. When all three are 0 it stops asking, so only the icon shows. Check it with
+`adb shell dumpsys notification --noredact`: the record has `android.requestPromotedOngoing=true` and
+`android.shortCriticalText`, and the system adds `PROMOTED_ONGOING` to its flags when it promotes it. API 36.0 images have
+no Live Updates and show the icon only.
+
+```
+curl -X POST http://127.0.0.1:8787/stub/status -d '{"running":2,"waiting":1,"finished":3,"delay":0}'
+curl -X POST http://127.0.0.1:8787/stub/status -d '{}'    # unknown: the numbers are removed
+```
+
+The numbers are also removed while the stream is down. After reconnecting, the gateway sends the current numbers right
+after `hello`.
+
+## Testing alerts
+
+While the app is in the background, the foreground service reads the gateway's alert stream (`GET /remote/alerts`) itself
+and shows turn finished, permission and plan approval alerts as phone notifications. The same stream carries the numbers
+for the keep-alive notification. It sends the device cookie the WebView
+holds for the gateway, so it keeps receiving after the remote window locks. The page skips those three phone notifications
+on this device (`__AYNX_DEVICE__.alerts`, true while **Stay connected in the background** is on).
+
+The stub serves the same stream. Its device cookie is issued on the first unlock and survives **Lock**. A third argument
+shortens the keep-alive ping for testing (`node android/dev/stub-gateway.mjs 8787 aynx-test 20`). On the stub page, pick
+a kind, title, body and delay, press **알림 보내기**, then go home. Alerts can also come from the PC while the phone sleeps:
+
+```
+curl -X POST http://127.0.0.1:8787/stub/alert -d '{"kind":"stop","title":"proj · Claude Code","body":"Done","delay":0}'
+```
+
+**기기 폐기 흉내** ends the stream and invalidates the device cookie, so the next connect gets `401` and the service stops
+trying. To check the wake-up alarm, force idle with `adb shell dumpsys deviceidle force-idle` and send an alert; the
+service reconnects when it has heard nothing for 12 minutes and asks for missed alerts with `epoch` and `after`.
 
 ## Page bridge
 

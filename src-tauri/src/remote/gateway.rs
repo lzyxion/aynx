@@ -1,14 +1,15 @@
 //! 관문 리스너 — hyper(http1)를 tauri 의 tokio 런타임에서 돌린다. 127.0.0.1 하나에만 묶고, 문지기([`check_request`])를 지난 요청을
-//! 단계로 가른다 — 열림만 앱 파일을 받는다. 동시 연결 · 읽기 시한은 루프백 공용 부품 `loopback_http` 의 값을 그대로 쓰고, 머리 크기만
+//! 단계로 가른다 — 열림만 앱 파일을 받는다(알림 길 `/remote/alerts` 만 페어링으로 — `alerts.rs`). 동시 연결 · 읽기 시한은 루프백 공용 부품 `loopback_http` 의 값을 그대로 쓰고, 머리 크기만
 //! 중계와 같은 [`MAX_HEAD_BYTES`] 다. 원격 창의 CSP 는 앱 CSP 에 중계 출처의 `frame-src` 만 더한 것이고(타일 안 로컬 서버 보기), 관문 자신은
 //! 어떤 틀에도 들어가지 않는다(`frame-ancestors 'none'` · [`fetch_ok`]).
 
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::{BodyExt, Either, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
@@ -23,12 +24,14 @@ use super::gate::{self, Level};
 use super::static_files::{
     self, cache_control, gateway_csp, inline_script_hashes, safe_asset_path, ASSET_PATH, POLYFILL_PATH, WS_PATH,
 };
-use super::{ws, Config, Handle};
+use super::{alerts, ws, Config, Handle};
 use crate::i18n::tr;
 use crate::loopback_http::{MAX_INFLIGHT, READ_TIMEOUT};
 
-/// 붙들고 놓지 않는 연결은 끊는다. 업그레이드된 `/remote/ws` 는 이 상한 밖이다(제 시한은 `ws.rs`).
+/// 붙들고 놓지 않는 연결은 끊는다. 업그레이드된 `/remote/ws` · 흐르는 `/remote/alerts` 는 이 상한 밖이다(제 끝은 `ws.rs` · `alerts.rs`).
 const CONN_LIFETIME: Duration = Duration::from_secs(120);
+
+type Body = Either<Full<Bytes>, alerts::AlertStream>;
 /// 요청 머리 상한(hyper 하한 8KiB 위) — 중계와 같은 값. 중계된 대상의 쿠키는 포트를 가리지 않아 관문 요청에도 실리므로, 더 작으면 관문이
 /// 431 로 막혀 원격 창이 잠긴다.
 pub(super) const MAX_HEAD_BYTES: usize = 64 * 1024;
@@ -219,9 +222,12 @@ pub(crate) async fn run(handle: Handle, cfg: Config, mut stopped: watch::Receive
                 let mut stop = stopped.clone();
                 tokio::spawn(async move {
                     let _slot = slot;
+                    let streaming = Arc::new(AtomicBool::new(false));
+                    let marked = Arc::clone(&streaming);
                     let service = hyper::service::service_fn(move |req| {
                         let ctx = Arc::clone(&ctx);
-                        async move { Ok::<_, Infallible>(handle_request(&ctx, req).await) }
+                        let marked = Arc::clone(&marked);
+                        async move { Ok::<_, Infallible>(handle_request(&ctx, req, &marked).await) }
                     });
                     let mut builder = hyper::server::conn::http1::Builder::new();
                     builder
@@ -233,7 +239,14 @@ pub(crate) async fn run(handle: Handle, cfg: Config, mut stopped: watch::Receive
                     tokio::select! {
                         _ = conn.as_mut() => {}
                         _ = stop.changed() => {}
-                        _ = tokio::time::sleep(CONN_LIFETIME) => {}
+                        _ = tokio::time::sleep(CONN_LIFETIME) => {
+                            if streaming.load(Ordering::Acquire) {
+                                tokio::select! {
+                                    _ = conn.as_mut() => {}
+                                    _ = stop.changed() => {}
+                                }
+                            }
+                        }
                     }
                 });
             }
@@ -268,28 +281,56 @@ fn report_funnel(handle: &Handle, funnel: &Funnel, listening: bool) {
     });
 }
 
-async fn handle_request(ctx: &Ctx, req: Request<Incoming>) -> Response<Full<Bytes>> {
-    let has_origin = {
-        let hosts: Vec<&str> = req
-            .headers()
-            .get_all(header::HOST)
-            .iter()
-            .map(|v| v.to_str().unwrap_or("\u{0}"))
-            .collect();
-        let origins: Vec<&HeaderValue> = req.headers().get_all(header::ORIGIN).iter().collect();
-        let origin = match origins.as_slice() {
-            [] => None,
-            [one] => Some(one.to_str().unwrap_or("\u{0}")),
-            _ => Some("\u{0}"), // 둘 이상 — 어느 것도 같은 출처일 수 없다
-        };
-        if let Err(reject) = check_request(req.method(), req.uri().path(), &hosts, origin, &ctx.allowed) {
-            return plain(reject.status(), "");
-        }
-        if !fetch_ok(req.method(), req.headers()) {
-            return plain(StatusCode::FORBIDDEN, "");
-        }
-        origin.is_some()
+/// 문지기 — 통과면 `Origin` 이 있었는가.
+fn admit(ctx: &Ctx, req: &Request<Incoming>) -> Result<bool, StatusCode> {
+    let hosts: Vec<&str> = req
+        .headers()
+        .get_all(header::HOST)
+        .iter()
+        .map(|v| v.to_str().unwrap_or("\u{0}"))
+        .collect();
+    let origins: Vec<&HeaderValue> = req.headers().get_all(header::ORIGIN).iter().collect();
+    let origin = match origins.as_slice() {
+        [] => None,
+        [one] => Some(one.to_str().unwrap_or("\u{0}")),
+        _ => Some("\u{0}"), // 둘 이상 — 어느 것도 같은 출처일 수 없다
     };
+    if let Err(reject) = check_request(req.method(), req.uri().path(), &hosts, origin, &ctx.allowed) {
+        return Err(reject.status());
+    }
+    if !fetch_ok(req.method(), req.headers()) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(origin.is_some())
+}
+
+/// GET 에 본문이 있으면(길이 · 청크) 읽지 않고 거절한다.
+fn get_has_body(headers: &hyper::HeaderMap) -> bool {
+    headers.contains_key(header::TRANSFER_ENCODING) || headers.get(header::CONTENT_LENGTH).is_some_and(|v| v.as_bytes() != b"0")
+}
+
+/// 알림 길이 흐름을 열면 `streaming` 을 세운다 — 그 연결은 [`CONN_LIFETIME`] 밖이다.
+async fn handle_request(ctx: &Ctx, req: Request<Incoming>, streaming: &AtomicBool) -> Response<Body> {
+    let has_origin = match admit(ctx, &req) {
+        Ok(o) => o,
+        Err(status) => return plain(status, "").map(Either::Left),
+    };
+    if req.uri().path() == alerts::PATH {
+        if get_has_body(req.headers()) {
+            return plain(StatusCode::PAYLOAD_TOO_LARGE, "").map(Either::Left);
+        }
+        return match alerts::open(&ctx.auth, req.headers(), req.uri().query()) {
+            Ok(stream) => {
+                streaming.store(true, Ordering::Release);
+                alerts::response(stream).map(Either::Right)
+            }
+            Err(status) => plain(status, "").map(Either::Left),
+        };
+    }
+    handle_app(ctx, req, has_origin).await.map(Either::Left)
+}
+
+async fn handle_app(ctx: &Ctx, req: Request<Incoming>, has_origin: bool) -> Response<Full<Bytes>> {
     if req.uri().path() == WS_PATH {
         return ws_upgrade(ctx, req, has_origin);
     }
@@ -301,13 +342,7 @@ async fn handle_request(ctx: &Ctx, req: Request<Incoming>) -> Response<Full<Byte
         };
         return gate::post(&ctx.app, &ctx.auth, &path, &headers, collected.to_bytes()).await;
     }
-    // GET 에 본문이 있으면(길이 · 청크) 읽지 않고 거절한다.
-    let has_body = req.headers().contains_key(header::TRANSFER_ENCODING)
-        || req
-            .headers()
-            .get(header::CONTENT_LENGTH)
-            .is_some_and(|v| v.as_bytes() != b"0");
-    if has_body {
+    if get_has_body(req.headers()) {
         return plain(StatusCode::PAYLOAD_TOO_LARGE, "");
     }
     let raw_path = req.uri().path();

@@ -177,19 +177,16 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("notifications", "settings.terminal.notify.label", "notify-after", "settings.notifications.app.subhead"),
   row("notifications", "settings.terminal.osc_notify.label", "osc-notify", "settings.notifications.app.subhead"),
   row("notifications", "settings.automation.notify.label", "notify-review", "settings.notifications.app.subhead"),
-  // 메신저 규칙 줄은 채널이 없으면 숨는다 — 그때는 `MessengerSettings` 의 `RULE_ANCHORS`(`data-anchor-for`)로 채널 상자에 떨어진다.
-  // 봇 말하기 줄도 짝짓기 전이면 줄이 없어 그 채널 칸으로 떨어진다
+  // 앱 · OS 줄 · 원격 알림 규칙 줄은 하위 화면에 있다 — 열기는 `NotificationsSection.expandForAnchor`(`notify-view.ts` 의 `notifyViewFor`)
   row("notifications", "settings.messenger.channel.discord", "messenger-channel-discord", "settings.messenger.heading"),
-  row("notifications", "settings.messenger.bot.chat.label", "messenger-channel-discord-chat", "settings.messenger.channel.discord"),
   row("notifications", "settings.messenger.channel.slack", "messenger-channel-slack", "settings.messenger.heading"),
-  row("notifications", "settings.messenger.bot.chat.label", "messenger-channel-slack-chat", "settings.messenger.channel.slack"),
   row("notifications", "settings.messenger.channel.telegram", "messenger-channel-telegram", "settings.messenger.heading"),
-  row("notifications", "settings.messenger.bot.chat.label", "messenger-channel-telegram-chat", "settings.messenger.channel.telegram"),
-  row("notifications", "settings.messenger.when.label", "messenger-when", "settings.messenger.heading"),
-  row("notifications", "settings.messenger.away.label", "messenger-away-after", "settings.messenger.heading"),
-  row("notifications", "settings.messenger.command.label", "messenger-command-min", "settings.messenger.heading"),
-  row("notifications", "settings.messenger.include_command.label", "messenger-include-command", "settings.messenger.heading"),
-  row("notifications", "settings.messenger.include_conversation.label", "messenger-include-conversation", "settings.messenger.heading"),
+  row("notifications", "settings.messenger.phone.name", "messenger-phone-app", "settings.messenger.heading"),
+  row("notifications", "settings.messenger.when.label", "messenger-when", "settings.messenger.rules.title"),
+  row("notifications", "settings.messenger.away.label", "messenger-away-after", "settings.messenger.rules.title"),
+  row("notifications", "settings.messenger.command.label", "messenger-command-min", "settings.messenger.rules.title"),
+  row("notifications", "settings.messenger.include_command.label", "messenger-include-command", "settings.messenger.rules.title"),
+  row("notifications", "settings.messenger.include_conversation.label", "messenger-include-conversation", "settings.messenger.rules.title"),
 
   // 보안
   row("credentials", "settings.credentials.state.label", "vault-state", "commands.palette.setting.vault"),

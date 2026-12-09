@@ -4,8 +4,8 @@ Aynx can send its notifications (an agent finished, a permission prompt, a long 
 your phone while you are away from the PC. With a **bot**, you can also **talk back**: send a message to a local AI tile, get its full answer in the chat, and
 allow or deny its permission prompts.
 
-Everything is set up in **Settings › Notifications › Messenger › Channels** on the main PC (the PC running Aynx). The channels are listed in the same order as
-below. What each row shows is described in the [Settings guide](settings.md#messenger).
+Everything is set up in **Settings › Notifications › Remote alerts** on the main PC (the PC running Aynx). The channels are listed in the same order as
+below. What each row shows, and what a notification looks like, is described in the [Settings guide](settings.md#messenger).
 
 | Channel | Bot | Webhook |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ To link a different account later, press **Reconnect** on the **Connected accoun
 <a id="talk"></a>
 ## Talking to AI tiles
 
-With a bot linked, the expanded row has **Talk to AI tiles from the messenger** — **off by default**, and it can be turned on only at the main PC.
+Once your account is linked to the bot, you can talk to AI tiles from that messenger while its channel switch is on. Turning the channel off stops its notifications and talking together. The switch is turned on only at the main PC. A remote window can only turn it off.
 
 - **Reply** to a message from the bot (on Slack, post in its **thread**) to send your message to the tile it came from. A message that is not a reply goes to the only tile waiting for input; if several are waiting, the bot asks you to pick one.
 - The full answer comes back when the turn ends, and permission prompts arrive with **Allow** and **Deny** buttons.

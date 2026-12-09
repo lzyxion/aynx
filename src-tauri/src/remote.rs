@@ -11,11 +11,13 @@
 //!   0개 셈에만 원격 창을 따로 더한다. 정적 파일 응답에는 `tauri.conf.json` 의 같은 CSP 를 붙인다.
 //! - POST 는 `gate::POST_ROUTES` 만(Origin 필수). GET 의 본문 · `..` 경로 · 이상한 글자는 거절한다(개발 빌드의 자산은 디스크를 읽는다).
 //! - 원격 창의 앱 명령은 모두 `deny.rs` 의 표(메인 PC 전용 · 재확인 · 미지원 · 허용 — 명시 목록)를 지나야 Tauri 에 닿는다.
+//! - 폰 앱의 알림 길 `GET /remote/alerts`(`alerts.rs`)는 페어링만 본다(잠겨 있어도 받는다) — 받기만 하고 원격 창 · 볼트 셈 · 세션 시계 밖이다.
 //! - "로컬 서버 보기" 중계(`relay.rs`)는 관문과 따로 듣는 리스너이고 관문이 도는 동안만 돈다(관문이 멈추면 함께 멈춘다).
 //!
 //! Funnel 이 보여 닫힌 뒤에는 다음 [`sync`](아무 설정 저장)나 앱 재시작이 다시 시도한다.
 
 mod activity;
+pub(crate) mod alerts;
 pub(crate) mod auth;
 mod bridge;
 pub(crate) mod deny;
@@ -31,6 +33,8 @@ mod static_files;
 mod theme;
 mod windows;
 mod ws;
+#[cfg(test)]
+mod alerts_tests;
 #[cfg(test)]
 mod auth_tests;
 #[cfg(test)]
@@ -160,6 +164,7 @@ pub(crate) fn install(app: &AppHandle) {
         auth: Arc::new(Auth::load(crate::instance::config_root())),
         relay: Arc::default(),
     });
+    alerts::install();
     sync(app);
 }
 
@@ -397,6 +402,7 @@ pub async fn remote_device_revoke(app: AppHandle, state: tauri::State<'_, Gatewa
     let name = state.auth.lock().device_name(&id);
     let removed = state.auth.lock().revoke(&id);
     if removed {
+        alerts::drop_device(&id);
         activity::record(activity::Kind::Revoked, &id, &name);
         let auth = Arc::clone(&state.auth);
         tauri::async_runtime::spawn_blocking(move || auth.persist_blocking())

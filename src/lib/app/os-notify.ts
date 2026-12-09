@@ -51,6 +51,15 @@ export async function notifyOs(title: string, body: string): Promise<boolean> {
   }
 }
 
+/**
+ * 기기 껍데기 앱이 턴 완료 · 권한 대기 · 작업안 승인 대기를 메인 PC 에서 직접 받는다(`remote/polyfill.js` 앱 껍데기 절의 `__AYNX_DEVICE__.alerts`).
+ * 그 셋의 OS 알림만 건너뛴다. 앱 안 알림(토스트 · 배너)은 그대로 띄운다.
+ */
+export function deviceTakesAgentAlerts(): boolean {
+  const d = (globalThis as unknown as { __AYNX_DEVICE__?: { alerts?: unknown } }).__AYNX_DEVICE__;
+  return d?.alerts === true;
+}
+
 export function resetNotifyPermission(): void {
   permission = null;
 }

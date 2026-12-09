@@ -8,8 +8,10 @@ const state = vi.hoisted(() => ({
   active: "tab-a" as string | null,
   panes: new Map<string, { pane: PaneSpec; tab: string }>(),
   focused: null as string | null,
-  veil: false,
+  /** 창을 보고 있나 — 가림막 · 비포커스 · 숨은 페이지 · 자리 비움은 거짓 */
+  watched: true,
   windowFocused: true,
+  deviceAlerts: false,
 }));
 
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string, p?: Record<string, unknown>) => (p ? `${key}:${JSON.stringify(p)}` : key) }));
@@ -23,10 +25,15 @@ vi.mock("$lib/app/tabs.svelte.js", () => ({
     return r ? { id: r.tab } : null;
   },
 }));
-vi.mock("$lib/app/veil.svelte.js", () => ({ veilVisible: () => state.veil }));
+vi.mock("$lib/app/window-watch.svelte.js", () => ({ turnEndUnseen: (shownTab: boolean) => !shownTab || !state.watched }));
 vi.mock("$lib/app/agent-unseen.svelte.js", () => ({ markAgentUnseen: vi.fn(), clearAgentUnseen: vi.fn() }));
 vi.mock("$lib/app/agent-banners.svelte.js", () => ({ pushAgentBanner: vi.fn(), chatTileBannerSignal: vi.fn() }));
-vi.mock("$lib/app/os-notify", () => ({ APP: "Aynx", notifyOs: vi.fn(async () => true), windowFocused: () => state.windowFocused }));
+vi.mock("$lib/app/os-notify", () => ({
+  APP: "Aynx",
+  notifyOs: vi.fn(async () => true),
+  windowFocused: () => state.windowFocused,
+  deviceTakesAgentAlerts: () => state.deviceAlerts,
+}));
 vi.mock("$lib/app/messenger-label", () => ({
   tileLabel: () => "proj",
   scopeOf: () => null,
@@ -38,6 +45,7 @@ vi.mock("$lib/app/messenger", () => ({ messengerAgent: vi.fn(), messengerBotLabe
 import { clearAgentUnseen, markAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
 import { chatTileBannerSignal, pushAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { messengerAgent, messengerBotLabel } from "$lib/app/messenger";
+import { notifyOs } from "$lib/app/os-notify";
 import { noteChatTileEvent } from "./chat-tile-notify";
 
 const PANE = "pane-chat";
@@ -60,8 +68,10 @@ afterEach(() => {
   state.active = "tab-a";
   state.panes.clear();
   state.focused = null;
-  state.veil = false;
+  state.watched = true;
   state.windowFocused = true;
+  state.deviceAlerts = false;
+  vi.mocked(notifyOs).mockClear();
   vi.mocked(pushAgentBanner).mockClear();
   vi.mocked(chatTileBannerSignal).mockClear();
   vi.mocked(markAgentUnseen).mockClear();
@@ -102,6 +112,18 @@ describe("메신저 — 터미널 타일과 같은 분업", () => {
       expect.objectContaining({ stream: "ct-x", kind: "failed", conversation }),
     ]);
     expect(messengerBotLabel).toHaveBeenCalledWith("ct-x", expect.stringContaining("proj"));
+  });
+
+  it("사건 열쇠(epoch:seq)를 그대로 싣는다 · 없으면 null", () => {
+    place("tab-b");
+    noteChatTileEvent(PANE, "claude", { t: "permission", requestId: "r1", kind: "command", title: "Bash", detail: "ls", toolName: "Bash" }, { pendingBefore: 0, pendingAfter: 1, eventKey: "3:7" });
+    noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t1", outcome: "ok", message: null }, { ...NO, eventKey: "3:9" });
+    noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t2", outcome: "ok", message: null }, NO);
+    expect(sent().map((m) => [m.kind, m.eventKey])).toEqual([
+      ["permission", "3:7"],
+      ["stop", "3:9"],
+      ["stop", null],
+    ]);
   });
 
   it("대화가 아직 없으면 conversation null · 표면 설정을 꺼도 메신저는 제 규칙으로 간다 · 끊은 턴은 없음", () => {
@@ -209,12 +231,12 @@ describe("noteChatTileEvent", () => {
     expect(banners()).toEqual([expect.objectContaining({ paneId: PANE, kind: "stop" })]);
   });
 
-  it("보고 있는 탭이면 안 봄을 지운다 · 가림막이 덮으면 안 봄", () => {
+  it("떠 있는 탭 + 창을 보고 있으면 안 봄을 지운다 · 창을 보고 있지 않으면 떠 있는 탭이어도 안 봄", () => {
     place("tab-a");
     noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t1", outcome: "ok", message: null }, NO);
     expect(markAgentUnseen).not.toHaveBeenCalled();
     expect(clearAgentUnseen).toHaveBeenCalledWith([PANE]);
-    state.veil = true;
+    state.watched = false;
     noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t2", outcome: "ok", message: null }, NO);
     expect(markAgentUnseen).toHaveBeenCalledWith(PANE);
   });
@@ -245,6 +267,18 @@ describe("noteChatTileEvent", () => {
     noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t1", outcome: "ok", message: null }, NO);
     expect(banners()).toEqual([]);
     expect(markAgentUnseen).toHaveBeenCalledWith(PANE);
+  });
+
+  it("창이 앞에 없으면 OS 알림 · 기기가 직접 받으면 OS 알림만 건너뛰고 배너는 그대로", () => {
+    place("tab-b");
+    state.windowFocused = false;
+    noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t1", outcome: "ok", message: null }, NO);
+    expect(notifyOs).toHaveBeenCalledTimes(1);
+    state.deviceAlerts = true;
+    noteChatTileEvent(PANE, "claude", { t: "permission", requestId: "r1", kind: "command", title: "Bash", detail: "ls", toolName: "Bash" }, { pendingBefore: 0, pendingAfter: 1 });
+    noteChatTileEvent(PANE, "claude", { t: "turnEnded", turn: "t2", outcome: "error", message: "boom" }, NO);
+    expect(notifyOs).toHaveBeenCalledTimes(1);
+    expect(banners().map((b) => b.kind)).toEqual(["stop", "permission", "failed"]);
   });
 
   it("잎이 이 창에 없으면 배너 없음", () => {

@@ -236,10 +236,15 @@ MCP·`mcp.json`·거울·라우팅·작업안·실행기·감사는 **세션 서
 
 원격 창은 GUI 프로세스의 관문(`src-tauri/src/remote/`)이 내는 앱 셸이고, 폴리필(`remote/polyfill.js`)이 `__TAURI_INTERNALS__` 를 관문 ws 로 세운다.
 Aynx Android 앱(`android/`)은 같은 관문 주소를 WebView 로 여는 껍데기라 관문에서는 브라우저와 같다. 앱이 넣는 다리(`AynxAndroid`)는
-기기 쪽 일(알림 · 내려받기 저장 · 클립보드 · 가장자리 색 · 생체 인증 저장분 · 공유 받기 · 상시 알림의 AI 타일 수)만 하고, 폴리필의 앱 껍데기 절이 다리가 있을 때만 그것을 쓴다.
+기기 쪽 일(알림 · 내려받기 저장 · 클립보드 · 가장자리 색 · 생체 인증 저장분 · 공유 받기)만 하고, 폴리필의 앱 껍데기 절이 다리가 있을 때만 그것을 쓴다.
 공유 받기는 다른 앱이 보낸 글 · 파일을 앱(`ShareInbox`)이 쥐고 있다가 페이지가 `__AYNX_DEVICE__.share` 로 끌어오는 것이고, 넣을 곳은 원격 창에서
 사람이 고른다(입력 칸에 넣기만 한다). 파일은 원격 창의 기존 첨부 명령으로 메인 PC 에 간다.
-상시 알림의 수는 메인 PC 주 창이 비춘 AI 타일 상태 점의 실행 중 · 권한 대기 수를 `__AYNX_DEVICE__.activity` 로 넘기는 것이고(`app/device-activity`), 숫자만 건넌다.
+상시 알림의 수는 관문이 메인 PC 주 창의 거울(`LATEST` 의 `views[*].agent`)에서 센 실행 중 · 권한 대기 · 완료(`finished`) 수를 알림 길에 `event: status` 로 싣는 것이고, 숫자 셋만 건넌다.
+턴 완료 · 권한 대기 · 작업안 승인 대기의 폰 알림만은 페이지를 거치지 않는다. 앱의 포그라운드 서비스(`AlertStream`)가 관문의 `GET /remote/alerts`(`remote/alerts.rs`)를
+직접 읽어 띄우고, 그 기기의 페이지는 그 셋의 폰 알림을 건너뛴다(`__AYNX_DEVICE__.alerts` · 앱 안 알림은 그대로 페이지가 띄운다). 알림은 GUI 가 세션 서버 사건
+(`agent-signal` · `chat-tile-note` · `operation-state`)에서 제목 + 한 줄로 짓고, 가려진 WebView 가 멈춘 뒤에도 서비스가 떠 있는 동안 간다.
+보낼지는 메신저 알림과 같은 규칙(폰 스위치 `phone_app` · 종류별 스위치 · `when` · 1분 넘는 턴)이고, 자리 비움은 창들이 알린 사실(입력 · 가림막)로 `presence.rs` 가 판정한다.
+턴 시간은 창 없이도 서버 사건의 `turnMs` 로 잰다.
 생체 인증 잠금 해제는 폰이 마스터 암호를 Keystore 키로 감싸 두었다가 관문 잠금 해제 쪽(`gate.js`)과 재확인(`polyfill.js`)의 기존
 `/remote/unlock` · `/remote/reauth` 에 사람 대신 넣는 것이라 관문 쪽 길은 그대로다([전문 2](invariants.md#inv-2) 의 예외).
 보안 제약은 [전문 13](invariants.md#inv-13).

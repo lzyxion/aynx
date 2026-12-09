@@ -4,6 +4,7 @@ import { toast } from "$lib/toast.svelte.js";
 import { APP, notifyOs, windowFocused } from "$lib/app/os-notify";
 import { recordNotification } from "$lib/app/notifications.svelte.js";
 import { messengerProgramNotice } from "$lib/app/messenger";
+import { messengerLabel } from "$lib/app/messenger-label";
 import { tileNotifyGroup } from "$lib/app/finish-notify";
 import { findPaneAnywhere } from "$lib/app/tabs.svelte.js";
 import { sessionStreamOf } from "$lib/session";
@@ -31,7 +32,7 @@ export function notifyFromProgram(
     short: text,
   });
   const pane = findPaneAnywhere(paneId);
-  messengerProgramNotice(tileName, text, fromAgent, pane ? sessionStreamOf(pane) : null);
+  messengerProgramNotice(pane ? messengerLabel(pane) : tileName, text, fromAgent, pane ? sessionStreamOf(pane) : null);
 
   const asToast = () => toast.info(labelled, { ms: 8000 });
   if (windowFocused() && tileVisible) {

@@ -177,8 +177,8 @@ pub(crate) fn gate(enabled: bool, t: &TileView) -> Result<&'static str, Refusal>
 pub(crate) fn refusal_text(r: Refusal) -> String {
     match r {
         Refusal::Off => tr!(
-            ko: "메신저에서 타일에 말하기가 꺼져 있습니다 — 메인 PC 의 설정에서 켜세요",
-            en: "Talking to tiles from the messenger is off — turn it on in Settings on the main PC",
+            ko: "이 채널이 꺼져 있습니다. 메인 PC 의 설정 › 알림에서 켜세요",
+            en: "This channel is off. Turn it on in Settings › Notifications on the main PC",
         ),
         Refusal::NoTile => tr!(ko: "그 타일이 없습니다(닫혔습니다)", en: "That tile is gone (closed)"),
         Refusal::Remote => tr!(ko: "원격(SSH) 타일에는 아직 보낼 수 없습니다", en: "Remote (SSH) tiles are not supported yet"),
@@ -218,7 +218,7 @@ pub(crate) fn refusal_text(r: Refusal) -> String {
 /// "기다리는 타일이 없다" 목록의 짧은 까닭.
 pub(crate) fn refusal_short(r: Refusal) -> String {
     match r {
-        Refusal::Off => tr!(ko: "메신저에서 말하기가 꺼져 있습니다", en: "Messaging tiles is off"),
+        Refusal::Off => tr!(ko: "이 채널이 꺼져 있습니다", en: "This channel is off"),
         Refusal::NoTile => tr!(ko: "닫혔습니다", en: "Closed"),
         Refusal::Remote => tr!(ko: "원격(SSH) 타일은 아직 지원하지 않습니다", en: "Remote (SSH) tiles are not supported yet"),
         Refusal::NoCli => tr!(ko: "AI CLI 가 끝났습니다", en: "The AI CLI has exited"),
@@ -328,6 +328,16 @@ pub(crate) fn slash_text(text: &str) -> bool {
 pub(crate) enum NotifyKind {
     Stop,
     Failed,
+}
+
+impl NotifyKind {
+    /// 알림 길(`chat-tile-note`)의 종류 낱말.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            NotifyKind::Stop => "stop",
+            NotifyKind::Failed => "failed",
+        }
+    }
 }
 
 /// 프런트 `chatTileTurnNotifyKind` 와 같은 표 — 끊은 턴 · 백그라운드 에이전트가 남은 채 끝난 턴은 알리지 않는다.
@@ -1177,8 +1187,8 @@ pub(crate) fn press_text(r: PressResult) -> String {
         PressResult::Already => tr!(ko: "이미 처리됐습니다", en: "Already handled"),
         PressResult::Closed => tr!(ko: "이 물음은 더 이상 메신저에서 답할 수 없습니다 — 앱에서 답하세요", en: "This can no longer be answered from the messenger — answer in the app"),
         PressResult::Off => tr!(
-            ko: "메신저에서 답하기가 꺼져 있습니다 — 메인 PC 의 설정에서 켜거나 앱에서 답하세요",
-            en: "Answering from the messenger is off — turn it on in Settings on the main PC, or answer in the app",
+            ko: "이 채널이 꺼져 있습니다. 메인 PC 의 설정 › 알림에서 켜거나 앱에서 답하세요",
+            en: "This channel is off. Turn it on in Settings › Notifications on the main PC, or answer in the app",
         ),
     }
 }

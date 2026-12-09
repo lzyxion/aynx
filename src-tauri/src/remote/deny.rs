@@ -61,6 +61,11 @@ pub(crate) const HOME_ONLY: &[&str] = &[
     "remote_relay_serve_status",
     // 원격이 다른 원격에 가짜 배치를 흘리지 못하게.
     "mirror_publish",
+    // 원격이 폰 알림 제목에 가짜 탭 이름을 넣지 못하게.
+    "alert_labels_publish",
+    // 원격이 메인 PC 의 자리 비움 판정(메신저 · 폰 알림)을 흔들지 못하게.
+    "presence_input",
+    "presence_veil",
     // 원격이 관문 색을 바꾸지 못하게(원격 창은 이 기기 밝기 사본을 칠할 수 있다).
     "remote_gate_theme_set",
     // 원격이 남의 배치 요청을 가로채거나 가짜 답을 내지 못하게.
@@ -340,6 +345,8 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "remote_relay_off" => tr!(ko: "로컬 서버 보기 끄기", en: "turning off local server view"),
         "remote_relay_serve_status" => tr!(ko: "로컬 서버 보기의 serve 상태 보기", en: "viewing the local server view serve status"),
         "mirror_publish" => tr!(ko: "메인 PC 화면 배치 알리기", en: "publishing the main PC layout"),
+        "alert_labels_publish" => tr!(ko: "폰 알림의 탭 이름 알리기", en: "publishing tab names for phone alerts"),
+        "presence_input" | "presence_veil" => tr!(ko: "메인 PC 자리 비움 알리기", en: "reporting presence at the main PC"),
         "remote_gate_theme_set" => tr!(ko: "원격 관문 색 맞추기", en: "setting the remote gate colors"),
         "mirror_request_inbox" => tr!(ko: "원격 배치 요청 받기", en: "receiving remote layout requests"),
         "mirror_respond" => tr!(ko: "원격 배치 요청에 답하기", en: "answering remote layout requests"),
@@ -451,7 +458,7 @@ pub(crate) fn reauth_message() -> String {
 /// 메인 PC 전용 칸이 바뀌었으면 그 문구(`current` · `next` 둘 다 정리 뒤).
 /// - `[automation]` — 알림 두 칸(`notify_review_requests` · `notify_operation_results`)만 원격에서 바꿀 수 있다.
 /// - `[remote]` — 켜기와 이름 · 포트 바꾸기. 끄기는 된다. `relay` 켜기도(그 칸은 저장이 디스크 값 그대로 둔다).
-/// - `[messenger] telegram_chat` · `discord_chat` · `slack_chat` — 켜기만. 끄기는 된다.
+/// - `[messenger] telegram` · `discord` · `slack` — 켜기만(그 채널의 다리도 여는 스위치다). 끄기는 된다. `phone_app` 은 다리가 아니라 막지 않는다.
 pub(crate) fn settings_home_only(current: &AppSettings, next: &AppSettings, dev: bool) -> Option<String> {
     let mut policy = next.automation.clone();
     policy.notify_review_requests = current.automation.notify_review_requests;
@@ -487,13 +494,15 @@ pub(crate) fn settings_home_only(current: &AppSettings, next: &AppSettings, dev:
             en: "turning on local server view"
         )));
     }
-    if turned_on(next.messenger.telegram_chat, current.messenger.telegram_chat)
-        || turned_on(next.messenger.discord_chat, current.messenger.discord_chat)
-        || turned_on(next.messenger.slack_chat, current.messenger.slack_chat)
+    // 채널 스위치는 안 정함 = 켬.
+    let channel_on = |next: Option<bool>, cur: Option<bool>| next != Some(false) && cur == Some(false);
+    if channel_on(next.messenger.telegram, current.messenger.telegram)
+        || channel_on(next.messenger.discord, current.messenger.discord)
+        || channel_on(next.messenger.slack, current.messenger.slack)
     {
         return Some(home_only_message(&tr!(
-            ko: "메신저에서 AI 타일에 말하기 켜기",
-            en: "turning on messaging AI tiles from the messenger"
+            ko: "메신저 채널 켜기",
+            en: "turning a messenger channel on"
         )));
     }
     None
@@ -585,10 +594,11 @@ mod tests {
         assert_ne!(command_label("producer_album_start"), "producer_album_start");
         for c in [
             "vault_set_master", "vault_delete_all", "remote_pair_respond", "remote_pair_pending", "mirror_publish",
-            "mirror_request_inbox", "mirror_respond",
+            "mirror_request_inbox", "mirror_respond", "alert_labels_publish", "presence_input", "presence_veil",
         ] {
             assert_eq!(class_of(c), Class::HomeOnly, "{c}");
         }
+        assert_ne!(command_label("alert_labels_publish"), "alert_labels_publish");
         // 사이드 채팅은 전부 ALLOW(`side_chat_decide` 도 재확인 없음).
         for c in [
             "side_chats_load", "side_chats_save", "side_chat_dir", "side_chat_remove",
@@ -699,71 +709,43 @@ mod tests {
         s
     }
 
-    /// 원격은 켜지 못하고 끄기 · 그대로 두기는 된다.
+    /// 채널 스위치(다리도 여닫는다) — 원격은 켜지 못하고 끄기 · 그대로 두기는 된다 · 채널마다 따로 잰다 · 폰 앱 스위치는 막지 않는다.
     #[test]
-    fn save_settings_guard_telegram_chat() {
+    fn save_settings_guard_messenger_channels() {
+        type Set = fn(&mut crate::settings::MessengerPrefs, Option<bool>);
+        let cases: [(&str, Set); 3] = [
+            ("telegram", |m, v| m.telegram = v),
+            ("discord", |m, v| m.discord = v),
+            ("slack", |m, v| m.slack = v),
+        ];
+        for (name, set) in cases {
+            let cur = settings();
+            let with = |v: Option<bool>| {
+                let mut s = cur.clone();
+                set(&mut s.messenger, v);
+                s
+            };
+            let (unset, on, off) = (with(None), with(Some(true)), with(Some(false)));
+            assert!(settings_home_only(&off, &unset, false).is_some(), "{name}: 끔 → 안 정함(켬)");
+            assert!(settings_home_only(&off, &on, false).is_some(), "{name}: 끔 → 켬");
+            assert_eq!(settings_home_only(&unset, &off, false), None, "{name}: 켬 → 끔");
+            assert_eq!(settings_home_only(&on, &off, false), None, "{name}: 켬 → 끔");
+            assert_eq!(settings_home_only(&on, &unset, false), None, "{name}: 켬 → 안 정함");
+            assert_eq!(settings_home_only(&off, &off, false), None, "{name}: 끔 그대로");
+            // 다른 채널이 켜져 있어도 이 채널을 원격에서 켜지는 못한다
+            let mut all_off = cur.clone();
+            all_off.messenger.telegram = Some(false);
+            all_off.messenger.discord = Some(false);
+            all_off.messenger.slack = Some(false);
+            let mut one_on = all_off.clone();
+            set(&mut one_on.messenger, None);
+            assert!(settings_home_only(&all_off, &one_on, false).is_some(), "{name}: 셋 다 끔 → 이것만 켬");
+        }
         let cur = settings();
-        let mut on = cur.clone();
-        on.messenger.telegram_chat = Some(true);
-        assert!(settings_home_only(&cur, &on, false).is_some(), "안 정함 → 켬");
-        let mut off = cur.clone();
-        off.messenger.telegram_chat = Some(false);
-        assert!(settings_home_only(&off, &on, false).is_some(), "끔 → 켬");
-        assert_eq!(settings_home_only(&on, &off, false), None, "켬 → 끔");
-        assert_eq!(settings_home_only(&on, &cur, false), None, "켬 → 안 정함");
-        assert_eq!(settings_home_only(&on, &on, false), None, "켬 그대로");
-        // 보내기 칸(`telegram`)은 다른 채널 칸처럼 원격에서도 된다.
-        let mut send = cur.clone();
-        send.messenger.telegram = Some(false);
-        assert_eq!(settings_home_only(&cur, &send, false), None);
-    }
-
-    /// `discord_chat` 도 같은 문 · Telegram 칸과 따로 잰다.
-    #[test]
-    fn save_settings_guard_discord_chat() {
-        let cur = settings();
-        let mut on = cur.clone();
-        on.messenger.discord_chat = Some(true);
-        assert!(settings_home_only(&cur, &on, false).is_some(), "안 정함 → 켬");
-        let mut off = cur.clone();
-        off.messenger.discord_chat = Some(false);
-        assert!(settings_home_only(&off, &on, false).is_some(), "끔 → 켬");
-        assert_eq!(settings_home_only(&on, &off, false), None, "켬 → 끔");
-        assert_eq!(settings_home_only(&on, &cur, false), None, "켬 → 안 정함");
-        assert_eq!(settings_home_only(&on, &on, false), None, "켬 그대로");
-        // Telegram 이 켜져 있어도 Discord 를 원격에서 켜지는 못한다
-        let mut tg = cur.clone();
-        tg.messenger.telegram_chat = Some(true);
-        let mut both = tg.clone();
-        both.messenger.discord_chat = Some(true);
-        assert!(settings_home_only(&tg, &both, false).is_some());
-        let mut send = cur.clone();
-        send.messenger.discord = Some(false);
-        assert_eq!(settings_home_only(&cur, &send, false), None, "보내기 칸은 된다");
-    }
-
-    /// `slack_chat` 도 같은 문 · 다른 채널 칸과 따로 잰다.
-    #[test]
-    fn save_settings_guard_slack_chat() {
-        let cur = settings();
-        let mut on = cur.clone();
-        on.messenger.slack_chat = Some(true);
-        assert!(settings_home_only(&cur, &on, false).is_some(), "안 정함 → 켬");
-        let mut off = cur.clone();
-        off.messenger.slack_chat = Some(false);
-        assert!(settings_home_only(&off, &on, false).is_some(), "끔 → 켬");
-        assert_eq!(settings_home_only(&on, &off, false), None, "켬 → 끔");
-        assert_eq!(settings_home_only(&on, &cur, false), None, "켬 → 안 정함");
-        // Telegram · Discord 가 켜져 있어도 Slack 을 원격에서 켜지는 못한다
-        let mut others = cur.clone();
-        others.messenger.telegram_chat = Some(true);
-        others.messenger.discord_chat = Some(true);
-        let mut all = others.clone();
-        all.messenger.slack_chat = Some(true);
-        assert!(settings_home_only(&others, &all, false).is_some());
-        let mut send = cur.clone();
-        send.messenger.slack = Some(false);
-        assert_eq!(settings_home_only(&cur, &send, false), None, "보내기 칸은 된다");
+        let mut phone_off = cur.clone();
+        phone_off.messenger.phone_app = Some(false);
+        assert_eq!(settings_home_only(&cur, &phone_off, false), None, "폰 앱 끄기");
+        assert_eq!(settings_home_only(&phone_off, &cur, false), None, "폰 앱 켜기");
     }
 
     /// 봇 명령의 문은 명령 이름으로만 갈린다(채널은 몸의 인자).

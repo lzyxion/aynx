@@ -10,20 +10,21 @@ import {
   operationGrade,
   oscEvent,
   shouldSendMessenger,
-  type MessengerFacts,
   type MessengerGrade,
   type MessengerKind,
   type MessengerMessage,
 } from "$lib/messenger-notify";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { settings } from "$lib/settings.svelte.js";
-import { veilVisible } from "$lib/app/veil.svelte.js";
-import { msSinceLastInput } from "$lib/app/idle-lock.svelte.js";
 import { APP_TITLE } from "$lib/app/instance";
 import type { RunOutcome } from "$lib/operation-notify";
 import { noticeText, type OrchNotice } from "$lib/orchestration/model";
 
-/** 보내기는 기다리지 않고 실패는 콘솔 한 줄이다 — 자리를 비운 사이 쌓인 실패 토스트는 돌아온 사람에게 잡음이다 */
+/**
+ * 보내기는 기다리지 않고 실패는 콘솔 한 줄이다 — 자리를 비운 사이 쌓인 실패 토스트는 돌아온 사람에게 잡음이다.
+ * 전송 조건(`when` · 자리 비움)은 `messenger_send` 가 메인 PC 의 사실로 본다 — 원격 창이 보내도 메인 PC 기준이다.
+ * 메인 PC 창이 하나라도 있으면 원격 창이 부른 것은 Rust 가 건너뛴다. 같은 타일을 쥔 메인 PC 창이 같은 사건을 이미 보낸다.
+ */
 
 export async function messengerConnected(): Promise<boolean> {
   const results = await Promise.all(
@@ -32,10 +33,6 @@ export async function messengerConnected(): Promise<boolean> {
     ),
   );
   return results.includes(true);
-}
-
-function facts(extra?: Pick<MessengerFacts, "durationMs">): MessengerFacts {
-  return { veiled: veilVisible(), idleMs: msSinceLastInput(), ...extra };
 }
 
 /** 글자가 아니다 — Rust 가 대화 파일에서 읽어 붙인다(`messenger.rs`) */
@@ -48,10 +45,12 @@ interface ConversationRef {
 /**
  * `stream` 은 서버의 `agent_state` 표 · 세션 op 와 같은 열쇠다(답장이 그 타일로 간다). `kind` 는 다리가 시작한 턴의 같은 알림을 서버가 한 번만
  * 보내게 한다. 웹훅은 둘을 보지 않는다.
+ * `eventKey` 는 그 사건을 모든 창이 같은 값으로 아는 열쇠(서버가 매긴 seq)다. Rust 가 같은 열쇠의 둘째 호출부터 버린다(`messenger/once.rs`).
  */
 export interface MessengerOrigin {
   stream: string | null;
   kind?: "stop" | "permission";
+  eventKey?: string | null;
 }
 
 function post(
@@ -67,7 +66,8 @@ function post(
   const message: MessengerMessage = { app: APP_TITLE, label, event, second, grade };
   const stream = origin?.stream ?? null;
   const kind = origin?.kind ?? null;
-  invoke("messenger_send", { message, conversation, channels, stream, kind }).catch((e: unknown) => {
+  const eventKey = origin?.eventKey ?? null;
+  invoke("messenger_send", { message, conversation, channels, stream, kind, eventKey }).catch((e: unknown) => {
     console.warn("[messenger] 보내지 못했습니다:", e);
   });
 }
@@ -76,12 +76,12 @@ function send(
   kind: MessengerKind,
   tileName: string,
   event: () => string,
-  extra?: Pick<MessengerFacts, "durationMs">,
+  durationMs: number | null = null,
   grade: MessengerGrade | null = null,
   second: () => string = () => "",
   origin: MessengerOrigin | null = null,
 ): void {
-  if (!shouldSendMessenger(kind, settings.messenger, facts(extra))) return;
+  if (!shouldSendMessenger(kind, settings.messenger, durationMs)) return;
   post(tileName, event(), second(), null, grade, origin);
 }
 
@@ -93,22 +93,22 @@ export interface MessengerAgentInput {
   label: string;
   /** `failed` 는 채팅 모양 AI 타일만 낸다 */
   kind: "stop" | "permission" | "failed";
-  agent: string | null;
   turnMs: number | null;
   tools: number | null;
   files: (() => Promise<number | null>) | null;
   conversation: { agent: string; id: string } | null;
+  /** 창 사이에 같은 값만(서버 seq). 창이 매긴 번호 · 시각은 안 된다 */
+  eventKey?: string | null;
 }
 
 /** 규칙은 사건 순간에 판정하고 파일 수는 그 뒤에 잰다(못 재면 빼고 그대로 보낸다) */
 export function messengerAgent(input: MessengerAgentInput): void {
-  const { kind, agent } = input;
+  const { kind } = input;
   // 와이어의 `failed` 는 `stop` 이다 — 서버의 중복 거르기(`turns.owns`)가 `stop` · `permission` 만 안다
   const wire = kind === "permission" ? "permission" : "stop";
-  const extra = wire === "stop" ? { durationMs: input.turnMs } : undefined;
-  if (!shouldSendMessenger(wire === "stop" ? "agent-stop" : "agent-permission", settings.messenger, facts(extra))) return;
+  if (!shouldSendMessenger(wire === "stop" ? "agent-stop" : "agent-permission", settings.messenger, wire === "stop" ? input.turnMs : null)) return;
   if (!coalesce(input.paneId, kind, Date.now())) return;
-  const event = agentEvent(kind, agent, t);
+  const event = agentEvent(kind, t);
   const conversation: ConversationRef | null =
     settings.messenger.includeConversation && input.conversation
       ? { agent: input.conversation.agent, id: input.conversation.id, event: wire }
@@ -118,14 +118,13 @@ export function messengerAgent(input: MessengerAgentInput): void {
   void (async () => {
     const files = measure ? await measure().catch(() => null) : null;
     const second = agentStatsLine({ turnMs: input.turnMs, tools: input.tools, files }, t);
-    post(input.label, event, second, conversation, grade, { stream: input.stream, kind: wire });
+    post(input.label, event, second, conversation, grade, { stream: input.stream, kind: wire, eventKey: input.eventKey ?? null });
   })();
 }
 
 /** 알림 판정과 무관하게 신호마다 부른다 — 마지막 값을 기억해 건너뛰면 서버가 다시 떠 표가 비었을 때 다시 알릴 길이 없다 */
 export function messengerBotLabel(stream: string, label: string): void {
-  const m = settings.messenger;
-  if (!(m.telegramChat || m.discordChat || m.slackChat) || !stream || !label.trim()) return;
+  if (!stream || !label.trim()) return;
   invoke("messenger_bot_label", { stream, label }).catch(() => {});
 }
 
@@ -138,24 +137,24 @@ export function messengerCommandFinish(
     "command-finish",
     label,
     () => commandFinishEvent({ ...block, includeCommand: settings.messenger.includeCommand }, t),
-    { durationMs: block.durationMs },
+    block.durationMs,
     commandGrade(block.exit),
     undefined,
     { stream },
   );
 }
 
-export function messengerProgramNotice(tileName: string, text: string, fromAgent: boolean, stream: string | null = null): void {
+export function messengerProgramNotice(label: string, text: string, fromAgent: boolean, stream: string | null = null): void {
   // AI 타일의 프로그램 알림은 턴 끝 · 권한 물음과 같은 순간 두 통이 되므로 보내지 않는다.
   if (fromAgent) return;
-  send("osc", tileName, () => oscEvent(text, t), undefined, null, undefined, { stream });
+  send("osc", label, () => oscEvent(text, t), null, null, undefined, { stream });
 }
 
 /**
  * 글은 짓지 않고 id 만 넘긴다 — Rust 가 아직 사람을 기다리는지 다시 보고 짓는다(`operations/notify.rs` `pending_message`). 승인 단추 · 링크는 어느 채널에도 없다.
  */
 export function messengerOperationPending(operationId: string): void {
-  if (!shouldSendMessenger("operation-pending", settings.messenger, facts())) return;
+  if (!shouldSendMessenger("operation-pending", settings.messenger)) return;
   const channels = messengerChannels(settings.messenger);
   if (channels.length === 0) return;
   setTimeout(() => {
@@ -182,7 +181,7 @@ export function messengerOperationResult(
       const head = outcome.approveAll ? `${t("app.opnotify.all")} · ` : outcome.auto ? `${t("app.opnotify.auto")} · ` : "";
       return `${head}${outcome.result}`;
     },
-    undefined,
+    null,
     operationGrade(outcome.tone),
     () => [...outcome.details, ...(outcome.duration ? [outcome.duration] : [])].join(" · "),
   );
@@ -202,7 +201,7 @@ export function messengerOrchNotice(n: OrchNotice): void {
       const pre = `${t("orch.notice.prefix", { run: n.runName })} — `;
       return text.startsWith(pre) ? text.slice(pre.length) : text;
     },
-    undefined,
+    null,
     grade,
   );
 }

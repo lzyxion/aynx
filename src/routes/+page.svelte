@@ -22,6 +22,7 @@
   import { paneFocusedAt } from "$lib/app/tabs.svelte.js";
   import { publishWorkspaceStatus } from "$lib/app/workspace-status.svelte.js";
   import { scheduleMirrorPublish } from "$lib/app/mirror-publish.svelte.js";
+  import { scheduleAlertLabelsPublish } from "$lib/app/alert-labels-publish.svelte.js";
   import { workspaceDots } from "$lib/workspaces/status";
   import { rawTabStatus, statusOf } from "$lib/app/tabs.svelte.js";
   import { onMount, tick, untrack } from "svelte";
@@ -360,6 +361,7 @@
 
   $effect(() => scheduleTabSave());
   $effect(() => scheduleMirrorPublish());
+  $effect(() => scheduleAlertLabelsPublish());
   $effect(() => {
     const tabs = residentWindowTabs();
     const commands = Object.fromEntries(Object.entries(rawTabStatus(isLiveAgentPane)).map(([id, status]) =>

@@ -35,6 +35,12 @@
     <plurals name="keep_alive_waiting">
         <item quantity="other">권한 대기 %1$d</item>
     </plurals>
+    <plurals name="keep_alive_finished">
+        <item quantity="other">완료 %1$d</item>
+    </plurals>
+    <string name="keep_alive_chip_waiting">권한 %1$d</string>
+    <string name="keep_alive_chip_finished">완료 %1$d</string>
+    <string name="keep_alive_chip_running">실행 %1$d</string>
     <string name="locked_title">원격 창이 잠겼습니다</string>
 
     <string name="shortcut_settings">연결 설정</string>

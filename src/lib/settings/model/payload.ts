@@ -74,12 +74,10 @@ function messengerToPayload(m: MessengerPrefs): MessengerPrefs {
   if (typeof m.away_after_min === "number" && m.away_after_min !== DEFAULT_MESSENGER_AWAY_AFTER_MIN) {
     out.away_after_min = m.away_after_min;
   }
+  if (m.phone_app === false) out.phone_app = false;
   if (m.discord === false) out.discord = false;
   if (m.slack === false) out.slack = false;
   if (m.telegram === false) out.telegram = false;
-  if (m.telegram_chat === true) out.telegram_chat = true;
-  if (m.discord_chat === true) out.discord_chat = true;
-  if (m.slack_chat === true) out.slack_chat = true;
   return out;
 }
 

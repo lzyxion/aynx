@@ -640,7 +640,7 @@ describe("탭 점 · 알림 재료", () => {
     expect(noteChatTileEvent).not.toHaveBeenCalled();
     expect(chatTileStatusOf(tg.paneId)).toBe("permission");
     emit(subs[0], tg.chat, { t: "permission", requestId: "r1", kind: "command", title: "Bash", detail: "pwd", toolName: "Bash" });
-    expect(noteChatTileEvent).toHaveBeenLastCalledWith(tg.paneId, "claude", expect.objectContaining({ t: "permission", requestId: "r1" }), { pendingBefore: 1, pendingAfter: 2, bgAgents: 0, bgDone: null });
+    expect(noteChatTileEvent).toHaveBeenLastCalledWith(tg.paneId, "claude", expect.objectContaining({ t: "permission", requestId: "r1" }), { pendingBefore: 1, pendingAfter: 2, bgAgents: 0, bgDone: null, eventKey: expect.stringMatching(/^\d+:\d+$/) });
   });
 
   it("Codex — 마지막 백그라운드 에이전트가 끝나 빠지면 bgDone(턴이 서지 않는다)", async () => {

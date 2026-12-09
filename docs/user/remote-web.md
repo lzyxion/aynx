@@ -320,11 +320,13 @@ The default device name ends in **Aynx** (`My Phone · Aynx`, or `Aynx · Androi
 What the app adds:
 
 - **Phone notifications.** Alerts that a browser would show as web notifications appear as Android notifications.
-- **Keep connected in the background.** A switch in the app keeps the connection open for a short while after you leave the app, so alerts that come soon after still reach the phone.
-  Android pauses the app's page once it has been in the background for a while, and phone notifications stop until you open the app again (see the limits below).
-  While it is on, the notification also counts AI tiles, for example `2 running · 1 waiting for permission`, and shows only its title when nothing is running.
-  The counts are removed after three to five minutes without a change, because they may no longer be current.
-  It counts the AI tiles of the main PC's main window, using the same status dots you see in the app. Tiles that are only in another main PC window are not counted. It shows numbers only, never tile names.
+- **Keep connected in the background.** A switch in the app keeps a connection to the main PC open after you leave the app. While its notification (**Connected to main PC**) is showing,
+  **turn finished, permission request and task plan approval** alerts keep arriving as phone notifications. They arrive while the phone sleeps and after the remote window locks.
+  The title names the tile, such as `proj / main · Claude Code` (its project and worktree or its tab's name, then the tile), and the line below shows the conversation title and what happened. A conversation with no title yet shows the opening words of your first message. A task plan alert shows the plan's title. The rest of the conversation and commands are never shown. They follow the same [remote alert rules](settings.md#messenger) as messenger notifications on the main PC: the switch for that kind of alert, **Send when** (judged at the main PC), and turn finished alerts only for turns that took longer than 1 minute. The **Aynx phone app** switch in **Settings › Notifications › Remote alerts** (on by default) turns all three off.
+  Other notifications still come from the app's page, which Android pauses after a few minutes in the background (see the limits below).
+  The notification also counts AI tiles, for example `2 running · 1 waiting for permission · 3 finished`. Finished counts tiles whose turn ended and that you have not looked at yet. Looking at the tile in any window clears it. A count of 0 is left out, and the notification shows only its title when all three are 0. On Android 16 and later (on phones with Live Updates), the status bar also shows the most urgent count as a chip, such as `Perm 1`, then `Done 3`, then `Run 2`. With all three at 0 it shows only the app icon.
+  The counts come over the same background connection, so they stay current while the phone sleeps, and are removed when that connection drops or the main PC's main window closes.
+  It counts the AI tiles of the main PC's main window, using the same status dots you see in the app. Tiles that are only in another main PC window are not counted. It shows numbers only, never tile names. The counts are shown even when the phone app switch is off.
 - **Saving to Downloads.** **Download to this device** and the query tile's save and export rows save files to the phone's Downloads folder.
 - **Share to Aynx.** In another app, tap **Share** and pick **Aynx**. Aynx comes to the front and the remote window asks where to put the text or files. Pick a tile and they go into its input box. Nothing is sent until you send it.
   If the remote window is locked or not connected yet, the app keeps the shared items until it opens. Up to 8 files of 15 MB each are received; longer text is cut. Only the latest share is kept, and it is lost if Android closes the app.
@@ -339,7 +341,9 @@ What the app adds:
 Limits:
 
 - The Tailscale app must be running and connected on the phone.
-- When the remote window locks (idle auto-lock or the 12-hour limit), notifications stop until you unlock it again.
-- Phone notifications arrive only while the app's page is running. Android pauses it after about five minutes in the background, and some phones pause it within a minute, even with the background switch on.
-  Alerts from that time are not delivered later as phone notifications. For alerts while you are away from the app, use [messenger notifications](messenger.md).
+- Background alerts arrive only while **Connected to main PC** is showing. They stop when you press **Disconnect**, swipe the app away or restart the phone, until you open the app again.
+  With **Send when** set to **Always** they also arrive while you are at the main PC. With **Away only** (the default) they arrive only while the main PC is away.
+- Only the three alerts above arrive that way. Other notifications (a long command finishing, task plan results, the side chat) arrive only while the app's page is running.
+  Android pauses it after about five minutes in the background, and some phones pause it within a minute. For those, use [messenger notifications](messenger.md).
+- When the remote window locks (idle auto-lock or the 12-hour limit), the three alerts above keep arriving. Other notifications stop until you unlock it again.
 - There is no release build yet. Build it from source with the steps in `android/README.md`.

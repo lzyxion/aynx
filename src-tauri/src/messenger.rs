@@ -6,6 +6,7 @@
 //! - 웹훅이 있는 채널은 방법이 한 번에 하나다(웹훅 또는 봇). 봇이 등록돼 있는 동안 웹훅 등록은 거절하고, 봇 → 웹훅은
 //!   [`messenger_replace_bot_with_webhook`](메인 PC 전용)만 간다.
 //! - 서식은 이 한 층에서만 — 프런트는 서식 없는 구조([`Message`])만 넘긴다(채널이 늘어도 프런트가 채널을 모르게).
+//! - 여러 창이 같은 사건으로 부르는 `messenger_send` 는 [`once`] 가 한 번으로 거른다.
 //!
 //! ## 웹훅 URL 은 비밀이다 (→ docs/invariants.md 전문 6)
 //!
@@ -39,6 +40,7 @@ use std::time::Duration;
 use crate::i18n::tr;
 
 pub(crate) mod md;
+pub(crate) mod once;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -219,7 +221,8 @@ impl Channel {
 
     fn render_convo_line_raw(self, line: &ConvoLine) -> String {
         match line {
-            ConvoLine::Title(t) => format!("「{}」", self.escape(t)),
+            // `render` 는 제목을 둘째 줄 사건 앞에 붙이고 여기를 지나지 않는다.
+            ConvoLine::Title(t) => self.escape(t),
             ConvoLine::Excerpt(lines) => lines
                 .iter()
                 .map(|l| format!("> {}", self.excerpt(l)))
@@ -238,24 +241,42 @@ impl Channel {
         }
     }
 
-    /// 이름표가 비면 앱 이름.
+    /// 첫 줄 = 이름표(제목) · 이름표가 비면 앱 이름. 폰 알림의 제목/본문과 같은 나눔이다.
     fn head(self, msg: &Message) -> String {
         let label = if msg.label.trim().is_empty() { &msg.app } else { &msg.label };
         let label = self.escape(label);
-        let event = self.escape(&msg.event);
         let bold = |s: String| match self {
             Channel::Discord => format!("**{s}**"),
             Channel::Slack => format!("*{s}*"),
             Channel::Telegram => format!("<b>{s}</b>"),
         };
         match msg.grade {
-            Some(g) => format!("{} {} — {event}", g.mark(), bold(format!("{} · {label}", g.word()))),
-            None => format!("{} — {event}", bold(label)),
+            Some(g) => format!("{} {}", g.mark(), bold(format!("{} · {label}", g.word()))),
+            None => bold(label),
         }
+    }
+
+    /// 둘째 줄 = `[<대화 제목> · ]<사건>` — 굵게 하지 않는다.
+    fn body_line(self, msg: &Message, title: Option<&str>) -> String {
+        [title.unwrap_or(""), msg.event.as_str()]
+            .iter()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| self.escape(s))
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 
     fn render(self, msg: &Message, convo: &[ConvoLine]) -> String {
         let mut out = self.head(msg);
+        let title = convo.iter().find_map(|l| match l {
+            ConvoLine::Title(t) => Some(t.as_str()),
+            _ => None,
+        });
+        let body = self.body_line(msg, title);
+        if !body.is_empty() {
+            out.push('\n');
+            out.push_str(&body);
+        }
         if !msg.second.trim().is_empty() {
             out.push('\n');
             out.push_str(&self.escape(&msg.second));
@@ -267,7 +288,7 @@ impl Channel {
                 out.push_str(&self.escape(line));
             }
         }
-        for line in convo {
+        for line in convo.iter().filter(|l| !matches!(l, ConvoLine::Title(_))) {
             out.push('\n');
             out.push_str(&self.render_convo_line(line));
         }
@@ -486,7 +507,7 @@ pub struct Message {
     grade: Option<Grade>,
     /// 남의 글자일 수 있다(원격이 창 제목을 바꾼다)
     label: String,
-    /// 우리 문구에 남의 글자(에이전트 이름 · 명령 줄 · OSC 본문)가 섞여 있다
+    /// 우리 문구에 남의 글자(명령 줄 · OSC 본문)가 섞여 있다
     event: String,
     #[serde(default)]
     second: String,
@@ -525,7 +546,7 @@ impl Message {
 
     #[cfg(test)]
     pub(crate) fn debug_lines(&self) -> Vec<String> {
-        let mut v = vec![format!("{} — {}", self.label, self.event)];
+        let mut v = vec![self.label.clone(), self.event.clone()];
         v.extend(self.lines.iter().cloned());
         v
     }
@@ -541,9 +562,9 @@ impl Message {
     }
 }
 
-/// 대화 글자 없이 켜진 채널로 보낸다 — 창 없이 작업안 결과를 보낼 때.
+/// 대화 글자 없이 켜진 채널로 보낸다 — 창 없이 작업안 결과를 보낼 때. 창이 없으면 자리 비움이라 전송 조건을 다시 보지 않는다(`presence` 와 같은 뜻).
 pub(crate) async fn send_plain(message: Message, channels: Vec<Channel>) -> Result<(), String> {
-    messenger_send(message, None, channels, None, None, None).await
+    deliver(message, None, channels, None, None, None).await
 }
 
 // ---------------------------------------------------------------------------
@@ -955,12 +976,36 @@ pub async fn messenger_test(channel: Channel) -> Result<(), String> {
     }
 }
 
+/// 창(메인 PC · 원격)의 메신저 알림. 전송 조건(`[messenger] when` · 자리 비움)은 메인 PC 의 사실로 여기서 본다(`presence`) — 종류 스위치 ·
+/// 1분 기준 · 다리 턴 건너뛰기는 창이 이미 봤다. 조건이 아니면 조용히 성공한다.
+/// 원격 창은 같은 타일을 쥐어 같은 사건을 받으므로, 메인 PC 창이 하나라도 있으면 원격 창의 전송은 건너뛴다(`presence::remote_defers`).
+/// 그 밖의 같은 사건(`event_key` · 작업안 id)은 처음 본 호출 하나만 판정한다. 양보 · 기록 · 전송 조건의 순서는 [`once`] 머리말에 있다.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn messenger_send(
+    window: tauri::Window,
+    message: Message,
+    conversation: Option<ConversationRef>,
+    channels: Vec<Channel>,
+    operation: Option<String>,
+    stream: Option<String>,
+    kind: Option<String>,
+    event_key: Option<String>,
+) -> Result<(), String> {
+    let remote = crate::remote::is_remote_label(window.label());
+    let defers = crate::presence::remote_defers(remote, crate::presence::facts());
+    let key = once::Key::of(operation.as_deref(), stream.as_deref(), kind.as_deref(), event_key.as_deref());
+    if !once::admit_live(defers, key) || !crate::presence::send_now_live().await {
+        return Ok(());
+    }
+    deliver(message, conversation, channels, operation, stream, kind).await
+}
+
 /// 등록된 채널 각각에 보낸다 — 한 채널의 실패가 다른 채널을 막지 않고, 실패는 문구 하나로 모은다(URL 없음).
 ///
 /// `conversation` 의 글자는 이 함수 밖으로(프런트·로그·오류) 나가지 않는다. `operation` 이 오면 그 작업안이 아직 사람을 기다리는지
 /// 다시 보고 한 통을 여기서 짓는다(떠났으면 보내지 않는다). `stream` · `kind` 는 봇 몫에만 — 답장을 그 타일로 보내는 데 쓴다.
-#[tauri::command]
-pub async fn messenger_send(
+async fn deliver(
     message: Message,
     conversation: Option<ConversationRef>,
     channels: Vec<Channel>,

@@ -14,7 +14,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { rememberFocusOrigin, returnFocus } from "$lib/app/focus-return.svelte.js";
 import { settleVaultUnlockIfOpen } from "$lib/app/prompts.svelte.js";
-import { emit, isRemote, listen, type UnlistenFn } from "$lib/ipc";
+import { emit, invoke, isRemote, listen, type UnlistenFn } from "$lib/ipc";
 import * as vault from "$lib/vault";
 
 export const VEIL_RAISED_EVENT = "veil-raised";
@@ -48,6 +48,17 @@ const FOCUS_VEIL = "veil";
 let open = $state(false);
 let drawn = $state(false);
 let drawGen = 0;
+
+/** 메신저 · 폰 알림의 자리 비움 판정(Rust `presence.rs`)에 이 창의 가림막을 알린다 — 방송 없이 걸리는 부팅 가림막도 여기를 지난다 */
+export function reportVeilPresence(): void {
+  if (!isRemote) void invoke("presence_veil", { veiled: open }).catch(() => {});
+}
+
+function setOpen(v: boolean): void {
+  if (open === v) return;
+  open = v;
+  reportVeilPresence();
+}
 
 /** 열림 — 보안 판단은 모두 이것을 본다 */
 export function veilVisible(): boolean {
@@ -102,7 +113,7 @@ function endDraw(): void {
 export function openVeil(): void {
   if (open) return;
   rememberFocusOrigin(FOCUS_VEIL);
-  open = true;
+  setOpen(true);
   // 기다리지 않는다 — 실패해도 다음 접근이 여전히 사람에게 묻는다.
   void vault.lock().catch(() => {});
   broadcastRaised();
@@ -116,7 +127,7 @@ export function openVeil(): void {
 export function raiseVeilForRelock(): void {
   if (open) return;
   rememberFocusOrigin(FOCUS_VEIL);
-  open = true;
+  setOpen(true);
   beginDraw();
 }
 
@@ -134,7 +145,7 @@ export async function recheckVaultVeil(replaced = false, windowBoot = false): Pr
 
 /** 관문을 지난 뒤에만 불린다 — 다른 길이 남으면 "잠김" 카드가 스페이스바 하나에 걷힌다. */
 export function closeVeil(): void {
-  open = false;
+  setOpen(false);
   endDraw();
   returnFocus(FOCUS_VEIL);
   broadcastLifted();
@@ -154,7 +165,7 @@ export function listenVeilAcrossWindows(): Promise<UnlistenFn> {
       .status(true)
       .then((status) => {
         if (open && status.state !== "locked") {
-          open = false;
+          setOpen(false);
           endDraw();
           returnFocus(FOCUS_VEIL);
           void settleVaultUnlockIfOpen();

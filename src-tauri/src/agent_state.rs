@@ -51,6 +51,9 @@ pub(crate) struct AgentState {
     pub signal_stop_at: Option<u64>,
     pub signal_subagent_at: Option<u64>,
     pub main_stopped: bool,
+    /// 이 턴의 `start` 시각 — `signal_running_at` 은 도구 신호마다 바뀌어 턴 시작이 아니다. 창 모양에는 싣지 않고 [`attach`] 가 `turnMs` 로만 낸다.
+    #[serde(skip)]
+    pub turn_started_at: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +110,7 @@ pub(crate) fn apply(prev: &AgentState, sig: &AgentSignal, at_ms: u64) -> Step {
     match sig.event {
         SignalEvent::Start => {
             next.signal_running_at = Some(at_ms);
+            next.turn_started_at = Some(at_ms);
             next.main_stopped = false;
         }
         SignalEvent::Tool | SignalEvent::ToolDone => {
@@ -157,6 +161,7 @@ pub(crate) fn apply(prev: &AgentState, sig: &AgentSignal, at_ms: u64) -> Step {
             next.signal_permission_at = None;
             next.signal_stop_at = None;
             next.signal_subagent_at = None;
+            next.turn_started_at = None;
             next.subagents.clear();
             next.main_stopped = false;
         }
@@ -400,6 +405,7 @@ pub(crate) fn conversation_links() -> Vec<ConvoLinkRow> {
 }
 
 /// 기존 필드(`event` · `detail` · `agent` …)는 그대로 둔다 — 옛 프런트 호환.
+/// `turnMs` = 이 턴의 `start` 부터 이 신호까지 — 창의 메신저 알림과 GUI 의 폰 알림이 같은 수로 1분 기준을 본다(`start` 를 못 봤으면 없음).
 pub(crate) fn attach(payload: &mut Value, step: &Step) {
     if let Value::Object(map) = payload {
         map.insert("seq".into(), json!(step.next.seq));
@@ -407,6 +413,9 @@ pub(crate) fn attach(payload: &mut Value, step: &Step) {
         map.insert("agentState".into(), json!(step.next));
         map.insert("completed".into(), json!(step.completed));
         map.insert("notify".into(), json!(step.notify));
+        if let Some(start) = step.next.turn_started_at {
+            map.insert("turnMs".into(), json!(step.next.at_ms.saturating_sub(start)));
+        }
     }
 }
 
@@ -653,6 +662,27 @@ mod tests {
         assert_eq!(payload["agentState"]["mainStopped"], true);
         assert_eq!(payload["agentState"]["at"], 20);
         assert_eq!(payload["agentState"]["subagents"], json!([]));
+        assert!(payload.get("turnMs").is_none(), "start 를 못 본 턴은 걸린 시간을 모른다");
+    }
+
+    /// 턴 시간은 `start` 부터 — 도구 신호가 `signalRunningAt` 을 옮겨도 그대로다. 창 모양(`agentState`)에는 없다.
+    #[test]
+    fn turn_ms_counts_from_start_not_from_the_last_tool() {
+        let mut t = AgentStates::default();
+        t.record(&sig(SignalEvent::Start), 1_000);
+        t.record(&sig(SignalEvent::Tool), 50_000);
+        let s = sig(SignalEvent::Stop);
+        let step = t.record(&s, 71_000);
+        let mut payload = s.payload(71_000);
+        attach(&mut payload, &step);
+        assert_eq!(payload["turnMs"], 70_000);
+        assert!(payload["agentState"].get("turnStartedAt").is_none());
+        t.record(&sig(SignalEvent::SessionEnd), 72_000);
+        let s = sig(SignalEvent::Stop);
+        let step = t.record(&s, 73_000);
+        let mut payload = s.payload(73_000);
+        attach(&mut payload, &step);
+        assert!(payload.get("turnMs").is_none(), "끝난 CLI 의 시작은 잊는다");
     }
 
     #[test]

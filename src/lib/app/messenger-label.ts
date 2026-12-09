@@ -1,7 +1,8 @@
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { paneName, type PaneSpec } from "$lib/session";
+import { namesText, tileNameOf, whereOf, type TileNames } from "$lib/alert-labels";
 import { tabOfPane } from "$lib/app/tabs.svelte.js";
-import { displayTabTitle } from "$lib/app/titles.svelte.js";
+import { displayTabTitle, paneAi } from "$lib/app/titles.svelte.js";
 import { buildScopes, scopeLabelForPath } from "$lib/agent-sessions";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { worktreesOf } from "$lib/app/worktrees.svelte.js";
@@ -29,11 +30,19 @@ export function scopeOf(pane: PaneSpec): string | null {
   return scopeLabelForPath(folder, buildScopes(projects(), ready, null, null).rows) || null;
 }
 
-/** 범위는 `/` 로 잇는다 — 첫 줄의 `등급 · 이름` 과 섞이지 않게 */
+/** 메신저 알림 이름과 폰 알림 이름표의 한 근거 — 범위는 `/` 로 잇는다(첫 줄의 `등급 · 이름` 과 섞이지 않게) */
+export function tileNames(pane: PaneSpec): TileNames {
+  return { where: whereOf(tabOfPane(pane.id), scopeOf(pane), t), tile: tileNameOf(pane, t, agentOf) };
+}
+
+/** 메신저 알림의 이름 — 어디가 없으면 그 타일 이름(이어 붙인 탭 제목 · OSC 제목은 쓰지 않는다) */
 export function messengerLabel(pane: PaneSpec): string {
-  const scope = scopeOf(pane);
-  if (scope) return scope.split(" · ").join(" / ");
-  return tabOfPane(pane.id)?.pinnedTitle?.trim() || tileLabel(pane);
+  return namesText(tileNames(pane));
+}
+
+/** `app/agent-status` 의 `agentKindOf` 와 같다 — 그 모듈을 부르면 `agent-notify` 를 거쳐 순환한다 */
+function agentOf(pane: PaneSpec): string | null {
+  return pane.kind === "local" || pane.kind === "ssh" ? paneAi(pane) : null;
 }
 
 /** 탭 제목 · 타일 이름은 쓰지 않는다 — 한 탭에 타일이 늘면 탭 제목이 바뀌어 이름표가 타일을 가리키지 못한다 */

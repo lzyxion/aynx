@@ -138,13 +138,26 @@ class MainActivity : ComponentActivity() {
         cb.onReceiveValue(if (result.resultCode == Activity.RESULT_OK) urisOf(result.data) else null)
     }
 
-    /** 백그라운드에서 페이지가 다시 읽혔는데 이만큼 기다려도 `hello` 가 없으면 잠긴 것으로 본다(잠금 쪽에는 폴리필이 없다). */
+    /** 잠김 알림을 이미 띄웠다. 다음 `hello` 에서 걷힌다. */
+    private var lockNoticed = false
+
+    /**
+     * 백그라운드에서 페이지가 다시 읽혔는데 이만큼 기다려도 `hello` 가 없으면 잠긴 것으로 본다(잠금 쪽에는 폴리필이 없다).
+     * 알림 길이 살아 있으면 서비스는 둔다(잠겨도 알림을 받는다).
+     */
     private val lockCheck = Runnable {
         if (!foreground && keepAliveRunning && !pageOpen) {
-            KeepAliveService.stop(this)
-            keepAliveRunning = false
-            Notices.post(this, getString(R.string.locked_title), "")
+            if (AlertStream.refused) stopKeepAlive()
+            if (!lockNoticed) {
+                lockNoticed = true
+                Notices.post(this, getString(R.string.locked_title), "")
+            }
         }
+    }
+
+    private fun stopKeepAlive() {
+        KeepAliveService.stop(this)
+        keepAliveRunning = false
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -181,6 +194,8 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, if (ok) R.string.saved_toast else R.string.save_failed_toast, Toast.LENGTH_SHORT).show()
         }
         KeepAliveService.onDisconnect = { finishAndRemoveTask() }
+        // 알림 길이 거절됐는데 원격 창도 안 열려 있으면 서비스가 쥘 것이 없다
+        AlertStream.onRefused = { if (!foreground && keepAliveRunning && !pageOpen) stopKeepAlive() }
         shares = ShareInbox.get(this)
         shares.onReady = { announceShare() }
 
@@ -305,10 +320,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         foreground = true
         main.removeCallbacks(lockCheck)
-        if (keepAliveRunning) {
-            KeepAliveService.stop(this)
-            keepAliveRunning = false
-        }
+        if (keepAliveRunning) stopKeepAlive()
         if (webPaused) {
             webView?.onResume()
             webPaused = false
@@ -325,7 +337,8 @@ class MainActivity : ComponentActivity() {
         foreground = false
         savedUnlock.cancel(silent = false)
         if (isChangingConfigurations || isFinishing) return
-        if (prefs.keepAlive && pageOpen && webView != null) {
+        // 잠금 쪽 페이지에서 떠나도 띄운다(알림 길은 잠겨도 받는다). 오류 화면 · 페이지 없음이면 띄우지 않는다.
+        if (prefs.keepAlive && webView != null && origin != null && !loadFailed && !errorView.isVisible) {
             keepAliveRunning = KeepAliveService.start(this)
         } else {
             webView?.onPause()
@@ -335,11 +348,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         main.removeCallbacks(lockCheck)
-        if (keepAliveRunning) {
-            KeepAliveService.stop(this)
-            keepAliveRunning = false
-        }
+        if (keepAliveRunning) stopKeepAlive()
         KeepAliveService.onDisconnect = null
+        AlertStream.onRefused = null
         shares.onReady = null
         savedUnlock.cancel(silent = true)
         downloads.shutdown()
@@ -510,7 +521,6 @@ class MainActivity : ComponentActivity() {
         pageProxy = null
         announcedSid = null
         pageGen++
-        KeepAliveService.setActivity(this, 0, 0)
     }
 
     /** 앱 페이지가 떠 있고 준비된 공유를 아직 알리지 않았으면 `share-ready` 한 번. */
@@ -741,8 +751,9 @@ class MainActivity : ComponentActivity() {
         when (msg) {
             Bridge.In.Hello -> {
                 pageOpen = true
+                lockNoticed = false
                 main.removeCallbacks(lockCheck)
-                post(reply, Bridge.state(Notices.state(this, prefs)))
+                post(reply, Bridge.state(Notices.state(this, prefs), prefs.keepAlive))
                 pageProxy = reply
                 announceShare()
             }
@@ -783,7 +794,6 @@ class MainActivity : ComponentActivity() {
                 pageBottom = msg.bottom
                 applyEdges()
             }
-            is Bridge.In.Activity -> KeepAliveService.setActivity(this, msg.running, msg.waiting)
             is Bridge.In.CredState -> post(reply, Bridge.cred(msg.id, savedUnlock.state(origin)))
             is Bridge.In.CredSave -> {
                 val o = origin

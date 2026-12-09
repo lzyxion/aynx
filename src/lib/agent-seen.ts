@@ -23,6 +23,16 @@ export function watching(s: { veil: boolean; pageShown: boolean; handheld: boole
   return s.handheld || s.focused;
 }
 
+/** 턴 끝의 "안 봄" — 떠 있는 탭이어도 이 창을 보고 있지 않거나 자리 비움이면 선다(걷는 길은 `shouldSend` 의 방송) */
+export function endsUnseen(s: { shownTab: boolean; watching: boolean; away: boolean }): boolean {
+  return !s.shownTab || !s.watching || s.away;
+}
+
+/** Rust `presence.rs` 의 `away` 와 같은 뜻(무입력 갈래 · 가림막은 `watching` 이 본다) — 바꾸면 함께. 원격 창의 무입력은 메인 PC 의 자리 비움이 아니다 */
+export function idleAway(s: { remote: boolean; idleMs: number; awayAfterMin: number }): boolean {
+  return !s.remote && s.awayAfterMin > 0 && s.idleMs >= s.awayAfterMin * 60_000;
+}
+
 export function shouldSend(s: {
   visible: boolean;
   watching: boolean;

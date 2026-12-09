@@ -1041,7 +1041,7 @@ node scripts/dev/run-harness.mjs phone-tiles-harness.mjs <outdir> --size 390x844
 `__AYNX_DEVICE__.share` 를 스텁으로 걸고(`window.__share(q, files)` · 늦게 답하는 peek `__peekDelay` · 읽기 지연 `__shareDelay` · 옛 sid 읽기는 reject)
 거울은 채팅 타일 · 터미널 AI 타일(괄호 붙여넣기 켬) · 셸 타일(꺼짐). ① 글 → 채팅 타일 입력 칸(전송 0) ② 글 + 그림 → 사이드 채팅 · 진행 표시 ·
 잘림 · 뺀 파일 ③ 시청자를 떼어 둔 AI 타일에 여러 줄 = 괄호 붙여넣기 하나 ④ 괄호 붙여넣기 꺼진 셸 + 여러 줄 = 거절 · 쓴 바이트 0 ⑤ 파일이면 셸 없음
-⑥ 가림막 ⑦ [버리기] ⑧ '뒤로' = 버리기 ⑨ 이음매 없음 ⑩ 넓은 창 · 밝은 테마 ⑪ 늦은 peek · 떠 있는 중 새 공유 ⑫ 읽는 중 새 공유 ⑬ 이벤트 없이 부팅 때 대기 ⑭ 상시 알림 수(`__AYNX_DEVICE__.activity` → `window.__activity` · 거울의 상태 점을 센다).
+⑥ 가림막 ⑦ [버리기] ⑧ '뒤로' = 버리기 ⑨ 이음매 없음 ⑩ 넓은 창 · 밝은 테마 ⑪ 늦은 peek · 떠 있는 중 새 공유 ⑫ 읽는 중 새 공유 ⑬ 이벤트 없이 부팅 때 대기.
 측정(화면 안 · 가로 넘침 · 44px) · 판마다 예외 0.
 
 ```bash
@@ -1413,7 +1413,7 @@ node scripts/dev/run-harness.mjs messenger-harness.mjs <outdir>   # 러너가 CD
 - 턴 끝 알림은 **1분 넘는 턴만** · 같은 타일 같은 사건은 30초에 한 통이다(`AGENT_STOP_MIN_MS` · `MESSENGER_COALESCE_MS` — 2026-11-16).
   판은 `stop` 앞에서 페이지 시계(`Date.now`)를 61초 앞당긴다(`window.__skew`). 이름표의 가름은 `" / "`(`messenger-label.ts`).
 
-## messenger-settings-harness.mjs — 설정 › 알림 › 채널(메신저 다리 1b) · 상태 칩 색
+## messenger-settings-harness.mjs — 설정 › 알림 › 원격 알림(메신저 다리 1b) · 상태 칩 색
 
 ```bash
 node scripts/dev/run-harness.mjs messenger-settings-harness.mjs <outdir> --size 1200x900
@@ -1426,21 +1426,21 @@ Discord 만 `[server-outdated]`) · `_set_token`(Telegram `\d+:` · Discord `a.b
 `_pair` · `_unpair` · `_test`, `load_settings` · `save_settings`. 서버 사건 `messenger-bot-event` 는 리스너 표로 쏜다(`window.__emit` · 몸통에 `channel` 없음).
 
 - 상태: 01 접힘(Discord 연결 · Slack · Telegram 연결 안 됨) · 02 Telegram 연결 전(토큰 칸 · 02b 거절) · 03 토큰만 · 04 **접힌 채 `pending` 사건 → 저절로
-  펼침**(코드 상자) · 05 연결됨(말하기 켬 + 경고 칩 · 펼친 칸이 홀로) · 06a Discord 연결됨 · 06b Slack 연결 전 · 07 받는 고리 `conflict`(접힌 줄) ·
+  펼침**(코드 상자) · 05 연결됨(펼친 칸이 홀로) · 06a Discord 연결됨 · 06b Slack 연결 전 · 07 받는 고리 `conflict`(접힌 줄) ·
   `NNn-narrow-760-*` 좁은 창 · 08 **원격 창**(둘째 주입 스크립트로 `window.__AYNX_REMOTE__ = true` 를 얹고 다시 읽는다) · 09 밝은 테마
   (`document.documentElement.dataset.theme`) · 10 칩 색 — AI 에이전트(설치됨 ok · 찾을 수 없음 off · 훅 업데이트 필요 warn) · 원격 접속(수신 실패
   bad · Funnel 확인 못 함 idle · 기기 ok · 잠금 해제 실패 bad) · 일반 › 세션 서버(연결됨 ok · pid 등 info), 어두운 · 밝은 한 장씩 ·
   11 **Discord 봇(2026-11-19 A안 · 목업 "Discord 채널 줄" ①–⑥ — "연결 방식" 줄이 늘 맨 위 · 머리줄 첫 칩 = 지금 방식)** — 11a ① 웹훅 연결됨 ·
   11b ② [봇] 토큰 칸 · 11c ③ 바꾸기 확인 · 11c2 틀린 토큰 거절(웹훅 그대로) · 11b-…-pairing 바꾼 뒤 계정 연결 · 11c-…-pending 접힌 채 `pending` → 펼침 ·
-  11d ④ 연결됨(말하기 켬) · 11e ⑤ [웹훅] 주소 칸 · 11f ⑥ 바꾸기 확인 · 11g 바꾼 뒤 웹훅 · 11h · 11i 해제 뒤 연결 전 [봇] · [웹훅] · 11j 옛 세션
+  11d ④ 연결됨 · 11e ⑤ [웹훅] 주소 칸 · 11f ⑥ 바꾸기 확인 · 11g 바꾼 뒤 웹훅 · 11h · 11i 해제 뒤 연결 전 [봇] · [웹훅] · 11j 옛 세션
   서버 · 12 원격 창의 Discord(봇 잠금 · 바꾸기는 어느 방향이든 칸 · [연결] 잠금 · 연결 전 웹훅 칸은 산다). 스텁 `messenger_replace_bot_with_webhook` 은
   `https://discord.com/api/webhooks/<수>/<글>` 꼴만 받고 봇을 비운 뒤 웹훅을 세운다.
 - 단언: 한 번에 한 칸 · 머리줄 보내기 스위치는 펼침을 바꾸지 않음 · 연결 전 채널엔 스위치 없음 · [+ 연결] · ⋯ 메뉴 없음 · [연결] 뒤 토큰 칸 비움 ·
-  `pending` → 펼침 + 코드 · [허용] = `messenger_bot_pair{code, allow:true}` · 말하기 → 설정 모델 `telegramChat` · [저장] payload `telegram_chat: true` ·
-  색인 `messenger-channel-telegram` · `-chat` → 그 칸 펼침 · 원격 창의 HOME_ONLY 손잡이 `disabled` + "메인 PC" 툴팁 · 좁은 창 넘침 없음 ·
-  Discord: 줄 순서(웹훅 · 봇으로 바꾸기 · (봇 토큰) · 웹훅 연결 해제 / 계정 연결 · 봇 연결 해제 / 말하기 · 연결된 계정 · 봇 · 봇 연결 해제 / 연결 방식 · 칸 하나) ·
-  모든 봇 명령에 `channel:"discord"` · 토큰 뒤 `messenger_status{discord}` 다시 읽기 · 사건 하나에 두 채널 다시 읽기 · `discordChat` 은 `telegramChat` 과 따로 ·
-  [저장] payload `discord_chat: true` · 색인 `messenger-channel-discord-chat` · 봇 이름에 `@` 없음 · 콘솔 오류 0
+  `pending` → 펼침 + 코드 · [허용] = `messenger_bot_pair{code, allow:true}` · 말하기 스위치 · 머리줄 말하기 칩 · 설정 모델 `telegramChat` 칸 없음(2026-12-09 · 말하기는
+  채널 스위치가 함께 연다) · 색인 `messenger-channel-telegram` → 그 칸 펼침 · 13 첫 화면([앱 · OS] 켜진 수 · 규칙 칩 `자리 비움 시 · 5분` ·
+  Aynx 폰 앱 줄 `기기 2`) · 하위 화면(뒤로 · Esc → 연 줄로 포커스) · 색인 `messenger-when` → 규칙 화면 · 원격 창은 꺼진 채널 스위치 잠김(폰 앱 스위치는 산다) · 원격 창의 HOME_ONLY 손잡이 `disabled` + "메인 PC" 툴팁 · 좁은 창 넘침 없음 ·
+  Discord: 줄 순서(웹훅 · 봇으로 바꾸기 · (봇 토큰) · 웹훅 연결 해제 / 계정 연결 · 봇 연결 해제 / 연결된 계정 · 봇 · 봇 연결 해제 / 연결 방식 · 칸 하나) ·
+  모든 봇 명령에 `channel:"discord"` · 토큰 뒤 `messenger_status{discord}` 다시 읽기 · 사건 하나에 두 채널 다시 읽기 · 봇 이름에 `@` 없음 · 콘솔 오류 0
   (스텁이 모르는 명령의 거절 `stub:` 은 세지 않고 목록만 찍는다).
 - 스크롤은 설정 본문의 스크롤 칸만 직접 민다 — `scrollIntoView` 는 `overflow: hidden` 인 설정 창까지 밀어 창 아래가 빈 채로 찍혔다.
 - 보지 않는 것: 진짜 세션 서버 · Telegram · Discord(롱폴 · 게이트웨이 · 짝짓기 코드 생성 · 봇 답장 · 웹훅이 실제로 지워지는가) · 원격 관문의 실제 거절(`remote/deny.rs` 는 cargo 시험).

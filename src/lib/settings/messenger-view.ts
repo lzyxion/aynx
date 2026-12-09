@@ -209,7 +209,7 @@ export function webhookHead(configured: boolean | null, send: boolean): ChannelH
   return { chips: [configured === true ? sendChip(send) : NONE], aside: null };
 }
 
-export function botHead(s: BotStatus | null, send: boolean, chat: boolean): ChannelHead {
+export function botHead(s: BotStatus | null, send: boolean): ChannelHead {
   if (!s || !s.configured) return { chips: [NONE], aside: null };
   const chips: ChannelChip[] = [];
   let aside: ChannelHead["aside"] = null;
@@ -217,7 +217,6 @@ export function botHead(s: BotStatus | null, send: boolean, chat: boolean): Chan
     chips.push({ tone: "idle", key: "settings.messenger.status.pairing" });
   } else {
     chips.push(sendChip(send));
-    if (chat) chips.push({ tone: "ok", key: "settings.messenger.status.chat" });
   }
   if (s.link === "conflict" || s.link === "error") {
     chips.push({ tone: "bad", key: "settings.messenger.status.no_receive" });
@@ -226,13 +225,13 @@ export function botHead(s: BotStatus | null, send: boolean, chat: boolean): Chan
   return { chips, aside };
 }
 
-export function dualHead(mode: DualMode, bot: BotStatus | null, send: boolean, chat: boolean): ChannelHead {
-  const head = mode === "bot" ? botHead(bot, send, chat) : webhookHead(mode === "webhook", send);
+export function dualHead(mode: DualMode, bot: BotStatus | null, send: boolean): ChannelHead {
+  const head = mode === "bot" ? botHead(bot, send) : webhookHead(mode === "webhook", send);
   return { ...head, kind: dualKind(mode) };
 }
 
-export function telegramHead(s: BotStatus | null, send: boolean, chat: boolean): ChannelHead {
-  return { ...botHead(s, send, chat), kind: s?.configured ? "settings.messenger.kind.bot" : null };
+export function telegramHead(s: BotStatus | null, send: boolean): ChannelHead {
+  return { ...botHead(s, send), kind: s?.configured ? "settings.messenger.kind.bot" : null };
 }
 
 export function channelConnected(
@@ -243,6 +242,14 @@ export function channelConnected(
   if (channel === "telegram") return botConnected(bots.telegram ?? null);
   const mode = dualMode(hooks[channel] ?? null, bots[channel] ?? null);
   return mode === "bot" ? botConnected(bots[channel] ?? null) : mode === "webhook";
+}
+
+/**
+ * 원격 창은 채널 스위치를 켜지 못한다 — 그 채널의 다리도 여는 문이라서다(`remote/deny.rs` `settings_home_only`).
+ * 저장된 값이 끔일 때만 잠근다(안 정함 = 켬 · 끄기는 된다).
+ */
+export function channelSwitchLocked(remote: boolean, saved: boolean | null | undefined): boolean {
+  return remote && saved === false;
 }
 
 /** `McpSection` 의 에이전트 목록과 같은 판정 */

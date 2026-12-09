@@ -21,10 +21,10 @@
     connected,
     sendId,
     send,
+    sendLocked,
     onSendChange,
     head,
     aside = "",
-    anchorFor,
     children,
   }: {
     channel: MessengerChannel;
@@ -39,12 +39,12 @@
     connected: boolean;
     sendId: string;
     send: boolean;
+    /** 원격 창이 켜지 못하는 스위치면 그 까닭(말풍선) — 켜기만 막고, 켠 것을 끄는 것은 된다 */
+    sendLocked?: string;
     onSendChange: (on: boolean) => void;
     head: ChannelHead;
     /** 남의 글자일 수 있어 글자로만 그린다 */
     aside?: string;
-    /** 접혀 있거나 아직 없는 몸통 안 줄의 색인 anchor — 색인이 이 칸으로 떨어진다(`data-anchor-for`) */
-    anchorFor?: string;
     children: Snippet;
   } = $props();
 
@@ -61,7 +61,6 @@
   {id}
   data-messenger-channel={channel}
   data-messenger-open={open ? "" : undefined}
-  data-anchor-for={anchorFor}
 >
   <div class="slist-row">
     <button type="button" class="slist-open" aria-expanded={open} aria-controls={bodyId} onclick={ontoggle}>
@@ -85,6 +84,8 @@
           <Toggle
             id={sendId}
             checked={send}
+            disabled={!!sendLocked && !send}
+            title={sendLocked}
             label={t("settings.messenger.channel.send.label", { channel: name })}
             onchange={onSendChange}
           />

@@ -648,7 +648,11 @@ export const app = {
   "agent.permission.toast": "{name} — {agent} 가 권한을 묻고 있습니다",
   "agent.failed.body": "{agent} 답변이 실패했습니다",
   "agent.failed.toast": "{name} — {agent} 답변이 실패했습니다",
-  // 메신저 알림의 사건 문구 — 평문이다(서식은 Rust 가 채널마다 입힌다) · 머리(`**aynx · 이름** — `)는 코드가 붙인다 · `{outcome}` = `pane.block.toast.*`
+  // 메신저 알림의 사건 문구 — 평문이다(서식은 Rust 가 채널마다 입힌다) · 첫 줄 이름표는 코드가 붙인다 · `{outcome}` = `pane.block.toast.*`
+  // 에이전트 사건은 이름표에 에이전트가 있어 이름을 빼고 쓴다(폰 알림 본문 `remote/alerts.rs` `agent_body` 와 같은 글)
+  "messenger.agent.stop": "작업이 끝났습니다",
+  "messenger.agent.permission": "권한을 묻고 있습니다",
+  "messenger.agent.failed": "답변이 실패했습니다",
   "messenger.command": "명령 {outcome}",
   "messenger.osc": "프로그램 알림 — {text}",
   "messenger.tools": "도구 {n}회",
@@ -1999,6 +2003,7 @@ export const app = {
   "mobile.settings.notify.hint": "메인 PC 의 설정이라 메인 PC 와 원격 창이 함께 씁니다. 앱이 화면에 있으면 앱 안 알림이, 방금 나갔으면 폰 알림이 뜹니다.",
   "mobile.settings.notify.phone": "폰 알림",
   "mobile.settings.notify.phone.sub": "앱에서 나간 직후 잠깐 동안만 이 기기에 알림이 뜹니다. 자리를 비울 때는 메신저 알림을 쓰세요.",
+  "mobile.settings.notify.phone.subAlerts": "앱에서 나가 있어도 턴 완료 · 권한 대기 · 작업안 승인 대기는 이 기기에 알림이 뜹니다. 아래 원격 알림의 Aynx 폰 앱으로 켜고 끄며, 규칙은 메인 PC 의 설정 › 알림 › 원격 알림을 따릅니다. 그 밖의 알림은 나간 직후 잠깐 동안만 뜹니다.",
   "mobile.settings.notify.phone.allowed": "허용됨",
   "mobile.settings.notify.phone.allow": "허용",
   "mobile.settings.notify.phone.denied": "거절됨",

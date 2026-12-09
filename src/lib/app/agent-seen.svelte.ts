@@ -7,7 +7,6 @@ import {
   shouldSend,
   sideChatSeenApplies,
   turnEnded,
-  watching,
   type SeenMark,
 } from "$lib/agent-seen";
 import { sideChatSeen } from "$lib/side-chat-api";
@@ -17,9 +16,9 @@ import { seenSideChatElsewhere, shownSideChat, sideChatTurnEnd, sideChatTurnEnds
 import { chatTileTurnEnd } from "$lib/app/chat-tile-live.svelte.js";
 import { agentSeqOf, agentSignalsOf } from "$lib/app/agent-status.svelte.js";
 import { clearAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
-import { handheld, mobileLayout, pageShown } from "$lib/app/mobile.svelte.js";
+import { handheld, mobileLayout } from "$lib/app/mobile.svelte.js";
 import { activeTabId, paneOf, residentWindowTabs } from "$lib/app/tabs.svelte.js";
-import { veilVisible } from "$lib/app/veil.svelte.js";
+import { noteWindowFocus, windowWatched } from "$lib/app/window-watch.svelte.js";
 import { findPaneByStream, listPanes } from "$lib/session";
 
 /**
@@ -34,19 +33,18 @@ const sent = new Map<string, number>();
 let gen = $state(0);
 /** 그 뒤 첫 입력만 번호를 올린다 — 키마다 효과가 다시 돌지 않게 */
 let newestMark = 0;
-let focused = $state(true);
 
 function onInput(): void {
   if (gen === newestMark) gen += 1;
 }
 
 function onFocus(): void {
-  focused = true;
+  noteWindowFocus(true);
   onInput(); // 창으로 돌아온 것도 사람의 입력이다
 }
 
 function onBlur(): void {
-  focused = false;
+  noteWindowFocus(false);
 }
 
 function sendSeen(): void {
@@ -54,7 +52,7 @@ function sendSeen(): void {
   const solo = mobileLayout();
   const hand = handheld();
   const now = gen;
-  const see = watching({ veil: veilVisible(), pageShown: pageShown(), handheld: hand, focused });
+  const see = windowWatched();
   for (const tab of residentWindowTabs()) {
     const panes = listPanes(tab.root);
     const focusId = tab.id === activeId && solo ? paneOf(tab) : null;
@@ -146,7 +144,7 @@ function onSeen(payload: unknown): void {
 }
 
 export function mountAgentSeen(): () => void {
-  focused = document.hasFocus();
+  noteWindowFocus(document.hasFocus());
   window.addEventListener("focus", onFocus);
   window.addEventListener("blur", onBlur);
   const opts = { capture: true, passive: true };

@@ -1044,10 +1044,11 @@ impl Fake {
 /// 가짜 바깥 — 타일 표 · 쓰기 기록.
 #[derive(Default)]
 struct FakeEnv {
+    /// `[messenger] telegram` — 채널 스위치(다리도 이것으로 여닫는다). 가짜는 끔에서 시작한다
     chat_on: std::sync::atomic::AtomicBool,
-    /// `[messenger] discord_chat`(3b)
+    /// `[messenger] discord`
     discord_on: std::sync::atomic::AtomicBool,
-    /// `[messenger] slack_chat`(4단계)
+    /// `[messenger] slack`
     slack_on: std::sync::atomic::AtomicBool,
     /// `[messenger] include_conversation = false`(대화 발췌 끔)
     convo_off: std::sync::atomic::AtomicBool,
@@ -1064,9 +1065,9 @@ struct FakeEnv {
 impl Env for FakeEnv {
     fn prefs(&self) -> MessengerPrefs {
         MessengerPrefs {
-            telegram_chat: Some(self.chat_on.load(Ordering::SeqCst)),
-            discord_chat: Some(self.discord_on.load(Ordering::SeqCst)),
-            slack_chat: Some(self.slack_on.load(Ordering::SeqCst)),
+            telegram: Some(self.chat_on.load(Ordering::SeqCst)),
+            discord: Some(self.discord_on.load(Ordering::SeqCst)),
+            slack: Some(self.slack_on.load(Ordering::SeqCst)),
             include_conversation: Some(!self.convo_off.load(Ordering::SeqCst)),
             ..Default::default()
         }

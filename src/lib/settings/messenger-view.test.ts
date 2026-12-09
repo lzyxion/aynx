@@ -5,6 +5,7 @@ import {
   botHandle,
   botHead,
   channelConnected,
+  channelSwitchLocked,
   codeSpans,
   dualDefaultVia,
   dualHead,
@@ -156,45 +157,44 @@ describe("머리줄 상태 칩", () => {
     expect(webhookHead(true, false).chips).toEqual([{ tone: "idle", key: "settings.messenger.status.paused" }]);
   });
 
-  it("Telegram — 연결 안 됨 · 계정 연결 대기(봇 이름은 머리줄에 없다) · 보내는 중 · 말하기 켜짐", () => {
-    expect(keys(botHead(null, true, false))).toEqual(["off:none"]);
-    expect(keys(botHead({ ...base, configured: false }, true, true))).toEqual(["off:none"]);
-    const waiting = botHead(base, true, true);
+  it("Telegram — 연결 안 됨 · 계정 연결 대기(봇 이름은 머리줄에 없다) · 보내는 중 · 말하기 칩은 없다", () => {
+    expect(keys(botHead(null, true))).toEqual(["off:none"]);
+    expect(keys(botHead({ ...base, configured: false }, true))).toEqual(["off:none"]);
+    const waiting = botHead(base, true);
     expect(keys(waiting)).toEqual(["idle:pairing"]);
     expect(base.bot).toBeTruthy();
     expect(waiting.aside).toBeNull();
-    expect(keys(botHead({ ...base, paired: true }, true, false))).toEqual(["ok:sending"]);
-    expect(keys(botHead({ ...base, paired: true }, false, false))).toEqual(["idle:paused"]);
-    expect(keys(botHead({ ...base, paired: true }, true, true))).toEqual(["ok:sending", "ok:chat"]);
+    expect(keys(botHead({ ...base, paired: true }, true))).toEqual(["ok:sending"]);
+    expect(keys(botHead({ ...base, paired: true }, false))).toEqual(["idle:paused"]);
   });
 
   it("받는 고리가 막히면 글을 받지 못함 — conflict 면 곁글", () => {
-    const conflict = botHead({ ...base, paired: true, link: "conflict" }, true, false);
+    const conflict = botHead({ ...base, paired: true, link: "conflict" }, true);
     expect(keys(conflict)).toEqual(["ok:sending", "bad:no_receive"]);
     expect(conflict.aside).toBe("conflict");
-    const error = botHead({ ...base, paired: true, link: "error" }, true, false);
+    const error = botHead({ ...base, paired: true, link: "error" }, true);
     expect(keys(error)).toEqual(["ok:sending", "bad:no_receive"]);
     expect(error.aside).toBeNull();
     // 짝 전에도 — 짝짓기도 받는 고리로 온다
-    expect(keys(botHead({ ...base, link: "conflict" }, true, false))).toEqual(["idle:pairing", "bad:no_receive"]);
+    expect(keys(botHead({ ...base, link: "conflict" }, true))).toEqual(["idle:pairing", "bad:no_receive"]);
   });
 
   it("Telegram 머리 — 봇 토큰이 있으면(계정 연결 대기도) 맨 앞 방식 칩 봇 · 없거나 모르면 칩 없음 · 상태 칩 · 곁글은 botHead 그대로", () => {
-    expect(telegramHead(null, true, false).kind).toBeNull();
-    expect(telegramHead({ ...base, configured: false }, true, true).kind).toBeNull();
-    expect(telegramHead(base, true, false).kind).toBe("settings.messenger.kind.bot");
-    expect(telegramHead({ ...base, paired: true }, true, true).kind).toBe("settings.messenger.kind.bot");
-    const cases: [BotStatus | null, boolean, boolean][] = [
-      [null, true, false],
-      [{ ...base, configured: false }, true, true],
-      [base, true, true],
-      [{ ...base, paired: true }, false, false],
-      [{ ...base, paired: true }, true, true],
-      [{ ...base, paired: true, link: "conflict" }, true, false],
+    expect(telegramHead(null, true).kind).toBeNull();
+    expect(telegramHead({ ...base, configured: false }, true).kind).toBeNull();
+    expect(telegramHead(base, true).kind).toBe("settings.messenger.kind.bot");
+    expect(telegramHead({ ...base, paired: true }, true).kind).toBe("settings.messenger.kind.bot");
+    const cases: [BotStatus | null, boolean][] = [
+      [null, true],
+      [{ ...base, configured: false }, true],
+      [base, true],
+      [{ ...base, paired: true }, false],
+      [{ ...base, paired: true }, true],
+      [{ ...base, paired: true, link: "conflict" }, true],
     ];
-    for (const [s, send, chat] of cases) {
-      const { kind: _kind, ...rest } = telegramHead(s, send, chat);
-      expect(rest).toEqual(botHead(s, send, chat));
+    for (const [s, send] of cases) {
+      const { kind: _kind, ...rest } = telegramHead(s, send);
+      expect(rest).toEqual(botHead(s, send));
     }
   });
 });
@@ -202,24 +202,24 @@ describe("머리줄 상태 칩", () => {
 describe("Discord 머리 — 방식대로", () => {
   const keys = (h: ReturnType<typeof dualHead>) => h.chips.map((c) => `${c.tone}:${c.key.split(".").pop()}`);
 
-  it("고르기 전 = 연결 안 됨 · 웹훅 = 보내는 중/꺼짐(말하기 칩 없음) · 봇 = Telegram 과 같다", () => {
-    expect(keys(dualHead("none", null, true, true))).toEqual(["off:none"]);
-    expect(keys(dualHead("webhook", null, true, true))).toEqual(["ok:sending"]);
-    expect(keys(dualHead("webhook", null, false, false))).toEqual(["idle:paused"]);
-    const waiting = dualHead("bot", base, true, false);
+  it("고르기 전 = 연결 안 됨 · 웹훅 = 보내는 중/꺼짐 · 봇 = Telegram 과 같다", () => {
+    expect(keys(dualHead("none", null, true))).toEqual(["off:none"]);
+    expect(keys(dualHead("webhook", null, true))).toEqual(["ok:sending"]);
+    expect(keys(dualHead("webhook", null, false))).toEqual(["idle:paused"]);
+    const waiting = dualHead("bot", base, true);
     expect(keys(waiting)).toEqual(["idle:pairing"]);
     expect(waiting.aside).toBeNull();
-    expect(keys(dualHead("bot", { ...base, paired: true }, true, true))).toEqual(["ok:sending", "ok:chat"]);
-    expect(keys(dualHead("bot", { ...base, paired: true, link: "error" }, true, false))).toEqual(["ok:sending", "bad:no_receive"]);
+    expect(keys(dualHead("bot", { ...base, paired: true }, true))).toEqual(["ok:sending"]);
+    expect(keys(dualHead("bot", { ...base, paired: true, link: "error" }, true))).toEqual(["ok:sending", "bad:no_receive"]);
   });
 
   it("맨 앞 방식 칩 — 서 있는 방식(계정 연결 대기도 봇) · 없으면 칩 없음 · 방식 없는 머리 조각(botHead · webhookHead)에는 없다", () => {
-    expect(dualHead("none", null, true, true).kind).toBeNull();
-    expect(dualHead("webhook", null, true, false).kind).toBe("settings.messenger.kind.webhook");
-    expect(dualHead("bot", base, true, false).kind).toBe("settings.messenger.kind.bot");
-    expect(dualHead("bot", { ...base, paired: true }, true, true).kind).toBe("settings.messenger.kind.bot");
+    expect(dualHead("none", null, true).kind).toBeNull();
+    expect(dualHead("webhook", null, true).kind).toBe("settings.messenger.kind.webhook");
+    expect(dualHead("bot", base, true).kind).toBe("settings.messenger.kind.bot");
+    expect(dualHead("bot", { ...base, paired: true }, true).kind).toBe("settings.messenger.kind.bot");
     expect(dualKind("none")).toBeNull();
-    expect(botHead(base, true, false).kind).toBeUndefined();
+    expect(botHead(base, true).kind).toBeUndefined();
     expect(webhookHead(true, true).kind).toBeUndefined();
   });
 });
@@ -267,7 +267,7 @@ describe("Slack — 두 방식 채널(Discord 와 같은 뼈대) · 토큰 둘",
     expect(channelConnected("slack", {}, { discord: { ...base, paired: true } })).toBe(false);
     expect(channelConnected("discord", {}, { slack: { ...base, paired: true } })).toBe(false);
     expect(dualMode({ configured: true, via: "bot" }, null)).toBe("bot");
-    expect(dualHead("bot", base, true, false).kind).toBe("settings.messenger.kind.bot");
+    expect(dualHead("bot", base, true).kind).toBe("settings.messenger.kind.bot");
   });
 
   it("봇 이름(멤버 ID 포함)은 그대로 — @ 를 붙이지 않는다", () => {
@@ -325,5 +325,14 @@ describe("accordionEdges — 펼친 칸은 홀로 선다", () => {
 
   it("첫 칸을 펼치면 나머지 둘이 한 묶음", () => {
     expect(edges(3, 0)).toEqual(["FL", "F-", "-L"]);
+  });
+});
+
+describe("channelSwitchLocked — 원격 창은 채널 스위치를 켜지 못한다(다리도 여는 문)", () => {
+  it("저장된 값이 끔일 때만 잠근다 · 메인 PC 는 늘 산다", () => {
+    expect(channelSwitchLocked(true, false)).toBe(true);
+    expect(channelSwitchLocked(true, undefined)).toBe(false);
+    expect(channelSwitchLocked(true, true)).toBe(false);
+    expect(channelSwitchLocked(false, false)).toBe(false);
   });
 });

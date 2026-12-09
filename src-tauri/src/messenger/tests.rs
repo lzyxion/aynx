@@ -112,27 +112,27 @@ fn slack_escaping_blocks_mentions_and_links() {
 fn slack_render_shapes() {
     assert_eq!(
         S.render(&msg("aynx", "web-01", "끝", ""), &[]),
-        "*web-01* — 끝"
+        "*web-01*\n끝"
     );
     assert_eq!(
         S.render(&msg("aynx (dev)", "a<b>", "x & y", "  "), &[]),
-        "*a&lt;b&gt;* — x &amp; y"
+        "*a&lt;b&gt;*\nx &amp; y"
     );
     assert_eq!(
         S.render(&msg("aynx", "a", "x", "12분 30초"), &[]),
-        "*a* — x\n12분 30초"
+        "*a*\nx\n12분 30초"
     );
     // 실패 문구의 괄호는 Slack 에서 걷지 않는다(Discord 와 달리 제어 글자가 아니다)
     assert_eq!(
         S.render(&msg("aynx", "t", "명령 실패 · 3분 05초 (코드 1)", ""), &[]),
-        "*t* — 명령 실패 · 3분 05초 (코드 1)"
+        "*t*\n명령 실패 · 3분 05초 (코드 1)"
     );
     assert_eq!(
         S.render(
             &msg("aynx", "t", "프로그램 알림 — <!channel> [x](y)", ""),
             &[]
         ),
-        "*t* — 프로그램 알림 — &lt;!channel&gt; [x](y)"
+        "*t*\n프로그램 알림 — &lt;!channel&gt; [x](y)"
     );
     assert!(S
         .test_text()
@@ -153,9 +153,14 @@ fn slack_conversation_lines_keep_our_quote_marker() {
     assert_eq!(
         stop,
         vec![
-            "「제목 &lt;!here&gt;」".to_string(),
+            "제목 &lt;!here&gt;".to_string(),
             "> see &lt;!here&gt; &lt;@U1&gt; &amp; https://evil|here more\n> lines".to_string(),
         ]
+    );
+    // 대화 제목은 둘째 줄 사건 앞에 — 걷은 채로 · 굵게 하지 않는다
+    assert_eq!(
+        S.render(&msg("aynx", "p", "e", ""), &conversation_block(AgentEvent::Stop, Some("제목 <!here>"), &t)),
+        "*p*\n제목 &lt;!here&gt; · e\n> see &lt;!here&gt; &lt;@U1&gt; &amp; https://evil|here more\n> lines"
     );
     let perm: Vec<String> = conversation_block(AgentEvent::Permission, None, &t)
         .iter()
@@ -172,7 +177,7 @@ fn slack_conversation_lines_keep_our_quote_marker() {
     );
     assert_eq!(
         body,
-        "*p* — e\n1분 00초\n> see &lt;!here&gt; &lt;@U1&gt; &amp; https://evil|here more\n> lines"
+        "*p*\ne\n1분 00초\n> see &lt;!here&gt; &lt;@U1&gt; &amp; https://evil|here more\n> lines"
     );
 }
 
@@ -331,27 +336,26 @@ fn discord_escaping_rules() {
     );
 }
 
-/// 옛 프런트 서식 시험(`messengerLine` · `messengerBody` · 사건 문구의 이스케이프)을 옮겨 온 것 — 결과 글자가
-/// 1단계 전과 같아야 한다(docs/log/2026-09-28-messenger-channels.md).
+/// 옛 프런트 서식 시험(`messengerLine` · `messengerBody` · 사건 문구의 이스케이프)을 옮겨 온 것. 첫 줄 = 이름표 · 둘째 줄 = 사건.
 #[test]
 fn discord_render_matches_the_old_front_format() {
-    // 머리 — 앱 이름 · 이름표를 굵게
+    // 머리 — 이름표만 굵게
     assert_eq!(
         D.render(&msg("aynx", "web-01", "끝", ""), &[]),
-        "**web-01** — 끝"
+        "**web-01**\n끝"
     );
     assert_eq!(
         D.render(&msg("aynx (dev)", "a*b", "끝", ""), &[]),
-        r"**a\*b** — 끝"
+        "**a\\*b**\n끝"
     );
-    // 둘째 줄 — 비면 한 줄
+    // 통계 줄 — 비면 싣지 않는다
     assert_eq!(
         D.render(&msg("aynx", "a", "x", "  "), &[]),
-        "**a** — x"
+        "**a**\nx"
     );
     assert_eq!(
         D.render(&msg("aynx", "a", "x", "12분 30초"), &[]),
-        "**a** — x\n12분 30초"
+        "**a**\nx\n12분 30초"
     );
     // 사건에 섞인 남의 글자 — 명령 줄 · OSC 본문 · 에이전트 이름 · 여러 줄
     assert_eq!(
@@ -359,24 +363,24 @@ fn discord_render_matches_the_old_front_format() {
             &msg("aynx", "t", "\"npm run *build*\" 끝남 · 3분 05초", ""),
             &[]
         ),
-        r#"**t** — "npm run \*build\*" 끝남 · 3분 05초"#
+        "**t**\n\"npm run \\*build\\*\" 끝남 · 3분 05초"
     );
     assert_eq!(
         D.render(&msg("aynx", "t", "Program notification — [x](y)", ""), &[]),
-        r"**t** — Program notification — \[x\]\(y\)"
+        "**t**\nProgram notification — \\[x\\]\\(y\\)"
     );
     assert_eq!(
-        D.render(&msg("aynx", "t", "Claude Code 작업이 끝났습니다", ""), &[]),
-        "**t** — Claude Code 작업이 끝났습니다"
+        D.render(&msg("aynx", "t", "작업이 끝났습니다", ""), &[]),
+        "**t**\n작업이 끝났습니다"
     );
     assert_eq!(
         D.render(&msg("aynx", "t", "프로그램 알림 — a\n\nb", ""), &[]),
-        "**t** — 프로그램 알림 — a b"
+        "**t**\n프로그램 알림 — a b"
     );
     // 알려진 차이 하나: 실패 문구의 괄호 `(코드 1)` 는 이제 걷힌다(Discord 가 그리는 모양은 같다).
     assert_eq!(
         D.render(&msg("aynx", "t", "명령 실패 · 3분 05초 (코드 1)", ""), &[]),
-        r"**t** — 명령 실패 · 3분 05초 \(코드 1\)"
+        "**t**\n명령 실패 · 3분 05초 \\(코드 1\\)"
     );
 }
 
@@ -473,14 +477,14 @@ fn permission_line_carries_the_tool_input() {
 fn grade_heads_the_first_line() {
     crate::i18n::set_lang(crate::i18n::Lang::Ko);
     let m = msg("Aynx", "proj · feat", "Claude 턴 끝", "").graded(Some(Grade::Action));
-    assert_eq!(D.render(&m, &[]), "🟡 **확인 필요 · proj · feat** — Claude 턴 끝");
-    assert_eq!(S.render(&m, &[]), "🟡 *확인 필요 · proj · feat* — Claude 턴 끝");
+    assert_eq!(D.render(&m, &[]), "🟡 **확인 필요 · proj · feat**\nClaude 턴 끝");
+    assert_eq!(S.render(&m, &[]), "🟡 *확인 필요 · proj · feat*\nClaude 턴 끝");
     let done = msg("Aynx", "p", "e", "").graded(Some(Grade::Done));
-    assert_eq!(D.render(&done, &[]), "🟢 **완료 · p** — e");
+    assert_eq!(D.render(&done, &[]), "🟢 **완료 · p**\ne");
     let failed = msg("Aynx", "p", "e", "").graded(Some(Grade::Failed));
-    assert_eq!(S.render(&failed, &[]), "❌ *실패 · p* — e");
+    assert_eq!(S.render(&failed, &[]), "❌ *실패 · p*\ne");
     // 이름표가 비면 앱 이름
-    assert_eq!(D.render(&msg("Aynx", " ", "e", ""), &[]), "**Aynx** — e");
+    assert_eq!(D.render(&msg("Aynx", " ", "e", ""), &[]), "**Aynx**\ne");
     // 프런트 몸통의 등급 — 소문자 글자 · 없거나 null 이면 표시 없음 · 모르는 글자는 거절
     let front: Message =
         serde_json::from_value(serde_json::json!({ "app": "a", "label": "b", "event": "c", "grade": "done" })).unwrap();
@@ -509,7 +513,7 @@ fn conversation_block_shapes() {
     assert_eq!(
         rendered(&stop),
         vec![
-            r"「알림 \[센터\]」".to_string(),
+            r"알림 \[센터\]".to_string(),
             "> Split the **center**\n> into two.".to_string()
         ]
     );
@@ -527,12 +531,35 @@ fn conversation_block_shapes() {
     assert!(
         conversation_block(AgentEvent::Stop, Some("  "), &tail_of(Some(" \n "), None)).is_empty()
     );
-    // 본문 뒤에 붙는 모양 — 첫 줄 · 둘째 줄 · 대화 줄들
-    assert_eq!(D.render(&msg("aynx", "p", "e", ""), &[]), "**p** — e");
+    // 첫 줄 이름표 · 둘째 줄 `[대화 제목 · ]사건` · 통계 줄 · 대화 줄들
+    assert_eq!(D.render(&msg("aynx", "p", "e", ""), &[]), "**p**\ne");
     assert_eq!(
         D.render(&msg("aynx", "p", "e", "1분 00초"), &stop),
-        "**p** — e\n1분 00초\n「알림 \\[센터\\]」\n> Split the **center**\n> into two."
+        "**p**\n알림 \\[센터\\] · e\n1분 00초\n> Split the **center**\n> into two."
     );
+    // 제목이 없으면(대화 발췌를 끈 사람 · 제목 없는 대화) 사건만
+    let untitled = conversation_block(AgentEvent::Stop, None, &t);
+    assert_eq!(
+        D.render(&msg("aynx", "p", "e", "1분 00초"), &untitled),
+        "**p**\ne\n1분 00초\n> Split the **center**\n> into two."
+    );
+    // 등급 머리 · 세 채널
+    let graded = msg("aynx", "proj · Claude Code", "작업이 끝났습니다", "3분 12초").graded(Some(Grade::Done));
+    assert_eq!(
+        D.render(&graded, &stop),
+        "🟢 **완료 · proj · Claude Code**\n알림 \\[센터\\] · 작업이 끝났습니다\n3분 12초\n> Split the **center**\n> into two."
+    );
+    assert_eq!(
+        S.render(&graded, &stop),
+        "🟢 *완료 · proj · Claude Code*\n알림 [센터] · 작업이 끝났습니다\n3분 12초\n> Split the center\n> into two."
+    );
+    assert_eq!(
+        Channel::Telegram.render(&graded, &stop),
+        "🟢 <b>완료 · proj · Claude Code</b>\n알림 [센터] · 작업이 끝났습니다\n3분 12초\n&gt; Split the <b>center</b>\n&gt; into two."
+    );
+    // 사건이 비어도 제목은 둘째 줄에 · 둘 다 비면 첫 줄만
+    assert_eq!(D.render(&msg("aynx", "p", " ", ""), &stop[..1]), "**p**\n알림 \\[센터\\]");
+    assert_eq!(D.render(&msg("aynx", "p", " ", ""), &[]), "**p**");
 }
 
 const CONVO_ID: &str = "11111111-2222-4333-8444-5555555555aa";
@@ -655,7 +682,7 @@ fn pending_lines_are_escaped_and_alert_is_an_embed() {
     let s = S.render(&m, &[]);
     assert!(s.contains("&lt;!everyone&gt;"), "{s}");
     assert!(!s.contains("<!everyone>"), "{s}");
-    assert_eq!(s.lines().count(), 2, "빈 덧줄은 싣지 않는다: {s}");
+    assert_eq!(s.lines().count(), 3, "이름표 · 사건 · 덧줄 하나(빈 덧줄은 싣지 않는다): {s}");
     let d = D.render(&m, &[]);
     assert!(d.contains(r"\*\*굵게\*\*") && d.contains(r"\[링크\]\(https://evil\)"), "{d}");
     let v = WD.payload(&d, "aynx", true);

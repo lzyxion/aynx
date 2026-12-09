@@ -4,9 +4,13 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 상시 알림을 상태 표시줄 칩으로 올린다(Android 16 라이브 업데이트 · 런타임 권한 아님). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- 알림 길: 알림을 받는 순간 · 깨우는 알람에서 다시 붙는 동안만 잠깐 쥔다. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- 쿠키에 기기 페어링 토큰이, SavedUnlock 파일에 감싼 마스터 암호가 있다. 백업 · 기기 이전 모두 막는다. -->
     <application
@@ -57,7 +61,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the user's open remote session (WebView WebSocket to their own PC over Tailscale) alive while the app is in the background, until the user disconnects or returns." />
+                android:value="Keeps the user's open remote session (WebView WebSocket to their own PC over Tailscale) alive while the app is in the background, and receives the PC's turn-finished and approval alerts over the same private connection, until the user disconnects or returns." />
         </service>
     </application>
 </manifest>

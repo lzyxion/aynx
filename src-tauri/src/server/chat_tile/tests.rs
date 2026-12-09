@@ -1104,6 +1104,51 @@ fn chat_tile_last_model_text() {
     assert_eq!(super::last_model_text(&[tool]), None);
 }
 
+/// 폰 알림 길의 한 줄(`chat-tile-note`) — 프런트 `noteChatTileEvent` 와 같은 결과: 끝난 턴 = stop · 실패 = failed · 끊은 턴 · 백그라운드
+/// 에이전트가 남은 턴은 없음 · Codex 의 마지막 에이전트가 빠지면 stop/failed · 권한 카드 = permission. 몸에 글 · 카드 내용은 없다.
+#[test]
+fn chat_tile_alert_note_matches_the_front_rules() {
+    use super::super::messenger_bridge::logic::{BgEntry, ChatNote};
+    use crate::side_chat::event::{Outcome, PermKind};
+    use crate::side_chat::{Cli, Ev};
+    let ended = |outcome, bg_agents| ChatNote::Ended { outcome, bg_agents, text: Some("모델 글".into()), cli: "claude", conversation: None };
+    let turn_end = Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: Some("글".into()) };
+    let kind = |n: &ChatNote, ev: &Ev| super::alert_note("ct-1", Cli::Claude, "C:/work/proj", n, ev, None).map(|b| b["kind"].as_str().unwrap().to_string());
+    assert_eq!(kind(&ended(Outcome::Ok, 0), &turn_end).as_deref(), Some("stop"));
+    assert_eq!(kind(&ended(Outcome::Error, 0), &turn_end).as_deref(), Some("failed"));
+    assert_eq!(kind(&ended(Outcome::Interrupted, 0), &turn_end), None, "끊은 턴");
+    assert_eq!(kind(&ended(Outcome::Ok, 1), &turn_end), None, "백그라운드 에이전트가 남으면 미룬다");
+    let agent = |status| BgEntry { kind: "agent", status };
+    let bg = |cli, running, before: Vec<BgEntry>| ChatNote::Background { cli, running, before, after: Vec::new() };
+    let tasks = Ev::BackgroundTasks { tasks: Vec::new() };
+    assert_eq!(kind(&bg("codex", false, vec![agent(None)]), &tasks).as_deref(), Some("stop"));
+    assert_eq!(kind(&bg("codex", false, vec![agent(Some("failed"))]), &tasks).as_deref(), Some("failed"));
+    assert_eq!(kind(&bg("codex", false, vec![agent(Some("stopped"))]), &tasks), None, "사람이 멈춘 것");
+    assert_eq!(kind(&bg("codex", true, vec![agent(None)]), &tasks), None, "턴이 돌면 그 턴 끝이 알린다");
+    assert_eq!(kind(&bg("claude", false, vec![agent(None)]), &tasks), None, "Claude 는 알림 턴을 스스로 연다");
+    let perm = Ev::Permission {
+        request_id: "r-7".into(),
+        kind: PermKind::Command,
+        title: "rm -rf 비밀".into(),
+        detail: "자세히".into(),
+        tool_name: "Bash".into(),
+        input: None,
+        session_allow: None,
+    };
+    let body = super::alert_note("ct-1", Cli::Codex, "C:/work/proj/", &ChatNote::Permission { card: None }, &perm, None).unwrap();
+    assert_eq!(body, json!({ "chat": "ct-1", "kind": "permission", "cli": "codex", "folder": "proj", "requestId": "r-7" }));
+    assert_eq!(kind(&ChatNote::Exited, &Ev::Exited { code: None, reason: "exit" }), None);
+    assert_eq!(super::alert_note("ct-1", Cli::Claude, "C:/", &ended(Outcome::Ok, 0), &turn_end, None).unwrap()["folder"], Value::Null, "드라이브 뿌리");
+    let src = src();
+    let on_event = body_of(&src, "fn on_event(");
+    assert!(on_event.contains("hub::emit(NOTE_EVENT, body);"));
+    assert_eq!(super::alert_note("ct-1", Cli::Claude, "C:/work/proj", &ended(Outcome::Ok, 0), &turn_end, Some(61_000)).unwrap()["turnMs"], 61_000);
+    let note = body_of(&src, "fn alert_note(");
+    for bad in ["title", "detail", "input", "text", "message", "conversation"] {
+        assert!(!note.contains(bad), "alert_note: {bad}");
+    }
+}
+
 /// 서버를 붙잡는 것은 모델 · 도구가 도는 턴뿐 — 권한 카드 대기(사람이 없으면 끝나지 않는다) · 띄우는 중 · 쉬는 타일(백그라운드만 남은 것 포함 —
 /// 상태가 `Ready`)은 아니다. 백그라운드 목록은 판정 재료에 없다.
 #[test]
@@ -1136,7 +1181,7 @@ fn chat_tile_bridge_surface() {
     let code = code_of(&src);
     assert_eq!(code.matches("messenger_bridge").count(), 2, "가져오기 한 줄 · 사건 밀기 하나");
     assert!(code.contains(
-        "use super::messenger_bridge::logic::{chat_card_brief, chat_gate, chat_gone_reason, slash_text, BgEntry, ChatCard, ChatNote, ChatView, Refusal as BridgeRefusal, BRIDGE_CLIENT};"
+        "use super::messenger_bridge::logic::{\n    chat_bg_done, chat_card_brief, chat_gate, chat_gone_reason, chat_turn_notify, slash_text, BgEntry, ChatCard, ChatNote, ChatView, Refusal as BridgeRefusal, BRIDGE_CLIENT,\n};"
     ));
     let on_event = body_of(&src, "fn on_event(");
     assert_eq!(on_event.matches("super::messenger_bridge::on_chat_event(&self.id, note)").count(), 1);
@@ -5166,4 +5211,34 @@ fn fake_claude() -> i32 {
         }
     }
     0
+}
+
+/// 턴 완료 · 실패의 걸린 시간 — 프런트 `noteChatTileEvent` 의 `startedAt` · `deferredAt` 과 같은 셈(폰 알림 길의 1분 기준).
+#[test]
+fn turn_clock_matches_the_front() {
+    use super::super::messenger_bridge::logic::ChatNote;
+    use crate::side_chat::event::Outcome;
+    use crate::side_chat::Ev;
+    let started = Ev::TurnStarted { turn: None };
+    let ended_ev = Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: None };
+    let ended = |bg_agents| ChatNote::Ended { outcome: Outcome::Ok, bg_agents, text: None, cli: "codex", conversation: None };
+    let mut c = super::TurnClock::default();
+    assert_eq!(c.step(&ended_ev, Some(&ended(0)), true, 5_000), None, "시작을 못 봤다");
+    c.step(&started, None, false, 10_000);
+    assert_eq!(c.step(&ended_ev, Some(&ended(0)), true, 80_000), Some(70_000));
+    // 백그라운드 에이전트가 남아 미룬 턴 — 그 작업 끝의 알림은 처음 미룬 턴의 시작부터
+    c.step(&started, None, false, 100_000);
+    assert_eq!(c.step(&ended_ev, Some(&ended(1)), false, 110_000), None);
+    c.step(&started, None, false, 200_000);
+    assert_eq!(c.step(&ended_ev, Some(&ended(1)), false, 210_000), None, "또 미뤄도 처음 시작을 쥔다");
+    let tasks = Ev::BackgroundTasks { tasks: Vec::new() };
+    assert_eq!(c.step(&tasks, None, true, 300_000), Some(200_000));
+    // 사람 글이 연 턴은 미룬 작업의 끝이 아니다
+    c.step(&started, None, false, 400_000);
+    c.step(&ended_ev, Some(&ended(1)), false, 410_000);
+    c.step(&Ev::UserAccepted { client_id: None, text: None, files: Vec::new() }, None, false, 420_000);
+    c.step(&started, None, false, 420_000);
+    assert_eq!(c.step(&ended_ev, Some(&ended(0)), true, 430_000), Some(10_000));
+    c.step(&Ev::Exited { code: None, reason: "exit" }, None, false, 440_000);
+    assert_eq!(c.step(&ended_ev, Some(&ended(0)), true, 450_000), None, "끝나면 잊는다");
 }

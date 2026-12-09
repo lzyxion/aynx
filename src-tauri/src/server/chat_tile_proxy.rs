@@ -987,5 +987,8 @@ mod tests {
         assert_eq!(super::super::chat_tile::SEEN_EVENT, "chat-tile-seen");
         assert!(client.contains("n if n == super::chat_tile::EVENT => super::chat_tile_proxy::on_event(app, body)"));
         assert_eq!(super::super::chat_tile::EVENT, "chat-tile-event");
+        // 폰 알림 길의 한 줄도 창에는 가지 않는다.
+        assert!(client.contains("n if n == super::chat_tile::NOTE_EVENT => crate::remote::alerts::on_chat_note(body)"));
+        assert_eq!(super::super::chat_tile::NOTE_EVENT, "chat-tile-note");
     }
 }

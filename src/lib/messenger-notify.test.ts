@@ -8,14 +8,14 @@ import {
   commandGrade,
   bridgeLabelText,
   createCoalesceGate,
-  isAway,
+  DEFAULT_MESSENGER_AWAY_AFTER_MIN,
+  DEFAULT_MESSENGER_WHEN,
   noticeGrade,
   operationGrade,
   messengerChannels,
   oscEvent,
   resolveMessengerRules,
   shouldSendMessenger,
-  type MessengerFacts,
   type MessengerRules,
 } from "$lib/messenger-notify";
 import type { Tr } from "$lib/finish-notify";
@@ -31,9 +31,6 @@ const ko: Tr = (key, params) => translate("ko", key, params);
 const en: Tr = (key, params) => translate("en", key, params);
 
 const on: MessengerRules = resolveMessengerRules({});
-const here: MessengerFacts = { veiled: false, idleMs: 0 };
-const veiled: MessengerFacts = { veiled: true, idleMs: 0 };
-const idle: MessengerFacts = { veiled: false, idleMs: 5 * 60_000 };
 
 describe("resolveMessengerRules — 안 정한 칸의 기본값", () => {
   it("자리 비움만 · 사건 칸은 켬 · 명령 줄은 뺀다", () => {
@@ -49,12 +46,10 @@ describe("resolveMessengerRules — 안 정한 칸의 기본값", () => {
       includeCommand: false,
       includeConversation: true,
       awayAfterMin: 5,
+      phoneApp: true,
       discord: true,
       slack: true,
       telegram: true,
-      telegramChat: false,
-      discordChat: false,
-      slackChat: false,
     });
   });
 
@@ -71,30 +66,16 @@ describe("resolveMessengerRules — 안 정한 칸의 기본값", () => {
     expect(messengerChannels(resolveMessengerRules({ discord: false, slack: false, telegram: false }))).toEqual([]);
   });
 
-  it("말하기(telegram_chat)는 안 정하면 끔이고 보내기 채널 목록과 상관없다", () => {
-    expect(resolveMessengerRules({}).telegramChat).toBe(false);
-    expect(resolveMessengerRules({ telegram_chat: null }).telegramChat).toBe(false);
-    expect(resolveMessengerRules({ telegram_chat: true }).telegramChat).toBe(true);
-    expect(messengerChannels(resolveMessengerRules({ telegram: false, telegram_chat: true }))).not.toContain("telegram");
+  it("폰 앱 알림은 안 정하면 켬 · 끈 사람만 끈다", () => {
+    expect(resolveMessengerRules({ phone_app: null }).phoneApp).toBe(true);
+    expect(resolveMessengerRules({ phone_app: false }).phoneApp).toBe(false);
   });
 
-  it("Discord 말하기(discord_chat)도 안 정하면 끔 · Telegram 말하기와 따로다", () => {
-    expect(resolveMessengerRules({}).discordChat).toBe(false);
-    expect(resolveMessengerRules({ discord_chat: null }).discordChat).toBe(false);
-    const r = resolveMessengerRules({ discord_chat: true });
-    expect(r.discordChat).toBe(true);
-    expect(r.telegramChat).toBe(false);
-    expect(messengerChannels(resolveMessengerRules({ discord: false, discord_chat: true }))).not.toContain("discord");
-  });
-
-  it("Slack 말하기(slack_chat)도 안 정하면 끔 · 다른 채널 말하기와 따로다", () => {
-    expect(resolveMessengerRules({}).slackChat).toBe(false);
-    expect(resolveMessengerRules({ slack_chat: null }).slackChat).toBe(false);
-    const r = resolveMessengerRules({ slack_chat: true });
-    expect(r.slackChat).toBe(true);
-    expect(r.discordChat).toBe(false);
-    expect(r.telegramChat).toBe(false);
-    expect(messengerChannels(resolveMessengerRules({ slack: false, slack_chat: true }))).not.toContain("slack");
+  // 전송 조건의 판정은 Rust `presence.rs` 다 — 그쪽 `defaults_match_the_front` 시험과 같은 값이어야 한다
+  it("전송 조건 기본값은 Rust presence 와 같다", () => {
+    expect(DEFAULT_MESSENGER_WHEN).toBe("away");
+    expect(DEFAULT_MESSENGER_AWAY_AFTER_MIN).toBe(5);
+    expect(AGENT_STOP_MIN_MS).toBe(60_000);
   });
 
   it("모르는 when 은 기본(away)으로 떨어지고, 0 은 살아남는다", () => {
@@ -105,58 +86,34 @@ describe("resolveMessengerRules — 안 정한 칸의 기본값", () => {
   });
 });
 
-describe("isAway — 가림막이거나 입력이 한참 없었다", () => {
-  it("가림막이 걸렸으면 자리 비움", () => {
-    expect(isAway(on, veiled)).toBe(true);
-  });
-
-  it("입력 시계는 넘거나 같으면 친다", () => {
-    expect(isAway(on, { veiled: false, idleMs: 5 * 60_000 - 1 })).toBe(false);
-    expect(isAway(on, idle)).toBe(true);
-  });
-
-  it("0 분이면 입력 시계를 보지 않는다 (가림막만)", () => {
-    const r = { ...on, awayAfterMin: 0 };
-    expect(isAway(r, { veiled: false, idleMs: 10 * 3_600_000 })).toBe(false);
-    expect(isAway(r, veiled)).toBe(true);
-  });
-});
-
-describe("shouldSendMessenger — 표 하나", () => {
+describe("shouldSendMessenger — 표 하나(전송 조건은 Rust 가 본다)", () => {
   it("켜진 채널이 없으면 아무것도 안 보낸다", () => {
     const off = { ...on, discord: false, slack: false, telegram: false };
     for (const kind of ["agent-stop", "agent-permission", "osc", "operation-result"] as const) {
-      expect(shouldSendMessenger(kind, off, veiled)).toBe(false);
+      expect(shouldSendMessenger(kind, off)).toBe(false);
     }
-    expect(shouldSendMessenger("command-finish", off, { ...veiled, durationMs: 3_600_000 })).toBe(false);
+    expect(shouldSendMessenger("command-finish", off, 3_600_000)).toBe(false);
   });
 
-  it("away — 자리에 있으면 안 보내고 비웠으면 보낸다", () => {
-    expect(shouldSendMessenger("agent-stop", on, here)).toBe(false);
-    expect(shouldSendMessenger("agent-stop", on, veiled)).toBe(true);
-    expect(shouldSendMessenger("agent-permission", on, idle)).toBe(true);
-    expect(shouldSendMessenger("osc", on, idle)).toBe(true);
-  });
-
-  it("always — 자리에 있어도 보낸다", () => {
-    expect(shouldSendMessenger("agent-stop", { ...on, when: "always" }, here)).toBe(true);
+  it("when 은 보지 않는다 — away 든 always 든 같은 답", () => {
+    for (const when of ["away", "always"] as const) {
+      expect(shouldSendMessenger("agent-stop", { ...on, when })).toBe(true);
+      expect(shouldSendMessenger("osc", { ...on, when })).toBe(true);
+    }
   });
 
   it("사건 칸을 끄면 그 사건만 빠진다", () => {
-    expect(shouldSendMessenger("agent-stop", { ...on, agentStop: false }, veiled)).toBe(false);
-    expect(shouldSendMessenger("agent-permission", { ...on, agentStop: false }, veiled)).toBe(true);
-    expect(shouldSendMessenger("agent-permission", { ...on, agentPermission: false }, veiled)).toBe(false);
-    expect(shouldSendMessenger("osc", { ...on, osc: false }, veiled)).toBe(false);
+    expect(shouldSendMessenger("agent-stop", { ...on, agentStop: false })).toBe(false);
+    expect(shouldSendMessenger("agent-permission", { ...on, agentStop: false })).toBe(true);
+    expect(shouldSendMessenger("agent-permission", { ...on, agentPermission: false })).toBe(false);
+    expect(shouldSendMessenger("osc", { ...on, osc: false })).toBe(false);
     // 작업안 실행 결과(③-4) — 제 칸 하나 · 안 정하면 켬
-    expect(shouldSendMessenger("operation-result", on, veiled)).toBe(true);
-    expect(shouldSendMessenger("operation-result", on, here)).toBe(false);
-    expect(shouldSendMessenger("operation-result", { ...on, operationResults: false }, veiled)).toBe(false);
+    expect(shouldSendMessenger("operation-result", on)).toBe(true);
+    expect(shouldSendMessenger("operation-result", { ...on, operationResults: false })).toBe(false);
     expect(resolveMessengerRules({ operation_results: false }).operationResults).toBe(false);
-    // 작업안 승인 대기(승인 요약) — 제 칸 하나 · 안 정하면 켬 · 자리 비움 규칙 그대로
-    expect(shouldSendMessenger("operation-pending", on, veiled)).toBe(true);
-    expect(shouldSendMessenger("operation-pending", on, here)).toBe(false);
-    expect(shouldSendMessenger("operation-pending", { ...on, when: "always" }, here)).toBe(true);
-    expect(shouldSendMessenger("operation-pending", { ...on, operationPending: false }, veiled)).toBe(false);
+    // 작업안 승인 대기(승인 요약) — 제 칸 하나 · 안 정하면 켬
+    expect(shouldSendMessenger("operation-pending", on)).toBe(true);
+    expect(shouldSendMessenger("operation-pending", { ...on, operationPending: false })).toBe(false);
     expect(resolveMessengerRules({ operation_pending: false, include_summary: false })).toMatchObject({
       operationPending: false,
       includeSummary: false,
@@ -164,26 +121,22 @@ describe("shouldSendMessenger — 표 하나", () => {
   });
 
   it("긴 명령은 제 하한을 쓴다 — 넘거나 같으면 · 0 은 끔 · 길이를 모르면 안 보낸다", () => {
-    expect(shouldSendMessenger("command-finish", on, { ...veiled, durationMs: 299_999 })).toBe(false);
-    expect(shouldSendMessenger("command-finish", on, { ...veiled, durationMs: 300_000 })).toBe(true);
-    expect(shouldSendMessenger("command-finish", { ...on, commandMinSecs: 0 }, { ...veiled, durationMs: 9e9 })).toBe(
-      false,
-    );
-    expect(shouldSendMessenger("command-finish", on, veiled)).toBe(false);
-    expect(shouldSendMessenger("command-finish", on, { ...veiled, durationMs: Number.NaN })).toBe(false);
-    // 길어도 자리에 있으면(away) 안 보낸다
-    expect(shouldSendMessenger("command-finish", on, { ...here, durationMs: 600_000 })).toBe(false);
+    expect(shouldSendMessenger("command-finish", on, 299_999)).toBe(false);
+    expect(shouldSendMessenger("command-finish", on, 300_000)).toBe(true);
+    expect(shouldSendMessenger("command-finish", { ...on, commandMinSecs: 0 }, 9e9)).toBe(false);
+    expect(shouldSendMessenger("command-finish", on)).toBe(false);
+    expect(shouldSendMessenger("command-finish", on, Number.NaN)).toBe(false);
   });
 });
 
 describe("문구 — 평문 (서식은 Rust 가 입힌다)", () => {
-  it("에이전트 — OS 알림 본문과 같은 낱말 · 이름은 걷지 않은 채", () => {
-    expect(agentEvent("stop", "Claude Code", ko)).toBe("Claude Code 작업이 끝났습니다");
-    expect(agentEvent("permission", null, ko)).toBe("AI 에이전트 가 권한을 묻고 있습니다");
-    expect(agentEvent("stop", "Codex", en)).toContain("Codex");
-    expect(agentEvent("stop", "a*b", ko)).toBe("a*b 작업이 끝났습니다");
-    expect(agentEvent("failed", "Codex", ko)).toBe("Codex 답변이 실패했습니다");
-    expect(agentEvent("failed", "Codex", en)).toBe("Codex failed to answer");
+  it("에이전트 — 이름 없이(이름표에 있다) · 폰 알림 본문과 같은 글", () => {
+    expect(agentEvent("stop", ko)).toBe("작업이 끝났습니다");
+    expect(agentEvent("permission", ko)).toBe("권한을 묻고 있습니다");
+    expect(agentEvent("failed", ko)).toBe("답변이 실패했습니다");
+    expect(agentEvent("stop", en)).toBe("Turn finished");
+    expect(agentEvent("permission", en)).toBe("Asking for permission");
+    expect(agentEvent("failed", en)).toBe("Failed to answer");
   });
 
   it("긴 명령 — 기본은 명령 줄을 싣지 않는다", () => {
@@ -244,19 +197,16 @@ describe("에이전트 알림 둘째 줄 — 맥락 (대화 글자가 아니다)
 
 describe("등급 · 거르기 · 묶기 (2026-11-16)", () => {
   it("짧은 턴은 보내지 않는다 — 걸린 시간을 모르면 거르지 않는다", () => {
-    const at = (ms: number | null) => ({ ...veiled, durationMs: ms });
-    expect(shouldSendMessenger("agent-stop", on, at(AGENT_STOP_MIN_MS - 1))).toBe(false);
-    expect(shouldSendMessenger("agent-stop", on, at(AGENT_STOP_MIN_MS))).toBe(true);
-    expect(shouldSendMessenger("agent-stop", on, at(null))).toBe(true);
+    expect(shouldSendMessenger("agent-stop", on, AGENT_STOP_MIN_MS - 1)).toBe(false);
+    expect(shouldSendMessenger("agent-stop", on, AGENT_STOP_MIN_MS)).toBe(true);
+    expect(shouldSendMessenger("agent-stop", on, null)).toBe(true);
     // 권한 물음은 시간을 보지 않는다
-    expect(shouldSendMessenger("agent-permission", on, at(1))).toBe(true);
+    expect(shouldSendMessenger("agent-permission", on, 1)).toBe(true);
   });
 
-  it("앨범 사건 — 제 칸 없이 전송 조건만", () => {
-    expect(shouldSendMessenger("orchestration", on, here)).toBe(false);
-    expect(shouldSendMessenger("orchestration", on, veiled)).toBe(true);
-    expect(shouldSendMessenger("orchestration", { ...on, when: "always" }, here)).toBe(true);
-    expect(shouldSendMessenger("orchestration", { ...on, discord: false, slack: false, telegram: false }, veiled)).toBe(false);
+  it("앨범 사건 — 제 칸 없이 채널만(전송 조건은 Rust)", () => {
+    expect(shouldSendMessenger("orchestration", on)).toBe(true);
+    expect(shouldSendMessenger("orchestration", { ...on, discord: false, slack: false, telegram: false })).toBe(false);
   });
 
   it("앨범 등급 표 — Rust messenger_grade 와 같다", () => {

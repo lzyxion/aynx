@@ -4,7 +4,8 @@
 // 서버 왕복 자체는 Rust 시험(`server::tests` · `agent_state`)이 본다.
 // 보는 것: ⓪ 폰 자체 — 다른 탭 완료 표시가 그 타일을 고르면 지워진다(`REPRO=1` 이면 여기까지만 — 고치기 전 코드로 재현할 때)
 // ① 다른 탭 stop → 표식 ② 보기 → 맞는 seq 로 op 한 번(중복 없음) ③ `agent-seen` 수신 → 표식 · 완료 배너 사라짐 · 권한 배너 유지 ④ 옛 seq 수신 → 새 표식 유지
-// ⑤ 페이지 숨김 · 가림막 · 창 비포커스 · 사람 입력 없음이면 안 보냄, 돌아오면 보냄 ⑥ 폰 solo: 같은 탭의 안 보이는 타일은 안 보냄 ⑦ 표식 없이(스냅숏으로) 깨어나 보는 경우도 보냄 ⑧ 예외 0
+// ⑤ 페이지 숨김 · 가림막 · 창 비포커스 · 사람 입력 없음이면 안 보냄, 돌아오면 보냄 · 떠 있는 탭이어도 창을 안 보는 동안 끝난 턴은 표식이 서고 확인 방송이 걷는다 ⑥ 폰 solo: 같은 탭의 안 보이는 타일은 안 보냄 ⑦ 표식 없이(스냅숏으로) 깨어나 보는 경우도 보냄
+// ⑨ 메인 PC 창(`sessionStorage.__aynxMain`): 포커스가 있어도 자리 비움 뒤의 끝은 표식 · 입력만 돌아와도 보내고 걷힌다 ⑧ 예외 0
 //
 //   node scripts/dev/run-harness.mjs agent-seen-harness.mjs <outdir> --size 400x844
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
@@ -71,7 +72,10 @@ await send("Runtime.enable");
 await send("Page.addScriptToEvaluateOnNewDocument", {
   source: `
   performance.setResourceTimingBufferSize(10000);
-  window.__AYNX_REMOTE__ = true;
+  // ⑨ 만 메인 PC 창으로 뜬다(자리 비움은 메인 PC 의 입력 시계만 본다)
+  const MAIN = sessionStorage.getItem('__aynxMain') === '1';
+  window.__AYNX_REMOTE__ = !MAIN;
+  { const realNow = Date.now.bind(Date); window.__skew = 0; Date.now = () => realNow() + window.__skew; }
   const cbs = new Map(); let n = 0; window.__calls = [];
   const evts = new Map();
   window.__snapshot = [];
@@ -93,7 +97,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   };
   window.__emit = (name, payload) => { for (const h of evts.get(name) ?? []) cbs.get(h)?.({ event: name, id: 0, payload }); };
   window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: 'remote-h-1' }, currentWebview: { label: 'remote-h-1', windowLabel: 'remote-h-1' }, windows: [{ label: 'remote-h-1' }], webviews: [{ label: 'remote-h-1', windowLabel: 'remote-h-1' }] },
+    metadata: (() => { const l = MAIN ? 'main' : 'remote-h-1'; return { currentWindow: { label: l }, currentWebview: { label: l, windowLabel: l }, windows: [{ label: l }], webviews: [{ label: l, windowLabel: l }] }; })(),
     invoke: (cmd, args) => {
       ${WORKSPACE_STUB}
       window.__calls.push([cmd, args]);
@@ -127,10 +131,13 @@ const seedTabs = (active = "tab-a") => `(async () => {
   const [t, w] = await Promise.all([${T}, ${WSM}]);
   const wsId = w.currentWorkspaceId();
   const leaf = (pane) => ({ type: 'leaf', pane: { tileKey: 'tk-' + pane.id, kind: 'local', autorun: 'claude', ...pane } });
-  t.applyMirrorTabs([
+  const list = [
     { id: 'tab-a', title: 'a', tabKey: 'k-a', workspaceId: wsId, root: leaf({ id: 'ai-a', historyStreamId: 's-a' }) },
     { id: 'tab-b', title: 'b', tabKey: 'k-b', workspaceId: wsId, root: { type: 'split', dir: 'row', ratio: 0.5, a: leaf({ id: 'ai-b', historyStreamId: 's-b' }), b: leaf({ id: 'ai-c', historyStreamId: 's-c' }) } },
-  ], ${JSON.stringify(active)}, {});
+  ];
+  // 메인 PC 창은 거울을 받지 않는다 — 탭을 직접 연다(마지막에 연 것이 고른 탭)
+  if (!window.__AYNX_REMOTE__) { const want = ${JSON.stringify(active)}; for (const tab of [...list.filter((x) => x.id !== want), ...list.filter((x) => x.id === want)]) t.openTab(tab); return; }
+  t.applyMirrorTabs(list, ${JSON.stringify(active)}, {});
 })()`;
 const boot = async (width, mobile) => {
   await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile });
@@ -230,9 +237,12 @@ await setHidden(true);
 await signal("s-a", "start");
 await signal("s-a", "stop");
 check("⑤ 페이지가 숨은 동안 안 보냄", await seenCalls(), []);
+check("⑤ 떠 있는 탭이어도 페이지가 숨은 동안 끝난 턴은 표식", await status("ai-a"), "finished");
 await setHidden(false);
 await sleep(200);
 check("⑤ 돌아오면 보냄", (await seenCalls()).length, 1);
+await emitSeen("s-a", await lastSeq("ai-a"));
+check("⑤ 그 확인 방송이 표식을 걷는다", await status("ai-a"), null);
 await ev(`(async () => (await ${V}).openVeil())()`);
 await sleep(200);
 await signal("s-a", "start");
@@ -247,6 +257,7 @@ await boot(1280, false);
 await signal("s-a", "start");
 await signal("s-a", "stop");
 check("⑤ 넓은 창 — 포커스뿐이고 입력이 없으면 안 보냄(자리를 비운 채 앞에 떠 있는 창)", await seenCalls(), []);
+check("⑤ 넓은 창 — 포커스된 창의 떠 있는 탭에서 끝난 턴은 표식 없음", await status("ai-a"), null);
 await humanInput();
 const seqA = await lastSeq("ai-a");
 check("⑤ 넓은 창 — 끝난 뒤 사람이 움직이면 보냄", await seenCalls(), [{ stream: "s-a", seq: seqA }]);
@@ -255,9 +266,12 @@ await signal("s-a", "start");
 await signal("s-a", "stop");
 await humanInput();
 check("⑤ 넓은 창 — 비포커스면 안 보냄", (await seenCalls()).length, 1);
+check("⑤ 넓은 창 — 비포커스 동안 떠 있는 탭에서 끝난 턴은 표식", await status("ai-a"), "finished");
 await setFocus(true);
 check("⑤ 넓은 창 — 창으로 돌아오면 보냄", (await seenCalls()).at(-1), { stream: "s-a", seq: await lastSeq("ai-a") });
 check("⑤ 넓은 창 — 두 번째 턴도 한 번씩", (await seenCalls()).length, 2);
+await emitSeen("s-a", await lastSeq("ai-a"));
+check("⑤ 넓은 창 — 그 확인 방송이 표식을 걷는다", await status("ai-a"), null);
 
 // ── ③ · ④ 수신 ───────────────────────────────────────────────────────────────
 await boot(400, true);
@@ -282,6 +296,28 @@ await emitSeen("s-b", seqB2);
 check("④ 지난 턴의 seq 수신 → 새 표식 유지", await status("ai-b"), "finished");
 await emitSeen("s-nope", 99999);
 check("③ 이 창에 없는 스트림 → 아무 일 없음", await status("ai-b"), "finished");
+
+// ── ⑨ 메인 PC 넓은 창 — 포커스는 그대로인데 자리 비움(무입력 ≥ `awayAfterMin` 기본 5분 · 시계는 `window.__skew` 로 민다) ──
+await ev(`sessionStorage.setItem('__aynxMain', '1')`);
+await boot(1280, false);
+check("⑨ 메인 PC 창으로 떴다", await ev(`(async () => (await ${importApp("lib/ipc.ts")}).isRemote)()`), false);
+await setFocus(true);
+await humanInput();
+await signal("s-a", "start");
+await signal("s-a", "stop");
+check("⑨ 자리에 있으면(방금 입력) 떠 있는 탭의 끝은 표식 없음", await status("ai-a"), null);
+await humanInput();
+await signal("s-a", "start");
+const n9 = (await seenCalls()).length;
+await ev(`window.__skew += 6 * 60_000`);
+await signal("s-a", "stop");
+check("⑨ 포커스는 있어도 6분 무입력 뒤의 끝은 표식", [await status("ai-a"), await ev(`(async () => (await ${V}).veilVisible())()`)], ["finished", false]);
+check("⑨ 자리 비움 동안은 확인을 보내지 않는다", (await seenCalls()).length, n9);
+await humanInput();
+check("⑨ 포커스는 그대로 · 입력만 돌아와도 보낸다", (await seenCalls()).at(-1), { stream: "s-a", seq: await lastSeq("ai-a") });
+await emitSeen("s-a", await lastSeq("ai-a"));
+check("⑨ 그 확인 방송이 표식을 걷는다", await status("ai-a"), null);
+await ev(`sessionStorage.removeItem('__aynxMain')`);
 
 check("⑧ 예외 0", errors, []);
 console.log(`\n${bad === 0 ? "ALL PASS" : `${bad} FAIL`}`);

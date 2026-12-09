@@ -1,14 +1,15 @@
 <!--
   폰 설정 › 알림 — 데스크톱 알림 섹션의 폰 판. 값은 메인 PC 의 `settings.toml` 이고 [저장] 없이 바꾸는 즉시 저장한다.
-  메신저는 보내기 스위치 · 전송 조건 · 자리 비움 시간만 둔다. 말하기(`*_chat`)는 원격에서 켜지 못하는 칸이라(`remote/deny.rs`
-  `settings_home_only`) 넣지 않고, 연결(토큰 · 웹훅 · 짝짓기)은 메인 PC 에서만 한다.
+  원격 알림은 채널 스위치(메신저 셋 + Aynx 폰 앱 `phone_app`) · 전송 조건 · 자리 비움 시간만 둔다. 폰 앱 알림의 나머지 규칙은 메인 PC 의
+  설정 › 알림 › 원격 알림이 정한다. 연결(토큰 · 웹훅 · 짝짓기)은 메인 PC 에서만 하고, 메신저 채널 스위치는 다리도 여는 문이라 켜지 못한다
+  (끄기는 된다 · `remote/deny.rs` `settings_home_only`).
 -->
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import Toggle from "$lib/Toggle.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { Key } from "$lib/i18n/keys";
-  import { invoke } from "$lib/ipc";
+  import { invoke, isRemote } from "$lib/ipc";
   import {
     settings,
     saveSettings,
@@ -22,6 +23,7 @@
     setNotifyReviewRequests,
     setNotifyOperationResults,
     setMessengerChannel,
+    setMessengerPhoneApp,
     setMessengerWhen,
     setMessengerAwayAfterMin,
     NOTIFY_AFTER_MAX_SECS,
@@ -31,13 +33,14 @@
     BOT_CHANNELS,
     DUAL_CHANNELS,
     channelConnected,
+    channelSwitchLocked,
     parseBotStatus,
     parseHookStatus,
     type BotChannel,
     type BotStatus,
     type HookStatus,
   } from "$lib/settings/messenger-view";
-  import { askNotifyPermission, notifyPermissionState, type NotifyPermission } from "$lib/app/os-notify";
+  import { askNotifyPermission, deviceTakesAgentAlerts, notifyPermissionState, type NotifyPermission } from "$lib/app/os-notify";
   import { showNotice } from "$lib/app/notice";
   import { stripReason } from "$lib/error-reason";
   import { createSaveQueue, parseCount } from "$lib/mobile/notify-form";
@@ -143,8 +146,7 @@
   const connected = $derived(
     Object.fromEntries(CHANNELS.map((c) => [c.id, channelConnected(c.id, hooks, bots)])) as Record<MessengerChannel, boolean>,
   );
-  const anyConnected = $derived(checked && CHANNELS.some((c) => connected[c.id]));
-  const noChannelOn = $derived(!CHANNELS.some((c) => connected[c.id] && rules[c.id]));
+  const noChannelOn = $derived(!CHANNELS.some((c) => connected[c.id] && rules[c.id]) && !rules.phoneApp);
 
   function channelSub(id: MessengerChannel): Key {
     if (!checked) return "app.mobile.settings.notify.checking";
@@ -229,7 +231,7 @@
         <span class="row-sub">
           {#if perm === "denied"}{t("app.mobile.settings.notify.phone.deniedSub")}{:else if perm === "unsupported"}{t(
               "app.mobile.settings.notify.phone.unsupported",
-            )}{:else}{t("app.mobile.settings.notify.phone.sub")}{/if}
+            )}{:else if deviceTakesAgentAlerts()}{t("app.mobile.settings.notify.phone.subAlerts")}{:else}{t("app.mobile.settings.notify.phone.sub")}{/if}
         </span>
       </span>
       {#if perm === "granted"}
@@ -325,8 +327,11 @@
           <span class="row-sub">{t(channelSub(c.id))}</span>
         </span>
         {#if checked && connected[c.id]}
+          {@const locked = channelSwitchLocked(isRemote, settings.saved.messenger[c.id])}
           <Toggle
             checked={rules[c.id]}
+            disabled={locked && !rules[c.id]}
+            title={locked ? t("settings.remote.homeOnly") : undefined}
             label={t("settings.messenger.channel.send.label", { channel: name })}
             onchange={toggle((on) => setMessengerChannel(c.id, on))}
             data-switch={`messenger-${c.id}`}
@@ -334,7 +339,14 @@
         {/if}
       </div>
     {/each}
-    {#if anyConnected}
+    {@render switchRow(
+      t("settings.messenger.phone.name"),
+      t("settings.messenger.phone.note"),
+      rules.phoneApp,
+      setMessengerPhoneApp,
+      "phone-app",
+    )}
+    {#if checked}
       <div class="row wrap">
         <span class="row-text">
           <span class="row-name">{t("settings.messenger.when.label")}</span>

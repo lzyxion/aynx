@@ -1,5 +1,6 @@
 /**
  * 메신저 알림을 보낼지 · 무엇을 적을지 정하는 순수 모듈 — 창 포커스 · 타일 가시성(OS 알림의 표)은 보지 않는다.
+ * 전송 조건(`when` · 자리 비움)은 여기서 보지 않는다 — `messenger_send` 가 메인 PC 의 사실로 본다(Rust `presence.rs` · 폰 알림과 같은 판정).
  * 여기 글자는 평문이다 — 채널 서식과 남의 글자 걷기는 Rust `messenger.rs` 의 `Channel::render` 한 층이 맡는다.
  * 명령 줄은 `include_command` 를 켠 사람에게만 — 비밀이 든 인자가 메신저 서버로 갈 수 있다.
  * 대화에서 나온 글자는 프런트를 지나지 않는다 — 대화의 가리킴만 넘기고 Rust 가 대화 파일에서 읽어 붙인다.
@@ -19,6 +20,7 @@ export type MessengerKind =
 /** 표시 · 낱말은 Rust `messenger.rs` 의 `Grade` 가 그린다 */
 export type MessengerGrade = "action" | "done" | "failed";
 
+/** Rust `remote/alerts.rs` 의 `AGENT_STOP_MIN_MS`(폰 알림)와 같은 값 */
 export const AGENT_STOP_MIN_MS = 60_000;
 
 export const MESSENGER_COALESCE_MS = 30_000;
@@ -85,8 +87,10 @@ export const MESSENGER_WHENS = {
   always: "settings.messenger.when.always",
 } as const;
 
+/** 판정은 Rust 가 한다 — `presence.rs` 의 `WHEN_ALWAYS` 밖은 이 값처럼 읽는다 */
 export const DEFAULT_MESSENGER_WHEN: MessengerWhen = "away";
 export const DEFAULT_MESSENGER_COMMAND_MIN_SECS = 300;
+/** Rust `presence.rs` 의 `DEFAULT_AWAY_AFTER_MIN` 과 같은 값 */
 export const DEFAULT_MESSENGER_AWAY_AFTER_MIN = 5;
 /** Rust `settings/normalize.rs` 의 `MAX_IDLE_LOCK_MIN` 과 같은 값 */
 export const MESSENGER_AWAY_MAX_MIN = 240;
@@ -105,13 +109,11 @@ export interface MessengerRules {
   includeConversation: boolean;
   /** `0` = 입력 시계는 보지 않는다 (가림막만) */
   awayAfterMin: number;
+  /** Aynx Android 앱 알림(`[messenger] phone_app`) — 보낼지는 Rust `remote/alerts.rs` 가 본다 */
+  phoneApp: boolean;
   discord: boolean;
   slack: boolean;
   telegram: boolean;
-  /** 메신저에서 AI 타일에 말하기 — 보내기 규칙이 아니다. 세션 서버가 글마다 설정 파일을 다시 읽고, 원격 창은 켜지 못한다(`remote/deny.rs`) */
-  telegramChat: boolean;
-  discordChat: boolean;
-  slackChat: boolean;
 }
 
 /** `settings.toml` 의 `[messenger]` 칸 — Rust `MessengerPrefs` 와 1:1 */
@@ -127,12 +129,10 @@ export interface MessengerPrefsRaw {
   include_command?: boolean | null;
   include_conversation?: boolean | null;
   away_after_min?: number | null;
+  phone_app?: boolean | null;
   discord?: boolean | null;
   slack?: boolean | null;
   telegram?: boolean | null;
-  telegram_chat?: boolean | null;
-  discord_chat?: boolean | null;
-  slack_chat?: boolean | null;
 }
 
 export function resolveMessengerRules(raw: MessengerPrefsRaw | undefined): MessengerRules {
@@ -150,12 +150,10 @@ export function resolveMessengerRules(raw: MessengerPrefsRaw | undefined): Messe
     // Rust `messenger_include_conversation` 과 같은 기본값
     includeConversation: r.include_conversation ?? true,
     awayAfterMin: r.away_after_min ?? DEFAULT_MESSENGER_AWAY_AFTER_MIN,
+    phoneApp: r.phone_app ?? true,
     discord: r.discord ?? true,
     slack: r.slack ?? true,
     telegram: r.telegram ?? true,
-    telegramChat: r.telegram_chat ?? false,
-    discordChat: r.discord_chat ?? false,
-    slackChat: r.slack_chat ?? false,
   };
 }
 
@@ -169,25 +167,16 @@ export function messengerChannels(rules: Pick<MessengerRules, MessengerChannel>)
   return MESSENGER_CHANNELS.filter((c) => rules[c]);
 }
 
-export interface MessengerFacts {
-  veiled: boolean;
-  idleMs: number;
-  /** 모르면 `null` — 그때는 거르지 않는다 */
-  durationMs?: number | null;
-}
-
-export function isAway(rules: Pick<MessengerRules, "awayAfterMin">, facts: MessengerFacts): boolean {
-  if (facts.veiled) return true;
-  const min = rules.awayAfterMin;
-  return Number.isFinite(min) && min > 0 && facts.idleMs >= min * 60_000;
-}
-
-export function shouldSendMessenger(kind: MessengerKind, rules: MessengerRules, facts: MessengerFacts): boolean {
+/**
+ * 채널 · 종류 스위치와 걸린 시간만 — 전송 조건은 `messenger_send` 가 본다.
+ * `durationMs` 를 모르면 `null` — 턴 완료는 거르지 않고 긴 명령은 보내지 않는다.
+ */
+export function shouldSendMessenger(kind: MessengerKind, rules: MessengerRules, durationMs: number | null = null): boolean {
   if (messengerChannels(rules).length === 0) return false;
   switch (kind) {
     case "agent-stop": {
       if (!rules.agentStop) return false;
-      const ms = facts.durationMs;
+      const ms = durationMs;
       if (typeof ms === "number" && Number.isFinite(ms) && ms < AGENT_STOP_MIN_MS) return false;
       break;
     }
@@ -207,13 +196,13 @@ export function shouldSendMessenger(kind: MessengerKind, rules: MessengerRules, 
       break;
     case "command-finish": {
       const min = rules.commandMinSecs;
-      const ms = facts.durationMs;
+      const ms = durationMs;
       if (!Number.isFinite(min) || min <= 0) return false;
       if (typeof ms !== "number" || !Number.isFinite(ms) || ms < min * 1000) return false;
       break;
     }
   }
-  return rules.when === "always" || isAway(rules, facts);
+  return true;
 }
 
 // ── 문구 ──
@@ -227,9 +216,9 @@ export interface MessengerMessage {
   grade?: MessengerGrade | null;
 }
 
-export function agentEvent(kind: "stop" | "permission" | "failed", agent: string | null, tr: Tr): string {
-  const who = agent || tr("app.agent.name.generic");
-  return tr(`app.agent.${kind}.body`, { agent: who });
+/** 에이전트 이름은 이름표에 있다 — 폰 알림 본문(`remote/alerts.rs` 의 `agent_body`)과 같은 글 */
+export function agentEvent(kind: "stop" | "permission" | "failed", tr: Tr): string {
+  return tr(`app.messenger.agent.${kind}`);
 }
 
 export interface AgentTurnStats {

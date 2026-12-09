@@ -26,7 +26,7 @@ import { activeTabId, findPaneAnywhere, focusTile, residentWindowTabs, statusOf 
 import { chatTileBusy } from "$lib/app/chat-tile-busy";
 import { tileWorking } from "$lib/tile-working";
 import { clearAgentUnseen, hasAgentUnseen, markAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
-import { veilVisible } from "$lib/app/veil.svelte.js";
+import { turnEndUnseen } from "$lib/app/window-watch.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { notifyAgent } from "$lib/app/agent-notify";
 import { agentBannerSignal, dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
@@ -238,6 +238,8 @@ export interface AgentSignalPayload {
   agent?: string | null;
   /** Rust `agent_signal::CLI_IDS` 셋만 통과 — 분류되지 않은 타일을 그 CLI 의 타일로 치는 근거다 */
   cli?: string | null;
+  /** 이 턴의 `start` 부터 — Rust `agent_state::attach` 가 싣는다(폰 알림 길이 같은 수로 1분 기준을 본다). 없으면 이 창이 잰다 */
+  turnMs?: number;
 }
 
 /**
@@ -262,9 +264,9 @@ export function agentSignal(payload: AgentSignalPayload): boolean {
     if (wire !== null) adoptWire(pane.id, wire);
     const step = { completed: payload.completed === true, notify: payload.notify === true };
     const running = payload.event === "start" || payload.event === "tool" || payload.event === "tool-done";
-    // 가림막이 덮고 있으면 활성 탭이라도 보이지 않는다 — 가려진 동안 끝난 턴은 "안 봄" 이다
+    // 떠 있는 탭이어도 아무도 창을 보고 있지 않으면(가림막 · 비포커스 · 숨은 페이지 · 자리 비움) "안 봄" — 돌아와 입력하면 `app/agent-seen` 이 걷는다
     if (step.completed) {
-      if (tab.id !== activeTabId() || veilVisible()) markAgentUnseen(pane.id);
+      if (turnEndUnseen(tab.id === activeTabId())) markAgentUnseen(pane.id);
       else clearAgentUnseen([pane.id]);
     } else if (running) clearAgentUnseen([pane.id]);
     if (payload.event === "start") {
@@ -289,10 +291,12 @@ export function agentSignal(payload: AgentSignalPayload): boolean {
     // 알리지 않는 완료 · 권한 물음에서는 셈을 이어 간다 — 메인이 다시 돈 뒤의 `stop` 이 서브 에이전트의 도구까지 센다
     const count = step.notify ? turnEnded(pane.id) : notify ? turnSoFar(pane.id) : null;
     if (notify) {
-      notifyAgent(pane, notify, agentKindOf(pane), turnStart === null ? null : Date.now() - turnStart, {
+      const turnMs = typeof payload.turnMs === "number" ? payload.turnMs : turnStart === null ? null : Date.now() - turnStart;
+      notifyAgent(pane, notify, agentKindOf(pane), turnMs, {
         tools: count?.tools ?? null,
         files: count?.files ?? null,
         conversation: agentLinkOf(pane.id),
+        eventKey: typeof payload.seq === "number" ? String(payload.seq) : null,
       });
     }
     return true;

@@ -1,8 +1,10 @@
-// 헤드리스 검증 — **설정 › 알림 › 채널(메신저 다리 1b)** 과 **설정 상태 칩 색(전체 색)** 을 찍고 단언한다
+// 헤드리스 검증 — **설정 › 알림 › 원격 알림(메신저 다리 1b)** 과 **설정 상태 칩 색(전체 색)** 을 찍고 단언한다
 // (docs/log/2026-11-18-messenger-bridge.md "구현 기록 — 1b" · 사용자 확정 목업 "설정 › 알림 › 채널"). 11 · 12 는 Discord 봇(3c — 한 번에
 // 한 방식 · 2026-11-19 A안 · 목업 "Discord 채널 줄" ①–⑥): "연결 방식" 줄이 늘 맨 위 · 머리줄 첫 칩 = 지금 방식 · 웹훅 → [봇] → 토큰 → 확인
 // ([취소] · 거절 · [바꾸기] — 웹훅이 지워진다) → 짝짓기 → 연결됨 → [웹훅] → 주소 → 확인 → 웹훅(`messenger_replace_bot_with_webhook`) → 해제 →
 // 연결 전 등록(확인 없음) · 옛 세션 서버 · 원격 잠금(바꾸기는 어느 방향이든 메인 PC 전용).
+// 13 은 첫 화면 · 하위 화면(2026-12-09 — 목업 notify-settings-1209-chip): [앱 · OS] 줄 · 규칙 칩 → 하위 화면(뒤로 · Esc · 포커스 되돌림) ·
+// Aynx 폰 앱 줄(기기 수 칩 · 스위치) · 색인 `messenger-when` → 규칙 화면. 원격 창은 꺼진 채널 스위치를 켜지 못한다(폰 앱 스위치는 산다).
 //
 //   node scripts/dev/run-harness.mjs messenger-settings-harness.mjs <outdir> --size 1200x900
 //
@@ -234,7 +236,7 @@ const scrollToEl = (expr, pad = 12) =>
     while (sc && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
     if (!sc) return 'no scroller'; sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top - ${pad}; return 'ok'; })()`);
 const scrollChannels = async () => {
-  await scrollToEl(`(() => { const l = ${LIST}; let h = l.previousElementSibling; while (h && h.tagName !== 'H4') h = h.previousElementSibling; return h ?? l; })()`);
+  await scrollToEl(`(() => { const l = ${LIST}; const h = l.previousElementSibling; return h?.classList.contains('list-head') ? h : l; })()`);
   await sleep(200);
 };
 const toastsGone = async () => {
@@ -306,6 +308,64 @@ await shotChannels("01-collapsed-discord-on-slack-off-telegram-off");
 await setTheme("light");
 await shotChannels("09a-light-collapsed");
 await setTheme("dark");
+
+// ── 13. 첫 화면 · 하위 화면 · 폰 앱 줄 ─────────────────────────────────────
+const RULES_BTN = `document.getElementById('messenger-rules-open')`;
+const APP_BTN = `document.getElementById('notify-app-open')`;
+const BACK = `document.querySelector('.settings-modal .sub-head .back')`;
+{
+  const s = await evj(`({ appHint: document.querySelector('[data-notify-app-on]')?.textContent.trim() ?? null,
+    appRows: !!document.getElementById('ai-notify-turn-end'), whenRow: !!document.getElementById('messenger-when'),
+    chip: ${RULES_BTN}?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+    chipInHead: !!${RULES_BTN}?.closest('.list-head'), head: ${RULES_BTN}?.closest('.list-head')?.querySelector('.subhead')?.textContent.trim() ?? null })`);
+  check(/^\d+개 켜짐$/.test(s.appHint ?? "") && !s.appRows && !s.whenRow, `첫 화면 = [앱 · OS] 줄(켜진 수) · 앱 줄 · 규칙 줄은 하위 화면에 (${JSON.stringify(s)})`);
+  check(s.chip === "자리 비움 시 · 5분" && s.chipInHead && s.head === "원격 알림", `소제목 "원격 알림" 끝 규칙 칩 = 자리 비움 시 · 5분 (${JSON.stringify(s)})`);
+  const phone = await evj(`(() => { const r = document.querySelector('[data-messenger-phone]'); const t = document.getElementById('messenger-phone');
+    return { state: r?.querySelector('[data-messenger-phone-state]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null, checked: t?.checked ?? null,
+      last: r?.classList.contains('g-last') ?? null, inList: !!r?.closest('.slist.accordion.channels') }; })()`);
+  check(phone.state === "기기 2" && phone.checked === true && phone.last && phone.inList, `Aynx 폰 앱 줄 = 기기 2 칩 · 스위치 켬 · 목록 끝 (${JSON.stringify(phone)})`);
+  await ev(`document.getElementById('messenger-phone').click()`);
+  await sleep(300);
+  const off = await ev(`document.querySelector('[data-messenger-phone]').classList.contains('off') && document.getElementById('messenger-phone').checked === false`);
+  check(off === true, "폰 앱 스위치를 끄면 줄이 꺼짐 모양");
+  await ev(`document.getElementById('messenger-phone').click()`);
+  await sleep(300);
+}
+await shotChannels("13a-summary-rule-chip-phone-row");
+// [앱 · OS] → 하위 화면 → 뒤로 → 포커스가 그 줄로
+await ev(`${APP_BTN}.click()`);
+await sleep(500);
+{
+  const sub = await evj(`({ rows: !!document.getElementById('ai-notify-turn-end') && !!document.getElementById('osc-notify'), list: !!${LIST}, title: document.querySelector('.settings-modal .sub-title')?.textContent.trim() ?? null })`);
+  check(sub.rows && !sub.list, `[앱 · OS] → 앱 · OS 하위 화면(채널 목록 없음) (${JSON.stringify(sub)})`);
+  await capture("13b-app-subview.png");
+  await ev(`${BACK}.click()`);
+  await sleep(500);
+  const back = await evj(`({ list: !!${LIST}, focus: document.activeElement?.id ?? null })`);
+  check(back.list && back.focus === "notify-app-open", `뒤로 → 첫 화면 · 포커스 = [앱 · OS] 줄 (${JSON.stringify(back)})`);
+}
+// 규칙 칩 → 규칙 화면 → Esc → 포커스가 칩으로 · 설정 창은 그대로
+await ev(`${RULES_BTN}.click()`);
+await sleep(500);
+{
+  const sub = await evj(`({ when: !!document.getElementById('messenger-when'), list: !!${LIST}, title: document.querySelector('.settings-modal .sub-title')?.textContent.trim() ?? null })`);
+  check(sub.when && !sub.list && sub.title === "원격 알림 규칙", `규칙 칩 → 원격 알림 규칙 하위 화면 (${JSON.stringify(sub)})`);
+  await capture("13c-rules-subview.png");
+  await ev(`${BACK}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(500);
+  const back = await evj(`({ list: !!${LIST}, focus: document.activeElement?.id ?? null, modal: !!document.querySelector('.settings-modal') })`);
+  check(back.list && back.focus === "messenger-rules-open" && back.modal, `Esc → 첫 화면 · 포커스 = 규칙 칩 · 설정 창은 그대로 (${JSON.stringify(back)})`);
+}
+// 색인 — 규칙 줄 anchor 는 규칙 화면을 연다
+await ev(`(async () => (await ${overlays}).openSettingsAt('general'))()`);
+await sleep(400);
+await openNotifications("messenger-when");
+{
+  const r = await evj(`({ when: !!document.getElementById('messenger-when'), title: document.querySelector('.settings-modal .sub-title')?.textContent.trim() ?? null })`);
+  check(r.when && r.title === "원격 알림 규칙", `색인 messenger-when → 규칙 화면 (${JSON.stringify(r)})`);
+}
+await ev(`${BACK}.click()`);
+await sleep(500);
 
 // 머리줄 보내기 스위치를 눌러도 펼침은 그대로(접힌 채)
 await ev(`document.getElementById('messenger-discord').click()`);
@@ -424,14 +484,10 @@ check(JSON.stringify(pairCalls) === '[{"channel":"telegram","code":"482913","all
 
 // ── 5. 연결됨 ───────────────────────────────────────────────────────────────
 const linked = await evj(`(() => { const c = ${CH("telegram")}; return { toggle: !!document.getElementById('messenger-telegram'), send: document.getElementById('messenger-telegram')?.checked ?? null, name: c.querySelector('[data-messenger-pair-name]')?.textContent ?? null, chat: !!document.getElementById('messenger-channel-telegram-chat'), open: c.hasAttribute('data-messenger-open') }; })()`);
-check(linked.toggle && linked.send === true && linked.name === "Jin" && linked.chat && linked.open, `허용 뒤 = 연결됨 · 보내기 켬 · 계정 Jin · 말하기 줄 · 칸 펼친 채 (${JSON.stringify(linked)})`);
-const chatBefore = await ev(`(async () => (await ${setMod}).settings.messenger.telegramChat)()`);
-await ev(`document.getElementById('messenger-channel-telegram-chat').click()`);
-await sleep(300);
-const chatAfter = await ev(`(async () => (await ${setMod}).settings.messenger.telegramChat)()`);
-check(chatBefore === false && chatAfter === true, `말하기 스위치 → 설정 모델 telegramChat ${chatBefore} → ${chatAfter}`);
-const warn = await ev(`!!${CH("telegram")}.querySelector('.slist-body .warn-chip, .slist-body [class*="warn"]')`);
-check(warn === true, "말하기 켬 → 경고 칩");
+// 2026-12-09 — 말하기 스위치 없음(봇을 연결한 채널은 늘 말하기) · 설정 모델에도 칸이 없다
+check(linked.toggle && linked.send === true && linked.name === "Jin" && !linked.chat && linked.open, `허용 뒤 = 연결됨 · 보내기 켬 · 계정 Jin · 말하기 줄 없음 · 칸 펼친 채 (${JSON.stringify(linked)})`);
+const chatField = await ev(`(async () => "telegramChat" in (await ${setMod}).settings.messenger)()`);
+check(chatField === false, `설정 모델에 telegramChat 칸이 없다 (${chatField})`);
 // 펼친 Telegram 칸의 보내기 스위치 — 펼침 그대로
 await ev(`document.getElementById('messenger-telegram').click()`);
 await sleep(300);
@@ -439,7 +495,7 @@ check(JSON.stringify(await expanded()) === '["telegram"]' && (await ev(`document
 await ev(`document.getElementById('messenger-telegram').click()`);
 await sleep(300);
 const tgHead = await ev(`${CH("telegram")}.querySelector('[data-messenger-state]').textContent.replace(/\\s+/g, ' ').trim()`);
-check(/보내는 중/.test(tgHead) && /말하기 켜짐/.test(tgHead), `연결됨 머리 칩 = 보내는 중 · 말하기 켜짐 (${tgHead})`);
+check(/보내는 중/.test(tgHead) && !/말하기/.test(tgHead), `연결됨 머리 칩 = 보내는 중 · 말하기 칩 없음 (${tgHead})`);
 {
   const k = await tgKind();
   check(k.kind === "봇" && k.kindFirst, `Telegram 연결됨 → 머리줄 첫 칩 = 봇 (${JSON.stringify(k)})`);
@@ -447,17 +503,10 @@ check(/보내는 중/.test(tgHead) && /말하기 켜짐/.test(tgHead), `연결�
 const edges = await evj(`[...${LIST}.querySelectorAll('[data-messenger-channel]')].map(e => ({ c: e.dataset.messengerChannel, first: e.classList.contains('g-first'), last: e.classList.contains('g-last'), r: getComputedStyle(e).borderTopLeftRadius + '/' + getComputedStyle(e).borderBottomLeftRadius }))`);
 console.log("edges:", JSON.stringify(edges));
 check(edges[1].last && edges[2].first && edges[2].last, `Telegram 펼침 → Slack 은 위 묶음의 끝 · Telegram 은 홀로 (${JSON.stringify(edges)})`);
-await shotChannels("05-telegram-connected-chat-on");
+await shotChannels("05-telegram-connected");
 await setTheme("light");
 await shotChannels("09b-light-telegram-connected");
 await setTheme("dark");
-
-// [저장] payload 에 telegram_chat: true
-await resetCalls();
-const saveRes = await ev(`(() => { const b = [...document.querySelectorAll('.settings-view button')].find(x => x.textContent.trim() === '저장'); if (!b) return 'none'; b.click(); return 'ok'; })()`);
-await sleep(600);
-const saved = await calls("save_settings");
-check(saveRes === "ok" && saved.length === 1 && saved[0]?.settings?.messenger?.telegram_chat === true, `[저장] payload 의 [messenger] telegram_chat = true (${JSON.stringify(saved[0]?.settings?.messenger)})`);
 
 // 팔레트 색인 — messenger-channel-telegram 으로 가면 그 칸이 펼쳐진다
 await clickHead("telegram");
@@ -466,10 +515,6 @@ await ev(`(async () => (await ${overlays}).openSettingsAt('general'))()`);
 await sleep(400);
 await openNotifications("messenger-channel-telegram");
 check(JSON.stringify(await expanded()) === '["telegram"]', `색인 messenger-channel-telegram → Telegram 칸 펼침 (${await expanded()})`);
-await collapseAll();
-await openNotifications("messenger-channel-telegram-chat");
-const chatAnchor = await evj(`({ open: [...document.querySelectorAll('[data-messenger-open]')].map(e => e.dataset.messengerChannel), inView: (() => { const r = document.getElementById('messenger-channel-telegram-chat')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; })() })`);
-check(JSON.stringify(chatAnchor.open) === '["telegram"]' && chatAnchor.inView, `색인 messenger-channel-telegram-chat → 펼치고 그 줄이 보인다 (${JSON.stringify(chatAnchor)})`);
 
 // ── 7. 받는 고리 conflict (접힌 줄) ─────────────────────────────────────────
 await collapseAll();
@@ -619,42 +664,21 @@ await sleep(600);
 check(JSON.stringify(await calls("messenger_bot_pair")) === '[{"channel":"discord","code":"135790","allow":true}]', "[허용] → messenger_bot_pair{channel:discord, code, allow:true}");
 d = await dBodyOf();
 check(
-  JSON.stringify(d.names) === JSON.stringify(["연결 방식", "메신저에서 AI 타일에 말하기", "연결된 계정", "봇", "봇 연결 해제"]) && !d.webhook && d.toggle && d.open && d.via === "bot",
-  `④ Discord 봇 연결됨 = 연결 방식[봇] · 말하기 · 연결된 계정 · 봇 · 봇 연결 해제(웹훅 줄 없음) · 보내기 스위치 (${JSON.stringify(d.names)})`,
+  JSON.stringify(d.names) === JSON.stringify(["연결 방식", "연결된 계정", "봇", "봇 연결 해제"]) && !d.webhook && d.toggle && d.open && d.via === "bot",
+  `④ Discord 봇 연결됨 = 연결 방식[봇] · 연결된 계정 · 봇 · 봇 연결 해제(말하기 · 웹훅 줄 없음) · 보내기 스위치 (${JSON.stringify(d.names)})`,
 );
 check(d.kind === "봇" && d.kindFirst, `④ 머리줄 첫 칩 = 봇 (${d.kind})`);
-const dLinked = await evj(`(() => { const c = ${CH("discord")}; return { name: c.querySelector('[data-messenger-pair-name]')?.textContent ?? null, send: document.getElementById('messenger-discord')?.checked ?? null, chat: document.getElementById('messenger-channel-discord-chat')?.checked ?? null }; })()`);
-check(dLinked.name === "my_account" && dLinked.send === true && dLinked.chat === false, `연결된 계정 my_account · 보내기 켬 · 말하기 끔 (${JSON.stringify(dLinked)})`);
-const tgChatBefore = await ev(`(async () => (await ${setMod}).settings.messenger.telegramChat)()`);
-await ev(`document.getElementById('messenger-channel-discord-chat').click()`);
-await sleep(300);
-const dChat = JSON.parse(await ev(`(async () => { const s = (await ${setMod}).settings.messenger; return JSON.stringify({ discord: s.discordChat, telegram: s.telegramChat }); })()`));
-check(dChat.discord === true && dChat.telegram === tgChatBefore, `Discord 말하기 → discordChat true · telegramChat 그대로 (${JSON.stringify(dChat)})`);
-const dWarn = await ev(`!!${CH("discord")}.querySelector('.slist-body .warn-chip, .slist-body [class*="warn"]')`);
-check(dWarn === true, "Discord 말하기 켬 → 경고 칩");
-d = await dBodyOf();
-check(/보내는 중/.test(d.head) && /말하기 켜짐/.test(d.head), `Discord 머리 = 보내는 중 · 말하기 켜짐 (${d.head})`);
+const dLinked = await evj(`(() => { const c = ${CH("discord")}; return { name: c.querySelector('[data-messenger-pair-name]')?.textContent ?? null, send: document.getElementById('messenger-discord')?.checked ?? null, chat: !!document.getElementById('messenger-channel-discord-chat') }; })()`);
+check(dLinked.name === "my_account" && dLinked.send === true && !dLinked.chat, `연결된 계정 my_account · 보내기 켬 · 말하기 줄 없음 (${JSON.stringify(dLinked)})`);
+check(/보내는 중/.test(d.head) && !/말하기/.test(d.head), `Discord 머리 = 보내는 중 · 말하기 칩 없음 (${d.head})`);
 await resetCalls();
 await ev(`${dButton("/테스트 보내기/")}.click()`);
 await sleep(300);
 check(JSON.stringify(await calls("messenger_bot_test")) === '[{"channel":"discord"}]', "봇 [테스트 보내기] → messenger_bot_test{channel:discord}");
-await shotChannels("11d-discord-bot-connected-chat-on");
+await shotChannels("11d-discord-bot-connected");
 await setTheme("light");
 await shotChannels("11d-light-discord-bot-connected");
 await setTheme("dark");
-await resetCalls();
-await ev(`(() => { const b = [...document.querySelectorAll('.settings-view button')].find(x => x.textContent.trim() === '저장'); b?.click(); })()`);
-await sleep(600);
-const dSaved = await calls("save_settings");
-check(dSaved[0]?.settings?.messenger?.discord_chat === true, `[저장] payload 의 [messenger] discord_chat = true (${JSON.stringify(dSaved[0]?.settings?.messenger)})`);
-
-// 색인 — 말하기 줄
-await collapseAll();
-await ev(`(async () => (await ${overlays}).openSettingsAt('general'))()`);
-await sleep(400);
-await openNotifications("messenger-channel-discord-chat");
-const dAnchor = await evj(`({ open: [...document.querySelectorAll('[data-messenger-open]')].map(e => e.dataset.messengerChannel), inView: (() => { const r = document.getElementById('messenger-channel-discord-chat')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; })() })`);
-check(JSON.stringify(dAnchor.open) === '["discord"]' && dAnchor.inView, `색인 messenger-channel-discord-chat → Discord 펼침 · 줄이 보인다 (${JSON.stringify(dAnchor)})`);
 
 // ⑤ 봇 연결됨에서 [웹훅] — 주소 칸 + 바꾸기 안내 · 아무것도 안 바뀜
 await resetCalls();
@@ -669,7 +693,7 @@ check(d.kind === "봇" && (await calls("messenger_replace_bot_with_webhook")).le
 await shotChannels("11e-state5-bot-pick-webhook");
 await pickVia("bot");
 d = await dBodyOf();
-check(JSON.stringify(d.names) === JSON.stringify(["연결 방식", "메신저에서 AI 타일에 말하기", "연결된 계정", "봇", "봇 연결 해제"]), `⑤ 에서 [봇] → ④ 로 돌아감 (${JSON.stringify(d.names)})`);
+check(JSON.stringify(d.names) === JSON.stringify(["연결 방식", "연결된 계정", "봇", "봇 연결 해제"]), `⑤ 에서 [봇] → ④ 로 돌아감 (${JSON.stringify(d.names)})`);
 await pickVia("webhook");
 // ⑥ [연결] → 확인 · [취소]
 const GOOD_HOOK = "https://discord.com/api/webhooks/123456789/abcDEF-token_xyz";
@@ -696,7 +720,7 @@ const rep = await calls("messenger_replace_bot_with_webhook");
 check(rep.length === 1 && rep[0].channel === "discord" && rep[0].url?.type === "string" && (await calls("messenger_set_webhook")).length === 0, `[바꾸기] → messenger_replace_bot_with_webhook{channel:discord, url} 한 번 (${JSON.stringify(rep)})`);
 d = await dBodyOf();
 check(
-  JSON.stringify(d.names) === JSON.stringify(["연결 방식", "웹훅", "웹훅 연결 해제"]) && d.via === "webhook" && d.kind === "웹훅" && d.kindFirst && d.toggle && /보내는 중/.test(d.head) && !/말하기 켜짐/.test(d.head),
+  JSON.stringify(d.names) === JSON.stringify(["연결 방식", "웹훅", "웹훅 연결 해제"]) && d.via === "webhook" && d.kind === "웹훅" && d.kindFirst && d.toggle && /보내는 중/.test(d.head) && !/말하기/.test(d.head),
   `바꾼 뒤 = 웹훅 몸통 · 칩 웹훅 · 말하기 칩 없음 (${JSON.stringify(d.names)} · ${d.head})`,
 );
 await shotChannels("11g-discord-switched-to-webhook");
@@ -764,13 +788,25 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   window.__bots = { telegram: { configured: true, bot: 'my_aynx_bot', paired: true, pairName: 'Jin', pending: null, link: 'ok' },
     discord: { configured: true, bot: 'aynx-bot', paired: true, pairName: 'my_account', pending: null, link: 'ok' },
     slack: { configured: false, bot: null, paired: false, pairName: null, pending: null, link: 'off' } };
-  window.__hooks = { discord: true, slack: false };`,
+  window.__hooks = { discord: true, slack: false };
+  window.__settings.messenger = { discord: false };`,
 });
 await reloadBoot(send, ev);
 await sleep(800);
 collecting = true;
 check((await ev(`window.__AYNX_REMOTE__ === true`)) === true, "원격 창 표식");
 await openNotifications();
+{
+  // 채널 스위치는 다리도 연다 — 원격 창은 꺼진 것을 켜지 못하고(끄기는 된다) 폰 앱 스위치는 산다
+  const sw = (id) => `(() => { const e = document.getElementById('${id}'); return e ? { disabled: e.disabled, checked: e.checked, title: e.title || e.closest('[title]')?.title || '' } : null; })()`;
+  const dc = await evj(sw("messenger-discord"));
+  const tg = await evj(sw("messenger-telegram"));
+  const ph = await evj(sw("messenger-phone"));
+  check(dc?.disabled === true && dc.checked === false && /메인 PC/.test(dc.title), `원격 창 · 꺼진 Discord 스위치 잠김 + "메인 PC" (${JSON.stringify(dc)})`);
+  check(tg?.disabled === false && tg.checked === true, `원격 창 · 켜진 Telegram 스위치는 끌 수 있다 (${JSON.stringify(tg)})`);
+  check(ph?.disabled === false, `원격 창 · 폰 앱 스위치는 산다 (${JSON.stringify(ph)})`);
+  await shotChannels("13d-remote-channel-switch-locked");
+}
 await clickHead("telegram");
 const remote = await evj(`(() => {
   const c = ${CH("telegram")}; const body = c.querySelector('.slist-body');
@@ -784,14 +820,14 @@ console.log("remote:", JSON.stringify(remote));
 check(remote.open, "원격 창 · Telegram 펼침");
 check(remote.repair?.disabled === true && remote.unbot?.disabled === true && /메인 PC/.test(remote.unbot?.title ?? ""), `원격 창 → [다시 연결] · [연결 해제] disabled + "메인 PC" 툴팁 (${JSON.stringify([remote.repair, remote.unbot])})`);
 check(remote.test === false, "원격 창 → [테스트 보내기] 는 산다");
-check(remote.chat?.disabled === true && remote.chat?.checked === false, `원격 창 → 말하기 스위치 잠금(저장된 값 꺼짐) (${JSON.stringify(remote.chat)})`);
+check(remote.chat === null, `원격 창 → 말하기 스위치 없음 (${JSON.stringify(remote.chat)})`);
 await shotChannels("08-remote-telegram-connected-locked");
 // 원격 창의 연결 전 채널 — Discord 연결 해제 · Slack 주소 칸(웹훅은 HOME_ONLY 표에 없다 — 기록만)
 await clickHead("slack");
 const remoteSlack = await evj(`(() => { const i = document.getElementById('messenger-slack-webhook'); return { input: !!i, disabled: i?.disabled ?? null }; })()`);
 console.log("remote slack webhook input:", JSON.stringify(remoteSlack));
 await clickHead("slack");
-// 원격 창 — 봇으로 연결한 Discord: 다시 연결 · 연결 해제 · 말하기 켜기 잠김(Telegram 과 따로 · 저장된 discord_chat 이 꺼짐)
+// 원격 창 — 봇으로 연결한 Discord: 다시 연결 · 연결 해제 잠김 · 말하기 스위치 없음
 await clickHead("discord");
 const remoteD = await evj(`(() => {
   const c = ${CH("discord")}; const body = c.querySelector('.slist-body');
@@ -806,7 +842,7 @@ check(
   remoteD.open && remoteD.repair?.disabled === true && remoteD.unbot?.disabled === true && /메인 PC/.test(remoteD.unbot?.title ?? "") && remoteD.test === false,
   `원격 창 · Discord 봇 → [다시 연결] · [연결 해제] 잠김 + "메인 PC" · [테스트 보내기] 는 산다 (${JSON.stringify([remoteD.repair, remoteD.unbot, remoteD.test])})`,
 );
-check(remoteD.chat?.disabled === true && /메인 PC/.test(remoteD.chat?.title ?? ""), `원격 창 · Discord 말하기 잠금 (${JSON.stringify(remoteD.chat)})`);
+check(remoteD.chat === null, `원격 창 · Discord 말하기 스위치 없음 (${JSON.stringify(remoteD.chat)})`);
 await shotChannels("12a-remote-discord-bot-locked");
 await setBot({ configured: true, bot: "aynx-bot", paired: false, pairName: null, pending: { code: "246810", name: "my_account" }, link: "ok" }, "discord");
 const remotePair = await evj(`[...${CH("discord")}.querySelectorAll('.pair button')].map(b => ({ t: b.textContent.trim(), disabled: b.disabled, title: b.title }))`);

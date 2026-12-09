@@ -4,7 +4,7 @@ import { aiDisplayName } from "$lib/pane-icons";
 import { sessionStreamOf, type PaneSpec } from "$lib/session";
 import { settings } from "$lib/settings.svelte.js";
 import { focusedPane } from "$lib/app/tabs.svelte.js";
-import { APP, notifyOs, windowFocused } from "$lib/app/os-notify";
+import { APP, deviceTakesAgentAlerts, notifyOs, windowFocused } from "$lib/app/os-notify";
 import { pushAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { messengerAgent, messengerBotLabel } from "$lib/app/messenger";
 import { bridgeLabel, messengerLabel, scopeOf, tileLabel } from "$lib/app/messenger-label";
@@ -13,13 +13,17 @@ import { type TurnCount } from "$lib/app/agent-turn";
 import { agentAlertGroup } from "$lib/dock-alert-groups";
 
 /**
- * 에이전트 턴 끝 · 권한 물음을 띄운다 — 이벤트는 모든 창에 방송되지만 그 타일을 쥔 창만 여기까지 와 알림은 한 번 뜬다.
+ * 에이전트 턴 끝 · 권한 물음을 띄운다 — 이벤트는 모든 창에 방송되지만 그 타일을 쥔 창만 여기까지 온다.
+ * 원격 창도 거울이라 같은 타일을 쥔다. 메신저가 두 통 나가지 않게 `messenger_send` 가 메인 PC 창이 있을 때 원격 창 것을 건너뛰고,
+ * 그 밖의 같은 사건은 `eventKey` 로 한 번만 보낸다.
  * 창이 앞에 없어 OS 알림을 쏠 때도 배너 항목을 만든다 — 돌아왔을 때 남아 있게. 일반 기록(`recordNotification`)에는 적지 않는다.
  */
 
 export interface AgentNotifyExtra extends TurnCount {
   /** 켠 사람에게만 Rust 가 제목 · 발췌를 붙인다 */
   conversation: AgentLink | null;
+  /** `agent-signal` 의 `seq`(Rust 표의 전체 계수기라 창마다 같다) */
+  eventKey?: string | null;
 }
 
 export function notifyAgent(
@@ -39,11 +43,11 @@ export function notifyAgent(
     stream: sessionStreamOf(pane),
     label,
     kind,
-    agent,
     turnMs,
     tools: extra?.tools ?? null,
     files: extra?.files ?? null,
     conversation: extra?.conversation ?? null,
+    eventKey: extra?.eventKey ?? null,
   });
 
   const where = shouldNotifyAgentStop({
@@ -74,5 +78,5 @@ export function notifyAgent(
       scope: scopeOf(pane),
     }),
   });
-  if (where === "os") void notifyOs(`${APP} · ${name}`, msg.body).catch(() => {});
+  if (where === "os" && !deviceTakesAgentAlerts()) void notifyOs(`${APP} · ${name}`, msg.body).catch(() => {});
 }

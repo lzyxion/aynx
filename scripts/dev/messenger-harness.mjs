@@ -4,13 +4,13 @@
 // 진짜 전송(Discord)과 대화 파일 읽기(Rust)는 여기 없다(그쪽은 `cargo test` 의 `messenger::tests`).
 // AI 타일 하나를 등록 프로젝트의 워크트리 폴더에 두고 `agent-signal` 을 흉내 낸다:
 // 턴 끝은 1분 넘는 턴만 · 30초 묶음이라(2026-11-16) 판이 `stop` 앞에서 페이지 시계(`Date.now`)를 61초 앞당긴다.
-// ① start · tool-done ×3 · stop → `message` = 평문 구조 `{app, label:"Aynx / feat-message",
-//   event:"Claude Code 작업이 끝났습니다", second:"<시간> · 도구 3회 · 파일 2개 변경"}`(마크다운 없음 — 서식은 Rust,
+// ① start · tool-done ×3 · stop → `message` = 평문 구조 `{app, label:"Aynx / feat-message · Claude Code",
+//   event:"작업이 끝났습니다", second:"<시간> · 도구 3회 · 파일 2개 변경"}`(마크다운 없음 — 서식은 Rust,
 //   docs/log/2026-09-28-messenger-channels.md) · `channels:["discord","slack","telegram"]`(stub 의 [messenger] 에 slack · telegram 칸이 없어 기본 켬 — 5a09c08 · 2026-11-19) · 타일 `stream` · `kind` · 대화 가리킴 `{agent, id, event:"stop"}` ·
 //   도장은 시작·끝 두 번 · 대화 제목·발췌는 **없다**(그것은 Rust 가 붙인다) ·
 // ② 권한 물음 → 둘째 줄에 도구 수 · 가리킴 event "permission" · 도장은 찍지 않는다 ·
 // ③ 대화 싣기 끔 → 가리킴 `null` · ④ 메신저 끔 → 보내지 않고 턴 시작 도장도 없다 ·
-// ⑤ start 를 못 본 stop → 도구·파일 없음 · ⑥ 프로젝트 밖 폴더 → 탭 이름으로 떨어진다 · 마지막에 콘솔 예외 0.
+// ⑤ start 를 못 본 stop → 도구·파일 없음 · ⑥ 프로젝트 밖 폴더 → 탭 · 타일 이름으로 떨어진다 · 마지막에 콘솔 예외 0.
 //
 // usage (권장):
 //   node scripts/dev/run-harness.mjs messenger-harness.mjs <outdir>
@@ -186,8 +186,8 @@ await waitSent();
   const m = sent[0]?.message ?? {};
   console.log("message:", JSON.stringify(m), "channels:", JSON.stringify(sent[0]?.channels));
   // 이름표의 가름은 " / " 다(`messenger-label.ts` — 2026-11-16)
-  check(/^Aynx/.test(m.app ?? "") && m.label === "Aynx / feat-message",`이름표 = 프로젝트 · 워크트리 (${m.app} / ${m.label})`);
-  check(m.event === "Claude Code 작업이 끝났습니다", `사건 = 평문 (${m.event})`);
+  check(/^Aynx/.test(m.app ?? "") && m.label === "Aynx / feat-message · Claude Code",`이름표 = 프로젝트 / 워크트리 · 타일 (${m.app} / ${m.label})`);
+  check(m.event === "작업이 끝났습니다", `사건 = 평문 · 에이전트 이름 없음 (${m.event})`);
   check(/^1분 \d+초 · 도구 3회 · 파일 2개 변경$/.test(m.second ?? ""),`둘째 줄 = 시간 · 도구 3회 · 파일 2개 변경 (${m.second})`);
   check(!/\*\*/.test(JSON.stringify(m)), "서식 없음 — 마크다운은 Rust 가 입힌다");
   check(JSON.stringify(sent[0]?.channels) === JSON.stringify(["discord", "slack", "telegram"]), `켜진 채널 (${JSON.stringify(sent[0]?.channels)})`);
@@ -257,7 +257,7 @@ await waitSent();
 {
   const sent = await calls("messenger_send");
   const label = sent[0]?.message?.label ?? "";
-  check(sent.length === 1 && !label.includes("Aynx"), `프로젝트 밖 → 탭 이름으로 (${label})`);
+  check(sent.length === 1 && !label.includes("Aynx"), `프로젝트 밖 → 탭 · 타일 이름으로 (${label})`);
 }
 
 check(errors.length === 0, `콘솔 예외 0 (${errors.length}) ${errors.slice(0, 3).join(" | ")}`);

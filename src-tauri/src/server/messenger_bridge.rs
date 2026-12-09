@@ -18,7 +18,9 @@
 //! - **받는 글**: 1:1 대화방 · 짝지은 사용자 id 와 대화방 id 가 둘 다 맞는 것만(`logic::classify`). 그 밖은 조용히 버린다. 짝이 없을 때만 짝짓기 —
 //!   6자리 코드 · 대기 하나 · 10분 · 계정당 30초에 한 번 답. [허용]은 Tauri 명령 `messenger_bot_pair`(HOME_ONLY)뿐이다.
 //! - **지난 글은 실행하지 않는다**: 보낸 지 120초가 넘은 글은 넣지 않고 "보내지 않았습니다" 한 통.
-//! - **넣기 문지기**(`logic::gate` — 전부 참이어야): 그 채널의 다리가 켜짐(글마다 다시 읽는다) · 살아 있는 **로컬** 세션 · `agent_state`
+//! - 다리를 여닫는 스위치는 그 채널의 알림 스위치(`[messenger] telegram` · `discord` · `slack` — 안 정하면 켬) 하나다(2026-12-09 사용자 결정).
+//!   끄면 알림과 말하기가 함께 멈춘다. 원격 창은 켜지 못한다(`remote/deny.rs` `settings_home_only`).
+//! - **넣기 문지기**(`logic::gate` — 전부 참이어야): 그 채널의 스위치가 켜짐(글마다 다시 읽는다) · 살아 있는 **로컬** 세션 · `agent_state`
 //!   항목이 있고(**없으면 무조건 거절** — CLI 가 끝난 셸에 글이 가면 셸 명령이 된다) CLI 가 claude · codex · 턴이 한 번 이상 끝났고 지금
 //!   입력을 기다림(메인 멈춤 · 서브 에이전트 0) · 권한 카드 · 질문이 없음 · 서버 해석기의 괄호 붙여넣기 모드가 켜짐 · 입력 줄에 치다 만 글이
 //!   없음. 원격(SSH) 타일은 거절한다.
@@ -33,7 +35,7 @@
 //!   버린다). AI 문자열이 이 길에 오르는 일은 없다 — 글은 짝지은 사람의 메신저 글뿐이다.
 //! - **다리에는 작업안 승인 · AI 권한 · 위임 · 앨범 · 볼트로 가는 길이 없다** — 승인 등급 프레임을 만들지 않는다(시험 `bridge_has_no_approval_path`).
 //! - 메신저 다리는 돌보는 스트림의 권한 카드만 받는다([`tends`]). 다리 턴이나 단추 달린 권한 알림으로 시작한 돌봄은 턴 끝에 걷는다.
-//!   누름은 짝지은 계정 → 다리가 보낸 카드 → 그 채널의 다리가 **지금** 켜짐을 거쳐 `resolve_from_bridge`(Allow · Deny 둘뿐 — 세션 허용 ·
+//!   누름은 짝지은 계정 → 다리가 보낸 카드 → 그 채널의 스위치가 **지금** 켜짐을 거쳐 `resolve_from_bridge`(Allow · Deny 둘뿐 — 세션 허용 ·
 //!   사유 · 질문의 답 없음)로 간다. 결정은 **훅 응답으로만** 간다 — PTY 에 쓰지 않고 작업안 승인으로 가는 길도 아니다
 //!   (시험 `bridge_answers_cards_through_one_function`). 질문 카드는 "앱에서 답하세요" 한 통뿐이다. 채팅 모양의 누름은 같은 검사 뒤
 //!   [`Env::chat_resolve`] 하나로 채팅 표의 결정 몸(그 CLI 의 제어 답)에 간다 — 먼저 온 결정이 채팅 잠금 안에서 대기를 빼므로 둘째는 "이미".
@@ -417,12 +419,12 @@ fn parse_token(chan: Channel, raw: &str) -> Option<Token> {
     }
 }
 
-/// 글마다 · 누름마다 다시 읽는다.
+/// 그 채널의 알림 스위치(안 정하면 켬) — 글마다 · 누름마다 다시 읽는다.
 fn chat_enabled(chan: Channel, p: &MessengerPrefs) -> bool {
     match chan {
-        Channel::Telegram => p.telegram_chat == Some(true),
-        Channel::Discord => p.discord_chat == Some(true),
-        Channel::Slack => p.slack_chat == Some(true),
+        Channel::Telegram => p.telegram != Some(false),
+        Channel::Discord => p.discord != Some(false),
+        Channel::Slack => p.slack != Some(false),
     }
 }
 
@@ -1921,12 +1923,12 @@ async fn pair(chan: Channel, code: &str, allow: bool) -> Result<Value, WireError
     // Slack DM 에는 답장이 없다 — 스레드가 그 자리다(`sl` 머리말)
     let t = match chan {
         Channel::Slack => tr!(
-            ko: "연결됐습니다 — 알림이 이 대화방으로 옵니다. 알림에 스레드로 글을 달면 그 타일로 갑니다(설정에서 켠 경우).",
-            en: "Connected — notifications will come to this chat. Reply in a thread on a notification to send it to that tile (when enabled in settings).",
+            ko: "연결됐습니다 — 알림이 이 대화방으로 옵니다. 알림에 스레드로 글을 달면 그 타일로 갑니다.",
+            en: "Connected — notifications will come to this chat. Reply in a thread on a notification to send it to that tile.",
         ),
         Channel::Telegram | Channel::Discord => tr!(
-            ko: "연결됐습니다 — 알림이 이 대화방으로 옵니다. 알림에 답장하면 그 타일로 갑니다(설정에서 켠 경우).",
-            en: "Connected — notifications will come to this chat. Reply to a notification to send it to that tile (when enabled in settings).",
+            ko: "연결됐습니다 — 알림이 이 대화방으로 옵니다. 알림에 답장하면 그 타일로 갑니다.",
+            en: "Connected — notifications will come to this chat. Reply to a notification to send it to that tile.",
         ),
     };
     send_plain_text(chan, p.chat_id, &t, None, None).await;

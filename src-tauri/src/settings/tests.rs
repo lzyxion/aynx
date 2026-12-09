@@ -222,15 +222,13 @@ fn sample() -> AppSettings {
             include_command: Some(true),
             include_conversation: Some(true),
             away_after_min: Some(0),
+            phone_app: Some(false),
             discord: Some(false),
             slack: Some(false),
             operation_results: Some(false),
             operation_pending: Some(false),
             include_summary: Some(false),
             telegram: Some(false),
-            telegram_chat: Some(true),
-            discord_chat: Some(true),
-            slack_chat: Some(true),
         },
         remote: RemotePrefs {
             enabled: Some(true),
@@ -1939,6 +1937,23 @@ notify_focused_after_secs = 999999999
     assert_eq!(load_at(&path).ai.notify_focused_after_secs, Some(120));
     let json = serde_json::to_string(&sample()).expect("JSON");
     assert!(json.contains("\"notify_focused_after_secs\":120"), "{json}");
+}
+
+/// 옛 판의 다리 스위치 `[messenger] *_chat`(2026-12-09 걷음)이 남은 파일도 읽는다 — 칸은 버리고 다른 칸은 그대로 · 다시 저장하면 사라진다.
+#[test]
+fn messenger_old_chat_switches_are_dropped() {
+    let tmp = TempDir::new("메신저-옛-말하기");
+    let path = tmp.path("old.toml");
+    std::fs::write(
+        &path,
+        "[messenger]\ntelegram = false\ntelegram_chat = true\ndiscord_chat = false\nslack_chat = true\n",
+    )
+    .expect("쓰기");
+    let loaded = load_at(&path);
+    assert_eq!(loaded.messenger, MessengerPrefs { telegram: Some(false), ..Default::default() });
+    save_at(&path, &loaded).expect("저장");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("telegram = false") && !text.contains("_chat"), "{text}");
 }
 
 /// 메신저 알림 — `[messenger]`. 안 정했으면 섹션이 아예 안 적히고, 숫자 둘은 `0` 을 살리고 위만

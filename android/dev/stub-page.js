@@ -156,13 +156,33 @@
     $("share").textContent = "버림";
   });
 
-  // 상시 알림 수 — 폴리필이 직전과 같은 값은 보내지 않는다.
-  on("act-send", () => {
-    const dev = window.__AYNX_DEVICE__;
-    if (!dev || typeof dev.activity !== "function") return log("__AYNX_DEVICE__.activity 없음");
-    const r = Number($("act-running").value);
-    const w = Number($("act-waiting").value);
-    dev.activity(r, w);
-    log(`activity ${r} / ${w}`);
-  });
+  // 알림 길 — 가짜 관문이 몇 초 뒤 알림 길로 흘린다. 앱이 가려져 있으면 서비스가 폰 알림으로 띄운다.
+  const postJson = (path, body) =>
+    fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+
+  // 상시 알림 수 — 알림 길의 `event: status` 로 간다. 앱의 서비스가 떠 있을 때(앱을 뒤로 보낸 뒤)만 보인다.
+  on("act-send", () =>
+    show("상시 알림 수", () =>
+      postJson("/stub/status", {
+        running: Number($("act-running").value),
+        waiting: Number($("act-waiting").value),
+        finished: Number($("act-finished").value),
+        delay: Number($("act-delay").value),
+      }),
+    ),
+  );
+  on("act-unknown", () => show("수 모름", () => postJson("/stub/status", { delay: Number($("act-delay").value) })));
+  on("alert-send", () =>
+    show("알림 보내기", () =>
+      postJson("/stub/alert", {
+        kind: $("alert-kind").value,
+        title: $("alert-title").value,
+        body: $("alert-body").value,
+        delay: Number($("alert-delay").value),
+      }),
+    ),
+  );
+  on("alert-revoke", () => show("기기 폐기 흉내", () => postJson("/stub/revoke", {})));
+  // 첫 state 답이 온 뒤에 참이 된다
+  setTimeout(() => log(`__AYNX_DEVICE__.alerts = ${window.__AYNX_DEVICE__ ? String(window.__AYNX_DEVICE__.alerts) : "없음"}`), 500);
 })();

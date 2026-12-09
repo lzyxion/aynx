@@ -32,9 +32,6 @@
     hook,
     status,
     loadError,
-    chat,
-    chatLocked,
-    onchat,
     onstatus,
     onconfigured,
   }: {
@@ -43,10 +40,6 @@
     hook: HookStatus | null;
     status: BotStatus | null;
     loadError: string | null;
-    /** `[messenger] <채널>_chat` */
-    chat: boolean;
-    chatLocked: boolean;
-    onchat: (on: boolean) => void;
     onstatus: (next: BotStatus, paired: boolean) => void;
     onconfigured: (configured: boolean) => void;
   } = $props();
@@ -116,7 +109,7 @@
 </div>
 
 {#if view === "bot"}
-  <MessengerBot {channel} {name} {status} {loadError} {chat} {chatLocked} {onchat} {onstatus} />
+  <MessengerBot {channel} {name} {status} {loadError} {onstatus} />
 {:else if view === "webhook"}
   <MessengerWebhook
     {channel}

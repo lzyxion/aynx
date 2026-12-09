@@ -1,9 +1,13 @@
 // 가짜 관문 — 에뮬레이터에서 Android 앱의 다리(`AynxAndroid`)를 진짜 관문 없이 시험한다. 의존성 없음.
-//   node android/dev/stub-gateway.mjs [포트] [마스터 암호]   (기본 8787 · aynx-test · 127.0.0.1 에만 묶인다)
+//   node android/dev/stub-gateway.mjs [포트] [마스터 암호] [ping 초]   (기본 8787 · aynx-test · 300 · 127.0.0.1 에만 묶인다)
 //   adb reverse tcp:<포트> tcp:<포트>                        → 앱 디버그 빌드에 http://127.0.0.1:<포트> 를 연다
 // 폴리필 · gate.js · gate.css 는 디스크의 진짜 `src-tauri/src/remote/` 파일을 요청마다 읽어 준다(고치고 새로 읽으면 바로 반영).
 // 페어링은 흉내 내지 않는다 — 세션 쿠키가 없으면 `gate.rs` `unlock_page(true)` 꼴의 잠금 해제 쪽, 있으면 시험 화면.
 // 암호를 바꿔 다시 띄우면 "메인 PC 에서 마스터 암호를 바꾼 경우" 가 된다(세션은 메모리뿐이라 다시 잠긴다).
+// 알림 길 `GET /remote/alerts` 는 노트의 알림 길 설계안 "규격" 절을 따른다. 기기 쿠키(`stub_dev`)는 잠금 해제 때 받고 잠가도 남는다.
+// 알림은 시험 화면이나 `curl -X POST <주소>/stub/alert -d '{"kind":"stop","title":"…","body":"…","delay":30}'` 로 보낸다.
+// 상시 알림 수(`event: status`)는 hello 바로 뒤에 한 번 가고, `curl -X POST <주소>/stub/status -d '{"running":2,"waiting":1,"finished":3,"delay":0}'`
+// 로 바꾼다. 세 수 중 하나라도 없으면(`-d '{}'`) "모름" 인 `data: {}` 를 보낸다.
 // ws 는 hello 하나를 보내고 열어 둔다 — 폴리필은 소켓이 닫히면 페이지를 다시 읽는다. invoke · listen · unlisten 에는 빈 성공 답만 준다.
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -22,6 +26,21 @@ const GATE_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const SESSION_COOKIE = "stub_ses";
 const sessions = new Set();
+const PING_MS = (Number(process.argv[4]) || 300) * 1000;
+
+// ── 알림 길 ──
+const DEVICE_COOKIE = "stub_dev";
+const devices = new Set();
+const EPOCH = randomBytes(4).toString("hex");
+const KINDS = ["stop", "failed", "permission", "plan"];
+const KEEP = 20;
+const KEEP_MS = 15 * 60_000;
+const kept = [];
+let lastAlertId = 0;
+/** 기기 → 열린 응답. 같은 기기의 새 연결이 앞의 것을 끊는다. */
+const streams = new Map();
+/** `{running, waiting, finished}` 또는 `{}`(모름). */
+let status = { running: 0, waiting: 0, finished: 0 };
 
 // `gate.rs` `shell` + `unlock_page(true)` 의 한국어 판과 같은 모양.
 const ICON_LOCK =
@@ -73,8 +92,16 @@ const INDEX = `<!doctype html>
   <button id="share-peek">공유 확인 (peek → 파일마다 file())</button>
   <button id="share-done">공유 버리기 (done)</button>
   <div id="share"></div>
-  <p><input id="act-running" type="number" min="0" value="2" style="width:5em"> 실행 중 · <input id="act-waiting" type="number" min="0" value="1" style="width:5em"> 권한 대기</p>
-  <button id="act-send">상시 알림 수 보내기 (activity)</button>
+  <p><input id="act-running" type="number" min="0" value="2" style="width:5em"> 실행 중 · <input id="act-waiting" type="number" min="0" value="1" style="width:5em"> 권한 대기 · <input id="act-finished" type="number" min="0" value="3" style="width:5em"> 완료</p>
+  <p><input id="act-delay" type="number" min="0" value="0" style="width:5em"> 초 뒤</p>
+  <button id="act-send">상시 알림 수 보내기 (알림 길 status)</button>
+  <button id="act-unknown">수 모름 보내기 (status {})</button>
+  <p><select id="alert-kind"><option>stop</option><option>failed</option><option>permission</option><option>plan</option></select>
+    <input id="alert-delay" type="number" min="0" value="30" style="width:5em"> 초 뒤</p>
+  <input id="alert-title" type="text" value="proj · Claude Code">
+  <input id="alert-body" type="text" value="Claude 작업이 끝났습니다">
+  <button id="alert-send">알림 보내기 (알림 길 · 앱을 뒤로 보내 보기)</button>
+  <button id="alert-revoke">기기 폐기 흉내 (알림 길 401)</button>
   <div id="log"></div>
 </main>
 <footer id="foot">아래 가장자리</footer>
@@ -99,12 +126,57 @@ function send(res, status, type, body, extra = {}) {
 
 const JSON_TYPE = "application/json; charset=utf-8";
 
-function session(req) {
+function cookieIn(req, name, set) {
   for (const pair of String(req.headers.cookie || "").split(";")) {
     const [k, v] = pair.trim().split("=");
-    if (k === SESSION_COOKIE && sessions.has(v)) return v;
+    if (k === name && set.has(v)) return v;
   }
   return null;
+}
+
+const session = (req) => cookieIn(req, SESSION_COOKIE, sessions);
+
+const block = (a) => `id: ${a.id}\ndata: ${JSON.stringify({ kind: a.kind, title: a.title, body: a.body })}\n\n`;
+// 번호(`id:`)가 없다. 보관 · 다시 보내기 대상이 아니다.
+const statusBlock = () => `event: status\ndata: ${JSON.stringify(status)}\n\n`;
+
+function openAlerts(req, res, url) {
+  const dev = cookieIn(req, DEVICE_COOKIE, devices);
+  if (!dev) return send(res, 401, "text/plain; charset=utf-8", "unpaired");
+  streams.get(dev)?.end();
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+  res.write(`event: hello\ndata: ${JSON.stringify({ epoch: EPOCH, last: lastAlertId })}\n\n`);
+  res.write(statusBlock());
+  const after = Number(url.searchParams.get("after"));
+  if (url.searchParams.get("epoch") === EPOCH && url.searchParams.has("after") && Number.isInteger(after)) {
+    const since = Date.now() - KEEP_MS;
+    const missed = kept.filter((a) => a.id > after && a.at >= since);
+    for (const a of missed) res.write(block(a));
+    console.log(`  alerts: after=${after} → 보관분 ${missed.length}개`);
+  }
+  streams.set(dev, res);
+  const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
+  res.on("close", () => {
+    clearInterval(ping);
+    if (streams.get(dev) === res) streams.delete(dev);
+    console.log("  alerts closed");
+  });
+  console.log(`  alerts open (기기 ${streams.size}대)`);
+}
+
+function pushAlert(kind, title, body) {
+  const a = { id: ++lastAlertId, at: Date.now(), kind, title, body };
+  kept.push(a);
+  while (kept.length > KEEP || (kept.length && kept[0].at < Date.now() - KEEP_MS)) kept.shift();
+  for (const res of streams.values()) res.write(block(a));
+  console.log(`  alert #${a.id} ${kind} → 기기 ${streams.size}대`);
+}
+
+// 진짜 관문은 값이 바뀔 때만 보낸다. 가짜는 같은 값도 보낸다(앱이 같은 값을 무시하는지 볼 수 있게).
+function pushStatus(next) {
+  status = next;
+  for (const res of streams.values()) res.write(statusBlock());
+  console.log(`  status ${JSON.stringify(status)} → 기기 ${streams.size}대`);
 }
 
 function readJson(req) {
@@ -133,9 +205,14 @@ async function postRoute(req, res, path) {
     if (b.password !== MASTER) return send(res, 401, JSON_TYPE, JSON.stringify({ error: "bad" }));
     const token = randomBytes(16).toString("hex");
     sessions.add(token);
-    return send(res, 200, JSON_TYPE, JSON.stringify({ ok: true }), {
-      "set-cookie": `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict`,
-    });
+    // 진짜 관문은 페어링 때 기기 쿠키를 준다. 가짜는 첫 잠금 해제가 대신한다.
+    const cookies = [`${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict`];
+    if (!cookieIn(req, DEVICE_COOKIE, devices)) {
+      const dev = randomBytes(16).toString("hex");
+      devices.add(dev);
+      cookies.push(`${DEVICE_COOKIE}=${dev}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`);
+    }
+    return send(res, 200, JSON_TYPE, JSON.stringify({ ok: true }), { "set-cookie": cookies });
   }
   if (path === "/remote/lock") {
     const s = session(req);
@@ -149,14 +226,42 @@ async function postRoute(req, res, path) {
     if (b.password !== MASTER) return send(res, 401, JSON_TYPE, JSON.stringify({ error: "bad" }));
     return send(res, 200, JSON_TYPE, JSON.stringify({ ticket: `stub-${randomBytes(4).toString("hex")}` }));
   }
+  // 시험용 — 127.0.0.1 에만 묶여 있어 인증 없이 받는다(PC 의 curl 로 보내려고).
+  if (path === "/stub/alert") {
+    const kind = KINDS.includes(b.kind) ? b.kind : "stop";
+    const title = typeof b.title === "string" && b.title ? b.title : "proj · Claude Code";
+    const body = typeof b.body === "string" ? b.body : "";
+    const delay = Math.min(3600, Math.max(0, Number(b.delay) || 0));
+    setTimeout(() => pushAlert(kind, title, body), delay * 1000);
+    return send(res, 200, JSON_TYPE, JSON.stringify({ ok: true, delay }));
+  }
+  if (path === "/stub/status") {
+    const count = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+    const running = count(b.running);
+    const waiting = count(b.waiting);
+    const finished = count(b.finished);
+    const next = running !== null && waiting !== null && finished !== null ? { running, waiting, finished } : {};
+    const delay = Math.min(3600, Math.max(0, Number(b.delay) || 0));
+    setTimeout(() => pushStatus(next), delay * 1000);
+    return send(res, 200, JSON_TYPE, JSON.stringify({ ok: true, status: next, delay }));
+  }
+  // 기기 폐기 흉내 — 열린 알림 길을 끊고 쿠키를 무효로 한다(다시 붙으면 401).
+  if (path === "/stub/revoke") {
+    devices.clear();
+    for (const r of streams.values()) r.end();
+    streams.clear();
+    return send(res, 200, JSON_TYPE, JSON.stringify({ ok: true }));
+  }
   send(res, 404, JSON_TYPE, JSON.stringify({ error: "route" }));
 }
 
 const server = createServer((req, res) => {
-  const path = new URL(req.url || "/", "http://x").pathname;
+  const url = new URL(req.url || "/", "http://x");
+  const path = url.pathname;
   console.log(`${req.method} ${path}`);
   try {
     if (req.method === "POST") return void postRoute(req, res, path);
+    if (path === "/remote/alerts") return openAlerts(req, res, url);
     if (path === "/") {
       if (!session(req)) return send(res, 200, "text/html; charset=utf-8", UNLOCK, { "content-security-policy": GATE_CSP });
       return send(res, 200, "text/html; charset=utf-8", INDEX, { "content-security-policy": CSP });
@@ -254,4 +359,6 @@ server.on("upgrade", (req, socket) => {
   socket.on("close", () => console.log("ws closed"));
 });
 
-server.listen(PORT, "127.0.0.1", () => console.log(`stub gateway: http://127.0.0.1:${PORT}/  (pid ${process.pid})`));
+server.listen(PORT, "127.0.0.1", () =>
+  console.log(`stub gateway: http://127.0.0.1:${PORT}/  (pid ${process.pid} · epoch ${EPOCH} · ping ${PING_MS / 1000}s)`),
+);

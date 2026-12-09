@@ -13,7 +13,9 @@ import java.util.Base64
  * 모든 메시지는 JSON 문자열이고 `t` 로 가른다. 모르는 `t` · 모양이 틀린 것 · 상한을 넘는 것은 조용히 버린다(`parse` 가 `null`).
  *
  * 페이지 → 앱
- * - `{"t":"hello","v":1}` → `{"t":"state","v":1,"notify":"granted"|"default"|"denied"}`
+ * - `{"t":"hello","v":1}` → `{"t":"state","v":1,"notify":"granted"|"default"|"denied","alerts":B}`
+ *   `alerts` = 턴 완료 · 권한 대기 · 작업안 승인 대기는 앱이 관문 알림 길로 직접 받는다([AlertStream]). 페이지는 그 셋의 폰 알림을 띄우지 않는다.
+ *   백그라운드 유지 스위치를 끈 기기는 서비스가 뜨지 않으니 `false` 다(페이지가 그대로 띄운다).
  * - `{"t":"notify-ask","id":N}` → `{"t":"notify-asked","id":N,"notify":…}`
  * - `{"t":"notify","title":S,"body":S}` (title 200자 · body 2000자에서 자른다)
  * - `{"t":"save-begin","id":N,"name":S,"mime":S,"size":N}` · `{"t":"save-chunk","id":N,"data":<base64>}` ·
@@ -21,8 +23,6 @@ import java.util.Base64
  * - `{"t":"clip-read","id":N}` → `{"t":"clip","id":N,"text":S|null}`
  * - `{"t":"clip-write","text":S}`
  * - `{"t":"chrome","top":C,"bottom":C}` (C = `rgb(…)` · `rgba(…)` · `#rrggbb`)
- * - `{"t":"activity","running":N,"waiting":N}` — 답 없음. AI 타일의 실행 중 · 권한 대기 수(0..[MAX_ACTIVITY] 로 자른다).
- *   숫자만 건넌다. 상시 알림의 글은 앱이 제 문자열로 만든다(잠금 화면에 보인다).
  *
  * 생체 인증 잠금 해제(관문 잠금 해제 쪽의 `gate.js` · 폴리필 재확인이 쓴다 · 저장은 [SavedUnlock] · docs/invariants.md 전문 2 의 예외).
  * 상태 = `none` | `saved` | `off`(이 기기에 강한 생체 인증이 없거나 등록이 없다).
@@ -65,8 +65,6 @@ object Bridge {
     const val MAX_SHARE_FILE = 15L * 1024 * 1024
     const val SHARE_CHUNK = 256 * 1024
 
-    const val MAX_ACTIVITY = 99
-
     /** 조각 하나(base64) 와 머리를 넉넉히 담는 메시지 상한. 이보다 길면 해석하지 않는다. */
     private const val MAX_MESSAGE = (MAX_CHUNK / 3 + 1) * 4 + 4096
     private const val MAX_SAFE_ID = 9007199254740991L
@@ -88,7 +86,6 @@ object Bridge {
         data class ClipRead(val id: Long) : In
         data class ClipWrite(val text: String) : In
         data class Chrome(val top: Int, val bottom: Int) : In
-        data class Activity(val running: Int, val waiting: Int) : In
         data class CredState(val id: Long) : In
         /** 쓴 뒤 [secret] 을 0 으로 채운다. */
         class CredSave(val id: Long, val secret: CharArray) : In
@@ -176,11 +173,6 @@ object Bridge {
                     val bottom = parseColor(o.opt("bottom") as? String ?: return null) ?: return null
                     In.Chrome(top, bottom)
                 }
-                "activity" -> {
-                    val running = whole(o.opt("running")) ?: return null
-                    val waiting = whole(o.opt("waiting")) ?: return null
-                    In.Activity(minOf(running, MAX_ACTIVITY.toLong()).toInt(), minOf(waiting, MAX_ACTIVITY.toLong()).toInt())
-                }
                 "cred-state" -> id(o)?.let { In.CredState(it) }
                 "cred-save" -> {
                     val id = id(o) ?: return null
@@ -213,8 +205,8 @@ object Bridge {
 
     // ── 앱 → 페이지 ──
 
-    fun state(notify: NotifyState): String =
-        JSONObject().put("t", "state").put("v", VERSION).put("notify", notify.wire).toString()
+    fun state(notify: NotifyState, alerts: Boolean): String =
+        JSONObject().put("t", "state").put("v", VERSION).put("notify", notify.wire).put("alerts", alerts).toString()
 
     fun notifyAsked(id: Long, notify: NotifyState): String =
         JSONObject().put("t", "notify-asked").put("id", id).put("notify", notify.wire).toString()
@@ -393,8 +385,8 @@ object Bridge {
 
     private fun id(o: JSONObject): Long? = whole(o.opt("id"))
 
-    /** 0 이상 · JS 안전 정수 범위의 정수만. */
-    private fun whole(v: Any?): Long? {
+    /** 0 이상 · JS 안전 정수 범위의 정수만. 알림 길([AlertFeed])도 쓴다. */
+    internal fun whole(v: Any?): Long? {
         val n = when (v) {
             is Int -> v.toLong()
             is Long -> v

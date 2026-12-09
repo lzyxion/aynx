@@ -1,6 +1,6 @@
 //! 창이 없을 때의 작업안 알림(실행 결과 · 승인 대기) — 트레이 GUI 와 세션 서버 둘이 같은 말을 하도록 문구는 이 파일 하나가 짓는다.
 //!
-//! - 창이 없는 동안은 자리 비움으로 보아 `[messenger] when` 을 따지지 않는다. 명령 줄은 `include_command` 를 켠 사람에게만 싣는다.
+//! - 창이 없는 동안은 자리 비움으로 보아 `[messenger] when` 을 따지지 않는다(`presence` 의 "창 0개 = 자리 비움" 과 같은 뜻). 명령 줄은 `include_command` 를 켠 사람에게만 싣는다.
 //! - 승인 대기는 [`PENDING_GRACE`] 뒤에 아직 사람을 기다리는지 다시 본다 — 자동 승인된 것은 나가지 않는다. 승인 단추 · 링크는 없다.
 
 use serde::{Deserialize, Serialize};
@@ -197,7 +197,7 @@ pub(crate) fn first_pending(id: &str) -> bool {
     set.insert(id.to_string())
 }
 
-/// `when` 은 보지 않는다 — 창이 있을 때의 `when` 은 프런트가 본다.
+/// `when` 은 보지 않는다 — 창이 있을 때의 `when` 은 `messenger_send` 가 `presence` 로 본다.
 pub(crate) fn pending_wants(prefs: &crate::settings::MessengerPrefs) -> bool {
     !channels(prefs).is_empty() && prefs.operation_pending != Some(false)
 }
@@ -310,15 +310,24 @@ fn expiry_part(op: &Operation) -> String {
     }
 }
 
-/// 평문 구조만 짓는다 — AI 가 쓴 글자(제목 · 설명) · 타일 이름은 남의 글자라 서식 · 멘션 걷기는 채널(`render`)이 한다. 승인 단추 · 링크는 없다.
-pub(crate) fn pending_message(op: &Operation, include_summary: bool, include_command: bool, app: &str) -> crate::messenger::Message {
+fn pending_event(op: &Operation) -> String {
     let what = if op.db.is_some() {
         tr!(ko: "DB 쓰기 승인 대기", en: "Database write awaiting approval")
     } else {
         tr!(ko: "원격 명령 승인 대기", en: "Remote command awaiting approval")
     };
+    format!("{what} · {}", expiry_part(op))
+}
+
+/// 폰 알림 길(`remote/alerts.rs`)의 (제목, 본문) — 작업안 이름 · 종류 · 만료뿐. 잠긴 기기도 받으므로 AI 설명 · 명령 · 대상은 싣지 않는다.
+pub(crate) fn pending_alert(op: &Operation) -> (String, String) {
+    (plan_label(op.title.as_deref()), pending_event(op))
+}
+
+/// 평문 구조만 짓는다 — AI 가 쓴 글자(제목 · 설명) · 타일 이름은 남의 글자라 서식 · 멘션 걷기는 채널(`render`)이 한다. 승인 단추 · 링크는 없다.
+pub(crate) fn pending_message(op: &Operation, include_summary: bool, include_command: bool, app: &str) -> crate::messenger::Message {
     let label = plan_label(op.title.as_deref());
-    let event = format!("{what} · {}", expiry_part(op));
+    let event = pending_event(op);
     let mut lines = Vec::new();
     if let Some(who) = op.requested_by.as_deref().filter(|w| !w.trim().is_empty()) {
         lines.push(tr!(ko: "요청: AI · {who}", en: "Requested by: AI · {who}"));
@@ -367,7 +376,7 @@ pub(crate) async fn send_pending_messenger(op: Operation, log: impl Fn(String)) 
     }
 }
 
-/// 프런트가 넘긴 id 만 믿고 서버 목록 · 설정을 다시 본다. `when` 은 프런트가 이미 판정했다.
+/// 프런트가 넘긴 id 만 믿고 서버 목록 · 설정을 다시 본다. `when` 은 `messenger_send` 가 이미 판정했다.
 pub(crate) async fn pending_from_gui(id: &str, app: &str) -> Option<crate::messenger::Message> {
     let op = crate::server::ai_proxy::pending_operation(id).await?;
     let prefs = tokio::task::spawn_blocking(crate::settings::messenger_prefs).await.ok()?;
@@ -425,8 +434,8 @@ mod tests {
         assert!(text.contains("확인해 주세요 — AI 설명은 '읽기'지만 원문에는 삭제(find -delete)"), "{text}");
         assert!(text.contains("대상: web-01, s-2"), "{text}");
         assert!(
-            text.starts_with("작업안 «오래된 압축 로그 지우기» — 원격 명령 승인 대기 · 만료 없음"),
-            "첫 줄에 이름표 · 사건 · 만료: {text}"
+            text.starts_with("작업안 «오래된 압축 로그 지우기»\n원격 명령 승인 대기 · 만료 없음"),
+            "첫 줄 이름표 · 둘째 줄 사건 · 만료: {text}"
         );
         assert_eq!(m.grade(), Some(crate::messenger::Grade::Action));
         assert!(!text.contains("명령:"), "명령 줄은 include_command 를 켠 사람에게만");
@@ -437,6 +446,19 @@ mod tests {
         let text = quiet.debug_lines().join("\n");
         assert!(!text.contains("AI 설명:"), "설명 끄면 싣지 않는다");
         assert!(text.contains("명령: sudo find"), "{text}");
+    }
+
+    /// 폰 알림 길의 제목 · 본문 — 이름표 · 사건 · 만료뿐(AI 설명 · 명령 · 대상 · 요청자는 잠긴 기기에 가지 않는다).
+    #[test]
+    fn pending_alert_is_label_then_event_expiry_only() {
+        crate::i18n::set_lang(crate::i18n::Lang::Ko);
+        let op = pending_op(r#"sudo find /var/log -name "*.gz" -delete"#, Effect::Read);
+        let (title, body) = pending_alert(&op);
+        assert_eq!(title, "작업안 «오래된 압축 로그 지우기»");
+        assert_eq!(body, "원격 명령 승인 대기 · 만료 없음");
+        for bad in ["find", "nginx", "web-01", "t1 api"] {
+            assert!(!title.contains(bad) && !body.contains(bad), "{bad}: {title} / {body}");
+        }
     }
 
     #[test]

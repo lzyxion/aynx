@@ -93,22 +93,14 @@ export function setMessengerIncludeConversation(on: boolean) {
   settings.current.messenger.include_conversation = on ? undefined : false;
 }
 
+/** `[messenger] phone_app` — Aynx Android 앱 알림(원격 알림의 채널 하나 · 상시 알림 수는 이 칸과 상관없다) */
+export function setMessengerPhoneApp(on: boolean) {
+  settings.current.messenger.phone_app = on ? undefined : false;
+}
+
 /** 칸 이름 = 채널 이름(`[messenger] discord` · `slack` · `telegram`) */
 export function setMessengerChannel(channel: MessengerChannel, on: boolean) {
   settings.current.messenger[channel] = on ? undefined : false;
-}
-
-/** 원격 창은 말하기를 켜지 못한다 — 화면은 손잡이를 잠그고, 저장은 `remote/deny.rs` 의 `settings_home_only` 가 거절한다. Discord · Slack 도 같다 */
-export function setMessengerTelegramChat(on: boolean) {
-  settings.current.messenger.telegram_chat = on ? true : undefined;
-}
-
-export function setMessengerDiscordChat(on: boolean) {
-  settings.current.messenger.discord_chat = on ? true : undefined;
-}
-
-export function setMessengerSlackChat(on: boolean) {
-  settings.current.messenger.slack_chat = on ? true : undefined;
 }
 
 /** `0` 은 "가림막만" 이라 지우지 않는다 */

@@ -911,8 +911,17 @@ When on, the tail of the run output for each target is left in the audit log fil
 
 ## Notifications
 
+The first screen has two parts.
+
+- **In-app · OS** (while you are at the PC · in-app banners and Windows notifications): a row that shows how many of its switches are on. Press it to open its own screen. A number field counts as on when it is above 0.
+- **Remote alerts**: the channels that reach you away from the PC, Discord · Slack · Telegram and the **Aynx phone app**. The chip at the right end of the **Remote alerts** heading sums up when they are sent (**Away only · 5 min**, **Away only · privacy screen** when the away threshold is 0, or **Always**). Press it to open **Remote alert rules**.
+
+On either screen, **‹ Notifications** or Esc goes back to the first screen.
+
+### In-app · OS
+
 <a id="notify-after"></a>
-### Long command complete
+#### Long command complete
 
 Notifies you when a command that took longer than the set number of seconds finishes **somewhere out of view**. The default is 10 seconds, and 0 turns it off.
 
@@ -922,7 +931,7 @@ Notifies you when a command that took longer than the set number of seconds fini
 - It works only in tiles with shell integration (OSC 133). In tiles with no hook (`cmd`, tmux simple mode), the start and end of commands cannot be known.
 
 <a id="osc-notify"></a>
-### Program messages (OSC 9 · 777)
+#### Program messages (OSC 9 · 777)
 
 Shows notifications that programs such as builds and tests send with terminal sequences (OSC 9 · OSC 777). On by default.
 
@@ -933,25 +942,31 @@ Shows notifications that programs such as builds and tests send with terminal se
 - When off, sequences are silently discarded. It works the same way in tiles without shell integration.
 
 <a id="messenger"></a>
-### Messenger channels (Discord · Slack · Telegram)
+### Remote alerts
 
-Sends notifications to your phone through a messenger while you are away from the PC. The three channels — **Discord · Slack · Telegram**, in that order — are always listed. Press a channel row to expand it (one at a time). The switch at the end of a connected row (**Send to …**) turns sending to that channel on or off. For the setup steps of each channel, see the [messenger guide](messenger.md).
+Sends notifications to your phone while you are away from the PC. The rows are **Discord · Slack · Telegram**, in that order, and then **Aynx phone app**.
 
-- **Row header**: the first chip is the **method** connected now — **Bot** or **Webhook** (Telegram: **Bot**, once a token is registered). It stands on all three rows and is not a status. After it come the status chips: **Not connected** · **Waiting for account** (a bot token is registered but no account is linked yet; the bot's name follows) · **Sending** / **Sending off** · **Chat on** (talking to AI tiles is on) · **Not receiving** (the bot cannot receive messages — with **Another program is using this bot** when another program holds it).
+#### Messenger channels (Discord · Slack · Telegram)
+
+The three channels are always listed. Press a channel row to expand it (one at a time). The switch at the end of a connected row (**Send to …**) turns that channel on or off. For a channel connected with a bot it also turns [talking to AI tiles](#messenger-chat) from that channel on or off. A remote window can turn a channel's switch off but not on. For the setup steps of each channel, see the [messenger guide](messenger.md).
+
+- **Row header**: the first chip is the **method** connected now — **Bot** or **Webhook** (Telegram: **Bot**, once a token is registered). It stands on all three rows and is not a status. After it come the status chips: **Not connected** · **Waiting for account** (a bot token is registered but no account is linked yet; the bot's name follows) · **Sending** / **Sending off** · **Not receiving** (the bot cannot receive messages — with **Another program is using this bot** when another program holds it).
 - **Connect with** (Discord and Slack only): the first line of the expanded row, **Bot** · **Webhook**. It chooses the method whose settings are shown below it, and these two channels use one method at a time. Telegram has only the bot, so its row has no such line.
 - **Expanded row, before connecting**: the token fields (**Bot token**, and on Slack also **App token** with **Copy manifest** and three short steps) or the **… webhook URL** field, with **Connect**. A token or URL is not shown again once entered.
 - **Expanded row, bot waiting for an account**: **Connect account** — when someone messages the bot, the row shows **… asked to connect** with the **Connection code** and **Allow** · **Deny** ([how linking works](messenger.md#link-account)).
-- **Expanded row, bot connected**: **Talk to AI tiles from the messenger** (the switch — see [below](#messenger-chat); while on, a **Sends full replies** warning chip stands beside it) · **Connected account** (the linked name, **Reconnect** removes the link so you can link anew) · **Bot** (the bot's name, **Send test**) · **Disconnect bot** (**Disconnect** removes the token — both tokens on Slack — and the linked account together).
+- **Expanded row, bot connected**: **Connected account** (the linked name, **Reconnect** removes the link so you can link anew) · **Bot** (the bot's name, **Send test**) · **Disconnect bot** (**Disconnect** removes the token — both tokens on Slack — and the linked account together).
 - **Expanded row, webhook connected**: **Webhook** (**Registered**, **Send test**) · **Disconnect webhook** (**Disconnect**).
 - **Switching methods** (Discord and Slack): choose the other one under **Connect with**, paste its token or URL and press **Connect**. Nothing changes until you press **Switch** in the confirmation that appears; **Cancel** returns to the field. Switching from a webhook to a bot removes the webhook (then link your account); switching from a bot to a webhook removes the bot token and the linked account, so you can no longer talk to AI tiles from that channel. If the token or URL is refused, the current method stays connected. Switching in either direction is done at the main PC, not from a remote window.
 - Bot tokens and linked accounts can be set, changed or removed only at the main PC, not from a remote window. Each bot channel links one account of its own, and all three channels can be connected at the same time.
-- **Rules** (when to send and which events) appear below the channels once at least one channel is connected, and are locked while every connected channel's switch is off.
+- **Remote alert rules** (when to send and which events) open from the chip next to the **Remote alerts** heading. The messenger channels and the Aynx phone app both follow them. They are locked while no channel is on (a connected messenger channel with its switch on, or the phone app switch on with at least one paired device).
+- **What a notification looks like**: the first line is the grade and the tile's name in bold, `project / worktree · tile` (for example `🟢 Done · aynx / main · Claude Code`), or the tile name alone outside a project or a named tab. The second line says what happened. With **Include conversation text** on, the conversation title comes first (for example `Fix the alert title · Turn finished`). Below that come the duration, tool and file counts, then the start of the last reply or the tool being asked about. Every kind of notification (long commands, program notifications, task plans) puts the name on the first line and the event on the second. Alerts in the Aynx Android app use the same name and text.
+- **Which turns are sent**: **Response complete** is sent only for turns that took longer than 1 minute, also when **Send when** is **Always**. Permission prompts are sent right away.
 - Limits such as one bot per program and Discord's token reset are listed in the messenger guide under [Good to know](messenger.md#good-to-know).
 
 <a id="messenger-chat"></a>
 #### Talk to AI tiles from the messenger
 
-**Off by default**, and can be turned on only at the main PC, separately for a Discord bot, a Slack bot and Telegram. When on, the linked account of that channel (for Discord and Slack, in direct messages with the bot) can send messages to local Claude Code and Codex tiles and get the answers back. An answer goes back to the channel your message came from.
+On for a channel connected with a bot (Discord, Slack or Telegram) while that channel's switch is on. There is no separate switch for talking: turning the channel off stops its notifications and talking together, and the bot replies that the channel is off. The bot, the linked account and turning the switch on are set at the main PC. The linked account of that channel (for Discord and Slack, in direct messages with the bot) can send messages to local Claude Code and Codex tiles and get the answers back. An answer goes back to the channel your message came from.
 
 - **Reply to a message from the bot** (a notification, an answer, or a `→ tile` line) to send your message to the tile it came from. A message that is not a reply goes to the only tile waiting for input; if several are waiting, the bot asks you to pick one. Tiles are named by agent and project / worktree (for example `Claude Code · aynx / main`), or by the folder name outside a project, followed by the conversation title when there is one.
 - **On Slack, use a thread instead of a reply**: post in the thread of the bot's message to send your message to that tile; the answer and any permission prompts of that turn arrive in the same thread. The answer to a message sent outside a thread arrives as a new message.

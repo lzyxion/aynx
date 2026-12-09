@@ -15,7 +15,6 @@
 // ⑪ peek 이 늦게 답해도 뜬다 · 떠 있는 중 새 공유 → 내용이 바뀌고 옛것은 done
 // ⑫ 파일을 읽는 사이 새 공유 → 옛 sid 읽기 reject → 붙인 것 없이 새 공유로 바뀐다
 // ⑬ 이벤트 없이 부팅 때 이미 대기 중 → 부팅 뒤 peek 한 번으로 뜬다
-// ⑭ 상시 알림 수 — 거울이 비춘 타일 상태 점(실행 중 · 권한 대기)을 `__AYNX_DEVICE__.activity` 로 넘긴다
 // 측정: 시트가 화면 안 · 가로 넘침 없음 · 누르는 대상 44px 이상. 콘솔 오류 0.
 //
 //   node scripts/dev/run-harness.mjs share-inbox-harness.mjs <outdir> --size 400x844
@@ -148,8 +147,7 @@ const stub = ({ seam, pre = null, peekDelay = 0 }) => `
   // pre = 이벤트 없이 부팅 때 이미 대기 중인 공유 · __peekDelay = 앱이 캐시에 복사하는 동안 peek 이 답을 미룬다
   window.__shareQ = ${JSON.stringify(pre)}; window.__shareFiles = []; window.__shareDone = []; window.__shareReads = []; window.__shareDelay = 0;
   window.__peekDelay = ${peekDelay};
-  window.__activity = [];
-  window.__AYNX_DEVICE__ = { activity: (r, w) => window.__activity.push([r, w]), share: {
+  window.__AYNX_DEVICE__ = { share: {
     peek: () => new Promise((r) => setTimeout(() => r(window.__shareQ), window.__peekDelay)),
     // 앱은 새 공유가 오면 앞의 것을 버린다 — 옛 sid 읽기는 reject
     file: (sid, i, onProgress) => new Promise((ok, no) => {
@@ -463,31 +461,6 @@ errors.length = 0;
 check("⑬ 이벤트 없이 부팅 뒤 peek 한 번으로 뜬다", await waitFor(`document.querySelector('${SHEET} [data-share-text]')?.textContent === 'waiting at boot'`, 6000), true);
 await clickAt(`document.querySelector('${SHEET} [data-share-discard]')`);
 check("⑬ [버리기] → done[30] · 예외 0", [await waitFor(`!document.querySelector('${SHEET}')`, 3000), await done(), errors.slice()], [true, [30], []]);
-
-// ════════════════════════════════════════════════════════════════════════════════
-// 판 5 — ⑭ 상시 알림 수(`__AYNX_DEVICE__.activity`) — 거울이 비춘 상태 점을 센다
-// ════════════════════════════════════════════════════════════════════════════════
-await bootPage({ width: 400, height: 844, mobile: true });
-errors.length = 0;
-const mirrorWith = (views) =>
-  ev(`(async () => {
-    const s = await ${importApp("mirror/snapshot")};
-    const views = ${JSON.stringify(views)};
-    const tab = (n, title, pane) => ({ id: 'home-tab-' + n, title, tabKey: 'tk' + n, workspaceId: 'w1', root: { type: 'leaf', pane } });
-    const tabs = [
-      tab(1, 'Chat', { id: 'home-c', kind: 'chat', tileKey: 'fk-c', chat: { chatId: '${CHAT}', cli: 'claude', model: '', effort: '', cwd: 'C:/src/proj' } }),
-      tab(2, 'Claude', { id: 'home-a', kind: 'local', shell: 'pwsh', tileKey: 'fk-a', historyStreamId: 'hs-a' }),
-      tab(3, 'Shell', { id: 'home-s', kind: 'local', shell: 'pwsh', tileKey: 'fk-s', historyStreamId: 'hs-s' }),
-    ];
-    window.__emit('mirror-layout', s.buildSnapshot({ source: 'home', workspace: { id: 'w1', name: 'W' }, tabs, activeTabId: 'home-tab-1',
-      focusOf: (t) => t.root.pane.id, viewOf: (p) => views[p.id] ?? null }));
-    return 'ok';
-  })()`);
-const lastActivity = () => evj(`JSON.stringify(window.__activity.at(-1) ?? null)`);
-await mirrorWith({ "home-c": { ai: "claude", agent: "permission" }, "home-a": { ai: "claude", agent: "running" } });
-check("⑭ 실행 중 1 · 권한 대기 1", [await waitFor(`JSON.stringify(window.__activity.at(-1)) === '[1,1]'`, 6000), await lastActivity()], [true, [1, 1]]);
-await mirrorWith({ "home-c": { ai: "claude", agent: "finished" }, "home-a": { ai: "claude" } });
-check("⑭ 끝나면 0 · 0 · 예외 0", [await waitFor(`JSON.stringify(window.__activity.at(-1)) === '[0,0]'`, 6000), await lastActivity(), errors.slice()], [true, [0, 0], []]);
 
 console.log("\n| 판정 | 항목 | 본 값 | 기대 |\n| --- | --- | --- | --- |");
 for (const r of rows) console.log(`| ${r[0]} | ${r[1]} | ${r[2].replace(/\|/g, "\\|")} | ${r[3].replace(/\|/g, "\\|")} |`);

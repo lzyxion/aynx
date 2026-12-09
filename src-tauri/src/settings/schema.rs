@@ -198,7 +198,7 @@ impl PlansPrefs {
 }
 
 /// 메신저 알림의 취향만 — 칸마다 `None` = 프런트 기본값. 웹훅 URL · 봇 토큰은 여기 없다 — 채널마다 자기 파일이다(→ docs/invariants.md 전문 6).
-/// `*_chat` 칸(메신저 다리)은 세션 서버의 다리가 글마다 다시 읽는다.
+/// 옛 판의 `*_chat` 칸(다리 스위치 · 2026-12-09 걷음)은 읽을 때 버린다 — `deny_unknown_fields` 를 달지 않는다.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct MessengerPrefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,9 +222,12 @@ pub struct MessengerPrefs {
     /// 글자는 Rust 가 대화 파일에서 읽어 곧장 몸통에 붙인다 — 프런트로 돌아가지 않는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_conversation: Option<bool>,
-    /// 분(안 정하면 5). `0` = 입력 시계는 안 보고 가림막만 본다 — 접지 않고 위만 자른다.
+    /// 분(안 정하면 5 — `presence::DEFAULT_AWAY_AFTER_MIN`). `0` = 입력 시계는 안 보고 가림막만 본다 — 접지 않고 위만 자른다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub away_after_min: Option<u32>,
+    /// Aynx Android 앱 알림(`remote/alerts.rs`)을 보내는가 — 안 정하면 켬. 상시 알림의 실행 중 · 권한 대기 · 완료 수는 이 칸과 상관없이 간다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone_app: Option<bool>,
     /// 안 정하면 켬 — 웹훅이 등록돼야 실제로 간다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discord: Option<bool>,
@@ -243,15 +246,6 @@ pub struct MessengerPrefs {
     /// 안 정하면 켬 — 봇이 등록되고 짝지은 대화방이 있어야 실제로 간다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telegram: Option<bool>,
-    /// 메신저에서 타일에 말하기 — 안 정하면 끔. 끄면 곧바로 넣지 않는다.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub telegram_chat: Option<bool>,
-    /// `telegram_chat` 과 같은 뜻(Discord DM) — 안 정하면 끔.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub discord_chat: Option<bool>,
-    /// `telegram_chat` 과 같은 뜻(Slack DM) — 안 정하면 끔.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub slack_chat: Option<bool>,
 }
 
 impl MessengerPrefs {

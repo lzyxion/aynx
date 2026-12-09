@@ -771,52 +771,36 @@ describe("③-4 — 트레이 · 메신저 작업안 결과", () => {
     expect(normalizeSettings({ messenger: { operation_results: false } }).messenger.operation_results).toBe(false);
   });
 
-  it("messenger.telegram 은 끌 때만 · telegram_chat 은 켤 때만 남고, 저장 왕복에서 사라지지 않는다(메신저 다리)", () => {
+  it("messenger.telegram 은 끌 때만 남고, 저장 왕복에서 사라지지 않는다", () => {
     const s = emptySettings();
     expect(toPayload(s).messenger).not.toHaveProperty("telegram");
-    expect(toPayload(s).messenger).not.toHaveProperty("telegram_chat");
     s.messenger.telegram = false;
-    s.messenger.telegram_chat = true;
-    expect(toPayload(s).messenger).toMatchObject({ telegram: false, telegram_chat: true });
+    expect(toPayload(s).messenger).toEqual({ telegram: false });
     const back = normalizeSettings(toPayload(s));
-    expect(back.messenger).toMatchObject({ telegram: false, telegram_chat: true });
+    expect(back.messenger).toMatchObject({ telegram: false });
     expect(sameSettings(back, s)).toBe(true);
     expect(sameSettings(back, emptySettings())).toBe(false);
-    // 기본값(보내기 켬 · 말하기 끔)은 싣지 않는다
     s.messenger.telegram = true;
-    s.messenger.telegram_chat = false;
     expect(toPayload(s).messenger).toEqual({});
-    expect(normalizeSettings({ messenger: { telegram_chat: "yes" } }).messenger.telegram_chat).toBeUndefined();
   });
 
-  it("messenger.discord_chat 은 telegram_chat 과 같다 — 켤 때만 남고 왕복에서 사라지지 않는다", () => {
+  it("messenger.phone_app 은 끌 때만 남고, 저장 왕복에서 사라지지 않는다", () => {
     const s = emptySettings();
-    expect(toPayload(s).messenger).not.toHaveProperty("discord_chat");
-    s.messenger.discord_chat = true;
-    expect(toPayload(s).messenger).toEqual({ discord_chat: true });
+    expect(toPayload(s).messenger).not.toHaveProperty("phone_app");
+    s.messenger.phone_app = false;
+    expect(toPayload(s).messenger).toEqual({ phone_app: false });
     const back = normalizeSettings(toPayload(s));
-    expect(back.messenger.discord_chat).toBe(true);
-    expect(back.messenger.telegram_chat).toBeUndefined();
-    expect(sameSettings(back, s)).toBe(true);
+    expect(back.messenger.phone_app).toBe(false);
     expect(sameSettings(back, emptySettings())).toBe(false);
-    s.messenger.discord_chat = false;
+    expect(normalizeSettings({ messenger: { phone_app: "no" } }).messenger.phone_app).toBeUndefined();
+    s.messenger.phone_app = true;
     expect(toPayload(s).messenger).toEqual({});
-    expect(normalizeSettings({ messenger: { discord_chat: "yes" } }).messenger.discord_chat).toBeUndefined();
   });
 
-  it("messenger.slack_chat 도 같다 — 켤 때만 남고 왕복에서 사라지지 않는다 · 다른 채널 칸과 따로", () => {
-    const s = emptySettings();
-    expect(toPayload(s).messenger).not.toHaveProperty("slack_chat");
-    s.messenger.slack_chat = true;
-    expect(toPayload(s).messenger).toEqual({ slack_chat: true });
-    const back = normalizeSettings(toPayload(s));
-    expect(back.messenger.slack_chat).toBe(true);
-    expect(back.messenger.discord_chat).toBeUndefined();
-    expect(sameSettings(back, s)).toBe(true);
-    expect(sameSettings(back, emptySettings())).toBe(false);
-    s.messenger.slack_chat = false;
-    expect(toPayload(s).messenger).toEqual({});
-    expect(normalizeSettings({ messenger: { slack_chat: "yes" } }).messenger.slack_chat).toBeUndefined();
+  it("옛 판의 다리 스위치(`*_chat` · 2026-12-09 걷음)는 읽고 버린다 — 저장에 실리지 않는다", () => {
+    const s = normalizeSettings({ messenger: { telegram: false, telegram_chat: true, discord_chat: true, slack_chat: false } });
+    expect(s.messenger).not.toHaveProperty("telegram_chat");
+    expect(toPayload(s).messenger).toEqual({ telegram: false });
   });
 
   it("messenger.include_conversation 은 끈 값이 저장에 남는다(기본 켬 — 2026-11-16)", () => {

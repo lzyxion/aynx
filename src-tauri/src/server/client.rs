@@ -147,6 +147,7 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
         n if n == crate::operations::EVT_STATE => {
             use tauri::Emitter;
             let _ = app.emit(n, body.clone());
+            crate::remote::alerts::on_operation_state(body);
             if crate::remote::home_windows(app).is_empty() {
                 crate::tray::on_run_finished(app, body);
                 crate::tray::on_review_requested(body);
@@ -157,9 +158,14 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
         // 같은 까닭으로 방송하지 않는다.
         n if n == super::producer::EVENT => super::producer_proxy::on_event(app, body),
         n if n == super::chat_tile::EVENT => super::chat_tile_proxy::on_event(app, body),
+        // 창에는 중계하지 않는다 — 폰 알림 길의 재료뿐이다.
+        n if n == super::chat_tile::NOTE_EVENT => crate::remote::alerts::on_chat_note(body),
         n if RELAYED.contains(&n) => {
             use tauri::Emitter;
             let _ = app.emit(n, body.clone());
+            if n == crate::agent_signal::EVENT {
+                crate::remote::alerts::on_agent_signal(body);
+            }
         }
         _ => {}
     }
@@ -290,6 +296,10 @@ async fn run_loop() {
                 // 다시 붙었다 — 창들이 볼트를 다시 본다: 끊긴 사이 서버가 클라이언트 0 으로 잠갔거나, 서버가 바뀌었으면
                 // (볼트는 메모리와 함께 사라졌다) 가림막을 세운다.
                 let prev = lock(&CLIENT.last_pid).replace(welcome.server_pid);
+                // 새 서버는 사건 seq 를 1부터 다시 센다. 메신저 중복 거르기의 옛 열쇠가 새 사건을 막지 않게 비운다.
+                if prev.is_some_and(|p| p != welcome.server_pid) {
+                    crate::messenger::once::forget_all();
+                }
                 if let (Some(prev), Some(app)) = (prev, CLIENT.app.get()) {
                     use tauri::Emitter;
                     let _ = app.emit(

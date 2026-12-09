@@ -11,6 +11,7 @@ import {
   settingsIndexFor,
   type SettingsSectionId,
 } from "$lib/settings-index";
+import { notifyViewFor } from "$lib/settings/notify-view";
 import type { Key } from "$lib/i18n/keys";
 
 /**
@@ -48,7 +49,7 @@ const SECTION_FILE: Record<SettingsSectionId, string> = {
 /** 섹션이 품은 하위 컴포넌트 — 그 줄들의 id 는 이 파일들에 적힌다 (알림 › 메신저) */
 const SECTION_CHILDREN: Partial<Record<SettingsSectionId, string[]>> = {
   theme: ["AvatarsSection"],
-  notifications: ["MessengerSettings", "MessengerChannel", "MessengerBot", "MessengerDual", "MessengerWebhook"],
+  notifications: ["MessengerSettings", "MessengerRules", "MessengerChannel", "MessengerBot", "MessengerDual", "MessengerWebhook"],
   mcp: ["ExternalMcpServers", "McpSessionsView"],
 };
 
@@ -124,27 +125,33 @@ describe("설정 색인", () => {
         src.includes(`id="${e.anchor}"`) ||
         src.includes(`for="${e.anchor}"`) ||
         (part !== undefined && src.includes(`agentAnchor(agent.id, "${part}")`)) ||
-        src.includes(`domId: "${e.anchor}"`) ||
-        // 봇 채널의 말하기 줄 — 몸통(`MessengerBot`)이 채널로 id 를 짓고, 그 글자는 채널 표의 `chatId` 에 적힌다
-        src.includes(`chatId: "${e.anchor}"`);
+        src.includes(`domId: "${e.anchor}"`);
       expect(found, `${e.section} › ${e.anchor}`).toBe(true);
     }
   });
 
-  it("메신저 규칙 줄은 채널이 없어 숨을 때 채널 상자로 떨어진다 (data-anchor-for)", () => {
-    // 규칙 줄은 `{#if}` 안이라 채널이 하나도 없으면 요소가 없다 — 색인의 그 줄들은 전부 `RULE_ANCHORS` 에 있어야 한다
-    const src = readFileSync(
-      fileURLToPath(new URL("./settings/MessengerSettings.svelte", import.meta.url)),
-      "utf-8",
-    );
-    const list = /const RULE_ANCHORS = \[([\s\S]*?)\]/.exec(src)?.[1] ?? "";
-    const fallback = new Set([...list.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]));
-    expect(src).toContain("data-anchor-for={anyConnected ? undefined : RULE_ANCHORS}");
-    const messengerRows = SETTINGS_INDEX.filter(
-      (e) => e.section === "notifications" && e.anchor?.startsWith("messenger-") && !e.anchor.startsWith("messenger-channel-"),
-    );
-    expect(messengerRows.length).toBeGreaterThan(0);
-    for (const e of messengerRows) expect(fallback.has(e.anchor!), e.anchor).toBe(true);
+  it("알림의 하위 화면 줄은 그 하위 화면을 열고 간다 (notifyViewFor)", () => {
+    const read = (file: string) => readFileSync(fileURLToPath(new URL(`./settings/${file}.svelte`, import.meta.url)), "utf-8");
+    const rules = read("MessengerRules");
+    const rows = SETTINGS_INDEX.filter((e) => e.section === "notifications" && e.anchor);
+    for (const e of rows) {
+      const a = e.anchor!;
+      const want = rules.includes(`id="${a}"`)
+        ? "rules"
+        : e.groupKey === "settings.notifications.app.subhead"
+          ? "app"
+          : "summary";
+      expect(notifyViewFor(a), a).toBe(want);
+    }
+    // 첫 화면에 남는 줄은 원격 알림의 채널 줄뿐이다
+    expect(rows.filter((e) => notifyViewFor(e.anchor!) === "summary").map((e) => e.anchor)).toEqual([
+      "messenger-channel-discord",
+      "messenger-channel-slack",
+      "messenger-channel-telegram",
+      "messenger-phone-app",
+    ]);
+    // 규칙 하위 화면의 줄은 모두 표에 있다(색인에 아직 없는 줄도)
+    for (const m of rules.matchAll(/<TipName\s+id="([a-z-]+)"/g)) expect(notifyViewFor(m[1]), m[1]).toBe("rules");
   });
 
   it("섹션마다 섹션 줄이 하나 · (섹션, anchor) 는 겹치지 않는다", () => {

@@ -312,12 +312,10 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     a.messenger.include_command === b.messenger.include_command &&
     a.messenger.include_conversation === b.messenger.include_conversation &&
     a.messenger.away_after_min === b.messenger.away_after_min &&
+    a.messenger.phone_app === b.messenger.phone_app &&
     a.messenger.discord === b.messenger.discord &&
     a.messenger.slack === b.messenger.slack &&
     a.messenger.telegram === b.messenger.telegram &&
-    a.messenger.telegram_chat === b.messenger.telegram_chat &&
-    a.messenger.discord_chat === b.messenger.discord_chat &&
-    a.messenger.slack_chat === b.messenger.slack_chat &&
     a.remote.enabled === b.remote.enabled &&
     a.remote.port === b.remote.port &&
     a.remote.host === b.remote.host
@@ -546,12 +544,10 @@ function normalizeMessenger(raw: unknown): MessengerPrefs {
     include_command: bool(m.include_command),
     include_conversation: bool(m.include_conversation),
     away_after_min: nonNegInt(m.away_after_min, MESSENGER_AWAY_MAX_MIN),
+    phone_app: bool(m.phone_app),
     discord: bool(m.discord),
     slack: bool(m.slack),
     telegram: bool(m.telegram),
-    telegram_chat: bool(m.telegram_chat),
-    discord_chat: bool(m.discord_chat),
-    slack_chat: bool(m.slack_chat),
   };
 }
 
