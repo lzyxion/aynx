@@ -141,8 +141,8 @@ describe("목록 풍선 줄 · 멈추는 중", () => {
     const tasks = tasksOf([agent({ activity: "Running cargo test" }), { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "하네스", activity: "무시", tools: null, ms: null }]);
     const rows = bgRows(bg, tasks, { s1: 9_000 }, 13_000);
     expect(rows).toEqual([
-      { id: "a1", kind: "agent", description: "머리줄 칩", activity: "Running cargo test", meta: null, elapsed: 12_000, stopping: false },
-      { id: "s1", kind: "shell", description: "하네스", activity: null, meta: null, elapsed: 8_000, stopping: true },
+      { id: "a1", kind: "agent", description: "머리줄 칩", activity: "Running cargo test", meta: null, model: null, elapsed: 12_000, stopping: false },
+      { id: "s1", kind: "shell", description: "하네스", activity: null, meta: null, model: null, elapsed: 8_000, stopping: true },
     ]);
     expect(bgRows(bg, tasks, { s1: 0 }, STOP_WAIT_MS + 1)[1].stopping).toBe(false);
   });
@@ -166,6 +166,18 @@ describe("목록 풍선 줄 · 멈추는 중", () => {
     const sh = { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "dev", activity: null, tools: 4, tokens: 900, ms: null };
     const r = bgRows(bgOf([{ id: "s1", kind: "shell", description: "dev" }]), tasksOf([sh]), {}, 600_000)[0];
     expect(r.meta).toBeNull();
+  });
+
+  it("bgRows — 모델은 에이전트 줄에 원문 그대로 · 강도는 있을 때만 · 모르면 null · 셸에는 없다", () => {
+    const bg = bgOf([{ id: "a1", kind: "agent", description: "d" }]);
+    const model = (t: Partial<TaskViewWire>) => bgRows(bg, tasksOf([agent(t)]), {}, 10_000)[0].model;
+    expect(model({ model: "claude-opus-5-5", effort: "high" })).toEqual({ name: "claude-opus-5-5", effort: "high" });
+    expect(model({ model: "gpt-6.2-astra" })).toEqual({ name: "gpt-6.2-astra", effort: null });
+    expect(model({ effort: "high" })).toBeNull();
+    expect(model({})).toBeNull();
+    expect(bgRows(bg, {}, {}, 10_000)[0].model).toBeNull();
+    const sh = { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "dev", activity: null, tools: null, ms: null, model: "y", effort: "high" };
+    expect(bgRows(bgOf([{ id: "s1", kind: "shell", description: "dev" }]), tasksOf([sh]), {}, 600_000)[0].model).toBeNull();
   });
 
   it("keepStopping — 목록에서 빠지면 · 시한이 지나면 푼다", () => {

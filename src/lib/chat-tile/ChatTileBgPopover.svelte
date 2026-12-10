@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * 백그라운드 작업 목록 풍선 — MCP 풍선과 같은 통로 · 모양. 줄 = 종류 · 설명 · (에이전트) 지금 하는 일 · 토큰/도구 수 · 걸린 시간 ·
+   * 백그라운드 작업 목록 풍선 — MCP 풍선과 같은 통로 · 모양. 줄 = 종류 · 설명 · (에이전트) 지금 하는 일 · 모델 · 토큰/도구 수 · 걸린 시간 ·
    * (지원 시) 중지 아이콘. 중지는 사람이 누른 줄 하나에 한 번 — 누른 줄은 목록에서 빠질 때까지 "멈추는 중" 으로 잠긴다(시한 뒤 풀림 · 부르는 쪽 상태).
    * 개별 중지가 없는 CLI(agy 등)는 `onstop` 을 비워 단추를 숨긴다. 목록이 비면 닫는다(부르는 쪽).
    */
@@ -10,6 +10,7 @@
   import { formatElapsed, type BgRow } from "$lib/chat-tile/chat-tile-tasks";
   import { taskKindText, taskMetaText } from "$lib/chat-tile/chat-tile-text";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import { modelEffortLabel } from "$lib/model-order";
 
   let {
     rows,
@@ -139,14 +140,17 @@
             <div class="r1">
               <span class="kind">{taskKindText(r.kind)}</span><span class="sep" aria-hidden="true">·</span><span class="desc" title={r.description}>{r.description}</span>
             </div>
-            {#if r.activity || r.meta}
-              <!-- 좁으면 지금 하는 일이 먼저 말줄임된다 · 수치와 그 앞 점은 좁은 풍선에서 숨는다 -->
+            {#if r.activity || r.meta || r.model}
+              <!-- 좁으면 지금 하는 일이 먼저 말줄임된다 · 모델 · 수치와 그 앞 점은 좁은 풍선에서 숨는다 -->
               <div class="r2" class:only-num={!r.activity}>
                 {#if r.activity}<span class="act" title={r.activity} data-chat-tile-bg-activity>{r.activity}</span>{/if}
-                {#if r.meta}<span class="num"
-                    >{#if r.activity}<span class="sep" aria-hidden="true">·</span>{/if}<span data-chat-tile-bg-meta={r.meta.kind}
-                      >{taskMetaText(r.meta)}</span
-                    ></span
+                {#if r.model || r.meta}<span class="num"
+                    >{#if r.activity}<span class="sep" aria-hidden="true">·</span>{/if}{#if r.model}<span
+                        title={r.model.effort ? `${r.model.name} · ${r.model.effort}` : r.model.name}
+                        data-chat-tile-bg-model>{modelEffortLabel(r.model.name, r.model.effort)}</span
+                      >{/if}{#if r.model && r.meta}<span class="sep" aria-hidden="true">·</span>{/if}{#if r.meta}<span
+                        data-chat-tile-bg-meta={r.meta.kind}>{taskMetaText(r.meta)}</span
+                      >{/if}</span
                   >{/if}
               </div>
             {/if}
@@ -302,7 +306,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* 풍선 약 320px 아래(목록 안쪽 폭 = 풍선 - 26px) — 수치를 접는다 */
+  /* 풍선 약 320px 아래(목록 안쪽 폭 = 풍선 - 26px) — 모델 · 수치를 접는다 */
   @container bg-rows (max-width: 293px) {
     .r2.only-num,
     .num {

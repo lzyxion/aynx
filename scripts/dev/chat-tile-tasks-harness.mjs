@@ -1,6 +1,6 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · 작업(하위 에이전트 · 백그라운드)**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
 // T(작업 — 하위 에이전트 · 백그라운드): 에이전트 도구 줄(설명 · 도는 중 지금 하는 일 · 토큰/도구 수 · 걸린 시간 · 끝나면 ✓ 합계 · 멈춤 표지) ·
-// "백그라운드 N" 칩(0개면 없음 · 좁으면 숫자) · 목록 풍선(줄 · 토큰/도구 수 · 걸린 시간 · 중지 아이콘 → stop_task{taskId} · 멈추는 중 · 빠짐 · 좁은 풍선은 수치를 접음) · 턴이 끝나도 에이전트가 남으면
+// "백그라운드 N" 칩(0개면 없음 · 좁으면 숫자) · 목록 풍선(줄 · 모델 · 토큰/도구 수 · 걸린 시간 · 중지 아이콘 → stop_task{taskId} · 멈추는 중 · 빠짐 · 좁은 풍선은 모델 · 수치를 접음) · 턴이 끝나도 에이전트가 남으면
 // 탭 점 "작업 중"(셸만 남으면 아님) · 자동 턴 표시 줄(꼬리 · 기록 흔적) · 턴 밖 권한 카드에 답하기 · 원격 창 · Codex(같은 사건 — 에이전트 줄 = 이름 마디 ·
 // 칩 · 목록의 에이전트 · 셸 · 중지 · 에이전트가 남으면 작업 중) · agy(턴 끝 다시 읽기 뒤에도 에이전트 줄 ✓ — 기록 도구 id 되돌리기).
 //
@@ -38,16 +38,17 @@ const bgPop = () =>
       stop: r.querySelector('[data-chat-tile-bg-stop]')?.getAttribute('aria-label'), locked: r.querySelector('[data-chat-tile-bg-stop]')?.getAttribute('aria-disabled') === 'true',
       meta: (() => { const m = r.querySelector('[data-chat-tile-bg-meta]'); return m ? [m.dataset.chatTileBgMeta, m.textContent.trim()] : null; })() })),
     note: p.querySelector('[data-chat-tile-bg-note]')?.textContent.trim() ?? null, err: p.querySelector('[data-chat-tile-bg-error]')?.textContent.trim() ?? null }); })()`);
-// 중지 단추(아이콘만 · title = aria-label — 호버 중이면 말풍선이 `data-tip` 으로 옮겨 둔다 · 크기) · 둘째 줄의 보이는 글 · 수치가 줄 안에 드는지 · 지금 하는 일 말줄임 · 풍선 폭
+// 중지 단추(아이콘만 · title = aria-label — 호버 중이면 말풍선이 `data-tip` 으로 옮겨 둔다 · 크기) · 둘째 줄의 보이는 글 · 모델(보임 · title) · 모델 · 수치가 줄 안에 드는지 · 지금 하는 일 말줄임 · 풍선 폭
 const bgLook = (id) =>
   evj(`(() => { const p = document.querySelector('[data-chat-tile-bg-popover]'); const r = p?.querySelector('[data-chat-tile-bg-row="${id}"]'); if (!r) return 'null';
     const b = r.querySelector('[data-chat-tile-bg-stop]'); const r2 = r.querySelector('.r2'); const vis = (e) => !!e && e.getClientRects().length > 0;
     const inside = (e) => !vis(e) || e.getBoundingClientRect().right <= r2.getBoundingClientRect().right + 0.5;
-    const bb = b?.getBoundingClientRect(); const a = r.querySelector('.act');
+    const bb = b?.getBoundingClientRect(); const a = r.querySelector('.act'); const md = r.querySelector('[data-chat-tile-bg-model]');
     return JSON.stringify({ icon: !!b && !!b.querySelector('svg') && b.textContent.trim() === '', title: b ? (b.getAttribute('title') ?? b.dataset.tip) === b.getAttribute('aria-label') : null, size: bb ? [Math.round(bb.width), Math.round(bb.height)] : null,
-      r2: r2 ? [...r2.querySelectorAll('.act, .sep, [data-chat-tile-bg-meta]')].filter(vis).map((e) => e.textContent.trim()).join(' ') : null,
+      r2: r2 ? [...r2.querySelectorAll('.act, .sep, [data-chat-tile-bg-model], [data-chat-tile-bg-meta]')].filter(vis).map((e) => e.textContent.trim()).join(' ') : null,
       meta: vis(r.querySelector('[data-chat-tile-bg-meta]')),
-      fit: r2 ? [...r2.querySelectorAll('[data-chat-tile-bg-meta]')].every(inside) : null,
+      model: vis(md), modelTitle: md ? (md.getAttribute('title') ?? md.dataset.tip) : null,
+      fit: r2 ? [...r2.querySelectorAll('[data-chat-tile-bg-model], [data-chat-tile-bg-meta]')].every(inside) : null,
       clipped: a ? a.scrollWidth > a.clientWidth : null, w: Math.round(p.getBoundingClientRect().width) }); })()`);
 const tTabDot = () => ev(`document.querySelector('[data-tab="${TTAB}"] [data-agent-dot]')?.dataset.agentDot ?? null`);
 
@@ -104,18 +105,20 @@ await shot("t4-bg-list.png");
 check("T4 토큰 수가 없으면 도구 수 · 셸 줄은 수치 없음", bp?.rows.map((r) => r.meta), [["tools", "도구 34"], null]);
 let lk = await bgLook("a1");
 check("T4 중지 단추 = 아이콘만 · title = aria-label · 24px", [lk?.icon, lk?.title, lk?.size], [true, true, [24, 24]]);
-// 토큰 수
-await emit({ t: "task", task: { ...AGENT, activity: "Running cargo test…", tools: 34, tokens: 29_400 } }, TC);
+check("T4 모델을 모르면 칸 없음", lk?.model, false);
+// 토큰 수 · 모델(뒤 사건에 이름표가 없어도 앞 값을 지킨다)
+await emit({ t: "task", task: { ...AGENT, activity: "Running cargo test…", tools: 34, tokens: 29_400, model: "claude-opus-5-5", effort: "high" } }, TC);
 await sleep(400);
 bp = await bgPop();
 lk = await bgLook("a1");
-check("T4 둘째 줄 = 지금 하는 일 · 토큰 수(수치는 줄 안)", [bp?.rows[0]?.meta, lk?.r2, lk?.fit],
-  [["tokens", "29.4k 토큰"], "Running cargo test… · 29.4k 토큰", true]);
+check("T4 둘째 줄 = 지금 하는 일 · 모델 · 토큰 수(모델 · 수치는 줄 안 · 모델 title 은 원문)", [bp?.rows[0]?.meta, lk?.r2, lk?.fit, lk?.model, lk?.modelTitle],
+  [["tokens", "29.4k 토큰"], "Running cargo test… · Opus 5.5 · High · 29.4k 토큰", true, true, "claude-opus-5-5 · high"]);
+check("T4 셸 줄에는 모델 칸 없음", (await bgLook("s1"))?.model, false);
 check("T4 토큰 수가 오면 에이전트 도구 줄 끝도 토큰 수", /^29\.4k 토큰 · 1\d:\d\d$/.test((await toolLine("Agent"))?.stats ?? ""), true);
 await emit({ t: "task", task: { ...AGENT, activity: "Searching for on_task_progress in src-tauri/src/side_chat/claude.rs and every file that mentions it", tools: 35, tokens: 30_100 } }, TC);
 await sleep(400);
 lk = await bgLook("a1");
-check("T4 긴 일은 말줄임 · 수치는 그대로", [lk?.w >= 320, lk?.meta, lk?.fit, lk?.clipped], [true, true, true, true]);
+check("T4 긴 일은 말줄임 · 모델 · 수치는 그대로", [lk?.w >= 320, lk?.model, lk?.meta, lk?.fit, lk?.clipped], [true, true, true, true, true]);
 await shot("t4-bg-list-tokens.png");
 // 좁은 풍선 — 창 크기가 바뀌면 풍선이 닫히니 좁힌 뒤 다시 연다
 await key("Escape");
@@ -124,15 +127,16 @@ await sleep(800);
 await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
 lk = await bgLook("a1");
-check("T4 좁은 풍선(< 320px) — 수치와 그 앞 점을 숨김 · 지금 하는 일이 말줄임", [lk?.w < 320, lk?.meta, lk?.r2, lk?.fit, lk?.clipped],
-  [true, false, "Searching for on_task_progress in src-tauri/src/side_chat/claude.rs and every file that mentions it", true, true]);
+check("T4 좁은 풍선(< 320px) — 모델 · 수치와 그 앞 점을 숨김 · 지금 하는 일이 말줄임", [lk?.w < 320, lk?.model, lk?.meta, lk?.r2, lk?.fit, lk?.clipped],
+  [true, false, false, "Searching for on_task_progress in src-tauri/src/side_chat/claude.rs and every file that mentions it", true, true]);
 await shot("t4-bg-list-narrow.png");
 await key("Escape");
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
 await sleep(500);
 await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
-check("T4 넓히면 수치가 돌아온다", (await bgLook("a1"))?.meta, true);
+lk = await bgLook("a1");
+check("T4 넓히면 모델 · 수치가 돌아온다", [lk?.model, lk?.meta], [true, true]);
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-bg-stop="s1"]')`);
 await sleep(300);

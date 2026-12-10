@@ -162,13 +162,15 @@ export function toolTaskLine(tasks: Record<string, TaskViewWire>, item: string |
   };
 }
 
-/** 목록 풍선 한 줄 — `meta` 는 에이전트만 */
+/** 목록 풍선 한 줄 — `meta` · `model` 은 에이전트만 */
 export interface BgRow {
   id: string;
   kind: TaskKind;
   description: string;
   activity: string | null;
   meta: TaskMeta | null;
+  /** 모델 원문 — 글은 화면이 짓는다 · 모르면(지난 기록 · 옛 서버) null */
+  model: { name: string; effort: string | null } | null;
   elapsed: number | null;
   stopping: boolean;
 }
@@ -184,6 +186,7 @@ export function bgRows(background: readonly BgTaskWire[], tasks: Record<string, 
       description: b.description || t?.description || "",
       activity: agent ? (t?.activity ?? null) : null,
       meta: agent ? taskMeta(t) : null,
+      model: agent && t?.model ? { name: t.model, effort: t.effort ?? null } : null,
       elapsed: typeof started === "number" ? Math.max(0, now - started) : (t?.ms ?? null),
       stopping: b.id in stopping && now - stopping[b.id] < STOP_WAIT_MS,
     };
