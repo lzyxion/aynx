@@ -99,6 +99,6 @@ jobs:
           set -o pipefail
           "$sdk" --install "platforms;android-36" > /dev/null
 
-      # gradlew 는 저장소에서 실행 비트가 없어 bash 로 부른다. 서명 환경 변수가 없으니 release 는 서명 없이 빌드된다.
+      # 서명 환경 변수가 없으니 release 는 서명 없이 빌드된다.
       - name: test and build
-        run: bash ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
