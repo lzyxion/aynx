@@ -137,9 +137,15 @@ class BridgeTest {
 
     @Test
     fun replies() {
-        assertEquals(JSONObject("""{"t":"state","v":1,"notify":"default","alerts":true}""").toString(),
-            JSONObject(Bridge.state(Bridge.NotifyState.DEFAULT, true)).toString())
-        assertFalse(JSONObject(Bridge.state(Bridge.NotifyState.GRANTED, false)).getBoolean("alerts"))
+        val app = Bridge.AppInfo("0.1.16", true)
+        val state = JSONObject(Bridge.state(Bridge.NotifyState.DEFAULT, true, app))
+        assertEquals("state", state.getString("t"))
+        assertEquals(1, state.getInt("v"))
+        assertEquals("default", state.getString("notify"))
+        assertTrue(state.getBoolean("alerts"))
+        assertEquals("0.1.16", state.getJSONObject("app").getString("version"))
+        assertTrue(state.getJSONObject("app").getBoolean("update"))
+        assertFalse(JSONObject(Bridge.state(Bridge.NotifyState.GRANTED, false, app)).getBoolean("alerts"))
         val asked = JSONObject(Bridge.notifyAsked(4, Bridge.NotifyState.GRANTED))
         assertEquals("notify-asked", asked.getString("t"))
         assertEquals(4L, asked.getLong("id"))

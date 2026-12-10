@@ -11,8 +11,9 @@ describe("폰 설정 화면 지도", () => {
     expect(chain).toEqual(["term-theme", "terminal", "full", "main", null]);
   });
 
-  it("키 띠는 첫 화면 아래 · 알림은 전체 설정 아래", () => {
+  it("키 띠 · 앱 업데이트는 첫 화면 아래 · 알림은 전체 설정 아래", () => {
     expect(parentView("keys")).toBe("main");
+    expect(parentView("app-update")).toBe("main");
     expect(parentView("notify")).toBe("full");
     for (const v of ["theme", "terminal", "ai", "mcp", "security", "remote"] as const) expect(parentView(v)).toBe("full");
   });

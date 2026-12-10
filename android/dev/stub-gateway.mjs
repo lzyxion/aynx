@@ -8,9 +8,12 @@
 // 알림은 시험 화면이나 `curl -X POST <주소>/stub/alert -d '{"kind":"stop","title":"…","body":"…","delay":30}'` 로 보낸다.
 // 상시 알림 수(`event: status`)는 hello 바로 뒤에 한 번 가고, `curl -X POST <주소>/stub/status -d '{"running":2,"waiting":1,"finished":3,"delay":0}'`
 // 로 바꾼다. 세 수 중 하나라도 없으면(`-d '{}'`) "모름" 인 `data: {}` 를 보낸다.
+// 앱 업데이트 시험: `AYNX_STUB_APK_DIR=<폴더>` 를 주면 `/stub/update/v<버전>/Aynx_<버전>_android.apk` 를 한 번 돌려(302) 그 폴더의 같은 이름 파일로
+// 낸다. 앱은 `-Paynx.updateTestBase=http://127.0.0.1:<포트>/stub/update` 로 지은 디버그 빌드여야 한다(android/README.md "App update").
 // ws 는 hello 하나를 보내고 열어 둔다 — 폴리필은 소켓이 닫히면 페이지를 다시 읽는다. invoke · listen · unlisten 에는 빈 성공 답만 준다.
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { createServer } from "node:http";
 
 const PORT = Number(process.argv[2]) || 8787;
@@ -27,6 +30,9 @@ const GATE_CSP =
 const SESSION_COOKIE = "stub_ses";
 const sessions = new Set();
 const PING_MS = (Number(process.argv[4]) || 300) * 1000;
+const APK_DIR = process.env.AYNX_STUB_APK_DIR || "";
+// 취소 · 진행 표시 시험용. 켜면 APK 를 64KB 씩 천천히 보낸다.
+const APK_SLOW = process.env.AYNX_STUB_APK_SLOW === "1";
 
 // ── 알림 길 ──
 const DEVICE_COOKIE = "stub_dev";
@@ -89,6 +95,10 @@ const INDEX = `<!doctype html>
   <button id="lock">잠그기 (POST /remote/lock)</button>
   <button id="reauth">재확인 (마스터 암호 → 표)</button>
   <input id="text" type="text" placeholder="글 입력 (키보드 높이)">
+  <input id="upd-version" type="text" placeholder="업데이트할 버전 (x.y.z)">
+  <button id="upd-info">앱 버전 · 업데이트 상태 (app · update.state)</button>
+  <button id="upd-start">update.start(버전)</button>
+  <button id="upd-cancel">update.cancel()</button>
   <button id="share-peek">공유 확인 (peek → 파일마다 file())</button>
   <button id="share-done">공유 버리기 (done)</button>
   <div id="share"></div>
@@ -255,6 +265,30 @@ async function postRoute(req, res, path) {
   send(res, 404, JSON_TYPE, JSON.stringify({ error: "route" }));
 }
 
+// 진짜 릴리스 주소처럼 한 번 돌려보낸다(앱의 리다이렉트 따라가기 시험).
+function updateRoute(res, path) {
+  const asked = /^\/stub\/update\/v(\d+\.\d+\.\d+)\/Aynx_\1_android\.apk$/.exec(path);
+  if (asked) return send(res, 302, "text/plain", "", { location: `/stub/update/blob/Aynx_${asked[1]}_android.apk` });
+  const blob = /^\/stub\/update\/blob\/(Aynx_\d+\.\d+\.\d+_android\.apk)$/.exec(path);
+  let size = -1;
+  try {
+    if (blob && APK_DIR) size = statSync(join(APK_DIR, blob[1])).size;
+  } catch {
+    /* 없는 버전 */
+  }
+  if (size < 0) return send(res, 404, "text/plain", "no such apk");
+  res.writeHead(200, { "content-type": "application/vnd.android.package-archive", "content-length": size });
+  const file = createReadStream(join(APK_DIR, blob[1]), { highWaterMark: 64 * 1024 });
+  if (!APK_SLOW) return void file.pipe(res);
+  file.on("data", (chunk) => {
+    file.pause();
+    res.write(chunk);
+    setTimeout(() => file.resume(), 120);
+  });
+  file.on("end", () => res.end());
+  res.on("close", () => file.destroy());
+}
+
 const server = createServer((req, res) => {
   const url = new URL(req.url || "/", "http://x");
   const path = url.pathname;
@@ -262,6 +296,7 @@ const server = createServer((req, res) => {
   try {
     if (req.method === "POST") return void postRoute(req, res, path);
     if (path === "/remote/alerts") return openAlerts(req, res, url);
+    if (path.startsWith("/stub/update/")) return void updateRoute(res, path);
     if (path === "/") {
       if (!session(req)) return send(res, 200, "text/html; charset=utf-8", UNLOCK, { "content-security-policy": GATE_CSP });
       return send(res, 200, "text/html; charset=utf-8", INDEX, { "content-security-policy": CSP });

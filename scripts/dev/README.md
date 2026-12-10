@@ -537,7 +537,7 @@ node scripts/dev/run-harness.mjs size-notice-harness.mjs <outdir>   # 약 15초 
 
 `mobile-fit-harness.mjs` — 폰 배치의 ⤢ 가 카드의 [이 창 크기로] 노릇: 꺼짐 = 자격 없이 붙음 · ⤢ = 자격 있게 다시 붙어 키 없이 `claim_session_size` · 다른 쪽이 주인(이벤트) = ⤢ 저절로 꺼짐 · 다시 켜기 · 끄기(`node scripts/dev/run-harness.mjs mobile-fit-harness.mjs <outdir> --size 400x844` → `fit-on.png` · `fit-off.png`).
 
-`mobile-settings-harness.mjs` — 폰 설정의 전체 설정: 첫 화면에 메인 PC 묶음 없음 · 전체 설정 네 묶음 순서 · 하위 화면 들어가기 · 뒤로 · 세터(언어 · 커서 · 에이전트 · 자동 잠금)가 `save_settings` 로 · Esc · 휴대폰 '뒤로' 한 칸씩 · 알림 규칙 줄 흐림 · MCP 화면에 값 없음 · `openSettingsAt` 이 폰에서 설정 창 대신 덮개 · 넓은 원격 창은 설정 창 · 설정 창을 연 채 폰 폭으로 줄면 덮개가 이어받음(미저장 편집이면 닫기 물음) · 보안 화면의 들어가기 관문(마스터 확인 · 잠금 해제 창이 덮개 위에 뜨는지)(`node scripts/dev/run-harness.mjs mobile-settings-harness.mjs <outdir> --size 400x844` → `ms-<화면>-400.png` · `ms-<화면>-320.png` · `ms-security-{gate,master,unlock}-<폭>.png` · `ms-wide-settings.png`).
+`mobile-settings-harness.mjs` — 폰 설정의 전체 설정: 첫 화면에 메인 PC 묶음 없음 · 전체 설정 네 묶음 순서 · 하위 화면 들어가기 · 뒤로 · 세터(언어 · 커서 · 에이전트 · 자동 잠금)가 `save_settings` 로 · Esc · 휴대폰 '뒤로' 한 칸씩 · 알림 규칙 줄 흐림 · MCP 화면에 값 없음 · `openSettingsAt` 이 폰에서 설정 창 대신 덮개 · 넓은 원격 창은 설정 창 · 설정 창을 연 채 폰 폭으로 줄면 덮개가 이어받음(미저장 편집이면 닫기 물음) · 보안 화면의 들어가기 관문(마스터 확인 · 잠금 해제 창이 덮개 위에 뜨는지) · 앱 업데이트(다리 흉내 `__AYNX_DEVICE__` — 앱 버전 줄 · 토스트 · 하위 화면의 진행 · 실패 · 최신 · 옛 앱)(`node scripts/dev/run-harness.mjs mobile-settings-harness.mjs <outdir> --size 400x844` → `ms-<화면>-400.png` · `ms-<화면>-320.png` · `ms-security-{gate,master,unlock}-<폭>.png` · `ms-wide-settings.png` · `ms-app-update-*.png`).
 
 ## keygen-harness.mjs — 호스트 폼과 공개키 설치 고르개를 스텁 위에서 몰아 본다
 

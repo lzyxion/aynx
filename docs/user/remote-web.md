@@ -345,6 +345,10 @@ What the app adds:
   The saved password is removed when you enroll a new biometric, change the address, or when it no longer matches (for example after you change the master password on the main PC).
   To turn it off, open the app's connection settings (long-press the app icon) and press **Turn off** next to **Unlock with biometrics**.
   Anyone who has your phone and a biometric enrolled on it can open the remote window this way.
+- **App updates.** When the main PC runs a newer Aynx than the app, the remote window tells you once, and **Settings** shows **App version** with the new version.
+  Open it and press **Update**. The app downloads that version's APK from the GitHub release and installs it. Android may ask you to confirm once, and closes the app when it is done.
+  The app installs it only if it is the same app, a newer version and signed with the same key. The app never checks for or downloads updates on its own.
+  **Skip this version** stops the notice for that version. The **App version** row stays.
 
 Limits:
 
@@ -354,4 +358,5 @@ Limits:
 - Only the three alerts above arrive that way. Other notifications (a long command finishing, task plan results, the side chat) arrive only while the app's page is running.
   Android pauses it after about five minutes in the background, and some phones pause it within a minute. For those, use [messenger notifications](messenger.md).
 - When the remote window locks (idle auto-lock or the 12-hour limit), the three alerts above keep arriving. Other notifications stop until you unlock it again.
-- The app does not update itself. To update, install the new APK over the old one.
+- Version 0.1.15 of the app cannot update itself. Install the new APK from the [latest release](https://github.com/lzyxion/aynx/releases/latest) over it once.
+- The update follows the main PC's version. If that version's release is not published yet, the download fails and nothing is installed.

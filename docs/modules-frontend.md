@@ -389,8 +389,9 @@ xterm 만들기 → 애드온 → `t.open` 순서 · 공유 거울 `$effect` · 
 | MobileAiSettings.svelte | 폰 설정 › AI 에이전트 — 에이전트 켜기(`setAgentEnabled`) · 채팅 모양 AI 타일 · 여는 모양(채팅 모양이 꺼지면 잠김) · 도구 호출 묶기 | `MobileSettings` | — |
 | MobileMcpSettings.svelte | 폰 설정 › MCP — 보기만. 세션 서버 + 범위별 외부 서버의 이름 · 실리는 에이전트 · 켜짐(`mcpGroups` — 값은 싣지 않는다) | `MobileSettings` | — |
 | MobileSecuritySettings.svelte | 폰 설정 › 보안 — 데스크톱 보안 섹션과 같은 들어가기 관문(`app/vault` 의 `passVaultGate` · 판정 `settings/credentials-view` 의 `vaultGateKind`)을 지난 뒤 볼트 상태 칩 · [잠그기] = 덮개 닫고 가림막 · 무입력 자동 잠금 스테퍼(`IDLE_LOCK_STEPS`) | `MobileSettings` | — |
+| MobileAppUpdate.svelte | 폰 설정 › 앱 업데이트(첫 화면 "이 기기" 맨 아래 "앱 버전" 줄에서 · Aynx 폰 앱 안에서만) — 폰 앱 · 메인 PC 버전 두 줄 · [이 버전 건너뛰기] [업데이트] · 내려받는 중 = 막대 + [취소] · 설치하는 중 = `BusyRing` · 실패 = 상자 + [다시 시도] · 0.1.15 앱 = [릴리스 페이지 열기]. 상태는 `app/app-update` | `MobileSettings` | (mobile-settings-harness ⑮) |
 | MobileRemoteSettings.svelte | 폰 설정 › 원격 접속 — 페어링된 기기(이름 바꾸기 · 다른 기기 폐기는 두 번 누르기) · 모두 끊기 · 원격 접속 끄기(`askConfirm` · 켜기는 메인 PC 만) | `MobileSettings` | — |
-| settings-route.ts | 폰 설정 화면 지도 — 부모 관계(`parentView` · `viewDepth` = 휴대폰 '뒤로' 칸 수) · 메인 PC 설정 섹션 → 폰 화면(`viewForSection` · 폰 화면이 없으면 전체 설정 + 알림) | `parentView` · `viewDepth` · `viewForSection` | settings-route.test.ts |
+| settings-route.ts | 폰 설정 화면 지도(앱 업데이트는 첫 화면 아래) — 부모 관계(`parentView` · `viewDepth` = 휴대폰 '뒤로' 칸 수) · 메인 PC 설정 섹션 → 폰 화면(`viewForSection` · 폰 화면이 없으면 전체 설정 + 알림) | `parentView` · `viewDepth` · `viewForSection` | settings-route.test.ts |
 | settings-view.ts | 폰 전체 설정 하위 화면의 순수 조각 — 터미널 테마 후보 · MCP 보기만 목록 · 페어링 날짜 · 고르지 않은 단계의 스테퍼 · 보안 관문 설명 | `termThemeGroups` · `mcpGroups` · `pairedDay` · `stepAlong` · `MOBILE_GATE_NOTE` | settings-route.test.ts |
 | settings-commit.ts | 폰 전체 설정의 바꾸는 즉시 저장(`createSaveQueue` 하나 · 실패 = `revertSettings` + 알림) | `commitSettings` · `committing` | — |
 | full-settings.svelte.ts | 폰 전체 설정 화면들이 함께 읽는 값 — 에이전트 목록(데스크톱과 같은 출처 셋 · `mergeAgents`) · 지금 설정의 터미널 테마 후보 | `loadPhoneAgents` · `phoneAgents` · `currentTermGroups` | — |
@@ -410,6 +411,15 @@ xterm 만들기 → 애드온 → `t.open` 순서 · 공유 거울 `$effect` · 
 | `ShareSheet.svelte` | 시트 — 미리 보기 · 넣을 곳 줄 · 진행 · 오류 · [버리기]. 폰은 덮개 칸 `"share"`(`app/mobile-sheets`)를 빌리고 넓은 배치는 기록 항목을 하나 쌓는다('뒤로' = 버리기) | `+page`(원격 창만) | share-inbox-harness |
 | `app/viewer-wait.ts` | 폰이 떼어 둔 숨은 타일의 시청자가 다시 붙기를 기다림(공유 받기 · 코드 블록 [터미널에 넣기] 공용) | `retryUntilViewerBack` | — |
 | `app/side-chat-attach.ts` | 사이드 채팅 입력 칸 첨부(파일 · 파일 타일 끌기) — `SideChatFace` · 공유 받기 공용 | `attachSideChatFiles` · `attachSideChatFsDrag` · `sideChatAttachKey` | — |
+
+**앱 업데이트**(원격 창 · Aynx Android 앱 · 2026-12-10) — 폰 앱 버전(다리 `state` 의 `app`)을 메인 PC 버전(`getVersion()` — 폴리필이 관문 ws `hello` 의 값을 준다)과 견주어 낮을 때만 알린다.
+알리기만 하고 받기 · 설치는 사람이 [업데이트]를 누를 때만이다(이음매 `__AYNX_DEVICE__.update` 의 `start(버전)` · 일은 앱의 `AppUpdater` · [전문 13](invariants.md#inv-13) 의 예외).
+
+| 파일 | 한 줄 역할 | 주요 진입점 | 테스트 |
+| --- | --- | --- | --- |
+| `browser/device-update.ts` | 이음매 얇은 층 — 다리 있음 · `app` 읽기(없음/옛 앱/앱) · 상태 읽기 · 버전 숫자만 넘기는 `start` · `cancel` | `deviceApp` · `deviceUpdateState` · `startDeviceUpdate` · `DEVICE_UPDATE_EVENT` | device-update.test.ts |
+| `mobile/app-update.ts` | 순수 — 앱 버전 줄(없음 · 버전만 · 최신 · 업데이트 있음 · 손으로 받기) · 토스트 판정(판마다 이 접속에 한 번 · 건너뛴 판 빼기) · 하위 화면 상태 · 실패 문구 | `appRow` · `shouldToast` · `updateView` · `failText` | app-update.test.ts |
+| `app/app-update.svelte.ts` | 상태 — 부팅 뒤 한 번(원격만) · 가림막 뒤에 토스트 · 토스트 [업데이트] = 폰 배치면 하위 화면, 넓은 배치면 바로 받기(실패는 토스트) · 건너뛴 판 = 기기 `localStorage` · 띄운 판 = `sessionStorage` | `startAppUpdate`(`boot`) · `appUpdateRow` · `appUpdateView` · `beginAppUpdate` · `skipAppVersion` | (하네스) |
 
 **폰 알림 길**(원격 창 · Aynx Android 앱) — 이음매 `__AYNX_DEVICE__.alerts` 가 참이면 앱이 턴 완료 · 권한 대기 · 작업안 승인 대기를 관문에서 직접 받는다.
 `app/os-notify` `deviceTakesAgentAlerts` 가 그것을 읽고, `app/agent-notify` · `app/chat-tile-notify` · `app/pending-plans` 는 그 셋의 OS 알림만 건너뛴다(앱 안 알림은 그대로).

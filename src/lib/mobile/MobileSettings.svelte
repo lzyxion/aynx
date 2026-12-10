@@ -1,5 +1,6 @@
 <!--
   폰 설정 화면 — 전체 화면 덮개. 첫 화면은 "이 기기" 값(이 브라우저의 `localStorage` 에만 산다 · 메인 PC 의 `settings.toml` 에 쓰지 않는다)과 이 기기 관리.
+  Aynx 폰 앱 안에서는 "이 기기" 맨 아래에 앱 버전 줄이 서고, 업데이트가 있으면 앱 업데이트 화면(`MobileAppUpdate`)으로 간다.
   [전체 설정 열기]는 메인 PC 와 함께 쓰는 설정의 폰 화면(`MobileFullSettings` 와 그 아래 `Mobile*Settings`)으로 간다. 데스크톱 설정 창은 폰 폭에서
   깨지므로 폰 배치에서는 뜨지 않는다(`app/dock` 의 `setSettingsOpener`). 지금 화면은 `app/mobile-sheets` 가 쥔다(휴대폰 '뒤로' 의 기록 칸과 함께 센다).
 -->
@@ -55,6 +56,8 @@
   import MobileMcpSettings from "$lib/mobile/MobileMcpSettings.svelte";
   import MobileSecuritySettings from "$lib/mobile/MobileSecuritySettings.svelte";
   import MobileRemoteSettings from "$lib/mobile/MobileRemoteSettings.svelte";
+  import MobileAppUpdate from "$lib/mobile/MobileAppUpdate.svelte";
+  import { appUpdateRow } from "$lib/app/app-update.svelte.js";
   import "$lib/mobile/mobile-settings.css";
 
   const view = $derived(mobileSettingsView());
@@ -70,6 +73,7 @@
     notify: "app.mobile.settings.notify",
     security: "settings.nav.credentials",
     remote: "settings.nav.remote",
+    "app-update": "app.mobile.appUpdate.title",
   };
 
   function go(next: MobileSettingsView): void {
@@ -87,6 +91,7 @@
   const strip = $derived(keyStrip());
   const shown = $derived(visibleStrip(strip));
   const deviceId = remoteDeviceId();
+  const appRow = $derived(appUpdateRow());
 
   const THEME_LABEL: Record<ThemePref, Key> = {
     main: "app.mobile.settings.theme.main",
@@ -198,6 +203,8 @@
       <MobileSecuritySettings />
     {:else if view === "remote"}
       <MobileRemoteSettings />
+    {:else if view === "app-update"}
+      <MobileAppUpdate />
     {:else if view === "keys"}
       <p class="hint">{t("app.mobile.settings.keys.hint")}</p>
       <ul class="panel keys">
@@ -283,6 +290,27 @@
             {/each}
           </div>
         </div>
+        <!-- Aynx 폰 앱 안에서만(다리가 없으면 none). 권할 것이 있을 때만 누를 수 있다 -->
+        {#if appRow.kind === "available" || appRow.kind === "manual"}
+          <button type="button" class="row link" data-app-version={appRow.kind} onclick={() => go("app-update")}>
+            <span class="row-text">
+              <span class="row-name">{t("app.mobile.appUpdate.row")}</span>
+              <span class="row-sub"
+                >{appRow.kind === "available"
+                  ? t("app.mobile.appUpdate.row.available", { version: appRow.version })
+                  : t("app.mobile.appUpdate.row.manual")}</span
+              >
+            </span>
+            <UiIcon name="chevron" size={16} />
+          </button>
+        {:else if appRow.kind !== "none"}
+          <div class="row" data-app-version={appRow.kind}>
+            <span class="row-text">
+              <span class="row-name">{t("app.mobile.appUpdate.row")}</span>
+              <span class="row-sub">{appRow.kind === "latest" ? t("app.mobile.appUpdate.row.latest", { current: appRow.current }) : appRow.current}</span>
+            </span>
+          </div>
+        {/if}
       </div>
 
       <h3 class="label">{t("app.mobile.settings.manage")}</h3>

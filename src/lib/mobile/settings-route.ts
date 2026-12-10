@@ -11,7 +11,8 @@ export type MobileSettingsView =
   | "mcp"
   | "notify"
   | "security"
-  | "remote";
+  | "remote"
+  | "app-update";
 
 const PARENT: Record<Exclude<MobileSettingsView, "main">, MobileSettingsView> = {
   keys: "main",
@@ -24,6 +25,7 @@ const PARENT: Record<Exclude<MobileSettingsView, "main">, MobileSettingsView> = 
   notify: "full",
   security: "full",
   remote: "full",
+  "app-update": "main",
 };
 
 export function parentView(view: MobileSettingsView): MobileSettingsView | null {
