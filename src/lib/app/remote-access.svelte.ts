@@ -140,7 +140,7 @@ export async function refreshRemoteStatus(): Promise<void> {
   if (s) status = s;
 }
 
-// ── 로컬 서버 보기(중계 · 8443) ── 메인 PC 전용 명령들이다(원격 창은 상태만 읽는다)
+// ── 로컬 서버 보기(중계 자리 넷 · 8443–8446) ── 메인 PC 전용 명령들이다(원격 창은 상태만 읽는다)
 
 let relayServe = $state<RemoteServeStatus | null>(null);
 let relayFlow = $state<RelayFlow>({ phase: "idle" });

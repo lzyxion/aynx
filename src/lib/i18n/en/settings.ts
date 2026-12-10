@@ -1817,4 +1817,6 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "remote.relay.chip.other": "Other target",
   "remote.relay.chip.unknown": "Serve unknown",
   "remote.relay.chip.starting": "Opening",
+  "remote.relay.slots.all": "Uses ports {first}–{last}. A remote device can view up to four local servers side by side.",
+  "remote.relay.slots.skipped": "Skipped {ports}. Already in use elsewhere.",
 };

@@ -18,13 +18,35 @@ export interface RemoteStatus {
 export interface RelayStatus {
   /** `[remote] relay` — 메인 PC 에서 켰는가 */
   enabled: boolean;
-  /** 지금 쓸 수 있는가(중계가 듣는다) */
+  /** 지금 쓸 수 있는가(자리 0 이 듣는다) */
   listening: boolean;
-  /** tailnet 쪽 포트(8443) */
+  /** 자리 0 의 tailnet 쪽 포트(8443) */
   publicPort: number;
-  /** 127.0.0.1 포트 */
+  /** 자리 0 의 127.0.0.1 포트 */
   port: number;
+  /** 자리 넷(8443–8446) — Rust 는 늘 싣는다(시험 표본은 빼기도 한다) */
+  slots?: RelaySlotStatus[];
   error?: string;
+}
+
+/** Rust `relay::RelaySlotStatus` */
+export interface RelaySlotStatus {
+  publicPort: number;
+  port: number;
+  listening: boolean;
+  /** 표를 낼 수 있는 자리(리스너가 돌고 serve 가 우리 것) */
+  ready: boolean;
+}
+
+export type RelaySlotsNote = { kind: "all"; first: number; last: number } | { kind: "skipped"; ports: number[] };
+
+/** 스위치 줄 아래 한 줄 — 켜졌고 자리 0 이 들을 때만. 모든 자리가 섰으면 그 범위, 아니면 건너뛴 자리의 포트 */
+export function relaySlotsNote(relay: RelayStatus | undefined): RelaySlotsNote | null {
+  const slots = relay?.slots ?? [];
+  if (!relay?.enabled || !relay.listening || slots.length === 0) return null;
+  const skipped = slots.filter((s) => !s.ready).map((s) => s.publicPort);
+  if (skipped.length > 0) return { kind: "skipped", ports: skipped };
+  return { kind: "all", first: slots[0]!.publicPort, last: slots[slots.length - 1]!.publicPort };
 }
 
 /** Rust `RelayOff` — 끄기는 serve 를 못 거둬도 칸을 끄고 중계를 멈춘다 */
@@ -92,7 +114,7 @@ export function connectRowState(i: ConnectRowInput): ConnectRow {
   return { state: "ready" };
 }
 
-// ── 로컬 서버 보기(중계 · 8443) ──
+// ── 로컬 서버 보기(중계 자리 넷 · 8443–8446 — 스위치 · 확인 · 오류는 자리 0 인 8443 의 것) ──
 
 export type RelayFlow =
   | { phase: "idle" }

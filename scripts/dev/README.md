@@ -348,7 +348,9 @@ node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400
   자리 표시 + 안내 D 탭 더하기 = `mirror_request{queryTabs}` · 데이터 탭 셀 편집 → `db_edit_apply` C 내 회차 `moved` 무시 · 남의 회차 = 자리 표시 · `db_close` 없음 · 폰 400 = 자리 표시가 화면 안
 - 원격 창 브라우저 타일(판 2b · 로컬 서버 보기) — 루프백 http 의 [여기서 보기] · [새 탭에서 열기] · 새 탭 순서(빈 창 → 표 → `opener` 끊기) ·
   틀(`sandbox` 에 `allow-top-navigation` · `allow-popups-to-escape-sandbox` 없음 · `src` = 표) · 새로고침 · 닫기 · 거절 = 누르기 전 + 오류 줄 ·
-  한 창에 대상 하나(다른 대상이 가져가면 앞 타일은 안내 글 · 같은 대상 둘은 함께 · 링크로 다른 대상을 열면 걷힘) · 꺼짐 · 링크. 표는
+  자리마다 대상 하나(가짜 `__pickSlot` — 다른 대상 둘은 나란히 · `__slotCap = 1` 이면 다른 대상이 가져가고 앞 타일은 누르기 전 · 같은 대상 둘은 함께 ·
+  링크는 빈 자리가 있으면 틀 그대로, 자리를 갈아 끼우면 걷힘) · 꺼짐 · 링크 ·
+  메인 PC 가 연 로컬 html 타일(H1 — 같은 단추 둘 · html 안내 글 · 표는 그 `file:///` 주소 · 틀 제목에 파일 이름). 표는
   `window.__ticketUrl`(없으면 `127.0.0.1:9` — 틀이 바깥으로 나가지 않는다) · `window.__ticketReject` 로 고른다. 틀 안을 눌렀을 때의 초점 타일은 관찰만
 - 로컬 서버 열기 상자(L · `LocalServerBox`) — 원격 창 팔레트 `>로컬` → 상자 → `5173` Enter = 같은 새 탭 길(표 `http://localhost:5173/` 한 번) · 최근 줄
   (`localStorage` `aynx.remote.relayRecent` · 표가 거절된 주소는 넣지 않음) · 최근 줄 클릭 · 잘못된 글(`192.168.0.10:3000` · `https://localhost`)은 창 없이 까닭 줄 ·

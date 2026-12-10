@@ -3,6 +3,7 @@
   // 메인 PC 의 연결을 넘겨받는다 — 한 번에 한쪽만), 모르는 종류는 [원격에서 따로 열기](새 열쇠)다(`mirror/tile-policy`).
   // 브라우저 타일은 페이지가 메인 PC 창의 자식 창이라 거울에 없다 — 따로 열기 대신 이 기기의 브라우저로 연다. 메인 PC 의 루프백 http 는
   // 이 기기에서 그대로 열면 이 기기 자신을 가리키므로 "로컬 서버 보기" 중계로만 연다(새 탭 · 이 타일 안의 틀 — `app/local-relay`).
+  // 메인 PC 가 연 로컬 html(`file:///C:/…`)도 같은 단추 둘로 중계해 연다(그 폴더를 읽기만). 시작 화면에서 적은 주소는 루프백 http 뿐이다.
   // 경고: 틀의 `sandbox` 에 `allow-top-navigation*` · `allow-popups-to-escape-sandbox` 를 넣지 않는다 — 중계된 페이지가 원격 창을 다른 곳으로 보낸다.
   // 빈 브라우저 타일(원격 창이 독 · 팔레트로 연 것)은 "로컬 서버 보기" 시작 화면이다. 적은 주소는 메인 PC 타일로 보내지 않는다 — 이 창의
   // 메모리 · 이 브라우저의 최근 목록에만 남는다.
@@ -21,7 +22,7 @@
   import { mobileLayout } from "$lib/app/mobile.svelte.js";
   import { focusedPane } from "$lib/app/tabs.svelte.js";
   import { webHost } from "$lib/web/url";
-  import { relayAuthority, relayTarget } from "$lib/web/relay";
+  import { relayKeyLabel, relayView, relayViewKey } from "$lib/web/relay";
   import { parseRelayInput, relayLabel } from "$lib/web/relay-input";
   import type { PaneSpec } from "$lib/session";
 
@@ -48,8 +49,15 @@
 
   /** 틀이 보는 주소 — 시작 화면이면 거기서 연 주소 */
   const relayUrl = $derived(blank ? startUrl : webUrl);
-  const target = $derived(web ? relayTarget(relayUrl) : null);
+  /** 시작 화면에서 연 것은 루프백 서버만 — 원격의 사람이 적은 글로 메인 PC 의 파일을 열지 않는다 */
+  const target = $derived.by(() => {
+    if (!web) return null;
+    const v = relayView(relayUrl);
+    return blank && v?.kind !== "server" ? null : v;
+  });
   const local = $derived(target !== null);
+  const page = $derived(target?.kind === "page");
+  const targetLabel = $derived(target === null ? "" : relayKeyLabel(relayViewKey(target)));
   const relay = $derived(local ? relayTileOf(pane.id, relayUrl) : ({ kind: "off" } as const));
   let relayError = $state<string | null>(null);
 
@@ -86,7 +94,7 @@
     });
   });
 
-  // 다른 대상에 밀려났거나 중계가 꺼졌거나 타일이 숨었다 — 누르기 전 화면으로
+  // 그 자리의 대상이 바뀌었거나 중계가 꺼졌거나 타일이 숨었다 — 누르기 전 화면으로
   $effect(() => {
     if (src === null) return;
     if (relay.kind !== "viewing" || !shown) close();
@@ -201,7 +209,7 @@
   <div class="relay-view" data-mirror-relay-viewing>
     <div class="relay-bar" role="toolbar" aria-label={t("pane.mirror.relay.bar")} data-mirror-relay-bar>
       <span class="where" title={viewUrl}
-        ><UiIcon name="globe" size={13} /><b>{relayAuthority(target)}</b><span class="via">· {t("pane.mirror.relay.via")}</span></span
+        ><UiIcon name="globe" size={13} /><b>{targetLabel}</b><span class="via">· {t("pane.mirror.relay.via")}</span></span
       >
       <button
         type="button"
@@ -235,7 +243,7 @@
         bind:this={frame}
         class="relay-frame"
         {src}
-        title={t("pane.mirror.relay.frame", { target: relayAuthority(target) })}
+        title={t(page ? "pane.mirror.relay.pageFrame" : "pane.mirror.relay.frame", { target: targetLabel })}
         sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
         allow=""
         referrerpolicy="no-referrer"
@@ -302,19 +310,15 @@
       <button type="button" class="take" onclick={() => takeOverTile(pane.id)} data-mirror-take>{t("pane.mirror.take.open")}</button>
     {:else if web}
       {#if webUrl}<p class="detail url">{webUrl}</p>{/if}
-      {#if relay.kind === "idle" || relay.kind === "other" || relay.kind === "viewing"}
-        {#if relay.kind === "other"}
-          <p class="body" data-mirror-relay-other>{t("pane.mirror.relay.other", { target: relay.viewing })}</p>
-        {:else}
-          <p class="body">{t("pane.mirror.relay.body")}</p>
-        {/if}
+      {#if relay.kind === "idle" || relay.kind === "viewing"}
+        <p class="body">{t(page ? "pane.mirror.relay.pageBody" : "pane.mirror.relay.body")}</p>
         <div class="actions">
           <button type="button" class="take" disabled={busy} onclick={() => void view(webUrl)} data-mirror-relay-view>{t("pane.mirror.relay.view")}</button>
           <button type="button" class="open" onclick={() => openRelay(webUrl)} data-mirror-relay-open>{t("pane.mirror.relay.newTab")}</button>
         </div>
         {#if relayError}<p class="body error" role="alert" data-mirror-relay-error>{relayError}</p>{/if}
       {:else if local}
-        <p class="body" data-mirror-relay-off>{t("pane.mirror.relay.off")}</p>
+        <p class="body" data-mirror-relay-off>{t(page ? "pane.mirror.relay.pageOff" : "pane.mirror.relay.off")}</p>
       {:else}
         <p class="body">{t("pane.mirror.web.body")}</p>
         {#if webHost(webUrl) !== ""}

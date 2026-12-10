@@ -99,13 +99,19 @@ pub const fn remote_port(dev: bool) -> u16 {
     }
 }
 
-/// "로컬 서버 보기" 중계 리스너의 127.0.0.1 포트 — `tailscale serve --https=8443` 이 가리킨다. 관문 기본 포트 둘과 겹치지 않게 그 뒤에 둔다.
-pub const fn relay_port(dev: bool) -> u16 {
+/// "로컬 서버 보기" 중계 리스너 넷의 127.0.0.1 포트(자리 순서) — 자리 `i` 를 `tailscale serve --https=844(3+i)` 가 가리킨다. 자리 0 은
+/// 처음부터 쓰던 값이라 바꾸지 않는다(이미 걸린 serve 가 그대로 맞게). 두 인스턴스 · 관문 기본 포트 둘과 서로 겹치지 않는다.
+pub const fn relay_ports(dev: bool) -> [u16; 4] {
     if dev {
-        47824
+        [47824, 47826, 47828, 47830]
     } else {
-        47823
+        [47823, 47825, 47827, 47829]
     }
+}
+
+/// 자리 `slot`(0..4)의 리스너 포트.
+pub const fn relay_port(dev: bool, slot: usize) -> u16 {
+    relay_ports(dev)[slot]
 }
 
 pub const WINDOW_TITLE: &str = window_title(DEV);
@@ -134,6 +140,32 @@ pub fn data_root() -> Option<PathBuf> {
 
 pub fn home_root() -> Option<PathBuf> {
     Some(dirs::home_dir()?.join(home_dir_name(DEV)))
+}
+
+/// `tauri.conf.json` 의 `identifier`(릴리스) — 개발 빌드는 [`apply_to_context`] 가 `-dev` 를 붙인다. 시험이 맞춰 본다.
+const IDENTIFIER: &str = "io.github.lzyxion.aynx";
+
+/// 앱이 쥔 폴더 뿌리 전부 — 두 인스턴스의 설정 · 데이터 · 홈 폴더와 앱 로컬 데이터(WebView2 프로필). 볼트 · 토큰 · 메신저 파일 · 첨부 ·
+/// 세션 로그가 모두 이 아래다. 앱 밖으로 파일을 내주는 길(원격 중계의 폴더 대상)은 이 아래를 내주지 않는다. 없는 폴더도 담는다.
+pub fn owned_roots() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for dev in [false, true] {
+        if let Some(d) = dirs::config_dir() {
+            out.push(d.join(app_dir_name(dev)));
+        }
+        if let Some(d) = dirs::data_dir() {
+            out.push(d.join(app_dir_name(dev)));
+        }
+        if let Some(d) = dirs::home_dir() {
+            out.push(d.join(home_dir_name(dev)));
+        }
+        if let Some(d) = dirs::data_local_dir() {
+            out.push(d.join(if dev { format!("{IDENTIFIER}-dev") } else { IDENTIFIER.to_string() }));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// 브라우저 타일 페이지의 WebView2 사용자 폴더 이름 — 앱 웹뷰의 폴더(`EBWebView`) 옆.
@@ -357,6 +389,21 @@ mod tests {
         let conf: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
         assert_eq!(conf["app"]["windows"][0]["additionalBrowserArgs"].as_str(), Some(APP_BROWSER_ARGS));
+    }
+
+    /// 앱 로컬 데이터 폴더(`%LOCALAPPDATA%\<identifier>` — WebView2 프로필)도 앱이 쥔 뿌리다.
+    #[test]
+    fn owned_roots_cover_both_instances_and_the_app_local_data_dir() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(conf["identifier"].as_str(), Some(IDENTIFIER));
+        let roots = owned_roots();
+        for dev in [false, true] {
+            assert!(roots.iter().any(|r| r.ends_with(app_dir_name(dev))), "{roots:?}");
+            assert!(roots.iter().any(|r| r.ends_with(home_dir_name(dev))), "{roots:?}");
+        }
+        assert!(roots.iter().any(|r| r.ends_with(IDENTIFIER)), "{roots:?}");
+        assert!(roots.iter().any(|r| r.ends_with(format!("{IDENTIFIER}-dev"))), "{roots:?}");
     }
 
     #[test]

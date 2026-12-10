@@ -41,8 +41,14 @@ fn host_must_be_the_configured_ts_net_name() {
     // 없음 · 둘
     assert_eq!(check_request(&Method::GET, "/", &[], None, &a), Err(Reject::Host));
     assert_eq!(check_request(&Method::GET, "/", &[HOST, HOST], None, &a), Err(Reject::Host));
-    // 중계 공개 포트(8443)로 온 요청은 관문 것이 아니다 — 중계된 페이지와 같은 출처다.
-    for relay in ["mypc.tailnet-abcd.ts.net:8443", "MyPC.Tailnet-ABCD.ts.net:08443"] {
+    // 중계 자리의 공개 포트(8443–8446)로 온 요청은 관문 것이 아니다 — 중계된 페이지와 같은 출처다.
+    for relay in [
+        "mypc.tailnet-abcd.ts.net:8443",
+        "MyPC.Tailnet-ABCD.ts.net:08443",
+        "mypc.tailnet-abcd.ts.net:8444",
+        "mypc.tailnet-abcd.ts.net:8445",
+        "mypc.tailnet-abcd.ts.net:8446",
+    ] {
         assert_eq!(check_request(&Method::GET, "/", &[relay], None, &a), Err(Reject::Host), "{relay}");
         let origin = format!("https://{relay}");
         assert_eq!(check_request(&Method::POST, "/remote/unlock", &[relay], Some(&origin), &a), Err(Reject::Host), "{relay}");
@@ -258,11 +264,16 @@ fn gateway_csp_frames_only_the_relay_origin() {
     use super::relay_rules::relay_frame_sources;
     use super::static_files::with_frame_src;
     let csp = conf_csp();
-    let named = gateway_csp(&with_frame_src(&csp, &relay_frame_sources(Some("mypc.tailnet-abcd.ts.net"), false, 47823)), &[]);
-    assert!(named.split("; ").any(|d| d == "frame-src https://mypc.tailnet-abcd.ts.net:8443"), "{named}");
+    let named = gateway_csp(&with_frame_src(&csp, &relay_frame_sources(Some("mypc.tailnet-abcd.ts.net"), false, &[47823, 47825, 47827, 47829])), &[]);
+    let h = "https://mypc.tailnet-abcd.ts.net";
+    let want = format!("frame-src {h}:8443 {h}:8444 {h}:8445 {h}:8446");
+    assert!(named.split("; ").any(|d| d == want), "{named}");
     assert!(named.split("; ").any(|d| d == "frame-ancestors 'none'"), "{named}");
-    let dev = gateway_csp(&with_frame_src(&csp, &relay_frame_sources(None, true, 47824)), &[]);
-    assert!(dev.split("; ").any(|d| d == "frame-src http://127.0.0.1:47824 http://localhost:47824"), "{dev}");
+    let dev = gateway_csp(&with_frame_src(&csp, &relay_frame_sources(None, true, &[47824, 47826])), &[]);
+    assert!(
+        dev.split("; ").any(|d| d == "frame-src http://127.0.0.1:47824 http://localhost:47824 http://127.0.0.1:47826 http://localhost:47826"),
+        "{dev}"
+    );
     // 기존 출처 뒤에 덧붙이고, 없으면 새로 만든다.
     let src = vec!["https://r:8443".to_string()];
     let with = Csp::Policy("default-src 'self'; frame-src https://x".to_string());
@@ -346,6 +357,7 @@ fn status_serializes_for_the_ui() {
             listening: false,
             public_port: 8443,
             port: 47823,
+            slots: vec![relay::RelaySlotStatus { public_port: 8444, port: 47825, listening: true, ready: false }],
             error: None,
         },
     };
@@ -353,8 +365,11 @@ fn status_serializes_for_the_ui() {
     assert_eq!(
         v,
         serde_json::json!({"enabled": true, "listening": true, "port": 47821, "host": HOST, "funnel": "unknown", "tailscaleCli": true, "error": "x",
-            "relay": {"enabled": true, "listening": false, "publicPort": 8443, "port": 47823}})
+            "relay": {"enabled": true, "listening": false, "publicPort": 8443, "port": 47823,
+                "slots": [{"publicPort": 8444, "port": 47825, "listening": true, "ready": false}]}})
     );
+    let d = serde_json::to_value(relay::RelayStatus::default()).unwrap();
+    assert_eq!(d["slots"].as_array().map(Vec::len), Some(4), "{d}");
     let v = serde_json::to_value(RemoteStatus::default()).unwrap();
     assert!(v.get("error").is_none());
 }

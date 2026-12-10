@@ -21,7 +21,7 @@
 //   D 탭 더하기 = `mirror_request{queryTabs}` · 데이터 탭 셀 편집 → [적용] = `db_edit_apply`
 //   C 내 회차의 `moved` 는 무시 · 남의 회차(`remote:false`) = 자리 표시로 · `db_close` 없음 · 다시 [가져오기] 가 된다
 // 원격 창 브라우저 타일(판 2b · 2026-12-07 로컬 서버 보기) — 루프백 http 자리 표시의 단추 둘([여기서 보기] · [새 탭에서 열기]) · 꺼짐 글 ·
-//   표 → 새 창 순서 · 타일 안의 틀(sandbox · src = 표) · 새로고침 · 닫기 · 한 창에 대상 하나(가져가기 · 같은 대상 함께) · 링크도 같은 길
+//   표 → 새 창 순서 · 타일 안의 틀(sandbox · src = 표) · 새로고침 · 닫기 · 자리마다 대상 하나(넷 나란히 · 자리 하나면 가져가기 · 같은 대상 함께) · 링크도 같은 길
 //   L 로컬 서버 열기 상자(2026-12-08) — 팔레트 `>로컬` → 상자 → `5173` Enter = 같은 새 탭 길 · 최근 줄(연 것만) · 잘못된 글 = 까닭 줄 · 꺼짐 = 안내
 //   S 브라우저 타일(2026-12-08 2단계) — 독의 브라우저 단추 = openPane(web · 주소 없음) 한 번 · 빈 타일 = 시작 화면(Enter = 여기서 보기 · ✕ · 새 탭 ·
 //     잘못된 글 · 최근 칩 · 다시 서면 마지막 글 · 꺼짐) · 메인 PC 가 주소를 넣으면 지금의 자리 표시로
@@ -32,7 +32,7 @@
 //
 //   node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400x900 [-- --only=relay]
 //     → <outdir>/qt1-remote-placeholder.png · qt2-remote-taken.png · qt3-main-lent.png · qt4-phone-placeholder.png ·
-//       qt5-remote-relay-placeholder.png · qt6-remote-relay-off.png · qt7-remote-relay-view.png · qt8-remote-relay-other.png ·
+//       qt5-remote-relay-placeholder.png · qt6-remote-relay-off.png · qt7-remote-relay-view.png · qt8-remote-relay-side.png ·
 //       qt9-phone-relay-placeholder.png · qt10-phone-relay-view.png · qt11~qt14(로컬 서버 열기 상자 — 풀이 · 최근 · 잘못된 글 · 꺼짐) ·
 //       qt15-phone-local-server-box.png · qt16~qt18(브라우저 타일 시작 화면 — 풀이 · 보는 중 · 꺼짐) · qt19-phone-web-start.png
 //   `--only=relay` = 판 2b 와 폰의 로컬 서버 보기만(qt1~qt4 없음)
@@ -192,7 +192,23 @@ const stub = (remote) => `
   let nextHandle = 1;
   const dbs = new Map();
   window.__lastLease = 0; window.__takeBusy = false; window.__lentOpen = false;
-  window.__relay = { enabled: true, listening: true, publicPort: 8443, port: 47830 }; window.__ticketReject = null;
+  window.__relay = { enabled: true, listening: true, publicPort: 8443, port: 47824 }; window.__ticketReject = null;
+  // 중계 자리 흉내(Rust pick_slot) — 같은 대상 = 그 자리 · 빈 자리 · 다 차면 가장 오래 건 자리. 선 자리 수는 window.__slotCap
+  window.__slotCap = 4; window.__placed = []; let placedAt = 0;
+  window.__pickSlot = (url) => {
+    const key = url.startsWith('file:') ? url : new URL(url).host;
+    const ports = [8443, 8444, 8445, 8446].slice(0, window.__slotCap);
+    const live = window.__placed.filter((p) => ports.includes(p.port));
+    let hit = live.find((p) => p.key === key);
+    if (!hit) {
+      const free = ports.find((port) => !live.some((p) => p.port === port));
+      const port = free ?? live.slice().sort((a, b) => a.at - b.at)[0].port;
+      window.__placed = window.__placed.filter((p) => p.port !== port);
+      hit = { port, key, at: ++placedAt };
+      window.__placed.push(hit);
+    }
+    return hit.port;
+  };
   const NONE = () => ({ id: 0, state: 'none', statements: 0, idleLimitMs: 600000, warnMs: 60000, warn: false });
   const COLS = ${q(COLS)};
   const ORDERS = Array.from({ length: 40 }, (_, k) => { const i = k + 1; return [i, 'cust-' + i, i % 3 === 0 ? 'paid' : 'pending', String(i * 100) + '.00', 'memo ' + i]; });
@@ -292,7 +308,7 @@ const stub = (remote) => `
       // 로컬 서버 보기(판 2b) — 중계 상태는 \`window.__relay\` · 표는 \`window.__ticketReject\` 면 그 문구로 거절
       if (cmd === 'remote_status') return Promise.resolve({ enabled: true, listening: true, port: 47821, host: '', funnel: 'off', tailscaleCli: true, relay: window.__relay });
       if (cmd === 'remote_relay_ticket') return window.__ticketReject ? Promise.reject(window.__ticketReject)
-        : Promise.resolve({ url: window.__ticketUrl ?? 'http://127.0.0.1:9/.aynx-relay/open?t=T1', target: 'localhost:5173' });
+        : Promise.resolve({ url: window.__ticketUrl ?? 'http://127.0.0.1:9/.aynx-relay/open?t=T1', target: 'localhost:5173', publicPort: window.__pickSlot(args.url) });
       if (cmd === 'plugin:opener|open_url') return Promise.resolve(null);
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false, mark_after_secs: 1 }, app: { status_bar: 'bottom', tile_header: 'always' },
         automation: { auto_approve: false }, projects: { start_screen: 'off' } });
@@ -616,8 +632,8 @@ if (ONLY === null) {
 //      referrerpolicy no-referrer · src = 표 주소) · 얇은 줄(대상 · 새로고침 · 새 탭 · 닫기) · 저절로 띄우지 않음
 //   V2 새로고침 = 처음 주소로 표를 다시 받아 새 틀 · 거절 = 누르기 전 화면 + 오류 줄
 //   V3 닫기 = 누르기 전 화면(틀 없음)
-//   V4 다른 대상 가져가기 — 앞 타일은 누르기 전 + "이 기기는 지금 … 을 보고 있습니다." · 단추 둘 그대로 · 같은 대상 타일 둘은 함께
-//   V5 링크 · 새 탭으로 다른 대상을 열면 틀이 걷힌다 · 같은 대상이면 그대로
+//   V4 자리 넷 — 다른 대상 둘은 나란히 · 선 자리가 하나면 다른 대상이 가져가고 앞 타일은 누르기 전(안내 글 없음) · 같은 대상 타일 둘은 함께
+//   V5 링크 · 새 탭 — 같은 대상이면 그대로 · 빈 자리가 있으면 다른 대상도 틀을 걷지 않음 · 그 자리를 갈아 끼우면 걷힌다
 //   R4 중계 꺼짐(5초 폴링) = 안내 글만 · 단추 없음(보던 틀도 걷힘)
 //   R5 루프백이 아닌 주소 = 지금 그대로([이 기기에서 열기] = 그 주소를 noopener 로)
 //   R6 링크(openWebLink) — 중계 켜짐 = 같은 길 · 꺼진 줄 알면 지금 그대로(opener|open_url)
@@ -723,24 +739,53 @@ await sleep(200);
 check("V3 닫기 = 누르기 전 화면(틀 없음 · 단추 둘 · 안내 글)", [await ev(`!${FRAME}`), await ev(`!!${RELAY_VIEW} && !!${RELAY_OPEN}`),
   await ev(`(${PH}?.querySelector('.body')?.textContent ?? '').trim()`)], [true, true, "메인 PC 의 로컬 서버입니다. 이 기기에서 메인 PC 를 거쳐 엽니다."]);
 
-// V4 다른 대상 가져가기 · 같은 대상은 함께
+// H1 메인 PC 가 연 로컬 html 타일 — 같은 단추 둘 · html 안내 글 · [새 탭에서 열기] = 그 file 주소로 표 한 번
+const PAGE_URL = "file:///C:/proj/out/report.html";
+await pushMirror(WEB(PAGE_URL, "home-wh", "report.html"));
+check("H1 로컬 html 타일 = 단추 둘", await waitFor(`!!${IN_BOX("home-wh", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wh", "[data-mirror-relay-open]")}`, 8000), true);
+check("H1 html 안내 글", await ev(`(${BOX("home-wh")}?.querySelector('.body')?.textContent ?? '').trim()`),
+  "메인 PC 의 html 파일입니다. 이 기기에서 메인 PC 를 거쳐 읽기 전용으로 엽니다.");
+await ev(`window.__opened = []; true`);
+c0 = await callCount();
+await domClick(IN_BOX("home-wh", "[data-mirror-relay-open]"));
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+check("H1 [새 탭에서 열기] = 빈 창 → 표(그 file 주소) → 표 주소", [await opened(), await callsSince("remote_relay_ticket", c0)],
+  [[[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]], [{ url: PAGE_URL }]]);
+await clickEl(IN_BOX("home-wh", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wh", "[data-mirror-relay-frame]")}`, 3000);
+check("H1 [여기서 보기] = 틀 · 제목에 파일 이름", (await frameShape(IN_BOX("home-wh", "[data-mirror-relay-frame]")))?.title ?? null, "메인 PC 의 html 파일 report.html");
+await ev(`window.__opened = []; true`);
+
+// V4 자리 넷 — 다른 대상 둘은 나란히 · 선 자리가 하나면 가져가기 · 같은 대상은 함께
+await ev(`window.__placed = []; window.__slotCap = 4; true`);
 await pushMirror(WEB(LOCAL_URL, "home-wa", "App A"), WEB("http://localhost:8080/", "home-wb", "API B"));
 await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wb", "[data-mirror-relay-view]")}`, 8000);
 await clickEl(IN_BOX("home-wa", "[data-mirror-relay-view]"));
 await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`, 3000);
 check("V4 (준비) A 가 5173 을 보는 중 · B 는 누르기 전", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`), await ev(`!!${IN_BOX("home-wb", "[data-mirror-relay-view]")}`)], [true, true]);
 await clickEl(IN_BOX("home-wb", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wb", "[data-mirror-relay-frame]")}`, 3000);
+await sleep(200);
+check("V4 자리 넷 — B(8080)는 다른 자리 · A 와 B 가 나란히", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`), await ev(`!!${IN_BOX("home-wb", "[data-mirror-relay-frame]")}`),
+  await ev(`window.__placed.map((p) => p.port + '=' + p.key).sort().join(' ')`)], [true, true, "8443=localhost:5173 8444=localhost:8080"]);
+await shot("qt8-remote-relay-side.png");
+// 선 자리가 하나(8444–8446 을 건너뛴 경우) — 한 대상씩 가져가기
+await domClick(`${BOX("home-wa")}?.querySelector('[data-mirror-relay-close]')`);
+await domClick(`${BOX("home-wb")}?.querySelector('[data-mirror-relay-close]')`);
+await ev(`window.__placed = []; window.__slotCap = 1; true`);
+await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wb", "[data-mirror-relay-view]")}`, 3000);
+await clickEl(IN_BOX("home-wa", "[data-mirror-relay-view]"));
+await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`, 3000);
+await clickEl(IN_BOX("home-wb", "[data-mirror-relay-view]"));
 await waitFor(`!!${IN_BOX("home-wb", "[data-mirror-relay-frame]")} && !${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`, 3000);
 const v4 = await evj(`JSON.stringify({ aFrame: !!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}, bFrame: !!${IN_BOX("home-wb", "[data-mirror-relay-frame]")},
-  aOther: (${IN_BOX("home-wa", "[data-mirror-relay-other]")}?.textContent ?? '').trim(), aButtons: !!${IN_BOX("home-wa", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wa", "[data-mirror-relay-open]")} })`);
-check("V4 B 가 8080 을 가져감 — A 는 누르기 전 + 다른 대상 안내 · 단추 둘 그대로", v4, {
-  aFrame: false, bFrame: true, aOther: "이 기기는 지금 localhost:8080 을 보고 있습니다. 한 번에 서버 하나만 봅니다.", aButtons: true,
-});
-await shot("qt8-remote-relay-other.png");
+  aButtons: !!${IN_BOX("home-wa", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wa", "[data-mirror-relay-open]")} })`);
+check("V4 자리 하나 — B 가 8443 을 가져감 · A 는 누르기 전 · 단추 둘 그대로", v4, { aFrame: false, bFrame: true, aButtons: true });
 await clickEl(IN_BOX("home-wa", "[data-mirror-relay-view]"));
 await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")} && !${IN_BOX("home-wb", "[data-mirror-relay-frame]")}`, 3000);
-check("V4 A 를 다시 누르면 가져온다 — B 는 다른 대상 안내", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`),
-  await ev(`(${IN_BOX("home-wb", "[data-mirror-relay-other]")}?.textContent ?? '').includes('localhost:5173')`)], [true, true]);
+check("V4 A 를 다시 누르면 가져온다 — B 는 누르기 전", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`),
+  await ev(`!!${IN_BOX("home-wb", "[data-mirror-relay-view]")}`)], [true, true]);
+await ev(`window.__slotCap = 4; true`);
 // 같은 대상 둘
 await pushMirror(WEB(LOCAL_URL, "home-wa", "App A"), WEB("http://localhost:5173/docs", "home-wc", "Docs C"));
 await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-view]")} && !!${IN_BOX("home-wc", "[data-mirror-relay-view]")}`, 8000);
@@ -771,10 +816,17 @@ await ev(`window.__opened = []; (async () => { (await ${LINKS}).openWebLink('htt
 await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
 await sleep(200);
 check("V5 링크 — 같은 대상(5173) = 두 틀 그대로", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`), await ev(`!!${IN_BOX("home-wc", "[data-mirror-relay-frame]")}`)], [true, true]);
+// 빈 자리가 있으면 다른 대상(9000)은 제 자리로 — 틀은 그대로
+await ev(`window.__opened = []; (async () => { (await ${LINKS}).openWebLink('http://localhost:9000/'); return true; })()`);
+await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 2`, 3000);
+await sleep(200);
+check("V5 링크 — 빈 자리가 있으면 다른 대상(9000)도 두 틀 그대로", [await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`), await ev(`!!${IN_BOX("home-wc", "[data-mirror-relay-frame]")}`)], [true, true]);
+// 선 자리 하나 = 그 자리를 갈아 끼움
+await ev(`window.__slotCap = 1; window.__placed = window.__placed.filter((p) => p.port === 8443); true`);
 await ev(`window.__opened = []; (async () => { (await ${LINKS}).openWebLink('http://localhost:8080/x'); return true; })()`);
 await waitFor(`!${FRAME}`, 3000);
-check("V5 링크 — 다른 대상(8080) = 두 틀 걷힘 · 누르기 전 안내(다른 대상 안내 아님)", [await ev(`!${FRAME}`), await ev(`!document.querySelector('[data-mirror-relay-other]')`),
-  await ev(`document.querySelectorAll('[data-mirror-relay-view]').length`)], [true, true, 2]);
+check("V5 링크 — 자리 하나에서 다른 대상(8080) = 두 틀 걷힘 · 누르기 전", [await ev(`!${FRAME}`),
+  await ev(`document.querySelectorAll('[data-mirror-relay-view]').length`)], [true, 2]);
 await clickEl(IN_BOX("home-wa", "[data-mirror-relay-view]"));
 await waitFor(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`, 3000);
 await ev(`window.__opened = []; true`);
@@ -783,6 +835,7 @@ await waitFor(`window.__opened.length === 1 && window.__opened[0].log.length >= 
 await sleep(200);
 check("V5 줄의 [새 탭] = 처음 주소로 새 창 · 같은 대상이라 틀 그대로", [await opened(), await ev(`!!${IN_BOX("home-wa", "[data-mirror-relay-frame]")}`)],
   [[[["open", "about:blank", "_blank", null], ["go", TICKET_URL, true]]], true]);
+await ev(`window.__slotCap = 4; true`);
 
 // R4 중계 꺼짐 — 보던 틀도 걷힌다
 await ev(`window.__relay = { ...window.__relay, enabled: false, listening: false }; true`);

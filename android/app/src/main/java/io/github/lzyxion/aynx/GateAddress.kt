@@ -14,9 +14,10 @@ object GateAddress {
     private const val TS_NET = ".ts.net"
     private val LOOPBACK = setOf("127.0.0.1", "localhost")
     private val LABEL = Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?")
-    private const val RELAY_PUBLIC_PORT = 8443
-    /** 데스크톱 릴리스 · 개발 빌드의 중계 리스너 포트. */
-    private val RELAY_LOOPBACK_PORTS = setOf(47823, 47824)
+    /** 중계 자리 넷의 tailnet 포트(`relay_rules::Slot`). */
+    private val RELAY_PUBLIC_PORTS = 8443..8446
+    /** 데스크톱 릴리스 · 개발 빌드의 중계 리스너 포트(`instance::relay_ports` 의 두 벌). */
+    private val RELAY_LOOPBACK_PORTS = setOf(47823, 47825, 47827, 47829, 47824, 47826, 47828, 47830)
 
     /** 받을 수 없는 주소면 `null`. [allowLoopbackHttp] 는 디버그 빌드만 켠다. */
     fun normalize(input: String, allowLoopbackHttp: Boolean): String? {
@@ -61,8 +62,8 @@ object GateAddress {
 
     /**
      * [url] 이 관문 [gate](정규화된 출처)의 "로컬 서버 보기" 중계 주소인가. 서버 `remote_relay_ticket` 이 내는 출처와 같은 꼴만 받는다:
-     * 관문과 같은 이름의 https 8443(`relay_rules::PUBLIC_PORT`), 그리고 [allowLoopbackHttp] 일 때 루프백 http 관문과 같은 이름의
-     * 중계 리스너 포트(`instance::relay_port` 의 둘 — 관문에 이름이 없으면 서버가 `http://127.0.0.1:<그 포트>` 를 낸다).
+     * 관문과 같은 이름의 https 8443–8446(중계 자리 넷), 그리고 [allowLoopbackHttp] 일 때 루프백 http 관문과 같은 이름의
+     * 중계 리스너 포트(`instance::relay_ports` — 관문에 이름이 없으면 서버가 `http://127.0.0.1:<그 포트>` 를 낸다).
      * 관문 자신과 사용자 정보가 든 주소는 아니다.
      */
     fun isRelay(url: String, gate: String, allowLoopbackHttp: Boolean): Boolean {
@@ -75,7 +76,7 @@ object GateAddress {
         val gHost = g.host?.lowercase(Locale.ROOT) ?: return false
         if (host != gHost || origin(scheme, host, uri.port) == gate) return false
         return when (scheme) {
-            "https" -> gScheme == "https" && uri.port == RELAY_PUBLIC_PORT
+            "https" -> gScheme == "https" && uri.port in RELAY_PUBLIC_PORTS
             "http" -> allowLoopbackHttp && gScheme == "http" && host in LOOPBACK && uri.port in RELAY_LOOPBACK_PORTS
             else -> false
         }

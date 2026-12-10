@@ -5,7 +5,7 @@ vi.hoisted(() => { vi.stubGlobal("$state", <T>(value: T) => value); });
 const web = vi.hoisted(() => ({
   openWebLink: vi.fn((_url: string, _opts?: unknown) => true),
   // 진짜 판정(html · 원격 창)은 `web-links.test.ts` — 여기는 입구가 묻는지와 거절되면 문서 타일로 가는지만 본다
-  openLocalPage: vi.fn((path: string, _near: string | null) => /\.html?$/i.test(path)),
+  openLocalPage: vi.fn((path: string, _near: string | null, _otherwise?: () => void) => /\.html?$/i.test(path)),
 }));
 vi.mock("$lib/app/web-links.svelte.js", () => ({ ...web, linkMenuTargetHere: () => null, tileOfTarget: () => null }));
 const notice = vi.hoisted(() => ({ showNotice: vi.fn() }));
@@ -71,13 +71,27 @@ describe("로컬 html 경로 링크 입구", () => {
     web.openLocalPage.mockClear();
     tabs.openInNewTab.mockClear();
     expect(await openPathFromChat({ path: "C:\\a\\x.html" }, 3, "chat1")).toBe(true);
-    expect(web.openLocalPage).toHaveBeenLastCalledWith("C:\\a\\x.html", "chat1");
+    expect(web.openLocalPage).toHaveBeenLastCalledWith("C:\\a\\x.html", "chat1", expect.any(Function));
     expect(tabs.openInNewTab).not.toHaveBeenCalled();
 
     expect(await openPathFromChat({ path: "C:\\a\\x.md" })).toBe(true);
-    expect(web.openLocalPage).toHaveBeenLastCalledWith("C:\\a\\x.md", null);
+    expect(web.openLocalPage).toHaveBeenLastCalledWith("C:\\a\\x.md", null, expect.any(Function));
     expect(tabs.openInNewTab).toHaveBeenCalledTimes(1);
     expect(tabs.openInNewTab.mock.calls[0][0]).toMatchObject({ kind: "doc", path: "C:\\a\\x.md" });
+  });
+
+  it("원격 창이 맡았다가 표를 못 받으면 넘긴 길로 문서 타일이 한 번 선다", async () => {
+    let later: (() => void) | undefined;
+    web.openLocalPage.mockImplementationOnce((_p: string, _n: string | null, otherwise?: () => void) => {
+      later = otherwise;
+      return true;
+    });
+    tabs.openInNewTab.mockClear();
+    expect(await openPathFromChat({ path: "C:\\a\\x.html" })).toBe(true);
+    expect(tabs.openInNewTab).not.toHaveBeenCalled();
+    later?.();
+    expect(tabs.openInNewTab).toHaveBeenCalledTimes(1);
+    expect(tabs.openInNewTab.mock.calls[0][0]).toMatchObject({ kind: "doc", path: "C:\\a\\x.html" });
   });
 
   it("채팅의 경로 링크 — 폴더는 묻기 전에 걸러진다", async () => {
@@ -91,7 +105,7 @@ describe("로컬 html 경로 링크 입구", () => {
     web.openLocalPage.mockClear();
     tabs.residentWindowTabs.mockReturnValue([leaf({ id: "p1", kind: "local" })]);
     await openPathFromTerminal("t1", "p1", { path: "C:\\x.html" });
-    expect(web.openLocalPage).toHaveBeenCalledWith("C:\\x.html", "p1");
+    expect(web.openLocalPage).toHaveBeenCalledWith("C:\\x.html", "p1", expect.any(Function));
 
     web.openLocalPage.mockClear();
     tabs.residentWindowTabs.mockReturnValue([leaf({ id: "p2", kind: "ssh", alias: "box" })]);

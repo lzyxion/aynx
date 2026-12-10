@@ -55,7 +55,7 @@ pub async fn load_settings() -> AppSettings {
     .unwrap_or_default()
 }
 
-/// 화면이 보낸 설정을 저장한다. 중계 칸은 켜기 · 끄기 명령(serve 8443 과 짝)만 바꾼다 — 화면이 그 칸을 빼거나 켜서 보내도 디스크 값 그대로.
+/// 화면이 보낸 설정을 저장한다. 중계 칸은 켜기 · 끄기 명령(serve 8443–8446 과 짝)만 바꾼다 — 화면이 그 칸을 빼거나 켜서 보내도 디스크 값 그대로.
 pub(crate) fn save_from_ui_at(path: &std::path::Path, mut settings: AppSettings) -> Result<AppSettings, String> {
     settings.sanitize();
     settings.remote.relay = load_at(path).remote.relay;

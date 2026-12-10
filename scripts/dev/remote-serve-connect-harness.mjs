@@ -2,7 +2,7 @@
 //
 // ① 처음 → 하는 중 → 연결됨(저장 전 다른 칸 편집은 그대로 · save_settings 안 부름) ② [serve 끄기] ③ 443 사용 중 → 취소 → 바꾸고 연결
 // ④ 관리 화면(주소 있음/없음) ⑤ 실패 일반 ⑥ CLI 없음 ⑦ 설정 안내 카드의 차례 ⑧ 어느 상태든 줄 높이 · 토글 줄 위치 그대로 · [연결] 이 성공해도 보던 카드를 닫지 않음.
-// ⑨ 로컬 서버 보기 줄(2026-12-07) — 관문 전 막힘 · 8443 확인 · 하는 중 · 켜짐 칩 · 멈춤 · 껐는데 serve 남음 · 켜기 실패 · 기록 줄 relayOpened.
+// ⑨ 로컬 서버 보기 줄(2026-12-07) — 관문 전 막힘 · 8443 확인 · 하는 중 · 켜짐 칩 · 자리 넷 상태 글(다 섬 · 건너뜀) · 멈춤 · 껐는데 serve 남음 · 켜기 실패 · 기록 줄 relayOpened.
 // 카드 자체(처음 펼침 · 여닫기 · 앵커 · 폭)는 remote-cards-harness.mjs.
 //
 //   node scripts/dev/run-harness.mjs remote-serve-connect-harness.mjs <outdir> --size 1200x900 --timeout 120
@@ -401,6 +401,21 @@ check(rOn.state === "on" && rOn.checked === true && rOn.disabled === false, `켜
 check(rOn.chip?.text === ":8443 열림" && rOn.chip?.tone === "ok" && !rOn.warn, `칩 :8443 열림 (${JSON.stringify(rOn.chip)})`);
 check((await calls("save_settings")).length === 0, "켜기는 설정 저장을 부르지 않는다(명령만)");
 await shot("12-relay-on.png");
+// 자리 넷 상태 글(2026-12-10) — 넷 다 섬 = 8443–8446 · 건너뛴 자리 = 그 포트 나열
+const SLOT_READ = `JSON.stringify((() => { const el = document.querySelector('[data-remote-relay] [data-remote-relay-slots]');
+  return el ? { kind: el.dataset.remoteRelaySlots, text: el.textContent.replace(/\\s+/g, ' ').trim() } : null; })())`;
+const slotsOf = (ready) => JSON.stringify(ready.map((r, i) => ({ publicPort: 8443 + i, port: 47824 + 2 * i, listening: r, ready: r })));
+await setStub(`s.status = { ...s.status, relay: { ...s.status.relay, slots: ${slotsOf([true, true, true, true])} } }`);
+await sleep(3400);
+const sAll = JSON.parse(await ev(SLOT_READ));
+check(sAll?.kind === "all" && sAll.text.includes("8443–8446"), `자리 넷 다 섬 (${JSON.stringify(sAll)})`);
+await setStub(`s.status = { ...s.status, relay: { ...s.status.relay, slots: ${slotsOf([true, true, false, false])} } }`);
+await sleep(3400);
+const sSkip = JSON.parse(await ev(SLOT_READ));
+check(sSkip?.kind === "skipped" && sSkip.text.includes("8445, 8446") && !sSkip.text.includes("8444"), `건너뛴 자리 나열 (${JSON.stringify(sSkip)})`);
+await shot("12b-relay-slots-skipped.png");
+await setStub(`s.status = { ...s.status, relay: { ...s.status.relay, slots: undefined } }`);
+await sleep(3400);
 // 켰는데 멈춤(3초 폴링)
 await setStub(`s.status = { ...s.status, relay: { ...s.status.relay, listening: false, error: 'Funnel 이 중계 포트를 내보내고 있어 닫았습니다.' } }`);
 await sleep(3400);

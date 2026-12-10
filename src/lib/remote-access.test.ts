@@ -10,6 +10,7 @@ import {
   logKindKey,
   relayChip,
   relayRowState,
+  relaySlotsNote,
   type RelayRowInput,
   type RelayStatus,
   remoteAnchorCard,
@@ -78,6 +79,28 @@ describe("Tailscale 연결 줄 상태", () => {
     });
     const connected = input({ serve: { state: "ours" }, savedEnabled: true, savedHost: HOST, flow: { phase: "busy", step: "off" } });
     expect(connectRowState(connected)).toEqual({ state: "busy", step: "off" });
+  });
+});
+
+describe("로컬 서버 보기 자리 넷의 상태 글(relaySlotsNote)", () => {
+  const slot = (publicPort: number, ready = true) => ({ publicPort, port: publicPort + 39380, listening: ready, ready });
+  const on = (slots: ReturnType<typeof slot>[]): RelayStatus => ({ enabled: true, listening: true, publicPort: 8443, port: 47823, slots });
+
+  it("넷 다 섰으면 범위", () => {
+    expect(relaySlotsNote(on([slot(8443), slot(8444), slot(8445), slot(8446)]))).toEqual({ kind: "all", first: 8443, last: 8446 });
+  });
+
+  it("건너뛴 자리가 있으면 그 포트들", () => {
+    expect(relaySlotsNote(on([slot(8443), slot(8444), slot(8445, false), slot(8446)]))).toEqual({ kind: "skipped", ports: [8445] });
+    expect(relaySlotsNote(on([slot(8443), slot(8444, false), slot(8445, false), slot(8446)]))).toEqual({ kind: "skipped", ports: [8444, 8445] });
+  });
+
+  it("꺼짐 · 자리 0 이 듣지 않음 · 자리 목록 없음 · 상태 모름 = 글 없음", () => {
+    const all = [slot(8443), slot(8444), slot(8445), slot(8446)];
+    expect(relaySlotsNote({ ...on(all), enabled: false })).toBeNull();
+    expect(relaySlotsNote({ ...on(all), listening: false })).toBeNull();
+    expect(relaySlotsNote({ ...on(all), slots: undefined })).toBeNull();
+    expect(relaySlotsNote(undefined)).toBeNull();
   });
 });
 

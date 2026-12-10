@@ -1,8 +1,8 @@
 //! "로컬 서버 보기" 중계의 순수 규칙 — 대상 주소 검증 · 요청/응답 머리 바꾸기 · 문지기(Host · Origin · Sec-Fetch). 상태도 I/O 도 없다(시험은
 //! `relay_tests.rs`).
 //!
-//! - 대상은 **메인 PC 루프백의 http 하나**이고 호스트는 글자 그대로 `localhost` · `127.0.0.1` · `[::1]` 셋만 받는다. URL 파서에 맡기지 않는다
-//!   — WHATWG 파서는 `0x7f.1` · `2130706433` 을 127.0.0.1 로 풀어 "적은 것" 과 "닿는 곳" 이 갈린다.
+//! - 서버 대상은 **메인 PC 루프백의 http 하나**이고 호스트는 글자 그대로 `localhost` · `127.0.0.1` · `[::1]` 셋만 받는다. URL 파서에 맡기지 않는다
+//!   — WHATWG 파서는 `0x7f.1` · `2130706433` 을 127.0.0.1 로 풀어 "적은 것" 과 "닿는 곳" 이 갈린다. 폴더 대상(로컬 html)의 규칙은 `relay_files.rs`.
 //! - 요청의 `Host` 는 사용자가 적은 대상 그대로 바꾼다(vite 6 은 Host 가 tailnet 이름이면 막는다 — 실측). 관문 쿠키 둘은 대상에 닿지 않는다.
 //! - 틀: 중계된 페이지는 관문 출처(원격 창)의 iframe 안에만 들어간다 — 대상의 틀 차단은 걷고 중계의 `frame-ancestors` 로 바꾼다. 관문 자신은
 //!   어떤 틀에도 들어가지 않는다(관문 판정 [`fetch_site_ok`] 는 iframe 을 받지 않는다).
@@ -15,18 +15,95 @@ use super::gateway::Allowed;
 /// 중계 자신의 경로 — 대상 서버로 넘기지 않는다.
 pub(crate) const RESERVED_PREFIX: &str = "/.aynx-relay/";
 pub(crate) const OPEN_PATH: &str = "/.aynx-relay/open";
-/// tailnet 쪽 포트(`serve.rs` 의 `Public::Relay`).
+/// 자리 0 의 tailnet 쪽 포트 — 자리 `i` 는 `8443 + i`(`serve.rs` 의 `Public::Relay`).
 pub(crate) const PUBLIC_PORT: u16 = 8443;
+pub(crate) const SLOTS: usize = 4;
 const MAX_URL: usize = 2048;
 
+/// 중계 자리 — tailnet 포트 8443–8446 하나와 127.0.0.1 리스너 하나([`crate::instance::relay_ports`]). 자리마다 출처가 달라 대상끼리 저장소가
+/// 나뉘고 서로의 응답을 읽지 못한다(쿠키는 포트를 가리지 않아 넷이 함께 쓴다). 칸이 이 모듈 밖에서 안 보여 [`Slot::ALL`] 밖의 값(= 다른 포트)이 만들어지지 않는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct Slot(u8);
+
+impl Slot {
+    pub(crate) const ALL: [Slot; SLOTS] = [Slot(0), Slot(1), Slot(2), Slot(3)];
+    /// 스위치가 사람 확인까지 받아 거는 자리(8443).
+    pub(crate) const FIRST: Slot = Slot(0);
+
+    #[cfg(test)]
+    pub(crate) fn new(index: usize) -> Option<Slot> {
+        Slot::ALL.get(index).copied()
+    }
+
+    pub(crate) const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    pub(crate) const fn public_port(self) -> u16 {
+        PUBLIC_PORT + self.0 as u16
+    }
+
+    /// 이 인스턴스의 127.0.0.1 포트.
+    pub(crate) const fn loopback_port(self) -> u16 {
+        crate::instance::relay_port(crate::instance::DEV, self.index())
+    }
+}
+
+/// 세션 하나의 새 표가 쓸 자리 — `placed` = 그 세션의 (자리, 건 대상, 건 때), `up` = 지금 선 자리(번호 순). ① 같은 대상이 걸린 자리
+/// ② 아무것도 걸리지 않은 자리 ③ 가장 오래전에 건 자리. 선 자리가 없으면 `None`.
+pub(crate) fn pick_slot(placed: &[(Slot, &Target, std::time::Instant)], target: &Target, up: &[Slot]) -> Option<Slot> {
+    let at = |s: Slot| placed.iter().find(|(p, _, _)| *p == s);
+    up.iter()
+        .copied()
+        .find(|s| at(*s).is_some_and(|(_, t, _)| *t == target))
+        .or_else(|| up.iter().copied().find(|s| at(*s).is_none()))
+        .or_else(|| up.iter().copied().min_by_key(|s| at(*s).map(|(_, _, when)| *when)))
+}
+
+/// 중계 자리 넷의 tailnet 포트 가운데 하나인가 — 관문은 이 포트들로 온 요청을 받지 않는다.
+pub(crate) fn is_public_port(port: u16) -> bool {
+    Slot::ALL.iter().any(|s| s.public_port() == port)
+}
+
+/// 세션의 중계 대상 — 루프백 http 서버 하나, 또는 사람이 누른 로컬 html 이 든 폴더 하나(`relay_files.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Target {
+pub(crate) enum Target {
+    Server(Server),
+    Folder(Folder),
+}
+
+impl Target {
+    /// 기록 줄 · 표의 화면 표시용 글자.
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Target::Server(s) => s.authority(),
+            Target::Folder(f) => f.label(),
+        }
+    }
+}
+
+/// 읽기만 내주는 폴더. `root` 는 정규 경로(`canonicalize`)이고 `entry` 는 그 바로 아래의 html 파일 이름이다.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Folder {
+    pub root: std::path::PathBuf,
+    pub entry: String,
+}
+
+impl Folder {
+    fn label(&self) -> String {
+        let full = self.root.join(&self.entry).display().to_string();
+        full.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(full)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Server {
     /// 소문자 — `localhost` · `127.0.0.1` · `[::1]`.
     pub host: String,
     pub port: u16,
 }
 
-impl Target {
+impl Server {
     /// `Host` 머리 · 기록 줄에 쓰는 글자.
     pub(crate) fn authority(&self) -> String {
         format!("{}:{}", self.host, self.port)
@@ -79,7 +156,7 @@ impl TargetError {
 }
 
 /// `http://localhost:5173/a?b` → (대상, `/a?b`). 조각(`#…`)은 버린다. 포트가 없으면 80.
-pub(crate) fn parse_target(url: &str) -> Result<(Target, String), TargetError> {
+pub(crate) fn parse_target(url: &str) -> Result<(Server, String), TargetError> {
     let url = url.trim();
     if url.is_empty() || url.len() > MAX_URL || url.chars().any(|c| c.is_whitespace() || c.is_control()) || url.contains('\\') {
         return Err(TargetError::Shape);
@@ -111,7 +188,7 @@ pub(crate) fn parse_target(url: &str) -> Result<(Target, String), TargetError> {
     if path.starts_with("//") || is_reserved(&path) || path.parse::<hyper::http::uri::PathAndQuery>().is_err() {
         return Err(TargetError::Path);
     }
-    Ok((Target { host, port }, path))
+    Ok((Server { host, port }, path))
 }
 
 /// 비 ASCII 바이트만 `%XX`(UTF-8) 로 — 이미 인코딩된 `%..` 는 그대로. `Location` · 요청 줄에 담을 수 있게.
@@ -166,14 +243,15 @@ pub(crate) fn is_reserved(path: &str) -> bool {
 
 // ── 문지기 ──
 
-/// `Host` 하나가 설정한 이름 + `:8443`(개발 빌드는 `127.0.0.1:<중계 포트>` · `localhost:<중계 포트>`)이면 그 출처. 메서드는 가리지 않는다.
-pub(crate) fn relay_origin(hosts: &[&str], allowed: &Allowed) -> Option<String> {
+/// `Host` 하나가 설정한 이름 + 이 자리의 tailnet 포트(개발 빌드는 `127.0.0.1:<이 자리 리스너 포트>` · `localhost:<…>`)이면 그 출처.
+/// 다른 자리의 포트는 받지 않는다. 메서드는 가리지 않는다.
+pub(crate) fn relay_origin(hosts: &[&str], allowed: &Allowed, public_port: u16) -> Option<String> {
     let [host] = hosts else {
         return None;
     };
     let host = host.to_ascii_lowercase();
     if let Some(name) = allowed.host.as_deref() {
-        if host == format!("{name}:{PUBLIC_PORT}") {
+        if host == format!("{name}:{public_port}") {
             return Some(format!("https://{host}"));
         }
     }
@@ -222,15 +300,17 @@ pub(crate) fn is_iframe_request(headers: &HeaderMap) -> bool {
     headers.get("sec-fetch-dest").is_some_and(|v| v.as_bytes() == b"iframe")
 }
 
-/// 원격 창(관문 문서)이 틀로 품을 중계 출처들 — 관문 CSP 의 `frame-src` 에 더한다.
-pub(crate) fn relay_frame_sources(host: Option<&str>, loopback: bool, relay_port: u16) -> Vec<String> {
+/// 원격 창(관문 문서)이 틀로 품을 중계 출처들(자리 넷) — 관문 CSP 의 `frame-src` 에 더한다. `loopback_ports` = 자리 순서의 리스너 포트.
+pub(crate) fn relay_frame_sources(host: Option<&str>, loopback: bool, loopback_ports: &[u16]) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(name) = host {
-        out.push(format!("https://{name}:{PUBLIC_PORT}"));
+        out.extend(Slot::ALL.iter().map(|s| format!("https://{name}:{}", s.public_port())));
     }
     if loopback {
-        out.push(format!("http://127.0.0.1:{relay_port}"));
-        out.push(format!("http://localhost:{relay_port}"));
+        for port in loopback_ports {
+            out.push(format!("http://127.0.0.1:{port}"));
+            out.push(format!("http://localhost:{port}"));
+        }
     }
     out
 }
@@ -334,7 +414,7 @@ fn swap_origin_prefix(value: &str, from: &str, to: &str) -> Option<String> {
 
 /// 대상에 보낼 머리. 홉 머리 · `X-Forwarded-*` · `Forwarded` · `Tailscale-*` 는 빼고(대상에는 루프백에서 온 요청으로 보인다), `Host` · `Cookie` ·
 /// `Origin` · `Referer` 는 바꾼다. WebSocket 이면 업그레이드 머리만 다시 단다.
-pub(crate) fn upstream_headers(src: &HeaderMap, target: &Target, relay_origin: &str, websocket: bool) -> HeaderMap {
+pub(crate) fn upstream_headers(src: &HeaderMap, target: &Server, relay_origin: &str, websocket: bool) -> HeaderMap {
     let hop = hop_names(src);
     let mut out = HeaderMap::new();
     for (name, value) in src {
@@ -378,7 +458,7 @@ pub(crate) fn upstream_headers(src: &HeaderMap, target: &Target, relay_origin: &
 /// 걷어 호스트 쿠키로만 둔다(tailnet 의 다른 이름으로 흘리지 못하게). 대상 출처를 가리키는 절대 `Location` 은 중계 출처로 바꾼다.
 /// 틀 차단(`X-Frame-Options` · CSP 의 `frame-ancestors`)은 걷고 중계의 `frame-ancestors`(`ancestors`)를 **따로 한 줄** 단다 — CSP 머리가
 /// 여럿이면 교집합이라 대상의 다른 지시문은 그대로 듣는다. `-Report-Only` 는 건드리지 않는다.
-pub(crate) fn downstream_headers(src: &HeaderMap, target: &Target, relay_origin: &str, ancestors: &HeaderValue, upgrade: bool) -> HeaderMap {
+pub(crate) fn downstream_headers(src: &HeaderMap, target: &Server, relay_origin: &str, ancestors: &HeaderValue, upgrade: bool) -> HeaderMap {
     let hop = hop_names(src);
     let mut out = HeaderMap::new();
     for (name, value) in src {
@@ -437,7 +517,7 @@ pub(crate) fn strip_cookie_domain(line: &str) -> String {
 
 /// `http://<루프백 이름>:<대상 포트>…`(또는 `//…`)이면 중계 출처로. 루프백 이름 셋은 서로 같은 곳으로 본다(대상이 `localhost` 인데
 /// `127.0.0.1` 로 돌려보내는 서버). 상대 주소 · 다른 곳은 그대로.
-pub(crate) fn rewrite_location(loc: &str, target: &Target, relay_origin: &str) -> String {
+pub(crate) fn rewrite_location(loc: &str, target: &Server, relay_origin: &str) -> String {
     let rest = if loc.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://")) {
         &loc[7..]
     } else if let Some(r) = loc.strip_prefix("//") {

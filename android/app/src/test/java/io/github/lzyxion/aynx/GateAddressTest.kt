@@ -75,6 +75,10 @@ class GateAddressTest {
         assertTrue(relay("https://my-pc.tailnet.ts.net:8443/.aynx-relay/open?t=abc"))
         assertTrue(relay("HTTPS://My-PC.tailnet.ts.net:8443/"))
         assertTrue(relay("https://my-pc.tailnet.ts.net:8443"))
+        // 자리 넷(8443–8446)
+        for (port in 8444..8446) assertTrue(relay("https://my-pc.tailnet.ts.net:$port/.aynx-relay/open?t=abc"))
+        assertFalse(relay("https://my-pc.tailnet.ts.net:8442/"))
+        assertFalse(relay("https://my-pc.tailnet.ts.net:8447/"))
         // 관문 자신 · 포트 생략 · 같은 이름의 다른 포트
         assertFalse(relay("https://my-pc.tailnet.ts.net/"))
         assertFalse(relay("https://my-pc.tailnet.ts.net:443/"))
@@ -103,6 +107,10 @@ class GateAddressTest {
         val gate = "http://127.0.0.1:47822"
         assertTrue(GateAddress.isRelay("http://127.0.0.1:47824/.aynx-relay/open?t=abc", gate, allowLoopbackHttp = true))
         assertTrue(GateAddress.isRelay("http://127.0.0.1:47823/", gate, allowLoopbackHttp = true))
+        for (port in listOf(47825, 47826, 47827, 47828, 47829, 47830)) {
+            assertTrue(GateAddress.isRelay("http://127.0.0.1:$port/", gate, allowLoopbackHttp = true))
+        }
+        assertFalse(GateAddress.isRelay("http://127.0.0.1:47831/", gate, allowLoopbackHttp = true))
         assertFalse(GateAddress.isRelay("http://127.0.0.1:47824/", gate, allowLoopbackHttp = false))
         assertFalse(GateAddress.isRelay("http://127.0.0.1:5173/", gate, allowLoopbackHttp = true))
         assertFalse(GateAddress.isRelay("http://127.0.0.1:47822/", gate, allowLoopbackHttp = true))

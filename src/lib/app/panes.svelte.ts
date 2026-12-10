@@ -553,15 +553,18 @@ export async function openPathFromTerminal(
   const remote = pane.kind === "ssh";
   const path = await openableFile(remote ? remoteBackend(sessionOf(pane.id)) : localBackend(), target);
   if (path === null) return;
-  if (!remote && openLocalPage(path, paneId)) return;
   const source = remote ? { paneId: pane.id, alias: pane.alias ?? "" } : undefined;
-  if (imageMime(path) !== null) {
-    openImage({ tabId, nearPaneId: paneId, path, source });
-    return;
-  }
-  const before = paneIdsNow();
-  const opened = openDoc({ tabId, nearPaneId: paneId, path, source });
-  if (opened !== null && line !== undefined) setLineOnOpened({ opened, before, path, source, line });
+  const openHere = (): void => {
+    if (imageMime(path) !== null) {
+      openImage({ tabId, nearPaneId: paneId, path, source });
+      return;
+    }
+    const before = paneIdsNow();
+    const opened = openDoc({ tabId, nearPaneId: paneId, path, source });
+    if (opened !== null && line !== undefined) setLineOnOpened({ opened, before, path, source, line });
+  };
+  if (!remote && openLocalPage(path, paneId, openHere)) return;
+  openHere();
 }
 
 /** 넘기면 조용히 그만둔다 — 파일은 이미 열렸다 */
@@ -639,20 +642,22 @@ export async function openPathFromChat(
   const path = await openableFile(localBackend(), target);
   if (path === null) return false;
   const tab = activeTab();
-  if (openLocalPage(path, near ?? (tab ? paneOf(tab) : null))) return true;
-  if (imageMime(path) !== null) {
-    if ((tab ? openImage({ tabId: tab.id, nearPaneId: paneOf(tab), path }) : null) === null) openInNewTab(newImagePane(path));
-    return true;
-  }
-  const before = paneIdsNow();
-  let opened = tab ? openDoc({ tabId: tab.id, nearPaneId: paneOf(tab), path }) : null;
-  if (opened === null) {
-    const pane = newDocPane(path);
-    pane.docPreview = true;
-    openInNewTab(pane);
-    opened = pane.id;
-  }
-  if (line !== undefined) setLineOnOpened({ opened, before, path, line });
+  const openHere = (): void => {
+    if (imageMime(path) !== null) {
+      if ((tab ? openImage({ tabId: tab.id, nearPaneId: paneOf(tab), path }) : null) === null) openInNewTab(newImagePane(path));
+      return;
+    }
+    const before = paneIdsNow();
+    let opened = tab ? openDoc({ tabId: tab.id, nearPaneId: paneOf(tab), path }) : null;
+    if (opened === null) {
+      const pane = newDocPane(path);
+      pane.docPreview = true;
+      openInNewTab(pane);
+      opened = pane.id;
+    }
+    if (line !== undefined) setLineOnOpened({ opened, before, path, line });
+  };
+  if (!openLocalPage(path, near ?? (tab ? paneOf(tab) : null), openHere)) openHere();
   return true;
 }
 
@@ -686,6 +691,14 @@ export async function openDocLink(tabId: string, paneId: string, link: string, a
     return;
   }
   const image = imageMime(path) !== null;
+  const openHere = (): void => {
+    if (image) {
+      openImage({ tabId, nearPaneId: paneId, path, source });
+      return;
+    }
+    const opened = openDoc({ tabId, nearPaneId: paneId, path, source });
+    if (opened !== null && anchor) setDocAnchor(opened, anchor);
+  };
   if (path !== pane.path) {
     if (!image && !isTextLike(path)) {
       showNotice(t("app.doc.open.notText", { path }));
@@ -706,14 +719,9 @@ export async function openDocLink(tabId: string, paneId: string, link: string, a
       showNotice(t("app.doc.open.missing", { path }));
       return;
     }
-    if (!remote && openLocalPage(path, paneId)) return;
+    if (!remote && openLocalPage(path, paneId, openHere)) return;
   }
-  if (image) {
-    openImage({ tabId, nearPaneId: paneId, path, source });
-    return;
-  }
-  const opened = openDoc({ tabId, nearPaneId: paneId, path, source });
-  if (opened !== null && anchor) setDocAnchor(opened, anchor);
+  openHere();
 }
 
 function sameDocSource(a: DocSource | undefined, b: DocSource | undefined): boolean {

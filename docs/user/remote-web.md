@@ -135,9 +135,10 @@ A dev server on the main PC (`http://localhost:5173`, for example) is not reacha
 browser open it through the app.
 
 1. On the main PC, open **Settings › Remote access**, expand the **Remote access** card and turn on **Local server view** (off by default). It starts
-   `tailscale serve` on port **8443** of the same name and shows a `:8443 open` chip. Remote access must be connected first.
+   `tailscale serve` on ports **8443 to 8446** of the same name and shows a `:8443 open` chip. Remote access must be connected first.
+   A line under the switch says whether all four ports are in use or which ones were skipped.
 2. In a remote window, a browser tile that shows a `localhost` address has two buttons. **View here** shows the server inside the tile.
-   **Open in new tab** opens it in a new browser tab at `https://<name>:8443/`. A `localhost` link in a terminal, document or chat opens in a new tab.
+   **Open in new tab** opens it in a new browser tab at `https://<name>:8443/` (or `:8444` to `:8446`). A `localhost` link in a terminal, document or chat opens in a new tab.
    In the [Android app](#android-app), a screen inside the app takes the place of the new tab.
 3. To open a server that has no tile or link yet, type its port or address in the remote window:
    - **On a PC**, open a browser tile from the dock (or **Open browser tile**, `Ctrl+Shift+S`). The empty tile asks for a port or a `localhost` address
@@ -156,17 +157,25 @@ browser open it through the app.
 - **Other machines on the main PC's network are not opened.** A tile showing an address such as `http://192.168.0.10:3000` has only
   **Open on this device**, which works when this device can reach that address itself. To reach your home or office network from outside,
   use a [Tailscale subnet router](https://tailscale.com/docs/features/subnet-routers).
-- **One server per device at a time.** Opening another server from the remote window switches that device to it. Tabs still showing the earlier server
-  then load the new one, and a tile that was showing the earlier server goes back to its two buttons and says which server this device is viewing.
-  Two tiles cannot show two different servers side by side.
+- **Up to four servers per device at a time**, one on each of the ports 8443 to 8446 (fewer if some ports were skipped). Opening the same server again
+  reuses its port. When all ports are taken, opening a fifth server replaces the one opened longest ago: tabs still showing it then load the new one,
+  and a tile that was showing it goes back to its two buttons.
 - Live reload (WebSocket) works. The server sees the request as local, so dev servers that check the host name accept it.
 - Servers that forbid being shown inside another page (the default in some frameworks) still show inside the tile. The app lifts that setting for the
   remote window only.
 - If 8443 already goes somewhere else, the row shows that target, and you have to press [Replace and turn on]. If Funnel is exposing 8443, it does not open.
-- Turning it off removes serve on 8443 too. If you set up 8443 yourself, turn it off with `tailscale serve --https=8443 off`.
+  Ports 8444 to 8446 are never replaced: one that already goes somewhere else, or that Funnel exposes, is skipped.
+- Turning it off removes the app's own serve on all four ports. If you set one up yourself, turn it off with `tailscale serve --https=<port> off`.
 - While it is off, the browser tile shows how to turn it on and has no button, and a `localhost` link opens this device's own `localhost` as before.
-- If you narrowed the Tailscale policy to port 443 (see the security checklist), add `tcp:8443` for your own devices.
-- All servers opened this way share one address in that browser, so they share cookies. Open only servers you trust.
+- If you narrowed the Tailscale policy to port 443 (see the security checklist), add `tcp:8443-8446` for your own devices.
+- Each port is its own origin, so servers open side by side do not share storage. Cookies ignore the port, so all of them share cookies. Open only servers you trust.
+
+**HTML files on the main PC** open the same way. In a remote window, a path link to an `.html` file on the main PC (in a terminal, document or chat)
+opens in a new tab through Local server view, and a browser tile where the main PC opened an HTML file has the same **View here** and **Open in new tab**.
+The page can load the images, styles, scripts and fonts next to it, read-only, and its scripts can read those files too. Only files with a web extension are served
+(not `.txt`, `.json` or `.md`), and the folder above the file, the app's own folders and names starting with a dot are not.
+While Local server view is off, a path link opens the file's source in a document tile as before. An HTML file takes one of the four ports,
+like a server.
 
 ## Changing the layout remotely
 

@@ -1834,4 +1834,6 @@ export const settings = {
   "remote.relay.chip.other": "다른 대상",
   "remote.relay.chip.unknown": "serve 확인 못 함",
   "remote.relay.chip.starting": "여는 중",
+  "remote.relay.slots.all": "{first}–{last} 네 자리를 씁니다. 원격 기기에서 로컬 서버를 넷까지 나란히 볼 수 있습니다.",
+  "remote.relay.slots.skipped": "{ports} 는 다른 곳에 쓰이고 있어 건너뛰었습니다.",
 } as const satisfies Record<string, string>;

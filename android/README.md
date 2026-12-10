@@ -155,17 +155,18 @@ service reconnects when it has heard nothing for 12 minutes and asks for missed 
 
 ## Local server view
 
-A Local server view address (the relay, `https://<name>:8443/` for a `.ts.net` gateway) does not go to the phone's browser,
+A Local server view address (the relay, `https://<name>:8443/` to `:8446/` for a `.ts.net` gateway) does not go to the phone's browser,
 which has none of the app's cookies. Whether it comes from `window.open` (`PopupCatcher.kt`) or a main-frame navigation,
 the app opens it in `RelayViewer.kt`: a second WebView under a bar with Close, the page title and Reload. It uses the app's
-cookies but has no bridge, and its main frame stays on the relay origin. A link to the gateway closes it, other http(s)
+cookies but has no bridge, and its main frame stays on the relay origins. There is one viewer: opening a second relay
+address sends it there. A link to the gateway closes it, other http(s)
 links go to the phone's browser and other schemes are dropped. File choosers and downloads are ignored. It closes when the
 app page starts loading again (including a lock), when the address changes and when either WebView's renderer dies.
 The address check is `GateAddress.isRelay` (unit tested).
 
-A debug build against a loopback dev gateway with no Tailscale name gets `http://127.0.0.1:<relay port>` (47824 from
-`npm run tauri dev`, 47823 from a release build) and treats that as the relay. Forward that port too:
-`adb reverse tcp:47824 tcp:47824`.
+A debug build against a loopback dev gateway with no Tailscale name gets `http://127.0.0.1:<relay port>` (47824, 47826,
+47828 or 47830 from `npm run tauri dev`, 47823, 47825, 47827 or 47829 from a release build) and treats that as the relay.
+Forward those ports too: `adb reverse tcp:47824 tcp:47824` and the same for 47826, 47828 and 47830.
 
 ## App update
 

@@ -56,6 +56,9 @@ mod keys;
 mod table;
 mod url;
 
+/// 원격 중계(`remote/relay_files.rs`)도 이 판정으로 표를 낸다 — 규칙을 두 벌로 짓지 않는다.
+pub(crate) use url::local_page;
+
 #[cfg(windows)]
 mod hook;
 #[cfg(windows)]

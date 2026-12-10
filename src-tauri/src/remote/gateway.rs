@@ -111,8 +111,8 @@ fn host_scheme(host: &str, allowed: &Allowed) -> Option<&'static str> {
         None => true,
         Some(p) => !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok(),
     };
-    // 중계 공개 포트로 온 요청은 관문 것이 아니다(중계된 페이지와 같은 출처가 된다).
-    let relay_port = port.is_some_and(|p| p.parse::<u16>().ok() == Some(super::relay_rules::PUBLIC_PORT));
+    // 중계 자리(8443–8446)로 온 요청은 관문 것이 아니다(중계된 페이지와 같은 출처가 된다).
+    let relay_port = port.is_some_and(|p| p.parse::<u16>().is_ok_and(super::relay_rules::is_public_port));
     if let Some(want) = allowed.host.as_deref() {
         if name.eq_ignore_ascii_case(want) && port_ok(port) && !relay_port {
             return Some("https");
@@ -188,7 +188,7 @@ pub(crate) async fn run(handle: Handle, cfg: Config, mut stopped: watch::Receive
             &super::relay_rules::relay_frame_sources(
                 cfg.host.as_deref(),
                 crate::instance::DEV,
-                crate::instance::relay_port(crate::instance::DEV),
+                &crate::instance::relay_ports(crate::instance::DEV),
             ),
         ),
         auth: Arc::clone(&handle.auth),

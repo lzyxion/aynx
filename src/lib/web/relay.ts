@@ -1,7 +1,9 @@
 // "로컬 서버 보기" — 원격 창이 메인 PC 의 루프백 http 서버를 중계로 여는 순수 조각. 마지막 문은 Rust `remote/relay_rules.rs` 다.
 // 경고: 주소 판정은 URL 파서에 맡기지 않는다. WHATWG 파서는 `0x7f.1` · `2130706433` 을 127.0.0.1 로 풀어 Rust 와 갈린다.
+// 메인 PC 의 로컬 html(그 파일이 든 폴더를 읽기만 · Rust `remote/relay_files.rs`)도 중계로 열지만 `relayView` 로만 — 사람이 적는 칸은 `relayTarget` 만 쓴다.
 
 import { hasReason } from "$lib/error-reason";
+import { localPageName, localPageUrl } from "$lib/web/url";
 
 /** Rust `MAX_URL` */
 const MAX_URL = 2048;
@@ -68,9 +70,34 @@ function isReserved(path: string): boolean {
   return lower.startsWith(RESERVED_PREFIX) || lower === RESERVED_PREFIX.slice(0, -1);
 }
 
-/** 사람에게 보이는 대상 — Rust `Target::authority` 와 같은 글자 */
+/** 사람에게 보이는 대상 — Rust `Server::authority` 와 같은 글자 */
 export function relayAuthority(t: RelayTarget): string {
   return `${t.host}:${t.port}`;
+}
+
+/** 중계로 볼 수 있는 것 — 루프백 http 서버, 또는 메인 PC 의 로컬 html(`file:///C:/…/x.html`) */
+export type RelayView = { kind: "server"; target: RelayTarget } | { kind: "page"; url: string };
+
+/**
+ * 메인 PC 에서 이미 링크로 보이거나 타일로 열린 주소에만 쓴다.
+ * 경고: 원격의 사람이 적는 칸(빈 브라우저 타일의 시작 화면 · 로컬 서버 열기)에는 쓰지 않는다. 거기는 `relayTarget` 뿐이라 원격 창이
+ * 메인 PC 의 아무 경로나 적어 여는 길이 생기지 않는다.
+ */
+export function relayView(url: string): RelayView | null {
+  const target = relayTarget(url);
+  if (target !== null) return { kind: "server", target };
+  const u = url.trim();
+  return localPageUrl(u) ? { kind: "page", url: u } : null;
+}
+
+/** 틀 장부의 열쇠 — 같은 대상이면 같은 글자. 서버는 `localhost:5173` · 로컬 html 은 쿼리 · 조각을 뗀 파일 주소(Rust 대상이 파일 하나다) */
+export function relayViewKey(v: RelayView): string {
+  return v.kind === "server" ? relayAuthority(v.target) : (v.url.split(/[?#]/)[0] ?? v.url);
+}
+
+/** 장부 열쇠를 사람에게 보이는 글자로 — 로컬 html 은 파일 이름 */
+export function relayKeyLabel(key: string): string {
+  return localPageUrl(key) ? localPageName(key) : key;
 }
 
 /** 여는 창에서 쓰는 것만 — 테스트가 가짜를 꽂는다 */
@@ -83,12 +110,25 @@ export interface RelayTab {
 export interface RelayOpenDeps {
   /** 누른 그 자리에서 빈 창을 연다(`window.open("about:blank", "_blank")`) — 막히면 `null` */
   open(): RelayTab | null;
-  /** Rust `remote_relay_ticket` */
-  ticket(url: string): Promise<{ url: string }>;
+  /** Rust `remote_relay_ticket` — `publicPort` = 서버가 고른 중계 자리 */
+  ticket(url: string): Promise<RelayTicket>;
+}
+
+/** Rust `RelayTicket` */
+export interface RelayTicket {
+  /** 그 자리의 출처로 여는 1회용 주소 */
+  url: string;
+  /** 화면 표시용 대상 */
+  target?: string;
+  /** 고른 자리의 tailnet 포트(8443–8446) */
+  publicPort: number;
+  /** 그 자리에서 밀려난 대상(화면 표시용) */
+  displaced?: string;
 }
 
 export type RelayOpenResult =
-  | { ok: true; via: "relay" | "direct" }
+  | { ok: true; via: "relay"; slot: number }
+  | { ok: true; via: "direct" }
   | { ok: false; reason: "blocked" }
   | { ok: false; reason: "failed"; error: unknown };
 
@@ -104,7 +144,7 @@ export async function openRelayTab(url: string, deps: RelayOpenDeps, opts: { fal
     const ticket = await deps.ticket(url);
     w.opener = null;
     w.location.replace(ticket.url);
-    return { ok: true, via: "relay" };
+    return { ok: true, via: "relay", slot: ticket.publicPort };
   } catch (error) {
     if (opts.fallback === true && hasReason(String(error), "relay-off")) {
       w.opener = null;

@@ -1,17 +1,22 @@
 //! "로컬 서버 보기" 중계 — 원격 기기의 브라우저가 메인 PC 의 루프백 HTTP 서버(예: vite `localhost:5173`)를 앱을 거쳐 연다.
-//! 관문과 따로 듣는 127.0.0.1 리스너 하나([`crate::instance::relay_port`])이고, tailnet 쪽은 `tailscale serve --https=8443`(`serve.rs`)이다.
+//! 관문과 따로 듣는 **자리 넷**이다 — 자리마다 127.0.0.1 리스너 하나([`crate::instance::relay_ports`])와 tailnet 쪽
+//! `tailscale serve --https=8443`–`8446` 하나(`serve.rs`). 메인 PC 의 스위치 하나가 넷을 함께 켜고 끈다.
 //!
 //! 불변식:
-//! - **지나는 것은 관문의 열림 단계(페어링 + 원격 가림막을 걷은 세션) 기기뿐이다.** 관문 쿠키는 호스트 쿠키라 8443 에도 실린다. 판정은
+//! - **지나는 것은 관문의 열림 단계(페어링 + 원격 가림막을 걷은 세션) 기기뿐이다.** 관문 쿠키는 호스트 쿠키라 8443–8446 에도 실린다. 판정은
 //!   [`open_session_quiet`] — 원격 세션의 무입력 시계를 **되감지 않는다**(HMR 핑이 세션을 영원히 살리지 않게).
-//! - **대상은 세션마다 하나이고 바꾸는 길은 앱이 낸 1회용 표뿐이다**(`remote_relay_ticket` → `GET /.aynx-relay/open?t=`). 중계된 페이지는
-//!   모두 같은 출처라, 페이지 스크립트가 대상을 고를 수 있으면 메인 PC 의 모든 루프백 서비스를 같은 출처로 읽게 된다.
+//! - **대상은 세션 · 자리마다 하나이고 바꾸는 길은 앱이 낸 1회용 표뿐이다**(`remote_relay_ticket` → 그 자리의 `GET /.aynx-relay/open?t=`).
+//!   한 자리의 페이지는 모두 같은 출처라, 페이지 스크립트가 대상을 고를 수 있으면 메인 PC 의 모든 루프백 서비스를 같은 출처로 읽게 된다.
+//!   표는 낸 자리의 리스너에서만 통한다. 자리는 서버가 고른다([`relay_rules::pick_slot`] — 이미 걸린 자리 · 빈 자리 · 가장 오래전에 건 자리).
+//!   원격 창의 동작은 serve 를 부르지 않는다 — 고르는 것은 이미 선 자리 가운데서다.
 //! - 대상은 루프백 http 하나(`relay_rules::parse_target`) · **앱 자신의 포트와 SSH 포트 포워드 포트는 거절**([`check_app_port`] — 표를 낼 때와
-//!   대상에 붙을 때마다). 대상을 바꾸면 `Clear-Site-Data: "cache", "storage"` 로 앞 대상의 저장소 · 캐시를 지운다(쿠키는 아니다 — 관문 쿠키가 지워진다).
-//!   서비스 워커 스크립트는 받지 않는다(앞 대상의 워커가 다음 대상을 가로채지 못하게).
-//! - 관문이 멈추거나(`stop` · Funnel) 이 리스너가 멈추면 업그레이드된 연결(WebSocket)까지 끊고, 세션이 끝나거나 대상이 바뀌면 [`SESSION_CHECK`]
-//!   안에 끊는다(WebSocket · 흐르는 응답 · 놀고 있는 연결 모두). Funnel 이 이 포트를 내보내면 열지 않는다(관문과 같은 판정).
-//! - 관문 쪽 짝: 관문은 8443 으로 온 요청과 다른 출처의 하위 자원 · iframe GET 을 받지 않는다(`gateway::fetch_ok`) — 중계된 페이지가 관문
+//!   대상에 붙을 때마다), 또는 사람이 누른 로컬 html 이 든 폴더 하나(2026-12-10 — 읽기만 · 규칙은 `relay_files.rs`). 두 대상 모두 같은
+//!   [`relay_rules::admit`] 를 지난다. 대상을 바꾸면 `Clear-Site-Data: "cache", "storage"` 로 그 자리의 앞 대상 저장소 · 캐시를 지운다
+//!   (쿠키는 아니다 — 관문 쿠키가 지워진다). 서비스 워커 스크립트는 받지 않는다(앞 대상의 워커가 다음 대상을 가로채지 못하게).
+//! - 관문이 멈추거나(`stop` · Funnel) 리스너가 멈추면 업그레이드된 연결(WebSocket)까지 끊고, 세션이 끝나거나 그 자리의 대상이 바뀌면
+//!   [`SESSION_CHECK`] 안에 끊는다(WebSocket · 흐르는 응답 · 놀고 있는 연결 모두). Funnel 이 자리 0 의 포트를 내보내면 중계 전체를, 자리 1~3 의
+//!   포트를 내보내면 그 자리만 열지 않는다(관문과 같은 판정).
+//! - 관문 쪽 짝: 관문은 8443–8446 으로 온 요청과 다른 출처의 하위 자원 · iframe GET 을 받지 않는다(`gateway::fetch_ok`) — 중계된 페이지가 관문
 //!   쿠키를 싣고 관문을 부르지 못하게.
 //! - 중계된 페이지는 원격 기기 브라우저의 새 탭으로도, 원격 창 타일의 iframe 으로도 연다. 틀로 품을 수 있는 것은 관문 출처뿐이다
 //!   ([`relay_rules::frame_ancestors`] — 안내 쪽도 같다). 틀 안의 안내 쪽에는 관문으로 가는 링크를 두지 않는다(틀이 관문으로 가다 막힌다).
@@ -19,6 +24,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -33,10 +39,11 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{watch, Semaphore};
 
 use super::auth::{self, Auth, Secret};
-use super::funnel::Funnel;
 use super::gate::{self, DEVICE_COOKIE, SESSION_COOKIE};
 use super::gateway::{Allowed, MAX_HEAD_BYTES};
-use super::relay_rules::{self, Owner, Target, OPEN_PATH, PUBLIC_PORT};
+use super::relay_files::{self, FileBody};
+use super::relay_rules::{self, Owner, Server, Slot, Target, OPEN_PATH, SLOTS};
+use super::serve::{Public, ServeState};
 use crate::i18n::tr;
 use crate::loopback_http::READ_TIMEOUT;
 
@@ -59,25 +66,39 @@ const GUARD_TTL: Duration = Duration::from_secs(2);
 /// 앞 회차 리스너가 막 닫히는 중일 수 있다.
 const BIND_TRIES: u32 = 10;
 
-pub(crate) type Body = Either<Incoming, Full<Bytes>>;
+/// 대상 서버의 흐르는 몸 · 폴더 파일 · 짧은 몸.
+pub(crate) type Body = Either<Either<Incoming, FileBody>, Full<Bytes>>;
 /// 대상 포트 문(`Err` = 사용자 문구). 시험은 가짜를 꽂는다.
 pub(crate) type PortGuard = Arc<dyn Fn(u16) -> Result<(), String> + Send + Sync>;
 
-// ── 상태: 표 · 세션별 대상 ──
+// ── 상태: 표 · 세션 · 자리별 대상 ──
 
 struct Pending {
     session: [u8; 32],
+    slot: Slot,
     target: Target,
     path: String,
     expires: Instant,
 }
 
+/// 열쇠 = (원격 세션 열쇠(`sha256(세션 토큰)`), 자리).
+type SlotKey = ([u8; 32], Slot);
+
 #[derive(Default)]
 struct State {
     /// 열쇠 = `sha256(표)`.
     tickets: HashMap<[u8; 32], Pending>,
-    /// 열쇠 = 원격 세션 열쇠(`sha256(세션 토큰)`).
-    targets: HashMap<[u8; 32], Target>,
+    /// `/open` 이 적은 대상.
+    targets: HashMap<SlotKey, Target>,
+    /// 자리 배정 장부 — 표를 낼 때 적는다(아직 열지 않은 표도 자리를 잡아, 잇따라 낸 두 표가 한 자리를 다투지 않게). 값 = (대상, 건 때).
+    placed: HashMap<SlotKey, (Target, Instant)>,
+}
+
+/// 낸 표와 그 자리. `displaced` = 그 자리에 있던 다른 대상(갈아 끼웠을 때).
+pub(crate) struct Issued {
+    pub ticket: Secret,
+    pub slot: Slot,
+    pub displaced: Option<Target>,
 }
 
 #[derive(Default)]
@@ -94,48 +115,69 @@ impl Relay {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// 표 값은 이 주소 하나에만 싣는다.
-    pub(crate) fn issue(&self, session: &[u8; 32], target: Target, path: String, now: Instant) -> Option<Secret> {
+    /// 표 값은 이 주소 하나에만 싣는다. `up` = 지금 선 자리(번호 순) — 그 가운데서 자리를 고르고, 없으면 `None`.
+    pub(crate) fn issue(&self, session: &[u8; 32], target: Target, path: String, up: &[Slot], now: Instant) -> Option<Issued> {
         let mut st = self.lock();
         st.tickets.retain(|_, t| t.expires > now);
         while st.tickets.len() >= MAX_TICKETS {
             let oldest = st.tickets.iter().min_by_key(|(_, t)| t.expires).map(|(k, _)| *k)?;
             st.tickets.remove(&oldest);
         }
+        let placed: Vec<(Slot, &Target, Instant)> = Slot::ALL
+            .into_iter()
+            .filter_map(|s| st.placed.get(&(*session, s)).map(|(t, at)| (s, t, *at)))
+            .collect();
+        let slot = relay_rules::pick_slot(&placed, &target, up)?;
         let ticket = Secret::generate()?;
+        let displaced = match st.placed.get(&(*session, slot)) {
+            Some((old, _)) if *old == target => None,
+            Some((old, _)) => Some(old.clone()),
+            None => None,
+        };
+        if displaced.is_some() || !st.placed.contains_key(&(*session, slot)) {
+            st.placed.insert((*session, slot), (target.clone(), now));
+        }
         st.tickets.insert(
             sha(ticket.as_str()),
             Pending {
                 session: *session,
+                slot,
                 target,
                 path,
                 expires: now + TICKET_TTL,
             },
         );
-        Some(ticket)
+        Some(Issued { ticket, slot, displaced })
     }
 
-    /// 한 번만 — 맞든 틀리든 그 표는 여기서 끝난다. 같은 세션 · 시한 안일 때만 `(대상, 처음 경로)`.
-    pub(crate) fn take(&self, ticket: &str, session: &[u8; 32], now: Instant) -> Option<(Target, String)> {
+    /// 한 번만 — 맞든 틀리든 그 표는 여기서 끝난다. 같은 세션 · 같은 자리 · 시한 안일 때만 `(대상, 처음 경로)`.
+    pub(crate) fn take(&self, ticket: &str, session: &[u8; 32], slot: Slot, now: Instant) -> Option<(Target, String)> {
         if !auth::secret_shape(ticket) {
             return None;
         }
         let t = self.lock().tickets.remove(&sha(ticket))?;
-        (t.expires > now && bool::from(t.session.ct_eq(session))).then_some((t.target, t.path))
+        (t.expires > now && t.slot == slot && bool::from(t.session.ct_eq(session))).then_some((t.target, t.path))
     }
 
     /// 바뀌었으면(처음 포함) 참.
-    pub(crate) fn set_target(&self, session: &[u8; 32], target: Target) -> bool {
-        self.lock().targets.insert(*session, target.clone()).as_ref() != Some(&target)
+    pub(crate) fn set_target(&self, session: &[u8; 32], slot: Slot, target: Target) -> bool {
+        let mut st = self.lock();
+        let key = (*session, slot);
+        // 늦게 쓰인 옛 표가 배정 뒤에 대상을 바꿨으면 장부도 그것을 따른다.
+        if st.placed.get(&key).map(|(t, _)| t) != Some(&target) {
+            st.placed.insert(key, (target.clone(), Instant::now()));
+        }
+        st.targets.insert(key, target.clone()).as_ref() != Some(&target)
     }
 
-    pub(crate) fn target(&self, session: &[u8; 32]) -> Option<Target> {
-        self.lock().targets.get(session).cloned()
+    pub(crate) fn target(&self, session: &[u8; 32], slot: Slot) -> Option<Target> {
+        self.lock().targets.get(&(*session, slot)).cloned()
     }
 
     fn retain_sessions(&self, alive: impl Fn(&[u8; 32]) -> bool) {
         let mut st = self.lock();
-        st.targets.retain(|k, _| alive(k));
+        st.targets.retain(|(k, _), _| alive(k));
+        st.placed.retain(|(k, _), _| alive(k));
         st.tickets.retain(|_, t| alive(&t.session));
     }
 
@@ -143,6 +185,7 @@ impl Relay {
         let mut st = self.lock();
         st.tickets.clear();
         st.targets.clear();
+        st.placed.clear();
     }
 }
 
@@ -164,6 +207,8 @@ pub(crate) fn open_session_quiet(auth: &Auth, headers: &HeaderMap, now: Instant)
 pub(crate) struct Ctx {
     pub auth: Arc<Auth>,
     pub relay: Arc<Relay>,
+    /// 이 리스너의 자리 — 판정은 자리 넷이 한 벌이고 자리 번호만 다르다.
+    pub slot: Slot,
     /// `port` = 이 리스너의 127.0.0.1 포트.
     pub allowed: Allowed,
     /// 안내 쪽의 "앱으로" 링크 — https 로 온 요청이면 이것, 아니면 루프백(개발 빌드).
@@ -175,16 +220,20 @@ pub(crate) struct Ctx {
     pub tunnels: Arc<Semaphore>,
     /// 세션 · 대상 재확인 간격(기본 [`SESSION_CHECK`] — 시험만 줄인다).
     pub check_every: Duration,
+    /// 폴더 대상이 내주지 않는 앱 폴더(정규 경로 — [`relay_files::app_roots`]). 시험은 바꿔 끼운다.
+    pub app_roots: Vec<PathBuf>,
     /// 포트 → 마지막으로 통과한 때.
     passed: Mutex<HashMap<u16, Instant>>,
     /// 대상 → 마지막으로 붙은 주소(`localhost` 의 v4/v6 중 먼저 시도할 쪽).
-    preferred: Mutex<HashMap<Target, SocketAddr>>,
+    preferred: Mutex<HashMap<Server, SocketAddr>>,
 }
 
 impl Ctx {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         auth: Arc<Auth>,
         relay: Arc<Relay>,
+        slot: Slot,
         allowed: Allowed,
         gateway_port: u16,
         app_https: Option<String>,
@@ -195,6 +244,7 @@ impl Ctx {
         Ctx {
             auth,
             relay,
+            slot,
             allowed,
             app_https,
             app_loopback,
@@ -202,16 +252,17 @@ impl Ctx {
             guard,
             tunnels: Arc::new(Semaphore::new(MAX_TUNNELS)),
             check_every: SESSION_CHECK,
+            app_roots: relay_files::app_roots(),
             passed: Mutex::default(),
             preferred: Mutex::default(),
         }
     }
 
-    /// 그 세션의 대상이 아직 `target` 이고 세션이 살아 있는가.
+    /// 그 세션의 이 자리 대상이 아직 `target` 이고 세션이 살아 있는가.
     fn still(&self, session: &[u8; 32], target: &Target) -> bool {
         // 두 잠금을 겹치지 않는다(`retain_sessions` 는 중계 → 인증 순서로 잡는다).
         let alive = self.auth.lock().session_alive(session, Instant::now());
-        alive && self.relay.target(session).as_ref() == Some(target)
+        alive && self.relay.target(session, self.slot).as_ref() == Some(target)
     }
 
     async fn port_allowed(&self, port: u16) -> bool {
@@ -317,7 +368,7 @@ async fn handle(ctx: &Ctx, mut req: Request<Incoming>, last: &Last, halt: watch:
         .iter()
         .map(|v| v.to_str().unwrap_or("\u{0}"))
         .collect();
-    let Some(origin) = relay_rules::relay_origin(&hosts, &ctx.allowed) else {
+    let Some(origin) = relay_rules::relay_origin(&hosts, &ctx.allowed, ctx.slot.public_port()) else {
         return plain(StatusCode::MISDIRECTED_REQUEST);
     };
     if !relay_rules::admit(req.headers(), &origin) || relay_rules::is_service_worker_script(req.headers()) {
@@ -344,16 +395,22 @@ async fn handle(ctx: &Ctx, mut req: Request<Incoming>, last: &Last, halt: watch:
     let Some((_, session)) = open_session_quiet(&ctx.auth, req.headers(), now) else {
         return page(StatusCode::UNAUTHORIZED, Notice::Locked, app);
     };
-    let Some(target) = ctx.relay.target(&session) else {
+    let Some(target) = ctx.relay.target(&session, ctx.slot) else {
         return page(StatusCode::NOT_FOUND, Notice::NoTarget, app);
     };
     *last.lock().unwrap_or_else(|e| e.into_inner()) = Some((session, target.clone()));
-    if !ctx.port_allowed(target.port).await {
+    let server = match target {
+        Target::Folder(folder) => {
+            return relay_files::respond(req.method(), &path, &folder, &ctx.app_roots, &ctx.frame_ancestors).await;
+        }
+        Target::Server(s) => s,
+    };
+    if !ctx.port_allowed(server.port).await {
         return page(StatusCode::FORBIDDEN, Notice::Refused, app);
     }
     let websocket = relay_rules::wants_websocket(req.method(), req.headers());
     let downstream_upgrade = websocket.then(|| hyper::upgrade::on(&mut req));
-    forward(ctx, req, session, target, &origin, downstream_upgrade, halt, app).await
+    forward(ctx, req, session, server, &origin, downstream_upgrade, halt, app).await
 }
 
 /// `GET /.aynx-relay/open?t=<표>` — 표를 쓰고 그 세션의 대상으로 적은 뒤 처음 경로로 보낸다.
@@ -370,14 +427,14 @@ fn open(ctx: &Ctx, req: &Request<Incoming>, app: &Reply) -> Response<Body> {
     let Some(ticket) = super::static_files::query_param(req.uri().query(), "t") else {
         return page(StatusCode::GONE, Notice::Expired, app);
     };
-    let Some((target, path)) = ctx.relay.take(&ticket, &session, now) else {
+    let Some((target, path)) = ctx.relay.take(&ticket, &session, ctx.slot, now) else {
         return page(StatusCode::GONE, Notice::Expired, app);
     };
     // 갈 곳을 못 만들면 대상을 적지 않는다(빈 302 로 표만 바뀌지 않게).
     let Ok(location) = HeaderValue::from_str(&relay_rules::encode_non_ascii(&path)) else {
         return page(StatusCode::BAD_REQUEST, Notice::Missing, app);
     };
-    let changed = ctx.relay.set_target(&session, target.clone());
+    let changed = ctx.relay.set_target(&session, ctx.slot, target.clone());
     let mut r = Response::new(Either::Right(Full::new(Bytes::new())));
     *r.status_mut() = StatusCode::FOUND;
     let h = r.headers_mut();
@@ -386,7 +443,7 @@ fn open(ctx: &Ctx, req: &Request<Incoming>, app: &Reply) -> Response<Body> {
         // 쿠키는 넣지 않는다 — 관문 쿠키가 지워진다.
         h.insert("clear-site-data", HeaderValue::from_static("\"cache\", \"storage\""));
         let name = ctx.auth.lock().device_name(&device);
-        super::activity::record_with(super::activity::Kind::RelayOpened, &device, &name, &target.authority());
+        super::activity::record_with(super::activity::Kind::RelayOpened, &device, &name, &target.label());
     }
     no_store(h);
     r
@@ -397,7 +454,7 @@ async fn forward(
     ctx: &Ctx,
     req: Request<Incoming>,
     session: [u8; 32],
-    target: Target,
+    target: Server,
     relay_origin: &str,
     downstream_upgrade: Option<hyper::upgrade::OnUpgrade>,
     halt: watch::Receiver<bool>,
@@ -447,14 +504,15 @@ async fn forward(
             let up_upgrade = hyper::upgrade::on(&mut resp);
             let auth = Arc::clone(&ctx.auth);
             let relay = Arc::clone(&ctx.relay);
-            let target = target.clone();
+            let target = Target::Server(target.clone());
             let every = ctx.check_every;
+            let slot = ctx.slot;
             tokio::spawn(async move {
                 let _permit = permit;
                 let (Ok(down), Ok(up)) = tokio::join!(down, up_upgrade) else {
                     return;
                 };
-                pipe(TokioIo::new(down), TokioIo::new(up), auth, relay, (session, target), every, halt).await;
+                pipe(TokioIo::new(down), TokioIo::new(up), auth, relay, (session, slot, target), every, halt).await;
             });
         }
         let mut r = Response::new(Either::Right(Full::new(Bytes::new())));
@@ -463,7 +521,7 @@ async fn forward(
         return r;
     }
     let status = resp.status();
-    let mut r = Response::new(Either::Left(resp.into_body()));
+    let mut r = Response::new(Either::Left(Either::Left(resp.into_body())));
     *r.status_mut() = status;
     *r.headers_mut() = headers;
     r
@@ -471,7 +529,7 @@ async fn forward(
 
 /// 지난번에 붙은 주소가 있으면 그쪽 먼저, 실패하면(또는 처음이면) 모든 주소를 함께 시도해 먼저 붙는 쪽 — Windows 는 듣지 않는 루프백 포트에
 /// 붙을 때 거절을 약 2초 되풀이한다(vite 가 `[::1]` 에만 듣는 흔한 경우에 요청마다 그만큼 늦지 않게).
-async fn connect(ctx: &Ctx, target: &Target) -> Option<TcpStream> {
+async fn connect(ctx: &Ctx, target: &Server) -> Option<TcpStream> {
     let remembered = ctx.preferred.lock().unwrap_or_else(|e| e.into_inner()).get(target).copied();
     if let Some(addr) = remembered {
         if let Ok(Ok(s)) = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
@@ -508,7 +566,7 @@ async fn pipe<A, B>(
     mut up: B,
     auth: Arc<Auth>,
     relay: Arc<Relay>,
-    (session, target): ([u8; 32], Target),
+    (session, slot, target): ([u8; 32], Slot, Target),
     every: Duration,
     mut halt: watch::Receiver<bool>,
 ) where
@@ -529,7 +587,7 @@ async fn pipe<A, B>(
             }
             _ = check.tick() => {
                 let alive = auth.lock().session_alive(&session, Instant::now());
-                if !alive || relay.target(&session).as_ref() != Some(&target) {
+                if !alive || relay.target(&session, slot).as_ref() != Some(&target) {
                     break;
                 }
             }
@@ -539,7 +597,7 @@ async fn pipe<A, B>(
 
 // ── 응답 ──
 
-fn no_store(h: &mut HeaderMap) {
+pub(super) fn no_store(h: &mut HeaderMap) {
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
@@ -629,12 +687,11 @@ fn page(status: StatusCode, notice: Notice, reply: &Reply) -> Response<Body> {
 
 // ── 앱 포트 ──
 
-/// 관문 · 중계 포트(두 인스턴스 기본값 포함) · 세션 서버 포트 · 그 포트를 듣는 프로세스가 앱(GUI · GUI 의 직계 자식 = 웹뷰 · 세션 서버 —
-/// SSH 포트 포워드도 세션 서버가 듣는다 · 다른 Aynx 인스턴스와 그 자식)이면 거절한다. 블로킹(OS 표 읽기).
-pub(crate) fn check_app_port(port: u16, gateway_port: u16, relay_port: u16) -> Result<(), String> {
-    use crate::instance::{relay_port as relay_default, remote_port};
+/// 관문 포트(두 인스턴스 기본값 포함) · 중계 자리 넷의 포트(두 인스턴스) · 세션 서버 포트 · 그 포트를 듣는 프로세스가 앱(GUI · GUI 의 직계
+/// 자식 = 웹뷰 · 세션 서버 — SSH 포트 포워드도 세션 서버가 듣는다 · 다른 Aynx 인스턴스와 그 자식)이면 거절한다. 블로킹(OS 표 읽기).
+pub(crate) fn check_app_port(port: u16, gateway_port: u16) -> Result<(), String> {
     let (server_pid, server_ports) = crate::server::client::loopback_ports();
-    let mut fixed = vec![gateway_port, relay_port, remote_port(false), remote_port(true), relay_default(false), relay_default(true)];
+    let mut fixed = app_fixed_ports(gateway_port);
     fixed.extend(server_ports);
     let me = std::process::id();
     let my_image = crate::server::os::own_image();
@@ -649,6 +706,15 @@ pub(crate) fn check_app_port(port: u16, gateway_port: u16, relay_port: u16) -> R
         None => Ok(()),
         Some(refusal) => Err(refusal.message(port)),
     }
+}
+
+/// 듣는 프로세스를 보지 않고도 거절하는 앱 포트 — 관문(이 설정 · 두 인스턴스 기본값)과 두 인스턴스의 중계 자리 넷.
+pub(crate) fn app_fixed_ports(gateway_port: u16) -> Vec<u16> {
+    use crate::instance::{relay_ports, remote_port};
+    let mut fixed = vec![gateway_port, remote_port(false), remote_port(true)];
+    fixed.extend(relay_ports(false));
+    fixed.extend(relay_ports(true));
+    fixed
 }
 
 /// 그 TCP 포트에서 듣는 프로세스들(부모 pid 포함). `None` = 이 OS 에서는 모른다 — 부르는 쪽이 닫히는 쪽으로 다룬다.
@@ -773,14 +839,26 @@ pub(crate) fn listener_owners(port: u16) -> Option<Vec<Owner>> {
 pub struct RelayStatus {
     /// `[remote] relay` — 메인 PC 에서 켰는가.
     pub enabled: bool,
-    /// 지금 쓸 수 있는가(리스너가 돈다).
+    /// 지금 쓸 수 있는가(자리 0 의 리스너가 돈다).
     pub listening: bool,
-    /// tailnet 쪽 포트.
+    /// 자리 0 의 tailnet 쪽 포트.
     pub public_port: u16,
-    /// 127.0.0.1 포트.
+    /// 자리 0 의 127.0.0.1 포트.
     pub port: u16,
+    /// 자리 넷(번호 순).
+    pub slots: Vec<RelaySlotStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelaySlotStatus {
+    pub public_port: u16,
+    pub port: u16,
+    pub listening: bool,
+    /// 표를 낼 수 있는 자리인가 — 리스너가 돌고 serve 가 우리 것(자리 0 · 이름 없는 개발 루프백은 리스너만 본다).
+    pub ready: bool,
 }
 
 impl Default for RelayStatus {
@@ -788,11 +866,61 @@ impl Default for RelayStatus {
         RelayStatus {
             enabled: false,
             listening: false,
-            public_port: PUBLIC_PORT,
-            port: crate::instance::relay_port(crate::instance::DEV),
+            public_port: Slot::FIRST.public_port(),
+            port: Slot::FIRST.loopback_port(),
+            slots: Slot::ALL
+                .into_iter()
+                .map(|s| RelaySlotStatus { public_port: s.public_port(), port: s.loopback_port(), listening: false, ready: false })
+                .collect(),
             error: None,
         }
     }
+}
+
+impl RelayStatus {
+    /// 표를 낼 수 있는 자리(번호 순).
+    fn ready_slots(&self) -> Vec<Slot> {
+        Slot::ALL.into_iter().filter(|s| self.slots.get(s.index()).is_some_and(|x| x.ready)).collect()
+    }
+}
+
+/// 자리 0 은 지금까지처럼 리스너만 본다(serve 어긋남은 설정 줄이 알린다). 자리 1~3 은 이름이 있으면 serve 도 우리 것이어야 한다.
+pub(crate) fn slot_ready(slot: Slot, listening: bool, named: bool, served: bool) -> bool {
+    listening && (slot == Slot::FIRST || !named || served)
+}
+
+/// 한 번 읽은 serve 설정으로 본 자리 하나 — Funnel 이 그 리스너 포트를 내보내는가 · 그 공개 포트의 serve 가 우리 것인가.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Probe {
+    pub funnel: bool,
+    pub served: bool,
+}
+
+/// `json` = `tailscale funnel|serve status --json`(없으면 모름 — 열되 serve 는 우리 것이 아닌 것으로). `ports` = 자리 순서의 리스너 포트.
+pub(crate) fn probe_from(json: Option<&str>, ports: [u16; SLOTS]) -> [Probe; SLOTS] {
+    Slot::ALL.map(|slot| {
+        let port = ports[slot.index()];
+        let Some(json) = json else { return Probe::default() };
+        Probe {
+            funnel: super::funnel::port_is_funneled(json, port) == Ok(true),
+            served: super::serve::serve_state_at(json, Public::Relay(slot), port) == Ok(ServeState::Ours),
+        }
+    })
+}
+
+/// 읽기만 한다(`tailscale serve` 를 바꾸지 않는다) — 넷을 CLI 한 번으로.
+async fn probe() -> [Probe; SLOTS] {
+    let ports = crate::instance::relay_ports(crate::instance::DEV);
+    tokio::task::spawn_blocking(move || {
+        let json = super::funnel::tailscale_binary().and_then(|bin| {
+            super::funnel::run_status(&bin, &["funnel", "status", "--json"])
+                .or_else(|_| super::funnel::run_status(&bin, &["serve", "status", "--json"]))
+                .ok()
+        });
+        probe_from(json.as_deref(), ports)
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// 리스너를 띄울 조건 — 관문이 돌고 있을 때의 그 이름 · 관문 포트.
@@ -879,47 +1007,42 @@ pub(super) fn apply(gateway: &super::Gateway, inner: &mut super::Inner, relay_on
     tauri::async_runtime::spawn(run(handle, want, auth, relay, stopped, gw));
 }
 
-async fn run(
-    handle: RelayHandle,
-    want: Wanted,
-    auth: Arc<Auth>,
-    relay: Arc<Relay>,
-    mut stopped: watch::Receiver<bool>,
-    mut gateway: watch::Receiver<bool>,
-) {
-    let port = crate::instance::relay_port(crate::instance::DEV);
-    let fail = |error: String| {
-        eprintln!("[aynx] 로컬 서버 보기: {error}");
-        handle.update(true, |s| {
-            s.listening = false;
-            s.error = Some(error);
-        });
-    };
-    if super::gateway::check_funnel(port).await == Funnel::On {
-        fail(funnel_on_error(port));
-        return;
+
+/// 도는 자리 하나.
+struct Running {
+    halt: watch::Sender<bool>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Running {
+    async fn stop(self) {
+        let _ = self.halt.send(true);
+        let _ = self.task.await;
     }
+}
+
+/// 앞 회차 리스너가 막 닫히는 중일 수 있어 잠깐 되풀이한다.
+async fn bind(port: u16, stopped: &watch::Receiver<bool>) -> std::io::Result<TcpListener> {
     let mut tries = 0;
-    let listener = loop {
+    loop {
         match TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await {
-            Ok(l) => break l,
+            Ok(l) => return Ok(l),
             Err(_) if tries + 1 < BIND_TRIES && !*stopped.borrow() => {
                 tries += 1;
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            Err(e) => {
-                fail(tr!(ko: "127.0.0.1:{port} 에 묶지 못했습니다: {e}", en: "Could not bind 127.0.0.1:{port}: {e}", port = port, e = e));
-                return;
-            }
+            Err(e) => return Err(e),
         }
-    };
-    handle.update(false, |s| {
-        s.listening = true;
-        s.error = None;
-    });
+    }
+}
+
+/// 자리 하나의 리스너 — 판정은 [`handle`] 한 벌이고 자리만 다르다.
+fn start(slot: Slot, listener: TcpListener, want: &Wanted, auth: &Arc<Auth>, relay: &Arc<Relay>) -> Running {
+    let port = slot.loopback_port();
     let ctx = Arc::new(Ctx::new(
-        Arc::clone(&auth),
-        Arc::clone(&relay),
+        Arc::clone(auth),
+        Arc::clone(relay),
+        slot,
         Allowed {
             host: want.host.clone(),
             port,
@@ -928,10 +1051,73 @@ async fn run(
         want.gateway_port,
         want.host.as_ref().map(|h| format!("https://{h}/")),
         format!("http://127.0.0.1:{}/", want.gateway_port),
-        app_guard(want.gateway_port, port),
+        app_guard(want.gateway_port),
     ));
     let (halt, halted) = watch::channel(false);
-    let serving = tokio::spawn(serve(listener, ctx, halted));
+    Running {
+        halt,
+        task: tokio::spawn(serve(listener, ctx, halted)),
+    }
+}
+
+fn report(handle: &RelayHandle, running: &[Option<Running>; SLOTS], probes: &[Probe; SLOTS], named: bool) {
+    handle.update(false, |s| {
+        for slot in Slot::ALL {
+            let i = slot.index();
+            let listening = running[i].is_some();
+            if let Some(x) = s.slots.get_mut(i) {
+                x.listening = listening;
+                x.ready = slot_ready(slot, listening, named, probes[i].served);
+            }
+        }
+        s.listening = running[0].is_some();
+        s.error = None;
+    });
+}
+
+async fn run(
+    handle: RelayHandle,
+    want: Wanted,
+    auth: Arc<Auth>,
+    relay: Arc<Relay>,
+    mut stopped: watch::Receiver<bool>,
+    mut gateway: watch::Receiver<bool>,
+) {
+    let named = want.host.is_some();
+    let first_port = Slot::FIRST.loopback_port();
+    let fail = |error: String| {
+        eprintln!("[aynx] 로컬 서버 보기: {error}");
+        handle.update(true, |s| {
+            s.listening = false;
+            for x in &mut s.slots {
+                x.listening = false;
+                x.ready = false;
+            }
+            s.error = Some(error);
+        });
+    };
+    let mut probes = probe().await;
+    if probes[0].funnel {
+        fail(funnel_on_error(first_port));
+        return;
+    }
+    let mut running: [Option<Running>; SLOTS] = Default::default();
+    for slot in Slot::ALL {
+        // 자리 1~3 은 최선 — Funnel 이 내보내거나 묶지 못하면 그 자리만 건너뛴다.
+        if slot != Slot::FIRST && probes[slot.index()].funnel {
+            continue;
+        }
+        let port = slot.loopback_port();
+        match bind(port, &stopped).await {
+            Ok(listener) => running[slot.index()] = Some(start(slot, listener, &want, &auth, &relay)),
+            Err(e) if slot == Slot::FIRST => {
+                fail(tr!(ko: "127.0.0.1:{port} 에 묶지 못했습니다: {e}", en: "Could not bind 127.0.0.1:{port}: {e}", port = port, e = e));
+                return;
+            }
+            Err(e) => eprintln!("[aynx] 로컬 서버 보기: 127.0.0.1:{port} 은 건너뜀 — {e}"),
+        }
+    }
+    report(&handle, &running, &probes, named);
     let mut recheck = tokio::time::interval(FUNNEL_RECHECK);
     recheck.tick().await;
     let mut failed = false;
@@ -948,26 +1134,43 @@ async fn run(
                 }
             }
             _ = recheck.tick() => {
-                if super::gateway::check_funnel(port).await == Funnel::On {
-                    fail(funnel_on_error(port));
+                probes = probe().await;
+                if probes[0].funnel {
+                    fail(funnel_on_error(first_port));
                     failed = true;
                     break;
                 }
+                for slot in Slot::ALL.into_iter().skip(1) {
+                    if probes[slot.index()].funnel {
+                        if let Some(r) = running[slot.index()].take() {
+                            eprintln!("[aynx] 로컬 서버 보기: {}", funnel_on_error(slot.loopback_port()));
+                            r.stop().await;
+                        }
+                    }
+                }
+                report(&handle, &running, &probes, named);
                 let now = Instant::now();
                 relay.retain_sessions(|k| auth.lock().session_alive(k, now));
             }
         }
     }
-    let _ = halt.send(true);
-    let _ = serving.await;
+    for r in running.into_iter().flatten() {
+        r.stop().await;
+    }
     handle.clear_if_current(&relay);
     if !failed {
-        handle.update(true, |s| s.listening = false);
+        handle.update(true, |s| {
+            s.listening = false;
+            for x in &mut s.slots {
+                x.listening = false;
+                x.ready = false;
+            }
+        });
     }
 }
 
-fn app_guard(gateway_port: u16, relay_port: u16) -> PortGuard {
-    Arc::new(move |port| check_app_port(port, gateway_port, relay_port))
+fn app_guard(gateway_port: u16) -> PortGuard {
+    Arc::new(move |port| check_app_port(port, gateway_port))
 }
 
 fn funnel_on_error(port: u16) -> String {
@@ -983,13 +1186,28 @@ fn funnel_on_error(port: u16) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelayTicket {
-    /// 원격 브라우저가 열 주소(1회용 · [`TICKET_TTL`]).
+    /// 원격 브라우저가 열 주소(1회용 · [`TICKET_TTL`]) — 그 자리의 출처.
     pub url: String,
-    /// `localhost:5173` — 화면 표시용.
+    /// `localhost:5173` · 로컬 html 의 경로 — 화면 표시용.
     pub target: String,
+    /// 고른 자리의 tailnet 포트(8443–8446) — 원격 창의 틀 장부가 자리를 가르는 열쇠.
+    pub public_port: u16,
+    /// 갈아 끼운 자리에 있던 대상(화면 표시용 글자).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub displaced: Option<String>,
 }
 
-/// 원격 허용(`deny.rs`) — 그 원격 창 자신의 세션에만 묶인 1회용 표. 메인 PC 창에서는 뜻이 없어 거절한다.
+/// 자리의 여는 주소 앞부분 — 이름이 있으면 tailnet 쪽, 없으면(개발 루프백) 그 자리의 리스너.
+fn slot_base(host: Option<&str>, slot: Slot) -> String {
+    match host {
+        Some(h) => format!("https://{h}:{}", slot.public_port()),
+        None => format!("http://127.0.0.1:{}", slot.loopback_port()),
+    }
+}
+
+/// 원격 허용(`deny.rs`) — 그 원격 창 자신의 세션에만 묶인 1회용 표. 메인 PC 창에서는 뜻이 없어 거절한다. 자리는 이미 선 것 가운데서
+/// 고른다(serve 를 부르지 않는다).
+/// `url` = 루프백 http, 또는 메인 PC 의 로컬 html(`file:///C:/…/x.html` — 그 파일이 든 폴더가 대상 · `relay_files.rs`).
 #[tauri::command]
 pub async fn remote_relay_ticket(webview: tauri::Webview, state: tauri::State<'_, super::Gateway>, url: String) -> Result<RelayTicket, String> {
     let Some(session) = super::bridge::session_of(webview.label()) else {
@@ -998,18 +1216,17 @@ pub async fn remote_relay_ticket(webview: tauri::Webview, state: tauri::State<'_
             en: "This is for the remote client only. On the main PC, open the address in a browser directly."
         ));
     };
-    let (target, path) = relay_rules::parse_target(&url).map_err(|e| crate::errors::with_reason(crate::errors::RELAY_TARGET, e.message()))?;
-    let (base, gateway_port) = {
+    let reason = |e: String| crate::errors::with_reason(crate::errors::RELAY_TARGET, e);
+    // 로컬 html 은 꺼짐을 먼저 알린다 — 원격 창이 그 답으로 문서 타일로 돌아선다(파일 확인은 그 뒤).
+    let server = if crate::web_tile::local_page(url.trim()) {
+        None
+    } else {
+        Some(relay_rules::parse_target(&url).map_err(|e| reason(e.message()))?)
+    };
+    let (host, gateway_port) = {
         let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let relay_port = inner.status.relay.port;
         match (&inner.relay_applied, inner.status.relay.listening) {
-            (Some(w), true) => (
-                match &w.host {
-                    Some(h) => format!("https://{h}:{PUBLIC_PORT}"),
-                    None => format!("http://127.0.0.1:{relay_port}"),
-                },
-                w.gateway_port,
-            ),
+            (Some(w), true) => (w.host.clone(), w.gateway_port),
             _ => {
                 return Err(crate::errors::with_reason(
                     crate::errors::RELAY_OFF,
@@ -1021,12 +1238,23 @@ pub async fn remote_relay_ticket(webview: tauri::Webview, state: tauri::State<'_
             }
         }
     };
-    let relay_port = crate::instance::relay_port(crate::instance::DEV);
-    let port = target.port;
-    tauri::async_runtime::spawn_blocking(move || check_app_port(port, gateway_port, relay_port))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| crate::errors::with_reason(crate::errors::RELAY_APP_PORT, e))?;
+    let (target, path) = match server {
+        Some((server, path)) => {
+            let port = server.port;
+            tauri::async_runtime::spawn_blocking(move || check_app_port(port, gateway_port))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| crate::errors::with_reason(crate::errors::RELAY_APP_PORT, e))?;
+            (Target::Server(server), path)
+        }
+        None => {
+            let (folder, path) = tauri::async_runtime::spawn_blocking(move || relay_files::folder_target(&url, &relay_files::app_roots()))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| reason(e.message()))?;
+            (Target::Folder(folder), path)
+        }
+    };
     let now = Instant::now();
     if !state.auth.lock().session_alive(&session, now) {
         return Err(crate::errors::with_reason(
@@ -1034,14 +1262,17 @@ pub async fn remote_relay_ticket(webview: tauri::Webview, state: tauri::State<'_
             tr!(ko: "원격 세션이 끝났습니다", en: "The remote session has ended"),
         ));
     }
-    let authority = target.authority();
-    let ticket = state
+    // 자리는 표를 내는 그 순간의 상태로 — 위의 블로킹 확인 사이에 자리가 내려갔을 수 있다.
+    let up = state.inner.lock().unwrap_or_else(|e| e.into_inner()).status.relay.ready_slots();
+    let authority = target.label();
+    let issued = state
         .relay
-        .issue(&session, target, path, now)
+        .issue(&session, target, path, &up, now)
         .ok_or_else(|| tr!(ko: "표를 만들지 못했습니다", en: "Could not create the link"))?;
     Ok(RelayTicket {
-        url: format!("{base}{OPEN_PATH}?t={}", ticket.as_str()),
+        url: format!("{}{OPEN_PATH}?t={}", slot_base(host.as_deref(), issued.slot), issued.ticket.as_str()),
         target: authority,
+        public_port: issued.slot.public_port(),
+        displaced: issued.displaced.map(|t| t.label()),
     })
 }
-

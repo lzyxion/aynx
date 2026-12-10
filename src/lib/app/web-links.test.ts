@@ -8,7 +8,11 @@ const tabs = vi.hoisted(() => ({
 vi.mock("$lib/app/tabs.svelte.js", () => tabs);
 const prefs = vi.hoisted(() => ({ settings: { webLinkTarget: "tile" as "tile" | "external" } }));
 vi.mock("$lib/settings.svelte.js", () => prefs);
-const relay = vi.hoisted(() => ({ relayWanted: vi.fn((_url: string) => false), openLocalServer: vi.fn() }));
+const relay = vi.hoisted(() => ({
+  relayWanted: vi.fn((_url: string) => false),
+  openLocalServer: vi.fn(),
+  openLocalPageRemote: vi.fn((_url: string, _otherwise: () => void) => true),
+}));
 vi.mock("$lib/app/local-relay.svelte.js", () => relay);
 const win = vi.hoisted(() => ({ remote: false }));
 vi.mock("$lib/ipc", async (orig) => ({
@@ -99,10 +103,20 @@ describe("openWebLink — 앱 안 웹 링크의 문", () => {
     expect(opened()).toEqual([]);
   });
 
-  it("openLocalPage — 원격 창은 맡지 않는다(문서 타일 그대로)", () => {
+  it("openLocalPage — 원격 창은 브라우저 타일을 만들지 않고 중계 문에 넘긴다(물러설 길이 없으면 맡지 않는다)", () => {
     win.remote = true;
     try {
+      relay.openLocalPageRemote.mockClear();
       expect(openLocalPage("C:\\x.html", "p1")).toBe(false);
+      expect(relay.openLocalPageRemote).not.toHaveBeenCalled();
+      const otherwise = vi.fn();
+      expect(openLocalPage("C:\\a b\\x.html", "p1", otherwise)).toBe(true);
+      expect(relay.openLocalPageRemote).toHaveBeenCalledWith("file:///C:/a%20b/x.html", otherwise);
+      relay.openLocalPageRemote.mockReturnValueOnce(false);
+      expect(openLocalPage("C:\\x.html", "p1", otherwise)).toBe(false);
+      expect(openLocalPage("C:\\x.md", "p1", otherwise)).toBe(false);
+      expect(relay.openLocalPageRemote).toHaveBeenCalledTimes(2);
+      expect(otherwise).not.toHaveBeenCalled();
       expect(tabs.openPaneBeside).not.toHaveBeenCalled();
       expect(tabs.openPaneHere).not.toHaveBeenCalled();
     } finally {

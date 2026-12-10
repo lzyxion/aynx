@@ -49,6 +49,7 @@
     logKindKey,
     relayChip,
     relayRowState,
+    relaySlotsNote,
     remoteAnchorCard,
     remoteStateView,
     remoteUrl,
@@ -174,6 +175,7 @@
     relayRowState({ remote: isRemote, flow: relayConnectFlow(), status, serve: remoteRelayServe(), gatewayReady: relayReady }),
   );
   const relayChipView = $derived(relayChip(relayRow));
+  const relaySlots = $derived(relaySlotsNote(status?.relay));
   const relayPort = $derived(status?.relay?.publicPort ?? 8443);
   const relayChecked = $derived(relayRow.state === "busy" ? relayRow.step === "on" : !!status?.relay?.enabled);
   const relayLocked = $derived(
@@ -532,6 +534,13 @@
           {t("settings.remote.connect.checking")}
         {:else}
           {t(isRemote ? "settings.remote.relay.note.remote" : "settings.remote.relay.note")}
+        {/if}
+        {#if relaySlots !== null && relayRow.state === "on"}
+          <span class="slots" data-remote-relay-slots={relaySlots.kind}
+            >{relaySlots.kind === "all"
+              ? t("settings.remote.relay.slots.all", { first: relaySlots.first, last: relaySlots.last })
+              : t("settings.remote.relay.slots.skipped", { ports: relaySlots.ports.join(", ") })}</span
+          >
         {/if}
       </div>
       <div class="size-row">
@@ -989,6 +998,11 @@
 
   .connect-row .line2.warn {
     color: var(--warn);
+  }
+
+  /* 중계 자리 넷의 상태 — 상태 글 아래 제 줄 */
+  .connect-row .line2 .slots {
+    flex: 1 1 100%;
   }
 
 

@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { openRelayTab, relayAuthority, relayTarget, type RelayOpenDeps, type RelayTab } from "$lib/web/relay";
+import {
+  openRelayTab,
+  relayAuthority,
+  relayKeyLabel,
+  relayTarget,
+  relayView,
+  relayViewKey,
+  type RelayOpenDeps,
+  type RelayTab,
+  type RelayTicket,
+} from "$lib/web/relay";
 
 describe("relayTarget — Rust `relay_rules::parse_target` 와 같은 규칙", () => {
   it("루프백 http 셋 · 포트 · 경로 · 조각 버림", () => {
@@ -56,6 +66,27 @@ describe("relayTarget — Rust `relay_rules::parse_target` 와 같은 규칙", (
   });
 });
 
+describe("relayView — 루프백 서버 또는 메인 PC 의 로컬 html", () => {
+  it("서버는 relayTarget 그대로 · 로컬 html 은 파일 주소 · 그 밖은 없음", () => {
+    expect(relayView("http://localhost:5173/a")).toEqual({ kind: "server", target: { host: "localhost", port: 5173, path: "/a" } });
+    expect(relayView(" file:///C:/a%20b/x.html ")).toEqual({ kind: "page", url: "file:///C:/a%20b/x.html" });
+    for (const url of ["file://server/share/x.html", "file:////server/share/x.html", "file:///C:/x.txt", "file:///x.html", "https://a.com/x.html", "C:\\x.html", ""]) {
+      expect(relayView(url), url).toBeNull();
+    }
+    // 사람이 적는 칸의 판정(`relayTarget`)은 넓히지 않는다
+    expect(relayTarget("file:///C:/x.html")).toBeNull();
+  });
+
+  it("장부 열쇠 · 보이는 글자 — 로컬 html 은 쿼리 · 조각을 떼고 파일 이름으로 보인다", () => {
+    const page = relayView("file:///C:/docs/%ED%95%9C.html?a=1#top")!;
+    expect(relayViewKey(page)).toBe("file:///C:/docs/%ED%95%9C.html");
+    expect(relayKeyLabel(relayViewKey(page))).toBe("한.html");
+    const server = relayView("http://[::1]:3000/x")!;
+    expect(relayViewKey(server)).toBe("[::1]:3000");
+    expect(relayKeyLabel("[::1]:3000")).toBe("[::1]:3000");
+  });
+});
+
 describe("openRelayTab — 빈 창 → 표 → opener 끊기 → 이동", () => {
   function fakeTab() {
     const log: string[] = [];
@@ -69,18 +100,18 @@ describe("openRelayTab — 빈 창 → 표 → opener 끊기 → 이동", () => 
 
   it("창은 표를 기다리기 전에 연다 · 이동 전에 opener 를 끊는다", async () => {
     const { tab, log } = fakeTab();
-    let resolve!: (v: { url: string }) => void;
+    let resolve!: (v: RelayTicket) => void;
     const deps: RelayOpenDeps = {
       open: vi.fn(() => tab),
-      ticket: vi.fn(() => new Promise<{ url: string }>((r) => (resolve = r))),
+      ticket: vi.fn(() => new Promise<RelayTicket>((r) => (resolve = r))),
     };
     const pending = openRelayTab("http://localhost:5173/", deps);
     expect(deps.open).toHaveBeenCalledTimes(1);
     expect(deps.ticket).toHaveBeenCalledWith("http://localhost:5173/");
     expect(log).toEqual([]);
-    resolve({ url: "https://pc.ts.net:8443/.aynx-relay/open?t=abc" });
-    expect(await pending).toEqual({ ok: true, via: "relay" });
-    expect(log).toEqual(["go https://pc.ts.net:8443/.aynx-relay/open?t=abc opener=null"]);
+    resolve({ url: "https://pc.ts.net:8445/.aynx-relay/open?t=abc", publicPort: 8445 });
+    expect(await pending).toEqual({ ok: true, via: "relay", slot: 8445 });
+    expect(log).toEqual(["go https://pc.ts.net:8445/.aynx-relay/open?t=abc opener=null"]);
   });
 
   it("창이 막히면 표를 청하지 않는다", async () => {

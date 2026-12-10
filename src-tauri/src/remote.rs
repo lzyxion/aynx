@@ -27,6 +27,7 @@ mod gate;
 mod gateway;
 pub(crate) mod mirror;
 pub(crate) mod relay;
+mod relay_files;
 mod relay_rules;
 pub(crate) mod serve;
 mod static_files;
@@ -40,6 +41,8 @@ mod alerts_tests;
 mod auth_tests;
 #[cfg(test)]
 mod bridge_tests;
+#[cfg(test)]
+mod relay_files_tests;
 #[cfg(test)]
 mod relay_tests;
 #[cfg(test)]

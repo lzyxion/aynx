@@ -55,7 +55,7 @@ pub(crate) const HOME_ONLY: &[&str] = &[
     "remote_serve_status",
     "remote_serve_connect",
     "remote_serve_off",
-    // "로컬 서버 보기" 켜기 · 끄기 · 판정 읽기 — 위와 같이 `tailscale serve --https=8443` 을 실행한다. 원격의 급한 끊기는 관문 끄기 · 모두 끊기로 된다.
+    // "로컬 서버 보기" 켜기 · 끄기 · 판정 읽기 — 위와 같이 `tailscale serve --https=8443`–`8446` 을 실행한다. 원격의 급한 끊기는 관문 끄기 · 모두 끊기로 된다.
     "remote_relay_connect",
     "remote_relay_off",
     "remote_relay_serve_status",
@@ -297,7 +297,9 @@ pub(crate) const ALLOW: &[&str] = &[
     // 원격 관문 — 기기 폐기(자기 기기 포함 — 밖에서 급히 끊는다) · 모두 끊기는 좁히기다.
     "remote_status", "remote_devices_list", "remote_device_revoke", "remote_log", "remote_device_rename",
     "remote_disconnect_all",
-    // 로컬 서버 열기 표 — 그 원격 창 자신의 세션에만 묶이고, 대상은 메인 PC 의 루프백 http 뿐 · 앱 포트 · SSH 포워드 포트는 거절(`remote/relay.rs`).
+    // 로컬 서버 열기 표 — 그 원격 창 자신의 세션에만 묶이고 이미 선 중계 자리 가운데서 고른다(serve 를 부르지 않는다). 대상은 메인 PC 의
+    // 루프백 http(앱 포트 · SSH 포워드 포트는 거절 · `remote/relay.rs`)
+    // 또는 로컬 html 이 든 폴더(읽기만 · 앱 폴더 · 점 파일 · 허용 밖 확장자 제외 · `remote/relay_files.rs`).
     "remote_relay_ticket",
 ];
 
