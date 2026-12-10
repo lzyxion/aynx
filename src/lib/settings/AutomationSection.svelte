@@ -342,10 +342,6 @@
     gap: 2px;
   }
 
-  .srow.dim {
-    opacity: 0.6;
-  }
-
   .footnote.allow-empty {
     margin-top: var(--space-1);
     font-family: var(--font-ui);

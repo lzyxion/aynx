@@ -5,7 +5,7 @@
 // 보는 것: ⓪ 폰 자체 — 다른 탭 완료 표시가 그 타일을 고르면 지워진다(`REPRO=1` 이면 여기까지만 — 고치기 전 코드로 재현할 때)
 // ① 다른 탭 stop → 표식 ② 보기 → 맞는 seq 로 op 한 번(중복 없음) ③ `agent-seen` 수신 → 표식 · 완료 배너 사라짐 · 권한 배너 유지 ④ 옛 seq 수신 → 새 표식 유지
 // ⑤ 페이지 숨김 · 가림막 · 창 비포커스 · 사람 입력 없음이면 안 보냄, 돌아오면 보냄 · 떠 있는 탭이어도 창을 안 보는 동안 끝난 턴은 표식이 서고 확인 방송이 걷는다 ⑥ 폰 solo: 같은 탭의 안 보이는 타일은 안 보냄 ⑦ 표식 없이(스냅숏으로) 깨어나 보는 경우도 보냄
-// ⑨ 메인 PC 창(`sessionStorage.__aynxMain`): 포커스가 있어도 자리 비움 뒤의 끝은 표식 · 입력만 돌아와도 보내고 걷힌다 ⑧ 예외 0
+// ⑨ 메인 PC 창(`sessionStorage.__aynxMain`): 포커스가 있어도 자리 비움 뒤의 끝은 표식 · 입력만 돌아와도 보내고 걷힌다 · 휠만 굴려도 그렇다 ⑧ 예외 0
 //
 //   node scripts/dev/run-harness.mjs agent-seen-harness.mjs <outdir> --size 400x844
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
@@ -186,6 +186,11 @@ const humanInput = async () => {
   await ev(`window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`);
   await sleep(300);
 };
+/** 타일 안에서 굴린다 — 창 캡처가 먼저 받는지까지 본다 */
+const wheelInput = async (paneId) => {
+  await ev(`(document.querySelector('[data-pane="${paneId}"] .xterm-screen') ?? document.querySelector('[data-pane="${paneId}"]')).dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 }))`);
+  await sleep(300);
+};
 
 // ── ⓪ 폰 자체 ───────────────────────────────────────────────────────────────
 await boot(400, true);
@@ -317,6 +322,20 @@ await humanInput();
 check("⑨ 포커스는 그대로 · 입력만 돌아와도 보낸다", (await seenCalls()).at(-1), { stream: "s-a", seq: await lastSeq("ai-a") });
 await emitSeen("s-a", await lastSeq("ai-a"));
 check("⑨ 그 확인 방송이 표식을 걷는다", await status("ai-a"), null);
+await signal("s-a", "start");
+await ev(`window.__skew += 6 * 60_000`);
+await signal("s-a", "stop");
+check("⑨ 다시 자리 비움 뒤의 끝은 표식", await status("ai-a"), "finished");
+const n9w = (await seenCalls()).length;
+await wheelInput("ai-a");
+check("⑨ 휠만 굴려도 보낸다", [(await seenCalls()).length, (await seenCalls()).at(-1)], [n9w + 1, { stream: "s-a", seq: await lastSeq("ai-a") }]);
+await emitSeen("s-a", await lastSeq("ai-a"));
+check("⑨ 휠 뒤의 확인 방송도 표식을 걷는다", await status("ai-a"), null);
+await signal("s-a", "start");
+await ev(`window.__skew += 6 * 60_000`);
+await wheelInput("ai-a");
+await signal("s-a", "stop");
+check("⑨ 휠을 굴리며 읽는 동안은 자리 비움이 아니다", await status("ai-a"), null);
 await ev(`sessionStorage.removeItem('__aynxMain')`);
 
 check("⑧ 예외 0", errors, []);

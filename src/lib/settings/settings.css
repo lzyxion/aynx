@@ -65,6 +65,11 @@
   border-top: 1px solid var(--line);
 }
 
+/* 앞선 조건이 꺼서 지금은 먹지 않는 줄 — 숨기지 않고 흐리게만 둔다 */
+.settings-view .srow.dim {
+  opacity: 0.6;
+}
+
 /* ── 묶음 카드 ── */
 /* 섹션 바로 아래 줄만 고른다 — 깊은 줄(하위 화면 · 카드 안)은 그 판이 이미 면을 칠한다. 선택자를 둘로 적는 것은 `:is()` 로 묶으면 특이도가 올라가서다 */
 .settings-view .settings-panel > section > :is(.toggle-row, .srow, .rows.term),

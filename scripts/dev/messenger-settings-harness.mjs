@@ -4,7 +4,7 @@
 // ([취소] · 거절 · [바꾸기] — 웹훅이 지워진다) → 짝짓기 → 연결됨 → [웹훅] → 주소 → 확인 → 웹훅(`messenger_replace_bot_with_webhook`) → 해제 →
 // 연결 전 등록(확인 없음) · 옛 세션 서버 · 원격 잠금(바꾸기는 어느 방향이든 메인 PC 전용).
 // 13 은 첫 화면 · 하위 화면(2026-12-09 — 목업 notify-settings-1209-chip): [앱 · OS] 줄 · 규칙 칩 → 하위 화면(뒤로 · Esc · 포커스 되돌림) ·
-// Aynx 폰 앱 줄(기기 수 칩 · 스위치) · 색인 `messenger-when` → 규칙 화면. 원격 창은 꺼진 채널 스위치를 켜지 못한다(폰 앱 스위치는 산다).
+// Aynx 폰 앱 줄(기기 수 칩 · 스위치) · 색인 `messenger-when` → 규칙 화면 · 켠 채널이 없으면 규칙 줄 흐림 + 잠김. 원격 창은 꺼진 채널 스위치를 켜지 못한다(폰 앱 스위치는 산다).
 //
 //   node scripts/dev/run-harness.mjs messenger-settings-harness.mjs <outdir> --size 1200x900
 //
@@ -345,11 +345,18 @@ await sleep(500);
   check(back.list && back.focus === "notify-app-open", `뒤로 → 첫 화면 · 포커스 = [앱 · OS] 줄 (${JSON.stringify(back)})`);
 }
 // 규칙 칩 → 규칙 화면 → Esc → 포커스가 칩으로 · 설정 창은 그대로
+/** 규칙 화면의 줄 — 흐림 · 잠김(줄의 컨트롤 전부 disabled) · 툴팁 문구 */
+const RULE_ROWS = `(() => { const rows = [...document.querySelectorAll('.settings-modal .srow')].filter((r) => r.querySelector('.name[id^="messenger-"]'));
+  return { n: rows.length, dim: rows.filter((r) => r.classList.contains('dim')).length, opacity: [...new Set(rows.map((r) => getComputedStyle(r).opacity))],
+    locked: rows.filter((r) => [...r.querySelectorAll('input, button')].every((c) => c.disabled)).length,
+    tips: rows.filter((r) => !!r.querySelector('.name.has-tip')?.title).length }; })()`;
 await ev(`${RULES_BTN}.click()`);
 await sleep(500);
 {
   const sub = await evj(`({ when: !!document.getElementById('messenger-when'), list: !!${LIST}, title: document.querySelector('.settings-modal .sub-title')?.textContent.trim() ?? null })`);
   check(sub.when && !sub.list && sub.title === "원격 알림 규칙", `규칙 칩 → 원격 알림 규칙 하위 화면 (${JSON.stringify(sub)})`);
+  const rows = await evj(RULE_ROWS);
+  check(rows.n === 11 && rows.dim === 0 && JSON.stringify(rows.opacity) === '["1"]', `켠 채널이 있으면 규칙 줄은 흐리지 않는다 (${JSON.stringify(rows)})`);
   await capture("13c-rules-subview.png");
   await ev(`${BACK}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await sleep(500);
@@ -366,6 +373,25 @@ await openNotifications("messenger-when");
 }
 await ev(`${BACK}.click()`);
 await sleep(500);
+// 켠 채널도 폰 앱도 없으면 규칙 줄 전체가 흐리고 잠긴다 · 툴팁은 남는다
+await ev(`document.getElementById('messenger-discord').click()`);
+await ev(`document.getElementById('messenger-phone').click()`);
+await sleep(300);
+await ev(`${RULES_BTN}.click()`);
+await sleep(500);
+{
+  const rows = await evj(RULE_ROWS);
+  check(
+    rows.n === 11 && rows.dim === 11 && JSON.stringify(rows.opacity) === '["0.6"]' && rows.locked === 11 && rows.tips === 11,
+    `채널 없음 → 규칙 줄 전부 흐림(0.6) · 컨트롤 잠김 · 툴팁 유지 (${JSON.stringify(rows)})`,
+  );
+  await capture("13e-rules-no-channel-dim.png");
+}
+await ev(`${BACK}.click()`);
+await sleep(500);
+await ev(`document.getElementById('messenger-discord').click()`);
+await ev(`document.getElementById('messenger-phone').click()`);
+await sleep(300);
 
 // 머리줄 보내기 스위치를 눌러도 펼침은 그대로(접힌 채)
 await ev(`document.getElementById('messenger-discord').click()`);

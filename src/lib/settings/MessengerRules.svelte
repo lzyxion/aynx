@@ -30,6 +30,7 @@
    * 원격 알림 규칙 — 설정 › 알림의 하위 화면. 메신저 채널과 Aynx 폰 앱이 함께 따른다(폰 앱은 `remote/alerts.rs` 가 같은 칸을 읽는다).
    * - 싣기 두 칸(비밀이 메신저 서버로 간다)은 실제로 실려 나가는 동안 토글 옆 경고 칩으로도 보인다.
    * - "자리 비움" 의 입력 시계는 보안 섹션의 무입력 자동 잠금과 같은 것이다.
+   * - 켠 채널도 폰 앱도 없으면(`noChannelOn`) 줄 전체를 흐린다 · 채널이 있을 때 다른 칸 때문에 꺼진 칸은 컨트롤만 잠근다.
    */
   let { noChannelOn }: { noChannelOn: boolean } = $props();
 
@@ -40,7 +41,7 @@
 </script>
 
 <div class="rows term">
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName id="messenger-when" label={t("settings.messenger.when.label")} tip={t("settings.messenger.when.note")} />
     <ChoiceChips
       id="messenger-when"
@@ -53,7 +54,7 @@
     />
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-away-after"
       for="messenger-away-after"
@@ -76,7 +77,7 @@
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-agent-stop"
       for="messenger-agent-stop"
@@ -88,7 +89,7 @@
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-agent-permission"
       for="messenger-agent-permission"
@@ -105,7 +106,7 @@
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-command-min"
       for="messenger-command-min"
@@ -128,7 +129,7 @@
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-include-command"
       for="messenger-include-command"
@@ -148,7 +149,7 @@
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-include-conversation"
       for="messenger-include-conversation"
@@ -168,14 +169,14 @@
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName id="messenger-osc" for="messenger-osc" label={t("settings.messenger.osc.label")} tip={t("settings.messenger.osc.note")} />
     <div class="size-row">
       <Toggle id="messenger-osc" checked={rules.osc} disabled={noChannelOn} onchange={setMessengerOsc} />
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-operation-results"
       for="messenger-operation-results"
@@ -192,7 +193,7 @@
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-operation-pending"
       for="messenger-operation-pending"
@@ -209,7 +210,7 @@
     </div>
   </div>
 
-  <div class="srow">
+  <div class="srow" class:dim={noChannelOn}>
     <TipName
       id="messenger-include-summary"
       for="messenger-include-summary"

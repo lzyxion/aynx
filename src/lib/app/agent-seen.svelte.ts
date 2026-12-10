@@ -34,6 +34,9 @@ let gen = $state(0);
 /** 그 뒤 첫 입력만 번호를 올린다 — 키마다 효과가 다시 돌지 않게 */
 let newestMark = 0;
 
+/** 휠만 굴리며 읽는 것도 사람의 입력이다 · 자리 비움 시계(`app/idle-lock`)도 같은 넷을 센다 */
+const INPUT_EVENTS = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
+
 function onInput(): void {
   if (gen === newestMark) gen += 1;
 }
@@ -148,7 +151,7 @@ export function mountAgentSeen(): () => void {
   window.addEventListener("focus", onFocus);
   window.addEventListener("blur", onBlur);
   const opts = { capture: true, passive: true };
-  for (const name of ["keydown", "pointerdown", "pointermove"]) window.addEventListener(name, onInput, opts);
+  for (const name of INPUT_EVENTS) window.addEventListener(name, onInput, opts);
   const stop = $effect.root(() => {
     $effect(sendSeen);
   });
@@ -162,6 +165,6 @@ export function mountAgentSeen(): () => void {
     void unlistenTile.then((un) => un());
     window.removeEventListener("focus", onFocus);
     window.removeEventListener("blur", onBlur);
-    for (const name of ["keydown", "pointerdown", "pointermove"]) window.removeEventListener(name, onInput, opts);
+    for (const name of INPUT_EVENTS) window.removeEventListener(name, onInput, opts);
   };
 }
