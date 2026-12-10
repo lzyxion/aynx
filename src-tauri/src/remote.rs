@@ -30,6 +30,7 @@ pub(crate) mod relay;
 mod relay_rules;
 pub(crate) mod serve;
 mod static_files;
+pub(crate) mod tally;
 mod theme;
 mod windows;
 mod ws;
@@ -41,6 +42,8 @@ mod auth_tests;
 mod bridge_tests;
 #[cfg(test)]
 mod relay_tests;
+#[cfg(test)]
+mod tally_tests;
 #[cfg(test)]
 mod tests;
 

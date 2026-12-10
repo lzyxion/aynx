@@ -8,6 +8,7 @@
 //!   전송 조건 `presence` 는 같고, 폰은 `phone_app` · 메신저는 켠 채널). 앱 · OS 알림 스위치는 보지 않는다.
 //! - 이름은 그 타일을 쥔 메인 PC 창이 알린 이름표다(메신저 알림의 이름도 이것 — [`alert_labels_publish`] · 창이 부서지면 [`forget_window`]). 거울 스냅숏에는 싣지 않는다.
 //! - `event: status` 는 상시 알림의 실행 중 · 권한 대기 · 완료 수 셋뿐이다(번호 · 보관 없음 · 인사 바로 뒤 한 번 + 바뀔 때). 폰 스위치와 상관없이 간다.
+//!   주 창이 있으면 거울 스냅숏에서, 없으면(트레이) 세션 서버의 표에서 센다(`tally.rs`).
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
@@ -32,7 +33,7 @@ pub(crate) const PATH: &str = "/remote/alerts";
 pub(crate) const KEEP_MAX: usize = 20;
 pub(crate) const KEEP_FOR: Duration = Duration::from_secs(15 * 60);
 pub(crate) const PING_EVERY: Duration = Duration::from_secs(5 * 60);
-/// 상시 알림 수를 몰아 보내는 간격 — 거울 스냅숏은 자주 바뀐다.
+/// 상시 알림 수를 몰아 보내는 간격 — 거울 스냅숏 · 서버 사건은 자주 온다.
 pub(crate) const STATUS_EVERY: Duration = Duration::from_secs(1);
 /// 인사 + 수 + 보관분 전부가 들어간다. 넘치면(읽지 않는 연결) 끊는다 — 다시 붙으면 보관분을 받는다.
 const QUEUE: usize = 64;
@@ -87,7 +88,7 @@ pub(crate) fn alert_frame(a: &Alert) -> Bytes {
     Bytes::from(format!("id: {}\ndata: {}\n\n", a.id, json!({ "kind": a.kind.word(), "title": a.title, "body": a.body })))
 }
 
-/// 상시 알림의 AI 타일 수. `None` = 셀 수 없음(메인 PC 주 창이 없어 거울이 비었다).
+/// 상시 알림의 AI 타일 수. `None` = 셀 수 없음(주 창의 거울이 없고 세션 서버의 표도 읽지 못했다).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Counts {
     pub running: u32,
@@ -129,7 +130,7 @@ pub(crate) struct Hub {
     /// 열쇠 = 기기 id.
     subs: HashMap<String, mpsc::Sender<Bytes>>,
     seen: VecDeque<String>,
-    /// 마지막으로 알린 수(최신 한 건) — 알림 보관과 따로다. 처음은 모름(주 창이 아직 거울을 올리지 않았다).
+    /// 마지막으로 알린 수(최신 한 건) — 알림 보관과 따로다. 처음은 모름(아직 세지 않았다).
     status: Option<Counts>,
 }
 
@@ -206,6 +207,11 @@ impl Hub {
         self.subs.remove(device).is_some()
     }
 
+    /// 아직 받는 연결이 하나라도 있다.
+    pub(crate) fn listening(&self) -> bool {
+        self.subs.values().any(|tx| !tx.is_closed())
+    }
+
     /// 처음이면 참 — 같은 권한 카드 · 작업안이 다시 와도 한 번만 알린다.
     pub(crate) fn first(&mut self, key: &str) -> bool {
         if self.seen.iter().any(|k| k == key) {
@@ -236,9 +242,20 @@ fn lock(hub: &Mutex<Hub>) -> MutexGuard<'_, Hub> {
     hub.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// 앱이 뜰 때 `epoch` 를 정한다.
+/// 앱이 뜰 때 `epoch` 를 정하고 트레이 똑딱이를 띄운다.
 pub(crate) fn install() {
     LazyLock::force(&HUB);
+    // 트레이에서는 채팅 타일의 턴 시작 · 권한 해소와 실행 신호의 시효가 사건으로 오지 않는다.
+    tauri::async_runtime::spawn(async {
+        let mut every = tokio::time::interval(super::tally::TICK_EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            every.tick().await;
+            if !super::mirror::has_snapshot() && lock(&HUB).listening() {
+                status_soon();
+            }
+        }
+    });
 }
 
 pub(crate) fn drop_device(device: &str) {
@@ -249,19 +266,39 @@ fn publish(kind: Kind, title: String, body: String) {
     lock(&HUB).push(kind, title, body, Instant::now());
 }
 
+/// 찌르기가 왔다.
 static STATUS_DUE: AtomicBool = AtomicBool::new(false);
+/// 세는 일꾼이 돈다 — 하나뿐이라 늦게 끝난 낡은 값이 새 값을 덮지 않는다.
+static STATUS_BUSY: AtomicBool = AtomicBool::new(false);
 
-/// 거울 스냅숏이 바뀌었다(`mirror.rs`) — [`STATUS_EVERY`] 뒤에 한 번 세어, 바뀌었으면 보낸다.
+/// 거울 스냅숏 · 서버 사건이 바뀌었다 — [`STATUS_EVERY`] 뒤에 세어, 바뀌었으면 보낸다. 세는 동안 온 찌르기는 한 번 더 센다.
 pub(crate) fn status_soon() {
-    if STATUS_DUE.swap(true, Ordering::AcqRel) {
+    STATUS_DUE.store(true, Ordering::Release);
+    if STATUS_BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
     tauri::async_runtime::spawn(async {
-        tokio::time::sleep(STATUS_EVERY).await;
-        STATUS_DUE.store(false, Ordering::Release);
-        let counts = super::mirror::counts();
-        lock(&HUB).set_status(counts);
+        loop {
+            tokio::time::sleep(STATUS_EVERY).await;
+            STATUS_DUE.store(false, Ordering::Release);
+            let counts = status_now().await;
+            lock(&HUB).set_status(counts);
+            STATUS_BUSY.store(false, Ordering::Release);
+            // 내려놓은 뒤에 온 찌르기가 새 일꾼을 띄웠으면 그쪽에 맡긴다.
+            if !STATUS_DUE.load(Ordering::Acquire) || STATUS_BUSY.swap(true, Ordering::AcqRel) {
+                break;
+            }
+        }
     });
+}
+
+/// 주 창의 거울이 있으면 그것, 없으면 세션 서버의 표. 기다리는 사이 거울이 올라왔으면 거울이 이긴다.
+async fn status_now() -> Option<Counts> {
+    if let Some(c) = super::mirror::counts() {
+        return Some(c);
+    }
+    let tallied = super::tally::counts_now().await;
+    super::mirror::counts().or(tallied)
 }
 
 // ── 흐르는 응답 몸 ──
@@ -323,8 +360,11 @@ pub(crate) fn open_in(hub: &Mutex<Hub>, auth: &Auth, headers: &HeaderMap, query:
     Ok(AlertStream::new(rx, ping))
 }
 
+/// 새로 붙은 기기를 위해 곧 다시 센다(트레이에서는 마지막 수가 낡았을 수 있다).
 pub(crate) fn open(auth: &Auth, headers: &HeaderMap, query: Option<&str>) -> Result<AlertStream, StatusCode> {
-    open_in(&HUB, auth, headers, query, PING_EVERY)
+    let stream = open_in(&HUB, auth, headers, query, PING_EVERY)?;
+    status_soon();
+    Ok(stream)
 }
 
 /// 끝나면 연결도 닫는다 — 수명 상한을 벗어난 연결이 다음 요청을 받지 않게.

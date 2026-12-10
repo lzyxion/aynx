@@ -565,6 +565,7 @@ fn chat_tile_open_checks_cwd_and_setting() {
     let row = row.as_array().unwrap().iter().find(|r| r["chat"] == a.as_str()).unwrap().clone();
     assert_eq!((row["detached"].as_bool(), row["subs"].as_u64()), (Some(true), Some(0)), "새 항목은 첫 구독 전까지 떼어 둔다");
     assert!(row.get("window").is_none() && row.get("home").is_none());
+    assert_eq!((row["pending"].as_u64(), row["bgAgents"].as_u64()), (Some(0), Some(0)), "판 55 — 권한 카드 · 백그라운드 에이전트 수");
 
     // 설정 끔 — 새 fresh 만 거절
     super::set_enabled_for_test(Some(false));
@@ -1500,6 +1501,9 @@ mod live {
         let snap = a.ok(Grade::Read, "chat_tile_attach", json!({ "chat": chat })).await;
         assert_eq!(snap["status"], "running");
         assert_eq!(snap["pending"][0]["requestId"], req.as_str());
+        let row = a.ok(Grade::Read, "chat_tile_list", json!({})).await;
+        let row = row.as_array().unwrap().iter().find(|r| r["chat"] == chat.as_str()).unwrap().clone();
+        assert_eq!((row["pending"].as_u64(), row["status"].as_str()), (Some(1), Some("running")), "목록 줄의 권한 카드 수(판 55)");
         assert!(!snap.to_string().contains(&token), "스냅숏에 토큰");
         assert_eq!(super::super::running_turns(), 0, "카드를 기다리는 턴은 서버를 붙잡지 않는다");
         let decide = |id: &str, d: &str, ep: u64| json!({ "chat": chat, "epoch": ep, "requestId": id, "decision": d });

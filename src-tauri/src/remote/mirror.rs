@@ -63,15 +63,22 @@ fn broadcast(app: &AppHandle, body: &Value) {
 pub async fn mirror_publish(app: AppHandle, window: tauri::Window, snapshot: Value) -> Result<(), String> {
     let bytes = serde_json::to_vec(&snapshot).map(|v| v.len()).unwrap_or(usize::MAX);
     admit(window.label(), &snapshot, bytes)?;
-    *latest() = Some(snapshot.clone());
+    if latest().replace(snapshot.clone()).is_none() {
+        super::tally::forget_all();
+    }
     broadcast(&app, &snapshot);
     super::alerts::status_soon();
     Ok(())
 }
 
-/// 폰 알림 길의 상시 알림 수(`alerts::count_views`) — 주 창이 없으면 `None`.
+/// 폰 알림 길의 상시 알림 수(`alerts::count_views`). 주 창이 없으면 `None` — 그때는 `tally.rs` 가 서버 표에서 센다.
 pub(crate) fn counts() -> Option<super::alerts::Counts> {
     super::alerts::count_views(latest().as_ref())
+}
+
+/// 주 창이 거울을 올려 두었다.
+pub(crate) fn has_snapshot() -> bool {
+    latest().is_some()
 }
 
 /// 메인 PC 주 창이 없으면(트레이) `null` — 그때 원격은 `workspaces.json` 을 읽는다.
@@ -88,6 +95,7 @@ pub(crate) fn main_window_gone(app: &AppHandle, label: &str) {
     inbox().take();
     pending().clear();
     if latest().take().is_some() {
+        super::tally::forget_all();
         broadcast(app, &Value::Null);
         super::alerts::status_soon();
     }

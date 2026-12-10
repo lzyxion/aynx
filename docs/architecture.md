@@ -240,6 +240,7 @@ Aynx Android 앱(`android/`)은 같은 관문 주소를 WebView 로 여는 껍�
 공유 받기는 다른 앱이 보낸 글 · 파일을 앱(`ShareInbox`)이 쥐고 있다가 페이지가 `__AYNX_DEVICE__.share` 로 끌어오는 것이고, 넣을 곳은 원격 창에서
 사람이 고른다(입력 칸에 넣기만 한다). 파일은 원격 창의 기존 첨부 명령으로 메인 PC 에 간다.
 상시 알림의 수는 관문이 메인 PC 주 창의 거울(`LATEST` 의 `views[*].agent`)에서 센 실행 중 · 권한 대기 · 완료(`finished`) 수를 알림 길에 `event: status` 로 싣는 것이고, 숫자 셋만 건넌다.
+주 창이 없으면(트레이) GUI 가 세션 서버의 상태 표(`agent_states_snapshot` · `chat_tile_list`)를 같은 규칙으로 센다(`remote/tally.rs`).
 턴 완료 · 권한 대기 · 작업안 승인 대기의 폰 알림만은 페이지를 거치지 않는다. 앱의 포그라운드 서비스(`AlertStream`)가 관문의 `GET /remote/alerts`(`remote/alerts.rs`)를
 직접 읽어 띄우고, 그 기기의 페이지는 그 셋의 폰 알림을 건너뛴다(`__AYNX_DEVICE__.alerts` · 앱 안 알림은 그대로 페이지가 띄운다). 알림은 GUI 가 세션 서버 사건
 (`agent-signal` · `chat-tile-note` · `operation-state`)에서 제목 + 한 줄로 짓고, 가려진 WebView 가 멈춘 뒤에도 서비스가 떠 있는 동안 간다.

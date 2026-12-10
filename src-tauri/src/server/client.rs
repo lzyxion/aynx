@@ -140,8 +140,14 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
         return;
     };
     match name {
-        "local-exit" => super::proxy::on_local_exit(app, body),
-        "ssh-exit" => super::proxy::on_ssh_exit(app, body),
+        "local-exit" => {
+            super::proxy::on_local_exit(app, body);
+            crate::remote::tally::poke();
+        }
+        "ssh-exit" => {
+            super::proxy::on_ssh_exit(app, body);
+            crate::remote::tally::poke();
+        }
         n if n == super::sessions::VIEWER_ENDED_EVENT => super::proxy::on_viewer_ended(app, body),
         // 창이 하나도 없으면(트레이) GUI Rust 가 알린다 — 창이 있으면 프런트가 한다.
         n if n == crate::operations::EVT_STATE => {
@@ -157,14 +163,23 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
         n if n == super::side_chat::EVENT => super::side_chat_proxy::on_event(app, body),
         // 같은 까닭으로 방송하지 않는다.
         n if n == super::producer::EVENT => super::producer_proxy::on_event(app, body),
-        n if n == super::chat_tile::EVENT => super::chat_tile_proxy::on_event(app, body),
+        n if n == super::chat_tile::EVENT => {
+            super::chat_tile_proxy::on_event(app, body);
+            crate::remote::tally::poke();
+        }
         // 창에는 중계하지 않는다 — 폰 알림 길의 재료뿐이다.
-        n if n == super::chat_tile::NOTE_EVENT => crate::remote::alerts::on_chat_note(body),
+        n if n == super::chat_tile::NOTE_EVENT => {
+            crate::remote::alerts::on_chat_note(body);
+            crate::remote::tally::on_event(n, body);
+        }
         n if RELAYED.contains(&n) => {
             use tauri::Emitter;
             let _ = app.emit(n, body.clone());
             if n == crate::agent_signal::EVENT {
                 crate::remote::alerts::on_agent_signal(body);
+            }
+            if [crate::agent_signal::EVENT, crate::agent_state::SEEN_EVENT, super::chat_tile::SEEN_EVENT].contains(&n) {
+                crate::remote::tally::on_event(n, body);
             }
             // 창이 있으면 주 창이 보낸다. 트레이면 세션 서버는 GUI 가 붙어 있어 보내지 않으므로 여기서 한 통.
             if n == crate::orchestration::EVT_NOTICE && crate::remote::home_windows(app).is_empty() {

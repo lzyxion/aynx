@@ -1290,6 +1290,9 @@ fn list() -> Value {
                 "conversationId": st.conv_seen.as_ref().or(st.conversation.as_ref()),
                 "subs": st.subs.len(),
                 "detached": st.detached.is_some(),
+                // 판 55 — 주 창이 없을 때 GUI 가 폰 상태 수를 센다(`remote/tally.rs`)
+                "pending": st.core.pending().len(),
+                "bgAgents": st.background.iter().filter(|t| t.kind == "agent").count(),
             })
         })
         .collect();
