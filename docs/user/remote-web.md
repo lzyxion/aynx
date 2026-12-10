@@ -138,6 +138,7 @@ browser open it through the app.
    `tailscale serve` on port **8443** of the same name and shows a `:8443 open` chip. Remote access must be connected first.
 2. In a remote window, a browser tile that shows a `localhost` address has two buttons. **View here** shows the server inside the tile.
    **Open in new tab** opens it in a new browser tab at `https://<name>:8443/`. A `localhost` link in a terminal, document or chat opens in a new tab.
+   In the [Android app](#android-app), a screen inside the app takes the place of the new tab.
 3. To open a server that has no tile or link yet, type its port or address in the remote window:
    - **On a PC**, open a browser tile from the dock (or **Open browser tile**, `Ctrl+Shift+S`). The empty tile asks for a port or a `localhost` address
      and has **View here** and **Open in new tab**. The command palette also has **Open local server…**, which opens a new tab.
@@ -335,6 +336,9 @@ What the app adds:
 - **Share to Aynx.** In another app, tap **Share** and pick **Aynx**. Aynx comes to the front and the remote window asks where to put the text or files. Pick a tile and they go into its input box. Nothing is sent until you send it.
   If the remote window is locked or not connected yet, the app keeps the shared items until it opens. Up to 8 files of 15 MB each are received; longer text is cut. Only the latest share is kept, and it is lost if Android closes the app.
 - Links that leave the gateway address open in the phone's browser.
+- **Local servers open inside the app.** A server opened with [Local server view](#viewing-a-local-server-on-the-main-pc) opens in a separate screen in the app instead of a browser tab, so it does not ask you to pair or unlock again.
+  The bar at the top has **Close** and **Reload**, and Back goes back a page before it closes the screen. Links to other sites open in the phone's browser.
+  The screen closes when the remote window reloads or locks. File uploads and downloads do not work in it.
 - **Unlock with biometrics.** If the main PC has a master password, tick **Unlock with biometrics next time** on the unlock screen and unlock with the password once.
   The phone asks for your fingerprint (or another strong biometric) and keeps the password encrypted on the phone. After that the unlock screen asks for your biometric when it opens, and **Unlock with biometrics** asks again if you cancelled.
   Actions that ask for the master password again in the remote window use it too. Cancel the prompt to type the password instead.

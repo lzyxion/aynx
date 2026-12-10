@@ -1,5 +1,5 @@
 import type { TranscriptItem, TranscriptTool } from "$lib/context";
-import { toolFlag } from "$lib/transcript";
+import { mcpToolParts, toolFlag } from "$lib/transcript";
 import { toolRole, type ToolRole } from "$lib/tool-roles";
 
 /**
@@ -18,7 +18,7 @@ export interface ToolFold {
   /** 펼침 상태의 열쇠 — run 첫 도구의 id + 묶음 */
   key: string;
   role: ToolRole;
-  /** 원래 도구 이름 — MCP · 그 밖은 이름마다 따로 묶는다 */
+  /** 묶음 첫 도구의 원래 이름 — MCP 는 서버마다, 그 밖(과 서버를 못 가른 MCP 이름)은 이름마다 따로 묶는다 */
   name: string;
   ids: string[];
   tools: TranscriptTool[];
@@ -68,7 +68,8 @@ export function foldTools(
         units.push(e.id);
         continue;
       }
-      const gk = role === "mcp" || role === "other" ? `${role}:${e.tool.name}` : role;
+      const server = role === "mcp" ? mcpToolParts(e.tool.name)?.server : undefined;
+      const gk = server !== undefined ? `mcp:${server}` : role === "mcp" || role === "other" ? `${role}:${e.tool.name}` : role;
       let g = groups.get(gk);
       if (!g) {
         g = { key: `${run[0].id}:${gk}`, role, name: e.tool.name, ids: [], tools: [], failed: 0, denied: 0 };

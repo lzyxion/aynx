@@ -743,11 +743,10 @@
           ? { text: t("pane.chatTile.tasks.failed"), tone: "failed" as const }
           : null;
     const tag = line.tag;
-    const type = tag?.type ? { text: tag.type, title: tag.type } : null;
-    const model = tag?.model
+    const model = tag
       ? { text: modelEffortLabel(tag.model, tag.effort), title: tag.effort ? `${tag.model} · ${tag.effort}` : tag.model }
       : null;
-    return { running: line.running, done: line.status === "completed", activity: line.activity, stats, flag, type, model };
+    return { running: line.running, done: line.status === "completed", activity: line.activity, stats, flag, model };
   }
 
   const bgView = $derived(live && !live.gone ? bgChip(live.background) : null);

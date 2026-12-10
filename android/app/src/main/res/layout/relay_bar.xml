@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 중계 화면(RelayViewer)의 위 줄. 밤/낮이 바뀌면 이 줄만 새 테마로 다시 붙인다. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:background="?android:attr/colorBackground"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <ImageButton
+        android:id="@+id/relay_close"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/relay_close"
+        android:src="@drawable/ic_close"
+        android:tint="?android:attr/textColorPrimary"
+        tools:ignore="UseAppTint" />
+
+    <TextView
+        android:id="@+id/relay_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:paddingHorizontal="8dp"
+        android:singleLine="true"
+        android:text="@string/relay_title"
+        android:textAppearance="?android:attr/textAppearanceMedium" />
+
+    <ImageButton
+        android:id="@+id/relay_reload"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/relay_reload"
+        android:src="@drawable/ic_refresh"
+        android:tint="?android:attr/textColorPrimary"
+        tools:ignore="UseAppTint" />
+</LinearLayout>

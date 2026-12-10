@@ -75,7 +75,11 @@ export function imageSrcsOf(blocks: readonly MdBlock[], links = false): string[]
   const walk = (bs: readonly MdBlock[]) => {
     for (const b of bs) {
       if (b.kind === "p" || b.kind === "h") inl(b.inlines);
-      else if (b.kind === "list") for (const it of b.items) inl(it.inlines);
+      else if (b.kind === "list")
+        for (const it of b.items) {
+          inl(it.inlines);
+          if (it.blocks) walk(it.blocks);
+        }
       else if (b.kind === "table") {
         for (const c of b.header) inl(c);
         for (const r of b.rows) for (const c of r) inl(c);

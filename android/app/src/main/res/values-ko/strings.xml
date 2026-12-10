@@ -23,6 +23,9 @@
     <string name="saved_toast">내려받기 폴더에 저장했습니다.</string>
     <string name="save_failed_toast">저장하지 못했습니다.</string>
     <string name="no_app">이 링크를 열 앱이 없습니다.</string>
+    <string name="relay_title">로컬 서버</string>
+    <string name="relay_close">닫기</string>
+    <string name="relay_reload">새로 고침</string>
     <string name="share_nothing">공유한 것을 받지 못했습니다. 파일 하나는 15MB 까지입니다.</string>
 
     <string name="channel_alerts">알림</string>

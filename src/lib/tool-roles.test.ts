@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { foldTargets, roleShowsName, toolRole } from "./tool-roles";
+import { foldTargets, roleShowsName, toolRole, type ToolRole } from "./tool-roles";
+
+/** 요약만 보는 역할 — 이름은 비워 둔다 */
+const ft = (role: ToolRole, summaries: string[]) => foldTargets(role, summaries.map((summary) => ({ name: "", summary })));
 
 describe("toolRole", () => {
   it("CLI 마다 다른 이름을 같은 역할로", () => {
@@ -22,12 +25,12 @@ describe("toolRole", () => {
 
 describe("foldTargets", () => {
   it("읽기 · 수정 = 파일 이름 · 요약의 여러 경로를 나눈다 · 같은 이름은 윗폴더까지", () => {
-    expect(foldTargets("read", ["scripts/dev/README.md", "C:\\p\\src\\lib\\PaneHost.svelte", "scripts/dev/README.md"]).names).toEqual(["README.md", "PaneHost.svelte"]);
-    expect(foldTargets("edit", ["src/i18n/ko/pane.ts, src/i18n/en/pane.ts", "src/web_tile.rs"]).names).toEqual(["ko/pane.ts", "en/pane.ts", "web_tile.rs"]);
+    expect(ft("read", ["scripts/dev/README.md", "C:\\p\\src\\lib\\PaneHost.svelte", "scripts/dev/README.md"]).names).toEqual(["README.md", "PaneHost.svelte"]);
+    expect(ft("edit", ["src/i18n/ko/pane.ts, src/i18n/en/pane.ts", "src/web_tile.rs"]).names).toEqual(["ko/pane.ts", "en/pane.ts", "web_tile.rs"]);
   });
 
   it("명령 = 첫 낱말 둘 · 둘째가 - 로 시작하면 첫 낱말만", () => {
-    expect(foldTargets("command", ["npm run tauri dev", "npm run check", "git status", "ls -la", "node scripts/dev/cdp.mjs eval x"]).names).toEqual([
+    expect(ft("command", ["npm run tauri dev", "npm run check", "git status", "ls -la", "node scripts/dev/cdp.mjs eval x"]).names).toEqual([
       "npm run",
       "git status",
       "ls",
@@ -36,34 +39,40 @@ describe("foldTargets", () => {
   });
 
   it("Antigravity 제목 꼴 `File …` 은 접두를 떼고 경로로", () => {
-    expect(foldTargets("read", ["File package.json", "File /C:/proj/probe.txt", "File AGENTS.md"]).names).toEqual(["package.json", "probe.txt", "AGENTS.md"]);
+    expect(ft("read", ["File package.json", "File /C:/proj/probe.txt", "File AGENTS.md"]).names).toEqual(["package.json", "probe.txt", "AGENTS.md"]);
   });
 
   it("Codex 코드 모드 조각 = 안쪽 exec_command 명령마다 머리 · 잘린 글자열도 · 그런 호출이 없으면 없다", () => {
     const multi =
       'const results = await Promise.allSettled([tools.exec_command({cmd:"Get-Content -LiteralPath package.json -TotalCount 20"}),tools.exec_command({cmd:"Get-Content -LiteralPath AGE…';
-    expect(foldTargets("command", [multi]).names).toEqual(["Get-Content"]);
+    expect(ft("command", [multi]).names).toEqual(["Get-Content"]);
     const lines = 'text(await tools.exec_command({cmd:"git status --short"})); text(await tools.exec_command({cmd:"git nosuchcmd"}));';
-    expect(foldTargets("command", [lines, "npm run check"]).names).toEqual(["git status", "git nosuchcmd", "npm run"]);
-    expect(foldTargets("command", ['const results = await Promise.allSettled([tools.web__run({search_query:[{q:"x"}]})]);']).names).toEqual([]);
+    expect(ft("command", [lines, "npm run check"]).names).toEqual(["git status", "git nosuchcmd", "npm run"]);
+    expect(ft("command", ['const results = await Promise.allSettled([tools.web__run({search_query:[{q:"x"}]})]);']).names).toEqual([]);
   });
 
   it("찾기 = 찾은 글을 짧게", () => {
-    const { names } = foldTargets("search", ["http · https 만", "a".repeat(40)]);
+    const { names } = ft("search", ["http · https 만", "a".repeat(40)]);
     expect(names[0]).toBe("http · https 만");
     expect(names[1].length).toBeLessThanOrEqual(24);
     expect(names[1].endsWith("…")).toBe(true);
   });
 
   it("웹 = 주소면 호스트(www. 뺌) · 검색어는 센다", () => {
-    expect(foldTargets("web", ["https://www.svelte.dev/docs/svelte/snippet", "svelte 5 snippet props", "github.com/sveltejs/svelte/issues/97", "svelte"])).toEqual({
+    expect(ft("web", ["https://www.svelte.dev/docs/svelte/snippet", "svelte 5 snippet props", "github.com/sveltejs/svelte/issues/97", "svelte"])).toEqual({
       names: ["svelte.dev", "github.com"],
       searches: 2,
     });
   });
 
-  it("여덟 개에서 멈춘다 · 할 일 · MCP · 그 밖은 없다", () => {
-    expect(foldTargets("read", Array.from({ length: 12 }, (_, i) => `f${i}.ts`)).names).toHaveLength(8);
-    for (const r of ["todo", "mcp", "other"] as const) expect(foldTargets(r, ["x"]).names).toEqual([]);
+  it("MCP = 도구 이름 조각 · 같은 것은 한 번 · 처음 나온 차례 · 서버를 못 가른 이름은 없다", () => {
+    const tools = ["mcp__aynx-sessions__list_sessions", "mcp__aynx-sessions__get_scrollback", "mcp__aynx-sessions__list_sessions", "mcp__aynx-sessions__db_query", "mcp__odd"];
+    expect(foldTargets("mcp", tools.map((name) => ({ name, summary: "x" }))).names).toEqual(["list_sessions", "get_scrollback", "db_query"]);
+    expect(foldTargets("mcp", [{ name: "mcp__my_db__query_rows", summary: "" }]).names).toEqual(["query_rows"]);
+  });
+
+  it("여덟 개에서 멈춘다 · 할 일 · 그 밖은 없다", () => {
+    expect(ft("read", Array.from({ length: 12 }, (_, i) => `f${i}.ts`)).names).toHaveLength(8);
+    for (const r of ["todo", "other"] as const) expect(ft(r, ["x"]).names).toEqual([]);
   });
 });

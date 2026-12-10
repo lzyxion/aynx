@@ -2922,6 +2922,24 @@ fn claude_tile_compact_marks_turn_and_boundary() {
 }
 
 #[test]
+fn claude_tile_repeated_compacting_status_starts_once() {
+    let started = |evs: &[Ev]| evs.iter().filter(|e| matches!(e, Ev::Compaction { phase: CompactPhase::Started, .. })).count();
+    let compacting = || json!({"type": "system", "subtype": "status", "status": "compacting", "session_id": S1}).to_string();
+    let (mut a, _) = claude_tile_ready(Some("default"), false);
+    a.encode_compact(None).unwrap();
+    // CLI 가 압축 한 번에 상태 줄을 되풀이한다 — `Started` 는 한 번 · `init` 도 다시 열지 않는다
+    let evs = no_chrome(feed(&mut a, [compacting(), compacting(), sys_init(json!({})), compacting()]).evs);
+    assert_eq!(started(&evs), 1, "{evs:?}");
+    assert_eq!(evs.iter().filter(|e| matches!(e, Ev::TurnStarted { .. })).count(), 1, "{evs:?}");
+    // 끝난 뒤 같은 턴에 다시 오면 새 압축 — 다시 한 번
+    let boundary = json!({"type": "system", "subtype": "compact_boundary", "session_id": S1,
+        "compact_metadata": {"trigger": "manual", "pre_tokens": 41000, "post_tokens": 9000}});
+    let evs = no_chrome(feed(&mut a, [boundary.to_string(), compacting(), compacting()]).evs);
+    assert_eq!(started(&evs), 1, "{evs:?}");
+    assert!(evs.iter().any(|e| matches!(e, Ev::Compaction { phase: CompactPhase::Done, .. })), "{evs:?}");
+}
+
+#[test]
 fn claude_tile_compaction_keeps_pre_compact_usage() {
     let (mut a, _) = claude_tile_ready(Some("default"), false);
     let mu = json!({"claude-haiku-5-5": {"contextWindow": 1000000}});

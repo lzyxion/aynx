@@ -145,7 +145,7 @@ export type TaskStatus = "running" | "completed" | "failed" | "stopped";
 /**
  * Rust `TaskView` — 작업 지시 · 마지막 답 · 출력 파일은 오지 않는다. `item` = 본 대화의 도구 호출 id · `startedAt` = 서버가 처음 본 시각(ms).
  * `tokens` = 에이전트 작업의 토큰 수(Claude · Codex 만 · 그 밖은 null)
- * `agentType` · `model` · `effort` = 에이전트 이름표(한 줄 · 64 바이트 · 모르면 칸이 없다). Codex 의 종류는 에이전트 이름 · 강도는 Codex 만
+ * `model` · `effort` = 에이전트 이름표(한 줄 · 64 바이트 · 모르면 칸이 없다) · 강도는 Codex 만. `agentType` 은 서버가 보내지만 화면은 쓰지 않는다(`taskOf` 가 버린다)
  */
 export interface TaskViewWire {
   id: string;

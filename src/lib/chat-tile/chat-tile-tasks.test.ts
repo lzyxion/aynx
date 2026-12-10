@@ -56,21 +56,21 @@ describe("사건 접기 — 작업 줄 · 목록", () => {
     expect(big.new).toBeDefined();
   });
 
-  it("taskOf — 에이전트 이름표(종류 · 모델 · 강도)는 문자열일 때만 · 없으면 칸째 없다", () => {
+  it("taskOf — 에이전트 이름표(모델 · 강도)는 문자열일 때만 · 없으면 칸째 없다 · 종류는 싣지 않는다", () => {
     const t = taskOf({ ...agent(), agentType: "general-purpose", model: "claude-haiku-5-5", effort: "high" })!;
-    expect([t.agentType, t.model, t.effort]).toEqual(["general-purpose", "claude-haiku-5-5", "high"]);
-    const bad = taskOf({ ...agent(), agentType: "", model: 3, effort: null })!;
-    expect(["agentType", "model", "effort"].some((k) => k in bad)).toBe(false);
-    expect(tasksOf([{ ...agent(), agentType: "research", model: "flash_lite" }]).a1).toMatchObject({ agentType: "research", model: "flash_lite" });
+    expect([t.model, t.effort]).toEqual(["claude-haiku-5-5", "high"]);
+    expect("agentType" in t).toBe(false);
+    const bad = taskOf({ ...agent(), model: 3, effort: null })!;
+    expect(["model", "effort"].some((k) => k in bad)).toBe(false);
+    expect(tasksOf([{ ...agent(), agentType: "research", model: "flash_lite" }]).a1).toMatchObject({ model: "flash_lite" });
   });
 
   it("upsertTask — 뒤 사건에 이름표가 없으면 앞 값을 지키고 · 있으면 갈음한다", () => {
-    let m = upsertTask({}, agent({ agentType: "general-purpose" }));
+    let m = upsertTask({}, agent({ effort: "high" }));
     m = upsertTask(m, agent({ model: "claude-haiku-5-5" }));
-    expect(m.a1).toMatchObject({ agentType: "general-purpose", model: "claude-haiku-5-5" });
+    expect(m.a1).toMatchObject({ effort: "high", model: "claude-haiku-5-5" });
     m = upsertTask(m, agent({ status: "completed", ms: 9 }));
-    expect(m.a1).toMatchObject({ status: "completed", agentType: "general-purpose", model: "claude-haiku-5-5" });
-    expect(m.a1.effort).toBeUndefined();
+    expect(m.a1).toMatchObject({ status: "completed", effort: "high", model: "claude-haiku-5-5" });
     m = upsertTask(m, agent({ model: "other" }));
     expect(m.a1.model).toBe("other");
   });
@@ -115,12 +115,13 @@ describe("걸린 시간 · 도구 줄", () => {
     expect(toolTaskLine(done, "toolu_1", 1e9)).toEqual({ running: false, status: "stopped", activity: null, meta: { kind: "tools", n: 2 }, elapsed: 7_000 });
   });
 
-  it("toolTaskLine — 에이전트 이름표는 있을 때만 · 셸에는 없다", () => {
+  it("toolTaskLine — 에이전트 이름표는 모델을 알 때만 · 셸에는 없다", () => {
     const tag = (t: Partial<TaskViewWire>) => toolTaskLine(tasksOf([agent(t)]), "toolu_1", 10_000)?.tag;
     expect(tag({})).toBeUndefined();
-    expect(tag({ agentType: "Explore" })).toEqual({ type: "Explore", model: null, effort: null });
-    expect(tag({ model: "gpt-6.2-astra", effort: "high" })).toEqual({ type: null, model: "gpt-6.2-astra", effort: "high" });
-    expect(tag({ status: "completed", agentType: "general-purpose", model: "claude-haiku-5-5", ms: 1 })).toEqual({ type: "general-purpose", model: "claude-haiku-5-5", effort: null });
+    expect(tag({ agentType: "Explore" })).toBeUndefined();
+    expect(tag({ effort: "high" })).toBeUndefined();
+    expect(tag({ model: "gpt-6.2-astra", effort: "high" })).toEqual({ model: "gpt-6.2-astra", effort: "high" });
+    expect(tag({ status: "completed", agentType: "general-purpose", model: "claude-haiku-5-5", ms: 1 })).toEqual({ model: "claude-haiku-5-5", effort: null });
     expect(tag({ kind: "shell", agentType: "x", model: "y" })).toBeUndefined();
   });
 

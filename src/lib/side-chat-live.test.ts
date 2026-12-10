@@ -201,6 +201,52 @@ describe("foldLive — 도구", () => {
     expect(only(s, "text").map((e) => e.text)).toEqual(["Edit 도구가 성공을 보고했습니다.\n\n다만 Read 없이 바꿨습니다.", "둘째 블록."]);
   });
 
+  it("흐르는 글 사이에 알림 · 권한 카드 · 사람 글이 끼어도 글 줄은 하나(앞 토막이 두 번 보이지 않는다)", () => {
+    const between: SideChatEv[][] = [
+      [{ t: "notice", code: "mcp-status-failed", detail: "x" }],
+      [{ t: "permission", requestId: "r1", kind: "tool", title: "Bash", detail: "ls", toolName: "Bash" }],
+      [{ t: "userAccepted", clientId: "other", text: "끼어든 말" }],
+    ];
+    for (const item of [null, "m1"]) {
+      for (const mid of between) {
+        const s = foldAll(emptyLive("running"), [
+          { t: "textDelta", item, text: "Hello " },
+          ...mid,
+          { t: "textDelta", item, text: "world" },
+          { t: "text", item, text: "Hello world" },
+        ]);
+        expect(only(s, "text")).toEqual([expect.objectContaining({ text: "Hello world", done: true })]);
+        expect(kinds(s)).toEqual(["text", mid[0].t === "userAccepted" ? "user" : mid[0].t]);
+      }
+    }
+  });
+
+  it("item 없는 글은 도구를 사이에 두면 섞지 않는다 · item 있는 글은 도구로 갈려도 끝 글이 첫 자리에 하나로", () => {
+    const n = foldAll(emptyLive("running"), [
+      { t: "textDelta", item: null, text: "a" },
+      { t: "toolStarted", item: "t1", name: "Read", summary: "x" },
+      { t: "textDelta", item: null, text: "b" },
+    ]);
+    expect(kinds(n)).toEqual(["text", "tool", "text"]);
+    expect(only(n, "text").map((e) => e.text)).toEqual(["a", "b"]);
+
+    const m = foldAll(emptyLive("running"), [
+      { t: "textDelta", item: "m1", text: "a" },
+      { t: "toolStarted", item: "t1", name: "Read", summary: "x" },
+      { t: "textDelta", item: "m1", text: "b" },
+      { t: "text", item: "m1", text: "ab" },
+    ]);
+    expect(kinds(m)).toEqual(["text", "tool"]);
+    expect(only(m, "text")[0]).toMatchObject({ text: "ab", done: true });
+  });
+
+  it("지난 턴의 끝나지 않은 글에는 잇지 않는다", () => {
+    // 옛 꼬리를 손으로 짓는다 — 턴 끝이 닫지 못한 글(n 1)이 경계(endedAt 2) 앞에 남았다
+    const s: LiveState = { ...emptyLive("running"), entries: [{ n: 1, kind: "text", item: null, text: "old", done: false }], next: 2, endedAt: 2 };
+    const out = foldAll(s, [{ t: "textDelta", item: null, text: "new" }]);
+    expect(only(out, "text").map((e) => e.text)).toEqual(["old", "new"]);
+  });
+
   it("끊긴 턴의 끝나지 않은 도구는 턴 끝에 끝난 것으로(영영 돌지 않게)", () => {
     const s = foldAll(emptyLive("running"), [
       { t: "toolStarted", item: "t1", name: "Bash", summary: "sleep" },
@@ -496,7 +542,7 @@ describe("채팅 타일 — 목록 · 사용량 · 압축 사건", () => {
     expect(only(s, "notice")).toEqual([{ n, kind: "notice", code: "compacted", detail: "36241>8335" }]);
   });
 
-  it("started 없이 done → 새 항목 · 지난 턴의 compacting 은 갈음하지 않는다", () => {
+  it("started 없이 done → 새 항목 · 지난 턴의 compacting 은 걷고 결과는 새 줄", () => {
     let s = foldAll(foldLive(emptyLive(), ready), [{ t: "turnStarted", turn: null }, { t: "compaction", phase: "done", trigger: null, preTokens: null, postTokens: 8335 }]);
     expect(only(s, "notice").map((e) => [e.code, e.detail])).toEqual([["compacted", ">8335"]]);
     s = foldAll(s, [
@@ -504,10 +550,49 @@ describe("채팅 타일 — 목록 · 사용량 · 압축 사건", () => {
       { t: "turnEnded", turn: null, outcome: "ok", message: null },
       { t: "compaction", phase: "done", trigger: null, preTokens: null, postTokens: null },
     ]);
-    expect(only(s, "notice").map((e) => e.code)).toEqual(["compacted", "compacting", "compacted"]);
+    expect(only(s, "notice").map((e) => e.code)).toEqual(["compacted", "compacted"]);
   });
 
-  it("실패 · 멈춤 알림은 이 턴의 compacting 줄을 갈음 · 없으면 새 줄 · 지난 턴 줄은 그대로", () => {
+  it("started 가 되풀이돼도 compacting 줄은 하나 · done → compacted 하나(그 자리)", () => {
+    const started = { t: "compaction" as const, phase: "started" as const, trigger: "auto", preTokens: null, postTokens: null };
+    let s = foldAll(foldLive(emptyLive(), ready), [{ t: "turnStarted", turn: null }, started, started, started]);
+    expect(only(s, "notice").map((e) => e.code)).toEqual(["compacting"]);
+    const n = only(s, "notice")[0].n;
+    expect(foldLive(s, started)).toBe(s);
+    s = foldLive(s, { t: "compaction", phase: "done", trigger: "auto", preTokens: 390600, postTokens: null });
+    expect(only(s, "notice")).toEqual([{ n, kind: "notice", code: "compacted", detail: "390600>" }]);
+  });
+
+  it("이미 쌓인 compacting 여럿(지난 턴 것 포함) → 끝 사건 하나에 전부 걷히고 결과 줄 하나", () => {
+    for (const code of ["compacted", "compact-failed", "compact-canceled"]) {
+      // 옛 서버가 낸 꼬리를 손으로 짓는다 — 지난 턴 하나 · 이 턴 둘
+      const base = foldLive(emptyLive(), ready);
+      const s: LiveState = {
+        ...base,
+        entries: [
+          { n: 1, kind: "notice", code: "compacting", detail: null },
+          { n: 2, kind: "text", item: "a", text: "x", done: true },
+          { n: 3, kind: "notice", code: "compacting", detail: null },
+          { n: 4, kind: "notice", code: "compacting", detail: null },
+        ],
+        next: 5,
+        endedAt: 2,
+      };
+      const ev: SideChatEv =
+        code === "compacted" ? { t: "compaction", phase: "done", trigger: null, preTokens: 1, postTokens: 2 } : { t: "notice", code, detail: null };
+      const out = foldLive(s, ev);
+      expect(out.entries.map((e) => [e.n, e.kind === "notice" ? e.code : e.kind])).toEqual([[2, "text"], [4, code]]);
+    }
+  });
+
+  it("한 턴 안에서 압축 두 번 → 완료 줄 둘", () => {
+    const started = { t: "compaction" as const, phase: "started" as const, trigger: "manual", preTokens: null, postTokens: null };
+    const done = { t: "compaction" as const, phase: "done" as const, trigger: "manual", preTokens: 10, postTokens: 5 };
+    const s = foldAll(foldLive(emptyLive(), ready), [{ t: "turnStarted", turn: null }, started, done, started, done]);
+    expect(only(s, "notice").map((e) => e.code)).toEqual(["compacted", "compacted"]);
+  });
+
+  it("실패 · 멈춤 알림은 이 턴의 compacting 줄을 갈음 · 없으면 새 줄", () => {
     for (const code of ["compact-failed", "compact-canceled"]) {
       let s = foldAll(foldLive(emptyLive(), ready), [{ t: "turnStarted", turn: null }, { t: "compaction", phase: "started", trigger: "manual", preTokens: null, postTokens: null }]);
       const n = only(s, "notice")[0].n;
@@ -520,6 +605,41 @@ describe("채팅 타일 — 목록 · 사용량 · 압축 사건", () => {
     let s = foldAll(foldLive(emptyLive(), ready), [{ t: "turnStarted", turn: null }, { t: "compaction", phase: "started", trigger: null, preTokens: null, postTokens: null }]);
     s = foldLive(s, { t: "notice", code: "stderr", detail: "x" });
     expect(only(s, "notice").map((e) => e.code)).toEqual(["compacting", "stderr"]);
+  });
+
+  it("끝 사건 없이 턴이 끝나거나 CLI 가 죽으면 compacting 줄은 걷히고 결과 줄은 짓지 않는다", () => {
+    const begin = foldAll(foldLive(emptyLive(), ready), [
+      { t: "turnStarted", turn: null },
+      { t: "compaction", phase: "started", trigger: "auto", preTokens: null, postTokens: null },
+    ]);
+    for (const end of [
+      { t: "turnEnded", turn: null, outcome: "ok", message: null },
+      { t: "turnEnded", turn: null, outcome: "interrupted", message: null },
+      { t: "exited", code: 1, reason: "crash" },
+    ] as SideChatEv[]) {
+      const s = foldLive(begin, end);
+      expect(only(s, "notice")).toEqual([]);
+      expect(kinds(s)).not.toContain("text");
+    }
+  });
+
+  it("턴 끝 뒤에 늦게 온 압축 끝 사건은 꼬리 끝에 새 줄로", () => {
+    const late: SideChatEv[] = [
+      { t: "notice", code: "compact-failed", detail: "x" },
+      { t: "notice", code: "compact-canceled", detail: null },
+      { t: "compaction", phase: "done", trigger: null, preTokens: 1, postTokens: 2 },
+    ];
+    for (const ev of late) {
+      let s = foldAll(foldLive(emptyLive(), ready), [
+        { t: "turnStarted", turn: null },
+        { t: "compaction", phase: "started", trigger: "manual", preTokens: null, postTokens: null },
+        { t: "text", item: "m", text: "답" },
+        { t: "turnEnded", turn: null, outcome: "ok", message: null },
+      ]);
+      s = foldLive(s, ev);
+      const code = ev.t === "notice" ? ev.code : "compacted";
+      expect(s.entries.map((e) => (e.kind === "notice" ? e.code : e.kind))).toEqual(["text", code]);
+    }
   });
 
   it("compactNoticeDetail ↔ parseCompactNotice 왕복 · 빈 쪽", () => {
@@ -572,7 +692,7 @@ describe("foldLive — 채팅 타일 검토 · 목표 · 속도 · MCP 상태", 
     expect(codes).not.toContain("reviewing");
   });
 
-  it("started 없이 done → reviewed 를 덧붙인다 · 지난 턴의 reviewing 은 걷지 않는다", () => {
+  it("started 없이 done → reviewed 를 덧붙인다 · 지난 턴의 reviewing 도 걷는다", () => {
     let s = foldLive(started(emptyLive()), { t: "review", phase: "done", label: "commit abc", text: "결과" });
     const tail = s.entries.slice(-2);
     expect(tail[0]).toMatchObject({ kind: "text", item: `review:${tail[0].n}`, text: "결과" });
@@ -581,7 +701,30 @@ describe("foldLive — 채팅 타일 검토 · 목표 · 속도 · MCP 상태", 
     s = foldLive(started(emptyLive()), { t: "review", phase: "started", label: "old", text: null });
     s = foldLive(s, { t: "turnEnded", turn: "B", outcome: "ok", message: null });
     s = foldLive(s, { t: "review", phase: "done", label: "new", text: null });
-    expect(s.entries.filter((e) => e.kind === "notice").map((e) => (e.kind === "notice" ? e.code : ""))).toEqual(["reviewing", "reviewed"]);
+    expect(s.entries.filter((e) => e.kind === "notice").map((e) => (e.kind === "notice" ? e.code : ""))).toEqual(["reviewed"]);
+  });
+
+  it("started 가 되풀이돼도 reviewing 줄은 하나 · 쌓인 reviewing 여럿은 끝 하나에 전부 걷힌다", () => {
+    const st = { t: "review" as const, phase: "started" as const, label: "x", text: null };
+    const s = foldAll(started(emptyLive()), [st, st, st]);
+    expect(only(s, "notice").map((e) => e.code)).toEqual(["reviewing"]);
+    expect(foldLive(s, st)).toBe(s);
+    for (const phase of ["done", "stopped"] as const) {
+      const base = foldLive(emptyLive(), ready);
+      const piled: LiveState = {
+        ...base,
+        entries: [
+          { n: 1, kind: "notice", code: "reviewing", detail: null },
+          { n: 2, kind: "text", item: "a", text: "x", done: true },
+          { n: 3, kind: "notice", code: "reviewing", detail: null },
+          { n: 4, kind: "notice", code: "reviewing", detail: null },
+        ],
+        next: 5,
+        endedAt: 2,
+      };
+      const out = foldLive(piled, { t: "review", phase, label: "x", text: null });
+      expect(out.entries.map((e) => (e.kind === "notice" ? e.code : e.kind))).toEqual(["text", phase === "done" ? "reviewed" : "review-stopped"]);
+    }
   });
 });
 

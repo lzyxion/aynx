@@ -14,9 +14,15 @@ export function toolHeadline(tool: TranscriptTool): { name: string | null; summa
   return { name: tool.name.trim() === "" ? null : mcpToolLabel(tool.name), summary: tool.summary };
 }
 
-export function mcpToolLabel(name: string): string {
+/** `mcp__<서버>__<도구>` 를 첫 `__` 에서 가른다 — 꼴이 아니면 `null` */
+export function mcpToolParts(name: string): { server: string; tool: string } | null {
   const m = /^mcp__(.+?)__(.+)$/.exec(name);
-  return m ? `${m[1]} · ${m[2]}` : name;
+  return m ? { server: m[1], tool: m[2] } : null;
+}
+
+export function mcpToolLabel(name: string): string {
+  const p = mcpToolParts(name);
+  return p ? `${p.server} · ${p.tool}` : name;
 }
 
 /** 거절됨(권한에서 막혀 돌지 않았다)이 실패보다 앞선다 */
@@ -105,8 +111,7 @@ export interface ToolTaskView {
   activity: string | null;
   stats: string | null;
   flag: { text: string; tone: "stopped" | "failed" } | null;
-  /** 하위 에이전트의 종류 칩 · 모델 글(`title` = 원래 값). 모르면 `null` */
-  type: { text: string; title: string } | null;
+  /** 하위 에이전트의 모델 글(`title` = 원래 값). 모르면 `null` */
   model: { text: string; title: string } | null;
 }
 

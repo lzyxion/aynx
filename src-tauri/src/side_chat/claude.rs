@@ -16,7 +16,7 @@
 //!   실효 강도는 `get_settings` 답에만 있다 — 사람이 연 모델 메뉴에서만 묻는다(채팅 타일 · 사이드 채팅). **그 답에는 사용자 CLI 설정 전체(`effective` · `sources` — 환경 값 · 훅 명령)가
 //!   함께 온다** — [`Claude::settings_ev`] 가 `applied` 의 모델 · 강도 낱말만 꺼내고, 답 몸은 오류 글 · 셈 · 사건 어디에도 싣지 않는다.
 //! - [이 대화에서 늘 허용]은 [`session_pick`] 이 그 요청의 제안에서 하나를 골라 **목적지 `session` 으로 고쳐** 싣는다 — 설정 파일에 쓰는 제안은 서버 밖으로 나가지 않는다.
-//! - 압축(채팅 타일 · 사이드 채팅): `system/status{compacting}` 이 `init` 보다 먼저 와서 거기서 턴을 연다 · 실패는 `status.compact_result` 로만 안다(`result.is_error` 는 늘 거짓) ·
+//! - 압축(채팅 타일 · 사이드 채팅): `system/status{compacting}` 이 `init` 보다 먼저 와서 거기서 턴을 연다(압축 한 번에 되풀이되니 `Started` 는 첫 줄에만) · 실패는 `status.compact_result` 로만 안다(`result.is_error` 는 늘 거짓) ·
 //!   `compact_boundary` 뒤 ~ `result` 의 `<synthetic>` 줄(과 `preserved_messages.uuids`)은 앞선 출력의 재생이라 버린다(재생 줄에는 `isReplay` 가 없다).
 //!   실패 뒤의 `<synthetic>` 글은 알림과 같은 말이라 버린다 · 압축 중 끊었으면 실패가 아니라 `compact-canceled`.
 //! - 맥락 사용량(채팅 타일 · 사이드 채팅)은 받기만 한다 — `result.usage.iterations` 마지막 원소의 입력 합(최상위 합은 턴 안 누적) · `/context` 줄.
@@ -927,6 +927,10 @@ impl Claude {
     /// 압축이 턴을 연다 — 사람이 친 `/compact` 는 그 말풍선(`queued`)과, 압축 op 의 줄은 말풍선 없이.
     fn open_compact_turn(&mut self, evs: &mut Vec<Ev>) {
         let op = std::mem::take(&mut self.compact_op);
+        // CLI 는 압축 한 번에 `status{compacting}` 을 되풀이한다 — 도는 압축에는 사건을 더 내지 않는다(op 표지는 위에서 걷었다)
+        if self.compacting {
+            return;
+        }
         if !self.in_turn {
             self.in_turn = true;
             self.last_usage = None;

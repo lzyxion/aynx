@@ -69,6 +69,53 @@ class GateAddressTest {
     }
 
     @Test
+    fun relayAddress() {
+        val gate = "https://my-pc.tailnet.ts.net"
+        fun relay(url: String, g: String = gate, debug: Boolean = false) = GateAddress.isRelay(url, g, debug)
+        assertTrue(relay("https://my-pc.tailnet.ts.net:8443/.aynx-relay/open?t=abc"))
+        assertTrue(relay("HTTPS://My-PC.tailnet.ts.net:8443/"))
+        assertTrue(relay("https://my-pc.tailnet.ts.net:8443"))
+        // 관문 자신 · 포트 생략 · 같은 이름의 다른 포트
+        assertFalse(relay("https://my-pc.tailnet.ts.net/"))
+        assertFalse(relay("https://my-pc.tailnet.ts.net:443/"))
+        assertFalse(relay("https://my-pc.tailnet.ts.net:8080/"))
+        // 다른 이름의 8443 · 비슷한 이름
+        assertFalse(relay("https://other.tailnet.ts.net:8443/"))
+        assertFalse(relay("https://my-pc.tailnet.ts.net.evil.com:8443/"))
+        // http/https 섞임
+        assertFalse(relay("http://my-pc.tailnet.ts.net:8443/"))
+        assertFalse(relay("http://my-pc.tailnet.ts.net:8443/", debug = true))
+        // 사용자 정보
+        assertFalse(relay("https://user@my-pc.tailnet.ts.net:8443/"))
+        assertFalse(relay("https://my-pc.tailnet.ts.net:8443@evil.com/"))
+        assertFalse(relay("https://user:pw@my-pc.tailnet.ts.net:8443/"))
+        // 다른 스킴 · 읽을 수 없는 주소
+        assertFalse(relay("intent://my-pc.tailnet.ts.net:8443/#Intent;end"))
+        assertFalse(relay("javascript:alert(1)"))
+        assertFalse(relay("about:blank"))
+        assertFalse(relay("not a url"))
+        // 관문이 8443 이면 그것은 관문 자신이다
+        assertFalse(relay("https://my-pc.tailnet.ts.net:8443/", g = "https://my-pc.tailnet.ts.net:8443"))
+    }
+
+    @Test
+    fun relayAddressOnLoopbackGate() {
+        val gate = "http://127.0.0.1:47822"
+        assertTrue(GateAddress.isRelay("http://127.0.0.1:47824/.aynx-relay/open?t=abc", gate, allowLoopbackHttp = true))
+        assertTrue(GateAddress.isRelay("http://127.0.0.1:47823/", gate, allowLoopbackHttp = true))
+        assertFalse(GateAddress.isRelay("http://127.0.0.1:47824/", gate, allowLoopbackHttp = false))
+        assertFalse(GateAddress.isRelay("http://127.0.0.1:5173/", gate, allowLoopbackHttp = true))
+        assertFalse(GateAddress.isRelay("http://127.0.0.1:47822/", gate, allowLoopbackHttp = true))
+        assertFalse(GateAddress.isRelay("http://localhost:47824/", gate, allowLoopbackHttp = true))
+        assertFalse(GateAddress.isRelay("http://10.0.2.2:47824/", gate, allowLoopbackHttp = true))
+        assertFalse(GateAddress.isRelay("https://127.0.0.1:47824/", gate, allowLoopbackHttp = true))
+        assertFalse(GateAddress.isRelay("http://u@127.0.0.1:47824/", gate, allowLoopbackHttp = true))
+        // 관문이 https 면 중계도 8443 의 https 뿐이다
+        assertFalse(GateAddress.isRelay("http://127.0.0.1:47824/", "https://127.0.0.1:47822", allowLoopbackHttp = true))
+        assertTrue(GateAddress.isRelay("https://127.0.0.1:8443/", "https://127.0.0.1:47822", allowLoopbackHttp = true))
+    }
+
+    @Test
     fun isHttp() {
         assertTrue(GateAddress.isHttp("https://example.com/"))
         assertTrue(GateAddress.isHttp("http://example.com/"))

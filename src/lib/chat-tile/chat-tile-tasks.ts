@@ -1,5 +1,5 @@
 // 채팅 타일의 작업(하위 에이전트 · 셸 — Claude · Codex · agy 가 같은 사건으로 낸다) — 사건 접기 · 도구 줄 · 백그라운드 칩 · 목록 줄의 순수 판정. 값 import 없음.
-// 재료는 서버가 받기만 한 작업 id · 종류 · 설명 · 지금 하는 일 · 수치 · 에이전트 이름표(종류 · 모델 · 강도)뿐이다(작업 지시 · 마지막 답 · 출력 파일은 오지 않는다).
+// 재료는 서버가 받기만 한 작업 id · 종류 · 설명 · 지금 하는 일 · 수치 · 에이전트 이름표(모델 · 강도)뿐이다(작업 지시 · 마지막 답 · 출력 파일은 오지 않는다).
 // 걸린 시간은 서버가 처음 본 시각(`startedAt`)에서 화면 시계로 센다 — 진행 줄이 올 때만 바뀌면 멈춘 것처럼 보인다. 끝난 뒤에는 CLI 가 알린 값.
 
 import type { BgTaskWire, TaskKind, TaskStatus, TaskViewWire } from "$lib/side-chat-api";
@@ -12,7 +12,7 @@ export const STOP_WAIT_MS = 15_000;
 const KINDS: readonly TaskKind[] = ["agent", "shell", "other"];
 const STATUSES: readonly TaskStatus[] = ["running", "completed", "failed", "stopped"];
 /** 에이전트 이름표 — 없으면 칸째 없다 */
-const LABELS = ["agentType", "model", "effort"] as const;
+const LABELS = ["model", "effort"] as const;
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
@@ -143,8 +143,8 @@ export interface ToolTaskLine {
   activity: string | null;
   meta: TaskMeta | null;
   elapsed: number | null;
-  /** 에이전트 이름표 — 하나라도 있을 때만(지난 기록 줄 · 옛 서버에는 없다) */
-  tag?: { type: string | null; model: string | null; effort: string | null };
+  /** 에이전트 이름표 — 모델을 알 때만(지난 기록 줄 · 옛 서버에는 없다) */
+  tag?: { model: string; effort: string | null };
 }
 
 export function toolTaskLine(tasks: Record<string, TaskViewWire>, item: string | null | undefined, now: number): ToolTaskLine | null {
@@ -158,9 +158,7 @@ export function toolTaskLine(tasks: Record<string, TaskViewWire>, item: string |
     activity: t.status === "running" && t.kind === "agent" ? t.activity : null,
     meta: t.kind === "agent" ? taskMeta(t) : null,
     elapsed: taskElapsed(t, now),
-    ...(t.kind === "agent" && (t.agentType || t.model)
-      ? { tag: { type: t.agentType ?? null, model: t.model ?? null, effort: t.effort ?? null } }
-      : {}),
+    ...(t.kind === "agent" && t.model ? { tag: { model: t.model, effort: t.effort ?? null } } : {}),
   };
 }
 

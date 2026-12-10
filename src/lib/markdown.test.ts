@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWebUrl, linkHost, parseInline, parseMarkdown, refKey, splitRow, type MdBlock, type MdInline } from "$lib/markdown";
+import { headingLines, isWebUrl, linkHost, nestList, parseInline, parseMarkdown, refKey, splitRow, type MdBlock, type MdInline, type MdListNode } from "$lib/markdown";
 
 const txt = (text: string): MdInline => ({ kind: "text", text });
 /** 토막들의 보이는 글자를 이어 붙인다 — "잃는 것이 없다" 를 볼 때 */
@@ -237,6 +237,166 @@ describe("parseMarkdown — 체크박스 목록", () => {
     const src = "[id]: https://x\n```\n- [ ] no\n```\n- [ ] yes";
     const list = parseMarkdown(src).find((b) => b.kind === "list") as Extract<MdBlock, { kind: "list" }>;
     expect(list.items.map((x) => x.line)).toEqual([4]);
+  });
+});
+
+describe("nestList — 중첩 목록", () => {
+  type Shape = { t: string; n?: number; sub?: { ordered: boolean; start: number; items: Shape[] } };
+  const shape = (nodes: MdListNode[]): Shape[] =>
+    nodes.map((x) => {
+      const s: Shape = { t: flat(x.item.inlines) };
+      if (x.item.num !== undefined) s.n = x.item.num;
+      if (x.sub) s.sub = { ordered: x.sub.ordered, start: x.sub.start, items: shape(x.sub.items) };
+      return s;
+    });
+  const listOf = (src: string) => parseMarkdown(src).find((b) => b.kind === "list") as Extract<MdBlock, { kind: "list" }>;
+
+  it("번호 > 글머리표 > 글머리표 — 블록은 하나 · 맨 위 층은 번호", () => {
+    const src = "1. a\n   - a1\n   - a2\n2. b\n   - b1\n     - b1x\n     - b1y\n   - b2\n     - b2x\n3. c";
+    const b = parseMarkdown(src);
+    expect(b).toHaveLength(1);
+    const list = b[0] as Extract<MdBlock, { kind: "list" }>;
+    expect([list.ordered, list.start, list.items.length]).toEqual([true, 1, 10]);
+    const ul = (...items: Shape[]) => ({ ordered: false, start: 1, items });
+    expect(shape(nestList(list.items))).toEqual([
+      { t: "a", n: 1, sub: ul({ t: "a1" }, { t: "a2" }) },
+      { t: "b", n: 2, sub: ul({ t: "b1", sub: ul({ t: "b1x" }, { t: "b1y" }) }, { t: "b2", sub: ul({ t: "b2x" }) }) },
+      { t: "c", n: 3 },
+    ]);
+  });
+
+  it("글머리표 아래 번호 목록 — 시작 번호는 그 층 첫 항목", () => {
+    const list = listOf("- x\n  3. x3\n  4. x4\n- y\n  1) y1");
+    expect([list.ordered, list.start]).toEqual([false, 1]);
+    expect(shape(nestList(list.items))).toEqual([
+      { t: "x", sub: { ordered: true, start: 3, items: [{ t: "x3", n: 3 }, { t: "x4", n: 4 }] } },
+      { t: "y", sub: { ordered: true, start: 1, items: [{ t: "y1", n: 1 }] } },
+    ]);
+  });
+
+  it("같은 층에서 표시가 섞이면 첫 항목을 따른다", () => {
+    const list = listOf("- x\n  - p\n  1. q");
+    expect(shape(nestList(list.items))).toEqual([{ t: "x", sub: { ordered: false, start: 1, items: [{ t: "p" }, { t: "q", n: 1 }] } }]);
+  });
+
+  it("깊이가 뛰어도 한 층 · 얕아지면 자기 이하의 가장 가까운 층", () => {
+    const list = listOf("- a\n    - a2\n  - a1\n    - a1x\n- b");
+    expect(list.items.map((x) => x.depth)).toEqual([0, 2, 1, 2, 0]);
+    expect(shape(nestList(list.items))).toEqual([
+      { t: "a", sub: { ordered: false, start: 1, items: [{ t: "a2" }, { t: "a1", sub: { ordered: false, start: 1, items: [{ t: "a1x" }] } }] } },
+      { t: "b" },
+    ]);
+  });
+
+  it("첫 항목이 깊어도 맨 위 층 — 뒤의 얕은 항목도 맨 위 층", () => {
+    const list = listOf("  - a\n- b\n  - b1");
+    expect(shape(nestList(list.items))).toEqual([{ t: "a" }, { t: "b", sub: { ordered: false, start: 1, items: [{ t: "b1" }] } }]);
+  });
+
+  it("체크박스 항목 — 필드가 나무에 그대로", () => {
+    const list = listOf("1. [ ] a\n   - [x] a1\n   - plain\n2. b");
+    const nodes = nestList(list.items);
+    expect(nodes[0].item).toEqual({ depth: 0, num: 1, inlines: [txt("a")], checked: false, line: 0 });
+    expect(nodes[0].sub?.items.map((x) => x.item)).toEqual([
+      { depth: 1, inlines: [txt("a1")], checked: true, line: 1 },
+      { depth: 1, inlines: [txt("plain")] },
+    ]);
+    expect("num" in nodes[0].sub!.items[0].item).toBe(false);
+    expect(nodes[1].item).toEqual({ depth: 0, num: 2, inlines: [txt("b")] });
+  });
+});
+
+describe("목록 항목 안 울타리 코드", () => {
+  type List = Extract<MdBlock, { kind: "list" }>;
+  const F = "```";
+
+  it("번호 항목마다 코드 블록 · 뒤의 맨 위 층 문단", () => {
+    const src = [
+      "서버에서 마무리할 2단계",
+      "",
+      "1. `/opt/app/.env` 에 추가:",
+      `   ${F}bash`,
+      "   grep -q '^X=' .env || echo 'X=1' >> .env",
+      `   ${F}`,
+      "2. 첫 스캔 실행:",
+      `   ${F}bash`,
+      "   docker exec app sync --dry-run",
+      "   docker exec app sync",
+      `   ${F}`,
+      "",
+      "끝.",
+    ].join("\n");
+    const b = parseMarkdown(src);
+    expect(b.map((x) => x.kind)).toEqual(["p", "list", "p"]);
+    const list = b[1] as List;
+    expect(list.items).toEqual([
+      { depth: 0, num: 1, inlines: [{ kind: "code", text: "/opt/app/.env" }, txt(" 에 추가:")], blocks: [{ kind: "code", lang: "bash", text: "grep -q '^X=' .env || echo 'X=1' >> .env" }] },
+      { depth: 0, num: 2, inlines: [txt("첫 스캔 실행:")], blocks: [{ kind: "code", lang: "bash", text: "docker exec app sync --dry-run\ndocker exec app sync" }] },
+    ]);
+  });
+
+  it("몸 안의 빈 줄 · 덜 들여 쓴 줄 · 목록 표시 · # 줄도 코드 — 코드 자신의 들여쓰기는 남는다", () => {
+    const src = ["- a", `  ${F}`, "  x", "", "    deep", "# 제목 아님", "  - 항목 아님", "  1. 번호 아님", `  ${F}`, "- b"].join("\n");
+    const b = parseMarkdown(src);
+    expect(b).toHaveLength(1);
+    const list = b[0] as List;
+    expect(list.items.map((x) => flat(x.inlines))).toEqual(["a", "b"]);
+    expect(list.items[0].blocks).toEqual([{ kind: "code", lang: "", text: "x\n\n  deep\n# 제목 아님\n- 항목 아님\n1. 번호 아님" }]);
+  });
+
+  it("코드 뒤에 이어지는 항목 글은 코드 뒤 문단 — 앞 글에 붙지 않는다", () => {
+    const list = parseMarkdown(["1. 앞 글", `   ${F}sh`, "   ls", `   ${F}`, "   뒤 글", "   또 뒤", "2. 다음"].join("\n"))[0] as List;
+    expect(flat(list.items[0].inlines)).toBe("앞 글");
+    expect(list.items[0].blocks).toEqual([
+      { kind: "code", lang: "sh", text: "ls" },
+      { kind: "p", inlines: [txt("뒤 글\n또 뒤")] },
+    ]);
+    expect(list.items[1]).toEqual({ depth: 0, num: 2, inlines: [txt("다음")] });
+  });
+
+  it("안쪽 항목(깊이 1)에 붙는다 · 덜 들여 쓰면 바깥 항목에", () => {
+    const inner = parseMarkdown(["- a", "  - a1", `    ${F}`, "    x", `    ${F}`].join("\n"))[0] as List;
+    expect(inner.items[0].blocks).toBeUndefined();
+    expect(inner.items[1]).toMatchObject({ depth: 1, blocks: [{ kind: "code", text: "x" }] });
+    const outer = parseMarkdown(["- a", "  - a1", `  ${F}`, "  y", `  ${F}`].join("\n"))[0] as List;
+    expect(outer.items[0].blocks).toEqual([{ kind: "code", lang: "", text: "y" }]);
+    expect(outer.items[1].blocks).toBeUndefined();
+  });
+
+  it("`10. ` 처럼 표시가 길어 4칸 들여 써도 울타리", () => {
+    const list = parseMarkdown(["10. a", `    ${F}js`, "    x()", `    ${F}`].join("\n"))[0] as List;
+    expect(list.items[0].blocks).toEqual([{ kind: "code", lang: "js", text: "x()" }]);
+  });
+
+  it("~~~ 울타리 · 같은 글자 · 같거나 긴 표식으로만 닫힌다", () => {
+    const list = parseMarkdown(["- a", "  ~~~~py", "  ```", "  ~~~", "  ~~~~~", "- b"].join("\n"))[0] as List;
+    expect(list.items[0].blocks).toEqual([{ kind: "code", lang: "py", text: "```\n~~~" }]);
+    expect(flat(list.items[1].inlines)).toBe("b");
+  });
+
+  it("닫히지 않은 울타리는 글 끝까지 코드 — 맨 위 층과 같다", () => {
+    const b = parseMarkdown(["- a", `  ${F}`, "  x", "", "끝 아님"].join("\n"));
+    expect(b).toHaveLength(1);
+    expect((b[0] as List).items[0].blocks).toEqual([{ kind: "code", lang: "", text: "x\n\n끝 아님" }]);
+  });
+
+  it("수식이 켜진 문맥의 ```math 는 수식 블록", () => {
+    const list = parseMarkdown(["- a", `  ${F}math`, "  x^2", `  ${F}`].join("\n"), { math: true })[0] as List;
+    expect(list.items[0].blocks).toEqual([{ kind: "math", text: "x^2" }]);
+  });
+
+  it("블록이 없는 항목에는 칸이 없다 · 체크박스 줄 · 블록 시작 줄은 그대로", () => {
+    const src = ["- [ ] a", `  ${F}`, "  - [ ] 코드", `  ${F}`, "- [x] b", "  더"].join("\n");
+    const list = parseMarkdown(src)[0] as List;
+    expect(list.items.map((x) => x.line)).toEqual([0, 4]);
+    expect("blocks" in list.items[1]).toBe(false);
+    expect(flat(list.items[1].inlines)).toBe("b\n더");
+  });
+
+  it("목차 — 목록 안 울타리 몸의 # 줄은 제목이 아니다", () => {
+    const src = ["# 앞", "", "1. a", `   ${F}sh`, "# 주석", "", "## 둘", `   ${F}`, "", "## 뒤"].join("\n");
+    expect(headingLines(src).map((h) => h.line)).toEqual([0, 9]);
+    expect(parseMarkdown(src).filter((x) => x.kind === "h")).toHaveLength(2);
   });
 });
 

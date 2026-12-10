@@ -42,4 +42,21 @@ describe("splitOpenFence — 흘러오는 글의 열린 울타리", () => {
     const { done, open } = splitOpenFence(s);
     expect([...parseMarkdown(done), ...parseMarkdown(open ?? "")]).toEqual(parseMarkdown(s));
   });
+
+  it("목록 안 울타리가 열려 있으면 그 목록 첫 줄부터 open — 닫힌 뒤처럼 항목 안 코드로 파싱된다", () => {
+    const s = "앞\n\n1. a\n   ```bash\n   ls\n\n   # 주석";
+    const { done, open } = splitOpenFence(s);
+    expect(done).toBe("앞\n\n");
+    expect(open).toBe("1. a\n   ```bash\n   ls\n\n   # 주석");
+    expect([...parseMarkdown(done), ...parseMarkdown(open ?? "")]).toEqual(parseMarkdown(s));
+    const closed = parseMarkdown(s + "\n   ```");
+    expect(parseMarkdown(open ?? "")).toEqual(closed.slice(1));
+  });
+
+  it("목록 안 울타리 — 4칸 들여쓰기(`10. `) · 앞 항목 · 닫힌 뒤", () => {
+    expect(splitOpenFence("9. x\n10. y\n    ```\n    z").done).toBe("");
+    expect(splitOpenFence("- a\n  ```\n  x\n  ```\n- b").open).toBeNull();
+    // 빈 줄로 목록이 끝난 뒤의 들여 쓴 울타리는 맨 위 층 규칙(3칸까지)
+    expect(splitOpenFence("- a\n\n   ```\nx")).toEqual({ done: "- a\n\n", open: "   ```\nx" });
+  });
 });

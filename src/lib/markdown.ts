@@ -23,10 +23,14 @@ export type MdAlertType = "note" | "tip" | "important" | "warning" | "caution";
 
 export type MdListItem = {
   depth: number;
+  /** 번호 표시(`3.` · `3)`)일 때만 그 숫자 — 글머리표면 키가 없다. 안쪽 층의 종류 · 시작 번호가 여기서 나온다([`nestList`]) */
+  num?: number;
   inlines: MdInline[];
   checked?: boolean;
   /** 원문 줄(0 기준 · 인용 속도 원문 기준) — 문서 타일이 누른 체크박스를 파일에 되쓰는 자리다 */
   line?: number;
+  /** `inlines` 뒤에 차례로 오는 블록 — 들여 쓴 울타리(`code` · `math`)와 그 뒤에 이어지는 항목 글(`p`)뿐. 없으면 키도 없다 */
+  blocks?: MdBlock[];
 };
 
 export type MdFootnote = { n: number; id: string; inlines: MdInline[]; refs: number };
@@ -662,15 +666,49 @@ function closesFence(line: string, fence: string): boolean {
   return t.startsWith(fence) && t.split("").every((c) => c === fence[0]);
 }
 
-/** 흘러오는 글의 닫히지 않은 울타리를 떼어 낸다 — 반쪽 mermaid 를 조각마다 다시 그리지 않게(거의 늘 문법 오류다). 맨 위 단계만 본다 */
+const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "  ").length;
+
+const listFenceOpen = (line: string) => (/^\s/.test(line) ? FENCE.exec(line.trimStart()) : null);
+
+/**
+ * 목록 안의 들여 쓴 울타리 — 들여쓰기를 뗀 뒤 맨 위 층과 같은 여닫는 규칙(`10. ` 뒤처럼 4칸 넘게 들여도 된다).
+ * 몸은 닫는 줄까지(없으면 글 끝까지) 빈 줄 · 덜 들여 쓴 줄도 코드이고, 여는 줄의 들여쓰기만큼만 앞 공백을 뗀다.
+ * [`parseLines`] · [`scanHeadings`] · [`splitOpenFence`] 가 같이 쓴다.
+ */
+function listFenceAt(lines: string[], i: number): { lang: string; body: string[]; end: number } | null {
+  const f = listFenceOpen(lines[i]);
+  if (!f) return null;
+  const strip = new RegExp(`^[ \\t]{0,${lines[i].length - lines[i].trimStart().length}}`);
+  const body: string[] = [];
+  let k = i + 1;
+  while (k < lines.length && !closesFence(lines[k], f[1])) body.push(lines[k++].replace(strip, ""));
+  return { lang: f[2] ?? "", body, end: Math.min(k + 1, lines.length) };
+}
+
+/**
+ * 흘러오는 글의 닫히지 않은 울타리를 떼어 낸다 — 반쪽 mermaid 를 조각마다 다시 그리지 않게(거의 늘 문법 오류다). 맨 위 단계만 본다.
+ * 목록 안 울타리([`listFenceAt`])가 열려 있으면 그 목록 첫 줄부터 떼어 낸다 — 코드가 닫힌 뒤와 같이 항목 안에 그려진다.
+ */
 export function splitOpenFence(text: string): { done: string; open: string | null } {
   let fence: string | null = null;
   let start = 0;
   let off = 0;
+  // 지금 이어지는 목록의 첫 줄 자리 — `parseLines` 의 목록 고리가 먹는 줄(항목 · 들여 쓴 이어짐 줄)이 이어지는 동안만
+  let listAt = -1;
   for (const line of text.split("\n")) {
+    const bare = line.replace(/\r$/, "");
     if (fence !== null) {
       if (closesFence(line, fence)) fence = null;
+    } else if (LIST.test(bare) && !HR.test(bare)) {
+      if (listAt < 0) listAt = off;
+    } else if (listAt >= 0 && !isBlank(line) && /^\s/.test(line)) {
+      const f = listFenceOpen(bare);
+      if (f) {
+        fence = f[1];
+        start = listAt;
+      }
     } else {
+      listAt = -1;
       const f = FENCE.exec(line);
       if (f) {
         fence = f[1];
@@ -840,16 +878,47 @@ function parseLines(lines: string[], at: number[], depth: number, inl: Inl, math
     if (li) {
       const ordered = /\d/.test(li[2][0]);
       const start = ordered ? parseInt(li[2], 10) : 1;
-      const items: { depth: number; text: string; line: number }[] = [];
+      const items: ListRaw[] = [];
+      // 울타리를 마지막으로 받은 항목 — 그 뒤 이어짐 줄은 앞 글이 아니라 코드 뒤 문단으로 간다
+      let after: ListRaw | null = null;
       while (i < lines.length) {
         const m = LIST.exec(lines[i]);
         if (m && !HR.test(lines[i])) {
-          items.push({ depth: Math.min(3, Math.floor(m[1].replace(/\t/g, "  ").length / 2)), text: m[3], line: at[i] });
+          const ind = indentOf(m[1]);
+          items.push({
+            depth: Math.min(3, Math.floor(ind / 2)),
+            num: /\d/.test(m[2][0]) ? parseInt(m[2], 10) : undefined,
+            text: m[3],
+            line: at[i],
+            ind,
+          });
+          after = null;
           i++;
           continue;
         }
         if (!isBlank(lines[i]) && /^\s+/.test(lines[i]) && items.length > 0) {
-          items[items.length - 1].text += "\n" + lines[i].trim();
+          const lf = listFenceAt(lines, i);
+          if (lf) {
+            // 여는 줄보다 덜 들여 쓴 표시를 가진 가장 가까운 앞 항목
+            const ind = indentOf(lines[i]);
+            let owner = items[items.length - 1];
+            for (let k = items.length - 1; k >= 0; k--) {
+              if (items[k].ind < ind) {
+                owner = items[k];
+                break;
+              }
+            }
+            const text = lf.body.join("\n");
+            (owner.blocks ??= []).push(math && lf.lang.toLowerCase() === "math" ? { kind: "math", text } : { kind: "code", lang: lf.lang, text });
+            after = owner;
+            i = lf.end;
+            continue;
+          }
+          const t = lines[i].trim();
+          const last = after?.blocks?.[after.blocks.length - 1];
+          if (last?.kind === "p") last.text += "\n" + t;
+          else if (after) after.blocks!.push({ kind: "p", text: t });
+          else items[items.length - 1].text += "\n" + t;
           i++;
           continue;
         }
@@ -881,10 +950,46 @@ function parseLines(lines: string[], at: number[], depth: number, inl: Inl, math
   return out;
 }
 
-function listItem(x: { depth: number; text: string; line: number }, inl: Inl): MdListItem {
+type ListRawBlock = Extract<MdBlock, { kind: "code" | "math" }> | { kind: "p"; text: string };
+type ListRaw = { depth: number; num: number | undefined; text: string; line: number; ind: number; blocks?: ListRawBlock[] };
+
+function listItem(x: ListRaw, inl: Inl): MdListItem {
   const task = TASK.exec(x.text);
-  if (task) return { depth: x.depth, inlines: inl(task[2] ?? ""), checked: task[1] !== " ", line: x.line };
-  return { depth: x.depth, inlines: inl(x.text) };
+  const head = x.num === undefined ? { depth: x.depth } : { depth: x.depth, num: x.num };
+  const it: MdListItem = task ? { ...head, inlines: inl(task[2] ?? ""), checked: task[1] !== " ", line: x.line } : { ...head, inlines: inl(x.text) };
+  if (x.blocks) it.blocks = x.blocks.map((b): MdBlock => (b.kind === "p" ? { kind: "p", inlines: inl(b.text) } : b));
+  return it;
+}
+
+export type MdListLevel = { ordered: boolean; start: number; items: MdListNode[] };
+export type MdListNode = { item: MdListItem; sub?: MdListLevel };
+
+/**
+ * 납작한 목록 항목 → 중첩 나무(그리기용 — 블록 모델은 납작한 그대로). 앞 항목보다 깊으면 그 항목의 안쪽 층(깊이가 뛰어도 한 층),
+ * 얕아지면 깊이가 자기 이하인 가장 가까운 층으로. 안쪽 층의 종류 · 시작 번호는 그 층 첫 항목을 따른다(맨 위 층은 블록의 `ordered` · `start`).
+ */
+export function nestList(items: MdListItem[]): MdListNode[] {
+  const root: MdListNode[] = [];
+  // 층마다 그 층에 마지막으로 들어간 항목의 깊이 — 뛰어 들어간 층에 얕은 항목이 붙으면 그 깊이로 내려간다
+  const stack: { depth: number; nodes: MdListNode[] }[] = [];
+  for (const item of items) {
+    const node: MdListNode = { item };
+    while (stack.length > 1 && stack[stack.length - 1].depth > item.depth) stack.pop();
+    const top = stack[stack.length - 1];
+    if (!top) {
+      root.push(node);
+      stack.push({ depth: item.depth, nodes: root });
+    } else if (item.depth > top.depth) {
+      const parent = top.nodes[top.nodes.length - 1];
+      if (parent.sub) parent.sub.items.push(node);
+      else parent.sub = { ordered: item.num !== undefined, start: item.num ?? 1, items: [node] };
+      stack.push({ depth: item.depth, nodes: parent.sub.items });
+    } else {
+      top.nodes.push(node);
+      top.depth = item.depth;
+    }
+  }
+  return root;
 }
 
 /**
@@ -972,7 +1077,7 @@ function scanHeadings(lines: string[], at: number[], depth: number, out: { line:
           continue;
         }
         if (!isBlank(lines[i]) && /^\s+/.test(lines[i]) && any) {
-          i++;
+          i = listFenceAt(lines, i)?.end ?? i + 1;
           continue;
         }
         break;

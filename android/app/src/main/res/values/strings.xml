@@ -25,6 +25,9 @@
     <string name="saved_toast">Saved to Downloads.</string>
     <string name="save_failed_toast">Couldn\'t save the file.</string>
     <string name="no_app">No app can open this link.</string>
+    <string name="relay_title">Local server</string>
+    <string name="relay_close">Close</string>
+    <string name="relay_reload">Reload</string>
     <string name="share_nothing">Couldn\'t receive what was shared. Each file can be up to 15 MB.</string>
 
     <string name="channel_alerts">Alerts</string>

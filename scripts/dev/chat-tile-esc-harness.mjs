@@ -377,4 +377,49 @@ await sleep(300);
 await ev(`(window.__ctSnap = null, 1)`);
 check("E12 원격 콘솔 오류 0", errors.slice(), []);
 
+// E14 답 속 목록 — 번호 아래 글머리표(번호는 한 ol 로 이어짐) · 번호 항목 아래 울타리 코드(항목 안 코드 블록 · 언어 글자가 항목 글에 섞이지 않음)
+setLabel("main");
+setSubGen(1);
+await bootPage({ remote: false, width: 1280, height: 860 });
+errors.length = 0;
+es = await openCT("claude", { permMode: null, cliMode: CMODE, commands: CLAUDE_CMDS });
+EC = es.chat.chatId;
+// 마크다운의 백틱은 여기서 짓는다 — 주입 스크립트 글에는 백틱을 쓰지 않는다
+const BT3 = String.fromCharCode(96).repeat(3);
+const MD_A = "단계:\n\n1. 준비\n   - 첫째\n   - 둘째\n2. 실행\n   - 셋째";
+const MD_B = ["서버에서 마무리할 2단계", "", "1. 설정 추가:", "   " + BT3 + "bash", "   echo 'X=1' >> .env", "   " + BT3,
+  "2. 첫 스캔 실행:", "   " + BT3 + "bash", "   docker exec app sync --dry-run", "   docker exec app sync", "   " + BT3, "", "끝."].join("\n");
+await emit(READY_C, EC);
+await emit({ t: "turnStarted", turn: "e14" }, EC);
+await emit({ t: "textDelta", item: "e14t", text: MD_A + "\n\n" + MD_B.split("\n").slice(0, 9).join("\n") }, EC);
+await sleep(500);
+const MDQ = `[...document.querySelectorAll('${L} [data-item="assistant"]')].pop()`;
+check("E14 흐르는 중 · 목록 안 울타리가 열림 → 그 항목 안에 코드(단추 없음) · 언어 글자 섞이지 않음",
+  await evj(`(() => { const ols = [...document.querySelectorAll('${L} [data-item="assistant"] [data-markdown] > ol.md-list')]; const li = ols[ols.length - 1]?.lastElementChild;
+    const c = li?.cloneNode(true); c?.querySelectorAll('.li-blocks').forEach((x) => x.remove());
+    return JSON.stringify([ols.length, !!li?.querySelector(':scope > .li-blocks pre'), !!li?.querySelector('[data-code-term]'), c?.textContent.trim() ?? null]); })()`),
+  [2, true, false, "첫 스캔 실행:"]);
+await emit({ t: "textDelta", item: "e14t", text: "\n" + MD_B.split("\n").slice(9).join("\n") }, EC);
+// 턴을 끝내기 전에 읽는다 — 스텁의 기록에는 이 답이 없어 턴 끝의 다시 읽기에 줄이 사라진다
+await sleep(800);
+const e14 = await evj(`(() => { const md = ${MDQ}?.querySelector('[data-markdown]'); const ols = md ? [...md.querySelectorAll(':scope > ol.md-list')] : [];
+  const own = (li) => { const c = li.cloneNode(true); c.querySelectorAll(':scope > .li-blocks, :scope > .md-list').forEach((x) => x.remove()); return c.textContent.trim(); };
+  const a = ols[0], b = ols[1];
+  return JSON.stringify({
+    n: ols.length,
+    a: a ? [...a.children].map((li) => [li.tagName, own(li), li.querySelector(':scope > .md-list')?.tagName ?? null, li.querySelectorAll(':scope > .md-list > li').length]) : null,
+    b: b ? [...b.children].map((li) => [own(li), !!li.querySelector(':scope > .li-blocks [data-code-block] [data-code-copy]'), !!li.querySelector(':scope > .li-blocks [data-code-block] [data-code-term]'),
+      li.querySelector(':scope > .li-blocks pre')?.textContent.includes('docker exec app sync') ?? false]) : null,
+    tail: md?.lastElementChild?.tagName + ':' + (md?.lastElementChild?.textContent.trim() ?? ''),
+  }); })()`);
+check("E14 (a) 번호 아래 글머리표 — 번호 항목 둘이 한 ol · 안쪽은 ul", [e14?.n, e14?.a], [2, [["LI", "준비", "UL", 2], ["LI", "실행", "UL", 1]]]);
+check("E14 (b) 번호 항목 안 코드 블록 · [복사] · [터미널에 넣기] · 항목 글에 'bash' 없음 · 뒤 문단은 맨 위 층",
+  [e14?.b, e14?.tail], [[["설정 추가:", true, true, false], ["첫 스캔 실행:", true, true, true]], "P:끝."]);
+await ev(`(${MDQ})?.scrollIntoView({ block: 'center' }), 1`);
+await sleep(300);
+await shot("esc-md-list-code.png");
+await emit({ t: "turnEnded", turn: "e14", outcome: "ok", message: null }, EC);
+await sleep(300);
+check("E14 콘솔 오류 0", errors.slice(), []);
+
 done();

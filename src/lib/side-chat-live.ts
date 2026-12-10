@@ -175,13 +175,26 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
       return replaceAt(s, i, { ...e, accepted: true });
     }
     case "textDelta": {
-      const last = s.entries[s.entries.length - 1];
-      if (last && last.kind === "text" && !last.done && last.item === ev.item) {
-        return replaceAt(s, s.entries.length - 1, { ...last, text: last.text + ev.text });
+      // 알림 · 권한 카드 · 사람 글이 끼어도 같은 글에 잇는다 — 그 사이에 글 · 도구가 있으면 새 줄(item 없는 Claude 조각이 다른 덩어리와 섞이지 않게)
+      const i = lastIndex(s.entries, (e) => e.kind === "text" && !e.done && e.item === ev.item && e.n >= s.endedAt);
+      const e = i >= 0 ? s.entries[i] : null;
+      if (e && e.kind === "text" && !s.entries.slice(i + 1).some((x) => x.kind === "text" || x.kind === "tool")) {
+        return replaceAt(s, i, { ...e, text: e.text + ev.text });
       }
       return push(s, { kind: "text", item: ev.item, text: ev.text, done: false });
     }
     case "text": {
+      // 도구가 끼어 갈린 같은 item 의 토막들 — 완성본은 첫 토막 자리에 하나로(item 없는 Claude 는 블록마다 끝 덩어리가 오니 마지막 것만)
+      if (ev.item !== null) {
+        const parts = s.entries.flatMap((e, k) => (e.kind === "text" && !e.done && e.item === ev.item && e.n >= s.endedAt ? [k] : []));
+        if (parts.length > 1) {
+          const first = parts[0];
+          const entries = s.entries.flatMap((e, k) =>
+            k === first && e.kind === "text" ? [{ ...e, text: ev.text, done: true }] : parts.includes(k) ? [] : [e],
+          );
+          return { ...s, entries };
+        }
+      }
       const i = lastIndex(s.entries, (e) => e.kind === "text" && !e.done && e.item === ev.item);
       if (i >= 0) {
         const e = s.entries[i];
@@ -266,7 +279,8 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
     case "turnEnded": {
       // 끊긴 턴의 도구가 영영 돌지 않게
       // 흐르던 글도 닫는다 — 다음 턴의 item 없는 조각(Claude)이 거기 붙지 않게
-      const entries = s.entries.map((e) =>
+      // 끝 알림 없이 끝난 압축의 "압축하는 중" 줄도 걷는다(결과는 지어내지 않는다 — 늦게 오는 끝 사건은 끝에 새 줄로)
+      const entries = dropNotices(s.entries, "compacting").map((e) =>
         e.kind === "tool" && !e.finished ? { ...e, finished: true } : e.kind === "text" && !e.done ? { ...e, done: true } : e,
       );
       let next: LiveState = {
@@ -306,32 +320,28 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
     case "taskTurn":
       return push(s, { kind: "notice", code: TASK_TURN_NOTICE, detail: taskTurnDetail(Array.isArray(ev.tasks) ? ev.tasks : []) });
     case "review": {
-      if (ev.phase === "started") return push(s, { kind: "notice", code: "reviewing", detail: ev.label });
-      // 끝 표지는 결과 글 뒤 — "검토하는 중" 줄을 걷고 꼬리 끝에 세운다
-      const i = lastIndex(s.entries, (e) => e.kind === "notice" && e.code === "reviewing" && e.n >= s.endedAt);
-      const base = i >= 0 ? { ...s, entries: s.entries.filter((_, k) => k !== i) } : s;
+      // "검토하는 중" 줄은 이 턴에 하나만
+      if (ev.phase === "started") return noticeAt(s, "reviewing") >= 0 ? s : push(s, { kind: "notice", code: "reviewing", detail: ev.label });
+      // 끝 표지는 결과 글 뒤 — "검토하는 중" 줄을 지난 턴 것까지 전부 걷고 꼬리 끝에 세운다
+      const entries = dropNotices(s.entries, "reviewing");
+      const base = entries.length === s.entries.length ? s : { ...s, entries };
       const withText = typeof ev.text === "string" && ev.text.trim() !== "" ? push(base, { kind: "text", item: `review:${base.next}`, text: ev.text, done: true }) : base;
       return push(withText, { kind: "notice", code: ev.phase === "stopped" ? "review-stopped" : "reviewed", detail: ev.label });
     }
     case "compaction": {
-      if (ev.phase === "started") return push(s, { kind: "notice", code: "compacting", detail: ev.trigger });
-      const done = { kind: "notice" as const, code: "compacted", detail: compactNoticeDetail(ev.preTokens, ev.postTokens) };
-      const i = lastIndex(s.entries, (e) => e.kind === "notice" && e.code === "compacting" && e.n >= s.endedAt);
-      return i >= 0 ? replaceAt(s, i, { ...done, n: s.entries[i].n }) : push(s, done);
+      // "압축하는 중" 줄은 이 턴에 하나만 — 되풀이되는 시작은 줄을 더하지 않는다
+      if (ev.phase === "started") return noticeAt(s, "compacting") >= 0 ? s : push(s, { kind: "notice", code: "compacting", detail: ev.trigger });
+      return settleCompacting(s, "compacted", compactNoticeDetail(ev.preTokens, ev.postTokens));
     }
     case "notice": {
       if (ev.code === "untested-version") return { ...s, untested: ev.detail ?? "?" };
       if (ev.code === "conversation-changed") return { ...s, conversationId: ev.detail ?? s.conversationId };
-      // 채팅 타일 — 압축 실패 · 멈춤은 이 턴의 "압축하는 중" 줄을 갈음한다(돌던 표지가 남지 않게)
-      if (ev.code === "compact-failed" || ev.code === "compact-canceled") {
-        const i = lastIndex(s.entries, (e) => e.kind === "notice" && e.code === "compacting" && e.n >= s.endedAt);
-        if (i >= 0) return replaceAt(s, i, { kind: "notice", code: ev.code, detail: ev.detail, n: s.entries[i].n });
-      }
+      if (ev.code === "compact-failed" || ev.code === "compact-canceled") return settleCompacting(s, ev.code, ev.detail);
       return push(s, { kind: "notice", code: ev.code, detail: ev.detail });
     }
     case "exited": {
       // 기다리던 권한은 서버가 `by: closed` 로 먼저 낸다 — 혹시 남았으면 여기서 닫는다
-      const entries = s.entries.map((e) =>
+      const entries = dropNotices(s.entries, "compacting").map((e) =>
         e.kind === "permission" && e.resolved === null ? { ...e, resolved: { decision: null, by: "closed" as const } } : e,
       );
       const closed = { ...s, entries, status: "stopped" as const, ready: null };
@@ -347,6 +357,32 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
       );
     }
   }
+}
+
+function isNotice(e: LiveEntry, code: string): boolean {
+  return e.kind === "notice" && e.code === code;
+}
+
+/** 이 턴의 마지막 `code` 알림 줄 */
+function noticeAt(s: LiveState, code: string): number {
+  return lastIndex(s.entries, (e) => isNotice(e, code) && e.n >= s.endedAt);
+}
+
+/** 하는 중 표지(`compacting` · `reviewing`)는 지난 턴 것까지 전부 걷는다 — 도는 표지가 남지 않게 */
+function dropNotices(entries: LiveEntry[], code: string): LiveEntry[] {
+  const kept = entries.filter((e) => !isNotice(e, code));
+  return kept.length === entries.length ? entries : kept;
+}
+
+/** 압축 끝(완료 · 실패 · 멈춤) — "압축하는 중" 줄을 전부 걷고, 결과 줄은 이 턴의 마지막 "압축하는 중" 자리에, 없으면 끝에 새로 */
+function settleCompacting(s: LiveState, code: string, detail: string | null): LiveState {
+  const i = noticeAt(s, "compacting");
+  if (i < 0) {
+    const entries = dropNotices(s.entries, "compacting");
+    return push(entries === s.entries ? s : { ...s, entries }, { kind: "notice", code, detail });
+  }
+  const entries = s.entries.flatMap((e, k) => (k === i ? [{ kind: "notice" as const, code, detail, n: e.n }] : isNotice(e, "compacting") ? [] : [e]));
+  return { ...s, entries };
 }
 
 /** `"36241>8335"` · 모르는 쪽은 빈 글(`">8335"` · `""`) — 알림 `detail` 은 글 하나라서 */

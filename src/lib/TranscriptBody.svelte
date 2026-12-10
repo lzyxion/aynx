@@ -35,6 +35,7 @@
   import {
     linkChips,
     liveCut,
+    mcpToolParts,
     mergeLatestPage,
     parseMarkdown,
     prependItems,
@@ -179,9 +180,10 @@
     web: "board.viewer.tool.role.web",
     todo: "board.viewer.tool.role.todo",
   } as const;
-  /** MCP · 그 밖은 도구 이름 그대로 */
+  /** MCP 는 서버 이름, 그 밖(과 서버를 못 가른 MCP 이름)은 도구 이름 그대로 */
   const foldLabel = (g: ToolFold) =>
-    g.role === "mcp" || g.role === "other" || g.role === "agent" ? toolLabel(toolHeadline(g.tools[0]).name) : t(ROLE_LABEL[g.role]);
+    (g.role === "mcp" ? mcpToolParts(g.name)?.server : undefined) ??
+    (g.role === "mcp" || g.role === "other" || g.role === "agent" ? toolLabel(toolHeadline(g.tools[0]).name) : t(ROLE_LABEL[g.role]));
   const FOLD_TITLE_MAX = 12;
   function foldTitle(g: ToolFold): string {
     const lines = g.tools.slice(0, FOLD_TITLE_MAX).map((x) => x.summary || toolLabel(toolHeadline(x).name));
@@ -189,7 +191,7 @@
     return lines.join("\n");
   }
   function foldWhat(g: ToolFold): string {
-    const { names, searches } = foldTargets(g.role, g.tools.map((x) => x.summary));
+    const { names, searches } = foldTargets(g.role, g.tools);
     return [...names, ...(searches > 0 ? [t("board.viewer.tool.fold.searches", { n: searches })] : [])].join(" · ");
   }
 
@@ -714,10 +716,8 @@
         {/if}
         {@render roleGlyph(role, label)}
         {#if roleShowsName(role)}<span class="tname">{label}</span>{/if}
-        {#if task?.type}<span class="ttype" title={task.type.title} data-tool-task-type={task.type.title}>{task.type.text}</span>{/if}
         {#if task?.model}<span class="tmdl" title={task.model.title} data-tool-task-model={task.model.title}>{task.model.text}</span>{/if}
-        <!-- Codex 는 맡긴 일 글이 곧 종류(task_name)라 같은 글을 두 번 보이지 않는다 -->
-        {#if h.summary && !(role === "agent" && task?.type && h.summary.trim() === task.type.title.trim())}<span class="tsum" class:task={role === "agent"}>{h.summary}</span>{/if}
+        {#if h.summary}<span class="tsum" class:task={role === "agent"}>{h.summary}</span>{/if}
         {#if task?.activity}<span class="tact" data-tool-task-activity>· {task.activity}</span>{/if}
         {#if task?.flag}<span class="tflag" class:denied={task.flag.tone === "stopped"} data-tool-task-flag={task.flag.tone}>{task.flag.text}</span>
         {:else if flag === "denied"}<span class="tflag denied" data-tool-denied>{t("board.viewer.tool.denied")}</span>
@@ -1419,19 +1419,6 @@
   .tsum.task {
     font-family: var(--font-ui);
     color: var(--fg-2);
-  }
-
-  .ttype {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    height: 18px;
-    padding: 0 7px;
-    font-size: 11px;
-    font-weight: var(--fw-semibold);
-    color: var(--on-accent-soft);
-    background: var(--accent-soft);
-    border-radius: 999px;
   }
 
   /* 좁으면 맡긴 일보다 먼저 줄어 사라진다 */

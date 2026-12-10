@@ -39,14 +39,24 @@ describe("foldTools", () => {
     expect(l.hidden.has("p")).toBe(false);
   });
 
-  it("MCP · 그 밖은 이름마다 따로", () => {
-    const flat = [tool("1", "mcp__a__x"), tool("2", "mcp__a__y"), tool("3", "mcp__a__x"), tool("4", "Foo"), tool("5", "Bar")];
+  it("MCP 는 서버마다 · 그 밖과 서버를 못 가른 MCP 이름은 이름마다 따로", () => {
+    const flat = [
+      tool("1", "mcp__aynx-sessions__list_sessions"),
+      tool("2", "mcp__my_db__query"),
+      tool("3", "mcp__aynx-sessions__db_query"),
+      tool("4", "Foo"),
+      tool("5", "mcp__my_db__query"),
+      tool("6", "Bar"),
+      tool("7", "mcp__odd"),
+      tool("8", "Foo"),
+    ];
     const l = foldTools(flat, none);
-    expect([...l.at.values()].map((g) => [g.name, g.ids.length])).toEqual([
-      ["mcp__a__x", 2],
-      ["mcp__a__y", 1],
-      ["Foo", 1],
-      ["Bar", 1],
+    expect([...l.at.values()].map((g) => [g.name, g.ids])).toEqual([
+      ["mcp__aynx-sessions__list_sessions", ["1", "3"]],
+      ["mcp__my_db__query", ["2", "5"]],
+      ["Foo", ["4", "8"]],
+      ["Bar", ["6"]],
+      ["mcp__odd", ["7"]],
     ]);
   });
 

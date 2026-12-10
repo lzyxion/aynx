@@ -153,6 +153,20 @@ curl -X POST http://127.0.0.1:8787/stub/alert -d '{"kind":"stop","title":"proj Â
 trying. To check the wake-up alarm, force idle with `adb shell dumpsys deviceidle force-idle` and send an alert; the
 service reconnects when it has heard nothing for 12 minutes and asks for missed alerts with `epoch` and `after`.
 
+## Local server view
+
+A Local server view address (the relay, `https://<name>:8443/` for a `.ts.net` gateway) does not go to the phone's browser,
+which has none of the app's cookies. Whether it comes from `window.open` (`PopupCatcher.kt`) or a main-frame navigation,
+the app opens it in `RelayViewer.kt`: a second WebView under a bar with Close, the page title and Reload. It uses the app's
+cookies but has no bridge, and its main frame stays on the relay origin. A link to the gateway closes it, other http(s)
+links go to the phone's browser and other schemes are dropped. File choosers and downloads are ignored. It closes when the
+app page starts loading again (including a lock), when the address changes and when either WebView's renderer dies.
+The address check is `GateAddress.isRelay` (unit tested).
+
+A debug build against a loopback dev gateway with no Tailscale name gets `http://127.0.0.1:<relay port>` (47824 from
+`npm run tauri dev`, 47823 from a release build) and treats that as the relay. Forward that port too:
+`adb reverse tcp:47824 tcp:47824`.
+
 ## Page bridge
 
 The page and the app talk through `addWebMessageListener` under the name `AynxAndroid`, main frame and

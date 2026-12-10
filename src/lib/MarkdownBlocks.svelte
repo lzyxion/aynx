@@ -17,7 +17,7 @@
   import { isSvgLang } from "$lib/svg-text";
   import UiIcon from "$lib/UiIcon.svelte";
   import type { LinkHow } from "$lib/web/links";
-  import { isWebUrl, linkHost, type MdAlertType, type MdBlock, type MdInline, type MdListItem } from "$lib/markdown";
+  import { isWebUrl, linkHost, nestList, type MdAlertType, type MdBlock, type MdInline, type MdListItem, type MdListNode } from "$lib/markdown";
   import { classifyDocHref, headingSlugs, hrefPathLink, inlineText, pathLinkOfAttrs } from "$lib/doc-links";
   import { codePathLink, splitProsePaths, type PathMatch } from "$lib/path-links";
   import type { DocImageState } from "$lib/doc-images.svelte";
@@ -305,9 +305,11 @@
 <!-- 표 칸은 `inl` 만 부른다. 한 줄로 적는다(pre-wrap) -->
 {#snippet blockInl(xs: MdInline[])}{#if linkStyle === "chip"}{@render inl(placeSourceChips(xs, chipLink))}{:else}{@render inl(xs)}{/if}{/snippet}
 
-{#snippet list(b: Extract<MdBlock, { kind: "list" }>)}
-  {#each b.items as li, lii (lii)}
-    <li style:margin-left="{li.depth * 16}px" class:task={li.checked !== undefined}
+<!-- 항목 블록(`li-blocks` — 맨 위 층과 같은 `blockList`) · 안쪽 목록은 부모 `<li>` 안에 붙여 적는다 — `li` 가 pre-wrap 이라 사이 공백이 빈 줄로 보인다 -->
+{#snippet list(nodes: MdListNode[])}
+  {#each nodes as node, lii (lii)}
+    {@const li = node.item}
+    <li class:task={li.checked !== undefined}
       >{#if li.checked !== undefined}{#if tasks}<input
             type="checkbox"
             class="live"
@@ -318,7 +320,8 @@
             onclick={(ev) => taskClick(ev, li)}
           />{:else}<input type="checkbox" checked={li.checked} disabled tabindex="-1" />{/if}{/if}{@render blockInl(
         li.inlines,
-      )}</li
+      )}{#if li.blocks}<div class="li-blocks">{@render blockList(li.blocks)}</div>{/if}{#if node.sub?.ordered}<ol class="md-list" start={node.sub.start}>{@render list(node.sub.items)}</ol
+        >{:else if node.sub}<ul class="md-list">{@render list(node.sub.items)}</ul>{/if}</li
     >
   {/each}
 {/snippet}
@@ -376,10 +379,11 @@
     {:else if b.kind === "hr"}
       <hr />
     {:else if b.kind === "list"}
+      {@const nodes = nestList(b.items)}
       {#if b.ordered}
-        <ol class="md-list" start={b.start}>{@render list(b)}</ol>
+        <ol class="md-list" start={b.start}>{@render list(nodes)}</ol>
       {:else}
-        <ul class="md-list">{@render list(b)}</ul>
+        <ul class="md-list">{@render list(nodes)}</ul>
       {/if}
     {:else if b.kind === "table"}
       <div class="tbl">
@@ -535,6 +539,41 @@
 
   .md-list {
     padding-left: var(--space-5);
+  }
+
+  /* 층마다 16px. 안쪽 목록은 `li` 의 pre-wrap 을 물려받으므로 되돌린다 — 항목 사이 공백이 빈 줄로 보인다(항목 글은 위 규칙이 다시 pre-wrap) */
+  .md-list li > .md-list {
+    margin: 0;
+    padding-left: 16px;
+    white-space: normal;
+  }
+
+  /* 항목 안 코드 블록 · 뒤 글 — 안쪽 목록처럼 pre-wrap 을 되돌린다. 간격은 맨 위 층 블록 사이와 같다 */
+  .li-blocks {
+    margin: var(--space-2) 0;
+    white-space: normal;
+  }
+
+  .li-blocks > :global(*) {
+    margin: 0 0 var(--space-2);
+  }
+
+  .li-blocks > :global(:last-child),
+  .md-list li:last-child > .li-blocks:last-child {
+    margin-bottom: 0;
+  }
+
+  /* 글머리표는 `ul` 겹 수로만 정한다 — 채팅 대화 줄은 바깥 `ol` 안이라 브라우저 기본 모양이 한 겹 밀린다 */
+  ul.md-list {
+    list-style-type: disc;
+  }
+
+  ul.md-list ul.md-list {
+    list-style-type: circle;
+  }
+
+  ul.md-list ul.md-list ul.md-list {
+    list-style-type: square;
   }
 
   .md-list li.task {

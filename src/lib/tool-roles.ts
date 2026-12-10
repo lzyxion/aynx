@@ -1,3 +1,5 @@
+import { mcpToolParts } from "$lib/transcript";
+
 /**
  * 도구 이름 → 역할(기록 보기의 아이콘 · 묶음 줄). CLI 마다 이름이 달라 표 하나로 모은다.
  * 이름의 출처: Claude `side_chat/claude.rs` 의 `tool_summary` · Codex 실시간 `side_chat/codex.rs`(`command` · `fileChange` · `webSearch` · `Agent`)와
@@ -136,11 +138,16 @@ function webHost(s: string): string | null {
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
-/** 묶음 줄의 "무엇을" — 같은 것은 한 번 · 처음 나온 차례 · 여덟 개까지. `searches` = 웹 역할의 주소 아닌 것(검색어) 수 */
-export function foldTargets(role: ToolRole, summaries: readonly string[]): { names: string[]; searches: number } {
+/** 묶음 줄의 "무엇을" — 같은 것은 한 번 · 처음 나온 차례 · 여덟 개까지. MCP 는 도구 이름 조각. `searches` = 웹 역할의 주소 아닌 것(검색어) 수 */
+export function foldTargets(
+  role: ToolRole,
+  tools: readonly { name: string; summary: string }[],
+): { names: string[]; searches: number } {
+  const summaries = tools.map((x) => x.summary);
   let names: string[] = [];
   let searches = 0;
-  if (role === "read" || role === "edit") names = fileNames(summaries);
+  if (role === "mcp") names = tools.map((x) => mcpToolParts(x.name)?.tool ?? "");
+  else if (role === "read" || role === "edit") names = fileNames(summaries);
   else if (role === "command") names = summaries.flatMap(commandHeads);
   else if (role === "search") names = summaries.map((s) => clip(s.trim(), SEARCH_MAX));
   else if (role === "web") {

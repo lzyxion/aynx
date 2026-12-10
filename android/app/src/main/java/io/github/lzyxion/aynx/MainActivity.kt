@@ -68,8 +68,9 @@ import org.json.JSONTokener
  * 관문 주소를 WebView 로 여는 화면 하나. 화면은 전부 웹이고 여기는 껍데기와 다리([Bridge])뿐이다.
  *
  * 지켜야 할 것
- * - 주 프레임은 관문 출처로만 간다. 그 밖의 http(s) 는 기기 브라우저로, 다른 스킴은 버린다. 하위 프레임은 막지 않는다
- *   (원격 창이 메인 PC 의 로컬 서버를 중계 틀로 보여 준다).
+ * - 주 프레임은 관문 출처로만 간다. 중계 주소(주 프레임 이동 · 새 창)는 앱 안의 [RelayViewer] 로, 그 밖의 http(s) 는 기기
+ *   브라우저로, 다른 스킴은 버린다. 하위 프레임은 막지 않는다(원격 창이 메인 PC 의 로컬 서버를 중계 틀로 보여 준다).
+ * - 중계 화면은 본 화면이 다시 읽히거나(잠김 포함) 버려지거나 관문 주소가 바뀌면 닫는다. 그 화면에는 다리가 없다.
  * - 다리 메시지는 주 프레임 · 관문 출처에서 온 것만 받는다. `addJavascriptInterface` 는 하위 프레임에도 보이니 쓰지 않는다.
  * - 뒤로 키를 Esc 로 페이지에 보내지 않는다(터미널의 AI 턴이 멈춘다).
  * - 백그라운드 유지 중에는 WebView 를 `onPause()` · `pauseTimers()` 하지 않는다. 소켓과 JS 가 계속 돌아야 한다.
@@ -101,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private val main = Handler(Looper.getMainLooper())
 
     private var webView: WebView? = null
+    /** 떠 있는 중계 화면. 하나만 띄운다. */
+    private var relay: RelayViewer? = null
     /** 지금 다리를 건 관문 출처. */
     private var origin: String? = null
 
@@ -226,6 +229,7 @@ class MainActivity : ComponentActivity() {
         super.onConfigurationChanged(newConfig)
         if ((newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != uiNight) {
             buildOverlays(newConfig)
+            relay?.retheme(ui)
             applyEdges()
         }
     }
@@ -311,7 +315,7 @@ class MainActivity : ComponentActivity() {
 
     /** 덮는 화면이 없을 때만 WebView 에 포커스를 준다(주소 칸 입력을 뺏지 않게). */
     private fun focusWeb() {
-        if (connectView.isVisible || errorView.isVisible) return
+        if (connectView.isVisible || errorView.isVisible || relay != null) return
         val wv = webView ?: return
         if (!wv.hasFocus()) wv.requestFocus()
     }
@@ -325,6 +329,7 @@ class MainActivity : ComponentActivity() {
             webView?.onResume()
             webPaused = false
         }
+        relay?.resume()
     }
 
     override fun onPause() {
@@ -337,6 +342,7 @@ class MainActivity : ComponentActivity() {
         foreground = false
         savedUnlock.cancel(silent = false)
         if (isChangingConfigurations || isFinishing) return
+        relay?.pause()
         // 잠금 쪽 페이지에서 떠나도 띄운다(알림 길은 잠겨도 받는다). 오류 화면 · 페이지 없음이면 띄우지 않는다.
         if (prefs.keepAlive && webView != null && origin != null && !loadFailed && !errorView.isVisible) {
             keepAliveRunning = KeepAliveService.start(this)
@@ -362,8 +368,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onBack() {
+        val r = relay
         when {
             connectView.isVisible && origin != null && webView != null -> hideConnect()
+            r != null && !errorView.isVisible -> r.back()
             !errorView.isVisible && webView?.canGoBack() == true -> webView?.goBack()
             else -> moveTaskToBack(true)
         }
@@ -403,6 +411,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun load(target: String) {
+        if (target != origin) closeRelay()
         val wv = webView ?: createWebView().also { webView = it }
         if (target != origin || !bridgeAttached) attachBridge(wv, target)
         origin = target
@@ -445,9 +454,9 @@ class MainActivity : ComponentActivity() {
         return if (tv.resourceId != 0) ui.getColor(tv.resourceId) else tv.data
     }
 
-    /** 덮는 화면이 떠 있으면 그 바탕색, 아니면 페이지가 알린 색. */
+    /** 덮는 화면 · 중계 화면이 떠 있으면 테마 바탕색, 아니면 페이지가 알린 색. */
     private fun applyEdges() {
-        val overlay = connectView.isVisible || errorView.isVisible
+        val overlay = connectView.isVisible || errorView.isVisible || relay != null
         val bg = themeBackground()
         val top = if (overlay) bg else pageTop ?: bg
         val bottom = if (overlay) bg else pageBottom ?: bg
@@ -505,12 +514,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun discardWebView(wv: WebView) {
+        closeRelay()
         webHost.removeView(wv)
         wv.stopLoading()
         wv.destroy()
     }
 
     private fun pageReset() {
+        closeRelay()
         pageOpen = false
         chromeFromPage = false
         savedUnlock.cancel(silent = true)
@@ -544,13 +555,52 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ── 중계 화면 ──
+
+    private fun isRelayUrl(url: String): Boolean {
+        val o = origin ?: return false
+        return GateAddress.isRelay(url, o, BuildConfig.DEBUG)
+    }
+
+    /** 본 화면을 떠나는 주소. 중계면 앱 안의 중계 화면, 아니면 기기 브라우저. */
+    private fun openOutside(url: String) {
+        if (isRelayUrl(url)) openRelay(url) else openExternal(url)
+    }
+
+    private fun openRelay(url: String) {
+        if (webView == null) return
+        val r = relay ?: RelayViewer(
+            context = this,
+            main = main,
+            ui = ui,
+            isRelay = ::isRelayUrl,
+            isGate = { u -> origin?.let { GateAddress.sameOrigin(u, it) } == true },
+            openExternal = ::openExternal,
+            onClosed = {
+                relay = null
+                applyEdges()
+                focusWeb()
+            },
+        ).also {
+            relay = it
+            // 본 화면 바로 위 · 덮는 화면(오류 · 연결) 아래
+            (root as ViewGroup).addView(it.view, (root as ViewGroup).indexOfChild(webHost) + 1)
+            applyEdges()
+        }
+        r.load(url)
+    }
+
+    private fun closeRelay() {
+        relay?.close()
+    }
+
     private inner class GateClient : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
             val url = request.url.toString()
             val o = origin
             if (o != null && GateAddress.sameOrigin(url, o)) return false
-            openExternal(url)
+            openOutside(url)
             return true
         }
 
@@ -620,7 +670,7 @@ class MainActivity : ComponentActivity() {
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             if (!isUserGesture) return false
             val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
-            transport.webView = PopupCatcher().webView
+            transport.webView = PopupCatcher(this@MainActivity, main, ::openOutside).webView
             resultMsg.sendToTarget()
             return true
         }
@@ -651,64 +701,6 @@ class MainActivity : ComponentActivity() {
 
         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback) {
             callback.invoke(origin, false, false)
-        }
-    }
-
-    /**
-     * `window.open` 의 새 창을 받아 첫 http(s) 주소를 기기 브라우저로 넘기고 없어지는 임시 WebView.
-     * `window.open("about:blank")` 뒤 `location.replace(url)` 하는 길(중계 탭)도 여기로 온다.
-     * 붙이지 않은 채로 두고, 주소가 오지 않거나 페이지가 닫으면 지운다.
-     */
-    private inner class PopupCatcher {
-        val webView = WebView(this@MainActivity)
-        private var done = false
-        private var destroyed = false
-        private val timeout = Runnable { finish() }
-
-        init {
-            webView.settings.allowFileAccess = false
-            webView.settings.allowContentAccess = false
-            webView.webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    take(request.url.toString())
-                    return true
-                }
-
-                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                    if (url != null && GateAddress.isHttp(url)) {
-                        view.stopLoading()
-                        take(url)
-                    }
-                }
-
-                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                    finish()
-                    return true
-                }
-            }
-            webView.webChromeClient = object : WebChromeClient() {
-                override fun onCloseWindow(window: WebView) {
-                    main.post { finish() }
-                }
-            }
-            main.postDelayed(timeout, POPUP_TIMEOUT_MS)
-        }
-
-        /** WebView 콜백 안에서 그 WebView 를 없애지 않게 한 박자 미룬다. */
-        private fun take(url: String) {
-            if (done) return
-            done = true
-            if (GateAddress.isHttp(url)) openExternal(url)
-            main.post { finish() }
-        }
-
-        fun finish() {
-            done = true
-            main.removeCallbacks(timeout)
-            if (destroyed) return
-            destroyed = true
-            webView.stopLoading()
-            webView.destroy()
         }
     }
 
@@ -850,6 +842,5 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val ACTION_SETTINGS = "io.github.lzyxion.aynx.action.SETTINGS"
         const val LOCK_GRACE_MS = 10_000L
-        const val POPUP_TIMEOUT_MS = 60_000L
     }
 }
