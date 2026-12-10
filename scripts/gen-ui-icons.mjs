@@ -89,6 +89,8 @@ const SETS = {
 const WANTED = [
   // 옛 상태바 선두단 여덟 칸의 그림 (2026-10-18 부터 독의 동작 그림 — `src/lib/dock.ts` 의 `DOCK_ACTION_ICONS` · 상태바에는 독 입구만)
   ["terminal", "material-symbols:terminal-outline-rounded"],
+  /** 대화의 명령 도구 줄 · 묶음(`tool-roles.ts` 의 `ROLE_ICON`). 창틀 없는 프롬프트라 터미널 타일을 뜻하는 `terminal` 과 가른다 */
+  ["terminal-2", "material-symbols:terminal-2-outline-rounded"],
   ["server", "material-symbols:dns-outline-rounded"],
   /**
    * 프로젝트 독 — **코드 표식이 붙은 폴더** (docs/log/2026-09-24-projects.md). 프로젝트는 저장소

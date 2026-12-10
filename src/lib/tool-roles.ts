@@ -68,7 +68,7 @@ export function toolRole(name: string): ToolRole {
 }
 
 export const ROLE_ICON: Readonly<Record<Exclude<ToolRole, "agent">, string>> = {
-  command: "terminal",
+  command: "terminal-2",
   read: "file-text",
   search: "search",
   edit: "edit",
