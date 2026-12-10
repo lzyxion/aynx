@@ -1036,7 +1036,7 @@ await closeCT(gs);
 await ev(`(window.__ctSnap = null, 1)`);
 check("R 메인 PC 예외 0", errors.slice(), []);
 
-// S14 원격 창 — 메뉴 · 압축 동작(ALLOW) · 그 자리 새 채팅 줄 없음
+// S14 원격 창 — 메뉴 · 압축 동작(ALLOW) · 그 자리 새 채팅 줄도 있다(replaceChat 거울 요청)
 setLabel("remote-h-1");
 setSubGen(1);
 await bootPage({ remote: true, width: 1280, height: 860 });
@@ -1048,13 +1048,13 @@ await emit(READY_C, CHAT);
 await sleep(400);
 await typeIn("/");
 gm = await slashMenu();
-check("S14 원격 — 메뉴 열림 · clear(그 자리 새 채팅) 줄 없음", [gm !== null, gm?.rows?.includes("clear"), gm?.rows?.includes("model")], [true, false, true]);
+check("S14 원격 — 메뉴 열림 · clear(그 자리 새 채팅) 줄 있음", [gm !== null, gm?.rows?.includes("clear"), gm?.rows?.includes("model")], [true, true, true]);
 await shot("g-s14-remote-menu.png");
 await press("Escape");
 await setField("/clear");
 g0 = await callCount();
 await press("Enter");
-check("S14 원격 — 쳐서 보낸 /clear 는 잎을 갈지 않고 보내지도 않는다", [(await chatSpec())?.chat?.chatId, (await callsOf("chat_tile_send", g0)).length, (await callsOf("chat_tile_close", g0)).length], [CHAT, 0, 0]);
+check("S14 원격 — 쳐서 보낸 /clear 는 chat_tile_send 로 보내지 않는다", (await callsOf("chat_tile_send", g0)).length, 0);
 await setField("");
 await openPop();
 await clickAt(`document.querySelector('[data-chat-tile-context-popover] [data-chat-tile-compact]')`);

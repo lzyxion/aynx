@@ -178,10 +178,11 @@ await ev(`(window.__previews = [], 1)`);
 await emit({ ...READY_C, conversationId: "3d6e1f20-8b9c-4dae-8f10-223344556677" }, C);
 await emit({ t: "turnStarted", turn: "u5" }, C);
 await emit({ t: "turnEnded", turn: "u5", outcome: "ok", message: null }, C);
-const imgsUp = await waitFor(`document.querySelectorAll('${L} [data-item="assistant"] img.md-img').length === 2`, 6000);
+const imgsUp = await waitFor(`document.querySelectorAll('${L} [data-item="assistant"] img.md-img:not(.link-img)').length === 2`, 6000);
 if (!imgsUp) console.log("  (그림:", await ev(`JSON.stringify([...document.querySelectorAll('${L} [data-item="assistant"]')].map((a) => [a.querySelectorAll('img').length, a.innerHTML.slice(0, 600)]))`), ")");
-// 경로 그림 링크([글](C:/…png))는 미리 읽지만 경로 링크 칩으로 그린다(MarkdownBlocks 의 경로 링크 갈래 — 사이드 채팅도 같다)
 check("U5 답 속 그림(절대 · 상대) 둘이 <img> 로 선다", imgsUp, true);
+// 경로 그림 링크([글](C:/…png))는 경로 링크 글 뒤에 link-img 그림이 하나 더 선다(MarkdownBlocks 의 경로 링크 갈래)
+check("U5 경로 그림 링크 — 링크 뒤 link-img 하나", await waitFor(`document.querySelectorAll('${L} [data-item="assistant"] img.md-img.link-img').length === 1`, 3000), true);
 const pv = await evj(`JSON.stringify(window.__previews)`);
 console.log("  (읽은 경로:", JSON.stringify(pv), ")");
 check("U5 읽은 경로 — 절대 · 타일 폴더 기준 상대 · 앱 첨부", [pv.some((p) => /out[\\/]chart\.png$/.test(p)), pv.some((p) => /^C:[\\/]src[\\/]proj[\\/]img[\\/]rel\.png$/i.test(p)), pv.some((p) => /attachments[\\/]0001[\\/]pic\.png$/.test(p))], [true, true, true]);

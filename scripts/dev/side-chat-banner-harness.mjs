@@ -214,11 +214,17 @@ const stub = (remote) => `
 await send("Page.enable");
 await send("Runtime.enable");
 let scriptId = null;
+let booted = false;
 const bootPage = async ({ remote, width, height, mobile = false }) => {
   if (scriptId) await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: scriptId });
   scriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: stub(remote) })).result.identifier;
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile });
   await send("Page.reload", { ignoreCache: true });
+  // 러너가 가짜 IPC 없이 연 첫 문서의 오류는 세지 않는다(데운 vite 에서는 Runtime.enable 이 그것을 다시 흘린다)
+  if (!booted) {
+    booted = true;
+    if (errors.length) console.log("  (가짜 IPC 전 문서 오류 버림:", JSON.stringify(errors.splice(0)), ")");
+  }
   if (mobile) await waitFor(`!!document.querySelector('.mobile-bar')`, 15000);
   else await waitBoot(ev);
   await send("Page.bringToFront");

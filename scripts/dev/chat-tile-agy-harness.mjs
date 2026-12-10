@@ -1,6 +1,6 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · Antigravity(`agy`)**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
 // AG: 독 칸(`list_ai_clis` 의 셋째 줄 — 우클릭 두 모양 메뉴 · `launch_form` 이 터미널이면 터미널 AI 타일 · [채팅] 은 채팅 타일) · 이름 · 모드 칩 넷(Claude 와 같은 낱말 · 설명) ·
-// 모델 메뉴(서버 `ready` 의 밑 이름 · 강도 없는 모델) · 권한 카드 [허용] [거절] 둘 · 가린 것(압축 · MCP 줄 · 되감기 · `/rewind` 는 그대로 보냄) · 로그인 알림 ·
+// 모델 메뉴(서버 `ready` 의 밑 이름 · 강도 없는 모델) · 권한 카드 [허용] [거절] 둘 · 가린 것(압축 · MCP 줄 · 되감기 · `/rewind` 는 터미널 전용 안내) · 로그인 알림 ·
 // 채팅 모양을 끄면 터미널 모양만. 서버 꼴은 docs/log/2026-12-01-agy-chat-tile-contract.md §2 · 터미널 모양은 docs/log/2026-12-01-agy-terminal-contract.md.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-agy-harness.mjs <outdir> --size 1280x860
@@ -102,7 +102,7 @@ await emit({ t: "permissionResolved", requestId: "jetski-acp-front:2", decision:
 await emit({ t: "turnEnded", turn: "a1", outcome: "ok", message: null }, C);
 await sleep(500);
 
-// AG5 가린 것 — 컨텍스트 고리는 보이고 지침 칸 · MCP 줄이 없다([지금 압축]은 있다) · `/rewind` 는 그대로 보낸다(안내 없음) · Esc 두 번에 고르기 없음
+// AG5 가린 것 — 컨텍스트 고리는 보이고 지침 칸 · MCP 줄이 없다([지금 압축]은 있다) · `/rewind` 는 보내지 않고 터미널 전용 안내 · Esc 두 번에 고르기 없음
 await emit({ t: "contextUsage", used: 950000, window: 1000000, source: "turn" }, C);
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-context]')`, 3000);
 check("AG5 고리 · 곁 [압축] 없음", [await ev(`!!document.querySelector('${L} [data-chat-tile-context]')`), await ev(`!!document.querySelector('${L} [data-chat-tile-compact-inline]')`)], [true, false]);
@@ -118,7 +118,7 @@ const fromS = await callCount();
 await setField("/rewind");
 await key("Enter");
 await sleep(500);
-check("AG5 /rewind — 그대로 보낸다 · 안내 줄 없음", [(await callsOf("chat_tile_send", fromS)).map((a) => a.text), await slashNoteOf()], [["/rewind"], null]);
+check("AG5 /rewind — 보내지 않는다 · 터미널 전용 안내", [(await callsOf("chat_tile_send", fromS)).length, (await slashNoteOf())?.kind], [0, "terminal"]);
 await emit({ t: "turnStarted", turn: "a2" }, C);
 await emit({ t: "turnEnded", turn: "a2", outcome: "ok", message: null }, C);
 await sleep(400);
