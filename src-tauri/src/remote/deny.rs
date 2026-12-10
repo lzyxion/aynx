@@ -73,7 +73,6 @@ pub(crate) const HOME_ONLY: &[&str] = &[
     "mirror_respond",
     // 모든 세션 · 세션 서버 · 앱 끝내기 — 메인 PC 사람의 결정이다(원격의 `tray-quit` emit 이 막힌 것과 같은 판단).
     "app_end_all_sessions",
-    "app_quit_gui",
     "app_hide_to_tray",
     // 원격 기기가 메인 PC 를 업데이트시키지 못한다(→ 전문 13).
     "update_state",
@@ -353,7 +352,6 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "mirror_request_inbox" => tr!(ko: "원격 배치 요청 받기", en: "receiving remote layout requests"),
         "mirror_respond" => tr!(ko: "원격 배치 요청에 답하기", en: "answering remote layout requests"),
         "app_end_all_sessions" => tr!(ko: "모든 세션 종료", en: "ending all sessions"),
-        "app_quit_gui" => tr!(ko: "GUI 종료", en: "quitting the GUI"),
         "app_hide_to_tray" => tr!(ko: "트레이로 숨기기", en: "hiding to the tray"),
         "update_state" | "update_check" | "update_download" | "update_install" | "update_skip" | "update_mark_toasted" => {
             tr!(ko: "Aynx 업데이트", en: "updating Aynx")

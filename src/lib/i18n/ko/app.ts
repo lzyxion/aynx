@@ -354,7 +354,6 @@ export const app = {
   "quit.aria": "앱 끝내기",
   "quit.window": "이 창 닫기",
   "quit.tray": "트레이로 숨기기",
-  "quit.gui": "GUI 종료",
   "quit.all": "모두 종료",
   "quit.sessions": "열린 세션 {n}개",
   "quit.detached": "떨어진 세션 {n}개",

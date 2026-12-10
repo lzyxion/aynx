@@ -310,7 +310,6 @@ pub fn run() {
             tray::take_tray_intent,
             tray::tray_status,
             tray::app_end_all_sessions,
-            tray::app_quit_gui,
             tray::app_hide_to_tray,
             keep_awake::keep_awake_status,
             keep_awake::keep_awake_set,

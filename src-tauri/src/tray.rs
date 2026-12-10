@@ -148,13 +148,6 @@ pub async fn app_hide_to_tray(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 원격 창은 부르지 못한다(`remote::deny::HOME_ONLY`).
-#[tauri::command]
-pub async fn app_quit_gui(app: AppHandle) -> Result<(), String> {
-    on_quit_gui(&app);
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn tray_status() -> Result<Value, String> {
     Ok(json!({ "supported": supported() }))

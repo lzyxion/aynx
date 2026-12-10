@@ -9,15 +9,19 @@
     closeQuitDialog,
     closeThisWindow,
     hideToTray,
+    leaveQuitDialog,
     quitAll,
     quitDialogOpen,
-    quitGui,
   } from "$lib/app/quit-dialog.svelte.js";
   import { isMainWindow } from "$lib/app/window.svelte.js";
   import { detachedCount, refreshDetached } from "$lib/app/detached.svelte.js";
+  import { runAction } from "$lib/app/keys.svelte.js";
+  import { openDock } from "$lib/app/dock.svelte.js";
+  import { runAfterClose } from "$lib/browser/menu-runner";
 
   let modalEl = $state<HTMLElement | null>(null);
-  let firstTile = $state<HTMLButtonElement | null>(null);
+  /** 처음 고른 판 — 트레이를 못 쓰면 첫 판 */
+  let trayTile = $state<HTMLButtonElement | null>(null);
   /** 세션 서버 전체의 세션 수(이 창만이 아니다) */
   let sessions = $state<number | null>(null);
   /** 프런트는 OS 를 모른다 — 트레이 유무는 백엔드에 묻는다 */
@@ -27,7 +31,7 @@
     .catch(() => {});
 
   // 여는 것 하나에만 묶는다(`untrack`) — `focus()` 가 동기로 부르는 툴팁 층 `focusin` 이 말풍선 상태를 읽어 이 효과가 거기에도
-  // 묶이면, 말풍선이 뜰 때마다 다시 돌아 고른 판을 [GUI 종료] 로 끌어온다.
+  // 묶이면, 말풍선이 뜰 때마다 다시 돌아 고른 판을 처음 판(트레이)으로 끌어온다.
   $effect(() => {
     if (!quitDialogOpen()) return;
     untrack(() => {
@@ -36,9 +40,18 @@
         .then((s) => (sessions = s.connected ? s.sessions : null))
         .catch(() => {});
       void refreshDetached();
-      firstTile?.focus();
+      (trayTile ?? modalEl?.querySelector<HTMLButtonElement>("button.tile"))?.focus();
     });
   });
+
+  /** 독 머리줄의 자물쇠 · 설정 단추와 같은 길(`Dock.svelte` 의 `runTool`) */
+  function lock(): void {
+    runAfterClose(leaveQuitDialog, () => runAction("toggle-veil"));
+  }
+
+  function openSettings(): void {
+    runAfterClose(leaveQuitDialog, () => openDock("settings"));
+  }
 
   /** 화살표 넷은 판이 삼킨다 — 전역 `Alt+화살표` · 뒤의 터미널로 새지 않게 */
   const MOVE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
@@ -94,20 +107,23 @@
       onkeydown={onKeydown}
     >
       <!-- 말풍선은 손을 얹었을 때만 — 화살표로 고를 때마다 따라다니지 않게(사용자 결정) -->
-      <div class="tiles" data-tip-hover-only style:--tiles={(traySupported ? 3 : 2) + (isMainWindow ? 0 : 1)}>
+      <div class="tiles" data-tip-hover-only style:--tiles={3 + (traySupported ? 1 : 0) + (isMainWindow ? 0 : 1)}>
         {#if !isMainWindow}
           <button type="button" class="tile" title={t("app.quit.window")} aria-label={t("app.quit.window")} data-quit="window" onclick={closeThisWindow} onpointerenter={hoverSelect}>
             <span class="badge" aria-hidden="true"><UiIcon name="close" size={20} /></span>
           </button>
         {/if}
+        <button type="button" class="tile" title={t("app.statusbar.lock")} aria-label={t("app.statusbar.lock")} data-quit="lock" onclick={lock} onpointerenter={hoverSelect}>
+          <span class="badge" aria-hidden="true"><UiIcon name="lock" size={20} /></span>
+        </button>
+        <button type="button" class="tile" title={t("app.dock.tool.settings")} aria-label={t("app.dock.tool.settings")} data-quit="settings" onclick={openSettings} onpointerenter={hoverSelect}>
+          <span class="badge" aria-hidden="true"><UiIcon name="settings" size={20} /></span>
+        </button>
         {#if traySupported}
-          <button type="button" class="tile" title={t("app.quit.tray")} aria-label={t("app.quit.tray")} data-quit="tray" onclick={hideToTray} onpointerenter={hoverSelect}>
+          <button type="button" class="tile" title={t("app.quit.tray")} aria-label={t("app.quit.tray")} bind:this={trayTile} data-quit="tray" onclick={hideToTray} onpointerenter={hoverSelect}>
             <span class="badge" aria-hidden="true"><UiIcon name="download" size={20} /></span>
           </button>
         {/if}
-        <button type="button" class="tile" title={t("app.quit.gui")} aria-label={t("app.quit.gui")} bind:this={firstTile} data-quit="gui" onclick={quitGui} onpointerenter={hoverSelect}>
-          <span class="badge" aria-hidden="true"><UiIcon name="monitor" size={20} /></span>
-        </button>
         <button type="button" class="tile" title={t("app.quit.all")} aria-label={t("app.quit.all")} data-quit="all" onclick={quitAll} onpointerenter={hoverSelect}>
           <span class="badge" aria-hidden="true"><UiIcon name="power" size={20} /></span>
         </button>

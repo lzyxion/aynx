@@ -56,6 +56,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     save_settings: null,
     load_settings: { app: { status_bar: 'right', status_bar_style: 'flat' }, projects: { start_screen: 'off' }, ai: { chat_tile: false, start_dir: 'D:\\\\ai-home' } },
     host_history_list: {},
+    tray_status: { supported: true },
     projects_list: PROJECTS,
     ssh_remote_home: '/root', local_home: 'C:/Users/me', local_list: [], local_roots: [],
     session_stats: { bytes: 0 }, local_cwd: null, ssh_cwd: null,
@@ -311,6 +312,36 @@ await click('.dock [data-dock-tool="settings"]'); await sleep(300);
 check(await dockKind() === 'settings' && await ev(`document.querySelector('.settings-modal')?.getAttribute('aria-modal')==='true'`) === true, 'settings tool opens the settings modal');
 check(await ev(`!!document.querySelector('#status-bar') && !!document.querySelector('#status-bar-style')`) === true, 'status bar position and style controls remain');
 await key('Escape'); await sleep(200);
+
+// ── 끝내기 모달 — 판 잠금 · 설정 · 트레이 · 모두 종료(GUI 종료 판 없음) · 처음 고른 판 = 트레이 ─────────────────
+{
+  const openQuit = async () => { await openDockNow(); await sleep(200); await click('.dock [data-dock-tool="quit"]'); await sleep(300); };
+  const quitOpen = () => ev(`!!document.querySelector('.quit[role=dialog]')`);
+  const picked = () => ev(`document.activeElement?.dataset.quit ?? null`);
+  await openQuit();
+  check(await quitOpen() === true && await dockKind() === null, 'quit tool closes the dock and opens the quit dialog');
+  check(await ev(`[...document.querySelectorAll('.quit button[data-quit]')].map(b=>b.dataset.quit).join(',')`) === 'lock,settings,tray,all', 'quit tiles: lock · settings · tray · all (no GUI-quit tile)');
+  check(await picked() === 'tray', 'quit dialog opens with the tray tile selected');
+  await shot('quit-dialog.png');
+  check(await ev(`(() => { const g=document.querySelector('.quit .tiles'); return g.style.getPropertyValue('--tiles').trim()==='4' && [...g.querySelectorAll('button[data-quit]')].every(b=>!b.textContent.trim() && !!b.getAttribute('aria-label') && !!(b.getAttribute('title') || b.getAttribute('data-tip'))); })()`) === true, 'quit tiles: 4 columns · no text (name in title · aria-label)');
+  check(await ev(`(() => { const l=k=>document.querySelector('.quit [data-quit="'+k+'"]').getAttribute('aria-label'); return /화면 잠금|Lock screen/.test(l('lock')) && /^(설정|Settings)$/.test(l('settings')); })()`) === true, 'lock · settings tiles carry the dock tool names');
+  await key('ArrowLeft'); check(await picked() === 'settings', 'ArrowLeft from tray → settings');
+  await key('Home', 'Home'); check(await picked() === 'lock', 'Home → lock');
+  await key('End', 'End'); check(await picked() === 'all', 'End → all');
+  await key('ArrowRight'); check(await picked() === 'lock', 'ArrowRight from the last tile wraps to lock');
+  await key('Escape'); await sleep(200);
+  check(await quitOpen() === false, 'Escape closes the quit dialog');
+
+  await openQuit();
+  await click('.quit [data-quit="settings"]'); await sleep(300);
+  check(await quitOpen() === false && await dockKind() === 'settings' && await ev(`!!document.querySelector('.settings-modal')`) === true, 'settings tile closes the dialog and opens settings (same path as the dock settings tool)');
+  await key('Escape'); await sleep(200);
+
+  await openQuit();
+  await click('.quit [data-quit="lock"]'); await sleep(300);
+  check(await quitOpen() === false && await ev(`(async()=> (await ${importApp('app/veil.svelte.ts')}).veilVisible())()`) === true, 'lock tile closes the dialog and raises the veil (same path as the dock lock tool)');
+  await ev(`(async()=> (await ${importApp('app/veil.svelte.ts')}).closeVeil())()`); await sleep(300);
+}
 
 // ── 상태바 자리마다 — 독 쪽 · 띠 자리 · 호버로 열기 ──────────────────────────────────────────
 for (const [position, style] of [['left','panel'],['left','flat'],['left','hug'],['top','flat'],['top','hug'],['bottom','panel'],['bottom','hug'],['right','panel'],['right','hug']]) {

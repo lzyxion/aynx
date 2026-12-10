@@ -319,7 +319,6 @@ export const app: Record<keyof typeof koApp, string> = {
   "quit.aria": "Quit the app",
   "quit.window": "Close window",
   "quit.tray": "Hide to tray",
-  "quit.gui": "Quit GUI",
   "quit.all": "End all",
   "quit.sessions": "{n} open sessions",
   "quit.detached": "{n} detached sessions",
