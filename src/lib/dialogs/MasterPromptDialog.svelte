@@ -4,6 +4,8 @@
   // 모드 이름이 i18n 키 꼬리를 그대로 이룬다(`app.vault.master.title.${mode}`) — 모드 이름을 바꾸면 키도 함께.
   import { t, type Key } from "$lib/i18n/i18n.svelte.js";
   import { trapTab } from "$lib/focus-trap";
+  // `.app` 밖(루트)에 그려져 `:global(.app.mobile)` 이 닿지 않는다 — 폰 배치를 직접 묻는다
+  import { mobileLayout } from "$lib/app/mobile.svelte.js";
   import {
     closeMasterPrompt,
     masterNeedsCurrent,
@@ -27,6 +29,7 @@
   <div class="overlay overlay-fade">
     <div
       class="modal glass-raised modal-rise"
+      class:phone={mobileLayout()}
       role="dialog"
       aria-modal="true"
       aria-labelledby="vault-master-title"
@@ -47,7 +50,8 @@
           <UiIcon name="warning" size={14} />
           <span>{t("app.vault.master.remove.warn")}</span>
         </p>
-      {:else}
+      {:else if mode !== "verify"}
+        <!-- 확인 모드는 설명이 없다 — 뒤의 관문 카드가 같은 말을 한다 -->
         <p class="lead">{t(`app.vault.master.lead.${mode}` as Key)}</p>
       {/if}
 
@@ -151,6 +155,11 @@
     color: var(--fg-1);
   }
 
+  /* 설명 없는 모드(확인) — 제목 바로 밑에 칸이 붙지 않게 */
+  .modal h2 + form {
+    margin-top: var(--space-3);
+  }
+
   /* flex 로 바꾸지 않는다 — <code>·<strong> 이 섞인 문단의 인라인 요소가 flex 아이템이 되어 줄바꿈이 깨진다 */
   .lead {
     margin: 0 0 var(--space-4);
@@ -232,5 +241,27 @@
   .fields input::placeholder {
     font-family: var(--font-ui);
     color: var(--fg-3);
+  }
+
+  /* 폰 — 이름표 위 · 칸 아래로 쌓고, 단추는 폭을 반씩 나눈 44px 알약 */
+  .phone .fields {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+  }
+  .phone .fields input {
+    height: 44px;
+  }
+  .phone .fields input + label {
+    margin-top: var(--space-3);
+  }
+  .phone .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .phone .actions .btn {
+    height: 44px;
+    font-size: var(--t-md);
   }
 </style>

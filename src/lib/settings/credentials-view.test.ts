@@ -7,6 +7,8 @@ import {
   groupVaultItems,
   isOrphanHost,
   matchesQuery,
+  vaultGateButton,
+  vaultGateKind,
   vaultKindCounts,
   vaultStateView,
   VAULT_KINDS,
@@ -174,5 +176,23 @@ describe("상태 줄 (목업 안 A)", () => {
     const none = vaultStateView({ state: "absent", hasMaster: false, entryCount: 0 }, 5);
     expect(new Set([ok.note, warn.note, none.note]).size).toBe(3);
     expect(ok.icon).not.toBe(none.icon);
+  });
+});
+
+describe("vaultGateKind · vaultGateButton — 보안 들어가기 관문(데스크톱 · 폰 공용)", () => {
+  it("잠김이 마스터 유무보다 먼저다", () => {
+    expect(vaultGateKind({ state: "locked", hasMaster: true })).toBe("locked");
+    expect(vaultGateKind({ state: "locked", hasMaster: false })).toBe("locked");
+  });
+  it("열림은 마스터가 있으면 다시 묻고 없으면 그냥 연다", () => {
+    expect(vaultGateKind({ state: "unlocked", hasMaster: true })).toBe("master");
+    expect(vaultGateKind({ state: "unlocked", hasMaster: false })).toBe("nomaster");
+    expect(vaultGateKind({ state: "absent", hasMaster: false })).toBe("absent");
+  });
+  it("잠김은 [잠금 해제…] · 마스터 확인은 [암호 입력…] · 나머지는 [열기]", () => {
+    expect(vaultGateButton("locked")).toBe("settings.credentials.gate.unlock");
+    expect(vaultGateButton("master")).toBe("settings.credentials.gate.enter");
+    expect(vaultGateButton("nomaster")).toBe("settings.credentials.gate.open");
+    expect(vaultGateButton("absent")).toBe("settings.credentials.gate.open");
   });
 });

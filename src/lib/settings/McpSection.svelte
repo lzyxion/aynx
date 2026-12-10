@@ -25,7 +25,7 @@
   import { iconRef } from "$lib/host-icons";
   import { aiIconName } from "$lib/pane-icons";
   import { agentAnchor } from "$lib/settings-index";
-  import { agentEnabled } from "$lib/agent-enabled";
+  import { agentEnabled, mergeAgents } from "$lib/agent-enabled";
   import type { Key } from "$lib/i18n/keys";
   import {
     settings,
@@ -149,20 +149,7 @@
     }
   });
 
-  const AGENT_ORDER = ["claude", "codex", "agy"];
-  const agents = $derived.by(() => {
-    const seen = new Map<string, string>();
-    for (const x of hookTargets()) if (!seen.has(x.id)) seen.set(x.id, x.display);
-    for (const x of argsTargets) if (!seen.has(x.id)) seen.set(x.id, x.display);
-    for (const x of clis ?? []) if (!seen.has(x.id)) seen.set(x.id, x.name);
-    const rank = (id: string) => {
-      const i = AGENT_ORDER.indexOf(id);
-      return i < 0 ? AGENT_ORDER.length : i;
-    };
-    return [...seen]
-      .map(([id, display]) => ({ id, display }))
-      .sort((a, b) => rank(a.id) - rank(b.id));
-  });
+  const agents = $derived(mergeAgents([hookTargets(), argsTargets, (clis ?? []).map((x) => ({ id: x.id, display: x.name }))]));
 
   /** `domId` 는 팔레트 색인 · 하네스가 찾는 id 다 — 바꾸지 않는다 */
   const AGENT_SWITCH: Record<

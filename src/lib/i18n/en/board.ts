@@ -372,6 +372,7 @@ export const board: Record<keyof typeof koBoard, string> = {
   "history.detail.noResults": "No per-target results were recorded.",
   "history.detail.optin.off": "Output was not saved",
   "history.detail.optin.link": "you can turn it on in Settings",
+  "history.detail.optin.homeOnly": "you can turn it on on the main PC",
   "history.detail.optin.none": "No output was saved",
 
   // ── Toasts ────────────────────────────────────────────────────────────────

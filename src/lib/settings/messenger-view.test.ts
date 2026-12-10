@@ -17,6 +17,7 @@ import {
   formatPairCode,
   joinTokens,
   parseBotStatus,
+  noRemoteChannelOn,
   parseHookStatus,
   SLACK_MANIFEST,
   splitAtMark,
@@ -334,5 +335,20 @@ describe("channelSwitchLocked — 원격 창은 채널 스위치를 켜지 못�
     expect(channelSwitchLocked(true, undefined)).toBe(false);
     expect(channelSwitchLocked(true, true)).toBe(false);
     expect(channelSwitchLocked(false, false)).toBe(false);
+  });
+});
+
+describe("noRemoteChannelOn — 원격 알림 규칙 잠금", () => {
+  const off = { discord: false, slack: false, telegram: false };
+  it("연결됐고 켠 채널이 있으면 풀린다", () => {
+    expect(noRemoteChannelOn({ ...off, slack: true }, { ...off, slack: true, phoneApp: false }, 0)).toBe(false);
+  });
+  it("켰지만 연결 안 된 채널 · 연결됐지만 끈 채널만이면 잠긴다", () => {
+    expect(noRemoteChannelOn(off, { ...off, slack: true, phoneApp: false }, 0)).toBe(true);
+    expect(noRemoteChannelOn({ ...off, telegram: true }, { ...off, phoneApp: false }, 0)).toBe(true);
+  });
+  it("폰 앱은 페어링된 기기가 있을 때만", () => {
+    expect(noRemoteChannelOn(off, { ...off, phoneApp: true }, 1)).toBe(false);
+    expect(noRemoteChannelOn(off, { ...off, phoneApp: true }, 0)).toBe(true);
   });
 });

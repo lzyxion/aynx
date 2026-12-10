@@ -1,7 +1,7 @@
 <!--
-  폰 설정 화면 — 전체 화면 덮개. "이 기기" 값은 이 브라우저의 `localStorage` 에만 산다(메인 PC 의 `settings.toml` 에 쓰지 않는다).
-  자동 승인(`[automation]`)은 원격 창의 칸 단위 문(`remote/deny.rs` 의 `settings_home_only`)이 막는 메인 PC 전용 칸이라 읽기 전용 줄이다.
-  알림은 하위 화면(`MobileNotifySettings`)이다 — 데스크톱 설정 모달은 폰 폭에서 제대로 안 보인다.
+  폰 설정 화면 — 전체 화면 덮개. 첫 화면은 "이 기기" 값(이 브라우저의 `localStorage` 에만 산다 · 메인 PC 의 `settings.toml` 에 쓰지 않는다)과 이 기기 관리.
+  [전체 설정 열기]는 메인 PC 와 함께 쓰는 설정의 폰 화면(`MobileFullSettings` 와 그 아래 `Mobile*Settings`)으로 간다. 데스크톱 설정 창은 폰 폭에서
+  깨지므로 폰 배치에서는 뜨지 않는다(`app/dock` 의 `setSettingsOpener`). 지금 화면은 `app/mobile-sheets` 가 쥔다(휴대폰 '뒤로' 의 기록 칸과 함께 센다).
 -->
 <script lang="ts">
   import { pushOut } from "$lib/mobile/motion";
@@ -10,12 +10,9 @@
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { Key } from "$lib/i18n/keys";
   import { remoteDeviceId, remoteDeviceName } from "$lib/ipc";
-  import { settings } from "$lib/settings.svelte.js";
   import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
   import { raiseVeil } from "$lib/app/veil.svelte.js";
   import { lockThisRemote, revokeRemoteDevice } from "$lib/app/remote-access.svelte.js";
-  import { openDock } from "$lib/app/dock.svelte.js";
-  import { notifyPermissionState, type NotifyPermission } from "$lib/app/os-notify";
   import { showNotice } from "$lib/app/notice";
   import {
     fitThisDevice,
@@ -29,7 +26,13 @@
     terminalFontSize,
     themeChoice,
   } from "$lib/app/mobile.svelte.js";
-  import { closeMobileOverlay } from "$lib/app/mobile-sheets.svelte.js";
+  import {
+    closeMobileOverlay,
+    mobileSettingsBack,
+    mobileSettingsView,
+    setMobileSettingsView,
+  } from "$lib/app/mobile-sheets.svelte.js";
+  import type { MobileSettingsView } from "$lib/mobile/settings-route";
   import {
     FONT_MAX,
     FONT_MIN,
@@ -44,32 +47,45 @@
   } from "$lib/mobile/prefs";
   import { STRIP_KEYS } from "$lib/mobile/strip-keys";
   import MobileNotifySettings from "$lib/mobile/MobileNotifySettings.svelte";
+  import MobileFullSettings from "$lib/mobile/MobileFullSettings.svelte";
+  import MobileThemeSettings from "$lib/mobile/MobileThemeSettings.svelte";
+  import MobileTerminalSettings from "$lib/mobile/MobileTerminalSettings.svelte";
+  import MobileTermThemeSettings from "$lib/mobile/MobileTermThemeSettings.svelte";
+  import MobileAiSettings from "$lib/mobile/MobileAiSettings.svelte";
+  import MobileMcpSettings from "$lib/mobile/MobileMcpSettings.svelte";
+  import MobileSecuritySettings from "$lib/mobile/MobileSecuritySettings.svelte";
+  import MobileRemoteSettings from "$lib/mobile/MobileRemoteSettings.svelte";
   import "$lib/mobile/mobile-settings.css";
 
-  type View = "main" | "keys" | "notify";
-  let view = $state<View>("main");
+  const view = $derived(mobileSettingsView());
 
-  const VIEW_TITLE: Record<Exclude<View, "main">, Key> = {
+  const VIEW_TITLE: Record<Exclude<MobileSettingsView, "main">, Key> = {
     keys: "app.mobile.settings.keys",
+    full: "app.mobile.settings.fullTitle",
+    theme: "settings.nav.theme",
+    terminal: "settings.nav.terminal",
+    "term-theme": "app.mobile.settings.termTheme",
+    ai: "settings.nav.ai",
+    mcp: "settings.nav.mcp",
     notify: "app.mobile.settings.notify",
+    security: "settings.nav.credentials",
+    remote: "settings.nav.remote",
   };
 
-  const PERM_SUMMARY: Record<NotifyPermission, Key> = {
-    granted: "app.mobile.settings.notify.summary.granted",
-    default: "app.mobile.settings.notify.summary.default",
-    denied: "app.mobile.settings.notify.summary.denied",
-    unsupported: "app.mobile.settings.notify.summary.unsupported",
-  };
-  /** 알림 화면에서 허용하고 돌아오면 다시 읽는다 */
-  const phonePerm = $derived.by(() => {
+  function go(next: MobileSettingsView): void {
+    setMobileSettingsView(next);
+  }
+
+  // 화면을 옮기면 맨 위부터 — 앞 화면의 스크롤이 남으면 새 화면의 머리가 가려진다
+  let bodyEl = $state<HTMLElement | null>(null);
+  $effect(() => {
     void view;
-    return notifyPermissionState();
+    if (bodyEl) bodyEl.scrollTop = 0;
   });
 
   const font = $derived(terminalFontSize());
   const strip = $derived(keyStrip());
   const shown = $derived(visibleStrip(strip));
-  const autoApprove = $derived(settings.automationPrefs.auto_approve === true);
   const deviceId = remoteDeviceId();
 
   const THEME_LABEL: Record<ThemePref, Key> = {
@@ -115,11 +131,6 @@
     }
   }
 
-  function fullSettings() {
-    closeMobileOverlay();
-    openDock("settings");
-  }
-
   function move(id: StripId, by: -1 | 1) {
     setKeyStrip(moveStrip(strip, id, by));
   }
@@ -129,19 +140,28 @@
     closeBtn?.focus({ preventScroll: true });
   });
 
+  /** 한 칸씩 오른다 — 하위 화면의 칸(이름 바꾸기 등)이 먼저 Esc 를 쓰면 여기 오지 않는다 */
   function onkeydown(ev: KeyboardEvent) {
-    if (ev.key !== "Escape") return;
+    if (ev.key !== "Escape" || ev.defaultPrevented) return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (view !== "main") view = "main";
-    else closeMobileOverlay();
+    mobileSettingsBack();
   }
 </script>
 
-<div class="msettings" out:pushOut|global role="dialog" aria-modal="true" aria-labelledby="mobile-settings-title" tabindex="-1" {onkeydown}>
+<div
+  class="msettings"
+  out:pushOut|global
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="mobile-settings-title"
+  tabindex="-1"
+  data-mobile-settings-view={view}
+  {onkeydown}
+>
   <header class="head">
     {#if view !== "main"}
-      <button type="button" class="round" title={t("app.mobile.back")} aria-label={t("app.mobile.back")} onclick={() => (view = "main")}
+      <button type="button" class="round" title={t("app.mobile.back")} aria-label={t("app.mobile.back")} data-mobile-back onclick={mobileSettingsBack}
         ><UiIcon name="chevron-left" size={20} /></button
       >
       <h2 id="mobile-settings-title" class="title">{t(VIEW_TITLE[view])}</h2>
@@ -159,9 +179,25 @@
     >
   </header>
 
-  <div class="body">
-    {#if view === "notify"}
+  <div class="body" bind:this={bodyEl}>
+    {#if view === "full"}
+      <MobileFullSettings onopen={go} />
+    {:else if view === "theme"}
+      <MobileThemeSettings />
+    {:else if view === "terminal"}
+      <MobileTerminalSettings onopen={go} />
+    {:else if view === "term-theme"}
+      <MobileTermThemeSettings />
+    {:else if view === "ai"}
+      <MobileAiSettings />
+    {:else if view === "mcp"}
+      <MobileMcpSettings />
+    {:else if view === "notify"}
       <MobileNotifySettings />
+    {:else if view === "security"}
+      <MobileSecuritySettings />
+    {:else if view === "remote"}
+      <MobileRemoteSettings />
     {:else if view === "keys"}
       <p class="hint">{t("app.mobile.settings.keys.hint")}</p>
       <ul class="panel keys">
@@ -224,7 +260,7 @@
             {/each}
           </div>
         </div>
-        <button type="button" class="row link" onclick={() => (view = "keys")}>
+        <button type="button" class="row link" onclick={() => go("keys")}>
           <span class="row-text">
             <span class="row-name">{t("app.mobile.settings.keys")}</span>
             <span class="chips" aria-hidden="true">
@@ -249,25 +285,6 @@
         </div>
       </div>
 
-      <h3 class="label">{t("app.mobile.settings.home")}</h3>
-      <div class="panel">
-        <!-- 자동 승인 — 메인 PC 전용 칸(`[automation]`) · 원격에서는 보기만 -->
-        <div class="row">
-          <span class="row-text">
-            <span class="row-name">{t("app.mobile.settings.autoApprove")}</span>
-            <span class="row-sub">{autoApprove ? t("app.mobile.settings.on") : t("app.mobile.settings.off")}</span>
-          </span>
-          <span class="muted">{t("app.mobile.settings.homeOnly")}</span>
-        </div>
-        <button type="button" class="row link" onclick={() => (view = "notify")}>
-          <span class="row-text">
-            <span class="row-name">{t("app.mobile.settings.notify")}</span>
-            <span class="row-sub">{t(PERM_SUMMARY[phonePerm])}</span>
-          </span>
-          <UiIcon name="chevron" size={16} />
-        </button>
-      </div>
-
       <h3 class="label">{t("app.mobile.settings.manage")}</h3>
       <div class="panel">
         <button type="button" class="row link" onclick={lockNow}>
@@ -290,7 +307,7 @@
 
   {#if view === "main"}
     <footer class="foot">
-      <button type="button" class="pill" onclick={fullSettings}>
+      <button type="button" class="pill" data-mobile-full onclick={() => go("full")}>
         {t("app.mobile.settings.full")}
         <UiIcon name="chevron" size={16} />
       </button>
@@ -358,57 +375,6 @@
     overscroll-behavior: contain;
     padding: 0 var(--space-3) var(--space-3);
   }
-  .row.danger {
-    color: var(--danger, var(--err, #e5534b));
-  }
-  .row.danger .row-ico {
-    color: inherit;
-  }
-  .row-ico {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-    background: var(--m3-surface-container-highest);
-    color: var(--fg-2);
-  }
-  .stepper {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px;
-    border-radius: 999px;
-    background: var(--m3-surface-container-high);
-  }
-  .value {
-    min-width: 28px;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-    font-weight: var(--fw-semibold);
-  }
-  .mini {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--fg-1);
-    font: inherit;
-    font-size: 20px;
-    cursor: pointer;
-  }
-  .mini:disabled {
-    opacity: 0.35;
-  }
   .chips {
     display: flex;
     flex-wrap: wrap;
@@ -460,7 +426,6 @@
     cursor: pointer;
   }
   .round:focus-visible,
-  .mini:focus-visible,
   .pill:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;

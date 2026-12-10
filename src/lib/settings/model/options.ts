@@ -106,6 +106,8 @@ export const TERM_OPACITY_MAX = 100;
 /** Rust `MIN/MAX_IDLE_LOCK_MIN` 과 같은 값이어야 한다 — `0`(끔)은 범위 밖 특수값이라 여기 들지 않는다 */
 export const IDLE_LOCK_MIN = 1;
 export const IDLE_LOCK_MAX = 240;
+/** 화면이 고르는 단계(분) — `0` 은 끄기. 간격이 고르지 않아 설정 › 보안 슬라이더와 폰 스테퍼가 인덱스를 움직인다 */
+export const IDLE_LOCK_STEPS: readonly number[] = [0, 1, 3, 5, 10, 15, 30];
 
 /** `0` 은 끔이고, 그것은 이 기본값과 다른 상태다 */
 export const DEFAULT_NOTIFY_AFTER_SECS = 10;

@@ -119,6 +119,10 @@
     if (panelEl) panelEl.scrollTop = 0;
   }
 
+  export function currentSection(): string {
+    return activeTab;
+  }
+
   let saving = $state(false);
   let error = $state<string | null>(null);
 

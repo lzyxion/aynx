@@ -311,7 +311,7 @@ const openSecurity = async () => {
   return true;
 };
 
-/** 관문 [열기] / [잠금 해제…]를 누른다 */
+/** 관문 [열기] / [잠금 해제…] / [암호 입력…]를 누른다 */
 const pressGate = () => ev(`(() => { const b = document.querySelector('${VIS} .gate .btn-primary'); if (!b) return 'no gate button'; if (b.disabled) return 'disabled'; b.click(); return 'clicked'; })()`);
 const gatePassed = `!document.querySelector('${VIS} .gate') && !!document.querySelector('${VIS} #vault-state')`;
 
@@ -356,6 +356,7 @@ await run("① absent", 60000, async () => {
   );
   check("관문 = 볼트 없음", (await ev(`document.querySelector('${VIS} .gate')?.dataset.credGate ?? null`)) === "absent");
   check("관문 단추 [열기]", (await text(`${VIS} .gate .btn-primary`)) === "열기");
+  check("관문 제목 = 볼트가 아직 없습니다", (await text(`${VIS} .gate-title`)) === "볼트가 아직 없습니다");
   check("관문 통과([열기] 한 번)", (await pressGate()) === "clicked" && (await waitFor(gatePassed)));
   // 옛 자리(일반 안의 소제목)는 **비어 있어야 한다** — 두 곳에 그려지면 상태가 갈린다.
   check("일반에 볼트 소제목 없음", (await ev(`![...document.querySelectorAll('.settings-view .subhead')].some((e) => /볼트/.test(e.textContent))`)) === true);
@@ -408,6 +409,8 @@ await run("② unlocked + master", 60000, async () => {
   if (!(await scenario({ state: "unlocked", hasMaster: true }))) return;
   check("보안 칸 열림", (await openSecurity()) === true);
   check("관문 = 마스터 확인", (await ev(`document.querySelector('${VIS} .gate')?.dataset.credGate ?? null`)) === "master");
+  check("관문 제목 · 단추 [암호 입력…]", (await text(`${VIS} .gate-title`)) === "마스터 암호를 확인합니다" && (await text(`${VIS} .gate .btn-primary`)) === "암호 입력…");
+  check("관문 글", (await text(`${VIS} .gate-note`)) === "이 화면은 열 때마다 마스터 암호를 묻습니다.");
   check("요약은 관문 뒤(상태 줄 없음)", (await ev(`!document.querySelector('${VIS} #vault-state')`)) === true);
   await pressGate();
   check("확인 모달 = 현재 칸 하나", await waitFor(`document.querySelector('#vault-master-title')?.textContent.trim() === '마스터 암호 확인' && !!document.querySelector('#vault-master-current') && !document.querySelector('#vault-master-new')`));
@@ -473,6 +476,8 @@ await run("③ locked", 60000, async () => {
   // 잠긴 볼트 — 요약 대신 관문 카드(`data-cred-gate="locked"`), 단추는 접속 관문과 **같은** 잠금 해제 모달을 연다
   check("관문 = 잠김", (await ev(`document.querySelector('${VIS} .gate')?.dataset.credGate ?? null`)) === "locked");
   check("관문 단추 [잠금 해제…]", (await text(`${VIS} .gate .btn-primary`)) === "잠금 해제…");
+  // 잠긴 관문의 글은 마스터 유무를 말하지 않는다 — 마스터 있는 잠김과 같은 글(그 쪽은 가림막이 먼저 서서 폰 하네스가 본다)
+  check("관문 제목 · 잠김 글(마스터 유무와 같은 글)", (await text(`${VIS} .gate-title`)) === "볼트가 잠겨 있습니다" && (await text(`${VIS} .gate-note`)) === "잠금을 해제하면 볼 수 있습니다.");
   check("요약 숨김", (await ev(`!document.querySelector('${VIS} #vault-state')`)) === true);
   await pressGate();
   check("잠금 해제 모달(접속 관문과 같은 #vault-input) + 칸에 포커스", await waitFor(`!!document.querySelector('#vault-input') && document.activeElement?.id === 'vault-input'`));

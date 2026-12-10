@@ -3,6 +3,7 @@ import { ensureVaultUnlocked } from "$lib/app/prompts.svelte.js";
 import { hasReason, stripReason } from "$lib/error-reason";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import * as vault from "$lib/vault";
+import { vaultGateKind } from "$lib/settings/credentials-view";
 
 /**
  * 설정 › 보안 섹션이 보는 볼트 상태. 여기 손잡이는 [저장]을 기다리지 않고 그 자리에서 디스크를 바꾼다.
@@ -83,6 +84,21 @@ async function run(action: () => Promise<void>): Promise<boolean> {
 export async function unlockVault(): Promise<void> {
   await ensureVaultUnlocked();
   await refreshVault();
+}
+
+/**
+ * 설정 › 보안 들어가기 관문 — 볼트를 새로 읽고 그때의 상태로 묻는다. 잠김 = 잠금 해제 · 열림 + 마스터 = 마스터 다시 확인 · 그 밖은 그냥 통과.
+ * 상태를 바꾸는 것은 잠금 해제뿐이다(확인은 `vault_verify_master`). 통과는 부르는 화면의 상태로만 남긴다.
+ */
+export async function passVaultGate(): Promise<boolean> {
+  await refreshVault();
+  const kind = vaultGateKind(view.status);
+  if (kind === "locked") {
+    await unlockVault();
+    return view.status.state === "unlocked";
+  }
+  if (kind === "master") return await verifyMasterPrompt();
+  return true;
 }
 
 // ── 항목 지우기 ──

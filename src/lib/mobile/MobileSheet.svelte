@@ -283,7 +283,7 @@
   </div>
 
   <footer class="foot">
-    <button type="button" class="pill" onclick={openMobileSettings}>
+    <button type="button" class="pill" onclick={() => openMobileSettings()}>
       <UiIcon name="settings" size={18} />
       {t("app.mobile.settings.title")}
     </button>

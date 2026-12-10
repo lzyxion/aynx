@@ -59,6 +59,8 @@ import {
   windowSessionStreams,
 } from "$lib/app/sessions.svelte.js";
 import { startMobile } from "$lib/app/mobile.svelte.js";
+import { routeSettingsToPhone } from "$lib/app/mobile-sheets.svelte.js";
+import { setSettingsOpener } from "$lib/app/dock.svelte.js";
 import { leaveViewers, reapWindowSessions, restoreDoneSessions } from "$lib/session";
 import { bootMirror } from "$lib/app/mirror.svelte.js";
 import { startMirrorRequests, startRemoteLayoutRequests } from "$lib/app/mirror-requests.svelte.js";
@@ -111,7 +113,11 @@ export async function boot(): Promise<void> {
   if (isRemote) installRemoteUi();
   setTileWorkProbe(paneWorking);
   // 타일이 뜨기 전에 — 첫 시청자 붙기가 크기 주인 자격을 싣는다
-  if (isRemote) startMobile();
+  if (isRemote) {
+    startMobile();
+    // 폰 배치에서는 메인 PC 설정 창 대신 폰 설정 덮개 — 설정을 여는 모든 길이 `openDock` 을 지난다
+    setSettingsOpener(routeSettingsToPhone);
+  }
   // 가장 먼저 — 예전 페이지가 남긴 세션을 놓는다(닫지 않고 손만 놓는다 — 복원된 타일이 같은 스트림에 다시 붙는다).
   // 타일이 뜨기 전에 끝나야 한다 — 순서가 뒤집히면 방금 연 세션까지 거둔다(docs/log/2026-09-05-session-leak-on-reload.md).
   await reapWindowSessions();

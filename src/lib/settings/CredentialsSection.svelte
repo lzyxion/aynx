@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { settings, setIdleLockMin } from "$lib/settings.svelte.js";
+  import { settings, setIdleLockMin, IDLE_LOCK_STEPS } from "$lib/settings.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { isRemote } from "$lib/ipc";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -17,12 +17,11 @@
   import {
     cancelDeleteAll,
     openMasterPrompt,
+    passVaultGate,
     refreshVault,
-    unlockVault,
     vaultBusy,
     vaultItems,
     vaultStatus,
-    verifyMasterPrompt,
   } from "$lib/app/vault.svelte.js";
   import { delegationTargetViews, refreshDelegationTargets } from "$lib/app/delegation.svelte.js";
   import { reloadDbConns } from "$lib/app/db-conns.svelte.js";
@@ -30,9 +29,13 @@
   import {
     dbAiNeedsCleanup,
     isOrphanHost,
+    vaultGateButton,
+    vaultGateKind,
     vaultStateView,
     vaultKindCounts,
     DELEGATION_ORPHANS_ANCHOR,
+    VAULT_GATE_NOTE,
+    VAULT_GATE_TITLE,
     VAULT_KIND_LABEL,
   } from "$lib/settings/credentials-view";
 
@@ -61,36 +64,14 @@
   let gateBusy = $state(false);
   let pendingAnchor: string | null = null;
 
-  const GATE_NOTE = {
-    locked: "settings.credentials.gate.locked",
-    master: "settings.credentials.gate.master",
-    nomaster: "settings.credentials.gate.nomaster",
-    absent: "settings.credentials.gate.absent",
-  } as const;
+  const gateKind = $derived(vaultGateKind(vaultStatus()));
 
-  const gateKind = $derived.by((): "locked" | "master" | "nomaster" | "absent" => {
-    const s = vaultStatus();
-    if (s.state === "locked") return "locked";
-    if (s.state === "absent") return "absent";
-    return s.hasMaster ? "master" : "nomaster";
-  });
-
-  /** 볼트를 새로 읽고 그때의 상태로 묻는다 — 그 사이 섹션이 안 보이게 됐으면 통과시키지 않는다 */
+  /** 판정은 `passVaultGate`(폰 설정 › 보안과 같은 관문) — 그 사이 섹션이 안 보이게 됐으면 통과시키지 않는다 */
   async function pass(): Promise<void> {
     if (gateBusy) return;
     gateBusy = true;
     try {
-      await refreshVault();
-      const s = vaultStatus();
-      let ok: boolean;
-      if (s.state === "locked") {
-        await unlockVault();
-        ok = vaultStatus().state === "unlocked";
-      } else if (s.state === "unlocked" && s.hasMaster) {
-        ok = await verifyMasterPrompt();
-      } else {
-        ok = true;
-      }
+      const ok = await passVaultGate();
       if (!ok || !active) return;
       passed = true;
       await tick();
@@ -183,9 +164,6 @@
     el.focus({ preventScroll: true });
   }
 
-  /** 분 · `0` 은 끄기. 간격이 고르지 않아 슬라이더는 인덱스를 움직인다(`ValueSlider` 의 `steps`) */
-  const IDLE_MINUTES: number[] = [0, 1, 3, 5, 10, 15, 30];
-
   function idleLabel(min: number): string {
     return min === 0 ? t("settings.general.idle.off") : t("settings.general.idle.minutes", { min });
   }
@@ -207,12 +185,10 @@
   <div class="gate" bind:this={rootEl} data-cred-gate={gateKind}>
     <div class="gate-card" role="group" aria-labelledby="cred-gate-title" aria-describedby="cred-gate-note">
       <span class="gate-icon" aria-hidden="true"><UiIcon name="lock" size={22} /></span>
-      <h4 class="gate-title" id="cred-gate-title">{t("settings.credentials.gate.title")}</h4>
-      <p class="gate-note" id="cred-gate-note">{t(GATE_NOTE[gateKind])}</p>
+      <h4 class="gate-title" id="cred-gate-title">{t(VAULT_GATE_TITLE[gateKind])}</h4>
+      <p class="gate-note" id="cred-gate-note">{t(VAULT_GATE_NOTE[gateKind])}</p>
       <button type="button" class="btn btn-primary" disabled={gateBusy || vaultBusy()} onclick={() => void pass()}>
-        {gateKind === "locked" || gateKind === "master"
-          ? t("settings.credentials.gate.unlock")
-          : t("settings.credentials.gate.open")}
+        {t(vaultGateButton(gateKind))}
       </button>
     </div>
   </div>
@@ -395,7 +371,7 @@
   {#snippet control()}
     <ValueSlider
       id="lock-idle"
-      steps={IDLE_MINUTES}
+      steps={IDLE_LOCK_STEPS}
       value={settings.idleLockMin}
       format={idleLabel}
       onchange={setIdleLockMin}

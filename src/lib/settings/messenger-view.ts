@@ -4,7 +4,7 @@
  */
 
 import type { Key } from "$lib/i18n/keys";
-import type { MessengerChannel } from "$lib/messenger-notify";
+import { MESSENGER_CHANNELS, type MessengerChannel } from "$lib/messenger-notify";
 
 /** 받는 고리(롱폴)의 상태 — `conflict` = 다른 프로그램이 같은 봇으로 글을 받는다(409) */
 export type BotLink = "ok" | "conflict" | "error" | "off";
@@ -258,4 +258,16 @@ export function accordionEdges(i: number, count: number, openIndex: number): { f
     first: i === 0 || (openIndex >= 0 && (i === openIndex || i === openIndex + 1)),
     last: i === count - 1 || (openIndex >= 0 && (i === openIndex || i === openIndex - 1)),
   };
+}
+
+/**
+ * 원격 알림을 받을 곳이 하나도 없다 — 규칙 줄(전송 조건 · 자리 비움 시간 …)을 잠근다. 데스크톱 설정 › 알림과 폰 알림 화면이 같은 판정을 쓴다.
+ * 메신저는 연결됐고 켠 채널만, Aynx 폰 앱은 페어링된 기기가 있을 때만 받을 곳이다.
+ */
+export function noRemoteChannelOn(
+  connected: Readonly<Record<MessengerChannel, boolean>>,
+  rules: Readonly<Record<MessengerChannel, boolean>> & { phoneApp: boolean },
+  deviceCount: number,
+): boolean {
+  return !MESSENGER_CHANNELS.some((c) => connected[c] && rules[c]) && !(rules.phoneApp && deviceCount > 0);
 }

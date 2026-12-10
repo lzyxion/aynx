@@ -6,11 +6,14 @@
 // ② 채팅 갈래 — 머리줄(제목 ▾ · +)이 돌아오고 작업안 배지는 남는다 · plansShown 거짓 · 갈래는 `aynx:dock` 의 `chatSection`
 // ③ `togglePlans`(open-plans) — 채팅 갈래면 작업안으로, 작업안이 보이면 닫기 · `toggleChatDock`(open-chat-dock) = 채팅 갈래로
 // ④ `openPlansAt` — 작업안 갈래 · 그 카드
-// ⑤ 원격 폰(390x844 · `__AYNX_REMOTE__`) — 전체 화면 덮개 · 넓은 두 칸 보기 탭 · 거절/승인 44 · 휴대폰 '뒤로' = 닫기 · 시트의 작업안 줄
+// ⑤ 원격 폰(390x844 · `__AYNX_REMOTE__`) — 전체 화면 덮개 · 넓은 두 칸 보기 탭 · 거절/승인 44 · 휴대폰 '뒤로' = 닫기 · 시트의 작업안 줄 ·
+//    검토 카드(390 · 360 · 320 — 윗줄 보기 · 나중에, 아랫줄 거절 · 승인 반씩 44 · 단추가 카드 밖으로 안 나감 · 위험 두 걸음 · 펼치기 · 접힘 · 하나뿐) ·
+//    원격 앱 모달(320 — 재확인 · 묻기 단추 둘 · 셋이 고른 폭 44 · 재확인 칸 전체 폭)
 // ⑥ 원격 데스크톱 폭 — 주 창과 같이 채팅 독의 작업안 갈래(덮는 판 없음 · 2026-11-13) · ⑦ 예외 0
 //
 // usage: node scripts/dev/run-harness.mjs plans-dock-harness.mjs <outdir> --size 1400x900
-//   → <outdir>/dock-plans.png · dock-chat.png · phone-plans.png · remote-plans-dock.png
+//   → <outdir>/dock-plans.png · dock-chat.png · phone-plans.png · remote-plans-dock.png ·
+//     phone-review-card(-360 · -320 · -320-danger · -320-reveal · -320-collapsed).png · phone-remote-{reauth,message}-320.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -323,6 +326,97 @@ check("⑤ 원격 폰 배치로 떴다(위 띠)", phoneReady, true);
 if (phoneReady) {
   await ev(`window.__ops = { pending: ${JSON.stringify(PENDING)}, recent: [] }; window.dispatchEvent(new Event('focus'))`);
   await sleep(1200);
+  // 폰 검토 카드 — 윗줄 [작업안에서 보기] · [나중에], 아랫줄 [거절] · [실행 승인] 반씩 · 어떤 단추도 카드 밖으로 나가지 않는다
+  const readFoot = async () => JSON.parse(await ev(`(() => {
+    const c = document.querySelector('.rcard'); if (!c) return 'null';
+    const cr = c.getBoundingClientRect();
+    const r = (sel) => { const e = c.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height }; };
+    const out = [...c.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).filter((b) => { const x = b.getBoundingClientRect(); return x.left < cr.left - 0.5 || x.right > cr.right + 0.5; }).map((b) => b.textContent.trim() || b.getAttribute('aria-label'));
+    return JSON.stringify({ out, link: r('.foot .link'), later: r('.foot .later'), reject: r('.foot .reject'), approve: r('.foot .approve'), approveText: c.querySelector('.foot .approve')?.textContent.trim() ?? null });
+  })()`));
+  const footOk = (F) => !!F && !!F.reject && !!F.approve && F.reject.h >= 44 && F.approve.h >= 44 && Math.abs(F.reject.w - F.approve.w) <= 2;
+  const phoneW = async (w) => {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(500);
+  };
+  for (const w of [390, 360, 320]) {
+    await phoneW(w);
+    const F = await readFoot();
+    check(`⑤ 폰 ${w} 검토 카드 — 카드 밖 단추 없음`, F?.out, []);
+    check(`⑤ 폰 ${w} 검토 카드 — [거절] · [실행 승인] 높이 44 이상 · 폭 같음`, footOk(F), true);
+    check(`⑤ 폰 ${w} 검토 카드 — 윗줄 '작업안에서 보기' · '나중에' (같은 줄 · 승인 줄 위 · 나중에가 오른쪽)`,
+      !!F?.link && !!F?.later && Math.abs((F.link.t + F.link.b) / 2 - (F.later.t + F.later.b) / 2) < 2 && F.later.b <= F.reject.t + 0.5 && F.later.l > F.link.r, true);
+    await shot(w === 390 ? "phone-review-card.png" : `phone-review-card-${w}.png`);
+  }
+  // 320 — 위험 두 걸음 · 잘린 명령의 펼치기 · 접힘 · 작업안 하나(‹ › 없음)
+  const BIG = Array.from({ length: 80 }, (_, i) => `echo line-${String(i).padStart(3, "0")} ${"x".repeat(40)}`).join("\n");
+  const PHONE_MORE = [
+    plan({ operationId: "op-d", title: "임시 파일 정리", command: "rm -rf /tmp/x" }),
+    plan({ operationId: "op-big", title: "긴 명령", command: BIG }),
+  ];
+  await ev(`window.__ops = { pending: ${JSON.stringify(PHONE_MORE)}, recent: [] }; window.dispatchEvent(new Event('focus'))`);
+  await sleep(1200);
+  let F = await readFoot();
+  check("⑤ 폰 320 위험 — 무장 전 카드 밖 단추 없음 · 두 단추 반씩", [F?.out, footOk(F)], [[], true]);
+  await ev(`document.querySelector('.rcard .foot .approve').click()`);
+  await sleep(400);
+  F = await readFoot();
+  check("⑤ 폰 320 위험 — 무장(긴 단추 글) · 카드 밖 단추 없음 · 두 단추 반씩", [F?.approveText !== "실행 승인", F?.out, footOk(F)], [true, [], true]);
+  await shot("phone-review-card-320-danger.png");
+  await ev(`document.querySelector('.rcard .navbtn:last-of-type').click()`);
+  await sleep(500);
+  await ev(`document.querySelector('.rcard .foot .approve').click()`);
+  await sleep(500);
+  F = await readFoot();
+  check("⑤ 폰 320 잘린 명령 — 첫 [승인]은 펼치기 · 카드 밖 단추 없음 · 두 단추 반씩",
+    [await ev(`!!document.querySelector('.rcard [data-reveal-hint]')`), F?.out, footOk(F)], [true, [], true]);
+  await shot("phone-review-card-320-reveal.png");
+  await ev(`document.querySelector('.rcard .chev').click()`);
+  await sleep(400);
+  check("⑤ 폰 320 접힌 카드 — 카드 밖 단추 없음", (await readFoot())?.out, []);
+  await shot("phone-review-card-320-collapsed.png");
+  // 머리 작업안이 그대로라 접힘이 남는다 — 손으로 편다
+  await ev(`document.querySelector('.rcard .expand').click()`);
+  await ev(`window.__ops = { pending: ${JSON.stringify(PHONE_MORE.slice(0, 1))}, recent: [] }; window.dispatchEvent(new Event('focus'))`);
+  await sleep(1200);
+  F = await readFoot();
+  check("⑤ 폰 320 작업안 하나(‹ › 없음) — 카드 밖 단추 없음 · 두 단추 반씩",
+    [await ev(`document.querySelectorAll('.rcard .navbtn').length`), F?.out, footOk(F)], [0, [], true]);
+
+  // 원격 창의 앱 모달(재확인 · 묻기) — 폰 320 에서 단추는 폭을 고르게 나눈 44px 알약 · 입력 칸은 한 줄 전체
+  const UI = `window.__AYNX_REMOTE_UI__`;
+  const readRd = async () => JSON.parse(await ev(`(() => {
+    const m = document.querySelector('[data-remote-reauth], [data-remote-message]'); if (!m) return 'null';
+    const mr = m.querySelector('.glass-scroll').getBoundingClientRect();
+    const pad = parseFloat(getComputedStyle(m.querySelector('.glass-scroll')).paddingLeft);
+    const btns = [...m.querySelectorAll('.actions button')].map((b) => { const x = b.getBoundingClientRect(); return { w: x.width, h: x.height, t: x.top, l: x.left, r: x.right, primary: b.classList.contains('btn-primary') }; });
+    const inp = m.querySelector('input'); const ir = inp?.getBoundingClientRect();
+    return JSON.stringify({ inner: mr.width - 2 * pad, btns, input: ir ? { w: ir.width } : null, focus: document.activeElement?.tagName ?? null });
+  })()`));
+  const evenBtns = (R) => !!R && R.btns.length > 0 && R.btns.every((b) => b.h >= 44) && Math.max(...R.btns.map((b) => b.w)) - Math.min(...R.btns.map((b) => b.w)) <= 2;
+  await ev(`(() => { ${UI}.reauth({ cmd: 'approve_operation', hasMaster: true, submit: async () => ({ status: 401, data: {} }) }).catch(() => {}); })()`);
+  await sleep(500);
+  let R = await readRd();
+  check("⑤ 폰 320 재확인 — 단추 44 이상 · 폭 같음", evenBtns(R), true);
+  check("⑤ 폰 320 재확인 — 입력 칸이 안쪽 폭 전체 · 첫 포커스는 입력 칸", [!!R?.input && Math.abs(R.input.w - R.inner) <= 2, R?.focus], [true, "INPUT"]);
+  await shot("phone-remote-reauth-320.png");
+  await key("Escape", "Escape", 27);
+  await ev(`(() => { ${UI}.message({ title: '나가기', message: '저장하지 않은 변경이 있습니다. 닫을까요?', kind: 'warning', buttons: 'YesNoCancel' }).catch(() => {}); })()`);
+  await sleep(500);
+  R = await readRd();
+  check("⑤ 폰 320 묻기(단추 셋) — 단추 44 이상 · 폭 같음", evenBtns(R), true);
+  await shot("phone-remote-message-320.png");
+  await key("Escape", "Escape", 27);
+  await ev(`(() => { ${UI}.message({ title: '', message: '이 작업안을 지울까요?', kind: 'info', buttons: 'YesNo' }).catch(() => {}); })()`);
+  await sleep(500);
+  R = await readRd();
+  check("⑤ 폰 320 묻기(단추 둘) — 단추 44 이상 · 폭 같음 · 한 줄", [evenBtns(R), R?.btns.length === 2 && Math.abs(R.btns[0].t - R.btns[1].t) < 1], [true, true]);
+  await key("Escape", "Escape", 27);
+  check("⑤ 원격 모달이 모두 닫혔다", await ev(`!!document.querySelector('[data-remote-reauth], [data-remote-message]')`), false);
+
+  await ev(`window.__ops = { pending: ${JSON.stringify(PENDING)}, recent: [] }; window.dispatchEvent(new Event('focus'))`);
+  await sleep(800);
+  await phoneW(390);
   await ev(`(async () => (await ${plansMod}).openPlans())()`);
   await sleep(900);
   const P = JSON.parse(await ev(`(() => { const m = document.querySelector('[data-mobile-plans]'); if (!m) return 'null'; const seg = m.querySelector('.seg'); const btns = [...seg.querySelectorAll('.seg-btn')].map((b) => Math.round(b.getBoundingClientRect().width)); const ap = [...m.querySelectorAll('li.op .obtns .btn')].map((b) => Math.round(b.getBoundingClientRect().height)); return JSON.stringify({ seg: Math.round(seg.getBoundingClientRect().width), btns, ap, title: m.querySelector('h2')?.textContent.trim(), dock: !!document.querySelector('[data-chat-dock]') }); })()`));

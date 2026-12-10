@@ -34,6 +34,7 @@
     DUAL_CHANNELS,
     channelConnected,
     channelSwitchLocked,
+    noRemoteChannelOn,
     parseBotStatus,
     parseHookStatus,
     type BotChannel,
@@ -146,7 +147,8 @@
   const connected = $derived(
     Object.fromEntries(CHANNELS.map((c) => [c.id, channelConnected(c.id, hooks, bots)])) as Record<MessengerChannel, boolean>,
   );
-  const noChannelOn = $derived(!CHANNELS.some((c) => connected[c.id] && rules[c.id]) && !rules.phoneApp);
+  /** 이 기기가 곧 페어링된 기기다 — 폰 앱 스위치가 켜져 있으면 받을 곳이 있다 */
+  const noChannelOn = $derived(noRemoteChannelOn(connected, rules, 1));
 
   function channelSub(id: MessengerChannel): Key {
     if (!checked) return "app.mobile.settings.notify.checking";
@@ -347,7 +349,7 @@
       "phone-app",
     )}
     {#if checked}
-      <div class="row wrap">
+      <div class="row wrap" class:dim={noChannelOn}>
         <span class="row-text">
           <span class="row-name">{t("settings.messenger.when.label")}</span>
           <span class="row-sub">{t("app.mobile.settings.notify.when")}</span>
@@ -368,7 +370,7 @@
           {/each}
         </div>
       </div>
-      <div class="row">
+      <div class="row" class:dim={noChannelOn}>
         <span class="row-text">
           <span class="row-name">{t("settings.messenger.away.label")}</span>
           <span class="row-sub">{t("app.mobile.settings.notify.away")}</span>
@@ -437,20 +439,6 @@
   .act:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
-  }
-  /* 전송 조건은 폭이 좁으면 묶음을 이름 아래로 내린다 */
-  .row.wrap {
-    flex-wrap: wrap;
-    row-gap: var(--space-2);
-    padding-top: 10px;
-    padding-bottom: 10px;
-  }
-  .row.wrap .row-text {
-    flex-basis: 160px;
-  }
-  .seg button:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
   /* 스위치(40×24)는 보이는 모양은 두고 누르는 자리만 44px 로 넓힌다 */
   .nset :global(.toggle > input[type="checkbox"]) {

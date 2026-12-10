@@ -382,6 +382,7 @@ export const board = {
   "history.detail.noResults": "대상별 결과가 기록되지 않았습니다.",
   "history.detail.optin.off": "출력은 저장하지 않았습니다",
   "history.detail.optin.link": "설정에서 켤 수 있습니다",
+  "history.detail.optin.homeOnly": "메인 PC 에서 켤 수 있습니다",
   "history.detail.optin.none": "저장된 출력이 없습니다",
 
   // ── 토스트 ──────────────────────────────────────────────────────────────────

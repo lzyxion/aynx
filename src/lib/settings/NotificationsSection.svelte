@@ -23,6 +23,7 @@
   import MessengerSettings from "$lib/settings/MessengerSettings.svelte";
   import MessengerRules from "$lib/settings/MessengerRules.svelte";
   import { MessengerLinks, MESSENGER_CHANNEL_IDS } from "$lib/settings/messenger-links.svelte.js";
+  import { noRemoteChannelOn } from "$lib/settings/messenger-view";
   import { countOn, notifyViewFor, type NotifyView } from "$lib/settings/notify-view";
   import { refreshRemoteAccess, remoteDevices } from "$lib/app/remote-access.svelte.js";
 
@@ -48,9 +49,7 @@
   const rules = $derived(settings.messenger);
   const deviceCount = $derived(remoteDevices().length);
   /** 폰 앱도 원격 알림의 채널이다 — 기기가 없으면 보낼 곳이 없다 */
-  const noChannelOn = $derived(
-    !MESSENGER_CHANNEL_IDS.some((c) => links.connected[c] && rules[c]) && !(rules.phoneApp && deviceCount > 0),
-  );
+  const noChannelOn = $derived(noRemoteChannelOn(links.connected, rules, deviceCount));
 
   const appOn = $derived(
     countOn([

@@ -541,11 +541,33 @@
     width: calc(100% - 16px);
     bottom: 8px;
   }
-  :global(.app.mobile) .foot .later,
-  :global(.app.mobile) .foot .reject,
-  :global(.app.mobile) .foot .approve {
+  /* 폰 — 윗줄 [작업안에서 보기] · [나중에], 아랫줄 [거절] · [승인] 반씩(폰 작업안 카드와 같은 꼴).
+   * 마크업 순서(= 탭 순서)는 그대로 두고 격자로만 나눈다. 위험 확인 글은 길어 칸 안에서 줄을 바꾼다. */
+  :global(.app.mobile) .foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+  :global(.app.mobile) .foot .link {
+    justify-self: start;
+    min-height: 44px;
+  }
+  :global(.app.mobile) .foot .later {
+    justify-self: end;
+    margin-left: 0;
     min-height: 44px;
     padding-inline: 16px;
+  }
+  :global(.app.mobile) .foot .reject,
+  :global(.app.mobile) .foot .approve {
+    min-width: 0;
+    height: auto;
+    min-height: 44px;
+    padding: 4px 12px;
+    font-size: var(--t-md);
+    line-height: 1.25;
+    white-space: normal;
+    text-align: center;
   }
   .later,
   .reject,

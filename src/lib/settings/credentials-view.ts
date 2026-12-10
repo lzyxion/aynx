@@ -10,6 +10,38 @@ export type VaultKind = VaultItem["kind"];
 /** 부팅 알림 "설정에 없는 AI 권한" 이 가리키는 anchor — 설정 색인에는 오르지 않는다 */
 export const DELEGATION_ORPHANS_ANCHOR = "delegation-orphans";
 
+/** 설정 › 보안 들어가기 관문의 갈래 — 데스크톱 보안 섹션과 폰 설정 › 보안이 같은 판정을 쓴다(`app/vault` 의 `passVaultGate`) */
+export type VaultGateKind = "locked" | "master" | "nomaster" | "absent";
+
+export function vaultGateKind(s: Pick<VaultStatus, "state" | "hasMaster">): VaultGateKind {
+  if (s.state === "locked") return "locked";
+  if (s.state === "absent") return "absent";
+  return s.hasMaster ? "master" : "nomaster";
+}
+
+/** 관문 카드 제목 — 메인 PC · 폰 공용. 카드 하나에 낱말 하나: 화면은 "이 화면", "볼트" 는 볼트 상태가 이유일 때만 */
+export const VAULT_GATE_TITLE: Readonly<Record<VaultGateKind, Key>> = {
+  locked: "settings.credentials.gate.title.locked",
+  master: "settings.credentials.gate.title.master",
+  nomaster: "settings.credentials.gate.title.nomaster",
+  absent: "settings.credentials.gate.title.absent",
+};
+
+export const VAULT_GATE_NOTE: Readonly<Record<VaultGateKind, Key>> = {
+  // 잠긴 갈래의 글은 마스터 유무를 말하지 않는다(가림막 · 잠금 해제 창과 같은 규칙)
+  locked: "settings.credentials.gate.locked",
+  master: "settings.credentials.gate.master",
+  nomaster: "settings.credentials.gate.nomaster",
+  absent: "settings.credentials.gate.absent",
+};
+
+/** 잠긴 볼트는 [잠금 해제…], 열린 볼트의 마스터 확인은 [암호 입력…], 지킬 것이 없는 갈래는 [열기] */
+export function vaultGateButton(kind: VaultGateKind): Key {
+  if (kind === "locked") return "settings.credentials.gate.unlock";
+  if (kind === "master") return "settings.credentials.gate.enter";
+  return "settings.credentials.gate.open";
+}
+
 export const VAULT_KINDS: readonly VaultKind[] = ["host_password", "key_passphrase", "db_password", "mcp_env"];
 
 export const VAULT_KIND_LABEL: Readonly<Record<VaultKind, Key>> = {

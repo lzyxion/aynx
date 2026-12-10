@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { USAGE_AGENTS, agentEnabled, allAgentsDisabled, toggleDisabled, withoutDisabled } from "./agent-enabled";
+import { USAGE_AGENTS, agentEnabled, allAgentsDisabled, mergeAgents, toggleDisabled, withoutDisabled } from "./agent-enabled";
 import { anyFormMcpCapable, terminalMcpCapable, offeredAiClis, remoteCapable, type AiCli } from "./session";
 
 const cli = (id: string, installed: boolean): AiCli => ({ id, name: id, command: id, installed });
@@ -94,5 +94,22 @@ describe("agy — list_ai_clis 의 보통 행", () => {
     // 옛 서버(chatMcp 없음) — agy 는 어느 칩에도 서지 않는다
     const old = rows.map(({ chatMcp: _c, ...r }) => r);
     expect(old.filter(anyFormMcpCapable).map((r) => r.id)).toEqual(["claude", "codex"]);
+  });
+});
+
+describe("mergeAgents — 설정의 에이전트 줄", () => {
+  it("앞선 출처의 이름 · 알려진 순서 먼저 · 모르는 id 는 뒤", () => {
+    expect(
+      mergeAgents([
+        [{ id: "codex", display: "Codex" }],
+        [{ id: "zed", display: "Zed" }, { id: "claude", display: "Claude Code" }],
+        [{ id: "codex", display: "codex-cli" }, { id: "agy", display: "Antigravity" }],
+      ]),
+    ).toEqual([
+      { id: "claude", display: "Claude Code" },
+      { id: "codex", display: "Codex" },
+      { id: "agy", display: "Antigravity" },
+      { id: "zed", display: "Zed" },
+    ]);
   });
 });

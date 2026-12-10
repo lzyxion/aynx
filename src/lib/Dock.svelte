@@ -11,6 +11,7 @@
   import Keys from "$lib/Keys.svelte";
   import {
     closeDock,
+    closeDockThen,
     dockKind,
     dockWidthOf,
     openDock,
@@ -56,6 +57,7 @@
   import { vaultStatus } from "$lib/app/vault.svelte.js";
   import { mobileLayout } from "$lib/app/mobile.svelte.js";
   import { openMobileSettings } from "$lib/app/mobile-sheets.svelte.js";
+  import { viewForSection } from "$lib/mobile/settings-route";
   import { activeTab, paneOf } from "$lib/app/tabs.svelte.js";
   import { detachedCount, openDetachedList } from "$lib/app/detached.svelte.js";
 
@@ -171,6 +173,18 @@
   $effect(() => {
     void kind;
     untrack(() => edgeHover.afterClose());
+  });
+
+  /** 여는 길만 막아서는 넓은 폭에서 연 설정 창이 폰 배치로 줄어든 뒤에도 남는다 — 바뀌는 순간 폰 설정 덮개로 넘긴다(미저장 문은 그대로 묻는다) */
+  $effect(() => {
+    if (!mobileLayout()) return;
+    untrack(() => {
+      if (dockKind() !== "settings") return;
+      const { view } = viewForSection(settingsBody?.currentSection() ?? null);
+      closeDockThen(() => {
+        if (mobileLayout()) openMobileSettings(view);
+      });
+    });
   });
 
   /**

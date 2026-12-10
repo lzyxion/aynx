@@ -3,6 +3,8 @@
   import { tick } from "svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { trapTab } from "$lib/focus-trap";
+  // `.app` 밖(루트)에 그려져 `:global(.app.mobile)` 이 닿지 않는다 — 폰 배치를 직접 묻는다
+  import { mobileLayout } from "$lib/app/mobile.svelte.js";
   import { initialFocus, reauthWhatKey } from "$lib/remote-dialog";
   import {
     answerRemoteMessage,
@@ -73,6 +75,7 @@
       {@const whatKey = reauthWhatKey(req.cmd)}
       <div
         class="modal glass-raised"
+        class:phone={mobileLayout()}
         data-remote-reauth
         role="dialog"
         aria-modal="true"
@@ -131,6 +134,7 @@
     {:else}
       <div
         class="modal glass-raised"
+        class:phone={mobileLayout()}
         data-remote-message
         role="alertdialog"
         aria-modal="true"
@@ -251,5 +255,23 @@
       min-height: 44px;
       padding-inline: 18px;
     }
+  }
+  /* 폰 — 단추는 폭을 고르게 나눈 44px 알약(주 단추는 btn-primary 면으로 드러난다) · 칸도 44px */
+  .phone input {
+    height: 44px;
+  }
+  .phone .actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  .phone .actions button {
+    min-width: 0;
+    height: auto;
+    min-height: 44px;
+    padding: 4px 12px;
+    font-size: var(--t-md);
+    line-height: 1.25;
+    white-space: normal;
   }
 </style>

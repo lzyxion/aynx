@@ -34,3 +34,14 @@ export function toggleDisabled(disabled: readonly string[] | null | undefined, i
   };
   return [...set].map((x, i) => ({ x, i })).sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i).map((e) => e.x);
 }
+
+/** 설정 › AI 에이전트의 줄 목록 — 여러 출처(훅 대상 · 추가 인자 대상 · 감지된 CLI)를 앞선 출처의 이름으로 하나씩, 알려진 순서 먼저 */
+export function mergeAgents(sources: readonly (readonly { id: string; display: string }[])[]): { id: string; display: string }[] {
+  const seen = new Map<string, string>();
+  for (const list of sources) for (const x of list) if (!seen.has(x.id)) seen.set(x.id, x.display);
+  const rank = (id: string) => {
+    const i = KNOWN_AGENTS.indexOf(id);
+    return i < 0 ? KNOWN_AGENTS.length : i;
+  };
+  return [...seen].map(([id, display]) => ({ id, display })).sort((a, b) => rank(a.id) - rank(b.id));
+}

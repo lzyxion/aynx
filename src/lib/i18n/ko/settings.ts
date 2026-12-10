@@ -565,11 +565,15 @@ export const settings = {
   "credentials.dbai.search.ph": "연결 이름으로 찾기",
 
   // ── 들어가기 관문 — 보안은 들어갈 때마다 잠금 해제를 거친다(통과는 화면 상태뿐) ──
-  "credentials.gate.title": "보안 설정이 잠겨 있습니다",
-  "credentials.gate.locked": "볼트가 잠겨 있습니다. 잠금을 해제하면 저장된 항목과 AI 권한을 보고 고칠 수 있습니다.",
-  "credentials.gate.master": "들어갈 때마다 마스터 암호를 다시 확인합니다. 볼트는 그대로 열려 있습니다.",
-  "credentials.gate.nomaster": "마스터 암호가 없어 이 PC 의 내 계정으로 로그인한 사람은 누구나 이 화면을 열 수 있습니다. 마스터 암호는 안에서 설정합니다.",
-  "credentials.gate.absent": "볼트가 아직 없습니다 — 지킬 비밀이 없어 확인 없이 엽니다. 마스터 암호는 안에서 설정합니다.",
+  "credentials.gate.title.master": "마스터 암호를 확인합니다",
+  "credentials.gate.title.locked": "볼트가 잠겨 있습니다",
+  "credentials.gate.title.nomaster": "마스터 암호가 없습니다",
+  "credentials.gate.title.absent": "볼트가 아직 없습니다",
+  "credentials.gate.master": "이 화면은 열 때마다 마스터 암호를 묻습니다.",
+  "credentials.gate.locked": "잠금을 해제하면 볼 수 있습니다.",
+  "credentials.gate.nomaster": "이 PC 의 내 계정으로 로그인한 사람은 누구나 이 화면을 열 수 있습니다.",
+  "credentials.gate.absent": "지킬 비밀이 없어 확인 없이 엽니다.",
+  "credentials.gate.enter": "암호 입력…",
   "credentials.gate.unlock": "잠금 해제…",
   "credentials.gate.open": "열기",
 

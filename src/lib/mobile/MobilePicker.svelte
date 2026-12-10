@@ -85,7 +85,7 @@
       class="round"
       title={t("app.mobile.settings.title")}
       aria-label={t("app.mobile.settings.title")}
-      onclick={openMobileSettings}><UiIcon name="settings" size={18} /></button
+      onclick={() => openMobileSettings()}><UiIcon name="settings" size={18} /></button
     >
     <button
       type="button"

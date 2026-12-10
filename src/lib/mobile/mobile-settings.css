@@ -1,6 +1,7 @@
-/* 폰 설정 덮개와 그 하위 화면(`MobileNotifySettings`)이 함께 입는 줄 모양 — `.msettings` 아래로 묶어 덮개 밖으로 새지 않게 한다 */
+/* 폰 설정 덮개와 그 하위 화면(`MobileNotifySettings` · `Mobile*Settings`)이 함께 입는 줄 모양 — `.msettings` 아래로 묶어 덮개 밖으로 새지 않게 한다 */
 
-.msettings .label {
+/* `h3` 로 좁힌다 — 하위 화면이 빌려 쓰는 컴포넌트(`ProfileCardFace` 의 이름 `.label`)까지 칠하지 않게 */
+.msettings h3.label {
   margin: var(--space-3) 0 var(--space-2) var(--space-2);
   color: var(--accent);
   font-size: var(--t-xs);
@@ -104,4 +105,153 @@
 .msettings .seg button:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* 줄 끝 단추 · 스테퍼 — 누르는 자리 44px */
+.msettings .row.danger {
+  color: var(--danger, var(--err, #e5534b));
+}
+.msettings .row.danger .row-ico {
+  color: inherit;
+}
+.msettings .row-ico {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--m3-surface-container-highest);
+  color: var(--fg-2);
+}
+.msettings .stepper {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--m3-surface-container-high);
+}
+.msettings .value {
+  min-width: 28px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-semibold);
+}
+.msettings .mini {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-1);
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+.msettings .mini:disabled {
+  opacity: 0.35;
+}
+.msettings .mbtn {
+  flex: 0 0 auto;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--m3-surface-container-high);
+  color: var(--fg-1);
+  font: inherit;
+  font-size: var(--t-xs);
+  cursor: pointer;
+}
+.msettings .mbtn.primary {
+  padding: 0 20px;
+  background: var(--control-sel-bg);
+  color: var(--control-sel-fg);
+  font-weight: var(--fw-semibold);
+}
+.msettings .mbtn.danger {
+  color: var(--danger, var(--err, #e5534b));
+}
+.msettings .mbtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.msettings .mini:focus-visible,
+.msettings .mbtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 이어 붙은 묶음이 좁은 폭에서 넘치면 이름 아래로 내린다 */
+.msettings .row.wrap {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.msettings .row.wrap .row-text {
+  flex-basis: 160px;
+}
+/* 잠긴 묶음 — 줄째 흐리게(안쪽 단추의 흐림과 겹친다) */
+.msettings .row.dim {
+  opacity: 0.6;
+}
+.msettings .seg button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* 화면 아래 "그 밖은 메인 PC 에서" 한 줄 */
+.msettings .note {
+  margin: var(--space-3) var(--space-2) 0;
+  color: var(--fg-2);
+  font-size: var(--t-sm);
+}
+.msettings .panel + .panel {
+  margin-top: var(--space-3);
+}
+
+/* 전체 설정 아래 화면 — 묶음 단추 · 스위치의 누르는 자리도 44px(알림 화면과 같은 처방) */
+.msettings .touch .seg > button {
+  height: 44px;
+}
+.msettings .touch .seg > button:first-child {
+  border-top-left-radius: 22px;
+  border-bottom-left-radius: 22px;
+}
+.msettings .touch .seg > button:last-child {
+  border-top-right-radius: 22px;
+  border-bottom-right-radius: 22px;
+}
+.msettings .touch .seg > button.selected {
+  border-radius: 22px;
+}
+.msettings .touch .toggle > input[type="checkbox"] {
+  inset: -10px -2px;
+  width: auto;
+  height: auto;
+}
+
+/* 터미널 테마 견본 — 설정 › 터미널과 같은 모양(바탕 위에 글자 · 빨강 · 초록 · 파랑) */
+.msettings .swatch {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.msettings .swatch i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
 }

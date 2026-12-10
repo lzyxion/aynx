@@ -16,6 +16,8 @@ import { activeTab, paneOf } from "$lib/app/tabs.svelte.js";
 /**
  * 독 — 타일 위에 떠 있는 층 하나(창마다 하나 · 탭 트리에 들어가지 않고 배치에 저장되지 않는다).
  * 설정이 떠 있을 때 닫기 · 다른 종류로 열기는 먼저 [`setSettingsLeaveGuard`] 로 건 문에 묻는다 — 이 모듈은 설정을 모른다.
+ * 설정을 여는 길(`openSettingsAt` · 단축키 · 독 단추)은 모두 [`openDock`] 을 지나므로 폰 배치는 [`setSettingsOpener`] 한 곳에서 가른다.
+ * 열린 채 폰 배치로 바뀌는 경우는 `Dock.svelte` 가 넘긴다.
  */
 
 let kind = $state<DockKind | null>(null);
@@ -66,8 +68,16 @@ export function setDockWidth(px: number, persist = false): void {
   if (persist) writeDockWidth(k, widths[slot]);
 }
 
+/** 설정을 다른 화면이 맡는가 — 폰 배치는 폰 설정 덮개가 맡는다(`boot` 가 건다 · 설정 창은 폰 폭에서 깨진다) */
+let settingsOpener: (() => boolean) | null = null;
+
+export function setSettingsOpener(opener: (() => boolean) | null): void {
+  settingsOpener = opener;
+}
+
 /** 이미 열려 있으면 내용만 바꾼다 — 돌아갈 자리는 처음 연 자리 그대로다 */
 export function openDock(k: DockKind): void {
+  if (k === "settings" && settingsOpener?.()) return;
   if (kind === "settings" && k !== "settings" && leaveSettings(() => openDock(k))) return;
   if (kind === null) {
     const el = typeof document === "undefined" ? null : document.activeElement;

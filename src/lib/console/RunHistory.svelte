@@ -5,7 +5,7 @@
   import EmptyState from "$lib/EmptyState.svelte";
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { listen, type UnlistenFn } from "../ipc";
+  import { isRemote, listen, type UnlistenFn } from "../ipc";
   import {
     hiddenRuns,
     hideRuns,
@@ -672,9 +672,14 @@
                         {:else}
                           <p class="optin" data-optin="off">
                             {t("board.history.detail.optin.off")} ·
-                            <button type="button" class="link" onclick={openExcerptSetting}
-                              >{t("board.history.detail.optin.link")}</button
-                            >
+                            <!-- `[automation]` 은 원격 창에서 못 바꾼다(`remote/deny.rs` 의 `settings_home_only`) — 폭과 관계없이 링크 대신 글 -->
+                            {#if isRemote}
+                              {t("board.history.detail.optin.homeOnly")}
+                            {:else}
+                              <button type="button" class="link" onclick={openExcerptSetting}
+                                >{t("board.history.detail.optin.link")}</button
+                              >
+                            {/if}
                           </p>
                         {/if}
                       </section>

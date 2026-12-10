@@ -23,10 +23,13 @@
     backToMobileSheet,
     closeMobileOverlay,
     mobileOverlay,
+    mobileSettingsBack,
+    mobileSettingsView,
     openMobilePicker,
     openMobileSheet,
     type MobileOverlay,
   } from "$lib/app/mobile-sheets.svelte.js";
+  import { viewDepth } from "$lib/mobile/settings-route";
   import { pushState } from "$app/navigation";
   import { tileMenuOpen, toggleFocusedTileMenu } from "$lib/app/tile-menu-bridge.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -68,9 +71,11 @@
     });
   });
 
-  /** 둘러보기는 시트 위에 밀어 넣은 화면이라 둘 */
+  /** 둘러보기는 시트 위에 밀어 넣은 화면이라 둘 · 설정은 하위 화면마다 한 칸 더 */
   function depthOf(o: MobileOverlay | null): number {
-    return o === null ? 0 : o === "browse" ? 2 : 1;
+    if (o === null) return 0;
+    if (o === "browse") return 2;
+    return o === "settings" ? 1 + viewDepth(mobileSettingsView()) : 1;
   }
   let pushed = 0;
   let rewinding = 0;
@@ -97,6 +102,7 @@
       if (pushed === 0) return;
       pushed--;
       if (pushed === 1 && mobileOverlay() === "browse") backToMobileSheet();
+      else if (mobileOverlay() === "settings" && mobileSettingsView() !== "main") mobileSettingsBack();
       else closeMobileOverlay();
     }
     addEventListener("popstate", onpopstate);
