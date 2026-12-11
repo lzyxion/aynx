@@ -13,8 +13,6 @@
     setFileDefaultView,
     setFileAutoRefresh,
     FILE_VIEWS,
-    setProjectStartScreen,
-    PROJECT_START_SCREENS,
     setWebLinkTarget,
     WEB_LINK_TARGETS,
     setWebSearchEngine,
@@ -100,14 +98,12 @@
   }
 
   const FILE_VIEW_ENTRIES = optionEntries(FILE_VIEWS);
-  const PROJECT_START_ENTRIES = optionEntries(PROJECT_START_SCREENS);
   const WEB_LINK_ENTRIES = optionEntries(WEB_LINK_TARGETS);
   const WEB_LINK_ICONS: ChoiceIcons = { tile: "globe", external: "external" };
   const WEB_SEARCH_ENTRIES = optionEntries(WEB_SEARCH_ENGINES);
   const WEB_PAGE_THEME_ENTRIES = optionEntries(WEB_PAGE_THEMES);
 
   const FILE_VIEW_ICONS: ChoiceIcons = { icons: "grid", compact: "view-compact", details: "list" };
-  const PROJECT_START_ICONS: ChoiceIcons = { auto: "conversations", off: "terminal" };
 </script>
 
 <h4 class="subhead first">{t("settings.general.display.heading")}</h4>
@@ -206,23 +202,6 @@
 {#if historyError}
   <p class="lead" role="alert">{historyError}</p>
 {/if}
-
-<SettingRow
-  id="project-start-screen"
-  label={t("settings.general.project_start.label")}
-  tip={tipOf(t("settings.general.project_start.summary"), t("settings.general.project_start.note"))}
->
-  {#snippet control()}
-    <ChoiceChips
-      id="project-start-screen"
-      label={t("settings.general.project_start.label")}
-      entries={PROJECT_START_ENTRIES}
-      icons={PROJECT_START_ICONS}
-      value={settings.projectStartScreen}
-      onpick={setProjectStartScreen}
-    />
-  {/snippet}
-</SettingRow>
 
 <SettingRow
   id="app-tray-on-close"

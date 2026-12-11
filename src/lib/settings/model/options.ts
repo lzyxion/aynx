@@ -1,7 +1,6 @@
 // 설정의 값 범위 — 범위 상수 · 기본값 · 선택지 표(키 → 문구 키) · 앱 색 토큰 표. 룬도 부수효과도 없다.
 import type { Key } from "$lib/i18n/keys";
 import type { FileView } from "$lib/session";
-import type { StartScreenMode } from "$lib/project-start";
 import type { AppTheme, AutomationPrefs } from "./schema";
 import { DEFAULT_DOCK_LAYOUT, type DockLayout } from "$lib/dock";
 import type { ExecSort } from "$lib/console/exec-rows";
@@ -219,14 +218,6 @@ export const WEB_PAGE_THEMES = {
 export type { PageTheme };
 
 export { DEFAULT_PAGE_THEME as DEFAULT_WEB_PAGE_THEME } from "$lib/web/page-theme";
-
-/** 키는 `[projects] start_screen` 에 저장되므로 바꾸지 않는다 */
-export const PROJECT_START_SCREENS = {
-  auto: "settings.general.project_start.option.auto",
-  off: "settings.general.project_start.option.off",
-} as const satisfies Record<StartScreenMode, Key>;
-
-export const DEFAULT_PROJECT_START_SCREEN: StartScreenMode = "auto";
 
 /** 키가 그대로 `[ai] icon_style` 에 저장된다 */
 export const AI_ICON_STYLES = {

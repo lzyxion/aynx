@@ -82,6 +82,11 @@ export function focusAuxTile(paneId: string): boolean {
   }
   return false;
 }
+/** 주 창에만 보고가 모인다 — 보조 창에서는 늘 `false` */
+export function auxStreamHeld(streamId: string): boolean {
+  return Object.values(reports).some((report) => report.tiles.some((tile) => tile.streamId === streamId));
+}
+
 export function focusAuxStream(streamId: string): boolean {
   if (!workspaceMainWindow()) return false;
   for (const report of Object.values(reports)) {

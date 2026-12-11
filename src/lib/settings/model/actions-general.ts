@@ -1,6 +1,5 @@
 import { resolveLocale, setLocale } from "$lib/i18n/i18n.svelte.js";
 import type { FileView } from "$lib/session";
-import type { StartScreenMode } from "$lib/project-start";
 import { text } from "$lib/settings-codec";
 import { toggleDisabled } from "$lib/agent-enabled";
 import { parseLaunchForm } from "$lib/ai-launch-pick";
@@ -14,14 +13,12 @@ import {
   DEFAULT_FILE_VIEW,
   DEFAULT_EXEC_SORT,
   DEFAULT_HOST_SORT,
-  DEFAULT_PROJECT_START_SCREEN,
   EXEC_SORTS,
   FILE_VIEWS,
   HOST_SORTS,
   IDLE_LOCK_MAX,
   IDLE_LOCK_MIN,
   LANGUAGES,
-  PROJECT_START_SCREENS,
   WEB_LINK_TARGETS,
   DEFAULT_WEB_LINK_TARGET,
   WEB_SEARCH_ENGINES,
@@ -95,11 +92,6 @@ export function setWebPageTheme(key: string) {
 
 export function setAutoCheckUpdates(on: boolean) {
   settings.current.updates.auto_check = on ? undefined : false;
-}
-
-export function setProjectStartScreen(key: string) {
-  const valid: StartScreenMode = key in PROJECT_START_SCREENS ? (key as StartScreenMode) : DEFAULT_PROJECT_START_SCREEN;
-  settings.current.projects.start_screen = valid === DEFAULT_PROJECT_START_SCREEN ? undefined : valid;
 }
 
 export function setLanguage(key: string) {

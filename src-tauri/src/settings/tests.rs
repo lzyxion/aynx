@@ -204,9 +204,6 @@ fn sample() -> AppSettings {
             search_engine: Some("naver".to_string()),
             page_theme: Some("system".to_string()),
         },
-        projects: ProjectsPrefs {
-            start_screen: Some("off".to_string()),
-        },
         dock: DockPrefs {
             layout: Some("launcher-right".to_string()),
         },
@@ -1094,41 +1091,25 @@ fn files_auto_refresh_round_trips() {
     assert_eq!(load_at(&path).files.auto_refresh, Some(false));
 }
 
-/// `[projects] start_screen` — 왕복하고, 안 정했으면 섹션 자체를 쓰지 않는다.
+/// 걷은 `[projects] start_screen`(12-10 — 시작 화면은 늘 뜬다) — 옛 파일에 남아 있어도 다른 값은 그대로 읽히고, 다시 저장하면 사라진다.
 #[test]
-fn projects_start_screen_round_trips_and_is_omitted_when_unset() {
-    let tmp = TempDir::new("시작화면");
-    let path = tmp.path("projects.toml");
-    save_at(&path, &sample()).expect("저장");
-    assert_eq!(load_at(&path).projects.start_screen.as_deref(), Some("off"));
-
-    let path = tmp.path("unset.toml");
-    save_at(&path, &AppSettings::default()).expect("저장");
-    assert!(!std::fs::read_to_string(&path)
-        .unwrap()
-        .contains("[projects]"));
-
-    // 빈 값은 "안 정함" 으로 접힌다 · 모르는 값은 보관만 한다(거르는 것은 프런트다).
-    let path = tmp.path("blank.toml");
+fn removed_project_start_screen_in_old_file_still_loads() {
+    let tmp = TempDir::new("옛시작화면");
+    let path = tmp.path("old.toml");
     std::fs::write(
         &path,
-        "[projects]
-start_screen = \"  \"
-",
+        "[files]\ndefault_view = \"navigate\"\n\n[projects]\nstart_screen = \"off\"\n\n[dock]\nlayout = \"launcher-right\"\n",
     )
     .expect("쓰기");
-    assert_eq!(load_at(&path).projects.start_screen, None);
-    std::fs::write(
-        &path,
-        "[projects]
-start_screen = \"always\"
-",
-    )
-    .expect("쓰기");
-    assert_eq!(
-        load_at(&path).projects.start_screen.as_deref(),
-        Some("always")
-    );
+    let s = load_at(&path);
+    assert_eq!(s.files.default_view.as_deref(), Some("navigate"));
+    assert_eq!(s.dock.layout.as_deref(), Some("launcher-right"));
+
+    let rewritten = tmp.path("re.toml");
+    save_at(&rewritten, &s).expect("저장");
+    let text = std::fs::read_to_string(&rewritten).expect("읽기");
+    assert!(!text.contains("[projects]") && !text.contains("start_screen"), "{text}");
+    assert!(text.contains("launcher-right"), "{text}");
 }
 
 // ------------------------------------------------------------------

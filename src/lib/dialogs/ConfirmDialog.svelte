@@ -48,7 +48,7 @@
   >
     <div
       class="modal glass-raised"
-      class:wide={req.hooks !== undefined || req.section !== undefined}
+      class:wide={req.hooks !== undefined || req.section !== undefined || req.items !== undefined}
       class:yolo={req.variant === "approve-all"}
       data-confirm-dialog={req.kind}
       role="alertdialog"
@@ -87,6 +87,16 @@
         <!-- 다음 훅 확인이 접힘 · 복사 상태를 물려받지 않게 요청마다 새로 -->
         {#key req}<HookInstallBody hooks={req.hooks} />{/key}
       {/if}
+      {#if req.items?.length}
+        <ul class="items" data-confirm-items>
+          {#each req.items as it, i (i)}
+            <li>
+              <div class="item-label">{it.label}</div>
+              <div class="item-paths">{it.paths.join(" · ")}</div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
       {#if req.callout}<p class="callout" role="note">{req.callout}</p>{/if}
       {#if req.section}
         <div class="section">
@@ -105,6 +115,7 @@
           <span>{req.ack}</span>
         </label>
       {/if}
+      {#if req.note}<p class="note" data-confirm-note>{req.note}</p>{/if}
       <div class="actions">
         {#each req.choices as c, i (i)}
           <button
@@ -230,6 +241,35 @@
   }
   .section-text {
     font-size: var(--t-sm);
+    line-height: 1.5;
+    color: var(--fg-2);
+  }
+  .items {
+    list-style: none;
+    margin: var(--space-3) 0 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .items > li {
+    padding: var(--space-2) var(--space-3);
+  }
+  .items > li + li {
+    border-top: 1px solid var(--line);
+  }
+  .item-label {
+    font-size: var(--t-sm);
+  }
+  .item-paths {
+    margin-top: 2px;
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+    overflow-wrap: anywhere;
+  }
+  .note {
+    margin: var(--space-3) 0 0;
+    font-size: var(--t-xs);
     line-height: 1.5;
     color: var(--fg-2);
   }

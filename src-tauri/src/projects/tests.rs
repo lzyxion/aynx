@@ -486,3 +486,57 @@ fn create_is_independent_of_workspace_storage() {
         b"{broken"
     );
 }
+
+#[test]
+fn set_agent_changes_only_the_agent_and_validates() {
+    let mut l = local("L", "local");
+    l.migration = Some(ProjectMigration {
+        kind: "args".into(),
+        text: "--x".into(),
+    });
+    let mut file = ProjectsFile {
+        projects: vec![l, remote("R", "dev-01")],
+        ..Default::default()
+    };
+
+    // 없는 id · 같은 값은 쓰지 않는다.
+    assert_eq!(set_agent(&mut file, "gone", Some("codex".into())), Ok(false));
+    assert_eq!(set_agent(&mut file, "L", Some(" claude ".into())), Ok(false));
+
+    // 바꾸면 그 칸만 — 이관 안내는 그대로다.
+    assert_eq!(set_agent(&mut file, "L", Some("agy".into())), Ok(true));
+    assert_eq!(file.projects[0].agent.as_deref(), Some("agy"));
+    assert_eq!(
+        file.projects[0].migration.as_ref().map(|m| m.kind.as_str()),
+        Some("args")
+    );
+    assert_eq!(set_agent(&mut file, "L", None), Ok(true));
+    assert_eq!(file.projects[0].agent, None);
+
+    // 모르는 id · 원격 프로젝트에 로컬 전용 에이전트는 거절하고 값을 남긴다.
+    let before = file.clone();
+    assert!(set_agent(&mut file, "L", Some("npm ci".into())).is_err());
+    assert!(set_agent(&mut file, "R", Some("agy".into())).is_err());
+    assert_eq!(file, before);
+    assert_eq!(set_agent(&mut file, "R", Some("claude".into())), Ok(true));
+}
+
+#[test]
+fn set_agent_at_writes_only_when_changed() {
+    let tmp = TempDir::new("에이전트-기억");
+    let path = tmp.path("projects.json");
+    let (saved, _) = upsert_at(&path, local("P", "p")).unwrap();
+    let written = std::fs::metadata(&path).unwrap().modified().unwrap();
+
+    let (same, changed) = set_agent_at(&path, "P", Some("claude".into())).unwrap();
+    assert!(!changed);
+    assert_eq!(same, Some(saved));
+    assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), written);
+
+    let (got, changed) = set_agent_at(&path, "P", Some("codex".into())).unwrap();
+    assert!(changed);
+    assert_eq!(got.and_then(|p| p.agent).as_deref(), Some("codex"));
+    assert_eq!(load_file(&path).projects[0].agent.as_deref(), Some("codex"));
+
+    assert_eq!(set_agent_at(&path, "gone", None).unwrap(), (None, false));
+}

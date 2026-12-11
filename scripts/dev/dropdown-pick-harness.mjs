@@ -47,7 +47,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
      load_snippets: null,
      save_snippets: null,
     save_settings: null,
-    load_settings: { projects: { start_screen: 'off' }, ai: { start_dir: 'D:\\\\ai-home' } },
+    load_settings: { ai: { start_dir: 'D:\\\\ai-home' } },
     host_history_list: {},
     projects_list: PROJECTS,
     ssh_remote_home: '/root',

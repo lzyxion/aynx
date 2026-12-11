@@ -173,7 +173,8 @@ pub(crate) const ALLOW: &[&str] = &[
     // SSH · 헤드리스 · 위임(읽기 · 팬아웃)
     "open_ssh_session", "session_info", "ssh_tmux_cwd", "ssh_tmux_list", "ssh_remote_home", "open_headless_session",
     // 원격 창은 그 셸에 `tmux kill-session` 을 칠 수 있다(같은 등급). 되돌릴 수 없는 원격 정리(sftp_remove 등)도 ALLOW 다.
-    "ssh_tmux_kill",
+    // `ssh_tmux_runs` 는 `ssh_tmux_list` 와 같은 읽기에 앱 장부 정리(사라진 이름 지우기)만 더한다. `ssh_tmux_ended` 는 그 지우기 하나다.
+    "ssh_tmux_kill", "ssh_tmux_runs", "ssh_tmux_ended",
     "close_headless_session", "delegation_list_targets", "db_ai_list", "db_ai_remove", "delegation_rename_target",
     "delegation_remove_targets", "forget_host_key",
     // 창 · 이관 · 워크스페이스
@@ -268,7 +269,7 @@ pub(crate) const ALLOW: &[&str] = &[
     "orchestration_artist_list", "orchestration_artist_set", "orchestration_artist_remove",
     // 접속 이력 · 프로젝트 · 소스 컨트롤
     "host_history_list", "host_history_clear", "host_history_forget", "host_history_rename", "projects_list",
-    "project_upsert", "project_remove", "project_rename_host", "projects_forget_host", "git_worktree_list",
+    "project_upsert", "project_set_agent", "project_remove", "project_rename_host", "projects_forget_host", "git_worktree_list",
     "git_worktree_changes", "ssh_git_worktree_changes", "git_commit_graph", "ssh_git_commit_graph", "git_commit_files",
     "ssh_git_commit_files", "git_worktree_wip_files", "ssh_git_worktree_wip_files", "git_diff_files",
     "ssh_git_diff_files", "git_diff_file", "ssh_git_diff_file", "git_worktree_add",
@@ -660,6 +661,8 @@ mod tests {
         }
         // tmux 세션 끄기 — 원격 창이 그 셸에서 칠 수 있는 일과 같은 등급.
         assert_eq!(class_of("ssh_tmux_kill"), Class::Allow);
+        assert_eq!(class_of("ssh_tmux_runs"), class_of("ssh_tmux_list"));
+        assert_eq!(class_of("ssh_tmux_ended"), class_of("ssh_tmux_runs"));
         for (image, preview) in [("local_read_image", "local_read_preview"), ("sftp_read_image", "sftp_read_preview")] {
             assert_eq!(class_of(image), class_of(preview), "{image}");
         }

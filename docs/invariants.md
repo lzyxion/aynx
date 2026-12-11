@@ -242,6 +242,10 @@
   (손으로 띄운 CLI · 재접속 · tmux 포함 · 빠른 접속은 토글이 늘 끔) — **호스트 AI 권한은 관여하지 않는다**(판정은 세션 서버 `ssh/open.rs` `signal_stream` 한 곳, 프런트는 스트림 id 만) →
   [docs/log/2026-10-27-signal-by-agent.md](log/2026-10-27-signal-by-agent.md) ·
   [docs/log/2026-10-26-agent-enable.md](log/2026-10-26-agent-enable.md).
+  **스트림 이어받기는 아무 타일도 그 스트림을 쥐지 않을 때만** — 프로젝트 시작 화면의 "실행 중인 세션" 으로 앱이 기록한 tmux 세션에 붙기만 하는
+  타일은 세션 코어 · 이 앱의 배치 어디에도 그 스트림이 없을 때 기록의 스트림을 이어받고, 그 신호 파일을 새 토큰으로 갈아 쓴다(옛 토큰은 그 타일이
+  닫힐 때 이미 거뒀다). 쥔 타일이 있으면 새 스트림이다(한 스트림을 산 타일 둘이 나눠 들지 않는다 · 세션 서버도 `reserve_unheld` 로 다시 막는다).
+  장부 `tmux-sessions.json` 에는 별칭 · 이름 · 폴더 · 에이전트 · 스트림 id · 시각만 있고 토큰은 없다.
   원격의 주소·토큰은 서버 파일 `~/.config/aynx/signal/<스트림>.env`(0600, 접속마다 원자 교체)로 전달하고 **셸에는 스트림 id 만**
   export 한다(에이전트 활성화 호스트는 + PATH 심 폴더 — 비밀 아님 · 셸 통합 끔·SFTP 실패 때만 예전 export 폴백 — `src-tauri/src/remote_signal_file.rs`).
   **로컬 PTY 타일은 모두 같은 신호 전용 토큰을 받고, MCP 토큰은 로컬 셸 타일(셸 통합 감싸개가 있는 셸 — PowerShell · Git Bash · 셸 통합 켬)과

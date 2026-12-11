@@ -12,7 +12,7 @@
 //
 // 보는 것: ① `Ctrl+Shift+P` 로 열린다 · 검색 줄 48px/15px · 불투명 뜬 면 · 폭 560 · 바닥 줄(↑↓ 이동 · ↵ 실행 ·
 // Esc 닫기 · 접두사, Tab 없음) ② `web` → 호스트 묶음 · 첫 줄 web-01 이 골라져 있고 `Ctrl ↵ 새 탭` + `↵` ·
-// 고른 줄만 힌트 · 줄 13 / 뒷글자 12 / 묶음 제목 12 · 고른 판 = `--accent-soft` · 그 밖에 강조색 없음
+// 고른 줄만 힌트 · 줄 13 / 뒷글자 12 / 묶음 제목 12 · 고른 판 = `--accent-soft` · 그 밖에 강조색 없음(호스트 · 폴더 그림은 --folder = 강조색)
 // ③ Enter = 지금 탭에 접속(탭 수 그대로) · Ctrl+Enter = 새 탭에 접속(같은 `open_ssh_session`, 탭 +1) ·
 // 프로젝트 Ctrl+Enter = 지금 탭에 타일로 열기(`open_local_session { cwd }`, 탭 +1) ④ `합자` → "설정 › 터미널 › 합자"
 // 줄, Enter = 설정 독 · 터미널 섹션 · 그 스위치에 포커스 · `webgl`(영문)도 걸린다 · 빈 질의에는 설정 줄이
@@ -72,9 +72,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_ai_clis: [],
      load_snippets: null, 
      save_snippets: null, 
-    // 로컬 프로젝트를 열면 이제 늘 시작 화면이 선다(2026-09-27 — docs/log/2026-09-27-folder-conversations.md). 이 판은 여는
-    // 길(셸 · 명세 · 점)을 보므로 예전처럼 곧장 열게 끈다 — 시작 화면은 project-start · folder-convos 판이 본다.
-    load_settings: { projects: { start_screen: 'off' } }, save_settings: null,
+    load_settings: {}, save_settings: null,
+    project_set_agent: null,
     host_history_list: HISTORY,
     projects_list: PROJECTS,
     git_worktree_list: [], ssh_remote_home: '/root',
@@ -172,9 +171,12 @@ check(sizes === "13px|12px|12px|32|none", `줄 13 · 뒷글자 12 · 묶음 제�
 const soft = await cssVal("--accent-soft");
 const accent = await cssVal("--accent");
 check((await ev(`getComputedStyle(${P}.querySelector('[data-row].sel')).backgroundColor`)) === soft, `고른 판 = --accent-soft (${soft})`);
-// 강조색이 팔레트 안 **어디에도** 없다 — 글자·바탕·테두리·아이콘 선 모두. 고른 판 하나만 옅은 판이다.
-const accentUse = await ev(`(() => { const out = []; for (const el of [${P}, ...${P}.querySelectorAll('*')]) { const cs = getComputedStyle(el); for (const p of ['color', 'backgroundColor', 'borderTopColor', 'borderBottomColor', 'stroke', 'fill']) { const v = cs[p]; if (v === '${accent}') out.push((el.className?.baseVal ?? el.className) + ':' + p); if (v === '${soft}' && !(p === 'backgroundColor' && el.matches('[data-row].sel'))) out.push((el.className?.baseVal ?? el.className) + ':' + p + '(soft)'); } } return out.join(', '); })()`);
+// 강조색이 팔레트 안 어디에도 없다(글자·바탕·테두리·아이콘 선 모두). 고른 판 하나만 옅은 판이다.
+// 예외: 호스트 · 폴더 그림(HostIcon .server · .folder)은 --folder 를 따르고 그 값이 강조색이다(2026-12-09).
+const accentUse = await ev(`(() => { const out = []; for (const el of [${P}, ...${P}.querySelectorAll('*')]) { if (el.closest('.server, .folder')) continue; const cs = getComputedStyle(el); for (const p of ['color', 'backgroundColor', 'borderTopColor', 'borderBottomColor', 'stroke', 'fill']) { const v = cs[p]; if (v === '${accent}') out.push((el.className?.baseVal ?? el.className) + ':' + p); if (v === '${soft}' && !(p === 'backgroundColor' && el.matches('[data-row].sel'))) out.push((el.className?.baseVal ?? el.className) + ':' + p + '(soft)'); } } return out.join(', '); })()`);
 check(accentUse === "", `그 밖에 강조색 없음 (${accentUse || "—"})`);
+const serverInk = await ev(`(() => { const e = ${P}.querySelector('.server'); return e ? getComputedStyle(e).color : null; })()`);
+check(serverInk === accent, `호스트 그림 = --folder = 강조색 (${serverInk} vs ${accent})`);
 console.log("capture:", await shot("palette-dark.png"));
 // ↓ 로 옮기면 힌트도 따라간다
 await key("ArrowDown");
@@ -200,7 +202,15 @@ check((await selLabel()) === "web-frontend", `web-front → 프로젝트 줄 (${
 const projKeys = await ev(`${P}.querySelector('[data-row].sel [data-keys]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
 check(projKeys === "Ctrl+↵지금 탭에 ↵", `고른 프로젝트 줄 = Ctrl ↵ 지금 탭에 · ↵ (${projKeys})`);
 t0 = await tabCount(); b = await ev(`window.__calls.length`);
-await key("Enter", CTRL); await sleep(1200);
+await key("Enter", CTRL);
+// 프로젝트를 열면 늘 시작 화면이 선다(2026-12-10) — 그 화면의 [셸] 을 누른다(보이는 것만 · 단추는 목록을 읽은 뒤 선다)
+let startShell = false;
+for (let i = 0; i < 30 && !startShell; i++) {
+  startShell = (await ev(`(() => { const b = [...document.querySelectorAll('[data-project-start]')].find(e => e.getClientRects().length > 0)?.querySelector('[data-start-action="shell"]'); b?.click(); return !!b; })()`)) === true;
+  if (!startShell) await sleep(150);
+}
+check(startShell, "프로젝트 Ctrl+Enter → 시작 화면 · [셸] 을 누른다");
+await sleep(1200);
 const loc = await ev(`JSON.stringify(window.__calls.slice(${b}).filter(c => c[0] === 'open_local_session').map(c => c[1].cwd))`);
 check(loc === JSON.stringify(["C:\\src\\web-frontend"]) && (await tabCount()) === t0, `프로젝트 Ctrl+Enter = 새 탭에서 열기 (${loc}, 탭 ${t0} → ${await tabCount()})`);
 

@@ -88,6 +88,9 @@ pub(crate) struct OpenSsh {
     pub no_tmux: Option<bool>,
     #[serde(default)]
     pub force_tmux: Option<bool>,
+    /// 기록된 tmux 세션(`tmux_name`)에 **붙기만** 한다. 없으면 만들지 않고 `[tmux-gone]` 으로 돌려준다(재접속 힌트와 다른 길).
+    #[serde(default)]
+    pub attach_only: Option<bool>,
     pub stream: String,
     pub window: String,
     pub cols: u16,
@@ -120,13 +123,32 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
         mut start,
         no_tmux,
         force_tmux,
+        attach_only,
         stream,
         window,
         cols,
         rows,
     } = o;
-    let no_tmux = no_tmux.unwrap_or(false);
-    let force_tmux = force_tmux.unwrap_or(false);
+    let attach_only = attach_only.unwrap_or(false);
+    // 붙기만 하는 열기는 시작 재료(명령 · 워크트리 · 설정 스크립트)를 쓰지 않는다. 세션 안은 이미 돌고 있다.
+    if attach_only {
+        start = None;
+    }
+    let attach_name: Option<String> = if attach_only {
+        match tmux_name.as_deref().and_then(safe_tmux_target) {
+            Some(n) => Some(n.to_string()),
+            None => {
+                return Err(SshOpenError::other(tr!(
+                    ko: "열 tmux 세션 이름이 없습니다",
+                    en: "There is no tmux session name to open"
+                )))
+            }
+        }
+    } else {
+        None
+    };
+    let no_tmux = !attach_only && no_tmux.unwrap_or(false);
+    let force_tmux = attach_only || force_tmux.unwrap_or(false);
     let state = table();
     // **스트림별 예약**을 가장 먼저 잡는다 — 접속하는 사이 같은 스트림의 둘째 열기도 여기서 막힌다.
     let stream = if stream.trim().is_empty() {
@@ -134,9 +156,13 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
     } else {
         stream
     };
-    core()
-        .reserve(&stream)
-        .map_err(|e| SshOpenError::other(e.message()))?;
+    // 붙기만 하는 열기는 기록된 스트림을 이어받을 수 있다. 끝난 항목이라도 코어에 남은 스트림은 그 타일이 아직 쥔 것이라 받지 않는다.
+    let reserved = if attach_only {
+        core().reserve_unheld(&stream)
+    } else {
+        core().reserve(&stream)
+    };
+    reserved.map_err(|e| SshOpenError::other(e.message()))?;
     let mut reservation = Reservation {
         stream: stream.clone(),
         committed: false,
@@ -207,11 +233,19 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
         .and_then(|s| s.command.as_deref())
         .and_then(crate::agent_args::agent_of_line)
         .map(|(id, _)| id);
+    // 기록된 세션의 스트림을 이어받는 타일만 그 세션의 AI 를 띄운 타일로 본다(신호 판정의 입력 · 전문 11).
+    let reopened_ai = match (&attach_name, adhoc.is_none()) {
+        (Some(name), true) => crate::tmux_runs::lookup(alias.clone(), name.clone())
+            .await
+            .is_some_and(|e| e.agent.is_some() && e.stream == stream),
+        _ => false,
+    };
     // 이것도 명령 자리가 바뀌기 **전**에 읽는다.
-    let ai_launch = start
-        .as_ref()
-        .and_then(|s| s.command.as_deref())
-        .is_some_and(launches_ai);
+    let ai_launch = reopened_ai
+        || start
+            .as_ref()
+            .and_then(|s| s.command.as_deref())
+            .is_some_and(launches_ai);
     // 앱이 띄우는 원격 codex 의 `--no-daemon` 과 신호 환경의 표식이 같은 값을 본다.
     let codex_no_daemon = crate::settings::codex_no_daemon();
     codex_start_no_daemon(&mut start, codex_no_daemon);
@@ -223,6 +257,9 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
         &mut start,
     )
     .await?;
+    if let Some(name) = attach_name.as_deref() {
+        ensure_tmux_session(&ctx, name, adhoc.is_none()).await?;
+    }
     compose_setup_script(&ctx, &mut start).await;
     let host_agent = host_agent(&alias, adhoc.is_some(), codex_no_daemon);
     let (signal_key, signal_notice, plain_signal) = arm_agent_signal(
@@ -284,10 +321,24 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
             shell.agent_requested,
         );
 
-        let chosen_tmux = choose_tmux_name(&ctx, state, tmux_name.as_deref(), host.use_tmux).await;
+        let chosen_tmux =
+            choose_tmux_name(&ctx, state, tmux_name.as_deref(), host.use_tmux, attach_only).await;
+        if let (Some((name, _)), None, None) = (chosen_tmux.as_ref(), tmux_name.as_deref(), adhoc.as_ref()) {
+            if let Some(folder) = start.as_ref().map(|st| st.cwd.trim()).filter(|c| !c.is_empty()) {
+                crate::tmux_runs::note_created(crate::tmux_runs::RunEntry {
+                    alias: alias.clone(),
+                    name: name.clone(),
+                    folder: folder.to_string(),
+                    agent: hook_agent.map(str::to_string),
+                    stream: stream.clone(),
+                    created_at: crate::session_core::now_ms(),
+                });
+            }
+        }
         send_bootstrap(
             &writer,
             chosen_tmux.as_ref(),
+            attach_only,
             start.as_ref(),
             plain_signal.as_ref(),
             plan,
@@ -929,7 +980,9 @@ pub(crate) fn launches_ai(command: &str) -> bool {
 /// 원격 타일의 에이전트 신호를 세울 스트림 — **판정 자리는 여기 하나**(사용자 결정 · 시험 `remote_signal_decision_has_one_seat`).
 /// 앱이 AI 를 띄운 타일(빠른 접속도), 또는 에이전트 활성화가 켜진 호스트의 **모든** 타일. 신호 토큰은 그 타일의 상태 점만 바꾼다.
 /// **호스트 AI 권한은 관여하지 않는다** · 프런트는 스트림 id 만 싣는다(→ docs/invariants.md 전문 11).
-/// 알고 받은 한계: tmux 에 다시 붙으면 그 안에서 이미 돌던 에이전트는 신호 파일을 다시 읽지 않는 한 옛 토큰을 쥔 채라 신호가 끊긴다.
+/// 기록된 tmux 세션을 붙기만으로 연 타일은 그 스트림을 쥔 타일이 없을 때만 기록의 스트림을 이어받는다(`reopened_ai` · 토큰은 새로). 안에서
+/// 돌던 에이전트는 다음 훅부터 그 스트림의 신호 파일을 읽는다. 알고 받은 한계: 스트림을 이어받지 못한 타일(다른 타일이 쥠 · 재접속 힌트
+/// · tmux 메뉴로 붙음)은 새 스트림이라, 안에서 이미 돌던 에이전트는 옛 스트림의 파일을 읽어 그 타일에 신호가 오지 않는다.
 pub(crate) fn signal_stream(ai_launch: bool, agent_on: bool, stream: &str) -> Option<&str> {
     (ai_launch || agent_on).then_some(stream)
 }
@@ -1377,12 +1430,36 @@ pub(super) async fn until_closed<T>(
     }
 }
 
+/// 붙기만 하는 열기의 문. 없으면 아무것도 만들지 않고 자리를 내놓는다(셸 채널 · 신호는 아직 세우지 않았다). 끝난 세션은 장부에서도 지운다.
+async fn ensure_tmux_session(ctx: &OpenCtx<'_>, name: &str, recorded: bool) -> Result<(), SshOpenError> {
+    use crate::tmux_runs::Exists;
+    let found = crate::tmux_runs::session_exists(Arc::clone(ctx.handle), name).await;
+    if found == Exists::Yes {
+        return Ok(());
+    }
+    if found == Exists::No && recorded {
+        crate::tmux_runs::forget(ctx.alias.to_string(), name.to_string()).await;
+    }
+    unpin_shared(ctx.pin, ctx.id).await;
+    Err(SshOpenError::other(match found {
+        Exists::No => crate::errors::with_reason(
+            crate::errors::TMUX_GONE,
+            tr!(ko: "{name} 세션이 이미 끝났습니다", en: "{name} has already ended"),
+        ),
+        _ => tr!(
+            ko: "{name} 세션이 서버에 있는지 확인하지 못했습니다",
+            en: "Could not check whether {name} is still on the server"
+        ),
+    }))
+}
+
 /// 힌트, 아니면 이 앱도 서버도 쓰지 않는 가장 작은 `aynx-N` 과 `-D` 여부.
 async fn choose_tmux_name(
     ctx: &OpenCtx<'_>,
     sessions: &SshSessions,
     tmux_name: Option<&str>,
     use_tmux: bool,
+    attach_only: bool,
 ) -> Option<(String, bool)> {
     // 알고 받은 경쟁: 같은 호스트에 두 타일을 동시에 열면 같은 번호를 고를 수 있다 — 결과는 같은 tmux 세션을 함께 보는 것이라
     // 눈에 보이고 되돌릴 수 있어, 겪기 전에 직렬화 잠금을 세우지 않는다(AGENTS.md "방어 기계를 미리 늘리지 않는다").
@@ -1417,16 +1494,19 @@ async fn choose_tmux_name(
         .filter_map(|s| s.tmux.clone())
         .collect();
     Some(match hint {
-        Some(h) => (h.to_string(), kick_stale_for_hint(h, &taken)),
+        // 붙기만 하는 열기는 새로 여는 타일이다. 남의 클라이언트를 떼지 않고 함께 본다.
+        Some(h) => (h.to_string(), !attach_only && kick_stale_for_hint(h, &taken)),
         None => (pick_new_tmux_name(&taken, &on_server), false),
     })
 }
 
 /// 프롬프트를 기다리지 않는다 — PTY 입력 큐에 쌓였다가 셸이 준비되는 대로 읽는다. 실패해도 세션은 이미 열려 있다(스니펫 없는 세션이 될 뿐).
 /// exec 경로에는 우리 줄이 없다 — 훅은 시작 파일이 이미 걸었고 사용자 `on_connect` 가 언제나 마지막이다.
+#[allow(clippy::too_many_arguments)]
 async fn send_bootstrap(
     writer: &ChannelWriteHalf<Msg>,
     chosen_tmux: Option<&(String, bool)>,
+    attach_only: bool,
     start: Option<&SshStart>,
     plain_signal: Option<&RemoteSignalEnv>,
     plan: crate::shell_integration::BootstrapPlan,
@@ -1439,6 +1519,7 @@ async fn send_bootstrap(
     let on_connect = joined.as_deref().or(on_connect);
     let bootstrap = if let Some((name, kick)) = chosen_tmux {
         match start {
+            _ if attach_only => format!("{}\r", tmux_attach_existing_command(name)),
             Some(st) => format!("{}\r", tmux_attach_command_with_start(name, *kick, st)),
             // 시작 명령 없는 타일 — 신호 환경이 있으면 그 환경으로 새 세션의 셸을 띄운다.
             None => match plain_signal {

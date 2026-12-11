@@ -1,4 +1,4 @@
-import { newLocalPane, newSshPane, type PaneSpec } from "$lib/session";
+import { newLocalPane, newSshPane, projectOfferedAiClis, remoteCapable, type AiCli, type PaneSpec } from "$lib/session";
 import { aiLineTakesMcpToken } from "$lib/pane-icons";
 import { historyOf, type HostHistory } from "$lib/host-history";
 import { compareNames, compareRecent } from "$lib/list-order";
@@ -18,7 +18,7 @@ export interface Project {
   /** 원격이면 그 서버의 경로(`~/…` 허용) */
   path: string;
   shell: string | null;
-  /** Rust `agent_args::TARGETS` 의 id, `null` 이면 셸만 */
+  /** Rust `agent_args::TARGETS` 의 id, `null` 이면 셸만. 폼에는 칸이 없다 — 시작 화면에서 마지막으로 새로 띄운 AI 다 */
   agent: string | null;
   /** 이 글자는 폼만 다룬다 — 돌리는 줄은 Rust 가 `projects.json` 에서 직접 읽어 짓는다 */
   setupScript: string;
@@ -37,8 +37,6 @@ export interface ProjectMigration {
   kind: "args" | "script" | "dropped";
   text: string;
 }
-
-export const DEFAULT_PROJECT_AGENT = "claude";
 
 /** 옛 파일에 `command` 칸이 없던 줄의 기본값 — Rust `projects::LEGACY_DEFAULT_COMMAND` */
 const LEGACY_DEFAULT_COMMAND = "claude";
@@ -176,7 +174,7 @@ export function projectSearchText(p: Project): string {
 }
 
 /**
- * 여는 길(독 · 팔레트 · 즐겨찾기)이 전부 이것을 지난다. 로컬은 AI 타일(`newAiPane`)과 같은 칸이라 같은 autorun 문 · MCP 토큰 규칙을 지난다.
+ * 시작 화면의 새로 시작과 시작 화면을 건너뛰는 새 워크트리(원격 · 설정 스크립트가 있는 로컬)가 이것을 지난다. `p.agent` 는 시작 화면에서 마지막으로 새로 띄운 AI 다. 로컬은 AI 타일(`newAiPane`)과 같은 칸이라 같은 autorun 문 · MCP 토큰 규칙을 지난다.
  * 원격 tmux 는 프로젝트의 토글 하나가 정한다(호스트 설정과 무관): 켜면 `forceTmux`, 끄면 `noTmux`.
  */
 export function paneForProject(
@@ -249,6 +247,7 @@ export interface ProjectDraft {
   location: "local" | "remote";
   host: string;
   path: string;
+  /** 폼에 칸이 없다 — 저장할 때 [`draftAgentOnSave`] 가 정한다 */
   agent: string | null;
   shell: string;
   tmux: boolean;
@@ -266,7 +265,7 @@ export function emptyDraft(): ProjectDraft {
     location: "local",
     host: "",
     path: "",
-    agent: DEFAULT_PROJECT_AGENT,
+    agent: null,
     shell: "",
     tmux: true,
     worktreeDir: "",
@@ -380,6 +379,27 @@ export function duplicateProjectOf(list: readonly Project[], d: ProjectDraft): P
         sameFolder(p.path, d.path),
     ) ?? null
   );
+}
+
+/** 시작 화면이 처음 세울 AI 단추와 같다(새 AI 타일의 `offeredAiClis` 첫 줄) — 하나도 없으면 셸 */
+export function newProjectAgent(clis: readonly AiCli[], disabled: readonly string[], remote: boolean): string | null {
+  return projectOfferedAiClis(clis, disabled, remote)[0]?.id ?? null;
+}
+
+/**
+ * 추가면 [`newProjectAgent`], 편집이면 기억된 값 그대로. 원격인데 원격을 못 받는 값이면 Rust `normalize` 가 거절하고 폼에는 고칠 칸이
+ * 없으므로 원격의 첫 CLI 로 바꾼다. 감지가 비었으면(실패) 판정하지 않고 둔다.
+ */
+export function draftAgentOnSave(
+  d: Pick<ProjectDraft, "id" | "location" | "agent">,
+  clis: readonly AiCli[],
+  disabled: readonly string[],
+): string | null {
+  const remote = d.location === "remote";
+  if (d.id === "") return newProjectAgent(clis, disabled, remote);
+  if (!remote || d.agent === null || clis.length === 0) return d.agent;
+  const row = clis.find((c) => c.id === d.agent);
+  return row && remoteCapable(row) ? d.agent : newProjectAgent(clis, disabled, true);
 }
 
 /** Rust `normalize` 와 같은 규칙 — 이관 안내는 싣지 않는다(폼으로 저장한 것이 곧 사람이 읽었다는 뜻 · Rust 도 저장에서 지운다) */

@@ -13,13 +13,13 @@ import {
   type TabSpec,
 } from "$lib/session";
 import {
+  agentToRemember,
   conversationTarget,
   conversationsInFolder,
   defaultStartIndex,
   isWorktreeTab,
   keyLetter,
   moveStartSelection,
-  shouldShowStartScreen,
   startActionForKey,
   startKeyOf,
   START_KEYS,
@@ -69,11 +69,6 @@ describe("conversationsInFolder — 기록된 시작 폴더가 그 폴더와 같
   it("목록이 없거나 폴더가 비면 빈 목록", () => {
     expect(conversationsInFolder(null, MAIN)).toEqual([]);
     expect(conversationsInFolder(list, "  ")).toEqual([]);
-  });
-
-  it("시작 화면은 auto 면 늘 — 대화가 없는 폴더도(2026-09-27), off 면 아니다", () => {
-    expect(shouldShowStartScreen("auto")).toBe(true);
-    expect(shouldShowStartScreen("off")).toBe(false);
   });
 });
 
@@ -144,6 +139,14 @@ describe("새로 시작 — 글자 키", () => {
     expect(defaultStartAction(actions, null)).toEqual({ kind: "shell" });
     expect(defaultStartAction(actions.slice(0, 2), "codex")).toEqual({ kind: "shell" });
     expect(defaultStartAction([], "claude")).toBeNull();
+  });
+
+  it("새로 띄운 AI 만 기억한다 — 셸 · 같은 값 · 모르는 프로젝트는 아니다", () => {
+    expect(agentToRemember({ agent: "claude" }, actions[2])).toBe("codex");
+    expect(agentToRemember({ agent: null }, actions[1])).toBe("claude");
+    expect(agentToRemember({ agent: "claude" }, actions[1])).toBeNull();
+    expect(agentToRemember({ agent: "claude" }, { kind: "shell" })).toBeNull();
+    expect(agentToRemember(null, actions[2])).toBeNull();
   });
 
   it("↑↓ 는 감싸지 않는다", () => {

@@ -25,6 +25,8 @@ export type ErrorReason =
   | "session-alive"
   | "session-busy"
   | "session-attached"
+  /** 붙기만 하는 열기가 찾던 tmux 세션이 서버에 없다(Rust `tmux_runs` · 시작 화면의 실행 중인 세션) — 새로 만들지 않았다 */
+  | "tmux-gone"
   | "server-outdated"
   | "db-password"
   | "db-auth"
@@ -215,6 +217,7 @@ export const REASONS: readonly ErrorReason[] = [
   "session-alive",
   "session-busy",
   "session-attached",
+  "tmux-gone",
   "server-outdated",
   "db-password",
   "db-auth",

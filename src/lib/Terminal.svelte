@@ -11,6 +11,9 @@
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { openWebLink } from "$lib/app/web-links.svelte.js";
+  import { backToProjectStart, forgetEndedTmux, tmuxEndedBack, tmuxRunGone } from "$lib/app/tmux-runs.svelte.js";
+  import { tmuxEndIn } from "$lib/term/tmux-end";
+  import { isTmuxGone, type RunBack } from "$lib/tmux-runs";
   import "@xterm/xterm/css/xterm.css";
   import { settings } from "$lib/settings.svelte.js";
   import { t as tr, type Key } from "$lib/i18n/i18n.svelte.js";
@@ -670,9 +673,17 @@
   // 첫 접속과 같은 `startSession(true)` 경로여야 TOFU 확인 · 비밀번호 모달이 뜬다.
   async function reconnectEnded() {
     if (disposed || !ended || ended.connecting) return;
+    // 끝난 tmux 세션의 프로젝트 타일 — 첫 단추 · Enter 는 그 시작 화면으로(이 타일은 그 자리에서 사라진다).
+    if (ended.tmuxEnd === "exited" && ended.tmuxBack) {
+      backToProjectStart(pane.id, ended.tmuxBack);
+      return;
+    }
     const first = ended.unopened === true;
     const fromTmux = ended.tmuxExit === true;
-    ended = { connecting: true, note: null, unopened: first, tmuxExit: fromTmux };
+    // [새 세션] 은 [다시 붙기] 와 같은 길이다(`new-session -A` 가 같은 이름으로 새로 만든다) — 문구만 사실대로.
+    const fresh = ended.tmuxEnd === "exited";
+    const keep = { tmuxEnd: ended.tmuxEnd, tmuxName: ended.tmuxName };
+    ended = { connecting: true, note: null, unopened: first, tmuxExit: fromTmux, ...keep };
 
     const result = await startSession(true);
     if (disposed) return;
@@ -680,11 +691,13 @@
     if (result.ok) {
       ended = null;
       notice(
-        fromTmux
-          ? tr("pane.notice.tmux_reattached")
-          : first
-            ? tr("pane.notice.connected")
-            : tr("pane.notice.reconnected"),
+        fresh
+          ? tr("pane.notice.connected")
+          : fromTmux
+            ? tr("pane.notice.tmux_reattached")
+            : first
+              ? tr("pane.notice.connected")
+              : tr("pane.notice.reconnected"),
       );
       if (active) term?.focus();
       return;
@@ -692,7 +705,7 @@
 
     const message = result.error === null ? null : describeOpenError(result.error, tr);
     const hint = result.error === null ? null : openErrorHintOf(result.error, tr);
-    ended = { connecting: false, note: message, hint, unopened: first, tmuxExit: fromTmux };
+    ended = { connecting: false, note: message, hint, unopened: first, tmuxExit: fromTmux, ...keep };
     if (message) notice(hint ? `${message}\n${hint}` : message, "91");
   }
 
@@ -1101,6 +1114,8 @@
     worktree?: { repo: string; name: string; ticket: string } | null;
     setup?: { projectId: string; nonce: string } | null;
   } | null = null;
+  // 시작 화면의 "실행 중인 세션" 으로 연 타일 — 첫 열기가 설 때까지만 붙기만 하고(`-D` 없음), 세션이 끝나 있으면 이 자리로 되돌아간다.
+  let tmuxBack: RunBack | null = null;
 
   // ── 원격 새 워크트리의 준비 ──
   let wtTicket: string | null = null;
@@ -1295,8 +1310,10 @@
         onExit: handleExit,
         localCwd,
         start: sshStart ?? undefined,
+        tmuxAttachOnly: tmuxBack !== null,
       });
       sshStart = null;
+      tmuxBack = null;
       if (disposed) {
         void s.close();
         return { ok: false, error: null };
@@ -1727,14 +1744,34 @@
       const leftTmux =
         screenOnly && reason.kind === "exit" && reason.message === null ? true : undefined;
       const note = exitNote(reason);
-      notice(
-        leftTmux
-          ? tr("pane.notice.tmux_left")
-          : note
-            ? tr("pane.notice.ended.reason", { reason: note })
-            : tr("pane.notice.ended"),
-      );
-      ended = { connecting: false, note: null, tmuxExit: leftTmux };
+      const t = term;
+      if (leftTmux && t) {
+        ended = { connecting: false, note: null, tmuxExit: true };
+        // `$state` 는 넣은 객체를 프록시로 감싼다 — 같은지는 읽어 낸 값으로 본다.
+        const left = ended;
+        const name = pane.tmux ?? "";
+        const back = tmuxEndedBack(pane);
+        // 종료 사건이 마지막 출력의 파싱보다 앞설 수 있다 — 쓰기 큐가 빈 뒤 tmux 의 마지막 줄을 읽고, 안내 줄은 그 뒤에 쓴다.
+        t.write("", () => {
+          if (disposed) return;
+          const end = tmuxEndIn(t.buffer.active);
+          notice(end === "exited" ? tr("pane.notice.tmux_ended") : tr("pane.notice.tmux_left"));
+          // 시작 화면의 "실행 중인 세션" 에 끝난 세션이 "확인 전" 으로 남지 않게(뗀 세션은 살아 있어 그대로 둔다).
+          if (end === "exited" && name && pane.alias) void forgetEndedTmux(pane.alias, name);
+          if (end && ended === left) {
+            ended = { connecting: false, note: null, tmuxExit: true, tmuxEnd: end, tmuxName: name, tmuxBack: end === "exited" ? back : null };
+          }
+        });
+      } else {
+        notice(
+          leftTmux
+            ? tr("pane.notice.tmux_left")
+            : note
+              ? tr("pane.notice.ended.reason", { reason: note })
+              : tr("pane.notice.ended"),
+        );
+        ended = { connecting: false, note: null, tmuxExit: leftTmux };
+      }
       agentExit(pane);
       onexit?.();
       return;
@@ -1876,6 +1913,9 @@
 
     // 여기서는 읽기만 — 지우는 것은 `connectDeferred` 다(`+page` 가 이 표시로 아직 안 붙은 타일을 찾는다).
     const startsDeferred = pane.deferred === true;
+
+    tmuxBack = pane.kind === "ssh" && !restore && pane.tmuxAttach && pane.tmux ? { ...pane.tmuxAttach } : null;
+    if (pane.tmuxAttach !== undefined) delete pane.tmuxAttach;
 
     // 시작 폴더 · 명령은 명세에서 지우지 않는다 — `clonePane` 이 물려줘야 분할 타일도 같은 프로젝트로 뜬다.
     sshStart =
@@ -2340,6 +2380,7 @@
             return;
           }
           if (result.error === null) return;
+          if (tmuxBack && isTmuxGone(result.error) && tmuxRunGone(pane.id, tmuxBack, pane.tmux ?? "")) return;
           console.error("[aynx] 세션 열기 실패:", result.error);
           // 자동 재연결하지 않는다 — 인증 실패에 백오프로 두드리면 서버의 시도 한도만 태운다. 종료됨 상태로 넘겨 Enter · Ctrl+D 를 살린다.
           const message = describeOpenError(result.error, tr);

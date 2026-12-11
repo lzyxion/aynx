@@ -36,8 +36,6 @@ pub struct AppSettings {
     pub files: FilesPrefs,
     #[serde(default, skip_serializing_if = "WebPrefs::is_default")]
     pub web: WebPrefs,
-    #[serde(default, skip_serializing_if = "ProjectsPrefs::is_default")]
-    pub projects: ProjectsPrefs,
     #[serde(default, skip_serializing_if = "DockPrefs::is_default")]
     pub dock: DockPrefs,
     #[serde(default, skip_serializing_if = "PlansPrefs::is_default")]
@@ -67,7 +65,6 @@ impl Default for AppSettings {
             hosts: HostsPrefs::default(),
             files: FilesPrefs::default(),
             web: WebPrefs::default(),
-            projects: ProjectsPrefs::default(),
             dock: DockPrefs::default(),
             plans: PlansPrefs::default(),
             updates: UpdatesPrefs::default(),
@@ -145,18 +142,6 @@ pub struct WebPrefs {
 impl WebPrefs {
     pub fn is_default(&self) -> bool {
         *self == WebPrefs::default()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub struct ProjectsPrefs {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_screen: Option<String>,
-}
-
-impl ProjectsPrefs {
-    pub fn is_default(&self) -> bool {
-        *self == ProjectsPrefs::default()
     }
 }
 

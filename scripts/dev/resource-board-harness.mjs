@@ -57,7 +57,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_group_meta: {}, list_host_meta: {},
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
     list_ai_clis: [], load_snippets: null, save_snippets: null,
-    load_settings: { projects: { start_screen: 'off' } }, save_settings: null,
+    load_settings: {}, save_settings: null,
     host_history_list: {}, projects_list: [],
     reap_window_sessions: null, vault_status: 'none', vault_list: [], mcp_status: { clis: [] },
     resource_snapshot: () => !window.__resOn ? { intervalMs: 2000, keepMs: 30 * 60 * 1000, samples: [], top: { gui: [], server: [], tiles: {} } } : ({

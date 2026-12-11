@@ -6,7 +6,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { FileView } from "$lib/session";
 import { migrateFileView } from "$lib/session/spec";
-import type { StartScreenMode } from "$lib/project-start";
 import type { DockLayout } from "$lib/dock";
 import type { ExecSort } from "$lib/console/exec-rows";
 import { resolveMessengerRules } from "$lib/messenger-notify";
@@ -57,7 +56,6 @@ import {
   DEFAULT_NOTIFY_AFTER_SECS,
   DEFAULT_NOTIFY_FOCUSED_AFTER_SECS,
   DEFAULT_OPACITY,
-  DEFAULT_PROJECT_START_SCREEN,
   DEFAULT_AI_ICON_STYLE,
   DEFAULT_AI_AVATARS,
   DEFAULT_DOCK_LAYOUT,
@@ -253,9 +251,6 @@ class SettingsStore {
     (known(this.current.web.page_theme, WEB_PAGE_THEMES) as PageTheme | undefined) ?? DEFAULT_WEB_PAGE_THEME,
   );
   autoCheckUpdates = $derived(this.current.updates.auto_check ?? true);
-  projectStartScreen = $derived<StartScreenMode>(
-    (this.current.projects.start_screen ?? DEFAULT_PROJECT_START_SCREEN) as StartScreenMode,
-  );
   dockLayout = $derived<DockLayout>((this.current.dock.layout ?? DEFAULT_DOCK_LAYOUT) as DockLayout);
   dirty = $derived(!sameSettings(this.current, this.saved));
 }

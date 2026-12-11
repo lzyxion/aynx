@@ -14,21 +14,22 @@ import { stripReason } from "$lib/error-reason";
 import { rememberFocusOrigin, returnFocus } from "$lib/app/focus-return.svelte.js";
 import { rememberTarget } from "$lib/app/prompts.svelte.js";
 import { lookupHost } from "$lib/app/hosts.svelte.js";
+import { confirmRemoteAgentStart } from "$lib/app/remote-agent-ask";
 import { defaultShellId, knownAiClis } from "$lib/app/panes.svelte.js";
+import { settings } from "$lib/settings.svelte.js";
 import { worktreeSetupCount } from "$lib/context";
 import { activeTab, closeTabsAsked, openInNewTab, openPaneHere, residentWindowTabs } from "$lib/app/tabs.svelte.js";
-import { listPanes, type PaneSpec } from "$lib/session";
+import { listPanes, newProjectStartPane, type PaneSpec } from "$lib/session";
 import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
 import { loadWorktrees, worktreeReadState, worktreesOf } from "$lib/app/worktrees.svelte.js";
 import { refreshTargets } from "$lib/worktree-refresh";
 import { worktreeChangesOf } from "$lib/app/worktree-changes.svelte.js";
-import { projectStartPaneFor } from "$lib/app/agent-sessions.svelte.js";
 import { setAgentHooksRemote, type AgentHooksTarget } from "$lib/context";
-import { installRemoteHooksOn } from "$lib/app/remote-hooks";
 import { toast } from "$lib/toast.svelte.js";
 import { recordProjectFolderOpen } from "$lib/app/recent-worktrees.svelte.js";
 import {
   canRevealProjectFolder,
+  draftAgentOnSave,
   draftOf,
   emptyDraft,
   hasSetupScript,
@@ -36,7 +37,6 @@ import {
   paneForNewRemoteWorktree,
   paneForSetup,
   setupScriptLines,
-  paneForWorktree,
   parseProjects,
   projectTail,
   sameFolder,
@@ -89,42 +89,23 @@ export { openInNewTab } from "$lib/app/tabs.svelte.js";
 
 // ── 여는 길 ──
 
-async function paneFor(p: Project): Promise<PaneSpec> {
-  if (isRemote(p)) return remotePaneFor(p, p.path);
-  return localPaneFor(p, p.path);
-}
-
-async function remotePaneFor(p: Project & { host: string }, folder: string): Promise<PaneSpec> {
-  const start = await projectStartPaneFor(p.id, folder, p.host).catch(() => null);
-  if (start) return start;
-  return paneForWorktree(p, folder, null, remoteScrollback(p));
-}
-
-async function localPaneFor(p: Project, folder: string): Promise<PaneSpec> {
-  const start = await projectStartPaneFor(p.id, folder).catch(() => null);
-  if (start) return start;
-  // 새 셸 단축키와 같은 판정
-  const fallback = p.shell ? null : await defaultShellId().catch(() => null);
-  return paneForWorktree(p, folder, fallback);
+/** 목록을 기다리지 않는다 — 화면이 뜨는 순간 스스로 읽는다 */
+function startPaneFor(p: Project, folder: string): PaneSpec {
+  return newProjectStartPane(p.id, folder, isRemote(p) ? p.host : null);
 }
 
 export async function openProjectHere(p: Project): Promise<void> {
-  openPaneHere(await paneFor(p), p.name, p.id);
+  openPaneHere(startPaneFor(p, p.path), p.name, p.id);
   recordProjectFolderOpen(p, p.path);
 }
 
 /** 현재 워크스페이스의 같은 위치를 먼저 찾는다 — 없으면 새 탭, 빈 시작 탭 하나뿐이면 재사용 */
 async function openProjectFolder(p: Project, folder: string, title: string): Promise<void> {
-  const plan = () => {
-    const tab = activeTab();
-    const lone = !!tab && tab.root.type === "leaf" && tab.root.pane.kind === "start" && !tab.root.pane.startProject;
-    return projectOpenPlan(projectLocations(p, folder), currentWorkspaceId(), lone);
-  };
-  let target = plan();
+  const active = activeTab();
+  const lone = !!active && active.root.type === "leaf" && active.root.pane.kind === "start" && !active.root.pane.startProject;
+  const target = projectOpenPlan(projectLocations(p, folder), currentWorkspaceId(), lone);
   if (target.kind === "focus") { await revealProjectLocation(target.location); return; }
-  const pane = isRemote(p) ? await remotePaneFor(p, folder) : await localPaneFor(p, folder);
-  target = plan(); // 비동기 명세 조회 사이에 열린 탭도 중복 생성하지 않는다
-  if (target.kind === "focus") { await revealProjectLocation(target.location); return; }
+  const pane = startPaneFor(p, folder);
   if (target.kind === "reuse") {
     const tab = activeTab()!;
     tab.title = title;
@@ -516,9 +497,10 @@ async function saveDraft(): Promise<boolean> {
   if (form.saving) return false;
   form.saving = true;
   try {
+    const agent = draftAgentOnSave(form.draft, await knownAiClis().catch(() => []), settings.disabledAgents);
     const saved = parseProjects([
       await invoke<unknown>("project_upsert", {
-        project: projectOfDraft(form.draft),
+        project: projectOfDraft({ ...form.draft, agent }),
       }),
     ])[0];
     if (saved) putProjectLocal(saved);
@@ -598,6 +580,8 @@ export async function openProjectInNewWorktree(p: Project, name: string): Promis
   if (!isRemote(p) && !(await ensureFirstCommit(p))) return;
   const title = worktreeTabTitle(p.name, name.trim());
   if (isRemote(p)) {
+    // 기억한 AI 가 시작 화면 없이 곧장 뜬다
+    if (p.agent && !(await confirmRemoteAgentStart(p.host))) return;
     const pane = paneForNewRemoteWorktree(p, name, remoteScrollback(p), await agentDisplayName(p.agent));
     if (!pane) {
       showNotice(t("app.projects.worktree.error.nowhere"));
@@ -615,7 +599,7 @@ export async function openProjectInNewWorktree(p: Project, name: string): Promis
     );
     const pane = hasSetupScript(p)
       ? await setupPaneFor(p, added.path, true)
-      : await localPaneFor(p, added.path);
+      : startPaneFor(p, added.path);
     openInNewTab(pane, title, added.path, p.id);
     recordProjectFolderOpen(p, added.path, name.trim());
     if (worktreesOf(p.id)) void loadWorktrees(p);
@@ -679,8 +663,7 @@ export async function initProjectRepo(p: Project): Promise<void> {
 
 export async function openProjectWorktreeHere(p: Project, w: WorktreeInfo): Promise<void> {
   const title = projectTabTitle(p, w);
-  if (!isRemote(p)) openPaneHere(await localPaneFor(p, w.path), title, p.id);
-  else openPaneHere(await remotePaneFor(p, w.path), title, p.id);
+  openPaneHere(startPaneFor(p, w.path), title, p.id);
   recordProjectFolderOpen(p, w.path, w.branch);
 }
 
@@ -706,18 +689,7 @@ export async function openProjectWorktree(p: Project, w: WorktreeInfo): Promise<
 
 // ── 원격 에이전트 훅 ──
 
-/** 설치하려고 새 접속을 열지 않는다 — 붙은 세션이 있어야 한다 */
-export async function installRemoteHooks(p: Project, target: AgentHooksTarget): Promise<void> {
-  if (!isRemote(p)) return;
-  const id = liveSessionFor(p.host);
-  if (id === null) {
-    toast.info(t("app.projects.hooks.needSession"));
-    return;
-  }
-  await installRemoteHooksOn(id, p.host, target);
-}
-
-/** 로컬 제거처럼 확인 없이 */
+/** 로컬 제거처럼 확인 없이. 설치 메뉴는 없다(호스트의 에이전트 활성화가 접속 때 설치한다) */
 export async function removeRemoteHooks(p: Project, target: AgentHooksTarget): Promise<void> {
   if (!isRemote(p)) return;
   const id = liveSessionFor(p.host);

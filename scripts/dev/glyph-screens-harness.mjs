@@ -102,7 +102,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     get_host_meta: META, list_group_meta: {}, list_host_meta: {},
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
     list_ai_clis: [], load_snippets: null, save_snippets: null,
-    load_settings: { projects: { start_screen: 'off' }, ai: { notify_turn_end: false, notify_permission: false } }, save_settings: null,
+    load_settings: { ai: { notify_turn_end: false, notify_permission: false } }, save_settings: null,
     host_history_list: {},
     projects_list: [{ id: 'L1', name: 'aynx', host: null, path: 'C:\\\\src\\\\proj', shell: null, agent: 'claude', setupScript: '', tmux: false }],
     git_worktree_list: [

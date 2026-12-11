@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 55;
+pub(crate) const PROTOCOL_MAX: u32 = 56;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -155,6 +155,12 @@ pub(crate) const CHAT_TILE_FORK_PROTOCOL: u32 = 53;
 // 판 54 — 방송 `chat-tile-note`(폰 알림 길의 채팅 타일 재료) · GUI 가 보내는 것이 없어 표지를 두지 않는다.
 
 // 판 55 — `chat_tile_list` 줄의 `pending` · `bgAgents`(트레이의 폰 상태 수). 낮은 서버면 두 칸이 없어 0 으로 읽는다.
+
+/// 앱이 만든 tmux 세션 장부 op `tmux_runs` · `open_ssh` 몸의 `attachOnly`(없는 세션을 만들지 않는 열기 · `[tmux-gone]`). 옛 서버는 `attachOnly` 를 버리고
+/// 세션을 새로 만든다 — 낮으면 GUI 프록시가 그 열기를 `[server-outdated]` 로 거절하고 목록은 비운다.
+/// 같은 판의 op `tmux_tiles`(타일 머리줄 tmux 메뉴의 이 앱 타일 수) — 낮으면 묻지 않고 0 으로 센다.
+/// 같은 판의 op `tmux_ended`(타일이 `[exited]` 를 읽은 세션을 장부에서 빼기) — 낮으면 보내지 않는다.
+pub(crate) const TMUX_RUNS_PROTOCOL: u32 = 56;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -314,8 +320,8 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "attach_viewer" | "detach_viewer" => Some(Grade::Write),
         "claim_size" => Some(Grade::Write),
         // `ssh_exec` 는 원시 send_command 가 아니다 — 부르는 쪽은 GUI Rust 의 고정 조립 함수뿐, 프런트·MCP 에는 이 op 로 가는 길이 없다.
-        "ssh_info" | "ssh_log_path" | "forward_list" | "ssh_alias" | "ssh_find" => Some(Grade::Read),
-        "open_ssh" | "forward_add" | "forward_remove" | "worktree_answer" | "headless_open" | "headless_close"
+        "ssh_info" | "ssh_log_path" | "forward_list" | "ssh_alias" | "ssh_find" | "tmux_tiles" => Some(Grade::Read),
+        "open_ssh" | "forward_add" | "forward_remove" | "worktree_answer" | "headless_open" | "headless_close" | "tmux_runs" | "tmux_ended"
         | "ssh_exec" | "ssh_exec_cancel" | "chan_open" | "chan_close" | "ssh_copy_id" => Some(Grade::Write),
         // 신호 토큰은 파이프를 타지 않는다 — 토큰 op 는 없다.
         "agent_states_snapshot" | "agent_conversation_links" => Some(Grade::Read),

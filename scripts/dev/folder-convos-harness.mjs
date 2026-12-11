@@ -91,6 +91,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
      load_snippets: null, 
      save_snippets: null, 
     save_settings: null,
+    project_set_agent: null,
     host_history_list: {},
     projects_list: PROJECTS,
     ssh_remote_home: '/root',
@@ -438,13 +439,6 @@ check(JSON.stringify(pf.chips) === JSON.stringify(["이 워크트리 · 3*", "�
 await ev(`(async () => { const m = await ${projMod}; const l = await ${plMod}; await m.openProjectInNewWorktree(l.projects().find(p => p.id === 'P1'), 'brand-new'); })()`); await sleep(1200);
 st = await state();
 check(st.panes[0].kind === "start" && st.panes[0].start?.folder === "C:/src/proj-wt/brand-new" && st.title === "aynx · brand-new", `새 워크트리 → 시작 화면 (${JSON.stringify(st.panes[0])})`);
-// 설정 off → 곧장 셸(예전 그대로) — quiet 셸 탭(위 Enter)이 남아 있으면 그 탭으로 갈 뿐이라 먼저 걷는다
-await closeAllTabs();
-const setMod = importApp("lib/settings.svelte.ts");
-await ev(`(async () => { const s = await ${setMod}; s.setProjectStartScreen('off'); })()`); await sleep(200);
-await ev(`(async () => { const m = await ${projMod}; const l = await ${plMod}; await m.openProjectInNewTab(l.projects().find(p => p.id === 'P3')); })()`); await sleep(900);
-check((await state()).panes[0].kind === "local", "설정 off → 곧장 셸");
-await ev(`(async () => { const s = await ${setMod}; s.setProjectStartScreen('auto'); })()`);
 
 // ── ⑭ 저장 짐 — 대화 제목 없음 ───────────────────────────────────────────────
 await sleep(2500);
@@ -454,7 +448,8 @@ check(typeof saved === "string" && !/Feature Y|Busy elsewhere|Fix the flaky|Conv
 // ── Ⓐ 채팅으로 열기 — 설정 [ai] chat_tile 끔/켬 ─────────────────────────────────
 // 같은 대화를 채팅 모양으로(fork 아님) · 서버 open 이 먼저 · 거절이면 잎 없음(docs/log/2026-11-28-chat-tile-stage2-contract.md 5-3 · 5-4)
 const ALT = 1;
-const chatPanes = async () => JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; ${WALK} return JSON.stringify(w.currentWorkspaceTabs().flatMap(t => walk(t.root, [])).filter(p => p.kind === 'chat').map(p => ({ id: p.id, chat: p.chat }))); })()`));
+const setMod = importApp("lib/settings.svelte.ts");
+const chatPanes =async () => JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; ${WALK} return JSON.stringify(w.currentWorkspaceTabs().flatMap(t => walk(t.root, [])).filter(p => p.kind === 'chat').map(p => ({ id: p.id, chat: p.chat }))); })()`));
 const focusOf = async () => ev(`(async () => { const w = await ${tabsMod}; const t = w.activeTab(); return t ? w.paneOf(t) : null; })()`);
 const BTNS = (sel) => `JSON.stringify([...${sel}].map(b => ({ act: b.dataset.act, cls: [...b.classList].filter(c => !/^s(velte)?-/.test(c)).join(' '), disabled: b.disabled, title: b.title, aria: b.getAttribute('aria-label'), text: b.textContent.trim(), shown: b.innerText.trim(), icon: !!b.querySelector('svg'), fits: b.scrollWidth <= b.clientWidth + 1 })))`;
 const acts = async (rid) => JSON.parse(await ev(`(() => { const r = ${PICK}?.querySelector('[data-fc-row="${rid}"]'); return r ? ${BTNS(`r.querySelectorAll('[data-convo-acts] [data-act]')`)} : 'null'; })()`));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSafeTmuxName, relativeCreated, shQuote, tmuxKillPrompt, tmuxSummary, tmuxSwitchCommand } from "$lib/tmux";
+import { isSafeTmuxName, otherAppTiles, relativeCreated, shQuote, tmuxKillPrompt, tmuxSummary, tmuxSwitchCommand } from "$lib/tmux";
 import { translate } from "$lib/i18n/dict";
 import type { Tr } from "$lib/session";
 
@@ -84,7 +84,7 @@ describe("relativeCreated", () => {
 });
 
 describe("tmuxSummary", () => {
-  const s = (name: string, attached: number) => ({ name, windows: 1, attached, created: 0 });
+  const s = (name: string, attached: number) => ({ name, windows: 1, attached, created: 0, appTiles: 0 });
 
   it("붙어 있는 것과 비어 있는 것을 센다 — 클라이언트 수가 아니라 세션 수다", () => {
     expect(tmuxSummary([s("a", 2), s("b", 1), s("c", 0)])).toEqual({ attached: 2, empty: 1 });
@@ -120,6 +120,33 @@ describe("tmuxKillPrompt — 끄기 확인 글", () => {
     expect(shared.points[1]).toContain("다른 클라이언트 2개");
     // 목록이 낡아 attached 가 0 으로 와도 음수를 말하지 않는다.
     expect(tmuxKillPrompt({ name: "x", attached: 0, windows: 1 }, true, ko).points).toHaveLength(2);
+  });
+
+  it("시작 화면 — 이 앱 타일은 다른 클라이언트로 세지 않는다", () => {
+    const own = tmuxKillPrompt({ name: "aynx-1", attached: 1, windows: 1 }, false, ko, 1);
+    expect(own.points[0]).toContain("이 앱의 타일 1개");
+    expect(own.points.some((x) => x.includes("다른 클라이언트"))).toBe(false);
+    const mixed = tmuxKillPrompt({ name: "aynx-1", attached: 3, windows: 1 }, false, ko, 1);
+    expect(mixed.points.slice(0, 2)).toEqual([
+      expect.stringContaining("이 앱의 타일 1개"),
+      expect.stringContaining("다른 클라이언트 2개"),
+    ]);
+    // 목록이 낡아 attached 가 앱 타일 수보다 작아도 넘겨 세지 않는다.
+    expect(tmuxKillPrompt({ name: "x", attached: 0, windows: 1 }, false, ko, 2).points).toHaveLength(1);
+  });
+
+  it("타일 머리줄 메뉴 — 서버가 센 이 앱 타일에서 이 타일 몫을 빼고 넘긴다", () => {
+    expect(otherAppTiles({ appTiles: 2 }, true)).toBe(1);
+    expect(otherAppTiles({ appTiles: 1 }, false)).toBe(1);
+    expect(otherAppTiles({ appTiles: 0 }, true)).toBe(0);
+    const s = { name: "shared", attached: 1, windows: 1, appTiles: 1 };
+    const p = tmuxKillPrompt(s, false, ko, otherAppTiles(s, false));
+    expect(p.points[0]).toContain("이 앱의 타일 1개");
+    expect(p.points.some((x) => x.includes("다른 클라이언트"))).toBe(false);
+    const mine = { name: "aynx-1", attached: 2, windows: 1, appTiles: 2 };
+    const q = tmuxKillPrompt(mine, true, ko, otherAppTiles(mine, true));
+    expect(q.points.slice(0, 2)).toEqual([expect.stringContaining("이 타일의 연결도 끝납니다"), expect.stringContaining("이 앱의 타일 1개")]);
+    expect(q.points.some((x) => x.includes("다른 클라이언트"))).toBe(false);
   });
 
   it("영어 글도 같은 갈래", () => {

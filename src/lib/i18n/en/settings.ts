@@ -240,11 +240,6 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "general.web_data.clear": "Clear",
   "general.web_data.clear.confirm": "Really clear",
   "general.web_data.clear.done": "Cleared",
-  "general.project_start.label": "Project start screen",
-  "general.project_start.summary": "With Auto, opening a project or worktree (local or remote) shows the start screen (start new · past conversations) before a shell",
-  "general.project_start.note": "Off always opens the shell directly (for remote, an SSH shell in that folder).",
-  "general.project_start.option.auto": "Auto",
-  "general.project_start.option.off": "Off",
 
   // Privacy — auto-lock when idle
   "notifications.app.subhead": "In-app · OS",
@@ -1424,7 +1419,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "ai.hooks.reinstall": "Reinstall…",
   "ai.hooks.remove": "Remove",
   "ai.hooks.busy": "Working…",
-  "ai.hooks.note": "Once installed, the agent in an AI tile tells this app directly when a turn starts, a tool runs, it waits for input and a turn ends, and the tab's status dot uses that instead of guessing. Agents started outside Aynx are unaffected. For remote (SSH) tiles, install them on that server from the project menu (\"Install … hooks on the server…\").",
+  "ai.hooks.note": "Once installed, the agent in an AI tile tells this app directly when a turn starts, a tool runs, it waits for input and a turn ends, and the tab's status dot uses that instead of guessing. Agents started outside Aynx are unaffected. For remote (SSH) tiles, turn on Enable agents in the host's Agents tab, and they are installed on that server when you connect.",
   "ai.hooks.trust": "{agent} does not run new hooks right away — after installing, open /hooks inside {agent} and approve them once.",
   "ai.hooks.confirm.title": "Install {agent} hooks",
   "ai.hooks.confirm.lead": "This writes two things. Other settings and hooks are left as they are, and installing again keeps a single set.",

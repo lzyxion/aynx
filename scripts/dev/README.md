@@ -628,12 +628,22 @@ node scripts/dev/polish-harness.mjs out-prefix 9225   # <prefix>-snippet-default
 
 ## tmux-kill-harness.mjs — tmux 목록 팝오버의 끄기 단추
 
-`polish-harness.mjs` 의 tmux 판 사본. 스텁 tmux 세션 넷(이 타일 `aynx-1` · 클라이언트 둘 `work` · 빈 `배포` · 끄기를 거절하는 `fail`)으로
-칩 → 목록 → 줄 끝 끄기 → 확인 대화(제목 · 본문 · 점 · 단추 · 첫 포커스 취소) → `ssh_tmux_kill{id, name}`(명령 글자 없음) → 같은 자리에
-다시 열려 목록을 다시 읽는지 · 실패 알림 한 줄 · 이 타일의 세션을 끈 뒤에는 다시 열지 않는지 · 클릭 이후 콘솔 오류 · 예외 0 을 본다.
+`polish-harness.mjs` 의 tmux 판 사본. 스텁 tmux 세션 다섯(이 타일 `aynx-1` · 클라이언트 둘 `work` · 이 앱의 다른 타일 하나 `shared`(`appTiles: 1`) ·
+빈 `배포` · 끄기를 거절하는 `fail`)으로 칩 → 목록 → 줄 끝 끄기 → 확인 대화(제목 · 본문 · 점 · 단추 · 첫 포커스 취소) → `ssh_tmux_kill{id, name}`(명령 글자 없음) → 같은 자리에
+다시 열려 목록을 다시 읽는지 · 이 앱 타일은 "다른 클라이언트" 로 세지 않는지 · 실패 알림 한 줄 · 이 타일의 세션을 끈 뒤에는 다시 열지 않는지 · 클릭 이후 콘솔 오류 · 예외 0 을 본다.
 
 ```bash
-node scripts/dev/run-harness.mjs scripts/dev/tmux-kill-harness.mjs <outdir>   # tmux-kill-{list,confirm,failed,here}.png
+node scripts/dev/run-harness.mjs scripts/dev/tmux-kill-harness.mjs <outdir>   # tmux-kill-{list,confirm,app-tile,failed,here}.png
+```
+
+## tmux-ended-harness.mjs — tmux 를 나온 뒤의 종료 배너
+
+`project-start-harness.mjs` 를 줄인 스텁(원격 tmux 프로젝트 svc · 호스트 dev-01). 타일에 tmux 의 마지막 줄을 먹이고(`__feed`) 깨끗한 `ssh-exit` 를 쏜다.
+`[exited]` → "tmux 세션 NAME 이 끝났습니다" · 프로젝트 타일은 [시작 화면](Enter → 그 자리에 시작 화면 · 새 접속 없음) · 호스트 타일은 [새 세션](옛 [다시 붙기] 길) ·
+`[detached (from session NAME)]` → "에서 뗐습니다…" + [다시 붙기] · 못 읽으면 옛 배너. 터미널 줄은 DOM 렌더러로 읽는다(`terminal.webgl = false`).
+
+```bash
+node scripts/dev/run-harness.mjs tmux-ended-harness.mjs <outdir>   # tmux-ended-{project,detached,host,unknown}.png
 ```
 
 ## connect-diag-harness.mjs — 접속 실패 갈래마다 배너를 읽고, SSH 이름 카드를 확인한다
@@ -952,7 +962,7 @@ PAGE_PORT=1441 node scripts/dev/run-history-harness.mjs <outdir> 9273
 (docs/log/2026-09-24-projects.md). `projects_list` 에 로컬 하나·원격 하나를 심는다. 독은
 `Ctrl+Shift+J`(프로젝트 독)로 연다 — 호스트 독(`Ctrl+Shift+H`)에는 프로젝트가 **없어야** 맞다(①).
 확인은 앱 확인 상자(`app/confirm-dialog` — 10-16 에 OS 상자를 대신했다)다: 하네스가 `currentConfirm()` 으로 읽고
-`answerConfirm()` 으로 답한다(삭제 · 원격 훅 설치). 독 목록은 이름순(`compareNames` — 로캘 기본)이라 ⑤ 에서 만든
+`answerConfirm()` 으로 답한다(삭제 · 일하는 타일 닫기 · 옛 판 훅 다시 설치). 호스트 dev-01 은 에이전트 활성화를 정해 둔다(`agent`) — 정하지 않으면 원격 AI 시작이 묻는다. 독 목록은 이름순(`compareNames` — 로캘 기본)이라 ⑤ 에서 만든
 `새 프로젝트`(N1)는 ko 로캘이면 맨 위 · en 이면 맨 아래 — 하네스가 같은 비교로 기대 모양을 고른다(2026-11-21).
 
 ```bash
@@ -1248,7 +1258,15 @@ PAGE_PORT=1436 node scripts/dev/project-start-harness.mjs <outdir> 9252
   헤더 없음 · 키보드가 안에) · 호버는 단추만 옮긴다 · ↓ Enter · Shift+Enter · S(ㄴ) C X R · 단추 클릭 — 전부 같은 탭 ·
   같은 자리 · 제목 그대로 · Shift+S 무시 · 분할 안은 그 칸만 · 열림 줄 → 그 타일 · 대화 0 · 원격 → 곧장 · 재개가 갈
   자리 1–4(`openConversationById` — 대시보드·팔레트와 같은 함수) · 0 이 되어도 화면 유지 · 저장 짐에 주소만(제목 없음) ·
-  설정 off · 예외 0.
+  예외 0.
+- ②-b 에이전트 활성화 한 번 묻기: 스텁 `list_hosts` · `get_host_meta` · `set_host_meta` 가 `window.__hostAgent` 하나를 읽고 쓴다(null = 정하지 않음).
+  원격 [Claude Code] → 상자(제목 · 단추 셋 · 첫 포커스 · 설치 경로 두 줄)만 서고 아무것도 안 열림 · [취소] = 쓰기 · 열기 없음 · [그냥 시작] =
+  `agent: false` 를 쓰고 SSH 타일 · 둘째 시작은 묻지 않음 · [켜고 시작] = `agent: true` 가 `open_ssh_session` 보다 먼저. PNG `pstart-agent-ask.png`.
+- Ⓡ 실행 중인 세션: 원격 · tmux 프로젝트 `svc`(P5 · `~/svc`)를 더 심었다. 스텁 `ssh_tmux_runs` 는 `window.__runs`(`{checked, rows}`)를 그대로 돌려주고,
+  `ssh_tmux_kill` 은 그 줄을 지운다. `open_ssh_session` 은 `attachOnly` 로 `window.__gone` 의 이름에 붙으면 그 줄을 지우고 `{kind:'other', message:'[tmux-gone] …'}` 로 거절한다.
+  단언: 칸이 새로 시작 위 · 첫 줄 선택 · 칩 · [열기]는 고른 줄에만 · Enter = `open_ssh_session{attachOnly, tmuxName, streamId = 기록 스트림}` 인 SSH 타일 ·
+  이 앱에서 열림 = 그 타일로(새 접속 없음) · 쥔 타일이 있으면 새 스트림 · 끝난 세션 = 알림 + 같은 자리 시작 화면 + 그 줄 빠짐 · 확인 전 = 머리 · 칩 · 안내 줄 · ⋯ 없음 ·
+  ⋯ [세션 끄기] = 확인 창 뒤 `ssh_tmux_kill` · 장부가 비었거나 tmux 끈 원격(api) · 로컬이면 칸 없음(뒤의 둘은 묻지도 않는다). PNG `pstart-runs.png` · `pstart-runs-unchecked.png`.
 - 숨은 탭의 시작 화면도 DOM 에 있다 — 단언은 **보이는 것**(`getClientRects().length > 0`)만 본다.
 
 - 2026-09-27 부터 대화가 0 인 프로젝트(quiet)도 시작 화면이 선다 — ② 는 "그래도 시작 화면 · Enter = 기본 셸" 을 본다
@@ -1270,9 +1288,8 @@ PAGE_PORT=1487 node scripts/dev/folder-convos-harness.mjs <outdir> 9297
 - 단언: 부팅에 목록을 읽지 않음 · 상태바 칸(배지 · 흐림 없음 · 말풍선 · `messages-square` 아이콘 · 포커스가 옮겨도 안 읽음) · `Ctrl+Shift+Y` → 팔레트 자리(칩 ·
   ⎇ · 첫 줄 · 줄 모양) · Tab · 거르기 · Enter = 같은 탭 옆 분할(방향 · 포커스 · 빛남) · 열림 → 그 타일 · Shift+Enter · Ctrl+Enter ·
   밖에서 열림 묻기 · ⋯ 메뉴(단축키 글자 · 아이콘) · 같은 키 토글 · 팔레트 줄 · 빈 상태 둘 · 0 이어도 흐림 없음 · 탭 폴백 · 모든 대화 · 시작 화면(대화 0 ·
-  빈 워크트리 칩/단추 · 새 워크트리 · off) · 저장 짐에 제목 없음 · 예외 0.
-- 프로젝트를 여는 길 자체를 보는 판(projects · launcher · palette · agent-board)은 `load_settings` 에 `start_screen = "off"` 를
-  싣는다 — 시작 화면은 이 판과 project-start 판이 본다.
+  빈 워크트리 칩/단추 · 새 워크트리) · 저장 짐에 제목 없음 · 예외 0.
+- 시작 화면을 끄는 설정은 없다(2026-12-10) — 프로젝트 · 워크트리를 여는 판은 시작 화면에서 글자 키나 단추로 셸 · AI 를 띄운 뒤 이어 본다.
 
 ## remote-convos-harness.mjs — 원격 지난 대화 (원격 시작 화면 · SSH 타일의 Ctrl+Shift+Y · 대시보드 "어디서" · 원격 기록 보기)
 
@@ -1472,7 +1489,7 @@ visible 이 아닌 조상의 **자르는 사각형**(padding box · clip 축은 
 ## new-shell-cwd-harness.mjs — 새로 여는 셸·AI 타일이 뜰 폴더
 
 `folder-convos-harness.mjs` 스텁의 줄임판 (docs/log/2026-09-27-new-terminal-cwd.md). 셸 둘(pwsh · cmd) · AI CLI 하나 ·
-로컬 프로젝트 aynx(`C:\src\proj`) · 원격 프로젝트 api, 설정 `[ai] start_dir = D:\ai-home` · `start_screen = "off"`.
+로컬 프로젝트 aynx(`C:\src\proj`) · 원격 프로젝트 api, 설정 `[ai] start_dir = D:\ai-home`.
 
 ```bash
 npx vite --port 1517 --strictPort

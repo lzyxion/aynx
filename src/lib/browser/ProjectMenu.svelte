@@ -13,7 +13,6 @@
     openProjectInNewWorktree,
     openProjectWorktree,
     openProjectWorktreeHere,
-    installRemoteHooks,
     removeRemoteHooks,
     revealWorktree,
     runProjectSetupScript,
@@ -522,16 +521,6 @@
         <div class="ctx-sep menu-sep" role="separator"></div>
       {/if}
       {#each remoteHookTargets() as target (target.id)}
-        <button
-          type="button"
-          class="ctx-item menu-row"
-          role="menuitem"
-          data-project-action="hooksInstall"
-          data-hook-agent={target.id}
-          onclick={() => onProject((p) => installRemoteHooks(p, target))}
-        >
-          {t("app.projects.hooks.install", { agent: target.display })}
-        </button>
         <button
           type="button"
           class="ctx-item menu-row"

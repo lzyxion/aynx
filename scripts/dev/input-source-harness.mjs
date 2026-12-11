@@ -44,7 +44,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
     list_ai_clis: [],
     load_snippets: null, save_snippets: null, save_settings: null,
-    load_settings: { projects: { start_screen: 'off' }, terminal: { webgl: false } },
+    load_settings: { terminal: { webgl: false } },
     host_history_list: {}, projects_list: [],
     session_stats: { bytes: 0 }, local_cwd: null,
     report_session: null, update_session_context: null, push_session_block: null,

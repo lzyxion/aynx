@@ -12,12 +12,12 @@ This guide explains the **Projects section** of the launcher dock (`Ctrl+Shift+H
 A project is **one** repository folder with a name. It is either local (this PC) or a folder on a remote host. Projects are a global list, visible from every workspace. A workspace is a screen board that remembers the layout of tabs and tiles.
 
 - **Open** (Enter or double-click, and the same from the start screen, palette and favorites): If the current workspace has a tile at that location, the app goes to the most recently focused such tile. If not, it opens in a new tab. A current tab that holds only one empty general start tile is reused.
-- **Open in this tab** (Ctrl+Enter): Opens as a tile next to the active tile. The project start screen follows its setting.
+- **Open in this tab** (Ctrl+Enter): Opens the project start screen as a tile next to the active tile.
 - The dock and the start screen list projects open in the current workspace first. In the dock, a small green dot means open here, and a dim name badge `workspace name ↗ +N` means open elsewhere. Existing agent status dots are kept separately.
 - Right-click **Go to open location (name)** goes to that workspace and its tab and tile.
 - Location is calculated from the host and the folder. The current folder reported by the shell takes priority, and the start folder is used if that is unknown. The basis is the deepest location among paths under projects and known worktrees.
 
-- Opening starts a tile in that folder along with the project's **agent** (Claude Code by default for a new project). With [None (shell)], only a shell starts in that folder. The agent starts the same way as an AI tile, so the extra arguments in Settings › AI agents apply as they are.
+- Opening shows the [project start screen](#project-start), where you choose what to start in that folder. The agent starts the same way as an AI tile, so the extra arguments in Settings › AI agents apply as they are.
 - A local project opens with the shell in the [Shell] field (the default shell if empty). A local path must be absolute.
 - A remote project opens as an SSH tile on that host, and the path may use `~/…`.
 - **Removing** a project only takes it off the list. The folder and worktrees stay on disk, and open tiles stay as they are. What goes with it is the project's settings (agent, shell, worktree folder), the setup script, and the per-worktree script run records. The confirmation dialog shows that list.
@@ -44,7 +44,7 @@ At the top of the add dialog, choose either [Existing folder] or [Create new] (t
 <a id="project-icon"></a>
 ### Icon and color
 
-The add and edit dialogs have three pages, chosen from the left menu: **General** (how to add, name, location, host, path, agent, shell/tmux), **Worktrees** (worktree folder, setup script) and **Appearance** (icon → color). If saving is blocked, the dialog moves to the page holding the field to fix, and a red dot appears on that page in the left menu.
+The add and edit dialogs have three pages, chosen from the left menu: **General** (how to add, name, location, host, path, shell/tmux), **Worktrees** (worktree folder, setup script) and **Appearance** (icon → color). If saving is blocked, the dialog moves to the page holding the field to fix, and a red dot appears on that page in the left menu.
 
 The [Appearance] page has the same two fields (icon → color) as the host form's [Appearance] tab and the folder edit dialog. The chosen icon appears on the project dock's row, the command palette, the favorites dock, the projects section of the start page, and the header of the project start screen. If empty, it is the **same default folder as host dock folders** (the same theme color). If you set only a color, that folder takes on the color. Color applies only to basic (single-color) icons and default folders, and logos and emoji keep their own colors.
 
@@ -64,7 +64,11 @@ When you choose a path with [Existing folder] (Browse, leaving the field, or pau
 <a id="project-agent"></a>
 ### Agent
 
-Choose the agent that starts when the project opens: [Claude Code], [Codex] or [None (shell)] — local projects also offer [Antigravity]. Extra arguments (`--model` and so on) are not set here but in the per-agent extra arguments field in Settings › AI agents (they are added to all terminal AI tiles and resumes — not to chat tiles, whose permissions you pick with the tile's mode chip).
+The dialog has no agent field. You choose what to start on the [start screen](#project-start), and the project remembers the AI agent you last started there in a new conversation. Starting a shell or resuming a past conversation does not change it. The remembered agent is the default button on the start screen. It also starts by itself in the two places that skip the start screen: when you create a new remote worktree, and when you create a new local worktree with a setup script.
+
+- A new project starts with the first AI agent the app offers, the same one a new AI tile would start. If none is installed, it has no agent, and those two places open a shell. Agents turned off in Settings › AI agents are skipped.
+- A remote project only remembers agents that run on a server. [Antigravity] runs locally only.
+- Extra arguments (`--model` and so on) are set in the per-agent extra arguments field in Settings › AI agents. They are added to all terminal AI tiles and resumes, but not to chat tiles, whose permissions you pick with the tile's mode chip. A remote project does not use them: its agent gets the host's own [extra arguments](hosts.md#host-agent-args), and only while that host has [Enable agents](hosts.md#host-agent-enable) on.
 
 - The old **start command** field no longer exists. Commands written there were moved as follows:
 
@@ -180,13 +184,27 @@ The `+` on the right of a project row (`Insert` on the keyboard, or [Open in new
 ## Agent hooks
 
 <a id="agent-hooks"></a>
-### Installing remote hooks
+### Remote hooks
 
-[Install {agent} hooks on the server…] in a remote project's menu installs status-signal hooks for Claude Code or Codex on that server (the tile's status dot and notifications are driven by this signal). [Remove {agent} server hooks] deletes only the entries the app added.
+On a server, the status-signal hooks for Claude Code and Codex (which drive the tile's status dot and notifications) are installed by the host's [Enable agents](hosts.md#host-agent-enable) switch, each time you connect. The first time you start an AI on a host where that switch was never set, the app asks once (see [below](#agent-enable-ask)).
 
-- A connected session is needed to install or remove them.
+[Remove {agent} server hooks] in a remote project's menu deletes only the entries the app added, together with that agent's PATH shim.
+
+- A connected session is needed to remove them.
 - **Agents already running must be restarted** for new hooks to apply.
 - Local hooks (this PC) are installed in Settings › AI agents.
+
+<a id="agent-enable-ask"></a>
+### Enable agents question
+
+When you start an AI on a remote host whose Enable agents is not set anywhere (not in the host, its preset or `[defaults]`), a dialog asks once before anything opens. It lists what would be installed in your account on that server.
+
+- **[Enable and start]** saves `agent = true` for that host, then starts the AI. The connection then installs the hooks and the PATH shims.
+- **[Just start]** saves `agent = false` for that host and starts the AI without them.
+- **[Cancel]** (or `Esc`) starts nothing and saves nothing, so the question comes back next time.
+- After either answer the host is not asked again. The choice applies to every project and tile on that host, and you can change it in the host form's Agents tab.
+- It asks only when you start an AI: a new AI from the start screen, resuming or forking a remote conversation, a new remote worktree that starts the remembered agent, a tab template with an AI tile on such a host (once per host; cancelling opens nothing), and splitting a remote AI tile. Starting a shell, quick connect, restoring tabs and reconnecting do not ask.
+- If saving fails, the app tells you and still starts the AI.
 
 <a id="agent-status-dot"></a>
 ### Agent status dot
@@ -218,9 +236,9 @@ If an agent sends signals from an old version of the hook script, the app notifi
 
 ![A project start screen with past conversations in this worktree](../images/guides/project-start.png)
 
-When you open a project (or worktree), the start screen appears first instead of a shell, with past conversations from that folder, one per row (this can be turned off in Settings › General › Project start screen). Remote projects work the same way, except that when **creating** a new remote worktree, the SSH tile opens straight away (a new local worktree with a setup script also goes straight to that tile).
+When you open a project (or worktree), the start screen appears first instead of a shell, with past conversations from that folder, one per row. Remote projects work the same way, except that when **creating** a new remote worktree, the SSH tile opens straight away (a new local worktree with a setup script also goes straight to that tile).
 
-- **Start new** row — Shell (`S`), Claude Code (`C`), Codex (`X`). **The project's agent is the default button** (the shell if it has none). If you have not selected a past conversation row, focus is on it, so one `Enter` starts it.
+- **Start new** row — Shell (`S`), Claude Code (`C`), Codex (`X`). **The agent last started here is the default button** (the shell if there is none). If you have not selected a past conversation row, focus is on it, so one `Enter` starts it.
 
 - **[Resume]** (`Enter`) — Continues that conversation in that folder.
 - **[Continue in new conversation]** (`Shift+Enter`) — Leaves the original as it is and continues in a new conversation.
@@ -237,3 +255,16 @@ A remote project's conversations are read through **an SSH tile attached to that
 
 - If no tile is attached, "No connection to {host} — not read yet" appears. Starting from this screen opens a connection, and once attached, the conversations are read.
 - If the connection drops while viewing a conversation record, nothing more can be read. Open it again when that host's SSH tile reattaches.
+
+<a id="project-start-runs"></a>
+### Running sessions
+
+A remote project with [tmux](#project-tmux) on shows **Running sessions** above Start new: the tmux sessions the app started in this folder (each worktree has its own list). Sessions you made by hand, other folders and other projects never appear. A session leaves the list when it ends on the server; closing its tile does not remove it.
+
+- Each row shows the agent (or shell), the session name and how long it has been running as `HH:MM`, such as `01:32`.
+- The first row is selected when the screen opens, so one `Enter` goes back to it. `↑↓` moves through these rows and the past conversations together.
+- **[Open]** (`Enter`) opens a new SSH tile in place that attaches to that session only. It never creates a new session and never detaches anyone else who is watching it. If no tile is using the session's original stream, the new tile takes it over, so the agent's status dot and alerts come back to this tile.
+- **Open in this app** — A tile in this app is already attached. [Open] goes to that tile (and brings its window forward) instead of opening another one.
+- **Idle** · **Attached · {n} clients** — Nobody is watching, or {n} clients outside this app are. Opening joins them.
+- **Not checked** — There is no connection to the host yet, so the list is the app's record. Opening connects and checks first. If the session has already ended, the screen stays as it was, a notice says so and the row is removed.
+- **⋯ › End session** — Ends the tmux session after the same confirmation as the tile header's tmux menu. Tiles in this app attached to it are counted as this app's tiles, not as other clients. It appears only after the list has been checked on the server.

@@ -85,6 +85,16 @@ export function offeredAiClis(
   return withoutDisabled(offered, (c) => c.id, disabled);
 }
 
+/** 프로젝트 시작 화면의 AI 단추 — 원격은 서버에 무엇이 깔렸는지 몰라 원격을 받는 CLI 를 다 세운다. 감지가 비었으면 [`offeredAiClis`] 의 폴백 */
+export function projectOfferedAiClis(
+  clis: readonly AiCli[],
+  disabled: readonly string[],
+  remote: boolean,
+): { command: string; id: string; name: string }[] {
+  if (!remote || clis.length === 0) return offeredAiClis(clis, disabled);
+  return withoutDisabled(clis.filter(remoteCapable), (c) => c.id, disabled).map((c) => ({ id: c.id, command: c.command, name: c.name }));
+}
+
 export async function listAiClis(): Promise<AiCli[]> {
   try {
     const clis = await invoke<AiCli[]>("list_ai_clis");

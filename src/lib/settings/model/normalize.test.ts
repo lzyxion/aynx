@@ -58,7 +58,6 @@ describe("기본값 왕복", () => {
       hosts: {},
       files: {},
       web: {},
-      projects: {},
       dock: {},
       plans: {},
       updates: {},

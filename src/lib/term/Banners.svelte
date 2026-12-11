@@ -1,5 +1,7 @@
 <script lang="ts" module>
   // 터미널 타일 위쪽의 막대들 — 모두 같은 `.reco` 상자다. 상태와 손잡이는 `Terminal.svelte`(세션 수명)에 있다.
+  import type { TmuxEnd } from "./tmux-end";
+  import type { RunBack } from "$lib/tmux-runs";
 
   export interface Reconnect {
     /** 1부터 */
@@ -27,8 +29,14 @@
     hint?: string | null;
     /** 첫 접속 실패 — 문구만 가른다("종료" 는 붙었던 적이 있어야 할 수 있는 말이다) */
     unopened?: boolean;
-    /** tmux 타일의 정상 종료 — 떼었는지 끝냈는지 화면으로는 못 가르니 배너는 어느 쪽이든 참인 말만 한다. `unopened` 와 배타적 */
+    /** tmux 타일의 정상 종료. `unopened` 와 배타적 */
     tmuxExit?: boolean;
+    /** tmux 의 마지막 줄로 가른 끝(`term/tmux-end.ts`) — 없으면 못 읽었다. 배너는 어느 쪽이든 참인 옛 말을 한다 */
+    tmuxEnd?: TmuxEnd;
+    /** `tmuxEnd` 와 함께 — 배너에 보이는 세션 이름 */
+    tmuxName?: string;
+    /** 끝난 세션(`exited`)의 첫 단추가 [시작 화면] 으로 돌아갈 자리. 없으면 [새 세션](= 옛 [다시 붙기]) */
+    tmuxBack?: RunBack | null;
   }
 
   export type WorktreePrepBar =
@@ -238,17 +246,26 @@
   </div>
 {/if}
 
-<!-- 두 버튼의 문구가 Enter · Ctrl+D 키를 그대로 말한다 — 죽은 타일에서만 도는 키라 안 적으면 아무도 못 찾는다 -->
+<!-- 두 버튼의 문구가 Enter · Ctrl+D 키를 그대로 말한다 — 죽은 타일에서만 도는 키라 안 적으면 아무도 못 찾는다. Enter = 첫 단추(`reconnectEnded`) -->
 {#if ended}
-  <div class="reco glass-raised" role="status">
+  {@const exited = ended.tmuxEnd === "exited"}
+  <div class="reco glass-raised" role="status" data-tmux-end={ended.tmuxEnd ?? null}>
     <div class="row">
       <span class="head">
         {#if ended.connecting}
-          {ended.tmuxExit
-            ? tr("pane.banner.ended.reattaching")
-            : ended.unopened
-              ? tr("pane.banner.ended.connecting")
-              : tr("pane.banner.ended.reconnecting")}
+          {exited
+            ? tr("pane.banner.ended.connecting")
+            : ended.tmuxExit
+              ? tr("pane.banner.ended.reattaching")
+              : ended.unopened
+                ? tr("pane.banner.ended.connecting")
+                : tr("pane.banner.ended.reconnecting")}
+        {:else if exited}
+          {tr("pane.banner.ended.tmux.exited.before")}<code>{ended.tmuxName}</code>{tr("pane.banner.ended.tmux.exited.after")}
+        {:else if ended.tmuxEnd === "detached"}
+          {tr("pane.banner.ended.tmux.detached.before")}<code>{ended.tmuxName}</code>{tr(
+            "pane.banner.ended.tmux.detached.after",
+          )}
         {:else if ended.tmuxExit}
           {tr("pane.banner.ended.tmux.before")}<Keys combo="Ctrl+B d" size="sm" />{tr(
             "pane.banner.ended.tmux.after",
@@ -265,11 +282,15 @@
         class="act btn btn-sm btn-secondary"
         disabled={ended.connecting}
         onclick={() => void reconnectEnded()}
-        >{ended.tmuxExit
-          ? tr("pane.banner.ended.reattach")
-          : ended.unopened
-            ? tr("pane.banner.ended.retry")
-            : tr("pane.banner.ended.reconnect")}</button
+        >{exited
+          ? ended.tmuxBack
+            ? tr("pane.banner.ended.startScreen")
+            : tr("pane.banner.ended.newSession")
+          : ended.tmuxExit
+            ? tr("pane.banner.ended.reattach")
+            : ended.unopened
+              ? tr("pane.banner.ended.retry")
+              : tr("pane.banner.ended.reconnect")}</button
       >
       <button type="button" class="act btn btn-sm btn-ghost" onclick={() => onclose?.()}>
         {tr("pane.banner.ended.close")}
@@ -350,6 +371,11 @@
 
   .reco.lost .head {
     white-space: normal;
+  }
+
+  .reco .head code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
   }
 
   /* `act` 는 표식이다 — 검증 도구가 `.reco .act` 로 찾는다 */

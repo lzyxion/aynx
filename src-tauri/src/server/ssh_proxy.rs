@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 use super::client;
+use super::ipc::frame::TMUX_RUNS_PROTOCOL;
 use super::ipc::Grade;
 use super::proxy::{call, lease_body, route_abandon, route_drop, route_pending, route_pin};
 use crate::i18n::{self, tr, Lang};
@@ -69,10 +70,22 @@ pub async fn open_ssh_session(
     no_tmux: Option<bool>,
     force_tmux: Option<bool>,
     stream_id: Option<String>,
+    attach_only: Option<bool>,
     on_data: Channel<InvokeResponseBody>,
     cols: u16,
     rows: u16,
 ) -> Result<SshOpenResult, SshOpenError> {
+    let attach_only = attach_only.unwrap_or(false);
+    // 옛 서버는 `attachOnly` 를 버리고 없는 세션을 새로 만든다 — 보내지 않는다.
+    if attach_only && client::negotiated_protocol().is_some_and(|p| p < TMUX_RUNS_PROTOCOL) {
+        return Err(SshOpenError::other(crate::errors::with_reason(
+            crate::errors::SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 실행 중인 세션을 열 수 없습니다. 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot open running sessions. Restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        )));
+    }
     let label = webview.window().label().to_string();
     let seen = crate::reap::generation(&label);
     let stream = stream_id.unwrap_or_else(anonymous_stream);
@@ -89,6 +102,7 @@ pub async fn open_ssh_session(
         "noTmux": no_tmux,
         "forceTmux": force_tmux,
         "stream": stream,
+        "attachOnly": attach_only,
         "window": label,
         "cols": cols,
         "rows": rows,
@@ -119,6 +133,32 @@ pub async fn open_ssh_session(
         return Err(SshOpenError::other(crate::reap::window_gone_message()));
     }
     Ok(opened)
+}
+
+/// 프로젝트 시작 화면의 "실행 중인 세션" — 앱이 이 호스트 · 이 폴더에 만든 tmux 세션. `session_id` 는 그 호스트에 이미 붙은 타일의 세션이고
+/// 없으면 확인 전 줄만 온다(새 접속을 열지 않는다). 옛 서버면 빈 목록.
+#[tauri::command]
+pub async fn ssh_tmux_runs(alias: String, folder: String, session_id: Option<u32>) -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < TMUX_RUNS_PROTOCOL) {
+        return Ok(json!({ "checked": false, "rows": [] }));
+    }
+    call(
+        Grade::Write,
+        "tmux_runs",
+        json!({ "alias": alias, "folder": folder, "session": session_id }),
+    )
+    .await
+}
+
+/// 타일이 tmux 의 `[exited]` 를 읽었다 — 그 세션을 장부에서 뺀다(접속이 닫혀 서버 목록으로 맞출 수 없다). 지우기만 하고 옛 서버면 아무것도 하지 않는다.
+#[tauri::command]
+pub async fn ssh_tmux_ended(alias: String, name: String) -> Result<(), String> {
+    if client::negotiated_protocol().is_some_and(|p| p < TMUX_RUNS_PROTOCOL) {
+        return Ok(());
+    }
+    call(Grade::Write, "tmux_ended", json!({ "alias": alias, "name": name }))
+        .await
+        .map(|_| ())
 }
 
 #[tauri::command]

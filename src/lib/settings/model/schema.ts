@@ -243,10 +243,6 @@ export interface FilesPrefs {
   auto_refresh?: boolean | null;
 }
 
-export interface ProjectsPrefs {
-  start_screen?: string;
-}
-
 export interface WebPrefs {
   /** 안 정함 = 브라우저 타일 */
   open_links?: string;
@@ -297,7 +293,6 @@ export interface AppSettings {
   hosts: HostsPrefs;
   files: FilesPrefs;
   web: WebPrefs;
-  projects: ProjectsPrefs;
   dock: DockPrefs;
   plans: PlansPrefs;
   updates: UpdatesPrefs;

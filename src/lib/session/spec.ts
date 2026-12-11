@@ -307,6 +307,11 @@ export interface PaneSpec {
   historyStreamId?: string;
   /** `host` 가 있으면 `folder` 는 서버 경로다 — 이 PC 의 폴더로 쓰면 안 된다 */
   startProject?: { projectId: string; folder: string; host?: string };
+  /**
+   * 1회용 — 시작 화면의 "실행 중인 세션" 으로 연 타일. 첫 열기만 기록된 세션(`tmux`)에 붙기만 하고(없으면 만들지 않는다), 끝나 있으면 이 시작 화면으로
+   * 되돌아간다. 재연결은 평소 길이다. 저장하지 않는다.
+   */
+  tmuxAttach?: { projectId: string; folder: string; host: string };
   /** 칸을 고칠 때는 객체를 통째로 새로 단다 — 분할 복제가 같은 객체를 나눠 든다(`diff` · `query` · `run` · `producer` · `chat` · `web` 도 같다) */
   branchGraph?: { projectId: string; branch?: string; name?: string };
   diff?: DiffSpec;

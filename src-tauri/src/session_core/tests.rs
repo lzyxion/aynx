@@ -616,3 +616,19 @@ fn a_lease_on_a_gone_conn_is_left_detached() {
     core.attach("live", None, "main", false).expect("붙기");
     assert!(!core.set_lease_conn("live", 99));
 }
+
+#[test]
+fn reserve_unheld_refuses_any_entry_even_an_ended_one() {
+    let mut core = Core::default();
+    core.reserve_unheld(S).expect("아무도 쥐지 않은 스트림");
+    assert_eq!(core.reserve_unheld(S), Err(CoreError::Busy), "진행 중인 열기");
+    assert!(core.holds_stream(S), "예약도 쥔 것이다");
+    core.unreserve(S);
+    assert!(!core.holds_stream(S));
+    opened(&mut core, S, 1, "main");
+    assert_eq!(core.reserve_unheld(S), Err(CoreError::Alive));
+    assert!(!core.exited(Kind::Local, 1, None, 10).unwrap().removed);
+    // 붙은 채 끝난 항목은 그 타일이 아직 화면에 있다 — 일반 예약은 덮지만 이어받기는 받지 않는다.
+    assert_eq!(core.reserve_unheld(S), Err(CoreError::Alive));
+    core.reserve(S).expect("일반 열기는 끝난 스트림을 다시 연다");
+}

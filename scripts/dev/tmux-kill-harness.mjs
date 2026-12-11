@@ -1,5 +1,5 @@
 // Headless harness: tmux 세션 목록 팝오버의 **끄기 단추**(2026-10-27) — 칩 → 목록 → 줄 끝 끄기 → 확인 대화 →
-// `ssh_tmux_kill` 인자 · 목록 다시 읽기 · 실패 알림 · 이 타일이 붙은 세션의 글 · 콘솔 오류 없음.
+// `ssh_tmux_kill` 인자 · 목록 다시 읽기 · 실패 알림 · 이 타일이 붙은 세션의 글 · 이 앱의 다른 타일(`appTiles`)은 다른 클라이언트로 세지 않음 · 콘솔 오류 없음.
 // `polish-harness.mjs` 의 tmux 판 사본 — 스텁 표와 시나리오만 다르다.
 //
 //   node scripts/dev/run-harness.mjs scripts/dev/tmux-kill-harness.mjs <outdir>
@@ -30,11 +30,13 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
   let nextSession = 100;
   const now = Math.floor(Date.now() / 1000);
   // 서버의 tmux 세션 — 끄기가 성공하면 이 표에서 빠진다(다시 읽은 목록이 줄어드는지 본다).
+  // appTiles = 세션 서버가 센 이 앱 타일 수(이 타일 몫 포함).
   window.__tmux = [
-    { name: 'aynx-1', windows: 2, attached: 1, created: now - 3600 },   // 이 타일이 붙은 세션
-    { name: 'work', windows: 3, attached: 2, created: now - 7200 },     // 다른 클라이언트 둘
-    { name: '배포', windows: 1, attached: 0, created: now - 120 },
-    { name: 'fail', windows: 1, attached: 0, created: now - 60 },       // 스텁이 끄기를 거절한다
+    { name: 'aynx-1', windows: 2, attached: 1, created: now - 3600, appTiles: 1 },   // 이 타일이 붙은 세션
+    { name: 'work', windows: 3, attached: 2, created: now - 7200, appTiles: 0 },     // 다른 클라이언트 둘
+    { name: 'shared', windows: 1, attached: 1, created: now - 1800, appTiles: 1 },   // 이 앱의 다른 타일(다른 창) 하나
+    { name: '배포', windows: 1, attached: 0, created: now - 120, appTiles: 0 },
+    { name: 'fail', windows: 1, attached: 0, created: now - 60, appTiles: 0 },       // 스텁이 끄기를 거절한다
   ];
   const answers = {
     list_hosts: { hosts: [{ name: 'web-01', host_name: '10.0.0.1', user: 'deploy', port: 22, meta: { tags: [], forwards: [], tmux: true } }], warnings: [] },
@@ -102,8 +104,8 @@ const killSel = (name) => `.tmuxmenu [data-tmux-kill="${name}"]`;
 console.log("open popover:", await click("[data-tmux-menu-btn]"));
 await sleep(900);
 want("팝오버가 떴다", await menuOpen(), true);
-want("네 줄", await rowNames(), ["aynx-1", "work", "배포", "fail"]);
-want("줄마다 끄기 단추", await ev(`document.querySelectorAll('.tmuxmenu [data-tmux-kill]').length`), 4);
+want("다섯 줄", await rowNames(), ["aynx-1", "work", "shared", "배포", "fail"]);
+want("줄마다 끄기 단추", await ev(`document.querySelectorAll('.tmuxmenu [data-tmux-kill]').length`), 5);
 want("남의 줄 툴팁", await ev(`document.querySelector('${killSel("배포")}')?.title`), "'배포' 세션을 끕니다 (tmux kill-session — 확인을 먼저 묻습니다)");
 want("이 타일 줄 툴팁", await ev(`document.querySelector('${killSel("aynx-1")}')?.title.includes('이 타일의 연결도 끝납니다')`), true);
 console.log("capture:", await shot("tmux-kill-list.png"));
@@ -136,13 +138,22 @@ const k1 = await ev(`JSON.stringify(window.__kills())`);
 want("ssh_tmux_kill 인자(이름만 — 명령 글자 없음)", JSON.parse(k1).map((a) => [typeof a.id, a.name, Object.keys(a).sort()]), [["number", "배포", ["id", "name"]]]);
 want("끈 뒤 팝오버가 다시 열렸다", await menuOpen(), true);
 want("끈 뒤 목록을 다시 읽었다", (await ev(`window.__count('ssh_tmux_list')`)) > lists, true);
-want("목록에서 빠졌다", await rowNames(), ["aynx-1", "work", "fail"]);
+want("목록에서 빠졌다", await rowNames(), ["aynx-1", "work", "shared", "fail"]);
 
 // ④ 다른 클라이언트가 붙은 세션 — 글에 그 수
 console.log("kill work:", await click(killSel("work")));
 await sleep(600);
 const d2 = await dialog();
 want("다른 클라이언트 문구", d2?.points, ["다른 클라이언트 2개가 붙어 있습니다 — 그 화면도 함께 끝납니다.", "창 3개 · 되돌릴 수 없습니다."]);
+await click("[data-confirm-choice=Cancel]");
+await sleep(900);
+
+// ④b 이 앱의 다른 타일이 붙은 세션 — 그 타일은 "다른 클라이언트" 로 세지 않는다(세션 서버가 센 `appTiles`)
+console.log("kill shared:", await click(killSel("shared")));
+await sleep(600);
+const d2b = await dialog();
+want("이 앱 타일 문구 · 다른 클라이언트 없음", d2b?.points, ["이 앱의 타일 1개가 이 세션을 보고 있습니다. 끄면 그 타일의 연결도 끝납니다.", "창 1개 · 되돌릴 수 없습니다."]);
+console.log("capture:", await shot("tmux-kill-app-tile.png"));
 await click("[data-confirm-choice=Cancel]");
 await sleep(900);
 
@@ -154,7 +165,7 @@ await sleep(1200);
 want("실패 알림", await ev(`[...document.querySelectorAll('.toast .text')].map(e => e.textContent.trim()).find(s => s.includes('fail')) ?? null`),
   "tmux 세션을 끄지 못했습니다: can't find session: =fail");
 want("실패 뒤에도 팝오버가 다시 열렸다", await menuOpen(), true);
-want("실패한 세션은 목록에 남는다", await rowNames(), ["aynx-1", "work", "fail"]);
+want("실패한 세션은 목록에 남는다", await rowNames(), ["aynx-1", "work", "shared", "fail"]);
 console.log("capture:", await shot("tmux-kill-failed.png"));
 
 // ⑥ 이 타일이 붙은 세션 — 제목 · 단추 · 첫 점이 다르고, 끄면 다시 열지 않는다
@@ -163,7 +174,7 @@ await sleep(600);
 const d3 = await dialog();
 want("이 타일 제목", d3?.title, "이 타일의 tmux 세션 끄기");
 want("이 타일 단추", d3?.ok, "끄고 이 타일도 끝내기");
-want("이 타일 점(자기 몫은 다른 클라이언트로 세지 않는다)", d3?.points, ["이 타일이 지금 붙어 있는 세션입니다 — 끄면 이 타일의 연결도 끝납니다.", "창 2개 · 되돌릴 수 없습니다."]);
+want("이 타일 점(자기 몫은 다른 클라이언트로도 이 앱 타일로도 세지 않는다)", d3?.points, ["이 타일이 지금 붙어 있는 세션입니다 — 끄면 이 타일의 연결도 끝납니다.", "창 2개 · 되돌릴 수 없습니다."]);
 console.log("capture:", await shot("tmux-kill-here.png"));
 await click("[data-confirm-choice=Ok]");
 await sleep(1200);

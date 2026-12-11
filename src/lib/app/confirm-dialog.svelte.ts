@@ -64,10 +64,19 @@ export interface HookInstallDetail {
   preview: string;
 }
 
+/** 이름 한 줄 + 그 아래 경로(고정폭) */
+export interface ConfirmItem {
+  label: string;
+  paths: readonly string[];
+}
+
 export interface ConfirmReq {
   title: string;
   body: string;
   hooks?: HookInstallDetail;
+  items?: readonly ConfirmItem[];
+  /** 단추 바로 위의 흐린 한 줄 */
+  note?: string;
   kind: ConfirmKind;
   choices: ConfirmChoice[];
   /** 처음 포커스를 줄 단추의 자리 */
@@ -199,6 +208,36 @@ export function askPick(body: string, opts: PickOptions): Promise<string> {
     callout: opts.callout,
     section: opts.section,
   });
+}
+
+/** 설치 경로는 Rust `agent_hooks::TARGETS` · `agent_shim::DIR` 와 같아야 한다 */
+const REMOTE_AGENT_PATHS = {
+  hooks: ["~/.claude/settings.json", "~/.codex/hooks.json", "~/.config/aynx/hooks/"],
+  shim: ["~/.config/aynx/bin/"],
+} as const;
+
+export type RemoteAgentAnswer = "on" | "off" | "cancel";
+
+/** 호스트에서 AI 를 처음 띄울 때 한 번 — 에이전트 활성화를 켤지 묻는다. 첫 포커스는 [켜고 시작] */
+export async function askRemoteAgent(alias: string): Promise<RemoteAgentAnswer> {
+  const choices: ConfirmChoice[] = [
+    { label: t("app.actions.cancel"), result: "cancel", tone: "secondary", cancel: true },
+    { label: t("app.remoteAgentAsk.off"), result: "off", tone: "secondary", cancel: false },
+    { label: t("app.remoteAgentAsk.on"), result: "on", tone: "primary", cancel: false },
+  ];
+  const result = await push({
+    title: t("app.remoteAgentAsk.title", { alias }),
+    body: t("app.remoteAgentAsk.body", { alias }),
+    kind: "info",
+    choices,
+    focus: 2,
+    items: [
+      { label: t("app.hostform.agent.plant.hooks"), paths: REMOTE_AGENT_PATHS.hooks },
+      { label: t("app.remoteAgentAsk.shim"), paths: REMOTE_AGENT_PATHS.shim },
+    ],
+    note: t("app.remoteAgentAsk.note", { alias }),
+  });
+  return result === "on" || result === "off" ? result : "cancel";
 }
 
 export async function askHookInstall(agent: string, hooks: HookInstallDetail): Promise<boolean> {

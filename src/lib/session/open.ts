@@ -105,6 +105,7 @@ export async function openSshInteractive(
   noTmux?: boolean,
   forceTmux?: boolean,
   streamId?: string,
+  attachOnly?: boolean,
 ): Promise<SshOpened> {
   return runSshGates(alias, { confirm, promptPassword, promptPassphrase }, (c) =>
     invoke<SshOpened>("open_ssh_session", {
@@ -121,6 +122,7 @@ export async function openSshInteractive(
       forceTmux: forceTmux ?? false,
       // 에이전트 신호를 세울지는 싣지 않는다 — 세션 서버가 정한다(Rust `ssh::open::signal_stream` 한 곳).
       streamId: streamId ?? null,
+      attachOnly: attachOnly ?? false,
       ...openArgs(opts),
     }),
   );
@@ -444,6 +446,7 @@ export async function openSession(pane: PaneSpec, opts: OpenOptions): Promise<Se
         pane.noTmux,
         pane.forceTmux,
         sessionStreamOf(pane),
+        opts.tmuxAttachOnly,
       ),
     );
     return makeHandle(

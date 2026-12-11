@@ -27,6 +27,9 @@ pub const SESSION_BUSY: &str = "session-busy";
 /// 다른 창이 그 세션에 붙어 있다(빼앗기 없이 붙으려 했다).
 pub const SESSION_ATTACHED: &str = "session-attached";
 
+/// 붙기만 하는 열기(`attachOnly`)가 찾던 tmux 세션이 서버에 없다 — 새로 만들지 않았다.
+pub const TMUX_GONE: &str = "tmux-gone";
+
 /// 붙은 세션 서버가 이 기능의 판보다 옛것이다.
 pub const SERVER_OUTDATED: &str = "server-outdated";
 /// `chats.json` 이 그 창이 읽은 `rev` 뒤에 바뀌어 쓰지 않았다(주 창 · 원격 창 동시 편집).

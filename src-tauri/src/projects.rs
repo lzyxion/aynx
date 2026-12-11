@@ -50,12 +50,13 @@ pub struct Project {
     /// 로컬 전용 — `list_shells` 의 `id`. 없으면 기본 셸.
     #[serde(default)]
     pub shell: Option<String>,
-    /// `crate::agent_args::TARGETS` 의 id, `None` 이면 셸만 그 폴더에서 연다.
+    /// `crate::agent_args::TARGETS` 의 id — 시작 화면에서 마지막으로 새로 띄운 에이전트([`project_set_agent`]). 시작 화면을 건너뛰는
+    /// 새 워크트리(원격 · 설정 스크립트가 있는 로컬)가 이것을 띄운다. `None` 이면 셸만 그 폴더에서 연다.
     pub agent: Option<String>,
     /// 여러 줄(`\n`), 빈 글자 = 없음.
     #[serde(rename = "setupScript", skip_serializing_if = "String::is_empty")]
     pub setup_script: String,
-    /// 원격 전용 — 호스트도 tmux 호스트여야 뜻이 있다(둘 다 켜져야 tmux 다).
+    /// 원격 전용. 프로젝트 타일의 tmux 는 이 값 하나가 정한다(호스트의 tmux 설정과 무관, `ssh::remote_cmd::use_tmux_for`).
     #[serde(default = "default_tmux")]
     pub tmux: bool,
     /// 새 워크트리의 부모 폴더 — 없으면 [`crate::worktree::worktree_base`]. 비어 있으면 파일에 쓰지 않는다(옛 파일과 모양이 같다).
@@ -273,27 +274,14 @@ fn write_file(path: &Path, file: &ProjectsFile) -> Result<(), String> {
     save_at(path, &json).map(|_| ())
 }
 
-/// 이관 안내(`migration`)는 저장에서 지운다 — 폼이 저장했다는 것이 곧 사람이 읽었다는 뜻이다.
-pub(crate) fn normalize(mut p: Project) -> Result<Project, String> {
-    p.name = p.name.trim().to_string();
-    p.path = p.path.trim().to_string();
-    p.agent = p
-        .agent
-        .map(|a| a.trim().to_string())
-        .filter(|a| !a.is_empty());
-    if let Some(a) = &p.agent {
+/// 빈 글자는 없음(셸). [`normalize`] 와 [`set_agent`] 가 같은 규칙을 쓴다.
+fn check_agent(agent: Option<String>, remote: bool) -> Result<Option<String>, String> {
+    let agent = agent.map(|a| a.trim().to_string()).filter(|a| !a.is_empty());
+    if let Some(a) = &agent {
         if !crate::agent_args::is_agent(a) {
             return Err(tr!(ko: "모르는 에이전트입니다: {a}", en: "Unknown agent: {a}"));
         }
-    }
-    p.setup_script = normalize_script(&p.setup_script)?;
-    p.migration = None;
-    p.host = p
-        .host
-        .map(|h| h.trim().to_string())
-        .filter(|h| !h.is_empty());
-    if let (Some(a), Some(_)) = (&p.agent, &p.host) {
-        if !crate::agent_args::remote_agent(a) {
+        if remote && !crate::agent_args::remote_agent(a) {
             return Err(tr!(
                 ko: "{name} 는 원격 프로젝트의 에이전트로 쓸 수 없습니다 — 로컬에서만 씁니다",
                 en: "{name} cannot be the agent of a remote project — it runs locally only",
@@ -301,6 +289,20 @@ pub(crate) fn normalize(mut p: Project) -> Result<Project, String> {
             ));
         }
     }
+    Ok(agent)
+}
+
+/// 이관 안내(`migration`)는 저장에서 지운다 — 폼이 저장했다는 것이 곧 사람이 읽었다는 뜻이다.
+pub(crate) fn normalize(mut p: Project) -> Result<Project, String> {
+    p.name = p.name.trim().to_string();
+    p.path = p.path.trim().to_string();
+    p.setup_script = normalize_script(&p.setup_script)?;
+    p.migration = None;
+    p.host = p
+        .host
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty());
+    p.agent = check_agent(p.agent, p.host.is_some())?;
     p.shell = p
         .shell
         .map(|s| s.trim().to_string())
@@ -379,6 +381,23 @@ pub(crate) fn remove(file: &mut ProjectsFile, id: &str) -> bool {
     file.projects.len() != before
 }
 
+/// 에이전트 칸 하나만 고친다 — `migration` 등 다른 칸은 그대로다. 없는 id · 같은 값이면 `Ok(false)`(쓰지 않는다).
+pub(crate) fn set_agent(
+    file: &mut ProjectsFile,
+    id: &str,
+    agent: Option<String>,
+) -> Result<bool, String> {
+    let Some(p) = file.projects.iter_mut().find(|p| p.id == id) else {
+        return Ok(false);
+    };
+    let agent = check_agent(agent, p.host.is_some())?;
+    if p.agent == agent {
+        return Ok(false);
+    }
+    p.agent = agent;
+    Ok(true)
+}
+
 /// 별칭 비교는 저장소 전체에서 **대소문자를 무시한다**(`favorites.ts` 의 `withRenamedHost`).
 fn same_alias(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
@@ -452,6 +471,20 @@ fn upsert_at(path: &Path, project: Project) -> Result<(Project, bool), String> {
     Ok((saved, changed))
 }
 
+fn set_agent_at(
+    path: &Path,
+    id: &str,
+    agent: Option<String>,
+) -> Result<(Option<Project>, bool), String> {
+    let _guard = FILE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut file = load_file(path);
+    let changed = set_agent(&mut file, id, agent)?;
+    if changed {
+        write_file(path, &file)?;
+    }
+    Ok((file.projects.into_iter().find(|p| p.id == id), changed))
+}
+
 fn list_at(path: &Path) -> Result<Vec<Project>, String> {
     let _guard = FILE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     Ok(load_file(path).projects)
@@ -500,6 +533,25 @@ pub async fn project_upsert(app: AppHandle, project: Project) -> Result<Project,
     let (saved, changed) = tauri::async_runtime::spawn_blocking(move || upsert_at(&path, project))
         .await
         .map_err(|e| tr!(ko: "프로젝트 저장 작업이 실패했습니다: {e}", en: "The project save task failed: {e}"))??;
+    if changed {
+        let _ = app.emit(CHANGED_EVENT, ());
+    }
+    Ok(saved)
+}
+
+/// 시작 화면에서 새로 띄운 AI 를 기억한다. [`project_upsert`] 를 쓰지 않는다 — 창의 낡은 사본으로 줄 전체를 덮고 이관 안내를 지운다.
+/// 돌려주는 것은 고친 뒤의 모양, 없는 id 면 `None`.
+#[tauri::command]
+pub async fn project_set_agent(
+    app: AppHandle,
+    id: String,
+    agent: Option<String>,
+) -> Result<Option<Project>, String> {
+    let path = projects_path().ok_or_else(missing_dir)?;
+    let (saved, changed) =
+        tauri::async_runtime::spawn_blocking(move || set_agent_at(&path, &id, agent))
+            .await
+            .map_err(|e| tr!(ko: "프로젝트 저장 작업이 실패했습니다: {e}", en: "The project save task failed: {e}"))??;
     if changed {
         let _ = app.emit(CHANGED_EVENT, ());
     }

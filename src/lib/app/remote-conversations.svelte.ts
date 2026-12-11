@@ -2,6 +2,7 @@ import { agentSessionRemoteLaunchSpec, agentSessionsRemoteList, agentUsageRemote
 import { linkedTile, linkOpenedConversation } from "$lib/app/agent-sessions.svelte.js";
 import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
 import { lookupHost } from "$lib/app/hosts.svelte.js";
+import { confirmRemoteAgentStart } from "$lib/app/remote-agent-ask";
 import { rememberTarget } from "$lib/app/prompts.svelte.js";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { focusTile, openInNewTab, openPaneBeside, replaceTile, tabOfPane } from "$lib/app/tabs.svelte.js";
@@ -92,6 +93,7 @@ export async function openRemoteConversation(
       return;
     }
   }
+  if (!(await confirmRemoteAgentStart(s.host))) return;
   let spec;
   try {
     spec = await agentSessionRemoteLaunchSpec(s.host, s.agent, s.id, mode);

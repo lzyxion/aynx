@@ -5,6 +5,7 @@ import { rememberFocusOrigin, returnFocus } from "$lib/app/focus-return.svelte.j
 import { projectById, projects } from "$lib/app/project-list.svelte.js";
 import { hostCache, lookupHost } from "$lib/app/hosts.svelte.js";
 import { rememberTarget } from "$lib/app/prompts.svelte.js";
+import { confirmRemoteAgentPanes } from "$lib/app/remote-agent-ask";
 import { ensureDbConns, findDbConn } from "$lib/app/db-conns.svelte.js";
 import { displayTabTitle } from "$lib/app/titles.svelte.js";
 import {
@@ -377,6 +378,8 @@ export async function openTabTemplate(
   if (where.kind === "replace") base = { folder: where.folder, remote: where.host ?? (project && isRemote(project) ? project.host : null) };
   else if (project) base = { folder: project.path, remote: isRemote(project) ? project.host : null };
   const node = await buildTree(tpl, base, opts.firstAi);
+  // 사람이 지금 여는 길이다 — 에이전트 활성화가 정해지지 않은 호스트의 AI 칸이 있으면 한 번 묻는다(취소면 아무것도 열지 않는다)
+  if (!(await confirmRemoteAgentPanes(listPanes(node)))) return null;
   const first = findFirstPane(node);
   const firstAi = opts.firstAi ? (listPanes(node).find((p) => carriesPatch(p, opts.firstAi!))?.id ?? null) : null;
   if (firstAi) opts.beforePlace?.(firstAi);

@@ -38,7 +38,7 @@ vi.mock("$lib/app/agent-usage.svelte.js", () => ({ loadUsage: vi.fn(), loadUsage
 vi.mock("$lib/app/confirm-dialog.svelte.js", () => ({ askConfirm: vi.fn(async () => false) }));
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
 vi.mock("$lib/settings.svelte.js", () => ({ settings: { chatTile: true } }));
-vi.mock("$lib/project-start", () => ({ conversationTarget: () => ({ kind: "new" }), shouldShowStartScreen: () => false }));
+vi.mock("$lib/project-start", () => ({ conversationTarget: () => ({ kind: "new" }) }));
 vi.mock("$lib/app/recent-worktrees.svelte.js", () => ({ noteFolderOpened: vi.fn() }));
 vi.mock("$lib/app/workspace-status.svelte.js", () => ({ focusAuxStream: vi.fn(() => false) }));
 vi.mock("$lib/app/side-chats.svelte.js", () => ({ sideChatConvMarkOf: () => null }));

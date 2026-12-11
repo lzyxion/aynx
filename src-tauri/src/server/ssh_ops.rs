@@ -45,6 +45,9 @@ pub(crate) fn is_ssh_op(op: &str) -> bool {
             | "chan_open"
             | "chan_close"
             | "ssh_copy_id"
+            | "tmux_runs"
+            | "tmux_tiles"
+            | "tmux_ended"
     )
 }
 
@@ -97,6 +100,20 @@ struct Session {
 #[derive(Deserialize)]
 struct Alias {
     alias: String,
+}
+
+#[derive(Deserialize)]
+struct Runs {
+    alias: String,
+    folder: String,
+    #[serde(default)]
+    session: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct Ended {
+    alias: String,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +175,24 @@ pub(crate) async fn handle(op: &str, mut b: Value, ctx: &ConnCtx) -> Result<Valu
                     .map(|(id, s)| (*id, s.alias.as_str(), s.shell.is_some() && !s.handle.is_closed())),
             );
             Ok(json!(id))
+        }
+        "tmux_runs" => {
+            let a: Runs = body(b)?;
+            Ok(crate::tmux_runs::runs(a.alias, a.folder, a.session).await)
+        }
+        "tmux_ended" => {
+            let a: Ended = body(b)?;
+            crate::tmux_runs::forget(a.alias, a.name).await;
+            Ok(Value::Null)
+        }
+        // 그 세션의 호스트에 붙은 이 앱 타일마다 tmux 이름 하나 — 타일 머리줄 tmux 메뉴의 끄기 확인이 "다른 클라이언트" 에서 뺀다.
+        "tmux_tiles" => {
+            let a: Session = body(b)?;
+            let alias = crate::ssh::table().0.lock().unwrap().get(&a.session).map(|s| s.alias.clone());
+            let names: Vec<String> = alias
+                .map(|al| crate::tmux_runs::app_tiles(&al).into_iter().map(|(name, _)| name).collect())
+                .unwrap_or_default();
+            Ok(json!(names))
         }
         "headless_open" => {
             let a: Alias = body(b)?;
@@ -256,6 +291,18 @@ pub(crate) async fn tile_handle_and_alias(id: u32) -> Option<(ExecHandle, String
     }
     let alias = v.get("alias").and_then(Value::as_str)?.to_string();
     Some((ExecHandle::Server(id), alias))
+}
+
+/// 그 세션의 호스트에 붙은 이 앱 타일마다 tmux 이름 하나. 못 물으면(옛 서버 · 실패) 빈 목록 — 확인 글이 앱 타일을 다른 클라이언트로 셀 뿐이다.
+pub(crate) async fn tmux_tile_names(id: u32) -> Vec<String> {
+    if super::client::negotiated_protocol().is_some_and(|p| p < super::ipc::frame::TMUX_RUNS_PROTOCOL) {
+        return Vec::new();
+    }
+    super::proxy::call(Grade::Read, "tmux_tiles", json!({ "session": id }))
+        .await
+        .ok()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
 }
 
 pub(crate) async fn find_tile(alias: &str) -> Option<u32> {
@@ -472,13 +519,13 @@ mod tests {
     #[test]
     fn ssh_ops_have_grades() {
         use super::super::ipc::frame::{check_grade, required_grade};
-        for op in ["ssh_exec", "ssh_exec_cancel", "headless_open", "headless_close", "chan_open", "chan_close", "ssh_copy_id"] {
+        for op in ["ssh_exec", "ssh_exec_cancel", "headless_open", "headless_close", "chan_open", "chan_close", "ssh_copy_id", "tmux_runs", "tmux_ended"] {
             assert!(is_ssh_op(op), "{op}");
             assert_eq!(required_grade(op), Some(Grade::Write), "{op}");
             assert!(check_grade(op, Grade::Read).is_err(), "{op}");
             assert!(check_grade(op, Grade::Approve).is_err(), "{op}");
         }
-        for op in ["ssh_alias", "ssh_find"] {
+        for op in ["ssh_alias", "ssh_find", "tmux_tiles"] {
             assert!(is_ssh_op(op), "{op}");
             assert_eq!(required_grade(op), Some(Grade::Read), "{op}");
         }

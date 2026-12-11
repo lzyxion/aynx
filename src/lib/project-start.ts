@@ -4,18 +4,11 @@ import { listPanes, type PaneSpec, type TabSpec } from "$lib/session";
 
 export const START_ROWS_INITIAL = 5;
 
-/** `[projects] start_screen` */
-export type StartScreenMode = "auto" | "off";
-
 /** 시작 폴더가 같은 것만(하위 폴더는 아니다) — 묶음 · 기타를 가리지 않는다: 워크트리를 아직 안 읽었으면 그 대화는 "기타" 에 있다 */
 export function conversationsInFolder(list: ConversationList | null, folder: string): AgentConversation[] {
   const k = pathKey(folder);
   if (k === "") return [];
   return flatConversations(list).filter((s) => pathKey(s.cwd) === k);
-}
-
-export function shouldShowStartScreen(mode: StartScreenMode): boolean {
-  return mode === "auto";
 }
 
 // ── 새로 시작 — 글자 키 ──
@@ -44,6 +37,12 @@ export function defaultStartAction(actions: readonly StartAction[], agent: strin
     if (hit) return hit;
   }
   return actions.find((a) => a.kind === "shell") ?? actions[0] ?? null;
+}
+
+/** 새로 띄운 AI 만 기억한다(셸은 아니다) — 프로젝트를 모르거나 같은 값이면 `null` */
+export function agentToRemember(project: { agent: string | null } | null, a: StartAction): string | null {
+  if (!project || a.kind !== "ai" || project.agent === a.id) return null;
+  return a.id;
 }
 
 export function keyLetter(code: string): string {

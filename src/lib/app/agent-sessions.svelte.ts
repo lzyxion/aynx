@@ -50,8 +50,8 @@ import { aiDisplayName } from "$lib/pane-icons";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { stripReason } from "$lib/error-reason";
 import { settings } from "$lib/settings.svelte.js";
-import { conversationTarget, shouldShowStartScreen, type ConversationTarget } from "$lib/project-start";
-import { listPanes, newAiPane, newChatTilePane, newProjectStartPane, type ChatTileSpec, type PaneSpec } from "$lib/session";
+import { conversationTarget, type ConversationTarget } from "$lib/project-start";
+import { listPanes, newAiPane, newChatTilePane, type ChatTileSpec, type PaneSpec } from "$lib/session";
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import { focusAuxStream } from "$lib/app/workspace-status.svelte.js";
 import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
@@ -773,15 +773,6 @@ function placeConversationPane(pane: PaneSpec, target: ConversationTarget, label
       openInNewTab(pane, label);
     }
   } else openInNewTab(pane, label);
-}
-
-// ---------------------------------------------------------------------------
-// 프로젝트 시작 화면
-// ---------------------------------------------------------------------------
-
-/** 목록을 기다리지 않는다 — 화면이 뜨는 순간 스스로 읽는다 */
-export async function projectStartPaneFor(projectId: string, folder: string, host?: string | null): Promise<PaneSpec | null> {
-  return shouldShowStartScreen(settings.projectStartScreen) ? newProjectStartPane(projectId, folder, host) : null;
 }
 
 // ---------------------------------------------------------------------------

@@ -56,7 +56,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
      load_snippets: null, 
      save_snippets: null, 
     save_settings: null,
-    load_settings: { projects: { start_screen: 'off' }, ai: { start_dir: 'D:\\\\ai-home' } },
+    load_settings: { ai: { start_dir: 'D:\\\\ai-home' } },
+    project_set_agent: null,
     host_history_list: {},
     projects_list: PROJECTS,
     ssh_remote_home: '/root',
@@ -138,6 +139,8 @@ const focus = async (pid) => { await ev(`(async () => { const w = await ${tabsMo
 const openShell = `(async () => { const p = await ${panesMod}; await p.openDefaultShell(); })()`;
 const openAi = `(async () => { const p = await ${panesMod}; await p.openAiPaneHere({ command: 'claude', id: 'claude' }); })()`;
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** 프로젝트를 열면 늘 시작 화면이 선다(2026-12-10) — 보이는 시작 화면의 [셸] 을 누른다(단추는 목록을 읽은 뒤 선다) · 누르면 'ok' */
+const START_SHELL = `(async () => { for (let i = 0; i < 30; i++) { const b = [...document.querySelectorAll('[data-project-start]')].find(e => e.getClientRects().length > 0)?.querySelector('[data-start-action="shell"]'); if (b) { b.click(); return 'ok'; } await new Promise((r) => setTimeout(r, 150)); } return 'no start'; })()`;
 
 // 쓰는 모듈이 다 적재될 때까지(부팅 뒤라 곧 선다)
 for (let i = 0; i < 50; i++) {
@@ -173,7 +176,10 @@ check(eq(got, ["C:\\docs"]), `파일 타일의 폴더 (${JSON.stringify(got)})`)
 // ── ⑥ 프로젝트 탭 ───────────────────────────────────────────────────────────
 await ev(`(async () => { const pl = await ${plMod}; await pl.refreshProjects?.(); })()`);
 await sleep(300);
-got = await opened(`(async () => { const pr = await ${projMod}; const p = pr.projectById('P1'); await pr.openProjectInNewTab(p); })()`);
+let startAns = null;
+got = await opened(`(async () => { const pr = await ${projMod}; const p = pr.projectById('P1'); await pr.openProjectInNewTab(p); window.__startAns = await ${START_SHELL}; })()`);
+startAns = await ev(`window.__startAns`);
+check(startAns === "ok", `프로젝트 새 탭 = 시작 화면 · [셸] 을 누른다 (${startAns})`);
 check(eq(got, [PROJECT]), `프로젝트 새 탭 — 첫 셸은 그 폴더 (그대로) (${JSON.stringify(got)})`);
 const tabInfo = JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; const t = w.activeTab(); return JSON.stringify({ pinned: t.pinnedTitle ?? null, folder: t.projectFolder ?? null }); })()`));
 check(tabInfo.folder === PROJECT && tabInfo.pinned === "aynx", `탭에 프로젝트 폴더가 적힌다 (${JSON.stringify(tabInfo)})`);
@@ -213,6 +219,8 @@ console.log("capture:", await shot("new-shell-cwd.png"));
 
 // ── ⑧ 원격 프로젝트 탭은 프로젝트 탭이 아니다 ─────────────────────────────────
 await ev(`(async () => { const pr = await ${projMod}; await pr.openProjectInNewTab(pr.projectById('P2')); })()`);
+startAns = await ev(START_SHELL);
+check(startAns === "ok", `원격 프로젝트 새 탭 = 시작 화면 · [셸] 을 누른다 (${startAns})`);
 await sleep(900);
 const remoteTab = JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; const t = w.activeTab(); return JSON.stringify({ pinned: t.pinnedTitle ?? null, folder: t.projectFolder ?? null }); })()`));
 check(remoteTab.pinned === "api" && remoteTab.folder === null, `원격 프로젝트 탭 — 제목만 고정, 폴더는 적지 않는다 (${JSON.stringify(remoteTab)})`);

@@ -5,10 +5,10 @@ import { t } from "$lib/i18n/i18n.svelte.js";
 import {
   addHost,
   forgetHostKey,
-  getHostMeta,
   metaToPatch,
   nextCopyAlias,
   openSshConfig,
+  readHostMeta,
   removeHost,
   setHostMeta,
   type HostEntry,
@@ -28,7 +28,8 @@ async function duplicateOne(
   group: string | null | undefined,
   claimed: Set<string>,
 ): Promise<string> {
-  const raw = await getHostMeta(host.name); // 병합 아님 — 원본 블록의 메타만
+  // 병합 아님 — 원본 블록의 메타만. 못 읽으면 만들기 전에 멈춘다(빈 메타로 복제하면 설정이 조용히 빠진다)
+  const raw = await readHostMeta(host.name);
   const alias = nextCopyAlias(host.name, [...hostCache().map((h) => h.name), ...claimed]);
   claimed.add(alias);
   await addHost({
@@ -107,10 +108,10 @@ export async function removeHostsAction(names: string[]): Promise<void> {
 
 /**
  * `setHostMeta` 는 완전 교체라 원본 메타를 펼친 뒤 `group` 만 덮어쓴다.
- * 병합값을 넣으면 상속받던 값이 이 블록에 굳는다.
+ * 병합값을 넣으면 상속받던 값이 이 블록에 굳는다. 못 읽으면 던진다 — 빈 메타를 되쓰면 그 호스트의 다른 칸이 지워진다.
  */
 async function assignGroup(name: string, group: string | null): Promise<void> {
-  const raw = await getHostMeta(name);
+  const raw = await readHostMeta(name);
   const current = raw.group?.trim() || null;
   const next = group?.trim() || null;
   if (current === next) return;

@@ -110,6 +110,7 @@ mod text_file;
 mod tile_env;
 mod tile_permission;
 mod tile_token;
+mod tmux_runs;
 mod token;
 mod tray;
 mod updater;
@@ -326,6 +327,8 @@ pub fn run() {
             session_log::session_log_path,
             session_log::session_logs_dir,
             server::ssh_proxy::open_ssh_session,
+            server::ssh_proxy::ssh_tmux_runs,
+            server::ssh_proxy::ssh_tmux_ended,
             server::ssh_proxy::session_info,
             ssh::commands::ssh_tmux_cwd,
             ssh::commands::ssh_tmux_list,
@@ -564,6 +567,7 @@ pub fn run() {
             host_history::host_history_rename,
             projects::projects_list,
             projects::project_upsert,
+            projects::project_set_agent,
             projects::project_remove,
             projects::project_rename_host,
             projects::projects_forget_host,

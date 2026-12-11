@@ -54,7 +54,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
      load_snippets: null,
      save_snippets: null,
     save_settings: null,
-    load_settings: { app: { status_bar: 'right', status_bar_style: 'flat' }, projects: { start_screen: 'off' }, ai: { chat_tile: false, start_dir: 'D:\\\\ai-home' } },
+    load_settings: { app: { status_bar: 'right', status_bar_style: 'flat' }, ai: { chat_tile: false, start_dir: 'D:\\\\ai-home' } },
     host_history_list: {},
     tray_status: { supported: true },
     projects_list: PROJECTS,

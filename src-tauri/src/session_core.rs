@@ -284,6 +284,22 @@ impl Core {
         Ok(())
     }
 
+    /// 기록된 스트림을 이어받는 열기(tmux 붙기만) — 끝난 항목이라도 남아 있으면 그 타일이 아직 쥔 것이라 거절한다.
+    pub(crate) fn reserve_unheld(&mut self, stream: &str) -> Result<(), CoreError> {
+        if self.reserved.contains(stream) {
+            return Err(CoreError::Busy);
+        }
+        if self.streams.contains_key(stream) {
+            return Err(CoreError::Alive);
+        }
+        self.reserved.insert(stream.to_string());
+        Ok(())
+    }
+
+    pub(crate) fn holds_stream(&self, stream: &str) -> bool {
+        self.streams.contains_key(stream) || self.reserved.contains(stream)
+    }
+
     pub(crate) fn unreserve(&mut self, stream: &str) {
         self.reserved.remove(stream);
     }

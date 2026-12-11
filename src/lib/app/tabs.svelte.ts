@@ -27,6 +27,7 @@ import { confirmDbTxClose, dbTxPanes, hasOpenDbTx } from "$lib/app/db-tx";
 import { confirmDbEditsClose, dbEditPanes, hasDbEdits } from "$lib/app/db-edits";
 import { confirmWorkingClose, workingTiles } from "$lib/app/working-tiles";
 import { lastPermModeSeed } from "$lib/app/chat-tile-seen";
+import { confirmRemoteAgentStart, remoteAgentAskAlias } from "$lib/app/remote-agent-ask";
 import { unsavedVerdict } from "$lib/unsaved-guard";
 import { autoSplitDir, computeLayout, neighborInDirection, type FocusDir } from "$lib/layout";
 import { autoPlaceTarget, movePaneDwindle, resizePaneStep, type CanvasSize } from "$lib/tree-ops";
@@ -644,7 +645,18 @@ export function openInNewTab(pane: PaneSpec, title?: string, projectFolder?: str
 export function splitActive(dir?: SplitDir, customize?: (fresh: PaneSpec) => void): void {
   const tab = currentWorkspaceTabs().find((t) => t.id === activeId);
   if (!tab) return;
-  splitPaneAt(tab, paneOf(tab), dir, customize);
+  const target = paneOf(tab);
+  // 복제본은 원본의 실행 줄로 AI 를 새로 띄운다 — 사람이 지금 띄우는 길이라 에이전트 활성화를 한 번 묻는다.
+  // 원격 창의 요청을 받아 메인 PC 가 대신 나누는 길(`splitPaneAt` 직접)은 묻지 않는다 — 요청한 쪽의 동작이다.
+  const src = isRemote ? null : findPane(tab.root, target);
+  const ask = src ? remoteAgentAskAlias(src) : null;
+  if (ask === null) {
+    splitPaneAt(tab, target, dir, customize);
+    return;
+  }
+  void confirmRemoteAgentStart(ask).then((go) => {
+    if (go) splitPaneAt(tab, target, dir, customize);
+  });
 }
 
 export function splitPaneAt(tab: TabSpec, targetId: string, dir?: SplitDir, customize?: (fresh: PaneSpec) => void): void {

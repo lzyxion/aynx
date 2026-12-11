@@ -102,7 +102,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_ai_clis: [],
      load_snippets: null, 
      save_snippets: null, 
-    load_settings: { projects: { start_screen: 'off' } }, save_settings: null,
+    load_settings: {}, save_settings: null,
     host_history_list: {},
     projects_list: [
       { id: 'L1', name: 'api-server', host: null, path: 'C:\\\\src\\\\api', shell: null, command: 'claude', tmux: false },
@@ -170,7 +170,7 @@ await ev(`(async () => { (await ${cwdMod}).noteReportedCwd('${ai.id}', 'C:\\\\sr
 await ev(fakeAgentSignal(`{ stream: '${ai.stream}', event: 'waiting', detail: 'permission', at: Date.now() }`));
 
 // ── ① 독 배지 → 그 브랜치 첫 커밋을 고른 채 분할 ───────────────────────────
-await key("KeyJ", 10, "J"); await sleep(900);
+await key("KeyH", 10, "H"); await sleep(900);
 await click(`[data-project-id="L1"] [data-project-twisty]`); await sleep(900);
 const badge = `[data-worktree-row="C:/src/api-wt/api-login"] [data-worktree-changes]`;
 check((await attr(badge, "data-worktree-changes")) === "+84 −19 ↑7", `배지 (${await attr(badge, "data-worktree-changes")})`);
@@ -180,7 +180,7 @@ const tilesAfter = Number(await ev(`(async () => { const w = await ${tabsMod}; c
 check(tilesAfter === tilesBefore + 1, `지금 탭에 분할로 하나 더 (${tilesBefore} → ${tilesAfter})`);
 const selKey = () => attr("[data-branch-selected]", "data-branch-key");
 check((await selKey()) === "c:b:fix-token:fx3", `배지의 브랜치(fix-token) 첫 커밋을 고른 채 (${await selKey()})`);
-await key("KeyJ", 10, "J"); await sleep(600); // 독 닫기
+await key("KeyH", 10, "H"); await sleep(600); // 독 닫기
 
 // ── ② 줄 차례 · 모양 ─────────────────────────────────────────────────────────
 const rowsNow = () => ev(`JSON.stringify([...document.querySelectorAll('[data-branch-key]')].map(e => e.getAttribute('data-branch-key')))`).then(JSON.parse);
@@ -274,7 +274,7 @@ const docs = JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; con
 check(docs.includes("C:\\src\\api-wt\\api-login\\src\\auth\\session.ts"), `문서 타일 경로 (${docs.join(",")})`);
 
 // ── ⑧ 워크트리 줄 우클릭 "브랜치 그래프" → 같은 타일 · 그 브랜치 ────────────
-await key("KeyJ", 10, "J"); await sleep(800);
+await key("KeyH", 10, "H"); await sleep(800);
 const row = await rectOf(`[data-worktree-row="C:/src/api-wt/docs"]`);
 await ev(`document.querySelector('[data-worktree-row="C:/src/api-wt/docs"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${row.x + 20}, clientY: ${row.y + 8} }))`);
 await sleep(400);
@@ -288,7 +288,7 @@ await ev(`(async () => { const w = await ${tabsMod}; const s = await ${sessMod};
 await sleep(600);
 check((await selKey()) === "f:m6", `병합된 브랜치(auth-squash)로 열면 그 squash 접힘 줄 (${await selKey()})`);
 check((await exists(`[data-branch-unfold]`)) === true, "접힘 줄 상세 — [눌러서 펼치기]");
-await key("KeyJ", 10, "J"); await sleep(500);
+await key("KeyH", 10, "H"); await sleep(500);
 
 // ── ⑨ 팔레트 "브랜치 그래프" — AI 타일(api-login)에서 ───────────────────────
 await ev(`(async () => { const w = await ${tabsMod}; const t = w.tabOfPane('${ai.id}'); w.focusTile(t.id, '${ai.id}'); })()`); await sleep(400);

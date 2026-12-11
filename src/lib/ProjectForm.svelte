@@ -8,11 +8,7 @@
   import SectionNav from "$lib/settings/SectionNav.svelte";
   import Toggle from "$lib/Toggle.svelte";
   import CommandBlock from "$lib/CommandBlock.svelte";
-  import HostIcon from "$lib/HostIcon.svelte";
   import IconColorFields from "$lib/IconColorFields.svelte";
-  import { iconRef } from "$lib/host-icons";
-  import UiIcon from "$lib/UiIcon.svelte";
-  import { aiIconName } from "$lib/pane-icons";
   import { t, type Key } from "$lib/i18n/i18n.svelte.js";
   // 이 파일의 `remote` 는 프로젝트 위치(SSH)다 — 원격 창 판정은 이름을 갈라 들인다
   import { isRemote as isRemoteWindow } from "$lib/ipc";
@@ -26,10 +22,8 @@
     setupShellKind,
     type ProjectFormTab,
   } from "$lib/projects";
-  import { agentArgsTargets, type AgentArgsTarget } from "$lib/context";
   import { settings } from "$lib/settings.svelte.js";
-  import { agentEnabled } from "$lib/agent-enabled";
-  import { effectiveDefaultShellId, remoteCapable, shellInfoLabel } from "$lib/session";
+  import { effectiveDefaultShellId, shellInfoLabel } from "$lib/session";
   import { newProjectPath, repoCheckActionKey, repoCheckKey, repoCheckLine } from "$lib/repo-status";
   import {
     browseProjectFolder,
@@ -86,34 +80,6 @@
         osDefaultShell = l.default_id;
       })
       .catch(() => (shells = []));
-  });
-
-  let agentTargets = $state<AgentArgsTarget[]>([]);
-  /** 반응형이 아니다 — 빈 표(`[]`)도 새 배열이라 효과가 다시 돌아, 이 표시 없이는 IPC 가 끝없이 돈다(docs/log/2026-09-30-project-form-agent-targets-loop.md) */
-  let agentTargetsTried = false;
-  $effect(() => {
-    if (!form.open) {
-      agentTargetsTried = false;
-      return;
-    }
-    if (agentTargets.length > 0 || agentTargetsTried) return;
-    agentTargetsTried = true;
-    void agentArgsTargets().then((list) => (agentTargets = list));
-  });
-  /** 끈 에이전트(`[ai] disabled_agents`)도 열 때의 값이면 고르개에 남긴다 — 고른 단추가 사라지지 않고 값이 그대로 저장되게 */
-  let openedAgent = $state<string | null>(null);
-  $effect(() => {
-    if (form.open) openedAgent = untrack(() => form.draft.agent);
-  });
-  /** 표를 못 읽었으면 지금 값만이라도 세운다 — 조용히 다른 에이전트를 가리키지 않게 */
-  const agentOptions = $derived.by(() => {
-    const disabled = settings.disabledAgents;
-    const out: { id: string | null; label: string }[] = agentTargets
-      .filter((a) => a.id === openedAgent || a.id === draft.agent || (agentEnabled(a.id, disabled) && (!remote || remoteCapable(a))))
-      .map((a) => ({ id: a.id, label: a.display }));
-    if (draft.agent && !out.some((o) => o.id === draft.agent)) out.unshift({ id: draft.agent, label: draft.agent });
-    out.push({ id: null, label: t("app.projects.form.agent.none") });
-    return out;
   });
 
   const scriptShellId = $derived(
@@ -421,31 +387,6 @@
                   </div>
                 {/if}
 
-                <span class="label-like" id="project-agent-label">{t("app.projects.form.agent")}</span>
-                <div class="cell">
-                  <div class="kind-seg inline" role="group" aria-labelledby="project-agent-label" data-project-field="agent">
-                    {#each agentOptions as o (o.id ?? "")}
-                      <button
-                        type="button"
-                        class="kind-btn"
-                        class:on={draft.agent === o.id}
-                        aria-pressed={draft.agent === o.id}
-                        data-project-agent={o.id ?? "none"}
-                        onclick={() => setProjectField("agent", o.id)}
-                      >
-                        {#if o.id === null}
-                          <span class="agent-ico" aria-hidden="true"><UiIcon name="terminal" size={14} /></span>
-                        {:else}
-                          {@const logo = aiIconName(o.id)}
-                          {#if logo}<span class="agent-ico" aria-hidden="true"><HostIcon icon={iconRef(logo)} size={14} /></span>{/if}
-                        {/if}
-                        <span>{o.label}</span>
-                      </button>
-                    {/each}
-                  </div>
-                  <span class="hint">{t("app.projects.form.agent.hint")}</span>
-                </div>
-
                 {#if remote}
                   <label for="project-tmux">{t("app.projects.form.tmux")}</label>
                   <div class="row">
@@ -650,19 +591,16 @@
       gap: var(--space-1) 0;
     }
 
-    .pf-panel .fields label,
-    .pf-panel .fields .label-like {
+    .pf-panel .fields label {
       white-space: normal;
     }
 
     .pf-panel .fields label,
-    .pf-panel .fields .label-like,
     .pf-panel .fields :global(.icf-label) {
       line-height: inherit;
     }
 
-    .pf-panel .fields label:not(:first-child),
-    .pf-panel .fields .label-like:not(:first-child) {
+    .pf-panel .fields label:not(:first-child) {
       margin-top: var(--space-2);
     }
   }
@@ -779,13 +717,6 @@
     font-weight: 500;
   }
 
-  .fields .label-like {
-    font-size: var(--t-sm);
-    color: var(--fg-2);
-    white-space: nowrap;
-    line-height: var(--field-height);
-  }
-
   .script {
     width: 100%;
     box-sizing: border-box;
@@ -815,26 +746,6 @@
   .migration {
     flex: 0 0 auto;
     margin: 0 0 var(--space-3);
-  }
-
-  .kind-seg.inline {
-    display: inline-flex;
-    align-self: flex-start;
-    margin: 0;
-  }
-
-  .kind-seg.inline .kind-btn {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 var(--space-3);
-    white-space: nowrap;
-  }
-
-  .agent-ico {
-    display: inline-flex;
-    flex: none;
   }
 
   .kind-seg {

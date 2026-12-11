@@ -230,11 +230,6 @@ export const settings = {
   "general.web_data.clear": "지우기",
   "general.web_data.clear.confirm": "정말 지우기",
   "general.web_data.clear.done": "지웠습니다",
-  "general.project_start.label": "프로젝트 시작 화면",
-  "general.project_start.summary": "자동이면 프로젝트·워크트리(로컬 · 원격)를 열 때 셸 대신 시작 화면(새로 시작 · 지난 대화)부터",
-  "general.project_start.note": "끔이면 늘 곧장 셸을 엽니다(원격은 그 폴더의 SSH 셸).",
-  "general.project_start.option.auto": "자동",
-  "general.project_start.option.off": "끔",
 
   // 프라이버시 — 무입력 자동 잠금
   // 알림 섹션 (docs/log/2026-09-27-discord-notify.md)
@@ -1436,7 +1431,7 @@ export const settings = {
   "ai.hooks.reinstall": "다시 설치…",
   "ai.hooks.remove": "제거",
   "ai.hooks.busy": "처리하는 중…",
-  "ai.hooks.note": "설치하면 AI 타일의 에이전트가 턴 시작·도구 사용·입력 대기·턴 끝을 이 앱에 직접 알려, 탭의 상태 점이 추정 대신 그 신호를 씁니다. Aynx 밖에서 띄운 에이전트에서는 아무 일도 하지 않습니다. 원격(SSH) 타일은 프로젝트 메뉴의 \"원격에 … 훅 설치…\" 로 그 서버에 따로 설치합니다.",
+  "ai.hooks.note": "설치하면 AI 타일의 에이전트가 턴 시작·도구 사용·입력 대기·턴 끝을 이 앱에 직접 알려, 탭의 상태 점이 추정 대신 그 신호를 씁니다. Aynx 밖에서 띄운 에이전트에서는 아무 일도 하지 않습니다. 원격(SSH) 타일은 호스트 편집의 에이전트 탭에서 에이전트 활성화를 켜면 접속할 때 그 서버에 설치합니다.",
   "ai.hooks.trust": "{agent} 는 새 훅을 바로 돌리지 않습니다 — 설치한 뒤 {agent} 안에서 /hooks 를 열어 한 번 승인하세요.",
   "ai.hooks.confirm.title": "{agent} 훅 설치",
   "ai.hooks.confirm.lead": "다음 두 가지를 씁니다. 다른 설정·훅은 그대로 두고, 여러 번 설치해도 한 벌입니다.",

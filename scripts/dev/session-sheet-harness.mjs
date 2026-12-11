@@ -103,7 +103,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     list_hosts: { hosts: [], warnings: [] }, get_host_meta: {}, list_group_meta: {}, list_host_meta: {},
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
     list_ai_clis: [], load_snippets: null, save_snippets: null,
-    load_settings: { projects: { start_screen: 'off' } }, save_settings: null,
+    load_settings: {}, save_settings: null,
     host_history_list: {}, projects_list: [], session_stats: { bytes: 0 }, local_cwd: null, ssh_cwd: null,
     report_session: null, update_session_context: null, push_session_block: null,
     drop_session: null, drop_ssh: null, close_session: null, close_ssh: null, resize_session: null, resize_ssh: null,

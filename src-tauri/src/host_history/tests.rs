@@ -113,6 +113,12 @@ fn prompts_are_not_failures_and_auth_has_no_message() {
         })
     );
     assert_eq!(outcome_of::<u32>(&Ok(1)), Some(Outcome::Ok));
+    // 붙기만 하는 열기의 세션이 없었던 것은 접속 실패가 아니다.
+    let gone: Result<(), SshOpenError> = Err(SshOpenError::other(crate::errors::with_reason(
+        crate::errors::TMUX_GONE,
+        "aynx-3 has already ended".into(),
+    )));
+    assert_eq!(outcome_of(&gone), Some(Outcome::Ok));
 }
 
 #[test]

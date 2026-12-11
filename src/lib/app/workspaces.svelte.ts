@@ -7,7 +7,7 @@ import {
   assignTileKeys, newTabKey, newTileKey, newWorkspaceId,
   type Problem, type LastActive, type SavedWorkspaceTab, type Workspace, type WorkspaceLoad, type WorkspaceMutation, type WriterScope,
 } from "$lib/workspaces/schema";
-import { emptyHostTree, hostTreeCount, rewriteHostTree } from "$lib/workspaces/hosts";
+import { emptyHostTree, hostTreeCount, rewriteHostTree, savedTreeHasStream } from "$lib/workspaces/hosts";
 import { switchResidentWorkspace } from "$lib/workspaces/runtime";
 import { reorderWorkspaceIds, stepWorkspaceId } from "$lib/workspaces/sidebar";
 import { WorkspaceSaveQueue, type WorkspaceSnapshot } from "$lib/workspaces/save-queue";
@@ -458,4 +458,11 @@ export function countWorkspaceHostRefs(aliases: readonly string[]): number {
   return list.reduce((total, workspace) => total + workspace.savedTabs
     .filter((tab) => !workspace.materialized || tab.placement.kind !== scope.kind)
     .reduce((n, tab) => n + hostTreeCount(tab.root, keys), 0), 0);
+}
+
+/** 이 창에 살지 않는 저장 배치(차가운 워크스페이스 · 다른 창)에 그 스트림의 타일이 있나 — 거르기는 `countWorkspaceHostRefs` 와 같다 */
+export function workspaceStreamSaved(stream: string): boolean {
+  return list.some((workspace) => workspace.savedTabs
+    .filter((tab) => !workspace.materialized || tab.placement.kind !== scope.kind)
+    .some((tab) => savedTreeHasStream(tab.root, stream)));
 }

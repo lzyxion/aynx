@@ -51,7 +51,6 @@ pub(crate) const SETTINGS_SECTIONS: &[(&str, &str)] = &[
     ("files", "general"),
     ("web", "general"),
     ("hosts", "general"),
-    ("projects", "general"),
     ("plans", "general"),
     ("updates", "general"),
     ("ai", "general"),

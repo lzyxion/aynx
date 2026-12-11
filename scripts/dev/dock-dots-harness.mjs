@@ -61,7 +61,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_ai_clis: [],
      load_snippets: null, 
      save_snippets: null, 
-    load_settings: { projects: { start_screen: 'off' } }, save_settings: null,
+    load_settings: {}, save_settings: null,
     host_history_list: {},
     projects_list: [{ id: 'L1', name: 'aynx', host: null, path: 'C:\\\\src\\\\proj', shell: null, command: 'claude', tmux: false }],
     git_worktree_list: [
@@ -122,7 +122,7 @@ const entrance = `.statusbar [data-status-id="open-dock"] [data-dock-attention]`
 const A = await openTile("local", { cwd: "C:\\Users\\me", autorun: "claude" });
 await sleep(1500);
 await signal(A.stream, "start"); await sleep(300);
-await key("KeyJ", 10, "J"); await sleep(1000);
+await key("KeyH", 10, "H"); await sleep(1000);
 check((await ev(`document.querySelectorAll('[data-project-dock] [data-project-id]').length`)) === 1, "프로젝트 독에 프로젝트 줄 하나");
 check((await exists(projDot)) === false, "등록 폴더 밖(홈)에서 시작한 타일 — 점 없음");
 await cd(A.id, "C:\\src\\proj\\src"); await sleep(300);
@@ -161,7 +161,7 @@ check((await exists(entrance)) === false, "상태바에 독 입구 칸 · 부름
 const B = await openTile("ssh", { cwd: "~/api", autorun: "claude" });
 await sleep(1500);
 await signal(B.stream, "start"); await sleep(300);
-await key("KeyH", 10, "H"); await sleep(1000);
+await key("KeyJ", 10, "J"); await sleep(1000);
 const groupDotSel = `.dock .sidebar [data-id="g:lab"] [data-group-dot]`;
 check((await attr(groupDotSel, "data-agent-dot")) === "running", `접힌 폴더 lab 에 실행 중 점 (${await attr(groupDotSel, "data-agent-dot")})`);
 check((await attr(groupDotSel, "title")) === "dev-01 — Claude Code 실행 중", `폴더 말풍선 = <호스트> — … (${await attr(groupDotSel, "title")})`);

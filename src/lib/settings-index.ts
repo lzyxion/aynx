@@ -97,7 +97,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("general", "settings.general.ui_font.label", "app-ui-font"),
   row("general", "settings.general.reconnect.label", "app-auto-reconnect"),
   row("general", "settings.general.history.label", "app-host-history"),
-  row("general", "settings.general.project_start.label", "project-start-screen"),
   row("general", "settings.general.tray.label", "app-tray-on-close"),
   row("general", "settings.general.files_view.label", "files-default-view", "settings.general.files.heading"),
   row("general", "settings.general.files_refresh.label", "files-auto-refresh", "settings.general.files.heading"),

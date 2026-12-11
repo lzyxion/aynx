@@ -264,6 +264,8 @@ export interface OpenOptions {
   onExit?: (reason: SessionExitReason) => void;
   /** 로컬 전용 · 이 열기 한 번 — 있으면 `PaneSpec.cwd` 대신 이 폴더에서 셸을 띄운다 */
   localCwd?: string;
+  /** SSH · 이 열기 한 번 — `PaneSpec.tmux` 세션에 붙기만 한다. 없으면 만들지 않고 `[tmux-gone]` 으로 실패한다(Rust `OpenSsh.attach_only`) */
+  tmuxAttachOnly?: boolean;
   /** SSH 첫 접속에만(재연결은 싣지 않는다 — 1회용) — 한 줄로 조립하는 것은 Rust 다(`ssh::project_start_line`) */
   start?: {
     cwd: string;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_PROJECT_AGENT,
   canRevealProjectFolder,
+  draftAgentOnSave,
+  newProjectAgent,
   hasSetupScript,
   migrateProjectCommand,
   paneForSetup,
@@ -105,7 +106,7 @@ describe("parseProjects — 백엔드 값 → 믿을 수 있는 목록", () => {
     expect(got.map((p) => p.id)).toEqual(["a", "d"]);
     // 로컬에는 tmux 가 없다 · 원격에는 셸 칸이 없다 · 칸이 다 없으면 옛 기본 명령(claude) → 에이전트 claude · 원격 tmux 는 기본 켬
     expect(got[0]).toMatchObject({ tmux: false, shell: "pwsh", agent: "codex", setupScript: "", migration: null });
-    expect(got[1]).toMatchObject({ host: "web", shell: null, agent: DEFAULT_PROJECT_AGENT, tmux: true });
+    expect(got[1]).toMatchObject({ host: "web", shell: null, agent: "claude", tmux: true });
     expect(parseProjects({ projects: [] })).toEqual([]);
   });
 
@@ -257,8 +258,8 @@ describe("표시·검색·정렬", () => {
 describe("폼 초안", () => {
   it("검증 — 이름 → (원격이면) 호스트 → 경로 순", () => {
     const d = emptyDraft();
-    // 새 프로젝트의 기본값 — 에이전트 Claude Code · 설정 스크립트 없음
-    expect(d.agent).toBe("claude");
+    // 새 프로젝트의 기본값 — 에이전트는 저장할 때 정한다(`draftAgentOnSave`) · 설정 스크립트 없음
+    expect(d.agent).toBeNull();
     expect(d.setupScript).toBe("");
     expect(validateDraft(d)).toBe("name");
     d.name = "aynx";
@@ -286,7 +287,7 @@ describe("폼 초안", () => {
   });
 
   it("초안 → 한 줄: 위치에 맞지 않는 칸은 비운다 · 왕복", () => {
-    const d = { ...emptyDraft(), name: " n ", path: " /p ", shell: "pwsh", location: "remote" as const, host: "web" };
+    const d = { ...emptyDraft(), name: " n ", path: " /p ", shell: "pwsh", location: "remote" as const, host: "web", agent: "claude" };
     expect(projectOfDraft(d)).toEqual({
       id: "",
       name: "n",
@@ -808,5 +809,37 @@ describe("프로젝트 폼의 면 — 막힌 칸이 있는 면", () => {
     expect(projectProblemFieldId("parentRelative")).toBe("project-parent");
     expect(projectProblemFieldId("worktreeDir")).toBe("project-worktree-dir");
     for (const p of ALL) expect(projectProblemFieldId(p)).toMatch(/^project-/);
+  });
+});
+
+describe("프로젝트의 에이전트 — 폼에 칸이 없다", () => {
+  const cli = (id: string, installed = true, remote = true) => ({ id, name: id, command: id, installed, remote });
+  const clis = [cli("claude", false), cli("codex"), cli("agy", true, false)];
+
+  it("새 프로젝트 = 시작 화면이 처음 세울 AI · 없으면 셸", () => {
+    expect(newProjectAgent(clis, [], false)).toBe("codex");
+    expect(newProjectAgent([cli("agy", true, false), cli("codex")], [], false)).toBe("agy");
+    // 원격은 깔렸는지 모른다 — 원격을 받는 CLI 의 첫 줄
+    expect(newProjectAgent(clis, [], true)).toBe("claude");
+    expect(newProjectAgent(clis, ["claude"], true)).toBe("codex");
+    expect(newProjectAgent(clis, ["codex"], false)).toBe("agy");
+    expect(newProjectAgent([cli("claude", false)], [], false)).toBeNull();
+    // 감지 실패(빈 목록)는 claude 폴백
+    expect(newProjectAgent([], [], true)).toBe("claude");
+  });
+
+  it("저장 — 추가는 기본값, 편집은 기억된 값 그대로(끈 에이전트여도)", () => {
+    expect(draftAgentOnSave({ id: "", location: "local", agent: null }, clis, [])).toBe("codex");
+    expect(draftAgentOnSave({ id: "", location: "remote", agent: null }, clis, [])).toBe("claude");
+    expect(draftAgentOnSave({ id: "P", location: "local", agent: "agy" }, clis, ["agy"])).toBe("agy");
+    expect(draftAgentOnSave({ id: "P", location: "local", agent: null }, clis, [])).toBeNull();
+    expect(draftAgentOnSave({ id: "P", location: "remote", agent: "codex" }, clis, ["codex"])).toBe("codex");
+  });
+
+  it("저장 — 원격인데 원격을 못 받는 값이면 원격의 첫 CLI · 없으면 셸", () => {
+    expect(draftAgentOnSave({ id: "P", location: "remote", agent: "agy" }, clis, [])).toBe("claude");
+    expect(draftAgentOnSave({ id: "P", location: "remote", agent: "agy" }, clis, ["claude", "codex"])).toBeNull();
+    // 감지가 비었으면 판정하지 않는다
+    expect(draftAgentOnSave({ id: "P", location: "remote", agent: "agy" }, [], [])).toBe("agy");
   });
 });

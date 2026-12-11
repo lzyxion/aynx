@@ -17,6 +17,7 @@ import { validateHostForm, type HostFormTab } from "$lib/host-form-tabs";
 import { promptsBlocking } from "$lib/app/prompts.svelte.js";
 import {
   addHost,
+  agentPatch,
   editHost,
   emptyHostMetaPatch,
   getHostMeta,
@@ -304,8 +305,7 @@ export async function submitForm(ev: SubmitEvent): Promise<void> {
     tmux: hostForm.tmux,
     forwards: parsedForwards.presets,
     forward_agent: forwardAgentPatch(hostForm.forwardAgent, configForwardAgentFlag),
-    // 끔은 상속값이 켜져 있을 때만 `false`(위 계층을 덮는다), 아니면 키 삭제
-    agent: hostForm.agent ? true : inherited?.agent === true ? false : null,
+    agent: agentPatch(hostForm.agent, originalMeta?.agent, inherited?.agent),
     agent_args: Object.keys(hostForm.agentArgs).length > 0 ? { ...hostForm.agentArgs } : null,
   };
 

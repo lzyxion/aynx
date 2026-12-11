@@ -27,7 +27,7 @@ pub(crate) use migration::rename_first_legacy_dir;
 use persistence::{load_at, save_at, settings_path};
 #[allow(unused_imports)]
 pub use schema::{
-    AiPrefs, AppSettings, DockPrefs, FilesPrefs, HostsPrefs, MessengerPrefs, PlansPrefs, ProjectsPrefs, RemotePrefs, ShellPrefs,
+    AiPrefs, AppSettings, DockPrefs, FilesPrefs, HostsPrefs, MessengerPrefs, PlansPrefs, RemotePrefs, ShellPrefs,
     UpdatesPrefs, VaultPrefs, WebPrefs,
 };
 #[cfg(test)]

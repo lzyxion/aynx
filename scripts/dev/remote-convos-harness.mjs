@@ -48,9 +48,10 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
   const cbs = new Map(); let n = 0; window.__calls = []; let nextSession = 100;
   window.__listeners = {};
   performance.setResourceTimingBufferSize(5000);
+  // 에이전트 활성화는 정해 둔다(agent) — 정하지 않은 호스트는 재개 전에 한 번 묻는다(그 상자는 project-start 판이 본다)
   const HOSTS = [
-    { name: 'dev-01', host_name: '10.0.0.2', user: 'deploy', port: 22, identity_file: null, proxy_jump: null, meta: { tags: [], forwards: [], icon: null } },
-    { name: 'lab-02', host_name: '10.0.0.3', user: 'deploy', port: 22, identity_file: null, proxy_jump: null, meta: { tags: [], forwards: [], icon: null } },
+    { name: 'dev-01', host_name: '10.0.0.2', user: 'deploy', port: 22, identity_file: null, proxy_jump: null, meta: { tags: [], forwards: [], icon: null, agent: true } },
+    { name: 'lab-02', host_name: '10.0.0.3', user: 'deploy', port: 22, identity_file: null, proxy_jump: null, meta: { tags: [], forwards: [], icon: null, agent: true } },
   ];
   const META = { tags: [], forwards: [], color: null, icon: null, group: null, scrollback: null, on_connect: null, log: false, shell_integration: null, tmux: false };
   const PROJECTS = [

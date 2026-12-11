@@ -25,6 +25,16 @@ export function dropProjectLocal(id: string): void {
   list = list.filter((x) => x.id !== id);
 }
 
+/** 띄우기를 막지 않는다 — 실패는 경고 한 줄로 삼킨다 */
+export async function rememberProjectAgent(id: string, agent: string): Promise<void> {
+  try {
+    const saved = parseProjects([await invoke<unknown>("project_set_agent", { id, agent })])[0];
+    if (saved) putProjectLocal(saved);
+  } catch (e) {
+    console.warn("[aynx] 프로젝트의 에이전트를 기억하지 못했습니다 (무시):", e);
+  }
+}
+
 export async function refreshProjects(): Promise<void> {
   try {
     list = parseProjects(await invoke<unknown>("projects_list"));

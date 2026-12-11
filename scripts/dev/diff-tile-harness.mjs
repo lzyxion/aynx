@@ -129,7 +129,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
     list_ai_clis: [],
     load_snippets: null, save_snippets: null,
-    load_settings: { projects: { start_screen: 'off' }, terminal: { webgl: false } }, save_settings: null,
+    load_settings: { terminal: { webgl: false } }, save_settings: null,
     host_history_list: {},
     projects_list: [
       { id: 'L1', name: 'api-server', host: null, path: 'C:\\\\src\\\\api', shell: null, command: 'claude', tmux: false },
@@ -205,7 +205,7 @@ const openWtMenu = async (wt) => {
   await ev(`document.querySelector('[data-worktree-row="${wt}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${row.x + 20}, clientY: ${row.y + 8} }))`);
   await sleep(400);
 };
-await key("KeyJ", 10, "J"); await sleep(900);
+await key("KeyH", 10, "H"); await sleep(900);
 await click(`[data-project-id="L1"] [data-project-twisty]`); await sleep(900);
 await openWtMenu("C:/src/api-wt/detached");
 check((await attr(`[data-worktree-action="diff"]`, "aria-disabled")) === "true", "분리 HEAD 워크트리의 '변경 보기' = 흐림");
@@ -213,7 +213,7 @@ await key("Escape", 0, "Escape"); await sleep(300);
 await openWtMenu("C:/src/api-wt/api-login");
 check((await text(`[data-worktree-action="diff"]`)) === "변경 보기main 대비" || (await text(`[data-worktree-action="diff"]`)) === "변경 보기 main 대비", `메뉴 줄 = 변경 보기 · main 대비 (${await text(`[data-worktree-action="diff"]`)})`);
 await click(`[data-worktree-action="diff"]`); await sleep(1500);
-await key("KeyJ", 10, "J"); await sleep(500);
+await key("KeyH", 10, "H"); await sleep(500);
 const tabLabel = await ev(`(async () => { const w = await ${tabsMod}; const ti = await ${importApp("app/titles.svelte.ts")}; return ti.displayTabTitle(w.activeTab()); })()`);
 check(tabLabel === "변경 · fix-token", `빈 탭을 대신한 diff 타일 — 탭 이름 '변경 · fix-token' (${tabLabel})`);
 check((await ev(`[...document.querySelectorAll('[data-tab-id], .tab')].some(e => e.textContent.includes('변경 · fix-token'))`)) === true, "탭 바에도 그 이름");

@@ -31,10 +31,9 @@
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { iconRef } from "$lib/host-icons";
   import { aiDisplayName, aiIconName, shellIconName } from "$lib/pane-icons";
-  import { withoutDisabled } from "$lib/agent-enabled";
   import { relativeTime } from "$lib/history-search";
   import { settings } from "$lib/settings.svelte.js";
-  import { projectById, projects } from "$lib/app/project-list.svelte.js";
+  import { projectById, projects, rememberProjectAgent } from "$lib/app/project-list.svelte.js";
   import { worktreesOf } from "$lib/app/worktrees.svelte.js";
   import { knownAiClis, knownShellList } from "$lib/app/panes.svelte.js";
   import { focusTile, replaceTile, tabOfPane } from "$lib/app/tabs.svelte.js";
@@ -68,7 +67,23 @@
     remoteConversations,
   } from "$lib/app/remote-conversations.svelte.js";
   import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
+  import { fetchTmuxRuns, focusRunTile, streamHeldByTile } from "$lib/app/tmux-runs.svelte.js";
+  import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
+  import { killTmuxSession, tmuxKillPrompt } from "$lib/tmux";
+  import {
+    initialStartCursor,
+    NO_RUNS,
+    runChipOf,
+    runElapsed,
+    runKillable,
+    runOpenPlan,
+    runPane,
+    runsWanted,
+    type TmuxRun,
+    type TmuxRunsReply,
+  } from "$lib/tmux-runs";
   import { lookupHost } from "$lib/app/hosts.svelte.js";
+  import { confirmRemoteAgentStart } from "$lib/app/remote-agent-ask";
   import { rememberTarget } from "$lib/app/prompts.svelte.js";
   import { isRemoteConversation, remoteHere, remoteScopeChips } from "$lib/remote-conversations";
   import { isViewKey } from "$lib/transcript";
@@ -80,8 +95,8 @@
   import {
     effectiveDefaultShellId,
     newChatTilePane,
-    offeredAiClis,
-    remoteCapable,
+    newSshPane,
+    projectOfferedAiClis,
     shellInfoLabel,
     type AiCli,
     type PaneSpec,
@@ -99,7 +114,7 @@
     type FolderScope,
   } from "$lib/folder-conversations";
   import {
-    defaultStartIndex,
+    agentToRemember,
     keyLetter,
     moveStartSelection,
     START_ROWS_INITIAL,
@@ -112,10 +127,11 @@
   /**
    * 프로젝트 시작 화면 — 프로젝트 · 워크트리를 열 때 셸 대신 서는 타일(docs/log/2026-09-26-project-start-screen.md).
    *
-   * - 무엇을 고르든 이 타일 자리에서 바뀐다(`replaceTile` — 같은 탭 · 같은 칸). 새로 시작의 타일은 프로젝트를 여는 길과 같은 명세(`paneForWorktree`)로 짓는다.
+   * - 무엇을 고르든 이 타일 자리에서 바뀐다(`replaceTile` — 같은 탭 · 같은 칸). 새로 시작의 타일은 새 원격 워크트리와 같은 명세(`paneForWorktree`)로 짓는다.
    * - 키는 이 타일이 포커스를 가졌을 때만 뿌리에서 듣는다. V(기록 보기)는 새로 시작의 글자와 겹치지 않는다.
    * - 밖에서 열린 대화는 처음 고르는 줄이 되지 않고 재개 전에 한 번 묻는다 — 새 대화로 계속은 원본을 건드리지 않아 묻지 않는다.
    * - 목록이 0 이어도 화면은 그대로다 — 이미 보고 있는 화면을 셸로 바꾸지 않는다. 기록 보기(`V`)는 원격 줄에 아직 없다.
+   * - 실행 중인 세션(원격 · tmux 프로젝트만)은 ↑↓ 고르기 자리를 지난 대화와 함께 쓴다 — 세션 줄이 먼저다(`sel` 은 둘을 이은 자리).
    */
   let {
     paneId,
@@ -221,15 +237,8 @@
   const actions = $derived.by((): StartAction[] => {
     if (!shellList || !clis) return [];
     const out: StartAction[] = [{ kind: "shell" }];
-    // 원격은 서버에 무엇이 깔렸는지 모른다 — 원격을 받는(`remote`) AI CLI 를 다 세운다
     // 설정에서 끈 에이전트는 프로젝트에 적힌 것이어도 세우지 않는다 — 프로젝트 값은 지우지 않는다
-    const disabled = settings.disabledAgents;
-    const offered =
-      remoteAlias !== null
-        ? clis.length > 0
-          ? withoutDisabled(clis.filter(remoteCapable), (c) => c.id, disabled).map((c) => ({ id: c.id, command: c.command, name: c.name }))
-          : offeredAiClis(clis, disabled)
-        : offeredAiClis(clis, disabled);
+    const offered = projectOfferedAiClis(clis, settings.disabledAgents, remoteAlias !== null);
     for (const c of offered) out.push({ kind: "ai", id: c.id, command: c.command, name: c.name });
     return out;
   });
@@ -238,7 +247,7 @@
   const defaultAction = $derived(defaultStartAction(actions, project?.agent ?? null));
   const actionKey = (a: StartAction) => (a.kind === "ai" ? `ai:${a.id}` : a.kind);
 
-  /** 프로젝트를 여는 길과 **같은 함수**(`paneForWorktree`)에 에이전트만 바꿔 넘긴다 */
+  /** 새 원격 워크트리와 **같은 함수**(`paneForWorktree`)에 에이전트만 바꿔 넘긴다 */
   function paneOfAction(a: StartAction): PaneSpec {
     const base: Project = project ?? {
       id: start.projectId,
@@ -288,8 +297,21 @@
    * 첫 AI 칸이 그 모양을 못 받으면(SSH 칸 → 채팅) 템플릿 없이 연다.
    */
   function launch(a: StartAction, form: AiForm): void {
+    if (a.kind === "ai" && remoteAlias !== null) {
+      void confirmRemoteAgentStart(remoteAlias).then((go) => {
+        if (go) launchNow(a, form);
+      });
+      return;
+    }
+    launchNow(a, form);
+  }
+
+  function launchNow(a: StartAction, form: AiForm): void {
     const tpl = armedTpl;
     armed = null;
+    // 시작 화면을 건너뛰는 새 워크트리가 이 값을 띄운다
+    const remember = agentToRemember(project, a);
+    if (remember) void rememberProjectAgent(start.projectId, remember);
     if (a.kind === "ai" && form === "chat" && !chatable(a)) form = "terminal";
     const leaf = tpl && a.kind === "ai" ? firstAiLeaf(tpl.root) : null;
     if (tpl && a.kind === "ai" && leaf && aiLeafTakes(leaf, form)) {
@@ -405,6 +427,7 @@
     const remote = isRemoteConversation(s);
     if (remote ? !(leaf.kind === "ssh" && !leaf.adhoc && leaf.alias === s.host) : leaf.kind !== "local" && leaf.kind !== "chat") return false;
     void (async () => {
+      if (remote && !(await confirmRemoteAgentStart(s.host))) return;
       let spec;
       try {
         spec = remote
@@ -522,6 +545,105 @@
   }
 
   // ---------------------------------------------------------------------------
+  // 실행 중인 세션 — 앱이 이 폴더에서 띄운 원격 tmux 세션
+  // ---------------------------------------------------------------------------
+
+  const runsOn = $derived(runsWanted(remoteAlias, project?.tmux));
+  let runsReply = $state<TmuxRunsReply>(NO_RUNS);
+  const runs = $derived(runsReply.rows);
+  let runsSeq = 0;
+
+  function loadRuns(alias: string | null, folder: string, live: number | null): void {
+    const seq = ++runsSeq;
+    if (alias === null) {
+      runsReply = NO_RUNS;
+      return;
+    }
+    void fetchTmuxRuns(alias, folder, live).then((r) => {
+      if (seq !== runsSeq) return;
+      const hadRows = runsReply.rows.length > 0;
+      runsReply = r;
+      // 목록은 첫 포커스(기본 단추 · 대화 줄) 뒤에 온다. 그 포커스를 두면 Enter 가 새 세션이나 대화를 연다 — 첫 세션 줄로 되돌린다.
+      if (!hadRows && r.rows.length > 0 && root?.contains(document.activeElement)) {
+        sel = null;
+        hot = null;
+        void focusSelected();
+      }
+    });
+  }
+
+  /** 새 접속을 열지 않는다 — 그 호스트에 산 타일이 생기거나 바뀌면 다시 읽어 서버 목록으로 확인한다 */
+  $effect(() => {
+    const alias = runsOn ? remoteAlias : null;
+    const live = alias !== null ? liveSessionFor(alias) : null;
+    const folder = start.folder;
+    untrack(() => loadRuns(alias, folder, live));
+  });
+
+  /** 이 앱의 타일이 붙어 있으면 그 타일로 · 아니면 이 자리에 붙기만 하는 새 SSH 타일(세션이 끝나 있으면 이 시작 화면으로 되돌아온다) */
+  function openRun(run: TmuxRun): void {
+    const alias = remoteAlias;
+    if (alias === null) return;
+    armed = null;
+    const plan = runOpenPlan(run, streamHeldByTile);
+    if (plan.kind === "focus" && focusRunTile(plan.streams)) return;
+    const host = lookupHost(alias);
+    if (host) rememberTarget(host);
+    const stream = plan.kind === "open" ? plan.stream : null;
+    const back = { projectId: start.projectId, folder: start.folder, host: alias };
+    replaceWith(runPane(newSshPane(alias, host?.meta?.scrollback), run, back, stream));
+  }
+
+  /** 타일 머리줄 tmux 메뉴와 같은 확인 창 — 이 화면에는 붙은 타일이 없어 "이 타일" 갈래는 없다 */
+  async function killRun(run: TmuxRun): Promise<void> {
+    const alias = remoteAlias;
+    const id = alias !== null ? liveSessionFor(alias) : null;
+    if (alias === null || id === null || !runKillable(runsReply)) return;
+    const p = tmuxKillPrompt(run, false, t, run.appStreams.length);
+    const ok = await askConfirm(p.body, { title: p.title, kind: "warning", danger: true, okLabel: p.okLabel, points: p.points });
+    if (ok) {
+      try {
+        await killTmuxSession(id, run.name);
+        runsReply = { ...runsReply, rows: runsReply.rows.filter((r) => r.name !== run.name) };
+        loadRuns(alias, start.folder, id);
+      } catch (e) {
+        showNotice(t("pane.tmux.kill.failed", { reason: e instanceof Error ? e.message : String(e) }));
+      }
+    }
+    void focusSelected();
+  }
+
+  /** 항목은 통로 `runOnMenu` 하나 — 스냅샷 → 닫기 → 실행 */
+  let runMenu = $state<{ name: string; x: number; y: number } | null>(null);
+  let runMenuEl = $state<HTMLElement | null>(null);
+
+  function openRunMenu(ev: MouseEvent, run: TmuxRun): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = ev.currentTarget instanceof HTMLElement ? ev.currentTarget.getBoundingClientRect() : null;
+    runMenu = { name: run.name, x: r ? r.left : ev.clientX, y: r ? r.bottom + 2 : ev.clientY };
+  }
+
+  function closeRunMenu(): void {
+    runMenu = null;
+  }
+
+  $effect(() => {
+    if (!runMenuEl || !runMenu) return;
+    (runMenuEl.querySelector('[role="menuitem"]') as HTMLElement | null)?.focus();
+    placeMenu(runMenuEl, runMenu.x, runMenu.y);
+  });
+
+  function runMenuKeydown(ev: KeyboardEvent): void {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeRunMenu();
+      void focusSelected();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // 지난 대화
   // ---------------------------------------------------------------------------
 
@@ -529,15 +651,19 @@
   const visible = $derived(expanded ? convos : convos.slice(0, START_ROWS_INITIAL));
   const keyOf = (s: AgentConversation) => `${s.agent}:${s.id}`;
   const elsewhere = $derived(new Set(visible.filter((s) => conversationOpenElsewhere(s, now)).map(keyOf)));
-  /** 아직 안 골랐으면 `null` — 그동안은 사용 중이 아닌 가장 최근 줄 */
+  /** 세션 줄 다음에 대화 줄을 이어 센 자리. 아직 안 골랐으면 `null` — 그동안은 첫 세션 줄, 없으면 사용 중이 아닌 가장 최근 대화 */
   let sel = $state<number | null>(null);
-  const selIndex = $derived(
-    visible.length === 0
+  const rowCount = $derived(runs.length + visible.length);
+  const cursor = $derived(
+    rowCount === 0
       ? -1
       : sel === null
-        ? defaultStartIndex(visible.map((s) => elsewhere.has(keyOf(s))))
-        : Math.min(sel, visible.length - 1),
+        ? initialStartCursor(runs.length, visible.map((s) => elsewhere.has(keyOf(s))))
+        : Math.min(sel, rowCount - 1),
   );
+  const runIndex = $derived(cursor >= 0 && cursor < runs.length ? cursor : -1);
+  /** 대화 줄 안의 자리 — 세션 줄을 골랐으면 `-1` */
+  const selIndex = $derived(cursor >= runs.length ? cursor - runs.length : -1);
   const selKey = $derived(selIndex >= 0 ? keyOf(visible[selIndex]) : null);
   /** 단추는 이 줄에, 없으면 고른 줄에 선다 — 주 동작은 늘 하나 */
   let hot = $state<string | null>(null);
@@ -674,7 +800,7 @@
 
   async function focusSelected(): Promise<void> {
     await tick();
-    const row = root?.querySelector<HTMLElement>(`[data-start-row][data-sel="true"]`);
+    const row = root?.querySelector<HTMLElement>(`[data-start-run][data-sel="true"], [data-start-row][data-sel="true"]`);
     if (row) row.focus({ preventScroll: false });
     else (root?.querySelector<HTMLElement>("[data-start-default]") ?? root?.querySelector<HTMLElement>("[data-start-action]"))?.focus();
   }
@@ -726,15 +852,20 @@
         return;
       }
       if (!ev.shiftKey && (ev.code === "ArrowDown" || ev.code === "ArrowUp")) {
-        if (visible.length === 0) return;
+        if (rowCount === 0) return;
         ev.preventDefault();
-        sel = moveStartSelection(visible.length, selIndex, ev.code === "ArrowUp" ? "up" : "down");
+        sel = moveStartSelection(rowCount, cursor, ev.code === "ArrowUp" ? "up" : "down");
         hot = null;
         confirmKey = null;
         void focusSelected();
         return;
       }
       if ((ev.code === "Enter" || ev.code === "NumpadEnter") && !onButton) {
+        if (runIndex >= 0) {
+          ev.preventDefault();
+          if (!ev.shiftKey) openRun(runs[runIndex]);
+          return;
+        }
         const s = selIndex >= 0 ? visible[selIndex] : null;
         if (!s) return;
         ev.preventDefault();
@@ -808,6 +939,78 @@
         <span class="branch" title={t("app.projectStart.branch")} data-start-branch><span class="bglyph" aria-hidden="true">⎇</span> {branch}</span>
       {/if}
     </header>
+
+    <!-- ── 실행 중인 세션 ── -->
+    {#if runs.length > 0}
+      <section class="sec" aria-labelledby="pstart-runs-{paneId}" data-start-runs data-checked={runsReply.checked ? "true" : "false"}>
+        <h3 id="pstart-runs-{paneId}">
+          {t("app.projectStart.runs.title")}<span class="count" data-start-runs-count
+            >{runsReply.checked ? runs.length : t("app.projectStart.runs.unchecked")}</span
+          >
+        </h3>
+        <ul class="rows" role="listbox" aria-label={t("app.projectStart.runs.title")}>
+          {#each runs as run, i (run.name)}
+            {@const chip = runChipOf(run)}
+            {@const logo = run.agent !== null ? aiIconName(run.agent) : null}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <li
+              class="crow"
+              class:selected={i === runIndex}
+              role="option"
+              aria-selected={i === runIndex}
+              tabindex={i === runIndex ? 0 : -1}
+              data-start-run={run.name}
+              data-sel={i === runIndex ? "true" : "false"}
+              data-run-state={run.state}
+              onmouseenter={() => {
+                if (menuOpen || runMenu) return;
+                hot = null;
+                sel = i;
+                confirmKey = null;
+              }}
+              onfocus={() => {
+                sel = i;
+                confirmKey = null;
+              }}
+              onclick={() => (sel = i)}
+              ondblclick={() => openRun(run)}
+            >
+              <span class="logo">
+                {#if run.agent === null}
+                  <HostIcon icon={iconRef(shellIconName(null))} size={16} />
+                {:else if logo}
+                  <AiGlyph name={logo} size={16} />
+                {/if}
+              </span>
+              <span class="main">
+                <span class="title">{run.agent === null ? t("app.projectStart.remoteShell") : (aiDisplayName(run.agent) ?? run.agent)}</span>
+                <span class="rsub">{run.name} · <span data-run-elapsed>{runElapsed(run.createdAt, now)}</span></span>
+              </span>
+              <span class="pill rchip {chip.tone}" data-run-chip={chip.tone}>{t(chip.key, chip.params)}</span>
+              {#if i === runIndex}
+                <button type="button" class="btn btn-primary btn-sm" tabindex="-1" data-run-act="open" onclick={() => openRun(run)}
+                  >{t("app.projectStart.runs.open")}</button
+                >
+              {/if}
+              {#if runKillable(runsReply)}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm rmore"
+                  tabindex="-1"
+                  data-run-act="menu"
+                  aria-label={t("app.projectStart.runs.menu", { name: run.name })}
+                  title={t("app.projectStart.runs.menu", { name: run.name })}
+                  onclick={(ev) => openRunMenu(ev, run)}>⋯</button
+                >
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if !runsReply.checked}
+          <p class="quiet" data-start-runs-note>{t("app.projectStart.runs.note")}</p>
+        {/if}
+      </section>
+    {/if}
 
     <!-- ── 새로 시작 ── -->
     <section class="sec" aria-labelledby="pstart-new-{paneId}">
@@ -974,19 +1177,19 @@
               data-agent={s.agent}
               data-state={at ? "open" : !s.cwdExists ? "missing" : elsewhere.has(key) ? "elsewhere" : "ok"}
               onmouseenter={() => {
-                if (menuOpen) return;
+                if (menuOpen || runMenu) return;
                 hot = key;
-                sel = i;
+                sel = runs.length + i;
                 if (confirmKey !== null && confirmKey !== key) confirmKey = null;
               }}
               onmouseleave={() => {
                 if (hot === key) hot = null;
               }}
               onfocus={() => {
-                sel = i;
+                sel = runs.length + i;
                 if (confirmKey !== null && confirmKey !== key) confirmKey = null;
               }}
-              onclick={() => (sel = i)}
+              onclick={() => (sel = runs.length + i)}
               ondblclick={() => resume(s)}
             >
               <span class="logo" title={aiDisplayName(s.agent) ?? s.agent}><AiGlyph name={s.agent} size={16} /></span>
@@ -1083,7 +1286,10 @@
 
     <!-- ── 바닥 줄 ── -->
     <footer class="keys" data-start-keys>
-      {#if convos.length > 0}
+      {#if runIndex >= 0}
+        <span><Keys combo="↑↓" /> {t("app.projectStart.keys.move")}</span>
+        <span><Keys combo="Enter" /> {t("app.projectStart.runs.open")}</span>
+      {:else if convos.length > 0}
         <span><Keys combo="↑↓" /> {t("app.projectStart.keys.move")}</span>
         <!-- 두 길이 함께 보일 때는 모양 이름(터미널 · 채팅), 하나뿐이면 "재개" -->
         <span><Keys combo="Enter" /> {t(chatOn ? "board.convo.openTerminal" : "board.convo.resume")}</span>
@@ -1107,6 +1313,42 @@
     </footer>
   </div>
 </div>
+
+{#if runMenu}
+  <div class="tpl-portal" use:portal>
+    <button
+      type="button"
+      class="tpl-backdrop"
+      tabindex="-1"
+      aria-label={t("files.menu.close.aria")}
+      onclick={closeRunMenu}
+      oncontextmenu={(ev) => {
+        ev.preventDefault();
+        closeRunMenu();
+      }}
+    ></button>
+    <div
+      class="tpl-menu menu-surface"
+      role="menu"
+      tabindex="-1"
+      aria-label={t("app.projectStart.runs.menu", { name: runMenu.name })}
+      data-start-run-menu={runMenu.name}
+      style:left="{runMenu.x}px"
+      style:top="{runMenu.y}px"
+      bind:this={runMenuEl}
+      onkeydown={runMenuKeydown}
+    >
+      <button
+        type="button"
+        class="menu-row"
+        role="menuitem"
+        data-run-menu-act="kill"
+        onclick={() => runOnMenu(() => runs.find((r) => r.name === runMenu?.name), closeRunMenu, (run) => void killRun(run))}
+        >{t("app.projectStart.runs.kill")}</button
+      >
+    </div>
+  </div>
+{/if}
 
 {#if tplMenu}
   <div class="tpl-portal" use:portal>
@@ -1536,6 +1778,41 @@
   .pill.elsewhere {
     color: var(--warn);
     background: color-mix(in srgb, var(--warn) 16%, transparent);
+  }
+
+  .rsub {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .rchip {
+    border-radius: 999px;
+  }
+
+  .rchip.idle {
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 16%, transparent);
+  }
+
+  .rchip.app {
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 16%, transparent);
+  }
+
+  /* 확인 전 — 아직 모른다는 뜻이라 면을 칠하지 않는다 */
+  .rchip.unchecked {
+    color: var(--fg-3);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+
+  .rmore {
+    flex: 0 0 auto;
   }
 
   .pill.side {

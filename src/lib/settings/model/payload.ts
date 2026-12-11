@@ -35,7 +35,6 @@ import {
   DEFAULT_NOTIFY_AFTER_SECS,
   DEFAULT_NOTIFY_FOCUSED_AFTER_SECS,
   DEFAULT_OPACITY,
-  DEFAULT_PROJECT_START_SCREEN,
   DEFAULT_AI_ICON_STYLE,
   DEFAULT_AI_AVATARS,
   DEFAULT_DOCK_LAYOUT,
@@ -271,10 +270,6 @@ export function toPayload(s: AppSettings): AppSettings {
         : {}),
       ...(s.web.page_theme && s.web.page_theme !== DEFAULT_WEB_PAGE_THEME ? { page_theme: s.web.page_theme } : {}),
     },
-    projects:
-      s.projects.start_screen && s.projects.start_screen !== DEFAULT_PROJECT_START_SCREEN
-        ? { start_screen: s.projects.start_screen }
-        : {},
     dock: s.dock.layout && s.dock.layout !== DEFAULT_DOCK_LAYOUT ? { layout: s.dock.layout } : {},
     plans: s.plans.exec_sort && s.plans.exec_sort !== DEFAULT_EXEC_SORT ? { exec_sort: s.plans.exec_sort } : {},
     updates: s.updates.auto_check === false ? { auto_check: false } : {},

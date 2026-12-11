@@ -2558,6 +2558,32 @@ fn remote_signal_decision_has_one_seat() {
     }
 }
 
+/// 기록된 세션에 붙기만 — 만들지 않고(`new-session` 없음) · 남을 떼지 않고(`-D` 없음) · 정확한 이름(`=`)으로.
+#[test]
+fn attach_existing_only_attaches_to_the_exact_session() {
+    let line = tmux_attach_existing_command("aynx-1");
+    assert_eq!(
+        line,
+        "command -v tmux >/dev/null 2>&1 && exec tmux attach-session -t '=aynx-1' \\; set-option -t '=aynx-1' set-titles on \\; \
+         set-option -t '=aynx-1' set-titles-string '#T' || echo '[Aynx] tmux 가 없어 일반 셸로 남깁니다'"
+    );
+    assert!(!line.contains("new-session") && !line.contains(" -D"));
+    assert!(tmux_attach_existing_command("it's x").contains(r"-t '=it'\''s x'"), "이름은 한 낱말로 인용된다");
+    assert!(!line.contains(crate::tile_env::MCP_TOKEN_ENV));
+}
+
+/// 붙기만 하는 열기는 셸 채널을 열기 **전**에 세션이 있는지 묻는다 — 없으면 PTY 를 남기지 않는다. 이어받기는 쥔 스트림을 받지 않는 예약으로만.
+#[test]
+fn attach_only_checks_existence_before_any_shell_and_never_takes_a_held_stream() {
+    let src = include_str!("open.rs");
+    let at = |needle: &str| src.find(needle).unwrap_or_else(|| panic!("{needle} 가 없다"));
+    let check = at("ensure_tmux_session(&ctx, name");
+    assert!(check < at("let (signal_key, signal_notice, plain_signal)"), "신호 토큰보다 먼저");
+    assert!(check < at("open_shell_channel(&ctx"), "셸 채널보다 먼저");
+    assert!(src.contains("core().reserve_unheld(&stream)"));
+    assert!(src.contains("!attach_only && kick_stale_for_hint(h, &taken)"), "붙기만 하는 열기는 -D 를 붙이지 않는다");
+}
+
 #[test]
 fn tmux_cwd_command_asks_the_active_pane() {
     assert_eq!(
@@ -2639,12 +2665,14 @@ fn tmux_list_parses_four_fields_per_line() {
                 windows: 3,
                 attached: 1,
                 created: 1_757_980_800,
+                app_tiles: 0,
             },
             TmuxSessionInfo {
                 name: "aynx-2".into(),
                 windows: 1,
                 attached: 0,
                 created: 1_757_984_400,
+                app_tiles: 0,
             },
         ]
     );

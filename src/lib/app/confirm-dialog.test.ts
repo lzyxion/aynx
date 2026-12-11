@@ -15,6 +15,7 @@ import {
   askChoice,
   askConfirm,
   askHookInstall,
+  askRemoteAgent,
   cancelResult,
   confirmAcked,
   confirmDialogOpen,
@@ -205,5 +206,23 @@ describe("확인 상자 — 「이해했습니다」 칸(10-23 모두 승인)", 
     expect(ackBlocks({ ack: "x" }, ok, true)).toBe(false);
     expect(ackBlocks({ ack: "x" }, cancel, false)).toBe(false);
     expect(ackBlocks({}, ok, false)).toBe(false);
+  });
+});
+
+describe("에이전트 활성화 묻기", () => {
+  it("단추는 취소 · 그냥 시작 · 켜고 시작 순 · 첫 포커스는 켜고 시작 · Escape 는 취소", async () => {
+    const a = askRemoteAgent("dev");
+    const req = currentConfirm();
+    expect(req?.choices.map((c) => c.result)).toEqual(["cancel", "off", "on"]);
+    expect(req?.focus).toBe(2);
+    expect(req?.items?.length).toBe(2);
+    press("on");
+    expect(await a).toBe("on");
+    const b = askRemoteAgent("dev");
+    press("off");
+    expect(await b).toBe("off");
+    const c = askRemoteAgent("dev");
+    dismissConfirm();
+    expect(await c).toBe("cancel");
   });
 });

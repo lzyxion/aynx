@@ -14,7 +14,7 @@
 //
 // 보는 것 (2026-10-28 위젯 판 — docs/log/2026-10-28-start-widgets.md): ① 처음 배치 = 위 줄 시계(글자를 감싼 264×136 — 크기 모서리 = 글자 크기) + 아래 줄 위젯 셋
 // (240×208 · 가로 가운데 · 세로 가운데보다 위 — 2026-11-03) · 검색 칸 없음 · 줄의 뒷글자 · 점(완료) 있는 프로젝트가 맨 위 · 포커스가 기본 셸 줄에 · 격자 점 없음
-// ② 화살표(←→ 위젯 사이 · ↓ 위젯 안) + Enter 가 호스트 접속(`open_ssh_session { alias }`) ③ 프로젝트 줄 Enter = 열기
+// ② 화살표(←→ 위젯 사이 · ↓ 위젯 안) + Enter 가 호스트 접속(`open_ssh_session { alias }`) ③ 프로젝트 줄 Enter = 열기 → 시작 화면 단추
 // (`open_local_session { cwd }`) · 최근 워크트리 줄 ④ 셸 줄 클릭 = 로컬 세션(`shell`) · 시작 타일이 교체된다 ⑤ 글자를 치면
 // 팔레트(입력칸에 그 글자) — **기본 자리**(캔버스 가운데 · 위 12%)
 // ⑤-4 포커스 주인 = 숨은 입력칸(`data-ime-proxy` · `data-tile-focus`, 고른 줄은 `aria-activedescendant`) ·
@@ -95,9 +95,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_ai_clis: [],
      load_snippets: null, 
      save_snippets: null, 
-    // 로컬 프로젝트를 열면 이제 늘 시작 화면이 선다(2026-09-27 — docs/log/2026-09-27-folder-conversations.md). 이 판은 여는
-    // 길(셸 · 명세 · 점)을 보므로 예전처럼 곧장 열게 끈다 — 시작 화면은 project-start · folder-convos 판이 본다.
-    load_settings: { projects: { start_screen: 'off' } }, save_settings: null,
+    load_settings: {}, save_settings: null,
+    project_set_agent: null,
     host_history_list: HISTORY,
     projects_list: PROJECTS,
     git_worktree_list: [], ssh_remote_home: '/root',
@@ -120,6 +119,11 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
       if (cmd === 'open_local_session') return Promise.resolve({ id: nextSession++, shell: args?.shell ?? 'pwsh' });
       if (cmd === 'open_ssh_session') return Promise.resolve({ id: nextSession++, tmux: null });
       if (cmd === 'local_stat') return String(args?.path).includes('gone') ? Promise.reject(new Error('not found')) : Promise.resolve({ name: 'x', kind: 'dir' });
+      // aynx 시작 화면이 목록을 읽는다 — 읽힌 목록에 없는 최근 워크트리는 빠지므로 feat-x 를 싣는다(gone 은 없다)
+      if (cmd === 'git_worktree_list' && args?.repo === 'C:\\\\src\\\\proj') return Promise.resolve([
+        { path: 'C:\\\\src\\\\proj', branch: 'main', head: 'a1', bare: false, detached: false },
+        { path: 'C:\\\\src\\\\proj-wt\\\\feat-x', branch: 'feat-x', head: 'b2', bare: false, detached: false },
+      ]);
       return (cmd in answers) ? Promise.resolve(answers[cmd]) : Promise.reject(new Error('stub: ' + cmd));
     },
     transformCallback: (cb) => { const id = ++n; cbs.set(id, cb); return id; },
@@ -182,7 +186,17 @@ const within1 = (d) => Array.isArray(d) && d.every((v) => Math.abs(v) <= 1);
 const projMod = importApp("app/projects.svelte.ts");
 const tabsMod = importApp("app/tabs.svelte.ts");
 const agentMod = importApp("app/agent-status.svelte.ts");
+// 프로젝트를 열면 늘 시작 화면이 선다(2026-12-10) — 사람처럼 그 화면의 단추를 누른다(보이는 것만 · 단추는 목록을 읽은 뒤 선다)
+const PS = `[...document.querySelectorAll('[data-project-start]')].find(e => e.getClientRects().length > 0)`;
+const startAct = async (act) => {
+  for (let i = 0; i < 30; i++) {
+    if ((await ev(`(() => { const b = ${PS}?.querySelector('[data-start-action="${act}"]'); b?.click(); return !!b; })()`)) === true) return true;
+    await sleep(150);
+  }
+  return false;
+};
 await ev(`(async () => { const m = await ${projMod}; const p = m.projects().find(p => p.id === 'P1'); await m.openProject(p); })()`);
+check((await startAct("claude")) === true, "준비: aynx 시작 화면 → [Claude Code]");
 await sleep(1200);
 const agentPane = await ev(`(async () => { const m = await ${tabsMod}; const walk = (n, out) => (n.type === 'leaf' ? out.push(n.pane) : (walk(n.a, out), walk(n.b, out)), out); for (const tab of m.residentWindowTabs()) for (const p of walk(tab.root, [])) if (p.cwd === 'C:\\\\src\\\\proj') return p.id; return null; })()`);
 check(typeof agentPane === "string" && !agentPane.startsWith("EXC"), `준비: aynx AI 타일이 열렸다 (${agentPane})`);
@@ -258,7 +272,9 @@ check((await activeKey()) === "shell:pwsh", `새 탭도 기본 셸에서 시작 
 await key("ArrowLeft"); await key("ArrowDown"); await key("ArrowDown"); await key("ArrowDown");
 check((await activeKey()) === "project:P3", `프로젝트 위젯 넷째 = infra (${await activeKey()})`);
 b = await ev(`window.__calls.length`);
-await key("Enter"); await sleep(1200);
+await key("Enter");
+check((await startAct("shell")) === true, "Enter = 프로젝트 시작 화면 → [셸]");
+await sleep(1200);
 const loc = await ev(`JSON.stringify(window.__calls.slice(${b}).filter(c => c[0] === 'open_local_session').map(c => c[1].cwd))`);
 check(loc === JSON.stringify(["C:\\src\\infra"]), `Enter = 프로젝트 열기 (open_local_session cwd) (${loc})`);
 
@@ -269,7 +285,9 @@ for (let i = 0; i < 4 && !String(await activeKey()).startsWith("worktree:"); i++
 check((await activeKey()) === "worktree:P1:c:/src/proj-wt/feat-x", `워크트리 줄에 닿는다 (${await activeKey()})`);
 const tabsBefore = await ev(`(async () => (await ${tabsMod}).currentWorkspaceTabs().length)()`);
 b = await ev(`window.__calls.length`);
-await key("Enter"); await sleep(1200);
+await key("Enter");
+check((await startAct("claude")) === true, "Enter = 워크트리 시작 화면 → [Claude Code]");
+await sleep(1200);
 const wtOpen = await ev(`JSON.stringify(window.__calls.slice(${b}).filter(c => c[0] === 'open_local_session').map(c => c[1].cwd))`);
 check(wtOpen === JSON.stringify(["C:\\src\\proj-wt\\feat-x"]), `Enter = 그 워크트리에서 열기 (${wtOpen})`);
 const wtTab = await ev(`(async () => { const w = await ${tabsMod}; const tabs = w.currentWorkspaceTabs(); const t = tabs.find(t => t.id === w.activeTabId()); return JSON.stringify({ n: tabs.length, title: t?.title ?? null, folder: t?.projectFolder ?? null }); })()`);

@@ -127,6 +127,22 @@ pub(crate) fn tmux_attach_command_with_env(
     )
 }
 
+/// 기록된 세션에 **붙기만** 한다. `new-session -A` 와 달리 없으면 만들지 않고, `-D` 없이 남의 클라이언트와 함께 본다.
+/// `=` 는 이름 앞부분 일치를 막는다(`aynx-1` 이 `aynx-12` 에 붙지 않게). `name` 은 [`safe_tmux_target`] 을 지난 값.
+pub(crate) fn tmux_attach_existing_command(name: &str) -> String {
+    debug_assert!(
+        safe_tmux_target(name).is_some(),
+        "tmux 세션 이름이 잠금 규칙을 어겼습니다: {name}"
+    );
+    let q = sh_quote(&format!("={name}"));
+    let missing = sh_quote(&tr!(
+        ko: "[Aynx] tmux 가 없어 일반 셸로 남깁니다",
+        en: "[Aynx] tmux is missing — keeping a plain shell"
+    ));
+    let titles = tmux_title_chain(&q);
+    format!("command -v tmux >/dev/null 2>&1 && exec tmux attach-session -t {q}{titles} || echo {missing}")
+}
+
 /// 제목 전달 체인 — tmux 는 안쪽 프로그램의 OSC 제목을 바깥으로 넘기지 않아, 없으면 tmux 안에서 띄운 `claude` 가 AI 타일로 보이지 않는다
 /// (제목 갈래 — `src/lib/pane-identity.ts`). **세션 옵션**(`-t`, `-g` 아님)이라 사용자의 다른 세션 · `~/.tmux.conf` 는 건드리지 않는다. `q` 는 [`sh_quote`] 를 지난 이름.
 fn tmux_title_chain(q: &str) -> String {
@@ -429,6 +445,9 @@ pub struct TmuxSessionInfo {
     pub attached: u32,
     /// Unix epoch 초.
     pub created: i64,
+    /// 이 세션에 붙은 이 앱의 타일 수(다른 창 포함) — `tmux ls` 가 아니라 세션 서버의 표에서 온다(`ssh_tmux_list` 가 채운다).
+    #[serde(rename = "appTiles")]
+    pub app_tiles: u32,
 }
 
 /// **뒤에서부터** 자른다 — 세션 이름에는 `|` 가 들어갈 수 있다. 망가진 줄(서버 rc 배너 · 경고)은 조용히 건너뛴다.
@@ -461,6 +480,7 @@ pub(crate) fn parse_tmux_list(stdout: &str) -> Vec<TmuxSessionInfo> {
             windows,
             attached,
             created,
+            app_tiles: 0,
         });
     }
     out

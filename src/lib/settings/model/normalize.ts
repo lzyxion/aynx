@@ -83,7 +83,6 @@ import {
   NOTIFY_AFTER_MAX_SECS,
   OPACITY_MAX,
   OPACITY_MIN,
-  PROJECT_START_SCREENS,
   AI_ICON_STYLES,
   DEFAULT_AI_AVATARS,
   isAppIconId,
@@ -153,7 +152,6 @@ export function emptySettings(): AppSettings {
     hosts: {},
     files: {},
     web: {},
-    projects: {},
     dock: {},
     plans: {},
     updates: {},
@@ -198,7 +196,6 @@ export function cloneSettings(s: AppSettings): AppSettings {
     hosts: { ...s.hosts },
     files: { ...s.files },
     web: { ...s.web },
-    projects: { ...s.projects },
     dock: { ...s.dock },
     plans: { ...s.plans },
     updates: { ...s.updates },
@@ -298,7 +295,6 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     a.web.open_links === b.web.open_links &&
     a.web.search_engine === b.web.search_engine &&
     a.web.page_theme === b.web.page_theme &&
-    a.projects.start_screen === b.projects.start_screen &&
     a.dock.layout === b.dock.layout &&
     a.plans.exec_sort === b.plans.exec_sort &&
     a.updates.auto_check === b.updates.auto_check &&
@@ -502,7 +498,6 @@ export function normalizeSettings(raw: unknown): AppSettings {
       search_engine: webSearchSetting((src.web ?? {}).search_engine),
       page_theme: webPageThemeSetting((src.web ?? {}).page_theme),
     },
-    projects: { start_screen: known((src.projects ?? {}).start_screen, PROJECT_START_SCREENS) },
     dock: { layout: known((src.dock ?? {}).layout, DOCK_LAYOUTS) },
     plans: { exec_sort: known((src.plans ?? {}).exec_sort, EXEC_SORTS) },
     updates: { auto_check: typeof (src.updates ?? {}).auto_check === "boolean" ? (src.updates ?? {}).auto_check : undefined },

@@ -2,7 +2,7 @@
 import { createChipMenu } from "$lib/pane/chip-menu.svelte.js";
 import { showNotice } from "$lib/app/notice";
 import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
-import { killTmuxSession, switchTmuxSession, tmuxKillPrompt, type TmuxSessionInfo } from "$lib/tmux";
+import { killTmuxSession, otherAppTiles, switchTmuxSession, tmuxKillPrompt, type TmuxSessionInfo } from "$lib/tmux";
 import type { HostBox } from "$lib/pane/boxes";
 import type { PaneHostProps } from "$lib/pane/props";
 import { t as tr } from "$lib/i18n/i18n.svelte.js";
@@ -79,7 +79,7 @@ export class TmuxMenuController {
       return;
     }
     const here = s.name === (box.pane.tmux ?? null);
-    const p = tmuxKillPrompt(s, here, tr);
+    const p = tmuxKillPrompt(s, here, tr, otherAppTiles(s, here));
     const ok = await askConfirm(p.body, {
       title: p.title,
       kind: "warning",

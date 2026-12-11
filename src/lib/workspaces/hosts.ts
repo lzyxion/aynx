@@ -26,6 +26,11 @@ export function rewriteHostTree(node: SavedNodeV2, aliases: ReadonlySet<string>,
   return { ...node, ...(node.alias ? { alias: to } : {}),
     ...(node.startProject?.host ? { startProject: { ...node.startProject, host: to } } : {}) };
 }
+/** 스트림은 `historyStreamId` 만 본다 — 저장 잎에는 런타임 타일 id 가 없다 */
+export function savedTreeHasStream(node: SavedNodeV2, stream: string): boolean {
+  if (isSplit(node)) return savedTreeHasStream(node.a, stream) || savedTreeHasStream(node.b, stream);
+  return node.historyStreamId === stream;
+}
 export function emptyHostTree(node: SavedNodeV2): SavedNodeV2 {
   return { kind: "start", tileKey: leftmostTileKey(node) };
 }

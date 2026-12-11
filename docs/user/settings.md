@@ -62,21 +62,6 @@ Stores each host's last connection time and last failure time on this PC only (`
 - No passwords, key paths or commands are stored.
 - Headless connections (AI permission) and quick connections are not recorded.
 
-<a id="project-start-screen"></a>
-### Project start screen
-
-Decides whether opening a project or worktree shows a **start screen** first instead of a shell. The default is **Auto**.
-
-- **Auto**: opening a local project or worktree (including a newly created one) shows a new tile with the start screen. From there, choose either
-  - Start new: shell, AI or start command
-  - Past conversations in that folder (Claude Code, Codex): resume or continue in a new conversation
-
-  and the tile changes in place. If there are no conversations yet, Enter opens a shell immediately. Conversations from other worktrees
-  can be seen with "Whole project".
-- **Off**: the shell (or the start command) appears immediately, as it used to.
-- Remote projects and existing remote worktrees behave the same way (conversations are read through an SSH tile attached to that host). When you **create** a new remote worktree,
-  the first input is what creates it, so an SSH tile appears immediately. See the [projects guide](projects.md#project-start) for details.
-
 <a id="app-tray-on-close"></a>
 ### Stay in the tray when all windows close
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentPatch,
   decodeHostsDrag,
   emptyHostMetaPatch,
   emptyHostsDrag,
@@ -509,5 +510,24 @@ describe("에이전트 포워딩 — 폼의 스위치와 sessions.toml 의 덮�
         expect(forwardAgentOn(config, patch)).toBe(forwardAgentOn(config, raw));
       }
     }
+  });
+});
+
+describe("agentPatch — 에이전트 활성화 스위치의 저장값", () => {
+  it("켬은 늘 true", () => {
+    expect(agentPatch(true, null, null)).toBe(true);
+    expect(agentPatch(true, false, false)).toBe(true);
+  });
+  it("한 번도 정하지 않은 호스트를 끈 채 저장하면 키 삭제(다음 AI 시작에 묻는다)", () => {
+    expect(agentPatch(false, null, null)).toBeNull();
+    expect(agentPatch(false, undefined, undefined)).toBeNull();
+  });
+  it("자기 블록에 값이 있었으면 끔은 false 로 남는다", () => {
+    expect(agentPatch(false, true, true)).toBe(false);
+    expect(agentPatch(false, false, false)).toBe(false);
+  });
+  it("위 계층이 켰으면 끔은 false 로 덮는다 · 위 계층의 끔은 물려받는다", () => {
+    expect(agentPatch(false, null, true)).toBe(false);
+    expect(agentPatch(false, null, false)).toBeNull();
   });
 });

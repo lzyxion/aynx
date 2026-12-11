@@ -13,12 +13,12 @@
 // 로컬 `aynx`(C:\src\proj · 에이전트 claude) · 원격 `api`(dev-01 · ~/api · 에이전트 codex · tmux 켬).
 // 탭은 없다(시작 화면이 본문이다). 확인은 앱 확인 상자(`app/confirm-dialog` — 10-16 에 OS 상자를 대신했다)를 읽고 답한다.
 //
-// 보는 것: ① 호스트 독(`Ctrl+Shift+H`)에는 **프로젝트가 없다**(가짜 폴더·줄 없음, `+` 는 평범한
-// "호스트 추가") · 프로젝트 독(`Ctrl+Shift+J`)이 제목 "프로젝트" 로 뜨고 검색 칸이 포커스를 받으며
+// 보는 것: ① 호스트 독(`Ctrl+Shift+J`)에는 **프로젝트가 없다**(가짜 폴더·줄 없음, `+` 는 평범한
+// "호스트 추가") · 프로젝트 독(`Ctrl+Shift+H`)이 제목 "프로젝트" 로 뜨고 검색 칸이 포커스를 받으며
 // 두 줄(`R1`·`L1`, 이름순)과 위치 배지(`dev-01`·`로컬`)가 선다 · 원격을 펼치면(세션 없음) 왕복 없이
 // "접속 후 표시됩니다" ② 로컬 줄 우클릭 → 메뉴 여섯 줄(브랜치 그래프 포함) →
-// "열기" 가 `open_local_session { cwd, injectMcpToken }` + 첫 입력 `write_session "claude\r"` ·
-// 열린 타일 명세(앱 모듈 인스턴스로 읽는다) ③ 키보드 — 검색 `api` → Enter 가 원격을 연다
+// "열기" → 시작 화면 [Claude Code] 가 `open_local_session { cwd, injectMcpToken }` + 첫 입력 `write_session "claude\r"` ·
+// 열린 타일 명세(앱 모듈 인스턴스로 읽는다) ③ 키보드 — 검색 `api` → Enter → 시작 화면 [Codex] 가 원격을 연다
 // (`open_ssh_session { start, noTmux:false }`) · ↓ + F2 = 편집 폼 · Delete = 확인(거절이면 안 지운다)
 // ④ 명령 팔레트 "프로젝트" 묶음 ⑤ 툴바 `+` → 폼 검증(워크트리 폴더: 자리표시 = 기본 자리,
 // 저장소 안이면 오류) → `project_upsert { worktreeDir }` ⑥ 워크트리 — **독의 트리**: 펼침 화살표 →
@@ -33,7 +33,7 @@
 // 출력만으로는 점 없음 · 미상 없음 — docs/log/2026-10-01-agent-status-three.md) ⑧ Claude Code 훅 신호
 // (`agent-signal` 이벤트 — 스텁 이벤트 버스 `window.__emit` 로 쏜다 · docs/log/2026-09-24-agent-hook-signals.md ·
 // `tool-done` 포함) ⑨ 원격 AI 타일의 열기 인자(`open_ssh_session { streamId · start }` — 신호 판정은 세션 서버, `agentStream` 칸 없음)과 원격 프로젝트 메뉴의
-// "원격에 Claude Code 훅 설치…" / "원격 훅 제거" (docs/log/2026-09-24-remote-agent-signals.md)
+// "원격 Claude Code 훅 제거"(설치 항목은 없다 — 호스트의 에이전트 활성화가 맡는다) (docs/log/2026-09-24-remote-agent-signals.md)
 // ⑩ 턴 끝 알림 — 훅 `stop` 이 (포커스된 그 타일이면) 조용 · (다른 탭이면) 토스트 + "보기" 가 그 타일로 ·
 // (창이 앞에 없으면) OS 알림 한 장(`window.Notification` 스텁)만 · (설정 끔이면) 아무것도
 // (docs/log/2026-09-25-agent-stop-notify.md). 창 포커스는 `window.__focus` 로 고른다(`document.hasFocus` 스텁).
@@ -83,7 +83,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
   window.__emit = (event, payload) => (window.__listeners[event] ?? []).forEach((h) => cbs.get(h)?.({ event, id: h, payload }));
   // 앞 판이 남긴 펼침(같은 --user-data-dir)을 지운다 — 시나리오는 "전부 접힘" 에서 시작한다.
   try { localStorage.removeItem('aynx:projects:expanded'); } catch {}
-  const HOSTS = [{ name: 'dev-01', host_name: '10.0.0.9', user: 'root', port: 22, identity_file: null, proxy_jump: null, meta: { tags: [], forwards: [], icon: null, tmux: true } }];
+  // 에이전트 활성화는 정해 둔다(agent) — 정하지 않은 호스트는 원격 AI 를 처음 띄울 때 묻는다(그 상자는 project-start 판이 본다)
+  const HOSTS = [{ name: 'dev-01', host_name: '10.0.0.9', user: 'root', port: 22, identity_file: null, proxy_jump: null, meta: { tags: [], forwards: [], icon: null, tmux: true, agent: true } }];
   const META = { tags: [], forwards: [], color: null, icon: null, group: null, scrollback: null, on_connect: null, log: false, shell_integration: null, tmux: true };
   const PROJECTS = [
     // 새 모양(2026-09-28 — 옛 "시작 명령" 대신 에이전트 · 설정 스크립트, docs/log/2026-09-28-project-agent-setup-script.md).
@@ -98,9 +99,11 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
      load_snippets: null, 
      save_snippets: null, 
-    // 로컬 프로젝트를 열면 이제 늘 시작 화면이 선다(2026-09-27 — docs/log/2026-09-27-folder-conversations.md). 이 판은 여는
-    // 길(셸 · 명세 · 점)을 보므로 예전처럼 곧장 열게 끈다 — 시작 화면은 project-start · folder-convos 판이 본다.
-    load_settings: { projects: { start_screen: 'off' } }, save_settings: null,
+    load_settings: {}, save_settings: null,
+    // 시작 화면에서 띄운 AI 를 기억한다(2026-12-10)
+    project_set_agent: null,
+    // 시작 화면의 AI 단추 — 원격 api 의 codex 를 누를 수 있게 둘 다 깔려 있다
+    list_ai_clis: [{ id: 'claude', name: 'Claude Code', command: 'claude', installed: true }, { id: 'codex', name: 'Codex', command: 'codex', installed: true }],
     host_history_list: {},
     // 빈 상태 판 — 프로젝트가 하나도 없을 때
     projects_list: sessionStorage.getItem('h-projects-empty') === '1' ? [] : PROJECTS,
@@ -121,7 +124,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     session_info: { auth: 'publickey', keyLabel: null, jump: null, banner: null, connectedAt: Date.now() },
     reap_window_sessions: null, vault_status: 'none', vault_list: [],
     mcp_status: { clis: [] },
-    // 에이전트 표(Rust \`agent_args::TARGETS\`) — 프로젝트 폼의 에이전트 고르개가 읽는다. 진짜 백엔드는 늘 답한다.
+    // 에이전트 표(Rust \`agent_args::TARGETS\`) — 호스트 폼 · 설정이 읽는다. 진짜 백엔드는 늘 답한다.
     agent_args_targets: [{ id: 'claude', display: 'Claude Code' }, { id: 'codex', display: 'Codex' }],
     'plugin:notification|is_permission_granted': true,
     // 네이티브 확인은 "아니오" — Delete 가 확인을 거치는지만 본다(지우지 않는다).
@@ -196,16 +199,26 @@ const projectDockShown = () => ev(`(() => { const el = document.querySelector('[
 // 런처 독(호스트 · 프로젝트)은 머리줄 이름 대신 칸 막대를 세운다 — 고른 칸의 이름을 읽는다
 // (docs/log/2026-09-25-unified-dock.md). 설정 독은 예전처럼 `.title` 이다.
 const dockTitle = () => ev(`(document.querySelector('.dock .head .title') ?? document.querySelector('.dock .segs .seg[aria-selected="true"] .seg-lbl'))?.textContent?.trim() ?? null`);
+// 프로젝트 · 워크트리를 열면 늘 시작 화면이 선다(2026-12-10) — 사람처럼 그 화면의 단추(셸 · AI)를 누른다.
+// 숨은 탭의 시작 화면도 DOM 에 있어 보이는 것만 본다. 단추는 셸 · CLI 목록을 읽은 뒤에 선다.
+const PS = `[...document.querySelectorAll('[data-project-start]')].find(e => e.getClientRects().length > 0)`;
+const startAct = async (act) => {
+  for (let i = 0; i < 30; i++) {
+    if ((await ev(`(() => { const b = ${PS}?.querySelector('[data-start-action="${act}"]'); b?.click(); return !!b; })()`)) === true) return true;
+    await sleep(150);
+  }
+  return false;
+};
 
 // ── ① 호스트 독에는 프로젝트가 없다 · 프로젝트 독은 자기 자리에 ─────────────────
-await key("KeyH", 10, "H"); await sleep(1200);
+await key("KeyJ", 10, "J"); await sleep(1200);
 const hostRows = await ev(`[...document.querySelectorAll('.sidebar [data-id]')].map(e => e.getAttribute('data-id')).join('|')`);
 console.log("host dock rows:", hostRows);
 check(hostRows === "h:dev-01", `호스트 독 = 호스트 줄만 (가짜 '프로젝트' 폴더 없음) (${hostRows})`);
 const hostAdd = await ev(`[...document.querySelectorAll('.sidebar .dock-search .icon-btn')].map(b => b.getAttribute('title')).filter(Boolean).join('|')`);
 check(typeof hostAdd === "string" && hostAdd.includes("호스트 추가") && !hostAdd.includes("추가…") && (await ev(`!!document.querySelector('[data-hosts-add]')`)) === false, `호스트 독의 + 는 평범한 '호스트 추가' 단추 (${hostAdd})`);
-await key("KeyJ", 10, "J"); await sleep(900);
-check((await projectDockShown()) === true, "Ctrl+Shift+J → 프로젝트 독 (호스트 독이 그 자리에서 바뀐다)");
+await key("KeyH", 10, "H"); await sleep(900);
+check((await projectDockShown()) === true, "Ctrl+Shift+H → 프로젝트 독 (호스트 독이 그 자리에서 바뀐다)");
 check((await dockTitle()) === "프로젝트", `독 머리줄 = 프로젝트 (${await dockTitle()})`);
 check((await ev(`document.activeElement?.classList.contains('search') && !!document.activeElement.closest('[data-project-dock]')`)) === true, "열리는 순간 검색 칸에 커서");
 const rows0 = await projectRowIds();
@@ -226,13 +239,13 @@ await ev(`document.querySelector('[data-project-dock] [data-project-id="R1"] [da
 const statusOn = await ev(`document.querySelector('[data-chrome-toggle][aria-label^="프로젝트"], [data-chrome-toggle][title^="프로젝트"]')?.classList.contains('on') ?? 'missing'`);
 console.log("status bar projects toggle on:", statusOn);
 console.log("capture:", await shot("projects-dock.png"));
-await key("KeyJ", 10, "J"); await sleep(500);
-check((await projectDockShown()) === false, "Ctrl+Shift+J 한 번 더 → 닫힌다 (토글)");
+await key("KeyH", 10, "H"); await sleep(500);
+check((await projectDockShown()) === false, "Ctrl+Shift+H 한 번 더 → 닫힌다 (토글)");
 
 // ── ② 로컬 프로젝트 우클릭 → 메뉴 → 열기 ────────────────────────────────────
 const showProjects = async () => {
   await key("Escape", 0, "Escape"); await sleep(200);
-  if ((await projectDockShown()) !== true) { await key("KeyJ", 10, "J"); await sleep(800); }
+  if ((await projectDockShown()) !== true) { await key("KeyH", 10, "H"); await sleep(800); }
   // 남은 검색어를 비운다(앞 걸음의 `api` 등)
   await ev(`(() => { const el = document.querySelector('[data-project-dock] .search'); if (el && el.value) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
   await sleep(200);
@@ -248,6 +261,7 @@ check(items === "열기|지금 탭에 열기|새 워크트리에서 열기…|�
 console.log("capture:", await shot("projects-menu.png"));
 const before = await ev(`window.__calls.length`);
 await ev(`[...document.querySelectorAll('[data-project-menu] button')].find(b => b.textContent.trim() === '열기').click()`);
+check((await startAct("claude")) === true, "열기 → 시작 화면 · [Claude Code] 를 누른다");
 await sleep(2500);
 const localOpen = await ev(`JSON.stringify(window.__calls.slice(${before}).filter(c => c[0] === 'open_local_session').map(c => ({ cwd: c[1].cwd, shell: c[1].shell, injectMcpToken: c[1].injectMcpToken })))`);
 console.log("open_local_session:", localOpen);
@@ -263,7 +277,9 @@ await ev(`document.querySelector('[data-project-dock] .search').focus()`);
 await send("Input.insertText", { text: "api" }); await sleep(300);
 check((await projectRowIds()) === "R1", "검색 'api' → 원격 한 줄");
 const before2 = await ev(`window.__calls.length`);
-await key("Enter", 0, "Enter"); await sleep(2500);
+await key("Enter", 0, "Enter");
+check((await startAct("codex")) === true, "Enter → 원격 시작 화면 · [Codex] 를 누른다");
+await sleep(2500);
 const sshOpen = await ev(`JSON.stringify(window.__calls.slice(${before2}).filter(c => c[0] === 'open_ssh_session').map(c => ({ alias: c[1].alias, start: c[1].start, noTmux: c[1].noTmux })))`);
 console.log("open_ssh_session:", sshOpen);
 check(sshOpen === JSON.stringify([{ alias: "dev-01", start: { cwd: "~/api", command: "codex", worktree: null }, noTmux: false }]), "Enter → open_ssh_session { start{cwd,command,worktree:null}, noTmux:false }");
@@ -304,6 +320,7 @@ await key("Escape", 0, "Escape"); await sleep(300);
 await showProjects();
 await ev(`document.querySelector('[data-project-add]').click()`); await sleep(400);
 check((await ev(`!!document.querySelector('[data-project-form]')`)) === true, "+ → 프로젝트 폼이 곧바로 뜬다 (두 줄 메뉴 없음)");
+check((await ev(`!!document.querySelector('[data-project-field="agent"]')`)) === false, "폼에 에이전트 칸이 없다 (시작 화면에서 고른다)");
 await ev(`document.querySelector('[data-project-submit]').click()`); await sleep(300);
 const err = await ev(`document.querySelector('[data-project-form] .err')?.textContent ?? null`);
 check(err === "이름을 입력하세요", `빈 폼 저장 → 이름 칸 오류 (${err})`);
@@ -324,7 +341,8 @@ await ev(`document.querySelector('[data-project-submit]').click()`); await sleep
 const upsert = await ev(`JSON.stringify(window.__calls.slice(${before3}).filter(c => c[0] === 'project_upsert').map(c => c[1].project))`);
 console.log("project_upsert:", upsert);
 // 옛 `command` 칸 대신 에이전트 · 설정 스크립트 · 이관 안내 · 아이콘 · 색 (docs/log/2026-09-28-project-agent-setup-script.md · 2026-09-29-folder-project-icons.md)
-check(upsert === JSON.stringify([{ id: "", name: "새 프로젝트", host: null, path: "/home/me/repo", shell: null, agent: "claude", setupScript: "", migration: null, tmux: false, worktreeDir: "/srv/wt", icon: null, color: null }]), "project_upsert 모양 (로컬 · 기본 에이전트 claude · worktreeDir)");
+// 에이전트는 폼이 아니라 저장이 정한다 — 새 프로젝트는 시작 화면의 첫 AI 단추(감지된 claude · codex 중 claude)다.
+check(upsert === JSON.stringify([{ id: "", name: "새 프로젝트", host: null, path: "/home/me/repo", shell: null, agent: "claude", setupScript: "", migration: null, tmux: false, worktreeDir: "/srv/wt", icon: null, color: null }]), "project_upsert 모양 (로컬 · 새 프로젝트 에이전트 = 첫 AI 단추 claude · worktreeDir)");
 check((await ev(`!!document.querySelector('[data-project-form]')`)) === false, "저장하면 폼이 닫힌다");
 check((await projectRowIds()).split("|").includes("N1"), "저장한 줄이 곧바로 독에 선다");
 
@@ -472,7 +490,9 @@ await key("Escape", 0, "Escape"); await sleep(200);
 // Enter (아이 줄) → 새 탭에서 그 워크트리
 await ev(`(() => { const b = document.querySelector('[data-worktree-row="C:/src/proj-wt/feat-x"]'); b.click(); b.focus(); })()`); await sleep(150);
 const b4 = await ev(`window.__calls.length`);
-await key("Enter", 0, "Enter"); await sleep(2000);
+await key("Enter", 0, "Enter");
+check((await startAct("claude")) === true, "Enter (워크트리 줄) → 시작 화면 · [Claude Code] 를 누른다");
+await sleep(2000);
 const wtOpen = await ev(`JSON.stringify(window.__calls.slice(${b4}).filter(c => c[0] === 'open_local_session').map(c => c[1].cwd))`);
 check(wtOpen === JSON.stringify(["C:/src/proj-wt/feat-x"]), `Enter (워크트리 줄) → open_local_session cwd (${wtOpen})`);
 const tabTitles = () => ev(`[...document.querySelectorAll('.tab .title')].map(e => e.textContent.trim()).join('|')`);
@@ -584,6 +604,8 @@ check((await tabTitles()).split("|").includes("aynx · feat-x"), `있는 워크�
   check(mBox?.hint?.startsWith("앱 밖에서 만든 브랜치입니다 — main 에 병합돼 있어 지울 수 있습니다"), `까닭 한 줄 (${mBox?.hint})`);
   await ev(`window.__removeAnswer = ${JSON.stringify({ removed: true, branch: "feat-x", branch_deleted: true, branch_kept_reason: null, message: null })}`);
   await ev(`document.querySelector('[data-worktree-remove-branch]').click()`); await sleep(150);
+  // 여기는 브랜치 칸만 본다 — 위에서 연 feat-x AI 타일(훅 start = 일하는 중)을 함께 닫으면 "타일을 닫을까요?" 가 끼어든다. 탭 닫기는 끝 판이 본다
+  await ev(`(() => { const c = document.querySelector('[data-worktree-remove-tabs]'); if (c?.checked) c.click(); })()`); await sleep(150);
   const bM = await ev(`window.__calls.length`);
   await ev(`document.querySelector('[data-worktree-remove-submit]').click()`); await sleep(700);
   const mCalls = await ev(`JSON.stringify(window.__calls.slice(${bM}).filter(c => c[0] === 'git_worktree_remove').map(c => c[1]))`);
@@ -622,7 +644,7 @@ await showProjects();
   const mouse = async (type, x, y) => { await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 }); };
   // 선택을 비우고(Escape 는 검색 칸에서도 뿌리까지 간다) 손을 독 밖으로 — 평소 모양
   await ev(`document.querySelector('[data-project-dock] .search').focus()`); await key("Escape", 0, "Escape");
-  if ((await projectDockShown()) !== true) { await key("KeyJ", 10, "J"); await sleep(800); }
+  if ((await projectDockShown()) !== true) { await key("KeyH", 10, "H"); await sleep(800); }
   await mouse("mouseMoved", 1000, 700); await sleep(250);
   check((await treeShape()) === nfix("P:R1|P:L1|P:N1"), `(시험 전) 전부 접힘 (${await treeShape()})`);
   check((await ev(`document.querySelector('[data-project-dock] .item.selected')`)) === null, "(시험 전) 고른 줄 없음");
@@ -773,7 +795,9 @@ check(hint === "자리: C:\\src\\proj-wt\\feat-y", `친 이름의 온전한 자�
 const clipped = await ev(`(() => { const el = document.querySelector('[data-worktree-where]'); return el.scrollWidth > el.clientWidth + 1; })()`);
 check(clipped === false, "자리 줄이 잘리지 않는다 (말줄임 없음)");
 console.log("capture:", await shot("worktree-prompt.png"));
-await ev(`document.querySelector('[data-worktree-submit]').click()`); await sleep(2200);
+await ev(`document.querySelector('[data-worktree-submit]').click()`); await sleep(1200);
+check((await startAct("claude")) === true, "새 워크트리(설정 스크립트 없음) → 시작 화면 · [Claude Code] 를 누른다");
+await sleep(1000);
 const addCalls = await ev(`JSON.stringify(window.__calls.slice(${bFy}).filter(c => c[0] === 'git_worktree_add').map(c => c[1]))`);
 check(addCalls === JSON.stringify([{ repo: "C:\\src\\proj", name: "feat-y", dir: null }]), `git_worktree_add { repo, name, dir } (${addCalls})`);
 const newOpen = await ev(`JSON.stringify(window.__calls.slice(${bFy}).filter(c => c[0] === 'open_local_session').map(c => c[1].cwd))`);
@@ -800,7 +824,9 @@ check((await ev(`!!document.querySelector('[data-project-menu]')`)) === false, "
   check((await treeShape()) === shapeK, "Insert 도 펼침을 건드리지 않는다");
   await send("Input.insertText", { text: "feat-e" }); await sleep(150);
   const bE = await ev(`window.__calls.length`);
-  await key("Enter", 0, "Enter"); await sleep(2200);
+  await key("Enter", 0, "Enter"); await sleep(1200);
+  check((await startAct("shell")) === true, "새 워크트리 → 시작 화면 · [셸] 을 누른다");
+  await sleep(1000);
   check((await ev(`window.__calls.slice(${bE}).filter(c => c[0] === 'git_worktree_add').length`)) === 1, "Enter 확정 → git_worktree_add 한 번");
   const opened = await ev(`JSON.stringify(window.__calls.slice(${bE}).filter(c => c[0] === 'open_local_session').map(c => c[1].cwd))`);
   check(opened === JSON.stringify(["C:\\src\\proj-wt\\feat-e"]), `확정의 Enter 가 독까지 새지 않는다 — 열린 것은 새 워크트리 하나뿐 (${opened})`);
@@ -907,40 +933,23 @@ await key("Escape", 0, "Escape"); await sleep(200);
   check((await ev(`window.__calls.slice(${bN}).some(c => c[0] === 'ssh_git_worktree_remove')`)) === false, "세션 없음 → 호출 없음");
   await ev(`(async () => { const s = await ${sessMod}; for (const [id, sid] of ${saved}) if (sid !== null) s.noteSession(id, sid); })()`);
 }
-// ⑨ 원격 Claude Code 훅 — 원격 프로젝트 메뉴에만 · 붙은 세션으로 · 확인 창을 거친다
+// ⑨ 원격 훅 — 원격 프로젝트 메뉴에는 제거만(설치는 호스트의 에이전트 활성화가 접속 때 한다) · 붙은 세션으로
 {
   const rhMod = importApp("app/remote-home.svelte.ts");
   const liveId = await ev(`(async () => (await ${rhMod}).liveSessionFor('dev-01'))()`);
   await openMenuOn("R1"); await sleep(300);
   const rItems = await ev(`[...document.querySelectorAll('[data-project-menu] button')].map(b => b.textContent.trim()).join('|')`);
-  check(rItems === "열기|지금 탭에 열기|새 워크트리에서 열기…|브랜치 그래프|원격에 Claude Code 훅 설치…|원격 Claude Code 훅 제거|원격에 Codex 훅 설치…|원격 Codex 훅 제거|편집…|삭제", `원격 프로젝트 메뉴에 훅 설치·제거 (${rItems})`);
+  check(rItems === "열기|지금 탭에 열기|새 워크트리에서 열기…|브랜치 그래프|원격 Claude Code 훅 제거|원격 Codex 훅 제거|편집…|삭제", `원격 프로젝트 메뉴에 훅 제거만 (${rItems})`);
+  check((await ev(`!!document.querySelector('[data-project-action="hooksInstall"]')`)) === false, "원격 프로젝트 메뉴에 훅 설치 항목이 없다");
   console.log("capture:", await shot("projects-menu-remote-hooks.png"));
-  // 확인 창에서 "아니오" — 상태만 읽고 쓰지 않는다
-  const bH = await ev(`window.__calls.length`);
-  await ev(`document.querySelector('[data-project-action="hooksInstall"]').click()`); await sleep(600);
-  // 확인 상자(`askHookInstall`) — 원격 칩 = 호스트 · 서버의 설정 경로. [취소] 면 쓰지 않는다
-  const hAsk = await confirmNow();
-  await answerConfirm("Cancel");
-  const hCalls = await ev(`JSON.stringify(window.__calls.slice(${bH}).filter(c => c[0].startsWith('agent_hooks_remote') || c[0] === 'plugin:dialog|message').map(c => [c[0], c[1]]))`);
-  check(hCalls === JSON.stringify([["agent_hooks_remote_status", { id: liveId, agent: 'claude' }]]) && hAsk?.remote === "dev-01" && hAsk.settingsPath === "~/.claude/settings.json", `설치… → 상태(id) → 확인 상자(원격 dev-01 · 서버 경로) · [취소] 면 쓰지 않는다 (${hCalls} · ${JSON.stringify(hAsk)})`);
-  // [설치] — 쓴다
-  await openMenuOn("R1"); await sleep(300);
-  const bH2 = await ev(`window.__calls.length`);
-  await ev(`document.querySelector('[data-project-action="hooksInstall"]').click()`); await sleep(600);
-  await answerConfirm("Ok"); await sleep(400);
-  const hCalls2 = await ev(`JSON.stringify(window.__calls.slice(${bH2}).filter(c => c[0].startsWith('agent_hooks_remote')).map(c => [c[0], c[1]]))`);
-  check(hCalls2 === JSON.stringify([["agent_hooks_remote_status", { id: liveId, agent: 'claude' }], ["agent_hooks_remote_install", { id: liveId, agent: 'claude' }]]), `확인 → agent_hooks_remote_install { id, agent } (${hCalls2})`);
-  const hToast = await ev(`[...document.querySelectorAll('.toast .text')].map(e => e.textContent.trim()).find(x => x.startsWith('dev-01 에 Claude Code 훅을')) ?? null`);
-  check(hToast !== null, `설치 알림 (${hToast})`);
   // 제거 — 확인 없이
-  await openMenuOn("R1"); await sleep(300);
   const bH3 = await ev(`window.__calls.length`);
   await ev(`document.querySelector('[data-project-action="hooksRemove"]').click()`); await sleep(600);
   const hCalls3 = await ev(`JSON.stringify(window.__calls.slice(${bH3}).filter(c => c[0].startsWith('agent_hooks_remote') || c[0] === 'plugin:dialog|message').map(c => [c[0], c[1]?.id ?? null]))`);
   check(hCalls3 === JSON.stringify([["agent_hooks_remote_remove", liveId]]), `원격 훅 제거 → agent_hooks_remote_remove { id } (확인 없이) (${hCalls3})`);
   // 로컬 프로젝트 메뉴에는 없다
   await openMenuOn("L1"); await sleep(300);
-  check((await ev(`!!document.querySelector('[data-project-action="hooksInstall"]')`)) === false, "로컬 프로젝트 메뉴에는 원격 훅 항목이 없다");
+  check((await ev(`!!document.querySelector('[data-project-action="hooksRemove"]')`)) === false, "로컬 프로젝트 메뉴에는 원격 훅 항목이 없다");
   await key("Escape", 0, "Escape"); await sleep(200);
 }
 await twisty("R1"); await sleep(400);
@@ -1304,7 +1313,12 @@ check((await dotClass()) === "none", `세션 종료 → 끝남 = 점 없음 (${a
   check(typeof sid === "number", `준비: 닫을 탭의 셸에 세션이 있다 (${sid})`);
   const b = await ev(`window.__calls.length`);
   const t0 = Date.now();
-  await ev(`document.querySelector('[data-worktree-remove-submit]').click()`); await sleep(1400);
+  await ev(`document.querySelector('[data-worktree-remove-submit]').click()`); await sleep(400);
+  // 앞 시나리오의 feat-x AI 타일은 훅 start 로 일하는 중이다 — 닫기 전에 한 번 묻는다(working-tiles). 사람처럼 [닫기]
+  const working = await confirmNow();
+  check(working?.title === "타일을 닫을까요?", `일하는 타일이 든 탭을 닫기 전에 한 번 묻는다 (${JSON.stringify(working)})`);
+  if (working) await answerConfirm("Ok");
+  await sleep(1000);
   const order = await ev(`JSON.stringify(window.__calls.slice(${b}).filter(c => (c[0] === 'close_session' && c[1].id === ${sid}) || c[0] === 'git_worktree_remove').map(c => c[0]))`);
   check(order === JSON.stringify(["close_session", "git_worktree_remove"]), `순서 = 탭을 닫고(close_session) → 그다음 git_worktree_remove (${order})`);
   check((await tabAlive(only.tab)) === false, "feat-x 안 타일만 든 탭은 닫혔다");
@@ -1330,20 +1344,20 @@ check((await dotClass()) === "none", `세션 종료 → 끝남 = 점 없음 (${a
   await showProjects();
   if (!(await treeShape()).includes("P:L1+")) { await twisty("L1"); await sleep(500); }
   const lists = (from) => ev(`window.__calls.slice(${from}).filter(c => c[0] === 'git_worktree_list').length`);
-  await key("KeyJ", 10, "J"); await sleep(400);
+  await key("KeyH", 10, "H"); await sleep(400);
   check((await projectDockShown()) === false, "준비: 독을 닫는다");
   await sleep(3200);
   const bO = await ev(`window.__calls.length`);
-  await key("KeyJ", 10, "J"); await sleep(700);
+  await key("KeyH", 10, "H"); await sleep(700);
   check((await lists(bO)) === 1, `독이 열리는 순간 펼친 로컬 프로젝트의 목록을 한 번 다시 읽는다 (${await lists(bO)})`);
   check((await treeShape()).includes("P:L1+|W:proj*"), "펼침은 그대로");
-  await key("KeyJ", 10, "J"); await sleep(300); await key("KeyJ", 10, "J"); await sleep(500);
+  await key("KeyH", 10, "H"); await sleep(300); await key("KeyH", 10, "H"); await sleep(500);
   check((await lists(bO)) === 1, `3초 안에 다시 열면 읽지 않는다 (${await lists(bO)})`);
   await sleep(3200);
   const bF = await ev(`window.__calls.length`);
   await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600);
   check((await lists(bF)) === 1, `독이 보이는 채로 창 focus → 한 번 다시 읽는다 (${await lists(bF)})`);
-  await key("KeyJ", 10, "J"); await sleep(400);
+  await key("KeyH", 10, "H"); await sleep(400);
   await sleep(3200);
   const bH = await ev(`window.__calls.length`);
   await ev(`window.dispatchEvent(new Event('focus'))`); await sleep(600);

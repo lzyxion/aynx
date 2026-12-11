@@ -205,6 +205,8 @@ pub(crate) fn outcome_of<T>(result: &Result<T, SshOpenError>) -> Option<Outcome>
         Ok(_) => Some(Outcome::Ok),
         // 사람이 타일을 닫아 멈춘 것(`crate::remote_worktree` 의 질문을 기다리던 중)은 접속의 성패가 아니다.
         Err(SshOpenError::Other { message, .. }) if crate::errors::is_cancelled(message) => None,
+        // 붙기만 하는 열기가 찾던 tmux 세션이 없었다 — 접속은 섰다.
+        Err(SshOpenError::Other { message, .. }) if crate::errors::has_reason(message, crate::errors::TMUX_GONE) => Some(Outcome::Ok),
         Err(SshOpenError::Auth { diag, .. }) => Some(Outcome::Fail {
             cause: diag.cause,
             message: None,

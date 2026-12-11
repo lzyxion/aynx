@@ -50,6 +50,7 @@ pub async fn ssh_tmux_cwd(
 }
 
 /// 종료 코드가 0 이 아니면(tmux 없음 · 서버 안 뜸) 오류가 아니라 빈 목록이다 — 사용자에게 참인 말은 "세션이 없습니다" 다.
+/// 줄마다 이 앱의 타일 수(`appTiles`)는 세션 서버의 표에서 채운다.
 #[tauri::command]
 pub async fn ssh_tmux_list(
     id: u32,
@@ -67,7 +68,12 @@ pub async fn ssh_tmux_list(
     if outcome.exit_code != Some(0) {
         return Ok(Vec::new());
     }
-    Ok(parse_tmux_list(&outcome.stdout))
+    let mut list = parse_tmux_list(&outcome.stdout);
+    if !list.is_empty() {
+        let names = crate::server::ssh_ops::tmux_tile_names(id).await;
+        crate::tmux_runs::count_app_tiles(&mut list, &names);
+    }
+    Ok(list)
 }
 
 const TMUX_KILL_TIMEOUT: Duration = Duration::from_secs(5);

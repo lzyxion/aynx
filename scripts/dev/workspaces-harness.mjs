@@ -53,9 +53,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     list_ai_clis: [],
      load_snippets: null, 
      save_snippets: null, 
-    // 로컬 프로젝트를 열면 이제 늘 시작 화면이 선다(2026-09-27 — docs/log/2026-09-27-folder-conversations.md). 이 판은 여는
-    // 길(셸 · 명세 · 점)을 보므로 예전처럼 곧장 열게 끈다 — 시작 화면은 project-start · folder-convos 판이 본다.
-    load_settings: { projects: { start_screen: 'off' }, app: { status_bar: 'left' } }, save_settings: null,
+    load_settings: { app: { status_bar: 'left' } }, save_settings: null,
+    project_set_agent: null,
     host_history_list: HISTORY,
     projects_list: PROJECTS,
     git_worktree_list: [{ path: PROJECTS[0].path, branch: 'main', head: 'abc', bare: false, detached: false }, { path: PROJECTS[0].path + '-wt/feature', branch: 'feature', head: 'def', bare: false, detached: false }], ssh_remote_home: '/root',

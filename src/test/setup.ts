@@ -55,6 +55,7 @@ vi.mock("$lib/app/confirm-dialog.svelte.js", () => ({
   showMessage: vi.fn(async () => undefined),
   askChoice: vi.fn(async () => "Cancel"),
   askHookInstall: vi.fn(async () => false),
+  askRemoteAgent: vi.fn(async () => "cancel"),
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({

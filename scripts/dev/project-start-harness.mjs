@@ -12,13 +12,16 @@
 // 보는 것: ① 대화가 있는 프로젝트를 열면 새 탭의 첫 타일 = 시작 화면(머리 · 새로 시작 S C X + 기본 단추 · 5줄 + 더 보기 · 첫 줄 선택 ·
 // 바닥 줄) ② 대화 0 → 그래도 시작 화면(2026-09-27 — Enter = 기본 셸) · 원격 → 시작 화면(2026-09-27) ③ 키 — ↑↓ · Enter = 재개 · Shift+Enter = 새 대화로 계속 ·
 // S C X R — 전부 **그 자리에서** 갈아 끼움(탭 수 · 탭 제목 그대로) ④ 분할 안의 시작 화면도 그 칸만 바뀐다 ⑤ 열림 줄 →
-// 그 타일(화면은 남는다) ⑥ 더 보기 · 0 이 되어도 화면 유지 ⑦ 재개가 갈 자리 1–4 ⑧ 설정 off ⑨ 저장 — 주소만,
+// 그 타일(화면은 남는다) ⑥ 더 보기 · 0 이 되어도 화면 유지 ⑦ 재개가 갈 자리 1–4 ⑨ 저장 — 주소만,
 // 제목 없음 ⑩ 예외 0 ⑪ 기록 보기 — 시작 화면 V · 줄 단추 · 머리의 재개 · 이전 더 보기 · Escape/포커스 · 팔레트 Ctrl+Enter.
 // 팔레트의 밖에서 열린 대화 Enter = 기록 시트(시트의 [재개]가 한 번 묻는다). 대시보드 "지난 대화" 줄은 4dda594 에 빠져
 // 그 판(대시보드 V · 대시보드 줄 확인)은 없다. Ⓑ 채팅으로 열기(끔/켬 · 그 자리 갈음). Ⓣ 새로 시작의 AI 단추 = `[ai] launch_form`
 // 의 모양 · 우클릭 모양 메뉴(채팅 못 받는 단추는 없음) · 템플릿 AI 칸은 모양 무관(채팅 칸만 든 템플릿도 고른 채 · 고른 모양으로 첫 칸만 ·
 // 지난 대화 채팅으로 열기 = 템플릿 + 그 대화 채팅 · 재개 = 터미널 · 팔레트는 저장된 모양 · 열 때마다 새 chatId · 저장 미리보기).
+// Ⓡ 실행 중인 세션(원격 · tmux 프로젝트 svc) — 칸 있음/없음 · 첫 줄 선택 · Enter = 그 이름에 붙기만 하는 SSH 타일(스트림 이어받기) ·
+// 이 앱에서 열림 = 그 타일로 · 끝난 세션 = 알림 + 시작 화면으로 되돌아와 줄이 빠짐 · 확인 전 = ⋯ 없음 · [세션 끄기] = 확인 창 뒤 `ssh_tmux_kill`.
 // PNG: pstart.png · pstart-light.png · pstart-split.png · viewer.png · pstart-chat.png · pstart-form-menu.png · pstart-convo-btns-wide.png · pstart-convo-btns-narrow.png
+//      pstart-runs.png · pstart-runs-unchecked.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
 import fs from "node:fs";
@@ -44,7 +47,7 @@ let counting = false;
 ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); if (counting && d.method === "Runtime.exceptionThrown") { const s = d.params.exceptionDetails?.exception?.description?.split("\n")[0] ?? "?"; if (!/stub:/.test(s)) errors.push(s); } });
 
 await send("Page.addScriptToEvaluateOnNewDocument", { source: `
-  const cbs = new Map(); let n = 0; window.__calls = []; let nextSession = 100;
+  const cbs = new Map(); let n = 0; window.__calls = []; let nextSession = 100; window.__hostAgent = null;
   window.__listeners = {};
   performance.setResourceTimingBufferSize(5000);
   const HOSTS = [{ name: 'dev-01', host_name: '10.0.0.2', user: 'root', port: 22, identity_file: null, proxy_jump: null, meta: { tags: [], forwards: [], icon: null } }];
@@ -55,7 +58,10 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     { id: 'P2', name: 'api', host: 'dev-01', path: '~/api', shell: null, command: 'claude', tmux: false },
     { id: 'P3', name: 'quiet', host: null, path: QUIET, shell: null, command: 'claude', tmux: false },
     { id: 'P4', name: 'infra', host: null, path: INFRA, shell: null, command: '', tmux: false },
+    { id: 'P5', name: 'svc', host: 'dev-01', path: '~/svc', shell: null, command: '', tmux: true },
   ];
+  // Ⓡ 실행 중인 세션 — 판마다 심는다. 끝난 이름(__gone)에 붙기만 하면 서버처럼 장부에서 지우고 [tmux-gone]
+  window.__runs = { checked: false, rows: [] }; window.__gone = [];
   const WT = { [AYNX]: [{ path: 'C:/src/proj', branch: 'main', head: 'a1' }, { path: FEAT, branch: 'feat-y', head: 'b2' }] };
   const H = 3600_000, NOW = Date.now();
   const id = (i) => '11111111-2222-4333-8444-' + String(i).padStart(12, '0');
@@ -89,13 +95,13 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     else TR.push({ ...base, role: 'assistant', truncated: i === 95, text: 'Answer ' + i + '\\n\\n- item ' + BT + 'code' + BT + '\\n\\n' + BT + BT + BT + '\\n<script>window.__pwned = 1<' + '/script>\\n' + BT + BT + BT });
   }
   const answers = {
-    list_hosts: { hosts: HOSTS, warnings: [] },
-    get_host_meta: META, list_group_meta: {}, list_host_meta: {},
+    list_group_meta: {}, list_host_meta: {},
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }, { id: 'cmd', label: 'Command Prompt' }], default_id: 'pwsh' },
     list_ai_clis: [{ id: 'claude', name: 'Claude Code', command: 'claude', installed: true }, { id: 'codex', name: 'Codex', command: 'codex', installed: true }],
      load_snippets: null, 
      save_snippets: null, 
     save_settings: null,
+    project_set_agent: null,
     host_history_list: {},
     projects_list: PROJECTS,
     ssh_remote_home: '/root',
@@ -123,7 +129,19 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
       if (cmd === 'plugin:event|listen') { (window.__listeners[args.event] ??= []).push(args.handler); return Promise.resolve(args.handler); }
       if (cmd === 'plugin:event|unlisten') return Promise.resolve(null);
       if (cmd === 'open_local_session') return Promise.resolve({ id: nextSession++, shell: args?.shell ?? 'pwsh' });
-      if (cmd === 'open_ssh_session') return Promise.resolve({ id: nextSession++ });
+      if (cmd === 'open_ssh_session') {
+        if (args?.attachOnly && window.__gone.includes(args.tmuxName)) {
+          window.__runs.rows = window.__runs.rows.filter((r) => r.name !== args.tmuxName);
+          return Promise.reject({ kind: 'other', message: '[tmux-gone] ' + args.tmuxName + ' 세션이 이미 끝났습니다' });
+        }
+        return Promise.resolve({ id: nextSession++, ...(args?.attachOnly ? { tmux: args.tmuxName } : {}) });
+      }
+      if (cmd === 'ssh_tmux_runs') return new Promise((res) => setTimeout(() => res(JSON.parse(JSON.stringify(window.__runs))), window.__runsDelay ?? 0));
+      if (cmd === 'ssh_tmux_kill') { window.__runs.rows = window.__runs.rows.filter((r) => r.name !== args.name); return Promise.resolve(null); }
+      // 에이전트 활성화 — 자기 블록 값 하나(window.__hostAgent, null = 정하지 않음). 쓰면 목록 · 메타가 함께 바뀐다
+      if (cmd === 'list_hosts') return Promise.resolve({ hosts: HOSTS.map((h) => ({ ...h, meta: { ...h.meta, agent: window.__hostAgent } })), warnings: [] });
+      if (cmd === 'get_host_meta') return Promise.resolve({ ...META, agent: window.__hostAgent });
+      if (cmd === 'set_host_meta') { window.__hostAgent = args.patch.agent; return Promise.resolve(null); }
       if (cmd === 'git_worktree_list') return Promise.resolve(WT[args.repo] ?? []);
       if (cmd === 'load_settings') return Promise.resolve(window.__settings ?? { ai: { chat_tile: false } });
       if (cmd === 'agent_autorun_command') return Promise.resolve(args.command);
@@ -360,6 +378,185 @@ const sr = await state();
 // 2026-09-27 부터 원격 프로젝트도 시작 화면이 선다(docs/log/2026-09-27-remote-conversations.md) — 목록은 remote-convos 판이 본다
 check(sr.panes[0].kind === "start" && sr.panes[0].start?.host === "dev-01", `원격 → 시작 화면(그 서버) (${sr.panes[0].kind})`);
 
+// ── ②-b 원격 호스트에서 AI 를 처음 띄울 때 에이전트 활성화를 한 번 묻는다 ─────────────────────────────
+const hostsMod = importApp("app/hosts/list.svelte.ts");
+const DLG = `document.querySelector('[data-confirm-dialog]')`;
+const dialog = async () => JSON.parse(await ev(`(() => { const d = ${DLG}; if (!d) return 'null'; return JSON.stringify({ title: d.querySelector('#confirm-dialog-title')?.textContent.trim(), items: [...d.querySelectorAll('[data-confirm-items] li')].map(li => li.textContent.trim()), note: d.querySelector('[data-confirm-note]')?.textContent.trim() ?? null, choices: [...d.querySelectorAll('[data-confirm-choice]')].map(b => b.dataset.confirmChoice + ':' + b.textContent.trim()), focus: document.activeElement?.dataset?.confirmChoice ?? null }); })()`));
+const callMark = async () => Number(await ev(`window.__calls.length`));
+const callsSince = async (from, cmd) => JSON.parse(await ev(`JSON.stringify(window.__calls.slice(${from}).map((c, i) => [i, c[0], c[1]]).filter(c => c[1] === '${cmd}'))`));
+const answer = async (choice) => { await ev(`${DLG}.querySelector('[data-confirm-choice="${choice}"]').click()`); await sleep(1200); };
+const clickStart = async (act) => { await ev(`${PS}.querySelector('[data-start-action="${act}"]').click()`); await sleep(800); };
+const cachedAgent = async () => ev(`(async () => { const h = (await ${hostsMod}).lookupHost('dev-01'); return h ? String(h.meta?.agent ?? null) : 'missing'; })()`);
+check((await cachedAgent()) === "null", `A0 호스트 목록에 dev-01 · 에이전트 활성화 정하지 않음 (${await cachedAgent()})`);
+let mark = await callMark();
+await clickStart("claude");
+let dlg = await dialog();
+check(dlg?.title === "dev-01 에서 에이전트 활성화를 켤까요?" && dlg.choices.join("|") === "cancel:취소|off:그냥 시작|on:켜고 시작" && dlg.focus === "on", `A1 정하지 않은 호스트 + [Claude Code] → 묻는 상자(제목 · 단추 순서 · 첫 포커스 켜고 시작) (${JSON.stringify(dlg)})`);
+check(dlg?.items.length === 2 && dlg.items[0].includes("~/.claude/settings.json") && dlg.items[1].includes("~/.config/aynx/bin/") && dlg.note?.startsWith("dev-01 의 모든 프로젝트와 타일"), `A1 설치할 것 두 줄 · 안내 줄 (${JSON.stringify(dlg?.items)} · ${dlg?.note})`);
+check((await state()).panes[0].kind === "start" && (await callsSince(mark, "open_ssh_session")).length === 0, "A1 답하기 전에는 아무것도 열지 않는다");
+console.log("capture:", await shot("pstart-agent-ask.png"));
+await answer("cancel");
+check((await dialog()) === null && (await state()).panes[0].kind === "start" && (await callsSince(mark, "set_host_meta")).length === 0 && (await callsSince(mark, "open_ssh_session")).length === 0, "A2 [취소] → 아무것도 열지 않고 쓰지 않는다");
+await clickStart("claude");
+check((await dialog()) !== null, "A3 취소한 뒤 다시 누르면 또 묻는다");
+await answer("off");
+let writes = await callsSince(mark, "set_host_meta");
+let sa = await state();
+check(writes.length === 1 && writes[0][2].name === "dev-01" && writes[0][2].patch.agent === false, `A3 [그냥 시작] → set_host_meta(dev-01, agent: false) (${JSON.stringify(writes.map((w) => w[2]))})`);
+check(sa.panes[0].kind === "ssh" && sa.panes[0].alias === "dev-01" && sa.panes[0].autorun === "claude" && (await callsSince(mark, "open_ssh_session")).length === 1, `A3 그리고 SSH 타일이 Claude 로 열린다 (${JSON.stringify(sa.panes[0])})`);
+check((await cachedAgent()) === "false", "A3 호스트 목록도 곧바로 false");
+await freshStart("P2");
+mark = await callMark();
+await clickStart("codex");
+sa = await state();
+check((await dialog()) === null && sa.panes[0].kind === "ssh" && sa.panes[0].autorun === "codex" && (await callsSince(mark, "set_host_meta")).length === 0, `A4 같은 호스트의 둘째 시작은 묻지 않는다 (${sa.panes[0].kind})`);
+// 다시 정하지 않음으로 — 목록을 다시 읽게 한다
+await ev(`window.__hostAgent = null`);
+await ev(`(async () => (await ${hostsMod}).refreshHosts())()`); await sleep(1200);
+check((await cachedAgent()) === "null", `A5 (준비) 목록이 다시 정하지 않음 (${await cachedAgent()})`);
+await freshStart("P2");
+mark = await callMark();
+await clickStart("claude");
+check((await dialog()) !== null, "A5 다시 묻는다");
+await answer("on");
+writes = await callsSince(mark, "set_host_meta");
+const opens = await callsSince(mark, "open_ssh_session");
+check(writes.length === 1 && writes[0][2].patch.agent === true && opens.length === 1 && writes[0][0] < opens[0][0], `A5 [켜고 시작] → agent: true 를 쓴 뒤 open_ssh_session (${JSON.stringify(writes.map((w) => [w[0], w[2].patch.agent]))} · ${JSON.stringify(opens.map((o) => o[0]))})`);
+check((await state()).panes[0].kind === "ssh" && (await cachedAgent()) === "true", "A5 SSH 타일 · 목록 true");
+
+// ── Ⓡ 실행 중인 세션 ───────────────────────────────────────────────────────
+{
+  const RUN = (name, st, extra = {}) => ({ name, folder: "~/svc", agent: "claude", stream: "s-" + name, createdAt: Date.now() - 2 * 3600_000, state: st, clients: 0, attached: 0, windows: 1, appStreams: [], streamFree: true, ...extra });
+  const setRuns = (checked, rows) => ev(`window.__runs = ${JSON.stringify({ checked, rows })}; window.__gone = []; true`);
+  const runsView = async () => JSON.parse(await ev(`(() => { const sec = ${PS}?.querySelector('[data-start-runs]'); if (!sec) return 'null'; return JSON.stringify({ count: sec.querySelector('[data-start-runs-count]')?.textContent.trim(), rows: [...sec.querySelectorAll('[data-start-run]')].map((r) => ({ name: r.dataset.startRun, sel: r.dataset.sel, chip: r.querySelector('[data-run-chip]')?.textContent.trim(), open: !!r.querySelector('[data-run-act="open"]'), menu: !!r.querySelector('[data-run-act="menu"]'), title: r.querySelector('.title')?.textContent.trim(), sub: r.querySelector('.rsub')?.textContent.trim() })), note: sec.querySelector('[data-start-runs-note]')?.textContent.trim() ?? null, first: sec.compareDocumentPosition(${PS}.querySelector('[data-start-actions]')) === 4 }); })()`));
+  const tilePane = async () => JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; const t = w.activeTab(); const p = t ? w.findPaneAnywhere(w.paneOf(t)) : null; return JSON.stringify(p ? { kind: p.kind, alias: p.alias ?? null, tmux: p.tmux ?? null, stream: p.historyStreamId ?? null, forceTmux: !!p.forceTmux, cwd: p.cwd ?? null, autorun: p.autorun ?? null, start: p.startProject ?? null } : null); })()`));
+
+  // R1 칸이 서고 첫 세션 줄이 골라져 있다
+  await setRuns(true, [RUN("aynx-3", "idle"), RUN("aynx-5", "attached", { agent: "codex", clients: 1, attached: 1, createdAt: Date.now() - 3600_000 }), RUN("aynx-6", "idle", { agent: null })]);
+  mark = await callMark();
+  // 목록이 첫 포커스(기본 단추) 뒤에 늦게 와도 포커스가 첫 세션 줄로 옮겨 Enter 가 새 세션을 띄우지 않는다(실기 12-11)
+  await ev(`window.__runsDelay = 400; true`);
+  await openNewTab("P5"); await sleep(900);
+  const lateFocus = await ev(`document.activeElement?.dataset?.startRun ?? (document.activeElement?.dataset?.startAction ?? document.activeElement?.tagName)`);
+  const lateKeys = await ev(`${PS}?.querySelector('[data-start-keys]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+  await ev(`window.__runsDelay = 0; true`);
+  check(lateFocus === "aynx-3", `R1 늦게 온 목록 → 포커스가 첫 세션 줄 (${lateFocus})`);
+  check(/Enter 열기/.test(lateKeys ?? ""), `R1 바닥 줄 Enter = 열기 (${lateKeys})`);
+  await focusStart();
+  let rv = await runsView();
+  const asked = await callsSince(mark, "ssh_tmux_runs");
+  check(asked.length >= 1 && asked.at(-1)[2].alias === "dev-01" && asked.at(-1)[2].folder === "~/svc", `R1 시작 화면이 그 호스트 · 그 폴더의 장부를 묻는다 (${JSON.stringify(asked.map((a) => a[2]))})`);
+  check(rv?.count === "3" && rv.first === true && rv.rows.map((r) => r.name).join(",") === "aynx-3,aynx-5,aynx-6", `R1 "실행 중인 세션" 칸 · 새로 시작 위 · 받은 순서 그대로 (${JSON.stringify(rv)})`);
+  check(rv?.rows[0].sel === "true" && rv.rows[0].open && !rv.rows[1].open && rv.rows.every((r) => r.menu) && (await ev(`document.activeElement?.dataset?.startRun ?? null`)) === "aynx-3", `R1 첫 줄 선택 · [열기]는 고른 줄에만 · ⋯ 는 모든 줄 (${JSON.stringify(rv?.rows.map((r) => [r.sel, r.open, r.menu]))})`);
+  check(rv?.rows[0].chip === "비어 있음" && rv.rows[1].chip === "붙어 있음 · 클라이언트 1" && rv.rows[0].title === "Claude Code" && rv.rows[1].title === "Codex" && rv.rows[2].title === "셸" && /^aynx-3 · 0[12]:\d\d$/.test(rv.rows[0].sub ?? ""), `R1 칩 · 에이전트 이름(없으면 셸) · 이름 · 경과 HH:MM (${JSON.stringify(rv?.rows.map((r) => [r.chip, r.title, r.sub]))})`);
+  const sr1 = await state();
+  check(sr1.panes.length === 1 && sr1.panes[0].kind === "start", "R1 아무것도 열지 않았다");
+  console.log("capture:", await shot("pstart-runs.png"));
+  // ↓ 는 세션 줄 사이를 오가고 글자 키는 그대로 새로 시작이다
+  await key("ArrowDown");
+  check((await ev(`document.activeElement?.dataset?.startRun ?? null`)) === "aynx-5", "R1 ↓ → 둘째 세션 줄");
+  await key("ArrowUp");
+
+  // R2 Enter = 그 이름에 붙기만 하는 SSH 타일 · 기록의 스트림을 이어받는다
+  mark = await callMark();
+  await key("Enter"); await sleep(1200);
+  const tp = await tilePane();
+  const opened = await callsSince(mark, "open_ssh_session");
+  const oa = opened.at(-1)?.[2] ?? {};
+  check(tp?.kind === "ssh" && tp.alias === "dev-01" && tp.tmux === "aynx-3" && tp.stream === "s-aynx-3" && tp.forceTmux && tp.cwd === "~/svc" && tp.autorun === null && (await state()).panes.length === 1, `R2 Enter → 그 자리에 SSH 타일(이름 · 기록 스트림 · 폴더 · 시작 명령 없음) (${JSON.stringify(tp)})`);
+  check(opened.length === 1 && oa.attachOnly === true && oa.tmuxName === "aynx-3" && oa.streamId === "s-aynx-3" && oa.forceTmux === true, `R2 open_ssh_session{attachOnly · tmuxName · streamId} (${JSON.stringify({ attachOnly: oa.attachOnly, tmuxName: oa.tmuxName, streamId: oa.streamId, forceTmux: oa.forceTmux })})`);
+  const r2Tab = (await state()).tab;
+  const r2Pane = (await state()).focus;
+
+  // R3 이 앱에서 열림 → 새로 열지 않고 그 타일로
+  await setRuns(true, [RUN("aynx-3", "app", { appStreams: ["s-aynx-3"], streamFree: false, attached: 1 })]);
+  await freshStart("P5"); await sleep(600);
+  const r3Start = await state();
+  rv = await runsView();
+  check(rv?.rows[0]?.chip === "이 앱에서 열림", `R3 칩 = 이 앱에서 열림 (${rv?.rows[0]?.chip})`);
+  mark = await callMark();
+  await focusStart(); await key("Enter"); await sleep(800);
+  const r3 = await state();
+  check(r3.tab === r2Tab && r3.focus === r2Pane && (await callsSince(mark, "open_ssh_session")).length === 0, `R3 Enter → 그 타일로 옮겨 감 · 새 접속 없음 (${r3Start.tab}→${r3.tab})`);
+  const left = await ev(`(async () => { const w = await ${tabsMod}; ${WALK} const t = w.residentWindowTabs().find(t => t.id === '${r3Start.tab}'); return t ? walk(t.root, []).map(p => p.kind).join(',') : null; })()`);
+  check(left === "start", `R3 시작 화면은 그대로 남는다 (${left})`);
+
+  // R4 쥔 타일이 있으면 스트림을 이어받지 않는다(새 스트림으로 함께 본다)
+  await setRuns(true, [RUN("aynx-3", "attached", { attached: 1, clients: 1, streamFree: true })]);
+  await freshStart("P5"); await sleep(600);
+  mark = await callMark();
+  await focusStart(); await key("Enter"); await sleep(1200);
+  const r4 = await tilePane();
+  const o4 = (await callsSince(mark, "open_ssh_session")).at(-1)?.[2] ?? {};
+  check(r4?.kind === "ssh" && r4.tmux === "aynx-3" && r4.stream !== "s-aynx-3" && o4.attachOnly === true && o4.streamId === r4.stream, `R4 그 스트림을 이 앱 타일(R2)이 쥐고 있다 → 새 스트림 · 그래도 붙기만 (${r4?.stream})`);
+
+  // R5 끝난 세션 → 알림 · 시작 화면으로 되돌아오고 그 줄이 빠진다
+  await setRuns(true, [RUN("aynx-7", "idle"), RUN("aynx-8", "idle")]);
+  await ev(`window.__gone = ['aynx-7']; true`);
+  await freshStart("P5"); await sleep(600);
+  const r5Start = await state();
+  await focusStart(); await key("Enter"); await sleep(1800);
+  const r5 = await state();
+  const toastSeen = await ev(`[...document.querySelectorAll('.toast')].some((e) => e.textContent.includes('aynx-7 세션이 이미 끝났습니다'))`);
+  rv = await runsView();
+  check(r5.tab === r5Start.tab && r5.panes.length === 1 && r5.panes[0].kind === "start" && r5.panes[0].start?.projectId === "P5" && r5.panes[0].start?.folder === "~/svc" && r5.panes[0].start?.host === "dev-01", `R5 [tmux-gone] → 같은 자리에 그 시작 화면 (${JSON.stringify(r5.panes)})`);
+  check(toastSeen === true, "R5 알림 = aynx-7 세션이 이미 끝났습니다");
+  check(rv?.rows.map((r) => r.name).join(",") === "aynx-8" && rv.rows[0].sel === "true", `R5 그 줄은 빠지고 남은 첫 줄이 골라져 있다 (${JSON.stringify(rv?.rows.map((r) => r.name))})`);
+
+  // R6 확인 전 — 칸 머리 · 칩 · 안내 줄 · ⋯ 없음
+  await setRuns(false, [RUN("aynx-3", "unchecked"), RUN("aynx-5", "unchecked", { agent: "codex" })]);
+  await freshStart("P5"); await sleep(600);
+  rv = await runsView();
+  check(rv?.count === "확인 전" && rv.rows.every((r) => r.chip === "확인 전" && !r.menu) && rv.note === "누르면 접속해서 확인한 뒤 엽니다." && rv.rows[0].open, `R6 확인 전 — 머리 · 칩 · 안내 줄 · ⋯ 없음 · [열기]는 있다 (${JSON.stringify(rv)})`);
+  console.log("capture:", await shot("pstart-runs-unchecked.png"));
+
+  // R7 ⋯ → [세션 끄기] — 확인 창을 거쳐 끄고 줄을 지운다
+  await setRuns(true, [RUN("aynx-3", "idle", { windows: 2 }), RUN("aynx-5", "idle")]);
+  await freshStart("P5"); await sleep(600);
+  await ev(`${PS}.querySelector('[data-start-run="aynx-3"] [data-run-act="menu"]').click()`); await sleep(300);
+  const menuItems = await ev(`[...document.querySelectorAll('[data-start-run-menu="aynx-3"] [role="menuitem"]')].map((b) => b.textContent.trim()).join('|')`);
+  check(menuItems === "세션 끄기", `R7 ⋯ 메뉴 = [세션 끄기] 하나 (${menuItems})`);
+  mark = await callMark();
+  await ev(`document.querySelector('[data-run-menu-act="kill"]').click()`); await sleep(500);
+  dlg = await dialog();
+  check(dlg?.title === "tmux 세션 끄기" && (await callsSince(mark, "ssh_tmux_kill")).length === 0, `R7 먼저 확인 창(타일 머리줄 tmux 메뉴와 같은 글) (${JSON.stringify(dlg)})`);
+  await answer("Ok");
+  const kills = await callsSince(mark, "ssh_tmux_kill");
+  rv = await runsView();
+  check(kills.length === 1 && kills[0][2].name === "aynx-3" && typeof kills[0][2].id === "number" && rv?.rows.map((r) => r.name).join(",") === "aynx-5", `R7 [끄기] → ssh_tmux_kill(aynx-3) · 그 줄이 빠진다 (${JSON.stringify(kills.map((k) => k[2]))} · ${JSON.stringify(rv?.rows.map((r) => r.name))})`);
+
+  // R7b 이 앱 타일이 붙은 세션 — 끄기 확인 창이 그 타일을 "다른 클라이언트" 로 세지 않는다
+  await setRuns(true, [RUN("aynx-3", "app", { attached: 1, appStreams: ["s-tile"] })]);
+  await freshStart("P5"); await sleep(600);
+  await ev(`${PS}.querySelector('[data-start-run="aynx-3"] [data-run-act="menu"]').click()`); await sleep(300);
+  mark = await callMark();
+  await ev(`document.querySelector('[data-run-menu-act="kill"]').click()`); await sleep(500);
+  const ownText = await ev(`${DLG}?.textContent.replace(/\\s+/g, ' ') ?? ''`);
+  check(ownText.includes("이 앱의 타일 1개") && !ownText.includes("다른 클라이언트"), `R7b 이 앱 타일은 다른 클라이언트로 세지 않는다 (${ownText})`);
+  const cancelChoice = ((await dialog())?.choices ?? []).find((c) => c.endsWith(":취소"))?.split(":")[0];
+  await answer(cancelChoice);
+  check((await callsSince(mark, "ssh_tmux_kill")).length === 0, `R7b 취소하면 끄지 않는다 (${cancelChoice})`);
+
+  // R8 칸이 없는 자리 — 장부가 비었을 때 · tmux 끈 원격 프로젝트 · 로컬 프로젝트
+  await setRuns(true, []);
+  await freshStart("P5"); await sleep(600);
+  check((await runsView()) === null, "R8 장부가 비면 칸이 없다");
+  await setRuns(true, [RUN("aynx-3", "idle")]);
+  // 뒤 탭에 남은 svc 시작 화면도 산 세션이 바뀌면 다시 묻는다 — 그 폴더의 물음만 센다
+  const askedFor = async (from, folder) => (await callsSince(from, "ssh_tmux_runs")).filter((c) => c[2].folder === folder).length;
+  const closeActive = () => ev(`(async () => { const w = await ${tabsMod}; const t = w.activeTab(); if (t) w.closeTab(t.id); })()`);
+  mark = await callMark();
+  await freshStart("P2"); await sleep(600);
+  check((await runsView()) === null && (await askedFor(mark, "~/api")) === 0, "R8 tmux 를 끈 원격 프로젝트(api)는 묻지도 않는다");
+  await closeActive(); await sleep(300);
+  mark = await callMark();
+  await freshStart("P4"); await sleep(600);
+  check((await runsView()) === null && (await askedFor(mark, "C:\\src\\infra")) === 0, "R8 로컬 프로젝트는 묻지도 않는다");
+  // 뒤의 "규칙 4" 판은 infra 탭이 없어야 선다
+  await closeActive(); await sleep(300);
+  await setRuns(false, []);
+}
+
 // ── ⑦ 재개가 갈 자리 ────────────────────────────────────────────────────────
 // 1. 같은 폴더의 시작 화면 — 다른 탭을 보고 있어도 그 자리로
 await freshStart("P1");
@@ -520,13 +717,6 @@ check((await state()).panes[0].kind === "start", "infra(대화 1) → 시작 화
 check((await ev(`[...${PS}.querySelectorAll('[data-start-action]')].map(b => b.dataset.startAction).join(',')`)) === "shell,claude,codex", "시작 명령 단추 없음");
 console.log("capture:", await shot("pstart-light.png"));
 await ev(`(async () => { const m = await ${modeMod}; m.setAppMode('dark'); })()`); await sleep(300);
-
-// ── ⑧ 설정 off → 곧장 ──────────────────────────────────────────────────────
-await ev(`(async () => { const s = await ${setMod}; s.setProjectStartScreen('off'); })()`); await sleep(200);
-await freshStart("P4");
-const so = await state();
-check(so.panes[0].kind === "local" && so.panes[0].cwd === "C:\\src\\infra" && so.panes[0].autorun === null, `설정 off → 대화가 있어도 곧장 셸 (${JSON.stringify(so.panes[0])})`);
-await ev(`(async () => { const s = await ${setMod}; s.setProjectStartScreen('auto'); })()`);
 
 // ── Ⓑ 채팅으로 열기 — 설정 [ai] chat_tile 끔/켬 (docs/log/2026-11-28-chat-tile-stage2-contract.md 5-4) ─────────
 const ALT = 1;

@@ -30,7 +30,7 @@ export interface HostMeta {
    * 상속하지 않는다(호스트 자기 블록에서만 온다) (docs/log/2026-09-23-agent-forwarding.md).
    */
   forward_agent?: boolean | null;
-  /** `null`/`true` = 켬(기본) · `false` 만 끔. 판정은 Rust `ssh/open.rs` */
+  /** `true` 만 켬 · `false` 는 정한 끔 · `null` 은 아무 계층에도 없음(끔이고 AI 를 처음 띄울 때 묻는다). 판정은 Rust `ssh/open.rs` */
   agent?: boolean | null;
   /** 에이전트 id → 한 줄. 키별로 상속하고 빈 문자열 = 붙이지 않음으로 위를 덮는다 */
   agent_args?: Record<string, string>;
@@ -188,7 +188,7 @@ export interface HostMetaPatch {
   forwards: ForwardPreset[];
   /** `false` 도 그대로 적힌다(config 의 `yes` 를 이 호스트에서 끈다) · `null` = 키 삭제 = config 를 따른다 */
   forward_agent: boolean | null;
-  /** `false` 만 `agent = false` 로 적히고 `true` · `null` 은 키 삭제다(옛 키 `remote_hooks` 도 그때 걷힌다) */
+  /** `true` · `false` 는 그대로 적히고 `null` 은 키 삭제다. 옛 키 `remote_hooks` 는 저장할 때마다 걷힌다 */
   agent: boolean | null;
   /** 호스트 자기 블록의 키만. `null` · 빈 객체는 키 삭제 */
   agent_args: Record<string, string> | null;
@@ -244,6 +244,16 @@ export async function getHostMeta(name: string): Promise<HostMeta> {
     };
   } catch {
     return { tags: [], forwards: [] };
+  }
+}
+
+/** 실패를 던진다. 읽은 값을 고쳐 되쓰는 쪽이 쓴다 — 못 읽은 빈 블록을 되쓰면 그 호스트의 다른 칸이 지워진다 */
+export async function readHostMeta(name: string): Promise<HostMeta> {
+  try {
+    const m = await invoke<HostMeta>("get_host_meta", { name });
+    return { ...m, tags: Array.isArray(m?.tags) ? m.tags : [], forwards: Array.isArray(m?.forwards) ? m.forwards : [] };
+  } catch (e) {
+    throw new Error(describeError(e));
   }
 }
 
@@ -449,6 +459,15 @@ export function forwardAgentOn(
 /** config 와 같은 값이면 `null`(덮어쓰기 안 적음) — 손대지 않은 저장이 `false` 를 굳혀 나중의 `ForwardAgent yes` 를 몰래 이기지 않게 */
 export function forwardAgentPatch(on: boolean, config: boolean | null | undefined): boolean | null {
   return on === (config === true) ? null : on;
+}
+
+/**
+ * 에이전트 활성화 스위치의 저장값. 끔은 위 계층이 켰거나(`merged`) 자기 블록에 이미 값이 있었으면 `false` 로 남긴다.
+ * 키를 지우면 "정하지 않음" 이 되어 AI 를 처음 띄울 때 다시 묻는다(`app/remote-agent-ask.ts`).
+ */
+export function agentPatch(on: boolean, own: boolean | null | undefined, merged: boolean | null | undefined): boolean | null {
+  if (on) return true;
+  return merged === true || own != null ? false : null;
 }
 
 /** 부분수열 매칭 — 대소문자 · 질의의 공백 무시 */

@@ -311,7 +311,7 @@ const stub = (remote) => `
         : Promise.resolve({ url: window.__ticketUrl ?? 'http://127.0.0.1:9/.aynx-relay/open?t=T1', target: 'localhost:5173', publicPort: window.__pickSlot(args.url) });
       if (cmd === 'plugin:opener|open_url') return Promise.resolve(null);
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false, mark_after_secs: 1 }, app: { status_bar: 'bottom', tile_header: 'always' },
-        automation: { auto_approve: false }, projects: { start_screen: 'off' } });
+        automation: { auto_approve: false } });
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
       // 진짜로 거둔다 — 거절된 가져오기로 걷힌 타일의 리스너가 남으면 그 죽은 세션이 뒤의 moved 에 타일을 내놓는다
       if (cmd === 'plugin:event|unlisten') { const a = evts.get(args.event) ?? []; const i = a.indexOf(args.eventId); if (i >= 0) a.splice(i, 1); return Promise.resolve(); }

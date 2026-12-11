@@ -129,14 +129,14 @@ fn grades_are_checked_per_op() {
             assert_eq!(frame::check_grade(op, g).unwrap_err().code, code::UNKNOWN_OP, "{op}");
         }
     }
-    // SSH 평면(③-3b2) — 연결 상태·로그 경로·포워드 목록·별칭·찾기 = 읽기, 나머지 = 쓰기. 승인은 늘 거부.
-    for op in ["ssh_info", "ssh_log_path", "forward_list", "ssh_alias", "ssh_find"] {
+    // SSH 평면(③-3b2) — 연결 상태·로그 경로·포워드 목록·별칭·찾기·tmux 의 앱 타일 = 읽기, 나머지 = 쓰기. 승인은 늘 거부.
+    for op in ["ssh_info", "ssh_log_path", "forward_list", "ssh_alias", "ssh_find", "tmux_tiles"] {
         assert!(frame::check_grade(op, Grade::Read).is_ok(), "{op}");
         assert_eq!(frame::check_grade(op, Grade::Write).unwrap_err().code, code::GRADE_MISMATCH, "{op}");
     }
     for op in [
         "open_ssh", "forward_add", "forward_remove", "worktree_answer", "headless_open", "headless_close", "ssh_exec",
-        "ssh_exec_cancel", "chan_open", "chan_close", "ssh_copy_id",
+        "ssh_exec_cancel", "chan_open", "chan_close", "ssh_copy_id", "tmux_runs", "tmux_ended",
     ] {
         assert!(frame::check_grade(op, Grade::Write).is_ok(), "{op}");
         assert_eq!(frame::check_grade(op, Grade::Read).unwrap_err().code, code::GRADE_MISMATCH, "{op}");
@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 55, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 56, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,7 +227,9 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 55);
+    assert_eq!(frame::PROTOCOL_MAX, 56);
+    // 판 56(새 op `tmux_runs` · `tmux_tiles` · `tmux_ended` · `open_ssh` 의 `attachOnly`) — MIN 은 그대로 · 낮은 서버면 목록은 빈 채로 읽고 붙기만 하는 열기는 GUI 가 `[server-outdated]` 로 거절한다.
+    assert_eq!(frame::TMUX_RUNS_PROTOCOL, 56);
     // 판 55(`chat_tile_list` 줄의 `pending` · `bgAgents` — 새 op 없음 · 표지 없음) — MIN 은 그대로 · 낮은 서버면 두 칸이 없어 트레이의 폰 상태 수가 0 으로 읽는다.
     // 판 54(채팅 타일 방송 `chat-tile-note` — 새 op 없음 · 표지 없음) — MIN 은 그대로 · 낮은 서버는 이 사건을 내지 않아 폰 알림 길에 채팅 타일
     // 알림만 빠진다(GUI 가 보내는 것이 없어 거절할 것도 없다).
@@ -2466,7 +2468,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 55);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 56);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

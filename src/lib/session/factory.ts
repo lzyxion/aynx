@@ -392,6 +392,8 @@ export function clonePane(src: PaneSpec): PaneSpec {
   delete copy.deferred;
   // 물려주면 두 타일이 `-A -D` 재접속으로 서로의 화면을 번갈아 빼앗는다(`adoptTab` 은 같은 타일이라 물려준다).
   delete copy.tmux;
+  // 1회용 — 복제본은 새 tmux 세션이다.
+  delete copy.tmuxAttach;
   // 1회용 — 복제본은 이미 있는 그 폴더(`cwd`)로 들어가기만 한다.
   delete copy.worktree;
   // 설정 스크립트는 한 워크트리에서 한 번이다.
