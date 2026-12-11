@@ -1,11 +1,7 @@
 // Headless harness: **호스트 트리** (docs/log/2026-09-25-hosts-tree.md).
 // `dock-segments-harness.mjs` 의 사본 — 스텁의 호스트 표(그룹 둘 · 중첩 하나)와 시나리오만 다르다.
 //
-//   npx vite --port 1434 --strictPort        (다른 작업이 파일을 고치는 중이면 README ui-scale 절의 no-HMR 설정)
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9250 --user-data-dir=%TEMP%/edge-aynx-tree \
-//     --window-size=1100,800 http://localhost:1434/
-//   PAGE_PORT=1434 node scripts/dev/hosts-tree-harness.mjs outdir 9250
+//   node scripts/dev/run-harness.mjs hosts-tree-harness.mjs <outdir> --size 1100x800
 //
 // 심어 두는 것: 운영(web-01 · web-02 · 운영/db(db-01 · db-02)) · 개발(dev-01) · 그룹 없는 lab-01.
 // 첫 판에 `aynx:hosts:expanded = ["운영"]` 과 옛 보기 모드 키(`aynx:hosts:view = grid`)를 심는다
@@ -138,7 +134,7 @@ const hostsApp = importApp("app/hosts.svelte.ts");
 const formMode = () => ev(`${hostsApp}.then(m => m.hostFormMode())`);
 const closeForm = async () => { await ev(`${hostsApp}.then(m => m.closeForm())`); await sleep(300); };
 const dockHidden = () => ev(`document.querySelector('.dock').hidden`);
-const ensureDock = async () => { if ((await dockHidden()) === true) await key("KeyH", 10, "H", 500); };
+const ensureDock = async () => { if ((await dockHidden()) === true) await key("KeyJ", 10, "J", 500); };
 /** 합성 드래그 — 한 DataTransfer 로 dragstart → dragover → drop (HTML5 DnD 를 CDP 로 몰기보다 확실하다) */
 const drag = (fromSel, toSel) => ev(`(() => {
   const from = document.querySelector(${JSON.stringify(fromSel)}), to = document.querySelector(${JSON.stringify(toSel)});
@@ -157,7 +153,8 @@ const drag = (fromSel, toSel) => ev(`(() => {
 for (let i = 0; i < 15; i++) { await reload(); if ((await ev(`!!document.querySelector('.statusbar')`)) === true) break; }
 
 // ── ① 저장된 펼침대로 선다 ────────────────────────────────────────────────────
-await key("KeyH", 10, "H", 600);
+await key("KeyJ", 10, "J", 600); // Ctrl+Shift+J = 호스트 독(2026-12-03 H · J 교환)
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 check((await ev(`localStorage.getItem('aynx:hosts:view')`)) === "grid", "옛 보기 모드 키가 남아 있어도 뜬다 (읽지 않는다)");
 let r = await rows();
 // 폴더 · 호스트는 층마다 이름순(2026-10-20 — host-folders.ts `folderRows`) — 개발 < 운영
@@ -205,7 +202,8 @@ await ev(`document.querySelector('${row("g:개발")}').dispatchEvent(new MouseEv
 check((await rows()).includes("▸g:개발"), "Ctrl 누르기는 펼치지 않는다");
 await click(`${row("g:운영/db")} [data-host-twisty]`);
 await reload();
-await key("KeyH", 10, "H", 600);
+await key("KeyJ", 10, "J", 600);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 r = await rows();
 check(r === "▸g:개발@0 ▾g:운영@0 ▾g:운영/db@1 h:db-01@2 h:db-02@2 h:web-01@1 h:web-02@1 h:lab-01@0", `다시 띄워도 펼침이 산다 (중첩 db 까지) (${r})`);
 // 폴더 더블클릭은 뜻이 없다(앞의 두 클릭이 이미 펼쳤다 접었다 — 세 번 뒤집히지 않는다)
@@ -380,7 +378,7 @@ console.log("capture:", await shot("hosts-tree-light.png"));
 await ev(`(async () => { const m = await ${importApp("mode.svelte.ts")}; m.setAppMode('dark'); })()`); await sleep(300);
 
 // ── 빈 상태 (2026-12-02) — 검색 결과 없음은 단추 없음(빠른 접속은 팔레트에만) · 호스트 없음은 [새 호스트] = `+` 와 같은 폼 ──
-const hostsDock = async () => { if ((await dockHidden()) === true || (await ev(`document.querySelector('.dock').getAttribute('data-dock-kind')`)) !== 'hosts') await key("KeyH", 10, "H", 600); };
+const hostsDock = async () => { if ((await dockHidden()) === true || (await ev(`document.querySelector('.dock').getAttribute('data-dock-kind')`)) !== 'hosts') await key("KeyJ", 10, "J", 600); };
 await hostsDock();
 await setQuery("root@web-9"); await sleep(300);
 const nomatch = JSON.parse(await ev(`JSON.stringify((() => { const e = document.querySelector('.dock .sidebar .empty-state'); return { text: e?.querySelector('.text')?.textContent.trim() ?? null, buttons: e ? e.querySelectorAll('button').length : -1, quick: document.querySelectorAll('.dock .sidebar .quick, .dock .sidebar .quick-btn').length }; })())`));

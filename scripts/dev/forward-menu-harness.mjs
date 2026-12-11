@@ -121,8 +121,9 @@ const key = async (code, modifiers = 0, keyName = code) => {
 };
 
 // ── 1. SSH 타일 — 호스트 독에서 web-01 을 연다 (프리셋 자동 열기가 칩 표를 채운다) ─────────────
-await key("KeyH", 10, "H");
+await key("KeyJ", 10, "J"); // Ctrl+Shift+J = 호스트 독(2026-12-03 H · J 교환)
 await sleep(900);
+check("호스트 독이 보인다", (await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts");
 console.log("open:", await ev(`(() => {
   const el = [...document.querySelectorAll('[data-id]')].find((e) => /web-01/.test(e.textContent || ''));
   if (!el) return 'no row';
@@ -130,7 +131,7 @@ console.log("open:", await ev(`(() => {
   return 'clicked';
 })()`));
 await sleep(1800);
-await key("KeyH", 10, "H"); // 독을 닫는다
+await key("KeyJ", 10, "J"); // 독을 닫는다
 await sleep(600);
 
 const order = await ev(`JSON.stringify((() => {

@@ -1,20 +1,14 @@
 // Headless harness: **프로젝트 독 · 워크트리** (docs/log/2026-09-24-projects.md ·
 // docs/log/2026-09-24-worktrees.md). `host-history-harness.mjs` 의 사본 — 스텁 표와 시나리오만 다르다.
 //
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9224 --user-data-dir=%TEMP%/edge-aynx \
-//     --window-size=1100,800 http://localhost:1420/
-//   node scripts/dev/projects-harness.mjs outdir [port]
-//
-// 포트는 둘째 인자 또는 `CDP_PORT` (기본 9224). 앱 페이지의 포트는 `PAGE_PORT` (기본 1420) — 떠 있는 앱을
-// 건드리지 않으려면 따로 띄운 vite(`npx vite --port 1431 --strictPort`)와 그 주소를 연 Edge 로 돌린다.
+//   node scripts/dev/run-harness.mjs projects-harness.mjs <outdir> --size 1100x800
 //
 // 심어 두는 것: 호스트 하나(`dev-01`, tmux 호스트) · `projects_list` 에 프로젝트 **둘** —
 // 로컬 `aynx`(C:\src\proj · 에이전트 claude) · 원격 `api`(dev-01 · ~/api · 에이전트 codex · tmux 켬).
 // 탭은 없다(시작 화면이 본문이다). 확인은 앱 확인 상자(`app/confirm-dialog` — 10-16 에 OS 상자를 대신했다)를 읽고 답한다.
 //
 // 보는 것: ① 호스트 독(`Ctrl+Shift+J`)에는 **프로젝트가 없다**(가짜 폴더·줄 없음, `+` 는 평범한
-// "호스트 추가") · 프로젝트 독(`Ctrl+Shift+H`)이 제목 "프로젝트" 로 뜨고 검색 칸이 포커스를 받으며
+// "호스트 추가") · 프로젝트 독(`Ctrl+Shift+H` — 2026-12-03 H · J 교환)이 제목 "프로젝트" 로 뜨고 검색 칸이 포커스를 받으며
 // 두 줄(`R1`·`L1`, 이름순)과 위치 배지(`dev-01`·`로컬`)가 선다 · 원격을 펼치면(세션 없음) 왕복 없이
 // "접속 후 표시됩니다" ② 로컬 줄 우클릭 → 메뉴 여섯 줄(브랜치 그래프 포함) →
 // "열기" → 시작 화면 [Claude Code] 가 `open_local_session { cwd, injectMcpToken }` + 첫 입력 `write_session "claude\r"` ·
@@ -212,12 +206,14 @@ const startAct = async (act) => {
 
 // ── ① 호스트 독에는 프로젝트가 없다 · 프로젝트 독은 자기 자리에 ─────────────────
 await key("KeyJ", 10, "J"); await sleep(1200);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 const hostRows = await ev(`[...document.querySelectorAll('.sidebar [data-id]')].map(e => e.getAttribute('data-id')).join('|')`);
 console.log("host dock rows:", hostRows);
 check(hostRows === "h:dev-01", `호스트 독 = 호스트 줄만 (가짜 '프로젝트' 폴더 없음) (${hostRows})`);
 const hostAdd = await ev(`[...document.querySelectorAll('.sidebar .dock-search .icon-btn')].map(b => b.getAttribute('title')).filter(Boolean).join('|')`);
 check(typeof hostAdd === "string" && hostAdd.includes("호스트 추가") && !hostAdd.includes("추가…") && (await ev(`!!document.querySelector('[data-hosts-add]')`)) === false, `호스트 독의 + 는 평범한 '호스트 추가' 단추 (${hostAdd})`);
 await key("KeyH", 10, "H"); await sleep(900);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "projects", "프로젝트 독이 보인다");
 check((await projectDockShown()) === true, "Ctrl+Shift+H → 프로젝트 독 (호스트 독이 그 자리에서 바뀐다)");
 check((await dockTitle()) === "프로젝트", `독 머리줄 = 프로젝트 (${await dockTitle()})`);
 check((await ev(`document.activeElement?.classList.contains('search') && !!document.activeElement.closest('[data-project-dock]')`)) === true, "열리는 순간 검색 칸에 커서");
@@ -607,7 +603,12 @@ check((await tabTitles()).split("|").includes("aynx · feat-x"), `있는 워크�
   // 여기는 브랜치 칸만 본다 — 위에서 연 feat-x AI 타일(훅 start = 일하는 중)을 함께 닫으면 "타일을 닫을까요?" 가 끼어든다. 탭 닫기는 끝 판이 본다
   await ev(`(() => { const c = document.querySelector('[data-worktree-remove-tabs]'); if (c?.checked) c.click(); })()`); await sleep(150);
   const bM = await ev(`window.__calls.length`);
-  await ev(`document.querySelector('[data-worktree-remove-submit]').click()`); await sleep(700);
+  await ev(`document.querySelector('[data-worktree-remove-submit]').click()`); await sleep(300);
+  // 같이 닫는 feat-x 탭의 AI 타일이 실행 중(위 점 시험의 훅 start)이라 닫기 전에 묻는다(2026-12-01 467f9595 `confirmWorkingClose`) — 사람처럼 [닫기]
+  const working = await confirmNow();
+  console.log("working-close confirm:", JSON.stringify(working));
+  if (working) await answerConfirm("Ok");
+  await sleep(400);
   const mCalls = await ev(`JSON.stringify(window.__calls.slice(${bM}).filter(c => c[0] === 'git_worktree_remove').map(c => c[1]))`);
   check(mCalls === JSON.stringify([{ repo: "C:\\src\\proj", path: "C:/src/proj-wt/feat-x", deleteBranch: true }]), `켜고 [제거] → deleteBranch: true (${mCalls})`);
   await ev(`window.__wtCreated = true; window.__removeAnswer = null`);

@@ -1,11 +1,7 @@
 // Headless harness: **런처 독 — 두 칸의 한 면** (docs/log/2026-09-25-unified-dock.md).
 // `dock-slide-harness.mjs` 의 사본 — 스텁 표를 늘리고 시나리오만 다르다.
 //
-//   npx vite --port 1434 --strictPort        (다른 작업이 파일을 고치는 중이면 README ui-scale 절의 no-HMR 설정)
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9250 --user-data-dir=%TEMP%/edge-aynx-dock \
-//     --window-size=1100,800 http://localhost:1434/
-//   PAGE_PORT=1434 node scripts/dev/dock-segments-harness.mjs outdir 9250
+//   node scripts/dev/run-harness.mjs dock-segments-harness.mjs <outdir> --size 1100x800
 //
 // 심어 두는 것: 호스트 셋(web-01[prod] · dev-01 · db-02) · 프로젝트 둘(로컬 aynx · 원격 api@dev-01) ·
 // 워크스페이스 v2로 부팅한다.
@@ -140,11 +136,12 @@ for (const old of ["open-hosts", "open-projects", "open-layouts"])
 // (독 칸 말풍선 · 그림 검사는 칸과 함께 걷었다 — 2026-10-18)
 
 // ── ① 키 셋(H · J · K) — 여는 칸 · 같은 키 닫기 · 다른 키는 칸만 ─────────────────────────
-await key("KeyH", 10, "H", 500);
+// 2026-12-03(1fbd14e1) 프로젝트 · 호스트 칸의 자리와 키를 맞바꿨다 — H = 프로젝트 · J = 호스트 · 칸 차례 알림 · 프로젝트 · 호스트 · DB
+await key("KeyJ", 10, "J", 500);
 let s = await state();
-check(!s.hidden && s.kind === "hosts" && s.seg === "hosts", `Ctrl+Shift+H → 호스트 칸 (${JSON.stringify(s)})`);
+check(!s.hidden && s.kind === "hosts" && s.seg === "hosts", `Ctrl+Shift+J → 호스트 칸 (${JSON.stringify(s)})`);
 check(s.focus === "hosts:search", `열리는 순간 호스트 검색 칸에 커서 (${s.focus})`);
-check((await ev(`document.querySelectorAll('.dock .segs .seg').length`)) === 4, "칸 줄 = 네 칸 (알림 · 호스트 · 프로젝트 · DB)");
+check((await ev(`document.querySelectorAll('.dock .segs .seg').length`)) === 4, "칸 줄 = 네 칸 (알림 · 프로젝트 · 호스트 · DB)");
 // 칸 막대(`.segs`)의 네 칸만 — `.dock .seg` 는 독 안 다른 곳의 숨은 `.seg` 넷(폭 0)까지 잡았다(2026-11-21)
 const segW = await ev(`[...document.querySelectorAll('.dock .segs .seg')].map(e => Math.round(e.getBoundingClientRect().width)).join('|')`);
 check(String(segW).split("|").length === 4 && !String(segW).split("|").includes("0") && new Set(String(segW).split("|")).size === 1, `네 칸이 같은 폭 (${segW})`);
@@ -171,9 +168,9 @@ const material = await ev(`document.documentElement.dataset.material ?? null`);
 check((await ev(`getComputedStyle(document.querySelector('.dock .sidebar .item.selected')).backgroundColor`)) === pick && (material !== "glass" || pick !== soft), `고른 호스트 줄 = 글래스면 --glass-pick · 아니면 --accent-soft (재질 ${material} · ${pick})`);
 console.log("capture:", await shot("dock-hosts.png"));
 
-await key("KeyJ", 10, "J", 40);
+await key("KeyH", 10, "H", 40);
 s = await state();
-check(!s.hidden && s.kind === "projects" && s.anims === 0, `호스트 → Ctrl+Shift+J: 여닫이 없이 프로젝트 칸 (${JSON.stringify(s)})`);
+check(!s.hidden && s.kind === "projects" && s.anims === 0, `호스트 → Ctrl+Shift+H: 여닫이 없이 프로젝트 칸 (${JSON.stringify(s)})`);
 await sleep(300);
 s = await state();
 check(s.focus === "projects:search", `프로젝트 검색 칸에 커서 (${s.focus})`);
@@ -183,13 +180,14 @@ check((await ev(`getComputedStyle(document.querySelector('[data-project-dock] .i
 const meta = await ev(`(() => { const w = document.querySelector('[data-project-dock] .where'); const cs = getComputedStyle(w); return [cs.fontSize, cs.backgroundColor, cs.borderTopWidth].join('|'); })()`);
 check(meta === "12px|rgba(0, 0, 0, 0)|1px", `위치 = 12px 테두리 보조 칩(outlineVariant · 판 없음) (${meta})`);
 // ⑦ 강조색(primary) — 실행 타일(아이콘 · 기본 셸 타일)과 고른 줄 · 칸 지시자의 secondaryContainer 판 말고는 없다
-const accentUse = await ev(`(() => { const d = document.querySelector('.dock'); const out = []; for (const el of [d, ...d.querySelectorAll('*')]) { if (!el.getClientRects().length || el.closest('[data-dock-launch]') || el.closest('.seg.active')) continue; const cs = getComputedStyle(el); for (const p of ['color', 'backgroundColor', 'borderTopColor', 'borderBottomColor', 'outlineColor', 'stroke', 'fill']) { const v = cs[p]; if (v === '${accent}') out.push((el.className?.baseVal ?? el.className) + ':' + p); if (v === '${soft}' && !(p === 'backgroundColor' && el.matches('.item.selected'))) out.push((el.className?.baseVal ?? el.className) + ':' + p + '(soft)'); } } return out.join(', '); })()`);
-check(accentUse === "", `프로젝트 칸: 실행 타일 · 고른 줄 · 칸 지시자 말고 강조색 없음 (${accentUse || "—"})`);
+// 줄 앞 아이콘(`.lead`)도 뺀다 — 아이콘 없는 프로젝트의 기본 폴더는 `--folder` 이고 2026-12-09(380c7dd1)부터 그 토큰이 강조색이다
+const accentUse = await ev(`(() => { const d = document.querySelector('.dock'); const out = []; for (const el of [d, ...d.querySelectorAll('*')]) { if (!el.getClientRects().length || el.closest('[data-dock-launch]') || el.closest('.seg.active') || el.closest('[data-project-dock] .lead')) continue; const cs = getComputedStyle(el); for (const p of ['color', 'backgroundColor', 'borderTopColor', 'borderBottomColor', 'outlineColor', 'stroke', 'fill']) { const v = cs[p]; if (v === '${accent}') out.push((el.className?.baseVal ?? el.className) + ':' + p); if (v === '${soft}' && !(p === 'backgroundColor' && el.matches('.item.selected'))) out.push((el.className?.baseVal ?? el.className) + ':' + p + '(soft)'); } } return out.join(', '); })()`);
+check(accentUse === "", `프로젝트 칸: 실행 타일 · 고른 줄 · 칸 지시자 · 줄 앞 아이콘 말고 강조색 없음 (${accentUse || "—"})`);
 console.log("capture:", await shot("dock-projects.png"));
 
-await key("KeyJ", 10, "J", 400);
+await key("KeyH", 10, "H", 400);
 s = await state();
-check(s.hidden, `같은 키(Ctrl+Shift+J) → 닫힌다 (${JSON.stringify(s)})`);
+check(s.hidden, `같은 키(Ctrl+Shift+H) → 닫힌다 (${JSON.stringify(s)})`);
 
 // K 는 2026-10-21 부터 DB 칸(`open-db-dock`) — 옛 레이아웃 독 조합을 다시 쓴다
 await key("KeyK", 10, "K", 500);
@@ -201,14 +199,15 @@ await key("KeyS", 10, "S", 200);
 check((await state()).hidden, "폐기 조합 Ctrl+Shift+S 는 독을 열지 않는다");
 
 // ── ② 칸 막대 클릭 · ③ 칸마다 상태가 산다 ──────────────────────────────────────
-if ((await state()).hidden) { await key("KeyH", 10, "H", 500); }
+if ((await state()).hidden) { await key("KeyJ", 10, "J", 500); }
 await click('.dock [data-segment="hosts"]');
 s = await state();
 check(s.kind === "hosts" && s.anims === 0 && s.focus === "hosts:search", `칸 클릭 → 호스트 칸 · 여닫이 없음 · 검색 칸 포커스 (${JSON.stringify(s)})`);
 await typeText("web");
 await click('.dock [data-segment="projects"]');
 await typeText("api");
-await key("KeyH", 10, "H", 400);
+await key("KeyJ", 10, "J", 400);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 const hq = await ev(`document.querySelector('.dock .sidebar input.search').value`);
 const hRows = await ev(`[...document.querySelectorAll('.dock .sidebar [data-id]')].map(e => e.getAttribute('data-id')).join('|')`);
 check(hq === "web" && hRows === "h:web-01", `호스트 칸으로 돌아오면 검색어 'web' · 거른 줄 그대로 (${hq} · ${hRows})`);
@@ -233,11 +232,11 @@ const tabs1 = await tabCount();
 check(sshCalls === '["dev-01"]' && tabs1 === tabs0 + 1, `Ctrl+Enter → dev-01 새 탭 접속 (${sshCalls} · 탭 ${tabs0}→${tabs1})`);
 
 // ── ④ 칸 막대의 화살표 ────────────────────────────────────────────────────────
-if ((await state()).hidden) { await key("KeyH", 10, "H", 500); }
-if ((await state()).kind !== "hosts") { await key("KeyH", 10, "H", 500); }
+if ((await state()).hidden) { await key("KeyJ", 10, "J", 500); }
+if ((await state()).kind !== "hosts") { await key("KeyJ", 10, "J", 500); }
 await ev(`document.querySelector('.dock [data-segment="hosts"]').focus()`);
 const seqOut = [];
-for (const [k, want] of [["ArrowRight", "projects"], ["ArrowRight", "db"], ["ArrowRight", "alerts"], ["ArrowLeft", "db"], ["Home", "alerts"], ["End", "db"], ["ArrowLeft", "projects"]]) {
+for (const [k, want] of [["ArrowRight", "db"], ["ArrowRight", "alerts"], ["ArrowLeft", "db"], ["Home", "alerts"], ["End", "db"], ["ArrowLeft", "hosts"], ["ArrowLeft", "projects"]]) {
   await key(k, 0, k, 300);
   const st = await state();
   seqOut.push(`${k}→${st.kind}/${st.focus}`);
@@ -258,7 +257,7 @@ check((await ev(`[!!document.querySelector('.dock .card:not([hidden]) .segs'), !
 await openEntry(); await sleep(300);
 check((await state()).kind === "settings", "설정 모달이 떠 있으면 칸 없이 열기는 건드리지 않는다");
 await closeDock();
-await key("KeyH", 10, "H", 300);
+await key("KeyJ", 10, "J", 300);
 await closeDock();
 await openEntry(); await sleep(300);
 check((await state()).kind === "alerts", `키로 호스트 칸을 썼어도 칸 없이 열면 알림 칸 (2026-10-18 — "마지막 칸" 기억 걷음)`);
@@ -268,7 +267,8 @@ for (const segment of ["hosts", "projects", "db"]) { await click(`.dock [data-se
 check(widths.every(w => w > 0) && new Set(widths).size === 1, `세 칸이 한 폭 (${widths.join("|")})`);
 
 // ── ⑪ 라이트 ─────────────────────────────────────────────────────────────────
-await key("KeyH", 10, "H", 400);
+await key("KeyJ", 10, "J", 400);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 await ev(`(async () => { const m = await ${importApp("mode.svelte.ts")}; m.setAppMode('light'); })()`); await sleep(500);
 await ev(`(() => { const i = document.querySelector('.dock .sidebar input.search'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); })()`);
 await sleep(200);

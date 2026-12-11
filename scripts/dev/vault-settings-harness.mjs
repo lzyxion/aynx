@@ -500,8 +500,9 @@ await run("③ locked", 60000, async () => {
 await run("④ host list marker + host form", 60000, async () => {
   if (!(await scenario({ state: "unlocked", hasMaster: false }))) return;
   const ROW = `[...document.querySelectorAll('.dock .item[data-id]')].find((e) => e.querySelector('.name')?.textContent.trim() === 'web-01')`;
-  await key("KeyH", 10, "H"); // Ctrl+Shift+H — 호스트 독
+  await key("KeyJ", 10, "J"); // Ctrl+Shift+J — 호스트 독(2026-12-03 H · J 교환)
   check("호스트 독에 web-01 줄", await waitFor(`!!(${ROW})`));
+  check("호스트 독이 보인다", (await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts");
   check("web-01 줄에 볼트 표식", await waitFor(`!!(${ROW})?.querySelector('.vault')`, 4000));
   check("표식 말풍선 = 비밀번호 저장됨", (await ev(`(${ROW})?.querySelector('.vault')?.getAttribute('title') ?? null`)) === "비밀번호 저장됨");
 
@@ -600,8 +601,9 @@ await run("⑥ empty agent targets", 40000, async () => {
   if (!(await scenario({ state: "unlocked", hasMaster: false, argsEmpty: true }))) return;
   const ROW = `[...document.querySelectorAll('.dock .item[data-id]')].find((e) => e.querySelector('.name')?.textContent.trim() === 'web-01')`;
   const count = `window.__calls.filter((c) => c === 'agent_args_targets').length`;
-  await key("KeyH", 10, "H");
+  await key("KeyJ", 10, "J");
   check("호스트 독에 web-01 줄", await waitFor(`!!(${ROW})`));
+  check("호스트 독이 보인다", (await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts");
   await ev(`(() => { const b = ${ROW}; b?.click(); b?.focus(); return 1; })()`);
   const before = await ev(count);
   await key("F2", 0, "F2");

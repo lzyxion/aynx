@@ -1,11 +1,7 @@
 // Headless harness: **logos 전체 아이콘** (docs/log/2026-09-29-logos-full-icons.md).
 // `hosts-tree-harness.mjs` 의 사본 — 스텁의 호스트 표와 시나리오만 다르다.
 //
-//   npx vite --port 1430 --strictPort
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9231 --user-data-dir=%TEMP%/edge-aynx-logos \
-//     --window-size=1100,800 http://localhost:1430/
-//   PAGE_PORT=1430 node scripts/dev/logos-icons-harness.mjs outdir 9231
+//   node scripts/dev/run-harness.mjs logos-icons-harness.mjs <outdir> --size 1100x800
 //
 // 심어 두는 것: web-01(`svg:ubuntu` — 큐레이션) · db-01(`svg:logos:mariadb-icon` — 이미 logos 전체를
 // 쓰는 호스트) · lab-01(아이콘 없음) · nas-01(아이콘 없음, 색 `#e5484d` — lucide 가 입을 호스트 색). `set_host_meta` 스텁은 호스트 표의 아이콘을 실제로 바꾼다.
@@ -97,7 +93,8 @@ for (let i = 0; i < 50; i++) {
 const logosFetched = `performance.getEntriesByType('resource').map(r => r.name).filter(n => n.includes('host-icons-logos') && !n.includes('?')).length`;
 
 // ── ① 독 — db-01 줄이 logos 로고로 선다 ─────────────────────────────────────
-if ((await ev(`document.querySelector('.dock')?.hidden ?? true`)) === true) await key("KeyH", 10, "H", 800);
+if ((await ev(`document.querySelector('.dock')?.hidden ?? true`)) === true) await key("KeyJ", 10, "J", 800); // Ctrl+Shift+J = 호스트 독(2026-12-03 H · J 교환)
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 // 줄이 서고 db-01 의 로고가 그려질 때까지(표는 늦게 받는다 — 찬 vite 에서는 고정 1.5초가 모자랐다)
 for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.dock .sidebar [data-id="h:db-01"] svg.logo')`)); i++) await sleep(250);
 await sleep(300);

@@ -205,7 +205,8 @@ const openWtMenu = async (wt) => {
   await ev(`document.querySelector('[data-worktree-row="${wt}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${row.x + 20}, clientY: ${row.y + 8} }))`);
   await sleep(400);
 };
-await key("KeyH", 10, "H"); await sleep(900);
+await key("KeyH", 10, "H"); await sleep(900); // Ctrl+Shift+H = 프로젝트 독(2026-12-03 H · J 교환)
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "projects", "프로젝트 독이 보인다");
 await click(`[data-project-id="L1"] [data-project-twisty]`); await sleep(900);
 await openWtMenu("C:/src/api-wt/detached");
 check((await attr(`[data-worktree-action="diff"]`, "aria-disabled")) === "true", "분리 HEAD 워크트리의 '변경 보기' = 흐림");

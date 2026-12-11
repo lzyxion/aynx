@@ -1,11 +1,7 @@
 // Headless harness: **폴더 편집 · 프로젝트 폼 세 면 · 기본 아이콘** (docs/log/2026-09-29-folder-project-icons.md).
 // 스텁은 `logos-icons-harness.mjs` · `project-start-harness.mjs` 의 사본을 줄인 것.
 //
-//   npx vite --port 1430 --strictPort
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9231 --user-data-dir=%TEMP%/edge-aynx-fp \
-//     --window-size=1200,900 http://localhost:1430/
-//   PAGE_PORT=1430 node scripts/dev/folder-project-icons-harness.mjs outdir 9231
+//   node scripts/dev/run-harness.mjs folder-project-icons-harness.mjs <outdir> --size 1200x900
 //
 // 심어 두는 것: 폴더 `prod`(호스트 web-01) · 빈 폴더 `lab`(그룹 메타 `📁` 뿐) · 최상위 호스트 dev-01(아이콘·색 없음) ·
 // 로컬 프로젝트 `aynx` · 원격 프로젝트 `api`(둘 다 아이콘 없음). `set_group_meta` · `rename_group` · `project_upsert` 스텁은
@@ -136,7 +132,8 @@ const folderToken = () => ev(`(() => { const d = document.createElement('span');
 const segOrder = (root) => ev(`[...document.querySelectorAll('${root} [data-icon-seg]')].map(b => b.dataset.iconSeg + ':' + b.textContent.trim()).join('|')`);
 
 // ── ① 기본 아이콘 — 호스트 독 ──────────────────────────────────────────────
-if ((await ev(`document.querySelector('.dock')?.hidden ?? true`)) === true) await key("KeyH", 10, "H", 800);
+if ((await ev(`document.querySelector('.dock')?.hidden ?? true`)) === true) await key("KeyJ", 10, "J", 800); // Ctrl+Shift+J = 호스트 독(2026-12-03 H · J 교환)
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 await sleep(1200);
 const FOLDER = (p) => `.dock .sidebar [data-id="g:${p}"]`;
 const HOSTROW = (h) => `.dock .sidebar [data-id="h:${h}"]`;
@@ -244,7 +241,8 @@ const hostsApp = importApp("app/hosts.svelte.ts");
 await ev(`(async () => { const m = await ${hostsApp}; m.closeForm(); })()`); await sleep(300);
 
 // ── ⑤ 프로젝트 ─────────────────────────────────────────────────────────────
-await key("KeyJ", 10, "J", 900);
+await key("KeyH", 10, "H", 900); // Ctrl+Shift+H = 프로젝트 독
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "projects", "프로젝트 독이 보인다");
 const PROW = (id) => `[data-project-dock] [data-project-id="${id}"]`;
 const l1Before = await faceOf(`${PROW("L1")} .lead`);
 const r1Before = await faceOf(`${PROW("R1")} .lead`);
@@ -329,7 +327,7 @@ check(sp.length > 0 && sp.every((r) => r.icon), "시작 페이지 — 모든 프
 check(new Set(sp.map((r) => r.x)).size === 1, "시작 페이지 — 이름이 세로로 맞는다");
 
 // ── ⑥ 팔레트 · 시작 화면 · 호스트 폼 ───────────────────────────────────────
-await key("KeyJ", 10, "J", 500);
+await key("KeyH", 10, "H", 500);
 await key("KeyP", 10, "P", 700);
 await typeInto(".palette input", "aynx"); await sleep(400);
 const palRow = (label) => `(() => { const r = [...document.querySelectorAll('.palette .row')].find(e => e.querySelector('.label')?.textContent.trim() === '${label}'); return r ? r.querySelector('.lead') : null; })()`;
@@ -362,7 +360,8 @@ await ev(`(async () => { const m = await ${hostsApp}; m.closeForm(); })()`); awa
 
 // ── 라이트 한 장 — 호스트 독(폴더 + 색 없는 호스트) ────────────────────────
 await ev(`document.documentElement.dataset.theme = 'light'`); await sleep(200);
-await key("KeyH", 10, "H", 800);
+await key("KeyJ", 10, "J", 800);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 const lightTok = await folderToken();
 const lightDev = await faceOf(`${HOSTROW("dev-01")} .lead`);
 const lightLab = await faceOf(`${FOLDER("lab")} .lead`);

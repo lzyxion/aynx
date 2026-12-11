@@ -2,10 +2,7 @@
 // 관문"). `vault-harness.mjs`(② 접속 흐름) · `vault-settings-harness.mjs`(③ 화면)의 셋째
 // 짝이고, 보는 것은 **잠그는 사건과 걷는 문**이다.
 //
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9228 --user-data-dir=%TEMP%/edge-aynx-veil \
-//     --window-size=1200,900 http://localhost:1420/
-//   node scripts/dev/vault-veil-harness.mjs <outdir> [port]
+//   node scripts/dev/run-harness.mjs vault-veil-harness.mjs <outdir> --size 1200x900
 //
 // 만드는 것: <outdir>/veil-gate-uniform.png · <outdir>/veil-gate-master.png
 //
@@ -331,8 +328,9 @@ console.log("veil gone:", await ev(`!document.querySelector('.veil')`));
 console.log("vault now:", await ev(`window.__vault.state`));
 
 // 걷는 것이 곧 여는 것이라, 이어지는 접속에는 **관문이 서지 않는다**.
-await key("KeyH", 10, "H"); // Ctrl+Shift+H — 호스트 독
+await key("KeyJ", 10, "J"); // Ctrl+Shift+J — 호스트 독(2026-12-03 H · J 교환)
 await sleep(900);
+{ const dockKind = await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`); console.log("dock kind (hosts 여야):", dockKind); if (dockKind !== "hosts") process.exitCode = 1; }
 console.log("open host:", await openHost());
 await sleep(1600);
 console.log("no unlock modal:", await ev(`!document.querySelector('.modal [id="vault-title"]')`));

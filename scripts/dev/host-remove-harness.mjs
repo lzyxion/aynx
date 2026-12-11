@@ -1,14 +1,7 @@
 // Headless harness: 호스트 **제거 팬아웃** (docs/log/2026-09-17-host-remove-fanout.md).
 // `blocks-harness.mjs` 의 사본 — 스텁 표와 시나리오만 다르다.
 //
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9224 --user-data-dir=%TEMP%/edge-aynx \
-//     --window-size=1100,800 http://localhost:1420/
-//   (PAGE_PORT · CDP_PORT 로 격리 서버를 가리킬 수 있다 — 기본 1420 · 9224)
-//   node scripts/dev/host-remove-harness.mjs host-remove-confirm.png
-//
-// 포트는 `CDP_PORT` 로 바꾼다 (기본 9224) — 다른 헤드리스 판이 이미 9224 를 쓰고 있으면
-// 그쪽 탭을 리로드해 버리므로, 자기 `--user-data-dir` 로 하나 더 띄우고 그 포트를 준다.
+//   node scripts/dev/run-harness.mjs host-remove-harness.mjs <outdir> --size 1100x800
 //
 // 심어 두는 것: 즐겨찾기 두 칸(`web-01`·`db-01`) · 호스트 스니펫 하나(`web-01`) + 전역 하나 ·
 // 다른 워크스페이스의 `web-01` 저장 잎 하나와 로컬 잎 하나 · 현재 워크스페이스의 열린 SSH 타일.
@@ -91,9 +84,10 @@ await reloadBoot(send, ev);
 console.log("favorites seeded:", await ev(`localStorage.getItem('aynx:favorites')`));
 console.log("open ssh tiles:", await ev(`document.querySelectorAll('[data-pane]').length`));
 
-// ── ① 호스트 독을 연다 (Ctrl+Shift+H) ──────────────────────────────────────
+// ── ① 호스트 독을 연다 (Ctrl+Shift+J) ──────────────────────────────────────
 const key = async (code, modifiers, k) => { const vk = code.startsWith("Key") ? code.charCodeAt(3) : 0; for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, modifiers, code, key: k, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk }); await sleep(250); };
-await key("KeyH", 10, "H"); await sleep(1200);
+await key("KeyJ", 10, "J"); await sleep(1200); // 2026-12-03 H · J 교환
+{ const kind = await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`); if (kind !== "hosts") failed++; console.log(`${kind === "hosts" ? "PASS" : "FAIL"} 호스트 독이 보인다 (${kind})`); }
 console.log("host rows:", await ev(`[...document.querySelectorAll('[data-id]')].map(e => e.getAttribute('data-id')).join('|')`));
 
 // ── ② `web-01` 우클릭 → "제거" ─────────────────────────────────────────────

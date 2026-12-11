@@ -2,10 +2,7 @@
 // `blocks-harness.mjs` 의 사본에 SSH 스텁(`open_ssh_session`)만 얹었다 — 스텁 표와
 // 시나리오만 다르다.
 //
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9224 --user-data-dir=%TEMP%/edge-aynx \
-//     --window-size=1100,800 http://localhost:1420/
-//   node scripts/dev/passphrase-harness.mjs <outdir> [port]
+//   node scripts/dev/run-harness.mjs passphrase-harness.mjs <outdir> --size 1100x800
 //
 // 만드는 것: <outdir>/passphrase-prompt.png
 //
@@ -152,11 +149,12 @@ const openHost = async () =>
 const shapeOf = `window.__ppCalls`;
 
 // ── ① 호스트 독 → SSH 타일 → 암호구 모달 ────────────────────────────────────
-await key("KeyH", 10, "H"); // Ctrl+Shift+H
+await key("KeyJ", 10, "J"); // Ctrl+Shift+J = 호스트 독(2026-12-03 H · J 교환)
 await sleep(900);
+const dockKind = await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`); console.log(`${dockKind === "hosts" ? "PASS" : "FAIL"} 호스트 독이 보인다 (${dockKind})`);
 console.log("open host:", await openHost());
 await sleep(1500);
-await key("KeyH", 10, "H"); // 독을 닫는다 (캡처에서 모달만 보이게)
+await key("KeyJ", 10, "J"); // 독을 닫는다 (캡처에서 모달만 보이게)
 await sleep(600);
 
 console.log("modal open:", await ev(`!!document.querySelector('#pp-input')`));
@@ -251,6 +249,6 @@ const exc = events
   .slice(0, 6);
 if (exc.length) console.log("EXC", exc);
 ws.close();
-const bad = excs + exc.length + closeBad;
-console.log(bad ? `${bad} FAIL (식 ${excs} · 페이지 ${exc.length} · 타일 닫기 ${closeBad})` : "no EXC");
+const bad = excs + exc.length + closeBad + (dockKind === "hosts" ? 0 : 1);
+console.log(bad ? `${bad} FAIL (식 ${excs} · 페이지 ${exc.length} · 타일 닫기 ${closeBad} · 독 ${dockKind})` : "no EXC");
 process.exit(bad ? 1 : 0);

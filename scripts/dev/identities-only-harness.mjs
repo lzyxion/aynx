@@ -1,10 +1,7 @@
 // 헤드리스 검증 — **후속 셋** 중 화면에 보이는 둘
 // (docs/log/2026-09-19-vault.md 6절 · docs/log/2026-09-19-identity-file-auth.md §11).
 //
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9228 --user-data-dir=%TEMP%/edge-aynx-idonly \
-//     --window-size=1200,900 http://localhost:1420/
-//   node scripts/dev/identities-only-harness.mjs <outdir> [port]
+//   node scripts/dev/run-harness.mjs identities-only-harness.mjs <outdir> --size 1200x900
 //
 // 만드는 것: <outdir>/vault-remove-warn.png · <outdir>/identities-only-toggle.png
 //
@@ -124,6 +121,12 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         });
       }
       if (cmd === 'vault_list') return Promise.resolve([]);
+      // 2026-10-21 보안 관문 — 들어갈 때마다 마스터를 확인한다(vault-settings-harness.mjs 의 같은 스텁)
+      if (cmd === 'vault_verify_master') {
+        noteVault(cmd, args);
+        if (!window.__vault.hasMaster) return Promise.resolve({ result: 'no-master' });
+        return Promise.resolve({ result: args?.master === window.__vault.master ? 'ok' : 'bad' });
+      }
       if (cmd === 'vault_has_password' || cmd === 'vault_has_passphrase') return Promise.resolve(false);
       if (cmd === 'vault_set_master') {
         noteVault(cmd, args);
@@ -201,13 +204,14 @@ const toggle = async (sel) =>
 
 /** 호스트 독을 열고 별칭 한 줄을 골라 F2 (수정 폼) */
 const openEdit = async (alias) => {
-  // **깨끗한 페이지에서 시작한다.** `Ctrl+Shift+H` 는 토글이고 독 하나를 설정과 나눠 쓰므로,
+  // **깨끗한 페이지에서 시작한다.** `Ctrl+Shift+J` 는 토글이고 독 하나를 설정과 나눠 쓰므로,
   // 앞 시나리오가 무엇을 열어 뒀느냐에 따라 같은 키가 열기도 닫기도 한다 — 그 분기를 두면
   // 실패가 "화면이 틀렸다" 인지 "하네스가 길을 잃었다" 인지 갈리지 않는다.
   await send("Page.reload", { ignoreCache: true });
   await sleep(4500);
-  await key("KeyH", 10, "H"); // Ctrl+Shift+H — 호스트 독
+  await key("KeyJ", 10, "J"); // Ctrl+Shift+J — 호스트 독(2026-12-03 H · J 교환)
   await sleep(1200);
+  const dockKind = await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`); console.log("dock kind (hosts 여야):", dockKind); if (dockKind !== "hosts") process.exitCode = 1;
   const picked = await ev(`(() => {
     const el = [...document.querySelectorAll('[data-id]')].find((e) => new RegExp(${JSON.stringify(alias)}).test(e.textContent || ''));
     if (!el) return 'no row';
@@ -227,6 +231,16 @@ console.log("── ⓐ master remove warning ───────────�
 await key("Comma", 2, ","); // Ctrl+,
 await sleep(1200);
 console.log("settings open:", await ev(`!!document.querySelector('.settings-view')`));
+// 2026-10-21 — 보안은 내비의 `credentials` 칸이고, 들어갈 때마다 관문(마스터 확인)을 지나야 마스터 줄([변경…] · [해제…])이 선다
+// (`vault-settings-harness.mjs` 머리말). 맞는 마스터를 한 번 넣어 관문을 지난다 — 값은 찍지 않는다.
+console.log("security nav:", await ev(`(() => { const b = document.querySelector('.settings-nav .nav-item[data-nav-tab="credentials"]'); if (!b) return 'no nav item'; b.click(); return 'clicked'; })()`));
+await sleep(800);
+console.log("gate:", await ev(`(() => { const b = document.querySelector('.settings-panel > section:not([hidden]) .gate .btn-primary'); if (!b) return 'no gate button'; b.click(); return 'clicked'; })()`));
+await sleep(600);
+console.log("gate master:", await fill("#vault-master-current", "correct-master"));
+console.log("gate submit:", await ev(`(() => { const f = document.querySelector('#vault-master-current')?.closest('form'); if (!f) return 'no form'; f.requestSubmit(); return 'submitted'; })()`));
+await sleep(1200);
+console.log("gate passed:", await ev(`!document.querySelector('.settings-panel > section:not([hidden]) .gate') && !!document.querySelector('#vault-state')`));
 console.log("open remove modal:", await clickText(".settings-view", "해제…"));
 await sleep(600);
 console.log("modal title:", JSON.stringify(await text("#vault-master-title")));

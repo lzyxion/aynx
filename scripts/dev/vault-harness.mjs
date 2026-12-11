@@ -2,10 +2,7 @@
 // `passphrase-harness.mjs` 의 사본에 금고 스텁(`vault_*`)만 얹었다 — 스텁 표와 시나리오만
 // 다르다.
 //
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9226 --user-data-dir=%TEMP%/edge-aynx-vault \
-//     --window-size=1100,800 http://localhost:1420/
-//   node scripts/dev/vault-harness.mjs <outdir> [port]
+//   node scripts/dev/run-harness.mjs vault-harness.mjs <outdir> --size 1100x800
 //
 // 만드는 것: <outdir>/vault-save-check.png · <outdir>/vault-unlock.png
 //
@@ -231,11 +228,18 @@ const scenario = async (vaultState, sshMode) => {
   );
   await send("Page.reload", { ignoreCache: true });
   await sleep(4500);
-  await key("KeyH", 10, "H"); // Ctrl+Shift+H — 호스트 독
+  await key("KeyJ", 10, "J"); // Ctrl+Shift+J — 호스트 독(2026-12-03 H · J 교환)
   await sleep(900);
+  // 마스터가 있는 잠긴 볼트는 부팅부터 가림막이 서서(잠금 = 가림막) 키가 독에 닿지 않는다 — 그때는 독을 따지지 않는다
+  {
+    const dockKind = await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`);
+    const veil = await ev(`!!document.querySelector('.veil')`);
+    console.log("dock kind (hosts 여야 · 가림막이면 그대로):", dockKind, veil ? "(veil)" : "");
+    if (dockKind !== "hosts" && !veil) process.exitCode = 1;
+  }
   const opened = await openHost();
   await sleep(1800);
-  await key("KeyH", 10, "H"); // 독을 닫는다 (캡처에 모달만 보이게)
+  await key("KeyJ", 10, "J"); // 독을 닫는다 (캡처에 모달만 보이게)
   await sleep(700);
   return opened;
 };

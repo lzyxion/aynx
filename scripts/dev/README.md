@@ -693,7 +693,7 @@ node scripts/dev/passphrase-harness.mjs outdir 9224   # passphrase-prompt.png
 
 `blocks-harness.mjs` 의 사본 (docs/log/2026-09-17-host-remove-fanout.md). 즐겨찾기 두 칸 ·
 호스트 스니펫 하나 + 전역 하나 · 다른 워크스페이스의 `web-01` 잎과 로컬 잎 · `web-01` 타일 하나가
-열린 배치를 심고, 독(`Ctrl+Shift+H`)에서 `web-01` 을 우클릭 → 제거 → 인라인 확인까지 몬다.
+열린 배치를 심고, 호스트 독(`Ctrl+Shift+J`)에서 `web-01` 을 우클릭 → 제거 → 인라인 확인까지 몬다.
 
 ```bash
 "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --remote-debugging-port=9224   --user-data-dir=%TEMP%/edge-aynx --window-size=1100,800 http://localhost:1420/
@@ -947,7 +947,7 @@ PAGE_PORT=1441 node scripts/dev/run-history-harness.mjs <outdir> 9273
 
 `host-history-harness.mjs` 의 사본 — 스텁 표와 시나리오만 다르다
 (docs/log/2026-09-24-projects.md). `projects_list` 에 로컬 하나·원격 하나를 심는다. 독은
-`Ctrl+Shift+J`(프로젝트 독)로 연다 — 호스트 독(`Ctrl+Shift+H`)에는 프로젝트가 **없어야** 맞다(①).
+`Ctrl+Shift+H`(프로젝트 독)로 연다 — 호스트 독(`Ctrl+Shift+J`)에는 프로젝트가 **없어야** 맞다(①). 두 키는 2026-12-03 에 맞바꿨다.
 확인은 앱 확인 상자(`app/confirm-dialog` — 10-16 에 OS 상자를 대신했다)다: 하네스가 `currentConfirm()` 으로 읽고
 `answerConfirm()` 으로 답한다(삭제 · 일하는 타일 닫기 · 옛 판 훅 다시 설치). 호스트 dev-01 은 에이전트 활성화를 정해 둔다(`agent`) — 정하지 않으면 원격 AI 시작이 묻는다. 독 목록은 이름순(`compareNames` — 로캘 기본)이라 ⑤ 에서 만든
 `새 프로젝트`(N1)는 ko 로캘이면 맨 위 · en 이면 맨 아래 — 하네스가 같은 비교로 기대 모양을 고른다(2026-11-21).
@@ -1499,11 +1499,11 @@ feat-x · 주 저장소 안의 `.claude/worktrees/agent-1`) + 호스트 셋(dev-
 (`openInNewTab`)로 연다 — 홈에서 시작한 로컬 claude 하나, dev-01 의 SSH claude 하나.
 
 ```bash
-npx vite --port 1587 --strictPort
-"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --remote-debugging-port=9397   --user-data-dir=%TEMP%/edge-aynx-dockdots --window-size=1200,900 http://localhost:1587/
-PAGE_PORT=1587 node scripts/dev/dock-dots-harness.mjs <outdir> 9397
-# dockdots-projects.png · dockdots-hosts.png · dockdots-entrance.png
+node scripts/dev/run-harness.mjs dock-dots-harness.mjs <outdir> --size 1280x860
+# dockdots-projects.png · dockdots-hosts.png
 ```
+
+- 독은 단축키로 연다 — `Ctrl+Shift+H` = 프로젝트 · `Ctrl+Shift+J` = 호스트(2026-12-03 두 키를 맞바꿨다 · `keybindings.ts`).
 
 - 셸의 폴더는 `app/pane-cwd` 의 `noteReportedCwd` 로 심는다(독은 반응형 사본만 읽는다), 상태는 `agent-signal-fake.mjs` 의 훅 신호.
   점은 실행 중 · 권한 대기 · 완료 셋뿐이라(2026-10-01 "미상" 점 걷힘) 타일을 연 뒤 `start` 를 먼저 쏜다 · 대기는 `waiting`+`permission`.
@@ -1701,7 +1701,7 @@ AI 시작 · 보드 자동 배치 · 닫기 확인 · 줄 아래 펼침/별도 �
 벗어났다 들어오면 열림 · 바깥 누르기로 닫힘 · 단추를 누른 채로는 안 열리고 놓고 머물면 열림. 독: 아이콘 줄 넷(글자 없음 · 오른쪽 위) ·
 실행 단추(기본 셸 이름 · 정사각형) · 칸 넷 · 고른 칸 = 2px 밑줄만 · 칸 높이 · 알림 바닥 줄. 알림 배지(칸 · 상태바 — 종 글리프 없음) ·
 [모두 읽음](끝남만 · 권한 물음은 남음) · 배지로 여닫기. ▾ 펼침(셸 전부 · 한 번에 하나 · AI ▾ 두 줄 · 첫 Esc 는 펼침만) · 셸 줄로 한 번만
-열기(기본 셸 안 바뀜) · 기본 셸 칸. 칸 클릭 · ←/→ · Ctrl+Shift+H · 세션 요약 줄 → 세션 목록 · 설정 단추 → 설정 모달. 상태바 자리
+열기(기본 셸 안 바뀜) · 기본 셸 칸. 칸 클릭 · ←/→ · Ctrl+Shift+J(호스트 칸) · 세션 요약 줄 → 세션 목록 · 설정 단추 → 설정 모달. 상태바 자리
 (왼쪽 panel/flat · 위 · 아래 panel · 오른쪽 panel)마다 띠 자리 · 호버로 열기 · 독 쪽. 라이트/다크 캡처 한 장씩. 함께 도는 판:
 `browser-shortcuts-checks` · `tooltip-checks` · `color-theme-checks`(이 셋의 실패 중 색 테마 두 줄 · 툴팁 키보드 포커스 한 줄은 10-18
 기준 base 에서도 실패하던 것이다).

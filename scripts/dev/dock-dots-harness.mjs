@@ -1,10 +1,7 @@
 // Headless harness: **독의 에이전트 점** (docs/log/2026-09-27-dock-agent-dots.md).
 // `projects-harness.mjs` · `hosts-tree-harness.mjs` 스텁의 줄임판.
 //
-//   npx vite --port 1587 --strictPort
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --remote-debugging-port=9397 \
-//     --user-data-dir=%TEMP%/edge-aynx-dockdots --window-size=1200,900 http://localhost:1587/
-//   PAGE_PORT=1587 node scripts/dev/dock-dots-harness.mjs <outdir> 9397
+//   node scripts/dev/run-harness.mjs dock-dots-harness.mjs <outdir> --size 1280x860
 //
 // 심어 두는 것: 로컬 프로젝트 aynx(C:\src\proj — 워크트리 main · feat-x · 주 저장소 안의 .claude/worktrees/agent-1) ·
 // 호스트 셋(dev-01 · lab-02 는 폴더 `lab`, nas 는 최상위). 타일은 앱 모듈로 연다 — 로컬 claude 타일 하나(홈에서 시작)와
@@ -19,7 +16,7 @@
 // ③ 접으면 접힌 점 + 말풍선 "<워크트리> — <에이전트> <상태>" ④ 상태바에 독 입구 칸 · 부름 점이 없다(2026-10-18 걷힘)
 // ⑤ 호스트 독: 접힌 폴더 `lab` 에 점 · 펼치면 폴더 점은 사라지고 dev-01 줄에 · 로컬 타일은 호스트 줄에 서지 않는다 ·
 // 원격 권한 대기 ⑥ 점을 눌러도 줄의 뜻 그대로(선택 + 펼침) ⑦ 예외 0.
-// PNG: `dockdots-projects.png` · `dockdots-hosts.png` · `dockdots-entrance.png`.
+// PNG: `dockdots-projects.png` · `dockdots-hosts.png`.
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { fakeAgentSignal } from "./agent-signal-fake.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
@@ -122,7 +119,8 @@ const entrance = `.statusbar [data-status-id="open-dock"] [data-dock-attention]`
 const A = await openTile("local", { cwd: "C:\\Users\\me", autorun: "claude" });
 await sleep(1500);
 await signal(A.stream, "start"); await sleep(300);
-await key("KeyH", 10, "H"); await sleep(1000);
+await key("KeyH", 10, "H"); await sleep(1000); // Ctrl+Shift+H = 프로젝트 독(2026-12-03 H · J 교환)
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "projects", "프로젝트 독이 보인다");
 check((await ev(`document.querySelectorAll('[data-project-dock] [data-project-id]').length`)) === 1, "프로젝트 독에 프로젝트 줄 하나");
 check((await exists(projDot)) === false, "등록 폴더 밖(홈)에서 시작한 타일 — 점 없음");
 await cd(A.id, "C:\\src\\proj\\src"); await sleep(300);
@@ -161,7 +159,8 @@ check((await exists(entrance)) === false, "상태바에 독 입구 칸 · 부름
 const B = await openTile("ssh", { cwd: "~/api", autorun: "claude" });
 await sleep(1500);
 await signal(B.stream, "start"); await sleep(300);
-await key("KeyJ", 10, "J"); await sleep(1000);
+await key("KeyJ", 10, "J"); await sleep(1000); // Ctrl+Shift+J = 호스트 독
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 const groupDotSel = `.dock .sidebar [data-id="g:lab"] [data-group-dot]`;
 check((await attr(groupDotSel, "data-agent-dot")) === "running", `접힌 폴더 lab 에 실행 중 점 (${await attr(groupDotSel, "data-agent-dot")})`);
 check((await attr(groupDotSel, "title")) === "dev-01 — Claude Code 실행 중", `폴더 말풍선 = <호스트> — … (${await attr(groupDotSel, "title")})`);

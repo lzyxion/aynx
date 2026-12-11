@@ -242,8 +242,9 @@ check(typeof startDots === "string" && startDots.length > 0, `시작 화면 프�
 await shot("glyph-start-projects.png", '[data-start-widget="projects"]');
 
 // ── 프로젝트 독 ─────────────────────────────────────────────────────────────
-await key("KeyJ", 10, "J");
+await key("KeyH", 10, "H"); // Ctrl+Shift+H = 프로젝트 독(2026-12-03 H · J 교환)
 await sleep(1000);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "projects", "프로젝트 독이 보인다");
 await ev(`document.querySelector('[data-project-id="L1"] [data-project-twisty]')?.click()`);
 await sleep(900);
 const wt = JSON.parse(
@@ -256,8 +257,9 @@ check(
 await shot("glyph-dock-projects.png", "[data-project-dock]");
 
 // ── 호스트 독 ───────────────────────────────────────────────────────────────
-await key("KeyH", 10, "H");
+await key("KeyJ", 10, "J"); // Ctrl+Shift+J = 호스트 독
 await sleep(1000);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 const gdot = await ev(`document.querySelector('.dock .sidebar [data-id="g:lab"] [data-group-dot]')?.getAttribute('data-agent-dot') ?? null`);
 check(gdot === "permission", `접힌 폴더 lab = 권한 대기 (${gdot})`);
 await ev(`document.querySelector('.dock .sidebar [data-id="g:lab"] [data-host-twisty]')?.click()`);
@@ -265,7 +267,7 @@ await sleep(600);
 const hdot = await ev(`document.querySelector('.dock .sidebar [data-id="h:dev-01"] [data-host-dot]')?.getAttribute('data-agent-dot') ?? null`);
 check(hdot === "permission", `dev-01 줄 = 권한 대기 (${hdot})`);
 await shot("glyph-dock-hosts.png", ".dock .sidebar");
-await key("KeyH", 10, "H"); // 같은 키 = 독 닫기
+await key("KeyJ", 10, "J"); // 같은 키 = 독 닫기
 await sleep(600);
 
 // ── 세션 판 탭 지도 ─────────────────────────────────────────────────────────

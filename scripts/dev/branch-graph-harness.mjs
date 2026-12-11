@@ -170,7 +170,8 @@ await ev(`(async () => { (await ${cwdMod}).noteReportedCwd('${ai.id}', 'C:\\\\sr
 await ev(fakeAgentSignal(`{ stream: '${ai.stream}', event: 'waiting', detail: 'permission', at: Date.now() }`));
 
 // ── ① 독 배지 → 그 브랜치 첫 커밋을 고른 채 분할 ───────────────────────────
-await key("KeyH", 10, "H"); await sleep(900);
+await key("KeyH", 10, "H"); await sleep(900); // Ctrl+Shift+H = 프로젝트 독(2026-12-03 H · J 교환)
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "projects", "프로젝트 독이 보인다");
 await click(`[data-project-id="L1"] [data-project-twisty]`); await sleep(900);
 const badge = `[data-worktree-row="C:/src/api-wt/api-login"] [data-worktree-changes]`;
 check((await attr(badge, "data-worktree-changes")) === "+84 −19 ↑7", `배지 (${await attr(badge, "data-worktree-changes")})`);
@@ -275,6 +276,7 @@ check(docs.includes("C:\\src\\api-wt\\api-login\\src\\auth\\session.ts"), `문�
 
 // ── ⑧ 워크트리 줄 우클릭 "브랜치 그래프" → 같은 타일 · 그 브랜치 ────────────
 await key("KeyH", 10, "H"); await sleep(800);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "projects", "프로젝트 독이 보인다");
 const row = await rectOf(`[data-worktree-row="C:/src/api-wt/docs"]`);
 await ev(`document.querySelector('[data-worktree-row="C:/src/api-wt/docs"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${row.x + 20}, clientY: ${row.y + 8} }))`);
 await sleep(400);

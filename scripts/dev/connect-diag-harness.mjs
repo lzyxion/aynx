@@ -1,6 +1,6 @@
 // 헤드리스 검증 — 접속 실패 힌트 배너 + SSH 이름 카드(연결 상태).
 // blocks-harness.mjs 의 복사본에 SSH 스텁(open_ssh_session / session_info)을 얹었다.
-// usage: node scripts/dev/connect-diag-harness.mjs <outdir>
+// usage: node scripts/dev/run-harness.mjs connect-diag-harness.mjs <outdir>
 //   → connect-error-hint.png · session-info-card-dark.png · session-info-card-light.png
 // 2026-09-28: 이름 칸의 `title` 말풍선이 카드(`[data-session-info-card]`)로 바뀌었다 — 카드 줄과
 // 접근성 설명(`aria-describedby` 가 가리키는 숨은 한 줄)을 읽고, `title` 이 **없음**을 확인한다.
@@ -95,8 +95,9 @@ const key = async (code, modifiers, keyName) => {
 };
 
 // ── 1. 호스트 독을 열고 web-01 을 더블클릭해 SSH 타일을 만든다 ────────────────
-await key("KeyH", 10, "H"); // Ctrl+Shift+H
+await key("KeyJ", 10, "J"); // Ctrl+Shift+J = 호스트 독(2026-12-03 H · J 교환)
 await sleep(900);
+const dockKind = await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`); console.log(`${dockKind === "hosts" ? "PASS" : "FAIL"} 호스트 독이 보인다 (${dockKind})`); if (dockKind !== "hosts") process.exitCode = 1;
 console.log("dock rows:", await ev(`JSON.stringify([...document.querySelectorAll('[data-id]')].map(e=>e.dataset.id).slice(0,8))`));
 
 const openHost = async () => {
@@ -132,7 +133,7 @@ const results = [];
 await ev(`window.__openErr = ${JSON.stringify(CASES[0][1])}`);
 console.log("open:", await openHost());
 await sleep(1500);
-await key("KeyH", 10, "H"); // 독을 닫는다 — 캡처에서 배너를 가린다
+await key("KeyJ", 10, "J"); // 독을 닫는다 — 캡처에서 배너를 가린다
 await sleep(500);
 results.push([CASES[0][0], await read()]);
 

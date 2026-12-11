@@ -1,13 +1,7 @@
 // Headless harness: **접속 이력** (docs/log/2026-09-23-host-history.md).
 // `host-remove-harness.mjs` 의 사본 — 스텁 표와 시나리오만 다르다.
 //
-//   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new \
-//     --remote-debugging-port=9224 --user-data-dir=%TEMP%/edge-aynx \
-//     --window-size=1100,800 http://localhost:1420/
-//   (PAGE_PORT · CDP_PORT 로 격리 서버를 가리킬 수 있다 — 기본 1420 · 9224)
-//   node scripts/dev/host-history-harness.mjs outdir
-//
-// 포트는 `CDP_PORT` 로 바꾼다 (기본 9224).
+//   node scripts/dev/run-harness.mjs host-history-harness.mjs <outdir> --size 1100x800
 //
 // 심어 두는 것: 호스트 셋(`web-01`·`db-01`·`app-01`, 설정 파일 순서 그대로) · 즐겨찾기 한 칸
 // (`web-01`) · `host_history_list` 에 이력 **둘** — `db-01`(2분 전 성공 5회) ·
@@ -96,7 +90,8 @@ await key("Escape", 0, "Escape"); await sleep(300);
 check((await ev(`!!document.querySelector('.palette')`)) === false, "Escape 로 팔레트가 닫힌다");
 
 // ── ② 독을 열고 정렬을 바꾼다 ─────────────────────────────────────────────
-await key("KeyH", 10, "H"); await sleep(1200);
+await key("KeyJ", 10, "J"); await sleep(1200);
+check((await ev(`document.querySelector('.dock')?.getAttribute('data-dock-kind') ?? null`)) === "hosts", "호스트 독이 보인다");
 const rowsNow = () => ev(`[...document.querySelectorAll('[data-id^="h:"]')].map(e => e.getAttribute('data-id').slice(2)).join('|')`);
 const before = await rowsNow();
 console.log("rows (name):", before);
