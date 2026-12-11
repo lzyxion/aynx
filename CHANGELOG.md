@@ -12,6 +12,23 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-11
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and reopening running tmux sessions needs the new one.
+
+### What's new
+
+- **Running sessions on a remote project**: the start screen of a remote project with tmux lists the sessions Aynx started in that folder, with how long each has been running. **Open** attaches to one again, and a tile that already shows it is brought to the front.
+- **The project start screen is always shown**: the setting that skipped it is gone, and so is the agent field in the project form. The AI you start from the start screen is remembered for that project.
+- **Enable agents asks once per host**: the first time you start an AI on a host where Enable agents was never set, a dialog asks **Enable and start** or **Just start**. Your answer is saved to that host. Tab templates and splitting a remote AI tile ask too. The project menu's hook install item is gone.
+- **After leaving tmux**: the tile tells apart a session that ended (**Start screen** or **New session**) from one you detached (**Reattach**). Ended sessions leave the start screen list. When you end a session, the dialog counts this app's own tiles separately from other clients.
+- **Plan approval inside the tile**: a plan from an AI shows up in the tile that asked for it, at the end of a chat tile or as a button at the bottom right of a terminal AI tile, without resizing the terminal. The card in the middle of the window is gone. Risky plans also need only one **Approve**, and `Ctrl+1` / `Ctrl+2` approve and reject.
+- **Quit dialog**: Lock, Settings, Hide to tray and End all. The option that closed only the window process is gone, because alerts stop with it. The tray menu still has it.
+- **Local HTML from a remote window**: with Local server view on, `.html` files open through the relay with their folder, and up to four devices or servers can use it at once (ports 8443–8446). Turn the switch off and on once at the main PC after updating.
+- **Android app**: it tells you when the main PC runs a newer Aynx and installs the update from GitHub when you tap **Update**. A local server from the main PC now opens inside the app. On a phone, **Open all settings** shows phone-sized settings instead of the desktop window.
+- **Chat tiles**: finished MCP tool calls are grouped per server, sub-agent lines in the background list show the model, and the command tool icon is `>_`. Nested lists in documents and chats are drawn properly, and context compaction leaves one line.
+- **Fixed**: the phone's ongoing notification counts tiles while the main window is in the tray. Scrolling a finished tile with the mouse wheel now clears its done mark. Moving or duplicating a host no longer clears its other settings when they could not be read.
+
 ## [0.1.15] - 2026-12-10
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and conversation titles in chat tile alerts need the new one.
