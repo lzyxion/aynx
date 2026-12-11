@@ -249,7 +249,8 @@ fn tools_call(
         // 요청한 타일의 이름표만 거울에서 읽고 곧바로 놓는다(작업안 잠금은 그 뒤 — 락 순서). 채팅 타일은 거울 밖에서.
         let requested_by = super::plan::chat_tile_requester(caller)
             .or_else(|| store.lock().ok().and_then(|m| super::plan::requester_label(caller, &m)));
-        return tool_result(super::db::create_write_plan(args, &load_delegation(), db, ops, requested_by));
+        let origin = super::plan::plan_origin(caller);
+        return tool_result(super::db::create_write_plan(args, &load_delegation(), db, ops, requested_by, origin));
     }
     // DB 도구 — 최대 60초 + 여유를 잔다. 권한은 호출마다 새로 읽는다.
     if let Some(n) = name.filter(|n| super::db::is_db_tool(n)) {

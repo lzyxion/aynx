@@ -8,6 +8,7 @@ import {
   addBanner,
   awaitsActivity,
   bannerBadge,
+  bannerAwaits,
   bannerAria,
   bannerTitle,
   bannerView,
@@ -31,7 +32,7 @@ import {
  * 에이전트 알림 배너의 상태기계 (docs/log/2026-09-27-agent-banners.md).
  */
 
-const input = (paneId: string, kind: "stop" | "permission" = "stop"): BannerInput => ({
+const input = (paneId: string, kind: "stop" | "permission" | "plan" = "stop"): BannerInput => ({
   paneId,
   kind,
   agent: "Claude Code",
@@ -417,5 +418,28 @@ describe("사이드 채팅 대상 — 타일과 같은 규칙, 대상만 다르�
     expect(s.active[0].collapsed).toBe(true);
     for (let i = 2; i <= 5; i++) s = addBanner(s, chatInput(`c${i}`), i, i * 1000);
     expect(bannerView(s, false).more).toBe(5 - MAX_SHOWN);
+  });
+});
+
+describe("작업안 승인 대기(`plan`) — 권한 물음처럼 기다리는 갈래 (docs/log/2026-12-11-plan-card-in-tile.md)", () => {
+  const withPlan = () => addBanner(addBanner(EMPTY_BANNERS, input("p1", "stop"), 1, 1000), input("p2", "plan"), 2, 2000);
+
+  it("기다리는 갈래 — [모두 읽음]이 남기고 · 급함 · 먼저 간다", () => {
+    expect(bannerAwaits("plan")).toBe(true);
+    expect(bannerAwaits("stop")).toBe(false);
+    const s = resolveAllFinished(withPlan(), 3000);
+    expect(s.active.map((b) => b.paneId)).toEqual(["p2"]);
+    expect(nextBannerToVisit(addBanner(withPlan(), input("p3", "stop"), 3, 3000))?.paneId).toBe("p2");
+  });
+
+  it("배지 수에는 들지 않는다(작업안 대기 수가 따로 더해진다) · 급함은 켠다", () => {
+    expect(bannerBadge(withPlan())).toEqual({ count: 1, urgent: true });
+  });
+
+  it("훅 신호는 풀지 않는다 — 대기가 끝나야(`plan` 으로 콕 집어) 풀린다", () => {
+    for (const ev of ["start", "tool", "tool-done", "stop"]) expect(resolvedBy(ev)).not.toContain("plan");
+    const s = withPlan();
+    expect(resolveBanner(s, "p2", "auto", 4000, ["permission"])).toBe(s);
+    expect(resolveBanner(s, "p2", "auto", 4000, ["plan"]).active.map((b) => b.paneId)).toEqual(["p1"]);
   });
 });

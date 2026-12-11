@@ -296,3 +296,30 @@ describe("tabDotInput — 탭 줄과 세션 판이 함께 쓰는 입력", () => 
     expect(gone.command).toEqual({ state: "ok", name: "", others: 0 });
   });
 });
+
+describe("작업안 승인 대기 — 점은 권한 대기 그대로 · 문구만 가른다", () => {
+  it("이름표는 작업안 승인 대기(ko · en)", () => {
+    const input: TabDotInput = { active: false, agents: [{ name: "PowerShell", state: "permission", plan: true }] };
+    expect(tabDot(input, koTr)).toMatchObject({ winner: { source: "agent", state: "permission", plan: true }, label: "PowerShell 작업안 승인 대기" });
+    expect(tabDot(input, enTr)?.label).toBe("PowerShell waiting for plan approval");
+  });
+  it("권한 물음과 함께면 같은 단에서 권한이 먼저 · 둘은 따로 접힌다", () => {
+    const d = tabDot(
+      {
+        active: true,
+        agents: [
+          { name: "Claude Code", state: "permission", plan: true },
+          { name: "Claude Code", state: "permission" },
+          { name: "Claude Code", state: "permission", plan: true },
+        ],
+      },
+      koTr,
+    );
+    expect(d?.winner).toMatchObject({ source: "agent", state: "permission" });
+    expect(d?.winner).not.toHaveProperty("plan");
+    expect(d?.label).toBe("Claude Code 권한 대기 · Claude Code ×2 작업안 승인 대기");
+  });
+  it("권한 대기가 아닌 상태의 plan 표식은 버린다(문구는 상태 그대로)", () => {
+    expect(tabDot({ active: false, agents: [{ name: "Codex", state: "running", plan: true }] }, koTr)?.label).toBe("Codex 실행 중");
+  });
+});

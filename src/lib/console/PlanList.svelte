@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 작업안 진행 보기 — 검토 대기 카드와 실행 묶음(`ExecList`). 카드의 조각 · 승인 판정(`approveStep`)은 검토 카드(`ReviewCard`)와 같다.
+  // 작업안 진행 보기 — 검토 대기 카드와 실행 묶음(`ExecList`). 카드의 조각 · 승인 판정(`approveStep`)은 타일 안 승인 카드(`PlanReviewCard`)와 같다.
   import { expiryLabel, type Operation } from "$lib/operations";
   import { approvalRisk, approveStep, hasFoldedDetail, reasonShown, splitLines, verdictOf } from "$lib/review-card";
   import AiNote from "$lib/AiNote.svelte";
@@ -25,7 +25,7 @@
   }
   let { ops, targetLookup, now, pulsing }: Props = $props();
 
-  /** 보안: 승인은 명령 전문이 보이는 자리에서만 — 잘린 채 펼치지 않았으면 [실행 승인] 의 첫 누름은 펼치기다(`approveStep`) */
+  /** 보안: 승인은 명령 전문이 보이는 자리에서만 — 잘린 채 펼치지 않았으면 [승인] 의 첫 누름은 펼치기다(`approveStep`) */
   let truncated = $state<Record<string, boolean>>({});
   let revealHint = $state<Record<string, boolean>>({});
 
@@ -35,19 +35,11 @@
     return splitLines(op) === null && truncated[id] === true && !ops.expandedCmds.has(id);
   }
 
-  /** 위험이면 확인 상태가 펼치기를 겸한다 — 두 번을 넘지 않는다 */
-  function approve(op: Operation, risk: "safe" | "dangerous"): void {
+  function approve(op: Operation): void {
     const id = op.operationId;
-    const step = approveStep({ hidden: hidden(op), risky: risk === "dangerous", armed: ops.confirming === id });
-    if (step === "reveal") {
+    if (approveStep({ hidden: hidden(op) }) === "reveal") {
       if (!ops.expandedCmds.has(id)) ops.toggleCmd(id);
       revealHint = { ...revealHint, [id]: true };
-      return;
-    }
-    if (step === "arm") {
-      if (truncated[id] === true && !ops.expandedCmds.has(id)) ops.toggleCmd(id);
-      revealHint = { ...revealHint, [id]: false };
-      ops.arm(id);
       return;
     }
     revealHint = { ...revealHint, [id]: false };
@@ -67,7 +59,6 @@
         <ul class="ops">
                     {#each ops.operations as op (op.operationId)}
             {@const risk = approvalRisk(op)}
-            {@const armed = ops.confirming === op.operationId}
             {@const shown = ops.expandedCmds.has(op.operationId)}
             <!-- `{@const}` 는 블록의 첫 자식이어야 해서 카드 앞에 선다 -->
             {@const left = expiryLabel(op.expiresAt, now)}
@@ -139,32 +130,23 @@
               {#if revealHint[op.operationId]}
                 <p class="reveal" data-reveal-hint>{t("app.review.cmd.revealHint")}</p>
               {/if}
-              {#if armed}
-                <p class="armwarn" data-plan-armed>{t("board.confirm.warn")}</p>
-              {/if}
               <div class="obtns">
+                <!-- [승인] [거절] — 타일 카드 · 권한 카드처럼 진행 쪽이 왼쪽 -->
+                <button
+                  type="button"
+                  class="btn approve {risk === 'dangerous'
+                    ? 'danger-solid'
+                    : ops.primaryOpId === op.operationId
+                      ? 'btn-primary'
+                      : 'btn-secondary'}"
+                  data-plan-approve
+                  onclick={() => approve(op)}>{t("app.review.approve")}</button
+                >
                 <button
                   type="button"
                   class="btn btn-ghost reject danger-text"
                   onclick={() => ops.reject(op.operationId)}>{t("board.plan.reject")}</button
                 >
-                {#if risk === "dangerous"}
-                  <button
-                    type="button"
-                    class="btn approve {armed ? 'danger-solid' : 'danger-outline'}"
-                    title={t(armed ? "app.review.approve.danger.title" : "app.review.approve.arm.title")}
-                    data-plan-approve
-                    onclick={() => approve(op, risk)}
-                    >{armed ? t("app.review.approve.danger") : t("app.review.approve")}</button
-                  >
-                {:else}
-                  <button
-                    type="button"
-                    class="btn approve {ops.primaryOpId === op.operationId ? 'btn-primary' : 'btn-secondary'}"
-                    data-plan-approve
-                    onclick={() => approve(op, risk)}>{t("app.review.approve")}</button
-                  >
-                {/if}
               </div>
             </li>
           {/each}
@@ -341,33 +323,13 @@
     color: var(--err);
   }
 
-  .armwarn {
-    margin: 0;
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--t-sm);
-    line-height: 1.5;
-    color: var(--err);
-    background: var(--err-soft);
-    border-radius: 12px;
-  }
-
   .obtns {
     display: flex;
     justify-content: flex-end;
     gap: var(--space-2);
   }
 
-  /* 위험 명령은 강조색으로 권하지 않는다 */
-  .btn.danger-outline,
-  .btn.danger-outline:hover {
-    color: var(--err);
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--err);
-  }
-  .btn.danger-outline:hover {
-    background: color-mix(in srgb, var(--err) 10%, transparent);
-  }
-
+  /* 위험 명령은 강조색으로 권하지 않는다 — 색만 가르고 누르면 곧장 승인이다 */
   .btn.danger-solid {
     color: var(--err);
     background: var(--err-soft);

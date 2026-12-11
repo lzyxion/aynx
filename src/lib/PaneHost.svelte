@@ -15,6 +15,8 @@
   import RunBoard from "$lib/orchestration/RunBoard.svelte";
   import ProducerLeaf from "$lib/orchestration/player/ProducerLeaf.svelte";
   import ChatTileLeaf from "$lib/chat-tile/ChatTileLeaf.svelte";
+  import PlanTileFab from "$lib/PlanTileFab.svelte";
+  import { tilePlans } from "$lib/app/plan-tiles.svelte.js";
   import OrchTransportBar from "$lib/orchestration/OrchTransportBar.svelte";
   import { ORCH_BAR_PX } from "$lib/orchestration/orch-tab";
   import { openBranchGraphOfPane } from "$lib/app/branch-graph.svelte.js";
@@ -570,6 +572,7 @@
 >
   {#each boxes as item (item.pane.id)}
     {@const localOrchScreen = isRemote && !!item.tab.orch && !!albumScreens[item.tab.id]?.path}
+    {@const planOps = isTerminalPane(item.pane) ? tilePlans(item.pane.id) : []}
     <!--
       키는 pane.id — 트리 모양 · 소속 탭이 바뀌어도 이 상자는 산다. `out:` 은 두지 않는다 — 상자가 사는 동안
       `<Terminal>` 도 살고 그 언마운트가 곧 세션 종료다. 닫힘의 모양은 `.tile-ghosts` 층의 복제본이 그린다.
@@ -831,6 +834,11 @@
           {/key}
         {/if}
       </div>
+
+      <!-- 이 터미널 타일이 낸 작업안 — 몸 위에 겹쳐 뜨는 칩(몸은 줄이지 않는다 — xterm 행 · 열 그대로). 채팅 타일은 대화 끝 카드라 여기 없다 -->
+      {#if planOps.length > 0}
+        <PlanTileFab paneId={item.pane.id} ops={planOps} touch={solo} />
+      {/if}
 
       {#if dc.dropTarget?.paneId === item.pane.id && preview === null}
         <DropOverlay preview={dc.dropTarget.preview} zone={dc.dropTarget.zone} />
@@ -1188,6 +1196,11 @@
   /* 머리줄 높이 — theme.css 의 `--tile-head-h`(PaneHeader 가 같은 값으로 선다) */
   .pane-box.headed .pane-body {
     top: var(--tile-head-h);
+  }
+
+  /* 작업안 칩 층(`PlanTileFab`)이 머리줄을 덮지 않게 */
+  .pane-box.headed {
+    --plan-layer-top: var(--tile-head-h);
   }
 
   /* 분할선은 포커스 타일(z-index 1)보다도 위에 둔다 — 손잡이가 타일 밑으로 숨으면 안 된다 */

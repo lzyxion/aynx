@@ -3,6 +3,7 @@ import {
   activityResumed,
   addBanner,
   awaitsActivity,
+  bannerAwaits,
   bannerBadge,
   collapseDue,
   expandBanner,
@@ -107,13 +108,18 @@ export function chatTileBannerSignal(paneId: string, kinds: readonly BannerKind[
   set(resolveBanner(state, paneId, "auto", Date.now(), kinds));
 }
 
+/** 그 타일의 작업안 대기가 모두 끝났다(승인 · 거절 · 만료 — 어느 창에서든) */
+export function planBannerDone(paneId: string): void {
+  set(resolveBanner(state, paneId, "auto", Date.now(), ["plan"]));
+}
+
 export function dropSideChatBanner(sideChatId: string): void {
   set(resolveBanner(state, { sideChatId }, "auto", Date.now()));
 }
 
 function resolveChecked(item: BannerItem & { paneId: string }): void {
   set(resolveBanner(state, item.paneId, "checked" satisfies BannerResolution, Date.now()));
-  glowTile(item.paneId, item.kind === "permission" ? "accent" : "ok");
+  glowTile(item.paneId, bannerAwaits(item.kind) ? "accent" : "ok");
 }
 
 /** 탭은 누를 때 다시 찾는다 — 그 사이 타일을 옮겼을 수 있다 */
@@ -146,7 +152,7 @@ export function resolveVisited(paneId: string): void {
   const next = resolveVisit(state, paneId, Date.now());
   if (next === state) return;
   set(next);
-  glowTile(paneId, item.kind === "permission" ? "accent" : "ok");
+  glowTile(paneId, bannerAwaits(item.kind) ? "accent" : "ok");
 }
 
 export function resolveVisitedSideChat(sideChatId: string): void {

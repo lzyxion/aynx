@@ -332,7 +332,6 @@ pub(crate) fn is_ai_op(op: &str) -> bool {
             | "ops_modify_targets"
             | "ops_cancel"
             | "agent_mcp_claim"
-            | "ops_reviewing"
             | "ops_unseen_take"
             | "ops_approve"
     )
@@ -342,7 +341,7 @@ pub(crate) fn is_ai_op(op: &str) -> bool {
 pub(crate) fn inline_op(op: &str) -> bool {
     matches!(
         op,
-        "ctx_batch" | "mcp_coords" | "mcp_token" | "mcp_tile_token" | "mcp_activity" | "mcp_tools" | "mcp_calls" | "agent_mcp_claim" | "agent_mcp_claims" | "ops_reviewing"
+        "ctx_batch" | "mcp_coords" | "mcp_token" | "mcp_tile_token" | "mcp_activity" | "mcp_tools" | "mcp_calls" | "agent_mcp_claim" | "agent_mcp_claims"
             | "ops_unseen_take"
     )
 }
@@ -387,11 +386,6 @@ struct Approve {
 struct Modify {
     operation_id: String,
     targets: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct Reviewing {
-    ids: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -728,11 +722,6 @@ pub(crate) fn handle(op: &str, mut b: Value, plane: &Arc<AiPlane>) -> Result<Val
                 v
             })
             .map_err(fail),
-        "ops_reviewing" => {
-            let a: Reviewing = body(b)?;
-            plane.ops.auto.set_reviewing(a.ids);
-            Ok(Value::Null)
-        }
         "ops_unseen_take" => Ok(json!(plane.ops.unseen.take())),
         "ops_results" => {
             let a: OpId = body(b)?;
@@ -908,8 +897,7 @@ mod tests {
         let taken = handle("ops_unseen_take", Value::Null, &plane).unwrap();
         assert_eq!(taken.as_array().map(Vec::len), Some(1));
         assert_eq!(handle("ops_unseen_take", Value::Null, &plane).unwrap(), json!([]), "꺼내면 비운다");
-        // 검토 중 집합 · 거부 사유 칸
-        handle("ops_reviewing", json!({ "ids": ["op-x"] }), &plane).unwrap();
+        // 거부 사유 칸
         let list = handle("ops_list", Value::Null, &plane).unwrap();
         assert_eq!(list["autoRefusals"], json!({}));
     }
@@ -922,7 +910,7 @@ mod tests {
             assert!(is_ai_op(op), "{op}");
             assert_eq!(required_grade(op), Some(Grade::Read), "{op}");
         }
-        for op in ["ctx_batch", "ops_reject", "ops_modify_targets", "ops_cancel", "agent_mcp_claim", "ops_reviewing", "ops_unseen_take"] {
+        for op in ["ctx_batch", "ops_reject", "ops_modify_targets", "ops_cancel", "agent_mcp_claim", "ops_unseen_take"] {
             assert!(is_ai_op(op), "{op}");
             assert_eq!(required_grade(op), Some(Grade::Write), "{op}");
             assert_eq!(check_grade(op, Grade::Approve).unwrap_err().code, code::APPROVE_REFUSED, "{op}");
@@ -933,6 +921,8 @@ mod tests {
         for g in [Grade::Read, Grade::Write] {
             assert_eq!(check_grade("ops_approve", g).unwrap_err().code, code::GRADE_MISMATCH);
         }
+        // 걷은 op(창이 알리던 검토 중 집합).
+        assert!(!is_ai_op("ops_reviewing") && required_grade("ops_reviewing").is_none());
     }
 
     /// `is_op` 의 `matches!` 목록을 소스에서 읽어 하나씩 본다 — 등급 표에 빠뜨린 op 가 없어야 한다.

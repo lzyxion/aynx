@@ -76,7 +76,7 @@ The loop: \
 1. Read — look at the state with list_sessions and get_session_snapshot. \
 2. Propose — save a task plan (draft) with create_execution_plan: 'run this command on these targets'. \
 Every plan (create_execution_plan and create_db_write_plan) needs a `summary` (plain text for the person approving it: what it does and why, at most 300 characters) and an `effect` (read, write or delete — the strongest thing it does). \
-`reason` is optional: add it only when there is a why beyond the summary — it is kept in the run record and shown when the person expands the card. The person sees your summary marked as written by AI beside the app's own analysis of the raw command or SQL; if your effect is weaker than what the app finds, the card turns red and asks for a second click — so declare it honestly. \
+`reason` is optional: add it only when there is a why beyond the summary — it is kept in the run record and shown when the person expands the card. The person sees your summary marked as written by AI beside the app's own analysis of the raw command or SQL; if your effect is weaker than what the app finds, the card turns red and warns the person — so declare it honestly. \
 3. Ask for review — ask the user to review it with request_execution. \
 4. Wait — call wait_for_operation (it blocks server-side until the state changes, 60 s per call, 120 s at most) instead of polling get_operation in a loop. \
 5. Read the results — read per-target output (stdout/stderr, exit code) with get_operation_results and decide what to do next. \

@@ -101,8 +101,8 @@ The task plan card and the [review card](#review-card) have the same form. The *
 whether it matches the AI's summary. Below it stand the title, AI summary, command, targets, path and validation.
 
 - **Commands that need attention** — commands that look hard to undo, commands stronger in the raw text than the AI's summary says, and DB writes with no `WHERE` have a failure-colored border.
-  This is an **advisory** judgment, not a security boundary. Pressing [Approve run] changes the button to [Checked — run it], and only that second press approves.
-- **Truncated commands** — for a command folded at two lines, the first [Approve run] only expands the whole text. Check it, then press again.
+  This is an **advisory** judgment, not a security boundary. [Approve] is shown in the failure color, and one press approves.
+- **Truncated commands** — for a command folded at two lines, the first [Approve] only expands the whole text. Check it, then press again.
 - **Auto-approval** — commands such as deleting, overwriting and changing permissions are not auto-approved even if they are on the allow list. The only exception is a task plan whose targets are all
   **YOLO**, for which the command is not looked at. Edit the allow list in [Settings › Auto-approval](settings.md#auto-approve).
 - **Expiry** — a task plan awaiting review expires if not approved within the Settings › Auto-approval › **Review expiry** time (0 = never expires).
@@ -170,16 +170,21 @@ increase `cleanupPeriodDays` in the Claude Code settings.
 <a id="review-card"></a>
 ### Review card
 
-When an AI requests review, a review card appears at the bottom center of the screen and stays until no plans are waiting (it can be collapsed but not closed).
-On the card, you can [Approve run] · [Reject] right away, or open the task plan with [View in Plans]. With several plans, ‹ › moves between them.
-**[Later]** moves the card out of the way so you can read your tiles first. The plans waiting at that moment stay in the chat dock's task plans branch (its badge shows how many);
-a new plan brings the card back with only the new one.
+When an AI requests review, the review card appears inside the AI tile that asked for it, and stays until that tile has no plans waiting.
+On the card, you can [Approve] · [Reject] right away, or open the task plan with [View in Plans] (the card closes and Plans opens). With several plans, ‹ › moves between them.
+The **Aynx review** mark on the left of the verdict band shows that the band is the app's own judgment.
 
-- The card steps aside while task plans are already visible (the chat dock's task plans branch). It appears only in the main window.
+- **Chat tile** — the card sits at the end of the conversation, just above the input box. ⌄ folds it into a one-line bar.
+- **Terminal AI tile** — a round button floats in the bottom-right corner of the tile, with a badge for the number of plans waiting.
+  The terminal keeps its size. When a new plan arrives, the card opens above the button once. Press the button to close or open it again. The button has no approve action.
+- The tab dot, the session sheet and the Alerts section show that tile as waiting, the same as a permission request.
+- A plan with no requesting tile in this window (the tile was closed, or the plan did not come from a tile) gets no card.
+  Approve it from the task plans branch: the waiting line in the Alerts section or the notification bell opens it.
 - **(first)** mark — the first target (canary) of several targets. It must succeed here before spreading to the rest.
-- Commands that need attention must be pressed **twice** to approve ([Review · approval](#plan-review)). Moving to another card, collapsing the card or
-  pressing `Esc` after the first press backs out.
-- The card does not take focus — an `Enter` you were typing in the terminal does not reach the card's buttons.
+- Commands that need attention show [Approve] in the failure color, and one press approves ([Review · approval](#plan-review)).
+- The card does not take focus — an `Enter` you were typing in the terminal does not reach the card's buttons. `Esc` folds the card only while focus is inside it.
+- While the card is open and its tile has focus, `Ctrl+1` approves and `Ctrl+2` rejects. Hold `Ctrl` to see the numbers on the buttons.
+  In a chat tile, a waiting permission card takes these keys first.
 
 <a id="notify-center"></a>
 ### Alerts section

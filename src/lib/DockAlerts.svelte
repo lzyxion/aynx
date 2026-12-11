@@ -31,7 +31,7 @@
   /**
    * 독의 알림 칸. 다른 곳으로 가는 줄은 메뉴 통로(`runOnMenu` · `runAfterClose`)를 지난다 — 스냅샷 → 독 닫기 → 실행(docs/conventions.md).
    * 칸이 보이는 동안 전부 읽음이고, 보이기 시작할 때 읽지 않았던 줄만 점으로 남긴다 — 본문은 언마운트하지 않으니 점은 다시 보일 때마다 새로 잡는다.
-   * 승인 대기 칸은 메인 창에서만 선다(`app/pending-plans` 는 메인 창만 부팅한다).
+   * 승인 대기 줄은 작업안 독을 연다 — 타일 없이 온 작업안이 승인되는 길이 여기다(보조 창은 주 창에 부탁한다).
    * Escape 는 여기서 받지 않는다 — 독의 Escape(`Dock.svelte`)가 닫는다.
    */
   let {
@@ -98,7 +98,7 @@
   function kindOf(row: HistoryRow): NotificationEntry["kind"] {
     if (row.type === "generic") return row.entry.kind;
     if (row.entry.sideChatId !== undefined) return "side-chat";
-    return row.entry.kind === "permission" ? "agent-permission" : "agent-stop";
+    return row.entry.kind === "permission" || row.entry.kind === "plan" ? "agent-permission" : "agent-stop";
   }
 
   function levelOf(row: HistoryRow): "info" | "success" | "error" {
@@ -347,7 +347,7 @@
         <div class="row" data-notify-todo={item.id} data-kind={item.kind} data-hidden={item.hidden}>
           <button type="button" class="pick" data-alert-row onclick={() => openTodo(item.id)}>
             <span
-              class="mark {item.kind === 'permission' ? 'permission' : item.kind === 'failed' ? 'error' : 'stop'}"
+              class="mark {item.kind === 'permission' || item.kind === 'plan' ? 'permission' : item.kind === 'failed' ? 'error' : 'stop'}"
               class:logo={!!item.logo}
               >{@render agentMark(item.logo)}</span
             >

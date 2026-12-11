@@ -9,9 +9,11 @@
 
   interface Props {
     verdict: Verdict;
+    /** 판정 앞 — 타일 안 카드의 "Aynx 검토" 표지 */
+    start?: Snippet;
     end?: Snippet;
   }
-  let { verdict, end }: Props = $props();
+  let { verdict, start, end }: Props = $props();
 
   function found(e: ComputedEffect | undefined, cause: string | null | undefined): string {
     const w = t(`app.review.found.${e ?? "unknown"}` as "app.review.found.read");
@@ -35,6 +37,7 @@
 </script>
 
 <div class="vband {verdict.tone}" data-verdict={verdict.tone} data-verdict-key={verdict.key}>
+  {#if start}{@render start()}{/if}
   <span class="vicon" aria-hidden="true"><UiIcon name={ICON[verdict.tone]} size={14} /></span>
   <span class="vtext">{text}</span>
   {#if end}<span class="vend">{@render end()}</span>{/if}

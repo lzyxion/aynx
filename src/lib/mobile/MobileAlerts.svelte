@@ -7,6 +7,7 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { pendingCount } from "$lib/app/pending-plans.svelte.js";
+  import { bannerAwaits } from "$lib/agent-banners";
   import {
     agentBannerBadge,
     agentBannerItems,
@@ -24,7 +25,7 @@
   const count = $derived(pendingCount() + agentBannerBadge().count);
   const urgent = $derived(pendingCount() > 0 || agentBannerBadge().urgent);
   const canReadAll = $derived(
-    agentBannerItems().some((b) => b.kind !== "permission") || notificationList().some((e) => !e.read),
+    agentBannerItems().some((b) => !bannerAwaits(b.kind)) || notificationList().some((e) => !e.read),
   );
   const canClear = $derived(notificationList().length > 0 || resolvedAgentBanners().length > 0);
 

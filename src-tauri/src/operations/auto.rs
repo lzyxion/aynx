@@ -1,6 +1,6 @@
 //! 사전 정책 자동 승인의 시계 — 세션 서버가 2초마다 훑는다(GUI 가 없어도 돈다).
 //!
-//! - 같은 작업안은 한 번만 시도한다(게이트가 거부해도 다시 하지 않는다) · 사람이 검토 카드를 열어 둔 작업안은 건드리지 않는다.
+//! - 같은 작업안은 한 번만 시도한다(게이트가 거부해도 다시 하지 않는다).
 //! - 정책 밖은 시도하지 않는다 — 예외: 대상이 전부 'YOLO' 면 명령을 보지 않는다(대상 수 상한은 본다 · DB 작업안 포함).
 //! - 승인은 `approve_in(…, "auto")` 하나로 간다 — 만료 · 상한 · 정책 · 대상별 권한 재검사 · 빈도 · 감사는 그 안이고 이 파일은 판정을 새로 만들지 않는다.
 //! - 이 길은 파이프의 승인 프레임이 아니다 — 승인 등급 프레임은 GUI 의 `approve_operation` 하나(시험 `approve_frames_come_from_one_place`),
@@ -23,7 +23,6 @@ pub(crate) const EVT_AUTO_REFUSED: &str = "operation-auto-refused";
 #[derive(Default)]
 pub(crate) struct AutoState {
     attempted: Mutex<HashSet<String>>,
-    reviewing: Mutex<HashSet<String>>,
     refusals: Mutex<HashMap<String, String>>,
 }
 
@@ -32,14 +31,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl AutoState {
-    pub(crate) fn set_reviewing(&self, ids: impl IntoIterator<Item = String>) {
-        *lock(&self.reviewing) = ids.into_iter().collect();
-    }
-
-    pub(crate) fn clear_reviewing(&self) {
-        lock(&self.reviewing).clear();
-    }
-
     pub(crate) fn refusals(&self) -> HashMap<String, String> {
         lock(&self.refusals).clone()
     }
@@ -84,7 +75,6 @@ impl AllView {
 pub(crate) fn candidates(
     pending: &[Operation],
     attempted: &HashSet<String>,
-    reviewing: &HashSet<String>,
     prefs: &crate::settings::AutomationPrefs,
     approve_all: impl Fn(&Operation) -> bool,
 ) -> Vec<String> {
@@ -94,7 +84,7 @@ pub(crate) fn candidates(
     pending
         .iter()
         .filter(|op| op.state == OperationState::AwaitingApproval)
-        .filter(|op| !attempted.contains(&op.operation_id) && !reviewing.contains(&op.operation_id))
+        .filter(|op| !attempted.contains(&op.operation_id))
         .filter(|op| {
             // 모두 승인은 명령을 가리지 않되 대상 수 상한은 여기서도 본다 — 넘으면 시도하지 않고 카드가 `max_targets` 를 말한다.
             (approve_all(op) && op.targets.len() <= prefs.max_targets as usize)
@@ -115,8 +105,7 @@ pub(crate) fn auto_pending(
     all: &AllView,
 ) -> Vec<String> {
     let attempted = lock(&p.auto.attempted);
-    let reviewing = lock(&p.auto.reviewing);
-    candidates(pending, &attempted, &reviewing, prefs, |op| all.plan(op))
+    candidates(pending, &attempted, prefs, |op| all.plan(op))
 }
 
 /// 대기가 왜 자동으로 넘어가지 않는가 — 정책 밖은 훑기가 시도하지 않아 거부 사유가 생기지 않으므로 여기서 말한다.
@@ -162,11 +151,10 @@ pub(crate) fn auto_why(
 ) -> std::collections::BTreeMap<String, crate::policy::explain::Reason> {
     let soon: HashSet<String> = auto_pending(p, pending, prefs, all).into_iter().collect();
     let refused = lock(&p.auto.refusals).clone();
-    let reviewing = lock(&p.auto.reviewing).clone();
     pending
         .iter()
         .filter(|op| op.state == OperationState::AwaitingApproval)
-        .filter(|op| !soon.contains(&op.operation_id) && !refused.contains_key(&op.operation_id) && !reviewing.contains(&op.operation_id))
+        .filter(|op| !soon.contains(&op.operation_id) && !refused.contains_key(&op.operation_id))
         .filter_map(|op| {
             let auto = op.targets.iter().any(|t| all.host_auto(t));
             why_not_auto(op, prefs, auto, all.plan(op)).map(|r| (op.operation_id.clone(), r))
@@ -199,15 +187,10 @@ pub(crate) fn sweep_with(
     let all = if list.pending.is_empty() { AllView::default() } else { AllView::load(p, &list.pending, delegation()) };
     let picked = {
         let attempted = lock(&p.auto.attempted);
-        let reviewing = lock(&p.auto.reviewing);
-        candidates(&list.pending, &attempted, &reviewing, prefs, |op| all.plan(op))
+        candidates(&list.pending, &attempted, prefs, |op| all.plan(op))
     };
     let mut approved = 0;
     for id in picked {
-        // 훑는 사이 사람이 카드를 열었을 수 있다 — 바로 앞에서 한 번 더 본다.
-        if lock(&p.auto.reviewing).contains(&id) {
-            continue;
-        }
         if !lock(&p.auto.attempted).insert(id.clone()) {
             continue;
         }
@@ -307,14 +290,12 @@ mod tests {
         awaiting(&p, "op-c", "rm -rf /tmp/x", "granted", None);
         awaiting(&p, "op-d", "uptime | cat", "granted", None);
         let pending: Vec<Operation> = p.ops.lock().unwrap().values().cloned().collect();
-        let mut got = candidates(&pending, &HashSet::new(), &HashSet::from(["op-b".to_string()]), &prefs(), |_| false);
+        let mut got = candidates(&pending, &HashSet::new(), &prefs(), |_| false);
         got.sort();
-        assert_eq!(got, vec!["op-a".to_string()]);
-        assert!(candidates(&pending, &HashSet::from(["op-a".to_string()]), &HashSet::new(), &prefs(), |_| false)
-            .iter()
-            .all(|id| id == "op-b"));
+        assert_eq!(got, vec!["op-a".to_string(), "op-b".to_string()], "정책 밖(op-c) · 파이프(op-d)는 후보가 아니다");
+        assert_eq!(candidates(&pending, &HashSet::from(["op-a".to_string()]), &prefs(), |_| false), vec!["op-b".to_string()]);
         let off = crate::settings::AutomationPrefs { auto_approve: false, ..prefs() };
-        assert!(candidates(&pending, &HashSet::new(), &HashSet::new(), &off, |_| false).is_empty());
+        assert!(candidates(&pending, &HashSet::new(), &off, |_| false).is_empty());
     }
 
     #[tokio::test]
@@ -356,9 +337,6 @@ mod tests {
         assert_eq!(before, vec!["op-noperm".to_string(), "op-ok".to_string()], "정책 밖(op-manual)은 처음부터 카드에");
         let off = crate::settings::AutomationPrefs { auto_approve: false, ..prefs() };
         assert!(auto_pending(&p, &pending(), &off, &view(&p)).is_empty(), "자동 끔이면 숨기지 않는다");
-        p.auto.set_reviewing(["op-ok".to_string()]);
-        assert_eq!(auto_pending(&p, &pending(), &prefs(), &view(&p)), vec!["op-noperm".to_string()], "사람이 보는 것은 숨기지 않는다");
-        p.auto.clear_reviewing();
 
         sweep_with(&p, &prefs(), delegation, |id| approve_in_with(&p, id.to_string(), Some("auto".into()), prefs(), delegation));
         assert!(auto_pending(&p, &pending(), &prefs(), &view(&p)).is_empty(), "훑기가 정하면 더는 숨기지 않는다");
@@ -373,9 +351,7 @@ mod tests {
         let p = plane(Some(dir.clone()));
         awaiting(&p, "op-ok", "uptime", "granted", None);
         awaiting(&p, "op-noperm", "uptime", "readonly", None);
-        awaiting(&p, "op-review", "uptime", "granted", None);
         awaiting(&p, "op-old", "uptime", "granted", Some(1));
-        p.auto.set_reviewing(["op-review".to_string()]);
         let mut calls: Vec<String> = Vec::new();
         let n = sweep_with(&p, &prefs(), delegation, |id| {
             calls.push(id.to_string());
@@ -387,19 +363,18 @@ mod tests {
         assert_eq!(p.ops.lock().unwrap()["op-ok"].approval_method.as_deref(), Some("auto"));
         assert_eq!(state_of(&p, "op-noperm"), OperationState::AwaitingApproval, "권한 재검사 — 사람 승인 대기로 남는다");
         assert!(p.auto.refusals().contains_key("op-noperm"));
-        assert_eq!(state_of(&p, "op-review"), OperationState::AwaitingApproval, "검토 중인 카드는 건드리지 않는다");
         assert_eq!(state_of(&p, "op-old"), OperationState::Expired, "만료가 먼저다");
-        assert!(!calls.contains(&"op-review".to_string()) && !calls.contains(&"op-old".to_string()));
+        assert!(!calls.contains(&"op-old".to_string()));
 
-        p.auto.clear_reviewing();
+        awaiting(&p, "op-second", "uptime", "granted", None);
         let mut again: Vec<String> = Vec::new();
         sweep_with(&p, &prefs(), delegation, |id| {
             again.push(id.to_string());
             approve_in_with(&p, id.to_string(), Some("auto".into()), prefs(), delegation)
         });
-        assert_eq!(again, vec!["op-review".to_string()]);
-        assert_ne!(state_of(&p, "op-review"), OperationState::AwaitingApproval);
-        assert_eq!(p.ops.lock().unwrap()["op-review"].approval_method.as_deref(), Some("auto"));
+        assert_eq!(again, vec!["op-second".to_string()], "거부된 op-noperm 은 다시 시도하지 않는다");
+        assert_ne!(state_of(&p, "op-second"), OperationState::AwaitingApproval);
+        assert_eq!(p.ops.lock().unwrap()["op-second"].approval_method.as_deref(), Some("auto"));
 
         awaiting(&p, "op-third", "uptime", "granted", None);
         sweep_with(&p, &prefs(), delegation, |id| approve_in_with(&p, id.to_string(), Some("auto".into()), prefs(), delegation));
@@ -485,7 +460,7 @@ mod tests {
         }
         let pending: Vec<Operation> = p.ops.lock().unwrap().values().cloned().collect();
         let all = AllView::load(&p, &pending, yolo_delegation());
-        let mut picked = candidates(&pending, &HashSet::new(), &HashSet::new(), &prefs(), |op| all.plan(op));
+        let mut picked = candidates(&pending, &HashSet::new(), &prefs(), |op| all.plan(op));
         picked.sort();
         assert_eq!(picked.len(), cmds.len(), "명령을 가리지 않고 모두 후보");
         for i in 0..cmds.len() {
@@ -508,7 +483,7 @@ mod tests {
         let pending: Vec<Operation> = p.ops.lock().unwrap().values().cloned().collect();
         let all = AllView::load(&p, &pending, yolo_delegation());
         assert!(!pending.iter().any(|o| all.plan(o)), "하나라도 모두 승인이 아니면 거짓");
-        let picked = candidates(&pending, &HashSet::new(), &HashSet::new(), &prefs(), |op| all.plan(op));
+        let picked = candidates(&pending, &HashSet::new(), &prefs(), |op| all.plan(op));
         assert_eq!(picked, vec!["op-mix-ok".to_string()]);
         assert!(auto_in(&p, "op-mix-rm", prefs()).is_err());
         assert_eq!(state_of(&p, "op-mix-rm"), OperationState::AwaitingApproval);

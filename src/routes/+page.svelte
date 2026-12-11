@@ -1,12 +1,14 @@
 <script lang="ts">
   import {
+    agentDotPane,
     agentKindOf,
+    agentPlanWaiting,
     agentStatusOf,
     focusAgentIn,
     isLiveAgentPane,
     tabAgents,
   } from "$lib/app/agent-status.svelte.js";
-  import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
+  import { chatTilePlanWaiting, chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
   import {
     conversationsLoading,
     ensureConversations,
@@ -79,7 +81,6 @@
   import { pendingCount } from "$lib/app/pending-plans.svelte.js";
   import { agentBannerBadge } from "$lib/app/agent-banners.svelte.js";
   import AgentNotifyBanners from "$lib/AgentNotifyBanners.svelte";
-  import ReviewCard from "$lib/ReviewCard.svelte";
   import { dockKind, toggleDock, toggleLauncherDock } from "$lib/app/dock.svelte.js";
   import { openMobileAlerts, openMobileChat } from "$lib/app/mobile-sheets.svelte.js";
   import { sideChatsHeadDot } from "$lib/app/side-chat-surface.svelte.js";
@@ -374,13 +375,13 @@
       status: statusOf(pane.id), connected: sessionOf(pane.id) !== null,
       kind: pane.kind === "ssh" ? "ssh" as const : "local" as const,
       alias: pane.kind === "ssh" ? pane.alias ?? null : null,
-      agent: isLiveAgentPane(pane) ? { kind: agentKindOf(pane)!, status: agentStatusOf(pane) } : null,
+      agent: agentDotPane(pane) ? { kind: agentKindOf(pane) ?? "", status: agentStatusOf(pane), plan: agentPlanWaiting(pane) } : null,
     })));
     // 채팅 잎 — 주 창의 세션 판 · 워크스페이스 배지에 AI 카드로 잡히고 [타일로 가기]가 chatId 로 찾는다
     const chatTiles = tabs.flatMap((tab) => listPanes(tab.root).flatMap((pane) => pane.kind === "chat" && pane.chat ? [{
       workspaceId: tab.workspaceId!, streamId: pane.chat.chatId, tabId: tab.id, paneId: pane.id,
       status: null, connected: true, kind: "local" as const, alias: null,
-      agent: { kind: pane.chat.cli, status: chatTileStatusOf(pane.id) },
+      agent: { kind: pane.chat.cli, status: chatTileStatusOf(pane.id), plan: chatTilePlanWaiting(pane.id) },
     }] : []));
     const locations = tabs.flatMap((tab) => listPanes(tab.root).flatMap((pane) => {
       const place = paneProjectLocation(pane, tab.projectFolder);
@@ -555,12 +556,11 @@
   <div class="body" data-statusbar={barPos} data-statusbar-style={settings.statusBarStyle}
     data-slide-bleed={settings.statusBarStyle === "panel" && !mobileLayout() ? "" : undefined}>
     {#if barPos === "left"}{@render statusbar()}{/if}
-    <!-- 독 · 배너 · 검토 카드는 `.body` 안이어야 한다 — 이 상자가 곧 "타이틀바 아래" 기준이라 탭 바 높이를 숫자로 적지 않는다 -->
+    <!-- 독 · 배너는 `.body` 안이어야 한다 — 이 상자가 곧 "타이틀바 아래" 기준이라 탭 바 높이를 숫자로 적지 않는다 -->
     <!-- 채팅 독은 런처 독보다 앞 — 같은 z-index 라 뒤에 오는 설정 모달 · 배경막이 이것을 덮는다 -->
     {#if isMainWindow || (isRemote && !mobileLayout())}<ChatDock />{/if}
     <Dock />
     <AgentNotifyBanners />
-    <ReviewCard />
     <!-- `data-tile-canvas` — 칸 없이 여는 팔레트가 이 상자 가운데에 선다(`tileCanvasRect`) -->
     <div class="pane" data-tile-canvas>
     <!-- 상태바 감싸기 — 아래 두 모서리 조각(위 두 모서리는 `.pane` 의 ::before · ::after) -->

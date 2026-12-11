@@ -10,8 +10,10 @@ import type { ConsoleRowInput } from "$lib/console/console-rows";
 import { requestWindow } from "$lib/workspaces/window-events";
 
 export interface TileAgent {
+  /** 분류된 CLI 가 없는 감싸개 셸(작업안 대기)은 `""` */
   kind: string;
   status: AgentStatus | null;
+  plan?: boolean;
 }
 
 interface StatusReport {
@@ -127,7 +129,7 @@ export function auxAgentTiles(): Map<string, AgentTileInput> {
   for (const report of Object.values(reports)) for (const tile of report.tiles) {
     if (!tile.agent) continue;
     const paneId = report.label + ":" + tile.paneId;
-    agents.set(paneId, { paneId, status: tile.agent.status, ai: tile.agent.kind,
+    agents.set(paneId, { paneId, status: tile.agent.status, ai: tile.agent.kind || null, plan: tile.agent.plan,
       signals: null, turnStartedAt: null, place: { project: null, worktree: null },
       tabTitle: workspaceList().find((w) => w.id === tile.workspaceId)?.name ?? tileCode(report.label, tile.paneId) });
   }

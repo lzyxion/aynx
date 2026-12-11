@@ -100,6 +100,8 @@ export interface AgentTileInput {
   ai: string | null;
   /** 훅 신호가 없는 타일(채팅 타일)이 직접 넘기는 시각 — 있으면 `signals` · `turnStartedAt` 대신 쓴다 */
   time?: AgentTime;
+  /** 작업안 승인 대기 — 상태는 `permission` 그대로, 문구만 가른다 */
+  plan?: boolean;
 }
 
 export interface AgentCardText {

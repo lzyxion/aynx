@@ -22,6 +22,8 @@ export interface SessionCard {
   paneId: string | null;
   state: CardState;
   agentStatus: AgentStatus | null;
+  /** `agentStatus` 가 `permission` 인 까닭이 작업안 승인 대기 — 문구만 가른다 */
+  plan?: boolean;
   /** 점이 있을 때만 센다 — 점 없이 수만 서지 않게 */
   subagents: number;
   unseen: RawStatus;
@@ -118,6 +120,7 @@ function cardOf(row: GroupRow, group: HostGroup, input: SessionCardInput): Sessi
       kind: "ai",
       state: cardStateOf(row.state, tile.status, true),
       agentStatus,
+      ...(agentStatus === "permission" && tile.plan ? { plan: true } : {}),
       subagents: agentStatus === null ? 0 : subagentCount(tile.signals),
       title: text.title,
       sub: text.sub,

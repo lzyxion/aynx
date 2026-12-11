@@ -21,13 +21,14 @@ import {
 import { aiDisplayName } from "$lib/pane-icons";
 import type { TabDotAgent } from "$lib/tab-dot";
 import { findPaneByStream, listPanes, type PaneSpec, type TabSpec } from "$lib/session";
-import { clearSignalAttested, markAgentEnded, markSignalAttested, paneAi } from "$lib/app/titles.svelte.js";
+import { clearSignalAttested, displayName, markAgentEnded, markSignalAttested, paneAi } from "$lib/app/titles.svelte.js";
 import { activeTabId, findPaneAnywhere, focusTile, residentWindowTabs, statusOf } from "$lib/app/tabs.svelte.js";
 import { chatTileBusy } from "$lib/app/chat-tile-busy";
 import { tileWorking } from "$lib/tile-working";
 import { clearAgentUnseen, hasAgentUnseen, markAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
 import { turnEndUnseen } from "$lib/app/window-watch.svelte.js";
-import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
+import { chatTilePlanWaiting, chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
+import { planWaiting } from "$lib/app/plan-waiting.svelte.js";
 import { notifyAgent } from "$lib/app/agent-notify";
 import { agentBannerSignal, dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { agentNotifyKind } from "$lib/agent-notify";
@@ -334,7 +335,9 @@ export function dropAgent(paneId: string): void {
   dropAgentBanner(paneId);
 }
 
+/** 작업안 승인을 기다리는 타일은 권한 대기와 같은 점이다 — 훅 신호가 없는 기다림이라 표(`app/plan-waiting`)에서 덧씌운다 */
 export function agentStatusOf(pane: PaneSpec): AgentStatus | null {
+  if (planWaiting(pane.id)) return "permission";
   const sig = signals[pane.id];
   return sig ? agentStatus(sig, now, hasAgentUnseen(pane.id)) : null;
 }
@@ -342,6 +345,27 @@ export function agentStatusOf(pane: PaneSpec): AgentStatus | null {
 /** 점이 없어도 산다 — 탭의 명령 점(`tabStatus`)이 이 타일의 `running` 을 접지 않는 기준이다 */
 export function isLiveAgentPane(pane: PaneSpec): boolean {
   return isAgentPane(pane) && (signals[pane.id]?.exitedAt ?? null) === null;
+}
+
+/**
+ * 탭 점 · 독 점 · 세션 판에 AI 로 서는 터미널 타일. 감싸개 셸에서 손으로 띄운 CLI 는 라이브 에이전트로 안 잡혀도
+ * 그 타일이 낸 작업안을 기다리는 동안은 선다. 명령 점을 접는 기준(`isLiveAgentPane`)은 그대로다.
+ */
+export function agentDotPane(pane: PaneSpec): boolean {
+  return isLiveAgentPane(pane) || ((pane.kind === "local" || pane.kind === "ssh") && planWaiting(pane.id));
+}
+
+/** 작업안만 기다리나 — 상태는 `permission` 그대로이고 문구만 가른다. 훅 권한 물음이 함께 서 있으면 권한이 먼저다 */
+export function agentPlanWaiting(pane: PaneSpec): boolean {
+  if (!planWaiting(pane.id)) return false;
+  const sig = signals[pane.id];
+  return !sig || agentStatus(sig, now, hasAgentUnseen(pane.id)) !== "permission";
+}
+
+/** 분류된 CLI 가 없는 감싸개 셸(`agentDotPane`)은 타일 이름으로 부른다 */
+function agentDotName(pane: PaneSpec): string {
+  const kind = agentKindOf(pane);
+  return kind ? (aiDisplayName(kind) ?? kind) : displayName(pane);
 }
 
 /** 닫기 물음의 재료 — 부팅이 `app/working-tiles` 에 단다(그쪽에서 여기를 부르면 tabs 와 순환). 원격 창도 제 신호 · 셸 상태로 같은 값을 본다 */
@@ -389,24 +413,30 @@ export function agentTurnStartedAt(paneId: string): number | null {
 export function tabAgents(): Record<string, TabDotAgent[]> {
   const out: Record<string, TabDotAgent[]> = {};
   for (const tab of residentWindowTabs()) {
-    const agents = listPanes(tab.root)
-      .filter(isLiveAgentPane)
+    const agents: TabDotAgent[] = listPanes(tab.root)
+      .filter(agentDotPane)
       .map((pane) => {
-        const kind = agentKindOf(pane) ?? "";
         const state = agentStatusOf(pane);
         return {
-          name: aiDisplayName(kind) ?? kind,
+          name: agentDotName(pane),
           state,
           // 점 없이 수만 서지 않게
           subagents: state === null ? 0 : agentSubagentsOf(pane.id),
           paneId: pane.id,
+          ...(agentPlanWaiting(pane) ? { plan: true } : {}),
         };
       });
     // 채팅 잎 — 점은 사건에서 짓고(`app/chat-tile-status`) 서브 에이전트 수는 모른다
     for (const pane of listPanes(tab.root)) {
       if (pane.kind !== "chat" || !pane.chat) continue;
       const cli = pane.chat.cli;
-      agents.push({ name: aiDisplayName(cli) ?? cli, state: chatTileStatusOf(pane.id), subagents: 0, paneId: pane.id });
+      agents.push({
+        name: aiDisplayName(cli) ?? cli,
+        state: chatTileStatusOf(pane.id),
+        subagents: 0,
+        paneId: pane.id,
+        ...(chatTilePlanWaiting(pane.id) ? { plan: true } : {}),
+      });
     }
     if (agents.length > 0) out[tab.id] = agents;
   }
@@ -416,7 +446,7 @@ export function tabAgents(): Record<string, TabDotAgent[]> {
 export function focusAgentIn(tabId: string): void {
   const tab = residentWindowTabs().find((t) => t.id === tabId);
   if (!tab) return;
-  const agents = listPanes(tab.root).filter((p) => isLiveAgentPane(p) || (p.kind === "chat" && !!p.chat));
+  const agents = listPanes(tab.root).filter((p) => agentDotPane(p) || (p.kind === "chat" && !!p.chat));
   const stateOf = (p: PaneSpec) => (p.kind === "chat" ? chatTileStatusOf(p.id) : agentStatusOf(p));
   const want = foldAgentStatus(agents.map(stateOf));
   const target = (want !== null ? agents.find((p) => stateOf(p) === want) : undefined) ?? agents[0];

@@ -56,6 +56,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 - Splitting in a chosen direction, port forwarding and detaching to a new window are in the tile menu (the menu button in the header · right-clicking the header).
 - On the main PC, `Ctrl+Shift+\` switches an idle local Claude or Codex tile between terminal and chat once its conversation is known. Chat tiles must be enabled.
 - In a chat tile, the newest waiting card takes `Ctrl+1`…`9` and `Ctrl+Enter` while the tile has focus (hold `Ctrl` to see the numbers on its buttons) — `1` is always allow · approve and `2` deny · keep planning. These keys are fixed.
+- An open review card (in a chat tile or a terminal AI tile) takes `Ctrl+1` (Approve) and `Ctrl+2` (Reject) while its tile has focus, even from the terminal. A chat tile's waiting card goes first.
 - In a chat tile, `Esc` closes an open menu or picker first. One press stops a running turn, including one waiting for a card, and keeps your draft. When idle, press `Esc` once to clear the text and keep your attachments. With no text or attachments, press `Esc` twice within half a second to open the rewind picker in Claude or Codex.
 - In a chat tile, `Enter` also sends while a turn runs or a card waits: the message shows faded at the end of the chat until the agent reads it in the same turn. It is not an answer to the card, and `/` commands still wait for the turn to end.
 

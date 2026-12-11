@@ -97,6 +97,19 @@ pub struct Operation {
     /// 만들 때 거울에서 찾은 이름 — 창이 없을 때도 메신저가 이름을 적게.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub target_labels: std::collections::BTreeMap<String, String>,
+    /// 작업안을 낸 타일 — 프런트가 승인 카드를 그 타일 안에 그린다(`None` = 작업안 독).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<PlanOrigin>,
+}
+
+/// `{"kind":"tile","stream":…}` · `{"kind":"chatTile","chat":…}` — 프런트와 약속한 모양.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PlanOrigin {
+    /// 터미널 모양 타일(로컬 AI 타일 · 감싸개 셸 타일)의 세션 id.
+    Tile { stream: String },
+    /// 채팅 모양 AI 타일의 채팅 id.
+    ChatTile { chat: String },
 }
 
 /// MCP `create_db_write_plan` 이 사전 검증을 지난 뒤에만 만든다.

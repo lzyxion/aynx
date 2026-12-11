@@ -98,6 +98,22 @@ pub(super) fn chat_tile_requester(caller: &crate::orchestration::Caller) -> Opti
     )
 }
 
+/// 작업안의 `origin` — **인증한 `caller` 에서만** 짓는다. MCP 인자로 받으면 AI 가 남의 타일 안에 승인 카드를 띄울 수 있다.
+pub(super) fn plan_origin(caller: &crate::orchestration::Caller) -> Option<operations::PlanOrigin> {
+    use crate::orchestration::Caller;
+    match caller {
+        Caller::Tile { stream } => Some(operations::PlanOrigin::Tile { stream: stream.clone() }),
+        Caller::ChatTile { chat, .. } => Some(operations::PlanOrigin::ChatTile { chat: chat.clone() }),
+        // 타일이 아닌 호출자의 작업안은 작업안 독으로 간다.
+        Caller::Global
+        | Caller::Coordinator { .. }
+        | Caller::Worker { .. }
+        | Caller::Reviewer { .. }
+        | Caller::SideChat { .. }
+        | Caller::Producer { .. } => None,
+    }
+}
+
 /// 메신저가 창 없이도 이름을 적게 작업안에 붙여 둔다.
 fn target_labels(targets: &[String], map: &HashMap<String, SessionContext>) -> std::collections::BTreeMap<String, String> {
     let mut out = std::collections::BTreeMap::new();
@@ -236,6 +252,7 @@ pub(super) fn create_execution_plan(
             effect,
             requested_by: chat_requester.or_else(|| requester_label(caller, map)),
             target_labels: target_labels(&targets, map),
+            origin: plan_origin(caller),
         };
         operations::create_plan(
             &mut opmap,

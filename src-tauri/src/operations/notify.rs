@@ -415,6 +415,7 @@ mod tests {
             effect,
             requested_by: Some("t1 api".into()),
             target_labels: labels,
+            origin: None,
         };
         let mut op = declare(&mut map, "op-p", decl).unwrap();
         op.state = OperationState::AwaitingApproval;

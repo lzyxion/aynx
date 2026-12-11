@@ -221,7 +221,7 @@ pub(crate) const ALLOW: &[&str] = &[
     "instruction_template_apply",
     // 작업안 · 감사(승인 · 대상 고치기는 REAUTH)
     "list_operations", "operation_results", "reject_operation", "test_auto_approval", "cancel_operation",
-    "set_reviewing_operations", "take_unseen_operation_results", "list_audit", "audit_runs", "audit_status",
+    "take_unseen_operation_results", "list_audit", "audit_runs", "audit_status",
     // 오케스트레이션(앨범 시작 · 넓힘 · 검증 확인 · 실패 덮어쓰기 · 병합 · 영구 삭제는 REAUTH)
     "orchestration_pause", "orchestration_resume", "orchestration_stop", "orchestration_snapshot", "orchestration_run",
     "orchestration_set_task_state", "orchestration_stop_worker",

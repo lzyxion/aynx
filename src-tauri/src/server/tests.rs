@@ -3448,7 +3448,7 @@ pub(in crate::server) mod live {
 /// **서버 안 자동 승인의 진입점은 하나**(③-4) — 사전 정책 자동 승인 시계(`operations::auto::sweep`)는 파이프의 승인 프레임이 아니라
 /// 서버 안의 함수 호출 `approve_in(…, Some("auto"))` 하나로 간다. 소스를 훑어 고정한다: `approve_in(` 을 부르는 곳은 파이프 op
 /// `ops_approve`(server/ai.rs)와 그 시계(operations/auto.rs) 둘뿐이고 시계 쪽은 `"auto"` 만 싣는다 · 몸 `approve_in_with(` 는 `approve_in`
-/// 만 부른다 · MCP 소스에는 승인·자동 승인·검토 중 op 로 가는 길이 없다. 승인 등급 프레임은 여전히 `approve_operation` 하나다
+/// 만 부른다 · MCP 소스에는 승인·자동 승인 op 로 가는 길이 없다. 승인 등급 프레임은 여전히 `approve_operation` 하나다
 /// (`approve_frames_come_from_one_place`).
 #[test]
 fn auto_approve_has_one_entry() {
@@ -3489,7 +3489,7 @@ fn auto_approve_has_one_entry() {
         if !mcp {
             continue;
         }
-        for needle in ["approve_in", "operations::auto", "ops_reviewing", "set_reviewing", "ops_approve", "request_approve"] {
+        for needle in ["approve_in", "operations::auto", "ops_approve", "request_approve"] {
             assert!(!text.contains(needle), "MCP 소스 {rel} 에 {needle}");
         }
     }

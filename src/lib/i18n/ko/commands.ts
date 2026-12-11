@@ -132,6 +132,9 @@ export const commands = {
   "cheatsheet.chatTile.title": "채팅 타일",
   "cheatsheet.chatTile.card": "카드 답 — 허용 · 거절 · 선택지",
   "cheatsheet.chatTile.next": "질문 카드 — 다음 · 답하기",
+  "cheatsheet.plan.title": "작업안 카드",
+  "cheatsheet.plan.approve": "승인",
+  "cheatsheet.plan.reject": "거절",
 
 
   // 마우스 몸짓 칩 — 자리 낱말은 클릭 낱말과 공백으로 띄운다(클릭 낱말은 마우스 아이콘 칩이 된다).

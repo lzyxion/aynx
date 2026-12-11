@@ -25,7 +25,7 @@ const startedAt = new Map<string, number>();
 /** 백그라운드 에이전트가 남아 알림을 미룬 턴의 시작 — 그 작업 끝의 알림(Claude 가 스스로 연 짧은 턴 · Codex `bgDone`)이 걸린 시간을 여기서 잰다 */
 const deferredAt = new Map<string, number>();
 
-function notifyChatTile(paneId: string, cli: ChatTileCli, kind: BannerKind, turnMs: number | null): void {
+function notifyChatTile(paneId: string, cli: ChatTileCli, kind: Exclude<BannerKind, "plan">, turnMs: number | null): void {
   const pane = findPaneAnywhere(paneId);
   if (!pane) return;
   const agent = aiDisplayName(cli);

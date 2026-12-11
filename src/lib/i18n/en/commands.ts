@@ -123,6 +123,9 @@ export const commands: Record<keyof typeof koCommands, string> = {
   "cheatsheet.chatTile.title": "Chat tiles",
   "cheatsheet.chatTile.card": "Answer a card — allow · deny · options",
   "cheatsheet.chatTile.next": "Question card — next · answer",
+  "cheatsheet.plan.title": "Plan cards",
+  "cheatsheet.plan.approve": "Approve",
+  "cheatsheet.plan.reject": "Reject",
 
 
   // Mouse gesture chips — keep the place word space-separated from the click word (click words become mouse-icon chips)

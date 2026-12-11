@@ -15,6 +15,8 @@ export interface TabDotAgent {
   subagents?: number;
   /** 이긴 사실이 에이전트면 탭 앞자리 아이콘이 이 타일을 따른다. 모르면 비운다 */
   paneId?: string;
+  /** 작업안 승인 대기 — 상태는 `permission` 그대로이고 문구만 가른다(훅 권한 물음이 함께면 부르는 쪽이 끈다) */
+  plan?: boolean;
 }
 
 export interface TabDotCommand {
@@ -24,7 +26,7 @@ export interface TabDotCommand {
 }
 
 export type TabDotFact =
-  | { source: "agent"; state: AgentStatus; name: string; count: number; subagents: number; paneId?: string }
+  | { source: "agent"; state: AgentStatus; name: string; count: number; subagents: number; paneId?: string; plan?: boolean }
   | { source: "command"; state: PaneStatus; name: string; others: number }
   | { source: "bell" }
   | { source: "activity" };
@@ -86,10 +88,17 @@ export function subagentsLabel(n: number, tr: Tr): string {
   return n === 1 ? tr("app.agent.subagents.one") : tr("app.agent.subagents.many", { n });
 }
 
+/** 같은 단(권한 대기)이면 권한 물음이 작업안보다 앞 */
+function byRank(a: TabDotFact, b: TabDotFact): number {
+  return rank(a) - rank(b) || Number(isPlanFact(a)) - Number(isPlanFact(b));
+}
+
+const isPlanFact = (f: TabDotFact): boolean => f.source === "agent" && f.plan === true;
+
 function factLabel(f: TabDotFact, tr: Tr): string {
   if (f.source === "agent") {
     const name = f.count > 1 ? `${f.name} ×${f.count}` : f.name;
-    const fact = tr(`app.tabs.dot.agent.${f.state}`, { name });
+    const fact = tr(f.plan ? "app.tabs.dot.agent.plan" : `app.tabs.dot.agent.${f.state}`, { name });
     return f.subagents > 0 ? tr("app.tabs.dot.subagents", { fact, subagents: subagentsLabel(f.subagents, tr) }) : fact;
   }
   if (f.source === "command") {
@@ -107,14 +116,15 @@ export function tabDotFacts(input: TabDotInput): TabDotFact[] {
   const agents = input.agents ?? [];
   for (const a of agents) {
     if (a.state === null) continue;
-    const key = `${a.state}\u0000${a.name}`;
+    const plan = a.plan === true && a.state === "permission";
+    const key = `${a.state}\u0000${plan ? "plan" : ""}\u0000${a.name}`;
     const cur = agentFacts.get(key);
     const subagents = a.subagents ?? 0;
     // 묶음의 패널은 화면 순서로 처음 것 — 점을 누를 때 가는 타일(`focusAgentIn`)과 같은 쪽이다
     if (cur) {
       cur.count++;
       cur.subagents += subagents;
-    } else agentFacts.set(key, { source: "agent", state: a.state, name: a.name, count: 1, subagents, paneId: a.paneId });
+    } else agentFacts.set(key, { source: "agent", state: a.state, name: a.name, count: 1, subagents, paneId: a.paneId, ...(plan ? { plan } : {}) });
   }
   facts.push(...agentFacts.values());
   if (!input.active) {
@@ -122,7 +132,7 @@ export function tabDotFacts(input: TabDotInput): TabDotFact[] {
     if (input.command) facts.push({ source: "command", ...input.command });
     else if (input.activity && agents.length === 0) facts.push({ source: "activity" });
   }
-  return facts.sort((a, b) => rank(a) - rank(b));
+  return facts.sort(byRank);
 }
 
 export function tabHasUnseen(input: Pick<TabDotInput, "active" | "agents">): boolean {
@@ -137,6 +147,6 @@ export function tabDot(input: TabDotInput, tr: Tr): TabDot | null {
 
 /** 워크스페이스는 활성 탭을 빼지 않는다 */
 export function foldTabDots(inputs: readonly TabDotInput[], tr: Tr): TabDot | null {
-  const facts = inputs.flatMap(tabDotFacts).sort((a, b) => rank(a) - rank(b));
+  const facts = inputs.flatMap(tabDotFacts).sort(byRank);
   return facts.length === 0 ? null : { winner: facts[0], label: facts.map((f) => factLabel(f, tr)).join(" · ") };
 }

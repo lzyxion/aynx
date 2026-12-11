@@ -134,8 +134,8 @@ await cardUp("pl1");
 const planCard = await evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-plan-card="pl1"]'); if (!c) return 'null'; const p = c.querySelector('[data-chat-tile-plan]');
   return JSON.stringify({ h2: p?.querySelector('h2')?.textContent.trim() ?? null, ol: p?.querySelectorAll('ol li').length ?? 0, code: !!p?.querySelector('pre, code'), file: c.querySelector('[data-chat-tile-plan-file]')?.textContent.includes('tidy-heron.md') ?? false,
     feedback: !!c.querySelector('[data-chat-tile-plan-feedback]'), buttons: [...c.querySelectorAll('[data-chat-tile-perm-actions] button')].map((b) => b.textContent.trim()), perm: !!c.querySelector('[data-chat-tile-allow]') }); })()`);
-check("㊲ E7 계획 카드 — 제목(h2) · 목록 · 코드 · 파일 경로 · 고칠 점 칸 · [계속 계획] [계획 승인]", planCard,
-  { h2: "정리 계획", ol: 2, code: true, file: true, feedback: true, buttons: ["계속 계획", "계획 승인"], perm: false });
+check("㊲ E7 계획 카드 — 제목(h2) · 목록 · 코드 · 파일 경로 · 고칠 점 칸 · [계획 승인] [계속 계획]", planCard,
+  { h2: "정리 계획", ol: 2, code: true, file: true, feedback: true, buttons: ["계획 승인", "계속 계획"], perm: false });
 await shot("e7-plan-card.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('${L} [data-chat-tile-plan-approve]')`);
@@ -448,7 +448,7 @@ await sleep(300);
 // 계획 카드 — Ctrl+1 승인 · Ctrl+2 계속 계획(고칠 점 칸의 글과 함께) · 번호는 뜻을 따라 2 · 1 순서로 보인다
 await emit({ t: "permission", requestId: "ckp1", kind: "tool", title: "ExitPlanMode", detail: PLAN, toolName: "ExitPlanMode", input: { plan: PLAN, planFilePath: PLAN_PATH } }, CE);
 await cardUp("ckp1");
-check("CK 계획 카드 — 번호 [계속 계획] 2 · [계획 승인] 1", await hintsOf("ckp1"), ["2", "1"]);
+check("CK 계획 카드 — 번호 [계획 승인] 1 · [계속 계획] 2(승인이 왼쪽)", await hintsOf("ckp1"), ["1", "2"]);
 await shot("ck-plan-card.png");
 await focusField();
 await badgeShots("ckp1", "plan");

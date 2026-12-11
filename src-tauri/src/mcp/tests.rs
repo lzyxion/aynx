@@ -2003,6 +2003,64 @@ fn chat_tile_requester_label_uses_the_bridge_label() {
     assert!(rpc.contains("let requested_by = super::plan::chat_tile_requester(caller)\n            .or_else(|| store.lock()"), "DB 쓰기 작업안 — 잠금 앞");
 }
 
+/// 작업안의 `origin` — 인증한 호출자에서만(타일 · 채팅 타일) · 그 밖은 `None` · AI 가 인자로 넣은 `origin` 은 무시된다.
+#[test]
+fn plan_origin_comes_from_the_authenticated_caller_only() {
+    use crate::operations::PlanOrigin;
+    use crate::orchestration::Caller;
+    let (m, delegation) = emulate_app(&plan_store());
+    let store = store_of(&m);
+    let plan = |caller: &Caller| {
+        let ops: OperationStore = Default::default();
+        let results: ResultStore = Default::default();
+        let signal = McpSignal::default();
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "create_execution_plan",
+            "arguments": {"command": "uptime", "targets": ["web-1"], "summary": "업타임", "effect": "read",
+                "origin": {"kind": "tile", "stream": "web-2"}}}})
+        .to_string();
+        let d = delegation.clone();
+        let v = ok_text(dispatch_as(caller, None, &store, &ops, &results, &signal, &body, || d, &DbEnv::none()));
+        let stored = ops.lock().unwrap().values().next().unwrap().origin.clone();
+        (v["operation"].get("origin").cloned(), stored)
+    };
+    let (json, stored) = plan(&Caller::Tile { stream: "web-1".into() });
+    assert_eq!(json, Some(json!({"kind": "tile", "stream": "web-1"})));
+    assert_eq!(stored, Some(PlanOrigin::Tile { stream: "web-1".into() }));
+    let chat = Caller::ChatTile { chat: "ct-1".into(), proc: crate::server::chat_proc::ProcId::next() };
+    let (json, stored) = plan(&chat);
+    assert_eq!(json, Some(json!({"kind": "chatTile", "chat": "ct-1"})));
+    assert_eq!(stored, Some(PlanOrigin::ChatTile { chat: "ct-1".into() }));
+    let (json, stored) = plan(&Caller::Global);
+    assert_eq!((json, stored), (None, None), "전역 토큰 — 인자의 origin 도 싣지 않는다");
+
+    // 타일이 아닌 갈래는 모두 작업안 독으로.
+    let proc = crate::server::chat_proc::ProcId::next();
+    for c in [
+        Caller::Global,
+        Caller::Coordinator { run_id: "r".into(), gen: 1 },
+        Caller::Worker { run_id: "r".into(), gen: 1, attempt_id: "a".into() },
+        Caller::Reviewer { run_id: "r".into(), gen: 1, attempt_id: "a".into() },
+        Caller::SideChat { chat: "sc-1".into() },
+        Caller::Producer { chat: "pc-1".into(), proc },
+    ] {
+        assert_eq!(super::plan::plan_origin(&c), None, "{c:?}");
+    }
+}
+
+/// 프런트와 약속한 JSON 모양 · 칸이 없는 옛 작업안은 `None` 으로 읽는다.
+#[test]
+fn plan_origin_json_shape() {
+    use crate::operations::PlanOrigin;
+    assert_eq!(serde_json::to_value(PlanOrigin::Tile { stream: "s-1".into() }).unwrap(), json!({"kind": "tile", "stream": "s-1"}));
+    assert_eq!(serde_json::to_value(PlanOrigin::ChatTile { chat: "ct-1".into() }).unwrap(), json!({"kind": "chatTile", "chat": "ct-1"}));
+    let mut map = HashMap::new();
+    let op = operations::create_plan(&mut map, "op-o".into(), "uptime".into(), vec!["s-1".into()], None, None, "adhoc".into(), "rolling".into(), 1, 60, None, None, 1, None);
+    let v = serde_json::to_value(&op).unwrap();
+    assert!(v.get("origin").is_none(), "None 은 싣지 않는다: {v}");
+    let back: operations::Operation = serde_json::from_value(v).unwrap();
+    assert_eq!(back.origin, None);
+}
+
 #[test]
 fn create_plan_validates_optional_string_args_cwd_validate_idempotency_key() {
     // 세 선택 인자(cwd · validate · idempotencyKey)는 같은 규칙으로 검증한다 — 인자 이름만 다르다.
@@ -3285,6 +3343,28 @@ mod db_tools {
         let g = call_as(&Caller::Global, &fake, &delegation(&[]), body);
         assert_eq!(g["result"]["isError"], true);
         assert!(g["result"]["content"][0]["text"].as_str().unwrap().starts_with("not-a-tile"), "{g}");
+    }
+
+    /// DB 쓰기 작업안의 `origin` — 셸 작업안과 같이 인증한 호출자에서만(인자의 `origin` 은 무시).
+    #[test]
+    fn db_write_plan_origin_follows_the_caller() {
+        use crate::orchestration::Caller;
+        let ask = conn("Ask_conn00001", "쓰기 DB", false);
+        let fake = Arc::new(FakeDb { conns: vec![ask.clone()], ..Default::default() });
+        let d = delegation(&[(&ask, DbAiLevel::Approve)]);
+        let body = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "create_db_write_plan",
+            "arguments": { "summary": "s", "effect": "write", "connId": ask.id, "statements": ["UPDATE t SET a = 1 WHERE id = 7"], "maxAffected": 1,
+                "origin": { "kind": "tile", "stream": "other" } } } });
+        let origin = |caller: &Caller| {
+            let v = call_as(caller, &fake, &d, body.clone());
+            assert!(v["result"]["isError"].is_null(), "{v}");
+            let text: Value = serde_json::from_str(v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+            text["operation"].get("origin").cloned()
+        };
+        assert_eq!(origin(&Caller::Tile { stream: "tile-db".into() }), Some(json!({ "kind": "tile", "stream": "tile-db" })));
+        let chat = Caller::ChatTile { chat: "ct-db".into(), proc: crate::server::chat_proc::ProcId::next() };
+        assert_eq!(origin(&chat), Some(json!({ "kind": "chatTile", "chat": "ct-db" })));
+        assert_eq!(origin(&Caller::Global), None);
     }
 
     /// 시험 `db_tools_listed_always_judged_per_call`(B-9 · 2026-11-09 — 옛 `db_tools_follow_ai_level`) — `tools/list` 는 **단계와 무관하게

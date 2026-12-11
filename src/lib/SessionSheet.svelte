@@ -178,7 +178,7 @@
   };
 
   function stateLabel(c: SessionCard): string {
-    if (c.state === "input" && c.agentStatus === "permission") return t("board.card.agent.permission");
+    if (c.state === "input" && c.agentStatus === "permission") return t(c.plan ? "board.card.agent.plan" : "board.card.agent.permission");
     if (c.state === "input" && c.agentStatus === "finished") return t("board.card.agent.finished");
     return t(STATE_KEY[c.state]);
   }
@@ -237,6 +237,7 @@
     const when = agentTimeLabel(c.agentTime, now, t);
     switch (c.agentStatus) {
       case "permission":
+        if (c.plan) return t("board.card.ai.plan");
         return when ? t("board.card.ai.permission.at", { when }) : t("board.card.ai.permission");
       case "running":
         return c.agentTime?.kind === "turn" ? t("board.card.ai.turn.for", { when }) : t("board.card.ai.turn");

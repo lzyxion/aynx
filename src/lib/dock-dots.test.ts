@@ -222,3 +222,16 @@ describe("dockWaiting — 독 입구는 권한 대기 · 완료만", () => {
     });
   });
 });
+
+describe("작업안 승인 대기 — 독 점도 문구만 가른다", () => {
+  it("권한 물음이 먼저 · 작업안은 따로 접힌다", () => {
+    const d = hostDots(
+      [pane({ host: "dev-01", state: "permission", plan: true, name: "bash" }), pane({ host: "dev-01", state: "permission" })],
+      koTr,
+    );
+    expect(d["dev-01"]).toEqual({ state: "permission", label: "Claude Code 권한 대기 · bash 작업안 승인 대기" });
+  });
+  it("작업안 하나면 그 문구", () => {
+    expect(dockDot([{ name: "bash", state: "permission", plan: true }], koTr)).toEqual({ state: "permission", label: "bash 작업안 승인 대기" });
+  });
+});

@@ -336,7 +336,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         // 그 타일의 `--mcp-config` 에만 쓴다(프런트 명령 없음).
         "mcp_coords" | "mcp_token" | "mcp_tile_token" | "mcp_activity" | "mcp_tools" | "mcp_calls" | "console_sessions" | "ops_list"
         | "ops_results" | "audit_status" | "agent_mcp_claims" => Some(Grade::Read),
-        "ctx_batch" | "ops_reject" | "ops_modify_targets" | "ops_cancel" | "agent_mcp_claim" | "ops_reviewing"
+        "ctx_batch" | "ops_reject" | "ops_modify_targets" | "ops_cancel" | "agent_mcp_claim"
         | "ops_unseen_take" => Some(Grade::Write),
         "ops_approve" => Some(Grade::Approve),
         // 오케스트레이션: 승인 등급 op 는 없다 — 사람의 [병합] · [검증 실행] 등도 쓰기 등급이지 작업안 승인과 다른 길이다.

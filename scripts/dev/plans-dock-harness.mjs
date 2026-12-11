@@ -2,18 +2,18 @@
 //
 // `run-history-harness.mjs` 의 스텁 그대로(부팅 · 감사 · 작업안 목록). 보는 것:
 // ① `openPlans` → 채팅 독이 열리고 작업안 갈래(탭 트리에 작업안 타일 없음) · 갈래 칸(독 폭 절반 큰 알약 안 알약 두 칸 · 32px · 고른 칸 아래 알약(.sec-thumb) = --accent-soft) ·
-//    작업안 칸 배지 = 승인 대기 수 · 머리줄은 '작업안' · 📌 · ✕ 만 · 검토 카드는 물러난다
+//    작업안 칸 배지 = 승인 대기 수 · 머리줄은 '작업안' · 📌 · ✕ 만 · 부른 타일이 없는 작업안은 타일 카드가 없다(승인은 이 갈래)
 // ② 채팅 갈래 — 머리줄(제목 ▾ · +)이 돌아오고 작업안 배지는 남는다 · plansShown 거짓 · 갈래는 `aynx:dock` 의 `chatSection`
 // ③ `togglePlans`(open-plans) — 채팅 갈래면 작업안으로, 작업안이 보이면 닫기 · `toggleChatDock`(open-chat-dock) = 채팅 갈래로
-// ④ `openPlansAt` — 작업안 갈래 · 그 카드
+// ④ `openPlansAt` — 작업안 갈래 · 그 카드 · 위험 작업안의 [승인]은 처음부터 위험 색이고 한 번에 승인(approve_operation{manual} 하나)
 // ⑤ 원격 폰(390x844 · `__AYNX_REMOTE__`) — 전체 화면 덮개 · 넓은 두 칸 보기 탭 · 거절/승인 44 · 휴대폰 '뒤로' = 닫기 · 시트의 작업안 줄 ·
-//    검토 카드(390 · 360 · 320 — 윗줄 보기 · 나중에, 아랫줄 거절 · 승인 반씩 44 · 단추가 카드 밖으로 안 나감 · 위험 두 걸음 · 펼치기 · 접힘 · 하나뿐) ·
+//    부른 타일이 없는 작업안은 폰에도 카드가 없다(타일 안 카드는 review-card-harness) ·
 //    원격 앱 모달(320 — 재확인 · 묻기 단추 둘 · 셋이 고른 폭 44 · 재확인 칸 전체 폭)
 // ⑥ 원격 데스크톱 폭 — 주 창과 같이 채팅 독의 작업안 갈래(덮는 판 없음 · 2026-11-13) · ⑦ 예외 0
 //
 // usage: node scripts/dev/run-harness.mjs plans-dock-harness.mjs <outdir> --size 1400x900
-//   → <outdir>/dock-plans.png · dock-chat.png · phone-plans.png · remote-plans-dock.png ·
-//     phone-review-card(-360 · -320 · -320-danger · -320-reveal · -320-collapsed).png · phone-remote-{reauth,message}-320.png
+//   → <outdir>/dock-plans.png · dock-chat.png · dock-plans-risky.png · phone-plans.png · remote-plans-dock.png ·
+//     phone-remote-{reauth,message}-320.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -196,6 +196,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
         return Promise.resolve(window.__auditRuns.filter((x) => x.approvedAt >= args.sinceMs).sort((a, b) => b.approvedAt - a.approvedAt).slice(0, args.limit));
       }
       if (cmd === 'list_operations') return Promise.resolve(window.__ops);
+      if (cmd === 'approve_operation') { window.__ops = { pending: window.__ops.pending.filter((o) => o.operationId !== args.operationId), recent: window.__ops.recent }; return Promise.resolve(null); }
       if (cmd === 'operation_results') return Promise.resolve(window.__results[args.operationId] ?? {});
       if (cmd === 'load_settings') return Promise.resolve(window.__settings);
       if (cmd === 'vault_status') return Promise.resolve(window.__vault);
@@ -275,7 +276,7 @@ check("① plansShown · 탭 트리에 작업안 타일 없음", [await shown(),
 check("① 갈래 칸 — 독 폭 절반 · 알약 · 고른 칸 아래 알약(.sec-thumb) = --accent-soft",
   JSON.parse(await ev(`(() => { const g = document.querySelector('[data-chat-dock-sections]'); const d = document.querySelector('[data-chat-dock]'); const on = g.querySelector('.sec.on'); const toRgb = (v) => { const i = document.createElement('i'); i.style.color = getComputedStyle(document.documentElement).getPropertyValue(v).trim(); document.body.appendChild(i); const c = getComputedStyle(i).color; i.remove(); return c; }; return JSON.stringify([Math.abs(g.getBoundingClientRect().width - d.getBoundingClientRect().width / 2) < 4, parseFloat(getComputedStyle(g).borderTopLeftRadius) >= 20, Math.round(on.getBoundingClientRect().height), (() => { const th = g.querySelector('.sec-thumb'); const a = th.getBoundingClientRect(), b = on.getBoundingClientRect(); return getComputedStyle(th).backgroundColor === toRgb('--accent-soft') && Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2) < 3; })()]); })()`)),
   [true, true, 32, true]);
-check("① 검토 카드는 물러난다", await ev(`document.querySelectorAll('.rcard').length`), 0);
+check("① 부른 타일이 없는 작업안 — 타일 카드 없음(화면 아래 가운데 카드도 없다)", await ev(`document.querySelectorAll('[data-plan-card], [data-plan-strip], .rcard').length`), 0);
 await shot("dock-plans.png");
 
 // ── ② 채팅 갈래 — 머리줄이 돌아오고 배지는 남는다 · 갈래가 저장된다 ─────────────────
@@ -313,6 +314,21 @@ await ev(`(async () => (await ${plansMod}).openPlansAt('op-b'))()`);
 await sleep(3000);
 D = await dock();
 check("④ openPlansAt → 작업안 갈래 · 그 카드가 있다", [D.open, D.secs[1][1], await ev(`!!document.querySelector('[data-chat-dock-plans] [data-operation-id="op-b"]')`)], [true, "true", true]);
+
+// ── ④b 위험 작업안 — [승인]은 처음부터 위험 색(danger-solid) · 한 번 누르면 곧장 승인(두 번 눌러 확인 없음) ──────
+await ev(`window.__ops = { pending: ${JSON.stringify([plan({ operationId: "op-risk", title: "빌드 캐시 지우기", command: "rm -rf /tmp/build-cache" })])}, recent: [] }; window.dispatchEvent(new Event('focus'))`);
+await ev(`(async () => (await ${plansMod}).openPlansAt('op-risk'))()`);
+await sleep(2600);
+const RISK = `document.querySelector('[data-chat-dock-plans] [data-operation-id="op-risk"]')`;
+const riskBtn = JSON.parse(await ev(`(() => { const c = ${RISK}; const a = c?.querySelector('[data-plan-approve]'); return JSON.stringify(a ? { danger: c.classList.contains('danger'), cls: [...a.classList].filter((x) => /danger|primary|secondary/.test(x)), text: a.textContent.trim(), title: a.getAttribute('title') } : null); })()`));
+check("④b 위험 카드 — 실패색 테두리 · [승인] = danger-solid · 이름표 그대로", riskBtn, { danger: true, cls: ["danger-solid"], text: "승인", title: null });
+await shot("dock-plans-risky.png");
+const callsBefore = await ev(`window.__calls.length`);
+await ev(`(${RISK}.querySelector('[data-plan-approve]').click(), 1)`);
+await sleep(1200);
+check("④b 한 번 누름 → approve_operation{manual} 하나 · 확인 경고 없음",
+  [JSON.parse(await ev(`JSON.stringify(window.__calls.slice(${callsBefore}).filter(([c]) => c === 'approve_operation').map(([, a]) => [a.operationId, a.approvalMethod]))`)), await ev(`document.querySelectorAll('[data-plan-armed]').length`)],
+  [[["op-risk", "manual"]], 0]);
 await ev(`(async () => (await ${chatDockMod}).closeChatDock(false))()`);
 await sleep(300);
 
@@ -326,62 +342,12 @@ check("⑤ 원격 폰 배치로 떴다(위 띠)", phoneReady, true);
 if (phoneReady) {
   await ev(`window.__ops = { pending: ${JSON.stringify(PENDING)}, recent: [] }; window.dispatchEvent(new Event('focus'))`);
   await sleep(1200);
-  // 폰 검토 카드 — 윗줄 [작업안에서 보기] · [나중에], 아랫줄 [거절] · [실행 승인] 반씩 · 어떤 단추도 카드 밖으로 나가지 않는다
-  const readFoot = async () => JSON.parse(await ev(`(() => {
-    const c = document.querySelector('.rcard'); if (!c) return 'null';
-    const cr = c.getBoundingClientRect();
-    const r = (sel) => { const e = c.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height }; };
-    const out = [...c.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).filter((b) => { const x = b.getBoundingClientRect(); return x.left < cr.left - 0.5 || x.right > cr.right + 0.5; }).map((b) => b.textContent.trim() || b.getAttribute('aria-label'));
-    return JSON.stringify({ out, link: r('.foot .link'), later: r('.foot .later'), reject: r('.foot .reject'), approve: r('.foot .approve'), approveText: c.querySelector('.foot .approve')?.textContent.trim() ?? null });
-  })()`));
-  const footOk = (F) => !!F && !!F.reject && !!F.approve && F.reject.h >= 44 && F.approve.h >= 44 && Math.abs(F.reject.w - F.approve.w) <= 2;
+  check("⑤ 폰 — 부른 타일이 없는 작업안은 카드 · 띠가 없다", await ev(`document.querySelectorAll('[data-plan-card], [data-plan-strip], .rcard').length`), 0);
   const phoneW = async (w) => {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: 844, deviceScaleFactor: 2, mobile: true });
     await sleep(500);
   };
-  for (const w of [390, 360, 320]) {
-    await phoneW(w);
-    const F = await readFoot();
-    check(`⑤ 폰 ${w} 검토 카드 — 카드 밖 단추 없음`, F?.out, []);
-    check(`⑤ 폰 ${w} 검토 카드 — [거절] · [실행 승인] 높이 44 이상 · 폭 같음`, footOk(F), true);
-    check(`⑤ 폰 ${w} 검토 카드 — 윗줄 '작업안에서 보기' · '나중에' (같은 줄 · 승인 줄 위 · 나중에가 오른쪽)`,
-      !!F?.link && !!F?.later && Math.abs((F.link.t + F.link.b) / 2 - (F.later.t + F.later.b) / 2) < 2 && F.later.b <= F.reject.t + 0.5 && F.later.l > F.link.r, true);
-    await shot(w === 390 ? "phone-review-card.png" : `phone-review-card-${w}.png`);
-  }
-  // 320 — 위험 두 걸음 · 잘린 명령의 펼치기 · 접힘 · 작업안 하나(‹ › 없음)
-  const BIG = Array.from({ length: 80 }, (_, i) => `echo line-${String(i).padStart(3, "0")} ${"x".repeat(40)}`).join("\n");
-  const PHONE_MORE = [
-    plan({ operationId: "op-d", title: "임시 파일 정리", command: "rm -rf /tmp/x" }),
-    plan({ operationId: "op-big", title: "긴 명령", command: BIG }),
-  ];
-  await ev(`window.__ops = { pending: ${JSON.stringify(PHONE_MORE)}, recent: [] }; window.dispatchEvent(new Event('focus'))`);
-  await sleep(1200);
-  let F = await readFoot();
-  check("⑤ 폰 320 위험 — 무장 전 카드 밖 단추 없음 · 두 단추 반씩", [F?.out, footOk(F)], [[], true]);
-  await ev(`document.querySelector('.rcard .foot .approve').click()`);
-  await sleep(400);
-  F = await readFoot();
-  check("⑤ 폰 320 위험 — 무장(긴 단추 글) · 카드 밖 단추 없음 · 두 단추 반씩", [F?.approveText !== "실행 승인", F?.out, footOk(F)], [true, [], true]);
-  await shot("phone-review-card-320-danger.png");
-  await ev(`document.querySelector('.rcard .navbtn:last-of-type').click()`);
-  await sleep(500);
-  await ev(`document.querySelector('.rcard .foot .approve').click()`);
-  await sleep(500);
-  F = await readFoot();
-  check("⑤ 폰 320 잘린 명령 — 첫 [승인]은 펼치기 · 카드 밖 단추 없음 · 두 단추 반씩",
-    [await ev(`!!document.querySelector('.rcard [data-reveal-hint]')`), F?.out, footOk(F)], [true, [], true]);
-  await shot("phone-review-card-320-reveal.png");
-  await ev(`document.querySelector('.rcard .chev').click()`);
-  await sleep(400);
-  check("⑤ 폰 320 접힌 카드 — 카드 밖 단추 없음", (await readFoot())?.out, []);
-  await shot("phone-review-card-320-collapsed.png");
-  // 머리 작업안이 그대로라 접힘이 남는다 — 손으로 편다
-  await ev(`document.querySelector('.rcard .expand').click()`);
-  await ev(`window.__ops = { pending: ${JSON.stringify(PHONE_MORE.slice(0, 1))}, recent: [] }; window.dispatchEvent(new Event('focus'))`);
-  await sleep(1200);
-  F = await readFoot();
-  check("⑤ 폰 320 작업안 하나(‹ › 없음) — 카드 밖 단추 없음 · 두 단추 반씩",
-    [await ev(`document.querySelectorAll('.rcard .navbtn').length`), F?.out, footOk(F)], [0, [], true]);
+  await phoneW(320);
 
   // 원격 창의 앱 모달(재확인 · 묻기) — 폰 320 에서 단추는 폭을 고르게 나눈 44px 알약 · 입력 칸은 한 줄 전체
   const UI = `window.__AYNX_REMOTE_UI__`;

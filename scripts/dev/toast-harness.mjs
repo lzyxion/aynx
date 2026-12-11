@@ -6,8 +6,8 @@
 // `notify-center-harness.mjs` 의 스텁 사본 — 시나리오만 다르다. ① 셋을 밀어 넣으면 들어오는
 // 도중의 항목은 오른쪽 바깥(제 폭 이상)에 있다가 `none` 으로 선다 · ② 가운데를 닫으면 그것은
 // 오른쪽으로 나가고(도중 표본) 아래 것은 미끄러져 올라간다(`getAnimations`) · ③ 왼쪽 띠가
-// 없다(왼쪽 테두리 = 다른 변) · ④ 결마다 둥근 원 안에 아이콘 · ⑤ 검토 대기 카드는 기둥
-// **밖**(아래 가운데 — docs/log/2026-09-27-review-popup-card.md)에 서고 토스트가 빠져도 움직이지 않는다 · ⑥ 마지막 한 줄도(기둥째 사라질 때) 미끄러져 나간다 ·
+// 없다(왼쪽 테두리 = 다른 변) · ④ 결마다 둥근 원 안에 아이콘 · ⑤ 작업안 승인 대기 칩은 기둥
+// **밖**(부른 터미널 타일 몸 오른쪽 아래 — docs/log/2026-12-11-plan-card-in-tile.md)에 서고 토스트가 빠져도 움직이지 않는다 · ⑥ 마지막 한 줄도(기둥째 사라질 때) 미끄러져 나간다 ·
 // ⑦ reduce 면 전부 즉시 · 콘솔 예외 0.
 //
 // usage:
@@ -231,16 +231,20 @@ check(exit.lowAnims > 0 && exit.lowDy < 0, `② 아래 것은 미끄러져 올�
 check(exit.topAnims === 0 && exit.topDy === 0, "② 위 것은 가만히 있다");
 check(exit.after === 2 && exit.midGone && Math.abs(exit.lowFinal) < 1 && exit.lowTransform === "none", `② 끝나면 둘 · 아래 것이 빈자리에 선다 (${exit.lowFinal.toFixed(1)}px)`);
 
-// ── ⑤ 검토 대기 카드 — 기둥 밖에 서고, 토스트가 빠져도 움직이지 않는다 ──────
+// ── ⑤ 작업안 승인 대기 칩(부른 터미널 타일 안) — 기둥 밖에 서고, 토스트가 빠져도 움직이지 않는다 ──────
+// 부팅은 시작 화면이라 터미널이 없다 — 로컬 셸 탭을 하나 연다(칩은 그 타일 몸 오른쪽 아래에 선다)
+await ev(`(async () => { const w = await ${importApp("app/tabs.svelte.ts")}; const s = await ${importApp("lib/session.ts")}; w.openInNewTab(s.newLocalPane()); return 1; })()`);
+await sleep(1500);
+const STREAM = await ev(`(async () => { const t = await ${importApp("app/tabs.svelte.ts")}; for (const tab of t.residentWindowTabs()) { const st = [tab.root]; while (st.length) { const x = st.pop(); if (x.type === 'leaf') { if (x.pane.kind === 'local') return x.pane.historyStreamId ?? x.pane.id; } else st.push(x.a, x.b); } } return null; })()`);
 const NOW = Date.now();
-await ev(`window.__ops = { pending: [{ operationId: 'op-1', command: 'uptime', targets: ['s1'], cwd: null, validate: null, mode: 'exec', strategy: 'sequential', concurrency: 1, timeoutSeconds: 60, state: 'awaitingApproval', createdAt: ${NOW}, requestedAt: ${NOW}, expiresAt: null, title: 'nginx 설정 재적용', reason: null, idempotencyKey: null }], recent: [] }`);
+await ev(`window.__ops = { pending: [{ operationId: 'op-1', command: 'uptime', targets: ['s1'], cwd: null, validate: null, mode: 'exec', strategy: 'sequential', concurrency: 1, timeoutSeconds: 60, state: 'awaitingApproval', origin: { kind: 'tile', stream: ${JSON.stringify(STREAM)} }, createdAt: ${NOW}, requestedAt: ${NOW}, expiresAt: null, title: 'nginx 설정 재적용', reason: null, idempotencyKey: null }], recent: [] }`);
 await ev(`window.dispatchEvent(new Event('focus'))`);
 await sleep(900);
-check((await ev(`document.querySelectorAll('.rcard').length`)) === 1 && (await ev(`document.querySelectorAll('.toasts .rcard').length`)) === 0, "⑤ 카드가 섰고 토스트 기둥 안이 아니다 (2026-09-27)");
+check((await ev(`document.querySelectorAll('[data-plan-fab]').length`)) === 1 && (await ev(`document.querySelectorAll('.toasts [data-plan-fab]').length`)) === 0, "⑤ 타일 칩이 섰고 토스트 기둥 안이 아니다");
 await sleep(400);
 const card = JSON.parse(
   await ev(`(async () => {
-    const c = document.querySelector('.rcard');
+    const c = document.querySelector('[data-plan-fab]');
     const y0 = c.getBoundingClientRect().top, x0 = c.getBoundingClientRect().right;
     const els = [...document.querySelectorAll('.toasts .toast')];
     els[0].querySelector('.x').click();
@@ -250,7 +254,7 @@ const card = JSON.parse(
   })()`),
 );
 console.log("CARD", JSON.stringify(card));
-check(card.every(([a, dy, dx]) => a === 0 && dy === 0 && dx === 0), "⑤ 카드에는 애니메이션이 없고 자리도 그대로다");
+check(card.every(([a, dy, dx]) => a === 0 && dy === 0 && dx === 0), "⑤ 칩에는 애니메이션이 없고 자리도 그대로다");
 await shot("toast-with-card.png");
 await ev(`window.__ops = { pending: [], recent: [] }`);
 await ev(`window.dispatchEvent(new Event('focus'))`);

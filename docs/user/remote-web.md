@@ -216,7 +216,7 @@ comes back to the remote side as is. So:
 
 ## Approving remotely
 
-A remote window also shows the **task plan review card** (at the bottom of the screen), the count badge on the status bar's notification bell, the approval line in the dock's Alerts section, and task plan run result notifications — you can see and approve or reject
+A remote window also shows the **task plan review card** (inside the AI tile that asked for it), the count badge on the status bar's notification bell, the approval line in the dock's Alerts section, and task plan run result notifications — you can see and approve or reject
 task plans raised by the AI without being at the main PC.
 
 - **Approving and changing AI permissions asks once more.** Approving a task plan, changing a task plan's targets, a host's AI permission, a DB connection's AI permission,

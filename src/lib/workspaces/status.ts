@@ -19,14 +19,14 @@ export function workspaceDots(
 
 // 창 사이에는 접힌 원시 점만 넘긴다. 타일 이름/경로/명령문/공유 여부는 필요 없다.
 export type RawWorkspaceDot =
-  | { source: "agent"; state: "permission" | "finished" | "running" }
+  | { source: "agent"; state: "permission" | "finished" | "running"; plan?: true }
   | { source: "command"; state: "fail" | "running" | "ok" }
   | { source: "activity" };
 export function rawWorkspaceDots(dots: Readonly<Record<string, TabDot | null>>): Record<string, RawWorkspaceDot | null> {
   return Object.fromEntries(Object.entries(dots).map(([id, dot]) => {
     const f = dot?.winner;
     const raw: RawWorkspaceDot | null = !f ? null : f.source === "agent"
-      ? { source: "agent", state: f.state } : f.source === "command"
+      ? { source: "agent", state: f.state, ...(f.plan ? { plan: true as const } : {}) } : f.source === "command"
         ? { source: "command", state: f.state } : { source: "activity" };
     return [id, raw];
   }));
@@ -41,7 +41,7 @@ export function mergeWorkspaceDots(
     const facts = [local[id]?.winner, ...reports.map((report) => report[id])].filter((fact) => fact != null);
     return [id, foldTabDots(facts.map((fact) => ({
       active: false,
-      ...(fact.source === "agent" ? { agents: [{ name: "", state: fact.state }] }
+      ...(fact.source === "agent" ? { agents: [{ name: "", state: fact.state, plan: fact.plan === true }] }
         : fact.source === "command" ? { command: { name: "", state: fact.state, others: 0 } }
         : { activity: true }),
     })), tr)];

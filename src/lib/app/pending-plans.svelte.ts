@@ -13,7 +13,8 @@ import { settings } from "$lib/settings.svelte.js";
 import { t } from "$lib/i18n/i18n.svelte.js";
 
 /**
- * 승인 대기 작업안 — 메인 창에서만 한 번 건다(docs/log/2026-09-21-approval-ttl.md).
+ * 승인 대기 작업안 — 창마다 한 번 건다(docs/log/2026-09-21-approval-ttl.md). OS 알림 · 메신저는 메인 창 · 원격 창만 낸다 —
+ * 보조(분리) 창은 목록 읽기만(`quiet`) 한다: 그 창 타일의 승인 카드가 이 목록을 본다.
  * 세는 것은 이벤트가 아니라 `list_operations` 목록이다 — `operation-state` 는 "바뀌었다" 신호로만 쓴다.
  * 낙관적 카운터는 이벤트 하나만 놓쳐도 영원히 어긋난다. 배지 · 카드 · OS 알림 · 메신저가 같은 한 번의 읽기를 본다 — 폴링을 따로 내지 않는다.
  */
@@ -71,6 +72,11 @@ export function pendingPlans(): Operation[] {
   return pendingList;
 }
 
+/** 첫 읽기가 끝났나 — 그 전의 빈 목록을 "대기 없음" 으로 읽지 않게(타일 알림의 첫 시드) */
+export function pendingPlansLoaded(): boolean {
+  return loaded;
+}
+
 /** `reject_operation` 은 거절한 그 작업안의 `operation-state` 를 내보내지 않는다 — 화면이 바꾼 직후 이것을 부른다 */
 export async function refreshPendingPlans(): Promise<void> {
   await refresh();
@@ -80,12 +86,12 @@ export function nextExpiry(): number | null {
   return earliest;
 }
 
-/** 메인 창에서만 찬다 */
+/** 메인 창 · 원격 창에서만 찬다 */
 export function runningPlans(): Operation[] {
   return runningList;
 }
 
-/** 메인 창에서만 찬다 */
+/** 메인 창 · 원격 창에서만 찬다 */
 export function openHeadless(): ConsoleSession[] {
   return headlessList;
 }
@@ -99,6 +105,9 @@ const DEBOUNCE_MS = 300;
 const FALLBACK_POLL_MS = 30_000;
 
 let started = false;
+/** 보조 창 — 목록만 읽는다(OS 알림 · 메신저 · 헤드리스 목록 없음) */
+let quiet = false;
+let loaded = $state(false);
 
 /** 매 갱신마다 지금 대기 중인 id 로 다시 지어진다 — 자라지 않는다 */
 let notifiedIds: ReadonlySet<string> = new Set();
@@ -109,7 +118,7 @@ let seeded = false;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 
 async function refresh(): Promise<void> {
-  const [list, sessions] = await Promise.all([listOperations(), listConsoleSessions()]);
+  const [list, sessions] = await Promise.all([listOperations(), quiet ? Promise.resolve<ConsoleSession[]>([]) : listConsoleSessions()]);
   // 곧 자동 승인될 것(`autoPending`)은 빼고 본다 — 안 그러면 카드가 번쩍였다 사라진다. 훑기가 거부하면 서버가 이 목록에서 빼므로 영구히 숨는 대기는 없다.
   const autoPending = new Set(list.autoPending ?? []);
   const waiting = list.pending.filter((op) => !autoPending.has(op.operationId));
@@ -122,6 +131,7 @@ async function refresh(): Promise<void> {
     .map((op) => op.expiresAt)
     .filter((t): t is number => typeof t === "number" && Number.isFinite(t));
   earliest = times.length > 0 ? Math.min(...times) : null;
+  loaded = true;
 
   // 쏘지 않을 때도 본 집합은 따라간다 — 안 그러면 설정을 켜거나 창에서 눈을 떼는 순간 쌓인 대기가 한꺼번에 쏟아진다
   const { nextSeen, notice } = planNotification(
@@ -135,7 +145,7 @@ async function refresh(): Promise<void> {
     },
     t,
   );
-  if (seeded) {
+  if (seeded && !quiet) {
     for (const op of waiting) if (!notifiedIds.has(op.operationId)) messengerOperationPending(op.operationId);
   }
   notifiedIds = nextSeen;
@@ -153,7 +163,7 @@ async function refresh(): Promise<void> {
     if (kept.size !== refusals.size) refusals = kept;
   }
   // OS 알림 권한이 거절돼도 토스트로 되돌아가지 않는다 — 창이 앞에 없어 아무도 못 보고, 카드 · 배지가 이미 서 있다
-  if (notice !== null && !deviceTakesAgentAlerts()) void notifyOs(notice.title, notice.body);
+  if (notice !== null && !quiet && !deviceTakesAgentAlerts()) void notifyOs(notice.title, notice.body);
 }
 
 function scheduleRefresh(): void {
@@ -164,10 +174,11 @@ function scheduleRefresh(): void {
   }, DEBOUNCE_MS);
 }
 
-/** 메인 창에서만 한 번 — 정리 함수가 없다(걸린 뒤 앱이 사는 동안 산다) */
-export function startPendingPlans(): void {
+/** 창마다 한 번 — 정리 함수가 없다(걸린 뒤 앱이 사는 동안 산다). `quiet` = 보조 창(알림 · 메신저 없이 목록만) */
+export function startPendingPlans(opts: { quiet?: boolean } = {}): void {
   if (started) return;
   started = true;
+  quiet = opts.quiet === true;
   void refresh();
   void listen("operation-state", () => scheduleRefresh());
   window.addEventListener("focus", () => scheduleRefresh());

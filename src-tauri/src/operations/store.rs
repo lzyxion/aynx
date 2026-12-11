@@ -57,6 +57,7 @@ pub(crate) fn create_plan(
         mismatch: false,
         requested_by: None,
         target_labels: Default::default(),
+        origin: None,
     };
     map.insert(operation_id, op.clone());
     op
@@ -103,6 +104,7 @@ pub(crate) struct Declaration {
     pub effect: super::analysis::Effect,
     pub requested_by: Option<String>,
     pub target_labels: std::collections::BTreeMap<String, String>,
+    pub origin: Option<PlanOrigin>,
 }
 
 pub(crate) fn declare(map: &mut HashMap<String, Operation>, operation_id: &str, d: Declaration) -> Option<Operation> {
@@ -118,6 +120,7 @@ pub(crate) fn declare(map: &mut HashMap<String, Operation>, operation_id: &str, 
     op.effect = Some(d.effect);
     op.requested_by = d.requested_by;
     op.target_labels = d.target_labels;
+    op.origin = d.origin;
     Some(op.clone())
 }
 

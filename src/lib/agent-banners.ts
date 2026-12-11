@@ -10,8 +10,16 @@
 
 import type { AlertGroup } from "$lib/dock-alert-groups";
 
-/** `stop` · `permission` 은 `$lib/agent-notify` 의 `AgentNotifyKind` 와 같은 값 · `failed` 는 사이드 채팅에만 */
-export type BannerKind = "stop" | "permission" | "failed";
+/**
+ * `stop` · `permission` 은 `$lib/agent-notify` 의 `AgentNotifyKind` 와 같은 값 · `failed` 는 사이드 채팅에만 ·
+ * `plan` 은 타일이 낸 작업안의 승인 대기(`app/plan-tiles`) — 훅 신호가 풀지 않고 대기가 끝나야(또는 방문 · 누름) 풀린다.
+ */
+export type BannerKind = "stop" | "permission" | "failed" | "plan";
+
+/** 사람의 답을 기다리는 갈래 — 읽음 한 번으로 치우지 않고 먼저 간다 */
+export function bannerAwaits(kind: BannerKind): boolean {
+  return kind === "permission" || kind === "plan";
+}
 
 export type BannerWhere = { paneId: string; sideChatId?: undefined } | { sideChatId: string; paneId?: undefined };
 
@@ -148,11 +156,11 @@ export function resolveBanner(
 
 /** [모두 읽음] — 권한 물음은 남긴다: 에이전트가 답을 기다리며 멈춰 있어 "읽음" 한 번으로 치울 것이 아니다. */
 export function resolveAllFinished(state: BannerState, now: number): BannerState {
-  const stops = state.active.filter((b) => b.kind !== "permission");
+  const stops = state.active.filter((b) => !bannerAwaits(b.kind));
   if (stops.length === 0) return state;
   const done = stops.map((b): ResolvedBanner => ({ ...b, resolution: "checked", resolvedAt: now }));
   return {
-    active: state.active.filter((b) => b.kind === "permission"),
+    active: state.active.filter((b) => bannerAwaits(b.kind)),
     resolved: [...done, ...state.resolved].slice(0, MAX_RESOLVED),
   };
 }
@@ -237,7 +245,7 @@ export function bannerView(state: BannerState, showAll: boolean): BannerView {
 
 /** `` Alt+` `` 가 갈 항목 — × 로 비킨 것 포함, 권한 물음이 먼저. */
 export function nextBannerToVisit(state: BannerState): BannerItem | null {
-  const urgent = (b: BannerItem) => b.kind === "permission";
+  const urgent = (b: BannerItem) => bannerAwaits(b.kind);
   let best: BannerItem | null = null;
   for (const b of state.active) {
     if (best === null || (urgent(b) && !urgent(best)) || (urgent(b) === urgent(best) && b.at > best.at)) {
@@ -247,9 +255,9 @@ export function nextBannerToVisit(state: BannerState): BannerItem | null {
   return best;
 }
 
-/** 숨김 포함 */
+/** 숨김 포함 · 작업안 승인 대기(`plan`)는 세지 않는다 — 배지가 작업안 대기 수를 따로 더한다 */
 export function bannerBadge(state: BannerState): { count: number; urgent: boolean } {
-  return { count: state.active.length, urgent: state.active.some((b) => b.kind === "permission") };
+  return { count: state.active.filter((b) => b.kind !== "plan").length, urgent: state.active.some((b) => bannerAwaits(b.kind)) };
 }
 
 /** 에이전트는 옆의 로고가 말한다 — 화면 읽기 프로그램은 로고를 읽지 않으므로 [`bannerAria`] 가 에이전트까지 붙인다. */

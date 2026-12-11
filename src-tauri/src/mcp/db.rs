@@ -220,6 +220,7 @@ pub(crate) fn create_write_plan(
     env: &DbEnv,
     ops: &crate::operations::OperationStore,
     requested_by: Option<String>,
+    origin: Option<crate::operations::PlanOrigin>,
 ) -> Result<Value, String> {
     use crate::operations;
     let args = args.ok_or("Arguments are required")?;
@@ -279,7 +280,7 @@ pub(crate) fn create_write_plan(
             }
         }
         operations::create_db_plan(&mut map, operation_id.clone(), plan, title, reason, operations::now_ms(), key);
-        let decl = operations::Declaration { summary, effect, requested_by, target_labels: Default::default() };
+        let decl = operations::Declaration { summary, effect, requested_by, target_labels: Default::default(), origin };
         operations::declare(&mut map, &operation_id, decl).ok_or("internal: the saved task plan vanished")?
     };
     Ok(super::plan_reply(op))

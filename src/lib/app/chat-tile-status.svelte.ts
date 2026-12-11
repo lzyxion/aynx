@@ -4,9 +4,10 @@ import type { SideChatStatus } from "$lib/side-chat-api";
 import type { ChatTileCli } from "$lib/session/spec";
 import { chatTileClock, chatTileDot, chatTileTime, type ChatTileClock } from "$lib/chat-tile/chat-tile-status";
 import { hasAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
+import { planWaiting } from "$lib/app/plan-waiting.svelte.js";
 
 /**
- * 채팅 잎의 탭 점 재료 — 잎(`paneId`)마다 이 창이 본 상태. 잎 모듈이다: 값 import 는 agent-unseen · chat-tile-status 뿐
+ * 채팅 잎의 탭 점 재료 — 잎(`paneId`)마다 이 창이 본 상태. 잎 모듈이다: 값 import 는 agent-unseen · plan-waiting · chat-tile-status 뿐
  * (`app/agent-status` 가 읽고 `app/chat-tile-live` 가 적는다 — 어느 한쪽에 두면 순환이 선다).
  * 안 봄 표식은 터미널 AI 타일과 같은 표(`agent-unseen`)라 탭을 보는 순간의 지우기를 그대로 받는다.
  */
@@ -40,9 +41,18 @@ export function dropChatTileStatus(paneId: string): void {
   if (paneId in rows) delete rows[paneId];
 }
 
+/** 작업안 승인 대기는 권한 대기와 같은 점(`app/plan-waiting`) */
 export function chatTileStatusOf(paneId: string): AgentStatus | null {
+  if (planWaiting(paneId)) return "permission";
   const r = rows[paneId];
   return r ? chatTileDot({ status: r.status, sending: r.sending, pending: r.pending, bgAgents: r.bgAgents, unseen: hasAgentUnseen(paneId) }) : null;
+}
+
+/** 작업안만 기다리나 — 문구만 가른다(`app/agent-status` 의 `agentPlanWaiting` 과 같은 규칙 · 권한 물음이 먼저) */
+export function chatTilePlanWaiting(paneId: string): boolean {
+  if (!planWaiting(paneId)) return false;
+  const r = rows[paneId];
+  return !r || chatTileDot({ status: r.status, sending: r.sending, pending: r.pending, bgAgents: r.bgAgents, unseen: hasAgentUnseen(paneId) }) !== "permission";
 }
 
 /** 세션 판 AI 카드의 시각 */

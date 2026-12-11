@@ -130,7 +130,12 @@ export interface Operation {
   effect?: DeclaredEffect | null;
   analysis?: PlanAnalysis | null;
   mismatch?: boolean;
+  /** 작업안을 낸 타일 — 없으면(전역 토큰 · 오케스트레이션 · 옛 작업안) 작업안 독에서만 승인한다 */
+  origin?: PlanOrigin | null;
 }
+
+/** Rust `operations::PlanOrigin` — `tile` = 터미널 모양 타일의 세션 스트림 id · `chatTile` = 채팅 타일의 chatId */
+export type PlanOrigin = { kind: "tile"; stream: string } | { kind: "chatTile"; chat: string };
 
 /** Rust `analysis::Effect` */
 export type DeclaredEffect = "read" | "write" | "delete";

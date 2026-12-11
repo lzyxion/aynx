@@ -285,3 +285,24 @@ describe("buildSessionCards — 진행 중 서브 에이전트 수 (docs/log/202
     expect(by.get("pane-s")).toBe(0);
   });
 });
+
+describe("buildSessionCards — 작업안 승인 대기", () => {
+  it("감싸개 셸(로고 없음)도 AI 카드 · 입력 대기 · plan 표식은 권한 대기일 때만", () => {
+    const b = board(
+      { rows: [tile({ streamId: "w", status: "running" }), tile({ streamId: "r" }), tile({ streamId: "x", connected: false })] },
+      {
+        agents: new Map([
+          agent("pane-w", "permission", { ai: null, plan: true }),
+          agent("pane-r", "running", { plan: true }),
+          agent("pane-x", "permission", { plan: true }),
+        ]),
+      },
+    );
+    const by = Object.fromEntries(b.groups[0].cards.map((c) => [c.key, [c.kind, c.state, c.agentStatus, c.plan ?? false, c.ai]]));
+    expect(by).toEqual({
+      w: ["ai", "input", "permission", true, null],
+      r: ["ai", "running", "running", false, "claude"],
+      x: ["ai", "off", null, false, "claude"],
+    });
+  });
+});

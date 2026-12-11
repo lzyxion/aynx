@@ -40,7 +40,7 @@ export function forwardPlans(ask: PlansAsk): void {
     .catch(() => {});
 }
 
-/** 검토 카드가 이것을 보고 물러난다 — 같은 작업안의 승인 단추가 두 벌이 되지 않게 */
+/** 작업안이 지금 보이나 — 결과 알림(`app/operation-notify`)이 이것을 보고 토스트를 건너뛴다 */
 export function plansShown(): boolean {
   if (isRemote && mobileOverlay() === "plans") return true;
   return chatDockAvailable() && chatDockOpen() && chatDockSection() === "plans";

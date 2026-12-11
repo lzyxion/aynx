@@ -447,7 +447,7 @@ async fn auto_never_approves_db_targets() {
     };
     // 훑기는 DB 작업안을 후보로 고르지 않는다.
     let pending: Vec<operations::Operation> = p.ops.lock().unwrap().values().cloned().collect();
-    assert!(operations::auto::candidates(&pending, &Default::default(), &Default::default(), &open, |_| false).is_empty());
+    assert!(operations::auto::candidates(&pending, &Default::default(), &open, |_| false).is_empty());
     let mut called = 0;
     operations::auto::sweep_with(&p, &open, Delegation::default, |_| {
         called += 1;

@@ -7,7 +7,7 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { relativeTime } from "$lib/notifications";
-  import { bannerAria, bannerTitle, bannerView, type BannerItem } from "$lib/agent-banners";
+  import { bannerAria, bannerAwaits, bannerTitle, bannerView, type BannerItem } from "$lib/agent-banners";
   import { displayCombo, effectiveCombo } from "$lib/keybindings";
   import { settings } from "$lib/settings.svelte.js";
   import {
@@ -141,7 +141,9 @@
 
   const message = (item: BannerItem) =>
     t(
-      item.kind === "permission"
+      item.kind === "plan"
+        ? "app.agent.banner.plan"
+        : item.kind === "permission"
         ? "app.agent.banner.permission"
         : item.kind === "failed"
           ? "app.agent.banner.failed"
@@ -151,7 +153,9 @@
     );
   const pillText = (item: BannerItem) =>
     t(
-      item.kind === "permission"
+      item.kind === "plan"
+        ? "app.agent.banner.pill.plan"
+        : item.kind === "permission"
         ? "app.agent.banner.pill.permission"
         : item.kind === "failed"
           ? "app.agent.banner.pill.failed"
@@ -195,7 +199,7 @@
           <button
             type="button"
             class="pill"
-            class:permission={item.kind === "permission"}
+            class:permission={bannerAwaits(item.kind)}
             data-banner-pill
             title={t("app.agent.banner.expand")}
             onclick={() => expandAgentBanner(item.id)}
@@ -214,7 +218,7 @@
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <div
             class="card"
-            class:permission={item.kind === "permission"}
+            class:permission={bannerAwaits(item.kind)}
             role="group"
             aria-label={bannerAria(item, t("app.agent.name.generic"))}
             onkeydown={(ev) => onKey(ev, item)}
@@ -248,13 +252,13 @@
             <button
               type="button"
               class="act btn btn-sm"
-              class:btn-primary={item.kind === "permission"}
-              class:btn-secondary={item.kind !== "permission"}
+              class:btn-primary={bannerAwaits(item.kind)}
+              class:btn-secondary={!bannerAwaits(item.kind)}
               data-banner-open
               title={goKeyTip}
               onclick={() => openAgentBanner(item.id)}
             >
-              {t(item.kind === "permission" ? "app.agent.banner.go" : "app.agent.banner.view")}
+              {t(bannerAwaits(item.kind) ? "app.agent.banner.go" : "app.agent.banner.view")}
             </button>
             <button
               type="button"
@@ -392,6 +396,9 @@
   }
   .status.permission {
     background: var(--accent);
+  }
+  .status.plan {
+    background: var(--warn);
   }
   .status.failed {
     background: var(--err);

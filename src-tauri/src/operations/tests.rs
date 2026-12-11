@@ -1398,7 +1398,7 @@ fn declare_marks_lines_stronger_than_declared() {
         1,
         None,
     );
-    let decl = |effect| Declaration { summary: "s".into(), effect, requested_by: None, target_labels: Default::default() };
+    let decl = |effect| Declaration { summary: "s".into(), effect, requested_by: None, target_labels: Default::default(), origin: None };
     let op = declare(&mut map, "op-l", decl(analysis::Effect::Read)).unwrap();
     assert!(op.mismatch);
     let over: Vec<bool> = op.analysis.as_ref().unwrap().lines.iter().map(|l| l.over).collect();

@@ -127,21 +127,21 @@
     <div bind:this={actionsEl} class="actions" data-chat-tile-perm-actions>
       <button
         type="button"
-        class="btn btn-secondary btn-sm"
-        data-chat-tile-plan-keep
-        data-key-hint={keys ? "2" : undefined}
-        aria-keyshortcuts={keys ? "Control+2" : undefined}
-        disabled={busy}
-        onclick={keep}>{t("pane.chatTile.plan.keep")}</button
-      >
-      <button
-        type="button"
         class="btn btn-primary btn-sm"
         data-chat-tile-plan-approve
         data-key-hint={keys ? "1" : undefined}
         aria-keyshortcuts={keys ? "Control+1" : undefined}
         disabled={busy}
         onclick={() => ondecide("allow", null)}>{t("pane.chatTile.plan.approve")}</button
+      >
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        data-chat-tile-plan-keep
+        data-key-hint={keys ? "2" : undefined}
+        aria-keyshortcuts={keys ? "Control+2" : undefined}
+        disabled={busy}
+        onclick={keep}>{t("pane.chatTile.plan.keep")}</button
       >
     </div>
   </div>

@@ -11,7 +11,6 @@
   import { OPERATION_POLL_MS, OpsController } from "$lib/console/ops-controller.svelte";
   import { listen, type UnlistenFn } from "./ipc";
   import type { OperationProgress, OperationStateEvent } from "$lib/operations";
-  import { setHumanConfirming } from "$lib/app/auto-approve.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { Key } from "$lib/i18n/keys";
 
@@ -62,15 +61,8 @@
     ops.exitSide = exitSide;
   });
 
-
   const ELAPSED_TICK_MS = 30_000;
   let now = $state(Date.now());
-
-  // 자동 승인(`app/auto-approve.svelte.ts`)이 사람이 확인 중인 위험 카드를 가로채면 안 된다.
-  $effect(() => {
-    setHumanConfirming(ops.confirming);
-    return () => setHumanConfirming(null);
-  });
 
   $effect(() => {
     if (!visible) return;

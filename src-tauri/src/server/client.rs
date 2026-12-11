@@ -323,8 +323,6 @@ async fn run_loop() {
                         json!({ "replaced": prev != welcome.server_pid }),
                     );
                 }
-                // 새 서버일 수 있다 — 서버 자동 승인이 사람이 연 카드를 건드리지 않게 검토 중 집합을 다시 알린다.
-                tauri::async_runtime::spawn(super::ai_proxy::push_reviewing());
                 let _ = reader.await;
                 set_conn(None);
                 park_while_stopping().await;

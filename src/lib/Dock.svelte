@@ -39,6 +39,7 @@
   import { shortcutTitle } from "$lib/status-items";
   import { isRemote } from "$lib/app/window.svelte.js";
   import { pendingCount } from "$lib/app/pending-plans.svelte.js";
+  import { bannerAwaits } from "$lib/agent-banners";
   import {
     agentBannerBadge,
     agentBannerItems,
@@ -309,7 +310,7 @@
   const alertUrgent = $derived(pendingCount() > 0 || agentBannerBadge().urgent);
 
   const canReadAll = $derived(
-    agentBannerItems().some((b) => b.kind !== "permission") || notificationList().some((e) => !e.read),
+    agentBannerItems().some((b) => !bannerAwaits(b.kind)) || notificationList().some((e) => !e.read),
   );
 
   /** 권한 물음 · 승인 대기는 남는다 — 답해야 풀린다 */

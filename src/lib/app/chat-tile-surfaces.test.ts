@@ -16,10 +16,12 @@ vi.mock("$lib/app/tabs.svelte.js", () => ({
   paneFocusedAt: () => 0,
   revealPane: () => false,
 }));
-vi.mock("$lib/app/chat-tile-status.svelte.js", () => ({ chatTileStatusOf: (id: string) => state.chat.get(id) ?? null }));
+vi.mock("$lib/app/chat-tile-status.svelte.js", () => ({ chatTileStatusOf: (id: string) => state.chat.get(id) ?? null, chatTilePlanWaiting: () => false }));
 vi.mock("$lib/app/local-home.svelte.js", () => ({ localHomeDir: () => state.home }));
 vi.mock("$lib/app/agent-status.svelte.js", () => ({
   agentKindOf: () => state.kind,
+  agentDotPane: () => false,
+  agentPlanWaiting: () => false,
   agentStatusOf: () => null,
   agentTurnBusy: () => state.busy,
   isLiveAgentPane: () => false,

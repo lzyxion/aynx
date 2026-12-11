@@ -161,6 +161,9 @@ const stub = (remote, sc = false, agy = false) => `
   { const realNow = Date.now.bind(Date); window.__skew = 0; Date.now = () => realNow() + window.__skew; }
   if (sessionStorage.getItem('h.reload') && sessionStorage.getItem('h.ws')) window.__workspaceSeed = JSON.parse(sessionStorage.getItem('h.ws'));
   window.__ctChan = null; window.__ctIdx = 0; window.__ctSeq = 0;
+  // 작업안 대기 — list_operations 의 답(review-card-harness 가 갈아 끼운다) · 승인 · 거절은 그 줄을 걷는다
+  window.__ops = { pending: [], recent: [] };
+  const dropOp = (id) => { const op = window.__ops.pending.find((o) => o.operationId === id) ?? null; window.__ops = { pending: window.__ops.pending.filter((o) => o.operationId !== id), recent: window.__ops.recent }; return op; };
   // 자원 표본 — 장면이 __resTiles 를 바꾼 순간이 표본 시각이다(서버처럼 since 뒤의 것만 돌려준다)
   { let resTiles; Object.defineProperty(window, '__resTiles', { configurable: true, get: () => resTiles, set: (v) => { resTiles = v; window.__resAt = Date.now(); } }); }
   // 리로드 장면의 스냅숏 덧칸 — 서버 표가 리로드를 넘어 쥔 값
@@ -212,7 +215,7 @@ const stub = (remote, sc = false, agy = false) => `
     list_group_meta: {}, list_host_meta: {}, list_snippets: [], list_forwards: [],
     session_stats: { bytes: 0 }, local_cwd: null, report_session: null, update_session_context: null,
     push_session_block: null, drop_session: null, send_input: null, reap_window_sessions: null, session_log_path: null,
-    list_operations: { pending: [], recent: [] }, audit_runs: [],
+    audit_runs: [],
     audit_status: { running: true, written: 0, failed: 0, lastOkAt: 0, dir: '' },
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
@@ -332,6 +335,9 @@ const stub = (remote, sc = false, agy = false) => `
         // 도구 줄 묶기는 끈다 — 이 하네스들은 도구 줄을 하나씩 본다. 묶음은 project-start-harness 가 본다
         ai: { start_dir: 'C:\\\\src\\\\proj', fold_tools: false } });
       if (cmd === 'mirror_request') return Promise.resolve(null);
+      if (cmd === 'list_operations') return Promise.resolve(window.__ops);
+      if (cmd === 'reject_operation') { const op = dropOp(args.operationId); return Promise.resolve(op && { ...op, state: 'rejected' }); }
+      if (cmd === 'approve_operation') { const op = dropOp(args.operationId); return Promise.resolve(op && { ...op, state: 'approved' }); }
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
       if (cmd === 'plugin:event|unlisten') return Promise.resolve();
       return (cmd in answers) ? Promise.resolve(answers[cmd]) : Promise.reject(new Error('stub: ' + cmd));

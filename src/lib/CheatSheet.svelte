@@ -191,6 +191,11 @@
           },
         ]
       : []),
+    // 작업안 카드의 고정 키(`PlanReviewCard`) — 채팅 · 터미널 타일 공통이라 채팅 타일 설정과 관계없이 늘 싣는다
+    {
+      title: t("commands.cheatsheet.plan.title"),
+      rows: [fixed("commands.cheatsheet.plan.approve", [k("Ctrl+1")]), fixed("commands.cheatsheet.plan.reject", [k("Ctrl+2")])],
+    },
     // 카드 답의 고정 키(`chat-tile/chat-tile-card-keys.ts`) — 채팅 타일이 켜져 있을 때만
     ...(settings.chatTile
       ? [

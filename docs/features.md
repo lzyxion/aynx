@@ -84,7 +84,7 @@ English · [한국어](features.ko.md)
   per tile, and are never execution targets.
 - An AI proposes a task plan (command + targets); you approve it in the app, and it runs as a sequential canary rollout with an audit log.
 - Approval cards show the AI's summary and declared effect next to the app's own analysis of the raw command;
-  if the declared effect is weaker, the card turns red and asks for a second click.
+  if the declared effect is weaker, the card turns red to warn you.
 - Auto-approval policy with allow patterns and argument-aware command bundles (pipes are opt-in).
 - Database connections get their own AI permission (Off, Schema, Read, Ask, YOLO). The AI reads through
   a separate read-only connection; writes are only drafts that you approve.

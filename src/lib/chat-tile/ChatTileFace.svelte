@@ -31,6 +31,8 @@
    * - 입력 칸 아랫줄은 왼쪽 = 보여 주는 것(`[+]` · 맥락 · 백그라운드), 오른쪽 = 고르는 것(권한 모드 · 모델) + 보내기 — 사이드 채팅과 같은 자리.
    * - Esc 는 고정 키 — 열린 층이 먼저 받고, 턴 · 카드 대기 중에는 쓰던 글을 남기고 정지한다. 쉬는 중에는 한 번에 글만 지우고 빈 칸에서 두 번 누르면 되감기를 연다.
    *   카드 답의 고정 키(`Ctrl+숫자` · `Ctrl+Enter`)는 가장 최근 대기 카드 하나(`keyCard`)가 면에 직접 걸어 받는다 — 같은 층에 비켜 선다.
+   * - 이 타일이 낸 작업안의 승인 카드(`ChatTilePlanReview`)는 다른 카드와 따로 선다 — 포커스 · 입력 칸과 얽히지 않는다(`PlanReviewCard` 머리말).
+   *   카드 키는 대기 카드(`keyCard`)가 없고 펼쳐 있을 때만 받는다(`planKeys`).
    */
   import { onDestroy, tick, untrack } from "svelte";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
@@ -58,6 +60,9 @@
   import ChatTileRewindCard from "$lib/chat-tile/ChatTileRewindCard.svelte";
   import ChatTileRewindPicker from "$lib/chat-tile/ChatTileRewindPicker.svelte";
   import ChatTileReviewCard from "$lib/chat-tile/ChatTileReviewCard.svelte";
+  import ChatTilePlanReview from "$lib/chat-tile/ChatTilePlanReview.svelte";
+  import { tilePlans } from "$lib/app/plan-tiles.svelte.js";
+  import { veilVisible } from "$lib/app/veil.svelte.js";
   import ChatTileGoalCard from "$lib/chat-tile/ChatTileGoalCard.svelte";
   import ChatTileGoalBar from "$lib/chat-tile/ChatTileGoalBar.svelte";
   import ChatTileMcpPopover from "$lib/chat-tile/ChatTileMcpPopover.svelte";
@@ -93,6 +98,7 @@
   import { chatTileEsc, chatTileEscInput } from "$lib/chat-tile/chat-tile-esc";
   import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
   import { cardHintController } from "$lib/chat-tile/chat-tile-card-keys";
+  import { planCardTakesKeys } from "$lib/plan-tiles";
   import { tabOfPane } from "$lib/app/tabs.svelte.js";
   import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
   import { openUsageView } from "$lib/app/usage-view.svelte.js";
@@ -278,13 +284,18 @@
   const ERR_NOTICES = new Set(["compact-failed", "review-failed", "goal-failed", "mcp-status-failed"]);
   /** 되감기 카드는 꼬리 끝 카드 줄로 선다 — 권한 카드처럼 대화 칸 높이까지 묶인다 */
   const REWIND_ROW = "rewind-card";
+  /** 이 타일이 낸 작업안의 승인 카드 — 대기하는 동안 대화 맨 끝(끼워 넣은 글 뒤에도)에 붙어 AI 가 말을 더 써도 아래에 남는다 · 가림막 아래에는 없다 */
+  const PLAN_ROW = "plan-review";
+  const planOps = $derived(tilePlans(target.paneId));
   const rows = $derived.by<LiveRow[]>(() => {
-    if (!st) return [];
+    const plan: LiveRow[] = planOps.length > 0 && !veilVisible() ? [{ key: PLAN_ROW, item: null }] : [];
+    if (!st) return plan;
     const out = tailRows(st);
     if (live?.rewindAsk) out.push({ key: REWIND_ROW, item: null });
     if (reviewOpen) out.push({ key: `${REVIEW_ROW}-${reviewOpen.gen}`, item: null });
     if (goalOpen) out.push({ key: `${GOAL_ROW}-${goalOpen.gen}`, item: null });
     out.push(...queuedRows(live?.queued ?? []));
+    out.push(...plan);
     return out;
   });
   /** 끼워 넣은 글 — 읽힐 때까지 대화 맨 끝(카드 뒤에도) · 보통 말풍선 꼴에 흐림만 */
@@ -460,6 +471,10 @@
   });
   /** 이 타일의 메뉴 · 풍선이나 앱 전역 층이 떠 있으면 카드 키는 그쪽에 비켜 선다(Esc 와 같은 층) */
   const cardKeyBlocked = (ev: KeyboardEvent) => surfaceOpen || appEscapeLayerOpen(ev.target);
+  let planCollapsed = $state(false);
+  const planKeys = $derived(
+    planCardTakesKeys({ shown: planOps.length > 0 && !planCollapsed, veiled: veilVisible(), touch: phone, otherCard: keyCard !== null }),
+  );
   /** 단추의 번호(`theme.css` 의 `data-card-keys-shown`) — 이 면에 포커스가 있고 `Ctrl` 을 누르고 있는 동안만. 면의 캡처에서 키를 본다 */
   let cardKeysShown = $state(false);
   const cardHint = cardHintController((on) => (cardKeysShown = on));
@@ -1490,7 +1505,7 @@
   }
 
   function onFaceKeyCapture(ev: KeyboardEvent): void {
-    cardHint.keydown(ev, keyCard !== null && !cardKeyBlocked(ev));
+    cardHint.keydown(ev, (keyCard !== null || planKeys) && !cardKeyBlocked(ev));
     if (ev.key !== "Escape") {
       escArmAt = null;
       return;
@@ -1583,7 +1598,9 @@
 
 {#snippet card(key: string)}
   {@const e = byKey.get(key)}
-  {#if reviewOpen && key === `${REVIEW_ROW}-${reviewOpen.gen}`}
+  {#if key === PLAN_ROW}
+    <ChatTilePlanReview ops={planOps} touch={phone} keys={planKeys} keyBlocked={cardKeyBlocked} bind:collapsed={planCollapsed} />
+  {:else if reviewOpen && key === `${REVIEW_ROW}-${reviewOpen.gen}`}
     <ChatTileReviewCard
       draft={reviewOpen.draft}
       busy={working}

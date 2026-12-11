@@ -666,8 +666,6 @@ async fn serve_conn(stream: BoxStream, peer: Peer, shared: Arc<Shared>) {
     // 보는 창이 없다 — 볼트를 잠근다(창 0개 = 정지: HTTP 티켓은 지우지 않는다 · GUI kill 대비 · `vault_ops` 머리말).
     if count == 0 {
         super::vault_ops::lock(&shared.plane, crate::vault::LockReason::WindowsZero, "no clients");
-        // 검토 카드를 열어 둔 사람도 없다 — 서버 자동 승인이 그 작업안을 더는 건너뛰지 않는다.
-        shared.ai.ops.auto.clear_reviewing();
     }
     let _ = shared.events.send(("clients".into(), json!({ "count": count })));
 }

@@ -1,5 +1,6 @@
-import { agentKindOf, agentStatusOf, isLiveAgentPane } from "$lib/app/agent-status.svelte.js";
-import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
+import { agentDotPane, agentKindOf, agentPlanWaiting, agentStatusOf } from "$lib/app/agent-status.svelte.js";
+import { chatTilePlanWaiting, chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
+import { displayName } from "$lib/app/titles.svelte.js";
 import { localReportedFolder, reportedCwd } from "$lib/app/pane-cwd.svelte.js";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { remoteHomeOf } from "$lib/app/remote-home.svelte.js";
@@ -25,20 +26,23 @@ export function dockAgentPanes(): DockAgentPane[] {
           host: null,
           start: pane.chat.cwd.trim() || null,
           current: null,
+          ...(chatTilePlanWaiting(pane.id) ? { plan: true } : {}),
         });
         continue;
       }
       if (pane.kind !== "local" && (pane.kind !== "ssh" || pane.adhoc || !pane.alias?.trim())) continue;
+      // 감싸개 셸에서 손으로 띄운 CLI 도 작업안을 기다리면 선다(`agentDotPane`)
+      if (!agentDotPane(pane)) continue;
       const kind = agentKindOf(pane);
-      if (kind === null || !isLiveAgentPane(pane)) continue;
       const local = pane.kind === "local";
       out.push({
         id: pane.id,
-        name: aiDisplayName(kind) ?? kind,
+        name: kind ? (aiDisplayName(kind) ?? kind) : displayName(pane),
         state: agentStatusOf(pane),
         host: local ? null : (pane.alias?.trim() ?? null),
         start: pane.cwd?.trim() || null,
         current: local ? localReportedFolder(pane) : reportedCwd(pane.id)?.trim() || null,
+        ...(agentPlanWaiting(pane) ? { plan: true } : {}),
       });
     }
   }

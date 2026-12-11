@@ -14,6 +14,7 @@ import { ACTIONS, displayCombo, effectiveCombo } from "$lib/keybindings";
 import { showNotice } from "$lib/app/notice";
 import { startAutoApprove } from "$lib/app/auto-approve.svelte.js";
 import { startPendingPlans } from "$lib/app/pending-plans.svelte.js";
+import { startPlanTiles } from "$lib/app/plan-tiles.svelte.js";
 import { openPlans, openPlansAt, setPlansView } from "$lib/app/plans.svelte.js";
 import { openRunInHistory } from "$lib/app/run-history.svelte.js";
 import { loadUserTermThemes } from "$lib/app/term-themes.svelte.js";
@@ -169,9 +170,11 @@ export async function boot(): Promise<void> {
   if (isMainWindow) void noticeLocalHookRefresh();
   if (isMainWindow) void noticeOrphanedRuns();
   requestWorkspaceStatus();
-  // 다음 셋은 주 창 · 원격 창에서만 — 분리 창까지 걸면 사유 · 알림이 창 수만큼 운다. 원격 창은 다른 기기의 사람 눈이라 건다(원격 승인)
+  // 자동 승인 · 결과 알림은 주 창 · 원격 창에서만 — 분리 창까지 걸면 사유 · 알림이 창 수만큼 운다. 원격 창은 다른 기기의 사람 눈이라 건다(원격 승인)
   if (isMainWindow || isRemote) startAutoApprove();
-  if (isMainWindow || isRemote) startPendingPlans();
+  // 보조(분리) 창은 목록만 읽는다 — 그 창 타일의 승인 카드가 본다(OS 알림 · 메신저 · 첫 시드 알림 없음)
+  startPendingPlans({ quiet: !(isMainWindow || isRemote) });
+  startPlanTiles();
   if (isMainWindow || isRemote) startOperationNotify({ remote: isRemote });
   // 원격 기기 페어링 [허용] 은 메인 PC 주 창의 사람만 — 관문은 주 창에만 이벤트를 보낸다
   if (isMainWindow) startRemotePair();

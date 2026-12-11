@@ -22,8 +22,8 @@ import {
 import type { DbPlan } from "$lib/operations";
 
 /**
- * 화면 아래 가운데 검토 대기 카드의 **내용 판정** (docs/log/2026-09-27-review-popup-card.md ·
- * 앞선 판 docs/log/2026-09-22-review-card.md).
+ * 작업안 승인 카드(타일 안 `PlanReviewCard`)의 **내용 판정** (docs/log/2026-12-11-plan-card-in-tile.md ·
+ * 앞선 판 docs/log/2026-09-27-review-popup-card.md · docs/log/2026-09-22-review-card.md).
  *
  * 가림막 갈래를 여기서 보는 이유: 헤드리스 하네스로 가림막을 세우려면 볼트 스텁까지
  * 통째로 끌고 와야 하는데, 정작 판정은 불리언 하나가 가르는 이 순수 함수다.
@@ -387,17 +387,13 @@ describe("approvalRisk — 검토 카드 · 작업안 카드의 같은 판정", 
 });
 
 /**
- * "승인은 명령 전문이 보이는 자리에서만"(10-22) — 잘린 채 펼치지 않은 명령의 첫 [승인]은 펼치기, 그다음이 승인(위험이면 확인 상태).
+ * "승인은 명령 전문이 보이는 자리에서만"(10-22) — 잘린 채 펼치지 않은 명령의 첫 [승인]은 펼치기, 그다음이 승인.
+ * 위험이어도 두 번 눌러 확인하는 단계는 없다(12-11 사용자 결정).
  */
-describe("approveStep — 잘린 명령은 먼저 펼친다 · 두 번을 넘지 않는다", () => {
-  it("잘림 + 안전 → reveal · 잘림 + 위험 → arm(펼치기 겸함) · 다 보임 + 안전 → approve · 다 보임 + 위험 → arm → approve", () => {
-    expect(approveStep({ hidden: true, risky: false, armed: false })).toBe("reveal");
-    expect(approveStep({ hidden: true, risky: true, armed: false })).toBe("arm");
-    // 확인 상태에서 다시 접었다면 승인 전에 다시 펼친다
-    expect(approveStep({ hidden: true, risky: true, armed: true })).toBe("reveal");
-    expect(approveStep({ hidden: false, risky: false, armed: false })).toBe("approve");
-    expect(approveStep({ hidden: false, risky: true, armed: false })).toBe("arm");
-    expect(approveStep({ hidden: false, risky: true, armed: true })).toBe("approve");
+describe("approveStep — 잘린 명령은 먼저 펼친다 · 다 보이면 곧장 승인", () => {
+  it("잘림 → reveal · 다 보임 → approve", () => {
+    expect(approveStep({ hidden: true })).toBe("reveal");
+    expect(approveStep({ hidden: false })).toBe("approve");
   });
 });
 

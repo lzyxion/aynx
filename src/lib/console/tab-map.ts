@@ -125,6 +125,7 @@ export function auxTabDotInput(cells: readonly MapCell[]): TabDotInput {
       state: c.agentStatus,
       subagents: c.subagents,
       paneId: c.paneId ?? undefined,
+      plan: c.plan,
     }));
   const shells = cards.filter((c) => c.kind !== "ai");
   const statusOf = (c: SessionCard) => (c.state === "running" || c.state === "fail" ? c.state : null);

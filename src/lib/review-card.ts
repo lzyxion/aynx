@@ -1,5 +1,5 @@
 /**
- * 화면 아래 가운데 검토 대기 카드의 내용 — 숫자와 열쇠만 돌려주고 글자는 화면이 `t()` 로 만든다.
+ * 작업안 승인 카드(타일 안 `PlanReviewCard` · 작업안 독 `PlanList`)의 판정과 내용 — 숫자와 열쇠만 돌려주고 글자는 화면이 `t()` 로 만든다.
  * `veiled`(가림막)는 개수만 말한다 — 지나가는 사람에게 AI 가 하려던 것을 보이지 않게 명령문 · 제목 · 대상 · 단추 칸 자체가 없다.
  */
 
@@ -23,7 +23,7 @@ export type ReviewCardModel =
       op: Operation;
       index: number;
       total: number;
-      /** 고른 것과 따로 싣는다 — 접힘 다시 펴기 · 위험 확인 해제의 조건은 "머리가 바뀌었다" 다 */
+      /** 고른 것과 따로 싣는다 — 펼침 · 펼치기 안내를 거두는 조건은 "머리가 바뀌었다" 다 */
       headId: string;
       /** 자문일 뿐 권위는 백엔드 게이트다 */
       risk: "safe" | "dangerous";
@@ -230,16 +230,14 @@ export function shownSep(sep: CommandLine["sep"]): string | null {
   return sep === "&&" || sep === "||" || sep === "&" ? sep : null;
 }
 
-export type ApproveStep = "reveal" | "arm" | "approve";
+export type ApproveStep = "reveal" | "approve";
 
 /**
- * 원칙 "승인은 명령 전문이 보이는 자리에서만"(`ReviewCard.svelte` 머리말) — 잘린 채면 첫 누름은 펼치기다.
- * 위험이면 확인 상태가 펼치기를 겸해 어느 경우든 두 번을 넘지 않는다.
+ * 원칙 "승인은 명령 전문이 보이는 자리에서만"(`PlanReviewCard.svelte` 머리말) — 잘린 채면 첫 누름은 펼치기다.
+ * 위험은 표시(판정 띠 · 단추 색)만 가른다 — 두 번 눌러 확인하는 단계는 없다(12-11 사용자 결정).
  */
-export function approveStep(s: { hidden: boolean; risky: boolean; armed: boolean }): ApproveStep {
-  if (s.risky && !s.armed) return "arm";
-  if (s.hidden) return "reveal";
-  return "approve";
+export function approveStep(s: { hidden: boolean }): ApproveStep {
+  return s.hidden ? "reveal" : "approve";
 }
 
 export function hasUnboundedWrite(op: Operation): boolean {

@@ -16,6 +16,8 @@ export interface DockAgentPane {
   start: string | null;
   /** 셸이 마지막으로 알려 준 폴더 — 로컬은 이 PC 의 경로로 옮긴 값 */
   current: string | null;
+  /** 작업안 승인 대기 — 상태는 `permission` 그대로, 문구만 가른다(`$lib/tab-dot` 과 같다) */
+  plan?: boolean;
 }
 
 export interface DockFolder {
@@ -38,6 +40,7 @@ export interface DockDotAgent {
   name: string;
   state: AgentStatus | null;
   place?: string | null;
+  plan?: boolean;
 }
 
 const sameHost = (a: string | null, b: string | null) =>
@@ -104,23 +107,25 @@ export function placeOf(
 }
 
 export function dockDot(agents: readonly DockDotAgent[], tr: Tr): DockDot | null {
-  const facts = new Map<string, { state: AgentStatus; name: string; place: string | null; count: number; order: number }>();
+  const facts = new Map<string, { state: AgentStatus; name: string; place: string | null; plan: boolean; count: number; order: number }>();
   for (const a of agents) {
     if (a.state === null) continue;
     const place = a.place ?? null;
-    const key = JSON.stringify([place, a.state, a.name]);
+    const plan = a.plan === true && a.state === "permission";
+    const key = JSON.stringify([place, a.state, plan, a.name]);
     const cur = facts.get(key);
     if (cur) cur.count++;
-    else facts.set(key, { state: a.state, name: a.name, place, count: 1, order: facts.size });
+    else facts.set(key, { state: a.state, name: a.name, place, plan, count: 1, order: facts.size });
   }
   if (facts.size === 0) return null;
+  // 같은 단이면 권한 물음이 작업안보다 앞
   const list = [...facts.values()].sort(
-    (a, b) => AGENT_STATUS_RANK[a.state] - AGENT_STATUS_RANK[b.state] || a.order - b.order,
+    (a, b) => AGENT_STATUS_RANK[a.state] - AGENT_STATUS_RANK[b.state] || Number(a.plan) - Number(b.plan) || a.order - b.order,
   );
   const label = list
     .map((f) => {
       const name = f.count > 1 ? `${f.name} ×${f.count}` : f.name;
-      const fact = tr(`app.tabs.dot.agent.${f.state}`, { name });
+      const fact = tr(f.plan ? "app.tabs.dot.agent.plan" : `app.tabs.dot.agent.${f.state}`, { name });
       return f.place ? tr("app.dock.dot.place", { place: f.place, fact }) : fact;
     })
     .join(" · ");
@@ -151,17 +156,17 @@ export function projectDots(
     const f = placeOf(pane, folders, homeOf);
     if (!f) continue;
     const list = byProject.get(f.projectId) ?? [];
-    list.push({ name: pane.name, state: pane.state, place: f.label });
+    list.push({ name: pane.name, state: pane.state, place: f.label, plan: pane.plan });
     byProject.set(f.projectId, list);
     if (f.main ?? f.worktree === null) {
       const ml = byMain.get(f.projectId) ?? [];
-      ml.push({ name: pane.name, state: pane.state });
+      ml.push({ name: pane.name, state: pane.state, plan: pane.plan });
       byMain.set(f.projectId, ml);
     }
     if (f.worktree !== null) {
       const key = worktreeDotKey(f.projectId, f.worktree);
       const wl = byWorktree.get(key) ?? [];
-      wl.push({ name: pane.name, state: pane.state });
+      wl.push({ name: pane.name, state: pane.state, plan: pane.plan });
       byWorktree.set(key, wl);
     }
   }
@@ -188,7 +193,7 @@ export function hostDots(panes: readonly DockAgentPane[], tr: Tr): Record<string
     if (pane.host === null) continue;
     const key = pane.host.trim().toLowerCase();
     const list = by.get(key) ?? [];
-    list.push({ name: pane.name, state: pane.state });
+    list.push({ name: pane.name, state: pane.state, plan: pane.plan });
     by.set(key, list);
   }
   const out: Record<string, DockDot> = {};
@@ -215,7 +220,7 @@ export function groupDot(
   for (const pane of panes) {
     if (pane.host === null) continue;
     const name = inside.get(pane.host.trim().toLowerCase());
-    if (name !== undefined) agents.push({ name: pane.name, state: pane.state, place: name });
+    if (name !== undefined) agents.push({ name: pane.name, state: pane.state, place: name, plan: pane.plan });
   }
   return dockDot(agents, tr);
 }

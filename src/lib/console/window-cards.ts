@@ -6,8 +6,8 @@
 
 import { auxAgentTiles, auxPaneWorkspaces } from "$lib/app/workspace-status.svelte.js";
 import { residentWindowTabs } from "$lib/app/tabs.svelte.js";
-import { agentKindOf, agentSignalsOf, agentStatusOf, agentTurnStartedAt } from "$lib/app/agent-status.svelte.js";
-import { chatTileStatusOf, chatTileTimeOf } from "$lib/app/chat-tile-status.svelte.js";
+import { agentDotPane, agentKindOf, agentPlanWaiting, agentSignalsOf, agentStatusOf, agentTurnStartedAt } from "$lib/app/agent-status.svelte.js";
+import { chatTilePlanWaiting, chatTileStatusOf, chatTileTimeOf } from "$lib/app/chat-tile-status.svelte.js";
 import { displayTabTitle } from "$lib/app/titles.svelte.js";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { worktreesOf } from "$lib/app/projects.svelte.js";
@@ -60,6 +60,7 @@ export function windowSessionCards(tr: Tr): WindowCards {
           place: placeOf({ ...pane, kind: "local", cwd: pane.chat.cwd }),
           tabTitle: title,
           ai: pane.chat.cli,
+          plan: chatTilePlanWaiting(pane.id),
         });
         continue;
       }
@@ -69,7 +70,8 @@ export function windowSessionCards(tr: Tr): WindowCards {
       const cwd = reportedCwd(pane.id) ?? pane.cwd ?? null;
       if (cwd) cwds.set(pane.id, cwd);
       const ai = agentKindOf(pane);
-      if (ai === null) continue;
+      // 감싸개 셸에서 손으로 띄운 CLI 도 작업안을 기다리는 동안은 AI 카드다(`agentDotPane`)
+      if (ai === null && !agentDotPane(pane)) continue;
       agents.set(pane.id, {
         paneId: pane.id,
         status: agentStatusOf(pane),
@@ -78,6 +80,7 @@ export function windowSessionCards(tr: Tr): WindowCards {
         place: placeOf(pane),
         tabTitle: title,
         ai,
+        plan: agentPlanWaiting(pane),
       });
     }
   }

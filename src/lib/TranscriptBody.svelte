@@ -214,6 +214,10 @@
   /** `null` = 전부 */
   let cut = $state<number | null>(null);
   const shown = $derived(cut === null ? items : items.slice(0, cut));
+  /** 기록도 말 줄도 없이 카드만 선 대화(새 채팅 타일의 작업안 꼬리 카드) — 대화가 있을 때처럼 칸 바닥(입력 칸 바로 위)에 붙인다 */
+  const cardsOnly = $derived(
+    !loading && items.length === 0 && live.length > 0 && live.every((r) => !r.item) && (notes.length === 0 || !noteCard),
+  );
 
   const noteUser = $derived(new Set(notes.filter((n) => n.user).map((n) => n.key)));
 
@@ -842,7 +846,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="body" class:column class:chat class:avatars={!!agentHead} tabindex="0" bind:this={bodyEl} data-viewer-body onscroll={() => bodyEl && (stuck = atBottom(bodyEl))}>
+<div class="body" class:column class:chat class:avatars={!!agentHead} class:cards-only={cardsOnly} tabindex="0" bind:this={bodyEl} data-viewer-body onscroll={() => bodyEl && (stuck = atBottom(bodyEl))}>
   <div class="col" bind:this={colEl}>
     {#if loading}
       <p class="quiet" data-viewer-loading>{t("board.viewer.loading")}</p>
@@ -946,6 +950,16 @@
   .body.column .col {
     max-width: 760px;
     margin: 0 auto;
+  }
+
+  /* 위쪽 자동 여백으로 바닥에 붙인다 — 넘치면 0 이 되어 스크롤은 그대로(`justify-content: flex-end` 는 위로 넘친 몫을 못 굴린다) */
+  .body.cards-only {
+    display: flex;
+    flex-direction: column;
+  }
+  .body.cards-only > .col {
+    width: 100%;
+    margin-top: auto;
   }
 
   .quiet {

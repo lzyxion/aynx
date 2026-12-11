@@ -42,8 +42,10 @@ export const board: Record<keyof typeof koBoard, string> = {
   "card.state.off": "Disconnected",
   "card.agent.permission": "Waiting for permission",
   "card.agent.finished": "Finished",
+  "card.agent.plan": "Waiting for plan approval",
   "card.ai.permission": "Asking for permission",
   "card.ai.permission.at": "Asking for permission · {when}",
+  "card.ai.plan": "Waiting for plan approval",
   "card.ai.turn": "Turn in progress",
   "card.ai.turn.for": "Turn in progress · {when}",
   "card.ai.finished.at": "Turn finished · {when}",
@@ -281,11 +283,9 @@ export const board: Record<keyof typeof koBoard, string> = {
   "plan.expires.title": "Review expiry (Settings › Auto-approval)",
   "plan.reject": "Reject",
 
-  // ── Validate line · warning for risky commands ──
+  // ── Validate line ──
   "confirm.validate": "Validate: {command}",
   "confirm.validate.title": "On the canary target after it succeeds · must exit 0 before the rest",
-  "confirm.warn":
-    "⚠ This command needs attention. It runs on the first target first and continues to the rest only if that succeeds. It may be hard to undo.",
 
   // ── Execution view ──
   "exec.heading": "Runs",

@@ -45,3 +45,14 @@ describe("global workspace raw dots", () => {
     expect(mergeWorkspaceDots({}, [raw], tr).A?.winner).toMatchObject({ source: "agent", state: "finished" });
   });
 });
+
+describe("작업안 승인 대기 — 창 사이에도 문구 표식만 싣는다", () => {
+  it("이긴 점이 작업안이면 raw 에 plan · 합칠 때 문구가 이어진다", () => {
+    const local = workspaceDots([tab("a", "A")], {}, { a: [{ name: "bash", state: "permission", plan: true }] }, {}, tr);
+    expect(rawWorkspaceDots(local)).toEqual({ A: { source: "agent", state: "permission", plan: true } });
+    const merged = mergeWorkspaceDots({}, [rawWorkspaceDots(local)], tr);
+    expect(merged.A?.label).toBe("app.tabs.dot.agent.plan");
+    const both = mergeWorkspaceDots({}, [rawWorkspaceDots(local), { A: { source: "agent", state: "permission" } }], tr);
+    expect(both.A?.winner).not.toHaveProperty("plan");
+  });
+});

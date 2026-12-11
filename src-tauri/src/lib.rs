@@ -252,7 +252,6 @@ pub fn run() {
                 let leaving = server::proxy::QUITTING.load(std::sync::atomic::Ordering::SeqCst);
                 let event = reap::destroyed_event(leaving);
                 reap::spawn_reap(window.app_handle(), window.label(), event);
-                server::ai_proxy::forget_reviewing_window(window.label());
                 remote::alerts::forget_window(window.label());
                 presence::forget_window(window.label());
                 let _ = window.app_handle().emit(server::sessions::DETACHED_CHANGED, ());
@@ -523,7 +522,6 @@ pub fn run() {
             operations::approval::approve_operation,
             policy::explain::test_auto_approval,
             operations::approval::cancel_operation,
-            server::ai_proxy::set_reviewing_operations,
             server::ai_proxy::take_unseen_operation_results,
             server::orchestration_proxy::orchestration_pause,
             server::orchestration_proxy::orchestration_resume,

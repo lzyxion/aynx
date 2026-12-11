@@ -47,8 +47,10 @@ export const board = {
   "card.state.off": "끊김",
   "card.agent.permission": "권한 대기",
   "card.agent.finished": "완료",
+  "card.agent.plan": "작업안 승인 대기",
   "card.ai.permission": "권한을 묻고 있습니다",
   "card.ai.permission.at": "권한을 묻고 있습니다 · {when}",
+  "card.ai.plan": "작업안 승인을 기다립니다",
   "card.ai.turn": "턴 진행 중",
   "card.ai.turn.for": "턴 진행 중 · {when}",
   "card.ai.finished.at": "턴이 끝났습니다 · {when}",
@@ -290,11 +292,9 @@ export const board = {
   "plan.expires.title": "검토 대기 만료 (설정 › 자동 승인)",
   "plan.reject": "거절",
 
-  // ── 검증 줄 · 위험 명령의 확인 경고(검토 카드 · 작업안 카드) ───────────────────
+  // ── 검증 줄(검토 카드 · 작업안 카드) ───────────────────
   "confirm.validate": "검증: {command}",
   "confirm.validate.title": "canary 뒤 같은 대상에서 · exit 0 이어야 나머지로",
-  "confirm.warn":
-    "⚠ 주의가 필요한 명령입니다. 첫 대상에서 먼저 실행되고, 성공해야 나머지로 이어집니다. 되돌리기 어려울 수 있습니다.",
 
   // ── 실행 뷰 (승인된/도는/끝난 작업안의 결과 행렬) ───────────────────────────
   "exec.heading": "실행",

@@ -330,44 +330,6 @@ pub async fn mcp_calls() -> Result<Value, String> {
 // 서버 자동 승인과의 짝
 // ---------------------------------------------------------------------------
 
-/// 창마다 사람이 지금 검토 카드를 열어 둔 작업안 — 서버 자동 승인이 그 합집합을 건너뛴다.
-static REVIEWING: LazyLock<Mutex<std::collections::HashMap<String, Vec<String>>>> = LazyLock::new(Default::default);
-
-fn reviewing_union() -> Vec<String> {
-    let map = REVIEWING.lock().unwrap_or_else(|e| e.into_inner());
-    let mut ids: Vec<String> = map.values().flatten().cloned().collect();
-    ids.sort();
-    ids.dedup();
-    ids
-}
-
-/// 실패는 삼킨다 — 다음 변화·재연결이 다시 보낸다.
-pub(crate) async fn push_reviewing() {
-    let _ = call(Grade::Write, "ops_reviewing", json!({ "ids": reviewing_union() })).await;
-}
-
-/// 승인 등급이 아니다(쓰기 — 자동 승인을 **막는** 쪽이다).
-#[tauri::command]
-pub async fn set_reviewing_operations(window: tauri::WebviewWindow, ids: Vec<String>) -> Result<(), String> {
-    {
-        let mut map = REVIEWING.lock().unwrap_or_else(|e| e.into_inner());
-        if ids.is_empty() {
-            map.remove(window.label());
-        } else {
-            map.insert(window.label().to_string(), ids);
-        }
-    }
-    push_reviewing().await;
-    Ok(())
-}
-
-pub(crate) fn forget_reviewing_window(label: &str) {
-    let had = REVIEWING.lock().unwrap_or_else(|e| e.into_inner()).remove(label).is_some();
-    if had {
-        tauri::async_runtime::spawn(push_reviewing());
-    }
-}
-
 /// 꺼내면 비워진다.
 #[tauri::command]
 pub async fn take_unseen_operation_results() -> Result<Value, String> {

@@ -1,4 +1,4 @@
-// 작업안 칸의 상태와 손잡이 — `$effect`(폴링 · 이벤트 구독 · `setHumanConfirming`)는 여기 없고 `PlansView.svelte` 에 있다.
+// 작업안 칸의 상태와 손잡이 — `$effect`(폴링 · 이벤트 구독)는 여기 없고 `PlansView.svelte` 에 있다.
 // 승인 · 거절 · 취소는 Tauri 명령(`$lib/operations`)뿐이다 — MCP 는 여기 닿지 않는다(AI 가 스스로 실행을 트리거하지 못하게).
 import {
   approveOperation,
@@ -204,22 +204,13 @@ export class OpsController {
     this.executions = { ...this.executions, [e.operationId]: { ...v, state: e.state } };
   }
 
-  // ── 승인 ── 검토 카드 `ReviewCard` 와 같은 판정(`approveStep`) — 위험 명령은 첫 누름이 확인 상태, 둘째가 승인
-  /** 자동 승인이 이 카드를 가로채지 않게 `setHumanConfirming` 에도 알린다(`PlansView`) */
-  confirming = $state<string | null>(null);
-
-  /** 채운 강조를 입는 [실행 승인] 은 화면에 하나뿐이고 위험 명령은 입지 않는다 — 표시만 가른다(승인 논리는 그대로) */
-  primaryOpId = $derived.by<string | null>(() => {
-    if (this.confirming !== null) return null;
-    return this.operations.find((o) => approvalRisk(o) !== "dangerous")?.operationId ?? null;
-  });
-
-  arm(operationId: string): void {
-    this.confirming = operationId;
-  }
+  // ── 승인 ── 타일 안 승인 카드 `PlanReviewCard` 와 같은 판정(`approveStep`)
+  /** 채운 강조를 입는 [승인] 은 화면에 하나뿐이고 위험 명령은 입지 않는다 — 표시만 가른다(승인 논리는 그대로) */
+  primaryOpId = $derived.by<string | null>(
+    () => this.operations.find((o) => approvalRisk(o) !== "dangerous")?.operationId ?? null,
+  );
 
   async doApprove(op: Operation): Promise<void> {
-    this.confirming = null;
     const targets: Record<string, TargetResult> = {};
     for (const t of op.targets) targets[t] = pendingResult();
     this.executions = { ...this.executions, [op.operationId]: { op, state: "approved", targets } };

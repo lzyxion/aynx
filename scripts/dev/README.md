@@ -833,37 +833,24 @@ node scripts/dev/status-signals-harness.mjs <prefix>   # <prefix>-status-signals
   2026-10-24 End-4 알약부터 `notify` 는 늘 서는 알약 단추이고 `auto-approve` · `keep-awake` 는 그 안의 표시 span 이다(누를 수 없다).
 - `✦` 의 "연결됨" 은 진짜 시계(60초 창)라, 도장은 **포커스 직전에** 다시 찍는다(툴팁은 이름만 — 경과 초는 싣지 않는다).
 
-## review-card-harness.mjs — 화면 아래 가운데 검토 대기 카드 (그 자리에서 승인)
+## review-card-harness.mjs — 작업안 승인 카드는 부른 타일 안에 (2026-12-11)
 
-`status-signals-harness.mjs` 의 사본 — 먹이는 칸은 하나다(`window.__ops` = `list_operations`
-의 답, 재조회는 **창 포커스**로 깨운다). 스텁의 `approve_operation`·`reject_operation` 은 그 작업안을
-목록에서 빼고, `window.__approveFails` 에 문자열을 넣으면 그 사유로 승인을 거부한다.
-docs/log/2026-09-27-review-popup-card.md (앞선 판 docs/log/2026-09-22-review-card.md). **기본 포트가
-vite 1438 · CDP 9270** 이다(1420/9222 는 개발 앱의 것).
+`chat-tile-kit.mjs` 의 스텁 위 — 먹이는 칸은 `window.__ops`(`list_operations` 의 답, 재조회는 **창 포커스**로 깨운다).
+키트의 `approve_operation` · `reject_operation` 은 그 작업안을 목록에서 뺀다. 작업안의 `origin` 은 잎에서 맞춘다
+(터미널 = `historyStreamId ?? id` · 채팅 = chatId). 러너로만 돌린다:
+`node scripts/dev/run-harness.mjs review-card-harness.mjs <outdir> --size 1280x860`
+→ `review-card-term-fab.png` · `-fab-{dark,light}.png`(+ `-zoom.png` — 칩 둘레 3배) · `-term-open.png` · `-term-fab-2.png` · `-term-risky.png` · `-chat-tail.png` · `-chat-strip.png`.
 
-```bash
-npx vite --port 1438 --strictPort
-"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --remote-debugging-port=9270   --user-data-dir=%TEMP%/edge-aynx-review --window-size=1200,800 http://localhost:1438/
-PAGE_PORT=1438 node scripts/dev/review-card-harness.mjs <outdir> 9270
-# <outdir>/review-card-one.png · -many.png · -danger.png · -left.png · -veiled.png
-```
-
-- 시나리오 열둘: ① 대기 0 → 카드도 토스트 기둥도 없다 · ② 안전 작업안 하나 — 명령 **전문**(줄바꿈 그대로)·
-  제목·사유·경로·검증·대상 둘(canary 하나), 아래 상태바 **바로 위**(틈 ≤ 24px) 본문 가운데 · 폭 560 ·
-  ③ 셋 + 13 KB·대상 8 — `1 / 3`·‹ ›(끝에서 꺼짐)·명령 상자가 **정확히 열 줄**에서 안쪽 스크롤·
-  "대상 8 ▾" 펼침·보던 것이 사라지면 `1 / 2`(맨 앞으로) · ④ **포커스** — xterm 숨은 textarea 에
-  포커스를 둔 채 [거절]을 **`Input.dispatchMouseEvent` 로** 누르면 포커스가 그대로이고, 이어 친 Enter 가
-  승인도 거절도 부르지 않는다 · ⑤ 안전 승인 한 번 = `approve_operation{manual}` · ⑥ 위험(`rm -rf`) —
-  첫 클릭은 무장만(`확인했습니다 — 실행`·경고 줄), ›‹ 와 Escape 가 풀고, 두 번째 클릭에 **한 번** 나간다 ·
-  ⑦ 승인 거부 → 오른쪽 위 토스트(`승인 거부: …`), 카드와 단추는 그대로 · ⑧ 접기 한 줄 · 새 머리가
-  다시 편다 · ⑧-b [나중에](2026-11-13) — 대기 둘을 모두 치움(승인 · 거절 없음) · 새 작업안이 오면 그것만 카드로 · 대기가 비면 치운 표도 빈다 · ⑨ 대시보드 작업안·에이전트 칸에서 물러나고 세션 칸에서 선다 · ⑩ 왼쪽 상태바
-  (`loadSettings` 로 옮긴다) — 띠 오른쪽·본문 안 · ⑪ 가림막 — 카드는 그리지 않고 가림막 요약의 알약(`[data-veil-reviews]`)에 개수만(2026-10-28 잠금 화면 통일) · 가림막 z 115 ·
-  ⑫ 잡히지 않은 예외·콘솔 오류 0.
-- **④ 는 `element.click()` 으로는 의미가 없다** — 프로그램 클릭은 애초에 포커스를 옮기지 않는다.
-  진짜 마우스 이벤트여야 `mousedown` 의 기본 동작(포커스 이동)을 카드가 막는지 본다.
-- 부팅은 시작 화면이라 터미널이 없다 — ④ 앞에서 `openInNewTab(newLocalPane())` 으로 로컬 셸 탭을 연다.
-- 가림막·대시보드·설정은 앱 모듈 인스턴스(`importApp`)를 직접 부른다. 모듈이 많아 리소스 타이밍
-  버퍼(기본 250)를 넘으므로 스텁 첫 줄에서 `setResourceTimingBufferSize(10000)` 한다.
+- ① 부른 타일이 없는 작업안(`origin` 없음 · 못 찾는 스트림) — 카드 · 띠 · 칩 없음, 상태 줄 종 배지에 수만
+- ② 터미널 타일 몸 오른쪽 아래 16px 안쪽에 44px 칩(배지 = 대기 수 · 이름표 "작업안 승인 대기 n건" · 닫힌 채) · xterm 판 · 몸 크기가 칩 전후로 같고 `resize_session` 이 없다 ·
+  칩 색(다크 · 라이트 — `data-theme` 만 바꾼다) = 런처 독 짝(면 `--m3-secondary-container` · 아이콘 `--m3-on-secondary-container` · 배지 `--accent` + `--on-accent`) · 대비(아이콘 ≥ 3 · 배지 글자 ≥ 4.5)
+- ③ 칩 — 진짜 마우스로 눌러도 xterm 포커스가 남는다 · 카드가 칩 위로(오른쪽 끝 맞춤 · 폭 min(430, 몸 − 32)) · Aynx 검토 표지 · [나중에] 없음
+- ④ xterm 포커스의 Esc 는 무시 · 칩을 다시 누르면 닫힘 · 카드 안 포커스의 Esc 는 닫힘 · ⑤ 둘이면 배지 2 · [거절] → `reject_operation` 하나 · 다음 작업안 · 마지막 거절이면 칩째 걷힘 ·
+  위험 작업안 — [실행 승인]이 처음부터 `danger-solid` · 확인 경고 없음 · 한 번 누르면 `approve_operation{manual}` 하나
+- ⑥ 채팅 타일 — 입력 칸 위 꼬리 카드(펼침) · ⌄ → 한 줄 띠 · [보기] → 카드 · 카드 안 포커스의 Esc → 접힘
+- ⑦ [실행 승인](입력 칸 포커스 · 진짜 마우스) → `approve_operation{manual}` 하나 · 포커스 그대로 · ⑧ 콘솔 오류 0
+- **포커스 단언은 `element.click()` 으로는 의미가 없다** — 키트의 `clickAt`(진짜 마우스)으로 눌러야 `mousedown` 을 막는지 본다.
+- 폰 배치(`touch` — 48px 칩 · 두 칸 44px 단추)는 이 판에 없다.
 
 ## run-notify-harness.mjs — 작업안 실행 결과 알림 (토스트 · 알림 센터 · OS 알림 · 가림막)
 
@@ -933,14 +920,14 @@ PAGE_PORT=1441 node scripts/dev/run-history-harness.mjs <outdir> 9273
 
 `run-history-harness.mjs` 의 스텁 그대로(작업안 대기 둘을 먹인다). 러너로만 돌린다:
 `node scripts/dev/run-harness.mjs plans-dock-harness.mjs <outdir> --size 1400x900`
-→ `dock-plans.png` · `dock-chat.png` · `phone-plans.png` · `remote-plans-dock.png`.
+→ `dock-plans.png` · `dock-chat.png` · `dock-plans-risky.png` · `phone-plans.png` · `remote-plans-dock.png`.
 
 - ① `openPlans` → 채팅 독 + 작업안 갈래(탭 트리에 작업안 타일 없음) · 갈래 칸(독 폭 전체 알약 · 34px · 고른 칸 `--accent-soft`) ·
-  작업안 칸 배지 = 승인 대기 수(aria-label 에도) · 머리줄 '작업안' · 📌 · ✕ 만 · 검토 카드는 물러난다
+  작업안 칸 배지 = 승인 대기 수(aria-label 에도) · 머리줄 '작업안' · 📌 · ✕ 만 · 부른 타일이 없는 작업안은 타일 카드가 없다
 - ② 채팅 갈래 — 머리줄(제목 ▾ · +) · 작업안 배지는 남음 · `plansShown` 거짓 · `aynx:dock` 의 `chatSection`
-- ③ `togglePlans` · `toggleChatDock` 의 갈래 규칙 · ④ `openPlansAt` → 작업안 갈래의 그 카드
+- ③ `togglePlans` · `toggleChatDock` 의 갈래 규칙 · ④ `openPlansAt` → 작업안 갈래의 그 카드 · 위험 작업안의 [실행 승인]은 처음부터 `danger-solid` · 한 번 누르면 `approve_operation{manual}` 하나
 - ⑤ 원격 폰 흉내(`sessionStorage` 표식 → `window.__AYNX_REMOTE__` · 390x844) — 전체 화면 덮개 · 보기 탭 두 칸 반반 · 거절/승인 44 ·
-  휴대폰 '뒤로'(`history.back`) = 닫기 · 시트의 작업안 줄 → 덮개 · ⑥ 원격 데스크톱 폭 — 주 창과 같은 채팅 독의 작업안 갈래(덮는 판 없음 —
+  휴대폰 '뒤로'(`history.back`) = 닫기 · 시트의 작업안 줄 → 덮개 · 부른 타일이 없는 작업안은 폰에도 카드가 없다 · ⑥ 원격 데스크톱 폭 — 주 창과 같은 채팅 독의 작업안 갈래(덮는 판 없음 —
   2026-11-13) · ⑦ 예외 0(`stub:` 거절 제외)
 
 ## remote-chat-dock-harness.mjs — 원격 웹 창의 사이드 채팅 (2026-11-01)
@@ -1080,7 +1067,7 @@ vite 1434 · CDP 9250** 다.
 ```bash
 npx vite --port 1434 --strictPort
 "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --remote-debugging-port=9250   --user-data-dir=%TEMP%/edge-aynx-toast --window-size=1200,800 http://localhost:1434/
-PAGE_PORT=1434 node scripts/dev/toast-harness.mjs <outdir> 9250   # toast-stack.png · -light.png · toast-with-card.png (카드는 2026-09-27 부터 기둥 밖 아래 가운데)
+PAGE_PORT=1434 node scripts/dev/toast-harness.mjs <outdir> 9250   # toast-stack.png · -light.png · toast-with-card.png (⑤ 는 터미널 타일의 작업안 칩 — 2026-12-11)
 ```
 
 - 토스트는 **앱 모듈 인스턴스**(`/lib/toast.svelte.ts`)로 밀어 넣고, 표본은 한 `evaluate` 안에서
