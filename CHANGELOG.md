@@ -12,6 +12,10 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+### What's new
+
+- **Android app**: **Update** now opens the new APK in your browser. When the download finishes, tap its notification to install it. The app no longer asks for permission to install apps, which made Google Play Protect block it.
+
 ## [0.1.16] - 2026-12-11
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and reopening running tmux sessions needs the new one.

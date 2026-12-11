@@ -1,5 +1,7 @@
 /**
- * Aynx 폰 앱의 앱 안 업데이트 — 원격 창 쪽 상태. 알리기만 한다. 내려받기 · 설치는 사람이 [업데이트]를 누를 때만(사용자 결정 2026-12-10).
+ * Aynx 폰 앱의 업데이트 알림 — 원격 창 쪽 상태. 알리기만 한다(사용자 결정 2026-12-10).
+ * [업데이트]는 그 판의 APK 주소를 `openUrl` 로 연다 — 앱 안에서는 바깥 브라우저가 받고, 사람이 받기 완료 알림을 눌러 설치한다
+ * (사용자 결정 2026-12-12 · 앱에 설치 권한을 두지 않는다 · docs/invariants.md 전문 13).
  * 판정은 `mobile/app-update`, 앱과의 이음매는 `browser/device-update` 다. 폰 앱이 아닌 곳에서는 아무것도 보이지 않는다.
  * 메인 PC 버전은 `getVersion()` 이다 — 원격 창에서는 폴리필이 관문 ws `hello` 의 메인 PC 버전을 돌려준다.
  */
@@ -10,40 +12,24 @@ import { t } from "$lib/i18n/i18n.svelte.js";
 import { toast } from "$lib/toast.svelte.js";
 import { isRemote } from "$lib/ipc";
 import { veilVisible } from "$lib/app/veil.svelte.js";
-import { mobileLayout } from "$lib/app/mobile.svelte.js";
-import { openMobileSettings } from "$lib/app/mobile-sheets.svelte.js";
-import {
-  cancelDeviceUpdate,
-  DEVICE_UPDATE_EVENT,
-  deviceApp,
-  deviceBridge,
-  deviceUpdateState,
-  startDeviceUpdate,
-} from "$lib/browser/device-update";
+import { DEVICE_UPDATE_EVENT, deviceApp, deviceBridge } from "$lib/browser/device-update";
 import {
   addShown,
+  apkUrl,
   appRow,
-  failText,
-  RELEASES_URL,
   SHOWN_KEY,
   shouldToast,
   shownList,
   SKIP_KEY,
-  updateView,
   type AppRow,
-  type AppUpdateView,
   type DeviceAppSeen,
-  type DeviceUpdateState,
 } from "$lib/mobile/app-update";
 
 let bridge = $state(false);
 let app = $state<DeviceAppSeen>(undefined);
 let pc = $state<string | null>(null);
-let state = $state<DeviceUpdateState | null>(null);
 let skipped = $state<string | null>(null);
 let started = false;
-/** 이 페이지에서 사람이 [업데이트]를 눌렀다 — 폰 배치가 아닐 때 실패를 토스트로 알릴지 */
-let startedHere: string | null = null;
 
 function readStore(store: () => Storage, key: string): string | null {
   try {
@@ -65,10 +51,6 @@ export function appUpdateRow(): AppRow {
   return appRow({ bridge, app, pc });
 }
 
-export function appUpdateView(): AppUpdateView {
-  return updateView(appUpdateRow(), state);
-}
-
 /** 원격 창만 · 부팅 뒤 한 번 */
 export function startAppUpdate(): void {
   if (!isRemote || started) return;
@@ -85,7 +67,7 @@ export function startAppUpdate(): void {
     // 가림막이 걷힌 뒤에 띄운다
     $effect(() => {
       const row = appUpdateRow();
-      if (veilVisible() || (row.kind !== "available" && row.kind !== "manual")) return;
+      if (veilVisible() || row.kind !== "available") return;
       const shown = shownList(readStore(() => sessionStorage, SHOWN_KEY));
       if (!shouldToast(row, skipped, shown)) return;
       writeStore(() => sessionStorage, SHOWN_KEY, addShown(shown.join(","), row.version));
@@ -95,58 +77,32 @@ export function startAppUpdate(): void {
 }
 
 function read(): void {
-  const before = state;
   bridge = deviceBridge();
   app = deviceApp();
-  state = deviceUpdateState();
-  if (startedHere !== null && !mobileLayout() && state?.phase === "failed" && before?.phase !== "failed" && state.version === startedHere) {
-    startedHere = null;
-    toast.error(t(failText(state.reason ?? "network")));
-  }
 }
 
-function announce(row: Extract<AppRow, { kind: "available" | "manual" }>): void {
+function announce(row: Extract<AppRow, { kind: "available" }>): void {
   const title = t("app.mobile.appUpdate.toast.title", { version: row.version });
-  const sub = row.kind === "available" ? t("app.update.toast.available.sub", { current: row.current }) : undefined;
+  const sub = row.current === null ? undefined : t("app.update.toast.available.sub", { current: row.current });
   toast.info(sub ? `${title} · ${sub}` : title, {
     ms: 15000,
     tag: "app-update",
     notice: { icon: "download", tone: "accent", title, sub },
     actions: [
-      { label: t("app.mobile.appUpdate.update"), run: () => updateFromToast(), id: "app-update-go", primary: true },
+      { label: t("app.mobile.appUpdate.update"), run: () => openAppApk(), id: "app-update-go", primary: true },
       { label: t("app.update.toast.later"), run: () => {}, id: "app-update-later" },
     ],
   });
 }
 
-/** 폰 배치는 앱 업데이트 화면으로. 아니면(태블릿 등 넓은 배치 — 그 화면이 없다) 바로 받기 · 옛 앱은 릴리스 페이지 */
-function updateFromToast(): void {
-  if (mobileLayout()) {
-    openMobileSettings("app-update");
-    return;
-  }
+/** 사람이 [업데이트]를 누른 그 자리에서만 부른다(토스트 · 앱 업데이트 화면) */
+export function openAppApk(): void {
   const row = appUpdateRow();
-  if (row.kind === "available") beginAppUpdate();
-  else if (row.kind === "manual") openReleasePage();
-}
-
-/** 사람이 [업데이트] · [다시 시도]를 누른 그 자리에서만 부른다 */
-export function beginAppUpdate(): void {
-  const row = appUpdateRow();
-  if (row.kind !== "available") return;
-  startedHere = row.version;
-  startDeviceUpdate(row.version);
-}
-
-export function cancelAppUpdate(): void {
-  cancelDeviceUpdate();
+  const url = row.kind === "available" ? apkUrl(row.version) : null;
+  if (url) void openUrl(url).catch(() => {});
 }
 
 export function skipAppVersion(version: string): void {
   skipped = version;
   writeStore(() => localStorage, SKIP_KEY, version);
-}
-
-export function openReleasePage(): void {
-  void openUrl(RELEASES_URL).catch(() => {});
 }

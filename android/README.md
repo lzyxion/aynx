@@ -170,51 +170,18 @@ Forward those ports too: `adb reverse tcp:47824 tcp:47824` and the same for 4782
 
 ## App update
 
+The app does not download or install anything itself, and it declares no install permission
+(`REQUEST_INSTALL_PACKAGES` and the like). With one, Google Play Protect blocks the app as harmful.
+
 The remote window compares the app's version (`app` in the bridge's `state` reply) with the main PC's and offers an update
-only when the main PC is newer. Nothing happens until the person presses **Update**: the page then sends `update-start` with
-the version number, and `AppUpdater.kt` downloads
-`https://github.com/lzyxion/aynx/releases/download/v<version>/Aynx_<version>_android.apk` into `cache/update/`. It follows
-redirects by hand, only to `github.com` or `*.githubusercontent.com` over https, at most 5 times, and stops at 200 MB.
+only when the main PC is newer. **Update** opens
+`https://github.com/lzyxion/aynx/releases/download/v<version>/Aynx_<version>_android.apk` like any other outside link:
+`window.open` goes through `PopupCatcher` to the phone's browser. The browser downloads it, and the person taps the
+download notification to install it with Android's installer.
 
-Before installing, it checks that the APK's package name is this app's, its `versionName` is the requested version, its
-`versionCode` is higher than the installed one and its signing certificates are the same as the installed app's. Then it
-installs with a `PackageInstaller` session that asks for no user action (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`, API 31+).
-Android may still show its confirmation once (for example the first time, to allow installing from Aynx). The app shows it
-right away when it is in front, otherwise when you return to it. Android closes the app when the update is installed.
-The address and checks are `AppUpdate.kt` (unit tested).
-
-Only release builds update themselves (`update:true`). A debug build (`io.github.lzyxion.aynx.dev`) reports its version
-with `update:false`, because the release APK cannot replace it.
-
-### Rehearsing on an emulator
-
-Debug builds can replace each other, so the download, the checks and the install can be rehearsed without a release.
-Two Gradle properties exist for this and only debug builds read them:
-
-- `-Paynx.updateTestBase=http://127.0.0.1:<port>/stub/update` downloads from that loopback address instead of GitHub
-  and makes the debug build report `update:true`.
-- `-Paynx.versionOverride=x.y.z` builds with that version instead of the one in `package.json`.
-
-```
-# the build to install, and a higher one to serve as Aynx_0.1.16_android.apk
-./gradlew assembleDebug -Paynx.updateTestBase=http://127.0.0.1:8787/stub/update
-./gradlew assembleDebug -Paynx.updateTestBase=http://127.0.0.1:8787/stub/update -Paynx.versionOverride=0.1.16
-
-AYNX_STUB_APK_DIR=<folder with the higher APK> node android/dev/stub-gateway.mjs 8787
-adb reverse tcp:8787 tcp:8787
-```
-
-Connect the installed app to `http://127.0.0.1:8787` and use the `update.start(버전)` button of the stub page.
-`AYNX_STUB_APK_SLOW=1` sends the APK slowly, for the progress events and cancel. What the emulator showed (API 36):
-
-- The first time, Android says installing from this source is not allowed. After **Settings** and "Allow from this
-  source" it returns with "Do you want to update this app?".
-- After that the update installs with no confirmation, also when the app went to the background during the download.
-- Google Play Protect may ask to scan an app it has not seen. "Don't install app" ends as `failed` / `canceled`.
-- The app is closed and not opened again.
-
-A rehearsal does not cover the real GitHub address or APKs signed with the release key. Those need a signed release
-build installed on a device and a published release with a higher version.
+`app.update` is `true` for release builds only. A debug build (`io.github.lzyxion.aynx.dev`) reports its version with
+`update:false`, because the release APK cannot replace it, and the page shows the version only. The stub page's
+**앱 버전 (app)** button shows what the app reported.
 
 ## Page bridge
 

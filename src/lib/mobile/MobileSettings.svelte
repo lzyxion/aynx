@@ -291,15 +291,11 @@
           </div>
         </div>
         <!-- Aynx 폰 앱 안에서만(다리가 없으면 none). 권할 것이 있을 때만 누를 수 있다 -->
-        {#if appRow.kind === "available" || appRow.kind === "manual"}
+        {#if appRow.kind === "available"}
           <button type="button" class="row link" data-app-version={appRow.kind} onclick={() => go("app-update")}>
             <span class="row-text">
               <span class="row-name">{t("app.mobile.appUpdate.row")}</span>
-              <span class="row-sub"
-                >{appRow.kind === "available"
-                  ? t("app.mobile.appUpdate.row.available", { version: appRow.version })
-                  : t("app.mobile.appUpdate.row.manual")}</span
-              >
+              <span class="row-sub">{t("app.mobile.appUpdate.row.available", { version: appRow.version })}</span>
             </span>
             <UiIcon name="chevron" size={16} />
           </button>

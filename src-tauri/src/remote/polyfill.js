@@ -3,7 +3,7 @@
 // 앱 명령의 문은 관문 `remote/deny.rs` 하나다 — 여기서는 재확인 표 받기와 `NOOP` 만 한다.
 // 재확인 암호는 `POST /remote/reauth` 몸으로만 간다 — ws 프레임에 싣지 않는다.
 // 앱 껍데기 절의 메시지 모양은 Android 앱의 다리(`android/app/src/main/java/io/github/lzyxion/aynx/Bridge.kt` 머리말)와 맞춘다.
-// 프런트가 보는 것은 `__AYNX_DEVICE__`(saveBlob · share · alerts · app · update) 와 `aynx-device-share` · `aynx-device-update` 이벤트뿐이다.
+// 프런트가 보는 것은 `__AYNX_DEVICE__`(saveBlob · share · alerts · app) 와 `aynx-device-share` · `aynx-device-update` 이벤트뿐이다.
 // 브라우저에서는 모두 없다.
 "use strict";
 (() => {
@@ -592,8 +592,8 @@
     // 앱이 턴 완료 · 권한 대기 · 작업안 승인 대기를 관문 알림 길로 직접 받는다. 첫 `state` 답에서 정해진다.
     let deviceAlerts = false;
     // 앱 버전 `{version, update}` — `state` 전에는 undefined, `app` 을 보내지 않는 앱(0.1.15)이면 null.
+    // `update` = 릴리스 빌드라 Release APK 로 덮어 깔 수 있다. 앱은 설치하지 않고, 프런트가 APK 주소를 `opener|open_url` 로 바깥 브라우저에 연다.
     let deviceApp;
-    let updateState = null;
     // `hello` 답 바로 뒤에 오면 앱 스크립트가 아직 듣지 않는다. 읽기가 끝난 뒤에 알린다(프런트도 뜰 때 한 번 읽는다).
     const ring = (name) => {
       const fire = () => window.dispatchEvent(new Event(name));
@@ -613,21 +613,11 @@
         const a = m.app;
         deviceApp = a && typeof a === "object" && typeof a.version === "string" ? { version: a.version, update: a.update === true } : null;
         ring("aynx-device-update");
-        if (deviceApp && deviceApp.update) post({ t: "update-peek", id: nextShellId++ });
       }
       if (m.t === "state" || m.t === "notify-asked") takePerm(m.notify);
       else if (m.t === "share-ready") {
         ring("aynx-device-share");
         return;
-      } else if (m.t === "update") {
-        updateState = {
-          phase: m.phase,
-          version: m.version,
-          received: m.received,
-          total: m.total,
-          reason: m.reason,
-        };
-        ring("aynx-device-update");
       }
       const w = m.id !== undefined ? waits.get(m.id) : undefined;
       const answers = ["notify-asked", "saved", "clip", "cred", "cred-got", "share", "share-chunk"];
@@ -768,18 +758,9 @@
         post({ t: "share-done", sid });
       },
     };
-    // 앱 업데이트 — 사람이 누를 때만 프런트가 부른다. 넘기는 것은 버전 숫자뿐이고 주소는 앱이 짓는다.
-    const update = {
-      start: (version) => post({ t: "update-start", version: String(version) }),
-      cancel: () => post({ t: "update-cancel" }),
-      get state() {
-        return updateState;
-      },
-    };
     window.__AYNX_DEVICE__ = {
       saveBlob,
       share,
-      update,
       get alerts() {
         return deviceAlerts;
       },

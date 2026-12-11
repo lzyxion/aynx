@@ -355,8 +355,8 @@ What the app adds:
   To turn it off, open the app's connection settings (long-press the app icon) and press **Turn off** next to **Unlock with biometrics**.
   Anyone who has your phone and a biometric enrolled on it can open the remote window this way.
 - **App updates.** When the main PC runs a newer Aynx than the app, the remote window tells you once, and **Settings** shows **App version** with the new version.
-  Open it and press **Update**. The app downloads that version's APK from the GitHub release and installs it. Android may ask you to confirm once, and closes the app when it is done.
-  The app installs it only if it is the same app, a newer version and signed with the same key. The app never checks for or downloads updates on its own.
+  Press **Update** and your browser downloads that version's APK from the GitHub release. When it finishes, tap the download notification to install it over the app.
+  The app never checks for updates on its own and cannot install anything itself.
   **Skip this version** stops the notice for that version. The **App version** row stays.
 
 Limits:
@@ -367,5 +367,4 @@ Limits:
 - Only the three alerts above arrive that way. Other notifications (a long command finishing, task plan results, the side chat) arrive only while the app's page is running.
   Android pauses it after about five minutes in the background, and some phones pause it within a minute. For those, use [messenger notifications](messenger.md).
 - When the remote window locks (idle auto-lock or the 12-hour limit), the three alerts above keep arriving. Other notifications stop until you unlock it again.
-- Version 0.1.15 of the app cannot update itself. Install the new APK from the [latest release](https://github.com/lzyxion/aynx/releases/latest) over it once.
-- The update follows the main PC's version. If that version's release is not published yet, the download fails and nothing is installed.
+- The update follows the main PC's version. If that version's release is not published yet, the download fails.

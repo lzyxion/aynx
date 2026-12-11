@@ -79,7 +79,6 @@ import org.json.JSONTokener
  *   ([buildOverlays]). WebView 는 다시 만들지 않는다(연결을 잃는다).
  * - 덮는 화면이 없을 때는 WebView 가 포커스를 쥐어야 한다. 프런트가 `document.hasFocus()` 로 "보고 있는 중" 을 판정한다.
  * - 다른 앱의 공유는 [ShareInbox] 가 쥐기만 하고 페이지가 끌어간다. 앱이 입력 칸에 넣거나 보내는 길은 만들지 않는다.
- * - 앱 업데이트([AppUpdater])는 페이지가 화면에 있을 때 보낸 `update-start` 로만 시작한다. 받는 일은 페이지가 다시 읽혀도 이어진다.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
@@ -120,7 +119,7 @@ class MainActivity : ComponentActivity() {
     private var webPaused = false
 
     private lateinit var shares: ShareInbox
-    /** `hello` 를 보낸 페이지의 답 통로. 요청 없이 먼저 말하는(`share-ready` · `update`) 유일한 곳이라 쥔다 · pageReset 에서 놓는다. */
+    /** `hello` 를 보낸 페이지의 답 통로. 요청 없이 먼저 말하는(`share-ready`) 유일한 곳이라 쥔다 · pageReset 에서 놓는다. */
     private var pageProxy: JavaScriptReplyProxy? = null
     private var announcedSid: Long? = null
     /** pageReset 마다 오른다. 늦게 끝난 공유 답이 바뀐 페이지로 가지 않게. */
@@ -202,8 +201,6 @@ class MainActivity : ComponentActivity() {
         AlertStream.onRefused = { if (!foreground && keepAliveRunning && !pageOpen) stopKeepAlive() }
         shares = ShareInbox.get(this)
         shares.onReady = { announceShare() }
-        AppUpdater.onStatus = { s -> pageProxy?.let { post(it, Bridge.update(s)) } }
-        AppUpdater.onConfirm = { confirm -> foreground && launchConfirm(confirm) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = onBack()
@@ -333,15 +330,6 @@ class MainActivity : ComponentActivity() {
             webPaused = false
         }
         relay?.resume()
-        AppUpdater.takeConfirm()?.let(::launchConfirm)
-    }
-
-    /** Android 의 설치 확인 창. 떠 있을 때만 부른다(백그라운드에서는 막힌다). */
-    private fun launchConfirm(confirm: Intent): Boolean = try {
-        startActivity(confirm)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
     }
 
     override fun onPause() {
@@ -370,8 +358,6 @@ class MainActivity : ComponentActivity() {
         KeepAliveService.onDisconnect = null
         AlertStream.onRefused = null
         shares.onReady = null
-        AppUpdater.onStatus = null
-        AppUpdater.onConfirm = null
         savedUnlock.cancel(silent = true)
         downloads.shutdown()
         fileCallback?.onReceiveValue(null)
@@ -759,7 +745,7 @@ class MainActivity : ComponentActivity() {
                 pageOpen = true
                 lockNoticed = false
                 main.removeCallbacks(lockCheck)
-                post(reply, Bridge.state(Notices.state(this, prefs), prefs.keepAlive, Bridge.AppInfo(BuildConfig.VERSION_NAME, AppUpdater.canSelfUpdate)))
+                post(reply, Bridge.state(Notices.state(this, prefs), prefs.keepAlive, Bridge.AppInfo(BuildConfig.VERSION_NAME, !BuildConfig.DEBUG)))
                 pageProxy = reply
                 announceShare()
             }
@@ -830,10 +816,6 @@ class MainActivity : ComponentActivity() {
                 shares.read(msg.sid, msg.file, msg.at) { data -> if (gen == pageGen) post(reply, Bridge.shareChunk(msg.id, data)) }
             }
             is Bridge.In.ShareDone -> shares.done(msg.sid)
-            // 사람이 화면에서 누른 것만 — 백그라운드의 페이지는 시작하지 못한다
-            is Bridge.In.UpdateStart -> if (foreground) AppUpdater.start(this, msg.version)
-            Bridge.In.UpdateCancel -> AppUpdater.cancel()
-            is Bridge.In.UpdatePeek -> post(reply, Bridge.update(AppUpdater.status(), msg.id))
         }
     }
 

@@ -14,13 +14,13 @@
 // ⑭ 넓은 폭에서 연 설정 창이 폰 폭으로 줄면 닫히고 폰 덮개가 같은 섹션으로 이어받는다 · 다시 넓혀도 설정 창은 안 뜬다 ·
 //   미저장 편집이면 닫기 물음 — [계속 편집] = 설정 창 남음 · [저장 안 함] = 넘어감
 // ⑮ 앱 업데이트 — 다리 없음 = "앱 버전" 줄 없음 · 앱 다리 흉내(`__AYNX_DEVICE__` · 0.1.15 · update:true · 메인 PC 0.1.16) = 토스트 →
-//   [업데이트] = 앱 업데이트 화면 · 줄 "업데이트 있음" → [업데이트] 가 `update-start` 를 그 버전으로 한 번 → 진행 = 막대 · 글 · [취소] →
-//   설치하는 중 = 고리 · 실패 = 상자 + 단추 둘 · [다시 시도] · [건너뛰기] = 첫 화면 · 줄은 남음 → 같은 버전 = "최신"(누를 수 없음) ·
-//   디버그(update:false) = 버전만 · `app` 없는 옛 앱 = [릴리스 페이지 열기]
+//   토스트 [업데이트] = 그 판 APK 주소로 `open_url` 한 번(화면은 그대로) · 줄 "업데이트 있음" → 화면 = 두 줄 · 안내 · 단추 둘 →
+//   [업데이트] = 같은 `open_url` · [건너뛰기] = 첫 화면 · 줄은 남음 → 같은 버전 = "최신"(누를 수 없음) ·
+//   디버그(update:false) = 버전만 · `app` 없는 옛 앱 = 폰 버전 줄 없이 같은 화면 · 같은 APK 주소
 //
 //   node scripts/dev/run-harness.mjs mobile-settings-harness.mjs <outdir> --size 400x844
 //     → <outdir>/ms-<화면>-<폭>.png · ms-security-gate-<폭>.png · ms-security-master-<폭>.png · ms-security-unlock-<폭>.png · ms-wide-master.png · ms-shrink-handover.png
-//       · ms-app-update-{toast,row,available,downloading,installing,failed,latest,manual}.png
+//       · ms-app-update-{toast,row,available,latest,old}.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -598,18 +598,12 @@ check((await appVersionRow()) === null, "⑮ 다리 없음 → 앱 버전 줄 �
 await ev(`(async () => (await ${S}).closeMobileOverlay())()`);
 await sleep(300);
 
-// 앱 다리 흉내 — 폴리필의 `__AYNX_DEVICE__` 와 같은 모양 · 앱에 간 것은 `__updCalls` 에 쌓는다
+// 앱 다리 흉내 — 폴리필의 `__AYNX_DEVICE__` 와 같은 모양(app 만)
+const APK = "https://github.com/lzyxion/aynx/releases/download/v0.1.16/Aynx_0.1.16_android.apk";
+const openedSince = (n) => ev(`JSON.stringify(window.__calls.slice(${n}).filter(c => c[0] === 'plugin:opener|open_url').map(c => c[1]?.url))`);
 await ev(`(() => {
-  window.__updCalls = [];
-  window.__dev = { app: { version: '0.1.15', update: true }, state: null };
-  window.__AYNX_DEVICE__ = {
-    get app() { return window.__dev.app; },
-    update: {
-      start: (v) => window.__updCalls.push(['update-start', v]),
-      cancel: () => window.__updCalls.push(['update-cancel']),
-      get state() { return window.__dev.state; },
-    },
-  };
+  window.__dev = { app: { version: '0.1.15', update: true } };
+  window.__AYNX_DEVICE__ = { get app() { return window.__dev.app; } };
   try { sessionStorage.removeItem('aynx.remote.appUpdateToasted'); localStorage.removeItem('aynx.remote.appUpdateSkipped'); } catch {}
   return true;
 })()`);
@@ -622,9 +616,12 @@ check(
 );
 await sleep(400);
 await shot("ms-app-update-toast.png");
+let calls0 = await ev(`window.__calls.length`);
 await click(`[data-toast-action="app-update-go"]`);
-check(await waitFor(`document.querySelector('.msettings')?.dataset.mobileSettingsView === 'app-update'`, 3000), "⑮ 토스트 [업데이트] → 앱 업데이트 화면");
-await backBtn();
+await sleep(300);
+check((await openedSince(calls0)) === JSON.stringify([APK]), `⑮ 토스트 [업데이트] → APK 주소로 open_url 한 번 ${await openedSince(calls0)}`);
+check((await ev(`!document.querySelector('.msettings')`)) === true, "⑮ 토스트 [업데이트] 는 화면을 바꾸지 않는다");
+await ev(`(async () => (await ${S}).openMobileSettings())()`);
 await waitFor(`document.querySelector('.msettings')?.dataset.mobileSettingsView === 'main'`, 3000);
 await sleep(300);
 let row = await appVersionRow();
@@ -635,46 +632,22 @@ await shot("ms-app-update-row.png");
 await click(`[data-app-version]`);
 await waitFor(`document.querySelector('[data-app-update]')?.dataset.appUpdate === 'available'`, 3000);
 await sleep(300);
-const availText = await ev(`document.querySelector('[data-app-update]').innerText`);
+const updScreen = () =>
+  ev(
+    `JSON.stringify({ text: document.querySelector('[data-app-update]').innerText.replace(/\\n/g, ' / '), acts: [...document.querySelectorAll('[data-app-update] [data-app-update-act]')].map(b => b.dataset.appUpdateAct) })`,
+  ).then(JSON.parse);
+const HINT = "브라우저에서 APK 를 받습니다. 받기가 끝나면 알림을 눌러 설치하세요.";
+const avail = await updScreen();
 check(
-  /Aynx 폰 앱\s*0\.1\.15/.test(availText) && /메인 PC\s*0\.1\.16/.test(availText) && availText.includes("내려받은 뒤 바로 설치합니다. 기기에 따라 Android 확인 창이 한 번 뜹니다."),
-  `⑮ 하위 화면 — 두 줄 · 안내 (${availText.replace(/\n/g, " / ")})`,
+  /Aynx 폰 앱[\s/]*0\.1\.15/.test(avail.text) && /메인 PC[\s/]*0\.1\.16/.test(avail.text) && avail.text.includes(HINT) && JSON.stringify(avail.acts) === '["skip","update"]',
+  `⑮ 하위 화면 — 두 줄 · 안내 · [이 버전 건너뛰기] [업데이트] ${JSON.stringify(avail)}`,
 );
 check((await overflowX()) === 0, "⑮ 앱 업데이트 화면이 가로로 넘치지 않음");
 await shot("ms-app-update-available.png");
+calls0 = await ev(`window.__calls.length`);
 await click(`[data-app-update-act="update"]`);
-await sleep(200);
-check((await ev(`JSON.stringify(window.__updCalls)`)) === JSON.stringify([["update-start", "0.1.16"]]), `⑮ [업데이트] → update-start 0.1.16 한 번 ${await ev(`JSON.stringify(window.__updCalls)`)}`);
-
-await ring(`window.__dev.state = { phase: 'downloading', version: '0.1.16', received: 12400000, total: 31000000, reason: null }`);
-await waitFor(`document.querySelector('[data-app-update]')?.dataset.appUpdate === 'downloading'`, 3000);
-const prog = JSON.parse(
-  await ev(`JSON.stringify({ w: document.querySelector('[data-app-update] .fill')?.style.width, line: document.querySelector('[data-app-update] .line')?.innerText.replace(/\\n/g, ' | '), acts: [...document.querySelectorAll('[data-app-update] [data-app-update-act]')].map(b => b.dataset.appUpdateAct) })`),
-);
-check(prog.w === "40%" && /내려받는 중 · 40%/.test(prog.line) && /12\.4 \/ 31\.0 MB/.test(prog.line) && JSON.stringify(prog.acts) === '["cancel"]', `⑮ 내려받는 중 = 막대 · 글 · [취소] ${JSON.stringify(prog)}`);
-await shot("ms-app-update-downloading.png");
-await click(`[data-app-update-act="cancel"]`);
-await sleep(150);
-check((await ev(`JSON.stringify(window.__updCalls.at(-1))`)) === '["update-cancel"]', "⑮ [취소] → update-cancel");
-
-await ring(`window.__dev.state = { phase: 'installing', version: '0.1.16', received: 31000000, total: 31000000, reason: null }`);
-await waitFor(`document.querySelector('[data-app-update]')?.dataset.appUpdate === 'installing'`, 3000);
-check(
-  (await ev(`!!document.querySelector('[data-app-update] [data-busy-ring]') && document.querySelector('[data-app-update] .busy').innerText.trim() === '설치하는 중'`)) === true,
-  "⑮ 설치하는 중 = 고리 + 글 한 줄",
-);
-await shot("ms-app-update-installing.png");
-
-await ring(`window.__dev.state = { phase: 'failed', version: '0.1.16', received: 0, total: null, reason: 'network' }`);
-await waitFor(`document.querySelector('[data-app-update]')?.dataset.appUpdate === 'failed'`, 3000);
-const fail = JSON.parse(
-  await ev(`JSON.stringify({ text: document.querySelector('[data-app-update] .fail')?.textContent.trim(), bg: getComputedStyle(document.querySelector('[data-app-update] .fail')).backgroundColor, acts: [...document.querySelectorAll('[data-app-update] [data-app-update-act]')].map(b => b.dataset.appUpdateAct) })`),
-);
-check(fail.text === "내려받지 못했습니다. 아무것도 설치하지 않았습니다." && JSON.stringify(fail.acts) === '["skip","retry"]', `⑮ 실패 = 상자 + [이 버전 건너뛰기] [다시 시도] ${JSON.stringify(fail)}`);
-await shot("ms-app-update-failed.png");
-await click(`[data-app-update-act="retry"]`);
-await sleep(150);
-check((await ev(`window.__updCalls.filter(c => c[0] === 'update-start').length`)) === 2, "⑮ [다시 시도] → update-start 한 번 더");
+await sleep(300);
+check((await openedSince(calls0)) === JSON.stringify([APK]), `⑮ [업데이트] → APK 주소로 open_url 한 번 ${await openedSince(calls0)}`);
 await click(`[data-app-update-act="skip"]`);
 const skippedOk = await waitFor(`document.querySelector('.msettings')?.dataset.mobileSettingsView === 'main'`, 3000);
 row = await appVersionRow();
@@ -683,7 +656,7 @@ check(
   `⑮ [건너뛰기] → 첫 화면 · 기기에 0.1.16 저장 · 줄은 남음 ${JSON.stringify(row)}`,
 );
 
-await ring(`window.__dev.app = { version: '0.1.16', update: true }; window.__dev.state = null`);
+await ring(`window.__dev.app = { version: '0.1.16', update: true }`);
 await sleep(300);
 row = await appVersionRow();
 check(row?.kind === "latest" && row.tag === "DIV" && row.sub === "0.1.16 · 최신" && !row.chev, `⑮ 같은 버전 = 최신 · 누를 수 없음 ${JSON.stringify(row)}`);
@@ -697,20 +670,20 @@ check(row?.kind === "plain" && row.tag === "DIV" && row.sub === "0.1.15", `⑮ �
 await ring(`window.__dev.app = null`);
 await sleep(300);
 row = await appVersionRow();
-check(row?.kind === "manual" && row.tag === "BUTTON" && row.sub === "업데이트 있음", `⑮ 옛 앱 = 업데이트 있음 ${JSON.stringify(row)}`);
+check(row?.kind === "available" && row.tag === "BUTTON" && row.sub === "0.1.16 업데이트 있음", `⑮ 옛 앱 = 업데이트 있음 ${JSON.stringify(row)}`);
 await click(`[data-app-version]`);
-await waitFor(`document.querySelector('[data-app-update]')?.dataset.appUpdate === 'manual'`, 3000);
+await waitFor(`document.querySelector('[data-app-update]')?.dataset.appUpdate === 'available'`, 3000);
 await sleep(300);
-const manual = JSON.parse(
-  await ev(`JSON.stringify({ text: document.querySelector('[data-app-update]').innerText.replace(/\\n/g, ' / '), acts: [...document.querySelectorAll('[data-app-update] [data-app-update-act]')].map(b => b.dataset.appUpdateAct) })`),
-);
+const old = await updScreen();
 check(
-  manual.text.includes("이 앱은 스스로 업데이트하지 못합니다. 릴리스 페이지에서 새 APK 를 받아 설치하세요.") && JSON.stringify(manual.acts) === '["releases"]',
-  `⑮ 옛 앱 화면 = 안내 + [릴리스 페이지 열기] ${JSON.stringify(manual)}`,
+  !old.text.includes("Aynx 폰 앱") && /메인 PC[\s/]*0\.1\.16/.test(old.text) && old.text.includes(HINT) && JSON.stringify(old.acts) === '["skip","update"]',
+  `⑮ 옛 앱 화면 = 폰 버전 줄 없이 같은 화면 ${JSON.stringify(old)}`,
 );
-await shot("ms-app-update-manual.png");
-const opened = await ev(`(() => { const n = window.__calls.length; document.querySelector('[data-app-update-act="releases"]').click(); return new Promise((r) => setTimeout(() => r(JSON.stringify(window.__calls.slice(n).filter(c => c[0] === 'plugin:opener|open_url').map(c => c[1]?.url))), 300)); })()`);
-check(opened === JSON.stringify(["https://github.com/lzyxion/aynx/releases/latest"]), `⑮ [릴리스 페이지 열기] → open_url ${opened}`);
+await shot("ms-app-update-old.png");
+calls0 = await ev(`window.__calls.length`);
+await click(`[data-app-update-act="update"]`);
+await sleep(300);
+check((await openedSince(calls0)) === JSON.stringify([APK]), `⑮ 옛 앱 [업데이트] → 같은 APK 주소 ${await openedSince(calls0)}`);
 
 await ev(`(async () => {
   delete window.__AYNX_DEVICE__;

@@ -239,8 +239,8 @@ Aynx Android 앱(`android/`)은 같은 관문 주소를 WebView 로 여는 껍�
 기기 쪽 일(알림 · 내려받기 저장 · 클립보드 · 가장자리 색 · 생체 인증 저장분 · 공유 받기)만 하고, 폴리필의 앱 껍데기 절이 다리가 있을 때만 그것을 쓴다.
 공유 받기는 다른 앱이 보낸 글 · 파일을 앱(`ShareInbox`)이 쥐고 있다가 페이지가 `__AYNX_DEVICE__.share` 로 끌어오는 것이고, 넣을 곳은 원격 창에서
 사람이 고른다(입력 칸에 넣기만 한다). 파일은 원격 창의 기존 첨부 명령으로 메인 PC 에 간다.
-앱 업데이트는 페이지가 폰 앱 버전(다리 `state` 의 `app`)을 메인 PC 버전과 견주어 알리기만 하고, 사람이 [업데이트]를 누르면 버전 숫자만 `__AYNX_DEVICE__.update` 로 넘긴다.
-받기 · 확인 · 설치는 앱(`AppUpdater`)이 GitHub Release 에서 한다(관문을 지나지 않는 유일한 바깥 길 · [전문 13](invariants.md#inv-13) 의 예외).
+앱 업데이트는 페이지가 폰 앱 버전(다리 `state` 의 `app`)을 메인 PC 버전과 견주어 알리기만 하고, 사람이 [업데이트]를 누르면 그 판의
+Release APK 주소를 `openUrl` 로 연다(앱 안에서는 바깥 브라우저). 앱에는 설치 권한이 없다. 받기는 브라우저가, 설치는 사람이 Android 설치 창에서 한다([전문 13](invariants.md#inv-13)).
 상시 알림의 수는 관문이 메인 PC 주 창의 거울(`LATEST` 의 `views[*].agent`)에서 센 실행 중 · 권한 대기 · 완료(`finished`) 수를 알림 길에 `event: status` 로 싣는 것이고, 숫자 셋만 건넌다.
 주 창이 없으면(트레이) GUI 가 세션 서버의 상태 표(`agent_states_snapshot` · `chat_tile_list`)를 같은 규칙으로 센다(`remote/tally.rs`).
 턴 완료 · 권한 대기 · 작업안 승인 대기의 폰 알림만은 페이지를 거치지 않는다. 앱의 포그라운드 서비스(`AlertStream`)가 관문의 `GET /remote/alerts`(`remote/alerts.rs`)를

@@ -3,22 +3,10 @@ plugins {
 }
 
 // 버전은 저장소 루트 package.json 한 곳에서만 올린다.
-// `-Paynx.versionOverride=x.y.z` 는 앱 안 업데이트를 디버그 빌드 둘로 시험할 때만 쓴다(README "App update"). 릴리스 워크플로는 태그와 다른 버전을 거절한다.
 val appVersion: String = run {
-    val override = providers.gradleProperty("aynx.versionOverride").orNull
-    if (override != null) {
-        require(Regex("\\d+\\.\\d+\\.\\d+").matches(override)) { "aynx.versionOverride 는 x.y.z 꼴이어야 합니다" }
-        return@run override
-    }
     val text = providers.fileContents(rootProject.layout.projectDirectory.file("../package.json")).asText.get()
     Regex("\"version\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+)\"").find(text)?.groupValues?.get(1)
         ?: error("package.json 에서 x.y.z 버전을 찾지 못했습니다")
-}
-// 디버그 빌드만의 앱 업데이트 시험 문. 루프백 http 주소만 받고, 릴리스 빌드의 값은 늘 빈 글자다.
-val updateTestBase: String = run {
-    val base = providers.gradleProperty("aynx.updateTestBase").orNull ?: return@run ""
-    require(Regex("http://127\\.0\\.0\\.1:\\d{2,5}(/[A-Za-z0-9_-]+)*").matches(base)) { "aynx.updateTestBase 는 http://127.0.0.1:<포트>[/경로] 꼴이어야 합니다" }
-    base
 }
 val appVersionCode: Int = appVersion.split('.').map { it.toInt() }.let { (major, minor, patch) ->
     major * 10000 + minor * 100 + patch
@@ -74,10 +62,8 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
-            buildConfigField("String", "UPDATE_TEST_BASE", "\"$updateTestBase\"")
         }
         release {
-            buildConfigField("String", "UPDATE_TEST_BASE", "\"\"")
             isMinifyEnabled = false
             if (releaseSigning != null) {
                 signingConfig = signingConfigs.getByName("release")

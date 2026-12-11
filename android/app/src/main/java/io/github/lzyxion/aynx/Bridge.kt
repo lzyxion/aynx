@@ -16,7 +16,8 @@ import java.util.Base64
  * - `{"t":"hello","v":1}` → `{"t":"state","v":1,"notify":"granted"|"default"|"denied","alerts":B,"app":{"version":S,"update":B}}`
  *   `alerts` = 턴 완료 · 권한 대기 · 작업안 승인 대기는 앱이 관문 알림 길로 직접 받는다([AlertStream]). 페이지는 그 셋의 폰 알림을 띄우지 않는다.
  *   백그라운드 유지 스위치를 끈 기기는 서비스가 뜨지 않으니 `false` 다(페이지가 그대로 띄운다).
- *   `app.update` = 이 빌드가 스스로 업데이트할 수 있다(릴리스 빌드만 · 디버그는 패키지 이름이 달라 릴리스 APK 로 덮을 수 없다).
+ *   `app.update` = 릴리스 빌드라 Release APK 로 덮어 깔 수 있다(디버그는 패키지 이름이 달라 안 된다). 앱은 설치하지 않는다 ·
+ *   페이지가 그 판의 APK 주소를 바깥 브라우저로 연다(docs/invariants.md 전문 13).
  *   0.1.15 앱은 `app` 을 보내지 않는다.
  * - `{"t":"notify-ask","id":N}` → `{"t":"notify-asked","id":N,"notify":…}`
  * - `{"t":"notify","title":S,"body":S}` (title 200자 · body 2000자에서 자른다)
@@ -44,17 +45,8 @@ import java.util.Base64
  *   (한 조각 최대 [SHARE_CHUNK] 바이트 · 끝이면 `""` · 실패면 `null`)
  * - `{"t":"share-done","sid":K}` — 답 없음. 그 공유와 캐시를 버린다(sid 가 다르면 무시).
  *
- * 앱 업데이트(사람이 [업데이트]를 누를 때만 · 규칙은 [AppUpdate] · 일은 [AppUpdater] · docs/invariants.md 전문 13).
- * - `{"t":"update-start","version":V}` — 답 없음(아래 `update` 로 알린다). V 는 `x.y.z` 이고 이 앱보다 높을 때만 받는다.
- *   주소는 앱이 V 로만 짓는다. 이미 받거나 설치하는 중이면 무시한다.
- * - `{"t":"update-cancel"}` — 받는 중이면 멈추고 `idle` 로 알린다. 설치에 넘긴 뒤에는 무시한다.
- * - `{"t":"update-peek","id":N}` → `{"t":"update","id":N,…}`(아래와 같은 몸 · 다시 읽힌 페이지가 지금 상태를 묻는다)
- *
  * 앱 → 페이지(요청 없이)
  * - `{"t":"share-ready"}` — `hello` 를 보낸 페이지에 공유 하나당 한 번. 페이지가 뜬 뒤 대기 중인 공유가 있어도 보낸다.
- * - `{"t":"update","phase":"idle"|"downloading"|"installing"|"failed","version":S|null,"received":N,"total":N|null,"reason":R|null}` —
- *   `hello` 를 보낸 페이지에. 단계가 바뀔 때마다, 받는 중에는 [AppUpdate.PROGRESS_EVERY_MS] 에 한 번.
- *   R = `network` | `notfound` | `verify` | `install` | `canceled`(Android 확인 창에서 사람이 취소).
  */
 object Bridge {
     const val NAME = "AynxAndroid"
@@ -105,9 +97,6 @@ object Bridge {
         data class SharePeek(val id: Long) : In
         data class ShareRead(val id: Long, val sid: Long, val file: Int, val at: Long) : In
         data class ShareDone(val sid: Long) : In
-        data class UpdateStart(val version: String) : In
-        data object UpdateCancel : In
-        data class UpdatePeek(val id: Long) : In
     }
 
     data class AppInfo(val version: String, val update: Boolean)
@@ -212,9 +201,6 @@ object Bridge {
                     In.ShareRead(id, sid, file.toInt(), at)
                 }
                 "share-done" -> whole(o.opt("sid"))?.let { In.ShareDone(it) }
-                "update-start" -> (o.opt("version") as? String)?.takeIf { AppUpdate.parse(it) != null }?.let { In.UpdateStart(it) }
-                "update-cancel" -> In.UpdateCancel
-                "update-peek" -> id(o)?.let { In.UpdatePeek(it) }
                 else -> null
             }
         } catch (_: JSONException) {
@@ -228,18 +214,6 @@ object Bridge {
         JSONObject().put("t", "state").put("v", VERSION).put("notify", notify.wire).put("alerts", alerts)
             .put("app", JSONObject().put("version", app.version).put("update", app.update))
             .toString()
-
-    /** [id] 가 있으면 `update-peek` 의 답이다. */
-    fun update(status: AppUpdate.Status, id: Long? = null): String {
-        val o = JSONObject().put("t", "update")
-        if (id != null) o.put("id", id)
-        return o.put("phase", status.phase.wire)
-            .put("version", status.version ?: JSONObject.NULL)
-            .put("received", status.received)
-            .put("total", status.total ?: JSONObject.NULL)
-            .put("reason", status.reason?.wire ?: JSONObject.NULL)
-            .toString()
-    }
 
     fun notifyAsked(id: Long, notify: NotifyState): String =
         JSONObject().put("t", "notify-asked").put("id", id).put("notify", notify.wire).toString()

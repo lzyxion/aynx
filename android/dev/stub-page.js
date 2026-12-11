@@ -156,24 +156,10 @@
     $("share").textContent = "버림";
   });
 
-  // 앱 업데이트 — 진행은 `aynx-device-update` 이벤트마다 찍는다.
-  const updInfo = (why) => {
+  // 앱 버전 — `state` 답의 `app{version, update}`(update = 릴리스 빌드라 Release APK 로 덮어 깔 수 있다).
+  on("app-info", () => {
     const dev = window.__AYNX_DEVICE__;
-    if (!dev || !dev.update) return log(`update(${why}): 다리 없음`);
-    log(`update(${why}): app=${JSON.stringify(dev.app)} state=${JSON.stringify(dev.update.state)}`);
-  };
-  window.addEventListener("aynx-device-update", () => updInfo("이벤트"));
-  on("upd-info", () => updInfo("단추"));
-  on("upd-start", () => {
-    const dev = window.__AYNX_DEVICE__;
-    if (!dev || !dev.update) return log("update: 다리 없음");
-    dev.update.start($("upd-version").value.trim());
-    log(`update.start(${$("upd-version").value.trim()})`);
-  });
-  on("upd-cancel", () => {
-    const dev = window.__AYNX_DEVICE__;
-    if (dev && dev.update) dev.update.cancel();
-    log("update.cancel()");
+    log(`app=${JSON.stringify(dev ? dev.app : null)}`);
   });
 
   // 알림 길 — 가짜 관문이 몇 초 뒤 알림 길로 흘린다. 앱이 가려져 있으면 서비스가 폰 알림으로 띄운다.
