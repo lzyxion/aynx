@@ -723,6 +723,7 @@
     position: relative;
   }
 
+  /* 폰에서 길게 누르면 낱말이 골라진 채 줄 메뉴가 서서 손잡이가 메뉴 위에 겹친다(`FileList` · `DbList` 와 같은 규칙) */
   .row {
     position: absolute;
     left: 0;
@@ -730,6 +731,8 @@
     color: var(--fg-1);
     cursor: default;
     white-space: nowrap;
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   .row:hover {

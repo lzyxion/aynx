@@ -188,7 +188,7 @@
     return () => el.removeEventListener("contextmenu", onContextMenu);
   });
 
-  /** 문서 타일 편집기의 메뉴에서 저장을 뺀 것. 찾기 칸 같은 글 칸 · 폰 · 손가락은 브라우저 것 그대로 */
+  /** 문서 타일 편집기의 메뉴에서 저장을 뺀 것. 찾기 칸 같은 글 칸 · 손가락은 브라우저 것 그대로 · 폰은 `text-input-bar` 의 입력 칸 띠가 먼저 받는다 */
   function onContextMenu(ev: MouseEvent): void {
     const el = ev.target instanceof Element ? ev.target : null;
     const ed = handle;

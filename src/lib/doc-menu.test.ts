@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOC_TOOL_EDIT_EXTERNAL, DOC_TOOL_EXTERNAL, docExternalItems, docMenuItems, pickDocRows, type DocMenuCtx } from "./doc-menu";
+import { DOC_TOOL_EDIT_EXTERNAL, DOC_TOOL_EXTERNAL, docExternalItems, docMenuItems, editorKeepsNativeMenu, pickDocRows, type DocMenuCtx } from "./doc-menu";
 import { isGroup, rowId, type PaneMenuRow } from "$lib/pane/pane-menu";
 import { UI_ICONS } from "$lib/ui-icons.generated";
 
@@ -27,10 +27,10 @@ describe("docMenuItems — 읽기", () => {
     expect(rows[0].separator).toBeFalsy();
   });
 
-  it("pickDocRows — 띠의 ⋯ 는 복사 · 모두 선택을 빼고, 링크 메뉴는 링크 줄만 · 맨 위 구분선은 걷는다", () => {
+  it("pickDocRows — 고른 줄을 빼고 나머지는 그대로, 링크 메뉴는 링크 줄만 · 맨 위 구분선은 걷는다", () => {
     const rows = docMenuItems({ ...read, link: "https://x", hasSelection: true }, tr);
-    const bar = pickDocRows(rows, (k) => k !== "copy" && k !== "select-all", true);
-    expect(ids(bar)).toEqual(["open-link", "copy-link", "find", "edit"]);
+    const dropped = pickDocRows(rows, (k) => k !== "copy" && k !== "select-all", true);
+    expect(ids(dropped)).toEqual(["open-link", "copy-link", "find", "edit"]);
     const noLink = pickDocRows(docMenuItems({ ...read, hasSelection: true }, tr), (k) => k !== "copy" && k !== "select-all", true);
     expect(ids(noLink)).toEqual(["find", "edit"]);
     expect(noLink[0].separator).toBeFalsy();
@@ -126,5 +126,18 @@ describe("docExternalItems — 타일 ⋯ 의 [경로 복사] 위 외부 열기 
   it("둘 다 없으면 줄이 없다 · 그림 이름이 생성 목록에 있다", () => {
     expect(docExternalItems(none, tr)).toEqual([]);
     expect(UI_ICONS).toHaveProperty("external");
+  });
+});
+
+describe("editorKeepsNativeMenu — 편집기 우클릭에서 앱 메뉴가 비켜 서는 때", () => {
+  it("폰 취급이면 포인터 종류와 상관없이 비켜 선다(Android 는 길게 누르기를 mouse 로 내기도 한다)", () => {
+    expect(editorKeepsNativeMenu(true, "mouse")).toBe(true);
+    expect(editorKeepsNativeMenu(true, undefined)).toBe(true);
+  });
+  it("데스크톱은 손가락일 때만 비켜 선다", () => {
+    expect(editorKeepsNativeMenu(false, "touch")).toBe(true);
+    expect(editorKeepsNativeMenu(false, "mouse")).toBe(false);
+    expect(editorKeepsNativeMenu(false, "pen")).toBe(false);
+    expect(editorKeepsNativeMenu(false, undefined)).toBe(false);
   });
 });

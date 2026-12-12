@@ -196,6 +196,7 @@ export const pane = {
   "menu.copy_link": "링크 주소 복사",
   "menu.open_link.tile": "브라우저 타일에서 열기",
   "menu.open_link.external": "외부 브라우저에서 열기",
+  "menu.cut": "잘라내기",
   "menu.copy": "복사",
   "menu.paste": "붙여넣기",
   "menu.select_all": "모두 선택",

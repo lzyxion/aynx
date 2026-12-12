@@ -82,7 +82,14 @@
   import DomFindBar from "$lib/DomFindBar.svelte";
   import { DirtyBinding } from "$lib/doc-dirty-table";
   import { runOnMenu } from "$lib/browser/menu-runner";
-  import { DOC_TOOL_EDIT_EXTERNAL, DOC_TOOL_EXTERNAL, docExternalItems, docMenuItems, pickDocRows } from "$lib/doc-menu";
+  import {
+    DOC_TOOL_EDIT_EXTERNAL,
+    DOC_TOOL_EXTERNAL,
+    docExternalItems,
+    docMenuItems,
+    editorKeepsNativeMenu,
+    pickDocRows,
+  } from "$lib/doc-menu";
   import { runEditMenu, runReadMenu, selectAllIn, selectionIn, type ReadMenuActions } from "$lib/doc/context-actions";
   import { toast } from "$lib/toast.svelte.js";
   import { createTextSelectBar } from "$lib/text-select-bar.svelte.js";
@@ -846,8 +853,10 @@
     if (ev.defaultPrevented || !onmenu) return;
     const target = ev.target instanceof Element ? ev.target : null;
     if (!target || target.closest("input, textarea")) return;
+    const inEditor = target.closest(".cm-editor") !== null;
+    if (inEditor && editorKeepsNativeMenu(handheld(), (ev as PointerEvent).pointerType)) return;
     ev.preventDefault();
-    if (target.closest(".cm-editor") && editor) {
+    if (inEditor && editor) {
       const ed = editor;
       const hist = ed.historyState();
       const sel = ed.selectedText();
@@ -866,21 +875,21 @@
     if (textSel.byTouch(ev)) {
       if (link !== null) {
         textSel.clear();
-        openReadMenu(ev.clientX, ev.clientY, link, "", "link");
+        openReadMenu(ev.clientX, ev.clientY, link, "", true);
       } else if (!textSel.pickedAt(ev.clientX, ev.clientY)) {
-        openReadMenu(ev.clientX, ev.clientY, null, selectionIn(box), "all");
+        openReadMenu(ev.clientX, ev.clientY, null, selectionIn(box));
       }
       return;
     }
-    openReadMenu(ev.clientX, ev.clientY, link, selectionIn(box), "all");
+    openReadMenu(ev.clientX, ev.clientY, link, selectionIn(box));
   }
 
   /** 읽는 면의 본문 상자 — 고른 글 · 모두 선택의 범위 */
   const readBox = (): HTMLElement | null =>
     (compare !== null ? compareEl : dc.editing ? previewPageEl : rendered ? pageEl : (bodyEl?.querySelector<HTMLElement>("[data-code-view]") ?? null)) ?? bodyEl;
 
-  /** `only` — `bar` = 폰의 띠 ⋯(띠에 있는 복사 · 모두 선택을 뺀다) · `link` = 폰에서 링크를 길게 눌렀다(링크 줄만) */
-  function openReadMenu(x: number, y: number, link: string | null, sel: string, only: "all" | "bar" | "link"): void {
+  /** `linkOnly` = 폰에서 링크를 길게 눌렀다(링크 줄만) */
+  function openReadMenu(x: number, y: number, link: string | null, sel: string, linkOnly = false): void {
     const box = readBox();
     if (!box || !onmenu) return;
     const canEdit = !dc.editing && dc.file !== null && editBlockOf(dc.file) === null && backend.canWrite && !offline;
@@ -899,12 +908,9 @@
       },
       t,
     );
-    const rows =
-      only === "bar"
-        ? pickDocRows(all, (key) => key !== "copy" && key !== "select-all", true)
-        : only === "link"
-          ? pickDocRows(all, (key) => key === "open-link" || key === "open-link-other" || key === "copy-link", false)
-          : all;
+    const rows = linkOnly
+      ? pickDocRows(all, (key) => key === "open-link" || key === "open-link-other" || key === "copy-link", false)
+      : all;
     if (rows.length === 0) return;
     onmenu(x, y, { rows, run: (key) => runReadMenu(key, { box, link, sel }, readActions) });
   }
@@ -1585,7 +1591,6 @@
             const box = readBox();
             if (box) selectAllIn(box);
           }}
-          onmore={(x, y) => openReadMenu(x, y, null, textSel.bar?.text ?? "", "bar")}
         />
       {/if}
       {#if dc.editing && dc.file}

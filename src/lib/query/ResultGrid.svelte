@@ -545,9 +545,10 @@
   const tileMenu = getContext<GridTileMenu | undefined>(GRID_TILE_MENU);
   const REFS_MAX = 8;
 
-  /** 직접 리스너(머리말의 까닭). 칸 밖은 메뉴 없이 네이티브 메뉴만 막는다 */
+  /** 직접 리스너(머리말의 까닭). 칸 밖은 메뉴 없이 네이티브 메뉴만 막는다 — 글 칸(편집 칸) 위는 비켜 선다(데스크톱 = 브라우저 편집 메뉴 · 폰 = `text-input-bar` 의 입력 칸 띠) */
   function gridContext(el: HTMLElement) {
     const on = (ev: MouseEvent) => {
+      if (ev.target instanceof Element && ev.target.closest("input, textarea, [contenteditable]")) return;
       const cellEl = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".cell[data-c]") : null;
       ev.preventDefault();
       const rowEl = cellEl?.closest<HTMLElement>(".row[data-r]");

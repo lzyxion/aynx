@@ -13,7 +13,7 @@
     oncopy,
     onpaste,
     onselectall,
-    onmore,
+    onask,
   }: {
     start: Pt | null;
     end: Pt | null;
@@ -23,18 +23,13 @@
     /** 없으면 [붙여넣기] 단추가 없다 */
     onpaste?: () => void;
     onselectall: () => void;
-    /** ⋯ 단추의 화면 좌표 — 타일 메뉴가 거기서 열린다. 없으면 ⋯ 단추가 없다(사이드 채팅 — 더 열 메뉴가 없다) */
-    onmore?: (x: number, y: number) => void;
+    /** 없으면 [사이드 채팅에 묻기] 단추가 없다 */
+    onask?: () => void;
   } = $props();
 
   /** 단추가 포커스를 훔치지 않게 — 화면 키보드가 오르내리면 선택 자리가 밀린다 */
   function keep(ev: PointerEvent) {
     ev.preventDefault();
-  }
-
-  function more(ev: MouseEvent) {
-    const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-    onmore?.(box.left, box.bottom + 4);
   }
 </script>
 
@@ -44,20 +39,23 @@
   <span class="handle end" class:off={!end} data-term-handle="end" style:left="{end?.x ?? 0}px" style:top="{end?.y ?? 0}px" aria-hidden="true"></span>
   {#if barTop !== null}
     <div class="bar glass-raised" role="toolbar" aria-label={t("pane.term.touchsel.bar")} style:top="{barTop}px">
-      <button type="button" class="main" onpointerdown={keep} onclick={oncopy}>{t("pane.menu.copy")}</button>
-      {#if onpaste}<button type="button" onpointerdown={keep} onclick={onpaste}>{t("pane.menu.paste")}</button>{/if}
-      <button type="button" onpointerdown={keep} onclick={onselectall}>{t("pane.menu.select_all")}</button>
-      {#if onmore}<button type="button" aria-label={t("app.convoActs.more")} title={t("app.convoActs.more")} onpointerdown={keep} onclick={more}>⋯</button>{/if}
+      <button type="button" class="main" onpointerdown={keep} onclick={oncopy}><span>{t("pane.menu.copy")}</span></button>
+      {#if onpaste}<button type="button" onpointerdown={keep} onclick={onpaste}><span>{t("pane.menu.paste")}</span></button>{/if}
+      <button type="button" onpointerdown={keep} onclick={onselectall}><span>{t("pane.menu.select_all")}</span></button>
+      {#if onask}<button type="button" class="long" onpointerdown={keep} onclick={onask}><span>{t("pane.menu.askSideChat")}</span></button>{/if}
     </div>
   {/if}
 </div>
 
 <style>
+  /* 띠의 글이 고른 글에 섞이지 않게 — 문서 타일은 띠가 고를 수 있는 본문과 같은 스크롤 상자 안에 선다 */
   .touch-sel {
     position: absolute;
     inset: 0;
     z-index: 4;
     pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   /* 누르는 자리는 44px, 보이는 물방울은 18px — 선택 끝을 가리키는 모서리만 각지다 */
@@ -109,7 +107,9 @@
     box-shadow: var(--shadow-modal);
     white-space: nowrap;
   }
+  /* 좁은 폭(360px)에서 단추 넷이 다 안 들어가면 긴 글(`long`)만 말줄임으로 줄어든다 */
   .bar button {
+    flex: 0 0 auto;
     min-width: 44px;
     padding: 0 12px;
     font: inherit;
@@ -117,6 +117,14 @@
     background: none;
     border: 0;
     cursor: pointer;
+  }
+  .bar button.long {
+    flex-shrink: 1;
+  }
+  .bar button span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .bar button + button {
     border-left: 1px solid var(--border);

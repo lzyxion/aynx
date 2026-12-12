@@ -328,6 +328,7 @@ export function isControlOwnedKey(
  * 창 리스너는 반드시 버블 단계여야 한다 — 캡처로 달면 앱 메뉴보다 먼저 돌아 언제나 "막는다" 가 된다 (docs/log/2026-09-08-native-context-menu.md).
  * `handheld`(원격 창의 폰 · 터치 기기)는 글 위에서 막지 않는다 — Android Chrome 은 고른 글의 [복사] 띠를 `contextmenu` 길로 띄워서,
  * 막으면 선택만 되고 복사할 길이 없다. 링크 · 그림 · 터미널 위는 브라우저 메뉴가 서므로 그대로 막는다.
+ * `handheld` 의 글 칸은 여기 오기 전에 `text-input-bar.svelte.ts` 가 캡처 단계에서 받아 앱 띠를 세운다.
  */
 export function shouldBlockNativeContextMenu(
   target: EventTarget | null,

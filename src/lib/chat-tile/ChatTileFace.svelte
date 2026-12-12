@@ -40,6 +40,8 @@
   import { registerTileFind } from "$lib/app/tile-find";
   import { selectAllIn, selectionIn } from "$lib/doc/context-actions";
   import { fieldEditMenu } from "$lib/doc/field-menu";
+  import { createTextSelectBar } from "$lib/text-select-bar.svelte.js";
+  import TouchSelection from "$lib/term/TouchSelection.svelte";
   import type { TileMenu } from "$lib/pane/tile-menu-controller.svelte.js";
   import ChatComposer, { type ComposerGate } from "$lib/pane/ChatComposer.svelte";
   import ChatModelMenu, { type ChatModelRow } from "$lib/pane/ChatModelMenu.svelte";
@@ -861,12 +863,18 @@
   function onBodyContextMenu(ev: MouseEvent): void {
     const el = ev.target instanceof Element ? ev.target : null;
     const body = bodyEl;
-    // 손가락의 길게 누르기는 글 고르기다 — 메뉴를 열지 않는다
-    if (ev.defaultPrevented || !onmenu || !el || !body?.contains(el) || (ev as PointerEvent).pointerType === "touch") return;
+    if (ev.defaultPrevented || !el || !body?.contains(el)) return;
     if (el.closest("input, textarea, [contenteditable], button:not([data-href])")) return;
-    ev.preventDefault();
     const linkEl = el.closest<HTMLElement>("[data-href], [data-path-link]");
-    const text = selectionIn(body);
+    // 폰의 손가락 길게 누르기는 브라우저가 글을 고른다 — 브라우저 띠를 막고 앱 띠가 선다. 링크 위에서만 선택을 풀고 링크 줄만 연다
+    // (사이드 채팅 · 문서 타일과 같다). 폰이 아닌 터치 화면은 브라우저 것 그대로다(앱 띠가 없다).
+    const touch = textSel.byTouch(ev);
+    if (touch && !phone) return;
+    if (touch) ev.preventDefault();
+    if (!onmenu || (touch && linkEl === null)) return;
+    ev.preventDefault();
+    if (touch) textSel.clear();
+    const text = touch ? "" : selectionIn(body);
     const pathM = linkEl?.hasAttribute("data-path-link")
       ? pathLinkOfAttrs(linkEl.getAttribute("data-path"), linkEl.getAttribute("data-href"))
       : null;
@@ -878,6 +886,7 @@
       snippet: null,
       ask: null,
       selection: text === "" ? null : text,
+      linkOnly: touch,
       convo: {
         selectAll: () => selectAllIn(body),
         openLink: () => {
@@ -906,6 +915,8 @@
   // ── 맥락 사용량 · 압축 ──
 
   let faceEl = $state<HTMLElement | null>(null);
+  // 폰의 고른 글 띠 — 고르기 · 손잡이는 브라우저 것이다
+  const textSel = createTextSelectBar({ body: () => bodyEl, box: () => faceEl, on: () => phone });
   const ctxView = $derived(contextView(live?.context ?? null));
   const outputSpeed = $derived(speedView(live?.speed ?? null));
   const canCompact = $derived(!!live && !working && pendingN === 0 && !live.gone && !!live.attached);
@@ -1845,7 +1856,13 @@
   onkeydown={onFaceKey}
   onpointerdowncapture={() => (escArmAt = null)}
   oncompositionend={() => (composeEndAt = Date.now())}
+  ontouchstart={textSel.onTouch}
+  ontouchend={textSel.onTouch}
+  ontouchcancel={textSel.onTouch}
 >
+  {#if textSel.bar}
+    <TouchSelection start={null} end={null} barTop={textSel.bar.top} oncopy={textSel.copy} onselectall={() => bodyEl && selectAllIn(bodyEl)} />
+  {/if}
   {#if live?.gone}
     <div class="banner err" role="alert" data-chat-tile-gone>
       <span class="grow">{chatTileErrorText(live.error ?? "")}</span>

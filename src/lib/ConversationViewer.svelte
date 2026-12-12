@@ -39,6 +39,10 @@
     type ConversationView,
   } from "$lib/app/conversation-viewer.svelte.js";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
+  import TouchSelection from "$lib/term/TouchSelection.svelte";
+  import { createTextSelectBar } from "$lib/text-select-bar.svelte.js";
+  import { selectAllIn } from "$lib/doc/context-actions";
+  import { handheld } from "$lib/app/mobile.svelte.js";
   import { modelLabel } from "$lib/model-order";
   import { workerTranscript } from "$lib/orchestration/api";
 
@@ -89,6 +93,8 @@
 
   let rootEl = $state<HTMLElement | null>(null);
   let bodyEl = $state<HTMLElement | null>(null);
+  // 폰의 고른 글 띠 — 앱 메뉴가 없는 면이라 길게 누르기는 브라우저 띠를 막기만 한다(`blockTouchMenu`)
+  const textSel = createTextSelectBar({ body: () => bodyEl, box: () => rootEl, on: () => handheld() });
 
   let now = $state(Date.now());
   $effect(() => {
@@ -213,7 +219,14 @@
     data-agent={conv.agent}
     bind:this={rootEl}
     onkeydown={onKeydown}
+    oncontextmenu={textSel.blockTouchMenu}
+    ontouchstart={textSel.onTouch}
+    ontouchend={textSel.onTouch}
+    ontouchcancel={textSel.onTouch}
   >
+    {#if textSel.bar}
+      <TouchSelection start={null} end={null} barTop={textSel.bar.top} oncopy={textSel.copy} onselectall={() => bodyEl && selectAllIn(bodyEl)} />
+    {/if}
     <header class="head">
       <div class="top">
         <span class="logo" aria-hidden="true"><AiGlyph name={conv.agent} size={18} /></span>

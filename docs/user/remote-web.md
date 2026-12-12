@@ -294,10 +294,12 @@ Phones and tablets open the same address too, and **they can do the same as a PC
   state shows · notification settings. **Manage this device** — Lock now (same as the status bar lock — the vault locks too) · Disconnect (closes this remote session —
   opening it again shows the unlock screen) · Unpair this device (to use it again, allow it anew on the main PC). [Open all settings] at the very bottom is the same settings screen as on a PC.
 - **Scroll · copy**: drag the terminal up and down to see past output. **Long-press** a word to select it, and keep your finger down and drag to
-  extend the selection (hold your finger at the top or bottom edge to scroll on while selecting) — when you lift, **two handles** stand at the ends of the selection and a small bar shows above it (**Copy · Paste · Select all · ⋯**).
-  Drag a handle to move that end; **⋯** opens the tile menu (without the three rows already on the bar). Long-pressing an empty spot shows the tile menu right away. Tap the terminal to
+  extend the selection (hold your finger at the top or bottom edge to scroll on while selecting) — when you lift, **two handles** stand at the ends of the selection and a small bar shows above it (**Copy · Paste · Select all**, plus **Ask the side chat** on local and SSH terminal tiles).
+  Drag a handle to move that end. Long-pressing an empty spot shows the tile menu right away. Tap the terminal to
   clear the selection. If the on-screen keyboard is up, it goes down when you long-press; the screen keeps its height until you lift, so the text does not move under your finger. In the **side chat** and in a **document tile**, long-press selects text the way the browser does (its own handles), and the app's bar (**Copy · Select all**) shows
-  above the selection in place of the browser's — in a document tile the bar also has **⋯**, which opens the rest of that menu. Long-pressing a **link** there shows **Open link · Copy link**, and long-pressing an empty spot of a document shows its body menu (Select all · Find · Edit · New document).
+  above the selection in place of the browser's. Long-pressing a **link** there shows **Open link · Copy link**, and long-pressing an empty spot of a document shows its body menu (Select all · Find · Edit · New document).
+  In a **text box** (chat input, file path, SQL or document editor, settings …), long-press shows the app's bar as well — **Cut · Copy · Paste · Select all**,
+  or **Paste · Select all** when nothing is selected. The keyboard stays up.
   In a **file tile**, long-press a row for its menu (rows do not drag on a phone or touch device).
 - **Data · battery**: terminal tiles not on screen, and terminals while the phone browser is in the background, stop receiving after a short while. When you return, the output from that gap
   is received and drawn (if too much piled up, there is a "some output was lost" notice). If you return after a long time in the background and the connection is cut, the page reloads and

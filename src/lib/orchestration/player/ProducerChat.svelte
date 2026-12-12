@@ -7,6 +7,10 @@
   import { untrack, type Snippet } from "svelte";
   import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
+  import TouchSelection from "$lib/term/TouchSelection.svelte";
+  import { createTextSelectBar } from "$lib/text-select-bar.svelte.js";
+  import { selectAllIn } from "$lib/doc/context-actions";
+  import { handheld } from "$lib/app/mobile.svelte.js";
   import ChatComposer, { type ComposerGate } from "$lib/pane/ChatComposer.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import { agentConversationTranscript, type TranscriptItem, type TranscriptPage } from "$lib/context";
@@ -105,6 +109,11 @@
   function failureOf(e: unknown): string {
     return t("board.viewer.error", { e: stripReason(e instanceof Error ? e.message : String(e)) });
   }
+
+  let faceEl = $state<HTMLElement | null>(null);
+  let bodyEl = $state<HTMLElement | null>(null);
+  // 폰의 고른 글 띠 — 앱 메뉴가 없는 면이라 길게 누르기는 브라우저 띠를 막기만 한다(`blockTouchMenu`)
+  const textSel = createTextSelectBar({ body: () => bodyEl, box: () => faceEl, on: () => handheld() });
 
   // ── 상태 ──
 
@@ -497,7 +506,21 @@
   {/if}
 {/snippet}
 
-<div class="face" role="region" aria-label={t("orch.producer.aria")} data-producer-face={target.chat}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div
+  class="face"
+  role="region"
+  aria-label={t("orch.producer.aria")}
+  data-producer-face={target.chat}
+  bind:this={faceEl}
+  oncontextmenu={textSel.blockTouchMenu}
+  ontouchstart={textSel.onTouch}
+  ontouchend={textSel.onTouch}
+  ontouchcancel={textSel.onTouch}
+>
+  {#if textSel.bar}
+    <TouchSelection start={null} end={null} barTop={textSel.bar.top} oncopy={textSel.copy} onselectall={() => bodyEl && selectAllIn(bodyEl)} />
+  {/if}
   <header class="head">
     <span class="avatar-wrap" class:live={responding}><ArtistAvatar cli={target.cli} size={30} /></span>
     <span class="who">
@@ -646,6 +669,7 @@
     onrefreshed={(ok) => ok && clearEndedProducer(target.chat)}
     onloaded={(ok) => ok && clearEndedProducer(target.chat)}
     emptyText={t(live?.readOnly || sendClosed ? "orch.producer.emptyClosed" : "orch.producer.empty")}
+    bind:bodyEl
   />
 
   <div class="foot">

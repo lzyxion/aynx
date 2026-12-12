@@ -59,6 +59,7 @@
   import { settings } from "$lib/settings.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { isRemote } from "$lib/ipc";
+  import { handheld } from "$lib/app/mobile.svelte.js";
 
   /**
    * 파일 브라우저 — 원격(SFTP)과 로컬 디스크가 같은 화면을 쓴다. 어디를 보는지는 `backend` 만 안다 — 화면이 `kind === "localfs"` 같은 검사를 하지 않는다.
@@ -270,6 +271,17 @@
   }
 
   const mc = new FileMenuController(tile, ls);
+
+  /** 빈 배경의 폴더 메뉴. 글 칸(경로 · 필터)은 비켜 선다(데스크톱 = 브라우저 편집 메뉴 · 폰 = `text-input-bar` 의 입력 칸 띠) */
+  function onRootContextMenu(ev: MouseEvent): void {
+    if (ev.target instanceof Element && ev.target.closest("input, textarea, [contenteditable]")) return;
+    // 폰 · 손가락의 길게 누르기는 브라우저가 글(배너 · 상태줄 · 미리보기 등)을 먼저 고른다 — 고른 채 메뉴가 서면 손잡이가 메뉴 위에 겹친다
+    const sel = window.getSelection();
+    if ((handheld() || (ev as PointerEvent).pointerType === "touch") && sel && !sel.isCollapsed && sel.anchorNode && rootEl?.contains(sel.anchorNode)) {
+      sel.removeAllRanges();
+    }
+    mc.openMenu(ev, null);
+  }
 
   // ── 파생 ──
 
@@ -918,7 +930,7 @@
   data-tile-focus
   bind:this={rootEl}
   bind:clientWidth={tileW}
-  oncontextmenu={(ev) => mc.openMenu(ev, null)}
+  oncontextmenu={onRootContextMenu}
   onmouseup={nav.mouseUp}
   onauxclick={nav.auxClick}
 >

@@ -9,7 +9,7 @@ import type { Tr } from "$lib/session";
 const TOOL_ACTION_PREFIX = "tool:";
 
 /**
- * 본문 메뉴에서 줄을 골라 남긴다 — 폰의 띠 ⋯(띠에 있는 줄을 뺀다) · 링크를 길게 눌렀을 때(링크 줄만).
+ * 본문 메뉴에서 줄을 골라 남긴다 — 폰에서 링크를 길게 눌렀을 때(링크 줄만) · 글 칸 · SQL 편집기(쓰지 않는 줄을 뺀다).
  * `keep` 은 문서 줄의 열쇠를 받는다. 옆목록 · 문서 줄이 아닌 것은 `others` 를 따른다. 맨 위에 남은 구분선은 걷는다.
  */
 export function pickDocRows(rows: readonly PaneMenuRow[], keep: (key: string) => boolean, others: boolean): PaneMenuRow[] {
@@ -18,6 +18,15 @@ export function pickDocRows(rows: readonly PaneMenuRow[], keep: (key: string) =>
   );
   if (out.length > 0 && out[0].separator) out[0] = { ...out[0], separator: false };
   return out;
+}
+
+/**
+ * 문서 타일 편집기의 우클릭에서 앱 메뉴가 비켜 서는가 — 폰 · 손가락이면 앱 메뉴를 열지 않는다
+ * (앱 메뉴가 서면 낱말이 골라진 채 열려 브라우저 손잡이가 메뉴 위에 겹친다). 폰의 글 칸은 `text-input-bar` 의 입력 칸 띠가 먼저 받고,
+ * 폰이 아닌 터치 화면은 브라우저 편집 띠 그대로다. `query/SqlEditor.svelte` 와 같은 조건이다.
+ */
+export function editorKeepsNativeMenu(handheld: boolean, pointerType: string | undefined): boolean {
+  return handheld || pointerType === "touch";
 }
 
 export type DocMenuKey =

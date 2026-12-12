@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  asksSideChat,
   docPathShown,
   isGroup,
   menuItemsFor,
@@ -516,12 +517,8 @@ describe("terminalMenuItems — 묶음 넷", () => {
     ]);
   });
 
-  it("머리줄이 없으면 '분할 · 분리 ▸' 는 링크 · 편집 묶음 · 띠 ⋯ 어디서 열어도 맨 첫 줄이고 선이 없다", () => {
-    for (const ctx of [
-      bare,
-      { ...bare, link: "https://x", hasSelection: true },
-      { ...bare, hasSelection: true, barEdits: true },
-    ]) {
+  it("머리줄이 없으면 '분할 · 분리 ▸' 는 링크 · 편집 묶음 어디서 열어도 맨 첫 줄이고 선이 없다", () => {
+    for (const ctx of [bare, { ...bare, link: "https://x", hasSelection: true }]) {
       const rows = terminalMenuItems("local", ctx, ko);
       expect(rowId(rows[0])).toBe("split");
       expect(rows[0].separator).toBeUndefined();
@@ -553,13 +550,6 @@ describe("terminalMenuItems — 묶음 넷", () => {
       "clear-screen",
     ]);
     expect(termActions("local")).not.toContain("copy");
-  });
-
-  it("띠의 ⋯ 로 열면 띠에 있는 복사 · 붙여넣기 · 모두 선택이 빠진다 — 나머지는 그대로", () => {
-    const sel: TermMenuCtx = { ...bare, hasSelection: true };
-    const drop = ["copy", "paste", "select-all"];
-    expect(termActions("local", { ...sel, barEdits: true })).toEqual(termActions("local", sel).filter((a) => !drop.includes(a)));
-    expect(termActions("local", { ...sel, barEdits: true }).slice(0, 2)).toEqual(["split", "clear-screen"]);
   });
 
   it("채팅 타일 본문에서는 복사 · 모두 선택만 보인다", () => {
@@ -601,6 +591,16 @@ describe("terminalMenuItems — 묶음 넷", () => {
     expect(termActions("chat", { ...ctx, linkExternal: false }).slice(0, 3)).toEqual(["split", "open-link", "copy-link"]);
   });
 
+  it("폰에서 링크를 길게 누르면(`linkOnly`) 링크 줄만 — 구분선 없이, 경로 링크의 '기본 앱으로 열기' 는 남는다", () => {
+    const web: TermMenuCtx = { ...bare, link: "https://example.com/x", hasSelection: false, convo: true, linkOnly: true, linkTo: "tile" };
+    expect(termActions("chat", web)).toEqual(["open-link", "open-link-other", "copy-link"]);
+    expect(terminalMenuItems("chat", web, ko).some((r) => r.separator)).toBe(false);
+    const path: TermMenuCtx = { ...web, link: "C:\\a\\x.html", linkTo: null, linkExternal: true };
+    expect(termActions("chat", path)).toEqual(["open-link", "open-link-external", "copy-link"]);
+    // 링크가 없으면 무시한다 — 타일 메뉴 전체
+    expect(termActions("chat", { ...web, link: null })).toEqual(termActions("chat", { ...web, link: null, linkOnly: false }));
+  });
+
   it("아래 절반은 헤더 ⋯ 의 목록 **그대로**다 ('분할' · '출력' 은 위로, '서버' 는 아예 빠진다)", () => {
     for (const kind of ["ssh", "local"] as const) {
       const moved = ["split", "output", "server"];
@@ -620,10 +620,8 @@ describe("terminalMenuItems — 머리줄이 서 있는 타일(`headed`)", () =>
     { ...bare, hasSelection: true },
     { ...bare, link: "https://x", hasSelection: true },
     { ...bare, link: "https://x", linkTo: "tile" },
-    { ...bare, hasSelection: true, barEdits: true },
     { ...onRow, askBlock: { fromRow: true }, sideChat: true },
-    // 링크도 편집 묶음도 없다 — 띠 ⋯ 로 연 채팅 본문
-    { ...bare, hasSelection: true, barEdits: true, convo: true },
+    { ...bare, hasSelection: true, convo: true },
   ];
 
   it("'분할 · 분리 ▸' 는 ⋯ 에만 있다 — 우클릭 어디에도 없고 첫 줄에 선이 없다", () => {
@@ -639,12 +637,6 @@ describe("terminalMenuItems — 머리줄이 서 있는 타일(`headed`)", () =>
       }
     }
     expect(actionsOf("ssh")[0]).toBe("split");
-  });
-
-  it("링크도 편집 묶음도 없으면 ⋯ 의 나머지가 선 없이 맨 위에 선다", () => {
-    const rows = terminalMenuItems("chat", { ...bare, hasSelection: true, barEdits: true, convo: true, headed: true }, ko);
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows[0].separator).toBeFalsy();
   });
 
   it("머리줄이 없으면 지금처럼 맨 첫 줄이다", () => {
@@ -1168,7 +1160,7 @@ describe("타일이 맡긴 도구 줄(`tools` · 2026-10-20 파일 타일 B안) 
 describe("terminalMenuItems — 사이드 채팅에 묻기(사이드 채팅 v2 5단계 · 결정 11)", () => {
   const withBlock: TermMenuCtx = { ...onRow, askBlock: { fromRow: true }, sideChat: true };
 
-  it("주 창(sideChat)에서 블록이 있으면 '이 블록 ▸' 의 AI 에게 묻기 바로 아래", () => {
+  it("사이드 채팅을 쓰는 창(sideChat — 주 창 · 원격 창)에서 블록이 있으면 '이 블록 ▸' 의 AI 에게 묻기 바로 아래", () => {
     const g = terminalMenuItems("local", withBlock, ko)
       .filter(isGroup)
       .find((x) => x.flyout === "block");
@@ -1193,10 +1185,18 @@ describe("terminalMenuItems — 사이드 채팅에 묻기(사이드 채팅 v2 5
     expect(termItem("ssh", "ask-side-chat", sel)?.title).toContain("고른 글자");
   });
 
-  it("주 창이 아니거나 넘길 것이 없으면 없다", () => {
+  it("사이드 채팅을 못 쓰는 창(보조 창)이거나 넘길 것이 없으면 없다", () => {
     expect(termItem("local", "ask-side-chat", { ...withBlock, sideChat: false })).toBeUndefined();
     expect(termItem("local", "ask-side-chat", { ...bare, sideChat: true })).toBeUndefined();
     expect(termItem("local", "ask-side-chat", { ...withBlock, screenOnly: true })).toBeUndefined();
+  });
+
+  it("손가락 선택의 띠와 같은 판정 — 사이드 채팅을 쓰는 창의 로컬 · SSH 타일만", () => {
+    expect(asksSideChat("local", true)).toBe(true);
+    expect(asksSideChat("ssh", true)).toBe(true);
+    expect(asksSideChat("chat", true)).toBe(false);
+    expect(asksSideChat("local", false)).toBe(false);
+    expect(asksSideChat("ssh", undefined)).toBe(false);
   });
 });
 

@@ -178,7 +178,8 @@
   import { noticeActions, noticeSide, outlineBox, placeCard, type NoticeAction, type Size2 } from "$lib/term/size-notice";
   import { clearShrunk, markShrunk, reclaimAll, shrunkCount } from "$lib/app/size-notice.svelte.js";
   import { isRemote, listen } from "$lib/ipc";
-  import { askAiAboutBlock } from "$lib/app/ask-ai.svelte.js";
+  import { askAiAboutBlock, askSideChatFromTerminal } from "$lib/app/ask-ai.svelte.js";
+  import { sideChatWindow } from "$lib/app/side-chat-ask.svelte.js";
   import { logPathOf } from "$lib/session-logs";
   import { createScrollbackActions } from "$lib/term/scrollback-actions";
   import { createBlockTarget } from "$lib/term/block-target";
@@ -187,7 +188,7 @@
   import { registerSearch } from "$lib/search-registry";
   import { TermSearch } from "$lib/term/search";
   import { screenPushDelay, screenTail } from "$lib/term/screen-tail";
-  import type { SnippetSource } from "$lib/pane/pane-menu";
+  import { asksSideChat, type SnippetSource } from "$lib/pane/pane-menu";
   import SnippetSuggest from "$lib/SnippetSuggest.svelte";
 
   let {
@@ -240,7 +241,6 @@
         snippet: SnippetSource | null;
         ask: AskBlockRef | null;
         selection: string | null;
-        barEdits?: boolean;
       },
     ) => void;
     confirmHostKey?: ConfirmHostKey;
@@ -412,7 +412,7 @@
   let toast = $state<{ text: string; ok: boolean } | null>(null);
   /** 손가락으로 고른 선택의 손잡이 · 띠(`null` = 없음) — 자리와 손잡이는 `mount()` 의 터치 고리가 채운다 */
   let touchSel = $state<{ start: Pt | null; end: Pt | null; barTop: number | null } | null>(null);
-  let touchSelRun: { copy(): void; paste(): void; selectAll(): void; more(x: number, y: number): void } | null = null;
+  let touchSelRun: { copy(): void; paste(): void; selectAll(): void; ask(): void } | null = null;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const TOAST_MS = 2500;
 
@@ -2425,8 +2425,7 @@
       clip.markSelectionDirty();
     });
 
-    /** `barEdits` = 띠의 ⋯ 로 열었다 — 띠에 있는 복사 · 붙여넣기 · 모두 선택 줄을 뺀다 */
-    const openMenuAt = (x: number, y: number, barEdits = false) => {
+    const openMenuAt = (x: number, y: number) => {
       menuLink = hoveredLink;
       onmenu?.(x, y, {
         link: menuLink,
@@ -2435,7 +2434,6 @@
         snippet: snippetSourceAt(t, y),
         ask: askRefAt(t, y),
         selection: t.hasSelection() ? t.getSelection().slice(0, 64 * 1024) : null,
-        barEdits,
       });
     };
 
@@ -2534,7 +2532,11 @@
         void clip.pasteFromClipboard();
       },
       selectAll: () => t.selectAll(),
-      more: (x, y) => openMenuAt(x, y, true),
+      ask: () => {
+        const text = t.getSelection().slice(0, 64 * 1024);
+        t.clearSelection();
+        askSideChatFromTerminal(pane.id, text, null);
+      },
     };
     const touch = new TouchGestures({
       rowHeight: () => (t.element && t.rows > 0 ? (t.element.querySelector(".xterm-screen")?.clientHeight ?? 0) / t.rows : 0),
@@ -2850,7 +2852,7 @@
       oncopy={() => touchSelRun?.copy()}
       onpaste={() => touchSelRun?.paste()}
       onselectall={() => touchSelRun?.selectAll()}
-      onmore={(x, y) => touchSelRun?.more(x, y)}
+      onask={asksSideChat(pane.kind, sideChatWindow()) ? () => touchSelRun?.ask() : undefined}
     />
   {/if}
 

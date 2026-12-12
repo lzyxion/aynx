@@ -184,6 +184,7 @@ export const pane: Record<keyof typeof koPane, string> = {
   "menu.copy_link": "Copy link address",
   "menu.open_link.tile": "Open in a browser tile",
   "menu.open_link.external": "Open in external browser",
+  "menu.cut": "Cut",
   "menu.copy": "Copy",
   "menu.paste": "Paste",
   "menu.select_all": "Select all",

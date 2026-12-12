@@ -205,10 +205,10 @@ export interface TermMenuCtx extends PaneMenuCtx {
   askBlock?: { fromRow: boolean } | null;
   askHint?: string;
   sideChat?: boolean;
-  /** 손가락으로 고른 선택의 띠(`term/TouchSelection.svelte`)에서 ⋯ 로 열었다 — 띠에 있는 복사 · 붙여넣기 · 모두 선택을 뺀다 */
-  barEdits?: boolean;
   /** 채팅 타일 본문에서 열었다 — 같은 메뉴에서 붙여넣기 · 화면 지우기만 뺀다 */
   convo?: boolean;
+  /** 폰에서 링크를 길게 눌렀다 — 링크 줄만 낸다(사이드 채팅 · 문서 타일과 같다) */
+  linkOnly?: boolean;
   /** 타일에 머리줄이 서 있다 — ⋯ 메뉴에 닿으니 "분할 · 분리 ▸" 를 우클릭에 두지 않는다 */
   headed?: boolean;
 }
@@ -441,45 +441,40 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
 }
 
 /**
+ * 사이드 채팅에 묻는 줄이 서는 타일 — 터미널 메뉴와 손가락 선택의 띠(`term/TouchSelection.svelte`)가 이 판정 하나를 쓴다.
+ * `sideChat` 은 이 창이 사이드 채팅을 쓰는가(`app/side-chat-ask.svelte.ts` `sideChatWindow` — 주 창 · 원격 창).
+ */
+export function asksSideChat(kind: PaneKind, sideChat: boolean | undefined): boolean {
+  return sideChat === true && (kind === "local" || kind === "ssh");
+}
+
+/**
  * 헤더 ⋯ 메뉴와 한 정의다 — 머리줄을 끈 사람에게 타일 조작으로 가는 유일한 마우스 길이라 새 항목이 저절로 따라와야 한다.
  * 맨 위는 링크 · 편집 묶음 · 우클릭한 자리에 하는 일(고른 글자의 사이드 채팅 · "이 블록 ▸" · 끌어올린 "출력 ▸")이고,
  * 그 뒤가 ⋯ 의 나머지다. 머리줄이 없는 타일에서만 "분할 · 분리 ▸" 를 맨 위에 얹는다.
  * "서버 ▸" 는 ⋯ 전용이다(우클릭은 화면 위 몸짓 — 팔레트 · `Ctrl+Shift+O` 가 같은 곳으로 간다).
  */
 export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): PaneMenuRow[] {
+  const links = linkRows(ctx, tr);
+  if (ctx.linkOnly === true && links.length > 0) return links;
   const items: PaneMenuRow[] = [];
   const rest = menuItemsFor(kind, ctx, tr);
   const split = rest.find((row) => rowId(row) === "split");
   if (split && ctx.headed !== true) items.push({ ...split, separator: undefined });
+  for (const [i, row] of links.entries()) items.push(i === 0 && items.length > 0 ? { ...row, separator: true } : row);
 
-  if (ctx.link !== null) {
-    const to = ctx.linkTo ?? null;
-    items.push({
-      action: "open-link",
-      label: tr("pane.menu.open_link"),
-      icon: linkIcon(to),
-      title: ctx.link,
-      ...(items.length > 0 ? { separator: true } : {}),
-    });
-    if (to !== null) items.push(otherLinkItem("open-link-other", to, ctx.link, tr));
-    if (ctx.linkExternal) items.push({ action: "open-link-external", label: tr("files.menu.openexternal"), icon: "external", title: ctx.link });
-    items.push({ action: "copy-link", label: tr("pane.menu.copy_link"), icon: "copy", title: ctx.link });
-  }
-
-  // 편집 묶음 — 띠가 이미 낸 줄(`barEdits`)과 채팅 본문에 없는 것(붙여넣을 자리 · 지울 화면)을 뺀다
+  // 편집 묶음 — 채팅 본문에 없는 것(붙여넣을 자리 · 지울 화면)을 뺀다
   const edit: PaneMenuItem[] = [];
-  if (!ctx.barEdits) {
-    if (ctx.hasSelection) edit.push({ action: "copy", label: tr("pane.menu.copy"), icon: "copy" });
-    if (!ctx.convo) edit.push({ action: "paste", label: tr("pane.menu.paste"), icon: "paste" });
-    edit.push({ action: "select-all", label: tr("pane.menu.select_all"), icon: "select-all" });
-  }
+  if (ctx.hasSelection) edit.push({ action: "copy", label: tr("pane.menu.copy"), icon: "copy" });
+  if (!ctx.convo) edit.push({ action: "paste", label: tr("pane.menu.paste"), icon: "paste" });
+  edit.push({ action: "select-all", label: tr("pane.menu.select_all"), icon: "select-all" });
   if (!ctx.convo) {
     edit.push({ action: "clear-screen", label: tr("pane.menu.clear"), icon: "erase", title: tr("pane.menu.clear.title") });
   }
   if (edit.length > 0 && items.length > 0) edit[0] = { ...edit[0], separator: true };
   items.push(...edit);
 
-  const sideChat = ctx.sideChat === true && (kind === "local" || kind === "ssh");
+  const sideChat = asksSideChat(kind, ctx.sideChat);
   const at = items.length;
 
   // 고른 글자에 하는 일이라 "이 블록 ▸" 에 넣지 않는다
@@ -556,6 +551,16 @@ export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): Pan
     items.push(i === 0 ? { ...item, separator: items.length > 0 } : item);
   }
   return items;
+}
+
+function linkRows(ctx: TermMenuCtx, tr: Tr): PaneMenuItem[] {
+  if (ctx.link === null) return [];
+  const to = ctx.linkTo ?? null;
+  const rows: PaneMenuItem[] = [{ action: "open-link", label: tr("pane.menu.open_link"), icon: linkIcon(to), title: ctx.link }];
+  if (to !== null) rows.push(otherLinkItem("open-link-other", to, ctx.link, tr));
+  if (ctx.linkExternal) rows.push({ action: "open-link-external", label: tr("files.menu.openexternal"), icon: "external", title: ctx.link });
+  rows.push({ action: "copy-link", label: tr("pane.menu.copy_link"), icon: "copy", title: ctx.link });
+  return rows;
 }
 
 /** 빼는 줄이 들고 있던 구분선은 다음 줄에 넘긴다 — 구분선은 묶음의 경계다 */

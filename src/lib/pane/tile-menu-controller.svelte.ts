@@ -16,7 +16,6 @@ import { toggleLocalAiRead } from "$lib/pane/local-ai";
 import type { ForwardMenuController } from "$lib/pane/forward-menu.svelte.js";
 import { paneAiStage } from "$lib/app/delegation.svelte.js";
 import { aiHostAlias } from "$lib/delegation";
-import { currentWindowLabel } from "$lib/context";
 import {
   isGroup,
   menuItemsFor,
@@ -37,7 +36,7 @@ import { localBackend } from "$lib/fs-backend";
 import { FLYOUT_EST_WIDTH, FLYOUT_GAP } from "$lib/menu-flyout";
 import type { AskBlockRef } from "$lib/ask-ai";
 import { askAiAboutBlock, askSideChatFromTerminal } from "$lib/app/ask-ai.svelte.js";
-import { continueTileInSideChat, tileForkSource } from "$lib/app/side-chat-ask.svelte.js";
+import { continueTileInSideChat, sideChatWindow, tileForkSource } from "$lib/app/side-chat-ask.svelte.js";
 import type { PaneHostProps } from "$lib/pane/props";
 import { displayCombo, effectiveCombo } from "$lib/keybindings";
 import { commandsOf, copyPaneOutput } from "$lib/shell-integration";
@@ -59,11 +58,12 @@ export interface TileMenu {
     snippet: SnippetSource | null;
     ask: AskBlockRef | null;
     selection?: string | null;
-    barEdits?: boolean;
     /** 채팅 타일 본문에서 열었다 — 복사는 `selection`, 링크 복사는 `link` 스냅숏으로 하고 나머지 둘은 이 손잡이로 */
     convo?: { selectAll(): void; openLink(): void };
     /** 채팅 본문의 경로 링크를 푼 값 — 링크 요소가 화면에서 사라져도 [기본 앱으로 열기] 가 이 값으로 연다 */
     pathLink?: { path: string } | { home: string } | null;
+    /** 폰에서 링크를 길게 눌렀다 — 링크 줄만 */
+    linkOnly?: boolean;
   } | null;
   /** 문서 타일 본문 우클릭 — `term` 과 같이 누른 순간의 스냅샷이다 */
   doc?: { rows: PaneMenuRow[]; run: (key: string) => void } | null;
@@ -156,9 +156,9 @@ export function createTileMenu(h: TileMenuHost) {
       snippet: term.snippet,
       askBlock: term.ask,
       askHint: displayCombo(effectiveCombo("ask-ai-block", h.keybindings)),
-      sideChat: currentWindowLabel() === "main",
-      barEdits: term.barEdits,
+      sideChat: sideChatWindow(),
       convo: term.convo !== undefined,
+      linkOnly: term.linkOnly,
       headed: h.headed(menuBox),
     };
     return terminalMenuItems(menuBox.pane.kind, termCtx, tr);

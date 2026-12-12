@@ -47,6 +47,7 @@ import { normalizeEol, type Eol } from "$lib/doc-edit";
 import { docFormatEdit, type DocFormat } from "$lib/doc-format";
 import { lineMarks, type RunMark, type StmtStatus } from "$lib/query/run-panel";
 import type { CompleteFn } from "$lib/doc-editor-complete";
+import { registerCodeField } from "$lib/text-input-rules";
 
 export interface EditorOptions {
   text: string;
@@ -539,6 +540,34 @@ export function createEditor(parent: HTMLElement, o: EditorOptions): EditorHandl
 
   let docKey = o.docKey ?? "";
   const stash = new Map<string, EditorState>();
+
+  // 폰의 입력 칸 띠(`text-input-bar.svelte.ts`)가 DOM 만 보고 이 편집기를 찾는다
+  registerCodeField(view.contentDOM, {
+    readOnly: () => view.state.readOnly,
+    selection: () => ({ from: view.state.selection.main.from, to: view.state.selection.main.to }),
+    selectedText() {
+      const m = view.state.selection.main;
+      return view.state.sliceDoc(m.from, m.to);
+    },
+    rect() {
+      const m = view.state.selection.main;
+      const a = view.coordsAtPos(m.from);
+      const b = m.to === m.from ? a : view.coordsAtPos(m.to);
+      if (!a || !b) return null;
+      return { top: a.top, bottom: b.bottom, left: Math.min(a.left, b.left), right: Math.max(a.right, b.right) };
+    },
+    replace(text, userEvent) {
+      if (frozen || view.state.readOnly) return;
+      view.dispatch(view.state.replaceSelection(normalizeEol(text, o.eol)), { userEvent, scrollIntoView: true });
+    },
+    select(from, to) {
+      view.dispatch({ selection: { anchor: from, head: to } });
+    },
+    selectAll() {
+      view.focus();
+      selectAll(view);
+    },
+  });
 
   return {
     // `doc.toString()` 은 언제나 LF 로 잇는다 — 줄 끝 보존은 `sliceDoc()`

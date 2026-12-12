@@ -92,6 +92,8 @@
   import SearchOverlay from "$lib/SearchOverlay.svelte";
   import Toasts from "$lib/Toasts.svelte";
   import Tooltip from "$lib/Tooltip.svelte";
+  import TextInputBar from "$lib/TextInputBar.svelte";
+  import { inputBarContextMenu } from "$lib/text-input-bar.svelte.js";
   import StartPage from "$lib/StartPage.svelte";
   import HostForm from "$lib/HostForm.svelte";
   import HostKeyDialog from "$lib/dialogs/HostKeyDialog.svelte";
@@ -471,6 +473,7 @@
   onmouseup={blockStrayNavButton}
   onauxclick={blockStrayNavButton}
   oncontextmenu={blockNativeContextMenu}
+  oncontextmenucapture={inputBarContextMenu}
 />
 
 <!-- `z-index: -1` — 창 바탕 위 · 모든 본문 아래라 `.titlebar` · `.body` 에 z-index 를 붙이지 않아도 순서가 맞는다 -->
@@ -846,6 +849,8 @@
 
 <!-- 툴팁은 창에 한 벌 — `title` 을 보고 스스로 띄우므로 프롭이 없다 -->
 <Tooltip />
+<!-- 폰의 입력 칸 띠 — 창에 한 벌 · 모든 모달 위(z 140) · 여는 것은 위 `oncontextmenucapture` -->
+<TextInputBar />
 
 <!-- 스플래시는 마크업의 가장 마지막 · 화면의 가장 위(z 200) — 걷는 것은 `onhidden` 한 갈래뿐이다 -->
 {#if isMainWindow && !splashDone}
