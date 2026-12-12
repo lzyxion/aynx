@@ -17,7 +17,8 @@
 //! - 위임(`crate::delegation`)을 고치는 도구도 없다 — 편집은 Tauri 명령뿐이다 (docs/log/2026-09-21-fleet-delegation-ui.md).
 //! - DB 도구는 연결마다 사람이 준 AI 권한(`delegation.toml` `[[database]]`) 안에서만 보이고, `crate::db::ai` 의 **AI 전용 읽기 전용
 //!   연결**로만 읽는다 — 쓰기는 작업안 초안(`create_db_write_plan`)뿐이다.
-//! - 원격 타일에는 이 서버의 토큰을 주지 않는다 — `/agent-signal` 신호 전용 토큰은 `crate::agent_signal`.
+//! - 원격 타일에는 역할 토큰을 주지 않는다 — `/agent-signal` 신호 전용 토큰은 `crate::agent_signal`. 원격 AI 터미널은 로컬과 같은
+//!   타일 토큰(`crate::tile_token`) · 원격 채팅 타일은 채팅 타일 토큰만 받는다(전문 11).
 
 mod blocks;
 mod chat_read;

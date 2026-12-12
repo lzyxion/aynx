@@ -50,6 +50,22 @@ describe("닫기 전 물음", () => {
     expect(body).toBe("pane.closeWorkingMany.body:3\n\n· name-chat\n· name-agent\n· name-shell");
     expect(opts.title).toBe("pane.closeWorkingMany.title");
   });
+  it("모두 원격 채팅 타일의 턴이면 원격에서 이어 간다는 문구 · 하나라도 아니면 멈춘다는 문구", async () => {
+    setChatTileBusy("a", true, true);
+    setChatTileBusy("b", true, true);
+    ask.mockResolvedValue(true);
+    await confirmWorkingClose(["a"], () => "");
+    expect(ask.mock.calls[0][0]).toBe("pane.closeWorking.remoteBody");
+    await confirmWorkingClose(["a", "b"], () => "");
+    expect(ask.mock.calls[1][0]).toBe("pane.closeWorkingMany.remoteBody:2");
+    setChatTileBusy("b", true);
+    await confirmWorkingClose(["a", "b"], () => "");
+    expect(ask.mock.calls[2][0]).toBe("pane.closeWorkingMany.body:2");
+    setChatTileBusy("a", false, true);
+    setChatTileBusy("a", true);
+    await confirmWorkingClose(["a"], () => "");
+    expect(ask.mock.calls[3][0]).toBe("pane.closeWorking.body");
+  });
   it("취소 · 대화를 못 띄우면 닫지 않는다", async () => {
     setChatTileBusy("b", true);
     ask.mockResolvedValue(false);

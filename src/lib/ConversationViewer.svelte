@@ -25,6 +25,7 @@
     conversationHome,
     conversationList,
     conversationOpenElsewhere,
+    conversationRunningRemote,
     conversationOpen,
     conversationOpenOtherWindow,
     deleteBlockedReason,
@@ -147,7 +148,7 @@
     else void openConversation(s, "resume", v.at, v.how);
   }
 
-  /** 끄면 머리 단추가 오늘 그대로 — Run 작업자 · 원격 대화에는 채팅 모양이 없다 */
+  /** 끄면 머리 단추가 오늘 그대로. Run 작업자에는 채팅 모양이 없다 · 원격 대화는 그 호스트의 채팅 타일로 */
   const chatState = $derived(conv && !worker ? conversationChatState(conv, now) : "hidden");
   const chatBlocked = $derived.by(() => {
     const k = chatOpenBlockKey(chatState);
@@ -285,6 +286,10 @@
                 data-pill="elsewhere"
                 title={t("board.convo.elsewhere.title", { when: relativeTime(conv.updatedAt, now, t) })}
                 >{t("board.convo.elsewhere")}</span
+              >
+            {:else if conversationRunningRemote(conv)}
+              <span class="pill open" data-pill="remote-running" title={t("board.convo.remoteRunning.title")}
+                >{t("board.convo.remoteRunning")}</span
               >
             {/if}
             <span class="ro">{t("board.viewer.note")}</span>

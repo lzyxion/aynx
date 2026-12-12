@@ -17,7 +17,7 @@ pub(super) const DEFAULT_KEEPALIVE_MAX: usize = 3;
 // ---------------------------------------------------------------------------
 
 /// `~/.ssh/config` 에 항목이 없는 그 자리 접속 대상 — 문법과 거절 규칙은 프런트 `src/lib/quick-connect.ts` 가 단일 진실이다.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct AdhocTarget {
     pub host: String,
     pub user: Option<String>,

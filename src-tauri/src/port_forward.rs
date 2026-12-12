@@ -7,8 +7,8 @@
 //! - **[중지] = 새 연결 거부 + 중계 중인 연결도 그 자리에서 끊는다** — 목록에서 사라진 줄은 끊긴 줄이어야 한다.
 //! - 세션 수명: 포워드는 세션에 매달린다 — 세션이 닫히면(`close_ssh` · 종료 마감) 그 세션의 포워드가 전부 멈춘다(원격의 서버 바인드
 //!   포함). 페이지 리로드는 세션을 떨어뜨리기만 하므로 포워드는 산다.
-//! - 앱이 거는 원격 포워드(에이전트 신호 — [`ensure_agent_signal_forward`])는 전송로당 하나를 그 호스트의 에이전트 타일이 나눠 쓰고
-//!   마지막 세션이 닫힐 때 거둔다. 사람이 [중지] 할 수 없다 — 이미 뜬 원격 에이전트는 옛 포트를 환경에 쥐고 있어 다시 세워도 닿지 않는다.
+//! - 앱이 거는 원격 포워드(에이전트 신호 — [`ensure_agent_signal_forward`])는 전송로당 하나를 그 호스트의 에이전트 타일과 원격 채팅 타일의
+//!   공유 핀(그 `/mcp` 길)이 나눠 쓰고 마지막 쓰는 쪽이 빠질 때 거둔다. 사람이 [중지] 할 수 없다 — 이미 뜬 원격 에이전트는 옛 포트를 환경에 쥐고 있어 다시 세워도 닿지 않는다.
 //! - 자동 재연결 뒤 프리셋 다시 걸기는 프런트의 일이다 — 이 모듈은 "세션 하나에 포워드 여럿" 만 안다.
 
 use std::collections::HashMap;
@@ -789,6 +789,13 @@ fn is_agent_signal_of(f: &Forward, transport_id: u64, local_port: u16) -> bool {
         && f.remote
             .as_ref()
             .is_some_and(|b| b.transport_id == transport_id)
+}
+
+/// 지금 선 에이전트 신호 `-R` 중 `local_port` 로 이어 주는 것의 원격 포트인가 — 그 포워드로 온 MCP 요청의 `Host` 출처 확인(`mcp::forwarded_origin_ok`).
+pub(crate) fn is_agent_signal_remote_port(local_port: u16, remote_port: u16) -> bool {
+    FORWARDS.lock().unwrap().values().any(|f| {
+        f.purpose == Some(ForwardPurpose::AgentSignal) && f.local_port == local_port && f.remote_port == remote_port && f.remote.is_some()
+    })
 }
 
 fn join_agent_signal(transport_id: u64, session_id: u32, local_port: u16) -> Option<u16> {

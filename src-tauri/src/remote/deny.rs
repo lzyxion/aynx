@@ -174,7 +174,8 @@ pub(crate) const ALLOW: &[&str] = &[
     "open_ssh_session", "session_info", "ssh_tmux_cwd", "ssh_tmux_list", "ssh_remote_home", "open_headless_session",
     // 원격 창은 그 셸에 `tmux kill-session` 을 칠 수 있다(같은 등급). 되돌릴 수 없는 원격 정리(sftp_remove 등)도 ALLOW 다.
     // `ssh_tmux_runs` 는 `ssh_tmux_list` 와 같은 읽기에 앱 장부 정리(사라진 이름 지우기)만 더한다. `ssh_tmux_ended` 는 그 지우기 하나다.
-    "ssh_tmux_kill", "ssh_tmux_runs", "ssh_tmux_ended",
+    // `ssh_tmux_switch_facts` 는 `ssh_tmux_list` 와 같은 읽기에 장부 읽기만 더한다.
+    "ssh_tmux_kill", "ssh_tmux_runs", "ssh_tmux_ended", "ssh_tmux_switch_facts",
     "close_headless_session", "delegation_list_targets", "db_ai_list", "db_ai_remove", "delegation_rename_target",
     "delegation_remove_targets", "forget_host_key",
     // 창 · 이관 · 워크스페이스
@@ -212,7 +213,7 @@ pub(crate) const ALLOW: &[&str] = &[
     "agent_hooks_status", "agent_hooks_install", "agent_hooks_remove", "agent_hooks_remote_status",
     "agent_hooks_remote_install", "agent_hooks_remote_remove", "agent_hooks_take_local_refresh",
     "agent_states_snapshot", "agent_state_forget", "agent_state_seen", "agent_conversation_links", "agent_conversation_launched", "resource_snapshot", "agent_sessions_list", "agent_session_launch_spec", "agent_session_rename", "agent_session_delete",
-    "agent_sessions_remote_list", "agent_session_remote_launch_spec", "agent_usage_remote_read",
+    "agent_sessions_remote_list", "agent_sessions_remote_left", "agent_session_remote_launch_spec", "agent_session_remote_resume_spec", "agent_usage_remote_read",
     "agent_usage_remote_limits", "agent_conversation_transcript_remote", "agent_conversation_title_remote", "agent_conversation_transcript",
     "agent_conversation_image",
     "agent_usage_scan", "agent_usage_limits", "agent_usage_summary", "agent_autorun_command", "agent_args_targets",
@@ -249,6 +250,10 @@ pub(crate) const ALLOW: &[&str] = &[
     "chat_tile_last",
     // 완료 확인 공유 — `agent_state_seen` · `side_chat_seen` 과 같다(몸은 채팅 id · 세대 · 번호뿐 · 서버는 방송만).
     "chat_tile_seen",
+    // 원격 채팅 타일의 기록 읽기 — `agent_conversation_transcript_remote` 와 같다(그 항목이 쥔 대화만 · 본문은 화면으로만).
+    "chat_tile_transcript_remote",
+    // 원격 채팅 타일의 [다시 연결] — `open_ssh_session` 과 같다(관문 답은 사람이 그 자리에서 · 서버는 묻지 않는다).
+    "chat_tile_connect",
     // 사이드 채팅 — 사람의 말 · 권한 결정(`side_chat_decide` · 권한 모드 · 허용 목록 포함, 재확인 없음) · 끊기 · 닫기 · 읽기는 원격이 이미 할 수 있는
     // "셸에 치기" 등급이다(docs/log/2026-11-01-remote-side-chat.md). 사건 본문은 그 채팅을 보는 창의 통로에만 간다.
     "side_chats_load", "side_chats_save", "side_chat_dir", "side_chat_remove",
@@ -641,7 +646,7 @@ mod tests {
             "chat_tile_set_collab_mode", "chat_tile_decide", "chat_tile_compact", "chat_tile_rewind",
             "chat_tile_close", "chat_tile_attach", "chat_tile_list", "chat_tile_subscribe", "chat_tile_unsubscribe",
             "chat_tile_review", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings", "chat_tile_stop_task",
-            "chat_tile_cancel_held", "chat_tile_last", "chat_tile_seen",
+            "chat_tile_cancel_held", "chat_tile_last", "chat_tile_seen", "chat_tile_transcript_remote", "chat_tile_connect",
         ] {
             assert_eq!(class_of(c), Class::Allow, "{c}");
         }
@@ -663,6 +668,8 @@ mod tests {
         assert_eq!(class_of("ssh_tmux_kill"), Class::Allow);
         assert_eq!(class_of("ssh_tmux_runs"), class_of("ssh_tmux_list"));
         assert_eq!(class_of("ssh_tmux_ended"), class_of("ssh_tmux_runs"));
+        assert_eq!(class_of("ssh_tmux_switch_facts"), class_of("ssh_tmux_list"));
+        assert_eq!(class_of("agent_session_remote_resume_spec"), class_of("agent_session_remote_launch_spec"));
         for (image, preview) in [("local_read_image", "local_read_preview"), ("sftp_read_image", "sftp_read_preview")] {
             assert_eq!(class_of(image), class_of(preview), "{image}");
         }

@@ -174,6 +174,17 @@ pub(crate) trait Adapter: Send {
     fn steer(&self) -> event::Steer {
         event::Steer::Idle
     }
+    /// 채팅 타일의 원격 다시 붙기 — 앞 주인이 이미 답한 요청을 대기에서 조용히 뺀다(stdin · 사건 없음). 뺐으면 `true`.
+    fn forget_request(&mut self, _request_id: &str) -> bool {
+        false
+    }
+    /// 채팅 타일의 원격 다시 붙기 — 이 뒤로 짓는 요청 id 를 `generation` 번째 다시 붙기의 칸으로 띄운다(앞 주인들의 id 와 겹치지 않게).
+    fn rejoined(&mut self, _generation: u32) {}
     fn close_pending(&mut self) -> Vec<Ev>;
     fn dropped(&self) -> event::Dropped;
+}
+
+/// 다시 붙기 세대의 요청 번호 칸 — 세대마다 2^32 개(JSON 정수 2^53 안).
+pub(crate) fn rejoin_seq(seq: u64, generation: u32) -> u64 {
+    seq.max((u64::from(generation.min(0xF_FFFF)) + 1) << 32)
 }

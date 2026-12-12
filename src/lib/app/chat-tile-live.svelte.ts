@@ -10,7 +10,6 @@ import {
   chatTileGoal,
   chatTileInterrupt,
   chatTileMcpStatus,
-  chatTileOpen,
   chatTileReview,
   chatTileRewind,
   chatTileSend,
@@ -73,8 +72,9 @@ import { addSent, clearEnded, emptyLive, foldLive, markSendFailed, pendingPermis
 import { adoptQueued, delivered, enqueue, queuedOf, slashText, takeQueued, type ChatTileQueued } from "$lib/chat-tile/chat-tile-queue";
 import { adoptedTurnEnd, type TurnEnd } from "$lib/chat/turn-end";
 import { findPaneAnywhere, requestRemoteLayout, type RemoteLayoutResult } from "$lib/app/tabs.svelte.js";
-import type { ChatTileCli, ChatTileSpec } from "$lib/session";
-import { chatTileModesOf, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierNowOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
+import type { ChatTileCli, ChatTileHost, ChatTileSpec } from "$lib/session";
+import { chatTileModesOf, chatTileRemoteCli, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierNowOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
+import { connectChatTileEntry, openChatTileEntry } from "$lib/app/chat-tile-open";
 import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast, rememberCliLists, rememberCliSeen } from "$lib/app/chat-tile-seen";
 import { noteChatTileConversation, scheduleConversationRefresh, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
 import { refreshWorktreeChangesAfterTurn } from "$lib/app/worktrees.svelte.js";
@@ -130,6 +130,8 @@ export interface ChatTileTarget {
   tier?: string | null;
   /** 명세의 `seen` — 표시 전용(산 `cliDefault` 가 없을 때 칩이 보인다) · 서버에 싣지 않는다 */
   seen?: ChatTileCliDefault | null;
+  /** 명세의 `host` — 원격 채팅 타일. 다시 세울 때 · 그 자리 새 채팅이 같은 호스트로 잇는다 */
+  host?: ChatTileHost | null;
 }
 
 /** 화면이 대화에 남긴 고정 안내 — 메모리뿐 */
@@ -258,6 +260,10 @@ export interface ChatTileLive {
   queued: ChatTileQueued[];
   /** 입력 칸에 되돌릴 글(빠진 대기 글 · 보내지 못한 턴 중 글) — 입력 칸이 받아 간다(`takeChatTileReturns`) */
   returns: string[];
+  /** 원격 길이 끊겼다 — 원격 CLI 는 돈다(스냅숏 `remote.detached` · 알림 `remote-detached` · `remote-attached`) */
+  remoteDown: boolean;
+  /** 이 창이 [다시 연결] 을 보내는 중 */
+  reconnecting: boolean;
 }
 
 const PARTIALS_MAX = 20;
@@ -424,6 +430,27 @@ export function chatTileTurnEnd(chat: string): ChatTileTurnEnd | null {
   return turnEnds[chat] ?? null;
 }
 
+const REMOTE_DETACHED = "remote-detached";
+const REMOTE_ATTACHED = "remote-attached";
+
+/**
+ * 끊긴 원격 항목의 [다시 연결] — 열기와 같은 SSH 관문. 붙으면 서버가 `remote-attached` 를 알리고 스냅숏도 같은 것을 말한다.
+ * 실패는 던진다(관문 취소는 `[cancelled]`) — 화면이 알린다.
+ */
+export async function reconnectChatTile(tg: ChatTileTarget): Promise<void> {
+  const l = lives[tg.chat];
+  if (!l || !tg.host || l.reconnecting) return;
+  l.reconnecting = true;
+  try {
+    const snap = await connectChatTileEntry(tg.chat, tg.host);
+    const after = lives[tg.chat];
+    if (after) after.remoteDown = snap.remote?.detached === true;
+  } finally {
+    const after = lives[tg.chat];
+    if (after) after.reconnecting = false;
+  }
+}
+
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -554,6 +581,8 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     steer: prev?.steer ?? false,
     queued: prev?.queued ?? [],
     returns: prev?.returns ?? [],
+    remoteDown: prev?.remoteDown ?? false,
+    reconnecting: prev?.reconnecting ?? false,
   };
 }
 
@@ -624,7 +653,9 @@ function markBusy(chat: string): void {
   const tg = targets.get(chat);
   if (!tg) return;
   const l = lives[chat];
-  setChatTileBusy(tg.paneId, !!l && (chatTileWorking(l) || chatTileBgAgents(l) > 0));
+  // 원격의 도는 턴 · 권한 대기는 닫아도 남는다(세션 서버의 남기기 판정과 같은 둘)
+  const keeps = !!tg.host && !!l && (l.state.status === "running" || pendingPermissions(l.state).length > 0);
+  setChatTileBusy(tg.paneId, !!l && (chatTileWorking(l) || chatTileBgAgents(l) > 0), keeps);
   if (l) setChatTileActivity(tg.paneId, tg.cli, { status: l.state.status, sending: l.sending, pending: pendingPermissions(l.state).length, bgAgents: chatTileBgAgents(l) });
 }
 
@@ -715,6 +746,7 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     steer,
     // 옛 서버에는 대기 글이 없다
     queued: steer ? adoptQueued(base.queued, queuedOf(snap.queued), state) : [],
+    remoteDown: snap.remote?.detached === true,
   };
   // 꼬리 사건(`buf`)보다 먼저 — 그 뒤의 turnStarted · turnEnded 가 덮는다
   const paneId = targets.get(chat)?.paneId;
@@ -768,7 +800,7 @@ async function subscribe(chat: string): Promise<void> {
 async function openAndSubscribe(chat: string, token: symbol | undefined): Promise<void> {
   const tg = targets.get(chat);
   if (!tg) return;
-  const snap = await chatTileOpen({
+  const snap = await openChatTileEntry({
     chat,
     cli: tg.cli,
     model: tg.model,
@@ -777,6 +809,7 @@ async function openAndSubscribe(chat: string, token: symbol | undefined): Promis
     permMode: tg.permMode,
     collabMode: tg.cli === "codex" ? (tg.collabMode ?? null) : null,
     tier: tg.cli === "codex" && tierWordOk(tg.tier) ? tg.tier : null,
+    host: tg.host ?? null,
   });
   if (alive.get(chat) !== token) {
     if (closed.has(chat)) void chatTileClose(chat).catch(() => false);
@@ -889,6 +922,12 @@ function apply(chat: string, e: ChatTileEvent): void {
   l.epoch = e.epoch;
   checkPreviewEpoch(chat);
   const ev: SideChatEv = e.ev;
+  // 길의 생사는 띠만 바꾼다 — 대화에 줄을 남기지 않는다(서버도 꼬리에 넣지 않는다)
+  if (ev.t === "notice" && (ev.code === REMOTE_DETACHED || ev.code === REMOTE_ATTACHED)) {
+    l.remoteDown = ev.code === REMOTE_DETACHED;
+    markBusy(chat);
+    return;
+  }
   const ended = l.state.ended;
   const pendingBefore = pendingPermissions(l.state).length;
   const wasRunning = l.state.status === "running";
@@ -945,6 +984,7 @@ function apply(chat: string, e: ChatTileEvent): void {
     l.taskTurns = [...l.taskTurns, { key: `tt${++rewindSeq}`, at: Date.now(), task: first }].slice(-PARTIALS_MAX);
   }
   if (ev.t === "exited") {
+    l.remoteDown = false;
     l.background = [];
     l.stopping = {};
     l.tasks = endedTasks(l.tasks);
@@ -1601,7 +1641,10 @@ export async function newChatInPlace(tg: ChatTileTarget): Promise<boolean> {
  * 폴더만 물려준다 — 모델 · 강도 · 권한 모드 · 속도 등급은 CLI 마다 뜻이 다르다(모델 · 강도 · 권한 모드는 새 CLI 의 마지막 값). `draft` 는 새 몸의 입력 칸이 한 번 받는다(`takeChatTileDraft`).
  */
 export async function switchChatTileCli(tg: ChatTileTarget, cli: ChatTileCli, draft = ""): Promise<boolean> {
-  if (cli === (targets.get(tg.chat) ?? tg).cli) return false;
+  const cur = targets.get(tg.chat) ?? tg;
+  if (cli === cur.cli) return false;
+  // 원격 채팅 타일은 같은 호스트에 서야 한다 — agy 는 원격에 서지 않는다
+  if (cur.host && !chatTileRemoteCli(cli)) return false;
   return (await replaceInPlace(tg, newChatTileId(), { cli, ...lastPickFor(cli), ...lastPermModeSeed(cli) }, draft)) === true;
 }
 
@@ -1673,8 +1716,10 @@ function replaceInPlace(
   spec: Pick<ChatTileSpec, "cli" | "model" | "effort" | "tier" | "permMode" | "collabMode">,
   draft: string,
 ): Promise<RemoteLayoutResult> {
-  const cwd = (targets.get(tg.chat) ?? tg).cwd;
-  return putInPlace(tg.paneId, tg.chat, { chatId, ...spec, cwd, ...cliSeenSeed(spec.cli) }, draft);
+  const cur = targets.get(tg.chat) ?? tg;
+  // 원격 채팅 타일의 새 대화도 같은 호스트 · 같은 원격 폴더에 선다
+  const host = cur.host ? { host: cur.host } : {};
+  return putInPlace(tg.paneId, tg.chat, { chatId, ...spec, cwd: cur.cwd, ...host, ...cliSeenSeed(spec.cli) }, draft);
 }
 
 async function putInPlace(paneId: string, chat: string, next: ChatTileSpec, draft: string): Promise<RemoteLayoutResult> {

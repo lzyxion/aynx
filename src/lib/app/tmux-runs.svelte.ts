@@ -1,4 +1,4 @@
-// 프로젝트 시작 화면의 "실행 중인 세션" — 장부 읽기(`ssh_tmux_runs`) · 이 앱이 쥔 스트림 찾기 · 열린 타일로 가기 · 끝난 세션에서 시작 화면으로 되돌아가기.
+// 프로젝트 시작 화면의 "실행 중인 세션" — 장부 읽기(`ssh_tmux_runs` · 남은 원격 채팅 실행 포함) · 이 앱이 쥔 스트림 찾기 · 열린 타일로 가기 · 끝난 세션에서 시작 화면으로 되돌아가기.
 import { invoke } from "$lib/ipc";
 import { findPaneByStream, listPanes, newProjectStartPane, sessionStreamOf, type PaneSpec } from "$lib/session";
 import { focusTile, replaceTile, residentWindowTabs, tabOfPane } from "$lib/app/tabs.svelte.js";
@@ -48,6 +48,18 @@ export function focusRunTile(streams: readonly string[]): boolean {
     }
   }
   return streams.some((stream) => focusAuxStream(stream));
+}
+
+/** 이 창에 그 채팅 타일이 있으면 그 타일로. 못 찾으면 `false` */
+export function focusChatTile(chatId: string): boolean {
+  for (const tab of residentWindowTabs()) {
+    const pane = listPanes(tab.root).find((p) => p.kind === "chat" && p.chat?.chatId === chatId);
+    if (pane) {
+      focusTile(tab.id, pane.id);
+      return true;
+    }
+  }
+  return false;
 }
 
 /** 그 타일 자리를 프로젝트 시작 화면으로 되돌린다(같은 탭 · 같은 칸). 되돌리지 못하면 `false` */

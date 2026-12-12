@@ -141,10 +141,12 @@
   /** 맡긴 이름의 몫(em) — 칩은 이름이 이만큼 남을 때까지 접히지 않고, 이름은 상한까지만 는다 */
   const LENT_NAME_MIN_EM = 8;
   /**
-   * SSH 타일은 제목 뒤에 호스트(별칭 — `remotePaneName` 이 붙이는 값)를 따로 세운다. 이름 칸의 형제라 칩 접기에는 고정 칸으로
+   * SSH 타일 · 원격 채팅 타일은 제목 뒤에 호스트(별칭 — `remotePaneName` 이 붙이는 값)를 따로 세운다. 이름 칸의 형제라 칩 접기에는 고정 칸으로
    * 잡히고(`chip-fit-dom.ts`), 좁아지면 제목만 잘린다. 읽는 글은 이름 칸의 `.sr-info` 가 이미 말한다.
    */
-  const lentHost = $derived(lentName !== null && pane.kind === "ssh" ? paneName(pane, t) : null);
+  const lentHost = $derived(
+    lentName === null ? null : pane.kind === "ssh" ? paneName(pane, t) : pane.kind === "chat" ? (pane.chat?.host?.alias ?? null) : null,
+  );
 
   const head = $derived.by(() => {
     const label = host ? hostLabel(host) : "";

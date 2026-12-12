@@ -25,8 +25,8 @@ export function tabProjectFolder(tab: Pick<TabSpec, "projectFolder" | "root"> | 
 function focusedFolder(i: StartDirInput): string | null {
   const f = i.focused;
   if (f?.kind === "local") return i.focusedCwd?.trim() || null;
-  // 채팅 타일은 셸이 없다 — 명세의 폴더가 그 타일의 자리다
-  if (f?.kind === "chat") return f.chat?.cwd.trim() || null;
+  // 채팅 타일은 셸이 없다 — 명세의 폴더가 그 타일의 자리다(원격 채팅 타일의 폴더는 그 호스트의 것이라 뺀다)
+  if (f?.kind === "chat") return f.chat?.host ? null : f.chat?.cwd.trim() || null;
   // 파일 타일의 `path` 는 시작 자리가 아니라 **지금 보는 폴더**다
   if (f?.kind === "localfs") return f.path?.trim() || null;
   return null;

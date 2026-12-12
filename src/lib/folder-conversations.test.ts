@@ -329,6 +329,11 @@ describe("pickerPlace — 고른 대화가 서는 자리", () => {
     expect(pickerPlace({ ...base, mode: "fork" })).toBe("beside");
     expect(pickerPlace({ ...base, remoteConv: true })).toBe("beside");
   });
+  it("SSH 대화를 채팅으로 — 쉬는 채팅 타일이면 그 자리(그 호스트의 채팅 타일로 갈아 끼운다)", () => {
+    expect(pickerPlace({ ...base, remoteConv: true, mode: "chat" })).toBe("inPlace");
+    expect(pickerPlace({ ...base, remoteConv: true, mode: "chat", idle: false })).toBe("beside");
+    expect(pickerPlace({ ...base, remoteConv: true, mode: "fork" })).toBe("beside");
+  });
   it("새 탭(폰)이면 늘 탭", () => {
     expect(pickerPlace({ ...base, newTab: true })).toBe("tab");
     expect(pickerPlace({ ...base, mode: "chat", newTab: true })).toBe("inPlace");

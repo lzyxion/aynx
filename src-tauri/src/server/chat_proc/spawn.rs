@@ -6,14 +6,14 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use super::io::{finalize, flush_due, on_line, push};
-use super::{lock, Host, Proc, ProcId, Status, DELTA_MS};
+use super::{lock, Body, Host, Proc, ProcId, Status, DELTA_MS};
 use crate::orchestration::turn;
 use crate::server::os;
 use crate::side_chat::{Adapter, Ev};
 
 /// 헤드리스 턴의 1 MiB(`turn::LINE_MAX`)로 줄이지 않는다 — Codex 의 `item/completed{imageGeneration}` 이 그림 바이트를 한 줄에
 /// 품어(MB 단위) 끝 줄이 버려지면 카드가 영영 돈다.
-const STDOUT_LINE_MAX: usize = 32 * 1024 * 1024;
+pub(super) const STDOUT_LINE_MAX: usize = 32 * 1024 * 1024;
 const DRAIN_WAIT: Duration = Duration::from_secs(5);
 
 /// 우리가 쓴 파일만 지우고 폴더를 지운다 — 재귀 삭제는 정션을 따라가므로 쓰지 않는다.
@@ -145,7 +145,7 @@ pub(crate) fn start<H: Host>(h: &Arc<H>, st: &mut H::St, proc: ProcId, l: Launch
     core.live_turn.clear();
     core.pending.clear();
     core.delta = None;
-    core.proc = Some(Proc { job, stdin: tx, adapter, closing: None, stderr: ring, _spot: l.spot });
+    core.proc = Some(Proc { job: Body::Local(job), stdin: tx, adapter, closing: None, stderr: ring, _spot: Some(l.spot) });
     for n in l.notices {
         push(&**h, st, n);
     }

@@ -557,9 +557,13 @@ describe("채팅으로 열기 — chatOpenState · chatOpenBlockKey", () => {
   const ok = { chatTile: true, remote: false, open: false, elsewhere: false, sideChat: false };
   const s = (agent = "claude", cwdExists = true) => ({ agent, cwdExists });
 
-  it("hidden — 설정 끔 · 원격 · 열림 · 다른 에이전트", () => {
+  it("hidden — 설정 끔 · 원격의 agy · 열림 · 다른 에이전트", () => {
     expect(chatOpenState(s(), { ...ok, chatTile: false })).toBe("hidden");
-    expect(chatOpenState(s(), { ...ok, remote: true })).toBe("hidden");
+    expect(chatOpenState(s("agy"), { ...ok, remote: true })).toBe("hidden");
+    // 원격 대화도 채팅 타일로 — 그 호스트에서 Claude · Codex 가 돈다
+    expect(chatOpenState(s(), { ...ok, remote: true })).toBe("ok");
+    expect(chatOpenState(s("codex"), { ...ok, remote: true })).toBe("ok");
+    expect(chatOpenState(s("claude", false), { ...ok, remote: true })).toBe("missing");
     expect(chatOpenState(s(), { ...ok, open: true })).toBe("hidden");
     expect(chatOpenState(s("gemini"), ok)).toBe("hidden");
     expect(chatOpenState(s("codex"), ok)).toBe("ok");

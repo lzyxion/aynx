@@ -61,6 +61,8 @@ function paneFolder(pane: PaneSpec): string | null {
   if (pane.kind === "start" && pane.startProject && !pane.startProject.host) return pane.startProject.folder;
   // `""` = 홈 — 머리줄 폴더 칩과 같은 판정(탭 폴백 `resolveFolderContext` 은 등록된 프로젝트 안 폴더만 보니 홈이 끼어들지 않는다)
   if (pane.kind === "chat") {
+    // 원격 채팅 타일의 폴더는 그 호스트의 것 — `remoteOf` 가 받는다
+    if (pane.chat?.host) return null;
     const cwd = pane.chat?.cwd ?? "";
     return chatTileFolder(cwd, cwd.trim() ? null : localHomeDir());
   }
@@ -82,6 +84,11 @@ function remoteOf(tab: TabSpec | null, paneId: string | null): RemotePickerConte
   }
   if (pane.kind === "start" && pane.startProject?.host) {
     return { alias: pane.startProject.host, folder: pane.startProject.folder, source: "start" };
+  }
+  const host = pane.kind === "chat" ? pane.chat?.host : undefined;
+  if (host && !host.adhoc && host.alias.trim()) {
+    // 채팅 타일의 폴더는 명세에 고정 — 셸이 알려 준 폴더와 같은 무게다
+    return { alias: host.alias.trim(), ...sshScopeFolder(pane.chat?.cwd, null) };
   }
   return null;
 }
@@ -164,8 +171,6 @@ export function toggleFolderConversations(): void {
 
 /** 닫으며 포커스를 돌려주지 않는다 — 갈 곳을 이 동작이 정한다. `into` 는 로컬만 */
 export function openFromPicker(s: AgentConversation, mode: "resume" | "fork" | "chat", into?: string): void {
-  // 채팅 모양은 로컬 대화만
-  if (mode === "chat" && isRemoteConversation(s)) return;
   const at = anchor;
   open = false;
   forgetFocusOrigin(FOCUS_KEY);
@@ -195,7 +200,6 @@ function openPicked(
   newTab: boolean,
   into?: string,
 ): void {
-  if (mode === "chat" && isRemoteConversation(s)) return;
   const place = placeOf(mode, at, newTab, isRemoteConversation(s));
   const where = at ?? undefined;
   if (place === "inPlace" && at) {

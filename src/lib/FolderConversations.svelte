@@ -37,6 +37,7 @@
     conversationHome,
     conversationList,
     conversationOpenElsewhere,
+    conversationRunningRemote,
     conversationsError,
     conversationDeleting,
     deleteBlockedReason,
@@ -115,9 +116,9 @@
   const readAgo = $derived(remote && rh ? minutesSince(rh.readAt, now) : null);
 
   const keyOf = (s: AgentConversation) => `${s.agent}:${s.id}`;
-  /** 끄면 목록 DOM 이 오늘 그대로 — 원격 목록에는 채팅 모양이 없다 */
-  const chatOn = $derived(settings.chatTile && !remote);
-  const chatOf = (s: AgentConversation): ChatOpenState => (remote ? "hidden" : conversationChatState(s, now));
+  /** 끄면 목록 DOM 이 오늘 그대로. 원격 대화는 그 호스트의 채팅 타일로 연다(agy 는 `conversationChatState` 가 거른다) */
+  const chatOn = $derived(settings.chatTile);
+  const chatOf = (s: AgentConversation): ChatOpenState => conversationChatState(s, now);
   const chatBlockedOf = (s: AgentConversation): string | null => {
     const k = chatOpenBlockKey(chatOf(s));
     return k ? t(k) : null;
@@ -447,6 +448,11 @@
                     data-pill="elsewhere"
                     title={t("board.convo.elsewhere.title", { when: relativeTime(s.updatedAt, now, t) })}
                     >{t("board.convo.elsewhere")}</span
+                  >{:else if st === "ok" && conversationRunningRemote(s)}<span
+                    class="pill open"
+                    data-pill="remote-running"
+                    title={t("board.convo.remoteRunning.title")}
+                    >{t("board.convo.remoteRunning")}</span
                   >{/if}</span
               >
               <ConvoMeta chips={meta} />

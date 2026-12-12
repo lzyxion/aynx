@@ -331,6 +331,12 @@ export interface WebSpec {
 /** 채팅 타일만의 CLI — `agy` 는 채팅 모양 전용이라 `SideChatCli` · `RoleCli` 에 넣지 않는다(사이드 채팅 · 오케스트레이션에 새지 않게) */
 export type ChatTileCli = "claude" | "codex" | "agy";
 
+/** 원격 채팅 타일의 대상 — 비밀이 없다. `adhoc` 이 있으면 `alias` 는 화면 이름(`user@host:port`)이다(`PaneSpec.adhoc` 과 같다) */
+export interface ChatTileHost {
+  alias: string;
+  adhoc?: AdhocTarget;
+}
+
 /** 토큰을 싣지 않는다 — 배치 파일 · 창 이관 · 원격 거울로 나간다 */
 export interface ChatTileSpec {
   /** "ct-" + crypto.randomUUID()(소문자) — 서버 표의 열쇠 */
@@ -340,8 +346,10 @@ export interface ChatTileSpec {
   model: string;
   /** "" = CLI 기본 */
   effort: string;
-  /** 타일 폴더(이 PC 의 절대 경로) · "" = 홈(서버에 null) */
+  /** 타일 폴더(이 PC 의 절대 경로 · `host` 가 있으면 그 호스트의 POSIX 절대 경로) · "" = 홈(서버에 null) */
   cwd: string;
+  /** 원격 채팅 타일 — CLI 가 이 호스트에서 돈다(Claude · Codex 만). 없으면 이 PC */
+  host?: ChatTileHost;
   /** 첫 턴이 선 뒤에만 — 있으면 다시 세울 때 resume */
   conv?: string;
   /** 첫 턴 전의 포크 원본 대화 id — 첫 턴이 서서 `conv` 가 생기면 지운다 */

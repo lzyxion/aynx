@@ -387,6 +387,16 @@ export async function agentSessionRemoteLaunchSpec(
   return await invoke<AgentLaunchSpec>("agent_session_remote_launch_spec", { alias, agent, id, mode });
 }
 
+/** 원격 채팅 타일 → SSH 터미널 전환 — 목록 캐시 없이 그 채팅의 원격 폴더에서 이어 하는 고정 줄(Rust 가 짓는다) */
+/** 닫은 채팅 타일의 턴이 원격에 남은 대화 — 장부만 읽는다 */
+export async function agentSessionsRemoteLeft(alias: string): Promise<{ agent: string; id: string }[]> {
+  return await invoke<{ agent: string; id: string }[]>("agent_sessions_remote_left", { alias });
+}
+
+export async function agentSessionRemoteResumeSpec(agent: string, id: string, cwd: string): Promise<AgentLaunchSpec> {
+  return await invoke<AgentLaunchSpec>("agent_session_remote_resume_spec", { agent, id, cwd });
+}
+
 /** 이름이 비면 호출을 못 만난 결과 */
 export interface TranscriptTool {
   name: string;

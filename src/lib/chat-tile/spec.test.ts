@@ -169,6 +169,35 @@ describe("saveChatTileSpec", () => {
     const copy = clonePane(newChatTilePane({ ...base, forkFrom: CONV }));
     expect(copy.chat).not.toHaveProperty("forkFrom");
   });
+
+  it("host — 원격 채팅 타일(Claude · Codex 만) · cwd 뒤 · 틀린 호스트 · agy 면 잎을 버린다 · 포크는 버린다", () => {
+    const base = { chatId: ID, cli: "claude" as const, model: "", effort: "", cwd: "/srv/api" };
+    const remote = { ...base, host: { alias: "dev-01" } };
+    expect(parseChatTileSpec(remote)).toEqual(remote);
+    expect(parseChatTileSpec({ ...remote, cli: "codex" })).toEqual({ ...remote, cli: "codex" });
+    const adhoc = { ...base, host: { alias: "me@box:2222", adhoc: { host: "box", user: "me", port: 2222 } } };
+    expect(parseChatTileSpec(adhoc)).toEqual(adhoc);
+    expect(parseChatTileSpec({ ...base, host: { alias: "  dev-01 " } })?.host).toEqual({ alias: "dev-01" });
+    for (const host of [null, "dev-01", { alias: "" }, { alias: "a\tb" }, { alias: "x".repeat(256) }, { alias: "dev", adhoc: { host: " " } }]) {
+      expect(parseChatTileSpec({ ...base, host }), JSON.stringify(host)).toBeNull();
+    }
+    expect(parseChatTileSpec({ ...remote, cli: "agy" })).toBeNull();
+    expect(parseChatTileSpec({ ...remote, forkFrom: CONV })).not.toHaveProperty("forkFrom");
+
+    const saved = saveChatTileSpec({ ...remote, conv: CONV, host: { alias: "dev-01", token: "no" } as unknown as { alias: string } });
+    expect(Object.keys(saved)).toEqual(["chatId", "cli", "model", "effort", "cwd", "host", "conv"]);
+    expect(saved.host).toEqual({ alias: "dev-01" });
+    expect(Object.keys(saveChatTileSpec(adhoc).host ?? {})).toEqual(["alias", "adhoc"]);
+
+    // 탭 저장 ↔ 복원 · 원격 거울 · 분할 복제(같은 호스트의 새 대화)가 호스트를 잇는다
+    const pane = newChatTilePane({ ...remote, conv: CONV });
+    const back = listPanes(restoreNode(parseNode(JSON.parse(JSON.stringify(saveNode(leafOf(pane)))))!))[0];
+    expect(back.chat?.host).toEqual({ alias: "dev-01" });
+    expect(sanitizePane(pane).chat?.host).toEqual({ alias: "dev-01" });
+    const copy = clonePane(pane);
+    expect(copy.chat?.host).toEqual({ alias: "dev-01" });
+    expect(copy.chat).not.toHaveProperty("conv");
+  });
 });
 
 describe("seen — 타일이 기억한 CLI 기본(표시 전용)", () => {

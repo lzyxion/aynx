@@ -77,6 +77,8 @@ export const board: Record<keyof typeof koBoard, string> = {
   "convo.missing": "Path missing",
   "convo.missing.title": "Its starting folder is gone",
   "convo.elsewhere": "Open elsewhere",
+  "convo.remoteRunning": "Running remotely",
+  "convo.remoteRunning.title": "The turn of a closed chat is still running on the remote host. Open it to reattach",
   "convo.elsewhere.title": "Open outside Aynx · changed {when}",
   "convo.elsewhere.confirm": "This conversation is open outside Aynx — resuming here too means writing to it from two places",
   "convo.elsewhere.resume": "Resume anyway",

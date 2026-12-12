@@ -60,6 +60,21 @@ fn rows_are_per_folder_case_insensitive_alias_and_newest_first() {
     assert_eq!(wt, vec!["aynx-3"]);
 }
 
+/// 폴더 없이 연 tmux 세션도 장부에 오른다(전환의 "앱이 만든 세션") — 프로젝트 시작 화면 목록에는 뜨지 않는다.
+#[test]
+fn folderless_sessions_are_owned_but_not_in_project_rows() {
+    let mut f = RunsFile::default();
+    add(&mut f, entry("Ops-01", "aynx-1", "", 10));
+    add(&mut f, entry("Ops-01", "aynx-2", "~/api", 20));
+    assert!(find(&f, "ops-01", "aynx-1").is_some());
+    let names: Vec<String> = rows_for(&f, "Ops-01", "~/api").into_iter().map(|e| e.name).collect();
+    assert_eq!(names, vec!["aynx-2"]);
+    let src = include_str!("../ssh/open.rs");
+    let at = src.find("crate::tmux_runs::note_created(").unwrap();
+    let from = src[..at].rfind("let chosen_tmux").unwrap();
+    assert!(!src[from..at].contains(".filter(|c| !c.is_empty())"), "폴더가 없다고 적기를 건너뛰지 않는다");
+}
+
 #[test]
 fn reconcile_drops_only_that_hosts_missing_names_in_every_folder() {
     let mut f = RunsFile::default();
@@ -176,4 +191,37 @@ fn row_json_uses_the_front_names() {
     assert_eq!(v["createdAt"], 1);
     assert_eq!(v["streamFree"], true);
     assert_eq!(v["appStreams"], serde_json::json!([]));
+}
+
+#[test]
+fn switch_facts_carry_ledger_clients_windows_and_app_tiles() {
+    let mut a = info("aynx-1", 1);
+    a.windows = 2;
+    let list = vec![a, info("work", 3)];
+    let names = vec!["aynx-1".to_string(), "work".to_string(), "aynx-1".to_string()];
+    let f = switch_facts_of("aynx-1", Some(&list), true, &names);
+    assert_eq!(
+        f,
+        SwitchFacts { checked: true, found: true, owned: true, killable: true, attached: 1, windows: 2, app_tiles: 2 }
+    );
+    let gone = switch_facts_of("aynx-9", Some(&list), false, &names);
+    assert!(gone.checked && !gone.found && gone.attached == 0 && gone.app_tiles == 0);
+    let unchecked = switch_facts_of("aynx-1", None, true, &names);
+    assert!(!unchecked.checked && !unchecked.owned, "확인 전에는 장부도 보지 않는다");
+    assert!(!switch_facts_of("-bad", Some(&list), false, &[]).killable);
+    let v = serde_json::to_value(&f).unwrap();
+    assert_eq!(v["appTiles"], 2);
+    assert_eq!(v["owned"], true);
+}
+
+/// 전환은 tmux 를 묻기만 한다 — 끄기는 사람 단추와 같은 `ssh_tmux_kill`(`tmux_kill_command`) 하나뿐이다.
+#[test]
+fn switch_facts_only_list_never_kill() {
+    let me = include_str!("../tmux_runs.rs");
+    let body = me.split("pub(crate) async fn switch_facts(").nth(1).unwrap();
+    let body = &body[..body.find("\n}\n").or_else(|| body.find("\r\n}\r\n")).unwrap()];
+    assert!(body.contains("tmux_list_command()"));
+    for bad in ["kill", "send-keys", "write_session", "has_session_command"] {
+        assert!(!body.contains(bad), "{bad}");
+    }
 }

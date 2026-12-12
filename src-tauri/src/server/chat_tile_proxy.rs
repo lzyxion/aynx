@@ -24,7 +24,8 @@ use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
     CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_FORK_PROTOCOL, CHAT_TILE_LAST_PROTOCOL,
-    CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL, CHAT_TILE_STEER_PROTOCOL,
+    CHAT_TILE_CONNECT_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REMOTE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL,
+    CHAT_TILE_STEER_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -108,6 +109,20 @@ fn agy_protocol(cli: &str) -> Result<(), String> {
             tr!(
                 ko: "세션 서버가 이전 판이라 Antigravity 채팅 타일을 열 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
                 en: "The session server is an older version and cannot run Antigravity chat tiles — restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// 판 57 미만 서버는 원격 채팅 타일을 모른다 — `host` 를 버리고 이 PC 에 띄우므로 원격 열기 · 원격 기록 읽기를 보내지 않는다.
+fn remote_protocol(remote: bool) -> Result<(), String> {
+    match client::negotiated_protocol() {
+        Some(p) if remote && p < CHAT_TILE_REMOTE_PROTOCOL => Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 원격 호스트에 채팅 타일을 열 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot open chat tiles on a remote host — restart it in Settings › Session server (open shell sessions will close)"
             ),
         )),
         _ => Ok(()),
@@ -230,16 +245,59 @@ pub async fn chat_tile_open(
     perm_mode: Option<String>,
     collab_mode: Option<String>,
     tier: Option<String>,
+    host: Option<String>,
+    adhoc: Option<Value>,
+    ssh: Option<Value>,
 ) -> Result<Value, String> {
     let label = webview.window().label().to_string();
     let home = (!crate::remote::is_remote_label(&label)).then_some(label);
     check_protocol()?;
     agy_protocol(&cli)?;
     fork_protocol(&mode)?;
+    remote_protocol(host.is_some())?;
     let (perm_mode, collab_mode) = open_modes_for(client::negotiated_protocol(), &cli, perm_mode, collab_mode).map_err(|_| collab_outdated())?;
-    let body = json!({ "chat": chat, "cli": cli, "model": model, "effort": effort, "mode": mode, "window": home, "permMode": perm_mode,
+    let mut body = json!({ "chat": chat, "cli": cli, "model": model, "effort": effort, "mode": mode, "window": home, "permMode": perm_mode,
         "collabMode": collab_mode, "tier": tier });
-    call(Grade::Write, "chat_tile_open", body).await.map(shaped)
+    let opened = match host {
+        // 원격 — 서버가 길을 빌리고 중계를 깐다(시한이 길다). SSH 관문 오류는 `ssh-open` 의 JSON 글 그대로 간다
+        Some(h) => {
+            body["host"] = json!(h);
+            body["adhoc"] = adhoc.unwrap_or(Value::Null);
+            body["ssh"] = ssh.unwrap_or(Value::Null);
+            client::request_timed(Grade::Write, "chat_tile_open", body, super::side_chat_proxy::send_timeout()).await.map_err(wire_message)
+        }
+        None => call(Grade::Write, "chat_tile_open", body).await,
+    };
+    opened.map(shaped)
+}
+
+/// 원격 항목의 기록 한 쪽 — 서버가 쥔 대화만 읽는다(몸에 대화 id · 경로가 없다). 본문은 화면으로만 간다.
+#[tauri::command]
+pub async fn chat_tile_transcript_remote(chat: String, before: Option<u64>, limit: Option<usize>) -> Result<Value, String> {
+    check_protocol()?;
+    remote_protocol(true)?;
+    let body = json!({ "chat": chat, "before": before, "limit": limit });
+    client::request_timed(Grade::Read, "chat_tile_transcript_remote", body, super::side_chat_proxy::send_timeout()).await.map_err(wire_message)
+}
+
+/// 끊긴 원격 항목의 [다시 연결] — 판 58 서버에만(옛 서버는 끊기면 항목을 끝낸다). 관문 오류는 열기와 같은 `ssh-open` 글 그대로 간다.
+#[tauri::command]
+pub async fn chat_tile_connect(chat: String, ssh: Option<Value>) -> Result<Value, String> {
+    check_protocol()?;
+    match client::negotiated_protocol() {
+        Some(p) if p < CHAT_TILE_CONNECT_PROTOCOL => {
+            return Err(with_reason(
+                SERVER_OUTDATED,
+                tr!(
+                    ko: "세션 서버가 이전 판이라 원격 채팅 타일을 다시 연결할 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                    en: "The session server is an older version and cannot reconnect remote chat tiles — restart it in Settings › Session server (open shell sessions will close)"
+                ),
+            ))
+        }
+        _ => {}
+    }
+    let body = json!({ "chat": chat, "ssh": ssh.unwrap_or(Value::Null) });
+    client::request_timed(Grade::Write, "chat_tile_connect", body, super::side_chat_proxy::send_timeout()).await.map(shaped).map_err(wire_message)
 }
 
 /// 프로세스가 없으면 서버가 여기서 띄우고 준비를 기다린다 — 그래서 시한이 길다. 첨부 경로는 서버가 다시 본다.
@@ -675,6 +733,40 @@ mod tests {
         assert_eq!(super::super::ipc::frame::CHAT_TILE_AGY_PROTOCOL, 49);
     }
 
+    /// 원격 열기 · 원격 기록 읽기는 판 57 서버에만 — 옛 서버는 `host` 를 버리고 이 PC 에 띄운다. 이 PC 의 열기는 막지 않는다.
+    #[test]
+    fn chat_tile_open_remote_needs_protocol_57() {
+        let src = include_str!("chat_tile_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let body = |sig: &str| {
+            let at = src.find(sig).unwrap();
+            let b = &src[at..];
+            b[..b.find("\n}").unwrap()].to_string()
+        };
+        let open = body("pub async fn chat_tile_open(");
+        assert!(open.find("remote_protocol(host.is_some())?;").unwrap() < open.find("client::request_timed(Grade::Write, \"chat_tile_open\"").unwrap());
+        assert!(open.contains("host: Option<String>,") && open.contains("body[\"host\"] = json!(h);"));
+        let read = body("pub async fn chat_tile_transcript_remote(");
+        assert!(read.find("remote_protocol(true)?;").unwrap() < read.find("Grade::Read, \"chat_tile_transcript_remote\"").unwrap());
+        assert!(read.contains("json!({ \"chat\": chat, \"before\": before, \"limit\": limit })"), "몸에 대화 id · 경로가 없다");
+        let gate = body("fn remote_protocol(");
+        assert!(gate.contains("remote && p < CHAT_TILE_REMOTE_PROTOCOL") && gate.contains("SERVER_OUTDATED"));
+        assert_eq!(super::super::ipc::frame::CHAT_TILE_REMOTE_PROTOCOL, 57);
+    }
+
+    /// 다시 연결은 판 58 서버에만 — 옛 서버는 모르는 op 로 거절한다.
+    #[test]
+    fn chat_tile_connect_needs_protocol_58() {
+        let src = include_str!("chat_tile_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let at = src.find("pub async fn chat_tile_connect(").unwrap();
+        let body = &src[at..];
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.find("p < CHAT_TILE_CONNECT_PROTOCOL").unwrap() < body.find("Grade::Write, \"chat_tile_connect\"").unwrap());
+        assert!(body.contains("SERVER_OUTDATED"));
+        assert_eq!(super::super::ipc::frame::CHAT_TILE_CONNECT_PROTOCOL, 58);
+    }
+
     /// 포크 열기는 판 53 서버에만 — 옛 서버는 `[bad-body]` 로 거절한다. 다른 mode 의 열기는 막지 않는다.
     #[test]
     fn chat_tile_open_fork_needs_protocol_53() {
@@ -953,6 +1045,8 @@ mod tests {
             ("chat_tile_stop_task", "chat_tile_stop_task", "Grade::Write"),
             ("chat_tile_cancel_held", "chat_tile_cancel_held", "Grade::Write"),
             ("chat_tile_seen", "chat_tile_seen", "Grade::Write"),
+            ("chat_tile_transcript_remote", "chat_tile_transcript_remote", "Grade::Read"),
+            ("chat_tile_connect", "chat_tile_connect", "Grade::Write"),
         ];
         for (cmd, op, grade) in ops {
             assert!(src.contains(&format!("pub async fn {cmd}(")), "{cmd}");

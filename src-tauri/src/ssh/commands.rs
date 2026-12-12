@@ -78,7 +78,7 @@ pub async fn ssh_tmux_list(
 
 const TMUX_KILL_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// 사람의 끄기 단추 전용 — MCP · AI 에는 이 길이 없다(Tauri 명령뿐). 명령은 [`tmux_kill_command`] 고정 조립이고 프런트는 이름만 준다.
+/// 사람의 끄기 단추 · 사람이 누른 원격 터미널 → 채팅 전환 전용 — MCP · AI 에는 이 길이 없다(Tauri 명령뿐). 명령은 [`tmux_kill_command`] 고정 조립이고 프런트는 이름만 준다.
 /// 목록과 달리 실패는 오류다.
 #[tauri::command]
 pub async fn ssh_tmux_kill(

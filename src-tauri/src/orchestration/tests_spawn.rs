@@ -929,6 +929,14 @@ fn server_spawns_only_turns_and_verify() {
             "src/server/side_chat.rs".to_string()
         ]
     );
+    // 여섯째 — 원격 채팅 타일(같은 코어의 원격 띄우기 · 이 PC 에는 프로세스가 없다 — 원격 중계가 띄운다). 부르는 곳은 채팅 타일의 원격 주인 하나,
+    // 중계 `start` 글자를 짓는 곳은 원격 띄우기 하나(docs/architecture.md ⑤).
+    assert_eq!(callers("chat_proc::start_remote"), vec!["src/server/chat_tile/remote.rs".to_string()]);
+    assert_eq!(callers("remote_chat::cmd::start").len() + callers("cmd::start").len(), 1, "중계 start 글자는 한 곳");
+    assert_eq!(callers("cmd::start"), vec!["src/server/chat_proc/remote.rs".to_string()]);
+    for f in ["src/server/chat_proc/remote.rs", "src/server/chat_tile/remote.rs", "src/remote_chat.rs"] {
+        assert!(!std::fs::read_to_string(f).unwrap().contains("spawn_in_job"), "{f} 는 이 PC 에 띄우지 않는다");
+    }
     let tile = std::fs::read_to_string("src/server/chat_tile/mod.rs").unwrap();
     let tile = tile.split("mod tests {").next().unwrap();
     assert!(!tile.contains("spawn_in_job"), "채팅 타일 표는 직접 띄우지 않는다");

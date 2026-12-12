@@ -122,7 +122,7 @@ pub(crate) struct TileView {
 pub(crate) enum Refusal {
     Off,
     NoTile,
-    /// 원격(SSH) 타일에는 길이 없다
+    /// 원격(SSH) 타일 · 원격 채팅 타일에는 길이 없다
     Remote,
     /// CLI 가 없다 · 끝났다(항목 없음 = 셸로 돌아감)
     NoCli,
@@ -279,6 +279,8 @@ pub(crate) struct ChatView {
     pub rewinding: bool,
     pub conversation: Option<String>,
     pub cwd: String,
+    /// 원격 채팅 타일 — 다리 밖(알림만 간다)
+    pub remote: bool,
 }
 
 impl Default for ChatView {
@@ -294,6 +296,7 @@ impl Default for ChatView {
             rewinding: false,
             conversation: None,
             cwd: String::new(),
+            remote: false,
         }
     }
 }
@@ -303,6 +306,10 @@ impl Default for ChatView {
 pub(crate) fn chat_gate(enabled: bool, v: &ChatView, bridge_turn: bool) -> Result<(), Refusal> {
     if !enabled {
         return Err(Refusal::Off);
+    }
+    // 원격 채팅 타일은 다리 5단계에서 함께 — 지금은 넣기 · 카드 답이 없다(전문 4)
+    if v.remote {
+        return Err(Refusal::Remote);
     }
     if v.pending > 0 {
         return Err(Refusal::Asking);

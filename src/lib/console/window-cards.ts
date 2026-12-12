@@ -56,8 +56,12 @@ export function windowSessionCards(tr: Tr): WindowCards {
           signals: null,
           turnStartedAt: null,
           time: chatTileTimeOf(pane.id),
-          // 시작 폴더는 명세에 있다 — 로컬 터미널 타일로 보고 같은 판정(`paneStartedIn`)을 받는다
-          place: placeOf({ ...pane, kind: "local", cwd: pane.chat.cwd }),
+          // 시작 폴더는 명세에 있다 — 터미널 타일로 보고 같은 판정(`paneStartedIn`)을 받는다(원격 채팅 타일은 그 호스트의 SSH 타일)
+          place: placeOf(
+            pane.chat.host
+              ? { ...pane, kind: "ssh", alias: pane.chat.host.alias, adhoc: pane.chat.host.adhoc, cwd: pane.chat.cwd }
+              : { ...pane, kind: "local", cwd: pane.chat.cwd },
+          ),
           tabTitle: title,
           ai: pane.chat.cli,
           plan: chatTilePlanWaiting(pane.id),

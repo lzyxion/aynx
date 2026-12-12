@@ -83,6 +83,8 @@ export const board = {
   "convo.missing": "경로 없음",
   "convo.missing.title": "시작한 폴더가 없습니다",
   "convo.elsewhere": "밖에서 열림",
+  "convo.remoteRunning": "원격에서 실행 중",
+  "convo.remoteRunning.title": "닫은 채팅의 턴이 원격에서 이어 가고 있습니다. 열면 다시 붙습니다",
   "convo.elsewhere.title": "Aynx 밖에서 열림 · {when} 바뀜",
   "convo.elsewhere.confirm": "Aynx 밖에서 열려 있는 대화입니다 — 여기서도 재개하면 두 곳에서 이어 쓰게 됩니다",
   "convo.elsewhere.resume": "그래도 재개",

@@ -7,6 +7,7 @@
 //!   첨부 자리 `--add-dir` 하나는 싣는다 — 사람이 첨부한 파일의 읽기에 카드가 뜨지 않게(Claude 만 · 2.1.332 실측).
 //! - agy 는 첨부 자리 인자 없이 뜬다 — 실행 파일은 [`crate::agy_cli::find`](PATH 밖 설치 자리도 본다).
 //! - 토큰 값은 Claude 임시 자리의 `--mcp-config` 본문 · Codex 프로세스 환경 · agy 어댑터의 세션 열기 줄에만. 임시 자리는 `<데이터 루트>/chat-tile/.run/<id>-<세대>/`.
+//!   원격 채팅 타일([`prepare_remote`])은 Claude `mcp.json` 글자 · Codex `env` 글자에만 싣는다(원격 실행 폴더의 0600 파일 — 실행 인자에는 경로 · 주소만).
 //! - 외부 MCP 는 AI 타일과 같은 고르기를 이 프로세스가 저장된 설정에서 직접 읽는다 — op 몸 · 프런트 인자에 목록이 없다. 대상 판정은 채팅 타일 능력
 //!   (`chat_mcp_agent` — agy 포함)이고, 세 CLI 모두 같은 준비 모양(`external_mcp`)을 받는다.
 //! - Claude 는 파일 체크포인트 환경 하나([`CLAUDE_CHECKPOINT_ENV`])를 싣는다 — 사본은 CLI 자신의 `~/.claude/file-history`(앱은 쓰지 않는다).
@@ -66,10 +67,14 @@ struct ChatMcp {
 
 /// `None` 이면 그 프로세스는 Aynx MCP 없이 뜬다.
 fn chat_mcp(id: &str, cli: Cli, proc: ProcId) -> Option<ChatMcp> {
+    chat_mcp_on(id, cli, proc, mcp_port()?)
+}
+
+/// `port` = 그 CLI 가 닿는 세션 서버 포트(원격이면 `-R` 의 원격 포트).
+fn chat_mcp_on(id: &str, cli: Cli, proc: ProcId, port: u16) -> Option<ChatMcp> {
     if !sessions_on(cli_name(cli)) {
         return None;
     }
-    let port = mcp_port()?;
     let token = crate::chat_token::issue_tile(id, proc)?;
     Some(ChatMcp {
         name: crate::instance::mcp_name(crate::instance::DEV),
@@ -261,4 +266,157 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
     };
     let env = turn::headless_env(std::env::vars(), &add);
     Ok(Launch { name, exe, argv, cwd, env, adapter, spot, notices })
+}
+
+/// 원격 채팅 타일의 실행 재료 — 파일을 쓰지 않고 이 PC 의 환경을 싣지 않는다. 인자는 로컬과 같은 어댑터 배열(`tile_argv`)이고 실행 파일은 이름뿐이다
+/// (원격 PATH · 로그인 셸에서 중계가 찾는다). 외부 MCP 는 싣지 않는다 — 고른 것이 있으면 알림 하나. 사용자 추가 인자 · 호스트 인자도 싣지 않는다.
+/// Aynx MCP 는 로컬 채팅 타일과 같은 판정 · 같은 범위(그 세대의 채팅 타일 토큰 — 전문 11)이고, 토큰 값은 `env`(Codex) · `mcp_json`(Claude) 글자에만 있다.
+/// **`Debug` 를 파생하지 않는다**(토큰).
+pub(super) struct RemotePrep {
+    pub cli: &'static str,
+    pub args: Vec<String>,
+    /// 원격 `env` 파일 글자 — 중계가 읽자마자 지운다.
+    pub env: String,
+    /// Claude `--mcp-config` 파일 글자 — 원격 실행 폴더에 0600 으로 쓰고 `Ready` 뒤 지운다.
+    pub mcp_json: Option<String>,
+    pub adapter: Box<dyn Adapter>,
+    pub notices: Vec<Ev>,
+    /// 장부에 적는 대화 — 이어 가는 대화 · Claude 가 새로 정한 세션 id. Codex 새 대화는 아직 모른다.
+    pub conv: Option<String>,
+    /// Aynx MCP 를 실었다(장부에는 이 참거짓만).
+    pub aynx: bool,
+}
+
+/// 지금 길의 `-R` 원격 포트와 Claude `mcp.json` 의 원격 절대 경로.
+pub(super) struct RemoteMcp {
+    pub port: u16,
+    pub config: String,
+}
+
+/// 원격 포워드가 없는 길이면 `mcp` = `None` — Aynx MCP 없이 띄우고 알림 하나.
+pub(super) fn prepare_remote(id: &str, st: &State, proc: ProcId, add_dir: Option<&str>, mcp: Option<RemoteMcp>) -> Result<RemotePrep, WireError> {
+    let name = cli_name(st.cli);
+    let bad = |w: &'static str| fail(w, "the chat tile settings were refused");
+    let mut notices = Vec::new();
+    if !st.mcp.is_empty() {
+        notices.push(Ev::McpServers { names: Vec::new() });
+    }
+    if !picked_servers(name, &st.cwd).is_empty() {
+        notices.push(Ev::Notice { code: "mcp-remote-skip", detail: None });
+    }
+    if mcp.is_none() && sessions_on(name) {
+        notices.push(Ev::Notice { code: "mcp-remote-forward", detail: None });
+    }
+    let config = mcp.as_ref().map(|m| m.config.clone()).unwrap_or_default();
+    let aynx = mcp.and_then(|m| chat_mcp_on(id, st.cli, proc, m.port));
+    let mode = match (st.conversation.as_deref(), st.fork_from.as_deref()) {
+        (Some(c), _) => Mode::Resume { conv: c },
+        (None, Some(from)) => Mode::Fork { from },
+        (None, None) => Mode::Fresh,
+    };
+    let first = st.first.as_ref().filter(|_| st.conversation.is_some());
+    let first_model = first.map(|f| f.0.as_str());
+    let first_effort = first.and_then(|f| f.1.as_deref());
+    let mut vars: Vec<(&str, &str)> = Vec::new();
+    let mut mcp_json = None;
+    let (argv, adapter, conv): (Vec<String>, Box<dyn Adapter>, Option<String>) = match st.cli {
+        Cli::Claude => {
+            let fresh = match mode {
+                Mode::Fresh | Mode::Fork { .. } => crate::orchestration::spawn::new_uuid().ok_or_else(|| fail("uuid", "no randomness"))?,
+                Mode::Resume { .. } => String::new(),
+            };
+            let o = claude::TileOpts {
+                exe: name,
+                mode,
+                session_id: &fresh,
+                model: &st.model,
+                first_model,
+                effort: st.effort.as_deref(),
+                // Aynx MCP 가 없으면 파일 대신 빈 목록 글자 — 인자에는 경로만 간다
+                mcp_config_file: if aynx.is_some() { config.as_str() } else { claude::MCP_CONFIG_EMPTY },
+                perm_mode: st.perm_mode.as_deref(),
+                cwd: &st.cwd,
+                checkpoints: true,
+                add_dir,
+            };
+            mcp_json = aynx.as_ref().map(|m| claude::mcp_config(m.name, &m.url, &m.token));
+            vars.push((CLAUDE_CHECKPOINT_ENV, "1"));
+            let a = claude::tile_argv(&o).map_err(bad)?;
+            let conv = st.conversation.clone().or(Some(fresh.clone()));
+            (a, Box::new(claude::Claude::tile(&o)), conv)
+        }
+        Cli::Codex => {
+            let o = codex::TileOpts {
+                exe: name,
+                mode,
+                cwd: &st.cwd,
+                model: &st.model,
+                first_model,
+                first_effort,
+                effort: st.effort.as_deref(),
+                client_version: env!("CARGO_PKG_VERSION"),
+                mcp: aynx.as_ref().map(|m| codex::Mcp { name: m.name, url: &m.url, token_env: crate::tile_env::MCP_TOKEN_ENV, tools: &[] }),
+                external: &[],
+                perm_mode: st.perm_mode.as_deref(),
+            };
+            if let Some(m) = &aynx {
+                vars.push((crate::tile_env::MCP_TOKEN_ENV, &m.token));
+            }
+            let a = codex::tile_argv(&o).map_err(bad)?;
+            (a, Box::new(codex::Codex::tile(&o).with_tier(st.tier.as_deref()).with_collab_mode(st.collab_mode.as_deref())), st.conversation.clone())
+        }
+        Cli::Agy => return Err(fail("bad-cli", "this CLI cannot run on a remote host")),
+    };
+    let env = crate::remote_chat::env_body(&vars).map_err(|_| bad("bad-env"))?;
+    Ok(RemotePrep { cli: name, args: argv.into_iter().skip(1).collect(), env, mcp_json, adapter, notices, conv, aynx: aynx.is_some() })
+}
+
+/// 다시 붙기 어댑터 — 남은 원격 실행에 붙는다. 인자 · 토큰 · 파일을 짓지 않는다(그 실행의 Aynx MCP 는 꺼진 채 — 다음 쉬는 보내기가 새 세대로).
+/// `conv` = 그 실행이 쥔 대화(Claude 는 준비 사건의 대화 id 가 이것이다) · `answered` = 앞 주인이 답한 요청 id 와 답(장부).
+pub(super) fn rejoin_adapter(
+    st: &State,
+    conv: Option<&str>,
+    answered: std::collections::HashMap<String, crate::side_chat::Decision>,
+) -> Result<Box<dyn Adapter>, WireError> {
+    let name = cli_name(st.cli);
+    let mode = match conv {
+        Some(c) => Mode::Resume { conv: c },
+        None => Mode::Fresh,
+    };
+    let inner: Box<dyn Adapter> = match st.cli {
+        Cli::Claude => {
+            let o = claude::TileOpts {
+                exe: name,
+                mode,
+                session_id: conv.unwrap_or(""),
+                model: &st.model,
+                first_model: None,
+                effort: st.effort.as_deref(),
+                mcp_config_file: claude::MCP_CONFIG_EMPTY,
+                perm_mode: st.perm_mode.as_deref(),
+                cwd: &st.cwd,
+                checkpoints: true,
+                add_dir: None,
+            };
+            Box::new(claude::Claude::tile(&o))
+        }
+        Cli::Codex => {
+            let o = codex::TileOpts {
+                exe: name,
+                mode,
+                cwd: &st.cwd,
+                model: &st.model,
+                first_model: None,
+                first_effort: None,
+                effort: st.effort.as_deref(),
+                client_version: env!("CARGO_PKG_VERSION"),
+                mcp: None,
+                external: &[],
+                perm_mode: st.perm_mode.as_deref(),
+            };
+            Box::new(codex::Codex::tile(&o).with_tier(st.tier.as_deref()).with_collab_mode(st.collab_mode.as_deref()))
+        }
+        Cli::Agy => return Err(fail("bad-cli", "this CLI cannot run on a remote host")),
+    };
+    Ok(Box::new(super::observe::Rejoin::new(inner, answered)))
 }

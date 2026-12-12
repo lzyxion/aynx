@@ -5,12 +5,15 @@
 //! - 실행 파일 · 인자 · 환경은 주인이 지은 [`Launch`] 그대로 넘긴다 — 코어는 환경을 고치거나 더하지 않는다(시험 `side_chat_env_uses_tile_scrub`).
 //! - **세대([`ProcId`])는 서버 전역 단조 증가 · 재사용 없음** — 옛 프로세스의 늦은 줄 · 끝 정리(채팅 토큰 거두기 포함)는 정확히 같은
 //!   `ProcId` 만 견주므로 새 세대에 닿지 않는다(시험 `proc_id_never_reused`).
-//! - 코어는 TTL · 떼어 둠 · 임대를 모른다 — 끝은 [`Host::on_ending`](잠금 안 · 끝 사건 전) · [`Host::on_exit`](잠금 **밖**)로만 알린다.
+//! - 코어는 TTL · 떼어 둠 · 임대를 모른다 — 끝은 [`Host::on_ending`](잠금 안 · 끝 사건 전) · [`Host::on_exit`](잠금 **밖**)로만, 원격 길의 생사는 [`Host::on_link`] · 다시 붙기의 따라잡음은 [`Host::on_caught_up`](둘 다 잠금 안)로만 알린다.
 //! - **입력 전송기 하나** — 주인이 쓰는 stdin 길은 [`apply`] 하나(+ 띄울 때의 악수)이고, 줄은 쓰기 스레드 하나가 순서대로 쓴다.
 //! - 코어는 로그를 쓰지 않는다 — 끝 코드 · 버린 줄 수는 [`ProcExit`] 로 주인에게 넘긴다.
 
 mod io;
+pub(crate) mod remote;
 mod spawn;
+#[cfg(test)]
+mod tests_remote;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,6 +28,7 @@ use crate::side_chat::event::Dropped;
 use crate::side_chat::{Adapter, Ev};
 
 pub(crate) use io::{apply, flush, push};
+pub(crate) use remote::{reattach, rejoin_remote, start_remote, RejoinLaunch, Relinked};
 pub(crate) use spawn::{start, Launch, Spot};
 
 const DELTA_MS: u64 = 50;
@@ -86,16 +90,31 @@ struct Delta {
     since: Instant,
 }
 
+/// 프로세스 몸 — 이 PC 의 잡 또는 원격 중계 실행. 끝 사건은 어느 쪽이든 감시 스레드 하나가 낸다.
+enum Body {
+    Local(Arc<os::JobProc>),
+    Remote(Arc<remote::Run>),
+}
+
+impl Body {
+    fn terminate(&self) {
+        match self {
+            Body::Local(j) => j.terminate(),
+            Body::Remote(r) => r.terminate(),
+        }
+    }
+}
+
 struct Proc {
-    job: Arc<os::JobProc>,
+    job: Body,
     /// 끝 `\n` 없이 — 스레드가 붙인다. 떨어뜨리면 stdin 이 닫힌다.
     stdin: mpsc::Sender<String>,
     adapter: Box<dyn Adapter>,
     /// 우리가 닫는 까닭 — 없으면 끝 코드로 정한다.
     closing: Option<&'static str>,
     stderr: Arc<Mutex<turn::TailRing>>,
-    /// 떨어지면 지운다.
-    _spot: Spot,
+    /// 떨어지면 지운다. 원격 실행은 이 PC 에 임시 자리가 없다.
+    _spot: Option<Spot>,
 }
 
 /// 프로세스가 바뀌어도 같은 값 — `seq` 는 이어 센다.
@@ -161,14 +180,34 @@ impl Core {
         self.proc.as_ref().filter(|p| p.closing.is_none()).map(|_| self.id)
     }
 
-    /// 자원 모니터의 뿌리 — 닫는 중이면 `None`. 손잡이 사본만 넘긴다(주인 잠금 밖에서 살핀다).
+    /// 자원 모니터의 뿌리 — 닫는 중 · 원격 실행이면 `None`. 손잡이 사본만 넘긴다(주인 잠금 밖에서 살핀다).
     pub(crate) fn job(&self) -> Option<Arc<os::JobProc>> {
-        self.proc.as_ref().filter(|p| p.closing.is_none()).map(|p| Arc::clone(&p.job))
+        match &self.proc.as_ref().filter(|p| p.closing.is_none())?.job {
+            Body::Local(j) => Some(Arc::clone(j)),
+            Body::Remote(_) => None,
+        }
     }
+
 
     /// 주인 op 가 줄을 짓는다 — 지은 걸음은 [`apply`] 로 넘긴다.
     pub(crate) fn adapter(&mut self) -> Option<&mut (dyn Adapter + 'static)> {
         self.proc.as_mut().map(|p| p.adapter.as_mut())
+    }
+
+    /// 주인이 떠나며 원격 실행을 남긴다 — 프로세스 칸만 걷는다(끝 사건 · 토큰 · 장부는 손대지 않는다). 원격 실행이 아니면 `None`.
+    /// 원격 표지는 부르는 쪽이 잠금 밖에서 둔다([`remote::Left::mark`]) — 위치는 지금 상태와 같은 줄 경계다.
+    pub(crate) fn leave(&mut self) -> Option<remote::Left> {
+        let Some(Proc { job: Body::Remote(run), .. }) = &self.proc else { return None };
+        let run = Arc::clone(run);
+        // 칸을 걷어야 실행 → 주인 고리가 풀린다(읽기가 멈추면 마지막 손잡이가 떨어진다)
+        self.proc = None;
+        self.status = Status::Stopped;
+        self.live_turn.clear();
+        self.pending.clear();
+        self.delta = None;
+        let left = run.left();
+        run.leave();
+        Some(left)
     }
 
     /// 끝 사건은 감시 스레드가 낸다.
@@ -206,6 +245,8 @@ impl Core {
                 self.pending.remove(request_id);
             }
             // 화면 칩의 사실(외부 MCP 이름 · 사이드 채팅의 권한 모드 · 채팅 타일의 권한 · 협업 모드 · 작업 · 받아 둔 사람 글)이라 지금 턴 꼬리에 넣지 않는다 — 스냅숏의 칸이 맞춘다.
+            // 원격 길의 생사 — 스냅숏 `remote` 칸이 맞춘다
+            Ev::Notice { code: remote::DETACHED_NOTICE | remote::ATTACHED_NOTICE, .. } => return,
             Ev::McpServers { .. } | Ev::PermPolicy { .. } | Ev::CliMode { .. } | Ev::CliCollab { .. } | Ev::Commands { .. } | Ev::ContextUsage { .. } | Ev::TurnSpeed { .. } | Ev::Rewind { .. } | Ev::RewindCaps { .. } | Ev::McpStatus { .. } | Ev::Goal { .. } | Ev::ServiceTiers { .. } | Ev::CliDefault { .. } | Ev::Task { .. } | Ev::BackgroundTasks { .. } | Ev::UserQueued { .. } | Ev::UserDropped { .. } | Ev::UserBounced { .. } => return,
             Ev::Exited { .. } => {
                 self.status = Status::Stopped;
@@ -256,6 +297,10 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn on_ending(&self, st: &mut Self::St, proc: ProcId);
     /// **잠금 밖** — 주인이 다른 잠금을 잡을 수 있다.
     fn on_exit(&self, exit: ProcExit);
+    /// 잠금 안 · 원격 실행의 읽기가 끝 표지 없이 끊겼다(`false` — 프로세스는 원격에서 돈다) · 다시 붙었다(`true`). 알림 사건은 코어가 이 뒤에 낸다.
+    fn on_link(&self, _st: &mut Self::St, _proc: ProcId, _attached: bool) {}
+    /// 잠금 안 · 다시 붙기([`rejoin_remote`])의 다시 읽기가 붙을 때의 끝에 닿았다 — 이 뒤의 줄은 지금 출력이다. 한 번.
+    fn on_caught_up(&self, _st: &mut Self::St, _proc: ProcId) {}
 }
 
 #[cfg(test)]

@@ -2568,6 +2568,26 @@ impl Adapter for Codex {
     fn dropped(&self) -> Dropped {
         self.dropped
     }
+
+    fn forget_request(&mut self, request_id: &str) -> bool {
+        self.pending.remove(request_id).is_some()
+    }
+
+    fn rejoined(&mut self, generation: u32) {
+        self.seq = super::rejoin_seq(self.seq, generation);
+    }
+}
+
+/// 원격 다시 붙기 — 앱이 stdin 으로 보낸 서버 요청(승인 · 질문)의 답이면 그 요청 키(대기 장부와 같은 꼴 — id 값의 JSON 글자)와 답.
+/// 허용 = 명령 승인 `decision: accept*` · 질문 · MCP 승인 `action: accept`. 그 밖(거절 · 취소 · error)은 거절로 본다.
+pub(crate) fn answered_request(line: &str) -> Option<(String, Decision)> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v.get("method").is_some() || !(v.get("result").is_some() || v.get("error").is_some()) || v["id"].is_null() {
+        return None;
+    }
+    let r = &v["result"];
+    let allow = r["decision"].as_str().is_some_and(|d| d.starts_with("accept")) || r["action"] == "accept";
+    Some((v["id"].to_string(), if allow { Decision::Allow } else { Decision::Deny }))
 }
 
 #[cfg(test)]

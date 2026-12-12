@@ -74,6 +74,10 @@ describe("startDirFor — 새 셸·AI 타일이 뜰 폴더 (규칙 하나)", () 
     expect(run(chat("  "), { purpose: "ai", aiStartDir: "D:\\ai" })).toBe("D:\\ai");
     expect(run(chat("C:\\src\\aynx\\src"), { projectFolder: PROJECT })).toBe("C:\\src\\aynx\\src");
     expect(run(chat("C:\\Users\\me"), { projectFolder: PROJECT })).toBe(PROJECT);
+    // 원격 채팅 타일의 폴더는 이 PC 에 없다
+    const remote = newChatTilePane({ chatId: "ct-00000000-0000-0000-0000-000000000000", cli: "claude", model: "", effort: "", cwd: "/srv/api", host: { alias: "dev-01" } });
+    expect(run(remote)).toBeUndefined();
+    expect(run(remote, { purpose: "ai", aiStartDir: "D:\\ai" })).toBe("D:\\ai");
   });
 
   it("SSH·SFTP 타일 — 원격 경로는 쓰지 않는다(focusedCwd 가 와도)", () => {

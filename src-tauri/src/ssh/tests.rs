@@ -2578,7 +2578,7 @@ fn attach_only_checks_existence_before_any_shell_and_never_takes_a_held_stream()
     let src = include_str!("open.rs");
     let at = |needle: &str| src.find(needle).unwrap_or_else(|| panic!("{needle} 가 없다"));
     let check = at("ensure_tmux_session(&ctx, name");
-    assert!(check < at("let (signal_key, signal_notice, plain_signal)"), "신호 토큰보다 먼저");
+    assert!(check < at("let Armed {"), "신호 토큰보다 먼저");
     assert!(check < at("open_shell_channel(&ctx"), "셸 채널보다 먼저");
     assert!(src.contains("core().reserve_unheld(&stream)"));
     assert!(src.contains("!attach_only && kick_stale_for_hint(h, &taken)"), "붙기만 하는 열기는 -D 를 붙이지 않는다");
@@ -3361,4 +3361,117 @@ async fn a_failed_shared_acquire_leaves_nothing_behind() {
         !fired.load(std::sync::atomic::Ordering::SeqCst),
         "접속하지도 않은 전송로의 죽음 훅이 울렸다"
     );
+}
+
+// ── 원격 AI 터미널의 Aynx 세션 도구 (전문 11 · 2026-12-12) ─────
+
+const MCP_TEST_TOK: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn mcp_test_words(claude: bool, codex: bool) -> crate::remote_signal_file::McpWords {
+    crate::remote_signal_file::mcp_words("/home/u", "s-9", 41234, claude, codex).unwrap()
+}
+
+/// 심 없는 호스트의 autorun 줄 — Claude 는 설정 파일 경로, Codex 는 그 한 명령의 환경을 원격 `.env` 에서 읽는다. 줄에 토큰 값은 없다.
+#[test]
+fn mcp_start_line_carries_paths_and_never_the_token() {
+    let both = mcp_test_words(true, true);
+    let claude = open::mcp_start_line("claude --resume abc", &both).unwrap();
+    assert_eq!(claude, "claude --resume abc --mcp-config /home/u/.config/aynx/signal/s-9.mcp.json");
+    assert!(!claude.contains("--strict-mcp-config"), "사용자 MCP 는 그대로 산다");
+    let codex = open::mcp_start_line("codex resume abc", &both).unwrap();
+    let env = crate::tile_env::MCP_TOKEN_ENV;
+    assert!(
+        codex.starts_with(&format!("{env}=\"$(sed -n 's/^{env}=//p' '/home/u/.config/aynx/signal/s-9.env')\" codex resume ")),
+        "{codex}"
+    );
+    assert!(codex.ends_with(" abc"), "대화 id 는 맨 끝: {codex}");
+    assert!(codex.contains("bearer_token_env_var"));
+    assert!(!codex.contains("export"), "셸에 남지 않는다");
+    for line in [&claude, &codex] {
+        assert!(!line.contains(MCP_TEST_TOK));
+        assert!(!line.contains("Bearer"));
+    }
+    // 에이전트가 아닌 줄 · 그 에이전트의 낱말이 없는 줄은 그대로.
+    assert_eq!(open::mcp_start_line("htop", &both), None);
+    assert_eq!(open::mcp_start_line("agy", &both), None);
+    assert_eq!(open::mcp_start_line("codex", &mcp_test_words(true, false)), None);
+    assert_eq!(open::mcp_start_line("claude", &mcp_test_words(false, true)), None);
+}
+
+#[test]
+fn reconnecting_tmux_tile_looks_up_the_ledger_too() {
+    assert_eq!(open::ledger_tmux_name(Some("aynx-2"), None, false).as_deref(), Some("aynx-2"), "붙기만");
+    assert_eq!(open::ledger_tmux_name(None, Some("aynx-2"), false).as_deref(), Some("aynx-2"), "자동 재연결");
+    assert_eq!(open::ledger_tmux_name(None, Some("aynx-2"), true), None, "tmux 끔");
+    assert_eq!(open::ledger_tmux_name(None, None, false), None, "새 세션");
+}
+
+#[test]
+fn signal_file_skips_shell_integration_opt_out_only_for_plain_tiles() {
+    // 셸 통합을 끈 호스트(대부분)도 앱이 AI 를 띄운 타일은 신호 · 세션 도구 파일을 쓴다 — 아니면 그 타일에 Aynx 세션 도구가 영영 없다.
+    assert!(open::signal_file_ok(false, false, true), "셸 통합 끔 + 앱이 띄운 AI");
+    assert!(open::signal_file_ok(false, true, false), "에이전트 활성화");
+    assert!(open::signal_file_ok(true, false, false), "셸 통합 켬");
+    assert!(!open::signal_file_ok(false, false, false), "셸 통합 끔 · 평범한 타일은 아무것도 심지 않는다");
+}
+
+/// 받는 판정 — 빠른 접속은 늘 없음 · 로컬 AI 타일과 같은 설정 판정(끔 · 에이전트 목록).
+#[test]
+fn remote_mcp_agents_follow_the_local_pref_and_skip_quick_connect() {
+    let on = crate::settings::AiPrefs::default();
+    assert_eq!(open::remote_mcp_agents(false, &on), open::McpAgents { claude: true, codex: true });
+    assert_eq!(open::remote_mcp_agents(true, &on), open::McpAgents::default(), "빠른 접속");
+    let off = crate::settings::AiPrefs {
+        mcp_sessions_enabled: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(open::remote_mcp_agents(false, &off), open::McpAgents::default());
+    let only_claude = crate::settings::AiPrefs {
+        mcp_sessions_agents: Some(vec!["claude".into()]),
+        ..Default::default()
+    };
+    assert_eq!(open::remote_mcp_agents(false, &only_claude), open::McpAgents { claude: true, codex: false });
+}
+
+fn code_only(src: &str) -> String {
+    src.lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// 들여쓰지 않은 `}` 까지 — 맨 바깥 함수의 몸.
+fn body_of<'a>(code: &'a str, head: &str) -> &'a str {
+    let at = code.find(head).unwrap_or_else(|| panic!("{head} 가 없다"));
+    &code[at..at + code[at..].find("\n}").expect("몸 끝")]
+}
+
+/// 토큰은 신호 · 포워드 · 파일이 다 선 뒤에만 뽑히고(파일을 못 쓰면 그 자리에서 거둔다), 끊김 · 닫기 · 실패한 열기가 먼저 거둔다.
+/// 로그 줄에는 스트림 · 주인 번호만 — 값은 없다. 헤드리스 위임은 이 길을 모른다.
+#[test]
+fn remote_tile_token_is_issued_after_the_file_and_revoked_first_on_every_end() {
+    let open_src = code_only(include_str!("open.rs"));
+    let arm = body_of(&open_src, "async fn arm_agent_signal(");
+    let issue = arm.find("crate::tile_token::issue(").expect("arm 이 뽑는다");
+    assert!(arm.find("Ok(remote_port) =>").unwrap() < issue, "포워드 뒤");
+    assert!(arm.find("if write_file {").unwrap() < issue, "파일 갈래 안");
+    assert!(issue < arm.find("crate::remote_signal_file::write(").unwrap());
+    assert!(arm.contains("crate::tile_token::revoke(stream, grant.owner)"), "못 쓰면 거둔다");
+    assert_eq!(open_src.matches("crate::tile_token::issue(").count(), 1, "뽑는 자리는 하나");
+    let failed = body_of(&open_src, "fn release_failed_open(");
+    assert!(failed.find("crate::tile_token::revoke(").unwrap() < failed.find("agent_signal::revoke(").unwrap());
+
+    let session_src = code_only(include_str!("session.rs"));
+    let finish = body_of(&session_src, "pub(super) async fn finish_exit(");
+    assert!(finish.find("crate::tile_token::revoke(").unwrap() < finish.find("tokio::time::sleep").unwrap(), "끊기면 먼저");
+    let release = body_of(&session_src, "fn release_ssh(");
+    assert!(release.find("crate::tile_token::revoke(").unwrap() < release.find("crate::agent_signal::revoke(").unwrap());
+
+    for src in [&open_src, &session_src] {
+        for line in src.lines().filter(|l| l.contains("tile MCP token")) {
+            assert!(!line.contains("token}") && !line.contains("{token") && !line.contains(".token"), "{line}");
+        }
+    }
+    let headless = include_str!("../headless.rs");
+    assert!(!headless.contains("tile_token") && !headless.contains("remote_signal_file"), "헤드리스 위임에는 MCP 가 없다");
 }

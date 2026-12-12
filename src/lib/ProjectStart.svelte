@@ -19,7 +19,7 @@
     templateSummary,
   } from "$lib/app/tab-templates.svelte.js";
   import { aiLeafTakes, firstAiLeaf, sameAiLeaf, type AiForm, type FirstAiPatch, type TabTemplate } from "$lib/tab-templates";
-  import { chatTileCli, launchFormFor } from "$lib/ai-launch-pick";
+  import { chatFormCli, launchFormFor } from "$lib/ai-launch-pick";
   import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
   import type { ChatTileSpec } from "$lib/session/spec";
   import { chatTileCliOk } from "$lib/chat-tile/spec";
@@ -41,6 +41,7 @@
     conversationHome,
     conversationList,
     conversationOpenElsewhere,
+    conversationRunningRemote,
     conversationsError,
     conversationDeleting,
     deleteBlockedReason,
@@ -66,11 +67,14 @@
     openRemoteConversation,
     remoteConversations,
   } from "$lib/app/remote-conversations.svelte.js";
+  import { refreshRemoteLeftRuns } from "$lib/app/remote-left-runs.svelte.js";
   import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
-  import { fetchTmuxRuns, focusRunTile, streamHeldByTile } from "$lib/app/tmux-runs.svelte.js";
+  import { fetchTmuxRuns, focusChatTile, focusRunTile, streamHeldByTile } from "$lib/app/tmux-runs.svelte.js";
   import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
   import { killTmuxSession, tmuxKillPrompt } from "$lib/tmux";
   import {
+    chatRunChipOf,
+    chatRunSpec,
     initialStartCursor,
     NO_RUNS,
     runChipOf,
@@ -78,7 +82,10 @@
     runKillable,
     runOpenPlan,
     runPane,
+    runsAlias,
+    runsShown,
     runsWanted,
+    type ChatRun,
     type TmuxRun,
     type TmuxRunsReply,
   } from "$lib/tmux-runs";
@@ -166,6 +173,7 @@
     const live = liveSessionFor(alias) !== null;
     untrack(() => {
       if (live || remoteConversations(alias).rows === null) ensureRemoteConversations(alias);
+      else void refreshRemoteLeftRuns(alias);
     });
   });
   const rh = $derived(remoteAlias !== null ? remoteConversations(remoteAlias) : null);
@@ -263,7 +271,7 @@
     };
     const agent = a.kind === "shell" ? null : a.command;
     if (remoteAlias !== null) {
-      // 원격 타일에는 MCP 토큰을 싣지 않는다(→ docs/invariants.md 전문 11)
+      // 원격 타일의 Aynx 세션 도구는 Rust 열기가 정한다(→ docs/invariants.md 전문 11) — 프런트는 토큰 표식을 켜지 않는다
       const host = lookupHost(remoteAlias);
       if (host) rememberTarget(host);
       return paneForWorktree({ ...base, host: remoteAlias, agent }, start.folder, null, host?.meta?.scrollback);
@@ -278,9 +286,9 @@
     if (tab && replaceTile(tab.id, paneId, pane)) focusTile(tab.id, pane.id);
   }
 
-  /** 채팅 타일은 메인 PC 에서 돈다 — 원격 프로젝트에는 채팅 모양이 없다 */
+  /** 원격 프로젝트의 채팅 타일은 그 호스트에서 CLI 가 돈다 — Claude · Codex 만 */
   function chatable(a: StartAction): boolean {
-    return a.kind === "ai" && settings.chatTile && remoteAlias === null && chatTileCli(a.id);
+    return a.kind === "ai" && settings.chatTile && chatFormCli(a.id, remoteAlias !== null);
   }
 
   /** 누르기 · 글자 키 · Enter 가 여는 모양 — 독의 새 타일 칸과 같은 설정(`[ai] launch_form`) */
@@ -297,7 +305,9 @@
    * 첫 AI 칸이 그 모양을 못 받으면(SSH 칸 → 채팅) 템플릿 없이 연다.
    */
   function launch(a: StartAction, form: AiForm): void {
-    if (a.kind === "ai" && remoteAlias !== null) {
+    // 호스트 에이전트 켜기 확인은 터미널 모양에만 — 채팅 타일은 그 PATH 심을 쓰지 않는다
+    const chatForm = form === "chat" && chatable(a);
+    if (a.kind === "ai" && remoteAlias !== null && !chatForm) {
       void confirmRemoteAgentStart(remoteAlias).then((go) => {
         if (go) launchNow(a, form);
       });
@@ -313,7 +323,8 @@
     const remember = agentToRemember(project, a);
     if (remember) void rememberProjectAgent(start.projectId, remember);
     if (a.kind === "ai" && form === "chat" && !chatable(a)) form = "terminal";
-    const leaf = tpl && a.kind === "ai" ? firstAiLeaf(tpl.root) : null;
+    // 원격 채팅 타일은 템플릿 칸에 끼우지 않는다 — 템플릿 칸은 이 PC 의 칸이다
+    const leaf = tpl && a.kind === "ai" && !(form === "chat" && remoteAlias !== null) ? firstAiLeaf(tpl.root) : null;
     if (tpl && a.kind === "ai" && leaf && aiLeafTakes(leaf, form)) {
       if (sameAiLeaf(leaf, form, a.id)) {
         void openTemplate(tpl);
@@ -337,7 +348,7 @@
 
   async function freshChatSpec(id: string): Promise<ChatTileSpec> {
     await refreshChatTileLast();
-    return newChatTileSpec(chatTileCliOk(id) ? id : "claude", start.folder);
+    return newChatTileSpec(chatTileCliOk(id) ? id : "claude", start.folder, remoteAlias !== null ? { alias: remoteAlias } : undefined);
   }
 
   function actionTitle(a: StartAction, code: string | null): string {
@@ -545,26 +556,30 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 실행 중인 세션 — 앱이 이 폴더에서 띄운 원격 tmux 세션
+  // 실행 중인 세션 — 앱이 이 폴더에서 띄운 원격 tmux 세션 · 남은 원격 채팅 실행(tmux 줄 뒤)
   // ---------------------------------------------------------------------------
 
   const runsOn = $derived(runsWanted(remoteAlias, project?.tmux));
   let runsReply = $state<TmuxRunsReply>(NO_RUNS);
   const runs = $derived(runsReply.rows);
+  const chatRuns = $derived<ChatRun[]>(runsReply.chats ?? []);
+  /** 세션 칸의 줄 수 — tmux 줄 다음에 채팅 실행 줄을 이어 센다 */
+  const runCount = $derived(runs.length + chatRuns.length);
   let runsSeq = 0;
 
-  function loadRuns(alias: string | null, folder: string, live: number | null): void {
+  function loadRuns(alias: string | null, folder: string, live: number | null, tmuxOn: boolean): void {
     const seq = ++runsSeq;
     if (alias === null) {
       runsReply = NO_RUNS;
       return;
     }
-    void fetchTmuxRuns(alias, folder, live).then((r) => {
+    void fetchTmuxRuns(alias, folder, live).then((got) => {
       if (seq !== runsSeq) return;
-      const hadRows = runsReply.rows.length > 0;
+      const r = runsShown(got, tmuxOn);
+      const had = runsReply.rows.length + (runsReply.chats?.length ?? 0) > 0;
       runsReply = r;
       // 목록은 첫 포커스(기본 단추 · 대화 줄) 뒤에 온다. 그 포커스를 두면 Enter 가 새 세션이나 대화를 연다 — 첫 세션 줄로 되돌린다.
-      if (!hadRows && r.rows.length > 0 && root?.contains(document.activeElement)) {
+      if (!had && r.rows.length + (r.chats?.length ?? 0) > 0 && root?.contains(document.activeElement)) {
         sel = null;
         hot = null;
         void focusSelected();
@@ -574,10 +589,11 @@
 
   /** 새 접속을 열지 않는다 — 그 호스트에 산 타일이 생기거나 바뀌면 다시 읽어 서버 목록으로 확인한다 */
   $effect(() => {
-    const alias = runsOn ? remoteAlias : null;
-    const live = alias !== null ? liveSessionFor(alias) : null;
+    const alias = runsAlias(remoteAlias, project !== null);
+    const tmuxOn = runsOn;
+    const live = alias !== null && tmuxOn ? liveSessionFor(alias) : null;
     const folder = start.folder;
-    untrack(() => loadRuns(alias, folder, live));
+    untrack(() => loadRuns(alias, folder, live, tmuxOn));
   });
 
   /** 이 앱의 타일이 붙어 있으면 그 타일로 · 아니면 이 자리에 붙기만 하는 새 SSH 타일(세션이 끝나 있으면 이 시작 화면으로 되돌아온다) */
@@ -594,6 +610,23 @@
     replaceWith(runPane(newSshPane(alias, host?.meta?.scrollback), run, back, stream));
   }
 
+  /** 이 창에 그 채팅 타일이 있으면 그 타일로 · 아니면 이 자리에 같은 채팅 id 의 채팅 타일(세션 서버가 남은 실행에 다시 붙는다) */
+  function openChatRun(run: ChatRun): void {
+    const cli = run.cli;
+    if (remoteAlias === null || !chatTileCliOk(cli)) return;
+    armed = null;
+    if (focusChatTile(run.chat)) return;
+    if (run.open) {
+      showNotice(t("app.projectStart.runs.chatElsewhere"));
+      return;
+    }
+    const host = { alias: remoteAlias };
+    void (async () => {
+      await refreshChatTileLast();
+      replaceWith(newChatTilePane(chatRunSpec(newChatTileSpec(cli, run.folder, host), run)));
+    })();
+  }
+
   /** 타일 머리줄 tmux 메뉴와 같은 확인 창 — 이 화면에는 붙은 타일이 없어 "이 타일" 갈래는 없다 */
   async function killRun(run: TmuxRun): Promise<void> {
     const alias = remoteAlias;
@@ -605,7 +638,7 @@
       try {
         await killTmuxSession(id, run.name);
         runsReply = { ...runsReply, rows: runsReply.rows.filter((r) => r.name !== run.name) };
-        loadRuns(alias, start.folder, id);
+        loadRuns(alias, start.folder, id, runsOn);
       } catch (e) {
         showNotice(t("pane.tmux.kill.failed", { reason: e instanceof Error ? e.message : String(e) }));
       }
@@ -653,17 +686,19 @@
   const elsewhere = $derived(new Set(visible.filter((s) => conversationOpenElsewhere(s, now)).map(keyOf)));
   /** 세션 줄 다음에 대화 줄을 이어 센 자리. 아직 안 골랐으면 `null` — 그동안은 첫 세션 줄, 없으면 사용 중이 아닌 가장 최근 대화 */
   let sel = $state<number | null>(null);
-  const rowCount = $derived(runs.length + visible.length);
+  const rowCount = $derived(runCount + visible.length);
   const cursor = $derived(
     rowCount === 0
       ? -1
       : sel === null
-        ? initialStartCursor(runs.length, visible.map((s) => elsewhere.has(keyOf(s))))
+        ? initialStartCursor(runCount, visible.map((s) => elsewhere.has(keyOf(s))))
         : Math.min(sel, rowCount - 1),
   );
   const runIndex = $derived(cursor >= 0 && cursor < runs.length ? cursor : -1);
+  /** 채팅 실행 줄 안의 자리 */
+  const chatRunIndex = $derived(cursor >= runs.length && cursor < runCount ? cursor - runs.length : -1);
   /** 대화 줄 안의 자리 — 세션 줄을 골랐으면 `-1` */
-  const selIndex = $derived(cursor >= runs.length ? cursor - runs.length : -1);
+  const selIndex = $derived(cursor >= runCount ? cursor - runCount : -1);
   const selKey = $derived(selIndex >= 0 ? keyOf(visible[selIndex]) : null);
   /** 단추는 이 줄에, 없으면 고른 줄에 선다 — 주 동작은 늘 하나 */
   let hot = $state<string | null>(null);
@@ -709,10 +744,10 @@
     else void openConversation(s, "resume", tab ? { tabId: tab.id, paneId } : undefined);
   }
 
-  /** 끄면 줄 DOM 이 오늘 그대로 — 원격 프로젝트 · SSH 대화에는 채팅 모양이 없다 */
-  const chatOn = $derived(settings.chatTile && remoteAlias === null);
+  /** 끄면 줄 DOM 이 오늘 그대로. SSH 대화는 그 호스트의 채팅 타일로 연다(agy 는 `conversationChatState` 가 거른다) */
+  const chatOn = $derived(settings.chatTile);
   function chatOf(s: AgentConversation): ChatOpenState {
-    return remoteAlias !== null || isRemoteConversation(s) ? "hidden" : conversationChatState(s, now);
+    return conversationChatState(s, now);
   }
   function chatBlockedOf(s: AgentConversation): string | null {
     const k = chatOpenBlockKey(chatOf(s));
@@ -721,7 +756,7 @@
 
   /**
    * 템플릿을 고른 채면 템플릿을 열고 첫 AI 칸에 그 대화의 채팅 타일을 세운다(저장된 칸이 터미널이어도).
-   * 첫 AI 칸이 채팅을 못 받으면(SSH 칸) 템플릿 없이 채팅 타일 하나.
+   * 첫 AI 칸이 채팅을 못 받으면(SSH 칸) · SSH 대화면 템플릿 없이 채팅 타일 하나.
    */
   function chat(s: AgentConversation): void {
     if (chatOf(s) !== "ok") return;
@@ -730,7 +765,7 @@
     armed = null;
     const tab = tabOfPane(paneId);
     const at = tab ? { tabId: tab.id, paneId } : undefined;
-    const leaf = tpl ? firstAiLeaf(tpl.root) : null;
+    const leaf = tpl && !isRemoteConversation(s) ? firstAiLeaf(tpl.root) : null;
     if (tpl && leaf && aiLeafTakes(leaf, "chat")) {
       void openConversationInChatVia(s, async (spec, link) => (await openTemplate(tpl, { form: "chat", chat: spec }, link)) !== null, at);
       return;
@@ -800,7 +835,7 @@
 
   async function focusSelected(): Promise<void> {
     await tick();
-    const row = root?.querySelector<HTMLElement>(`[data-start-run][data-sel="true"], [data-start-row][data-sel="true"]`);
+    const row = root?.querySelector<HTMLElement>(`[data-start-run][data-sel="true"], [data-start-chat-run][data-sel="true"], [data-start-row][data-sel="true"]`);
     if (row) row.focus({ preventScroll: false });
     else (root?.querySelector<HTMLElement>("[data-start-default]") ?? root?.querySelector<HTMLElement>("[data-start-action]"))?.focus();
   }
@@ -864,6 +899,11 @@
         if (runIndex >= 0) {
           ev.preventDefault();
           if (!ev.shiftKey) openRun(runs[runIndex]);
+          return;
+        }
+        if (chatRunIndex >= 0) {
+          ev.preventDefault();
+          if (!ev.shiftKey) openChatRun(chatRuns[chatRunIndex]);
           return;
         }
         const s = selIndex >= 0 ? visible[selIndex] : null;
@@ -941,11 +981,11 @@
     </header>
 
     <!-- ── 실행 중인 세션 ── -->
-    {#if runs.length > 0}
+    {#if runCount > 0}
       <section class="sec" aria-labelledby="pstart-runs-{paneId}" data-start-runs data-checked={runsReply.checked ? "true" : "false"}>
         <h3 id="pstart-runs-{paneId}">
           {t("app.projectStart.runs.title")}<span class="count" data-start-runs-count
-            >{runsReply.checked ? runs.length : t("app.projectStart.runs.unchecked")}</span
+            >{runsReply.checked || runs.length === 0 ? runCount : t("app.projectStart.runs.unchecked")}</span
           >
         </h3>
         <ul class="rows" role="listbox" aria-label={t("app.projectStart.runs.title")}>
@@ -1005,8 +1045,52 @@
               {/if}
             </li>
           {/each}
+          {#each chatRuns as run, j (run.chat)}
+            {@const i = runs.length + j}
+            {@const chip = chatRunChipOf(run)}
+            {@const logo = aiIconName(run.cli)}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <li
+              class="crow"
+              class:selected={i === cursor}
+              role="option"
+              aria-selected={i === cursor}
+              tabindex={i === cursor ? 0 : -1}
+              data-start-chat-run={run.chat}
+              data-sel={i === cursor ? "true" : "false"}
+              data-run-state={chip.tone}
+              onmouseenter={() => {
+                if (menuOpen || runMenu) return;
+                hot = null;
+                sel = i;
+                confirmKey = null;
+              }}
+              onfocus={() => {
+                sel = i;
+                confirmKey = null;
+              }}
+              onclick={() => (sel = i)}
+              ondblclick={() => openChatRun(run)}
+            >
+              <span class="logo">
+                {#if logo}
+                  <AiGlyph name={logo} size={16} />
+                {/if}
+              </span>
+              <span class="main">
+                <span class="title">{aiDisplayName(run.cli) ?? run.cli}</span>
+                <span class="rsub">{t("app.projectStart.runs.chat")} · <span data-run-elapsed>{runElapsed(run.createdAt, now)}</span></span>
+              </span>
+              <span class="pill rchip {chip.tone}" data-run-chip={chip.tone}>{t(chip.key, chip.params)}</span>
+              {#if i === cursor}
+                <button type="button" class="btn btn-primary btn-sm" tabindex="-1" data-run-act="open" onclick={() => openChatRun(run)}
+                  >{t("app.projectStart.runs.open")}</button
+                >
+              {/if}
+            </li>
+          {/each}
         </ul>
-        {#if !runsReply.checked}
+        {#if !runsReply.checked && runs.length > 0}
           <p class="quiet" data-start-runs-note>{t("app.projectStart.runs.note")}</p>
         {/if}
       </section>
@@ -1179,17 +1263,17 @@
               onmouseenter={() => {
                 if (menuOpen || runMenu) return;
                 hot = key;
-                sel = runs.length + i;
+                sel = runCount + i;
                 if (confirmKey !== null && confirmKey !== key) confirmKey = null;
               }}
               onmouseleave={() => {
                 if (hot === key) hot = null;
               }}
               onfocus={() => {
-                sel = runs.length + i;
+                sel = runCount + i;
                 if (confirmKey !== null && confirmKey !== key) confirmKey = null;
               }}
-              onclick={() => (sel = runs.length + i)}
+              onclick={() => (sel = runCount + i)}
               ondblclick={() => resume(s)}
             >
               <span class="logo" title={aiDisplayName(s.agent) ?? s.agent}><AiGlyph name={s.agent} size={16} /></span>
@@ -1213,6 +1297,11 @@
                       data-pill="elsewhere"
                       title={t("board.convo.elsewhere.title", { when: relativeTime(s.updatedAt, now, t) })}
                       >{t("board.convo.elsewhere")}</span
+                    >{:else if conversationRunningRemote(s)}<span
+                      class="pill open"
+                      data-pill="remote-running"
+                      title={t("board.convo.remoteRunning.title")}
+                      >{t("board.convo.remoteRunning")}</span
                     >{/if}</span
                 >
                 <ConvoMeta chips={meta} />

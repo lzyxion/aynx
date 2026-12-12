@@ -81,6 +81,7 @@ mod ps_policy;
 mod pty;
 mod reap;
 mod remote;
+mod remote_chat;
 mod remote_signal_file;
 mod remote_worktree;
 mod routing;
@@ -328,6 +329,7 @@ pub fn run() {
             session_log::session_logs_dir,
             server::ssh_proxy::open_ssh_session,
             server::ssh_proxy::ssh_tmux_runs,
+            server::ssh_proxy::ssh_tmux_switch_facts,
             server::ssh_proxy::ssh_tmux_ended,
             server::ssh_proxy::session_info,
             ssh::commands::ssh_tmux_cwd,
@@ -493,6 +495,8 @@ pub fn run() {
             agent_sessions::delete::agent_session_delete,
             agent_sessions_remote::agent_sessions_remote_list,
             agent_sessions_remote::agent_session_remote_launch_spec,
+            agent_sessions_remote::agent_session_remote_resume_spec,
+            agent_sessions_remote::agent_sessions_remote_left,
             agent_sessions_remote::agent_usage_remote_read,
             agent_sessions_remote::agent_usage_remote_limits,
             agent_sessions_remote::agent_conversation_transcript_remote,
@@ -679,6 +683,8 @@ pub fn run() {
             server::chat_tile_proxy::chat_tile_list,
             server::chat_tile_proxy::chat_tile_last,
             server::chat_tile_proxy::chat_tile_seen,
+            server::chat_tile_proxy::chat_tile_transcript_remote,
+            server::chat_tile_proxy::chat_tile_connect,
             server::chat_tile_proxy::chat_tile_subscribe,
             server::chat_tile_proxy::chat_tile_unsubscribe,
             // 볼트 — **값을 돌려주는 명령은 하나도 없다**(상태 · 목록 · 있는가까지) · MCP 에도 대응하는 도구가 없다.

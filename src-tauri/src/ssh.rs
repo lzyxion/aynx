@@ -3,7 +3,8 @@
 //! 불변식:
 //! - 비밀번호·키 암호구는 볼트(`crate::vault`)에만 — 볼트를 켜지 않았으면 한 번 쓰고 버린다
 //!   (docs/log/2026-09-19-vault.md · docs/log/2026-09-19-identity-file-auth.md).
-//! - 원격 타일에는 MCP 토큰을 주지 않는다 — 스트림별 신호 전용 토큰만 `-R` 로(→ docs/invariants.md 전문 11).
+//! - 원격 타일에는 스트림별 신호 전용 토큰만 `-R` 로 — 예외는 신호가 선 원격 AI 터미널의 타일 토큰(Aynx 세션 도구)으로 서버가 쓴 0600 파일에만 있고,
+//!   전송로가 끊기면 먼저 거둔다(→ docs/invariants.md 전문 11 · `open::remote_mcp_agents`).
 //! - 헤드리스 위임 접속은 [`crate::headless`] 가 맡는다 — 에이전트 포워딩이 없다. `ssh` 는 `headless` 를 부르지 않는다.
 //! - 호스트 키 Changed 는 거부다 — accept-new 로도 안 뚫린다.
 //! - 같은 호스트의 타일은 전송로 하나를 나눠 쓴다 — 전송로는 **마지막 사용자만** 끊는다([`unpin_shared`]).

@@ -22,6 +22,11 @@ export function chatTileCli(id: string): id is ChatTileCli {
   return id === "claude" || id === "codex" || id === "agy";
 }
 
+/** 그 자리에서 채팅 모양을 받는 CLI — 원격(호스트에서 도는 채팅 타일)은 Claude · Codex 만(agy 는 원격에 서지 않는다) */
+export function chatFormCli(id: string, remote: boolean): id is ChatTileCli {
+  return remote ? id === "claude" || id === "codex" : chatTileCli(id);
+}
+
 /** `[ai] launch_form` — 생략 · 모르는 값은 터미널 */
 export type AiLaunchForm = "terminal" | "chat";
 

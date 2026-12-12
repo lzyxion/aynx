@@ -86,9 +86,11 @@ export function localWorktreeBranchAt(cwd: string): string | null {
 
 /** 타일의 자리는 독의 에이전트 점과 같은 판정(`placeOf`)이다. */
 export function refreshWorktreeChangesAfterTurn(pane: PaneSpec): void {
-  // 채팅 잎은 제 타일 폴더에서 시작한 로컬 터미널 타일로 본다
+  // 채팅 잎은 제 타일 폴더에서 시작한 터미널 타일로 본다(원격 채팅 타일은 그 호스트의 SSH 타일)
   if (pane.kind === "chat") {
-    if (pane.chat) refreshWorktreeChangesAfterTurn({ ...pane, kind: "local", cwd: pane.chat.cwd });
+    const host = pane.chat?.host;
+    if (pane.chat && host) refreshWorktreeChangesAfterTurn({ ...pane, kind: "ssh", alias: host.alias, adhoc: host.adhoc, cwd: pane.chat.cwd });
+    else if (pane.chat) refreshWorktreeChangesAfterTurn({ ...pane, kind: "local", cwd: pane.chat.cwd });
     return;
   }
   if (pane.kind !== "local" && (pane.kind !== "ssh" || pane.adhoc || !pane.alias?.trim())) return;

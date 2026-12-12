@@ -1,6 +1,6 @@
 import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
 import { t } from "$lib/i18n/i18n.svelte.js";
-import { chatTileBusy } from "$lib/app/chat-tile-busy";
+import { chatTileBusy, chatTileKeeps } from "$lib/app/chat-tile-busy";
 
 /**
  * 닫으면 멈추는 일을 하는 타일(`tileWorking`)의 물음 — 타일 · 탭 묶음 · 보조 창 · 워크스페이스 지우기 · 원격 창 닫기가 모두 여기를 지난다.
@@ -23,7 +23,11 @@ export async function confirmWorkingClose(paneIds: readonly string[], nameOf: (p
   if (ids.length === 0) return true;
   const one = ids.length === 1;
   const names = ids.map(nameOf).filter((n) => n !== "");
-  const head = one ? t("pane.closeWorking.body") : t("pane.closeWorkingMany.body", { count: ids.length });
+  // 모두 원격 채팅 타일의 턴이면 멈추지 않는다 — 원격에서 이어 가고 다시 열면 붙는다
+  const remote = ids.every((id) => chatTileKeeps(id));
+  const head = one
+    ? t(remote ? "pane.closeWorking.remoteBody" : "pane.closeWorking.body")
+    : t(remote ? "pane.closeWorkingMany.remoteBody" : "pane.closeWorkingMany.body", { count: ids.length });
   const body = [head, "", ...names.map((n) => `· ${n}`)].join("\n").trimEnd();
   try {
     return await askConfirm(body, {

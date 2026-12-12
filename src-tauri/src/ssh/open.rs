@@ -4,7 +4,8 @@
 //! 접속 관문(호스트 키 · 비밀번호 · 암호구)은 "끊고 재시도" 다 — 실패가 GUI 모달로 돌아가 묻고, 답을 실은 새 `open_ssh` 가 온다.
 //!
 //! 불변식:
-//! - **원격 타일에는 MCP 토큰을 주지 않는다** — 스트림별 신호 전용 토큰만 `-R` 로(→ docs/invariants.md 전문 11).
+//! - **원격 타일의 토큰은 신호 전용 토큰(스트림별)** — 예외는 Aynx 세션 도구를 받는 원격 AI 터미널([`remote_mcp_agents`] — 그 타일 토큰 · 원격 0600 파일에만
+//!   · 전송로가 끊기면 먼저 거둔다). 둘 다 앱이 건 `-R` 로만 닿는다(→ docs/invariants.md 전문 11).
 //! - **열기 = 세션 코어의 새 회차** — 시작하자마자 스트림별 예약을 잡고(살아 있으면 `[session-alive]` · 여는 중이면 `[session-busy]`),
 //!   표에 올리는 순간 코어에 회차를 적는다. 떨어진 세션에 다시 붙는 것은 이 길이 아니다(autorun · 셸 통합 스니펫 · 훅 설치를 다시 보내지 않는다).
 
@@ -37,6 +38,12 @@ pub struct SshOpenResult {
     pub tmux: Option<String>,
     /// 프런트 손잡이가 이 뒤의 모든 호출에 동봉한다(`crate::session_core` 머리말 "임대 규칙").
     pub lease: Keys,
+    /// 이 세션이 Aynx 세션 도구(타일 토큰)를 원격에 실었다 — 참거짓뿐이다. 재연결 토스트가 본다.
+    #[serde(default)]
+    pub mcp: bool,
+    /// 에이전트 활성화 호스트(PATH 심)다 — 손으로 다시 띄운 CLI 도 세션 도구를 받는다. 재연결 토스트의 문구를 가른다.
+    #[serde(default)]
+    pub shim: bool,
 }
 
 /// 표에 올리지 못한 채 떨어지면 스스로 푼다.
@@ -233,9 +240,10 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
         .and_then(|s| s.command.as_deref())
         .and_then(crate::agent_args::agent_of_line)
         .map(|(id, _)| id);
-    // 기록된 세션의 스트림을 이어받는 타일만 그 세션의 AI 를 띄운 타일로 본다(신호 판정의 입력 · 전문 11).
-    let reopened_ai = match (&attach_name, adhoc.is_none()) {
-        (Some(name), true) => crate::tmux_runs::lookup(alias.clone(), name.clone())
+    // 기록된 세션의 스트림을 이어받는 타일만 그 세션의 AI 를 띄운 타일로 본다(신호 판정의 입력 · 전문 11). 끊긴 tmux 타일의 자동
+    // 재연결(같은 이름으로 다시 여는 열기 · 시작 명령 없음)도 여기서 걸린다 — 아니면 에이전트 활성화가 꺼진 호스트에서 신호 · 세션 도구가 빠진다.
+    let reopened_ai = match (ledger_tmux_name(attach_name.as_deref(), tmux_name.as_deref(), no_tmux), adhoc.is_none()) {
+        (Some(name), true) => crate::tmux_runs::lookup(alias.clone(), name)
             .await
             .is_some_and(|e| e.agent.is_some() && e.stream == stream),
         _ => false,
@@ -260,17 +268,32 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
     if let Some(name) = attach_name.as_deref() {
         ensure_tmux_session(&ctx, name, adhoc.is_none()).await?;
     }
-    compose_setup_script(&ctx, &mut start).await;
     let host_agent = host_agent(&alias, adhoc.is_some(), codex_no_daemon);
-    let (signal_key, signal_notice, plain_signal) = arm_agent_signal(
+    let Armed {
+        signal_key,
+        signal_notice,
+        plain_signal,
+        mcp_words,
+    } = arm_agent_signal(
         &ctx,
         &mut start,
         signal_stream(ai_launch, host_agent.agent, &stream),
         &stream,
         codex_no_daemon,
         &host_agent,
+        ai_launch,
     )
     .await;
+    // 심이 없는 호스트에서 앱이 띄우는 `claude` · `codex` 는 시작 줄에 같은 낱말을 붙인다(심이 있으면 심이 붙인다 — 두 번 붙지 않게).
+    // 설정 스크립트가 명령 자리를 `sh … && <에이전트>` 로 바꾸기 **전**이어야 첫 낱말이 에이전트다.
+    if let (Some(words), false) = (mcp_words.as_ref(), host_agent.agent) {
+        if let Some(st) = start.as_mut() {
+            if let Some(line) = st.command.as_deref().and_then(|c| mcp_start_line(c, words)) {
+                st.command = Some(line);
+            }
+        }
+    }
+    compose_setup_script(&ctx, &mut start).await;
     let host = resolve_host_options(
         &ctx,
         adhoc.is_some(),
@@ -323,17 +346,18 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
 
         let chosen_tmux =
             choose_tmux_name(&ctx, state, tmux_name.as_deref(), host.use_tmux, attach_only).await;
+        // 시작 폴더가 없는 열기도 적는다(폴더 칸 빈 값) — 원격 터미널 → 채팅 전환이 "앱이 만든 세션" 을 이 장부로 가른다.
+        // 시작 화면 목록은 폴더로 걸러 읽으니 빈 폴더 줄은 거기 뜨지 않는다.
         if let (Some((name, _)), None, None) = (chosen_tmux.as_ref(), tmux_name.as_deref(), adhoc.as_ref()) {
-            if let Some(folder) = start.as_ref().map(|st| st.cwd.trim()).filter(|c| !c.is_empty()) {
-                crate::tmux_runs::note_created(crate::tmux_runs::RunEntry {
-                    alias: alias.clone(),
-                    name: name.clone(),
-                    folder: folder.to_string(),
-                    agent: hook_agent.map(str::to_string),
-                    stream: stream.clone(),
-                    created_at: crate::session_core::now_ms(),
-                });
-            }
+            let folder = start.as_ref().map(|st| st.cwd.trim()).unwrap_or_default();
+            crate::tmux_runs::note_created(crate::tmux_runs::RunEntry {
+                alias: alias.clone(),
+                name: name.clone(),
+                folder: folder.to_string(),
+                agent: hook_agent.map(str::to_string),
+                stream: stream.clone(),
+                created_at: crate::session_core::now_ms(),
+            });
         }
         send_bootstrap(
             &writer,
@@ -357,11 +381,18 @@ async fn open_ssh_session_inner(o: OpenSsh, conn: u64) -> Result<SshOpenResult, 
             &signal_key,
             &chosen_tmux,
         );
+        // 코어 잠금 밖에서(`tile_token` 머리말의 잠금 순서) — 이 회차에 묶여야 `/mcp` 가 받는다.
+        let mcp = match (&signal_key, mcp_words.is_some()) {
+            (Some((s, owner)), true) => crate::tile_token::bind_epoch(s, *owner, lease.session_epoch),
+            _ => false,
+        };
 
         Ok(SshOpenResult {
             id,
             tmux: chosen_tmux.map(|(name, _)| name),
             lease,
+            mcp,
+            shim: host_agent.agent,
         })
     }
     .await;
@@ -420,11 +451,34 @@ struct HostOptions {
 }
 
 struct HostAgent {
-    /// 셸 통합을 끈 호스트에는 신호 파일을 쓰지 않는다("이 서버엔 아무것도 심지 마라").
+    /// 셸 통합을 끈 호스트에는 신호 파일을 쓰지 않는다("이 서버엔 아무것도 심지 마라") — 예외는 [`signal_file_ok`].
     files: bool,
     /// 에이전트 활성화(빠른 접속은 끔) — 이 스위치 자체가 에이전트용 파일을 심어도 된다는 동의다.
     agent: bool,
     keys: Option<crate::remote_signal_file::AgentKeys>,
+    /// Aynx 세션 도구를 싣는 에이전트([`remote_mcp_agents`]).
+    mcp: McpAgents,
+}
+
+/// 원격 AI 터미널에 Aynx 세션 도구를 싣는 에이전트.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct McpAgents {
+    pub claude: bool,
+    pub codex: bool,
+}
+
+impl McpAgents {
+    fn any(self) -> bool {
+        self.claude || self.codex
+    }
+}
+
+/// [`arm_agent_signal`] 의 결과 — 거둘 토큰 열쇠 · 타일에 띄울 한 줄 · 시작 명령 없는 타일의 신호 환경 · 원격에 선 Aynx 세션 도구의 낱말.
+struct Armed {
+    signal_key: Option<(String, u64)>,
+    signal_notice: Option<String>,
+    plain_signal: Option<RemoteSignalEnv>,
+    mcp_words: Option<crate::remote_signal_file::McpWords>,
 }
 
 struct ShellChannel {
@@ -475,6 +529,7 @@ async fn release_failed_open(
     crate::agent_forward::disable(shared.transport_id, id);
     crate::port_forward::stop_session_forwards(id);
     if let Some((stream, owner)) = signal_key {
+        crate::tile_token::revoke(stream, *owner);
         if crate::agent_signal::revoke(stream, *owner) == Some(true) {
             crate::remote_signal_file::remove(&shared.handle, stream).await;
         }
@@ -635,6 +690,7 @@ impl ExitTarget for HookTarget {
 pub(crate) struct SharedLease {
     /// 세션 id 와 같은 수열([`NEXT_ID`])이라 겹치지 않는다. 세션 표에는 없다.
     id: u32,
+    transport_id: u64,
     pin: SharedPin,
     handle: SessionHandle,
     released: bool,
@@ -643,6 +699,15 @@ pub(crate) struct SharedLease {
 impl SharedLease {
     pub(crate) fn handle(&self) -> &SessionHandle {
         &self.handle
+    }
+
+    /// 앱이 건 포워드(`port_forward::ensure_agent_signal_forward`)의 쓰는 쪽 id — 세션 id 와 겹치지 않는다.
+    pub(crate) fn id(&self) -> u32 {
+        self.id
+    }
+
+    pub(crate) fn transport_id(&self) -> u64 {
+        self.transport_id
     }
 
     /// 얹힌 순간과 죽음이 엇갈렸으면 훅은 오지 않는다(명단에 오르기 전에 울렸다) — 그래서 이것을 따로 본다.
@@ -738,6 +803,7 @@ pub(crate) async fn acquire_shared(
     let pin = pin_session(&shared, &share_key, Arc::new(HookTarget(on_death)));
     Ok(SharedLease {
         id,
+        transport_id: shared.transport_id,
         pin,
         handle: Arc::clone(&shared.handle),
         released: false,
@@ -836,6 +902,9 @@ async fn compose_setup_script(ctx: &OpenCtx<'_>, start: &mut Option<SshStart>) {
 ///
 /// 신호 토큰은 **파이프 · GUI 를 지나지 않는다** — 값은 토큰 표 → 원격 서버의 파일(또는 폴백 export)로만 가고 로그에 남기지 않는다(→ docs/invariants.md 전문 11).
 /// 포워드를 못 세우면 그 자리에서 토큰을 거두고, 그 뒤의 실패는 호출자가 거둔다. 원격 세션은 GUI 연결과 함께 죽지 않아 주인 연결이 없다(세션 자원 회수가 거둔다).
+///
+/// Aynx 세션 도구(전문 11)는 신호가 선 타일에서만 — 같은 주인 번호의 타일 토큰을 서버 안에서 뽑아 신호 파일 옆의 0600 파일에만 쓴다. 파일을 못 쓰면
+/// 그 자리에서 거두고 export 폴백에는 싣지 않는다. 회차에 묶는 것은 열기가 표에 올린 뒤다.
 async fn arm_agent_signal(
     ctx: &OpenCtx<'_>,
     start: &mut Option<SshStart>,
@@ -843,7 +912,8 @@ async fn arm_agent_signal(
     tile_stream: &str,
     codex_no_daemon: bool,
     host: &HostAgent,
-) -> (Option<(String, u64)>, Option<String>, Option<RemoteSignalEnv>) {
+    ai_launch: bool,
+) -> Armed {
     let alias = ctx.alias;
     // 순서가 요점이다: 전송로 → **원격 포워드**(서버가 포트를 고른다) → 그 포트로 첫 입력을 짓는다.
     // 서버가 포워딩을 막으면 환경 없이 열고(점은 추정으로 돈다), 그 한 줄은 시작 명령이 있는 타일에만 띄운다(평범한 타일마다 서면 시끄럽다).
@@ -851,7 +921,8 @@ async fn arm_agent_signal(
     let mut signal_notice: Option<String> = None;
     let mut plain_signal: Option<RemoteSignalEnv> = None;
     let mut env: Option<RemoteSignalEnv> = None;
-    let write_file = host.files || host.agent;
+    let mut mcp_words: Option<crate::remote_signal_file::McpWords> = None;
+    let write_file = signal_file_ok(host.files, host.agent, ai_launch);
     if let Some(stream) = agent_stream {
         let has_command = start
             .as_ref()
@@ -878,15 +949,35 @@ async fn arm_agent_signal(
                     let url = crate::tile_env::base_url(remote_port);
                     // 주소 · 토큰은 서버의 신호 파일로 — 셸에는 스트림 id 만 간다. 파일을 못 쓰면 export 로 폴백.
                     let in_file = if write_file {
-                        match crate::remote_signal_file::write(
+                        let mcp = if host.mcp.any() {
+                            crate::tile_token::issue(stream, grant.owner).map(|token| crate::remote_signal_file::RemoteMcp {
+                                port: remote_port,
+                                token,
+                                claude: host.mcp.claude,
+                                codex: host.mcp.codex,
+                            })
+                        } else {
+                            None
+                        };
+                        let wrote = crate::remote_signal_file::write(
                             ctx.handle,
                             stream,
                             Some((&url, &grant.token)),
                             host.keys.as_ref(),
+                            mcp.as_ref(),
                         )
-                        .await
-                        {
-                            Ok(()) => {
+                        .await;
+                        drop(mcp);
+                        let placed = wrote.as_ref().ok().cloned().flatten();
+                        if placed.is_some() {
+                            crate::server::log::line(format!("tile MCP token issued — remote stream {stream} · owner {}", grant.owner));
+                        } else {
+                            // 원격에 서지 못한 토큰은 곧바로 거둔다(뽑지 않았으면 빈 걸음).
+                            crate::tile_token::revoke(stream, grant.owner);
+                        }
+                        mcp_words = placed;
+                        match wrote {
+                            Ok(_) => {
                                 crate::agent_signal::note_written(stream, grant.owner);
                                 true
                             }
@@ -929,7 +1020,7 @@ async fn arm_agent_signal(
     let stream = agent_stream.unwrap_or(tile_stream);
     if env.is_none() && host.agent && crate::tile_env::stream_ok(stream) {
         if let Err(e) =
-            crate::remote_signal_file::write(ctx.handle, stream, None, host.keys.as_ref()).await
+            crate::remote_signal_file::write(ctx.handle, stream, None, host.keys.as_ref(), None).await
         {
             eprintln!("에이전트 활성화: {alias} 에 타일 파일을 쓰지 못했습니다 — 심이 추가 인자 없이 돕니다 — {e}");
         }
@@ -948,10 +1039,15 @@ async fn arm_agent_signal(
             None => plain_signal = Some(env),
         }
     }
-    (signal_key, signal_notice, plain_signal)
+    Armed {
+        signal_key,
+        signal_notice,
+        plain_signal,
+        mcp_words,
+    }
 }
 
-/// `sessions.toml` 읽기 실패는 접속을 막지 않는다(보강 계층).
+/// `sessions.toml` · `settings.toml` 읽기 실패는 접속을 막지 않는다(보강 계층).
 fn host_agent(alias: &str, is_adhoc: bool, codex_no_daemon: bool) -> HostAgent {
     let (meta, _warnings) = crate::sessions_meta::SessionsMeta::load_default();
     let resolved = meta.resolve(alias);
@@ -963,7 +1059,55 @@ fn host_agent(alias: &str, is_adhoc: bool, codex_no_daemon: bool) -> HostAgent {
             args: agent_args_words(alias, &resolved.agent_args),
             no_daemon: codex_no_daemon,
         }),
+        mcp: remote_mcp_agents(is_adhoc, &crate::settings::agent_mcp_prefs()),
     }
+}
+
+/// 원격 AI 터미널에 Aynx 세션 도구(그 타일 토큰 — 로컬 AI 터미널과 같은 종류 · 범위)를 싣는 에이전트 — **판정 자리는 여기 하나**
+/// (2026-12-12 사용자 결정 · 전문 11). 받는 타일은 신호가 선 타일([`signal_stream`] — 앱이 AI 를 띄운 타일 · 에이전트 활성화 호스트의 모든 타일)이고,
+/// 빠른 접속은 빼며, 에이전트는 로컬 AI 타일과 같은 설정 판정(`[ai] mcp_sessions_*` — `agent_mcp::sessions_pref_on`)을 지난 것만.
+/// 헤드리스 위임 접속은 이 열기를 지나지 않는다(MCP 없음 그대로) · 호스트 AI 권한은 판정에 들지 않는다(읽기 범위는 도구가 따로 본다).
+pub(crate) fn remote_mcp_agents(is_adhoc: bool, prefs: &crate::settings::AiPrefs) -> McpAgents {
+    if is_adhoc {
+        return McpAgents::default();
+    }
+    McpAgents {
+        claude: crate::agent_mcp::sessions_pref_on("claude", prefs),
+        codex: crate::agent_mcp::sessions_pref_on("codex", prefs),
+    }
+}
+
+/// 심이 없는 호스트에서 앱이 띄우는 줄에 Aynx 세션 도구를 붙인다 — 심과 같은 낱말 · 같은 자리(`agent_args` 의 자리 규칙). 에이전트 줄이 아니거나
+/// 그 에이전트의 낱말이 없으면 `None`(그대로 띄운다). **줄에 토큰 값은 없다** — Claude 는 0600 설정 파일 경로, Codex 는 그 한 명령의 환경을
+/// 원격 `.env` 에서 `sed` 로 읽어 앞에 붙인다(셸 변수 · export 로 남지 않는다).
+pub(crate) fn mcp_start_line(line: &str, words: &crate::remote_signal_file::McpWords) -> Option<String> {
+    let (agent, _) = crate::agent_args::agent_of_line(line)?;
+    let line = line.trim_start();
+    match agent {
+        "claude" if !words.claude.is_empty() => Some(crate::agent_args::with_tokens(line, Some("bash"), &words.claude)),
+        "codex" if !words.codex.is_empty() => {
+            let env = crate::tile_env::MCP_TOKEN_ENV;
+            let placed = crate::agent_args::with_tokens(line, Some("bash"), &words.codex);
+            Some(format!(
+                "{env}=\"$(sed -n 's/^{env}=//p' {file})\" {placed}",
+                file = sh_quote(&words.env_file)
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// 장부(`tmux-sessions.json`)에서 찾아볼 tmux 이름 — 붙기만 하는 열기의 이름, 또는 tmux 타일이 같은 이름으로 다시 여는 열기(자동 재연결)의 이름.
+pub(crate) fn ledger_tmux_name(attach_name: Option<&str>, tmux_name: Option<&str>, no_tmux: bool) -> Option<String> {
+    attach_name
+        .or_else(|| if no_tmux { None } else { tmux_name.and_then(safe_tmux_target) })
+        .map(str::to_owned)
+}
+
+/// 신호 파일(과 Aynx 세션 도구의 0600 파일)을 원격에 써도 되는가. 셸 통합을 끈 호스트라도 **앱이 AI 를 띄운 타일**은 쓴다 — 그 자리에 AI 를
+/// 띄우라고 한 것이 동의다(원격 채팅 타일의 실행 폴더와 같은 수위 · 2026-12-12 사용자 결정). 셸 통합 스니펫은 여전히 보내지 않는다.
+pub(crate) fn signal_file_ok(shell_integration: bool, agent: bool, ai_launch: bool) -> bool {
+    shell_integration || agent || ai_launch
 }
 
 /// 적지 않은 것이 끔 · 빠른 접속은 호스트 설정이 없는 대상이라 늘 끔.

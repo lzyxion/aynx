@@ -124,6 +124,21 @@ fn local_origin_only_accepts_our_loopback_host() {
     ));
 }
 
+/// 원격 채팅 타일은 `-R` 원격 포트로 붙는다 — 그 포트만 받고 이름 · Origin 규칙은 그대로다.
+#[test]
+fn forwarded_origin_accepts_only_our_agent_forward_port() {
+    let ours = |p: u16| p == 41234;
+    assert!(forwarded_origin_ok(Some("127.0.0.1:41234"), None, ours));
+    assert!(forwarded_origin_ok(Some("localhost:41234"), None, ours));
+    assert!(!forwarded_origin_ok(Some("127.0.0.1:41235"), None, ours)); // 앱이 건 포워드가 아니다
+    assert!(!forwarded_origin_ok(Some("evil.com:41234"), None, ours)); // DNS 리바인딩
+    assert!(!forwarded_origin_ok(Some("127.0.0.1"), None, ours));
+    assert!(!forwarded_origin_ok(None, None, ours));
+    assert!(!forwarded_origin_ok(Some("127.0.0.1:41234"), Some("http://127.0.0.1:41234"), ours));
+    // 실제 판정은 선 포워드가 없으면 아무 포트도 받지 않는다
+    assert!(!forwarded_origin_ok(Some("127.0.0.1:41234"), None, |p| crate::port_forward::is_agent_signal_remote_port(58599, p)));
+}
+
 // ---- 활동 도장 (상태바 `✦ AI 연결`) ----
 
 #[test]

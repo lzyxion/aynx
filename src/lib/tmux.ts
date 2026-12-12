@@ -6,6 +6,7 @@
 
 import { invoke } from "./ipc";
 import { writeSessionById, type Tr } from "$lib/session";
+import type { TmuxSwitchFacts } from "$lib/chat-tile/switch";
 
 // 문구는 인자로 받는다 — vitest 가 돌리는 순수 모듈이라 `i18n.svelte.ts`(룬)를 들여올 수 없다.
 // 기본값은 두지 않는다 — 있으면 인자를 빠뜨린 화면이 조용히 한국어로 남는다.
@@ -62,6 +63,16 @@ export async function listTmuxSessions(sessionId: number): Promise<TmuxSessionIn
  */
 export async function killTmuxSession(sessionId: number, name: string): Promise<void> {
   await invoke<void>("ssh_tmux_kill", { id: sessionId, name });
+}
+
+/** 원격 터미널 → 채팅 전환의 재료(Rust `tmux_runs::SwitchFacts`) — 판정은 `tmuxSwitchPlan`. 못 물으면 `null`(전환을 거절한다) */
+export async function tmuxSwitchFacts(sessionId: number, name: string): Promise<TmuxSwitchFacts | null> {
+  try {
+    const f = await invoke<TmuxSwitchFacts | null>("ssh_tmux_switch_facts", { sessionId, name });
+    return f && typeof f.checked === "boolean" ? f : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

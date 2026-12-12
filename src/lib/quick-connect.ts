@@ -131,6 +131,27 @@ export function looksLikeAddress(input: string): boolean {
   return head === "ssh" || head === "-p";
 }
 
+/**
+ * 저장된 칸(배치 파일 · 채팅 타일 명세)의 빠른 접속 대상 — 모양만 본다. 호스트 문법은 보지 않는다(이 파일의 문법과 백엔드가 쥔다 ·
+ * 한 벌 더 두면 갈라진다). 못 쓸 모양이면 `null`.
+ */
+export function parseAdhocTarget(raw: unknown): QuickConnectTarget | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const host = typeof o.host === "string" ? o.host.trim() : "";
+  if (host === "") return null;
+  const user = typeof o.user === "string" ? o.user.trim() : "";
+  const port =
+    typeof o.port === "number" && Number.isInteger(o.port) && o.port >= 1 && o.port <= 65535
+      ? o.port
+      : undefined;
+  return {
+    host,
+    ...(user !== "" ? { user } : {}),
+    ...(port !== undefined ? { port } : {}),
+  };
+}
+
 /** 이 문자열이 그대로 타일의 `alias` 가 된다. 사용자를 적지 않았으면 넣지 않는다(백엔드가 채울 값을 지어내지 않는다) */
 export function quickConnectLabel(target: QuickConnectTarget): string {
   const user = target.user ? `${target.user}@` : "";

@@ -180,7 +180,7 @@ pub struct SshStart {
     pub signal_env: Option<RemoteSignalEnv>,
 }
 
-/// **MCP 토큰은 여기 없다** — 원격에는 신호 전용 토큰만 간다(`crate::agent_signal` 머리말).
+/// **MCP 토큰은 여기 없다** — 폴백 export 에도 싣지 않는다. 원격 AI 터미널의 Aynx 세션 도구는 서버가 쓴 0600 파일로만 간다(`crate::remote_signal_file` · 전문 11).
 /// `Debug` 는 손으로 짓는다 — 토큰을 가린다.
 #[derive(Clone)]
 pub struct RemoteSignalEnv {

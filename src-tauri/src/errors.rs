@@ -59,6 +59,8 @@ pub const RELAY_OFF: &str = "relay-off";
 pub const RELAY_TARGET: &str = "relay-target";
 /// 그 포트는 Aynx 자신 · SSH 포트 포워드의 것이다(또는 이 OS 에서는 알 수 없다).
 pub const RELAY_APP_PORT: &str = "relay-app-port";
+/// 그 원격 대화는 닫아 둔 채팅 타일의 실행이 원격에 아직 남아 있다 — 터미널로 이으면 같은 대화에 CLI 가 둘 선다. 채팅으로 열어 다시 붙는다.
+pub const REMOTE_CHAT_LEFT: &str = "remote-chat-left";
 
 pub fn with_reason(reason: &str, message: String) -> String {
     format!("[{reason}] {message}")

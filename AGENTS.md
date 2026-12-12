@@ -87,7 +87,7 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
    프런트 · 로그 · `Debug` · 영속 파일에 나가지 않는다. `tile_token.rs` · `chat_token.rs` → [전문 9](docs/invariants.md#inv-9)
 10. **대화 기록이 MCP 로 나가는 길은 조정자 `read_worker` 하나 — 자기 Run 작업자의 고정 대화만.** 터미널 화면 거울은 여기 들지 않고
     사람이 준 읽기 권한을 따른다. → [전문 10](docs/invariants.md#inv-10)
-11. **원격 타일에는 MCP 토큰을 주지 않는다** — 신호 전용 토큰만. `ssh/open.rs` · `remote_signal_file.rs` → [전문 11](docs/invariants.md#inv-11)
+11. **원격 터미널 타일에는 신호 전용 토큰만 준다** — 예외는 원격 AI 터미널의 타일 토큰(서버가 쓴 원격 0600 파일에만 · 헤드리스 · 빠른 접속 없음)과 원격 채팅 타일의 채팅 타일 토큰 — 둘 다 끊기면 먼저 거둔다. `ssh/open.rs` · `remote_signal_file.rs` → [전문 11](docs/invariants.md#inv-11)
 12. 에이전트 포워딩은 **호스트별 옵트인(기본 꺼짐)**, 헤드리스 위임 접속에는 없다. → [전문 12](docs/invariants.md#inv-12)
 13. **원격 웹 클라이언트는 tailnet 안 브라우저 · Aynx Android 앱만** — 관문은 127.0.0.1, 노출은 `tailscale serve`(Funnel 없음), **앱 명령의 문은
     `remote/deny.rs` 하나.** tailnet 밖에서 앱에 닿는 길은 메신저 다리 하나뿐이다(전문 4 의 범위만). 원격 기기가 메인 PC 의 로컬 서버를 여는 길은

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 use super::client;
-use super::ipc::frame::TMUX_RUNS_PROTOCOL;
+use super::ipc::frame::{TMUX_RUNS_PROTOCOL, TMUX_SWITCH_PROTOCOL};
 use super::ipc::Grade;
 use super::proxy::{call, lease_body, route_abandon, route_drop, route_pending, route_pin};
 use crate::i18n::{self, tr, Lang};
@@ -159,6 +159,16 @@ pub async fn ssh_tmux_ended(alias: String, name: String) -> Result<(), String> {
     call(Grade::Write, "tmux_ended", json!({ "alias": alias, "name": name }))
         .await
         .map(|_| ())
+}
+
+/// 원격 터미널 → 채팅 전환의 tmux 재료(`tmux_runs::SwitchFacts`). 판정 · 끄기는 하지 않는다(판정은 화면 `tmuxSwitchPlan` · 끄기는 `ssh_tmux_kill`).
+/// 옛 서버면 `checked: false` — 화면이 전환을 거절한다.
+#[tauri::command]
+pub async fn ssh_tmux_switch_facts(session_id: u32, name: String) -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < TMUX_SWITCH_PROTOCOL) {
+        return Ok(json!({ "checked": false }));
+    }
+    call(Grade::Write, "tmux_switch_facts", json!({ "session": session_id, "name": name })).await
 }
 
 #[tauri::command]

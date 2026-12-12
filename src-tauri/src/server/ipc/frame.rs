@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 56;
+pub(crate) const PROTOCOL_MAX: u32 = 59;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -161,6 +161,18 @@ pub(crate) const CHAT_TILE_FORK_PROTOCOL: u32 = 53;
 /// 같은 판의 op `tmux_tiles`(타일 머리줄 tmux 메뉴의 이 앱 타일 수) — 낮으면 묻지 않고 0 으로 센다.
 /// 같은 판의 op `tmux_ended`(타일이 `[exited]` 를 읽은 세션을 장부에서 빼기) — 낮으면 보내지 않는다.
 pub(crate) const TMUX_RUNS_PROTOCOL: u32 = 56;
+
+/// 원격 채팅 타일 — `chat_tile_open` 몸의 `host` · `adhoc` · `ssh` · 스냅숏 `remote` · 새 op `chat_tile_transcript_remote`. 옛 서버는 `host` 를 버리고
+/// 이 PC 에 띄운다 — 낮으면 GUI 프록시가 원격 열기를 `[server-outdated]` 로 거절한다.
+pub(crate) const CHAT_TILE_REMOTE_PROTOCOL: u32 = 57;
+
+/// 원격 채팅 타일의 끊김 — 스냅숏 `remote.detached` · 새 op `chat_tile_connect`(사람의 [다시 연결]). 옛 서버는 끊기면 항목을 끝낸다 —
+/// 낮으면 GUI 프록시가 다시 연결을 `[server-outdated]` 로 거절한다.
+pub(crate) const CHAT_TILE_CONNECT_PROTOCOL: u32 = 58;
+
+/// 원격 터미널 → 채팅 전환의 tmux 재료 op `tmux_switch_facts`(장부 · 붙은 클라이언트 · 창 · 이 앱 타일 수). 낮으면 GUI 프록시가
+/// `checked: false` 로 답하고 화면은 tmux 타일의 전환을 거절한다.
+pub(crate) const TMUX_SWITCH_PROTOCOL: u32 = 59;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -322,6 +334,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         // `ssh_exec` 는 원시 send_command 가 아니다 — 부르는 쪽은 GUI Rust 의 고정 조립 함수뿐, 프런트·MCP 에는 이 op 로 가는 길이 없다.
         "ssh_info" | "ssh_log_path" | "forward_list" | "ssh_alias" | "ssh_find" | "tmux_tiles" => Some(Grade::Read),
         "open_ssh" | "forward_add" | "forward_remove" | "worktree_answer" | "headless_open" | "headless_close" | "tmux_runs" | "tmux_ended"
+        | "tmux_switch_facts"
         | "ssh_exec" | "ssh_exec_cancel" | "chan_open" | "chan_close" | "ssh_copy_id" => Some(Grade::Write),
         // 신호 토큰은 파이프를 타지 않는다 — 토큰 op 는 없다.
         "agent_states_snapshot" | "agent_conversation_links" => Some(Grade::Read),
@@ -382,11 +395,12 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "producer_chat_open" | "producer_chat_send" | "producer_chat_interrupt" | "producer_chat_set_model" | "producer_chat_set_effort"
         | "producer_chat_decide" | "producer_chat_queue_cancel" | "producer_chat_close" | "producer_chat_subscribe"
         | "producer_chat_unsubscribe" => Some(Grade::Write),
-        "chat_tile_attach" | "chat_tile_list" | "chat_tile_last" => Some(Grade::Read),
+        "chat_tile_attach" | "chat_tile_list" | "chat_tile_last" | "chat_tile_transcript_remote" => Some(Grade::Read),
         "chat_tile_open" | "chat_tile_send" | "chat_tile_interrupt" | "chat_tile_set_model" | "chat_tile_set_effort"
         | "chat_tile_set_perm_mode" | "chat_tile_decide" | "chat_tile_compact" | "chat_tile_rewind" | "chat_tile_close" | "chat_tile_subscribe"
         | "chat_tile_unsubscribe" | "chat_tile_review" | "chat_tile_goal" | "chat_tile_set_tier" | "chat_tile_mcp_status"
-        | "chat_tile_cli_settings" | "chat_tile_stop_task" | "chat_tile_set_collab_mode" | "chat_tile_cancel_held" | "chat_tile_seen" => Some(Grade::Write),
+        | "chat_tile_cli_settings" | "chat_tile_stop_task" | "chat_tile_set_collab_mode" | "chat_tile_cancel_held" | "chat_tile_seen"
+        | "chat_tile_connect" => Some(Grade::Write),
         // 메신저 다리는 **승인 등급 프레임이 아니다** — 다리에는 작업안 승인으로 가는 길이 없다.
         "messenger_bot_status" => Some(Grade::Read),
         "messenger_bot_set_token" | "messenger_bot_pair" | "messenger_bot_unpair" | "messenger_bot_test" | "messenger_bot_notify"

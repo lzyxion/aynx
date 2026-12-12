@@ -12,8 +12,20 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-12
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and chat tiles on remote hosts need the new one.
+
 ### What's new
 
+- **Chat tiles on remote hosts**: a chat tile can run Claude Code or Codex on an SSH host. The turn keeps running there when the connection drops, the tile closes or the app quits. Opening the tile again reattaches to it, including permission requests that came in while you were away, and the past conversation list shows such a conversation as **Running remotely**.
+- **Terminal and chat on remote hosts**: a remote AI terminal tile switches to a chat tile and back, keeping the conversation. A tmux session Aynx started for that tile ends without asking. Any other session asks first.
+- **Aynx session tools on remote hosts**: remote chat tiles and remote AI terminal tiles get the Aynx session tools through a port forwarded on 127.0.0.1. The token sits only in a file that only your account on the host can read, and is revoked when the connection drops. After a reconnect, restart the CLI to get the tools back. On hosts without **Enable agents**, a notice tells you so.
+- **Voice input on the phone**: an empty chat box shows a microphone in place of the send button. The Android app uses the system speech screen and does not ask for microphone permission.
+- **Touch selection**: the selection bar is the same in the terminal, documents, chats, history and every input box on the phone. The ⋯ menu on it is gone.
+- **Copy on select**: Settings › Terminal has two switches, **Paste on right-click** and **Copy on select**. Both are off by default, and stay on if you had copy and paste on in 0.1.16. Tapping an AI alert banner now opens its tile.
+- **Usage limits**: **Refresh** asks Claude Code, Codex and Antigravity directly, without an AI turn. The Claude card shows the weekly Fable limit on its own line.
+- **Smoother**: the AI spinner costs much less, animations stop while the window is minimized, and switching tabs is quicker.
 - **Android app**: **Update** now opens the new APK in your browser. When the download finishes, tap its notification to install it. The app no longer asks for permission to install apps, which made Google Play Protect block it.
 
 ## [0.1.16] - 2026-12-11

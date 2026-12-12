@@ -105,7 +105,7 @@
   import { openFolderConversations } from "$lib/app/folder-conversations.svelte.js";
   import { openUsageView } from "$lib/app/usage-view.svelte.js";
   import { chatModeView, codexControlsView, collabModeOk, isPlanItem } from "$lib/chat-tile/chat-tile-mode";
-  import type { ChatTileDecision, ReviewTargetWire } from "$lib/chat-tile/chat-tile-api";
+  import { chatTileTranscriptRemote, type ChatTileDecision, type ReviewTargetWire } from "$lib/chat-tile/chat-tile-api";
   import { agentConversationImage, agentConversationTranscript, type TranscriptItem, type TranscriptPage, type TranscriptPicture } from "$lib/context";
   import { ConvImageCache } from "$lib/conv-images.svelte";
   import { entryItem, historyHold, pendingPermissions, TASK_TURN_NOTICE, type LiveEntry } from "$lib/side-chat-live";
@@ -134,6 +134,7 @@
     lastSentClientId,
     newChatInPlace,
     provideChatTileDraft,
+    reconnectChatTile,
     retuneChatTile,
     reviewChatTile,
     sendChatTile,
@@ -147,9 +148,10 @@
     type ChatTileTarget,
   } from "$lib/app/chat-tile-live.svelte.js";
   import { offeredAiClis, type AiCli } from "$lib/session";
-  import { chatTileCli } from "$lib/ai-launch-pick";
+  import { chatFormCli } from "$lib/ai-launch-pick";
   import { settings } from "$lib/settings.svelte.js";
   import { conversationList } from "$lib/app/agent-sessions.svelte.js";
+  import { remoteConversations } from "$lib/app/remote-conversations.svelte.js";
   import { loadCodexModels, type CodexModels } from "$lib/app/side-chats.svelte.js";
   import { sideChatEffortChoices, sideChatModelChoices } from "$lib/side-chat";
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
@@ -164,7 +166,8 @@
   import { codeToTerminal } from "$lib/app/code-to-term.svelte.js";
   import { resolvePathLink, type PathMatch, type ResolvedPath } from "$lib/path-links";
   import { pathLinkOfAttrs } from "$lib/doc-links";
-  import { stripReason } from "$lib/error-reason";
+  import { hasReason, stripReason } from "$lib/error-reason";
+  import { toast } from "$lib/toast.svelte.js";
   import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskMetaText, taskTurnText } from "$lib/chat-tile/chat-tile-text";
   import { shownCompactTraces } from "$lib/chat/compact-traces";
   import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, listedTitleOf, withLocals, withPartials, withPlans, withToolIds, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
@@ -214,7 +217,10 @@
     const c = conv;
     if (!c) throw new Error("no-conversation");
     const seq = before === null ? ++pageTitleSeq : 0;
-    const page = await agentConversationTranscript(target.cli, c, before, PAGE);
+    // 원격 채팅 타일의 기록은 그 호스트에 있다 — 서버가 이 타일의 원격 접속으로 읽는다
+    const page = target.host
+      ? ((await chatTileTranscriptRemote(target.chat, before, PAGE)) ?? { items: [], cursor: null })
+      : await agentConversationTranscript(target.cli, c, before, PAGE);
     // 늦게 온 옛 응답이 새 응답을 덮지 않게 — 대화 id 가 바뀐 뒤의 응답은 `chatTileTitle` 이 id 로 버린다
     if (before === null && seq === pageTitleSeq) pageTitle = { conv: c, title: page.title ?? null, empty: page.items.length === 0 };
     const partials = untrack(() => live?.partials ?? []);
@@ -234,6 +240,8 @@
   function fetchPicture(p: TranscriptPicture): Promise<ArrayBuffer> {
     const c = conv;
     if (!c) return Promise.reject(new Error("no-conversation"));
+    // 원격 기록의 그림은 이 PC 에 없다 — 깨진 그림 자리로 둔다
+    if (target.host) return Promise.reject(new Error("remote"));
     return agentConversationImage(target.cli, c, p);
   }
   let picList: readonly TranscriptPicture[] = [];
@@ -262,7 +270,8 @@
       const dir = target.cwd;
       // `docPath` 는 그 폴더 안의 가짜 파일 — 상대 경로가 폴더 기준으로 풀린다(`resolveDocLink`)
       const docPath = dir ? `${dir.replace(/[\\/]+$/, "")}/.chat` : "";
-      imageCache.sync(srcs, { backend: localBackend(), docPath, remote: false, gen: "", noNetwork: true });
+      // 원격 폴더의 파일은 이 PC 백엔드로 읽지 않는다
+      imageCache.sync(target.host ? [] : srcs, { backend: localBackend(), docPath, remote: false, gen: "", noNetwork: true });
     },
   };
 
@@ -275,7 +284,9 @@
   let pageTitleSeq = 0;
   const title = $derived.by(() => {
     const id = conv ?? target.conv;
-    const listed = listedTitleOf(conversationList(), target.cli, id ?? null);
+    const remoteRows = target.host ? remoteConversations(target.host.alias).rows : null;
+    const list = target.host ? (remoteRows ? { groups: [], others: remoteRows, othersMore: false } : null) : conversationList();
+    const listed = listedTitleOf(list, target.cli, id ?? null);
     return chatTileTitle({ conv: id ?? null, listed, page: pageTitle, entries: st?.entries ?? [] });
   });
 
@@ -350,6 +361,18 @@
   const pendingN = $derived(st ? pendingPermissions(st).length : 0);
   // 카드 대기를 따로 센다 — 대기 중의 상태가 늘 `running` 이라고 기대지 않는다(서버도 둘을 따로 본다)
   const busy = $derived(running || pendingN > 0);
+  /** 원격 길이 끊겼다 — 턴은 원격에서 돈다. 입력 칸은 잠그고 중지 단추도 내지 않는다(서버가 거절한다) */
+  const remoteDown = $derived(!!live?.remoteDown && !live.gone);
+
+  /** 관문을 사람이 취소했으면 조용히 */
+  async function reconnect(): Promise<void> {
+    try {
+      await reconnectChatTile(target);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!hasReason(msg, "cancelled")) toast.error(chatTileErrorText(msg, target.cli));
+    }
+  }
   const activity = $derived.by((): "running" | "permission" | "idle" => {
     if (pendingN > 0) return "permission";
     return running ? "running" : "idle";
@@ -358,6 +381,7 @@
   // ── 보내기 · 중지 ──
 
   const gate = $derived.by((): ComposerGate | null => {
+    if (remoteDown) return { text: t("pane.chatTile.remote.locked"), quiet: true };
     // 띄우는 중 · 턴이 서기 전도 — 그 사이 둘째 글을 받지 않는다
     if (!awaiting || busy) return null;
     return { text: t("pane.chatTile.starting", { agent }) };
@@ -620,7 +644,7 @@
   /** 런처 [채팅] 과 같은 출처 — 지금 CLI 가 목록에서 빠졌어도(끈 에이전트) 고른 칸은 남긴다 */
   const cliChoices = $derived.by((): { id: ChatTileCli; name: string }[] => {
     if (!aiList) return [];
-    const list = offeredAiClis(aiList, settings.disabledAgents).flatMap((c) => (chatTileCli(c.id) ? [{ id: c.id, name: c.name }] : []));
+    const list = offeredAiClis(aiList, settings.disabledAgents).flatMap((c) => (chatFormCli(c.id, !!target.host) ? [{ id: c.id, name: c.name }] : []));
     return list.some((c) => c.id === target.cli) ? list : [{ id: target.cli, name: agent }, ...list];
   });
 
@@ -820,18 +844,18 @@
 
   // ── 경로 링크 ──
 
-  // 폴더를 모르면(홈에서 연 타일) 절대 경로만 건다
-  const pathPlace = $derived({ kind: "local" as const, cwd: target.cwd || null });
+  // 폴더를 모르면(홈에서 연 타일) 절대 경로만 건다 · 원격 채팅 타일은 걸지 않는다(빌릴 SSH 세션이 없다)
+  const pathPlace = $derived(target.host ? null : { kind: "local" as const, cwd: target.cwd || null });
+  const resolveHere = (m: Pick<PathMatch, "path" | "form">): ResolvedPath => (pathPlace ? resolvePathLink(m, pathPlace) : null);
   const pathLinks = $derived.by(() => {
-    const place = pathPlace;
     const label = (r: NonNullable<ResolvedPath>, m: PathMatch) => ("path" in r ? r.path : `~/${r.home}`) + (m.line !== undefined ? `:${m.line}` : "");
     return {
       title: (m: PathMatch) => {
-        const r = resolvePathLink(m, place);
+        const r = resolveHere(m);
         return r ? label(r, m) : null;
       },
       open: (m: PathMatch) => {
-        const r = resolvePathLink(m, place);
+        const r = resolveHere(m);
         if (r) void openPathFromChat(r, m.line, target.paneId);
       },
     };
@@ -884,7 +908,7 @@
       : null;
     onmenu(ev.clientX, ev.clientY, {
       link: linkEl?.getAttribute("data-href") ?? linkEl?.getAttribute("data-path") ?? null,
-      pathLink: pathM ? resolvePathLink(pathM, pathPlace) : null,
+      pathLink: pathM ? resolveHere(pathM) : null,
       hasSelection: text !== "",
       hasOutput: false,
       snippet: null,
@@ -970,6 +994,7 @@
 
   // ── 되감기 ──
 
+  // 원격도 같다 — 기준점 · 표지는 서버가 그 호스트의 기록에서 본다(`server/chat_tile/record.rs`)
   const rewindScopesNow = $derived(rewindScopes(target.cli, live?.rewindCaps ?? null));
   const rewindAsk = $derived(live?.rewindAsk ?? null);
   /** `all` = 받은 쪽 최신 기록 전체(Codex 카드의 셈 재료) */
@@ -1712,8 +1737,13 @@
         {/if}<span>{text}</span>
       </div>
     {/if}
-  {:else if e && e.kind === "exited"}
-    <div class="note" data-chat-tile-exited={e.reason}>{t("pane.chatTile.exited")}</div>
+  {:else if e && e.kind === "exited" && e.reason !== "remote-cli-missing" && e.reason !== "mcp-renew" && e.reason !== "remote-observed"}
+    <!-- 원격에 CLI 가 없으면 보내기 거절 띠 한 줄로만 알린다 · 다시 띄우려고 끈 것 · 따라가기를 끝낸 것은 다음 보내기가 같은 대화를 잇는다 -->
+    {#if e.reason === "remote-lost"}
+      <div class="note err" data-chat-tile-exited={e.reason}>{t("pane.chatTile.exitedRemote")}</div>
+    {:else}
+      <div class="note" data-chat-tile-exited={e.reason}>{t("pane.chatTile.exited")}</div>
+    {/if}
   {/if}
 {/snippet}
 
@@ -1869,14 +1899,21 @@
   {/if}
   {#if live?.gone}
     <div class="banner err" role="alert" data-chat-tile-gone>
-      <span class="grow">{chatTileErrorText(live.error ?? "")}</span>
+      <span class="grow">{chatTileErrorText(live.error ?? "", target.cli)}</span>
       {#if onretry}
         <button type="button" class="btn btn-secondary btn-sm" data-chat-tile-retry onclick={onretry}>{t("pane.chatTile.err.retry")}</button>
       {/if}
     </div>
+  {:else if remoteDown && live}
+    <div class="banner err" role="alert" data-chat-tile-detached>
+      <span class="grow">{t("pane.chatTile.remote.down", { host: target.host?.alias ?? "" })}</span>
+      <button type="button" class="btn btn-secondary btn-sm" data-chat-tile-reconnect disabled={live.reconnecting} onclick={() => void reconnect()}
+        >{t("pane.chatTile.remote.reconnect")}</button
+      >
+    </div>
   {:else if live?.error}
     <div class="banner err" role="alert" data-chat-tile-error>
-      <span class="grow">{chatTileErrorText(live.error)}</span>
+      <span class="grow">{chatTileErrorText(live.error, target.cli)}</span>
       <button
         type="button"
         class="banner-x"
@@ -1939,12 +1976,12 @@
     inField={keywordSlot}
     above={slashNote ? slashNoteRow : undefined}
     {gate}
-    {busy}
+    busy={busy && !remoteDown}
     steer={!!live && chatTileSteerOpen(live)}
     oninterrupt={stop}
     stopTitle={t("pane.flip.composer.interruptEsc")}
     terminalKeys
-    placeholder={t("pane.chatTile.placeholder", { agent })}
+    placeholder={remoteDown ? t("pane.chatTile.remote.locked") : t("pane.chatTile.placeholder", { agent })}
     {attachments}
     onremove={(id) => removeComposerAttachment(attachKey, id)}
     onattach={attachFiles}

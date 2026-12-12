@@ -1,6 +1,8 @@
 //! 원격 PATH 심 — 손으로 친 `claude` · `codex` 도 앱이 띄운 것과 같은 인자로 돌게 하는 sh 스크립트.
 //! 자리는 `crate::agent_args` 의 `place`, `--no-daemon` 은 `crate::codex_launch` 와 같은 규칙이다 — 셸 통합의 `codex` 감싸개가 먼저 붙였어도 둘이 되지 않는다.
 //! 타일 파일은 필요한 키만 읽는다(소스하지 않는다 · `eval` 없음). zsh · fish 는 `-l` 그대로라 사용자 rc 가 심을 가릴 수 있다(알려진 한계).
+//! Aynx 세션 도구(전문 11)를 받은 타일이면 `AYNX_MCP_ARGS_<ID>` 낱말을 추가 인자 뒤에 붙이고, Codex 만 그 토큰 한 줄을 **자기 프로세스 환경에만**
+//! 넣고 진짜 실행 파일로 `exec` 한다(값 모양은 hex 만 · 셸에는 남지 않는다). 키가 없으면 예전 그대로다.
 
 use crate::i18n::tr;
 
@@ -12,14 +14,15 @@ const DIR: &str = "~/.config/aynx/bin";
 pub(crate) const PATH_EXPORT: &str = r#"PATH="$HOME/.config/aynx/bin:$PATH""#;
 
 /// 심 판 번호 — 글자를 바꾸면 올린다.
-pub(crate) const SHIM_VERSION: u32 = 1;
+pub(crate) const SHIM_VERSION: u32 = 2;
 
 /// `__AYNX_AGENT__` 자리에 에이전트 id 가 들어간다. POSIX sh(dash · bash)만 쓴다.
 const SHIM_TEMPLATE: &str = r#"#!/bin/sh
-# aynx-shim-version: 1
+# aynx-shim-version: 2
 # aynx PATH shim for __AYNX_AGENT__ - written by aynx (host > agent). Removing the agent hooks removes it.
 # Runs the real __AYNX_AGENT__ found later in PATH. Inside an aynx tile it adds the extra arguments the
-# host set (read, never sourced, from $HOME/.config/aynx/signal/$AYNX_STREAM.env); elsewhere it passes through.
+# host set and the Aynx session tools of that tile (read, never sourced, from
+# $HOME/.config/aynx/signal/$AYNX_STREAM.env); elsewhere it passes through.
 name=__AYNX_AGENT__
 own=$(CDPATH= cd -- "${0%/*}" 2>/dev/null && pwd -P)
 [ -n "$own" ] || own=$(CDPATH= cd -- "$HOME/.config/aynx/bin" 2>/dev/null && pwd -P)
@@ -47,21 +50,44 @@ case $AYNX_STREAM in
 esac
 [ -n "$f" ] && [ -r "$f" ] || exec "$real" "$@"
 key=AYNX_ARGS_CLAUDE
-[ "$name" = codex ] && key=AYNX_ARGS_CODEX
+mkey=AYNX_MCP_ARGS_CLAUDE
+if [ "$name" = codex ]; then
+  key=AYNX_ARGS_CODEX
+  mkey=AYNX_MCP_ARGS_CODEX
+fi
 extra=
+mcp=
 nd=
+tok=
+dtok=
 while IFS= read -r line || [ -n "$line" ]; do
   case $line in
     "$key"=*) extra=${line#*=} ;;
+    "$mkey"=*) mcp=${line#*=} ;;
     AYNX_NO_DAEMON=*) nd=${line#*=} ;;
+    AYNX_MCP_TOKEN=*) tok=${line#*=} ;;
+    AYNX_DEV_MCP_TOKEN=*) dtok=${line#*=} ;;
   esac
 done < "$f"
 us=$(printf '\037')
+if [ -n "$mcp" ]; then
+  extra=${extra:+$extra$us}$mcp
+fi
 if [ "$name" != codex ]; then
   IFS=$us
   set -- "$@" $extra
   IFS=$oifs
   exec "$real" "$@"
+fi
+if [ -n "$mcp" ]; then
+  case $tok in
+    ''|*[!0-9a-f]*) ;;
+    *) AYNX_MCP_TOKEN=$tok; export AYNX_MCP_TOKEN ;;
+  esac
+  case $dtok in
+    ''|*[!0-9a-f]*) ;;
+    *) AYNX_DEV_MCP_TOKEN=$dtok; export AYNX_DEV_MCP_TOKEN ;;
+  esac
 fi
 if [ "$nd" = 1 ]; then
   IFS=$us

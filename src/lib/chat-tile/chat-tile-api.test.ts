@@ -15,6 +15,9 @@ import {
   chatTileReview,
   chatTileSetTier,
   chatTileOpen,
+  chatTileGateError,
+  chatTileTranscriptRemote,
+  chatTileConnect,
   chatTileRewind,
   chatTileSend,
   chatTileSetCollabMode,
@@ -195,5 +198,61 @@ describe("invoke 인자 이름 — Rust 명령의 JS 이름 그대로", () => {
       collabMode: null,
       tier: null,
     });
+  });
+});
+
+describe("원격 채팅 타일 — 열기 몸 · 관문 거절 · 원격 기록", () => {
+  const mode = { kind: "resume" as const, conv: "1b4e28ba-2fa1" };
+  it("host · adhoc · ssh 를 싣는다 — 비밀은 그 시도의 ssh 칸에만", async () => {
+    vi.mocked(invoke).mockResolvedValue(true);
+    await chatTileOpen({ chat: CHAT, cli: "claude", model: "", mode, host: { alias: "dev-01" } });
+    const creds = { hostKeyDecision: "once" as const, password: "pw", passphrase: null, passphraseFor: null, declinedKeys: ["k1"] };
+    await chatTileOpen({ chat: CHAT, cli: "codex", model: "", mode, host: { alias: "me@box", adhoc: { host: "box", user: "me" } } }, creds);
+    const calls = vi.mocked(invoke).mock.calls;
+    expect(calls[0]).toEqual(["chat_tile_open", { chat: CHAT, cli: "claude", model: "", effort: null, mode, permMode: null, collabMode: null, tier: null, host: "dev-01", adhoc: null, ssh: null }]);
+    expect(calls[1][1]).toMatchObject({ host: "me@box", adhoc: { host: "box", user: "me" }, ssh: creds });
+  });
+
+  it("이 PC 채팅 타일의 몸은 그대로 — host 칸이 없다", async () => {
+    vi.mocked(invoke).mockResolvedValue(true);
+    await chatTileOpen({ chat: CHAT, cli: "claude", model: "", mode, host: null });
+    const args = vi.mocked(invoke).mock.calls[0][1];
+    for (const k of ["host", "adhoc", "ssh"]) expect(args).not.toHaveProperty(k);
+  });
+
+  it("관문 거절(ssh-open JSON 글)은 객체로 · 나머지 서버 글은 그대로", async () => {
+    const gate = JSON.stringify({ kind: "host_key_unknown", fingerprint: "SHA256:x", key_type: "ed25519", host: "box", port: 22, no_store: false });
+    expect(chatTileGateError(gate)).toMatchObject({ kind: "host_key_unknown" });
+    expect(chatTileGateError("[remote-relay] could not install")).toBe("[remote-relay] could not install");
+    expect(chatTileGateError("{not json")).toBe("{not json");
+    expect(chatTileGateError(JSON.stringify({ kind: "other-thing" }))).toBe(JSON.stringify({ kind: "other-thing" }));
+    vi.mocked(invoke).mockRejectedValue(gate);
+    await expect(chatTileOpen({ chat: CHAT, cli: "claude", model: "", mode, host: { alias: "box" } })).rejects.toMatchObject({ kind: "host_key_unknown" });
+    // 이 PC 열기는 글 그대로(관문이 없다)
+    await expect(chatTileOpen({ chat: CHAT, cli: "claude", model: "", mode })).rejects.toBe(gate);
+  });
+
+  it("다시 연결 — 채팅 id · 관문 답(한 번의 시도)만 · 관문 거절은 객체로", async () => {
+    vi.mocked(invoke).mockResolvedValue({});
+    await chatTileConnect(CHAT);
+    await chatTileConnect(CHAT, { hostKeyDecision: null, password: "pw", passphrase: null, passphraseFor: null, declinedKeys: [] });
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ["chat_tile_connect", { chat: CHAT, ssh: null }],
+      ["chat_tile_connect", { chat: CHAT, ssh: { hostKeyDecision: null, password: "pw", passphrase: null, passphraseFor: null, declinedKeys: [] } }],
+    ]);
+    vi.mocked(invoke).mockRejectedValue(JSON.stringify({ kind: "password_required" }));
+    await expect(chatTileConnect(CHAT)).rejects.toMatchObject({ kind: "password_required" });
+    vi.mocked(invoke).mockRejectedValue("[remote-disconnected] down");
+    await expect(chatTileConnect(CHAT)).rejects.toBe("[remote-disconnected] down");
+  });
+
+  it("원격 기록 — 채팅 id · 쪽 커서 · 개수만(대화 id · 경로를 싣지 않는다)", async () => {
+    vi.mocked(invoke).mockResolvedValue(null);
+    expect(await chatTileTranscriptRemote(CHAT, null, 40)).toBeNull();
+    await chatTileTranscriptRemote(CHAT, 12);
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ["chat_tile_transcript_remote", { chat: CHAT, before: null, limit: 40 }],
+      ["chat_tile_transcript_remote", { chat: CHAT, before: 12, limit: null }],
+    ]);
   });
 });

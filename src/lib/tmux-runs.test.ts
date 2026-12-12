@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  chatRunChipOf,
+  chatRunSpec,
   initialStartCursor,
   isTmuxGone,
   projectBackOf,
@@ -8,12 +10,15 @@ import {
   runKillable,
   runOpenPlan,
   runPane,
+  runsAlias,
+  runsShown,
   runsWanted,
+  type ChatRun,
   type TmuxRun,
 } from "$lib/tmux-runs";
 import { translate } from "$lib/i18n/dict";
 import { SessionOpenError } from "$lib/session/errors";
-import type { PaneSpec } from "$lib/session/spec";
+import type { ChatTileSpec, PaneSpec } from "$lib/session/spec";
 
 const run = (over: Partial<TmuxRun> = {}): TmuxRun => ({
   name: "aynx-3",
@@ -137,5 +142,33 @@ describe("tmux 세션이 끝난 타일의 시작 화면 자리", () => {
     expect(projectBackOf(ssh({ cwd: "  " }), P)).toBeNull();
     expect(projectBackOf(ssh({ adhoc: { host: "10.0.0.2", user: "root", port: 22 } as unknown as PaneSpec["adhoc"] }), P)).toBeNull();
     expect(projectBackOf({ kind: "local", cwd: "C:/x" }, P)).toBeNull();
+  });
+});
+
+describe("남은 원격 채팅 실행 줄", () => {
+  const chat: ChatRun = { chat: "ct-1", cli: "claude", folder: "/srv/api", conv: "c0ffee00-0000-4000-8000-000000000001", createdAt: 1, open: false };
+
+  it("원격 프로젝트면 tmux 를 꺼도 장부를 묻는다 · 프로젝트 아닌 시작 화면 · 로컬은 묻지 않는다", () => {
+    expect(runsAlias("dev-01", true)).toBe("dev-01");
+    expect(runsAlias("dev-01", false)).toBeNull();
+    expect(runsAlias(null, true)).toBeNull();
+  });
+
+  it("tmux 를 끈 프로젝트는 채팅 실행 줄만 · 켠 프로젝트는 둘 다 · 빠진 칸은 빈 목록", () => {
+    const reply = { checked: true, rows: [run()], chats: [chat] };
+    expect(runsShown(reply, false)).toEqual({ checked: false, rows: [], chats: [chat] });
+    expect(runsShown(reply, true)).toEqual(reply);
+    expect(runsShown({ checked: true, rows: [run()] }, true).chats).toEqual([]);
+  });
+
+  it("칩 — 이 앱에 열려 있으면 그 표시 · 아니면 확인 전(장부만 봤다)", () => {
+    expect(chatRunChipOf({ open: true })).toEqual({ tone: "app", key: "app.projectStart.runs.app" });
+    expect(chatRunChipOf({ open: false })).toEqual({ tone: "unchecked", key: "app.projectStart.runs.unchecked" });
+  });
+
+  it("여는 명세는 같은 채팅 id · 그 폴더 · 대화가 있으면 이어 가기", () => {
+    const base: ChatTileSpec = { chatId: "ct-new", cli: "claude", model: "", effort: "", cwd: "", host: { alias: "dev-01" } };
+    expect(chatRunSpec(base, chat)).toEqual({ ...base, chatId: "ct-1", cwd: "/srv/api", conv: chat.conv });
+    expect(chatRunSpec(base, { ...chat, conv: null })).toEqual({ ...base, chatId: "ct-1", cwd: "/srv/api" });
   });
 });

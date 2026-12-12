@@ -3,7 +3,7 @@
 //! 사용자 ~/.claude.json · ~/.codex/config.toml 은 쓰지 않는다 — Claude 는 앱 데이터 루트의 JSON 파일, Codex 는 -c TOML 값으로 다음 실행에만 싣는다.
 //! 세션 서버는 [ai]의 켬/끔·대상 선택에 따라 같은 실행 설정에 더한다. 외부 목록에서 현재·옛 이름은 거절한다.
 //! 토큰은 Claude 실행 설정 파일에만 쓰고 Codex 인자에는 토큰 환경변수 이름만 싣는다.
-//! 로컬 autorun 관문과 로컬 셸 타일의 장식 파일(`crate::agent_tile`)에서만 부른다. SSH 는 여기를 지나지 않고, WSL 은 파일 · 인자 모두 싣지 않는다.
+//! 로컬 autorun 관문과 로컬 셸 타일의 장식 파일(`crate::agent_tile`)에서만 부른다. SSH 는 여기를 지나지 않고(원격 AI 터미널은 설정 판정 [`sessions_pref_on`] 만 빌린다 — `ssh::open::remote_mcp_agents`), WSL 은 파일 · 인자 모두 싣지 않는다.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -570,7 +570,7 @@ fn sessions_for<'a>(
     server.filter(|_| inject_mcp_token && !shell.is_some_and(|s| s.starts_with("wsl:")) && sessions_pref_on(agent, prefs))
 }
 
-fn sessions_pref_on(agent: &str, prefs: &crate::settings::AiPrefs) -> bool {
+pub(crate) fn sessions_pref_on(agent: &str, prefs: &crate::settings::AiPrefs) -> bool {
     crate::agent_args::mcp_agent(agent)
         && prefs.mcp_sessions_enabled.unwrap_or(true)
         && prefs.mcp_sessions_agents.as_ref().is_none_or(|agents| agents.iter().any(|id| id == agent))

@@ -140,7 +140,7 @@ export function createTileMenu(h: TileMenuHost) {
     };
     if (term === null) {
       const p = menuBox.pane;
-      const phone: PaneMenuCtx["phone"] = h.solo ? { flip: tileSwitchOf(p) } : undefined;
+      const phone: PaneMenuCtx["phone"] = h.solo ? { flip: tileSwitchOf(p), ...(p.chat?.host ? { remoteChat: true } : {}) } : undefined;
       // 도구줄의 ⋯ 줄 · 문서의 "이 파일" 줄은 머리줄이 서 있을 때만 — 아니면 도구줄 끝의 제 ⋯ 가 쥔다
       const head = paneHeadShown(p.id);
       const tools = head ? paneToolsOf(p.id)?.menu?.() : undefined;

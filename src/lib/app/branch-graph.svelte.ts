@@ -121,6 +121,10 @@ type PaneAt = { host: string | null; start: string | null; current: string | nul
 
 function paneAtOf(pane: PaneSpec | null): PaneAt | null {
   if (pane?.kind === "local") return { host: null, start: pane.cwd?.trim() || null, current: localReportedFolder(pane) };
+  // 원격 채팅 타일은 그 호스트의 SSH 타일처럼(빠른 접속은 뺀다)
+  if (pane?.kind === "chat" && pane.chat?.host) {
+    return pane.chat.host.adhoc ? null : { host: pane.chat.host.alias, start: pane.chat.cwd.trim() || null, current: null };
+  }
   if (pane?.kind === "chat" && pane.chat) return { host: null, start: pane.chat.cwd.trim() || localHomeDir(), current: null };
   if (pane?.kind === "ssh" && !pane.adhoc && pane.alias?.trim())
     return { host: pane.alias.trim(), start: pane.cwd?.trim() || null, current: reportedCwd(pane.id)?.trim() || null };

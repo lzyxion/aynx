@@ -1,5 +1,5 @@
 import { agentSessionRemoteLaunchSpec, agentSessionsRemoteList, agentUsageRemoteRead } from "$lib/context";
-import { linkedTile, linkOpenedConversation } from "$lib/app/agent-sessions.svelte.js";
+import { linkedTile, linkOpenedConversation, openConversationInChat } from "$lib/app/agent-sessions.svelte.js";
 import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
 import { lookupHost } from "$lib/app/hosts.svelte.js";
 import { confirmRemoteAgentStart } from "$lib/app/remote-agent-ask";
@@ -8,7 +8,9 @@ import { projects } from "$lib/app/project-list.svelte.js";
 import { focusTile, openInNewTab, openPaneBeside, replaceTile, tabOfPane } from "$lib/app/tabs.svelte.js";
 import { glowTile } from "$lib/app/tile-glow.svelte.js";
 import { showNotice } from "$lib/app/notice";
-import { stripReason } from "$lib/error-reason";
+import { hasReason, stripReason } from "$lib/error-reason";
+import { refreshRemoteLeftRuns } from "$lib/app/remote-left-runs.svelte.js";
+import { t } from "$lib/i18n/i18n.svelte.js";
 import { projectTail } from "$lib/projects";
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import type { RemoteUsageRead } from "$lib/dashboard-source";
@@ -73,6 +75,8 @@ export async function loadRemoteConversations(alias: string, force = false): Pro
 }
 
 export function ensureRemoteConversations(alias: string): void {
+  // 남은 실행은 목록 캐시와 따로 늘 다시 읽는다 — 방금 닫은 채팅이 "밖에서 열림"으로 보이지 않게
+  void refreshRemoteLeftRuns(alias);
   const h = remoteConversations(alias);
   if (h.loading) return;
   if (remoteFresh(h, Date.now()) && liveSessionFor(alias) !== null) return;
@@ -98,6 +102,11 @@ export async function openRemoteConversation(
   try {
     spec = await agentSessionRemoteLaunchSpec(s.host, s.agent, s.id, mode);
   } catch (e) {
+    // 닫아 둔 채팅 타일의 턴이 원격에 남아 있다 — 터미널로 이으면 CLI 가 둘 선다. 채팅으로 열어 그 실행에 다시 붙는다
+    if (hasReason(String(e), "remote-chat-left")) {
+      if (await openConversationInChat(s, at, how, undefined, true)) showNotice(t("app.remoteConvos.rejoinedInChat"));
+      return;
+    }
     showNotice(stripReason(String(e)));
     return;
   }

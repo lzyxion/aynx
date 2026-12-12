@@ -20,7 +20,19 @@ export type ResolvedBy = "human" | "cli" | "closed" | "auto" | "remembered" | "f
 /** Rust `side_chat::perm` 과 같은 값 */
 export type PermMode = "manual" | "auto";
 export type Outcome = "ok" | "interrupted" | "error";
-export type ExitReason = "closed" | "protocol" | "start-timeout" | "exit" | "crash";
+/** `remote-lost` = 원격 채팅 타일의 실행이 끝 코드 없이 사라졌다 · `remote-cli-missing` = 원격 호스트에 CLI 가 없다 ·
+ *  `mcp-renew` = 다시 붙은 원격 실행을 새 토큰으로 다시 띄우려고 서버가 껐다(곧 같은 대화가 다시 뜬다) ·
+ *  `remote-observed` = 다시 붙지 못한 원격 턴을 읽기만 하다 끝냈거나 주인 없이 끝난 원격 실행을 다시 읽고 닫았다(다음 보내기가 같은 대화를 잇는다) */
+export type ExitReason =
+  | "closed"
+  | "protocol"
+  | "start-timeout"
+  | "exit"
+  | "crash"
+  | "remote-lost"
+  | "remote-cli-missing"
+  | "mcp-renew"
+  | "remote-observed";
 export type SideChatStatus = "stopped" | "starting" | "ready" | "running";
 
 export interface TurnSpeedWire {

@@ -64,14 +64,14 @@ vi.mock("$lib/app/agent-sessions.svelte.js", () => ({
   confirmedAgentLinkOf: (id: string) => h.tabs.flatMap((tab) => listPanes(tab.root)).find((pane) => pane.id === id)?.agentLink ?? null,
 }));
 vi.mock("$lib/app/agent-status.svelte.js", () => ({ agentKindOf: (pane: PaneSpec) => pane.agentLink?.agent ?? null, agentTurnBusy: vi.fn(() => false) }));
-vi.mock("$lib/context", () => ({ agentSessionLaunchSpec: vi.fn() }));
+vi.mock("$lib/context", () => ({ agentSessionLaunchSpec: vi.fn(), agentSessionRemoteResumeSpec: vi.fn() }));
 vi.mock("$lib/settings.svelte.js", () => ({ settings: { chatTile: true } }));
 vi.mock("$lib/app/worktrees.svelte.js", () => ({ refreshWorktreeChangesAfterTurn: vi.fn() }));
 vi.mock("$lib/app/chat-tile-notify", () => ({ noteChatTileEvent: vi.fn() }));
 vi.mock("$lib/app/agent-banners.svelte.js", () => ({ dropAgentBanner: vi.fn() }));
 vi.mock("$lib/app/pane-git.svelte.js", () => ({ refreshPaneGitAfterTurn: vi.fn() }));
 
-import { leafOf, listPanes, newAiPane, newChatTilePane, newLocalPane, newTab } from "$lib/session";
+import { leafOf, listPanes, newAiPane, newChatTilePane, newLocalPane, newSshPane, newTab } from "$lib/session";
 import { invoke } from "$lib/ipc";
 import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
 import { activeTabId, applyMirrorTabs, closePaneIn, closePaneNow, focusPane, paneOf, replaceTile, residentWindowTabs, selectTab } from "$lib/app/tabs.svelte.js";
@@ -79,7 +79,8 @@ import { noteWorkspaceLastTab, switchWorkspace } from "$lib/app/workspaces.svelt
 import { withLayoutAnim } from "$lib/layout-anim.svelte.js";
 import { isDocDirty } from "$lib/app/doc-dirty.svelte.js";
 import { openOrchTabForRemote } from "$lib/app/orchestration.svelte.js";
-import { agentSessionLaunchSpec } from "$lib/context";
+import { agentSessionLaunchSpec, agentSessionRemoteResumeSpec } from "$lib/context";
+import { noteSession } from "$lib/app/sessions.svelte.js";
 import { linkOpenedConversation, resumeChatTile } from "$lib/app/agent-sessions.svelte.js";
 import { agentTurnBusy } from "$lib/app/agent-status.svelte.js";
 import { showNotice } from "$lib/app/notice";
@@ -531,6 +532,175 @@ it("메인 PC — 터미널의 대화 · 스트림 · 턴을 대조하고 채팅
   expect(chat).toMatchObject({ kind: "chat", tileKey: pane.tileKey, chat: next });
   expect(tab.zoomedPaneId).toBe(chat.id);
   expect(showNotice).not.toHaveBeenCalled();
+});
+
+// ── 원격 터미널 ⇄ 채팅(S6) — PTY 에 키를 보내지 않는다: plain 은 타일 갈기(채널 닫힘) · tmux 는 `ssh_tmux_kill` 하나 ──
+
+type TmuxFacts = { checked: boolean; found: boolean; owned: boolean; killable: boolean; attached: number; windows: number; appTiles: number };
+const appMade: TmuxFacts = { checked: true, found: true, owned: true, killable: true, attached: 1, windows: 1, appTiles: 1 };
+
+function sshAiPane(tmux?: string): PaneSpec {
+  const pane: PaneSpec = { ...newSshPane("ops"), tileKey: "remote", agentLink: { agent: "claude", id: conv } };
+  if (tmux) pane.tmux = tmux;
+  return pane;
+}
+
+/** 명령마다 답 — 부른 순서를 남긴다 */
+function answerInvoke(facts: TmuxFacts | null, onKill?: () => void): string[] {
+  const order: string[] = [];
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    order.push(cmd);
+    if (cmd === "ssh_tmux_switch_facts") return facts;
+    if (cmd === "ssh_tmux_kill") onKill?.();
+    return undefined;
+  });
+  return order;
+}
+
+const restoreInvoke = () => vi.mocked(invoke).mockImplementation(async () => undefined);
+const remoteChat = () => ({ ...switchableChat().chat!, host: { alias: "ops" }, cwd: "/srv/api" });
+
+it("메인 PC — tmux 없는 원격 SSH AI 타일은 원격 채팅 타일을 세운 뒤 타일만 간다(tmux 를 부르지 않는다)", async () => {
+  h.remote = false;
+  const pane = sshAiPane();
+  const tab = tabOf(pane);
+  const order = answerInvoke(null);
+  try {
+    expect(tileSwitchOf(pane)).toBe("ok");
+    const next = remoteChat();
+    vi.mocked(resumeChatTile).mockResolvedValueOnce(next);
+    expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBeNull();
+    expect(resumeChatTile).toHaveBeenLastCalledWith("claude", conv, null, undefined, { alias: "ops" });
+    expect(order.filter((c) => c.startsWith("ssh_tmux"))).toEqual([]);
+    expect(listPanes(tab.root)[0]).toMatchObject({ kind: "chat", tileKey: "remote", chat: next });
+  } finally {
+    restoreInvoke();
+  }
+});
+
+it("메인 PC — 앱이 만든 tmux 세션에 이 타일 하나 · 창 하나면 묻지 않고 끝낸 뒤 간다", async () => {
+  h.remote = false;
+  const pane = sshAiPane("aynx-1");
+  const tab = tabOf(pane);
+  noteSession(pane.id, 7);
+  // 끝남 신호가 연결을 풀어도 앱이 끝낸 뒤라 그대로 간다
+  const order = answerInvoke(appMade, () => { delete pane.agentLink; });
+  try {
+    const next = remoteChat();
+    vi.mocked(resumeChatTile).mockResolvedValueOnce(next);
+    await switchTile(pane);
+    expect(askConfirm).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("ssh_tmux_switch_facts", { sessionId: 7, name: "aynx-1" });
+    expect(invoke).toHaveBeenCalledWith("ssh_tmux_kill", { id: 7, name: "aynx-1" });
+    expect(invoke).toHaveBeenCalledWith("ssh_tmux_ended", { alias: "ops", name: "aynx-1" });
+    expect(order.indexOf("ssh_tmux_switch_facts")).toBeLessThan(order.indexOf("ssh_tmux_kill"));
+    expect(listPanes(tab.root)[0]).toMatchObject({ kind: "chat", chat: next });
+    expect(showNotice).not.toHaveBeenCalled();
+    expect(order).not.toContain("write_session");
+  } finally {
+    noteSession(pane.id, null);
+    restoreInvoke();
+  }
+});
+
+it("메인 PC — 다른 클라이언트 · 창이 더 있으면 묻고, 취소면 아무것도 바꾸지 않는다", async () => {
+  h.remote = false;
+  const pane = sshAiPane("work");
+  const tab = tabOf(pane);
+  noteSession(pane.id, 7);
+  answerInvoke({ ...appMade, owned: false, attached: 2, windows: 3 });
+  try {
+    vi.mocked(askConfirm).mockResolvedValueOnce(false);
+    await switchTile(pane);
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(resumeChatTile).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith("ssh_tmux_kill", expect.anything());
+    expect(tab.root).toEqual(leafOf(pane));
+
+    const next = remoteChat();
+    vi.mocked(resumeChatTile).mockResolvedValueOnce(next);
+    vi.mocked(askConfirm).mockResolvedValueOnce(true);
+    await switchTile(pane);
+    expect(invoke).toHaveBeenCalledWith("ssh_tmux_kill", { id: 7, name: "work" });
+    expect(listPanes(tab.root)[0]).toMatchObject({ kind: "chat", chat: next });
+  } finally {
+    noteSession(pane.id, null);
+    restoreInvoke();
+  }
+});
+
+it("메인 PC — 원격 창의 요청은 메인 PC 에 묻는 창을 띄우지 않고 거절한다 · 확인하지 못한 세션도 거절한다", async () => {
+  h.remote = false;
+  const pane = sshAiPane("work");
+  tabOf(pane);
+  noteSession(pane.id, 7);
+  answerInvoke({ ...appMade, attached: 2 });
+  try {
+    expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBe("[mirror-switch-tmux-home]");
+    answerInvoke({ ...appMade, checked: false });
+    expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBe("[mirror-switch-tmux-check]");
+    answerInvoke({ ...appMade, killable: false });
+    expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBe("[mirror-switch-tmux-name]");
+    noteSession(pane.id, null);
+    expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBe("[mirror-switch-tmux-check]");
+    expect(askConfirm).not.toHaveBeenCalled();
+    expect(resumeChatTile).not.toHaveBeenCalled();
+  } finally {
+    noteSession(pane.id, null);
+    restoreInvoke();
+  }
+});
+
+it("메인 PC — tmux 끄기가 실패하면 세운 채팅 항목을 닫고 타일은 그대로 둔다", async () => {
+  h.remote = false;
+  const pane = sshAiPane("aynx-1");
+  const tab = tabOf(pane);
+  noteSession(pane.id, 7);
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    if (cmd === "ssh_tmux_switch_facts") return appMade;
+    if (cmd === "ssh_tmux_kill") throw new Error("no server running");
+    return undefined;
+  });
+  try {
+    const next = remoteChat();
+    vi.mocked(resumeChatTile).mockResolvedValueOnce(next);
+    await switchTile(pane);
+    expect(invoke).toHaveBeenCalledWith("chat_tile_close", { chat: next.chatId });
+    expect(tab.root).toEqual(leafOf(pane));
+    expect(showNotice).toHaveBeenLastCalledWith("pane.tmux.kill.failed");
+  } finally {
+    noteSession(pane.id, null);
+    restoreInvoke();
+  }
+});
+
+it("메인 PC — 원격 채팅 타일은 원격 실행을 닫은 뒤 같은 호스트 · 폴더의 SSH AI 타일로 이어 간다", async () => {
+  h.remote = false;
+  const pane = switchableChat();
+  pane.chat = { ...pane.chat!, host: { alias: "ops" }, cwd: "/srv/api" };
+  const tab = tabOf(pane);
+  expect(tileSwitchOf(pane)).toBe("ok");
+  vi.mocked(agentSessionRemoteResumeSpec).mockResolvedValueOnce({ command: `claude --resume ${conv}`, cwd: "/srv/api" });
+  let finishClose!: (ok: boolean) => void;
+  vi.mocked(invoke).mockReturnValueOnce(new Promise<boolean>((resolve) => { finishClose = resolve; }));
+  const pending = applyLayoutRequest(switchRequest(pane), "phone");
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("chat_tile_close", { chat: pane.chat!.chatId }));
+  expect(agentSessionRemoteResumeSpec).toHaveBeenCalledWith("claude", conv, "/srv/api");
+  expect(agentSessionLaunchSpec).not.toHaveBeenCalled();
+  const next = listPanes(tab.root)[0];
+  expect(next).toMatchObject({ kind: "ssh", alias: "ops", cwd: "/srv/api", autorun: `claude --resume ${conv}`, tileKey: pane.tileKey });
+  expect(next.tmux).toBeUndefined();
+  expect(terminalWaitingForChat(next.id)).toBe(true);
+  finishClose(true);
+  expect(await pending).toBeNull();
+  expect(terminalWaitingForChat(next.id)).toBe(false);
+  expect(linkOpenedConversation).toHaveBeenCalledWith(next.id, "claude", conv);
+});
+
+it("원격 SSH 타일의 agy 는 전환 대상이 아니다", () => {
+  const ssh = { ...sshAiPane(), agentLink: { agent: "agy", id: conv } };
+  tabOf(ssh);
+  expect(tileSwitchOf(ssh)).toBe("hidden");
 });
 
 it("원격 창 — 쿼리 타일을 여는 요청은 보내기 전에 가져올 자리를 걸고 · 거절이면 걷는다", async () => {

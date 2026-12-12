@@ -241,12 +241,13 @@ fn chat_tile_stdin_only_human() {
     for f in ["fn on_event(", "fn shape(", "fn bridge_note(", "pub(crate) fn bridge_targets(", "fn bridge_view(", "pub(crate) fn bridge_cards(", "fn bridge_card("] {
         assert!(!body_of(&src, f).contains(".encode_") && !body_of(&src, f).contains("chat_proc::apply("), "{f}: 사건을 받고 stdin 에 쓰지 않는다");
     }
-    // 다시 띄울 때의 `--permission-mode` 값은 서버 표의 `perm_mode` 하나에서만
-    assert_eq!(launch.matches("perm_mode: st.perm_mode.as_deref(),").count(), 3, "Claude · Codex · agy");
-    assert_eq!(code_of(&launch).matches("perm_mode").count(), 6, "그 세 줄 밖에는 없다");
-    // Codex 협업 모드도 서버 표의 `collab_mode` 하나에서만 · 어댑터 짓기에 한 번
-    assert_eq!(code_of(&launch).matches("collab_mode").count(), 2);
-    assert_eq!(launch.matches(".with_collab_mode(st.collab_mode.as_deref())").count(), 1);
+    // 다시 띄울 때의 `--permission-mode` 값은 서버 표의 `perm_mode` 하나에서만(다시 붙는 어댑터도 같은 값으로 권한에 답한다)
+    assert_eq!(launch.matches("perm_mode: st.perm_mode.as_deref(),").count(), 7, "Claude · Codex · agy + 원격 Claude · Codex + 다시 붙기 Claude · Codex");
+    assert_eq!(launch.matches("perm_mode: None,").count(), 0);
+    assert_eq!(code_of(&launch).matches("perm_mode").count(), 14, "그 일곱 줄 밖에는 없다");
+    // Codex 협업 모드도 서버 표의 `collab_mode` 하나에서만 · 어댑터 짓기에 한 번(로컬 · 원격 · 다시 붙기)
+    assert_eq!(code_of(&launch).matches("collab_mode").count(), 6);
+    assert_eq!(launch.matches(".with_collab_mode(st.collab_mode.as_deref())").count(), 3);
     for (name, s) in [("mod.rs", code_of(&src)), ("launch.rs", code_of(&launch))] {
         for bad in ["answer_by", "perm::", "guard::", "PermissionAuto", "policy_answer", "input_target", "\"write\"", "server::sessions", "super::sessions", "session_core", "chat_proc::push("] {
             assert!(!s.contains(bad), "{name}: {bad}");
@@ -333,14 +334,16 @@ fn chat_tile_env_uses_tile_scrub() {
     assert!(prep.contains("a.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));"));
 }
 
-/// 토큰 값이 닿는 곳은 실행 재료 셋(Claude 임시 `--mcp-config` 본문 · Codex 환경 · agy 어댑터의 세션 열기 줄)뿐 — GUI 껍데기는 토큰 표를 모르고, 스냅숏 · 목록 · 사건 ·
+/// 토큰 값이 닿는 곳은 실행 재료 셋(Claude 임시 `--mcp-config` 본문 · Codex 환경 · agy 어댑터의 세션 열기 줄 — 원격은 원격 실행 폴더의 파일 글자 둘)뿐 — GUI 껍데기는 토큰 표를 모르고, 스냅숏 · 목록 · 사건 ·
 /// 로그에 없고, 토큰을 든 구조는 `Debug` 를 파생하지 않는다. (값이 실제로 새지 않는지는 가짜 CLI 통합이 본다.)
 #[test]
 fn chat_tile_token_never_reaches_frontend() {
     let src = src();
     let launch = launch_src();
     assert!(!proxy_src().contains("chat_token"), "chat_tile_proxy.rs 가 채팅 토큰 표를 안다");
-    assert_eq!(launch.matches("m.token").count(), 3, "토큰 값을 쓰는 곳은 셋");
+    assert_eq!(body_of(&launch, "pub(super) fn prepare(").matches("m.token").count(), 3, "로컬에서 토큰 값을 쓰는 곳은 셋");
+    // 원격 둘(Claude `mcp.json` 글자 · Codex `env` 글자)은 `tests_remote::remote_chat_token_not_in_argv_ledger_frontend` 가 본다
+    assert_eq!(launch.matches("m.token").count(), 5);
     assert!(launch.contains("claude::mcp_config(m.name, &m.url, &m.token)"));
     assert!(launch.contains("add.push((crate::tile_env::MCP_TOKEN_ENV.to_string(), m.token.clone()));"));
     // agy — 어댑터에 넘겨 세션 열기 줄(ACP `mcpServers`)에만 싣는다 · 외부 MCP 는 세 CLI 가 같은 준비(`external_mcp` — 티켓 모양)를 받는다
@@ -349,7 +352,7 @@ fn chat_tile_token_never_reaches_frontend() {
     assert_eq!(launch.matches("external_mcp(").count(), 2, "정의 + 부르기 하나");
     assert_eq!(body_of(&launch, "pub(super) fn prepare(").matches("external: &ext,").count(), 2, "Codex · agy");
     assert_eq!(launch.matches("chat_token::issue_tile(").count(), 1);
-    assert!(body_of(&launch, "fn chat_mcp(").contains("crate::chat_token::issue_tile(id, proc)"));
+    assert!(body_of(&launch, "fn chat_mcp_on(").contains("crate::chat_token::issue_tile(id, proc)"));
     assert!(!src.contains("issue_tile(") && !src.contains(".token"));
     // 맥락 사용량의 토큰 수 칸(`preTokens` · `postTokens`)은 자격 증명이 아니다 — 그 낱말만 빼고 본다
     let counts = |s: &str| s.replace("preTokens", "").replace("postTokens", "").replace("pre_tokens", "").replace("post_tokens", "").to_ascii_lowercase();
@@ -765,10 +768,12 @@ fn chat_tile_links_for_the_entry_lifetime() {
         let b = body_of(&src, f);
         let forget = b.find("crate::chat_token::forget(").unwrap_or_else(|| panic!("{f}: forget"));
         let unlink = b.find("unlink(").unwrap_or_else(|| panic!("{f}: unlink"));
-        let kill = b.find(".kill(\"closed\")").unwrap_or_else(|| panic!("{f}: kill"));
+        // 닫기 셋은 `leave_or_kill`(도는 원격 턴은 남기고 나머지는 끈다)을 거친다
+        let kill = b.find(".kill(\"closed\")").or_else(|| b.find("leave_or_kill(")).unwrap_or_else(|| panic!("{f}: kill"));
         assert!(forget < unlink && unlink < kill, "{f}");
     }
     assert_eq!(src.matches("release_stream(").count(), 2, "놓는 곳은 relink 와 unlink 뿐");
+    assert!(body_of(&src, "fn leave_or_kill(").contains("st.core.kill(\"closed\")"));
 
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let root = scratch("ledger");
@@ -1169,7 +1174,7 @@ fn chat_tile_busy_counts_only_running_turns() {
 /// 아는 곳은 순수 층에서 가져온 판정 재료(한 줄)와 `on_event` 안의 사건 밀기 하나뿐이고 · 터미널 카드 표 · 다리의 잠금 쪽 함수는 모른다.
 #[test]
 fn chat_tile_bridge_surface() {
-    for (name, s) in sources_under("src/server/chat_tile").into_iter().filter(|(n, _)| !n.ends_with("tests.rs")) {
+    for (name, s) in sources_under("src/server/chat_tile").into_iter().filter(|(n, _)| !n.contains("tests")) {
         let code = code_of(&s);
         for bad in ["agent_state::record", "agent_state::note_launch", "tile_permission"] {
             assert!(!code.contains(bad), "{name}: {bad}");
@@ -4605,7 +4610,10 @@ fn chat_tile_rewind_before_compact_and_mark_watch() {
     for bad in [".encode_", "chat_proc::apply(", "adapter(", "op_rewind("] {
         assert!(!watch.contains(bad), "표지 기다림은 CLI 에 보내지 않는다: {bad}");
     }
-    assert!(watch.contains("claude_marked_since(&path, from)") && watch.contains("MARK_WAIT"));
+    assert!(watch.contains("mark.seen()") && watch.contains("mark.pace()"));
+    let seen = body_of(&src, "fn seen(");
+    assert!(seen.contains("claude_marked_since(path, *from)") && seen.contains("record::marked_since("));
+    assert!(body_of(&src, "fn pace(").contains("MARK_WAIT"));
 }
 
 /// Claude 채팅 타일만 체크포인트 환경을 싣는다 — Codex 타일 · 사이드 채팅 · 프로듀서 · 헤드리스 턴은 아니다. 그 글자는 `launch.rs` 밖에 없다.
@@ -4640,12 +4648,14 @@ fn chat_tile_claude_env_has_checkpointing() {
         handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
     }
     for (name_, s) in sources_under("src") {
-        let exempt = name_.ends_with("server/chat_tile/launch.rs") || name_.ends_with("server/chat_tile/tests.rs") || name_.ends_with("side_chat/tests.rs");
+        let exempt = name_.ends_with("server/chat_tile/launch.rs") || name_.ends_with("server/chat_tile/tests.rs")
+            || name_.ends_with("server/chat_tile/tests_remote.rs")
+            || name_.ends_with("side_chat/tests.rs");
         if !exempt {
             assert!(!s.contains("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"), "{name_}");
         }
     }
-    assert_eq!(launch_src().matches("CLAUDE_CHECKPOINT_ENV").count(), 3, "상수 · 머리말 · 싣는 줄 하나");
+    assert_eq!(launch_src().matches("CLAUDE_CHECKPOINT_ENV").count(), 4, "상수 · 머리말 · 싣는 줄(로컬 · 원격)");
     super::set_fake_for_test(None);
     super::set_enabled_for_test(None);
     let _ = std::fs::remove_dir_all(&root);

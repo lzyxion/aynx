@@ -175,6 +175,18 @@ export type ErrorReason =
   /** 한 대화는 한 곳에서만 — 사이드 채팅 표 ↔ 채팅 타일 표 */
   | "conversation-in-side-chat"
   | "conversation-in-chat-tile"
+  /** 원격 채팅 타일(Rust `server::chat_tile::remote`) — `bad-cli` = 원격에 서지 않는 CLI(agy) */
+  | "remote-disconnected"
+  /** 앞 서버가 남긴 원격 턴을 읽기만으로 따라가는 중 — 그 턴이 끝나야 보낼 수 있다 */
+  | "remote-observing"
+  /** 원격 호스트에 CLI 가 없다(중계 `cli-not-found`) */
+  | "remote-cli-missing"
+  | "remote-relay"
+  | "remote-attach-dir"
+  | "remote-read"
+  | "file-upload"
+  | "not-remote"
+  | "bad-cli"
   /** CLI 의 `.exe` 를 PATH 에서 못 찾음(Rust `orchestration::spawn::find_exe` — `.cmd` 는 받지 않는다) */
   | "cli-not-found"
   /** 사이드 채팅 첨부 판정(Rust `server::side_chat` 의 `images_in` · `files_in`) */
@@ -199,7 +211,9 @@ export type ErrorReason =
   | "no-pending"
   | "not-paired"
   | "send-failed"
-  | "save-failed";
+  | "save-failed"
+  /** 원격 대화의 터미널 이어 하기 — 닫아 둔 채팅 타일의 실행이 원격에 남아 있다(`app/remote-conversations` 가 채팅으로 다시 붙는다) */
+  | "remote-chat-left";
 
 /** 표 하나 — [`stripReason`] 의 정규식이 이 목록에서 만들어진다 */
 export const REASONS: readonly ErrorReason[] = [
@@ -347,6 +361,15 @@ export const REASONS: readonly ErrorReason[] = [
   "no-such-task",
   "conversation-in-side-chat",
   "conversation-in-chat-tile",
+  "remote-disconnected",
+  "remote-observing",
+  "remote-cli-missing",
+  "remote-relay",
+  "remote-attach-dir",
+  "remote-read",
+  "file-upload",
+  "not-remote",
+  "bad-cli",
   "cli-not-found",
   "too-many-attachments",
   "too-many-images",
@@ -368,6 +391,7 @@ export const REASONS: readonly ErrorReason[] = [
   "not-paired",
   "send-failed",
   "save-failed",
+  "remote-chat-left",
 ];
 
 function marker(reason: ErrorReason): string {

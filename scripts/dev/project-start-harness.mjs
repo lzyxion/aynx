@@ -149,7 +149,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
       if (cmd === 'load_tab_templates') return Promise.resolve(window.__tpl ?? null);
       if (cmd === 'agent_conversation_links') return Promise.resolve([]);
       if (cmd === 'chat_tile_open') { window.__ctOpen.push(args); return Promise.resolve(ctSnap(args.chat, args.cli)); }
-      if (cmd === 'chat_tile_subscribe') return Promise.resolve({ subGen: 1, snapshot: ctSnap(args.chat, 'claude') });
+      // __ctGone — 서버 표에 없는 채팅은 [session-gone](잎이 open 으로 세운다 — 원격 열기 몸을 보려고)
+      if (cmd === 'chat_tile_subscribe') return window.__ctGone && !window.__ctOpen.some((o) => o.chat === args.chat) ? Promise.reject(new Error('[session-gone] no such chat')) : Promise.resolve({ subGen: 1, snapshot: ctSnap(args.chat, 'claude') });
       if (cmd === 'chat_tile_unsubscribe' || cmd === 'chat_tile_close') return Promise.resolve(true);
       if (cmd === 'agent_sessions_list') {
         const byKey = {}; for (const [k, v] of Object.entries(window.__convo)) byKey[key(k)] = v;
@@ -547,7 +548,8 @@ check((await state()).panes[0].kind === "ssh" && (await cachedAgent()) === "true
   const closeActive = () => ev(`(async () => { const w = await ${tabsMod}; const t = w.activeTab(); if (t) w.closeTab(t.id); })()`);
   mark = await callMark();
   await freshStart("P2"); await sleep(600);
-  check((await runsView()) === null && (await askedFor(mark, "~/api")) === 0, "R8 tmux 를 끈 원격 프로젝트(api)는 묻지도 않는다");
+  const apiAsks = (await callsSince(mark, "ssh_tmux_runs")).filter((c) => c[2].folder === "~/api");
+  check((await runsView()) === null && apiAsks.length >= 1 && apiAsks.every((c) => c[2].sessionId === null), `R8 tmux 를 끈 원격 프로젝트(api)는 남은 채팅 실행만 묻는다 — tmux 줄 없음 · 서버 확인 없음 (${JSON.stringify(apiAsks.map((c) => c[2]))})`);
   await closeActive(); await sleep(300);
   mark = await callMark();
   await freshStart("P4"); await sleep(600);
@@ -875,8 +877,21 @@ check(L.panes[0].kind === "local" && L.panes[0].autorun === "claude", `T3 채팅
 await setChat(true);
 await freshStart("P2");
 await sleep(400);
+// 원격 프로젝트 — Claude · Codex 는 그 호스트에서 도는 채팅 타일도 연다(2026-12-11) · 채팅 모양에는 에이전트 활성화를 묻지 않는다
+await ev(`window.__hostAgent = null`);
+await ev(`(async () => (await ${hostsMod}).refreshHosts())()`); await sleep(600);
 await rightClick('[data-start-action="claude"]');
-check((await formMenu()) === null && (await state()).panes[0].kind === "start", "T3 원격 프로젝트 → 메뉴 없음");
+fm = await formMenu();
+check(fm && fm.ai === "claude" && JSON.stringify(fm.rows) === JSON.stringify(["terminal:터미널", "chat:채팅*기본"]), `T3 원격 프로젝트 → Claude 도 모양 메뉴(채팅 = 그 호스트) (${JSON.stringify(fm?.rows)})`);
+const ctOpen0 = Number(await ev(`(window.__ctGone = true, window.__ctOpen.length)`));
+await ev(`document.querySelector('[data-start-form-menu] [data-launch-form="chat"]').click()`); await sleep(1500);
+L = await leaves();
+const rOpen = JSON.parse(await ev(`JSON.stringify(window.__ctOpen.slice(${ctOpen0}))`));
+await ev(`(window.__ctGone = false, 1)`);
+check((await dialog()) === null && L.panes.length === 1 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "claude" && L.panes[0].chat?.host?.alias === "dev-01" && L.panes[0].chat?.cwd === "~/api",
+  `T3 원격 [채팅으로 열기] → 묻는 상자 없이 그 호스트의 채팅 타일(폴더 = 프로젝트 폴더) (${JSON.stringify(L.panes.map((p) => p.chat ?? p.kind))})`);
+check(rOpen.length === 1 && rOpen[0].host === "dev-01" && rOpen[0].adhoc === null && rOpen[0].ssh?.hostKeyDecision === null && rOpen[0].ssh?.password === null && JSON.stringify(rOpen[0].mode) === JSON.stringify({ kind: "fresh", cwd: "~/api" }),
+  `T3 chat_tile_open{host: dev-01 · 관문 답 없음 · fresh ~/api} (${JSON.stringify(rOpen)})`);
 
 // 템플릿 — 1 = 터미널 AI 칸 · 2 = 채팅 AI 칸
 await ev(`window.__tpl = JSON.stringify({ version: 1, templates: [

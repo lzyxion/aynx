@@ -50,6 +50,7 @@ import { DOC_ZOOM_DEFAULT, clampDocZoom } from "$lib/doc-zoom";
 import { newProducerChatId, parseOrchMark, parseProducerSpec, saveOrchMark, saveProducerSpec } from "$lib/orchestration/orch-tab";
 import { parseChatTileSpec, saveChatTileSpec } from "$lib/chat-tile/spec";
 import { parseWebSpec, saveWebSpec } from "$lib/web/spec";
+import { parseAdhocTarget } from "$lib/quick-connect";
 
 /**
  * 탭 배치 파일(`workspaces.json`)의 저장 · 복원 (docs/log/2026-09-03-workspace-restore.md).
@@ -316,24 +317,6 @@ function pruneLeaves(node: SavedNode, drop: (leaf: SavedNode) => boolean): Saved
   return drop(node) ? null : node;
 }
 
-/** 호스트 문법은 보지 않는다 — 규칙은 `quick-connect.ts` 와 백엔드에 있고, 한 벌 더 두면 갈라진다 */
-function parseAdhoc(raw: unknown): SavedLeaf["adhoc"] | null {
-  if (!raw || typeof raw !== "object") return null;
-  const o = raw as Record<string, unknown>;
-  const host = typeof o.host === "string" ? o.host.trim() : "";
-  if (host === "") return null;
-  const user = typeof o.user === "string" ? o.user.trim() : "";
-  const port =
-    typeof o.port === "number" && Number.isInteger(o.port) && o.port >= 1 && o.port <= 65535
-      ? o.port
-      : undefined;
-  return {
-    host,
-    ...(user !== "" ? { user } : {}),
-    ...(port !== undefined ? { port } : {}),
-  };
-}
-
 function parseAgentLink(raw: unknown): SavedLeaf["agentLink"] | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { agent, id } = raw as Record<string, unknown>;
@@ -349,7 +332,7 @@ function parseLeaf(raw: Record<string, unknown>): SavedLeaf | null {
   const out: SavedLeaf = { kind: kind as PaneKind };
   if (typeof raw.tileKey === "string") out.tileKey = raw.tileKey;
   if (typeof raw.alias === "string" && raw.alias.trim() !== "") out.alias = raw.alias.trim();
-  const adhoc = parseAdhoc(raw.adhoc);
+  const adhoc = parseAdhocTarget(raw.adhoc);
   if (adhoc) out.adhoc = adhoc;
   if (typeof raw.shell === "string" && raw.shell.trim() !== "") out.shell = raw.shell.trim();
   // tmux 이름 · 시작 폴더 · 경로의 모양은 검사하지 않는다 — 판정은 백엔드 하나다(한 벌 더 두면 갈라진다).

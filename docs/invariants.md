@@ -6,7 +6,7 @@
 <a id="inv-1"></a>
 ## 1. Aynx 세션 서버의 MCP 등록 범위
 
-- **Aynx 세션 서버는 CLI 전역에 등록하지 않는다 — Aynx 가 띄우는 로컬 AI 타일(터미널 · 채팅 모양)과 감싸개가 있는 로컬 셸 타일(PowerShell · Git Bash · 셸 통합 켬 — 그 셸에서 친 `claude` · `codex`)에만 실리고 MCP 토큰은 사용자 CLI 설정 파일에 없다** — 로컬 AI 타일 가운데 **agy(Antigravity)의 터미널 모양에는 MCP 를 싣지 않는다**(agy 의 MCP 설정이 전역 · 프로젝트 파일뿐이라 세션 한정 수단이 없다 · `agent_args::mcp_agent`) · **agy 채팅 모양에는 세션 서버와 사람이 고른 외부 MCP 를 ACP 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)로 싣는다**(세션 서버의 토큰 자리는 전문 9 · 판정은 전역 `[ai] mcp_sessions_enabled` 하나 — `agent_mcp::chat_tile_pref_on` · 외부 MCP 는 Claude · Codex 채팅 타일과 같은 고르기 · 준비 — 대상 판정은 채팅 타일 능력 `agent_args::chat_mcp_agent` 이고 티켓이 남는 자리는 전문 3) → [docs/log/2026-10-03-mcp-sessions-inject.md](log/2026-10-03-mcp-sessions-inject.md) · [docs/log/2026-10-26-agent-enable.md](log/2026-10-26-agent-enable.md).
+- **Aynx 세션 서버는 CLI 전역에 등록하지 않는다 — Aynx 가 띄우는 로컬 AI 타일(터미널 · 채팅 모양) · 원격 채팅 타일 · 원격 AI 터미널(Claude · Codex — [전문 11](#inv-11))과 감싸개가 있는 로컬 셸 타일(PowerShell · Git Bash · 셸 통합 켬 — 그 셸에서 친 `claude` · `codex`)에만 실리고 MCP 토큰은 사용자 CLI 설정 파일에 없다** — 로컬 AI 타일 가운데 **agy(Antigravity)의 터미널 모양에는 MCP 를 싣지 않는다**(agy 의 MCP 설정이 전역 · 프로젝트 파일뿐이라 세션 한정 수단이 없다 · `agent_args::mcp_agent`) · **agy 채팅 모양에는 세션 서버와 사람이 고른 외부 MCP 를 ACP 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)로 싣는다**(세션 서버의 토큰 자리는 전문 9 · 판정은 전역 `[ai] mcp_sessions_enabled` 하나 — `agent_mcp::chat_tile_pref_on` · 외부 MCP 는 Claude · Codex 채팅 타일과 같은 고르기 · 준비 — 대상 판정은 채팅 타일 능력 `agent_args::chat_mcp_agent` 이고 티켓이 남는 자리는 전문 3) → [docs/log/2026-10-03-mcp-sessions-inject.md](log/2026-10-03-mcp-sessions-inject.md) · [docs/log/2026-10-26-agent-enable.md](log/2026-10-26-agent-enable.md).
 
 <a id="inv-2"></a>
 ## 2. 볼트와 비밀
@@ -126,7 +126,7 @@
   말하기만 따로 켜는 스위치는 없음 · **채널 스위치 켜기 · 봇 연결 · 짝짓기는 메인 PC 에서만** · 끄기는 원격 창에서도 · 끄면 알림과 말하기가 함께 멈춘다) **채널마다 메인 PC 에서 6자리 코드로 짝지은 계정 하나**의 1:1 대화방 글만 받는다. 그 글은 **사람 입력**이다. 대상은
   **입력을 기다리는 로컬 AI 타일 두 모양뿐**이다 — 터미널 모양은 턴이 끝나 입력을 기다리는 AI CLI 타일(에이전트 상태 표에 항목이 없으면 거절하므로(`session-end` 가 항목을 지운다) 셸 타일 · CLI 가 끝난 타일 ·
   원격 타일 · 한 번도 턴이 끝나지 않은 타일에는 길이 없다), 채팅 모양(2026-11-29 사용자 결정)은 채팅 타일 표의 항목 가운데 쉬고(도는 턴 · 아직 턴을 열지 않은 다리 글 · 권한 · 계획 · 질문 카드 ·
-  살아 있는 백그라운드 에이전트 · 진행 중인 목표 · 되감기 없음) 이어 갈 대화가 있는 것뿐이다(새 대화의 첫 말은 PC 에서). 채팅 모양에 넣는 글은 사람 op `chat_tile_send` 와 **같은 보내기 몸**으로만 가고
+  살아 있는 백그라운드 에이전트 · 진행 중인 목표 · 되감기 없음) 이어 갈 대화가 있는 것뿐이다(새 대화의 첫 말은 PC 에서 · 원격 채팅 타일은 넣기 · 카드 답 모두 빠진다 — `Refusal::Remote` · 시험 `remote_chat_tile_stays_out_of_the_messenger_bridge`). 채팅 모양에 넣는 글은 사람 op `chat_tile_send` 와 **같은 보내기 몸**으로만 가고
   (첨부 · 스킬 없음 · `/` 로 시작하는 글은 거절 · 프로세스가 없으면 그 몸이 띄운다), 다리는 그 타일의 다른 사람 op(끊기 · 모델 · 강도 · 권한 모드 · 압축 · 되감기 · 검토 · 목표 · 속도 · MCP 상태 ·
   설정 읽기 · 작업 멈추기 · 닫기)에 닿지 않는다(시험 `bridge_chat_tile_upper_bound`). 세션 서버 안에서 PTY 에 쓰는 길은 세션 op `write`(창)와 다리의 넣기 함수 **둘뿐**이다(시험
   `pty_writes_have_two_sites`) · **AI 문자열→PTY · 채팅 stdin 길은 여전히 없다**. 다리는 **타일 권한 카드**에 [허용] · [거절] 로 답할 수 있다 — 다리가 돌보는 타일
@@ -191,13 +191,14 @@
 ## 9. 오케스트레이션 역할 토큰
 
 - **오케스트레이션 역할 토큰** — **로컬 AI 타일마다 MCP 토큰**(감싸개가 있는 로컬 셸 타일도 — 서버 표는 둘을 가르지 않고,
-  AI 읽기 허용은 둘 다 타일별)(`src-tauri/src/tile_token.rs` — 세션 서버가 세션 `open` 에서 뽑아
+  AI 읽기 허용은 둘 다 타일별 · 원격 AI 터미널도 같은 종류를 SSH 세션 회차에 묶어 받는다 — 값이 사는 자리 · 수명은 [전문 11](#inv-11))(`src-tauri/src/tile_token.rs` — 세션 서버가 세션 `open` 에서 뽑아
   `(stream, sessionEpoch)` 에 묶는다: 요청마다 그 회차가 살아 있어야 하고 아니면 `stale-tile` · 회차가 바뀌거나 세션 회수 · 타일 닫기 때 폐기 ·
   F5 · 웹뷰 크래시 재부착은 그대로). **타일 토큰은 Run 을 열지도 이어받지도
   조율하지도 못한다** — 타일의 목록에 타일 도구 · 조율 도구가 없고, 불러도 서버가 거절한다(호출자 갈래에 타일이 없어 모르는 도구 — 시험
   `tile_token_cannot_open_or_coordinate`).
   **채팅 모양 AI 타일**은 세션이 없어 `crate::chat_token` 의 채팅 타일 토큰(종류 `tile` — `(채팅, 프로세스 세대)`)을 받는다. 범위는 터미널 모양
-  AI 타일과 같고(13 + DB · 조율 없음), 값은 그 프로세스의 임시 `--mcp-config` · 환경에만 둔다 — 예외 하나: **agy(Antigravity) 채팅 타일은 ACP 세션 열기 줄
+  AI 타일과 같고(13 + DB · 조율 없음), 값은 그 프로세스의 임시 `--mcp-config` · 환경에만 둔다(원격 채팅 타일은 원격 실행 폴더의 0600 파일 — 준비 · 띄운 뒤 지움 — 과
+  그 원격 프로세스 환경 → [전문 11](#inv-11)) — 예외 하나: **agy(Antigravity) 채팅 타일은 ACP 세션 열기 줄
   (`session/new` · `session/resume` 의 `mcpServers` Bearer 머리글)로 받고, agy 는 그 값을 자기 대화 DB 파일(`~/.gemini/antigravity-cli/conversations/<대화 id>.db`)에 남긴다**
   (값은 `(채팅, 프로세스 세대)` 토큰이고 그 프로세스가 끝나면 서버가 거둔다 — 토큰 표는 메모리뿐). agy 터미널 모양 타일은 토큰을 받지 않는다.
   **agy 사이드 채팅도 같은 예외다** — 사이드 채팅 토큰(종류 `side` — 읽기 일곱 · 연결한 타일만)을 같은 세션 열기 줄로 받고 agy 대화 DB 에 남는다(함께 실은 외부
@@ -235,7 +236,7 @@
 <a id="inv-11"></a>
 ## 11. 원격 타일과 신호 전용 토큰
 
-- **원격 타일에는 MCP 토큰을 주지 않는다 — 신호 전용 토큰(스트림별)만.** 훅은 앱이 건 `-R`
+- **원격 터미널 타일(SSH 세션 · 헤드리스)에는 MCP 토큰을 주지 않는다 — 신호 전용 토큰(스트림별)만**(예외 둘 — 원격 AI 터미널의 Aynx 세션 도구 · 원격 채팅 타일, 이 절 끝). 훅은 앱이 건 `-R`
   (양쪽 끝 루프백)로 `/agent-signal` 에 닿고, 그 토큰은 그 타일의 상태 점 신호에만 통한다(세션이 닫히면 거둔다) →
   [docs/log/2026-09-24-remote-agent-signals.md](log/2026-09-24-remote-agent-signals.md).
   받는 타일: **앱이 AI 를 띄운 타일, 또는 호스트의 에이전트 활성화(`sessions.toml` `agent`)가 켜졌으면 그 호스트의 모든 원격 타일**
@@ -247,7 +248,8 @@
   닫힐 때 이미 거뒀다). 쥔 타일이 있으면 새 스트림이다(한 스트림을 산 타일 둘이 나눠 들지 않는다 · 세션 서버도 `reserve_unheld` 로 다시 막는다).
   장부 `tmux-sessions.json` 에는 별칭 · 이름 · 폴더 · 에이전트 · 스트림 id · 시각만 있고 토큰은 없다.
   원격의 주소·토큰은 서버 파일 `~/.config/aynx/signal/<스트림>.env`(0600, 접속마다 원자 교체)로 전달하고 **셸에는 스트림 id 만**
-  export 한다(에이전트 활성화 호스트는 + PATH 심 폴더 — 비밀 아님 · 셸 통합 끔·SFTP 실패 때만 예전 export 폴백 — `src-tauri/src/remote_signal_file.rs`).
+  export 한다(에이전트 활성화 호스트는 + PATH 심 폴더 — 비밀 아님 · 셸 통합 끔(앱이 AI 를 띄운 타일은 끔이어도 파일 — `ssh::open::signal_file_ok`)·SFTP 실패 때만 예전 export 폴백 — `src-tauri/src/remote_signal_file.rs`).
+  (Aynx 세션 도구의 타일 토큰은 그 파일 옆의 0600 파일 · 같은 파일의 한 줄에만 있고 export 폴백에는 싣지 않는다 — 이 절 끝.)
   **로컬 PTY 타일은 모두 같은 신호 전용 토큰을 받고, MCP 토큰은 로컬 셸 타일(셸 통합 감싸개가 있는 셸 — PowerShell · Git Bash · 셸 통합 켬)과
   AI 타일 — 타일마다 따로**(타일 토큰 · 서버 전역 토큰은 `mcp.json` 에 남되 조율 도구는 `not-a-tile`) 받는다(평범한 셸에서 친 `claude` 도
   신호를 보내게 · 그 `claude` · `codex` 가 AI 타일과 같은 추가 인자 · MCP · `--no-daemon` 을 받게 — GUI Rust 가 열 때 쓰는 타일
@@ -266,6 +268,29 @@
   채팅 모양 AI 타일은 신호 · 권한 결정 토큰이 없다(상태 · 권한은 구조화 통로로).
   **agy(Antigravity) 훅은 로컬만** — 이 PC 의 `~/.gemini/config/hooks.json` 에 사람이 [설치] 를 눌렀을 때만 쓰고(신호 전용 · 권한 훅 없음),
   원격 훅 · PATH 심 · 원격 프로젝트 · 호스트별 인자에는 agy 가 없다(`agent_args::remote_agent` · `agent_hooks` 의 원격 명령은 거절).
+- **원격 채팅 타일(Claude · Codex — 사람이 연 채팅 모양 AI 타일 · CLI 는 원격 호스트에서 돈다)은 그 프로세스 세대의 채팅 타일 토큰([전문 9](#inv-9) · 종류 `tile`)을 받는다**
+  (2026-12-11 사용자 결정 — 범위는 로컬 채팅 타일과 같다). 값은 세션 서버가 SFTP 로 쓴 원격 실행 폴더(`~/.config/aynx/chat/<채팅>/<실행>/` — 폴더 0700 · 파일 0600 ·
+  Claude `mcp.json` 은 준비 뒤 · Codex `env` 는 중계가 읽은 뒤 곧바로 지운다)와 그 원격 CLI 프로세스의 환경에만 있고, 실행 인자 · 장부 · 로그 · 프런트 · 원격 창에는 없다.
+  길은 앱이 건 `-R`(양쪽 끝 루프백 — 신호와 같은 포워드 · 같은 리스너의 `/mcp` 갈래)뿐이다. **그 전송로가 끊기는 순간 토큰을 거둔다** — 원격에서 이어 도는 프로세스는
+  Aynx MCP 없이 돌고, 쉬는 때 다음 보내기가 새 세대(새 토큰)로 다시 띄운다. 사람이 고른 외부 MCP · 신호 전용 토큰 · 권한 결정 토큰은 싣지 않는다. 원격 계정(같은
+  사용자 · root)은 그 토큰을 읽을 수 있다 — 전문 9 의 "같은 계정 안의 보안 경계가 아니다" 가 원격 계정에도 그대로다.
+  끊긴 원격 채팅 타일의 자동 다시 붙기는 사람의 열기가 묻지 않고 쓰는 자격(키 · ssh-agent · 열린 볼트의 값)만 쓰고, 호스트 키 · 비밀번호 · 암호구를
+  물어야 하면 서버가 묻지 않고 멈춰 사람의 [다시 연결](열기와 같은 관문)을 기다린다(헤드리스 위임 규칙 `SharedCreds::unattended` 는 쓰지 않는다) →
+  [docs/log/2026-12-11-remote-chat-tile-design.md](log/2026-12-11-remote-chat-tile-design.md).
+- **원격 AI 터미널(신호가 선 원격 SSH 터미널 타일 — 앱이 claude · codex 를 띄운 타일 · 에이전트 활성화 호스트에서 손으로 친 `claude` · `codex` · 앱이 열거나
+  다시 붙은 tmux 포함)은 그 타일의 타일 토큰([전문 9](#inv-9) — 로컬 AI 터미널과 같은 종류 · 같은 범위 · 조율 없음)으로 Aynx 세션 도구를 받는다**
+  (2026-12-12 사용자 결정). 판정은 세션 서버 `ssh/open.rs` `remote_mcp_agents` 한 곳 — 신호를 받는 타일 가운데 빠른 접속을 빼고 로컬 AI 타일과 같은
+  설정 판정(`[ai] mcp_sessions_*`)을 지난 에이전트만이고, **헤드리스 위임 접속 · agy · WSL 에는 없다**(호스트 AI 권한은 받는 판정에 들지 않는다 — 읽는 범위는
+  도구가 따로 본다). 토큰은 신호 토큰 · `-R` 포워드 · 신호 파일 쓰기가 다 선 뒤에만 서버 안에서 뽑고 그 SSH 세션 회차에 묶는다(파일을 못 쓰면 그 자리에서 거둔다).
+  값은 세션 서버가 SFTP 로 쓴 원격 파일에만 있다 — Claude 는 `~/.config/aynx/signal/<스트림>.mcp.json`(0600 · 접속마다 원자 교체 · `--mcp-config` 로 그 경로만
+  넘기고 `--strict-mcp-config` 는 쓰지 않는다), Codex 는 같은 스트림 `.env` 의 한 줄(PATH 심이 `eval` · 소스 없이 읽어 그 CLI 프로세스 환경에만 넣고,
+  심 없는 호스트의 autorun 은 그 한 명령 앞의 `sed` 로 읽는다 — `-c` 에는 토큰 변수 이름만)과 그 원격 CLI 프로세스의 환경 · 설정. 셸 export · 실행 인자 · 장부 ·
+  로그 · `Debug` · 프런트 · 이 PC 의 영속 파일에는 없고, 셸은 여전히 스트림 id 만 안다. 길은 앱이 건 `-R`(양쪽 끝 루프백 — 신호와 같은 포워드 · 같은 리스너의
+  `/mcp` 갈래)뿐이다. **그 전송로가 끊기거나 셸이 끝나는 순간 토큰을 먼저 거두고**(`finish_exit`) 타일을 닫으면 거둔 뒤 원격 파일도 지운다(전송로가 살아 있을 때만
+  닿는다 — 최선). 다시 붙으면 새 토큰 · 새 파일이고, 스트림 이어받기(tmux "실행 중인 세션")도 같은 길로 새 토큰을 쓴다. **알고 받은 한계** — 파일은 접속해 있는
+  동안 원격에 남아 같은 계정(과 root)의 프로세스가 읽을 수 있고(전문 9 의 "같은 계정 안의 보안 경계가 아니다"), 끊기기 전에 떠 있던 CLI 는 죽은 토큰을 쥔 채
+  남아 세션 도구를 잃는다(앱은 PTY 에 쓰지 않는다 — 다시 띄우면 켜진다는 알림 하나만 띄운다) →
+  [docs/log/2026-12-11-remote-chat-tile-design.md](log/2026-12-11-remote-chat-tile-design.md) "원격 AI 터미널 Aynx MCP (12-12)".
 
 <a id="inv-12"></a>
 ## 12. 에이전트 포워딩

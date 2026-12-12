@@ -16,10 +16,13 @@ const SRC: &str = include_str!("side_chat.rs");
 const CORE_MOD: &str = include_str!("chat_proc/mod.rs");
 const CORE_IO: &str = include_str!("chat_proc/io.rs");
 const CORE_SPAWN: &str = include_str!("chat_proc/spawn.rs");
-const CORE: [(&str, &str); 3] = [
+/// 원격 채팅 타일의 몸 — 같은 코어의 둘째 띄우기(원격 중계). 같은 강도로 본다.
+const CORE_REMOTE: &str = include_str!("chat_proc/remote.rs");
+const CORE: [(&str, &str); 4] = [
     ("src/server/chat_proc/mod.rs", CORE_MOD),
     ("src/server/chat_proc/io.rs", CORE_IO),
     ("src/server/chat_proc/spawn.rs", CORE_SPAWN),
+    ("src/server/chat_proc/remote.rs", CORE_REMOTE),
 ];
 
 /// `fn name(` 의 몸(다음 최상위 `\n}` 까지).
@@ -65,9 +68,15 @@ fn side_chat_spawns_only_from_the_send_op() {
     assert_eq!(CORE_SPAWN.matches("os::spawn_in_job(").count(), 1);
     assert!(body_of(CORE_SPAWN, "pub(crate) fn start<")
         .contains("os::spawn_in_job(&l.exe, &turn::quote_argv(&l.argv), &l.cwd, &l.env, os::Stdin::Pipe)"));
-    for (name, src) in [CORE[0], CORE[1]] {
+    for (name, src) in [CORE[0], CORE[1], CORE[3]] {
         assert!(!src.contains("spawn_in_job"), "{name}");
     }
+    // 원격 띄우기를 부르는 곳 = 채팅 타일의 원격 주인 하나 · 중계의 `start` 글자를 짓는 곳 = 원격 띄우기 하나.
+    let remote: Vec<String> = sources().into_iter().filter(|(_, s)| s.contains("chat_proc::start_remote(")).map(|(n, _)| n).collect();
+    assert_eq!(remote, vec!["src/server/chat_tile/remote.rs".to_string()]);
+    let relay_start: Vec<String> = sources().into_iter().filter(|(_, s)| s.contains("cmd::start(")).map(|(n, _)| n).collect();
+    assert_eq!(relay_start, vec!["src/server/chat_proc/remote.rs".to_string()]);
+    assert_eq!(CORE_REMOTE.matches("cmd::start(").count(), 1);
     // 코어의 띄우기를 부르는 곳 = 사이드 채팅 표의 `spawn` 하나(단계 2 에 프로듀서 레지스트리가 더해진다 — 이 목록과 함께 고친다).
     assert_eq!(SRC.matches("chat_proc::start(").count(), 1);
     assert!(body_of(SRC, "fn spawn(").contains("chat_proc::start(chat, st, proc, l)"));
@@ -200,6 +209,10 @@ fn side_chat_stdin_only_human() {
     assert_eq!(CORE_SPAWN.matches("= tx.send(").count(), 1, "stdin 쓰기 스레드로 가는 줄은 악수 하나");
     assert!(!CORE_SPAWN.contains("stdin.send("));
     assert!(CORE_SPAWN.contains("for line in adapter.handshake() {"));
+    // 원격 띄우기도 같다 — 악수 하나만 전송기로 · 그 뒤의 줄은 `apply` 의 전송기 하나(inbox 쓰기 스레드가 번호 순서로 옮긴다)
+    assert_eq!(CORE_REMOTE.matches("= tx.send(").count(), 1, "원격 inbox 로 가는 줄도 악수 하나");
+    assert!(!CORE_REMOTE.contains("stdin.send("));
+    assert!(body_of(CORE_REMOTE, "pub(crate) fn start_remote<").contains("for line in adapter.handshake() {"));
     for (name, src) in CORE {
         assert!(!src.contains(".encode_") && !src.contains("link_header"), "{name} 가 사람 글 · 결정을 짓는다");
     }
@@ -309,6 +322,16 @@ fn side_chat_env_uses_tile_scrub() {
         }
     }
     assert_eq!(CORE_SPAWN.matches("l.env").count(), 1, "환경은 생성에 그대로 하나");
+    // 원격 띄우기의 환경은 주인이 지은 `env` 파일 글자 그대로 — 그 글자를 짓는 곳은 채팅 타일의 `prepare_remote` 하나다.
+    assert_eq!(CORE_REMOTE.matches("l.env").count(), 1, "원격 환경도 그대로 하나");
+    let launch = std::fs::read_to_string("src/server/chat_tile/launch.rs").unwrap().replace("\r\n", "\n");
+    assert_eq!(body_of(&launch, "pub(super) fn prepare_remote(").matches("remote_chat::env_body(").count(), 1);
+    let bodies: Vec<String> = sources().into_iter().filter(|(_, s)| s.contains("env_body(")).map(|(n, _)| n).collect();
+    assert_eq!(bodies, vec!["src/remote_chat.rs".to_string(), "src/server/chat_tile/launch.rs".to_string()]);
+    let tile_remote = std::fs::read_to_string("src/server/chat_tile/remote.rs").unwrap();
+    for bad in ["headless_env(", "set_var", "std::env::vars", "env_clear"] {
+        assert!(!tile_remote.contains(bad), "chat_tile/remote.rs: {bad}");
+    }
     // 공용 정화가 실제로 걷는다(Aynx 토큰 · 세션 표지 — 대소문자 무관).
     let mut inherited: Vec<(String, String)> =
         crate::pty::scrub_env_names().map(|n| (n.to_ascii_lowercase(), "inherited".to_string())).collect();

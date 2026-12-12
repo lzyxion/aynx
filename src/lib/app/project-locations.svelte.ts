@@ -16,8 +16,13 @@ import { auxProjectLocations, focusAuxTile } from "./workspace-status.svelte.js"
 import { currentWorkspaceId, switchWorkspace, workspaceList, workspacePlacement, workspaceMainWindow } from "./workspaces.svelte.js";
 
 export function paneProjectLocation(pane: PaneSpec, projectFolder?: string): { host: string | null; folder: string | null; remoteHome: string | null } | null {
-  // 채팅 잎은 로컬 터미널 타일로 보고 같은 판정을 받는다
-  if (pane.kind === "chat") return pane.chat ? paneProjectLocation({ ...pane, kind: "local", cwd: pane.chat.cwd }, projectFolder) : null;
+  // 채팅 잎은 터미널 타일로 보고 같은 판정을 받는다(원격 채팅 타일은 그 호스트의 SSH 타일)
+  if (pane.kind === "chat") {
+    if (!pane.chat) return null;
+    const host = pane.chat.host;
+    const as: PaneSpec = host ? { ...pane, kind: "ssh", alias: host.alias, adhoc: host.adhoc, cwd: pane.chat.cwd } : { ...pane, kind: "local", cwd: pane.chat.cwd };
+    return paneProjectLocation(as, projectFolder);
+  }
   if (pane.adhoc || !["local", "ssh", "start", "localfs", "sftp", "doc", "image", "branches", "diff"].includes(pane.kind)) return null;
   if (pane.kind === "start" && !pane.startProject) return null;
   const host = pane.startProject?.host ?? ((pane.kind === "ssh" || pane.kind === "sftp" || ((pane.kind === "doc" || pane.kind === "image") && pane.alias)) ? pane.alias ?? null : null);

@@ -67,7 +67,8 @@ English · [한국어](features.ko.md)
 
 **AI agents**
 - Claude Code and Codex tiles show hook-driven status on local and SSH sessions.
-- Chat form is on by default. On the main PC, switch a local Claude Code or Codex tile between terminal and chat to continue the same conversation. New AI tiles open in terminal form by default.
+- Chat form is on by default. On the main PC, switch a local or SSH Claude Code or Codex tile (tmux included) between terminal and chat to continue the same conversation. New AI tiles open in terminal form by default.
+- Chat tiles also run Claude Code and Codex on SSH hosts. The turn keeps running on the host when the connection drops or the app quits, and the tile picks it up when it reconnects or you open the chat again. Aynx MCP tools work there too.
 - Antigravity (`agy`) as a third agent on this PC (experimental): terminal tiles, chat tiles, side chat, past conversations list, and usage/limits view. Not in orchestration or on remote hosts.
 - Chat tiles show permission requests and questions as cards. In terminal tiles, answer in the CLI or use a configured messenger bridge for supported permission requests.
 - Side chat dock with session chips, image attachments, source chips and a per-chat permission mode (Manual · Auto), on the desktop and in remote windows.

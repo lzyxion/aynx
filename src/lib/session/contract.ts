@@ -82,6 +82,10 @@ export interface SessionHandle {
   /** 창 이관 재부착에서만 — 첫 바이트가 Rust 출력 꼬리 링(`output.rs` `TailRing`)에서 갖는 오프셋. 새 열림의 채널은 0 에서 시작한다 */
   readonly outputStart?: number;
   readonly lease?: SessionLease;
+  /** SSH 만 — 이 열기가 원격 AI 터미널에 Aynx 세션 도구를 실었나(깃발뿐 · 토큰 없음) */
+  readonly sessionTools?: boolean;
+  /** 에이전트 활성화 호스트라 손으로 다시 띄운 CLI 도 세션 도구를 받나 */
+  readonly sessionToolsOnRestart?: boolean;
   readonly replayEnd?: number;
   readonly overrunBytes?: number;
   /** 떨어진 세션에 붙었을 때만(로컬) — 붙기 전 PTY 크기, 곧 재생분이 쓰인 화면 크기 */

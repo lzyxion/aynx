@@ -895,10 +895,59 @@ pub async fn agent_session_remote_launch_spec(
     mode: String,
 ) -> Result<LaunchSpec, String> {
     let t = local::listed_target(&agent)?;
+    if mode == "resume" {
+        let (a, g, c) = (alias.clone(), agent.clone(), id.clone());
+        let left = tokio::task::spawn_blocking(move || crate::server::chat_tile::remote_conv_left(&a, &g, &c)).await.unwrap_or(false);
+        if left {
+            return Err(crate::errors::with_reason(
+                crate::errors::REMOTE_CHAT_LEFT,
+                tr!(ko: "이 대화는 원격에서 아직 돌고 있습니다", en: "This conversation is still running on the remote host"),
+            ));
+        }
+    }
     with_hosts(|h| match h.get(&key_of(&alias)) {
         Some(c) => launch_from_cache(c, t, &id, &mode),
         None => Err(tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation")),
     })
+}
+
+/// 원격 채팅 타일 → SSH 터미널 전환의 이어 하기 줄 — 목록 캐시를 거치지 않는다. 폴더는 그 채팅 타일이 원격에서 확인한 cwd 이고
+/// 명령은 캐시 길과 같은 `resume_argv` 고정 조립이다(대화 id 는 모양 검사 뒤 소문자로만).
+pub(crate) fn resume_at(t: &'static SessionTarget, id: &str, cwd: &str) -> Result<LaunchSpec, String> {
+    if !(t.id_ok)(id) {
+        return Err(
+            tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed"),
+        );
+    }
+    if !clean_path(cwd) {
+        return Err(
+            tr!(ko: "대화의 폴더가 올바르지 않습니다: {cwd}", en: "The conversation's folder is not valid: {cwd}"),
+        );
+    }
+    Ok(LaunchSpec {
+        cwd: cwd.to_string(),
+        command: local::join_argv(&(t.resume_argv)(&id.to_ascii_lowercase()))?,
+    })
+}
+
+/// 닫은 채팅 타일의 턴이 원격에 남은 대화 — 장부만 읽는다(원격에 묻지 않는다 · 대화 id 와 CLI 이름뿐).
+#[tauri::command]
+pub async fn agent_sessions_remote_left(alias: String) -> Vec<serde_json::Value> {
+    tokio::task::spawn_blocking(move || crate::server::chat_tile::remote_left_convs(&alias))
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(agent, id)| serde_json::json!({ "agent": agent, "id": id }))
+        .collect()
+}
+
+#[tauri::command]
+pub async fn agent_session_remote_resume_spec(
+    agent: String,
+    id: String,
+    cwd: String,
+) -> Result<LaunchSpec, String> {
+    resume_at(local::listed_target(&agent)?, &id, &cwd)
 }
 
 // ── 3. 전체 사용량 읽기 — 사람이 누를 때만 ──
@@ -1281,6 +1330,18 @@ pub async fn agent_conversation_transcript_remote(
             .and_then(|c| conversation_path(c, t.id, &conv))
     })
     .ok_or_else(|| tr!(ko: "그 대화를 찾지 못했습니다", en: "Could not find that conversation"))?;
+    transcript_window(handle, t, path, before, limit).await
+}
+
+/// 기록 한 쪽 — 경로는 부르는 쪽이 서버 목록 · 찾기에서 얻은 것만(화면이 넘긴 경로가 아니다). 창을 넓혀 가며 읽는다.
+pub(crate) async fn transcript_window(
+    handle: impl Into<crate::ssh::ExecHandle>,
+    t: &SessionTarget,
+    path: String,
+    before: Option<u64>,
+    limit: Option<usize>,
+) -> Result<crate::agent_transcript::TranscriptPage, String> {
+    let handle: crate::ssh::ExecHandle = handle.into();
     let limit = limit.unwrap_or_else(crate::agent_transcript::default_limit);
     let mut window = VIEW_WINDOW_FIRST;
     loop {
@@ -1454,6 +1515,102 @@ pub async fn agent_conversation_title_remote(
     }
     let (got, complete) = parse_fetch(&n, &r.stdout);
     title_from_fetch(t, &conv, &items, got, complete)
+}
+
+// ── 6. 원격 채팅 타일(세션 서버) — 대화 하나의 파일 · 기록된 폴더, 캐시 없이 ──
+// 제목과 같은 찾기 · 같은 검증을 지난다. 세션 서버에는 목록 캐시(`HOSTS`)가 없다.
+
+/// `(파일 경로, 기록된 cwd)` — 없으면 `Ok(None)`. `id` 는 [`SessionTarget::id_ok`] 를 지난 것이어야 한다.
+pub(crate) async fn conversation_on(
+    handle: impl Into<crate::ssh::ExecHandle>,
+    t: &SessionTarget,
+    id: &str,
+) -> Result<Option<(String, String)>, String> {
+    if !(t.id_ok)(id) {
+        return Err(tr!(ko: "대화 id 모양이 올바르지 않습니다", en: "The conversation id is malformed"));
+    }
+    let handle: crate::ssh::ExecHandle = handle.into();
+    let conv = id.to_ascii_lowercase();
+    let r = crate::ssh::run_exec_bytes(handle.clone(), title_find_command(t, &conv), CHECK_TIMEOUT, TITLE_FIND_MAX_BYTES).await;
+    if let Some(e) = exec_failure(&r, CHECK_TIMEOUT.as_secs()) {
+        return Err(e);
+    }
+    let listing = parse_listing(&String::from_utf8_lossy(&r.stdout))
+        .ok_or_else(|| tr!(ko: "서버의 대화 목록을 읽지 못했습니다", en: "Could not read the server's conversation list"))?;
+    let items: Vec<(Listed, FetchItem)> = title_items(&listing, t, &conv).into_iter().filter(|(f, _)| f.agent != "index").collect();
+    if items.is_empty() {
+        return Ok(None);
+    }
+    let n = nonce();
+    let fetch: Vec<FetchItem> = items.iter().map(|(_, it)| it.clone()).collect();
+    let bound: u64 = fetch.iter().map(item_bound).sum::<u64>() + 4096;
+    let r = crate::ssh::run_exec_bytes(handle, fetch_command(&n, &fetch), CHECK_TIMEOUT, usize::try_from(bound).unwrap_or(usize::MAX)).await;
+    if let Some(e) = exec_failure(&r, CHECK_TIMEOUT.as_secs()) {
+        return Err(e);
+    }
+    let (mut got, complete) = parse_fetch(&n, &r.stdout);
+    for (i, (f, it)) in items.iter().enumerate() {
+        let part = got.remove(&i).unwrap_or_default();
+        if !fetched_whole(it, &part) {
+            continue;
+        }
+        if let (Some(p), _) = parse_fetched(f, part) {
+            if p.id.eq_ignore_ascii_case(&conv) {
+                return Ok(Some((f.path.clone(), p.cwd)));
+            }
+        }
+    }
+    if complete {
+        Ok(None)
+    } else {
+        Err(tr!(ko: "서버에서 대화를 다 받지 못했습니다", en: "Could not receive the conversation from the server"))
+    }
+}
+
+/// 원격 채팅 타일의 기록 파일 찾기 — 목록과 같은 출력 꼴(`parse_listing`). Claude 는 `<id>.jsonl` · Codex 는 이름에 id 가 든 롤아웃 전부
+/// (되감기 조각 `…<id>_<조각 id>.jsonl` 포함 — 제목 찾기의 무늬는 조각을 못 본다). `id` 는 [`SessionTarget::id_ok`] 를 지난 소문자여야 한다.
+pub(crate) fn record_find_command(t: &SessionTarget, id: &str) -> String {
+    if t.id != "codex" {
+        return title_find_command(t, id);
+    }
+    let script = format!(
+        r#"{LIST_PRELUDE}if [ -d "$X" ]; then L x "$X" -mindepth 4 -maxdepth 4 -name 'rollout-*{id}*.jsonl'; fi | LC_ALL=C sort -k3,3 -rn | head -n {RECORD_FILES_MAX}
+exit 0"#
+    );
+    format!("sh -c {}", crate::ssh::sh_quote(&script))
+}
+
+/// 한 대화의 되감기 조각 상한(로컬 `agent_sessions::codex_files_of` 와 같다).
+const RECORD_FILES_MAX: usize = 64;
+
+/// Claude 기록에 대화 되감기 표지가 있나 — 끝 코드 0 = 있음 · 1 = 없음(서버에서 훑는다 · 본문은 오지 않는다).
+pub(crate) fn rewound_command(path: &str) -> String {
+    let script = format!("grep -q -F -e {} -- {}", crate::ssh::sh_quote(r#""rewound":true"#), crate::ssh::sh_quote(path));
+    format!("sh -c {}", crate::ssh::sh_quote(&script))
+}
+
+/// [`record_find_command`] 의 답 → 그 대화의 파일(경로 · 크기). Claude 는 이름이 꼭 맞는 것 하나(최신) · Codex 는 이름에 id 가 든 것 전부.
+pub(crate) fn record_files(out: &str, t: &SessionTarget, id: &str) -> Vec<(String, u64)> {
+    let Some(listing) = parse_listing(out) else { return Vec::new() };
+    let want = format!("{id}.jsonl");
+    let mut files: Vec<(String, u64)> = listing
+        .files
+        .iter()
+        .filter(|f| f.agent == t.id)
+        .filter(|f| {
+            let name = file_name(&f.path).to_ascii_lowercase();
+            if t.id == "codex" {
+                name.contains(id)
+            } else {
+                name == want
+            }
+        })
+        .map(|f| (f.path.clone(), f.size))
+        .collect();
+    if t.id != "codex" {
+        files.truncate(1);
+    }
+    files
 }
 
 #[cfg(test)]

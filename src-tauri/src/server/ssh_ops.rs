@@ -48,6 +48,7 @@ pub(crate) fn is_ssh_op(op: &str) -> bool {
             | "tmux_runs"
             | "tmux_tiles"
             | "tmux_ended"
+            | "tmux_switch_facts"
     )
 }
 
@@ -113,6 +114,12 @@ struct Runs {
 #[derive(Deserialize)]
 struct Ended {
     alias: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct SwitchFacts {
+    session: u32,
     name: String,
 }
 
@@ -184,6 +191,11 @@ pub(crate) async fn handle(op: &str, mut b: Value, ctx: &ConnCtx) -> Result<Valu
             let a: Ended = body(b)?;
             crate::tmux_runs::forget(a.alias, a.name).await;
             Ok(Value::Null)
+        }
+        // 판 59 — 원격 터미널 → 채팅 전환의 tmux 재료(장부 · 클라이언트 · 창). 끄기는 하지 않는다(`ssh_tmux_kill` 이 따로).
+        "tmux_switch_facts" => {
+            let a: SwitchFacts = body(b)?;
+            Ok(crate::tmux_runs::switch_facts(a.session, a.name).await)
         }
         // 그 세션의 호스트에 붙은 이 앱 타일마다 tmux 이름 하나 — 타일 머리줄 tmux 메뉴의 끄기 확인이 "다른 클라이언트" 에서 뺀다.
         "tmux_tiles" => {
@@ -519,7 +531,7 @@ mod tests {
     #[test]
     fn ssh_ops_have_grades() {
         use super::super::ipc::frame::{check_grade, required_grade};
-        for op in ["ssh_exec", "ssh_exec_cancel", "headless_open", "headless_close", "chan_open", "chan_close", "ssh_copy_id", "tmux_runs", "tmux_ended"] {
+        for op in ["ssh_exec", "ssh_exec_cancel", "headless_open", "headless_close", "chan_open", "chan_close", "ssh_copy_id", "tmux_runs", "tmux_ended", "tmux_switch_facts"] {
             assert!(is_ssh_op(op), "{op}");
             assert_eq!(required_grade(op), Some(Grade::Write), "{op}");
             assert!(check_grade(op, Grade::Read).is_err(), "{op}");

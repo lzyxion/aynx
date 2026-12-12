@@ -143,6 +143,15 @@ describe("채팅 모양 AI 타일의 이유 코드", () => {
     }
   });
 
+  it("원격 채팅 타일 낱말 — 표에 있고 대괄호를 뗀다 · 서로 오인하지 않는다", () => {
+    const codes = ["remote-disconnected", "remote-relay", "remote-attach-dir", "remote-read", "file-upload", "not-remote", "bad-cli"] as const;
+    for (const code of codes) {
+      expect(REASONS).toContain(code);
+      expect(stripReason(`[${code}] remote`)).toBe("remote");
+      for (const other of codes) expect(hasReason(`[${code}] remote`, other)).toBe(other === code);
+    }
+  });
+
   it("압축 · 스킬 다섯 — 표에 있고 대괄호를 뗀다", () => {
     for (const code of ["turn-running", "not-started", "nothing-to-compact", "bad-instructions", "bad-skill"] as const) {
       expect(REASONS).toContain(code);

@@ -1016,6 +1016,12 @@ describe("menuItemsFor — 폰의 머리줄 줄들(`phone` · 10-20)", () => {
     expect(rows[0]).toMatchObject({ disabled: true, title: ko("pane.switch.busy") });
   });
 
+  it("원격 SSH AI 타일은 채팅 전환 줄이 선다(폴더 줄은 없다)", () => {
+    const rows = menuItemsFor("ssh", { ...off, solo: true, phone: { flip: "ok" } }, ko);
+    expect(rows.slice(0, 2).map(rowId)).toEqual(["flip", "branches"]);
+    expect(rows[0]).toMatchObject({ label: ko("pane.switch.toChat"), icon: "conversations" });
+  });
+
   it("전환을 숨긴 채팅 타일도 폴더 · 브랜치 줄이 선다", () => {
     const rows = menuItemsFor("chat", { ...off, solo: true, phone: { flip: "hidden" } }, ko);
     expect(rows.slice(0, 3).map(rowId)).toEqual(["files", "branches", "convo"]);

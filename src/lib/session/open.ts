@@ -91,6 +91,10 @@ export interface SshOpened {
   id: number;
   tmux: string | null;
   lease: SessionLease;
+  /** 원격 AI 터미널에 Aynx 세션 도구를 실었나 — 값은 원격 파일에만 있고 여기엔 깃발뿐이다(전문 11) */
+  mcp?: boolean;
+  /** 에이전트 활성화 호스트 — 다시 띄운 CLI 도 세션 도구를 받는다 */
+  shim?: boolean;
 }
 
 /** `tmuxName` 은 재접속 힌트다 — 백엔드는 있으면 그 이름으로 `-A -D`, 없으면 비어 있는 다음 번호로 `-A` 를 쓴다 */
@@ -449,7 +453,7 @@ export async function openSession(pane: PaneSpec, opts: OpenOptions): Promise<Se
         opts.tmuxAttachOnly,
       ),
     );
-    return makeHandle(
+    const handle = makeHandle(
       pane.kind,
       opened.id,
       opts.onExit,
@@ -458,6 +462,9 @@ export async function openSession(pane: PaneSpec, opts: OpenOptions): Promise<Se
       watch,
       opened.lease ?? undefined,
     );
+    return opened.mcp === true
+      ? Object.assign(handle, { sessionTools: true, sessionToolsOnRestart: opened.shim === true })
+      : handle;
   }
   const {
     opened: { id, shell, lease },

@@ -16,7 +16,9 @@ import {
   type TierView,
   type TurnSpeedWire,
 } from "$lib/side-chat-api";
-import type { ChatTileCli } from "$lib/session/spec";
+import type { ChatTileCli, ChatTileHost } from "$lib/session/spec";
+import type { SshGateCreds } from "$lib/session/ssh-gates";
+import type { TranscriptPage } from "$lib/context";
 
 /** 서버 `ID_PREFIX` 와 같은 값 */
 export const CHAT_TILE_PREFIX = "ct-";
@@ -75,6 +77,8 @@ export interface ChatTileSnapshot {
   steer?: boolean;
   /** 턴 중에 받아 둔 사람 글(보낸 순서) — 옛 서버는 칸이 없다 */
   queued?: ChatTileQueuedWire[];
+  /** 판 57 — 원격 항목의 호스트 별칭 · 길이 살았나. `null` = 이 PC · 옛 서버는 칸이 없다. 판 58 — `detached` = 길이 끊겼고 원격 CLI 는 돈다 */
+  remote?: { host: string; link: boolean; detached?: boolean } | null;
 }
 
 /** 받아 둔 사람 글 — `files` = 첨부 이름 */
@@ -155,6 +159,8 @@ export interface ChatTileRow {
   forkFrom?: string | null;
   subs: number;
   detached: boolean;
+  /** 판 57 — 원격 호스트에서 도는 항목 · 옛 서버는 칸이 없다 */
+  remote?: boolean;
 }
 
 export interface ChatTileEvent {
@@ -170,8 +176,7 @@ export type ChatTileMode =
   | { kind: "resume"; conv: string; handoffStream?: string }
   | { kind: "fork"; from: string; cwd: string | null };
 
-/** 서버 표에 세우기만 한다 — 첫 보내기가 띄운다 */
-export function chatTileOpen(a: {
+export interface ChatTileOpenArgs {
   chat: string;
   cli: ChatTileCli;
   model: string;
@@ -183,8 +188,47 @@ export function chatTileOpen(a: {
   collabMode?: string | null;
   /** Codex 속도 등급 — 옛 서버는 칸을 버린다 */
   tier?: string | null;
-}): Promise<ChatTileSnapshot> {
-  return invoke("chat_tile_open", {
+  /** 원격 채팅 타일(판 57) — 판이 낮으면 Rust 프록시가 `[server-outdated]` 로 거절한다(이 PC 에 띄우지 않는다) */
+  host?: ChatTileHost | null;
+}
+
+/** SSH 관문의 사람 답이 필요한 실패 — 서버가 `ssh-open` 의 JSON 글을 그대로 올린다. 터미널 SSH 열기의 거절과 같은 꼴로 되돌린다 */
+const GATE_KINDS = new Set(["host_key_unknown", "host_key_changed", "unknown", "changed", "passphrase_required", "password_required", "auth", "other"]);
+
+export function chatTileGateError(e: unknown): unknown {
+  if (typeof e !== "string" || !e.startsWith("{")) return e;
+  try {
+    const v: unknown = JSON.parse(e);
+    if (v && typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      const tag = typeof o.kind === "string" ? o.kind : typeof o.status === "string" ? o.status : "";
+      if (GATE_KINDS.has(tag)) return v;
+    }
+  } catch {
+    // 관문 글이 아니다
+  }
+  return e;
+}
+
+/**
+ * 서버 표에 세우기만 한다 — 첫 보내기가 띄운다. 원격이면 서버가 길을 빌리고 중계를 깐다 — 관문 답은 `ssh`(한 번의 시도에만 ·
+ * 부르는 쪽이 `runSshGates` 로 돈다). 관문 거절은 객체로, 나머지는 서버 글 그대로 던진다.
+ */
+function gateBody(ssh?: SshGateCreds): Record<string, unknown> | null {
+  return ssh
+    ? {
+        hostKeyDecision: ssh.hostKeyDecision,
+        password: ssh.password,
+        passphrase: ssh.passphrase,
+        passphraseFor: ssh.passphraseFor,
+        declinedKeys: ssh.declinedKeys,
+      }
+    : null;
+}
+
+export function chatTileOpen(a: ChatTileOpenArgs, ssh?: SshGateCreds): Promise<ChatTileSnapshot> {
+  const remote = a.host ? { host: a.host.alias, adhoc: a.host.adhoc ?? null, ssh: gateBody(ssh) } : {};
+  const opened = invoke<ChatTileSnapshot>("chat_tile_open", {
     chat: a.chat,
     cli: a.cli,
     model: a.model,
@@ -193,7 +237,19 @@ export function chatTileOpen(a: {
     permMode: a.permMode ?? null,
     collabMode: a.collabMode ?? null,
     tier: a.tier ?? null,
+    ...remote,
   });
+  return a.host ? opened.catch((e: unknown) => Promise.reject(chatTileGateError(e))) : opened;
+}
+
+/** 끊긴 원격 항목의 [다시 연결](판 58) — 관문 답은 열기와 같은 칸 · 관문 거절은 객체로, 나머지는 서버 글 그대로 던진다 */
+export function chatTileConnect(chat: string, ssh?: SshGateCreds): Promise<ChatTileSnapshot> {
+  return invoke<ChatTileSnapshot>("chat_tile_connect", { chat, ssh: gateBody(ssh) }).catch((e: unknown) => Promise.reject(chatTileGateError(e)));
+}
+
+/** 원격 항목의 기록 한 쪽 — 서버가 쥔 대화만 읽는다(대화 id · 경로를 싣지 않는다). 대화가 아직 없으면 `null` */
+export function chatTileTranscriptRemote(chat: string, before: number | null, limit?: number): Promise<TranscriptPage | null> {
+  return invoke("chat_tile_transcript_remote", { chat, before, limit: limit ?? null });
 }
 
 /** 사람이 보낸 글 · 사람이 붙인 앱 첨부 자리의 경로만 — `clientId` = 중복 제거 열쇠 · `skills` = 사람이 고른 Codex 스킬 이름(경로는 싣지 않는다) */

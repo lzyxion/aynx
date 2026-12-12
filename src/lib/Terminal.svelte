@@ -141,6 +141,8 @@
   import { attachReplayMute } from "$lib/term/replay-mute";
   import { replayResize, replaySplitAt } from "$lib/term/replay-split";
   import { LOST_NOTICE_MS, dismissesLostNotice, lostNoticeOf, type LostNotice } from "$lib/term/lost-notice";
+  import { agentAtDrop, liveRemoteAgent, remoteToolsNotice, trackRemoteAgent, type RemoteAgentSeen, type RemoteToolsAgent } from "$lib/term/remote-tools-notice";
+  import { toast as appToast } from "$lib/toast.svelte";
   import { registerTermActions } from "$lib/term-actions";
   import {
     claimSizeOnAttach,
@@ -642,6 +644,12 @@
   });
 
   let reconnect = $state<Reconnect | null>(null);
+  /** 끊긴 때 살아 있던 원격 CLI — 다시 붙으면 세션 도구 알림 하나(`term/remote-tools-notice.ts`) */
+  let droppedAgent: RemoteToolsAgent | null = null;
+  let agentSeen: RemoteAgentSeen | null = null;
+  $effect(() => {
+    agentSeen = trackRemoteAgent(agentSeen, liveRemoteAgent(pane.kind, isLiveAgentPane(pane), agentKindOf(pane)), Date.now());
+  });
 
   let deferred = $state<Deferred | null>(null);
   let unconnect: (() => void) | null = null;
@@ -1783,6 +1791,8 @@
         : tr("pane.notice.dropped"),
       "33",
     );
+    // 끊긴 순간의 CLI — 서버가 그 타일 토큰을 이미 거뒀다. 여러 번 실패해도 처음 끊긴 때의 것을 쥔다.
+    droppedAgent ??= agentAtDrop(liveRemoteAgent(pane.kind, isLiveAgentPane(pane), agentKindOf(pane)), agentSeen, Date.now());
     reconnect = {
       attempt: 0,
       secondsLeft: 0,
@@ -1825,6 +1835,9 @@
       clearTimers();
       reconnect = null;
       notice(tr("pane.notice.reconnected.new"));
+      const tools = remoteToolsNotice(droppedAgent, session?.sessionTools, session?.sessionToolsOnRestart, pane.alias ?? "", tr);
+      droppedAgent = null;
+      if (tools) appToast.info(tools);
       if (active) term?.focus();
       return;
     }
@@ -1860,6 +1873,7 @@
   function stopReconnect(message: string, sgr = "90") {
     clearTimers();
     reconnect = null;
+    droppedAgent = null;
     notice(message, sgr);
     ended = { connecting: false, note: null };
     onexit?.();

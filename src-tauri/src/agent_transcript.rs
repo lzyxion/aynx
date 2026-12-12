@@ -2051,14 +2051,47 @@ pub(crate) fn claude_rewind_point(path: &Path, anchor: &str) -> Option<RewindPoi
     use std::io::BufRead;
     let cut = claude_cut(path);
     let f = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    rewind_point_of(f.split(b'\n').map_while(Result::ok), &cut, anchor)
+}
+
+/// [`claude_rewind_point`] 의 통째로 받은 기록(원격 채팅 타일) — 같은 판정.
+pub(crate) fn claude_rewind_point_in(bytes: &[u8], anchor: &str) -> Option<RewindPoint> {
+    rewind_point_of(bytes.split(|b| *b == b'\n'), &claude_cut_in(bytes), anchor)
+}
+
+/// 통째로 받은 기록의 버려진 갈래([`claude_cut`] 와 같은 규칙 · 표지가 없으면 빈 것).
+pub(crate) fn claude_cut_in(bytes: &[u8]) -> HashSet<String> {
+    if !has_rewound_mark(bytes) {
+        return HashSet::new();
+    }
+    cut_of(bytes.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<ChainLine>(l).ok()))
+}
+
+/// 대화 되감기 표지 글자가 있나.
+pub(crate) fn has_rewound_mark(bytes: &[u8]) -> bool {
+    memchr::memmem::find(bytes, REWOUND_MARK).is_some()
+}
+
+/// 표지 글자 길이 — 이어 읽는 쪽이 앞 조각과 걸친 자리를 덮으려고 시작을 이만큼 당긴다.
+pub(crate) fn rewound_mark_len() -> u64 {
+    REWOUND_MARK.len() as u64
+}
+
+/// 통째로 받은 기록(원격 채팅 타일)의 한 쪽 — 로컬 파일과 같은 읽기 · 같은 커서.
+pub(crate) fn page_in_bytes(bytes: &[u8], before: Option<u64>, limit: usize, parse: LineEvents, cut: &HashSet<String>) -> Result<TranscriptPage, String> {
+    read_page_in(Window::new(0, bytes), bytes.len() as u64, before, limit, parse, cut)
+}
+
+fn rewind_point_of<L: AsRef<[u8]>>(lines: impl Iterator<Item = L>, cut: &HashSet<String>, anchor: &str) -> Option<RewindPoint> {
     let (mut found, mut last, mut before_compact) = (false, None, false);
-    for raw in f.split(b'\n').map_while(Result::ok) {
+    for raw in lines {
+        let raw = raw.as_ref();
         let boundary = raw.windows(COMPACT_MARK.len()).any(|w| w == COMPACT_MARK);
         // 기준점을 내는 사람 줄은 늘 `"type":"user"` 를 품는다(흡수된 끼운 글 = `queued_command` 첨부는 기준점이 없다) — 나머지 줄은 파싱하지 않는다
         if !boundary && !raw.windows(6).any(|w| w == b"\"user\"") {
             continue;
         }
-        let Ok(v) = serde_json::from_slice::<Value>(&raw) else { continue };
+        let Ok(v) = serde_json::from_slice::<Value>(raw) else { continue };
         if v["uuid"].as_str().is_some_and(|u| cut.contains(u)) {
             continue;
         }
@@ -2090,8 +2123,14 @@ pub(crate) fn claude_marked_since(path: &Path, from: u64) -> bool {
 const SEGMENTS_MAX: usize = 16;
 
 /// 파일 이름이 담은 id — 조각이면 꼬리 `_<조각 id>` · 원본이면 대화 id.
+#[cfg(test)]
 fn file_thread_id(path: &Path, id: &str) -> Option<String> {
-    let stem = path.file_stem()?.to_string_lossy().to_ascii_lowercase();
+    stem_thread_id(&path.file_stem()?.to_string_lossy(), id)
+}
+
+/// 파일 이름(확장자 뺀 것)이 담은 id — 조각이면 꼬리 `_<조각 id>` · 원본이면 대화 id.
+fn stem_thread_id(stem: &str, id: &str) -> Option<String> {
+    let stem = stem.to_ascii_lowercase();
     let at = stem.find(id)?;
     let rest = &stem[at + id.len()..];
     match rest.strip_prefix('_') {
@@ -2105,19 +2144,49 @@ fn file_thread_id(path: &Path, id: &str) -> Option<String> {
 /// `thread_id` 를 **파일 이름의 id** 와 맞춰 그 파일의 앞 `end_byte_offset` 바이트를 붙인다(되풀이 · 16개). 대상 크기가 모자라거나 그 자리가 줄 끝이
 /// 아니면 거기서 멈춘다 — 그 조각부터만 읽는다.
 fn codex_segments(files: &[PathBuf], newest: &Path, id: &str) -> Vec<(PathBuf, u64)> {
-    let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
-    let Some(n) = size(newest) else { return vec![(newest.to_path_buf(), 0)] };
-    let mut chain = vec![(newest.to_path_buf(), n)];
-    let mut cur = newest.to_path_buf();
+    let seg = SegFiles {
+        stem: |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        size: |p: &PathBuf| std::fs::metadata(p).map(|m| m.len()).ok(),
+        meta: |p: &PathBuf| crate::agent_sessions::first_line_json(p),
+        line_end: |p: &PathBuf, off: u64| byte_at(p, off - 1) == Some(b'\n'),
+    };
+    segment_chain(files, &newest.to_path_buf(), id, &seg)
+}
+
+/// 조각 파일을 보는 손잡이 — 로컬 파일 · 원격 채팅 타일의 원격 파일이 같은 사슬 규칙([`segment_chain`])을 쓴다.
+pub(crate) struct SegFiles<S, Z, M, E> {
+    /// 확장자 뺀 파일 이름.
+    pub stem: S,
+    pub size: Z,
+    /// 첫 줄 JSON.
+    pub meta: M,
+    /// `off` 앞 바이트가 줄 끝(`\n`)인가(`off > 0`).
+    pub line_end: E,
+}
+
+/// [`codex_segments`] 의 사슬 — 앞 조각부터 `(파일, 읽을 바이트)`.
+pub(crate) fn segment_chain<P, S, Z, M, E>(files: &[P], newest: &P, id: &str, f: &SegFiles<S, Z, M, E>) -> Vec<(P, u64)>
+where
+    P: Clone + PartialEq,
+    S: Fn(&P) -> String,
+    Z: Fn(&P) -> Option<u64>,
+    M: Fn(&P) -> Option<Value>,
+    E: Fn(&P, u64) -> bool,
+{
+    let Some(n) = (f.size)(newest) else { return vec![(newest.clone(), 0)] };
+    let mut chain = vec![(newest.clone(), n)];
+    let mut cur = newest.clone();
     while chain.len() < SEGMENTS_MAX {
-        let Some(meta) = crate::agent_sessions::first_line_json(&cur) else { break };
+        let Some(meta) = (f.meta)(&cur) else { break };
         let hb = &meta["payload"]["history_base"];
         let (Some(tid), Some(off)) = (hb["thread_id"].as_str(), hb["end_byte_offset"].as_u64()) else { break };
         let tid = tid.to_ascii_lowercase();
-        let Some(target) = files.iter().find(|f| **f != cur && !chain.iter().any(|(c, _)| c == *f) && file_thread_id(f, id).as_deref() == Some(tid.as_str())) else {
+        let Some(target) =
+            files.iter().find(|p| **p != cur && !chain.iter().any(|(c, _)| c == *p) && stem_thread_id(&(f.stem)(p), id).as_deref() == Some(tid.as_str()))
+        else {
             break;
         };
-        if off == 0 || size(target).is_none_or(|s| s < off) || byte_at(target, off - 1) != Some(b'\n') {
+        if off == 0 || (f.size)(target).is_none_or(|s| s < off) || !(f.line_end)(target, off) {
             break;
         }
         chain.push((target.clone(), off));

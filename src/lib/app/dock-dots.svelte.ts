@@ -23,8 +23,9 @@ export function dockAgentPanes(): DockAgentPane[] {
           id: pane.id,
           name: aiDisplayName(cli) ?? cli,
           state: chatTileStatusOf(pane.id),
-          host: null,
-          start: pane.chat.cwd.trim() || null,
+          // 원격 채팅 타일은 그 호스트의 자리(빠른 접속은 자리를 모른다)
+          host: pane.chat.host && !pane.chat.host.adhoc ? pane.chat.host.alias : null,
+          start: pane.chat.host?.adhoc ? null : pane.chat.cwd.trim() || null,
           current: null,
           ...(chatTilePlanWaiting(pane.id) ? { plan: true } : {}),
         });

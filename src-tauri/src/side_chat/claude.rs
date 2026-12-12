@@ -1918,6 +1918,28 @@ impl Adapter for Claude {
     fn dropped(&self) -> Dropped {
         self.dropped
     }
+
+    fn forget_request(&mut self, request_id: &str) -> bool {
+        self.pending.remove(request_id).is_some()
+    }
+
+    fn rejoined(&mut self, generation: u32) {
+        self.seq = super::rejoin_seq(self.seq, generation);
+    }
+}
+
+/// 원격 다시 붙기 — 앱이 stdin 으로 보낸 권한 · 질문 답이면 그 요청 id 와 답. 답은 `out` 에 남지 않아 서버가 따로 적는다.
+pub(crate) fn answered_request(line: &str) -> Option<(String, Decision)> {
+    if !line.contains("\"control_response\"") {
+        return None;
+    }
+    let v: Value = serde_json::from_str(line).ok()?;
+    let r = &v["response"];
+    if v["type"] != "control_response" || !r["response"]["behavior"].is_string() {
+        return None;
+    }
+    let decision = if r["response"]["behavior"] == "allow" { Decision::Allow } else { Decision::Deny };
+    r["request_id"].as_str().map(|id| (id.to_string(), decision))
 }
 
 #[cfg(test)]

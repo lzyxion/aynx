@@ -67,6 +67,8 @@ struct Run {
     /// 진짜 실행 파일이 받은 인자 — 돌지 않았으면 `None`.
     args: Option<Vec<String>>,
     code: Option<i32>,
+    /// 진짜 실행 파일이 받은 Aynx MCP 토큰 환경(빈 값이면 `None`).
+    token: Option<String>,
 }
 
 /// `agent` 의 심을 깐 홈에서 `<agent> <args>` 를 PATH 로 부른다. `tile` 이 있으면 스트림 `s-1` 의 타일 파일,
@@ -94,7 +96,7 @@ fn run_shim(
     std::fs::write(bin.join(agent), shim_body(agent)).unwrap();
     std::fs::write(
         real.join(agent),
-        "#!/bin/sh\nprintf 'REAL\\n'\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n",
+        "#!/bin/sh\nprintf 'TOK %s\\n' \"${AYNX_MCP_TOKEN-}${AYNX_DEV_MCP_TOKEN-}\"\nprintf 'REAL\\n'\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n",
     )
     .unwrap();
     if let Some(body) = tile {
@@ -112,7 +114,7 @@ fn run_shim(
     };
     let quoted: Vec<String> = args.iter().map(|a| crate::ssh::sh_quote(a)).collect();
     let cmd = format!(
-        "chmod +x {bin}/{agent} {real}/{agent}; unset AYNX_STREAM; HOME={home}; export HOME; \
+        "chmod +x {bin}/{agent} {real}/{agent}; unset AYNX_STREAM AYNX_MCP_TOKEN AYNX_DEV_MCP_TOKEN; HOME={home}; export HOME; \
          PATH={path}; export PATH; {stream}{agent} {args}",
         bin = q(&bin),
         real = q(&real),
@@ -122,11 +124,16 @@ fn run_shim(
     let o = Command::new("sh").arg("-c").arg(&cmd).output().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let out = String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n");
-    let mut lines = out.lines();
+    let mut lines = out.lines().peekable();
+    let token = lines
+        .next_if(|l| l.starts_with("TOK "))
+        .map(|l| l["TOK ".len()..].to_string())
+        .filter(|t| !t.is_empty());
     let args = (lines.next() == Some("REAL")).then(|| lines.map(str::to_string).collect());
     Some(Run {
         args,
         code: o.status.code(),
+        token,
     })
 }
 
@@ -212,6 +219,67 @@ fn real_sh_passes_through_outside_a_tile_and_fails_like_a_missing_command() {
     let run = run_shim("missing", "codex", &[], Some(&file), Some("s-1"), false).unwrap();
     assert_eq!(run.args, None);
     assert_eq!(run.code, Some(127));
+}
+
+// ── Aynx 세션 도구 (원격 AI 터미널 · 2026-12-12) ─────
+
+const MCP_TOK: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+fn tile_with_mcp(claude: bool, codex: bool) -> String {
+    let words = crate::remote_signal_file::mcp_words("/h", "s-1", 41234, claude, codex).unwrap();
+    crate::remote_signal_file::body_with(
+        None,
+        Some(&AgentKeys {
+            args: vec![("claude", vec!["--model".into(), "opus".into()]), ("codex", vec!["--model".into(), "o3".into()])],
+            no_daemon: true,
+        }),
+        Some((&words, MCP_TOK)),
+        1,
+    )
+    .unwrap()
+}
+
+/// 심은 MCP 낱말을 추가 인자 **뒤에** 같은 자리로 붙이고(로컬 감싸개 · autorun 과 같은 자리), Codex 만 토큰을 **자기 프로세스 환경에만** 넣는다 —
+/// 타일 파일은 `eval` · 소스 없이 키만 읽는다. Claude 는 토큰 환경을 받지 않는다(설정 파일에서 읽는다).
+#[test]
+fn real_sh_adds_the_aynx_session_tools_and_exports_the_token_only_to_codex() {
+    let words = crate::remote_signal_file::mcp_words("/h", "s-1", 41234, true, true).unwrap();
+    let file = tile_with_mcp(true, true);
+    let Some(run) = run_shim("mcp-claude", "claude", &["--resume", "abc"], Some(&file), Some("s-1"), true) else {
+        return;
+    };
+    let mut want: Vec<String> = ["--resume", "abc", "--model", "opus"].iter().map(|s| s.to_string()).collect();
+    want.extend(words.claude.iter().cloned());
+    assert_eq!(run.args, Some(want));
+    assert_eq!(run.token, None, "Claude 에는 토큰 환경이 없다");
+    for (i, args) in [&["resume", "abc"][..], &[][..], &["--no-daemon", "x"][..]].iter().enumerate() {
+        let run = run_shim(&format!("mcp-codex{i}"), "codex", args, Some(&file), Some("s-1"), true).unwrap();
+        let mut extra: Vec<String> = vec!["--model".into(), "o3".into()];
+        extra.extend(words.codex.iter().cloned());
+        let got = run.args.clone().expect("진짜 codex 가 돌았다");
+        // 추가 인자 뒤에 MCP 낱말이 하나씩 그대로(TOML 따옴표 글자까지) 이어진다.
+        let at = got.iter().position(|a| a == "--model").expect("추가 인자");
+        assert_eq!(&got[at..at + extra.len()], &extra[..], "codex {args:?}: {got:?}");
+        assert_eq!(run.token.as_deref(), Some(MCP_TOK), "codex {args:?}");
+        if args.first() == Some(&"resume") {
+            let sub = got.iter().position(|a| a == "resume").unwrap();
+            assert!(sub < at, "하위 명령 뒤에 선다: {got:?}");
+            assert_eq!(got.last().map(String::as_str), Some("abc"), "대화 id 는 맨 끝");
+        }
+    }
+    // Codex 를 싣지 않은 파일 — 토큰 환경도 Codex 낱말도 없다.
+    let claude_only = tile_with_mcp(true, false);
+    let run = run_shim("mcp-codex-off", "codex", &[], Some(&claude_only), Some("s-1"), true).unwrap();
+    assert_eq!(run.token, None);
+    assert!(!run.args.unwrap().iter().any(|a| a.contains("mcp_servers")));
+    // 손으로 고친 파일의 이상한 토큰은 넣지 않는다(hex 만).
+    let bad = file.replace(MCP_TOK, "abc;touch x");
+    let run = run_shim("mcp-badtok", "codex", &[], Some(&bad), Some("s-1"), true).unwrap();
+    assert_eq!(run.token, None);
+    // 타일 밖(스트림 없음)에서는 아무것도 붙이지 않는다.
+    let run = run_shim("mcp-nostream", "codex", &["resume", "abc"], Some(&file), None, true).unwrap();
+    assert_eq!(run.args, Some(vec!["resume".to_string(), "abc".to_string()]));
+    assert_eq!(run.token, None);
 }
 
 // ── 사용자 rc 뒤에 심 폴더를 다시 앞으로 (2026-10-26 실기 버그) ─────

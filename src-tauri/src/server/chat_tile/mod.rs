@@ -13,7 +13,7 @@
 //!   [`bridge_cards`](도구 권한 카드 읽기) · [`bridge_resolve`](짝지은 사람의 [허용] · [거절] — 결정 몸 [`decide_plain`] 그대로 · 도구 권한 카드만 · 사유 없음) 넷뿐**이고,
 //!   다리에 사건을 미는 곳은 `on_event` 하나다(잠금 순서 채팅 → 다리 한 방향 · 시험 `chat_tile_bridge_surface` · `bridge_chat_tile_upper_bound`).
 //!   다리 글은 `clientId` 가 `mb-` 로 시작할 뿐 창의 글과 같은 사람 말풍선이고, 다리의 결정은 창의 결정과 같은 `by: human` 이다. 계획 승인 · 질문 답 ·
-//!   늘 허용은 창에서만. 다리는 이 표의 다른 op 에 닿지 않는다.
+//!   늘 허용은 창에서만. 다리는 이 표의 다른 op 에 닿지 않는다. **원격 채팅 타일은 넣기 · 카드 답에서 빠진다**(알림은 간다 — 다리 5단계에서 함께).
 //! - 작업(하위 에이전트 · 셸 — Claude `system/task_*` · Codex 하위 스레드 · unified exec 명령)은 받기만 한다 — 진행 · 백그라운드 목록에 서버가 처음 본 시각만 얹고(`startedAt`), 띄우거나 프로세스가 끝나면 목록을 비운다.
 //!   **백그라운드 에이전트가 살아 있으면 도는 턴과 같이 본다**(떼어 둔 항목의 TTL) — 셸만 남은 것은 아니다(끝나지 않는 개발 서버가 항목을 영영 붙들지 않게).
 //! - **목표는 사람이 정한다** — 서버는 스스로 목표를 정하거나 · 이어 하거나 · 멈추거나 · 지우지 않는다(Aynx 밖에서 선 목표도 사람 단추만). [중지]만 `active`
@@ -23,7 +23,8 @@
 //! - Default 는 "이 대화가 처음 쓰던 모델로 되돌리기" 다 — 처음 모델([`State::first`] · 메모리뿐)을 모르면 거절한다(`[default-unknown]` · 창은 `defaultKnown` 으로 잠근다).
 //! - 압축 op 는 **띄우지 않는다**(프로세스가 없으면 `[not-started]`) · 턴 중이면 `[turn-running]` — Codex 는 턴 중의 압축으로 돌던 턴을 끊는다.
 //! - 되감기는 미리 보기 → 실행 두 걸음 — 실행은 같은 세대 · 기준점 · 범위의 `can:true` 미리 보기 뒤에만 받고(`[preview-first]`) 띄우지 않는다.
-//!   두 CLI 모두 턴 중 · 권한 대기 중에도 되감으므로 `[turn-running]` 이 유일한 방어다. Claude 기준점 · 마지막 사람 말은 서버가 기록 파일에서 읽는다(프런트 글자가 아니다).
+//!   두 CLI 모두 턴 중 · 권한 대기 중에도 되감으므로 `[turn-running]` 이 유일한 방어다. Claude 기준점 · 마지막 사람 말은 서버가 기록 파일에서 읽는다(프런트 글자가 아니다 ·
+//!   원격 채팅 타일은 그 호스트의 기록을 이 타일의 길로 — [`record`]).
 //!   Claude 대화 되감기의 `done` 은 기록에 표지가 적힐 때까지(상한 [`MARK_WAIT`]) 잡아 둔다 — 창들이 다시 읽는 기록이 이미 잘려 있게. 그동안 CLI 에는 보내는 것이 없다.
 //! - 스킬은 이름만 받는다 — 경로는 어댑터가 제 목록에서 찾는다. 목록 · 맥락 사용량은 CLI 가 알린 것을 받아 두기만 한다.
 //! - 권한 모드는 **CLI 자신의 모드**다 — 사람이 고른 값([`offered`] 를 지난 것)과 명세가 실은 값([`open_modes`] — 새 타일은 사람이 마지막으로 고른 값)만
@@ -59,8 +60,13 @@
 pub(crate) mod convs;
 mod last;
 mod launch;
+mod observe;
 mod queue;
+mod record;
 mod released;
+mod remote;
+#[cfg(test)]
+mod tests_remote;
 
 pub(crate) use last::EVENT as LAST_EVENT;
 
@@ -197,6 +203,8 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "chat_tile_unsubscribe"
             | "chat_tile_attach"
             | "chat_tile_list"
+            | "chat_tile_transcript_remote"
+            | "chat_tile_connect"
     )
 }
 
@@ -303,6 +311,10 @@ pub(super) struct State {
     /// 막 끝난 턴의 마지막 모델 글 — `shape` 가 꼬리가 비기 전에 떼어 두고 `on_event` 가 다리에 넘긴다. 스냅숏 · 로그에 없다.
     turn_text: Option<String>,
     turn_clock: TurnClock,
+    /// 원격 호스트에서 도는 항목(`chat_tile_open{host}` · 판 57) — 대상 · 공유 전송로 핀 · 끊김(판 58). `None` = 이 PC.
+    remote: Option<remote::Side>,
+    /// 마지막 프로세스 끝의 까닭 — 띄우자마자 끝난 보내기가 까닭 낱말로 거절한다(원격 CLI 없음).
+    last_exit: Option<&'static str>,
     core: Core,
 }
 
@@ -433,10 +445,34 @@ struct Previewed {
 
 struct Rewinding {
     at: Instant,
-    /// Claude 대화 되감기 실행 — 표지를 기다릴 기록 파일과 보내기 전 길이.
-    watch: Option<(PathBuf, u64)>,
+    /// Claude 대화 되감기 실행 — 표지를 기다릴 기록과 보내기 전 길이.
+    watch: Option<Mark>,
     /// 기준점이 압축 경계 앞이다 — CLI 의 기준점 거절을 `before_compact` 로 읽는다.
     before_compact: bool,
+}
+
+/// 표지를 기다릴 기록 — 이 PC 의 파일 · 원격 채팅 타일이면 그 호스트의 파일(이 타일의 길로 읽기만).
+enum Mark {
+    Local(PathBuf, u64),
+    Remote(Arc<dyn chat_proc::remote::RemoteIo>, String, u64),
+}
+
+impl Mark {
+    /// 블로킹 — 잠금 밖에서.
+    fn seen(&self) -> bool {
+        match self {
+            Mark::Local(path, from) => crate::agent_transcript::claude_marked_since(path, *from),
+            Mark::Remote(io, path, from) => record::marked_since(&**io, path, *from),
+        }
+    }
+
+    /// (상한, 간격) — 원격은 살필 때마다 왕복이 든다.
+    fn pace(&self) -> (Duration, Duration) {
+        match self {
+            Mark::Local(..) => (MARK_WAIT, MARK_POLL),
+            Mark::Remote(..) => (REMOTE_MARK_WAIT, REMOTE_MARK_POLL),
+        }
+    }
 }
 
 /// 받은 그대로의 사건과 그 번호 — 놓을 때 같은 번호로 낸다(창들이 빈틈으로 보지 않게).
@@ -452,6 +488,8 @@ const REWIND_WAIT: Duration = Duration::from_secs(30);
 /// CLI 는 대화 되감기 답을 낸 뒤에 기록에 표지를 쓴다 — 그때까지 `done` 을 잡아 두는 상한 · 살피는 간격.
 const MARK_WAIT: Duration = Duration::from_secs(2);
 const MARK_POLL: Duration = Duration::from_millis(25);
+const REMOTE_MARK_WAIT: Duration = Duration::from_secs(5);
+const REMOTE_MARK_POLL: Duration = Duration::from_millis(150);
 static NEXT_HOLD: AtomicU64 = AtomicU64::new(1);
 
 /// 순수 — 캡을 아직 모르면(띄운 적 없음) CLI 의 정적 범위: Claude = 셋 · Codex = 대화 · agy = 없음.
@@ -540,9 +578,17 @@ fn find(id: &str) -> Result<Arc<ChatTile>, WireError> {
         .ok_or_else(|| fail(SESSION_GONE, "this chat tile is not open on the session server"))
 }
 
+/// 사람 op 의 문 — 세대가 같고, 원격 길이 끊긴 채 떼어 둔 실행이 아닐 때만(보내기 · 결정 · 제어 모두 `[remote-disconnected]`) ·
+/// 남은 원격 실행에 다시 붙으며 다시 읽는 중 · 읽기만 폴백이 아닐 때만(`[remote-observing]`).
 fn check_epoch(st: &State, epoch: u64) -> Result<(), WireError> {
     if st.core.id().get() != epoch {
         return Err(fail(STALE_CHAT, format!("stale chat tile process (now {})", st.core.id())));
+    }
+    if st.remote.as_ref().is_some_and(remote::Side::detached) {
+        return Err(remote::lost());
+    }
+    if st.remote.as_ref().is_some_and(remote::Side::observing) {
+        return Err(remote::observing());
     }
     Ok(())
 }
@@ -685,6 +731,7 @@ impl chat_proc::Host for ChatTile {
                 if model.is_some() {
                     st.cli_model = model.clone();
                 }
+                remote::ready(st);
                 self.cv.notify_all();
             }
             // 첫 턴 전의 새 대화는 CLI 에 아직 없다 — 턴이 선 뒤에만 이어 갈 대화 · 장부에 적는다.
@@ -696,6 +743,7 @@ impl chat_proc::Host for ChatTile {
                     st.fork_from = None;
                 }
                 relink(self, st);
+                remote::note_conv(st);
                 // agy 메타 캐시에는 새 대화가 없다 — 잇기의 폴더는 서버가 쥔 `st.cwd` 로 적는다(세대마다 한 번)
                 if let (Cli::Agy, false, Some(conv)) = (st.cli, st.agy_noted, st.conversation.clone()) {
                     st.agy_noted = true;
@@ -708,6 +756,7 @@ impl chat_proc::Host for ChatTile {
                     st.conversation = Some(id.clone());
                     st.fork_from = None;
                     relink(self, st);
+                    remote::note_conv(st);
                 }
             }
             Ev::McpServers { names } => st.mcp = names.clone(),
@@ -747,11 +796,11 @@ impl chat_proc::Host for ChatTile {
             }
             Ev::Rewind { phase: RewindPhase::Done, scope, .. } if *scope != "files" => {
                 // 창들이 `rewindGen` 을 보고 곧바로 기록을 다시 읽는다 — 표지가 적힌 뒤에 낸다(CLI 에는 아무것도 보내지 않는다)
-                if let Some((path, from)) = st.rewinding.as_mut().and_then(|r| r.watch.take()) {
+                if let Some(mark) = st.rewinding.as_mut().and_then(|r| r.watch.take()) {
                     let hold = NEXT_HOLD.fetch_add(1, Ordering::Relaxed);
                     st.rewind_ok = None;
                     st.held = Some(Held { proc, seq, ev: ev.clone(), hold });
-                    watch_marker(self.id.clone(), hold, path, from);
+                    watch_marker(self.id.clone(), hold, mark);
                     return;
                 }
                 rewind_ended(self, st, proc, ev);
@@ -760,7 +809,9 @@ impl chat_proc::Host for ChatTile {
             Ev::Task { task } => note_task(st, task),
             Ev::BackgroundTasks { tasks } => st.background = tasks.clone(),
             Ev::UserAccepted { client_id: Some(c), .. } => st.queue.retain(|w| w.client_id != *c),
-            Ev::Exited { .. } => {
+            Ev::Exited { reason, .. } => {
+                st.last_exit = Some(*reason);
+                remote::ended(st);
                 st.speed.iter_mut().for_each(TurnSpeedView::finish);
                 st.rewinding = None;
                 st.rewind_ok = None;
@@ -771,6 +822,10 @@ impl chat_proc::Host for ChatTile {
                 self.cv.notify_all();
             }
             _ => {}
+        }
+        // 다시 붙기의 다시 읽기 — 표만 맞춘다(창 · 알림 · 다리에는 지난 일이다). 창은 따라잡은 뒤 번호 틈에서 스냅숏을 다시 받는다
+        if st.remote.as_ref().is_some_and(remote::Side::replaying) {
+            return;
         }
         emit(self, st, proc, seq, ev);
         let done = matches!(note.as_ref().and_then(alert_kind), Some("stop" | "failed"));
@@ -790,11 +845,20 @@ impl chat_proc::Host for ChatTile {
             _ if (bounced || matches!(ev, Ev::TurnEnded { .. })) && st.queue.iter().any(|w| w.held) => queue::flush_soon(self.id.clone()),
             _ => {}
         }
+        remote::watch_step(self, st);
     }
 
     /// **그 세대의 토큰을 먼저** 거둔다 — 끝 사건을 본 쪽에게 남은 것이 없게. 장부는 놓지 않는다([`unlink`]).
     fn on_ending(&self, _st: &mut State, proc: ProcId) {
         crate::chat_token::revoke(&self.id, proc);
+    }
+
+    fn on_link(&self, st: &mut State, proc: ProcId, attached: bool) {
+        remote::on_link(self, st, proc, attached);
+    }
+
+    fn on_caught_up(&self, st: &mut State, proc: ProcId) {
+        remote::caught_up(self, st, proc);
     }
 
     fn on_exit(&self, e: ProcExit) {
@@ -944,12 +1008,14 @@ fn release_held(chat: &ChatTile, st: &mut State) {
     emit(chat, st, h.proc, h.seq, &h.ev);
 }
 
-/// 기록 파일을 잠금 밖에서 살핀다 — 표지가 보이거나 [`MARK_WAIT`] 가 지나면 잡아 둔 `done` 을 놓는다. 읽기만 한다(stdin 길 없음).
-fn watch_marker(id: String, hold: u64, path: PathBuf, from: u64) {
+/// 기록을 잠금 밖에서 살핀다 — 표지가 보이거나 상한([`MARK_WAIT`] · 원격 [`REMOTE_MARK_WAIT`])이 지나면 잡아 둔 `done` 을 놓는다.
+/// 읽기만 한다(stdin 길 없음). 원격은 이미 빌린 길만 쓴다 — 이 스레드는 SSH 를 열지 않는다.
+fn watch_marker(id: String, hold: u64, mark: Mark) {
     std::thread::spawn(move || {
-        let end = Instant::now() + MARK_WAIT;
-        while Instant::now() < end && !crate::agent_transcript::claude_marked_since(&path, from) {
-            std::thread::sleep(MARK_POLL);
+        let (wait, poll) = mark.pace();
+        let end = Instant::now() + wait;
+        while Instant::now() < end && !mark.seen() {
+            std::thread::sleep(poll);
         }
         let Some(chat) = lock(&TABLE).chats.get(&id).cloned() else { return };
         let mut st = lock(&chat.st);
@@ -967,12 +1033,25 @@ fn spawn(chat: &Arc<ChatTile>, st: &mut State) -> Result<(), WireError> {
         crate::chat_token::revoke(&chat.id, proc);
         e
     };
-    let l = launch::prepare(&chat.id, st, proc).map_err(revoke)?;
-    let pid = chat_proc::start(chat, st, proc, l).map_err(|(w, m)| revoke(fail(w, m)))?;
-    log::line(format!("chat tile {} — started {} (process {proc}, pid {pid})", chat.id, cli_name(st.cli)));
+    if st.remote.is_some() {
+        // 원격 — 토큰은 원격 실행 폴더의 0600 파일 · 그 프로세스 환경에만(전문 11)
+        remote::spawn(chat, st, proc).map_err(revoke)?;
+        log::line(format!("chat tile {} — started {} on a remote host (process {proc})", chat.id, cli_name(st.cli)));
+    } else {
+        let l = launch::prepare(&chat.id, st, proc).map_err(revoke)?;
+        let pid = chat_proc::start(chat, st, proc, l).map_err(|(w, m)| revoke(fail(w, m)))?;
+        log::line(format!("chat tile {} — started {} (process {proc}, pid {pid})", chat.id, cli_name(st.cli)));
+    }
+    fresh_proc(st);
+    st.first_learn = st.conversation.is_none();
+    Ok(())
+}
+
+/// 새 세대가 섰다(띄우기 · 다시 붙기) — 앞 세대의 것을 걷는다.
+fn fresh_proc(st: &mut State) {
     st.conv_seen = None;
     st.sent.clear();
-    st.first_learn = st.conversation.is_none();
+    st.first_learn = false;
     st.agy_noted = false;
     // 다른 세대의 미리 보기는 쓰지 않는다
     st.rewinding = None;
@@ -986,7 +1065,36 @@ fn spawn(chat: &Arc<ChatTile>, st: &mut State) -> Result<(), WireError> {
     if let Some(m) = st.mcp_status.as_mut() {
         m.stale = true;
     }
-    Ok(())
+}
+
+/// 다시 붙은 원격 실행을 끄는 데 기다리는 시한 — 중계 kill 은 TERM 뒤 5초 · KILL 뒤 2초까지 기다린다.
+const RENEW_WAIT: Duration = Duration::from_secs(40);
+
+/// 쉬는 때 — 턴 · 권한 대기 · 받아 둔 글 · 백그라운드 작업 · 되감기 · 도는 목표가 없다(끄면 잃을 것이 없다).
+fn quiet(st: &State) -> bool {
+    st.core.status() == Status::Ready
+        && !st.core.has_pending()
+        && st.queue.is_empty()
+        && st.background.is_empty()
+        && st.held.is_none()
+        && st.rewinding.is_none()
+        && !st.goal.as_ref().is_some_and(|g| g.status == "active")
+}
+
+/// 다시 붙은 원격 실행은 토큰이 거둬진 채 돈다 — **쉬는 때의 사람 보내기만** 그 실행을 끄고 끝을 기다린다(다음 [`start_ready`] 가 같은 대화를
+/// 새 세대 · 새 토큰으로 띄운다 · 전문 11). 턴 중이면 그대로 둔다. [`send_text`] 에서만.
+fn renew<'a>(chat: &'a Arc<ChatTile>, mut st: MutexGuard<'a, State>) -> Result<MutexGuard<'a, State>, WireError> {
+    if !st.remote.as_ref().is_some_and(remote::Side::mcp_off) || !quiet(&st) {
+        return Ok(st);
+    }
+    let old = st.core.id();
+    log::line(format!("chat tile {} — restarting the remote CLI to turn Aynx MCP back on (process {old})", chat.id));
+    st.core.kill(remote::RENEW);
+    let (st, _) = chat.cv.wait_timeout_while(st, RENEW_WAIT, |s| s.core.has_proc() && s.core.id() == old).unwrap_or_else(|e| e.into_inner());
+    if st.core.has_proc() && st.core.id() == old {
+        return Err(fail("start-timeout", "the remote CLI did not stop in time"));
+    }
+    Ok(st)
 }
 
 /// 프로세스가 없으면 띄우고 준비를 기다린다 — **`spawn(` 을 부르는 유일한 함수**. 부르는 곳은 [`send_text`] · `op_rewind`(미리 보기) · `op_review` ·
@@ -1051,6 +1159,15 @@ struct OpenBody {
     /// 명세가 기억한 Codex 속도 등급 — 꼴이 틀리면 `[bad-tier]` · Claude 는 버린다.
     #[serde(default)]
     tier: Option<String>,
+    /// 판 57 — 원격 호스트 별칭. 있으면 그 호스트의 중계가 CLI 를 띄운다(agy 는 `[bad-cli]`).
+    #[serde(default)]
+    host: Option<String>,
+    /// 빠른 접속 대상(`host` 는 그 표시 이름).
+    #[serde(default)]
+    adhoc: Option<crate::ssh::AdhocTarget>,
+    /// SSH 관문의 사람 답 — 터미널 열기와 같은 칸.
+    #[serde(default)]
+    ssh: Option<remote::SshGate>,
 }
 
 #[derive(Deserialize)]
@@ -1203,10 +1320,40 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
             Ok(snapshot(&chat, &st))
         }
         "chat_tile_list" => Ok(list()),
+        "chat_tile_transcript_remote" => {
+            let t: TranscriptBody = body(b)?;
+            let chat = find(&t.chat)?;
+            remote::transcript(&chat, t.before, t.limit)
+        }
+        // 판 58 — 사람의 [다시 연결]. 관문 답은 열기와 같은 칸 · 사람의 답이 필요하면 `ssh-open` 그대로
+        "chat_tile_connect" => {
+            let c: ConnectBody = body(b)?;
+            let chat = find(&c.chat)?;
+            remote::reconnect(&chat, c.ssh.unwrap_or_default().creds(), None)?;
+            let st = lock(&chat.st);
+            Ok(snapshot(&chat, &st))
+        }
         "chat_tile_last" => Ok(last::table()),
         "chat_tile_seen" => Ok(op_seen(body(b)?)),
         _ => Err(WireError::new(super::ipc::frame::code::UNKNOWN_OP, format!("unknown op: {op}"))),
     }
+}
+
+#[derive(Deserialize)]
+struct ConnectBody {
+    chat: String,
+    #[serde(default)]
+    ssh: Option<remote::SshGate>,
+}
+
+/// 원격 항목의 기록 한 쪽 — 대화는 서버가 쥔 것이다(몸에 대화 id · 경로가 없다).
+#[derive(Deserialize)]
+struct TranscriptBody {
+    chat: String,
+    #[serde(default)]
+    before: Option<u64>,
+    #[serde(default)]
+    limit: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -1267,6 +1414,8 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         // 판 46 — 턴 중 보내기를 받는다(옛 서버의 스냅숏에는 이 칸이 없다 · 창은 그때 턴 중 보내기를 막는다)
         "steer": true,
         "queued": queue::view(st),
+        // 판 57 — 원격 항목의 호스트 별칭 · 길의 생사(`null` = 이 PC) · 판 58 — 끊김(`detached`)
+        "remote": st.remote.as_ref().map(remote::Side::view),
     });
     if let Some(speed) = &st.speed {
         snap["speed"] = json!(speed);
@@ -1293,6 +1442,7 @@ fn list() -> Value {
                 // 판 55 — 주 창이 없을 때 GUI 가 폰 상태 수를 센다(`remote/tally.rs`)
                 "pending": st.core.pending().len(),
                 "bgAgents": st.background.iter().filter(|t| t.kind == "agent").count(),
+                "remote": st.remote.is_some(),
             })
         })
         .collect();
@@ -1477,6 +1627,31 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
         ModeBody::Resume { .. } | ModeBody::Fork { .. } => return Err(fail("bad-conversation", "invalid conversation id")),
         ModeBody::Fresh { .. } => (None, None),
     };
+    // 원격 — 길 빌리기 · 중계 깔기 · 폴더 확인은 표 잠금 앞에서(네트워크)
+    let side = match b.host.take() {
+        None => None,
+        Some(alias) => {
+            remote::cli_ok(cli)?;
+            if !crate::remote_chat::chat_ok(&b.chat) {
+                return Err(fail("bad-chat", "invalid chat tile id"));
+            }
+            if matches!(b.mode, ModeBody::Fork { .. }) {
+                return Err(fail("unsupported", "forking a remote conversation is not supported yet"));
+            }
+            let target = remote::Target { alias, adhoc: b.adhoc.take() };
+            Some(remote::open_link(target, b.ssh.take().unwrap_or_default().creds())?)
+        }
+    };
+    // 남은 이 채팅의 실행 — 이 열기가 항목을 새로 세울 때만 다시 붙는다([`remote::readopt`]). 같은 대화를 다른 채팅 id 로 이어 열면 그 실행을 이어받는다
+    // (같은 대화에 CLI 를 둘 띄우지 않는다)
+    let left = side.as_ref().and_then(|s| {
+        remote::left_run(&b.chat, &s.target, cli).or_else(|| conv.as_deref().and_then(|c| remote::take_over(&b.chat, &s.target, cli, c)))
+    });
+    let remote_cwd = match (&side, &b.mode, &conv) {
+        (Some(s), ModeBody::Resume { .. }, Some(c)) => Some(remote::resume_dir(s, &b.chat, cli, c)?),
+        (Some(s), ModeBody::Fresh { cwd }, _) => Some(remote::dir(s, cwd.as_deref().unwrap_or(""))?),
+        _ => None,
+    };
     let _resume = conv.as_ref().map(|_| lock(&RESUME_LOCK));
     // 둘째 바퀴는 표가 그 사이 바뀌어 건너뛴 판정이 필요할 때만 돈다.
     for full in [false, true] {
@@ -1490,7 +1665,10 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
             (ModeBody::Resume { handoff_stream, .. }, Some(c), _) => Some(Plan {
                 conversation: Some(c.clone()),
                 fork_from: None,
-                cwd: resume_cwd(cli, &b.chat, c, handoff_stream.as_deref())?,
+                cwd: match &remote_cwd {
+                    Some(d) => d.clone(),
+                    None => resume_cwd(cli, &b.chat, c, handoff_stream.as_deref())?,
+                },
             }),
             (ModeBody::Fork { cwd, .. }, _, Some(from)) => {
                 let cwd = fork_cwd(cli, from, cwd.as_deref())?;
@@ -1500,7 +1678,10 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                 Some(Plan { conversation: None, fork_from: Some(from.clone()), cwd })
             }
             (ModeBody::Fresh { cwd }, _, _) => {
-                let cwd = fresh_cwd(cwd.as_deref())?;
+                let cwd = match &remote_cwd {
+                    Some(d) => d.clone(),
+                    None => fresh_cwd(cwd.as_deref())?,
+                };
                 if same.is_none() && !tile_enabled() {
                     return Err(fail("chat-tile-off", "the chat form for AI tiles is turned off in the settings"));
                 }
@@ -1508,10 +1689,18 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
             }
             (ModeBody::Resume { .. } | ModeBody::Fork { .. }, _, _) => unreachable!("틀린 대화 id 는 위에서 거절했다"),
         };
+        let mut created = false;
         let (chat, old) = {
             let mut t = lock(&TABLE);
             let old = t.chats.get(&b.chat).cloned();
-            let reuse = old.as_ref().filter(|c| lock(&c.st).cli == cli).cloned();
+            // 다른 호스트(또는 이 PC ⇄ 원격)로 다시 세우면 옛 항목을 닫는다
+            let reuse = old
+                .as_ref()
+                .filter(|c| {
+                    let s = lock(&c.st);
+                    s.cli == cli && remote::same_place(s.remote.as_ref(), side.as_ref())
+                })
+                .cloned();
             let chat = match (reuse, &plan) {
                 (Some(c), _) => c,
                 (None, None) => continue,
@@ -1564,11 +1753,14 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             background: Vec::new(),
                             turn_text: None,
                             turn_clock: TurnClock::default(),
+                            remote: side.clone(),
+                            last_exit: None,
                             core: Core::new(),
                         }),
                         cv: Condvar::new(),
                     });
                     t.chats.insert(b.chat.clone(), Arc::clone(&c));
+                    created = true;
                     c
                 }
             };
@@ -1585,6 +1777,9 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
         let mut st = lock(&chat.st);
         if let Some(w) = b.window {
             st.home = Some(w);
+        }
+        if let Some(s) = side.clone() {
+            remote::refresh(&mut st, s);
         }
         // 프로세스가 없을 때만 띄울 뜻을 바꾼다 — 이어 갈 대화가 있는 항목을 새 대화로 덮지 않는다
         if !st.core.has_proc() {
@@ -1622,6 +1817,10 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
         // resume 은 보내기 전부터 열림이다 — 다른 창의 목록 · 이름 바꾸기 · 지우기 판정이 보게
         relink(&chat, &mut st);
         drop(st);
+        if let Some(row) = left.filter(|_| created) {
+            drop(_resume);
+            remote::readopt(&chat, row);
+        }
         wake_reaper();
         let st = lock(&chat.st);
         return Ok(snapshot(&chat, &st));
@@ -1650,6 +1849,15 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
     let as_tile = |e: WireError| WireError::new(CHAT_TILE, e.message);
     let images = super::side_chat::chat_images(&b.images, cli == Cli::Claude).map_err(as_tile)?;
     let files = super::side_chat::files_checked(&b.files).map_err(as_tile)?;
+    // 원격 항목 — 길을 확인하고(끊겼으면 다시 빌린다) 다시 본 첨부를 원격 첨부 자리에 올린다. 꼬리표 · Codex 그림은 원격 경로를 싣는다
+    let (images, files) = match remote::ensure(&chat)? {
+        Some((io, home)) if !images.is_empty() || !files.is_empty() => {
+            let mut images = images;
+            let files = remote::upload(&*io, &home, &chat.id, cli, &mut images, &files)?;
+            (images, files)
+        }
+        _ => (images, files),
+    };
     let st = lock(&chat.st);
     let (epoch, delivery) = send_text(&chat, st, b.epoch, &b.text, &images, &files, &b.skills, &b.client_id)?;
     Ok(json!({ "epoch": epoch, "delivery": delivery }))
@@ -1671,9 +1879,13 @@ fn send_text<'a>(
     client_id: &str,
 ) -> Result<(u64, &'static str), WireError> {
     check_epoch(&st, epoch)?;
+    let st = renew(chat, st)?;
     let mut st = start_ready(chat, st)?;
     let epoch = st.core.id().get();
     let Some(a) = st.core.adapter() else {
+        if st.last_exit == Some(chat_proc::remote::CLI_MISSING) {
+            return Err(fail(chat_proc::remote::CLI_MISSING, format!("{} is not installed on the remote host", cli_name(st.cli))));
+        }
         return Err(fail("exited", "the CLI exited before it was ready"));
     };
     // 스킬 이름은 지금 본다(쥘 글도) — 어댑터에 실리는 것은 넘길 때([`queue::deliver`])뿐이라 여기서는 보고 비운다
@@ -1739,6 +1951,7 @@ fn bridge_view(chat: &ChatTile, st: &State) -> ChatView {
         rewinding: st.held.is_some() || st.rewinding.as_ref().is_some_and(|r| r.at.elapsed() <= REWIND_WAIT),
         conversation: st.conversation.clone(),
         cwd: st.cwd.clone(),
+        remote: st.remote.is_some(),
     }
 }
 
@@ -1771,6 +1984,10 @@ pub(crate) fn bridge_send(id: &str, epoch: u64, text: &str, enabled: bool) -> Re
 pub(crate) fn bridge_cards(id: &str) -> Vec<ChatCard> {
     let Ok(chat) = find(id) else { return Vec::new() };
     let st = lock(&chat.st);
+    // 원격 채팅 타일은 다리 밖이다(알림은 단추 없이 간다)
+    if st.remote.is_some() {
+        return Vec::new();
+    }
     let epoch = st.core.id().get();
     st.core.pending().into_iter().filter_map(|e| bridge_card(e, epoch)).collect()
 }
@@ -1781,6 +1998,9 @@ pub(crate) fn bridge_cards(id: &str) -> Vec<ChatCard> {
 pub(crate) fn bridge_resolve(id: &str, epoch: u64, request_id: &str, allow: bool) -> Result<bool, ()> {
     let chat = find(id).map_err(|_| ())?;
     let mut st = lock(&chat.st);
+    if st.remote.is_some() {
+        return Err(());
+    }
     check_epoch(&st, epoch).map_err(|_| ())?;
     if !st.core.is_pending(request_id) {
         return Ok(false);
@@ -1795,6 +2015,11 @@ pub(crate) fn bridge_resolve(id: &str, epoch: u64, request_id: &str, allow: bool
 fn op_interrupt(b: EpochBody) -> Result<Value, WireError> {
     let chat = find(&b.chat)?;
     let mut st = lock(&chat.st);
+    // 읽기만 폴백의 [중지] — 그 실행에 보낼 길이 없어 끈다(다음 보내기가 같은 대화를 잇는다)
+    if st.core.id().get() == b.epoch && st.core.live().is_some() && st.remote.as_ref().is_some_and(remote::Side::watching) {
+        st.core.kill(remote::OBSERVED);
+        return Ok(json!(true));
+    }
     check_epoch(&st, b.epoch)?;
     let goal_active = st.cli == Cli::Codex && st.goal.as_ref().is_some_and(|g| g.status == "active");
     let Some(a) = st.core.adapter() else { return Ok(json!(false)) };
@@ -2097,11 +2322,20 @@ fn op_rewind(b: RewindBody) -> Result<Value, WireError> {
         rewind_checks(&mut st, b.epoch, scope)?;
         (st.cli, st.conversation.clone().unwrap_or_default())
     };
-    let point = match cli {
-        Cli::Claude => Some(claude_last_seen(&conv, &b.anchor)?),
-        Cli::Codex | Cli::Agy => None,
+    // 원격 채팅 타일의 기록은 그 호스트에 있다 — 이 타일의 길로 읽는다(파일 되감기는 원격 CLI 가 원격 파일에 한다)
+    let link = remote::ensure(&chat)?.map(|(io, _)| io);
+    let point = match (cli, link) {
+        (Cli::Claude, Some(io)) => {
+            let (p, path, len) = record::claude_point(&*io, &conv, &b.anchor)?;
+            Some((p, Mark::Remote(io, path, len)))
+        }
+        (Cli::Claude, None) => {
+            let (p, path, len) = claude_last_seen(&conv, &b.anchor)?;
+            Some((p, Mark::Local(path, len)))
+        }
+        (Cli::Codex | Cli::Agy, _) => None,
     };
-    let last_seen = point.as_ref().map(|(p, _, _)| p.last_seen.clone());
+    let last_seen = point.as_ref().map(|(p, _)| p.last_seen.clone());
     let mut st = lock(&chat.st);
     rewind_checks(&mut st, b.epoch, scope)?;
     if st.conversation.as_deref() != Some(conv.as_str()) {
@@ -2123,8 +2357,8 @@ fn op_rewind(b: RewindBody) -> Result<Value, WireError> {
         return Err(fail("exited", "the CLI exited before it was ready"));
     };
     let step = a.encode_rewind(&b.anchor, scope, b.dry_run, last_seen.as_deref()).map_err(|w| fail(w, "the rewind was not sent"))?;
-    let before_compact = point.as_ref().is_some_and(|(p, _, _)| p.before_compact);
-    let watch = point.filter(|_| !b.dry_run && scope != "files").map(|(_, path, len)| (path, len));
+    let before_compact = point.as_ref().is_some_and(|(p, _)| p.before_compact);
+    let watch = point.filter(|_| !b.dry_run && scope != "files").map(|(_, mark)| mark);
     st.rewinding = Some(Rewinding { at: Instant::now(), watch, before_compact });
     let what = if b.dry_run { "preview" } else { "apply" };
     log::line(format!("chat tile {} — rewind {scope} {what} (process {})", chat.id, st.core.id()));
@@ -2387,15 +2621,28 @@ fn op_unsubscribe(b: SubBody, conn: u64) -> Result<Value, WireError> {
     Ok(json!(removed))
 }
 
-/// 멱등 — 순서 고정: **토큰 먼저** → 장부 → 프로세스.
+/// 멱등 — 순서 고정: **토큰 먼저** → 장부 → 프로세스. 턴이 돌거나 답을 기다리는 원격 실행은 끄지 않고 남긴다([`remote::leave`]).
 fn close(id: &str) -> Option<Arc<ChatTile>> {
     let chat = lock(&TABLE).chats.remove(id)?;
     crate::chat_token::forget(id);
     let mut st = lock(&chat.st);
     unlink(&chat, &mut st);
-    st.core.kill("closed");
+    let left = leave_or_kill(&chat, &mut st);
     drop(st);
+    if let Some(l) = left {
+        l.mark_soon();
+    }
     Some(chat)
+}
+
+/// 닫기의 프로세스 끝 — 턴이 돌거나 답을 기다리는 원격 실행은 남기고(표지는 부르는 쪽이 잠금 밖에서) 나머지는 끈다
+/// (쉬는 원격 실행은 중계 kill · 끊긴 채면 장부의 `killPending`).
+fn leave_or_kill(chat: &ChatTile, st: &mut State) -> Option<remote::Leaving> {
+    let left = remote::leave(chat, st);
+    if left.is_none() {
+        st.core.kill("closed");
+    }
+    left
 }
 
 // ---------------------------------------------------------------------------
@@ -2463,9 +2710,11 @@ pub(crate) fn set_home(ids: &[String], window: &str) {
 }
 
 /// 놓은 Codex 대화는 표지로 남긴다([`released`]) — 서버가 다시 떠도 같은 타일의 resume 이 닫힘의 꼬리 쓰기에 막히지 않게.
+/// 턴이 돌거나 답을 기다리는 원격 실행은 끄지 않고 남긴다([`remote::leave`]) — 같은 타일 · 같은 대화가 다시 열리면 이어 붙는다. 표지는 [`remote::MARK_WAIT`] 까지 기다린다.
 pub(crate) fn close_all() -> usize {
     let chats: Vec<Arc<ChatTile>> = lock(&TABLE).chats.drain().map(|(_, c)| c).collect();
     let mut owned: Vec<(String, String)> = Vec::new();
+    let mut marks = Vec::new();
     for c in &chats {
         crate::chat_token::forget(&c.id);
         let mut st = lock(&c.st);
@@ -2475,8 +2724,9 @@ pub(crate) fn close_all() -> usize {
             }
         }
         unlink(c, &mut st);
-        st.core.kill("closed");
+        marks.extend(leave_or_kill(c, &mut st));
     }
+    remote::mark_all(marks);
     note_released(&owned);
     chats.len()
 }
@@ -2498,24 +2748,40 @@ fn note_released(owned: &[(String, String)]) {
     released::note(&marks, crate::agent_signal::now_ms());
 }
 
+/// 프로젝트 시작 화면의 남은 원격 채팅 실행 줄 — 장부 파일을 읽는다(블로킹).
+pub(crate) fn remote_runs(alias: &str, folder: &str) -> Vec<Value> {
+    remote::runs_for(alias, folder)
+}
+
+/// 터미널로 이어 열기 전 — 그 원격 대화에 남은 채팅 실행이 있나(장부 파일을 읽는다 · 블로킹).
+pub(crate) fn remote_conv_left(alias: &str, cli: &str, conv: &str) -> bool {
+    remote::conv_left(alias, cli, conv)
+}
+
+/// 지난 대화 목록 — 그 호스트에 남은 채팅 실행의 `(CLI, 대화)`(장부 파일을 읽는다 · 블로킹).
+pub(crate) fn remote_left_convs(alias: &str) -> Vec<(String, String)> {
+    remote::left_convs(alias)
+}
+
 pub(crate) fn live_count() -> usize {
     lock(&TABLE).chats.len()
 }
 
 /// 순수 — 서버를 붙잡는 턴(`serve::Busy`): 모델 · 도구가 도는 턴만. 권한 카드를 기다리는 턴은 사람이 없으면 끝나지 않아 세지 않고(떼어 둔 TTL 도
-/// 그 항목을 닫는다 — [`expire`]) · 띄우는 중 · 백그라운드만 남은 타일도 세지 않는다.
+/// 그 항목을 닫는다 — [`expire`] · 원격이면 남긴다) · 띄우는 중 · 백그라운드만 남은 타일도 세지 않는다.
 fn holds_server(status: Status, has_pending: bool) -> bool {
     status == Status::Running && !has_pending
 }
 
 /// 도는 턴 수 — 표 잠금은 사본만, 항목 잠금은 하나씩(표 → 항목 순서).
+/// 원격 턴은 붙어 있거나 자동 다시 붙기가 도는 동안만 센다 — 사람의 답을 기다리며 멈춘 끊김은 서버를 붙잡지 않는다(창이 없으면 TTL 이 닫는다).
 pub(crate) fn running_turns() -> usize {
     let chats: Vec<Arc<ChatTile>> = lock(&TABLE).chats.values().cloned().collect();
     chats
         .iter()
         .filter(|c| {
             let st = lock(&c.st);
-            holds_server(st.core.status(), st.core.has_pending())
+            holds_server(st.core.status(), st.core.has_pending()) && !st.remote.as_ref().is_some_and(remote::Side::parked)
         })
         .count()
 }
@@ -2549,6 +2815,8 @@ pub(crate) fn set_detach_ttl_for_test(d: Option<Duration>) {
 }
 
 /// 도는 턴 · 살아 있는 백그라운드 에이전트는 끝까지 두지만, 사람이 없어 끝날 수 없는 권한 요청을 기다리는 항목은 TTL 에 닫는다.
+/// 원격 길이 끊긴 항목도 TTL 에 닫는다 — 턴을 볼 수 없다(닫기의 kill 이 닿지 않으면 장부의 `killPending` 이 다음 접속에서 끈다).
+/// 닫을 때 턴이 도는 · 답을 기다리는 원격 실행은 끄지 않고 남긴다([`remote::leave`]).
 fn expire(now: Instant) -> (usize, Option<Instant>) {
     let ttl = ttl();
     let mut t = lock(&TABLE);
@@ -2560,7 +2828,7 @@ fn expire(now: Instant) -> (usize, Option<Instant>) {
         let due = at + ttl;
         if due > now {
             next = Some(next.map_or(due, |n| n.min(due)));
-        } else if (st.core.status() == Status::Running || bg_agents(&st)) && !st.core.has_pending() {
+        } else if (st.core.status() == Status::Running || bg_agents(&st)) && !st.core.has_pending() && !st.remote.as_ref().is_some_and(remote::Side::detached) {
             let again = now + Duration::from_secs(1);
             next = Some(next.map_or(again, |n| n.min(again)));
         } else {
@@ -2573,7 +2841,11 @@ fn expire(now: Instant) -> (usize, Option<Instant>) {
         crate::chat_token::forget(&c.id);
         let mut st = lock(&c.st);
         unlink(c, &mut st);
-        st.core.kill("closed");
+        let left = leave_or_kill(c, &mut st);
+        drop(st);
+        if let Some(l) = left {
+            l.mark_soon();
+        }
     }
     (gone.len(), next)
 }

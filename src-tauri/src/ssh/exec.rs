@@ -367,6 +367,51 @@ pub(crate) async fn run_exec_bytes_direct(
     out
 }
 
+/// [`run_exec_stream_direct`] 의 끝.
+pub(crate) enum StreamEnd {
+    /// 채널이 닫혔다(끝 코드는 부르는 쪽이 출력에서 읽는다).
+    Closed,
+    Stopped,
+    Failed(String),
+}
+
+/// 오래 사는 exec 한 판 — 출력을 오는 대로 `sink(stderr?, 바이트)` 로 넘긴다(원격 채팅 타일의 `attach` 전용 · 명령 글자는 `remote_chat::cmd`).
+/// 시한은 채널 열기 · exec 요청에만 걸린다. `stop()` 이 참이 되면 채널을 떨어뜨리고 끝난다 — 원격 명령은 계속 돌 수 있다(`run_exec` 와 같은 한계).
+pub(crate) async fn run_exec_stream_direct(
+    handle: SessionHandle,
+    command: String,
+    open_timeout: Duration,
+    stop: impl Fn() -> bool + Send,
+    mut sink: impl FnMut(bool, &[u8]) + Send,
+) -> StreamEnd {
+    let never = AtomicBool::new(false);
+    let deadline = tokio::time::Instant::now() + open_timeout;
+    let channel = match await_bounded(handle.channel_open_session(), deadline, &never).await {
+        Bounded::Ready(Ok(c)) => c,
+        Bounded::Ready(Err(e)) => return StreamEnd::Failed(format!("could not open the exec channel: {e}")),
+        Bounded::TimedOut | Bounded::Cancelled => return StreamEnd::Failed("opening the exec channel timed out".into()),
+    };
+    match await_bounded(channel.exec(true, command.as_bytes()), deadline, &never).await {
+        Bounded::Ready(Ok(())) => {}
+        Bounded::Ready(Err(e)) => return StreamEnd::Failed(format!("the exec request was refused: {e}")),
+        Bounded::TimedOut | Bounded::Cancelled => return StreamEnd::Failed("the exec request timed out".into()),
+    }
+    let (mut reader, writer) = channel.split();
+    let _ = await_bounded(writer.eof(), deadline, &never).await;
+    drop(writer);
+    loop {
+        if stop() {
+            return StreamEnd::Stopped;
+        }
+        match tokio::time::timeout(CANCEL_POLL, reader.wait()).await {
+            Ok(Some(ChannelMsg::Data { data })) => sink(false, &data),
+            Ok(Some(ChannelMsg::ExtendedData { data, .. })) => sink(true, &data),
+            Ok(Some(ChannelMsg::Close)) | Ok(None) => return StreamEnd::Closed,
+            Ok(Some(_)) | Err(_) => {}
+        }
+    }
+}
+
 pub(super) enum Bounded<T> {
     Ready(T),
     TimedOut,

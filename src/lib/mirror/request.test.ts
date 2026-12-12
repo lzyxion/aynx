@@ -252,6 +252,17 @@ describe("parseLayoutRequest", () => {
     expect(toWire({ ...fromRemote, chat: { ...fromRemote.chat, ...{ token: "no" } } }, keys)).toBeNull();
   });
 
+  it("replaceChat — 원격 채팅 타일의 호스트는 받은 그대로만 · agy 는 원격에 서지 않는다", () => {
+    const remote = { ...replacement, chat: { ...replacement.chat, cwd: "/srv/api", host: { alias: "dev-01" } } };
+    expect(parseLayoutRequest(remote)).toEqual(remote);
+    const adhoc = { ...replacement, chat: { ...replacement.chat, cwd: "/srv/api", host: { alias: "me@box:2222", adhoc: { host: "box", user: "me", port: 2222 } } } };
+    expect(parseLayoutRequest(adhoc)).toEqual(adhoc);
+    for (const host of [{ alias: " dev-01" }, { alias: "" }, { alias: "a\nb" }, { alias: "dev-01", adhoc: { host: "" } }, { alias: "dev-01", token: "no" }, "dev-01"]) {
+      expect(parseLayoutRequest({ ...remote, chat: { ...remote.chat, host } }), JSON.stringify(host)).toBeNull();
+    }
+    expect(parseLayoutRequest({ ...remote, chat: { ...remote.chat, cli: "agy", collabMode: undefined, permMode: undefined } })).toBeNull();
+  });
+
   it("switchTile — 원격 타일 id 만 바꾸고 기대값과 허용 칸을 검사한다", () => {
     expect(toWire({ ...tileSwitch, tile: "hpane1" }, keys)).toEqual(tileSwitch);
     expect(toWire({ ...tileSwitch, tile: "gone" }, keys)).toBeNull();

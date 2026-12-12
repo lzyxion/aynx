@@ -203,7 +203,7 @@ When you start an AI on a remote host whose Enable agents is not set anywhere (n
 - **[Just start]** saves `agent = false` for that host and starts the AI without them.
 - **[Cancel]** (or `Esc`) starts nothing and saves nothing, so the question comes back next time.
 - After either answer the host is not asked again. The choice applies to every project and tile on that host, and you can change it in the host form's Agents tab.
-- It asks only when you start an AI: a new AI from the start screen, resuming or forking a remote conversation, a new remote worktree that starts the remembered agent, a tab template with an AI tile on such a host (once per host; cancelling opens nothing), and splitting a remote AI tile. Starting a shell, quick connect, restoring tabs and reconnecting do not ask.
+- It asks only when you start an AI: a new AI from the start screen, resuming or forking a remote conversation, a new remote worktree that starts the remembered agent, a tab template with an AI tile on such a host (once per host; cancelling opens nothing), and splitting a remote AI tile. Starting a shell, a chat tile, quick connect, restoring tabs and reconnecting do not ask.
 - If saving fails, the app tells you and still starts the AI.
 
 <a id="agent-status-dot"></a>
@@ -255,11 +255,29 @@ A remote project's conversations are read through **an SSH tile attached to that
 
 - If no tile is attached, "No connection to {host} — not read yet" appears. Starting from this screen opens a connection, and once attached, the conversations are read.
 - If the connection drops while viewing a conversation record, nothing more can be read. Open it again when that host's SSH tile reattaches.
+- Chat tiles also work for remote projects and remote conversations. See [Remote chat tiles](#remote-chat-tile).
+
+<a id="remote-chat-tile"></a>
+### Remote chat tiles
+
+A chat tile can run Claude Code or Codex on an SSH host. Open one from a remote project's start screen (pick the chat form when you start an agent), from the chat button on a remote past conversation, or by switching an SSH AI tile to chat. The CLI runs on that host in the project folder.
+
+- **The connection can drop.** The turn keeps running on the host. Aynx reconnects by itself when it can and picks up what the agent wrote meanwhile. When the host needs a password, passphrase or host key answer, press [Reconnect] in the tile's red bar. You cannot send while the tile is disconnected.
+- **Aynx MCP tools** are available to the remote agent, as in a local chat tile. They are taken away the moment the connection drops and come back with your next message after the tile reconnects.
+- **Terminal ⇄ chat.** An idle SSH Claude Code or Codex tile switches to a chat tile on the same conversation, and back. A tmux session the app started is ended after the switch. If other clients are attached to it, Aynx asks first.
+- **Closing the tile or the app.** A turn that is running, or waiting for your answer to a permission request, keeps running on the host when you close the tile or its tab, quit the app, update it or end all sessions. A chat with no running turn is stopped.
+- **Coming back.** Open the same chat again: it comes back with your tabs, use [Open] on the start screen, or open the same conversation from the past conversations, where it shows **Running remotely**. Opening it there as a terminal also reattaches it in a chat tile, so the conversation never gets a second CLI. The tile catches up with what the agent wrote meanwhile and is fully back. You can send, stop the turn, change the model and answer permission requests, including ones that arrived while you were away. The Aynx session tools come back with your next message after the turn ends.
+- **Nobody comes back.** When a turn you left ends, the CLI on the host stops and its output stays. Opening the chat later shows the turn up to its last answer, and your next message continues the same conversation. A turn waiting for a permission answer keeps waiting until you come back.
+- Rewind works as in a local chat tile. The CLI on the host rewinds the conversation and the host's files.
+- Remote chat tiles do not take messages from the [messenger](messenger.md). Their notifications still reach it.
+- Antigravity is not available on remote hosts.
 
 <a id="project-start-runs"></a>
 ### Running sessions
 
 A remote project with [tmux](#project-tmux) on shows **Running sessions** above Start new: the tmux sessions the app started in this folder (each worktree has its own list). Sessions you made by hand, other folders and other projects never appear. A session leaves the list when it ends on the server; closing its tile does not remove it.
+
+[Remote chat tiles](#remote-chat-tile) left running in this folder appear in the same list, with or without tmux, as `{agent} · Chat · HH:MM`. [Open] goes to the tile that has the chat, or opens it in place and picks the run up again. A run that ended while nobody was watching stays in the list until you open it. They have no ⋯ menu.
 
 - Each row shows the agent (or shell), the session name and how long it has been running as `HH:MM`, such as `01:32`.
 - The first row is selected when the screen opens, so one `Enter` goes back to it. `↑↓` moves through these rows and the past conversations together.

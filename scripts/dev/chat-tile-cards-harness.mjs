@@ -708,7 +708,7 @@ const F2 = await nowMs();
 await emit({ t: "permission", requestId: "f-s1", kind: "tool", title: "Read", detail: "", toolName: "Read", input: { file_path: "C:\\Users\\h\\AppData\\Roaming\\aynx-dev\\attachments\\0ad9\\memo.txt" }, sessionAllow: { kind: "rules", detail: RULE } }, CF);
 await cardUp("f-s1");
 const sessBtn = await evj(`(() => { const b = document.querySelector('${L} [data-chat-tile-perm-session="rules"]'); const r = b.getBoundingClientRect(); const lh = parseFloat(getComputedStyle(b).lineHeight) || 18;
-  return JSON.stringify({ text: b.textContent.trim(), title: b.title.split('\\n')[0], lines: Math.round((r.height - 8) / lh) }); })()`);
+  return JSON.stringify({ text: b.textContent.trim(), title: (b.title || b.dataset.tip || '').split('\\n')[0], lines: Math.round((r.height - 8) / lh) }); })()`);
 check("F6 긴 규칙 — 단추 글은 줄임(16진 이름 · 가운데) · 끝(/**)은 남김 · 한두 줄 · 툴팁은 원래 규칙",
   [sessBtn.text.includes("0ad9a153…") && !sessBtn.text.includes("0ad9a153eab8") && sessBtn.text.includes("/**)"), sessBtn.lines <= 2, sessBtn.title.includes(RULE)], [true, true, true]);
 await shot("f6-session-rule-short.png");

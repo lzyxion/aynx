@@ -28,6 +28,7 @@ import {
   type ConversationPaletteEntry,
 } from "$lib/agent-sessions";
 import { projects } from "$lib/app/project-list.svelte.js";
+import { projectTail } from "$lib/projects";
 import { loadWorktrees, worktreesOf } from "$lib/app/worktrees.svelte.js";
 import {
   activeTabId,
@@ -48,18 +49,20 @@ import { loadUsage, loadUsageSummary, scheduleLimitsRefresh, usageSummary } from
 import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
 import { aiDisplayName } from "$lib/pane-icons";
 import { t } from "$lib/i18n/i18n.svelte.js";
-import { stripReason } from "$lib/error-reason";
+import { hasReason, stripReason } from "$lib/error-reason";
 import { settings } from "$lib/settings.svelte.js";
 import { conversationTarget, type ConversationTarget } from "$lib/project-start";
-import { listPanes, newAiPane, newChatTilePane, type ChatTileSpec, type PaneSpec } from "$lib/session";
+import { listPanes, newAiPane, newChatTilePane, type ChatTileHost, type ChatTileSpec, type PaneSpec } from "$lib/session";
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import { focusAuxStream } from "$lib/app/workspace-status.svelte.js";
 import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
 import { chatSpecWithConv, cliDefaultOf, newChatTileId, paneStreamOf, seenSpecOf } from "$lib/chat-tile/spec";
-import { chatTileOpen, type ChatTileMode } from "$lib/chat-tile/chat-tile-api";
+import type { ChatTileMode } from "$lib/chat-tile/chat-tile-api";
+import { openChatTileEntry } from "$lib/app/chat-tile-open";
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
 import { lastPermModeSeed, lastPickFor, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { isRemoteConversation } from "$lib/remote-conversations";
+import { remoteRunLeft } from "$lib/app/remote-left-runs.svelte.js";
 
 /**
  * 지난 대화의 저장소 — 목록 한 벌과 타일 ↔ 대화 연결. 연결 표는 이 창의 타일만 안다 — 다른 창은 세션 서버 장부(`agent_conversation_links`)가 말한다.
@@ -587,8 +590,10 @@ export function openConversationInChat(
   at?: { tabId: string; paneId: string },
   how: ConversationPlace = "replace",
   swap?: (paneId: string, spec: ChatTileSpec) => Promise<boolean>,
+  /** 장부가 확인한 원격 남은 실행 — 최근에 쓰인 것은 그 실행이라 "다른 곳에서 열림"으로 막지 않는다 */
+  leftRun = false,
 ): Promise<boolean> {
-  return guardChatOpen(s, () => openInChat(s, at, how, swap, undefined));
+  return guardChatOpen(s, () => openInChat(s, at, how, swap, undefined, leftRun));
 }
 
 /**
@@ -619,20 +624,24 @@ async function openInChat(
   how: ConversationPlace,
   swap: ((paneId: string, spec: ChatTileSpec) => Promise<boolean>) | undefined,
   place: ((spec: ChatTileSpec, link: (paneId: string) => void) => Promise<boolean>) | undefined,
+  leftRun = false,
 ): Promise<boolean> {
   if (goToOpenConversation(s)) return true;
   const st = conversationChatState(s, Date.now());
-  if (st !== "ok") {
+  if (st !== "ok" && !(leftRun && st === "elsewhere")) {
     const k = chatOpenBlockKey(st);
     if (k) showNotice(t(k));
     return false;
   }
   const cli = s.agent === "codex" ? "codex" : s.agent === "agy" ? "agy" : "claude";
+  // 원격 대화는 그 호스트에 선 채팅 타일로(`conversationChatState` 가 agy 를 걸렀다)
+  const host = isRemoteConversation(s) ? s.host : null;
   let spec: ChatTileSpec;
   try {
-    spec = await resumeChatTile(cli, s.id, s.model);
+    spec = await resumeChatTile(cli, s.id, s.model, undefined, host ? { alias: host } : undefined);
   } catch (e) {
-    showNotice(chatTileErrorText(e));
+    // 사람이 SSH 물음을 닫았으면 조용히
+    if (!hasReason(String(e), "cancelled")) showNotice(chatTileErrorText(e));
     void loadConversationLinks();
     return false;
   }
@@ -647,7 +656,7 @@ async function openInChat(
         links[at.paneId] = { agent: cli, id: conv, pending: false, launch: false };
         focusTile(at.tabId, at.paneId);
       }
-      noteFolderOpened(null, cwd);
+      noteFolderOpened(host, cwd);
       return true;
     }
     if (isRemote) return false;
@@ -660,7 +669,7 @@ async function openInChat(
       links[paneId] = { agent: cli, id: conv, pending: false, launch: false };
     };
     if (await place(spec, link)) {
-      noteFolderOpened(null, cwd);
+      noteFolderOpened(host, cwd);
       return true;
     }
     for (const id of linked) delete links[id];
@@ -668,8 +677,8 @@ async function openInChat(
   const pane = newChatTilePane(spec);
   // 잎이 마운트되기 전에도 "열림"(`seedChatTileLink` 와 같은 값)
   links[pane.id] = { agent: cli, id: conv, pending: false, launch: false };
-  const label = scopeLabelOf({ ...s, cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
-  placeOpened(pane, cwd, label, at, how);
+  const label = host ? `${host} · ${projectTail(cwd)}` : scopeLabelOf({ ...s, cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
+  placeOpened(pane, cwd, label, at, how, host);
   return true;
 }
 
@@ -696,22 +705,29 @@ export async function openConversationForkInChat(
   return true;
 }
 
-async function openChatTileWithMode(cli: ChatTileSpec["cli"], mode: ChatTileMode, model: string | null): Promise<ChatTileSpec> {
+async function openChatTileWithMode(
+  cli: ChatTileSpec["cli"],
+  mode: ChatTileMode,
+  model: string | null,
+  host?: ChatTileHost,
+): Promise<ChatTileSpec> {
   const chat = newChatTileId();
   await refreshChatTileLast();
   const pick = lastPickFor(cli);
   const perm = lastPermModeSeed(cli);
-  const snap = await chatTileOpen({
+  const snap = await openChatTileEntry({
     chat,
     cli,
     mode,
     model: pick.model,
     effort: pick.effort || null,
     permMode: perm.permMode ?? null,
+    host: host ?? null,
   });
   const last = cliDefaultOf({ model });
   return {
     chatId: chat, cli, ...pick, cwd: snap.cwd,
+    ...(host ? { host } : {}),
     ...(pick.model === "" && last ? { seen: seenSpecOf(last) } : {}),
     ...perm,
   };
@@ -721,9 +737,15 @@ async function openChatTileWithMode(cli: ChatTileSpec["cli"], mode: ChatTileMode
  * 서버의 마지막 고르기(모델 · 강도 · 권한 모드)를 먼저 읽어 `chatTileOpen` 과 명세 양쪽에 싣는다.
  * 잎이 마운트할 때는 이미 표에 선 `chat` 에 `subscribe` 만 하므로, `chatTileOpen` 에 빠지면 서버 스냅숏(`permMode: null`)이 명세를 덮어쓴다.
  */
-export async function resumeChatTile(cli: ChatTileSpec["cli"], id: string, model: string | null, handoffStream?: string): Promise<ChatTileSpec> {
+export async function resumeChatTile(
+  cli: ChatTileSpec["cli"],
+  id: string,
+  model: string | null,
+  handoffStream?: string,
+  host?: ChatTileHost,
+): Promise<ChatTileSpec> {
   const mode = { kind: "resume" as const, conv: id, ...(handoffStream ? { handoffStream } : {}) };
-  const base = await openChatTileWithMode(cli, mode, model);
+  const base = await openChatTileWithMode(cli, mode, model, host);
   return { ...base, conv: id.toLowerCase() };
 }
 
@@ -740,28 +762,30 @@ function placeOpened(
   label: string,
   at: { tabId: string; paneId: string } | undefined,
   how: ConversationPlace,
+  host: string | null = null,
 ): void {
   // 폰은 타일 하나만 그려서 옆에 끼우면 새 타일이 보이지 않는다
   if (how === "tab") {
     openInNewTab(pane, label);
-    noteFolderOpened(null, cwd);
+    noteFolderOpened(host, cwd);
     const tab = tabOfPane(pane.id);
     if (tab) focusTile(tab.id, pane.id);
     return;
   }
   if (at && how === "beside" && openPaneBeside(at.tabId, at.paneId, pane)) {
-    noteFolderOpened(null, cwd);
+    noteFolderOpened(host, cwd);
     const tab = tabOfPane(pane.id);
     if (tab) focusTile(tab.id, pane.id);
     glowTile(pane.id, "ok");
     return;
   }
   // 자리는 명세를 받은 뒤에 고른다 — 그 사이 탭이 닫히거나 바뀌었을 수 있다
+  // 원격 폴더는 이 PC 의 탭 판정(시작 화면 · 워크트리 탭)에 맞추지 않는다 — 새 탭으로(원격 대화 터미널과 같다)
   const target: ConversationTarget = at && how === "replace"
     ? { kind: "replace", reason: "startScreen", tabId: at.tabId, paneId: at.paneId }
-    : conversationTarget(currentWorkspaceTabs(), activeTabId(), cwd);
+    : host ? { kind: "newTab" } : conversationTarget(currentWorkspaceTabs(), activeTabId(), cwd);
   placeConversationPane(pane, target, label);
-  noteFolderOpened(null, cwd);
+  noteFolderOpened(host, cwd);
   const tab = tabOfPane(pane.id);
   if (tab) focusTile(tab.id, pane.id);
 }
@@ -808,7 +832,14 @@ export function openConversationById(
   void openConversation(s, fork ? "fork" : "resume");
 }
 
+/** 원격에 남은 채팅 실행의 대화는 "밖에서" 열린 것이 아니다 — 최근에 쓰인 것이 그 실행이다(`conversationRunningRemote`) */
 export function conversationOpenElsewhere(s: AgentConversation, now: number): boolean {
+  if (remoteRunLeft(s)) return false;
   return openElsewhere(s, now, conversationOpen(s), releasedAtOf(s.agent, s.id));
+}
+
+/** 닫은 채팅 타일의 턴이 원격에서 이어 가는 대화 — 열면(채팅 · 터미널 모두) 그 실행에 다시 붙는다 */
+export function conversationRunningRemote(s: AgentConversation): boolean {
+  return !conversationOpen(s) && remoteRunLeft(s);
 }
 

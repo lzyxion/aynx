@@ -1,6 +1,7 @@
-//! 앱이 만든 원격 tmux 세션 장부 — `<데이터 루트>/tmux-sessions.json`. 프로젝트 시작 화면의 "실행 중인 세션" 이 이것을 읽는다.
+//! 앱이 만든 원격 tmux 세션 장부 — `<데이터 루트>/tmux-sessions.json`. 프로젝트 시작 화면의 "실행 중인 세션"(폴더로 걸러 읽음 · 남은 원격 채팅 실행 줄을 곁들임)과
+//! 원격 터미널 → 채팅 전환의 "앱이 만든 세션" 판정([`switch_facts`])이 이것을 읽는다.
 //!
-//! - 적는 곳은 세션 서버의 열기 하나다(`ssh/open.rs` — 시작 폴더가 있는 타일에서 새 이름을 골랐을 때). 사람이 만든 세션은 오르지 않는다.
+//! - 적는 곳은 세션 서버의 열기 하나다(`ssh/open.rs` — 새 이름을 골랐을 때 · 시작 폴더가 없으면 폴더 칸은 빈 값). 사람이 만든 세션은 오르지 않는다.
 //! - 스트림 id 는 비밀이 아니다(원격 셸에 export 된다). **토큰은 여기 없다.**
 //! - 서버 목록(`tmux ls`)을 읽을 때마다 맞춘다 — 그 호스트에서 사라진 이름은 지운다. 깨진 파일은 빈 장부로 시작한다(편의값이라 접속을 막지 않는다).
 
@@ -47,7 +48,7 @@ fn same_alias(a: &str, b: &str) -> bool {
 }
 
 /// 끝 `/` 만 무시한다 — 프로젝트 · 워크트리 경로는 앱이 같은 글자로 넘긴다.
-fn same_folder(a: &str, b: &str) -> bool {
+pub(crate) fn same_folder(a: &str, b: &str) -> bool {
     let k = |s: &str| {
         let t = s.trim();
         let u = t.trim_end_matches('/');
@@ -343,13 +344,14 @@ pub(crate) fn app_tiles(alias: &str) -> Vec<(String, String)> {
 }
 
 /// 새 접속을 열지 않는다 — `session` 이 그 호스트의 살아 있는 타일일 때만 서버에 묻는다(프런트 `liveSessionFor`).
+/// `chats` 는 그 폴더에 남은 원격 채팅 실행(채팅 타일 장부만 — 원격에 묻지 않는다).
 pub(crate) async fn runs(alias: String, folder: String, session: Option<u32>) -> Value {
     let (a, f) = (alias.clone(), folder.clone());
-    let rows = tokio::task::spawn_blocking(move || rows_for(&read(), &a, &f))
+    let (rows, chats) = tokio::task::spawn_blocking(move || (rows_for(&read(), &a, &f), crate::server::chat_tile::remote_runs(&a, &f)))
         .await
         .unwrap_or_default();
     if rows.is_empty() {
-        return json!({ "checked": false, "rows": [] });
+        return json!({ "checked": false, "rows": [], "chats": chats });
     }
     let handle = session.and_then(|id| {
         let m = crate::ssh::table().0.lock().unwrap();
@@ -382,5 +384,76 @@ pub(crate) async fn runs(alias: String, folder: String, session: Option<u32>) ->
     let core = crate::session_core::core();
     let out = build_rows(rows, on_server.as_deref(), &app, |s| core.holds_stream(s));
     drop(core);
-    json!({ "checked": on_server.is_some(), "rows": out })
+    json!({ "checked": on_server.is_some(), "rows": out, "chats": chats })
+}
+
+// ---------------------------------------------------------------------------
+// 원격 터미널 → 채팅 전환 — 서버 op `tmux_switch_facts`
+// ---------------------------------------------------------------------------
+
+/// 전환이 그 tmux 세션을 묻지 않고 끝내도 되는지의 재료다. 판정은 프런트 `tmuxSwitchPlan` 하나이고 여기서는 사실만 모은다.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SwitchFacts {
+    /// 서버 목록을 읽었다 — 거짓이면 나머지 칸은 뜻이 없다.
+    pub checked: bool,
+    pub found: bool,
+    /// 앱 장부에 있다(앱이 만든 세션).
+    pub owned: bool,
+    /// `tmux_kill_command` 가 받는 이름.
+    pub killable: bool,
+    pub attached: u32,
+    pub windows: u32,
+    /// 이 세션에 붙은 이 앱 타일 수(다른 창 포함).
+    pub app_tiles: u32,
+}
+
+/// `on_server` 가 `None` 이면 확인 전 · `app_names` 는 이 앱 타일마다 그 타일이 붙은 tmux 이름 하나([`app_tiles`]).
+pub(crate) fn switch_facts_of(
+    name: &str,
+    on_server: Option<&[TmuxSessionInfo]>,
+    owned: bool,
+    app_names: &[String],
+) -> SwitchFacts {
+    let killable = crate::ssh::killable_tmux_name(name).is_some();
+    let Some(list) = on_server else {
+        return SwitchFacts { checked: false, found: false, owned: false, killable, attached: 0, windows: 0, app_tiles: 0 };
+    };
+    let info = list.iter().find(|s| s.name == name);
+    SwitchFacts {
+        checked: true,
+        found: info.is_some(),
+        owned,
+        killable,
+        attached: info.map_or(0, |s| s.attached),
+        windows: info.map_or(0, |s| s.windows),
+        app_tiles: app_names.iter().filter(|n| *n == name).count() as u32,
+    }
+}
+
+/// 새 접속을 열지 않는다 — `session` 이 산 타일 세션일 때만 그 전송로로 `tmux ls` 하나를 묻는다. 장부는 읽기만 한다.
+pub(crate) async fn switch_facts(session: u32, name: String) -> Value {
+    let unchecked = || serde_json::to_value(switch_facts_of(&name, None, false, &[])).unwrap_or(Value::Null);
+    if safe_tmux_target(&name).is_none() {
+        return unchecked();
+    }
+    let tile = {
+        let m = crate::ssh::table().0.lock().unwrap();
+        m.get(&session)
+            .filter(|s| s.shell.is_some() && !s.handle.is_closed())
+            .map(|s| (s.alias.clone(), Arc::clone(&s.handle)))
+    };
+    let Some((alias, handle)) = tile else {
+        return unchecked();
+    };
+    let out = run_exec(handle, tmux_list_command(), QUERY_TIMEOUT, Arc::new(AtomicBool::new(false))).await;
+    let on_server = match (out.error.is_some() || out.timed_out, out.exit_code) {
+        (false, Some(0)) => Some(parse_tmux_list(&out.stdout)),
+        // tmux 서버가 없다 — 세션도 없다
+        (false, Some(1)) => Some(Vec::new()),
+        _ => None,
+    };
+    let owned = on_server.is_some() && lookup(alias.clone(), name.clone()).await.is_some();
+    let app_names: Vec<String> = app_tiles(&alias).into_iter().map(|(n, _)| n).collect();
+    serde_json::to_value(switch_facts_of(&name, on_server.as_deref(), owned, &app_names)).unwrap_or(Value::Null)
 }

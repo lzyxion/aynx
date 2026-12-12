@@ -41,6 +41,7 @@
           collabMode: spec.collabMode ?? null,
           tier: spec.tier ?? null,
           seen: cliDefaultOf(spec.seen),
+          host: spec.host ?? null,
         }
       : null,
   );

@@ -23,6 +23,11 @@ vi.mock("$lib/app/agent-sessions.svelte.js", () => ({ noteChatTileConversation: 
 vi.mock("$lib/app/worktrees.svelte.js", () => ({ refreshWorktreeChangesAfterTurn: vi.fn() }));
 vi.mock("$lib/app/chat-tile-notify", () => ({ noteChatTileEvent: vi.fn() }));
 vi.mock("$lib/app/agent-banners.svelte.js", () => ({ dropAgentBanner: vi.fn() }));
+// 다시 연결의 SSH 관문(볼트 · 물음 창)은 `chat-tile-open` 의 몫 — 여기서는 명령만 본다
+vi.mock("$lib/app/chat-tile-open", async (orig) => {
+  const real = await orig<typeof import("$lib/app/chat-tile-open")>();
+  return { ...real, connectChatTileEntry: (chat: string) => invoke("chat_tile_connect", { chat }) };
+});
 
 import { noteChatTileConversation, scheduleConversationRefresh, unlinkAgentSession } from "$lib/app/agent-sessions.svelte.js";
 import { requestRemoteLayout } from "$lib/app/tabs.svelte.js";
@@ -65,6 +70,7 @@ import {
   switchChatTileCli,
   takeChatTileDraft,
   cancelChatTileHeld,
+  reconnectChatTile,
   chatTileSendable,
   chatTileSteerOpen,
   lastSentClientId,
@@ -106,6 +112,8 @@ function server() {
       }
       case "chat_tile_open":
         gone = false;
+        return snap(a.chat);
+      case "chat_tile_connect":
         return snap(a.chat);
       case "chat_tile_last":
         return state.last;
@@ -2667,5 +2675,41 @@ describe("턴 중 끼워 넣기 — 판 46 서버(스냅숏 steer)", () => {
     emit(subs[0], tg.chat, { t: "userAccepted", clientId: "q", text: "남음", files: [] });
     emit(subs[0], tg.chat, { t: "turnEnded", turn: "t2", outcome: "ok", message: null });
     expect(chatTileIdleAt(tg.paneId)).toBe(true);
+  });
+});
+
+describe("원격 끊김 — 띠 · 다시 연결", () => {
+  it("스냅숏 detached · 길 알림은 띠만 바꾸고 대화에 줄을 남기지 않는다 · [다시 연결] 은 chat_tile_connect · 끝나면 띠를 걷는다", async () => {
+    server();
+    snapExtra = { status: "running", remote: { host: "box", link: false, detached: true } };
+    const tg = target({ host: { alias: "box" } });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    const live = () => chatTileLiveOf(tg.chat)!;
+    expect(live().remoteDown).toBe(true);
+    emit(subs[0], tg.chat, { t: "notice", code: "remote-attached", detail: null });
+    expect(live().remoteDown).toBe(false);
+    emit(subs[0], tg.chat, { t: "notice", code: "remote-detached", detail: null });
+    expect(live().remoteDown).toBe(true);
+    expect(live().state.entries).toEqual([]);
+
+    snapExtra = { status: "running", remote: { host: "box", link: true, detached: false } };
+    await reconnectChatTile(tg);
+    expect(calls("chat_tile_connect")).toEqual([{ chat: tg.chat }]);
+    expect(live().remoteDown).toBe(false);
+    expect(live().reconnecting).toBe(false);
+
+    emit(subs[0], tg.chat, { t: "notice", code: "remote-detached", detail: null });
+    emit(subs[0], tg.chat, { t: "exited", code: 7, reason: "crash" });
+    expect(live().remoteDown).toBe(false);
+  });
+
+  it("이 PC 타일이면 다시 연결을 보내지 않는다", async () => {
+    server();
+    const tg = target();
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    await reconnectChatTile(tg);
+    expect(calls("chat_tile_connect")).toEqual([]);
   });
 });

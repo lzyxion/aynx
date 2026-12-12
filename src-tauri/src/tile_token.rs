@@ -1,13 +1,15 @@
-//! 타일 MCP 토큰 — 로컬 AI 타일 · 셸 통합 감싸개가 있는 로컬 셸 타일마다 따로 뽑는 MCP 토큰의 세션 서버 표(`/mcp` 가 이것으로 어느 타일의 호출인지 안다).
+//! 타일 MCP 토큰 — 로컬 AI 타일 · 셸 통합 감싸개가 있는 로컬 셸 타일 · Aynx 세션 도구를 받는 원격 AI 터미널마다 따로 뽑는 MCP 토큰의
+//! 세션 서버 표(`/mcp` 가 이것으로 어느 타일의 호출인지 안다).
 //!
 //! 요청마다 토큰의 `(stream, sessionEpoch)` 가 세션 코어의 지금 회차 · 생존과 같아야 한다 — 아니면 `stale-tile`(표에서 아직 거두지 못한 틈도 막는다).
 //! F5 · 웹뷰 크래시 재부착은 회차를 바꾸지 않아 그대로다 · 회수는 주인 번호가 같을 때만(새 세션이 갈아 치운 칸은 건드리지 않는다).
 //!
 //! ## 불변식
 //!
-//! - 값은 GUI Rust 만 서버 op `mcp_tile_token`(살아 있는 회차일 때만)으로 받아 그 타일의 `--mcp-config` 파일에 쓴다 · 셸에는 서버가 `open` 에서 넣는다.
+//! - 로컬 값은 GUI Rust 만 서버 op `mcp_tile_token`(살아 있는 **로컬** 회차일 때만)으로 받아 그 타일의 `--mcp-config` 파일에 쓴다 · 셸에는 서버가 `open` 에서 넣는다.
 //!   **프런트 · 로그 · `Debug` · 영속 파일 · 이벤트에 없다**(`Debug` 를 파생하지 않는다 — 시험 `tile_token_never_reaches_frontend`).
-//! - **원격 타일에는 없다** — 원격 타일은 신호 전용 토큰뿐이다(`crate::agent_signal` 머리말 — 바꾸지 않는다). 이 표는 로컬 세션(`Kind::Local`)만 본다.
+//! - **원격 AI 터미널(SSH 세션 — `ssh::open::remote_mcp_agents`)** 은 서버의 SSH 열기가 뽑아 원격 0600 파일(`crate::remote_signal_file`)에만 쓴다 —
+//!   GUI op 로는 읽히지 않는다([`token_for`] 는 로컬만). 전송로가 끊기거나 세션이 닫히면 거둔다(`ssh::session`). 헤드리스 위임 · 빠른 접속에는 없다.
 //! - **타일은 오케스트레이션 자리가 되지 못한다** — 타일 토큰의 목록에는 타일 도구 · 조율 도구가 없고, 불러도 모르는 도구다(`crate::orchestration::is_tool_for`).
 //!   토큰은 "어느 타일인가" 만 말한다.
 //! - **타일 토큰은 같은 계정 안의 보안 경계가 아니다**(→ docs/invariants.md 전문 9). 탈취한 토큰의 재사용은 그 세션이 사는 동안만이다.
@@ -108,11 +110,17 @@ fn tiles() -> std::sync::MutexGuard<'static, TileTokens> {
     TILES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// `/mcp` 판정 — 로컬 · SSH 세션.
 fn live_epoch(stream: &str) -> Option<u64> {
+    crate::session_core::core().live_tile_epoch(stream)
+}
+
+/// GUI op 의 판정 — 로컬 세션만(원격 타일의 토큰은 GUI 를 지나지 않는다).
+fn live_local_epoch(stream: &str) -> Option<u64> {
     crate::session_core::core().live_epoch(stream)
 }
 
-/// 서버의 `open` 이 셸을 띄우기 **전에** 뽑는다. `None` 이면 그 타일은 MCP 토큰 없이 연다.
+/// 서버의 `open`(로컬) · SSH 열기가 셸을 띄우기 **전에** 뽑는다. `None` 이면 그 타일은 MCP 토큰 없이 연다.
 pub(crate) fn issue(stream: &str, owner: u64) -> Option<String> {
     if !stream_ok(stream) {
         return None;
@@ -138,14 +146,14 @@ pub(crate) fn authenticate(header: Option<&str>) -> Option<Auth> {
     })
 }
 
-/// **GUI Rust 만**(서버 op `mcp_tile_token`). 로그 금지.
+/// **GUI Rust 만**(서버 op `mcp_tile_token`) · **로컬 세션만**. 로그 금지.
 pub(crate) fn token_for(stream: &str) -> Option<String> {
     let epoch_tok = {
         let t = tiles();
         let e = t.map.get(stream)?;
         (e.epoch?, e.token.clone())
     };
-    (live_epoch(stream) == Some(epoch_tok.0)).then_some(epoch_tok.1)
+    (live_local_epoch(stream) == Some(epoch_tok.0)).then_some(epoch_tok.1)
 }
 
 /// 시험 전용 가짜 AI 타일 — 전역 세션 코어 · 표를 함께 쓰므로 손잡이 · 스트림은 시험마다 겹치지 않는다.
@@ -277,6 +285,39 @@ mod tests {
         assert_eq!(t.len(), 1);
         assert!(t.revoke("tile-a", 9));
         assert_eq!(auth(&t, "Bearer tok-a2", &[("tile-a", 2)]), None, "회수 뒤엔 모르는 토큰(401)");
+    }
+
+    /// 원격 AI 터미널(SSH 세션)의 타일 토큰 — `/mcp` 는 그 회차에 받고, GUI op(`token_for`)로는 읽히지 않으며, 전송로가 끊긴(`Disconnected`)
+    /// 회차에는 `stale-tile` · 거둔 뒤에는 모르는 토큰이다. 다시 붙은 새 회차의 새 토큰만 통한다.
+    #[test]
+    fn remote_tile_token_lives_with_the_ssh_epoch_and_never_reaches_the_gui() {
+        use crate::session_core::{core, End, Kind};
+        let id = 3_950_000_001;
+        let stream = format!("tile-remote-{id}");
+        let owner = 91_000_000_001;
+        let tok = issue(&stream, owner).expect("토큰");
+        let keys = core().commit(&stream, Kind::Ssh, id, "test-window-remote", std::time::Instant::now());
+        assert!(bind_epoch(&stream, owner, keys.session_epoch));
+        let header = format!("Bearer {tok}");
+        assert_eq!(authenticate(Some(&header)), Some(Auth::Tile(stream.clone())));
+        assert_eq!(token_for(&stream), None, "원격 타일의 토큰은 GUI op 로 읽히지 않는다");
+        // 전송로가 끊긴 회차 — 표에서 거두기 전의 틈도 막힌다.
+        core().ended(Kind::Ssh, id, End::Disconnected { at_ms: 1, reason: None });
+        assert_eq!(authenticate(Some(&header)), Some(Auth::Stale));
+        assert!(revoke(&stream, owner));
+        assert_eq!(authenticate(Some(&header)), None, "거둔 뒤엔 모르는 토큰(401)");
+        core().remove_id(Kind::Ssh, id);
+        // 다시 붙기 — 같은 스트림 · 새 회차 · 새 토큰. 옛 토큰은 통하지 않는다.
+        let id2 = id + 1;
+        let tok2 = issue(&stream, owner + 1).expect("새 토큰");
+        assert_ne!(tok2, tok);
+        let keys2 = core().commit(&stream, Kind::Ssh, id2, "test-window-remote", std::time::Instant::now());
+        assert!(bind_epoch(&stream, owner + 1, keys2.session_epoch));
+        assert_eq!(authenticate(Some(&format!("Bearer {tok2}"))), Some(Auth::Tile(stream.clone())));
+        assert_eq!(authenticate(Some(&header)), None);
+        assert!(!revoke(&stream, owner), "옛 주인 번호로는 새 칸을 못 거둔다");
+        assert!(revoke(&stream, owner + 1));
+        core().remove_id(Kind::Ssh, id2);
     }
 
     /// 타일 칸에 조정자 자리의 표지 · 기록 · 함수가 돌아오지 않는다(타일은 조정자 자리가 되지 못한다).

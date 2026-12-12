@@ -152,7 +152,8 @@ export interface PaneMenuCtx {
   /** 종류만으로 갈리지 않는 빌림(원격 문서 타일) — 참이면 분리를 그리지 않는다 */
   borrowed?: boolean;
   /** 위 띠 ⋯(`MobileBar`)로 연 메뉴에만 넘긴다. */
-  phone?: { flip: TileSwitchState };
+  /** `remoteChat` = 원격 채팅 타일 — 이 PC 폴더가 아니라 [파일]을 빼는 표지 */
+  phone?: { flip: TileSwitchState; remoteChat?: boolean };
   /** 폰 배치 — "분할 · 분리 ▸" 를 그리지 않는다 */
   solo?: boolean;
   /** 오케스트레이션 탭은 앱이 배치를 쥐므로 "분할 · 분리 ▸" 를 그리지 않는다 */
@@ -224,7 +225,7 @@ function phoneRows(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenuItem[] {
   if (phone === undefined) return [];
   const rows: PaneMenuItem[] = [];
   if (phone.flip !== "hidden") {
-    const toChat = kind === "local";
+    const toChat = kind !== "chat";
     const reason = switchReasonKey(phone.flip);
     rows.push({
       action: "flip",
@@ -233,7 +234,7 @@ function phoneRows(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenuItem[] {
       ...(reason ? { disabled: true, title: tr(reason) } : {}),
     });
   }
-  if (kind === "local" || kind === "chat") rows.push({ action: "files", label: tr("pane.header.folder.unknown"), icon: "folder" });
+  if (kind === "local" || (kind === "chat" && !phone.remoteChat)) rows.push({ action: "files", label: tr("pane.header.folder.unknown"), icon: "folder" });
   if (kind === "local" || kind === "ssh" || kind === "chat") rows.push({ action: "branches", label: tr("pane.menu.branches"), icon: "git-branch" });
   return rows;
 }

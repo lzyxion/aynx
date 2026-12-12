@@ -425,7 +425,11 @@ pub(crate) async fn release_ssh(state: &SshSessions, id: u32) {
         // 이 전송로에서 켠 마지막 세션이면 에이전트 중계까지 여기서 끊긴다(옆 타일이 전송로를 살려 두어도).
         crate::agent_forward::disable(session.transport_id, id);
         // 서버의 신호 파일은 이 주인이 거뒀을 때만 지운다(재연결이 이미 새 파일을 썼으면 둔다) — 전송로가 아직 살아 있을 때(아래 `unpin_shared` 앞)라야 닿는다.
+        // Aynx 세션 도구의 타일 토큰이 먼저다(같은 주인 번호 — 새 세션이 갈아 치운 칸은 건드리지 않는다). MCP 설정 파일은 신호 파일과 함께 지운다.
         if let Some((stream, owner)) = &session.signal {
+            if crate::tile_token::revoke(stream, *owner) {
+                crate::server::log::line(format!("tile MCP token revoked — ssh {id} · stream {stream}"));
+            }
             if crate::agent_signal::revoke(stream, *owner) == Some(true) {
                 crate::remote_signal_file::remove(&session.handle, stream).await;
             }
@@ -475,6 +479,14 @@ struct SshExit {
 /// `ssh-exit` 를 자원 회수([`release_ssh`]) **앞에** 쏜다 — 죽은 전송로의 정리(채널 닫기 시한 등)가 재접속 배너를 늦추지 않게.
 pub(super) async fn finish_exit(event: ExitEvent) {
     let id = event.id;
+    // 전송로가 끊기거나 셸이 끝나는 순간 그 타일의 Aynx 세션 도구 토큰부터 거둔다(전문 11) — 다시 붙으면 새 토큰 · 새 파일이고,
+    // 원격에서 이어 도는 CLI 는 죽은 토큰을 쥔 채 남는다(앱은 PTY 에 쓰지 않는다 · 알고 받은 한계).
+    let signal = table().0.lock().unwrap().get(&id).and_then(|s| s.signal.clone());
+    if let Some((stream, owner)) = signal {
+        if crate::tile_token::revoke(&stream, owner) {
+            crate::server::log::line(format!("tile MCP token revoked — ssh {id} ended · stream {stream}"));
+        }
+    }
     let parts = {
         let map = table().0.lock().unwrap();
         map.get(&id)

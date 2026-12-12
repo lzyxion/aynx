@@ -147,7 +147,7 @@ export function remoteProjectFor(
   return best?.p ?? null;
 }
 
-/** MCP 토큰은 싣지 않는다 — 원격 타일은 신호 전용 토큰만(Rust 가 정한다) */
+/** 프런트는 MCP 토큰 표식을 켜지 않는다 — 원격 타일이 받는 것(신호 토큰 · Aynx 세션 도구)은 Rust 열기가 정한다 */
 export function remoteConversationPane(
   alias: string,
   spec: { cwd: string; command: string },

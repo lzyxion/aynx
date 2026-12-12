@@ -275,7 +275,7 @@ const optBool = (v: unknown): boolean => v === undefined || typeof v === "boolea
 const FILE_UI_KEYS = new Set(["op", "tile", "view", "zoom", "places", "preview", "hidden"]);
 const REPLACE_CHAT_KEYS = new Set(["op", "tile", "expectedChatId", "chat"]);
 const SWITCH_TILE_KEYS = new Set(["op", "tile", "expectedCli", "expectedConv", "expectedStream"]);
-const CHAT_KEYS = new Set(["chatId", "cli", "model", "effort", "cwd", "conv", "permMode", "collabMode", "tier", "seen"]);
+const CHAT_KEYS = new Set(["chatId", "cli", "model", "effort", "cwd", "host", "conv", "permMode", "collabMode", "tier", "seen"]);
 const byteLength = (s: string): number => new TextEncoder().encode(s).length;
 const tileKey = (v: unknown): v is string => key(v) && v.length > 2 && (v.startsWith("k:") || v.startsWith("i:")) && byteLength(v) <= MAX_KEY;
 const hasOnly = (v: object, fields: readonly string[]): boolean => Object.keys(v).every((k) => fields.includes(k));
@@ -318,6 +318,8 @@ function parseReplaceChat(r: Record<string, unknown>): Extract<LayoutRequest, { 
     if (chat.cli === "codex" && r.chat.permMode === "plan" && (k === "permMode" || (k === "collabMode" && r.chat[k] === undefined))) continue;
     if (r.chat[k] !== chat[k]) return null;
   }
+  // 원격 채팅 타일의 호스트도 고친 값이 아니라 받은 그대로여야 한다
+  if (r.chat.host !== undefined && JSON.stringify(r.chat.host) !== JSON.stringify(chat.host)) return null;
   const seen = r.chat.seen;
   if (seen !== undefined && (!isObj(seen) || !chat.seen || seen.model !== chat.seen.model || seen.effort !== chat.seen.effort ||
     Object.keys(seen).some((k) => k !== "model" && k !== "effort"))) return null;

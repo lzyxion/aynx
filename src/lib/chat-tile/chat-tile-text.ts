@@ -22,6 +22,13 @@ const ERROR_KEY: readonly [ErrorReason, Key][] = [
   ["conversation-in-side-chat", "pane.chatTile.err.inSideChat"],
   ["conversation-not-found", "pane.chatTile.err.convNotFound"],
   ["conversation-folder-missing", "pane.chatTile.err.folderMissing"],
+  ["remote-disconnected", "pane.chatTile.err.remoteDisconnected"],
+  ["remote-observing", "pane.chatTile.err.remoteObserving"],
+  ["remote-relay", "pane.chatTile.err.remoteRelay"],
+  ["remote-attach-dir", "pane.chatTile.err.remoteUpload"],
+  ["file-upload", "pane.chatTile.err.remoteUpload"],
+  ["remote-read", "pane.chatTile.err.remoteRead"],
+  ["bad-cli", "pane.chatTile.err.remoteCli"],
   ["bad-mode", "pane.chatTile.err.mode"],
   ["bad-answer", "pane.chatTile.err.answer"],
   ["no-session-allow", "pane.chatTile.err.noSessionAllow"],
@@ -60,9 +67,10 @@ const ERROR_KEY: readonly [ErrorReason, Key][] = [
   ["image-type", "app.chatDock.err.attachment"],
 ];
 
-/** 이유 코드 → 문구 · 모르는 이유는 표지만 떼고 서버 글 그대로 */
-export function chatTileErrorText(e: unknown): string {
+/** 이유 코드 → 문구 · 모르는 이유는 표지만 떼고 서버 글 그대로. `cli` = 원격에 없는 CLI 의 이름 자리 */
+export function chatTileErrorText(e: unknown, cli?: string): string {
   const msg = e instanceof Error ? e.message : String(e);
+  if (hasReason(msg, "remote-cli-missing")) return t("pane.chatTile.err.remoteCliMissing", { cli: cli ?? "CLI" });
   for (const [reason, key] of ERROR_KEY) if (hasReason(msg, reason)) return t(key);
   return stripReason(msg);
 }
@@ -99,6 +107,16 @@ export function chatTileNoticeText(code: string, detail: string | null): string 
       return t("pane.chatTile.notice.mcpUnavailable");
     case "mcp-locked":
       return t("pane.chatTile.notice.mcpLocked", { detail: d });
+    case "mcp-remote-skip":
+      return t("pane.chatTile.notice.mcpRemoteSkip");
+    case "mcp-remote-forward":
+      return t("pane.chatTile.notice.mcpRemoteForward");
+    case "remote-mcp-off":
+      return t("pane.chatTile.notice.remoteMcpOff");
+    case "remote-observing":
+      return t("pane.chatTile.notice.remoteObserving");
+    case "remote-observe-ask":
+      return t("pane.chatTile.notice.remoteObserveAsk");
     case "mcp-failed":
       return t("pane.chatTile.notice.mcpFailed", { detail: d });
     case "stderr":

@@ -623,6 +623,18 @@ describe("채팅 타일 — 목록 · 사용량 · 압축 사건", () => {
     }
   });
 
+  it("원격 채팅 타일의 이어 보는 중 줄 — 턴이 끝나도 남고 따라가던 실행이 끝나면 걷힌다(그 밖 알림은 그대로)", () => {
+    let s = foldAll(foldLive(emptyLive(), ready), [
+      { t: "turnStarted", turn: null },
+      { t: "notice", code: "remote-observing", detail: null },
+      { t: "notice", code: "remote-observe-ask", detail: null },
+      { t: "turnEnded", turn: null, outcome: "ok", message: null },
+    ]);
+    expect(only(s, "notice").map((e) => e.code)).toEqual(["remote-observing", "remote-observe-ask"]);
+    s = foldLive(s, { t: "exited", code: 143, reason: "remote-observed" });
+    expect(only(s, "notice").map((e) => e.code)).toEqual(["remote-observe-ask"]);
+  });
+
   it("턴 끝 뒤에 늦게 온 압축 끝 사건은 꼬리 끝에 새 줄로", () => {
     const late: SideChatEv[] = [
       { t: "notice", code: "compact-failed", detail: "x" },

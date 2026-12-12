@@ -95,6 +95,18 @@ pub(crate) fn local_origin_ok(host: Option<&str>, origin: Option<&str>, port: u1
         || host.eq_ignore_ascii_case(&format!("localhost:{port}"))
 }
 
+/// 앱이 건 에이전트 `-R` 로 들어온 요청(원격 채팅 타일) — 원격 CLI 는 `Host` 에 **원격 쪽** 포트를 싣는다. 이름 루프백 · `Origin` 없음은
+/// [`local_origin_ok`] 와 같고, 포트는 `ours` 가 그 리스너의 에이전트 포워드 원격 포트라고 할 때만 받는다(아무 포트나 받지 않는다).
+pub(crate) fn forwarded_origin_ok(host: Option<&str>, origin: Option<&str>, ours: impl Fn(u16) -> bool) -> bool {
+    if origin.is_some() {
+        return false;
+    }
+    let Some((name, p)) = host.map(str::trim).and_then(|h| h.rsplit_once(':')) else {
+        return false;
+    };
+    (name.eq_ignore_ascii_case("127.0.0.1") || name.eq_ignore_ascii_case("localhost")) && p.parse::<u16>().is_ok_and(ours)
+}
+
 /// 락 순서는 컨텍스트 먼저, 작업안 나중이다 — 컨텍스트 잠금은 [`tools_call`](super::rpc::tools_call) 안에서 잡는다([`wait_for_operation`] 이 잠금 위에서 자지 않게).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_request(
@@ -118,7 +130,9 @@ pub(crate) fn handle_request(
     // 출처 확인은 **인증보다 앞**이다(F4) — 브라우저가 실어 보낸 요청은 토큰을 대 볼 기회조차 주지 않는다.
     let host = header_value(&request, "Host");
     let origin = header_value(&request, "Origin");
-    if !local_origin_ok(host, origin, port) {
+    if !local_origin_ok(host, origin, port)
+        && !forwarded_origin_ok(host, origin, |p| crate::port_forward::is_agent_signal_remote_port(port, p))
+    {
         respond(request, 403, "{\"error\":\"forbidden\"}");
         return;
     }

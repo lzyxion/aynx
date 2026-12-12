@@ -136,7 +136,7 @@ fn grades_are_checked_per_op() {
     }
     for op in [
         "open_ssh", "forward_add", "forward_remove", "worktree_answer", "headless_open", "headless_close", "ssh_exec",
-        "ssh_exec_cancel", "chan_open", "chan_close", "ssh_copy_id", "tmux_runs", "tmux_ended",
+        "ssh_exec_cancel", "chan_open", "chan_close", "ssh_copy_id", "tmux_runs", "tmux_ended", "tmux_switch_facts",
     ] {
         assert!(frame::check_grade(op, Grade::Write).is_ok(), "{op}");
         assert_eq!(frame::check_grade(op, Grade::Read).unwrap_err().code, code::GRADE_MISMATCH, "{op}");
@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 56, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 59, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,7 +227,15 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 56);
+    assert_eq!(frame::PROTOCOL_MAX, 59);
+    // 판 59(원격 터미널 → 채팅 전환의 tmux 재료 — 새 op `tmux_switch_facts`(쓰기 · `tmux ls` exec)) — MIN 은 그대로 · 낮은 서버면 GUI 프록시가
+    // `checked: false` 로 답하고 화면은 tmux 타일의 전환을 거절한다.
+    assert_eq!(frame::TMUX_SWITCH_PROTOCOL, 59);
+    // 판 58(원격 채팅 타일의 끊김 — 새 op `chat_tile_connect` · 스냅숏 `remote.detached`) — MIN 은 그대로 · 낮은 서버에는 GUI 프록시가 다시 연결을 보내지 않는다.
+    assert_eq!(frame::CHAT_TILE_CONNECT_PROTOCOL, 58);
+    // 판 57(원격 채팅 타일 — 새 op `chat_tile_transcript_remote` · `chat_tile_open` 의 `host` · `adhoc` · `ssh` · 스냅숏 `remote`) — MIN 은 그대로 ·
+    // 낮은 서버에는 GUI 프록시가 원격 열기를 보내지 않는다(옛 서버는 `host` 를 버리고 이 PC 에 띄운다).
+    assert_eq!(frame::CHAT_TILE_REMOTE_PROTOCOL, 57);
     // 판 56(새 op `tmux_runs` · `tmux_tiles` · `tmux_ended` · `open_ssh` 의 `attachOnly`) — MIN 은 그대로 · 낮은 서버면 목록은 빈 채로 읽고 붙기만 하는 열기는 GUI 가 `[server-outdated]` 로 거절한다.
     assert_eq!(frame::TMUX_RUNS_PROTOCOL, 56);
     // 판 55(`chat_tile_list` 줄의 `pending` · `bgAgents` — 새 op 없음 · 표지 없음) — MIN 은 그대로 · 낮은 서버면 두 칸이 없어 트레이의 폰 상태 수가 0 으로 읽는다.
@@ -1415,7 +1423,7 @@ pub(in crate::server) mod live {
     }
 
     /// 쿼리 타일 3단계 3a — **원격 타일의 신호 전용 토큰으로는 DB 도구에 닿지 않는다**: 같은 포트의 `/mcp` 는 MCP 토큰만 받는다
-    /// (`tools/list` · DB 도구 호출 모두 401 — 원격 타일에는 MCP 토큰을 주지 않으니 원격 타일의 AI 는 DB 도구를 볼 수도 부를 수도 없다).
+    /// (`tools/list` · DB 도구 호출 모두 401 — 신호 토큰만 쥔 원격 타일의 AI 는 DB 도구를 볼 수도 부를 수도 없다. 타일 토큰을 받은 원격 AI 터미널은 로컬 AI 타일과 같은 범위다).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn remote_signal_token_cannot_reach_db_tools() {
         let _g = SESSION_STATE.lock().await;
@@ -2468,7 +2476,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 56);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 59);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

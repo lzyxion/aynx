@@ -46,6 +46,13 @@ describe("chatTileErrorText", () => {
     expect(chatTileErrorText("[server-outdated] needs 38")).toBe(ko("pane.chatTile.err.outdated"));
   });
 
+  it("원격에 CLI 없음 — 영어 글이 아니라 까닭 낱말로 한 줄 · CLI 이름 자리", () => {
+    expect(chatTileErrorText("[remote-cli-missing] codex is not installed on the remote host", "codex")).toBe("이 호스트에 codex가 없습니다.");
+    expect(chatTileErrorText(new Error("[remote-cli-missing] x"), "claude")).toBe("이 호스트에 claude가 없습니다.");
+    // 이 PC 의 CLI 없음은 그대로
+    expect(chatTileErrorText("[cli-not-found] claude.exe", "claude")).toBe(ko("pane.chatTile.err.notFound"));
+  });
+
   it("대화 열기 거절 · 첨부 판정 → 문구", () => {
     const table: [string, Key][] = [
       ["conversation-in-side-chat", "pane.chatTile.err.inSideChat"],

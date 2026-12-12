@@ -522,12 +522,14 @@ export function conversationCanRename(agent: string): boolean {
   return agent === "claude" || agent === "codex";
 }
 
-/** 순서가 판정이다 — 열림이 경로 없음보다, 경로 없음이 사이드 채팅보다, 사이드 채팅이 밖에서 열림보다 먼저 */
+/** `remote` = 원격 대화(그 호스트의 채팅 타일). 순서가 판정이다 — 열림이 경로 없음보다, 경로 없음이 사이드 채팅보다, 사이드 채팅이 밖에서 열림보다 먼저 */
 export function chatOpenState(
   s: Pick<AgentConversation, "agent" | "cwdExists">,
   o: { chatTile: boolean; remote: boolean; open: boolean; elsewhere: boolean; sideChat: boolean },
 ): ChatOpenState {
-  if (!o.chatTile || o.remote || o.open || (s.agent !== "claude" && s.agent !== "codex" && s.agent !== "agy")) return "hidden";
+  if (!o.chatTile || o.open || (s.agent !== "claude" && s.agent !== "codex" && s.agent !== "agy")) return "hidden";
+  // 원격 대화는 그 호스트에 선 채팅 타일로 연다 — agy 는 원격에 서지 않는다
+  if (o.remote && s.agent === "agy") return "hidden";
   if (!s.cwdExists) return "missing";
   if (o.sideChat) return "sideChat";
   if (o.elsewhere) return "elsewhere";

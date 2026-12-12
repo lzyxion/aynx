@@ -720,7 +720,7 @@ The fixed row at the very top is the **Aynx session server** (`aynx-sessions`, d
 Choose its use switch and the Claude Code · Codex target chips, then press [Save], and the change applies from the next launch.
 It cannot be edited or deleted, and turning the server off keeps the target selection. It loads only into local AI tiles that receive an MCP token, and into `claude` · `codex` typed by hand in local
 PowerShell · Git Bash tiles with shell integration on (each tile receives its own token).
-It does not load into CLIs started from terminals or IDEs outside the app, or into SSH or WSL.
+On SSH hosts it loads into remote AI terminals with the same scope ([details](hosts.md#host-agent-session-tools)). It does not load into CLIs started from terminals or IDEs outside the app, or into WSL.
 This server is run by the background **session server** process. Even if all app windows close or the app quits, the CLIs of live AI tiles keep reading sessions at the same address, and task plans already approved run to the end (a person's approval happens in the app; pre-set policy auto-approval is run by the session server even while the app is closed). Pressing [Restart] on the session server changes the address and token (sessions end along with it).
 After an update, existing user-scope global registrations are removed at app startup, for this instance's current and old names only.
 Tokens are not written to user CLI settings. Claude uses a header in a launch JSON in the app data folder, and Codex uses that tile's
@@ -968,6 +968,7 @@ On for a channel connected with a bot (Discord, Slack or Telegram) while that ch
 - A message is delivered only when the agent in that tile has finished a turn and is waiting for input. The bot tells you why otherwise: still running, waiting on a permission prompt, the agent has exited, text is already typed in the input line, or the tile is remote (not supported yet). When no tile is waiting, it lists each AI tile with its reason. The first message to a newly started agent must be sent at the PC.
 - **Permission prompts**: when the agent asks for permission during a turn you started from the messenger — or a permission notification reaches the messenger while you are away — the message has **Allow** and **Deny** buttons. If more than one channel shows buttons for the same prompt, the first press counts. Questions the agent asks you (with choices) still have to be answered in the app. Buttons arrive only when the agent actually asks: an agent in a mode that does not ask (for example Claude Code's auto mode) just goes ahead.
 - Messages sent while the PC or the app was off are not delivered later.
+- A [remote chat tile](projects.md#remote-chat-tile) does not take messages. Its notifications still arrive, without **Allow** and **Deny** buttons.
 - It keeps working while the privacy veil is up.
 - Task plan approvals are never answered from the messenger — they arrive as notifications only.
 

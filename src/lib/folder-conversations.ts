@@ -230,9 +230,9 @@ export interface PickerPlaceInput {
   idle: boolean;
 }
 
-/** 쉬는 채팅 타일에서 고른 재개(터미널 · 채팅)만 그 자리 — 바쁘면 도는 일을 죽이지 않게 옆에 */
+/** 쉬는 채팅 타일에서 고른 재개(터미널 · 채팅)만 그 자리 — 바쁘면 도는 일을 죽이지 않게 옆에. 원격 대화는 채팅으로만 그 자리 */
 export function pickerPlace(o: PickerPlaceInput): PickerPlace {
-  if (!o.remoteConv && o.anchorChat && o.idle && o.mode !== "fork" && (!o.newTab || o.mode === "chat")) return "inPlace";
+  if ((!o.remoteConv || o.mode === "chat") && o.anchorChat && o.idle && o.mode !== "fork" && (!o.newTab || o.mode === "chat")) return "inPlace";
   return o.newTab ? "tab" : "beside";
 }
 

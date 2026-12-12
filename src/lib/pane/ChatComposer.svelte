@@ -1,6 +1,8 @@
 <script lang="ts" module>
   export interface ComposerGate {
     text: string;
+    /** 줄을 그리지 않고 막기만(문구는 부르는 쪽이 자리 글로) */
+    quiet?: boolean;
   }
 </script>
 
@@ -270,7 +272,7 @@
   ondragleave={onDragLeave}
   ondrop={onDrop}
 >
-  {#if gate}
+  {#if gate && !gate.quiet}
     <div class="gate-line" role="status" data-flip-gate="line">{gate.text}</div>
   {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->

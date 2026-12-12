@@ -106,6 +106,8 @@ export function paneAi(pane: PaneSpec): string | null {
 export function displayName(pane: PaneSpec): string {
   if (pane.kind === "ssh") return remotePaneName(paneName(pane, t), paneAi(pane));
   if (pane.kind === "local") return paneIdentity(pane).name;
+  // 원격 채팅 타일은 SSH AI 타일과 같은 이름(`CLI · 호스트`)
+  if (pane.kind === "chat" && pane.chat?.host) return remotePaneName(pane.chat.host.alias, pane.chat.cli);
   return paneName(pane, t);
 }
 

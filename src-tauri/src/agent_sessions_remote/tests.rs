@@ -474,6 +474,21 @@ fn launch_spec_comes_from_the_cache_only() {
     );
 }
 
+#[test]
+fn switch_resume_is_the_fixed_resume_line_in_the_chat_folder() {
+    let t = local::target("claude").unwrap();
+    let s = resume_at(t, &U1.to_uppercase(), "/srv/api").unwrap();
+    assert_eq!(s.cwd, "/srv/api");
+    assert_eq!(s.command, format!("claude --resume {U1}"));
+    let x = resume_at(local::target("codex").unwrap(), U1, "/srv/api").unwrap();
+    assert_eq!(x.command, format!("codex resume {U1}"));
+    assert!(resume_at(t, "not-a-uuid; rm -rf /", "/srv/api").is_err());
+    for bad in ["srv/api", "/srv/../etc", "/srv/a\nb", ""] {
+        assert!(resume_at(t, U1, bad).is_err(), "{bad:?}");
+    }
+    assert!(local::listed_target("agy").is_err(), "원격에는 agy 가 없다");
+}
+
 // ---- 2단계 — 토큰 셈 · 전체 사용량 읽기 · 원격 기록 보기 ----
 
 fn now_ts() -> String {

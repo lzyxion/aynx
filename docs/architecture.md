@@ -27,6 +27,10 @@
 - 세션: `server/`(세션 서버 — serve·sessions·ssh_ops·tunnel·hub·credit·proxy·client·launch) · `pty.rs`(로컬 자원) · `ssh.rs` + `ssh/`(원격) ·
   `headless.rs` · `ssh_pool.rs` · `port_forward.rs` · `db/`(쿼리 타일) — **로컬·SSH·풀·포워드·헤드리스·DB 는 모두 세션 서버 프로세스에 산다.**
   GUI 가 원격에 닿는 길은 서버 op `ssh_exec`(명령은 GUI Rust 고정 조립 함수만)와 SFTP 채널 터널뿐이다. `reap.rs`(누수 그물) · `handoff.rs`(창 간 이관).
+  원격 채팅 타일은 세션 서버가 공유 운반 임대(`acquire_shared`) 하나만 열고 그 위에 SFTP 와 중계 exec 만 싣는다(PTY 없음 · 포워드는 Aynx MCP 가 쓰는
+  신호와 같은 `-R` 하나).
+  운반이 끊겨도 원격 채팅 항목은 살아 있고(원격 CLI 는 돈다) 중계 `status` 와 읽은 바이트 자리의 `attach` 로 다시 붙으며, 자동 다시 붙기는 사람의 열기가
+  묻지 않고 쓰는 자격(키 · ssh-agent · 볼트가 열려 있을 때의 값)만 쓴다.
 
 <a id="arch-mcp"></a>
 ## MCP 와 오케스트레이션
@@ -163,7 +167,13 @@ stdin 에는 사람 글(창의 보내기 — +사람이 첨부한 그림 · 파�
 상태 · 인증 낱말 · 도구 수만 받는다(값 · URL · 머리글 · 명령 · 오류 글은 싣지 않는다). 어댑터가 스스로 짓는 줄은 악수(Codex `model/list` · `collaborationMode/list` ·
 `skills/list`) · CLI 가 물은 것에 대한 고정 답 · 사람이 MCP 상태 보기를 열 때의 읽기(Claude `mcp_status` · Codex `mcpServerStatus/list` 와 그 다음 쪽) ·
 사람이 연 모델 메뉴의 설정 읽기(Claude `get_settings` — 실효 모델 · 강도 낱말만 · 답의 나머지는 남기지 않는다)뿐이고 대화를 바꾸지 않는다.
-다리의 창구는 `chat_tile::bridge_targets` · `bridge_send` · `bridge_resolve` · `bridge_cards` 넷이고, 사건은 `on_event` 가 `messenger_bridge::on_chat_event` 로 민다(잠금 순서 채팅 → 다리 한 방향).
+원격 채팅 타일의 stdin 도 같은 `apply` 하나에서 나와 SFTP 로 쓴 번호 붙은 inbox 파일이 되고, 원격 중계가 순서대로 정확히 한 번 CLI 에 넘긴다 — 원격 명령 글자는 `remote_chat::cmd` 만 짓는다.
+원격 연결이 끊겼다 다시 붙은 실행은 토큰이 거둬진 채 돌고, 쉬는 때의 사람 보내기만 그 실행을 끄고 같은 대화를 새 세대로 띄운다(턴 중에는 끄지 않는다 · 전문 11).
+주인이 떠날 때(타일 닫기 · TTL · 모두 닫기 · 서버 끝) 턴이 돌거나 권한 답을 기다리는 원격 실행은 토큰만 먼저 거두고 남긴다. 같은 채팅 · 같은 대화의 다음 열기가 `out` 을
+0 부터 다시 읽어 어댑터를 세운 뒤 그 실행에 그대로 붙고(사람 글은 넘어간 inbox 번호 다음 · 앞 주인이 답한 권한 요청은 장부의 id 로 거둔다), 아무도 돌아오지 않은 채
+그 턴이 끝나면 중계가 원격 표지를 보고 CLI 를 끈다. 다시 붙은 실행도 Aynx MCP 는 꺼진 채라 같은 새 세대 길을 탄다.
+다리의 창구는 `chat_tile::bridge_targets` · `bridge_send` · `bridge_resolve` · `bridge_cards` 넷이고, 사건은 `on_event` 가 `messenger_bridge::on_chat_event` 로 민다(잠금 순서 채팅 → 다리 한 방향). 원격 채팅 타일은 넣기 · 카드 답에서 빠지고 턴 알림만 간다.
+원격 채팅 타일의 되감기도 CLI 자신의 되감기이고(파일 되감기는 원격 CLI 가 그 호스트에서), 앱은 그 호스트의 기록을 그 항목이 빌린 길로 읽기만 한다(`chat_tile/record.rs`).
 셋째 CLI agy(Antigravity)는 **로컬만**이고(채팅 모양 + 터미널 모양 + 로컬 지난 대화 목록 — 원격 없음) 채팅 모양의 통로는 ACP(`agy acp` — 판 49)다 — MCP 는 세션 열기 줄의 `mcpServers` 로만 싣는다: Aynx 세션 서버(전역 `[ai] mcp_sessions_enabled` 가 켜졌을 때 ·
 HTTP · 채팅 타일 토큰 Bearer · 토큰은 프로세스 끝 `on_ending` 이 거둔다)와 사람이 고른 외부 서버(Claude · Codex 채팅 타일과 같은 고르기 — 대상 판정은 `agent_args::chat_mcp_agent` ·
 같은 준비 `external_mcp` 의 모양 그대로 — stdio 는 `mcp-run` 도우미 · HTTP 는 헤더 프록시 URL). HTTP 가 하나라도 있으면 `--process-per-session` 을 단다(그때만 agy 가

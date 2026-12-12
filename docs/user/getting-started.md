@@ -61,7 +61,7 @@ A terminal AI tile runs the agent's own terminal UI inside Aynx, so you use it e
 - the **CPU and memory** the tile's processes use,
 - the tile menu, zoom and close on the right.
 
-On the main PC, the header of a local Claude Code or Codex tile also has a button to resume the same conversation in a chat tile. You can switch back when the agent is idle. Chat tiles show permission and question cards. In a terminal tile, you answer in the CLI.
+On the main PC, the header of a local or SSH Claude Code or Codex tile also has a button to resume the same conversation in a chat tile. You can switch back when the agent is idle. A chat tile on an SSH host keeps its turn running on the host when the connection drops or you close the tile (see [Remote chat tiles](projects.md#remote-chat-tile)). Chat tiles show permission and question cards. In a terminal tile, you answer in the CLI.
 
 The tab icon and the status bar show when an agent is working, waiting for your permission, or done, so you can leave it and come back.
 

@@ -185,7 +185,8 @@
   // ── 폴더 칩 · 브랜치 칩 ──
   // 폴더 칩의 열리는 폴더는 `onfiles` 몸통이 다시 정한다 — 칩의 글자와 별개다. 채팅 타일은 고정된 타일 폴더(로컬)다.
   const terminal = $derived(pane.kind === "local" || pane.kind === "ssh");
-  const folderChips = $derived(terminal || pane.kind === "chat");
+  // 원격 채팅 타일은 뺀다 — 그 폴더의 git 은 이 PC 에서 읽지 못하고 붙을 SSH 세션도 없다
+  const folderChips = $derived(terminal || (pane.kind === "chat" && !pane.chat?.host));
   /** 원격 캐시 열쇠의 호스트 — 로컬은 `null` */
   const gitHost = $derived(pane.kind === "ssh" ? pane.alias?.trim() || `#${pane.id}` : null);
   const folderName = $derived(folderNameOf(folder));
@@ -225,7 +226,8 @@
   const resStream = $derived.by(() => {
     if (!settings.resourceChip) return null;
     if (pane.kind === "local") return sessionId !== null ? (pane.historyStreamId ?? null) : null;
-    if (pane.kind === "chat") return chatTileCliUp(pane.id) ? (pane.chat?.chatId ?? null) : null;
+    // 원격 채팅 타일의 CLI 는 그 호스트에서 돈다
+    if (pane.kind === "chat") return chatTileCliUp(pane.id) && !pane.chat?.host ? (pane.chat?.chatId ?? null) : null;
     return null;
   });
   $effect(() => {

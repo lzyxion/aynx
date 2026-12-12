@@ -73,7 +73,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     R('claude', 7, '/srv/other', 'Something else', 120 * H),
   ];
   window.__remote = { fail: null, delay: 0, rounds: 0 };
-  window.__launch = [];
+  window.__launch = []; window.__ctOpen = [];
   // 2단계 — 세션 번호 → 별칭(원격 목록 스텁이 호스트마다 다른 줄을 준다) · 기록 보기 · 사용량
   window.__sessAlias = {};
   window.__labRows = [
@@ -163,6 +163,12 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
         const reply = { host: 'dev-01', sessions: rows, total: 7, done: rows.length, complete: !partial, readAt: Date.now(), home: '/home/deploy' };
         return later(reply, r.delay);
       }
+      // ⑮ 원격 채팅 타일 — 서버 표 스텁(스냅숏의 remote = 그 호스트에 붙음)
+      const ctSnap = (a) => ({ chat: a.chat, cli: a.cli ?? 'claude', model: '', effort: null, cwd: window.__rows.find((x) => x.id === a.mode?.conv)?.cwd ?? '/home/deploy', epoch: 0, seq: 0, status: 'stopped', conversationId: a.mode?.conv ?? null, mcpServers: [], liveTurn: [], pending: [], remote: { host: a.host ?? 'dev-01', link: true } });
+      if (cmd === 'chat_tile_open') { window.__ctOpen.push(args); window.__ctLast = ctSnap(args); return Promise.resolve(window.__ctLast); }
+      if (cmd === 'chat_tile_subscribe') return Promise.resolve({ subGen: 1, snapshot: window.__ctLast ?? ctSnap(args) });
+      if (cmd === 'chat_tile_unsubscribe' || cmd === 'chat_tile_close') return Promise.resolve(true);
+      if (cmd === 'chat_tile_transcript_remote') return Promise.resolve({ items: [], cursor: null });
       if (cmd === 'agent_session_remote_launch_spec') {
         window.__launch.push(args);
         const s = window.__rows.find((x) => x.id === args.id);
@@ -402,6 +408,28 @@ u = await usage();
 sc = await sumCalls();
 check(JSON.stringify(sc.at(-1)) === JSON.stringify({ local: true, hosts: null }) && u.lines.length === 0 && u.limitsHost === null, `이 PC — 예전 그대로(원격 인자 없음 · 덮개 줄 없음) (${JSON.stringify(sc.at(-1))})`);
 await ev(`(async () => (await ${importApp("app/usage-view.svelte")}).closeCoverView())()`); await sleep(300);
+
+// ── ⑮ 원격 대화를 채팅으로 — 그 호스트에서 도는 채팅 타일(2026-12-11) ─────────────────────────────
+await focusPaneBody(sshA);
+await key("KeyY", CTRL | SHIFT, "Y"); await sleep(600);
+const chatBtn = (rid) => ev(`!!${PICK}?.querySelector('[data-fc-row="${rid}"] [data-act="resume-chat"]')`);
+// 줄 단추는 고른 줄에만 선다 — 아래로 하나(id 4) · 또 하나(Codex)를 보고 돌아와 Alt+Enter
+await key("ArrowDown"); await sleep(200);
+const claudeChat = await chatBtn(id(4));
+await key("ArrowDown"); await sleep(200);
+const codexChat = await chatBtn(xid(6));
+await key("ArrowUp"); await sleep(200);
+check(claudeChat === true && codexChat === true, `원격 목록 — Claude · Codex 줄에 [채팅] (${claudeChat} · ${codexChat})`);
+await key("Enter", 1); await sleep(1500);
+const co = JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`));
+check(co.length === 1 && co[0].host === "dev-01" && co[0].adhoc === null && co[0].ssh?.hostKeyDecision === null && co[0].ssh?.password === null && JSON.stringify(co[0].mode) === JSON.stringify({ kind: "resume", conv: id(4) }),
+  `[채팅] → chat_tile_open{host: dev-01 · resume} (${JSON.stringify(co)})`);
+const rc = JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; ${WALK} return JSON.stringify(w.currentWorkspaceTabs().flatMap(t => walk(t.root, [])).filter(p => p.kind === 'chat').map(p => ({ id: p.id, chat: p.chat }))); })()`));
+check(rc.length === 1 && rc[0].chat.host?.alias === "dev-01" && rc[0].chat.conv === id(4) && rc[0].chat.cwd === API, `채팅 잎 — host · conv · 그 호스트의 폴더 (${JSON.stringify(rc[0]?.chat)})`);
+await sleep(600);
+const rh = JSON.parse(await ev(`(() => { const h = document.querySelector('.pane-box[data-pane="${rc[0]?.id}"] > [data-pane-head]'); return JSON.stringify({ name: h?.querySelector('.pane-name') ? [...h.querySelector('.pane-name').childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim() : null, host: h?.querySelector('.lent-host')?.textContent.trim() ?? null }); })()`));
+check(rh.name === "Trace the health check timeout" && rh.host === "· dev-01", `머리줄 — 제목 · 호스트(A안) (${JSON.stringify(rh)})`);
+console.log("capture:", await shot("rconv-chat.png"));
 
 console.log(errors.length ? "exceptions:\n  " + errors.join("\n  ") : "no exceptions");
 check(errors.length === 0, `예외 0 (${errors.length})`);

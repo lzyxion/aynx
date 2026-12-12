@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carouselOffset, chatTileCli, digitRowIndex, launchFormFor, otherLaunchForm, parseLaunchForm, planAiLaunch } from "./ai-launch-pick";
+import { carouselOffset, chatFormCli, chatTileCli, digitRowIndex, launchFormFor, otherLaunchForm, parseLaunchForm, planAiLaunch } from "./ai-launch-pick";
 
 const claude = { command: "claude", id: "claude", name: "Claude Code" };
 const codex = { command: "codex", id: "codex", name: "Codex" };
@@ -99,6 +99,12 @@ describe("planAiLaunch — Antigravity(agy)", () => {
   it("chatTileCli — 채팅 타일의 셋만", () => {
     expect(["claude", "codex", "agy", "gemini", ""].map(chatTileCli)).toEqual([true, true, true, false, false]);
   });
+
+  it("chatFormCli — 원격(호스트에서 도는 채팅 타일)은 Claude · Codex 만 · 이 PC 는 셋", () => {
+    const ids = ["claude", "codex", "agy", "gemini", ""];
+    expect(ids.map((id) => chatFormCli(id, false))).toEqual([true, true, true, false, false]);
+    expect(ids.map((id) => chatFormCli(id, true))).toEqual([true, true, false, false, false]);
+  });
 });
 
 describe("여는 모양 — [ai] launch_form", () => {
@@ -107,7 +113,7 @@ describe("여는 모양 — [ai] launch_form", () => {
     for (const v of [undefined, null, "", "terminal", "Chat", " chat", 1, true, {}]) expect(parseLaunchForm(v)).toBe("terminal");
   });
 
-  it("launchFormFor — 채팅을 못 받는 줄(설정 끔 · 모르는 CLI · 원격)은 늘 터미널", () => {
+  it("launchFormFor — 채팅을 못 받는 줄(설정 끔 · 모르는 CLI · 원격의 agy)은 늘 터미널", () => {
     expect(launchFormFor(true, "chat")).toBe("chat");
     expect(launchFormFor(true, "terminal")).toBe("terminal");
     expect(launchFormFor(false, "chat")).toBe("terminal");

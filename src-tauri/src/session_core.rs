@@ -704,11 +704,19 @@ impl Core {
         self.streams.get(stream).map(|e| e.state.name())
     }
 
-    /// 타일 MCP 토큰의 판정에 쓴다 — 떨어진 세션도 산 것이다(F5 · 웹뷰 크래시 재부착은 회차를 바꾸지 않는다).
+    /// 로컬 세션만 — GUI 가 타일 토큰을 읽는 op · 권한 결정 토큰의 판정. 떨어진 세션도 산 것이다(F5 · 웹뷰 크래시 재부착은 회차를 바꾸지 않는다).
     pub(crate) fn live_epoch(&self, stream: &str) -> Option<u64> {
         self.streams
             .get(stream)
             .filter(|e| e.kind == Kind::Local && !e.state.ended())
+            .map(|e| e.session_epoch)
+    }
+
+    /// `/mcp` 의 타일 토큰 판정 — 로컬 + 원격 AI 터미널(SSH · 전문 11). 끊긴 SSH 세션(`Disconnected`)은 끝난 것이라 `None` 이다.
+    pub(crate) fn live_tile_epoch(&self, stream: &str) -> Option<u64> {
+        self.streams
+            .get(stream)
+            .filter(|e| matches!(e.kind, Kind::Local | Kind::Ssh) && !e.state.ended())
             .map(|e| e.session_epoch)
     }
 

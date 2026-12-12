@@ -340,8 +340,9 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
       return push(s, { kind: "notice", code: ev.code, detail: ev.detail });
     }
     case "exited": {
-      // 기다리던 권한은 서버가 `by: closed` 로 먼저 낸다 — 혹시 남았으면 여기서 닫는다
-      const entries = dropNotices(s.entries, "compacting").map((e) =>
+      // 기다리던 권한은 서버가 `by: closed` 로 먼저 낸다 — 혹시 남았으면 여기서 닫는다.
+      // 원격 채팅 타일의 "이어 보는 중" 줄도 하는 중 표지다 — 따라가던 실행이 끝나면 낡은 말이 된다
+      const entries = dropNotices(dropNotices(s.entries, "compacting"), "remote-observing").map((e) =>
         e.kind === "permission" && e.resolved === null ? { ...e, resolved: { decision: null, by: "closed" as const } } : e,
       );
       const closed = { ...s, entries, status: "stopped" as const, ready: null };

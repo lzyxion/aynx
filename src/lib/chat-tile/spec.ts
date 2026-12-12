@@ -1,7 +1,8 @@
 // 채팅 모양 AI 타일 명세(`PaneSpec.chat`)의 순수 층 — 배치 파일 · 창 이관 · 원격 거울로 나가므로 토큰 칸은 없다.
 
-import type { ChatTileCli, ChatTileSpec, PaneSpec } from "$lib/session/spec";
+import type { ChatTileCli, ChatTileHost, ChatTileSpec, PaneSpec } from "$lib/session/spec";
 import type { TierView } from "$lib/side-chat-api";
+import { parseAdhocTarget } from "$lib/quick-connect";
 import type { ChatTileTiers } from "./chat-tile-api";
 import { collabModeOk, permModeOk } from "./chat-tile-mode";
 
@@ -22,6 +23,29 @@ export function chatTileCliOk(v: unknown): v is ChatTileCli {
 
 export function chatTileConvOk(v: unknown): v is string {
   return typeof v === "string" && CONV_RE.test(v);
+}
+
+/** 원격 호스트에서 띄울 수 있는 CLI — 서버 `remote::cli_ok`(원격 에이전트 규칙)와 같은 둘. agy 는 원격에 서지 않는다 */
+export function chatTileRemoteCli(v: unknown): v is "claude" | "codex" {
+  return v === "claude" || v === "codex";
+}
+
+const HOST_ALIAS_MAX = 255;
+
+/** 명세의 `host` — 꼴이 틀리면 `null` */
+export function chatTileHostOf(raw: unknown): ChatTileHost | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const alias = typeof r.alias === "string" ? r.alias.trim() : "";
+  if (alias === "" || alias.length > HOST_ALIAS_MAX || [...alias].some((c) => c.charCodeAt(0) < 0x20)) return null;
+  if (r.adhoc === undefined) return { alias };
+  const adhoc = parseAdhocTarget(r.adhoc);
+  return adhoc ? { alias, adhoc } : null;
+}
+
+/** 머리줄 · 탭 이름의 호스트 글자 — 빠른 접속이면 별칭이 곧 화면 이름이다 */
+export function chatTileHostName(spec: Pick<ChatTileSpec, "host"> | null | undefined): string | null {
+  return spec?.host?.alias ?? null;
 }
 
 /** 모델을 고르지 않고 뜬 CLI 가 알린 실제 값(서버 `cliDefault`) — 강도는 모르면 null(Claude 는 설정 읽기 전까지 null) */
@@ -127,8 +151,14 @@ export function parseChatTileSpec(raw: unknown): ChatTileSpec | null {
     effort: word(r.effort),
     cwd: typeof r.cwd === "string" && r.cwd.length <= CWD_MAX ? r.cwd : "",
   };
+  // 원격은 agy 가 서지 않는다 — 이 PC 로 조용히 옮기지 않고 잎을 버린다. 원격 포크는 서버가 아직 받지 않는다
+  if (r.host !== undefined) {
+    const host = chatTileHostOf(r.host);
+    if (!host || !chatTileRemoteCli(r.cli)) return null;
+    out.host = host;
+  }
   if (chatTileConvOk(r.conv)) out.conv = r.conv;
-  if (!out.conv && r.cli !== "agy" && chatTileConvOk(r.forkFrom)) out.forkFrom = r.forkFrom;
+  if (!out.conv && !out.host && r.cli !== "agy" && chatTileConvOk(r.forkFrom)) out.forkFrom = r.forkFrom;
   // 틀린 모드는 칸만 버린다 — 잎은 사용자 CLI 설정으로 산다
   const modes = chatTileModesOf(r.cli, r.permMode, r.collabMode);
   if (modes.permMode !== null) out.permMode = modes.permMode;
@@ -215,6 +245,8 @@ export function tierRowsOf(cli: string, tier: string | null, tiers: ChatTileTier
 /** 키 순서가 늘 같아야 한다(자동 저장의 문자열 비교) */
 export function saveChatTileSpec(p: ChatTileSpec): ChatTileSpec {
   const out: ChatTileSpec = { chatId: p.chatId, cli: p.cli, model: p.model, effort: p.effort, cwd: p.cwd };
+  const host = chatTileHostOf(p.host);
+  if (host) out.host = host.adhoc ? { alias: host.alias, adhoc: host.adhoc } : { alias: host.alias };
   if (p.conv) out.conv = p.conv;
   if (!p.conv && p.forkFrom) out.forkFrom = p.forkFrom;
   if (p.permMode) out.permMode = p.permMode;

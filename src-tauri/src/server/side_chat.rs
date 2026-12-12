@@ -1220,6 +1220,11 @@ impl AttachedFile {
     pub(super) fn path(&self) -> &str {
         &self.path
     }
+
+    /// 원격 채팅 타일이 이 PC 에서 다시 본 파일을 원격 첨부 자리에 올린 뒤의 원격 절대 경로.
+    pub(super) fn uploaded(path: String) -> AttachedFile {
+        AttachedFile { path }
+    }
 }
 
 /// 앱 첨부 자리 안의 실제 파일만 받고, 사본은 늘 그 채팅 자기 폴더의 `attachments/` 에 둔다 — 갈라 온 채팅도 기록된 cwd(사용자 저장소)에는
