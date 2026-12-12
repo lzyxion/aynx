@@ -234,11 +234,22 @@ const cx = lim.cards.find((c) => c.agent === "codex");
 check(cl && !cl.empty && cl.measured === "12분 전 기준", `Claude 카드 — 잰 시각 (${cl?.measured})`);
 check(JSON.stringify(cl?.rows.map((r) => [r[0], r[1], r[2]])) === JSON.stringify([["5시간", "24%", "normal"], ["7일", "83%", "warn"]]), `창은 분에서 라벨 · 짧은 것부터 · 83% = 경고 단 (${JSON.stringify(cl?.rows)})`);
 check(/^2시간 (9|10)분 뒤 초기화$/.test(cl?.rows[0][3] ?? "") && /10월|\d+월/.test(cl?.rows[1][3] ?? ""), `초기화 글자 — 하루 안은 남은 시간, 멀면 날짜 (${cl?.rows.map((r) => r[3]).join(" / ")})`);
-check(cx?.empty === true && (cx?.hint ?? "").startsWith("Codex 를 쓰면"), `값이 없는 Codex = 안내 한 줄(숫자 없음) (${cx?.hint})`);
+check(cx?.empty === true && (cx?.hint ?? "").startsWith("Codex 에 로그인하면"), `값이 없는 Codex = 안내 한 줄(숫자 없음) (${cx?.hint})`);
 const warnFill = await ev(`(() => { const p = document.createElement('span'); p.style.background = 'var(--warn)'; document.body.appendChild(p); const v = getComputedStyle(p).backgroundColor; p.remove(); const f = ${U}.querySelector('[data-level="warn"] .fill'); return getComputedStyle(f).backgroundColor === v && parseFloat(f.style.width) === 83; })()`);
 check(warnFill === true, "83% 막대 = 경고색 · 폭 83%");
 const noAccent = await ev(`(() => { const p = document.createElement('span'); p.style.background = 'var(--accent)'; document.body.appendChild(p); const v = getComputedStyle(p).backgroundColor; p.remove(); return [...${U}.querySelectorAll('[data-level="normal"] .fill')].every(f => getComputedStyle(f).backgroundColor === v); })()`);
 check(noAccent === true, "보통 단 막대 = primary(MD3 게이지 채움 — 10-18)");
+// Claude 모델별 줄(`/usage` 의 weekly_scoped) — 전체 한도 아래 소제목 + 7일 줄 · 고리는 전체 한도 그대로
+// 새 배열로 — 같은 배열을 고치면 `$state.raw` 저장소가 바뀐 줄 모른다
+await ev(`window.__limits = window.__limits.map((l, i) => i === 0 ? { ...l, windows: [...l.windows, { windowMinutes: 10080, kind: 'weekly_scoped', usedPercent: 91, resetsAt: Math.floor((Date.now() + 6 * 24 * 3600_000) / 1000), group: 'Fable' }] } : l)`);
+await ev(`(async () => { const m = await ${importApp("app/agent-usage.svelte.ts")}; await m.loadLimits(); })()`); await sleep(300);
+const fable = JSON.parse(await ev(`JSON.stringify((() => { const c = ${U}.querySelector('[data-usage-card="claude"]'); return { heads: [...c.querySelectorAll('[data-usage-group]')].map(h => h.textContent.trim()), order: [...c.children].filter(x => x.matches('[data-usage-group],[data-usage-row]')).map(x => x.dataset.usageGroup ? '#' + x.dataset.usageGroup : x.dataset.usageRow + ' ' + x.querySelector('.pct').textContent.trim()), ring: document.querySelector('[data-usage-ring="claude"] [data-ring-pct]')?.textContent.trim() ?? null, tip: document.querySelector('[data-usage-ring="claude"]')?.getAttribute('aria-label') ?? null }; })())`));
+console.log("fable:", JSON.stringify(fable));
+check(JSON.stringify(fable.order) === JSON.stringify(["5시간 24%", "7일 83%", "#Fable", "7일 91%"]), `Fable = 전체 한도 아래 소제목 + 7일 줄 (${JSON.stringify(fable.order)})`);
+check(/83/.test(fable.ring ?? "") && !/91/.test(fable.ring ?? "") && /Fable 7일 91%/.test(fable.tip ?? ""), `고리 숫자 = 전체 7일(83) — Fable 91 아님 · 툴팁에 Fable 칸 (${fable.ring} · ${fable.tip})`);
+await sleep(200); await shot("usage-fable.png");
+await ev(`window.__limits = window.__limits.map((l, i) => i === 0 ? { ...l, windows: l.windows.filter((w) => !w.group) } : l)`);
+await ev(`(async () => { const m = await ${importApp("app/agent-usage.svelte.ts")}; await m.loadLimits(); })()`); await sleep(300);
 await ev(`(async () => (await ${importApp("app/usage-view.svelte")}).closeCoverView())()`); await sleep(500); // 닫기(닫는 길 자체는 Ⓕ 가 본다)
 
 // ── ⑧ 팔레트 `대화 ` ─────────────────────────────────────────────────────────

@@ -933,8 +933,6 @@ export const app = {
   "profile.apply.missingIcon": "프로필의 앱 아이콘이 지워져 기본(GPT)으로 둡니다.",
   "profile.remove.confirm": '테마 프로필 "{name}" 을(를) 지울까요?',
   "profile.remove.title": "테마 프로필 삭제",
-  // 설정 저장이 고른 프로필에도 지금 모양을 반영했을 때
-  "profile.reflect.done": '테마 프로필 "{name}" 에도 반영했습니다',
   // 테마 프로필 전환 — 위에서 내려오는 카드 줄 (docs/log/2026-09-28-profile-switcher.md)
   "profileSwitcher.aria": "테마 프로필 전환",
   "profileSwitcher.title": "테마 프로필",

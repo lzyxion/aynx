@@ -1458,8 +1458,8 @@ export const settings = {
   "ai.notify_side_chat.note": "사이드 채팅 답변이 끝나거나 권한을 요청할 때 — 창이 앞이면 앱 안 알림, 뒤면 OS 알림 · 보고 있는 채팅과 직접 중단한 답변은 제외",
   "ai.codex_no_daemon.label": "타일마다 Codex 상태 신호 분리 (--no-daemon)",
   "ai.codex_no_daemon.note": "Codex 는 기본으로 여러 타일이 백그라운드 서버 하나를 같이 써서, 상태 신호가 다른 타일로 갈 수 있습니다. --no-daemon 으로 타일마다 따로 실행해 신호를 제 타일로 보냅니다.",
-  "ai.claude_statusline.label": "Claude 요금제 한도 읽기 (mod)",
-  "ai.claude_statusline.note": "상태바·사용량 화면에 Claude 요금제 한도(5시간·7일 %)를 보려면 켜 두세요. Aynx 로컬 타일에서 뜨는 Claude 에 작은 mod 를 실어 그 값을 읽습니다. 쓰시던 상태줄은 건드리지 않습니다. Claude Code 2.1.287 이상이 필요하고, 다음에 여는 타일부터 적용됩니다.",
+  "ai.claude_statusline.label": "Claude 요금제 한도 읽기",
+  "ai.claude_statusline.note": "상태바·사용량 화면에 Claude 요금제 한도(5시간·7일·모델별 주간 %)를 보려면 켜 두세요. Aynx 가 Claude Code 에 /usage 로 묻고(AI 요청 없음), 로컬 타일에서 뜨는 Claude 에도 작은 mod 를 실어 턴마다 값을 읽습니다. 쓰시던 상태줄은 건드리지 않습니다. mod 는 Claude Code 2.1.287 이상이 필요하고, 다음에 여는 타일부터 적용됩니다.",
   // ── 에이전트 추가 인자 (docs/log/2026-09-27-agent-extra-args.md) — 칸은 Rust 의 에이전트 표로 그린다, `{agent}` = 제품 이름.
   "ai.args.label": "추가 인자",
   "ai.args.placeholder": "예: --model opus",

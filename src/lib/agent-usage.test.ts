@@ -299,4 +299,25 @@ describe("usagePaletteEntries", () => {
     expect(pal[0].label).toContain("Gemini Models 5시간 6%");
     expect(pal[0].label).toContain("Claude and GPT models 7일 42%");
   });
+  it("Claude 모델별 줄(Fable) — 전체 한도 아래 소제목 · 고리는 전체 한도 · 툴팁에 칸", () => {
+    const claude: AgentLimits = {
+      agent: "claude",
+      measuredAt: NOW - MIN,
+      seen: true,
+      windows: [
+        { windowMinutes: 300, kind: "five_hour", usedPercent: 20, resetsAt: Math.floor((NOW + 2 * H) / 1000) },
+        { windowMinutes: 10080, kind: "seven_day", usedPercent: 4, resetsAt: Math.floor((NOW + 24 * H) / 1000) },
+        { windowMinutes: 10080, kind: "weekly_scoped", usedPercent: 60, resetsAt: Math.floor((NOW + 24 * H) / 1000), group: "Fable" },
+      ],
+    };
+    const card = limitCard(claude, NOW, ko, "ko-KR");
+    expect(card.rows.map((r) => [r.group, r.label, r.pctText])).toEqual([
+      [null, "5시간", "20%"],
+      [null, "7일", "4%"],
+      ["Fable", "7일", "60%"],
+    ]);
+    const rings = usageRings([claude], NOW, ko, "ko-KR", () => "Claude Code");
+    expect(rings[0].pct).toBe(4);
+    expect(rings[0].tip).toContain("Fable 7일 60%");
+  });
 });

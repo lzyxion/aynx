@@ -187,12 +187,6 @@
   const foldLabel = (g: ToolFold) =>
     (g.role === "mcp" ? mcpToolParts(g.name)?.server : undefined) ??
     (g.role === "mcp" || g.role === "other" || g.role === "agent" ? toolLabel(toolHeadline(g.tools[0]).name) : t(ROLE_LABEL[g.role]));
-  const FOLD_TITLE_MAX = 12;
-  function foldTitle(g: ToolFold): string {
-    const lines = g.tools.slice(0, FOLD_TITLE_MAX).map((x) => x.summary || toolLabel(toolHeadline(x).name));
-    if (g.tools.length > FOLD_TITLE_MAX) lines.push("…");
-    return lines.join("\n");
-  }
   function foldWhat(g: ToolFold): string {
     const { names, searches } = foldTargets(g.role, g.tools);
     return [...names, ...(searches > 0 ? [t("board.viewer.tool.fold.searches", { n: searches })] : [])].join(" · ");
@@ -767,7 +761,7 @@
   {@const what = foldWhat(g)}
   {@const copy = copyFor(foldUnit(anchor))}
   <li class="item tool fold" data-item="tool-fold">
-    <button type="button" class="tline" aria-expanded={expanded} title={foldTitle(g)} data-tool-fold={g.role} onclick={() => toggleFold(g.key)}>
+    <button type="button" class="tline" aria-expanded={expanded} data-tool-fold={g.role} onclick={() => toggleFold(g.key)}>
       <span class="chev" aria-hidden="true"><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span>
       <span class="kic" aria-hidden="true"><UiIcon name={g.role === "agent" ? "ai" : ROLE_ICON[g.role]} size={14} /></span>
       <span class="tname">{label}</span>

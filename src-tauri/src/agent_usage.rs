@@ -121,7 +121,7 @@ struct Epoch {
 pub struct LimitWindow {
     #[serde(default)]
     pub window_minutes: Option<u64>,
-    /// 출처의 이름(`five_hour` · `seven_day` · `primary` · `secondary` · agy 버킷 id) — 라벨은 분으로 짓는다.
+    /// 출처의 이름(`five_hour` · `seven_day` · `weekly_scoped` · `primary` · `secondary` · agy 버킷 id) — 라벨은 분으로 짓는다.
     #[serde(default)]
     pub kind: Option<String>,
     /// 0~100.
@@ -129,7 +129,7 @@ pub struct LimitWindow {
     /// epoch 초
     #[serde(default)]
     pub resets_at: Option<i64>,
-    /// 모델 그룹 이름(선택) — 없으면 생략.
+    /// 모델별 한도의 서버 이름표(예: Claude `/usage` 의 `Fable`) — 전체 한도는 없다(생략).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
 }
@@ -227,13 +227,14 @@ pub(crate) struct UsageSource {
     conversation_id: fn(&Path, &FileUsage) -> Option<String>,
 }
 
+/// 셋 다 `usage_refresh.rs` 의 CLI 캐시를 본다 — 출처가 둘이면 나중에 잰 쪽.
 #[derive(Clone, Copy)]
 pub(crate) enum LimitSource {
-    /// 타일의 claude 가 실은 mod 가 한도 도우미로 적은 파일(`claude_usage.rs`).
+    /// 타일의 claude 가 실은 mod 가 한도 도우미로 적은 파일(`claude_usage.rs`) + `claude -p "/usage"` 캐시.
     HelperFile,
-    /// 최신 롤아웃 꼬리의 `token_count.rate_limits`.
+    /// 최신 롤아웃 꼬리의 `token_count.rate_limits` + `codex app-server` 캐시.
     RolloutTail,
-    /// 공식 `agy -p "/usage" --output-format json` 결과를 캐시한 파일(`agy_usage.rs`).
+    /// 공식 `agy -p "/usage" --output-format json` 결과를 캐시한 파일.
     AgyCli,
 }
 
@@ -1332,24 +1333,60 @@ fn codex_rollout_limits(layout: &Layout, roots: &[PathBuf]) -> Option<LimitSnap>
     best
 }
 
+/// `/usage` 의 모델별 줄을 mod 값 옆에 남겨 두는 한도 — 프런트 `STALE_MS`(3시간)와 같다.
+const SCOPED_KEEP_MS: i64 = 3 * 3600 * 1000;
+
+fn later(a: Option<LimitSnap>, b: Option<LimitSnap>) -> Option<LimitSnap> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if b.at_ms >= a.at_ms { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
+/// 나중에 잰 쪽. 단 모델별 줄(`group` — 예: Fable)은 `/usage` 에서만 오니 mod 가 더 새로워도 남긴다 — 그때 잰 시각은 둘 중
+/// 오래된 쪽이고, `/usage` 가 [`SCOPED_KEEP_MS`] 넘게 묵었으면 그 줄은 뺀다.
+fn merge_claude(helper: Option<LimitSnap>, cli: Option<LimitSnap>, now_ms: i64) -> Option<LimitSnap> {
+    let (Some(h), Some(c)) = (&helper, &cli) else {
+        return helper.or(cli);
+    };
+    if c.at_ms >= h.at_ms {
+        return cli;
+    }
+    let scoped: Vec<LimitWindow> = c.windows.iter().filter(|w| w.group.is_some()).cloned().collect();
+    if scoped.is_empty() || now_ms - c.at_ms >= SCOPED_KEEP_MS {
+        return helper;
+    }
+    let mut windows = h.windows.clone();
+    windows.retain(|w| w.group.is_none());
+    windows.extend(scoped);
+    Some(LimitSnap {
+        at_ms: c.at_ms,
+        windows,
+    })
+}
+
 fn limits_of(
     t: &'static SessionTarget,
     roots: &[PathBuf],
     claude_file: Option<&Path>,
-    agy_snap: Option<LimitSnap>,
+    cli_snap: Option<LimitSnap>,
+    now_ms: i64,
 ) -> AgentLimits {
     let snap = match t.limits {
-        LimitSource::HelperFile => claude_file
-            .and_then(crate::claude_usage::read_limits_file)
-            .map(|f| LimitSnap {
-                at_ms: f.measured_at,
-                windows: f.windows,
-            }),
+        LimitSource::HelperFile => {
+            let helper = claude_file
+                .and_then(crate::claude_usage::read_limits_file)
+                .map(|f| LimitSnap {
+                    at_ms: f.measured_at,
+                    windows: f.windows,
+                });
+            merge_claude(helper, cli_snap, now_ms)
+        }
         LimitSource::RolloutTail => {
             let SessionSource::JsonlFiles { layout, .. } = &t.source;
-            codex_rollout_limits(layout, roots)
+            later(codex_rollout_limits(layout, roots), cli_snap)
         }
-        LimitSource::AgyCli => agy_snap,
+        LimitSource::AgyCli => cli_snap,
     };
     let seen = roots.iter().any(|r| r.is_dir());
     match snap {
@@ -1368,8 +1405,8 @@ fn limits_of(
     }
 }
 
-/// 싸다(파일 몇 개 + 꼬리 몇 개) — 대시보드 에이전트 칸이 보이는 동안 1분마다 부른다.
-/// `force = true`(수동 새로고침)일 때만 `agy -p "/usage"` 완료를 기다리고, 일반 조회는 캐시를 즉시 돌려주며 필요 시 백그라운드 갱신만 건다.
+/// 싸다(파일 몇 개 + 꼬리 몇 개) — 사용량 화면이 보이는 동안 1분마다 부른다. 일반 조회는 CLI 캐시를 즉시 돌려주고 쿨다운이 지난
+/// CLI 만 백그라운드로 갱신한다. `force = true`(수동 새로고침)일 때만 세 CLI 를 함께 돌려 끝나기를 기다린다(`usage_refresh.rs`).
 #[tauri::command]
 pub async fn agent_usage_limits(
     app: tauri::AppHandle,
@@ -1378,18 +1415,20 @@ pub async fn agent_usage_limits(
     let force = force.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
         let file = crate::claude_usage::limits_path();
-        let agy_file = if force {
-            crate::agy_usage::refresh_now()
-        } else {
-            crate::agy_usage::maybe_refresh_async(Some(app));
-            crate::agy_usage::read_cached()
-        };
-        let agy_snap = agy_file.map(|f| LimitSnap {
-            at_ms: f.measured_at,
-            windows: f.windows,
-        });
+        let snaps = crate::usage_refresh::snapshots(&app, force);
+        let now_ms = chrono::Utc::now().timestamp_millis();
         all_usage_targets()
-            .map(|t| limits_of(t, &(t.roots)(), file.as_deref(), if t.id == "agy" { agy_snap.clone() } else { None }))
+            .map(|t| {
+                let cli = crate::usage_refresh::UsageCli::ALL
+                    .iter()
+                    .position(|c| c.agent() == t.id)
+                    .and_then(|i| snaps[i].clone())
+                    .map(|f| LimitSnap {
+                        at_ms: f.measured_at,
+                        windows: f.windows,
+                    });
+                limits_of(t, &(t.roots)(), file.as_deref(), cli, now_ms)
+            })
             .collect()
     })
     .await

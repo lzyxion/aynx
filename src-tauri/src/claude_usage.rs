@@ -1,4 +1,5 @@
-//! Claude Code 요금제 한도(5시간 · 7일 %) — 공식 mod 의 `session.measure` 통로 하나로만 받는다(docs/log/2026-09-26-agent-usage.md).
+//! Claude Code 요금제 한도(5시간 · 7일 %)의 mod 통로 — 타일의 claude 가 턴마다 공식 mod 의 `session.measure` 로 적는다
+//! (docs/log/2026-09-26-agent-usage.md). AI 를 돌리지 않아도 오는 `claude -p "/usage"` 통로 · 모델별 줄은 `usage_refresh.rs` 다.
 //! 문서화되지 않은 OAuth 사용량 엔드포인트는 부르지 않고 다른 앱의 자격증명 파일도 읽지 않는다.
 //! 한도 파일은 도우미 `aynx claude-usage` 가 적는다 — mod 의 `$.fs.write` 는 원자적이지 않아 쓰지 않는다.
 //! 설정 `[ai] claude_statusline` 은 이름이 옛것 그대로다.
@@ -10,7 +11,7 @@
 //! ## 한계
 //!
 //! - Claude Code 2.1.287 미만 · `--safe-mode` · `--bare` · `disableAllHooks` · 조직의 `disableSideloadFlags` · `allowManagedModsOnly`
-//!   면 mod 가 실리지 않아 한도 % 가 빈다 — 상태줄 대비책은 두지 않는다.
+//!   면 mod 가 실리지 않는다 — 그때는 `/usage` 통로의 값만 선다(상태줄 대비책은 두지 않는다).
 //! - 사용자 `~/.claude/settings.json` 의 `env` 가 `CLAUDE_CODE_PLUGIN_DIRS` 를 정하면 그것이 우리 값을 덮을 수 있다.
 //! - 원격(SSH) claude 는 받지 않는다.
 

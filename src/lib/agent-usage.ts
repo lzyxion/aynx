@@ -37,7 +37,7 @@ export interface LimitWindow {
   usedPercent: number;
   /** epoch 초 */
   resetsAt: number | null;
-  /** 모델 그룹 이름(예: Antigravity "Gemini Models") — 없으면 생략 */
+  /** 모델별 한도의 서버 이름표(예: Claude "Fable") — 전체 한도는 생략 */
   group?: string | null;
 }
 
@@ -164,7 +164,7 @@ export function resetText(w: LimitWindow, now: number, tr: Tr, locale: string): 
 export interface LimitRow {
   key: string;
   label: string;
-  /** 모델 그룹 소제목(예: Antigravity) — 없으면 `null` */
+  /** 모델별 한도 소제목(예: Claude "Fable") — 없으면 `null` */
   group: string | null;
   pct: number;
   pctText: string;
@@ -269,9 +269,10 @@ export function usageRings(
   return out;
 }
 
-/** 가장 긴 창 하나로 고정한다 — 같은 길이의 그룹 창이 여럿이면(Antigravity) 사용률이 높은 쪽을 보인다 */
+/** 가장 긴 창 하나로 고정한다 — 모델별 줄(`group`)은 전체 한도가 있으면 고르지 않고, 같은 길이가 여럿이면 사용률이 높은 쪽 */
 export function ringWindow(windows: readonly LimitWindow[]): LimitWindow {
-  return windows.reduce((a, b) => {
+  const plan = windows.filter((w) => !w.group);
+  return (plan.length > 0 ? plan : windows).reduce((a, b) => {
     const am = a.windowMinutes ?? -1;
     const bm = b.windowMinutes ?? -1;
     if (bm !== am) return bm > am ? b : a;

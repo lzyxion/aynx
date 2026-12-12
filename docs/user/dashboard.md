@@ -137,15 +137,18 @@ method, and find by command or title. [Plan history] in the dock's Alerts sectio
 <a id="usage"></a>
 ### What is read, and from where
 
-This shows tokens and plan limits for agents (Claude Code · Codex). The values are read from **conversation log files** and are not converted to charges.
+This shows tokens and plan limits for agents (Claude Code · Codex · Antigravity). Tokens are read from **conversation log files** and are not converted to charges.
 The top of the panel is plan limits, and below it are a summary filtered by agent and period (7 · 30 days), the activity grid, the last 7 days' bars by model, the token mix and the model table.
 Close it with `Esc` or the same ring.
 
 - **Source chips** — the default is this PC's conversation logs. If SSH-connected hosts exist, that server's conversation logs and **All** (the sum of this PC and the servers) can also be picked as
   chips. A host with no connected SSH tile shows the **last values read** ("not connected") — the app does not connect on its own to read them.
-- **Claude limits** — these values come from Claude Code through the status line of Aynx tiles, so they come **from this PC only**. They appear only on Pro and Max plans,
-  and show up once you use Claude Code in an Aynx tile.
-- **Codex limits** — the last values Codex left in its conversation logs. If you pick a remote source, they are read from that server's Codex logs.
+- **Limits on this PC** — Aynx asks each CLI for its current limits (Claude Code `/usage`, Codex, Antigravity `/usage`). This sends no AI request and leaves
+  no conversation behind, so the values are current even if you have not used the agent. Opening the panel asks again when the last answer is over
+  5 minutes old, and **Refresh** asks right away.
+- **Claude limits** — 5-hour and 7-day limits, plus per-model weekly limits (for example **Fable**) under their own heading. They appear only on Pro and
+  Max plans. Claude Code runs in Aynx tiles also report them after each turn, and the newer value is shown.
+- **Codex limits** — if you pick a remote source, they are the last values Codex left in that server's conversation logs.
 - **Stale** — the limit's reset time has already passed. This % is a value from the previous window.
 
 <a id="usage-remote"></a>

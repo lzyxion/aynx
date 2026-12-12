@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * 사용 한도 카드. 창 라벨은 데이터의 창 길이(분)에서 짓는다 — "5시간" 을 박아 두지 않는다. 값이 없으면 숫자를 지어내지 않는다.
-   * 원격 호스트는 Codex 한도만 — 원격 목록의 캐시에서 읽고 서버에 따로 묻지 않는다. Claude 한도는 이 PC 의 상태줄 도우미만 적는다.
+   * 원격 호스트는 Codex 한도만 — 원격 목록의 캐시에서 읽고 서버에 따로 묻지 않는다. 이 PC 의 한도는 각 CLI 에 직접 묻는다(`usage_refresh.rs`).
    */
   import { usageViewOpen } from "$lib/app/usage-view.svelte.js";
   import { enabledAgentLimits, limitsReady, loadLimits } from "$lib/app/agent-usage.svelte.js";

@@ -214,7 +214,7 @@ export async function modifiedActiveProfile(): Promise<{ id: string; name: strin
   return { id: active.id, name: active.name };
 }
 
-/** 설정 저장의 반영(묻지 않음). 그사이 고른 프로필이 바뀌었거나 사라졌으면 손대지 않는다. */
+/** 설정 저장의 반영(묻지 않음 · 설정 저장 토스트와 겹치니 따로 알리지 않는다). 그사이 고른 프로필이 바뀌었거나 사라졌으면 손대지 않는다. */
 export function overwriteProfileWithCurrent(id: string): void {
   const active = findThemeProfile(id);
   if (!active || activeId !== id) return;
@@ -226,7 +226,6 @@ export function overwriteProfileWithCurrent(id: string): void {
   };
   profiles = withProfile(profiles, made);
   edit({ op: "put", profile: plainProfile(made), max: MAX_PROFILES, activate: false });
-  showNotice(t("app.profile.reflect.done", { name: made.name }));
 }
 
 /** 월페이퍼는 이름(앱 폴더의 사본)만 담긴다 — 사본이 없으면 배경은 건드리지 않고 나머지만 입힌다(없는 이름을 걸면 배경이 사라진다). */

@@ -873,7 +873,6 @@ export const app: Record<keyof typeof koApp, string> = {
   "profile.apply.missingIcon": "The profile's app icon was removed, so the default (GPT) is used.",
   "profile.remove.confirm": 'Delete the theme profile "{name}"?',
   "profile.remove.title": "Delete theme profile",
-  "profile.reflect.done": 'Also applied to the theme profile "{name}"',
   // Theme profile switcher
   "profileSwitcher.aria": "Switch theme profile",
   "profileSwitcher.title": "Theme profiles",

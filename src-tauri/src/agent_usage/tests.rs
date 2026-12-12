@@ -722,3 +722,50 @@ fn agy_reads_planner_response_tokens_and_dedupes_by_step_index() {
 
     let _ = std::fs::remove_dir_all(&d);
 }
+
+fn lw(kind: &str, minutes: u64, pct: f64, group: Option<&str>) -> LimitWindow {
+    LimitWindow {
+        window_minutes: Some(minutes),
+        kind: Some(kind.into()),
+        used_percent: pct,
+        resets_at: None,
+        group: group.map(str::to_owned),
+    }
+}
+
+#[test]
+fn claude_limits_take_the_later_snapshot_but_keep_scoped_rows_from_usage() {
+    let now = 1_800_000_000_000;
+    let helper = |at| Some(LimitSnap { at_ms: at, windows: vec![lw("seven_day", 10080, 3.0, None)] });
+    let cli = |at| {
+        Some(LimitSnap {
+            at_ms: at,
+            windows: vec![lw("seven_day", 10080, 4.0, None), lw("weekly_scoped", 10080, 1.0, Some("Fable"))],
+        })
+    };
+    // `/usage` 가 더 새롭다 — 그대로
+    let s = merge_claude(helper(now - 60_000), cli(now), now).unwrap();
+    assert_eq!((s.at_ms, s.windows.len(), s.windows[0].used_percent), (now, 2, 4.0));
+    // mod 가 더 새롭다 — 전체 한도는 mod 것 · Fable 줄은 `/usage` 것 · 잰 시각은 오래된 쪽
+    let s = merge_claude(helper(now), cli(now - 60_000), now).unwrap();
+    assert_eq!(s.at_ms, now - 60_000);
+    assert_eq!(s.windows.len(), 2);
+    assert_eq!((s.windows[0].used_percent, s.windows[0].group.as_deref()), (3.0, None));
+    assert_eq!(s.windows[1].group.as_deref(), Some("Fable"));
+    // `/usage` 가 세 시간 넘게 묵었으면 Fable 줄은 빼고 mod 만
+    let s = merge_claude(helper(now), cli(now - SCOPED_KEEP_MS), now).unwrap();
+    assert_eq!((s.at_ms, s.windows.len()), (now, 1));
+    // 한쪽만 있으면 그쪽
+    assert_eq!(merge_claude(None, cli(now), now).unwrap().windows.len(), 2);
+    assert_eq!(merge_claude(helper(now), None, now).unwrap().windows.len(), 1);
+    assert!(merge_claude(None, None, now).is_none());
+}
+
+#[test]
+fn codex_limits_take_the_later_of_rollout_and_app_server() {
+    let snap = |at, pct| Some(LimitSnap { at_ms: at, windows: vec![lw("primary", 10080, pct, None)] });
+    assert_eq!(later(snap(1, 10.0), snap(2, 20.0)).unwrap().windows[0].used_percent, 20.0);
+    assert_eq!(later(snap(3, 10.0), snap(2, 20.0)).unwrap().windows[0].used_percent, 10.0);
+    assert_eq!(later(None, snap(2, 20.0)).unwrap().at_ms, 2);
+    assert!(later(None, None).is_none());
+}

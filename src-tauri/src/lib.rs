@@ -114,6 +114,7 @@ mod tmux_runs;
 mod token;
 mod tray;
 mod updater;
+mod usage_refresh;
 mod web_tile;
 mod webview_crash;
 mod vault;

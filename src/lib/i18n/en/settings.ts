@@ -1446,8 +1446,8 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "ai.notify_side_chat.note": "When a side chat finishes answering or asks for permission — in-app alert if the window is in front, OS notification if not · skips the chat you are viewing and answers you stopped",
   "ai.codex_no_daemon.label": "Keep Codex status per tile (--no-daemon)",
   "ai.codex_no_daemon.note": "By default Codex tiles share one background server, so status signals can reach the wrong tile. --no-daemon runs Codex separately in each tile so signals stay with their own tile.",
-  "ai.claude_statusline.label": "Read Claude plan limits (mod)",
-  "ai.claude_statusline.note": "Turn this on to see Claude plan limits (5-hour and 7-day %) in the status bar and usage view. Aynx loads a small mod into Claude runs in its local tiles to read them; your status line is untouched. Needs Claude Code 2.1.287 or later, and applies to tiles you open next.",
+  "ai.claude_statusline.label": "Read Claude plan limits",
+  "ai.claude_statusline.note": "Turn this on to see Claude plan limits (5-hour, 7-day and per-model weekly %) in the status bar and usage view. Aynx asks Claude Code with /usage, which sends no AI request, and also loads a small mod into Claude runs in its local tiles to read them after each turn. Your status line is untouched. The mod needs Claude Code 2.1.287 or later and applies to tiles you open next.",
   // ── Agent extra arguments (docs/log/2026-09-27-agent-extra-args.md)
   "ai.args.label": "Extra arguments",
   "ai.args.placeholder": "e.g. --model opus",

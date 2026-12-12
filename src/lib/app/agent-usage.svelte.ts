@@ -19,7 +19,7 @@ let limitsTimer: ReturnType<typeof setTimeout> | null = null;
 /** 상태바 경고가 초기화 시각을 지나면 값을 다시 읽지 않아도 걷히게 */
 let clock = $state(Date.now());
 let clockStarted = false;
-let agyListenerStarted = false;
+let limitsListenerStarted = false;
 
 const LIMITS_DEBOUNCE_MS = 3000;
 
@@ -68,9 +68,10 @@ export async function loadLimits(force = false): Promise<void> {
     clockStarted = true;
     setInterval(() => (clock = Date.now()), 60_000);
   }
-  if (!agyListenerStarted && typeof window !== "undefined") {
-    agyListenerStarted = true;
-    void listen("agy-usage-updated", () => void loadLimits()).catch(() => {
+  // CLI 가 한도를 새로 받으면(백그라운드 갱신 · [새로고침]) 캐시를 다시 읽는다 — 늦게 끝난 강제 조회가 순번에 밀려 버려져도 여기서 선다
+  if (!limitsListenerStarted && typeof window !== "undefined") {
+    limitsListenerStarted = true;
+    void listen("agent-limits-updated", () => void loadLimits()).catch(() => {
       // 비-Tauri · 테스트 환경에서는 이벤트가 없다
     });
   }
