@@ -13,12 +13,13 @@ import java.util.Base64
  * 모든 메시지는 JSON 문자열이고 `t` 로 가른다. 모르는 `t` · 모양이 틀린 것 · 상한을 넘는 것은 조용히 버린다(`parse` 가 `null`).
  *
  * 페이지 → 앱
- * - `{"t":"hello","v":1}` → `{"t":"state","v":1,"notify":"granted"|"default"|"denied","alerts":B,"app":{"version":S,"update":B}}`
+ * - `{"t":"hello","v":1}` → `{"t":"state","v":1,"notify":"granted"|"default"|"denied","alerts":B,"app":{"version":S,"update":B},"voice":B}`
  *   `alerts` = 턴 완료 · 권한 대기 · 작업안 승인 대기는 앱이 관문 알림 길로 직접 받는다([AlertStream]). 페이지는 그 셋의 폰 알림을 띄우지 않는다.
  *   백그라운드 유지 스위치를 끈 기기는 서비스가 뜨지 않으니 `false` 다(페이지가 그대로 띄운다).
  *   `app.update` = 릴리스 빌드라 Release APK 로 덮어 깔 수 있다(디버그는 패키지 이름이 달라 안 된다). 앱은 설치하지 않는다 ·
  *   페이지가 그 판의 APK 주소를 바깥 브라우저로 연다(docs/invariants.md 전문 13).
  *   0.1.15 앱은 `app` 을 보내지 않는다.
+ *   `voice` = 이 기기에 음성 인식 화면(`RecognizerIntent`)을 띄울 앱이 있다. 0.1.16 까지의 앱은 보내지 않는다(페이지는 없음으로 읽는다).
  * - `{"t":"notify-ask","id":N}` → `{"t":"notify-asked","id":N,"notify":…}`
  * - `{"t":"notify","title":S,"body":S}` (title 200자 · body 2000자에서 자른다)
  * - `{"t":"save-begin","id":N,"name":S,"mime":S,"size":N}` · `{"t":"save-chunk","id":N,"data":<base64>}` ·
@@ -26,6 +27,9 @@ import java.util.Base64
  * - `{"t":"clip-read","id":N}` → `{"t":"clip","id":N,"text":S|null}`
  * - `{"t":"clip-write","text":S}`
  * - `{"t":"chrome","top":C,"bottom":C}` (C = `rgb(…)` · `rgba(…)` · `#rrggbb`)
+ * - `{"t":"voice-listen","id":N,"lang":L}` (L = `ko-KR` 꼴 언어 태그) → 시스템 음성 인식 화면 → `{"t":"voice-heard","id":N,"text":S}` ·
+ *   못 받았으면 `{"t":"voice-heard","id":N,"text":null,"why":"cancel"|"fail"}`(말없이 닫음 · 빈 결과 = `cancel`).
+ *   녹음은 시스템 음성 앱이 한다 — 이 앱에 마이크 권한이 없다. 받은 글은 페이지가 입력 칸에 넣기만 한다(docs/invariants.md 전문 13).
  *
  * 생체 인증 잠금 해제(관문 잠금 해제 쪽의 `gate.js` · 폴리필 재확인이 쓴다 · 저장은 [SavedUnlock] · docs/invariants.md 전문 2 의 예외).
  * 상태 = `none` | `saved` | `off`(이 기기에 강한 생체 인증이 없거나 등록이 없다).
@@ -68,6 +72,9 @@ object Bridge {
     const val MAX_SHARE_FILE = 15L * 1024 * 1024
     const val SHARE_CHUNK = 256 * 1024
 
+    /** 받아 넣을 음성 인식 글의 상한(말 몇 마디라 넉넉하다). */
+    const val MAX_VOICE_TEXT = 10_000
+
     /** 조각 하나(base64) 와 머리를 넉넉히 담는 메시지 상한. 이보다 길면 해석하지 않는다. */
     private const val MAX_MESSAGE = (MAX_CHUNK / 3 + 1) * 4 + 4096
     private const val MAX_SAFE_ID = 9007199254740991L
@@ -97,6 +104,14 @@ object Bridge {
         data class SharePeek(val id: Long) : In
         data class ShareRead(val id: Long, val sid: Long, val file: Int, val at: Long) : In
         data class ShareDone(val sid: Long) : In
+        data class VoiceListen(val id: Long, val lang: String) : In
+    }
+
+    /** 음성 인식 화면의 결과. [Text] 는 첫 후보뿐이다. */
+    sealed interface Heard {
+        data class Text(val text: String) : Heard
+        data object Cancel : Heard
+        data object Fail : Heard
     }
 
     data class AppInfo(val version: String, val update: Boolean)
@@ -201,6 +216,12 @@ object Bridge {
                     In.ShareRead(id, sid, file.toInt(), at)
                 }
                 "share-done" -> whole(o.opt("sid"))?.let { In.ShareDone(it) }
+                "voice-listen" -> {
+                    val id = id(o) ?: return null
+                    val lang = o.opt("lang") as? String ?: return null
+                    if (!LANG_TAG.matches(lang)) return null
+                    In.VoiceListen(id, lang)
+                }
                 else -> null
             }
         } catch (_: JSONException) {
@@ -210,9 +231,10 @@ object Bridge {
 
     // ── 앱 → 페이지 ──
 
-    fun state(notify: NotifyState, alerts: Boolean, app: AppInfo): String =
+    fun state(notify: NotifyState, alerts: Boolean, app: AppInfo, voice: Boolean): String =
         JSONObject().put("t", "state").put("v", VERSION).put("notify", notify.wire).put("alerts", alerts)
             .put("app", JSONObject().put("version", app.version).put("update", app.update))
+            .put("voice", voice)
             .toString()
 
     fun notifyAsked(id: Long, notify: NotifyState): String =
@@ -255,6 +277,37 @@ object Bridge {
             .put("data", data?.let { Base64.getEncoder().encodeToString(it) } ?: JSONObject.NULL).toString()
 
     fun shareReady(): String = JSONObject().put("t", "share-ready").toString()
+
+    fun voiceHeard(id: Long, heard: Heard): String {
+        val o = JSONObject().put("t", "voice-heard").put("id", id)
+        return when (heard) {
+            is Heard.Text -> o.put("text", heard.text)
+            Heard.Cancel -> o.put("text", JSONObject.NULL).put("why", "cancel")
+            Heard.Fail -> o.put("text", JSONObject.NULL).put("why", "fail")
+        }.toString()
+    }
+
+    // ── 음성 입력 ──
+
+    /** `Activity.RESULT_OK` · `RESULT_CANCELED` 와 같은 값(이 파일은 Android 클래스에 기대지 않는다). */
+    const val RESULT_OK = -1
+    const val RESULT_CANCELED = 0
+
+    private val LANG_TAG = Regex("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,3}")
+
+    /**
+     * 음성 인식 화면의 결과를 가른다. [results] = `RecognizerIntent.EXTRA_RESULTS`.
+     * 사람이 닫았거나 첫 후보가 비었으면 [Heard.Cancel], 그 밖의 결과 코드(인식 앱의 오류)는 [Heard.Fail].
+     */
+    fun heard(resultCode: Int, results: List<String?>?): Heard {
+        if (resultCode == RESULT_CANCELED) return Heard.Cancel
+        if (resultCode != RESULT_OK) return Heard.Fail
+        val first = results?.firstOrNull()?.trim()
+        if (first.isNullOrEmpty()) return Heard.Cancel
+        var end = minOf(first.length, MAX_VOICE_TEXT)
+        if (end < first.length && Character.isHighSurrogate(first[end - 1])) end -= 1
+        return Heard.Text(first.substring(0, end))
+    }
 
     // ── 공유 받기 ──
 

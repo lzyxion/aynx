@@ -103,6 +103,11 @@ export const pane: Record<keyof typeof koPane, string> = {
   "flip.composer.attachRemove": "Remove attachment: {name}",
   "flip.composer.tooMany": "You can attach up to {n} at a time",
   "flip.composer.fileTooBig": "Files can be up to 10 MB: {name}",
+  // Phone composer voice input (in the send slot while the field is empty)
+  "flip.composer.voice": "Voice input",
+  "flip.composer.voiceStop": "Stop voice input",
+  "flip.composer.voiceUnavailable": "Voice input isn't available",
+  "flip.composer.voiceDenied": "Microphone access is blocked",
   "flip.find": "Find in conversation",
   "perm.title.command": "Wants to run a command",
   "perm.title.edit": "Wants to edit a file",

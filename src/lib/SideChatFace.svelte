@@ -786,6 +786,7 @@
     ondropdata={onDropData}
     enterNewline={phone}
     touch={phone}
+    voice={phone}
     bind:inputEl
   />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-side-chat-pick onchange={onPicked} />

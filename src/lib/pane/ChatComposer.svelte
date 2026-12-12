@@ -10,13 +10,25 @@
    * `leading` 을 주면 두 줄 상자, 없으면 한 줄 알약(프로듀서 채팅)이다.
    * 채팅 타일의 칸은 `ondropdata` 를 주지 않는다 — 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
    * 여기서 받으면 캔버스까지 올라가지 않아 캔버스의 미리보기가 남는다. 주는 곳은 캔버스 밖(사이드 채팅)뿐이다.
+   * `voice`(폰)면 빈 칸일 때 보내기 자리에 🎤 — 받은 글은 칸에 넣기만 하고 보내지 않는다 · 포커스도 옮기지 않는다(키보드를 올리지 않게).
    */
-  import { untrack, type Snippet } from "svelte";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import { t } from "$lib/i18n/i18n.svelte.js";
+  import { locale, t } from "$lib/i18n/i18n.svelte.js";
+  import { toast } from "$lib/toast.svelte.js";
   import { composerEnter } from "$lib/pane/composer-keys";
   import { attachmentsReady, clipboardFiles, type ComposerAttachment } from "$lib/pane/composer-attachments";
   import { FS_DRAG_TYPE } from "$lib/fs-drag";
+  import {
+    currentVoiceRoute,
+    insertHeard,
+    showMic,
+    startVoice,
+    voiceLang,
+    watchVoiceRoute,
+    type VoiceRoute,
+    type VoiceSession,
+  } from "$lib/pane/voice-input";
 
   let {
     onsend,
@@ -38,6 +50,7 @@
     enterNewline = false,
     terminalKeys = false,
     touch = false,
+    voice = false,
     inputEl = $bindable(null),
   }: {
     /** 참이면 보냈다(칸을 비운다) */
@@ -68,6 +81,8 @@
     terminalKeys?: boolean;
     /** 두 줄 상자의 아래 줄 여백을 키운다 — 넓힌 누르는 자리가 글 줄을 덮지 않게 */
     touch?: boolean;
+    /** 폰 — 빈 칸이면 보내기 자리에 음성 입력(`pane/voice-input`) */
+    voice?: boolean;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -126,6 +141,51 @@
   const canSend = $derived((text.trim() !== "" || attachments.length > 0) && attachmentsReady(attachments));
   const steerSend = $derived(busy && steer && (text.trim() !== "" || attachments.length > 0));
   const stopInPlace = $derived(busy && !steerSend);
+
+  let voiceWay = $state<VoiceRoute>(null);
+  $effect(() => {
+    if (!voice) {
+      voiceWay = null;
+      return;
+    }
+    voiceWay = currentVoiceRoute();
+    return watchVoiceRoute(() => (voiceWay = currentVoiceRoute()));
+  });
+  let listening = $state(false);
+  let voiceSession: VoiceSession | null = null;
+  const micHere = $derived(showMic({ route: voiceWay, text, attachments: attachments.length, stop: stopInPlace, listening }));
+
+  function onMic(): void {
+    if (voiceSession) {
+      voiceSession.stop();
+      return;
+    }
+    if (!voiceWay) return;
+    const s = startVoice(voiceWay, voiceLang(locale()));
+    voiceSession = s;
+    listening = true;
+    void s.result.then((o) => {
+      if (voiceSession !== s) return;
+      voiceSession = null;
+      listening = false;
+      if (o.kind === "text") putHeard(o.text);
+      else if (o.kind === "fail") toast.error(t(o.why === "denied" ? "pane.flip.composer.voiceDenied" : "pane.flip.composer.voiceUnavailable"));
+    });
+  }
+
+  function putHeard(heard: string): void {
+    const el = inputEl;
+    const at = insertHeard(text, el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length, heard);
+    text = at.value;
+    // 칸에 포커스가 없으면 커서를 옮기지 않는다 — 옮기는 것만으로 키보드를 올리는 브라우저가 있다
+    if (el && document.activeElement === el) void tick().then(() => el.setSelectionRange(at.caret, at.caret));
+  }
+
+  onDestroy(() => {
+    const s = voiceSession;
+    voiceSession = null;
+    s?.abort();
+  });
 
   function submit(): void {
     if (!canSend || gate || (busy && !steer)) return;
@@ -296,6 +356,17 @@
         oninterrupt();
         inputEl?.focus({ preventScroll: true });
       }}><span class="stop-mark" aria-hidden="true"></span></button
+    >
+  {:else if micHere}
+    <button
+      type="button"
+      class="send mic"
+      class:listening
+      data-flip-voice={listening ? "listening" : ""}
+      title={t(listening ? "pane.flip.composer.voiceStop" : "pane.flip.composer.voice")}
+      aria-label={t("pane.flip.composer.voice")}
+      aria-pressed={listening}
+      onclick={onMic}><UiIcon name="mic" size={18} /></button
     >
   {:else}
     {@render upButton()}
@@ -553,6 +624,19 @@
     color: var(--fg-1);
     background: var(--control-ghost-hover);
     border: 1px solid var(--line-strong);
+  }
+
+  /* 꺼진 ↑ 와 같은 회색 면 + 테두리 — 듣는 중(Web Speech)이면 강조색 테두리 */
+  .send.mic {
+    color: var(--fg-1);
+    background: var(--control-ghost-hover);
+    border: 1px solid var(--line-strong);
+  }
+
+  .send.mic.listening {
+    color: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
   }
 
   .stop-mark {

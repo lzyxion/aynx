@@ -138,14 +138,17 @@ class BridgeTest {
     @Test
     fun replies() {
         val app = Bridge.AppInfo("0.1.16", true)
-        val state = JSONObject(Bridge.state(Bridge.NotifyState.DEFAULT, true, app))
+        val state = JSONObject(Bridge.state(Bridge.NotifyState.DEFAULT, true, app, true))
         assertEquals("state", state.getString("t"))
         assertEquals(1, state.getInt("v"))
         assertEquals("default", state.getString("notify"))
         assertTrue(state.getBoolean("alerts"))
         assertEquals("0.1.16", state.getJSONObject("app").getString("version"))
         assertTrue(state.getJSONObject("app").getBoolean("update"))
-        assertFalse(JSONObject(Bridge.state(Bridge.NotifyState.GRANTED, false, app)).getBoolean("alerts"))
+        assertTrue(state.getBoolean("voice"))
+        val quiet = JSONObject(Bridge.state(Bridge.NotifyState.GRANTED, false, app, false))
+        assertFalse(quiet.getBoolean("alerts"))
+        assertFalse(quiet.getBoolean("voice"))
         val asked = JSONObject(Bridge.notifyAsked(4, Bridge.NotifyState.GRANTED))
         assertEquals("notify-asked", asked.getString("t"))
         assertEquals(4L, asked.getLong("id"))
@@ -318,6 +321,47 @@ class BridgeTest {
         val u = Bridge.uniqueName(long, setOf(long.lowercase()))
         assertEquals(Bridge.MAX_NAME, u.length)
         assertTrue(u.endsWith("-2.png"))
+    }
+
+    @Test
+    fun voiceListen() {
+        assertEquals(Bridge.In.VoiceListen(3, "ko-KR"), Bridge.parse("""{"t":"voice-listen","id":3,"lang":"ko-KR"}"""))
+        assertEquals(Bridge.In.VoiceListen(4, "en"), Bridge.parse("""{"t":"voice-listen","id":4,"lang":"en"}"""))
+        assertEquals(Bridge.In.VoiceListen(5, "zh-Hant-TW"), Bridge.parse("""{"t":"voice-listen","id":5,"lang":"zh-Hant-TW"}"""))
+        assertNull(Bridge.parse("""{"t":"voice-listen","lang":"ko-KR"}"""))
+        assertNull(Bridge.parse("""{"t":"voice-listen","id":3}"""))
+        assertNull(Bridge.parse("""{"t":"voice-listen","id":3,"lang":null}"""))
+        assertNull(Bridge.parse("""{"t":"voice-listen","id":3,"lang":""}"""))
+        assertNull(Bridge.parse("""{"t":"voice-listen","id":3,"lang":"ko_KR"}"""))
+        assertNull(Bridge.parse("""{"t":"voice-listen","id":3,"lang":"ko-KR\n"}"""))
+        assertNull(Bridge.parse("""{"t":"voice-listen","id":3,"lang":"${"a".repeat(40)}"}"""))
+    }
+
+    @Test
+    fun voiceHeard() {
+        val ok = Bridge.RESULT_OK
+        assertEquals(Bridge.Heard.Text("안녕"), Bridge.heard(ok, listOf(" 안녕 ", "안경")))
+        // 빈 결과 · 닫음은 아무 일 없음, 인식 앱의 오류 코드는 실패
+        assertEquals(Bridge.Heard.Cancel, Bridge.heard(ok, emptyList()))
+        assertEquals(Bridge.Heard.Cancel, Bridge.heard(ok, null))
+        assertEquals(Bridge.Heard.Cancel, Bridge.heard(ok, listOf("  ")))
+        assertEquals(Bridge.Heard.Cancel, Bridge.heard(ok, listOf(null)))
+        assertEquals(Bridge.Heard.Cancel, Bridge.heard(Bridge.RESULT_CANCELED, listOf("x")))
+        assertEquals(Bridge.Heard.Fail, Bridge.heard(1, null))
+        assertEquals(Bridge.Heard.Fail, Bridge.heard(5, listOf("x")))
+        // 상한에서 자르되 서로게이트 쌍을 가르지 않는다
+        val long = Bridge.heard(ok, listOf("a".repeat(Bridge.MAX_VOICE_TEXT - 1) + "😀b")) as Bridge.Heard.Text
+        assertEquals(Bridge.MAX_VOICE_TEXT - 1, long.text.length)
+
+        val text = JSONObject(Bridge.voiceHeard(7, Bridge.Heard.Text("x\"y")))
+        assertEquals("voice-heard", text.getString("t"))
+        assertEquals(7L, text.getLong("id"))
+        assertEquals("x\"y", text.getString("text"))
+        assertFalse(text.has("why"))
+        val cancel = JSONObject(Bridge.voiceHeard(8, Bridge.Heard.Cancel))
+        assertTrue(cancel.isNull("text"))
+        assertEquals("cancel", cancel.getString("why"))
+        assertEquals("fail", JSONObject(Bridge.voiceHeard(9, Bridge.Heard.Fail)).getString("why"))
     }
 
     @Test

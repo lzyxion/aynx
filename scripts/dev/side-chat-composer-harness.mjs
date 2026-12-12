@@ -25,12 +25,15 @@
 //    어느 쪽이든 접근성 이름 = title(CLI · 모델 · Effort). 상자 · 키워드 · 글 칸 폭을 `info` 줄로 찍는다
 // ⑬ 자라기(2026-11-20) — 줄바꿈 없는 긴 글이 접혀 자람 · 12줄은 6줄에서 멈추고 칸 안 스크롤(아래 줄 제자리) · 비우면 76px · 독 폭을 줄이면
 //    다시 잼 · prefill 로 채워도 자람 · 폰도 · 빈 자리(글 줄 위 여백 · 아래 줄 [+] 오른쪽) 누르기 = 글 칸 포커스(커서 그대로) · [+] 는 메뉴만
+// ⑭ 폰 음성 입력(2026-12-12 · B2 · `pane/voice-input`) — 메인 PC 창 · 원격 데스크톱에는 🎤 없음 · 폰 빈 칸 = 보내기 자리에 🎤 · 글 = ↑ ·
+//    가짜 Web Speech(스텁의 `webkitSpeechRecognition`)로 받은 글은 커서 자리에 넣기만(보내지 않음 · 포커스 안 옮김) · 듣는 중 모양 · 다시 누르면 멈춤 ·
+//    `not-allowed` · 그 밖 오류 = 토스트 · 음성 인식이 없으면 꺼진 ↑ · 앱 다리(`__AYNX_DEVICE__.voice`)가 있으면 그쪽 · 앱이 없다고 하면 ↑
 //
 //   node scripts/dev/run-harness.mjs side-chat-composer-harness.mjs <outdir> --size 1280x860
 //     → home-default.png · home-grow-wrap.png · home-grow-scroll.png · home-grow-320.png · home-wide.png · home-wide-long.png · home-dock.png · home-plus.png ·
 //       home-plus-link.png · home-plus-mcp.png · home-linked.png · home-model.png · home-model-codex.png ·
 //       home-narrow.png · home-narrowest.png · remote-desktop.png · remote-plus.png · remote-model.png · phone-chat.png · phone-grow.png · phone-plus.png ·
-//       phone-model.png
+//       phone-model.png · phone-voice-empty.png · phone-voice-listening.png · phone-voice-heard.png
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
@@ -157,6 +160,17 @@ const stub = (remote) => `
   performance.setResourceTimingBufferSize(10000);
   ${remote ? "window.__AYNX_REMOTE__ = true;" : ""}
   try { localStorage.clear(); } catch {}
+  // ⑭ 가짜 Web Speech — 헤드리스 Edge 에는 마이크가 없다. __voiceError 면 그 오류로 끝나고, __voiceSay 면 곧 그 글을 받고, 둘 다 없으면 멈출 때까지 듣는 중
+  window.__voiceStarts = [];
+  window.webkitSpeechRecognition = class {
+    start() { window.__voiceStarts.push({ lang: this.lang, interim: this.interimResults, continuous: this.continuous }); window.__voiceRec = this;
+      if (window.__voiceError) setTimeout(() => { this.onerror?.({ error: window.__voiceError }); this.onend?.(); }, 50);
+      else if (window.__voiceSay) setTimeout(() => this.stop(), 50); }
+    stop() { if (window.__voiceSay) this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: window.__voiceSay }], { isFinal: true })] }); this.onend?.(); }
+    abort() { this.onend?.(); }
+  };
+  // 새 Chromium 은 접두사 없는 것도 있고 그쪽을 먼저 쓴다
+  window.SpeechRecognition = window.webkitSpeechRecognition;
   const cbs = new Map(); let n = 0; window.__cbs = cbs; window.__chan = {}; window.__calls = [];
   const evts = new Map();
   window.__sideChan = null;
@@ -260,7 +274,7 @@ const shape = (root) =>
   evj(`(() => {
     const r = document.querySelector('${root}'); if (!r) return 'null';
     const wrap = r.querySelector('[data-flip-composer] .wrap'); const ta = r.querySelector('textarea[data-flip-input]');
-    const plus = r.querySelector('[data-chat-plus]'); const kw = r.querySelector('[data-chat-model-chip]'); const snd = r.querySelector('[data-flip-send], [data-flip-interrupt]');
+    const plus = r.querySelector('[data-chat-plus]'); const kw = r.querySelector('[data-chat-model-chip]'); const snd = r.querySelector('[data-flip-send], [data-flip-interrupt], [data-flip-voice]');
     const b = (e) => e?.getBoundingClientRect();
     const W = b(wrap), T = b(ta), P = b(plus), K = b(kw), SN = b(snd);
     const cy = (x) => (x.top + x.bottom) / 2;
@@ -302,7 +316,7 @@ const kwWant = (touch = false) => ({ touch, logo: true, name: true, gauge: true,
 const grow = (root) =>
   evj(`(() => {
     const r = document.querySelector('${root}'); const wrap = r.querySelector('[data-flip-composer] .wrap'); const ta = r.querySelector('textarea[data-flip-input]');
-    const snd = r.querySelector('[data-flip-send], [data-flip-interrupt]'); const cs = getComputedStyle(ta);
+    const snd = r.querySelector('[data-flip-send], [data-flip-interrupt], [data-flip-voice]'); const cs = getComputedStyle(ta);
     const lines = Math.round((ta.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / 20);
     const prev = ta.previousElementSibling; const above = prev ? prev.getBoundingClientRect().bottom : wrap.getBoundingClientRect().top + wrap.clientTop;
     return JSON.stringify({ box: Math.round(wrap.getBoundingClientRect().height), lines, overflow: cs.overflowY, scrolls: ta.scrollHeight > ta.clientHeight + 1,
@@ -400,6 +414,7 @@ await setText(D, "");
 await sleep(200);
 const g3 = await grow(D);
 check("⑬ 비우면 한 줄(76px) · 스크롤 없음", [g3.lines, g3.box, g3.overflow], [1, 76, "hidden"]);
+check("⑭ 메인 PC 창 — 빈 칸이어도 🎤 없음(폰만) · 꺼진 ↑", await ev(`!document.querySelector('${D} [data-flip-voice]') && document.querySelector('${D} [data-flip-send]')?.disabled === true`), true);
 // ⑬ 빈 자리 누르기(2026-11-20 실기) — 상자 안 빈 자리(글 줄 위 여백 · 아래 줄 [+] 오른쪽)를 누르면 글 칸으로 · [+] 는 메뉴만 연다
 /** 진짜 마우스로 한 점을 누른다 */
 const clickXY = async ({ x, y }) => {
@@ -677,6 +692,8 @@ check("⑨ 모델 메뉴 · Effort medium = set_effort", (await callsOf("side_ch
 await shot("remote-model.png");
 await key("Escape");
 
+check("⑭ 원격 데스크톱 — 🎤 없음(폰만)", await ev(`!document.querySelector('[data-flip-voice]') && !!document.querySelector('[data-flip-send]')`), true);
+
 // ═══ C. 원격 폰 ═══════════════════════════════════════════════════════════════════
 await bootPage({ remote: true, width: 390, height: 844, mobile: true });
 errors.length = 0;
@@ -731,6 +748,87 @@ await sleep(500);
 check("⑩ 폰 Effort low = set_effort · 메뉴 열린 채", [(await callsOf("side_chat_set_effort", c8)).map((a) => a.effort), await ev(`!!document.querySelector('[data-flip-model-menu]')`)], [["low"], true]);
 await shot("phone-model.png");
 await key("Escape");
+await sleep(200);
+
+// ⑭ 음성 입력(B2)
+const voiceState = () =>
+  evj(`(() => { const r = document.querySelector('${M}'); const v = r.querySelector('[data-flip-voice]'); const s = r.querySelector('[data-flip-send]'); const ta = r.querySelector('textarea[data-flip-input]');
+    return JSON.stringify({ mic: !!v, listening: v?.dataset.flipVoice === 'listening', pressed: v?.getAttribute('aria-pressed') ?? null, label: v?.getAttribute('aria-label') ?? null,
+      size: v ? Math.round(v.getBoundingClientRect().width) : 0, send: !!s, sendOff: s ? s.disabled : null, value: ta.value, focused: document.activeElement === ta }); })()`);
+const tapVoice = () => clickAt(`document.querySelector('${M} [data-flip-voice]')`);
+await setText(M, "");
+await ev(`document.activeElement?.blur()`);
+await sleep(200);
+const v0 = await voiceState();
+check("⑭ 폰 빈 칸 — 보내기 자리에 🎤(32px · 음성 입력) · ↑ 없음", [v0.mic, v0.size, v0.label, v0.send], [true, 32, "음성 입력", false]);
+check("⑭ 🎤 도 아래 줄 같은 자리(두 줄 상자 · 겹침 없음)", await shape(M).then((s) => [s.twoRow, s.sameRow, s.noOverlap]), [true, true, true]);
+await shot("phone-voice-empty.png");
+await setText(M, "a");
+await sleep(150);
+const v1 = await voiceState();
+await setText(M, " \n ");
+await sleep(150);
+const v2 = await voiceState();
+check("⑭ 글을 치면 ↑ · 공백뿐이면 다시 🎤", [v1.mic, v1.send, v1.sendOff, v2.mic], [false, true, false, true]);
+// 듣는 중 — 다시 누르면 멈춤(들은 것 없음 = 아무 일 없음)
+await setText(M, "");
+await ev(`window.__voiceSay = null; window.__voiceError = null; window.__voiceStarts.length = 0`);
+const c9 = await callCount();
+await tapVoice();
+await sleep(200);
+const v3 = await voiceState();
+check("⑭ 누르면 듣는 중(aria-pressed) · lang ko-KR · 한 번 받기", [v3.listening, v3.pressed, await evj(`JSON.stringify(window.__voiceStarts)`)], [true, "true", [{ lang: "ko-KR", interim: false, continuous: false }]]);
+check("⑭ 듣는 중 테두리 = 강조색", await ev(`(() => { const v = document.querySelector('${M} [data-flip-voice]'); const p = document.createElement('i'); p.style.color = 'var(--accent)'; v.parentElement.append(p); const c = getComputedStyle(p).color; p.remove(); return getComputedStyle(v).borderTopColor === c; })()`), true);
+await shot("phone-voice-listening.png");
+await tapVoice();
+await sleep(200);
+const v4 = await voiceState();
+check("⑭ 다시 누르면 멈춤 · 빈 결과 = 아무 일 없음", [v4.mic, v4.listening, v4.value], [true, false, ""]);
+// 받은 글 — 넣기만 · 보내지 않음 · 포커스 안 옮김
+await ev(`window.__voiceSay = '안녕하세요'`);
+await tapVoice();
+await waitFor(`document.querySelector('${M} textarea[data-flip-input]').value !== ''`, 3000);
+await sleep(200);
+const v5 = await voiceState();
+check("⑭ 받은 글 = 칸에 넣기만 · ↑ 가 섬 · 보내지 않음 · 포커스 안 옮김", [v5.value, v5.send, v5.sendOff, (await callsOf("side_chat_send", c9)).length, v5.focused], ["안녕하세요", true, false, 0, false]);
+await shot("phone-voice-heard.png");
+// 커서 자리 — 듣는 중에 친 글의 커서 자리에 넣는다
+await setText(M, "");
+await ev(`window.__voiceSay = null`);
+await tapVoice();
+await sleep(150);
+await ev(`(() => { const ta = document.querySelector('${M} textarea[data-flip-input]'); ta.value = 'AB'; ta.dispatchEvent(new Event('input', { bubbles: true })); ta.focus(); ta.setSelectionRange(1, 1); window.__voiceSay = '가'; })()`);
+await sleep(150);
+check("⑭ 듣는 중에는 글이 있어도 🎤 가 남는다", (await voiceState()).listening, true);
+await ev(`window.__voiceRec.stop()`);
+await sleep(200);
+check("⑭ 커서 자리에 넣는다(A|B → A가B · 커서는 넣은 글 끝)", await evj(`JSON.stringify((() => { const ta = document.querySelector('${M} textarea[data-flip-input]'); return [ta.value, ta.selectionStart]; })())`), ["A가B", 2]);
+await ev(`document.activeElement?.blur()`);
+// 마이크가 막힘 · 그 밖 오류 = 토스트
+await setText(M, "");
+await ev(`window.__voiceSay = null; window.__voiceError = 'not-allowed'`);
+await tapVoice();
+check("⑭ not-allowed = 토스트(마이크 권한) · 🎤 그대로", [await waitFor(`document.body.innerText.includes('마이크 권한이 막혀 있습니다')`, 3000), (await voiceState()).mic], [true, true]);
+await ev(`window.__voiceError = 'network'`);
+await tapVoice();
+check("⑭ 그 밖의 오류 = 토스트(쓸 수 없음)", await waitFor(`document.body.innerText.includes('음성 인식을 쓸 수 없습니다')`, 3000), true);
+await ev(`window.__voiceError = null`);
+// 음성 인식이 없는 브라우저 = 꺼진 ↑ · 앱 다리 = 그쪽 · 앱이 없다고 하면 ↑(앱 안에서 Web Speech 로 떨어지지 않음)
+await ev(`(() => { window.__savedRec = window.webkitSpeechRecognition; window.webkitSpeechRecognition = undefined; window.SpeechRecognition = undefined; window.dispatchEvent(new Event('aynx-device-update')); })()`);
+await sleep(200);
+const v6 = await voiceState();
+check("⑭ 음성 인식 없음 = 꺼진 ↑", [v6.mic, v6.send, v6.sendOff], [false, true, true]);
+await ev(`(() => { window.webkitSpeechRecognition = window.SpeechRecognition = window.__savedRec; window.__appVoice = []; window.__AYNX_DEVICE__ = { voice: { available: false, listen: async (lang) => { window.__appVoice.push(lang); return { text: '앱에서 받은 글' }; } } }; window.dispatchEvent(new Event('aynx-device-update')); })()`);
+await sleep(200);
+check("⑭ 앱 다리 · 음성 앱 없음 = Web Speech 가 있어도 꺼진 ↑", (await voiceState()).mic, false);
+await ev(`(() => { window.__AYNX_DEVICE__.voice.available = true; window.dispatchEvent(new Event('aynx-device-update')); })()`);
+await sleep(200);
+check("⑭ 앱 다리 · 음성 앱 있음 = 🎤", (await voiceState()).mic, true);
+await tapVoice();
+await waitFor(`document.querySelector('${M} textarea[data-flip-input]').value !== ''`, 3000);
+check("⑭ 앱 다리로 받기 = listen(ko-KR) · 칸에 넣기만", [await evj(`JSON.stringify(window.__appVoice)`), (await voiceState()).value, (await callsOf("side_chat_send", c9)).length], [["ko-KR"], "앱에서 받은 글", 0]);
+await ev(`(() => { delete window.__AYNX_DEVICE__; window.dispatchEvent(new Event('aynx-device-update')); })()`);
+await setText(M, "");
 await sleep(200);
 await attachAndSend(M, "P");
 

@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.speech.RecognizerIntent
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
@@ -79,6 +80,7 @@ import org.json.JSONTokener
  *   ([buildOverlays]). WebView 는 다시 만들지 않는다(연결을 잃는다).
  * - 덮는 화면이 없을 때는 WebView 가 포커스를 쥐어야 한다. 프런트가 `document.hasFocus()` 로 "보고 있는 중" 을 판정한다.
  * - 다른 앱의 공유는 [ShareInbox] 가 쥐기만 하고 페이지가 끌어간다. 앱이 입력 칸에 넣거나 보내는 길은 만들지 않는다.
+ * - 음성 입력은 시스템 음성 인식 화면(`RecognizerIntent`)에 맡긴다. 마이크 권한(`RECORD_AUDIO`)을 두지 않는다 · 받은 글은 답할 뿐이다.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
@@ -140,6 +142,22 @@ class MainActivity : ComponentActivity() {
         fileCallback = null
         cb.onReceiveValue(if (result.resultCode == Activity.RESULT_OK) urisOf(result.data) else null)
     }
+
+    private class VoiceAsk(val id: Long, val proxy: JavaScriptReplyProxy, val gen: Int)
+
+    /** 띄운 음성 인식 화면에 답할 곳. 한 번에 하나. */
+    private var voiceAsk: VoiceAsk? = null
+
+    private val listenVoice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val ask = voiceAsk ?: return@registerForActivityResult
+        voiceAsk = null
+        if (ask.gen != pageGen) return@registerForActivityResult
+        val heard = Bridge.heard(result.resultCode, result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS))
+        post(ask.proxy, Bridge.voiceHeard(ask.id, heard))
+    }
+
+    /** 매니페스트의 `<queries>` 가 없으면 Android 11+ 에서 늘 `false` 다. */
+    private fun voiceAvailable(): Boolean = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(packageManager) != null
 
     /** 잠김 알림을 이미 띄웠다. 다음 `hello` 에서 걷힌다. */
     private var lockNoticed = false
@@ -745,7 +763,15 @@ class MainActivity : ComponentActivity() {
                 pageOpen = true
                 lockNoticed = false
                 main.removeCallbacks(lockCheck)
-                post(reply, Bridge.state(Notices.state(this, prefs), prefs.keepAlive, Bridge.AppInfo(BuildConfig.VERSION_NAME, !BuildConfig.DEBUG)))
+                post(
+                    reply,
+                    Bridge.state(
+                        Notices.state(this, prefs),
+                        prefs.keepAlive,
+                        Bridge.AppInfo(BuildConfig.VERSION_NAME, !BuildConfig.DEBUG),
+                        voiceAvailable(),
+                    ),
+                )
                 pageProxy = reply
                 announceShare()
             }
@@ -816,6 +842,24 @@ class MainActivity : ComponentActivity() {
                 shares.read(msg.sid, msg.file, msg.at) { data -> if (gen == pageGen) post(reply, Bridge.shareChunk(msg.id, data)) }
             }
             is Bridge.In.ShareDone -> shares.done(msg.sid)
+            is Bridge.In.VoiceListen -> {
+                // 사람이 누른 자리에서만 온다. 이미 떠 있으면 새것은 말없이 접는다.
+                if (!foreground || voiceAsk != null) {
+                    post(reply, Bridge.voiceHeard(msg.id, Bridge.Heard.Cancel))
+                    return
+                }
+                voiceAsk = VoiceAsk(msg.id, reply, pageGen)
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, msg.lang)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                try {
+                    listenVoice.launch(intent)
+                } catch (_: ActivityNotFoundException) {
+                    voiceAsk = null
+                    post(reply, Bridge.voiceHeard(msg.id, Bridge.Heard.Fail))
+                }
+            }
         }
     }
 

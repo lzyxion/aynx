@@ -213,6 +213,8 @@ const WANTED = [
   //   옆목록 손잡이·빵부스러기 구분자와 **같은 칸**이다.
   ["chevron-left", "material-symbols:chevron-left-outline-rounded"],
   ["up", "material-symbols:arrow-upward-outline-rounded"],
+  /** 폰 채팅 입력 칸의 음성 입력 — 빈 칸이면 보내기 자리에 선다(`pane/ChatComposer.svelte`) */
+  ["mic", "material-symbols:mic-outline-rounded"],
   /** 새로고침 — **다시 읽는다**. 되돌리기(`reset`)와 뜻이 달라 그림도 가른다 */
   ["refresh", "material-symbols:refresh-outline-rounded"],
 

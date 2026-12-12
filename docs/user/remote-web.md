@@ -272,6 +272,8 @@ Phones and tablets open the same address too, and **they can do the same as a PC
   — the main PC screen does not move. Pressing **New tab** in that state creates it in that workspace. A chip for a workspace the main PC has not opened yet
   shows only the notice "Not opened on the main PC yet", and New tab is off.
 - **AI tiles** show the form open on the main PC. A terminal tile uses the key strip. A chat tile has its own message box.
+- **Voice input**: in a chat tile or the side chat, the send button is a **microphone** while the message box is empty. Tap it and speak. The words go into the box at the cursor and are not sent, so you can fix them and then send. Type something (or attach a file) and the send button comes back.
+  In a phone browser it uses the browser's speech recognition: the browser asks for the microphone the first time, the microphone is outlined while it listens, and tapping it again stops. Browsers without speech recognition do not show it. In the Android app it opens the phone's speech recognition screen (see below).
 - **Side chat**: the speech bubble in the top strip opens the phone side chat.
 - **Bottom key strip**: (input mode) · **Ctrl** · Esc · Tab · arrows · ^C (Ctrl+C) · ⏎ (Enter) — the order and hiding after the leftmost input mode button are set under the key strip in phone
   settings. **Ctrl** stays on after one press and applies to **the next key** (Ctrl then `c` = Ctrl+C; an arrow = Ctrl+arrow). Pressing it again turns it off.
@@ -346,6 +348,8 @@ What the app adds:
 - **Saving to Downloads.** **Download to this device** and the query tile's save and export rows save files to the phone's Downloads folder.
 - **Share to Aynx.** In another app, tap **Share** and pick **Aynx**. Aynx comes to the front and the remote window asks where to put the text or files. Pick a tile and they go into its input box. Nothing is sent until you send it.
   If the remote window is locked or not connected yet, the app keeps the shared items until it opens. Up to 8 files of 15 MB each are received; longer text is cut. Only the latest share is kept, and it is lost if Android closes the app.
+- **Voice input.** The microphone in a chat message box opens Android's speech recognition screen (from Google or another voice app on the phone), and what you said goes into the box without being sent.
+  The Aynx app itself has no microphone permission. The voice app records. If the phone has no speech recognition app, the microphone does not show.
 - Links that leave the gateway address open in the phone's browser.
 - **Local servers open inside the app.** A server opened with [Local server view](#viewing-a-local-server-on-the-main-pc) opens in a separate screen in the app instead of a browser tab, so it does not ask you to pair or unlock again.
   The bar at the top has **Close** and **Reload**, and Back goes back a page before it closes the screen. Links to other sites open in the phone's browser.

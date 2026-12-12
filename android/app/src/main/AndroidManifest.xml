@@ -12,6 +12,14 @@
     <!-- 알림 길: 알림을 받는 순간 · 깨우는 알람에서 다시 붙는 동안만 잠깐 쥔다. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 설치 권한(REQUEST_INSTALL_PACKAGES 등)은 두지 않는다. 있으면 Play 프로텍트가 앱을 유해로 막는다. 업데이트는 브라우저가 APK 를 받는다. -->
+    <!-- 마이크 권한(RECORD_AUDIO)도 두지 않는다. 음성 입력은 시스템 음성 인식 화면이 녹음한다. -->
+
+    <!-- 음성 인식 화면을 띄울 앱이 있는지 본다(Android 11+ 패키지 가시성). 없으면 원격 창에 🎤 가 서지 않는다. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
 
     <!-- 쿠키에 기기 페어링 토큰이, SavedUnlock 파일에 감싼 마스터 암호가 있다. 백업 · 기기 이전 모두 막는다. -->
     <application

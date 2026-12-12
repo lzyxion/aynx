@@ -161,6 +161,12 @@
     const dev = window.__AYNX_DEVICE__;
     log(`app=${JSON.stringify(dev ? dev.app : null)}`);
   });
+  on("voice", () => {
+    const v = window.__AYNX_DEVICE__ && window.__AYNX_DEVICE__.voice;
+    if (!v) return log("voice 없음");
+    log(`voice.available=${v.available}`);
+    show("voice.listen", () => v.listen("ko-KR"));
+  });
 
   // 알림 길 — 가짜 관문이 몇 초 뒤 알림 길로 흘린다. 앱이 가려져 있으면 서비스가 폰 알림으로 띄운다.
   const postJson = (path, body) =>

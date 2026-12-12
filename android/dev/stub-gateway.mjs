@@ -90,6 +90,7 @@ const INDEX = `<!doctype html>
   <button id="reauth">재확인 (마스터 암호 → 표)</button>
   <input id="text" type="text" placeholder="글 입력 (키보드 높이)">
   <button id="app-info">앱 버전 (app)</button>
+  <button id="voice">음성 입력 (voice.listen ko-KR)</button>
   <button id="share-peek">공유 확인 (peek → 파일마다 file())</button>
   <button id="share-done">공유 버리기 (done)</button>
   <div id="share"></div>

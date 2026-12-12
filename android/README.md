@@ -3,7 +3,8 @@
 A thin Android shell for the Aynx remote window. It opens your main PC's remote access address
 (`https://<name>.ts.net`, served by `tailscale serve`) in a WebView. Every screen is the web client;
 the app adds the address screen, an error screen, notifications, downloads, clipboard access, optional
-biometric unlock, receiving shares from other apps and an optional foreground service that keeps the connection
+biometric unlock, receiving shares from other apps, voice input through the system speech recognition screen (the app
+has no microphone permission) and an optional foreground service that keeps the connection
 open for a short while after you leave the app.
 
 Tailscale must be running on the phone.

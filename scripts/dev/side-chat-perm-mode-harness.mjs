@@ -245,7 +245,7 @@ const emit = (e) => ev(`window.__sideEmit(${JSON.stringify({ windows: [LABEL], c
 const chipInfo = (root) =>
   evj(`(() => {
     const r = document.querySelector('${root}'); const c = r?.querySelector('[data-chat-perm-chip]'); if (!c) return 'null';
-    const kw = r.querySelector('[data-chat-model-chip]'); const plus = r.querySelector('[data-chat-plus]'); const snd = r.querySelector('[data-flip-send], [data-flip-interrupt]');
+    const kw = r.querySelector('[data-chat-model-chip]'); const plus = r.querySelector('[data-chat-plus]'); const snd = r.querySelector('[data-flip-send], [data-flip-interrupt], [data-flip-voice]');
     const b = (e) => e.getBoundingClientRect(); const C = b(c), K = b(kw), P = b(plus), S = b(snd);
     const cs = getComputedStyle(c); const probe = document.createElement('span'); probe.style.color = 'var(--accent)'; document.body.appendChild(probe);
     const accent = getComputedStyle(probe).color; probe.remove();

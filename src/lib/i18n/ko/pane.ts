@@ -113,6 +113,11 @@ export const pane = {
   "flip.composer.attachRemove": "첨부 빼기: {name}",
   "flip.composer.tooMany": "한 번에 {n}개까지 붙일 수 있습니다",
   "flip.composer.fileTooBig": "파일은 10 MB까지 붙일 수 있습니다: {name}",
+  // 폰 입력 칸의 음성 입력(빈 칸이면 보내기 자리)
+  "flip.composer.voice": "음성 입력",
+  "flip.composer.voiceStop": "음성 입력 멈추기",
+  "flip.composer.voiceUnavailable": "음성 인식을 쓸 수 없습니다",
+  "flip.composer.voiceDenied": "마이크 권한이 막혀 있습니다",
   "flip.find": "대화에서 찾기",
   "perm.title.command": "명령을 실행하려 합니다",
   "perm.title.edit": "파일을 고치려 합니다",
