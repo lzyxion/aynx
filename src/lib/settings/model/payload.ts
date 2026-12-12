@@ -139,6 +139,7 @@ export function toPayload(s: AppSettings): AppSettings {
   if (s.terminal.right_click && s.terminal.right_click !== DEFAULT_RIGHT_CLICK) {
     terminal.right_click = s.terminal.right_click;
   }
+  if (typeof s.terminal.copy_on_select === "boolean") terminal.copy_on_select = s.terminal.copy_on_select;
   if (s.terminal.confirm_multiline_paste === false) terminal.confirm_multiline_paste = false;
   if (s.terminal.osc52_clipboard === false) terminal.osc52_clipboard = false;
   if (s.terminal.osc_notify === false) terminal.osc_notify = false;

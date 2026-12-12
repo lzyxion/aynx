@@ -508,14 +508,21 @@ Draws pictures that programs send as sixel or iTerm2 images inside the terminal.
 - Pictures do not follow when you move a tab to another window.
 
 <a id="right-click"></a>
-### Terminal right-click
+### Paste on right-click
 
-What a right-click does inside the terminal. The default is **Menu**.
+A right-click inside the terminal pastes instead of showing the menu. Off by default.
 
-- **Menu**: a right-click shows a context menu. It contains Copy · Paste · Select all · Clear screen together with the tile menu's
+- When off, a right-click shows a context menu. It contains Copy · Paste · Select all · Clear screen together with the tile menu's
   items, and when opened over a link, Open link · Copy link address are added at the top.
-- **Copy and paste**: selecting with a drag copies right away, and a right-click pastes.
 - Either way, **Shift+right-click** does the opposite.
+
+<a id="copy-on-select"></a>
+### Copy on select
+
+Text selected with a drag in the terminal is copied as soon as you release the button. Off by default.
+
+- Turn on both this and **Paste on right-click** to drag to copy and right-click to paste, as in PuTTY.
+- Text selected with a finger is not copied this way. Use [Copy] on the bar instead.
 
 <a id="paste-confirm"></a>
 ### Paste confirmation

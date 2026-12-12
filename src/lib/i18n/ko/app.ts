@@ -666,8 +666,6 @@ export const app = {
   "agent.banner.stop": "작업이 끝났습니다",
   "agent.banner.permission": "권한을 묻고 있습니다",
   "agent.banner.plan": "작업안 승인을 기다립니다",
-  "agent.banner.view": "보기",
-  "agent.banner.go": "확인하러 가기",
   "agent.banner.key": "단축키 {key} — 남은 알림으로 차례로 갑니다",
   "agent.banner.later": "나중에",
   "agent.banner.pill.stop": "{name} · 끝남",

@@ -998,13 +998,13 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "terminal.inline_images.summary": "Draws pictures that programs send as sixel or iTerm2 images inside the terminal",
   "terminal.inline_images.note": "Inside tmux they usually do not show.",
   // Terminal right-click
-  "terminal.right_click.label": "Terminal right-click",
-  "terminal.right_click.summary.menu": "Menu",
-  "terminal.right_click.summary.menu_desc": ": right-click context menu · ",
-  "terminal.right_click.summary.paste": "Copy and paste",
-  "terminal.right_click.summary.paste_desc": ": selecting with a drag copies right away, and right-click pastes",
+  "terminal.right_click.label": "Paste on right-click",
+  "terminal.right_click.summary": "A right-click in the terminal pastes instead of opening the menu",
   "terminal.right_click.note.combo": "Shift+right-click",
   "terminal.right_click.note.after": " does the opposite.",
+  // Copy on select
+  "terminal.copy_on_select.label": "Copy on select",
+  "terminal.copy_on_select.summary": "Copies text selected with a drag in the terminal as soon as you release the button",
   // Paste confirmation
   "terminal.paste_confirm.label": "Paste confirmation",
   "terminal.paste_confirm.summary": "Asks once before pasting more than one line",

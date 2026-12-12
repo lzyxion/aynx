@@ -12,12 +12,12 @@
 // ② 사건 길(진짜 `side-chat-live` 의 사건 적용) — 권한 사건 → 배너 · 다른 창이 답함(`permissionResolved`) → 저절로 해결 · 오류 턴 끝 → 실패 배너 ·
 //    새 턴(`turnStarted`) → 저절로 해결
 // ③ `` Alt+` `` 차례 — 권한 먼저 → 그다음 최근 것 · 갈 때마다 그 채팅이 골라지고 채팅 독이 열리며 해결("확인함")
-// ④ [보기] → 그 채팅 열림 + 해결 ⑤ 채팅 독에서 그 채팅을 고르면 해결(방문) · 이미 보고 있는 채팅은 알리지 않음
+// ④ 카드 누름 → 그 채팅 열림 + 해결 ⑤ 채팅 독에서 그 채팅을 고르면 해결(방문) · 이미 보고 있는 채팅은 알리지 않음
 // ⑥ 창이 뒤 → OS 알림 + 배너(그 채팅을 보는 중이어도) → 창이 앞에 서면 곧바로 해결
 // ⑦ 10초 뒤 알약("<제목> · 끝남") → 누르면 펼침
 // ⑧ 독 "확인할 것" 줄 → 그 채팅 · 지난 알림 = 배너 기록 줄(`data-notify-side-chat` · 누르면 그 채팅) · 일반 기록에는 안 적힘(두 번 없음)
 // ⑨ 지워진 채팅 → 그 배너 저절로 해결
-// ⑩ 원격 폰(400x844) — 배너가 서고 [확인하러 가기] → 그 채팅의 폰 덮개 · 해결
+// ⑩ 원격 폰(400x844) — 배너가 서고 카드 누름 → 그 채팅의 폰 덮개 · 해결
 // ⑪ 콘솔 오류 0(`stub:` 거절 제외)
 // ⑫ 두 창(메인 PC 데스크톱 + 원격 폰 — 같은 Edge 의 둘째 탭) 완료 확인 공유 — 메인 PC 에서 보면(턴 끝 뒤 입력) 폰의 끝남 배너가 풀림 · 폰에서 보면 메인 PC 의
 //    실패 배너가 풀림 · op `side_chat_seen` 몸 = chat · epoch · seq · 앞 턴 번호 · 다른 세대 확인은 버림 · 권한 물음은 안 풀림(서버 방송은 하네스가 흉내)
@@ -243,7 +243,7 @@ const bannerShape = (id) =>
     const dot = s.querySelector('.status'); const chip = s.querySelector('[data-banner-chat-chip]');
     return JSON.stringify({ kind: s.dataset.kind, collapsed: s.dataset.collapsed, logo: !!s.querySelector('.logo svg, .logo img'),
       title: s.querySelector('.title')?.textContent.trim() ?? null, aria: card?.getAttribute('aria-label') ?? null, chip: chip?.textContent.trim() ?? null, chipIcon: !!chip?.querySelector('svg'),
-      line2: s.querySelector('.line2')?.textContent.trim() ?? null, act: s.querySelector('[data-banner-open]')?.textContent.trim() ?? null,
+      line2: s.querySelector('.line2')?.textContent.trim() ?? null, act: !!s.querySelector('[data-banner-open] .title') && !s.querySelector('.btn'),
       permissionBorder: card?.classList.contains('permission') ?? null, dot: dot ? getComputedStyle(dot).backgroundColor : null }); })()`);
 /** 칩 글자가 보이는지 · 칩 이름(title · aria-label) · 제목이 말줄임 없이 다 보이는지 · `<prefix>…` 이 제목 칸에 들어가는지.
  *  글 폭은 같은 클래스의 복제본을 줄 밖에 띄워 잰다(말줄임 상자의 scrollWidth · Range 는 말줄임된 줄을 재서 "다 보임" 으로 속는다 ·
@@ -293,15 +293,15 @@ check("① 배너 셋이 선다", await waitFor(`document.querySelectorAll('[dat
 await sleep(500);
 check("① 끝남 모양", await bannerShape("chat-b"), {
   kind: "stop", collapsed: "false", logo: true, title: "beta", aria: "Claude Code · beta", chip: "채팅", chipIcon: true,
-  line2: "답변이 끝났습니다", act: "보기", permissionBorder: false, dot: OK,
+  line2: "답변이 끝났습니다", act: true, permissionBorder: false, dot: OK,
 });
-check("① 권한 모양(강조 테두리 · [확인하러 가기])", await bannerShape("chat-a"), {
+check("① 권한 모양(강조 테두리 · 카드가 이동 단추)", await bannerShape("chat-a"), {
   kind: "permission", collapsed: "false", logo: true, title: "alpha", aria: "Claude Code · alpha", chip: "채팅", chipIcon: true,
-  line2: "권한을 묻고 있습니다", act: "확인하러 가기", permissionBorder: true, dot: ACCENT,
+  line2: "권한을 묻고 있습니다", act: true, permissionBorder: true, dot: ACCENT,
 });
 check("① 실패 모양(끝남과 같고 점만 오류색)", await bannerShape("chat-c"), {
   kind: "failed", collapsed: "false", logo: true, title: "gamma", aria: "Claude Code · gamma", chip: "채팅", chipIcon: true,
-  line2: "답변이 실패했습니다", act: "보기", permissionBorder: false, dot: ERR,
+  line2: "답변이 실패했습니다", act: true, permissionBorder: false, dot: ERR,
 });
 check("① 데스크톱 칩 = 아이콘 + 글자 · 제목 다 보임", await chipFit("chat-b", "b"), {
   chipText: true, chipTitle: "채팅", chipLabel: "채팅", titleWhole: true, prefixFits: true,
@@ -323,9 +323,9 @@ check("③ Alt+` ② → chat-c(실패 — 최근)", [await currentChat(), await
 await closeChatDock();
 check("③ 남은 것 = chat-b 끝남", await activeOf(), [["chat-b", "stop"]]);
 
-// ④ [보기] → 그 채팅 열림 + 해결
+// ④ 카드 누름 → 그 채팅 열림 + 해결
 await mouseAway();
-check("④ [보기] 누름", await clickSel(`${BANNER("chat-b")} [data-banner-open]`), true);
+check("④ 카드 누름", await clickSel(`${BANNER("chat-b")} [data-banner-open]`), true);
 check("④ chat-b 열림", await waitFor(`(async () => (await ${CHATS}).currentSideChat()?.id === 'chat-b' && (await ${CHAT}).chatDockOpen())()`, 4000), true);
 check("④ 배너 없음 · 해결(확인함)", [await activeOf(), (await resolvedOf())[0]], [[], ["chat-b", "stop", "checked"]]);
 
@@ -422,10 +422,10 @@ await notify("chat-b", "permission");
 check("⑩ 폰 배너", await waitFor(`!!document.querySelector('${BANNER("chat-b")} [data-banner-open]')`, 4000), true);
 check("⑩ 폰 배너 모양", await bannerShape("chat-b"), {
   kind: "permission", collapsed: "false", logo: true, title: "beta", aria: "Claude Code · beta", chip: "채팅", chipIcon: true,
-  line2: "권한을 묻고 있습니다", act: "확인하러 가기", permissionBorder: true, dot: await cssVar("--accent"),
+  line2: "권한을 묻고 있습니다", act: true, permissionBorder: true, dot: await cssVar("--accent"),
 });
 await sleep(400);
-// 폰 기둥은 [확인하러 가기]·닫기까지 한 줄이라 제목 전체는 장담하지 않는다 — 칩이 글자를 접어 채팅 제목의 머리는 보여야 한다
+// 폰 기둥은 카드 글 · 닫기까지 한 줄이라 제목 전체는 장담하지 않는다 — 칩이 글자를 접어 채팅 제목의 머리는 보여야 한다
 const phoneFit = await chipFit("chat-b", "b");
 check("⑩ 폰 칩 = 아이콘만(이름은 title · aria-label) · 제목에 채팅 이름 머리가 보임", { ...phoneFit, titleWhole: undefined }, {
   chipText: false, chipTitle: "채팅", chipLabel: "채팅", prefixFits: true,
@@ -433,7 +433,7 @@ check("⑩ 폰 칩 = 아이콘만(이름은 title · aria-label) · 제목에 �
 console.log(`  (참고) 폰 제목 전체가 보임: ${phoneFit?.titleWhole}`);
 await shot("scb-phone.png");
 await clickSel(`${BANNER("chat-b")} [data-banner-open]`);
-check("⑩ [확인하러 가기] → 폰 채팅 덮개 · chat-b", await waitFor(`(async () => !!document.querySelector('[data-mobile-chat]') && (await ${CHATS}).currentSideChat()?.id === 'chat-b')()`, 4000), true);
+check("⑩ 카드 누름 → 폰 채팅 덮개 · chat-b", await waitFor(`(async () => !!document.querySelector('[data-mobile-chat]') && (await ${CHATS}).currentSideChat()?.id === 'chat-b')()`, 4000), true);
 check("⑩ 해결(확인함)", [await activeOf(), (await resolvedOf())[0]], [[], ["chat-b", "permission", "checked"]]);
 await sleep(500);
 await shot("scb-phone-open.png");

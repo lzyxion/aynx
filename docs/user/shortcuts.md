@@ -33,7 +33,7 @@ here. The combinations below are defaults — ones you changed in Settings › S
 
 ## Notifications
 
-- `` Alt+` `` (Go to notification) does the same as [View] · [Go check] on an agent notification banner — it goes to that tab, focuses the tile and resolves the notification.
+- `` Alt+` `` (Go to notification) does the same as clicking an agent notification banner — it goes to that tab, focuses the tile and resolves the notification.
 - Among remaining notifications, **permission questions come first**, and within the same kind, the most recent comes first. Going there resolves it, so pressing again goes to the next notification. Notifications set aside with × ("New" in the dock's Alerts section) are included.
 - With no notifications left, nothing happens. The app intercepts it inside terminals too (`` Alt+` `` does not reach the shell). On a Japanese layout it overlaps with the IME switch key, so move it in Settings › Shortcuts.
 
@@ -64,8 +64,8 @@ here. The combinations below are defaults — ones you changed in Settings › S
 
 - `Ctrl+D` sends EOF to the shell. Pressing it once more on a tile whose shell has exited closes the tile, and `Enter`
   reconnects.
-- The meaning of right-click is chosen under Settings › Terminal › **Terminal right-click**. With 'Copy and paste', selecting with a drag is the same as copying,
-  and right-click pastes. `Shift+right-click` always does the opposite.
+- Right-click shows a menu. To paste with it instead, turn on Settings › Terminal › **Paste on right-click**. `Shift+right-click` always does the opposite.
+- To copy as soon as you finish a drag, turn on Settings › Terminal › **Copy on select**.
 - Pasting multiple lines asks once — turn this off in Settings › Terminal › **Paste confirmation**.
 - `Ctrl+click` opens both trigger links and automatically detected URLs.
 - The app intercepts `Ctrl+F` · `Ctrl+Shift+F`, so they do not reach the shell's (readline · vim) `Ctrl+F`. If needed,

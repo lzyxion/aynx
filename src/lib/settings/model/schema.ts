@@ -63,6 +63,8 @@ export interface TermPrefs {
   tab_style?: string | null;
   ligatures?: boolean | null;
   right_click?: string | null;
+  /** 안 정함 = `right_click` 이 `paste` 면 켬 · 아니면 끔(둘이 한 칸이던 0.1.16 을 잇는다) */
+  copy_on_select?: boolean | null;
   /** 안 정함 = 켬 */
   confirm_multiline_paste?: boolean | null;
   /** 안 정함 = 켬 · 쓰기 한 방향만 켜고 끈다 — 읽기 요청(`OSC 52 ; c ; ?`)은 이 값과 무관하게 언제나 거부한다 */

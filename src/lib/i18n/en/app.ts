@@ -613,8 +613,6 @@ export const app: Record<keyof typeof koApp, string> = {
   "agent.banner.stop": "Finished its turn",
   "agent.banner.permission": "Is asking for permission",
   "agent.banner.plan": "A plan is waiting for approval",
-  "agent.banner.view": "View",
-  "agent.banner.go": "Go check",
   "agent.banner.key": "Shortcut {key} — goes to the remaining notifications in turn",
   "agent.banner.later": "Later",
   "agent.banner.pill.stop": "{name} · done",

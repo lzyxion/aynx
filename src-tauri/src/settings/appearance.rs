@@ -164,6 +164,9 @@ pub struct TermPrefs {
     pub ligatures: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub right_click: Option<String>,
+    /// 드래그로 고르면 바로 복사(`None` = `right_click` 이 `paste` 면 켬 · 아니면 끔 — 둘이 한 칸이던 0.1.16 을 잇는다). 판정은 프런트.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_on_select: Option<bool>,
     /// `None` = 켬.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_multiline_paste: Option<bool>,

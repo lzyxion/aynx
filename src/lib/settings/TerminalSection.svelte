@@ -20,6 +20,7 @@
     setWebgl,
     setLigatures,
     setRightClick,
+    setCopyOnSelect,
     setConfirmMultilinePaste,
     setOsc52Clipboard,
     setInlineImages,
@@ -29,7 +30,6 @@
     setDefaultShell,
     setMarkAfterSecs,
     setBell,
-    RIGHT_CLICK_MODES,
     CURSOR_STYLES,
     BELL_MODES,
     DEFAULT_FONT_FAMILY,
@@ -62,7 +62,6 @@
   let { active = false }: { active?: boolean } = $props();
 
   const PRESET_GROUPS = termPresetGroups();
-  const RIGHT_CLICK_ENTRIES = optionEntries(RIGHT_CLICK_MODES);
   const CURSOR_STYLE_ENTRIES = optionEntries(CURSOR_STYLES);
   const BELL_ENTRIES = optionEntries(BELL_MODES);
 
@@ -71,7 +70,6 @@
     underline: "cursor-underline",
     bar: "cursor-bar",
   };
-  const RIGHT_CLICK_ICONS: ChoiceIcons = { menu: "menu", paste: "paste" };
   const BELL_ICONS: ChoiceIcons = { visual: "bell-visual", "visual+sound": "bell-sound", off: "bell-off" };
 
   const presetDots = $derived.by((): { bg: string | undefined; dots: string[] } => {
@@ -362,23 +360,32 @@
   <div class="srow">
     <TipName
       id="right-click"
+      for="right-click"
       label={t("settings.terminal.right_click.label")}
       tip={tipOf(
-        t("settings.terminal.right_click.summary.menu") +
-          t("settings.terminal.right_click.summary.menu_desc") +
-          t("settings.terminal.right_click.summary.paste") +
-          t("settings.terminal.right_click.summary.paste_desc"),
+        t("settings.terminal.right_click.summary"),
         t("settings.terminal.right_click.note.combo") + t("settings.terminal.right_click.note.after"),
       )}
     />
-    <ChoiceChips
-      id="right-click"
-      labelledby="right-click-label"
-      entries={RIGHT_CLICK_ENTRIES}
-      icons={RIGHT_CLICK_ICONS}
-      value={settings.rightClick}
-      onpick={setRightClick}
+    <div class="size-row">
+      <Toggle
+        id="right-click"
+        checked={settings.rightClick === "paste"}
+        onchange={(on: boolean) => setRightClick(on ? "paste" : "menu")}
+      />
+    </div>
+  </div>
+
+  <div class="srow">
+    <TipName
+      id="copy-on-select"
+      for="copy-on-select"
+      label={t("settings.terminal.copy_on_select.label")}
+      tip={t("settings.terminal.copy_on_select.summary")}
     />
+    <div class="size-row">
+      <Toggle id="copy-on-select" checked={settings.copyOnSelect} onchange={setCopyOnSelect} />
+    </div>
   </div>
 
   <div class="srow">

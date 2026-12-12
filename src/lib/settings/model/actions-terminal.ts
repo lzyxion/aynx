@@ -58,9 +58,20 @@ export function setLigatures(on: boolean) {
   settings.current.terminal.ligatures = on ? true : undefined;
 }
 
+/** 안 정한 `copy_on_select` 는 `right_click` 을 따라간다 — 같으면 비우고 다르면 적어, 한쪽을 바꿔도 다른 쪽이 따라 바뀌지 않게 한다 */
+function copyOnSelectEntry(on: boolean, rightClick: RightClickMode): boolean | undefined {
+  return on === (rightClick === "paste") ? undefined : on;
+}
+
 export function setRightClick(key: string) {
   const valid = key in RIGHT_CLICK_MODES ? (key as RightClickMode) : DEFAULT_RIGHT_CLICK;
+  const copy = settings.copyOnSelect;
   settings.current.terminal.right_click = valid === DEFAULT_RIGHT_CLICK ? undefined : valid;
+  settings.current.terminal.copy_on_select = copyOnSelectEntry(copy, valid);
+}
+
+export function setCopyOnSelect(on: boolean) {
+  settings.current.terminal.copy_on_select = copyOnSelectEntry(on, settings.rightClick);
 }
 
 export function setConfirmMultilinePaste(on: boolean) {

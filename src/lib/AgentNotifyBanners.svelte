@@ -223,42 +223,40 @@
             aria-label={bannerAria(item, t("app.agent.name.generic"))}
             onkeydown={(ev) => onKey(ev, item)}
           >
-            <span class="logo" aria-hidden="true">
-              {#if item.logo}<AiGlyph name={item.logo} size={32} />{:else}<UiIcon
-                  name="ai"
-                  size={24}
-                />{/if}
-              <span class="status {item.kind}"></span>
-            </span>
-            <span class="body">
-              <span class="line1">
-                <strong class="title">{bannerTitle(item)}</strong>
-                {#if item.sideChatId !== undefined}
-                  <span
-                    class="where"
-                    data-banner-chat-chip
-                    role="img"
-                    title={t("app.agent.banner.chat")}
-                    aria-label={t("app.agent.banner.chat")}
-                    ><UiIcon name="chat" size={11} /><span class="where-txt"
-                      >{t("app.agent.banner.chat")}</span
-                    ></span
-                  >
-                {/if}
-                <span class="when">{relativeTime(item.at, now, t)}</span>
-              </span>
-              <span class="line2">{message(item)}</span>
-            </span>
+            <!-- 카드 = 이동 단추(✕ 자리만 뺀다) — 따로 [보기] 단추를 두지 않는다 -->
             <button
               type="button"
-              class="act btn btn-sm"
-              class:btn-primary={bannerAwaits(item.kind)}
-              class:btn-secondary={!bannerAwaits(item.kind)}
+              class="open"
               data-banner-open
               title={goKeyTip}
               onclick={() => openAgentBanner(item.id)}
             >
-              {t(bannerAwaits(item.kind) ? "app.agent.banner.go" : "app.agent.banner.view")}
+              <span class="logo" aria-hidden="true">
+                {#if item.logo}<AiGlyph name={item.logo} size={32} />{:else}<UiIcon
+                    name="ai"
+                    size={24}
+                  />{/if}
+                <span class="status {item.kind}"></span>
+              </span>
+              <span class="body">
+                <span class="line1">
+                  <strong class="title">{bannerTitle(item)}</strong>
+                  {#if item.sideChatId !== undefined}
+                    <span
+                      class="where"
+                      data-banner-chat-chip
+                      role="img"
+                      title={t("app.agent.banner.chat")}
+                      aria-label={t("app.agent.banner.chat")}
+                      ><UiIcon name="chat" size={11} /><span class="where-txt"
+                        >{t("app.agent.banner.chat")}</span
+                      ></span
+                    >
+                  {/if}
+                  <span class="when">{relativeTime(item.at, now, t)}</span>
+                </span>
+                <span class="line2">{message(item)}</span>
+              </span>
             </button>
             <button
               type="button"
@@ -344,10 +342,39 @@
   .card {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
     width: 100%;
-    padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3);
+    padding: 0 var(--space-2) 0 0;
     border-radius: var(--radius-surface);
+  }
+  /* 유리 바탕은 두고 글자색 한 겹만 얹는다 — 바탕을 갈면 유리보다 어두워지는 테마가 있다 */
+  .card:has(.open:hover) {
+    background-image: linear-gradient(
+      color-mix(in srgb, var(--fg-1) 7%, transparent),
+      color-mix(in srgb, var(--fg-1) 7%, transparent)
+    );
+  }
+  .card:has(.open:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+
+  .open {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-3);
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-radius: inherit;
+    cursor: pointer;
+  }
+  .open:focus-visible {
+    outline: none;
   }
 
   .card.permission,
@@ -465,10 +492,6 @@
   .line2 {
     font-size: var(--t-xs);
     color: var(--fg-2);
-  }
-
-  .act {
-    flex: none;
   }
 
   .x {

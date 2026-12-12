@@ -1063,11 +1063,11 @@ check((await dotClass()) === "none", `그 탭을 보면 완료가 사라진다 (
   check(bannerTitle === tileName && bannerAriaLabel === `Claude Code · ${tileName}`, `(b) 배너 머리줄 = 탭 제목 · aria-label = 에이전트 · 탭 제목 (${bannerTitle} · ${bannerAriaLabel})`);
   check((await osCalls(c1)) === "[]", `(b) 창을 보고 있으면 OS 알림은 없다 (${await osCalls(c1)})`);
   console.log("capture:", await shot("agent-stop-toast.png"));
-  const act = await ev(`(() => { const b = document.querySelector('[data-agent-banner][data-pane="${agentPane}"] [data-banner-open]'); if (!b) return null; const label = b.textContent.trim(); b.click(); return label; })()`);
+  const act = await ev(`(() => { const b = document.querySelector('[data-agent-banner][data-pane="${agentPane}"] [data-banner-open]'); if (!b) return null; const label = b.querySelector('.title')?.textContent.trim() ?? null; b.click(); return label; })()`);
   await sleep(300);
   const after = await ev(`(async () => { const w = await ${tabsMod}; const t = w.activeTab(); return t ? t.id + '/' + w.paneOf(t) : null; })()`);
-  check(act === "보기" && after === `${agentTab}/${agentPane}`, `(b) "보기" → 그 탭의 그 타일 (${act} · ${after})`);
-  check((await bannerOf(agentPane)) === null, "(b) [보기] → 해결");
+  check(act === tileName && after === `${agentTab}/${agentPane}`, `(b) 카드 누름 → 그 탭의 그 타일 (${act} · ${after})`);
+  check((await bannerOf(agentPane)) === null, "(b) 카드 누름 → 해결");
   // (c) 창이 앞에 없음 → OS 알림 한 장 + 배너 항목(돌아왔을 때 남아 있게 — 토스트는 없다)
   await ev(`window.__focus = false; window.dispatchEvent(new Event('blur'))`);
   const t2 = await stopToasts(); const c2 = await ev(`window.__calls.length`);

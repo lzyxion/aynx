@@ -118,6 +118,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("terminal", "settings.terminal.ligatures.label", "term-ligatures"),
   row("terminal", "settings.terminal.inline_images.label", "term-inline-images"),
   row("terminal", "settings.terminal.right_click.label", "right-click"),
+  row("terminal", "settings.terminal.copy_on_select.label", "copy-on-select"),
   row("terminal", "settings.terminal.paste_confirm.label", "paste-confirm"),
   row("terminal", "settings.terminal.osc52.label", "osc52-clipboard"),
   row("terminal", "settings.terminal.shell_integration.label", "local-shell-integration"),

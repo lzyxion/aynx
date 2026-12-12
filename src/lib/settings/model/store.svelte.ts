@@ -183,6 +183,7 @@ class SettingsStore {
   rightClick = $derived<RightClickMode>(
     (this.current.terminal.right_click ?? DEFAULT_RIGHT_CLICK) as RightClickMode,
   );
+  copyOnSelect = $derived(this.current.terminal.copy_on_select ?? this.rightClick === "paste");
   confirmMultilinePaste = $derived(this.current.terminal.confirm_multiline_paste ?? true);
   inlineSnippets = $derived(this.current.terminal.inline_snippets ?? true);
   osc52Clipboard = $derived(this.current.terminal.osc52_clipboard ?? true);

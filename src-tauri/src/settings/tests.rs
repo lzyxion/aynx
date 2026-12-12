@@ -78,6 +78,7 @@ fn sample() -> AppSettings {
             tab_style: None,
             ligatures: None,
             right_click: Some("paste".to_string()),
+            copy_on_select: Some(false),
             confirm_multiline_paste: Some(false),
             osc52_clipboard: Some(false),
             osc_notify: Some(false),
@@ -1671,6 +1672,7 @@ fn right_click_is_kept_verbatim_and_paste_confirm_roundtrips() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("right_click"), "{text}");
     assert!(!text.contains("confirm_multiline_paste"), "{text}");
+    assert!(!text.contains("copy_on_select"), "{text}");
     assert_eq!(load_at(&path).terminal.confirm_multiline_paste, None);
     // 인라인 스니펫 제안도 같은 규칙이다 (기본 켬 → 안 정하면 키가 없다).
     assert!(!text.contains("inline_snippets"), "{text}");
@@ -1682,14 +1684,17 @@ fn right_click_is_kept_verbatim_and_paste_confirm_roundtrips() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("right_click = \"paste\""), "{text}");
     assert!(text.contains("confirm_multiline_paste = false"), "{text}");
+    assert!(text.contains("copy_on_select = false"), "{text}");
     assert!(text.contains("inline_snippets = false"), "{text}");
     let back = load_at(&path);
+    assert_eq!(back.terminal.copy_on_select, Some(false));
     assert_eq!(back.terminal.right_click.as_deref(), Some("paste"));
     assert_eq!(back.terminal.confirm_multiline_paste, Some(false));
     assert_eq!(back.terminal.inline_snippets, Some(false));
     let json = serde_json::to_string(&sample()).expect("JSON");
     assert!(json.contains("\"right_click\":\"paste\""), "{json}");
     assert!(json.contains("\"confirm_multiline_paste\":false"), "{json}");
+    assert!(json.contains("\"copy_on_select\":false"), "{json}");
     assert!(json.contains("\"inline_snippets\":false"), "{json}");
 }
 

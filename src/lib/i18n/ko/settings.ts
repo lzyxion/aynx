@@ -1010,13 +1010,13 @@ export const settings = {
   "terminal.inline_images.summary": "프로그램이 sixel·iTerm2 방식으로 보낸 그림을 터미널 안에 그립니다",
   "terminal.inline_images.note": "tmux 안에서는 대개 보이지 않습니다.",
   // 터미널 우클릭
-  "terminal.right_click.label": "터미널 우클릭",
-  "terminal.right_click.summary.menu": "메뉴",
-  "terminal.right_click.summary.menu_desc": ": 우클릭 컨텍스트 메뉴 · ",
-  "terminal.right_click.summary.paste": "복사·붙여넣기",
-  "terminal.right_click.summary.paste_desc": ": 드래그로 선택하면 바로 복사되고 우클릭은 붙여넣기",
+  "terminal.right_click.label": "우클릭으로 붙여넣기",
+  "terminal.right_click.summary": "터미널에서 우클릭하면 메뉴 대신 붙여넣습니다",
   "terminal.right_click.note.combo": "Shift+우클릭",
   "terminal.right_click.note.after": "은 반대쪽입니다.",
+  // 선택하면 바로 복사
+  "terminal.copy_on_select.label": "선택하면 바로 복사",
+  "terminal.copy_on_select.summary": "터미널에서 드래그로 고른 글을 버튼을 떼는 순간 복사합니다",
   // 붙여넣기 확인
   "terminal.paste_confirm.label": "붙여넣기 확인",
   "terminal.paste_confirm.summary": "여러 줄을 붙여넣기 전에 한 번 묻습니다",

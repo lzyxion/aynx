@@ -4,7 +4,7 @@
 // 본 채 `agent-signal` 을 흉내 낸다:
 // ① 턴 끝 → 위 가운데 배너(탭 바 아래) · 토스트 없음 · 배지 1 중성 · ② 권한 물음 → 맨 위 · 배지 강조색 ·
 // ③ 같은 타일 다시 → 합쳐져 맨 위로 · ④ × → 배너에서만 빠지고 배지는 그대로 · 센터의 "확인할 것" 에 "나중에" ·
-// ⑤ 저절로 해결(tool-done → 권한 · start → 끝남) · ⑥ [보기] → 그 타일로 + 빛 + 지난 알림 "확인함" ·
+// ⑤ 저절로 해결(tool-done → 권한 · start → 끝남) · ⑥ 카드 누름 → 그 타일로 + 빛 + 지난 알림 "확인함" ·
 // ⑦ 다른 길로 그 타일에 가도 해결(탭 고르기) · ⑧ 넘침 칩 "+N개 더"/"접기"/"모두 지우기" · ⑨ Escape = × ·
 // ⑩ 10초 뒤 알약 → 누르면 펼침 · 호버 중엔 안 접힘 · ⑪ 창이 뒤에 있으면 OS 알림 + 배너, 돌아오면 해결 ·
 // ⑫ 타일이 닫히면 저절로 해결 · ⑬ 보고 있는 타일도 긴 턴이면(`[ai] notify_focused_after_secs` — 여기선 1초):
@@ -209,7 +209,7 @@ check(geo.top >= geo.barBottom && geo.top - geo.barBottom < 20, `탭 바 바로 
 check(Math.abs(geo.w - 430) < 1.5, `폭 430 (${geo.w})`);
 check(geo.overlapCtl === false, "창 제어 단추와 겹치지 않는다");
 const card0 = JSON.parse(
-  await ev(`(() => { const c = document.querySelector('[data-agent-banner] .card'); return JSON.stringify({ title: c.querySelector('.title')?.textContent.trim(), when: c.querySelector('.when')?.textContent.trim(), line2: c.querySelector('.line2')?.textContent.trim(), act: c.querySelector('[data-banner-open]')?.textContent.trim(), logo: !!c.querySelector('.logo svg, .logo img'), status: c.querySelector('.status')?.className, radius: getComputedStyle(c).borderRadius }); })()`),
+  await ev(`(() => { const c = document.querySelector('[data-agent-banner] .card'); return JSON.stringify({ title: c.querySelector('.title')?.textContent.trim(), when: c.querySelector('.when')?.textContent.trim(), line2: c.querySelector('.line2')?.textContent.trim(), act: !!c.querySelector('[data-banner-open] .title') && !c.querySelector('.btn'), logo: !!c.querySelector('.logo svg, .logo img'), status: c.querySelector('.status')?.className, radius: getComputedStyle(c).borderRadius }); })()`),
 );
 console.log("card:", JSON.stringify(card0));
 // 보이는 머리줄은 이름(탭 이름 — `tileLabel`)만, 에이전트 이름은 aria-label 에만(2026-11-15 `bannerTitle` · `bannerAria` — 로고가 에이전트를 말한다)
@@ -221,7 +221,7 @@ check(
   typeof want0 === "string" && !want0.startsWith("EXC") && want0.length > 0 && card0.title === want0 && aria0 === `Claude Code · ${want0}`,
   "머리줄 = 탭 이름만 · aria-label = Claude Code · 탭 이름",
 );
-check(card0.when === "방금" && card0.line2 === "작업이 끝났습니다" && card0.act === "보기", "방금 · 작업이 끝났습니다 · [보기]");
+check(card0.when === "방금" && card0.line2 === "작업이 끝났습니다" && card0.act === true, "방금 · 작업이 끝났습니다 · 카드가 이동 단추(따로 단추 없음)");
 check(card0.logo && /stop/.test(card0.status ?? ""), "로고 + 끝남 표식");
 check(card0.radius === "16px", "모서리 16px");
 check((await badge()) === "1" && (await badgeUrgent()) === false, "배지 1 · 중성");
@@ -230,14 +230,30 @@ check((await badge()) === "1" && (await badgeUrgent()) === false, "배지 1 · �
 await emit(1, "waiting", "permission");
 check(JSON.stringify(await shownPanes()) === JSON.stringify([tiles[1].pane, tiles[0].pane]), "권한 물음이 맨 위로");
 check(
-  (await ev(`document.querySelector('[data-agent-banner] [data-banner-open]').textContent.trim()`)) === "확인하러 가기",
-  "권한 카드의 단추 = 확인하러 가기",
+  (await ev(`(() => { const c = document.querySelector('[data-agent-banner] .card'); return !!c.querySelector('[data-banner-open] .title') && !c.querySelector('.btn'); })()`)) === true,
+  "권한 카드도 카드가 이동 단추(따로 단추 없음)",
 );
 check((await ev(`document.querySelector('[data-agent-banner] .card').classList.contains('permission')`)) === true, "권한 카드 테두리(permission)");
 check((await badge()) === "2" && (await badgeUrgent()) === true, "배지 2 · 강조색");
 await emit(2, "waiting", "idle");
 check((await shownPanes()).length === 2, "idle 대기는 알리지 않는다");
 await shot("agent-banners.png");
+// 카드 = 이동 단추 — 호버가 카드 전체를 밝힌다(✕ 위는 밝히지 않는다)
+{
+  const c = await centerOf("[data-agent-banner] .card");
+  await hover(c.x, c.y);
+  await sleep(200);
+  const bg = await ev(`(() => { const c = document.querySelector('[data-agent-banner] .card'); return JSON.stringify([getComputedStyle(c).backgroundImage, getComputedStyle(c.querySelector('.open')).cursor]); })()`);
+  await shot("agent-banners-hover.png");
+  const x = await centerOf("[data-agent-banner] [data-banner-hide]");
+  await hover(x.x, x.y);
+  await sleep(200);
+  const bgX = await ev(`getComputedStyle(document.querySelector('[data-agent-banner] .card')).backgroundImage`);
+  const [bgHover, cursor] = JSON.parse(bg);
+  check(cursor === "pointer" && bgHover !== bgX, `카드 호버 = 손가락 · 바탕 밝힘 · ✕ 위는 아님 (${bgHover} · ${bgX})`);
+  await hover(5, 790);
+  await sleep(200);
+}
 
 // ── ③ 같은 타일 다시 → 합쳐져 맨 위로 ────────────────────────────────────────
 await emit(0, "stop");
@@ -273,12 +289,12 @@ check(
 );
 await emit(3, "start");
 
-// ── ⑥ [보기] → 그 타일로 + 빛 + 지난 알림 "확인함" ─────────────────────────────
+// ── ⑥ 카드 누름 → 그 타일로 + 빛 + 지난 알림 "확인함" ─────────────────────────────
 await emit(2, "stop");
 await clickAt(`[data-agent-banner][data-pane="${tiles[2].pane}"] [data-banner-open]`);
 await sleep(100);
-check((await activeFocus()) === `${tiles[2].tab}/${tiles[2].pane}`, "[보기] → 그 탭의 그 타일");
-check((await shownPanes()).length === 0 && (await badge()) === null, "[보기] → 해결");
+check((await activeFocus()) === `${tiles[2].tab}/${tiles[2].pane}`, "카드 누름 → 그 탭의 그 타일");
+check((await shownPanes()).length === 0 && (await badge()) === null, "카드 누름 → 해결");
 check((await ev(`document.querySelector('.pane-box[data-pane="${tiles[2].pane}"]')?.classList.contains('glow-ok')`)) === true, "타일 테두리가 빛난다 (ok)");
 await sleep(1700);
 check((await ev(`document.querySelector('.pane-box[data-pane="${tiles[2].pane}"]')?.classList.contains('glow-ok')`)) === false, "1.4초 뒤 빛이 걷힌다");

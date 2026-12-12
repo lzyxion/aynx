@@ -236,6 +236,7 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     a.terminal.tab_style === b.terminal.tab_style &&
     a.terminal.ligatures === b.terminal.ligatures &&
     a.terminal.right_click === b.terminal.right_click &&
+    a.terminal.copy_on_select === b.terminal.copy_on_select &&
     a.terminal.confirm_multiline_paste === b.terminal.confirm_multiline_paste &&
     a.terminal.osc52_clipboard === b.terminal.osc52_clipboard &&
     a.terminal.osc_notify === b.terminal.osc_notify &&
@@ -406,6 +407,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
       tab_style: known(terminal.tab_style, TAB_STYLES),
       ligatures: typeof terminal.ligatures === "boolean" ? terminal.ligatures : undefined,
       right_click: known(terminal.right_click, RIGHT_CLICK_MODES),
+      copy_on_select:
+        typeof terminal.copy_on_select === "boolean" ? terminal.copy_on_select : undefined,
       confirm_multiline_paste:
         typeof terminal.confirm_multiline_paste === "boolean"
           ? terminal.confirm_multiline_paste

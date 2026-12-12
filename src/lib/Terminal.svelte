@@ -2420,7 +2420,7 @@
       // 탭 · 마우스로 선택이 풀리면 손잡이도 걷는다. 남아 있으면(끌기 · [모두 선택]) 자리를 다시 잰다.
       if (t.hasSelection()) placeTouchSel();
       else dropTouchSel();
-      if (settings.rightClick !== "paste" || touchSelecting) return;
+      if (!settings.copyOnSelect || touchSelecting) return;
       if (t.getSelection() === "") return;
       clip.markSelectionDirty();
     });
