@@ -32,7 +32,7 @@
     border-color: color-mix(in srgb, currentColor 28%, transparent);
     border-top-color: currentColor;
     border-radius: 50%;
-    animation: busy-ring-spin 0.8s linear infinite;
+    animation: busy-ring-spin 0.8s steps(24) infinite; /* 초당 30번 — app/anim-clock.ts */
   }
 
   @keyframes busy-ring-spin {

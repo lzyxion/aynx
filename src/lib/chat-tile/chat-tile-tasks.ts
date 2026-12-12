@@ -120,10 +120,10 @@ export function formatElapsed(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
-/** 도는 동안은 화면 시계 · 끝나면 CLI 가 알린 값(없으면 모름) */
-export function taskElapsed(t: Pick<TaskViewWire, "status" | "ms" | "startedAt">, now: number): number | null {
+/** 도는 동안은 화면 시계 · 끝나면 CLI 가 알린 값(없으면 모름). 시계는 셀 때만 읽는다 — 끝난 줄이 1초 시계에 매이지 않게 */
+export function taskElapsed(t: Pick<TaskViewWire, "status" | "ms" | "startedAt">, now: () => number): number | null {
   if (t.status !== "running") return t.ms;
-  if (typeof t.startedAt === "number") return Math.max(0, now - t.startedAt);
+  if (typeof t.startedAt === "number") return Math.max(0, now() - t.startedAt);
   return t.ms;
 }
 
@@ -147,10 +147,21 @@ export interface ToolTaskLine {
   tag?: { model: string; effort: string | null };
 }
 
-export function toolTaskLine(tasks: Record<string, TaskViewWire>, item: string | null | undefined, now: number): ToolTaskLine | null {
+/** 도구 호출 id → 그 호출이 띄운 작업(같은 호출에 여럿이면 표 차례로 뒤의 것) — 작업 표가 바뀔 때 한 번 짓는다(도구 줄마다 훑지 않게) */
+export function tasksByItem(tasks: Record<string, TaskViewWire>): ReadonlyMap<string, TaskViewWire> {
+  const out = new Map<string, TaskViewWire>();
+  for (const t of Object.values(tasks)) if (t.item) out.set(t.item, t);
+  return out;
+}
+
+/** 시계를 읽지 않는다 — 도구 묶기가 이것만 봐서 1초 시계에 기록 전체를 다시 묶지 않는다 */
+export function toolTaskRunning(byItem: ReadonlyMap<string, TaskViewWire>, item: string | null | undefined): boolean {
+  return !!item && byItem.get(item)?.status === "running";
+}
+
+export function toolTaskLine(byItem: ReadonlyMap<string, TaskViewWire>, item: string | null | undefined, now: () => number): ToolTaskLine | null {
   if (!item) return null;
-  let t: TaskViewWire | null = null;
-  for (const x of Object.values(tasks)) if (x.item === item) t = x;
+  const t = byItem.get(item);
   if (!t) return null;
   return {
     running: t.status === "running",

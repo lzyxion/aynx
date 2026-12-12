@@ -85,6 +85,7 @@
     itemCard,
     userAction,
     toolTask,
+    toolTaskRunning,
     agentGlyph = null,
   }: {
     /** 바뀌면(열림 포함) 처음부터 · `null` 이면 아무것도 읽지 않는다 */
@@ -148,6 +149,8 @@
     userAction?: Snippet<[TranscriptItem]>;
     /** 채팅 타일만 — 그 도구 호출이 띄운 작업의 진행(도는 표시 · 지금 하는 일 · 합계 · 멈춤/실패 표지). 없거나 `null` 이면 보통 줄 */
     toolTask?: (tool: NonNullable<TranscriptItem["tool"]>) => ToolTaskView | null;
+    /** 그 작업이 도는가 — 도구 묶기(`fold`)는 `toolTask` 대신 이것만 본다(`toolTask` 는 걸린 시간 시계를 읽어 1초마다 기록 전체를 다시 묶는다) */
+    toolTaskRunning?: (tool: NonNullable<TranscriptItem["tool"]>) => boolean;
     /** 하위 에이전트 줄의 그림 — 그 대화 CLI 의 `AiGlyph` 이름. 없으면 `ai` 아이콘 */
     agentGlyph?: string | null;
   } = $props();
@@ -565,7 +568,7 @@
     const entries = flat.map((f) => ({
       id: f.id,
       item: f.item,
-      running: f.spinning || (!!f.item?.tool && !!toolTask?.(f.item.tool)?.running),
+      running: f.spinning || (!!f.item?.tool && !!toolTaskRunning?.(f.item.tool)),
     }));
     return foldTools(entries, {
       cards: new Set([...carded.ks].map((k) => `h${k}`)),
@@ -1199,7 +1202,7 @@
     border: 2px solid color-mix(in srgb, var(--fg-2) 25%, transparent);
     border-top-color: var(--fg-1);
     border-radius: 50%;
-    animation: tb-spin 0.8s linear infinite;
+    animation: tb-spin 0.8s steps(24) infinite; /* 초당 30번 — app/anim-clock.ts */
   }
 
   .item.typing {
@@ -1216,15 +1219,16 @@
     border-radius: 50%;
     background: var(--fg-2);
     opacity: 0.25;
-    animation: tb-dot 1.2s infinite;
+    /* 초당 30번 — 구간(0.5s)과 지연이 1/30초의 배수여야 다른 스피너와 같은 박자에 바뀐다(app/anim-clock.ts) */
+    animation: tb-dot 1.2s steps(15) infinite;
   }
 
   .dot:nth-child(2) {
-    animation-delay: 0.15s;
+    animation-delay: 0.16667s;
   }
 
   .dot:nth-child(3) {
-    animation-delay: 0.3s;
+    animation-delay: 0.33333s;
   }
 
   @keyframes tb-spin {
@@ -1235,11 +1239,11 @@
 
   @keyframes tb-dot {
     0%,
-    80%,
+    83.3333%,
     100% {
       opacity: 0.25;
     }
-    40% {
+    41.6667% {
       opacity: 1;
     }
   }

@@ -37,23 +37,28 @@ export const winMinimize = () => void appWindow.minimize().catch(() => {});
 export const winToggleMax = () => void appWindow.toggleMaximize().catch(() => {});
 export const winClose = () => void appWindow.close().catch(() => {});
 
-export function watchWindowMaximize(): () => void {
+/** 최대화 여부와 최소화 표지(`:root[data-minimized]` — theme.css 가 애니메이션을 멈춘다). 최소화 · 복원도 `onResized` 로 온다. */
+export function watchWindowState(): () => void {
   let unlisten: (() => void) | null = null;
+  const sync = () => {
+    void appWindow
+      .isMaximized()
+      .then((m) => (maximized = m))
+      .catch(() => {});
+    void appWindow
+      .isMinimized()
+      .then((m) => document.documentElement.toggleAttribute("data-minimized", m))
+      .catch(() => {});
+  };
+  sync();
   void appWindow
-    .isMaximized()
-    .then((m) => (maximized = m))
-    .catch(() => {});
-  void appWindow
-    .onResized(
-      () =>
-        void appWindow
-          .isMaximized()
-          .then((m) => (maximized = m))
-          .catch(() => {}),
-    )
+    .onResized(sync)
     .then((fn) => (unlisten = fn))
     .catch(() => {});
-  return () => unlisten?.();
+  return () => {
+    unlisten?.();
+    document.documentElement.removeAttribute("data-minimized");
+  };
 }
 
 /** Tauri 는 처리기의 `Promise` 를 기다린 뒤 `preventDefault()` 가 없었으면 창을 부순다 — 그래서 저장 확인을 여기서 기다릴 수 있다. */

@@ -717,7 +717,7 @@
     border: 2px solid color-mix(in srgb, var(--fg-2) 25%, transparent);
     border-top-color: var(--fg-1);
     border-radius: 50%;
-    animation: head-busy-spin 0.8s linear infinite;
+    animation: head-busy-spin 0.8s steps(24) infinite; /* 초당 30번 — app/anim-clock.ts */
   }
 
   @keyframes head-busy-spin {

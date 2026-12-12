@@ -541,7 +541,7 @@
     border: 1.75px solid color-mix(in srgb, var(--accent) 28%, transparent);
     border-top-color: var(--accent);
     border-radius: 50%;
-    animation: exec-spin 1s linear infinite;
+    animation: exec-spin 1s steps(30) infinite; /* 초당 30번 — app/anim-clock.ts */
   }
   @keyframes exec-spin {
     to {

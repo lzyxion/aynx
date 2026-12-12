@@ -6,6 +6,7 @@
  */
 
 import { prefersReducedMotion } from "$lib/console/dashboard-motion";
+import { slideDistanceOf, slideOffsetAt } from "./tab-slide-geometry";
 
 export const TAB_SLIDE = {
   ms: 460,
@@ -53,39 +54,63 @@ export function endTabSlide(seq: number): void {
 
 // ── 탭 전환 슬라이드의 움직임 ────────────────────────────────────────────
 // 타일 상자는 탭마다 묶여 있지 않다(앱 전역 평면 목록 — 옮겨 담으면 재마운트다) — 그 탭의 상자 전부와 분할선 층에 같은 키프레임을 건다.
+// 전환 길에서는 기하를 읽지 않는다 — 막 드러난 새 탭이라 읽는 그 자리에서 탭 전체의 배치 · 스타일 계산이 돈다(전환마다 ~24ms).
 
-function offsetOf(els: HTMLElement[]): number {
-  const el = els[0];
-  if (!el) return 0;
-  try {
-    return new DOMMatrixReadOnly(getComputedStyle(el).transform).m41;
-  } catch {
-    return 0;
-  }
+const BLEED = "[data-slide-bleed]";
+
+interface Distance {
+  host: HTMLElement;
+  edge: HTMLElement | null;
+  value: number;
 }
 
-/**
- * 캔버스 폭 + 보이는 바깥 폭. 조상이 `[data-slide-bleed]`(둥근 상태바 패널)이면 오림이 그 상자의 가로 끝까지 열리므로
- * 먼 끝까지 민다 — 패널 뒤로 지나간 타일이 끝 자리에서 창 가장자리에 걸려 보이지 않게.
- */
-function slideDistance(host: HTMLDivElement | null): number {
-  if (!host) return 0;
-  const edge = host.closest<HTMLElement>("[data-slide-bleed]");
-  if (!edge) return host.clientWidth + host.offsetLeft;
-  const h = host.getBoundingClientRect();
-  const e = edge.getBoundingClientRect();
-  return host.clientWidth + Math.ceil(Math.max(h.left - e.left, e.right - h.right, host.offsetLeft));
+function measureDistance(host: HTMLElement): Distance {
+  const edge = host.closest<HTMLElement>(BLEED);
+  const bleed = edge ? { host: host.getBoundingClientRect(), edge: edge.getBoundingClientRect() } : null;
+  return { host, edge, value: slideDistanceOf(host.clientWidth, host.offsetLeft, bleed) };
 }
 
 export class TabSlideMotion {
   #host: () => HTMLDivElement | null;
+  #distance: Distance | null = null;
+  /** 탭마다 첫 층의 움직임과 두 끝 — 연타 때 "지금 자리" 를 계산 스타일 대신 진행률로 셈한다 */
+  #tracks = new Map<string, { anim: Animation; from: number; to: number }>();
 
   slideAnims: Animation[] = [];
   slideSeq = -1;
-  slideTabs: string[] = [];
 
   constructor(host: () => HTMLDivElement | null) {
     this.#host = host;
+  }
+
+  /**
+   * 미는 거리를 캔버스 크기가 바뀔 때 미리 잰다 — 콜백 자리는 브라우저가 어차피 배치를 다시 맞추는 때라 읽어도 셈이 늘지 않는다.
+   * 크기 없이 자리만 바뀌는 경우는 bleed 조상이 생기거나 걷힐 때뿐이고 그것은 `#slideDistance` 가 잡는다
+   * (상태바가 왼쪽 ⇄ 오른쪽으로 옮겨도 폭이 같으면 셈이 좌우 대칭이라 값이 같다).
+   */
+  observe = (host: HTMLDivElement): (() => void) => {
+    const ro = new ResizeObserver(() => {
+      this.#distance = measureDistance(host);
+    });
+    ro.observe(host);
+    return () => {
+      ro.disconnect();
+      if (this.#distance?.host === host) this.#distance = null;
+    };
+  };
+
+  #slideDistance(host: HTMLDivElement | null): number {
+    if (!host) return 0;
+    const c = this.#distance;
+    // `closest` 는 선택자 맞춤뿐이라 배치를 부르지 않는다 — 어긋날 때(설정을 바꾼 뒤 한 번 · 첫 관찰 전)만 그 자리에서 잰다
+    if (c && c.host === host && c.edge === host.closest(BLEED)) return c.value;
+    this.#distance = measureDistance(host);
+    return this.#distance.value;
+  }
+
+  #offsetOf(tabId: string): number {
+    const t = this.#tracks.get(tabId);
+    return t ? slideOffsetAt(t.from, t.to, t.anim.effect?.getComputedTiming().progress) : 0;
   }
 
   tabLayers = (tabId: string): HTMLElement[] => {
@@ -98,7 +123,7 @@ export class TabSlideMotion {
   stopSlide = (): void => {
     for (const a of this.slideAnims) a.cancel();
     this.slideAnims = [];
-    this.slideTabs = [];
+    this.#tracks.clear();
     this.slideSeq = -1;
   };
 
@@ -107,14 +132,14 @@ export class TabSlideMotion {
     const fromEls = this.tabLayers(s.from);
     const toEls = this.tabLayers(s.to);
     const inFlight = this.slideAnims.some((a) => a.playState === "running" || a.playState === "paused");
-    // 끊기 전에 읽는다 — 그래야 계산값이 "지금 자리" 다
-    const fromAt = inFlight && this.slideTabs.includes(s.from) ? offsetOf(fromEls) : 0;
-    const distance = slideDistance(this.#host());
-    const toAt = inFlight && this.slideTabs.includes(s.to) ? offsetOf(toEls) : s.dir * distance;
+    // 끊기 전에 읽는다 — 그래야 진행률이 "지금 자리" 다
+    const fromAt = inFlight ? this.#offsetOf(s.from) : 0;
+    const distance = this.#slideDistance(this.#host());
+    const toAt = inFlight && this.#tracks.has(s.to) ? this.#offsetOf(s.to) : s.dir * distance;
     for (const a of this.slideAnims) a.cancel();
     this.slideAnims = [];
+    this.#tracks.clear();
     this.slideSeq = s.seq;
-    this.slideTabs = [s.from, s.to];
     if (distance <= 0) {
       endTabSlide(s.seq);
       return;
@@ -124,15 +149,15 @@ export class TabSlideMotion {
       easing: TAB_SLIDE.easing,
       fill: "forwards",
     };
-    const move = (els: HTMLElement[], a: number, b: number) => {
+    const move = (tabId: string, els: HTMLElement[], a: number, b: number) => {
       for (const el of els) {
-        this.slideAnims.push(
-          el.animate([{ transform: `translateX(${a}px)` }, { transform: `translateX(${b}px)` }], opts),
-        );
+        const anim = el.animate([{ transform: `translateX(${a}px)` }, { transform: `translateX(${b}px)` }], opts);
+        if (!this.#tracks.has(tabId)) this.#tracks.set(tabId, { anim, from: a, to: b });
+        this.slideAnims.push(anim);
       }
     };
-    move(fromEls, fromAt, -s.dir * distance);
-    move(toEls, toAt, 0);
+    move(s.from, fromEls, fromAt, -s.dir * distance);
+    move(s.to, toEls, toAt, 0);
     const mine = this.slideAnims;
     if (gate) {
       for (const a of mine) a.pause();

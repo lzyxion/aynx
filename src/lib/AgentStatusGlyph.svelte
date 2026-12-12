@@ -26,7 +26,7 @@
     </svg>
   {:else if state === "running"}
     <!-- 둘레 2π·9 ≈ 56.55 -->
-    <svg viewBox="0 0 24 24" aria-hidden="true" class="spin">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="12" cy="12" r="9" class="track" stroke-dasharray="27.55 29" stroke-dashoffset="-23" />
       <circle cx="12" cy="12" r="9" class="arc" stroke-dasharray="17 39.55" />
     </svg>
@@ -79,12 +79,13 @@
   .arc {
     stroke: var(--accent);
   }
-  .spin {
-    transform-origin: 50% 50%;
-    animation: agent-glyph-spin 1.2s linear infinite;
+  /* svg 말고 겉 span 을 돌린다 — SVG 회전은 합성기로 못 가 매 프레임 스타일 재계산이 돈다(실측 메인 스레드 12%→3%) */
+  /* steps(36) = 초당 30번 — linear 면 주사율(120Hz)만큼 그려 GPU 를 먹는다 · 박자 맞춤은 app/anim-clock.ts */
+  .agentdot.running {
+    animation: agent-glyph-spin 1.2s steps(36) infinite;
   }
   @media (prefers-reduced-motion: reduce) {
-    .spin {
+    .agentdot.running {
       animation: none;
     }
   }

@@ -5,7 +5,8 @@
 //    이전 탭(Ctrl+Shift+Tab)은 반대 방향 · 멈추면 애니메이션이 남지 않고 활성 탭의 층만 그려져 있다 ·
 // ② 연타 5회 → 걸린 움직임이 쌓이지 않고(그려진 탭 ≤ 2) 도중 전환은 짧게(rapidMs) · 끝나면 마지막 탭만 ·
 // ③ 탭을 닫아 선택이 바뀌면 슬라이드 없음 · ④ 사용량 화면(덮개 — `coverViewOpen`)이 떠 있을 때 탭을 누르면 슬라이드 없음 ·
-// ⑤ 움직임 줄이기면 없음 · 처음부터 끝까지 `resize_session` 호출 수 그대로 · 콘솔 예외 0.
+// ⑤ 움직임 줄이기면 없음 · 처음부터 끝까지 `resize_session` 호출 수 그대로 ·
+// ⑥ 미는 거리(미리 재 둔 값)가 그 자리에서 잰 값과 같다 — 창 폭을 바꾼 뒤에도 · 콘솔 예외 0.
 //
 // 한 번의 전환을 멈춰 0 · 100 · 200 · 400ms 장면을 `<outdir>/tab-slide-XXX.png` 로 남긴다.
 //
@@ -305,6 +306,40 @@ await send("Emulation.setEmulatedMedia", { features: [] });
 await sleep(300);
 
 check("끝까지 resize_session 호출 수 그대로", await resizeCalls(), resize0);
+
+// ── ⑥ 미는 거리 — 미리 재 둔 값(`ResizeObserver`)이 그 자리에서 잰 값과 같다 · 창 폭을 바꾼 뒤에도 ──────
+// 창 폭을 바꾸면 터미널이 `resize_session` 을 부르므로 위의 호출 수 단언 뒤에 둔다.
+const freshDistance = () => ev(`(() => {
+  const h = document.querySelector('.host.tile-canvas'), e = h.closest('[data-slide-bleed]');
+  if (!e) return h.clientWidth + h.offsetLeft;
+  const r = h.getBoundingClientRect(), b = e.getBoundingClientRect();
+  return h.clientWidth + Math.ceil(Math.max(r.left - b.left, b.right - r.right, h.offsetLeft));
+})()`);
+/** 쉬는 상태에서 Ctrl+Tab 한 번 — 들어오는 층(끝 키프레임이 0)의 첫 키프레임 크기 = 미는 거리(끝 → 처음으로 감싸 돌면 부호가 바뀐다) */
+const slideDistanceUsed = async () => {
+  await key("Tab", 2, "Tab", 0);
+  const d = await ev(`(() => {
+    for (const b of document.querySelectorAll('.host > .pane-box')) for (const a of b.getAnimations()) {
+      const k = a.effect.getKeyframes();
+      if (new DOMMatrixReadOnly(k[1].transform).m41 === 0) return Math.abs(new DOMMatrixReadOnly(k[0].transform).m41);
+    }
+    return null;
+  })()`);
+  await sleep(700);
+  return d;
+};
+const dist0 = await slideDistanceUsed();
+check("미는 거리 = 그 자리에서 잰 값", [dist0, dist0 === (await freshDistance())], [dist0, true]);
+await send("Emulation.setDeviceMetricsOverride", { width: 1000, height: 800, deviceScaleFactor: 1, mobile: false });
+await sleep(400);
+const dist1 = await slideDistanceUsed();
+const fresh1 = await freshDistance();
+console.log("distance:", JSON.stringify({ dist0, dist1, fresh1 }));
+check("창 폭을 줄인 뒤 — 미는 거리가 따라 줄고 그 자리에서 잰 값과 같다", [dist1 < dist0, dist1 === fresh1], [true, true]);
+await send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
+await sleep(400);
+check("창 폭을 되돌린 뒤 — 처음 거리로", await slideDistanceUsed(), dist0);
+
 check("콘솔 예외 없음", errors, []);
 console.log(bad === 0 ? "ALL OK" : `${bad} FAIL`);
 ws.close();

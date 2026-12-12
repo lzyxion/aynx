@@ -90,6 +90,19 @@ node scripts/dev/cdp.mjs script file.js                  # 파일 내용 평가
 - 검색 오버레이 검증 예: `input.q` 에 타이핑, `[data-chip="scope"]` 칩, 타일의
   `.xterm-decoration` 개수로 하이라이트 확인.
 
+## perf-idle.mjs — 쉬는 동안의 렌더러 비용 (최적화 전후 비교)
+
+```
+CDP_PORT=9222 node scripts/dev/perf-idle.mjs <outdir> [seconds=10]
+```
+
+앱 페이지마다 N초 트레이스(메인 스레드 바쁜 비율 · 프레임 · 스타일 재계산 수 · 무거운 호출 위치)와 N초 CPU 프로파일을 뜬다.
+원본은 `<outdir>` 에 남아 DevTools Performance 패널로 열 수 있다. 측정 중에는 앱을 만지지 않는다.
+
+- 릴리스 앱은 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` 로 GUI 만 다시 띄워 붙는다.
+- **상시 CPU · GPU 는 무한 CSS 애니메이션이 주범이기 쉽다** — 하나만 돌아도 주사율(120Hz)만큼 프레임을 만든다.
+  `document.getAnimations()` 를 `pause()` 하며 OS 쪽 렌더러 · GPU 프로세스 CPU 를 비교하면 범인이 바로 갈린다.
+
 ## render-web.mjs — Tauri 없이 헤드리스 Edge 로 화면 렌더·측정
 
 사용자가 앱을 띄워 둔 채라 디버그 포트가 없을 때의 우회로. `tauri dev` 의 vite(1420)만 있으면
@@ -146,10 +159,11 @@ Channel 로 민다(`__ctEmit`). 스텁 서버 표는 `sessionStorage` 에 남아
 | `review` | 검토 · 목표 · MCP 상태 · 속도(S31–S46) · 6차 다듬기(S47–S52) · 그 원격 창 · 폰 |
 | `models` | CLI 바꾸기(X) · CLI 기본(Y) · 설정 읽기(Z) · 기억한 CLI 기본(D) · 그 원격 창 · 폰 |
 | `head` | 머리줄 칩(J — 폴더 · 브랜치 · 자원) · 원격 창 |
-| `tasks` | 작업(T — 하위 에이전트 도구 줄 · 백그라운드 칩 · 목록(좁은 풍선) · 두 자리의 토큰/도구 수 · 중지 아이콘) · Codex · 원격 창 |
+| `tasks` | 작업(T — 하위 에이전트 도구 줄 · 백그라운드 칩 · 목록(좁은 풍선) · 두 자리의 토큰/도구 수 · 중지 아이콘 · 묶기를 켜도 1초 시계가 묶음을 다시 짓지 않음(T2b — V8 정밀 커버리지 호출 수)) · Codex · 원격 창 |
 | `convos` | 지난 대화(O — ⋯ 메뉴 · 단축키 · 목록 폴더 · 여는 자리) · 원격 창 |
 | `esc` | Esc(E — 정지 · 되감기 고르기 · IME · 전역 층) · 타일 안 찾기 · 코드 블록 단추 · 본문 우클릭 메뉴 · AI 에게 묻기 채우기(E13) · Codex · 원격 창 · 답 속 목록(E14 — 번호 아래 글머리표 · 번호 항목 안 코드 블록 · 흐르는 중) |
 | `steer` | 답변 중 끼워 넣기(W — 턴 중 보내기 · 흐린 대기 말풍선 · 읽힌 자리 · 카드 대기 중 · 쥔 글 [취소] · CLI 끝의 되돌림 · 리로드 · 밝은 테마) · 옛 서버의 막힘(K) · 원격 창 · 폰 |
+| `focus` | 채팅 타일 ↔ 터미널 AI 타일 Alt+화살표 포커스(앱 · 테두리 · 키보드) · 원격 창(거울 재방송 · TUI · 턴 중) · 메인 PC 창 |
 
 ```bash
 node scripts/dev/run-harness.mjs chat-tile-cards-harness.mjs <outdir> --size 1280x860   # 조각 하나
@@ -1176,7 +1190,8 @@ PAGE_PORT=1430 node scripts/dev/tab-slide-harness.mjs <outdir> 9231   # <outdir>
   멎으면 애니메이션 0 · 그려진 탭은 활성 탭 하나 · Ctrl+Shift+Tab 은 반대 · 연타 5회(그려진 탭 ≤ 2 · 도중 전환 200ms ·
   끝은 마지막 탭만) · 되돌아가기는 **멈춘 그 자리**에서 이어 간다(움직임을 `pause()` 하고 `ready` 를 기다린 뒤 잰다 —
   멈춤은 다음 프레임에 확정된다) · 탭 닫기 · 대시보드에서 탭 · 움직임 줄이기는 슬라이드 없음 · 처음부터 끝까지
-  `resize_session` 호출 수 그대로 · 콘솔 예외 0. 끝에 `ALL OK`.
+  `resize_session` 호출 수 그대로 · 미는 거리(`ResizeObserver` 로 미리 재 둔 값)가 그 자리에서 잰 값과 같다(창 폭을 줄이고
+  되돌린 뒤에도 — 폭을 바꾸면 `resize_session` 이 불리니 호출 수 단언 뒤) · 콘솔 예외 0. 끝에 `ALL OK`.
 - 장면은 전환 하나의 애니메이션을 전부 멈추고 `currentTime` 을 옮겨 찍는다(탭마다 색 다른 글을 `__feed` 로 먹인 뒤).
 
 ## hidden-tab-measure-harness.mjs — 숨은 탭의 글자 폭 재기 (탭 전환 멈춤 계측)

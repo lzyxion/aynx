@@ -430,6 +430,7 @@
   });
 
   const motion = new TabSlideMotion(() => host);
+  $effect(() => (host ? motion.observe(host) : undefined));
 
   /** 떠나거나 들어오는 탭에 브라우저 타일이 보이면 슬라이드는 그 사진을 기다린다 */
   function slideGate(s: TabSlide): Promise<void> | undefined {
@@ -1024,7 +1025,7 @@
     overflow: clip;
     overflow-clip-margin: var(--gap);
   }
-  /* 가로는 오리지 않는다 — 타일이 상태바 패널 뒤로 지나간다(밀어내는 거리도 그 끝까지 — `tab-slide.svelte.ts` 의 `slideDistance`) */
+  /* 가로는 오리지 않는다 — 타일이 상태바 패널 뒤로 지나간다(밀어내는 거리도 그 끝까지 — `tab-slide-geometry.ts` 의 `slideDistanceOf`) */
   :global([data-slide-bleed]) .host.sliding {
     overflow-x: visible;
   }

@@ -136,8 +136,9 @@
     isMainWindow,
     isRemote,
     showThisWindow,
-    watchWindowMaximize,
+    watchWindowState,
   } from "$lib/app/window.svelte.js";
+  import { watchAnimationClock } from "$lib/app/anim-clock";
   import {
     activePaneCount,
     activeTab,
@@ -454,11 +455,13 @@
     void startup();
     void loadLimits();
     const unlistenApp = mountAppListeners();
-    const unwatchMax = watchWindowMaximize();
+    const unwatchWindow = watchWindowState();
+    const unwatchAnimClock = watchAnimationClock();
     const unwatchIdle = installIdleLock();
     return () => {
       unlistenApp();
-      unwatchMax();
+      unwatchWindow();
+      unwatchAnimClock();
       unwatchIdle();
     };
   });

@@ -1,13 +1,13 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · 작업(하위 에이전트 · 백그라운드)**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
 // T(작업 — 하위 에이전트 · 백그라운드): 에이전트 도구 줄(설명 · 도는 중 지금 하는 일 · 토큰/도구 수 · 걸린 시간 · 끝나면 ✓ 합계 · 멈춤 표지) ·
 // "백그라운드 N" 칩(0개면 없음 · 좁으면 숫자) · 목록 풍선(줄 · 모델 · 토큰/도구 수 · 걸린 시간 · 중지 아이콘 → stop_task{taskId} · 멈추는 중 · 빠짐 · 좁은 풍선은 모델 · 수치를 접음) · 턴이 끝나도 에이전트가 남으면
-// 탭 점 "작업 중"(셸만 남으면 아님) · 자동 턴 표시 줄(꼬리 · 기록 흔적) · 턴 밖 권한 카드에 답하기 · 원격 창 · Codex(같은 사건 — 에이전트 줄 = 이름 마디 ·
+// 묶기를 켜도 1초 시계가 묶음을 다시 짓지 않음(T2b) · 탭 점 "작업 중"(셸만 남으면 아님) · 자동 턴 표시 줄(꼬리 · 기록 흔적) · 턴 밖 권한 카드에 답하기 · 원격 창 · Codex(같은 사건 — 에이전트 줄 = 이름 마디 ·
 // 칩 · 목록의 에이전트 · 셸 · 중지 · 에이전트가 남으면 작업 중) · agy(턴 끝 다시 읽기 뒤에도 에이전트 줄 ✓ — 기록 도구 id 되돌리기).
 //
 //   node scripts/dev/run-harness.mjs chat-tile-tasks-harness.mjs <outdir> --size 1280x860
 import {
   errors, send, ev, evj, sleep, shot, waitFor, key, clickAt, check, CONV, bootPage, callsOf, callCount, emit, L, CODEX_PERMS, openChatTile,
-  pushMirror, MIRROR_PANE, CMODE, setLabel, setSubGen, done, openAgy, READY_A, AMODE
+  pushMirror, MIRROR_PANE, CMODE, setLabel, setSubGen, done, openAgy, READY_A, AMODE, SET
 } from "./chat-tile-kit.mjs";
 let c0;
 
@@ -77,6 +77,30 @@ check("T2 걸린 시간은 화면이 초 단위로 센다(진행 줄 없이도)"
 const sl = await toolLine("Bash");
 check("T2 백그라운드 셸 줄 — 도는 표시 · 걸린 시간(도구 수 · 지금 하는 일 없음)", [sl?.task, sl?.spin, sl?.act, /^0:(4|5)\d$/.test(sl?.stats ?? "")], ["running", true, null, true]);
 await shot("t2-agent-running.png");
+// T2b 도구 묶기를 켜도 1초 시계는 묶음을 다시 짓지 않는다 — 걸린 시간 글만(호출 수 = V8 정밀 커버리지 · 바로 앞 take 가 0 으로 돌린다)
+await ev(`(async () => (await ${SET}).setFoldTools(true))()`);
+await sleep(600);
+const callsIn = (cov, file, fn) =>
+  cov.filter((s) => s.url.includes(file)).flatMap((s) => s.functions).filter((f) => f.functionName === fn).reduce((a, f) => a + f.ranges[0].count, 0);
+const takeCov = async () => (await send("Profiler.takePreciseCoverage")).result.result;
+await send("Profiler.enable");
+await send("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
+await takeCov();
+const fs0 = (await toolLine("Agent"))?.stats;
+await sleep(2300);
+let cov = await takeCov();
+const [fa, fb] = [await toolLine("Agent"), await toolLine("Bash")];
+check("T2b 묶기 켬 — 도는 작업의 줄은 묶이지 않고 돈다 · 시계는 간다", [fa?.spin, fb?.spin, fa?.stats !== fs0, await ev(`document.querySelectorAll('${L} [data-item="tool-fold"]').length`)], [true, true, true, 0]);
+check("T2b 시계 두 박자 — 묶기(foldTools) 0번 · 걸린 시간은 도는 줄만 다시 셈(toolTaskLine > 0)",
+  [callsIn(cov, "/src/lib/tool-fold.ts", "foldTools"), callsIn(cov, "/src/lib/chat-tile/chat-tile-tasks.ts", "toolTaskLine") > 0], [0, true]);
+await emit({ t: "task", task: { ...AGENT, activity: "Running cargo test…", tools: 34 } }, TC);
+await sleep(300);
+cov = await takeCov();
+check("T2b 작업 사건이 오면 묶음은 다시 짓는다(재는 길이 살아 있다)", callsIn(cov, "/src/lib/tool-fold.ts", "foldTools") > 0, true);
+await send("Profiler.stopPreciseCoverage");
+await send("Profiler.disable");
+await ev(`(async () => (await ${SET}).setFoldTools(false))()`);
+await sleep(400);
 // 턴 끝 — 기록에 같은 줄(도구 호출 id)이 있다
 const TREC = [
   { role: "user", text: "상단에 동일하게 넣어주세요", truncated: false, images: 0, tool: null, at: T0 - 800_000 },

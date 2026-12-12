@@ -1371,3 +1371,11 @@ body {
     transition: none;
   }
 }
+
+/* 최소화된 창은 애니메이션을 멈춘다 — WebView2 는 최소화해도 `document.hidden` 이 켜지지 않아 무한 애니메이션 하나에 주사율만큼
+ * 계속 그린다(실측 GPU 13~16%). 표지는 `watchWindowState` 가 단다. 원격 창은 자기 브라우저에서 따로 그려 영향이 없다. */
+:root[data-minimized] *,
+:root[data-minimized] *::before,
+:root[data-minimized] *::after {
+  animation-play-state: paused !important;
+}

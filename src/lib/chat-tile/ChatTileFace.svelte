@@ -71,7 +71,7 @@
   import ChatTileTierMark from "$lib/chat-tile/ChatTileTierMark.svelte";
   import ChatTileBgChip from "$lib/chat-tile/ChatTileBgChip.svelte";
   import ChatTileBgPopover from "$lib/chat-tile/ChatTileBgPopover.svelte";
-  import { bgChip, bgRows, formatElapsed, tasksTicking, toolTaskLine } from "$lib/chat-tile/chat-tile-tasks";
+  import { bgChip, bgRows, formatElapsed, tasksByItem, tasksTicking, toolTaskLine, toolTaskRunning as taskRunning } from "$lib/chat-tile/chat-tile-tasks";
   import { reviewDraft, type ReviewDraft } from "$lib/chat-tile/chat-tile-review";
   import { goalBar, type GoalBudget } from "$lib/chat-tile/chat-tile-goal";
   import { mcpSummary } from "$lib/chat-tile/chat-tile-mcp";
@@ -747,9 +747,13 @@
     return () => clearInterval(id);
   });
 
+  const taskByItem = $derived(live ? tasksByItem(live.tasks) : null);
+  const toolTaskRunning = (tool: NonNullable<TranscriptItem["tool"]>): boolean => !!taskByItem && taskRunning(taskByItem, tool.id);
+
   /** 도구 줄에 그 호출이 띄운 작업의 진행 — 도는 동안 지금 하는 일 · 토큰/도구 수 · 걸린 시간, 끝나면 ✓ + 합계(멈춤 · 실패는 표지) */
   function toolTask(tool: NonNullable<TranscriptItem["tool"]>): ToolTaskView | null {
-    const line = live ? toolTaskLine(live.tasks, tool.id, now) : null;
+    // `now` 는 도는 작업의 시간을 셀 때만 읽는다 — 작업 없는 줄 · 끝난 줄은 1초 시계에 다시 그려지지 않는다
+    const line = taskByItem ? toolTaskLine(taskByItem, tool.id, () => now) : null;
     if (!line) return null;
     const parts = [line.meta ? taskMetaText(line.meta) : null, line.elapsed !== null ? formatElapsed(line.elapsed) : null];
     const stats = parts.filter((x): x is string => x !== null).join(" · ") || null;
@@ -1910,6 +1914,7 @@
     noteCard={traceCard}
     userAction={rewindAction}
     {toolTask}
+    {toolTaskRunning}
     agentGlyph={target.cli}
     bind:bodyEl
   />
