@@ -1,5 +1,5 @@
 // 브라우저 타일 페이지와 앱의 키보드를 잇는 곳 — 가로챌 조합 보내기 · 페이지에서 넘어온 키 실행 · 페이지 포커스 → 앱의 포커스 타일.
-// 페이지의 새 창(`target=_blank` 등)도 여기서 잇는다 — 그 페이지 타일 옆의 새 브라우저 타일.
+// 페이지의 새 창(`target=_blank` 등)도 여기서 잇는다 — 같은 타일의 새 페이지 탭, 안 되면(꽉 참 · 로컬 html) 그 타일 옆의 새 브라우저 타일.
 //
 // - 넘어온 키는 키 이벤트를 흉내 내지 않고 액션을 바로 부른다(`runAction` — 앱 쪽 키와 같은 몸). 가드는 전역 층과 같이 모달이 먼저다.
 // - 경고: 페이지가 키보드를 쥔 동안 앱 문서에는 포커스된 요소를 두지 않는다(`onPageFocused`). 남아 있으면 앱 창이 포커스를 되찾을 때 그
@@ -15,6 +15,7 @@ import { activeTabId, focusPane, paneOf, tabOfPane } from "$lib/app/tabs.svelte.
 import { veilVisible } from "$lib/app/veil.svelte.js";
 import { noteWebKeyOrigin, setWebPageHooks, type WebPage } from "$lib/app/web-tiles.svelte.js";
 import { openWebLink } from "$lib/app/web-links.svelte.js";
+import { openInWebTile } from "$lib/app/web-tabs.svelte.js";
 
 let sentKeys: string | null = null;
 
@@ -35,7 +36,7 @@ export function watchWebKeys(): () => void {
   setWebPageHooks({
     focused: onPageFocused,
     key: runPageKey,
-    newWindow: (page, url) => void openWebLink(url, { to: "tile", near: page.paneId }),
+    newWindow: (page, url) => void (openInWebTile(page.paneId, url) || openWebLink(url, { to: "tile", fresh: true, near: page.paneId })),
   });
   return () => setWebPageHooks(null);
 }

@@ -220,6 +220,9 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "general.web_links.note": "Ctrl+Shift+click or the right-click menu opens them the other way.",
   "general.web_links.option.tile": "Browser tile",
   "general.web_links.option.external": "External browser",
+  "general.web_reuse.label": "Open in an open browser tile as a page tab",
+  "general.web_reuse.summary": "If the tab already has a browser tile, no new tile is made.",
+  "general.web_reuse.note": "Even with the external browser chosen, it applies when Ctrl+Shift+click or a port forward button opens a link in a browser tile.",
   "general.web_search.label": "Search engine",
   "general.web_search.summary": "Text you type in a browser tile's address bar that is not an address is searched with this engine",
   "general.web_search.note": "A name without a dot, such as devbox, is searched too. Type http://devbox or add a port to open it.",
@@ -717,6 +720,10 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "keybinding.web-forward": "Forward",
   "keybinding.web-bookmark": "Add or remove bookmark",
   "keybinding.web-bookmarks-bar": "Toggle bookmarks bar",
+  "keybinding.web-new-tab": "New page tab",
+  "keybinding.web-close-tab": "Close page tab",
+  "keybinding.web-next-tab": "Next page tab",
+  "keybinding.web-prev-tab": "Previous page tab",
   // `workspace-1`…`workspace-9` are generated — one key with a number in it.
   "keybinding.workspace": "Go to tab {n}",
 

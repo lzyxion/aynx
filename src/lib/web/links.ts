@@ -9,6 +9,40 @@ export interface WebLinkHow {
   reverse?: boolean;
   /** 설정 · `reverse` 를 보지 않고 이쪽(포워딩의 두 단추 · 페이지의 새 창) */
   to?: WebLinkTarget;
+  /** 열린 브라우저 타일을 다시 쓰지 않고 늘 새 타일 — 브라우저 타일이 "옆 타일"을 고른 곳(옆 타일로 빼기 · 꽉 참 폴백 · 북마크 메뉴) */
+  fresh?: boolean;
+}
+
+/** 다시 쓸 수 있는 브라우저 타일 하나 — `used` 는 마지막으로 쓴 때의 단조 증가 값(0 = 쓴 적 없음) */
+export interface ReuseCandidate {
+  id: string;
+  used: number;
+}
+
+/**
+ * 링크를 열 열린 브라우저 타일 — 가장 최근에 쓴 것, 같으면 앞의 것. `null` 이면 새 타일.
+ * 후보는 링크를 누른 타일과 같은 탭의 것만 넘긴다(부르는 쪽).
+ */
+export function pickReuseTile(how: WebLinkHow, reuse: boolean, tiles: readonly ReuseCandidate[]): string | null {
+  if (!reuse || how.fresh === true) return null;
+  let best: ReuseCandidate | null = null;
+  for (const c of tiles) if (best === null || c.used > best.used) best = c;
+  return best?.id ?? null;
+}
+
+/** 같은 페이지인가 — `URL.href` 로 맞춘 뒤 해시까지 정확히 같을 때만. 빈 주소(빈 새 탭)는 어느 것과도 같지 않다 */
+export function sameWebPage(a: string, b: string): boolean {
+  const x = normalHref(a);
+  return x !== null && x === normalHref(b);
+}
+
+function normalHref(url: string): string | null {
+  if (url === "") return null;
+  try {
+    return new URL(url).href;
+  } catch {
+    return null;
+  }
 }
 
 /** 본문 링크(`MarkdownBlocks`)를 누른 사정 */

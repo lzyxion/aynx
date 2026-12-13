@@ -19,6 +19,8 @@ import {
   type HostsDrag,
 } from "$lib/hosts";
 import { endTear, foreignTearToken, outsideWindow, pendingTear, TEAR_DRAG_TYPE } from "$lib/tear";
+import { WEB_PANE_DRAG_TYPE, WEB_TAB_DRAG_TYPE } from "$lib/web/tab-drag";
+import { moveWebTabToNewTab, webSoleTileOfTab, webTabDrag } from "$lib/app/web-tab-drag.svelte.js";
 
 // dragstart 에서 만들면 아직 디코딩되지 않아 기본 끌기 그림이 뜬다 — 모듈을 읽을 때 한 번 로드한다.
 const invisibleDragImage = typeof Image === "undefined" ? null : new Image(1, 1);
@@ -214,6 +216,9 @@ export function createTabDrag(h: TabDragHost) {
   const isTabDrag = (ev: DragEvent) => ev.dataTransfer?.types.includes(TAB_DRAG_TYPE) ?? false;
   const isPaneDrag = (ev: DragEvent) => ev.dataTransfer?.types.includes(PANE_DRAG_TYPE) ?? false;
   const isHostsDrag = (ev: DragEvent) => ev.dataTransfer?.types.includes(HOSTS_DRAG_TYPE) ?? false;
+  /** 브라우저 타일의 페이지 탭 — 옮길 수 있을 때만 타일처럼 받는다(새 앱 탭에 브라우저 타일 하나) */
+  const isWebTabDrag = (ev: DragEvent) =>
+    (ev.dataTransfer?.types.includes(WEB_TAB_DRAG_TYPE) ?? false) && webTabDrag()?.movable === true;
 
   /** 해제는 `clearTabDrag` 먼저 */
   function attach(el: HTMLDivElement): () => void {
@@ -234,6 +239,8 @@ export function createTabDrag(h: TabDragHost) {
       // (docs/log/2026-09-02-tear-out.md 의 "비용" 절).
       const token = h.ontearstart?.(id) ?? null;
       if (token !== null) dt.setData(TEAR_DRAG_TYPE, String(token));
+      // 다른 창의 브라우저 타일 머리줄이 받을 수 있는 앱 탭(타일 하나짜리 브라우저 타일)
+      if (token !== null && webSoleTileOfTab(id) !== null) dt.setData(WEB_PANE_DRAG_TYPE, "1");
       dt.effectAllowed = "move";
       // 선택은 바꾸지 않는다 — 바꾸면 터미널 위로 끌 때 자기 자신 위가 된다.
     };
@@ -262,7 +269,9 @@ export function createTabDrag(h: TabDragHost) {
     };
 
     const onOver = (ev: DragEvent) => {
-      const kind = isPaneDrag(ev) ? "pane" : isTabDrag(ev) ? "tab" : isHostsDrag(ev) ? "hosts" : null;
+      const web = !isPaneDrag(ev) && !isTabDrag(ev) && !isHostsDrag(ev) && isWebTabDrag(ev);
+      // 페이지 탭은 타일 끌기와 같은 자리 · 같은 머무름(탭 고르기) · 같은 받는 조건(`onpromotepane`)으로 본다
+      const kind = isPaneDrag(ev) || web ? "pane" : isTabDrag(ev) ? "tab" : isHostsDrag(ev) ? "hosts" : null;
       if (tearWaiting !== null) clearTabDrag();
       if (kind === null) {
         clearDrop();
@@ -341,6 +350,13 @@ export function createTabDrag(h: TabDragHost) {
         ev.stopPropagation();
         const payload = decodeHostsDrag(ev.dataTransfer?.getData(HOSTS_DRAG_TYPE) ?? "");
         if (!hostsDragEmpty(payload)) ondrophosts(payload, before);
+        return;
+      }
+
+      if (h.onpromotepane && isWebTabDrag(ev)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        moveWebTabToNewTab(before);
         return;
       }
 

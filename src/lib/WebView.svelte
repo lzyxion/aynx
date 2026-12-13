@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
-   * 브라우저 타일(`kind:"web"`) — 페이지는 Rust 가 쥔 WebView2 자식 창(`web_tile.rs`)이고, 여기는 그 자리(슬롯) · 보이기 · 주소 칸을 맡는다.
-   * 표 · 사건 · 앞뒤 · 앱 바탕의 구멍은 `app/web-tiles.svelte.ts`.
+   * 브라우저 타일의 페이지 탭 하나 — 페이지는 Rust 가 쥔 WebView2 자식 창(`web_tile.rs`)이고, 여기는 그 자리(슬롯) · 보이기 · 주소 칸을 맡는다.
+   * 탭 목록과 타일 단위 상태(소리 · 명세)는 감싸개 `WebTile.svelte`, 표 · 사건 · 앞뒤 · 앱 바탕의 구멍은 `app/web-tiles.svelte.ts`.
    *
    * 함정(어기면 바탕 화면이 비치거나 페이지가 엉뚱한 자리에 선다):
+   * - 타일 단위 등록(`setPaneTools` · `showPaneFavicon` · `data-tile-focus` · 글래스 판 높이의 데이터 속성)은 고른 탭(`current`)일 때만.
+   *   고르지 않은 탭의 뿌리는 `display: none` — 슬롯 크기가 0 이 되어 `canShow` 가 꺼진다(`visible` 과 이중으로 막는다).
    * - 구멍은 페이지가 그 자리에 보이는 동안에만 연다. 숨길 때는 구멍을 먼저 닫고 두 프레임 뒤 `visible(false)`.
    * - 열기 · 다시 보이기 뒤 페이지는 **뒤**에 있다 — 자리를 보낸 뒤 구멍을 열고 앞으로 올린다(`queueWebZ(true)`).
    * - 슬롯은 아무것도 칠하지 않는다 — 구멍 둘레의 틈만 페이지 바탕색(`.band` 의 그림자)으로 칠한다.
@@ -18,7 +20,7 @@
    *   배치 애니메이션도 같다 — 트랜지션이 첫 자리에 멈춘 동안(페이지는 앞) 찍어 걸고, 트랜지션이 끝나면(늦어도 플래그 `layoutAnimating`
    *   이 꺼지면) 새 자리에 다시 선다(`moving`).
    */
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import UiIcon from "$lib/UiIcon.svelte";
   import EmptyState from "$lib/EmptyState.svelte";
@@ -30,7 +32,6 @@
   import type { PaneSpec } from "$lib/session";
   import type { PaneMenuRow } from "$lib/pane/pane-menu";
   import { paneHeadShown, setPaneTools } from "$lib/pane/pane-tools.svelte.js";
-  import { noteWebPage } from "$lib/app/panes.svelte.js";
   import {
     createWebPage,
     dropWebPage,
@@ -41,6 +42,7 @@
     setWebPageMuted,
     setWebPageShown,
     setWebPageZoom,
+    sleepWebPage,
     wantWebPageFocus,
     webPagesHidden,
     webSinkIo,
@@ -48,7 +50,6 @@
     type WebPage,
   } from "$lib/app/web-tiles.svelte.js";
   import { openWebLink } from "$lib/app/web-links.svelte.js";
-  import { dropPaneWebAudio, setPaneWebAudio } from "$lib/app/web-audio.svelte.js";
   import { setWebZoomForOrigin, webZoomForOrigin } from "$lib/app/web-zoom.svelte.js";
   import { webMotion } from "$lib/app/web-holds.svelte.js";
   import { layoutAnimating } from "$lib/layout-anim.svelte.js";
@@ -99,32 +100,54 @@
   import { clampZoom, isDefaultZoom, stepZoom, zoomPercent } from "$lib/web/zoom";
   import { trapTab } from "$lib/focus-trap";
   import { originOf } from "$lib/web/favicon";
-  import { dropPaneFavicon, showPaneFavicon } from "$lib/app/web-favicons.svelte.js";
+  import { showPaneFavicon } from "$lib/app/web-favicons.svelte.js";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import { DROPDOWN_GAP } from "$lib/dropdown";
   import { reopenAddress } from "$lib/web/cover-order";
   import { sinkThenHide } from "$lib/web/sink-order";
+  import { canSleep, WEB_SLEEP_AFTER_MS } from "$lib/web/sleep";
   import { comboFromEvent, displayCombo, effectiveCombo, isEditableTarget, resolveBindings } from "$lib/keybindings";
   import { settings } from "$lib/settings.svelte.js";
 
   let {
     pane,
+    tab,
+    current,
+    strip,
     visible,
     active,
     onnotice,
+    onpage,
+    onpageobj,
+    ontab,
+    holdhide,
+    onup,
   }: {
     pane: PaneSpec;
-    /** 활성 탭에 보이는 타일(최대화에 가려지지 않음) — `HostBox.visible` */
+    /** 이 페이지 탭의 주소 · 제목 — 처음 열 주소이자 페이지가 알린 마지막 값 */
+    tab: { url: string; title: string };
+    /** 고른 페이지 탭이다 */
+    current: boolean;
+    /** 감싸개가 그리는 탭 줄(인자 = 머리줄 안인가) */
+    strip: Snippet<[boolean]>;
+    /** 활성 탭에 보이는 타일(최대화에 가려지지 않음) · 고른 페이지 탭 */
     visible: boolean;
-    /** 앱의 포커스 타일이다 */
+    /** 앱의 포커스 타일 · 고른 페이지 탭 */
     active: boolean;
     onnotice?: (message: string) => void;
+    onpage: (url: string, title: string) => void;
+    onpageobj: (page: WebPage | null) => void;
+    ontab: (action: "new" | "close" | "next" | "prev" | { open: string }) => void;
+    /** 숨기기 전에 기다릴 것 — 페이지 탭을 바꾸는 중이면 들어오는 페이지가 설 때까지(감싸개가 한도를 건다) */
+    holdhide?: () => Promise<void> | null;
+    /** 다시 선 페이지가 앞에 그려졌다 */
+    onup?: () => void;
   } = $props();
 
   const paneId = $derived(pane.id);
 
   /** 아직 열지 않은 주소 — 페이지가 서면 비운다 */
-  let pending = $state(untrack(() => pane.web?.url ?? ""));
+  let pending = $state(untrack(() => tab.url));
   let page = $state<WebPage | null>(null);
   let openError = $state<string | null>(null);
   let slotEl = $state<HTMLDivElement | null>(null);
@@ -141,6 +164,8 @@
 
   /** Rust 쪽 보이기 — 열기 직후는 보임(뒤) */
   let shownState: boolean | null = null;
+  /** 숨기기 사슬이 끝까지 숨겼다 — 재우기 시계(`web/sleep.ts`)가 센다. 다시 보이기 시작하면 내린다 */
+  let parked = $state(false);
   /** 아래 두 모서리 반지름(CSS px) — 타일 상자에서 잰다 */
   let radius = 0;
   let lastSlotKey = "";
@@ -164,7 +189,7 @@
   let snapTurn = 0;
 
   const inHead = $derived(paneHeadShown(paneId));
-  const shownUrl = $derived(page?.url || pending || pane.web?.url || "");
+  const shownUrl = $derived(page?.url || pending || tab.url);
   const parts = $derived(addressParts(shownUrl));
   const canShow = $derived(visible && slotArea && !webPagesHidden());
   const live = $derived(page !== null && page.opened && page.crashed === null);
@@ -338,7 +363,7 @@
   async function openPage(url: string): Promise<void> {
     const p = createWebPage(paneId);
     p.url = url;
-    p.title = pane.web?.title ?? "";
+    p.title = tab.title;
     p.onblocked = () => onnotice?.(t("pane.web.onlyHttp"));
     p.runWebAction = runWebAction;
     p.tileActive = () => active;
@@ -415,6 +440,7 @@
   }
 
   async function show(p: WebPage): Promise<void> {
+    parked = false;
     p.settling = true;
     try {
       await invoke("web_tile_visible", { id: p.id, visible: true });
@@ -436,6 +462,15 @@
     updateHole();
     void queueWebZ(true);
     if (snapSrc !== null) void dropSnapWhenUp(p);
+    void noteUp(p);
+  }
+
+  /** 다시 선 페이지가 앞으로 오고 두 프레임 뒤에 알린다 — 떠나는 페이지 탭이 이때 숨는다(`holdhide`) */
+  async function noteUp(p: WebPage): Promise<void> {
+    await webZSettled();
+    await nextPaint();
+    await nextPaint();
+    if (page === p && shownState === true) onup?.();
   }
 
   /** 가라앉혀 숨기기를 기다리는 중 — 그사이 다시 보여야 하면 깨운다 */
@@ -443,6 +478,12 @@
 
   /** 구멍 닫기 + 가라앉히기 → 두 프레임 + 지연 → 숨김(`web/sink-order.ts`). 그사이 다시 보여야 하면 숨기지 않고 돌아간다(사슬이 `show` 를 부른다) */
   async function hide(p: WebPage): Promise<void> {
+    // 경고: 가라앉히기 전에 기다린다 — 가라앉히면 구멍 없는 페이지는 곧바로 안 보인다
+    const held = holdhide?.() ?? null;
+    if (held !== null) {
+      await held;
+      if (page !== p || wantShown) return;
+    }
     try {
       const hid = await sinkThenHide(
         webSinkIo(p, {
@@ -455,7 +496,10 @@
           wake: () => new Promise<void>((resolve) => (wakeHide = resolve)),
         }),
       );
-      if (hid) setWebPageShown(p, false);
+      if (hid) {
+        setWebPageShown(p, false);
+        if (page === p) parked = true;
+      }
       // 보이지도 숨지도 않은 채(가라앉음)다 — 사슬이 지금 바라는 쪽으로 다시 간다
       else if (page === p) shownState = null;
     } finally {
@@ -471,6 +515,16 @@
       if (want) wakeHide?.();
       reconcile(p);
     });
+  });
+
+  // 오래 숨은 페이지는 재운다 — 깨우기는 다시 보일 때 Rust 가 한다(`web_tile_visible`)
+  $effect(() => {
+    const p = page;
+    if (!p) return;
+    const check = { hidden: parked, opened: p.opened, crashed: p.crashed !== null, playingAudio: p.playingAudio, loading: p.loading };
+    if (!canSleep(check)) return;
+    const timer = setTimeout(() => sleepWebPage(p), WEB_SLEEP_AFTER_MS);
+    return () => clearTimeout(timer);
   });
 
   // ── 탭 슬라이드의 사진 ──
@@ -663,12 +717,13 @@
   $effect(() => {
     const p = page;
     if (!p || !p.lost) return;
-    untrack(() => reopen(reopenAddress(pane.web?.url, p.url)));
+    untrack(() => reopen(reopenAddress(tab.url, p.url)));
   });
 
   /** 멈춘 페이지는 버리고 새 id 로 다시 연다 — 브라우저 프로세스가 죽었으면 그 페이지는 되살릴 수 없다 */
   function reopen(url: string): void {
     const old = page;
+    parked = false;
     if (old) {
       shownState = null;
       page = null;
@@ -688,21 +743,25 @@
   onDestroy(() => {
     disposed = true;
     clearDragListeners();
-    dropPaneFavicon(paneId);
-    dropPaneWebAudio(paneId);
     if (wakeTimer !== null) clearTimeout(wakeTimer);
     const p = page;
     page = null;
     if (p) dropWebPage(p);
+    onpageobj(null);
   });
 
-  // 페이지가 알린 주소 · 제목은 명세로 — 배치 저장 · 템플릿 · 거울
+  // 페이지가 알린 주소 · 제목은 감싸개를 거쳐 명세로 — 배치 저장 · 템플릿 · 거울
   $effect(() => {
     const p = page;
     if (!p) return;
     const url = p.url;
     const title = p.title;
-    untrack(() => noteWebPage(paneId, url, title));
+    untrack(() => onpage(url, title));
+  });
+
+  $effect(() => {
+    const p = page;
+    untrack(() => onpageobj(p));
   });
 
   // ── 주소 칸 · 이동 ──
@@ -761,6 +820,7 @@
 
   // 타일 아이콘(머리줄 · 탭) — 이동 중에도 같은 사이트면 앞의 것을 둔다(`web/favicon.ts` 의 `headIconStep`)
   $effect(() => {
+    if (!current) return;
     const id = paneId;
     const p = live ? page : null;
     const origin = p ? originOf(p.url) : null;
@@ -794,11 +854,12 @@
     go(mark.url);
   }
 
+  /** 가운데 클릭 · Ctrl+클릭 — 같은 타일의 새 페이지 탭(꽉 찼으면 감싸개가 옆 타일로) */
   function openBookmarkBeside(mark: WebBookmark): void {
     invalid = false;
     editing = false;
     closeSuggest();
-    openWebLink(mark.url, { to: "tile", near: paneId });
+    ontab({ open: mark.url });
   }
 
   /** 글을 친 뒤에만 제안한다 — 편집을 열 때의 글은 지금 주소라 그 페이지의 북마크가 걸린다 */
@@ -1017,7 +1078,7 @@
   function openFromMarkMenu(): void {
     runOnMenu(() => markMenu, () => (markMenu = null), (cur) => {
       const target = webBookmarks().find((b) => b.url === cur.url);
-      if (target) openBookmarkBeside(target);
+      if (target) openWebLink(target.url, { to: "tile", fresh: true, near: paneId });
     });
   }
 
@@ -1313,26 +1374,6 @@
       });
   }
 
-  $effect(() => {
-    const p = live ? page : null;
-    const id = paneId;
-    if (p && (p.playingAudio || p.muted)) {
-      setPaneWebAudio(id, {
-        playing: p.playingAudio,
-        muted: p.muted,
-        title: p.title,
-        url: p.url,
-        setMuted: (m) => {
-          void setWebPageMuted(p, m).catch((e: unknown) =>
-            onnotice?.(stripReason(e instanceof Error ? e.message : String(e))),
-          );
-        },
-      });
-    } else {
-      dropPaneWebAudio(id);
-    }
-  });
-
   let zoomOrigin: string | null = null;
   let zoomValue: number | null = null;
   let zoomBusy = false;
@@ -1401,6 +1442,18 @@
         return;
       case "web-bookmarks-bar":
         toggleWebBookmarksBar();
+        return;
+      case "web-new-tab":
+        ontab("new");
+        return;
+      case "web-close-tab":
+        ontab("close");
+        return;
+      case "web-next-tab":
+        ontab("next");
+        return;
+      case "web-prev-tab":
+        ontab("prev");
         return;
     }
   }
@@ -1553,22 +1606,15 @@
   }
 
   $effect(() => {
+    if (!current) return;
     const id = paneId;
-    return setPaneTools(id, {
-      bar: webBar,
-      iconBusy: () => (page?.loading ? t("pane.web.loading") : null),
-      fixedName: true,
-      // 제목이 있으면 이름 칸 글자가 곧 제목이라(`paneName`) 말풍선 첫 줄이 이미 전체 제목이다 — 주소는 제목이 없을 때만
-      nameTip: () => (pane.web?.title?.trim() ? null : shownUrl || null),
-      menu: menuItems,
-      run: runTool,
-    });
+    // 탭 줄이 머리줄의 아이콘 · 이름 자리까지 쓴다(탭이 하나여도) — 읽는 중 고리는 탭마다 선다
+    return setPaneTools(id, { bar: strip, replaceName: true, hideIcon: true, menu: menuItems, run: runTool });
   });
 </script>
 
-{#snippet webBar(head: boolean)}
-  <!-- `head` 가 참이면 `.bar` 가 `PaneHeader` 안에 서 `.web` 밖이다 — 여기서도 `web` 층 단축키를 받는다 -->
-  <div class="bar" class:inhead={head} role="presentation" onkeydown={head ? onRootKey : undefined}>
+{#snippet webBar()}
+  <div class="bar" role="presentation">
     <div class="nav" data-head-act role="group" aria-label={t("pane.web.nav")}>
       <button
         type="button"
@@ -1700,22 +1746,26 @@
         {/each}
       </div>
     {/if}
-    {#if loading && !head}<span class="progress" aria-hidden="true"></span>{/if}
+    {#if loading}<span class="progress" aria-hidden="true"></span>{/if}
   </div>
 {/snippet}
 
+<!-- 데이터 속성은 고른 탭만 단다 — `PaneHost` 의 `:has()` 가 숨은 탭의 것을 집지 않게 -->
 <div
   class="web"
+  class:off={!current}
   bind:this={rootEl}
   tabindex="-1"
   role="presentation"
-  data-tile-focus
-  data-page-focus={page?.focused ? "" : undefined}
+  data-tile-focus={current ? "" : undefined}
+  data-web-current={current ? "" : undefined}
+  data-page-focus={current && page?.focused ? "" : undefined}
   onfocus={onRootFocus}
   onkeydown={onRootKey}
 >
-  {#if !inHead}{@render webBar(false)}{/if}
-  {#if bookmarksBar}
+  {#if !inHead}{@render strip(false)}{/if}
+  {@render webBar()}
+  {#if bookmarksBar && current}
     <div class="bm-bar" role="toolbar" aria-label={t("pane.web.bookmarksBar")} data-web-bookmarks-bar bind:this={bmBarEl}>
       {#if webBookmarks().length === 0}
         <span class="bm-empty">{t("pane.web.bookmarksBar.empty")}</span>
@@ -1784,7 +1834,7 @@
   <div
     class="slot"
     class:live
-    class:web-live={live}
+    class:web-live={live && current}
     bind:this={slotEl}
     style:--web-band={page?.bg ?? null}
     onpointerdown={onSlotPointerDown}
@@ -2050,6 +2100,10 @@
     outline: none;
   }
 
+  .web.off {
+    display: none;
+  }
+
   /* ── 도구줄 ── 높이는 `PaneHost` 의 `--web-bar-h`(글래스 판이 이 높이까지만 깔린다) */
   .bar {
     position: relative;
@@ -2063,15 +2117,6 @@
     padding: 0 6px;
     border-bottom: 1px solid var(--border);
     background: var(--tile-inner, var(--bg-panel));
-  }
-
-  .bar.inhead {
-    flex: 1 1 0;
-    min-width: 0;
-    height: auto;
-    padding: 0 0 0 4px;
-    border-bottom: none;
-    background: none;
   }
 
   .nav {

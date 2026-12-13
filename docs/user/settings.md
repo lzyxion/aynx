@@ -97,6 +97,15 @@ Where web addresses from terminals, documents, conversations and port forwards o
 - `Ctrl+Shift+click` or the second row of the right-click menu opens a link the other way.
 - Not shown in a remote window. Links there always open in that device's browser.
 
+<a id="web-reuse-tile"></a>
+### Open in an open browser tile as a page tab
+
+On by default. When a link goes to a browser tile and the tab already has one, the page opens as a new page tab in it instead of a new tile. With several browser tiles, the one you used last gets it. If that tile already has a page tab with the same address, that tab is picked, and if the tile is full (24 page tabs), a new tile opens as before.
+
+- Also applies when `Ctrl+Shift+click` or a port forward button opens a link in a browser tile, even with **External browser** chosen above.
+- **Move to a tile beside** on a page tab and HTML files opened from a path link always open a new tile.
+- Not shown in a remote window.
+
 <a id="web-search-engine"></a>
 ### Search engine
 

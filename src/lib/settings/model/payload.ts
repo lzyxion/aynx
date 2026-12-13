@@ -270,6 +270,7 @@ export function toPayload(s: AppSettings): AppSettings {
         ? { search_engine: s.web.search_engine }
         : {}),
       ...(s.web.page_theme && s.web.page_theme !== DEFAULT_WEB_PAGE_THEME ? { page_theme: s.web.page_theme } : {}),
+      ...(s.web.reuse_tile === false ? { reuse_tile: false } : {}),
     },
     dock: s.dock.layout && s.dock.layout !== DEFAULT_DOCK_LAYOUT ? { layout: s.dock.layout } : {},
     plans: s.plans.exec_sort && s.plans.exec_sort !== DEFAULT_EXEC_SORT ? { exec_sort: s.plans.exec_sort } : {},

@@ -318,6 +318,8 @@ describe("parseLayoutRequest", () => {
     for (const w of [
       { url: "http://localhost:5173/" }, { url: "http://127.0.0.1:3000" }, { url: "https://a.com/" }, { url: " " },
       { url: "", title: "x" }, { title: "x" }, { url: 0 }, { url: null }, null, "http://localhost:5173/", [],
+      // 페이지 탭을 실은 요청도 — 빈 주소 탭뿐이어도 거절
+      { url: "", tabs: [{ url: "https://a.com/" }, { url: "" }], at: 1 }, { url: "", tabs: [{ url: "" }, { url: "" }], at: 0 },
     ]) {
       const pane = web(w);
       for (const req of [

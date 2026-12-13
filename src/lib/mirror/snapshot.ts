@@ -9,7 +9,7 @@
 import type { AgentStatus } from "$lib/agent-status";
 import type { AgentLink } from "$lib/agent-sessions";
 import { folderNameOf } from "$lib/pane-chips";
-import type { PaneNode, PaneSpec, QuerySpec, TabSpec } from "$lib/session/spec";
+import type { PaneNode, PaneSpec, QuerySpec, TabSpec, WebSpec } from "$lib/session/spec";
 import { parseOrchMark, saveOrchMark } from "$lib/orchestration/orch-tab";
 import { parseStartBoard, plainStartBoard, type StartBoardSnapshot } from "$lib/start-widgets";
 import { favoritesFrom, type Favorite } from "$lib/favorites";
@@ -153,11 +153,18 @@ export function sanitizePane(p: PaneSpec): PaneSpec {
   keep("run");
   keep("producer");
   keep("chat");
-  keep("web");
   keep("agentLink");
   const q = sanitizeQuery(p.query);
   if (q) out.query = q;
+  const w = sanitizeWeb(p.web);
+  if (w) out.web = w;
   return out;
+}
+
+/** 고른 페이지의 주소 · 제목만 — 다른 페이지 탭(`tabs`)은 싣지 않는다(불변 15) */
+function sanitizeWeb(w: WebSpec | undefined): WebSpec | undefined {
+  if (!w || typeof w.url !== "string") return undefined;
+  return typeof w.title === "string" ? { url: w.url, title: w.title } : { url: w.url };
 }
 
 function nodeOf(node: PaneNode, agentLinkOf: SnapshotInput["agentLinkOf"]): MirrorNode {

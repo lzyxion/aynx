@@ -137,6 +137,9 @@ pub struct WebPrefs {
     /// 페이지의 `prefers-color-scheme` — `"system"` · `"light"` · `"dark"` 만 적힌다. 없으면 앱 테마를 따른다(`"app"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_theme: Option<String>,
+    /// 링크를 같은 탭의 열린 브라우저 타일에 페이지 탭으로 연다(없으면 켬) — 끈 값(`false`)만 적힌다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuse_tile: Option<bool>,
 }
 
 impl WebPrefs {

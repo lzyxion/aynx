@@ -204,6 +204,7 @@ fn sample() -> AppSettings {
             open_links: Some("external".to_string()),
             search_engine: Some("naver".to_string()),
             page_theme: Some("system".to_string()),
+            reuse_tile: Some(false),
         },
         dock: DockPrefs {
             layout: Some("launcher-right".to_string()),
@@ -340,6 +341,23 @@ open_links = \"\"
     assert_eq!(load_at(&path).web, WebPrefs::default());
     let text = toml::to_string_pretty(&AppSettings::default()).expect("직렬화");
     assert!(!text.contains("[web]"), "{text}");
+}
+
+/// `[web] reuse_tile` — 끈 값이 왕복하고(기본 켬은 적지 않는다), 칸 하나만 있어도 `[web]` 가 선다.
+#[test]
+fn web_reuse_tile_round_trips() {
+    let tmp = TempDir::new("타일재사용");
+    let path = tmp.path("web.toml");
+    save_at(&path, &sample()).expect("저장");
+    assert_eq!(load_at(&path).web.reuse_tile, Some(false));
+
+    let mut only = AppSettings::default();
+    only.web.reuse_tile = Some(false);
+    let path = tmp.path("only.toml");
+    save_at(&path, &only).expect("저장");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("[web]") && text.contains("reuse_tile = false"), "{text}");
+    assert_eq!(load_at(&path).web.reuse_tile, Some(false));
 }
 
 /// `[web] search_engine` — 기본(Google)은 적히지 않고 빈 값은 접힌다. 모르는 값을 고르는 것은 프런트다.

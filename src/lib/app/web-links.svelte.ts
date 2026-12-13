@@ -1,5 +1,6 @@
 // 앱 안 모든 웹 링크의 문 하나 — 터미널 · 트리거 · 문서 · 대화 기록 · 포트 포워딩 · 페이지의 새 창이 여기로 온다.
-// 어디서 열지는 `web/links.ts` 가 정한다(설정 `[web] open_links` · 반대로 열기 · 원격 창).
+// 어디서 열지는 `web/links.ts` 가 정한다(설정 `[web] open_links` · 반대로 열기 · 원격 창). 브라우저 타일로 가는 링크는 링크를 누른
+// 타일과 같은 탭에 열린 브라우저 타일이 있으면 그 페이지 탭으로(`[web] reuse_tile` · `fresh` 가 아닐 때), 없거나 꽉 찼으면 새 타일로 연다.
 // 경고: `openWebLink` 는 http · https 밖의 주소를 맡지 않고 `false` 를 돌려준다 — 부르는 쪽이 하던 대로 연다(`mailto:` · 로컬 파일).
 // 로컬 html 파일 경로 링크는 `openLocalPage` 가 맡는다(메인 PC 창은 웹 링크 설정과 상관없이 늘 브라우저 타일 · 원격 창은 중계 새 탭).
 // 원격 창의 루프백 http(`localhost:5173`)는 "로컬 서버 보기" 중계로 연다 — 이 기기에서 그대로 열면 이 기기 자신을 가리킨다.
@@ -7,9 +8,10 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isRemote } from "$lib/ipc";
 import { settings } from "$lib/settings.svelte.js";
-import { newWebPane } from "$lib/session";
-import { openPaneBeside, openPaneHere, tabOfPane } from "$lib/app/tabs.svelte.js";
-import { linkMenuTarget, webLinkRoute, type WebLinkHow, type WebLinkTarget } from "$lib/web/links";
+import { listPanes, newWebPane } from "$lib/session";
+import { activeTab, focusTile, openPaneBeside, openPaneHere, tabOfPane } from "$lib/app/tabs.svelte.js";
+import { openLinkInWebTile, reuseCandidates } from "$lib/app/web-tabs.svelte.js";
+import { linkMenuTarget, pickReuseTile, webLinkRoute, type WebLinkHow, type WebLinkTarget } from "$lib/web/links";
 import { localPageUrlOf } from "$lib/web/url";
 import { openLocalPageRemote, openLocalServer, relayWanted } from "$lib/app/local-relay.svelte.js";
 
@@ -24,8 +26,9 @@ export interface OpenWebLinkOpts extends WebLinkHow {
 export function openWebLink(url: string, opts: OpenWebLinkOpts = {}): boolean {
   const route = webLinkRoute(url, opts, { setting: settings.webLinkTarget, remote: isRemote });
   if (route === null) return false;
-  if (route === "tile") openTile(url, opts.near ?? null);
-  else if (relayWanted(url)) {
+  if (route === "tile") {
+    if (!openInOpenTile(url, opts)) openTile(url, opts.near ?? null);
+  } else if (relayWanted(url)) {
     // 중계 상태를 모르면 표를 먼저 청하고, 꺼져 있었으면 같은 창에서 원래 주소를 연다(지금까지의 동작)
     openLocalServer(url, { fallback: true, onerror: opts.onerror });
   } else {
@@ -47,6 +50,19 @@ export function openLocalPage(path: string, near: string | null, otherwise?: () 
   if (url === null) return false;
   if (isRemote) return otherwise !== undefined && openLocalPageRemote(url, otherwise);
   openTile(url, near);
+  return true;
+}
+
+/** 로컬 html(`openLocalPage`)은 이 길로 오지 않는다 — 새 타일만 연다 */
+function openInOpenTile(url: string, how: OpenWebLinkOpts): boolean {
+  const near = how.near ?? null;
+  const tab = (near === null ? null : tabOfPane(near)) ?? activeTab();
+  if (tab === null) return false;
+  const webs = listPanes(tab.root).filter((p) => p.kind === "web").map((p) => p.id);
+  const id = pickReuseTile(how, settings.webReuseTile, reuseCandidates(webs));
+  if (id === null || !openLinkInWebTile(id, url)) return false;
+  // 새 타일을 열 때(`openPaneBeside`)와 같은 결과 — 최대화를 풀고 그 탭 · 그 타일로 포커스
+  focusTile(tab.id, id);
   return true;
 }
 

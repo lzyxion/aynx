@@ -322,10 +322,21 @@ export interface PaneSpec {
   web?: WebSpec;
 }
 
-/** 브라우저 타일 — 배치 파일 · 창 이관 · 원격 거울로 나간다. `url` 이 빈 글자면 새 타일(주소 칸) */
+/** 페이지 탭 하나 — `url` 이 빈 글자면 새 페이지(주소 칸) */
+export interface WebTabSpec {
+  url: string;
+  title?: string;
+}
+
+/**
+ * 브라우저 타일 — 배치 파일 · 창 이관 · 원격 거울로 나간다. `url` · `title` 은 고른 페이지 탭의 값이다(`tabs[at]` 과 같다).
+ * `tabs` 는 둘 이상일 때만, `at` 은 `tabs` 가 있을 때만 싣는다. 원격 거울에는 `url` · `title` 만 나간다(불변 15).
+ */
 export interface WebSpec {
   url: string;
   title?: string;
+  tabs?: WebTabSpec[];
+  at?: number;
 }
 
 /** 채팅 타일만의 CLI — `agy` 는 채팅 모양 전용이라 `SideChatCli` · `RoleCli` 에 넣지 않는다(사이드 채팅 · 오케스트레이션에 새지 않게) */

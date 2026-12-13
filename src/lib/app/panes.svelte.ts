@@ -35,6 +35,7 @@ import {
   type ShellInfo,
   type ShellList,
   type TabSpec,
+  type WebSpec,
 } from "$lib/session";
 import { sessionOf } from "$lib/app/sessions.svelte.js";
 import { rememberFileUi, rememberFileView, withLastFileUi } from "$lib/app/file-ui-last.svelte.js";
@@ -59,7 +60,6 @@ import { focusPaneBody } from "$lib/pane/focus";
 import { isRemote } from "$lib/app/window.svelte.js";
 import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { chatTileCliOk } from "$lib/chat-tile/spec";
-import { localPageUrl, webUrlAllowed } from "$lib/web/url";
 import { openLocalPage } from "$lib/app/web-links.svelte.js";
 import {
   activeTab,
@@ -312,16 +312,14 @@ export function openWebPaneHere(url = ""): void {
   openPaneHere(newWebPane(url));
 }
 
-/** 페이지가 알린 주소 · 제목을 명세에 — 배치 저장 · 템플릿 · 원격 거울이 이 값을 본다. 같은 값이면 쓰지 않는다 */
-export function noteWebPage(paneId: string, url: string, title: string): void {
-  if (!webUrlAllowed(url) && !localPageUrl(url)) return;
-  const name = title.trim();
+/** 페이지 탭 목록을 명세에 — 배치 저장 · 템플릿 · 원격 거울이 이 값을 본다. 같은 값이면 쓰지 않는다(저장 디바운스가 헛돈다) */
+export function noteWebTabs(paneId: string, spec: WebSpec): void {
   for (const tab of residentWindowTabs()) {
     const pane = findPane(tab.root, paneId);
     if (!pane) continue;
     if (pane.kind !== "web") return;
-    if (pane.web?.url === url && (pane.web.title ?? "") === name) return;
-    pane.web = name ? { url, title: name } : { url };
+    if (JSON.stringify(pane.web) === JSON.stringify(spec)) return;
+    pane.web = spec;
     return;
   }
 }

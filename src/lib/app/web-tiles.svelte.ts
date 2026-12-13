@@ -52,6 +52,8 @@ export class WebPage {
   shown = false;
   /** 가라앉혔다(숨기기 · 닫기 전) — 다시 보일 때까지 포커스를 주지 않는다 */
   sunk = false;
+  /** 재웠다(`sleepWebPage`) — 재운 동안 Rust 가 바탕색 읽기를 거절하니 다시 보이면 읽는다 */
+  asleep = false;
   /** 보이기를 바꾸는 중 — 이 동안 앞으로 올리지 않는다(낡은 자리의 페이지가 앞에 서지 않게) */
   settling = false;
   /** 이동 · 렌더러 죽음마다 오른다 — 그 앞에 찍은 사진은 쓰지 않는다(`app/web-snaps.svelte.ts`) */
@@ -172,6 +174,8 @@ function applyWebEvent(page: WebPage, ev: WebEvent): void {
     case "loadStart":
       page.url = ev.url;
       page.loading = true;
+      // 숨은 채 이동 · 기록으로 깼다(Rust `wake`)
+      page.asleep = false;
       page.snapGen++;
       return;
     // 실패해도 페이지는 그대로 둔다 — Chromium 오류 페이지가 보인다(사용자 결정). 틈 색은 지금 문서에서 다시 읽는다
@@ -365,6 +369,23 @@ export function setWebPageShown(page: WebPage, shown: boolean): void {
   page.shown = shown;
   if (shown) page.sunk = false;
   else areas.delete(page.id);
+  if (shown && page.asleep) {
+    page.asleep = false;
+    refreshWebBg(page);
+  }
+}
+
+/**
+ * 오래 숨은 페이지를 재운다(시계는 `WebView.svelte` · 판정 `web/sleep.ts`). 보이면 Rust 가 깨운다. 실패는 조용히 — 다시 숨을 때 다시 센다.
+ * 페이지 사슬에 걸지 않는다 — 답을 기다리는 동안 보이기를 막지 않게(보이는 페이지는 Rust 가 거른다).
+ */
+export function sleepWebPage(page: WebPage): void {
+  if (!page.opened || page.shown || page.crashed !== null) return;
+  void invoke<boolean>("web_tile_suspend", { id: page.id })
+    .then((ok) => {
+      if (ok && !page.shown) page.asleep = true;
+    })
+    .catch(() => {});
 }
 
 /** 프레임을 기다리는 안전 한도 — 이 사슬에 숨기기 · 닫기가 걸려 있어 영원히 기다리지는 않는다 */

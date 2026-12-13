@@ -24,6 +24,10 @@ describe("페이지에서 가로챌 조합", () => {
       "Alt+BracketRight",
       "Ctrl+KeyD",
       "Alt+Shift+KeyB",
+      "Ctrl+KeyT",
+      "Ctrl+KeyW",
+      "Alt+Shift+BracketRight",
+      "Alt+Shift+BracketLeft",
     ]) {
       expect(combos, c).toContain(c);
     }
@@ -84,6 +88,13 @@ describe("넘어온 키 → 액션", () => {
     expect(pageKeyAction("Alt+ArrowRight", b)).toEqual({ scope: "global", id: "focus-right" });
     expect(pageKeyAction("Ctrl+Shift+KeyB", b)).toEqual({ scope: "global", id: "toggle-veil" });
     expect(pageKeyAction("Ctrl+Shift+KeyP", b)).toEqual({ scope: "global", id: "command-palette" });
+    expect(pageKeyAction("Ctrl+KeyT", b)).toEqual({ scope: "web", id: "web-new-tab" });
+    expect(pageKeyAction("Ctrl+KeyW", b)).toEqual({ scope: "web", id: "web-close-tab" });
+    expect(pageKeyAction("Alt+Shift+BracketRight", b)).toEqual({ scope: "web", id: "web-next-tab" });
+    expect(pageKeyAction("Alt+Shift+BracketLeft", b)).toEqual({ scope: "web", id: "web-prev-tab" });
+    // 앱 탭과 갈린다
+    expect(pageKeyAction("Ctrl+Shift+KeyT", b)).toEqual({ scope: "global", id: "new-tab" });
+    expect(pageKeyAction("Ctrl+Shift+KeyW", b)).toEqual({ scope: "global", id: "close-tab" });
     const clash = resolveBindings({ "zoom-tile": "Ctrl+KeyL" });
     expect(pageKeyAction("Ctrl+KeyL", clash)).toEqual({ scope: "web", id: "web-address" });
   });

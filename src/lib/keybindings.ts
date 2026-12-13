@@ -133,6 +133,11 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: "web-forward", scope: "web", def: "Alt+BracketRight" },
   { id: "web-bookmark", scope: "web", def: "Ctrl+KeyD" },
   { id: "web-bookmarks-bar", scope: "web", def: "Alt+Shift+KeyB" },
+  // 페이지 탭 — 앱 탭(`Ctrl+Shift+T/W` · `Ctrl+Tab`)과 Shift · 키로 갈린다
+  { id: "web-new-tab", scope: "web", def: "Ctrl+KeyT" },
+  { id: "web-close-tab", scope: "web", def: "Ctrl+KeyW" },
+  { id: "web-next-tab", scope: "web", def: "Alt+Shift+BracketRight" },
+  { id: "web-prev-tab", scope: "web", def: "Alt+Shift+BracketLeft" },
 ];
 
 /** 손으로 아홉 줄을 적으면 오타 하나가 남의 설정 파일의 죽은 id 가 된다. 형식은 [`tabIndexOf`] · [`actionLabel`] 의 정규식과 같다 */

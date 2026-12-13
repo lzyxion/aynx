@@ -6,14 +6,24 @@
     /** `preview: "zone"` 일 때만 읽힌다 */
     zone = "right",
     label = null,
+    /** 상자 안의 한 칸만(브라우저 타일의 머리줄 도구 자리) — 주면 `preview` · `zone` 은 읽지 않는다 */
+    box = null,
   }: {
     preview: "zone" | "all";
     zone?: DropZone;
     label?: string | null;
+    box?: { left: number; top: number; width: number; height: number } | null;
   } = $props();
 </script>
 
-<div class="drop {preview === 'all' ? 'all' : zone}" aria-hidden="true">
+<div
+  class="drop {box ? 'box' : preview === 'all' ? 'all' : zone}"
+  style:left={box ? `${box.left}px` : undefined}
+  style:top={box ? `${box.top}px` : undefined}
+  style:width={box ? `${box.width}px` : undefined}
+  style:height={box ? `${box.height}px` : undefined}
+  aria-hidden="true"
+>
   {#if label}<span class="drop-label">{label}</span>{/if}
 </div>
 
@@ -55,6 +65,10 @@
     left: 0;
     width: 100%;
     height: 50%;
+  }
+
+  .drop.box {
+    border-radius: var(--radius-sm);
   }
 
   .drop.all {

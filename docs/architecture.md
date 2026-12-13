@@ -268,7 +268,7 @@ AI 타일의 메신저 알림(턴 끝 · 실패 · 권한)도 같은 자리에�
 
 **브라우저 타일의 페이지는 GUI 프로세스의 WebView2 자식 창이다.** Tauri 웹뷰가 아니라 wry 로 직접 짓고(`build_as_child`), 페이지마다 우리
 호스트 HWND 아래 앱 창에 붙인다(`src-tauri/src/web_tile/` · UI 스레드 표). 세션 서버 · MCP 는 페이지를 모른다. 프런트는 자리 · 앞뒤 · 보이기를
-명령으로 보내고 사건 `web-tile` 로 상태를 받는다(`src/lib/web/` 순수 규칙 · `app/web-*.svelte.ts` 상태 · `WebView.svelte` 타일 하나).
+명령으로 보내고 사건 `web-tile` 로 상태를 받는다(`src/lib/web/` 순수 규칙 · `app/web-*.svelte.ts` 상태 · `WebTile.svelte` 타일 하나 · `WebView.svelte` 페이지 탭 하나).
 - **앞뒤(C안).** 페이지는 평소 앱 웹뷰 앞에 있다. 앱이 페이지 위에 그리는 동안(메뉴 · 대화 상자 · 말풍선 · 끌기)은 그 창의 페이지 전부를
   뒤로 보내고, 앱 바탕에 뚫은 투명 구멍(`clip-path`)으로 페이지가 보인다. 구멍 둘레의 틈은 페이지 바탕색으로 칠한다. 앞뒤를 정하는 곳은
   `app/web-layer.svelte.ts` 하나다.
@@ -290,7 +290,8 @@ AI 타일의 메신저 알림(턴 끝 · 실패 · 권한)도 같은 자리에�
   앱 웹뷰와 페이지는 모두 색 관리를 끄고 sRGB 로 고정한다(`--force-color-profile=srgb` —
   `instance::APP_BROWSER_ARGS` · `PAGE_BROWSER_ARGS`). WebView2 가 실행마다 색 관리를 달리 해서 사진과 진짜 페이지 색이 어긋났다.
   사진은 그 창의 메모리에만 있고 밖으로 나가지 않는다(`app/web-snaps.svelte.ts` · 가림막이 오르면 버림).
-- **링크는 문 하나**(`app/web-links.svelte.ts`)를 지나 설정 `[web] open_links` 를 따라 브라우저 타일 또는 외부 브라우저로 간다. 원격 창은
+- **링크는 문 하나**(`app/web-links.svelte.ts`)를 지나 설정 `[web] open_links` 를 따라 브라우저 타일 또는 외부 브라우저로 간다. 브라우저 타일로
+  가는 링크는 같은 탭에 열린 브라우저 타일이 있으면 그 페이지 탭으로 연다(`[web] reuse_tile` · 로컬 html 은 늘 새 타일). 원격 창은
   늘 그 기기의 브라우저다.
 - **테마와 바탕.** 페이지 프로필의 `prefers-color-scheme` 는 설정 `[web] page_theme`(기본 앱 테마 · 시스템 · 라이트 · 다크)을 따른다(판정
   `web/page-theme.ts` → `web_tile_theme`). 앱 바탕색은 페이지의 첫 문서가 뜨기 전에만 WebView2 기본 바탕으로 쓰고, 문서가 뜨면

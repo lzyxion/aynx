@@ -7,7 +7,7 @@
   import SftpBrowser from "$lib/SftpBrowser.svelte";
   import DocView from "$lib/DocView.svelte";
   import ImageView from "$lib/ImageView.svelte";
-  import WebView from "$lib/WebView.svelte";
+  import WebTile from "$lib/WebTile.svelte";
   import { noteImagePath } from "$lib/app/panes.svelte.js";
   import { DOC_ZOOM_DEFAULT } from "$lib/doc-zoom";
   import BranchGraph from "$lib/BranchGraph.svelte";
@@ -754,7 +754,13 @@
           {#if isRemote}
             <MirrorPlaceholder pane={item.pane} shown={item.shown} />
           {:else}
-            <WebView pane={item.pane} visible={item.visible} active={item.visible && item.focused} onnotice={notice} />
+            <WebTile
+              pane={item.pane}
+              visible={item.visible}
+              active={item.visible && item.focused}
+              onnotice={notice}
+              onclose={() => onclosepane?.(item.tab.id, item.pane.id)}
+            />
           {/if}
         {:else if item.pane.kind === "branches"}
           <!-- 빈 주소면 아무것도 그리지 않는다 — `{:else}` 로 떨어지면 터미널이 선다 -->
@@ -843,6 +849,8 @@
 
       {#if dc.dropTarget?.paneId === item.pane.id && preview === null}
         <DropOverlay preview={dc.dropTarget.preview} zone={dc.dropTarget.zone} />
+      {:else if dc.joinTarget?.paneId === item.pane.id}
+        <DropOverlay preview="all" box={dc.joinTarget.box} />
       {:else if dc.fileTarget?.paneId === item.pane.id}
         <DropOverlay preview="all" label={dropLabel(dc.fileTarget.label, item.pane.kind, tr, isRemote)} />
       {/if}
@@ -1079,21 +1087,22 @@
   }
   /*
    * 브라우저 타일 — 페이지가 선 동안(`.web-live`) 몸에는 아무것도 칠하지 않는다: 페이지가 뒤로 갈 때 앱 바탕의 구멍으로 비친다.
-   * 글래스 판(흐림 · 면)은 도구줄 높이(`--web-chrome-h`)까지만 깐다.
+   * 글래스 판(흐림 · 면)은 페이지 위 줄들 높이(`--web-chrome-h`)까지만 깐다 — 탭 줄(머리줄이 서면 머리줄) + 도구줄은 늘 서고,
+   * 북마크 바는 고른 페이지 탭의 데이터 속성으로 가른다(숨은 페이지 탭은 달지 않는다).
    */
   .pane-box.web {
     --web-bar-h: 35px;
+    --web-tabs-h: 30px;
     --web-bm-bar-h: 28px;
-    --web-chrome-h: var(--web-bar-h);
+    --web-top-h: calc(var(--web-tabs-h) + var(--web-bar-h));
+    --web-bm-on: 0px;
+    --web-chrome-h: calc(var(--web-top-h) + var(--web-bm-on));
   }
   .pane-box.web.headed {
-    --web-chrome-h: var(--tile-head-h);
+    --web-top-h: calc(var(--tile-head-h) + var(--web-bar-h));
   }
   .pane-box.web:has(:global([data-web-bookmarks-bar])) {
-    --web-chrome-h: calc(var(--web-bar-h) + var(--web-bm-bar-h));
-  }
-  .pane-box.web.headed:has(:global([data-web-bookmarks-bar])) {
-    --web-chrome-h: calc(var(--tile-head-h) + var(--web-bm-bar-h));
+    --web-bm-on: var(--web-bm-bar-h);
   }
   :global(:root[data-material="glass"]) .pane-box.glass-tile.web:has(:global(.web-live)) {
     background-color: transparent;

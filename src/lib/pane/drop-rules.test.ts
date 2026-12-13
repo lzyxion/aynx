@@ -12,6 +12,7 @@ import { FS_DRAG_TYPE } from "$lib/fs-drag";
 import { HOSTS_DRAG_TYPE } from "$lib/hosts";
 import { PANE_DRAG_TYPE, TAB_DRAG_TYPE, type PaneKind } from "$lib/session";
 import { TEAR_DRAG_TYPE } from "$lib/tear";
+import { WEB_TAB_DRAG_TYPE } from "$lib/web/tab-drag";
 import { translate } from "$lib/i18n/dict";
 
 // ---------------------------------------------------------------------------
@@ -33,6 +34,8 @@ describe("dragKind", () => {
     expect(dragKind([TAB_DRAG_TYPE])).toBe("tab");
     expect(dragKind([PANE_DRAG_TYPE])).toBe("pane");
     expect(dragKind(["Files"])).toBe("files");
+    expect(dragKind([WEB_TAB_DRAG_TYPE])).toBe("webtab");
+    expect(dragKind(["Files", WEB_TAB_DRAG_TYPE])).toBe("webtab");
   });
 
   it("남의 드래그와 빈 목록은 `null`", () => {
@@ -89,8 +92,8 @@ describe("isForeignDrag", () => {
 
 describe("dropPlan — 판정 표", () => {
   it("커서 아래에 타일이 없으면(분할선 위) 무엇이든 무동작", () => {
-    for (const kind of ["hosts", "fsfiles", "tab", "pane", "files"] as DragKind[]) {
-      const drag = { kind, foreign: false, sourceTabId: "t", sourcePaneId: "p" };
+    for (const kind of ["hosts", "fsfiles", "tab", "pane", "webtab", "files"] as DragKind[]) {
+      const drag = { kind, foreign: false, sourceTabId: "t", sourcePaneId: "p", webTabMovable: true };
       const plan = dropPlan(drag, on(null), "left");
       expect(plan.outcome).toBe("none");
       expect(plan.accept).toBe(false);
@@ -250,6 +253,37 @@ describe("dropPlan — 판정 표", () => {
       expect(
         dropPlan({ kind: "pane", foreign: true, sourcePaneId: "pane-1" }, on("ssh"), "top").outcome,
       ).toBe("adopt");
+    });
+  });
+
+  // ── 브라우저 타일의 페이지 탭 ─────────────────────────────────────────────
+  describe("페이지 탭", () => {
+    const drag = { kind: "webtab" as const, foreign: false, webTabMovable: true };
+
+    it.each<PaneKind>(["web", "ssh", "local", "doc", "chat"])("%s 타일 가장자리 → 새 브라우저 타일로 나눈다", (kind) => {
+      const plan = dropPlan(drag, on(kind), "bottom");
+      expect(plan.outcome).toBe("webtab");
+      expect(plan.accept).toBe(true);
+      expect(plan.effect).toBe("move");
+      expect(plan.preview).toBe("zone");
+      expect(plan.split).toEqual({ dir: "col", side: "after" });
+    });
+
+    it("자기 타일 위도 나눈다 — 출처 id 를 보지 않는다", () => {
+      expect(dropPlan({ ...drag, sourcePaneId: "pane-1" }, on("web"), "left").outcome).toBe("webtab");
+    });
+
+    it("옮길 수 없는 탭(빈 탭 · 원격 창)은 받지 않는다", () => {
+      expect(dropPlan({ ...drag, webTabMovable: false }, on("ssh"), "left").outcome).toBe("none");
+      expect(dropPlan({ kind: "webtab", foreign: false }, on("ssh"), "left").accept).toBe(false);
+    });
+
+    it("오케스트레이션 탭은 받지 않는다", () => {
+      expect(dropPlan(drag, { ...on("ssh"), orch: true }, "left").outcome).toBe("none");
+    });
+
+    it("시작 타일은 상자 전체 미리보기", () => {
+      expect(dropPlan(drag, on("start"), "left").preview).toBe("all");
     });
   });
 

@@ -1027,6 +1027,15 @@ node scripts/dev/run-harness.mjs web-bookmarks-harness.mjs <outdir> --size 1280x
 # <outdir>/web-bookmark-toggle.png · web-bookmarks-list.png · web-bookmarks-suggest.png · web-bookmarks-icons.png · web-bookmarks-menu.png · web-bookmarks-drag.png · web-bookmarks-bar-drag.png
 ```
 
+## web-tabs-harness.mjs — 브라우저 타일 페이지 탭
+
+페이지 없이 앱 쪽만 본다(스텁 · 사건은 `web-bookmarks-harness.mjs` 와 같다). 빈 타일(탭 줄 없음 · 도구줄 맨 앞 +) · + → 머리줄의 탭 줄 · 주소 칸은 아랫줄 · 새 탭 주소 칸 포커스 · 명세 `tabs` · `at` · 제목 반영 · 탭 전환(숨은 페이지 `web_tile_sink` → `web_tile_visible false` · 이미 연 탭은 다시 열지 않음) · 단축키(`Ctrl+T` · `Ctrl+W` · `Alt+Shift+]` `[` — 끝에서 돈다, 주소 칸 · 탭 · 한 줄 도구줄에서) · ✕ 닫기(`web_tile_close` · 하나면 한 줄 · 마지막이면 빈 탭) · 우클릭 메뉴 넷(빈 탭이면 앞 둘 꺼짐 · Esc · 옆 타일로 빼기 · 복제 · 다른 탭 닫기 · 닫기) · 끌어 순서(합성 `DragEvent` + `DataTransfer`) · 넉넉하면 제목 · 상한 24(토스트 · 아이콘만 · 넘치지 않음) · 새 창 사건(같은 타일 새 탭 · 꽉 차면 옆 타일 · 로컬 파일은 버림) · 좁은 타일(~400px, 뷰포트 덮어쓰기) · 배치 저장 → 다시 읽기(sessionStorage `h.ws` — 탭 수 · 고른 탭 · 열기는 고른 탭 하나 · 처음 고르는 탭만 그때 연다) · 콘솔 오류 0.
+
+```bash
+node scripts/dev/run-harness.mjs web-tabs-harness.mjs <outdir> --size 1280x860
+# <outdir>/tabs-1.png · tabs-2.png · tabs-many.png · tabs-menu.png · tabs-two-tiles.png · tabs-narrow.png · tabs-24.png
+```
+
 ## dock-favorites-mirror-harness.mjs — 원격 창의 하단 독 즐겨찾기 = 메인 PC 목록
 
 원격 창 흉내로 뜨고 스텁 `mirror_get` · 이벤트 `mirror-layout` 으로 실제 받기 길을 지난다(`app/mirror` → `followHomeFavorites`). 독은 고정(핀)으로 띄운다. 메인 PC 순서 · 못 찾은 칸 · 고치는 입구 없음(우클릭 · `Alt+→` · 끌기) · 메인 PC 변경 · 칸 없음 · 빈 목록 · 누르면 열기 · 다시 읽어도 마지막 값, 끝에 메인 PC 창 흉내로 `mirror_publish` 재발행을 본다.

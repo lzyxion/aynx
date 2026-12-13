@@ -245,6 +245,7 @@ class SettingsStore {
   fileDefaultView = $derived<FileView>(migrateFileView(this.current.files.default_view) ?? DEFAULT_FILE_VIEW);
   fileAutoRefresh = $derived(this.current.files.auto_refresh ?? true);
   webLinkTarget = $derived<WebLinkTarget>(this.current.web.open_links === "external" ? "external" : DEFAULT_WEB_LINK_TARGET);
+  webReuseTile = $derived(this.current.web.reuse_tile ?? true);
   webSearchEngine = $derived<SearchEngine>(
     (known(this.current.web.search_engine, WEB_SEARCH_ENGINES) as SearchEngine | undefined) ?? DEFAULT_WEB_SEARCH_ENGINE,
   );

@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Webview};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use webview2_com::{ClearBrowsingDataCompletedHandler, ContentLoadingEventHandler};
+use webview2_com::{ClearBrowsingDataCompletedHandler, ContentLoadingEventHandler, TrySuspendCompletedHandler};
 use windows::core::{w, Interface, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
@@ -93,6 +93,8 @@ struct Page {
     committed: Rc<Cell<bool>>,
     /// 명령이 이 페이지를 로컬 html 로 연 적이 있다(끄지 않는다). 탐색 처리기와 함께 쥐고, 켜졌으면 페이지가 로컬 html 로 갈 수 있다.
     local: Rc<Cell<bool>>,
+    /// 개발자 도구를 연 적이 있다 — 닫힘을 알 길이 없어 그 뒤로는 재우지 않는다(재우면 도구 창도 멈춘다).
+    inspected: Cell<bool>,
     _ctx: WebContext,
 }
 
@@ -374,6 +376,7 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
         look,
         committed: Rc::default(),
         local,
+        inspected: Cell::new(false),
         _ctx: ctx,
     };
     // SAFETY: UI 스레드 — 방금 지은 페이지의 COM 객체다.
@@ -546,6 +549,8 @@ pub(super) fn visible(owner: &str, id: &str, visible: bool) -> Result<bool, Stri
             unsafe {
                 let _ = ShowWindow(hwnd(p.host), SW_SHOWNA);
             }
+            // 보이면 저절로 깨지만 먼저 깨워 둔다(WebView2 예제의 순서 — Resume 뒤 IsVisible)
+            wake(&p.core);
             p.wv.set_visible(true).map_err(|e| e.to_string())?;
             Ok(false)
         } else {
@@ -565,12 +570,15 @@ pub(super) fn navigate(owner: &str, id: &str, url: &str) -> Result<(), String> {
         if url::local_page(url) {
             p.local.set(true);
         }
+        wake(&p.core);
         p.wv.load_url(url).map_err(|e| e.to_string())
     })
 }
 
 pub(super) fn history(owner: &str, id: &str, action: HistoryAction) -> Result<(), String> {
     page(owner, id, |p| {
+        // 문서가 자동으로 깨운다고 적은 것은 Navigate 뿐이다
+        wake(&p.core);
         // SAFETY: UI 스레드 — 페이지의 코어.
         unsafe {
             match action {
@@ -613,6 +621,10 @@ pub(super) fn set_zoom(owner: &str, id: &str, factor: f64) -> Result<f64, String
 pub(super) fn read_bg(owner: &str, id: &str, tx: tokio::sync::oneshot::Sender<String>) -> Result<(), String> {
     let tx = Mutex::new(Some(tx));
     page(owner, id, move |p| {
+        // 재운 페이지는 깨우지 않는다 — 숨은 채 깨면 다시 재울 때까지 깬 채 남는다. 프런트가 다시 보일 때 읽는다.
+        if is_suspended(&p.core) {
+            return Err(tr!(ko: "재운 페이지입니다", en: "The page is suspended"));
+        }
         p.wv
             .evaluate_script_with_callback(BG_JS, move |raw| {
                 if let Some(tx) = tx.lock().ok().and_then(|mut t| t.take()) {
@@ -710,7 +722,12 @@ pub(super) fn has_page(owner: &str, id: &str) -> bool {
 /// 페이지 프로필(모든 페이지 · 팝업이 같이 쓴다)의 사이트 데이터를 WebView2 에 지우게 한다 — 답은 `tx` 로. 열린 페이지가 없으면 `false`
 /// (부른 쪽이 프로필 폴더를 지운다).
 pub(super) fn clear_data(tx: tokio::sync::oneshot::Sender<Result<(), String>>) -> Result<bool, String> {
-    let Some(core) = read(|t| t.all().next().map(|(_, p)| p.core.clone()))? else {
+    // 프로필 일이라 어느 페이지든 되지만, 재운 페이지에서 될지는 문서에 없어 깬 페이지를 먼저 고른다
+    let pick = |t: &Table<Page>| {
+        let first = t.all().next().map(|(_, p)| p.core.clone());
+        t.all().map(|(_, p)| &p.core).find(|c| !is_suspended(c)).cloned().or(first)
+    };
+    let Some(core) = read(pick)? else {
         return Ok(false);
     };
     // SAFETY: UI 스레드 — 페이지의 코어.
@@ -755,8 +772,64 @@ pub(super) fn focus_app(webview: &Webview) -> Result<(), String> {
 }
 
 pub(super) fn devtools(owner: &str, id: &str) -> Result<(), String> {
-    // SAFETY: UI 스레드 — 페이지의 코어.
-    page(owner, id, |p| unsafe { p.core.OpenDevToolsWindow() }.map_err(com))
+    page(owner, id, |p| {
+        p.inspected.set(true);
+        wake(&p.core);
+        // SAFETY: UI 스레드 — 페이지의 코어.
+        unsafe { p.core.OpenDevToolsWindow() }.map_err(com)
+    })
+}
+
+/// 재웠는가(`IsSuspended`) — 이 기능이 없는 런타임이면 `false`.
+fn is_suspended(core: &ICoreWebView2) -> bool {
+    let mut s = BOOL::default();
+    // SAFETY: UI 스레드 — 페이지의 코어. 값을 읽기만 한다.
+    core.cast::<ICoreWebView2_3>().is_ok_and(|c| unsafe { c.IsSuspended(&mut s) }.is_ok() && s.as_bool())
+}
+
+/// 재운 페이지를 깨운다(`Resume`) — 깬 페이지에는 아무것도 하지 않는다.
+fn wake(core: &ICoreWebView2) {
+    if is_suspended(core) {
+        // SAFETY: UI 스레드 — 페이지의 코어.
+        let _ = core.cast::<ICoreWebView2_3>().map(|c| unsafe { c.Resume() });
+    }
+}
+
+/// 숨은 페이지를 재운다(WebView2 `TrySuspend` — Edge 의 절전 탭). 돌려주는 값 = 요청을 걸었는가 — 걸었으면 결과(`isSuccessful`)는 `tx` 로
+/// 온다. 다시 보이면(`visible`) 깬다.
+/// 경고: 보이는 페이지(컨트롤러 `IsVisible`)에는 TrySuspend 가 `ERROR_INVALID_STATE` 로 실패한다 — 가라앉기만 한 페이지도 보이는 채다.
+pub(super) fn suspend(owner: &str, id: &str, tx: tokio::sync::oneshot::Sender<bool>) -> Result<bool, String> {
+    page(owner, id, move |p| {
+        if p.inspected.get() {
+            return Ok(false);
+        }
+        // SAFETY: UI 스레드 — 페이지의 컨트롤러 · 코어.
+        unsafe {
+            let mut shown = BOOL::default();
+            p.ctl.IsVisible(&mut shown).map_err(com)?;
+            if shown.as_bool() {
+                return Ok(false);
+            }
+            let Ok(core3) = p.core.cast::<ICoreWebView2_3>() else { return Ok(false) };
+            if is_suspended(&p.core) {
+                let _ = tx.send(true);
+                return Ok(true);
+            }
+            // 프런트도 거르지만 소리 사건이 오기 전일 수 있다
+            let mut playing = BOOL::default();
+            if let Ok(core8) = p.core.cast::<ICoreWebView2_8>() {
+                if core8.IsDocumentPlayingAudio(&mut playing).is_ok() && playing.as_bool() {
+                    return Ok(false);
+                }
+            }
+            let done = TrySuspendCompletedHandler::create(Box::new(move |r, ok| {
+                let _ = tx.send(r.is_ok() && ok);
+                Ok(())
+            }));
+            core3.TrySuspend(&done).map_err(com)?;
+        }
+        Ok(true)
+    })
 }
 
 /// 돌려주는 값 = 닫은 페이지가 포커스를 쥐고 있었는가.

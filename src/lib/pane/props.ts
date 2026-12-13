@@ -59,12 +59,14 @@ export interface PaneHostProps {
   ontearstart?: (paneId: string) => number | null;
   ontearoutpane?: (screenX: number, screenY: number) => void;
   ontearrefused?: () => void;
+  /** `then` — 들인 타일 id 로 이어서 할 일(브라우저 타일 합치기) */
   ontearmergeinto?: (
     token: number,
     targetTabId: string,
     targetPaneId: string,
     dir: SplitDir,
     side: PaneSide,
+    then?: (paneIds: string[]) => void,
   ) => void;
   /** `dragDropEnabled: false` 라 파일은 Tauri 이벤트가 아니라 웹 표준 DnD 의 `File` 로 온다(경로가 아니다) */
   onfiledrop?: (tabId: string, paneId: string, files: File[]) => void;

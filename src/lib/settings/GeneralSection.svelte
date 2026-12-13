@@ -14,6 +14,7 @@
     setFileAutoRefresh,
     FILE_VIEWS,
     setWebLinkTarget,
+    setWebReuseTile,
     WEB_LINK_TARGETS,
     setWebSearchEngine,
     WEB_SEARCH_ENGINES,
@@ -268,6 +269,16 @@
         value={settings.webLinkTarget}
         onpick={setWebLinkTarget}
       />
+    {/snippet}
+  </SettingRow>
+  <!-- 외부 브라우저 설정이어도 끄지 않는다 — Ctrl+Shift+클릭 · 포워딩의 브라우저 타일 단추는 여전히 타일로 간다 -->
+  <SettingRow
+    id="web-reuse-tile"
+    label={t("settings.general.web_reuse.label")}
+    tip={tipOf(t("settings.general.web_reuse.summary"), t("settings.general.web_reuse.note"))}
+  >
+    {#snippet control()}
+      <Toggle id="web-reuse-tile" checked={settings.webReuseTile} onchange={setWebReuseTile} />
     {/snippet}
   </SettingRow>
   <SettingRow

@@ -296,6 +296,7 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     a.web.open_links === b.web.open_links &&
     a.web.search_engine === b.web.search_engine &&
     a.web.page_theme === b.web.page_theme &&
+    a.web.reuse_tile === b.web.reuse_tile &&
     a.dock.layout === b.dock.layout &&
     a.plans.exec_sort === b.plans.exec_sort &&
     a.updates.auto_check === b.updates.auto_check &&
@@ -500,6 +501,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       open_links: webLinkSetting((src.web ?? {}).open_links),
       search_engine: webSearchSetting((src.web ?? {}).search_engine),
       page_theme: webPageThemeSetting((src.web ?? {}).page_theme),
+      reuse_tile: typeof (src.web ?? {}).reuse_tile === "boolean" ? (src.web ?? {}).reuse_tile : undefined,
     },
     dock: { layout: known((src.dock ?? {}).layout, DOCK_LAYOUTS) },
     plans: { exec_sort: known((src.plans ?? {}).exec_sort, EXEC_SORTS) },

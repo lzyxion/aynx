@@ -618,8 +618,8 @@
         ontearstart={startPaneTear}
         ontearoutpane={(x, y) => void tearOutPane(x, y)}
         ontearrefused={noticeTearRefused}
-        ontearmergeinto={(token, tabId, paneId, dir, side) =>
-          void mergeTearInto(token, tabId, paneId, dir, side)}
+        ontearmergeinto={(token, tabId, paneId, dir, side, then) =>
+          void mergeTearInto(token, tabId, paneId, dir, side, then)}
         onfiledrop={dropFiles}
         onfspaste={pasteFsDrag}
         oneditremote={openRemoteEdit}

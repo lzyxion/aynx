@@ -1,5 +1,5 @@
 //! 브라우저 타일 페이지의 새 창 — 사람이 연 것만 받는다(팝업 차단). 기능 칸(위치 · 크기)이 없으면 사건 `newWindow`(프런트가 그 페이지
-//! 타일 옆에 새 브라우저 타일을 연다) · 있으면 **작은 OS 창**(OAuth 로그인 등). 불변은 부모(`web_tile.rs`) 머리말 — 팝업도 같다.
+//! 타일의 새 페이지 탭으로 연다 — 꽉 찼으면 옆의 새 브라우저 타일) · 있으면 **작은 OS 창**(OAuth 로그인 등). 불변은 부모(`web_tile.rs`) 머리말 — 팝업도 같다.
 //!
 //! - wry 의 새 창 처리기는 지연(deferral)을 잡고 우리 클로저를 **사건이 끝난 뒤** UI 스레드에 올린다(`dispatch_handler`) — 그래서 그 안에서
 //!   웹뷰를 지어도 교착이 없다. wry 는 `IsUserInitiated` 를 주지 않아 우리 처리기(`hook::watch_new_windows`)가 같은 사건에서 적어 두고
@@ -63,7 +63,7 @@ pub(super) enum Verdict {
     Deny,
     /// 주소 문(`url.rs`)이 막는 주소 — 사건 `blocked`.
     Blocked,
-    /// 옆에 새 브라우저 타일 — 사건 `newWindow`.
+    /// 그 타일의 새 페이지 탭 — 사건 `newWindow`.
     Tile,
     /// 작은 OS 창.
     Popup,
@@ -625,7 +625,7 @@ mod tests {
         assert_eq!(verdict(false, true, false, 0), Verdict::Deny, "스크립트가 혼자 연 창은 막는다");
         assert_eq!(verdict(false, true, true, 0), Verdict::Deny);
         assert_eq!(verdict(true, false, true, 0), Verdict::Blocked, "주소 문이 먼저다");
-        assert_eq!(verdict(true, true, false, 0), Verdict::Tile, "기능 칸 없음 = 옆 타일");
+        assert_eq!(verdict(true, true, false, 0), Verdict::Tile, "기능 칸 없음 = 새 페이지 탭");
         assert_eq!(verdict(true, true, true, 0), Verdict::Popup, "위치 · 크기 = 작은 OS 창");
         assert_eq!(verdict(true, true, true, POPUP_MAX), Verdict::Deny);
         assert_eq!(verdict(true, true, false, POPUP_MAX), Verdict::Tile, "타일은 팝업 수와 상관없다");

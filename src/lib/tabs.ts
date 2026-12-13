@@ -16,6 +16,7 @@ import {
   newChatTilePane,
   newQueryPane,
   newWebPane,
+  newWebPaneOf,
   canonQueryTabs,
   storedRowLimit,
   type QueryScript,
@@ -607,7 +608,7 @@ function basePaneFrom(leaf: SavedLeaf, deferSsh: boolean, firstRun: boolean): Pa
     case "query":
       return newQueryPane(leaf.query ?? { connId: "" });
     case "web":
-      return newWebPane(leaf.web?.url ?? "", leaf.web?.title);
+      return leaf.web ? newWebPaneOf(leaf.web) : newWebPane();
     default:
       return newStartPane();
   }

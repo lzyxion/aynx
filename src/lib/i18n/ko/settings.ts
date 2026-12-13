@@ -210,6 +210,9 @@ export const settings = {
   "general.web_links.note": "Ctrl+Shift+클릭이나 우클릭 메뉴로 다른 쪽에서 엽니다.",
   "general.web_links.option.tile": "브라우저 타일",
   "general.web_links.option.external": "외부 브라우저",
+  "general.web_reuse.label": "열린 브라우저 타일에 페이지 탭으로 열기",
+  "general.web_reuse.summary": "같은 탭에 브라우저 타일이 있으면 새 타일을 만들지 않습니다.",
+  "general.web_reuse.note": "외부 브라우저로 여는 설정이어도 Ctrl+Shift+클릭 · 포트 포워딩 단추로 브라우저 타일에 열 때 따릅니다.",
   "general.web_search.label": "검색 엔진",
   "general.web_search.summary": "브라우저 타일 주소 칸에 주소가 아닌 글을 치면 이 엔진으로 검색합니다",
   "general.web_search.note": "점 없는 이름(devbox)도 검색이 됩니다. http://devbox 처럼 쓰거나 포트를 붙여 엽니다.",
@@ -728,6 +731,10 @@ export const settings = {
   "keybinding.web-forward": "다음 페이지",
   "keybinding.web-bookmark": "북마크 추가/제거",
   "keybinding.web-bookmarks-bar": "북마크 바 토글",
+  "keybinding.web-new-tab": "새 페이지 탭",
+  "keybinding.web-close-tab": "페이지 탭 닫기",
+  "keybinding.web-next-tab": "다음 페이지 탭",
+  "keybinding.web-prev-tab": "이전 페이지 탭",
   // `workspace-1`…`workspace-9` 는 코드가 만드는 아홉 줄이라 키 하나로 받는다(id 는 그대로 `settings.toml` 의 키다).
   "keybinding.workspace": "탭 {n}로",
 

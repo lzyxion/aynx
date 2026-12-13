@@ -708,6 +708,18 @@ describe("③-4 — 트레이 · 메신저 작업안 결과", () => {
     expect(sameSettings(normalizeSettings({ files: { auto_refresh: false } }), emptySettings())).toBe(false);
   });
 
+  it("web.reuse_tile 은 끌 때만 파일에 남고(기본 켬) 정규화가 불리언만 받는다", () => {
+    const s = emptySettings();
+    expect(toPayload(s).web.reuse_tile).toBeUndefined();
+    s.web.reuse_tile = false;
+    expect(toPayload(s).web).toEqual({ reuse_tile: false });
+    s.web.reuse_tile = true;
+    expect(toPayload(s).web.reuse_tile).toBeUndefined();
+    expect(normalizeSettings({ web: { reuse_tile: false } }).web.reuse_tile).toBe(false);
+    expect(normalizeSettings({ web: { reuse_tile: "no" } }).web.reuse_tile).toBeUndefined();
+    expect(sameSettings(normalizeSettings({ web: { reuse_tile: false } }), emptySettings())).toBe(false);
+  });
+
   it("web.open_links 는 외부 브라우저일 때만 파일에 남고(기본 브라우저 타일) 모르는 값은 버린다", () => {
     const s = emptySettings();
     expect(toPayload(s).web).toEqual({});

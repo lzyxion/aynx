@@ -252,6 +252,8 @@ export interface WebPrefs {
   search_engine?: string;
   /** 안 정함 = 앱 테마 */
   page_theme?: string;
+  /** 안 정함 = 켬(같은 탭의 열린 브라우저 타일에 페이지 탭으로) */
+  reuse_tile?: boolean | null;
 }
 
 export interface DockPrefs {

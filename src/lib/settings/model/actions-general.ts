@@ -80,6 +80,10 @@ export function setWebLinkTarget(key: string) {
   settings.current.web.open_links = valid === DEFAULT_WEB_LINK_TARGET ? undefined : valid;
 }
 
+export function setWebReuseTile(on: boolean) {
+  settings.current.web.reuse_tile = on ? undefined : false;
+}
+
 export function setWebSearchEngine(key: string) {
   const valid = Object.hasOwn(WEB_SEARCH_ENGINES, key) ? key : DEFAULT_WEB_SEARCH_ENGINE;
   settings.current.web.search_engine = valid === DEFAULT_WEB_SEARCH_ENGINE ? undefined : valid;

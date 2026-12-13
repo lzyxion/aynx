@@ -9,6 +9,7 @@ import { parseOrchMark } from "$lib/orchestration/orch-tab";
 import { freshLaunchOf } from "$lib/agent-sessions";
 import { aiLineTakesMcpToken } from "$lib/pane-icons";
 import { newChatTileId } from "$lib/chat-tile/spec";
+import { parseWebSpec } from "$lib/web/spec";
 
 let tabSeq = 0;
 let paneSeq = 0;
@@ -175,6 +176,11 @@ export function newWebPane(url = "", title?: string): PaneSpec {
   const web: WebSpec = { url };
   if (title) web.title = title;
   return { id: nextPaneId(), kind: "web", web };
+}
+
+/** 페이지 탭까지 — 새 객체로 깊게 복사한다(원본과 나눠 들지 않게) */
+export function newWebPaneOf(spec: WebSpec): PaneSpec {
+  return { id: nextPaneId(), kind: "web", web: parseWebSpec(spec) };
 }
 
 export function newQueryPane(q: QuerySpec): PaneSpec {
@@ -410,7 +416,7 @@ export function clonePane(src: PaneSpec): PaneSpec {
   delete copy.lastCwd;
   // 새 객체로 — 나눠 들면 한쪽의 초안이 다른 쪽에 적힌다.
   if (copy.query) copy.query = { ...copy.query };
-  if (copy.web) copy.web = { ...copy.web };
+  if (copy.web) copy.web = { ...copy.web, ...(copy.web.tabs ? { tabs: copy.web.tabs.map((t) => ({ ...t })) } : {}) };
   // 새 서버 항목 · 새 대화 — 물려주면 두 타일이 한 채팅 · 한 대화를 잡는다(`agentLink` 와 같은 까닭).
   // 권한 · 협업 모드도 물려주지 않는다 — 복제본은 새 타일이라 권한은 그 CLI 의 마지막 모드로 서고(`splitActive` 가 싣는다) 계획은 싣지 않는다.
   if (copy.chat) {

@@ -24,6 +24,19 @@ import { endTear, foreignTearToken, outsideWindow, pendingTear, TEAR_DRAG_TYPE }
 import { broadcastInput } from "$lib/sync.svelte.js";
 import { tabOfPane } from "$lib/app/tabs.svelte.js";
 import { isOrchTab } from "$lib/orchestration/orch-tab";
+import {
+  mergeWebTileInto,
+  moveWebTabBeside,
+  moveWebTabInto,
+  takeWebPaneDrop,
+  webPaneDragOn,
+  webPaneTabsOf,
+  webSoleTileOfTab,
+  webTabDrag,
+} from "$lib/app/web-tab-drag.svelte.js";
+import { webTileHandle } from "$lib/app/web-tabs.svelte.js";
+import { WEB_PANE_DRAG_TYPE, webStripDrop } from "$lib/web/tab-drag";
+import { MAX_WEB_TABS } from "$lib/web/spec";
 
 export interface DropHost
   extends Pick<
@@ -57,6 +70,8 @@ function paneUnder(ev: DragEvent): { tabId: string; id: string; rect: DOMRect } 
 export class DropController {
   #h: DropHost;
   #snapshot: DropSnapshotItem[] | null = null;
+  /** 브라우저 타일 머리줄의 탭 줄 · 도구 자리(스냅숏과 함께 찍는다) — 나누기 미리보기가 타일을 밀어내면 머리줄이 커서 밑을 떠난다 */
+  #heads: { id: string; owner: DOMRect; strip: DOMRect | null; tools: DOMRect | null }[] = [];
 
   dropTarget = $state<{
     tabId: string;
@@ -75,6 +90,12 @@ export class DropController {
     label: DropLabelKind;
   } | null>(null);
 
+  /** 페이지 탭 · 브라우저 타일을 받는 브라우저 타일의 머리줄 도구 자리 강조 — `box` 는 타일 상자 안 좌표 */
+  joinTarget = $state<{
+    paneId: string;
+    box: { left: number; top: number; width: number; height: number };
+  } | null>(null);
+
   constructor(h: DropHost) {
     this.#h = h;
   }
@@ -82,19 +103,81 @@ export class DropController {
   /** 탭 · 독에서 시작한 dragend 도 이 문을 쓴다 */
   clearTargets = () => {
     this.#snapshot = null;
+    this.#heads = [];
     this.dropTarget = null;
     this.fileTarget = null;
+    this.joinTarget = null;
   };
+
+  /** 이 브라우저 타일이 끄는 페이지 탭 · 타일 · 앱 탭을 페이지 탭으로 받는가 */
+  #accepts(kind: "webtab" | "pane" | "tab", id: string, types: readonly string[] | undefined): boolean {
+    if (this.#h.kindById.get(id) !== "web") return false;
+    if (kind !== "webtab") return webPaneDragOn(types, id);
+    const handle = webTileHandle(id);
+    const locked = this.#h.boxes.some((b) => b.pane.id === id && isOrchTab(b.tab));
+    return handle !== null && webStripDrop(webTabDrag(), { paneId: id, count: handle.isFull() ? MAX_WEB_TABS : 1, locked }) === "accept";
+  }
+
+  /** 머리줄 도구 자리 강조 — `r` · `o` 는 같은 때의 도구 자리 · 타일 상자(밀려나 있어도 상자 안 좌표는 같다) */
+  #join(id: string, r: DOMRect, o: DOMRect): boolean {
+    const owner = this.#h.host?.querySelector<HTMLElement>(`[data-pane="${CSS.escape(id)}"]`) ?? null;
+    if (!owner) return false;
+    const box = { left: r.left - o.left - owner.clientLeft, top: r.top - o.top - owner.clientTop, width: r.width, height: r.height };
+    const j = this.joinTarget;
+    if (j?.paneId !== id || j.box.left !== box.left || j.box.top !== box.top || j.box.width !== box.width || j.box.height !== box.height) {
+      this.joinTarget = { paneId: id, box };
+    }
+    return true;
+  }
+
+  /**
+   * 페이지 탭 · 브라우저 타일이 머리줄 위 — 탭 줄(`[data-web-tab-drop]`)은 `WebTile` 이 스스로 받으니 비켜서고(`"yield"`), 탭 줄 밖의
+   * 도구 자리면 그 타일에 넣는다(`"join"`). 탭 줄이 쉬던 자리인데 탭 줄이 밀려나 있으면 `"rest"`. 나머지는 타일 끌기와 같은 나누기 판정으로(`null`).
+   * 타일 · 앱 탭 끌기는 받는 타일만 비켜선다 — 자기 타일 · 꽉 찬 타일의 머리줄은 지금처럼 나누기 판정이다.
+   */
+  #webHead(ev: DragEvent, kind: "webtab" | "pane" | "tab"): "yield" | "rest" | "join" | null {
+    const el = ev.target instanceof Element ? ev.target : null;
+    if (el === null) return null;
+    const types = ev.dataTransfer?.types;
+    const accepts = (id: string): boolean => this.#accepts(kind, id, types);
+    const strip = el.closest("[data-web-tab-drop]");
+    if (strip) {
+      const id = strip.closest<HTMLElement>("[data-pane]")?.dataset.pane;
+      return kind === "webtab" || (id !== undefined && accepts(id)) ? "yield" : null;
+    }
+    const live = el.closest<HTMLElement>("[data-pane-tools]");
+    // 머리줄이 커서 밑에 없으면(미리보기가 밀어냈다) 끌기 시작 때의 자리로 본다
+    const inside = (r: DOMRect | null): boolean =>
+      r !== null && ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom;
+    const spot = live ? null : (this.#heads.find((h) => inside(h.strip) || inside(h.tools)) ?? null);
+    if (spot !== null && inside(spot.strip)) return kind === "webtab" || accepts(spot.id) ? "rest" : null;
+    const id = live?.dataset.paneTools ?? spot?.id;
+    if (!id || !accepts(id)) return null;
+    const owner = this.#h.host?.querySelector<HTMLElement>(`[data-pane="${CSS.escape(id)}"]`) ?? null;
+    if (!owner) return null;
+    const ok = live ? this.#join(id, live.getBoundingClientRect(), owner.getBoundingClientRect()) : this.#join(id, spot!.tools!, spot!.owner);
+    return ok ? "join" : null;
+  }
 
   #captureSnapshot(): DropSnapshotItem[] {
     const visible = new Set(this.#h.boxes.filter((b) => b.visible).map((b) => b.pane.id));
     const snapshot: DropSnapshotItem[] = [];
+    this.#heads = [];
     for (const owner of this.#h.host?.querySelectorAll<HTMLElement>("[data-pane]") ?? []) {
       const id = owner.dataset.pane;
       const tabId = owner.dataset.tab;
       if (!id || !tabId || !visible.has(id)) continue;
       const rect = owner.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) snapshot.push({ id, tabId, rect });
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      snapshot.push({ id, tabId, rect });
+      if (this.#h.kindById.get(id) === "web") {
+        this.#heads.push({
+          id,
+          owner: rect,
+          strip: owner.querySelector("[data-web-tab-drop]")?.getBoundingClientRect() ?? null,
+          tools: owner.querySelector("[data-pane-tools]")?.getBoundingClientRect() ?? null,
+        });
+      }
     }
     return snapshot;
   }
@@ -103,7 +186,30 @@ export class DropController {
     const types = ev.dataTransfer?.types;
     const kind = dragKind(types);
     if (kind === null) return;
-    const splitDrag = kind === "hosts" || kind === "tab" || kind === "pane";
+    if (kind === "webtab" || kind === "pane" || kind === "tab") {
+      const head = this.#webHead(ev, kind);
+      if (head !== null) {
+        // 탭 줄에 놓으면 끌던 탭 · 타일이 사라져 `dragend` 가 오지 않을 수 있다 — 스냅숏까지 여기서 걷는다
+        if (head === "yield") {
+          this.clearTargets();
+          return;
+        }
+        // 탭 줄이 제자리로 돌아오게 미리보기만 걷는다 — 돌아오면 탭 줄이 스스로 받는다
+        if (head === "rest") {
+          this.dropTarget = null;
+          this.fileTarget = null;
+          this.joinTarget = null;
+          return;
+        }
+        this.dropTarget = null;
+        this.fileTarget = null;
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+        return;
+      }
+      this.joinTarget = null;
+    }
+    const splitDrag = kind === "hosts" || kind === "tab" || kind === "pane" || kind === "webtab";
     if (splitDrag && this.#snapshot === null) this.#snapshot = this.#captureSnapshot();
     // 파일 타일 트리의 줄(`[data-inner-drop-files]`)은 놓인 파일을 그 줄의 폴더로 받는다 — 양보하지 않으면 하이라이트가 잔상으로 남는다
     // (docs/log/2026-09-25-file-tree-view.md)
@@ -134,6 +240,7 @@ export class DropController {
         foreign: isForeignDrag(types, kind, { tab: draggingTab(), pane: draggingPane() }),
         sourceTabId: draggingTab(),
         sourcePaneId: draggingPane(),
+        webTabMovable: webTabDrag()?.movable === true,
       },
       target,
       zone,
@@ -193,9 +300,32 @@ export class DropController {
   onDrop = (ev: DragEvent) => {
     const target = this.dropTarget;
     const files = this.fileTarget;
+    const join = this.joinTarget;
     this.clearTargets();
     const kind = dragKind(ev.dataTransfer?.types);
     if (kind === null) return;
+    // 이 창의 끌기만 — 출처 · 주소는 `dataTransfer` 가 아니라 이 창의 모듈 상태에 있다
+    if (kind === "webtab") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (join !== null) {
+        moveWebTabInto(join.paneId, MAX_WEB_TABS);
+        return;
+      }
+      if (!target) return;
+      const plan = dropPlan(
+        { kind, foreign: false, webTabMovable: webTabDrag()?.movable === true },
+        {
+          kind: target.kind,
+          tabId: target.tabId,
+          paneId: target.paneId,
+          orch: this.#h.boxes.some((b) => b.tab.id === target.tabId && isOrchTab(b.tab)),
+        },
+        target.zone,
+      );
+      if (plan.outcome === "webtab" && plan.split) moveWebTabBeside(target.tabId, target.paneId, plan.split.dir, plan.split.side);
+      return;
+    }
     // 엔터를 붙이지 않는다 — 붙여넣기이지 실행이 아니다(채팅 타일은 `attach` — 칩으로만 들어간다)
     if (kind === "fsfiles") {
       ev.preventDefault();
@@ -221,6 +351,13 @@ export class DropController {
     setDraggingPane(null);
     ev.preventDefault();
     ev.stopPropagation(); // 빈 화면용 드랍(= 새 탭)이 뒤이어 또 처리하지 않게
+    if (kind === "pane" || kind === "tab") {
+      const into = takeWebPaneDrop(ev) ?? (join !== null ? { paneId: join.paneId, at: MAX_WEB_TABS } : null);
+      if (into !== null) {
+        this.#mergeWebPane(ev.dataTransfer, kind, into.paneId, into.at);
+        return;
+      }
+    }
     if (!target) return;
 
     // 다른 창에서 왔는가를 번호로 확정하고 끌린 id 도 `dataTransfer` 에서 읽어 같은 판정에 넘긴다 (docs/log/2026-09-04-tear-merge-fixes.md)
@@ -259,6 +396,25 @@ export class DropController {
   };
 
   /**
+   * 브라우저 타일째 · 앱 탭째 머리줄에 — 다른 창의 것은 대상 옆에 들인 뒤 접는다(다 들어가지 않으면 옆 타일로 남는다).
+   * 앱 탭은 타일 하나짜리라 그 타일을 닫으면 앱 탭도 닫힌다(`closePaneNow`).
+   */
+  #mergeWebPane(dt: DataTransfer | null, kind: "pane" | "tab", paneId: string, at: number): void {
+    const token = foreignTearToken(dt);
+    if (token === null) {
+      const src = kind === "tab" ? webSoleTileOfTab(dt?.getData(TAB_DRAG_TYPE) || null) : (dt?.getData(PANE_DRAG_TYPE) ?? "");
+      // 끌던 타일 · 앱 탭이 닫혀 그 끌기의 `dragend` 가 오지 않을 수 있다
+      if (src !== null && mergeWebTileInto(src, paneId, at)) endTear();
+      return;
+    }
+    const tabId = this.#h.boxes.find((b) => b.pane.id === paneId)?.tab.id;
+    if (!dt?.types.includes(WEB_PANE_DRAG_TYPE) || tabId === undefined) return;
+    this.#h.ontearmergeinto?.(token, tabId, paneId, "row", "after", (ids) => {
+      if (ids.length === 1) mergeWebTileInto(ids[0]!, paneId, at);
+    });
+  }
+
+  /**
    * 헤더 안의 단추에서 시작한 드래그는 거절한다 — 누르려다 1px 흔들린 것을 드래그로 읽으면 타일이 엉뚱한 데로 날아간다.
    * 창 밖으로 나간 뒤에는 `dataTransfer` 를 못 건드리므로 tear 표식은 시작 때 미리 싣는다.
    */
@@ -285,6 +441,7 @@ export class DropController {
     dt.setData(PANE_DRAG_TYPE, id);
     const token = this.#h.ontearstart?.(id) ?? null;
     if (token !== null) dt.setData(TEAR_DRAG_TYPE, String(token));
+    if (token !== null && webPaneTabsOf(id) !== null) dt.setData(WEB_PANE_DRAG_TYPE, "1");
     dt.effectAllowed = "move";
   };
 

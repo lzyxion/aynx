@@ -395,6 +395,7 @@ export async function mergeTearInto(
   targetPaneId: string,
   dir: SplitDir,
   side: PaneSide,
+  then?: (paneIds: string[]) => void,
 ): Promise<void> {
   // 짐을 꺼내기 전에 확인한다 — 1회용 사서함을 연 뒤 꽂을 데가 없으면 그 탭은 어느 창에도 없이 사라진다
   if (!residentWindowTabs().some((t) => t.id === targetTabId && findPane(t.root, targetPaneId) !== null)) {
@@ -418,6 +419,7 @@ export async function mergeTearInto(
   focusPane(target.id, findFirstPane(incoming.root).id);
   selectTab(target.id);
   resumeWorkspaceSave();
+  then?.(moved);
 }
 
 export async function bootTear(): Promise<void> {

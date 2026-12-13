@@ -115,6 +115,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
 
 const PANES = importApp("app/panes.svelte.ts");
 const MARKS = importApp("app/web-bookmarks.svelte.ts");
+const FAVS = importApp("app/web-favicons.svelte.ts");
 
 const opens = () => ev(`JSON.stringify(window.__calls.filter(([c]) => c === 'web_tile_open').map(([, a]) => [a.id, a.url]))`).then(JSON.parse);
 const stored = () => ev(`localStorage.getItem('aynx:web-bookmarks')`).then((s) => JSON.parse(s ?? "null"));
@@ -156,13 +157,18 @@ const favicon = async (id, url, colour) => {
   })()`);
   await sleep(400);
 };
-/** 타일 머리줄 · 탭에 선 페이지 아이콘의 수 */
-const headIcons = () => ev(`JSON.stringify([document.querySelectorAll('.pane-head [data-pane-favicon]').length, document.querySelectorAll('.tab [data-pane-favicon]').length])`).then(JSON.parse);
+/** 타일 아이콘(앱 탭 · 세션 판 등이 쓰는 `paneFavicon`)이 선 브라우저 타일 수 · 앱 탭에 선 페이지 아이콘의 수 — 머리줄은 페이지 탭 줄이라 타일 아이콘을 그리지 않는다 */
+const headIcons = () =>
+  ev(`(async () => { const f = await ${FAVS}; const ids = [...document.querySelectorAll('.pane-box.web')].map((b) => b.dataset.pane); return JSON.stringify([ids.filter((id) => f.paneFavicon(id) !== null).length, document.querySelectorAll('.tab [data-pane-favicon]').length]); })()`).then(JSON.parse);
+/** 머리줄 페이지 탭 줄에 선 페이지 아이콘의 수 */
+const tabIcons = () => ev(`document.querySelectorAll('.pane-head .wt-ico img').length`);
 const iconOf = (url) => stored().then((l) => l.find((b) => b.url === url)?.icon ?? null);
 const focusedIsAddress = () => ev(`document.activeElement?.classList.contains('addr-input') === true`);
 const rightClick = (selector) =>
   ev(`(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
+    // 낮은 타일에서는 목록 줄이 스크롤 밖에 있다 — 그 자리를 누르면 메뉴가 화면 안으로 밀려 올라간다
+    el.scrollIntoView({ block: 'nearest' });
     const r = el.getBoundingClientRect();
     const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 60, clientY: r.top + 12 });
     el.dispatchEvent(e);
@@ -197,9 +203,9 @@ await shot("web-bookmark-toggle.png");
 await ev(`document.querySelector('[data-web-bookmark-toggle]').click()`);
 await sleep(200);
 check("② 다시 누르면 뺌", await stored(), []);
-check("② 아이콘이 오기 전 머리줄 · 탭은 지구본", await headIcons(), [0, 0]);
+check("② 아이콘이 오기 전 타일 · 앱 탭 · 머리줄 페이지 탭은 지구본", [await headIcons(), await tabIcons()], [[0, 0], 0]);
 await favicon(first, "https://example.com/", "#e5484d");
-check("② 머리줄 · 탭이 페이지 아이콘으로", await headIcons(), [1, 1]);
+check("② 타일 · 앱 탭 · 머리줄 페이지 탭이 페이지 아이콘으로", [await headIcons(), await tabIcons()], [[1, 1], 1]);
 await ev(`document.querySelector('[data-web-bookmark-toggle]').click()`);
 await sleep(200);
 check("② 다시 더함", (await stored()).length, 1);
@@ -252,7 +258,7 @@ check("④′ 이미 든 북마크에 아이콘이 든다", svelteIcon?.startsWi
 check("④′ 타일마다 제 아이콘", (await headIcons())[0], 2);
 await favicon(second, SVELTE, null);
 check("④′ 아이콘이 없어져도 담아 둔 것은 남는다", await iconOf(SVELTE), svelteIcon);
-check("④′ 같은 사이트의 새 문서 — 머리줄은 앞의 것을 잠깐 둔다", (await headIcons())[0], 2);
+check("④′ 같은 사이트의 새 문서 — 타일 아이콘은 앞의 것을 잠깐 둔다", (await headIcons())[0], 2);
 await favicon(second, SVELTE, "#f76b15");
 await sleep(1700);
 check("④′ 다시 오면 그대로 선다", (await headIcons())[0], 2);

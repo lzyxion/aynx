@@ -17,9 +17,10 @@ import {
   type Tr,
 } from "$lib/session";
 import { TEAR_DRAG_TYPE } from "$lib/tear";
+import { WEB_TAB_DRAG_TYPE } from "$lib/web/tab-drag";
 
-/** `null` = 남의 것 — 손대지 않는다 */
-export type DragKind = "hosts" | "fsfiles" | "tab" | "pane" | "files";
+/** `null` = 남의 것 — 손대지 않는다. `webtab` = 브라우저 타일의 페이지 탭 */
+export type DragKind = "hosts" | "fsfiles" | "tab" | "pane" | "webtab" | "files";
 
 /**
  * 내부 종류(`x-aynx-*`)를 `"Files"` 보다 먼저 본다 — 내부 드래그에도 브라우저가 `"Files"` 를 끼워 넣는 경우가 있어 타일 이동이 업로드로 오해받는다.
@@ -31,6 +32,7 @@ export function dragKind(types: readonly string[] | undefined | null): DragKind 
   if (types.includes(FS_DRAG_TYPE)) return "fsfiles";
   if (types.includes(TAB_DRAG_TYPE)) return "tab";
   if (types.includes(PANE_DRAG_TYPE)) return "pane";
+  if (types.includes(WEB_TAB_DRAG_TYPE)) return "webtab";
   if (types.includes("Files")) return "files";
   return null;
 }
@@ -60,7 +62,8 @@ export type DropOutcome =
   | "adopt"
   | "upload"
   | "attach"
-  | "paste";
+  | "paste"
+  | "webtab";
 
 export interface DropPlan {
   outcome: DropOutcome;
@@ -90,6 +93,8 @@ export interface DragCtx {
   /** 모르면 `null`·`""` — 무동작 */
   sourceTabId?: string | null;
   sourcePaneId?: string | null;
+  /** `webtab` — 끄는 페이지 탭을 다른 자리로 옮길 수 있는가(`web/tab-drag.ts` 의 `webTabMovable`) */
+  webTabMovable?: boolean;
 }
 
 const NONE: DropPlan = { outcome: "none", accept: false, effect: null, preview: "none", split: null };
@@ -151,6 +156,10 @@ export function dropPlan(drag: DragCtx, target: DropTarget, zone: DropZone): Dro
       if (src === null || src === "" || src === target.paneId) return NONE;
       return splitPlan("move", "move", target, zone);
     }
+
+    // 새 브라우저 타일로 나눈다 — 자기 타일도 된다(그 탭은 빠진다). 창을 넘지 않는다(tear 표식을 싣지 않는다)
+    case "webtab":
+      return drag.webTabMovable === true ? splitPlan("webtab", "move", target, zone) : NONE;
   }
 }
 

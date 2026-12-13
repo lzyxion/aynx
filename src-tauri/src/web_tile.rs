@@ -12,8 +12,8 @@
 //! - 갈 수 있는 주소는 `url.rs` 의 문 하나(http · https · about:blank · 사람이 연 로컬 html 은 로컬 html 을 연 타일 안에서만) — 막으면 사건 `blocked`.
 //!   사이트 권한 요청은 모두 거절 · 다운로드는
 //!   WebView2 기본(받기 폴더) · 실패한 이동은 Chromium 오류 페이지 그대로(사용자 결정) · 개발자 도구는 페이지 · 팝업에만.
-//! - **새 창은 사람이 연 것만**(`IsUserInitiated` + 그 순간의 실제 입력 — `popup::human`) — 기능 칸이 없으면 사건 `newWindow`(프런트가 옆
-//!   타일로), 있으면 작은 OS 창(`popup.rs`).
+//! - **새 창은 사람이 연 것만**(`IsUserInitiated` + 그 순간의 실제 입력 — `popup::human`) — 기능 칸이 없으면 사건 `newWindow`(프런트가 그
+//!   타일의 새 페이지 탭으로), 있으면 작은 OS 창(`popup.rs`).
 //!   팝업도 페이지와 같다: 같은 프로필 · IPC 처리기 · 커스텀 프로토콜 · 초기화 스크립트 없음 · 웹 메시지 끔 · 같은 주소 문 · 권한 거절.
 //!   WebView2 기본 팝업(`NewWindowResponse::Allow`)은 쓰지 않는다 — 그 창에는 이 규칙이 걸리지 않는다.
 //! - 명령은 부른 창(`webview.window()` 라벨)이 **연 페이지에만** 닿는다(`table.rs`). 원격 창은 모두 거절 — `remote/deny.rs` UNSUPPORTED 에
@@ -32,6 +32,8 @@
 //! - 앞으로 = `TAURI_DRAG_RESIZE_BORDERS` **바로 아래**(맨 위면 위쪽 크기 조절 띠가 죽는다) · 뒤로 = HWND_BOTTOM.
 //! - 가라앉힘(`web_tile_sink`) = 페이지 하나만 뒤로(숨기기 · 닫기 전에). 다시 보일 때까지 `web_tile_z(front)` 가 올리지 않고, 다른 페이지가
 //!   뒤로 갈 때는 그 밑에 다시 깐다(`z_steps`) — 위에 있으면 다른 페이지의 구멍으로 비친다.
+//! - 오래 숨은 페이지는 재운다(`web_tile_suspend` — WebView2 `TrySuspend`). 보이면 저절로 깨고, 숨은 채 페이지를 움직이는 이동 · 기록은
+//!   먼저 깨운다(`win.rs` `wake`) · 바탕색 읽기는 재운 페이지를 깨우지 않고 거절한다.
 //! - 창이 다시 활성화되면 wry 서브클래스가 앱 페이지로 포커스를 옮긴다 — 페이지가 쥐고 있었으면 80ms 뒤 돌려준다(WM_ACTIVATE).
 //! - 페이지가 키보드를 쥐면 앱 단축키는 `AcceleratorKeyPressed` 에서 가로채 사건 `key` 로 넘긴다 — 창마다 프런트가 보낸 조합만(`keys.rs`).
 //! - **찍기(`web_tile_snap`)에 `on_ui` 를 넣지 않는다** — 조작이 시작될 때 UI 스레드가 수십 ms 막혀 앞뒤 `on_ui` 가 찍기를 문(120ms)
@@ -85,7 +87,7 @@ pub(crate) const EVENT: &str = "web-tile";
 
 /// UI 스레드 일의 대답을 기다리는 한도 — 페이지 짓기(환경 · 컨트롤러 생성)가 가장 길다.
 const UI_TIMEOUT: Duration = Duration::from_secs(15);
-/// 페이지 바탕색 읽기(스크립트 한 줄)의 한도 — 바쁜 페이지가 막을 수 있다.
+/// 페이지 바탕색 읽기(스크립트 한 줄)의 한도 — 바쁜 페이지가 막을 수 있다. 재우기(`web_tile_suspend`)의 답도 이 한도로 기다린다.
 const EVAL_TIMEOUT: Duration = Duration::from_secs(3);
 /// 사이트 데이터 지우기(WebView2 `ClearBrowsingDataAll`)의 한도 — 캐시가 크면 오래 걸린다.
 const CLEAR_TIMEOUT: Duration = Duration::from_secs(60);
@@ -233,7 +235,7 @@ pub(crate) enum What {
         error_status: i32,
     },
     Focus { focused: bool },
-    /// 사람이 연 `target=_blank` · 기능 칸 없는 `window.open` — 프런트가 옆에 새 브라우저 타일을 연다(페이지는 opener 를 잃는다).
+    /// 사람이 연 `target=_blank` · 기능 칸 없는 `window.open` — 프런트가 그 타일의 새 페이지 탭으로 연다(페이지는 opener 를 잃는다).
     NewWindow { url: String },
     /// `browserExited` · `rendererExited` · `rendererUnresponsive` — 다시 읽지 않는다(프런트가 정한다).
     Crashed { reason: &'static str },
@@ -519,6 +521,19 @@ pub async fn web_tile_mute(app: AppHandle, webview: Webview, id: String, muted: 
     on_ui(&app, move || imp::set_muted(&owner, &id, muted)).await?
 }
 
+/// 오래 숨은 페이지를 재운다(WebView2 `TrySuspend` — 스크립트 타이머 · 애니메이션이 멈춘다). 돌려주는 값 = 재웠는가. 보이는 페이지 ·
+/// 소리를 내는 페이지 · 개발자 도구를 연 적 있는 페이지는 재우지 않는다(`false`). 다시 보이면 깬다(`web_tile_visible`).
+#[tauri::command]
+pub async fn web_tile_suspend(app: AppHandle, webview: Webview, id: String) -> Result<bool, String> {
+    let owner = owner_of(&webview)?;
+    checked_id(&id)?;
+    let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
+    if !on_ui(&app, move || imp::suspend(&owner, &id, tx)).await?? {
+        return Ok(false);
+    }
+    Ok(matches!(tokio::time::timeout(EVAL_TIMEOUT, rx).await, Ok(Ok(true))))
+}
+
 /// 페이지의 확대/축소 배율을 바꾼다(`0.25..=5.0`).
 #[tauri::command]
 pub async fn web_tile_zoom(app: AppHandle, webview: Webview, id: String, factor: f64) -> Result<f64, String> {
@@ -672,6 +687,9 @@ mod imp {
         Err(unsupported())
     }
     pub(super) fn set_zoom(_owner: &str, _id: &str, _factor: f64) -> Result<f64, String> {
+        Err(unsupported())
+    }
+    pub(super) fn suspend(_owner: &str, _id: &str, _tx: tokio::sync::oneshot::Sender<bool>) -> Result<bool, String> {
         Err(unsupported())
     }
     pub(super) fn close(_owner: &str, _id: &str) -> Result<bool, String> {

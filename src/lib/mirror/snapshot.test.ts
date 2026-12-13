@@ -58,6 +58,24 @@ describe("sanitizePane", () => {
     const broken = { id: "pane-9", kind: "query", query: { sql: "x" } } as unknown as PaneSpec;
     expect(sanitizePane(broken)).toEqual({ id: "pane-9", kind: "query" });
   });
+
+  it("keeps only the chosen page of a browser tile — other page tabs never leave", () => {
+    const web: PaneSpec = {
+      id: "pane-11",
+      kind: "web",
+      web: {
+        url: "https://b.com/",
+        title: "B",
+        tabs: [{ url: "https://secret.example/", title: "S" }, { url: "https://b.com/", title: "B" }],
+        at: 1,
+      },
+    };
+    const out = sanitizePane(web);
+    expect(out.web).toEqual({ url: "https://b.com/", title: "B" });
+    expect(JSON.stringify(out)).not.toContain("secret");
+    expect(out.web).not.toBe(web.web);
+    expect(sanitizePane({ id: "pane-12", kind: "web", web: { url: "" } }).web).toEqual({ url: "" });
+  });
 });
 
 function tab(id: string, root: TabSpec["root"], extra: Partial<TabSpec> = {}): TabSpec {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isHttpLink, linkIcon, linkMenuTarget, other, webLinkRoute, type WebLinkTarget } from "./links";
+import { isHttpLink, linkIcon, linkMenuTarget, other, pickReuseTile, sameWebPage, webLinkRoute, type WebLinkTarget } from "./links";
 
 const env = (setting: WebLinkTarget, remote = false) => ({ setting, remote });
 
@@ -34,6 +34,42 @@ describe("webLinkRoute — 웹 링크를 열 곳", () => {
   it("타일이 열 수 없는 주소(앱 호스트 · 너무 긴 주소)는 외부 브라우저로", () => {
     expect(webLinkRoute("http://tauri.localhost/x", {}, env("tile"))).toBe("external");
     expect(webLinkRoute(`https://a.com/${"x".repeat(17 * 1024)}`, {}, env("tile"))).toBe("external");
+  });
+});
+
+describe("pickReuseTile — 링크를 열 열린 브라우저 타일", () => {
+  const tiles = [
+    { id: "a", used: 3 },
+    { id: "b", used: 7 },
+    { id: "c", used: 7 },
+  ];
+
+  it("가장 최근에 쓴 것 · 같으면 앞의 것 · 하나면 그것", () => {
+    expect(pickReuseTile({}, true, tiles)).toBe("b");
+    expect(pickReuseTile({}, true, [{ id: "x", used: 0 }])).toBe("x");
+    expect(pickReuseTile({ reverse: true }, true, tiles)).toBe("b");
+  });
+
+  it("없거나 · 스위치가 꺼졌거나 · 새 타일을 고른 곳이면 새 타일", () => {
+    expect(pickReuseTile({}, true, [])).toBeNull();
+    expect(pickReuseTile({}, false, tiles)).toBeNull();
+    expect(pickReuseTile({ fresh: true, to: "tile" }, true, tiles)).toBeNull();
+  });
+});
+
+describe("sameWebPage — 같은 주소의 페이지 탭", () => {
+  it("URL 정규화 뒤 정확히 같을 때만(해시 포함)", () => {
+    expect(sameWebPage("https://A.com", "https://a.com/")).toBe(true);
+    expect(sameWebPage("https://a.com/x#h", "https://a.com/x#h")).toBe(true);
+    expect(sameWebPage("https://a.com/x#h", "https://a.com/x")).toBe(false);
+    expect(sameWebPage("https://a.com/x?q=1", "https://a.com/x")).toBe(false);
+    expect(sameWebPage("http://a.com/", "https://a.com/")).toBe(false);
+  });
+
+  it("빈 주소(빈 새 탭) · 깨진 주소는 어느 것과도 같지 않다", () => {
+    expect(sameWebPage("", "")).toBe(false);
+    expect(sameWebPage("", "https://a.com/")).toBe(false);
+    expect(sameWebPage("not a url", "not a url")).toBe(false);
   });
 });
 
