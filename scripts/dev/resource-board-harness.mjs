@@ -5,10 +5,10 @@
 //
 // 심어 두는 것: `resource_snapshot` 이 지난 10분 표본(2초 간격 · 이 PC 전체 32GB 중 18GB 안팎 · 타일 넷 — 하나는 메모리가 늘어남).
 // 보는 것: ① 차트 둘 다 선 셋(이 PC 전체 · 타일 합계 · 앱) ② 맨 위 칸 셋의 색 표시 · 범례 줄 없음 · 띠에 설명 글 없음
-// ③ 표 — 머리 줄 · 타일 묶음이 앱 묶음보다 위 · 줄마다 추이 선 ⑤ 예외 0. 축 글자는 uPlot 이 캔버스에 그려 DOM 으로 못 읽는다 — PNG 로 본다.
+// ③ 표 — 머리 줄 · 타일 묶음이 앱 묶음보다 위 · 줄마다 추이 선 ④ 폰 폭(390)에서 차트 카드 · 표가 카드 밖으로 넘치지 않음 ⑤ 예외 0. 축 글자는 uPlot 이 캔버스에 그려 DOM 으로 못 읽는다 — PNG 로 본다.
 // 표본은 **부팅이 끝난 뒤에만** 준다(`__resOn`) — 부팅 중에 표본이 하나라도 오면 이 스텁에서는 페이지가 멈춘다(10-27 · 이번 변경
 // 전 코드도 같음 · 원인 미확인 — 실제 앱에서 재현된 적은 없다).
-// PNG: `resources-dark.png` · `resources-light.png`.
+// PNG: `resources-dark.png` · `resources-light.png` · `resources-phone.png` · `resources-phone-table.png`.
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -129,6 +129,29 @@ console.log("capture:", await shot("resources-dark.png"));
 await ev(`document.documentElement.dataset.theme = 'light'`); await sleep(600);
 console.log("capture:", await shot("resources-light.png"));
 await ev(`delete document.documentElement.dataset.theme`); await sleep(200);
+
+// ── ④ 폰 폭 — 차트 카드 · 표가 옆으로 넘치지 않는다(12-14 · 고정 칸 합이 카드보다 넓었다) ─────────────
+await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+await sleep(1500);
+const spill = await ev(`(() => {
+  const board = document.querySelector('[data-resource-board]');
+  const out = [];
+  if (board.scrollWidth > board.clientWidth + 1) out.push('board ' + board.scrollWidth + '>' + board.clientWidth);
+  for (const card of board.querySelectorAll('.card')) {
+    const cr = card.getBoundingClientRect();
+    for (const el of card.querySelectorAll('.row > *, .u-wrap')) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.right > cr.right + 1) out.push((el.className?.baseVal ?? el.className) + ' ' + Math.round(r.right) + '>' + Math.round(cr.right));
+    }
+  }
+  return out;
+})()`);
+check(Array.isArray(spill) && spill.length === 0, `폰 폭에서 넘침 없음 (${JSON.stringify(spill).slice(0, 200)})`);
+console.log("capture:", await shot("resources-phone.png"));
+await ev(`document.querySelector('[data-resource-board] .rows').scrollIntoView({ block: 'end' })`); await sleep(300);
+console.log("capture:", await shot("resources-phone-table.png"));
+await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+await sleep(300);
 
 // ── ⑤ 예외 ─────────────────────────────────────────────────────────────────
 check(errors.length === 0, `예외 0 (${errors.slice(0, 3).join(" / ")})`);

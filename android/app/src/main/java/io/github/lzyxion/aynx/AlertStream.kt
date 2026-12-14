@@ -202,7 +202,7 @@ object AlertStream {
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aynx:alerts")
             ?.apply { acquire(RECEIVE_LOCK_MS) }
         try {
-            Notices.post(context, alert.title, alert.body)
+            Notices.post(context, alert.title, alert.body, Bridge.Open.of(alert.stream, alert.chat, alert.kind == "plan"))
         } finally {
             if (lock?.isHeld == true) lock.release()
         }

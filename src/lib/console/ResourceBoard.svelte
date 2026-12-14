@@ -124,7 +124,7 @@
   {@render nameCell(r)}
   <span class="num">{formatCpu(r.usage.cpu)}</span>
   <span class="num">{formatMem(r.usage.mem)}</span>
-  <svg class="spark" width={SPARK.w} height={SPARK.h} viewBox="0 0 {SPARK.w} {SPARK.h}" aria-hidden="true">
+  <svg class="spark" width={SPARK.w} height={SPARK.h} viewBox="0 0 {SPARK.w} {SPARK.h}" preserveAspectRatio="none" aria-hidden="true">
     <path d={sparkPath(usageTrend(ring, r.key, "mem"), SPARK.w, SPARK.h)} stroke={color} />
   </svg>
   <span class="tops">{r.tops.map(topLine).join(" · ")}</span>
@@ -237,6 +237,7 @@
 <style>
   /* `data-resource-board` · `.charts` 는 `dashboard-motion.ts` 의 `RISE_SELECTOR` 가 고른다 */
   .res-board {
+    container: res-board / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
@@ -301,7 +302,7 @@
 
   .charts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
     gap: var(--space-3);
   }
 
@@ -398,6 +399,7 @@
     stroke-width: 1.5;
     stroke-linejoin: round;
     stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
   }
 
   .num {
@@ -414,5 +416,32 @@
     margin: var(--space-2) 0;
     font-size: var(--t-sm);
     color: var(--fg-2);
+  }
+
+  /* 폰 폭 — 고정 칸 합이 카드보다 넓어 옆으로 넘친다. 숫자 칸을 줄이고 프로세스 줄은 그 행 아래 한 줄로 내린다 */
+  @container res-board (max-width: 480px) {
+    .row {
+      grid-template-columns: minmax(0, 1fr) 44px 56px 56px;
+      row-gap: 0;
+    }
+
+    .row.head > * {
+      justify-self: end;
+      white-space: nowrap;
+    }
+
+    .spark {
+      width: 56px;
+    }
+
+    .tops {
+      grid-column: 1 / -1;
+      padding-left: 20px;
+    }
+
+    .tops:empty,
+    .row.head > :last-child {
+      display: none;
+    }
   }
 </style>

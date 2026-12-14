@@ -11,6 +11,18 @@ import java.util.Base64
 
 class BridgeTest {
     @Test
+    fun openTarget() {
+        assertEquals(Bridge.Open("s-1", null, false), Bridge.Open.of("s-1", "ct-1", true))
+        assertEquals(Bridge.Open(null, "ct-1", false), Bridge.Open.of(null, "ct-1", true))
+        assertEquals(Bridge.Open(null, null, true), Bridge.Open.of("", null, true))
+        assertNull(Bridge.Open.of(null, null, false))
+        assertNull(Bridge.Open.of("x".repeat(AlertFeed.MAX_TARGET + 1), null, false))
+        assertEquals("""{"t":"open","stream":"s-1"}""", Bridge.open(Bridge.Open("s-1", null, false)))
+        assertEquals("""{"t":"open","chat":"ct-1"}""", Bridge.open(Bridge.Open(null, "ct-1", false)))
+        assertEquals("""{"t":"open","plans":true}""", Bridge.open(Bridge.Open(null, null, true)))
+    }
+
+    @Test
     fun hello() {
         assertEquals(Bridge.In.Hello, Bridge.parse("""{"t":"hello","v":1}"""))
         assertNull(Bridge.parse("""{"t":"hello","v":2}"""))

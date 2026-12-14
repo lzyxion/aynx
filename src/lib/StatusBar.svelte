@@ -27,7 +27,7 @@
   import { notifyBadgeText } from "$lib/notifications";
 
   /**
-   * 가장자리 상태바 — 선두단(지금 서는 칸이 없다 · 순서 바꾸기 틀만 남았다) → 가운데 묶음(자원 · 사용량 고리) → 후미(원격 칩 · 알림 알약).
+   * 가장자리 상태바 — 선두단(폰의 맞춤 단추뿐 · 순서 바꾸기 틀만 남았다) → 가운데 묶음(자원 · 사용량 고리) → 후미(원격 칩 · 알림 알약).
    * 알약은 단추 하나다 — ⚡ · ☕ 는 켜졌을 때만 펼쳐지는 표시일 뿐 따로 누를 수 없다.
    */
   let {
@@ -50,7 +50,13 @@
     onchat,
     chatDot = null,
     inline = false,
+    compact = false,
+    fit = null,
   }: {
+    /** 폰 배치 — 고리를 줄이고 숫자에서 % 를 뗀다 */
+    compact?: boolean;
+    /** 폰에서 터미널 타일을 볼 때만 — 선두단 자리에 맞춤(이 기기 크기로) 단추가 선다 */
+    fit?: { on: boolean; toggle: () => void } | null;
     position: StatusBarPosition;
     /** 제목줄의 탭 뒤 · 창 단추 앞에 선다 — 28% 지점 규칙 · 선두단은 없고, 판 · 선 · 흐림은 탭 줄이 든다(`data-pos="inline"`) */
     inline?: boolean;
@@ -397,9 +403,22 @@
       onclick={() => onlauncher?.()}><UiIcon name="layout" size={20} /></button>
   </div>
 </FloatingStatusDock>
-<div class="statusbar glass-band" class:vertical data-pos={inline ? "inline" : position} data-style={barStyle}
+<div class="statusbar glass-band" class:vertical class:compact data-pos={inline ? "inline" : position} data-style={barStyle}
   role="toolbar" aria-label={t("app.statusbar.aria")}>
   <div class="status-tools" data-status-tools>
+    {#if fit}
+      <button
+        type="button"
+        class="glyph fit"
+        class:on={fit.on}
+        data-status-fit
+        aria-pressed={fit.on}
+        title={fit.on ? t("app.mobile.fit.on") : t("app.mobile.fit.off")}
+        aria-label={t("app.mobile.fit")}
+        onclick={() => fit.toggle()}><UiIcon name={fit.on ? "restore" : "maximize"} size={16} /></button
+      >
+      <span class="r-sep" aria-hidden="true"></span>
+    {/if}
     <!-- 선두단 — 지금은 비어 있다. 자리(첫 28%)는 그대로 두어 가운데 묶음이 서는 자리가 바뀌지 않는다 -->
     <div class="lead" bind:this={lead}>
       {#each items as item (item.id)}
@@ -465,7 +484,7 @@
               </svg>
               <span class="r-mark"><UiIcon name={rr.metric === "cpu" ? "cpu" : "memory"} size={11} /></span>
             </span>
-            <span class="r-pct" data-resource-pct>{vertical ? `${Math.round(rr.pct)}` : `${Math.round(rr.pct)}%`}</span>
+            <span class="r-pct" data-resource-pct>{vertical || compact ? `${Math.round(rr.pct)}` : `${Math.round(rr.pct)}%`}</span>
           </button>
         {/each}
         {#if resItems.length > 0 && usageRings.length > 0}<span class="r-sep" data-rings-sep aria-hidden="true"></span>{/if}
@@ -514,7 +533,7 @@
               <span class="r-mark"><HostIcon icon={iconRef(ring.agent)} size={10} /></span>
             </span>
             <span class="r-pct" data-ring-pct
-              >{ring.pct === null ? "–" : vertical ? `${Math.round(ring.pct)}` : `${Math.round(ring.pct)}%`}</span
+              >{ring.pct === null ? "–" : vertical || compact ? `${Math.round(ring.pct)}` : `${Math.round(ring.pct)}%`}</span
             >
           </button>
         {/each}
@@ -1085,6 +1104,30 @@
     align-items: center;
     justify-content: center;
     line-height: 0;
+  }
+
+  /* 폰 배치(`compact`) — 고리 하나가 56px 이라 넷이면 줄이 넘쳐 끝 고리가 잘렸다. 누르는 칸 높이는 그대로다 */
+  .statusbar.compact .glyph.signal.ring {
+    gap: 2px;
+    padding: 0 2px;
+  }
+  .statusbar.compact .r-dial,
+  .statusbar.compact .r-dial svg {
+    width: 16px;
+    height: 16px;
+  }
+  .statusbar.compact .r-mark :global(svg) {
+    width: 9px;
+    height: 9px;
+  }
+
+  .glyph.fit {
+    width: 28px;
+  }
+  .glyph.fit.on,
+  .glyph.fit.on:hover {
+    color: var(--control-sel-fg);
+    background: var(--control-sel-bg);
   }
 
   .glyph.signal.static {

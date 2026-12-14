@@ -278,6 +278,26 @@ object Bridge {
 
     fun shareReady(): String = JSONObject().put("t", "share-ready").toString()
 
+    /** 알림을 눌러 열 곳 — 타일(스트림 · 채팅 id 중 하나) 또는 작업안 화면. 페이지는 폰에서만 고른다(메인 PC 화면은 그대로). */
+    data class Open(val stream: String?, val chat: String?, val plans: Boolean) {
+        companion object {
+            /** 셋 다 없으면 `null` — 앱만 연다. 길이는 [AlertFeed.MAX_TARGET] 에서 이미 걸렀다. */
+            fun of(stream: String?, chat: String?, plans: Boolean): Open? {
+                val s = stream?.takeIf { it.isNotEmpty() && it.length <= AlertFeed.MAX_TARGET }
+                val c = chat?.takeIf { s == null && it.isNotEmpty() && it.length <= AlertFeed.MAX_TARGET }
+                return if (s == null && c == null && !plans) null else Open(s, c, plans && s == null && c == null)
+            }
+        }
+    }
+
+    fun open(o: Open): String {
+        val j = JSONObject().put("t", "open")
+        o.stream?.let { j.put("stream", it) }
+        o.chat?.let { j.put("chat", it) }
+        if (o.plans) j.put("plans", true)
+        return j.toString()
+    }
+
     fun voiceHeard(id: Long, heard: Heard): String {
         val o = JSONObject().put("t", "voice-heard").put("id", id)
         return when (heard) {

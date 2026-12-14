@@ -70,12 +70,21 @@ impl Kind {
     }
 }
 
+/// 알림을 누르면 폰이 열 타일 — 창마다 같은 이름이라 메인 PC 의 `pane.id` 가 아니다(스트림 id = `historyStreamId ?? id` · 채팅 id).
+/// 작업안 알림에는 없다(폰은 작업안 화면을 연다). 이름표 · 대화 글이 아니라 가리키는 값뿐이다(docs/invariants.md 전문 13).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Target {
+    Stream(String),
+    Chat(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Alert {
     pub id: u64,
     pub kind: Kind,
     pub title: String,
     pub body: String,
+    pub to: Option<Target>,
 }
 
 /// `last` = 지금까지 낸 마지막 번호 — 방금 화면을 떠난 앱이 그 앞의 알림(페이지가 이미 보였다)을 건너뛰는 자리다.
@@ -85,7 +94,13 @@ pub(crate) fn hello_frame(epoch: &str, last: u64) -> Bytes {
 
 /// JSON 한 줄 — 글 속 줄바꿈은 이스케이프돼 묶음을 깨지 않는다.
 pub(crate) fn alert_frame(a: &Alert) -> Bytes {
-    Bytes::from(format!("id: {}\ndata: {}\n\n", a.id, json!({ "kind": a.kind.word(), "title": a.title, "body": a.body })))
+    let mut data = json!({ "kind": a.kind.word(), "title": a.title, "body": a.body });
+    match &a.to {
+        Some(Target::Stream(s)) => data["stream"] = json!(s),
+        Some(Target::Chat(c)) => data["chat"] = json!(c),
+        None => {}
+    }
+    Bytes::from(format!("id: {}\ndata: {}\n\n", a.id, data))
 }
 
 /// 상시 알림의 AI 타일 수. `None` = 셀 수 없음(주 창의 거울이 없고 세션 서버의 표도 읽지 못했다).
@@ -172,12 +187,13 @@ impl Hub {
     }
 
     /// 번호를 붙여 보관하고 붙은 기기 모두에 보낸다 — 못 받는 연결은 끊는다.
-    pub(crate) fn push(&mut self, kind: Kind, title: String, body: String, now: Instant) -> Alert {
+    pub(crate) fn push(&mut self, kind: Kind, title: String, body: String, to: Option<Target>, now: Instant) -> Alert {
         let alert = Alert {
             id: self.next,
             kind,
             title,
             body,
+            to,
         };
         self.next += 1;
         self.kept.push_back((alert.clone(), now));
@@ -262,8 +278,8 @@ pub(crate) fn drop_device(device: &str) {
     lock(&HUB).drop_device(device);
 }
 
-fn publish(kind: Kind, title: String, body: String) {
-    lock(&HUB).push(kind, title, body, Instant::now());
+fn publish(kind: Kind, title: String, body: String, to: Option<Target>) {
+    lock(&HUB).push(kind, title, body, to, Instant::now());
 }
 
 /// 찌르기가 왔다.
@@ -667,7 +683,7 @@ pub(crate) fn on_agent_signal(body: &Value) {
             return;
         };
         if go.phone {
-            publish(kind, title.clone(), text);
+            publish(kind, title.clone(), text, Some(Target::Stream(stream.clone())));
         }
         if go.messenger {
             if convo.is_none() && prefs.include_conversation != Some(false) {
@@ -707,7 +723,7 @@ pub(crate) fn on_chat_note(body: &Value) {
             return;
         };
         if go.phone {
-            publish(kind, title.clone(), text);
+            publish(kind, title.clone(), text, Some(Target::Chat(chat.clone())));
         }
         if go.messenger {
             crate::messenger::agent::send(&prefs, kind, chat, title, ms, convo).await;
@@ -739,6 +755,6 @@ pub(crate) fn on_operation_state(body: &Value) {
             return;
         }
         let (title, body) = crate::operations::notify::pending_alert(&op);
-        publish(Kind::Plan, title, body);
+        publish(Kind::Plan, title, body, None);
     });
 }

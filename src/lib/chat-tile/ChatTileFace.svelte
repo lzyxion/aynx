@@ -160,7 +160,7 @@
   import { cliListsFor } from "$lib/app/chat-tile-seen";
   import { modelEffortLabel, modelLabel, orderModelsOf } from "$lib/model-order";
   import { aiDisplayName } from "$lib/pane-icons";
-  import { runOnMenu } from "$lib/browser/menu-runner";
+  import { runAfterClose, runOnMenu } from "$lib/browser/menu-runner";
   import { DocImageCache } from "$lib/doc-images.svelte";
   import { localBackend } from "$lib/fs-backend";
   import { handheld } from "$lib/app/mobile.svelte.js";
@@ -451,7 +451,7 @@
       return runSlashAction(intent.action, target, intent.args);
     }
     // 압축할 수 없으면(턴 중 · 카드 대기) 글을 남긴다
-    if (intent.kind === "compact") return startCompact(null);
+    if (intent.kind === "compact") return startCompact();
     // 칩은 모두 준비된 뒤에만 보낸다(`ChatComposer` 의 `canSend`)
     const ready = attachments.flatMap((a) => (a.path === null ? [] : [{ path: a.path, name: a.name }]));
     if (!sendChatTile(target, text, ready, skillsInText(text, picked))) return false;
@@ -887,13 +887,7 @@
     inputEl?.focus({ preventScroll: true });
   }
 
-  $effect(() => {
-    const el = bodyEl;
-    if (!el) return;
-    el.addEventListener("contextmenu", onBodyContextMenu);
-    return () => el.removeEventListener("contextmenu", onBodyContextMenu);
-  });
-
+  /** `.face` 의 Svelte 위임(`oncontextmenu`)으로 받는다 — `addEventListener` 로 달면 안쪽 그림 메뉴(위임)보다 먼저 돌아 메뉴가 둘 뜬다 */
   function onBodyContextMenu(ev: MouseEvent): void {
     const el = ev.target instanceof Element ? ev.target : null;
     const body = bodyEl;
@@ -977,22 +971,21 @@
   }
 
   /** 프로세스가 없으면 띄우지 않는다 — Claude 는 같은 명령을 입력 칸에 넣어 사람이 보내게 하고, Codex 는 서버가 `[not-started]` 로 알린다 */
-  function startCompact(instructions: string | null): boolean {
+  function startCompact(): boolean {
     if (!canCompact) return false;
     if (target.cli === "claude" && st?.status === "stopped") {
-      if (inputEl) setComposerText(inputEl, instructions ? `/compact ${instructions}` : "/compact ");
+      if (inputEl) setComposerText(inputEl, "/compact ");
       return true;
     }
-    void compactChatTile(target, instructions);
+    void compactChatTile(target);
     return true;
   }
 
-  function compactFromPopover(instructions: string | null): void {
-    runOnMenu(
-      () => ({ instructions }),
+  function compactFromPopover(): void {
+    runAfterClose(
       () => closeCtx(false),
-      (x) => {
-        startCompact(x.instructions);
+      () => {
+        startCompact();
         inputEl?.focus({ preventScroll: true });
       },
     );
@@ -1315,7 +1308,7 @@
         openUsageView();
         return true;
       case "compact":
-        startCompact(null);
+        startCompact();
         return true;
       case "copyHint":
       case "diffHint":
@@ -1897,6 +1890,7 @@
   }}
   onkeydown={onFaceKey}
   onpointerdowncapture={() => (escArmAt = null)}
+  oncontextmenu={onBodyContextMenu}
   oncompositionend={() => (composeEndAt = Date.now())}
   ontouchstart={textSel.onTouch}
   ontouchend={textSel.onTouch}

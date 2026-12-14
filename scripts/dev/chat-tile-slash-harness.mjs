@@ -226,7 +226,7 @@ check("S7 /clear → 머리줄 이름 자리가 CLI 이름으로", await evj(`((
 gs = gsNew;
 GC = gs.chat.chatId;
 
-// S11 컨텍스트 미터 — 세 색 · 85 % 부터 인라인 [압축] · 풍선 → chat_tile_compact{instructions:null} · 지침 "x"
+// S11 컨텍스트 미터 — 세 색 · 85 % 부터 인라인 [압축] · 풍선 → chat_tile_compact{instructions:null}(지침 칸 없음)
 await emit(READY_C, GC);
 await emit({ t: "contextUsage", used: 36149, window: 1000000, source: "turn" }, GC);
 await sleep(300);
@@ -244,9 +244,27 @@ check("S11 미터 누름 → 풍선", await openPop(), true);
 check("S11 풍선 줄 이름 = \"컨텍스트\" · 이름표 = \"컨텍스트 사용량\"", await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); return JSON.stringify([p?.querySelector('[data-telemetry-section="context"] .ro-k')?.textContent.trim() ?? null, p?.getAttribute('aria-label') ?? null]); })()`),
   ["컨텍스트", "컨텍스트 사용량"]);
 // 안내 문장(스스로 압축하기도 한다)은 줄이 아니라 [지금 압축] 툴팁이다(2026-12-05 A안)
-check("S11 풍선 — 수 · 출처 · 지침 칸(Claude) · [지금 압축] 켬 · 툴팁 안내 · 입력 칸 위", await popOf(),
-  { tokens: "900k / 1M · 90%", source: "turn", last: null, instr: true, go: "on", tip: "CLI는 가득 차기 전에 스스로 압축하기도 합니다", why: null, srcText: "마지막 턴 기준", inside: true, above: true });
+check("S11 풍선 — 수 · 출처 · 지침 칸 없음 · [지금 압축] 켬 · 툴팁 안내 · 입력 칸 위", await popOf(),
+  { tokens: "900k / 1M · 90%", source: "turn", last: null, instr: false, go: "on", tip: "CLI는 가득 차기 전에 스스로 압축하기도 합니다", why: null, srcText: "마지막 턴 기준", inside: true, above: true });
 await shot("g-s11-popover.png");
+// 폰 화면 키보드가 오르내리면 높이만 바뀐다 — 풍선은 열려 있고(자리만 다시) 폭이 바뀌면 닫힌다
+{
+  const [w0, h0] = JSON.parse(await ev(`JSON.stringify([innerWidth, innerHeight])`));
+  await send("Emulation.setDeviceMetricsOverride", { width: w0, height: h0 - 200, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  const kb = await popOf();
+  await send("Emulation.setDeviceMetricsOverride", { width: w0, height: h0, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  const back = await popOf();
+  await send("Emulation.setDeviceMetricsOverride", { width: w0 - 40, height: h0, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  const narrow = await popOf();
+  await send("Emulation.setDeviceMetricsOverride", { width: w0, height: h0, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  check("S11 높이만 줄었다 늘면 풍선 그대로(화면 안 · 입력 칸 위) · 폭이 바뀌면 닫힘",
+    [kb?.inside, kb?.above, back?.inside, back?.above, narrow], [true, true, true, true, null]);
+  await openPop();
+}
 g0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-context-popover] [data-chat-tile-compact]')`);
 let gcomp = await callsOf("chat_tile_compact", g0);
@@ -283,12 +301,7 @@ await openPop();
 check("S12 턴 뒤 풍선 — 마지막 압축(압축 전 수만) · 출처 압축 전 값 · 단추 켬", [(await popOf())?.last, (await popOf())?.source, (await popOf())?.srcText, (await popOf())?.go],
   ["지난 압축 전 36.2k", "preCompact", "압축 전 값 — 다음 턴에 갱신됩니다", "on"]);
 await shot("g-s12-stale-popover.png");
-await ev(`(() => { const i = document.querySelector('[data-chat-tile-compact-instr]'); i.focus(); return 1; })()`);
-await send("Input.insertText", { text: "x" });
-g0 = await callCount();
-await press("Enter");
-gcomp = await callsOf("chat_tile_compact", g0);
-check("S11 지침 \"x\" + Enter → instructions:\"x\"", gcomp.map((a) => a.instructions), ["x"]);
+await press("Escape");
 await emit({ t: "turnStarted", turn: null }, GC);
 await emit({ t: "compaction", phase: "started", trigger: "manual", preTokens: null, postTokens: null }, GC);
 await emit({ t: "notice", code: "compact-failed", detail: "Not enough messages to compact." }, GC);
@@ -322,16 +335,10 @@ GC = gs.chat.chatId;
 check("S13 스냅숏 context → 미터 high", (await meter())?.tone, "high");
 await openPop();
 check("S13 스냅숏 lastCompaction → 풍선 마지막 압축(압축 전 수만)", (await popOf())?.last, "지난 압축 전 36.2k");
-await ev(`(() => { const i = document.querySelector('[data-chat-tile-compact-instr]'); i.focus(); return 1; })()`);
-await send("Input.insertText", { text: "keep auth" });
 g0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-context-popover] [data-chat-tile-compact]')`);
-check("S13 stopped Claude [지금 압축] → 칸 \"/compact keep auth\" · invoke 없음 · 풍선 닫힘",
-  [(await fieldState()).value, (await callsOf("chat_tile_compact", g0)).length, (await callsOf("chat_tile_send", g0)).length, await popOf()], ["/compact keep auth", 0, 0, null]);
-await setField("");
-await openPop();
-await clickAt(`document.querySelector('[data-chat-tile-context-popover] [data-chat-tile-compact]')`);
-check("S13 지침 없는 [지금 압축] 도 칸에 \"/compact \" 만", [(await fieldState()).value, (await callsOf("chat_tile_compact", g0)).length], ["/compact ", 0]);
+check("S13 stopped Claude [지금 압축] → 칸 \"/compact \" · invoke 없음 · 풍선 닫힘",
+  [(await fieldState()).value, (await callsOf("chat_tile_compact", g0)).length, (await callsOf("chat_tile_send", g0)).length, await popOf()], ["/compact ", 0, 0, null]);
 await setField("");
 
 // 작은 타일(560×400) — 메뉴 · 미터 · 풍선이 화면 안 · 친 글을 덮지 않는다

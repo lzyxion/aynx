@@ -1,12 +1,13 @@
-// 헤드리스 검증 — **폰 배치의 ⤢(이 기기 크기로 맞추기)** = 카드의 [이 창 크기로](`mobile/policy.ts` 의 `claimsOnAttach` · `dropsFitOnLoss` · `Terminal.svelte`).
+// 헤드리스 검증 — **폰 배치의 ⤢(이 기기 크기로 맞추기 · 상태줄 왼쪽 끝 `[data-status-fit]`)** = 카드의 [이 창 크기로](`mobile/policy.ts` 의 `claimsOnAttach` · `dropsFitOnLoss` · `Terminal.svelte`).
 //
 // 원격 창 흉내(`window.__AYNX_REMOTE__` · 400x844 · 터치)에 셸 타일 하나를 `applyMirrorTabs` 로 세운다. 시청자 붙기는 스텁 —
 // 붙을 때마다 새 임대 회차 · 답은 "메인 PC 가 주인"(120×40). 주인 바뀜은 `window.__emit('session-size-owner', …)`.
 // ① 꺼짐: 붙기 eligible false · ⤢ aria-pressed false · 되찾기 없음 ② ⤢ → eligible true 로 다시 붙고 키 없이 claim_session_size
-// ③ 다른 쪽이 주인(이벤트) → ⤢ 저절로 꺼짐 · eligible false 로 다시 붙음 · 되찾기 없음 ④ 다시 ⤢ → 다시 되찾기 ⑤ 켜진 ⤢ → 꺼짐 · eligible false ⑥ 예외 0
+// ③ 다른 쪽이 주인(이벤트) → ⤢ 저절로 꺼짐 · eligible false 로 다시 붙음 · 되찾기 없음 ④ 다시 ⤢ → 다시 되찾기 ⑤ 켜진 ⤢ → 꺼짐 · eligible false
+// ⑦ 폰 상태줄 — 맞춤이 왼쪽 끝 · 고리 폭 40 이하 · 숫자에 % 없음 · 머리줄 오른쪽 끝 = ⚙ 설정 ⑥ 예외 0
 //
 //   node scripts/dev/run-harness.mjs mobile-fit-harness.mjs <outdir> --size 400x844
-//     → <outdir>/fit-on.png · fit-off.png
+//     → <outdir>/fit-on.png · fit-off.png · statusbar-phone.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -99,6 +100,13 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
     probe_session: { state: 'attached', kind: 'local', sessionEpoch: 1, checkpoint: null },
     resize_session: null, claim_session_size: true, ack_session: null, write_session: null, detach_session_viewer: null,
+    // 상태줄 고리(⑦) — 이 PC 전체 CPU · 메모리
+    resource_snapshot: (() => {
+      const now = Date.now(), GB = 1024 * 1024 * 1024;
+      const samples = [0, 1, 2].map((i) => ({ at: now - (2 - i) * 2000, gui: { cpu: 2, mem: GB }, server: { cpu: 0.5, mem: 0.2 * GB }, tiles: {},
+        system: { cpu: 42, memUsed: 17 * GB, memTotal: 32 * GB } }));
+      return { intervalMs: 2000, keepMs: 30 * 60 * 1000, samples, top: { gui: [], server: [], tiles: {} } };
+    })(),
   };
   window.__emit = (event, payload) => { const hs = evts.get(event) ?? []; for (const h of hs) cbs.get(h)?.({ event, id: ++evId, payload }); return hs.length; };
   window.__TAURI_INTERNALS__ = {
@@ -151,11 +159,11 @@ const callsFrom = async (from) =>
     await ev(`JSON.stringify(window.__calls.slice(${from}).map(([c, a]) => c === 'attach_session_viewer' ? ['attach', a.sizeOwnerEligible] : c === 'claim_session_size' ? ['claim', a.leaseEpoch, a.cols, a.rows] : c === 'write_session' ? ['write'] : c === 'detach_session_viewer' ? ['detach', a.leaseEpoch] : null).filter(Boolean))`),
   );
 const mark = () => ev(`window.__calls.length`);
-const pressed = () => ev(`document.querySelector('.mobile-bar .fit')?.getAttribute('aria-pressed') ?? null`);
+const pressed = () => ev(`document.querySelector('[data-status-fit]')?.getAttribute('aria-pressed') ?? null`);
 const lease = () => ev(`JSON.stringify(window.__lease)`).then(JSON.parse);
 const tapFit = async () => {
   const p = JSON.parse(
-    (await ev(`(() => { const b = document.querySelector('.mobile-bar .fit'); if (!b) return 'null'; const r = b.getBoundingClientRect(); return JSON.stringify({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }); })()`)) ?? "null",
+    (await ev(`(() => { const b = document.querySelector('[data-status-fit]'); if (!b) return 'null'; const r = b.getBoundingClientRect(); return JSON.stringify({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }); })()`)) ?? "null",
   );
   if (!p) return false;
   await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: p.x, y: p.y }] });
@@ -223,6 +231,23 @@ check(
   `⑤ 켜진 ⤢ → aria-pressed=${await pressed()} · eligible false 로 다시 붙음 · 되찾기 없음 ${JSON.stringify(c)}`,
 );
 check((await ev(`(async () => (await ${M}).fitThisDevice())()`)) === false && (await ev(`localStorage.getItem('aynx.remote.fitHere')`)) === "0", "⑤ 저장 값도 꺼짐");
+
+// ── ⑦ 폰 상태줄 — 맞춤은 왼쪽 끝 · 머리줄 끝은 ⚙ · 고리는 작게(숫자에 % 없음) ─────────────────────
+const bar = await ev(`(() => {
+  const tools = document.querySelector('[data-status-tools]');
+  const rings = [...document.querySelectorAll('.statusbar [data-resource-ring]')];
+  const head = document.querySelector('.mobile-bar');
+  return JSON.stringify({
+    fitFirst: tools?.firstElementChild?.hasAttribute('data-status-fit') ?? false,
+    rings: rings.map((r) => ({ w: Math.round(r.getBoundingClientRect().width), t: r.querySelector('[data-resource-pct]')?.textContent ?? '' })),
+    headLast: head?.lastElementChild?.getAttribute('aria-label') ?? null,
+  });
+})()`);
+const B = JSON.parse(bar);
+check(B.fitFirst, "⑦ 맞춤 단추가 상태줄 왼쪽 끝");
+check(B.rings.length === 2 && B.rings.every((r) => r.w <= 40 && !r.t.includes("%")), `⑦ 고리 폭 40 이하 · % 없음 ${JSON.stringify(B.rings)}`);
+check(B.headLast === "설정", `⑦ 머리줄 오른쪽 끝 = 설정 (${B.headLast})`);
+await shot("statusbar-phone.png");
 
 // ── ⑥ 예외 ─────────────────────────────────────────────────────────────────
 check(errors.length === 0, `⑥ 예외 · console.error 0 (${errors.length}${errors.length ? " — " + errors.slice(0, 3).join(" | ") : ""})`);

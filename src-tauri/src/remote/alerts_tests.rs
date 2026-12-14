@@ -337,8 +337,13 @@ fn conversation_title_leads_the_body() {
 #[test]
 fn frames_follow_the_spec() {
     assert_eq!(&hello_frame("a1b2", 7)[..], b"event: hello\ndata: {\"epoch\":\"a1b2\",\"last\":7}\n\n");
-    let a = Alert { id: 7, kind: Kind::Plan, title: "Aynx".into(), body: "줄\n바꿈".into() };
+    let a = Alert { id: 7, kind: Kind::Plan, title: "Aynx".into(), body: "줄\n바꿈".into(), to: None };
     assert_eq!(&alert_frame(&a)[..], "id: 7\ndata: {\"kind\":\"plan\",\"title\":\"Aynx\",\"body\":\"줄\\n바꿈\"}\n\n".as_bytes());
+    // 누르면 열 타일 — 스트림 · 채팅 중 하나만, 키 이름 그대로
+    let s = Alert { id: 8, kind: Kind::Stop, title: "t".into(), body: "b".into(), to: Some(Target::Stream("s-1".into())) };
+    assert_eq!(&alert_frame(&s)[..], b"id: 8\ndata: {\"kind\":\"stop\",\"title\":\"t\",\"body\":\"b\",\"stream\":\"s-1\"}\n\n");
+    let c = Alert { id: 9, kind: Kind::Permission, title: "t".into(), body: "b".into(), to: Some(Target::Chat("c-1".into())) };
+    assert_eq!(&alert_frame(&c)[..], b"id: 9\ndata: {\"kind\":\"permission\",\"title\":\"t\",\"body\":\"b\",\"chat\":\"c-1\"}\n\n");
     assert_eq!((PATH, KEEP_MAX, KEEP_FOR, PING_EVERY), ("/remote/alerts", 20, Duration::from_secs(900), Duration::from_secs(300)));
 }
 
@@ -347,7 +352,7 @@ fn hub_keeps_twenty_for_fifteen_minutes() {
     let t0 = Instant::now();
     let mut hub = Hub::new("e1".into());
     for i in 0..25 {
-        let a = hub.push(Kind::Stop, "t".into(), format!("{i}"), t0);
+        let a = hub.push(Kind::Stop, "t".into(), format!("{i}"), None, t0);
         assert_eq!(a.id, i + 1, "1 부터 오른다");
     }
     let mut rx = hub.subscribe("d", Some("e1"), Some(0), t0);
@@ -371,7 +376,7 @@ fn hub_replays_after_only_for_the_same_epoch() {
     let t0 = Instant::now();
     let mut hub = Hub::new("e1".into());
     for _ in 0..3 {
-        hub.push(Kind::Permission, "t".into(), "b".into(), t0);
+        hub.push(Kind::Permission, "t".into(), "b".into(), None, t0);
     }
     let drain = |rx: &mut tokio::sync::mpsc::Receiver<hyper::body::Bytes>| {
         let mut v = Vec::new();
@@ -465,7 +470,7 @@ fn status_is_sent_only_when_it_changes() {
     hub.set_status(two);
     let got = drain(&mut hub.subscribe("d2", None, None, t0));
     assert_eq!(got[1], "event: status\ndata: {\"running\":2,\"waiting\":1,\"finished\":0}\n\n");
-    assert_eq!(hub.push(Kind::Stop, "t".into(), "b".into(), t0).id, 1, "수는 번호를 쓰지 않는다");
+    assert_eq!(hub.push(Kind::Stop, "t".into(), "b".into(), None, t0).id, 1, "수는 번호를 쓰지 않는다");
 }
 
 // ── 길 ──
@@ -515,7 +520,7 @@ async fn stream_replays_then_follows_and_one_per_device() {
     let (_dev2, token2) = paired(&mut st, t0);
     let auth = Auth::for_test(st);
     let hub = Mutex::new(Hub::new("e1".into()));
-    hub.lock().unwrap().push(Kind::Stop, "Aynx · 배포".into(), "Codex 작업이 끝났습니다".into(), Instant::now());
+    hub.lock().unwrap().push(Kind::Stop, "Aynx · 배포".into(), "Codex 작업이 끝났습니다".into(), None, Instant::now());
     let mut first = open_in(&hub, &auth, &with_device(&token), Some("epoch=e1&after=0"), LONG).unwrap();
     assert_eq!(next(&mut first).await.unwrap(), "event: hello\ndata: {\"epoch\":\"e1\",\"last\":1}\n\n");
     assert_eq!(next(&mut first).await.unwrap(), "event: status\ndata: {}\n\n");
@@ -523,7 +528,7 @@ async fn stream_replays_then_follows_and_one_per_device() {
     let mut other = open_in(&hub, &auth, &with_device(&token2), None, LONG).unwrap();
     assert!(next(&mut other).await.unwrap().starts_with("event: hello"));
     assert!(next(&mut other).await.unwrap().starts_with("event: status"));
-    hub.lock().unwrap().push(Kind::Plan, "Aynx".into(), "작업안".into(), Instant::now());
+    hub.lock().unwrap().push(Kind::Plan, "Aynx".into(), "작업안".into(), None, Instant::now());
     assert!(next(&mut first).await.unwrap().starts_with("id: 2\n"), "붙은 뒤의 알림");
     assert!(next(&mut other).await.unwrap().starts_with("id: 2\n"), "기기마다 받는다");
     // 같은 기기의 새 연결이 앞의 것을 끊고, 놓친 것만 받는다
@@ -535,7 +540,7 @@ async fn stream_replays_then_follows_and_one_per_device() {
     // 폐기 — 곧바로 끊긴다(다른 기기는 그대로)
     assert!(hub.lock().unwrap().drop_device(&dev));
     assert!(ended(&mut second).await);
-    hub.lock().unwrap().push(Kind::Stop, "t".into(), "b".into(), Instant::now());
+    hub.lock().unwrap().push(Kind::Stop, "t".into(), "b".into(), None, Instant::now());
     assert!(next(&mut other).await.unwrap().starts_with("id: 3\n"));
 }
 

@@ -47,27 +47,50 @@ object Notices {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    /** 누르면 이미 있는 화면을 앞으로 가져온다(`singleTask`). */
-    fun openApp(context: Context): PendingIntent {
+    private const val EXTRA_STREAM = "io.github.lzyxion.aynx.extra.OPEN_STREAM"
+    private const val EXTRA_CHAT = "io.github.lzyxion.aynx.extra.OPEN_CHAT"
+    private const val EXTRA_PLANS = "io.github.lzyxion.aynx.extra.OPEN_PLANS"
+
+    /**
+     * 누르면 이미 있는 화면을 앞으로 가져온다(`singleTask`). [open] 이 있으면 페이지가 그 타일 · 작업안 화면을 연다([MainActivity] 가 건넨다).
+     * [request] 는 알림마다 달라야 한다 — 같으면 `FLAG_UPDATE_CURRENT` 가 앞 알림의 대상까지 덮어쓴다.
+     */
+    fun openApp(context: Context, open: Bridge.Open? = null, request: Int = 0): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (open != null) {
+            open.stream?.let { intent.putExtra(EXTRA_STREAM, it) }
+            open.chat?.let { intent.putExtra(EXTRA_CHAT, it) }
+            if (open.plans) intent.putExtra(EXTRA_PLANS, true)
+        }
+        return PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    fun post(context: Context, title: String, body: String) {
+    /** 알림을 눌러 온 intent 의 대상. 없으면 `null`. */
+    fun openOf(intent: Intent?): Bridge.Open? {
+        if (intent == null) return null
+        return Bridge.Open.of(
+            intent.getStringExtra(EXTRA_STREAM),
+            intent.getStringExtra(EXTRA_CHAT),
+            intent.getBooleanExtra(EXTRA_PLANS, false),
+        )
+    }
+
+    fun post(context: Context, title: String, body: String, open: Bridge.Open? = null) {
         if (!canPost(context)) return
+        val id = nextId.getAndIncrement()
         val n = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(openApp(context))
+            .setContentIntent(openApp(context, open, id))
             .setAutoCancel(true)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(nextId.getAndIncrement(), n)
+            NotificationManagerCompat.from(context).notify(id, n)
         } catch (_: SecurityException) {
             // 확인과 알림 사이에 권한이 걷혔다
         }

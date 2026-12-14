@@ -5,7 +5,6 @@
 <script lang="ts">
   import { activeTabId, currentWorkspaceTabs, paneOf } from "$lib/app/tabs.svelte.js";
   import AgentStatusGlyph from "$lib/AgentStatusGlyph.svelte";
-  import { fitThisDevice, handheld, setFitThisDevice } from "$lib/app/mobile.svelte.js";
   import { listPanes } from "$lib/session";
   import { displayName } from "$lib/app/titles.svelte.js";
   import { mirrorViewOf } from "$lib/app/mirror.svelte.js";
@@ -26,6 +25,7 @@
     mobileSettingsBack,
     mobileSettingsView,
     openMobilePicker,
+    openMobileSettings,
     openMobileSheet,
     type MobileOverlay,
   } from "$lib/app/mobile-sheets.svelte.js";
@@ -57,6 +57,7 @@
   });
   let pill = $state<HTMLButtonElement | null>(null);
   let plus = $state<HTMLButtonElement | null>(null);
+  let gear = $state<HTMLButtonElement | null>(null);
   /** 닫히면 그리로 포커스 — 터미널에 주면 폰 화면 키보드가 튄다 */
   let opener: HTMLButtonElement | null = null;
 
@@ -118,6 +119,11 @@
     opener = plus;
     openMobileSheet(undefined, "here");
   }
+
+  function openSettings() {
+    opener = gear;
+    openMobileSettings();
+  }
 </script>
 
 <div class="mobile-bar glass-band">
@@ -162,17 +168,17 @@
     aria-expanded={overlay === "sheet" || overlay === "browse"}
     onclick={openSheet}><UiIcon name="plus" size={20} /></button
   >
-  {#if handheld()}
-    <button
-      type="button"
-      class="fit"
-      class:on={fitThisDevice()}
-      aria-pressed={fitThisDevice()}
-      title={fitThisDevice() ? t("app.mobile.fit.on") : t("app.mobile.fit.off")}
-      aria-label={t("app.mobile.fit")}
-      onclick={() => setFitThisDevice(!fitThisDevice())}><UiIcon name={fitThisDevice() ? "restore" : "maximize"} size={18} /></button
-    >
-  {/if}
+  <!-- 맞춤(⤢)은 이 띠가 아니라 상태줄 왼쪽 끝이다 — 터미널 타일을 볼 때만 선다(`StatusBar` 의 `fit`) -->
+  <button
+    type="button"
+    class="round"
+    bind:this={gear}
+    title={t("app.mobile.settings.title")}
+    aria-label={t("app.mobile.settings.title")}
+    aria-haspopup="dialog"
+    aria-expanded={overlay === "settings"}
+    onclick={openSettings}><UiIcon name="settings" size={20} /></button
+  >
 </div>
 
 {#if overlay === "picker"}<MobilePicker />{:else if overlay === "sheet"}<MobileSheet />{:else if overlay === "browse"}<MobileBrowse
@@ -256,28 +262,8 @@
     color: var(--fg-1);
     cursor: pointer;
   }
-  /* 그림은 글자(⤢)가 아니라 SVG — 폰 글꼴에 없으면 대신 그리는 글꼴의 기준선을 타서 단추 안에서 틀어진다 */
-  .fit {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: var(--m3-surface-container-high);
-    color: var(--fg);
-    cursor: pointer;
-  }
-  .fit.on {
-    background: var(--control-sel-bg);
-    color: var(--control-sel-fg);
-  }
   .pill:focus-visible,
-  .round:focus-visible,
-  .fit:focus-visible {
+  .round:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }

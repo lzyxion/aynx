@@ -9,7 +9,8 @@ import org.json.JSONTokener
  * 규격의 기준은 노트의 알림 길 설계안 "규격" 절이고 관문(`remote/`) · 가짜 관문(`android/dev/stub-gateway.mjs`)과 함께 지킨다.
  *
  * - `event: hello` + `data: {"epoch":"…","last":n}` → [Event.Hello] (`last` = 관문이 지금까지 낸 마지막 번호)
- * - `id: n` + `data: {"kind":…,"title":…,"body":…}` → [Event.Alert]
+ * - `id: n` + `data: {"kind":…,"title":…,"body":…}` → [Event.Alert]. 턴 · 권한 알림은 누르면 열 타일 `"stream"` 이나 `"chat"` 하나를 더 싣는다
+ *   (창마다 같은 이름 · [MAX_TARGET] 을 넘거나 비면 버리고 알림만 띄운다).
  * - `event: status` + `data: {"running":n,"waiting":n,"finished":n}` → [Event.Status] (상시 알림의 AI 타일 수 · 번호 없음 · [MAX_COUNT] 로 자른다).
  *   `data: {}` → [Event.StatusUnknown](메인 PC 가 셀 수 없다). 세 칸 중 일부만 있거나 0 이상 정수가 아니면 버린다.
  * - `:` 로 시작하는 줄(`: ping`)은 살아 있다는 신호일 뿐이다. 모르는 줄 · 깨진 묶음은 조용히 버린다.
@@ -17,7 +18,14 @@ import org.json.JSONTokener
 class AlertFeed {
     sealed interface Event {
         data class Hello(val epoch: String, val last: Long) : Event
-        data class Alert(val id: Long, val kind: String, val title: String, val body: String) : Event
+        data class Alert(
+            val id: Long,
+            val kind: String,
+            val title: String,
+            val body: String,
+            val stream: String? = null,
+            val chat: String? = null,
+        ) : Event
         data class Status(val running: Int, val waiting: Int, val finished: Int) : Event
         data object StatusUnknown : Event
     }
@@ -71,7 +79,9 @@ class AlertFeed {
                 val kind = o.opt("kind") as? String ?: return null
                 val title = (o.opt("title") as? String)?.takeIf { it.isNotEmpty() } ?: return null
                 val body = o.opt("body") as? String ?: ""
-                Event.Alert(n, kind, title.take(Bridge.MAX_TITLE), body.take(Bridge.MAX_BODY))
+                val target = { k: String -> (o.opt(k) as? String)?.takeIf { it.isNotEmpty() && it.length <= MAX_TARGET } }
+                val stream = target("stream")
+                Event.Alert(n, kind, title.take(Bridge.MAX_TITLE), body.take(Bridge.MAX_BODY), stream, if (stream == null) target("chat") else null)
             }
             "status" -> status(o)
             else -> null
@@ -136,6 +146,8 @@ class AlertFeed {
         /** 묶음 하나의 `data` 상한. 넘는 묶음은 버린다. */
         const val MAX_DATA = 16 * 1024
         const val MAX_EPOCH = 64
+        /** 누르면 열 타일 id 의 상한. */
+        const val MAX_TARGET = 128
         const val MAX_COUNT = 99
         /** [Event.Status] 의 칸 순서와 같다. */
         private val STATUS_KEYS = listOf("running", "waiting", "finished")

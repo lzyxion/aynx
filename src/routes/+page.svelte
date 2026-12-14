@@ -77,7 +77,7 @@
   import StatusBar from "$lib/StatusBar.svelte";
   import MobileBar from "$lib/mobile/MobileBar.svelte";
   import MobileKeys from "$lib/mobile/MobileKeys.svelte";
-  import { mobileLayout } from "$lib/app/mobile.svelte.js";
+  import { fitThisDevice, handheld, mobileLayout, setFitThisDevice } from "$lib/app/mobile.svelte.js";
   import { pendingCount } from "$lib/app/pending-plans.svelte.js";
   import { agentBannerBadge } from "$lib/app/agent-banners.svelte.js";
   import AgentNotifyBanners from "$lib/AgentNotifyBanners.svelte";
@@ -127,7 +127,7 @@
   import { focusedHostAlias, insertSnippet, openSnippetSave } from "$lib/app/snippets.svelte.js";
   import { openTabTemplate, templatePaletteEntries } from "$lib/app/tab-templates.svelte.js";
   import { insertHistoryCommand, windowHistory } from "$lib/app/history.svelte.js";
-  import { listPanes, newTab } from "$lib/session";
+  import { hasSession, listPanes, newTab } from "$lib/session";
   import { agentKeyLabel, shortFingerprint } from "$lib/copyid";
   import { showNotice } from "$lib/app/notice";
   import { setHostActions } from "$lib/pane/host-actions";
@@ -343,6 +343,15 @@
   const syncOnTabs = $derived(syncTabs());
 
   const barPos = $derived(mobileLayout() ? "top" : settings.statusBar);
+  /** 폰 상태줄의 맞춤 단추 — 터미널 세션이 있는 타일(채팅 타일은 `hasSession` 이 거른다) · 오케스트레이션 탭이 아닐 때만 */
+  const fitShown = $derived.by(() => {
+    if (!mobileLayout() || !handheld()) return false;
+    const tab = currentWorkspaceTabs().find((x) => x.id === activeTabId());
+    if (!tab || tab.orch) return false;
+    const id = paneOf(tab);
+    const pane = listPanes(tab.root).find((p) => p.id === id);
+    return !!pane && hasSession(pane.kind);
+  });
   /** `--titlebar-h`(px) — 탭 모양마다 높이가 달라 CSS 로 셀 수 없다 */
   let titlebarH = $state(0);
 
@@ -512,6 +521,8 @@
     onalerts={() => (mobileLayout() ? openMobileAlerts() : toggleDock("alerts"))}
     onchat={isRemote && mobileLayout() ? openMobileChat : undefined}
     chatDot={isRemote && mobileLayout() ? sideChatsHeadDot() : null}
+    compact={mobileLayout()}
+    fit={fitShown ? { on: fitThisDevice(), toggle: () => setFitThisDevice(!fitThisDevice()) } : null}
     onlauncher={toggleLauncherDock}
   />
 {/snippet}

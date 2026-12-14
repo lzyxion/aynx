@@ -195,6 +195,14 @@
     ),
   );
   on("alert-revoke", () => show("기기 폐기 흉내", () => postJson("/stub/revoke", {})));
+  // 알림을 눌러 왔다 — 프런트(`app/device-open`)처럼 이벤트와 뜰 때 한 번 `takeOpen()` 으로 가져간다
+  const takeOpen = (why) => {
+    const d = window.__AYNX_DEVICE__;
+    const o = d && typeof d.takeOpen === "function" ? d.takeOpen() : null;
+    if (o) log(`열 곳(${why}) ${JSON.stringify(o)}`);
+  };
+  window.addEventListener("aynx-device-open", () => takeOpen("이벤트"));
+  takeOpen("뜰 때");
   // 첫 state 답이 온 뒤에 참이 된다
   setTimeout(() => log(`__AYNX_DEVICE__.alerts = ${window.__AYNX_DEVICE__ ? String(window.__AYNX_DEVICE__.alerts) : "없음"}`), 500);
 })();

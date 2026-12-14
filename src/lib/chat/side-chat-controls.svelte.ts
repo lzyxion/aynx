@@ -223,23 +223,22 @@ export class SideChatControls {
   }
 
   /** 프로세스가 없으면 띄우지 않는다 — Claude 는 같은 명령을 입력 칸에 넣어 사람이 보내게 하고, Codex 는 서버가 `[not-started]` 로 알린다 */
-  compact(instructions: string | null): boolean {
+  compact(): boolean {
     const c = this.chat;
     if (!c || !this.canCompact) return false;
     if (c.cli === "claude" && this.#live?.state.status === "stopped") {
-      fillSideChatComposer(c.id, instructions ? `/compact ${instructions}` : "/compact ");
+      fillSideChatComposer(c.id, "/compact ");
       return true;
     }
-    void compactSideChat(c.id, instructions);
+    void compactSideChat(c.id);
     return true;
   }
 
-  compactFromPopover(instructions: string | null): void {
-    runOnMenu(
-      () => ({ instructions }),
+  compactFromPopover(): void {
+    runAfterClose(
       () => this.closeCtx(false),
-      (x) => {
-        this.compact(x.instructions);
+      () => {
+        this.compact();
         this.#o.focusHome();
       },
     );

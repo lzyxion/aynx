@@ -3,7 +3,7 @@
 // 앱 명령의 문은 관문 `remote/deny.rs` 하나다 — 여기서는 재확인 표 받기와 `NOOP` 만 한다.
 // 재확인 암호는 `POST /remote/reauth` 몸으로만 간다 — ws 프레임에 싣지 않는다.
 // 앱 껍데기 절의 메시지 모양은 Android 앱의 다리(`android/app/src/main/java/io/github/lzyxion/aynx/Bridge.kt` 머리말)와 맞춘다.
-// 프런트가 보는 것은 `__AYNX_DEVICE__`(saveBlob · share · alerts · app · voice) 와 `aynx-device-share` · `aynx-device-update` 이벤트뿐이다.
+// 프런트가 보는 것은 `__AYNX_DEVICE__`(saveBlob · share · alerts · app · voice · takeOpen) 와 `aynx-device-share` · `aynx-device-update` · `aynx-device-open` 이벤트뿐이다.
 // 브라우저에서는 모두 없다.
 "use strict";
 (() => {
@@ -596,6 +596,8 @@
     let deviceApp;
     // 기기에 음성 인식 화면을 띄울 앱이 있다. 첫 `state` 답에서 정해진다(0.1.16 까지의 앱은 보내지 않아 false).
     let deviceVoice = false;
+    // 알림을 눌러 온 열 곳 — 한 번 가져가면 비운다.
+    let deviceOpen = null;
     // `hello` 답 바로 뒤에 오면 앱 스크립트가 아직 듣지 않는다. 읽기가 끝난 뒤에 알린다(프런트도 뜰 때 한 번 읽는다).
     const ring = (name) => {
       const fire = () => window.dispatchEvent(new Event(name));
@@ -620,6 +622,13 @@
       if (m.t === "state" || m.t === "notify-asked") takePerm(m.notify);
       else if (m.t === "share-ready") {
         ring("aynx-device-share");
+        return;
+      } else if (m.t === "open") {
+        // 알림을 눌러 왔다 — 열 곳(스트림 · 채팅 id 또는 작업안 화면)만 쥐고 귀띔한다. 프런트가 아직 안 떴으면 뜰 때 `takeOpen()` 으로 가져간다.
+        // 고르기는 프런트가 폰에서만 한다(`app/device-open`).
+        const id = (v) => (typeof v === "string" && v !== "" && v.length <= 128 ? v : undefined);
+        deviceOpen = { stream: id(m.stream), chat: id(m.chat), plans: m.plans === true };
+        ring("aynx-device-open");
         return;
       }
       const w = m.id !== undefined ? waits.get(m.id) : undefined;
@@ -769,6 +778,11 @@
       },
       get app() {
         return deviceApp;
+      },
+      takeOpen() {
+        const o = deviceOpen;
+        deviceOpen = null;
+        return o;
       },
       // 음성 입력 — 앱이 시스템 음성 인식 화면을 띄우고 받은 글을 답한다. 넣는 것은 프런트(입력 칸)이고 보내지 않는다.
       voice: {

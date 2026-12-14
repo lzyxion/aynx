@@ -150,6 +150,9 @@ a kind, title, body and delay, press **알림 보내기**, then go home. Alerts 
 curl -X POST http://127.0.0.1:8787/stub/alert -d '{"kind":"stop","title":"proj · Claude Code","body":"Done","delay":0}'
 ```
 
+Add `"stream":"<stream id>"` or `"chat":"<chat id>"` to test tapping the alert: the app hands it to the page (`{"t":"open"}` on the bridge), and the page
+selects that tile on the phone (`app/device-open`). A `plan` alert opens the task plans screen. An id the page does not know just opens the app.
+
 **기기 폐기 흉내** ends the stream and invalidates the device cookie, so the next connect gets `401` and the service stops
 trying. To check the wake-up alarm, force idle with `adb shell dumpsys deviceidle force-idle` and send an alert; the
 service reconnects when it has heard nothing for 12 minutes and asks for missed alerts with `epoch` and `after`.

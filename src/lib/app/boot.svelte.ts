@@ -86,6 +86,7 @@ import { mountAgentSeen } from "$lib/app/agent-seen.svelte.js";
 import { watchAiFocus } from "$lib/app/ask-ai.svelte.js";
 import { watchShellFocus } from "$lib/app/code-to-term.svelte.js";
 import { startDeviceShare } from "$lib/app/share-inbox.svelte.js";
+import { startDeviceOpen } from "$lib/app/device-open.svelte.js";
 import { startAppUpdate } from "$lib/app/app-update.svelte.js";
 import { listenDelegationChanged, orphanDelegationTargets, refreshDelegationTargets } from "$lib/app/delegation.svelte.js";
 import { refreshDbAi } from "$lib/app/db-ai.svelte.js";
@@ -196,6 +197,7 @@ export async function boot(): Promise<void> {
   void recheckVaultVeil(false, !isRemote);
   // 기기 앱이 쥔 [공유] — 거울이 선 뒤에야 넣을 곳을 고를 수 있다
   if (isRemote) startDeviceShare();
+  if (isRemote) startDeviceOpen();
   // Aynx 폰 앱 안에서만 무엇이든 보인다(다리가 없으면 아무 일 없음)
   if (isRemote) startAppUpdate();
 }

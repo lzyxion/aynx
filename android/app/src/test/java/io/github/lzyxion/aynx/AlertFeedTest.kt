@@ -31,6 +31,27 @@ class AlertFeedTest {
     }
 
     @Test
+    fun openTarget() {
+        val long = "x".repeat(AlertFeed.MAX_TARGET + 1)
+        assertEquals(
+            listOf(
+                AlertFeed.Event.Alert(4, "stop", "T", "B", stream = "s-1"),
+                AlertFeed.Event.Alert(5, "permission", "T", "B", chat = "ct-1"),
+                AlertFeed.Event.Alert(6, "stop", "T", "B", stream = "s-2"),
+                AlertFeed.Event.Alert(7, "stop", "T", "B"),
+            ),
+            read(
+                "id: 4\ndata: {\"kind\":\"stop\",\"title\":\"T\",\"body\":\"B\",\"stream\":\"s-1\"}\n\n" +
+                    "id: 5\ndata: {\"kind\":\"permission\",\"title\":\"T\",\"body\":\"B\",\"chat\":\"ct-1\"}\n\n" +
+                    // 둘 다 오면 스트림만
+                    "id: 6\ndata: {\"kind\":\"stop\",\"title\":\"T\",\"body\":\"B\",\"stream\":\"s-2\",\"chat\":\"ct-2\"}\n\n" +
+                    // 너무 길거나 빈 값은 버리고 알림만
+                    "id: 7\ndata: {\"kind\":\"stop\",\"title\":\"T\",\"body\":\"B\",\"stream\":\"$long\",\"chat\":\"\"}\n\n",
+            ),
+        )
+    }
+
+    @Test
     fun noSpaceAfterColonAndUnknownKind() {
         assertEquals(
             listOf(AlertFeed.Event.Alert(3, "later", "T", "")),

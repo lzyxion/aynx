@@ -221,9 +221,9 @@ await clickAt(`document.querySelector('${L} [data-chat-tile-context]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 2000);
 await sleep(300);
 check("U6 클릭 창 — 위 칸은 호버 카드와 같은 읽는 칸 · 호버 카드 없음", [await readoutOf("[data-chat-tile-context-popover]"), await ev(`!document.querySelector('[data-chat-tile-telemetry-tip]')`)], [READOUT, true]);
-check("U6 클릭 창 — 구분선은 칸 앞에만(맨 끝 · 연달음 없음) · 지침 칸 + [지금 압축] 한 줄",
-  await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); const k = [...p.children]; const i = p.querySelector('[data-chat-tile-compact-instr]').getBoundingClientRect(); const g = p.querySelector('[data-chat-tile-compact]').getBoundingClientRect();
-    return JSON.stringify([k.every((c, n) => !c.classList.contains('ctp-rule') || (n + 1 < k.length && !k[n + 1].classList.contains('ctp-rule'))), Math.abs(i.top - g.top) < 1 && i.right <= g.left]); })()`),
+check("U6 클릭 창 — 구분선은 칸 앞에만(맨 끝 · 연달음 없음) · 지침 칸 없이 [지금 압축] 이 줄 폭을 채움",
+  await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); const k = [...p.children]; const a = p.querySelector('.ctp-act').getBoundingClientRect(); const g = p.querySelector('[data-chat-tile-compact]').getBoundingClientRect();
+    return JSON.stringify([k.every((c, n) => !c.classList.contains('ctp-rule') || (n + 1 < k.length && !k[n + 1].classList.contains('ctp-rule'))), !p.querySelector('[data-chat-tile-compact-instr]') && Math.abs(g.width - a.width) < 1]); })()`),
   [true, true]);
 await shot("u6-speed-popover.png");
 await press("Escape");

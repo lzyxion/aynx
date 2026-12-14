@@ -273,7 +273,7 @@ const pop = await evj(`(() => { const p = document.querySelector('[data-chat-til
   return JSON.stringify({ cli: p.dataset.chatTileContextPopover, tokens: p.querySelector('[data-chat-tile-context-tokens]').textContent.trim(), source: p.querySelector('[data-chat-tile-context-source]')?.dataset.chatTileContextSource ?? null,
     mcp: p.querySelector('[data-chat-tile-context-mcp]')?.textContent.trim() ?? null, instr: !!p.querySelector('[data-chat-tile-compact-instr]'), blocked: !!p.querySelector('[data-chat-tile-compact-blocked]'),
     inDock: r.left >= d.left - 1 && r.right <= d.right + 1 }); })()`);
-check("② 풍선 — 수(36.1k / 200k · 18%) · 출처 · MCP 요약(3 · 문제 1) · Claude 지침 칸 · 막힘 없음 · 독 안", [pop.cli, pop.tokens, pop.source, !!pop.mcp && pop.mcp.includes("3"), pop.instr, pop.blocked, pop.inDock], ["claude", "36.1k / 200k · 18%", "turn", true, true, false, true]);
+check("② 풍선 — 수(36.1k / 200k · 18%) · 출처 · MCP 요약(3 · 문제 1) · 지침 칸 없음 · 막힘 없음 · 독 안", [pop.cli, pop.tokens, pop.source, !!pop.mcp && pop.mcp.includes("3"), pop.instr, pop.blocked, pop.inDock], ["claude", "36.1k / 200k · 18%", "turn", true, false, false, true]);
 await shot("a2-context-popover.png");
 const c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-compact]')`);

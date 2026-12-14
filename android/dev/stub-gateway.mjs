@@ -6,6 +6,7 @@
 // 암호를 바꿔 다시 띄우면 "메인 PC 에서 마스터 암호를 바꾼 경우" 가 된다(세션은 메모리뿐이라 다시 잠긴다).
 // 알림 길 `GET /remote/alerts` 는 노트의 알림 길 설계안 "규격" 절을 따른다. 기기 쿠키(`stub_dev`)는 잠금 해제 때 받고 잠가도 남는다.
 // 알림은 시험 화면이나 `curl -X POST <주소>/stub/alert -d '{"kind":"stop","title":"…","body":"…","delay":30}'` 로 보낸다.
+// 누르면 열 타일은 `"stream":"<스트림 id>"` 나 `"chat":"<채팅 id>"` 를 더한다(그대로 싣는다).
 // 상시 알림 수(`event: status`)는 hello 바로 뒤에 한 번 가고, `curl -X POST <주소>/stub/status -d '{"running":2,"waiting":1,"finished":3,"delay":0}'`
 // 로 바꾼다. 세 수 중 하나라도 없으면(`-d '{}'`) "모름" 인 `data: {}` 를 보낸다.
 // ws 는 hello 하나를 보내고 열어 둔다 — 폴리필은 소켓이 닫히면 페이지를 다시 읽는다. invoke · listen · unlisten 에는 빈 성공 답만 준다.
@@ -138,7 +139,7 @@ function cookieIn(req, name, set) {
 
 const session = (req) => cookieIn(req, SESSION_COOKIE, sessions);
 
-const block = (a) => `id: ${a.id}\ndata: ${JSON.stringify({ kind: a.kind, title: a.title, body: a.body })}\n\n`;
+const block = (a) => `id: ${a.id}\ndata: ${JSON.stringify({ kind: a.kind, title: a.title, body: a.body, ...a.to })}\n\n`;
 // 번호(`id:`)가 없다. 보관 · 다시 보내기 대상이 아니다.
 const statusBlock = () => `event: status\ndata: ${JSON.stringify(status)}\n\n`;
 
@@ -166,8 +167,8 @@ function openAlerts(req, res, url) {
   console.log(`  alerts open (기기 ${streams.size}대)`);
 }
 
-function pushAlert(kind, title, body) {
-  const a = { id: ++lastAlertId, at: Date.now(), kind, title, body };
+function pushAlert(kind, title, body, to = {}) {
+  const a = { id: ++lastAlertId, at: Date.now(), kind, title, body, to };
   kept.push(a);
   while (kept.length > KEEP || (kept.length && kept[0].at < Date.now() - KEEP_MS)) kept.shift();
   for (const res of streams.values()) res.write(block(a));
@@ -234,7 +235,8 @@ async function postRoute(req, res, path) {
     const title = typeof b.title === "string" && b.title ? b.title : "proj · Claude Code";
     const body = typeof b.body === "string" ? b.body : "";
     const delay = Math.min(3600, Math.max(0, Number(b.delay) || 0));
-    setTimeout(() => pushAlert(kind, title, body), delay * 1000);
+    const to = typeof b.stream === "string" && b.stream ? { stream: b.stream } : typeof b.chat === "string" && b.chat ? { chat: b.chat } : {};
+    setTimeout(() => pushAlert(kind, title, body, to), delay * 1000);
     return send(res, 200, JSON_TYPE, JSON.stringify({ ok: true, delay }));
   }
   if (path === "/stub/status") {

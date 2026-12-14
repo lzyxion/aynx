@@ -124,6 +124,8 @@ class MainActivity : ComponentActivity() {
     /** `hello` 를 보낸 페이지의 답 통로. 요청 없이 먼저 말하는(`share-ready`) 유일한 곳이라 쥔다 · pageReset 에서 놓는다. */
     private var pageProxy: JavaScriptReplyProxy? = null
     private var announcedSid: Long? = null
+    /** 알림을 눌러 온 열 곳. 페이지가 `hello` 를 보내면 한 번 건네고 비운다. */
+    private var pendingOpen: Bridge.Open? = null
     /** pageReset 마다 오른다. 늦게 끝난 공유 답이 바뀐 페이지로 가지 않게. */
     private var pageGen = 0
 
@@ -233,7 +235,10 @@ class MainActivity : ComponentActivity() {
         }
         // 최근 앱에서 다시 열면 처음의 공유 intent 가 또 온다.
         val fromHistory = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (savedInstanceState == null && !fromHistory) shares.receive(intent)
+        if (savedInstanceState == null && !fromHistory) {
+            shares.receive(intent)
+            takeOpen(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -241,6 +246,20 @@ class MainActivity : ComponentActivity() {
         if (intent.action == ACTION_SETTINGS) showConnect()
         // 공유는 쥐기만 한다. 연결 화면 · 오류 화면은 그대로 두고 페이지가 뜨면 건넨다.
         shares.receive(intent)
+        takeOpen(intent)
+    }
+
+    /** 알림을 눌러 왔으면 열 곳을 쥐고, 페이지가 떠 있으면 곧바로 건넨다. */
+    private fun takeOpen(intent: Intent?) {
+        pendingOpen = Notices.openOf(intent) ?: return
+        deliverOpen()
+    }
+
+    private fun deliverOpen() {
+        val p = pageProxy ?: return
+        val o = pendingOpen ?: return
+        pendingOpen = null
+        post(p, Bridge.open(o))
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -774,6 +793,7 @@ class MainActivity : ComponentActivity() {
                 )
                 pageProxy = reply
                 announceShare()
+                deliverOpen()
             }
             is Bridge.In.NotifyAsk -> {
                 if (Build.VERSION.SDK_INT >= 33 && foreground &&
