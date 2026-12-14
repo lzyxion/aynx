@@ -21,7 +21,10 @@
   import {
     buildHeatmap,
     composition,
+    dailyTrend,
     dayDetail,
+    foldModels,
+    modelColor,
     modelTable,
     monthDay,
     pctText,
@@ -31,12 +34,14 @@
     shortModel,
     summaryStrip,
     usageColors,
-    weekChart,
     type UsagePeriod,
   } from "$lib/usage-board";
+  import { donutArcs } from "$lib/chart-geom";
   import UsageLimits from "$lib/console/UsageLimits.svelte";
   import UsageHeatmap from "$lib/console/UsageHeatmap.svelte";
-  import UsageWeekChart from "$lib/console/UsageWeekChart.svelte";
+  import UsageTrend from "$lib/console/UsageTrend.svelte";
+  import UsageSplit from "$lib/console/UsageSplit.svelte";
+  import UsageModels from "$lib/console/UsageModels.svelte";
   import HostIcon from "$lib/HostIcon.svelte";
   import { iconRef } from "$lib/host-icons";
   import { aiDisplayName } from "$lib/pane-icons";
@@ -154,9 +159,20 @@
   const selected = $derived(pickedUsageDay() ?? s?.today ?? "");
   const detail = $derived(s && selected ? dayDetail(s, selected) : null);
   const detailColors = $derived(s ? usageColors(s) : new Map<string, string>());
-  const week = $derived(s ? weekChart(s) : null);
+  const OTHER_COLOR = modelColor(null, 0);
+  const dayFold = $derived(foldModels(detail?.models ?? []));
+  const daySegs = $derived([
+    ...dayFold.shown.map((m) => ({ key: m.key, total: m.total, color: detailColors.get(m.key) ?? OTHER_COLOR })),
+    ...(dayFold.rest.length > 0 ? [{ key: "__other", total: dayFold.restTotal, color: OTHER_COLOR }] : []),
+  ]);
+  const dayRestTip = $derived(
+    dayFold.rest.map((m) => `${modelName(m.model)} · ${formatTokens(m.total)} · ${pctText(m.share)}`).join("\n"),
+  );
+  const trend = $derived(s ? dailyTrend(s) : null);
   const comp = $derived(s ? composition(periodTokens(s)) : null);
+  const arcs = $derived(comp ? donutArcs(comp.rows) : []);
   const table = $derived(s ? modelTable(s) : []);
+  const tableTotal = $derived(table.reduce((n, r) => n + r.total, 0));
 
   const modelName = (m: string) => (shortModel(m) === "" ? t("board.usage.model.unknown") : shortModel(m));
   const agentName = (a: string) => aiDisplayName(a) ?? a;
@@ -174,6 +190,14 @@
     cacheWrite: "board.usage.tip.cacheWrite",
     output: "board.usage.tip.output",
     input: "board.usage.tip.input",
+  };
+
+  /** 한 빛깔(강조색)의 네 밝기 — 모델 빛깔과 갈린다 */
+  const DONUT_COLOR: Record<string, string> = {
+    cacheRead: "var(--usage-d1)",
+    cacheWrite: "var(--usage-d2)",
+    output: "var(--usage-d3)",
+    input: "var(--usage-d4)",
   };
 
   const signed = (n: number) => `${n >= 0 ? "+" : ""}${n}%`;
@@ -316,108 +340,113 @@
               <li data-day-agent={a.agent}>
                 <span class="logo" aria-hidden="true"><HostIcon icon={iconRef(a.agent)} size={14} /></span>
                 <span class="a-name">{agentName(a.agent)}</span>
-                <span class="num">{formatTokens(a.total)}</span>
+                <span class="num v">{formatTokens(a.total)}</span>
                 <span class="num dim">{pctText(a.share)}</span>
               </li>
             {/each}
           </ul>
-          <div class="mix" role="img" aria-label={t("board.usage.day.mix.aria")} data-day-mix>
-            {#each detail.models as m (m.key)}
-              <span style:flex-grow={m.total} style:background={detailColors.get(m.key)}></span>
-            {/each}
-          </div>
-          <ul class="mix-legend">
-            {#each detail.models as m (m.key)}
+          <UsageSplit segs={daySegs} label={t("board.usage.day.mix.aria")} data-day-mix />
+          <ul class="rows">
+            {#each dayFold.shown as m (m.key)}
               <li data-day-model={m.model}>
                 <span class="sw" style:background={detailColors.get(m.key)}></span>
                 <span class="m-name">{modelName(m.model)}</span>
-                <span class="num">{formatTokens(m.total)}</span>
+                <span class="num v">{formatTokens(m.total)}</span>
                 <span class="num dim">{pctText(m.share)}</span>
               </li>
             {/each}
+            {#if dayFold.rest.length > 0}
+              <li class="more" data-day-model-more title={dayRestTip}>
+                <span class="sw" style:background={OTHER_COLOR}></span>
+                <span class="m-name">{t("board.usage.fold.other", { n: dayFold.rest.length })}</span>
+                <span class="num v">{formatTokens(dayFold.restTotal)}</span>
+                <span class="num dim">{pctText(dayFold.restShare)}</span>
+              </li>
+            {/if}
           </ul>
         {/if}
       </section>
     </div>
 
     <div class="pair">
-      <section class="card" aria-labelledby="usage-week-h">
-        <h2 class="c-head" id="usage-week-h">{t("board.usage.week.heading")}</h2>
-        {#if week && week.max > 0}
-          <UsageWeekChart chart={week} />
+      <section class="card" aria-labelledby="usage-trend-h">
+        <h2 class="c-head" id="usage-trend-h">
+          {t("board.usage.trend.heading", { period: periodLabel(filter.period, t) })}
+          {#if trend && trend.total > 0}
+            <span class="c-note" data-trend-avg-text>{t("board.usage.strip.total.avg", { n: formatTokens(trend.avg) })}</span>
+          {/if}
+          <span class="c-total">{formatTokens(trend?.total ?? 0)}</span>
+        </h2>
+        {#if trend && trend.total > 0}
+          <UsageTrend {trend} today={s.today} />
         {:else}
-          <p class="quiet">{t("board.usage.week.empty")}</p>
+          <p class="quiet">{t("board.usage.nodata")}</p>
         {/if}
       </section>
 
       <section class="card" aria-labelledby="usage-comp-h" data-usage-comp>
-        <h2 class="c-head" id="usage-comp-h">{t("board.usage.comp.heading")}</h2>
+        <h2 class="c-head" id="usage-comp-h">
+          {t("board.usage.comp.heading")}
+          <span class="c-total">{formatTokens(comp?.total ?? 0)}</span>
+        </h2>
         {#if comp}
-          <ul class="comp">
-            {#each comp.rows as r (r.key)}
-              <li data-comp-row={r.key}>
-                <span class="k">{t(COMP_KEY[r.key])}</span>
-                <span class="bar"><span class="fill" style:width="{Math.round(r.share * 1000) / 10}%"></span></span>
-                <span class="num">{formatTokens(r.total)}</span>
-                <span class="num dim">{pctText(r.share)}</span>
+          <div class="donut-row">
+            <div class="donut" data-usage-donut>
+              <svg viewBox="-1 -1 2 2" role="img" aria-label={t("board.usage.comp.heading")}>
+                {#if arcs.length === 0}
+                  <circle class="d-empty" r="0.8" />
+                {/if}
+                {#each arcs as a (a.key)}
+                  <circle
+                    class="d-arc"
+                    r="0.8"
+                    pathLength="100"
+                    stroke-dasharray="{a.len} {100 - a.len}"
+                    stroke-dashoffset={-a.offset}
+                    style:stroke={DONUT_COLOR[a.key]}
+                    data-donut-arc={a.key}
+                  />
+                {/each}
+              </svg>
+              <div class="d-center">
+                <span class="d-v num" data-comp-hit>{comp.hitRate === null ? "—" : pctText(comp.hitRate)}</span>
+                <span class="d-k">{t("board.usage.comp.hit")}</span>
+              </div>
+            </div>
+            <ul class="comp">
+              {#each comp.rows as r (r.key)}
+                <li data-comp-row={r.key}>
+                  <span class="sw d-sw" style:background={DONUT_COLOR[r.key]}></span>
+                  <span class="k">{t(COMP_KEY[r.key])}</span>
+                  <span class="num v">{formatTokens(r.total)}</span>
+                  <span class="num dim">{pctText(r.share)}</span>
+                </li>
+              {/each}
+              <li class="reuse">
+                <span class="k">{t("board.usage.comp.reuse")}</span>
+                <span class="num v" data-comp-reuse>
+                  {comp.reuse === null
+                    ? t("board.usage.comp.reuse.none")
+                    : t("board.usage.comp.reuse.times", {
+                        n: comp.reuse >= 10 ? Math.round(comp.reuse) : Math.round(comp.reuse * 10) / 10,
+                      })}
+                </span>
               </li>
-            {/each}
-          </ul>
-          <dl class="ratios">
-            <dt>{t("board.usage.comp.hit")}</dt>
-            <dd data-comp-hit>{comp.hitRate === null ? "—" : pctText(comp.hitRate)}</dd>
-            <dt>{t("board.usage.comp.reuse")}</dt>
-            <dd data-comp-reuse>
-              {comp.reuse === null
-                ? t("board.usage.comp.reuse.none")
-                : t("board.usage.comp.reuse.times", { n: comp.reuse >= 10 ? Math.round(comp.reuse) : Math.round(comp.reuse * 10) / 10 })}
-            </dd>
-          </dl>
+            </ul>
+          </div>
         {/if}
       </section>
     </div>
 
-    <section class="card" aria-labelledby="usage-table-h">
-      <h2 class="c-head" id="usage-table-h">{t("board.usage.table.heading", { period: periodLabel(filter.period, t) })}</h2>
+    <section class="card" aria-labelledby="usage-models-h" data-usage-models>
+      <h2 class="c-head" id="usage-models-h">
+        {t("board.usage.table.heading", { period: periodLabel(filter.period, t) })}
+        <span class="c-total">{formatTokens(tableTotal)}</span>
+      </h2>
       {#if table.length === 0}
         <p class="quiet">{t("board.usage.nodata")}</p>
       {:else}
-        <table class="models" data-usage-table>
-          <thead>
-            <tr>
-              <th>{t("board.usage.table.model")}</th>
-              <th class="r">{t("board.usage.table.tokens")}</th>
-              <th>{t("board.usage.table.share")}</th>
-              <th class="r">{t("board.usage.table.output")}</th>
-              <th class="r">{t("board.usage.table.convos")}</th>
-              <th class="r">{t("board.usage.table.inputWrite")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each table as r (r.key)}
-              <tr data-model-row={r.model} data-agent={r.agent}>
-                <td
-                  ><span class="m"
-                    ><span class="sw" style:background={r.color}></span><span title={r.model}
-                      >{r.label === "" ? t("board.usage.model.unknown") : r.label}</span
-                    ></span
-                  ></td
-                >
-                <td class="r num">{formatTokens(r.total)}</td>
-                <td
-                  ><span class="share"
-                    ><span class="bar"><span class="fill" style:width="{Math.round(r.share * 1000) / 10}%"></span></span><span
-                      class="num dim">{pctText(r.share)}</span
-                    ></span
-                  ></td
-                >
-                <td class="r num">{formatTokens(r.output)}</td>
-                <td class="r num">{r.conversations}</td>
-                <td class="r num">{formatTokens(r.inputWrite)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+        <UsageModels rows={table} />
       {/if}
     </section>
 
@@ -437,26 +466,11 @@
     color: var(--fg-1);
   }
 
-  .quiet {
-    margin: 0;
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-  }
-
   .remote-line {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-2);
-  }
-
-  .num {
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .dim {
-    color: var(--fg-3);
   }
 
   /* ── 거르개 ── */
@@ -567,14 +581,20 @@
   .c-head {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    min-height: 24px;
     margin: 0;
     font-size: var(--t-sm);
     font-weight: var(--fw-semibold);
   }
 
+  /* 카드의 합 — 네 카드가 같은 크기 */
   .c-total {
     margin-left: auto;
+    font-size: var(--t-lg);
+    font-weight: var(--fw-semibold);
+    line-height: 1;
     font-variant-numeric: tabular-nums;
   }
 
@@ -585,34 +605,64 @@
     color: var(--fg-3);
   }
 
+  .c-note {
+    font-size: var(--t-xs);
+    font-weight: var(--fw-regular);
+    color: var(--fg-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .quiet {
+    margin: 0;
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .dim {
+    color: var(--fg-3);
+  }
+
+  .sw {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
   /* ── 고른 날 ── */
-  .agents,
-  .mix-legend,
-  .comp {
+  .agents {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
     font-size: var(--t-xs);
+    color: var(--fg-2);
   }
 
-  .agents li,
-  .mix-legend li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto 40px;
+  .agents li {
+    display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1);
+    min-width: 0;
   }
 
-  .agents .num.dim,
-  .mix-legend .num.dim {
-    text-align: right;
+  .agents .v {
+    margin-left: var(--space-1);
+    font-weight: var(--fw-semibold);
+    color: var(--fg-1);
   }
 
   .logo {
     display: inline-flex;
+    margin-right: 2px;
     line-height: 0;
   }
 
@@ -624,32 +674,116 @@
     text-overflow: ellipsis;
   }
 
-  .mix {
+  .rows,
+  .comp {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: flex;
-    gap: 1px;
-    height: 8px;
-    border-radius: 4px;
-    overflow: hidden;
-    background: var(--control-track);
+    flex-direction: column;
   }
 
-  .mix span {
-    flex-basis: 0;
-    min-width: 2px;
+  .rows li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto 40px;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 3px 0;
+    font-size: var(--t-xs);
+    border-top: 1px solid var(--line-faint);
   }
 
-  .sw {
-    display: inline-block;
-    flex: 0 0 auto;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
+  .rows li:first-child {
+    border-top: none;
   }
 
-  /* ── 토큰 구성 ── */
+  .rows .v,
+  .comp .v {
+    font-size: var(--t-sm);
+    font-weight: var(--fw-semibold);
+  }
+
+  .rows .dim,
+  .comp .dim {
+    text-align: right;
+  }
+
+  .rows .more {
+    color: var(--fg-2);
+    cursor: default;
+  }
+
+  .rows .more .v {
+    color: var(--fg-2);
+  }
+
+  /* ── 토큰 구성(도넛) ── 강조색 하나를 카드 면과 섞은 네 밝기 */
+  .donut-row {
+    --usage-d1: var(--control-on-bg);
+    --usage-d2: color-mix(in srgb, var(--control-on-bg) 70%, var(--surface-raised-solid));
+    --usage-d3: color-mix(in srgb, var(--control-on-bg) 50%, var(--surface-raised-solid));
+    --usage-d4: color-mix(in srgb, var(--control-on-bg) 34%, var(--surface-raised-solid));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-5);
+  }
+
+  .donut {
+    position: relative;
+    flex: none;
+    width: 128px;
+    height: 128px;
+  }
+
+  .donut svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+
+  .d-arc,
+  .d-empty {
+    fill: none;
+    stroke-width: 0.3;
+  }
+
+  .d-empty {
+    stroke: var(--line);
+  }
+
+  .d-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+  }
+
+  .d-v {
+    font-size: var(--t-lg);
+    font-weight: var(--fw-semibold);
+    line-height: 1;
+  }
+
+  .d-k {
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+  }
+
+  .comp {
+    flex: 1 1 200px;
+    min-width: 0;
+    gap: var(--space-1);
+    font-size: var(--t-xs);
+  }
+
   .comp li {
     display: grid;
-    grid-template-columns: 72px minmax(0, 1fr) auto 40px;
+    grid-template-columns: auto minmax(0, 1fr) auto 40px;
     align-items: center;
     gap: var(--space-2);
   }
@@ -658,95 +792,10 @@
     color: var(--fg-2);
   }
 
-  .comp .num.dim {
-    text-align: right;
-  }
-
-  /* 트랙은 `::after` 가 채움 뒤 남는 폭을 채운다 */
-  .bar {
-    display: flex;
-    gap: 2px;
-    height: 8px;
-  }
-
-  .bar::after {
-    flex: 1 1 0;
-    content: "";
-    border-radius: 4px;
-    background: var(--control-track);
-  }
-
-  .fill {
-    display: block;
-    flex: none;
-    height: 100%;
-    background: var(--control-on-bg);
-    border-radius: 4px;
-  }
-
-  .ratios {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-1) var(--space-3);
-    margin: 0;
-    font-size: var(--t-xs);
-  }
-
-  .ratios dt {
-    color: var(--fg-2);
-  }
-
-  .ratios dd {
-    margin: 0;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* ── 모델 표 ── */
-  .models {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--t-xs);
-  }
-
-  .models th {
-    padding: var(--space-1) var(--space-2);
-    font-weight: var(--fw-regular);
-    text-align: left;
-    color: var(--fg-3);
-    border-bottom: 1px solid var(--line);
-  }
-
-  .models td {
-    padding: var(--space-1) var(--space-2);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
-  }
-
-  .models tr:last-child td {
-    border-bottom: none;
-  }
-
-  .models .r {
-    text-align: right;
-  }
-
-  /* 칸 안의 묶음 — td 자체를 flex/grid 로 만들면 표 줄의 테두리가 끊긴다 */
-  .models .m {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    white-space: nowrap;
-  }
-
-  .models .share {
-    display: grid;
-    grid-template-columns: minmax(40px, 1fr) 40px;
-    align-items: center;
-    gap: var(--space-2);
-    min-width: 120px;
-  }
-
-  .models .share .num {
-    text-align: right;
+  .comp .reuse {
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-top: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
   }
 </style>

@@ -273,7 +273,7 @@ export function colorMap(models: readonly { agent: string; model: string }[]): M
   return out;
 }
 
-/** 세 그림이 이 표 하나를 쓴다 — 같은 모델은 7일 막대 · 하루 구성 · 모델 표에서 같은 빛깔이다 */
+/** 모델 그림이 모두 이 표 하나를 쓴다 — 같은 모델은 고른 날 · 모델별 카드에서 같은 빛깔이다 */
 export function usageColors(s: UsageSummary): Map<string, string> {
   const seen = new Set(s.models.map((m) => `${m.agent}:${m.model}`));
   const extra = new Map<string, { agent: string; model: string; total: number }>();
@@ -287,58 +287,78 @@ export function usageColors(s: UsageSummary): Map<string, string> {
   return colorMap([...s.models, ...[...extra.values()].sort((a, b) => b.total - a.total)]);
 }
 
-// ── 최근 7일 · 모델별 ──
+// ── 모델 목록 접기 ── 고른 날 · 모델별 카드가 같은 규칙을 쓴다
 
-export const WEEK_TOP = 4;
-export const OTHER_KEY = "__other";
+/** 이보다 많으면 위 `FOLD_TOP` 개만 두고 나머지를 "그 밖 N개" 한 칸으로 접는다 */
+export const FOLD_LIMIT = 5;
+export const FOLD_TOP = 4;
 
-export interface WeekChart {
-  series: { key: string; agent: string | null; model: string; total: number; color: string }[];
-  days: { date: string; weekday: number; isToday: boolean; total: number; segs: { key: string; total: number }[] }[];
+export interface Folded<T> {
+  /** 토큰 많은 순 */
+  shown: T[];
+  /** 접힌 것 — 비면 "그 밖" 칸이 없다 */
+  rest: T[];
+  restTotal: number;
+  restShare: number;
+}
+
+export function foldModels<T extends { total: number; share: number }>(items: readonly T[]): Folded<T> {
+  const sorted = [...items].sort((a, b) => b.total - a.total);
+  if (sorted.length <= FOLD_LIMIT) return { shown: sorted, rest: [], restTotal: 0, restShare: 0 };
+  const rest = sorted.slice(FOLD_TOP);
+  return {
+    shown: sorted.slice(0, FOLD_TOP),
+    rest,
+    restTotal: rest.reduce((n, m) => n + m.total, 0),
+    restShare: rest.reduce((n, m) => n + m.share, 0),
+  };
+}
+
+// ── 일별 추이 ──
+
+export interface TrendDay {
+  date: string;
+  total: number;
+  /** `DailyTrend.agents` 와 같은 순서 */
+  byAgent: number[];
+}
+
+export interface DailyTrend {
+  days: TrendDay[];
+  /** 기간 안에 토큰이 있는 에이전트 — 많은 순 */
+  agents: string[];
+  total: number;
+  /** 요약 띠의 "하루 평균" 과 같은 값 — 기록이 시작된 뒤의 날로만 나눈다 */
+  avg: number;
   max: number;
 }
 
-export function weekChart(s: UsageSummary): WeekChart {
-  const dates = s.daily.slice(-7).map((d) => d.date);
-  const inWeek = s.buckets.filter((b) => dates.includes(b.date));
-  const totals = new Map<string, { agent: string; model: string; total: number }>();
-  for (const b of inWeek) {
-    const k = `${b.agent}:${b.model}`;
-    const m = totals.get(k) ?? { agent: b.agent, model: b.model, total: 0 };
-    m.total += b.total;
-    totals.set(k, m);
+/** `s.daily` 는 빈 날까지 하루 한 줄로 오늘에서 끝난다(Rust `agent_usage_summary`) — 선의 점은 그 줄을 그대로 따른다 */
+export function dailyTrend(s: UsageSummary): DailyTrend {
+  const dates = new Set(s.daily.map((d) => d.date));
+  const perAgent = new Map<string, Map<string, number>>();
+  const agentTotal = new Map<string, number>();
+  for (const b of s.buckets) {
+    if (!dates.has(b.date) || b.total <= 0) continue;
+    const m = perAgent.get(b.agent) ?? new Map<string, number>();
+    m.set(b.date, (m.get(b.date) ?? 0) + b.total);
+    perAgent.set(b.agent, m);
+    agentTotal.set(b.agent, (agentTotal.get(b.agent) ?? 0) + b.total);
   }
-  const ranked = [...totals].map(([key, m]) => ({ key, ...m })).sort((a, b) => b.total - a.total);
-  const top = ranked.slice(0, WEEK_TOP);
-  const colors = usageColors(s);
-  const topKeys = new Set(top.map((m) => m.key));
-  const rest = ranked.slice(WEEK_TOP).reduce((n, m) => n + m.total, 0);
-  const series: WeekChart["series"] = top.map((m) => ({ ...m, color: colors.get(m.key) ?? modelColor(null, 0) }));
-  if (rest > 0) series.push({ key: OTHER_KEY, agent: null, model: "", total: rest, color: modelColor(null, 0) });
-  const days = dates.map((date) => {
-    const segs = new Map<string, number>();
-    let total = 0;
-    for (const b of inWeek) {
-      if (b.date !== date) continue;
-      const k0 = `${b.agent}:${b.model}`;
-      const k = topKeys.has(k0) ? k0 : OTHER_KEY;
-      segs.set(k, (segs.get(k) ?? 0) + b.total);
-      total += b.total;
-    }
-    return {
-      date,
-      weekday: localDate(date).getDay(),
-      isToday: date === s.today,
-      total,
-      segs: series.filter((x) => segs.has(x.key)).map((x) => ({ key: x.key, total: segs.get(x.key) ?? 0 })),
-    };
-  });
-  return { series, days, max: Math.max(0, ...days.map((d) => d.total)) };
-}
-
-export function barHeight(total: number, max: number, minPct = 4): number {
-  if (total <= 0 || max <= 0) return 0;
-  return Math.max(minPct, (total / max) * 100);
+  const agents = [...agentTotal].sort((a, b) => b[1] - a[1]).map(([a]) => a);
+  const days = s.daily.map((d) => ({
+    date: d.date,
+    total: d.total,
+    byAgent: agents.map((a) => perAgent.get(a)?.get(d.date) ?? 0),
+  }));
+  const strip = summaryStrip(s);
+  return {
+    days,
+    agents,
+    total: strip.periodTotal,
+    avg: strip.dailyAvg,
+    max: Math.max(0, ...days.map((d) => Math.max(d.total, ...d.byAgent))),
+  };
 }
 
 // ── 토큰 구성 · 모델 표 ──

@@ -22,9 +22,10 @@
 // `agent_autorun_command` 를 지나 `--settings` 가 붙어 쓰인다) · 부분 글자 · 빈 찾기 = 최신순 · 접두사 없으면 대화 없음
 // Ⓕ 상태바 고리 — 늘 선다 · 값 없는 에이전트는 "–" · 단 · 묵음 · 네 자리(위·아래·왼쪽·오른쪽 — 세로는 % 없는 숫자) ·
 // 누르면 사용량 화면 토글(열림 · 다시 누르면 닫힘 · 움직임 · Escape · 탭으로 걷힘) Ⓖ 팔레트 "사용량" 줄 → 사용량 화면 Ⓗ 사용량 화면 — 머리줄 · 한도 카드 자리 ·
-// 거르개(기본 30일 · 기억) · 요약 띠 · 잔디 · 고른 날 · 7일 막대 · 토큰 구성 · 모델 표 ⑩ 페이지가 다시 떠도 재개 타일은
+// 거르개(기본 30일 · 기억) · 요약 띠 · 잔디 · 고른 날 · 일별 추이 · 토큰 구성(도넛) · 모델별 칸(접기) ⑩ 페이지가 다시 떠도 재개 타일은
 // autorun 을 다시 돌리고 그 대화는 "열림"(팔레트 줄) ⑪ 예외 0.
-// PNG: convo-palette.png · usage-section.png · usage-rings-left.png · usage-rings-bottom.png · usage-section-1920.png
+// PNG: convo-palette.png · usage-section(-light).png · usage-trend-hover.png · usage-section-fold(-light).png · usage-rings-left.png ·
+// usage-rings-bottom.png · usage-section-1920.png
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
 import fs from "node:fs";
@@ -109,6 +110,9 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const daily = [], buckets = [];
     const models = { 'claude:claude-opus-5-20260101': { agent: 'claude', model: 'claude-opus-5-20260101', t: [0, 0, 0, 0], conv: 3 }, 'claude:claude-haiku-5': { agent: 'claude', model: 'claude-haiku-5', t: [0, 0, 0, 0], conv: 2 }, 'codex:gpt-6-codex': { agent: 'codex', model: 'gpt-6-codex', t: [0, 0, 0, 0], conv: 1 } };
+    // 모델 접기(여섯 이상 → 위 넷 + 그 밖) 확인용 — Ⓗ 끝에서만 켠다
+    const EXTRA = { 'claude:claude-sonnet-5': 150000, 'codex:gpt-6-codex-mini': 40000, 'claude:claude-sonnet-4-5-20250929': 20000, 'codex:gpt-5': 10000 };
+    if (window.__manyModels) for (const k of Object.keys(EXTRA)) { const [a, ...m] = k.split(':'); models[k] = { agent: a, model: m.join(':'), t: [0, 0, 0, 0], conv: 1 }; }
     let first = null;
     const all = [];
     for (let i = span - 1; i >= 0; i--) {
@@ -119,7 +123,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
         first ??= date;
         for (const [k, m] of Object.entries(models)) {
           if (agent && m.agent !== agent) continue;
-          const base = (k.startsWith('claude:claude-opus') ? 400000 : k.startsWith('claude') ? 60000 : 90000) * (1 + (i % 5));
+          const base = (EXTRA[k] ?? (k.startsWith('claude:claude-opus') ? 400000 : k.startsWith('claude') ? 60000 : 90000)) * (1 + (i % 5));
           const t = [Math.round(base * 0.05), Math.round(base * 0.8), Math.round(base * 0.1), Math.round(base * 0.05)];
           buckets.push({ date, agent: m.agent, model: m.model, tokens: { input: t[0], cacheRead: t[1], cacheWrite: t[2], output: t[3] }, total: t[0] + t[1] + t[2] + t[3] });
           tok = tok.map((x, j) => x + t[j]); if (i < n) m.t = m.t.map((x, j) => x + t[j]);
@@ -393,6 +397,12 @@ console.log("capture:", await shot("usage-view-light.png"));
 await send("Emulation.setDeviceMetricsOverride", { width: 680, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(500);
 check((await ev(`(() => { const v = document.querySelector('[data-usage-view]'); const b = v.querySelector('.body'); return b.scrollWidth <= b.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()`)) === true, "680px — 사용량 화면에 가로 넘침 없음");
 console.log("capture:", await shot("usage-view-680-light.png"));
+// 좁은 폭의 새 카드들(추이 · 도넛 · 모델 칸) — 두 칸 줄이 한 줄씩으로 접힌다
+await ev(`document.querySelector('[data-usage-trend]')?.scrollIntoView({ block: 'start' })`); await sleep(200);
+console.log("capture:", await shot("usage-view-680-cards-light.png"));
+await ev(`document.querySelector('[data-usage-models]')?.scrollIntoView({ block: 'end' })`); await sleep(200);
+console.log("capture:", await shot("usage-view-680-models-light.png"));
+await ev(`document.querySelector('[data-usage-view] .body')?.scrollTo(0, 0)`); await sleep(100);
 await ev(`delete document.documentElement.dataset.theme`); await sleep(300);
 console.log("capture:", await shot("usage-view-680-dark.png"));
 await send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(500);
@@ -437,28 +447,46 @@ const down7 = await ev(`document.activeElement?.dataset?.heatDate ?? null`);
 check(down7 !== null && new Date(down7) - new Date(moved) === 7 * 86400_000, `키보드 ↓ = 한 주 뒤 (${moved} → ${down7})`);
 await key("ArrowUp"); await sleep(300);
 check((await ev(`document.activeElement?.dataset?.heatDate ?? null`)) === moved, "키보드 ↑ = 한 주 앞(되돌아온다)");
-const wk = JSON.parse(await ev(`JSON.stringify({ cols: ${UB}.querySelectorAll('[data-week-day]').length, today: ${UB}.querySelector('[data-week-day].today')?.dataset.weekDay ?? null, legend: [...${UB}.querySelectorAll('[data-usage-week] .legend li')].map(l => l.textContent.trim()) })`));
-check(wk.cols === 7 && wk.today === today && wk.legend.join("|") === "Opus 5|GPT-6-Codex|Haiku 5", `7일 막대 · 오늘 표시 · 범례 (${JSON.stringify(wk)})`);
-await ev(`document.querySelector('[data-week-day="${today}"]').scrollIntoView({ block: 'center' })`); await sleep(200);
-await hover(`[data-week-day="${today}"]`);
-const wtip = await ev(`document.querySelector('[data-week-tip]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
-check(typeof wtip === "string" && wtip.includes("Opus 5") && wtip.includes("GPT-6-Codex"), `막대 말풍선 = 모델별 줄 (${wtip})`);
+// 일별 추이(2026-12-14 — 7일 막대를 걷고 기간의 선 그래프로) — 하루 한 점 · 에이전트 선 · 하루 평균 점선(요약 띠와 같은 값)
+const tr = JSON.parse(await ev(`JSON.stringify({ days: [...${UB}.querySelectorAll('[data-trend-day]')].map(d => d.dataset.trendDay), lines: [...${UB}.querySelectorAll('[data-usage-trend] [data-trend-line]')].map(l => l.dataset.trendLine), avg: !!${UB}.querySelector('[data-usage-trend] [data-trend-avg]'), avgText: ${UB}.querySelector('[data-trend-avg-text]')?.textContent.trim() ?? null, legend: [...${UB}.querySelectorAll('[data-usage-trend] .legend li')].map(l => l.textContent.trim()), last: [...${UB}.querySelectorAll('[data-usage-trend] .tick')].at(-1)?.textContent.trim() ?? null, grid: ${UB}.querySelectorAll('[data-usage-trend] .g-label').length })`));
+console.log("trend:", JSON.stringify({ ...tr, days: tr.days.length }));
+check(tr.days.length === 30 && tr.days.at(-1) === today && tr.lines.join(",") === "claude,codex,total" && tr.avg, `일별 추이 — 30일 한 점씩 · 오늘로 끝 · 에이전트 선 둘 + 합계 · 평균 점선 (${tr.days.length} · ${tr.lines})`);
+check(tr.avgText === stripCells[1][2] && tr.legend.join("|") === "합계|Claude Code|Codex|하루 평균" && tr.last === "오늘" && tr.grid >= 2 && tr.grid <= 3, `추이 머리 하루 평균 = 요약 띠 · 범례 · 마지막 날짜 = 오늘 · 눈금 두셋 (${tr.avgText} / ${stripCells[1][2]} · ${tr.legend} · ${tr.last} · ${tr.grid})`);
+const trendCol = (date) => ev(`(() => { const b = document.querySelector('[data-trend-day="${date}"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+await ev(`document.querySelector('[data-usage-trend]').scrollIntoView({ block: 'center' })`); await sleep(200);
+{ const [hx, hy] = await trendCol(today); await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: hx, y: hy }); await sleep(250); }
+const ttip = JSON.parse(await ev(`JSON.stringify({ tip: document.querySelector('[data-trend-tip]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null, dots: document.querySelectorAll('[data-usage-trend] .dot').length, cross: !!document.querySelector('[data-usage-trend] .cross'), on: document.querySelector('[data-trend-day].on')?.dataset.trendDay ?? null })`));
+check(typeof ttip.tip === "string" && ttip.tip.includes("Claude Code") && ttip.tip.includes("Codex") && ttip.dots === 3 && ttip.cross && ttip.on === today, `추이에 올리면 세로줄 · 점 셋 · 말풍선(날짜 · 합계 · 에이전트 줄) (${JSON.stringify(ttip)})`);
+console.log("capture:", await shot("usage-trend-hover.png"));
 await unhover();
-const comp = JSON.parse(await ev(`JSON.stringify({ rows: [...${UB}.querySelectorAll('[data-comp-row]')].map(r => r.dataset.compRow), hit: ${UB}.querySelector('[data-comp-hit]').textContent.trim(), reuse: ${UB}.querySelector('[data-comp-reuse]').textContent.trim() })`));
+check((await ev(`!!document.querySelector('[data-trend-tip]')`)) === false, "추이에서 내려오면 말풍선이 걷힌다");
+await ev(`document.querySelector('[data-usage-trend] .plot').focus()`); await sleep(150);
+const kFirst = await ev(`document.querySelector('[data-trend-day].on')?.dataset.trendDay ?? null`);
+await key("ArrowLeft"); await key("ArrowLeft");
+const kMoved = JSON.parse(await ev(`JSON.stringify({ on: document.querySelector('[data-trend-day].on')?.dataset.trendDay ?? null, tip: !!document.querySelector('[data-trend-tip]') })`));
+check(kFirst === today && kMoved.on === tr.days.at(-3) && kMoved.tip, `추이에 포커스 = 오늘 · ← 두 번 = 이틀 앞 (${kFirst} → ${kMoved.on})`);
+await ev(`document.activeElement?.blur()`); await sleep(150);
+const comp = JSON.parse(await ev(`JSON.stringify({ rows: [...${UB}.querySelectorAll('[data-comp-row]')].map(r => r.dataset.compRow), hit: ${UB}.querySelector('[data-comp-hit]').textContent.trim(), reuse: ${UB}.querySelector('[data-comp-reuse]').textContent.trim(), arcs: [...${UB}.querySelectorAll('[data-usage-donut] [data-donut-arc]')].map(a => a.dataset.donutArc), arcColors: new Set([...${UB}.querySelectorAll('[data-usage-donut] [data-donut-arc]')].map(a => getComputedStyle(a).stroke)).size, inDonut: !!${UB}.querySelector('[data-usage-donut] [data-comp-hit]') })`));
 check(comp.rows.join(",") === "cacheRead,cacheWrite,output,input" && comp.hit === "84%" && comp.reuse === "8회", `토큰 구성 · 히트율 · 재사용 (${JSON.stringify(comp)})`);
-const tbl = JSON.parse(await ev(`JSON.stringify([...${UB}.querySelectorAll('[data-model-row]')].map(r => [...r.querySelectorAll('td')].map(td => td.textContent.trim())))`));
-console.log("table:", JSON.stringify(tbl));
-check(tbl.length === 3 && tbl[0][0] === "Opus 5" && tbl[0][4] === "3" && /%$/.test(tbl[0][2]), `모델 표 — 표시 이름(modelLabel) · 몫 · 대화 (${JSON.stringify(tbl[0])})`);
+check(comp.arcs.join(",") === "cacheRead,cacheWrite,output,input" && comp.arcColors === 4 && comp.inDonut, `토큰 구성 = 도넛 네 조각(밝기 넷) · 가운데 히트율 (${comp.arcs} · ${comp.arcColors})`);
+const cells = JSON.parse(await ev(`JSON.stringify({ cells: [...${UB}.querySelectorAll('[data-model-cell]')].map(c => [c.querySelector('.nm').textContent.trim(), c.querySelector('.v').textContent.trim(), c.querySelector('.fig .dim').textContent.trim(), c.querySelector('.sub').textContent.trim(), c.getAttribute('title') ?? c.getAttribute('data-tip')]), more: !!${UB}.querySelector('[data-model-more]'), mix: ${UB}.querySelectorAll('[data-models-mix] span').length })`));
+console.log("models:", JSON.stringify(cells));
+check(cells.cells.length === 3 && cells.cells[0][0] === "Opus 5" && /%$/.test(cells.cells[0][2]) && /^출력 \S+ · 대화 3$/.test(cells.cells[0][3]) && /입력\+쓰기 /.test(cells.cells[0][4] ?? "") && !cells.more && cells.mix === 3, `모델별 칸 — 표시 이름(modelLabel) · 몫 · 출력 · 대화 · 입력+쓰기는 툴팁 · 다섯 이하면 접지 않는다 (${JSON.stringify(cells.cells[0])})`);
 check((await ev(`/\\$|USD|₩|비용|cost/i.test(${UB}.textContent)`)) === false, "요금은 어디에도 없다");
 check(/^Claude Code 는 대화 기록을 기본 30일 뒤 지웁니다/.test(await ev(`${UB}.querySelector('[data-usage-retention]')?.textContent.trim() ?? ''`)), "보존 기간 각주(Claude 기록이 있을 때 — 문구는 8b02136)");
-const sw = JSON.parse(await ev(`JSON.stringify([...${UB}.querySelectorAll('[data-model-row] .sw')].map(e => getComputedStyle(e).backgroundColor))`));
+const sw = JSON.parse(await ev(`JSON.stringify([...${UB}.querySelectorAll('[data-model-cell] .sw')].map(e => getComputedStyle(e).backgroundColor))`));
 check(new Set(sw).size === sw.length, `모델 빛깔이 서로 다르다 — 같은 에이전트의 Opus 5 · Haiku 5 도 (${sw.join(" / ")})`);
-const legendSw = await ev(`[...${UB}.querySelectorAll('[data-usage-week] .legend .sw')].map(e => getComputedStyle(e).backgroundColor).join('|')`);
-const tableSw = await ev(`[...${UB}.querySelectorAll('[data-model-row] .sw')].map(e => getComputedStyle(e).backgroundColor).join('|')`);
-check(legendSw === tableSw, "같은 모델은 7일 막대와 표에서 같은 빛깔");
-const accentHere = await ev(`(() => { const p = document.createElement('span'); p.style.color = 'var(--accent)'; document.body.appendChild(p); const v = getComputedStyle(p).color; p.remove(); return [...${UB}.querySelectorAll('*')].some(e => !e.matches('.fill') && (getComputedStyle(e).backgroundColor === v || getComputedStyle(e).color === v)); })()`);
-check(accentHere === false, "사용량 칸에 강조색이 없다(게이지 채움 primary 말고 — 10-18 MD3)");
+await ev(`${UB}.querySelector('[data-heat-date="${today}"]').click()`); await sleep(200); // 고른 날 = 오늘(모델이 다 있는 날)
+const swPair = JSON.parse(await ev(`(() => { const day = Object.fromEntries([...${UB}.querySelectorAll('[data-day-model]')].map(r => [r.dataset.dayModel, getComputedStyle(r.querySelector('.sw')).backgroundColor])); const cell = Object.fromEntries([...${UB}.querySelectorAll('[data-model-cell]')].map(c => [c.dataset.modelCell, getComputedStyle(c.querySelector('.sw')).backgroundColor])); return JSON.stringify({ day, cell }); })()`));
+check(Object.keys(swPair.day).length === 3 && Object.entries(swPair.day).every(([m, c]) => swPair.cell[m] === c), `같은 모델은 고른 날과 모델별 칸에서 같은 빛깔 (${JSON.stringify(swPair)})`);
+// 게이지 채움(한도 막대 .fill · 도넛 조각 .d-sw)만 강조색(primary)을 쓴다
+const accentHere = await ev(`(() => { const p = document.createElement('span'); p.style.color = 'var(--accent)'; document.body.appendChild(p); const v = getComputedStyle(p).color; p.remove(); return [...${UB}.querySelectorAll('*')].filter(e => !e.matches('.fill, .d-sw') && (getComputedStyle(e).backgroundColor === v || getComputedStyle(e).color === v)).map(e => e.tagName + '.' + String(e.className?.baseVal ?? e.className).trim().split(/\s+/).filter(c => !c.startsWith('svelte-')).join('.')).join(' ') || false; })()`);
+check(accentHere === false, `사용량 칸에 강조색이 없다(게이지 채움 primary 말고 — 10-18 MD3)${accentHere ? ` (${accentHere})` : ""}`);
+await ev(`${UB}.querySelector('[data-usage-day]').scrollIntoView({ block: 'start' })`); await sleep(200);
 console.log("capture:", await shot("usage-section.png"));
+await ev(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
+console.log("capture:", await shot("usage-section-light.png"));
+await ev(`delete document.documentElement.dataset.theme`); await sleep(200);
 // 실제 창 폭(≈1900px)에서 두 칸 줄의 키가 비슷한가 — 막으려는 것은 잔디 카드가 옆 카드의 두 배로 길어지는 모양이다(`buildHeatmap` 머리말).
 // 기준 1.6(2026-11-20 사용자 결정 — 지금 화면은 잔디 253 · 고른 날 167 = 1.515 로 0.1.0 부터 이 모양이고, 옛 기준 1.5 를 근소하게 넘었다)
 await ev(`${UB}.querySelector('[data-heat-date="${today}"]').click()`); await sleep(200); // 고른 날 = 오늘(기록이 있는 날)
@@ -478,10 +506,29 @@ check(JSON.parse(await ev(`JSON.stringify(window.__summaryCalls.at(-1))`)).days 
 check((await ev(`${UB}.querySelector('[data-cell="streak"] .sub').textContent.trim()`)) === "최근 7일 안에서", "연속 글자가 기간을 따른다");
 check((await ev(`localStorage.getItem('aynx.usage.filter')`)) === JSON.stringify({ agent: null, period: 7 }), "거르개를 기억한다");
 await ev(`${UB}.querySelector('[data-usage-agent="codex"]').click()`); await sleep(500);
-const cxf = JSON.parse(await ev(`JSON.stringify({ call: window.__summaryCalls.at(-1), rows: [...${UB}.querySelectorAll('[data-model-row]')].map(r => r.dataset.agent) })`));
+const cxf = JSON.parse(await ev(`JSON.stringify({ call: window.__summaryCalls.at(-1), rows: [...${UB}.querySelectorAll('[data-model-cell]')].map(r => r.dataset.agent) })`));
 check(cxf.call.agent === "codex" && cxf.rows.join(",") === "codex", `에이전트 거르개 → 아래 전부 (${JSON.stringify(cxf)})`);
 await ev(`${UB}.querySelector('[data-usage-agent="all"]').click()`); await sleep(200);
 await ev(`${UB}.querySelector('[data-usage-period="30"]').click()`); await sleep(300);
+// 모델 접기 — 여섯 이상이면 위 넷 + "그 밖 N개"(고른 날 줄 · 모델별 칸 · 두 막대). 모델별의 그 밖은 단추 — 누르면 접힌 모델만 표로
+await ev(`window.__manyModels = true`);
+await ev(`${UB}.querySelector('[data-usage-period="7"]').click()`); await sleep(400);
+await ev(`${UB}.querySelector('[data-usage-period="30"]').click()`); await sleep(500);
+const fold = JSON.parse(await ev(`JSON.stringify({ day: [...${UB}.querySelectorAll('[data-day-model]')].map(r => r.dataset.dayModel), dayMore: ${UB}.querySelector('[data-day-model-more] .m-name')?.textContent.trim() ?? null, dayTip: (() => { const e = ${UB}.querySelector('[data-day-model-more]'); return (e?.getAttribute('title') ?? e?.getAttribute('data-tip') ?? '').split('\\n').length; })(), dayMix: ${UB}.querySelectorAll('[data-day-mix] span').length, cells: ${UB}.querySelectorAll('[data-model-cell]').length, more: ${UB}.querySelector('[data-model-more] .nm')?.textContent.trim() ?? null, expanded: ${UB}.querySelector('[data-model-more]')?.getAttribute('aria-expanded') ?? null, isButton: ${UB}.querySelector('[data-model-more]')?.tagName ?? null, tail: !!${UB}.querySelector('[data-usage-models-tail]'), mix: ${UB}.querySelectorAll('[data-models-mix] span').length })`));
+console.log("fold:", JSON.stringify(fold));
+check(fold.day.length === 4 && fold.dayMore === "그 밖 3개" && fold.dayTip === 3 && fold.dayMix === 5, `고른 날 — 모델 일곱 = 위 넷 + 그 밖 3개(툴팁에 셋) · 막대 다섯 칸 (${JSON.stringify(fold)})`);
+check(fold.cells === 4 && fold.more === "그 밖 3개" && fold.isButton === "BUTTON" && fold.expanded === "false" && !fold.tail && fold.mix === 5, "모델별 — 위 넷 칸 + 그 밖 단추(접힘) · 막대 다섯 칸");
+await ev(`${UB}.querySelector('[data-model-more]').click()`); await sleep(250);
+const tail = JSON.parse(await ev(`JSON.stringify({ expanded: ${UB}.querySelector('[data-model-more]').getAttribute('aria-expanded'), heads: [...${UB}.querySelectorAll('[data-usage-models-tail] th')].map(h => h.textContent.trim()), rows: [...${UB}.querySelectorAll('[data-usage-models-tail] [data-model-row]')].map(r => r.dataset.modelRow) })`));
+check(tail.expanded === "true" && tail.heads.join("|") === "모델|토큰|몫|출력|대화|입력+쓰기" && tail.rows.join(",") === "gpt-6-codex-mini,claude-sonnet-4-5-20250929,gpt-5", `그 밖을 누르면 접힌 모델만 표로 (${JSON.stringify(tail)})`);
+await ev(`document.querySelector('[data-usage-models]').scrollIntoView({ block: 'center' })`); await sleep(200);
+console.log("capture:", await shot("usage-section-fold.png"));
+await ev(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
+console.log("capture:", await shot("usage-section-fold-light.png"));
+await ev(`delete document.documentElement.dataset.theme`); await sleep(200);
+await ev(`${UB}.querySelector('[data-model-more]').click()`); await sleep(200);
+check((await ev(`${UB}.querySelector('[data-model-more]').getAttribute('aria-expanded') === 'false' && !${UB}.querySelector('[data-usage-models-tail]')`)) === true, "다시 누르면 접힌다");
+await ev(`window.__manyModels = false`);
 await key("Escape"); await sleep(400); // 사용량 화면 닫기
 check((await usageOpen()) === false && (await ev(`document.activeElement?.classList.contains('xterm-helper-textarea') ?? false`)) === true, "팔레트로 연 사용량 화면을 Escape 로 닫으면 키보드는 타일(열기 전 포커스)로");
 

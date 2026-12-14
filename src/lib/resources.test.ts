@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SYSTEM_SERIES, TILES_SERIES, appUsage, aynxUsage, chartData, formatCpu, formatMem, formatMemAxis, memAxisSplits, memAxisTop, MEM_AXIS_INCRS, mergeSamples, parseSnapshot, sparkPath, tileUsage, topLine, usageTrend, type ResourceSample } from "./resources";
+import { SYSTEM_SERIES, TILES_SERIES, appUsage, aynxUsage, chartData, formatCpu, formatMem, memSplit, mergeSamples, parseSnapshot, sparkPath, sparkRange, systemCpuAverage, tileUsage, topLine, usageTrend, type ResourceSample } from "./resources";
 
 const s = (at: number, tiles: Record<string, [number, number]> = {}): ResourceSample => ({
   at,
@@ -55,22 +55,6 @@ describe("resources", () => {
     expect(topLine({ name: "pwsh.exe", cpu: 0, mem: 80 * 1024 * 1024 })).toBe("pwsh.exe 80MB");
   });
 
-  it("메모리 축 — MB 값을 MB · GB 글자로, 눈금 간격은 GB 위에서 2 거듭제곱", () => {
-    expect([0, 500, 1024, 1536, 4096, 20480].map(formatMemAxis)).toEqual(["0", "500MB", "1GB", "1.5GB", "4GB", "20GB"]);
-    // 위 끝(31.8GB)에도 눈금 · 반 간격보다 가까운 배수만 뺀다(2GB 간격의 30GB 는 1.8GB 떨어져 남고, 31.5GB 끝이면 빠짐)
-    const top = 31.8 * 1024;
-    expect(memAxisSplits(top, 4096).map(formatMemAxis)).toEqual(["0", "4GB", "8GB", "12GB", "16GB", "20GB", "24GB", "28GB", "31.8GB"]);
-    expect(memAxisSplits(top, 2048).at(-2)).toBe(30 * 1024);
-    expect(memAxisSplits(31.5 * 1024, 4096).at(-2)).toBe(28 * 1024);
-    expect(memAxisSplits(32.5 * 1024, 4096).map(formatMemAxis).slice(-2)).toEqual(["28GB", "32.5GB"]);
-    expect(memAxisSplits(16384, 4096).map(formatMemAxis)).toEqual(["0", "4GB", "8GB", "12GB", "16GB"]);
-    expect(memAxisSplits(0, 4096)).toEqual([0]);
-    // 위 끝 = 전체 메모리 GB 올림(OS 가 알리는 31.8GB → 꽂은 32GB)
-    const GB = 1024 * 1024 * 1024;
-    expect([31.8 * GB, 15.9 * GB, 7.7 * GB, 16 * GB, 0].map(memAxisTop)).toEqual([32 * 1024, 16 * 1024, 8 * 1024, 16 * 1024, 0]);
-    expect(MEM_AXIS_INCRS.filter((v) => v >= 1024).every((v) => Number.isInteger(Math.log2(v / 1024)))).toBe(true);
-  });
-
   it("chartData — 앱 · 타일 합계 두 줄(+ 이 PC 전체) · 틈은 빈 점", () => {
     const ring = [s(0, { a: [1, 0], b: [9, 0] }), s(2000, { a: [1, 0], b: [9, 0] }), s(20_000, { a: [3, 0] })];
     const d = chartData(ring, "cpu", 2000);
@@ -95,6 +79,7 @@ describe("resources", () => {
     expect(sparkPath([10, null, 20], 100, 20)).toBe("M0,10M100,1");
     expect(sparkPath([5, null], 100, 20)).toBe("");
     expect(sparkPath([0, 0], 100, 20)).toBe("M0,19L100,19");
+    expect(sparkPath([10, 20], 100, 20, { lo: 10, hi: 20 })).toBe("M0,19L100,1");
   });
 
   it("system 칸 — 있으면 풀고(사용 ≤ 전체), 없으면 빠진다 · 차트 맨 앞 @system", () => {
@@ -114,5 +99,30 @@ describe("resources", () => {
     expect(cpu.series[0].values).toEqual([40, null]);
     expect(chartData(ring, "mem", 2000).series[0].values).toEqual([2, null]);
     expect(chartData([s(0)], "cpu", 2000).series.map((x) => x.key)).toEqual(["@app", TILES_SERIES]);
+  });
+
+  it("메모리 나눔 — 앱 · 타일 · 다른 프로그램 · 여유, 합은 늘 전체", () => {
+    const sum = (p: { bytes: number }[]) => p.reduce((n, x) => n + x.bytes, 0);
+    const p = memSplit({ cpu: 0, memUsed: 18, memTotal: 32 }, 1.5, 2.5)!;
+    expect(p.map((x) => [x.key, x.bytes])).toEqual([["app", 1.5], ["tiles", 2.5], ["other", 14], ["free", 14]]);
+    expect(sum(p)).toBe(32);
+    expect(p[3].share).toBeCloseTo(14 / 32);
+    // 앱 · 타일이 사용량을 넘으면 사용량 안으로 깎는다 — 다른 프로그램은 음수가 아니라 0
+    const over = memSplit({ cpu: 0, memUsed: 3, memTotal: 8 }, 2, 4)!;
+    expect(over.map((x) => x.bytes)).toEqual([2, 1, 0, 5]);
+    expect(sum(over)).toBe(8);
+    expect(memSplit({ cpu: 0, memUsed: 0, memTotal: 0 }, 1, 1)).toBeNull();
+  });
+
+  it("지난 30분 평균 · 메모리 선 범위", () => {
+    const ring = [{ ...s(0), system: { cpu: 20, memUsed: 0, memTotal: 1 } }, s(1), { ...s(2), system: { cpu: 40, memUsed: 0, memTotal: 1 } }];
+    expect(systemCpuAverage(ring)).toBe(30);
+    expect(systemCpuAverage([s(0)])).toBeNull();
+    // 흔들림이 작으면 폭은 전체의 10% · 가운데 맞춤
+    expect(sparkRange([17, 18, null], 32)).toEqual({ lo: 17.5 - 1.6, hi: 17.5 + 1.6 });
+    // 바닥 아래로는 내려가지 않는다
+    expect(sparkRange([0.5, 1], 32)).toEqual({ lo: 0, hi: 3.2 });
+    expect(sparkRange([2, 30], 32)).toEqual({ lo: 2, hi: 30 });
+    expect(sparkRange([null], 32)).toBeUndefined();
   });
 });

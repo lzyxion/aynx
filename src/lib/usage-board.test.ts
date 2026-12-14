@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  barHeight,
   buildHeatmap,
   composition,
+  dailyTrend,
   dayDetail,
+  foldModels,
   levelScale,
   modelColor,
   modelTable,
@@ -13,8 +14,6 @@ import {
   shortModel,
   summaryStrip,
   usageColors,
-  weekChart,
-  OTHER_KEY,
   type UsageBucket,
   type UsageSummary,
 } from "$lib/usage-board";
@@ -145,7 +144,7 @@ const B = (date: string, agent: string, model: string, total: number): UsageBuck
   total,
 });
 
-describe("고른 날 · 7일 막대", () => {
+describe("고른 날 · 일별 추이", () => {
   const s = summary(7, [10, 10, 10, 10, 10, 10, 100], {
     buckets: [
       B("2026-09-26", "claude", "claude-opus-5", 60),
@@ -168,20 +167,53 @@ describe("고른 날 · 7일 막대", () => {
     expect(dayDetail(s, "2026-09-01").total).toBe(0);
   });
 
-  it("위 네 모델 + 기타 · 오늘 표시", () => {
-    const w = weekChart(s);
-    expect(w.series.map((x) => x.key)).toEqual(["claude:claude-opus-5", "codex:gpt-6", "claude:claude-haiku-5", "claude:m3", OTHER_KEY]);
-    expect(w.days.at(-1)).toMatchObject({ isToday: true, total: 100 });
-    expect(w.days.find((d) => d.date === "2026-09-23")?.segs).toEqual([{ key: OTHER_KEY, total: 3 }]);
-    expect(w.max).toBe(100);
-    // 같은 에이전트 안에서는 네 단계 — 첫 Claude 와 둘째 Claude 의 빛깔이 다르다
-    expect(w.series[0].color).not.toBe(w.series[2].color);
+  it("추이 — 빈 날까지 하루 한 점 · 오늘로 끝 · 에이전트 나눔 · 평균은 요약 띠와 같다", () => {
+    const tr = dailyTrend(
+      summary(30, [0, 40, 0, 0, 60], {
+        buckets: [
+          B("2026-09-23", "codex", "gpt-6", 40),
+          B("2026-09-26", "claude", "claude-opus-5", 45),
+          B("2026-09-26", "codex", "gpt-6", 15),
+          // 기간 밖(잔디용 칸)은 세지 않는다
+          B("2026-08-01", "claude", "claude-opus-5", 999),
+        ],
+      }),
+    );
+    expect(tr.days).toHaveLength(30);
+    expect(tr.days.at(-1)).toMatchObject({ date: "2026-09-26", total: 60 });
+    expect(tr.days.filter((d) => d.total === 0)).toHaveLength(28);
+    // 기간 합은 codex 55 > claude 45 — 많은 순
+    expect(tr.agents).toEqual(["codex", "claude"]);
+    expect(tr.days.at(-1)?.byAgent).toEqual([15, 45]);
+    expect(tr.days.find((d) => d.date === "2026-09-24")?.byAgent).toEqual([0, 0]);
+    expect(tr.total).toBe(100);
+    expect(tr.max).toBe(60);
+    const strip = summaryStrip(summary(30, [0, 40, 0, 0, 60]));
+    expect(tr.avg).toBe(strip.dailyAvg);
+    expect(tr.avg).toBe(25); // 기록 시작(9-23) 뒤 나흘
+    // 한 에이전트만 있으면 에이전트도 하나
+    expect(dailyTrend(summary(7, [5], { buckets: [B("2026-09-26", "claude", "a", 5)] })).agents).toEqual(["claude"]);
+    expect(dailyTrend(summary(7, [0])).avg).toBe(0);
+  });
+});
+
+describe("모델 접기", () => {
+  const M = (total: number, share: number, name = String(total)) => ({ name, total, share });
+
+  it("다섯 이하면 다 보인다 — 많은 순", () => {
+    const f = foldModels([M(1, 0.1), M(5, 0.5), M(4, 0.4)]);
+    expect(f.shown.map((m) => m.total)).toEqual([5, 4, 1]);
+    expect(f.rest).toEqual([]);
+    expect(f.restTotal).toBe(0);
+    expect(foldModels([M(5, 0.2), M(4, 0.2), M(3, 0.2), M(2, 0.2), M(1, 0.2)]).shown).toHaveLength(5);
   });
 
-  it("막대 바닥 높이", () => {
-    expect(barHeight(0, 100)).toBe(0);
-    expect(barHeight(1, 1000)).toBe(4);
-    expect(barHeight(50, 100)).toBe(50);
+  it("여섯부터 위 넷 + 그 밖 한 칸", () => {
+    const f = foldModels([M(1, 0.05), M(6, 0.3), M(5, 0.25), M(4, 0.2), M(3, 0.1), M(1, 0.1)]);
+    expect(f.shown.map((m) => m.total)).toEqual([6, 5, 4, 3]);
+    expect(f.rest.map((m) => m.total)).toEqual([1, 1]);
+    expect(f.restTotal).toBe(2);
+    expect(f.restShare).toBeCloseTo(0.15);
   });
 });
 
@@ -204,7 +236,7 @@ describe("빛깔 — 한 매핑", () => {
     expect(modelColor(null, 0)).toBe("var(--fg-3)");
   });
 
-  it("같은 모델은 세 그림에서 같은 빛깔 — 기간의 모델 순이 기준", () => {
+  it("같은 모델은 어느 그림에서나 같은 빛깔 — 기간의 모델 순이 기준", () => {
     const s = summary(7, [1], {
       models: [
         { agent: "claude", model: "b", tokens: T(0, 0, 0, 0), total: 90, conversations: 1 },
@@ -221,8 +253,7 @@ describe("빛깔 — 한 매핑", () => {
       "var(--agent-claude-2)",
       "var(--agent-claude-3)",
     ]);
-    // 하루에 "a" 만 있어도 7일 막대의 "a" 는 기간 순위의 빛깔(둘째)
-    expect(weekChart(s).series.find((x) => x.model === "a")?.color).toBe("var(--agent-claude-2)");
+    // 하루에 "a" 만 있어도 모델별 카드의 "a" 는 기간 순위의 빛깔(둘째)
     expect(modelTable(s).find((r) => r.model === "a")?.color).toBe("var(--agent-claude-2)");
   });
 });

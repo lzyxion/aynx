@@ -131,32 +131,6 @@ export function formatMem(bytes: number): string {
   return `${gb < 10 ? gb.toFixed(1) : Math.round(gb)}GB`;
 }
 
-/** 값은 MB — 1GB 위는 GB 의 2 거듭제곱이라 눈금이 `4GB` · `8GB` 처럼 떨어진다 */
-export const MEM_AXIS_INCRS = [1, 2, 5, 10, 25, 50, 100, 250, 500, ...Array.from({ length: 10 }, (_, i) => 1024 * 2 ** i)];
-
-/** 값은 MB */
-export function formatMemAxis(mb: number): string {
-  if (mb <= 0) return "0";
-  if (mb < 1024) return `${Math.round(mb)}MB`;
-  const gb = Math.round((mb / 1024) * 10) / 10;
-  return `${gb}GB`;
-}
-
-/** GB 올림 — 내림이면 사용량 선이 위 끝을 넘을 수 있다. 모르면(0) 0 = 값에 맞춤 */
-export function memAxisTop(totalBytes: number): number {
-  const gb = num(totalBytes) / (1024 * 1024 * 1024);
-  return gb > 0 ? Math.ceil(gb - 1e-9) * 1024 : 0;
-}
-
-/** 위 끝과 반 간격보다 가까운 배수는 글자가 겹치니 뺀다 */
-export function memAxisSplits(top: number, incr: number): number[] {
-  if (!(top > 0) || !(incr > 0)) return [0];
-  const out: number[] = [];
-  for (let v = 0; v < top - incr / 2; v += incr) out.push(v);
-  out.push(top);
-  return out;
-}
-
 export interface ResourceSeries {
   key: string;
   values: (number | null)[];
@@ -238,10 +212,11 @@ export function usageTrend(
   return out;
 }
 
-/** 세로는 0 부터 그 줄의 최댓값까지 — 줄끼리 크기를 견주는 그림은 아니다 */
-export function sparkPath(values: readonly (number | null)[], w: number, h: number): string {
+/** 세로는 0 부터 그 줄의 최댓값까지(`range` 를 주면 그 사이) — 줄끼리 크기를 견주는 그림은 아니다 */
+export function sparkPath(values: readonly (number | null)[], w: number, h: number, range?: { lo: number; hi: number }): string {
   if (values.filter((v) => v !== null).length < 2) return "";
-  const max = Math.max(...values.map((v) => v ?? 0)) || 1;
+  const lo = range?.lo ?? 0;
+  const span = (range ? range.hi - lo : Math.max(...values.map((v) => v ?? 0))) || 1;
   const step = w / (values.length - 1);
   let d = "";
   let pen = false;
@@ -251,7 +226,7 @@ export function sparkPath(values: readonly (number | null)[], w: number, h: numb
       return;
     }
     const x = Math.round(i * step * 10) / 10;
-    const y = Math.round((h - 1 - (v / max) * (h - 2)) * 10) / 10;
+    const y = Math.round((h - 1 - ((v - lo) / span) * (h - 2)) * 10) / 10;
     d += `${pen ? "L" : "M"}${x},${y}`;
     pen = true;
   });
@@ -260,4 +235,58 @@ export function sparkPath(values: readonly (number | null)[], w: number, h: numb
 
 export function topLine(p: TopProc): string {
   return p.cpu >= 0.1 ? `${p.name} ${formatCpu(p.cpu)} · ${formatMem(p.mem)}` : `${p.name} ${formatMem(p.mem)}`;
+}
+
+/**
+ * 메모리 선의 세로 범위 — 0 부터면 30분 동안의 흔들림이 납작해 안 보인다. 그렇다고 최소~최대로 늘리면 몇 MB 가 산처럼 보이니
+ * 폭은 적어도 전체 메모리의 `minFrac` 이다.
+ */
+export function sparkRange(values: readonly (number | null)[], total: number, minFrac = 0.1): { lo: number; hi: number } | undefined {
+  const live = values.filter((v): v is number => v !== null);
+  if (live.length === 0) return undefined;
+  const min = Math.min(...live);
+  const max = Math.max(...live);
+  const span = Math.max(max - min, total * minFrac) || 1;
+  const lo = Math.max(0, (min + max) / 2 - span / 2);
+  return { lo, hi: lo + span };
+}
+
+/** 지난 30분 이 PC 전체 CPU 평균 — `system` 이 없는 표본은 뺀다 */
+export function systemCpuAverage(ring: readonly ResourceSample[]): number | null {
+  let sum = 0;
+  let n = 0;
+  for (const s of ring) {
+    if (!s.system) continue;
+    sum += s.system.cpu;
+    n++;
+  }
+  return n > 0 ? sum / n : null;
+}
+
+export type MemPartKey = "app" | "tiles" | "other" | "free";
+
+export interface MemPart {
+  key: MemPartKey;
+  bytes: number;
+  /** 전체 메모리 대비 0~1 */
+  share: number;
+}
+
+/**
+ * 전체 메모리를 앱 · 로컬 타일 · 다른 프로그램 · 여유로 나눈다 — 넷의 합은 늘 전체다. 앱 · 타일은 전용 작업 집합이고 이 PC 사용량은 OS 의
+ * 다른 기준이라 앞의 둘이 사용량을 넘을 수 있다 — 그때는 사용량 안으로 깎고 다른 프로그램은 0.
+ */
+export function memSplit(system: SystemUsage, app: number, tiles: number): MemPart[] | null {
+  const total = system.memTotal;
+  if (!(total > 0)) return null;
+  const used = Math.min(Math.max(0, system.memUsed), total);
+  const a = Math.min(Math.max(0, app), used);
+  const t = Math.min(Math.max(0, tiles), used - a);
+  const parts: [MemPartKey, number][] = [
+    ["app", a],
+    ["tiles", t],
+    ["other", used - a - t],
+    ["free", total - used],
+  ];
+  return parts.map(([key, bytes]) => ({ key, bytes, share: bytes / total }));
 }

@@ -24,14 +24,17 @@
     chartData,
     formatCpu,
     formatMem,
-    memAxisTop,
+    memSplit,
     sparkPath,
+    sparkRange,
+    systemCpuAverage,
     topLine,
     usageTrend,
-    type ResourceChartData,
+    type MemPartKey,
     type ResourceUsage,
     type TopProc,
   } from "$lib/resources";
+  import { arcPath, donutArcs } from "$lib/chart-geom";
   import { formatMemPair, lastSystemSample, systemPct } from "$lib/resource-status";
   import ResourceChart from "$lib/console/ResourceChart.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -50,17 +53,42 @@
   /** 옛 서버면 `system` 이 없다 */
   const sys = $derived(lastSystemSample(ring)?.system ?? null);
 
+  /** 이 PC 전체는 지표 색(상태바 호버 카드의 같은 지표 스파크라인과 같은 색) · 앱 · 타일은 CPU 선 · 도넛 · 표가 같은 색 */
+  const SYS_CPU = "var(--accent)";
+  const SYS_MEM = "var(--chip-branch)";
+  const APP = "var(--chip-folder)";
+  const TILES = "var(--chip-tmux)";
+  const PART_COLOR: Record<MemPartKey, string> = {
+    app: APP,
+    tiles: TILES,
+    other: `color-mix(in srgb, ${SYS_MEM} 70%, var(--surface-raised-solid))`,
+    free: "color-mix(in srgb, var(--fg-3) 22%, var(--surface-raised-solid))",
+  };
+
+  const cpuColor = (key: string) => (key === SYSTEM_SERIES ? SYS_CPU : key === TILES_SERIES ? TILES : APP);
+
   function labelOf(key: string): string {
     if (key === SYSTEM_SERIES) return t("board.resources.system");
     if (key === TILES_SERIES) return t("board.resources.tiles", { n: tileRows.length });
-    if (key === "@app") return t("board.resources.app");
-    return tileInfo.get(key)?.name ?? t("board.resources.otherTile");
+    return t("board.resources.app");
+  }
+
+  function legendOf(key: string): string {
+    if (key === SYSTEM_SERIES) return t("board.resources.system");
+    return t(key === TILES_SERIES ? "board.resources.part.tiles" : "board.resources.part.app");
+  }
+
+  function splitUnit(text: string): [string, string] {
+    const m = text.match(/^([\d.]+)(.*)$/);
+    return m ? [m[1], m[2]] : [text, ""];
+  }
+
+  function pct(share: number): string {
+    return share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`;
   }
 
   const cpuData = $derived(chartData(ring, "cpu", resourceInterval()));
-  const memData = $derived(chartData(ring, "mem", resourceInterval()));
-  let cpuColors = $state<string[]>([]);
-  let memColors = $state<string[]>([]);
+  const cpuAvg = $derived(systemCpuAverage(ring));
 
   interface Row {
     key: string;
@@ -104,11 +132,24 @@
     tileRows.reduce((acc, r) => ({ cpu: Math.min(100, acc.cpu + r.usage.cpu), mem: acc.mem + r.usage.mem }), { cpu: 0, mem: 0 }),
   );
 
-  function colorOf(key: string, d: ResourceChartData, colors: string[]): string {
-    return colors[d.series.findIndex((x) => x.key === key)] ?? "currentColor";
-  }
+  /** 표의 막대는 표 안 최댓값 기준 */
+  const barMax = $derived(
+    [...appRows, ...tileRows].reduce((m, r) => ({ cpu: Math.max(m.cpu, r.usage.cpu), mem: Math.max(m.mem, r.usage.mem) }), { cpu: 0, mem: 0 }),
+  );
+  const bar = (v: number, max: number) => (max > 0 && v > 0 ? Math.max(2, (v / max) * 100) : 0);
 
+  const parts = $derived(sys && last ? memSplit(sys, appUsage(last).mem, tilesSum.mem) : null);
+  const arcs = $derived(parts ? donutArcs(parts) : []);
+  let partHover = $state<MemPartKey | null>(null);
+
+  const MB = 1024 * 1024;
   const SPARK = { w: 88, h: 18 } as const;
+  const MEM_SPARK = { w: 200, h: 22 } as const;
+  const memLine = $derived.by(() => {
+    if (!sys) return "";
+    const values = chartData(ring, "mem", resourceInterval()).series.find((s) => s.key === SYSTEM_SERIES)?.values ?? [];
+    return sparkPath(values, MEM_SPARK.w, MEM_SPARK.h, sparkRange(values, sys.memTotal / MB));
+  });
 </script>
 
 {#snippet nameCell(r: Row)}
@@ -116,18 +157,27 @@
     <span class="logo">
       {#if r.pane}<PaneIcon pane={r.pane} size={14} />{:else}<UiIcon name={r.ui ?? "terminal"} size={14} />{/if}
     </span>
-    <span class="label">{r.label}</span>
+    <span class="nm">
+      <span class="label">{r.label}</span>
+      {#if r.tops[0]}<span class="proc">{topLine(r.tops[0])}</span>{/if}
+    </span>
+  </span>
+{/snippet}
+
+{#snippet meter(v: number, max: number, text: string, color: string)}
+  <span class="meter">
+    <span class="track"><i style:width="{bar(v, max)}%" style:background={color}></i></span>
+    <span class="num">{text}</span>
   </span>
 {/snippet}
 
 {#snippet rowCells(r: Row, color: string)}
   {@render nameCell(r)}
-  <span class="num">{formatCpu(r.usage.cpu)}</span>
-  <span class="num">{formatMem(r.usage.mem)}</span>
+  {@render meter(r.usage.cpu, barMax.cpu, formatCpu(r.usage.cpu), color)}
+  {@render meter(r.usage.mem, barMax.mem, formatMem(r.usage.mem), color)}
   <svg class="spark" width={SPARK.w} height={SPARK.h} viewBox="0 0 {SPARK.w} {SPARK.h}" preserveAspectRatio="none" aria-hidden="true">
     <path d={sparkPath(usageTrend(ring, r.key, "mem"), SPARK.w, SPARK.h)} stroke={color} />
   </svg>
-  <span class="tops">{r.tops.map(topLine).join(" · ")}</span>
 {/snippet}
 
 <div class="res-board" data-resource-board>
@@ -139,10 +189,9 @@
         {@const memPct = systemPct(sys, "mem")}
         <div class="cell" data-resource-system>
           <span class="k"
-            ><span
-              class="mark"
-              style:--mark="linear-gradient(90deg, {colorOf(SYSTEM_SERIES, cpuData, cpuColors)} 50%, {colorOf(SYSTEM_SERIES, memData, memColors)} 50%)"
-            ></span>{t("board.resources.system")}</span
+            ><span class="mark" style:--mark="linear-gradient(90deg, {SYS_CPU} 50%, {SYS_MEM} 50%)"></span>{t(
+              "board.resources.system",
+            )}</span
           >
           <span class="v">{formatCpu(sys.cpu)}</span>
           <span class="s"
@@ -151,16 +200,12 @@
         </div>
       {/if}
       <div class="cell" data-resource-app>
-        <span class="k"><span class="mark" style:--mark={colorOf("@app", cpuData, cpuColors)}></span>{t("board.resources.app")}</span>
+        <span class="k"><span class="mark" style:--mark={APP}></span>{t("board.resources.app")}</span>
         <span class="v">{last ? formatCpu(appUsage(last).cpu) : "—"}</span>
         <span class="s">{last ? formatMem(appUsage(last).mem) : ""}</span>
       </div>
       <div class="cell" data-resource-tiles>
-        <span class="k"
-          ><span class="mark" style:--mark={colorOf(TILES_SERIES, cpuData, cpuColors)}></span>{t("board.resources.tiles", {
-            n: tileRows.length,
-          })}</span
-        >
+        <span class="k"><span class="mark" style:--mark={TILES}></span>{t("board.resources.tiles", { n: tileRows.length })}</span>
         <span class="v">{last ? formatCpu(tilesSum.cpu) : "—"}</span>
         <span class="s">{last ? formatMem(tilesSum.mem) : ""}</span>
       </div>
@@ -170,60 +215,129 @@
     {/if}
 
     <div class="charts">
-      <section class="card">
-        <h3>{t("board.resources.cpu")}</h3>
+      <section class="card" data-resource-cpu>
+        <h3 class="c-head">
+          {t("board.resources.cpu")}
+          {#if cpuAvg !== null}<span class="c-note" data-cpu-avg>{t("board.resources.cpuAside", { pct: formatCpu(cpuAvg) })}</span>{/if}
+          {#if sys}
+            {@const [v, u] = splitUnit(formatCpu(sys.cpu))}
+            <span class="c-total">{v}<small>{u}</small></span>
+          {/if}
+        </h3>
         <ResourceChart
           data={cpuData}
           labels={labelOf}
-          unit="%"
+          colors={cpuColor}
           format={formatCpu}
-          systemToken="--accent"
-          oncolors={(c) => (cpuColors = c)}
+          fillKey={SYSTEM_SERIES}
+          aria-label={t("board.resources.cpuChart")}
         />
+        <ul class="legend" data-cpu-legend>
+          {#each cpuData.series as s (s.key)}
+            <li><span class="ln" style:background={cpuColor(s.key)}></span>{legendOf(s.key)}</li>
+          {/each}
+        </ul>
       </section>
 
-      <section class="card">
-        <h3>{t("board.resources.mem")}</h3>
-        <ResourceChart
-          data={memData}
-          labels={labelOf}
-          unit="MB"
-          max={sys ? memAxisTop(sys.memTotal) : 0}
-          format={(v) => formatMem(v * 1024 * 1024)}
-          systemToken="--chip-branch"
-          oncolors={(c) => (memColors = c)}
-        />
+      <section class="card" data-resource-mem>
+        <h3 class="c-head">
+          {t("board.resources.mem")}
+          {#if sys && sys.memTotal > 0}
+            {@const [v, u] = splitUnit(formatMem(sys.memUsed))}
+            <span class="c-note">{t("board.resources.memOf", { total: formatMem(sys.memTotal) })}</span>
+            <span class="c-total">{v}<small>{u} · {Math.round(systemPct(sys, "mem") ?? 0)}%</small></span>
+          {/if}
+        </h3>
+        {#if parts === null || sys === null}
+          <p class="empty">{t("board.resources.waiting")}</p>
+        {:else}
+          <div class="donut-row">
+            <div class="donut" data-resource-donut>
+              <svg viewBox="-1 -1 2 2" aria-hidden="true">
+                {#each arcs as a (a.key)}
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <path
+                    class="d-arc"
+                    class:dim={partHover !== null && partHover !== a.key}
+                    d={arcPath(a, 0.8)}
+                    style:stroke={PART_COLOR[a.key as MemPartKey]}
+                    data-donut-arc={a.key}
+                    onpointerenter={() => (partHover = a.key as MemPartKey)}
+                    onpointerleave={() => (partHover = null)}
+                  />
+                {/each}
+              </svg>
+              <div class="d-center">
+                <span class="d-v">{Math.round(systemPct(sys, "mem") ?? 0)}%</span>
+                <span class="d-k">{t("board.resources.inUse")}</span>
+              </div>
+            </div>
+            <div class="d-side">
+              <ul class="parts">
+                {#each parts as p (p.key)}
+                  <li
+                    class:on={partHover === p.key}
+                    data-mem-part={p.key}
+                    data-bytes={p.bytes}
+                    onpointerenter={() => (partHover = p.key)}
+                    onpointerleave={() => (partHover = null)}
+                  >
+                    <span class="sw" style:background={PART_COLOR[p.key]}></span>
+                    <span class="p-k">{t(`board.resources.part.${p.key}`)}</span>
+                    <span class="num p-v">{formatMem(p.bytes)}</span>
+                    <span class="num p-pct">{pct(p.share)}</span>
+                  </li>
+                {/each}
+              </ul>
+              <div class="mem-spark">
+                <svg
+                  width="100%"
+                  height={MEM_SPARK.h}
+                  viewBox="0 0 {MEM_SPARK.w} {MEM_SPARK.h}"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <path d={memLine} stroke={SYS_MEM} data-mem-spark />
+                </svg>
+                <span class="cap">{t("board.resources.memSpark")}</span>
+              </div>
+            </div>
+          </div>
+        {/if}
       </section>
     </div>
 
-    <section class="card">
-      <h3>{t("board.resources.now")}</h3>
+    <section class="card" data-resource-now>
+      <h3 class="c-head">
+        {t("board.resources.now")}
+        <span class="c-note">{t("board.resources.nowAside")}</span>
+        {#if last !== null}
+          <span class="c-total">{appRows.length + tileRows.length}<small>{t("board.resources.rows")}</small></span>
+        {/if}
+      </h3>
       {#if last === null}
         <p class="empty">{t("board.resources.waiting")}</p>
       {:else}
-        {@const tileColor = colorOf(TILES_SERIES, memData, memColors)}
-        {@const appColor = colorOf("@app", memData, memColors)}
         <div class="rows">
           <div class="row head" aria-hidden="true">
-            <span></span>
-            <span class="num">{t("board.resources.cpu")}</span>
-            <span class="num">{t("board.resources.mem")}</span>
+            <span>{t("board.resources.nameHead")}</span>
+            <span>{t("board.resources.cpu")}</span>
+            <span>{t("board.resources.mem")}</span>
             <span>{t("board.resources.trend")}</span>
-            <span></span>
           </div>
           <div class="group">{t("board.resources.app")}</div>
           {#each appRows as r (r.key)}
-            <div class="row">{@render rowCells(r, appColor)}</div>
+            <div class="row">{@render rowCells(r, APP)}</div>
           {/each}
           <div class="group">{t("board.resources.tiles", { n: tileRows.length })}</div>
           {#each tileRows as r (r.key)}
             {@const jump = r.jump}
             {#if jump}
               <button type="button" class="row link" title={t("board.resources.goto")} onclick={() => focusTile(jump.tabId, jump.paneId)}>
-                {@render rowCells(r, tileColor)}
+                {@render rowCells(r, TILES)}
               </button>
             {:else}
-              <div class="row">{@render rowCells(r, tileColor)}</div>
+              <div class="row">{@render rowCells(r, TILES)}</div>
             {/if}
           {:else}
             <p class="empty">{t("board.resources.noTiles")}</p>
@@ -281,8 +395,9 @@
   }
 
   .cell .v {
-    font-size: var(--t-md);
+    font-size: var(--t-lg);
     font-weight: var(--fw-semibold);
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
   }
 
@@ -294,19 +409,22 @@
 
   .mark {
     flex: none;
-    width: 10px;
-    height: 3px;
+    width: 8px;
+    height: 8px;
     border-radius: 2px;
     background: var(--mark);
   }
 
   .charts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     gap: var(--space-3);
   }
 
   .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
     min-width: 0;
     padding: var(--space-3) var(--space-4);
     background: var(--surface-raised-solid);
@@ -314,13 +432,205 @@
     border-radius: var(--radius-md);
   }
 
-  .card h3 {
-    margin: 0 0 var(--space-2);
+  .c-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    min-height: 24px;
+    margin: 0;
     font-size: var(--t-sm);
     font-weight: var(--fw-semibold);
     color: var(--fg-1);
   }
 
+  .c-note {
+    font-size: var(--t-xs);
+    font-weight: var(--fw-regular);
+    color: var(--fg-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .c-total {
+    margin-left: auto;
+    font-size: var(--t-lg);
+    font-weight: var(--fw-semibold);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .c-total small {
+    margin-left: 3px;
+    font-size: var(--t-xs);
+    font-weight: var(--fw-regular);
+    color: var(--fg-3);
+  }
+
+  .legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+  }
+
+  .legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .ln {
+    display: inline-block;
+    width: 14px;
+    height: 2px;
+    border-radius: 1px;
+  }
+
+  /* ── 메모리 도넛 ── */
+  .donut-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-5);
+  }
+
+  .donut {
+    position: relative;
+    flex: none;
+    width: 136px;
+    height: 136px;
+  }
+
+  .donut svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .d-arc {
+    fill: none;
+    stroke-width: 0.3;
+    transition: opacity 0.12s;
+  }
+
+  .d-arc.dim {
+    opacity: 0.35;
+  }
+
+  .d-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    pointer-events: none;
+  }
+
+  .d-v {
+    font-size: var(--t-lg);
+    font-weight: var(--fw-semibold);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .d-k {
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+  }
+
+  .d-side {
+    display: flex;
+    flex: 1 1 200px;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .parts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .parts li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto 40px;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 3px var(--space-1);
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+    border-top: 1px solid var(--line-faint);
+    border-radius: var(--radius-sm);
+  }
+
+  .parts li:first-child {
+    border-top-color: transparent;
+  }
+
+  .parts li.on {
+    background: var(--surface-hover);
+  }
+
+  .sw {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
+  .p-k {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .p-v {
+    font-size: var(--t-sm);
+    font-weight: var(--fw-semibold);
+    color: var(--fg-1);
+  }
+
+  .p-pct {
+    text-align: right;
+    color: var(--fg-3);
+  }
+
+  .mem-spark {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .mem-spark svg {
+    display: block;
+    overflow: visible;
+  }
+
+  .mem-spark path,
+  .spark path {
+    fill: none;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .cap {
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+  }
+
+  /* ── 지금 표 ── */
   .rows {
     display: flex;
     flex-direction: column;
@@ -334,25 +644,41 @@
 
   .row {
     display: grid;
-    grid-template-columns: minmax(120px, 1.2fr) 64px 72px 88px minmax(0, 2fr);
+    grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 88px;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-4);
     width: 100%;
     box-sizing: border-box;
-    padding: 4px 6px;
+    padding: 5px 6px;
     font: inherit;
     font-size: var(--t-sm);
     color: var(--fg-1);
     text-align: left;
     background: none;
     border: none;
+    border-top: 1px solid var(--line-faint);
     border-radius: var(--radius-sm);
   }
 
+  .group + .row,
+  .group + .link {
+    border-top-color: transparent;
+  }
+
   .row.head {
-    padding-block: 0;
+    padding-block: 0 var(--space-1);
     font-size: var(--t-xs);
-    color: var(--fg-2);
+    color: var(--fg-3);
+    border-top: none;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  .row.head > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .row.link {
@@ -381,11 +707,54 @@
     align-items: center;
   }
 
+  .nm {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
   .label,
-  .tops {
+  .proc {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .proc {
+    font-size: var(--t-xs);
+    color: var(--fg-3);
+  }
+
+  .meter {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  /* `.bar` 는 파일 탐색기 도구 줄이 전역으로 쓴다 */
+  .track {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 6px;
+    overflow: hidden;
+    background: var(--line-faint);
+    border-radius: 3px;
+  }
+
+  .track i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+  }
+
+  .num {
+    flex: none;
+    min-width: 48px;
+    text-align: right;
+    font-weight: var(--fw-semibold);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
@@ -394,52 +763,36 @@
     overflow: visible;
   }
 
-  .spark path {
-    fill: none;
-    stroke-width: 1.5;
-    stroke-linejoin: round;
-    stroke-linecap: round;
-    vector-effect: non-scaling-stroke;
-  }
-
-  .num {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .tops {
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-  }
-
   .empty {
     margin: var(--space-2) 0;
     font-size: var(--t-sm);
     color: var(--fg-2);
   }
 
-  /* 폰 폭 — 고정 칸 합이 카드보다 넓어 옆으로 넘친다. 숫자 칸을 줄이고 프로세스 줄은 그 행 아래 한 줄로 내린다 */
+  /* CPU 카드가 차트 둘 중 넓은 칸 — 좁으면 세로로 쌓는다 */
+  @container res-board (max-width: 760px) {
+    .charts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* 폰 폭 — 한 줄에 넷이면 이름이 몇 글자 안 남는다. 10분 선을 빼고 이름은 제 줄, 막대 둘은 그 아래 줄 */
   @container res-board (max-width: 480px) {
     .row {
-      grid-template-columns: minmax(0, 1fr) 44px 56px 56px;
-      row-gap: 0;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 2px var(--space-3);
     }
 
-    .row.head > * {
-      justify-self: end;
-      white-space: nowrap;
-    }
-
-    .spark {
-      width: 56px;
-    }
-
-    .tops {
+    .name {
       grid-column: 1 / -1;
-      padding-left: 20px;
     }
 
-    .tops:empty,
+    .num {
+      min-width: 40px;
+    }
+
+    .spark,
+    .row.head > :first-child,
     .row.head > :last-child {
       display: none;
     }
