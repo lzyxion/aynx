@@ -38,10 +38,10 @@ describe("contextView", () => {
     expect(contextView({ used: 5, window: 1_000_000, source: "turn" })?.pct).toBe(0);
   });
 
-  it("경계 69 · 70 · 84 · 85", () => {
+  it("경계 74 · 75 · 89 · 90", () => {
     const tone = (pct: number) => contextView({ used: pct * 1000, window: 100_000, source: "turn" })?.tone;
-    expect([CONTEXT_WARN, CONTEXT_HIGH]).toEqual([70, 85]);
-    expect([tone(69), tone(70), tone(84), tone(85), tone(100)]).toEqual(["ok", "warn", "warn", "high", "high"]);
+    expect([CONTEXT_WARN, CONTEXT_HIGH]).toEqual([75, 90]);
+    expect([tone(74), tone(75), tone(89), tone(90), tone(100)]).toEqual(["ok", "warn", "warn", "high", "high"]);
   });
 
   it("window 모름 → pct null · ok · 사용량만", () => {

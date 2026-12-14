@@ -155,7 +155,8 @@ export type TaskKind = "agent" | "shell" | "other";
 export type TaskStatus = "running" | "completed" | "failed" | "stopped";
 
 /**
- * Rust `TaskView` — 작업 지시 · 마지막 답 · 출력 파일은 오지 않는다. `item` = 본 대화의 도구 호출 id · `startedAt` = 서버가 처음 본 시각(ms).
+ * Rust `TaskView` — 작업 지시 · 마지막 답 · 출력은 오지 않는다(셸 출력은 상세 카드의 당김 `chatTileTaskOutput` 으로만). `item` = 본 대화의 도구 호출 id · `startedAt` = 서버가 처음 본 시각(ms).
+ * `command` = 셸 작업만의 명령줄(한 줄 · 240 바이트 · 모르면 칸이 없다).
  * `tokens` = 에이전트 작업의 토큰 수(Claude · Codex 만 · 그 밖은 null)
  * `model` · `effort` = 에이전트 이름표(한 줄 · 64 바이트 · 모르면 칸이 없다) · 강도는 Codex 만. `agentType` 은 서버가 보내지만 화면은 쓰지 않는다(`taskOf` 가 버린다)
  */
@@ -174,12 +175,14 @@ export interface TaskViewWire {
   agentType?: string;
   model?: string;
   effort?: string;
+  command?: string;
 }
 
 export interface BgTaskWire {
   id: string;
   kind: TaskKind;
   description: string;
+  command?: string;
   startedAt?: number;
 }
 

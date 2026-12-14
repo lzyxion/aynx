@@ -2,9 +2,10 @@
 
 import type { ChatTileContext } from "./chat-tile-api";
 
-export const CONTEXT_WARN = 70; // %
+/** 주의색 */
+export const CONTEXT_WARN = 75; // %
 /** 미터가 빨간 경고색으로 바뀐다 */
-export const CONTEXT_HIGH = 85; // %
+export const CONTEXT_HIGH = 90; // %
 /** 압축 op 뒤 턴이 서지 않아도(CLI 가 받지 않음) 바쁨을 푼다 */
 export const COMPACT_WAIT_MS = 10_000;
 

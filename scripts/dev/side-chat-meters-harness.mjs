@@ -6,7 +6,7 @@
 // A 메인 PC · Claude(살아 있음) — ① 독 폭(380)은 맥락 고리만(숫자 접힘) · 넓히면(600) 수 ② 풍선의 수 · 출처 · MCP 요약 · [지금 압축] = `side_chat_compact`
 //   ③ 거절 = 채팅 타일과 같은 문구 ④ 압축 표지(시작 → 끝 · 실패 · 멈춤) · 다음 턴이 표지를 걷어도 끝난 압축은 흔적 줄로 남는다 ⑤ 가득 참(85%) 색 · 곁 [압축] 없음(압축은 고리를 눌러 여는 풍선에서만) ⑥ `[+]` 에 MCP 줄 없음 · 맥락 고리 › MCP 요약 줄(서버 수) → 상태 풍선 ·
 //   읽기 → 답(`mcpStatus{list}`) ⑦ CLI 기본 실제 이름(흐림) — 사건 전 Default · 사건 뒤 이름 · Default 줄 덧붙임 · CLI 별 기억(`aynx.sideChat.cliSeen` — 채팅 타일과 따로)에 남음
-//   ⑧ 모델 메뉴를 열면 설정 읽기(`side_chat_cli_settings`) 한 번 · 답(`cliDefault{effort}`) 뒤 메뉴 강도 머리 · 칩 막대가 흐린 기본 강도
+//   ⑧ 모델 메뉴를 열면 설정 읽기(`side_chat_cli_settings`) 한 번 · 답(`cliDefault{effort}`) 뒤 메뉴 강도 머리 · 칩 강도 낱말이 흐린 기본 강도
 // B 옛 서버 꼴 스냅숏(칸 없음) + 기억 — 고리 · 속도 표가 없다 · 칩은 기억한 이름(흐림) · 메뉴를 열어도 깨지지 않는다 · 고른 모델이면 설정 읽기 없음
 // C Codex — 설정 읽기 없음 · 속도 줄 고르기 → `side_chat_set_tier{tier}` · 칩 곁 번개 · 풍선에 지침 칸 없음 · MCP stale + 읽기 거절 문구
 // D 원격 폰 — 맥락 칩은 짧은 % · 풍선 화면 안
@@ -237,10 +237,10 @@ const emit = (e) => ev(`window.__sideEmit(${JSON.stringify({ windows: [LABEL], c
 const D = "[data-chat-dock]";
 const M = "[data-mobile-chat]";
 const meter = (root) =>
-  evj(`(() => { const c = document.querySelector('${root} [data-chat-tile-context]'); if (!c) return 'null'; const w = c.querySelector('.ctm-word');
+  evj(`(() => { const c = document.querySelector('${root} [data-chat-tile-context]'); if (!c) return 'null'; const p = c.querySelector('[data-chat-tile-context-pct]');
     const inl = document.querySelector('${root} [data-chat-tile-compact-inline]');
-    return JSON.stringify({ tone: c.dataset.chatTileContext, word: getComputedStyle(w).display !== 'none' ? w.textContent.trim() : null, ring: !!c.querySelector('svg.ring'),
-      inline: !!inl && getComputedStyle(inl).display !== 'none', afterPlus: c.getBoundingClientRect().left >= document.querySelector('${root} [data-chat-plus]').getBoundingClientRect().right }); })()`);
+    return JSON.stringify({ tone: c.dataset.chatTileContext, word: p ? p.textContent.trim() : null, gauge: document.querySelector('${root} [data-flip-gauge]')?.dataset.flipGauge ?? null,
+      inline: !!inl && getComputedStyle(inl).display !== 'none', edge: !!c.closest('[data-flip-legend]') && !c.closest('[data-flip-leading]') }); })()`);
 const chip = (root) =>
   evj(`(() => { const k = document.querySelector('${root} [data-chat-model-chip]'); const n = k?.querySelector('[data-chat-model-name]');
     return JSON.stringify({ name: n?.textContent.trim() ?? null, dim: !!n?.hasAttribute('data-cli-default'), tier: document.querySelector('${root} [data-chat-tile-tier-chip]')?.dataset.chatTileTierChip ?? null }); })()`);
@@ -256,12 +256,12 @@ const mcpRowFromRing = async () => {
 await bootPage({ cli: "claude" });
 await openDock();
 const m1 = await meter(D);
-check("① 독 폭(380) — + 바로 옆 맥락 고리 · 숫자 접힘 · 곁 [압축] 없음", m1, { tone: "ok", word: null, ring: true, inline: false, afterPlus: true });
+check("① 독 폭(380) — 윗변 새긴 글 18% · 게이지 · 곁 [압축] 없음", m1, { tone: "ok", word: "18%", gauge: "18", inline: false, edge: true });
 check("⑦ 사건 전 — 고르지 않은 Claude 칩 = Default(CLI 를 미리 띄우지 않는다)", await chip(D), { name: "Default", dim: false, tier: null });
 await shot("a1-dock-ring.png");
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(600))()`);
 await sleep(500);
-check("① 넓힌 독(600) — 수가 선다", (await meter(D)).word, "18%");
+check("① 넓힌 독(600) — 수 그대로", (await meter(D)).word, "18%");
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(380))()`);
 await sleep(500);
 
@@ -327,7 +327,7 @@ check("⑤ 90% = high 색 · 곁 [압축] 없음", [(await meter(D)).tone, (awai
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(500))()`);
 await sleep(500);
 const m5 = await meter(D);
-check("⑤ 독 500 — 수는 보이고 곁 [압축]은 없다(수는 400 아래에서만 접힌다)", [m5.word, m5.inline], ["90%", false]);
+check("⑤ 독 500 — 수는 보이고 곁 [압축]은 없다", [m5.word, m5.inline], ["90%", false]);
 await shot("a5-high-wide.png");
 await ev(`(async () => (await ${DOCK}).setChatDockWidth(380))()`);
 await sleep(500);
@@ -383,7 +383,7 @@ await key("Escape");
 await sleep(200);
 const bars = () => evj(`(() => { const g = document.querySelector('${D} [data-chat-model-chip] [data-chat-effort-bars]'); return JSON.stringify({ filled: Number(g?.dataset.chatEffortBars ?? 0), ghost: Number(g?.dataset.chatEffortGhost ?? 0) }); })()`);
 const b8 = await bars();
-check("⑧ 칩 — 흐린 이름 · 흐린 강도 막대(채운 칸 없음)", [(await chip(D)).dim, b8.filled, b8.ghost > 0], [true, 0, true]);
+check("⑧ 칩 — 흐린 이름 · 흐린 강도 낱말(고른 칸 없음)", [(await chip(D)).dim, b8.filled, b8.ghost > 0], [true, 0, true]);
 await shot("a8-claude-default-effort-chip.png");
 
 if (errors.length) console.log("ERRORS A\n  " + errors.join("\n  "));

@@ -87,6 +87,8 @@
     toolTask,
     toolTaskRunning,
     agentGlyph = null,
+    away = $bindable(false),
+    unseen = $bindable(false),
   }: {
     /** 바뀌면(열림 포함) 처음부터 · `null` 이면 아무것도 읽지 않는다 */
     convKey: string | null;
@@ -153,6 +155,10 @@
     toolTaskRunning?: (tool: NonNullable<TranscriptItem["tool"]>) => boolean;
     /** 하위 에이전트 줄의 그림 — 그 대화 CLI 의 `AiGlyph` 이름. 없으면 `ai` 아이콘 */
     agentGlyph?: string | null;
+    /** 맨 아래가 아니다(읽기만) — 입력 칸 윗변의 [맨 아래로] */
+    away?: boolean;
+    /** 맨 아래가 아닌 사이 새 내용이 왔다(읽기만) */
+    unseen?: boolean;
   } = $props();
 
   const agentCopies = $derived.by(() => {
@@ -206,7 +212,7 @@
   let seq = 0;
   let polling = false;
   /** 사람이 스크롤하면 다시 잰다 — 붙어 있는 동안 높이가 늘면(늦게 그려지는 코드 블록 등) 맨 아래로 따라간다 */
-  let stuck = true;
+  let stuck = $state(true);
   let colEl = $state<HTMLElement | null>(null);
   /** `null` = 전부 */
   let cut = $state<number | null>(null);
@@ -290,6 +296,48 @@
     if (bodyEl) bodyEl.scrollTop = bodyEl.scrollHeight;
     stuck = true;
   };
+
+  $effect(() => {
+    away = !stuck;
+    if (stuck) unseen = false;
+  });
+
+  /** 부드러운 스크롤이 도는 동안 중간 `scroll` 로 `stuck` 을 풀지 않는다 — 사람이 휠 · 키 · 누르기로 끼어들면 곧바로 거둔다 */
+  let glideUntil = 0;
+  export function toEnd(): void {
+    const el = bodyEl;
+    if (!el) return;
+    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    stuck = true;
+    glideUntil = smooth ? performance.now() + 900 : 0;
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  }
+  function onBodyScroll(): void {
+    const el = bodyEl;
+    if (!el) return;
+    if (glideUntil > performance.now() && !atBottom(el)) return;
+    glideUntil = 0;
+    stuck = atBottom(el);
+  }
+  $effect(() => {
+    const el = bodyEl;
+    if (!el) return;
+    const stop = () => (glideUntil = 0);
+    const kinds = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+    for (const k of kinds) el.addEventListener(k, stop, { passive: true });
+    return () => {
+      for (const k of kinds) el.removeEventListener(k, stop);
+    };
+  });
+
+  let liveSig = "";
+  $effect(() => {
+    const last = live.length > 0 ? live[live.length - 1] : null;
+    const sig = `${live.length}|${last?.key ?? ""}|${last?.item?.text?.length ?? 0}`;
+    if (sig === liveSig) return;
+    liveSig = sig;
+    if (!untrack(() => stuck)) unseen = true;
+  });
 
   $effect(() => {
     const col = colEl;
@@ -377,6 +425,7 @@
       const m = cur.length === 0 ? null : mergeLatestPage(cur.map((x) => x.item), page.items);
       if (m === null) {
         if (cur.length > 0 || page.items.length > 0) {
+          if (!stick) unseen = true;
           items = wrap(page.items);
           cursor = page.cursor;
           open = new Set();
@@ -389,7 +438,10 @@
           return JSON.stringify(old.item) === JSON.stringify(item) ? old : { k: old.k, item };
         });
         const same = tail.length === cur.length - m.at && tail.every((x, i) => x === cur[m.at + i]);
-        if (!same) items = [...cur.slice(0, m.at), ...tail];
+        if (!same) {
+          if (!stick) unseen = true;
+          items = [...cur.slice(0, m.at), ...tail];
+        }
       }
       cut = cutNow(items);
       failed = null;
@@ -843,7 +895,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="body" class:column class:chat class:avatars={!!agentHead} class:cards-only={cardsOnly} tabindex="0" bind:this={bodyEl} data-viewer-body onscroll={() => bodyEl && (stuck = atBottom(bodyEl))}>
+<div class="body" class:column class:chat class:avatars={!!agentHead} class:cards-only={cardsOnly} tabindex="0" bind:this={bodyEl} data-viewer-body onscroll={onBodyScroll}>
   <div class="col" bind:this={colEl}>
     {#if loading}
       <p class="quiet" data-viewer-loading>{t("board.viewer.loading")}</p>

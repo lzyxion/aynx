@@ -36,7 +36,7 @@
     source: string;
     status: SideChatStatus;
     canCompact: boolean;
-    /** 미터 칩 */
+    /** 입력 상자 윗변에 새긴 계기 글 */
     anchor: HTMLElement;
     touch?: boolean;
     /** `mcpSummary` — null 이면 줄이 없다 */
@@ -71,7 +71,8 @@
     const start = box ? Math.max(box.left, Math.min(r.left, box.right - w)) : r.left;
     left = Math.max(EDGE, Math.min(start, window.innerWidth - EDGE - w));
     // 입력 칸 상자 위에 — 친 글을 덮지 않게
-    const above = (box ? box.top : r.top) - 4 - h;
+    // 앵커(윗변에 새긴 글)는 상자 위로 반쯤 나와 있다 — 그것도 덮지 않게
+    const above = Math.min(box ? box.top : r.top, r.top) - 4 - h;
     top = above >= EDGE ? above : Math.min(r.bottom + 4, Math.max(EDGE, window.innerHeight - EDGE - h));
   }
 
@@ -163,6 +164,12 @@
 </div>
 
 <style>
+  /* 테두리 없이(사람 결정) — 유리 재질 규칙(body 특이도)까지 덮는다 */
+  .ctp,
+  :global(:root[data-material="glass"] body) .ctp {
+    border-color: transparent;
+  }
+
   .ctp {
     position: fixed;
     z-index: 41;

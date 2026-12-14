@@ -33,7 +33,7 @@ const slashAria = () => evj(`(() => { const el = ${FIELD}; return JSON.stringify
 const meter = () =>
   evj(`(() => { const b = document.querySelector('${L} [data-chat-tile-context]'); if (!b) return 'null'; const c = document.querySelector('${L} [data-chat-tile-compact-inline]'); const m = document.querySelector('${L} [data-chat-tile-mode-chip]').getBoundingClientRect(); const B = b.getBoundingClientRect();
     const w = document.querySelector('${L} [data-flip-composer] .wrap').getBoundingClientRect();
-    return JSON.stringify({ tone: b.dataset.chatTileContext, text: b.textContent.trim(), inline: c ? (c.getAttribute('aria-disabled') ?? 'on') : null, leftOfMode: (c ?? b).getBoundingClientRect().right <= m.left + 0.5, inBox: B.right <= w.right + 0.5 && (!c || c.getBoundingClientRect().right <= w.right + 0.5) }); })()`);
+    return JSON.stringify({ tone: b.dataset.chatTileContext, text: b.textContent.trim(), inline: c ? (c.getAttribute('aria-disabled') ?? 'on') : null, onEdge: !!b.closest('[data-flip-legend]') && B.top < m.top, inBox: B.right <= w.right + 0.5 && (!c || c.getBoundingClientRect().right <= w.right + 0.5) }); })()`);
 const popOf = () =>
   evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); if (!p) return 'null'; const R = p.getBoundingClientRect(); const w = document.querySelector('${L} [data-flip-composer] .wrap').getBoundingClientRect(); const b = p.querySelector('[data-chat-tile-compact]');
     return JSON.stringify({ tokens: p.querySelector('[data-chat-tile-context-tokens]')?.textContent.trim() ?? null, source: p.querySelector('[data-chat-tile-context-source]')?.dataset.chatTileContextSource ?? null,
@@ -230,15 +230,15 @@ GC = gs.chat.chatId;
 await emit(READY_C, GC);
 await emit({ t: "contextUsage", used: 36149, window: 1000000, source: "turn" }, GC);
 await sleep(300);
-check("S11 contextUsage{36149, 1M} → 미터 4% · 중성 · 모드 칩 왼쪽 · 인라인 [압축] 없음", await meter(), { tone: "ok", text: "4%", inline: null, leftOfMode: true, inBox: true });
+check("S11 contextUsage{36149, 1M} → 미터 4% · 중성 · 윗변 새긴 글 · 인라인 [압축] 없음", await meter(), { tone: "ok", text: "4%", inline: null, onEdge: true, inBox: true });
 await shot("g-s11-meter-ok.png");
-await emit({ t: "contextUsage", used: 720000, window: 1000000, source: "turn" }, GC);
+await emit({ t: "contextUsage", used: 780000, window: 1000000, source: "turn" }, GC);
 await sleep(250);
-check("S11 72% → warn", (await meter())?.tone, "warn");
+check("S11 78% → warn", (await meter())?.tone, "warn");
 await shot("g-s11-meter-warn.png");
 await emit({ t: "contextUsage", used: 900000, window: 1000000, source: "turn" }, GC);
 await sleep(250);
-check("S11 90% → high · 바깥 [압축] 없음", await meter(), { tone: "high", text: "90%", inline: null, leftOfMode: true, inBox: true });
+check("S11 90% → high · 바깥 [압축] 없음", await meter(), { tone: "high", text: "90%", inline: null, onEdge: true, inBox: true });
 await shot("g-s11-meter-high.png");
 check("S11 미터 누름 → 풍선", await openPop(), true);
 check("S11 풍선 줄 이름 = \"컨텍스트\" · 이름표 = \"컨텍스트 사용량\"", await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); return JSON.stringify([p?.querySelector('[data-telemetry-section="context"] .ro-k')?.textContent.trim() ?? null, p?.getAttribute('aria-label') ?? null]); })()`),

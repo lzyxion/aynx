@@ -410,3 +410,37 @@ fn codex_tile_task_fields_are_checked() {
     let bg = bg_of(&s.evs);
     assert_eq!(bg.last().unwrap().iter().map(|(id, k, _)| (id.as_str(), *k)).collect::<Vec<_>>(), [("sub-1", "agent")], "숫자가 아닌 processId 는 목록에 없다");
 }
+
+fn out_text(a: &Codex, id: &str) -> Option<String> {
+    match a.task_output(id) {
+        super::task_out::TaskOutput::Text { text, .. } => Some(text),
+        super::task_out::TaskOutput::NoSuch => None,
+        _ => panic!("모은 꼬리도 없음도 아니다: {id}"),
+    }
+}
+
+/// 셸 출력 꼬리 — 백그라운드로 넘어간 터미널만(본 턴 뒤에 온 조각 포함) · 끝난 것도 최근 몇 개 · 명령줄은 작업 · 목록 줄에 · 모르는 id 는 없음 ·
+/// 사이드 채팅 갈래는 길이 없다. 꼬리는 작업 · 목록 사건에 없다.
+#[test]
+fn codex_tile_shell_output_tail_and_command() {
+    let mut a = ready(true);
+    a.encode_user("go", &[], Some("c1")).unwrap();
+    let ls = lines(BG_SHELL);
+    let mut at = 0;
+    let mut evs = feed_until(&mut a, &ls, &mut at, &[]);
+    assert_eq!(tasks_of(&evs)[0].command.as_deref(), Some("ping -n 60 127.0.0.1"));
+    let rows: Vec<Option<String>> = evs.iter().rev().find_map(|e| if let Ev::BackgroundTasks { tasks } = e { Some(tasks.iter().map(|t| t.command.clone()).collect()) } else { None }).unwrap();
+    assert!(rows.iter().all(|c| c.as_deref().is_some_and(|c| c.starts_with("ping -n"))), "{rows:?}");
+    assert_eq!(out_text(&a, EX1).as_deref(), Some("SECRET-SUB-output"), "전경 때 온 조각도 그 명령의 꼬리다");
+    // 본 턴이 끝난 뒤에 오는 조각
+    a.on_line(&json!({"method": "item/commandExecution/outputDelta", "params": {"threadId": M, "itemId": EX1, "delta": "\r\nReply 1\r\n\x1b[32mReply 2\x1b[0m\r\n"}}).to_string());
+    assert!(out_text(&a, EX1).unwrap().ends_with("\x1b[32mReply 2\x1b[0m\r\n"), "다듬기는 서버가");
+    evs.extend(feed_until(&mut a, &ls, &mut at, &[]));
+    assert_eq!(out_text(&a, EX2).as_deref(), Some("SECRET-SUB-output"), "끝난 백그라운드 셸도 꼬리가 남는다");
+    assert_eq!(out_text(&a, "exec-nope"), None);
+    let tasks: Vec<&Ev> = evs.iter().filter(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. })).collect();
+    assert!(!serde_json::to_string(&tasks).unwrap().contains("SECRET-SUB"));
+    a.close_pending();
+    assert_eq!(out_text(&a, EX2), None, "프로세스가 끝나면 잊는다");
+    assert!(matches!(ready(false).task_output(EX1), super::task_out::TaskOutput::Unsupported));
+}

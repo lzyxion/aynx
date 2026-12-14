@@ -5,9 +5,15 @@ import {
   bgChip,
   bgOf,
   bgRows,
+  bgStack,
   endedTasks,
+  foldSteps,
   formatElapsed,
+  keepSteps,
   keepStopping,
+  pushStep,
+  STACK_MAX,
+  STEPS_MAX,
   STOP_WAIT_MS,
   taskElapsed,
   taskOf,
@@ -68,6 +74,17 @@ describe("사건 접기 — 작업 줄 · 목록", () => {
     const bad = taskOf({ ...agent(), model: 3, effort: null })!;
     expect(["model", "effort"].some((k) => k in bad)).toBe(false);
     expect(tasksOf([{ ...agent(), agentType: "research", model: "flash_lite" }]).a1).toMatchObject({ model: "flash_lite" });
+  });
+
+  it("taskOf · bgOf — 셸 명령은 문자열일 때만 · 없으면(옛 서버) 칸째 없다 · 뒤 사건에 없으면 앞 값을 지킨다", () => {
+    const sh = { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "dev", activity: null, tools: null, tokens: null, ms: null };
+    expect(taskOf({ ...sh, command: "npm run dev" })!.command).toBe("npm run dev");
+    expect("command" in taskOf({ ...sh, command: "" })!).toBe(false);
+    expect("command" in taskOf(sh)!).toBe(false);
+    expect(bgOf([{ id: "s1", kind: "shell", description: "dev", command: "npm run dev" }])[0].command).toBe("npm run dev");
+    expect("command" in bgOf([{ id: "s1", kind: "shell", description: "dev", command: 3 }])[0]).toBe(false);
+    const m = upsertTask(upsertTask({}, taskOf({ ...sh, command: "npm run dev" })!), taskOf({ ...sh, status: "completed" })!);
+    expect(m.s1.command).toBe("npm run dev");
   });
 
   it("upsertTask — 뒤 사건에 이름표가 없으면 앞 값을 지키고 · 있으면 갈음한다", () => {
@@ -168,15 +185,40 @@ describe("걸린 시간 · 도구 줄", () => {
 });
 
 describe("목록 풍선 줄 · 멈추는 중", () => {
-  it("bgRows — 종류 · 설명 · 지금 하는 일(에이전트) · 걸린 시간 · 멈추는 중", () => {
+  it("bgRows — 종류 · 설명 · 셸 명령 · 지금 하는 일(에이전트) · 걸린 시간 · 멈추는 중", () => {
     const bg = bgOf([{ id: "a1", kind: "agent", description: "머리줄 칩", startedAt: 1_000 }, { id: "s1", kind: "shell", description: "하네스", startedAt: 5_000 }]);
-    const tasks = tasksOf([agent({ activity: "Running cargo test" }), { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "하네스", activity: "무시", tools: null, ms: null }]);
+    const tasks = tasksOf([agent({ activity: "Running cargo test" }), { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "하네스", command: "node h.mjs", activity: "무시", tools: null, ms: null }]);
     const rows = bgRows(bg, tasks, { s1: 9_000 }, 13_000);
     expect(rows).toEqual([
-      { id: "a1", kind: "agent", description: "머리줄 칩", activity: "Running cargo test", meta: null, model: null, elapsed: 12_000, stopping: false },
-      { id: "s1", kind: "shell", description: "하네스", activity: null, meta: null, model: null, elapsed: 8_000, stopping: true },
+      { id: "a1", kind: "agent", description: "머리줄 칩", command: null, activity: "Running cargo test", tokens: null, model: null, elapsed: 12_000, stopping: false },
+      { id: "s1", kind: "shell", description: "하네스", command: "node h.mjs", activity: null, tokens: null, model: null, elapsed: 8_000, stopping: true },
     ]);
     expect(bgRows(bg, tasks, { s1: 0 }, STOP_WAIT_MS + 1)[1].stopping).toBe(false);
+  });
+
+  it("bgRows — 에이전트 먼저 · 무리 안은 받은 차례 · 명령은 목록 줄 것이 먼저 · 없으면 null", () => {
+    const bg = bgOf([
+      { id: "s1", kind: "shell", description: "a", command: "cargo test" },
+      { id: "a1", kind: "agent", description: "b" },
+      { id: "o1", kind: "other", description: "c" },
+      { id: "a2", kind: "agent", description: "d" },
+    ]);
+    const rows = bgRows(bg, tasksOf([{ id: "s1", kind: "shell", command: "old" }]), {}, 0);
+    expect(rows.map((r) => r.id)).toEqual(["a1", "a2", "s1", "o1"]);
+    expect(rows.map((r) => r.command)).toEqual([null, null, "cargo test", null]);
+  });
+
+  it("bgStack — 무리 둘 · 4개까지는 다 · 넘으면 3개 + 나머지 수", () => {
+    const r = (id: string, kind: "agent" | "shell" | "other") => ({ id, kind });
+    expect(bgStack([r("a", "agent"), r("s", "shell"), r("o", "other")])).toEqual({
+      agents: { shown: [r("a", "agent")], more: 0, total: 1 },
+      shells: { shown: [r("s", "shell"), r("o", "other")], more: 0, total: 2 },
+    });
+    const four = ["1", "2", "3", "4"].map((id) => r(id, "agent"));
+    expect(bgStack(four).agents).toEqual({ shown: four, more: 0, total: STACK_MAX });
+    const six = ["1", "2", "3", "4", "5", "6"].map((id) => r(id, "shell"));
+    expect(bgStack(six).shells).toEqual({ shown: six.slice(0, 3), more: 3, total: 6 });
+    expect(bgStack(six).agents).toEqual({ shown: [], more: 0, total: 0 });
   });
 
   it("taskOf — 토큰 수(꼴이 틀리면 null)", () => {
@@ -185,19 +227,19 @@ describe("목록 풍선 줄 · 멈추는 중", () => {
     expect(taskOf({ id: "old", kind: "agent" })!.tokens).toBeNull();
   });
 
-  it("bgRows — 수치는 토큰 우선 · 없으면 도구 수 · 둘 다 없으면 없음", () => {
+  it("bgRows — 수치는 토큰 수뿐 · 도구 수로 메우지 않는다", () => {
     const bg = bgOf([{ id: "a1", kind: "agent", description: "d" }]);
-    const row = (t: Partial<TaskViewWire>) => bgRows(bg, tasksOf([agent(t)]), {}, 10_000)[0].meta;
-    expect(row({ tokens: 29_400, tools: 12 })).toEqual({ kind: "tokens", n: 29_400 });
-    expect(row({ tokens: null, tools: 3 })).toEqual({ kind: "tools", n: 3 });
-    expect(row({ tokens: null, tools: 0 })).toBeNull();
+    const row = (t: Partial<TaskViewWire>) => bgRows(bg, tasksOf([agent(t)]), {}, 10_000)[0].tokens;
+    expect(row({ tokens: 29_400, tools: 12 })).toBe(29_400);
+    expect(row({ tokens: null, tools: 3 })).toBeNull();
+    expect(row({ tokens: 0 })).toBeNull();
     expect(row({})).toBeNull();
   });
 
   it("bgRows — 셸 줄에는 수치가 없다", () => {
     const sh = { id: "s1", item: "x", kind: "shell", background: true, status: "running", description: "dev", activity: null, tools: 4, tokens: 900, ms: null };
     const r = bgRows(bgOf([{ id: "s1", kind: "shell", description: "dev" }]), tasksOf([sh]), {}, 600_000)[0];
-    expect(r.meta).toBeNull();
+    expect(r.tokens).toBeNull();
   });
 
   it("bgRows — 모델은 에이전트 줄에 원문 그대로 · 강도는 있을 때만 · 모르면 null · 셸에는 없다", () => {
@@ -216,6 +258,34 @@ describe("목록 풍선 줄 · 멈추는 중", () => {
     const bg = bgOf([{ id: "a1", kind: "agent", description: "d" }]);
     expect(keepStopping({ a1: 100, gone: 100 }, bg, 200)).toEqual({ a1: 100 });
     expect(keepStopping({ a1: 100 }, bg, 100 + STOP_WAIT_MS)).toEqual({});
+  });
+
+  it("pushStep — 에이전트의 지금 하는 일이 바뀔 때만 · 걸린 시간 · 상한", () => {
+    const a = agent({ activity: "Reading a.ts", startedAt: 1_000 });
+    const s1 = pushStep(undefined, a, 4_000);
+    expect(s1).toEqual([{ ms: 3_000, text: "Reading a.ts" }]);
+    expect(pushStep(s1!, a, 9_000)).toBeNull();
+    expect(pushStep(s1!, agent({ activity: null }), 9_000)).toBeNull();
+    expect(pushStep(undefined, { ...a, kind: "shell" }, 9_000)).toBeNull();
+    expect(pushStep(s1!, { ...a, activity: "Reading b.ts", startedAt: undefined }, 9_000)).toEqual([...s1!, { ms: null, text: "Reading b.ts" }]);
+    let many: ReturnType<typeof pushStep> = [];
+    for (let i = 0; i < STEPS_MAX + 5; i++) many = pushStep(many!, agent({ activity: `s${i}` }), 2_000 + i)!;
+    expect(many).toHaveLength(STEPS_MAX);
+    expect(many![STEPS_MAX - 1].text).toBe(`s${STEPS_MAX + 4}`);
+  });
+
+  it("keepSteps — 작업 표에서 빠진 작업의 기록은 버린다", () => {
+    const steps = { a1: [{ ms: 0, text: "x" }], gone: [{ ms: 0, text: "y" }] };
+    expect(keepSteps(steps, tasksOf([agent()]))).toEqual({ a1: steps.a1 });
+  });
+
+  it("foldSteps — 빠진 작업은 버리고 바뀐 에이전트만 쌓는다 · 그대로면 같은 표", () => {
+    const tasks = tasksOf([agent({ activity: "Reading a.ts" }), agent({ id: "a2", activity: null })]);
+    const s1 = foldSteps({ gone: [{ ms: 0, text: "y" }] }, tasks, 3_000);
+    expect(s1).toEqual({ a1: [{ ms: 2_000, text: "Reading a.ts" }] });
+    expect(foldSteps(s1, tasks, 9_000)).toBe(s1);
+    const s2 = foldSteps(s1, upsertTask(tasks, agent({ activity: "Reading b.ts" })), 9_000);
+    expect(s2.a1.map((x) => x.text)).toEqual(["Reading a.ts", "Reading b.ts"]);
   });
 
   it("tasksTicking — 목록이 있거나 도는 작업이 있을 때만", () => {

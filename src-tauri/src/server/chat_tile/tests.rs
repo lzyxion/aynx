@@ -2626,7 +2626,12 @@ mod live {
         let tile = root.join("tile");
         std::fs::create_dir_all(&tile).unwrap();
         let stdin_log = root.join("stdin.txt");
-        fake_tile(&root, "claude", vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned())]);
+        let task_out = root.join("tmp");
+        fake_tile(
+            &root,
+            "claude",
+            vec![(STDIN_LOG_ENV.into(), stdin_log.to_string_lossy().into_owned()), (super::TASK_OUT_ENV.into(), task_out.to_string_lossy().into_owned())],
+        );
         let pipe = test_pipe();
         let own = os::own_image().unwrap();
         let server = tokio::spawn(serve::run(config(&pipe, None, vec![own], Duration::from_secs(600))));
@@ -2665,7 +2670,22 @@ mod live {
         assert_eq!((&row["agentType"], &row["model"], row.get("effort")), (&json!("general-purpose"), &json!("claude-sub-x"), None), "종류 · 늦게 온 모델도 스냅숏에");
         let shell = snap["tasks"].as_array().unwrap().iter().find(|x| x["id"] == "b000000s1").unwrap();
         assert!(shell.get("agentType").is_none() && shell.get("model").is_none(), "값이 없으면 칸을 내지 않는다: {shell}");
+        assert_eq!(shell["command"], "npm run dev");
+        assert!(row.get("command").is_none(), "에이전트는 명령줄이 없다");
+        assert_eq!(snap["background"].as_array().unwrap().iter().find(|x| x["id"] == "b000000s1").unwrap()["command"], "npm run dev");
         evs.extend(prog);
+        // 셸 출력 꼬리 — 셸만 · 세대 검사 · 이스케이프 · 진행 줄은 마지막 상태 · 파일이 사라지면 `[no-output]`
+        let out = |id: &str| json!({ "chat": chat, "epoch": e1, "taskId": id });
+        let tail = a.ok(Grade::Read, "chat_tile_task_output", out("b000000s1")).await;
+        assert_eq!(tail, json!({ "text": "SECRET-BG-out 1\n100%\n", "more": false }));
+        for bad in ["a00000000000000a1", "nope", "a b", ""] {
+            assert!(a.err(Grade::Read, "chat_tile_task_output", out(bad)).await.contains("[no-such-task]"), "{bad}");
+        }
+        assert!(a.err(Grade::Read, "chat_tile_task_output", json!({ "chat": chat, "epoch": e1 + 99, "taskId": "b000000s1" })).await.contains("[stale-chat]"));
+        std::fs::remove_file(task_out.join(super::FAKE_CLAUDE_SID).join("tasks").join("b000000s1.output")).unwrap();
+        assert!(a.err(Grade::Read, "chat_tile_task_output", out("b000000s1")).await.contains("[no-output]"));
+        let logs = super::super::super::log::CAPTURED.lock().unwrap().clone();
+        assert!(!logs.iter().any(|l| l.contains("SECRET-BG-out") || l.contains("b000000s1") || l.contains(super::FAKE_CLAUDE_SID)), "출력 · 작업 id · 경로는 로그에 없다");
         // 떼어 둠 — 에이전트가 살아 있으면 쉬는 항목이어도 TTL 에 닫지 않는다
         super::super::set_detach_ttl_for_test(Some(Duration::from_millis(200)));
         a.ok(Grade::Write, "chat_tile_unsubscribe", json!({ "chat": chat, "window": "main", "subGen": gen })).await;
@@ -5113,16 +5133,32 @@ fn fake_bg_list(bg: &[FakeTask]) {
     fake_out(&json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks }));
 }
 
-/// 실측 순서 — 도구 호출 → 목록 → 작업 시작 → 도구 결과(곧 끝난다).
+/// 가짜 Claude 가 셸 출력 파일을 둘 자리 — 실측 꼴 `<자리>/<대화 id>/tasks/<작업 id>.output`.
+const TASK_OUT_ENV: &str = "AYNX_TEST_TASK_OUT_DIR";
+const FAKE_CLAUDE_SID: &str = "11111111-2222-4333-8444-0000000000f2";
+
+/// 실측 순서 — 도구 호출 → 목록 → 작업 시작 → 도구 결과(곧 끝난다). 셸은 출력 파일을 쓰고 그 경로를 구조 칸에만 싣는다(2.1.346 실측 꼴).
 fn fake_bg_start(bg: &[FakeTask], t: FakeTask, tool: &str, name: &str) {
     let (id, ty, d, run) = t;
+    let shell = ty == "local_bash";
+    let input = if shell { json!({ "command": "npm run dev", "description": d, "run_in_background": true }) } else { json!({ "description": d, "run_in_background": true }) };
     fake_out(&json!({ "type": "assistant", "message": { "model": "claude-haiku-5-5", "role": "assistant",
-        "content": [{ "type": "tool_use", "id": tool, "name": name, "input": { "description": d, "run_in_background": true } }] }, "parent_tool_use_id": null }));
+        "content": [{ "type": "tool_use", "id": tool, "name": name, "input": input }] }, "parent_tool_use_id": null }));
     fake_bg_list(bg.iter().take_while(|x| x.0 != id).chain([&t]).copied().collect::<Vec<_>>().as_slice());
     let kind = if ty == "local_agent" { json!("general-purpose") } else { Value::Null };
     fake_out(&json!({ "type": "system", "subtype": "task_started", "task_id": id, "run_id": run, "tool_use_id": tool, "description": d, "task_type": ty,
         "subagent_type": kind, "is_backgrounded": true, "prompt": "SECRET-BG-prompt" }));
-    fake_out(&json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool, "content": "launched" }] }, "parent_tool_use_id": null }));
+    let meta = match std::env::var(TASK_OUT_ENV) {
+        Ok(dir) if shell => {
+            let p = Path::new(&dir).join(FAKE_CLAUDE_SID).join("tasks").join(format!("{id}.output"));
+            let _ = std::fs::create_dir_all(p.parent().unwrap_or(Path::new(&dir)));
+            let _ = std::fs::write(&p, "\x1b[32mSECRET-BG-out 1\x1b[0m\r\n 10%\r100%\r\n");
+            json!({ "backgroundTaskId": id, "backgroundOutputPath": p.to_string_lossy() })
+        }
+        _ => Value::Null,
+    };
+    fake_out(&json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool, "content": "launched" }] }, "parent_tool_use_id": null,
+        "tool_use_result": meta }));
 }
 
 /// 가짜 Claude — 초기화 답 · 사람 글마다 MCP 칸이 든 `system/init` 과 한 턴 · `mcp_status` 답은 실측 꼴(`config` 에 머리글 · 명령 · 인자 · URL 값) ·

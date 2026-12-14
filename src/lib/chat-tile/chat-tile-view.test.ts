@@ -106,7 +106,7 @@ describe("cliDefaultOf · chatTileModelChip — 고르지 않았으면 CLI 가 �
     });
   });
 
-  it("뜬 뒤 — 흐린 실제 이름 · 강도 막대 · 이름표에 CLI 기본", () => {
+  it("뜬 뒤 — 흐린 실제 이름 · 강도 낱말 · 이름표에 CLI 기본", () => {
     const v = chatTileModelChip({ ...base, cliDefault: { model: "gpt-6.2-astra", effort: "high" } });
     expect(v).toEqual({
       label: "GPT-6.2-Astra",

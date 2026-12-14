@@ -338,3 +338,97 @@ fn claude_tile_task_fields_are_clipped() {
     let s = a.on_line(&json!({"type": "system", "subtype": "background_tasks_changed", "tasks": (0..40).map(|i| json!({"task_id": format!("t{i}"), "task_type": "local_bash", "description": "d"})).collect::<Vec<_>>()}).to_string());
     assert_eq!(bg_of(&s.evs)[0].len(), BG_TASKS_MAX);
 }
+
+const BG_SHELL_OUT: &str = include_str!("fixtures/claude-2.1.346-task-bg-shell-output.jsonl");
+const OUT_PATH: &str = r"C:\Users\SECRET-USER\AppData\Local\Temp\claude\0000000000000000\11111111-2222-4333-8444-0000000000b1\tasks\b00000002.output";
+
+fn out_of(a: &Claude, id: &str) -> Option<String> {
+    match a.task_output(id) {
+        super::task_out::TaskOutput::File(p) => Some(p),
+        super::task_out::TaskOutput::NotYet => None,
+        _ => panic!("셸 작업이 아니다: {id}"),
+    }
+}
+
+/// 셸 작업(2.1.346 실측 꼴) — 명령줄은 작업 · 목록 줄에(목록이 시작 줄보다 먼저 와 얹어 다시 낸다), 출력 파일은 `tool_result` 의 구조 칸에서
+/// 꼴을 본 경로만 어댑터에 남고 작업 사건에는 없다. 에이전트 · 모르는 id 는 출처가 없다.
+#[test]
+fn claude_tile_shell_command_and_output_file() {
+    let mut a = tile();
+    a.encode_user("go", &[], Some("c1")).unwrap();
+    let ls = lines(BG_SHELL_OUT);
+    let at = ls.iter().position(|v| v["type"] == "user").unwrap();
+    let mut evs: Vec<Ev> = ls[..at].iter().flat_map(|v| a.on_line(&v.to_string()).evs).collect();
+    assert_eq!(tasks_of(&evs)[0].command.as_deref(), Some("npm run dev -- --port 5173"));
+    let rows: Vec<Vec<Option<String>>> = evs
+        .iter()
+        .filter_map(|e| if let Ev::BackgroundTasks { tasks } = e { Some(tasks.iter().map(|t| t.command.clone()).collect()) } else { None })
+        .collect();
+    assert_eq!(rows, [vec![None], vec![Some("npm run dev -- --port 5173".to_string())]]);
+    assert_eq!(out_of(&a, "b00000002"), None, "tool_result 전");
+    evs.extend(ls[at..].iter().flat_map(|v| a.on_line(&v.to_string()).evs));
+    assert_eq!(out_of(&a, "b00000002").as_deref(), Some(OUT_PATH));
+    no_secret_tasks(&evs);
+    assert!(matches!(a.task_output("nope"), super::task_out::TaskOutput::NoSuch));
+    // 사이드 채팅 갈래는 길이 없다
+    let side = Claude::new(&claude::Opts {
+        exe: "C:/bin/claude.exe", mode: Mode::Fresh, session_id: S1, model: "", effort: None, settings_file: "s", mcp_config_file: "m", append_file: None, mcp_allowed: &[],
+    });
+    assert!(matches!(side.task_output("b00000002"), super::task_out::TaskOutput::Unsupported));
+}
+
+/// 출력 경로 꼴 — 구조 칸이 없으면 글에서 · 다른 대화 · 다른 작업 · `..` 는 버리고 끝 줄의 `output_file` 로 늦게 채운다 · 에이전트 끝 줄의 출력 파일은 쥐지 않는다.
+#[test]
+fn claude_tile_output_path_is_checked() {
+    let fresh = || {
+        let mut a = tile();
+        a.encode_user("go", &[], Some("c1")).unwrap();
+        let ls = lines(BG_SHELL_OUT);
+        let at = ls.iter().position(|v| v["type"] == "user").unwrap();
+        for v in &ls[..at] {
+            a.on_line(&v.to_string());
+        }
+        a
+    };
+    let result = |text: &str, meta: Value| {
+        json!({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_fake0002", "type": "tool_result", "content": text}]},
+            "parent_tool_use_id": null, "session_id": SID, "tool_use_result": meta}).to_string()
+    };
+    let said = |p: &str| format!("Command running in background with ID: b00000002. Output is being written to: {p}. You will be notified when it completes.");
+    // 글에서
+    let mut a = fresh();
+    a.on_line(&result(&said(OUT_PATH), Value::Null));
+    assert_eq!(out_of(&a, "b00000002").as_deref(), Some(OUT_PATH));
+    // 다른 대화 · 다른 작업 · `..` · 다른 작업 id 의 구조 칸 — 버린다
+    for bad in [
+        OUT_PATH.replace("0000000000b1", "0000000000b9"),
+        OUT_PATH.replace("b00000002.output", "b00000003.output"),
+        OUT_PATH.replace(r"\tasks\", r"\tasks\..\tasks\"),
+    ] {
+        let mut a = fresh();
+        a.on_line(&result(&said(&bad), json!({"backgroundTaskId": "b00000002", "backgroundOutputPath": bad})));
+        assert_eq!(out_of(&a, "b00000002"), None, "{bad}");
+    }
+    let mut a = fresh();
+    a.on_line(&result("tool output", json!({"backgroundTaskId": "b00000009", "backgroundOutputPath": OUT_PATH})));
+    assert_eq!(out_of(&a, "b00000002"), None, "다른 작업의 구조 칸");
+    // 끝 줄의 `output_file` — 같은 꼴 검사
+    a.on_line(&json!({"type": "system", "subtype": "task_notification", "task_id": "b00000002", "status": "completed", "output_file": OUT_PATH.replace("b00000002.output", "x.output")}).to_string());
+    assert_eq!(out_of(&a, "b00000002"), None);
+    let mut a = fresh();
+    a.on_line(&json!({"type": "system", "subtype": "task_notification", "task_id": "b00000002", "status": "completed", "output_file": OUT_PATH}).to_string());
+    assert_eq!(out_of(&a, "b00000002").as_deref(), Some(OUT_PATH));
+    // 에이전트 — 출력 파일은 그 대화 기록이다
+    let mut a = tile();
+    a.on_line(&json!({"type": "system", "subtype": "task_started", "task_id": "a00000001", "tool_use_id": "toolu_a", "task_type": "local_agent", "description": "d", "is_backgrounded": true}).to_string());
+    a.on_line(&json!({"type": "system", "subtype": "task_notification", "task_id": "a00000001", "status": "completed",
+        "output_file": OUT_PATH.replace("b00000002", "a00000001")}).to_string());
+    assert!(matches!(a.task_output("a00000001"), super::task_out::TaskOutput::NoSuch));
+}
+
+/// 작업 · 목록 · 알림 턴 사건에는 출력 경로 · 요약이 없다(도구 줄의 결과 글은 기록 보기와 같은 도구 결과다).
+fn no_secret_tasks(evs: &[Ev]) {
+    let task_evs: Vec<&Ev> = evs.iter().filter(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. } | Ev::TaskTurn { .. })).collect();
+    let t = serde_json::to_string(&task_evs).unwrap();
+    assert!(!t.contains("SECRET-") && !t.contains(".output"), "{t}");
+}

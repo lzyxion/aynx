@@ -35,6 +35,8 @@
 //! - 채팅 타일 백그라운드 작업에는 알리는 칸이 없다 — 본 턴(하위 턴)이 끝날 때 `item/completed` 를 받지 않은 unified exec 명령(`processId`) · 턴이 도는
 //!   하위 에이전트를 백그라운드로 본다. 목록 요청(`backgroundTerminals/list`)은 부르지 않고 시작 · 끝 줄로 센다. 끊기(`turn/interrupt`)는 명령을 죽이지
 //!   않으며, Codex 는 작업이 끝나도 스스로 턴을 열지 않는다(실측). 모델이 떼어 낸 프로세스(`Start-Process` 등)는 Codex 도 모른다.
+//!   셸 출력은 `item/commandExecution/outputDelta` 가 본 턴이 끝난 뒤에도 그대로 온다(0.177.4 실측 · ConPTY 이스케이프 섞임) — 명령마다 꼬리만 모아
+//!   사람이 연 상세 카드의 당김 op 에만 답한다([`Adapter::task_output`] · 사건에 싣지 않는다). 백그라운드로 넘어가지 않고 끝난 명령의 꼬리는 버린다.
 //! - 채팅 타일 턴 중 글(0.172.0 실측) = `turn/steer{expectedTurnId}` — 답 `{turnId}` 는 받아 줄 세운 것이고, 대화에 적히면 `item/started` · `item/completed`
 //!   `userMessage{clientId}` 가 온다(돌던 명령 중에도 곧 적힌다 · 승인 대기 중이면 결정 뒤). 거절은 -32600 셋 — 검토 · 압축 턴(`activeTurnNotSteerable`
 //!   — 검토는 `turn/started` 의 B 가 아니라 답의 A 가 도는 턴이다) · 턴 없음 · id 어긋남. 턴 중 `turn/start` 는 일반 턴이면 같은 턴에 끼우고(같은 턴 id ·
@@ -52,6 +54,7 @@ use super::event::{
     TaskView, TileAnswer, Tier, UserImage, BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, MCP_ROWS_MAX,
 };
 use super::claude::TILE_USE_TERMINAL;
+use super::task_out::{Ring, TaskOutput};
 use super::{speed::SpeedMeter, Adapter};
 
 /// 확인한 버전의 시작 — CLI 가 며칠마다 올라 정확 일치로는 경고가 늘 뜨니 0.x 안에서 이 버전 이상을 받는다(0.x 는 minor 로 오른다).
@@ -427,12 +430,14 @@ struct Term {
     view: Option<TaskView>,
     stopping: bool,
     born: u64,
+    out: Ring,
 }
 
-/// 기억하는 하위 스레드 · 에이전트 작업 · 터미널 수.
+/// 기억하는 하위 스레드 · 에이전트 작업 · 터미널 수 · 끝난 백그라운드 셸의 출력 꼬리 수.
 const SUBS_MAX: usize = 64;
 const AGENTS_MAX: usize = 64;
 const TERMS_MAX: usize = 64;
+const DONE_OUTS_MAX: usize = 16;
 
 /// 하위 스레드 줄 가운데 도구로 세지 않는 것 — 말 · 생각 · 사람 말 · 하위 활동 표지.
 const SUB_NOT_TOOL: [&str; 6] = ["userMessage", "agentMessage", "reasoning", "plan", "subAgentActivity", "contextCompaction"];
@@ -619,6 +624,8 @@ pub(crate) struct Codex {
     agents: BTreeMap<String, TaskView>,
     agent_order: VecDeque<(u64, String)>,
     terms: BTreeMap<String, Term>,
+    /// 끝난 백그라운드 셸의 출력 꼬리(오래된 것부터 잊는다).
+    done_outs: VecDeque<(String, Ring)>,
     /// 작업이 선 차례 — 같은 턴 끝에 함께 넘어간 것은 이 차례로 목록에 든다.
     born: u64,
     bg_order: Vec<String>,
@@ -766,6 +773,7 @@ impl Codex {
             agent_order: VecDeque::new(),
             born: 0,
             terms: BTreeMap::new(),
+            done_outs: VecDeque::new(),
             bg_order: Vec::new(),
             bg_sent: None,
             steering: Vec::new(),
@@ -1555,6 +1563,9 @@ impl Codex {
             }
             "item/started" | "item/completed" if self.tile && item["type"] == "collabAgentToolCall" && item["tool"] == "wait" => return Step::default(),
             "item/commandExecution/outputDelta" => {
+                if self.tile {
+                    self.term_out(p);
+                }
                 Ev::ToolOutput { item: p["itemId"].as_str().unwrap_or("").into(), text: p["delta"].as_str().unwrap_or("").into() }
             }
             "item/started" => match item["type"].as_str().unwrap_or("") {
@@ -1747,8 +1758,10 @@ impl Codex {
             .iter()
             .take(BG_TASKS_MAX)
             .filter_map(|id| match (self.agents.get(id), self.terms.get(id)) {
-                (Some(a), _) => Some(BgTask { id: id.clone(), kind: "agent", description: a.description.clone(), started_at: None }),
-                (None, Some(t)) => Some(BgTask { id: id.clone(), kind: "shell", description: t.description.clone(), started_at: None }),
+                (Some(a), _) => Some(BgTask { id: id.clone(), kind: "agent", description: a.description.clone(), command: None, started_at: None }),
+                (None, Some(t)) => {
+                    Some(BgTask { id: id.clone(), kind: "shell", description: t.description.clone(), command: Some(t.description.clone()), started_at: None })
+                }
                 _ => None,
             })
             .collect();
@@ -1821,13 +1834,26 @@ impl Codex {
         let description = task_text(&display_command(item));
         self.born += 1;
         let born = self.born;
-        self.terms.insert(id.to_string(), Term { thread: thread.to_string(), process: process.to_string(), main, description, view: None, stopping: false, born });
+        self.terms.insert(
+            id.to_string(),
+            Term { thread: thread.to_string(), process: process.to_string(), main, description, view: None, stopping: false, born, out: Ring::default() },
+        );
+    }
+
+    /// 출력 조각 — 끝을 받지 않은 명령만.
+    fn term_out(&mut self, p: &Value) {
+        if let (Some(t), Some(d)) = (p["itemId"].as_str().and_then(|id| self.terms.get_mut(id)), p["delta"].as_str()) {
+            t.out.push(d);
+        }
     }
 
     /// 터미널 하나를 백그라운드 작업으로 — 본 스레드 명령이면 그 도구 줄에 싣는다.
     fn term_to_bg(&mut self, id: &str) -> Option<Ev> {
         let t = self.terms.get_mut(id).filter(|t| t.view.is_none())?;
-        t.view = Some(TaskView::running(id.to_string(), t.main.then(|| id.to_string()).filter(|s| word_ok(s)), "shell", true, t.description.clone()));
+        let mut view = TaskView::running(id.to_string(), t.main.then(|| id.to_string()).filter(|s| word_ok(s)), "shell", true, t.description.clone());
+        // 설명이 곧 명령줄이다(`commandActions` 의 명령)
+        view.command = Some(t.description.clone());
+        t.view = Some(view);
         self.enter_bg(id);
         self.task_ev(id)
     }
@@ -1836,6 +1862,10 @@ impl Codex {
     fn term_done(&mut self, item: &Value) -> Vec<Ev> {
         let Some(t) = item["id"].as_str().and_then(|id| self.terms.remove(id)) else { return Vec::new() };
         let Some(mut view) = t.view else { return Vec::new() };
+        self.done_outs.push_back((view.id.clone(), t.out));
+        if self.done_outs.len() > DONE_OUTS_MAX {
+            self.done_outs.pop_front();
+        }
         // 멈추라고 보낸 뒤 제 발로 끝난 것(`terminated:false`)은 완료다
         view.status = match (item["status"].as_str(), item["exitCode"].as_i64()) {
             (Some("completed"), Some(0) | None) => "completed",
@@ -1874,7 +1904,7 @@ impl Codex {
         evs
     }
 
-    /// 하위 에이전트 스레드의 줄 — 작업 진행 재료로만. 메시지 · 생각 글 · 출력 델타는 싣지 않고, 사용량은 뿌리 스레드의 토큰 수만 작업에 싣는다.
+    /// 하위 에이전트 스레드의 줄 — 작업 진행 재료로만. 메시지 · 생각 글은 싣지 않고(출력 델타는 그 명령의 셸 꼬리에만 모은다), 사용량은 뿌리 스레드의 토큰 수만 작업에 싣는다.
     fn on_sub(&mut self, method: &str, p: &Value) -> Step {
         let Some(tid) = p["threadId"].as_str().map(str::to_string) else { return Step::default() };
         let Some(task) = self.subs.get(&tid).map(|s| s.task.clone()) else { return Step::default() };
@@ -1946,6 +1976,7 @@ impl Codex {
                 }
             }
             "item/completed" if item["type"] == "commandExecution" => evs.extend(self.term_done(item)),
+            "item/commandExecution/outputDelta" => self.term_out(p),
             // 뿌리 스레드의 마지막 요청 크기만 — `total` 은 요청마다 더해지는 누적이라 Claude 값과 뜻이 다르다(실측)
             "thread/tokenUsage/updated" if root => {
                 let n = p["tokenUsage"]["last"]["totalTokens"].as_u64();
@@ -2531,6 +2562,20 @@ impl Adapter for Codex {
         Ok(Step { evs: Vec::new(), stdin })
     }
 
+    /// 백그라운드로 넘어간 셸(끝난 것은 최근 [`DONE_OUTS_MAX`] 개)의 모은 꼬리 — 하위 에이전트가 띄운 셸도 셸 작업이다(그 에이전트의 말 · 생각은 아니다).
+    fn task_output(&self, task_id: &str) -> TaskOutput {
+        if !self.tile {
+            return TaskOutput::Unsupported;
+        }
+        if let Some(t) = self.terms.get(task_id).filter(|t| t.view.is_some()) {
+            return t.out.output();
+        }
+        match self.done_outs.iter().find(|(id, _)| id == task_id) {
+            Some((_, r)) => r.output(),
+            None => TaskOutput::NoSuch,
+        }
+    }
+
     /// 검토 · 압축 턴은 끼울 수 없다(`turn/steer` 도 턴 중 `turn/start` 도 거절 — 실측). 승인 · 질문 대기 중의 일반 턴은 받아 줄 세우고 카드는 그대로다(실측).
     fn steer(&self) -> super::event::Steer {
         use super::event::Steer;
@@ -2551,6 +2596,7 @@ impl Adapter for Codex {
         self.agents.clear();
         self.agent_order.clear();
         self.terms.clear();
+        self.done_outs.clear();
         self.bg_order.clear();
         self.bg_sent = None;
         self.queued.clear();

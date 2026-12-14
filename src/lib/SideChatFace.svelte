@@ -70,7 +70,7 @@
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
   import ChatModelMenu from "$lib/pane/ChatModelMenu.svelte";
   import ChatModelKeyword from "$lib/chat/ChatModelKeyword.svelte";
-  import ChatTileContextMeter from "$lib/chat-tile/ChatTileContextMeter.svelte";
+  import ChatTileContextMeter, { meterGauge } from "$lib/chat-tile/ChatTileContextMeter.svelte";
   import ChatTileContextPopover from "$lib/chat-tile/ChatTileContextPopover.svelte";
   import ChatTileMcpPopover from "$lib/chat-tile/ChatTileMcpPopover.svelte";
   import ChatTileTierMark from "$lib/chat-tile/ChatTileTierMark.svelte";
@@ -488,6 +488,9 @@
 
   let finder = $state<ReturnType<typeof DomFindBar> | null>(null);
   let bodyEl = $state<HTMLElement | null>(null);
+  let transcript = $state<ReturnType<typeof TranscriptBody> | null>(null);
+  let trAway = $state(false);
+  let trUnseen = $state(false);
 
   // ── 본문의 글 메뉴 — 마우스는 우클릭 메뉴, 폰 · 태블릿은 고른 글 위의 띠(타일 메뉴 줄은 없다) ──
   let faceEl = $state<HTMLElement | null>(null);
@@ -669,19 +672,19 @@
     aria-label={t("app.chatDock.plus")}
     onclick={(ev) => ctl.togglePlus(ev.currentTarget)}><UiIcon name="plus" size={20} /></button
   >
-  {#if ctl.ctxView || ctl.speedView}
-    <span class="lead-gap" aria-hidden="true"></span>
-    <ChatTileContextMeter
-      view={ctl.ctxView}
-      speed={ctl.speedView}
-      source={ctl.meters.context?.source ?? ""}
-      last={ctl.meters.lastCompaction}
-      busy={busy || !!live?.meters.compactBusy}
-      open={ctl.ctxOpen}
-      touch={phone}
-      ontoggle={(el) => ctl.toggleCtx(el)}
-    />
-  {/if}
+{/snippet}
+
+{#snippet meterEdge()}
+  <ChatTileContextMeter
+    view={ctl.ctxView}
+    speed={ctl.speedView}
+    source={ctl.meters.context?.source ?? ""}
+    last={ctl.meters.lastCompaction}
+    busy={busy || !!live?.meters.compactBusy}
+    open={ctl.ctxOpen}
+    touch={phone}
+    ontoggle={(el) => ctl.toggleCtx(el)}
+  />
 {/snippet}
 
 {#snippet linkAbove()}
@@ -766,6 +769,9 @@
     noteCard={compactTrace}
     agentGlyph={cli}
     bind:bodyEl
+    bind:away={trAway}
+    bind:unseen={trUnseen}
+    bind:this={transcript}
   />
   {#if linkNote}{@render linkNote()}{/if}
   <ChatComposer
@@ -787,6 +793,9 @@
     enterNewline={phone}
     touch={phone}
     voice={phone}
+    edge={ctl.ctxView || ctl.speedView ? meterEdge : undefined}
+    gauge={meterGauge(ctl.ctxView, ctl.speedView)}
+    jump={{ away: trAway, unseen: trUnseen, go: () => transcript?.toEnd() }}
     bind:inputEl
   />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-side-chat-pick onchange={onPicked} />
@@ -1035,11 +1044,6 @@
   .note.hint :global(svg) {
     flex: none;
     margin-top: 1px;
-  }
-
-  .lead-gap {
-    flex: none;
-    width: 6px;
   }
 
   .exited {

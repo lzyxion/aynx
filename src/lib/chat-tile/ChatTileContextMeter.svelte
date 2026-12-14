@@ -1,13 +1,23 @@
-<script lang="ts">
-  /**
-   * 맥락 사용량 칩 — 출력 속도가 오면 같은 칩에 스파크라인과 수를 더한다. 속도가 있어도 테두리 · 바탕을 두지 않는다(호버 · 열림만 옅은 바탕).
-   * 채운 알약은 옆의 백그라운드 · 권한 칩 몫이다. 압축은 눌러서 여는 팝오버(`ChatTileContextPopover`)에서만 실행한다.
-   * 데스크톱도 `%` 로 짧게 보이고(최대치를 모르면 토큰 수), 호버 · 키보드 포커스에서는 카드(`ChatTileTelemetryCard`)로 상세를 띄운다.
-   * 압축 직후의 수는 미터와 기준이 달라 보이지 않는다 — 압축 전 값을 흐리게 두고 다음 턴 값을 기다린다(`stale`).
-   */
-  import type { ChatTileCompaction } from "$lib/chat-tile/chat-tile-api";
+<script lang="ts" module>
+  import type { ComposerGauge } from "$lib/pane/ChatComposer.svelte";
   import type { ContextView } from "$lib/chat-tile/chat-tile-context";
   import type { SpeedView } from "$lib/chat-tile/chat-tile-speed";
+
+  /** 입력 상자 윗변 게이지 — 새긴 글(이 단추)과 같은 수에서 */
+  export function meterGauge(view: ContextView | null, speed: SpeedView | null): ComposerGauge | null {
+    if (!view && !speed) return null;
+    return { pct: view?.pct ?? null, tone: view?.tone ?? "ok", dim: !!view?.stale };
+  }
+</script>
+
+<script lang="ts">
+  /**
+   * 입력 상자 윗변에 새긴 사용량 글(`ChatComposer` 의 `edge`) — `42% · 스파크 · 85 tok/s` 한 덩어리가 곧 단추다. 게이지 선은 상자 윤곽이 그린다(`meterGauge`).
+   * 호버 · 키보드 포커스 = 카드(`ChatTileTelemetryCard`) · 누르기 = 팝오버(`ChatTileContextPopover` — 압축은 거기서만). 폰은 누르기만.
+   * 압축 직후의 수는 미터와 기준이 달라 보이지 않는다 — 압축 전 값을 흐리게 두고 다음 턴 값을 기다린다(`stale`).
+   * 쉬는 중(생성 아님 · 멈춤)에는 지난 속도를 흐리게 남긴다.
+   */
+  import type { ChatTileCompaction } from "$lib/chat-tile/chat-tile-api";
   import ChatTileSpeedSpark from "$lib/chat-tile/ChatTileSpeedSpark.svelte";
   import ChatTileTelemetryCard from "$lib/chat-tile/ChatTileTelemetryCard.svelte";
   import { createHoverArm } from "$lib/pane/hover-arm.svelte.js";
@@ -35,9 +45,6 @@
     ontoggle: (el: HTMLElement) => void;
   } = $props();
 
-  const R = 5.5;
-  const C = 2 * Math.PI * R;
-  const dash = $derived((C * (view?.pct ?? 0)) / 100);
   const ctxAria = $derived(
     view &&
       `${t("pane.chatTile.ctx.title")} — ${view.label}${view.pct === null ? "" : ` (${view.pct}%)`}` +
@@ -72,11 +79,9 @@
 {#if view || speed}
   <button
     type="button"
-    class="ctm"
-    class:has-speed={!!speed}
+    class="lg"
     class:on={open}
     class:touch
-    class:stale={view?.stale}
     bind:this={btnEl}
     data-chat-tile-context={view?.tone}
     data-chat-tile-context-stale={view?.stale ? "" : undefined}
@@ -97,25 +102,15 @@
     }}
   >
     {#if view}
-      <svg class="ring" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-        <circle class="track" cx="7" cy="7" r={R} />
-        {#if view.pct !== null}
-          <circle class="fill" cx="7" cy="7" r={R} stroke-dasharray="{dash} {C}" transform="rotate(-90 7 7)" />
-        {/if}
-      </svg>
-      <span class="ctm-word">{view.short}</span>
+      <span class="pct" data-tone={view.tone} class:stale={view.stale} data-chat-tile-context-pct>{view.short}</span>
     {/if}
     {#if speed}
-      {#if view}<span class="ctm-sep" aria-hidden="true"></span>{/if}
-      <span class="ctm-speed" data-tone={speed.tone} class:muted={!speed.live || speed.paused}>
-        <span class="ctm-spark"><ChatTileSpeedSpark {speed} /></span>
-        <span data-chat-tile-speed={speed.tone} data-live={speed.live ? "true" : "false"} data-paused={speed.paused ? "true" : "false"}>
-          {#if touch}
-            {speed.short}
-          {:else}
-            <span class="ctm-speed-full">{speed.label}</span><span class="ctm-speed-short">{speed.short}</span>
-          {/if}
-        </span>
+      {#if view}<span class="dot" aria-hidden="true">·</span>{/if}
+      <span class="spd" class:muted={!speed.live || speed.paused}>
+        <span class="spark"><ChatTileSpeedSpark {speed} width={22} height={10} /></span>
+        <span data-chat-tile-speed={speed.tone} data-live={speed.live ? "true" : "false"} data-paused={speed.paused ? "true" : "false"}
+          >{speed.label}</span
+        >
       </span>
     {/if}
   </button>
@@ -125,16 +120,16 @@
 {/if}
 
 <style>
-  .ctm {
+  .lg {
     position: relative;
-    flex: none;
-    height: 24px;
+    height: 18px;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 0 9px 0 7px;
+    padding: 0 5px;
     font-family: var(--font-ui);
     font-size: var(--t-xs);
+    line-height: 1;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     color: var(--fg-2);
@@ -142,116 +137,69 @@
     border: none;
     border-radius: 999px;
     cursor: pointer;
-    --ring: var(--fg-2);
   }
 
-  .ctm:hover {
+  .lg:hover,
+  .lg.on {
     color: var(--fg-1);
     background: var(--control-ghost-hover);
   }
 
-  .ctm.on {
-    background: var(--control-ghost-hover);
-    box-shadow: 0 0 0 1px var(--line-strong);
-  }
-
-  .ctm-sep {
-    width: 1px;
-    height: 11px;
-    background: var(--line-strong);
-  }
-
-  .ctm-speed {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--accent);
-  }
-
-  .ctm-speed[data-tone="slow"] {
-    color: var(--warn);
-  }
-
-  .ctm-speed[data-tone="fast"] {
-    color: var(--ok);
-  }
-
-  .ctm-speed.muted {
-    color: var(--fg-2);
-    opacity: 0.82;
-  }
-
-  .ctm.touch .ctm-spark,
-  .ctm-speed-short {
-    display: none;
-  }
-
-  .ctm:focus-visible {
+  .lg:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
   }
 
-  .ctm[data-chat-tile-context="warn"] {
-    --ring: var(--warn);
-    color: var(--fg-1);
+  .pct {
+    font-weight: 600;
   }
 
-  .ctm[data-chat-tile-context="high"] {
-    --ring: var(--err);
+  .pct[data-tone="warn"] {
+    color: var(--warn);
+  }
+
+  .pct[data-tone="high"] {
     color: var(--err);
   }
 
-  .ring {
-    flex: none;
-    display: block;
-  }
-
-  .ctm.stale .ring,
-  .ctm.stale .ctm-word {
+  .pct.stale {
     opacity: 0.5;
   }
 
-  .track {
-    fill: none;
-    stroke: var(--line-strong);
-    stroke-width: 2;
+  .dot {
+    color: var(--line-strong);
   }
 
-  .fill {
-    fill: none;
-    stroke: var(--ring);
-    stroke-width: 2;
-    stroke-linecap: round;
+  .spd {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
 
-  .ctm-word {
-    min-width: 0;
+  .spd.muted {
+    opacity: 0.6;
   }
 
-  .ctm.touch::after {
+  .lg:hover .spd.muted,
+  .lg.on .spd.muted {
+    opacity: 0.85;
+  }
+
+  .spark {
+    display: inline-flex;
+  }
+
+  /* 폰 — 보이는 크기는 그대로, 누르는 자리만 넓힌다 */
+  .lg.touch::after {
     content: "";
     position: absolute;
-    inset: -10px -3px;
+    inset: -10px -4px;
   }
 
-  /*
-   * 좁은 타일(가장 가까운 너비 컨테이너 = 타일 잎) — 보여 주는 것부터 접는다(숫자 → 고리만 · 속도가 있으면 % 는 두고 스파크라인 숨기고 축약 속도).
-   * 오른쪽의 고르는 칩(권한 · 모델)은 남긴다. 폰은 이미 짧은 % 와 축약 속도다.
-   */
-  @container (max-width: 400px) {
-    .ctm:not(.touch, .has-speed) .ctm-word {
+  /* 좁은 타일(가장 가까운 너비 컨테이너) — 스파크를 접고 수만 */
+  @container (max-width: 560px) {
+    .spark {
       display: none;
-    }
-  }
-
-  @container (max-width: 380px) {
-    .ctm.has-speed:not(.touch) .ctm-speed-full,
-    .ctm.has-speed:not(.touch) .ctm-spark {
-      display: none;
-    }
-
-    .ctm.has-speed:not(.touch) .ctm-speed-short {
-      display: inline;
     }
   }
 </style>

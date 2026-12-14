@@ -1,10 +1,10 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · CLI 바꾸기 · CLI 기본 · 설정 읽기**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
 // X(CLI 바꾸기 X1–X7): 모델 메뉴 맨 위 CLI 줄 · 누르면 확인 없이 바로 바꿈(빈 대화 · 대화 · 첨부가 있어도 — 머리 · 탭 제목 · 옛 항목 close · 쓰던 글 옮김 · 첨부는 안 옮김) ·
 // 지금 CLI 누름은 아무 일 없음 · 일하는 중은 칩이 잠겨 메뉴가 닫힘 · 작은 타일 · 좁은 창 · 원격 창 · 폰에도 CLI 줄이 선다.
-// Y(CLI 기본 Y1–Y11): 띄우기 전 Default · 뜬 뒤 흐린 실제 이름 · 흐린 강도 막대 · 이름표 · 메뉴 Default 줄 덧붙임 · 고르면 밝은 글 · 고른 뒤 알림 무시 ·
+// Y(CLI 기본 Y1–Y11): 띄우기 전 Default · 뜬 뒤 흐린 실제 이름 · 흐린 강도 낱말 · 이름표 · 메뉴 Default 줄 덧붙임 · 고르면 밝은 글 · 고른 뒤 알림 무시 ·
 // 산 프로세스의 Default 는 서버 거절 · 리로드(스냅숏) · CLI 끝 · Claude(강도 없음) · 작은 타일 · 좁은 창 · 폰.
 // Z(설정 읽기 Z1–Z9): 띄우기 전 Default 되돌리기(값만 비움 · 다음 보내기가 띄움) · Claude 메뉴를 열면 설정 읽기 한 번 · 답 전 다시 열어도 하나 ·
-// 답이 강도 머리 · 막대를 채움 · 실패는 오류 글 없이 · 일하는 중 잠김 · 고른 모델이면 묻지 않음 · Codex 는 묻지 않음 · 원격 창.
+// 답이 강도 머리 · 강도 낱말을 채움 · 실패는 오류 글 없이 · 일하는 중 잠김 · 고른 모델이면 묻지 않음 · Codex 는 묻지 않음 · 원격 창.
 // D(기억한 CLI 기본): 띄우기 전 · 끝난 뒤 · CLI 바꾼 직후에도 같은 흐린 모양.
 // CLI 바꾸기는 같은 타일(pane id)에서 몸만 다시 선다 — 타일 상자 · 머리줄 DOM 그대로 · 등장 애니메이션 없음.
 //
@@ -168,7 +168,7 @@ const Y_READY = { t: "ready", cli: "codex", version: "0.172.0", model: "gpt-6.2-
   efforts: { "": Y_LV, "gpt-6.2-sol": Y_LV, "gpt-6.1-terra": Y_LV }, conversationId: null };
 const Y_DEF = { model: "gpt-6.2-sol", effort: "high" };
 const Y_BASE = { cli: "codex", permMode: null, cliMode: CXMODE, commands: CODEX_CMDS, tiers: TIERS };
-/** 칩 — 이름 · 흐림 · 막대(고른 칸 · 흐린 칸) · 이름표 · 타일 안 · 말줄임 */
+/** 칩 — 이름 · 흐림 · 강도(고른 칸 · 흐린 칸) · 이름표 · 타일 안 · 말줄임 */
 const ychip = () =>
   evj(`(() => { const c = document.querySelector('${L} [data-chat-model-chip]'); if (!c) return 'null'; const n = c.querySelector('[data-chat-model-name]'); const g = c.querySelector('[data-chat-effort-bars]');
     const box = c.closest('[data-pane]')?.getBoundingClientRect(); const C = c.getBoundingClientRect();
@@ -193,14 +193,14 @@ const ymenu = () =>
 let ys = await openCT("codex", Y_BASE);
 let YC = ys.chat.chatId;
 let yc = await ychip();
-check("Y1 띄우기 전 — Default · 흐림 없음 · 막대 빈 칸", [yc?.name, yc?.dim, yc?.filled, yc?.ghost], ["Default", false, 0, 0]);
+check("Y1 띄우기 전 — Default · 흐림 없음 · 강도 낱말 없음", [yc?.name, yc?.dim, yc?.filled, yc?.ghost], ["Default", false, 0, 0]);
 await shot("y1-before-cli.png");
-// Y2 뜬 뒤 — 흐린 실제 이름 + 강도 막대 흐리게 · 이름표에 CLI 기본
+// Y2 뜬 뒤 — 흐린 실제 이름 + 강도 낱말 흐리게 · 이름표에 CLI 기본
 await emit(Y_READY, YC);
 await emit({ t: "cliDefault", ...Y_DEF, defaultKnown: true }, YC);
 await sleep(400);
 yc = await ychip();
-check("Y2 뜬 뒤 — 흐린 실제 이름 · 막대 흐린 3칸(high) · 고른 칸 0", [yc?.name, yc?.dim, yc?.filled, yc?.ghost], ["GPT-6.2-Sol", true, 0, 3]);
+check("Y2 뜬 뒤 — 흐린 실제 이름 · 흐린 강도 High · 고른 칸 0", [yc?.name, yc?.dim, yc?.filled, yc?.ghost], ["GPT-6.2-Sol", true, 0, 3]);
 check("Y2 이름표 — CLI 기본(실제 값) · title = aria-label", [yc?.title, yc?.aria === yc?.title], ["Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)", true]);
 const yDimColor = yc?.color;
 await shot("y2-cli-default-chip.png");
@@ -212,7 +212,7 @@ check("Y3 메뉴 — Default 줄 덧붙임 · 체크는 Default 하나", [ym?.de
 check("Y3 강도 — 머리 Default + High · 흐린 칸 3 · 고리 이름표 · 화면 안", [ym?.now, ym?.effHint, ym?.ghost, ym?.ringTitle, ym?.inside], ["Default High", "High", 3, "Default · High", true]);
 check("Y3 Codex 속도 줄 그대로 · 설정 읽기 없음(스레드 값을 이미 안다)", [(await tierMenu())?.rows, (await callsOf("chat_tile_cli_settings")).length], [["default", "priority"], 0]);
 await shot("y3-menu-default-row.png");
-// Y4 직접 고르면 밝은 글 — 흐린 글과 색이 다르다 · 막대 흐림 없음
+// Y4 직접 고르면 밝은 글 — 흐린 글과 색이 다르다 · 강도 흐림 없음
 let y0 = await callCount();
 await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model="gpt-6.1-terra"]')`);
 await sleep(400);
@@ -247,7 +247,7 @@ check("Y6 확인 전 — 칩은 기억한 값(흐린 이름) · 명세 model 빈
 await emit({ t: "cliDefault", ...Y_DEF, defaultKnown: true }, YC);
 await sleep(400);
 yc = await ychip();
-check("Y6 확인 뒤 — 칩 흐린 실제 이름 · 흐린 막대 · 이름표(aria)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
+check("Y6 확인 뒤 — 칩 흐린 실제 이름 · 흐린 강도 · 이름표(aria)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
 await shot("y6-default-back.png");
 await openModelMenu();
 await sleep(300);
@@ -298,7 +298,7 @@ await sleep(300);
 // Y7 리로드 — 서버 스냅숏(cliDefault)으로 다시 붙어도 같다(사건 ready 없이 · 강도 목록은 기본 표)
 await reloadSnap({ ...Y_BASE, status: "ready", cliModel: "gpt-6.2-sol", cliDefault: Y_DEF });
 yc = await ychip();
-check("Y7 리로드 뒤 — 흐린 실제 이름 · 흐린 막대 · 이름표", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.title], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
+check("Y7 리로드 뒤 — 흐린 실제 이름 · 흐린 강도 · 이름표", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.title], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
 await openModelMenu();
 await sleep(300);
 ym = await ymenu();
@@ -309,14 +309,14 @@ await press("Escape");
 await emit({ t: "exited", code: 0, reason: "exit" }, (await chatSpec())?.chat?.chatId);
 await sleep(300);
 yc = await ychip();
-check("Y8 CLI 끝 — 기억한 흐린 이름 · 흐린 막대 · 이름표(aria)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
+check("Y8 CLI 끝 — 기억한 흐린 이름 · 흐린 강도 · 이름표(aria)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["GPT-6.2-Sol", true, true, "Codex · CLI 기본(GPT-6.2-Sol) · Effort · CLI 기본(High)"]);
 await ev(`(sessionStorage.removeItem('h.snap'), window.__ctSnap = null, 1)`);
 await closeCT((await chatSpec()) ?? ys);
-// Y9 Claude — 실제 모델은 흐리게 · 강도는 알 길이 없어 막대는 그대로
+// Y9 Claude — 실제 모델은 흐리게 · 강도는 알 길이 없어 강도 낱말은 없음
 ys = await openCT("claude", { permMode: null, cliMode: CMODE, commands: CLAUDE_CMDS, status: "ready", cliDefault: { model: "claude-fable-5-2", effort: null } });
 YC = ys.chat.chatId;
 yc = await ychip();
-check("Y9 Claude — 흐린 Fable 5.2 · 흐린 막대 없음 · 이름표", [yc?.name, yc?.dim, yc?.ghost, yc?.title], ["Fable 5.2", true, 0, "Claude Code · CLI 기본(Fable 5.2) · Effort · Default"]);
+check("Y9 Claude — 흐린 Fable 5.2 · 흐린 강도 없음 · 이름표", [yc?.name, yc?.dim, yc?.ghost, yc?.title], ["Fable 5.2", true, 0, "Claude Code · CLI 기본(Fable 5.2) · Effort · Default"]);
 await openModelMenu();
 await sleep(300);
 ym = await ymenu();
@@ -384,7 +384,7 @@ await sleep(200);
 await openModelMenu();
 await sleep(300);
 check("Z3 답 전에 다시 열어도 설정 읽기 한 번", (await settingsAsks(z0)).length, 1);
-// Z4 답 — 강도 머리 · 칩 막대가 Codex 와 같은 모양으로
+// Z4 답 — 강도 머리 · 칩 강도가 Codex 와 같은 모양으로
 await emit({ t: "cliDefault", model: "claude-fable-5-2", effort: "high", defaultKnown: true }, ZC);
 await sleep(400);
 ym = await ymenu();
@@ -394,7 +394,7 @@ await shot("z4-claude-effort-menu.png");
 await press("Escape");
 await sleep(200);
 yc = await ychip();
-check("Z4 칩 — 흐린 이름 · 흐린 강도 막대 · 이름표(aria — 포커스 중 title 은 말풍선이 옮긴다)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["Fable 5.2", true, true, "Claude Code · CLI 기본(Fable 5.2) · Effort · CLI 기본(High)"]);
+check("Z4 칩 — 흐린 이름 · 흐린 강도 낱말 · 이름표(aria — 포커스 중 title 은 말풍선이 옮긴다)", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria], ["Fable 5.2", true, true, "Claude Code · CLI 기본(Fable 5.2) · Effort · CLI 기본(High)"]);
 await shot("z4-claude-effort-chip.png");
 // Z5 읽기 실패 — 오류 글 없이 그대로
 await ev(`(window.__ctSettingsFail = '[not-ready] the CLI settings were not read', 1)`);
@@ -469,7 +469,7 @@ let d0 = await callCount();
 ds = await openCT("codex", Y_BASE);
 DC = ds.chat.chatId;
 yc = await ychip();
-check("D2 새 타일 첫 메시지 전 — 흐린 실제 이름 · 흐린 막대 · 이름표(aria) · 명세 seen · send 없음 · open 에 seen 없음",
+check("D2 새 타일 첫 메시지 전 — 흐린 실제 이름 · 흐린 강도 · 이름표(aria) · 명세 seen · send 없음 · open 에 seen 없음",
   [yc?.name, yc?.dim, yc?.ghost > 0, yc?.aria, ds.chat.seen, (await callsOf("chat_tile_send", d0)).length, (await callsOf("chat_tile_open", d0)).some((a) => "seen" in a)],
   ["GPT-6.2-Sol", true, true, D_TITLE, Y_DEF, 0, false]);
 await shot("d2-new-tile-before-first.png");
@@ -551,7 +551,7 @@ await pushMirror(MIRROR_PANE);
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]') && ${CHIP}?.getAttribute('aria-disabled') !== 'true'`, 8000);
 await sleep(400);
 yc = await ychip();
-check("Y11 폰 — 흐린 실제 이름 · 흐린 막대 · 칩이 타일 안 · 가로 넘침 없음", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.inBox, yc?.noX], ["GPT-6.2-Sol", true, true, true, true]);
+check("Y11 폰 — 흐린 실제 이름 · 흐린 강도 · 칩이 타일 안 · 가로 넘침 없음", [yc?.name, yc?.dim, yc?.ghost > 0, yc?.inBox, yc?.noX], ["GPT-6.2-Sol", true, true, true, true]);
 await shot("y11-phone-chip.png");
 if (!(await openModelMenu())) await ev(`(${CHIP}.click(), 1)`);
 await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);

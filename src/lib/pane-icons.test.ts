@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiDisplayName, aiFromCommandLine, aiIconName, shellIconName, splitCommandLine } from "$lib/pane-icons";
+import { aiDisplayName, aiFromCommandLine, aiIconName, commandIconName, shellIconName, splitCommandLine } from "$lib/pane-icons";
 import { GENERATED_ICONS } from "$lib/host-icons.generated";
 
 // ---------------------------------------------------------------------------
@@ -188,6 +188,38 @@ describe("splitCommandLine — 한 줄 → 명령 조각(토큰 배열)", () => 
   });
 });
 
+describe("commandIconName — 백그라운드 셸 명령 → 앱 로고", () => {
+  it("첫 낱말로 고른다", () => {
+    for (const c of ["npm run dev", "npx vite", "node server.js", "pnpm test", "yarn build"]) expect(commandIconName(c), c).toBe("node");
+    expect(commandIconName("bun run dev")).toBe("bun");
+    expect(commandIconName("bunx tsc")).toBe("bun");
+    expect(commandIconName("cargo test --release")).toBe("rust");
+    expect(commandIconName("rustc main.rs")).toBe("rust");
+    for (const c of ["python gen.py", "python3 -m http.server", "py -3 x.py", "pip install x", "uv run pytest", "pytest -q"]) expect(commandIconName(c), c).toBe("python");
+    expect(commandIconName("go run .")).toBe("go");
+    expect(commandIconName("docker compose up")).toBe("docker");
+    expect(commandIconName("git fetch --all")).toBe("git");
+  });
+
+  it("환경 변수 대입 · 경로 · 확장자를 떼고 · 자리만 잡는 cd 조각은 건너뛴다", () => {
+    expect(commandIconName("NODE_ENV=test npm test")).toBe("node");
+    expect(commandIconName('"C:\\Program Files\\nodejs\\npm.cmd" run dev')).toBe("node");
+    expect(commandIconName("/usr/bin/python3 x.py")).toBe("python");
+    expect(commandIconName("cd src-tauri && cargo test")).toBe("rust");
+    expect(commandIconName('cd "my dir"; git status')).toBe("git");
+  });
+
+  it("모르는 명령 · 빈 명령 · 명령 없음(옛 서버)은 터미널", () => {
+    expect(commandIconName("ping -n 60 127.0.0.1")).toBe("terminal");
+    expect(commandIconName("vim cargo.toml")).toBe("terminal");
+    expect(commandIconName("")).toBe("terminal");
+    expect(commandIconName("   ")).toBe("terminal");
+    expect(commandIconName(null)).toBe("terminal");
+    expect(commandIconName(undefined)).toBe("terminal");
+    expect(commandIconName("cd x")).toBe("terminal");
+  });
+});
+
 describe("가리키는 이름은 전부 실재하는 아이콘이다", () => {
   const names = [
     shellIconName("pwsh"),
@@ -203,6 +235,7 @@ describe("가리키는 이름은 전부 실재하는 아이콘이다", () => {
     aiIconName("claude"),
     aiIconName("codex"),
     aiIconName("agy"),
+    ...["npm run dev", "bun x", "cargo test", "python a.py", "go test", "docker ps", "git log", "ls"].map(commandIconName),
   ];
 
   it.each(names)("%s 가 생성 세트에 있다", (name) => {

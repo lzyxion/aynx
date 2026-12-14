@@ -22,12 +22,15 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import { aiIconName } from "$lib/pane-icons";
+  import { effortLabel } from "$lib/model-order";
 
   let { view: k, touch = false }: { view: KeywordView | null; touch?: boolean } = $props();
 
   const logo = $derived(k ? aiIconName(k.cli) : null);
   const filled = $derived(k ? k.efforts.indexOf(k.effort) + 1 : 0);
   const ghost = $derived(k && filled === 0 && k.ghost ? k.efforts.indexOf(k.ghost) + 1 : 0);
+  /** 고른 강도 · 없으면 CLI 기본(더 흐리게) · 둘 다 없으면 빈 글 */
+  const effortWord = $derived(k ? effortLabel(filled > 0 ? k.effort : ghost > 0 ? (k.ghost ?? "") : "") : "");
 </script>
 
 {#if k}
@@ -51,10 +54,10 @@
   >
     <span class="kw-logo" aria-hidden="true">{#if logo}<AiGlyph name={logo} size={14} mono />{:else}<UiIcon name="ai" size={14} />{/if}</span>
     {#if k.label !== null}<span class="kw-name" class:dim={k.dim} data-chat-model-name data-cli-default={k.dim ? "" : undefined}>{k.label}</span>{/if}
-    {#if k.efforts.length > 0}
-      <span class="kw-gauge" style:--kw-n={k.efforts.length} data-chat-effort-bars={filled} data-chat-effort-ghost={ghost || undefined} aria-hidden="true">
-        {#each k.efforts as e, i (e)}<span class="kw-bar" class:filled={i < filled} class:ghost={i < ghost} style:--kw-i={i}></span>{/each}
-      </span>
+    {#if effortWord}
+      <span class="kw-effort" class:ghost={filled === 0} aria-hidden="true" data-chat-effort-bars={filled} data-chat-effort-ghost={ghost || undefined}
+        ><span class="kw-sep" aria-hidden="true">·</span>{effortWord}</span
+      >
     {/if}
     {#if k.untested}<span class="kw-warn" aria-hidden="true"><UiIcon name="warning" size={12} /></span>{/if}
     {#if !k.locked}<span class="kw-chev" aria-hidden="true"><UiIcon name="chevron-down" size={14} /></span>{/if}
@@ -136,24 +139,19 @@
     text-overflow: ellipsis;
   }
 
-  .kw-gauge {
+  .kw-effort {
     flex: none;
     display: inline-flex;
-    align-items: flex-end;
-    gap: 1.5px;
-    height: 12px;
+    gap: 4px;
+    color: var(--fg-3);
   }
 
-  .kw-bar {
-    flex: none;
-    width: 2.5px;
-    height: calc(4px + (8px * (var(--kw-i) + 1) / var(--kw-n)));
-    border-radius: 1px;
-    background: var(--control-track);
+  .kw-effort.ghost {
+    opacity: 0.7;
   }
 
-  .kw-bar.filled {
-    background: var(--control-on-bg);
+  .kw-sep {
+    color: var(--line-strong);
   }
 
   .kw-name.dim {
@@ -164,7 +162,4 @@
     color: var(--fg-2);
   }
 
-  .kw-bar.ghost {
-    background: color-mix(in srgb, var(--control-on-bg) 45%, var(--control-track));
-  }
 </style>

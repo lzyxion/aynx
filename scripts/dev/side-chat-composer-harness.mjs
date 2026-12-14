@@ -15,13 +15,13 @@
 //    [MCP 설정 열기] → 설정 › MCP 서버 목록 — 맥락 · 압축 · 속도 · 실제 모델 이름은 `side-chat-meters-harness`
 // ⑥ 연결 칩 × → `side_chat_link{null}` · 칩이 걷힌다
 // ⑦ 모델 메뉴 — CLI 스위치(radiogroup) · 모델 목록 · Effort 게이지 · 첫 포커스 = 고른 모델 줄 · 모델 고르기 = `side_chat_set_model` 뒤에도
-//    **열려 있음** · Effort 칸 누르기 = `side_chat_set_effort` · ← → · Default 고리 · 키워드 막대가 따라 찬다 · [직접 입력…] 칸 · Tab 은 상자 안에서 돈다 ·
+//    **열려 있음** · Effort 칸 누르기 = `side_chat_set_effort` · ← → · Default 고리 · 키워드 강도 낱말이 따른다 · [직접 입력…] 칸 · Tab 은 상자 안에서 돈다 ·
 //    CLI 스위치 → Codex(`side_chat_open{cli:codex}` · 모델 목록 = Codex 캐시 · 강도 칸 넷) → 다시 Claude · Esc = 닫힘 + 키워드로 포커스
 // ⑧ 좁은 폭 — 독 최소 폭(320) · 아주 좁은 창(250)에서도 다 보이고 긴 이름만 줄임표 · 아래 줄이 넘치지 않음(겹침 없음)
 // ⑨ 원격 데스크톱(1400x900) — 같은 모양 · [+] 뿌리 · 모델 메뉴
 // ⑩ 원격 폰(390x844) — 덮개의 입력 칸도 같은 모양(옛 칸 안 그림 단추 없음) · 메뉴 줄 44px · 모델 메뉴가 화면 안 · 폰에서 Effort 고르기 · 연결 고르기
 // ⑪ 잡히지 않은 예외 · 콘솔 오류 0(`stub:` 거절 제외)
-// ⑫ 키워드 폭 — 폰(`touch`)이든 좁은 독이든 로고 · 이름 · 막대 · ⌄ 를 다 보인다(2026-11-20 — 두 줄 상자 · 11-15 의 300px · 폰 감추기는 걷음).
+// ⑫ 키워드 폭 — 폰(`touch`)이든 좁은 독이든 로고 · 이름 · 강도 · ⌄ 를 다 보인다(2026-11-20 — 두 줄 상자 · 11-15 의 300px · 폰 감추기는 걷음).
 //    어느 쪽이든 접근성 이름 = title(CLI · 모델 · Effort). 상자 · 키워드 · 글 칸 폭을 `info` 줄로 찍는다
 // ⑬ 자라기(2026-11-20) — 줄바꿈 없는 긴 글이 접혀 자람 · 12줄은 6줄에서 멈추고 칸 안 스크롤(아래 줄 제자리) · 비우면 76px · 독 폭을 줄이면
 //    다시 잼 · prefill 로 채워도 자람 · 폰도 · 빈 자리(글 줄 위 여백 · 아래 줄 [+] 오른쪽) 누르기 = 글 칸 포커스(커서 그대로) · [+] 는 메뉴만
@@ -287,7 +287,7 @@ const shape = (root) =>
       sameRow: !!P && !!K && !!SN && Math.abs(cy(P) - cy(SN)) <= 1.5 && Math.abs(cy(K) - cy(SN)) <= 1.5,
       noOverlap: !!P && !!K && !!SN && P.right <= K.left && K.right <= SN.left && P.left >= W.left && SN.right <= W.right,
       name: nameEl && getComputedStyle(nameEl).display !== 'none' ? nameEl.textContent.trim() : null,
-      bars: kw?.querySelectorAll('.kw-bar').length ?? 0, filled: kw?.querySelectorAll('.kw-bar.filled').length ?? 0,
+      effort: kw?.querySelector('.kw-effort')?.textContent.replace('·', '').trim() ?? null, filled: Number(kw?.querySelector('[data-chat-effort-bars]')?.dataset.chatEffortBars ?? 0),
       link: r.querySelector('[data-chat-link-chip]')?.textContent.trim() ?? null,
       h: Math.round(W.height),
     });
@@ -302,11 +302,11 @@ const kwFit = (root) =>
     const nm = kw.querySelector('.kw-name');
     return JSON.stringify({
       box: Math.round(wrap.clientWidth), kw: Math.round(kw.getBoundingClientRect().width), text: Math.round(ta.clientWidth - parseFloat(ts.paddingLeft) - parseFloat(ts.paddingRight)),
-      logo: vis('.kw-logo'), name: vis('.kw-name'), gauge: vis('.kw-gauge'), chev: vis('.kw-chev'), label: kw.getAttribute('aria-label'), title: kw.getAttribute('title'),
+      logo: vis('.kw-logo'), name: vis('.kw-name'), gauge: vis('.kw-effort') !== false, chev: vis('.kw-chev'), label: kw.getAttribute('aria-label'), title: kw.getAttribute('title'),
       nameText: nm?.textContent.trim() ?? null, clipped: nm ? nm.scrollWidth > nm.clientWidth : null, touch: kw.classList.contains('touch'),
     });
   })()`);
-/** 폭 · 폰과 상관없이 로고 · 이름 · 막대 · ⌄ 를 다 보인다(2026-11-20 — 옛 300px · 폰 감추기는 걷음) — 접근성 이름 · title 에는 CLI · 모델(· Effort) */
+/** 폭 · 폰과 상관없이 로고 · 이름 · 강도 낱말(고른 때만) · ⌄ 를 다 보인다(2026-11-20 — 옛 300px · 폰 감추기는 걷음) — 접근성 이름 · title 에는 CLI · 모델(· Effort) */
 const kwExpect = (f, words) => (!f ? null : {
   touch: f.touch, logo: f.logo, name: f.name, gauge: f.gauge, chev: f.chev,
   label: [...words, ...(f.nameText ? [f.nameText] : [])].every((w) => f.label?.includes(w)) && f.label === f.title,
@@ -318,7 +318,7 @@ const grow = (root) =>
     const r = document.querySelector('${root}'); const wrap = r.querySelector('[data-flip-composer] .wrap'); const ta = r.querySelector('textarea[data-flip-input]');
     const snd = r.querySelector('[data-flip-send], [data-flip-interrupt], [data-flip-voice]'); const cs = getComputedStyle(ta);
     const lines = Math.round((ta.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / 20);
-    const prev = ta.previousElementSibling; const above = prev ? prev.getBoundingClientRect().bottom : wrap.getBoundingClientRect().top + wrap.clientTop;
+    let prev = ta.previousElementSibling; while (prev && getComputedStyle(prev).position === 'absolute') prev = prev.previousElementSibling; const above = prev ? prev.getBoundingClientRect().bottom : wrap.getBoundingClientRect().top + wrap.clientTop;
     return JSON.stringify({ box: Math.round(wrap.getBoundingClientRect().height), lines, overflow: cs.overflowY, scrolls: ta.scrollHeight > ta.clientHeight + 1,
       sendGap: Math.round(wrap.getBoundingClientRect().bottom - snd.getBoundingClientRect().bottom),
       padTop: cs.paddingTop, topGap: Math.round(ta.getBoundingClientRect().top - above) });
@@ -389,7 +389,7 @@ const D = "[data-chat-dock]";
 // ⑫ 기본 독(380) · 넓힌 독(600) — 다 보인다. 아래 ①~⑦ 은 넓힌 독에서 본다
 const fDef = await kwFit(D);
 console.log("info ⑫ 기본 독 380:", JSON.stringify(fDef));
-check("⑫ 기본 독 380 — 로고 · 이름 · 막대 · ⌄ · 접근성 이름 = title(CLI · 모델 · Effort)", kwExpect(fDef, ["Claude Code", "Default", "Effort"]), kwWant());
+check("⑫ 기본 독 380 — 로고 · 이름 · 강도 · ⌄ · 접근성 이름 = title(CLI · 모델 · Effort)", kwExpect(fDef, ["Claude Code", "Default", "Effort"]), kwWant());
 check("① 기본 독 380 — 두 줄 상자(반지름 20 · 글 줄 = 상자 폭) · 아래 줄 한 줄 · 겹침 없음 · 빈 칸 76px", await shape(D).then((s) => [s.twoRow, s.sameRow, s.noOverlap, Math.abs(s.h - 76) <= 1]), [true, true, true, true]);
 await shot("home-default.png");
 // ⑬ 자라기(2026-11-20) — 접힌 줄까지 센다 · 6줄 넘으면 칸 안 스크롤 · 아래 줄은 제자리 · 비우면 한 줄로
@@ -476,10 +476,10 @@ await ev(`(async () => (await ${DOCK}).setChatDockWidth(600))()`);
 await sleep(600);
 const fWide = await kwFit(D);
 console.log("info ⑫ 넓힌 독 600:", JSON.stringify(fWide));
-check("⑫ 넓힌 독 600 — 로고 · 이름 · 막대 · ⌄", kwExpect(fWide, ["Claude Code", "Default", "Effort"]), kwWant());
+check("⑫ 넓힌 독 600 — 로고 · 이름 · 강도 · ⌄", kwExpect(fWide, ["Claude Code", "Default", "Effort"]), kwWant());
 await shot("home-wide.png");
-check("① 칩 줄 · MCP 칩 없음 · [+] · 키워드가 상자 안 · 두 줄 상자 · 아래 줄 · 겹침 없음 · Default · 막대 5칸(빈) · 연결 칩 없음", await shape(D).then(({ h, ...s }) => s), {
-  tools: false, mcpChip: false, plusIn: true, kwIn: true, oldPick: false, twoRow: true, sameRow: true, noOverlap: true, name: "Default", bars: 5, filled: 0, link: null,
+check("① 칩 줄 · MCP 칩 없음 · [+] · 키워드가 상자 안 · 두 줄 상자 · 아래 줄 · 겹침 없음 · Default · 강도 낱말 없음 · 연결 칩 없음", await shape(D).then(({ h, ...s }) => s), {
+  tools: false, mcpChip: false, plusIn: true, kwIn: true, oldPick: false, twoRow: true, sameRow: true, noOverlap: true, name: "Default", effort: null, filled: 0, link: null,
 });
 await shot("home-dock.png");
 
@@ -583,7 +583,7 @@ await clickAt(pop('[data-chat-effort="high"]'));
 await sleep(500);
 const p2 = await popInfo();
 const s2 = await shape(D);
-check("⑦ Effort high 칸 = side_chat_set_effort{high} · 열린 채 · 위 이름 High · 키워드 막대 3칸",
+check("⑦ Effort high 칸 = side_chat_set_effort{high} · 열린 채 · 위 이름 High · 키워드 강도 셋째 칸",
   [(await callsOf("side_chat_set_effort", c3)).map((a) => a.effort), p2 !== null, p2?.effortOn, p2?.now, s2.filled], [["high"], true, "high", "High", 3]);
 await ev(`${pop('[data-chat-effort="high"]')}.focus()`);
 const c4 = await callCount();
@@ -592,7 +592,7 @@ await sleep(400);
 check("⑦ → = 다음 단계 xhigh(곧바로) · 포커스가 따라감", [(await callsOf("side_chat_set_effort", c4)).map((a) => a.effort), (await popInfo()).focus], [["xhigh"], "xhigh"]);
 await clickAt(pop('[data-chat-effort=""]'));
 await sleep(400);
-check("⑦ Default 고리 = 강도 비움 · 막대 빈 칸", [(await popInfo()).effortOn, (await shape(D)).filled], ["", 0]);
+check("⑦ Default 고리 = 강도 비움 · 강도 낱말 없음", [(await popInfo()).effortOn, (await shape(D)).filled], ["", 0]);
 // Tab 은 상자 안에서 돈다
 let inside = true;
 for (let i = 0; i < 6; i++) {
@@ -647,7 +647,7 @@ await sleep(600);
 const s8 = await shape(D);
 const f8 = await kwFit(D);
 console.log("info ⑧ 독 320:", JSON.stringify(f8));
-check("⑧ 독 320 — 로고 · 이름(긴 이름은 줄임표) · 막대 · ⌄ 다 보임 · 접근성 이름엔 그대로 · 두 줄 상자 · 아래 줄 겹침 없음",
+check("⑧ 독 320 — 로고 · 이름(긴 이름은 줄임표) · 강도 · ⌄ 다 보임 · 접근성 이름엔 그대로 · 두 줄 상자 · 아래 줄 겹침 없음",
   [kwExpect(f8, ["Claude Code", "Effort"]), f8.clipped, s8.twoRow, s8.sameRow, s8.noOverlap], [kwWant(), true, true, true, true]);
 await shot("home-narrow.png");
 // 긴 이름 + 넓힌 독 — 이름은 말줄임(9em)으로 선다
@@ -662,7 +662,7 @@ await sleep(800);
 const s9 = await shape(D);
 const f9 = await kwFit(D);
 console.log("info ⑧ 아주 좁은 창 250:", JSON.stringify(f9));
-check("⑧ 아주 좁은 창 — 이름은 줄임표로 줄고 막대 · ⌄ 는 그대로 · 아래 줄이 넘치지 않음(겹침 없음)", [f9.logo, f9.gauge, f9.chev, f9.clipped, s9.sameRow, s9.noOverlap], [true, true, true, true, true, true]);
+check("⑧ 아주 좁은 창 — 이름은 줄임표로 줄고 강도 · ⌄ 는 그대로 · 아래 줄이 넘치지 않음(겹침 없음)", [f9.logo, f9.gauge, f9.chev, f9.clipped, s9.sameRow, s9.noOverlap], [true, true, true, true, true, true]);
 await shot("home-narrowest.png");
 
 // ═══ B. 원격 데스크톱 ═════════════════════════════════════════════════════════════
@@ -713,7 +713,7 @@ console.log("info ⑩ 폰 아래 줄:", JSON.stringify(rowP), "높이", f0.h);
 check("⑩ 폰 아래 줄 여백 6px · 넓힌 누르는 자리가 글 줄을 덮는 것 ≤ 2px · 빈 칸 79px", [rowP.pad, rowP.plusHitOver <= 2, rowP.kwHitOver <= 2, Math.abs(f0.h - 79) <= 1], ["6px", true, true, true]);
 const fP = await kwFit(M);
 console.log("info ⑫ 폰:", JSON.stringify(fP));
-check("⑫ 폰 — touch 여도 로고 · 이름 · 막대 · ⌄ 다 보임 · 접근성 이름 = title", kwExpect(fP, ["Claude Code", "Effort"]), kwWant(true));
+check("⑫ 폰 — touch 여도 로고 · 이름 · 강도 · ⌄ 다 보임 · 접근성 이름 = title", kwExpect(fP, ["Claude Code", "Effort"]), kwWant(true));
 await shot("phone-chat.png");
 await setText(M, "폰에서도 긴 글은 접혀서 자란다 — 줄바꿈 없이 이어지는 문장을 조금 길게 씁니다. ".repeat(2));
 await sleep(200);

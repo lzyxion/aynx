@@ -176,7 +176,7 @@ describe("matchIcons — 사람이 치는 글자로 로고 찾기", () => {
 
   it("빈 글자는 전부 (격자의 평소 모습)", () => {
     expect(matchIcons("")).toEqual([...HOST_ICON_NAMES]);
-    expect(matchIcons("   ")).toHaveLength(37);
+    expect(matchIcons("   ")).toHaveLength(42);
   });
 
   it("접두사가 포함보다 앞에 선다 — 같은 등급 안은 표의 차례", () => {

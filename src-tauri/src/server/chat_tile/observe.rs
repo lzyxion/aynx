@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use crate::side_chat::event::{Dropped, GoalAction, ResolvedBy, ReviewTarget, Steer, TileAnswer};
+use crate::side_chat::task_out::TaskOutput;
 use crate::side_chat::{Adapter, Cli, Decision, Ev, Step, UserImage};
 
 /// 사람 op 의 거절 낱말 — 표의 `check_epoch` 가 먼저 막으니 닿지 않는 자리다.
@@ -211,6 +212,10 @@ impl Adapter for Rejoin {
     fn encode_stop_task(&mut self, task_id: &str) -> Result<Step, &'static str> {
         self.gate()?;
         self.inner.encode_stop_task(task_id)
+    }
+
+    fn task_output(&self, task_id: &str) -> TaskOutput {
+        self.inner.task_output(task_id)
     }
 
     fn steer(&self) -> Steer {

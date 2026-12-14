@@ -1,5 +1,5 @@
 // 채팅 타일의 작업(하위 에이전트 · 셸 — Claude · Codex · agy 가 같은 사건으로 낸다) — 사건 접기 · 도구 줄 · 백그라운드 칩 · 목록 줄의 순수 판정. 값 import 없음.
-// 재료는 서버가 받기만 한 작업 id · 종류 · 설명 · 지금 하는 일 · 수치 · 에이전트 이름표(모델 · 강도)뿐이다(작업 지시 · 마지막 답 · 출력 파일은 오지 않는다).
+// 재료는 서버가 받기만 한 작업 id · 종류 · 설명 · 셸 명령 · 지금 하는 일 · 수치 · 에이전트 이름표(모델 · 강도)뿐이다(작업 지시 · 마지막 답은 오지 않는다 · 셸 출력은 상세 카드가 따로 묻는다).
 // 걸린 시간은 서버가 처음 본 시각(`startedAt`)에서 화면 시계로 센다 — 진행 줄이 올 때만 바뀌면 멈춘 것처럼 보인다. 끝난 뒤에는 CLI 가 알린 값.
 
 import type { BgTaskWire, TaskKind, TaskStatus, TaskViewWire } from "$lib/side-chat-api";
@@ -11,8 +11,8 @@ export const STOP_WAIT_MS = 15_000;
 
 const KINDS: readonly TaskKind[] = ["agent", "shell", "other"];
 const STATUSES: readonly TaskStatus[] = ["running", "completed", "failed", "stopped"];
-/** 에이전트 이름표 — 없으면 칸째 없다 */
-const LABELS = ["model", "effort"] as const;
+/** 에이전트 이름표 · 셸 명령 — 없으면 칸째 없다 · 새 줄에 없으면 앞 값을 지킨다 */
+const LABELS = ["model", "effort", "command"] as const;
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
@@ -65,6 +65,7 @@ export function bgOf(v: unknown): BgTaskWire[] {
       kind: KINDS.includes(o.kind as TaskKind) ? (o.kind as TaskKind) : "other",
       description: str(o.description),
       ...(started !== null ? { startedAt: started } : {}),
+      ...(typeof o.command === "string" && o.command !== "" ? { command: o.command } : {}),
     });
   }
   return out;
@@ -111,6 +112,25 @@ export function bgChip(background: readonly BgTaskWire[]): { n: number } | null 
   return background.length > 0 ? { n: background.length } : null;
 }
 
+/** 칩의 한 무리 — 이보다 많으면 앞 `STACK_MAX - 1` 개 + `+N` */
+export const STACK_MAX = 4;
+
+export interface StackGroup<T> {
+  shown: T[];
+  more: number;
+  total: number;
+}
+
+function stackOf<T>(items: readonly T[]): StackGroup<T> {
+  if (items.length <= STACK_MAX) return { shown: [...items], more: 0, total: items.length };
+  return { shown: items.slice(0, STACK_MAX - 1), more: items.length - (STACK_MAX - 1), total: items.length };
+}
+
+/** 겹친 동그라미 — 하위 에이전트 무리 · 셸 무리(종류 `other` 도 셸 쪽) */
+export function bgStack<T extends { kind: TaskKind }>(rows: readonly T[]): { agents: StackGroup<T>; shells: StackGroup<T> } {
+  return { agents: stackOf(rows.filter((r) => r.kind === "agent")), shells: stackOf(rows.filter((r) => r.kind !== "agent")) };
+}
+
 /** `m:ss` · 한 시간부터 `h:mm:ss` */
 export function formatElapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -127,7 +147,7 @@ export function taskElapsed(t: Pick<TaskViewWire, "status" | "ms" | "startedAt">
   return t.ms;
 }
 
-/** 에이전트 작업의 수치(도구 줄 · 목록 풍선 같은 규칙) — 토큰 수가 있으면 그것, 없으면 도구 수 */
+/** 도구 줄의 에이전트 작업 수치 — 토큰 수가 있으면 그것, 없으면 도구 수(백그라운드 카드는 토큰 수만 · `BgRow`) */
 export type TaskMeta = { kind: "tokens"; n: number } | { kind: "tools"; n: number };
 
 function taskMeta(t: TaskViewWire | undefined): TaskMeta | null {
@@ -173,21 +193,25 @@ export function toolTaskLine(byItem: ReadonlyMap<string, TaskViewWire>, item: st
   };
 }
 
-/** 목록 풍선 한 줄 — `meta` · `model` 은 에이전트만 */
+/** 백그라운드 작업 한 줄(칩 · 알약 · 상세 카드) — `tokens` · `model` 은 에이전트만 · `command` 는 셸만 */
 export interface BgRow {
   id: string;
   kind: TaskKind;
   description: string;
+  /** 셸 명령 원문 — 옛 서버 · 모르면 null(그때 화면은 설명을 쓴다) */
+  command: string | null;
   activity: string | null;
-  meta: TaskMeta | null;
+  /** 토큰 수만 — 도구 수로 메우지 않는다(사용자 결정 · agy 는 없음) */
+  tokens: number | null;
   /** 모델 원문 — 글은 화면이 짓는다 · 모르면(지난 기록 · 옛 서버) null */
   model: { name: string; effort: string | null } | null;
   elapsed: number | null;
   stopping: boolean;
 }
 
+/** 에이전트 먼저 · 그다음 셸(무리 안은 받은 차례) — 칩 · 알약 · 카드의 동그라미 줄이 같은 차례를 쓴다 */
 export function bgRows(background: readonly BgTaskWire[], tasks: Record<string, TaskViewWire>, stopping: Record<string, number>, now: number): BgRow[] {
-  return background.map((b) => {
+  const rows = background.map((b): BgRow => {
     const t = tasks[b.id];
     const started = b.startedAt ?? t?.startedAt;
     const agent = b.kind === "agent";
@@ -195,13 +219,51 @@ export function bgRows(background: readonly BgTaskWire[], tasks: Record<string, 
       id: b.id,
       kind: b.kind,
       description: b.description || t?.description || "",
+      command: agent ? null : b.command || t?.command || null,
       activity: agent ? (t?.activity ?? null) : null,
-      meta: agent ? taskMeta(t) : null,
+      tokens: agent && t?.tokens ? t.tokens : null,
       model: agent && t?.model ? { name: t.model, effort: t.effort ?? null } : null,
       elapsed: typeof started === "number" ? Math.max(0, now - started) : (t?.ms ?? null),
       stopping: b.id in stopping && now - stopping[b.id] < STOP_WAIT_MS,
     };
   });
+  return [...rows.filter((r) => r.kind === "agent"), ...rows.filter((r) => r.kind !== "agent")];
+}
+
+// ── 에이전트의 단계 기록 — `activity` 가 바뀔 때마다 쌓는다(이 창이 본 것만 · 메모리뿐) ──
+
+/** 작업 하나에 남기는 단계 수 */
+export const STEPS_MAX = 50;
+
+export interface TaskStep {
+  /** 그 글을 본 때의 걸린 시간 — 시작 시각을 모르면 null */
+  ms: number | null;
+  text: string;
+}
+
+/** 새 단계를 더한 목록 — 에이전트가 아니거나 · 글이 없거나 · 마지막 단계와 같으면 null(그대로) */
+export function pushStep(steps: readonly TaskStep[] | undefined, t: TaskViewWire, now: number): TaskStep[] | null {
+  if (t.kind !== "agent" || !t.activity) return null;
+  if (steps?.[steps.length - 1]?.text === t.activity) return null;
+  const ms = typeof t.startedAt === "number" ? Math.max(0, now - t.startedAt) : null;
+  return [...(steps ?? []), { ms, text: t.activity }].slice(-STEPS_MAX);
+}
+
+/** 작업 표에서 빠진 작업의 기록은 버린다 */
+export function keepSteps(steps: Record<string, TaskStep[]>, tasks: Record<string, TaskViewWire>): Record<string, TaskStep[]> {
+  const out: Record<string, TaskStep[]> = {};
+  for (const [id, s] of Object.entries(steps)) if (id in tasks) out[id] = s;
+  return out;
+}
+
+/** 작업 표가 바뀐 뒤 한 번 — 빠진 작업은 버리고 지금 하는 일이 바뀐 에이전트는 한 단계 쌓는다. 바뀐 것이 없으면 받은 표 그대로 */
+export function foldSteps(steps: Record<string, TaskStep[]>, tasks: Record<string, TaskViewWire>, now: number): Record<string, TaskStep[]> {
+  let out = Object.keys(steps).every((id) => id in tasks) ? steps : keepSteps(steps, tasks);
+  for (const t of Object.values(tasks)) {
+    const next = pushStep(out[t.id], t, now);
+    if (next) out = { ...out, [t.id]: next };
+  }
+  return out;
 }
 
 /** 목록에서 빠진 id · 시한이 지난 것은 잠금을 푼다 */

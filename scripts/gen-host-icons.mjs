@@ -9,7 +9,7 @@
  * - **런타임에 Iconify API 를 부르지 않는다.** 이 앱은 오프라인 서버에 붙는 터미널이다 —
  *   아이콘 하나 그리자고 외부 HTTP 를 타면 그 환경에서 화면이 반쯤 빈다. 게다가 Tauri 의
  *   CSP 를 그만큼 열어야 한다.
- * - **늘 그리는 것과 찾아 고르는 것을 가른다.** 목록·탭·상태바가 늘 그리는 큐레이션 서른여섯
+ * - **늘 그리는 것과 찾아 고르는 것을 가른다.** 목록·탭·상태바가 늘 그리는 큐레이션 마흔두
  *   개는 `host-icons.generated.ts` 로 본 번들에 박는다. **logos 전체**(2,110개, 7MB 남짓)는
  *   둘째 산출물 `host-icons-logos.generated.json` 으로 따로 내고, 고르개가 열리거나 그 아이콘을
  *   그릴 때 앱 자신의 출처에서 받아 온다 (docs/log/2026-09-29-logos-full-icons.md). devicon 은
@@ -177,6 +177,12 @@ const WANTED = [
   ["sqlite", "logos:sqlite"],
   // Antigravity — Iconify 에 없어 저장소에 둔 SVG(`LOCAL_ICONS`) · 이름은 CLI id(`codex` 와 같다)
   ["agy", "local:antigravity"],
+  // 채팅 타일 백그라운드 셸의 앱 로고(`src/lib/pane-icons.ts` 의 `commandIconName`) — docker · git · terminal 은 위에 있다
+  ["node", "logos:nodejs-icon"],
+  ["bun", "logos:bun"],
+  ["rust", "logos:rust"],
+  ["python", "logos:python"],
+  ["go", "logos:go"],
 ];
 
 /** 사람이 읽는 이름 — 고르개 툴팁에 뜬다 (생성 파일에 함께 박는다) */
@@ -218,6 +224,11 @@ const LABELS = {
   mariadb: "MariaDB",
   sqlite: "SQLite",
   agy: "Antigravity",
+  node: "Node.js",
+  bun: "Bun",
+  rust: "Rust",
+  python: "Python",
+  go: "Go",
 };
 
 /**
@@ -272,6 +283,11 @@ const KEYWORDS = {
   mariadb: [],
   sqlite: ["db"],
   agy: ["antigravity", "gemini", "google", "ai"],
+  node: ["nodejs", "npm"],
+  bun: [],
+  rust: ["cargo"],
+  python: ["py"],
+  go: ["golang"],
 };
 
 /** 세트 하나를 읽어 `{ icons, width, height, license, version }` 로 */

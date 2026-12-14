@@ -311,8 +311,9 @@ pub(crate) enum Ev {
     },
 }
 
-/// 작업 하나 — **허용 목록**: id · 종류 · 설명 · 지금 하는 일 · 수치 · 에이전트 이름표(종류 · 모델 · 강도)뿐. 작업 지시(`prompt`) · 마지막 답(`summary`) · 출력 파일 경로 ·
-/// 하위 에이전트 줄의 내용은 어댑터가 읽지도 싣지도 않는다.
+/// 작업 하나 — **허용 목록**: id · 종류 · 설명 · 지금 하는 일 · 수치 · 에이전트 이름표(종류 · 모델 · 강도) · 셸 명령줄뿐. 작업 지시(`prompt`) · 마지막 답(`summary`) ·
+/// 하위 에이전트 줄의 내용은 어댑터가 읽지도 싣지도 않는다. **셸 출력은 예외 하나** — 어댑터가 출처(Claude 출력 파일 경로 · Codex · agy 출력 꼬리)만 쥐고
+/// 사람이 연 상세 카드의 당김 op(`chat_tile_task_output`)로만 나간다([`super::task_out`]) — 이 꼴 · 사건 · 스냅숏에는 싣지 않는다.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TaskView {
@@ -341,6 +342,9 @@ pub(crate) struct TaskView {
     /// 추론 강도(Codex 만) — [`task_label`] 을 지난 것.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// 셸 작업만 — 실행한 명령줄([`task_text`] 를 지난 것).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     /// 세션 서버가 처음 본 때(ms · 유닉스 시각) — 어댑터는 채우지 않는다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<u64>,
@@ -363,6 +367,7 @@ impl TaskView {
             agent_type: None,
             model: None,
             effort: None,
+            command: None,
             started_at: None,
         }
     }
@@ -375,6 +380,9 @@ pub(crate) struct BgTask {
     pub id: String,
     pub kind: &'static str,
     pub description: String,
+    /// 셸 작업만 — [`TaskView::command`] 와 같은 값.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     /// 세션 서버가 처음 본 때 — 어댑터는 채우지 않는다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<u64>,

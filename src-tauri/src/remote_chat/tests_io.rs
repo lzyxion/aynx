@@ -212,6 +212,22 @@ impl RemoteIo for ShIo {
         Ok(out)
     }
 
+    fn read_tail(&self, path: &str, max: u64) -> Result<(Vec<u8>, bool), String> {
+        use std::io::Seek;
+        let home = format!("{}/", self.sh.posix(&self.home));
+        let local = self.local(path.strip_prefix(&home).unwrap_or(path))?;
+        let m = std::fs::symlink_metadata(&local).map_err(|e| e.to_string())?;
+        if !m.is_file() {
+            return Err("not a plain file".into());
+        }
+        let start = m.len().saturating_sub(max);
+        let mut f = std::fs::File::open(local).map_err(|e| e.to_string())?;
+        f.seek(std::io::SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        f.take(max).read_to_end(&mut out).map_err(|e| e.to_string())?;
+        Ok((out, start > 0))
+    }
+
     fn home(&self) -> Result<String, String> {
         self.up()?;
         Ok(self.sh.posix(&self.home))

@@ -4,6 +4,23 @@
     /** 줄을 그리지 않고 막기만(문구는 부르는 쪽이 자리 글로) */
     quiet?: boolean;
   }
+
+  /** 두 줄 상자 윗변의 게이지 — 왼쪽 위 모서리 끝에서 새긴 글(`edge`)의 왼쪽 끝까지가 100% */
+  export interface ComposerGauge {
+    /** 0–100 · null 이면 선 없이 새긴 글만 */
+    pct: number | null;
+    tone: "ok" | "warn" | "high";
+    /** 압축 직후의 지난 값 */
+    dim: boolean;
+  }
+
+  export interface ComposerJump {
+    /** 기록이 맨 아래가 아니다 */
+    away: boolean;
+    /** 위로 올려 둔 사이 새 내용이 왔다 */
+    unseen: boolean;
+    go: () => void;
+  }
 </script>
 
 <script lang="ts">
@@ -13,8 +30,12 @@
    * 채팅 타일의 칸은 `ondropdata` 를 주지 않는다 — 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
    * 여기서 받으면 캔버스까지 올라가지 않아 캔버스의 미리보기가 남는다. 주는 곳은 캔버스 밖(사이드 채팅)뿐이다.
    * `voice`(폰)면 빈 칸일 때 보내기 자리에 🎤 — 받은 글은 칸에 넣기만 하고 보내지 않는다 · 포커스도 옮기지 않는다(키보드를 올리지 않게).
+   * 두 줄 상자의 윤곽 · 바탕은 SVG 로 그린다(윗변 게이지 · 새긴 글 자리의 끊김 · [맨 아래로] 요람). 재기 전에는 CSS 테두리 · 바탕 그대로다.
+   * `.wrap` 은 둘레 풍선들의 자리 기준(`[data-flip-composer] .wrap`)이라 이름 · 크기를 지킨다 — 새긴 글에는 transform 을 주지 않는다(안의 호버 카드가 fixed).
    */
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
+  import { Tween, prefersReducedMotion } from "svelte/motion";
+  import { cubicOut } from "svelte/easing";
   import UiIcon from "$lib/UiIcon.svelte";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
   import { toast } from "$lib/toast.svelte.js";
@@ -53,6 +74,9 @@
     terminalKeys = false,
     touch = false,
     voice = false,
+    edge,
+    gauge = null,
+    jump = null,
     inputEl = $bindable(null),
   }: {
     /** 참이면 보냈다(칸을 비운다) */
@@ -85,6 +109,10 @@
     touch?: boolean;
     /** 폰 — 빈 칸이면 보내기 자리에 음성 입력(`pane/voice-input`) */
     voice?: boolean;
+    /** 두 줄 상자만 — 윗변 오른쪽, 선을 끊은 자리에 새기는 글 */
+    edge?: Snippet;
+    gauge?: ComposerGauge | null;
+    jump?: ComposerJump | null;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -183,6 +211,79 @@
     if (el && document.activeElement === el) void tick().then(() => el.setSelectionRange(at.caret, at.caret));
   }
 
+  // ── 두 줄 상자의 윤곽(SVG) ──
+
+  const RADIUS = 20;
+  /** 숨긴 CSS 테두리 — SVG 는 테두리 상자(border-box) 좌표로 그린다 */
+  const BORDER = 1;
+  const DIP = 14;
+  const CRADLE_R = 18;
+  const CRADLE_W = CRADLE_R + 16;
+  const FADE = 6;
+  const maskId = $props.id();
+  let wrapEl = $state<HTMLElement | null>(null);
+  let legendEl = $state<HTMLElement | null>(null);
+  let box = $state<{ w: number; h: number; lx: number; lw: number } | null>(null);
+
+  $effect(() => {
+    const w = wrapEl;
+    const lg = legendEl;
+    if (!w || !twoRow || typeof ResizeObserver === "undefined") {
+      box = null;
+      return;
+    }
+    const measure = () => {
+      box = w.offsetWidth > 0 ? { w: w.offsetWidth, h: w.offsetHeight, lx: lg ? lg.offsetLeft + BORDER : 0, lw: lg?.offsetWidth ?? 0 } : null;
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(w);
+    if (lg) ro.observe(lg);
+    return () => ro.disconnect();
+  });
+
+  const dip = new Tween(0, { duration: 220, easing: cubicOut });
+  $effect(() => {
+    void dip.set(twoRow && jump?.away ? DIP : 0, { duration: prefersReducedMotion.current ? 0 : 220 });
+  });
+
+  const shape = $derived.by(() => {
+    if (!box) return null;
+    const { w, h } = box;
+    const e = 0.5;
+    const x0 = e;
+    const y0 = e;
+    const x1 = w - e;
+    const y1 = h - e;
+    const r = RADIUS - e;
+    const legend = box.lw > 0;
+    // 요람은 가운데 — 새긴 글과 겹치면 왼쪽으로 비킨다
+    const cx = Math.max(x0 + r + CRADLE_W, Math.min(w / 2, legend ? box.lx - 6 - CRADLE_W : w / 2));
+    const d = dip.current;
+    const top =
+      `L ${cx - CRADLE_W} ${y0} C ${cx - CRADLE_W + 9} ${y0} ${cx - CRADLE_R - 2} ${y0 + d} ${cx} ${y0 + d} ` +
+      `C ${cx + CRADLE_R + 2} ${y0 + d} ${cx + CRADLE_W - 9} ${y0} ${cx + CRADLE_W} ${y0}`;
+    const ring =
+      `M ${x0 + r} ${y0} ${top} L ${x1 - r} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y0 + r} L ${x1} ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} ` +
+      `L ${x0 + r} ${y1} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} L ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} Z`;
+    return {
+      w,
+      h,
+      ring,
+      // 왼쪽 옆변에서 모서리 곡선을 타고 올라온다 — 시작 FADE px 는 투명에서 진해진다(선이 툭 끊겨 시작하지 않게)
+      gauge: legend ? `M ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} ${top} L ${box.lx} ${y0}` : null,
+      fade: { x1: x0, x2: x0 + r + FADE },
+      hole: legend ? { x: box.lx, w: box.lw } : null,
+      cx: cx - BORDER,
+    };
+  });
+  const gaugePct = $derived(gauge && gauge.pct !== null && gauge.pct > 0 ? gauge.pct : null);
+
+  function onJump(): void {
+    jump?.go();
+    if (!touch) inputEl?.focus({ preventScroll: true });
+  }
+
   onDestroy(() => {
     const s = voiceSession;
     voiceSession = null;
@@ -276,7 +377,55 @@
     <div class="gate-line" role="status" data-flip-gate="line">{gate.text}</div>
   {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="wrap" class:two={twoRow} onmousedown={onWrapMousedown}>
+    <div class="wrap" class:two={twoRow} class:drawn={!!shape} bind:this={wrapEl} onmousedown={onWrapMousedown}>
+      {#if shape}
+        <svg class="shape" width={shape.w} height={shape.h} aria-hidden="true" data-tone={gauge?.tone} data-flip-outline>
+          <defs>
+            <mask id={maskId} maskUnits="userSpaceOnUse" x="-20" y="-40" width={shape.w + 40} height={shape.h + 60}>
+              <rect x="-20" y="-40" width={shape.w + 40} height={shape.h + 60} fill="#fff" />
+              {#if shape.hole}<rect x={shape.hole.x} y="-12" width={shape.hole.w} height="24" fill="#000" />{/if}
+            </mask>
+            <linearGradient id="{maskId}-g" gradientUnits="userSpaceOnUse" x1={shape.fade.x1} y1="0" x2={shape.fade.x2} y2="0">
+              <stop offset="0" stop-color="currentColor" stop-opacity="0" />
+              <stop offset="1" stop-color="currentColor" />
+            </linearGradient>
+          </defs>
+          <path class="fill" d={shape.ring} />
+          <g mask="url(#{maskId})">
+            <path class="track" d={shape.ring} />
+            {#if shape.gauge && gauge && gaugePct !== null}
+              <path
+                class="gauge"
+                class:dim={gauge.dim}
+                data-tone={gauge.tone}
+                d={shape.gauge}
+                stroke="url(#{maskId}-g)"
+                pathLength="100"
+                stroke-dasharray="{gaugePct} 100"
+                data-flip-gauge={gaugePct}
+              />
+            {/if}
+          </g>
+        </svg>
+      {/if}
+      {#if twoRow && edge}
+        <div class="legend" bind:this={legendEl} data-flip-legend>{@render edge()}</div>
+      {/if}
+      {#if shape && jump && dip.current > 0.5}
+        <button
+          type="button"
+          class="jump"
+          class:touch
+          style:left="{shape.cx}px"
+          style:--k={dip.current / DIP}
+          tabindex={jump.away ? undefined : -1}
+          data-flip-jump={jump.unseen ? "new" : ""}
+          title={t("pane.flip.composer.toBottom")}
+          aria-label={t("pane.flip.composer.toBottom")}
+          onclick={onJump}
+          ><UiIcon name="down" size={16} />{#if jump.unseen}<span class="jump-new" aria-hidden="true"></span>{/if}</button
+        >
+      {/if}
       {#if above}
         <div class="above" data-flip-above>{@render above()}</div>
       {/if}
@@ -405,8 +554,14 @@
     position: relative;
     box-sizing: border-box;
     background: var(--surface-field);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line-faint);
     border-radius: 22px;
+    transition: border-color 120ms ease;
+  }
+
+  /* 테두리는 옅게 — 호버 · 포커스는 조금만 짙어진다 */
+  .wrap:hover {
+    border-color: var(--line);
   }
 
   .wrap.two {
@@ -414,12 +569,143 @@
   }
 
   .wrap:focus-within {
-    border-color: var(--focus-ring);
+    border-color: color-mix(in srgb, var(--focus-ring) 30%, var(--line));
   }
 
   .composer.drag-over .wrap {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+
+  /* 윤곽 · 바탕은 SVG 가 — 안의 것은 위치만 주어 SVG 위에 그린다(z-index 없이 · 쌓임 맥락을 만들지 않는다) */
+  .wrap.drawn,
+  .wrap.drawn:focus-within,
+  .composer.drag-over .wrap.drawn {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .wrap.drawn > :not(.shape, .legend, .jump) {
+    position: relative;
+  }
+
+  .shape {
+    position: absolute;
+    left: -1px;
+    top: -1px;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .shape .fill {
+    fill: var(--surface-field);
+  }
+
+  .shape .track {
+    fill: none;
+    stroke: var(--line-faint);
+    stroke-width: 1;
+    transition: stroke 120ms ease;
+  }
+
+  .wrap:hover .shape .track {
+    stroke: var(--line);
+  }
+
+  .wrap:focus-within .shape .track {
+    stroke: color-mix(in srgb, var(--fg) 8%, var(--line));
+  }
+
+  .composer.drag-over .shape .track {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  /* 단계 색은 svg 의 color — defs 안 그라데이션 stop 의 currentColor 는 svg 에서 물려받는다 */
+  .shape {
+    color: var(--accent);
+    transition: color 200ms ease;
+  }
+
+  .shape[data-tone="warn"] {
+    color: var(--warn);
+  }
+
+  .shape[data-tone="high"] {
+    color: var(--err);
+  }
+
+  .shape .gauge {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    transition:
+      stroke-dasharray 420ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .shape .gauge.dim {
+    stroke-opacity: 0.5;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .shape .gauge {
+      transition: none;
+    }
+  }
+
+  /* 가운데가 윗변 선 위 — 선은 SVG 마스크가 이 폭만큼 끊는다 */
+  .legend {
+    position: absolute;
+    top: -9.5px;
+    right: 22px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+  }
+
+  .jump {
+    position: absolute;
+    top: -0.5px;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--fg-1);
+    background: var(--surface-raised-solid);
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+    cursor: pointer;
+    opacity: var(--k);
+    transform: translate(-50%, -50%) translateY(calc((1 - var(--k)) * 12px)) scale(calc(0.75 + 0.25 * var(--k)));
+  }
+
+  .jump:hover {
+    background: color-mix(in srgb, var(--fg) 8%, var(--surface-raised-solid));
+  }
+
+  .jump:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .jump.touch::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+
+  .jump-new {
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--surface-raised-solid);
   }
 
   .atts {
@@ -590,12 +876,19 @@
     display: none;
   }
 
+  /* 칩 줄은 DOM 이 뒤라 윗변에 새긴 계기 글(.legend)을 덮는다 — 빈 자리는 누르기를 흘려 보낸다
+     (z-index 로 올리면 계기 안 HoverCard 가 그 쌓임에 갇힌다) */
   .above {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1);
     min-width: 0;
     padding: 6px var(--space-2) 0;
+    pointer-events: none;
+  }
+
+  .above > :global(*) {
+    pointer-events: auto;
   }
 
   /* 둘레 5px = (알약 안 높이 42 − 원 32) / 2 — 여러 줄이면 마지막 글 줄과 같은 높이 */
@@ -622,17 +915,23 @@
     cursor: default;
   }
 
+  /* 중지 · 마이크 — 테두리는 옅게, 호버에만 조금 짙게 */
   .send.stop {
     color: var(--fg-1);
     background: var(--control-ghost-hover);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line-faint);
   }
 
   /* 꺼진 ↑ 와 같은 회색 면 + 테두리 — 듣는 중(Web Speech)이면 강조색 테두리 */
   .send.mic {
     color: var(--fg-1);
     background: var(--control-ghost-hover);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line-faint);
+  }
+
+  .send.stop:hover,
+  .send.mic:not(.listening):hover {
+    border-color: var(--line-strong);
   }
 
   .send.mic.listening {

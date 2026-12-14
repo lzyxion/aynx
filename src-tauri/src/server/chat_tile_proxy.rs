@@ -25,7 +25,7 @@ use super::client;
 use super::ipc::frame::{
     CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_FORK_PROTOCOL, CHAT_TILE_LAST_PROTOCOL,
     CHAT_TILE_CONNECT_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REMOTE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL,
-    CHAT_TILE_STEER_PROTOCOL,
+    CHAT_TILE_STEER_PROTOCOL, CHAT_TILE_TASK_OUTPUT_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -485,6 +485,21 @@ pub async fn chat_tile_cli_settings(chat: String, epoch: u64) -> Result<Value, S
 pub async fn chat_tile_stop_task(chat: String, epoch: u64, task_id: String) -> Result<Value, String> {
     extra_protocol()?;
     call(Grade::Write, "chat_tile_stop_task", json!({ "chat": chat, "epoch": epoch, "taskId": task_id })).await
+}
+
+/// 사람이 연 셸 작업 상세 카드의 출력 꼬리 한 번(카드가 열린 동안 1초마다) — 답 `{ text, more }`. 판 60 미만 서버는 그 op 를 모른다.
+#[tauri::command]
+pub async fn chat_tile_task_output(chat: String, epoch: u64, task_id: String) -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < CHAT_TILE_TASK_OUTPUT_PROTOCOL) {
+        return Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 백그라운드 셸 출력을 볼 수 없습니다 — 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot show background shell output — restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        ));
+    }
+    call(Grade::Read, "chat_tile_task_output", json!({ "chat": chat, "epoch": epoch, "taskId": task_id })).await
 }
 
 /// 사람이 쥔 글(끼워 넣을 수 없는 턴 동안 서버가 쥔 것)을 취소한다 — 넘긴 글은 `[already-passed]`. 판 46 서버에만(옛 서버에는 쥔 글이 없다).
@@ -1043,6 +1058,7 @@ mod tests {
             ("chat_tile_mcp_status", "chat_tile_mcp_status", "Grade::Write"),
             ("chat_tile_cli_settings", "chat_tile_cli_settings", "Grade::Write"),
             ("chat_tile_stop_task", "chat_tile_stop_task", "Grade::Write"),
+            ("chat_tile_task_output", "chat_tile_task_output", "Grade::Read"),
             ("chat_tile_cancel_held", "chat_tile_cancel_held", "Grade::Write"),
             ("chat_tile_seen", "chat_tile_seen", "Grade::Write"),
             ("chat_tile_transcript_remote", "chat_tile_transcript_remote", "Grade::Read"),

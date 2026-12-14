@@ -70,6 +70,8 @@ pub(crate) trait RemoteIo: Send + Sync + 'static {
     fn remove(&self, path: &str) -> Result<(), String>;
     /// `from` 부터 많아야 `max` 바이트(읽기만 — 원격 대화 기록).
     fn read_range(&self, path: &str, from: u64, max: u64) -> Result<Vec<u8>, String>;
+    /// 끝 많아야 `max` 바이트 · 앞이 남았나(읽기만 — 셸 작업 출력 꼬리). 링크를 따라가지 않고 보통 파일이 아니면 거절한다.
+    fn read_tail(&self, path: &str, max: u64) -> Result<(Vec<u8>, bool), String>;
     /// 원격 홈의 절대 경로.
     fn home(&self) -> Result<String, String>;
     fn alive(&self) -> bool;

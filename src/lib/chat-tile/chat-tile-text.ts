@@ -75,13 +75,22 @@ export function chatTileErrorText(e: unknown, cli?: string): string {
   return stripReason(msg);
 }
 
-/** 작업 종류 낱말 — 목록 줄 · 자동 턴 표시 줄 */
+/** 작업 종류 낱말 — 자동 턴 표시 줄 */
 export function taskKindText(kind: string): string {
   return t(kind === "agent" ? "pane.chatTile.tasks.kind.agent" : kind === "shell" ? "pane.chatTile.tasks.kind.shell" : "pane.chatTile.tasks.kind.other");
 }
 
 export function taskMetaText(meta: TaskMeta): string {
   return meta.kind === "tokens" ? t("pane.chatTile.tasks.tokens", { n: formatTokens(meta.n) }) : t("pane.chatTile.tasks.tools", { n: meta.n });
+}
+
+/** 셸 출력 읽기의 거절 → 상세 카드의 조용한 한 줄. `again` = 다음 읽기를 이어 간다(출력이 아직 없을 때만) */
+export function taskOutputNote(e: unknown): { text: string; again: boolean } {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (hasReason(msg, "no-output")) return { text: t("pane.chatTile.tasks.out.none"), again: true };
+  if (hasReason(msg, "no-such-task")) return { text: t("pane.chatTile.err.noSuchTask"), again: false };
+  if (hasReason(msg, "unsupported")) return { text: t("pane.chatTile.tasks.out.unsupported"), again: false };
+  return { text: t("pane.chatTile.tasks.out.failed", { detail: chatTileErrorText(msg) }), again: false };
 }
 
 /** 자동 턴(백그라운드 작업 끝 알림 턴)의 표시 줄 — 무엇이 끝났는지 모르면 일반 문구 */

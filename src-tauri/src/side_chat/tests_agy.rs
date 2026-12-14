@@ -1125,3 +1125,27 @@ fn agy_subagent_edge_cases_and_side_chat_silence() {
         assert!(!out.evs.iter().any(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. })));
     }
 }
+
+/// 백그라운드 셸의 출력 꼬리 — agy 는 도는 동안 조각을 보내지 않아 끝 줄 전에는 모르고(`NotYet`), 끝 줄의 `rawOutput` 을 쥔다 · 명령줄은 작업 · 목록 줄에 ·
+/// 동기 셸 · 모르는 id 는 없음. 꼬리는 작업 · 목록 사건에 없다.
+#[test]
+fn agy_background_shell_output_tail_and_command() {
+    use super::task_out::TaskOutput;
+    const CALL: &str = "call_16596094990746383277";
+    let mut a = ready_tile();
+    let id = send(&mut a, "run slow bg");
+    let ls = lines(BG_SHELL);
+    let (head, tail) = ls.split_at(7);
+    let mut out = replay(&mut a, &head.join("\n"), id, |a, rid| a.encode_decision(rid, Decision::Allow, None).unwrap());
+    let task = out.evs.iter().find_map(|e| if let Ev::Task { task } = e { Some(task.clone()) } else { None }).expect("승격");
+    assert_eq!(task.command.as_deref(), Some("Start-Sleep -Seconds 15; Write-Output SLOW_BG_OK"));
+    let bg = out.evs.iter().find_map(|e| if let Ev::BackgroundTasks { tasks } = e { Some(tasks.clone()) } else { None }).unwrap();
+    assert_eq!(bg[0].command, task.command);
+    assert!(matches!(a.task_output(CALL), TaskOutput::NotYet), "끝 줄 전");
+    out.evs.extend(replay(&mut a, &tail.join("\n"), id, |a, rid| a.encode_decision(rid, Decision::Allow, None).unwrap()).evs);
+    let TaskOutput::Text { text, more } = a.task_output(CALL) else { panic!("끝 줄의 꼬리") };
+    assert!(text.contains("SLOW_BG_OK") && !more, "{text}");
+    assert!(matches!(a.task_output("call_nope"), TaskOutput::NoSuch));
+    let tasks: Vec<&Ev> = out.evs.iter().filter(|e| matches!(e, Ev::Task { .. } | Ev::BackgroundTasks { .. })).collect();
+    assert!(!serde_json::to_string(&tasks).unwrap().contains("Command output"));
+}

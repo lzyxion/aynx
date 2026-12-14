@@ -20,6 +20,7 @@ import {
   chatTileSetTier,
   chatTileStopTask,
   chatTileSubscribe,
+  chatTileTaskOutput,
   chatTileUnsubscribe,
   type ChatTileCliMode,
   type ChatTileCommands,
@@ -42,7 +43,7 @@ import { reviewTargetError, reviewWireOf } from "$lib/chat-tile/chat-tile-review
 import { claudeGoalSet, goalBudgetOk, goalObjectiveError, goalViewOf } from "$lib/chat-tile/chat-tile-goal";
 import { MCP_SLOW_MS, MCP_WAIT_MS, mcpRowsInherit, mcpRowsOf, mcpStatusOf, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
 import { collabModeOk, legacyCodexMode, legacyCodexView, permModeOk, planOf } from "$lib/chat-tile/chat-tile-mode";
-import { bgAgentCount, bgOf, endedTasks, keepStopping, STOP_WAIT_MS, taskOf, tasksOf, upsertTask } from "$lib/chat-tile/chat-tile-tasks";
+import { bgAgentCount, bgOf, endedTasks, foldSteps, keepStopping, STOP_WAIT_MS, taskOf, tasksOf, upsertTask, type TaskStep } from "$lib/chat-tile/chat-tile-tasks";
 import { chatTileBgDoneNotifyKind } from "$lib/chat-tile/chat-tile-status";
 import {
   rewindQuote,
@@ -106,6 +107,7 @@ import {
  * 되감기는 사람이 연 카드에서만 — 미리 보기(`can:true`) 뒤 같은 기준점 · 범위 · 세대일 때만 실행을 보내고, 실행은 다시 보내지 않는다.
  * 검토 · 목표 · MCP 읽기 · 모델 메뉴의 설정 읽기도 사람이 누른 단추 · 연 메뉴에서만 한 번 — 목표를 스스로 다시 켜거나 검토 · 읽기를 되풀이하지 않는다.
  * 백그라운드 작업 [중지]도 사람이 누른 줄 하나에 한 번 — 다시 보내지 않고, 멈춤은 목록에서 빠지는 사건으로만 안다.
+ * 셸 출력은 상세 카드가 그 셸을 보이는 동안만 묻는다(`readChatTileTaskOutput`) — 이 모듈은 스스로 되풀이하지 않는다.
  * 살아 있는 백그라운드 **에이전트**는 탭 점 · 닫기 물음에서 도는 턴과 같이 본다(셸만 남은 것은 칩만) — 보내기는 막지 않는다(`chatTileWorking` 밖).
  * 턴 중 보내기(판 46 서버만 — 스냅숏 `steer`)는 꼬리 밖 대기 글(`queued`)로 쥐고, 읽히면(`userAccepted`) 꼬리 끝 사람 말로 굳힌다(`chat-tile/chat-tile-queue`).
  * "일하는 중"(`chatTileWorking` — 닫기 물음 · 탭 점)과 "지금 보낼 수 있나"(`chatTileSendable`)는 따로 판정한다.
@@ -247,6 +249,8 @@ export interface ChatTileLive {
   defaultKnown: boolean;
   /** 작업(id →) — 도구 줄의 진행 · 목록의 지금 하는 일 재료 */
   tasks: Record<string, TaskViewWire>;
+  /** 에이전트 작업의 단계 기록(id →) — 이 창이 본 `activity` 변화만 · 메모리뿐 · 작업 표에서 빠지면 버린다 */
+  steps: Record<string, TaskStep[]>;
   /** 지금 살아 있는 백그라운드 작업 — 서버가 받은 목록 그대로 */
   background: BgTaskWire[];
   /** [중지] 를 누른 작업(id → 누른 때) — 목록에서 빠지거나 시한이 지나면 푼다 */
@@ -574,6 +578,7 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     cliDefault: prev?.cliDefault ?? null,
     defaultKnown: prev?.defaultKnown ?? false,
     tasks: prev?.tasks ?? {},
+    steps: prev?.steps ?? {},
     background: prev?.background ?? [],
     stopping: prev?.stopping ?? {},
     stopError: prev?.stopError ?? null,
@@ -698,6 +703,7 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
   const endedNow = same && state.ended > prev.state.ended;
   if (knowsMode) bumpMode("perm", chat);
   if (knowsCollab || migrated) bumpMode("collab", chat);
+  const tasks = tasksOf(snap.tasks);
   lives[chat] = {
     ...base,
     cli: snap.cli,
@@ -740,7 +746,8 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     cliDefault: snap.model === "" ? cliDefaultOf(snap.cliDefault ?? null) : null,
     defaultKnown: snap.defaultKnown === true,
     // 옛 서버(칸 없음)는 작업을 모른다 — 비운다(돌던 표시가 남지 않게)
-    tasks: tasksOf(snap.tasks),
+    tasks,
+    steps: foldSteps(base.steps, tasks, Date.now()),
     background: bgOf(snap.background),
     stopping: keepStopping(base.stopping, bgOf(snap.background), Date.now()),
     steer,
@@ -969,7 +976,10 @@ function apply(chat: string, e: ChatTileEvent): void {
   l.state = foldLive(l.state, accepted);
   if (ev.t === "task") {
     const task = taskOf(ev.task);
-    if (task) l.tasks = upsertTask(l.tasks, task);
+    if (task) {
+      l.tasks = upsertTask(l.tasks, task);
+      l.steps = foldSteps(l.steps, l.tasks, Date.now());
+    }
   }
   const tg = targets.get(chat);
   let bgDone: "stop" | "failed" | null = null;
@@ -988,6 +998,7 @@ function apply(chat: string, e: ChatTileEvent): void {
     l.background = [];
     l.stopping = {};
     l.tasks = endedTasks(l.tasks);
+    l.steps = foldSteps(l.steps, l.tasks, Date.now());
   }
   if (ev.t === "turnStarted") delete turnEnds[chat];
   // 알림보다 먼저 — 알림과 같은 순간에 완료 확인의 재료가 선다
@@ -1775,6 +1786,11 @@ export async function stopChatTileTask(chat: string, taskId: string): Promise<bo
   }
 }
 
+/** 상세 카드가 보이는 셸의 출력 꼬리 한 번 — 되풀이는 카드가 정한다 · 거절은 서버 글 그대로 던진다(문구는 화면이) */
+export function readChatTileTaskOutput(chat: string, taskId: string): Promise<{ text: string; more: boolean }> {
+  return withEpoch(chat, (epoch) => chatTileTaskOutput(chat, epoch, taskId));
+}
+
 export function dismissChatTileStopError(chat: string): void {
   const l = lives[chat];
   if (l) l.stopError = null;
@@ -2041,7 +2057,7 @@ export async function askMcpStatus(tg: ChatTileTarget): Promise<boolean> {
 
 /**
  * 사람이 연 모델 메뉴의 설정 읽기 한 번 — Claude · 산 프로세스 · 고른 모델이 없을 때만(고른 모델이면 답을 쓰지 않는다) · 묻는 중이면 보내지 않는다.
- * 답은 사건 `cliDefault` 로 칩의 강도 막대 · 메뉴의 강도 머리를 채운다. 실패 · 모름은 지금 모양 그대로 — 오류 글을 띄우지 않는다.
+ * 답은 사건 `cliDefault` 로 칩의 강도 낱말 · 메뉴의 강도 머리를 채운다. 실패 · 모름은 지금 모양 그대로 — 오류 글을 띄우지 않는다.
  */
 export async function askCliSettings(tg: ChatTileTarget): Promise<boolean> {
   const chat = tg.chat;

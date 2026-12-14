@@ -319,6 +319,14 @@ export function chatTileStopTask(chat: string, epoch: number, taskId: string): P
   return invoke("chat_tile_stop_task", { chat, epoch, taskId });
 }
 
+/**
+ * 사람이 연 셸 작업 상세 카드의 출력 꼬리 한 번(카드가 열린 동안 당긴다) — `text` = 끝 16 KiB 안쪽(줄 경계 · 이스케이프 걷음) · `more` = 앞이 잘렸다.
+ * 거절: 목록에 없거나 셸이 아님 `[no-such-task]` · 출처를 아직 모름 `[no-output]` · CLI 가 알리지 않음 `[unsupported]` · 옛 서버 `[server-outdated]`
+ */
+export function chatTileTaskOutput(chat: string, epoch: number, taskId: string): Promise<{ text: string; more: boolean }> {
+  return invoke("chat_tile_task_output", { chat, epoch, taskId });
+}
+
 export function chatTileInterrupt(chat: string, epoch: number): Promise<boolean> {
   return invoke("chat_tile_interrupt", { chat, epoch });
 }

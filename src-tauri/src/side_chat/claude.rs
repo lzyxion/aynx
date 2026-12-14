@@ -27,8 +27,8 @@
 //! - MCP 상태(채팅 타일 · 사이드 채팅): `system/init.mcp_servers` 를 받기만 하고, 사람이 연 풍선에서만 `mcp_status` 를 묻는다. **그 답의 `config` 에는 머리글 값
 //!   (Aynx 채팅 토큰 포함) · 명령 · 인자 · URL 이 평문으로 있다** — [`mcp_rows_claude`] 가 이름 · 상태 · 출처 · 도구 수만 꺼내고, 답 몸은 오류 글 · 셈 · 사건 어디에도 싣지 않는다.
 //! - `/goal` 이 여는 이어지는 일은 한 턴 안의 합성 user 줄(`isSynthetic` · "Stop hook feedback")로 온다 — 사람 말이 아니라 버린다. 턴은 `result` 하나로 끝난다.
-//! - 채팅 타일 작업: 하위 에이전트 · 셸은 `system/task_*` · `background_tasks_changed`(전체 목록)로 받기만 한다 — 작업 지시 · 마지막 답 · 출력 파일 칸은
-//!   읽지 않고, 하위 에이전트의 대화 줄(`parent_tool_use_id`)은 버린다(`assistant` 줄의 `message.model` 만 그 작업의 모델로 읽는다). 백그라운드 작업이 끝나면 CLI 가 **사람 글 없이 턴을 연다**(끝 `result.origin.kind`
+//! - 채팅 타일 작업: 하위 에이전트 · 셸은 `system/task_*` · `background_tasks_changed`(전체 목록)로 받기만 한다 — 작업 지시 · 마지막 답 칸은 읽지 않고
+//!   출력 파일 경로는 **셸 작업만** 쥔다(백그라운드 `Bash` 의 `tool_result` · 끝 줄 — [`task_out::claude_path`] 를 지난 것 · 사건에 싣지 않는다), 하위 에이전트의 대화 줄(`parent_tool_use_id`)은 버린다(`assistant` 줄의 `message.model` 만 그 작업의 모델로 읽는다). 백그라운드 작업이 끝나면 CLI 가 **사람 글 없이 턴을 연다**(끝 `result.origin.kind`
 //!   = `task-notification`) — 보낸 글이 없는 턴은 [`Ev::TaskTurn`] 으로 열고 말풍선과 짝짓지 않는다. 그 에이전트의 `can_use_tool`(`agent_id`)은 턴 밖에서도 오고
 //!   턴 끝에도 거두지 않는다. [중지]는 `stop_task`(없는 id 에도 성공 답 — 멈춤은 작업 끝 · 목록 줄로만 안다 · 끊기는 백그라운드 작업을 멈추지 않는다).
 //! - 채팅 타일 턴 중 글(2.1.332 실측): 턴 중에 쓴 사람 줄은 돌던 도구가 끝난 뒤 · 권한 카드에 답한 뒤 **같은 턴**에서 읽힌다(새 `init` 없음).
@@ -47,6 +47,7 @@ use super::event::{
     McpRow, Mode, Outcome, PermKind, ResolvedBy, RewindMore, RewindPhase, SessionAllow, SlashCommand, Step, TaskNote, TaskView, TileAnswer, UserImage, ALIASES_MAX,
     BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, HINT_BYTES, REWIND_FILES_MAX, REWIND_PATH_BYTES,
 };
+use super::task_out::{self, TaskOutput};
 use super::{speed::SpeedMeter, Adapter};
 
 /// 확인한 버전의 시작 — CLI 가 며칠마다 올라 정확 일치로는 경고가 늘 뜨니 같은 major · minor 의 이 patch 이상을 받는다.
@@ -318,15 +319,17 @@ struct Pending {
     agent: Option<String>,
 }
 
-/// 어댑터가 기억하는 작업 하나 — `run` 은 자동 턴 끝의 `origin.runId` 와 맞춘다.
+/// 어댑터가 기억하는 작업 하나 — `run` 은 자동 턴 끝의 `origin.runId` 와 맞춘다. `out` = 셸 출력 파일(사건에 싣지 않는다).
 struct TaskRec {
     run: Option<String>,
     view: TaskView,
+    out: Option<String>,
 }
 
-/// 기억하는 작업 수 · 자동 턴을 기다리는 알림 수.
+/// 기억하는 작업 수 · 자동 턴을 기다리는 알림 수 · 명령줄을 기다리는 셸 도구 호출 수.
 const TASKS_MAX: usize = 64;
 const NOTIFIED_MAX: usize = 16;
+const SHELL_CALLS_MAX: usize = 32;
 
 /// 하위 에이전트가 띄운 셸 — 본 대화의 줄이 아니라 그 에이전트의 진행에 든다.
 fn sub_owned(v: &Value) -> bool {
@@ -455,7 +458,9 @@ pub(crate) struct Claude {
     /// 채팅 타일 — 본 대화가 띄운 작업(하위 에이전트 몫 셸은 빼고) · 들어온 순서 · 지금 백그라운드 목록의 id.
     tasks: BTreeMap<String, TaskRec>,
     task_order: VecDeque<String>,
-    bg: Vec<String>,
+    bg: Vec<BgTask>,
+    /// 셸 도구 호출(`Bash` · `PowerShell`) id → 명령줄 — 그 호출이 띄운 작업(`task_started.tool_use_id`)에 싣는다.
+    shell_calls: VecDeque<(String, String)>,
     /// 끝난 백그라운드 작업 가운데 CLI 가 알림 턴을 열 것(`run_id`, 표시 재료) — 자동 턴이 하나씩 꺼낸다.
     notified: VecDeque<(Option<String>, TaskNote)>,
     /// 지금 턴을 CLI 가 사람 글 없이 열었다.
@@ -648,6 +653,7 @@ impl Claude {
             tasks: BTreeMap::new(),
             task_order: VecDeque::new(),
             bg: Vec::new(),
+            shell_calls: VecDeque::new(),
             notified: VecDeque::new(),
             turn_auto: false,
         }
@@ -1002,7 +1008,7 @@ impl Claude {
                 evs.push(Ev::Compaction { phase: CompactPhase::Done, trigger: str_of(&m["trigger"]), pre_tokens: pre, post_tokens: m["post_tokens"].as_u64() });
                 evs.extend(self.pre_compact_ev(pre));
             }
-            "task_started" if self.tile => evs.extend(self.on_task_started(v)),
+            "task_started" if self.tile => evs.extend(self.on_task_started(v).into_iter().flatten()),
             "task_progress" if self.tile => evs.extend(self.on_task_progress(v)),
             "task_notification" if self.tile => evs.extend(self.on_task_done(v)),
             "background_tasks_changed" if self.tile => evs.push(self.on_bg_list(v)),
@@ -1013,7 +1019,7 @@ impl Claude {
 
     fn remember_task(&mut self, run: Option<String>, view: TaskView) {
         let id = view.id.clone();
-        if self.tasks.insert(id.clone(), TaskRec { run, view }).is_none() {
+        if self.tasks.insert(id.clone(), TaskRec { run, view, out: None }).is_none() {
             self.task_order.push_back(id);
         }
         // 끝난 것부터 잊는다 — 도는 작업은 진행 · 끝을 받아야 한다
@@ -1025,7 +1031,7 @@ impl Claude {
         }
     }
 
-    fn on_task_started(&mut self, v: &Value) -> Option<Ev> {
+    fn on_task_started(&mut self, v: &Value) -> Option<Vec<Ev>> {
         let id = v["task_id"].as_str().filter(|s| task_id_ok(s) && !sub_owned(v))?;
         let mut view = TaskView::running(
             id.to_string(),
@@ -1035,8 +1041,29 @@ impl Claude {
             task_text(v["description"].as_str().unwrap_or("")),
         );
         view.agent_type = task_label(&v["subagent_type"]);
+        if view.kind == "shell" {
+            view.command = view.item.as_ref().and_then(|i| self.shell_calls.iter().find(|(c, _)| c == i)).map(|(_, cmd)| cmd.clone());
+        }
         self.remember_task(v["run_id"].as_str().filter(|s| word_ok(s)).map(str::to_string), view.clone());
-        Some(Ev::Task { task: view })
+        let mut evs = vec![Ev::Task { task: view.clone() }];
+        // 목록 줄이 시작 줄보다 먼저 온다(실측) — 명령줄을 얹어 다시 낸다
+        if let (Some(cmd), Some(row)) = (&view.command, self.bg.iter_mut().find(|t| t.id == view.id && t.command.is_none())) {
+            row.command = Some(cmd.clone());
+            evs.push(Ev::BackgroundTasks { tasks: self.bg.clone() });
+        }
+        Some(evs)
+    }
+
+    /// 셸 출력 파일 — 처음 받은 것 · 꼴이 맞는 것만. `meta` = 그 줄의 `tool_use_result`(구조 칸 — 없으면 글에서 꺼낸다).
+    fn note_out(&mut self, call: &str, meta: &Value, text: &str) {
+        let conv = self.conversation.clone();
+        let Some(rec) = self.tasks.values_mut().find(|r| r.view.kind == "shell" && r.out.is_none() && r.view.item.as_deref() == Some(call)) else { return };
+        let id = rec.view.id.as_str();
+        rec.out = meta["backgroundOutputPath"]
+            .as_str()
+            .filter(|_| meta["backgroundTaskId"].as_str() == Some(id))
+            .and_then(|p| task_out::claude_path(p, id, &conv))
+            .or_else(|| task_out::claude_path_in(text, id, &conv));
     }
 
     /// 에이전트만 온다 — 설명은 지금 하는 일("Running …")로 바뀐다.
@@ -1070,14 +1097,19 @@ impl Claude {
         Some(Ev::Task { task: rec.view.clone() })
     }
 
-    /// 끝 — 그 에이전트가 기다리던 권한 요청도 거둔다. 요약 · 출력 파일 칸은 읽지 않는다.
+    /// 끝 — 그 에이전트가 기다리던 권한 요청도 거둔다. 요약 칸은 읽지 않고, 출력 파일 칸은 셸만 꼴을 보고 쥔다.
     fn on_task_done(&mut self, v: &Value) -> Vec<Ev> {
         if sub_owned(v) {
             return Vec::new();
         }
+        let conv = self.conversation.clone();
         let Some(rec) = v["task_id"].as_str().and_then(|id| self.tasks.get_mut(id)) else { return Vec::new() };
         let status = task_status(v["status"].as_str().unwrap_or(""));
         rec.view.status = status;
+        // 에이전트의 출력 파일은 그 대화 기록이다 — 셸만
+        if rec.view.kind == "shell" && rec.out.is_none() {
+            rec.out = v["output_file"].as_str().and_then(|p| task_out::claude_path(p, &rec.view.id, &conv));
+        }
         let u = &v["usage"];
         rec.view.tools = u["tool_uses"].as_u64().map(|n| n.min(u32::MAX as u64) as u32).or(rec.view.tools);
         rec.view.ms = u["duration_ms"].as_u64().or(rec.view.ms);
@@ -1112,10 +1144,11 @@ impl Claude {
                 id: id.to_string(),
                 kind: task_kind(t["task_type"].as_str().unwrap_or("")),
                 description: task_text(t["description"].as_str().unwrap_or("")),
+                command: self.tasks.get(id).and_then(|r| r.view.command.clone()),
                 started_at: None,
             });
         }
-        self.bg = tasks.iter().map(|t| t.id.clone()).collect();
+        self.bg = tasks.clone();
         Ev::BackgroundTasks { tasks }
     }
 
@@ -1554,6 +1587,12 @@ impl Adapter for Claude {
                         "tool_use" => {
                             let name = p["name"].as_str().unwrap_or("").to_string();
                             let input = p["input"].clone();
+                            if let (true, "Bash" | "PowerShell", Some(id), Some(cmd)) = (self.tile, name.as_str(), p["id"].as_str(), input["command"].as_str()) {
+                                self.shell_calls.push_back((id.to_string(), task_text(cmd)));
+                                if self.shell_calls.len() > SHELL_CALLS_MAX {
+                                    self.shell_calls.pop_front();
+                                }
+                            }
                             let small = input.to_string().len() <= DETAIL_MAX;
                             evs.push(Ev::ToolStarted {
                                 item: p["id"].as_str().unwrap_or("").to_string(),
@@ -1579,6 +1618,13 @@ impl Adapter for Claude {
                     return self.on_replay(&v);
                 }
                 // 도구 결과만 — 사용자 글 줄(끊김 표시 등)은 우리가 보낸 것의 메아리다.
+                if self.tile {
+                    for p in v["message"]["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "tool_result") {
+                        if let Some(call) = p["tool_use_id"].as_str() {
+                            self.note_out(call, &v["tool_use_result"], &result_text(&p["content"]));
+                        }
+                    }
+                }
                 let evs = v["message"]["content"]
                     .as_array()
                     .into_iter()
@@ -1878,10 +1924,22 @@ impl Adapter for Claude {
         if !self.ready {
             return Err("not-ready");
         }
-        if !self.bg.iter().any(|t| t == task_id) {
+        if !self.bg.iter().any(|t| t.id == task_id) {
             return Err("no-such-task");
         }
         Ok(Step::line(self.control(Control::StopTask, json!({"subtype": "stop_task", "task_id": task_id}))))
+    }
+
+    /// 셸 작업의 출력 파일 — 경로를 아직 못 받았으면(`tool_result` 전 · 꼴이 틀림) 모른다.
+    fn task_output(&self, task_id: &str) -> TaskOutput {
+        if !self.tile {
+            return TaskOutput::Unsupported;
+        }
+        match self.tasks.get(task_id).filter(|r| r.view.kind == "shell") {
+            Some(TaskRec { out: Some(p), .. }) => TaskOutput::File(p.clone()),
+            Some(_) => TaskOutput::NotYet,
+            None => TaskOutput::NoSuch,
+        }
     }
 
     /// 압축 중에 보낸 글도 CLI 는 쥐었다가 압축 턴 뒤 새 턴으로 읽지만(실측) 사람이 취소할 수 있게 서버가 쥔다. 권한 카드 대기 중의 글은 카드에
@@ -1903,6 +1961,7 @@ impl Adapter for Claude {
         self.tasks.clear();
         self.task_order.clear();
         self.bg.clear();
+        self.shell_calls.clear();
         self.notified.clear();
         self.queued.clear();
         self.rewind_req = None;

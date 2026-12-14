@@ -13,6 +13,7 @@ import {
   chatTileErrorText,
   chatTileNoticeText,
   taskTurnText,
+  taskOutputNote,
   mcpArgsText,
   rewindActionKey,
   rewindCardLines,
@@ -83,6 +84,15 @@ describe("chatTileErrorText", () => {
   it("모르는 이유는 표지만 떼고 서버 글 그대로", () => {
     expect(chatTileErrorText(new Error("[session-gone] chat tile is gone"))).toBe("chat tile is gone");
     expect(chatTileErrorText("plain failure")).toBe("plain failure");
+  });
+});
+
+describe("taskOutputNote — 셸 출력 읽기 거절은 조용한 한 줄", () => {
+  it("출력이 아직 없으면 이어서 묻고 · 끝났거나 못 주는 CLI 는 멈춘다", () => {
+    expect(taskOutputNote(new Error("[no-output] nothing yet"))).toEqual({ text: ko("pane.chatTile.tasks.out.none"), again: true });
+    expect(taskOutputNote("[no-such-task] gone")).toEqual({ text: ko("pane.chatTile.err.noSuchTask"), again: false });
+    expect(taskOutputNote("[unsupported] agy")).toEqual({ text: ko("pane.chatTile.tasks.out.unsupported"), again: false });
+    expect(taskOutputNote("disk error")).toEqual({ text: ko("pane.chatTile.tasks.out.failed", { detail: "disk error" }), again: false });
   });
 });
 

@@ -252,7 +252,7 @@ await sleep(700);
 check("④ 다른 창의 사람 글이 곧바로 선다", await ev(`document.querySelector('[data-chat-dock-body]').innerText.includes('다른 창에서 보낸 말')`), true);
 
 // ── ④' 맥락 고리 · MCP 상태 풍선(2026-12-01 — 채팅 타일과 같은 부품 · 원격 창도 같다) ─────────────
-check("④' 원격 독 — + 옆 맥락 고리(숫자 접힘)", await ev(`(() => { const c = document.querySelector('[data-chat-dock] [data-chat-tile-context]'); return !!c && getComputedStyle(c.querySelector('.ctm-word')).display === 'none'; })()`), true);
+check("④' 원격 독 — 입력 상자 윗변의 사용량 글", await ev(`(() => { const c = document.querySelector('[data-chat-dock] [data-chat-tile-context]'); return !!c && !!c.closest('[data-flip-legend]'); })()`), true);
 const cMcp = await ev(`window.__calls.length`);
 await ev(`document.querySelector('[data-chat-dock] [data-chat-plus]').click()`);
 await waitFor(`!!document.querySelector('[data-toolbar-menu] [data-menu-key="attach"]')`, 3000);

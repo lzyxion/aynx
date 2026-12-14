@@ -16,6 +16,7 @@
 //!   늘 허용은 창에서만. 다리는 이 표의 다른 op 에 닿지 않는다. **원격 채팅 타일은 넣기 · 카드 답에서 빠진다**(알림은 간다 — 다리 5단계에서 함께).
 //! - 작업(하위 에이전트 · 셸 — Claude `system/task_*` · Codex 하위 스레드 · unified exec 명령)은 받기만 한다 — 진행 · 백그라운드 목록에 서버가 처음 본 시각만 얹고(`startedAt`), 띄우거나 프로세스가 끝나면 목록을 비운다.
 //!   **백그라운드 에이전트가 살아 있으면 도는 턴과 같이 본다**(떼어 둔 항목의 TTL) — 셸만 남은 것은 아니다(끝나지 않는 개발 서버가 항목을 영영 붙들지 않게).
+//!   셸 작업의 출력 꼬리는 사람이 연 상세 카드가 당기는 읽기 op 의 답으로만 나간다([`task_output`] — 사건 · 스냅숏 · 로그에 없음).
 //! - **목표는 사람이 정한다** — 서버는 스스로 목표를 정하거나 · 이어 하거나 · 멈추거나 · 지우지 않는다(Aynx 밖에서 선 목표도 사람 단추만). [중지]만 `active`
 //!   Codex 목표의 멈춤을 함께 보낸다(끊기만으로는 CLI 가 곧 다음 턴을 연다). 목표 글 · 지침 · 브랜치 · sha · MCP 이름은 로그에 남기지 않는다.
 //! - MCP 상태는 어댑터의 허용 목록 줄만 받아 두고, 스냅숏이 `aynx`(Aynx 세션 서버) · `picked`(Aynx 가 실은 외부 서버) 표를 얹는다.
@@ -65,6 +66,7 @@ mod queue;
 mod record;
 mod released;
 mod remote;
+mod task_output;
 #[cfg(test)]
 mod tests_remote;
 
@@ -195,6 +197,7 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "chat_tile_mcp_status"
             | "chat_tile_cli_settings"
             | "chat_tile_stop_task"
+            | "chat_tile_task_output"
             | "chat_tile_cancel_held"
             | "chat_tile_last"
             | "chat_tile_seen"
@@ -1298,6 +1301,7 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
         "chat_tile_mcp_status" => op_mcp_status(body(b)?),
         "chat_tile_cli_settings" => op_cli_settings(body(b)?),
         "chat_tile_stop_task" => op_stop_task(body(b)?),
+        "chat_tile_task_output" => task_output::op(body(b)?),
         "chat_tile_cancel_held" => queue::op_cancel_held(body(b)?),
         "chat_tile_close" => {
             let c: ChatBody = body(b)?;

@@ -15,7 +15,9 @@
 //!   `agy 1.5.22 acp` 실측): `run_command` 가 `in_progress` 인 채로 다음 단계(`agent_message_chunk` · `usage_update`)가 진행되면 백그라운드 셸로 승격하고,
 //!   `invoke_subagent` 는 호출 자체가 완료(스폰)된 뒤에도 턴이 끝날 때까지 실행 중 에이전트로 유지하며 `<하위-uuid>:<call_id>` 도구 줄은 해당 에이전트의 `activity` 로
 //!   접는다(`Prompt` 는 읽지 않는다). 도구 수는 세지 않는다 — agy 가 하위 도구 호출을 일부만 알려 실제보다 적게 나온다(토큰도 주지 않는다).
-//!   개별 작업 중지 RPC 가 없어 `encode_stop_task` 는 기본 `unsupported` 다.
+//!   개별 작업 중지 RPC 가 없어 `encode_stop_task` 는 기본 `unsupported` 다. 셸 출력은 끝 줄(`completed` · `failed`)의 `rawOutput` 에만 온다
+//!   (`agy 1.5.30 acp` 실측 — 도는 동안의 조각 없음) — 백그라운드 셸만 그 꼬리를 쥐어 당김 op 에 답한다([`Adapter::task_output`] · 사건에 싣지 않는다).
+//!   agy 의 디스크 파일 · 내부 형식은 읽지 않는다(공식 ACP 로 온 것만).
 //! - agy 가 신뢰한 폴더(`trustedWorkspaces`)에서는 `default` 모드여도 파일 편집을 묻지 않는다 — 앱은 덮지 않는다.
 //! - 모델 id 는 두 벌 — 칩 값은 `configOptions.model` 의 밑 이름이고, 강도 목록은 `availableModels` 의 `<밑>-<강도>` 에서 짓는다(`session/set_model` 은 쓰지 않는다).
 //! - MCP 는 받은 것만 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)에 싣는다 — Aynx 세션 서버(HTTP · Bearer 토큰) 먼저, 그다음 사람이 고른
@@ -33,6 +35,7 @@ use super::event::{
     BgTask, Cli, CompactPhase, Decision, Dropped, Ev, Mode, Outcome, PermKind, ResolvedBy, SlashCommand, Step, Steer, TaskView, TileAnswer, UserImage,
     BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, FILE_REF_PREFIX, HINT_BYTES,
 };
+use super::task_out::{Ring, TaskOutput};
 use super::{speed::SpeedMeter, Adapter};
 
 /// 확인한 버전의 시작 — 같은 major · minor 의 이 patch 이상. 그 밖은 `notice{untested-version}` 만 낸다.
@@ -50,8 +53,9 @@ const EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 
 const UNSUPPORTED: i64 = -32601;
 const AUTH_REQUIRED: i64 = -32000;
-/// 기억하는 작업 상한 — Claude 어댑터 · 서버(`TASKS_KEEP`)와 같다.
+/// 기억하는 작업 상한 — Claude 어댑터 · 서버(`TASKS_KEEP`)와 같다. 끝난 백그라운드 셸의 출력 꼬리 상한.
 const TASKS_MAX: usize = 64;
+const SHELL_OUTS_MAX: usize = 16;
 
 fn wire_mode(m: &str) -> Option<&'static str> {
     TILE_MODES.iter().position(|x| *x == m).map(|i| WIRE_MODES[i])
@@ -191,6 +195,7 @@ struct Pending {
 /// 아직 백그라운드로 승격되지 않은 본 대화 `run_command` 호출 — 권한 대기(`pending`) 중에는 승격하지 않는다.
 struct OpenShell {
     description: String,
+    command: Option<String>,
     pending: bool,
 }
 
@@ -256,6 +261,8 @@ pub(crate) struct Agy {
     kill_all_calls: BTreeSet<String>,
     /// 마지막으로 낸 `BackgroundTasks` 목록(변했을 때만 다시 낸다).
     bg_sent: Vec<BgTask>,
+    /// 끝난 백그라운드 셸의 출력 꼬리(오래된 것부터 잊는다).
+    shell_outs: VecDeque<(String, Ring)>,
 }
 
 impl Agy {
@@ -313,6 +320,7 @@ impl Agy {
             subagent_uuids: BTreeMap::new(),
             kill_all_calls: BTreeSet::new(),
             bg_sent: Vec::new(),
+            shell_outs: VecDeque::new(),
         }
     }
 
@@ -506,7 +514,7 @@ impl Agy {
                 break;
             }
             if let Some(t) = self.tasks.get(id).filter(|t| t.background && t.status == "running") {
-                tasks.push(BgTask { id: t.id.clone(), kind: t.kind, description: t.description.clone(), started_at: None });
+                tasks.push(BgTask { id: t.id.clone(), kind: t.kind, description: t.description.clone(), command: t.command.clone(), started_at: None });
             }
         }
         if tasks == self.bg_sent {
@@ -528,7 +536,8 @@ impl Agy {
         let mut evs = Vec::new();
         for id in ready_ids {
             let Some(sh) = self.open_shells.remove(&id) else { continue };
-            let view = TaskView::running(id.clone(), Some(id), "shell", true, sh.description);
+            let mut view = TaskView::running(id.clone(), Some(id), "shell", true, sh.description);
+            view.command = sh.command;
             self.remember_task(view.clone());
             evs.push(Ev::Task { task: view });
         }
@@ -875,7 +884,8 @@ impl Agy {
                 if !self.side && task_id_ok(&id) {
                     match name {
                         "run_command" if !matches!(status, "completed" | "failed") => {
-                            self.open_shells.insert(id.clone(), OpenShell { description: shell_desc(u), pending: status == "pending" });
+                            let command = raw_input(u)["CommandLine"].as_str().map(task_text).filter(|c| !c.is_empty());
+                            self.open_shells.insert(id.clone(), OpenShell { description: shell_desc(u), command, pending: status == "pending" });
                         }
                         "invoke_subagent" if status != "failed" => {
                             let mut view = TaskView::running(id.clone(), Some(id.clone()), "agent", true, subagent_desc(u));
@@ -952,6 +962,14 @@ impl Agy {
         let mut evs = vec![Ev::ToolFinished { item: id.to_string(), ok: status == "completed", output: tool_output(u) }];
         if !self.side {
             let mut changed = false;
+            if self.tasks.get(id).is_some_and(|t| t.kind == "shell" && t.status == "running") {
+                let mut out = Ring::default();
+                out.push(&tool_text(u).unwrap_or_default());
+                self.shell_outs.push_back((id.to_string(), out));
+                if self.shell_outs.len() > SHELL_OUTS_MAX {
+                    self.shell_outs.pop_front();
+                }
+            }
             if let Some(rec) = self.tasks.get_mut(id).filter(|t| t.status == "running") {
                 match (rec.kind, status) {
                     ("shell", "completed") => {
@@ -1042,17 +1060,21 @@ fn subagent_activity(u: &Value) -> String {
 }
 
 fn tool_output(u: &Value) -> Option<String> {
+    tool_text(u).map(|s| cap(&s))
+}
+
+fn tool_text(u: &Value) -> Option<String> {
     match &u["rawOutput"] {
-        Value::String(s) if !s.is_empty() => return Some(cap(s)),
+        Value::String(s) if !s.is_empty() => return Some(s.clone()),
         Value::Object(o) => {
             if let Some(s) = o.get("output").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                return Some(cap(s));
+                return Some(s.to_string());
             }
         }
         _ => {}
     }
     let texts: Vec<&str> = u["content"].as_array().into_iter().flatten().filter_map(|c| c["content"]["text"].as_str()).collect();
-    (!texts.is_empty()).then(|| cap(&texts.join("\n")))
+    (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
 /// 읽기 · 검색 권한 카드의 대상 경로 한 줄 — `locations[0].path` 또는 인자의 경로 칸.
@@ -1438,6 +1460,20 @@ impl Adapter for Agy {
             Steer::Hold
         } else {
             Steer::Idle
+        }
+    }
+
+    /// 백그라운드 셸의 출력 — 끝 줄 전에는 모른다(agy 는 도는 동안 조각을 보내지 않는다).
+    fn task_output(&self, task_id: &str) -> TaskOutput {
+        if self.side {
+            return TaskOutput::Unsupported;
+        }
+        if !self.tasks.get(task_id).is_some_and(|t| t.kind == "shell") {
+            return TaskOutput::NoSuch;
+        }
+        match self.shell_outs.iter().find(|(id, _)| id == task_id) {
+            Some((_, r)) => r.output(),
+            None => TaskOutput::NotYet,
         }
     }
 

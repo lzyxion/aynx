@@ -26,7 +26,7 @@ const size = async (width, height = 860) => {
 const themeNow = await ev(`document.documentElement.dataset.theme ?? ''`);
 const setTheme = (v) => ev(`(${JSON.stringify(v)} ? (document.documentElement.dataset.theme = ${JSON.stringify(v)}) : delete document.documentElement.dataset.theme, 1)`);
 
-/** 아랫줄 — 무리 · 차례 · 넘침 · 칩 폭 · 맥락 글자 보임 */
+/** 아랫줄 — 무리 · 차례 · 넘침 · 칩 폭 · 사용량 글은 윗변(아랫줄 밖) */
 const row = () =>
   evj(`(() => { const r = document.querySelector('${L}'); const w = r?.querySelector('[data-flip-composer] .wrap'); if (!w) return 'null'; const W = w.getBoundingClientRect();
     const q = (s) => r.querySelector(s); const B = (e) => (e ? e.getBoundingClientRect() : null);
@@ -34,11 +34,10 @@ const row = () =>
     const plus = q('[data-chat-tile-plus]'), ctx = q('[data-chat-tile-context]'), cmp = q('[data-chat-tile-compact-inline]'), bg = q('[data-chat-tile-bg-chip]'), mode = q('[data-chat-tile-mode-chip]'), model = q('[data-chat-model-chip]');
     const sendEl = q('[data-flip-send]') ?? q('[data-flip-interrupt]');
     const shown = (e) => !!e && e.getBoundingClientRect().width > 0;
-    const left = [plus, ctx, cmp, bg].filter(shown), right = [mode, model, sendEl];
+    const left = [plus, cmp, bg].filter(shown), right = [mode, model, sendEl];
     const inW = (e) => { const b = B(e); return b.left >= W.left - 0.5 && b.right <= W.right + 0.5; };
     const order = (xs) => xs.every((e, i) => i === 0 || B(e).left >= B(xs[i - 1]).right - 0.5);
     const mid = (e) => (B(e).top + B(e).bottom) / 2;
-    const word = ctx?.querySelector('.ctm-word');
     return JSON.stringify({
       leftGroup: left.every((e) => lead.contains(e)), rightGroup: inf.contains(mode) && inf.contains(model),
       leftOrder: order(left), rightOrder: order(right), modeBesideModel: B(model).left - B(mode).right <= 8,
@@ -46,7 +45,7 @@ const row = () =>
       inBox: [...left, ...right].every(inW), noOverlap: B(lead).right <= B(inf).left + 0.5 && B(inf).right <= B(sendEl).left + 0.5,
       noScroll: rowEl.scrollWidth <= rowEl.clientWidth + 1,
       modeW: Math.round(B(mode).width), modeCut: (() => { const s = mode.querySelector('.cm-word, .cx-word'); return !!s && s.scrollWidth > s.clientWidth + 1; })(),
-      modelW: Math.round(B(model).width), ctxWord: word ? getComputedStyle(word).display !== 'none' : null, leafW: Math.round(r.getBoundingClientRect().width) }); })()`);
+      modelW: Math.round(B(model).width), ctxEdge: ctx ? !!ctx.closest('[data-flip-legend]') && !lead.contains(ctx) : null, leafW: Math.round(r.getBoundingClientRect().width) }); })()`);
 /** 권한 메뉴(Claude · Codex 같은 표지) — 입력 칸 상자 오른쪽 끝에 맞춤 · 타일 몸 · 화면 안 · 상자 폭을 넘지 않음 */
 const modeMenuPlace = () =>
   evj(`(() => { const m = document.querySelector('[data-chat-tile-mode-menu]'); const w = document.querySelector('${L} [data-flip-composer] .wrap'); const f = document.querySelector('${L} [data-chat-tile-face]');
@@ -86,8 +85,8 @@ await emit({ t: "contextUsage", used: 36149, window: 1000000, source: "turn" }, 
 await emit({ t: "backgroundTasks", tasks: [{ id: "a1", kind: "agent", description: "하네스", startedAt: Date.now() - 60_000 }] }, C);
 await sleep(500);
 let r = await row();
-check("U1 보통 폭 — 왼쪽 = [+] · 맥락 · 백그라운드 · 오른쪽 = 권한 · 모델 · 보내기 · 한 줄 · 상자 안 · 넘침 없음",
-  [r?.leftGroup, r?.rightGroup, r?.leftOrder, r?.rightOrder, r?.modeBesideModel, r?.oneLine, r?.inBox, r?.noOverlap, r?.noScroll, r?.ctxWord, r?.modeCut],
+check("U1 보통 폭 — 왼쪽 = [+] · 백그라운드 · 사용량은 윗변 · 오른쪽 = 권한 · 모델 · 보내기 · 한 줄 · 상자 안 · 넘침 없음",
+  [r?.leftGroup, r?.rightGroup, r?.leftOrder, r?.rightOrder, r?.modeBesideModel, r?.oneLine, r?.inBox, r?.noOverlap, r?.noScroll, r?.ctxEdge, r?.modeCut],
   [true, true, true, true, true, true, true, true, true, true, false]);
 await shot("u1-normal.png");
 check("U2 보통 폭 — Claude 권한 메뉴 열림", await openMode(), true);
@@ -111,19 +110,19 @@ for (const w of [440, 360]) {
   r = await row();
   check(`U3 ${w}px — 무리 · 차례 그대로 · 한 줄 · 상자 안 · 겹침 · 넘침 없음`, [r?.leftGroup, r?.rightGroup, r?.leftOrder, r?.rightOrder, r?.oneLine, r?.inBox, r?.noOverlap, r?.noScroll], [true, true, true, true, true, true, true, true]);
   check(`U3 ${w}px — 고르는 칩은 남는다(권한 ≥ 40px · 모델 ≥ 48px)`, [r?.modeW >= 40, r?.modelW >= 48], [true, true]);
-  console.log(`  (${w}px — 타일 ${r?.leafW} · 권한 ${r?.modeW} · 모델 ${r?.modelW} · 맥락 글자 ${r?.ctxWord})`);
+  console.log(`  (${w}px — 타일 ${r?.leafW} · 권한 ${r?.modeW} · 모델 ${r?.modelW} · 사용량 윗변 ${r?.ctxEdge})`);
   await shot(`u3-narrow-${w}.png`);
   check(`U3 ${w}px — 권한 메뉴 열림`, await openMode(), true);
   check(`U3 ${w}px — 메뉴 = 상자 오른쪽 끝 · 타일 안 · 상자 폭 이하`, await modeMenuPlace().then((m) => m && [m.rightAligned, m.inTile, m.inScreen, m.notWider]), [true, true, true, true]);
   await shot(`u3-narrow-${w}-mode-menu.png`);
   await press("Escape");
 }
-check("U3 360px — 바깥 [압축] 없음 · 맥락 숫자 접힘(고리만)", [(await row())?.ctxWord, await ev(`!document.querySelector('${L} [data-chat-tile-compact-inline]')`)], [false, true]);
+check("U3 360px — 바깥 [압축] 없음 · 사용량 글은 윗변", [(await row())?.ctxEdge, await ev(`!document.querySelector('${L} [data-chat-tile-compact-inline]')`)], [true, true]);
 await size(440);
-check("U3 440px — 바깥 [압축] 없음 · 맥락 숫자 보임", [(await row())?.ctxWord, await ev(`!document.querySelector('${L} [data-chat-tile-compact-inline]')`)], [true, true]);
+check("U3 440px — 바깥 [압축] 없음 · 사용량 글은 윗변", [(await row())?.ctxEdge, await ev(`!document.querySelector('${L} [data-chat-tile-compact-inline]')`)], [true, true]);
 await emit({ t: "contextUsage", used: 36149, window: 1000000, source: "turn" }, C);
 await sleep(300);
-check("U3 440px — 숫자 보임 · 360px — 고리만", [(await row())?.ctxWord, await size(360).then(row).then((x) => x?.ctxWord)], [true, false]);
+check("U3 440px · 360px — 사용량 글은 윗변 그대로", [(await row())?.ctxEdge, await size(360).then(row).then((x) => x?.ctxEdge)], [true, true]);
 await size(440);
 await shot("u3-narrow-440-plain.png");
 await setTheme("light");
@@ -196,9 +195,9 @@ const meterLook = () =>
   evj(`(() => { const c = document.querySelector('${L} [data-chat-tile-telemetry]'); const b = document.querySelector('${L} [data-chat-tile-bg-chip]'); if (!c || !b) return 'null';
     const cs = getComputedStyle(c); const clear = (v) => v === 'transparent' || /^rgba\\(.*,\\s*0\\)$/.test(v);
     return JSON.stringify({ clear: clear(cs.backgroundColor), noBorder: parseFloat(cs.borderTopWidth) === 0 && cs.boxShadow === 'none', bg: cs.backgroundColor, chipBg: getComputedStyle(b).backgroundColor,
-      gap: Math.round(b.getBoundingClientRect().left - c.getBoundingClientRect().right), spark: !!c.querySelector('[data-chat-tile-speed-spark]') }); })()`);
+      edge: !!c.closest('[data-flip-legend]') && !c.closest('[data-flip-leading]'), spark: !!c.querySelector('[data-chat-tile-speed-spark]') }); })()`);
 let ml = await meterLook();
-check("U6 속도 + 백그라운드 — 계기는 바탕 · 테두리 없음 · 스파크라인 · 백그라운드 칩과 6px 이상 띄움", ml && [ml.clear, ml.noBorder, ml.spark, ml.gap >= 6], [true, true, true, true]);
+check("U6 속도 + 백그라운드 — 계기는 윗변 새긴 글 · 바탕 · 테두리 없음 · 스파크라인", ml && [ml.clear, ml.noBorder, ml.spark, ml.edge], [true, true, true, true]);
 await shot("u6-speed-bg.png");
 const meterAt = await evj(`JSON.stringify((() => { const r = document.querySelector('${L} [data-chat-tile-telemetry]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })())`);
 await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: meterAt.x, y: meterAt.y });

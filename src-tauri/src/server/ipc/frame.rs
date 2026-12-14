@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 59;
+pub(crate) const PROTOCOL_MAX: u32 = 60;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -173,6 +173,10 @@ pub(crate) const CHAT_TILE_CONNECT_PROTOCOL: u32 = 58;
 /// 원격 터미널 → 채팅 전환의 tmux 재료 op `tmux_switch_facts`(장부 · 붙은 클라이언트 · 창 · 이 앱 타일 수). 낮으면 GUI 프록시가
 /// `checked: false` 로 답하고 화면은 tmux 타일의 전환을 거절한다.
 pub(crate) const TMUX_SWITCH_PROTOCOL: u32 = 59;
+
+/// 채팅 타일 셸 작업의 출력 꼬리 op `chat_tile_task_output` · 작업 · 목록 줄의 `command`. 옛 서버는 그 op 를 모른다 — 낮으면 GUI 프록시가
+/// `[server-outdated]` 로 답한다(`command` 는 없으면 화면이 설명으로 대신한다).
+pub(crate) const CHAT_TILE_TASK_OUTPUT_PROTOCOL: u32 = 60;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -396,7 +400,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "producer_chat_open" | "producer_chat_send" | "producer_chat_interrupt" | "producer_chat_set_model" | "producer_chat_set_effort"
         | "producer_chat_decide" | "producer_chat_queue_cancel" | "producer_chat_close" | "producer_chat_subscribe"
         | "producer_chat_unsubscribe" => Some(Grade::Write),
-        "chat_tile_attach" | "chat_tile_list" | "chat_tile_last" | "chat_tile_transcript_remote" => Some(Grade::Read),
+        "chat_tile_attach" | "chat_tile_list" | "chat_tile_last" | "chat_tile_transcript_remote" | "chat_tile_task_output" => Some(Grade::Read),
         "chat_tile_open" | "chat_tile_send" | "chat_tile_interrupt" | "chat_tile_set_model" | "chat_tile_set_effort"
         | "chat_tile_set_perm_mode" | "chat_tile_decide" | "chat_tile_compact" | "chat_tile_rewind" | "chat_tile_close" | "chat_tile_subscribe"
         | "chat_tile_unsubscribe" | "chat_tile_review" | "chat_tile_goal" | "chat_tile_set_tier" | "chat_tile_mcp_status"

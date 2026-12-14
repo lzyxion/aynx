@@ -301,6 +301,9 @@ const stub = (remote, sc = false, agy = false) => `
         const bg = window.__ctBg ?? (window.__ctSnap?.background ?? []).map((b) => b.id);
         return bg.includes(args.taskId) ? Promise.resolve(true) : Promise.reject(new Error('[no-such-task] that background task is not running'));
       }
+      // 셸 출력 꼬리 — 장면이 \`__ctOut\` 에 둔 작업만 · 그 밖은 [no-output]
+      if (cmd === 'chat_tile_task_output') { const o = window.__ctOut?.[args.taskId];
+        return o ? Promise.resolve(o) : Promise.reject(new Error('[no-output] no output yet')); }
       if (cmd === 'chat_tile_mcp_status') return window.__ctMcpFail ? Promise.reject(new Error(window.__ctMcpFail)) : Promise.resolve(window.__ctMcpAnswer ?? true);
       // 앱 첨부 자리의 사본 경로 — 채팅 타일은 이 경로만 싣는다
       if (cmd === 'stage_agent_attachment') { att += 1; const name = decodeURIComponent(opts?.headers?.['x-file-name'] ?? 'x');

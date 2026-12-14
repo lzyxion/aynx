@@ -387,6 +387,26 @@ impl RemoteIo for Shared {
         })
     }
 
+    fn read_tail(&self, path: &str, max: u64) -> Result<(Vec<u8>, bool), String> {
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        let s = self.sftp()?;
+        self.rt.block_on(async {
+            // 하위 에이전트의 출력 파일은 대화 기록을 잇는 링크일 수 있다 — 따라가지 않는다
+            let m = s.symlink_metadata(path).await.map_err(|e| e.to_string())?;
+            if !m.file_type().is_file() {
+                return Err("not a plain file".into());
+            }
+            let start = m.len().saturating_sub(max);
+            let mut f = s.open(path).await.map_err(|e| e.to_string())?;
+            if start > 0 {
+                f.seek(std::io::SeekFrom::Start(start)).await.map_err(|e| e.to_string())?;
+            }
+            let mut out = Vec::new();
+            f.take(max).read_to_end(&mut out).await.map_err(|e| e.to_string())?;
+            Ok((out, start > 0))
+        })
+    }
+
     fn home(&self) -> Result<String, String> {
         let s = self.sftp()?;
         self.rt.block_on(s.canonicalize(".")).map_err(|e| e.to_string())
@@ -610,6 +630,12 @@ where
     let h = side.link.as_ref().and_then(|l| l.session()).ok_or_else(lost)?;
     let rt = tokio::runtime::Handle::try_current().map_err(|_| lost())?;
     Ok(rt.block_on(f(h)))
+}
+
+/// 셸 작업 출력 꼬리(원격 Claude 출력 파일) — 지금 붙은 길로만 읽는다(당김 op 가 1초마다 부르니 새로 붙지 않는다). 블로킹 · 잠금 밖.
+pub(super) fn task_tail(side: &Side, path: &str, max: u64) -> Result<(Vec<u8>, bool), WireError> {
+    let io = side.link.as_ref().filter(|l| l.alive()).ok_or_else(lost)?;
+    io.read_tail(path, max).map_err(|_| super::task_output::no_output())
 }
 
 /// 기록 한 쪽 — 이 항목이 쥔 대화만(화면이 넘긴 경로 · id 는 받지 않는다). 되감은 기록은 로컬과 같은 규칙으로([`super::record`]).

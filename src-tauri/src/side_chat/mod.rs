@@ -28,6 +28,8 @@ pub(crate) mod codex;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod event;
 pub(crate) mod guard;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod task_out;
 pub(crate) mod perm;
 mod speed;
 
@@ -169,6 +171,10 @@ pub(crate) trait Adapter: Send {
     /// 채팅 타일만 — 사람이 누른 백그라운드 작업 [중지] 한 번. 어댑터가 아는 지금 목록 밖의 id 는 `Err("no-such-task")`.
     fn encode_stop_task(&mut self, _task_id: &str) -> Result<Step, &'static str> {
         Err("unsupported")
+    }
+    /// 채팅 타일만 — 셸 작업 하나의 출력 출처(사람이 연 상세 카드의 당김 op 만 묻는다). 읽기만 — stdin · 사건을 짓지 않는다.
+    fn task_output(&self, _task_id: &str) -> task_out::TaskOutput {
+        task_out::TaskOutput::Unsupported
     }
     /// 채팅 타일만 — 지금 `encode_user` 하면 그 글이 새 턴을 여는지 · 도는 턴에 끼는지 · 끼울 수 없는 턴인지. 사이드 채팅 · 프로듀서는 묻지 않는다.
     fn steer(&self) -> event::Steer {

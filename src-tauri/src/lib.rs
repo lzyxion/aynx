@@ -680,6 +680,7 @@ pub fn run() {
             server::chat_tile_proxy::chat_tile_mcp_status,
             server::chat_tile_proxy::chat_tile_cli_settings,
             server::chat_tile_proxy::chat_tile_stop_task,
+            server::chat_tile_proxy::chat_tile_task_output,
             server::chat_tile_proxy::chat_tile_cancel_held,
             server::chat_tile_proxy::chat_tile_close,
             server::chat_tile_proxy::chat_tile_attach,

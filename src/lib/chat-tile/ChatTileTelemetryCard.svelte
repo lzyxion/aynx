@@ -28,3 +28,11 @@
 <HoverCard {anchor} prefer="above" watch={[view, speed, source, last]} minWidth={240} maxWidth={300} data-chat-tile-telemetry-tip="">
   <ChatTileTelemetryReadout {view} {speed} {source} {last} />
 </HoverCard>
+
+<style>
+  /* 입력 상자 계기의 카드는 테두리 없이(사람 결정) — 유리 재질 규칙(body 특이도)까지 덮는다 */
+  :global(.hcard[data-chat-tile-telemetry-tip]),
+  :global(:root[data-material="glass"] body .hcard[data-chat-tile-telemetry-tip]) {
+    border-color: transparent;
+  }
+</style>

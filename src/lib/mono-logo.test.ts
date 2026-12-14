@@ -70,7 +70,7 @@ describe("monoKind · monoLogo — 검정 단색 로고만 토큰으로", () => 
 });
 
 describe("생성 산출물 — 검정 단색 로고가 토큰을 쓴다", () => {
-  it("큐레이션: codex·github·macos 는 --logo-mono, terminal 은 원본(반전 예외), claude 는 원본 주황", () => {
+  it("큐레이션: codex·github·macos·rust 는 --logo-mono, terminal 은 원본(반전 예외), claude 는 원본 주황", () => {
     expect(HOST_ICONS.codex.body).toContain(MONO_VAR);
     expect(HOST_ICONS.github.body).toContain(MONO_VAR);
     expect(HOST_ICONS.macos.body).toContain(MONO_VAR);
@@ -79,12 +79,13 @@ describe("생성 산출물 — 검정 단색 로고가 토큰을 쓴다", () => 
     expect(HOST_ICONS.terminal.body).toContain('fill="#fff"');
     expect(HOST_ICONS.claude.body).not.toContain("--logo-mono");
     expect(HOST_ICONS.claude.body).toContain("#d97757");
-    // 큐레이션에서 바뀐 것은 이 셋뿐이다 — 늘면 의도한 것인지 본다
+    expect(HOST_ICONS.rust.body).toContain(MONO_VAR);
+    // 큐레이션에서 바뀐 것은 이 넷뿐이다 — 늘면 의도한 것인지 본다
     const changed = Object.entries(HOST_ICONS)
       .filter(([, g]) => g.body.includes("--logo-mono"))
       .map(([n]) => n)
       .sort();
-    expect(changed).toEqual(["codex", "github", "macos"]);
+    expect(changed).toEqual(["codex", "github", "macos", "rust"]);
   });
 
   it("logos 전체: openai-icon·apple·vercel 은 토큰, 컬러 로고는 원본", () => {

@@ -187,3 +187,45 @@ function executableName(token: string): string | null {
   const name = base.toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "");
   return name === "" ? null : name;
 }
+
+/** 실행 파일 → 앱 로고 이름(`host-icons.generated.ts`) — 없으면 터미널 */
+const COMMAND_ICONS: Readonly<Record<string, string>> = {
+  npm: "node",
+  npx: "node",
+  node: "node",
+  pnpm: "node",
+  pnpx: "node",
+  yarn: "node",
+  bun: "bun",
+  bunx: "bun",
+  cargo: "rust",
+  rustc: "rust",
+  rustup: "rust",
+  python: "python",
+  python3: "python",
+  py: "python",
+  pip: "python",
+  pip3: "python",
+  uv: "python",
+  uvx: "python",
+  pytest: "python",
+  go: "go",
+  docker: "docker",
+  "docker-compose": "docker",
+  git: "git",
+};
+
+/** 앞에서 자리만 잡는 조각(`cd x && …`) — 건너뛰고 다음 조각의 첫 낱말을 본다 */
+const COMMAND_PRELUDE = new Set(["cd", "pushd", "export", "set", "source", "."]);
+
+/** 채팅 타일 백그라운드 셸의 로고 — 명령의 첫 낱말(환경 변수 대입 · 경로 · 확장자는 뗀다). 모르면 · 명령이 없으면 터미널 */
+export function commandIconName(command: string | null | undefined): string {
+  if (!command) return UNKNOWN_SHELL_ICON;
+  for (const tokens of splitCommandLine(command)) {
+    const head = tokens.find((tok) => !ENV_ASSIGNMENT.test(tok));
+    const exe = head === undefined ? null : executableName(head);
+    if (exe === null || COMMAND_PRELUDE.has(exe)) continue;
+    return COMMAND_ICONS[exe] ?? UNKNOWN_SHELL_ICON;
+  }
+  return UNKNOWN_SHELL_ICON;
+}

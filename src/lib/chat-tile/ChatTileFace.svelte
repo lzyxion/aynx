@@ -28,7 +28,8 @@
    *   목표 띠의 [멈춤] [다시] [지우기]도 누른 그 한 번뿐 · MCP 상태는 풍선을 열 때 · [새로 고침] 때만 CLI 에 묻는다(열린 동안 스스로 묻지 않는다).
    * - 카드 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
    * - `[+]` 는 메뉴 없이 파일 고르기 · MCP 풍선은 맥락 풍선의 MCP 줄 · `/mcp` 로만 연다.
-   * - 입력 칸 아랫줄은 왼쪽 = 보여 주는 것(`[+]` · 맥락 · 백그라운드), 오른쪽 = 고르는 것(권한 모드 · 모델) + 보내기 — 사이드 채팅과 같은 자리.
+   * - 입력 칸 아랫줄은 왼쪽 = 보여 주는 것(`[+]` · 백그라운드), 오른쪽 = 고르는 것(권한 모드 · 모델) + 보내기 — 사이드 채팅과 같은 자리.
+   *   맥락 · 속도는 상자 윗변의 게이지와 새긴 글(`ChatComposer` 의 `edge` · `gauge`)이다.
    * - Esc 는 고정 키 — 열린 층이 먼저 받고, 턴 · 카드 대기 중에는 쓰던 글을 남기고 정지한다. 쉬는 중에는 한 번에 글만 지우고 빈 칸에서 두 번 누르면 되감기를 연다.
    *   카드 답의 고정 키(`Ctrl+숫자` · `Ctrl+Enter`)는 가장 최근 대기 카드 하나(`keyCard`)가 면에 직접 걸어 받는다 — 같은 층에 비켜 선다.
    * - 이 타일이 낸 작업안의 승인 카드(`ChatTilePlanReview`)는 다른 카드와 따로 선다 — 포커스 · 입력 칸과 얽히지 않는다(`PlanReviewCard` 머리말).
@@ -57,7 +58,7 @@
   import ChatTileCodexChip from "$lib/chat-tile/ChatTileCodexChip.svelte";
   import ChatTileCodexMenu from "$lib/chat-tile/ChatTileCodexMenu.svelte";
   import ChatTileSlashMenu from "$lib/chat-tile/ChatTileSlashMenu.svelte";
-  import ChatTileContextMeter from "$lib/chat-tile/ChatTileContextMeter.svelte";
+  import ChatTileContextMeter, { meterGauge } from "$lib/chat-tile/ChatTileContextMeter.svelte";
   import ChatTileContextPopover from "$lib/chat-tile/ChatTileContextPopover.svelte";
   import ChatTileRewindCard from "$lib/chat-tile/ChatTileRewindCard.svelte";
   import ChatTileRewindPicker from "$lib/chat-tile/ChatTileRewindPicker.svelte";
@@ -143,6 +144,7 @@
     setChatTileCollabMode,
     setChatTilePermMode,
     stopChatTileTask,
+    readChatTileTaskOutput,
     switchChatTileCli,
     takeChatTileDraft,
     takeChatTileReturns,
@@ -803,6 +805,9 @@
   const bgView = $derived(live && !live.gone ? bgChip(live.background) : null);
   const bgList = $derived(live ? bgRows(live.background, live.tasks, live.stopping, now) : []);
   let bgAnchor = $state<HTMLElement | null>(null);
+  /** 상세 카드가 보이는 작업 — null · 목록에서 빠짐 = 첫 작업 */
+  let bgPick = $state<string | null>(null);
+  const bgShown = $derived((bgList.find((r) => r.id === bgPick) ?? bgList[0])?.id ?? null);
   $effect(() => {
     if (!bgView || !visible) bgAnchor = null;
   });
@@ -812,9 +817,20 @@
       bgAnchor = null;
       return;
     }
+    openBg(null, el);
+  }
+
+  /** 알약 · 칩 누름 — 카드가 이미 열려 있으면 고른 작업만 바꾼다 */
+  function openBg(id: string | null, el: HTMLElement): void {
+    bgPick = id;
+    if (bgAnchor) return;
     closeAllSurfaces();
     if (live) dismissChatTileStopError(target.chat);
     bgAnchor = el;
+  }
+
+  function readTaskOutput(id: string): Promise<{ text: string; more: boolean }> {
+    return readChatTileTaskOutput(target.chat, id);
   }
 
   function closeBg(back: boolean): void {
@@ -822,7 +838,7 @@
     if (back) inputEl?.focus({ preventScroll: true });
   }
 
-  /** 사람이 누른 줄 하나 — 풍선은 열린 채(그 줄은 목록에서 빠질 때까지 "멈추는 중") */
+  /** 사람이 누른 작업 하나 — 카드는 열린 채(그 작업은 목록에서 빠질 때까지 "멈추는 중") */
   function stopTask(id: string): void {
     void stopChatTileTask(target.chat, id);
   }
@@ -876,6 +892,9 @@
   // ── 대화 안 찾기 · 본문 우클릭 ──
 
   let bodyEl = $state<HTMLElement | null>(null);
+  let transcript = $state<ReturnType<typeof TranscriptBody> | null>(null);
+  let trAway = $state(false);
+  let trUnseen = $state(false);
   let finder = $state<ReturnType<typeof DomFindBar> | null>(null);
 
   $effect(() => {
@@ -1826,23 +1845,23 @@
     aria-label={t("pane.flip.composer.attach")}
     onclick={() => pickEl?.click()}><UiIcon name="plus" size={20} /></button
   >
-  <span class="lead-gap" aria-hidden="true"></span>
-  {#if ctxView || outputSpeed}
-    <ChatTileContextMeter
-      view={ctxView}
-      speed={outputSpeed}
-      source={live?.context?.source ?? ""}
-      last={live?.lastCompaction ?? null}
-      busy={working}
-      open={ctxOpen}
-      touch={phone}
-      ontoggle={toggleCtx}
-    />
-  {/if}
   {#if bgView}
-    {#if ctxView || outputSpeed}<span class="lead-gap" aria-hidden="true"></span>{/if}
-    <ChatTileBgChip n={bgView.n} open={!!bgAnchor} touch={phone} ontoggle={toggleBg} />
+    <span class="lead-gap" aria-hidden="true"></span>
+    <ChatTileBgChip rows={bgList} cli={target.cli} open={!!bgAnchor} touch={phone} bound={faceEl} ontoggle={toggleBg} onpick={openBg} />
   {/if}
+{/snippet}
+
+{#snippet meterEdge()}
+  <ChatTileContextMeter
+    view={ctxView}
+    speed={outputSpeed}
+    source={live?.context?.source ?? ""}
+    last={live?.lastCompaction ?? null}
+    busy={working}
+    open={ctxOpen}
+    touch={phone}
+    ontoggle={toggleCtx}
+  />
 {/snippet}
 
 {#snippet slashNoteRow()}
@@ -1956,6 +1975,9 @@
     {toolTaskRunning}
     agentGlyph={target.cli}
     bind:bodyEl
+    bind:away={trAway}
+    bind:unseen={trUnseen}
+    bind:this={transcript}
   />
 
   {#if goalView && live?.goal}
@@ -1990,6 +2012,9 @@
     enterNewline={phone}
     touch={phone}
     voice={phone}
+    edge={ctxView || outputSpeed ? meterEdge : undefined}
+    gauge={meterGauge(ctxView, outputSpeed)}
+    jump={{ away: trAway, unseen: trUnseen, go: () => transcript?.toEnd() }}
     bind:inputEl
   />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-chat-tile-pick onchange={onPicked} />
@@ -2062,11 +2087,16 @@
   {#if bgAnchor && live && bgView}
     <ChatTileBgPopover
       rows={bgList}
+      cli={target.cli}
+      pick={bgPick}
+      steps={(bgShown && live.steps[bgShown]) || []}
       error={live.stopError ? chatTileErrorText(live.stopError) : null}
       anchor={bgAnchor}
       bound={faceEl}
       touch={phone}
       onstop={target.cli === "agy" ? undefined : stopTask}
+      onpick={(id) => (bgPick = id)}
+      readOutput={readTaskOutput}
       onclose={closeBg}
     />
   {/if}
@@ -2313,9 +2343,9 @@
     container: ct-face / inline-size;
   }
 
-  /* 아주 좁은 타일(타일 잎 ≤ 400) — 모델 칩의 강도 막대를 접는다(강도는 말풍선 · 메뉴에 남는다). 권한 칩 · 모델 이름이 자리를 받는다 */
+  /* 아주 좁은 타일(타일 잎 ≤ 400) — 모델 칩의 강도 낱말을 접는다(강도는 말풍선 · 메뉴에 남는다). 권한 칩 · 모델 이름이 자리를 받는다 */
   @container (max-width: 400px) {
-    .face :global([data-flip-in-field] .kw-gauge) {
+    .face :global([data-flip-in-field] .kw-effort) {
       display: none;
     }
   }

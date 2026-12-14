@@ -247,6 +247,8 @@ pub(crate) const ALLOW: &[&str] = &[
     "chat_tile_open", "chat_tile_send", "chat_tile_interrupt", "chat_tile_set_model", "chat_tile_set_effort", "chat_tile_set_perm_mode", "chat_tile_set_collab_mode", "chat_tile_decide",
     "chat_tile_compact", "chat_tile_rewind", "chat_tile_close", "chat_tile_attach", "chat_tile_list", "chat_tile_subscribe", "chat_tile_unsubscribe",
     "chat_tile_review", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings", "chat_tile_stop_task",
+    // 사람이 연 셸 작업 상세 카드의 출력 꼬리 읽기 — 원격 창은 같은 타일의 대화 본문을 이미 받는다(셸만 · 에이전트 출력 길 없음).
+    "chat_tile_task_output",
     // 쥔 사람 글 취소 — 보내기와 같은 등급(그 사람이 보낸 글을 거두는 것뿐 · 넘긴 글은 서버가 거절한다).
     "chat_tile_cancel_held",
     // 새 타일이 물려받는 마지막 고르기 읽기 — 낱말뿐 · 바꾸는 명령은 없다(쓰기는 위 모델 · 강도 · 권한 모드 op 의 부수 효과).
@@ -649,7 +651,7 @@ mod tests {
             "chat_tile_set_collab_mode", "chat_tile_decide", "chat_tile_compact", "chat_tile_rewind",
             "chat_tile_close", "chat_tile_attach", "chat_tile_list", "chat_tile_subscribe", "chat_tile_unsubscribe",
             "chat_tile_review", "chat_tile_goal_stop", "chat_tile_set_tier", "chat_tile_mcp_status", "chat_tile_cli_settings", "chat_tile_stop_task",
-            "chat_tile_cancel_held", "chat_tile_last", "chat_tile_seen", "chat_tile_transcript_remote", "chat_tile_connect",
+            "chat_tile_task_output", "chat_tile_cancel_held", "chat_tile_last", "chat_tile_seen", "chat_tile_transcript_remote", "chat_tile_connect",
         ] {
             assert_eq!(class_of(c), Class::Allow, "{c}");
         }
