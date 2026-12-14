@@ -12,6 +12,22 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-15
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and albums started from chat tiles need the new one.
+
+### What's new
+
+- **Albums start from a chat tile**: type `/album <goal>` in a chat tile, optionally with `@artist` mentions. That chat becomes the album's producer in place, and a progress pane opens beside it. When the album ends, the tile goes back to a normal chat.
+- **Progress pane**: one compact screen with the track table, a transport bar that stays through running, paused, stopped and done, and a track view with the producer's instructions and the artist's report. **▶|** merges into main, including the accepted tracks of a stopped album. The orchestration tab, the library and the large album view are gone.
+- **Artists and permissions**: artists live in Settings › Artists. They follow the producer chat's permission mode and your own CLI allow and deny rules and MCP servers. The producer accepts reported tracks itself, and **Accept** and **Reject** stay available to you. Antigravity can be an artist or the producer.
+- **Cleanup**: merging removes the album's work folders by default, **Discard album…** stops and cleans up an album you no longer want, and the palette's **Clean up leftover album work folders…** handles the rest.
+- **Browser page tabs**: a browser tile holds up to 24 pages (`Ctrl+T`, `Ctrl+W`). Drag a page tab to reorder it or move it out, and links open as a page tab in the browser tile you used last.
+- **MCP server requests**: an agent can ask to register an external MCP server, and a card lets you add it with one click. Sign in through `/mcp`. MCP servers have a field for an OAuth client.
+- **Background tasks in chat tiles**: running tasks stack into one chip, a shell task shows the end of its output, and the context gauge sits on the top edge of the input box with a jump-to-bottom button.
+- **Usage and resources**: daily trend lines, a token breakdown, the top four models with the rest folded, and memory and CPU charts.
+- **Phone**: tapping an alert opens its tile, the top strip has a settings gear, and **Fit to this device** sits at the left end of the status strip.
+
 ## [0.1.17] - 2026-12-12
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and chat tiles on remote hosts need the new one.
