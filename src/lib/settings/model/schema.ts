@@ -117,6 +117,8 @@ export interface AiMcpServer {
   command?: string;
   args?: string[];
   url?: string;
+  /** HTTP 만 — 미리 등록한 OAuth 앱의 공개 client id · 콜백 포트. Claude 실행 설정에만 실린다 */
+  oauth?: { client_id: string; callback_port?: number };
   /** 생략 = 끔. 실은 서버의 도구는 늘 승인 요청이 오고, 묻지 않기는 사이드 채팅의 권한 모드 · 허용 목록이 정한다 */
   side_chat?: boolean;
 }

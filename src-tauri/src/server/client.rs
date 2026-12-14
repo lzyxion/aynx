@@ -213,6 +213,7 @@ const RELAYED: &[&str] = &[
     super::messenger_bridge::EVENT,
     super::chat_tile::LAST_EVENT,
     super::chat_tile::SEEN_EVENT,
+    crate::mcp_requests::EVT_STATE,
 ];
 
 /// 멈추지 않으면 연결이 끊긴 순간 새 서버를 띄운다.

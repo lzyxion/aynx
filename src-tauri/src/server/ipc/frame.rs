@@ -348,9 +348,10 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         // **승인은 `ops_approve` 하나**. `mcp_token` 은 `mcp.json` 에 이미 평문인 앱 소유 값이다. `mcp_tile_token` 은 GUI Rust 가
         // 그 타일의 `--mcp-config` 에만 쓴다(프런트 명령 없음).
         "mcp_coords" | "mcp_token" | "mcp_tile_token" | "mcp_activity" | "mcp_tools" | "mcp_calls" | "console_sessions" | "ops_list"
-        | "ops_results" | "audit_status" | "agent_mcp_claims" => Some(Grade::Read),
+        | "ops_results" | "audit_status" | "agent_mcp_claims" | "mcp_requests_list" => Some(Grade::Read),
+        // `mcp_request_take` — 사람의 [등록] · [거절]이 등록 요청을 꺼낸다(등록 자체는 그 뒤 설정 저장).
         "ctx_batch" | "ops_reject" | "ops_modify_targets" | "ops_cancel" | "agent_mcp_claim"
-        | "ops_unseen_take" => Some(Grade::Write),
+        | "ops_unseen_take" | "mcp_request_take" => Some(Grade::Write),
         "ops_approve" => Some(Grade::Approve),
         // 오케스트레이션: 승인 등급 op 는 없다 — 사람의 [병합] · [검증 실행] 등도 쓰기 등급이지 작업안 승인과 다른 길이다.
         // 걷은 op 는 등급 표에도 없다(시험 `orchestration_ops_all_have_grades` 가 `ops::is_op` 와 맞춘다).

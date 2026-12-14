@@ -3,6 +3,7 @@ import type { AiMcpServer } from "./schema";
 import {
   DEFAULT_AGENTS,
   buildServer,
+  oauthPortOk,
   cannotSubmitServer,
   collapseAllAgents,
   setServerAgent,
@@ -76,6 +77,16 @@ describe("buildServer", () => {
   it("http — url 과 headers, 프로젝트 범위", () => {
     const s = buildServer(form({ transport: "http", url: " https://x/mcp ", projectId: "P1" }), null, false);
     expect(s).toEqual({ name: "pg", enabled: true, agents: ["claude"], project_id: "P1", transport: "http", url: "https://x/mcp", headers: [] });
+  });
+
+  it("OAuth 앱 — HTTP 에 client ID 가 있을 때만 싣고, 포트는 정수로", () => {
+    const http = (oauthClientId: string, oauthCallbackPort = "") =>
+      buildServer(form({ transport: "http", url: "https://x/mcp", oauthClientId, oauthCallbackPort }), null, false);
+    expect(http("  ")).not.toHaveProperty("oauth");
+    expect(http(" client-123 ").oauth).toEqual({ client_id: "client-123" });
+    expect(http("client-123", " 8765 ").oauth).toEqual({ client_id: "client-123", callback_port: 8765 });
+    expect(buildServer(form({ oauthClientId: "client-123" }), null, false)).not.toHaveProperty("oauth");
+    expect([oauthPortOk(""), oauthPortOk("8765"), oauthPortOk("80"), oauthPortOk("70000"), oauthPortOk("12a")]).toEqual([true, true, false, false, false]);
   });
 
   it("사이드 채팅 — 켤 때만 적는다 · 묻지 않기 칸은 없다(2026-11-20 걷음 — 채팅의 권한 모드가 정한다)", () => {

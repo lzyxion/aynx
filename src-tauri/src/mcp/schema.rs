@@ -132,7 +132,15 @@ pub(super) fn tools_list_result_for(with_db: bool) -> Value {
 pub(super) fn tools_list_for(caller: &crate::orchestration::Caller, db: bool, orchestration: bool) -> Value {
     use crate::orchestration::Caller;
     match caller {
-        Caller::Global | Caller::Tile { .. } | Caller::ChatTile { .. } => tools_list_result_for(db),
+        Caller::Global => tools_list_result_for(db),
+        // 등록 요청은 카드가 설 타일이 있는 호출자에게만(`crate::mcp_requests`).
+        Caller::Tile { .. } | Caller::ChatTile { .. } => {
+            let mut v = tools_list_result_for(db);
+            if let Some(list) = v.get_mut("tools").and_then(Value::as_array_mut) {
+                list.push(crate::mcp_requests::tool_schema());
+            }
+            v
+        }
         Caller::Coordinator { .. } => {
             let mut v = tools_list_result_for(db);
             if let Some(list) = v.get_mut("tools").and_then(Value::as_array_mut) {

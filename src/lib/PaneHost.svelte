@@ -17,6 +17,8 @@
   import ChatTileLeaf from "$lib/chat-tile/ChatTileLeaf.svelte";
   import PlanTileFab from "$lib/PlanTileFab.svelte";
   import { tilePlans } from "$lib/app/plan-tiles.svelte.js";
+  import { tileMcpRequests } from "$lib/app/mcp-requests.svelte.js";
+  import McpRequestTileFab from "$lib/McpRequestTileFab.svelte";
   import OrchTransportBar from "$lib/orchestration/OrchTransportBar.svelte";
   import { ORCH_BAR_PX } from "$lib/orchestration/orch-tab";
   import { openBranchGraphOfPane } from "$lib/app/branch-graph.svelte.js";
@@ -574,6 +576,7 @@
   {#each boxes as item (item.pane.id)}
     {@const localOrchScreen = isRemote && !!item.tab.orch && !!albumScreens[item.tab.id]?.path}
     {@const planOps = isTerminalPane(item.pane) ? tilePlans(item.pane.id) : []}
+    {@const mcpReqs = isTerminalPane(item.pane) ? tileMcpRequests(item.pane.id) : []}
     <!--
       키는 pane.id — 트리 모양 · 소속 탭이 바뀌어도 이 상자는 산다. `out:` 은 두지 않는다 — 상자가 사는 동안
       `<Terminal>` 도 살고 그 언마운트가 곧 세션 종료다. 닫힘의 모양은 `.tile-ghosts` 층의 복제본이 그린다.
@@ -845,6 +848,10 @@
       <!-- 이 터미널 타일이 낸 작업안 — 몸 위에 겹쳐 뜨는 칩(몸은 줄이지 않는다 — xterm 행 · 열 그대로). 채팅 타일은 대화 끝 카드라 여기 없다 -->
       {#if planOps.length > 0}
         <PlanTileFab paneId={item.pane.id} ops={planOps} touch={solo} />
+      {/if}
+      <!-- 이 터미널 타일이 낸 MCP 서버 등록 요청 — 작업안 칩과 같은 층 · 함께 서면 그 위 -->
+      {#if mcpReqs.length > 0}
+        <McpRequestTileFab paneId={item.pane.id} reqs={mcpReqs} touch={solo} stacked={planOps.length > 0} />
       {/if}
 
       {#if dc.dropTarget?.paneId === item.pane.id && preview === null}

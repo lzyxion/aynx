@@ -3,6 +3,7 @@
 //! 타일 파일은 필요한 키만 읽는다(소스하지 않는다 · `eval` 없음). zsh · fish 는 `-l` 그대로라 사용자 rc 가 심을 가릴 수 있다(알려진 한계).
 //! Aynx 세션 도구(전문 11)를 받은 타일이면 `AYNX_MCP_ARGS_<ID>` 낱말을 추가 인자 뒤에 붙이고, Codex 만 그 토큰 한 줄을 **자기 프로세스 환경에만**
 //! 넣고 진짜 실행 파일로 `exec` 한다(값 모양은 hex 만 · 셸에는 남지 않는다). 키가 없으면 예전 그대로다.
+//! `claude` 하위 명령(`crate::shell_integration::CLAUDE_SUBCOMMANDS`)은 장식 없이 넘긴다 — `--mcp-config` · 추가 인자를 받지 않는다.
 
 use crate::i18n::tr;
 
@@ -14,11 +15,11 @@ const DIR: &str = "~/.config/aynx/bin";
 pub(crate) const PATH_EXPORT: &str = r#"PATH="$HOME/.config/aynx/bin:$PATH""#;
 
 /// 심 판 번호 — 글자를 바꾸면 올린다.
-pub(crate) const SHIM_VERSION: u32 = 2;
+pub(crate) const SHIM_VERSION: u32 = 3;
 
 /// `__AYNX_AGENT__` 자리에 에이전트 id 가 들어간다. POSIX sh(dash · bash)만 쓴다.
 const SHIM_TEMPLATE: &str = r#"#!/bin/sh
-# aynx-shim-version: 2
+# aynx-shim-version: 3
 # aynx PATH shim for __AYNX_AGENT__ - written by aynx (host > agent). Removing the agent hooks removes it.
 # Runs the real __AYNX_AGENT__ found later in PATH. Inside an aynx tile it adds the extra arguments the
 # host set and the Aynx session tools of that tile (read, never sourced, from
@@ -74,6 +75,7 @@ if [ -n "$mcp" ]; then
   extra=${extra:+$extra$us}$mcp
 fi
 if [ "$name" != codex ]; then
+  case ${1-} in __AYNX_CLAUDE_SUBCMDS__) exec "$real" "$@" ;; esac
   IFS=$us
   set -- "$@" $extra
   IFS=$oifs
@@ -174,7 +176,7 @@ fn version_line() -> String {
 }
 
 pub(crate) fn shim_body(agent: &str) -> String {
-    SHIM_TEMPLATE.replace("__AYNX_AGENT__", agent)
+    crate::shell_integration::with_claude_subcommands_sh(&SHIM_TEMPLATE.replace("__AYNX_AGENT__", agent))
 }
 
 fn shim_path_sh(agent: &str) -> String {

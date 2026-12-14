@@ -150,6 +150,7 @@ fn stdio(name: &str) -> McpServer {
         args: vec!["a b".to_owned()],
         url: None,
         side_chat: false,
+        oauth: None,
         legacy_no_ask: None,
     }
 }
@@ -167,6 +168,7 @@ fn http(name: &str) -> McpServer {
         args: vec![],
         url: Some("https://example.com/mcp".to_owned()),
         side_chat: false,
+        oauth: None,
         legacy_no_ask: None,
     }
 }
@@ -890,4 +892,43 @@ fn launch_shapes_are_shared_and_rechecked() {
     helper.command = Some("C:/Aynx/aynx.exe".into());
     helper.args = vec!["mcp-run".into(), "5555".into(), "a".repeat(64)];
     assert!(launch_ok(&helper));
+}
+
+/// OAuth client 칸 — HTTP · 헤더 없음 · 공백 없는 id · 1024 이상 포트만. Claude 실행 설정에는 사용자 `~/.claude.json` 과 같은 꼴로 싣는다.
+#[test]
+fn oauth_client_settings_are_validated_and_reach_claude_only() {
+    let oauth = |id: &str, port: Option<u16>| Some(McpOAuth { client_id: id.to_owned(), callback_port: port });
+    let mut good = http("login");
+    good.oauth = oauth("client-123", Some(8765));
+    assert_eq!(validate(&good), None);
+    assert_eq!(
+        claude_entry(&good),
+        json!({ "type": "http", "url": "https://example.com/mcp", "oauth": { "clientId": "client-123", "callbackPort": 8765 } })
+    );
+    let mut no_port = http("login");
+    no_port.oauth = oauth("client-123", None);
+    assert_eq!(validate(&no_port), None);
+    assert_eq!(claude_entry(&no_port)["oauth"], json!({ "clientId": "client-123" }));
+    assert!(codex_overrides(&good).iter().all(|o| !o.contains("client")), "Codex 에는 싣지 않는다");
+
+    let mut on_stdio = stdio("s");
+    on_stdio.oauth = oauth("client-123", None);
+    let mut with_headers = http("h");
+    with_headers.oauth = oauth("client-123", None);
+    with_headers.headers = vec![McpEnv { name: "Authorization".into(), secret_ref: "ref".into() }];
+    for bad in [
+        on_stdio,
+        with_headers,
+        { let mut s = http("e"); s.oauth = oauth("", None); s },
+        { let mut s = http("w"); s.oauth = oauth("client 123", None); s },
+        { let mut s = http("l"); s.oauth = oauth(&"a".repeat(257), None); s },
+        { let mut s = http("p"); s.oauth = oauth("client-123", Some(80)); s },
+    ] {
+        assert!(validate(&bad).is_some(), "{}", bad.name);
+    }
+
+    let toml_text = toml::to_string(&good).unwrap();
+    assert!(toml_text.contains("client_id = \"client-123\"") && toml_text.contains("callback_port = 8765"), "{toml_text}");
+    let back: McpServer = toml::from_str(&toml_text).unwrap();
+    assert_eq!(back, good);
 }

@@ -9,6 +9,7 @@
 //! - 오케스트레이션 도구 · `wait_for_operation` · DB 도구는 컨텍스트 잠금 **앞**에서 갈라진다 — 잠근 채 자지 않게.
 //! - AI 권한(`delegation.toml`)은 `tools/call` 하나에 **한 번**, 잠금 앞에서 읽는다 — 캐시가 없어 권한을 바꾸면 다음 호출부터 반영된다.
 //! - DB 쓰기 작업안 초안 `create_db_write_plan` 은 저장만 한다 — 실행 · 승인 갈래는 없다.
+//! - 외부 MCP 서버 등록 요청 `request_mcp_server` 도 넣기만 한다 — 받아들이는 갈래는 없다(`crate::mcp_requests`).
 
 use serde_json::{json, Value};
 
@@ -251,6 +252,27 @@ fn tools_call(
             .or_else(|| store.lock().ok().and_then(|m| super::plan::requester_label(caller, &m)));
         let origin = super::plan::plan_origin(caller);
         return tool_result(super::db::create_write_plan(args, &load_delegation(), db, ops, requested_by, origin));
+    }
+    // 외부 MCP 서버 등록 요청 — 요청 저장소에 넣을 뿐(등록은 사람의 카드 [등록] 뿐 · 비밀 값은 받지 않는다).
+    if name == Some(crate::mcp_requests::TOOL) {
+        let (label, ssh) = match caller {
+            Caller::Tile { stream } => store
+                .lock()
+                .ok()
+                .map(|m| (super::plan::requester_label(caller, &m), m.get(stream).is_some_and(|c| c.kind == "ssh")))
+                .unwrap_or((None, false)),
+            _ => (None, false),
+        };
+        // 외부 서버는 이 PC 의 에이전트에만 실린다 — SSH 타일의 에이전트가 요청하면 등록해도 자기에게 오지 않는다.
+        if ssh {
+            return tool_result(Err(
+                "remote-tile: Aynx loads external MCP servers only into agents on this PC, not on SSH hosts — configure it on the host instead".into(),
+            ));
+        }
+        let requested_by = super::plan::chat_tile_requester(caller).or(label);
+        let origin = super::plan::plan_origin(caller);
+        let existing = crate::settings::agent_mcp_prefs().mcp_servers;
+        return tool_result(crate::mcp_requests::request(origin, requested_by, args, &existing));
     }
     // DB 도구 — 최대 60초 + 여유를 잔다. 권한은 호출마다 새로 읽는다.
     if let Some(n) = name.filter(|n| super::db::is_db_tool(n)) {

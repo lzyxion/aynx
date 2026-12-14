@@ -44,11 +44,23 @@ pub struct McpServer {
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// 미리 등록한 OAuth 앱이 필요한 HTTP 서버만 — Claude 실행 설정에만 싣는다(Codex 에는 같은 칸이 확인되지 않았다).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<McpOAuth>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub side_chat: bool,
     /// 옛 칸 — 옛 `settings.toml` 에 남아 있어도 이 항목을 버리지 않게(`deny_unknown_fields`) 읽기만 받고 다음 저장에서 빠진다.
     #[serde(default, rename = "side_chat_no_ask", skip_serializing)]
     pub(crate) legacy_no_ask: Option<bool>,
+}
+
+/// 공개 OAuth client id 와 로그인 콜백 포트 — 비밀이 아니라 볼트를 거치지 않는다. client secret 칸은 두지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpOAuth {
+    pub client_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub callback_port: Option<u16>,
 }
 
 // 실행 URL·도우미 인자의 티켓은 Debug에도 남기지 않는다.
@@ -65,6 +77,7 @@ impl std::fmt::Debug for McpServer {
             .field("command", &self.command)
             .field("args", &"***")
             .field("url", &self.url.as_ref().map(|_| "***"))
+            .field("oauth", &self.oauth)
             .field("side_chat", &self.side_chat)
             .finish()
     }
@@ -102,8 +115,8 @@ pub(crate) fn header_name_ok(name: &str) -> bool {
             .contains(&name.to_ascii_lowercase().as_str())
 }
 
-/// 값 자체는 오류 문구에 싣지 않는다.
-fn validate(server: &McpServer) -> Option<String> {
+/// 값 자체는 오류 문구에 싣지 않는다. 에이전트의 등록 요청(`crate::mcp_requests`)도 이것으로 검증한다.
+pub(crate) fn validate(server: &McpServer) -> Option<String> {
     let name = &server.name;
     if name.is_empty()
         || name.len() > 48
@@ -160,6 +173,22 @@ fn validate(server: &McpServer) -> Option<String> {
         })
     {
         return Some(tr!(ko: "HTTP 헤더 이름·저장된 값이 올바르지 않습니다. 중복·예약 헤더는 사용할 수 없습니다", en: "Invalid HTTP header names or stored values. Duplicate and reserved headers are not allowed"));
+    }
+    if let Some(oauth) = &server.oauth {
+        let id = &oauth.client_id;
+        if server.transport != "http"
+            || !server.headers.is_empty()
+            || id.len() > 256
+            || !value_ok(id)
+            || id.chars().any(char::is_whitespace)
+            || oauth.callback_port.is_some_and(|port| port < 1024)
+        {
+            // 헤더가 있으면 로컬 헤더 프록시가 URL 을 바꿔 OAuth 탐색이 깨진다.
+            return Some(tr!(
+                ko: "OAuth client ID 는 HTTP 서버에만, 헤더 없이 적습니다. 공백 없는 256자 이하, 콜백 포트는 1024 이상이어야 합니다",
+                en: "OAuth client ID is for HTTP servers without headers. Use up to 256 characters without spaces, and a callback port of 1024 or higher"
+            ));
+        }
     }
     let valid = match server.transport.as_str() {
         "stdio" => {
@@ -254,10 +283,19 @@ pub(crate) fn claude_entry(s: &McpServer) -> Value {
     if s.transport == "stdio" {
         json!({ "type": "stdio", "command": s.command, "args": s.args })
     } else {
-        json!({ "type": "http", "url": s.url })
+        let mut entry = json!({ "type": "http", "url": s.url });
+        if let Some(oauth) = &s.oauth {
+            let mut o = json!({ "clientId": oauth.client_id });
+            if let Some(port) = oauth.callback_port {
+                o["callbackPort"] = json!(port);
+            }
+            entry["oauth"] = o;
+        }
+        entry
     }
 }
 
+/// OAuth client 칸(`oauth`)은 싣지 않는다 — Claude 에만 실린다.
 pub(crate) fn codex_overrides(s: &McpServer) -> Vec<String> {
     let prefix = format!("mcp_servers.{}", s.name);
     if s.transport == "stdio" {

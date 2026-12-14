@@ -66,6 +66,7 @@ mod local_browser;
 mod local_watch;
 mod mcp;
 mod mcp_launch;
+mod mcp_requests;
 mod merge_detect;
 mod messenger;
 mod telegram;
@@ -468,6 +469,8 @@ pub fn run() {
             server::ai_proxy::push_session_blocks,
             server::ai_proxy::drop_session,
             mcp::register::mcp_status,
+            mcp_requests::mcp_requests_list,
+            mcp_requests::mcp_request_take,
             server::ai_proxy::mcp_activity,
             server::ai_proxy::mcp_tools,
             server::ai_proxy::mcp_calls,

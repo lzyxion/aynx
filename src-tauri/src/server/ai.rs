@@ -334,6 +334,8 @@ pub(crate) fn is_ai_op(op: &str) -> bool {
             | "agent_mcp_claim"
             | "ops_unseen_take"
             | "ops_approve"
+            | "mcp_requests_list"
+            | "mcp_request_take"
     )
 }
 
@@ -371,6 +373,12 @@ fn take_lang(b: &mut Value) {
 #[serde(rename_all = "camelCase")]
 struct OpId {
     operation_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct McpRequestId {
+    request_id: String,
 }
 
 #[derive(Deserialize)]
@@ -734,6 +742,11 @@ pub(crate) fn handle(op: &str, mut b: Value, plane: &Arc<AiPlane>) -> Result<Val
         "ctx_batch" => {
             let a: Batch = body(b)?;
             Ok(Value::Array(a.ops.into_iter().map(|line| apply_line(plane, line)).collect()))
+        }
+        "mcp_requests_list" => Ok(serde_json::to_value(crate::mcp_requests::list_in()).unwrap_or(Value::Null)),
+        "mcp_request_take" => {
+            let a: McpRequestId = body(b)?;
+            Ok(serde_json::to_value(crate::mcp_requests::take_in(&a.request_id)).unwrap_or(Value::Null))
         }
         "ops_reject" => {
             let a: OpId = body(b)?;

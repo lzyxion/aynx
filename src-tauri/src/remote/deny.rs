@@ -224,6 +224,8 @@ pub(crate) const ALLOW: &[&str] = &[
     // 작업안 · 감사(승인 · 대상 고치기는 REAUTH)
     "list_operations", "operation_results", "reject_operation", "test_auto_approval", "cancel_operation",
     "take_unseen_operation_results", "list_audit", "audit_runs", "audit_status",
+    // 외부 MCP 서버 등록 요청 — 꺼내기만(등록은 이어지는 `vault_store_mcp_env` · `save_settings` 와 같은 등급).
+    "mcp_requests_list", "mcp_request_take",
     // 오케스트레이션(앨범 시작 · 넓힘 · 검증 확인 · 실패 덮어쓰기 · 병합 · 영구 삭제는 REAUTH)
     "orchestration_pause", "orchestration_resume", "orchestration_stop", "orchestration_snapshot", "orchestration_run",
     "orchestration_set_task_state", "orchestration_stop_worker",

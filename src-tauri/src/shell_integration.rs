@@ -578,6 +578,7 @@ if (-not (Test-Path Function:\global:__aynx_prompt_orig)) {
 /// - 장식 파일은 `AYNX_ARGS_<에이전트>=` 줄만 읽는다(소스 · `Invoke-Expression` 없음) · `\x1f` 로 나눈다. 자리 · `--no-daemon` 규칙은 `crate::agent_args` 의 `place` · [`crate::codex_launch`] 와 같다.
 /// - PowerShell 은 함수 호출에서 `--` 를 먹는다 — `codex -- …` 는 감싸개를 거치면 그 토막이 빠진다.
 /// - 본문은 ASCII 만([`PS_SNIPPET`] 과 같다).
+/// - `claude` 하위 명령([`CLAUDE_SUBCOMMANDS`])은 장식하지 않는다 — `claude mcp login` 등은 `--mcp-config` · 추가 인자를 받지 않아 오류로 멎는다.
 const PS_AGENT_WRAPPER: &str = r#"if ($env:AYNX_STREAM -and ($env:AYNX_TILE_AGENT -or $env:AYNX_CODEX_NO_DAEMON -eq '1')) {
   function global:__aynx_agent([string]$__n, [object[]]$__a) {
     $__x = Get-Command $__n -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -591,7 +592,9 @@ const PS_AGENT_WRAPPER: &str = r#"if ($env:AYNX_STREAM -and ($env:AYNX_TILE_AGEN
         if ($__l.StartsWith($__k, [StringComparison]::Ordinal) -and $__l.Length -gt $__k.Length) { $__w = @($__l.Substring($__k.Length).Split([char]31)) }
       }
     }
-    if ($__n -eq 'claude') { $__b = $__a + $__w }
+    if ($__n -eq 'claude') {
+      if ($__a.Count -gt 0 -and @(__AYNX_CLAUDE_SUBCMDS__) -ccontains "$($__a[0])") { $__b = $__a } else { $__b = $__a + $__w }
+    }
     else {
       $__nd = $env:AYNX_CODEX_NO_DAEMON -eq '1' -and @(($__a + $__w) | Where-Object { "$_" -eq '--no-daemon' -or "$_" -eq '--remote' -or "$_" -like '--remote=*' }).Count -eq 0
       $__i = 0
@@ -607,11 +610,35 @@ const PS_AGENT_WRAPPER: &str = r#"if ($env:AYNX_STREAM -and ($env:AYNX_TILE_AGEN
   if (-not (Test-Path Function:\global:codex)) { function global:codex { __aynx_agent 'codex' $args } }
 }"#;
 
+/// 세션을 열지 않는 `claude` 하위 명령(2.1.346 의 `claude --help` 와 옛 이름) — 세 감싸개(PowerShell · Git Bash · 원격 PATH 심
+/// `crate::agent_shim`)가 첫 낱말이 이것이면 장식 없이 넘긴다. 새 하위 명령이 생기면 여기 더한다(원격 심은 판 번호도 올린다).
+pub(crate) const CLAUDE_SUBCOMMANDS: &[&str] = &[
+    "accept-program", "agents", "attach", "auth", "auto-mode", "config", "doctor", "gateway", "import", "install", "kill", "logs",
+    "mcp", "migrate-installer", "plugin", "plugins", "purge", "respawn", "rm", "setup-token", "stop", "ultrareview", "update", "upgrade",
+];
+
+const CLAUDE_SUBCMDS_SLOT: &str = "__AYNX_CLAUDE_SUBCMDS__";
+
+/// sh `case` 갈래 모양 — `mcp|auth|…`.
+pub(crate) fn with_claude_subcommands_sh(template: &str) -> String {
+    template.replace(CLAUDE_SUBCMDS_SLOT, &CLAUDE_SUBCOMMANDS.join("|"))
+}
+
+fn ps_agent_wrapper() -> String {
+    let list: Vec<String> = CLAUDE_SUBCOMMANDS.iter().map(|s| format!("'{s}'")).collect();
+    PS_AGENT_WRAPPER.replace(CLAUDE_SUBCMDS_SLOT, &list.join(","))
+}
+
+fn gitbash_agent_wrapper() -> String {
+    with_claude_subcommands_sh(GITBASH_AGENT_WRAPPER)
+}
+
 fn ps_snippet_file() -> String {
-    let mut out = String::with_capacity(PS_SNIPPET.len() + PS_AGENT_WRAPPER.len() + 2);
+    let wrapper = ps_agent_wrapper();
+    let mut out = String::with_capacity(PS_SNIPPET.len() + wrapper.len() + 2);
     out.push_str(PS_SNIPPET);
     out.push('\n');
-    out.push_str(PS_AGENT_WRAPPER);
+    out.push_str(&wrapper);
     out.push('\n');
     out
 }
@@ -736,7 +763,7 @@ const GITBASH_RC_HEAD: &str = "# aynx shell integration for Git Bash (v5) - gene
 /// `cygpath` 는 부르지 않는다 — 프롬프트마다 프로세스가 뜬다.
 const GITBASH_RC_TAIL: &str = "__aynx_cwd(){ local p=$PWD; case $p in /[A-Za-z]/*|/[A-Za-z]) p=\"/${p:1:1}:${p:2}\";; esac; if [ -n \"$TMUX\" ]; then printf '\\033Ptmux;\\033\\033]7;file://localhost%s\\007\\033\\\\' \"$p\"; else printf '\\033]7;file://localhost%s\\007' \"$p\"; fi; }\n";
 
-/// Git Bash rc 끝의 bash 감싸개 — [`PS_AGENT_WRAPPER`] 와 같은 규칙(조건 · 사용자 함수 존중 · `AYNX_ARGS_<에이전트>=` 줄만 읽고 소스 · `eval` 없음 · 자리 · `--no-daemon`).
+/// Git Bash rc 끝의 bash 감싸개 — [`PS_AGENT_WRAPPER`] 와 같은 규칙(조건 · 사용자 함수 존중 · `claude` 하위 명령 그대로 · `AYNX_ARGS_<에이전트>=` 줄만 읽고 소스 · `eval` 없음 · 자리 · `--no-daemon`).
 /// `function codex { … }` 꼴로 쓴다 — `codex(){` 꼴은 사용자의 `alias codex=…` 가 정의 줄에서 먼저 풀려 깨진다. `!` 를 쓰지 않는다([`SNIPPET`] 과 같다).
 /// WSL 에는 걸지 않는다 — 윈도우 쪽 `AYNX_*` 가 배포판 안으로 건너가지 않는다(WSLENV 를 쓰지 않는다).
 /// 원격 서버의 codex 가 `--no-daemon` 을 모르는 옛 판이면 그 실행이 인자 오류로 멎는다(설정 `[ai] codex_no_daemon` 을 끄면 표식이 빠진다).
@@ -751,6 +778,7 @@ const GITBASH_AGENT_WRAPPER: &str = r#"function __aynx_agent {
     [ -n "$__v" ] && IFS=$'\037' read -r -a __w <<< "$__v"
   fi
   if [ "$__n" = claude ]; then
+    case ${1-} in __AYNX_CLAUDE_SUBCMDS__) command claude "$@"; return ;; esac
     command claude "$@" "${__w[@]}"
     return
   fi
@@ -787,7 +815,7 @@ fn gitbash_rc_body(dir_in_msys: &str) -> String {
     out.push_str(&snippet);
     out.push('\n');
     out.push_str(GITBASH_RC_TAIL);
-    out.push_str(GITBASH_AGENT_WRAPPER);
+    out.push_str(&gitbash_agent_wrapper());
     out
 }
 

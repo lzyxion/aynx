@@ -12,6 +12,7 @@
     secretDrafts,
     secretRefs,
     secretVaultKey,
+    oauthPortOk,
     toggleAgentIn,
     type SecretDraft,
   } from "$lib/settings/model/mcp-server-form";
@@ -55,6 +56,8 @@
   let command = $state(initial?.command ?? "");
   let args = $state<string[]>([...(initial?.args ?? [])]);
   let url = $state(initial?.url ?? "");
+  let oauthClientId = $state(initial?.oauth?.client_id ?? "");
+  let oauthCallbackPort = $state(initial?.oauth?.callback_port === undefined ? "" : String(initial.oauth.callback_port));
   let projectId = $state(initial?.project_id ?? "");
   let env = $state<SecretDraft[]>(secretDrafts(initial?.env));
   let headers = $state<SecretDraft[]>(secretDrafts(initial?.headers));
@@ -114,8 +117,13 @@
 
   async function submit() {
     if (cannotSubmit) return;
+    // 숫자가 아닌 포트는 JSON 에서 null 이 되어 조용히 빠진다 — 여기서 먼저 막는다
+    if (transport === "http" && oauthClientId.trim() && !oauthPortOk(oauthCallbackPort)) {
+      error = t("settings.ai.external.oauth_port_invalid");
+      return;
+    }
     const next = buildServer(
-      { name, enabled, agents, projectId, transport, command, args, url, secrets, sideChat },
+      { name, enabled, agents, projectId, transport, command, args, url, secrets, sideChat, oauthClientId, oauthCallbackPort },
       initial,
       agentsChanged,
     );
@@ -214,6 +222,14 @@
       {:else}
         <label class="field-label" for="ai-mcp-url">{t("settings.ai.external.url")}</label>
         <input id="ai-mcp-url" bind:value={url} disabled={busy} autocomplete="off" spellcheck="false" placeholder="https://…" />
+
+        <TipName id="ai-mcp-oauth" label={t("settings.ai.external.oauth")} tip={t("settings.ai.external.oauth_tip")} />
+        <div class="field oauth-row" role="group" aria-labelledby="ai-mcp-oauth-label">
+          <input id="ai-mcp-oauth-client" bind:value={oauthClientId} disabled={busy} autocomplete="off" spellcheck="false" maxlength={256}
+            aria-label={t("settings.ai.external.oauth_client")} placeholder={t("settings.ai.external.oauth_client")} />
+          <input id="ai-mcp-oauth-port" bind:value={oauthCallbackPort} disabled={busy} autocomplete="off" spellcheck="false" inputmode="numeric" maxlength={5}
+            aria-label={t("settings.ai.external.oauth_port")} placeholder={t("settings.ai.external.oauth_port")} />
+        </div>
       {/if}
 
       <TipName id={transport === "stdio" ? "ai-mcp-env" : "ai-mcp-headers"}
@@ -296,6 +312,8 @@
   }
 
   .env-list { display: grid; gap: var(--space-1); }
+  .oauth-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9em); gap: var(--space-1); }
+  .oauth-row input { min-width: 0; width: 100%; }
   .env-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; align-items: center; gap: var(--space-1); }
   .env-row input { min-width: 0; width: 100%; }
   .fields .env-consent { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); white-space: normal; }

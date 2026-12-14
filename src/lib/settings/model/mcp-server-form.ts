@@ -120,6 +120,9 @@ export function buildServer(
     url: string;
     secrets: SecretDraft[];
     sideChat?: boolean;
+    /** HTTP 만 · 빈 칸이면 OAuth 칸을 싣지 않는다 */
+    oauthClientId?: string;
+    oauthCallbackPort?: string;
   },
   initial: AiMcpServer | null,
   agentsChanged: boolean,
@@ -128,9 +131,28 @@ export function buildServer(
   const agents = selectedAgents === undefined ? {} : { agents: [...selectedAgents] };
   const scope = f.projectId ? { project_id: f.projectId } : {};
   const side = sideChatFields(f.sideChat);
+  const oauth = oauthFields(f.oauthClientId, f.oauthCallbackPort);
   return f.transport === "stdio"
     ? { name: f.name.trim(), enabled: f.enabled, ...agents, ...scope, transport: f.transport, command: f.command.trim(), args: [...f.args], env: secretRefs(f.secrets), ...side }
-    : { name: f.name.trim(), enabled: f.enabled, ...agents, ...scope, transport: f.transport, url: f.url.trim(), headers: secretRefs(f.secrets), ...side };
+    : { name: f.name.trim(), enabled: f.enabled, ...agents, ...scope, transport: f.transport, url: f.url.trim(), headers: secretRefs(f.secrets), ...oauth, ...side };
+}
+
+/** 빈 칸(포트 없음) 또는 1024–65535 정수 */
+export function oauthPortOk(text: string): boolean {
+  const v = text.trim();
+  if (!v) return true;
+  if (!/^\d{1,5}$/.test(v)) return false;
+  const n = Number(v);
+  return n >= 1024 && n <= 65535;
+}
+
+/** 포트는 정수로만 싣는다 — 숫자가 아니면 그대로 넘겨 Rust 검사(`agentMcpValidate`)가 거절하게 둔다 */
+export function oauthFields(clientId: string | undefined, callbackPort: string | undefined): Pick<AiMcpServer, "oauth"> {
+  const id = (clientId ?? "").trim();
+  if (!id) return {};
+  const portText = (callbackPort ?? "").trim();
+  if (!portText) return { oauth: { client_id: id } };
+  return { oauth: { client_id: id, callback_port: Number(portText) } };
 }
 
 /** 이름 중복은 같은 범위 안에서만 본다 */

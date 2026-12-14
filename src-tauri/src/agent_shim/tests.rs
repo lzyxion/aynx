@@ -252,6 +252,11 @@ fn real_sh_adds_the_aynx_session_tools_and_exports_the_token_only_to_codex() {
     want.extend(words.claude.iter().cloned());
     assert_eq!(run.args, Some(want));
     assert_eq!(run.token, None, "Claude 에는 토큰 환경이 없다");
+    // 하위 명령은 `--mcp-config` · 추가 인자를 받지 않는다 — 그대로 넘긴다(`claude mcp login` 이 인자 오류로 멎던 것).
+    for (i, args) in [&["mcp", "login", "x"][..], &["auth", "status"][..], &["update"][..]].iter().enumerate() {
+        let run = run_shim(&format!("mcp-claude-sub{i}"), "claude", args, Some(&file), Some("s-1"), true).unwrap();
+        assert_eq!(run.args, Some(args.iter().map(|s| s.to_string()).collect()), "claude {args:?}");
+    }
     for (i, args) in [&["resume", "abc"][..], &[][..], &["--no-daemon", "x"][..]].iter().enumerate() {
         let run = run_shim(&format!("mcp-codex{i}"), "codex", args, Some(&file), Some("s-1"), true).unwrap();
         let mut extra: Vec<String> = vec!["--model".into(), "o3".into()];

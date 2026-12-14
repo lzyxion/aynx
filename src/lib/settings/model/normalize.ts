@@ -179,6 +179,7 @@ export function cloneSettings(s: AppSettings): AppSettings {
         agents: server.agents ? [...server.agents] : undefined,
         env: server.env?.map((entry) => ({ name: entry.name, secret_ref: entry.secret_ref })),
         headers: server.headers?.map((entry) => ({ name: entry.name, secret_ref: entry.secret_ref })),
+        ...(server.oauth ? { oauth: { ...server.oauth } } : {}),
       })),
       disabled_agents: s.ai.disabled_agents ? [...s.ai.disabled_agents] : undefined,
     },
@@ -652,10 +653,21 @@ export function normalizeMcpServers(raw: unknown): AiMcpServer[] | undefined {
       if (server.args !== undefined && (!Array.isArray(server.args) || !server.args.every((v) => typeof v === "string"))) continue;
       servers.push({ name: server.name, enabled: server.enabled, ...agents, ...scoped, transport: "stdio", command: server.command, args: [...(server.args ?? [])], ...side });
     } else if (server.transport === "http" && typeof server.url === "string") {
-      servers.push({ name: server.name, enabled: server.enabled, ...agents, ...scoped, ...headers, transport: "http", url: server.url, ...side });
+      const oauth = mcpOAuth(server.oauth);
+      servers.push({ name: server.name, enabled: server.enabled, ...agents, ...scoped, ...headers, transport: "http", url: server.url, ...(oauth ? { oauth } : {}), ...side });
     }
   }
   return servers.length > 0 ? servers : undefined;
+}
+
+/** 모양이 틀린 OAuth 칸은 서버를 버리지 않고 칸만 뺀다 */
+function mcpOAuth(raw: unknown): AiMcpServer["oauth"] {
+  if (!raw || typeof raw !== "object") return undefined;
+  const o = raw as { client_id?: unknown; callback_port?: unknown };
+  if (typeof o.client_id !== "string" || o.client_id === "") return undefined;
+  const port = o.callback_port;
+  if (port !== undefined && !(typeof port === "number" && Number.isInteger(port))) return undefined;
+  return port === undefined ? { client_id: o.client_id } : { client_id: o.client_id, callback_port: port };
 }
 
 /** 키 순서는 따지지 않고 서버 · 인자 순서와 값은 따진다 */
@@ -669,6 +681,7 @@ function sameMcpServers(a: AiMcpServer[] | null | undefined, b: AiMcpServer[] | 
       (server.headers ?? []).length === (other.headers ?? []).length && (server.headers ?? []).every((entry, index) => entry.name === other.headers?.[index]?.name && entry.secret_ref === other.headers?.[index]?.secret_ref) &&
       server.command === other.command && server.url === other.url && sameStringList(server.args ?? [], other.args ?? []) &&
       !!server.side_chat === !!other.side_chat &&
+      server.oauth?.client_id === other.oauth?.client_id && server.oauth?.callback_port === other.oauth?.callback_port &&
       sameStringList(server.agents ?? DEFAULT_AGENTS, other.agents ?? DEFAULT_AGENTS);
   });
 }

@@ -35,7 +35,7 @@ import {
   type TintToken,
 } from "$lib/dynamic-color";
 import type { ITheme } from "@xterm/xterm";
-import type { AppSettings, AutomationPrefs } from "./schema";
+import type { AiMcpServer, AppSettings, AutomationPrefs } from "./schema";
 import { parseLaunchForm, type AiLaunchForm } from "$lib/ai-launch-pick";
 import { known } from "$lib/settings-codec";
 import {
@@ -478,6 +478,19 @@ export async function replaceTermPresetAndSave(gone: string, next: string | unde
   } catch (e) {
     throw new Error(describeError(e));
   }
+  emitSettingsSaved();
+}
+
+/** 등록 요청 카드의 [등록] — 다른 미저장 편집을 싣지 않게 `saved` 사본에 서버 한 줄만 더해 저장한다 */
+export async function addMcpServerAndSave(server: AiMcpServer): Promise<void> {
+  const snapshot = cloneSettings(settings.saved);
+  snapshot.ai.mcp_servers = [...(snapshot.ai.mcp_servers ?? []), server];
+  try {
+    settings.saved = await sendSnapshot(snapshot, (payload) => invoke("save_settings", { settings: payload }));
+  } catch (e) {
+    throw new Error(describeError(e));
+  }
+  settings.current.ai.mcp_servers = [...(settings.current.ai.mcp_servers ?? []), server];
   emitSettingsSaved();
 }
 

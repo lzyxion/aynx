@@ -73,7 +73,8 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
    돌려주는 op 는 없다.** 가림막을 걷는 것이 곧 볼트를 여는 것이다. 헤드리스 위임은 `vault_passphrase` 를 켠 호스트만 볼트를 쓴다.
    **위임 · AI 권한 · 앨범의 범위는 사람만 정한다** — Tauri 명령뿐이고 MCP 에는 바꾸는 도구가 없다. `vault.rs` · `orchestration/` → [전문 2](docs/invariants.md#inv-2)
 3. 예외 하나 — **외부 MCP 서버 환경변수(볼트 `mcp_env`)** 는 볼트가 열려 있는 동안 같은 계정의 프로세스에 노출된다고 본다(알고 받은 한계).
-   디스크 · 설정 파일 · 프런트 · MCP RPC 에는 값이 없다. → [전문 3](docs/invariants.md#inv-3)
+   디스크 · 설정 파일 · 프런트 · MCP RPC 에는 값이 없다. 에이전트는 외부 MCP 서버 등록을 **요청만** 하고(이름만 · 값 없음) 등록은 그 타일 카드의 사람
+   [등록]뿐이다. `mcp_requests.rs` → [전문 3](docs/invariants.md#inv-3)
 4. **앱은 사용자가 명시적으로 위임한 범위 안에서만 실행한다** — 그 자리 사람 승인, 또는 **범위 · 한도가 명시된** 사전 정책. 원시
    `send_command` 는 만들지 않는다 · **AI 문자열→PTY 길은 없다** · AI 는 자기 실행을 **자가 승인 못 한다**(승인 등급 프레임은
    `approve_operation` 하나). 메신저 다리와 사이드 채팅 · 채팅 타일 권한 답의 범위도 이 절이 정한다.

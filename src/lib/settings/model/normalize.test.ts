@@ -851,6 +851,16 @@ describe("외부 MCP 서버의 사이드 채팅 칸 (2026-10-25)", () => {
     expect(normalizeMcpServers([{ ...http, side_chat: true }])?.[0]).not.toHaveProperty("side_chat_no_ask");
   });
 
+  it("OAuth 칸 — HTTP 의 올바른 모양만 남기고, 틀린 칸은 서버째 버리지 않는다", () => {
+    const oauth = { client_id: "client-123", callback_port: 8765 };
+    expect(normalizeMcpServers([{ ...http, oauth }])?.[0]).toMatchObject({ oauth });
+    expect(normalizeMcpServers([{ ...http, oauth: { client_id: "c" } }])?.[0]?.oauth).toEqual({ client_id: "c" });
+    const [bad] = normalizeMcpServers([{ ...http, oauth: { client_id: 1 } }]) ?? [];
+    expect(bad).toMatchObject({ name: "web" });
+    expect(bad).not.toHaveProperty("oauth");
+    expect(normalizeMcpServers([{ ...stdio, oauth }])?.[0]).not.toHaveProperty("oauth");
+  });
+
   it("불리언이 아니거나 거짓이면 버린다", () => {
     const [server] = normalizeMcpServers([{ ...stdio, side_chat: "yes", side_chat_no_ask: 1 }]) ?? [];
     expect(server).not.toHaveProperty("side_chat");

@@ -15,6 +15,7 @@ import { showNotice } from "$lib/app/notice";
 import { startAutoApprove } from "$lib/app/auto-approve.svelte.js";
 import { startPendingPlans } from "$lib/app/pending-plans.svelte.js";
 import { startPlanTiles } from "$lib/app/plan-tiles.svelte.js";
+import { startMcpRequests } from "$lib/app/mcp-requests.svelte.js";
 import { openPlans, openPlansAt, setPlansView } from "$lib/app/plans.svelte.js";
 import { openRunInHistory } from "$lib/app/run-history.svelte.js";
 import { loadUserTermThemes } from "$lib/app/term-themes.svelte.js";
@@ -175,6 +176,7 @@ export async function boot(): Promise<void> {
   // 보조(분리) 창은 목록만 읽는다 — 그 창 타일의 승인 카드가 본다(OS 알림 · 메신저 · 첫 시드 알림 없음)
   startPendingPlans({ quiet: !(isMainWindow || isRemote) });
   startPlanTiles();
+  startMcpRequests();
   if (isMainWindow || isRemote) startOperationNotify({ remote: isRemote });
   // 원격 기기 페어링 [허용] 은 메인 PC 주 창의 사람만 — 관문은 주 창에만 이벤트를 보낸다
   if (isMainWindow) startRemotePair();

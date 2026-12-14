@@ -477,8 +477,12 @@ fn tools_list_has_all_tools_with_schemas() {
         let c = names(&coordinator, false);
         let tile = Caller::Tile { stream: "tile-x".into() };
         // (오케스트레이션 탭 2단계 6절) 타일은 맡긴 저장소 유무와 무관하게 전역과 같은 목록(조율 · 타일 도구 없음).
-        assert_eq!(names(&tile, false), g, "타일 = 전역 ({db:?})");
-        assert_eq!(names(&tile, true), g, "타일 = 전역 — 조율 도구 없음 ({db:?})");
+        // 타일에는 등록 요청 하나가 더 붙는다(2026-12-14 — 카드가 설 타일이 있는 호출자만).
+        let mut tg = g.clone();
+        tg.push(crate::mcp_requests::TOOL.to_string());
+        assert_eq!(names(&tile, false), tg, "타일 = 전역 + 등록 요청 ({db:?})");
+        assert_eq!(names(&tile, true), tg, "타일 = 전역 + 등록 요청 — 조율 도구 없음 ({db:?})");
+        assert!(!g.iter().any(|n| n == crate::mcp_requests::TOOL), "전역 토큰에는 등록 요청이 없다");
         assert_eq!(g, tools_list_result_for(db)["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>(), "{db:?}");
         assert_eq!(&c[..g.len()], &g[..], "조정자 = 전역과 같은 목록 + 타일 도구 + 조율 도구 ({db:?})");
         // (3차 6단계) worktree 셋을 걷어 15 → 12.
@@ -3333,7 +3337,13 @@ mod db_tools {
             delegation(&[(&schema, DbAiLevel::Schema), (&read, DbAiLevel::Read)]),
             delegation(&[(&read, DbAiLevel::Approve)]),
         ] {
-            assert_eq!(call_as(&tile, &fake, &d, list.clone()), call_as(&Caller::Global, &fake, &d, list.clone()), "같은 목록");
+            let tools = |c: &Caller| -> Vec<Value> {
+                let v = call_as(c, &fake, &d, list.clone());
+                let mut t = v["result"]["tools"].as_array().unwrap().clone();
+                t.retain(|x| x["name"] != crate::mcp_requests::TOOL);
+                t
+            };
+            assert_eq!(tools(&tile), tools(&Caller::Global), "같은 목록(타일의 등록 요청 하나 빼고)");
             for (name, args) in [
                 ("list_db_connections", json!({})),
                 ("db_query", json!({ "connId": schema.id, "sql": "SELECT 1" })),

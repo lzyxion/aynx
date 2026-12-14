@@ -1077,8 +1077,11 @@ fn agent_wrappers_stand_only_in_an_aynx_tile() {
     let nd = crate::tile_env::NO_DAEMON_ENV;
     let tile = crate::tile_env::TILE_AGENT_ENV;
     // PowerShell — 스트림 + (장식 파일 또는 no-daemon 표식) · claude 는 장식 파일이 있을 때만 · 사용자 함수는 건드리지 않는다 · 파일 끝
-    assert!(PS_AGENT_WRAPPER.is_ascii());
-    assert!(PS_AGENT_WRAPPER.starts_with(&format!(
+    let ps = ps_agent_wrapper();
+    let gb = gitbash_agent_wrapper();
+    assert!(ps.is_ascii());
+    assert!(!ps.contains("__AYNX_") && !gb.contains("__AYNX_"), "자리표가 모두 찼다");
+    assert!(ps.starts_with(&format!(
         r"if ($env:AYNX_STREAM -and ($env:{tile} -or $env:{nd} -eq '1'))"
     )));
     for needle in [
@@ -1094,11 +1097,11 @@ fn agent_wrappers_stand_only_in_an_aynx_tile() {
         format!(r"if ($env:{tile} -and -not (Test-Path Function:\global:claude))"),
         r"if (-not (Test-Path Function:\global:codex))".to_string(),
     ] {
-        assert!(PS_AGENT_WRAPPER.contains(&needle), "{needle}");
+        assert!(ps.contains(&needle), "{needle}");
     }
-    assert!(!PS_AGENT_WRAPPER.contains("Invoke-Expression") && !PS_AGENT_WRAPPER.contains("iex "), "장식 파일을 실행하지 않는다");
+    assert!(!ps.contains("Invoke-Expression") && !ps.contains("iex "), "장식 파일을 실행하지 않는다");
     let file = ps_snippet_file();
-    assert!(file.ends_with(&format!("{PS_AGENT_WRAPPER}\n")));
+    assert!(file.ends_with(&format!("{ps}\n")));
     assert!(file.starts_with(PS_SNIPPET));
     // Git Bash — 같은 규칙 · rc 의 맨 끝 · `!` · eval · 소스 없음 · alias 에 안전한 `function` 꼴
     for needle in [
@@ -1110,13 +1113,13 @@ fn agent_wrappers_stand_only_in_an_aynx_tile() {
         "resume|fork)".to_string(),
         "IFS=$'\\037' read -r -a __w".to_string(),
     ] {
-        assert!(GITBASH_AGENT_WRAPPER.contains(&needle), "{needle}");
+        assert!(gb.contains(&needle), "{needle}");
     }
-    assert!(!GITBASH_AGENT_WRAPPER.contains("codex()") && !GITBASH_AGENT_WRAPPER.contains("claude()"));
-    assert!(!GITBASH_AGENT_WRAPPER.contains('!'));
-    assert!(!GITBASH_AGENT_WRAPPER.contains("eval") && !GITBASH_AGENT_WRAPPER.contains(". \"$AYNX_TILE_AGENT\""));
+    assert!(!gb.contains("codex()") && !gb.contains("claude()"));
+    assert!(!gb.contains('!'));
+    assert!(!gb.contains("eval") && !gb.contains(". \"$AYNX_TILE_AGENT\""));
     let rc = gitbash_rc_body("/c/x");
-    assert!(rc.ends_with(GITBASH_AGENT_WRAPPER));
+    assert!(rc.ends_with(&gb));
     assert!(rc.find("__aynx_cwd(){").unwrap() < rc.find("__aynx_agent_wrap").unwrap());
     // 공용 스니펫(원격·WSL)은 v6 부터 프롬프트마다 표식을 보는 자기 `codex` 감싸개를 가진다 — 장식 파일은 모른다(원격은 PATH 심
     // `crate::agent_shim` · WSL 에는 표식이 건너가지 않는다). rc 몫과 이름이 겹치지 않는다(rc 는 제 정의 함수를 `unset -f` 한다).
@@ -1156,7 +1159,7 @@ fn powershell_agent_wrapper_inserts_tile_words_and_no_daemon() {
         let tile = agent_tile_file(&dir);
         let path_var = format!("{};{}", dir.display(), std::env::var("PATH").unwrap_or_default());
         let script = format!(
-            "[Console]::OutputEncoding = [Text.Encoding]::UTF8; {}; codex resume abc; codex --remote ws://x; codex fork --no-daemon z; claude --resume q; (Test-Path Function:\\global:claude)",
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8; {}; codex resume abc; codex --remote ws://x; codex fork --no-daemon z; claude --resume q; claude mcp login x; (Test-Path Function:\\global:claude)",
             ps_dot_source(&path.to_string_lossy())
         );
         for exe in ["pwsh.exe", "powershell.exe"] {
@@ -1193,6 +1196,7 @@ fn powershell_agent_wrapper_inserts_tile_words_and_no_daemon() {
                     "ARGS:-c|mcp_servers.x.args=['a b','c']|--model|o3|--remote|ws://x",
                     "ARGS:fork|--no-daemon|-c|mcp_servers.x.args=['a b','c']|--model|o3|z",
                     "ARGS:--resume|q|--model|opus 5|--mcp-config|C:/tmp/it's 설정.json",
+                    "ARGS:mcp|login|x",
                     "True",
                 ],
                 "{exe}: {on:?}"
@@ -1201,7 +1205,7 @@ fn powershell_agent_wrapper_inserts_tile_words_and_no_daemon() {
             let nd_only = run(None, true).unwrap_or_default();
             assert_eq!(
                 lines(&nd_only),
-                ["ARGS:resume|--no-daemon|abc", "ARGS:--remote|ws://x", "ARGS:fork|--no-daemon|z", "ARGS:--resume|q", "False"],
+                ["ARGS:resume|--no-daemon|abc", "ARGS:--remote|ws://x", "ARGS:fork|--no-daemon|z", "ARGS:--resume|q", "ARGS:mcp|login|x", "False"],
                 "{exe} 표식만: {nd_only:?}"
             );
             // 경로는 있는데 파일이 없다 — 그대로(표식이 없으면 `--no-daemon` 도 없다).
@@ -1229,13 +1233,13 @@ fn gitbash_agent_wrapper_inserts_tile_words_and_no_daemon() {
         return;
     };
     let fake = b"#!/bin/sh\nIFS='|'; echo \"ARGS:$*\"\n";
-    let ok = std::fs::write(dir.join("wrap.sh"), GITBASH_AGENT_WRAPPER.as_bytes()).is_ok()
+    let ok = std::fs::write(dir.join("wrap.sh"), gitbash_agent_wrapper().as_bytes()).is_ok()
         && std::fs::write(dir.join("codex"), fake).is_ok()
         && std::fs::write(dir.join("claude"), fake).is_ok();
     if ok {
         let tile = agent_tile_file(&dir);
         let script = format!(
-            "PATH='{dir_in_msys}':$PATH; . '{dir_in_msys}/wrap.sh'; codex resume abc; codex --remote=unix://; codex fork --no-daemon z; claude --resume q; type -t claude"
+            "PATH='{dir_in_msys}':$PATH; . '{dir_in_msys}/wrap.sh'; codex resume abc; codex --remote=unix://; codex fork --no-daemon z; claude --resume q; claude mcp login x; type -t claude"
         );
         let run = |tile_file: Option<&Path>, marked: bool| {
             let mut c = std::process::Command::new(GIT_BASH);
@@ -1260,6 +1264,7 @@ fn gitbash_agent_wrapper_inserts_tile_words_and_no_daemon() {
                     "ARGS:-c|mcp_servers.x.args=['a b','c']|--model|o3|--remote=unix://",
                     "ARGS:fork|--no-daemon|-c|mcp_servers.x.args=['a b','c']|--model|o3|z",
                     "ARGS:--resume|q|--model|opus 5|--mcp-config|C:/tmp/it's 설정.json",
+                    "ARGS:mcp|login|x",
                     "function"
                 ],
                 "{on:?}"
@@ -1269,7 +1274,7 @@ fn gitbash_agent_wrapper_inserts_tile_words_and_no_daemon() {
             let lines: Vec<&str> = nd_only.lines().map(str::trim).collect();
             assert_eq!(
                 lines,
-                ["ARGS:resume|--no-daemon|abc", "ARGS:--remote=unix://", "ARGS:fork|--no-daemon|z", "ARGS:--resume|q", "file"],
+                ["ARGS:resume|--no-daemon|abc", "ARGS:--remote=unix://", "ARGS:fork|--no-daemon|z", "ARGS:--resume|q", "ARGS:mcp|login|x", "file"],
                 "표식만: {nd_only:?}"
             );
             // 둘 다 없음 = 함수 없음.

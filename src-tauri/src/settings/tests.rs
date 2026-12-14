@@ -129,6 +129,7 @@ fn sample() -> AppSettings {
                 args: vec!["@playwright/mcp@latest".to_string()],
                 url: None,
                 side_chat: true,
+                oauth: None,
                 legacy_no_ask: None,
             }],
             args: BTreeMap::from([

@@ -64,6 +64,8 @@
   import ChatTileReviewCard from "$lib/chat-tile/ChatTileReviewCard.svelte";
   import ChatTilePlanReview from "$lib/chat-tile/ChatTilePlanReview.svelte";
   import { tilePlans } from "$lib/app/plan-tiles.svelte.js";
+  import ChatTileMcpRequest from "$lib/chat-tile/ChatTileMcpRequest.svelte";
+  import { tileMcpRequests } from "$lib/app/mcp-requests.svelte.js";
   import { veilVisible } from "$lib/app/veil.svelte.js";
   import ChatTileGoalCard from "$lib/chat-tile/ChatTileGoalCard.svelte";
   import ChatTileGoalBar from "$lib/chat-tile/ChatTileGoalBar.svelte";
@@ -300,8 +302,12 @@
   /** 이 타일이 낸 작업안의 승인 카드 — 대기하는 동안 대화 맨 끝(끼워 넣은 글 뒤에도)에 붙어 AI 가 말을 더 써도 아래에 남는다 · 가림막 아래에는 없다 */
   const PLAN_ROW = "plan-review";
   const planOps = $derived(tilePlans(target.paneId));
+  /** 이 타일이 낸 MCP 서버 등록 요청 카드 — 작업안 카드와 같은 꼬리 자리 · 가림막 아래에는 없다 */
+  const MCP_REQUEST_ROW = "mcp-request";
+  const mcpReqs = $derived(tileMcpRequests(target.paneId));
   const rows = $derived.by<LiveRow[]>(() => {
     const plan: LiveRow[] = planOps.length > 0 && !veilVisible() ? [{ key: PLAN_ROW, item: null }] : [];
+    if (mcpReqs.length > 0 && !veilVisible()) plan.push({ key: MCP_REQUEST_ROW, item: null });
     if (!st) return plan;
     const out = tailRows(st);
     if (live?.rewindAsk) out.push({ key: REWIND_ROW, item: null });
@@ -1640,6 +1646,8 @@
   {@const e = byKey.get(key)}
   {#if key === PLAN_ROW}
     <ChatTilePlanReview ops={planOps} touch={phone} keys={planKeys} keyBlocked={cardKeyBlocked} bind:collapsed={planCollapsed} />
+  {:else if key === MCP_REQUEST_ROW}
+    <ChatTileMcpRequest reqs={mcpReqs} touch={phone} />
   {:else if reviewOpen && key === `${REVIEW_ROW}-${reviewOpen.gen}`}
     <ChatTileReviewCard
       draft={reviewOpen.draft}
