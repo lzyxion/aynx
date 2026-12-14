@@ -96,18 +96,18 @@ English · [한국어](features.ko.md)
 ![An approval card: the AI's summary, the app's own analysis of each statement, and the row limit](images/features/approval.png)
 
 **Orchestration**
-- The Orchestration tab is a library of **albums** (runs), each with **tracks** (tasks), grouped into a **studio** per repository. **Artists** are permission-free profiles (name, CLI, model, instructions).
-- The library shows a card for each studio, **Recent** albums (those in progress first) and the album list, as square cover cards or rows.
-- Start an album with **New album**: choose the repository, the artists and their permission grades, the acceptance rule, the verification command and the limits, then send the first message.
-  You can also fork an AI tile's conversation into a new album.
+- An **album** (run) splits a job into **tracks** (tasks) in one repository. **Artists** are permission-free profiles (name, CLI, model, instructions) kept in Settings › Artists.
+- There is no album list. The producer's row in past conversations carries a mark (running, awaiting approval, paused, ready to merge) until the album is merged or cleaned up, and opening it brings the album back with its progress pane.
+- Start an album from a chat tile: type `/album <goal>`, optionally with `@artist` mentions. That chat turns into the album's producer in the same spot, and an album progress pane opens beside it.
+  The repository is the conversation's folder, and the lineup, verification command and limits carry over from the last album in that repository. A terminal AI tile can do the same through **Hand off to an album**.
 - The **producer** is a read-only chat that coordinates the album. Artists run headless in their own git worktrees; reviewer artists only read the reported commit and give a verdict.
+- The progress pane is the album's only screen: the album head, a track table with each track's status and progress, and a transport bar while the album runs (the track playing now, pause, resume, stop, and a bell for what needs you). Click a track to follow it inside the pane.
+- Artists follow the producer chat's permission mode and your own CLI permission rules. Anything outside that waits for your approval card in the progress pane: **Allow once**, **Allow for this album** or **Deny**.
 - Accepted tracks are squashed onto an integration ref; the verification command runs before acceptance, either after you
   confirm it or inside an auto-run scope you turned on.
 - After an album ends, **Clean up** opens a window where you pick which work folders to delete, beside a read-only branch graph.
-  Finished albums move to the **archive**, where they can be restored as finished records or deleted forever.
-- Only a person can start an album or widen its permissions — no AI or MCP path exists. **Merging into main happens only through a person's Merge button or auto-merge a person turned on for that album — no AI or MCP path exists, and nothing is pushed.**
-
-![New album: the producer chat on the left, the studio, artists, permissions and verification on the right](images/features/orchestration.png)
+- Only a person can start an album, widen its permissions or answer an artist's approval card — no AI or MCP path exists. **Merging into main happens only through a person's Merge button or auto-merge a person turned on for that album — no AI or MCP path exists, and nothing is pushed.**
+  If the album changed AI config files (`.claude/`, `.codex/`, `.mcp.json`, `AGENTS.md` and the like), the Merge dialog warns you and auto-merge stops.
 
 **Remote web client**
 - Open the app from another PC or a phone browser inside your Tailscale tailnet. The app listens on `127.0.0.1` only;

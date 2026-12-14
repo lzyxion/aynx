@@ -356,10 +356,9 @@
     { id: "new-workspace", key: "app.workspaces.new" },
     { id: "rename-workspace", key: "app.workspaces.edit" },
     { id: "delete-workspace", key: "app.workspaces.delete" },
-    // 오케스트레이션 — 키바인딩 없음(id 결정은 사용자 몫)
-    { id: "orchestration-start", key: "orch.start.openAiTile" },
-    { id: "orchestration-board", key: "orch.palette.board" },
     { id: "open-local-server", key: "commands.palette.action.openLocalServer" },
+    // 자동 정리가 남긴 앨범 작업 폴더 — 남은 것이 없으면 토스트만
+    { id: "album-leftover-cleanup", key: "commands.palette.action.albumLeftovers" },
   ];
 
   /** 영문 id 도 훑는다 — 한국어 화면에서도 `>set` 이 "설정 열기" 를 찾게(팔레트를 치는 손은 대개 영문 자판이다) */

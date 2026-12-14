@@ -1,5 +1,5 @@
 <script lang="ts">
-  // **완료되면 자동 병합** 칸 — [새 앨범] · [앨범 권한]의 검증 칸 아래. 검증 명령이 없으면 꺼진 채 비활성(서버도 `no-verify-command` 로 거절한다).
+  // **완료되면 자동 병합** 칸 — [앨범 권한]의 검증 칸 바로 아래(꺼진 때의 안내가 "위 검증 명령 칸" 을 가리킨다). 검증 명령이 없으면 꺼진 채 비활성(서버도 `no-verify-command` 로 거절한다).
   import { t } from "$lib/i18n/i18n.svelte.js";
   import Toggle from "$lib/Toggle.svelte";
 

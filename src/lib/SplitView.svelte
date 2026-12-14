@@ -9,7 +9,7 @@
     base = FULL_RECT,
   }: {
     root: PaneNode;
-    /** 오케스트레이션 탭은 재생 막대 띠를 뺀 캔버스 — 상자(`pane/boxes.ts` 의 `tabCanvas`)와 같은 값이어야 한다 */
+    /** 상자(`pane/boxes.ts` 의 `tabCanvas`)와 같은 값이어야 한다 */
     base?: Rect;
   } = $props();
 

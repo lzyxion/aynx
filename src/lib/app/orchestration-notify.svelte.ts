@@ -8,8 +8,10 @@ import { t } from "$lib/i18n/i18n.svelte.js";
 import { toast } from "$lib/toast.svelte.js";
 import { recordNotification, recordPastNotification } from "$lib/app/notifications.svelte.js";
 import { openOrchNotice } from "$lib/app/orchestration.svelte.js";
+import { openApprovalNotice } from "$lib/app/album-tile.svelte.js";
 import { NOTICE_EVENT, noticeText, noticeUrgent, type OrchNotice } from "$lib/orchestration/model";
 import { messengerOrchNotice } from "$lib/app/messenger";
+import { runEndedQuiet } from "$lib/app/orch-notice-quiet";
 
 const seen = new Set<string>();
 let started = false;
@@ -19,13 +21,18 @@ function isNotice(v: unknown): v is OrchNotice {
   return !!n && typeof n.id === "string" && typeof n.runId === "string" && typeof n.kind === "string";
 }
 
+/** 승인 요청은 그 앨범의 진행 칸의 카드로 */
+function openNotice(n: OrchNotice): Promise<void> {
+  return n.kind === "worker-needs-approval" ? openApprovalNotice(n.runId) : openOrchNotice(n);
+}
+
 function show(n: OrchNotice, toastIt: boolean): boolean {
   if (seen.has(n.id)) return false;
   seen.add(n.id);
   const text = noticeText(n, t);
   recordNotification({ kind: "orchestration", text, level: "info" });
-  if (toastIt) {
-    const action = { label: t("orch.notice.open"), run: () => void openOrchNotice(n) };
+  if (toastIt && !(n.kind === "run-ended" && runEndedQuiet(n.runId))) {
+    const action = { label: t("orch.notice.open"), run: () => void openNotice(n) };
     toast.info(text, { ms: noticeUrgent(n.kind) ? 12000 : 6000, action });
   }
   return true;
@@ -55,7 +62,7 @@ async function drain(): Promise<void> {
     const last = fresh.filter((n) => n.runId).pop() ?? fresh[fresh.length - 1];
     toast.info(t("orch.notice.whileAway", { n: fresh.length }), {
       ms: 12000,
-      action: { label: t("orch.notice.open"), run: () => void openOrchNotice(last) },
+      action: { label: t("orch.notice.open"), run: () => void openNotice(last) },
     });
   }
   await ack(list.filter(isNotice).map((n) => n.id));

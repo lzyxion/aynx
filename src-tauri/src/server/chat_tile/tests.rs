@@ -733,13 +733,13 @@ fn chat_tile_open_fork_and_launch() {
         assert_eq!((&after["conversationId"], &after["forkFrom"]), (&json!(new_id_str), &Value::Null));
     }
 
-    // 오류 분기 — agy · 잘못된 id · 없는 대화 · 잘못된 폴더 · 설정 끔
+    // 오류 분기 — agy(다른 CLI 의 대화) · 잘못된 id · 없는 대화 · 잘못된 폴더 · 설정 끔
     let agy_err = reason(handle(
         "chat_tile_open",
         json!({ "chat": new_id(24), "cli": "agy", "model": "", "mode": { "kind": "fork", "from": c_conv, "cwd": target_s }, "window": "main" }),
         0,
     ));
-    assert!(agy_err.contains("[unsupported]"), "{agy_err}");
+    assert!(agy_err.contains("[conversation-not-found]"), "{agy_err}");
     assert!(reason(open(&new_id(25), json!({ "kind": "fork", "from": "bad-id", "cwd": target_s }), json!("main"))).contains("[bad-conversation]"));
     assert!(reason(open(&new_id(26), json!({ "kind": "fork", "from": "9c9c9c9c-0000-4000-8000-000000000009", "cwd": target_s }), json!("main"))).contains("[conversation-not-found]"));
     let missing = slash(&root.join("missing"));

@@ -3,8 +3,13 @@
 //!
 //! - 열쇠는 `pc-` 로 시작한다 — 사이드 채팅 id 와 섞이지 않는다(`side_chat_*` 는 `pc-` 를 `[wrong-chat-kind]` 로 거절). 앨범 귀속은 여기 없다 —
 //!   오케스트레이션 장부(Run 파일 `producers`)가 권위다.
-//! - Run 을 여는 길은 사람 op `producer_album_start` 하나다. `producer_chat_open` 은 이미 열린 앨범의 재개 · 이어받기만이고 **띄우지 않는다**.
+//! - Run 을 여는 길은 사람 op 하나 — 채팅 타일 `/album` 의 `producer_tile_album`([`tile_album`] — 그 대화에서 갈라 와
+//!   서고 출발 타일은 첫 말 뒤에 닫는다). `producer_chat_open` 은 이미 열린 앨범의 재개 · 이어받기만이고 **띄우지 않는다**.
+//! - 산 프로듀서가 쥔 대화는 채팅 타일 · 사이드 채팅이 이어 가지 못한다(`[conversation-in-use]` — [`holds_conversation`]). 앨범이 끝나 프로세스가 닫히면
+//!   그 자리가 저절로 채팅 타일이 되어 잇는다(프런트 `album-tile` — 프로세스는 다음 사람 글에 선다).
 //! - 사건 `producer-chat-event` 는 본문이 있어 `client::RELAYED` 에 넣지 않는다 — 받을 구독을 몸에 싣는다.
+//! - agy 프로듀서는 채팅마다 서버 자리([`agy::Folder`] — 앱 에이전트 · 프로세스마다 로그)에서 띄운다. **앱 에이전트가 잡혔다는 확인 없이는 세우지
+//!   않는다** — 명령 목록은 어댑터(`side_chat::agy`)가, 로그의 떨어짐 줄은 [`ensure_ready`] 가 보낼 때마다 본다(`agy-agent-not-applied`).
 //!
 //! ## stdin — 사람의 입력과 앱이 깨움뿐
 //!
@@ -25,9 +30,11 @@
 //!
 //! **로그**: 채팅 id · 세대 · pid · 끝 코드 · 버린 줄 수만. 글 · 답 · 도구 출력 · 경로 · 토큰은 남기지 않는다.
 
+mod agy;
 mod album;
 mod input;
 mod launch;
+mod tile_album;
 mod wake;
 
 #[cfg(test)]
@@ -46,6 +53,7 @@ use super::chat_proc::{self, Core, ProcExit, ProcId, Status};
 use super::ipc::WireError;
 use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
+use crate::i18n::Lang;
 use crate::orchestration::{Orchestration, Seat};
 use crate::side_chat::event::{model_ok, uuid_ok, word_ok};
 use crate::side_chat::event::Outcome;
@@ -56,6 +64,13 @@ use input::{End, Input, Next, Src, Submit};
 pub(crate) const EVENT: &str = "producer-chat-event";
 pub(crate) const PRODUCER: &str = "producer-chat";
 pub(crate) const ID_PREFIX: &str = "pc-";
+/// 어댑터가 프로세스를 끊으며 내는 거절 — 띄우기 실패의 이유 코드가 된다(agy 프로듀서).
+const REFUSALS: [&str; 4] = [
+    crate::side_chat::agy::AGENT_NOT_APPLIED,
+    crate::side_chat::agy::PRODUCER_UNSUPPORTED,
+    crate::side_chat::agy::UNTESTED_VERSION,
+    crate::side_chat::agy::FORK_UNSUPPORTED,
+];
 /// 앨범이 끝난 뒤 쉬기를 기다리는 시간 — 그 뒤 끊고 닫는다.
 pub(crate) const ALBUM_END_GRACE: Duration = Duration::from_secs(600);
 /// ms — 턴 시작 신호는 실측 0.5초 안.
@@ -80,12 +95,13 @@ pub(crate) fn is_producer_op(op: &str) -> bool {
     matches!(
         op,
         "producer_chat_open"
-            | "producer_album_start"
-            | "producer_fork_probe"
+            | "producer_tile_album"
+            | "orchestration_artists_seed"
             | "orchestration_album_widen"
             | "orchestration_album_set"
             | "orchestration_rename_album"
-            | "orchestration_album_defaults"
+            | "orchestration_worker_approval_decide"
+            | "orchestration_album_allow_remove"
             | "orchestration_artist_remove"
             | "producer_chat_send"
             | "producer_chat_interrupt"
@@ -174,6 +190,8 @@ pub(super) struct State {
     /// 갈라 올 원본 대화 — 이 채팅 자신의 대화가 서기 전의 띄우기만 갈라 오기다.
     pub(super) fork_from: Option<String>,
     conv_seen: Option<String>,
+    /// 장부에 이미 적은 대화(`note_conv`)
+    conv_noted: Option<String>,
     core: Core,
     input: Input,
     life: Life,
@@ -186,6 +204,12 @@ pub(super) struct State {
     last_turn_end: Option<u64>,
     /// 화면 몸 — id · 낱말 · 수만(장부 본문을 싣지 않는다).
     wake_view: Option<Value>,
+    /// agy 의 서버 자리 P — 채팅이 표에서 떠나 이 상태가 떨어질 때 지운다(`agy.rs`).
+    agy: Option<agy::Folder>,
+    /// 어댑터가 끊으며 낸 이유(`agy-agent-not-applied` 등) — 띄우기 실패의 이유 코드로 돌려준다.
+    refused: Option<&'static str>,
+    /// 고정 지침의 화면 이름 언어 — 사람 op(시작 · 열기 · 보내기)가 넘긴 화면 언어. 깨움으로 다시 띄울 때도 이 값.
+    pub(super) lang: Lang,
 }
 
 pub(super) struct ProducerChat {
@@ -254,6 +278,17 @@ fn orch_later(f: impl FnOnce(&Orchestration) + Send + 'static) {
     });
 }
 
+/// 턴이 선 대화를 장부에 적는다(지난 대화 목록 표시용) — 같은 대화는 다시 보내지 않는다. 잠금 밖 일꾼이 부른다.
+fn note_conv(chat: &str, st: &mut State) {
+    let Some(conv) = st.conversation.clone() else { return };
+    if st.album.is_none() || st.conv_noted.as_deref() == Some(conv.as_str()) {
+        return;
+    }
+    st.conv_noted = Some(conv.clone());
+    let chat = chat.to_string();
+    orch_later(move |o| o.note_producer_conv(&chat, &conv));
+}
+
 fn seat(id: &str, proc: ProcId) -> Seat {
     Seat { chat: id.to_string(), proc }
 }
@@ -303,6 +338,7 @@ impl chat_proc::Host for ProducerChat {
             Ev::TurnStarted { .. } => {
                 if st.conv_seen.is_some() {
                     st.conversation = st.conv_seen.clone();
+                    note_conv(&self.id, st);
                 }
                 woke = st.input.live_wake().map(|(w, _)| w);
                 // 끊기 의도가 `Dispatching` 에 붙어 있었으면 턴이 선 즉시 끊는다.
@@ -310,10 +346,12 @@ impl chat_proc::Host for ProducerChat {
                     send_interrupt(self, st);
                 }
             }
+            Ev::Notice { code, .. } if REFUSALS.contains(code) => st.refused = Some(*code),
             Ev::Notice { code: "conversation-changed", detail: Some(id) } => {
                 st.conv_seen = Some(id.clone());
                 if st.core.status() == Status::Running {
                     st.conversation = Some(id.clone());
+                    note_conv(&self.id, st);
                 }
             }
             Ev::Exited { .. } => {
@@ -374,7 +412,7 @@ impl chat_proc::Host for ProducerChat {
         let agent = match st.cli {
             Cli::Claude => "claude",
             Cli::Codex => "codex",
-            Cli::Agy => unreachable!("프로듀서 열기는 agy 를 받지 않는다"),
+            Cli::Agy => "agy",
         };
         for conv in st.conversation.iter().chain(st.conv_seen.iter()) {
             crate::agent_state::note_released(agent, conv);
@@ -390,6 +428,8 @@ impl chat_proc::Host for ProducerChat {
         if let Some(o) = orch() {
             o.coordinator_exited_seat(&seat(&self.id, e.proc));
         }
+        // 오케스트레이션 잠금은 채팅 잠금 앞에서
+        let over = album_over(&self.id);
         let mut st = lock(&self.st);
         let why = st.closing.take().unwrap_or(match e.reason {
             "exit" => EndWhy::Exited,
@@ -398,6 +438,12 @@ impl chat_proc::Host for ProducerChat {
         });
         if st.core.id() == e.proc && !st.core.has_proc() {
             st.life = Life::Ended(why);
+            // 앨범이 끝났으면 끝난 까닭(앱이 닫음 · 스스로 끝남 · 깨짐)과 관계없이 P 를 지운다 — 앨범 뒤 채팅의 fork 는 P 를 쓰지 않는다(`agy.rs` 의 `clear`)
+            if why == EndWhy::AlbumEnded || over {
+                if let Some(f) = st.agy.as_ref() {
+                    f.clear();
+                }
+            }
         }
         if let Some((proc, seq, Ev::Exited { code, reason })) = st.held_exit.take().filter(|(p, ..)| *p == e.proc) {
             let v = json!({ "t": "exited", "code": code, "reason": reason, "why": why.word(), "restartable": why.restartable() });
@@ -433,7 +479,7 @@ fn dispatch(chat: &ProducerChat, st: &mut State, src: Src, text: String) -> bool
     let wake = matches!(src, Src::Wake { .. });
     // 갈라 온 Codex 프로듀서의 첫 사람 글 — 앞에 앱 고정 지침 머리글(`launch::album_fork_brief` 하나 · 사람 · AI 글 없음)
     let text = if !wake && launch::needs_brief(st.cli, st.fork_from.is_some(), st.conversation.is_some()) {
-        format!("{}{text}", launch::album_fork_brief(&st.repo, st.album.as_deref()))
+        format!("{}{text}", launch::album_fork_brief(&st.repo, st.album.as_deref(), st.lang))
     } else {
         text
     };
@@ -467,6 +513,27 @@ fn producer_root() -> Option<PathBuf> {
         return Some(f.root.clone());
     }
     Some(crate::instance::data_root()?.join("producer"))
+}
+
+/// 프로듀서가 돈 임시 자리(`<루트>/.run/…`)인가 — Codex 프로듀서의 cwd 는 이 빈 폴더라 그 대화의 기록된 폴더도 여기다(끝나면 지운다).
+pub(crate) fn in_run_folder(path: &str) -> bool {
+    let Some(root) = producer_root() else { return false };
+    let run = crate::worktree::comparable(&root.join(".run").to_string_lossy());
+    crate::worktree::comparable(path).strip_prefix(&run).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// 산 프로듀서가 쥔 대화인가 — 그 대화를 쥔 항목에 프로세스가 있거나(끝나는 중 포함) 귀속 앨범이 아직 산 동안. 채팅 타일 · 사이드 채팅의
+/// resume 이 `[conversation-in-use]` 로 거절한다. 블로킹 — 부르는 쪽은 이 표의 잠금을 쥐지 않는다(오케스트레이션은 채팅 잠금 앞에서).
+pub(crate) fn holds_conversation(cli: Cli, conv: &str) -> bool {
+    let chats: Vec<Arc<ProducerChat>> = lock(&TABLE).chats.values().cloned().collect();
+    let o = orch();
+    chats.iter().any(|c| {
+        let album_live = o.as_ref().and_then(|o| o.producer_album(&c.id)).is_some_and(|(_, state, _)| state.active());
+        let st = lock(&c.st);
+        st.cli == cli
+            && [&st.conversation, &st.conv_seen].into_iter().flatten().any(|x| x.eq_ignore_ascii_case(conv))
+            && (album_live || st.core.has_proc() || st.life == Life::Exiting)
+    })
 }
 
 fn mcp_port() -> Option<u16> {
@@ -506,6 +573,15 @@ fn spawn(chat: &Arc<ProducerChat>, st: &mut State, pre: &PreSpawn) -> Result<(),
         crate::chat_token::revoke(&chat.id, proc);
         e
     };
+    if st.cli == Cli::Agy {
+        // 같은 P 를 다시 쓴다 — agy 의 resume 은 처음 cwd 를 잇는다
+        if let Some(f) = st.agy.as_ref() {
+            f.write().map_err(|e| revoke(fail("temp-dir", e.to_string())))?;
+        } else {
+            st.agy = Some(agy::Folder::create(&root, &chat.id).map_err(|e| revoke(fail("temp-dir", e)))?);
+        }
+    }
+    st.refused = None;
     let server = crate::instance::mcp_name(crate::instance::DEV);
     let url = format!("{}/mcp", crate::tile_env::base_url(port));
     let l = launch::prepare(&chat.id, st, proc, &root, (server, &url, &token), pre.plan_tools).map_err(revoke)?;
@@ -543,9 +619,25 @@ fn ensure_ready<'a>(chat: &'a Arc<ProducerChat>, mut st: MutexGuard<'a, State>, 
     }
     if !st.core.has_proc() {
         st.input.write_failed();
-        return Err(fail("exited", "the producer CLI exited before it was ready"));
+        return Err(match st.refused.take() {
+            Some(code) => fail(code, "the producer CLI was refused before it was ready"),
+            None => fail("exited", "the producer CLI exited before it was ready"),
+        });
+    }
+    // agy — 앱 에이전트를 못 찾아 기본 에이전트로 떨어졌다는 로그 줄이 있으면 보내기 전에 끊는다(늦게 내려간 줄도 다음 보내기에서 잡는다)
+    if let (Cli::Agy, Some(f)) = (st.cli, st.agy.as_ref()) {
+        if let Err(code) = agy::log_verdict(&agy::read_log(&f.log_path(st.core.id()))) {
+            close_proc(chat, &mut st, EndWhy::StartFailed);
+            st.input.write_failed();
+            return Err(fail(code, "the producer agent was not applied"));
+        }
     }
     Ok(st)
+}
+
+/// 서버 시작 때 한 번 — 옛 서버가 남긴 agy 프로듀서 자리를 쓸어 낸다(산 프로듀서가 없을 때만 부른다).
+pub(crate) fn sweep_leftovers() -> usize {
+    producer_root().map_or(0, |r| agy::sweep(&r))
 }
 
 // ---------------------------------------------------------------------------
@@ -568,6 +660,8 @@ struct OpenBody {
     #[serde(default)]
     effort: Option<String>,
     mode: ModeBody,
+    #[serde(default)]
+    locale: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -576,6 +670,8 @@ struct SendBody {
     chat: String,
     client_id: String,
     text: String,
+    #[serde(default)]
+    locale: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -641,13 +737,16 @@ fn body<T: for<'de> Deserialize<'de>>(v: Value) -> Result<T, WireError> {
 /// 블로킹 — `serve` 가 블로킹 풀에서 부른다.
 pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> {
     match op {
-        "orchestration_album_widen" | "orchestration_album_set" | "orchestration_rename_album" => {
+        "orchestration_album_widen"
+        | "orchestration_album_set"
+        | "orchestration_rename_album"
+        | "orchestration_worker_approval_decide"
+        | "orchestration_album_allow_remove" => {
             let o = orch().ok_or_else(|| fail("unavailable", "오케스트레이션이 없습니다"))?;
             crate::orchestration::album_change::handle(op, b, &o).map_err(|e| fail(e.code, e.message))
         }
-        "producer_album_start" => album::start(b),
-        "producer_fork_probe" => album::probe(b),
-        "orchestration_album_defaults" => album::defaults(b),
+        "producer_tile_album" => tile_album::start(b),
+        "orchestration_artists_seed" => album::seed_artists(b),
         "orchestration_artist_remove" => album::remove_artist(b),
         "producer_chat_open" => album::open(body(b)?),
         "producer_chat_send" => op_send(body(b)?),
@@ -703,6 +802,8 @@ fn snapshot(chat: &ProducerChat, st: &State, album: Value) -> Value {
         "life": life,
         "ended": ended,
         "conversationId": st.conv_seen.as_ref().or(st.conversation.as_ref()),
+        // 이 채팅 자신의 대화(턴이 한 번 선 것만) — 첫 턴 뒤에 붙은 화면도 앨범 뒤 채팅의 열쇠를 적는다(agy 프로듀서는 턴이 하나뿐일 수 있다)
+        "turnConversation": st.conversation,
         "forkFrom": st.fork_from,
         "readOnly": st.read_only,
         "queue": st.input.queue_view(),
@@ -720,6 +821,11 @@ fn snapshot_of(chat: &ProducerChat) -> Value {
     snapshot(chat, &st, album)
 }
 
+/// 몸에 화면 언어가 없으면(옛 화면) 서버가 마지막으로 받은 표시 언어.
+pub(super) fn screen_lang(locale: Option<&str>) -> Lang {
+    locale.and_then(crate::i18n::parse).unwrap_or_else(crate::i18n::lang)
+}
+
 /// 빈 강도는 칸 없음(CLI 기본)으로 — 프런트의 "기본" 이 `""` 로 온다.
 pub(super) fn blank_none(e: Option<String>) -> Option<String> {
     e.filter(|e| !e.is_empty())
@@ -733,6 +839,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
     let cli = match b.cli.as_str() {
         "claude" => Cli::Claude,
         "codex" => Cli::Codex,
+        "agy" => Cli::Agy,
         _ => return Err(fail("bad-cli", "unknown producer CLI")),
     };
     if !model_ok(&b.model) || b.effort.as_deref().is_some_and(|e| !word_ok(e)) {
@@ -781,6 +888,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                         conversation: conversation.clone(),
                         fork_from: None,
                         conv_seen: None,
+                        conv_noted: None,
                         core: Core::new(),
                         input: Input::default(),
                         life: Life::Live,
@@ -791,6 +899,9 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                         read_only,
                         last_turn_end: None,
                         wake_view: None,
+                        agy: None,
+                        refused: None,
+                        lang: screen_lang(b.locale.as_deref()),
                     }),
                     cv: Condvar::new(),
                 });
@@ -810,6 +921,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
         st.read_only = read_only;
         st.album = adopt.clone().or_else(|| scope.as_ref().map(|(id, _)| id.clone()));
         st.repo.clone_from(&repo);
+        st.lang = screen_lang(b.locale.as_deref());
         if !st.core.has_proc() {
             st.model = b.model;
             st.effort = b.effort;
@@ -842,10 +954,14 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
         return Err(fail("album-starting", "앨범을 여는 중입니다"));
     }
     if lock(&chat.st).read_only {
-        return Err(fail("album-orphaned", "this chat's album was left by a server restart — it is read-only; start a new album"));
+        return Err(fail("album-orphaned", "this chat's album was left by a server restart — it is read-only; start a new album with /album in a chat tile"));
     }
     let pre = pre_spawn(&chat)?;
     let mut st = lock(&chat.st);
+    // 다음에 띄우는 프로세스의 지침부터 — 산 프로세스의 지침은 그대로다
+    if let Some(l) = b.locale.as_deref().and_then(crate::i18n::parse) {
+        st.lang = l;
+    }
     let can = st.life != Life::Exiting;
     let sub = st.input.submit(&b.client_id, &b.text, now_ms(), can).map_err(|w| fail(w, "the message was not accepted"))?;
     match sub {
@@ -1075,6 +1191,15 @@ pub(crate) fn set_end_grace_for_test(d: Option<Duration>) {
     wake_reaper();
 }
 
+/// 귀속 앨범이 끝났나(완료 · 중단 · 보관으로 표에서 사라짐). 오케스트레이션 잠금 — 채팅 잠금 **앞**에서만.
+fn album_over(chat: &str) -> bool {
+    let Some(o) = orch() else { return false };
+    match o.producer_album(chat) {
+        Some((_, state, _)) => matches!(state, crate::orchestration::RunState::Done | crate::orchestration::RunState::Stopped),
+        None => o.producer_album_gone(chat),
+    }
+}
+
 pub(crate) fn sweep(now: Instant) -> usize {
     let grace = end_grace();
     let chats: Vec<Arc<ProducerChat>> = lock(&TABLE).chats.values().cloned().collect();
@@ -1096,13 +1221,19 @@ pub(crate) fn sweep(now: Instant) -> usize {
             Some(_) => notice(&c, &st, "queue-failed", None),
             None => {}
         }
-        if !st.core.has_proc() || st.life != Life::Live {
-            continue;
-        }
-        let idle = st.core.status() != Status::Running && !st.input.busy() && st.input.queue.is_empty();
         // 끝난 앨범 · 보관해 표에서 사라진 앨범(`album_gone`)은 같은 수명이다 — 쉬면 닫고 유예 뒤 끊고 닫는다.
         let ended = album_gone
             || matches!(album, Some((_, crate::orchestration::RunState::Done | crate::orchestration::RunState::Stopped, _)));
+        if !st.core.has_proc() || st.life != Life::Live {
+            // 앨범이 끝날 때 이미 프로세스가 없었다(스스로 끝남 · 깨짐) — 그래도 P 를 지운다
+            if ended && !st.core.has_proc() && st.life != Life::Exiting {
+                if let Some(f) = st.agy.as_ref().filter(|f| f.exists()) {
+                    f.clear();
+                }
+            }
+            continue;
+        }
+        let idle = st.core.status() != Status::Running && !st.input.busy() && st.input.queue.is_empty();
         let why = if ended {
             let seen = *st.album_end_seen.get_or_insert(now);
             (idle || now.saturating_duration_since(seen) >= grace).then_some(EndWhy::AlbumEnded)
@@ -1127,6 +1258,7 @@ fn wake_reaper() {
             if n > 0 {
                 log::line(format!("producer chat: closed {n} process(es) (ttl · album end)"));
             }
+            agy::retry_pending();
             // 새 사건이 없어도 깨움 시한을 다시 판정한다.
             wake::tick();
             let (m, cv) = &*REAPER;
@@ -1177,5 +1309,5 @@ fn note_argv_for_test(a: &[String]) {
 
 #[cfg(test)]
 pub(crate) fn album_brief_for_test(repo: &str) -> String {
-    launch::album_fork_brief(repo, Some("run-test"))
+    launch::album_fork_brief(repo, Some("run-test"), Lang::Ko)
 }

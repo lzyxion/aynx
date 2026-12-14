@@ -15,7 +15,18 @@ export interface ArtistProfile {
 export type ArtistInput = Omit<ArtistProfile, "id"> & { id?: string };
 
 export function blankArtist(): ArtistInput {
-  return { name: "", icon: "claude", cli: "claude", kind: "write", model: "", effort: "", instructions: "" };
+  return { name: "", icon: cliDefaultIcon("claude"), cli: "claude", kind: "write", model: "", effort: "", instructions: "" };
+}
+
+/** CLI 의 기본 얼굴 — 서버 씨앗(`artists.rs`)은 CLI 이름을 그대로 쓴다. agy 는 Gemini 얼굴 */
+export function cliDefaultIcon(cli: RoleCli): string {
+  return cli === "agy" ? "gemini" : cli;
+}
+
+/** CLI 를 바꿨을 때의 얼굴 — 사람이 고른 얼굴이면 그대로, 앞 CLI 의 기본 얼굴이면 새 CLI 의 기본 얼굴로 */
+export function iconAfterCliChange(icon: string, from: RoleCli, to: RoleCli, picked: boolean): string {
+  const wasDefault = icon === cliDefaultIcon(from) || (from === "codex" && icon === "gpt");
+  return !picked && wasDefault ? cliDefaultIcon(to) : icon;
 }
 
 export function artistFormError(form: ArtistInput, original?: ArtistProfile | null): Key | null {

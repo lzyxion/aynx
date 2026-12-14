@@ -8,6 +8,7 @@
     CLEANUP_REF_KEY,
     CLEANUP_REF_TIP,
     cleanupCount,
+    cleanupBranchCounts,
     cleanupFootText,
     cleanupGroups,
     cleanupRefShort,
@@ -32,6 +33,8 @@
     busy,
     doCleanup,
     oncancel,
+    album = null,
+    discard = false,
   }: {
     repo: string;
     clean: CleanupPreview | null;
@@ -41,6 +44,10 @@
     busy: boolean;
     doCleanup: () => void;
     oncancel: () => void;
+    /** 여러 앨범을 차례로 정리할 때(설정 › 아티스트) 지금 앨범을 적는 줄 */
+    album?: string | null;
+    /** [앨범 버리기] — 같은 창 · 같은 묶음. 고른 것이 없어도 버릴 수 있다(장부의 "버림") */
+    discard?: boolean;
   } = $props();
 
   let dialogEl = $state<HTMLElement | null>(null);
@@ -60,6 +67,7 @@
   // 읽기 전에는 지난번 고름이 남아 있을 수 있다 — 재료가 선 뒤에만 센다.
   const picked = $derived(clean ? { worktrees: cleanWt, refs: cleanRefs, branches: cleanBranches } : { worktrees: [], refs: [], branches: false });
   const count = $derived(cleanupCount(picked));
+  const branchFate = $derived(clean ? cleanupBranchCounts(clean.worktrees, picked) : { gone: 0, kept: 0 });
   let tabPick = $state<string | null>(null);
   const tab = $derived(tabPick ?? (clean ? cleanupFirstTab(clean) : "worktrees"));
 
@@ -88,17 +96,19 @@
 </script>
 
 <div class="overlay" role="presentation" use:portal onmousedown={(ev) => { if (ev.target === ev.currentTarget) oncancel(); }}>
-  <div class="dialog glass-raised" role="dialog" aria-modal="true" aria-labelledby="run-clean-title" tabindex="-1" data-run-cleanup bind:this={dialogEl} onkeydown={onKey}>
+  <div class="dialog glass-raised" role="dialog" aria-modal="true" aria-labelledby="run-clean-title" tabindex="-1" data-run-cleanup data-cleanup-discard={discard ? "1" : undefined}
+    bind:this={dialogEl} onkeydown={onKey}>
     <div class="head">
-      <h2 id="run-clean-title">{t("orch.cleanup.title")}</h2>
-      <p>{t("orch.cleanup.lead")}</p>
+      <h2 id="run-clean-title">{t(discard ? "orch.discard.title" : "orch.cleanup.title")}</h2>
+      {#if album}<p class="album" data-cleanup-album>{album}</p>{/if}
+      <p>{t(discard ? "orch.discard.lead" : "orch.cleanup.lead")}</p>
     </div>
 
     {#if !clean}
       <p class="loading" role="status">{t("orch.cleanup.loading")}</p>
     {:else}
       <div class="graph-slot">
-        <CleanupGraph {repo} {clean} picked={cleanWt} onclose={oncancel} />
+        <CleanupGraph {repo} {clean} picked={cleanWt} deleteBranches={cleanBranches} onclose={oncancel} />
       </div>
 
       <div class="picks">
@@ -137,7 +147,9 @@
           {/each}
           <label class="branches">
             <input type="checkbox" bind:checked={cleanBranches} data-cleanup-branches />
-            <span>{t("orch.cleanup.deleteBranches")}<small>{t("orch.cleanup.deleteBranches.note")}</small></span>
+            <!-- 남을 브랜치가 있으면 같은 줄의 설명을 그 수로 바꾼다(통합 안 된 것은 지우지 않는다 · 되찾기용) -->
+            <span>{t("orch.cleanup.deleteBranches")}<small data-cleanup-branches-note={branchFate.kept > 0 ? "kept" : "rule"}
+              >{branchFate.kept > 0 ? t("orch.cleanup.deleteBranches.kept", { n: branchFate.kept }) : t("orch.cleanup.deleteBranches.note")}</small></span>
           </label>
         {/if}
         </div>
@@ -165,9 +177,14 @@
     {/if}
 
     <div class="foot">
-      {#if clean}<span data-cleanup-foot>{cleanupFootText(picked, t)}</span>{/if}
+      {#if clean}<span data-cleanup-foot>{cleanupFootText(picked, t, clean.worktrees)}</span>{/if}
       <button type="button" class="btn btn-ghost" bind:this={firstEl} onclick={() => oncancel()}>{t("orch.cleanup.cancel")}</button>
-      <button type="button" class="btn btn-primary" data-cleanup-ok disabled={busy || count === 0} onclick={doCleanup}>{t("orch.cleanup.ok", { n: count })}</button>
+      {#if discard}
+        <button type="button" class="btn btn-primary" data-cleanup-ok disabled={busy || !clean} onclick={doCleanup}
+          >{count === 0 ? t("orch.discard.ok") : t("orch.discard.okCount", { n: count })}</button>
+      {:else}
+        <button type="button" class="btn btn-primary" data-cleanup-ok disabled={busy || count === 0} onclick={doCleanup}>{t("orch.cleanup.ok", { n: count })}</button>
+      {/if}
     </div>
   </div>
 </div>
@@ -181,6 +198,7 @@
   }
   .head, .foot, .loading { grid-column: 1 / -1; }
   .head p { margin: 2px 0 0; font-size: var(--t-sm); color: var(--fg-2); }
+  .head p.album { color: var(--fg-1); font-weight: var(--fw-semibold); }
   h2 { margin: 0; font-size: 18px; font-weight: var(--fw-semibold); }
   .loading { margin: 0; font-size: var(--t-sm); color: var(--fg-3); }
   .picks { grid-column: 1; grid-row: 2; display: grid; align-content: start; gap: 14px; min-height: 0; overflow-y: auto; }

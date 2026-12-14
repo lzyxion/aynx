@@ -29,6 +29,8 @@ import { clearAgentUnseen, hasAgentUnseen, markAgentUnseen } from "$lib/app/agen
 import { turnEndUnseen } from "$lib/app/window-watch.svelte.js";
 import { chatTilePlanWaiting, chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { planWaiting } from "$lib/app/plan-waiting.svelte.js";
+import { runSummaryOf } from "$lib/app/orch-pulse.svelte.js";
+import { albumBusy, albumEnded } from "$lib/orchestration/model/producer";
 import { notifyAgent } from "$lib/app/agent-notify";
 import { agentBannerSignal, dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { agentNotifyKind } from "$lib/agent-notify";
@@ -437,6 +439,13 @@ export function tabAgents(): Record<string, TabDotAgent[]> {
         paneId: pane.id,
         ...(chatTilePlanWaiting(pane.id) ? { plan: true } : {}),
       });
+    }
+    // 일반 탭의 프로듀서(`/album`) — 앨범이 도는 동안 AI 실행 고리(진행 칸을 닫아도 탭에서 보인다)
+    for (const pane of listPanes(tab.root)) {
+      if (pane.kind !== "producer" || !pane.producer?.runId) continue;
+      const r = runSummaryOf(pane.producer.runId);
+      const running = !!r && !albumEnded(r) && (albumBusy(r) || r.coordinatorAttached);
+      agents.push({ name: aiDisplayName(pane.producer.cli) ?? pane.producer.cli, state: running ? "running" : null, subagents: 0, paneId: pane.id });
     }
     if (agents.length > 0) out[tab.id] = agents;
   }

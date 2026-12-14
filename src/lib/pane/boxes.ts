@@ -2,11 +2,10 @@
 
 import { computeLayout, FULL_RECT, type Rect } from "$lib/layout";
 import { listPanes, paneOrder, type PaneSpec, type TabSpec } from "$lib/session";
-import { ORCH_CANVAS } from "$lib/orchestration/orch-tab";
 
-/** 오케스트레이션 탭은 아래 재생 막대 띠를 뺀 사각형 — 상자 · 분할선 · 최대화가 모두 이 값을 뿌리로 쓴다 */
-export function tabCanvas(tab: Pick<TabSpec, "orch">): Rect {
-  return tab.orch ? ORCH_CANVAS : FULL_RECT;
+/** 상자 · 분할선 · 최대화가 모두 이 값을 뿌리로 쓴다 */
+export function tabCanvas(_tab: TabSpec): Rect {
+  return FULL_RECT;
 }
 
 export interface HostBox {

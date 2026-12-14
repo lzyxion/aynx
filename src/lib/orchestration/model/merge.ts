@@ -2,7 +2,9 @@
 
 import type { Key } from "$lib/i18n/keys";
 import { keyOf, type Tr } from "./text";
-import type { LogEntry, RunDetail } from "./types";
+import { eulReul } from "./producer";
+import { shownRunState } from "./run";
+import type { CleanupPreview, LogEntry, RunDetail } from "./types";
 
 export interface MergePreview {
   runId: string;
@@ -23,6 +25,10 @@ export interface MergePreview {
   current?: string | null;
   onTarget: boolean;
   conflicts: { count: number; paths: string[] };
+  /** 앨범이 바꾼 에이전트 설정 파일(`.claude/` · `.codex/` · agy 폴더 넷 `.agents/` · `.agent/` · `_agents/` · `_agent/` · `.mcp.json` · `AGENTS.md` · `CLAUDE.md` · `GEMINI.md`) — 사람 병합은 막지 않고 경고만, 자동 병합은 멈춘다(`agent-config`) */
+  agentConfigFiles?: string[];
+  /** 아직 내보내지 않아 지금 통합 머리를 내보낼 셈으로 검사했다 — [병합]은 `mergeAlbum(…, exportFirst)` */
+  exportFirst?: boolean;
 }
 
 export interface MergeResult {
@@ -34,6 +40,8 @@ export interface MergeResult {
   detail?: string;
   unchanged?: boolean;
   preview?: MergePreview;
+  /** 병합 뒤 정리(`cleanup` 을 켠 병합만) — `kept` = 지우지 못해 남은 작업 폴더 · 브랜치(사용 중 등) */
+  cleanup?: { removed: number; kept: number; error?: string };
 }
 
 /** 서버 낱말 전부(시험이 지킨다) */
@@ -64,6 +72,7 @@ export const MERGE_WHY_KEY: Record<string, Key> = {
   "head-not-verified": "orch.merge.why.head-not-verified",
   "export-failed": "orch.merge.why.export-failed",
   "role-invalid": "orch.merge.why.role-invalid",
+  "agent-config": "orch.merge.why.agent-config",
 };
 
 /** 분리 HEAD 는 세부가 비어 있다 */
@@ -98,9 +107,21 @@ export function mergeRow(run: Pick<RunDetail, "integration" | "merge" | "mergedO
   return { kind, branch: i.exportBranch, canMerge, stale, stop };
 }
 
+export type MergedRow = Extract<MergeRow, { kind: "merged" }>;
+
+/** 끝난 앨범(완료 · 중단)이 병합됐으면 그 병합 — 머리 상태 · 막대 왼쪽이 끝 상태 대신 "main에 병합함" 을 같은 모양으로 보인다 */
+export function mergedEnd(run: Pick<RunDetail, "state" | "previousState" | "integration" | "merge" | "mergedOutside">): MergedRow | null {
+  const state = shownRunState(run.state, run.previousState);
+  if (state !== "done" && state !== "stopped") return null;
+  const m = mergeRow(run);
+  return m.kind === "merged" ? m : null;
+}
+
 export interface MergeCheckRow {
-  id: "clean" | "progress" | "branch" | "conflict" | "blocked";
+  id: "clean" | "progress" | "branch" | "conflict" | "blocked" | "agent-config";
   ok: boolean;
+  /** 막지 않는 경고 줄 */
+  warn?: boolean;
   text: string;
   fix?: string;
 }
@@ -141,6 +162,9 @@ export function mergeCheckRows(p: MergePreview, tr: Tr): MergeCheckRow[] {
           },
     );
   }
+  // 막지 않는다 — 병합하면 이 저장소에서 여는 AI 타일이 읽는 파일이라 사람이 보고 누르게 한 줄로 알린다
+  const config = p.agentConfigFiles ?? [];
+  if (config.length > 0) rows.push({ id: "agent-config", ok: true, warn: true, text: tr("orch.merge.check.agentConfig", { n: config.length }), fix: config.join(", ") });
   return rows;
 }
 
@@ -157,9 +181,32 @@ export function mergeTracks(run: Pick<RunDetail, "tasks" | "accepted" | "jobs">,
   });
 }
 
+/** 중단된 앨범의 병합 재료 — 수락돼 통합된 트랙만 들어간다. `left` = 빠지는 트랙의 표 번호(1부터). 통합이 없으면 들어갈 것도 없다 */
+export function acceptedForMerge(run: Pick<RunDetail, "tasks" | "accepted" | "integration">): { n: number; left: number[] } {
+  const ids = new Set(run.integration ? (run.accepted ?? []).filter((a) => !a.revokedAt && !!a.integrationCommit).map((a) => a.taskId) : []);
+  const left = run.tasks.flatMap((task, i) => (ids.has(task.id) ? [] : [i + 1]));
+  return { n: run.tasks.length - left.length, left };
+}
+
+/** 중단된 앨범 병합 창의 첫 줄 — 빠지는 트랙은 셋까지 번호로, 넘으면 "트랙 3 외 2개". 조사는 마지막 번호의 받침으로 */
+export function partialMergeText(p: { n: number; left: readonly number[] }, tr: Tr): string {
+  if (p.left.length === 0) return tr("orch.merge.partial", { n: p.n });
+  const track = (no: number) => tr("orch.merge.partial.track", { no });
+  const many = p.left.length > 3;
+  const left = many ? tr("orch.merge.partial.more", { first: track(p.left[0]), n: p.left.length - 1 }) : p.left.map(track).join(", ");
+  const josa = many ? "reul" : eulReul(p.left[p.left.length - 1]);
+  return tr(`orch.merge.partial.left.${josa}`, { n: p.n, left });
+}
+
 /** 대상 브랜치가 문장에 들어가 대상 칸은 따로 그리지 않는다 */
 export function mergeTimelineWhat(e: Pick<LogEntry, "action" | "target">, tr: Tr): string | null {
   if (e.action === "integration_merged") return tr("orch.merge.timeline.to", { branch: e.target ?? "" });
   if (e.action === "integration_auto_merged") return tr("orch.action.integration_auto_merged");
   return null;
+}
+
+/** 병합 확인 창의 정리 줄 — 서버 `cleanup_after_merge` 의 대상과 같다(통합된 작업 폴더 · 그 트랙 브랜치). 잠겨 못 지운 것은 답의 `kept` */
+export function mergeCleanupCounts(c: Pick<CleanupPreview, "worktrees">): { wt: number; br: number } {
+  const rows = c.worktrees.filter((w) => w.integrated && w.exists);
+  return { wt: rows.length, br: rows.filter((w) => !!w.branch).length };
 }

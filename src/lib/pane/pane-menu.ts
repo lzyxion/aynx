@@ -35,7 +35,7 @@ export type PaneMenuAction =
   | "split-col"
   | "folder-conversations"
   | "continue-side-chat"
-  | "continue-orchestration"
+  | "album-handoff"
   | "forward"
   | "edit-remote"
   | "sftp"
@@ -156,9 +156,8 @@ export interface PaneMenuCtx {
   phone?: { flip: TileSwitchState; remoteChat?: boolean };
   /** 폰 배치 — "분할 · 분리 ▸" 를 그리지 않는다 */
   solo?: boolean;
-  /** 오케스트레이션 탭은 앱이 배치를 쥐므로 "분할 · 분리 ▸" 를 그리지 않는다 */
-  orchTab?: boolean;
-  orchContinue?: boolean;
+  /** 로컬 Claude · Codex AI 터미널 — [앨범으로 맡기기](채팅 모양으로 바꾸고 입력 칸에 `/album `) */
+  albumHandoff?: boolean;
   /** 머리줄 ⋯ · 머리줄 우클릭에만 넘긴다 — 메뉴 맨 위에 얹힌다 */
   tools?: readonly PaneMenuRow[];
   /** 머리줄 ⋯ · 머리줄 우클릭에만 넘긴다 — [경로 복사] 바로 위 */
@@ -247,10 +246,9 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
     kind !== "start" &&
     ctx.borrowed !== true &&
     ctx.solo !== true &&
-    ctx.orchTab !== true &&
     ctx.remoteWindow !== true;
   // 어느 메뉴에서나 맨 첫 줄 — 도구 줄보다도 위다(폰 줄은 `solo` 라 함께 서지 않는다)
-  if (ctx.solo !== true && ctx.orchTab !== true) {
+  if (ctx.solo !== true) {
     const split: PaneMenuItem[] = [
       { action: "split-row", label: tr("pane.menu.split_row"), icon: "split-h" },
       { action: "split-col", label: tr("pane.menu.split_col"), icon: "split-v" },
@@ -285,12 +283,12 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
       title: tr("pane.menu.continueSideChat.title"),
     });
   }
-  if (kind === "local" && ctx.orchContinue === true) {
+  if (kind === "local" && ctx.albumHandoff === true) {
     convo.push({
-      action: "continue-orchestration",
-      label: tr("pane.menu.continueOrch"),
+      action: "album-handoff",
+      label: tr("pane.menu.albumHandoff"),
       icon: "orchestra",
-      title: tr("pane.menu.continueOrch.title"),
+      title: tr("pane.menu.albumHandoff.title"),
     });
   }
   // 하나뿐이어도 묶는다 — 대화를 알게 되는 순간 지난 대화 줄이 묶음에 들어갔다 나왔다 하면 손이 자리를 잃는다

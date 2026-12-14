@@ -522,9 +522,10 @@ mod tests {
             .lines()
             .filter(|l| !l.trim_start().starts_with("//") && l.contains("token") && !l.contains("token_env") && !l.contains("chat_token::"))
             .collect();
-        assert_eq!(uses.len(), 3, "토큰 값 = 받기 하나 + 쓰는 곳 둘: {uses:?}");
+        assert_eq!(uses.len(), 4, "토큰 값 = 받기 하나 + 쓰는 곳 셋: {uses:?}");
         assert!(launch.contains("claude::mcp_config(server, url, token)"));
         assert!(launch.contains("add.push((crate::tile_env::MCP_TOKEN_ENV.to_string(), token.to_string()));"));
+        assert!(launch.contains("mcp: Some(agy::AynxMcp { name: &aynx, url, token }),"), "agy 는 세션 열기 줄(stdin)로만");
         // (3) 토큰이 든 구조는 `Debug` 를 파생하지 않는다.
         let me = strip(include_str!("chat_token.rs"));
         let spawn = &core[2].1;

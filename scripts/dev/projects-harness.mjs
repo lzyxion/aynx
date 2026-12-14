@@ -252,8 +252,8 @@ check((await openMenuOn("L1")) === true, "로컬 프로젝트 우클릭 → 프�
 await sleep(300);
 const items = await ev(`[...document.querySelectorAll('[data-project-menu] button')].map(b => (b.disabled ? '~' : '') + b.textContent.trim()).join('|')`);
 console.log("menu items:", items);
-// 무리 순서 = 열기(새 워크트리 포함) → 브랜치 그래프 → 앨범(로컬만 · orch.start.openAiTile) → 편집 → 삭제 (ProjectMenu.svelte 의 프로젝트 줄 메뉴 주석)
-check(items === "열기|지금 탭에 열기|새 워크트리에서 열기…|브랜치 그래프|이 스튜디오로 새 앨범|편집…|삭제", `메뉴 = 열기 · 지금 탭에 · 새 워크트리 · 브랜치 그래프 · 새 앨범 · 편집 · 삭제 (옆목록 \`워크트리 ▸\` 는 독의 트리로 옮겼다 · 브랜치 그래프는 docs/log/2026-09-29-branch-graph.md) (${items})`);
+// 무리 순서 = 열기(새 워크트리 포함) → 브랜치 그래프 → 편집 → 삭제 (ProjectMenu.svelte 의 프로젝트 줄 메뉴 주석)
+check(items === "열기|지금 탭에 열기|새 워크트리에서 열기…|브랜치 그래프|편집…|삭제", `메뉴 = 열기 · 지금 탭에 · 새 워크트리 · 브랜치 그래프 · 편집 · 삭제 (옆목록 \`워크트리 ▸\` 는 독의 트리로 옮겼다 · 브랜치 그래프는 docs/log/2026-09-29-branch-graph.md) (${items})`);
 console.log("capture:", await shot("projects-menu.png"));
 const before = await ev(`window.__calls.length`);
 await ev(`[...document.querySelectorAll('[data-project-menu] button')].find(b => b.textContent.trim() === '열기').click()`);

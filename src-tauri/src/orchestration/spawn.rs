@@ -64,11 +64,13 @@ pub(crate) struct LaunchJob {
     pub worktree_dir: String,
     pub base: Base,
     pub reuse: Option<Reuse>,
+    /// agy 턴 전 검사의 기준 — Run 시작 커밋([`super::model::Run::start_commit`]). `None` 이면 agy 턴은 서지 않는다(fail-closed).
+    pub start_commit: Option<String>,
     /// **그 턴의** 작업자 토큰 — Claude 는 턴 MCP 파일에만, Codex 는 그 턴 프로세스의 환경에만.
     pub token: String,
     /// 턴 MCP 파일의 주인 열쇠 — 세션 id 가 아니다.
     pub stream: String,
-    /// Claude 의 첫 턴 `--session-id`. Codex 는 `None`(첫 턴 `thread.started` 가 고정한다).
+    /// Claude 의 첫 턴 `--session-id`. Codex 는 `None`(첫 턴 스레드 답의 threadId 가 고정한다).
     pub session_id: Option<String>,
     pub seed: Option<ResolveSeed>,
     pub review: Option<ReviewJob>,
@@ -95,6 +97,10 @@ pub(crate) trait WorkerLauncher: Send + Sync {
     fn tree_gone(&self, attempt_id: &str) -> bool;
     /// 끝난 뒤의 중단은 다시 불리지 않으므로 시계가 본다.
     fn exited(&self, _attempt_id: &str) -> bool {
+        false
+    }
+    /// 사람 결정을 그 작업자 턴의 stdin 에 답 줄로 쓴다(`worker_ask`) — 기다리던 요청이 없거나 턴이 끝났으면 `false`.
+    fn answer(&self, _attempt_id: &str, _request_id: &str, _reply: super::turn::AskReply) -> bool {
         false
     }
 }
@@ -152,12 +158,12 @@ pub(crate) fn first_instruction(attempt_id: &str, task_id: &str, body: &str) -> 
 }
 
 /// 첫 지시와 지침 턴 파일에 함께 싣는다.
-pub(crate) const WORKER_HEADLESS_RULE: &str = "You run headless — nobody can answer a permission prompt. If a tool or command you need is denied, keep your changes in place (do not revert them), then call report_done with outcome blocked and say exactly what you need (the command, network access, or the folder). You will be resumed in this same conversation once it is allowed.";
+pub(crate) const WORKER_HEADLESS_RULE: &str = "You run headless. An action outside your allowed scope either waits until the person supervising this run approves it or is denied. If a tool or command you need is denied, keep your changes in place (do not revert them), then call report_done with outcome blocked and say exactly what you need (the command, network access, or the folder). You will be resumed in this same conversation once it is allowed.";
 
 /// 지침 턴 파일의 머리 — 사람의 역할 지침은 이 뒤에 붙고 대신하지 못한다.
 pub(crate) const WORKER_FIXED_INSTRUCTIONS: &str = "# Aynx — worker role\n\nYou are a worker that Aynx started headless for one task of an orchestration run. \
 Work only in your worktree, commit with commit_changes and finish every turn by calling report_done (success, failure — or blocked when something you need is denied). \
-You run headless — nobody can answer a permission prompt. If a tool or command you need is denied, keep your changes in place (do not revert them), then call report_done with outcome blocked and say exactly what you need.";
+You run headless. An action outside your allowed scope waits until the person supervising this run approves or declines it — your turn simply waits. If it is declined, keep your changes in place (do not revert them), then call report_done with outcome blocked and say exactly what you need.";
 
 /// 첫 글자는 늘 `[`.
 pub(crate) fn resume_header(attempt_id: &str, n: u32) -> String {
@@ -273,8 +279,9 @@ pub(crate) fn reviewer_args_label(cli: WorkerCli) -> String {
             "claude -p --output-format stream-json --setting-sources \"\" --tools {REVIEWER_CLAUDE_TOOLS} --settings {{disableAllHooks}} --permission-prompts none --strict-mcp-config (reviewer · headless)"
         ),
         WorkerCli::Codex => {
-            "codex -a never exec --json -s read-only --ignore-user-config --ignore-rules --disable plugins --disable hooks --skip-git-repo-check (reviewer · headless)".into()
+            "codex -a never -c approval_policy='never' exec --json -s read-only --ignore-user-config --ignore-rules --disable plugins --disable hooks --skip-git-repo-check (reviewer · headless)".into()
         }
+        WorkerCli::Agy => "agy acp --process-per-session · mode default · edits and commands declined by Aynx (reviewer · headless)".into(),
     }
 }
 
@@ -299,6 +306,16 @@ pub(crate) fn role_model_args(cli: WorkerCli, model: Option<&str>, effort: Optio
             let e = dev.1.filter(dev_ok).or(effort.filter(|e| matches!(*e, "low" | "medium" | "high" | "xhigh")));
             if let Some(e) = e {
                 out.extend(["-c".to_owned(), format!("model_reasoning_effort={e}")]);
+            }
+        }
+        // agy 는 인자가 아니라 세션 줄(`set_config_option` model · thought_level)로 싣는다 — 이 꼴은 `turn::model_effort_of` 가 읽는 표지일 뿐이다.
+        // 개발 덮기(Claude 모델 · Codex 강도)는 받지 않는다.
+        WorkerCli::Agy => {
+            if let Some(m) = model.filter(model_ok) {
+                out.extend(["--model".to_owned(), m.to_owned()]);
+            }
+            if let Some(e) = effort.filter(|e| matches!(*e, "low" | "medium" | "high" | "xhigh")) {
+                out.extend(["--effort".to_owned(), e.to_owned()]);
             }
         }
     }

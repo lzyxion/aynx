@@ -96,8 +96,10 @@ pub(crate) const HOME_ONLY: &[&str] = &[
 
 /// 마스터가 없으면 그대로 통과.
 pub(crate) const REAUTH: &[&str] = &[
-    // 앨범 시작 · 구성 넓힘 — Run 은 사람의 `producer_album_start` 로만 열린다.
-    "producer_album_start", "orchestration_album_widen",
+    // 앨범 시작 · 구성 넓힘 — Run 은 사람의 채팅 타일 `/album`(`producer_tile_album`)으로만 열린다.
+    "producer_tile_album", "orchestration_album_widen",
+    // 작업자 Claude 의 범위 밖 동작을 허용하거나 앨범에 기억한다 — 앨범 넓히기와 같은 급.
+    "orchestration_worker_approval_decide",
     // 작업안 승인(승인 등급 프레임을 만드는 유일한 GUI 명령) · 검토 중 대상 고치기(넓힐 수 있다).
     "approve_operation",
     "modify_operation_targets",
@@ -151,7 +153,9 @@ pub(crate) const UNSUPPORTED: &[&str] = &[
 
 /// 명시 목록이다 — 새 명령은 넷 중 하나에 넣어야 시험이 지난다.
 pub(crate) const ALLOW: &[&str] = &[
-    "producer_fork_probe", "orchestration_album_defaults", "orchestration_album_set", "orchestration_rename_album",
+    "orchestration_album_set", "orchestration_rename_album",
+    // 앨범 기억 허용 지우기 — 좁히기(다음 턴부터 다시 사람에게 묻는다).
+    "orchestration_album_allow_remove",
     // 아바타 읽기 — 그림 바이트만(경로 없음).
     "app_icon_list", "app_icon_image",
     // 로컬 세션 · 세션 코어
@@ -274,9 +278,9 @@ pub(crate) const ALLOW: &[&str] = &[
     "orchestration_report_files",
     "orchestration_cancel_integration", "orchestration_release_hold", "orchestration_reconcile_preview",
     "orchestration_reconcile", "orchestration_export", "orchestration_merge_preview", "orchestration_complete_run", "orchestration_cleanup_preview",
-    "orchestration_cleanup", "orchestration_discard_temp",
+    "orchestration_cleanup", "orchestration_discard_temp", "orchestration_note_chat_conv",
     // 아티스트 프로필에는 권한이 없다 — 편집도 ALLOW.
-    "orchestration_artist_list", "orchestration_artist_set", "orchestration_artist_remove",
+    "orchestration_artist_list", "orchestration_artist_set", "orchestration_artist_remove", "orchestration_artists_seed",
     // 접속 이력 · 프로젝트 · 소스 컨트롤
     "host_history_list", "host_history_clear", "host_history_forget", "host_history_rename", "projects_list",
     "project_upsert", "project_set_agent", "project_remove", "project_rename_host", "projects_forget_host", "git_worktree_list",
@@ -407,8 +411,9 @@ pub(crate) fn command_label(cmd: &str) -> String {
         c if c.starts_with("web_tile_") => tr!(ko: "브라우저 타일", en: "browser tiles"),
         // 재확인 — 앱 모달 `remote-dialog.ts` 의 이름과 같은 말.
         "approve_operation" => tr!(ko: "작업안 승인", en: "approving a task plan"),
-        "producer_album_start" => tr!(ko: "앨범 시작하기", en: "starting an album"),
+        "producer_tile_album" => tr!(ko: "채팅을 앨범으로 바꾸기", en: "turning a chat into an album"),
         "orchestration_album_widen" => tr!(ko: "앨범 권한 넓히기", en: "widening album permissions"),
+        "orchestration_worker_approval_decide" => tr!(ko: "작업자 승인 요청에 답하기", en: "answering a worker's approval request"),
         "modify_operation_targets" => tr!(ko: "작업안 대상 고치기", en: "changing a task plan's targets"),
         "delegation_set_target" => tr!(ko: "호스트의 AI 권한 바꾸기", en: "changing a host's AI permission"),
         "db_ai_set" => tr!(ko: "DB 연결의 AI 권한 바꾸기", en: "changing a DB connection's AI permission"),
@@ -547,7 +552,7 @@ mod tests {
 
     #[test]
     fn artist_commands_are_allowed() {
-        for command in ["orchestration_artist_list", "orchestration_artist_set", "orchestration_artist_remove"] {
+        for command in ["orchestration_artist_list", "orchestration_artist_set", "orchestration_artist_remove", "orchestration_artists_seed"] {
             assert_eq!(class_of(command), Class::Allow, "{command}");
             assert!(registered().iter().any(|name| name == command), "{command}");
         }
@@ -575,8 +580,14 @@ mod tests {
 
     #[test]
     fn decisions_stay_where_the_user_put_them() {
-        assert_eq!(class_of("producer_album_start"), Class::Reauth);
+        // 채팅 타일의 `/album` — Run 을 여는 유일한 사람 명령 · 기본 아티스트 씨앗은 아티스트 편집과 같은 ALLOW.
+        assert_eq!(class_of("producer_tile_album"), Class::Reauth);
+        assert_ne!(command_label("producer_tile_album"), "producer_tile_album");
+        assert_eq!(class_of("orchestration_artists_seed"), Class::Allow);
         assert_eq!(class_of("orchestration_album_widen"), Class::Reauth);
+        // 작업자 승인 결정 — 앨범 넓히기와 같은 취급.
+        assert_eq!(class_of("orchestration_worker_approval_decide"), Class::Reauth);
+        assert_ne!(command_label("orchestration_worker_approval_decide"), "orchestration_worker_approval_decide");
         // 되돌릴 수 없는 영구 삭제만 재확인.
         assert_eq!(class_of("orchestration_delete_archived"), Class::Reauth);
         // 실행만 재확인 · 미리 보기는 읽기.
@@ -587,7 +598,11 @@ mod tests {
             assert_eq!(class_of(command), Class::Allow, "{command}");
         }
         assert_eq!(class_of("orchestration_close_orphaned"), Class::Unknown);
-        assert_eq!(class_of("producer_album_start_basic"), Class::Unknown);
+        assert_eq!(class_of("producer_tile_album_basic"), Class::Unknown);
+        // 걷은 새 앨범 화면의 명령은 어느 표에도 없다.
+        for gone in ["producer_album_start", "producer_fork_probe", "orchestration_album_defaults"] {
+            assert_eq!(class_of(gone), Class::Unknown, "{gone}");
+        }
         assert_ne!(command_label("orchestration_album_widen"), "orchestration_album_widen");
         // 원격 창은 찾기 · 받기 · 설치 · 건너뛰기 어느 것도 못 한다.
         for command in ["update_state", "update_check", "update_download", "update_install", "update_skip", "update_mark_toasted"] {
@@ -599,10 +614,9 @@ mod tests {
             assert_eq!(class_of(command), Class::HomeOnly, "{command}");
             assert_ne!(command_label(command), command);
         }
-        for command in ["producer_fork_probe", "orchestration_album_defaults", "orchestration_album_set", "orchestration_rename_album"] {
-            assert_eq!(class_of(command), Class::Allow);
+        for command in ["orchestration_album_set", "orchestration_rename_album", "orchestration_album_allow_remove"] {
+            assert_eq!(class_of(command), Class::Allow, "{command}");
         }
-        assert_ne!(command_label("producer_album_start"), "producer_album_start");
         for c in [
             "vault_set_master", "vault_delete_all", "remote_pair_respond", "remote_pair_pending", "mirror_publish",
             "mirror_request_inbox", "mirror_respond", "alert_labels_publish", "presence_input", "presence_veil",

@@ -1,4 +1,5 @@
-//! 사람이 첫 말로 여는 앨범 — Run 이 열리는 유일한 길. 파일 · git은 잠금 밖, Run · 묶음 · 귀속만 한 잠금에서 확정한다.
+//! 사람이 여는 앨범 — Run 이 열리는 유일한 준비([`Orchestration::prepare_album`]). 사람 op 하나(채팅 타일 `/album` 의 `producer_tile_album`)만
+//! 부른다(이어받기 `adopt_run` 은 Run 을 열지 않는다). 파일 · git은 잠금 밖, Run · 묶음 · 귀속만 한 잠금에서 확정한다.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -38,6 +39,25 @@ pub(crate) struct AlbumInput {
     /// 완료되면 자동 병합 — 칸 없음 = 꺼짐(켠 값만 싣는다 — 판 26 서버의 `deny_unknown_fields`).
     #[serde(default)]
     pub auto_merge: bool,
+    /// 앨범 모드 — 칸 없음 = `edits`.
+    #[serde(default)]
+    pub mode: AlbumMode,
+    /// 작업자에게도 싣는 Aynx 외부 MCP 이름 — 칸 없음 = 없음.
+    #[serde(default)]
+    pub external_mcp: Vec<String>,
+}
+
+const EXTERNAL_MCP_MAX: usize = 16;
+
+/// 이름 모양만 본다(값은 설정 · 볼트에 있고 턴마다 서버가 다시 고른다 — 없거나 꺼진 이름은 그 턴에 빠진다).
+pub(crate) fn external_mcp_names(mut names: Vec<String>) -> Result<Vec<String>, OrchError> {
+    names.sort();
+    names.dedup();
+    let ok = |n: &String| !n.is_empty() && n.len() <= 48 && n.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-');
+    if names.len() > EXTERNAL_MCP_MAX || !names.iter().all(ok) {
+        return Err(bad("외부 MCP 이름이 올바르지 않습니다"));
+    }
+    Ok(names)
 }
 
 /// 화면에 있는 다섯 한도만 받는다. 나머지 서버 브레이크는 고정이다.
@@ -91,11 +111,13 @@ pub(crate) fn empty_album() -> AlbumConfig {
         risk_confirmed_at: None,
         changed_at: 0,
         auto_merge: false,
+        mode: AlbumMode::default(),
+        external_mcp: Vec::new(),
     }
 }
 
 impl AlbumInput {
-    /// 검증 글자는 이 사람 입력에서만 사본이 된다.
+    /// 앨범 시작의 검증 글자는 이 사람 입력에서만 사본이 된다(시작 뒤에는 [앨범 권한] — `album_change.rs`).
     pub(crate) fn validate(&self, now: u64) -> Result<(AlbumConfig, Limits, Option<VerifyConfig>), OrchError> {
         if self.members.len() > repo::ROLES_MAX || self.wake_max > 200 || self.accept.max_rework > repo::REWORK_MAX {
             return Err(bad("앨범 멤버 · 깨움 · 되돌림 한도가 올바르지 않습니다"));
@@ -126,6 +148,8 @@ impl AlbumInput {
             risk_confirmed_at: self.risk_confirmed.then_some(now),
             changed_at: now,
             auto_merge: self.auto_merge,
+            mode: self.mode,
+            external_mcp: external_mcp_names(self.external_mcp.clone())?,
         };
         // 자동 병합의 조건이 "검증 통과" 다 — 판정은 서버가 한다(화면의 비활성은 거울).
         if album.auto_merge && self.verify.command.trim().is_empty() {
@@ -279,6 +303,53 @@ impl Orchestration {
         Ok(repo)
     }
 
+    /// 귀속된 채팅의 대화 id 를 적는다 — 장부에 없는 채팅 · 틀린 id 는 버린다(목록 표시용이라 실패를 알리지 않는다).
+    pub(crate) fn note_producer_conv(&self, chat: &str, conv: &str) {
+        let conv_ok = (8..=80).contains(&conv.len()) && conv.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !conv_ok {
+            return;
+        }
+        let mut g = self.lock();
+        let Some(run) = g.producer_ever.get(chat).cloned() else { return };
+        let Some(slot) = g.runs.get_mut(&run) else { return };
+        let r = &mut slot.run;
+        if !r.producers.iter().any(|c| c == chat) || r.producer_convs.iter().any(|c| c.eq_ignore_ascii_case(conv)) {
+            return;
+        }
+        if r.producer_convs.len() >= PRODUCER_CONVS_MAX {
+            r.producer_convs.remove(0);
+        }
+        r.producer_convs.push(conv.to_ascii_lowercase());
+        self.after_change(&g, &run);
+    }
+
+    /// 끝난 앨범의 그 자리 채팅 타일이 새 id 로 선 대화(사람 Tauri 명령) — 목록 표시용이라 범위를 넓히지 않는다. 도는 앨범은 거절.
+    pub(crate) fn note_chat_conv(&self, run_id: &str, conv: &str) -> Result<Value, OrchError> {
+        let conv_ok = (8..=80).contains(&conv.len()) && conv.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !conv_ok {
+            return Err(OrchError::new(super::store::reason::INVALID_ARGUMENT, "invalid conversation id"));
+        }
+        let mut g = self.lock();
+        let slot = g.runs.get_mut(run_id).ok_or_else(super::store::not_found_run)?;
+        let r = &mut slot.run;
+        if r.state.active() {
+            return Err(OrchError::new(super::store::reason::INVALID_STATE, "the album is still running"));
+        }
+        if r.producer_convs.iter().chain(r.chat_convs.iter()).any(|c| c.eq_ignore_ascii_case(conv)) {
+            return Ok(json!({ "noted": false }));
+        }
+        if r.chat_convs.len() >= PRODUCER_CONVS_MAX {
+            r.chat_convs.remove(0);
+        }
+        r.chat_convs.push(conv.to_ascii_lowercase());
+        if r.state == RunState::Orphaned {
+            self.save_orphaned(&g, run_id);
+        } else {
+            self.after_change(&g, run_id);
+        }
+        Ok(json!({ "noted": true }))
+    }
+
     pub(crate) fn artist_in_use(&self, artist: &str) -> Vec<String> {
         let mut ids: Vec<_> = self
             .lock()
@@ -291,9 +362,8 @@ impl Orchestration {
         ids
     }
 
-    /// 같은 저장소의 최근 구성. 보관함은 잠금 밖에서 읽고 목록에 없는 멤버 · 규칙은 뺀다.
-    pub(crate) fn album_defaults(&self, repo: &str) -> Result<Value, OrchError> {
-        let artists = self.album_start_inputs(repo).artists.map_err(|_| bad("아티스트 목록을 읽을 수 없습니다"))?;
+    /// 같은 저장소의 최근 구성. 보관함은 잠금 밖에서 읽고 목록에 없는 멤버 · 규칙은 뺀다. `/album` 구성([`super::album_tile`])이 쓴다.
+    pub(crate) fn last_album(&self, repo: &str, artists: &Artists) -> LastAlbum {
         let mut runs: Vec<_> = self.lock().runs.values().map(|s| s.run.clone()).collect();
         if let Some(dir) = &self.dir {
             runs.extend(super::persist::load_orphans(&dir.join("archived"), |_, _| {}));
@@ -302,30 +372,24 @@ impl Orchestration {
             .into_iter()
             .filter(|r| r.album.is_some() && crate::worktree::comparable(&r.repo) == crate::worktree::comparable(repo))
             .max_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-        let from_last = latest.is_some();
-        let (mut album, limits, verify, producer) = match latest {
-            Some(r) => (r.album.unwrap(), r.limits, r.verify, r.origin.producer_config),
-            None => (default_album(&artists), Limits::default(), None, None),
+        let (mut album, limits, verify) = match latest {
+            Some(r) => (r.album.unwrap(), r.limits, r.verify),
+            None => (default_album(artists), Limits::default(), None),
         };
         album.members.retain(|m| artists.iter().any(|a| a.id == m.artist));
         album
             .accept
             .require
             .retain(|q| album.members.iter().any(|m| m.artist == q.role) && artists.iter().any(|a| a.id == q.role && a.kind == RoleKind::Judge));
-        let verify = verify
-            .map(|v| {
-                json!({"command": v.command, "timeoutMinutes": v.timeout_minutes, "auto": album.verify_auto,
-            "keepDirs": v.keep_dirs, "cacheKeyFiles": v.cache_key_files, "extraEnv": v.extra_env_names})
-            })
-            .unwrap_or(json!({"command": "", "auto": false}));
-        Ok(
-            json!({"members": album.members.iter().map(|m| json!({"artist": m.artist, "grade": m.grade, "allowedCommands": m.allowed_commands})).collect::<Vec<_>>(),
-            "accept": album.accept, "verify": verify,
-            "limits": {"maxConcurrentWorkers": limits.max_concurrent_workers, "maxTotalWorkers": limits.max_total_workers,
-                "coordinationMinutes": limits.coordination_minutes, "turnMinutes": limits.turn_minutes, "maxReviews": limits.max_reviews},
-            "verifyAuto": album.verify_auto, "planTools": album.plan_tools, "wakeMax": album.wake_max, "producer": producer, "fromLast": from_last}),
-        )
+        LastAlbum { album, limits, verify }
     }
+}
+
+/// 같은 저장소의 지난 구성(없으면 기본) — 목록에 없는 멤버 · 규칙은 이미 뺐다.
+pub(crate) struct LastAlbum {
+    pub album: AlbumConfig,
+    pub limits: Limits,
+    pub verify: Option<VerifyConfig>,
 }
 
 fn default_album(artists: &Artists) -> AlbumConfig {

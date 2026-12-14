@@ -23,8 +23,8 @@ describe("오케스트레이션 화면에 펼침 없음", () => {
     expect(hits).toEqual([]);
   });
 
-  it("ⓘ 를 쓰는 판은 팝오버 한 벌을 판 뿌리(RunBoard)에 세운다", () => {
-    const board = readFileSync(join(DIR, "RunBoard.svelte"), "utf8");
+  it("ⓘ 를 쓰는 판은 팝오버 한 벌을 판 뿌리(진행 칸)에 세운다", () => {
+    const board = readFileSync(join(DIR, "player", "AlbumPane.svelte"), "utf8");
     expect(board).toContain("<NotePopover");
   });
 });

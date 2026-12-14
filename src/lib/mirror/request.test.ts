@@ -120,7 +120,6 @@ describe("anyWorkspace", () => {
     ] satisfies LayoutRequest[]) expect(anyWorkspace(req), req.op).toBe(true);
     expect(anyWorkspace({ op: "openPane", pane: ai })).toBe(false);
     expect(anyWorkspace({ op: "newTab", workspace: "w" })).toBe(false);
-    expect(anyWorkspace({ op: "openOrchTab", workspace: "w" })).toBe(false);
   });
 });
 
@@ -160,15 +159,14 @@ describe("parseLayoutRequest", () => {
       { op: "mergeTab", tab: "k:t", target: "k:b", dir: "row", side: "after" },
       { op: "swapTile", tile: "k:a", dir: "up" },
       { op: "expandTile", tile: "k:a", dir: "right" },
-      { op: "openOrchTab", runId: "run-1", workspace: "w2" },
       { op: "fileUi", tile: "k:a", view: "icons", zoom: 3, places: false, preview: true, hidden: true },
       replacement,
       tileSwitch,
       { op: "queryTabs", tile: "k:q", scripts: [{ n: 1, sql: "select 1" }, { n: 2, title: "b" }], active: 2 },
     ];
     expect(samples.map((s) => s.op)).toEqual([...LAYOUT_OPS]);
-    expect(parseLayoutRequest({ op: "openOrchTab" })).toEqual({ op: "openOrchTab" });
-    expect(toWire({ op: "openOrchTab", runId: "run-1" }, { tile: () => null, tab: () => null })).toEqual({ op: "openOrchTab", runId: "run-1" });
+    // 걷은 오케스트레이션 탭 요청 — 모르는 op 로 거절한다
+    expect(parseLayoutRequest({ op: "openOrchTab", runId: "run-1" })).toBeNull();
     expect(parseLayoutRequest({ op: "newTab", workspace: "w2" })).toEqual({ op: "newTab", workspace: "w2" });
     for (const s of samples) expect(parseLayoutRequest(s), s.op).toEqual(s);
   });
@@ -206,27 +204,6 @@ describe("parseLayoutRequest", () => {
     ]) {
       expect(parseLayoutRequest({ op: "newTab", root })).toBeNull();
       expect(toWire({ op: "replaceTree", tile: "hpane1", root: root as MirrorNode }, keys)).toBeNull();
-    }
-  });
-
-  it("오케스트레이션 보기의 조합을 검사하고 기존 runId 요청도 받는다", () => {
-    for (const req of [
-      { op: "openOrchTab", runId: "r" },
-      { op: "openOrchTab", view: "library" },
-      { op: "openOrchTab", view: "artists", workspace: "w2" },
-      { op: "openOrchTab", view: "album", runId: "r", newTab: true, fromRepo: "C:/repo" },
-    ] satisfies LayoutRequest[]) {
-      expect(parseLayoutRequest(req)).toEqual(req);
-      expect(toWire(req, keys)).toEqual(req);
-    }
-    for (const shape of [
-      { view: "track" }, { view: "album" }, { view: "artists", runId: "r" }, { view: "library", fromRepo: "C:/repo" },
-      { runId: "r", fromRepo: "C:/repo" }, { view: "album", runId: "r", fromRepo: "한".repeat(86) },
-      { newTab: false }, { newTab: null }, { extra: true },
-    ]) {
-      const req = { op: "openOrchTab", ...shape };
-      expect(parseLayoutRequest(req)).toBeNull();
-      expect(toWire(req as LayoutRequest, keys)).toBeNull();
     }
   });
 
@@ -369,8 +346,6 @@ describe("parseLayoutRequest", () => {
       { op: "renameTab", tab: "k:t", name: "x".repeat(201) },
       { op: "newTab", title: null },
       { op: "newTab", workspace: "" },
-      { op: "openOrchTab", runId: "" },
-      { op: "openOrchTab", runId: 3 },
       { op: "newTab", workspace: 3 },
     ]) {
       expect(parseLayoutRequest(bad), JSON.stringify(bad)).toBeNull();

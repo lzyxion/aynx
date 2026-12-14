@@ -46,7 +46,7 @@ Cells are buttons.
 
 - **Clicking** goes to that tile and collapses the sheet (including tiles in other workspaces and auxiliary windows). A disconnected SSH cell also goes to that tile, where you can reconnect.
 - **Dragging** moves that tile. Dropping on another cell in the sheet moves it next to that cell, and the tab you were viewing and the sheet stay as they are. Dropping on a tile outside the sheet or on the tab bar
-  is treated the same as dragging a tile header, and the sheet collapses. Dropping outside the window detaches it to a new window. Orchestration tabs, cells of auxiliary windows and start tiles
+  is treated the same as dragging a tile header, and the sheet collapses. Dropping outside the window detaches it to a new window. Album tabs, cells of auxiliary windows and start tiles
   cannot be dragged, and the phone layout has no dragging.
 - **Keyboard** — `Tab` enters the cells, then move with `←→` cells · `↑↓` previous and next tab cards · `Home`/`End`.
 

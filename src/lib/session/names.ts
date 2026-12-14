@@ -59,6 +59,8 @@ export function paneName(pane: PaneSpec, tr: Tr): string {
     const name = pane.run?.name?.trim();
     return name ? tr("pane.name.run.named", { name }) : tr("pane.name.run");
   }
+  // 일반 탭의 프로듀서(`/album`)는 쓰던 채팅 타일 이름 그대로
+  if (pane.kind === "producer" && pane.producer?.runId) return aiDisplayName(pane.producer.cli || "claude") ?? tr("pane.name.producer");
   if (pane.kind === "producer") return tr("pane.name.producer");
   // 터미널 모양 AI 타일(`localPaneIdentity`)과 같은 이름 — 모양은 아이콘 · 몸이 말한다
   if (pane.kind === "chat") {
@@ -119,7 +121,13 @@ export function tabDisplayTitle(tab: TabSpec, tr: Tr): string {
 export function composeTabTitle(tab: TabSpec, nameOf: (pane: PaneSpec) => string, tr: Tr): string {
   const fixed = tabFixedTitle(tab);
   if (fixed) return fixed;
-  const panes = listPanes(tab.root);
+  const all = listPanes(tab.root);
+  // 프로듀서 곁의 진행 칸은 제목에 넣지 않는다 — 앨범을 열어도 쓰던 채팅 타일의 탭 이름 그대로.
+  // 앨범 뒤 채팅 타일로 바뀐 뒤 남은 진행 칸도 같다(일반 탭의 진행 칸은 채팅 타일 곁에만 선다)
+  const albums = new Set(all.flatMap((p) => (p.kind === "producer" && p.producer?.runId ? [p.producer.runId] : [])));
+  const besideChat = all.some((p) => p.kind === "chat");
+  const side = (p: PaneSpec) => p.kind === "run" && !!p.run?.runId && (albums.has(p.run.runId) || besideChat);
+  const panes = albums.size > 0 || besideChat ? all.filter((p) => !side(p)) : all;
   if (panes.length > 1) return composeTitle(panes.map(nameOf));
   const lone = panes[0];
   if (lone && lone.kind !== "start" && defaultTabNumber(tab.title) !== null) return nameOf(lone);

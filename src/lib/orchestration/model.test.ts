@@ -88,6 +88,8 @@ import {
   BLOCKER_KEY,
   KIND_KEY,
   TURN_OUTCOME_KEY,
+  TURN_REASON_KEY,
+  turnReasonText,
   GRADE_KEY,
   VERDICT_KEY,
   workerLine,
@@ -484,12 +486,12 @@ describe("최근 활동(6단계)", () => {
 
 // 7단계 실기 — 세션 서버가 재시작되면 보드가 옛 서버의 "실행 중" 으로 멈춰 있었다. 보드는 서버 재연결 이벤트에도 다시 읽는다(소스 훑기).
 // 구독은 2026-10-27 분할 5차에 보드의 조회 로더(`board/board-loader.svelte.ts` 의 `subscribe`)로 옮겼고, 보드는 보일 때 그것을 부른다.
-describe("RunBoard — 세션 서버 재연결", () => {
-  it("보드는 보일 때 로더의 구독을 건다", async () => {
+describe("진행 칸 — 세션 서버 재연결", () => {
+  it("진행 칸은 보일 때 로더의 구독을 건다", async () => {
     const { readFileSync } = await import("node:fs");
-    const board = readFileSync("src/lib/orchestration/RunBoard.svelte", "utf8");
+    const board = readFileSync("src/lib/orchestration/player/AlbumPane.svelte", "utf8");
     expect(board.length).toBeGreaterThan(0);
-    expect(board).toMatch(/if \(!visible\) return;\s*return loader\.subscribe\(\);/);
+    expect(board).toMatch(/if \(visible\) return loader\.subscribe\(\);/);
   });
 
   it("session-server-connected 를 듣고 아는 seq 를 버린 뒤 다시 읽는다", async () => {
@@ -515,11 +517,33 @@ describe("supervision notices (review F11)", () => {
     expect(noticeUrgent("worker-blocked")).toBe(true);
     expect(noticeUrgent("run-ended")).toBe(false);
   });
+  it("run-ended — 중단으로 끝났으면(detail stopped) '중단됐습니다' · 완료 · 모름은 '끝났습니다' (실기 10)", () => {
+    const ko = (k: Key, v?: Record<string, string | number>) => translate("ko", k, v);
+    const end = (detail?: string) => noticeText({ kind: "run-ended", runName: "R", taskTitle: null, attemptId: null, detail }, ko);
+    expect(end("stopped")).toBe("앨범 · R — 앨범이 중단됐습니다");
+    expect(end("done")).toBe("앨범 · R — 앨범이 끝났습니다");
+    expect(end()).toBe("앨범 · R — 앨범이 끝났습니다");
+  });
   it("names the run and the task (or attempt) in one line", () => {
     const line = noticeText({ kind: "worker-idle", runName: "R", taskTitle: "fix", attemptId: "att-1" }, tr as never);
     expect(line).toContain('orch.notice.prefix{"run":"R"}');
     expect(line).toContain('orch.notice.worker-idle{"task":"fix"}');
     expect(noticeText({ kind: "worker-idle", runName: "R", taskTitle: null, attemptId: "att-9" }, tr as never)).toContain('"task":"att-9"');
+  });
+  it("approval notices name the kind of action, not the raw tool id (실기 12-13 `(commandExecution)`)", () => {
+    const ko = (k: Key, v?: Record<string, string | number>) => translate("ko", k, v);
+    const line = (tool: string) => noticeText({ kind: "worker-needs-approval", runName: "R", taskTitle: "fix", attemptId: "a", detail: tool }, ko);
+    expect(line("commandExecution")).toContain("(명령 실행)");
+    expect(line("agyCommand")).toContain("(명령 실행)");
+    expect(line("Bash")).toContain("(명령 실행)");
+    expect(line("fileChange")).toContain("(파일 편집)");
+    expect(line("agyEdit")).toContain("(파일 편집)");
+    expect(line("Write")).toContain("(파일 편집)");
+    expect(line("mcp__aynx-sessions__get_run")).toContain("(MCP 도구)");
+    expect(line("WebFetch")).toContain("(WebFetch 도구)");
+    for (const raw of ["commandExecution", "agyCommand", "fileChange", "agyEdit", "mcp__"]) expect(line(raw === "mcp__" ? "mcp__x__y" : raw)).not.toContain(raw);
+    // 다른 종류의 detail 은 그대로(까닭 낱말)
+    expect(noticeText({ kind: "commit-rejected", runName: "R", taskTitle: "fix", attemptId: "a", detail: "commandExecution" }, tr as never)).toContain('"reason":"commandExecution"');
   });
   it("a reviewer that exits without a verdict is not called a worker (E2E 10-16)", () => {
     expect(noticeKey("reviewer-exited")).toBe("orch.notice.reviewer-exited");
@@ -565,6 +589,30 @@ describe("supervision notices (review F11)", () => {
     }
     expect(noticeUrgent("worker-blocked")).toBe(true);
     expect(noticeUrgent("worker-idle")).toBe(false);
+  });
+  it("Codex · agy 시작 거절 · 실효 권한 어긋남은 턴 줄 · 알림에 할 일 문구로 나온다", () => {
+    const words = ["codex-untested-version", "codex-config-invalid", "agy-untested-version", "agy-config-failed", "agy-workspace-config-changed", "agy-workspace-hooks", "agy-hook-overwrite", "effective-mismatch"];
+    expect(Object.keys(TURN_REASON_KEY).sort()).toEqual([...words].sort());
+    for (const lang of ["ko", "en"] as const) {
+      const real = (k: Key, v?: Record<string, string | number>) => translate(lang, k, v);
+      for (const w of words) {
+        const text = turnReasonText(w, real);
+        expect(text, `${lang} ${w}`).not.toContain("orch.turn.reason");
+        expect(text).not.toContain(" — ");
+        const row = turnRows({ turns: [{ n: 1, startedAt: 1, endedAt: 2, outcome: "failed", reason: w }] } as never, real)[0];
+        expect(row.text).toContain(text);
+      }
+      // 모르는 낱말은 날 낱말 그대로
+      expect(turnReasonText("no-init", real)).toBe("no-init");
+      // 첫 턴 · 검토자가 agy 턴 전 검사에 걸리면 spawn-failed 의 상세가 그 낱말이다(서버 `attempt_spawn_failed`)
+      for (const w of ["codex-untested-version", "codex-config-invalid", "agy-workspace-config-changed", "agy-workspace-hooks"]) {
+        const line = noticeText({ kind: "spawn-failed", runName: "R", taskTitle: "fix", attemptId: "a", detail: w }, real);
+        expect(line).toContain(turnReasonText(w, real));
+      }
+      expect(noticeText({ kind: "spawn-failed", runName: "R", taskTitle: "fix", attemptId: "a", detail: "worktree" }, real))
+        .not.toContain(turnReasonText("codex-config-invalid", real));
+    }
+    expect(turnReasonText("codex-untested-version", (k) => translate("ko", k))).toContain("0.177");
   });
 });
 
@@ -948,6 +996,8 @@ const RUST = {
     "run-adopted",
     // 앨범 병합
     "auto-merge-stopped",
+    // 작업자 승인
+    "worker-needs-approval",
   ],
   // `Run::bump` 의 사건 낱말(3a 서버 — attempts · report · review · integrate · verify · cleanup · store)
   action: [
@@ -960,7 +1010,7 @@ const RUST = {
     "hold_released", "run_done", "human_reconciled", "human_override_verify", "verify_awaiting_approval", "verify_approved",
     "verify_started", "verify_finished", "verify_needs_human", "reviewer_spawning", "review_place_created", "reviewer_reported",
     "review_invalidated", "review_ended", "turn_started", "turn_ended", "turn_requested", "server_temp_cleaned",
-    "server_temp_discarded", "run_cleaned",
+    "server_temp_discarded", "run_cleaned", "run_discarded",
     // 3차 5단계 — adopt_run
     "run_adopted",
     // F7 — 영속 저장 실패 표지
@@ -969,6 +1019,8 @@ const RUST = {
     "album_changed", "album_renamed", "generation_bumped", "producer_woken",
     // 앨범 병합
     "integration_merged", "integration_auto_merged", "auto_merge_stopped",
+    // 작업자 승인
+    "worker_approval_requested", "worker_approval_remembered", "worker_approval_decided", "worker_approval_expired", "album_allow_removed",
   ],
 } as const;
 

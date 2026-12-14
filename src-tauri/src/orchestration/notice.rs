@@ -84,7 +84,7 @@ impl Notices {
 pub(crate) fn messenger_grade(kind: &str) -> Option<crate::messenger::Grade> {
     use crate::messenger::Grade;
     match kind {
-        "verify-approval" | "verify-needs-human" | "worker-blocked" | "auto-merge-stopped" | "repo-identity-changed"
+        "verify-approval" | "verify-needs-human" | "worker-blocked" | "worker-needs-approval" | "auto-merge-stopped" | "repo-identity-changed"
         | "commit-rejected" | "limit" | "coordinator-exited" => Some(Grade::Action),
         "run-ended" => Some(Grade::Done),
         "verify-failed" | "spawn-failed" | "worker-exited" | "reviewer-exited" => Some(Grade::Failed),
@@ -126,6 +126,7 @@ pub(crate) fn kind_word(k: &str) -> &'static str {
         "wake-failed" => "wake-failed",
         "wake-turn-timeout" => "wake-turn-timeout",
         "auto-merge-stopped" => "auto-merge-stopped",
+        "worker-needs-approval" => "worker-needs-approval",
         _ => "other",
     }
 }
@@ -149,6 +150,8 @@ pub(crate) fn message_text(n: &Notice) -> String {
             en: "The producer exited (the album was already paused)"
         ),
         "coordinator-exited" => tr!(ko: "프로듀서가 끝나 앨범이 멈췄습니다", en: "The producer exited — the album is paused"),
+        // detail 은 끝 상태 — 중단(사람 ■ · 실행 한도)으로 끝났으면 "끝났습니다" 가 아니다(프런트 `noticeText` 와 같은 갈래)
+        "run-ended" if n.detail.as_deref() == Some("stopped") => tr!(ko: "앨범이 중단됐습니다", en: "The album was stopped"),
         "run-ended" => tr!(ko: "앨범이 끝났습니다", en: "The album ended"),
         "commit-rejected" => tr!(
             ko: "앱이 아티스트 커밋을 거절했습니다 — 사람이 손써야 합니다",
@@ -195,12 +198,20 @@ pub(crate) fn message_text(n: &Notice) -> String {
         ),
         "auto-merge-stopped" => tr!(
             ko: "자동 병합을 멈췄습니다 — 앨범에서 까닭을 보고 [병합] 하세요",
-            en: "Auto-merge stopped — see why on the album page, then use [Merge]"
+            en: "Auto-merge stopped — see why in the album, then use [Merge]"
+        ),
+        "worker-needs-approval" => tr!(
+            ko: "아티스트가 승인을 기다립니다 — Aynx 앨범에서 답하세요",
+            en: "An artist is waiting for your approval — answer it in the album in Aynx"
         ),
         _ => tr!(ko: "앨범에 사건이 있습니다", en: "Something happened in the album"),
     };
     let why = match (n.kind, n.detail.as_deref()) {
-        ("commit-rejected" | "verify-failed" | "verify-needs-human" | "spawn-failed" | "auto-merge-stopped", Some(d)) => format!(" ({})", clip(d, 40)),
+        // detail 은 도구 원어 — 종류 낱말로(프런트 `approvalKindText` 와 같은 표)
+        ("worker-needs-approval", Some(d)) => format!(" ({})", approval_kind(d)),
+        ("commit-rejected" | "verify-failed" | "verify-needs-human" | "spawn-failed" | "auto-merge-stopped", Some(d)) => {
+            format!(" ({})", clip(d, 40))
+        }
         _ => String::new(),
     };
     format!("{what}{why}{who}")
@@ -214,6 +225,8 @@ struct NoticeWire {
     run_name: String,
     #[serde(default)]
     task_title: Option<String>,
+    #[serde(default)]
+    detail: Option<String>,
 }
 
 /// 순수 — 사건 몸에서 메신저 한 통. `None` = 모르는 몸이거나 진단성 사건(앱 안 알림만).
@@ -228,7 +241,8 @@ pub(crate) fn messenger_notice(body: &Value) -> Option<crate::messenger::Message
         kind,
         attempt_id: None,
         task_title: n.task_title,
-        detail: None,
+        // 끝 사건의 끝 상태만 — 다른 종류의 까닭 덧말은 창 없는 글에 붙이지 않는다
+        detail: n.detail.filter(|_| kind == "run-ended"),
         at: 0,
     });
     Some(
@@ -252,6 +266,17 @@ pub(crate) async fn send_messenger(body: Value, log: impl Fn(String)) {
     }
     if let Err(e) = crate::messenger::send_plain(message, channels).await {
         log(format!("messenger — orchestration notice not sent: {e}"));
+    }
+}
+
+/// 작업자 승인 요청 도구 → 종류 낱말(Codex `commandExecution` · `fileChange` · agy `agyCommand` · `agyEdit` · Claude 도구 이름 · `mcp__…`).
+fn approval_kind(tool: &str) -> String {
+    use crate::i18n::tr;
+    match tool {
+        "Bash" | super::codex_app::COMMAND_TOOL | super::agy_acp::COMMAND_TOOL => tr!(ko: "명령 실행", en: "run a command"),
+        super::codex_app::FILE_TOOL | super::agy_acp::EDIT_TOOL | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => tr!(ko: "파일 편집", en: "edit files"),
+        t if t.starts_with("mcp__") => tr!(ko: "MCP 도구", en: "MCP tool"),
+        t => tr!(ko: "{t} 도구", en: "{t} tool", t = clip(t, 40)),
     }
 }
 
@@ -337,6 +362,35 @@ mod tests {
         assert_eq!(messenger_notice(&body("worker-exited")).map(|m| m.grade()), Some(Some(Grade::Failed)));
         assert!(messenger_notice(&body("wake-ignored")).is_none(), "진단성 사건은 앱 안 알림만");
         assert!(messenger_notice(&json!({ "kind": "run-ended" })).is_none(), "모양이 다르면 보내지 않는다");
+    }
+
+    /// 중단으로 끝난 앨범은 "끝났습니다" 가 아니다 — 창 없는 메신저 글도 끝 상태를 읽는다(다른 종류의 detail 은 싣지 않던 그대로).
+    #[test]
+    fn run_ended_by_stop_says_stopped() {
+        crate::i18n::set_lang(crate::i18n::Lang::Ko);
+        let ended = |detail: Option<&str>| Notice { detail: detail.map(str::to_string), ..notice("x", "run-ended") };
+        assert_eq!(message_text(&ended(Some("stopped"))), "앨범이 중단됐습니다");
+        assert_eq!(message_text(&ended(Some("done"))), "앨범이 끝났습니다");
+        assert_eq!(message_text(&ended(None)), "앨범이 끝났습니다");
+        let wire = |n: Notice| messenger_notice(&serde_json::to_value(n).unwrap()).unwrap().debug_lines()[1].clone();
+        assert_eq!(wire(ended(Some("stopped"))), "앨범이 중단됐습니다");
+        let rejected = Notice { detail: Some("dirty".into()), ..notice("x", "commit-rejected") };
+        assert_eq!(wire(rejected.clone()), message_text(&Notice { detail: None, ..rejected }));
+    }
+
+    /// 승인 요청 글에는 도구 원어(`commandExecution` 등) 대신 종류 낱말이 선다.
+    #[test]
+    fn approval_notice_names_the_kind() {
+        crate::i18n::set_lang(crate::i18n::Lang::Ko);
+        let text = |tool: &str| message_text(&Notice { detail: Some(tool.into()), ..notice("x", "worker-needs-approval") });
+        assert!(text("commandExecution").contains("(명령 실행)"), "{}", text("commandExecution"));
+        assert!(text("agyCommand").contains("(명령 실행)") && text("Bash").contains("(명령 실행)"));
+        assert!(text("fileChange").contains("(파일 편집)") && text("agyEdit").contains("(파일 편집)") && text("Write").contains("(파일 편집)"));
+        assert!(text("mcp__aynx-sessions__get_run").contains("(MCP 도구)"));
+        assert!(text("WebFetch").contains("(WebFetch 도구)"));
+        for raw in ["commandExecution", "agyCommand", "fileChange", "agyEdit", "mcp__"] {
+            assert!(!text(if raw == "mcp__" { "mcp__s__t" } else { raw }).contains(raw), "{raw}");
+        }
     }
 
     #[test]

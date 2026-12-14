@@ -229,8 +229,8 @@ export const pane = {
   "menu.askSideChat.block": "이 블록(명령 · 종료 코드 · 출력 끝부분)을 사이드 채팅 입력 칸에 채우고 이 타일을 연결합니다 (보내지는 않습니다)",
   "menu.continueSideChat": "사이드 채팅에서 이어 가기",
   "menu.continueSideChat.title": "이 타일의 대화를 새 사이드 채팅으로 갈라 옵니다 — 원본 대화와 이 타일은 그대로이고, 사이드 채팅은 그 대화의 폴더에서 돕니다",
-  "menu.continueOrch": "오케스트레이션으로 이어 가기",
-  "menu.continueOrch.title": "이 타일의 대화와 저장소를 고정한 새 앨범 초안을 엽니다 — 첫 말을 보내면 앨범이 시작됩니다",
+  "menu.albumHandoff": "앨범으로 맡기기",
+  "menu.albumHandoff.title": "이 타일을 채팅 모양으로 바꾸고 입력 칸에 /album 을 채웁니다. 목표를 적어 보내면 이 자리가 프로듀서가 됩니다",
 
   // ── 블록을 AI 타일에 넘기기 ──
   // 넘기는 글은 AI 가 읽지만 **사람이 고른 말투 그대로** 표시 언어를 탄다(사람이 보고 보탠 뒤 보낸다).
@@ -756,6 +756,8 @@ export const pane = {
   "chatTile.slash.action.review": "변경 내용 검토",
   "chatTile.slash.action.goal": "목표 정하기",
   "chatTile.slash.action.fast": "속도 고르기",
+  "chatTile.slash.action.album": "이 타일을 프로듀서로 바꾸고 앨범을 엽니다. 아티스트는 이 타일의 권한 모드를 따릅니다.",
+  "chatTile.slash.albumHint": "<목표> [@아티스트…]",
   "chatTile.tasks.chipTitle": "백그라운드 작업 {n}개",
   "chatTile.tasks.list": "백그라운드 작업",
   "chatTile.tasks.out.none": "아직 출력이 없습니다",

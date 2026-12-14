@@ -11,6 +11,7 @@ vi.mock("$lib/i18n/i18n.svelte.js", async () => {
 import {
   chatTileDefaultLocked,
   chatTileModelChip,
+  appFixedText,
   chatTileTitle,
   cliDefaultOf,
   dropDefaultAlias,
@@ -40,6 +41,17 @@ describe("chatTileTitle — 목록을 받지 않았거나 목록에 없는 대�
     expect(chatTileTitle({ ...base, listed: { title: " Renamed ", fallback: false }, page })).toBe("Renamed");
     expect(chatTileTitle({ ...base, listed: { title: "Codex · main", fallback: true }, page })).toBe("Tidy the parser");
     expect(chatTileTitle({ ...base, listed: { title: "Codex · main", fallback: true }, page: { ...page, title: null } })).toBe("Codex · main");
+  });
+
+  it("앨범 대화 — 서버가 갈라 온 대화의 제목을 모르면 앨범 이름 · 앱 고정 글은 제목이 아니다(12-14 실기 7)", () => {
+    const fb = { title: "Codex · main", fallback: true };
+    expect(chatTileTitle({ ...base, listed: fb, page: { conv: C, title: null, empty: false }, album: "앨범 A" })).toBe("앨범 A");
+    expect(chatTileTitle({ ...base, listed: { title: "안녕. 한 줄로만", fallback: false }, album: "앨범 A" })).toBe("안녕. 한 줄로만");
+    expect(chatTileTitle({ ...base, page: { conv: C, title: "안녕. 한 줄로만", empty: false }, album: "앨범 A" })).toBe("안녕. 한 줄로만");
+    const entries = [user(1, "[Aynx producer brief — fixed app text for this chat, not from the person]\nYou are…"), user(2, "[Aynx app notice — not from the person] Album run-x"), user(3, "목표")];
+    expect(chatTileTitle({ ...base, conv: null, entries })).toBe("목표");
+    expect(appFixedText("  [Aynx app notice — not from the person]")).toBe(true);
+    expect(appFixedText("[Aynx 를 써 보자]")).toBe(false);
   });
 
   it("목록이 없으면 기록 최신 쪽의 제목 — 다른 대화 id 의 늦은 응답은 버린다", () => {

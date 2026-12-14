@@ -378,7 +378,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "orchestration_merge" => Some(Grade::Write),
         "orchestration_approve_verify" | "orchestration_override_verify" => Some(Grade::Write),
         "orchestration_cleanup_preview" => Some(Grade::Read),
-        "orchestration_cleanup" | "orchestration_discard_temp" => Some(Grade::Write),
+        "orchestration_cleanup" | "orchestration_discard_temp" | "orchestration_note_chat_conv" => Some(Grade::Write),
         // `db_query` 는 읽기 전용 모드여도 사람이 친 글자를 엔진에 넣으므로 쓰기.
         "db_schema" | "db_objects" | "db_table_detail" | "db_definition" => Some(Grade::Read),
         "db_open" | "db_test" | "db_query" | "db_cancel" | "db_set_write" | "db_close" | "db_tx" | "db_script" | "db_edit_apply" => {
@@ -394,9 +394,10 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "side_chat_set_perm_mode" | "side_chat_forget_allow" => Some(Grade::Write),
         // 채팅 타일의 같은 op 와 같은 등급 — MCP 상태 읽기도 stdin 에 줄을 넣는다.
         "side_chat_compact" | "side_chat_set_tier" | "side_chat_mcp_status" | "side_chat_cli_settings" => Some(Grade::Write),
-        "producer_chat_attach" | "producer_chat_status" | "producer_chat_list" | "producer_fork_probe" | "orchestration_album_defaults" => Some(Grade::Read),
+        "producer_chat_attach" | "producer_chat_status" | "producer_chat_list" => Some(Grade::Read),
         "orchestration_album_widen" | "orchestration_album_set" | "orchestration_rename_album" => Some(Grade::Write),
-        "producer_album_start" | "orchestration_artist_remove" => Some(Grade::Write),
+        "orchestration_worker_approval_decide" | "orchestration_album_allow_remove" => Some(Grade::Write),
+        "producer_tile_album" | "orchestration_artist_remove" | "orchestration_artists_seed" => Some(Grade::Write),
         "producer_chat_open" | "producer_chat_send" | "producer_chat_interrupt" | "producer_chat_set_model" | "producer_chat_set_effort"
         | "producer_chat_decide" | "producer_chat_queue_cancel" | "producer_chat_close" | "producer_chat_subscribe"
         | "producer_chat_unsubscribe" => Some(Grade::Write),

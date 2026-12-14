@@ -23,15 +23,22 @@ export interface ChatTilePageTitle {
   empty: boolean;
 }
 
+/** 앱이 사람 자리에 넣은 고정 글(서버 `agent_sessions::app_fixed` 와 같은 머리) — 어디에서도 제목이 되지 않는다 */
+const APP_FIXED_HEADS = ["[Aynx producer brief", "[Aynx app notice"];
+export function appFixedText(text: string): boolean {
+  const t = text.trimStart();
+  return APP_FIXED_HEADS.some((h) => t.startsWith(h));
+}
+
 /**
  * 떠 있는 동안의 첫 사람 말 — 목록의 첫 말과 같은 다듬기(공백 한 칸 · 태그처럼 보이는 첫 토막에서 자르기 · 80자).
- * 받아들여진 말만 · `/` 명령 · 주입 글(`<…>` · AGENTS.md)은 제목이 아니다.
+ * 받아들여진 말만 · `/` 명령 · 주입 글(`<…>` · AGENTS.md) · 앱 고정 글은 제목이 아니다.
  */
 export function livePromptTitle(entries: readonly LiveEntry[]): string | null {
   for (const e of entries) {
     if (e.kind !== "user" || !e.accepted || e.failed) continue;
     const raw = e.text.trimStart();
-    if (raw === "" || raw.startsWith("/") || raw.startsWith("<") || raw.startsWith("# AGENTS")) continue;
+    if (raw === "" || raw.startsWith("/") || raw.startsWith("<") || raw.startsWith("# AGENTS") || appFixedText(raw)) continue;
     const tag = raw.search(/<[A-Za-z_]/);
     const joined = (tag >= 0 ? raw.slice(0, tag) : raw).split(/\s+/).filter(Boolean).join(" ");
     if (joined === "") continue;
@@ -44,19 +51,21 @@ export function livePromptTitle(entries: readonly LiveEntry[]): string | null {
 /**
  * 머리줄 제목 — 목록의 제목(이름 바꾸기가 곧바로 보인다) → 기록 최신 쪽의 같은 규칙 제목(지금 대화 id 의 것만) →
  * 떠 있는 동안의 첫 사람 말(기록을 아직 못 받았거나 빈 대화였을 때만 — 이어 간 대화의 나중 말을 첫 말로 내세우지 않는다) →
- * 목록의 대체 글. 모르면 null(이름 자리는 CLI 이름).
+ * 앨범 대화면 앨범 이름(`album` — 서버가 갈라 온 대화의 제목을 모를 때) → 목록의 대체 글. 모르면 null(이름 자리는 CLI 이름).
  */
 export function chatTileTitle(o: {
   conv: string | null;
   listed: { title: string; fallback: boolean } | null;
   page: ChatTilePageTitle | null;
   entries: readonly LiveEntry[];
+  album?: string | null;
 }): string | null {
   const listed = o.listed && o.listed.title.trim() !== "" ? o.listed : null;
   if (listed && !listed.fallback) return listed.title.trim();
   const page = o.conv !== null && o.page?.conv === o.conv ? o.page : null;
   const fromPage = page?.title?.trim();
   if (fromPage) return fromPage;
+  if (o.album?.trim()) return o.album.trim();
   if (!page || page.empty) {
     const live = livePromptTitle(o.entries);
     if (live) return live;

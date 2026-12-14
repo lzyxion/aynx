@@ -4,6 +4,10 @@
 
 use std::path::PathBuf;
 
+/// 오케스트레이션 agy 작업자(`orchestration::agy_acp`)가 채팅 타일 어댑터와 함께 쓰는 것 — 판 확인 · 경로 칸 표 · 세션 줄의 MCP 항목.
+/// 오케스트레이션 코드는 사이드 채팅 · 채팅 타일 모듈을 이름으로 부르지 않는다(시험 `server::tests_side_chat::side_chat_stdin_only_human`) — 이 다리 하나로 지난다.
+pub(crate) use crate::side_chat::agy::{aynx_entry, external_entry, tested, PATH_KEYS};
+
 /// PATH 의 `agy.exe` → 설치기 자리. 설치기가 PATH 에 더해도 이미 떠 있는 프로세스의 PATH 에는 없다.
 pub(crate) fn find() -> Option<PathBuf> {
     find_in(std::env::var_os("PATH").as_deref(), installed_path())

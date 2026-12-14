@@ -31,28 +31,3 @@ export function albumPulse(s: RunSummary | null | undefined, humanNeeds = 0): Pu
   if (s.running.judge > 0) return "reviewing";
   return "idle";
 }
-
-export interface DockPulse {
-  pulse: Pulse;
-  live: number;
-  attention: boolean;
-}
-
-export function dockPulse(list: readonly RunSummary[]): DockPulse {
-  const live = list.filter(albumLive);
-  const pulses = live.map((s) => albumPulse(s));
-  const has = (p: Pulse) => pulses.includes(p);
-  const pulse: Pulse =
-    live.length === 0
-      ? "logo"
-      : has("playing")
-        ? "playing"
-        : has("reviewing")
-          ? "reviewing"
-          : has("attention")
-            ? "attention"
-            : has("paused")
-              ? "paused"
-              : "idle";
-  return { pulse, live: live.length, attention: has("attention") || has("paused") };
-}

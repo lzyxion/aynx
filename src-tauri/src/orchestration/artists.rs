@@ -1,6 +1,10 @@
 //! 아티스트 목록 — 실행 권한 없는 전역 프로필.
 //! GUI 명령만 파일을 통째로 쓰고, 세션 서버는 [`load_artists`] 로 지금 프로필을 읽는다.
 //! 손 편집의 모르는 칸은 버리고, 꼴이 틀린 아티스트만 제외한다(`role-invalid` 와 같은 좁은 쪽).
+//! - **이름은 유일하다(대소문자 무시)** — `/album` 의 멘션 열쇠다. 저장([`upsert_artist`])만 거절하고, 이미 겹쳐 저장된 이름은 읽기에서 그대로 둔다
+//!   (멘션은 `ambiguous-artist` — 읽기가 하나를 버리면 다음 저장이 그 아티스트를 지운다).
+//! - 기본 아티스트 씨앗은 사람 op `orchestration_artists_seed` 하나 — 아티스트가 0명일 때만 · 설치된 CLI 로만([`seed_on_server`] · 이름은 화면이
+//!   언어에 맞춰 준다). 파일이 없으면 목록은 비어 있고 읽기 · 저장이 씨앗을 쓰지 않는다(`/album` 과 아티스트 화면의 [기본 아티스트 만들기]가 부른다).
 
 use std::path::{Path, PathBuf};
 
@@ -107,12 +111,7 @@ fn parse_artists(text: &str) -> Result<Artists, String> {
         let Ok(mut artist) = value.try_into::<Artist>() else {
             continue;
         };
-        if !id_ok(&artist.id)
-            || validate(&mut artist).is_err()
-            || artists
-                .iter()
-                .any(|a| a.id == artist.id || a.name.to_lowercase() == artist.name.to_lowercase())
-        {
+        if !id_ok(&artist.id) || validate(&mut artist).is_err() || artists.iter().any(|a| a.id == artist.id) {
             continue;
         }
         if artists.len() == ARTISTS_MAX {
@@ -123,7 +122,7 @@ fn parse_artists(text: &str) -> Result<Artists, String> {
     Ok(artists)
 }
 
-/// 세션 서버용 읽기 전용 함수 — 잠금 밖에서 부른다. 파일이 없으면 빈 목록이며 씨앗은 GUI만 쓴다.
+/// 읽기 전용 — 잠금 밖에서도 부른다. 파일이 없으면 빈 목록이다(씨앗은 사람 op [`seed_on_server`] 만 쓴다).
 pub(crate) fn load_artists(config_root: &Path) -> Result<Artists, String> {
     let path = config_root.join(FILE_NAME);
     match std::fs::read_to_string(&path) {
@@ -202,34 +201,65 @@ fn write_artists(config_root: &Path, artists: &[Artist]) -> Result<(), String> {
         .map_err(|e| format!("{} 쓰기 실패: {e}", path.display()))
 }
 
-/// 파일이 없을 때만 처음 한 번. 호출자는 아티스트 파일 잠금을 쥔다.
-fn seed_if_missing(config_root: &Path) -> Result<bool, String> {
-    match std::fs::metadata(config_root.join(FILE_NAME)) {
-        Ok(_) => return Ok(false),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("아티스트 파일 확인 실패: {e}")),
-    }
-    let mut artists = Vec::new();
-    for (name, icon, cli, kind) in [
-        ("Builder", "claude", RoleCli::Claude, RoleKind::Write),
-        ("Reviewer", "codex", RoleCli::Codex, RoleKind::Judge),
-    ] {
-        upsert_artist(
-            &mut artists,
-            ArtistInput {
+/// `/album` 첫 사용의 기본 아티스트 이름 — 화면이 언어에 맞춰 준다. 쓰는 것은 설치 조합이 고른 둘뿐.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SeedNames {
+    #[serde(default)]
+    pub impl_claude: Option<String>,
+    #[serde(default)]
+    pub impl_codex: Option<String>,
+    #[serde(default)]
+    pub review_claude: Option<String>,
+    #[serde(default)]
+    pub review_codex: Option<String>,
+}
+
+/// 순수 — 작업형 하나 + 판정형 하나. 둘 다 설치면 Claude 작업형 + Codex 판정형, 하나면 그 CLI 로 둘. 오류는 `(낱말, 글)`.
+fn seed_plan(names: &SeedNames, claude: bool, codex: bool) -> Result<Vec<ArtistInput>, (&'static str, String)> {
+    let (write, judge) = match (claude, codex) {
+        (true, true) => ((RoleCli::Claude, &names.impl_claude), (RoleCli::Codex, &names.review_codex)),
+        (true, false) => ((RoleCli::Claude, &names.impl_claude), (RoleCli::Claude, &names.review_claude)),
+        (false, true) => ((RoleCli::Codex, &names.impl_codex), (RoleCli::Codex, &names.review_codex)),
+        (false, false) => return Err(("no-cli-installed", "claude · codex 가 PATH 에 없습니다".into())),
+    };
+    [(write, RoleKind::Write), (judge, RoleKind::Judge)]
+        .into_iter()
+        .map(|((cli, name), kind)| {
+            let name = name.as_deref().map(str::trim).filter(|n| !n.is_empty()).ok_or(("bad-args", "아티스트 이름이 없습니다".to_string()))?;
+            Ok(ArtistInput {
                 id: None,
                 name: name.into(),
-                icon: icon.into(),
+                icon: cli.as_str().into(),
                 cli,
                 kind,
                 model: String::new(),
                 effort: String::new(),
                 instructions: String::new(),
-            },
-        )?;
-    }
-    write_artists(config_root, &artists)?;
-    Ok(true)
+            })
+        })
+        .collect()
+}
+
+/// 세션 서버에서만 — 아티스트가 0명일 때만 설치된 CLI(`installed`)로 둘을 쓴다. 이미 있으면 `already-has-artists`. 오류 글은 `[낱말] 글`.
+pub(crate) fn seed_on_server(names: &SeedNames, installed: impl Fn(RoleCli) -> bool) -> Result<Artists, String> {
+    let root = config_root()?;
+    seed_in(&root, names, installed)
+}
+
+fn seed_in(root: &Path, names: &SeedNames, installed: impl Fn(RoleCli) -> bool) -> Result<Artists, String> {
+    let reason = |(w, m): (&str, String)| crate::errors::with_reason(w, m);
+    crate::worktree::with_file_lock(&root.join(FILE_NAME), || {
+        let mut artists = load_artists(root)?;
+        if !artists.is_empty() {
+            return Err(reason(("already-has-artists", "아티스트가 이미 있습니다".into())));
+        }
+        for input in seed_plan(names, installed(RoleCli::Claude), installed(RoleCli::Codex)).map_err(reason)? {
+            upsert_artist(&mut artists, input).map_err(|e| reason(("bad-args", e)))?;
+        }
+        write_artists(root, &artists)?;
+        Ok(artists)
+    })
 }
 
 /// 산 앨범(running · paused · stopping)의 멤버 검사(`artist-in-use{runIds}`)를 파일 쓰기 전에 거친다.
@@ -257,22 +287,15 @@ fn announce_on_ok<T>(app: &tauri::AppHandle, out: Result<T, String>) -> Result<T
     out
 }
 
-/// 목록 읽기(원격 ALLOW). 씨앗을 썼을 때만 변경을 알린다 — 목록 재조회가 이벤트를 되풀이하지 않게.
+/// 목록 읽기(원격 ALLOW). 파일이 없으면 빈 목록이다 — 읽기는 아무것도 쓰지 않는다.
 #[tauri::command]
-pub async fn orchestration_artist_list(app: tauri::AppHandle) -> Result<Artists, String> {
-    let (artists, seeded) = tauri::async_runtime::spawn_blocking(|| {
+pub async fn orchestration_artist_list() -> Result<Artists, String> {
+    tauri::async_runtime::spawn_blocking(|| {
         let root = config_root()?;
-        crate::worktree::with_file_lock(&root.join(FILE_NAME), || {
-            let seeded = seed_if_missing(&root)?;
-            Ok((load_artists(&root)?, seeded))
-        })
+        crate::worktree::with_file_lock(&root.join(FILE_NAME), || load_artists(&root))
     })
     .await
-    .map_err(|e| format!("아티스트 목록 작업 실패: {e}"))??;
-    if seeded {
-        let _ = app.emit(CHANGED, ());
-    }
-    Ok(artists)
+    .map_err(|e| format!("아티스트 목록 작업 실패: {e}"))?
 }
 
 /// 프로필 만들기 · 고치기(원격 ALLOW — 권한 없음). 종류는 고정이고 CLI는 바꿀 수 있다.
@@ -284,7 +307,6 @@ pub async fn orchestration_artist_set(
     let out = tauri::async_runtime::spawn_blocking(move || {
         let root = config_root()?;
         crate::worktree::with_file_lock(&root.join(FILE_NAME), || {
-            seed_if_missing(&root)?;
             let mut artists = load_artists(&root)?;
             let artist = upsert_artist(&mut artists, input)?;
             write_artists(&root, &artists)?;
@@ -308,11 +330,20 @@ pub async fn orchestration_artist_remove(
     announce_on_ok(&app, out)
 }
 
+/// 기본 아티스트 씨앗(원격 ALLOW — 권한 없는 프로필). 아티스트가 0명일 때만 · 설치된 CLI 로만(세션 서버가 PATH 에서 찾는다).
+#[tauri::command]
+pub async fn orchestration_artists_seed(app: tauri::AppHandle, names: serde_json::Value) -> Result<Artists, String> {
+    let out = crate::server::client::request(crate::server::ipc::Grade::Write, "orchestration_artists_seed", serde_json::json!({"names": names}))
+        .await
+        .map_err(crate::server::ai_proxy::wire_message)
+        .and_then(|v| serde_json::from_value::<Artists>(v).map_err(|_| "아티스트 씨앗 응답이 올바르지 않습니다".to_string()));
+    announce_on_ok(&app, out)
+}
+
 /// 세션 서버에서만 지운다. 시작 op와 직렬화한 뒤 파일 잠금 안에서 산 앨범 훅을 검사한다.
 pub(crate) fn remove_on_server(id: &str, check_unused: impl FnOnce(&str) -> Result<(), String>) -> Result<bool, String> {
     let root = config_root()?;
     crate::worktree::with_file_lock(&root.join(FILE_NAME), || {
-        seed_if_missing(&root)?;
         let mut artists = load_artists(&root)?;
         let removed = remove_artist(&mut artists, id, check_unused)?;
         if removed {

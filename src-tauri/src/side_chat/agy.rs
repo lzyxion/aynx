@@ -18,7 +18,13 @@
 //!   개별 작업 중지 RPC 가 없어 `encode_stop_task` 는 기본 `unsupported` 다. 셸 출력은 끝 줄(`completed` · `failed`)의 `rawOutput` 에만 온다
 //!   (`agy 1.5.30 acp` 실측 — 도는 동안의 조각 없음) — 백그라운드 셸만 그 꼬리를 쥐어 당김 op 에 답한다([`Adapter::task_output`] · 사건에 싣지 않는다).
 //!   agy 의 디스크 파일 · 내부 형식은 읽지 않는다(공식 ACP 로 온 것만).
-//! - agy 가 신뢰한 폴더(`trustedWorkspaces`)에서는 `default` 모드여도 파일 편집을 묻지 않는다 — 앱은 덮지 않는다.
+//! - `trustedWorkspaces` 로 편집을 묻지 않던 동작(1.5.22 녹화)은 1.5.30 실측에서 재현되지 않는다 — 신뢰한 폴더여도 `default` 모드는 편집을 묻고,
+//!   CLI `settings.json` 의 `permissions` 규칙도 싣지 않는다. 공유 `~/.gemini/config/config.json` 의 `userSettings.globalPermissionGrants` 허용은 ACP 에서도
+//!   먹어 묻지 않고 돈다(docs/log/2026-12-13-orchestration-in-tile.md 11.1). 앱은 어느 쪽이든 덮지 않는다(묻는 것만 카드로 낸다). 판이 바뀌면 다시 잰다.
+//! - `run_workflow`(파이썬 스크립트 · `kind: "other"`) 카드는 설명 글에 스크립트 원문을 싣는다(숨은 서식 문자는 드러냄 · 잘림) — 제목만으로는 무엇을 허용하는지 모른다.
+//! - MCP 도구 호출의 권한 요청은 `call_mcp_tool` · `kind: "execute"` · `rawInput{ServerName, ToolName, Arguments}` 로 온다(1.5.30) — 명령 카드가 아니라 MCP 카드다.
+//!   MCP 로 보는 것은 그 도구 이름 · kind 일 때뿐이다(인자 키만 붙은 명령 · 편집은 원래 종류) · 그 이름인데 꼴이 어긋나면 카드 없이 거절한다.
+//!   실시간 도구 줄(`tool_call`)도 같은 인자로 `mcp__서버__도구` 를 푼다 — 제목은 `MCP Tool <도구>` 뿐이다(표시만).
 //! - 모델 id 는 두 벌 — 칩 값은 `configOptions.model` 의 밑 이름이고, 강도 목록은 `availableModels` 의 `<밑>-<강도>` 에서 짓는다(`session/set_model` 은 쓰지 않는다).
 //! - MCP 는 받은 것만 세션 열기 줄(`session/new` · `session/resume` 의 `mcpServers`)에 싣는다 — Aynx 세션 서버(HTTP · Bearer 토큰) 먼저, 그다음 사람이 고른
 //!   외부 서버(서버가 준비한 실행 모양 그대로 — stdio 는 `mcp-run` 도우미 인자 · HTTP 는 헤더 프록시 URL, 티켓이 든다). HTTP 가 하나라도 있으면
@@ -45,6 +51,25 @@ pub(crate) fn tested(version: Option<&str>) -> bool {
     version.and_then(semver3).is_some_and(|v| v[..2] == TESTED_FROM[..2] && v[2] >= TESTED_FROM[2])
 }
 
+/// 프로듀서 에이전트가 잡히지 않았다 — 알림 낱말이자 거절 이유 코드.
+pub(crate) const AGENT_NOT_APPLIED: &str = "agy-agent-not-applied";
+/// 프로듀서에 필요한 능력(지침 `_meta` · HTTP MCP · 갈라 오기)이 없다.
+pub(crate) const PRODUCER_UNSUPPORTED: &str = "agy-producer-unsupported";
+/// 확인한 판 밖 — 프로듀서는 띄우지 않는다(에이전트 파일 · 명령 목록의 뜻이 판에 묶여 있다).
+pub(crate) const UNTESTED_VERSION: &str = "agy-untested-version";
+/// 갈라 오기를 알리지 않는 판 — 채팅 타일 · 프로듀서 모두 끊는다.
+pub(crate) const FORK_UNSUPPORTED: &str = "agy-fork-unsupported";
+
+/// **기본 에이전트에만 있는 명령**(1.5.30 실측 — 기본 · 이름이 틀린 `--agent` · 그 에이전트를 잃은 resume 은 20개 중 이것들을 알리고,
+/// `inheritCustomizations: false` 앱 에이전트는 `plan` · `learn` 둘만 알렸다). 하나라도 보이면 앱 에이전트가 잡히지 않은 것이다.
+pub(crate) const DEFAULT_AGENT_COMMANDS: [&str; 11] =
+    ["swarm", "run-workflow", "teamwork", "goal", "compact", "schedule", "browser", "grill-me", "boost", "agy-customizations", "antigravity-guide"];
+
+/// 순수 — 명령 목록이 기본 에이전트의 것인가.
+pub(crate) fn default_agent_commands(names: &[String]) -> bool {
+    names.iter().any(|n| DEFAULT_AGENT_COMMANDS.contains(&n.as_str()))
+}
+
 /// 칩 값 — Claude 채팅 타일과 같은 낱말. `WIRE_MODES` 와 자리가 짝이다.
 pub(crate) const TILE_MODES: [&str; 4] = ["default", "acceptEdits", "auto", "plan"];
 const WIRE_MODES: [&str; 4] = ["default", "accept-edits", "auto", "plan"];
@@ -68,7 +93,7 @@ fn tile_mode(w: &str) -> Option<&'static str> {
 /// 채팅 타일 인자 재료 — 인자는 `acp` 하나뿐이고 나머지는 악수 뒤의 줄로 싣는다.
 pub(crate) struct TileOpts<'a> {
     pub exe: &'a str,
-    /// Fresh | Resume 만 — Fork 는 Err("bad-conversation").
+    /// Fork 는 악수 뒤 `session/fork`(능력을 알리지 않으면 `agy-fork-unsupported` 로 끊는다).
     pub mode: Mode<'a>,
     /// 절대 경로.
     pub cwd: &'a str,
@@ -119,6 +144,16 @@ fn ext_entry(s: &crate::agent_mcp::McpServer) -> ExtEntry {
     ExtEntry { name: s.name.clone(), http, entry }
 }
 
+/// 작업자 턴(`orchestration::agy_acp`)의 세션 열기 줄도 같은 꼴 — `(HTTP 인가, 항목)`. 토큰이 든 값이라 로그 · 사건에 싣지 않는다.
+pub(crate) fn aynx_entry(name: &str, url: &str, token: &str) -> Value {
+    mcp_entry(name, url, token)
+}
+
+pub(crate) fn external_entry(s: &crate::agent_mcp::McpServer) -> (bool, Value) {
+    let e = ext_entry(s);
+    (e.http, e.entry)
+}
+
 /// `Debug` 를 파생하지 않는다(티켓 · 프록시 URL).
 struct ExtEntry {
     name: String,
@@ -131,8 +166,7 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
         return Err("bad-model");
     }
     match o.mode {
-        Mode::Fork { .. } => return Err("bad-conversation"),
-        Mode::Resume { conv } if !uuid_ok(conv) => return Err("bad-conversation"),
+        Mode::Resume { conv: c } | Mode::Fork { from: c } if !uuid_ok(c) => return Err("bad-conversation"),
         _ => {}
     }
     if o.perm_mode.is_some_and(|m| !TILE_MODES.contains(&m)) {
@@ -182,7 +216,8 @@ struct ElicitQuestion {
 }
 
 enum PendingKind {
-    Permission { allow: Option<String>, deny: Option<String>, read_tool: bool },
+    /// `read_path` = 읽기 · 검색 요청의 대상 경로(있을 때만 — 프로듀서 감싸개가 저장소 안인지 본다).
+    Permission { allow: Option<String>, deny: Option<String>, read_tool: bool, read_path: Option<String> },
     Elicitation { input: Value, questions: Vec<ElicitQuestion> },
 }
 
@@ -248,8 +283,16 @@ pub(crate) struct Agy {
     sent_names: Vec<String>,
     /// 사이드 채팅 갈래.
     side: bool,
-    /// 사이드 채팅 지침 — 능력이 있을 때만 세션 열기 줄의 `_meta` 로.
+    /// 사이드 채팅 지침 — 능력이 있을 때만 세션 열기 줄의 `_meta` 로. 프로듀서는 능력이 없으면 띄우지 않는다.
     append: Option<String>,
+    /// 갈라 올 대화 — 있으면 세션 열기 줄이 `session/fork{sessionId: 이것, cwd}` 다(agy 가 `sessionCapabilities.fork` 를 알렸을 때만).
+    fork: Option<String>,
+    /// 프로듀서 갈래([`Agy::producer`]) — 사이드 갈래 위에 에이전트 확인 · 능력 요구를 더한다.
+    producer: bool,
+    /// agy 가 알린 명령 이름(`available_commands_update` 의 마지막 것) — 프로듀서 에이전트 확인의 재료.
+    commands: Option<Vec<String>>,
+    /// 프로듀서 — 고르기는 끝났고 명령 목록을 기다리는 중(준비를 쥐고 있다).
+    ready_held: bool,
     /// 채팅 타일 전용 — 추적 중인 작업(백그라운드 셸 · 하위 에이전트) · 시작 순서.
     tasks: BTreeMap<String, TaskView>,
     task_order: VecDeque<String>,
@@ -314,6 +357,13 @@ impl Agy {
             sent_names: Vec::new(),
             side: false,
             append: None,
+            fork: match o.mode {
+                Mode::Fork { from } => Some(from.to_string()),
+                Mode::Fresh | Mode::Resume { .. } => None,
+            },
+            producer: false,
+            commands: None,
+            ready_held: false,
             tasks: BTreeMap::new(),
             task_order: VecDeque::new(),
             open_shells: BTreeMap::new(),
@@ -331,6 +381,25 @@ impl Agy {
         a.perm_mode = Some(TILE_MODES[0]);
         a.append = Some(instructions);
         a
+    }
+
+    /// 프로듀서 갈래(`server::producer` 의 agy — docs/log/2026-12-13-orchestration-in-tile.md 11.1) — 사이드 갈래 위에:
+    /// - 지침 `_meta` 능력 · Aynx HTTP MCP 능력 · 확인한 판이 없으면 세션을 열기 **전에** 끊는다(`agy-producer-unsupported` · `agy-untested-version`).
+    /// - 프로세스는 `--agent <앱 에이전트>` 로 뜬다. agy 는 이름을 못 찾으면 **오류 없이 기본 에이전트로 떨어지므로**, 고르기가 끝나도 준비를 쥐고
+    ///   `available_commands_update` 를 기다린다 — 기본 에이전트에만 있는 명령([`DEFAULT_AGENT_COMMANDS`])이 보이면 끊는다([`AGENT_NOT_APPLIED`]).
+    ///   준비 뒤에 온 목록도 같이 본다. 로그 파일의 떨어짐 줄은 서버 쪽이 따로 본다(`server::producer::agy`).
+    pub(crate) fn producer(o: &TileOpts<'_>, instructions: String) -> Self {
+        let mut a = Self::side(o, instructions);
+        a.producer = true;
+        a
+    }
+
+    /// 대기 중인 읽기 · 검색 요청의 대상 경로.
+    pub(crate) fn read_path(&self, request_id: &str) -> Option<&str> {
+        match self.pending.get(request_id).map(|p| &p.kind) {
+            Some(PendingKind::Permission { read_tool: true, read_path, .. }) => read_path.as_deref(),
+            _ => None,
+        }
     }
 
     /// 세션 열기 줄에 실제로 든 `(Aynx 서버, 서버 이름 전부)` — 세션 열기 전에는 빈 것.
@@ -449,6 +518,27 @@ impl Agy {
             };
             return Step::line(line);
         }
+        // 프로듀서 — 명령 목록으로 앱 에이전트가 잡혔는지 보기 전에는 준비를 내지 않는다(목록이 늦으면 띄우기 시한이 끊는다)
+        if self.producer {
+            match self.commands.as_deref() {
+                None => {
+                    self.ready_held = true;
+                    return Step::default();
+                }
+                Some(c) if default_agent_commands(c) => return Self::agent_not_applied(),
+                Some(_) => {}
+            }
+        }
+        self.ready_step()
+    }
+
+    fn agent_not_applied() -> Step {
+        Step { evs: vec![Ev::Notice { code: AGENT_NOT_APPLIED, detail: None }, Ev::Exited { code: None, reason: "protocol" }], stdin: Vec::new() }
+    }
+
+    /// 준비 사건 — 고르기가 모두 끝난 뒤(프로듀서는 에이전트 확인까지).
+    fn ready_step(&mut self) -> Step {
+        self.ready_held = false;
         self.ready = true;
         let mut efforts = self.efforts.clone();
         if let Some(l) = self.cur_model.as_ref().and_then(|m| self.efforts.get(m)) {
@@ -631,10 +721,25 @@ impl Agy {
                 }
                 self.version = str_of(&r["agentInfo"]["version"]);
                 let caps = &r["agentCapabilities"];
+                let refuse = |code: &'static str| Step { evs: vec![Ev::Notice { code, detail: None }, Ev::Exited { code: None, reason: "protocol" }], stdin: Vec::new() };
+                if self.resume.is_none() && self.fork.is_some() && !caps["sessionCapabilities"]["fork"].is_object() {
+                    return refuse(FORK_UNSUPPORTED);
+                }
+                if self.producer {
+                    // 프로듀서 지침 · Aynx 도구가 없는 프로듀서는 세우지 않는다 — 세션을 열기 전에(대화가 agy 목록에 남지 않게)
+                    if caps["_meta"]["antigravity"]["systemPrompt"]["append"] != true || caps["mcpCapabilities"]["http"] != true {
+                        return refuse(PRODUCER_UNSUPPORTED);
+                    }
+                    if !tested(self.version.as_deref()) {
+                        return refuse(UNTESTED_VERSION);
+                    }
+                }
                 let (servers, notice) = self.session_servers(caps["mcpCapabilities"]["http"] == true);
-                let (method, mut params) = match self.resume.clone() {
-                    Some(id) => ("session/resume", json!({"sessionId": id, "cwd": self.cwd, "mcpServers": servers})),
-                    None => ("session/new", json!({"cwd": self.cwd, "mcpServers": servers})),
+                let (method, mut params) = match (self.resume.clone(), self.fork.clone()) {
+                    (Some(id), _) => ("session/resume", json!({"sessionId": id, "cwd": self.cwd, "mcpServers": servers})),
+                    // 갈라 오기는 새 cwd 를 받는다(1.5.30 실측 — resume 과 다르다) · 원래 대화는 그대로
+                    (None, Some(from)) => ("session/fork", json!({"sessionId": from, "cwd": self.cwd, "mcpServers": servers})),
+                    (None, None) => ("session/new", json!({"cwd": self.cwd, "mcpServers": servers})),
                 };
                 // 잇기에도 다시 싣는다(실을 필요가 있는지는 미실측) · 능력이 없으면 알림 없이 싣지 않는다
                 if let Some(text) = self.append.clone().filter(|_| caps["_meta"]["antigravity"]["systemPrompt"]["append"] == true) {
@@ -773,9 +878,21 @@ impl Agy {
         let tc = &p["toolCall"];
         let name = tc["name"].as_str().unwrap_or("");
         let raw = if tc["rawInput"].is_null() { &tc["args"] } else { &tc["rawInput"] };
-        let mcp = self.tool_name(name);
+        // MCP 호출은 `call_mcp_tool` · `kind: "execute"` 로 온다(1.5.30 실측) — 명령보다 먼저 가른다. `ServerName` · `ToolName` 은 모델이 쓰는
+        // 인자라 다른 요청에 붙어 와도 보지 않는다(명령 · 편집이 MCP 카드 · 고정 허용을 타지 않게). 그 이름인데 꼴이 어긋나면 곧바로 거절한다
         let acp_kind = tc["kind"].as_str();
+        let call = if name == MCP_CALL { mcp_call(raw).filter(|_| acp_kind == Some("execute")) } else { None };
+        if name == MCP_CALL && call.is_none() {
+            // 거절 답도 결정 몸 하나(`encode_decision`)로 짓는다 — 카드는 서지 않고 정책 알림 하나
+            let deny = p["options"].as_array().into_iter().flatten().find(|o| o["kind"] == "reject_once").and_then(|o| str_of(&o["optionId"]));
+            self.pending.insert(key.clone(), Pending { raw_id, kind: PendingKind::Permission { allow: None, deny, read_tool: false, read_path: None } });
+            let mut step = Adapter::encode_decision(self, &key, Decision::Deny, None).unwrap_or_default();
+            step.evs = vec![Ev::Notice { code: super::guard::NOTICE, detail: Some("mcpTool".into()) }];
+            return step;
+        }
+        let mcp = call.as_ref().map(|(s, t)| format!("mcp__{s}__{t}")).or_else(|| self.tool_name(name));
         let kind = match acp_kind {
+            _ if call.is_some() => PermKind::McpTool,
             Some("execute") => PermKind::Command,
             Some("edit") => PermKind::FileChange,
             _ if mcp.is_some() => PermKind::McpTool,
@@ -789,15 +906,18 @@ impl Agy {
             PermKind::McpTool => {
                 let tool_name = mcp.as_deref().unwrap_or("");
                 let (server, tool) = tool_name.strip_prefix("mcp__").and_then(|r| r.split_once("__")).unwrap_or(("", ""));
-                let input = tile_input(json!({"server": server, "tool": tool, "arguments": raw})).or_else(|| Some(json!({"server": server, "tool": tool})));
-                (pretty(), input)
+                let args = if call.is_some() { &raw["Arguments"] } else { raw };
+                let input = tile_input(json!({"server": server, "tool": tool, "arguments": args})).or_else(|| Some(json!({"server": server, "tool": tool})));
+                (serde_json::to_string_pretty(args).unwrap_or_default(), input)
             }
+            PermKind::Tool if name == RUN_WORKFLOW => (workflow_detail(raw).unwrap_or_else(pretty), tile_input(raw.clone())),
             PermKind::Tool if read_tool => (read_target(tc, raw).unwrap_or_else(pretty), tile_input(raw.clone())),
             PermKind::Tool => (pretty(), tile_input(raw.clone())),
         };
         let option = |k: &str| p["options"].as_array().into_iter().flatten().find(|o| o["kind"] == k).and_then(|o| str_of(&o["optionId"]));
         let (allow, deny) = (option("allow_once"), option("reject_once"));
-        self.pending.insert(key.clone(), Pending { raw_id, kind: PendingKind::Permission { allow, deny, read_tool } });
+        let read_path = if read_tool { read_target(tc, raw) } else { None };
+        self.pending.insert(key.clone(), Pending { raw_id, kind: PendingKind::Permission { allow, deny, read_tool, read_path } });
         Step::ev(Ev::Permission {
             request_id: key,
             kind,
@@ -854,6 +974,19 @@ impl Agy {
             },
             "session_info_update" => Step::default(),
             "available_commands_update" => {
+                let all = u["availableCommands"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str());
+                let marked = all.clone().any(|n| DEFAULT_AGENT_COMMANDS.contains(&n));
+                let names: Vec<String> = all.map(str::to_string).take(COMMANDS_MAX).collect();
+                if self.producer {
+                    // 준비 뒤에 온 목록도 본다 — 기본 에이전트의 명령이 보이면 그 자리에서 끊는다(목록 전체를 본다 · 자른 것이 아니라)
+                    if marked {
+                        self.commands = Some(names);
+                        return Self::agent_not_applied();
+                    }
+                    self.commands = Some(names);
+                    return if self.ready_held { self.ready_step() } else { Step::default() };
+                }
+                self.commands = Some(names);
                 if self.side {
                     return Step::default();
                 }
@@ -875,11 +1008,14 @@ impl Agy {
                 }
                 let name = u["name"].as_str().unwrap_or("");
                 let status = u["status"].as_str().unwrap_or("");
+                // `call_mcp_tool` 의 제목은 `MCP Tool <도구>` 뿐이라 서버를 모른다 — 인자(`ServerName` · `ToolName`)가 이름 꼴이면 그것으로 푼다(표시만)
+                let call = if name == MCP_CALL { mcp_call(raw_input(u)) } else { None };
+                let input = call.as_ref().and_then(|(s, t)| tile_input(json!({"server": s, "tool": t, "arguments": raw_input(u)["Arguments"]})));
                 let mut evs = vec![Ev::ToolStarted {
                     item: id.clone(),
-                    name: self.tool_name(name).unwrap_or_else(|| name.to_string()),
+                    name: call.map(|(s, t)| format!("mcp__{s}__{t}")).or_else(|| self.tool_name(name)).unwrap_or_else(|| name.to_string()),
                     summary: tool_summary(name, u),
-                    input: None,
+                    input,
                 }];
                 if !self.side && task_id_ok(&id) {
                     match name {
@@ -1075,6 +1211,30 @@ fn tool_text(u: &Value) -> Option<String> {
     }
     let texts: Vec<&str> = u["content"].as_array().into_iter().flatten().filter_map(|c| c["content"]["text"].as_str()).collect();
     (!texts.is_empty()).then(|| texts.join("\n"))
+}
+
+/// MCP 호출의 ACP 도구 이름(1.5.30 실측 · `kind: "execute"`). MCP 로 보는 것은 이 이름뿐이다(작업자 쪽 `orchestration::agy_acp::MCP_CALL` 과 같다).
+const MCP_CALL: &str = "call_mcp_tool";
+
+/// `call_mcp_tool` 권한 요청의 `(서버, 도구)` — `rawInput` 에 `ServerName` · `ToolName` 이 이름 꼴로 있을 때만. 부르는 쪽이 도구 이름 · kind 를 먼저 본다.
+fn mcp_call(raw: &Value) -> Option<(String, String)> {
+    let ok = |x: &str| (1..=128).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b));
+    let (s, t) = (raw["ServerName"].as_str().filter(|x| ok(x))?, raw["ToolName"].as_str().filter(|x| ok(x))?);
+    Some((s.to_string(), t.to_string()))
+}
+
+/// 파이썬 스크립트를 돌리는 도구(1.5.30 실측 · `kind: "other"` · rawInput `{Description, Script, WaitMsBeforeAsync}`). 작업자 쪽은 늘 거절한다(`orchestration::agy_acp::RUN_WORKFLOW`).
+const RUN_WORKFLOW: &str = "run_workflow";
+
+/// `run_workflow` 카드의 설명 — 설명 한 줄 + 빈 줄 + 스크립트 원문. 사람이 무엇을 허용하는지 보이게 스크립트를 싣고, 숨은 서식 문자는 `⟨U+…⟩` 로
+/// 드러낸다(길이는 부르는 쪽의 `cap`). 이 카드에는 늘 허용이 없다(agy 선택지가 한 번 허용 · 거절뿐).
+fn workflow_detail(raw: &Value) -> Option<String> {
+    let reveal = crate::operations::analysis::reveal_hidden;
+    let script = raw["Script"].as_str().filter(|s| !s.trim().is_empty())?;
+    Some(match raw["Description"].as_str().map(one_line).filter(|d| !d.is_empty()) {
+        Some(d) => format!("{}\n\n{}", reveal(&d), reveal(script)),
+        None => reveal(script),
+    })
 }
 
 /// 읽기 · 검색 권한 카드의 대상 경로 한 줄 — `locations[0].path` 또는 인자의 경로 칸.

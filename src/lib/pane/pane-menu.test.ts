@@ -368,7 +368,7 @@ describe("menuItemsFor — 구분선", () => {
       expect(itemOf("chat", "folder-conversations", ctx)).toEqual(itemOf("local", "folder-conversations", ctx));
     }
     // 사이드 채팅 · 오케스트레이션 이어 가기는 로컬 터미널 타일의 것 — 채팅 타일에는 오지 않는다
-    expect(flyoutOf("chat", "convo", { ...hint, sideChatFork: true, orchContinue: true })).toEqual(["folder-conversations"]);
+    expect(flyoutOf("chat", "convo", { ...hint, sideChatFork: true, albumHandoff: true })).toEqual(["folder-conversations"]);
     const g = menuItemsFor("chat", hint, ko).find((r) => rowId(r) === "convo") as PaneMenuGroup;
     expect([g.label, g.icon, g.separator]).toEqual(["대화", "conversations", true]);
   });
@@ -395,8 +395,8 @@ describe("menuItemsFor — 구분선", () => {
       ["local", hint],
       ["ssh", hint],
       ["local", { ...hint, sideChatFork: true }],
-      ["local", { ...hint, orchContinue: true }],
-      ["local", { ...hint, sideChatFork: true, orchContinue: true }],
+      ["local", { ...hint, albumHandoff: true }],
+      ["local", { ...hint, sideChatFork: true, albumHandoff: true }],
     ] as const) {
       const rows = menuItemsFor(kind, ctx, ko);
       expect(rows.map(rowId), kind).not.toContain("folder-conversations");
@@ -407,11 +407,11 @@ describe("menuItemsFor — 구분선", () => {
       expect(g.children[0]).toMatchObject({ action: "folder-conversations", hint: "Ctrl+Shift+Y" });
     }
     expect(flyoutOf("local", "convo", hint)).toEqual(["folder-conversations"]);
-    expect(flyoutOf("ssh", "convo", { ...hint, sideChatFork: true, orchContinue: true })).toEqual(["folder-conversations"]);
-    expect(flyoutOf("local", "convo", { ...hint, sideChatFork: true, orchContinue: true })).toEqual([
+    expect(flyoutOf("ssh", "convo", { ...hint, sideChatFork: true, albumHandoff: true })).toEqual(["folder-conversations"]);
+    expect(flyoutOf("local", "convo", { ...hint, sideChatFork: true, albumHandoff: true })).toEqual([
       "folder-conversations",
       "continue-side-chat",
-      "continue-orchestration",
+      "album-handoff",
     ]);
     // 세션이 없는 타일(채팅 타일 말고)에는 묶음째 없다
     for (const kind of ["localfs", "sftp", "doc", "query"] as const) expect(actionsOf(kind, { ...hint, sideChatFork: true }), kind).not.toContain("convo");
@@ -525,10 +525,9 @@ describe("terminalMenuItems — 묶음 넷", () => {
       expect(rows.filter((r) => rowId(r) === "split")).toHaveLength(1);
       expect(rows[1].separator).toBe(true);
     }
-    // 분리가 없는 타일은 "분할 ▸" 로 · 폰 · 오케스트레이션 탭은 묶음이 없다
+    // 분리가 없는 타일은 "분할 ▸" 로 · 폰은 묶음이 없다
     expect(terminalMenuItems("local", { ...bare, remoteWindow: true }, ko)[0].label).toBe("분할");
     expect(termActions("local", { ...bare, solo: true })[0]).toBe("paste");
-    expect(termActions("local", { ...bare, orchTab: true })).not.toContain("split");
   });
 
   /**
@@ -1208,29 +1207,21 @@ describe("terminalMenuItems — 사이드 채팅에 묻기(사이드 채팅 v2 5
 
 describe("오케스트레이션 탭(2026-10-29 — 노트 D11 · 0-3 Q1=B)", () => {
   const ids = (rows: PaneMenuRow[]) => rows.map(rowId);
-  it("탭 밖의 로컬 AI 타일에만 [오케스트레이션으로 이어 가기]", () => {
-    const on = menuItemsFor("local", { ...off, orchContinue: true }, ko);
+  it("탭 밖의 로컬 AI 타일에만 [앨범으로 맡기기](옛 [오케스트레이션으로 이어 가기]를 대체)", () => {
+    const on = menuItemsFor("local", { ...off, albumHandoff: true }, ko);
     // 지난 대화와 함께 '대화 ▸' 에 든다
-    expect(flyoutOf("local", "convo", { ...off, orchContinue: true })).toEqual(["folder-conversations", "continue-orchestration"]);
-    const item = flatten(on).find((i) => i.action === "continue-orchestration") as PaneMenuItem;
-    expect(item.label).toBe("오케스트레이션으로 이어 가기");
-    expect(flatten(menuItemsFor("local", { ...off, orchContinue: true }, en)).find((i) => i.action === "continue-orchestration")?.label).toBe("Continue in orchestration");
-    // 대화·저장소를 고정한 초안 — 사이드 채팅 이어 가기와 같은 무리에 나란히.
-    expect(item.title).toBe(ko("pane.menu.continueOrch.title"));
-    expect(item.title).toContain("새 앨범 초안");
-    const both = flyoutOf("local", "convo", { ...off, orchContinue: true, sideChatFork: true }) ?? [];
-    expect(both.indexOf("continue-orchestration")).toBe(both.indexOf("continue-side-chat") + 1);
+    expect(flyoutOf("local", "convo", { ...off, albumHandoff: true })).toEqual(["folder-conversations", "album-handoff"]);
+    const item = flatten(on).find((i) => i.action === "album-handoff") as PaneMenuItem;
+    expect(item.label).toBe("앨범으로 맡기기");
+    expect(flatten(menuItemsFor("local", { ...off, albumHandoff: true }, en)).find((i) => i.action === "album-handoff")?.label).toBe("Hand off to an album");
+    // 채팅 모양으로 바꾸고 `/album ` 을 채운다 — 사이드 채팅 이어 가기와 같은 무리에 나란히.
+    expect(item.title).toBe(ko("pane.menu.albumHandoff.title"));
+    expect(item.title).toContain("/album");
+    expect(flatten(on).some((i) => (i.action as string) === "continue-orchestration")).toBe(false);
+    const both = flyoutOf("local", "convo", { ...off, albumHandoff: true, sideChatFork: true }) ?? [];
+    expect(both.indexOf("album-handoff")).toBe(both.indexOf("continue-side-chat") + 1);
     expect(UI_ICONS).toHaveProperty(item.icon!);
-    expect(itemOf("local", "continue-orchestration")).toBeUndefined();
-    expect(itemOf("ssh", "continue-orchestration", { ...off, orchContinue: true })).toBeUndefined();
-  });
-  it("오케스트레이션 탭의 타일 — '분할 · 분리 ▸' 를 그리지 않는다(닫기는 남는다)", () => {
-    const rows = ids(menuItemsFor("local", { ...off, orchTab: true }, ko));
-    expect(rows).not.toContain("split");
-    for (const gone of ["split-row", "split-col", "detach"] as const) expect(itemOf("local", gone, { ...off, orchTab: true })).toBeUndefined();
-    expect(rows).toContain("close");
-    expect(rows[0]).toBe("convo");
-    expect(menuItemsFor("local", { ...off, orchTab: true }, ko)[0].separator).toBeUndefined();
-    expect(ids(menuItemsFor("run", { ...off, orchTab: true }, en))).not.toContain("split");
+    expect(itemOf("local", "album-handoff")).toBeUndefined();
+    expect(itemOf("ssh", "album-handoff", { ...off, albumHandoff: true })).toBeUndefined();
   });
 });

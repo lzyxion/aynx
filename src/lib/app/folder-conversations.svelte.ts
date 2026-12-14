@@ -35,6 +35,8 @@ import {
 } from "$lib/folder-conversations";
 import { wslCwdToWindows } from "$lib/shell-integration";
 import { findPane, listPanes, type PaneSpec, type TabSpec } from "$lib/session";
+import { albumConvosOf, openAlbumRow } from "$lib/app/convo-albums.svelte.js";
+import type { AlbumRow } from "$lib/orchestration/convo-albums";
 
 /**
  * 이 폴더의 지난 대화 — 저장소 (docs/log/2026-09-27-folder-conversations.md).
@@ -134,8 +136,9 @@ export function pickerContext(): FolderContext {
   return contextFor(anchor?.tabId ?? null, anchor?.paneId ?? null);
 }
 
+/** 앨범 줄을 거친 목록 — 프로듀서 대화는 저장소 폴더로 · 앨범 하나에 줄 하나(`convo-albums`) */
 export function pickerLists(): FolderLists {
-  return folderLists(conversationList(), pickerContext());
+  return folderLists(albumConvosOf(conversationList()).list, pickerContext());
 }
 
 /** 열 때마다 목록을 다시 읽는다 — "밖에서 열림" 이 낡지 않게 */
@@ -175,6 +178,15 @@ export function openFromPicker(s: AgentConversation, mode: "resume" | "fork" | "
   open = false;
   forgetFocusOrigin(FOCUS_KEY);
   openPicked(s, mode, at, inNewTab, into);
+}
+
+/** 앨범 줄 — 쉬는 채팅 타일이어도 갈아 끼우지 않고 옆에 선다(진행 칸이 함께 선다) */
+export function openAlbumFromPicker(s: AgentConversation, row: AlbumRow): void {
+  const at = anchor;
+  open = false;
+  forgetFocusOrigin(FOCUS_KEY);
+  const tabbed = placeOf("resume", at, inNewTab, false) === "tab";
+  void openAlbumRow(s, row, tabbed || !at ? { how: "tab" } : { how: "beside", at });
 }
 
 /** 목록 바닥 줄의 Enter 이름 — 지금 누르면 그 자리에 서는가 */

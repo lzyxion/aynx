@@ -61,7 +61,6 @@ describe("두 문 — 목록(agy 있음) · 갈라 오기(agy 없음)", () => {
       expect(s, f).not.toContain("offeredAiClis(");
     }
     expect(src("./app/side-chat-ask.svelte.ts")).toContain("sideChatForkSource(pane.kind");
-    expect(src("./app/orchestration.svelte.ts")).toContain("sideChatForkSource(pane.kind");
     // 프로듀서 · 오케스트레이션의 CLI 타입은 넓히지 않는다
     expect(src("./side-chat-api.ts")).toContain('export type SideChatCli = "claude" | "codex";');
   });

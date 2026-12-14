@@ -1,6 +1,6 @@
 // 오케스트레이션 2단계 단계 4 — 앱이 깨움의 화면 층(aynx-notes docs/log/2026-10-30-orchestration-structured-producer.md 3-6 · 5-2 · M21 · O6).
 import { describe, expect, it } from "vitest";
-import { albumBusy, albumEnded, isWakeWhat, producerActivity, WAKE_WHATS, wakeBanner, wakeChips, wakeMarks } from "./model/producer";
+import { albumBusy, albumEnded, isWakeWhat, producerActivity, WAKE_WHATS, wakeBanner, wakeChips, wakeChipTexts, wakeMarks } from "./model/producer";
 import { NOTICE_KEY, noticeText } from "./model/events";
 import { isProducerEvent } from "./producer-api";
 import { ko } from "$lib/i18n/ko/index";
@@ -32,6 +32,15 @@ describe("깨움 알약 — id → 트랙 번호(서버 문장은 쓰지 않는�
   it("상세를 못 읽었으면 짧은 id", () => {
     expect(wakeChips([{ what: "integrated", taskId: T1, attemptId: null }], null)).toEqual([{ no: "11111111", what: "integrated" }]);
     expect(wakeChips([{ what: "blocked", taskId: null, attemptId: A1 }], null)).toEqual([{ no: "aaaaaaaa", what: "blocked" }]);
+  });
+  it("알약 글 — #n 은 트랙 번호 말 · 짧은 id 는 싣지 않는다(내부 번호)", () => {
+    const what = (w: string) => (w === "integrated" ? "통합" : w);
+    const track = (n: number) => `트랙 ${n}`;
+    expect(wakeChipTexts([{ no: "#1", what: "integrated" }, { no: "", what: "person-resumed" }, { no: "11111111", what: "integrated" }], what, track)).toEqual([
+      "트랙 1 통합",
+      "person-resumed",
+      "통합",
+    ]);
   });
   it("서버 열거 낱말마다 화면 문구가 있다 · 모르는 낱말은 그대로", () => {
     for (const w of WAKE_WHATS) expect((ko.orch as Record<string, string>)[`producer.wake.what.${w}`], w).toBeTruthy();

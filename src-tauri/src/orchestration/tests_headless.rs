@@ -91,6 +91,8 @@ struct Turns {
     stops: Mutex<Vec<String>>,
     /// 다음 생성을 실패시킨다(`attempt_spawn_failed` — 아무것도 서지 않음).
     fail_next: AtomicBool,
+    /// 다음 생성을 이 사유로 실패시킨다(서버 손이 지은 `<낱말>: <상세>` 꼴).
+    fail_with: Mutex<Option<String>>,
     /// 다음 생성을 붙잡는다(서버 손이 아직 생성 중 — 아무것도 알리지 않음).
     hold_next: AtomicBool,
     pid: AtomicU64,
@@ -102,6 +104,10 @@ impl WorkerLauncher for Turns {
         self.jobs.lock().unwrap().push(job.clone());
         if self.fail_next.swap(false, Ordering::SeqCst) {
             o.attempt_spawn_failed(&job.run_id, &job.attempt_id, "spawn: fake failure");
+            return;
+        }
+        if let Some(why) = self.fail_with.lock().unwrap().take() {
+            o.attempt_spawn_failed(&job.run_id, &job.attempt_id, &why);
             return;
         }
         if self.hold_next.swap(false, Ordering::SeqCst) {
@@ -175,6 +181,7 @@ fn args_of<'a>(job: &'a LaunchJob, allowed: &'a [String], prompt: &'a str) -> Tu
         append_file: None,
         developer_instructions: None,
         prompt,
+        perm: Default::default(),
     }
 }
 
@@ -199,6 +206,9 @@ fn record(n: u32, outcome: &str, reason: Option<String>, log: &TurnLog, job: &La
         anomalies: log.anomalies,
     }
 }
+
+/// agy 의 MCP 도구 이름(`agy_acp::MCP_CALL`).
+const MCP_CALL_NAME: &str = super::agy_acp::MCP_CALL;
 
 /// 가짜 CLI 가 이 턴에 할 일.
 #[derive(Clone)]
@@ -389,6 +399,7 @@ impl H {
             (Act::Mismatch, _) => "99999999-8888-4777-8666-555555555555".to_string(),
             (_, WorkerCli::Claude) => job.turn.resume.clone().or(job.session_id.clone()).expect("Claude 는 대화 id 를 받는다"),
             (_, WorkerCli::Codex) => job.turn.resume.clone().unwrap_or_else(|| format!("019a0000-0000-7000-8000-{}", &att[att.len() - 12..])),
+            (_, WorkerCli::Agy) => job.turn.resume.clone().unwrap_or_else(|| format!("a9a00000-0000-4000-8000-{}", &att[att.len() - 12..])),
         };
         let mut lines: Vec<Value> = Vec::new();
         match job.cli {
@@ -398,13 +409,31 @@ impl H {
                 "mcp_servers": [{ "name": MCP, "status": "connected" }],
                 "tools": expect.builtin_tools.clone().unwrap_or_default(),
             })),
+            // 쓰기형은 app-server JSON-RPC(악수 답 · 스레드 답 — 실효 정책은 보낸 그대로), 판정형은 exec JSONL
+            WorkerCli::Codex if expect.app_server() => {
+                let (a, sb, r) = crate::codex_launch::permission_preset(expect.permission_mode.unwrap()).unwrap();
+                lines.push(json!({ "id": 1, "result": { "userAgent": "aynx/0.177.3 (fake)" } }));
+                lines.push(json!({ "id": 2, "result": { "thread": { "id": conv, "cliVersion": "0.177.3" }, "model": "gpt-fake",
+                    "approvalPolicy": a, "approvalsReviewer": r, "sandbox": { "type": sb } } }));
+            }
             WorkerCli::Codex => lines.push(json!({ "type": "thread.started", "thread_id": conv })),
+            // ACP — 악수 답(판 · http MCP) · 세션 답 · 모드 답(`agy_acp`)
+            WorkerCli::Agy => {
+                lines.push(json!({ "jsonrpc": "2.0", "id": 1, "result": { "protocolVersion": 1, "agentInfo": { "name": "agy", "version": "1.5.30" },
+                    "agentCapabilities": { "mcpCapabilities": { "http": true } } } }));
+                lines.push(json!({ "jsonrpc": "2.0", "id": 2, "result": { "sessionId": conv, "configOptions": [{ "id": "model", "currentValue": "gemini-fake" }] } }));
+                lines.push(json!({ "jsonrpc": "2.0", "id": 5, "result": {} }));
+            }
         }
+        let app = expect.app_server();
         // 이 턴의 작업자 토큰 — MCP 도구는 운영과 같은 디스패치(`call_tool`)로.
         let me = self.o.resolve(Some(&format!("Bearer {}", job.token)));
         let tool = |name: &str, lines: &mut Vec<Value>| match job.cli {
             WorkerCli::Claude => lines.push(json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "name": format!("mcp__{MCP}__{name}") }] } })),
+            WorkerCli::Codex if app => lines.push(json!({ "method": "item/completed", "params": { "threadId": conv, "item": { "type": "mcpToolCall", "tool": name } } })),
             WorkerCli::Codex => lines.push(json!({ "type": "item.completed", "item": { "type": "mcp_tool_call", "tool": name } })),
+            WorkerCli::Agy => lines.push(json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": conv,
+                "update": { "sessionUpdate": "tool_call", "toolCallId": name, "name": MCP_CALL_NAME, "kind": "execute" } } })),
         };
         let aborted = matches!(act, Act::Mismatch);
         if !aborted {
@@ -430,13 +459,18 @@ impl H {
                 }
                 Act::Say(text) => lines.push(match job.cli {
                     WorkerCli::Claude => json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": text }] } }),
+                    WorkerCli::Codex if app => json!({ "method": "item/completed", "params": { "threadId": conv, "item": { "type": "agentMessage", "text": text } } }),
                     WorkerCli::Codex => json!({ "type": "item.completed", "item": { "type": "agent_message", "text": text } }),
+                    WorkerCli::Agy => json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": conv,
+                        "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": text } } } }),
                 }),
                 Act::Nothing | Act::Mismatch => {}
             }
             lines.push(match job.cli {
                 WorkerCli::Claude => json!({ "type": "result", "subtype": "success", "is_error": false, "session_id": conv, "permission_denials": [] }),
+                WorkerCli::Codex if app => json!({ "method": "turn/completed", "params": { "threadId": conv, "turn": { "id": "turn-1", "status": "completed" } } }),
                 WorkerCli::Codex => json!({ "type": "turn.completed" }),
+                WorkerCli::Agy => json!({ "jsonrpc": "2.0", "id": 6, "result": { "stopReason": "end_turn" } }),
             });
         }
         // 진짜 추출기.
@@ -628,6 +662,115 @@ fn turn_spawn_failure_is_rejected_not_unknown() {
     assert_eq!(a["turns"].as_array().unwrap().last().unwrap()["reason"], "spawn-failed");
     let again = h.send(&c, "p1", &att, "continue").unwrap();
     assert_eq!(again["state"], "started", "같은 requestId 로 다시 — 거절은 기억하지 않는다");
+}
+
+/// agy 턴 전 검사(`agy_workspace`)에 걸린 이어지는 턴 — `rejected{agy-workspace-config-changed}` · Attempt 는 `idle` + blocked(경로 · 사람이 할 일) ·
+/// 토큰은 곧바로 거둠 · 알림은 worker-blocked · 프로듀서 깨움은 blocked 하나(spawn-failed 를 겹치지 않는다). 사람이 되돌린 뒤 다음 턴이 서면 blocked 가 걷힌다.
+#[test]
+fn agy_workspace_refusal_blocks_a_resumed_attempt() {
+    use super::agy_workspace::REASON;
+    let (h, run, c) = harness("agyws", Vec::new());
+    let t = h.task(&c, "t");
+    let att = h.spawn_ok(&c, "s1", &t, WRITER);
+    h.finish(&att, Act::Nothing);
+    let seq0 = h.o.lock().runs.get(&run).unwrap().run.seq;
+    *h.turns.fail_with.lock().unwrap() = Some(format!("{REASON}: .agents/hooks.json, _agent/mcp_config.json"));
+    let v = h.send(&c, "p1", &att, "continue").unwrap();
+    assert_eq!((v["state"].as_str(), v["reason"].as_str()), (Some("rejected"), Some(REASON)), "{v}");
+    assert_eq!(h.state(&run, &att), "idle");
+    assert!(!h.resolves(&h.last_job(&att).token), "서지 못한 턴의 토큰은 곧바로 거둔다");
+    let a = h.attempt(&run, &att);
+    assert_eq!(a["turns"].as_array().unwrap().last().unwrap()["reason"], REASON);
+    let need = a["blocked"]["need"].as_str().unwrap_or_default().to_string();
+    assert!(need.contains(".agents/hooks.json") && need.contains("_agent/mcp_config.json") && need.contains("revert"), "{a}");
+    let kinds: Vec<String> = h.o.notices_view().as_array().unwrap().iter().map(|n| n["kind"].as_str().unwrap().to_string()).collect();
+    assert!(kinds.iter().any(|k| k == "worker-blocked") && !kinds.iter().any(|k| k == "spawn-failed"), "{kinds:?}");
+    {
+        let g = h.o.lock();
+        let r = &g.runs.get(&run).unwrap().run;
+        let wakes: Vec<&str> = super::wake::wake_items(r, seq0, r.seq).items.iter().map(|i| i.what.word()).collect();
+        assert!(wakes.contains(&"blocked") && !wakes.contains(&"spawn-failed"), "{wakes:?}");
+    }
+    // 사람이 되돌린 뒤 — 다음 턴이 서면 blocked 가 걷힌다
+    h.send(&c, "p2", &att, "go on").unwrap();
+    assert!(h.attempt(&run, &att)["blocked"].is_null());
+}
+
+/// 첫 턴이 검사에 걸리면 이을 대화가 없다 — 끝 상태(`exited`) · spawn-failed 알림의 상세는 낱말 하나(화면이 할 일 문구로 바꾼다).
+#[test]
+fn agy_workspace_refusal_on_a_first_turn_is_spawn_failed() {
+    use super::agy_workspace::REASON;
+    let (h, run, c) = harness("agyws1", Vec::new());
+    let t = h.task(&c, "t");
+    *h.turns.fail_with.lock().unwrap() = Some(format!("{REASON}: .agents/hooks.json"));
+    let att = h.spawn(&c, "s1", &t, WRITER).unwrap()["attemptId"].as_str().unwrap().to_string();
+    assert_eq!(h.state(&run, &att), "exited");
+    assert!(h.attempt(&run, &att)["blocked"].is_null());
+    let n = h.o.notices_view().as_array().unwrap().iter().find(|n| n["kind"] == "spawn-failed").cloned().expect("spawn-failed 알림");
+    assert_eq!(n["detail"], REASON, "{n}");
+}
+
+/// 시작 커밋에 Antigravity 훅이 있어 막힌 턴 — 낱말은 `agy-workspace-hooks`. 이어지는 턴은 `idle` + blocked(되돌리기가 아니라 반려 · 다른 아티스트가 할 일),
+/// 첫 턴은 spawn-failed(상세 = 그 낱말).
+#[test]
+fn agy_workspace_hooks_refusal_has_its_own_word() {
+    use super::agy_workspace::HOOKS_REASON;
+    let (h, run, c) = harness("agyhooks", Vec::new());
+    let t = h.task(&c, "t");
+    let att = h.spawn_ok(&c, "s1", &t, WRITER);
+    h.finish(&att, Act::Nothing);
+    *h.turns.fail_with.lock().unwrap() = Some(format!("{HOOKS_REASON}: .agents/hooks.json"));
+    let v = h.send(&c, "p1", &att, "continue").unwrap();
+    assert_eq!((v["state"].as_str(), v["reason"].as_str()), (Some("rejected"), Some(HOOKS_REASON)), "{v}");
+    assert_eq!(h.state(&run, &att), "idle");
+    let a = h.attempt(&run, &att);
+    assert_eq!(a["turns"].as_array().unwrap().last().unwrap()["reason"], HOOKS_REASON);
+    let need = a["blocked"]["need"].as_str().unwrap_or_default().to_string();
+    assert!(need.contains(".agents/hooks.json") && need.contains("Claude or Codex") && !need.contains("revert"), "{a}");
+
+    let (h, run, c) = harness("agyhooks1", Vec::new());
+    let t = h.task(&c, "t");
+    *h.turns.fail_with.lock().unwrap() = Some(format!("{HOOKS_REASON}: .agents/hooks.json"));
+    let att = h.spawn(&c, "s1", &t, WRITER).unwrap()["attemptId"].as_str().unwrap().to_string();
+    assert_eq!(h.state(&run, &att), "exited");
+    let n = h.o.notices_view().as_array().unwrap().iter().find(|n| n["kind"] == "spawn-failed").cloned().expect("spawn-failed 알림");
+    assert_eq!(n["detail"], HOOKS_REASON, "{n}");
+}
+
+/// agy 턴 전 검사의 기준은 **Run 시작 커밋**이다 — Attempt base(수락을 담은 통합 머리 · 의존 트랙의 수락 커밋)는 다른 트랙의 AI 가 쓰고 AI 조정자가
+/// 수락한 커밋일 수 있다. 쓰기형 첫 턴 · 이어지는 턴 · 검토자 모두 같은 값을 싣는다(서버 손 `agy_workspace_gate` 가 이 칸만 본다).
+#[test]
+fn agy_workspace_base_is_the_run_start_commit() {
+    let (h, run, c) = harness("agyws-base", Vec::new());
+    let start = h.o.lock().runs[&run].run.integration.clone().unwrap().base_commit;
+    let a = h.task(&c, "a");
+    let wa = h.spawn_ok(&c, "s1", &a, WRITER);
+    assert_eq!(h.last_job(&wa).start_commit.as_deref(), Some(start.as_str()));
+    h.finish(&wa, Act::Report("a.txt"));
+    h.update(&c, &run, "acc-a", &a, "accepted").unwrap();
+    let head = h.o.lock().runs[&run].run.integration.clone().unwrap().expected_head;
+    assert_ne!(head, start, "수락이 통합 머리를 올렸다");
+    // 의존 트랙 — worktree 기준은 수락을 담은 통합 머리, 검사 기준은 시작 커밋
+    let b = call(&h.o, &c, "create_task", json!({ "requestId": "b", "title": "b", "goal": "g", "dependsOn": [a] })).unwrap()["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let wb = h.spawn_ok(&c, "s2", &b, WRITER);
+    let job = h.last_job(&wb);
+    assert_eq!(job.base, spawn::Base::Commit(head.clone()));
+    assert_eq!(job.start_commit.as_deref(), Some(start.as_str()));
+    // 이어지는 턴(Reuse 의 base = 통합 머리)
+    h.finish(&wb, Act::Nothing);
+    h.send(&c, "p1", &wb, "go on").unwrap();
+    let job = h.last_job(&wb);
+    assert_eq!(job.reuse.as_ref().map(|r| r.base_commit.as_str()), Some(head.as_str()));
+    assert_eq!(job.start_commit.as_deref(), Some(start.as_str()));
+    // 검토자(보고의 base = 통합 머리)
+    h.finish(&wb, Act::Report("b.txt"));
+    let rv = h.spawn_ok(&c, "j1", &b, JUDGE);
+    let job = h.last_job(&rv);
+    assert_eq!(job.review.as_ref().and_then(|r| r.base.as_deref()), Some(head.as_str()));
+    assert_eq!(job.start_commit.as_deref(), Some(start.as_str()));
 }
 
 /// 서버 손이 시한 안에 결과를 못 알리면 `started{launching}`(예약은 섰다) — 뒤늦게 서지 못하면 Attempt 는 `idle` 로 돌아온다.
@@ -825,7 +968,7 @@ fn turn_mcp_file_owned_by_turn() {
     assert_eq!(spawn::turn_claim_key("att-0123456789abcdef0123456789abcdef", 3), "orch-0123456789abcdef0123456789abcdef-t3");
     let w = include_str!("../server/workers.rs");
     let w = w.split("mod tests {").next().unwrap();
-    assert!(w.contains("write_worker_config(&job.attempt_id, job.turn.n, port, &job.token, &job.stream)"));
+    assert!(w.contains("write_worker_config(&job.attempt_id, job.turn.n, port, &job.token, &job.stream, extra)"));
     let m = include_str!("../agent_mcp.rs");
     assert!(m.contains("format!(\"orch-{attempt_id}-t{turn}.json\")"));
     // 세션 서버가 뜰 때 주인 없는 턴 파일을 쓸어 낸다.
@@ -891,8 +1034,34 @@ fn codex_network_always_on() {
             append_file: None,
             developer_instructions: None,
             prompt: "[x]",
+            perm: Default::default(),
         });
-        assert!(x.iter().any(|w| w == "sandbox_workspace_write.network_access=true"), "{x:?}");
+        assert!(!x.iter().any(|w| w.contains("network_access")), "app-server 는 인자가 아니라 thread 요청에 싣는다 — {x:?}");
+        let a = TurnArgs {
+            cli: WorkerCli::Codex,
+            exe: "C:/bin/codex.exe",
+            grade: Grade::Edit,
+            resume,
+            session_id: None,
+            mcp_name: MCP,
+            mcp_tools: WORKER_ALLOWED_TOOLS,
+            mcp_config: None,
+            mcp_url: "http://127.0.0.1:5/mcp",
+            token_env: "T",
+            allowed_commands: &[],
+            read_rule: None,
+            add_dir: None,
+            cwd: Some("C:/wt"),
+            codex_extra: &[],
+            model_args: &[],
+            append_file: None,
+            developer_instructions: None,
+            prompt: "[x]",
+            perm: Default::default(),
+        };
+        let (_, p) = super::codex_app::thread_request(&a).unwrap();
+        assert_eq!(p["config"]["sandbox_workspace_write"]["network_access"], true, "{p}");
+        assert_eq!(p["config"]["windows"]["sandbox"], "unelevated");
     }
 }
 
@@ -908,14 +1077,14 @@ fn worker_args_control_setting_sources() {
     assert!(!full.iter().any(|w| w == "--restricted"));
 }
 
-/// 2-6 · S6 — resume 턴의 인자는 **이 턴의 등급**을 싣는다(Codex `exec resume` 에는 `-s` 가 없어 `-c sandbox_mode` · Claude 는 권한 모드).
+/// 2-6 · S6 — resume 턴은 **이 턴의 등급**을 싣는다(Codex 쓰기형은 `thread/resume` 의 두 축 · Claude 는 권한 모드).
 #[test]
 fn resume_args_carry_this_turn_grade() {
     let r = Some("019a0000-0000-7000-8000-000000000001");
-    let x = turn::turn_argv(&args_of_grade(WorkerCli::Codex, Grade::Edit, r));
-    assert!(x.iter().any(|w| w == "sandbox_mode='workspace-write'") && !x.iter().any(|w| w == "-s"), "{x:?}");
-    let x = turn::turn_argv(&args_of_grade(WorkerCli::Codex, Grade::Full, r));
-    assert!(x.iter().any(|w| w == "--dangerously-bypass-approvals-and-sandbox"), "{x:?}");
+    let (m, p) = super::codex_app::thread_request(&args_of_grade(WorkerCli::Codex, Grade::Edit, r)).unwrap();
+    assert_eq!((m, p["approvalPolicy"].as_str(), p["sandbox"].as_str()), ("thread/resume", Some("on-request"), Some("workspace-write")), "{p}");
+    let (_, p) = super::codex_app::thread_request(&args_of_grade(WorkerCli::Codex, Grade::Full, r)).unwrap();
+    assert_eq!((p["approvalPolicy"].as_str(), p["sandbox"].as_str()), (Some("never"), Some("danger-full-access")), "{p}");
     let c = turn::turn_argv(&args_of_grade(WorkerCli::Claude, Grade::Full, Some("11111111-2222-4333-8444-555555555555")));
     let pm = c.iter().position(|w| w == "--permission-mode").unwrap();
     assert_eq!(c[pm + 1], "bypassPermissions");
@@ -950,11 +1119,12 @@ fn args_of_grade(cli: WorkerCli, grade: Grade, resume: Option<&'static str>) -> 
         append_file: None,
         developer_instructions: None,
         prompt: "[x]",
+        perm: Default::default(),
     }
 }
 
-/// 4-3 · 7-2 — 작업자 인자는 늘 비대화형이다(Claude `-p` · `--permission-prompts none` / Codex `-a never exec --json` — 대화형 승인 ·
-/// TUI 감싸개 없음). 첫 턴 · resume 턴 · 등급 모두.
+/// Codex `app-server` — 승인은 JSON-RPC 승인 요청으로만 · TUI 감싸개 없음). 첫 턴 · resume 턴 · 등급 모두.
+/// Codex `-a never exec --json` — TUI 감싸개 없음). 첫 턴 · resume 턴 · 등급 모두.
 #[test]
 fn worker_args_never_interactive() {
     for g in [Grade::Edit, Grade::Full] {
@@ -979,10 +1149,16 @@ fn worker_args_never_interactive() {
                 append_file: None,
                 developer_instructions: None,
                 prompt: "[x]",
+                perm: Default::default(),
             });
             assert_eq!(a[1], "-p");
-            let pp = a.iter().position(|x| x == "--permission-prompts").expect("--permission-prompts");
-            assert_eq!(a[pp + 1], "none");
+            // (작업자 승인 1단계) 범위 밖 도구는 CLI 가 묻지 않고 stdout 제어 요청으로 온다 — 답은 서버(기억 허용 · 대화형 거절)나 사람 결정 op 만.
+            // 대화형 도구는 아예 빼 둔다.
+            assert!(!a.iter().any(|x| x == "--permission-prompts"), "{a:?}");
+            let pp = a.iter().position(|x| x == "--permission-prompt-tool").expect("--permission-prompt-tool");
+            assert_eq!(a[pp + 1], "stdio");
+            let dis = a.iter().position(|x| x == "--disallowedTools").expect("--disallowedTools");
+            assert_eq!(a[dis + 1], "AskUserQuestion,EnterPlanMode,ExitPlanMode");
             let x = turn::turn_argv(&TurnArgs {
                 cli: WorkerCli::Codex,
                 exe: "C:/bin/codex.exe",
@@ -1003,13 +1179,11 @@ fn worker_args_never_interactive() {
                 append_file: None,
                 developer_instructions: None,
                 prompt: "[x]",
+                perm: Default::default(),
             });
-            assert_eq!(&x[1..4], ["-a", "never", "exec"].map(String::from), "{x:?}");
-            assert!(x.iter().any(|w| w == "--json"), "{x:?}");
+            // 쓰기형 Codex 는 app-server — 범위 밖은 승인 요청으로 와서 사람이 답한다(`codex_app`)
+            assert_eq!(x[1], "app-server", "{x:?}");
             assert!(!x.iter().any(|w| w == "on-request" || w == "--no-daemon"));
-            if g == Grade::Edit {
-                assert!(x.iter().any(|w| w == "sandbox_workspace_write.network_access=true"), "{x:?}");
-            }
         }
     }
 }

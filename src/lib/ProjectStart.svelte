@@ -8,6 +8,8 @@
   import ConvoRowActions from "$lib/ConvoRowActions.svelte";
   import ConvoMeta from "$lib/ConvoMeta.svelte";
   import ConvoTitleEdit from "$lib/ConvoTitleEdit.svelte";
+  import ConvoAlbumMark from "$lib/ConvoAlbumMark.svelte";
+  import { albumConvosOf, openAlbumRow } from "$lib/app/convo-albums.svelte.js";
   import TemplatePreview from "$lib/TemplatePreview.svelte";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import {
@@ -206,12 +208,15 @@
   const shownPath = $derived(remoteAlias !== null ? start.folder : shortenHome(start.folder, conversationHome()));
 
   const list = $derived(conversationList());
+  /** 앨범 줄 — 프로듀서 대화는 저장소 폴더로 · 앨범 하나에 줄 하나(`convo-albums`). 원격 프로젝트의 목록에는 없다 */
+  const albums = $derived(remoteAlias !== null ? null : albumConvosOf(list));
+  const albumOf = (s: AgentConversation) => albums?.rows.get(s.id.toLowerCase()) ?? null;
   /** `FolderConversations` 와 같은 판정 · 같은 칩이다 */
   const folderCtx = $derived(resolveFolderContext({ focused: start.folder, tabFolders: [] }, projects(), readyWorktrees));
   const lists = $derived(
     remoteAlias !== null
       ? { here: remoteHere(rh?.rows ?? null, start.folder, rh?.home ?? null), project: null, all: rh?.rows ?? [] }
-      : folderLists(list, folderCtx),
+      : folderLists(albums?.list ?? list, folderCtx),
   );
   const chips = $derived(
     remoteAlias !== null ? remoteScopeChips(true, lists.here.length, lists.all.length) : scopeChips(folderCtx, lists, true),
@@ -683,7 +688,8 @@
   let expanded = $state(false);
   const visible = $derived(expanded ? convos : convos.slice(0, START_ROWS_INITIAL));
   const keyOf = (s: AgentConversation) => `${s.agent}:${s.id}`;
-  const elsewhere = $derived(new Set(visible.filter((s) => conversationOpenElsewhere(s, now)).map(keyOf)));
+  // 앨범 줄은 서버 채팅에 붙거나 그 대화를 여는 길이라 "밖에서 열림" 을 묻지 않는다
+  const elsewhere = $derived(new Set(visible.filter((s) => !albumOf(s) && conversationOpenElsewhere(s, now)).map(keyOf)));
   /** 세션 줄 다음에 대화 줄을 이어 센 자리. 아직 안 골랐으면 `null` — 그동안은 첫 세션 줄, 없으면 사용 중이 아닌 가장 최근 대화 */
   let sel = $state<number | null>(null);
   const rowCount = $derived(runCount + visible.length);
@@ -725,6 +731,14 @@
   });
 
   function resume(s: AgentConversation): void {
+    const album = albumOf(s);
+    if (album) {
+      armed = null;
+      confirmKey = null;
+      const tab = tabOfPane(paneId);
+      void openAlbumRow(s, album, tab ? { how: "replace", at: { tabId: tab.id, paneId } } : { how: "tab" });
+      return;
+    }
     if (goToOpenConversation(s)) {
       armed = null;
       return;
@@ -759,6 +773,10 @@
    * 첫 AI 칸이 채팅을 못 받으면(SSH 칸) · SSH 대화면 템플릿 없이 채팅 타일 하나.
    */
   function chat(s: AgentConversation): void {
+    if (albumOf(s)) {
+      resume(s);
+      return;
+    }
     if (chatOf(s) !== "ok") return;
     confirmKey = null;
     const tpl = armedTpl;
@@ -1247,6 +1265,7 @@
             {@const at = conversationOpen(s)}
             {@const meta = metaOf(s)}
             {@const side = sideChatConvBadge(sideChatConvMarkOf(s.agent, s.id))}
+            {@const album = albumOf(s)}
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <li
               class="crow"
@@ -1257,6 +1276,7 @@
               aria-selected={i === selIndex}
               tabindex={i === selIndex ? 0 : -1}
               data-start-row={s.id}
+              data-album={album?.runId}
               data-sel={i === selIndex ? "true" : "false"}
               data-agent={s.agent}
               data-state={at ? "open" : !s.cwdExists ? "missing" : elsewhere.has(key) ? "elsewhere" : "ok"}
@@ -1284,7 +1304,7 @@
                       onsave={(name) => renameConversation(s, name)}
                       ondone={renameDone}
                     />{:else}<span class="title" class:fallback={s.titleSource === "fallback"}>{s.title}</span
-                    >{/if}{#if side}<span class="pill side" data-pill="side-chat" title={t(side.title)}>{t(side.label)}</span
+                    >{/if}{#if album?.mark}<ConvoAlbumMark mark={album.mark} />{/if}{#if side}<span class="pill side" data-pill="side-chat" title={t(side.title)}>{t(side.label)}</span
                     >{/if}{#if at}<span
                       class="pill open"
                       data-pill="open"

@@ -37,6 +37,30 @@ pub(crate) struct AlbumMember {
     pub joined_rev: u32,
 }
 
+/// 앨범 전체의 권한 모드(프로듀서 칩의 정규화) — 작업자 worktree 안 편집은 어느 모드든 자동이고, 모드가 정하는 것은 명령 · worktree 밖이다.
+/// 순서가 곧 넓힘 판정이다(`Ask < Edits < Auto` — `album::widens`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum AlbumMode {
+    /// 명령마다 사람 승인(사용자 Allow 규칙을 싣지 않는다).
+    Ask,
+    /// 사용자 Allow 안의 명령은 자동 · 나머지는 사람 승인. 옛 Run 파일(칸 없음)도 이것 — 지금 동작에 가장 가깝다.
+    #[default]
+    Edits,
+    /// Claude `--permission-mode auto`(분류기) + 사람 승인.
+    Auto,
+}
+
+impl AlbumMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            AlbumMode::Ask => "ask",
+            AlbumMode::Edits => "edits",
+            AlbumMode::Auto => "auto",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AlbumConfig {
@@ -51,6 +75,12 @@ pub(crate) struct AlbumConfig {
     /// 사람이 앨범 시작 · [앨범 권한]에서만 켠다 — 검증 명령이 있어야 켜진다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_merge: bool,
+    /// 칸 없는 옛 Run 파일은 [`AlbumMode::Edits`].
+    #[serde(default)]
+    pub mode: AlbumMode,
+    /// 작업자에게도 싣는 Aynx 외부 MCP 서버 이름(볼트 `mcp_env` — 전문 3 의 한계 그대로). 값이 아니라 이름만.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external_mcp: Vec<String>,
 }
 
 pub(crate) const IDEMPOTENCY_KEEP: usize = 512;
@@ -355,6 +385,8 @@ pub(crate) fn commit_needs_human(reason: &str) -> bool {
 pub(crate) enum WorkerCli {
     Claude,
     Codex,
+    /// `agy acp` 턴(`orchestration::agy_acp`).
+    Agy,
 }
 
 impl WorkerCli {
@@ -363,6 +395,15 @@ impl WorkerCli {
         match self {
             WorkerCli::Claude => "claude",
             WorkerCli::Codex => "codex",
+            WorkerCli::Agy => "agy",
+        }
+    }
+
+    pub(crate) fn of_role(cli: super::config::RoleCli) -> WorkerCli {
+        match cli {
+            super::config::RoleCli::Claude => WorkerCli::Claude,
+            super::config::RoleCli::Codex => WorkerCli::Codex,
+            super::config::RoleCli::Agy => WorkerCli::Agy,
         }
     }
 }
@@ -583,6 +624,17 @@ pub(crate) struct TurnArgsLabel {
     pub resume: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_minutes: Option<u32>,
+    /// Claude 쓰기형의 앨범 모드 낱말(`ask` · `edits` · `auto`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// 사용자 settings 에서 실은 규칙 수 — 규칙 글자는 싣지 않는다.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub user_allow: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub user_deny: u32,
+    /// 앨범 기억 허용에서 실은 규칙 수.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub remembered: u32,
 }
 
 /// 턴 stdout 의 이상 입력 셈 — 본문은 싣지 않는다.
@@ -1017,7 +1069,7 @@ fn default_true() -> bool {
     true
 }
 
-/// **사람이 [새 앨범] 구성에서만** 정하고 앨범 시작 때 Run 에 고정된다 — MCP · 조정자 · 작업자 인자 어디에도 없고 도중에 바꾸는 길도 없다.
+/// **사람이 정한 값만** — `/album` 은 같은 저장소 지난 Run 의 이 값을 잇고, 사람은 첫 검증이 서기 전까지 [앨범 권한] 에서 정하고 바꾼다(`album_change.rs` · 잠금은 `verify::verify_locked`). MCP · 조정자 · 작업자 인자 어디에도 없다.
 /// 명령 글자는 이 칸에만 있다(감사 · 결과에는 길이 · SHA-256 만).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1504,6 +1556,18 @@ pub(crate) struct Run {
     /// 서버 재시작으로 지우지 않는다(채팅 하나 = 앨범 하나). 권한이 아니다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub producers: Vec<String>,
+    /// 귀속 채팅의 대화 id(선 차례) — 지난 대화 목록이 그 대화를 이 앨범의 저장소 줄로 보이는 데만 쓴다. 권한이 아니고 MCP 에 싣지 않는다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub producer_convs: Vec<String>,
+    /// 앨범이 끝난 뒤 그 자리 채팅 타일이 새 id 로 이어 간 대화(agy 의 저장소 갈라 오기) — 지난 대화 목록 표시용. 권한이 아니고 MCP 에 싣지 않는다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chat_convs: Vec<String>,
+    /// 사람이 [앨범 버리기]로 끝낸 때 — 대화 줄 표식을 걷고 설정 정리 줄 대상이 된다. 권한이 아니다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discarded_at: Option<u64>,
+    /// 사람이 병합 창에서 "지우기" 를 끄고 병합했거나 버리기 창에서 기본으로 지울 작업 폴더를 뺐다 — 서버의 자동 정리가 이 앨범을 건너뛴다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_cleanup_off: bool,
     /// 예약한 깨움마다 한 줄(재시도 포함) — 앨범당 누적 상한([`super::wake::RUN_MAX`])이 곧 이 길이다 · 초기화 없음. 문장은 싣지 않고
     /// SHA-256 만 — 표시용일 뿐 권한 · 커서 · 셈의 근거가 아니다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1516,6 +1580,89 @@ pub(crate) struct Run {
     pub archived_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge: Option<RunMerge>,
+    /// 작업자 Claude 의 `can_use_tool` 요청 — 사람이 답할 때까지 `pending`. 상한 [`super::worker_ask::APPROVALS_MAX`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worker_approvals: Vec<WorkerApproval>,
+    /// 사람이 [앨범에서 늘 허용]으로 남긴 규칙 — 앱 장부에만(CLI 설정 파일에 쓰지 않는다). 다음 턴 `--settings` allow 에 실린다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub album_allows: Vec<AlbumAllow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ApprovalState {
+    Pending,
+    Allowed,
+    Denied,
+    Expired,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ApprovalBy {
+    Human,
+    Remembered,
+    /// CLI 가 스스로 요청을 거뒀다(`control_cancel_request`).
+    Cli,
+}
+
+/// 사람 결정 낱말 — op `orchestration_worker_approval_decide` 의 `decision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ApprovalDecision {
+    Once,
+    Album,
+    Deny,
+}
+
+/// 승인 카드 한 장. `shown` 은 표시용 명령 · 요약(상한 있음) — env · 토큰 · MCP 인자 원문은 싣지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkerApproval {
+    pub id: String,
+    pub attempt_id: String,
+    pub turn: u32,
+    /// CLI 의 `request_id` — 답 줄에 그대로 돌려준다.
+    pub request_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist_name: Option<String>,
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_server: Option<String>,
+    pub shown: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub at: u64,
+    pub state: ApprovalState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by: Option<ApprovalBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<ApprovalDecision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at: Option<u64>,
+    /// [앨범에서 늘 허용]을 고를 수 있나 — Bash 정확한 명령 · MCP 도구만.
+    #[serde(default)]
+    pub can_remember: bool,
+}
+
+/// 앨범 기억 허용 — Bash 는 **정확한 명령 글자**, MCP 는 서버 + 도구 이름, Edit 는 agy 의 worktree 밖 편집 **경로 하나**(비교 꼴 — `agy_acp::path_key`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub(crate) enum AllowRule {
+    Bash { command: String },
+    Mcp { server: String, tool: String },
+    Edit { path: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AlbumAllow {
+    #[serde(flatten)]
+    pub rule: AllowRule,
+    pub approval_id: String,
+    pub at: u64,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -1559,6 +1706,8 @@ pub(crate) struct WakeRecordItem {
 }
 
 pub(crate) const PRODUCERS_MAX: usize = 8;
+/// 채팅 하나가 대화를 몇 번 바꿀 수 있어(갈라 오기 · 다시 띄우기) 귀속 상한보다 넉넉히 — 넘치면 오래된 것부터 버린다.
+pub(crate) const PRODUCER_CONVS_MAX: usize = 16;
 
 impl Run {
     pub(crate) fn legacy_require_review(&self) -> bool {
@@ -1587,6 +1736,12 @@ impl Run {
 
     pub(crate) fn valid_artifact(&self, task_id: &str) -> Option<&AcceptedArtifact> {
         self.accepted.iter().rev().find(|a| a.task_id == task_id && a.revoked_at.is_none())
+    }
+
+    /// Run 시작 커밋 — 앨범을 연 때의 HEAD(`Integration::base_commit` · 바뀌지 않는다). Attempt base(통합 머리 · 의존 수락 커밋)는 AI 가 쓰고 AI 조정자가
+    /// 수락한 커밋일 수 있어 agy 턴 전 검사(`agy_workspace`)의 기준으로 쓰지 않는다. 통합 ref 가 없는 Run(시험)은 `None`.
+    pub(crate) fn start_commit(&self) -> Option<String> {
+        self.integration.as_ref().map(|i| i.base_commit.clone())
     }
 
     /// 한 Attempt 에 하나(늦은 보고 포함).

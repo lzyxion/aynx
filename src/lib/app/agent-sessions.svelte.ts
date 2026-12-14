@@ -497,6 +497,14 @@ export function linkedTile(agent: string, id: string): { tabId: string; paneId: 
       if (pane.kind === "chat" && pane.chat?.cli === agent && pane.chat.conv?.toLowerCase() === want) {
         return { tabId: tab.id, paneId: pane.id };
       }
+      // 앨범 뒤 채팅 타일은 첫 말 전에 갈라 올 대화(`forkFrom`)만 쥔다 — 그 줄을 누르면 타일이 하나 더 서지 않게
+      if (pane.kind === "chat" && pane.chat?.cli === agent && !pane.chat.conv && (pane.chat.albums?.length ?? 0) > 0 && pane.chat.forkFrom?.toLowerCase() === want) {
+        return { tabId: tab.id, paneId: pane.id };
+      }
+      // 프로듀서 잎도 그 대화를 쥐고 있다 — 지난 대화의 앨범 줄이 두 번 잇지 않게
+      if (pane.kind === "producer" && (pane.producer?.cli || "claude") === agent && pane.producer?.conv?.toLowerCase() === want) {
+        return { tabId: tab.id, paneId: pane.id };
+      }
     }
   }
   return null;
@@ -705,16 +713,24 @@ export async function openConversationForkInChat(
   return true;
 }
 
+/** 이어 갈 타일의 값(앨범 뒤 채팅) — 있으면 그 CLI 의 마지막 고르기를 쓰지 않는다 */
+export interface ChatTileKeep {
+  model: string;
+  effort: string;
+  permMode: string | null;
+}
+
 async function openChatTileWithMode(
   cli: ChatTileSpec["cli"],
   mode: ChatTileMode,
   model: string | null,
   host?: ChatTileHost,
+  keep?: ChatTileKeep,
 ): Promise<ChatTileSpec> {
   const chat = newChatTileId();
-  await refreshChatTileLast();
-  const pick = lastPickFor(cli);
-  const perm = lastPermModeSeed(cli);
+  if (!keep) await refreshChatTileLast();
+  const pick = keep ? { model: keep.model, effort: keep.effort } : lastPickFor(cli);
+  const perm: Pick<ChatTileSpec, "permMode"> = keep ? (keep.permMode ? { permMode: keep.permMode } : {}) : lastPermModeSeed(cli);
   const snap = await openChatTileEntry({
     chat,
     cli,
@@ -749,9 +765,26 @@ export async function resumeChatTile(
   return { ...base, conv: id.toLowerCase() };
 }
 
+/** 끝난 앨범의 프로듀서 대화를 같은 CLI 채팅 타일로 잇는다 — 기록 폴더가 프로듀서 임시 자리라 저장소 폴더(`cwd`)를 함께 준다 */
+export async function resumeProducerChat(cli: "claude" | "codex", conv: string, cwd: string, keep: ChatTileKeep): Promise<ChatTileSpec> {
+  const base = await openChatTileWithMode(cli, { kind: "resume", conv, ...(cwd ? { cwd } : {}) }, null, undefined, keep);
+  return { ...base, conv: conv.toLowerCase() };
+}
+
+/** 앨범 뒤 채팅 — 프로듀서 대화 id 를 모를 때 같은 CLI 새 대화(저장소 폴더) */
+export async function freshChatTile(cli: ChatTileSpec["cli"], cwd: string | null, keep: ChatTileKeep): Promise<ChatTileSpec> {
+  return openChatTileWithMode(cli, { kind: "fresh", cwd }, null, undefined, keep);
+}
+
 /** 포크 채팅 타일 세우기 — 첫 턴 전까지는 `conv` 대신 `forkFrom` 만 싣는다 */
-export async function forkChatTile(cli: "claude" | "codex", fromId: string, cwd: string | null, model: string | null): Promise<ChatTileSpec> {
-  const base = await openChatTileWithMode(cli, { kind: "fork", from: fromId, cwd }, model);
+export async function forkChatTile(
+  cli: ChatTileSpec["cli"],
+  fromId: string,
+  cwd: string | null,
+  model: string | null,
+  keep?: ChatTileKeep,
+): Promise<ChatTileSpec> {
+  const base = await openChatTileWithMode(cli, { kind: "fork", from: fromId, cwd }, model, undefined, keep);
   return { ...base, forkFrom: fromId.toLowerCase() };
 }
 

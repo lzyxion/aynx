@@ -28,7 +28,6 @@ export const LAYOUT_OPS = [
   "mergeTab",
   "swapTile",
   "expandTile",
-  "openOrchTab",
   "fileUi",
   "replaceChat",
   "switchTile",
@@ -36,13 +35,6 @@ export const LAYOUT_OPS = [
 ] as const;
 
 export type LayoutOp = (typeof LAYOUT_OPS)[number];
-
-export interface OrchTabOptions {
-  runId?: string;
-  view?: "library" | "artists" | "album";
-  newTab?: true;
-  fromRepo?: string;
-}
 
 /** 원격 창 안에서는 대상 칸이 원격 id 이고, 보낼 때([`toWire`]) 메인 PC 열쇠(`k:<tileKey>` · `i:<id>`)가 된다 */
 export type LayoutRequest =
@@ -62,7 +54,6 @@ export type LayoutRequest =
   | { op: "mergeTab"; tab: string; target: string; dir: SplitDir; side: PaneSide }
   | { op: "swapTile"; tile: string; dir: FocusDir }
   | { op: "expandTile"; tile: string; dir: FocusDir }
-  | ({ op: "openOrchTab"; workspace?: string } & OrchTabOptions)
   /** 없으면 원격 창의 보기 토글이 다음 거울 갱신에 되돌아간다 */
   | ({ op: "fileUi"; tile: string; view?: FileView } & FileUiPatch)
   | { op: "replaceChat"; tile: string; expectedChatId: string; chat: ChatTileSpec }
@@ -112,8 +103,7 @@ export function anyWorkspace(req: LayoutRequest): boolean {
     case "replaceChat":
     case "switchTile":
     case "queryTabs": return true;
-    case "newTab":
-    case "openOrchTab": return false;
+    case "newTab": return false;
   }
 }
 
@@ -251,8 +241,6 @@ export function toWire(req: LayoutRequest, keys: KeyLookup): LayoutRequest | nul
       const t = tile(req.target);
       return k && t ? { ...req, tab: k, target: t } : null;
     }
-    case "openOrchTab":
-      return parseLayoutRequest(req);
   }
 }
 
@@ -390,14 +378,6 @@ export function parseLayoutRequest(v: unknown): LayoutRequest | null {
     case "swapTile":
     case "expandTile":
       return key(r.tile) && focusDir(r.dir) ? (v as LayoutRequest) : null;
-    case "openOrchTab":
-      if (!hasOnly(r, ["op", "runId", "workspace", "view", "newTab", "fromRepo"])) return null;
-      for (const f of [r.runId, r.workspace]) if (f !== undefined && (!key(f) || byteLength(f) > MAX_KEY)) return null;
-      if (r.newTab !== undefined && r.newTab !== true) return null;
-      if (r.view !== undefined && r.view !== "album" && r.view !== "artists" && r.view !== "library") return null;
-      if (r.view !== undefined && (r.view === "album") !== (r.runId !== undefined)) return null;
-      if (r.fromRepo !== undefined && (r.view !== "album" || typeof r.fromRepo !== "string" || byteLength(r.fromRepo) > MAX_KEY)) return null;
-      return v as LayoutRequest;
     case "fileUi":
       if (!key(r.tile) || Object.keys(r).some((k) => !FILE_UI_KEYS.has(k))) return null;
       if ((r.view !== undefined && !isFileView(r.view)) || (r.zoom !== undefined && clampFileZoom(r.zoom) === null)) return null;

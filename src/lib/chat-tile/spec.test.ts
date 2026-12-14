@@ -170,6 +170,35 @@ describe("saveChatTileSpec", () => {
     expect(copy.chat).not.toHaveProperty("forkFrom");
   });
 
+  it("history — 앨범 뒤 채팅 타일의 앞 대화 사슬 · conv 가 서도 남는다 · 원격 · 복제는 버린다", () => {
+    const P = "2c5e28ba-2fa1-11d2-883f-0016d3cca427";
+    const base = { chatId: ID, cli: "agy" as const, model: "", effort: "", cwd: "C:/wt" };
+    expect(parseChatTileSpec({ ...base, history: [P, CONV, "bad id", 3, P] })?.history).toEqual([P, CONV]);
+    expect(parseChatTileSpec({ ...base, history: [] })).not.toHaveProperty("history");
+    expect(parseChatTileSpec({ ...base, history: "x" })).not.toHaveProperty("history");
+    expect(parseChatTileSpec({ ...base, cli: "claude", host: { alias: "dev-01" }, history: [P] })).not.toHaveProperty("history");
+    expect(Object.keys(saveChatTileSpec({ ...base, forkFrom: P, history: [P, CONV] }))).toEqual(["chatId", "cli", "model", "effort", "cwd", "forkFrom", "history"]);
+    // 첫 턴 뒤 forkFrom 은 지우고 사슬은 남긴다 — 새 턴 뒤에도 화면이 앞 대화를 잇는다
+    expect(chatSpecWithConv({ ...base, forkFrom: P, history: [P, CONV] }, "3c5e28ba-2fa1-11d2-883f-0016d3cca427", false)).toEqual({
+      ...base,
+      conv: "3c5e28ba-2fa1-11d2-883f-0016d3cca427",
+      history: [P, CONV],
+    });
+    expect(clonePane(newChatTilePane({ ...base, history: [P] })).chat).not.toHaveProperty("history");
+  });
+
+  it("albums — history 와 같은 규칙(conv 가 서도 남는다 · 원격 · 복제는 버린다)", () => {
+    const P = "2c5e28ba-2fa1-11d2-883f-0016d3cca427";
+    const base = { chatId: ID, cli: "claude" as const, model: "", effort: "", cwd: "C:/wt" };
+    const seg = { runId: "run-a86ba3b7", chat: "pc-0f1e2d3c-4b5a-4697-8877-aabbccddeeff", conv: P, from: 1000, until: 2000 };
+    expect(parseChatTileSpec({ ...base, albums: [seg, { runId: "bad id" }] })?.albums).toEqual([seg]);
+    expect(parseChatTileSpec({ ...base, albums: [] })).not.toHaveProperty("albums");
+    expect(parseChatTileSpec({ ...base, host: { alias: "dev-01" }, albums: [seg] })).not.toHaveProperty("albums");
+    expect(saveChatTileSpec({ ...base, history: [P], albums: [seg] }).albums).toEqual([seg]);
+    expect(chatSpecWithConv({ ...base, conv: P, albums: [seg] }, "3c5e28ba-2fa1-11d2-883f-0016d3cca427", false)?.albums).toEqual([seg]);
+    expect(clonePane(newChatTilePane({ ...base, albums: [seg] })).chat).not.toHaveProperty("albums");
+  });
+
   it("host — 원격 채팅 타일(Claude · Codex 만) · cwd 뒤 · 틀린 호스트 · agy 면 잎을 버린다 · 포크는 버린다", () => {
     const base = { chatId: ID, cli: "claude" as const, model: "", effort: "", cwd: "/srv/api" };
     const remote = { ...base, host: { alias: "dev-01" } };

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-use super::{codex_injected, one_line, prompt_title};
+use super::{app_fixed, codex_injected, one_line, producer_brief, prompt_title};
 
 pub(crate) const DB_FILE: &str = "state_5.sqlite";
 /// 첫 말 · 제목은 이만큼만 읽는다 — 제목은 80자로 잘리고, 태그 앞에서 자를 때 필요한 앞부분이면 된다.
@@ -28,6 +28,8 @@ pub(crate) struct ThreadRow {
     pub(crate) first: Option<String>,
     /// 대화라는 증거 — 사람 사건이 있었거나(`has_user_event`) 받아들인 제목 · 첫 말이 있다. 이름만으로는 서지 않는다.
     pub(crate) convo: bool,
+    /// 첫 말이 프로듀서 지침 머리글(갈라 온 Codex 프로듀서) — 제목은 갈라 온 대화의 것
+    pub(crate) briefed: bool,
     /// DB 의 cwd 를 편 것(비었으면 `None` = 어느 롤아웃이든 맞다) — 같은 id 의 롤아웃마다 [`ThreadRow::fits`] 로 따로 본다.
     cwd_key: Option<String>,
 }
@@ -152,6 +154,7 @@ fn accept(raw: Raw) -> Option<ThreadRow> {
     Some(ThreadRow {
         name: raw.name.as_deref().and_then(one_line),
         convo: raw.user_event || title.is_some() || first.is_some(),
+        briefed: raw.first.as_deref().is_some_and(producer_brief),
         title,
         first,
         cwd_key: raw.cwd.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(same_dir_key),
@@ -173,9 +176,9 @@ fn source_ok(src: Option<&str>) -> bool {
     !s.eq_ignore_ascii_case("exec") && !s.to_ascii_lowercase().contains("subagent")
 }
 
-/// 주입 글(`<environment_context>` · AGENTS.md …)은 사람 말이 아니다 — 목록의 첫 말과 같은 다듬기.
+/// 주입 글(`<environment_context>` · AGENTS.md …) · 앱 고정 글은 사람 말이 아니다 — 목록의 첫 말과 같은 다듬기.
 pub(crate) fn human_title(text: &str) -> Option<String> {
-    if text.trim().is_empty() || codex_injected(text) {
+    if text.trim().is_empty() || codex_injected(text) || app_fixed(text) {
         return None;
     }
     prompt_title(text)
@@ -214,5 +217,16 @@ mod tests {
         assert_eq!((row.title.as_deref(), row.first.as_deref()), (Some("Login fix"), Some("fix the bug please")));
         let row = accept(raw(r"C:\p", "fix the bug please", "")).unwrap();
         assert_eq!((row.title.as_deref(), row.convo), (None, true));
+    }
+
+    /// (12-14 실기 7) 갈라 온 Codex 프로듀서는 저장된 제목 · 첫 말이 앱 지침 머리글이다 — 제목으로 쓰지 않고 표식만 남긴다
+    #[test]
+    fn producer_brief_is_never_a_saved_title() {
+        let brief = format!("{}You are the producer…", crate::side_chat::event::BRIEF_OPEN);
+        let row = accept(raw(r"C:\p", &brief, &brief)).unwrap();
+        assert_eq!((row.title.as_deref(), row.first.as_deref(), row.briefed), (None, None, true));
+        let notice = format!("{} Album run-x", crate::orchestration::wake::PREFIX);
+        let row = accept(raw(r"C:\p", "hi", &notice)).unwrap();
+        assert_eq!((row.title.as_deref(), row.briefed), (None, false));
     }
 }

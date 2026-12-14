@@ -1,5 +1,5 @@
 //! 오케스트레이션 **서버 op**(사람 쪽 — GUI 의 같은 이름 Tauri 명령 `server::orchestration_proxy` 가 보낸다).
-//! Run 을 여는 op 는 여기 없다 — Run 은 사람의 `producer_album_start` 로만 열린다.
+//! Run 을 여는 op 는 여기 없다 — Run 은 사람의 채팅 타일 `/album`(`producer_tile_album`)으로만 열린다.
 //!
 //! 불변식:
 //! - 승인 등급 op 는 없다. 조정자(AI)는 이 op 들에 닿을 길이 없다 — 사람의 일시정지 · 재개 · 중단 · 수락 · 정리는 MCP 에 없다.
@@ -10,7 +10,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::model::{Decision, TaskState};
+use super::model::{Actor, Decision, TaskState};
 use super::store::{reason, OrchError, Orchestration};
 use crate::i18n::tr;
 use crate::server::ipc::frame::code;
@@ -51,6 +51,7 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "orchestration_cleanup_preview"
             | "orchestration_cleanup"
             | "orchestration_discard_temp"
+            | "orchestration_note_chat_conv"
     )
 }
 
@@ -64,6 +65,9 @@ struct CleanupBody {
     refs: Vec<String>,
     #[serde(default)]
     delete_branches: bool,
+    /// [앨범 버리기] — 정리와 함께 장부에 "버림" 을 적는다.
+    #[serde(default)]
+    discard: bool,
 }
 
 /// 확인 창이 본 값 그대로 — 그사이 바뀌었으면 병합하지 않는다.
@@ -73,6 +77,27 @@ struct MergeBody {
     run_id: String,
     expect_head: String,
     expect_target: String,
+    /// 병합한 뒤 통합된 작업 폴더 · 트랙 브랜치를 지운다 — 병합 성공과 따로 판정한다.
+    #[serde(default)]
+    cleanup: bool,
+    /// 아직 내보내지 않았으면 `expect_head`(창이 본 통합 머리)를 내보낸 뒤 병합한다(중단된 앨범의 ▶|).
+    #[serde(default)]
+    export_first: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MergePreviewBody {
+    run_id: String,
+    #[serde(default)]
+    export_first: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatConvBody {
+    run_id: String,
+    conv: String,
 }
 
 #[derive(Deserialize)]
@@ -287,8 +312,8 @@ fn human_text(e: &OrchError) -> String {
             en: "The git output was too large to read"
         ),
         reason::RUN_ON_HOLD => tr!(
-            ko: "앨범이 보류 중입니다 — 앨범 판의 보류 막대에서 먼저 풀어야 합니다",
-            en: "The album is on hold — resolve it from the hold bar on the album page first"
+            ko: "앨범이 보류 중입니다 — 진행 칸의 보류 띠에서 먼저 풀어야 합니다",
+            en: "The album is on hold — resolve it from the hold band in the album progress pane first"
         ),
         reason::INTEGRATION_BUSY => tr!(
             ko: "이 앨범의 다른 통합이 진행 중입니다 — 끝난 뒤 다시 하세요",
@@ -348,8 +373,8 @@ fn human_text(e: &OrchError) -> String {
             en: "The verification approval window (30 minutes) has passed — the producer must request acceptance again"
         ),
         reason::CLEANUP_PENDING => tr!(
-            ko: "서버 임시 폴더에 예상 밖 변경이 있거나 아직 쓰는 프로세스가 있어 지우지 않고 남겼습니다 — 앨범 판에서 보고 [그래도 지우기] 하세요 ({msg})",
-            en: "A server temp folder has unexpected changes or a process may still use it, so it was kept — look at it on the album page and use [Remove anyway] ({msg})",
+            ko: "서버 임시 폴더에 예상 밖 변경이 있거나 아직 쓰는 프로세스가 있어 지우지 않고 남겼습니다 — 진행 칸에서 보고 [그래도 지우기] 하세요 ({msg})",
+            en: "A server temp folder has unexpected changes or a process may still use it, so it was kept — look at it in the album progress pane and use [Remove anyway] ({msg})",
             msg = e.message
         ),
         reason::WORKTREES_LEFT => tr!(
@@ -388,7 +413,7 @@ pub(crate) fn wt_remove(orch: &Orchestration, run_id: &str, path: &str, delete_b
     let sidecar = orch.sidecar();
     let r = super::worktree::remove_blocking(Path::new(&repo), path, delete_branch, run_id, sidecar.as_deref());
     if r.is_ok() {
-        orch.note_worktree_removed(run_id, path);
+        orch.note_worktree_removed(run_id, path, Actor::Human);
     }
     orch.end_worktree_claim(run_id, &key);
     Ok(r?.to_json(path))
@@ -490,12 +515,16 @@ pub(crate) fn handle(op: &str, b: Value, orch: &Orchestration) -> Result<Value, 
             orch.export_branch(&a.run_id).map_err(fail)
         }
         "orchestration_merge_preview" => {
-            let a: RunIdBody = body(b)?;
-            orch.merge_preview(&a.run_id).map_err(fail)
+            let a: MergePreviewBody = body(b)?;
+            orch.merge_preview_with(&a.run_id, a.export_first).map_err(fail)
         }
         "orchestration_merge" => {
             let a: MergeBody = body(b)?;
-            orch.merge_album(&a.run_id, &a.expect_head, &a.expect_target).map_err(fail)
+            if a.export_first {
+                orch.export_and_merge(&a.run_id, &a.expect_head, &a.expect_target, a.cleanup).map_err(fail)
+            } else {
+                orch.merge_album_with(&a.run_id, &a.expect_head, &a.expect_target, a.cleanup).map_err(fail)
+            }
         }
         "orchestration_approve_verify" => {
             let a: ApproveVerifyBody = body(b)?;
@@ -511,11 +540,15 @@ pub(crate) fn handle(op: &str, b: Value, orch: &Orchestration) -> Result<Value, 
         }
         "orchestration_cleanup" => {
             let a: CleanupBody = body(b)?;
-            orch.cleanup_run(&a.run_id, &a.worktrees, &a.refs, a.delete_branches).map_err(fail)
+            orch.cleanup_run_by(&a.run_id, &a.worktrees, &a.refs, a.delete_branches, Actor::Human, a.discard).map_err(fail)
         }
         "orchestration_discard_temp" => {
             let a: DiscardBody = body(b)?;
             orch.discard_temp(&a.run_id, &a.path).map_err(fail)
+        }
+        "orchestration_note_chat_conv" => {
+            let a: ChatConvBody = body(b)?;
+            orch.note_chat_conv(&a.run_id, &a.conv).map_err(fail)
         }
         "orchestration_notices" => {
             let a: NoticesBody = body(b)?;

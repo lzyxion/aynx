@@ -42,13 +42,12 @@ import {
   type ProducerSpec,
   type ChatTileSpec,
   type WebSpec,
-  type OrchMark,
   type SplitDir,
   type TabSpec,
 } from "$lib/session";
 import { DOC_SPLIT_DEFAULT, clampDocSplit } from "$lib/doc-edit-preview";
 import { DOC_ZOOM_DEFAULT, clampDocZoom } from "$lib/doc-zoom";
-import { newProducerChatId, parseOrchMark, parseProducerSpec, saveOrchMark, saveProducerSpec } from "$lib/orchestration/orch-tab";
+import { newProducerChatId, parseProducerSpec, saveProducerSpec } from "$lib/orchestration/orch-tab";
 import { parseChatTileSpec, saveChatTileSpec } from "$lib/chat-tile/spec";
 import { parseWebSpec, saveWebSpec } from "$lib/web/spec";
 import { parseAdhocTarget } from "$lib/quick-connect";
@@ -144,7 +143,8 @@ export interface SavedTab {
   name?: string;
   pinnedTitle?: string;
   projectFolder?: string;
-  orch?: OrchMark;
+  /** 걷은 오케스트레이션 탭의 표지 — 저장하지 않고, 옛 파일에 있으면 탭째 버린다 */
+  orch?: unknown;
   title: string;
   root: SavedNode;
 }
@@ -270,12 +270,10 @@ export function serialize(tabs: readonly TabSpec[], activeId: string | null): Ta
       const name = tab.name?.trim();
       const pinnedTitle = tab.pinnedTitle?.trim();
       const projectFolder = tab.projectFolder?.trim();
-      const orch = saveOrchMark(tab.orch);
       return {
         ...(name ? { name } : {}),
         ...(pinnedTitle ? { pinnedTitle } : {}),
         ...(projectFolder ? { projectFolder } : {}),
-        ...(orch ? { orch } : {}),
         ...(tab.tabKey ? { tabKey: tab.tabKey } : {}),
         ...(tab.projectId ? { projectId: tab.projectId } : {}),
         title: tab.title,
@@ -475,7 +473,9 @@ export function parseTabFile(json: string | null | undefined): TabFile | null {
   if (!Array.isArray(o.workspaces) || o.workspaces.length === 0) return null;
 
   const saved: SavedTab[] = [];
-  for (const w of o.workspaces) {
+  const active = typeof o.activeIndex === "number" ? Math.floor(o.activeIndex) : 0;
+  let at = active;
+  for (const [i, w] of o.workspaces.entries()) {
     if (!w || typeof w !== "object") return null;
     const t = w as Record<string, unknown>;
     const root = parseNode(t.root);
@@ -483,20 +483,23 @@ export function parseTabFile(json: string | null | undefined): TabFile | null {
     const name = typeof t.name === "string" ? t.name.trim() : "";
     const pinnedTitle = typeof t.pinnedTitle === "string" ? t.pinnedTitle.trim() : "";
     const projectFolder = typeof t.projectFolder === "string" ? t.projectFolder.trim() : "";
-    const orch = parseOrchMark(t.orch);
+    // 걷은 오케스트레이션 탭([크게 보기] · 라이브러리)은 버린다 — 앨범은 지난 대화 줄의 표식으로 다시 연다
+    if (t.orch != null) {
+      if (i < active) at -= 1;
+      continue;
+    }
     saved.push({
       ...(name ? { name } : {}),
       ...(pinnedTitle ? { pinnedTitle } : {}),
       ...(projectFolder ? { projectFolder } : {}),
-      ...(orch ? { orch } : {}),
       ...(typeof t.tabKey === "string" ? { tabKey: t.tabKey } : {}),
       ...(typeof t.projectId === "string" ? { projectId: t.projectId } : {}),
       title: typeof t.title === "string" ? t.title : "",
       root,
     });
   }
+  if (saved.length === 0) return null;
 
-  const at = typeof o.activeIndex === "number" ? Math.floor(o.activeIndex) : 0;
   return {
     version: TAB_FILE_VERSION,
     activeIndex: at >= 0 && at < saved.length ? at : 0,
@@ -696,12 +699,16 @@ export function deserialize(
   file: TabFile,
   opts: DeserializeOptions = {},
 ): { tabs: TabSpec[]; activeId: string | null } {
-  const tabs = file.workspaces.map((w) => {
+  const tabs: TabSpec[] = [];
+  let activeId: string | null = null;
+  for (const [i, w] of file.workspaces.entries()) {
+    // 워크스페이스 파일은 `parseTabFile` 을 거치지 않는다 — 걷은 오케스트레이션 탭은 여기서도 버린다
+    if (w.orch != null) continue;
     const tab = restoreTab(w.root, w.title, w.name, opts, w.pinnedTitle, w.projectFolder);
     if (w.tabKey) tab.tabKey = w.tabKey;
     if (w.projectId) tab.projectId = w.projectId;
-    if (w.orch) tab.orch = { ...w.orch };
-    return tab;
-  });
-  return { tabs, activeId: tabs[file.activeIndex]?.id ?? tabs[0]?.id ?? null };
+    if (i === file.activeIndex) activeId = tab.id;
+    tabs.push(tab);
+  }
+  return { tabs, activeId: activeId ?? tabs[0]?.id ?? null };
 }

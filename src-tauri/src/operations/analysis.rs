@@ -18,7 +18,7 @@ mod types;
 pub use types::{Computed, Effect, PlanAnalysis};
 pub(crate) use command::analyze_plan;
 pub(crate) use sql::analyze_db;
-pub(crate) use summary::{clean_summary, SUMMARY_MAX_CHARS};
+pub(crate) use summary::{clean_summary, hidden_format, reveal_hidden, SUMMARY_MAX_CHARS};
 pub(crate) use types::mismatch;
 
 #[cfg(test)]

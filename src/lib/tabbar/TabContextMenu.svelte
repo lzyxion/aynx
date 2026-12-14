@@ -4,7 +4,6 @@
   import { tabsToClose, type TabSpec } from "$lib/session";
   import { displayTabTitle } from "$lib/app/titles.svelte.js";
   import { openTabTemplateSave, tabTemplateSavable } from "$lib/app/tab-templates.svelte.js";
-  import { isOrchTab } from "$lib/orchestration/orch-tab";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   let {
@@ -35,7 +34,7 @@
     oncloseright?: (id: string) => void;
   } = $props();
 
-  const savable = $derived(!isOrchTab(ctxTarget) && tabTemplateSavable(ctxTarget));
+  const savable = $derived(tabTemplateSavable(ctxTarget));
 </script>
 
 <!-- 순서 바꾸기 · 창 분리 · 병합은 드래그가 맡으므로 메뉴에 넣지 않는다 -->

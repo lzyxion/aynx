@@ -27,7 +27,6 @@ import { startRemoteAccess } from "$lib/app/remote-access.svelte.js";
 import { startUpdater } from "$lib/app/updater.svelte.js";
 import { startOrchestrationNotify } from "$lib/app/orchestration-notify.svelte.js";
 import { startOrchCoordinators } from "$lib/app/orch-coordinators.svelte.js";
-import { startOrchTabRepair } from "$lib/app/orch-tab-repair.svelte.js";
 import { refreshVault } from "$lib/app/vault.svelte.js";
 import { listenVeilAcrossWindows, recheckVaultVeil } from "$lib/app/veil.svelte.js";
 import { t } from "$lib/i18n/i18n.svelte.js";
@@ -185,9 +184,8 @@ export async function boot(): Promise<void> {
   if (isMainWindow) startRemoteAccess();
   if (isMainWindow) startUpdater({ leave: quitForUpdate });
   if (isMainWindow) startOrchestrationNotify();
-  // 원격 창은 탭 트리를 고치지 않는다 · 보조 창에도 오케스트레이션 탭이 있을 수 있다
-  if (!isRemote) startOrchCoordinators();
-  if (!isRemote) startOrchTabRepair();
+  // 앨범 요약은 원격 창(폰)도 읽는다 — 지난 대화 줄의 앨범 표식. 원격 창은 탭 트리를 고치지 않는다 · 보조 창에도 오케스트레이션 탭이 있을 수 있다
+  startOrchCoordinators();
   // 볼트 상태는 폴링하지 않는다 — 스스로 바뀌지 않으니 부팅 · 창 포커스에서만 다시 읽는다
   if (isMainWindow) {
     void refreshVault();

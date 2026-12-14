@@ -10,7 +10,6 @@ import type { AgentStatus } from "$lib/agent-status";
 import type { AgentLink } from "$lib/agent-sessions";
 import { folderNameOf } from "$lib/pane-chips";
 import type { PaneNode, PaneSpec, QuerySpec, TabSpec, WebSpec } from "$lib/session/spec";
-import { parseOrchMark, saveOrchMark } from "$lib/orchestration/orch-tab";
 import { parseStartBoard, plainStartBoard, type StartBoardSnapshot } from "$lib/start-widgets";
 import { favoritesFrom, type Favorite } from "$lib/favorites";
 
@@ -30,7 +29,6 @@ export interface MirrorTab {
   pinnedTitle?: string;
   projectId?: string;
   projectFolder?: string;
-  orch?: TabSpec["orch"];
   root: MirrorNode;
   focus: string | null;
   zoomedPaneId?: string | null;
@@ -220,7 +218,6 @@ export function buildSnapshot(input: SnapshotInput): MirrorSnapshot {
       if (tab.pinnedTitle !== undefined) t.pinnedTitle = tab.pinnedTitle;
       if (tab.projectId !== undefined) t.projectId = tab.projectId;
       if (tab.projectFolder !== undefined) t.projectFolder = tab.projectFolder;
-      if (tab.orch) t.orch = saveOrchMark(tab.orch);
       if (tab.zoomedPaneId) t.zoomedPaneId = tab.zoomedPaneId;
       return t;
     }),
@@ -293,8 +290,6 @@ export function parseSnapshot(v: unknown): MirrorSnapshot | null {
     if (str(raw.pinnedTitle)) t.pinnedTitle = raw.pinnedTitle;
     if (str(raw.projectId)) t.projectId = raw.projectId;
     if (str(raw.projectFolder)) t.projectFolder = raw.projectFolder;
-    const orch = parseOrchMark(raw.orch);
-    if (orch) t.orch = orch;
     if (str(raw.zoomedPaneId)) t.zoomedPaneId = raw.zoomedPaneId;
     tabs.push(t);
   }

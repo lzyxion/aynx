@@ -335,7 +335,7 @@ const pulseMod = importApp("app/orch-pulse.svelte.ts");
 const summaries = JSON.stringify(ALBUMS.map(([p, s]) => ({ runId: `run-${p}`, adoptable: { restore: true }, ...s })));
 const albumTabs = {};
 for (const [p] of ALBUMS) {
-  albumTabs[p] = await ev(`(async () => { const w = await ${tabsMod}; const s = await ${sessMod}; const t = s.newTab(); t.root = { type: 'leaf', pane: { id: 'album-${p}', kind: 'run', run: { runId: 'run-${p}' } } }; t.orch = { view: 'album', runId: 'run-${p}' }; t.title = '${p}'; return w.openTab(t).id; })()`);
+  albumTabs[p] = await ev(`(async () => { const w = await ${tabsMod}; const s = await ${sessMod}; const t = s.newTab(); t.root = { type: 'leaf', pane: { id: 'album-${p}', kind: 'run', run: { runId: 'run-${p}' } } }; t.title = '${p}'; return w.openTab(t).id; })()`);
 }
 await ev(`(async () => (await ${pulseMod}).setRunSummaries(${summaries}))()`);
 await sleep(300);

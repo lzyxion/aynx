@@ -3,7 +3,6 @@ import { createProducerObservers } from "$lib/orchestration/producer-observers";
 import {
   producerChannel,
   producerChatAttach,
-  producerChatClose,
   producerChatDecide,
   producerChatInterrupt,
   producerChatOpen,
@@ -21,7 +20,8 @@ import {
   type ProducerSnapshot,
   type WakeView,
 } from "$lib/orchestration/producer-api";
-import { seqStep, type SideChatCli, type SideChatSnapshot } from "$lib/side-chat-api";
+import { seqStep, type SideChatSnapshot } from "$lib/side-chat-api";
+import type { ProducerCli } from "$lib/orchestration/config";
 import { addSent, clearEnded, emptyLive, foldLive, markSendFailed, seedLive, type LiveState } from "$lib/side-chat-live";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { WAKE_NOTE, goneReadOnly, producerOpenMode } from "$lib/orchestration/model/producer";
@@ -35,7 +35,7 @@ import { WAKE_NOTE, goneReadOnly, producerOpenMode } from "$lib/orchestration/mo
 
 export interface ProducerTarget {
   chat: string;
-  cli: SideChatCli;
+  cli: ProducerCli;
   model: string;
   effort: string;
   studio: string;
@@ -47,7 +47,7 @@ export interface ProducerTarget {
 }
 
 export interface ProducerLive {
-  cli: SideChatCli;
+  cli: ProducerCli;
   state: LiveState;
   epoch: number;
   seq: number;
@@ -67,6 +67,8 @@ export interface ProducerLive {
   /** `clientId` → 이 창이 보낸 글 */
   texts: Record<string, string>;
   historyConv: string | null;
+  /** 서버가 아는 갈라 온 원본 대화(타일 안 프로듀서의 출발 채팅) — 화면이 그 기록을 위에 잇는다 */
+  source: string | null;
   denied: number;
   wakes: Record<string, WakeView>;
 }
@@ -107,6 +109,10 @@ export function producerErrorText(e: unknown): string {
     ["already-sent", "orch.producer.err.alreadySent"],
     ["producer-mcp-unavailable", "orch.producer.err.noMcp"],
     ["server-outdated", "orch.producer.err.outdated"],
+    ["agy-agent-not-applied", "orch.inTile.fail.agy-agent-not-applied"],
+    ["agy-producer-unsupported", "orch.inTile.fail.agy-producer-unsupported"],
+    ["agy-untested-version", "orch.inTile.fail.agy-untested-version"],
+    ["agy-fork-unsupported", "orch.inTile.fail.agy-fork-unsupported"],
   ];
   for (const [code, key] of known) if (msg.includes(`[${code}]`)) return t(key);
   return msg.replace(/\[[a-z0-9-]+\]\s*/g, "");
@@ -150,6 +156,7 @@ function blank(tg: ProducerTarget, prev: ProducerLive | null): ProducerLive {
     texts: prev?.texts ?? {},
     // 갈라 온 채팅은 자기 대화가 서기 전까지 원본 대화의 기록을 보인다(턴이 끝나면 자기 대화로 — `apply`)
     historyConv: prev?.historyConv ?? tg.conv ?? tg.forkFrom ?? null,
+    source: prev?.source ?? null,
     denied: prev?.denied ?? 0,
     wakes: prev?.wakes ?? {},
   };
@@ -188,11 +195,21 @@ function adopt(chat: string, snap: ProducerSnapshot, subGen: number | null): voi
     queue: snap.queue ?? EMPTY_QUEUE,
     album: snap.album,
     historyConv: base.historyConv ?? tg?.conv ?? (snap.status === "running" ? null : snap.conversationId),
+    source: snap.forkFrom ?? base.source,
     wakes: snap.wake ? { ...base.wakes, [snap.wake.wakeId]: snap.wake } : base.wakes,
   };
+  // 첫 턴이 선 뒤에 붙은 화면은 `turnStarted` 를 못 본다 — 턴이 하나뿐인 앨범(agy 프로듀서)도 돌아갈 대화를 적는다
+  if (snap.turnConversation) noteOwnConv(chat, snap.turnConversation);
   const buf = buffers.get(chat) ?? [];
   buffers.delete(chat);
   for (const e of buf) apply(chat, e);
+}
+
+/** 이 채팅 자신의 대화 id — 잎 · 기록(`convHook`)의 앨범 뒤 채팅 열쇠 */
+function noteOwnConv(chat: string, conv: string): void {
+  const tg = targets.get(chat);
+  if (tg && tg.conv !== conv) targets.set(chat, { ...tg, conv });
+  convHook?.(chat, conv);
 }
 
 /** 열지 않는다 */
@@ -361,11 +378,7 @@ function apply(chat: string, e: ProducerEvent): void {
     l.ended = null;
   }
   const conv = l.state.conversationId;
-  if (ev.t === "turnStarted" && conv) {
-    const tg = targets.get(chat);
-    if (tg) targets.set(chat, { ...tg, conv });
-    convHook?.(chat, conv);
-  }
+  if (ev.t === "turnStarted" && conv) noteOwnConv(chat, conv);
   if (l.state.ended !== ended && conv) l.historyConv = conv;
   if (ev.t === "turnEnded" || ev.t === "exited") void refreshQueue(chat);
 }
@@ -409,7 +422,9 @@ export async function openProducer(tg: ProducerTarget): Promise<boolean> {
 /** 전송은 하지 않는다 — 앨범 시작 op 가 이미 보냈다 */
 export function rememberAlbumFirst(tg: ProducerTarget, clientId: string, text: string, sent: boolean): void {
   targets.set(tg.chat, tg);
-  const live = lives[tg.chat] ??= blank(tg, null);
+  // `??=` 의 값은 프록시가 아닌 원본이라 그 뒤 쓰기가 화면에 안 닿는다(assignment_value_stale) — 다시 읽는다
+  if (!lives[tg.chat]) lives[tg.chat] = blank(tg, null);
+  const live = lives[tg.chat];
   if (!sent) return;
   live.texts = { ...live.texts, [clientId]: text };
   if (!live.state.entries.some((e) => e.kind === "user" && e.clientId === clientId)) live.state = addSent(live.state, text, clientId);
@@ -547,12 +562,6 @@ export function dismissProducerError(chat: string): void {
 export function dismissProducerDenied(chat: string): void {
   const l = lives[chat];
   if (l) l.denied = 0;
-}
-
-/** 사람이 [프로듀서 끝내기]를 확인했을 때만 — 실패는 던져 확인 화면이 보여 준다 */
-export async function closeProducerLive(chat: string): Promise<void> {
-  await producerChatClose(chat);
-  await markGone(chat);
 }
 
 /** 같은 창에서 같은 앨범을 여러 잎으로 보아도 마지막 표시만 구독을 푼다 */

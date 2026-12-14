@@ -78,6 +78,7 @@ fn harness(tag: &str) -> H {
         vec![r2.join(match cli {
             WorkerCli::Claude => "projects",
             WorkerCli::Codex => "sessions",
+            WorkerCli::Agy => "brain",
         })]
     });
     std::fs::create_dir_all(root.join("projects")).unwrap();
@@ -129,6 +130,7 @@ fn worker(h: &H, run: &str, c: &Caller, cli: WorkerCli, tag: &str) -> (String, P
     let role = match cli {
         WorkerCli::Claude => td::WRITER,
         WorkerCli::Codex => td::WRITER_CODEX,
+        WorkerCli::Agy => td::WRITER_AGY,
     };
     let task = h
         .o
@@ -253,7 +255,7 @@ fn codex_conversation_pinned_during_turn() {
     let stop = AtomicBool::new(false);
     let mut during: Vec<String> = Vec::new();
     let spec = super::tests_turn::fake_turn(&fx, " & ping -n 30 127.0.0.1 >nul", super::tests_turn::codex_expect(), 60_000);
-    let (r, _) = run_turn_blocking(spec, &stop, |_| {}, |p| match p {
+    let (r, _) = run_turn_blocking(spec, None, &stop, |_| {}, |p| match p {
         Pulse::Conversation(conv) => {
             h.o.attempt_conversation(&run, &xa, &conv);
             // 턴 도중 — 고정은 섰고 파일은 아직 없다.
@@ -271,7 +273,7 @@ fn codex_conversation_pinned_during_turn() {
             stop.store(true, Ordering::SeqCst);
         }
         Pulse::Progress(_) => {}
-    })
+    }, |_| {})
     .unwrap();
     assert_eq!(r.outcome.outcome, "stopped", "턴 도중에 확인을 마쳤다(깃발로 끝냄)");
     assert_eq!(during, ["pending", "cwd-mismatch", "ok"]);
@@ -285,7 +287,7 @@ fn codex_conversation_pinned_during_turn() {
     let quiet = AtomicBool::new(false);
     let mut pulses = 0;
     let spec = super::tests_turn::fake_turn(&fx, " & ping -n 30 127.0.0.1 >nul", wrong, 60_000);
-    let (r, _) = run_turn_blocking(spec, &quiet, |_| {}, |_| pulses += 1).unwrap();
+    let (r, _) = run_turn_blocking(spec, None, &quiet, |_| {}, |_| pulses += 1, |_| {}).unwrap();
     assert_eq!(r.outcome.reason.as_deref(), Some("conversation-mismatch"));
     assert_eq!(pulses, 0);
 }
@@ -382,6 +384,25 @@ fn read_worker_reads_only_pinned_conversation() {
     let v = read(&h, &c, &att, None);
     let texts: Vec<&str> = v["items"].as_array().unwrap().iter().filter_map(|i| i["text"].as_str()).collect();
     assert!(texts.contains(&"pinned says hi") && !texts.contains(&"other conversation"), "{v}");
+}
+
+/// 전문 10 — agy 작업자의 대화(그 ACP 세션)는 읽지 않는다. 기록 파일에 cwd 가 없어 고정 대화임을 확인할 수 없다 — 빈 값이 아니라
+/// `unsupported-cli` 와 안내 글로 명확히 거절한다(같은 자리 · 같은 id 의 파일을 둬도 읽지 않는다).
+#[test]
+fn read_worker_refuses_agy_explicitly() {
+    let h = harness("agy");
+    let (run, c) = start_run(&h, "agy");
+    let (att, wt) = worker(&h, &run, &c, WorkerCli::Agy, "g");
+    let conv = "a9a00000-0000-4000-8000-0000000000aa";
+    h.o.attempt_conversation(&run, &att, conv);
+    let brain = h.dir.join("cli").join("brain").join(conv);
+    std::fs::create_dir_all(&brain).unwrap();
+    std::fs::write(brain.join("transcript_full.jsonl"), format!("{{\"cwd\":{:?},\"text\":\"secret agy text\"}}\n", wt.to_string_lossy())).unwrap();
+    let v = read(&h, &c, &att, None);
+    assert_eq!(v["transcript"]["status"], "unsupported-cli", "{v}");
+    assert!(v["transcript"]["note"].as_str().unwrap().contains("Antigravity"));
+    assert!(v["items"].as_array().is_none_or(|a| a.is_empty()));
+    assert!(!v.to_string().contains("secret agy text"));
 }
 
 #[test]

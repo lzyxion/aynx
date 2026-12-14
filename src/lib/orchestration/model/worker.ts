@@ -1,5 +1,5 @@
 import type { Key } from "$lib/i18n/keys";
-import { keyText, type Tr } from "./text";
+import { keyOf, keyText, type Tr } from "./text";
 import type { AttemptKind, AttemptState, AttemptView, CommitRejectionView, ExecModeFields, LeftoverView, RunDetail, RunState, TranscriptWatchView, TurnArgsView, WorkerActivity, WorkerCommitView } from "./types";
 
 const COMMIT_REJECTION_HINT: Record<string, Key> = {
@@ -149,6 +149,23 @@ export const TURN_OUTCOME_KEY: Record<string, Key> = {
   "stop-unconfirmed": "orch.turn.outcome.stop-unconfirmed",
 };
 
+/** 턴 실패 낱말 중 사람이 할 일이 있는 것(서버 `codex_app` · `agy_acp` 의 시작 거절 · `agy_workspace` 의 턴 전 검사 · `agy_acp` 의 훅 인자 바꿈 · `turn::check_init` 의 실효 권한 어긋남). 나머지 낱말은 날 낱말 그대로 */
+export const TURN_REASON_KEY: Record<string, Key> = {
+  "codex-untested-version": "orch.turn.reason.codex-untested-version",
+  "codex-config-invalid": "orch.turn.reason.codex-config-invalid",
+  "agy-untested-version": "orch.turn.reason.agy-untested-version",
+  "agy-config-failed": "orch.turn.reason.agy-config-failed",
+  "agy-workspace-config-changed": "orch.turn.reason.agy-workspace-config-changed",
+  "agy-workspace-hooks": "orch.turn.reason.agy-workspace-hooks",
+  "agy-hook-overwrite": "orch.turn.reason.agy-hook-overwrite",
+  "effective-mismatch": "orch.turn.reason.effective-mismatch",
+};
+
+export function turnReasonText(reason: string, tr: Tr): string {
+  const key = keyOf(TURN_REASON_KEY, reason);
+  return key ? tr(key) : reason;
+}
+
 /** 서버 `turn::Grade` */
 export const GRADE_KEY: Record<string, Key> = {
   edit: "orch.grade.edit",
@@ -226,7 +243,7 @@ export function turnRows(a: Pick<AttemptView, "turns">, tr: Tr): TurnRow[] {
     return {
       n: t.n,
       outcome: t.outcome,
-      text: t.reason ? `${base} · ${t.reason}` : base,
+      text: t.reason ? `${base} · ${turnReasonText(t.reason, tr)}` : base,
       durationMs: typeof t.endedAt === "number" ? Math.max(0, t.endedAt - t.startedAt) : null,
       tools: t.tools ?? 0,
       denials: t.denials ?? 0,

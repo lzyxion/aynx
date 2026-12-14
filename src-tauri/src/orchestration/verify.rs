@@ -2,8 +2,9 @@
 //! 설계: docs/log/2026-10-15-orchestration-integration-design.md
 //!
 //! 불변식:
-//! - 명령 글자는 사람만 정한다([새 앨범] 구성 — `album_start.rs`). MCP · 조정자 · 작업자 인자에 없고 Run 도중 바꾸는 길도 없다 —
-//!   실행 글자는 `Run.verify.command` 에서만 온다(시험 `server_spawns_only_turns_and_verify`).
+//! - 명령 글자는 사람만 정한다(`/album` 은 같은 저장소 지난 Run 의 사람 값을 잇는다 — `album_tile.rs`). 바꾸는 길은 [앨범 권한](`album_change.rs` —
+//!   넓힘이면 위험 확인)뿐이고 **첫 검증이 서면([`verify_locked`]) 잠긴다** — 후보별 사람 확인이 명령 해시에 묶이기 때문이다. MCP · 조정자 · 작업자
+//!   인자에는 없다 — 실행 글자는 `Run.verify.command` 에서만 온다(시험 `server_spawns_only_turns_and_verify`).
 //! - 검증은 위임된 실행이다 — 실행 대상 코드는 작업자 AI 가 바꿀 수 있고 사용자 권한 · 샌드박스 없이 돈다. 그래서 사람 확인(후보별 —
 //!   `{jobId, 후보, 명령 해시, 통합 머리}` 에 묶임) 또는 사람이 켠 자동 실행 범위 안에서만. 승인 · 덮어쓰기는 Tauri 명령뿐(MCP 도구 없음 — AI 자가 승인 금지).
 //! - 프로세스: 신뢰된 `GetSystemDirectoryW()\cmd.exe` · 고정 직렬화(인자 배열 인용은 거짓 pass) · 보간 없음 · 잡 **생성과 동시에** 귀속
@@ -138,7 +139,8 @@ fn env_name_ok(n: &str) -> bool {
         && n.len() <= 64
 }
 
-/// 사람의 앨범 시작(`album_start.rs`)만 부른다 — 검증 글자를 정하는 길은 이것 하나다. 명령이 비면 `None`(검증 없음).
+/// 사람의 앨범 시작(`album_start.rs`)과 [앨범 권한](`album_change.rs` — 첫 검증 전까지)만 부른다 — 검증 글자를 짓는 검사는 이것 하나다.
+/// 명령이 비면 `None`(검증 없음).
 pub(crate) fn validate_input(input: VerifyInput, confirmed_risk: bool) -> Result<Option<VerifyConfig>, OrchError> {
     let command = input.command.trim().to_string();
     if command.is_empty() {
@@ -827,6 +829,17 @@ pub(super) fn commit_gate(run: &Run, job: &IntegrationJob) -> Option<&'static st
         _ => false,
     };
     (!bound).then_some("verify-required")
+}
+
+/// 이 Run 에 검증 작업이 한 번이라도 섰는가(대기 · 실행 · 끝 · 덮어쓰기 어느 것이든) — 서면 검증 설정은 잠긴다(`verify-locked`).
+pub(crate) fn verify_locked(run: &Run) -> bool {
+    run.jobs.iter().any(|j| {
+        j.awaiting_at.is_some()
+            || j.approval.is_some()
+            || j.verify.is_some()
+            || j.override_.is_some()
+            || matches!(j.phase, JobPhase::AwaitingApproval | JobPhase::Verifying)
+    })
 }
 
 pub(super) fn verifies_of_report(run: &Run, report_id: &str) -> usize {

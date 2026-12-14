@@ -37,10 +37,9 @@ describe("webStripDrop", () => {
     expect(webStripDrop(drag, { paneId: "p2", count: MAX_WEB_TABS - 1 })).toBe("accept");
   });
 
-  it("꽉 찬 타일 · 옮길 수 없는 탭 · 잠긴 탭 · 끄는 탭 없음은 받지 않는다", () => {
+  it("꽉 찬 타일 · 옮길 수 없는 탭 · 끄는 탭 없음은 받지 않는다", () => {
     expect(webStripDrop(drag, { paneId: "p2", count: MAX_WEB_TABS })).toBeNull();
     expect(webStripDrop({ ...drag, movable: false }, { paneId: "p2", count: 1 })).toBeNull();
-    expect(webStripDrop(drag, { paneId: "p2", count: 1, locked: true })).toBeNull();
     expect(webStripDrop(null, { paneId: "p2", count: 1 })).toBeNull();
   });
 });
@@ -95,11 +94,10 @@ describe("webPaneDrop", () => {
     expect(webPaneDrop({ paneId: null, count: null }, { paneId: "p2", count: MAX_WEB_TABS - 1 })).toBe(true);
   });
 
-  it("자기 타일 · 넘침 · 잠긴 탭 · 끄는 것 없음은 받지 않는다", () => {
+  it("자기 타일 · 넘침 · 끄는 것 없음은 받지 않는다", () => {
     expect(webPaneDrop({ paneId: "p1", count: 1 }, { paneId: "p1", count: 1 })).toBe(false);
     expect(webPaneDrop({ paneId: "p1", count: 3 }, { paneId: "p2", count: MAX_WEB_TABS - 2 })).toBe(false);
     expect(webPaneDrop({ paneId: null, count: null }, { paneId: "p2", count: MAX_WEB_TABS })).toBe(false);
-    expect(webPaneDrop({ paneId: "p1", count: 1 }, { paneId: "p2", count: 1, locked: true })).toBe(false);
     expect(webPaneDrop(null, { paneId: "p2", count: 1 })).toBe(false);
   });
 });
@@ -121,10 +119,9 @@ describe("webSoleTilePane", () => {
     expect(webSoleTilePane({ root: web("w1", "https://a.com/") }, false)).toBe("w1");
   });
 
-  it("타일이 둘 이상 · 브라우저 타일이 아님 · 오케스트레이션 탭 · 원격 창이면 null", () => {
+  it("타일이 둘 이상 · 브라우저 타일이 아님 · 원격 창이면 null", () => {
     expect(webSoleTilePane({ root: { type: "split", dir: "row", ratio: 0.5, a: web("w1", "https://a.com/"), b: term } }, false)).toBeNull();
     expect(webSoleTilePane({ root: term }, false)).toBeNull();
-    expect(webSoleTilePane({ root: web("w1", "https://a.com/"), orch: {} }, false)).toBeNull();
     expect(webSoleTilePane({ root: web("w1", "https://a.com/") }, true)).toBeNull();
     expect(webSoleTilePane(undefined, false)).toBeNull();
   });

@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  // 진행 칸(`AlbumPane`)의 앨범 머리 — 표지 · ALBUM 상태 · 제목(누르면 이름 바꾸기) · 폴더 · 트랙 · 수락 · 통합 · 시간 · 아티스트 줄 · [앨범 권한] · ⋯.
   import { t } from "$lib/i18n/i18n.svelte.js";
   import {
     RUN_STATE_KEY,
@@ -13,6 +14,7 @@
     shortOid,
     integrationChip,
     detailStatusIcon,
+    mergedEnd,
     trackCountText,
     type RunDetail,
   } from "$lib/orchestration/model";
@@ -22,7 +24,8 @@
   import { albumFaces, albumMembers } from "./album-faces";
   import UiIcon from "$lib/UiIcon.svelte";
   import { invoke } from "$lib/ipc";
-  import { albumFailureKey } from "../album-draft";
+  import { albumPermissionFailureKey } from "../album-permissions";
+  import { artistOf } from "../artists";
   import { createArtistLoader } from "../artist-loader.svelte.js";
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
   import { runOnMenu } from "$lib/browser/menu-runner";
@@ -31,30 +34,20 @@
     detail,
     producerCli,
     elapsed,
-    coordLimit,
     busy,
-    onexport,
-    onback,
-    onnewtab,
     onpermissions,
     permissionsOpen = false,
-    ended = false,
-    onlog,
+    note = null,
     menuItems,
   }: {
     detail: RunDetail;
     producerCli: string | null;
     elapsed: string;
-    coordLimit: string;
     busy: boolean;
-    onexport: () => void;
-    /** 경로 줄이 없을 때만(옛 앨범 잎) */
-    onback?: () => void;
-    onnewtab?: () => void;
     onpermissions: () => void;
     permissionsOpen?: boolean;
-    ended?: boolean;
-    onlog?: () => void;
+    /** 상태 낱말 뒤 한 마디 — 승인 대기 수 · 닿은 한도 */
+    note?: { text: string; warn: boolean } | null;
     menuItems: readonly AlbumMenuItem[];
   } = $props();
 
@@ -79,34 +72,38 @@
     if (savingName || !name.trim() || [...name.trim()].length > 80) return;
     savingName = true; renameError = null;
     try { await invoke("orchestration_rename_album", { runId: detail.runId, name: name.trim() }); renaming = false; }
-    catch (e) { renameError = t(albumFailureKey(e)); }
+    catch (e) { renameError = t(albumPermissionFailureKey(e)); }
     finally { savingName = false; }
   }
   const integ = $derived(integrationChip(detail));
   const accepted = $derived(detail.tasks.filter((x) => x.state === "accepted").length);
-  const stateIcon = $derived(detailStatusIcon(detail));
+  // 병합한 끝난 앨범은 끝 상태(완료 · 중단됨) 대신 막대 왼쪽과 같은 "main에 병합함" 을 초록으로
+  const merged = $derived(mergedEnd(detail));
+  const ok = $derived(detail.state === "done" || !!merged);
+  const stateIcon = $derived(merged ? "done" : detailStatusIcon(detail));
+  const stateWord = $derived(
+    merged
+      ? t(merged.auto ? "orch.bar.done.mergedAuto" : "orch.bar.done.merged", { branch: merged.target })
+      : keyText(RUN_STATE_KEY, shownRunState(detail.state, detail.previousState), t),
+  );
   const faces = $derived(albumFaces(artists, producerCli));
+  const live = $derived(detail.state === "running" || detail.state === "paused");
 </script>
 
-<header class="album-head" data-album-head data-run-state-word={detail.state}>
-  <div class="cover" data-faces={faces.length} aria-hidden="true">
+<header class="album-head" data-album-head data-run-state-word={detail.state} data-album-merged={merged ? "1" : undefined}>
+  <div class="cover" class:ok data-faces={faces.length} aria-hidden="true">
     {#each faces as a, i (a.id)}
-      <span class="face" data-i={i}><ArtistAvatar cli={a.cli} profile={a.profile} size={faces.length === 1 ? 72 : i === 0 ? 62 : 50} ring /></span>
+      <span class="face" data-i={i}><ArtistAvatar cli={a.cli} profile={a.profile} size={faces.length === 1 ? 52 : i === 0 ? 40 : 30} ring /></span>
     {:else}
       <span class="cover-empty"></span>
     {/each}
   </div>
 
-  <!-- 제목 칸은 단추 줄 위까지 판 폭을 다 쓴다 — 단추 줄 옆에 끼면 넓은 판에서도 제목이 잘린다 -->
   <div class="title-block">
-    <div class="kicker">
-      {#if onback}
-        <button type="button" class="back" title={t("orch.board.back.title")} aria-label={t("orch.board.back.title")} data-album-back onclick={onback}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
-        </button>
-      {/if}
+    <div class="kicker" class:ok class:warn={note?.warn}>
       <span class="state-word" data-run-state data-run-state-icon={stateIcon}
-        ><!-- 쉼(idle)의 그림은 회색 점이라 "ALBUM" 앞에 외톨이 점으로 보인다 — 쉬면 그림 없이 낱말만(목업) -->{#if stateIcon !== "idle"}<StatusIcon icon={stateIcon} />{/if}{t("orch.album.kicker", { state: keyText(RUN_STATE_KEY, shownRunState(detail.state, detail.previousState), t) })}</span
+        ><!-- 쉼(idle)의 그림은 회색 점이라 "ALBUM" 앞에 외톨이 점으로 보인다 — 쉬면 그림 없이 낱말만 -->{#if stateIcon !== "idle"}<StatusIcon icon={stateIcon} />{/if}{t("orch.album.kicker", { state: stateWord })}{#if note}<span
+            class="note" data-album-note title={note.text}>{` · ${note.text}`}</span>{/if}</span
       >
     </div>
     {#if renaming}
@@ -115,7 +112,7 @@
         <button class="btn btn-secondary" type="submit" data-album-name-save disabled={savingName || !name.trim()}>{t("orch.new.renameSave")}</button>
         <button class="btn btn-ghost" type="button" disabled={savingName} onclick={() => (renaming = false)}>{t("orch.new.renameCancel")}</button>
       </form>
-    {:else}<h2 class="name" title={detail.name}><button class="rename-title" type="button" data-album-rename aria-label={`${t("orch.new.rename")}: ${detail.name}`} title={t("orch.new.rename")} disabled={busy} onclick={() => { name = detail.name; renaming = true; }}><span class="title-text">{detail.name}</span><span class="rename-icon"><UiIcon name="edit" size={16} /></span></button></h2>{/if}
+    {:else}<h2 class="name" title={detail.name}><button class="rename-title" type="button" data-album-rename aria-label={`${t("orch.new.rename")}: ${detail.name}`} title={t("orch.new.rename")} disabled={busy} onclick={() => { name = detail.name; renaming = true; }}><span class="title-text">{detail.name}</span><span class="rename-icon"><UiIcon name="edit" size={15} /></span></button></h2>{/if}
     {#if renameError}<p role="alert">{renameError}</p>{/if}
   </div>
 
@@ -133,15 +130,14 @@
             base: `${detail.integration.baseBranch ?? t("orch.start.base.detached")} · ${shortOid(detail.integration.baseCommit)}`,
           })}`}>{ip[0]}<span class="mono">{shortOid(integ.head)}</span>{ip[1] ?? ""}</span></span>
       {/if}
-      {#if ended && elapsed}
+      {#if elapsed}
         <span class="item"><span class="dot" aria-hidden="true">•</span><span data-album-elapsed>{elapsed}</span></span>
       {/if}
     </div>
     {#if artists.length > 0}
       <div class="artists" data-album-artists aria-label={t("orch.album.artists")}>
-        {#each artists as a, i (a.id)}
-          {#if i > 0}<span class="dot" aria-hidden="true">·</span>{/if}
-          <span class="artist" class:judge={a.judge}><ArtistAvatar cli={a.cli} profile={a.profile} size={20} />{a.name}</span>
+        {#each artists as a (a.id)}
+          <span class="artist" class:judge={a.judge} data-artist={a.cli}><ArtistAvatar cli={a.cli} profile={a.profile} size={18} />{a.name}{#if a.cli}<span class="cli">{` · ${artistOf(a.cli).name}`}</span>{/if}</span>
         {/each}
       </div>
     {/if}
@@ -152,23 +148,12 @@
   </div>
 
   <div class="actions">
-    {#if detail.album && (detail.state === "running" || detail.state === "paused")}<button type="button" class="pill" class:on={permissionsOpen} data-album-permissions-open aria-expanded={permissionsOpen} onclick={onpermissions}
+    {#if detail.album && live}<button type="button" class="pill" class:on={permissionsOpen} data-album-permissions-open aria-expanded={permissionsOpen} onclick={onpermissions}
         ><UiIcon name="shield-check" size={13} />{t("orch.perm.title")}</button
       >{/if}
-    <!-- orphaned(읽기 전용)도 내보내기 하나는 된다 — 영구 삭제 전에 결과를 살리는 길 -->
-    {#if detail.integration && integ?.exported !== "current"}
-      <button type="button" class="pill" data-run-action="export" disabled={busy}
-        title={t("orch.integration.export.title", { branch: detail.integration.exportBranch })} onclick={onexport}>{t("orch.integration.export")}</button>
-    {/if}
-    {#if onnewtab}
-      <button type="button" class="pill" data-album-new-tab onclick={onnewtab}>{t("orch.nav.newTab")}</button>
-    {/if}
-    {#if ended && onlog}
-      <button type="button" class="pill" data-album-log onclick={onlog}><UiIcon name="orchestra" size={14} />{t("orch.album.log.open")}</button>
-    {/if}
     <button type="button" class="round" data-album-more data-album-menu aria-label={t("orch.album.more")} title={t("orch.album.more")} aria-haspopup="menu"
       aria-expanded={menuOpen} bind:this={moreBtn} onclick={() => (menuOpen = !menuOpen)}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle></svg>
+      <UiIcon name="more" size={16} />
     </button>
   </div>
 </header>
@@ -183,311 +168,76 @@
   .field { box-sizing: border-box; height: var(--field-height); background: var(--field-bg); color: var(--fg-1); border: 1px solid transparent; border-radius: var(--field-radius); box-shadow: var(--glass-ctl-edge, none); outline: none; font: inherit; padding: 0 var(--space-3); min-width: 0; }
   .field:hover:not(:disabled, :focus) { background: var(--control-bg-hover); }
   .field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-  .rename-title { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; font: inherit; color: inherit; background: transparent; border: 0; border-radius: var(--radius-md); padding: 0; cursor: text; text-align: left; overflow-wrap: anywhere; }
-  /* 단추(inline-flex) 안이라 줄 제한은 글자 칸이 직접 쥔다 */
-  .title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+  .rename-title { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font: inherit; color: inherit; background: transparent; border: 0; border-radius: var(--radius-md); padding: 0; cursor: text; text-align: left; }
+  .title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rename-icon { display: inline-flex; flex: 0 0 auto; color: var(--fg-3); opacity: 0; transition: opacity 120ms; }
   .rename-title:hover .rename-icon, .rename-title:focus-visible .rename-icon { opacity: 1; }
   .rename-title:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+
   .album-head {
-    --album-bg: var(--m3-primary-container, var(--accent-soft));
     display: grid;
-    grid-template-columns: 120px minmax(0, 1fr) auto;
-    grid-template-areas: "cover title title" "cover info actions";
-    align-items: end;
-    gap: 8px 22px;
-    padding: 16px 28px 18px;
+    grid-template-columns: 76px minmax(0, 1fr) auto;
+    grid-template-areas: "cover title actions" "cover info info";
+    align-items: start;
+    gap: 2px 14px;
+    padding: 10px 18px 12px;
   }
   .cover {
     grid-area: cover;
-    align-self: end;
     position: relative;
-    flex: 0 0 auto;
-    width: 120px;
-    height: 120px;
-    border-radius: var(--radius-lg, 16px);
-    background: var(--m3-primary-container, var(--accent-soft));
+    width: 76px;
+    height: 76px;
+    border-radius: 14px;
+    --album-bg: var(--m3-primary-container, var(--accent-soft));
+    background: var(--album-bg);
     overflow: hidden;
   }
-  .face {
-    position: absolute;
-    display: inline-flex;
+  .cover.ok { --album-bg: color-mix(in srgb, var(--ok-soft) 80%, var(--m3-primary-container, var(--accent-soft))); }
+  .face { position: absolute; display: inline-flex; }
+  .cover[data-faces="1"] .face { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .cover[data-faces="2"] .face[data-i="0"] { left: 8px; top: 8px; }
+  .cover[data-faces="2"] .face[data-i="1"] { right: 8px; bottom: 8px; }
+  .cover-empty { position: absolute; inset: 36%; border-radius: 50%; background: var(--m3-on-primary-container, var(--accent)); opacity: 0.4; }
+  .title-block { grid-area: title; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .info { grid-area: info; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .kicker { display: flex; align-items: center; min-width: 0; font-size: 11.5px; font-weight: 700; letter-spacing: 0.8px; color: var(--accent); }
+  .kicker.ok { color: var(--ok); }
+  .kicker.warn { color: var(--warn); }
+  .state-word { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.2px; }
+  .name { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.25; color: var(--fg-1); min-width: 0; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--fg-2); font-size: 12px; }
+  .meta > .item { display: inline-flex; align-items: center; gap: 8px; }
+  .meta > span, .meta > .item > span, .state-word { white-space: nowrap; }
+  .repo { display: inline-flex; align-items: center; gap: 4px; }
+  .dot { color: var(--fg-3); }
+  .mono { font-family: var(--font-mono); font-size: 11.5px; }
+  .artists { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--fg-2); }
+  .artist { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--fg-1); }
+  .artist .cli { color: var(--fg-3); }
+  .artist.judge > :global(.avatar) { box-shadow: 0 0 0 2px var(--tertiary, var(--accent)); }
+  .chip { display: inline-flex; align-items: center; padding: 0 var(--space-2); font-size: var(--t-xs); line-height: 20px; color: var(--fg-2); border: 1px solid var(--line); border-radius: 999px; white-space: nowrap; }
+  .chip.old { align-self: flex-start; }
+  .actions { grid-area: actions; display: flex; align-items: center; gap: 6px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; font: inherit; font-size: 12px; color: var(--fg-1);
+    background: var(--control-bg, var(--surface-hover)); border: 0; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .pill:hover:not(:disabled) { background: var(--control-bg-hover, var(--surface-hover)); }
+  .pill.on, .pill.on:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+  .round { width: 28px; height: 28px; flex: 0 0 auto; border-radius: 50%; border: 0; background: var(--control-bg, var(--surface-hover)); color: var(--fg-1);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .round:hover { background: var(--control-bg-hover, var(--surface-hover)); }
+  .round[aria-expanded="true"] { background: var(--control-sel-bg, var(--accent-soft)); color: var(--control-sel-fg, var(--fg-1)); }
+  .round:focus-visible, .pill:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+
+  /* 진행 칸(`.pane`)이 크기 컨테이너 — 좁으면 단추 줄을 아래로, 더 좁으면 표지를 걷는다 */
+  @container (max-width: 520px) {
+    .album-head { grid-template-columns: 64px minmax(0, 1fr); grid-template-areas: "cover title" "cover info" "actions actions"; gap: 4px 12px; padding: 10px 14px; }
+    .cover { width: 64px; height: 64px; }
+    .actions { justify-content: flex-end; }
+    .name { font-size: 18px; }
   }
-  .cover[data-faces="1"] .face { left: 22px; top: 22px; }
-  .cover[data-faces="2"] .face[data-i="0"] { left: 10px; top: 10px; }
-  .cover[data-faces="2"] .face[data-i="1"] { right: 10px; bottom: 10px; }
-  .cover-empty {
-    position: absolute;
-    inset: 36%;
-    border-radius: 50%;
-    background: var(--m3-on-primary-container, var(--accent));
-    opacity: 0.4;
-  }
-  .title-block {
-    grid-area: title;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .info {
-    grid-area: info;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .kicker {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--t-xs);
-    font-weight: 700;
-    letter-spacing: 1px;
-    color: var(--accent);
-  }
-  .state-word {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .back {
-    flex: 0 0 auto;
-    width: 26px;
-    height: 26px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: 50%;
-    padding: 0;
-    background: var(--control-bg, var(--surface-hover));
-    color: var(--fg-1);
-    cursor: pointer;
-  }
-  .back:hover {
-    background: var(--control-bg-hover, var(--surface-hover));
-  }
-  .back:focus-visible,
-  .round:focus-visible,
-  .pill:focus-visible {
-    outline: 2px solid var(--focus-ring, var(--accent));
-    outline-offset: 2px;
-  }
-  .name {
-    margin: 0;
-    font-size: 30px;
-    font-weight: 900;
-    line-height: 1.15;
-    color: var(--fg-1);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    color: var(--fg-2);
-    font-size: var(--t-sm);
-  }
-  .repo {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .dot {
-    color: var(--fg-3);
-  }
-  .meta > .item {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .mono {
-    font-family: var(--font-mono);
-    font-size: var(--t-xs);
-  }
-  .artists {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-  }
-  .artist {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-  }
-  .artist.judge > :global(.avatar) {
-    box-shadow: 0 0 0 2px var(--tertiary, var(--accent));
-  }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 0 var(--space-2);
-    font-size: var(--t-xs);
-    line-height: 20px;
-    color: var(--fg-1);
-    background: var(--surface-hover);
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-  .chip.faint {
-    color: var(--fg-2);
-    background: transparent;
-    border: 1px solid var(--line);
-  }
-  .chip.old {
-    align-self: flex-start;
-  }
-  .actions {
-    grid-area: actions;
-    align-self: end;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 0 0 auto;
-  }
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font: inherit;
-    font-size: var(--t-xs);
-    color: var(--fg-1);
-    background: var(--control-bg, var(--surface-hover));
-    border: 0;
-    border-radius: 999px;
-    padding: 8px 14px;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .pill:hover:not(:disabled) {
-    background: var(--control-bg-hover, var(--surface-hover));
-  }
-  .pill.on,
-  .pill.on:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--on-accent);
-    font-weight: 700;
-  }
-  .pill:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .round {
-    width: 34px;
-    height: 34px;
-    flex: 0 0 auto;
-    border-radius: 50%;
-    border: 0;
-    background: var(--control-bg, var(--surface-hover));
-    color: var(--fg-1);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-  }
-  .round:hover {
-    background: var(--control-bg-hover, var(--surface-hover));
-  }
-  .round[aria-expanded="true"] {
-    background: var(--control-sel-bg, var(--accent-soft));
-    color: var(--control-sel-fg, var(--fg-1));
-  }
-  /* 메타 · 참여 줄은 항목 사이에서만 줄을 바꾼다 — 좁을 때 한 글자씩 세로로 감기지 않게 */
-  .meta > span,
-  .meta > .item > span,
-  .kicker > span {
-    white-space: nowrap;
-  }
-  @container album-content (max-width: 760px) {
-    .album-head {
-      grid-template-columns: 104px minmax(0, 1fr) auto;
-      gap: 6px 18px;
-      padding: 16px 24px;
-    }
-    .cover {
-      width: 104px;
-      height: 104px;
-    }
-    .cover[data-faces="1"] .face { left: 16px; top: 16px; }
-    .cover[data-faces="2"] .face[data-i="0"] :global(.avatar) { width: 54px !important; height: 54px !important; }
-    .cover[data-faces="2"] .face[data-i="1"] :global(.avatar) { width: 44px !important; height: 44px !important; }
-    .name {
-      font-size: 26px;
-      display: block;
-      white-space: nowrap;
-    }
-    .title-text { display: block; }
-    .info, .title-block { gap: 6px; }
-    .actions {
-      flex-wrap: wrap;
-      justify-content: flex-end;
-    }
-  }
-  @container album-content (max-width: 600px) {
-    .album-head {
-      grid-template-columns: 104px minmax(0, 1fr);
-      grid-template-areas: "cover title" "cover info" "actions actions";
-    }
-    .artists { display: none; }
-    .actions {
-      justify-content: flex-end;
-      min-width: 0;
-    }
-  }
-  @container album-content (max-width: 480px) {
-    .album-head {
-      grid-template-columns: 64px minmax(0, 1fr);
-      align-items: center;
-      padding: 14px 16px 12px;
-      gap: 10px 14px;
-    }
-    .cover {
-      width: 64px;
-      height: 64px;
-    }
-    .cover[data-faces="1"] .face { left: 10px; top: 10px; }
-    .cover[data-faces="1"] .face :global(.avatar) { width: 40px !important; height: 40px !important; }
-    .cover[data-faces="2"] .face[data-i="0"] { left: 5px; top: 5px; }
-    .cover[data-faces="2"] .face[data-i="1"] { right: 5px; bottom: 5px; }
-    .cover[data-faces="2"] .face[data-i="0"] :global(.avatar) { width: 32px !important; height: 32px !important; }
-    .cover[data-faces="2"] .face[data-i="1"] :global(.avatar) { width: 26px !important; height: 26px !important; }
-    .name {
-      font-size: 22px;
-    }
-    .meta {
-      display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .meta > span { margin-right: 6px; }
-    .repo { display: inline; }
-    .repo > :global(.ui-icon) { display: inline-block; vertical-align: -2px; margin-right: 4px; }
-  }
-  @container album-content (max-width: 400px) {
-    .album-head {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "title" "info" "actions";
-      align-items: stretch;
-      gap: 10px;
-      padding: 12px 14px;
-    }
-    .cover {
-      display: none;
-    }
-    .name {
-      font-size: 20px;
-    }
+  @container (max-width: 380px) {
+    .album-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "info" "actions"; }
+    .cover { display: none; }
   }
 </style>

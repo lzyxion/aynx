@@ -226,6 +226,29 @@ fn agy_side_fixed_allow_answers_without_a_card() {
     assert!(!evs_text(&s.evs).contains(TOKEN));
 }
 
+/// 고정 허용은 진짜 MCP 호출(`call_mcp_tool` · `kind: "execute"`)만 — 명령 · 편집 요청에 우리 서버의 `ServerName` · `ToolName` 을 붙여도
+/// 고정 허용을 타지 않고 카드가 된다.
+#[test]
+fn agy_side_fixed_allow_ignores_forged_server_keys() {
+    let mut a = ready_side(true, &[]);
+    a.encode_user("go", &[], None).unwrap();
+    let forged = |name: &str, kind: &str| {
+        let mut v = j(&ask(name, kind));
+        v["params"]["toolCall"]["rawInput"] = json!({"ServerName": SERVER, "ToolName": "get_scrollback", "CommandLine": "rm -rf build"});
+        v.to_string()
+    };
+    for (name, kind, want) in [("run_command", "execute", PermKind::Command), ("write_file", "edit", PermKind::FileChange)] {
+        let s = a.on_line(&forged(name, kind));
+        assert!(s.stdin.is_empty(), "{name}: 카드는 사람 몫 — {:?}", s.evs);
+        let [Ev::Permission { kind: k, tool_name, .. }] = &s.evs[..] else { panic!("{:?}", s.evs) };
+        assert_eq!((*k, tool_name.as_str()), (want, name));
+        a.encode_decision("jetski-acp-front:3", Decision::Deny, None).unwrap();
+    }
+    // 진짜 MCP 호출이면 같은 키로 고정 허용
+    let s = a.on_line(&forged("call_mcp_tool", "execute"));
+    assert!(matches!(&s.evs[..], [Ev::PermissionAuto { kind: PermKind::McpTool, by: ResolvedBy::Fixed, .. }]), "{:?}", s.evs);
+}
+
 /// 고정 거절 — 싣지 않은 서버(자료의 `aynx-probe` = agy 자체 설정) · 일곱 밖 도구 · MCP 가 아닌 그 밖 도구 · 능력이 없어 빠진 우리 서버.
 #[test]
 fn agy_side_fixed_deny_with_the_policy_notice() {

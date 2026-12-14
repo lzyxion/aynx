@@ -57,6 +57,12 @@ mod tests_side_chat;
 
 use std::time::Duration;
 
+/// 산 앨범의 프로듀서가 쥔 대화인가 — 사이드 채팅 resume 의 `[conversation-in-use]` 판정. 사이드 채팅 표는 프로듀서 모듈을 직접 부르지 않는다
+/// (`server::producer::tests` 가 소스를 훑는다) — 읽기 판정 하나만 이 자리로 건넨다.
+pub(crate) fn album_holds_conversation(cli: crate::side_chat::Cli, conv: &str) -> bool {
+    producer::holds_conversation(cli, conv)
+}
+
 /// 클라이언트 0개 · 살아 있는 세션 0개 · 진행 중 작업안 0개가 이만큼 이어지면 서버가 스스로 끝난다.
 const DEFAULT_IDLE: Duration = Duration::from_secs(600);
 

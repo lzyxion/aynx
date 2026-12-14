@@ -6,7 +6,10 @@
 //!   빈 폴더로 바꾸면 스튜디오 읽기가 모두 "cwd 밖 Read" 카드가 된다.
 //! - **Codex cwd = 서버 빈 폴더** — app-server 는 `--ignore-user-config` 를 받지 않아 신뢰된 스튜디오의 `.codex/config.toml` 이 MCP · 훅 ·
 //!   실행 정책을 들여오는 것을 cwd 로 막는다(사용자 결정).
-//! - 사용자 추가 인자는 없다. 토큰 값은 Claude 임시 자리의 `--mcp-config` · Codex 프로세스 환경에만.
+//! - **agy cwd = 서버 자리 P**(`agy.rs` — 앱 에이전트 파일 · 최소 `.git` · 로그) · `--agent <앱 에이전트>` · `--log-file <P 아래>` ·
+//!   `--process-per-session`. 대화는 출발 채팅 타일의 대화에서 `session/fork{cwd: P}` 로 갈라 오고, 다음 프로세스는 같은 P 에서 `session/resume`.
+//!   권한 답은 `side_chat::agy_producer` 가 카드 없이 낸다(Aynx 미리 허용 · 저장소 안 읽기만 허용). Aynx 서버 이름은 프로세스마다 난수 꼬리.
+//! - 사용자 추가 인자는 없다. 토큰 값은 Claude 임시 자리의 `--mcp-config` · Codex 프로세스 환경 · agy 세션 열기 줄(stdin)에만.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -14,32 +17,60 @@ use std::path::{Path, PathBuf};
 use super::super::chat_proc::{Launch, ProcId, Spot};
 use super::super::ipc::WireError;
 use super::{fail, State};
+use crate::i18n::Lang;
 use crate::orchestration::turn;
 use crate::side_chat::event::Mode;
 use crate::side_chat::guard::ProducerGuard;
-use crate::side_chat::{claude, codex, Adapter, Cli};
+use crate::side_chat::agy_producer::AgyProducer;
+use crate::side_chat::{agy, claude, codex, Adapter, Cli};
 
 /// 기본 60초면 `wait_run`(최대 120초)이 시한 오류가 된다.
 pub(crate) const MCP_TOOL_TIMEOUT_MS: &str = "200000";
 const DOC_MAX: u64 = 1024 * 1024;
 
-/// **프로듀서 고정 지침** — 앱 글 · 영어 · 끼우는 것은 스튜디오 경로와 Run id 뿐(사람 · AI 글 없음).
-pub(super) fn album_instructions(studio: &str, run: Option<&str>, cli: Cli) -> String {
+/// **프로듀서 고정 지침** — 앱 글 · 영어 · 끼우는 것은 스튜디오 경로 · Run id · 앨범을 연 화면 언어의 화면 이름(`screen_names` — 앱 글)뿐(사람 · AI 글 없음).
+pub(super) fn album_instructions(studio: &str, run: Option<&str>, cli: Cli, lang: Lang) -> String {
     let run = run.expect("앨범에 귀속된 프로듀서만 띄운다");
-    let intro = format!("You are the producer (coordinator) of Aynx album {run} for the repository at {studio}. A person opened this album with their first message; they chose its artists and permissions, and only they can change them. Call get_run first (without runId and gen it returns them).");
-    let opening = "If an artist cannot do the work (role-read-only, a blocked report, a missing artist), tell the person exactly what to change in [Album permissions] and stop.";
+    let intro = format!("You are the producer (coordinator) of Aynx album {run} for the repository at {studio}. A person turned this chat into an album by typing /album; their next message is the album's goal. They chose its artists. Call get_run first (without runId and gen it returns them).");
+    let w = crate::orchestration::screen_names(lang);
+    let (pane, folder, language) = (w.pane, w.folder, w.language);
+    // 영어 단추 이름 · "person" 을 한국어 말에 옮겼다(12-14 실기 9) — 화면 언어 하나의 이름만 싣고 옮기지 말라고 한다
+    let screen = format!("Aynx shows the person a {language} screen. Write to the person in the language they write in, and name every place exactly as written below (these are the names on their screen; do not translate or rename them). When you write in a language other than English, do not carry English words from these instructions or from Aynx notices into your reply (such as person, user, worker, worktree or reopened): use the screen names below or plain words of that language. A worker's worktree is called {folder} on the screen.");
+    // 자리마다 단추 하나 — 한 단추를 여러 일에 부르면 모델이 섞어 전한다(12-14 실기 7: "수락은 [Album permissions]/진행 패널에서").
+    let places = format!(
+        "When you tell the person where to act, name the one place that fits. The album's progress is shown in {pane} beside this chat; call it {pane} and nothing else. Artists, permissions and the verification command: only the person changes them, with {permissions} in {pane} (and the permission mode chip on this chat). Merging into main: the ▶| button ({merge}) in the middle of the playback bar of {pane}, once the album is done or stopped (a stopped album merges only its accepted tracks). Ending the album without merging: {discard} in the ⋯ menu of {pane}.",
+        permissions = w.permissions,
+        merge = w.merge,
+        discard = w.discard,
+    );
+    // 같은 지시에서 한 앨범은 수락하고 다른 앨범은 "판정해 주세요" 로 넘겼다(12-14 실기 9) — 판정은 프로듀서 몫이다
+    let decide = format!(
+        "You decide every reported track yourself: read its report, its changes (get_diff) and any review, then accept it or send it back with update_task. Do not hand that decision to the person and do not ask them to decide it. {accept} and {reject} in {pane} are for a person who wants to decide before you; mention them only when the person asks how to decide a track themselves. Wait without deciding only while the acceptRules from get_run still need a judgment (for example a review that has not passed yet) or when the report and changes give you no way to judge the work; then tell the person what you are waiting for.",
+        accept = w.accept,
+        reject = w.reject,
+    );
+    // 12-14 실기 8 — 남은 멈춘 시도(stopRequested)를 "사람이 멈춤 = 손대지 말 것" 으로 읽고 다시 연 트랙을 아무에게도 맡기지 않았다
+    let reopened = "A track the person reopened (back to todo after they cancelled it, or after a rejection) is new work: give it to an artist again with spawn_worker, whatever stopped or failed attempts it still lists, unless the person said otherwise.";
+    let opening = format!(
+        "If an artist cannot do the work (role-read-only, a blocked report, a missing artist), tell the person exactly what to change in {permissions} and stop. When a worker needs to do something outside its permissions, it waits until the person approves it in {pane}; you cannot approve it. Tell the person what is waiting.",
+        permissions = w.permissions,
+    );
     let tools = match cli {
         Cli::Claude => "You plan with Read, Grep and Glob; you cannot edit files or run commands.",
         Cli::Codex => "You plan with read-only commands in a read-only sandbox; you cannot edit files, reach the network or leave that sandbox.",
-        Cli::Agy => unreachable!("프로듀서 열기는 agy 를 받지 않는다"),
+        Cli::Agy => "You plan with read_file and the Aynx tools only; you have no edit, shell, subagent or workflow tools. Use only those tools: Aynx refuses any other tool request, and a refused request ends your turn.",
     };
     format!(
         "{intro}\n\
+{screen}\n\
+{places}\n\
+{decide}\n\
 {tools} Read the repository at that path (absolute paths work everywhere).\n\
 The tools you can use are only the ones in your current tool list — tools that appear earlier in this conversation (it may have been forked from another chat) are not available to you.\n\
 Never change the repository's main folder yourself — workers change code in their own worktrees.\n\
 {opening}\n\
-Inside an album, split the work into tasks (create_task) and give them to workers (spawn_worker with a role id from get_run); wait with wait_run; read reports, review results with get_diff and read_worker, accept or send back work with update_task, and finish with complete_run. Pass runId and gen on every coordination call. You cannot merge: a person merges into main with [Merge] on the album page, or the album merges itself after complete_run if the person turned on auto-merge. Mention auto-merge only when the complete_run result has an autoMerge field.\n\
+Inside an album, split the work into tasks (create_task) and give them to workers (spawn_worker with a role id from get_run); wait with wait_run; read reports, review results with get_diff and read_worker, accept or send back work with update_task, and finish with complete_run. Pass runId and gen on every coordination call. You cannot merge, discard or clean up: the person merges into main with the ▶| button (which also removes the worktrees) or discards the album, or the album merges itself after complete_run if the person turned on auto-merge. Mention auto-merge only when the complete_run result has an autoMerge field.\n\
+{reopened}\n\
 If this chat restarted and the album needs a coordinator, call adopt_run with its runId — a paused album stays paused until the person resumes it.\n\
 If get_run shows the album paused by the person, do not wait for it with wait_run — tell the person its state and end your turn; they will message you after resuming.\n\
 Some tool requests are refused by Aynx policy (editing, commands outside the sandbox, more permissions) — hand that work to a worker instead.\n\
@@ -49,9 +80,9 @@ Between your turns Aynx may send a message starting with `{wake}`. It only lists
 }
 
 /// Codex 갈라 오기 머리글도 같은 서버 값과 같은 고정 지침으로 만든다.
-pub(super) fn album_fork_brief(repo: &str, run: Option<&str>) -> String {
+pub(super) fn album_fork_brief(repo: &str, run: Option<&str>, lang: Lang) -> String {
     use crate::side_chat::event::{BRIEF_CLOSE, BRIEF_OPEN};
-    format!("{BRIEF_OPEN}{}{BRIEF_CLOSE}", album_instructions(repo, run, Cli::Codex).trim_end())
+    format!("{BRIEF_OPEN}{}{BRIEF_CLOSE}", album_instructions(repo, run, Cli::Codex, lang).trim_end())
 }
 
 pub(crate) fn needs_brief(cli: Cli, forked: bool, has_conversation: bool) -> bool {
@@ -67,8 +98,8 @@ fn read_capped(p: &Path) -> Option<String> {
 }
 
 /// 스튜디오 지침(CLAUDE.md · AGENTS.md)은 **참고 절**로 앱 계약 **뒤**에 붙인다.
-fn claude_instructions(studio: &str, run: Option<&str>) -> String {
-    let fixed = album_instructions(studio, run, Cli::Claude);
+fn claude_instructions(studio: &str, run: Option<&str>, lang: Lang) -> String {
+    let fixed = album_instructions(studio, run, Cli::Claude, lang);
     let global = turn::global_claude_md(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), dirs::home_dir()).and_then(|p| read_capped(&p));
     let local = turn::project_instructions(Path::new(studio));
     let mut docs: Vec<(&str, &str)> = Vec::new();
@@ -131,9 +162,14 @@ pub(super) fn prepare(
     let name = match st.cli {
         Cli::Claude => "claude",
         Cli::Codex => "codex",
-        Cli::Agy => return Err(fail("bad-cli", "the producer does not run this CLI")),
+        Cli::Agy => "agy",
     };
-    let exe = crate::orchestration::spawn::find_exe(name, std::env::var_os("PATH").as_deref())
+    let found = match st.cli {
+        // agy 는 설치기 자리(PATH 밖)에도 있다 — 채팅 타일과 같은 찾기
+        Cli::Agy => crate::agy_cli::find(),
+        _ => crate::orchestration::spawn::find_exe(name, std::env::var_os("PATH").as_deref()),
+    };
+    let exe = found
         .map(|p| p.to_string_lossy().into_owned())
         .ok_or_else(|| fail("cli-not-found", format!("{name} was not found on PATH (an .exe is required)")));
     #[cfg(test)]
@@ -151,7 +187,7 @@ pub(super) fn prepare(
             let settings = spot.write("settings.json", claude::SETTINGS_JSON).map_err(|e| fail("temp-file", e))?;
             let mcp_file = spot.write("mcp.json", &claude::mcp_config(server, url, token)).map_err(|e| fail("temp-file", e))?;
             let allowed: Vec<String> = tools.iter().map(|t| format!("mcp__{server}__{t}")).collect();
-            let append = spot.write("instructions.md", &claude_instructions(&st.repo, st.album.as_deref())).map_err(|e| fail("temp-file", e))?;
+            let append = spot.write("instructions.md", &claude_instructions(&st.repo, st.album.as_deref(), st.lang)).map_err(|e| fail("temp-file", e))?;
             let fresh = if st.conversation.is_none() {
                 Some(crate::orchestration::spawn::new_uuid().ok_or_else(|| fail("uuid", "no randomness"))?)
             } else {
@@ -209,16 +245,54 @@ pub(super) fn prepare(
             let launch = crate::codex_launch::codex_launch_env();
             crate::codex_launch::apply_tile_path(&mut add, launch.as_ref());
             a.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));
-            let inner = codex::Codex::new(&o).producer(album_instructions(&st.repo, st.album.as_deref(), Cli::Codex));
+            let inner = codex::Codex::new(&o).producer(album_instructions(&st.repo, st.album.as_deref(), Cli::Codex, st.lang));
             (a, dir.clone(), Box::new(ProducerGuard::new(Box::new(inner), server)))
         }
-        Cli::Agy => unreachable!("위의 이름 고르기가 거절했다"),
+        Cli::Agy => {
+            let folder = st.agy.as_ref().ok_or_else(|| fail("temp-dir", "the producer folder is missing"))?;
+            let log = folder.create_log(proc).map_err(|e| fail("temp-file", e.to_string()))?;
+            spot.track(log.clone());
+            // 서버 이름은 프로세스마다 난수 꼬리 — 사용자 범위 MCP 가 같은 이름을 써도 미리 허용을 받지 못한다
+            let aynx = crate::orchestration::agy_acp::turn_server_name(server).ok_or_else(|| fail("uuid", "no randomness"))?;
+            let cwd_s = folder.dir().to_string_lossy().replace('\\', "/");
+            let mode = match (st.conversation.as_deref(), st.fork_from.as_deref()) {
+                (Some(c), _) => Mode::Resume { conv: c },
+                (None, Some(from)) => Mode::Fork { from },
+                (None, None) => Mode::Fresh,
+            };
+            let o = agy::TileOpts {
+                exe: &exe,
+                mode,
+                cwd: &cwd_s,
+                model: &st.model,
+                first_model: None,
+                first_effort: None,
+                effort: st.effort.as_deref(),
+                perm_mode: Some(agy::TILE_MODES[0]),
+                client_version: env!("CARGO_PKG_VERSION"),
+                mcp: Some(agy::AynxMcp { name: &aynx, url, token }),
+                external: &[],
+            };
+            let mut a = agy::tile_argv(&o).map_err(bad)?;
+            // 에이전트는 이름으로만 잡힌다(절대 경로는 소리 없이 기본으로 떨어짐 — 실측) · 프로세스마다 다시 준다
+            a.extend(["--agent".to_string(), folder.agent().to_string(), "--log-file".to_string(), log.to_string_lossy().replace('\\', "/")]);
+            if !a.iter().any(|x| x == "--process-per-session") {
+                return Err(fail("producer-mcp-unavailable", "the producer needs the Aynx MCP server"));
+            }
+            let allowed = tools.iter().map(|t| t.to_string()).collect();
+            let inner = agy::Agy::producer(&o, album_instructions(&st.repo, st.album.as_deref(), Cli::Agy, st.lang));
+            (a, folder.dir().to_path_buf(), Box::new(AgyProducer::new(inner, allowed, &st.repo)))
+        }
     };
     #[cfg(test)]
     let argv = match super::fake().as_ref() {
         Some(f) => {
             add.extend(f.env.iter().cloned());
             super::note_argv_for_test(&argv);
+            // 가짜 agy 는 진짜 인자(에이전트 이름 · 로그 자리)를 환경으로 받는다 — 시험 하네스 인자 뒤에 붙일 수 없다
+            if st.cli == Cli::Agy {
+                add.push(("AYNX_TEST_AGY_ARGV".into(), argv.join("\u{1f}")));
+            }
             std::iter::once(f.exe.clone()).chain(f.args.iter().cloned()).collect()
         }
         None => argv,

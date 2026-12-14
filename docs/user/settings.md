@@ -706,6 +706,16 @@ Examples (tooltip text is a value written to `settings.toml`, so it is in Englis
 
 ---
 
+## Artists
+
+Artists are the agents you call with `/album @name` in a chat tile. What they may do follows the mode chip of the chat tile that
+opened the album, not anything set here.
+
+- Click a row to edit it in place: face, name, CLI, model · effort and instructions. The kind (worker or reviewer) is fixed once
+  the artist exists. An artist that is in a running album cannot be deleted.
+- With no artists yet, [Create default artists] makes a worker and a reviewer with the CLIs you have installed.
+- Artists live in their own file. [Save] and [Cancel] of the settings screen do not touch them.
+
 ## MCP
 
 The **MCP** menu of the settings window manages the server list and which targets to load on the next agent launch.

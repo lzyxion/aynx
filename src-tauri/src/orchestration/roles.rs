@@ -15,6 +15,12 @@ pub(crate) struct TurnRole {
     pub effort: Option<String>,
     pub allowed_commands: Vec<String>,
     pub instructions: Option<String>,
+    /// 앨범 모드 — Claude 쓰기형의 `--permission-mode` · 사용자 Allow 싣기를 정한다(판정형 · Full 은 보지 않는다).
+    pub mode: AlbumMode,
+    /// 앨범 기억 허용을 `--settings` allow 규칙으로 옮긴 것(`worker_ask::settings_rules`).
+    pub remembered: Vec<String>,
+    /// 앨범이 고른 Aynx 외부 MCP 이름(쓰기형만).
+    pub external_mcp: Vec<String>,
 }
 
 impl std::fmt::Debug for TurnRole {
@@ -27,6 +33,9 @@ impl std::fmt::Debug for TurnRole {
             .field("model", &self.model)
             .field("effort", &self.effort)
             .field("allowed_commands", &self.allowed_commands.len())
+            .field("mode", &self.mode)
+            .field("remembered", &self.remembered.len())
+            .field("external_mcp", &self.external_mcp)
             .field("instructions_len", &self.instructions.as_ref().map_or(0, String::len))
             .finish()
     }

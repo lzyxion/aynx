@@ -12,7 +12,7 @@ impl Orchestration {
             .map(|s| s.run.gen)
     }
 
-    /// 시험 전용 — 제품에서 묶음이 서는 길은 사람의 앨범 시작(`producer_album_start`) · `adopt_run` 뿐이다.
+    /// 시험 전용 — 제품에서 묶음이 서는 길은 사람의 앨범 시작(`producer_tile_album`) · `adopt_run` 뿐이다.
     #[cfg(test)]
     pub(crate) fn bind_coordinator(&self, run_id: &str, gen: u32, chat: &str) -> Result<(), OrchError> {
         if chat.is_empty() || chat.len() > 256 || chat.chars().any(char::is_control) {

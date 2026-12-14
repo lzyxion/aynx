@@ -33,11 +33,11 @@ export interface WebTabDragInfo {
 /** 탭 줄 위 — `reorder` 는 자기 타일, `accept` 는 다른 타일이 받는다 */
 export function webStripDrop(
   drag: Pick<WebTabDragInfo, "paneId" | "movable"> | null,
-  target: { paneId: string; count: number; locked?: boolean },
+  target: { paneId: string; count: number },
 ): "reorder" | "accept" | null {
   if (drag === null) return null;
   if (drag.paneId === target.paneId) return "reorder";
-  if (!drag.movable || target.locked === true || target.count >= MAX_WEB_TABS) return null;
+  if (!drag.movable || target.count >= MAX_WEB_TABS) return null;
   return "accept";
 }
 
@@ -70,15 +70,15 @@ export function webPaneTabs(spec: WebSpec | undefined, remote: boolean): { tabs:
 /** 끄는 브라우저 타일을 받는가 — `count` 가 `null` 이면 다른 창의 끌기라 탭 수를 모른다(하나로 본다) */
 export function webPaneDrop(
   drag: { paneId: string | null; count: number | null } | null,
-  target: { paneId: string; count: number; locked?: boolean },
+  target: { paneId: string; count: number },
 ): boolean {
-  if (drag === null || drag.paneId === target.paneId || target.locked === true) return false;
+  if (drag === null || drag.paneId === target.paneId) return false;
   return target.count + (drag.count ?? 1) <= MAX_WEB_TABS;
 }
 
-/** 앱 탭째 합칠 수 있으면 그 탭의 하나뿐인 브라우저 타일 — 타일이 둘 이상 · 오케스트레이션 탭 · 합칠 수 없는 타일이면 `null` */
-export function webSoleTilePane(tab: Pick<TabSpec, "root" | "orch"> | null | undefined, remote: boolean): string | null {
-  if (!tab || tab.orch || tab.root.type !== "leaf" || tab.root.pane.kind !== "web") return null;
+/** 앱 탭째 합칠 수 있으면 그 탭의 하나뿐인 브라우저 타일 — 타일이 둘 이상 · 합칠 수 없는 타일이면 `null` */
+export function webSoleTilePane(tab: Pick<TabSpec, "root"> | null | undefined, remote: boolean): string | null {
+  if (!tab || tab.root.type !== "leaf" || tab.root.pane.kind !== "web") return null;
   return webPaneTabs(tab.root.pane.web, remote) === null ? null : tab.root.pane.id;
 }
 

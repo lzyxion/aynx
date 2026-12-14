@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { artistDirty, artistFormError, artistInUseRunIds, blankArtist } from "./artist-form";
+import { artistDirty, artistFormError, artistInUseRunIds, blankArtist, cliDefaultIcon, iconAfterCliChange } from "./artist-form";
 
 describe("아티스트 폼", () => {
   const valid = () => ({ ...blankArtist(), name: "구현가" });
@@ -36,6 +36,16 @@ describe("아티스트 폼", () => {
     expect(artistFormError({ ...valid(), model: "bad/name" })).toBe("orch.artists.error.model");
     expect(artistFormError({ ...valid(), cli: "codex", effort: "max" })).toBe("orch.artists.error.model");
     expect(artistFormError({ ...valid(), effort: "max" })).toBeNull();
+  });
+  it("CLI 를 바꾸면 기본 얼굴도 따라가고, 사람이 고른 얼굴은 남는다(실기 12-13)", () => {
+    expect(blankArtist().icon).toBe(cliDefaultIcon("claude"));
+    expect(iconAfterCliChange("claude", "claude", "codex", false)).toBe("codex");
+    expect(iconAfterCliChange("codex", "codex", "agy", false)).toBe("gemini");
+    expect(iconAfterCliChange("gpt", "codex", "claude", false)).toBe("claude");
+    expect(iconAfterCliChange("gemini", "agy", "claude", false)).toBe("claude");
+    expect(iconAfterCliChange("claude", "claude", "agy", true), "이 편집에서 고른 얼굴").toBe("claude");
+    expect(iconAfterCliChange("grok", "claude", "codex", false), "기본이 아닌 얼굴").toBe("grok");
+    expect(iconAfterCliChange("user:0123456789ab", "codex", "agy", false)).toBe("user:0123456789ab");
   });
   it("삭제 거절에서 앨범 열쇠만 읽는다", () => {
     expect(artistInUseRunIds('[artist-in-use] {"runIds":["r1",4,"r2"]}')).toEqual(["r1", "r2"]);

@@ -89,6 +89,8 @@ pub(crate) enum WakeKind {
     PersonAccepted,
     PersonRejected,
     PersonUpdatedTask,
+    /// 사람이 취소 · 반려된 트랙을 다시 엶(`task_updated` → `todo`) — 무엇을 할지까지 말한다.
+    PersonReopenedTask,
     PersonOverrodeVerify,
     PersonResumed,
     PersonReleasedHold,
@@ -115,6 +117,7 @@ impl WakeKind {
             WakeKind::PersonAccepted => "person-accepted",
             WakeKind::PersonRejected => "person-rejected",
             WakeKind::PersonUpdatedTask => "person-updated-task",
+            WakeKind::PersonReopenedTask => "person-reopened-task",
             WakeKind::PersonOverrodeVerify => "person-overrode-verify",
             WakeKind::PersonResumed => "person-resumed",
             WakeKind::PersonReleasedHold => "person-released-hold",
@@ -142,6 +145,9 @@ impl WakeKind {
             WakeKind::PersonAccepted => format!("the person accepted task {t}"),
             WakeKind::PersonRejected => format!("the person rejected task {t}"),
             WakeKind::PersonUpdatedTask => format!("the person changed task {t}"),
+            WakeKind::PersonReopenedTask => {
+                format!("the person reopened task {t}; give it to an artist again (spawn_worker) unless the person said otherwise")
+            }
             WakeKind::PersonOverrodeVerify => format!("the person overrode the verification of task {t}"),
             WakeKind::PersonResumed => "the person resumed the album".to_string(),
             WakeKind::PersonReleasedHold => "the person released the hold".to_string(),
@@ -229,6 +235,7 @@ pub(crate) fn classify(run: &Run, e: &LogEntry) -> Option<WakeItem> {
         (Actor::Server, "verify_finished") if o != "pass" => (WakeKind::VerifyFailed, Some(task()?), None),
         (Actor::Human, "task_accepted") => (WakeKind::PersonAccepted, Some(task()?), None),
         (Actor::Human, "task_rejected") => (WakeKind::PersonRejected, Some(task()?), None),
+        (Actor::Human, "task_updated") if o == "todo" => (WakeKind::PersonReopenedTask, Some(task()?), None),
         (Actor::Human, "task_updated") => (WakeKind::PersonUpdatedTask, Some(task()?), None),
         (Actor::Human, "human_override_verify") => (WakeKind::PersonOverrodeVerify, Some(task()?), None),
         (Actor::Human, "human_resumed") if target.is_none() => (WakeKind::PersonResumed, None, None),
@@ -252,6 +259,10 @@ pub(crate) fn wake_items(run: &Run, after: u64, upto: u64) -> WakeScan {
     let mut items: Vec<WakeItem> = Vec::new();
     for e in run.log.iter().filter(|e| e.seq > after && e.seq <= upto) {
         if let Some(i) = classify(run, e) {
+            // 사람의 트랙 상태 바꾸기(취소 · 다시 열기)는 그 트랙의 마지막 것만 — 취소 뒤 다시 열면 "다시 맡겨라" 가 남아야 한다
+            if matches!(i.what, WakeKind::PersonUpdatedTask | WakeKind::PersonReopenedTask) {
+                items.retain(|x| !(matches!(x.what, WakeKind::PersonUpdatedTask | WakeKind::PersonReopenedTask) && x.task == i.task));
+            }
             if !items.iter().any(|x| x.what == i.what && x.task == i.task && x.attempt == i.attempt) {
                 items.push(i);
             }

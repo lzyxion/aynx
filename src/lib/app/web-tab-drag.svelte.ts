@@ -7,7 +7,6 @@ import { isRemote } from "$lib/ipc";
 import { draggingPane, draggingTab, newWebPane, PANE_DRAG_TYPE, TAB_DRAG_TYPE, type PaneSide, type SplitDir } from "$lib/session";
 import { closePaneNow, findPaneAnywhere, openInNewTab, openPaneBeside, reorderTabs, residentWindowTabs, tabOfPane } from "$lib/app/tabs.svelte.js";
 import { webTileHandle } from "$lib/app/web-tabs.svelte.js";
-import { isOrchTab } from "$lib/orchestration/orch-tab";
 import { TEAR_DRAG_TYPE } from "$lib/tear";
 import { WEB_PANE_DRAG_TYPE, webPaneDrop, webPaneTabs, webSoleTilePane, type WebTabDragInfo } from "$lib/web/tab-drag";
 
@@ -114,7 +113,7 @@ export function webPaneDragOn(types: readonly string[] | undefined, paneId: stri
   const move = src === null ? null : webPaneTabsOf(src);
   const foreign = here === null && types.includes(WEB_PANE_DRAG_TYPE) && types.includes(TEAR_DRAG_TYPE);
   const drag = move !== null ? { paneId: src, count: move.tabs.length } : foreign ? { paneId: null, count: null } : null;
-  return webPaneDrop(drag, { paneId, count: to.count(), locked: isOrchTab(tabOfPane(paneId)) });
+  return webPaneDrop(drag, { paneId, count: to.count() });
 }
 
 /** 출처 타일의 페이지 탭을 모두 `targetPaneId` 의 `at` 자리로 옮기고 출처 타일을 닫는다 — 다 들어가지 않으면 아무것도 하지 않고 false */
@@ -123,7 +122,7 @@ export function mergeWebTileInto(sourcePaneId: string, targetPaneId: string, at:
   const move = webPaneTabsOf(sourcePaneId);
   const tab = tabOfPane(sourcePaneId);
   const to = webTileHandle(targetPaneId);
-  if (move === null || tab === null || to === null || isOrchTab(tabOfPane(targetPaneId))) return false;
+  if (move === null || tab === null || to === null) return false;
   if (!to.acceptTabs(move.tabs, at, move.at)) return false;
   closePaneNow(tab.id, sourcePaneId);
   return true;

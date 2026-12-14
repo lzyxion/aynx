@@ -12,15 +12,13 @@
   import { DOC_ZOOM_DEFAULT } from "$lib/doc-zoom";
   import BranchGraph from "$lib/BranchGraph.svelte";
   import DiffView from "$lib/DiffView.svelte";
-  import RunBoard from "$lib/orchestration/RunBoard.svelte";
   import ProducerLeaf from "$lib/orchestration/player/ProducerLeaf.svelte";
+  import AlbumPane from "$lib/orchestration/player/AlbumPane.svelte";
   import ChatTileLeaf from "$lib/chat-tile/ChatTileLeaf.svelte";
   import PlanTileFab from "$lib/PlanTileFab.svelte";
   import { tilePlans } from "$lib/app/plan-tiles.svelte.js";
   import { tileMcpRequests } from "$lib/app/mcp-requests.svelte.js";
   import McpRequestTileFab from "$lib/McpRequestTileFab.svelte";
-  import OrchTransportBar from "$lib/orchestration/OrchTransportBar.svelte";
-  import { ORCH_BAR_PX } from "$lib/orchestration/orch-tab";
   import { openBranchGraphOfPane } from "$lib/app/branch-graph.svelte.js";
   import { noteTileMenuPane, registerTileMenuOpener } from "$lib/app/tile-menu-bridge.svelte.js";
   import QueryView from "$lib/QueryView.svelte";
@@ -30,7 +28,6 @@
   import ProjectStart from "$lib/ProjectStart.svelte";
   import DropOverlay from "$lib/pane/DropOverlay.svelte";
   import PaneHeader from "$lib/pane/PaneHeader.svelte";
-  import { albumScreens } from "$lib/app/album-screen.svelte.js";
   import { switchTile, terminalWaitingForChat, tileSwitchOf } from "$lib/app/tile-switch.svelte.js";
   import PanePopovers from "$lib/pane/PanePopovers.svelte";
   import { ChipMoreMenuController, type ChipMoreItem } from "$lib/pane/chip-more-menu.svelte.js";
@@ -57,7 +54,7 @@
   import type { PaneHostProps } from "$lib/pane/props";
   import { hostActions } from "$lib/pane/host-actions";
   import { localBackend, remoteBackend } from "$lib/fs-backend";
-  import { boxStyle, GAP } from "$lib/layout";
+  import { boxStyle } from "$lib/layout";
   import { displayCombo, effectiveCombo } from "$lib/keybindings";
   import {
     layoutAnimating,
@@ -391,7 +388,7 @@
     node: Element,
     { alone }: { alone: boolean },
   ): TransitionConfig {
-    if (node.hasAttribute("data-orch-pane") || !layoutAnimating() || reducedMotion()) return { duration: 0 };
+    if (!layoutAnimating() || reducedMotion()) return { duration: 0 };
     const delay = alone || seqBusy() ? 0 : TILE_ENTER_DELAY_MS;
     enterUntil = performance.now() + delay + TILE_ENTER_MS;
     const fade = glassFade(node) ? "--tile-in" : "opacity";
@@ -574,7 +571,6 @@
   bind:this={host}
 >
   {#each boxes as item (item.pane.id)}
-    {@const localOrchScreen = isRemote && !!item.tab.orch && !!albumScreens[item.tab.id]?.path}
     {@const planOps = isTerminalPane(item.pane) ? tilePlans(item.pane.id) : []}
     {@const mcpReqs = isTerminalPane(item.pane) ? tileMcpRequests(item.pane.id) : []}
     <!--
@@ -589,7 +585,7 @@
       class:start={!!item.pane.startProject}
       class:bare={item.pane.kind === "start" && !item.pane.startProject && item.paneCount === 1}
       class:glass-tile={!isTerminalPane(item.pane) && !(item.pane.kind === "start" && !item.pane.startProject)}
-      class:hidden={localOrchScreen ? item.pane.kind !== "run" || (item.tab.id !== activeId && item.tab.id !== leavingId) : !item.shown}
+      class:hidden={!item.shown}
       class:leaving={item.tab.id === leavingId}
       inert={item.tab.id === leavingId}
       class:focused={item.paneCount > 1 && item.focused}
@@ -601,9 +597,8 @@
       class:glow-ok={tileGlowOf(item.pane.id) === "ok"}
       class:glow-accent={tileGlowOf(item.pane.id) === "accent"}
       data-pane={item.pane.id}
-      data-orch-pane={item.tab.orch ? item.pane.kind : undefined}
       data-tab={item.tab.id}
-      style={boxStyle(localOrchScreen && item.pane.kind === "run" ? tabCanvas(item.tab) : preview?.tabId === item.tab.id ? (preview.rects.get(item.pane.id) ?? item.rect) : item.rect)}
+      style={boxStyle(preview?.tabId === item.tab.id ? (preview.rects.get(item.pane.id) ?? item.rect) : item.rect)}
       onfocusin={() => onfocuspane?.(item.tab.id, item.pane.id)}
       onkeydowncapture={() => touchTile(item.pane.id)}
       onpointerdowncapture={() => touchTile(item.pane.id)}
@@ -775,7 +770,7 @@
             <DiffView paneId={item.pane.id} spec={item.pane.diff} />
           {/if}
         {:else if item.pane.kind === "producer"}
-          <ProducerLeaf pane={item.pane} visible={item.shown && !localOrchScreen} />
+          <ProducerLeaf pane={item.pane} visible={item.shown} />
         {:else if item.pane.kind === "chat"}
           <!-- 이 갈래가 없으면 `{:else}` 로 떨어져 터미널이 선다 -->
           <ChatTileLeaf
@@ -793,7 +788,8 @@
             }}
           />
         {:else if item.pane.kind === "run"}
-          <RunBoard pane={item.pane} visible={localOrchScreen ? item.tab.id === activeId || item.tab.id === leavingId : item.shown} />
+          <!-- run 잎 = 앨범 진행 칸 -->
+          <AlbumPane pane={item.pane} visible={item.shown} />
         {:else if item.pane.kind === "query"}
           {#if item.pane.query?.connId}
             <QueryView
@@ -874,7 +870,7 @@
   {#each tabs as tab (tab.id)}
     <div
       class="lines"
-      class:hidden={(tab.id !== activeId && tab.id !== leavingId) || zoomOf(tab) !== null || solo || preview?.tabId === tab.id || (isRemote && !!albumScreens[tab.id]?.path)}
+      class:hidden={(tab.id !== activeId && tab.id !== leavingId) || zoomOf(tab) !== null || solo || preview?.tabId === tab.id}
       class:leaving={tab.id === leavingId}
       inert={tab.id === leavingId}
       data-tab={tab.id}
@@ -882,23 +878,6 @@
       <!-- 크기가 상자 쪽(`hostBoxes`)과 **같은 값**이어야 선과 상자가 어긋나지 않는다(뿌리 사각형도 — `tabCanvas`) -->
       <SplitView root={tab.root} base={tabCanvas(tab)} />
     </div>
-  {/each}
-
-  <!-- `.host` 의 직계 자식에 같은 `data-tab` 을 단다 — 탭 전환 슬라이드(`pane/tab-slide.svelte.ts`)가 `:scope > [data-tab]` 를 골라 타일과 함께 민다 -->
-  {#each tabs as tab (tab.id)}
-    {#if tab.orch}
-      {@const barShown = tab.id === activeId || tab.id === leavingId}
-      <div
-        class="orch-strip"
-        class:hidden={!barShown}
-        class:leaving={tab.id === leavingId}
-        inert={tab.id === leavingId}
-        data-tab={tab.id}
-        style:height="{ORCH_BAR_PX - GAP}px"
-      >
-        <OrchTransportBar {tab} shown={barShown} />
-      </div>
-    {/if}
   {/each}
 
   <!-- 메뉴 · 호버 카드는 타일 상자 밖에 그린다 — 상자마다 `isolation: isolate` 라 안에서는 `position: fixed` 여도 이웃 타일 · 분할선 층에 덮인다 -->
@@ -966,10 +945,6 @@
   /* 위치 · 크기 네 속성만 늦춘다 — 포커스 테두리(border-color · box-shadow)는 늦추지 않는다 */
   .host.anim .pane-box {
     transition-delay: var(--close-delay), var(--close-delay), var(--close-delay), var(--close-delay), 0s, 0s;
-  }
-  /* 앨범의 고정 잎은 채팅 표시와 동시에 배치한다. 다른 타일의 애니메이션이 도는 중에도 같다. */
-  .host.anim .pane-box[data-orch-pane] {
-    transition: none;
   }
   .host.anim :global(.divider) {
     transition-delay: var(--close-delay);
@@ -1230,21 +1205,6 @@
 
   .lines.hidden {
     display: none;
-  }
-
-  /* 오케스트레이션 탭의 재생 막대 띠 — 높이 = 띠 − 거터 */
-  .orch-strip {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 1;
-  }
-  .orch-strip.hidden {
-    display: none;
-  }
-  .orch-strip.leaving {
-    pointer-events: none;
   }
 
 </style>

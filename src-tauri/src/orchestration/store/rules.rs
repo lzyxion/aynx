@@ -56,7 +56,7 @@ pub(in crate::orchestration) fn on_hold(h: &RunHold) -> OrchError {
     OrchError::new(
         reason::RUN_ON_HOLD,
         format!(
-            "the run is on hold ({}) — a person must resolve it on the album page before anything continues",
+            "the run is on hold ({}) — a person must resolve it in the album progress pane before anything continues",
             h.reason.as_str()
         ),
     )

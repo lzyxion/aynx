@@ -78,7 +78,11 @@
     diffHint: "git-compare",
     rewind: "undo",
     mcpStatus: "mcp", review: "list-checks", goal: "route", fast: "zap",
+    album: "orchestra",
   };
+
+  /** 이름 뒤 인자 꼴 — `/album` 만 Aynx 가 정한다(나머지는 CLI 가 알린 힌트) */
+  const hintOf = (e: SlashEntry) => (e.action === "album" ? t("pane.chatTile.slash.albumHint") : e.hint);
 
   function desc(e: SlashEntry): string {
     const w = e.word ?? (e.cls === "aynx" ? e.action : null);
@@ -175,7 +179,7 @@
         <span class="csm-text">
           <span class="csm-line">
             <span class="csm-name">{label(e)}</span>
-            {#if e.hint}<span class="csm-hint">{e.hint}</span>{/if}
+            {#if hintOf(e)}<span class="csm-hint">{hintOf(e)}</span>{/if}
           </span>
           {#if desc(e)}<span class="csm-desc">{desc(e)}</span>{/if}
         </span>

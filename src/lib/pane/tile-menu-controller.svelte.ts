@@ -2,8 +2,7 @@
 // 줄 실행은 `runOnMenu` 통로 하나 — 누른 순간의 값을 먼저 뜨고 닫은 뒤 실행한다(docs/conventions.md "메뉴를 닫는 코드").
 import { runOnMenu } from "$lib/browser/menu-runner";
 import { isRemote } from "$lib/ipc";
-import { canContinueInOrch, forkIntoOrchestration } from "$lib/app/orchestration.svelte.js";
-import { isOrchTab } from "$lib/orchestration/orch-tab";
+import { canHandAlbum, handAlbum } from "$lib/app/album-tile.svelte.js";
 import { openBranchGraphOfPane } from "$lib/app/branch-graph.svelte.js";
 import { borrowsSession, isFileLeafKind, type PaneSpec, type TabSpec } from "$lib/session";
 import { paneHeadShown, paneToolsOf, TOOL_ACTION_PREFIX } from "$lib/pane/pane-tools.svelte.js";
@@ -135,8 +134,7 @@ export function createTileMenu(h: TileMenuHost) {
         : null,
       docNew: menuBox.pane.kind === "doc" ? newDocState(menuBox.pane.id) : null,
       solo: h.solo,
-      orchTab: isOrchTab(menuBox.tab),
-      orchContinue: canContinueInOrch(menuBox.pane),
+      albumHandoff: canHandAlbum(menuBox.pane),
     };
     if (term === null) {
       const p = menuBox.pane;
@@ -314,8 +312,8 @@ export function createTileMenu(h: TileMenuHost) {
             : askAiAboutBlock(m.pane.id, ask.blockId, { x: at.left, y: at.top, align: "left" });
         case "continue-side-chat":
           return void continueTileInSideChat(m.pane.id);
-        case "continue-orchestration":
-          return void forkIntoOrchestration(m.pane.id);
+        case "album-handoff":
+          return void handAlbum(m.pane);
         case "ask-side-chat":
           return askSideChatFromTerminal(m.pane.id, sel, ask?.blockId ?? null);
         case "toggle-sync":

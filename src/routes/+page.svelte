@@ -73,6 +73,7 @@
   import ProjectForm from "$lib/ProjectForm.svelte";
   import WorktreeRemoveDialog from "$lib/WorktreeRemoveDialog.svelte";
   import WorktreeBranchDialog from "$lib/WorktreeBranchDialog.svelte";
+  import LeftoverCleanupDialog from "$lib/dialogs/LeftoverCleanupDialog.svelte";
   import { openProject, openProjectHere, projects } from "$lib/app/projects.svelte.js";
   import StatusBar from "$lib/StatusBar.svelte";
   import MobileBar from "$lib/mobile/MobileBar.svelte";
@@ -343,11 +344,11 @@
   const syncOnTabs = $derived(syncTabs());
 
   const barPos = $derived(mobileLayout() ? "top" : settings.statusBar);
-  /** 폰 상태줄의 맞춤 단추 — 터미널 세션이 있는 타일(채팅 타일은 `hasSession` 이 거른다) · 오케스트레이션 탭이 아닐 때만 */
+  /** 폰 상태줄의 맞춤 단추 — 터미널 세션이 있는 타일(채팅 타일은 `hasSession` 이 거른다) */
   const fitShown = $derived.by(() => {
     if (!mobileLayout() || !handheld()) return false;
     const tab = currentWorkspaceTabs().find((x) => x.id === activeTabId());
-    if (!tab || tab.orch) return false;
+    if (!tab) return false;
     const id = paneOf(tab);
     const pane = listPanes(tab.root).find((p) => p.id === id);
     return !!pane && hasSession(pane.kind);
@@ -831,6 +832,7 @@
 <ProjectForm />
 <WorktreeRemoveDialog />
 <WorktreeBranchDialog />
+<LeftoverCleanupDialog />
 
 <!-- 순서가 곧 층위다 — 오버레이는 대개 같은 z-index 라 나중에 그려진 것이 위에 온다 -->
 <HostKeyDialog />

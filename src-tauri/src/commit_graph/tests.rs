@@ -336,7 +336,7 @@ fn remote_files_parse() {
 
 #[test]
 fn remote_commands_quote_and_stay_read_only() {
-    let g = remote_graph_command(" ~/api ", 12).unwrap();
+    let g = remote_graph_command(" ~/api ", 12, &GraphScope::default()).unwrap();
     assert!(g.starts_with("sh -c 'command -v git"), "{g}");
     assert!(g.contains(r#"R="$HOME"/'\''api'\''"#), "{g}");
     assert!(g.contains("--first-parent -n 12 "), "{g}");
@@ -348,7 +348,37 @@ fn remote_commands_quote_and_stay_read_only() {
     // 앞선 브랜치마다 내용 판정 재료(squash · rebase) — 셸 함수 `cm` 하나.
     assert!(g.contains(r#"cm "$R" "$M" "$r""#), "{g}");
     assert!(g.contains("patch-id --stable"), "{g}");
-    assert!(remote_graph_command("", 12).is_none() && remote_graph_command("/a\nb", 12).is_none());
+    assert!(remote_graph_command("", 12, &GraphScope::default()).is_none() && remote_graph_command("/a\nb", 12, &GraphScope::default()).is_none());
+    // 범위 없음 = 표식이 비어 지금과 같다 · 범위 = 이름 · 경로를 따옴표 안에.
+    assert!(g.contains("\nSB=\n") && g.contains("\nSW=\n"), "{g}");
+    let scoped = remote_graph_command(
+        "/srv/api",
+        12,
+        &GraphScope::new(Some(hs(&["orch-b", "it's"])), Some(hs(&["/srv/wt one"]))),
+    )
+    .unwrap();
+    assert!(scoped.contains("SB=1") && scoped.contains("SW=1"), "{scoped}");
+    assert!(scoped.contains(r#"it'\''\'\'''\''s"#) && scoped.contains("/srv/wt one"), "{scoped}");
+    assert!(scoped.contains(r#"grep -Fxq -- "$b" || continue"#), "{scoped}");
+
+    // 범위 — 다듬기 · 너무 긴 목록은 전체 · 주 브랜치는 늘 남는다.
+    let s = GraphScope::new(Some(hs(&[" a ", "", "a\nb", "a"])), None);
+    assert_eq!(s.branches, Some(HashSet::from(["a".to_string()])));
+    assert!(s.worktrees.is_none());
+    let long: Vec<String> = (0..=MAX_BRANCHES).map(|i| format!("b{i}")).collect();
+    assert!(GraphScope::new(Some(long), None).branches.is_none());
+    let line = |n: &str| RefLine {
+        name: n.into(),
+        head: H1.into(),
+        time: 0,
+        subject: String::new(),
+    };
+    let mut refs = vec![line("main"), line("a"), line("x")];
+    s.narrow_refs(&mut refs, Some("main"));
+    assert_eq!(refs.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), vec!["main", "a"]);
+    let mut all = vec![line("main"), line("x")];
+    GraphScope::default().narrow_refs(&mut all, Some("main"));
+    assert_eq!(all.len(), 2);
 
     let c = remote_commit_files_command("/srv/api", H1).unwrap();
     assert!(c.contains(&format!("H='\\''{H1}'\\''")), "{c}");
@@ -468,7 +498,7 @@ fn real_git_commit_graph() {
     let b1 = commit(&repo, "b1");
     git(&repo, &["checkout", "-q", "main"]);
 
-    let g = graph_blocking(&repo, 12).unwrap();
+    let g = graph_blocking(&repo, 12, &GraphScope::default()).unwrap();
     assert_eq!(g.main.as_deref(), Some("main"));
     assert_eq!(g.main_head.as_deref(), Some(e1.as_str()));
     assert_eq!(
@@ -537,7 +567,7 @@ fn real_git_commit_graph() {
     assert!(!g.truncated);
 
     // 앞 한 줄만 — base(c2) 가 보충되고 사이 둘을 건너뛴다. 접힘은 앞 줄 안의 병합만.
-    let g1 = graph_blocking(&repo, 1).unwrap();
+    let g1 = graph_blocking(&repo, 1, &GraphScope::default()).unwrap();
     assert_eq!(
         g1.main_line
             .iter()
@@ -596,7 +626,7 @@ fn real_git_commit_graph() {
             "main",
         ],
     );
-    let g2 = graph_blocking(&repo, 12).unwrap();
+    let g2 = graph_blocking(&repo, 12, &GraphScope::default()).unwrap();
     let d = g2.branches.iter().find(|b| b.name == "d").expect("d");
     assert!(!d.merged && d.commits.is_empty() && d.ahead == 0);
     assert_eq!(d.created_from.as_deref(), Some("main"));
@@ -613,7 +643,7 @@ fn real_git_commit_graph() {
     git(&repo, &["checkout", "-q", "main"]);
     git(&repo, &["merge", "--squash", "-q", "s"]);
     let squash = commit(&repo, "Squash s");
-    let g3 = graph_blocking(&repo, 12).unwrap();
+    let g3 = graph_blocking(&repo, 12, &GraphScope::default()).unwrap();
     assert!(g3.branches.iter().all(|b| b.name != "s"), "워크트리 없는 squash 병합 브랜치는 싣지 않는다");
     let f = g3.folds.iter().find(|f| f.merge == squash).expect("squash 접힘");
     assert_eq!(f.kind, FoldKind::Squash);
@@ -626,6 +656,54 @@ fn real_git_commit_graph() {
     assert!(!a.merged && a.merged_kind.is_none() && !a.commits.is_empty(), "병합 안 한 브랜치는 그대로");
     let e = g3.branches.iter().find(|b| b.name == "e").expect("e");
     assert_eq!(e.merged_kind, Some(MergeKind::Ancestry));
+
+    // 앨범 범위 — 브랜치 a · s, 작업 폴더 wt-d(이 PC 의 글자로). 범위 밖(b · c · d · e)은 판정하지 않고, wt-e 의 커밋 안 한 것은 읽지 않는다.
+    std::fs::write(wt_e.join("dirty.txt"), "x\n").unwrap();
+    std::fs::write(wt_d.join("dirty.txt"), "y\ny\n").unwrap();
+    let scope = GraphScope::new(
+        Some(vec!["a".into(), "s".into(), "a".into()]),
+        Some(vec![wt_d.to_string_lossy().to_string()]),
+    );
+    let raw = read_raw(&repo, 12, &scope).unwrap();
+    let mut judged: Vec<&str> = raw.branches.keys().map(String::as_str).collect();
+    judged.sort_unstable();
+    assert_eq!(judged, vec!["a", "s"], "범위 밖 브랜치는 판정하지 않는다");
+    let mut dirty: Vec<String> = raw.dirty.keys().map(|p| comparable(p)).collect();
+    dirty.sort_unstable();
+    let mut want = vec![comparable(&wa.path), comparable(&wt_d.to_string_lossy())];
+    want.sort_unstable();
+    assert_eq!(dirty, want, "wt-e 는 읽지 않는다");
+    let full = graph_blocking(&repo, 12, &GraphScope::default()).unwrap();
+    let scoped = graph_blocking(&repo, 12, &scope).unwrap();
+    let only = |g: &CommitGraph| -> Vec<GraphBranch> {
+        g.branches
+            .iter()
+            .filter(|b| b.name == "a" || b.name == "s")
+            .cloned()
+            .collect()
+    };
+    assert_eq!(scoped.branches, only(&full));
+    assert_eq!(scoped.folds, full.folds);
+    assert_eq!(scoped.main_line, full.main_line);
+    assert_eq!(scoped.main_head, full.main_head);
+    let dirty_of = |g: &CommitGraph, p: &str| {
+        g.worktrees
+            .iter()
+            .find(|w| comparable(&w.path) == comparable(p))
+            .and_then(|w| w.dirty)
+    };
+    for p in [wa.path.clone(), wt_d.to_string_lossy().to_string()] {
+        assert!(dirty_of(&scoped, &p).is_some());
+        assert_eq!(dirty_of(&scoped, &p), dirty_of(&full, &p));
+    }
+    let wt_e_s = wt_e.to_string_lossy().to_string();
+    assert!(dirty_of(&full, &wt_e_s).is_some() && dirty_of(&scoped, &wt_e_s).is_none());
+    assert_eq!(scoped.worktrees.len(), full.worktrees.len(), "워크트리 줄은 그대로");
+    // 빈 범위 — 주 줄만.
+    let none = graph_blocking(&repo, 12, &GraphScope::new(Some(Vec::new()), Some(Vec::new()))).unwrap();
+    assert!(none.branches.is_empty() && none.worktrees.iter().all(|w| w.dirty.is_none()));
+    assert_eq!(none.main_line, full.main_line);
+
     // 읽기만 했다 — index.lock 이 남지 않았다.
     assert!(!repo.join(".git").join("index.lock").exists());
     let _ = std::fs::remove_dir_all(&root);

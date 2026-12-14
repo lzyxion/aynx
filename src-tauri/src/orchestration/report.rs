@@ -129,7 +129,7 @@ fn short(s: &str) -> String {
 }
 
 /// 잠금 안에서 두 번(git 앞뒤) 본다. `late` 인가를 돌려준다.
-fn report_gate(run: &Run, attempt_id: &str) -> Result<bool, OrchError> {
+pub(super) fn report_gate(run: &Run, attempt_id: &str) -> Result<bool, OrchError> {
     let a = run
         .attempts
         .iter()
@@ -426,7 +426,7 @@ fn sha1_hex(s: &str) -> String {
 }
 
 impl Orchestration {
-    fn blocked_in(&self, slot: &mut Slot, attempt_id: &str, key: &str, sha: &str, need: String) -> (Value, OrchestrationAudit) {
+    pub(super) fn blocked_in(&self, slot: &mut Slot, attempt_id: &str, key: &str, sha: &str, need: String) -> (Value, OrchestrationAudit) {
         let now = self.now();
         let task_id = slot.run.attempts.iter().find(|a| a.id == attempt_id).map(|a| a.task_id.clone()).unwrap_or_default();
         if let Some(a) = slot.run.attempts.iter_mut().find(|a| a.id == attempt_id) {

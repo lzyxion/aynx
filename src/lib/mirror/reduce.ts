@@ -187,7 +187,6 @@ export function reduceMirror(
     if (mt.pinnedTitle !== undefined) tab.pinnedTitle = mt.pinnedTitle;
     if (mt.projectId !== undefined) tab.projectId = mt.projectId;
     if (mt.projectFolder !== undefined) tab.projectFolder = mt.projectFolder;
-    if (mt.orch) tab.orch = { ...mt.orch };
     if (zoom !== null && ids.has(zoom)) tab.zoomedPaneId = zoom;
     tabs.push(tab);
   }

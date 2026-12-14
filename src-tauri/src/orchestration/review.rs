@@ -235,7 +235,7 @@ impl Orchestration {
         let token = crate::token::generate_token().ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?;
         let session_id = match cli {
             WorkerCli::Claude => Some(spawn::new_uuid().ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?),
-            WorkerCli::Codex => None,
+            WorkerCli::Codex | WorkerCli::Agy => None,
         };
         let now = self.now();
         let (result, job, detail) = {
@@ -341,6 +341,7 @@ impl Orchestration {
                 worktree_dir: slot.run.worktree_dir.clone(),
                 base: Base::Commit(commit.clone()),
                 reuse: None,
+                start_commit: slot.run.start_commit(),
                 token: token.clone(),
                 stream: spawn::turn_claim_key(&attempt_id, 1),
                 session_id,

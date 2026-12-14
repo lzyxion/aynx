@@ -219,8 +219,8 @@ export const pane: Record<keyof typeof koPane, string> = {
   "menu.askSideChat.block": "Fills the side chat input with this block (command · exit code · end of output) and links this tile (nothing is sent)",
   "menu.continueSideChat": "Continue in side chat",
   "menu.continueSideChat.title": "Forks this tile's conversation into a new side chat — the original conversation and this tile stay as they are, and the side chat runs in that conversation's folder",
-  "menu.continueOrch": "Continue in orchestration",
-  "menu.continueOrch.title": "Opens a new album draft with this tile's conversation and repository pinned — the album starts when you send the first message",
+  "menu.albumHandoff": "Hand off to an album",
+  "menu.albumHandoff.title": "Turns this tile into the chat form and fills the input with /album. Write a goal and send it to make this spot the producer",
 
   // ── Ask an AI tile about a block ──
   "askai.lead.fail": "This command failed. Please look into why.",
@@ -726,6 +726,8 @@ export const pane: Record<keyof typeof koPane, string> = {
   "chatTile.slash.action.review": "Review changes",
   "chatTile.slash.action.goal": "Set a goal",
   "chatTile.slash.action.fast": "Choose speed",
+  "chatTile.slash.action.album": "Turns this tile into the producer and opens an album. Artists follow this tile's permission mode.",
+  "chatTile.slash.albumHint": "<goal> [@artist…]",
   "chatTile.tasks.chipTitle": "{n} background tasks",
   "chatTile.tasks.list": "Background tasks",
   "chatTile.tasks.out.none": "No output yet",

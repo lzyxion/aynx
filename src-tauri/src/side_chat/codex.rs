@@ -109,15 +109,9 @@ pub(crate) const COLLAB_MODES: [&str; 2] = ["default", "plan"];
 /// 권한 칸에 계획이 들던 때의 저장 값 — 받으면 `readOnly` + 작업 모드 `plan` 으로 읽는다.
 pub(crate) const LEGACY_PLAN: &str = "plan";
 
-/// 권한 낱말 → (`approvalPolicy`, `sandboxPolicy.type`, `approvalsReviewer`). 넓히는 짝은 `fullAccess` 의 것 하나뿐이다 — 낱말을 여기 밖에 두지 않는다.
+/// 권한 낱말 → (`approvalPolicy`, `sandboxPolicy.type`, `approvalsReviewer`) — 표는 `codex_launch::permission_preset` 하나(Codex 작업자와 같은 표).
 fn preset(mode: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    Some(match mode {
-        "readOnly" => ("on-request", "readOnly", "user"),
-        "auto" => ("on-request", "workspaceWrite", "user"),
-        "autoReview" => ("on-request", "workspaceWrite", "auto_review"),
-        "fullAccess" => ("never", "dangerFullAccess", "user"),
-        _ => return None,
-    })
+    crate::codex_launch::permission_preset(mode)
 }
 
 /// CLI 가 알린 정책을 칩 낱말로 — 넷 밖은 `custom`(보이기만 · 고를 수 없다). 검토자 칸이 없는 CLI 는 사람 검토 · 옛 이름 `guardian_subagent` = `auto_review` ·
@@ -210,9 +204,8 @@ pub(crate) fn apply_patch_text(command: &str) -> Option<String> {
     Some(out)
 }
 
-/// apply_patch 감싸개 — 이 명령의 `acceptForSession` 은 패치 전부를 덮을 수 있어 내지 않는다.
 fn patch_command(full: &str) -> bool {
-    full.contains("--codex-run-as-apply-patch") || (full.contains("apply_patch") && full.contains("*** Begin Patch"))
+    crate::codex_launch::is_patch_command(full)
 }
 
 /// MCP 도구 이름의 상한(MCP 명세 1~128자) — 카드 제목도 이만큼만 싣는다.

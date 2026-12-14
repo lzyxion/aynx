@@ -203,6 +203,64 @@ pub(crate) struct RawCommitGraph {
     pub overflow: bool,
 }
 
+/// 앨범 그래프의 읽을 범위 — 브랜치 · 작업 폴더 목록이 `None` 이면 전체(브랜치 그래프 타일). 주 브랜치 · first-parent 줄 · 병합 접힘은
+/// 범위와 상관없이 읽는다. 범위 밖 브랜치는 판정(앞섬 · 내용 병합)도 하지 않고 그래프에서도 빠진다.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GraphScope {
+    branches: Option<HashSet<String>>,
+    /// 받은 글자 그대로 — 원격은 이 글자로, 로컬은 [`comparable`] 로 맞춘다
+    worktrees: Option<Vec<String>>,
+}
+
+impl GraphScope {
+    /// 목록이 [`MAX_BRANCHES`] 보다 길면 그 목록은 범위 없음(전체)으로 둔다.
+    pub(crate) fn new(branches: Option<Vec<String>>, worktrees: Option<Vec<String>>) -> Self {
+        let clean = |v: Option<Vec<String>>| {
+            v.filter(|v| v.len() <= MAX_BRANCHES).map(|v| {
+                let mut v: Vec<String> = v
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+                    .collect();
+                v.sort_unstable();
+                v.dedup();
+                v
+            })
+        };
+        GraphScope {
+            branches: clean(branches).map(|v| v.into_iter().collect()),
+            worktrees: clean(worktrees),
+        }
+    }
+
+    fn has_branch(&self, name: Option<&str>) -> bool {
+        matches!((&self.branches, name), (Some(s), Some(n)) if s.contains(n))
+    }
+
+    /// 주 브랜치는 늘 남긴다.
+    pub(crate) fn narrow_refs(&self, refs: &mut Vec<RefLine>, main: Option<&str>) {
+        if let Some(s) = &self.branches {
+            refs.retain(|r| main == Some(r.name.as_str()) || s.contains(&r.name));
+        }
+    }
+
+    /// 커밋 안 한 것을 읽을 워크트리인가 — 경로가 목록에 있거나 범위 안 브랜치에 선 워크트리. `keys` 는 [`Self::local_keys`].
+    fn reads_dirty_local(&self, keys: Option<&HashSet<String>>, w: &WorktreeInfo) -> bool {
+        let Some(keys) = keys else { return true };
+        self.has_branch(w.branch.as_deref())
+            || keys.contains(&comparable(&w.path))
+            || keys.contains(&comparable(&path_key(&w.path)))
+    }
+
+    fn local_keys(&self) -> Option<HashSet<String>> {
+        self.worktrees.as_ref().map(|v| {
+            v.iter()
+                .flat_map(|p| [comparable(p), comparable(&path_key(p))])
+                .collect()
+        })
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 순수 규칙
 // ---------------------------------------------------------------------------
@@ -726,7 +784,19 @@ fn run_job(repo: &Path, mref: &str, job: &Job) -> Done {
     }
 }
 
-fn graph_blocking(repo: &Path, main_limit: usize) -> Result<CommitGraph, String> {
+fn graph_blocking(
+    repo: &Path,
+    main_limit: usize,
+    scope: &GraphScope,
+) -> Result<CommitGraph, String> {
+    read_raw(repo, main_limit, scope).map(|raw| assemble(&raw, main_limit))
+}
+
+fn read_raw(
+    repo: &Path,
+    main_limit: usize,
+    scope: &GraphScope,
+) -> Result<RawCommitGraph, String> {
     let run = run_git(repo, &["worktree", "list", "--porcelain"], LOCAL_TIMEOUT)?;
     if !run.ok {
         return Err(git_failure(&run));
@@ -746,15 +816,17 @@ fn graph_blocking(repo: &Path, main_limit: usize) -> Result<CommitGraph, String>
     if !refs_out.ok {
         return Err(git_failure(&refs_out));
     }
-    let refs: Vec<RefLine> = refs_out.stdout.lines().filter_map(parse_ref_line).collect();
+    let mut refs: Vec<RefLine> = refs_out.stdout.lines().filter_map(parse_ref_line).collect();
+    scope.narrow_refs(&mut refs, main.as_deref());
     let mut raw = RawCommitGraph {
         worktrees,
         ..Default::default()
     };
+    let keys = scope.local_keys();
     let mut jobs: Vec<Job> = raw
         .worktrees
         .iter()
-        .filter(|w| !w.bare)
+        .filter(|w| !w.bare && scope.reads_dirty_local(keys.as_ref(), w))
         .map(|w| Job::Dirty(w.path.clone()))
         .collect();
     let mref = main.as_deref().map(|m| format!("refs/heads/{m}"));
@@ -867,7 +939,7 @@ fn graph_blocking(repo: &Path, main_limit: usize) -> Result<CommitGraph, String>
         }
     }
     raw.refs = refs;
-    Ok(assemble(&raw, main_limit))
+    Ok(raw)
 }
 
 fn checked_hash(hash: &str) -> Result<String, String> {
@@ -970,14 +1042,18 @@ fn wip_blocking(repo: &Path, path: &str) -> Result<WipFiles, String> {
     })
 }
 
+/// `only_branches` · `only_worktrees` 는 앨범 그래프(정리 창)만 넘긴다 — [`GraphScope`].
 #[tauri::command]
 pub async fn git_commit_graph(
     repo: String,
     main_limit: Option<u32>,
+    only_branches: Option<Vec<String>>,
+    only_worktrees: Option<Vec<String>>,
 ) -> Result<CommitGraph, String> {
     let repo = repo_of(&repo)?;
     let limit = clamp_limit(main_limit);
-    crate::worktree::blocking(move || graph_blocking(&repo, limit)).await
+    let scope = GraphScope::new(only_branches, only_worktrees);
+    crate::worktree::blocking(move || graph_blocking(&repo, limit, &scope)).await
 }
 
 #[tauri::command]
@@ -998,7 +1074,12 @@ pub async fn git_worktree_wip_files(repo: String, path: String) -> Result<WipFil
 // ---------------------------------------------------------------------------
 
 /// `sh -c '<…>'` 한 낱말. 출력은 `aynx-…` 기계용 줄이고(앞의 로그인 잡음은 버린다), 커밋 줄 수는 서버 awk 가 합쳐 경로가 나오지 않는다.
-pub(crate) fn remote_graph_command(repo: &str, main_limit: usize) -> Option<String> {
+/// 범위(`SB`/`OB` · `SW`/`OW`)는 로컬 [`GraphScope`] 와 같은 규칙 — 워크트리 경로는 글자 그대로 맞춘다.
+pub(crate) fn remote_graph_command(
+    repo: &str,
+    main_limit: usize,
+    scope: &GraphScope,
+) -> Option<String> {
     let r = repo.trim();
     if r.is_empty() || r.chars().any(char::is_control) {
         return None;
@@ -1008,6 +1089,10 @@ pub(crate) fn remote_graph_command(repo: &str, main_limit: usize) -> Option<Stri
 R={repo}
 git -C "$R" rev-parse --git-dir >/dev/null 2>&1 || {{ echo aynx-fail=notrepo; exit 0; }}
 C='{log_format}'
+SB={sb}
+OB={ob}
+SW={sw}
+OW={ow}
 {cm}A='/^aynx-c=/ {{ if (h) printf "aynx-n=%d\t%d\n", a, d; print; h = 1; a = 0; d = 0; next }} $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {{ a += $1; d += $2 }} END {{ if (h) printf "aynx-n=%d\t%d\n", a, d }}'
 echo aynx-wt
 git -C "$R" worktree list --porcelain 2>/dev/null
@@ -1033,6 +1118,7 @@ if [ -n "$main" ]; then
     b=${{r#refs/heads/}}
     if [ -f "$c/logs/$r" ]; then printf 'aynx-made=%s\t%s\n' "$b" "$(head -n 1 "$c/logs/$r" | awk -F '\t' '{{ n = split($1, x, " "); printf "%s\t%s", x[n-1], $2 }}')"; fi
     [ "$b" != "$main" ] || continue
+    [ -z "$SB" ] || printf '%s\n' "$OB" | grep -Fxq -- "$b" || continue
     mb=$(git -C "$R" merge-base "$M" "$r" 2>/dev/null)
     set -- $(git -C "$R" rev-list --left-right --count "$M...$r" 2>/dev/null)
     printf 'aynx-br=%s\t%s\t%s\t%s\n' "$b" "$mb" "$1" "$2"
@@ -1050,6 +1136,10 @@ if [ -n "$main" ]; then
   if [ -n "$B" ]; then printf '%s\n' "$B" | git -C "$R" --no-optional-locks log --no-walk=unsorted --stdin "$C" --numstat 2>/dev/null | awk -F '\t' "$A"; fi
 fi
 git -C "$R" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while IFS= read -r w; do
+  if [ -n "$SW" ]; then
+    wb=$(git -C "$w" symbolic-ref -q HEAD 2>/dev/null); wb=${{wb#refs/heads/}}
+    printf '%s\n' "$OW" | grep -Fxq -- "$w" || {{ [ -n "$wb" ] && printf '%s\n' "$OB" | grep -Fxq -- "$wb"; }} || continue
+  fi
   [ "$(git -C "$w" rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || continue
   nf=$(( $(git -C "$w" --no-optional-locks status --porcelain=v1 --untracked-files=all 2>/dev/null | wc -l) + 0 ))
   [ "$nf" -gt 0 ] || continue
@@ -1071,8 +1161,19 @@ done
         max_files = UNTRACKED_MAX_FILES,
         max_bytes = UNTRACKED_MAX_BYTES,
         cm = crate::merge_detect::remote_cm_function(),
+        sb = if scope.branches.is_some() { "1" } else { "" },
+        ob = crate::ssh::sh_quote(&lines(scope.branches.iter().flatten())),
+        sw = if scope.worktrees.is_some() { "1" } else { "" },
+        ow = crate::ssh::sh_quote(&lines(scope.worktrees.iter().flatten())),
     );
     Some(format!("sh -c {}", crate::ssh::sh_quote(&script)))
+}
+
+/// 셸 `grep -Fx` 목록 — 한 줄에 하나, 정렬해 답이 늘 같다.
+fn lines<'a>(it: impl Iterator<Item = &'a String>) -> String {
+    let mut v: Vec<&str> = it.map(String::as_str).collect();
+    v.sort_unstable();
+    v.join("\n")
 }
 
 enum Group {
@@ -1414,9 +1515,12 @@ pub async fn ssh_git_commit_graph(
     id: u32,
     repo: String,
     main_limit: Option<u32>,
+    only_branches: Option<Vec<String>>,
+    only_worktrees: Option<Vec<String>>,
 ) -> Result<CommitGraph, String> {
     let limit = clamp_limit(main_limit);
-    let Some(command) = remote_graph_command(&repo, limit) else {
+    let scope = GraphScope::new(only_branches, only_worktrees);
+    let Some(command) = remote_graph_command(&repo, limit, &scope) else {
         return Err(
             tr!(ko: "프로젝트 경로가 올바르지 않습니다", en: "The project path is not valid"),
         );
@@ -1430,6 +1534,7 @@ pub async fn ssh_git_commit_graph(
     .await?;
     let mut raw = parse_remote_graph(&stdout)?;
     raw.overflow = overflow;
+    scope.narrow_refs(&mut raw.refs, main_of(&raw.worktrees).as_deref());
     Ok(assemble(&raw, limit))
 }
 

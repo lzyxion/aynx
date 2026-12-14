@@ -9,7 +9,6 @@ import {
   artistQueue,
   artistSubline,
   fileRows,
-  filterLyrics,
   lyricLines,
   lyricStep,
   mergeTail,
@@ -152,12 +151,6 @@ describe("가사 줄(lyricLines)", () => {
     expect(lines.some((l) => l.text.includes("남의 보고"))).toBe(false);
     expect(lines[9].text).toContain("네트워크 필요");
     expect(new Set(lines.map((l) => l.key)).size).toBe(lines.length);
-  });
-
-  it("필터 — 도구만(도구 · 거절) · 말만(말 · 지시)", () => {
-    expect(filterLyrics(lines, "tools").map((l) => l.kind)).toEqual(["tool", "denied", "tool"]);
-    expect(filterLyrics(lines, "says").map((l) => l.kind)).toEqual(["prompt", "say"]);
-    expect(filterLyrics(lines, "all")).toHaveLength(lines.length);
   });
 
   it("계단 — 마지막 줄 0 · 멀수록 커지고 4에서 멈춘다", () => {

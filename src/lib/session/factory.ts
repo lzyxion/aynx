@@ -5,7 +5,6 @@
 import { quickConnectLabel, type QuickConnectTarget as AdhocTarget } from "$lib/quick-connect";
 import { canonQueryTabs, hasSession, isFileLeafKind, storedRowLimit, type ChatTileSpec, type DiffSpec, type PaneLeaf, type QuerySpec, type PaneNode, type PaneSpec, type ProducerSpec, type TabSpec, type Tr, type WebSpec } from "./spec";
 import { findPane, listPanes } from "./tree";
-import { parseOrchMark } from "$lib/orchestration/orch-tab";
 import { freshLaunchOf } from "$lib/agent-sessions";
 import { aiLineTakesMcpToken } from "$lib/pane-icons";
 import { newChatTileId } from "$lib/chat-tile/spec";
@@ -423,6 +422,8 @@ export function clonePane(src: PaneSpec): PaneSpec {
     copy.chat = { ...copy.chat, chatId: newChatTileId() };
     delete copy.chat.conv;
     delete copy.chat.forkFrom;
+    delete copy.chat.history;
+    delete copy.chat.albums;
     delete copy.chat.permMode;
     delete copy.chat.collabMode;
   }
@@ -535,10 +536,6 @@ export function adoptTab(
       : {}),
     ...(typeof tab.projectFolder === "string" && tab.projectFolder.trim()
       ? { projectFolder: tab.projectFolder.trim() }
-      : {}),
-    // 짐은 JSON 이라 모양을 다시 본다.
-    ...(tab.orch && typeof tab.orch === "object"
-      ? { orch: parseOrchMark(tab.orch) ?? { view: "library" as const } }
       : {}),
     root,
   };

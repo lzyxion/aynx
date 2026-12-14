@@ -74,7 +74,7 @@ pub(crate) fn tile_tool_schemas() -> Vec<Value> {
 pub(crate) fn complete_run_schema() -> Value {
     json!({
         "name": "complete_run",
-        "description": "Completes your run when nothing is open (else not-completable): closes idle workers and exports the integration branch. Returns {state, export {ok, branch} or {ok: false, reason}, serverTemp} — if export failed, tell the person to use [Export as branch] on the album page. serverTemp counts only the app's temp folders: worker worktrees and branches stay — the person removes them with [Clean up worktrees] in the album menu. You cannot merge: the person uses [Merge] on the album page, or the album merged itself if they turned on auto-merge — autoMerge in the result says what happened; tell them, and that nothing is pushed.",
+        "description": "Completes your run when nothing is open (else not-completable): closes idle workers and exports the integration branch. Returns {state, export {ok, branch} or {ok: false, reason}, serverTemp} — if export failed, tell the person to use [Export as branch] in the ⋯ menu of the album progress pane. serverTemp counts only the app's temp folders: worker worktrees and branches stay until the person merges or discards the album. You cannot merge, discard or clean up: the person uses the ▶| button in the middle of the playback bar of the album progress pane beside this chat (Merge into main), which also removes the worktrees, or [Discard album…] in that pane's ⋯ menu; or the album merged itself if they turned on auto-merge — autoMerge in the result says what happened; tell them, and that nothing is pushed. Tell the person in their language with the names their screen shows (on a Korean screen: 진행 칸 · ▶| 단추(main에 병합) · [앨범 버리기…]).",
         "inputSchema": {
             "type": "object",
             "properties": { "runId": { "type": "string" }, "gen": { "type": "number" }, "requestId": { "type": "string" } },
@@ -214,7 +214,7 @@ impl Orchestration {
                     reason::NOT_ADOPTABLE,
                     json!({
                         "why": why,
-                        "hint": "only a paused run with no coordinator (not on hold, within its coordination time) can be taken over — a person resumes or stops the others on the album page",
+                        "hint": "only a paused run with no coordinator (not on hold, within its coordination time) can be taken over — a person resumes or stops the others in the album progress pane",
                     })
                     .to_string(),
                 ));

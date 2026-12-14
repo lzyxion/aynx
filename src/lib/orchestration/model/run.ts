@@ -1,5 +1,5 @@
 import type { Key } from "$lib/i18n/keys";
-import { keyText, type Tr } from "./text";
+import { formatDuration, keyText, type Tr } from "./text";
 import type { RunDetail, RunPersistView, RunState, RunSummary, TaskState, TaskView } from "./types";
 
 export function blockedCount(r: Pick<RunSummary, "blocked">): number {
@@ -15,6 +15,12 @@ export function blockedCount(r: Pick<RunSummary, "blocked">): number {
  */
 export function shownRunState(state: RunState, previous: RunState | null | undefined): RunState {
   return state === "orphaned" && (previous === "done" || previous === "stopped") ? previous : state;
+}
+
+/** 대화 안 끝 표지 — 버림이 먼저, 그다음 진행 칸과 같은 보이는 상태(done 이 아니면 중단) */
+export function albumEndKind(state: RunState, previous: RunState | null | undefined, discarded: boolean | undefined): "done" | "stopped" | "discarded" {
+  if (discarded) return "discarded";
+  return shownRunState(state, previous) === "done" ? "done" : "stopped";
 }
 
 export const RUN_STATE_KEY: Record<RunState, Key> = {
@@ -68,6 +74,21 @@ export function pauseBand(
           ? "hold"
           : "paused";
   return { reason, text: tr(PAUSE_BAND_KEY[reason]), title: runStatePhrase(run, tr) ?? tr(PAUSE_BAND_KEY[reason]) };
+}
+
+/** 한도에 닿아 멈춘 까닭 — 조율 한도는 `pauseReason`, 실행 한도는 서버가 남긴 마지막 `limit_reached` 기록. 평소에는 `null`(한도 숫자를 보이지 않는다) */
+export function limitReason(
+  run: Pick<RunDetail, "state" | "pauseReason" | "createdAt" | "executionDeadlineAt" | "limits"> & Partial<Pick<RunDetail, "log" | "previousState">>,
+  tr: Tr,
+): string | null {
+  if (run.state === "paused" && run.pauseReason === "coordination-limit") {
+    return tr("orch.limit.reached.coord", { limit: formatDuration(run.limits.coordinationMinutes * 60_000) });
+  }
+  const shown = shownRunState(run.state, run.previousState);
+  if (shown !== "stopping" && shown !== "stopped") return null;
+  const last = [...(run.log ?? [])].reverse().find((e) => e.action === "limit_reached");
+  if (last?.outcome !== "execution-time") return null;
+  return tr("orch.limit.reached.exec", { limit: formatDuration(Math.max(0, run.executionDeadlineAt - run.createdAt)) });
 }
 
 const PAUSE_BAND_KEY: Record<string, Key> = {

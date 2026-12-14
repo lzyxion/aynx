@@ -7,8 +7,6 @@ import type { Project } from "$lib/projects";
 /** 시작 타일은 어느 값에서도 빠진다 — 로고 · 바로가기가 가운데 선 그림이라 32px 띠가 붙으면 어긋난다 */
 export function tileHeaded(item: HostBox, solo: boolean, when: TileHeaderMode): boolean {
   if (item.pane.kind === "start") return false;
-  // 프로듀서 채팅 잎은 제 머리를 그린다 — 끌 수 없는 고정 잎이다
-  if (item.pane.kind === "producer") return false;
   // 폰(모바일 배치) — 머리줄 대신 위 띠(`pane-menu.ts` 의 `phone`)
   if (solo) return false;
   if (when === "never") return false;

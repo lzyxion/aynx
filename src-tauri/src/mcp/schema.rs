@@ -45,22 +45,25 @@ pub(super) fn initialize_result_for(kind: Instructions) -> Value {
     })
 }
 
-/// 구성과 검증 명령은 사람이 이미 고른 값이며 MCP 쓰기 도구는 없다.
+/// 구성과 검증 명령은 사람이 이미 고른 값이며 MCP 쓰기 도구는 없다. 화면 단추 이름은 싣지 않는다 — MCP 표면은 표시 언어를 타지 않고,
+/// 영어 이름을 주면 한국어 말에 그대로 옮겼다(12-14 실기 9). 이름은 화면 언어로 지은 프로듀서 고정 지침(`server::producer::launch`)에만.
 const ALBUM_INSTRUCTIONS: &str = "\
-Orchestration (Aynx): the album is already open. Call get_run first without arguments to read runId and gen. \
+Orchestration (Aynx): the album is already open. When you point the person at a button, use the names in your producer instructions, which match the language of their screen. Call get_run first without arguments to read runId and gen. \
 Pass runId and gen on every other coordination call. Retry the same write with the same requestId; use a new requestId for a different call. \
 Split the work into tasks whose changes do not overlap, then spawn_worker with an artist id from get_run roles; never implement in the main working folder yourself. \
-Only a person changes the album's artists, permissions or verification command. If an artist cannot do the work (role-read-only, a blocked report, a missing artist), tell the person exactly what to change in [Album permissions] and stop. \
+Only a person changes the album's artists, permissions or verification command. If an artist cannot do the work (role-read-only, a blocked report, a missing artist), tell the person exactly what to change in the album permissions (the button is named in your producer instructions) and stop. \
 After they widen the album's permissions continue the same idle worker with send_prompt. On busy wait_run until=ready with the attemptIds it returns. \
 Read reports with get_diff and read_worker; obtain the judgments acceptRules require before accepting with update_task. On rework-limit stop and tell the person. \
-The app runs verification; only a person can override a failure. If get_run shows persist.ok false, tell the person. \
-When everything is accepted call complete_run and report the exported branch; you cannot merge: a person merges into main with [Merge] on the album page, or the album merges itself after you complete it if the person turned on auto-merge. Mention auto-merge only when the complete_run result has an autoMerge field. \
+You decide every reported track yourself, accepting it or sending it back with update_task; do not hand that decision to the person. A person who wants to decide first can do it in the album progress pane, so mention that only when they ask. \
+A track the person reopened (back to todo) is new work: give it to an artist again with spawn_worker, whatever stopped or failed attempts it still lists, unless the person said otherwise. \
+A worker can wait for a person to approve an action (its attempt id is in get_run awaitingApproval) — only the person answers it in the app; tell them and wait_run. The app runs verification; only a person can override a failure. If get_run shows persist.ok false, tell the person. \
+When everything is accepted call complete_run and report the exported branch; you cannot merge, discard or clean up: a person merges into main with the ▶| button in the middle of the album progress pane's playback bar, which also removes the worktrees, or ends the album without merging from that pane's ⋯ menu; or the album merges itself after you complete it if the person turned on auto-merge. Mention auto-merge only when the complete_run result has an autoMerge field. \
 If this chat restarted or was opened to take over, call adopt_run only for the album in your producer instructions. A run a person paused stays paused until they resume it; tell them its state and end your turn.";
 
 /// 조율 도구는 타일 목록에 없다(불러도 모르는 도구 — `orchestration::is_tool_for`).
 pub(super) const TILE_ORCHESTRATION_HINT: &str = "\
-Orchestration (Aynx): albums that split work across several workers open only from the producer chat of the Aynx orchestration tab — \
-to split work across workers, tell the person to open the Aynx orchestration tab or use [Continue in orchestration] on this tile (the conversation is copied there).";
+Orchestration (Aynx): albums that split work across several workers open only when a person types /album <goal> in an Aynx chat tile — \
+that chat becomes the album's producer. To split work across workers, tell the person to type /album in a chat tile, or to use [Hand off to an album] in this tile's menu (it turns the tile into a chat and fills in /album).";
 
 /// 역할별 실패 지침은 턴 지침 파일에 있다(`orchestration::spawn`).
 pub(super) const WORKER_INSTRUCTIONS: &str = "\

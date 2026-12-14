@@ -175,6 +175,23 @@ pub(crate) fn codex_line_with_env(command: &str, shell: Option<&str>, env: Optio
     Some(crate::agent_args::with_tokens(command, shell, &extra))
 }
 
+/// 권한 낱말 → (`approvalPolicy`, `sandboxPolicy.type`, `approvalsReviewer`) — 채팅 타일(`side_chat::codex`)과 Codex 작업자
+/// (`orchestration::codex_app`)가 같은 표를 쓴다. 넓히는 짝은 `fullAccess` 의 것 하나뿐이다 — 낱말을 여기 밖에 두지 않는다.
+pub(crate) fn permission_preset(mode: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    Some(match mode {
+        "readOnly" => ("on-request", "readOnly", "user"),
+        "auto" => ("on-request", "workspaceWrite", "user"),
+        "autoReview" => ("on-request", "workspaceWrite", "auto_review"),
+        "fullAccess" => ("never", "dangerFullAccess", "user"),
+        _ => return None,
+    })
+}
+
+/// apply_patch 감싸개 — 이 명령의 `acceptForSession` 은 패치 전부를 덮을 수 있어 내지 않는다(기억 열쇠도 짓지 않는다).
+pub(crate) fn is_patch_command(full: &str) -> bool {
+    full.contains("--codex-run-as-apply-patch") || (full.contains("apply_patch") && full.contains("*** Begin Patch"))
+}
+
 #[cfg(test)]
 mod launch_env_tests {
     use super::*;

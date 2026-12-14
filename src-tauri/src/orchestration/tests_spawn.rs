@@ -148,6 +148,10 @@ fn sample_task(title: &str, goal: &str) -> Task {
 
 /// 작업자 첫 턴의 인자(쓰기형 `edit` — 서버 손이 짓는 꼴).
 fn argv_for(cli: WorkerCli, prompt: &str) -> Vec<String> {
+    argv_for_grade(cli, Grade::Edit, prompt)
+}
+
+fn argv_for_grade(cli: WorkerCli, grade: Grade, prompt: &str) -> Vec<String> {
     let extra = crate::codex_launch::codex_extra_args(Some(&crate::codex_launch::CodexLaunchEnv {
         filtered_path: "C:/w".into(),
         original_path: "C:/w;C:/x".into(),
@@ -156,7 +160,7 @@ fn argv_for(cli: WorkerCli, prompt: &str) -> Vec<String> {
     turn::turn_argv(&TurnArgs {
         cli,
         exe: "C:/bin/cli.exe",
-        grade: Grade::Edit,
+        grade,
         resume: None,
         session_id: (cli == WorkerCli::Claude).then_some("11111111-2222-4333-8444-555555555555"),
         mcp_name: "aynx-sessions-dev",
@@ -173,6 +177,7 @@ fn argv_for(cli: WorkerCli, prompt: &str) -> Vec<String> {
         append_file: None,
         developer_instructions: None,
         prompt,
+        perm: Default::default(),
     })
 }
 
@@ -222,14 +227,22 @@ fn instruction_headers_are_english() {
 
 #[test]
 fn argv_options_then_double_dash_then_prompt() {
-    for cli in [WorkerCli::Claude, WorkerCli::Codex] {
-        let a = argv_for(cli, "[Aynx · worker]\nhi");
-        let n = a.len();
-        assert_eq!(a[n - 2], "--", "{cli:?} {a:?}");
-        assert_eq!(a[n - 1], "[Aynx · worker]\nhi");
-        assert_eq!(a.iter().filter(|x| *x == "--").count(), 1, "`--` 는 하나 — 프롬프트 바로 앞");
-        assert_eq!(a[0], "C:/bin/cli.exe");
-    }
+    // 판정형(Codex exec) — `[옵션…, "--", 프롬프트]`.
+    let a = argv_for_grade(WorkerCli::Codex, Grade::ReadOnly, "[Aynx · worker]\nhi");
+    let n = a.len();
+    assert_eq!(a[n - 2], "--", "{a:?}");
+    assert_eq!(a[n - 1], "[Aynx · worker]\nhi");
+    assert_eq!(a.iter().filter(|x| *x == "--").count(), 1, "`--` 는 하나 — 프롬프트 바로 앞");
+    assert_eq!(a[0], "C:/bin/cli.exe");
+    // Codex 쓰기형 — app-server: argv 에 프롬프트 · `--` 가 없고 지시는 stdin 의 `turn/start` 다(`tests_codex_app`).
+    let a = argv_for(WorkerCli::Codex, "[Aynx · worker]\nhi");
+    assert!(!a.iter().any(|x| x == "--" || x.contains("hi")), "{a:?}");
+    // Claude 쓰기형 — 스트림 턴: argv 에 프롬프트 · `--` 가 없고 지시는 stdin 첫 user 줄이다.
+    let a = argv_for(WorkerCli::Claude, "[Aynx · worker]\nhi");
+    assert!(!a.iter().any(|x| x == "--" || x.contains("hi")), "{a:?}");
+    let lines = turn::stream_lines("[Aynx · worker]\nhi").unwrap();
+    let user: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+    assert_eq!(user["message"]["content"], "[Aynx · worker]\nhi");
 }
 
 #[test]
@@ -241,6 +254,8 @@ fn spawn_does_not_append_user_agent_args() {
         vec![
             "C:/bin/cli.exe",
             "-p",
+            "--input-format",
+            "stream-json",
             "--output-format",
             "stream-json",
             "--verbose",
@@ -253,8 +268,10 @@ fn spawn_does_not_append_user_agent_args() {
             "{\"permissions\":{\"allow\":[\"Bash(npm test:*)\"]}}",
             "--permission-mode",
             "acceptEdits",
-            "--permission-prompts",
-            "none",
+            "--permission-prompt-tool",
+            "stdio",
+            "--disallowedTools",
+            "AskUserQuestion,EnterPlanMode,ExitPlanMode",
             "--mcp-config",
             "C:/data/agent-mcp/orch-att-x-t1.json",
             "--strict-mcp-config",
@@ -263,13 +280,14 @@ fn spawn_does_not_append_user_agent_args() {
             "mcp__aynx-sessions-dev__commit_changes",
             "mcp__aynx-sessions-dev__report_done",
             "Read(//c/data/run/**)",
-            "--",
-            "[p]",
         ]
     );
     let codex = argv_for(WorkerCli::Codex, "[p]");
-    assert!(codex.starts_with(&["C:/bin/cli.exe".to_string(), "-a".into(), "never".into(), "exec".into(), "--json".into()]), "{codex:?}");
-    assert!(!codex.iter().any(|a| a == "--no-daemon"), "헤드리스 exec 에 TUI 감싸개 표식은 없다");
+    let head: Vec<String> = ["C:/bin/cli.exe", "app-server", "--disable", "hooks", "--disable", "plugins", "--disable", "apps"].map(String::from).to_vec();
+    assert!(codex.starts_with(&head), "{codex:?}");
+    assert!(!codex.iter().any(|a| a == "--no-daemon"), "헤드리스 턴에 TUI 감싸개 표식은 없다");
+    let judge = argv_for_grade(WorkerCli::Codex, Grade::ReadOnly, "[p]");
+    assert!(judge.starts_with(&["C:/bin/cli.exe".to_string(), "-a".into(), "never".into(), "-c".into(), "approval_policy='never'".into(), "exec".into(), "--json".into()]), "{judge:?}");
     // 소스 훑기(보조) — 작업자 생성 경로는 사용자 추가 인자 · autorun 장식을 부르지 않는다.
     for f in ["src/orchestration/spawn.rs", "src/orchestration/turn.rs", "src/server/workers.rs"] {
         let s = std::fs::read_to_string(f).unwrap();
@@ -283,12 +301,17 @@ fn spawn_does_not_append_user_agent_args() {
 fn first_instruction_passed_as_argv_not_shell_line() {
     // 셸이 해석할 글자가 든 지시도 인자 하나로 **그대로** 간다(인용은 MSVC 표준 — 셸 줄을 짓지 않는다). 첫 턴 · resume 턴 모두.
     let nasty = "[Aynx]\n\"quoted\" $env:PATH; & calc | !x %PATH% `n '; exit";
-    for cli in [WorkerCli::Claude, WorkerCli::Codex] {
-        let a = argv_for(cli, nasty);
-        assert_eq!(a.last().unwrap(), nasty);
-        assert_eq!(a.iter().filter(|x| x.contains("calc")).count(), 1);
-    }
-    // 소스 훑기(보조) — 서버 손에 셸 실행 · PTY 쓰기가 없다(3a — 작업자도 헤드리스 턴: 지시는 실행 인자뿐, stdin = NUL).
+    let a = argv_for_grade(WorkerCli::Codex, Grade::ReadOnly, nasty);
+    assert_eq!(a.last().unwrap(), nasty);
+    assert_eq!(a.iter().filter(|x| x.contains("calc")).count(), 1);
+    // Codex 쓰기형은 stdin 의 `turn/start` 글 하나(JSON) — argv 에는 없다.
+    assert!(!argv_for(WorkerCli::Codex, nasty).iter().any(|x| x.contains("calc")));
+    // Claude 쓰기형은 stdin 첫 user 줄 — JSON 글자 하나로 그대로 간다(argv 에는 없다).
+    let a = argv_for(WorkerCli::Claude, nasty);
+    assert!(!a.iter().any(|x| x.contains("calc")));
+    let user: serde_json::Value = serde_json::from_str(&turn::stream_lines(nasty).unwrap()[1]).unwrap();
+    assert_eq!(user["message"]["content"], nasty);
+    // 소스 훑기(보조) — 서버 손에 셸 실행 · PTY 쓰기가 없다(3a — 작업자도 헤드리스 턴: 지시는 실행 인자 또는 앱이 지은 stdin 줄뿐).
     let s = std::fs::read_to_string("src/server/workers.rs").unwrap();
     let s = match s.find("mod tests {") {
         Some(at) => s[..at].to_string(),
@@ -617,6 +640,7 @@ fn codex_worker_has_no_git_writable_roots() {
                 append_file: None,
                 developer_instructions: None,
                 prompt: "[x]",
+                perm: Default::default(),
             });
             assert!(!codex.iter().any(|a| a.contains("writable_roots") || a.contains(".git")), "{codex:?}");
         }
@@ -950,7 +974,7 @@ fn server_spawns_only_turns_and_verify() {
     assert!(!side_chat.contains("spawn_in_job"), "사이드 채팅 표는 직접 띄우지 않는다");
     assert_eq!(side_chat.matches("chat_proc::start(").count(), 1, "spawn 하나");
     assert_eq!(side_chat.matches("spawn(&chat, &mut st)").count(), 1, "op_send 하나");
-    for f in ["src/server/orchestration_proxy.rs", "src/orchestration/spawn.rs", "src/orchestration/turn.rs", "src/mcp.rs"] {
+    for f in ["src/server/orchestration_proxy.rs", "src/orchestration/spawn.rs", "src/orchestration/turn.rs", "src/orchestration/codex_app.rs", "src/mcp.rs"] {
         let s = std::fs::read_to_string(f).unwrap();
         assert!(!s.contains("\"side_chat_") && !s.contains("side_chat::"), "{f} 는 사이드 채팅으로 가는 길이 없다");
         assert!(!s.contains("\"producer_chat_") && !s.contains("producer::"), "{f} 는 프로듀서 채팅으로 가는 길이 없다");
@@ -962,7 +986,14 @@ fn server_spawns_only_turns_and_verify() {
     let workers = std::fs::read_to_string("src/server/workers.rs").unwrap();
     let workers = workers.split("mod tests {").next().unwrap();
     assert_eq!(workers.matches("os::spawn_in_job(").count(), 1, "턴 실행기 하나");
-    assert!(workers.contains("os::Stdin::Eof)") && !workers.contains("Stdin::Pipe"), "헤드리스 턴의 stdin 은 곧바로 EOF");
+    // (작업자 승인 1 · 5 · 6단계) 쓰기형 턴(Claude stream-json · Codex app-server)과 agy 턴(acp)만 stdin 파이프 — 스트림 턴(`turn::streams`)이고 파이프를 받았을 때만. Claude · Codex 판정형은 곧바로 EOF.
+    // 거기 드는 줄은 앱이 지은 것뿐이다(시험 `orchestration::tests_ask::only_the_human_op_answers_worker_approvals` · `tests_codex_app`).
+    let pick = workers.split("let stdin = match (&spec.stream, pipe) {").nth(1).expect("stdin 고르기").split("};").next().unwrap();
+    let arms: Vec<&str> = pick.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    assert_eq!(arms, ["(Some(_), Some(_)) => os::Stdin::Pipe,", "_ => os::Stdin::Eof,"]);
+    assert_eq!(workers.matches("Stdin::Pipe").count(), 1, "파이프 고르기 하나");
+    // 판정형은 agy(acp — 앱이 권한에 답하는 유일한 길)만 스트림이다 — Claude · Codex 판정형은 EOF 그대로
+    assert!(workers.contains("let (stream, app) = if turn::acp(cli) {") && workers.contains("let streaming = turn::streams(cli, job.turn.role.grade);"), "판정형은 agy 만 스트림");
     assert_eq!(workers.matches("run_turn_blocking(").count() - workers.matches("fn run_turn_blocking(").count(), 1, "start_turn 하나");
     assert_eq!(workers.matches(" start_turn(").count() - workers.matches("fn start_turn(").count(), 2, "쓰기형 · 판정형 두 길");
     assert!(callers("run_turn_blocking") == vec!["src/server/workers.rs".to_string()]);
@@ -974,14 +1005,19 @@ fn server_spawns_only_turns_and_verify() {
     assert_eq!(verify.matches(" execute(").count() - verify.matches("fn execute(").count(), 1, "run_verify 하나");
     assert!(verify.contains("execute(&cfg.command,"), "실행 글자는 Run.verify.command 에서만");
     assert!(callers("verify::execute").is_empty(), "검증 실행은 verify.rs 밖에서 부르지 않는다");
-    // 검증 설정을 만드는 검사는 하나. 새 앨범의 사람 시작(`album_start.rs`)과 R1까지 남는 맡기기 편집 · 옛 Run 시작이 부른다.
-    // MCP는 검증 글자를 받지 않고 옛 start_run도 사람이 맡기기에 적은 글자만 사본으로 옮긴다.
+    // 검증 설정을 만드는 검사는 하나. 사람의 앨범 시작(`album_start.rs`)과 [앨범 권한](`album_change.rs` — 첫 검증 전까지)이 부른다.
+    // MCP는 검증 글자를 받지 않는다.
     assert_eq!(verify.matches("Some(VerifyConfig {").count(), 1);
     assert_eq!(
         callers("validate_input"),
-        vec!["src/orchestration/album_start.rs".to_string()]
+        vec!["src/orchestration/album_change.rs".to_string(), "src/orchestration/album_start.rs".to_string()]
     );
-    // Run 의 검증 칸에 쓰는 곳은 Run 을 세우는 자리(StartRun 에서) 하나 — 도중에 바꾸는 길이 없다.
+    // Run 도중 검증 칸을 바꾸는 곳은 [앨범 권한] 하나 — 잠금(`verify_locked`) 검사 뒤에 한 번 쓴다.
+    let change = std::fs::read_to_string("src/orchestration/album_change.rs").unwrap();
+    assert_eq!(change.matches("run.verify = ").count(), 1);
+    let lock_at = change.find("verify_locked(run)").expect("잠금 검사");
+    assert!(lock_at < change.find("run.verify = ").unwrap(), "잠금 검사가 쓰기보다 먼저");
+    // Run 의 검증 칸을 처음 채우는 곳은 Run 을 세우는 자리(StartRun 에서) 하나.
     // 저장소 전체(`store.rs` + `store/` 조각 — 2026-10-27 분할)에서 한 번.
     let verify_sets: usize = super::tests::store_sources().iter().map(|(_, s)| s.matches("verify: s.verify").count()).sum();
     assert_eq!(verify_sets, 1);

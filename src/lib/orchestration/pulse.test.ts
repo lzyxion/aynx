@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { UI_ICONS } from "$lib/ui-icons.generated";
-import { albumLive, albumPulse, dockPulse, type RunSummary } from "./model";
+import { albumLive, albumPulse, type RunSummary } from "./model";
 
 function run(id: string, extra: Partial<RunSummary> = {}): RunSummary {
   return {
@@ -63,26 +63,7 @@ describe("albumPulse", () => {
 
 });
 
-describe("dockPulse", () => {
-  it("산 앨범이 없으면 로고 · 배지 없음", () => {
-    expect(dockPulse([])).toEqual({ pulse: "logo", live: 0, attention: false });
-    expect(dockPulse([run("a", { state: "done" }), run("b", { state: "orphaned", orphaned: true })])).toEqual({
-      pulse: "logo",
-      live: 0,
-      attention: false,
-    });
-  });
-
-  it("움직임이 이기고 사람 필요는 배지로 따로", () => {
-    const d = dockPulse([run("a", { state: "paused" }), run("b", { running: { write: 0, judge: 1 } }), run("c", { state: "done" })]);
-    expect(d).toEqual({ pulse: "reviewing", live: 2, attention: true });
-    expect(dockPulse([run("a", { running: { write: 1, judge: 0 } }), run("b", { running: { write: 0, judge: 1 } })]).pulse).toBe("playing");
-    expect(dockPulse([run("a", { state: "paused" })]).pulse).toBe("paused");
-    expect(dockPulse([run("a", { state: "paused" })]).attention).toBe(true);
-    expect(dockPulse([run("a", { state: "paused" }), run("b", { blocked: 1 })]).pulse).toBe("attention");
-    expect(dockPulse([run("a")]).pulse).toBe("idle");
-  });
-
+describe("albumLive", () => {
   it("albumLive — 도는 · 멈춘 · 멈추는 중만", () => {
     expect(albumLive(run("a"))).toBe(true);
     expect(albumLive(run("a", { state: "paused" }))).toBe(true);
@@ -92,7 +73,7 @@ describe("dockPulse", () => {
   });
 });
 
-// 10-31 사용자 결정 — 로고 = 헤드폰 · 사람 필요와 조율 멈춤은 같은 ⏸ · 끝은 원 ✓ · 런처 독 칸은 늘 헤드폰 + 배지(모양의 화면 단언은 하네스 orch-tab ⑨)
+// 10-31 사용자 결정 — 로고 = 헤드폰 · 사람 필요와 조율 멈춤은 같은 ⏸ · 끝은 원 ✓
 describe("상태 그림 소스", () => {
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -108,9 +89,8 @@ describe("상태 그림 소스", () => {
     expect(src).toMatch(/<circle cx="12" cy="12" r="9" fill="none"/);
   });
 
-  it("런처 독 칸은 상태 그림 없이 헤드폰 로고 + 배지", () => {
+  it("런처 독에는 오케스트레이션 칸이 없다", () => {
     const src = read("../DockLaunch.svelte");
-    expect(src).not.toContain("EqBars");
-    expect(src).toMatch(/data-launch="orchestration-start"[\s\S]*?<UiIcon name="orchestra"[\s\S]*?data-orch-badge/);
+    expect(src).not.toContain("orchestration-start");
   });
 });

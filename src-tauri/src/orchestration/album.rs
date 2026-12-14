@@ -59,6 +59,8 @@ pub(crate) fn widens(old: &AlbumConfig, new: &AlbumConfig) -> bool {
     }) || (!old.verify_auto && new.verify_auto)
         || (!old.plan_tools && new.plan_tools)
         || (!old.auto_merge && new.auto_merge)
+        || new.mode > old.mode
+        || new.external_mcp.iter().any(|n| !old.external_mcp.contains(n))
         || new.wake_max > old.wake_max
         || new.accept.max_rework > old.accept.max_rework
         || old.accept.require.iter().any(|o| {
@@ -68,6 +70,23 @@ pub(crate) fn widens(old: &AlbumConfig, new: &AlbumConfig) -> bool {
                 .find(|n| n.role == o.role)
                 .is_none_or(|n| n.passes < o.passes)
         })
+}
+
+/// 검증 설정의 넓힘 — 검증은 사용자 권한 · 샌드박스 없이 돈다. 명령을 새로 넣거나 바꾸는 것 · 시한을 늘리는 것 · 보존 폴더 · 환경 변수
+/// 이름을 더하는 것 · 캐시 키 파일을 빼는 것(보존 폴더를 덜 지움)이 넓힘이다. 지우기는 좁힘.
+pub(crate) fn verify_widens(old: Option<&VerifyConfig>, new: Option<&VerifyConfig>) -> bool {
+    let has = |list: &[String], x: &String| list.iter().any(|y| y.eq_ignore_ascii_case(x));
+    match (old, new) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(o), Some(n)) => {
+            n.command != o.command
+                || n.timeout_minutes > o.timeout_minutes
+                || n.keep_dirs.iter().any(|k| !has(&o.keep_dirs, k))
+                || n.extra_env_names.iter().any(|k| !has(&o.extra_env_names, k))
+                || o.cache_key_files.iter().any(|k| !has(&n.cache_key_files, k))
+        }
+    }
 }
 
 /// 저장소 신원 관문. 사본 없음 · 읽기 실패 · 실체 변경이면 모두 repo-changed 이다.
@@ -145,6 +164,11 @@ pub(crate) fn pick_role(run: &Run, inputs: &AlbumInputs, id: &str) -> Result<Tur
             ))
         }
         (RoleKind::Write, MemberGrade::Edit) => Grade::Edit,
+        // agy 에는 CLI 쪽 샌드박스 · 도구 제한이 없고, 묻지 않는 모드(`auto`)는 worktree 밖에도 써 버린다(실측 t8) — 모든 것을 앱의 권한 답이 막는
+        // 쓰기형에 Full 을 줄 길이 없다. [앨범 권한] 은 거절하지만(`album_change`) 아티스트 CLI 를 나중에 agy 로 바꾼 멤버도 여기서 막는다.
+        (RoleKind::Write, MemberGrade::Full) if artist.cli == RoleCli::Agy => {
+            return Err(error("agy-no-full", "Antigravity 아티스트는 전체 접근 등급을 쓸 수 없습니다 — 사람에게 [앨범 권한]에서 편집으로 낮춰 달라고 하세요"))
+        }
         (RoleKind::Write, MemberGrade::Full) => Grade::Full,
     };
     Ok(TurnRole {
@@ -155,11 +179,7 @@ pub(crate) fn pick_role(run: &Run, inputs: &AlbumInputs, id: &str) -> Result<Tur
         } else {
             AttemptKind::Judge
         },
-        cli: if artist.cli == RoleCli::Claude {
-            WorkerCli::Claude
-        } else {
-            WorkerCli::Codex
-        },
+        cli: WorkerCli::of_role(artist.cli),
         grade,
         model: (!artist.model.trim().is_empty()).then(|| artist.model.clone()),
         effort: (!artist.effort.trim().is_empty()).then(|| artist.effort.clone()),
@@ -169,6 +189,9 @@ pub(crate) fn pick_role(run: &Run, inputs: &AlbumInputs, id: &str) -> Result<Tur
             Vec::new()
         },
         instructions: (!artist.instructions.trim().is_empty()).then(|| artist.instructions.clone()),
+        mode: album.mode,
+        remembered: if artist.kind == RoleKind::Write { super::worker_ask::settings_rules(&run.album_allows) } else { Vec::new() },
+        external_mcp: if artist.kind == RoleKind::Write { album.external_mcp.clone() } else { Vec::new() },
     })
 }
 
@@ -191,11 +214,7 @@ pub(crate) fn role_for_turn(run: &Run, inputs: &AlbumInputs, attempt: &Attempt) 
     } else {
         AttemptKind::Judge
     };
-    let cli = if artist.cli == RoleCli::Claude {
-        WorkerCli::Claude
-    } else {
-        WorkerCli::Codex
-    };
+    let cli = WorkerCli::of_role(artist.cli);
     if Some(kind) != attempt.kind || cli != attempt.cli {
         return Err(error(super::store::reason::ROLE_CHANGED, "시작 때와 CLI 또는 종류가 달라졌습니다 — 새 시도를 만드세요"));
     }

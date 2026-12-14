@@ -365,6 +365,10 @@ export interface ChatTileSpec {
   conv?: string;
   /** 첫 턴 전의 포크 원본 대화 id — 첫 턴이 서서 `conv` 가 생기면 지운다 */
   forkFrom?: string;
+  /** 화면이 위에 잇는 앞 대화(가까운 것부터 · 같은 CLI) — 앨범 뒤 채팅 타일. `conv` 가 서도 지우지 않는다 */
+  history?: string[];
+  /** 기록 속 프로듀서 구간(`history` 와 같은 규칙 · 오래된 것부터) — 그 구간만 프로듀서 채팅 꼴(깨움 알약 · Aynx 사람 말 · 앨범 표지)로 그린다 */
+  albums?: AlbumSegment[];
   /**
    * 사람이 그 타일에서 고른 CLI 권한 모드 — 없으면 사용자 CLI 설정. Claude: default · acceptEdits · plan · auto /
    * Codex: readOnly · auto(Ask) · autoReview · fullAccess. 옛 Codex `plan` 은 읽을 때 `readOnly` + `collabMode: "plan"` 이 된다.
@@ -378,6 +382,19 @@ export interface ChatTileSpec {
   seen?: { model: string; effort?: string };
 }
 
+/**
+ * 돌아온 채팅 타일 기록의 프로듀서 구간 — 시각 있는 줄은 `from`(없으면 앨범 시작) ~ `until`(채팅 타일로 바뀐 순간),
+ * 시각 없는 줄(agy)은 앞 대화 `conv` 에서 온 줄이다.
+ */
+export interface AlbumSegment {
+  runId: string;
+  /** 프로듀서 채팅 id — 앨범의 깨움 기록과 맞춘다 */
+  chat: string;
+  conv: string;
+  from?: number;
+  until?: number;
+}
+
 /** 토큰을 싣지 않는다 — 이 명세는 배치 파일 · 창 이관 · 원격 거울로 나간다 */
 export interface ProducerSpec {
   /** `pc-` + uuid — 서버 레지스트리의 열쇠 */
@@ -388,7 +405,16 @@ export interface ProducerSpec {
   studio: string;
   opened?: boolean;
   conv?: string;
+  /** 갈라 온 원본 대화 — 일반 탭의 프로듀서(`/album`)는 출발 채팅 타일의 대화라 화면이 그 기록을 위에 잇는다 */
   forkFrom?: { agent: string; conv: string };
+  /** 출발 대화보다 앞의 대화(가까운 것부터) — 출발 채팅 타일의 `history` 를 잇는다 */
+  history?: string[];
+  /** 출발 채팅 타일의 `albums` 를 잇는다(이 프로듀서는 앨범 뒤 채팅으로 바뀔 때 더한다) */
+  albums?: AlbumSegment[];
+  /** 일반 탭의 프로듀서(채팅 타일 `/album`)만 — 그 앨범. 오케스트레이션 탭의 잎은 탭 경로에서 읽는다 */
+  runId?: string;
+  /** 일반 탭의 프로듀서만 — 앨범을 연 채팅 타일의 권한 모드. 앨범 뒤 채팅이 이 값을 잇는다(마지막 고르기로 넓어지지 않게) */
+  permMode?: string;
 }
 
 /** `row` = 좌우(세로 분할선), `col` = 상하(가로 분할선) */
@@ -403,7 +429,7 @@ export interface PaneSplit {
   type: "split";
   dir: SplitDir;
   ratio: number;
-  /** 자르는 자리에 더하는 고정 px — 오케스트레이션 탭의 프로듀서 칸만 쓴다(`orchestration/orch-tab.ts` 의 `orchRoot`) */
+  /** 자르는 자리에 더하는 고정 px — 지금 이 칸을 세우는 길은 없다(배치 계산 · 거울이 읽기만 한다) */
   px?: number;
   a: PaneNode;
   b: PaneNode;
@@ -427,18 +453,4 @@ export interface TabSpec {
   root: PaneNode;
   /** 저장 · 이관하지 않는다 — 최대화된 채 복원되면 나머지 타일을 되찾을 길을 모른다 */
   zoomedPaneId?: string | null;
-  /** 오케스트레이션 탭의 표지 — 앱이 쥔 고정 배치라 다른 타일을 받지 않는다(`orchestration/orch-tab.ts`) */
-  orch?: OrchMark;
-}
-
-/** 칸을 고칠 때는 객체를 통째로 새로 단다(같은 객체를 나눠 들지 않게) */
-export interface OrchMark {
-  /** 옛 표지와 모르는 값은 라이브러리로 버린다 */
-  view?: "library" | "studio" | "new" | "album" | "track" | "artists";
-  /** 서버 문자열 그대로(열쇠) */
-  repo?: string;
-  runId?: string;
-  taskId?: string;
-  attemptId?: string;
-  fromRepo?: string;
 }

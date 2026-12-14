@@ -1,6 +1,6 @@
 //! GUI 쪽 오케스트레이션 껍데기 — Run 표 · 역할 토큰은 세션 서버에 산다(`crate::orchestration`). 명령은 전부 `async fn` 이고 몸은 서버 op 하나씩이다.
 //!
-//! - **Run 을 여는 명령은 없다** — Run 은 사람의 [새 앨범] 시작(`producer_album_start`)으로만 열린다. 검증 명령은 [새 앨범] 구성에서만 정하고
+//! - **Run 을 여는 명령은 없다** — Run 은 사람의 채팅 타일 `/album`(`producer_tile_album`)으로만 열린다. 검증 명령은 같은 저장소 지난번 앨범 값을 잇고
 //!   Run 은 시작 때 사본을 고정한다. 검증 승인 · 실패 덮어쓰기는 아래 두 명령뿐이고 MCP 에는 없다.
 //! - **조정자 토큰은 없다** — 조정자는 프로듀서 채팅 토큰에 서버 표가 붙인 역할이고 GUI 는 묶지 않는다. 타일 토큰 · 채팅 토큰 값은 Tauri 명령 ·
 //!   프런트 · 로그로 가지 않는다(시험 `tile_token_never_reaches_frontend` · `chat_token_never_reaches_frontend`).
@@ -175,21 +175,33 @@ fn merge_gate() -> Result<(), String> {
     Ok(())
 }
 
-/// 저장소를 바꾸지 않는다.
+/// 저장소를 바꾸지 않는다. `export_first` = 아직 내보내지 않았으면 내보낼 셈으로 검사(중단된 앨범의 ▶|).
 #[tauri::command]
-pub async fn orchestration_merge_preview(run_id: String) -> Result<Value, String> {
+pub async fn orchestration_merge_preview(run_id: String, export_first: Option<bool>) -> Result<Value, String> {
     merge_gate()?;
-    ocall(Grade::Read, "orchestration_merge_preview", json!({ "runId": run_id })).await
+    ocall(Grade::Read, "orchestration_merge_preview", json!({ "runId": run_id, "exportFirst": export_first.unwrap_or(false) })).await
 }
 
-/// [병합] — main 병합은 사람만(원격은 재확인). 창에서 본 값과 다르면 하지 않는다.
+/// [병합] — main 병합은 사람만(원격은 재확인). 창에서 본 값과 다르면 하지 않는다. `export_first` 면 내보내기부터 같은 op 안에서.
 #[tauri::command]
-pub async fn orchestration_merge(run_id: String, expect_head: String, expect_target: String) -> Result<Value, String> {
+pub async fn orchestration_merge(
+    run_id: String,
+    expect_head: String,
+    expect_target: String,
+    cleanup: Option<bool>,
+    export_first: Option<bool>,
+) -> Result<Value, String> {
     merge_gate()?;
     ocall(
         Grade::Write,
         "orchestration_merge",
-        json!({ "runId": run_id, "expectHead": expect_head, "expectTarget": expect_target }),
+        json!({
+            "runId": run_id,
+            "expectHead": expect_head,
+            "expectTarget": expect_target,
+            "cleanup": cleanup.unwrap_or(false),
+            "exportFirst": export_first.unwrap_or(false),
+        }),
     )
     .await
 }
@@ -232,20 +244,27 @@ pub async fn orchestration_cleanup_preview(run_id: String) -> Result<Value, Stri
     ocall(Grade::Read, "orchestration_cleanup_preview", json!({ "runId": run_id })).await
 }
 
-/// [정리] — 사람만.
+/// [정리] · [앨범 버리기](`discard`) — 사람만.
 #[tauri::command]
 pub async fn orchestration_cleanup(
     run_id: String,
     worktrees: Vec<String>,
     refs: Vec<String>,
     delete_branches: bool,
+    discard: Option<bool>,
 ) -> Result<Value, String> {
     ocall(
         Grade::Write,
         "orchestration_cleanup",
-        json!({ "runId": run_id, "worktrees": worktrees, "refs": refs, "deleteBranches": delete_branches }),
+        json!({ "runId": run_id, "worktrees": worktrees, "refs": refs, "deleteBranches": delete_branches, "discard": discard.unwrap_or(false) }),
     )
     .await
+}
+
+/// 끝난 앨범 자리의 채팅 타일이 새 id 로 선 대화를 장부에 적는다 — 지난 대화 목록 표시용(권한이 아니다 · MCP 길 없음).
+#[tauri::command]
+pub async fn orchestration_note_chat_conv(run_id: String, conv: String) -> Result<Value, String> {
+    ocall(Grade::Write, "orchestration_note_chat_conv", json!({ "runId": run_id, "conv": conv })).await
 }
 
 /// [그래도 지우기] — 사람만.

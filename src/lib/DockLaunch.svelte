@@ -3,7 +3,6 @@
   import HostIcon from "$lib/HostIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import { dockRunPulse } from "$lib/app/orch-pulse.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { runAfterClose, runOnMenu } from "$lib/browser/menu-runner";
   import { placeFlyout, type RectLike } from "$lib/menu-flyout";
@@ -28,7 +27,7 @@
    * 셸 메뉴 · 백드롭은 독 안의 DOM 이다 — 밖이면 독의 바깥 누르기 감지가 메뉴 줄을 누르는 순간 독을 접는다. 독이 쉬는 동안
    * `transform` 이 없고 흐림은 `::before` 에만 걸려(`theme.css`) 안쪽 `fixed` 의 기준은 창 그대로다.
    * 채팅 모양 설정이 켜지면 AI 칸(Claude Code · Codex · Antigravity)의 누르기는 `[ai] launch_form` 모양 · 우클릭 = 두 모양 메뉴 — 꺼지면 터미널만.
-   * 줄마다 따로 잡는 격자다(`launchLayout`): 1줄 = 셸 + 로컬 파일 · 브라우저 · 잠자기 방지, 2줄 = AI 칸 + 지난 대화 · 오케스트레이션.
+   * 줄마다 따로 잡는 격자다(`launchLayout`): 1줄 = 셸 + 로컬 파일 · 브라우저 · 잠자기 방지, 2줄 = AI 칸 + 지난 대화.
    * 아이콘은 줄 오른쪽 끝에 붙고, 셸 칸이 아이콘 칸보다 좁아지는 좁은 독은 아이콘을 두 열로 쌓는다.
    * AI 칸이 셋 이상이면 2줄 한 줄에 같은 폭 — 이름이 다 안 들어가면 배지만, 배지도 안 들어가면 한 줄에 둘.
    */
@@ -81,7 +80,7 @@
 
   /** 1줄 아이콘 — 있는 것만 센다(빠지면 셸 칸이 넓어진다). 원격 창의 브라우저 칸은 빈 타일을 연다(원격 창에서는 로컬 서버 보기 시작 화면) */
   const topKeys = $derived(["localfs", "web", ...(keepAwakeSupported() ? ["keep-awake"] : [])]);
-  const BOTTOM_KEYS = ["folder-conversations", "orchestration-start"];
+  const BOTTOM_KEYS = ["folder-conversations"];
   const iconKeys = $derived([...topKeys, ...BOTTOM_KEYS]);
   /** 1줄 전체 폭을 잰다 — 독 폭만 따르고 칸 배치와 무관해 되먹임이 없다 */
   let rowWidth = $state<number | undefined>(undefined);
@@ -242,10 +241,6 @@
   const shellTitle = $derived(`${shellTip}\n${shellHint}`);
   const shellAria = $derived(`${shellTip} — ${shellHint}`);
   const convTip = $derived(tip(t("settings.keybinding.folder-conversations"), "folder-conversations"));
-  const orchPulse = $derived(dockRunPulse());
-  const orchTip = $derived(
-    orchPulse.live > 0 ? `${t("orch.palette.board")} · ${t("orch.dock.live", { n: orchPulse.live })}` : t("orch.palette.board"),
-  );
   const filesName = $derived(t("app.dock.launch.localfs"));
   const filesTip = $derived(tip(filesName, "open-localfs"));
   const webTip = $derived(tip(t("commands.palette.action.openWeb"), "open-web"));
@@ -253,7 +248,7 @@
   const awakeTip = $derived(t(keepAwakeOn() ? "app.keepAwake.on" : "app.keepAwake.off"));
 </script>
 
-<!-- 아이콘 칸은 `layout.icons` 가 정한 줄에 선다 — 좁은 독(`stacked`)은 잠자기 방지 · 오케스트레이션이 아랫줄로 내려간다 -->
+<!-- 아이콘 칸은 `layout.icons` 가 정한 줄에 선다 — 좁은 독(`stacked`)은 잠자기 방지가 아랫줄로 내려간다 -->
 {#snippet iconTiles(row: number)}
   {#each iconKeys as key, j (key)}
     {@const at = layout.icons[j]}
@@ -278,16 +273,6 @@
         <button type="button" class="tile icon" data-launch="folder-conversations" title={convTip} aria-label={convTip}
           onclick={() => act("folder-conversations")} style:grid-column={gridColumn(at)}>
           <span class="ico"><UiIcon name="conversations" size={ICON_PX} /></span>
-        </button>
-      {:else if key === "orchestration-start"}
-        <!-- 칸 id 는 저장된 배치 때문에 `orchestration-start` 그대로 — 누르면 `orchestration-board` -->
-        <button type="button" class="tile icon" data-launch="orchestration-start" title={orchTip} aria-label={orchTip}
-          onclick={() => act("orchestration-board")} style:grid-column={gridColumn(at)}>
-          <!-- 로고는 헤드폰 그대로 — 상태로 바꾸지 않는다(사용자 결정). 상태는 개수 배지만 -->
-          <span class="ico"><UiIcon name="orchestra" size={ICON_PX} /></span>
-          {#if orchPulse.live > 0}
-            <span class="orch-badge" class:attention={orchPulse.attention} data-orch-badge={orchPulse.live} aria-hidden="true">{orchPulse.live}</span>
-          {/if}
         </button>
       {/if}
     {/if}
@@ -399,7 +384,6 @@
 
   .tile {
     --tile-face: var(--control-tile-bg);
-    /* `.orch-badge` 가 기댄다 */
     position: relative;
     box-sizing: border-box;
     min-width: 0;
@@ -491,28 +475,6 @@
 
   .tile.on:hover {
     --tile-face: var(--control-on-bg-hover);
-  }
-
-  .orch-badge {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    box-sizing: border-box;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--on-accent, #fff);
-    font-size: 10.5px;
-    font-weight: 700;
-    line-height: 16px;
-    text-align: center;
-    pointer-events: none;
-  }
-  .orch-badge.attention {
-    background: var(--warn);
-    color: #1b1300;
   }
 
   .tile.on .ico {

@@ -6,17 +6,20 @@
   import { projectAtRepo } from "$lib/app/orchestration.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { Project } from "$lib/projects";
-  import { ALBUM_GRAPH_MAIN_LIMIT, albumBranches, albumGraph, albumRowPicked, pickedScope, type CleanupPreview } from "$lib/orchestration/model";
+  import { ALBUM_GRAPH_MAIN_LIMIT, albumBranchFate, albumBranches, albumGraph, albumRowPicked, pickedScope, type CleanupPreview } from "$lib/orchestration/model";
 
   let {
     repo,
     clean,
     picked,
+    deleteBranches,
     onclose,
   }: {
     repo: string;
     clean: CleanupPreview;
     picked: string[];
+    /** 창의 "트랙 브랜치도 함께 지우기" */
+    deleteBranches: boolean;
     onclose: () => void;
   } = $props();
 
@@ -35,7 +38,7 @@
   const rows = $derived(graph ? buildRows(graph, new Set()) : []);
   /** 이미 정리된 앨범은 브랜치가 재료에 없다 — main 줄기만 그리지 않고 안내한다 */
   const hasBranches = $derived(rows.some((r) => r.lane === 1));
-  const scope = $derived(pickedScope(clean.worktrees, picked));
+  const scope = $derived(pickedScope(clean.worktrees, picked, deleteBranches));
 
   function subOf(r: GraphRow): string | null {
     if (r.branch && r.branch === clean.exportBranch) return t("orch.cleanup.graph.exported");
@@ -50,7 +53,9 @@
 
   onMount(() => {
     let alive = true;
-    void readCommitGraph({ host: null, path: repo }, ALBUM_GRAPH_MAIN_LIMIT).then((r) => {
+    // 그 앨범 것만 읽는다 — 전체를 읽으면 브랜치마다 병합 판정이 돌아 수십 초 걸린다
+    const scope = { branches: albumBranches(clean), worktrees: clean.worktrees.map((w) => w.path) };
+    void readCommitGraph({ host: null, path: repo }, ALBUM_GRAPH_MAIN_LIMIT, scope).then((r) => {
       if (alive) read = r;
     });
     void projectAtRepo(repo).then((p) => {
@@ -62,8 +67,10 @@
   });
 </script>
 
-{#snippet gone(r: GraphRow)}
-  {#if albumRowPicked(r, scope)}<span class="gone">{t("orch.cleanup.graph.gone")}</span>{/if}
+{#snippet fateMark(r: GraphRow)}
+  {@const fate = albumBranchFate(r, scope)}
+  {#if fate === "gone"}<span class="gone" data-cleanup-graph-fate="gone">{t("orch.cleanup.graph.gone")}</span>
+  {:else if fate === "kept"}<span class="kept" data-cleanup-graph-fate="kept">{t("orch.cleanup.graph.kept")}</span>{/if}
 {/snippet}
 
 <figure class="graph branch-tones" data-cleanup-graph={read.state}>
@@ -72,13 +79,16 @@
   {:else if rows.length === 0}
     <p class="note" data-cleanup-graph-note="failed">{t("orch.cleanup.graph.failed")}</p>
   {:else if !hasBranches}
-    <p class="note" data-cleanup-graph-note="none">{t("orch.cleanup.graph.none")}</p>
+    <!-- 미리 보기의 작업 폴더 줄은 지운 것까지 남는다 — 줄이 하나도 없으면 처음부터 트랙 브랜치가 없었다 -->
+    {@const never = clean.worktrees.length === 0}
+    <p class="note" data-cleanup-graph-note={never ? "no-tracks" : "none"}>{t(never ? "orch.cleanup.graph.noTracks" : "orch.cleanup.graph.none")}</p>
   {:else}
     <div class="rows" role="group" aria-label={t("orch.cleanup.graph.aria")}>
       {#each rows as r (r.key)}
-        <div class="row tone-{r.tone}" class:skip={r.kind === "skip"} class:picked={albumRowPicked(r, scope)} data-cleanup-graph-row={r.key}
+        <div class="row tone-{r.tone}" class:skip={r.kind === "skip"} class:picked={albumRowPicked(r, scope)}
+          class:gone-row={albumBranchFate(r, scope) === "gone"} data-cleanup-graph-row={r.key}
           data-picked={albumRowPicked(r, scope) ? "" : undefined}>
-          <BranchRowCells row={r} merge={rowIsMerge(graph, r)} sub={subOf} after={gone} />
+          <BranchRowCells row={r} merge={rowIsMerge(graph, r)} sub={subOf} after={fateMark} />
           <span class="msg" class:dim={r.kind !== "commit" && r.kind !== "main" ? true : rowIsMerge(graph, r)}>{rowMessage(graph, r, t)}</span>
         </div>
       {/each}
@@ -152,8 +162,9 @@
     stroke-linecap: butt;
   }
 
-  .row.picked .msg,
-  .row.picked :global(.bn) {
+  /* 점선은 지울 작업 폴더 · 취소선은 실제로 지울 브랜치에만(남는 브랜치는 "브랜치 남음") */
+  .row.gone-row .msg,
+  .row.gone-row :global(.bn) {
     text-decoration: line-through;
     opacity: 0.7;
   }
@@ -162,6 +173,17 @@
     flex: none;
     font-size: 11px;
     color: var(--fg-2);
+  }
+
+  .kept {
+    flex: none;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fg-2) var(--chip-tint), transparent);
+    font-size: 11px;
+    line-height: 18px;
+    color: var(--fg-2);
+    white-space: nowrap;
   }
 
   figcaption {

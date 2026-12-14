@@ -364,22 +364,6 @@ if (REAL) {
   check(closes === 0, `세션을 닫지 않았다 (${closes})`);
 }
 
-// ── 13. 오케스트레이션 탭(앱이 쥔 고정 배치) — 끌 수도 놓을 수도 없다 ─────────────────
-{
-  await closeSheet();
-  await ev(`(async () => (await ${importApp("app/orchestration.svelte.ts")}).openOrchHome())()`);
-  await sleep(700);
-  const orchPane = JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; const s = await ${sessMod}; const t = w.residentWindowTabs().find(x => !!x.orch); return JSON.stringify(t ? s.listPanes(t.root)[0].id : null); })()`));
-  check(orchPane !== null, "오케스트레이션 탭이 섰다");
-  await ev(`(async () => (await ${tabsMod}).selectTab(${JSON.stringify(V.tab)}))()`);
-  await sleep(300);
-  await openSheet();
-  check((await ev(`${cellT(orchPane)}.getAttribute('draggable')`)) === null, "오케스트레이션 탭 칸은 끌 수 없다");
-  r = await drag(cellSel(B), cellT(orchPane), { fx: 0.05 });
-  check(r.accepted === false, "오케스트레이션 탭 칸은 받지 않는다");
-  check(tabHolding(await state(), B).id !== undefined && (await ev(`(async () => { const w = await ${tabsMod}; const s = await ${sessMod}; const t = w.residentWindowTabs().find(x => !!x.orch); return s.listPanes(t.root).some(p => p.id === '${B}'); })()`)) === false, "오케스트레이션 탭 배치 그대로");
-}
-
 // ── 14. 진짜 마우스 입력 — 브라우저가 칸에서 끌기를 시작하는가 ─────────────────────
 await send("Input.setInterceptDrags", { enabled: true });
 const center = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return JSON.stringify({ x: b.left + b.width / 2, y: b.top + b.height / 2, l: b.left, w: b.width, h: b.height, t: b.top }); })()`).then(JSON.parse);

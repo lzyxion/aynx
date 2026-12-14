@@ -24,7 +24,9 @@ export type AynxAction =
   | "mcpStatus"
   | "review"
   | "goal"
-  | "fast";
+  | "fast"
+  /** 이 타일을 프로듀서로 바꾸고 앨범을 연다 — 로컬 Claude · Codex 타일만(`SlashOpts.album`) */
+  | "album";
 export type SlashGroup = "aynx" | "builtin" | "skill" | "command" | "terminal";
 
 export interface SlashEntry {
@@ -95,6 +97,7 @@ export const CLAUDE_SLASH: SlashTable = Object.freeze({
     // 인자(`/rewind 3`)는 버린다 — 늘 고르기 메뉴를 연다
     act("rewind", "rewind", "checkpoint"),
     act("mcp", "mcpStatus"),
+    act("album", "album"),
   ]),
   terminal: Object.freeze([
     row("config", "settings"),
@@ -148,6 +151,7 @@ export const CODEX_SLASH: SlashTable = Object.freeze({
     act("goal", "goal"),
     act("mcp", "mcpStatus"),
     act("fast", "fast"),
+    act("album", "album"),
   ]),
   terminal: Object.freeze([
     row("init"),
@@ -176,6 +180,7 @@ export const AGY_SLASH: SlashTable = Object.freeze({
     act("compact", "compact"),
     act("copy", "copyHint"),
     act("diff", "diffHint"),
+    act("album", "album"),
   ]),
   terminal: Object.freeze([
     row("config", "settings"),
@@ -199,6 +204,16 @@ export const AGY_SLASH: SlashTable = Object.freeze({
   hidden: Object.freeze([]),
   argsTerminal: Object.freeze([]),
 });
+
+/** 타일마다 다른 줄 — `album` 은 로컬 채팅 타일(메인 PC 창)에서만 보이고 갈린다 */
+export interface SlashOpts {
+  album?: boolean;
+}
+
+/** 이 타일에 없는 aynx 줄 */
+function rowOff(r: AynxRow, opts: SlashOpts): boolean {
+  return r.action === "album" && opts.album !== true;
+}
 
 const GROUP_ORDER: readonly SlashGroup[] = ["aynx", "builtin", "skill", "command", "terminal"];
 const NAME_RE = /^[A-Za-z0-9._:-]{1,96}$/;
@@ -245,11 +260,12 @@ function cleanAliases(v: unknown): string[] {
 const blank = { insert: "", description: "", hint: "", action: null, skill: false, word: null, typed: false } as const;
 
 /** (b) 줄은 CLI 목록에 없어도 늘 · (c) 는 CLI 목록에 있으면 늘, 목록에 없는 고정 이름은 `typed` · 숨김은 빼고 · Claude 목록이 없으면 고정 (a) 줄 */
-export function slashEntries(cli: ChatTileCli, cmds: ChatTileCommands | null): SlashEntry[] {
+export function slashEntries(cli: ChatTileCli, cmds: ChatTileCommands | null, opts: SlashOpts = {}): SlashEntry[] {
   const t = tableOf(cli);
   const list = Array.isArray(cmds?.commands) ? cmds.commands.filter((c) => c && typeof c.name === "string" && NAME_RE.test(c.name)) : [];
-  const out: SlashEntry[] = t.aynx.map((r) => ({ ...blank, name: r.name, aliases: [...r.aliases], group: "aynx", cls: "aynx", action: r.action, word: r.word }));
-  const seen = new Set<string>(t.aynx.flatMap(namesOf));
+  const rows = t.aynx.filter((r) => !rowOff(r, opts));
+  const out: SlashEntry[] = rows.map((r) => ({ ...blank, name: r.name, aliases: [...r.aliases], group: "aynx", cls: "aynx", action: r.action, word: r.word }));
+  const seen = new Set<string>(rows.flatMap(namesOf));
   const terminalRow = (name: string, aliases: string[], typed: boolean): SlashEntry => ({ ...blank, name, aliases, group: "terminal", cls: "terminal", typed });
   const fixedRows = () => {
     for (const r of t.terminal) {
@@ -386,7 +402,7 @@ export function slashEnterSends(rows: readonly SlashEntry[], at: number, query: 
  * 보내기 직전 — 첫 낱말 전체가 `/이름`(`[A-Za-z0-9._:-]`)일 때만 보고, 정확히 같은 이름(별칭 포함 · 대소문자 무시)만 가른다.
  * 경로 같은 `/etc/hosts` · 목록에 없는 `/x` 는 "send". 고정 표가 `entries` 보다 먼저다.
  */
-export function slashIntent(cli: ChatTileCli, text: string, entries: readonly SlashEntry[]): SlashIntent {
+export function slashIntent(cli: ChatTileCli, text: string, entries: readonly SlashEntry[], opts: SlashOpts = {}): SlashIntent {
   // 앞 빈칸을 CLI 가 걷어 명령으로 받을 수 있다 — 막는 쪽으로 본다
   const m = /^\/([A-Za-z0-9._:-]+)(?=\s|$)/.exec(text.trimStart());
   if (!m) return { kind: "send" };
@@ -394,7 +410,9 @@ export function slashIntent(cli: ChatTileCli, text: string, entries: readonly Sl
   const t = tableOf(cli);
   if (isHidden(t, typed)) return { kind: "send" };
   const args = text.trimStart().slice(m[0].length).trim();
-  const a = aynxRow(t, typed);
+  const found = aynxRow(t, typed);
+  // 이 타일에 없는 aynx 줄은 표에 없는 이름처럼 — CLI 목록을 본다
+  const a = found && !rowOff(found, opts) ? found : null;
   if (a) {
     if (cli === "codex" && a.action === "compact") return { kind: "compact" };
     // Antigravity `/compact` 는 압축 op, `/compact <글>` 은 압축 뒤 그 글을 이어서 보내므로 글로 보낸다

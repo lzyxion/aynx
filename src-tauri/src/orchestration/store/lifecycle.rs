@@ -101,7 +101,7 @@ impl Orchestration {
                 integration,
                 hold: None,
                 jobs: Vec::new(),
-                // 검증 명령은 사람만 정한다 — Run 을 세울 때 한 번 고정되고 도중에 바꾸는 길이 없다.
+                // 검증 명령은 사람만 정한다 — Run 을 세울 때 사본이 되고, 바꾸는 길은 첫 검증 전의 [앨범 권한] 하나다(`album_change.rs`).
                 verify: s.verify,
                 // 옛 파일 호환 칸 — 새 Run 은 쓰지 않는다.
                 require_review: None,
@@ -114,10 +114,16 @@ impl Orchestration {
                 }),
                 // 귀속은 아래 색인과 같은 잠금에서 선다.
                 producers: human.map(|(_, seat)| vec![seat.chat.clone()]).unwrap_or_default(),
+                producer_convs: Vec::new(),
+                chat_convs: Vec::new(),
+                discarded_at: None,
+                auto_cleanup_off: false,
                 wakes: Vec::new(),
                 wake_handled_to: 0,
                 archived_at: None,
                 merge: None,
+                worker_approvals: Vec::new(),
+                album_allows: Vec::new(),
             };
             #[cfg(test)]
             if run.album.is_none() { run.album = test_album; if let (Some(a),Some(v))=(&mut run.album,&run.verify) { a.verify_auto=v.auto_run; } }

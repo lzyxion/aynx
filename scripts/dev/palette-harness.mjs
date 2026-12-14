@@ -85,6 +85,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     reap_window_sessions: null, vault_status: 'none', vault_list: [],
     mcp_status: { clis: [] }, session_logs_dir: 'C:\\\\logs',
     'plugin:notification|is_permission_granted': true,
+    orchestration_snapshot: [],
   };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' }, windows: [{ label: 'main' }], webviews: [{ label: 'main', windowLabel: 'main' }] },
@@ -326,6 +327,14 @@ check((await selLabel()) === "Beta terminal plan" && k2 !== null && !k2.includes
 await key("Enter", ALT, "Enter"); await sleep(1000);
 const l2 = JSON.parse(await ev(`JSON.stringify(window.__launch)`));
 check(l2.length === 1 && l2[0].id === cid(2) && l2[0].mode === "resume" && JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`)).length === 1, `C2 Alt+Enter = 재개(터미널) (${JSON.stringify(l2)})`);
+// D 남은 앨범 작업 폴더 정리 — 설정 › 아티스트의 줄을 걷고 팔레트 항목으로(남은 것이 없으면 토스트만 · 창 없음)
+await ev(`document.activeElement?.blur()`); await sleep(200);
+await openPalette(); await ev(`${P}.querySelector('input').focus()`); await type("남은 앨범"); await sleep(400);
+const leftRow = await ev(`(() => { const r = ${P}.querySelectorAll('[data-action="album-leftover-cleanup"]'); return r.length === 1 ? r[0].textContent.trim() : r.length; })()`);
+check(typeof leftRow === "string" && leftRow.includes("남은 앨범 작업 폴더 정리…"), `D 팔레트 항목 "남은 앨범 작업 폴더 정리…" (${leftRow})`);
+await key("Enter", 0, "Enter"); await sleep(800);
+const leftToast = await ev(`[...document.querySelectorAll('.toasts .toast')].map((x) => x.textContent.trim()).join(' | ')`);
+check(!(await ev(`!!${P}`)) && leftToast.includes("남은 작업 폴더가 없습니다") && !(await ev(`!!document.querySelector('[data-run-cleanup]')`)), `D 남은 것이 없으면 토스트만 (${leftToast})`);
 // 끝 — 만든 탭을 걷고 빈 탭 하나
 await ev(`(async () => { const w = await ${tabsMod}; const s = await ${importApp("lib/session.ts")}; for (const t of [...w.currentWorkspaceTabs()]) w.closeTab(t.id); w.openTab(s.newTab()); })()`); await sleep(400);
 

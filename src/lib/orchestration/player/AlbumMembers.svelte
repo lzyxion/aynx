@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { ArtistProfile } from "../artist-form";
-  import type { AlbumAccept, AlbumMemberInput } from "../album-draft";
+  import type { AlbumAccept, AlbumMemberInput } from "../album-config";
   import type { AlbumConfigView } from "../album-permissions";
   import ArtistAvatar from "./ArtistAvatar.svelte";
   import { modelLabel } from "$lib/model-order";
@@ -12,11 +12,11 @@
     /** 되돌림 한도 칸을 여기서 그린다 */
     rework?: boolean; onchange?: () => void; status?: (id: string) => string;
   } = $props();
-  let commandDrafts = $state<Record<string, string>>({});
-  let editing = $state<string | null>(null);
   const GRADES = ["read", "edit", "full"] as const;
   const gradeKey = (grade: string) => grade === "read" ? "orch.new.grade.read" : grade === "edit" ? "orch.config.perm.edit" : "orch.config.perm.full";
-  const cliName = (cli: string) => cli === "claude" ? "Claude" : cli === "codex" ? "Codex" : cli;
+  const cliName = (cli: string) => cli === "claude" ? "Claude" : cli === "codex" ? "Codex" : cli === "agy" ? "Antigravity" : cli;
+  /** agy 에는 샌드박스가 없어 전부 자동을 주지 않는다(서버 `album::pick_role` 도 거절) */
+  const noFull = (a: ArtistProfile | undefined, grade: string) => grade === "full" && a?.cli === "agy";
   const meta = (a: ArtistProfile | undefined) => a ? [cliName(a.cli), modelLabel(a.model ?? ""), t(a.kind === "judge" ? "orch.kind.judge" : "orch.kind.write")].filter(Boolean).join(" · ") : "";
   const data = (name: string, value: string | boolean = "") => ({ [`data-${tag}-${name}`]: value });
   function toggle(id: string) {
@@ -25,19 +25,12 @@
       accept.require = accept.require.filter((r) => r.role !== id);
     } else {
       const judge = artists.find((a) => a.id === id)?.kind === "judge";
-      members = [...members, { artist: id, grade: judge ? "read" : "edit", allowedCommands: [] }];
+      members = [...members, { artist: id, grade: judge ? "read" : "edit" }];
       if (judge) accept.require = [...accept.require, { role: id, passes: 1 }];
       adding = false;
     }
     onchange();
   }
-  function addCommand(id: string) {
-    const member = members.find((m) => m.artist === id);
-    const text = commandDrafts[id]?.trim();
-    commandDrafts[id] = "";
-    if (member && text && !member.allowedCommands.includes(text)) { member.allowedCommands = [...member.allowedCommands, text]; onchange(); }
-  }
-  function focusOnMount(node: HTMLInputElement) { node.focus(); }
 </script>
 
 <div class="members" {...data("members")}>
@@ -46,7 +39,7 @@
     {@const name = a?.name ?? original?.members.find((o) => o.artist === m.artist)?.name ?? m.artist}
     {@const before = original?.members.find((o) => o.artist === m.artist)}
     {@const passes = accept.require.find((r) => r.role === m.artist)?.passes ?? 0}
-    {@const changed = !!original && (JSON.stringify(before && { artist: before.artist, grade: before.grade, allowedCommands: before.allowedCommands }) !== JSON.stringify(m) || original.accept.require.find((r) => r.role === m.artist)?.passes !== accept.require.find((r) => r.role === m.artist)?.passes)}
+    {@const changed = !!original && (before?.grade !== m.grade || original.accept.require.find((r) => r.role === m.artist)?.passes !== accept.require.find((r) => r.role === m.artist)?.passes)}
     {@const judge = a?.kind === "judge"}
     <div class="member" class:changed class:judge {...data("member", m.artist)} data-perm-changed={changed ? "" : undefined}>
       <span class="av"><ArtistAvatar cli={a?.cli ?? ""} profile={a} size={40} /></span>
@@ -55,23 +48,7 @@
           {#if changed}<span class="state change">{before ? before.grade !== m.grade ? `${t(gradeKey(before.grade))} → ${t(gradeKey(m.grade))}` : t("orch.perm.modified") : t("orch.perm.added")}</span>
           {:else if status(m.artist)}<span class="state">{status(m.artist)}</span>{/if}
         </div>
-        {#if judge}
-          <span class="sub">{t("orch.new.judge")}</span>
-        {:else if a?.cli === "codex" && !m.allowedCommands.length}
-          <span class="sub" title={t("orch.new.codexCommands")}>{t("orch.new.noCommands")}</span>
-        {:else}
-          <div class="cmds">
-            {#each m.allowedCommands as cmd}<button type="button" class="cmd" title={t("orch.new.removeCommand")} aria-label={`${t("orch.new.removeCommand")}: ${cmd}`} onclick={() => { m.allowedCommands = m.allowedCommands.filter((s) => s !== cmd); onchange(); }}>{cmd}<span class="x" aria-hidden="true">×</span></button>{/each}
-            {#if editing === m.artist}
-              <input class="cmd-input" aria-label={t("orch.new.commands")} placeholder={t("orch.new.commands")} {...data("command", m.artist)} bind:value={commandDrafts[m.artist]} use:focusOnMount
-                onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCommand(m.artist); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); commandDrafts[m.artist] = ""; editing = null; } }}
-                onblur={() => { addCommand(m.artist); editing = null; }} />
-            {:else}
-              <button type="button" class="cmd add" {...data("command-add", m.artist)} onclick={() => (editing = m.artist)}>{t("orch.new.addCommand")}</button>
-            {/if}
-            {#if a?.cli === "codex"}<span class="sub">{t("orch.new.codexCommands")}</span>{/if}
-          </div>
-        {/if}
+        {#if judge}<span class="sub">{t("orch.new.judge")}</span>{/if}
       </div>
       <div class="ctl">
         {#if judge}
@@ -79,7 +56,7 @@
             oninput={(e) => { const n = Number(e.currentTarget.value); accept.require = [...accept.require.filter((r) => r.role !== m.artist), ...(n ? [{ role: m.artist, passes: n }] : [])]; onchange(); }} /><span>{t("orch.new.passes.after")}</span></label>
         {:else}
           <div class="seg" role="group" aria-label={t("orch.new.permission")}>
-            {#each GRADES as grade}<button type="button" aria-pressed={m.grade === grade} {...data("grade", grade)} onclick={() => { m.grade = grade; onchange(); }}>{t(gradeKey(grade))}</button>{/each}
+            {#each GRADES as grade}<button type="button" aria-pressed={m.grade === grade} {...data("grade", grade)} disabled={noFull(a, grade) && m.grade !== grade} title={noFull(a, grade) ? t("orch.config.perm.full.agyNo") : undefined} onclick={() => { m.grade = grade; onchange(); }}>{t(gradeKey(grade))}</button>{/each}
           </div>
         {/if}
       </div>
@@ -113,12 +90,6 @@
   .meta, .sub { font-size: var(--t-xs); color: var(--fg-3); overflow-wrap: anywhere; }
   .state { margin-left: auto; font-size: var(--t-xs); color: var(--fg-3); }
   .state.change { color: var(--warn); font-weight: 600; }
-  .cmds { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-  .cmd { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid transparent; border-radius: 999px; background: var(--control-bg); color: var(--fg-1); font-family: var(--font-mono); font-size: 11px; cursor: pointer; }
-  .cmd .x { color: var(--fg-3); }
-  .cmd:hover { background: var(--control-bg-hover); }
-  .cmd.add { background: transparent; border: 1px dashed var(--line-strong); color: var(--fg-2); font-family: var(--font-ui); }
-  .cmd-input { width: 180px; max-width: 100%; height: 22px; padding: 0 10px; border: 1px solid var(--focus-border); border-radius: 999px; background: var(--surface-field); color: var(--fg-1); font-family: var(--font-mono); font-size: 11px; outline: none; }
   .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface-field); }
   .seg button { padding: 4px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-2); font: inherit; font-size: var(--t-xs); white-space: nowrap; cursor: pointer; }
   .seg button:hover { background: var(--control-ghost-hover); }
@@ -126,7 +97,7 @@
   .seg button:disabled { cursor: default; opacity: .5; }
   .passes { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--fg-2); white-space: nowrap; }
   .passes input, .rework input { width: 46px; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-field); color: var(--fg-1); font: inherit; font-weight: 700; text-align: center; outline: none; }
-  .passes input:focus, .rework input:focus, .cmd-input:focus { border-color: var(--focus-border); }
+  .passes input:focus, .rework input:focus { border-color: var(--focus-border); }
   .changed { background: var(--warn-soft); box-shadow: inset 0 0 0 1px var(--warn); }
   .member.changed .seg button[aria-pressed="true"] { background: var(--warn); color: var(--bg-base); font-weight: 700; }
   .removed { margin: 0; padding: 8px 12px; border-radius: var(--radius-md); font-size: var(--t-xs); color: var(--fg-2); }

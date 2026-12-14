@@ -197,11 +197,14 @@ fn worker_preallow_includes_commit_changes() {
         append_file: None,
         developer_instructions: None,
         prompt: "[x]",
+        perm: Default::default(),
     };
     let claude = super::turn::turn_argv(&base(WorkerCli::Claude));
-    let dash = claude.iter().position(|a| a == "--").unwrap();
+    // 스트림 턴 — `--` · argv 프롬프트가 없고 `--allowedTools` 가 끝에 선다(지시는 stdin)
+    assert!(!claude.iter().any(|a| a == "--"));
+    let allowed = claude.iter().position(|a| a == "--allowedTools").unwrap();
     let at = claude.iter().position(|a| a == "mcp__aynx-sessions-dev__commit_changes").expect("Claude --allowedTools");
-    assert!(at < dash);
+    assert!(at > allowed);
     let codex = super::turn::turn_argv(&base(WorkerCli::Codex));
     assert!(codex.contains(&"mcp_servers.aynx-sessions-dev.tools.commit_changes.approval_mode='approve'".to_string()));
     // 첫 지시 안내문 — commit_changes 로 커밋한 뒤 report_done.

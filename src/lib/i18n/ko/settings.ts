@@ -142,6 +142,11 @@ export const settings = {
   "nav.templates": "템플릿",
   "nav.triggers": "트리거",
   "nav.ai": "AI 에이전트",
+  "nav.artists": "아티스트",
+  "artists.lead": "채팅 타일에서 /album @이름 으로 부르는 에이전트입니다. 무엇을 해도 되는지는 앨범을 연 채팅 타일의 모드 칩을 따릅니다.",
+  "artists.list.aria": "아티스트 목록",
+  "artists.modelEffort": "모델 · 강도",
+  "artists.row.edit.aria": "{name} 편집",
   "nav.mcp": "MCP",
   "nav.notifications": "알림",
   "nav.automation": "자동 승인",
@@ -1535,7 +1540,7 @@ export const settings = {
   "automation.bundle.git.name": "Git 조회",
   "automation.bundle.git.description": "status·log·diff·show·blame·ls-files·shortlog·branch·tag·remote 조회 (브랜치·태그·원격 바꾸기 없음)",
   "automation.bundle.gitfetch.name": "Git 갱신",
-  "automation.bundle.gitfetch.description": "git fetch — 원격 이름 하나까지, 작업 트리는 그대로",
+  "automation.bundle.gitfetch.description": "git fetch — 원격 이름 하나까지, 체크아웃한 파일은 그대로",
   // 서브커맨드가 여럿인 명령(systemctl·apt) — 흐린 글자로 목록.
   "automation.rule.subs": "{items} 만",
   // 규칙의 인자 제약 — 칩 안 흐린 글자(docs/log/2026-10-05-auto-approve-args.md). {items} 는 ` · ` 로 이은 목록

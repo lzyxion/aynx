@@ -23,6 +23,7 @@
 //!   `[conversation-folder-missing]`). 갈라 오기라 원본 파일 · 도는 타일은 그대로다. 경로는 어디에도 저장하지 않는다.
 //! - 타일의 대화를 그냥 이어 가는 길은 없다 — Claude 는 쓰기 잠금이 없어 도는 타일과 한 파일에 둘이 쓰면 대화가 갈라진다.
 //! - 채팅 타일 표에 있는 대화의 `resume` 은 `[conversation-in-chat-tile]` — 장부가 아니라 두 표를 맞대 본다(채팅 타일도 반대로 거절한다).
+//!   산 앨범의 프로듀서가 쥔 대화는 `[conversation-in-use]`(채팅 타일도 같다).
 //!
 //! ## stdin — 사람의 글과 사람의 결정뿐
 //!
@@ -1002,6 +1003,10 @@ fn op_open(b: OpenBody, conn: u64) -> Result<Value, WireError> {
         });
         if !held && super::chat_tile::holds_conversation(cli, conv) {
             return Err(fail("conversation-in-chat-tile", "this conversation is open in a chat tile"));
+        }
+        // 산 앨범의 프로듀서 대화는 앨범이 끝난 뒤에만 잇는다
+        if super::album_holds_conversation(cli, conv) {
+            return Err(fail("conversation-in-use", "this conversation is coordinating an album that is still running"));
         }
     }
     // 띄울 폴더는 `prepare` 와 같은 자리여야 한다 — 잠금 앞에서

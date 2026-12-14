@@ -4,67 +4,37 @@ import { listPanes, newProducerPane, newRunPane, adoptTab, type PaneSpec, type T
 import { deserialize, serialize } from "$lib/tabs";
 import { buildSnapshot, parseSnapshot } from "$lib/mirror/snapshot";
 import { mirrorTileMode } from "$lib/mirror/tile-policy";
-import {
-  findHomeTab,
-  newProducerChatId,
-  orchRoot,
-  orchShape,
-  parseProducerSpec,
-  producerChatIdOk,
-  producerLeafOf,
-  saveProducerSpec,
-  tabOfProducerChat,
-} from "./orch-tab";
+import { newProducerChatId, parseProducerSpec, producerChatIdOk, saveProducerSpec } from "./orch-tab";
 import {
   adoptKeepsPause,
-  codeModeTools,
+  agyMcpName,
+  eulReul,
   goneReadOnly,
-  groupToolPills,
+  isAynxServer,
   producerActivity,
-  producerPhase,
   queueRows,
   queueSummary,
   restartableWhy,
-  toolBaseName,
-  toolPillLabel,
+  updateTaskState,
+  waitTracks,
 } from "./model/producer";
-import { continueKind } from "./model/library";
 import { isProducerEvent } from "./producer-api";
 
 let seq = 0;
-function tab(root: TabSpec["root"], orch?: TabSpec["orch"]): TabSpec {
+function tab(root: TabSpec["root"]): TabSpec {
   seq += 1;
-  return { id: `t${seq}`, title: `탭 ${seq}`, root, ...(orch ? { orch } : {}) };
+  return { id: `t${seq}`, title: `탭 ${seq}`, root };
 }
+/** 프로듀서 채팅 타일 옆 진행 칸 — 보통 탭 */
+function beside(p: PaneSpec, run: PaneSpec): TabSpec["root"] {
+  return { type: "split", dir: "row", ratio: 0.5, a: { type: "leaf", pane: p }, b: { type: "leaf", pane: run } };
+}
+const producerOf = (t: TabSpec) => listPanes(t.root).find((x) => x.kind === "producer") ?? null;
 function leaf(opened = false, extra: Partial<NonNullable<PaneSpec["producer"]>> = {}): PaneSpec {
   return newProducerPane({ chatId: newProducerChatId(), cli: "claude", model: "opus", effort: "high", studio: "C:/repo", ...(opened ? { opened } : {}), ...extra });
 }
 
-describe("프로듀서 잎 — 탭 모양 · 홈 → 채팅 → 앨범", () => {
-  it("홈부터 두 잎 — 안 연 잎은 홈 · 연 잎은 준비 중 · runId 가 서면 앨범(같은 탭)", () => {
-    const p = leaf();
-    const h = tab(orchRoot(p, newRunPane()), { view: "new" });
-    expect(orchShape(h)).toBe("preparing");
-    expect(listPanes(h.root).map((x) => x.kind)).toEqual(["producer", "run"]);
-    expect(findHomeTab([h])).toBeNull();
-    // 첫 보내기 — 잎의 주소에 opened
-    p.producer = { ...p.producer!, opened: true };
-    expect(orchShape(h)).toBe("preparing");
-    expect(findHomeTab([h])).toBeNull();
-    // start_run → 보드 배치 {runId, chat} 이 이 탭을 고른다(mark)
-    expect(tabOfProducerChat([h], p.producer.chatId)).toBe(h);
-    h.orch = { view: "album", runId: "run-1" };
-    expect(orchShape(h)).toBe("album");
-    expect(producerLeafOf(h)?.producer?.chatId).toBe(p.producer.chatId);
-  });
-
-  it("잎의 갈래 — opened 이면 채팅, 아니면 새 앨범 칸", () => {
-    expect(producerPhase(null)).toBe("draft");
-    expect(producerPhase({})).toBe("draft");
-    expect(producerPhase({ opened: true })).toBe("chat");
-  });
-
-
+describe("프로듀서 잎 — 탭 모양 · 주소", () => {
   it("주소 모양 — 채팅 id 가 틀리면 버린다 · 낱말 칸은 비운다 · 키 순서 고정", () => {
     const id = newProducerChatId();
     expect(producerChatIdOk(id)).toBe(true);
@@ -90,13 +60,12 @@ describe("프로듀서 잎 — 탭 모양 · 홈 → 채팅 → 앨범", () => {
 
   it("저장 왕복 · 창 이관 · 원격 거울에 잎의 주소가 따라간다(토큰 없음)", () => {
     const p = leaf(true, { conv: "0199aabb-ccdd-eeff" });
-    const a = tab(orchRoot(p, newRunPane("run-3")), { view: "album", runId: "run-3" });
+    const a = tab(beside(p, newRunPane("run-3")));
     const back = deserialize(JSON.parse(JSON.stringify(serialize([a], a.id))));
-    const got = producerLeafOf(back.tabs[0]);
+    const got = producerOf(back.tabs[0]);
     expect(got?.producer).toEqual(p.producer);
-    expect(orchShape(back.tabs[0])).toBe("album");
     const moved = adoptTab(JSON.parse(JSON.stringify(a)) as TabSpec, () => undefined);
-    expect(producerLeafOf(moved)?.producer?.chatId).toBe(p.producer?.chatId);
+    expect(producerOf(moved)?.producer?.chatId).toBe(p.producer?.chatId);
     const snap = buildSnapshot({ source: "home", workspace: { id: "w1", name: "W" }, tabs: [{ ...a, workspaceId: "w1" }], activeTabId: a.id, focusOf: () => null });
     const parsed = parseSnapshot(JSON.parse(JSON.stringify(snap)));
     const mp = parsed ? listPanes(parsed.tabs[0].root).find((x) => x.kind === "producer") : null;
@@ -106,66 +75,54 @@ describe("프로듀서 잎 — 탭 모양 · 홈 → 채팅 → 앨범", () => {
   });
 });
 
-describe("도구 알약", () => {
-  it("서버 접두를 뗀다 — Claude mcp__서버__도구 · Codex 서버.도구 · 그 밖은 그대로", () => {
-    expect(toolBaseName("mcp__aynx-sessions__start_run")).toBe("start_run");
-    expect(toolBaseName("mcp__aynx-sessions-dev__create_task")).toBe("create_task");
-    expect(toolBaseName("aynx-sessions.wait_run")).toBe("wait_run");
-    expect(toolBaseName("Read")).toBe("Read");
-    expect(toolBaseName(null)).toBe("");
+describe("Aynx 도구 줄 — 서버 · agy 풀기 · 기다리는 트랙", () => {
+  it("Aynx 세션 서버 이름 — 인스턴스 · dev · agy 턴 꼬리 · Codex 별칭만", () => {
+    for (const s of ["aynx-sessions", "aynx-sessions-dev", "aynx-sessions-0123456789ab", "aynx-sessions-dev-0123456789ab", "aynx_sessions_dev"]) expect(isAynxServer(s), s).toBe(true);
+    for (const s of ["github", "aynx", "aynx-sessionsx", "my-aynx-sessions"]) expect(isAynxServer(s), s).toBe(false);
   });
 
-  it("spawn_worker 는 입력의 role 칸만 붙인다(다른 칸 · 모양이 틀린 role 은 싣지 않는다)", () => {
-    expect(toolPillLabel({ name: "mcp__a__spawn_worker", input: JSON.stringify({ role: "impl", prompt: "비밀 지시" }) })).toBe(
-      "spawn_worker role=impl",
-    );
-    expect(toolPillLabel({ name: "mcp__a__spawn_worker", input: JSON.stringify({ role: "a b; rm" }) })).toBe("spawn_worker");
-    expect(toolPillLabel({ name: "mcp__a__spawn_worker", input: "not json" })).toBe("spawn_worker");
-    expect(toolPillLabel({ name: "mcp__a__get_run", input: JSON.stringify({ role: "impl" }) })).toBe("get_run");
+  it("agy call_mcp_tool — 인자의 ServerName · ToolName, 없으면 '서버.도구' 꼴 제목 · 꼴이 틀리면 풀지 않는다", () => {
+    const call = (input: unknown, summary = "") => agyMcpName({ name: "call_mcp_tool", summary, input: input === null ? null : JSON.stringify(input) });
+    expect(call({ ServerName: "aynx-sessions-0123456789ab", ToolName: "get_run", Arguments: {} })).toBe("mcp__aynx-sessions-0123456789ab__get_run");
+    expect(call(null, "github.create_issue")).toBe("mcp__github__create_issue");
+    expect(call({ ServerName: "a b", ToolName: "x" })).toBeNull();
+    expect(call({ ToolName: "x" }, "Call tool")).toBeNull();
+    expect(agyMcpName({ name: "run_command", summary: "a.b", input: JSON.stringify({ ServerName: "s", ToolName: "t" }) })).toBeNull();
   });
 
-  it("역할 id 는 스튜디오 역할 표의 이름으로(없으면 id 그대로)", () => {
-    const names: Record<string, string> = { "r-1c374dcd": "구현" };
-    const look = (id: string) => names[id] ?? null;
-    expect(toolPillLabel({ name: "mcp__a__spawn_worker", input: JSON.stringify({ role: "r-1c374dcd" }) }, look)).toBe("spawn_worker role=구현");
-    expect(toolPillLabel({ name: "mcp__a__spawn_worker", input: JSON.stringify({ role: "r-ffff" }) }, look)).toBe("spawn_worker role=r-ffff");
+  it("agy 실시간 — 서버가 푼 입력(server · tool) · 제목 'MCP Tool <도구>' 는 Aynx 조율 도구일 때만 Aynx", () => {
+    const call = (input: unknown, summary = "") => agyMcpName({ name: "call_mcp_tool", summary, input: input === null ? null : JSON.stringify(input) });
+    expect(call({ server: "aynx-sessions-0123456789ab", tool: "wait_run", arguments: {} }, "MCP Tool wait_run")).toBe("mcp__aynx-sessions-0123456789ab__wait_run");
+    for (const tool of ["get_run", "create_task", "spawn_worker", "wait_run", "update_task", "complete_run"]) expect(call(null, `MCP Tool ${tool}`), tool).toBe(`mcp__aynx-sessions__${tool}`);
+    expect(call("", "MCP Tool get_run")).toBe("mcp__aynx-sessions__get_run");
+    for (const title of ["MCP Tool list_issues", "MCP Tool list_sessions", "MCP Tool get run", "Tool get_run"]) expect(call(null, title), title).toBeNull();
   });
 
-  it("Codex code mode 의 exec — 안에서 부른 도구 이름(접두를 떼고 · 같은 이름은 한 번 · 없으면 exec · 넷부터 …)", () => {
-    const exec = (input: string) => toolPillLabel({ name: "exec", input });
-    expect(exec("text(await tools.mcp__aynx_sessions_dev__list_db_connections({}));\n")).toBe("list_db_connections");
-    expect(
-      exec('const r = await tools.mcp__aynx_sessions_dev__get_run({runId:"x"}); await tools.mcp__aynx_sessions_dev__wait_run({}); await tools.mcp__aynx_sessions_dev__get_run({})'),
-    ).toBe("get_run · wait_run");
-    // 기록은 입력을 JSON 문자열로 들고 올 수도 있다 — 같은 결과
-    expect(exec(JSON.stringify("text(await tools.mcp__s__db_query({connId:\"a\", sql:\"SELECT 1\"}))"))).toBe("db_query");
-    expect(exec("const ts = ALL_TOOLS.filter(x=>/db_query/.test(x.name)); text(ts);")).toBe("exec");
-    expect(exec("await tools.a(); await tools.b(); await tools.c(); await tools.d();")).toBe("a · b · c …");
-    expect(codeModeTools(null)).toEqual([]);
-    // exec 가 아닌 도구의 입력은 읽지 않는다
-    expect(toolPillLabel({ name: "mcp__a__get_run", input: "tools.mcp__a__start_run()" })).toBe("get_run");
+  it("update_task — state 칸(agy 는 Arguments · arguments 안)만 · 모르는 낱말 · 없음은 null", () => {
+    expect(updateTaskState(JSON.stringify({ taskId: "t1", version: 2, state: "accepted" }))).toBe("accepted");
+    expect(updateTaskState(JSON.stringify({ ServerName: "aynx-sessions-1", ToolName: "update_task", Arguments: { state: "rejected" } }))).toBe("rejected");
+    expect(updateTaskState(JSON.stringify({ server: "aynx-sessions-1", tool: "update_task", arguments: { state: "cancelled" } }))).toBe("cancelled");
+    for (const v of [JSON.stringify({ title: "x" }), JSON.stringify({ state: "reported" }), "nope", null]) expect(updateTaskState(v)).toBeNull();
   });
 
-  it("이어진 같은 글자 · 같은 결과는 ×n 으로 묶고, 도는 것 · 실패는 따로", () => {
-    const pills = groupToolPills([
-      { label: "start_run", state: "ok" },
-      { label: "create_task", state: "ok" },
-      { label: "create_task", state: "ok" },
-      { label: "create_task", state: "err" },
-      { label: "spawn_worker role=impl", state: "ok" },
-      { label: "spawn_worker role=impl", state: "running" },
-      { label: "spawn_worker role=impl", state: "running" },
-    ]);
-    expect(pills.map((p) => [p.label, p.state, p.count])).toEqual([
-      ["start_run", "ok", 1],
-      ["create_task", "ok", 2],
-      ["create_task", "err", 1],
-      ["spawn_worker role=impl", "ok", 1],
-      ["spawn_worker role=impl", "running", 1],
-      ["spawn_worker role=impl", "running", 1],
-    ]);
-    expect(pills[1].indexes).toEqual([1, 2]);
-    expect(pills[3].base).toBe("spawn_worker");
+  it("wait_run — attemptIds 의 트랙 번호(같은 트랙은 한 번 · 모르는 시도 · 다른 칸은 빼고)", () => {
+    const d = { tasks: [{ id: "t1" }, { id: "t2" }], attempts: [{ id: "a1", taskId: "t1" }, { id: "a2", taskId: "t2" }, { id: "a3", taskId: "t2" }] };
+    expect(waitTracks(JSON.stringify({ runId: "r", attemptIds: ["a2", "a3", "zz"] }), d)).toEqual([2]);
+    expect(waitTracks(JSON.stringify({ ServerName: "aynx-sessions-0123", ToolName: "wait_run", Arguments: { attemptIds: ["a1"] } }), d)).toEqual([1]);
+    expect(waitTracks(JSON.stringify({ server: "aynx-sessions-0123", tool: "wait_run", arguments: { attemptIds: ["a3"] } }), d)).toEqual([2]);
+    expect(waitTracks(JSON.stringify({ attemptIds: ["zz"] }), d)).toEqual([]);
+    expect(waitTracks(JSON.stringify({ attemptIds: ["a1"] }), null)).toEqual([]);
+  });
+
+  it("wait_run — attemptIds 가 없거나 못 찾으면(입력 없음 · 앨범 전체 · 상세가 아직 모르는 시도) 진행 중 트랙 번호", () => {
+    const d = { tasks: [{ id: "t1", state: "accepted" }, { id: "t2", state: "active" }, { id: "t3", state: "todo" }] };
+    for (const input of [null, "", "not json", JSON.stringify({ runId: "r", until: "any" }), JSON.stringify({ attemptIds: ["new"] })]) expect(waitTracks(input, d), String(input)).toEqual([2]);
+    expect(waitTracks(null, { tasks: [{ id: "t1", state: "active" }, { id: "t2", state: "active" }] })).toEqual([1, 2]);
+    expect(waitTracks(null, { tasks: [{ id: "t1", state: "accepted" }] })).toEqual([]);
+  });
+
+  it("숫자 뒤 을/를", () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map(eulReul)).toEqual(["eul", "reul", "eul", "reul", "reul", "eul", "eul", "eul", "reul", "eul", "reul"]);
   });
 });
 
@@ -214,13 +171,7 @@ describe("머리 상태 낱말 · 끝 · 이어받기", () => {
     expect(restartableWhy("close-all")).toBe(false);
   });
 
-  it("이어받기 판정 표(서버 adoptable) → 라이브러리 갈래 · 채우는 글의 '멈춤 그대로'", () => {
-    const p = { state: "paused" as const };
-    expect(continueKind({ ...p, adoptable: { restore: true, autoResume: true } })).toBe("orphan");
-    expect(continueKind({ ...p, adoptable: { restore: true, autoResume: false } })).toBe("reattach");
-    expect(continueKind({ ...p, adoptable: { restore: false, autoResume: false, why: "on-hold" } })).toBe("paused");
-    expect(continueKind({ ...p, adoptable: { restore: false, autoResume: false, why: "coordination-limit" } })).toBe("paused");
-    expect(continueKind({ ...p, state: "running", adoptable: { restore: false, autoResume: false, why: "running" } })).toBe("playing");
+  it("이어받기 판정 — 멈춤 그대로", () => {
     expect(adoptKeepsPause({ adoptable: { restore: true, autoResume: false } })).toBe(true);
     expect(adoptKeepsPause({ adoptable: { restore: true, autoResume: true } })).toBe(false);
     expect(adoptKeepsPause(null)).toBe(false);

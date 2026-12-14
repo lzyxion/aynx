@@ -71,7 +71,7 @@ describe("slashEntries — Claude", () => {
   it("목록이 없으면 aynx 줄 + compact · context 고정 줄 · pending", () => {
     const es = slashEntries("claude", null);
     expect(slashPending(null)).toBe(true);
-    expect(es.filter((e) => e.group === "aynx").map((e) => e.name)).toEqual(CLAUDE_SLASH.aynx.map((r) => r.name));
+    expect(es.filter((e) => e.group === "aynx").map((e) => e.name)).toEqual(CLAUDE_SLASH.aynx.filter((r) => r.action !== "album").map((r) => r.name));
     expect(es.filter((e) => e.cls === "pass").map((e) => [e.name, e.insert])).toEqual([
       ["compact", "/compact "],
       ["context", "/context "],
@@ -110,7 +110,7 @@ describe("slashEntries — Claude", () => {
 describe("slashEntries — Codex", () => {
   it("aynx 줄 + 스킬(`$name ` · skill) · compact 는 aynx", () => {
     const es = slashEntries("codex", CODEX);
-    expect(es.filter((e) => e.cls === "aynx").map((e) => [e.name, e.action])).toEqual(CODEX_SLASH.aynx.map((r) => [r.name, r.action]));
+    expect(es.filter((e) => e.cls === "aynx").map((e) => [e.name, e.action])).toEqual(CODEX_SLASH.aynx.filter((r) => r.action !== "album").map((r) => [r.name, r.action]));
     expect(by(es, "compact")).toMatchObject({ cls: "aynx", action: "compact" });
     expect(by(es, "docx")).toMatchObject({ insert: "$docx ", skill: true, group: "skill", cls: "pass", description: "Word files" });
     // 고정 터미널 전용 이름은 친 글이 있을 때만(목록에 없으니 늘 typed)
@@ -319,12 +319,14 @@ describe("slashIntent — 갈래 표", () => {
   const codex = slashEntries("codex", CODEX);
 
   const claudeAynx: [string, string][] = CLAUDE_SLASH.aynx.flatMap((r) => [r.name, ...r.aliases].map((n): [string, string] => [n, r.action]));
+  // `/album` 줄은 로컬 타일 옵션이 켜져야 선다(아래 "/album" 절)
+  const ON = { album: true } as const;
   it.each(claudeAynx)("Claude (b) /%s → aynx %s(목록 없어도)", (name, action) => {
     for (const es of [claude, claudeNone]) {
-      expect(slashIntent("claude", `/${name}`, es)).toMatchObject({ kind: "aynx", action, args: "" });
+      expect(slashIntent("claude", `/${name}`, es, ON)).toMatchObject({ kind: "aynx", action, args: "" });
       // `argsTerminal` 의 이름은 인자가 있으면 (c)
-      if (CLAUDE_SLASH.argsTerminal.includes(name)) expect(slashIntent("claude", `/${name.toUpperCase()} x`, es)).toEqual({ kind: "terminal", name: name.toUpperCase() });
-      else expect(slashIntent("claude", `/${name.toUpperCase()} x`, es)).toMatchObject({ kind: "aynx", action, args: "x" });
+      if (CLAUDE_SLASH.argsTerminal.includes(name)) expect(slashIntent("claude", `/${name.toUpperCase()} x`, es, ON)).toEqual({ kind: "terminal", name: name.toUpperCase() });
+      else expect(slashIntent("claude", `/${name.toUpperCase()} x`, es, ON)).toMatchObject({ kind: "aynx", action, args: "x" });
     }
   });
 
@@ -340,7 +342,7 @@ describe("slashIntent — 갈래 표", () => {
 
   const codexAynx: [string, string][] = CODEX_SLASH.aynx.filter((r) => r.action !== "compact").map((r): [string, string] => [r.name, r.action]);
   it.each(codexAynx)("Codex (b) /%s → aynx %s", (name, action) => {
-    expect(slashIntent("codex", `/${name}`, codex)).toMatchObject({ kind: "aynx", action });
+    expect(slashIntent("codex", `/${name}`, codex, ON)).toMatchObject({ kind: "aynx", action });
   });
 
   it.each(CODEX_SLASH.terminal.map((r) => r.name))("Codex (c) /%s → terminal", (name) => {
@@ -481,5 +483,21 @@ describe("모듈", () => {
   it("스킬 경로를 싣지 않는다 — 넣는 글은 이름뿐", () => {
     const es = slashEntries("codex", { commands: [cmd("docx", { kind: "skill", description: "C:/x/SKILL.md 아님" })], terminal: [] });
     for (const e of es) expect(Object.keys(e).sort()).toEqual(["action", "aliases", "cls", "description", "group", "hint", "insert", "name", "skill", "typed", "word"]);
+  });
+});
+
+describe("/album — 로컬 Claude · Codex 채팅 타일만", () => {
+  it("옵션이 없으면(원격 · 원격 창) 줄도 갈래도 없다 — 글로 간다", () => {
+    for (const cli of ["claude", "codex", "agy"] as const) {
+      expect(slashEntries(cli, null).some((e) => e.action === "album"), cli).toBe(false);
+      expect(slashIntent(cli, "/album 목표", slashEntries(cli, null)), cli).toEqual({ kind: "send" });
+    }
+  });
+  it("켜면 aynx 줄 하나 · 인자는 목표와 멘션째 넘긴다", () => {
+    for (const cli of ["claude", "codex", "agy"] as const) {
+      const es = slashEntries(cli, null, { album: true });
+      expect(es.filter((e) => e.action === "album").map((e) => [e.name, e.cls, e.group]), cli).toEqual([["album", "aynx", "aynx"]]);
+      expect(slashIntent(cli, "/Album @구현 로그인 고치기", es, { album: true }), cli).toEqual({ kind: "aynx", action: "album", name: "album", args: "@구현 로그인 고치기" });
+    }
   });
 });

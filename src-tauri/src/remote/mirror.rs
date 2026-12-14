@@ -270,14 +270,6 @@ fn query_tabs_ok(scripts: &[QueryScript]) -> bool {
     scripts.len() <= QUERY_SCRIPTS_MAX && scripts.iter().all(|s| s.ok() && seen.insert(s.n))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum OrchView {
-    Library,
-    Artists,
-    Album,
-}
-
 /// 프런트 `LayoutRequest` 와 같은 모양. 비어 있을 수 있는 칸은 없으면 싣지 않는다 — `before` · `name`(tmux) 의 `null` 은 뜻이 있어 그대로 싣는다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
@@ -377,19 +369,6 @@ pub(crate) enum LayoutRequest {
     ExpandTile {
         tile: String,
         dir: FocusDir,
-    },
-    /// 라이브러리 · 아티스트 · 앨범을 연다. `newTab` 은 같은 화면을 복제할 때도 새 탭을 세운다.
-    OpenOrchTab {
-        #[serde(default, rename = "runId", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-        run_id: Option<String>,
-        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-        workspace: Option<String>,
-        #[serde(default, rename = "newTab", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-        new_tab: Option<bool>,
-        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-        view: Option<OrchView>,
-        #[serde(default, rename = "fromRepo", deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-        from_repo: Option<String>,
     },
     /// 파일 타일의 보기 설정 — 화면을 옮기지 않는다.
     FileUi {
@@ -535,12 +514,6 @@ impl LayoutRequest {
             PromoteTile { tile, before } => key_ok(tile) && before.as_deref().is_none_or(key_ok),
             MoveTile { tile, target, stay, .. } => key_ok(tile) && key_ok(target) && stay.is_none_or(|s| s),
             MergeTab { tab, target, .. } => key_ok(tab) && key_ok(target),
-            OpenOrchTab { run_id, workspace, new_tab, view, from_repo } => {
-                [run_id, workspace].iter().all(|f| f.as_deref().is_none_or(|s| !s.is_empty() && s.len() <= MAX_KEY))
-                    && new_tab.is_none_or(|n| n)
-                    && view.is_none_or(|v| (v == OrchView::Album) == run_id.is_some())
-                    && from_repo.as_ref().is_none_or(|r| *view == Some(OrchView::Album) && r.len() <= MAX_KEY)
-            }
             FileUi { tile, view, zoom, places, preview, hidden } => {
                 key_ok(tile)
                     && view.as_deref().is_none_or(|v| matches!(v, "icons" | "compact" | "details"))
@@ -793,10 +766,6 @@ mod tests {
             json!({ "op": "mergeTab", "tab": "k:t1", "target": "k:b", "dir": "col", "side": "before" }),
             json!({ "op": "swapTile", "tile": "k:a", "dir": "left" }),
             json!({ "op": "expandTile", "tile": "k:a", "dir": "down" }),
-            json!({ "op": "openOrchTab", "runId": "run-1", "workspace": "ws-2" }),
-            json!({ "op": "openOrchTab", "view": "library" }),
-            json!({ "op": "openOrchTab", "view": "artists", "workspace": "ws-2" }),
-            json!({ "op": "openOrchTab", "view": "album", "runId": "run-1", "newTab": true, "fromRepo": "C:/repo" }),
             json!({ "op": "fileUi", "tile": "k:a", "view": "icons", "zoom": 3, "places": false, "preview": true, "hidden": true }),
             json!({ "op": "fileUi", "tile": "k:a", "hidden": false }),
             replace_chat(),
@@ -842,17 +811,8 @@ mod tests {
             json!({ "op": "newTab", "pane": null, "root": leaf() }),
             json!({ "op": "newTab", "root": null }),
             json!({ "op": "replaceTree", "tile": "k:a", "root": leaf(), "extra": true }),
-            json!({ "op": "openOrchTab", "runId": "" }),
-            json!({ "op": "openOrchTab", "runId": "x", "tile": "k:a" }),
-            json!({ "op": "openOrchTab", "view": "album" }),
-            json!({ "op": "openOrchTab", "view": "library", "runId": "x" }),
-            json!({ "op": "openOrchTab", "view": "library", "runId": null }),
-            json!({ "op": "openOrchTab", "view": "artists", "fromRepo": "C:/repo" }),
-            json!({ "op": "openOrchTab", "runId": "x", "fromRepo": "C:/repo" }),
-            json!({ "op": "openOrchTab", "view": "album", "runId": "x", "fromRepo": "한".repeat(86) }),
-            json!({ "op": "openOrchTab", "view": "track", "runId": "x" }),
-            json!({ "op": "openOrchTab", "newTab": false }),
-            json!({ "op": "openOrchTab", "newTab": null }),
+            // 걷은 오케스트레이션 탭 요청 — 모르는 op 로 거절한다
+            json!({ "op": "openOrchTab", "runId": "run-1" }),
             json!({ "op": "newTab", "workspace": "w".repeat(257) }),
             json!({ "op": "moveTile", "tile": "k:a", "target": "k:b", "dir": "row", "side": "after", "stay": false }),
             json!({ "op": "fileUi", "tile": "k:a" }),

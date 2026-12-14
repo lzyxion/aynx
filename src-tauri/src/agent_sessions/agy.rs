@@ -186,6 +186,8 @@ pub(super) fn scan_root(root: &Path, parse_cached: impl Fn(&FileStamp) -> Option
                 started_at,
                 model,
                 forked_from: None,
+                // agy 프로듀서 지침은 사람 자리 말이 아니다(`--agent` 파일) — 제목은 agy 의 것
+                briefed: false,
                 turns: true,
             },
         ));

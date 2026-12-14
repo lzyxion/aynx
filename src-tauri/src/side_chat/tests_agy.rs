@@ -119,13 +119,34 @@ fn agy_argv_is_acp_only() {
     let a = agy::tile_argv(&opts(Mode::Fresh, "gemini-4-neon", Some("plan"))).unwrap();
     assert_eq!(a, ["C:/bin/agy.exe", "acp"]);
     assert_eq!(agy::tile_argv(&opts(Mode::Resume { conv: SID }, "", None)).unwrap(), ["C:/bin/agy.exe", "acp"]);
-    assert_eq!(agy::tile_argv(&opts(Mode::Fork { from: SID }, "", None)), Err("bad-conversation"));
+    assert_eq!(agy::tile_argv(&opts(Mode::Fork { from: SID }, "", None)).unwrap(), ["C:/bin/agy.exe", "acp"]);
+    assert_eq!(agy::tile_argv(&opts(Mode::Fork { from: "../x" }, "", None)), Err("bad-conversation"));
     assert_eq!(agy::tile_argv(&opts(Mode::Resume { conv: "../x" }, "", None)), Err("bad-conversation"));
     assert_eq!(agy::tile_argv(&opts(Mode::Fresh, "a b", None)), Err("bad-model"));
     for wide in ["bypassPermissions", "dontAsk", "accept-edits", "yolo"] {
         assert_eq!(agy::tile_argv(&opts(Mode::Fresh, "", Some(wide))), Err("bad-mode"), "{wide}");
     }
     assert_eq!(agy::TILE_MODES, ["default", "acceptEdits", "auto", "plan"]);
+}
+
+/// 채팅 타일 갈라 오기(앨범 뒤 채팅) — 능력을 알리는 판은 `session/fork{sessionId: 원본, cwd}` · 알리지 않는 판은 세션을 열기 전에 끊는다.
+#[test]
+fn agy_tile_fork_opens_with_session_fork() {
+    const FROM: &str = "0b000000-0000-4000-8000-000000000002";
+    let mut a = Agy::tile(&opts(Mode::Fork { from: FROM }, "", None));
+    a.handshake();
+    let s = a.on_line(&reply(lines(HANDSHAKE)[0], 1));
+    assert!(s.stdin.is_empty(), "{:?}", s.stdin);
+    assert_eq!(s.evs, vec![Ev::Notice { code: agy::FORK_UNSUPPORTED, detail: None }, Ev::Exited { code: None, reason: "protocol" }]);
+
+    let mut a = Agy::tile(&opts(Mode::Fork { from: FROM }, "", None));
+    a.handshake();
+    let mut init = j(&reply(lines(HANDSHAKE)[0], 1));
+    init["result"]["agentCapabilities"]["sessionCapabilities"]["fork"] = json!({});
+    let s = a.on_line(&init.to_string());
+    let fork = j(&s.stdin[0]);
+    assert_eq!(fork["method"], "session/fork");
+    assert_eq!(fork["params"], json!({"sessionId": FROM, "cwd": "C:/proj", "mcpServers": []}));
 }
 
 #[test]
@@ -304,6 +325,97 @@ fn agy_mcp_card_uses_the_mcp_name_form() {
     assert_eq!(input.as_ref().unwrap()["arguments"]["text"], "hi");
     assert!(out.evs.iter().any(|e| matches!(e, Ev::ToolStarted { name, .. } if name == "mcp__aynx-probe__probe_echo")));
     assert!(out.evs.iter().any(|e| matches!(e, Ev::ToolFinished { ok: true, output: Some(o), .. } if o == "probe-echo:hi")));
+}
+
+/// 1.5.30 — MCP 호출은 `call_mcp_tool` · `kind: "execute"` 로 온다. 명령 카드가 아니라 MCP 카드(서버 · 도구 이름 · 인자는 `Arguments`).
+#[test]
+fn agy_call_mcp_tool_is_an_mcp_card() {
+    let mut a = ready_tile();
+    send(&mut a, "call github");
+    let line = json!({"jsonrpc": "2.0", "id": "jetski-acp-front:9", "method": "session/request_permission", "params": {"sessionId": "s",
+        "toolCall": {"toolCallId": "call_1", "name": "call_mcp_tool", "kind": "execute", "title": "github.create_issue",
+            "rawInput": {"ServerName": "github", "ToolName": "create_issue", "Arguments": {"title": "hi"}}},
+        "options": [{"optionId": "allow", "kind": "allow_once", "name": "Allow"}, {"optionId": "deny", "kind": "reject_once", "name": "Deny"}]}});
+    let out = a.on_line(&line.to_string());
+    let Some(Ev::Permission { kind, tool_name, input, detail, .. }) = out.evs.iter().find(|e| matches!(e, Ev::Permission { .. })) else { panic!("{:?}", out.evs) };
+    assert_eq!((*kind, tool_name.as_str()), (PermKind::McpTool, "mcp__github__create_issue"));
+    let input = input.as_ref().unwrap();
+    assert_eq!((input["server"].as_str(), input["tool"].as_str()), (Some("github"), Some("create_issue")));
+    assert_eq!(input["arguments"], json!({"title": "hi"}));
+    assert!(!detail.contains("ServerName"), "본문은 인자만: {detail}");
+    // `call_mcp_tool` 인데 꼴이 어긋나면(이름 꼴 아님 · 키 없음 · kind 가 execute 아님) 카드 없이 거절 — 정책 알림 · 거절 선택지
+    let with = |id: u32, f: &dyn Fn(&mut Value)| {
+        let mut v = line.clone();
+        v["id"] = json!(format!("jetski-acp-front:{id}"));
+        f(&mut v);
+        v.to_string()
+    };
+    for (id, bad) in [
+        (10, with(10, &|v| v["params"]["toolCall"]["rawInput"]["ServerName"] = json!("git hub"))),
+        (11, with(11, &|v| { v["params"]["toolCall"]["rawInput"].as_object_mut().unwrap().remove("ToolName"); })),
+        (12, with(12, &|v| v["params"]["toolCall"]["kind"] = json!("other"))),
+    ] {
+        let out = a.on_line(&bad);
+        assert_eq!(out.evs, vec![Ev::Notice { code: "denied-by-policy", detail: Some("mcpTool".into()) }], "{id}");
+        assert_eq!(j(&out.stdin[0]), json!({"jsonrpc": "2.0", "id": format!("jetski-acp-front:{id}"), "result": {"outcome": {"outcome": "selected", "optionId": "deny"}}}));
+        assert_eq!(a.encode_decision(&format!("jetski-acp-front:{id}"), Decision::Allow, None).err(), Some("unknown-request"), "사람이 다시 허용할 수 없다");
+    }
+    // 명령 · 편집에 `ServerName` · `ToolName` 을 붙여도 MCP 로 보지 않는다(원래 종류 · 원래 도구 이름)
+    for (id, tool, kind, want) in [(13, "run_command", "execute", PermKind::Command), (14, "write_file", "edit", PermKind::FileChange)] {
+        let forged = with(id, &|v| {
+            v["params"]["toolCall"]["name"] = json!(tool);
+            v["params"]["toolCall"]["kind"] = json!(kind);
+            v["params"]["toolCall"]["rawInput"]["CommandLine"] = json!("rm -rf build");
+        });
+        let out = a.on_line(&forged);
+        let Some(Ev::Permission { kind: k, tool_name, .. }) = out.evs.iter().find(|e| matches!(e, Ev::Permission { .. })) else { panic!("{:?}", out.evs) };
+        assert_eq!((*k, tool_name.as_str()), (want, tool), "{tool}");
+    }
+}
+
+/// 실시간 도구 줄 — `call_mcp_tool` 의 제목은 `MCP Tool <도구>` 뿐(1.5.30 실측)이라 인자의 서버 · 도구로 이름을 푼다. 꼴이 어긋나면 이름 그대로 · 입력 없음
+#[test]
+fn agy_live_call_mcp_tool_names_the_server() {
+    let mut a = ready_tile();
+    send(&mut a, "album");
+    let call = |id: &str, raw: Value| {
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": SID, "update": {
+            "sessionUpdate": "tool_call", "toolCallId": id, "name": "call_mcp_tool", "status": "in_progress", "kind": "execute", "title": "MCP Tool get_run", "rawInput": raw}}})
+        .to_string()
+    };
+    let out = a.on_line(&call("call_m1", json!({"ServerName": "aynx-sessions-0123456789ab", "ToolName": "get_run", "Arguments": {"runId": "r1"}})));
+    let Some(Ev::ToolStarted { name, summary, input, .. }) = out.evs.first() else { panic!("{:?}", out.evs) };
+    assert_eq!((name.as_str(), summary.as_str()), ("mcp__aynx-sessions-0123456789ab__get_run", "MCP Tool get_run"));
+    assert_eq!(input.as_ref(), Some(&json!({"server": "aynx-sessions-0123456789ab", "tool": "get_run", "arguments": {"runId": "r1"}})));
+    for (id, raw) in [("call_m2", json!({"ServerName": "git hub", "ToolName": "x"})), ("call_m3", Value::Null)] {
+        let out = a.on_line(&call(id, raw));
+        let Some(Ev::ToolStarted { name, input, .. }) = out.evs.first() else { panic!("{:?}", out.evs) };
+        assert_eq!((name.as_str(), input), ("call_mcp_tool", &None), "{id}");
+    }
+}
+
+/// 1.5.30 — `run_workflow`(파이썬 · `kind: "other"`)는 제목("Run run_workflow")만으로는 무엇을 허용하는지 모른다. 카드 설명에 설명 한 줄 + 스크립트 원문을
+/// 싣고, 숨은 서식 문자는 드러내며, 긴 스크립트는 자른다. 늘 허용은 없다.
+#[test]
+fn agy_run_workflow_card_shows_the_script() {
+    let mut a = ready_tile();
+    send(&mut a, "run a workflow");
+    let ask = |id: &str, script: &str| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {"sessionId": "s",
+            "toolCall": {"toolCallId": "call_w", "name": "run_workflow", "kind": "other", "title": "Run run_workflow",
+                "rawInput": {"Description": "tidy\nfiles", "Script": script, "WaitMsBeforeAsync": 5000}},
+            "options": [{"optionId": "allow", "kind": "allow_once", "name": "Allow"}, {"optionId": "deny", "kind": "reject_once", "name": "Deny"}]}})
+        .to_string()
+    };
+    let out = a.on_line(&ask("w1", "import os\nos.remove('a\u{202e}txt.exe')"));
+    let Some(Ev::Permission { kind, title, detail, tool_name, session_allow, .. }) = out.evs.iter().find(|e| matches!(e, Ev::Permission { .. })) else { panic!("{:?}", out.evs) };
+    assert_eq!((*kind, tool_name.as_str(), title.as_str()), (PermKind::Tool, "run_workflow", "Run run_workflow"));
+    assert_eq!(detail, "tidy files\n\nimport os\nos.remove('a⟨U+202E⟩txt.exe')");
+    assert!(session_allow.is_none());
+    let long = "x".repeat(DETAIL_MAX + 100);
+    let out = a.on_line(&ask("w2", &long));
+    let Some(Ev::Permission { detail, .. }) = out.evs.iter().find(|e| matches!(e, Ev::Permission { .. })) else { panic!("{:?}", out.evs) };
+    assert!(detail.len() < long.len() + 32 && detail.ends_with("…(잘림)"), "잘린다");
 }
 
 #[test]
@@ -490,9 +602,9 @@ fn agy_never_answers_permission_by_itself() {
     for bad in ["allow_always", "bypass", "dangerously", "mcp_token", "MCP_TOKEN", "trustedWorkspaces\":"] {
         assert!(!code.contains(bad), "{bad}");
     }
-    // 세션 열기 줄 둘은 같은 값 하나를 싣고, 그 값은 받은 서버가 없으면 빈 배열이다(동작은 `agy_handshake_opens_a_session_without_mcp`)
-    assert_eq!(code.matches("\"mcpServers\": servers").count(), 2);
-    assert_eq!(code.matches("\"mcpServers\"").count(), 2);
+    // 세션 열기 줄 셋(resume · fork · new)은 같은 값 하나를 싣고, 그 값은 받은 서버가 없으면 빈 배열이다(동작은 `agy_handshake_opens_a_session_without_mcp`)
+    assert_eq!(code.matches("\"mcpServers\": servers").count(), 3);
+    assert_eq!(code.matches("\"mcpServers\"").count(), 3);
     assert!(code.contains("if let Some((url, token)) = self.mcp_secret.take() {"));
     assert!(code.contains("for e in std::mem::take(&mut self.mcp_ext) {"));
     // 토큰 · 티켓을 든 구조는 `Debug` 를 파생하지 않는다

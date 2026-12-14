@@ -1,12 +1,11 @@
 // 오케스트레이션 보드의 조회 상태 — 보드당 조회 소유자는 이 로더 하나다(카드마다 구독하지 않는다).
-// `$effect` 는 여기 두지 않는다 — 효과는 `RunBoard` 에 원래 순서대로 남아 이 로더의 메서드를 부른다.
-import { untrack } from "svelte";
+// `$effect` 는 여기 두지 않는다 — 효과는 진행 칸(`player/AlbumPane`)에 원래 순서대로 남아 이 로더의 메서드를 부른다.
+import { onDestroy, untrack } from "svelte";
 import { listen, type UnlistenFn } from "../../ipc";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import {
   changeAction,
   driftedAttempts,
-  listRefreshDue,
   orchReasonText,
   progressAction,
   resyncAction,
@@ -17,7 +16,6 @@ import {
   type RunChanged,
   type RunDetail,
   type RunProgress,
-  type RunSummary,
 } from "$lib/orchestration/model";
 import { EVENTS_LAGGED_EVENT, RUN_CHANGED_EVENT, RUN_PROGRESS_EVENT, reportDrift, runDetail, runSnapshot, workerActivity } from "$lib/orchestration/api";
 import { noteRunBoard } from "$lib/app/orchestration.svelte.js";
@@ -31,9 +29,11 @@ export interface BoardLoaderHost {
   readonly detailAttempt?: string | null;
 }
 
+/** 컴포넌트 초기화 중에 부른다(`onDestroy`) */
 export function createBoardLoader(h: BoardLoaderHost) {
+  // 사라진 뒤 돌아온 응답 · 사건은 버린다 — 호스트 게터는 사라진 컴포넌트의 derived 라 읽으면 `derived_inert`
+  let disposed = false;
   let detail = $state<RunDetail | null>(null);
-  let list = $state<RunSummary[]>([]);
   let loading = $state(false);
   let missing = $state(false);
   let error = $state<string | null>(null);
@@ -49,8 +49,13 @@ export function createBoardLoader(h: BoardLoaderHost) {
   let again = false;
   let syncedAt: number | null = null;
   let resyncBusy = false;
+  onDestroy(() => {
+    disposed = true;
+    cancelActivityLater();
+  });
 
   async function load(): Promise<void> {
+    if (disposed) return;
     if (loading) {
       again = true;
       return;
@@ -60,14 +65,14 @@ export function createBoardLoader(h: BoardLoaderHost) {
       do {
         again = false;
         const id = untrack(() => h.runId);
+        // 앨범 없는 잎(걷은 라이브러리의 옛 잎)은 읽을 것이 없다
         if (id === null) {
-          list = await runSnapshot();
           detail = null;
           missing = false;
-          syncedAt = Date.now();
         } else {
           try {
             const d = await runDetail(id);
+            if (disposed) return;
             if (untrack(() => h.runId) !== id) continue;
             detail = d;
             missing = false;
@@ -83,18 +88,12 @@ export function createBoardLoader(h: BoardLoaderHost) {
             }
           }
         }
-      } while (again);
+      } while (again && !disposed);
     } catch (e) {
       error = orchReasonText(String(e), t);
     } finally {
       loading = false;
     }
-  }
-
-  /** 줄의 남은 worktree 수는 앱 밖에서 지우면 사건 없이 낡는다(seq 그대로) — 그래서 목록은 따로 다시 읽는다 */
-  function refreshList(at: number = Date.now()): void {
-    if (untrack(() => h.runId) !== null || loading || !listRefreshDue(untrack(() => h.visible), syncedAt, at)) return;
-    void load();
   }
 
   function forgetSeq(): void {
@@ -105,6 +104,7 @@ export function createBoardLoader(h: BoardLoaderHost) {
     let off: UnlistenFn | null = null;
     let dead = false;
     void listen<RunChanged>(RUN_CHANGED_EVENT, (ev) => {
+      if (disposed) return;
       const act = changeAction(ev.payload, untrack(() => h.runId), knownSeq);
       if (act === "refetch") void load();
       else if (act === "closed") {
@@ -116,6 +116,7 @@ export function createBoardLoader(h: BoardLoaderHost) {
       .catch(() => {});
     let offProgress: UnlistenFn | null = null;
     void listen<RunProgress>(RUN_PROGRESS_EVENT, (ev) => {
+      if (disposed) return;
       if (progressAction(ev.payload, untrack(() => h.runId)) === "refetch") void load();
     })
       .then((fn) => (dead ? fn() : (offProgress = fn)))
@@ -141,19 +142,16 @@ export function createBoardLoader(h: BoardLoaderHost) {
     };
   }
 
-  /** 밀림 신호까지 빠진 경우의 그물 — 타이머를 따로 두지 않고 `RunBoard` 의 경과 시계가 부른다 */
+  /** 밀림 신호까지 빠진 경우의 그물 — 타이머를 따로 두지 않고 진행 칸의 경과 시계가 부른다 */
   async function resyncIfDue(at: number): Promise<void> {
-    if (loading || resyncBusy || !resyncDue(untrack(() => h.visible), syncedAt, at)) return;
+    if (disposed || loading || resyncBusy || !resyncDue(untrack(() => h.visible), syncedAt, at)) return;
     syncedAt = at;
     const id = untrack(() => h.runId);
-    if (id === null) {
-      void load();
-      return;
-    }
+    if (id === null) return;
     resyncBusy = true;
     try {
       const all = await runSnapshot();
-      if (untrack(() => h.runId) === id && resyncAction(all, id, knownSeq) === "refetch") void load();
+      if (!disposed && untrack(() => h.runId) === id && resyncAction(all, id, knownSeq) === "refetch") void load();
     } catch {
     } finally {
       resyncBusy = false;
@@ -177,6 +175,7 @@ export function createBoardLoader(h: BoardLoaderHost) {
 
   /** 간격 안에 온 요청은 한 번만 뒤로 미룬다 — 폭주하지 않고 마지막 변화는 놓치지 않게 */
   async function checkActivity(force = false): Promise<void> {
+    if (disposed) return;
     const d = untrack(() => detail);
     const focus = untrack(() => h.detailAttempt ?? null);
     if (!d || (!wantsActivity(d) && !focus) || !untrack(() => h.visible)) return;
@@ -214,9 +213,6 @@ export function createBoardLoader(h: BoardLoaderHost) {
     set detail(v: RunDetail | null) {
       detail = v;
     },
-    get list() {
-      return list;
-    },
     get loading() {
       return loading;
     },
@@ -237,7 +233,6 @@ export function createBoardLoader(h: BoardLoaderHost) {
     },
     load,
     forgetSeq,
-    refreshList,
     subscribe,
     checkDrift,
     checkActivity,

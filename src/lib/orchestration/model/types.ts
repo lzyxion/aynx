@@ -2,7 +2,7 @@
 
 export type RunState = "running" | "paused" | "stopping" | "stopped" | "done" | "orphaned";
 export type TaskState = "todo" | "active" | "reported" | "accepted" | "rejected" | "cancelled" | "integrating" | "conflict";
-export type WorkerCli = "claude" | "codex";
+export type WorkerCli = "claude" | "codex" | "agy";
 export type Actor = "human" | "coordinator" | "worker" | "server" | "reviewer";
 /** 역할의 `kind` 사본 — `write` = 작업자 · 해결자, `judge` = 검토자 */
 export type AttemptKind = "write" | "judge";
@@ -241,7 +241,7 @@ export interface TurnArgsView {
   cli: string;
   /** `edit` · `full` · `read-only` */
   grade: string;
-  /** `restricted` · `setting-sources-empty` · `ignore-user-config` */
+  /** `restricted` · `setting-sources-empty` · `ignore-user-config`(판정형 Codex) · `untrusted-worktree`(Codex 쓰기형 — app-server trust 덮기) */
   settingsControl: string;
   allowedRules?: string[];
   sandbox?: string | null;
@@ -250,6 +250,8 @@ export interface TurnArgsView {
   instructionsSha?: string | null;
   resume?: boolean;
   turnMinutes?: number | null;
+  /** 사용자 settings 에서 실은 Deny 규칙 수(규칙 글자 없음 · 0 이면 칸이 없다) */
+  userDeny?: number;
 }
 
 export interface TurnView {
@@ -455,10 +457,14 @@ export interface RunDetail {
   worktreesLeft?: number;
   /** 지침 · 프로듀서 토큰은 포함하지 않는다 */
   album?: {
-    rev: number; members: { artist: string; name: string; grade: "read" | "edit" | "full"; allowedCommands: string[]; joinedRev: number }[];
+    rev: number; members: { artist: string; name: string; grade: "read" | "edit" | "full"; joinedRev: number }[];
     accept: { require: { role: string; passes: number }[]; maxRework: number };
     verifyAuto: boolean; planTools: boolean; wakeMax: number; changedAt: number; riskConfirmedAt: number | null;
     autoMerge?: boolean;
+    /** 칸 없음 = `edits`(옛 Run) */
+    mode?: AlbumMode;
+    /** 작업자에게도 싣는 Aynx 외부 MCP 이름 */
+    externalMcp?: string[];
   } | null;
   runId: string;
   name: string;
@@ -499,6 +505,8 @@ export interface RunDetail {
   completable?: CompletableView;
   /** 사람이 정한 것만 — 없으면 검증 없음 */
   verify?: VerifyConfigView | null;
+  /** 사람 보기에만 — 첫 검증이 섰으면 [앨범 권한] 의 검증 칸이 잠긴다(서버 `verify-locked`) */
+  verifyLocked?: boolean;
   /** 출력 꼬리는 끝 8 KiB(서버 메모리) */
   lastVerify?: Record<string, LastVerifyView>;
   verifyRunning?: string[];
@@ -515,7 +523,47 @@ export interface RunDetail {
   cleanable?: boolean;
   coordinatorChat: string | null;
   origin: RunOrigin;
+  /** 사람 승인을 기다리는 작업자 attempt id */
+  awaitingApproval?: string[];
+  /** 작업자 Claude 의 승인 카드(끝난 것 포함 · 사람 보기에만) */
+  workerApprovals?: WorkerApprovalView[];
+  /** [앨범에서 늘 허용]으로 남긴 규칙 */
+  albumAllows?: AlbumAllowView[];
 }
+
+// ── 작업자 승인 ──
+
+/** 서버 `AlbumMode` — `ask < edits < auto` 가 넓힘 순서 */
+export type AlbumMode = "ask" | "edits" | "auto";
+
+export type WorkerApprovalDecision = "once" | "album" | "deny";
+
+export interface WorkerApprovalView {
+  id: string;
+  attemptId: string;
+  turn: number;
+  requestId: string;
+  artist?: string;
+  artistName?: string;
+  tool: string;
+  mcpServer?: string;
+  /** Bash 는 명령 글자 · 파일 도구는 경로 · MCP 는 이름과 설명(인자 원문 없음) */
+  shown: string;
+  reason?: string;
+  at: number;
+  state: "pending" | "allowed" | "denied" | "expired";
+  resolvedBy?: "human" | "remembered" | "cli";
+  decision?: WorkerApprovalDecision;
+  resolvedAt?: number;
+  /** [앨범에서 늘 허용]을 고를 수 있나 */
+  canRemember: boolean;
+}
+
+export type AlbumAllowView =
+  | { kind: "bash"; command: string; approvalId: string; at: number }
+  | { kind: "mcp"; server: string; tool: string; approvalId: string; at: number }
+  /** agy 작업자의 파일 바꾸기 — 경로 하나(서버가 비교 꼴로 남긴 글자) */
+  | { kind: "edit"; path: string; approvalId: string; at: number };
 
 // ── 정리 ──
 
@@ -539,6 +587,8 @@ export interface CleanupWorktreeRow {
   inUse: boolean;
   dirty?: boolean | null;
   integrated: boolean;
+  /** [정리](브랜치도 지우기 켬)가 이 줄의 브랜치를 지우는가 — 서버가 지우기와 같은 판정으로 미리 본다 */
+  branchDeletes?: boolean;
   eligible: boolean;
   /** `missing` · `in-use` · `dirty` · `unreadable` · `task-open` */
   blocker?: string | null;
@@ -739,6 +789,19 @@ export interface RunSummary {
   coordinatorChat: string | null;
   /** 연 채팅 + 이어받은 채팅 */
   producers: string[];
+  /** 귀속 채팅의 대화 id(선 차례 · 소문자) — 지난 대화 목록의 앨범 표식 · 표시 폴더 재료 */
+  producerConvs?: string[];
+  /** 앨범 뒤 채팅 타일이 새로 연 대화 id(agy 갈라 오기) — 사람 명령 `orchestration_note_chat_conv` 가 적는다 */
+  chatConvs?: string[];
+  /** 작업자 · 검토자의 고정 대화 id(소문자) — 지난 대화 목록에서 숨긴다 */
+  workerConvs?: string[];
+  /** 작업자 · 검토자의 작업 자리(Run 이 만든 폴더) — 대화 id 를 모를 때 그 cwd 의 대화를 숨긴다 */
+  workerDirs?: string[];
+  /** 앱이 한 병합이 지금 내보낸 머리와 같다(`mergeRow` 의 `merged`) */
+  merged?: boolean;
+  /** 사람이 [앨범 버리기]로 버렸다 — 표식이 없고 남은 작업 폴더 정리(자동 · 팔레트)의 대상이다 */
+  discarded?: boolean;
+  approvalsPending?: number;
   wake: RunWakeView | null;
 }
 

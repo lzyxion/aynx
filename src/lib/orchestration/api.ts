@@ -9,6 +9,7 @@ import type { MergePreview, MergeResult } from "./model/merge";
 
 import type {
   ArchivedAlbum,
+  WorkerApprovalDecision,
   AcceptedView,
   CleanupPreview,
   CleanupResult,
@@ -31,6 +32,17 @@ export function artistSet(input: ArtistInput): Promise<ArtistProfile> {
 }
 export function artistRemove(id: string): Promise<boolean> {
   return invoke("orchestration_artist_remove", { id });
+}
+/** 기본 아티스트 이름 — 화면 언어로. 서버는 설치 조합이 고른 둘만 쓴다. */
+export interface ArtistSeedNames {
+  implClaude?: string;
+  implCodex?: string;
+  reviewClaude?: string;
+  reviewCodex?: string;
+}
+/** 아티스트가 0명일 때만 — 설치된 CLI 로 작업형 하나 + 판정형 하나. `[already-has-artists]` · `[no-cli-installed]` */
+export function artistsSeed(names: ArtistSeedNames): Promise<ArtistProfile[]> {
+  return invoke("orchestration_artists_seed", { names });
 }
 
 export const RUN_CHANGED_EVENT = "orchestration-changed";
@@ -119,20 +131,37 @@ export function exportBranch(runId: string): Promise<{ branch: string; head: str
   return invoke("orchestration_export", { runId });
 }
 
-export function mergePreview(runId: string): Promise<MergePreview> {
-  return invoke("orchestration_merge_preview", { runId });
+/** `exportFirst` — 아직 내보내지 않았으면 내보낼 셈으로 검사한다(답의 `exportFirst`) */
+export function mergePreview(runId: string, exportFirst = false): Promise<MergePreview> {
+  return invoke("orchestration_merge_preview", { runId, exportFirst });
+}
+
+/** 사람만(원격은 재확인) — 작업자 Claude 의 승인 요청에 답한다. `album` 은 앨범 장부에 기억하고 허용한다 */
+export function decideWorkerApproval(
+  runId: string,
+  approvalId: string,
+  decision: WorkerApprovalDecision,
+): Promise<{ runId: string; approvalId: string; delivered: boolean; latestSeq: number | null }> {
+  return invoke("orchestration_worker_approval_decide", { runId, approvalId, decision });
+}
+
+/** 사람만 — [이 앨범 동안 허용]으로 기억한 규칙 하나를 지운다(좁히기라 원격 창도 그대로 · 다음 턴부터). MCP 길은 없다 */
+export function removeAlbumAllow(runId: string, approvalId: string): Promise<{ runId: string; approvalId: string; removed: boolean; latestSeq: number | null }> {
+  return invoke("orchestration_album_allow_remove", { runId, approvalId });
 }
 
 /** 사람만(원격은 재확인) — 창에서 본 값과 다르면 서버가 하지 않는다 */
-export function mergeAlbum(runId: string, expectHead: string, expectTarget: string): Promise<MergeResult> {
-  return invoke("orchestration_merge", { runId, expectHead, expectTarget });
+/** `cleanup` = 병합이 선 뒤 통합 확인된 작업 폴더 · 트랙 브랜치 지우기(복구 ref 는 남김) — 그 실패는 병합 결과를 바꾸지 않는다(`MergeResult.cleanup`) */
+/** `exportFirst` — 내보내지 않았으면 같은 op 안에서 내보낸 뒤 병합한다. 병합이 막혀도 내보낸 것은 남는다 */
+export function mergeAlbum(runId: string, expectHead: string, expectTarget: string, cleanup = false, exportFirst = false): Promise<MergeResult> {
+  return invoke("orchestration_merge", { runId, expectHead, expectTarget, cleanup, exportFirst });
 }
 
 export function reportDrift(runId: string): Promise<DriftView[]> {
   return invoke<DriftView[]>("orchestration_report_drift", { runId }).then((v) => (Array.isArray(v) ? v : []));
 }
 
-/* Run 을 여는 명령은 여기 두지 않는다 — Run 은 사람의 [새 앨범](`producer_album_start`)으로만 열린다. */
+/* Run 을 여는 명령은 여기 두지 않는다 — Run 은 채팅 타일 `/album`(`producer_tile_album` · `producer-api.ts`)으로만 열린다. */
 
 /** 사람만 — 확인 대화가 보인 후보 · 명령 해시 · 통합 머리에 묶인다(바뀌었으면 `[approval-stale]`) */
 export function approveVerify(
@@ -183,9 +212,14 @@ export function cleanupPreview(runId: string): Promise<CleanupPreview> {
   return invoke<CleanupPreview>("orchestration_cleanup_preview", { runId });
 }
 
-/** 사람만 — 고른 worktree · ref 만. 브랜치는 `deleteBranches` 가 아니면 남긴다 */
-export function cleanupRun(runId: string, worktrees: string[], refs: string[], deleteBranches: boolean): Promise<CleanupResult> {
-  return invoke<CleanupResult>("orchestration_cleanup", { runId, worktrees, refs, deleteBranches });
+/** 사람만 — 고른 worktree · ref 만. 브랜치는 `deleteBranches` 가 아니면 남긴다. `discard` = [앨범 버리기](장부에 버림을 적는다) */
+export function cleanupRun(runId: string, worktrees: string[], refs: string[], deleteBranches: boolean, discard = false): Promise<CleanupResult> {
+  return invoke<CleanupResult>("orchestration_cleanup", { runId, worktrees, refs, deleteBranches, discard });
+}
+
+/** 사람 명령만(MCP 없음) — 앨범 뒤 채팅 타일이 새로 연 대화 id 를 Run 장부에 적는다(지난 대화 목록이 한 줄로 묶게) */
+export function noteChatConv(runId: string, conv: string): Promise<{ noted: boolean }> {
+  return invoke("orchestration_note_chat_conv", { runId, conv });
 }
 
 /** 사람만 */

@@ -7,6 +7,8 @@
   import ConvoRowActions from "$lib/ConvoRowActions.svelte";
   import ConvoMeta from "$lib/ConvoMeta.svelte";
   import ConvoTitleEdit from "$lib/ConvoTitleEdit.svelte";
+  import ConvoAlbumMark from "$lib/ConvoAlbumMark.svelte";
+  import { albumConvosOf } from "$lib/app/convo-albums.svelte.js";
   import { convoMetaChips, type ConvoMetaChip } from "$lib/convo-meta";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { aiDisplayName } from "$lib/pane-icons";
@@ -52,6 +54,7 @@
   import { conversationUsage } from "$lib/app/agent-usage.svelte.js";
   import {
     closeFolderConversations,
+    openAlbumFromPicker,
     openFromPicker,
     pickerContext,
     pickerLists,
@@ -91,6 +94,9 @@
   const remote = $derived(pickerRemote());
   const rh = $derived(remote ? remoteConversations(remote.alias) : null);
   const list = $derived(conversationList());
+  /** 앨범 줄(대화 id 소문자 → 앨범) — 원격 호스트의 목록에는 없다 */
+  const albumRows = $derived(remote ? null : albumConvosOf(list).rows);
+  const albumOf = (s: AgentConversation) => albumRows?.get(s.id.toLowerCase()) ?? null;
   const ctx = $derived(pickerContext());
   const lists = $derived(
     remote && rh
@@ -126,6 +132,8 @@
 
   function stateOf(s: AgentConversation): RowState {
     if (conversationOpen(s)) return "open";
+    // 앨범 줄은 서버 채팅에 붙거나 그 대화를 여는 길이라 "밖에서 열림" 을 묻지 않는다
+    if (albumOf(s)) return "ok";
     if (!s.cwdExists) return "missing";
     return conversationOpenElsewhere(s, now) ? "elsewhere" : "ok";
   }
@@ -175,6 +183,12 @@
   }
 
   function resume(s: AgentConversation): void {
+    const album = albumOf(s);
+    if (album) {
+      confirmKey = null;
+      openAlbumFromPicker(s, album);
+      return;
+    }
     const k = keyOf(s);
     const outcome = resumeOutcome(stateOf(s), confirmKey === k);
     if (outcome === "none") return;
@@ -187,6 +201,10 @@
   }
 
   function chat(s: AgentConversation): void {
+    if (albumOf(s)) {
+      resume(s);
+      return;
+    }
     if (chatOf(s) !== "ok") return;
     confirmKey = null;
     openFromPicker(s, "chat");
@@ -408,6 +426,7 @@
           {@const st = stateOf(s)}
           {@const meta = metaOf(s)}
           {@const side = sideChatConvBadge(sideChatConvMarkOf(s.agent, s.id))}
+          {@const album = albumOf(s)}
           <!-- 줄 안에 단추가 서므로 줄 자체는 단추가 아니다. 키보드는 입력칸이 쥐고 있다 -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <div
@@ -420,6 +439,7 @@
             tabindex="-1"
             data-fc-row={s.id}
             data-agent={s.agent}
+            data-album={album?.runId}
             data-state={st}
             data-sel={i === selIndex ? "true" : "false"}
             onmousedown={(ev) => ev.preventDefault()}
@@ -435,7 +455,7 @@
                     onsave={(name) => renameConversation(s, name)}
                     ondone={renameDone}
                   />{:else}<span class="title" class:fallback={s.titleSource === "fallback"}>{s.title}</span
-                  >{/if}{#if side}<span class="pill side" data-pill="side-chat" title={t(side.title)}>{t(side.label)}</span
+                  >{/if}{#if album?.mark}<ConvoAlbumMark mark={album.mark} />{/if}{#if side}<span class="pill side" data-pill="side-chat" title={t(side.title)}>{t(side.label)}</span
                   >{/if}{#if st === "open"}<span
                     class="pill open"
                     data-pill="open"

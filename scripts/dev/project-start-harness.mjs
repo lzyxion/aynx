@@ -21,7 +21,7 @@
 // Ⓡ 실행 중인 세션(원격 · tmux 프로젝트 svc) — 칸 있음/없음 · 첫 줄 선택 · Enter = 그 이름에 붙기만 하는 SSH 타일(스트림 이어받기) ·
 // 이 앱에서 열림 = 그 타일로 · 끝난 세션 = 알림 + 시작 화면으로 되돌아와 줄이 빠짐 · 확인 전 = ⋯ 없음 · [세션 끄기] = 확인 창 뒤 `ssh_tmux_kill`.
 // PNG: pstart.png · pstart-light.png · pstart-split.png · viewer.png · pstart-chat.png · pstart-form-menu.png · pstart-convo-btns-wide.png · pstart-convo-btns-narrow.png
-//      pstart-runs.png · pstart-runs-unchecked.png
+//      pstart-runs.png · pstart-runs-unchecked.png · pstart-album-marks.png · pstart-album-open.png(Ⓐ 지난 대화 줄의 앨범 표식 · 줄 열기)
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
 import fs from "node:fs";
@@ -156,9 +156,12 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
         const byKey = {}; for (const [k, v] of Object.entries(window.__convo)) byKey[key(k)] = v;
         return Promise.resolve({
           groups: args.cwds.map((c) => ({ cwd: c, exists: true, sessions: byKey[key(c)] ?? [], more: false })),
-          others: OTHERS, othersMore: false,
+          others: [...OTHERS, ...(window.__albumOthers ?? [])], othersMore: false,
         });
       }
+      // Ⓐ 앨범 표식 — Run 장부 요약 · 진행 칸의 판은 없는 앨범으로 둔다
+      if (cmd === 'orchestration_snapshot') return Promise.resolve(window.__orchRuns ?? []);
+      if (cmd === 'orchestration_run') return Promise.reject(new Error('[not-found] no run'));
       if (cmd === 'agent_conversation_transcript') {
         window.__tr.push(args);
         const end = args.before ?? TR.length;
@@ -973,6 +976,51 @@ check(L.panes[0].kind === "local" && L.panes[0].autorun === "claude --model opus
 await setForm("terminal");
 await ev(`window.__tpl = null`);
 await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`);
+// Ⓐ 지난 대화 줄의 앨범 표식 — 표식 넷 · 서버 자리의 Codex 프로듀서 대화가 저장소(이 폴더) 줄로 · 앨범 하나에 줄 하나 ·
+// 끝난 앨범 줄 Enter = 그 자리에 채팅 타일(재개 · 앨범 구간) + 오른쪽 진행 칸
+{
+  const SERVER = "C:/Users/me/AppData/Roaming/aynx-dev/producer/pc-1";
+  const QK = "C:/src/quiet";
+  const pid = (i) => "0199aaaa-0000-4000-8000-" + String(i).padStart(12, "0");
+  const conv = (i, agent, cwd, ago) => ({ agent, id: pid(i), cwd, branch: null, title: "Album convo " + i, titleSource: "prompt", startedAt: Date.now() - ago - 3600_000, updatedAt: Date.now() - ago, model: null, forkedFrom: null, cwdExists: true });
+  const run = (runId, extra) => ({ runId, name: runId, state: "running", orphaned: false, gen: 1, createdAt: Date.now() - 7200_000, updatedAt: Date.now(), repo: QK, latestSeq: 1,
+    taskCount: 1, taskStates: {}, attemptCount: 1, coordinatorAttached: true, origin: { by: "human", producer: "pc-" + runId }, running: { write: 1, judge: 0 }, hold: null,
+    adoptable: { restore: false, autoResume: false, why: "running" }, coordinatorChat: "pc-" + runId, producers: ["pc-" + runId], producerConvs: [], merged: false, approvalsPending: 0, worktreesLeft: 1, wake: null, ...extra });
+  const RUNS = [
+    run("r-live", { producerConvs: [pid(1), pid(2)] }),
+    run("r-appr", { producerConvs: [pid(3)], approvalsPending: 2 }),
+    run("r-pause", { producerConvs: [pid(4)], state: "paused" }),
+    run("r-merge", { producerConvs: [pid(5)], state: "done", worktreesLeft: 2, coordinatorAttached: false }),
+    run("r-merged", { producerConvs: [pid(6)], state: "done", merged: true, worktreesLeft: 2, coordinatorAttached: false }),
+  ];
+  await ev(`(() => {
+    window.__orchRuns = ${JSON.stringify(RUNS)};
+    window.__convo['c:\\\\src\\\\quiet'] = [${JSON.stringify(conv(3, "claude", "C:\\src\\quiet", 2 * 60_000))}];
+    window.__albumOthers = ${JSON.stringify([conv(1, "codex", SERVER, 60 * 60_000), conv(2, "codex", SERVER, 60_000), conv(4, "codex", SERVER, 3 * 60_000), conv(5, "codex", SERVER, 4 * 60_000), conv(6, "codex", SERVER, 5 * 60_000)])};
+  })()`);
+  await ev(`(async () => { const o = await ${importApp("app/orch-coordinators.svelte.ts")}; await o.refreshCoordinators(); const m = await ${convMod}; await m.loadConversations(); })()`);
+  await freshStart("P3"); await sleep(400);
+  const rowsA = JSON.parse(await ev(`JSON.stringify([...${PS}.querySelectorAll('[data-start-row]')].map(r => { const m = r.querySelector('[data-convo-album]'); return [r.dataset.startRow, r.dataset.album ?? null, m?.dataset.convoAlbum ?? null, m?.dataset.convoAlbumN ?? null, m?.textContent.trim() ?? null]; }))`));
+  console.log("album rows:", JSON.stringify(rowsA));
+  const want = [[pid(2), "r-live", "live", null, "앨범 · 진행 중"], [pid(3), "r-appr", "approval", "2", "앨범 · 승인 대기 2"], [pid(4), "r-pause", "paused", null, "앨범 · 멈춤"],
+    [pid(5), "r-merge", "merge", null, "앨범 · 병합 대기"], [pid(6), "r-merged", null, null, null]];
+  check(JSON.stringify(rowsA) === JSON.stringify(want), "Ⓐ 표식 넷 · 병합한 앨범은 표식 없음 · 서버 자리 Codex 프로듀서 대화가 이 폴더에");
+  check(!rowsA.some((r) => r[0] === pid(1)), "Ⓐ 앨범 하나에 줄 하나 — 갈라지기 전 프로듀서 대화(pid1)는 숨김");
+  await shot("pstart-album-marks.png");
+  const open0 = Number(await ev(`window.__ctOpen.length`));
+  await selectStart(pid(5));
+  await key("Enter"); await sleep(1200);
+  const LA = await leaves();
+  const runLeaf = JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; ${WALK} const t = w.activeTab(); return JSON.stringify(walk(t.root, []).filter(p => p.kind === 'run').map(p => p.run?.runId ?? null)); })()`));
+  const opened = JSON.parse(await ev(`JSON.stringify(window.__ctOpen.slice(${open0}).map(o => [o.cli, o.mode?.kind, o.mode?.conv, o.mode?.cwd ?? null]))`));
+  check(LA.panes.length === 2 && LA.panes[0].kind === "chat" && LA.panes[0].chat?.conv === pid(5) && LA.panes[0].chat?.albums?.[0]?.runId === "r-merge" && JSON.stringify(runLeaf) === JSON.stringify(["r-merge"]),
+    `Ⓐ 끝난 앨범 줄 Enter → 그 자리 채팅 타일(앨범 구간) + 오른쪽 진행 칸 (${JSON.stringify(LA.panes.map((p) => [p.kind, p.chat?.conv ?? null]))} · ${JSON.stringify(runLeaf)})`);
+  check(JSON.stringify(opened) === JSON.stringify([["codex", "resume", pid(5), QK]]), `Ⓐ 재개 = 같은 CLI · 저장소 폴더 (${JSON.stringify(opened)})`);
+  await shot("pstart-album-open.png");
+  await ev(`(() => { window.__orchRuns = []; window.__albumOthers = []; delete window.__convo['c:\\\\src\\\\quiet']; })()`);
+  await ev(`(async () => { const o = await ${importApp("app/orch-coordinators.svelte.ts")}; await o.refreshCoordinators(); })()`);
+}
+
 // 끝 — 만든 탭을 걷고 빈 탭 하나
 await ev(`(async () => { const w = await ${tabsMod}; for (const t of [...w.currentWorkspaceTabs()]) w.closeTab(t.id); })()`); await sleep(400);
 await newEmptyTab();

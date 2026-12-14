@@ -5,6 +5,7 @@ import type { TierView } from "$lib/side-chat-api";
 import { parseAdhocTarget } from "$lib/quick-connect";
 import type { ChatTileTiers } from "./chat-tile-api";
 import { collabModeOk, permModeOk } from "./chat-tile-mode";
+import { parseAlbumSegments, parseConvChain, saveAlbumSegments } from "$lib/orchestration/producer-history";
 
 const ID_RE = /^ct-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** `orch-tab` 의 `WORD_RE` 와 같은 꼴(서버 `word_ok` 근사) */
@@ -159,6 +160,10 @@ export function parseChatTileSpec(raw: unknown): ChatTileSpec | null {
   }
   if (chatTileConvOk(r.conv)) out.conv = r.conv;
   if (!out.conv && !out.host && r.cli !== "agy" && chatTileConvOk(r.forkFrom)) out.forkFrom = r.forkFrom;
+  const history = out.host ? null : parseConvChain(r.history);
+  if (history) out.history = history;
+  const albums = out.host ? null : parseAlbumSegments(r.albums);
+  if (albums) out.albums = albums;
   // 틀린 모드는 칸만 버린다 — 잎은 사용자 CLI 설정으로 산다
   const modes = chatTileModesOf(r.cli, r.permMode, r.collabMode);
   if (modes.permMode !== null) out.permMode = modes.permMode;
@@ -249,6 +254,8 @@ export function saveChatTileSpec(p: ChatTileSpec): ChatTileSpec {
   if (host) out.host = host.adhoc ? { alias: host.alias, adhoc: host.adhoc } : { alias: host.alias };
   if (p.conv) out.conv = p.conv;
   if (!p.conv && p.forkFrom) out.forkFrom = p.forkFrom;
+  if (p.history?.length) out.history = [...p.history];
+  if (p.albums?.length) out.albums = saveAlbumSegments(p.albums);
   if (p.permMode) out.permMode = p.permMode;
   if (p.collabMode) out.collabMode = p.collabMode;
   if (p.tier) out.tier = p.tier;

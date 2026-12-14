@@ -1,12 +1,12 @@
 /**
- * 프로듀서 채팅의 순수 층 — 도구 알약은 `spawn_worker` 입력의 `role` 칸 말고는 입력 글을 싣지 않는다.
- * 이어진 같은 이름 · 같은 결과만 `×n` 으로 묶는다 — 사이에 다른 도구가 끼면 묶지 않는다(순서가 정보다).
+ * 프로듀서 채팅의 순수 층. 도구 줄은 채팅 타일과 같은 줄 묶기(`tool-fold.ts`)를 쓰고, 여기는 Aynx 도구의 사람 말만 짓는다.
+ * 도구 입력은 agy 의 서버 · 도구 이름, `wait_run` 의 `attemptIds`, `update_task` 의 `state` 말고는 읽지 않는다.
  */
 
 import type { ProducerAlbum, ProducerLife, ProducerQueueView, QueueState } from "../producer-api";
 import type { RunAdoptable } from "./types";
 
-/** 서버 `TILE_TOOLS` + 조정자 도구 — 알약 툴팁의 화면 문구 열쇠가 있는 것 */
+/** 서버 `TILE_TOOLS` + 조정자 도구 — 사람 말 열쇠(`orch.producer.tool.*`)가 있는 것 */
 export const COORD_TOOLS = [
   "adopt_run",
   "get_run",
@@ -22,101 +22,99 @@ export const COORD_TOOLS = [
 ] as const;
 export type CoordTool = (typeof COORD_TOOLS)[number];
 
-/** Claude `mcp__<서버>__<도구>` · Codex `<서버>.<도구>`(또는 `/` · `:`) */
-export function toolBaseName(name: string | null | undefined): string {
-  const n = (name ?? "").trim();
-  const claude = /^mcp__.+?__([A-Za-z0-9_-]+)$/.exec(n);
-  if (claude) return claude[1];
-  const codex = /^[A-Za-z0-9_-]+[./:]([a-z][a-z0-9_]*)$/.exec(n);
-  if (codex) return codex[1];
-  return n;
-}
-
 export function isCoordTool(base: string): base is CoordTool {
   return (COORD_TOOLS as readonly string[]).includes(base);
 }
 
-const ROLE_RE = /^[A-Za-z0-9_-]{1,40}$/;
-
-/** `role` 칸만 읽는다 — 다른 칸은 읽지 않는다 */
-function roleOf(input: string | null | undefined): string | null {
-  if (!input) return null;
-  try {
-    const v: unknown = JSON.parse(input);
-    if (v && typeof v === "object" && !Array.isArray(v)) {
-      const r = (v as Record<string, unknown>).role;
-      if (typeof r === "string" && ROLE_RE.test(r)) return r;
-    }
-  } catch {
-    /* 입력이 JSON 이 아니다 — 역할 없음 */
-  }
-  return null;
+/** Aynx 세션 서버 이름 — `aynx-sessions` · `-dev` · agy 턴마다 붙는 `-<hex>` · Codex 코드 모드 별칭 `aynx_sessions_dev` */
+export function isAynxServer(server: string): boolean {
+  return /^aynx[-_]sessions(?:[-_]|$)/.test(server);
 }
 
-const CODE_TOOL_RE = /\btools\.([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g;
+const MCP_WORD = /^[A-Za-z0-9_-]{1,80}$/;
+const AGY_MCP_CALL = "call_mcp_tool";
+/** agy 가 실시간으로 싣는 MCP 제목(1.5.30 실측) — 서버 이름이 없다 */
+const AGY_LIVE_TITLE = /^MCP Tool ([A-Za-z0-9_-]+)$/;
 
 /**
- * Codex code mode 에서는 MCP 호출이 `exec`(JS) 안에서 나 기록의 도구 이름이 `exec` 하나뿐이다 — 그 안의 `tools.X(` 를 읽는다.
- * 표시만이다 — 실행 · 판정과 무관하다.
+ * agy 는 MCP 호출을 `call_mcp_tool` 하나로 보낸다 — 인자(`ServerName` · `ToolName`)나 `서버.도구` 꼴 제목이 있으면 `mcp__서버__도구` 로 푼다.
+ * 실시간 제목 `MCP Tool <도구>` 는 서버가 없어 Aynx 조율 도구일 때만 Aynx 로 본다(프로듀서 대화 표시 전용). 풀 수 없으면 `null`(이름 그대로 남는다).
  */
-export function codeModeTools(input: string | null | undefined): string[] {
-  if (!input) return [];
-  const out: string[] = [];
-  for (const m of input.matchAll(CODE_TOOL_RE)) {
-    const name = toolBaseName(m[1]);
-    if (name && !out.includes(name)) out.push(name);
+export function agyMcpName(tool: { name: string; summary: string; input: string | null }): string | null {
+  if (tool.name !== AGY_MCP_CALL) return null;
+  let server: unknown = null;
+  let name: unknown = null;
+  try {
+    const v: unknown = tool.input ? JSON.parse(tool.input) : null;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const o = v as Record<string, unknown>;
+      server = o.ServerName ?? o.server;
+      name = o.ToolName ?? o.tool;
+    }
+  } catch {
+    /* 입력이 JSON 이 아니다 — 제목을 본다 */
   }
-  return out;
+  if (typeof server !== "string" || typeof name !== "string") {
+    const title = tool.summary.trim();
+    const m = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(title);
+    const live = m ? null : AGY_LIVE_TITLE.exec(title);
+    if (m) [, server, name] = m;
+    else if (live && isCoordTool(live[1])) [server, name] = ["aynx-sessions", live[1]];
+  }
+  return typeof server === "string" && typeof name === "string" && MCP_WORD.test(server) && MCP_WORD.test(name) ? `mcp__${server}__${name}` : null;
 }
 
-const CODE_PILL_MAX = 3;
+const objOf = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
-export function toolPillLabel(
-  tool: { name: string | null; input: string | null },
-  roleName?: (id: string) => string | null | undefined,
-): string {
-  const base = toolBaseName(tool.name);
-  if (base === "spawn_worker") {
-    const role = roleOf(tool.input);
-    if (role) return `${base} role=${roleName?.(role)?.trim() || role}`;
+/** MCP 도구의 인자 — agy 기록은 `Arguments` · 실시간(서버가 푼 꼴)은 `arguments` 안. JSON 이 아니면 `null` */
+function mcpArgs(input: string | null | undefined): Record<string, unknown> | null {
+  if (!input) return null;
+  try {
+    const v = objOf(JSON.parse(input));
+    return objOf(v?.Arguments) ?? objOf(v?.arguments) ?? v;
+  } catch {
+    return null;
   }
-  if (base === "exec") {
-    const inner = codeModeTools(tool.input);
-    if (inner.length > 0) {
-      const shown = inner.slice(0, CODE_PILL_MAX).join(" · ");
-      return inner.length > CODE_PILL_MAX ? `${shown} …` : shown;
-    }
+}
+
+/** 기다리는 트랙을 찾는 재료 — 앨범 상세의 이 칸만 */
+export interface TrackLookup {
+  tasks: readonly { id: string; state?: string }[];
+  attempts?: readonly { id: string; taskId: string }[] | null;
+}
+
+/**
+ * `wait_run` 이 기다리는 트랙 번호(1부터) — `attemptIds` 칸만 읽는다. 그 칸이 없거나(입력이 비었거나 앨범 전체를 기다림)
+ * 아무 시도도 찾지 못하면(방금 띄운 시도를 상세가 아직 모름) 진행 중 트랙 번호들이다
+ */
+export function waitTracks(input: string | null | undefined, d: TrackLookup | null): number[] {
+  if (!d) return [];
+  const ids = mcpArgs(input)?.attemptIds;
+  const out: number[] = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const task = typeof id === "string" ? d.attempts?.find((a) => a.id === id)?.taskId : undefined;
+    const i = task ? d.tasks.findIndex((x) => x.id === task) : -1;
+    if (i >= 0 && !out.includes(i + 1)) out.push(i + 1);
   }
-  return base;
+  return out.length > 0 ? out : d.tasks.flatMap((x, i) => (x.state === "active" ? [i + 1] : []));
+}
+
+export type UpdateTaskState = "accepted" | "rejected" | "cancelled";
+
+/** `update_task` 가 바꾸는 상태 — `state` 칸만 읽는다. 없거나 모르는 낱말이면 `null`(트랙 고침) */
+export function updateTaskState(input: string | null | undefined): UpdateTaskState | null {
+  const s = mcpArgs(input)?.state;
+  return s === "accepted" || s === "rejected" || s === "cancelled" ? s : null;
+}
+
+/** 숫자 끝 글자의 받침 — 2 · 4 · 5 · 9 만 받침이 없다(이 · 사 · 오 · 구) */
+export function eulReul(n: number): "eul" | "reul" {
+  return [2, 4, 5, 9].includes(Math.abs(n) % 10) ? "reul" : "eul";
 }
 
 /** 서버 `open` 도 같은 판정으로 `readOnly` 를 세운다 — 둘을 맞춘다 */
 export function goneReadOnly(album: Pick<ProducerAlbum, "state" | "adoptable"> | null | undefined): boolean {
   return !!album && album.state === "orphaned" && !album.adoptable.restore;
-}
-
-export type PillState = "ok" | "err" | "running";
-
-export interface ToolPill {
-  label: string;
-  base: string;
-  state: PillState;
-  count: number;
-  indexes: number[];
-}
-
-export function groupToolPills(tools: readonly { label: string; state: PillState }[]): ToolPill[] {
-  const out: ToolPill[] = [];
-  tools.forEach((x, i) => {
-    const last = out[out.length - 1];
-    if (last && last.label === x.label && last.state === x.state && x.state !== "running") {
-      last.count += 1;
-      last.indexes.push(i);
-      return;
-    }
-    out.push({ label: x.label, base: x.label.split(" ")[0], state: x.state, count: 1, indexes: [i] });
-  });
-  return out;
 }
 
 export interface QueueRow {
@@ -136,10 +134,6 @@ export function queueRows(view: ProducerQueueView | null | undefined, texts: Rea
 
 export function queueSummary(rows: readonly QueueRow[], held: boolean): { count: number; held: boolean; failed: number } {
   return { count: rows.length, held: held && rows.length > 0, failed: rows.filter((r) => r.state === "failed").length };
-}
-
-export function producerPhase(spec: { opened?: boolean } | null | undefined): "draft" | "chat" {
-  return spec?.opened === true ? "chat" : "draft";
 }
 
 /** 잎을 떠나도 앨범 채팅은 산다 */
@@ -193,65 +187,6 @@ export function albumEnded(album: { adoptable: Pick<RunAdoptable, "why"> } | nul
   return album?.adoptable?.why === "ended";
 }
 
-/** 줄 수는 카드가 CSS 로 자른다. 글이 없으면 `null` — 카드를 숨긴다 */
-export function finalePreview(
-  items: readonly { role: string; text: string | null; at: number | null }[],
-  max = 600,
-): { text: string; at: number | null } | null {
-  for (let i = items.length - 1; i >= 0; i -= 1) {
-    const it = items[i];
-    if (it.role !== "assistant" || !it.text) continue;
-    const text = it.text
-      .replace(/```[^\n]*\n?/g, "")
-      .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "")
-      .replace(/(\*\*|__|`)/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (!text) continue;
-    return { text: [...text].length > max ? `${[...text].slice(0, max).join("")}…` : text, at: it.at };
-  }
-  return null;
-}
-
-export const FINALE_REREAD_MS = 3000;
-
-/**
- * 프로듀서는 `complete_run` 뒤에 최종 요약을 쓰므로 채팅이 열려 있는 동안 다시 읽는다 — 서버가 앨범 끝 채팅을 닫으면 저절로 끝난다.
- * 닫힘을 먼저 보고 읽는다 — 닫힌 뒤의 읽기가 마지막 말을 받는다.
- */
-export function followFinale<T>(o: {
-  isOpen: () => Promise<boolean>;
-  read: () => Promise<T | null>;
-  show: (value: T) => void;
-  everyMs?: number;
-}): () => void {
-  let alive = true;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const step = async (): Promise<void> => {
-    const open = await o.isOpen().catch(() => false);
-    if (!alive) return;
-    const value = await o.read().catch(() => null);
-    if (!alive) return;
-    if (value !== null) o.show(value);
-    if (open) timer = setTimeout(() => void step(), o.everyMs ?? FINALE_REREAD_MS);
-  };
-  void step();
-  return () => {
-    alive = false;
-    if (timer !== null) clearTimeout(timer);
-  };
-}
-
-/** 사람이 끝냈으면 프로듀서의 마지막 말은 끝나기 전의 말이라 "프로듀서 마무리" 로 부르면 앞뒤가 어긋난다 */
-export function endedByHuman(log: readonly { actor: string; action: string }[] | null | undefined): boolean {
-  for (let i = (log?.length ?? 0) - 1; i >= 0; i -= 1) {
-    const e = log![i];
-    if (e.action === "run_done") return e.actor === "human";
-    if (e.action === "human_stopped") return true;
-  }
-  return false;
-}
-
 export function restartableWhy(why: string | null | undefined): boolean {
   return why !== "closed" && why !== "close-all";
 }
@@ -296,6 +231,14 @@ export function wakeChips(
     const idx = task && d ? d.tasks.findIndex((x) => x.id === task) : -1;
     const no = idx >= 0 ? `#${idx + 1}` : task ? shortId(task) : it.attemptId ? shortId(it.attemptId) : "";
     return { no, what: it.what };
+  });
+}
+
+/** 알약 글 조각 — `#n` 은 트랙 번호 말로 · 짧은 id(상세를 못 읽음)는 싣지 않는다 */
+export function wakeChipTexts(chips: readonly WakeChip[], what: (w: string) => string, track: (n: number) => string): string[] {
+  return chips.map((c) => {
+    const n = /^#(\d+)$/.exec(c.no);
+    return n ? `${track(Number(n[1]))} ${what(c.what)}` : what(c.what);
   });
 }
 
@@ -351,6 +294,7 @@ export const WAKE_WHATS = [
   "person-accepted",
   "person-rejected",
   "person-updated-task",
+  "person-reopened-task",
   "person-overrode-verify",
   "person-resumed",
   "person-released-hold",

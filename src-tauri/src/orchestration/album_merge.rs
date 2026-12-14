@@ -1,5 +1,5 @@
 //! 앨범 병합 — 내보낸 브랜치를 시작 때의 브랜치에 `git merge --no-ff` 로 넣는다. 스쿼시 없음 · **push 없음**(docs/log/2026-11-07-album-merge.md).
-//! 길은 둘뿐이다: 사람의 [병합](원격은 재확인) · 사람이 앨범마다 켠 자동 병합(완료의 내보내기 뒤 한 번). **MCP 에는 켜기 · 병합 길이 없다**
+//! 길은 둘뿐이다: 사람의 [병합](원격은 재확인 · 내보내기 전이면 같은 op 안에서 내보내기부터 — `export_and_merge`) · 사람이 앨범마다 켠 자동 병합(완료의 내보내기 뒤 한 번). **MCP 에는 켜기 · 병합 길이 없다**
 //! (시험 `album_merge_has_no_mcp_path`).
 //!
 //! 불변식:
@@ -13,6 +13,10 @@
 //! - **실패는 되돌리고 정직하게**: 실패면 `MERGE_HEAD` 가 **우리가 넣던 머리일 때만** `git merge --abort`.
 //! - **자동 병합은 재시도하지 않는다**: 멈추면 까닭을 Run 칸 · 장부 · 사람 알림에 남기고 끝이다. 다시 하는 것은 사람의 [병합].
 //! - 장부 낱말(`integration_merged` · `integration_auto_merged` · `auto_merge_stopped`)은 깨움 허용 목록(`wake.rs`)에 없다 — 깨우지 않는다.
+//! - **에이전트 설정 파일**(어느 단계든 `.claude/` · `.codex/` · `.agents/` · `.agent/` · `_agents/` · `_agent/` 폴더 아래 · `.mcp.json` · `AGENTS.md` ·
+//!   `AGENTS.override.md` · `CLAUDE.md` · `CLAUDE.local.md` · `GEMINI.md` — [`agent_config_path`])을 앨범이 바꿨으면
+//!   검사가 그 목록(`agentConfigFiles`)을 싣는다. 병합하면 사용자의 다음 채팅 · AI 타일이 그 설정을 싣는다 — 사람 [병합]은 경고만 하고,
+//!   **자동 병합은 멈춘다**(`agent-config` — 사람 [병합] 대기).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -64,6 +68,20 @@ pub(super) fn parse_numstat_z(out: &str) -> (u64, u64, u64) {
     (files, adds, dels)
 }
 
+/// 에이전트 CLI 가 저장소에서 읽는 설정 · 지침 경로인가(대소문자 무시 · `/` 구분 — git 경로). 어느 단계든 `.claude` · `.codex` 폴더와
+/// agy 작업 공간 폴더 넷(`.agents` · `.agent` · `_agents` · `_agent` — `agy_workspace::DIRS`) 아래면 전부(하위 폴더에서 CLI 를 띄우면 그 자리의
+/// 설정을 싣는다), 파일 이름이 `.mcp.json` · `AGENTS.md` · `AGENTS.override.md`(Codex) · `CLAUDE.md` · `CLAUDE.local.md`(Claude) · `GEMINI.md`(agy 지시 파일) 면
+/// 어느 폴더 아래든. agy 설정 파일 이름(`hooks.json` · `mcp_config.json` · `plugin.json` · `plugins.json` · `skills.json`)도 어느 폴더든 — `plugins.json` ·
+/// `skills.json` 이 작업 공간 폴더 밖을 가리키면 그 바깥 폴더의 변경은 폴더 이름으로 잡히지 않는다(값싼 그물이라 같은 이름의 무관한 파일도 걸린다).
+pub(super) fn agent_config_path(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    let parts: Vec<&str> = lower.split('/').filter(|p| !p.is_empty()).collect();
+    let Some((name, dirs)) = parts.split_last() else { return false };
+    dirs.iter().any(|d| matches!(*d, ".claude" | ".codex") || super::agy_workspace::is_config_dir(d))
+        || matches!(*name, ".mcp.json" | "agents.md" | "agents.override.md" | "claude.md" | "claude.local.md" | "gemini.md")
+        || matches!(*name, "hooks.json" | "mcp_config.json" | "plugin.json" | "plugins.json" | "skills.json")
+}
+
 /// 그 위 어느 자리에 파일이 있어도(폴더 자리를 파일이 막고 있다) 참.
 fn path_taken(repo: &Path, rel: &str) -> bool {
     let mut at = repo.to_path_buf();
@@ -98,6 +116,8 @@ pub(super) struct MergeCheck {
     current: Option<String>,
     on_target: bool,
     conflicts: Vec<String>,
+    /// 앨범이 바꾼 에이전트 설정 경로([`agent_config_path`]) — 막지 않는다(사람 경고 · 자동 병합만 멈춤).
+    agent_config: Vec<String>,
 }
 
 impl MergeCheck {
@@ -153,6 +173,7 @@ impl MergeCheck {
             "current": self.current,
             "onTarget": self.on_target,
             "conflicts": list(&self.conflicts),
+            "agentConfigFiles": self.agent_config.iter().take(PATHS_MAX).collect::<Vec<_>>(),
         })
     }
 }
@@ -174,8 +195,8 @@ fn in_progress(g: &Git<'_>, repo: &Path) -> Result<bool, OrchError> {
     }))
 }
 
-/// 읽기만 한다. 블로킹(git) · 잠금 밖에서 부른다.
-pub(super) fn inspect(hand: &dyn IntegrationGit, repo: &Path, integ: &Integration) -> Result<MergeCheck, OrchError> {
+/// 읽기만 한다. 블로킹(git) · 잠금 밖에서 부른다. `pending` = 아직 내보내지 않은 머리를 내보낼 셈으로 본다(브랜치는 없어도 된다).
+pub(super) fn inspect(hand: &dyn IntegrationGit, repo: &Path, integ: &Integration, pending: bool) -> Result<MergeCheck, OrchError> {
     let Some(head) = integ.exported_head.clone() else {
         return Ok(MergeCheck::stop("not-exported", None));
     };
@@ -199,7 +220,9 @@ pub(super) fn inspect(hand: &dyn IntegrationGit, repo: &Path, integ: &Integratio
         return Ok(at(MergeCheck { merged: true, ..Default::default() }));
     }
     let branch_ref = format!("refs/heads/{}", integ.export_branch);
-    if hand.read_ref(repo, &branch_ref).map_err(git_err)?.as_deref() != Some(head.as_str()) {
+    let branch_now = hand.read_ref(repo, &branch_ref).map_err(git_err)?;
+    // 내보내기는 없는 브랜치만 만든다(`export_branch_by` 의 CAS) — 남이 세운 같은 이름은 여기서 막는다.
+    if branch_now.as_deref() != Some(head.as_str()) && !(pending && branch_now.is_none()) {
         return Ok(at(MergeCheck::stop("branch-moved", None)));
     }
     if !integ.head_matches(hand.read_ref(repo, &integ.work_ref).map_err(git_err)?.as_deref()) {
@@ -231,6 +254,8 @@ pub(super) fn inspect(hand: &dyn IntegrationGit, repo: &Path, integ: &Integratio
     c.commits = g.ok(&["rev-list", "--count", &range], &[], None)?.trim().parse().unwrap_or(0);
     let numstat = g.ok(&["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", &base, &head, "--"], &[], None)?;
     (c.files, c.additions, c.deletions) = parse_numstat_z(&numstat);
+    let changed = g.ok(&["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", &base, &head, "--"], &[], None)?;
+    c.agent_config = changed.split('\0').filter(|p| !p.is_empty() && agent_config_path(p)).map(str::to_string).collect();
     c.merge_base = Some(base.clone());
     // 지원 범위 — `merge-tree` 앞이어야 한다(드라이버 실행).
     if let Some(word) = hand.unsupported(repo, &target_head, &head, &base).map_err(git_err)? {
@@ -375,7 +400,7 @@ impl Orchestration {
     }
 
     /// 신원이 다르면 그 저장소의 git 을 읽지 않는다.
-    fn merge_inspect(&self, run_id: &str, repo: &Path, integ: &Integration) -> Result<MergeCheck, OrchError> {
+    fn merge_inspect(&self, run_id: &str, repo: &Path, integ: &Integration, pending: bool) -> Result<MergeCheck, OrchError> {
         let inputs = self.album_inputs(run_id);
         if let Err(e) = {
             let g = self.lock();
@@ -387,13 +412,25 @@ impl Orchestration {
         let hand = self
             .integrator()
             .ok_or_else(|| OrchError::new(reason::INTEGRATION_FAILED, "this server has no integration git"))?;
-        inspect(hand.as_ref(), repo, integ)
+        inspect(hand.as_ref(), repo, integ, pending)
     }
 
-    /// 저장소를 바꾸지 않는다. 블로킹(git).
+    #[cfg(test)]
     pub(crate) fn merge_preview(&self, run_id: &str) -> Result<Value, OrchError> {
+        self.merge_preview_with(run_id, false)
+    }
+
+    /// 저장소를 바꾸지 않는다. 블로킹(git). `export_first` — 아직 내보내지 않았으면 지금 통합 머리를 내보낼 셈으로 검사하고 답에 `exportFirst` 를 싣는다([`Self::export_and_merge`] 의 창).
+    pub(crate) fn merge_preview_with(&self, run_id: &str, export_first: bool) -> Result<Value, OrchError> {
         let (repo, integ) = self.merge_material(run_id)?;
-        Ok(self.merge_inspect(run_id, &repo, &integ)?.to_json(run_id, &integ))
+        if export_first && integ.exported_head.is_none() {
+            let mut pending = integ.clone();
+            pending.exported_head = Some(integ.expected_head.clone());
+            let mut v = self.merge_inspect(run_id, &repo, &pending, true)?.to_json(run_id, &pending);
+            v["exportFirst"] = json!(true);
+            return Ok(v);
+        }
+        Ok(self.merge_inspect(run_id, &repo, &integ, false)?.to_json(run_id, &integ))
     }
 
     fn claim_merge(&self, run_id: &str) -> bool {
@@ -415,12 +452,17 @@ impl Orchestration {
 
     /// 자리를 쥔 뒤에만 — 사람과 서버가 같은 길이다.
     fn merge_claimed(&self, run_id: &str, repo: &Path, integ: &Integration, actor: Actor) -> Result<Outcome, OrchError> {
-        let check = self.merge_inspect(run_id, repo, integ)?;
+        let check = self.merge_inspect(run_id, repo, integ, false)?;
         if check.merged {
             return Ok(Outcome::Already);
         }
         if check.refusal().is_some() {
             return Ok(Outcome::Blocked(check));
+        }
+        // 무인 병합은 에이전트 설정을 main 에 넣지 않는다 — 사람이 보고 [병합].
+        if actor == Actor::Server && !check.agent_config.is_empty() {
+            let n = check.agent_config.len().to_string();
+            return Ok(Outcome::Blocked(MergeCheck { blocked: Some("agent-config"), detail: Some(n), ..check }));
         }
         let (Some(target), Some(head)) = (check.target.clone(), check.head.clone()) else {
             return Ok(Outcome::Blocked(MergeCheck::stop("not-exported", None)));
@@ -483,19 +525,27 @@ impl Orchestration {
         }
     }
 
-    /// 사람만. `expect_*` = 창에서 본 값 — 그사이 바뀌었으면 하지 않는다. 블로킹(git).
+    #[cfg(test)]
     pub(crate) fn merge_album(&self, run_id: &str, expect_head: &str, expect_target: &str) -> Result<Value, OrchError> {
+        self.merge_album_with(run_id, expect_head, expect_target, false)
+    }
+
+    /// 사람만. `expect_*` = 창에서 본 값 — 그사이 바뀌었으면 하지 않는다. `cleanup` 은 병합이 선 뒤에만 돌고 그 실패는 병합 결과를 바꾸지 않는다
+    /// (답의 `cleanup` 칸). 블로킹(git).
+    pub(crate) fn merge_album_with(&self, run_id: &str, expect_head: &str, expect_target: &str, cleanup: bool) -> Result<Value, OrchError> {
         let (repo, integ) = self.merge_material(run_id)?;
         if integ.exported_head.as_deref() != Some(expect_head) || integ.base_branch.as_deref() != Some(expect_target) {
-            let preview = self.merge_inspect(run_id, &repo, &integ)?.to_json(run_id, &integ);
+            let preview = self.merge_inspect(run_id, &repo, &integ, false)?.to_json(run_id, &integ);
             return Ok(json!({ "merged": false, "reason": "merge-stale", "preview": preview }));
         }
         if !self.claim_merge(run_id) {
             return Ok(json!({ "merged": false, "reason": "merge-busy" }));
         }
-        let out = self.merge_claimed(run_id, &repo, &integ, Actor::Human);
-        self.release_merge(run_id);
-        Ok(match out? {
+        // 사람이 끈 정리는 서버의 자동 정리도 따른다 — 병합이 장부에 서기 전에 적는다(시계가 그 사이에 지우지 않게).
+        if let Some(slot) = self.lock().runs.get_mut(run_id) {
+            slot.run.auto_cleanup_off = !cleanup;
+        }
+        let out = self.merge_claimed(run_id, &repo, &integ, Actor::Human).map(|out| match out {
             Outcome::Merged { commit, target, head, seq } => {
                 json!({ "merged": true, "commit": commit, "target": target, "head": head, "latestSeq": seq })
             }
@@ -505,7 +555,30 @@ impl Orchestration {
                 json!({ "merged": false, "reason": word, "preview": c.to_json(run_id, &integ) })
             }
             Outcome::Failed(f) => json!({ "merged": false, "reason": "merge-failed", "detail": f.line, "unchanged": f.unchanged }),
-        })
+        });
+        // 정리가 끝날 때까지 자리를 쥔다 — 서버의 자동 정리(`settle_sweep`)가 같은 폴더를 동시에 잡지 않게.
+        let out = out.map(|mut v| {
+            if cleanup && v["merged"] == true {
+                v["cleanup"] = self.cleanup_after_merge(run_id, Actor::Human);
+            }
+            v
+        });
+        self.release_merge(run_id);
+        out
+    }
+
+    /// 사람만 — 아직 내보내지 않은 앨범(중단된 앨범의 ▶|)의 [병합]: 창이 본 통합 머리를 내보낸 뒤 같은 [병합]으로 잇는다.
+    /// 내보내기가 선 뒤 병합이 막히면 내보낸 상태는 그대로 두고 막힌 답을 돌려준다. 이미 내보냈으면 [병합] 그대로. 블로킹(git).
+    pub(crate) fn export_and_merge(&self, run_id: &str, expect_head: &str, expect_target: &str, cleanup: bool) -> Result<Value, OrchError> {
+        let (_, integ) = self.merge_material(run_id)?;
+        if integ.exported_head.is_none() {
+            if integ.expected_head != expect_head || integ.base_branch.as_deref() != Some(expect_target) {
+                let preview = self.merge_preview_with(run_id, true)?;
+                return Ok(json!({ "merged": false, "reason": "merge-stale", "preview": preview }));
+            }
+            self.export_branch(run_id)?;
+        }
+        self.merge_album_with(run_id, expect_head, expect_target, cleanup)
     }
 
     fn stop_auto_merge(&self, run_id: &str, word: &'static str, detail: Option<String>) -> Value {
@@ -564,10 +637,14 @@ impl Orchestration {
             return Some(self.stop_auto_merge(run_id, "merge-busy", None));
         }
         let out = self.merge_claimed(run_id, &repo, &integ, Actor::Server);
+        // 자동 병합도 확인 창의 정리 기본값(켬)을 쓴다 — 지우지 못한 것은 서버의 자동 정리가 다시 본다. 자리는 정리 뒤에 푼다.
+        let cleaned = matches!(out, Ok(Outcome::Merged { .. } | Outcome::Already)).then(|| self.cleanup_after_merge(run_id, Actor::Server));
         self.release_merge(run_id);
         Some(match out {
-            Ok(Outcome::Merged { commit, target, .. }) => json!({ "merged": true, "commit": commit, "target": target }),
-            Ok(Outcome::Already) => json!({ "merged": true, "already": true }),
+            Ok(Outcome::Merged { commit, target, .. }) => {
+                json!({ "merged": true, "commit": commit, "target": target, "cleanup": cleaned })
+            }
+            Ok(Outcome::Already) => json!({ "merged": true, "already": true, "cleanup": cleaned }),
             Ok(Outcome::Blocked(c)) => {
                 let (word, detail) = c.refusal().unwrap_or(("merge-failed", None));
                 self.stop_auto_merge(run_id, word, detail)
@@ -611,6 +688,33 @@ mod tests {
             vec!["README.md".to_string(), "new.txt".to_string(), "a b.txt".to_string()]
         );
         assert!(parse_status_z("").is_empty());
+    }
+
+    #[test]
+    fn agent_config_paths_are_folders_at_any_depth_and_instruction_files_anywhere() {
+        for yes in [
+            ".claude/settings.json", ".Claude/settings.local.json", ".claude/commands/x.md", ".codex/config.toml", ".codex/rules/a.rules",
+            ".agents/skills/x/SKILL.md", ".mcp.json", "sub/.mcp.json", "AGENTS.md", "agents.md", "docs/AGENTS.md", "CLAUDE.md", "pkg/Claude.md",
+            "src/.claude/settings.json", "packages/web/.Codex/config.toml", "a/b/.agents/skills/x/SKILL.md",
+            // agy 작업 공간 폴더 넷 · 지시 파일 GEMINI.md(어느 단계든)
+            ".agents/hooks.json", ".agent/mcp_config.json", "_agents/plugins/p/hooks.json", "_agent/hooks.json", "sub/_Agent/mcp_config.json",
+            "x/.AGENT/rules/r.md", "GEMINI.md", "gemini.md", "pkg/Gemini.md",
+            // Codex 덮어쓰기 지침 · Claude 로컬 지침(어느 단계든)
+            "AGENTS.override.md", "pkg/agents.OVERRIDE.md", "CLAUDE.local.md", "sub/claude.LOCAL.md",
+            // agy 설정 파일 이름(어느 폴더든 — plugins.json · skills.json 이 가리키는 바깥 폴더)
+            "hooks.json", "tools/agy/Hooks.json", "ext/mcp_config.json", "vendor/p/plugin.json", "shared/PLUGINS.json", "a/b/skills.json",
+        ] {
+            assert!(agent_config_path(yes), "{yes}");
+        }
+        for no in [
+            ".claude", "src/.claude", "claude.md.bak", "AGENTS.mdx", "my.mcp.json", "README.md", ".codexrc", "",
+            "src/.claude.bak/settings.json", "src/my.claude/x", "src/claude/settings.json",
+            ".agent", "_agents", "agent/rules.md", "agents/config.toml", "my_agent/x", "GEMINI.md.bak", "gemini.mdx", "_agentsx/rules/r.md",
+            "AGENTS.override.md.bak", "my.AGENTS.override.md", "CLAUDE.local.mdx", "CLAUDE.locals.md",
+            "hooks.json.bak", "my_hooks.json", "plugins.jsonc", "skills.json/readme.md", "mcp_config.json5",
+        ] {
+            assert!(!agent_config_path(no), "{no}");
+        }
     }
 
     #[test]

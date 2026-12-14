@@ -16,6 +16,8 @@ await new Promise((r) => (ws.onopen = r));
 let seq = 0;
 const pending = new Map();
 export const errors = [];
+/** Svelte 개발 경고(`[svelte] …`) — 판마다 골라 본다(전부 오류로 치지 않는다) */
+export const svelteWarnings = [];
 ws.onmessage = (m) => {
   const d = JSON.parse(m.data);
   if (d.id && pending.has(d.id)) {
@@ -31,6 +33,10 @@ ws.onmessage = (m) => {
   if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") {
     const s = d.params.args.map((a) => a.value ?? a.description ?? "").join(" ").split("\n")[0];
     if (!/stub:/.test(s)) errors.push("console.error " + s);
+  }
+  if (d.method === "Runtime.consoleAPICalled" && d.params.type === "warning") {
+    const s = d.params.args.map((a) => a.value ?? a.description ?? "").join(" ").split("\n")[0];
+    if (s.includes("[svelte]")) svelteWarnings.push(s);
   }
 };
 export const send = (method, params = {}) =>
@@ -328,6 +334,8 @@ const stub = (remote, sc = false, agy = false) => `
       // O 지난 대화 — 터미널로 열기의 명세(폴더 = 그 대화의 폴더)
       if (cmd === 'agent_session_launch_spec') { (window.__launch ??= []).push(args); const s = (window.__convOthers ?? []).find((x) => x.id === args.id);
         return Promise.resolve({ cwd: s?.cwd ?? 'C:/src/proj', command: 'claude --resume ' + args.id + (args.mode === 'fork' ? ' --fork-session' : '') }); }
+      // 지난 대화의 앨범 표식 — Run 장부 요약(장면이 \`__orchRuns\` 로 심는다)
+      if (cmd === 'orchestration_snapshot') return Promise.resolve(window.__orchRuns ?? []);
       if (cmd === 'agent_sessions_list' && window.__convOthers) return Promise.resolve({ groups: args.cwds.map((c) => ({ cwd: c, exists: true, sessions: [], more: false })), others: window.__convOthers, othersMore: false });
       if (cmd === 'agent_conversation_image') return Promise.resolve(Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0)).buffer);
       if (cmd === 'open_local_session') { const id = nextSession++; window.__chan[id] = { cb: args?.onData?.id, idx: 0 }; boot(id); return Promise.resolve({ id, shell: 'pwsh' }); }
@@ -342,7 +350,8 @@ const stub = (remote, sc = false, agy = false) => `
       if (cmd === 'reject_operation') { const op = dropOp(args.operationId); return Promise.resolve(op && { ...op, state: 'rejected' }); }
       if (cmd === 'approve_operation') { const op = dropOp(args.operationId); return Promise.resolve(op && { ...op, state: 'approved' }); }
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
-      if (cmd === 'plugin:event|unlisten') return Promise.resolve();
+      // 실제처럼 끊는다 — 남겨 두면 사라진 컴포넌트의 듣기가 계속 불려 없는 경고(derived_inert)가 난다
+      if (cmd === 'plugin:event|unlisten') { const a = evts.get(args.event); if (a) evts.set(args.event, a.filter((h) => h !== args.eventId)); return Promise.resolve(); }
       return (cmd in answers) ? Promise.resolve(answers[cmd]) : Promise.reject(new Error('stub: ' + cmd));
     },
     transformCallback: (cb) => { const id = ++n; cbs.set(id, cb); return id; },

@@ -37,6 +37,7 @@ export const commands: Record<keyof typeof koCommands, string> = {
   "palette.action.branchGraph": "Branch graph",
   "palette.action.openDb": "Open a database connection…",
   "palette.action.openLocalServer": "Open local server…",
+  "palette.action.albumLeftovers": "Clean up leftover album work folders…",
   "palette.action.openWeb": "Open browser tile",
   "palette.action.alertsDock": "Dock: Alerts",
   "palette.section.setting": "Settings",

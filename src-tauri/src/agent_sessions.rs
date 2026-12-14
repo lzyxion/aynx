@@ -56,6 +56,8 @@ pub(crate) struct Parsed {
     started_at: Option<i64>,
     model: Option<String>,
     forked_from: Option<String>,
+    /// 첫 사람 자리의 말이 프로듀서 지침 머리글이다(갈라 온 Codex 프로듀서) — 제목은 갈라 온 대화의 것([`inherit_fork_titles`]).
+    briefed: bool,
     /// 표본(앞 · 꼬리)에서 대화를 봤다(Codex = 턴 줄). 거짓인 Codex 메타는 상태 DB 의 증거가 있어야 목록에 선다([`admitted`]).
     turns: bool,
 }
@@ -334,7 +336,7 @@ fn claude_prompt(v: &Value) -> Option<String> {
         _ => return None,
     };
     let t = text.trim_start();
-    if t.starts_with('<') || t.starts_with("[Request interrupted") || t.starts_with("Caveat:") {
+    if t.starts_with('<') || t.starts_with("[Request interrupted") || t.starts_with("Caveat:") || app_fixed(t) {
         return None;
     }
     prompt_title(t)
@@ -424,19 +426,39 @@ pub(crate) fn codex_injected(text: &str) -> bool {
     t.starts_with('<') || t.starts_with("# AGENTS.md") || t.starts_with("# AGENTS")
 }
 
+/// 앱이 사람 자리에 넣은 고정 글(프로듀서 지침 머리글 · 깨움 알림) — 어디에서도 제목이 되지 않는다(기록 보기는 따로 그린다 — `codex_injected` 에 넣지 않는다).
+pub(crate) fn app_fixed(text: &str) -> bool {
+    let t = text.trim_start();
+    producer_brief(t) || t.starts_with(crate::orchestration::wake::PREFIX)
+}
+
+pub(crate) fn producer_brief(text: &str) -> bool {
+    text.trim_start().starts_with(crate::side_chat::event::BRIEF_OPEN.trim_end())
+}
+
+/// 사람 자리 줄의 글(`codex_prompt` 와 같은 두 꼴)
+fn codex_user_texts(v: &Value) -> Vec<&str> {
+    let pl = &v["payload"];
+    match v["type"].as_str() {
+        Some("event_msg") if pl["type"] == "user_message" => pl["message"].as_str().into_iter().collect(),
+        Some("response_item") if pl["role"] == "user" => pl["content"].as_array().map(|a| a.iter().filter_map(|c| c["text"].as_str()).collect()).unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
 /// 신형은 `event_msg.user_message`, 페이지형(`paginated`)은 `response_item` 의 `role:"user"` 만 남는다 — 둘 다 본다.
 fn codex_prompt(v: &Value) -> Option<String> {
     let pl = &v["payload"];
     match v["type"].as_str()? {
         "event_msg" if pl["type"] == "user_message" => pl["message"]
             .as_str()
-            .filter(|t| !codex_injected(t))
+            .filter(|t| !codex_injected(t) && !app_fixed(t))
             .and_then(prompt_title),
         "response_item" if pl["role"] == "user" => pl["content"]
             .as_array()?
             .iter()
             .filter_map(|c| c["text"].as_str())
-            .find(|t| !t.trim().is_empty() && !codex_injected(t))
+            .find(|t| !t.trim().is_empty() && !codex_injected(t) && !app_fixed(t))
             .and_then(prompt_title),
         _ => None,
     }
@@ -489,6 +511,9 @@ fn codex_sample(c: &Chunk) -> Option<Parsed> {
                 p.model = Some(m.to_owned());
             }
         } else if in_head && p.prompt.is_none() {
+            if !p.briefed && codex_user_texts(v).iter().any(|t| producer_brief(t)) {
+                p.briefed = true;
+            }
             p.prompt = codex_prompt(v);
         }
     }
@@ -762,6 +787,9 @@ pub struct AgentSession {
     pub model: Option<String>,
     pub forked_from: Option<String>,
     pub cwd_exists: bool,
+    /// 제목을 이을 갈라 온 대화(지침 머리글로 시작한 프로듀서 대화 — 제 제목이 대체 글일 때만) — 화면에 싣지 않는다
+    #[serde(skip)]
+    inherit: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -789,11 +817,13 @@ pub(crate) fn record(
     custom: Option<&String>,
     cwd_exists: bool,
 ) -> AgentSession {
+    // 지침 머리글로 시작한 갈라 온 대화는 뒤의 사람 말도 제목으로 쓰지 않는다 — 갈라 온 대화의 제목을 잇는다(없으면 대체 글)
+    let own = !p.briefed;
     let (title, title_source) = if let Some(c) = custom.or(p.custom_title.as_ref()) {
         (c.clone(), TitleSource::Custom)
-    } else if let Some(a) = &p.ai_title {
+    } else if let Some(a) = p.ai_title.as_ref().filter(|_| own) {
         (a.clone(), TitleSource::Ai)
-    } else if let Some(pr) = &p.prompt {
+    } else if let Some(pr) = p.prompt.as_ref().filter(|_| own) {
         (pr.clone(), TitleSource::Prompt)
     } else {
         let t = match &p.branch {
@@ -814,6 +844,40 @@ pub(crate) fn record(
         model: p.model.clone(),
         forked_from: p.forked_from.clone(),
         cwd_exists,
+        inherit: p.forked_from.clone().filter(|_| p.briefed && title_source == TitleSource::Fallback),
+    }
+}
+
+/// 갈라 온 대화를 몇 대까지 거슬러 볼지 — 프로듀서 대화를 다시 갈라 온 대화까지
+const FORK_TITLE_DEPTH: u8 = 3;
+
+/// 갈라 온 대화의 제목(대체 글이면 없다)
+fn fork_parent_title(t: &'static SessionTarget, roots: &[PathBuf], parent: &str, depth: u8) -> Option<(String, TitleSource)> {
+    if depth == 0 {
+        return None;
+    }
+    let path = conversation_file(t, roots, parent).ok()?;
+    title_of_depth(t, roots, &path, depth - 1).filter(|(_, src)| *src != TitleSource::Fallback)
+}
+
+/// 프로듀서 대화의 제목 = 앨범을 열기 전 그 채팅(갈라 온 대화)의 제목 — 목록에 있으면 그 줄, 없으면 파일을 찾아 읽는다.
+fn inherit_fork_titles(sources: &[(&'static SessionTarget, Vec<PathBuf>)], lists: &mut [&mut Vec<AgentSession>]) {
+    let mut known: HashMap<(&'static str, String), (String, TitleSource)> = HashMap::new();
+    for s in lists.iter().flat_map(|l| l.iter()) {
+        if s.inherit.is_none() && s.title_source != TitleSource::Fallback {
+            known.insert((s.agent, s.id.clone()), (s.title.clone(), s.title_source));
+        }
+    }
+    for s in lists.iter_mut().flat_map(|l| l.iter_mut()) {
+        let Some(parent) = s.inherit.clone() else { continue };
+        let got = known.get(&(s.agent, parent.clone())).cloned().or_else(|| {
+            let (t, roots) = sources.iter().find(|(t, _)| t.id == s.agent)?;
+            fork_parent_title(t, roots, &parent, FORK_TITLE_DEPTH)
+        });
+        if let Some((title, src)) = got {
+            s.title = title;
+            s.title_source = src;
+        }
     }
 }
 
@@ -843,16 +907,19 @@ fn admitted(
         return None;
     }
     let Some(row) = row else { return Some(p) };
+    // 표본이 첫 말을 못 본 파일도 DB 의 첫 말이 지침 머리글이면 같다
+    let briefed = row.briefed && p.prompt.is_none() && !p.briefed;
     let name = row.name.as_ref().filter(|_| p.custom_title.is_none());
     let prompt = row
         .title
         .as_ref()
         .or_else(|| row.first.as_ref().filter(|_| p.prompt.is_none()))
         .filter(|t| p.prompt.as_ref() != Some(*t));
-    if name.is_none() && prompt.is_none() {
+    if name.is_none() && prompt.is_none() && !briefed {
         return Some(p);
     }
     let mut q = (*p).clone();
+    q.briefed |= briefed;
     if let Some(n) = name {
         q.custom_title = Some(n.clone());
     }
@@ -935,6 +1002,11 @@ fn scan(
                 }
             }
         }
+    }
+    {
+        let mut lists: Vec<&mut Vec<AgentSession>> = groups.iter_mut().collect();
+        lists.push(&mut others);
+        inherit_fork_titles(sources, &mut lists);
     }
     let cut = |v: &mut Vec<AgentSession>, n: usize| -> bool {
         v.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
@@ -1268,6 +1340,15 @@ pub(crate) fn conversation_title_of(
     roots: &[PathBuf],
     path: &Path,
 ) -> Option<(String, TitleSource)> {
+    title_of_depth(t, roots, path, FORK_TITLE_DEPTH)
+}
+
+fn title_of_depth(
+    t: &'static SessionTarget,
+    roots: &[PathBuf],
+    path: &Path,
+    depth: u8,
+) -> Option<(String, TitleSource)> {
     if let SessionSource::JsonlFiles { layout: Layout::BrainDir, .. } = &t.source {
         let root = roots.iter().find(|r| path.starts_with(r))?;
         return agy::title(root, &agy::id_of(root, path)?).map(|title| (title, TitleSource::Ai));
@@ -1285,6 +1366,11 @@ pub(crate) fn conversation_title_of(
     };
     let p = admitted(p, &rows, false)?;
     let r = record(t, &p, f.mtime_ms, titles.get(&p.id), true);
+    if let Some(parent) = &r.inherit {
+        if let Some(got) = fork_parent_title(t, roots, parent, depth) {
+            return Some(got);
+        }
+    }
     Some((r.title, r.title_source))
 }
 

@@ -4,7 +4,6 @@
    * `+page` 에 한 번만 마운트한다 — 두 벌이 뜨면 같은 큐를 두 자리에서 그린다.
    */
   import { dismiss, holdToasts, releaseToasts, toasts } from "$lib/toast.svelte";
-  import { activeTab } from "$lib/app/tabs.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
   import { codeSpans } from "$lib/code-spans";
   // `{#each toasts as t}` 가 이미 `t` 를 쓰고 있어 사전 창구는 `tr` 로 들인다 (이 파일만의 예외)
@@ -12,8 +11,6 @@
   import { cubicIn, cubicOut } from "svelte/easing";
   import { flip } from "svelte/animate";
   import type { TransitionConfig } from "svelte/transition";
-  /** 오케스트레이션 앨범 · 트랙 화면이면 한 줄 더 아래 — 기본 자리가 판 맨 위 경로 줄 오른쪽 단추 · 앨범 권한 머리(✕)를 덮는다 */
-  const belowOrchHead = $derived(activeTab()?.orch?.view === "album" || activeTab()?.orch?.view === "track");
 
   const reducedMotion = () =>
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -60,7 +57,6 @@
 {#if toasts.length > 0}
   <div
     class="toasts"
-    class:orch={belowOrchHead}
     role="status"
     aria-live="polite"
     onmouseenter={holdToasts}
@@ -175,10 +171,6 @@
     gap: var(--space-2);
     align-items: flex-end;
     pointer-events: none;
-  }
-
-  .toasts.orch {
-    top: 164px;
   }
 
   .toast {

@@ -207,6 +207,9 @@ pub(super) fn fake_worker(h: &H, run: &str, task: &str, name: &str, base: &str, 
     .unwrap();
     let wt = PathBuf::from(&created.path);
     for (p, body) in files {
+        if let Some(dir) = wt.join(p).parent() {
+            std::fs::create_dir_all(dir).unwrap();
+        }
         std::fs::write(wt.join(p), body).unwrap();
     }
     git(&wt, &["add", "-A"]);
@@ -624,6 +627,10 @@ fn cleanup_delete_branches_keeps_unmerged_without_failing() {
     call(&h.o, &c, "update_task", json!({ "requestId": "rej-r", "taskId": r, "version": v, "state": "rejected" })).unwrap();
     assert_eq!(task_of(&h.o, &run, &r).state, TaskState::Rejected);
     h.o.complete_run(&run).unwrap();
+    // 창의 발 문구가 세는 미리 보기 — 지우기와 같은 판정(통합된 보고 커밋이 끝이면 지움 · 반려는 남김)
+    let p = h.o.cleanup_preview(&run).unwrap();
+    let fate = |path: &str| p["worktrees"].as_array().unwrap().iter().find(|w| w["path"] == path).unwrap()["branchDeletes"].clone();
+    assert_eq!((fate(&wa), fate(&wb), fate(&wr)), (json!(true), json!(true), json!(false)), "{p}");
     // 통합된 a · 반려된 r + 브랜치도 지우기.
     let res = h.o.cleanup_run(&run, &[wa.clone(), wr.clone()], &[], true).unwrap();
     assert_eq!(res["failed"].as_array().unwrap().len(), 0, "브랜치를 못 지우는 것은 worktree 정리의 실패가 아니다 — {res}");

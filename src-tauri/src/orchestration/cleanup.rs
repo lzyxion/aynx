@@ -59,6 +59,48 @@ pub(super) fn worktrees_left(paths: &[String]) -> usize {
     paths.iter().filter(|p| Path::new(p).is_dir()).map(|p| super::worktree::wt_key(p)).collect::<HashSet<_>>().len()
 }
 
+/// 자동 정리의 다음 차례 — 지우다 잠김(Windows)으로 남은 것만 다시 본다. 차례를 다 쓰면 다음 서버 시작까지 쉰다.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SettleSweep {
+    pub tries: u32,
+    pub next_at: u64,
+    pub running: bool,
+}
+
+/// 첫 차례는 곧바로(서버 시작 · 병합 · 버림 직후), 그 뒤는 이만큼 기다린다.
+const SETTLE_RETRY_MS: [u64; 3] = [15_000, 60_000, 300_000];
+
+/// 자동 정리 대상 — 끝났고, 앱이 병합했거나 사람이 버렸고, 사람이 그 정리를 끄지 않았다. **병합하지 않은 앨범은 절대 아니다.**
+pub(super) fn settle_due(r: &Run) -> bool {
+    cleanable_state(r.state) && !r.auto_cleanup_off && (r.discarded_at.is_some() || super::store::merged_current(r))
+}
+
+/// 자동 정리 한 번의 결과 — 수와 까닭 코드만(경로 · 대화 · 토큰은 싣지 않는다). `left` = 지우려다 못 지운 수(다시 볼 것).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Settled {
+    pub removed: usize,
+    pub kept: usize,
+    pub why: Vec<String>,
+    pub left: usize,
+}
+
+impl Settled {
+    /// server.log 한 줄. `retry` = 다음 차례까지 기다릴 ms(없으면 다시 보지 않는다).
+    pub(crate) fn log_line(&self, run_id: &str, retry: Option<u64>) -> String {
+        let short: String = run_id.chars().take(12).collect();
+        let mut out = format!("[orch] auto-cleanup {short} · removed {} · kept {}", self.removed, self.kept);
+        if !self.why.is_empty() {
+            out.push_str(&format!(" ({})", self.why.join(", ")));
+        }
+        match (self.left, retry) {
+            (0, _) => {}
+            (_, Some(ms)) => out.push_str(&format!(" · retry in {}s", ms / 1000)),
+            (_, None) => out.push_str(" · no more retries"),
+        }
+        out
+    }
+}
+
 /// 수만 — 경로는 싣지 않는다.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Swept {
@@ -395,6 +437,8 @@ struct WtRow {
     integrated_report: Option<String>,
     dirty: Option<bool>,
     run_ended: bool,
+    /// 미리 보기만 — [정리](브랜치도 지우기 켬)가 이 줄의 브랜치를 지울지(`branch_fates`). 창의 발 문구가 센다.
+    branch_deletes: bool,
 }
 
 impl WtRow {
@@ -429,6 +473,7 @@ impl WtRow {
             "inUse": self.in_use,
             "dirty": self.dirty,
             "integrated": self.integrated,
+            "branchDeletes": self.branch_deletes,
             "eligible": blocker.is_none(),
             "blocker": blocker,
             // 통합된 Task 의 것만 기본 체크.
@@ -470,6 +515,7 @@ fn worktree_rows(slot: &Slot) -> Vec<WtRow> {
             integrated_report,
             dirty: None,
             run_ended: cleanable_state(r.state),
+            branch_deletes: false,
         });
     }
     out
@@ -505,11 +551,19 @@ impl Orchestration {
 
     /// 따로 스레드에서 정리한다(자기 참조가 없으면 — 시험 — 이 자리에서).
     pub(super) fn cleanup_tick(&self) {
-        let (refs_due, temps_due) = {
+        let now = self.now();
+        let (refs_due, temps_due, settle_due_ids) = {
             let mut g = self.lock();
             let mut refs_due = Vec::new();
             let mut temps_due = Vec::new();
+            let mut settle_ids = Vec::new();
             for (id, slot) in g.runs.iter_mut() {
+                let st = slot.settle;
+                // 병합 · 버림의 그 자리 정리(`merging` · 정리 명령)와 겹치지 않게 — 그것이 끝난 뒤의 차례가 남은 것만 본다.
+                if !st.running && st.tries <= SETTLE_RETRY_MS.len() as u32 && now >= st.next_at && !slot.merging && !slot.archiving && settle_due(&slot.run) {
+                    slot.settle.running = true;
+                    settle_ids.push(id.clone());
+                }
                 if slot.run.integration.is_some() {
                     let sig = ref_sig(&slot.run);
                     if slot.ref_sig != Some(sig) {
@@ -522,14 +576,34 @@ impl Orchestration {
                     temps_due.push(id.clone());
                 }
             }
-            (refs_due, temps_due)
+            (refs_due, temps_due, settle_ids)
         };
-        if refs_due.is_empty() && temps_due.is_empty() {
+        if refs_due.is_empty() && temps_due.is_empty() && settle_due_ids.is_empty() {
             return;
         }
         let work = move |o: &Orchestration| {
             for id in &refs_due {
                 o.reclaim_refs(id);
+            }
+            for id in &settle_due_ids {
+                let swept = o.settle_sweep(id);
+                let left = swept.as_ref().map_or(0, |s| s.left);
+                let mut retry = None;
+                {
+                    let mut g = o.lock();
+                    if let Some(slot) = g.runs.get_mut(id) {
+                        let st = &mut slot.settle;
+                        st.running = false;
+                        st.tries = if left == 0 { u32::MAX } else { st.tries + 1 };
+                        if let Some(wait) = SETTLE_RETRY_MS.get(st.tries.wrapping_sub(1) as usize) {
+                            st.next_at = o.now() + wait;
+                            retry = Some(*wait);
+                        }
+                    }
+                }
+                if let Some(s) = swept {
+                    log::line(s.log_line(id, retry));
+                }
             }
             for id in &temps_due {
                 let s = o.sweep_temps(id);
@@ -804,6 +878,7 @@ impl Orchestration {
             (worktree_rows(s), PathBuf::from(&s.run.repo), s.run.integration.clone(), s.run.temp_pending.clone(), s.run.state)
         };
         fill_git(&mut rows);
+        self.branch_fates(run_id, &repo, integ.as_ref(), &mut rows);
         let refs_view = match &integ {
             Some(i) => self.ref_rows(run_id, &repo, i)?,
             None => Vec::new(),
@@ -816,6 +891,28 @@ impl Orchestration {
             "tempPending": pending,
             "exportBranch": integ.as_ref().map(|i| i.export_branch.clone()),
         }))
+    }
+
+    /// 남은 작업 폴더의 브랜치를 [정리]가 지울지 — 지우기(`cleanup_run_by`)와 같은 판정(보존 ref 를 같은 정리에서 지우는 경우는 보지 않는다). 블로킹.
+    fn branch_fates(&self, run_id: &str, repo: &Path, integ: Option<&Integration>, rows: &mut [WtRow]) {
+        let base = refs::base_of(run_id, integ.map_or("", |i| i.work_ref.as_str()));
+        let hand = self.integrator();
+        let mut asks: Vec<(usize, (String, Option<String>))> = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            let Some(b) = row.branch.clone().filter(|_| row.exists) else { continue };
+            let preserved = row.integrated_report.as_ref().and_then(|oid| {
+                let held = hand.as_ref()?.read_ref(repo, &refs::accepted(&base, &row.task_id)).ok().flatten()?;
+                (&held == oid).then_some(held)
+            });
+            asks.push((i, (b, preserved)));
+        }
+        if asks.is_empty() {
+            return;
+        }
+        let pairs: Vec<(String, Option<String>)> = asks.iter().map(|(_, p)| p.clone()).collect();
+        for ((i, _), del) in asks.iter().zip(super::worktree::branches_deletable(repo, &pairs)) {
+            rows[*i].branch_deletes = del;
+        }
     }
 
     fn ref_rows(&self, run_id: &str, repo: &Path, integ: &Integration) -> Result<Vec<Value>, OrchError> {
@@ -855,14 +952,28 @@ impl Orchestration {
         Ok(out)
     }
 
-    /// 고른 줄을 지금 다시 판정한다(지울 수 없으면 그 줄만 거절 · ref 는 CAS). 브랜치는 병합이 확인됐거나 끝이 보존 ref 가 지키는 통합된
-    /// 보고 커밋일 때만 지운다(못 지우면 남기고 까닭을 싣는다 — 실패 아님). 블로킹.
+    #[cfg(test)]
     pub(crate) fn cleanup_run(
         &self,
         run_id: &str,
         worktrees: &[String],
         ref_names: &[String],
         delete_branches: bool,
+    ) -> Result<Value, OrchError> {
+        self.cleanup_run_by(run_id, worktrees, ref_names, delete_branches, Actor::Human, false)
+    }
+
+    /// 고른 줄을 지금 다시 판정한다(지울 수 없으면 그 줄만 거절 · ref 는 CAS). 브랜치는 병합이 확인됐거나 끝이 보존 ref 가 지키는 통합된
+    /// 보고 커밋일 때만 지운다(못 지우면 남기고 까닭을 싣는다 — 실패 아님). 블로킹.
+    /// `discard` = 사람의 [앨범 버리기] — 지우기가 일부 실패해도 장부에 "버림" 을 적는다(남은 것은 설정 정리 줄로). `actor` 는 자동 병합 뒤 정리만 서버다.
+    pub(crate) fn cleanup_run_by(
+        &self,
+        run_id: &str,
+        worktrees: &[String],
+        ref_names: &[String],
+        delete_branches: bool,
+        actor: Actor,
+        discard: bool,
     ) -> Result<Value, OrchError> {
         let (repo, integ, gen, state, wt_dir) = {
             let g = self.lock();
@@ -874,6 +985,16 @@ impl Orchestration {
                 return Err(OrchError::new(reason::INVALID_STATE, "this album is being archived"));
             }
             (PathBuf::from(&s.run.repo), s.run.integration.clone(), s.run.gen, s.run.state, s.run.worktree_dir.clone())
+        };
+        // 버리기 창에서 사람이 기본 고름(통합된 · 지울 수 있는 폴더)을 하나라도 뺐으면 자동 정리도 이 앨범을 건너뛴다.
+        let left_out = discard && {
+            let mut all = {
+                let g = self.lock();
+                g.runs.get(run_id).map(worktree_rows).unwrap_or_default()
+            };
+            fill_git(&mut all);
+            let picked: HashSet<String> = worktrees.iter().map(|p| super::worktree::wt_key(p)).collect();
+            all.iter().any(|r| r.blocker().is_none() && r.integrated && !picked.contains(&super::worktree::wt_key(&r.path)))
         };
         let temps = self.sweep_temps(run_id);
         let sidecar = self.sidecar();
@@ -922,7 +1043,7 @@ impl Orchestration {
             let ledger = super::worktree::LedgerClaim { worktree_dir: &wt_dir, branch: row.branch.as_deref() };
             let r = super::worktree::remove_with(&repo, &row.path, rule, run_id, sidecar.as_deref(), Some(ledger));
             if r.is_ok() {
-                self.note_worktree_removed(run_id, &row.path);
+                self.note_worktree_removed(run_id, &row.path, actor);
             }
             self.end_worktree_claim(run_id, &key);
             match r {
@@ -974,11 +1095,18 @@ impl Orchestration {
                 }
                 slot.run.bump(
                     now,
-                    Actor::Human,
+                    actor,
                     "run_cleaned",
                     None,
                     &format!("worktrees {} · refs {} · failed {}", done_wt.len(), done_refs.len(), failed.len()),
                 );
+                if discard && slot.run.discarded_at.is_none() {
+                    slot.run.discarded_at = Some(now);
+                    slot.run.bump(now, actor, "run_discarded", None, "");
+                }
+                if left_out {
+                    slot.run.auto_cleanup_off = true;
+                }
                 if slot.run.state == RunState::Orphaned {
                     self.save_orphaned(&g, run_id);
                 } else {
@@ -991,7 +1119,7 @@ impl Orchestration {
             run_id,
             OrchestrationAudit {
                 gen,
-                actor: Actor::Human.as_str().into(),
+                actor: actor.as_str().into(),
                 run_state: Some(state.as_str().into()),
                 cleaned: Some((done_wt.len() + done_refs.len()) as u32),
                 kept: Some(failed.len() as u32),
@@ -1005,6 +1133,89 @@ impl Orchestration {
             "failed": failed,
             "temps": temps.to_json(),
         }))
+    }
+
+    /// 서버의 자동 정리 — [정리] 창의 기본 고름(통합 확인 · 고친 것 없음 · 사용 중 아님)인 작업 폴더만 · 트랙 브랜치는 병합 뒤 정리와 같은 규칙 ·
+    /// ref 는 하나도 지우지 않는다(복구 ref 남김). 대상 판정은 [`settle_due`]. 남은 폴더가 없으면 `None`. 블로킹.
+    pub(crate) fn settle_sweep(&self, run_id: &str) -> Option<Settled> {
+        let paths = {
+            let g = self.lock();
+            match g.runs.get(run_id) {
+                Some(s) if settle_due(&s.run) => worker_worktree_paths(&s.run),
+                _ => return None,
+            }
+        };
+        if worktrees_left(&paths) == 0 {
+            return None;
+        }
+        let preview = self.cleanup_preview(run_id).ok()?;
+        let rows = preview["worktrees"].as_array().cloned().unwrap_or_default();
+        let picked: Vec<String> = rows
+            .iter()
+            .filter(|r| r["eligible"] == true && r["defaultChecked"] == true)
+            .filter_map(|r| r["path"].as_str().map(str::to_string))
+            .collect();
+        // 고르지 않은 줄(남은 폴더)의 까닭 — 코드만
+        let mut why: Vec<String> = rows
+            .iter()
+            .filter(|r| r["exists"] == true && !r["path"].as_str().is_some_and(|p| picked.iter().any(|x| x == p)))
+            .map(|r| match r["blocker"].as_str() {
+                Some(b) => b.to_string(),
+                None if r["integrated"] == true => "not-picked".into(),
+                None => "not-integrated".into(),
+            })
+            .collect();
+        let kept_out = why.len();
+        if picked.is_empty() {
+            // 고를 것이 없으면 다시 보지 않는다(left 0) — 남은 수와 까닭만 적는다
+            why.sort();
+            why.dedup();
+            return (kept_out > 0).then_some(Settled { removed: 0, kept: kept_out, why, left: 0 });
+        }
+        let (removed, left) = match self.cleanup_run_by(run_id, &picked, &[], true, Actor::Server, false) {
+            Ok(r) => {
+                let failed = r["failed"].as_array().cloned().unwrap_or_default();
+                why.extend(failed.iter().map(|f| f["reason"].as_str().unwrap_or("failed").to_string()));
+                (r["worktrees"].as_array().map_or(0, Vec::len), failed.len())
+            }
+            Err(e) => {
+                why.push(e.code.to_string());
+                (0, picked.len())
+            }
+        };
+        why.sort();
+        why.dedup();
+        Some(Settled { removed, kept: kept_out + left, why, left })
+    }
+
+    /// 병합 뒤 정리 — [정리] 창의 기본 선택 그대로(통합된 작업 폴더 · 서버 임시 ref) + 트랙 브랜치. 보존 ref · 통합 ref 는 남긴다.
+    /// 병합 결과와 따로 판정한다 — 실패해도 `Err` 를 내지 않고 남은 수를 싣는다(서버의 자동 정리가 다시 본다). 블로킹.
+    pub(crate) fn cleanup_after_merge(&self, run_id: &str, actor: Actor) -> Value {
+        let preview = match self.cleanup_preview(run_id) {
+            Ok(p) => p,
+            Err(e) => return json!({ "removed": 0, "kept": 0, "error": e.code }),
+        };
+        let rows = |key: &str| preview[key].as_array().cloned().unwrap_or_default();
+        let picked = |rows: &[Value], name: &str| -> Vec<String> {
+            rows.iter()
+                .filter(|r| r["eligible"] == true && r["defaultChecked"] == true)
+                .filter_map(|r| r[name].as_str().map(str::to_string))
+                .collect()
+        };
+        let (wt_rows, ref_rows) = (rows("worktrees"), rows("refs"));
+        // 남은 수는 통합된 작업 폴더 기준 — 사용 중(잠금)이라 고를 수 없던 것도 "남음" 이다(병합 창의 수와 같다)
+        let planned = wt_rows.iter().filter(|r| r["integrated"] == true && r["exists"] == true).count();
+        let (wts, refs) = (picked(&wt_rows, "path"), picked(&ref_rows, "name"));
+        if wts.is_empty() && refs.is_empty() {
+            return json!({ "removed": 0, "kept": planned });
+        }
+        match self.cleanup_run_by(run_id, &wts, &refs, true, actor, false) {
+            Ok(r) => {
+                let removed = r["worktrees"].as_array().map_or(0, Vec::len);
+                json!({ "removed": removed, "kept": planned.max(wts.len()).saturating_sub(removed) })
+            }
+            Err(e) => json!({ "removed": 0, "kept": planned.max(wts.len()), "error": e.code }),
+        }
     }
 }
 
@@ -1025,6 +1236,19 @@ fn forget(sidecar: Option<&Path>, path: &Path) {
 mod tests {
     use super::*;
 
+    /// server.log 의 자동 정리 줄 — 앨범마다 한 줄 · 수 · 까닭 코드 · 다음 차례만(12-14 실기 7: 줄이 없었다)
+    #[test]
+    fn settle_log_line_has_counts_reasons_and_retry_only() {
+        let run = "run-14fcd844f304221cb7197d07a0f7bcf7";
+        let done = Settled { removed: 3, kept: 0, why: vec![], left: 0 };
+        assert_eq!(done.log_line(run, None), "[orch] auto-cleanup run-14fcd844 · removed 3 · kept 0");
+        let busy = Settled { removed: 0, kept: 1, why: vec!["in-use".into()], left: 1 };
+        assert_eq!(busy.log_line(run, Some(15_000)), "[orch] auto-cleanup run-14fcd844 · removed 0 · kept 1 (in-use) · retry in 15s");
+        assert_eq!(busy.log_line(run, None), "[orch] auto-cleanup run-14fcd844 · removed 0 · kept 1 (in-use) · no more retries");
+        let kept = Settled { removed: 1, kept: 2, why: vec!["dirty".into(), "not-integrated".into()], left: 0 };
+        assert_eq!(kept.log_line(run, Some(15_000)), "[orch] auto-cleanup run-14fcd844 · removed 1 · kept 2 (dirty, not-integrated)");
+    }
+
     fn row(state: TaskState, run_ended: bool) -> WtRow {
         WtRow {
             path: "C:/wt/orch-x".into(),
@@ -1039,6 +1263,7 @@ mod tests {
             integrated_report: None,
             dirty: Some(false),
             run_ended,
+            branch_deletes: false,
         }
     }
 

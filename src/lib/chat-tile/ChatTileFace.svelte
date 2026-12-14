@@ -58,6 +58,10 @@
   import ChatTileCodexChip from "$lib/chat-tile/ChatTileCodexChip.svelte";
   import ChatTileCodexMenu from "$lib/chat-tile/ChatTileCodexMenu.svelte";
   import ChatTileSlashMenu from "$lib/chat-tile/ChatTileSlashMenu.svelte";
+  import ChatTileAlbumMenu from "$lib/chat-tile/ChatTileAlbumMenu.svelte";
+  import { albumMentionMode, toggleMention } from "$lib/orchestration/album-slash";
+  import { albumFromChatTile } from "$lib/app/album-tile.svelte.js";
+  import { isRemote as isRemoteWindow } from "$lib/ipc";
   import ChatTileContextMeter, { meterGauge } from "$lib/chat-tile/ChatTileContextMeter.svelte";
   import ChatTileContextPopover from "$lib/chat-tile/ChatTileContextPopover.svelte";
   import ChatTileRewindCard from "$lib/chat-tile/ChatTileRewindCard.svelte";
@@ -110,6 +114,9 @@
   import { chatModeView, codexControlsView, collabModeOk, isPlanItem } from "$lib/chat-tile/chat-tile-mode";
   import { chatTileTranscriptRemote, type ChatTileDecision, type ReviewTargetWire } from "$lib/chat-tile/chat-tile-api";
   import { agentConversationImage, agentConversationTranscript, type TranscriptItem, type TranscriptPage, type TranscriptPicture } from "$lib/context";
+  import { chainConvs, chainHistories } from "$lib/orchestration/producer-history";
+  import { createAlbumSegments } from "$lib/orchestration/album-segments.svelte.js";
+  import AlbumMark from "$lib/orchestration/player/AlbumMark.svelte";
   import { ConvImageCache } from "$lib/conv-images.svelte";
   import { entryItem, historyHold, pendingPermissions, TASK_TURN_NOTICE, type LiveEntry } from "$lib/side-chat-live";
   import type { LiveRow, ToolTaskView } from "$lib/transcript";
@@ -156,6 +163,8 @@
   import { settings } from "$lib/settings.svelte.js";
   import { conversationList } from "$lib/app/agent-sessions.svelte.js";
   import { remoteConversations } from "$lib/app/remote-conversations.svelte.js";
+  import { runSummaries } from "$lib/app/orch-pulse.svelte.js";
+  import { albumNameOfConv } from "$lib/orchestration/convo-albums";
   import { loadCodexModels, type CodexModels } from "$lib/app/side-chats.svelte.js";
   import { sideChatEffortChoices, sideChatModelChoices } from "$lib/side-chat";
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
@@ -214,17 +223,37 @@
 
   const st = $derived(live?.state ?? null);
   const conv = $derived(live?.historyConv ?? null);
+  /** 위에 잇는 앞 대화 — 앨범 뒤 채팅 타일(agy 는 갈라 온 대화가 앞 기록을 담지 않는다) */
+  const chainKey = $derived(target.host ? "" : chainConvs(target.history ?? [], conv).join("<"));
+  const chain = $derived(chainKey ? chainKey.split("<") : []);
   // 대화 되감기마다 처음부터 다시 읽는다(다른 창이 되감아도) — 그림 캐시도 이 열쇠
-  const convKey = $derived(conv ? `${target.cli}:${conv}:${live?.rewindGen ?? 0}` : null);
+  const convKey = $derived(conv ? `${target.cli}:${conv}:${live?.rewindGen ?? 0}${chainKey ? `<${chainKey}` : ""}` : null);
 
-  async function fetchPage(before: number | null): Promise<TranscriptPage> {
+  /** 기록 속 프로듀서 구간 — 그 구간만 프로듀서 채팅 꼴(깨움 알약 · Aynx 사람 말 · 앨범 표지) */
+  const segs = createAlbumSegments(() => (target.host ? [] : (target.albums ?? [])));
+
+  /** 앞 대화 줄은 읽기 전용 — 되감기 기준점을 걷는다(그 대화의 자리라 이 대화를 되감지 못한다) */
+  function earlierPage(cli: ChatTileTarget["cli"], c: string) {
+    return async (before: number | null): Promise<TranscriptPage> => {
+      const p = await agentConversationTranscript(cli, c, before, PAGE);
+      return { ...p, items: segs.tag(c, p.items.map((it) => (it.anchor ? { ...it, anchor: null } : it))) };
+    };
+  }
+  /** 대화 · 사슬이 바뀔 때만 새로 짓는다 — 앞 대화 끝 쪽을 한 번만 읽게(`chainHistories`) */
+  const cliKey = $derived(target.cli);
+  const fetchPage = $derived.by(() => {
+    const cli = cliKey;
+    return chainHistories(ownPage, chain.map((c) => earlierPage(cli, c)));
+  });
+
+  async function ownPage(before: number | null): Promise<TranscriptPage> {
     const c = conv;
     if (!c) throw new Error("no-conversation");
     const seq = before === null ? ++pageTitleSeq : 0;
     // 원격 채팅 타일의 기록은 그 호스트에 있다 — 서버가 이 타일의 원격 접속으로 읽는다
     const page = target.host
       ? ((await chatTileTranscriptRemote(target.chat, before, PAGE)) ?? { items: [], cursor: null })
-      : await agentConversationTranscript(target.cli, c, before, PAGE);
+      : await agentConversationTranscript(target.cli, c, before, PAGE).then((p) => ({ ...p, items: segs.tag(c, p.items) }));
     // 늦게 온 옛 응답이 새 응답을 덮지 않게 — 대화 id 가 바뀐 뒤의 응답은 `chatTileTitle` 이 id 로 버린다
     if (before === null && seq === pageTitleSeq) pageTitle = { conv: c, title: page.title ?? null, empty: page.items.length === 0 };
     const partials = untrack(() => live?.partials ?? []);
@@ -291,7 +320,8 @@
     const remoteRows = target.host ? remoteConversations(target.host.alias).rows : null;
     const list = target.host ? (remoteRows ? { groups: [], others: remoteRows, othersMore: false } : null) : conversationList();
     const listed = listedTitleOf(list, target.cli, id ?? null);
-    return chatTileTitle({ conv: id ?? null, listed, page: pageTitle, entries: st?.entries ?? [] });
+    const album = target.host ? null : albumNameOfConv(id ?? null, runSummaries());
+    return chatTileTitle({ conv: id ?? null, listed, page: pageTitle, entries: st?.entries ?? [], album });
   });
 
   // ── 꼬리 → 줄 ──
@@ -442,7 +472,12 @@
     closeSlash(false);
     // 끼워 넣기는 사람 글만 — `/` 글은 턴 중이면 지금처럼 아무 일 없다(메뉴 동작 · 카드 열기도 하지 않는다)
     if (working && slashText(text)) return false;
-    const intent = slashIntent(target.cli, text, slashAll);
+    const intent = slashIntent(target.cli, text, slashAll, slashOpts);
+    // `/album` — 그 자리를 프로듀서로 바꾼다. 열기 전까지(실패 포함) 글은 입력 칸에 남는다
+    if (intent.kind === "aynx" && intent.action === "album") {
+      void openAlbumFromSlash(text);
+      return false;
+    }
     // 터미널 전용 명령은 CLI 에 닿지 않는다 — 글은 남긴다
     if (intent.kind === "terminal") {
       slashNote = { kind: "terminal", name: intent.name };
@@ -857,7 +892,7 @@
     const tailTurns = (st?.entries ?? []).filter((e) => e.kind === "notice" && e.code === TASK_TURN_NOTICE).length;
     const tts = live?.taskTurns ?? [];
     const turns = tts.slice(0, Math.max(0, tts.length - tailTurns)).map((x) => ({ key: x.key, at: x.at }));
-    return [...allows, ...(live?.rewinds ?? []).map((x) => ({ key: x.key, at: x.at })), ...compacts, ...goals, ...reviews, ...turns];
+    return [...allows, ...(live?.rewinds ?? []).map((x) => ({ key: x.key, at: x.at })), ...compacts, ...goals, ...reviews, ...turns, ...segs.notes];
   });
 
   function traceWhat(allow: { kind: string; detail: string }): string {
@@ -1154,7 +1189,10 @@
   // ── `/` 메뉴 ──
 
   const slashId = `ct-slash-${++faceSeq}`;
-  const slashAll = $derived(slashEntries(target.cli, live?.commands ?? null));
+  /** `/album` — 로컬 Claude · Codex 채팅 타일(메인 PC 창)만 */
+  const albumOn = $derived(!target.host && !isRemoteWindow);
+  const slashOpts = $derived({ album: albumOn });
+  const slashAll = $derived(slashEntries(target.cli, live?.commands ?? null, slashOpts));
   /** `/` 뒤 글 — null 이면 닫힘 */
   let slashQuery = $state<string | null>(null);
   let slashActive = $state(-1);
@@ -1163,14 +1201,16 @@
   let slashBox = $state<HTMLElement | null>(null);
   /** 메뉴에서 고른 Codex 스킬 이름 — 보낼 때 글에 `$이름` 이 남은 것만 싣는다 */
   let picked = $state<string[]>([]);
-  let slashNote = $state<{ kind: "terminal"; name: string } | { kind: "copyHint" | "diffHint" } | { kind: "info"; key: Key } | null>(null);
+  let slashNote = $state<
+    { kind: "terminal"; name: string } | { kind: "copyHint" | "diffHint" } | { kind: "info"; key: Key } | { kind: "text"; text: string } | null
+  >(null);
 
   const SLASH_MAX = 50;
   const slashMatched = $derived(slashQuery === null ? [] : slashMatches(slashAll, slashQuery));
   const slashRows = $derived(slashMatched.slice(0, SLASH_MAX));
   const slashMore = $derived(slashMatched.length - slashRows.length);
   /** 친 글이 정말 글로 보내지는가 — 아니면 빈 결과 줄("보내면 글로 갑니다")을 내지 않는다 */
-  const slashSendable = $derived(slashQuery !== null && slashIntent(target.cli, `/${slashQuery}`, slashAll).kind === "send");
+  const slashSendable = $derived(slashQuery !== null && slashIntent(target.cli, `/${slashQuery}`, slashAll, slashOpts).kind === "send");
   const slashPend = $derived(slashPending(live?.commands ?? null));
   const slashOpen = $derived(
     slashQuery !== null && visible && !live?.gone && (slashRows.length > 0 || slashSendable || slashPend),
@@ -1193,6 +1233,7 @@
   function syncSlash(): void {
     const el = inputEl;
     if (!el) return;
+    syncAlbum(el);
     const q = slashTrigger(el.value, el.selectionStart ?? el.value.length);
     if (q === null) {
       slashDismissed = null;
@@ -1215,6 +1256,53 @@
     }
   }
 
+  // ── `/album ` 뒤 아티스트 멘션 줄 ──
+
+  /** 열린 동안의 입력 칸 글 — null 이면 닫힘 */
+  let albumText = $state<string | null>(null);
+  let albumBox = $state<HTMLElement | null>(null);
+  /** Esc · 바깥 누름으로 닫은 그 글 — 글이 바뀌기 전에는 다시 열지 않는다 */
+  let albumDismissed: string | null = null;
+  let albumStartingNow = $state(false);
+
+  function syncAlbum(el: HTMLTextAreaElement): void {
+    if (!albumOn || !albumMentionMode(el.value)) {
+      albumDismissed = null;
+      albumText = null;
+      return;
+    }
+    if (albumDismissed === el.value) return;
+    albumDismissed = null;
+    if (albumText === null) albumBox = el.closest<HTMLElement>("[data-flip-composer] .wrap") ?? el;
+    albumText = el.value;
+  }
+
+  function closeAlbum(dismiss: boolean): void {
+    if (albumText === null) return;
+    albumDismissed = dismiss ? (inputEl?.value ?? null) : null;
+    albumText = null;
+  }
+
+  function pickMention(name: string, names: string[]): void {
+    const el = inputEl;
+    if (!el) return;
+    setComposerText(el, toggleMention(el.value, name, names));
+  }
+
+  async function openAlbumFromSlash(text: string): Promise<void> {
+    if (albumStartingNow) return;
+    albumStartingNow = true;
+    // 닫은 글로 남긴다 — Enter 의 keyup 이 같은 글로 메뉴를 다시 열면 타일이 걷힐 때 blur 가 그 메뉴를 닫으러 온다
+    closeAlbum(true);
+    slashNote = { kind: "text", text: t("orch.inTile.opening") };
+    try {
+      const err = await albumFromChatTile({ paneId: target.paneId, chat: target.chat, cli: target.cli, model, effort }, text);
+      slashNote = err ? { kind: "text", text: err } : null;
+    } finally {
+      albumStartingNow = false;
+    }
+  }
+
   function stepSlash(dir: 1 | -1): number {
     const n = slashRows.length;
     if (n === 0) return -1;
@@ -1233,6 +1321,12 @@
       ev.preventDefault();
       ev.stopPropagation();
       closeMcp(true);
+      return;
+    }
+    if (albumText !== null && !slashOpen && ev.key === "Escape" && !isImeKey(ev) && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeAlbum(true);
       return;
     }
     if (!slashOpen || isImeKey(ev) || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
@@ -1269,6 +1363,11 @@
     if (e.cls === "terminal") {
       slashNote = { kind: "terminal", name: e.name };
       el?.focus({ preventScroll: true });
+      return;
+    }
+    // `/album` 은 인자(목표 · 멘션)를 받는다 — 이름만 넣고 멘션 줄로 이어진다
+    if (e.cls === "aynx" && e.action === "album") {
+      if (el) setComposerText(el, "/album ");
       return;
     }
     if (e.cls === "aynx" && e.action) {
@@ -1346,6 +1445,9 @@
       case "fast":
         openFast();
         return true;
+      case "album":
+        // 보내기 길(`send`)이 먼저 가른다 — 여기 오면 글을 남긴다
+        return false;
     }
   }
 
@@ -1354,6 +1456,7 @@
     if (!n) return "";
     if (n.kind === "terminal") return t("pane.chatTile.slash.terminalOnly", { name: n.name });
     if (n.kind === "info") return t(n.key);
+    if (n.kind === "text") return n.text;
     return t(n.kind === "copyHint" ? "pane.chatTile.slash.copyHint" : "pane.chatTile.slash.diffHint");
   });
 
@@ -1616,8 +1719,12 @@
       };
       const onBlur = (ev: FocusEvent) => {
         const to = ev.relatedTarget;
-        if (to instanceof Element && to.closest("[data-chat-tile-slash-menu]")) return;
-        closeSlash(true);
+        if (to instanceof Element && to.closest("[data-chat-tile-slash-menu], [data-chat-tile-album-menu]")) return;
+        // 쓰기는 미룬다 — Svelte 가 DOM 을 걷는 도중 blur 가 동기로 오면 그때 상태 쓰기는 `state_unsafe_mutation`(tooltip.svelte.ts 와 같은 함정)
+        queueMicrotask(() => {
+          closeSlash(true);
+          closeAlbum(true);
+        });
       };
       el.addEventListener("input", onInput);
       el.addEventListener("keydown", onFieldKey);
@@ -1783,13 +1890,16 @@
 {/snippet}
 
 {#snippet traceCard(key: string)}
-  {@const rw = live?.rewinds.find((v) => v.key === key)}
+  {@const am = segs.mark(key)}
+  {@const rw = am ? undefined : live?.rewinds.find((v) => v.key === key)}
   {@const cp = rw ? undefined : live?.compactions.find((v) => v.key === key)}
   {@const gn = rw || cp ? undefined : live?.goalNotes.find((v) => v.key === key)}
   {@const rv = rw || cp || gn ? undefined : live?.reviews.find((v) => v.key === key)}
   {@const tt = rw || cp || gn || rv ? undefined : live?.taskTurns.find((v) => v.key === key)}
   {@const x = rw || cp || gn || rv || tt ? undefined : live?.traces.find((v) => v.requestId === key)}
-  {#if tt}
+  {#if am}
+    <AlbumMark end={am.end} detail={am.detail} cli={target.cli} />
+  {:else if tt}
     <div class="note hint" data-chat-tile-task-turn-trace>
       <UiIcon name="sync" size={13} /><span>{taskTurnText(tt.task)}</span>
     </div>
@@ -1970,6 +2080,8 @@
     itemCard={recordPlan}
     notes={traceNotes}
     noteCard={traceCard}
+    mcpWords={segs.mcpWords}
+    userMark={segs.mcpWords ? segs.userMark : undefined}
     userAction={rewindAction}
     {toolTask}
     {toolTaskRunning}
@@ -2126,6 +2238,9 @@
       onhover={(i) => (slashActive = i)}
       onclose={() => closeSlash(true)}
     />
+  {/if}
+  {#if albumText !== null && albumBox && visible && !live?.gone && !slashOpen}
+    <ChatTileAlbumMenu value={albumText} anchor={albumBox} bound={faceEl} touch={phone} onpick={pickMention} onclose={() => closeAlbum(true)} />
   {/if}
 </div>
 

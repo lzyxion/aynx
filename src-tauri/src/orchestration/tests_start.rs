@@ -228,14 +228,23 @@ fn coordination_schemas_fit_budget() {
     assert!(!desc("adopt_run").contains("tile"));
     // (10-31 실기) 프로듀서가 옛 낱말("보드" · [Export branch] · [Clean up])을 사람에게 전했다 — 지금 화면의 단추 이름만 쓴다.
     assert!(desc("complete_run").contains("[Export as branch]"));
-    // (3차 6단계 — 5단계 실기) 완료가 지우는 것은 서버 임시 자리뿐 — 작업자 worktree · 브랜치는 사람의 [정리](조정자가 "정리했다" 고 잘못 전했다).
+    // (3차 6단계 — 5단계 실기) 완료가 지우는 것은 서버 임시 자리뿐 — 작업자 worktree · 브랜치는 사람의 병합 · 버리기(조정자가 "정리했다" 고 잘못 전했다).
+    // (12-14 실기 6) 걷은 화면 이름([Clean up worktrees] · album page)을 전했다 — 진행 칸의 [Merge] · ⋯ [Discard album…] 만.
     assert!(
         desc("complete_run").contains("worker worktrees and branches stay")
-            && desc("complete_run").contains("[Clean up worktrees]")
-            && desc("complete_run").contains("[Merge]")
+            && desc("complete_run").contains("▶| button in the middle of the playback bar of the album progress pane")
+            && desc("complete_run").contains("on a Korean screen: 진행 칸")
+            && !desc("complete_run").contains("[Merge]")
+            && desc("complete_run").contains("[Discard album…]")
+            && !desc("complete_run").contains("[Clean up worktrees]")
     );
     for tool in names_of(&all) {
+        assert!(!desc(tool).contains("album page"), "{tool}");
+    }
+    for tool in names_of(&all) {
         assert!(!desc(tool).contains("board"), "{tool}");
+        // (12-14 실기 7) "진행 패널" 로 옮겨 전했다 — 사용자 문구는 "progress pane" 하나
+        assert!(!desc(tool).to_lowercase().contains("panel"), "{tool}");
     }
     // (3차 6단계 · Q6) worktree 도구 셋은 걷었다.
     for gone in ["list_worktrees", "create_worktree", "remove_worktree"] {
@@ -285,6 +294,17 @@ fn start_run_is_gone() {
     assert_eq!(super::TILE_TOOLS, &["adopt_run"]);
     let text = instructions(&p.caller(), &h.o, false);
     assert!(!text.contains("start_run"));
+    // (12-14 실기 9) 영어 단추 이름을 한국어 말에 옮겼다 — MCP 안내는 화면 이름을 싣지 않는다(고정 지침이 화면 언어로 싣는다)
+    assert!(text.contains("the ▶| button in the middle of the album progress pane's playback bar"), "{text}");
+    assert!(text.contains("use the names in your producer instructions"), "{text}");
+    for name in ["[Accept]", "[Reject]", "[Album permissions]", "[Discard album…]", "[Merge]", "[수락]", "[앨범 권한]"] {
+        assert!(!text.contains(name), "{name}: {text}");
+    }
+    assert!(!text.to_lowercase().contains("panel") && !text.contains("패널"), "{text}");
+    // (12-14 실기 9) 보고된 트랙은 프로듀서가 판정한다 — 사람에게 넘기지 않는다
+    assert!(text.contains("You decide every reported track yourself, accepting it or sending it back with update_task; do not hand that decision to the person."), "{text}");
+    // (12-14 실기 8) 다시 연 트랙은 새로 맡긴다
+    assert!(text.contains("A track the person reopened (back to todo) is new work: give it to an artist again with spawn_worker"), "{text}");
     let fixed = include_str!("../server/producer/launch.rs");
     assert!(!fixed.contains("start_run"));
     assert_eq!(h.o.snapshot(), json!([]));
@@ -702,4 +722,27 @@ fn complete_run_by_coordinator() {
         v2["export"]["branch"].as_str(),
         Some(super::merge::export_branch_name(&run2).as_str())
     );
+}
+
+/// 프로듀서 지침의 화면 이름 = 프런트 사전의 그 단추 · 자리 글(언어마다) — 화면 문구를 바꾸면 이 표도 바꾼다.
+#[test]
+fn screen_names_match_frontend() {
+    use crate::i18n::Lang;
+    for (lang, dict) in [(Lang::Ko, include_str!("../../../src/lib/i18n/ko/orch.ts")), (Lang::En, include_str!("../../../src/lib/i18n/en/orch.ts"))] {
+        let w = super::screen_names(lang);
+        let entry = |key: &str| -> String {
+            let head = format!("\"{key}\": \"");
+            let at = dict.find(&head).unwrap_or_else(|| panic!("{lang:?} {key} 없음"));
+            let rest = &dict[at + head.len()..];
+            rest[..rest.find('"').unwrap()].to_string()
+        };
+        let bracket = |key: &str| format!("[{}]", entry(key));
+        assert_eq!(w.accept, bracket("review.accept"), "{lang:?}");
+        assert_eq!(w.reject, bracket("review.reject"), "{lang:?}");
+        assert_eq!(w.permissions, bracket("perm.title"), "{lang:?}");
+        assert_eq!(w.discard, bracket("discard.menu"), "{lang:?}");
+        assert_eq!(w.merge, entry("bar.merge").replace("{branch}", "main"), "{lang:?}");
+        assert_eq!(w.folder, entry("artist.worktree"), "{lang:?}");
+        assert!(entry("inTile.pane.open").to_lowercase().contains(w.pane), "{lang:?}: {}", w.pane);
+    }
 }

@@ -47,7 +47,7 @@ import { closeDock, dockKind, toggleDock } from "$lib/app/dock.svelte.js";
 import { toggleChatDock } from "$lib/app/chat-dock.svelte.js";
 import { closeSessionSheet, sessionSheetOpen, toggleSessionSheet } from "$lib/app/session-sheet.svelte.js";
 import { togglePlans } from "$lib/app/plans.svelte.js";
-import { handleOrchEscape, openOrchHome, startOrchestrationHere } from "$lib/app/orchestration.svelte.js";
+import { openLeftoverCleanup } from "$lib/app/leftover-cleanup.svelte.js";
 import { closeCoverView, coverViewOpen } from "$lib/app/usage-view.svelte.js";
 import { closeConversationView, conversationViewOpen } from "$lib/app/conversation-viewer.svelte.js";
 import {
@@ -305,13 +305,6 @@ export function runAction(action: string): void {
     case "open-plans":
       togglePlans();
       break;
-    // id `orchestration-start` 는 그대로 둔다.
-    case "orchestration-start":
-      void startOrchestrationHere();
-      break;
-    case "orchestration-board":
-      openOrchHome();
-      break;
     case "folder-conversations":
       toggleFolderConversations();
       break;
@@ -323,6 +316,9 @@ export function runAction(action: string): void {
       break;
     case "branch-graph":
       openBranchGraphHere();
+      break;
+    case "album-leftover-cleanup":
+      void openLeftoverCleanup();
       break;
     case "open-db":
       void openDbPicker();
@@ -717,7 +713,6 @@ export function onWindowKeydown(ev: KeyboardEvent): void {
       closeCoverView();
       return;
     }
-    handleOrchEscape(ev);
     return;
   }
 

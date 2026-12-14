@@ -21,6 +21,7 @@ export const SETTINGS_SECTIONS = [
   { id: "templates", labelKey: "settings.nav.templates", icon: "layout" },
 
   { id: "ai", labelKey: "settings.nav.ai", icon: "ai", dividerBefore: true },
+  { id: "artists", labelKey: "settings.nav.artists", icon: "orchestra" },
   { id: "mcp", labelKey: "settings.nav.mcp", icon: "mcp" },
   { id: "instructions", labelKey: "settings.nav.instructions", icon: "file-text" },
   { id: "automation", labelKey: "settings.nav.automation", icon: "shield-check" },

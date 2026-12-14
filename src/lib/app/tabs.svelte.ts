@@ -14,7 +14,7 @@ import { coverViewOpen, leaveCoverView } from "$lib/app/usage-view.svelte.js";
 import { clearTabSlide, requestTabSlide } from "$lib/pane/tab-slide.svelte.js";
 import { focusPaneBody } from "$lib/pane/focus";
 import { isMainWindow, isRemote } from "$lib/app/window.svelte.js";
-import { MAX_TREE_LEAVES, type LayoutRequest, type OrchTabOptions } from "$lib/mirror/request";
+import { MAX_TREE_LEAVES, type LayoutRequest } from "$lib/mirror/request";
 import { mirrorLayoutChange } from "$lib/mirror/layout-change";
 import { settings } from "$lib/settings.svelte.js";
 import { CLOSE_SLIDE_DELAY_MS, noteTileClosing, withLayoutAnim } from "$lib/layout-anim.svelte.js";
@@ -31,7 +31,6 @@ import { confirmRemoteAgentStart, remoteAgentAskAlias } from "$lib/app/remote-ag
 import { unsavedVerdict } from "$lib/unsaved-guard";
 import { autoSplitDir, computeLayout, neighborInDirection, type FocusDir } from "$lib/layout";
 import { autoPlaceTarget, movePaneDwindle, resizePaneStep, type CanvasSize } from "$lib/tree-ops";
-import { isOrchTab } from "$lib/orchestration/orch-tab";
 import { aliasKeySet } from "$lib/host-remove";
 import { connectStaggered, RECONNECT_STAGGER_MS, whenSettled } from "$lib/reconnect-registry";
 import { foldStatus, paneBadgeInput, type PaneStatus } from "$lib/shell-integration";
@@ -518,11 +517,6 @@ export function openPaneInTab(tabId: string, pane: PaneSpec, near?: string, titl
     openPaneHere(pane, title, projectId);
     return;
   }
-  // 오케스트레이션 탭의 배치는 앱이 쥔다. 여는 타일은 같은 워크스페이스의 새 탭에 둔다.
-  if (isOrchTab(tab)) {
-    openInNewTab(pane, title, undefined, projectId, tab.workspaceId);
-    return;
-  }
   if (isLoneStart(tab)) {
     if (title) tab.title = title;
     if (projectId) tab.projectId = projectId;
@@ -537,10 +531,6 @@ export function openPaneBeside(tabId: string, paneId: string, pane: PaneSpec, di
   if (remoteLayout({ op: "openBeside", tile: paneId, pane, ...(dir ? { dir } : {}), ...(side === "before" ? { side } : {}) })) return true;
   const tab = residentWindowTabs().find((t) => t.id === tabId);
   if (!tab || !findPane(tab.root, paneId)) return false;
-  if (isOrchTab(tab)) {
-    openInNewTab(pane, undefined, undefined, undefined, tab.workspaceId);
-    return true;
-  }
   placePane(tab, leafOf(pane), paneId, dir ?? autoDirFor(tab, paneId), side);
   adoptPane(tab.id, pane.id);
   // 사람이 부르지 않은 배치는 포커스를 빼앗지 않는다 — 다른 탭에서 치던 글자가 작업자의 권한 화면으로 가지 않게
@@ -662,7 +652,6 @@ export function splitActive(dir?: SplitDir, customize?: (fresh: PaneSpec) => voi
 export function splitPaneAt(tab: TabSpec, targetId: string, dir?: SplitDir, customize?: (fresh: PaneSpec) => void): void {
   const src = findPane(tab.root, targetId);
   if (!src) return;
-  if (orchLocked(tab)) return;
   if (isRemote && src.kind !== "start") {
     remoteLayout({ op: "split", tile: targetId, ...(dir ? { dir } : {}) });
     return;
@@ -839,7 +828,7 @@ export function promotePane(paneId: string, beforeId: string | null, workspaceId
   if (remoteLayout({ op: "promoteTile", tile: paneId, before: beforeId })) return;
   // 떼기 전에 원래 탭을 잡아 둔다 — 원래 탭이 함께 사라질 때(`lone`)만 새 탭이 그 제목을 이어받는다
   const from = tabOfPane(paneId);
-  if (!from || orchLocked(from)) return;
+  if (!from) return;
   // 로컬 세션 목록에서 다른 워크스페이스의 마지막 타일을 가져오면 그쪽에 시작 탭을 남긴다.
   const lone = isLoneTile(from) && (from.workspaceId === workspaceId || workspaceHasOtherTab(from));
   const pane = detachPane(paneId);
@@ -851,13 +840,6 @@ export function promotePane(paneId: string, beforeId: string | null, workspaceId
   else tabs.splice(at, 0, tab);
   if (lone) dropEmptiedTab(from.id);
   selectLayoutTab(tab, pane.id);
-}
-
-/** 오케스트레이션 탭은 앱이 쥔 고정 배치다 — 막을 수 없는 길로 무너진 탭은 `app/orch-tab-repair` 가 맞춘다 */
-function orchLocked(tab: TabSpec | null | undefined): boolean {
-  if (!isOrchTab(tab)) return false;
-  showNotice(t("orch.tab.fixedLayout"));
-  return true;
 }
 
 function isLoneTile(tab: TabSpec): boolean {
@@ -895,7 +877,6 @@ export function movePane(
   const target = tabOfPane(targetPaneId);
   const from = tabOfPane(paneId);
   if (!target || !from) return;
-  if (orchLocked(from) || orchLocked(target)) return;
   const lone = from !== target && isLoneTile(from) && workspaceHasOtherTab(from);
   const viewedGone = lone && from.id === activeId;
   const pane = detachPane(paneId);
@@ -920,7 +901,6 @@ export function mergeTab(
   const target = residentWindowTabs().find((t) => findPane(t.root, targetPaneId) !== null);
   // 자기 탭 위 드롭은 트리를 제 안에 넣는 꼴이다
   if (!source || !target || source.id === target.id) return;
-  if (orchLocked(source) || orchLocked(target)) return;
 
   const moved = listPanes(source.root).map((p) => p.id);
   const keepFocus = paneOf(source);
@@ -1120,7 +1100,6 @@ export function toggleSync(tabId?: string): void {
   const tab = tabId === undefined ? activeTab() : (residentWindowTabs().find((t) => t.id === tabId) ?? null);
   if (!tab) return;
   if (syncPanes.delete(tab.id)) return;
-  if (isOrchTab(tab)) return;
   syncPanes.set(
     tab.id,
     new SvelteSet(
@@ -1358,13 +1337,6 @@ function remotePlace(tab: TabSpec, node: PaneNode, make: () => LayoutRequest | n
     return;
   }
   remoteLayout(make());
-}
-
-/** 배치 요청이다 — 새 Tauri 명령이 아니다 */
-export function requestOrchTab(options: OrchTabOptions = {}): boolean {
-  if (!isRemote || !layoutSink) return false;
-  void layoutSink({ op: "openOrchTab", ...options, ...remoteNewTabWorkspace() });
-  return true;
 }
 
 /** 원격 창이 보는 워크스페이스는 메인 PC 가 보는 것과 다를 수 있다 — 메인 PC 는 탭을 넣되 화면을 옮기지 않는다 */

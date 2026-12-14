@@ -55,7 +55,6 @@ vi.mock("$lib/app/console.svelte.js", () => ({ bumpBlocks: vi.fn() }));
 vi.mock("$lib/app/usage-view.svelte.js", () => ({ leaveCoverView: () => false, coverViewOpen: () => false }));
 vi.mock("$lib/pane/tab-slide.svelte.js", () => ({ clearTabSlide: vi.fn(), requestTabSlide: vi.fn() }));
 vi.mock("$lib/layout-anim.svelte.js", () => ({ CLOSE_SLIDE_DELAY_MS: 120, noteTileClosing: vi.fn(), withLayoutAnim: vi.fn((change: () => void) => change()) }));
-vi.mock("$lib/app/orchestration.svelte.js", () => ({ openOrchTabForRemote: vi.fn() }));
 vi.mock("$lib/app/panes.svelte.js", () => ({ applyFileUiChange: vi.fn() }));
 vi.mock("$lib/tear", () => ({ isHandoff: () => false }));
 vi.mock("$lib/app/agent-sessions.svelte.js", () => ({
@@ -78,7 +77,6 @@ import { activeTabId, applyMirrorTabs, closePaneIn, closePaneNow, focusPane, pan
 import { noteWorkspaceLastTab, switchWorkspace } from "$lib/app/workspaces.svelte.js";
 import { withLayoutAnim } from "$lib/layout-anim.svelte.js";
 import { isDocDirty } from "$lib/app/doc-dirty.svelte.js";
-import { openOrchTabForRemote } from "$lib/app/orchestration.svelte.js";
 import { agentSessionLaunchSpec, agentSessionRemoteResumeSpec } from "$lib/context";
 import { noteSession } from "$lib/app/sessions.svelte.js";
 import { linkOpenedConversation, resumeChatTile } from "$lib/app/agent-sessions.svelte.js";
@@ -326,18 +324,6 @@ it("트리 교체와 새 탭은 모든 잎에 새 id · 스트림을 단다", ()
   expect(fresh.every((p) => p.id !== shell.id && p.historyStreamId && p.historyStreamId !== shell.historyStreamId)).toBe(true);
   expect(new Set(fresh.map((p) => p.historyStreamId)).size).toBe(4);
   expectSameHome();
-});
-
-it("오케스트레이션 새 탭 · 아티스트 요청은 보기 옵션과 워크스페이스를 건넨다", () => {
-  vi.mocked(openOrchTabForRemote).mockReturnValue("ok");
-  for (const req of [
-    { op: "openOrchTab", runId: "r", view: "album", fromRepo: "C:/repo", newTab: true, workspace: "w-hidden" },
-    { op: "openOrchTab", view: "artists", workspace: "w-hidden" },
-  ] satisfies LayoutRequest[]) {
-    expect(apply(req)).toBeNull();
-    const { op: _op, workspace, ...options } = req;
-    expect(openOrchTabForRemote).toHaveBeenLastCalledWith(options, workspace);
-  }
 });
 
 function replaceChat(pane: PaneSpec): Extract<LayoutRequest, { op: "replaceChat" }> {

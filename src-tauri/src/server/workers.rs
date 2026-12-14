@@ -3,8 +3,19 @@
 //! 불변식:
 //! - 서버가 GUI 요청 없이 띄우는 것은 헤드리스 턴과 수락 전 검증뿐이다 — 둘의 OS 몸은 `server::os::spawn_in_job` 하나다
 //!   (시험 `server_spawns_only_turns_and_verify`). 턴은 세션 · PTY 가 아니다.
-//! - 서버는 작업자에게 키도 표준 입력도 보내지 않는다(stdin = EOF) — 지시는 실행 인자뿐이다. 이 파일에 PTY 쓰기는 없다.
-//! - 턴은 효과 직전 확인(`Orchestration::turn_preflight`)을 지나야 선다 — 어긋나면 이 턴은 서지 않는다.
+//! - 서버는 작업자에게 키를 보내지 않는다(PTY 쓰기 없음). 판정형 턴은 stdin = EOF 이고 지시는 실행 인자뿐이다.
+//!   쓰기형 턴은 stdin 파이프([`WorkerStdin`])이고, 거기 드는 줄은 앱이 지은 것뿐이다 — Claude 는 지시 · `initialize`(`turn::stream_lines`)와
+//!   제어 답(`turn::allow_line` · `deny_line` · `error_line`), Codex app-server 는 `codex_app::AppLine`(악수 · thread 요청 · 지시 ·
+//!   `turn/interrupt` · 승인 답), agy 는 `agy_acp::AcpLine`(악수 · 세션 · 고르기 · 지시 · `session/cancel` · 권한 답 — 판정형도 이 길이다).
+//!   허용 · 거절은 앨범 기억 허용 · 대화형 도구 거절 · 사람 결정 op 셋과 `agy_acp` 의 고정 규칙에서만 온다
+//!   (`orchestration::worker_ask`). MCP · AI 문자열이 이 stdin 에 닿는 길은 없다.
+//! - Codex · agy 턴의 중단 · 시한은 `turn/interrupt` · `session/cancel` 을 먼저 보내고 [`INTERRUPT_GRACE`] 뒤 트리를 끝낸다 — 끝을 확인한 뒤 토큰을
+//!   거두는 순서는 같다.
+//! - 작업자 환경에는 타일 신호 변수(`AYNX_MCP_URL` · `AYNX_STREAM` · 토큰)가 없다(`turn::headless_env` 가 PTY 와 같은 목록으로 지운다). agy 는 사용자
+//!   gemini-dir 의 훅(Aynx 신호 훅 포함)을 턴마다 돌리지만(실측 A6) 그 훅은 이 변수가 없으면 아무것도 보내지 않는다 — 엉뚱한 타일로 신호가 가지 않는다.
+//!   agy 의 Aynx MCP 토큰은 환경이 아니라 stdin 의 세션 줄에만 싣는다.
+//! - 턴은 효과 직전 확인(`Orchestration::turn_preflight`)을 지나야 선다 — 어긋나면 이 턴은 서지 않는다. agy 턴은 그 뒤 작업 공간 설정 검사
+//!   (`orchestration::agy_workspace` — 훅 · MCP 를 승인 없이 싣는 폴더가 Run 시작 커밋과 같은가 · 시작 커밋에 훅이 없는가)도 지나야 한다. 검사 실패도 서지 않는다.
 //! - 토큰은 로그에 남기지 않는다(로그 줄은 Run · Attempt id · 턴 번호 · 단계 이름 · 오류 사유뿐).
 
 use std::collections::HashMap;
@@ -16,11 +27,15 @@ use std::time::{Duration, Instant};
 
 use super::log;
 use super::os::{self, JobProc};
+use crate::orchestration::agy_acp::{self, AcpLine, AcpOut, AcpTurn};
+use crate::orchestration::codex_app::{self, AppLine, AppOut, AppTurn};
 use crate::orchestration::spawn::{self, LaunchJob, Prompt, WorkerLauncher};
-use crate::orchestration::turn::{self, TurnArgs, TurnFiles};
+use crate::orchestration::turn::{self, AskReply, TurnArgs, TurnFiles, WorkerPerm};
 use crate::orchestration::{AttemptKind, Orchestration, SpawnVerdict, TurnArgsLabel, TurnRecord, WorkerCli};
 
 const CONFIRM_WAIT: Duration = Duration::from_secs(5);
+/// `turn/interrupt` 뒤 스스로 멈추기를 기다리는 시간 — 지나면 트리를 끝낸다.
+pub(crate) const INTERRUPT_GRACE: Duration = Duration::from_secs(3);
 
 struct Rt {
     exited: bool,
@@ -28,6 +43,10 @@ struct Rt {
     stop_flag: Arc<AtomicBool>,
     /// 트리 종료 확인 뒤 표에서 칸을 지울 때만 떨어져야 한다 — 그 전에 회수하면 산 턴의 파일이 사라진다.
     resources: Option<TurnResources>,
+    /// 쓰기형 턴의 stdin — 사람 결정([`WorkerLauncher::answer`])이 여기로 쓴다.
+    stdin: Option<Arc<WorkerStdin>>,
+    /// Codex app-server · agy acp 턴 — 중단은 깃발만 세우고 턴 고리가 `turn/interrupt` · `session/cancel` → 유예 → 트리 종료를 한다.
+    graceful: bool,
 }
 
 impl Rt {
@@ -37,7 +56,98 @@ impl Rt {
             turn: None,
             stop_flag: Arc::default(),
             resources: None,
+            stdin: None,
+            graceful: false,
         }
+    }
+}
+
+/// 스트림 턴의 stdin. 쓰는 줄은 `turn` · `codex_app` · `agy_acp` 가 짓는 것뿐이다 — 이 형에는 임의 글자를 받는 공개 쓰기가 없다.
+#[derive(Default)]
+pub(crate) struct WorkerStdin {
+    tx: Mutex<Option<mpsc::Sender<String>>>,
+    /// 답을 기다리는 요청 — 메모리만 · 로그에 싣지 않는다.
+    held: Mutex<HashMap<String, Held>>,
+}
+
+enum Held {
+    /// `can_use_tool` 의 원래 입력(허용 답의 `updatedInput`).
+    Claude(serde_json::Value),
+    Codex(codex_app::Reply),
+    Agy(agy_acp::Reply),
+}
+
+impl WorkerStdin {
+    /// 쓰기가 막혀도 턴 고리 · 오케스트레이션 잠금을 쥐지 않게 따로 스레드에서. 보내는 쪽을 놓으면 stdin 이 닫힌다(EOF).
+    fn attach(&self, input: std::fs::File, first: Vec<String>) {
+        use std::io::Write;
+        let (tx, rx) = mpsc::channel::<String>();
+        for line in first {
+            let _ = tx.send(line);
+        }
+        std::thread::spawn(move || {
+            let mut f = input;
+            for line in rx {
+                if f.write_all(line.as_bytes()).and_then(|_| f.write_all(b"\n")).and_then(|_| f.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    }
+
+    fn send(&self, line: String) -> bool {
+        self.tx.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|tx| tx.send(line).is_ok())
+    }
+
+    fn send_app(&self, line: AppLine) -> bool {
+        self.send(line.into_string())
+    }
+
+    fn send_acp(&self, line: AcpLine) -> bool {
+        self.send(line.into_string())
+    }
+
+    fn send_flow(&self, out: FlowLine) -> bool {
+        match out {
+            FlowLine::Codex(x) => self.send_app(x),
+            FlowLine::Agy(x) => self.send_acp(x),
+        }
+    }
+
+    fn hold(&self, ask: &turn::AskIn) {
+        let held = match (&ask.codex, &ask.agy) {
+            (Some(r), _) => Held::Codex(r.clone()),
+            (None, Some(r)) => Held::Agy(r.clone()),
+            (None, None) => Held::Claude(ask.input.clone()),
+        };
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).insert(ask.request_id.clone(), held);
+    }
+
+    fn forget(&self, request_id: &str) {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).remove(request_id);
+    }
+
+    /// 기다리던 요청이 없으면 `false`(이미 답했거나 거둬졌다).
+    fn answer(&self, request_id: &str, reply: AskReply) -> bool {
+        let Some(held) = self.held.lock().unwrap_or_else(|e| e.into_inner()).remove(request_id) else {
+            return false;
+        };
+        match (held, reply) {
+            (Held::Claude(_), AskReply::Deny(message)) => self.send(turn::deny_line(request_id, message)),
+            (Held::Claude(input), _) => self.send(turn::allow_line(request_id, &input)),
+            (Held::Codex(r), reply) => self.send_app(codex_app::reply_line(&r, reply)),
+            (Held::Agy(r), reply) => self.send_acp(agy_acp::reply_line(&r, reply)),
+        }
+    }
+
+    fn unsupported(&self, request_id: &str) {
+        self.send(turn::error_line(request_id));
+    }
+
+    fn close(&self) {
+        self.tx.lock().unwrap_or_else(|e| e.into_inner()).take();
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 }
 
@@ -138,7 +248,7 @@ impl WorkerLauncher for ServerLauncher {
                 return;
             };
             rt.stop_flag.store(true, Ordering::SeqCst);
-            if let Some(p) = &rt.turn {
+            if let Some(p) = rt.turn.as_ref().filter(|_| !rt.graceful || rt.exited) {
                 p.terminate();
             }
             rt.exited
@@ -161,6 +271,11 @@ impl WorkerLauncher for ServerLauncher {
 
     fn exited(&self, attempt_id: &str) -> bool {
         table(&self.table).get(attempt_id).is_some_and(|r| r.exited)
+    }
+
+    fn answer(&self, attempt_id: &str, request_id: &str, reply: AskReply) -> bool {
+        let pipe = table(&self.table).get(attempt_id).and_then(|r| r.stdin.clone());
+        pipe.is_some_and(|p| p.answer(request_id, reply))
     }
 }
 
@@ -227,12 +342,15 @@ fn launch_blocking(o: &Arc<Orchestration>, t: &Table, job: LaunchJob, guard: &mu
     launch_writer(o, t, job, guard)
 }
 
-/// PATH 의 `.exe` 만 — `.cmd` 는 cmd.exe 가 프롬프트를 다시 해석한다.
+/// PATH 의 `.exe` 만 — `.cmd` 는 cmd.exe 가 프롬프트를 다시 해석한다. agy 는 채팅 타일과 같은 찾기(PATH → 설치기 자리 — `agy_cli::find`).
 fn find_cli(cli: WorkerCli) -> Result<(String, Option<PathBuf>), String> {
     let fake = dev_fake_agent();
     let exe_name = if fake.is_some() { "node" } else { cli.as_str() };
-    let exe = spawn::find_exe(exe_name, std::env::var_os("PATH").as_deref())
-        .ok_or_else(|| why("cli-not-found", format!("{exe_name} was not found on PATH (an .exe is required)")))?;
+    let found = match (cli, &fake) {
+        (WorkerCli::Agy, None) => crate::agy_cli::find(),
+        _ => spawn::find_exe(exe_name, std::env::var_os("PATH").as_deref()),
+    };
+    let exe = found.ok_or_else(|| why("cli-not-found", format!("{exe_name} was not found on PATH (an .exe is required)")))?;
     Ok((exe.to_string_lossy().into_owned(), fake))
 }
 
@@ -245,7 +363,9 @@ struct McpBits {
     codex_extra: Vec<String>,
 }
 
-fn mcp_bits(job: &LaunchJob) -> Result<McpBits, String> {
+/// `extra` = 사용자 범위 MCP · 앨범이 고른 외부 MCP(합친 것 — Claude 쓰기형만, 판정형은 빈 목록). Codex 쓰기형은 사용자 범위 MCP 를
+/// 사용자 CODEX_HOME 에서 Codex 가 직접 싣는다.
+fn mcp_bits(job: &LaunchJob, extra: &serde_json::Map<String, serde_json::Value>) -> Result<McpBits, String> {
     let port = super::hub::signal_port().ok_or_else(|| why("mcp-unavailable", "the session server has no MCP port"))?;
     let name = crate::instance::mcp_name(crate::instance::DEV);
     let url = format!("{}/mcp", crate::tile_env::base_url(port));
@@ -254,7 +374,7 @@ fn mcp_bits(job: &LaunchJob) -> Result<McpBits, String> {
     let mut codex_extra: Vec<String> = Vec::new();
     let config = match job.cli {
         WorkerCli::Claude => Some(
-            crate::agent_mcp::write_worker_config(&job.attempt_id, job.turn.n, port, &job.token, &job.stream)
+            crate::agent_mcp::write_worker_config(&job.attempt_id, job.turn.n, port, &job.token, &job.stream, extra)
                 .ok_or_else(|| why("mcp-config", "could not write the turn MCP config"))?,
         ),
         WorkerCli::Codex => {
@@ -265,6 +385,8 @@ fn mcp_bits(job: &LaunchJob) -> Result<McpBits, String> {
             codex_extra = crate::codex_launch::codex_extra_args(launch.as_ref());
             None
         }
+        // 토큰은 환경이 아니라 stdin 의 세션 줄(`agy_acp`)에만 — 환경에는 Aynx 변수가 하나도 없다(머리말)
+        WorkerCli::Agy => None,
     };
     Ok(McpBits {
         name,
@@ -290,6 +412,36 @@ fn write_instructions(run_dir: &Path, attempt_id: &str, n: u32, body: Option<Str
 
 fn global_claude_md() -> Option<String> {
     turn::global_claude_md(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), dirs::home_dir()).and_then(|p| read_capped(&p))
+}
+
+fn claude_user_rules() -> crate::orchestration::claude_user::UserRules {
+    use crate::orchestration::claude_user as cu;
+    cu::user_rules(cu::live_config_dir().as_deref())
+}
+
+/// Claude 쓰기형 턴이 사용자 설정에서 받는 것 — 턴마다 다시 읽는다(`orchestration::claude_user`). 값은 로그에 싣지 않는다(이름 · 수만).
+fn claude_user_side(job: &LaunchJob, cwd: &str) -> (crate::orchestration::claude_user::UserRules, serde_json::Map<String, serde_json::Value>) {
+    use crate::orchestration::claude_user as cu;
+    let rules = claude_user_rules();
+    let user = cu::user_mcp_servers(cu::live_state_file().as_deref());
+    let picked = crate::agent_mcp::named_servers(&job.turn.role.external_mcp, Some(cwd));
+    let (prepared, locked, failed) = super::chat_tile::prepare_external(picked, cwd);
+    let album: serde_json::Map<String, serde_json::Value> =
+        prepared.iter().map(|s| (s.name.clone(), crate::agent_mcp::claude_entry(s))).collect();
+    let reserved = [crate::instance::mcp_name(crate::instance::DEV)];
+    let (n_album, n_user) = (album.len(), user.len());
+    let (merged, dropped) = cu::merge_mcp(&reserved, album, user);
+    log::line(format!(
+        "orchestration — turn {} of {}: user rules {} allow · {} deny, MCP {n_album} album · {n_user} user{}{}{}",
+        job.turn.n,
+        job.attempt_id,
+        rules.allow.len(),
+        rules.deny.len(),
+        if dropped.is_empty() { String::new() } else { format!(" · name clash dropped: {}", dropped.join(", ")) },
+        if locked.is_empty() { String::new() } else { format!(" · vault locked: {}", locked.join(", ")) },
+        if failed.is_empty() { String::new() } else { format!(" · not prepared: {}", failed.join(", ")) },
+    ));
+    (rules, merged)
 }
 
 fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &mut LaunchGuard) -> Result<(), String> {
@@ -330,6 +482,8 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
     let run_dir = crate::orchestration::store_dir()
         .map(|d| d.join(&job.run_id))
         .ok_or_else(|| why("prompt", "no data folder"))?;
+    // 긴 첫 지시의 파일 폴더 — agy 는 이 폴더 읽기를 묻지 않고 허용한다(Claude 의 `Read(…)` 규칙과 같은 자리)
+    let mut prompt_dir: Option<String> = None;
     let (prompt_arg, read_rule) = match &job.turn.text {
         Some(text) => (spawn::resume_instruction(&job.attempt_id, n, text), None),
         None => {
@@ -340,11 +494,14 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
                     crate::fs_atomic::write_atomic(file, body.as_bytes()).map_err(|e| why("prompt", e))?;
                     match cli {
                         WorkerCli::Claude => spawn::claude_read_rule(read_dir),
-                        WorkerCli::Codex => None,
+                        WorkerCli::Codex | WorkerCli::Agy => None,
                     }
                 }
                 Prompt::Inline(_) => None,
             };
+            if let Prompt::File { read_dir, .. } = &prompt {
+                prompt_dir = Some(read_dir.to_string_lossy().into_owned());
+            }
             (prompt.arg().to_string(), read_rule)
         }
     };
@@ -354,10 +511,22 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
         job.turn.role = role;
         job.turn.turn_minutes = minutes;
     }
-    // 그 턴의 작업자 토큰만 싣는다(전역 · 조정자 토큰 없음)
-    let mcp = mcp_bits(&job)?;
+    // agy 는 worktree 의 작업 공간 설정(훅 · MCP)을 승인 없이 싣는다 — Run 시작 커밋과 다르거나 시작 커밋에 훅이 있으면 이 턴은 서지 않는다(`agy_workspace` 머리말).
+    // Attempt base(`created.base_commit`)는 AI 가 수락한 커밋일 수 있어 기준으로 쓰지 않는다
+    if cli == WorkerCli::Agy {
+        agy_workspace_gate(&created.path, &created.path, job.start_commit.as_deref())?;
+    }
+    let streaming = turn::streams(cli, job.turn.role.grade);
+    let claude_stream = streaming && cli == WorkerCli::Claude;
+    let (user_rules, extra_mcp) = if claude_stream { claude_user_side(&job, &created.path) } else { Default::default() };
+    // 그 턴의 작업자 토큰 + 사용자 범위 · 앨범 외부 MCP(전역 · 조정자 토큰 없음)
+    let mcp = mcp_bits(&job, &extra_mcp)?;
     let role = &job.turn.role;
     let mut files = TurnFiles::default();
+    // agy 지침 = 고정 머리 + run_workflow 덧줄 + 역할 지침(세션 줄의 `systemPrompt.append`). 사용자 · 저장소 지침 파일은 앱이 싣지 않는다(agy 가 무엇을 싣는지는 agy 몫)
+    let agy_instructions = (cli == WorkerCli::Agy)
+        .then(|| turn::instructions_text(&format!("{}\n\n{AGY_WRITER_RULE}", spawn::WORKER_FIXED_INSTRUCTIONS), role.instructions.as_deref(), &[]))
+        .flatten();
     let (append_file, instructions_sha) = match cli {
         WorkerCli::Claude => {
             let global = global_claude_md();
@@ -377,6 +546,7 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
             write_instructions(&run_dir, &job.attempt_id, n, body, &mut files)?
         }
         WorkerCli::Codex => (None, role.instructions.as_deref().map(|r| crate::orchestration::verify::sha256_hex(r.as_bytes()))),
+        WorkerCli::Agy => (None, agy_instructions.as_deref().map(|r| crate::orchestration::verify::sha256_hex(r.as_bytes()))),
     };
     let model_args = spawn::turn_model_args(cli, role.model.as_deref(), role.effort.as_deref());
     let args = TurnArgs {
@@ -397,8 +567,18 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
         codex_extra: &mcp.codex_extra,
         model_args: &model_args,
         append_file: append_file.as_deref(),
-        developer_instructions: if cli == WorkerCli::Codex { role.instructions.as_deref() } else { None },
+        developer_instructions: match cli {
+            WorkerCli::Codex => role.instructions.as_deref(),
+            WorkerCli::Agy => agy_instructions.as_deref(),
+            WorkerCli::Claude => None,
+        },
         prompt: &prompt_arg,
+        perm: WorkerPerm {
+            mode: role.mode,
+            user_allow: &user_rules.allow,
+            user_deny: &user_rules.deny,
+            remembered: &role.remembered,
+        },
     };
     let mut argv = turn::turn_argv(&args);
     let expect = turn::expect_for(&args);
@@ -413,6 +593,20 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
         std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())),
         &mcp.add,
     );
+    let (stream, app) = match (streaming, turn::app_server(cli, role.grade), turn::acp(cli)) {
+        (true, true, _) => {
+            let app = AppTurn::new(&args).ok_or_else(|| why("prompt", "the instruction must start with ["))?;
+            (Some(app.first_lines()), Some(Flow::Codex(Box::new(app))))
+        }
+        (true, false, true) => {
+            let ext = agy_external(&job, &created.path);
+            let roots: Vec<String> = std::iter::once(created.path.clone()).chain(prompt_dir).collect();
+            let acp = AcpTurn::new(&args, &job.token, &ext, roots).map_err(|e| why("prompt", e))?;
+            (Some(acp.first_lines()), Some(Flow::Agy(Box::new(acp))))
+        }
+        (true, false, false) => (Some(turn::stream_lines(&prompt_arg).ok_or_else(|| why("prompt", "the instruction must start with ["))?), None),
+        (false, _, _) => (None, None),
+    };
     let spec = TurnSpec {
         exe,
         cmdline: turn::quote_argv(&argv),
@@ -421,6 +615,8 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
         expect,
         start_ms: turn::START_MS,
         run_ms: u64::from(job.turn.turn_minutes.max(1)) * 60_000,
+        stream,
+        app,
     };
     start_turn(o, t, job, guard, spec, label, files)
 }
@@ -449,16 +645,32 @@ fn launch_reviewer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard:
     }
     // 추적 symlink 가 자리 밖이면 띄우지 않는다(자리는 남는다 — 사람이 본다)
     crate::orchestration::review_links_ok(Path::new(&place)).map_err(|e| why(e.code, e.message))?;
+    // agy 검토자 — 빈 cwd 와 그 부모(서버 폴더)에 설정 폴더가 없어야 하고, 검토 자리도 쓰기형과 같은 검사를 지난다(`agy_workspace` 머리말)
+    if cli == WorkerCli::Agy {
+        let cwd_path = Path::new(&cwd);
+        let found = crate::orchestration::agy_workspace::present_in(&[cwd_path, cwd_path.parent().unwrap_or(cwd_path)])
+            .map_err(|e| why(crate::orchestration::agy_workspace::REASON, format!("the check failed: {e}")))?;
+        if !found.is_empty() {
+            return Err(why(crate::orchestration::agy_workspace::REASON, crate::orchestration::agy_workspace::shown(&found)));
+        }
+        agy_workspace_gate(&place, &place, job.start_commit.as_deref())?;
+    }
     let prompt = spawn::reviewer_prompt(&job.attempt_id, &job.task.id, &rv.commit, rv.base.as_deref(), &place);
     let (exe, fake) = find_cli(cli)?;
     if let Some((role, minutes)) = o.turn_preflight(&job.run_id, &job.attempt_id).map_err(|e| why(e.code, e.message))? {
         job.turn.role = role;
         job.turn.turn_minutes = minutes;
     }
-    let mcp = mcp_bits(&job)?;
+    let mcp = mcp_bits(&job, &serde_json::Map::new())?;
+    // 검토자도 사용자 Deny 는 싣는다(`turn::claude_settings` — 좁히기만)
+    let user_rules = if cli == WorkerCli::Claude { claude_user_rules() } else { Default::default() };
     // 보고 커밋의 CLAUDE.md 는 싣지 않는다 — 작업자가 고칠 수 있는 글을 검토자의 시스템 지침으로 올리지 않는다
     let role = &job.turn.role;
     let mut files = TurnFiles::default();
+    // agy 검토자는 거절 = 판정 없이 턴 끝이다 — 명령 · 편집을 시도하지 말라는 줄을 지침에 더한다
+    let agy_instructions = (cli == WorkerCli::Agy)
+        .then(|| turn::instructions_text(&format!("{}\n\n{AGY_REVIEWER_RULE}", spawn::REVIEWER_FIXED_INSTRUCTIONS), role.instructions.as_deref(), &[]))
+        .flatten();
     let (append_file, instructions_sha) = match cli {
         WorkerCli::Claude => {
             let global = global_claude_md();
@@ -467,6 +679,7 @@ fn launch_reviewer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard:
             write_instructions(&run_dir, &job.attempt_id, 1, body, &mut files)?
         }
         WorkerCli::Codex => (None, role.instructions.as_deref().map(|r| crate::orchestration::verify::sha256_hex(r.as_bytes()))),
+        WorkerCli::Agy => (None, agy_instructions.as_deref().map(|r| crate::orchestration::verify::sha256_hex(r.as_bytes()))),
     };
     let model_args = spawn::turn_model_args(cli, role.model.as_deref(), role.effort.as_deref());
     let args = TurnArgs {
@@ -488,8 +701,13 @@ fn launch_reviewer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard:
         codex_extra: &mcp.codex_extra,
         model_args: &model_args,
         append_file: append_file.as_deref(),
-        developer_instructions: if cli == WorkerCli::Codex { role.instructions.as_deref() } else { None },
+        developer_instructions: match cli {
+            WorkerCli::Codex => role.instructions.as_deref(),
+            WorkerCli::Agy => agy_instructions.as_deref(),
+            WorkerCli::Claude => None,
+        },
         prompt: &prompt,
+        perm: WorkerPerm { user_deny: &user_rules.deny, ..WorkerPerm::default() },
     };
     let mut argv = turn::turn_argv(&args);
     let expect = turn::expect_for(&args);
@@ -504,6 +722,13 @@ fn launch_reviewer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard:
         std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())),
         &mcp.add,
     );
+    // 판정형은 argv + stdin EOF(`turn::streams`) — agy 만 acp 흐름이다(검토 자리 · 빈 cwd 안 읽기만 묻지 않고 허용)
+    let (stream, app) = if turn::acp(cli) {
+        let acp = AcpTurn::new(&args, &job.token, &[], vec![place.clone(), cwd.clone()]).map_err(|e| why("prompt", e))?;
+        (Some(acp.first_lines()), Some(Flow::Agy(Box::new(acp))))
+    } else {
+        (None, None)
+    };
     let spec = TurnSpec {
         exe,
         cmdline: turn::quote_argv(&argv),
@@ -512,8 +737,50 @@ fn launch_reviewer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard:
         expect,
         start_ms: turn::START_MS,
         run_ms: u64::from(job.turn.turn_minutes.max(1)) * 60_000,
+        stream,
+        app,
     };
     start_turn(o, t, job, guard, spec, label, files)
+}
+
+/// agy 턴 전 검사 — `base` = Run 시작 커밋(`LaunchJob::start_commit`). 시작 커밋에 훅이 있거나 다르거나 읽지 못하거나 기준이 없으면 `Err`(fail-closed).
+/// 사유 글은 `<낱말>: <경로들 또는 검사 실패>`(`Orchestration::attempt_spawn_failed` 가 `agy_workspace::refusal` 로 읽는다).
+fn agy_workspace_gate(root: &str, cwd: &str, base: Option<&str>) -> Result<(), String> {
+    use crate::orchestration::agy_workspace as ws;
+    let (word, detail) = match base {
+        None => (ws::REASON, "the check failed: no album start commit to compare with".to_string()),
+        Some(b) => match ws::check_blocking(Path::new(root), Path::new(cwd), b) {
+            Ok(f) => match f.refusal() {
+                None => return Ok(()),
+                Some((w, paths)) => (w, ws::shown(paths)),
+            },
+            Err(e) => (ws::REASON, format!("the check failed: {e}")),
+        },
+    };
+    Err(why(word, detail))
+}
+
+/// agy 쓰기형 지침의 덧줄 — `run_workflow` 는 앱이 늘 거절하고(`agy_acp`) 거절은 그 턴을 끝낸다.
+const AGY_WRITER_RULE: &str = "Never use run_workflow. Aynx declines it and a declined action ends your turn.";
+
+/// agy 검토자 지침의 덧줄 — 앱이 거절하면 agy 는 그 턴을 곧바로 끝낸다(판정 없음 = 판정 실패).
+const AGY_REVIEWER_RULE: &str = "Never run shell commands and never edit files — Aynx declines them and a declined action ends your turn \
+before you can report. Read the code at the review path and use get_task and get_diff, then report_review.";
+
+/// 앨범이 고른 외부 MCP — 서버가 준비한 실행 모양(Claude 쓰기형과 같은 준비 · 볼트가 잠겼거나 준비 못한 서버는 빠지고 턴은 계속).
+/// 사용자 범위 MCP 는 agy 가 사용자 gemini-dir 에서 스스로 싣는다.
+fn agy_external(job: &LaunchJob, cwd: &str) -> Vec<crate::agent_mcp::McpServer> {
+    let picked = crate::agent_mcp::named_servers(&job.turn.role.external_mcp, Some(cwd));
+    let (prepared, locked, failed) = super::chat_tile::prepare_external(picked, cwd);
+    log::line(format!(
+        "orchestration — turn {} of {}: agy MCP {} album{}{}",
+        job.turn.n,
+        job.attempt_id,
+        prepared.len(),
+        if locked.is_empty() { String::new() } else { format!(" · vault locked: {}", locked.join(", ")) },
+        if failed.is_empty() { String::new() } else { format!(" · not prepared: {}", failed.join(", ")) },
+    ));
+    prepared
 }
 
 fn read_capped(p: &Path) -> Option<String> {
@@ -534,6 +801,56 @@ pub(crate) struct TurnSpec {
     /// init 까지의 시한
     pub start_ms: u64,
     pub run_ms: u64,
+    /// 스트림 턴(`turn::streams`)의 첫 줄들(`turn::stream_lines` · `AppTurn::first_lines`) — `None` 이면 stdin EOF.
+    pub stream: Option<Vec<String>>,
+    /// Codex app-server · agy acp 턴의 흐름 — stdout 줄마다 다음 stdin 줄 · 승인 요청을 낸다.
+    pub app: Option<Flow>,
+}
+
+/// JSON-RPC 스트림 턴의 흐름 — 줄은 각자의 파일(`codex_app` · `agy_acp`)이 짓는다.
+pub(crate) enum Flow {
+    Codex(Box<AppTurn>),
+    Agy(Box<AcpTurn>),
+}
+
+enum FlowLine {
+    Codex(AppLine),
+    Agy(AcpLine),
+}
+
+enum FlowOut {
+    Line(FlowLine),
+    Control(turn::Control),
+}
+
+impl Flow {
+    fn on_line(&mut self, b: &[u8], l: &mut turn::TurnLog) -> Vec<FlowOut> {
+        match self {
+            Flow::Codex(a) => a
+                .on_line(b, l)
+                .into_iter()
+                .map(|o| match o {
+                    AppOut::Line(x) => FlowOut::Line(FlowLine::Codex(x)),
+                    AppOut::Control(c) => FlowOut::Control(c),
+                })
+                .collect(),
+            Flow::Agy(a) => a
+                .on_line(b, l)
+                .into_iter()
+                .map(|o| match o {
+                    AcpOut::Line(x) => FlowOut::Line(FlowLine::Agy(x)),
+                    AcpOut::Control(c) => FlowOut::Control(c),
+                })
+                .collect(),
+        }
+    }
+
+    fn interrupt(&mut self) -> Option<FlowLine> {
+        match self {
+            Flow::Codex(a) => a.interrupt().map(FlowLine::Codex),
+            Flow::Agy(a) => a.interrupt().map(FlowLine::Agy),
+        }
+    }
 }
 
 pub(crate) struct TurnRun {
@@ -582,27 +899,65 @@ fn drain(
     });
 }
 
-/// 헤드리스 턴 하나를 돌린다(블로킹). stdout 본문은 버리고 낱말 · 수만 남긴다. `on_pulse` 는 기록 잠금 밖에서 부른다.
+/// 헤드리스 턴 하나를 돌린다(블로킹). stdout 본문은 버리고 낱말 · 수만 남긴다. `on_pulse` · `on_control` 은 기록 잠금 밖에서 부른다.
+/// 스트림 턴은 `pipe` 에 stdin 을 붙이고 첫 줄을 쓴 뒤, 턴 끝 줄을 받으면 stdin 을 닫는다(CLI 가 끝난다).
 pub(crate) fn run_turn_blocking(
     spec: TurnSpec,
+    pipe: Option<&Arc<WorkerStdin>>,
     stop: &AtomicBool,
     on_started: impl FnOnce(&Arc<JobProc>),
     mut on_pulse: impl FnMut(turn::Pulse),
+    mut on_control: impl FnMut(turn::Control),
 ) -> Result<(TurnRun, Arc<JobProc>), (&'static str, String)> {
-    let mut proc = os::spawn_in_job(&spec.exe, &spec.cmdline, &spec.cwd, &spec.env, os::Stdin::Eof)?;
+    let stdin = match (&spec.stream, pipe) {
+        (Some(_), Some(_)) => os::Stdin::Pipe,
+        _ => os::Stdin::Eof,
+    };
+    let mut proc = os::spawn_in_job(&spec.exe, &spec.cmdline, &spec.cwd, &spec.env, stdin)?;
+    let app = spec.app.map(|a| Arc::new(Mutex::new(a)));
+    if let (Some(first), Some(pipe)) = (spec.stream, pipe) {
+        let Some(input) = proc.stdin.take() else {
+            proc.terminate();
+            return Err(("pipe", "the stdin pipe is missing".into()));
+        };
+        pipe.attach(input, first);
+    }
     let started = Instant::now();
     let log = Arc::new(Mutex::new(turn::TurnLog::default()));
     let ring = Arc::new(Mutex::new(turn::TailRing::new(turn::STDERR_TAIL)));
     let expect = Arc::new(spec.expect);
+    let controls: Arc<Mutex<Vec<turn::Control>>> = Arc::default();
     let (tx, rx) = mpsc::channel::<()>();
     let mut pipes = 0;
     if let Some(out) = proc.stdout.take() {
         let e = Arc::clone(&expect);
+        let streaming = pipe.cloned();
+        let queue = Arc::clone(&controls);
+        let app = app.clone();
         drain(
             out,
             Arc::clone(&log),
             move |l, line| {
                 l.feed(&e, &line);
+                let (Some(pipe), turn::Line::Full(b)) = (&streaming, &line) else { return };
+                match &app {
+                    Some(app) => {
+                        let outs = app.lock().unwrap_or_else(|e| e.into_inner()).on_line(b, l);
+                        for o in outs {
+                            match o {
+                                FlowOut::Line(x) => {
+                                    pipe.send_flow(x);
+                                }
+                                FlowOut::Control(c) => queue.lock().unwrap_or_else(|e| e.into_inner()).push(c),
+                            }
+                        }
+                    }
+                    None => {
+                        if let Some(c) = turn::control_in(b) {
+                            queue.lock().unwrap_or_else(|e| e.into_inner()).push(c);
+                        }
+                    }
+                }
             },
             |_| {},
             tx.clone(),
@@ -630,18 +985,30 @@ pub(crate) fn run_turn_blocking(
     let mut exit_code = None;
     let mut conversation_sent = false;
     let mut gate = turn::ProgressGate::default();
+    let mut stdin_closed = false;
     let killed: Option<&'static str> = loop {
         if stop.load(Ordering::SeqCst) {
             break Some("stopped");
         }
         let elapsed = started.elapsed().as_millis() as u64;
-        let (aborted, init_seen, early, progress) = {
+        let (aborted, init_seen, early, progress, ended) = {
             let l = log.lock().unwrap_or_else(|e| e.into_inner());
             let early = if conversation_sent { None } else { l.early_conversation().map(str::to_owned) };
-            (l.abort.is_some(), l.init_seen, early, l.init_seen.then(|| l.progress()))
+            (l.abort.is_some(), l.init_seen, early, l.init_seen.then(|| l.progress()), l.ended.is_some())
         };
         if aborted {
             break None; // init 이 어긋났다 — 도구 사건 전에 끝낸다
+        }
+        let pending: Vec<turn::Control> = std::mem::take(&mut *controls.lock().unwrap_or_else(|e| e.into_inner()));
+        for c in pending {
+            on_control(c);
+        }
+        if ended && !stdin_closed {
+            // 턴의 끝(`result`) — stdin 을 닫아야 스트림 CLI 가 끝난다
+            stdin_closed = true;
+            if let Some(p) = pipe {
+                p.close();
+            }
         }
         if let Some(c) = early {
             conversation_sent = true;
@@ -661,6 +1028,23 @@ pub(crate) fn run_turn_blocking(
             break None;
         }
     };
+    if let (Some(app), Some(p), Some("stopped" | "timeout")) = (&app, pipe, killed) {
+        // 도는 Codex · agy 턴을 먼저 멈춰 세운다 — 유예 안에 턴 끝이 오면 stdin 을 닫아 스스로 끝나게 둔다
+        let line = app.lock().unwrap_or_else(|e| e.into_inner()).interrupt();
+        if let Some(line) = line {
+            p.send_flow(line);
+            let until = Instant::now() + INTERRUPT_GRACE;
+            while Instant::now() < until && exit_code.is_none() {
+                if log.lock().unwrap_or_else(|e| e.into_inner()).ended.is_some() {
+                    p.close();
+                }
+                exit_code = proc.wait(50);
+            }
+        }
+    }
+    if let Some(p) = pipe {
+        p.close();
+    }
     // 맏이가 끝났어도 잡 안의 손자 · 고아를 끝낸다 — 그들이 파이프를 쥐고 있으면 EOF 가 서지 않는다
     proc.terminate();
     if exit_code.is_none() {
@@ -718,13 +1102,16 @@ fn start_turn(
     label: TurnArgsLabel,
     files: TurnFiles,
 ) -> Result<(), String> {
-    let rt = Rt::new();
+    let mut rt = Rt::new();
     let stop = Arc::clone(&rt.stop_flag);
+    let pipe = spec.stream.is_some().then(|| Arc::new(WorkerStdin::default()));
+    rt.stdin = pipe.clone();
+    rt.graceful = spec.app.is_some();
     table(t).insert(job.attempt_id.clone(), rt);
     let mut files = Some(files);
     let (run_id, attempt_id, n) = (job.run_id.clone(), job.attempt_id.clone(), job.turn.n);
     let kind = if job.review.is_some() { AttemptKind::Judge } else { AttemptKind::Write };
-    let result = run_turn_blocking(spec, &stop, |proc| {
+    let result = run_turn_blocking(spec, pipe.as_ref(), &stop, |proc| {
         if let Some(rt) = table(t).get_mut(&attempt_id) {
             rt.turn = Some(Arc::clone(proc));
             rt.resources = Some(TurnResources {
@@ -749,12 +1136,19 @@ fn start_turn(
     }, |pulse| match pulse {
         turn::Pulse::Conversation(c) => o.attempt_conversation(&run_id, &attempt_id, &c),
         turn::Pulse::Progress(p) => o.attempt_turn_progress(&run_id, &attempt_id, n, &p),
+    }, |control| {
+        let Some(pipe) = pipe.as_ref() else { return };
+        on_worker_control(o, pipe, &run_id, &attempt_id, n, control);
     });
     let (run, _proc) = match result {
         Ok(r) => r,
         Err((word, msg)) => return Err(why("spawn", format!("{word}: {msg}"))),
     };
     guard.disarm();
+    // agy 는 거절하면 그 턴을 곧바로 끝낸다 — 턴 끝 기록 · 프로세스 끝(깨우기)보다 먼저 blocked 를 세운다
+    if job.cli == WorkerCli::Agy && kind == AttemptKind::Write && run.log.ended.is_some() {
+        o.agy_denied_blocked(&run_id, &attempt_id, n);
+    }
     let rec = ended_record(n, &label, &run);
     o.attempt_turn(&run_id, &attempt_id, rec, true);
     // 도중에 이미 고정됐으면 같은 값 확인만이다 — init 확인에 걸려 도중 고정이 없던 턴의 id 는 여기서 선다
@@ -776,6 +1170,34 @@ fn start_turn(
     }
     o.attempt_process_exited(&run_id, &attempt_id, run.confirmed, run.exit_code.map(|c| c as u32));
     Ok(())
+}
+
+/// 작업자의 승인 요청 하나 — 곧바로 답하거나(기억 허용 · 대화형 거절 · 모르는 요청) 사람 결정을 기다린다.
+fn on_worker_control(o: &Orchestration, pipe: &WorkerStdin, run_id: &str, attempt_id: &str, n: u32, control: turn::Control) {
+    use crate::orchestration::worker_ask::AskVerdict;
+    match control {
+        turn::Control::Ask(ask) => {
+            pipe.hold(&ask);
+            match o.worker_ask(run_id, attempt_id, n, &ask) {
+                // 앨범에 기억한 허용 — 사람의 [앨범에 기억] 답과 같은 꼴
+                AskVerdict::Allow => {
+                    pipe.answer(&ask.request_id, AskReply::Session);
+                }
+                AskVerdict::Deny(msg) => {
+                    pipe.answer(&ask.request_id, AskReply::Deny(msg));
+                }
+                AskVerdict::Wait => {}
+            }
+        }
+        turn::Control::Unsupported { request_id } => {
+            log::line(format!("orchestration — {attempt_id} turn {n}: unsupported control request answered with an error"));
+            pipe.unsupported(&request_id);
+        }
+        turn::Control::Cancel { request_id } => {
+            pipe.forget(&request_id);
+            o.worker_ask_cancelled(run_id, attempt_id, &request_id);
+        }
+    }
 }
 
 /// 시각은 오케스트레이션 시계가 찍는다.
@@ -847,6 +1269,65 @@ mod tests {
         assert!(tree_gone_with(None), "턴 전(잡 없음)");
     }
 
+    /// agy 턴 전 검사 — 다르면 · 기준 커밋이 없으면 · 검사가 실패하면 `Err("<낱말>: …")`(LaunchGuard → `attempt_spawn_failed` 가 그 낱말로 읽는다).
+    /// 쓰기형 · 판정형 모두 프로세스를 띄우기 전(`start_turn` 앞)에 부르고, agy 만 부른다.
+    #[test]
+    fn agy_workspace_gate_is_fail_closed_and_before_start() {
+        use crate::orchestration::agy_workspace::{refusal, HOOKS_REASON, REASON};
+        let is_refusal = |e: &str| refusal(e).is_some();
+        let dir = std::env::temp_dir().join(format!("aynx-agyws-gate-{}-{}", std::process::id(), crate::operations::now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let mut cmd = std::process::Command::new("git");
+            for (k, _) in std::env::vars_os() {
+                if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
+                    cmd.env_remove(k);
+                }
+            }
+            let out = cmd.arg("-C").arg(&dir).args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=g", "-c", "user.email=g@example.invalid", "commit", "-qm", "base"]);
+        let base = git(&["rev-parse", "HEAD"]);
+        let d = dir.to_string_lossy().into_owned();
+        assert!(agy_workspace_gate(&d, &d, Some(&base)).is_ok());
+        std::fs::create_dir_all(dir.join(".agents")).unwrap();
+        std::fs::write(dir.join(".agents/hooks.json"), "{}").unwrap();
+        let e = agy_workspace_gate(&d, &d, Some(&base)).unwrap_err();
+        assert!(is_refusal(&e) && e.contains(".agents/hooks.json"), "{e}");
+        for e in [agy_workspace_gate(&d, &d, None).unwrap_err(), agy_workspace_gate(&d, &d, Some("nope")).unwrap_err()] {
+            assert!(is_refusal(&e) && e.contains("the check failed"), "{e}");
+        }
+        assert!(e.starts_with(REASON));
+        // 시작 커밋에 훅이 있으면 다름이 없어도 막는다 — 낱말이 다르다
+        git(&["add", "-f", "."]);
+        git(&["-c", "user.name=g", "-c", "user.email=g@example.invalid", "commit", "-qm", "hooks"]);
+        let with_hooks = git(&["rev-parse", "HEAD"]);
+        let e = agy_workspace_gate(&d, &d, Some(&with_hooks)).unwrap_err();
+        assert_eq!(refusal(&e), Some(HOOKS_REASON), "{e}");
+        assert!(e.contains(".agents/hooks.json"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // 자리 — 두 손 모두 `start_turn` 앞 · agy 일 때만
+        let src = include_str!("workers.rs");
+        for (from, to) in [("fn launch_writer(", "fn launch_reviewer("), ("fn launch_reviewer(", "const AGY_REVIEWER_RULE")] {
+            let body = &src[src.find(from).unwrap()..src.find(to).unwrap()];
+            let gate = body.find("agy_workspace_gate(").unwrap_or_else(|| panic!("{from} 에 검사가 없다"));
+            assert!(gate < body.find("start_turn(").unwrap(), "{from}: 검사는 띄우기 전");
+            assert!(body[..gate].contains("if cli == WorkerCli::Agy {"), "{from}: agy 일 때만");
+            // 기준은 Run 시작 커밋 — Attempt base(통합 머리 · 의존 수락 커밋)는 AI 가 수락한 커밋일 수 있다
+            let call = &body[gate..gate + body[gate..].find(';').unwrap()];
+            assert!(call.contains("job.start_commit"), "{from}: {call}");
+        }
+        // 쓰기형 agy 지침에는 run_workflow 덧줄이 붙는다(거절 = 턴 끝)
+        let writer = &src[src.find("fn launch_writer(").unwrap()..src.find("fn launch_reviewer(").unwrap()];
+        assert!(writer.contains("{AGY_WRITER_RULE}") && AGY_WRITER_RULE.contains("run_workflow"));
+    }
+
     #[derive(Default)]
     struct Capture(Mutex<Vec<crate::orchestration::spawn::LaunchJob>>);
 
@@ -905,5 +1386,803 @@ mod tests {
         }
         assert!(crate::agent_mcp::claimed_files().contains(&name), "턴 자원이 맡는다");
         crate::agent_mcp::release_stream(&job.stream);
+    }
+
+    // -----------------------------------------------------------------------
+    // 스트림 턴 왕복(가짜 CLI — 이 시험 실행 파일을 `fake_worker` 하나만 도는 꼴로 다시 띄운다 · 모델 호출 없음)
+    // -----------------------------------------------------------------------
+
+    const FAKE_WORKER_ENV: &str = "AYNX_TEST_FAKE_WORKER";
+    const FAKE_WORKER_LOG: &str = "AYNX_TEST_FAKE_WORKER_LOG";
+    const FAKE_WORKER_TEST: &str = "server::workers::tests::fake_worker";
+    const SID: &str = "11111111-2222-4333-8444-555555555555";
+
+    /// 가짜 Claude 쓰기형(stream-json 입출력): `initialize` 답 → 지시(user 줄 · 첫 글자 `[`) → init → Bash 요청 둘(같은 명령) ·
+    /// 대화형 요청 하나 · 모르는 제어 요청 하나 — 요청마다 답 줄 하나를 기다린다 → `result` → stdin EOF 까지 기다렸다 0.
+    /// 받은 줄은 [`FAKE_WORKER_LOG`] 파일에 적는다.
+    #[test]
+    fn fake_worker() {
+        if std::env::var_os(FAKE_WORKER_ENV).is_none() {
+            return;
+        }
+        std::process::exit(run_fake_worker());
+    }
+
+    fn run_fake_worker() -> i32 {
+        use std::io::{BufRead, Write};
+        let stdin = std::io::stdin();
+        let mut input = stdin.lock().lines();
+        let log = std::env::var_os(FAKE_WORKER_LOG);
+        let mut next = || -> Option<serde_json::Value> {
+            let line = input.next()?.ok()?;
+            if let Some(p) = &log {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                    let _ = writeln!(f, "{line}");
+                }
+            }
+            serde_json::from_str(&line).ok()
+        };
+        let emit = |v: serde_json::Value| {
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{v}");
+            let _ = out.flush();
+        };
+        let Some(init) = next() else { return 3 };
+        if init["request"]["subtype"] != "initialize" {
+            return 4;
+        }
+        emit(serde_json::json!({"type": "control_response", "response": {"subtype": "success", "request_id": init["request_id"], "response": {}}}));
+        let Some(user) = next() else { return 5 };
+        if user["type"] != "user" || !user["message"]["content"].as_str().is_some_and(|c| c.starts_with('[')) {
+            return 6;
+        }
+        emit(serde_json::json!({"type": "system", "subtype": "init", "session_id": SID, "permissionMode": "acceptEdits",
+            "tools": ["Read", "Edit", "Write", "Glob", "Grep", "Bash"], "mcp_servers": []}));
+        let ask = |id: &str, tool: &str, input: serde_json::Value| {
+            serde_json::json!({"type": "control_request", "request_id": id, "request": {"subtype": "can_use_tool", "tool_name": tool,
+                "input": input, "decision_reason": "not allowed", "permission_suggestions": [{"type": "addRules", "destination": "localSettings"}]}})
+        };
+        for req in [
+            ask("c1", "Bash", serde_json::json!({"command": "npm run lint"})),
+            ask("c2", "Bash", serde_json::json!({"command": "npm run lint"})),
+            ask("c3", "AskUserQuestion", serde_json::json!({"questions": []})),
+            serde_json::json!({"type": "control_request", "request_id": "c4", "request": {"subtype": "hook_callback"}}),
+        ] {
+            emit(req);
+            if next().is_none() {
+                return 7;
+            }
+        }
+        emit(serde_json::json!({"type": "result", "subtype": "success", "is_error": false, "session_id": SID, "permission_denials": []}));
+        // 턴 끝 — 서버가 stdin 을 닫아야 끝난다(더 오는 줄은 잘못)
+        if next().is_some() {
+            return 8;
+        }
+        0
+    }
+
+    struct PipeLauncher {
+        jobs: Mutex<Vec<LaunchJob>>,
+        pipe: Mutex<Option<Arc<WorkerStdin>>>,
+    }
+
+    impl WorkerLauncher for PipeLauncher {
+        fn launch(&self, job: LaunchJob) {
+            self.jobs.lock().unwrap().push(job);
+        }
+        fn stop(&self, _run_id: &str, _attempt_id: &str) {}
+        fn tree_gone(&self, _attempt_id: &str) -> bool {
+            true
+        }
+        fn answer(&self, _attempt_id: &str, request_id: &str, reply: AskReply) -> bool {
+            let pipe = self.pipe.lock().unwrap().clone();
+            pipe.is_some_and(|p| p.answer(request_id, reply))
+        }
+    }
+
+    /// 진짜 프로세스 왕복 — stdin 첫 줄(`initialize` · 지시) · `can_use_tool` 대기 → 사람 결정(album) → 같은 명령은 기억 허용으로 곧바로 ·
+    /// 대화형은 거절 · 모르는 요청은 오류 답 · `result` 뒤 stdin 닫기(CLI 가 끝난다). 답에 `updatedPermissions` 가 없다.
+    #[cfg(windows)]
+    #[test]
+    fn stream_turn_round_trip_with_fake_cli() {
+        let d = std::env::temp_dir().join(format!("aynx-worker-stream-{}-{}", std::process::id(), crate::operations::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let stdin_log = d.join("stdin.jsonl");
+        let o = Arc::new(Orchestration::new(None, Arc::new(|_: &str, _: serde_json::Value| {}), None));
+        let l = Arc::new(PipeLauncher { jobs: Mutex::default(), pipe: Mutex::default() });
+        o.set_launcher(l.clone());
+        let run = o.test_spawn_one();
+        let att = l.jobs.lock().unwrap()[0].attempt_id.clone();
+        let pipe = Arc::new(WorkerStdin::default());
+        *l.pipe.lock().unwrap() = Some(Arc::clone(&pipe));
+        let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        let argv: Vec<String> = [exe.as_str(), FAKE_WORKER_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect();
+        let add = vec![(FAKE_WORKER_ENV.to_string(), "1".to_string()), (FAKE_WORKER_LOG.to_string(), stdin_log.to_string_lossy().into_owned())];
+        let spec = TurnSpec {
+            exe: exe.clone(),
+            cmdline: turn::quote_argv(&argv),
+            cwd: d.clone(),
+            env: turn::headless_env(std::env::vars(), &add),
+            expect: turn::Expect {
+                cli: WorkerCli::Claude,
+                conversation: Some(SID.into()),
+                mcp_server: None,
+                permission_mode: Some("acceptEdits"),
+                builtin_tools: None,
+                judge: false,
+            },
+            start_ms: 30_000,
+            run_ms: 60_000,
+            stream: turn::stream_lines("[Aynx · worker x · Task t]\ndo it"),
+            app: None,
+        };
+        // 사람 — 대기 카드가 서면 [앨범에서 늘 허용]
+        let human = {
+            let (o, run) = (Arc::clone(&o), run.clone());
+            std::thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(30);
+                while Instant::now() < until {
+                    let d = o.run_detail(&run).unwrap();
+                    let pending = d["workerApprovals"].as_array().into_iter().flatten().find(|a| a["state"] == "pending" && a["requestId"] == "c1").cloned();
+                    if let Some(a) = pending {
+                        let body = serde_json::json!({"runId": run, "approvalId": a["id"], "decision": "album"});
+                        return crate::orchestration::album_change::handle("orchestration_worker_approval_decide", body, &o).is_ok();
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                false
+            })
+        };
+        let never = AtomicBool::new(false);
+        let (r, _) = run_turn_blocking(spec, Some(&pipe), &never, |_| {}, |_| {}, |c| on_worker_control(&o, &pipe, &run, &att, 1, c)).unwrap();
+        assert!(human.join().unwrap(), "사람 결정이 닿았다");
+        assert_eq!(r.outcome, turn::Outcome { outcome: "ok", reason: None }, "{}", String::from_utf8_lossy(&r.stderr_tail));
+        assert!(r.confirmed);
+        assert_eq!(r.exit_code, Some(0), "stdin 을 닫아 CLI 가 스스로 끝났다");
+        let lines: Vec<serde_json::Value> =
+            std::fs::read_to_string(&stdin_log).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert_eq!(lines[0]["request"]["subtype"], "initialize");
+        assert_eq!(lines[1]["type"], "user");
+        let resp = |i: usize| lines[i]["response"].clone();
+        assert_eq!((resp(2)["request_id"].as_str(), resp(2)["response"]["behavior"].as_str()), (Some("c1"), Some("allow")));
+        assert_eq!(resp(2)["response"]["updatedInput"], serde_json::json!({"command": "npm run lint"}));
+        assert!(resp(2)["response"].get("updatedPermissions").is_none(), "CLI 설정 파일에 규칙을 쓰게 하지 않는다");
+        assert_eq!((resp(3)["request_id"].as_str(), resp(3)["response"]["behavior"].as_str()), (Some("c2"), Some("allow")), "기억 허용");
+        assert_eq!((resp(4)["request_id"].as_str(), resp(4)["response"]["behavior"].as_str()), (Some("c3"), Some("deny")), "대화형");
+        assert_eq!((resp(5)["request_id"].as_str(), resp(5)["subtype"].as_str()), (Some("c4"), Some("error")));
+        let d2 = o.run_detail(&run).unwrap();
+        let cards = d2["workerApprovals"].as_array().unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!((cards[0]["decision"].as_str(), cards[0]["resolvedBy"].as_str()), (Some("album"), Some("human")));
+        assert_eq!(cards[1]["resolvedBy"], "remembered");
+        assert_eq!(d2["albumAllows"][0]["command"], "npm run lint");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // -----------------------------------------------------------------------
+    // Codex app-server 턴 왕복(가짜 app-server — 이 시험 실행 파일을 `fake_app_server` 하나만 도는 꼴로 다시 띄운다 · 모델 호출 없음)
+    // -----------------------------------------------------------------------
+
+    const FAKE_APP_ENV: &str = "AYNX_TEST_FAKE_APP";
+    const FAKE_APP_TEST: &str = "server::workers::tests::fake_app_server";
+    const THREAD: &str = "019b0000-1111-7222-8333-444455556666";
+    const PWSH_LINT: &str = r#""C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command 'npm run lint'"#;
+
+    /// 가짜 `codex app-server`(JSON-RPC 한 줄씩): 장면(`FAKE_APP_ENV` 값)마다 —
+    /// `approve` = 악수 → thread 답(받은 정책을 그대로 실효 값으로) → turn/start 답 · turn/started → 승인 요청 다섯(명령 · 같은 명령 · 파일 ·
+    /// MCP · 다른 명령)과 모르는 요청 하나 — 요청마다 답 줄 하나를 기다린다 → 항목 완료 → turn/completed → stdin EOF 까지 기다렸다 0.
+    /// `interrupt` = turn/started 뒤 `turn/interrupt` 를 기다렸다 turn/completed(interrupted). `oldver` = 다른 판 · `badconfig` = thread 요청 설정 오류.
+    /// 받은 줄은 [`FAKE_WORKER_LOG`] 파일에 적는다.
+    #[test]
+    fn fake_app_server() {
+        let Some(scene) = std::env::var_os(FAKE_APP_ENV) else { return };
+        std::process::exit(run_fake_app(&scene.to_string_lossy()));
+    }
+
+    fn run_fake_app(scene: &str) -> i32 {
+        use serde_json::json;
+        use std::io::{BufRead, Write};
+        let stdin = std::io::stdin();
+        let mut input = stdin.lock().lines();
+        let log = std::env::var_os(FAKE_WORKER_LOG);
+        let mut next = || -> Option<serde_json::Value> {
+            let line = input.next()?.ok()?;
+            if let Some(p) = &log {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                    let _ = writeln!(f, "{line}");
+                }
+            }
+            serde_json::from_str(&line).ok()
+        };
+        let emit = |v: serde_json::Value| {
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{v}");
+            let _ = out.flush();
+        };
+        let Some(init) = next() else { return 3 };
+        if init["method"] != "initialize" {
+            return 4;
+        }
+        let ver = if scene == "oldver" { "0.176.2" } else { "0.177.3" };
+        emit(json!({"id": init["id"], "result": {"userAgent": format!("aynx/{ver} (Windows 10.0; x86_64) vscode/1 (aynx; 0)"), "codexHome": "C:/x"}}));
+        if scene == "oldver" {
+            // 서버는 thread 요청을 보내지 않고 stdin 을 닫는다
+            return if next().is_none() { 0 } else { 9 };
+        }
+        let Some(inited) = next() else { return 5 };
+        if inited["method"] != "initialized" {
+            return 6;
+        }
+        let Some(thread) = next() else { return 7 };
+        if scene == "badconfig" {
+            emit(json!({"id": thread["id"], "error": {"code": -32600, "message": "failed to load configuration: legacy `profile = \"x\"` config is no longer supported"}}));
+            return if next().is_none() { 0 } else { 9 };
+        }
+        let p = &thread["params"];
+        let sandbox_type = match p["sandbox"].as_str() {
+            Some("workspace-write") => "workspaceWrite",
+            Some("danger-full-access") => "dangerFullAccess",
+            _ => "readOnly",
+        };
+        emit(json!({"id": thread["id"], "result": {"thread": {"id": THREAD, "cliVersion": "0.177.3", "source": "vscode"}, "model": "gpt-fake",
+            "approvalPolicy": p["approvalPolicy"], "approvalsReviewer": p["approvalsReviewer"], "sandbox": {"type": sandbox_type, "networkAccess": true}}}));
+        emit(json!({"method": "thread/started", "params": {"thread": {"id": THREAD}}}));
+        let Some(start) = next() else { return 8 };
+        if start["method"] != "turn/start" || start["params"]["threadId"] != THREAD {
+            return 10;
+        }
+        emit(json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress"}}}));
+        emit(json!({"method": "turn/started", "params": {"threadId": THREAD, "turn": {"id": "turn-1"}}}));
+        if scene == "interrupt" {
+            let Some(stop) = next() else { return 11 };
+            if stop["method"] != "turn/interrupt" {
+                return 12;
+            }
+            emit(json!({"id": stop["id"], "result": {}}));
+            emit(json!({"method": "turn/completed", "params": {"threadId": THREAD, "turn": {"id": "turn-1", "status": "interrupted"}}}));
+            return if next().is_none() { 0 } else { 13 };
+        }
+        let cmd = |id: u64, command: &str| {
+            json!({"id": id, "method": "item/commandExecution/requestApproval", "params": {"threadId": THREAD, "turnId": "turn-1", "itemId": format!("c{id}"),
+                "reason": "needs approval", "command": command, "cwd": "C:/wt",
+                "availableDecisions": ["accept", "acceptForSession", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": ["npm"]}}, "cancel"]}})
+        };
+        emit(json!({"method": "item/started", "params": {"threadId": THREAD, "item": {"type": "fileChange", "id": "f1", "changes": [{"path": "C:/wt/.codex/config.toml", "kind": "add"}]}}}));
+        for req in [
+            cmd(0, PWSH_LINT),
+            cmd(1, PWSH_LINT),
+            json!({"id": 2, "method": "item/fileChange/requestApproval", "params": {"threadId": THREAD, "turnId": "turn-1", "itemId": "f1", "reason": "protected path"}}),
+            json!({"id": 3, "method": "mcpServer/elicitation/request", "params": {"threadId": THREAD, "turnId": "turn-1", "serverName": "marker_user", "mode": "form",
+                "message": "Allow?", "requestedSchema": {}, "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_name": "marker_ping"}}}),
+            cmd(4, r#""C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command 'git push'"#),
+            json!({"id": 5, "method": "item/permissions/requestApproval", "params": {"threadId": THREAD}}),
+        ] {
+            emit(req);
+            if next().is_none() {
+                return 14;
+            }
+        }
+        emit(json!({"method": "item/completed", "params": {"threadId": THREAD, "item": {"type": "commandExecution", "id": "c0", "status": "completed"}}}));
+        emit(json!({"method": "item/completed", "params": {"threadId": THREAD, "item": {"type": "commandExecution", "id": "c4", "status": "declined"}}}));
+        emit(json!({"method": "item/completed", "params": {"threadId": THREAD, "item": {"type": "mcpToolCall", "id": "m1", "tool": "report_done", "status": "completed"}}}));
+        emit(json!({"method": "turn/completed", "params": {"threadId": THREAD, "turn": {"id": "turn-1", "status": "completed"}}}));
+        if next().is_some() {
+            return 15;
+        }
+        0
+    }
+
+    struct AppCase {
+        o: Arc<Orchestration>,
+        run: String,
+        att: String,
+        pipe: Arc<WorkerStdin>,
+        dir: PathBuf,
+        log: PathBuf,
+    }
+
+    fn app_case(tag: &str) -> AppCase {
+        let dir = std::env::temp_dir().join(format!("aynx-worker-app-{tag}-{}-{}", std::process::id(), crate::operations::now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let o = Arc::new(Orchestration::new(None, Arc::new(|_: &str, _: serde_json::Value| {}), None));
+        let l = Arc::new(PipeLauncher { jobs: Mutex::default(), pipe: Mutex::default() });
+        o.set_launcher(l.clone());
+        let run = o.test_spawn_one();
+        let att = l.jobs.lock().unwrap()[0].attempt_id.clone();
+        let pipe = Arc::new(WorkerStdin::default());
+        *l.pipe.lock().unwrap() = Some(Arc::clone(&pipe));
+        let log = dir.join("stdin.jsonl");
+        AppCase { o, run, att, pipe, dir, log }
+    }
+
+    fn app_spec(c: &AppCase, scene: &str, resume: Option<&str>) -> TurnSpec {
+        let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        let argv: Vec<String> = [exe.as_str(), FAKE_APP_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect();
+        let add = vec![(FAKE_APP_ENV.to_string(), scene.to_string()), (FAKE_WORKER_LOG.to_string(), c.log.to_string_lossy().into_owned())];
+        let cwd = c.dir.to_string_lossy().into_owned();
+        let args = TurnArgs {
+            cli: WorkerCli::Codex,
+            exe: &exe,
+            grade: turn::Grade::Edit,
+            resume,
+            session_id: None,
+            mcp_name: "aynx-sessions-dev",
+            mcp_tools: spawn::WORKER_ALLOWED_TOOLS,
+            mcp_config: None,
+            mcp_url: "http://127.0.0.1:5/mcp",
+            token_env: "AYNX_MCP_TOKEN",
+            allowed_commands: &[],
+            read_rule: None,
+            add_dir: None,
+            cwd: Some(&cwd),
+            codex_extra: &[],
+            model_args: &[],
+            append_file: None,
+            developer_instructions: Some("ROLE"),
+            prompt: "[Aynx · worker x · Task t]\ndo it",
+            // 기본 모드 Edits ≙ 채팅 타일 autoReview
+            perm: WorkerPerm::default(),
+        };
+        let app = AppTurn::new(&args).unwrap();
+        TurnSpec {
+            exe: exe.clone(),
+            cmdline: turn::quote_argv(&argv),
+            cwd: c.dir.clone(),
+            env: turn::headless_env(std::env::vars(), &add),
+            expect: turn::expect_for(&args),
+            start_ms: 30_000,
+            run_ms: 60_000,
+            stream: Some(app.first_lines()),
+            app: Some(Flow::Codex(Box::new(app))),
+        }
+    }
+
+    fn stdin_lines(c: &AppCase) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(&c.log).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    /// 진짜 프로세스 왕복 — 악수 순서 · thread/start 의 보안 계약(trust 덮기 키 · 두 축 · notify · windows.sandbox) · 승인 셋과 결정 셋
+    /// (명령 album → `acceptForSession` · 같은 명령은 기억 허용 · 파일 once → `accept` · MCP album → `persist:"session"` · 다른 명령 deny → `decline`)
+    /// · 모르는 요청은 오류 답 · turn/completed 뒤 stdin 닫기(스스로 0 으로 끝난다) · 턴 기록은 exec 와 같은 낱말.
+    #[cfg(windows)]
+    #[test]
+    fn app_server_turn_round_trip_with_fake_codex() {
+        let c = app_case("rt");
+        let human = {
+            let (o, run) = (Arc::clone(&c.o), c.run.clone());
+            std::thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(30);
+                let mut decided = 0;
+                while Instant::now() < until && decided < 4 {
+                    let d = o.run_detail(&run).unwrap();
+                    for a in d["workerApprovals"].as_array().into_iter().flatten().filter(|a| a["state"] == "pending") {
+                        let shown = a["shown"].as_str().unwrap_or("");
+                        let decision = match a["tool"].as_str().unwrap_or("") {
+                            "commandExecution" if shown.contains("git push") => "deny",
+                            "commandExecution" | "mcp__marker_user__marker_ping" => "album",
+                            _ => "once",
+                        };
+                        let body = serde_json::json!({"runId": run, "approvalId": a["id"], "decision": decision});
+                        if crate::orchestration::album_change::handle("orchestration_worker_approval_decide", body, &o).is_ok() {
+                            decided += 1;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                decided
+            })
+        };
+        let spec = app_spec(&c, "approve", None);
+        let never = AtomicBool::new(false);
+        let (r, _) = run_turn_blocking(spec, Some(&c.pipe), &never, |_| {}, |_| {}, |x| on_worker_control(&c.o, &c.pipe, &c.run, &c.att, 1, x)).unwrap();
+        assert_eq!(human.join().unwrap(), 4, "사람 결정 넷(명령 · 파일 · MCP · 다른 명령)");
+        assert_eq!(r.outcome, turn::Outcome { outcome: "ok", reason: None }, "{}", String::from_utf8_lossy(&r.stderr_tail));
+        assert!(r.confirmed);
+        assert_eq!(r.exit_code, Some(0), "stdin 을 닫아 app-server 가 스스로 끝났다");
+        assert_eq!(r.log.conversation.as_deref(), Some(THREAD), "대화 id = threadId");
+        assert_eq!((r.log.tools, r.log.last_tool.as_deref(), r.log.denials), (2, Some("report_done"), 1));
+        assert_eq!(r.log.cli_version.as_deref(), Some("0.177.3"));
+
+        let lines = stdin_lines(&c);
+        let methods: Vec<&str> = lines.iter().filter_map(|l| l["method"].as_str()).collect();
+        assert_eq!(methods, ["initialize", "initialized", "thread/start", "turn/start"]);
+        let t = &lines[2]["params"];
+        let key = crate::orchestration::codex_app::project_keys(&c.dir.to_string_lossy())[0].clone();
+        assert_eq!(t["config"]["projects"][&key], serde_json::json!({"trust_level": "untrusted"}), "{t}");
+        assert_eq!((t["approvalPolicy"].as_str(), t["sandbox"].as_str(), t["approvalsReviewer"].as_str()), (Some("on-request"), Some("workspace-write"), Some("auto_review")));
+        assert_eq!(t["config"]["notify"], serde_json::json!([]));
+        assert_eq!(t["config"]["windows"]["sandbox"], "unelevated");
+        assert_eq!(t["developerInstructions"], "ROLE");
+        assert_eq!(lines[3]["params"]["input"][0]["text"], "[Aynx · worker x · Task t]\ndo it");
+        let answer = |id: u64| lines.iter().find(|l| l["id"] == id && l.get("method").is_none()).unwrap_or_else(|| panic!("{id} 답 없음 — {lines:?}")).clone();
+        assert_eq!(answer(0)["result"], serde_json::json!({"decision": "acceptForSession"}), "명령 · 앨범에 기억");
+        assert_eq!(answer(1)["result"], serde_json::json!({"decision": "acceptForSession"}), "같은 명령 — 감싸개를 벗긴 열쇠로 기억 허용");
+        assert_eq!(answer(2)["result"], serde_json::json!({"decision": "accept"}), "파일 · 이번만");
+        assert_eq!(answer(3)["result"], serde_json::json!({"action": "accept", "content": null, "_meta": {"persist": "session"}}), "MCP · 기억은 session 만");
+        assert_eq!(answer(4)["result"], serde_json::json!({"decision": "decline"}));
+        assert_eq!(answer(5)["error"]["code"], -32601, "모르는 요청은 오류 답");
+        let all = std::fs::read_to_string(&c.log).unwrap();
+        assert!(!all.contains("Amendment") && !all.contains("\"always\""), "사용자 설정에 남는 답을 내지 않는다");
+
+        let d = c.o.run_detail(&c.run).unwrap();
+        let cards = d["workerApprovals"].as_array().unwrap();
+        assert_eq!(cards.len(), 5);
+        assert_eq!((cards[0]["tool"].as_str(), cards[0]["shown"].as_str()), (Some("commandExecution"), Some(PWSH_LINT)), "카드에는 원문");
+        assert_eq!(cards[1]["resolvedBy"], "remembered");
+        assert_eq!((cards[2]["tool"].as_str(), cards[2]["shown"].as_str(), cards[2]["canRemember"].as_bool()), (Some("fileChange"), Some("C:/wt/.codex/config.toml"), Some(false)));
+        assert_eq!(cards[3]["shown"], "marker_user · marker_ping");
+        let allows: Vec<&serde_json::Value> = d["albumAllows"].as_array().unwrap().iter().collect();
+        assert!(allows.iter().any(|a| a["command"] == "npm run lint"), "기억 열쇠 = 감싸개를 벗긴 명령 — {allows:?}");
+        let _ = std::fs::remove_dir_all(&c.dir);
+    }
+
+    /// 중지 — `turn/interrupt`(그 스레드 · 그 턴)를 먼저 보내고, 유예 안에 턴 끝이 오면 stdin 을 닫아 스스로 끝나게 둔다(트리 종료는 그 뒤).
+    #[cfg(windows)]
+    #[test]
+    fn app_server_stop_interrupts_first() {
+        let c = app_case("int");
+        let spec = app_spec(&c, "interrupt", None);
+        let stop = Arc::new(AtomicBool::new(false));
+        let setter = {
+            let (stop, log) = (Arc::clone(&stop), c.log.clone());
+            std::thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(30);
+                while Instant::now() < until {
+                    if std::fs::read_to_string(&log).is_ok_and(|s| s.contains("turn/start")) {
+                        std::thread::sleep(Duration::from_millis(200));
+                        stop.store(true, Ordering::SeqCst);
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            })
+        };
+        let (r, _) = run_turn_blocking(spec, Some(&c.pipe), &stop, |_| {}, |_| {}, |_| {}).unwrap();
+        setter.join().unwrap();
+        assert_eq!(r.outcome.outcome, "stopped");
+        assert!(r.confirmed);
+        assert_eq!(r.exit_code, Some(0), "유예 안에 스스로 끝났다(트리 종료 전)");
+        assert_eq!(r.log.ended, Some((false, Some("interrupted".into()))));
+        let lines = stdin_lines(&c);
+        let last = lines.last().unwrap();
+        assert_eq!((last["method"].as_str(), &last["params"]), (Some("turn/interrupt"), &serde_json::json!({"threadId": THREAD, "turnId": "turn-1"})));
+        let _ = std::fs::remove_dir_all(&c.dir);
+    }
+
+    /// 판이 어긋나면 thread 요청을 보내기 전에 · 사용자 설정이 옛 꼴이면 thread 요청에서 — 이유 코드로 끝난다.
+    #[cfg(windows)]
+    #[test]
+    fn app_server_refuses_untested_version_and_bad_config() {
+        for (scene, reason, methods) in [
+            ("oldver", "codex-untested-version", vec!["initialize"]),
+            ("badconfig", "codex-config-invalid", vec!["initialize", "initialized", "thread/start"]),
+        ] {
+            let c = app_case(scene);
+            let never = AtomicBool::new(false);
+            let (r, _) = run_turn_blocking(app_spec(&c, scene, None), Some(&c.pipe), &never, |_| {}, |_| {}, |_| {}).unwrap();
+            assert_eq!(r.outcome, turn::Outcome { outcome: "failed", reason: Some(reason.into()) }, "{scene}");
+            assert!(r.confirmed);
+            let lines = stdin_lines(&c);
+            assert_eq!(lines.iter().filter_map(|l| l["method"].as_str()).collect::<Vec<_>>(), methods, "{scene}");
+            let _ = std::fs::remove_dir_all(&c.dir);
+        }
+    }
+
+    /// 이어지는 턴 — `thread/resume{threadId}` 에도 덮기 · 두 축이 그대로다.
+    #[cfg(windows)]
+    #[test]
+    fn app_server_resume_carries_the_contract() {
+        let c = app_case("resume");
+        let spec = app_spec(&c, "interrupt", Some(THREAD));
+        let stop = AtomicBool::new(false);
+        // 턴을 곧 멈춘다 — thread 요청 꼴만 본다
+        let flag = &stop;
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let until = Instant::now() + Duration::from_secs(30);
+                while Instant::now() < until {
+                    if std::fs::read_to_string(&c.log).is_ok_and(|x| x.contains("turn/start")) {
+                        flag.store(true, Ordering::SeqCst);
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+            let (r, _) = run_turn_blocking(spec, Some(&c.pipe), flag, |_| {}, |_| {}, |_| {}).unwrap();
+            assert_eq!(r.log.conversation.as_deref(), Some(THREAD));
+        });
+        let lines = stdin_lines(&c);
+        let t = lines.iter().find(|l| l["method"] == "thread/resume").expect("thread/resume");
+        let key = crate::orchestration::codex_app::project_keys(&c.dir.to_string_lossy())[0].clone();
+        assert_eq!(t["params"]["threadId"], THREAD);
+        assert_eq!(t["params"]["config"]["projects"][&key]["trust_level"], "untrusted");
+        assert!(t["params"]["approvalPolicy"].is_string() && t["params"]["sandbox"].is_string());
+        assert!(t["params"].get("developerInstructions").is_none());
+        assert!(!lines.iter().any(|l| l["method"] == "thread/start"));
+        let _ = std::fs::remove_dir_all(&c.dir);
+    }
+
+    // -----------------------------------------------------------------------
+    // agy acp 턴 왕복(가짜 agy — 이 시험 실행 파일을 `fake_acp_server` 하나만 도는 꼴로 다시 띄운다 · 모델 호출 없음)
+    // -----------------------------------------------------------------------
+
+    const FAKE_ACP_ENV: &str = "AYNX_TEST_FAKE_ACP";
+    const FAKE_ACP_TEST: &str = "server::workers::tests::fake_acp_server";
+    const AGY_SESSION: &str = "a9a00000-1111-4222-8333-444455556666";
+
+    /// 가짜 `agy acp`(ACP 1 · 줄 단위 JSON-RPC): 장면(`FAKE_ACP_ENV` 값)마다 —
+    /// `approve` = 환경에 타일 신호 변수가 없는지 확인 → 악수 → session/new 답 → set_mode 답 → 지시 → 권한 요청 다섯(Aynx 도구 · 명령 · 같은 명령 ·
+    /// 외부 MCP · worktree 밖 편집 — 요청마다 답 줄 하나를 기다린다) → 마지막 답이 거절이면 도구 failed 뒤 곧바로 `end_turn`(실측 A1) → stdin EOF 까지 기다렸다 0.
+    /// `interrupt` = 지시 뒤 `session/cancel` 을 기다렸다 `cancelled`. `oldver` = 확인 밖 판.
+    #[test]
+    fn fake_acp_server() {
+        let Some(scene) = std::env::var_os(FAKE_ACP_ENV) else { return };
+        std::process::exit(run_fake_acp(&scene.to_string_lossy()));
+    }
+
+    fn run_fake_acp(scene: &str) -> i32 {
+        use serde_json::json;
+        use std::io::{BufRead, Write};
+        // 작업자 환경에는 타일 신호 변수가 없다 — 사용자 훅(`aynx-agent-signal`)이 엉뚱한 타일로 신호를 보내지 않는다
+        for k in ["AYNX_MCP_URL", "AYNX_MCP_TOKEN", "AYNX_STREAM", "AYNX_SIGNAL_TOKEN"] {
+            if std::env::var_os(k).is_some() {
+                return 20;
+            }
+        }
+        let stdin = std::io::stdin();
+        let mut input = stdin.lock().lines();
+        let log = std::env::var_os(FAKE_WORKER_LOG);
+        let mut next = || -> Option<serde_json::Value> {
+            let line = input.next()?.ok()?;
+            if let Some(p) = &log {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                    let _ = writeln!(f, "{line}");
+                }
+            }
+            serde_json::from_str(&line).ok()
+        };
+        let emit = |v: serde_json::Value| {
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{v}");
+            let _ = out.flush();
+        };
+        let Some(init) = next() else { return 3 };
+        if init["method"] != "initialize" {
+            return 4;
+        }
+        let ver = if scene == "oldver" { "1.4.9" } else { "1.5.30" };
+        emit(json!({"jsonrpc": "2.0", "id": init["id"], "result": {"protocolVersion": 1, "agentInfo": {"name": "agy", "version": ver},
+            "agentCapabilities": {"loadSession": true, "mcpCapabilities": {"http": true, "sse": false}, "_meta": {"antigravity": {"systemPrompt": {"append": true}}}}}}));
+        if scene == "oldver" {
+            return if next().is_none() { 0 } else { 9 };
+        }
+        let Some(session) = next() else { return 5 };
+        if session["method"] != "session/new" {
+            return 6;
+        }
+        // 턴마다 바뀌는 Aynx 서버 이름 — 앱이 세션 줄에 실은 것으로만 부른다
+        let aynx = session["params"]["mcpServers"][0]["name"].as_str().unwrap_or("").to_string();
+        if !aynx.starts_with("aynx-sessions-dev-") {
+            return 17;
+        }
+        emit(json!({"jsonrpc": "2.0", "id": session["id"], "result": {"sessionId": AGY_SESSION, "configOptions": [{"id": "model", "currentValue": "gemini-fake"}]}}));
+        let Some(mode) = next() else { return 7 };
+        if mode["method"] != "session/set_mode" {
+            return 8;
+        }
+        emit(json!({"jsonrpc": "2.0", "id": mode["id"], "result": {}}));
+        let Some(prompt) = next() else { return 10 };
+        if prompt["method"] != "session/prompt" {
+            return 11;
+        }
+        let pid = prompt["id"].clone();
+        let up = |u: serde_json::Value| json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": AGY_SESSION, "update": u}});
+        emit(up(json!({"sessionUpdate": "current_mode_update", "currentModeId": "accept-edits"})));
+        if scene == "interrupt" {
+            let Some(stop) = next() else { return 12 };
+            if stop["method"] != "session/cancel" {
+                return 13;
+            }
+            emit(json!({"jsonrpc": "2.0", "id": pid, "result": {"stopReason": "cancelled"}}));
+            return if next().is_none() { 0 } else { 14 };
+        }
+        let options = json!([{"optionId": "proceed_once", "kind": "allow_once", "name": "Allow"}, {"optionId": "cancel", "kind": "reject_once", "name": "Deny"}]);
+        let ask = |id: &str, tc: serde_json::Value| {
+            json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {"sessionId": AGY_SESSION, "toolCall": tc, "options": options}})
+        };
+        let mcp = |s: &str, t: &str| json!({"toolCallId": format!("m-{t}"), "name": "call_mcp_tool", "kind": "execute", "title": t,
+            "rawInput": {"ServerName": s, "ToolName": t, "Arguments": {}}});
+        let run = |c: &str| json!({"toolCallId": "c", "name": "run_command", "kind": "execute", "title": c, "rawInput": {"CommandLine": c}});
+        let mut last = serde_json::Value::Null;
+        for (id, tc) in [
+            ("p0", mcp(&aynx, "report_done")),
+            ("p1", run("npm test")),
+            ("p2", run("npm test")),
+            ("p3", mcp("github", "create_issue")),
+            ("p4", json!({"toolCallId": "e", "name": "write_to_file", "kind": "edit", "locations": [{"path": "C:/Users/someone/outside.txt"}]})),
+        ] {
+            emit(ask(id, tc));
+            let Some(answer) = next() else { return 15 };
+            last = answer;
+        }
+        emit(up(json!({"sessionUpdate": "tool_call", "toolCallId": "m-report_done", "name": "call_mcp_tool", "kind": "execute"})));
+        if last["result"]["outcome"]["optionId"] == "cancel" {
+            emit(up(json!({"sessionUpdate": "tool_call_update", "toolCallId": "e", "status": "failed",
+                "rawOutput": "permission check failed for write_to_file: user denied permission"})));
+        }
+        emit(json!({"jsonrpc": "2.0", "id": pid, "result": {"stopReason": "end_turn"}}));
+        if next().is_some() {
+            return 16;
+        }
+        0
+    }
+
+    fn acp_spec(c: &AppCase, scene: &str) -> TurnSpec {
+        let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        let argv: Vec<String> = [exe.as_str(), FAKE_ACP_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect();
+        let add = vec![(FAKE_ACP_ENV.to_string(), scene.to_string()), (FAKE_WORKER_LOG.to_string(), c.log.to_string_lossy().into_owned())];
+        let cwd = c.dir.to_string_lossy().into_owned();
+        let args = TurnArgs {
+            cli: WorkerCli::Agy,
+            exe: &exe,
+            grade: turn::Grade::Edit,
+            resume: None,
+            session_id: None,
+            mcp_name: "aynx-sessions-dev",
+            mcp_tools: spawn::WORKER_ALLOWED_TOOLS,
+            mcp_config: None,
+            mcp_url: "http://127.0.0.1:5/mcp",
+            token_env: "AYNX_MCP_TOKEN",
+            allowed_commands: &[],
+            read_rule: None,
+            add_dir: None,
+            cwd: Some(&cwd),
+            codex_extra: &[],
+            model_args: &[],
+            append_file: None,
+            developer_instructions: Some("ROLE"),
+            prompt: "[Aynx · worker x · Task t]\ndo it",
+            perm: WorkerPerm::default(),
+        };
+        let acp = AcpTurn::new(&args, "tok-acp-test", &[], vec![cwd.clone()]).unwrap();
+        // 부모(앱)에 타일 신호 변수가 있어도 작업자 환경에는 가지 않는다
+        let parent = std::env::vars().chain([
+            ("AYNX_STREAM".to_string(), "tile-stream-1".to_string()),
+            ("AYNX_MCP_URL".to_string(), "http://127.0.0.1:9/mcp".to_string()),
+            ("AYNX_MCP_TOKEN".to_string(), "tile-token".to_string()),
+        ]);
+        TurnSpec {
+            exe: exe.clone(),
+            cmdline: turn::quote_argv(&argv),
+            cwd: c.dir.clone(),
+            env: turn::headless_env(parent, &add),
+            expect: turn::expect_for(&args),
+            start_ms: 30_000,
+            run_ms: 60_000,
+            stream: Some(acp.first_lines()),
+            app: Some(Flow::Agy(Box::new(acp))),
+        }
+    }
+
+    /// 진짜 프로세스 왕복 — 악수 → session/new(cwd · Aynx HTTP + 토큰 머리 · 지시 덧붙임) → set_mode accept-edits(앨범 Auto 여도) → 지시 ·
+    /// Aynx 도구는 묻지 않고 허용 · 명령 album → 같은 명령은 기억 허용 · 외부 MCP once · 밖 편집 deny → agy 가 턴을 끝냄 → 서버가 blocked 를 세움 ·
+    /// 작업자 환경에 타일 신호 변수 없음 · 턴 끝 뒤 stdin 닫기.
+    #[cfg(windows)]
+    #[test]
+    fn agy_turn_round_trip_with_fake_acp() {
+        let c = app_case("acp");
+        c.o.attempt_spawned(&c.run, &c.att, Some(4242));
+        let human = {
+            let (o, run) = (Arc::clone(&c.o), c.run.clone());
+            std::thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(30);
+                let mut decided = 0;
+                while Instant::now() < until && decided < 3 {
+                    let d = o.run_detail(&run).unwrap();
+                    for a in d["workerApprovals"].as_array().into_iter().flatten().filter(|a| a["state"] == "pending") {
+                        let decision = match a["tool"].as_str().unwrap_or("") {
+                            "agyCommand" => "album",
+                            "agyEdit" => "deny",
+                            _ => "once",
+                        };
+                        let body = serde_json::json!({"runId": run, "approvalId": a["id"], "decision": decision});
+                        if crate::orchestration::album_change::handle("orchestration_worker_approval_decide", body, &o).is_ok() {
+                            decided += 1;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                decided
+            })
+        };
+        let never = AtomicBool::new(false);
+        let (r, _) = run_turn_blocking(acp_spec(&c, "approve"), Some(&c.pipe), &never, |_| {}, |_| {}, |x| on_worker_control(&c.o, &c.pipe, &c.run, &c.att, 1, x)).unwrap();
+        assert_eq!(human.join().unwrap(), 3, "사람 결정 셋(명령 · MCP · 편집)");
+        assert_eq!(r.outcome, turn::Outcome { outcome: "ok", reason: None }, "{}", String::from_utf8_lossy(&r.stderr_tail));
+        assert_eq!(r.exit_code, Some(0), "환경 확인을 지나 stdin 을 닫아 스스로 끝났다");
+        assert_eq!(r.log.conversation.as_deref(), Some(AGY_SESSION));
+        assert_eq!((r.log.cli_version.as_deref(), r.log.model.as_deref()), (Some("1.5.30"), Some("gemini-fake")));
+        assert_eq!((r.log.tools, r.log.denials), (1, 1));
+
+        let lines = stdin_lines(&c);
+        let methods: Vec<&str> = lines.iter().filter_map(|l| l["method"].as_str()).collect();
+        assert_eq!(methods, ["initialize", "session/new", "session/set_mode", "session/prompt"]);
+        let new = &lines[1]["params"];
+        assert_eq!(new["cwd"], c.dir.to_string_lossy().as_ref());
+        assert!(new["mcpServers"][0].to_string().contains("Bearer tok-acp-test"));
+        assert_eq!(new["_meta"]["antigravity"]["systemPrompt"]["append"], "ROLE");
+        assert_eq!(lines[2]["params"]["modeId"], "accept-edits");
+        let answer = |id: &str| {
+            let l = lines.iter().find(|l| l["id"] == id && l.get("method").is_none()).unwrap_or_else(|| panic!("{id} 답 없음 — {lines:?}"));
+            l["result"]["outcome"]["optionId"].as_str().unwrap_or("").to_string()
+        };
+        assert_eq!(
+            ["p0", "p1", "p2", "p3", "p4"].map(answer),
+            ["proceed_once", "proceed_once", "proceed_once", "proceed_once", "cancel"],
+            "Aynx 도구 · album · 기억 허용 · once · deny"
+        );
+        let all = std::fs::read_to_string(&c.log).unwrap();
+        assert!(!all.contains("\"auto\""), "agy auto 모드를 보내지 않는다");
+
+        let d = c.o.run_detail(&c.run).unwrap();
+        let cards = d["workerApprovals"].as_array().unwrap();
+        let tools: Vec<&str> = cards.iter().map(|a| a["tool"].as_str().unwrap()).collect();
+        assert_eq!(tools, ["agyCommand", "agyCommand", "mcp__github__create_issue", "agyEdit"], "Aynx 도구는 카드가 없다");
+        assert_eq!(cards[1]["resolvedBy"], "remembered");
+        assert_eq!(cards[2]["shown"], "github · create_issue");
+        assert_eq!(cards[3]["shown"], "C:/Users/someone/outside.txt");
+        // 운영 손의 차례 — 턴 끝 기록 전에 거절 턴을 blocked 로
+        assert!(c.o.agy_denied_blocked(&c.run, &c.att, 1));
+        let a = d["attempts"].as_array().unwrap().iter().find(|a| a["id"] == c.att.as_str()).unwrap().clone();
+        assert!(a["blocked"].is_null(), "세우기 전");
+        let d = c.o.run_detail(&c.run).unwrap();
+        let a = d["attempts"].as_array().unwrap().iter().find(|a| a["id"] == c.att.as_str()).unwrap().clone();
+        assert!(a["blocked"].to_string().contains("outside.txt"), "{a}");
+        let _ = std::fs::remove_dir_all(&c.dir);
+    }
+
+    /// 중지 — 지시 뒤 `session/cancel` 을 먼저 보내고 prompt 답(`cancelled`)이 오면 stdin 을 닫아 스스로 끝나게 둔다.
+    #[cfg(windows)]
+    #[test]
+    fn agy_stop_cancels_first() {
+        let c = app_case("acp-int");
+        let stop = Arc::new(AtomicBool::new(false));
+        let setter = {
+            let (stop, log) = (Arc::clone(&stop), c.log.clone());
+            std::thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(30);
+                while Instant::now() < until {
+                    if std::fs::read_to_string(&log).is_ok_and(|s| s.contains("session/prompt")) {
+                        std::thread::sleep(Duration::from_millis(200));
+                        stop.store(true, Ordering::SeqCst);
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            })
+        };
+        let (r, _) = run_turn_blocking(acp_spec(&c, "interrupt"), Some(&c.pipe), &stop, |_| {}, |_| {}, |_| {}).unwrap();
+        setter.join().unwrap();
+        assert_eq!(r.outcome.outcome, "stopped");
+        assert_eq!(r.exit_code, Some(0), "유예 안에 스스로 끝났다(트리 종료 전)");
+        assert_eq!(r.log.ended, Some((false, Some("interrupted".into()))));
+        let lines = stdin_lines(&c);
+        let last = lines.last().unwrap();
+        assert_eq!((last["method"].as_str(), last["params"]["sessionId"].as_str()), (Some("session/cancel"), Some(AGY_SESSION)));
+        let _ = std::fs::remove_dir_all(&c.dir);
+    }
+
+    /// 확인 밖 판 — 세션 요청을 보내기 전에 끊는다.
+    #[cfg(windows)]
+    #[test]
+    fn agy_refuses_untested_version() {
+        let c = app_case("acp-old");
+        let never = AtomicBool::new(false);
+        let (r, _) = run_turn_blocking(acp_spec(&c, "oldver"), Some(&c.pipe), &never, |_| {}, |_| {}, |_| {}).unwrap();
+        assert_eq!(r.outcome, turn::Outcome { outcome: "failed", reason: Some("agy-untested-version".into()) });
+        assert!(r.confirmed);
+        assert_eq!(stdin_lines(&c).iter().filter_map(|l| l["method"].as_str()).collect::<Vec<_>>(), ["initialize"]);
+        let _ = std::fs::remove_dir_all(&c.dir);
     }
 }

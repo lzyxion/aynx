@@ -230,6 +230,11 @@ pub(crate) async fn run(cfg: Config) -> Exit {
     if swept > 0 {
         log::line(format!("orchestration — removed {swept} leftover turn file(s) of an earlier server"));
     }
+    // agy 프로듀서의 서버 자리(에이전트 파일 · 로그) — 산 프로듀서는 아직 없다
+    let swept = super::producer::sweep_leftovers();
+    if swept > 0 {
+        log::line(format!("producer chat — removed {swept} leftover Antigravity producer folder(s)"));
+    }
     ai_plane.orch.set_launcher(super::workers::ServerLauncher::new(&ai_plane.orch));
     // 남은 Run 의 끝나지 않은 통합 작업은 완료 증거 ref 로 판정한다(재시작 복구 — git 을 기다리지 않게 따로 스레드에서).
     ai_plane.orch.set_integrator(std::sync::Arc::new(crate::orchestration::GitRefs));

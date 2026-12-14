@@ -83,7 +83,7 @@ fn chat_mcp_on(id: &str, cli: Cli, proc: ProcId, port: u16) -> Option<ChatMcp> {
     })
 }
 
-fn picked_servers(agent: &str, cwd: &str) -> Vec<crate::agent_mcp::McpServer> {
+pub(super) fn picked_servers(agent: &str, cwd: &str) -> Vec<crate::agent_mcp::McpServer> {
     #[cfg(test)]
     if let Some(f) = lock(&super::FAKE).as_ref() {
         return crate::agent_mcp::chat_tile_selected(&f.servers, agent, None);
@@ -98,6 +98,17 @@ pub(super) fn external_mcp(cli: Cli, cwd: &str, notices: &mut Vec<Ev>) -> Vec<cr
     if picked.is_empty() {
         return Vec::new();
     }
+    let (out, locked, failed) = prepare_external(picked, cwd);
+    for (code, names) in [("mcp-locked", locked), ("mcp-failed", failed)] {
+        if !names.is_empty() {
+            notices.push(Ev::Notice { code, detail: Some(names.join(", ")) });
+        }
+    }
+    out
+}
+
+/// 고른 서버를 띄울 모양으로 — 채팅 타일과 오케스트레이션 작업자 턴(`server::workers`)이 함께 쓴다. `(띄울 것, 볼트 잠김 이름, 실패 이름)`.
+pub(crate) fn prepare_external(picked: Vec<crate::agent_mcp::McpServer>, cwd: &str) -> (Vec<crate::agent_mcp::McpServer>, Vec<String>, Vec<String>) {
     let vault_open = hub::vault().is_some_and(|v| v.is_unlocked());
     let broker = hub::broker();
     let (mut out, mut locked, mut failed) = (Vec::new(), Vec::new(), Vec::new());
@@ -113,12 +124,7 @@ pub(super) fn external_mcp(cli: Cli, cwd: &str, notices: &mut Vec<Ev>) -> Vec<cr
             None => failed.push(s.name),
         }
     }
-    for (code, names) in [("mcp-locked", locked), ("mcp-failed", failed)] {
-        if !names.is_empty() {
-            notices.push(Ev::Notice { code, detail: Some(names.join(", ")) });
-        }
-    }
-    out
+    (out, locked, failed)
 }
 
 fn attach_root() -> Option<PathBuf> {

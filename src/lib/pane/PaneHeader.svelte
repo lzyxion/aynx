@@ -18,9 +18,6 @@
   import type { AiStage } from "$lib/delegation";
   import type { DbAiLevel } from "$lib/db-ai";
   import { displayName, paneAi, resolvedShellOf } from "$lib/app/titles.svelte.js";
-  import { tabOfPane } from "$lib/app/tabs.svelte.js";
-  import { orchScreenPath } from "$lib/app/album-screen.svelte.js";
-  import { studioLabel } from "$lib/app/studio-projects.svelte.js";
   import { aiDisplayName } from "$lib/pane-icons";
   import { dirtyDocPanes } from "$lib/app/doc-dirty.svelte.js";
   import { currentWindowLabel, tileCode } from "$lib/context";
@@ -123,15 +120,7 @@
   // 타일은 이 표를 보고 제 도구줄을 몸 맨 위에 그릴지 정한다
   $effect(() => markPaneHead(pane.id));
 
-  const shownName = $derived.by(() => {
-    const tab = pane.kind === "run" ? tabOfPane(pane.id) : null;
-    const path = tab?.orch ? orchScreenPath(tab) : null;
-    if (path?.view === "library") return t("orch.home.library");
-    if (path?.view === "studio") return studioLabel(path.repo ?? "");
-    if (path?.view === "artists") return t("orch.nav.artists");
-    if (path?.view === "new") return t("orch.library.newAlbum");
-    return displayName(pane);
-  });
+  const shownName = $derived(displayName(pane));
 
   /**
    * 타일이 맡긴 이름(AI 타일의 대화 제목 — 채팅 타일 · 터미널 AI 타일) — 타일 이름보다 먼저다.

@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { optionEntries, t } from "$lib/i18n/i18n.svelte.js";
   import { isRemote } from "$lib/ipc";
-  import { AI_ICON_STYLES, setAiIconStyle, settings } from "$lib/settings.svelte.js";
+  import { AI_ICON_STYLES, setAiIconStyle, settings, settingsNav } from "$lib/settings.svelte.js";
   import {
     AVATAR_NAME_MAX,
     MAX_USER_APP_ICONS,
@@ -26,8 +26,6 @@
     type BuiltinAvatar,
   } from "$lib/avatars.svelte.js";
   import { runOnMenu } from "$lib/browser/menu-runner";
-  import { closeDockThen } from "$lib/app/dock.svelte.js";
-  import { openArtists } from "$lib/app/orchestration.svelte.js";
   import { artistList } from "$lib/orchestration/api";
   import type { ArtistProfile } from "$lib/orchestration/artist-form";
   import ArtistAvatar from "$lib/orchestration/player/ArtistAvatar.svelte";
@@ -360,8 +358,9 @@
 
   // ── 아티스트 줄 ──────────────────────────────────────────────────────────
 
+  /** 이미 설정 창 안이라 독을 닫지 않는다 — `SettingsModal` 이 이 칸을 읽고 분류를 바꾼다 */
   function editArtists(): void {
-    closeDockThen(openArtists);
+    settingsNav.want = "artists";
   }
 </script>
 

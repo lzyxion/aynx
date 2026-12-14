@@ -8,9 +8,9 @@
    *   (`splitOpenFence`)에는 넘기지 않는다(반쯤 쓴 명령을 넣지 않게).
    * - 말 복사(`copyable`)는 화면의 글만 — 첨부 · 그림 칩 · "잘림" 같은 표식은 넣지 않는다. 답을 아직 쓰는 턴에는 없다.
    * - 도구 줄 묶기(`[ai] fold_tools` · 판정은 `tool-fold.ts`): 접힌 도구의 `lead` · 알림 줄은 제자리에 그리고, 말 복사는 run 의 마지막 보이는 줄로
-   *   옮긴다(`copyAt`). 알약(`toolPills` — 프로듀서 채팅)이 있으면 묶지 않는다.
+   *   옮긴다(`copyAt`). 프로듀서 채팅도 같은 길이고, `mcpWords` 는 MCP 줄의 이름표 · "무엇을" 글만 바꾼다(묶는 판정은 그대로 · `on` 이 있으면 그 줄만).
    */
-  import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
+  import { onDestroy, tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import { settings } from "$lib/settings.svelte.js";
@@ -38,9 +38,9 @@
     mcpToolParts,
     mergeLatestPage,
     parseMarkdown,
+    placeNotes,
     prependItems,
     runningToolIndexes,
-    pillToolOpen,
     toolFlag,
     toolHeadline,
     unwrapPasted,
@@ -50,6 +50,8 @@
     pictureKey,
     userPictures,
     type LiveRow,
+    type McpWords,
+    type TranscriptNote,
     type ToolTaskView,
   } from "$lib/transcript";
   import { sentMatches } from "$lib/pane/composer-keys";
@@ -73,7 +75,7 @@
     images,
     pictures,
     agentHead,
-    toolPills,
+    mcpWords,
     userMark,
     turnBreak,
     notes = [],
@@ -101,8 +103,8 @@
     onloaded?: (ok: boolean) => void;
     chat?: boolean;
     activity?: "running" | "permission" | "idle" | null;
-    /** `at`(ms) 보다 늦지 않은 마지막 기록 줄 뒤에 선다 · `user` 면 사람 말풍선 판에 담는다 */
-    notes?: readonly { key: string; at: number; user?: boolean }[];
+    /** 자리 규칙은 `placeNotes` */
+    notes?: readonly TranscriptNote[];
     noteCard?: Snippet<[string]>;
     live?: readonly LiveRow[];
     liveCard?: Snippet<[string]>;
@@ -126,16 +128,7 @@
     };
     /** 인자 = 이 덩어리가 지금 응답 중인 마지막 덩어리인가 */
     agentHead?: Snippet<[boolean]>;
-    toolPills?: {
-      group(tools: readonly { name: string | null; input: string | null; state: "ok" | "err" | "running" }[]): {
-        label: string;
-        base: string;
-        state: "ok" | "err" | "running";
-        count: number;
-        indexes: number[];
-      }[];
-      title?(base: string): string | null;
-    };
+    mcpWords?: McpWords;
     /** `pill` = 기록이 맞는 앱의 깨움(말풍선 대신 알약) · `note` = 꼴만 맞고 앱 기록 없음 */
     userMark?: (items: readonly TranscriptItem[]) => readonly ({ pill: string } | { note: string } | { hide: true } | null)[];
     /** 인자 = 직전 에이전트 줄의 시각 */
@@ -189,13 +182,39 @@
     web: "board.viewer.tool.role.web",
     todo: "board.viewer.tool.role.todo",
   } as const;
+  const foldServer = (g: ToolFold) => (g.role === "mcp" ? mcpToolParts(g.name)?.server : undefined);
+  /** 그 줄에 사람 말을 쓰나 — `on` 이 가른 구간(돌아온 채팅 타일의 프로듀서 구간)만 */
+  const wordsFor = (item: TranscriptItem | null | undefined): McpWords | null =>
+    mcpWords && (!mcpWords.on || (!!item && mcpWords.on(item))) ? mcpWords : null;
+  const foldWords = (g: ToolFold) => wordsFor(flatItem.get(g.ids[0]));
   /** MCP 는 서버 이름, 그 밖(과 서버를 못 가른 MCP 이름)은 도구 이름 그대로 */
-  const foldLabel = (g: ToolFold) =>
-    (g.role === "mcp" ? mcpToolParts(g.name)?.server : undefined) ??
-    (g.role === "mcp" || g.role === "other" || g.role === "agent" ? toolLabel(toolHeadline(g.tools[0]).name) : t(ROLE_LABEL[g.role]));
+  function foldLabel(g: ToolFold): string {
+    const server = foldServer(g);
+    if (server !== undefined) return foldWords(g)?.server(server) ?? server;
+    return g.role === "mcp" || g.role === "other" || g.role === "agent" ? toolLabel(toolHeadline(g.tools[0]).name) : t(ROLE_LABEL[g.role]);
+  }
   function foldWhat(g: ToolFold): string {
     const { names, searches } = foldTargets(g.role, g.tools);
-    return [...names, ...(searches > 0 ? [t("board.viewer.tool.fold.searches", { n: searches })] : [])].join(" · ");
+    const server = foldServer(g);
+    const w = foldWords(g);
+    // 사람 말은 입력을 본다(`update_task` 의 수락 · 반려) — 고른 이름(`names`)의 호출만
+    const words =
+      server !== undefined && w
+        ? [...new Set(g.tools.flatMap((x) => { const n = mcpToolParts(x.name)?.tool ?? ""; return names.includes(n) ? [w.tool(server, n, x.input) ?? n] : []; }))]
+        : names;
+    return [...words, ...(searches > 0 ? [t("board.viewer.tool.fold.searches", { n: searches })] : [])].join(" · ");
+  }
+  /** 도구 한 줄의 이름표 · 요약 — 사람 말이 있는 MCP 도구는 `서버말  도구말`(돌면 `doing`), 서버 말만 있으면 서버 이름만 바꾼다 */
+  function toolText(item: TranscriptItem, spinning: boolean): { label: string; summary: string; said: boolean } {
+    const tool = item.tool!;
+    const h = toolHeadline(tool);
+    const words = wordsFor(item);
+    const parts = words ? mcpToolParts(tool.name) : null;
+    if (!parts || !words) return { label: toolLabel(h.name), summary: h.summary, said: false };
+    const server = words.server(parts.server);
+    const word = words.tool(parts.server, parts.tool, tool.input);
+    if (word === null) return { label: server === null ? toolLabel(h.name) : `${server} · ${parts.tool}`, summary: h.summary, said: false };
+    return { label: server ?? parts.server, summary: (spinning ? words.doing?.(parts.server, parts.tool, tool.input) : null) ?? word, said: true };
   }
 
   const STICK_PX = 32;
@@ -210,6 +229,10 @@
   let nextKey = 0;
   /** 늦게 온 옛 답이 새 대화를 덮지 않게 */
   let seq = 0;
+  // 사라진 뒤 돌아온 읽기는 버린다 — 이어 가면 부모의 derived(`hold` 등)를 읽어 `derived_inert` 가 난다
+  onDestroy(() => {
+    seq++;
+  });
   let polling = false;
   /** 사람이 스크롤하면 다시 잰다 — 붙어 있는 동안 높이가 늘면(늦게 그려지는 코드 블록 등) 맨 아래로 따라간다 */
   let stuck = $state(true);
@@ -233,26 +256,7 @@
     return { ks, last };
   });
 
-  const notePlace = $derived.by(() => {
-    const after = new Map<number, string[]>();
-    const head: string[] = [];
-    const tail: string[] = [];
-    if (notes.length === 0 || !noteCard) return { after, head, tail };
-    const last = shown.length > 0 ? shown[shown.length - 1].k : null;
-    for (const n of [...notes].sort((a, b) => a.at - b.at)) {
-      let k: number | null = null;
-      for (const x of shown) {
-        const a = x.item.at;
-        if (a === null) continue;
-        if (a <= n.at) k = x.k;
-        else break;
-      }
-      if (k === null) (shown.length === 0 ? tail : head).push(n.key);
-      else if (k === last) tail.push(n.key);
-      else after.set(k, [...(after.get(k) ?? []), n.key]);
-    }
-    return { after, head, tail };
-  });
+  const notePlace = $derived(placeNotes(shown, noteCard ? notes : []));
 
   $effect(() => {
     if (!images) return;
@@ -506,11 +510,11 @@
     openLive = next;
   }
 
-  // ── 에이전트 머리 · 도구 알약 ──
+  // ── 에이전트 머리 · 도구 묶음 ──
 
-  /** 머리 · 알약 · 도구 묶음의 경계는 받은 쪽과 꼬리를 건너 이어진다 */
+  /** 머리 · 도구 묶음의 경계는 받은 쪽과 꼬리를 건너 이어진다 */
   const flat = $derived.by(() => {
-    if (!agentHead && !toolPills && !turnBreak && !foldOn) return [];
+    if (!agentHead && !turnBreak && !foldOn) return [];
     return [
       ...shown.map((x) => ({ id: `h${x.k}`, item: x.item as TranscriptItem | null, spinning: running.has(x.k) })),
       ...live.map((r) => ({ id: `l${r.key}`, item: r.item, spinning: r.spinning ?? false })),
@@ -566,49 +570,7 @@
     return { set: out, last };
   });
 
-  const pillRuns = $derived.by(() => {
-    const at = new Map<string, { run: string; first: boolean; pill: number }>();
-    const runs = new Map<string, ReturnType<NonNullable<typeof toolPills>["group"]>>();
-    if (!toolPills) return { at, runs };
-    let cur: { id: string; tool: NonNullable<TranscriptItem["tool"]>; spinning: boolean }[] = [];
-    const flush = () => {
-      if (cur.length === 0) return;
-      const run = cur[0].id;
-      const pills = toolPills.group(
-        cur.map((c) => {
-          const flag = toolFlag(c.tool);
-          const state: "ok" | "err" | "running" =
-            flag === "error" || flag === "denied" ? "err" : c.spinning || c.tool.output === null ? "running" : "ok";
-          return { name: c.tool.name, input: c.tool.input, state };
-        }),
-      );
-      runs.set(run, pills);
-      pills.forEach((p, pi) => p.indexes.forEach((i) => at.set(cur[i].id, { run, first: i === 0, pill: pi })));
-      cur = [];
-    };
-    for (const f of flat) {
-      if (f.item?.role === "tool" && f.item.tool) cur.push({ id: f.id, tool: f.item.tool, spinning: f.spinning });
-      else if (f.item !== null) flush();
-    }
-    flush();
-    return { at, runs };
-  });
-
-  /** `묶음:차례` */
-  let openPills = $state<Set<string>>(new Set());
-  function togglePill(key: string): void {
-    const next = new Set(openPills);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    openPills = next;
-  }
-  const toolShown = (id: string) => {
-    const p = pillRuns.at.get(id);
-    return !p || openPills.has(`${p.run}:${p.pill}`);
-  };
-  const toolOpen = (id: string, item: TranscriptItem | null, toggled: boolean) => pillToolOpen(item?.tool, pillRuns.at.has(id), toggled);
-
-  const foldOn = $derived(settings.foldTools && !toolPills);
+  const foldOn = $derived(settings.foldTools);
   const fold = $derived.by(() => {
     if (!foldOn) return null;
     const entries = flat.map((f) => ({
@@ -749,7 +711,8 @@
     {@const flag = toolFlag(item.tool)}
     {@const task = toolTask?.(item.tool) ?? null}
     {@const role = toolRole(item.tool.name)}
-    {@const label = toolLabel(h.name)}
+    {@const said = toolText(item, spinning || !!task?.running)}
+    {@const label = said.label}
     <li class="item tool" class:err={flag === "error"} class:denied={flag === "denied"} data-item="tool">
       <button
         type="button"
@@ -770,7 +733,7 @@
         {@render roleGlyph(role, label)}
         {#if roleShowsName(role)}<span class="tname">{label}</span>{/if}
         {#if task?.model}<span class="tmdl" title={task.model.title} data-tool-task-model={task.model.title}>{task.model.text}</span>{/if}
-        {#if h.summary}<span class="tsum" class:task={role === "agent"}>{h.summary}</span>{/if}
+        {#if said.summary}<span class="tsum" class:task={role === "agent" || said.said} data-tool-said={said.said ? "" : undefined}>{said.summary}</span>{/if}
         {#if task?.activity}<span class="tact" data-tool-task-activity>· {task.activity}</span>{/if}
         {#if task?.flag}<span class="tflag" class:denied={task.flag.tone === "stopped"} data-tool-task-flag={task.flag.tone}>{task.flag.text}</span>
         {:else if flag === "denied"}<span class="tflag denied" data-tool-denied>{t("board.viewer.tool.denied")}</span>
@@ -868,30 +831,6 @@
   {#if agentHead && heads.set.has(id)}
     <li class="item agent-head" data-item="agent-head">{@render agentHead(heads.last === id && activity === "running")}</li>
   {/if}
-  {@const p = pillRuns.at.get(id)}
-  {#if p && p.first}
-    {@const pills = pillRuns.runs.get(p.run) ?? []}
-    <li class="item pills" data-item="pills">
-      {#each pills as pill, pi (pi)}
-        {@const key = `${p.run}:${pi}`}
-        <button
-          type="button"
-          class="pill"
-          class:err={pill.state === "err"}
-          class:run={pill.state === "running"}
-          aria-expanded={openPills.has(key)}
-          title={toolPills?.title?.(pill.base) ?? undefined}
-          data-tool-pill={pill.label}
-          onclick={() => togglePill(key)}
-        >
-          {#if pill.state === "running"}<span class="spin" aria-hidden="true"></span>
-          {:else if pill.state === "err"}<span class="mark err" aria-hidden="true">!</span>
-          {:else}<span class="mark" aria-hidden="true">✓</span>{/if}
-          <span class="pill-label">{pill.label}{pill.count > 1 ? ` ×${pill.count}` : ""}</span>
-        </button>
-      {/each}
-    </li>
-  {/if}
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -934,8 +873,8 @@
             {@render foldRow(fold.at.get(`h${k}`)!, `h${k}`)}
           {:else if fold?.hidden.has(`h${k}`)}
             <!-- 묶음에 접혔다 -->
-          {:else if item.role !== "tool" || toolShown(`h${k}`)}
-            {@render row(item, toolOpen(`h${k}`, item, open.has(k)), () => toggle(k), running.has(k), false, null, false, [], marks.get(k) ?? null, copyFor(`h${k}`), [], true)}
+          {:else}
+            {@render row(item, open.has(k), () => toggle(k), running.has(k), false, null, false, [], marks.get(k) ?? null, copyFor(`h${k}`), [], true)}
           {/if}
           {#each notePlace.after.get(k) ?? [] as nk (nk)}
             <li class="item" class:card={!noteUser.has(nk)} class:user={noteUser.has(nk)} data-item="note">{@render noteCard?.(nk)}</li>
@@ -946,16 +885,14 @@
         {/each}
         {#each live as r (r.key)}
           {@render lead(`l${r.key}`)}
-          {#if r.item && r.item.role === "tool" && !toolShown(`l${r.key}`)}
-            <!-- 알약에 접혔다 -->
-          {:else if fold?.at.has(`l${r.key}`)}
+          {#if fold?.at.has(`l${r.key}`)}
             {@render foldRow(fold.at.get(`l${r.key}`)!, `l${r.key}`)}
           {:else if fold?.hidden.has(`l${r.key}`)}
             <!-- 묶음에 접혔다 -->
           {:else if r.item}
             {@render row(
               r.item,
-              toolOpen(`l${r.key}`, r.item, openLive.has(r.key)),
+              openLive.has(r.key),
               () => toggleLive(r.key),
               r.spinning ?? false,
               r.dim ?? false,
@@ -1184,7 +1121,6 @@
 
   .body.avatars .item.assistant,
   .body.avatars .item.tool,
-  .body.avatars .item.pills,
   .body.avatars .item.sub-rows,
   .body.avatars .item.stopped,
   .body.avatars .item.typing {
@@ -1193,51 +1129,6 @@
 
   .item.agent-head + .item {
     margin-top: calc(-1 * var(--space-3));
-  }
-
-  .item.pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    font-family: var(--font-mono);
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-    background: var(--surface-hover);
-    border: 1px solid transparent;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-
-  .pill:hover,
-  .pill[aria-expanded="true"] {
-    color: var(--fg-1);
-    border-color: var(--line-strong);
-  }
-
-  .pill.run {
-    color: var(--fg-1);
-    background: color-mix(in srgb, var(--accent) 22%, var(--surface-raised-solid));
-  }
-
-  .pill.err {
-    color: var(--err);
-    background: color-mix(in srgb, var(--err) 12%, var(--surface-raised-solid));
-  }
-
-  .pill .mark {
-    color: var(--ok, var(--fg-2));
-  }
-
-  .pill .mark.err {
-    color: var(--err);
-    font-weight: var(--fw-semibold);
   }
 
   .spin {

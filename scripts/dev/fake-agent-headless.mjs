@@ -4,12 +4,15 @@
 //   AYNX_DEV_FAKE_AGENT=C:/<절대 경로>/scripts/dev/fake-agent-headless.mjs
 // 그러면 세션 서버의 서버 손(`src-tauri/src/server/workers.rs` · `find_cli`)이 작업자 · 검토자 CLI 대신 `node <이 파일> <원래 CLI 인자…>` 를
 // 띄운다(릴리스 빌드에는 이 길이 없다). 인자는 진짜 턴과 똑같다(`orchestration/turn.rs` 의 `turn_argv`) — 이 스크립트는 그것을 읽어
-//   - Claude(`-p --output-format stream-json …`)면 stream-json 사건을, Codex(`-a never exec --json …`)면 `--json` 사건을 stdout 에 JSONL 로 내고,
+//   - Claude(`-p --output-format stream-json …`)면 stream-json 사건을, Codex 판정형(`-a never … exec --json …`)이면 `--json` 사건을 stdout 에 JSONL 로 내고,
+//     Codex 쓰기형(`app-server …`)이면 stdin 의 JSON-RPC(initialize → thread/start · resume → turn/start)에 답하며 알림을 낸다,
+//     agy(`acp --process-per-session`)면 stdin 의 ACP(initialize → session/new · resume → set_config_option · set_mode → session/prompt)에 답한다
+//     (Aynx MCP 끝점 · 토큰은 세션 줄의 `mcpServers` 에서 — 권한 요청은 내지 않는다),
 //   - 그 턴의 작업자 토큰으로 우리 MCP(`commit_changes` · `report_done` · 판정형은 `report_review`)를 부른다.
 //     Claude: `--mcp-config` 파일의 url · Authorization 머리. Codex: `-c mcp_servers.<이름>.url=…` · `bearer_token_env_var=<환경 변수>`.
 // 진짜 CLI 의 init 확인(대화 id · MCP 연결 · 권한 모드 · 내장 도구)을 지나도록 인자에서 값을 그대로 돌려준다.
 //
-// 지시문(마지막 인자 — `--` 뒤 `[` 로 시작하는 지시)에 표식을 넣어 갈래를 고른다(조정자가 보내는 글에 섞으면 된다):
+// 지시문(마지막 인자 — `--` 뒤 `[` 로 시작하는 지시 · app-server 는 `turn/start` 의 글)에 표식을 넣어 갈래를 고른다(조정자가 보내는 글에 섞으면 된다):
 //   [fake:blocked]   report_done{blocked}(필요: "fake needs a permission") — Attempt 는 idle · blocked 표지
 //   [fake:noreport]  아무 보고 없이 턴을 끝낸다 — idle
 //   [fake:mismatch]  init 의 대화 id 를 다르게 낸다 — 서버가 conversation-mismatch 로 끊는다(대화 끊김)
@@ -27,7 +30,7 @@ import { randomUUID } from "node:crypto";
 const argv = process.argv.slice(2);
 const dash = argv.indexOf("--");
 const opts = dash >= 0 ? argv.slice(0, dash) : argv;
-const prompt = dash >= 0 ? argv.slice(dash + 1).join(" ") : "";
+let prompt = dash >= 0 ? argv.slice(dash + 1).join(" ") : "";
 const has = (w) => opts.includes(w);
 const after = (w) => {
   const i = opts.indexOf(w);
@@ -35,7 +38,7 @@ const after = (w) => {
 };
 const mark = (m) => prompt.includes(`[fake:${m}]`);
 
-const cli = has("-p") ? "claude" : has("exec") ? "codex" : null;
+const cli = has("-p") ? "claude" : has("exec") ? "codex" : opts[0] === "app-server" ? "codex-app" : opts[0] === "acp" ? "agy" : null;
 if (!cli) {
   process.stderr.write("fake-agent-headless: unknown CLI arguments\n");
   process.exit(2);
@@ -44,7 +47,9 @@ if (!cli) {
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 
 // --- MCP 끝점 · 토큰 -------------------------------------------------------
+let acpEndpoint = null;
 function mcpEndpoint() {
+  if (cli === "agy") return acpEndpoint;
   if (cli === "claude") {
     const file = after("--mcp-config");
     if (!file) return null;
@@ -94,12 +99,12 @@ async function tool(ep, name, args) {
 }
 
 // --- 턴 ------------------------------------------------------------------
-const judge = cli === "claude" ? after("--tools") === "Read,Grep,Glob" : opts.includes("read-only") || opts.includes("sandbox_mode='read-only'");
+let judge = cli === "claude" ? after("--tools") === "Read,Grep,Glob" : cli === "codex";
 const resumeId = cli === "claude" ? after("--resume") : has("resume") ? opts[opts.length - 1] : undefined;
 const pinned = cli === "claude" ? resumeId ?? after("--session-id") : resumeId ?? randomUUID();
-const conv = mark("mismatch") ? randomUUID() : pinned;
-const cwd = cli === "codex" && !resumeId ? after("-C") ?? process.cwd() : process.cwd();
-const ep = mcpEndpoint();
+let conv = mark("mismatch") ? randomUUID() : pinned;
+let cwd = cli === "codex" && !resumeId ? after("-C") ?? process.cwd() : process.cwd();
+let ep = mcpEndpoint();
 
 if (cli === "claude") {
   const tools = (after("--tools") ?? "").split(",").filter(Boolean);
@@ -114,7 +119,7 @@ if (cli === "claude") {
     mcp_servers: ep ? [{ name: ep.name, status: "connected" }] : [],
     tools,
   });
-} else {
+} else if (cli === "codex") {
   out({ type: "thread.started", thread_id: conv });
   out({ type: "turn.started" });
 }
@@ -122,7 +127,103 @@ if (cli === "claude") {
 const toolEvent = (name) =>
   cli === "claude"
     ? out({ type: "assistant", message: { content: [{ type: "tool_use", name: `mcp__${ep?.name}__${name}` }] } })
-    : out({ type: "item.completed", item: { type: "mcp_tool_call", tool: name } });
+    : cli === "codex-app"
+      ? out({ method: "item/completed", params: { threadId: conv, item: { type: "mcpToolCall", id: randomUUID(), tool: name, status: "completed" } } })
+      : cli === "agy"
+        ? out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: conv, update: { sessionUpdate: "tool_call", toolCallId: randomUUID(), name: "call_mcp_tool", kind: "execute" } } })
+        : out({ type: "item.completed", item: { type: "mcp_tool_call", tool: name } });
+
+// Codex app-server 한 턴 — 서버(`orchestration/codex_app.rs`)가 짓는 줄에 답한다. stdin 이 닫히면 끝난다.
+async function appServer() {
+  const { createInterface } = await import("node:readline");
+  const rl = createInterface({ input: process.stdin });
+  const sandboxType = { "workspace-write": "workspaceWrite", "danger-full-access": "dangerFullAccess", "read-only": "readOnly" };
+  for await (const line of rl) {
+    let m;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const p = m.params ?? {};
+    if (m.method === "initialize") {
+      out({ id: m.id, result: { userAgent: "aynx/0.177.0 (fake-agent-headless)", codexHome: "", platformOs: process.platform } });
+    } else if (m.method === "thread/start" || m.method === "thread/resume") {
+      conv = mark("mismatch") ? randomUUID() : (p.threadId ?? randomUUID());
+      cwd = p.cwd ?? cwd;
+      out({ id: m.id, result: { thread: { id: conv, cliVersion: "0.177.0" }, model: "fake-headless", approvalPolicy: p.approvalPolicy,
+        approvalsReviewer: p.approvalsReviewer ?? "user", sandbox: { type: sandboxType[p.sandbox] ?? "readOnly" } } });
+    } else if (m.method === "turn/start") {
+      prompt = p.input?.[0]?.text ?? "";
+      out({ id: m.id, result: { turn: { id: "fake-turn", status: "inProgress" } } });
+      out({ method: "turn/started", params: { threadId: conv, turn: { id: "fake-turn" } } });
+      await work().catch((e) => process.stderr.write(`fake-agent-headless: ${String(e?.message ?? e).slice(0, 200)}\n`));
+      if (mark("slow")) await new Promise((r) => setTimeout(r, 20_000));
+      if (mark("fail")) process.exit(1);
+      out({ method: "item/completed", params: { threadId: conv, item: { type: "agentMessage", id: randomUUID(), text: "fake turn finished" } } });
+      out({ method: "turn/completed", params: { threadId: conv, turn: { id: "fake-turn", status: "completed" } } });
+    } else if (m.method === "turn/interrupt") {
+      out({ id: m.id, result: {} });
+      out({ method: "turn/completed", params: { threadId: conv, turn: { id: "fake-turn", status: "interrupted" } } });
+    } else if (m.id !== undefined && m.method) {
+      out({ id: m.id, error: { code: -32601, message: "fake-agent-headless: not handled" } });
+    }
+  }
+}
+
+if (cli === "codex-app") {
+  await appServer();
+  process.exit(0);
+}
+
+// agy ACP 한 턴 — 서버(`orchestration/agy_acp.rs`)가 짓는 줄에 답한다. 판정형 = `set_mode` 의 `default`. stdin 이 닫히면 끝난다.
+async function acp() {
+  const { createInterface } = await import("node:readline");
+  const rl = createInterface({ input: process.stdin });
+  for await (const line of rl) {
+    let m;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const p = m.params ?? {};
+    if (m.method === "initialize") {
+      out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentInfo: { name: "agy", version: "1.5.30" },
+        agentCapabilities: { mcpCapabilities: { http: true }, _meta: { antigravity: { systemPrompt: { append: true } } } } } });
+    } else if (m.method === "session/new" || m.method === "session/resume") {
+      conv = mark("mismatch") ? randomUUID() : (p.sessionId ?? randomUUID());
+      cwd = p.cwd ?? cwd;
+      const s = (p.mcpServers ?? [])[0];
+      if (s?.url) {
+        acpEndpoint = { name: s.name, url: s.url, auth: (s.headers ?? []).find((h) => h.name === "Authorization")?.value ?? "" };
+        ep = acpEndpoint;
+      }
+      out({ jsonrpc: "2.0", id: m.id, result: { sessionId: conv, configOptions: [{ id: "model", currentValue: "fake-headless" }] } });
+    } else if (m.method === "session/set_config_option") {
+      out({ jsonrpc: "2.0", id: m.id, result: {} });
+    } else if (m.method === "session/set_mode") {
+      judge = p.modeId === "default";
+      out({ jsonrpc: "2.0", id: m.id, result: {} });
+    } else if (m.method === "session/prompt") {
+      prompt = p.prompt?.[0]?.text ?? "";
+      await work().catch((e) => process.stderr.write(`fake-agent-headless: ${String(e?.message ?? e).slice(0, 200)}\n`));
+      if (mark("slow")) await new Promise((r) => setTimeout(r, 20_000));
+      if (mark("fail")) process.exit(1);
+      out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: conv, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "fake turn finished" } } } });
+      out({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
+    } else if (m.method === "session/cancel") {
+      // 알림 — 지시 답은 위에서 이미 냈다
+    } else if (m.id !== undefined && m.method) {
+      out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "fake-agent-headless: not handled" } });
+    }
+  }
+}
+
+if (cli === "agy") {
+  await acp();
+  process.exit(0);
+}
 
 async function work() {
   if (mark("mismatch")) return; // 서버가 init 에서 끊는다.

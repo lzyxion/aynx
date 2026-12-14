@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hiddenImageCount, pictureKey, userPictures, isViewKey, linkChips, mergeLatestPage, runningToolIndexes, parseInline, parseMarkdown, prependItems, toolFlag, toolHeadline, unwrapPasted, agentTurnCopies, withoutImagePlaceholders } from "$lib/transcript";
+import { hiddenImageCount, pictureKey, userPictures, isViewKey, linkChips, mergeLatestPage, placeNotes, runningToolIndexes, parseInline, parseMarkdown, prependItems, toolFlag, toolHeadline, unwrapPasted, agentTurnCopies, withoutImagePlaceholders } from "$lib/transcript";
 import type { TranscriptItem } from "$lib/context";
 
 describe("parseInline", () => {
@@ -308,5 +308,41 @@ describe("사람 말 맨 앞의 그림 자리표 떼기(2026-11-14)", () => {
     expect(withoutImagePlaceholders("[Image #x] 글", true)).toBe("[Image #x] 글");
     expect(withoutImagePlaceholders("[Image #1]글", true)).toBe("[Image #1]글");
     expect(withoutImagePlaceholders("[image #1] 글", true)).toBe("[image #1] 글");
+  });
+});
+
+describe("placeNotes (기록 사이 표지)", () => {
+  const it0 = (text: string, at: number | null): TranscriptItem => ({ role: "assistant", text, truncated: false, images: 0, tool: null, at });
+  const rows = (xs: TranscriptItem[]) => xs.map((item, k) => ({ k, item }));
+
+  it("시각이 있으면 그 시각 뒤 마지막 줄 뒤", () => {
+    const p = placeNotes(rows([it0("a", 10), it0("b", 20), it0("c", 30)]), [{ key: "start", at: 15 }, { key: "end", at: 40 }]);
+    expect(p.after.get(0)).toEqual(["start"]);
+    expect(p.tail).toEqual(["end"]);
+    expect(p.head).toEqual([]);
+  });
+
+  it("시각 없는 기록(agy) — 구조 자리(앞 대화 끝 뒤 · 마지막 줄 뒤)", () => {
+    const items = [it0("앞 질문", null), it0("앞 답", null), it0("프로듀서 첫 말", null), it0("프로듀서 끝 말", null)];
+    const earlier = new Set([items[0], items[1]]);
+    const slotStart = (xs: readonly TranscriptItem[]) => {
+      let i = -1;
+      xs.forEach((x, n) => earlier.has(x) && (i = n));
+      return i;
+    };
+    const p = placeNotes(rows(items), [{ key: "start", at: 100, slot: slotStart }, { key: "end", at: 200, slot: (xs) => xs.length - 1 }]);
+    expect(p.after.get(1)).toEqual(["start"]);
+    expect(p.tail).toEqual(["end"]);
+    expect(p.head).toEqual([]);
+  });
+
+  it("시각 없는 기록 · 앞 대화 없음 — 시작 표지는 맨 위", () => {
+    const p = placeNotes(rows([it0("x", null)]), [{ key: "start", at: 1, slot: () => -1 }]);
+    expect(p.head).toEqual(["start"]);
+  });
+
+  it("slot 이 없으면 옛 규칙 그대로(시각 없는 줄은 건너뛰어 맨 위)", () => {
+    const p = placeNotes(rows([it0("x", null), it0("y", null)]), [{ key: "n", at: 1 }]);
+    expect(p.head).toEqual(["n"]);
   });
 });

@@ -8,7 +8,6 @@ import {
   needsHuman,
   noticeText,
   nowPlaying,
-  toolWordKey,
   trackGlyph,
   trackRows,
   type AttemptView,
@@ -212,15 +211,3 @@ describe("프로듀서 끝남 알림", () => {
   });
 });
 
-describe("재생 막대 · 트랙 줄의 도구 낱말(실기 10-31)", () => {
-  it("Codex 항목 종류 넷은 두 언어 사람 낱말, 그 밖(Claude 도구)은 원문", () => {
-    for (const tool of ["command_execution", "file_change", "mcp_tool_call", "web_search"]) {
-      const key = toolWordKey(tool);
-      expect(key, tool).not.toBeNull();
-      expect(translate("ko", key as Key)).not.toBe(key);
-      expect(translate("en", key as Key)).not.toBe(key);
-      expect(translate("ko", key as Key)).not.toContain("_");
-    }
-    expect(toolWordKey("Edit src/log.rs")).toBeNull();
-  });
-});

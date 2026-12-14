@@ -31,11 +31,6 @@ export function toolFlag(tool: TranscriptTool): "denied" | "error" | null {
   return tool.error ? "error" : null;
 }
 
-/** 알약(프로듀서 채팅)에 든 실패한 줄은 기본으로 열린다 — 접히면 까닭(서버 거절 코드 · 오류 글)이 숨는다. 누르면 뒤집힌다 */
-export function pillToolOpen(tool: TranscriptTool | null | undefined, pilled: boolean, toggled: boolean): boolean {
-  return toggled !== (pilled && !!tool && toolFlag(tool) === "error");
-}
-
 /** 사람 말 위의 연결 칩들(타일마다 하나 · 연결 순서). 세션 id 는 없다 — Rust 가 싣지 않는다 */
 export function linkChips(
   link: TranscriptLink | null | undefined,
@@ -91,6 +86,58 @@ export function mergeLatestPage(
     }
   }
   return null;
+}
+
+/** 기록 사이에 끼우는 표지(기록에는 없는 줄) */
+export interface TranscriptNote {
+  key: string;
+  /** ms — 이보다 늦지 않은 마지막 기록 줄 뒤에 선다 */
+  at: number;
+  /** 사람 말풍선 판에 담는다 */
+  user?: boolean;
+  /** 시각 있는 기록 줄이 하나도 없을 때(agy)의 자리 — 이 번째 줄 뒤 · -1 = 맨 위 · `null` = 받은 쪽에 자리가 없다(그리지 않는다) */
+  slot?: (items: readonly TranscriptItem[]) => number | null;
+}
+
+/** MCP 줄의 사람 말(프로듀서 채팅의 Aynx 도구) — `null` 이면 서버 · 도구 이름 그대로. `doing` 은 도는 줄의 글 · `on` 이 거짓인 줄은 원어 그대로 */
+export interface McpWords {
+  server(server: string): string | null;
+  tool(server: string, tool: string, input: string | null): string | null;
+  doing?(server: string, tool: string, input: string | null): string | null;
+  on?(item: TranscriptItem): boolean;
+}
+
+/** 표지 자리 — `after` = 그 줄 열쇠 뒤 · `head` = 맨 위 · `tail` = 마지막 줄 뒤 */
+export function placeNotes(
+  shown: readonly { k: number; item: TranscriptItem }[],
+  notes: readonly TranscriptNote[],
+): { after: Map<number, string[]>; head: string[]; tail: string[] } {
+  const after = new Map<number, string[]>();
+  const head: string[] = [];
+  const tail: string[] = [];
+  if (notes.length === 0) return { after, head, tail };
+  const last = shown.length > 0 ? shown[shown.length - 1].k : null;
+  const timed = shown.some((x) => x.item.at !== null);
+  let plain: TranscriptItem[] | null = null;
+  for (const n of [...notes].sort((a, b) => a.at - b.at)) {
+    let k: number | null = null;
+    if (!timed && n.slot && shown.length > 0) {
+      const i = n.slot((plain ??= shown.map((x) => x.item)));
+      if (i === null) continue;
+      k = i < 0 ? null : shown[Math.min(i, shown.length - 1)].k;
+    } else {
+      for (const x of shown) {
+        const a = x.item.at;
+        if (a === null) continue;
+        if (a <= n.at) k = x.k;
+        else break;
+      }
+    }
+    if (k === null) (shown.length === 0 ? tail : head).push(n.key);
+    else if (k === last) tail.push(n.key);
+    else after.set(k, [...(after.get(k) ?? []), n.key]);
+  }
+  return { after, head, tail };
 }
 
 /** 끝의 도구 줄 묶음만 본다 — 뒤에 말이 이어졌으면 그 앞의 도구는 끝난 것으로 친다(결과 없이 끊긴 호출이 영영 돌지 않게) */

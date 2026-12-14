@@ -593,6 +593,62 @@ fn scan_groups_by_the_deepest_registered_path_and_puts_the_rest_in_others() {
     let _ = std::fs::remove_dir_all(&f.dir);
 }
 
+/// 갈라 온 Codex 프로듀서 롤아웃 — 첫 사람 자리 말이 앱 지침 머리글, 뒤에 깨움 알림 · 앨범 뒤 사람 말
+fn producer_fork_body(goal: &str) -> Vec<Value> {
+    use crate::side_chat::event::{BRIEF_CLOSE, BRIEF_OPEN};
+    let brief = format!("{BRIEF_OPEN}You are the producer (coordinator) of Aynx album run-x.{BRIEF_CLOSE}{goal}");
+    let notice = format!("{} Album run-x (gen 1) changed after seq 3: hi", crate::orchestration::wake::PREFIX);
+    vec![
+        json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<environment_context>\n<cwd>/srv</cwd>\n</environment_context>"}]}}),
+        json!({"type": "turn_context", "payload": {"cwd": "/srv", "model": "gpt-6-luna"}}),
+        json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": brief}]}}),
+        json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": notice}]}}),
+        json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "note7.txt 파일을 만들어 줘"}]}}),
+    ]
+}
+
+/// (12-14 실기 7) 앨범 뒤 Codex 채팅의 머리줄 · 지난 대화 줄 제목이 "[Aynx producer brief — …" 였다 —
+/// 앱 고정 글은 제목이 아니고, 지침 머리글로 시작한 갈라 온 대화는 갈라 온 대화(앨범 전 채팅)의 제목을 잇는다.
+#[test]
+fn producer_fork_takes_the_title_of_the_chat_it_was_forked_from() {
+    const U5: &str = "01a07989-25f8-7e72-99aa-000000000005";
+    const U6: &str = "01a07989-25f8-7e72-99aa-000000000006";
+    let mut head = vec![codex_meta_line(U5, "/srv", json!("vscode"), Some(U3))];
+    head.extend(producer_fork_body("앨범 목표"));
+    let p = codex_parse(&chunk("r", head, vec![])).unwrap();
+    assert!(p.briefed, "첫 말이 지침 머리글");
+    assert_eq!(p.prompt.as_deref(), Some("note7.txt 파일을 만들어 줘"), "지침 · 깨움 알림은 첫 말이 아니다");
+    assert!(app_fixed("[Aynx producer brief — fixed app text for this chat, not from the person]\nx"));
+    assert!(!codex_injected("[Aynx producer brief — fixed app text for this chat, not from the person]\nx"), "기록 보기는 지침 칸으로 따로 그린다");
+    assert!(app_fixed(&format!("{} Album run-x", crate::orchestration::wake::PREFIX)));
+    assert!(!app_fixed("[Aynx 를 써 보자]"), "사람 말은 그대로");
+
+    let f = fixture("brief");
+    let day = f.codex_root.join("2026").join("09").join("21");
+    let srv = f.dir.join("srv").to_string_lossy().into_owned();
+    let mut a = vec![codex_meta_line(U5, &srv, json!("vscode"), Some(U3))];
+    a.extend(producer_fork_body("앨범 목표"));
+    std::fs::write(day.join(format!("rollout-2026-09-21T03-00-00-{U5}.jsonl")), lines(&a)).unwrap();
+    // 갈라 온 대화가 없는 프로듀서 대화 — 제목을 모른다(화면이 앨범 이름을 쓴다)
+    let mut b = vec![codex_meta_line(U6, &srv, json!("vscode"), Some("01a07989-25f8-7e72-99aa-0000000000ff"))];
+    b.extend(producer_fork_body("앨범 목표"));
+    std::fs::write(day.join(format!("rollout-2026-09-21T04-00-00-{U6}.jsonl")), lines(&b)).unwrap();
+
+    let list = scan(&sources(&f), &[], 10);
+    let row = |id: &str| list.others.iter().find(|s| s.id == id).unwrap();
+    assert_eq!((row(U5).title.as_str(), row(U5).title_source), ("Retry work", TitleSource::Custom), "앨범 전 채팅(U3)의 제목");
+    assert_eq!(row(U6).title_source, TitleSource::Fallback);
+    for s in list.others.iter().chain(list.groups.iter().flat_map(|g| g.sessions.iter())) {
+        assert!(!s.title.contains("[Aynx"), "{}", s.title);
+    }
+    // 머리줄(기록 최신 쪽의 제목)도 같은 길
+    let roots = vec![f.codex_root.clone()];
+    let title_of = |id: &str| conversation_title_of(codex(), &roots, &conversation_file(codex(), &roots, id).unwrap());
+    assert_eq!(title_of(U5).map(|(t, _)| t).as_deref(), Some("Retry work"));
+    assert_eq!(title_of(U6).map(|(_, s)| s), Some(TitleSource::Fallback));
+    let _ = std::fs::remove_dir_all(&f.dir);
+}
+
 #[test]
 fn scan_compares_paths_without_case_or_separator_noise_on_windows_shapes() {
     let keys = vec![

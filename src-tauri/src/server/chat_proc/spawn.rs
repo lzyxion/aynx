@@ -34,6 +34,11 @@ impl Spot {
         crate::fs_atomic::write_atomic(&p, body.as_bytes()).map_err(|e| format!("{name}: {e}"))?;
         Ok(p.to_string_lossy().replace('\\', "/"))
     }
+
+    /// 우리가 쓰지 않았지만 프로세스와 함께 지울 파일(정확한 경로) — agy 프로듀서의 `--log-file`.
+    pub(crate) fn track(&mut self, path: PathBuf) {
+        self.files.push(path);
+    }
 }
 
 impl Drop for Spot {

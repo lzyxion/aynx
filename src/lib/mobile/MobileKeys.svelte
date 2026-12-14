@@ -24,9 +24,8 @@
   });
   const target = $derived(activePane && hasSession(activePane.kind) ? activePane.id : null);
 
-  const orchTab = $derived(!!currentWorkspaceTabs().find((x) => x.id === activeTabId())?.orch);
-  /** 칸 · 키가 보이지 않는 CLI 로 새지 않게 — 채팅 모양 AI 타일은 제 입력 칸이 있다 */
-  const hidden = $derived(orchTab || activePane?.kind === "chat");
+  /** 칸 · 키가 보이지 않는 CLI 로 새지 않게 — 채팅 모양 AI 타일 · 프로듀서는 제 입력 칸이 있고 진행 칸은 터미널이 아니다 */
+  const hidden = $derived(activePane?.kind === "chat" || activePane?.kind === "producer" || activePane?.kind === "run");
   $effect(() => {
     if (hidden && stickyCtrl()) setStickyCtrl(false);
   });

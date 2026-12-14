@@ -23,7 +23,6 @@ import { decodeFsDrag, fsDragActive, fsDragEmpty, shellQuoteAll, FS_DRAG_TYPE } 
 import { endTear, foreignTearToken, outsideWindow, pendingTear, TEAR_DRAG_TYPE } from "$lib/tear";
 import { broadcastInput } from "$lib/sync.svelte.js";
 import { tabOfPane } from "$lib/app/tabs.svelte.js";
-import { isOrchTab } from "$lib/orchestration/orch-tab";
 import {
   mergeWebTileInto,
   moveWebTabBeside,
@@ -114,8 +113,7 @@ export class DropController {
     if (this.#h.kindById.get(id) !== "web") return false;
     if (kind !== "webtab") return webPaneDragOn(types, id);
     const handle = webTileHandle(id);
-    const locked = this.#h.boxes.some((b) => b.pane.id === id && isOrchTab(b.tab));
-    return handle !== null && webStripDrop(webTabDrag(), { paneId: id, count: handle.isFull() ? MAX_WEB_TABS : 1, locked }) === "accept";
+    return handle !== null && webStripDrop(webTabDrag(), { paneId: id, count: handle.isFull() ? MAX_WEB_TABS : 1 }) === "accept";
   }
 
   /** 머리줄 도구 자리 강조 — `r` · `o` 는 같은 때의 도구 자리 · 타일 상자(밀려나 있어도 상자 안 좌표는 같다) */
@@ -231,7 +229,6 @@ export class DropController {
       agent: this.#h.boxes.some((b) => b.pane.id === at.id && isAgentPane(b.pane)),
       tabId: at.tabId,
       paneId: at.id,
-      orch: this.#h.boxes.some((b) => b.tab.id === at.tabId && isOrchTab(b.tab)),
     };
     const zone = zoneOf(at.rect, ev.clientX, ev.clientY);
     const plan = dropPlan(
@@ -319,7 +316,6 @@ export class DropController {
           kind: target.kind,
           tabId: target.tabId,
           paneId: target.paneId,
-          orch: this.#h.boxes.some((b) => b.tab.id === target.tabId && isOrchTab(b.tab)),
         },
         target.zone,
       );
@@ -370,7 +366,6 @@ export class DropController {
         kind: target.kind,
         tabId: target.tabId,
         paneId: target.paneId,
-        orch: this.#h.boxes.some((b) => b.tab.id === target.tabId && isOrchTab(b.tab)),
       },
       target.zone,
     );
@@ -428,11 +423,6 @@ export class DropController {
     // 머리줄 안의 제 끌기가 있는 칸(쿼리 타일의 스크립트 탭)은 그 칸의 끌기다
     if (t.closest('[draggable="true"]') !== head) return;
     if (t.closest("button, input, textarea, select, [contenteditable]")) {
-      ev.preventDefault();
-      return;
-    }
-    // 오케스트레이션 탭의 타일은 끌지 않는다 — 배치는 앱이 쥐고, 프로듀서가 탭 · 창 밖으로 나가면 앨범을 못 연다
-    if (isOrchTab(tabOfPane(id))) {
       ev.preventDefault();
       return;
     }

@@ -22,6 +22,21 @@ const GONE = [
   "promotePaneAs",
 ];
 
+/** 4단계에 걷은 새 앨범 화면 길 — Run 을 여는 사람 길은 채팅 타일 `/album`(`producer_tile_album`) 하나 */
+const GONE_NEW_ALBUM = [
+  "producer_album_start",
+  "producer_fork_probe",
+  "orchestration_album_defaults",
+  "forkIntoOrchestration",
+  "openNewAlbum",
+  "finishAlbumDraft",
+  "homeDraft",
+  "album-draft",
+  "orch-home-draft",
+  "NewAlbum.svelte",
+  "VerifyFields",
+];
+
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
@@ -39,6 +54,18 @@ describe("1단계 터미널 프로듀서 길이 남지 않았다(단계 6)", () 
       const s = readFileSync(f, "utf8");
       return GONE.filter((w) => s.includes(w)).map((w) => `${f.slice(SRC.length)}: ${w}`);
     });
+    expect(hits).toEqual([]);
+  });
+});
+
+describe("새 앨범 화면 길이 남지 않았다(4단계)", () => {
+  it("src/ 에 옛 이름이 없다", () => {
+    const hits = sources(SRC)
+      .filter((f) => f !== SELF)
+      .flatMap((f) => {
+        const s = readFileSync(f, "utf8");
+        return GONE_NEW_ALBUM.filter((w) => s.includes(w)).map((w) => `${f.slice(SRC.length)}: ${w}`);
+      });
     expect(hits).toEqual([]);
   });
 });

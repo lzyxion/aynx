@@ -74,6 +74,7 @@
     terminalKeys = false,
     touch = false,
     voice = false,
+    disabled = false,
     edge,
     gauge = null,
     jump = null,
@@ -109,6 +110,8 @@
     touch?: boolean;
     /** 폰 — 빈 칸이면 보내기 자리에 음성 입력(`pane/voice-input`) */
     voice?: boolean;
+    /** 칸까지 끈다(치기도 막는다) — 자리 글이 까닭이다 */
+    disabled?: boolean;
     /** 두 줄 상자만 — 윗변 오른쪽, 선을 끊은 자리에 새기는 글 */
     edge?: Snippet;
     gauge?: ComposerGauge | null;
@@ -291,7 +294,7 @@
   });
 
   function submit(): void {
-    if (!canSend || gate || (busy && !steer)) return;
+    if (disabled || !canSend || gate || (busy && !steer)) return;
     if (onsend(text)) text = "";
   }
 
@@ -468,6 +471,7 @@
         bind:clientWidth={fieldW}
         rows="1"
         {placeholder}
+        {disabled}
         aria-label={t("pane.flip.composer.aria")}
         spellcheck="false"
         autocomplete="off"
@@ -508,7 +512,7 @@
         inputEl?.focus({ preventScroll: true });
       }}><span class="stop-mark" aria-hidden="true"></span></button
     >
-  {:else if micHere}
+  {:else if micHere && !disabled}
     <button
       type="button"
       class="send mic"
@@ -529,7 +533,7 @@
     type="button"
     class="send"
     data-flip-send
-    disabled={!canSend || !!gate}
+    disabled={disabled || !canSend || !!gate}
     title={t("pane.flip.composer.send")}
     aria-label={t("pane.flip.composer.send")}
     onclick={() => {
@@ -849,6 +853,10 @@
   }
 
   /* 좁은 칸에서 둘째 줄이 반쯤 잘려 보이지 않게 */
+  .field:disabled {
+    cursor: default;
+  }
+
   .field::placeholder {
     color: var(--fg-3);
     white-space: nowrap;

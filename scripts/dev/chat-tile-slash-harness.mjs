@@ -412,8 +412,8 @@ await setField("");
 await typeIn("/");
 gm = await slashMenu();
 check("S16 Aynx 줄 설명은 Aynx 문구 — /clear · /effort · /rename", [gm?.descs?.clear, gm?.descs?.effort, gm?.descs?.rename], ["이 자리에 새 채팅", "응답 강도 고르기", "지난 대화 목록에서 이름 바꾸기"]);
-// 셈은 7단계 갈래 표(`chat-tile-slash.ts`) 뒤의 값
-check("S16 빈 질의 — 50줄 · 바닥에 \"N개 더\" 줄(고를 수 없음)", [gm?.rows?.length, gm?.more], [50, "24개 더 있습니다 — 더 쳐서 좁혀 보세요"]);
+// 셈은 7단계 갈래 표(`chat-tile-slash.ts`) 뒤의 값 · 로컬 Claude · Codex 의 `/album` 한 줄 포함(오케스트레이션 3단계)
+check("S16 빈 질의 — 50줄 · 바닥에 \"N개 더\" 줄(고를 수 없음)", [gm?.rows?.length, gm?.more], [50, "25개 더 있습니다 — 더 쳐서 좁혀 보세요"]);
 await ev(`(() => { const s = document.querySelector('[data-chat-tile-slash-menu] [role="listbox"]'); s.scrollTop = s.scrollHeight; return 1; })()`);
 await sleep(200);
 await shot("g-s16-more.png");

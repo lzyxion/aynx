@@ -12,7 +12,9 @@
 //!   아니면 `idle`(비종결). 판정형은 한 턴 — 판정이 있으면 `reported` · 없으면 `exited`. 트리 종료를 확인하지 못하면 `stop-unconfirmed`
 //!   (산 것으로 센다). `stopped` 는 **트리 종료가 확인된 뒤에만**(`stopped_only_after_tree_exit`). `idle` 은 닫는 사건에서 곧바로 닫힌다.
 //! - **작업자 토큰은 턴 단위** — 턴을 띄울 때 뽑고 그 턴의 트리 종료가 확인될 때 거둔다(`idle` 에는 산 토큰이 없다 · 생성 실패면 곧바로).
-//! - 서버는 작업자에게 키도 표준 입력도 보내지 않는다(stdin = NUL) — 지시는 실행 인자(첫 지시 · resume 턴의 지시)뿐이다.
+//! - 서버는 작업자에게 키를 보내지 않는다. 지시는 첫 지시 · resume 턴의 지시뿐이다 — 판정형은 실행 인자(stdin = NUL),
+//!   쓰기형은 stdin 파이프(Claude 첫 user 줄 · Codex app-server `turn/start`)이고 그 stdin 에는 앱이 지은 제어 · 승인 답 줄만 더 든다
+//!   (`server::workers` · `worker_ask` · `codex_app`).
 
 use std::path::Path;
 
@@ -395,7 +397,7 @@ impl Orchestration {
             };
             check_worker_slot(slot)?;
             let cli = role.cli;
-            // Claude 는 서버가 대화 id 를 정한다(`--session-id`), Codex 는 첫 턴의 `thread.started` 가 고정한다.
+            // Claude 는 서버가 대화 id 를 정한다(`--session-id`), Codex 는 첫 턴의 스레드 id(app-server 스레드 답)가 고정한다.
             let session_id = (cli == WorkerCli::Claude).then(|| uuid.clone());
             slot.run.attempts.push(Attempt {
                 id: attempt_id.clone(),
@@ -473,6 +475,7 @@ impl Orchestration {
                 worktree_dir: slot.run.worktree_dir.clone(),
                 base,
                 reuse,
+                start_commit: slot.run.start_commit(),
                 token: token.clone(),
                 stream: spawn::turn_claim_key(&attempt_id, 1),
                 session_id,
@@ -631,8 +634,13 @@ impl Orchestration {
     }
 
     /// 프로세스가 없으므로 곧바로 정한다 — 첫 턴이면 끝 상태(반쯤 만든 worktree 는 남는다), 이어지는 턴이면 `idle`. 그 턴의 토큰은 곧바로 거둔다.
+    /// agy 작업 공간 검사(`agy_workspace` — 설정이 다름 · 시작 커밋에 훅)에 걸린 이어지는 턴은 `idle` + blocked(`agy_denied_blocked` 와 같은 길 — 프로듀서가 깨어 이유를 본다).
+    /// 첫 턴 · 검토자는 이을 대화가 없어 끝 상태이고, 알림의 상세는 그 낱말 하나다(화면이 할 일 문구로 바꾼다).
     pub(crate) fn attempt_spawn_failed(&self, run_id: &str, attempt_id: &str, why: &str) {
         let now = self.now();
+        let ws_word = super::agy_workspace::refusal(why);
+        let agy_ws = ws_word.is_some();
+        let mut blocked_audit = None;
         let (detail, ended, gen) = {
             let mut g = self.lock();
             let Some(slot) = g.runs.get_mut(run_id) else { return };
@@ -655,7 +663,7 @@ impl Orchestration {
                     started_at: now,
                     ended_at: Some(now),
                     outcome: "failed".into(),
-                    reason: Some("spawn-failed".into()),
+                    reason: Some(ws_word.unwrap_or("spawn-failed").into()),
                     exit_code: None,
                     denials: 0,
                     denial_kinds: Vec::new(),
@@ -681,10 +689,39 @@ impl Orchestration {
             let gen = slot.run.gen;
             let detail = attempt_audit(gen, Actor::Server, a);
             let outcome = a.state.as_str();
-            slot.run.bump(now, Actor::Server, "spawn_failed", Some(attempt_id), outcome);
+            let turn = a.turn_no();
             super::review::on_reviewer_ended(slot, attempt_id, now);
-            if !was_stopping {
-                self.raise(slot, "spawn-failed", Some(attempt_id), Some(&short_reason(why)));
+            if agy_ws && resume {
+                // 장부 줄은 `spawn_failed` 대신 `blocked_in` 의 `worker_blocked` 하나 — 깨움 · 알림이 같은 일을 두 번 싣지 않는다
+                let found = why.split_once(':').map_or("", |(_, d)| d.trim());
+                let need = if ws_word == Some(super::agy_workspace::HOOKS_REASON) {
+                    format!(
+                        "Aynx did not start turn {turn}: the repository has Antigravity hooks in the commit the album started from ({found}). \
+A hook can run commands without asking or change a command after a person approved it, so Antigravity artists cannot work in this repository. \
+A person must reject the task or give it to a Claude or Codex artist."
+                    )
+                } else {
+                    let what = if found.starts_with("the check failed") {
+                        format!("Aynx could not compare the Antigravity workspace config in the worktree with the commit the album started from ({found})")
+                    } else {
+                        format!("the Antigravity workspace config in the worktree differs from the commit the album started from ({found})")
+                    };
+                    format!(
+                        "Aynx did not start turn {turn}: {what}. Antigravity runs hooks and MCP servers from .agents, .agent, _agents and _agent \
+folders and from the folders their plugins.json or skills.json point to, without asking. A person must revert those changes in the worktree \
+or reject the task before this artist runs again."
+                    )
+                };
+                let need: String = super::spawn::sanitize_text(&need).chars().take(1024).collect();
+                let key = format!("{attempt_id}:agy-workspace-t{turn}");
+                let (_, audit) = self.blocked_in(slot, attempt_id, &key, "", need);
+                blocked_audit = Some(audit);
+            } else {
+                slot.run.bump(now, Actor::Server, "spawn_failed", Some(attempt_id), outcome);
+                if !was_stopping {
+                    let shown = ws_word.map_or_else(|| short_reason(why), str::to_string);
+                    self.raise(slot, "spawn-failed", Some(attempt_id), Some(&shown));
+                }
             }
             let ended = settle_stopping(slot, now);
             if ended {
@@ -698,6 +735,9 @@ impl Orchestration {
             (detail, ended, gen)
         };
         self.audit("spawn_failed", run_id, detail);
+        if let Some(b) = blocked_audit {
+            self.audit("worker_blocked", run_id, b);
+        }
         if ended {
             self.audit("run_ended", run_id, run_ended_detail(gen));
         }
@@ -772,6 +812,7 @@ impl Orchestration {
                 detail.denials = Some(rec.denials);
             }
             let timeout = ended && rec.outcome == "timeout";
+            let rec_n = rec.n;
             match a.turns.iter_mut().find(|t| t.n == rec.n) {
                 Some(t) => *t = rec,
                 None => a.turns.push(rec),
@@ -780,7 +821,12 @@ impl Orchestration {
                 let over = a.turns.len() - TURNS_KEPT;
                 a.turns.drain(..over);
             }
+            let n = rec_n;
             slot.run.bump(now, Actor::Server, if ended { "turn_ended" } else { "turn_started" }, Some(attempt_id), &outcome);
+            if ended {
+                // 그 턴의 대기 승인은 답할 프로세스가 없다
+                super::worker_ask::expire_turn(slot, attempt_id, n, now);
+            }
             if timeout {
                 self.raise(slot, "turn-timeout", Some(attempt_id), None);
             }
@@ -896,6 +942,12 @@ impl Orchestration {
                 });
             }
             let blocked = state == AttemptState::Idle && a.blocked.is_some();
+            // Codex 작업자가 시작에서 거절된 턴(확인하지 않은 판 · 읽지 못한 사용자 설정 — `codex_app`)은 사람이 고칠 일이다
+            let refused = a
+                .turns
+                .last()
+                .and_then(|t| t.reason.clone())
+                .filter(|r| matches!(r.as_str(), "codex-untested-version" | "codex-config-invalid"));
             let gen = slot.run.gen;
             let detail = attempt_audit(gen, Actor::Server, a);
             slot.run.bump(now, Actor::Server, event, Some(attempt_id), state.as_str());
@@ -910,6 +962,7 @@ impl Orchestration {
                     let kind = if is_reviewer { "reviewer-exited" } else { "worker-exited" };
                     self.raise(slot, kind, Some(attempt_id), None)
                 }
+                AttemptState::Idle if refused.is_some() => self.raise(slot, "spawn-failed", Some(attempt_id), refused.as_deref()),
                 AttemptState::Idle if !blocked => self.raise(slot, "worker-idle", Some(attempt_id), None),
                 _ => {}
             }
@@ -990,7 +1043,7 @@ impl Orchestration {
         }
     }
 
-    pub(crate) fn note_worktree_removed(&self, run_id: &str, path: &str) {
+    pub(crate) fn note_worktree_removed(&self, run_id: &str, path: &str, actor: Actor) {
         let now = self.now();
         let want = super::worktree::wt_key(path);
         let mut g = self.lock();
@@ -1006,7 +1059,7 @@ impl Orchestration {
             if let Some(a) = slot.run.attempts.iter_mut().find(|a| &a.id == id) {
                 a.worktree = None;
             }
-            slot.run.bump(now, Actor::Human, "worktree_removed", Some(id), "removed");
+            slot.run.bump(now, actor, "worktree_removed", Some(id), "removed");
         }
         slot.leftovers.retain(|l| l.get("worktree").and_then(Value::as_str).map(super::worktree::wt_key).as_deref() != Some(want.as_str()));
         if slot.run.state == RunState::Orphaned {

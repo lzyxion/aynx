@@ -4,10 +4,9 @@
  */
 
 import type { TranscriptItem } from "$lib/context";
-import type { Key } from "$lib/i18n/keys";
 import { clipText, keyText, type Tr } from "./text";
 import type { AttemptView, ReportFileView, ReportView, RunDetail, WipFileView } from "./types";
-import { GRADE_KEY, KIND_KEY, TURN_OUTCOME_KEY } from "./worker";
+import { GRADE_KEY, KIND_KEY, TURN_OUTCOME_KEY, turnReasonText } from "./worker";
 import { OUTCOME_KEY, isReviewer } from "./review";
 import { judgeOf, turnRunning, writerOf } from "./album";
 import { effortLabel, modelLabel } from "$lib/model-order";
@@ -68,9 +67,12 @@ export interface LyricLine {
   pending: boolean;
   error: boolean;
   full: string | null;
+  /** 도구 · 거절 줄에만 — 진행 칸이 종류 낱말로 다시 쓴다(`pane-track`) */
+  tool?: string;
+  target?: string;
+  /** 지시 줄에만 — 원문 그대로(진행 칸이 머리표를 걷어 다시 쓴다) */
+  body?: string;
 }
-
-export type LyricFilter = "all" | "tools" | "says";
 
 function flat(text: string, max: number): { short: string; clipped: boolean } {
   return clipText(text, max);
@@ -97,11 +99,12 @@ export function lyricLines(
       const tool = it.tool;
       if (!tool || !tool.name) return;
       const target = `${tool.name} ${tool.summary ?? ""}`.trim();
+      const named = { tool: tool.name, target: (tool.summary ?? "").trim() };
       if (tool.denied) {
-        push({ ...base, kind: "denied", text: tr("orch.lyric.denied", { tool: target }), full: tool.input }, t, 1);
+        push({ ...base, ...named, kind: "denied", text: tr("orch.lyric.denied", { tool: target }), full: tool.input }, t, 1);
         return;
       }
-      push({ ...base, kind: "tool", text: target, pending: tool.output === null && !tool.error, error: tool.error, full: tool.input }, t, 1);
+      push({ ...base, ...named, kind: "tool", text: target, pending: tool.output === null && !tool.error, error: tool.error, full: tool.input }, t, 1);
       return;
     }
     if (it.role === "interrupted") {
@@ -112,7 +115,7 @@ export function lyricLines(
     if (!text) return;
     if (it.role === "user") {
       const c = flat(text, 100);
-      push({ ...base, kind: "prompt", text: tr("orch.lyric.prompt", { text: c.short }), full: c.clipped ? text : null }, t, 1);
+      push({ ...base, kind: "prompt", text: tr("orch.lyric.prompt", { text: c.short }), full: c.clipped ? text : null, body: text }, t, 1);
       return;
     }
     const c = flat(text, 220);
@@ -121,7 +124,7 @@ export function lyricLines(
   for (const turn of a.turns ?? []) {
     push({ key: `t${turn.n}`, kind: "turn", at: turn.startedAt, text: tr("orch.lyric.turnStart", { n: turn.n }), pending: false, error: false, full: null }, turn.startedAt, 0);
     if (typeof turn.endedAt === "number" && turn.outcome !== "running") {
-      const outcome = keyText(TURN_OUTCOME_KEY, turn.outcome, tr) + (turn.reason ? ` · ${turn.reason}` : "");
+      const outcome = keyText(TURN_OUTCOME_KEY, turn.outcome, tr) + (turn.reason ? ` · ${turnReasonText(turn.reason, tr)}` : "");
       const bad = turn.outcome !== "ok";
       push({ key: `e${turn.n}`, kind: "end", at: turn.endedAt, text: tr("orch.lyric.turnEnd", { n: turn.n, outcome }), pending: false, error: bad, full: null }, turn.endedAt, 3);
     }
@@ -150,12 +153,6 @@ export function lyricLines(
   }
   rows.sort((x, y) => x.t - y.t || x.rank - y.rank || x.seq - y.seq);
   return rows.map((r) => r.line);
-}
-
-export function filterLyrics(lines: readonly LyricLine[], f: LyricFilter): LyricLine[] {
-  if (f === "tools") return lines.filter((l) => l.kind === "tool" || l.kind === "denied");
-  if (f === "says") return lines.filter((l) => l.kind === "say" || l.kind === "prompt");
-  return [...lines];
 }
 
 export interface NowDoing {
@@ -198,7 +195,7 @@ export function turnList(a: Pick<AttemptView, "turns">, items: readonly Transcri
       n: turn.n,
       prompt: asked?.text ? clipText(asked.text, 60).short : tr(turn.n <= 1 ? "orch.artist.turn.first" : "orch.artist.turn.next"),
       outcome: turn.outcome,
-      outcomeText: keyText(TURN_OUTCOME_KEY, turn.outcome, tr) + (turn.reason ? ` · ${turn.reason}` : ""),
+      outcomeText: keyText(TURN_OUTCOME_KEY, turn.outcome, tr) + (turn.reason ? ` · ${turnReasonText(turn.reason, tr)}` : ""),
       running,
       bad: !running && turn.outcome !== "ok",
       durationMs: Math.max(0, (typeof turn.endedAt === "number" ? turn.endedAt : now) - turn.startedAt),
@@ -314,9 +311,3 @@ export function artistSubline(a: AttemptView, d: Pick<RunDetail, "roles">, tr: T
 export function lyricStep(index: number, length: number): number {
   return Math.min(4, Math.max(0, length - 1 - index));
 }
-
-export const LYRIC_FILTER_KEY: Record<LyricFilter, Key> = {
-  all: "orch.lyric.filter.all",
-  tools: "orch.lyric.filter.tools",
-  says: "orch.lyric.filter.says",
-};

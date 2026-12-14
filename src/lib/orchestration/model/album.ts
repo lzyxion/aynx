@@ -192,17 +192,6 @@ export interface NowPlaying {
   tool: string | null;
 }
 
-/** Codex 헤드리스 턴의 항목 종류 낱말만 번역한다 — Claude 의 도구(이름 + 대상)는 `null`(원문 그대로) */
-export function toolWordKey(tool: string): Key | null {
-  switch (tool) {
-    case "command_execution": return "orch.bar.tool.command";
-    case "file_change": return "orch.bar.tool.files";
-    case "mcp_tool_call": return "orch.bar.tool.mcp";
-    case "web_search": return "orch.bar.tool.web";
-    default: return null;
-  }
-}
-
 export function nowPlaying(d: RunDetail): NowPlaying | null {
   if (d.state === "orphaned") return null;
   const live = (d.attempts ?? []).filter((a) => turnRunning(a));

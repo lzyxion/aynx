@@ -19,7 +19,6 @@ import {
   closeOwnInstance, dropTakeExpects, expectQueryTiles, homeTabKey, homeTileKey, isOwnInstance, mirrorSource,
 } from "$lib/app/mirror.svelte.js";
 import { currentWorkspaceId, workspaceList } from "$lib/app/workspaces.svelte.js";
-import { openOrchTabForRemote } from "$lib/app/orchestration.svelte.js";
 import { applyFileUiChange } from "$lib/app/panes.svelte.js";
 import { applyTileSwitch } from "$lib/app/tile-switch.svelte.js";
 import { isSwitchRefusal, SWITCH_REFUSAL_KEYS } from "$lib/chat-tile/switch";
@@ -321,11 +320,6 @@ export function applyLayoutRequest(req: LayoutRequest, device: string): string |
       if (req.op === "swapTile") moveTileAt(spec, at.paneId, req.dir);
       else resizeTileAt(spec, at.paneId, req.dir);
       return null;
-    }
-    case "openOrchTab": {
-      const { op: _op, workspace, ...options } = req;
-      const r = openOrchTabForRemote(options, workspace);
-      return r === "ok" ? null : fail(r);
     }
     case "fileUi": {
       const at = tile(req.tile);

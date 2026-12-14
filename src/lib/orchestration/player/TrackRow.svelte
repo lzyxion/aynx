@@ -1,73 +1,42 @@
 <script lang="ts">
-  import { t, locale } from "$lib/i18n/i18n.svelte.js";
-  import {
-    TASK_STATE_KEY,
-    keyText,
-    formatDuration,
-    clipText,
-    shortOid,
-    validAccepted,
-    trackNo,
-    trackStatusIcon,
-    toolWordKey,
-    type AttemptView,
-    type RunDetail,
-    type TrackRow,
-  } from "$lib/orchestration/model";
+  // 진행 칸 트랙 표의 한 줄 — # · 트랙(제목 + 아티스트 · 지금 줄) · 진행(시간 · 턴). 열 폭은 표 머리(`AlbumPane` 의 `.cols`)와 같은 격자다.
+  // 상태는 # 칸 그림 하나(`trackMark`)뿐이고, 지금 줄은 트랙 보기 가사의 마지막 줄과 같은 `trackNow` 에서 온다(부르는 쪽이 넘긴다).
+  import type { Snippet } from "svelte";
+  import { t } from "$lib/i18n/i18n.svelte.js";
+  import UiIcon from "$lib/UiIcon.svelte";
+  import { formatDuration, trackNo, type AttemptView, type TrackRow } from "$lib/orchestration/model";
+  import type { TrackMark, TrackNow } from "../pane-track";
   import { artistOf } from "../artists";
   import type { ArtistProfile } from "../artist-form";
   import EqBars from "../EqBars.svelte";
-  import StatusIcon from "../StatusIcon.svelte";
   import ArtistAvatar from "./ArtistAvatar.svelte";
 
   let {
     row,
-    detail,
-    busy,
+    now,
+    mark,
     ontoggle,
-    onverify,
-    onpermissions,
     onartist,
     profiles = [],
+    below,
   }: {
     row: TrackRow;
+    now: TrackNow;
+    mark: TrackMark;
     profiles?: readonly ArtistProfile[];
-    detail: RunDetail;
-    busy: boolean;
     ontoggle: () => void;
-    onverify: () => void;
-    onpermissions: () => void;
     onartist: (attemptId: string) => void;
+    /** 줄 바로 아래(줄을 누르는 자리 밖) — 그 트랙의 승인 요청 카드 */
+    below?: Snippet;
   } = $props();
 
-  const statusText = $derived(row.statusKey ? t(row.statusKey, { n: row.turnNo }) : keyText(TASK_STATE_KEY, row.task.state, t));
-  const label = $derived(`${trackNo(row.no)} · ${statusText}`);
+  const label = $derived(`${trackNo(row.no)} · ${now.text}`);
   const profileOf = (a: AttemptView) => (a.roleId ? profiles.find((p) => p.id === a.roleId) ?? null : null);
   const nameOf = (a: AttemptView) => profileOf(a)?.name || a.roleName?.trim() || artistOf(a.cli).name;
-  const writer = $derived(row.writer ? { name: nameOf(row.writer), profile: profileOf(row.writer) } : null);
-  const judge = $derived(row.judge ? { name: nameOf(row.judge), profile: profileOf(row.judge) } : null);
-  const acc = $derived(validAccepted(detail, row.task.id));
-  const icon = $derived(trackStatusIcon(row));
-
-  /** 아티스트 이름 뒤 그때의 사실 한 마디 — 지어내지 않는다 · 서버 칸만 */
-  const subline = $derived.by(() => {
-    const parts: string[] = [];
-    if (row.need === "blocked" && row.blockedNeed) {
-      parts.push(t("orch.track.sub.blocked", { need: clipText(row.blockedNeed, 80).short }));
-    } else if (row.need === "verify") {
-      parts.push(t("orch.track.sub.verify", { command: clipText(detail.verify?.command ?? "", 40).short }));
-    } else if (row.glyph === "playing") {
-      if (row.lastTool) { const k = toolWordKey(row.lastTool); parts.push(k ? t(k) : row.lastTool); }
-    } else if (acc) {
-      parts.push(acc.integrationCommit ? t("orch.track.sub.integrated", { oid: shortOid(acc.integrationCommit) }) : t("orch.track.sub.accepted"));
-    }
-    return parts.join(" · ");
-  });
-
-  function subjectParticle(name: string): string {
-    const code = name.trim().charCodeAt(name.trim().length - 1);
-    return code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 !== 0 ? "이" : "가";
-  }
+  const done = $derived(mark === "done");
+  const quiet = $derived(mark === "cancel" || done);
+  /** ♪ 는 도는 · 사람이 볼 지금 줄에만 */
+  const lyric = $derived(now.tone === "run" || now.tone === "warn");
 
   function pick(e: Event, id: string): void {
     e.stopPropagation();
@@ -83,280 +52,100 @@
   }
 </script>
 
-<li class="track" data-tone={row.tone} data-track={row.task.id} data-track-no={row.no} data-track-glyph={row.glyph}>
-  <div class="head" role="button" tabindex="0" onclick={ontoggle} onkeydown={onKey}>
+<li class="track" data-tone={now.tone} data-track={row.task.id} data-track-no={row.no} data-track-mark={mark}>
+  <div class="head" role="button" tabindex="0" title={row.task.goal || row.task.title} onclick={ontoggle} onkeydown={onKey}>
     <span class="no" title={label} aria-label={label}>
-      {#if row.glyph === "playing"}
+      {#if mark === "play"}
         <EqBars state="playing" size={14} />
-      {:else if row.glyph === "reviewing"}
+      {:else if mark === "review"}
         <EqBars state="reviewing" size={14} />
-      {:else if row.glyph === "attention"}
-        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect></svg>
-      {:else if row.glyph === "waiting"}
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+      {:else if mark === "need"}
+        <span class="bang" aria-hidden="true">!</span>
+      {:else if mark === "done"}
+        <UiIcon name="check" size={18} />
+      {:else if mark === "halt"}
+        <UiIcon name="pause" size={17} />
+      {:else if mark === "cancel"}
+        <UiIcon name="close" size={16} />
       {:else}
         <span class="num" aria-hidden="true">{row.no}</span>
       {/if}
     </span>
 
     <span class="main">
-      <span class="title" title={row.task.goal || row.task.title}>{row.task.title}</span>
+      <span class="title" class:quiet={mark === "cancel"}>{row.task.title}</span>
       <span class="sub">
-        {#if writer || judge}
+        {#if row.writer || row.judge}
           <span class="faces">
-            {#if row.writer && !row.judge}{@const id = row.writer.id}<button type="button" class="face-btn" data-track-artist={id} aria-label={t("orch.track.artist.open", { name: writer?.name ?? "" })}
-                onclick={(e) => pick(e, id)}><ArtistAvatar cli={row.writer.cli} profile={writer?.profile} size={20} dim={row.tone === "done" || row.tone === "faint"} /></button
+            {#if row.writer}{@const w = row.writer}<button type="button" class="face-btn" data-track-artist={w.id} aria-label={t("orch.track.artist.open", { name: nameOf(w) })}
+                onclick={(e) => pick(e, w.id)}><ArtistAvatar cli={w.cli} profile={profileOf(w)} size={18} dim={quiet} /></button
               >{/if}
-            {#if row.judge}{@const id = row.judge.id}<button type="button" class="face-btn judge-face" data-track-artist={id} aria-label={t("orch.track.artist.open", { name: judge?.name ?? "" })}
-                onclick={(e) => pick(e, id)}><ArtistAvatar cli={row.judge.cli} profile={judge?.profile} size={20} /></button
+            {#if row.judge}{@const j = row.judge}<button type="button" class="face-btn" data-track-artist={j.id} aria-label={t("orch.track.artist.open", { name: nameOf(j) })}
+                onclick={(e) => pick(e, j.id)}><ArtistAvatar cli={j.cli} profile={profileOf(j)} size={18} /></button
               >{/if}
           </span>
         {/if}
         <span class="sub-text">
-          {#if judge && row.judge}{@const id = row.judge.id}<button type="button" class="who"
-              title={t("orch.track.artist.open", { name: judge.name })} onclick={(e) => pick(e, id)}
-              >{t("orch.track.sub.listening", { who: locale() === "ko" ? `${judge.name}${subjectParticle(judge.name)}` : judge.name })}</button
-            >{:else if writer && row.writer}{@const id = row.writer.id}<button type="button" class="who" title={t("orch.track.artist.open", { name: writer.name })}
-              onclick={(e) => pick(e, id)}>{writer.name}</button
-            >{#if subline}<span class="rest">{` · ${subline}`}</span>{/if}{/if}
-          {#if !writer && !judge}<span class="none">{t("orch.track.noArtist")}</span>{/if}
+          {#if row.writer}<span class="who">{nameOf(row.writer)}</span>{" · "}{/if}<span class="now" data-track-now={now.tone}>{#if lyric}{"♪ "}{/if}{now.text}</span>
         </span>
       </span>
     </span>
 
-    <span class="status" data-track-status-icon={icon}>
-      <StatusIcon {icon} />
-      {#if row.gate === "verify" && detail.state !== "orphaned"}
-        <button type="button" class="gate" data-track-gate="verify" disabled={busy}
-          onclick={(e) => {
-            e.stopPropagation();
-            onverify();
-          }}>{t("orch.verify.approve")}</button>
-      {:else if row.gate === "permissions"}
-        <button type="button" class="gate warn" data-track-gate="permissions"
-          onclick={(e) => {
-            e.stopPropagation();
-            onpermissions();
-          }}>{t("orch.perm.title")}</button>
-      {:else}
-        <span class="status-text">{statusText}</span>
-      {/if}
+    <span class="prog" data-track-progress>
+      <span class="time">{row.timeMs === null ? "–" : formatDuration(row.timeMs)}</span>
+      {#if row.turnNo > 0}<span class="turn" data-track-turn={row.turnNo}>{t("orch.turn.no", { n: row.turnNo })}</span>{/if}
     </span>
-
-    <span class="progress" title={statusText} aria-hidden="true"><span class="fill" style:width="{Math.round(row.progress * 100)}%"></span></span>
-
-    <span class="time">{row.timeMs === null ? "—" : formatDuration(row.timeMs)}</span>
   </div>
-
+  {#if below}<div class="below">{@render below()}</div>{/if}
 </li>
 
 <style>
-  .track {
-    list-style: none;
-    border-radius: var(--radius-md, 12px);
-  }
+  .track { list-style: none; border-radius: 12px; }
   .head {
     display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) 150px 160px 60px;
+    grid-template-columns: 28px minmax(0, 1fr) 52px;
     align-items: center;
-    gap: var(--space-3, 12px);
-    padding: 10px 12px;
-    border-radius: var(--radius-md, 12px);
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: var(--m3-surface-container, var(--surface-hover));
     cursor: pointer;
     outline: none;
   }
-  .head:hover {
-    background: var(--state-hover, var(--surface-hover));
-  }
-  .head:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--focus-ring, var(--accent));
-  }
-  .track[data-tone="playing"] > .head {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-  }
-  .track[data-tone="playing"] .title {
-    color: var(--accent);
-  }
-  .track[data-tone="attention"] > .head {
-    background: color-mix(in srgb, var(--warn) 14%, transparent);
-  }
-  .no {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 18px;
-    justify-self: center;
-    color: var(--fg-3);
-  }
-  .track[data-tone="attention"] .no {
-    color: var(--warn);
-  }
-  .track[data-tone="waiting"] .no {
-    color: var(--accent);
-  }
-  .num {
-    font-family: var(--font-mono);
-    font-size: var(--t-sm);
-  }
-  .main {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .title {
-    font-weight: 700;
-    color: var(--fg-1);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .track[data-tone="done"] .title,
-  .track[data-tone="faint"] .title {
-    color: var(--fg-2);
-  }
-  .track[data-tone="faint"] .title {
-    text-decoration: line-through;
-  }
-  .sub {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    font-size: 12px;
-    color: var(--fg-2);
-  }
-  .faces {
-    display: inline-flex;
-    flex: 0 0 auto;
-    --album-bg: var(--m3-surface-container-low, var(--bg-panel));
-  }
-  .face-btn,
-  .who {
-    font: inherit;
-    border: 0;
-    padding: 0;
-    background: none;
-    cursor: pointer;
-  }
-  .face-btn {
-    display: inline-flex;
-    border-radius: 50%;
-  }
-  .who:hover {
-    text-decoration: underline;
-  }
-  .face-btn:focus-visible,
-  .who:focus-visible {
-    outline: 2px solid var(--focus-ring, var(--accent));
-    outline-offset: 1px;
-  }
-  .sub-text {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .who {
-    color: inherit;
-  }
-  .none {
-    color: var(--fg-3);
-  }
-  .status {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-  }
-  .status-text {
-    display: block;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .track[data-tone="playing"] .status-text {
-    color: var(--accent);
-  }
-  .track[data-tone="reviewing"] .status-text {
-    color: var(--tertiary, var(--fg-2));
-  }
-  .track[data-tone="done"] .status-text {
-    color: var(--ok);
-  }
-  .track[data-tone="waiting"] .status-text {
-    color: var(--accent);
-  }
-  .track[data-tone="attention"] .status-text {
-    color: var(--warn);
-  }
-  .gate {
-    font: inherit;
-    font-size: var(--t-xs);
-    font-weight: 700;
-    border: 0;
-    border-radius: 999px;
-    padding: 5px 12px;
-    cursor: pointer;
-    background: var(--accent);
-    color: var(--on-accent);
-    white-space: nowrap;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .gate.warn {
-    background: var(--warn);
-    color: var(--bg);
-  }
-  .gate:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .progress {
-    position: relative;
-    height: 4px;
-    border-radius: 999px;
-    background: var(--control-track, var(--line));
-    overflow: hidden;
-  }
-  .fill {
-    position: absolute;
-    inset: 0 auto 0 0;
-    border-radius: 999px;
-    background: var(--fg-3);
-  }
-  .track[data-tone="playing"] .fill,
-  .track[data-tone="waiting"] .fill {
-    background: var(--accent);
-  }
-  .track[data-tone="reviewing"] .fill {
-    background: var(--tertiary, var(--accent));
-  }
-  .track[data-tone="attention"] .fill {
-    background: var(--warn);
-  }
-  .track[data-tone="done"] .fill {
-    background: var(--ok);
-  }
-  .time {
-    text-align: right;
-    font-family: var(--font-mono);
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-    font-variant-numeric: tabular-nums;
-  }
-  /* 판 `.board` 가 크기 컨테이너 — 열 머리와 같은 문턱 */
-  @container (max-width: 640px) {
-    .head {
-      grid-template-columns: 28px minmax(0, 1fr) 110px 48px;
-    }
-    .progress {
-      display: none;
-    }
+  .head:hover { background: var(--control-bg-hover, var(--surface-hover)); }
+  .head:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring, var(--accent)); }
+  .track[data-track-mark="play"] > .head, .track[data-track-mark="review"] > .head { background: color-mix(in srgb, var(--accent) 14%, var(--m3-surface-container, transparent)); }
+  /* 사람만 풀 일 — 줄 바탕과 지금 줄 글이 주황 */
+  .track[data-tone="warn"] > .head { background: color-mix(in srgb, var(--warn) 18%, var(--m3-surface-container, transparent)); }
+  .track[data-track-mark="cancel"] > .head { background: transparent; }
+  .no { display: flex; align-items: center; justify-content: center; height: 18px; color: var(--fg-3); }
+  .track[data-track-mark="play"] .no { color: var(--accent); }
+  .track[data-track-mark="review"] .no { color: var(--tertiary, var(--accent)); }
+  .track[data-track-mark="need"] .no { color: var(--warn); }
+  .track[data-track-mark="done"] .no { color: var(--ok); }
+  .bang { font-weight: 900; font-size: 15px; line-height: 1; }
+  .num { font-family: var(--font-mono); font-size: var(--t-sm); }
+  .main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .title { font-weight: 700; font-size: 13px; color: var(--fg-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title.quiet { color: var(--fg-3); }
+  .sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; color: var(--fg-2); }
+  .faces { display: inline-flex; flex: 0 0 auto; gap: 2px; }
+  .face-btn { display: inline-flex; font: inherit; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 50%; }
+  .face-btn:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+  .sub-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now { color: var(--fg-3); }
+  .track[data-tone="run"] .now { color: var(--accent); }
+  .track[data-tone="warn"] .now { color: var(--warn); font-weight: 700; }
+  .track[data-tone="ok"] .now { color: var(--ok); }
+  .prog { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-variant-numeric: tabular-nums; }
+  .time { font-family: var(--font-mono); font-size: 12px; color: var(--fg-1); }
+  .turn { font-size: 11px; color: var(--fg-3); white-space: nowrap; }
+  .below { padding: 2px 0 6px 40px; }
+  .below :global(.ask) { margin: 0; }
+  /* 진행 칸(`.pane`)이 크기 컨테이너 — 표 머리와 같은 문턱 */
+  @container (max-width: 460px) {
+    .head { grid-template-columns: 24px minmax(0, 1fr); }
+    .prog { display: none; }
+    .below { padding-left: 0; }
   }
 </style>

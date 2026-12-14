@@ -721,6 +721,7 @@ fn argv_with(cli: WorkerCli, model_args: &[String], append: Option<&str>) -> Vec
         append_file: if cli == WorkerCli::Claude { append } else { None },
         developer_instructions: None,
         prompt: "[Aynx · reviewer att-1 · Task task-1]\nreview",
+        perm: Default::default(),
     })
 }
 
@@ -767,6 +768,8 @@ fn reviewer_argv_fixed_codex() {
         "C:/bin/x.exe",
         "-a",
         "never",
+        "-c",
+        "approval_policy='never'",
         "exec",
         "--json",
         "-s",
@@ -787,7 +790,7 @@ fn reviewer_argv_fixed_codex() {
     ];
     // 작업자 길(`spawn::worker_argv` 의 codex_extra)과 같은 덧붙임이다.
     let shared: Vec<&str> = extra.iter().map(String::as_str).collect();
-    assert_eq!(&expected[14..], shared.as_slice());
+    assert_eq!(&expected[16..], shared.as_slice());
     expected.extend([
         "-c",
         "mcp_servers.aynx-sessions-dev.url='http://127.0.0.1:5555/mcp'",
@@ -864,7 +867,7 @@ fn reviewer_argv_is_non_interactive() {
     }
     assert!(pos(&x, "--") > pos(&x, "-C"));
     assert!(reviewer_args_label(WorkerCli::Claude).starts_with("claude -p --output-format stream-json "));
-    assert!(reviewer_args_label(WorkerCli::Codex).starts_with("codex -a never exec --json -s read-only --ignore-user-config"));
+    assert!(reviewer_args_label(WorkerCli::Codex).starts_with("codex -a never -c approval_policy='never' exec --json -s read-only --ignore-user-config"));
 }
 
 // ---------------------------------------------------------------------------

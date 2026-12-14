@@ -278,10 +278,6 @@ describe("dropPlan — 판정 표", () => {
       expect(dropPlan({ kind: "webtab", foreign: false }, on("ssh"), "left").accept).toBe(false);
     });
 
-    it("오케스트레이션 탭은 받지 않는다", () => {
-      expect(dropPlan(drag, { ...on("ssh"), orch: true }, "left").outcome).toBe("none");
-    });
-
     it("시작 타일은 상자 전체 미리보기", () => {
       expect(dropPlan(drag, on("start"), "left").preview).toBe("all");
     });

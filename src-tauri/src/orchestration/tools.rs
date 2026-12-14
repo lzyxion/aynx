@@ -159,7 +159,7 @@ Refused: accept-rule-unmet {unmet, hint}, review-pending (wait_run until=reviewe
         }),
         json!({
             "name": "spawn_worker",
-            "description": "Starts a role (id from get_run roles) for a task, headless: nobody answers prompts — denied work comes back as blocked. write: a worker in a new worktree from the integration head (reuseWorktreeOf: an earlier clean attempt; on a conflict task, a resolver). judge: reviews the current report read-only, one turn. Then wait_run. \
+            "description": "Starts a role (id from get_run roles) for a task, headless: actions outside its scope wait for the person supervising the run to approve or decline them — declined work comes back as blocked. write: a worker in a new worktree from the integration head (reuseWorktreeOf: an earlier clean attempt; on a conflict task, a resolver). judge: reviews the current report read-only, one turn. Then wait_run. \
 Refused: repo-changed (tell the person, do not retry), task-busy, rework-limit, worker-limit.",
             "inputSchema": {
                 "type": "object",
@@ -262,7 +262,7 @@ pub(crate) fn worker_tool_schemas() -> Vec<Value> {
         json!({
             "name": "report_done",
             "description": "Reports how your task went — call it before you end your turn. outcome success or failure is your final report (once — the app records the worktree's HEAD commit, whether it has uncommitted changes and the changed files itself; commit with commit_changes first). \
-    outcome **blocked** is not final: use it when something you need was denied (a command, network access, a folder) — say exactly what in summary/notes and do not revert your changes. Your attempt stays open with your work in the worktree; the coordinator tells a person and resumes you in this same conversation once it is allowed (you may commit and report again then). \
+    outcome **blocked** is not final: use it when something you need was denied (a command, network access, a folder — a person declined it, or it is outside your scope) — say exactly what in summary/notes and do not revert your changes. Your attempt stays open with your work in the worktree; the coordinator tells a person and resumes you in this same conversation once it is allowed (you may commit and report again then). \
     A success report with uncommitted changes cannot be accepted, nor one whose worktree left its branch or whose HEAD does not descend from the task's base (mismatch). noChanges: true means your branch has no new commit and nothing changed. A report is not an acceptance — the coordinator or a person reviews it. \
     If you resolve an integration conflict, a success report must list every conflicting file in resolved [{path, how}] (unresolved-conflicts otherwise) and the reported commit must have no conflict markers left in them (conflict-markers-left) — both refusals record nothing: fix it and call report_done again. \
     Refused with already-reported (you already reported success or failure — retry with the same requestId to read the first result) or stale-attempt (a newer worker owns the task). After report_done, end your turn. \

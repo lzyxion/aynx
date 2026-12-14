@@ -3,11 +3,13 @@ import { buildRows, type CommitGraph, type GraphBranch, type GraphCommit, type G
 import { translate } from "$lib/i18n/dict";
 import type { Key } from "$lib/i18n/keys";
 import {
+  albumBranchFate,
   albumBranches,
   albumGraph,
   albumRowPicked,
   CLEANUP_REF_KEY,
   cleanupCount,
+  cleanupBranchCounts,
   cleanupFootText,
   cleanupGroups,
   cleanupRefShort,
@@ -106,13 +108,29 @@ describe("바닥 문장 · 개수", () => {
     expect(foot([], [])).toBe("고른 것이 없습니다");
     expect(foot(["a"], [])).toBe("작업 폴더 1개를 지웁니다");
     expect(foot(["a", "b"], ["r"])).toBe("작업 폴더 2개를 지웁니다 · 복구용 기록 1개");
-    expect(foot(["a"], ["r", "s"], true)).toBe("작업 폴더 1개를 지웁니다 · 복구용 기록 2개 · 브랜치 포함");
+    expect(foot(["a"], ["r", "s"], true)).toBe("작업 폴더 1개를 지웁니다 · 복구용 기록 2개");
     expect(foot([], ["r"])).toBe("복구용 기록 1개를 지웁니다");
   });
 
   it("브랜치는 작업 폴더를 지울 때만 함께 지워진다", () => {
     expect(foot([], [], true)).toBe("고른 것이 없습니다");
     expect(foot([], ["r"], true)).toBe("복구용 기록 1개를 지웁니다");
+  });
+
+  it("브랜치는 실제로 지워질 수만 — 0 이면 적지 않고, 통합 안 된 것은 남는 수로", () => {
+    const rows = [
+      { path: "a", branch: "orch-a", branchDeletes: true },
+      { path: "b", branch: "orch-b", branchDeletes: false },
+      { path: "c", branch: null },
+    ];
+    const f = (worktrees: string[], branches: boolean) => cleanupFootText({ worktrees, refs: [], branches }, tr, rows);
+    expect(f(["b"], true)).toBe("작업 폴더 1개를 지웁니다");
+    expect(f(["a", "b", "c"], true)).toBe("작업 폴더 3개를 지웁니다 · 트랙 브랜치 1개");
+    expect(f(["a"], false)).toBe("작업 폴더 1개를 지웁니다");
+    expect(cleanupBranchCounts(rows, { worktrees: ["a", "b", "c"], branches: true })).toEqual({ gone: 1, kept: 1 });
+    expect(cleanupBranchCounts(rows, { worktrees: ["a", "b"], branches: false })).toEqual({ gone: 0, kept: 0 });
+    expect(tr("orch.cleanup.deleteBranches.kept", { n: 1 })).toBe("통합되지 않은 트랙 브랜치 1개는 되찾기용으로 남습니다.");
+    expect(trEn("orch.cleanup.foot.plusBranches", { n: 2 })).toBe(" · 2 track branch(es)");
   });
 
   it("n = 작업 폴더 + 복구용 기록", () => {
@@ -284,6 +302,24 @@ describe("고른 작업 폴더 표시", () => {
     const on = pickedScope(list, ["C:\\repo-wt\\d"]);
     expect(on.branches.size).toBe(0);
     expect(on.paths).toEqual(["C:\\repo-wt\\d"]);
+  });
+
+  it("취소선 · 지움은 실제로 지울 브랜치에만 — 남는 브랜치는 '브랜치 남음'(2026-12-14 실기 7)", () => {
+    const rowsDel = [
+      wt("C:\\repo-wt\\a", { branch: "orch-a", branchDeletes: false }),
+      wt("C:\\repo-wt\\b", { branch: "orch-b", branchDeletes: true }),
+    ];
+    const picked = ["C:\\repo-wt\\a", "C:\\repo-wt\\b"];
+    const off = pickedScope(rowsDel, picked, false);
+    expect(albumBranchFate(row("c:b:orch-a:a2"), off)).toBe("kept");
+    const on = pickedScope(rowsDel, picked, true);
+    expect(albumBranchFate(row("c:b:orch-a:a2"), on)).toBe("kept");
+    expect([...on.gone]).toEqual(["orch-b"]);
+    expect(albumBranchFate({ ...row("c:b:orch-a:a2"), branch: "orch-b" }, on)).toBe("gone");
+    // 고르지 않은 줄 · main 은 표시 없음
+    expect(albumBranchFate(row("c:b:orch-a:a2"), pickedScope(rowsDel, [], true))).toBe(null);
+    expect(albumBranchFate(row("m:m7"), on)).toBe(null);
+    expect(tr("orch.cleanup.graph.kept")).toBe("브랜치 남음");
   });
 });
 

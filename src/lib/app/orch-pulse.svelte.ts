@@ -1,5 +1,5 @@
 // 상태만 쥔다 — 무거운 앱 모듈을 부르면 이것을 부르는 아이콘 부품에서 순환이 생긴다.
-import { albumPulse, dockPulse, type DockPulse, type Pulse, type RunSummary } from "$lib/orchestration/model";
+import { albumPulse, type Pulse, type RunSummary } from "$lib/orchestration/model";
 
 let list = $state<readonly RunSummary[]>([]);
 
@@ -17,7 +17,7 @@ export function runSummaryOf(runId: string | null | undefined): RunSummary | nul
   return runId ? (list.find((r) => r.runId === runId) ?? null) : null;
 }
 
-/** 런처 독 칸 — 산 앨범 수 · 배지 색(로고는 늘 헤드폰) */
-export function dockRunPulse(): DockPulse {
-  return dockPulse(list);
+/** 지난 대화 목록의 앨범 표식이 읽는다 */
+export function runSummaries(): readonly RunSummary[] {
+  return list;
 }

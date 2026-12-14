@@ -40,6 +40,7 @@ const SECTION_FILE: Record<SettingsSectionId, string> = {
   templates: "TemplatesSection",
   triggers: "TriggersSection",
   ai: "McpSection",
+  artists: "ArtistsSection",
   mcp: "McpManager",
   instructions: "InstructionsSection",
   automation: "AutomationSection",
@@ -80,7 +81,7 @@ describe("설정 색인", () => {
     expect(groups).toEqual([
       ["theme", "general", "keys"],
       ["terminal", "snippets", "triggers", "templates"],
-      ["ai", "mcp", "instructions", "automation", "notifications"],
+      ["ai", "artists", "mcp", "instructions", "automation", "notifications"],
       ["credentials", "remote"],
     ]);
     // 첫 칸 위에는 선을 긋지 않는다 · 설정을 처음 열면 첫 칸(테마)이다

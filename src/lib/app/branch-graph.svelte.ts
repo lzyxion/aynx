@@ -38,16 +38,20 @@ export type FilesRead<T> = { state: "ok"; files: T } | { state: "offline" } | { 
 
 const messageOf = (e: unknown) => stripReason(e instanceof Error ? e.message : String(e));
 
-/** 호스트 · 경로만 본다 — 앨범 그래프는 프로젝트로 등록되지 않은 저장소도 읽는다 */
-export async function readCommitGraph(p: Pick<Project, "host" | "path">, mainLimit: number): Promise<GraphRead> {
+/** 앨범 그래프의 읽을 범위 — 범위 밖 브랜치는 판정하지 않고 그래프에서도 빠진다(서버 `GraphScope`) */
+export type GraphScope = { branches: readonly string[]; worktrees: readonly string[] };
+
+/** 호스트 · 경로만 본다 — 앨범 그래프는 프로젝트로 등록되지 않은 저장소도 읽는다. `scope` 가 없으면 전체 */
+export async function readCommitGraph(p: Pick<Project, "host" | "path">, mainLimit: number, scope?: GraphScope): Promise<GraphRead> {
+  const only = scope ? { onlyBranches: scope.branches, onlyWorktrees: scope.worktrees } : {};
   try {
     let raw: unknown;
     if (isRemote(p)) {
       const id = liveSessionFor(p.host);
       if (id === null) return { state: "offline" };
-      raw = await invoke<unknown>("ssh_git_commit_graph", { id, repo: p.path, mainLimit });
+      raw = await invoke<unknown>("ssh_git_commit_graph", { id, repo: p.path, mainLimit, ...only });
     } else {
-      raw = await invoke<unknown>("git_commit_graph", { repo: p.path, mainLimit });
+      raw = await invoke<unknown>("git_commit_graph", { repo: p.path, mainLimit, ...only });
     }
     const graph = parseCommitGraph(raw);
     return graph ? { state: "ok", graph } : { state: "error", message: t("app.branches.error.shape") };

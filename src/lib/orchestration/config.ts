@@ -1,6 +1,14 @@
 import type { Key } from "$lib/i18n/keys";
 const MODEL_MAX = 64;
-export type RoleCli = "claude" | "codex";
+/** `agy` = Antigravity(실험) — 기본 아티스트 씨앗에는 없고 전체 접근 등급을 쓸 수 없다(서버 `album::pick_role`) */
+export type RoleCli = "claude" | "codex" | "agy";
+/** 프로듀서(`/album` 을 받는 채팅) — 로컬 채팅 타일의 셋 모두(agy 는 서버가 앱 에이전트로 띄운다) */
+export type ProducerCli = RoleCli;
+
+/** 명세 · 기록의 CLI 글을 프로듀서 CLI 로 — 모르는 값은 Claude */
+export function producerCliOf(v: string | null | undefined): ProducerCli {
+  return v === "codex" ? "codex" : v === "agy" ? "agy" : "claude";
+}
 export type LimitKey = "maxConcurrentWorkers" | "maxTotalWorkers" | "coordinationMinutes" | "turnMinutes" | "maxReviews";
 export const LIMITS: readonly { key: LimitKey; default: number; max: number; label: Key }[] = [
   { key: "maxConcurrentWorkers", default: 3, max: 3, label: "orch.config.limit.concurrent" },
@@ -10,16 +18,18 @@ export const LIMITS: readonly { key: LimitKey; default: number; max: number; lab
   { key: "maxReviews", default: 6, max: 20, label: "orch.config.limit.reviews" },
 ];
 
-/** 빈 값 = 에이전트 기본값 — Claude `--effort`, Codex `model_reasoning_effort` */
+/** 빈 값 = 에이전트 기본값 — Claude `--effort`, Codex `model_reasoning_effort`, agy `thought_level` */
 export const EFFORTS: Record<RoleCli, readonly string[]> = {
   claude: ["", "low", "medium", "high", "xhigh", "max"],
   codex: ["", "low", "medium", "high", "xhigh"],
+  agy: ["", "low", "medium", "high", "xhigh"],
 };
 
 /** 설치 계정에서 실측된 것만 — Claude 별칭은 등급 순(`model-order.ts`) */
 export const MODEL_SUGGESTIONS: Record<RoleCli, readonly string[]> = {
   claude: ["fable", "opus", "sonnet", "haiku"],
   codex: [],
+  agy: [],
 };
 
 export function modelOk(s: string): boolean {
@@ -34,5 +44,5 @@ export function effortOk(cli: RoleCli, s: string): boolean {
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export function cliShort(cli: RoleCli | null): string {
-  return cli === "codex" ? "Codex" : cli === "claude" ? "Claude" : "?";
+  return cli === "codex" ? "Codex" : cli === "claude" ? "Claude" : cli === "agy" ? "Antigravity" : "?";
 }

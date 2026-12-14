@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { statusTone } from "./model/status-icon";
 import {
   albumStatusIcon,
-  cardStatusIcon,
   detailStatusIcon,
   summaryStatusIcon,
   trackRows,
@@ -135,7 +134,7 @@ describe("albumStatusIcon", () => {
     expect(albumStatusIcon("running", quiet)).toBe("idle");
   });
 
-  it("상세 · 요약 · 카드", () => {
+  it("상세 · 요약", () => {
     expect(detailStatusIcon(detail([task("a")], [att("w", "a", { state: "running", turns: [turn(1, "running")] })]))).toBe("playing");
     expect(detailStatusIcon(detail([task("a", "reported")], [att("j", "a", { kind: "judge", role: "reviewer", state: "running", turns: [turn(1, "running")] })]))).toBe(
       "reviewing",
@@ -143,9 +142,6 @@ describe("albumStatusIcon", () => {
     expect(detailStatusIcon(detail([task("a")], [], { state: "paused" }))).toBe("paused");
     expect(summaryStatusIcon(summary({ running: { write: 1, judge: 0 }, blocked: 1 }))).toBe("attention");
     expect(summaryStatusIcon(summary({ running: { write: 0, judge: 1 } }))).toBe("reviewing");
-    expect(cardStatusIcon("playing", summary({ running: { write: 2, judge: 0 } }))).toBe("playing");
-    expect(cardStatusIcon("orphan", summary({ state: "paused" }))).toBe("paused");
-    expect(cardStatusIcon("reattach", summary({ state: "paused" }))).toBe("paused");
   });
 });
 

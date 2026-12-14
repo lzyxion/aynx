@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import type { CleanupPreview, CleanupWorktreeRow, RunSummary } from "./model";
+import { cleanupAlbumDefaults, cleanupAlbums, cleanupCandidates, cleanupLine, settledAlbum, settledPreview } from "./leftover-cleanup";
+
+const run = (over: Partial<RunSummary>): RunSummary =>
+  ({ runId: "r1", name: "앨범", state: "done", repo: "C:/repo", worktreesLeft: 2, merged: true, ...over }) as RunSummary;
+
+const wt = (path: string, eligible: boolean, defaultChecked: boolean): CleanupWorktreeRow => ({
+  path, attemptId: "a", taskId: "t", taskTitle: path, taskState: "accepted", exists: true, inUse: false, integrated: defaultChecked, eligible, defaultChecked,
+});
+
+const preview = (worktrees: CleanupWorktreeRow[], refs: CleanupPreview["refs"] = []): CleanupPreview => ({
+  runId: "r1", state: "done", worktrees, refs, tempPending: [],
+});
+
+describe("남은 앨범 작업 폴더 정리(명령 팔레트)", () => {
+  it("병합한 끝난 앨범만 — 병합 안 한 앨범 · 도는 앨범은 넣지 않는다", () => {
+    expect(settledAlbum(run({}))).toBe(true);
+    expect(settledAlbum(run({ merged: false }))).toBe(false);
+    expect(settledAlbum(run({ merged: undefined }))).toBe(false);
+    expect(settledAlbum(run({ state: "running" }))).toBe(false);
+    expect(settledAlbum(run({ state: "paused" }))).toBe(false);
+    expect(settledAlbum(run({ state: "stopped" }))).toBe(true);
+  });
+
+  it("버린 앨범도 대상 · 병합도 버림도 아닌 앨범은 어떤 상태여도 절대 넣지 않는다", () => {
+    expect(settledAlbum(run({ merged: false, discarded: true, state: "stopped" }))).toBe(true);
+    expect(settledAlbum(run({ merged: false, discarded: true, state: "running" }))).toBe(false);
+    for (const state of ["done", "stopped", "orphaned", "running", "paused", "stopping"] as const) {
+      expect(settledAlbum(run({ state, merged: false, discarded: false }))).toBe(false);
+      expect(settledAlbum(run({ state, merged: undefined, discarded: undefined }))).toBe(false);
+    }
+    const rows = [run({ runId: "m" }), run({ runId: "d", merged: false, discarded: true }), run({ runId: "u", merged: false }), run({ runId: "u2", merged: undefined, state: "stopped" })];
+    expect(cleanupCandidates(rows).map((r) => r.runId)).toEqual(["m", "d"]);
+  });
+
+  it("버린 앨범은 통합 안 된 작업 폴더까지 고른다(버리기 창에서 사람이 본 묶음) · 병합한 앨범은 통합된 것만 기본으로", () => {
+    const p = preview([wt("safe", true, true), wt("review", true, false), wt("blocked", false, false)]);
+    const [d] = cleanupAlbums([{ run: run({ runId: "d", merged: false, discarded: true }), preview: p }]);
+    expect(d.discarded).toBe(true);
+    expect(cleanupAlbumDefaults(d).worktrees).toEqual(["safe", "review"]);
+    expect(cleanupLine([d])).toEqual({ worktrees: 2, albums: 1 });
+    const [m] = cleanupAlbums([{ run: run({ runId: "m" }), preview: p }]);
+    expect(cleanupAlbumDefaults(m).worktrees).toEqual(["safe"]);
+    expect(m.preview.worktrees.map((w) => w.path)).toEqual(["safe", "review", "blocked"]);
+  });
+
+  it("폴더가 남은 앨범만 미리보기를 읽는다", () => {
+    const rows = [run({ runId: "a" }), run({ runId: "b", worktreesLeft: 0 }), run({ runId: "c", merged: false })];
+    expect(cleanupCandidates(rows).map((r) => r.runId)).toEqual(["a"]);
+  });
+
+  it("통합 안 됨(기본 꺼짐) 줄 · 막힌 줄은 남고 이미 지운 폴더 줄은 빠진다 · ref 는 기본 고름만", () => {
+    const gone = { ...wt("gone", false, false), exists: false, blocker: "missing" };
+    const p = settledPreview(preview([wt("safe", true, true), wt("review", true, false), wt("blocked", false, false), gone], [
+      { name: "refs/aynx/orch/x/int", kind: "int", oid: "1", eligible: true, defaultChecked: true },
+      { name: "refs/aynx/orch/x/c", kind: "candidate", oid: "2", eligible: true, defaultChecked: false },
+    ]));
+    expect(p.worktrees.map((w) => w.path)).toEqual(["safe", "review", "blocked"]);
+    expect(p.refs.map((r) => r.kind)).toEqual(["int"]);
+  });
+
+  it("부분 병합에서 빠진 트랙(실기 10) — 병합한 중단 앨범의 통합 안 된 폴더만 남아도 창에 서고, 기본은 꺼짐(사람이 골라야 지운다)", () => {
+    const gone = { ...wt("t1", false, false), exists: false, blocker: "missing", integrated: true };
+    const [c] = cleanupAlbums([{ run: run({ runId: "c", state: "stopped", worktreesLeft: 1 }), preview: preview([gone, wt("t2", true, false)]) }]);
+    expect(c.runId).toBe("c");
+    expect(c.discarded).toBe(false);
+    expect(c.preview.worktrees.map((w) => [w.path, w.eligible, w.defaultChecked])).toEqual([["t2", true, false]]);
+    expect(cleanupAlbumDefaults(c)).toEqual({ worktrees: [], refs: [] });
+    expect(cleanupLine([c])).toEqual({ worktrees: 1, albums: 1 });
+    // 병합하지 않은 중단 앨범은 같은 폴더가 남아도 후보가 아니다
+    expect(cleanupCandidates([run({ runId: "u", state: "stopped", merged: false, worktreesLeft: 1 })])).toEqual([]);
+  });
+
+  it("고를 것이 없는 앨범은 빼고, 없으면 null(토스트)", () => {
+    const albums = cleanupAlbums([
+      { run: run({ runId: "a" }), preview: preview([wt("a1", true, true), wt("a2", true, true)]) },
+      { run: run({ runId: "b" }), preview: preview([wt("b1", true, false)]) },
+      { run: run({ runId: "z" }), preview: preview([wt("z1", false, false)]) },
+    ]);
+    expect(albums.map((a) => a.runId)).toEqual(["a", "b"]);
+    expect(cleanupLine(albums)).toEqual({ worktrees: 3, albums: 2 });
+    expect(cleanupLine([])).toBeNull();
+  });
+});

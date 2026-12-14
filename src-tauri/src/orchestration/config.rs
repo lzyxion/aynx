@@ -33,6 +33,8 @@ impl RoleKind {
 pub(crate) enum RoleCli {
     Claude,
     Codex,
+    /// Antigravity(`agy acp`) — 실험. 기본 아티스트 씨앗에는 넣지 않는다(`artists::seed_plan`) · Full 등급 없음(`album::pick_role`).
+    Agy,
 }
 
 impl RoleCli {
@@ -40,6 +42,7 @@ impl RoleCli {
         match self {
             RoleCli::Claude => "claude",
             RoleCli::Codex => "codex",
+            RoleCli::Agy => "agy",
         }
     }
 }
@@ -51,11 +54,13 @@ pub(crate) fn model_ok(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._:[]-".contains(c))
 }
 
-/// 빈 값 = CLI 기본 · Claude `--effort` · Codex `model_reasoning_effort` 의 값(Codex 쪽은 확인 안 됨).
+/// 빈 값 = CLI 기본 · Claude `--effort` · Codex `model_reasoning_effort` · agy `thought_level` 의 값(Codex 쪽은 확인 안 됨).
 pub(crate) fn effort_ok(cli: RoleCli, s: &str) -> bool {
     match cli {
         RoleCli::Claude => matches!(s, "" | "low" | "medium" | "high" | "xhigh" | "max"),
         RoleCli::Codex => matches!(s, "" | "low" | "medium" | "high" | "xhigh"),
+        // agy `thought_level` — 채팅 타일이 고르는 낱말(`side_chat::agy` 의 강도 표)과 같다
+        RoleCli::Agy => matches!(s, "" | "low" | "medium" | "high" | "xhigh"),
     }
 }
 

@@ -73,7 +73,8 @@ import { addSent, clearEnded, emptyLive, foldLive, markSendFailed, pendingPermis
 import { adoptQueued, delivered, enqueue, queuedOf, slashText, takeQueued, type ChatTileQueued } from "$lib/chat-tile/chat-tile-queue";
 import { adoptedTurnEnd, type TurnEnd } from "$lib/chat/turn-end";
 import { findPaneAnywhere, requestRemoteLayout, type RemoteLayoutResult } from "$lib/app/tabs.svelte.js";
-import type { ChatTileCli, ChatTileHost, ChatTileSpec } from "$lib/session";
+import { noteChatConv } from "$lib/orchestration/api";
+import type { AlbumSegment, ChatTileCli, ChatTileHost, ChatTileSpec } from "$lib/session";
 import { chatTileModesOf, chatTileRemoteCli, mergeSeen, newChatTileId, sameSeen, seenSpecOf, tierNowOf, tierOffered, tierOptions, tiersOf, tierWordOk } from "$lib/chat-tile/spec";
 import { connectChatTileEntry, openChatTileEntry } from "$lib/app/chat-tile-open";
 import { cliSeenSeed, lastPermModeSeed, lastPickFor, refreshChatTileLast, rememberCliLists, rememberCliSeen } from "$lib/app/chat-tile-seen";
@@ -124,6 +125,10 @@ export interface ChatTileTarget {
   cwd: string;
   conv: string | null;
   forkFrom?: string | null;
+  /** 명세의 `history` — 화면이 위에 잇는 앞 대화(표시 전용 · 서버에 싣지 않는다) */
+  history?: readonly string[] | null;
+  /** 명세의 `albums` — 기록 속 프로듀서 구간(표시 전용 · 서버에 싣지 않는다) */
+  albums?: readonly AlbumSegment[] | null;
   /** 명세의 `permMode` — 서버 표에서 잊혔을 때 다시 세우며 싣는다 */
   permMode: string | null;
   /** 명세의 `collabMode`(Codex 만) — `permMode` 와 같이 싣는다 */
@@ -905,6 +910,14 @@ function noteConversation(chat: string, conv: string): void {
   if (!tg) return;
   if (tg.conv !== conv || tg.forkFrom) targets.set(chat, { ...tg, conv, forkFrom: null });
   if (!isRemote) noteChatTileConversation(tg.paneId, tg.cli, conv);
+  if (tg.forkFrom) noteAfterAlbumConv(tg.paneId, conv);
+}
+
+/** 앨범 뒤 채팅이 갈라 와 새 대화 id 가 섰다(agy) — Run 장부에 적어 지난 대화 목록이 한 줄로 묶게(사람 명령 · 같은 id 는 서버가 거른다) */
+function noteAfterAlbumConv(paneId: string, conv: string): void {
+  const seg = findPaneAnywhere(paneId)?.chat?.albums?.at(-1);
+  if (!seg || seg.conv.toLowerCase() === conv.toLowerCase()) return;
+  noteChatConv(seg.runId, conv).catch(() => {});
 }
 
 function onEvent(chat: string, e: ChatTileEvent): void {
@@ -2151,6 +2164,11 @@ export function setChatTileCollabMode(tg: ChatTileTarget, mode: string): Promise
 export function closeChatTileEntry(chat: string): Promise<boolean> {
   closed.add(chat);
   return chatTileClose(chat);
+}
+
+/** 서버가 이미 닫았다(`/album` 이 그 자리를 프로듀서로 바꿨다) — 잎이 내려갈 때 `chat_tile_close` 를 다시 보내지 않는다 */
+export function chatTileClosedByServer(chat: string): void {
+  closed.add(chat);
 }
 
 /** 사람이 타일을 닫았다 — 서버 close + 연결 표 풀기 + 사본 지우기. 원격 창 · 이관 중이면 구독만 푼다(관찰자가 남았으면 그대로) */

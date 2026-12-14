@@ -5,18 +5,22 @@
 //! - stdout 에서는 낱말 · 수만 꺼내고 본문(모델 글 · 도구 입력 · 결과)은 버린다.
 //! - 애매하면 성공이 아니다 — 이상한 줄은 세고 버리고, init · result 없음 · 종료 코드와 result 불일치 · 다른 대화 id 는 실패다.
 //! - 턴 기록의 `args` 는 권한 표시 전용 — 프롬프트 · 지침 본문 · 토큰 · 설정 파일 경로 없음.
+//! - 쓰기형(Edit · Full)은 stdin 스트림이다([`streams`]) — 지시는 argv 가 아니라 stdin 이고, stdin 에 드는 줄은 앱이 지은 것뿐이다.
+//!   Claude 는 이 파일의 줄(지시 · `initialize` · 제어 답 [`allow_line`] · [`deny_line`] · [`error_line`]), Codex 는 턴마다 새
+//!   `codex app-server` 에 `codex_app` 의 줄(보안 계약은 그 파일 머리말). 판정형(ReadOnly)만 argv + stdin EOF(`exec`).
+//!   agy 는 판정형까지 모두 턴마다 새 `agy acp` 에 `agy_acp` 의 줄이다(exec 같은 비대화형 길이 없다 — 보안 계약은 그 파일 머리말).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::model::{TurnAnomalies, TurnArgsLabel, WorkerCli};
+use super::model::{AlbumMode, TurnAnomalies, TurnArgsLabel, WorkerCli};
 use super::spawn::sanitize_text;
 
 pub(crate) const LINE_MAX: usize = 1024 * 1024;
 pub(crate) const STDERR_TAIL: usize = 8 * 1024;
-/// 시작 시한 — init(Codex `thread.started`)까지.
+/// 시작 시한 — init(Codex exec `thread.started` · app-server 스레드 답)까지.
 pub(crate) const START_MS: u64 = 2 * 60_000;
 pub(crate) const INSTRUCTIONS_DOC_MAX: usize = 64 * 1024;
 /// Codex `developer_instructions` 상한 — 명령줄 32,767자를 첫 지시 24 KiB 와 나눠 쓴다.
@@ -65,14 +69,45 @@ pub(crate) struct TurnArgs<'a> {
     pub allowed_commands: &'a [String],
     pub read_rule: Option<&'a str>,
     pub add_dir: Option<&'a str>,
-    /// Codex 첫 턴의 `-C` — resume 에는 `-C` 가 없어 프로세스 cwd 로 준다.
+    /// Codex 판정형 첫 턴의 `-C` · app-server thread 요청의 `cwd`(= trust 덮기 키) — exec resume 에는 `-C` 가 없어 프로세스 cwd 로 준다.
     pub cwd: Option<&'a str>,
     pub codex_extra: &'a [String],
     pub model_args: &'a [String],
     pub append_file: Option<&'a str>,
     pub developer_instructions: Option<&'a str>,
-    /// 첫 글자가 `[` 인 지시 하나.
+    /// 첫 글자가 `[` 인 지시 하나. 스트림 턴([`streams`])에서는 argv 에 싣지 않고 stdin 첫 user 줄로 간다.
     pub prompt: &'a str,
+    /// 쓰기형 Edit 의 앨범 모드 · Claude `--settings` 규칙 · 앨범 기억(Codex 는 서버가 승인 요청에 바로 답한다).
+    pub perm: WorkerPerm<'a>,
+}
+
+/// 앨범 모드와 `--settings` 에 더 실을 규칙 — 모드 · Allow · 기억 허용은 Claude 쓰기형 Edit 만 보고(Full 은 bypass 그대로 · 판정형은 늘
+/// 읽기 전용), 사용자 Deny 는 Claude 의 모든 등급이 싣는다.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct WorkerPerm<'a> {
+    pub mode: AlbumMode,
+    /// 사용자 `settings.json` 의 `permissions.allow` — Edit 만 · Ask 모드에는 싣지 않는다.
+    pub user_allow: &'a [String],
+    /// 사용자 `permissions.deny` — 어느 등급 · 모드든 싣는다.
+    pub user_deny: &'a [String],
+    /// 앨범 기억 허용(정확한 명령 · MCP 도구) — 어느 모드든 싣는다.
+    pub remembered: &'a [String],
+}
+
+/// stdin 스트림으로 띄우는 턴인가 — 쓰기형 모두와 agy 판정형. 범위 밖 도구는 Claude `can_use_tool` · Codex 승인 요청 · agy 권한 요청으로 와서
+/// 사람이 답한다(agy 판정형은 앱이 고정 규칙으로 답한다 — `agy_acp`).
+pub(crate) fn streams(cli: WorkerCli, grade: Grade) -> bool {
+    cli == WorkerCli::Agy || grade != Grade::ReadOnly
+}
+
+/// agy — `agy acp` 턴(`agy_acp`). 등급과 무관하다.
+pub(crate) fn acp(cli: WorkerCli) -> bool {
+    cli == WorkerCli::Agy
+}
+
+/// Codex 쓰기형 — `codex app-server` 턴(`codex_app`).
+pub(crate) fn app_server(cli: WorkerCli, grade: Grade) -> bool {
+    cli == WorkerCli::Codex && grade != Grade::ReadOnly
 }
 
 /// 규칙 문법과 부딪히는 글자(`(` `)` `*` · 제어 문자) · 빈 값 · 200자 넘음은 `None` — 그 명령은 허용하지 않는다(좁은 쪽).
@@ -84,12 +119,23 @@ pub(crate) fn command_rule(cmd: &str) -> Option<String> {
     Some(format!("Bash({c}:*)"))
 }
 
-fn claude_settings(grade: Grade, allowed: &[String]) -> String {
-    let rules: Vec<String> = match grade {
+/// 사용자 Deny 는 등급과 무관하게 싣는다 — 좁히기만 하고, `--settings` deny 는 bypassPermissions 에서도 이긴다(설계 3절 실측).
+/// 넓히는 쪽(사용자 Allow · 앨범 기억)은 Edit 만 — Full 은 bypass 라 묻지 않고, 판정형은 읽기 전용 도구 밖으로 넓히지 않는다.
+fn claude_settings(grade: Grade, allowed: &[String], perm: &WorkerPerm<'_>) -> String {
+    let mut rules: Vec<String> = match grade {
         Grade::ReadOnly => Vec::new(),
         _ => allowed.iter().filter_map(|c| command_rule(c)).collect(),
     };
+    if grade == Grade::Edit {
+        if perm.mode != AlbumMode::Ask {
+            rules.extend(perm.user_allow.iter().cloned());
+        }
+        rules.extend(perm.remembered.iter().cloned());
+    }
     let mut v = serde_json::json!({ "permissions": { "allow": rules } });
+    if !perm.user_deny.is_empty() {
+        v["permissions"]["deny"] = serde_json::json!(perm.user_deny);
+    }
     if grade != Grade::Edit {
         v["disableAllHooks"] = Value::Bool(true);
     }
@@ -117,12 +163,17 @@ fn push_all(a: &mut Vec<String>, xs: &[&str]) {
     a.extend(xs.iter().map(|s| s.to_string()));
 }
 
-/// `[exe, 옵션…, "--", 프롬프트]` — 프롬프트는 늘 `--` 뒤 마지막 한 칸이다.
+/// `[exe, 옵션…, "--", 프롬프트]` — 프롬프트는 늘 `--` 뒤 마지막 한 칸이다. 스트림 턴([`streams`])만 `--` · 프롬프트가 없다.
 pub(crate) fn turn_argv(i: &TurnArgs<'_>) -> Vec<String> {
     let mut a: Vec<String> = vec![i.exe.to_string()];
+    let stream = streams(i.cli, i.grade);
     match i.cli {
         WorkerCli::Claude => {
-            push_all(&mut a, &["-p", "--output-format", "stream-json", "--verbose"]);
+            if stream {
+                push_all(&mut a, &["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
+            } else {
+                push_all(&mut a, &["-p", "--output-format", "stream-json", "--verbose"]);
+            }
             match (i.resume, i.session_id) {
                 (Some(id), _) => push_all(&mut a, &["--resume", id]),
                 (None, Some(id)) => push_all(&mut a, &["--session-id", id]),
@@ -134,13 +185,18 @@ pub(crate) fn turn_argv(i: &TurnArgs<'_>) -> Vec<String> {
                 Grade::ReadOnly => push_all(&mut a, &["--setting-sources", "", "--tools", CLAUDE_JUDGE_TOOLS]),
             }
             a.push("--settings".into());
-            a.push(claude_settings(i.grade, i.allowed_commands));
+            a.push(claude_settings(i.grade, i.allowed_commands, &i.perm));
             match i.grade {
-                Grade::Edit => push_all(&mut a, &["--permission-mode", "acceptEdits"]),
+                Grade::Edit => push_all(&mut a, &["--permission-mode", claude_mode(i.perm.mode)]),
                 Grade::Full => push_all(&mut a, &["--permission-mode", "bypassPermissions"]),
                 Grade::ReadOnly => {}
             }
-            push_all(&mut a, &["--permission-prompts", "none"]);
+            if stream {
+                // 범위 밖 도구는 stdout `can_use_tool` 로 온다 — 서버가 앨범 기억 허용 또는 사람 결정으로 답한다
+                push_all(&mut a, &["--permission-prompt-tool", "stdio", "--disallowedTools", INTERACTIVE_TOOLS]);
+            } else {
+                push_all(&mut a, &["--permission-prompts", "none"]);
+            }
             a.extend(i.model_args.iter().cloned());
             if let Some(f) = i.append_file {
                 push_all(&mut a, &["--append-system-prompt-file", f]);
@@ -160,8 +216,21 @@ pub(crate) fn turn_argv(i: &TurnArgs<'_>) -> Vec<String> {
                 a.push(rule.into());
             }
         }
+        WorkerCli::Codex if stream => {
+            // 권한 · 샌드박스 · trust 덮기 · 지침 · 지시는 인자가 아니라 stdin 의 thread 요청에 싣는다(`codex_app::thread_request`).
+            // 사용자 CODEX_HOME 은 그대로 읽는다(app-server 에는 `--ignore-user-config` 가 없다 — 사용자 rules · 사용자 범위 MCP 상속)
+            push_all(&mut a, &["app-server", "--disable", "hooks", "--disable", "plugins", "--disable", "apps"]);
+            a.extend(i.codex_extra.iter().cloned());
+            push_codex_mcp(&mut a, i);
+        }
+        WorkerCli::Agy => {
+            // 모드 · 모델 · MCP(Aynx 는 HTTP — 이 인자 없이는 agy 가 HTTP MCP 능력을 알리지 않는다) · 지침 · 지시는 stdin 의 ACP 줄에 싣는다.
+            // 사용자 gemini-dir 은 그대로다(`--gemini-dir` 격리 없음 — 사용자 MCP 상속 · 설계 5.7 · 5.9)
+            push_all(&mut a, &["acp", "--process-per-session"]);
+        }
         WorkerCli::Codex => {
-            push_all(&mut a, &["-a", "never", "exec"]);
+            // `-a never` 만으로는 exec 가 on-request 로 뜬다(실측) — 설정 키로도 준다
+            push_all(&mut a, &["-a", "never", "-c", "approval_policy='never'", "exec"]);
             if i.resume.is_some() {
                 a.push("resume".into());
             }
@@ -197,18 +266,7 @@ pub(crate) fn turn_argv(i: &TurnArgs<'_>) -> Vec<String> {
                 a.push("-c".into());
                 a.push(format!("developer_instructions={}", toml_basic_string(&d)));
             }
-            let s = i.mcp_name;
-            for v in [
-                format!("mcp_servers.{s}.url='{}'", i.mcp_url),
-                format!("mcp_servers.{s}.bearer_token_env_var='{}'", i.token_env),
-            ] {
-                a.push("-c".into());
-                a.push(v);
-            }
-            for t in i.mcp_tools {
-                a.push("-c".into());
-                a.push(format!("mcp_servers.{s}.tools.{t}.approval_mode='approve'"));
-            }
+            push_codex_mcp(&mut a, i);
             match (i.resume, i.cwd) {
                 (Some(thread), _) => a.push(thread.into()),
                 (None, Some(cwd)) => push_all(&mut a, &["-C", cwd]),
@@ -216,12 +274,172 @@ pub(crate) fn turn_argv(i: &TurnArgs<'_>) -> Vec<String> {
             }
         }
     }
-    a.push("--".into());
-    a.push(i.prompt.to_string());
+    if !stream {
+        a.push("--".into());
+        a.push(i.prompt.to_string());
+    }
     a
 }
 
-fn model_effort_of(args: &[String]) -> (Option<String>, Option<String>) {
+/// Aynx MCP — 토큰은 값이 아니라 환경 변수 이름만 싣는다.
+fn push_codex_mcp(a: &mut Vec<String>, i: &TurnArgs<'_>) {
+    let s = i.mcp_name;
+    for v in [
+        format!("mcp_servers.{s}.url='{}'", i.mcp_url),
+        format!("mcp_servers.{s}.bearer_token_env_var='{}'", i.token_env),
+    ] {
+        a.push("-c".into());
+        a.push(v);
+    }
+    for t in i.mcp_tools {
+        a.push("-c".into());
+        a.push(format!("mcp_servers.{s}.tools.{t}.approval_mode='approve'"));
+    }
+}
+
+/// 대화형 도구 — 작업자 대화 자리에는 답할 사람이 없다. 와도 곧바로 거절한다(`worker_ask`).
+pub(crate) const INTERACTIVE_TOOLS: &str = "AskUserQuestion,EnterPlanMode,ExitPlanMode";
+
+fn claude_mode(mode: AlbumMode) -> &'static str {
+    match mode {
+        AlbumMode::Ask | AlbumMode::Edits => "acceptEdits",
+        AlbumMode::Auto => "auto",
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 스트림 턴의 stdin 줄 · 제어 요청
+// ---------------------------------------------------------------------------
+
+pub(crate) const INIT_REQUEST_ID: &str = "aynx-init";
+
+/// 스트림 턴의 첫 줄들 — `initialize` 제어 요청 + 지시 하나(user 줄). 지시 첫 글자가 `[` 가 아니면 `None`(`/` 해석을 막는 규칙).
+pub(crate) fn stream_lines(prompt: &str) -> Option<Vec<String>> {
+    if !prompt.starts_with('[') {
+        return None;
+    }
+    Some(vec![
+        serde_json::json!({"type": "control_request", "request_id": INIT_REQUEST_ID, "request": {"subtype": "initialize"}}).to_string(),
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": prompt}, "parent_tool_use_id": null}).to_string(),
+    ])
+}
+
+/// `can_use_tool` 하나 — `input` 은 허용 답의 `updatedInput` 으로 그대로 돌려줄 원문이다(로그 · 사건에 싣지 않는다).
+#[derive(Clone, PartialEq)]
+pub(crate) struct AskIn {
+    pub request_id: String,
+    pub tool: String,
+    pub input: Value,
+    pub display: Option<String>,
+    pub description: Option<String>,
+    pub reason: Option<String>,
+    pub mcp_server: Option<String>,
+    /// 하위 에이전트의 요청이면 참.
+    pub sub_agent: bool,
+    /// Codex 승인 요청의 답 꼴 — Claude 는 `None`.
+    pub codex: Option<super::codex_app::Reply>,
+    /// agy 권한 요청의 답 꼴(`agy_acp`) — 그 밖은 `None`.
+    pub agy: Option<super::agy_acp::Reply>,
+}
+
+/// 승인 요청 하나의 답 — `Session` 은 앨범 기억과 같은 뜻을 그 턴 안에서도 CLI 에 알린다(Codex `acceptForSession` · MCP `persist:"session"`).
+/// Claude 는 `Once` 와 같다(`updatedPermissions` 를 싣지 않는다).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AskReply {
+    Once,
+    Session,
+    Deny(&'static str),
+}
+
+impl std::fmt::Debug for AskIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AskIn")
+            .field("request_id", &self.request_id)
+            .field("tool", &self.tool)
+            .field("mcp_server", &self.mcp_server)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Control {
+    Ask(Box<AskIn>),
+    /// 모르는 제어 요청 — 오류로 곧바로 답한다(CLI 가 영영 기다리지 않게).
+    Unsupported { request_id: String },
+    /// CLI 가 요청을 거뒀다.
+    Cancel { request_id: String },
+}
+
+fn request_id(v: Option<&Value>) -> Option<String> {
+    let s = v?.as_str()?;
+    (!s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)).then(|| s.to_string())
+}
+
+fn short_text(v: Option<&Value>, max: usize) -> Option<String> {
+    let s = v?.as_str()?.trim();
+    (!s.is_empty()).then(|| sanitize_text(s).chars().take(max).collect())
+}
+
+/// 도구 이름 — `mcp__서버__도구` 포함. 모양이 어긋나면 `None`(그 요청은 오류로 답한다).
+fn tool_name(v: Option<&Value>) -> Option<String> {
+    let s = v?.as_str()?;
+    (!s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))).then(|| s.to_string())
+}
+
+/// 스트림 턴 stdout 의 제어 줄만 꺼낸다 — 다른 줄은 `None`.
+pub(crate) fn control_in(line: &[u8]) -> Option<Control> {
+    if !line.windows(7).any(|w| w == b"control") {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(line).ok()?;
+    match v.get("type")?.as_str()? {
+        "control_request" => {
+            let id = request_id(v.get("request_id"))?;
+            let req = v.get("request")?;
+            if req.get("subtype").and_then(Value::as_str) != Some("can_use_tool") {
+                return Some(Control::Unsupported { request_id: id });
+            }
+            let Some(tool) = tool_name(req.get("tool_name")) else {
+                return Some(Control::Unsupported { request_id: id });
+            };
+            Some(Control::Ask(Box::new(AskIn {
+                request_id: id,
+                tool,
+                input: req.get("input").cloned().unwrap_or(Value::Null),
+                display: short_text(req.get("display_name"), 128),
+                description: short_text(req.get("description"), 512),
+                reason: short_text(req.get("decision_reason"), 512),
+                mcp_server: word(req.get("mcp_server").and_then(|m| m.get("name"))),
+                sub_agent: req.get("agent_id").is_some_and(Value::is_string),
+                codex: None,
+                agy: None,
+            })))
+        }
+        "control_cancel_request" => Some(Control::Cancel { request_id: request_id(v.get("request_id"))? }),
+        _ => None,
+    }
+}
+
+/// 허용 — 원래 입력을 그대로 돌려준다. `updatedPermissions` 는 싣지 않는다(CLI 설정 파일에 규칙이 써지는 길 — 기억은 앱 장부에만).
+pub(crate) fn allow_line(request_id: &str, input: &Value) -> String {
+    serde_json::json!({"type": "control_response", "response": {"subtype": "success", "request_id": request_id,
+        "response": {"behavior": "allow", "updatedInput": input}}})
+    .to_string()
+}
+
+pub(crate) fn deny_line(request_id: &str, message: &str) -> String {
+    serde_json::json!({"type": "control_response", "response": {"subtype": "success", "request_id": request_id,
+        "response": {"behavior": "deny", "message": message}}})
+    .to_string()
+}
+
+pub(crate) fn error_line(request_id: &str) -> String {
+    serde_json::json!({"type": "control_response", "response": {"subtype": "error", "request_id": request_id,
+        "error": "Aynx worker turns do not handle this request"}})
+    .to_string()
+}
+
+pub(crate) fn model_effort_of(args: &[String]) -> (Option<String>, Option<String>) {
     let mut model = None;
     let mut effort = None;
     let mut it = args.iter().peekable();
@@ -243,12 +461,19 @@ fn model_effort_of(args: &[String]) -> (Option<String>, Option<String>) {
 /// 프롬프트 · 지침 본문 · 토큰 · 설정 파일 경로 · 대화 id 는 담지 않는다(시험 `turn_args_label_has_no_prompt`).
 pub(crate) fn args_label(i: &TurnArgs<'_>, instructions_sha: Option<String>) -> TurnArgsLabel {
     let (model, effort) = model_effort_of(i.model_args);
+    let edit = i.cli == WorkerCli::Claude && i.grade == Grade::Edit;
+    // Codex Edit 는 앨범 모드 · 앨범 기억을 본다(사용자 rules 는 CODEX_HOME 에서 Codex 가 직접 싣는다 — 앱이 세지 않는다)
+    let codex_edit = i.cli == WorkerCli::Codex && i.grade == Grade::Edit;
+    let agy_edit = i.cli == WorkerCli::Agy && i.grade == Grade::Edit;
     let (settings_control, sandbox) = match (i.cli, i.grade) {
         (WorkerCli::Claude, Grade::Edit) => ("restricted", None),
         (WorkerCli::Claude, _) => ("setting-sources-empty", None),
-        (WorkerCli::Codex, Grade::Edit) => ("ignore-user-config", Some("workspace-write · network on")),
-        (WorkerCli::Codex, Grade::Full) => ("ignore-user-config", Some("none")),
+        (WorkerCli::Codex, Grade::Edit) => ("untrusted-worktree", Some("workspace-write · network on")),
+        (WorkerCli::Codex, Grade::Full) => ("untrusted-worktree", Some("none")),
         (WorkerCli::Codex, Grade::ReadOnly) => ("ignore-user-config", Some("read-only")),
+        // agy 는 샌드박스가 없다 — 권한 요청에 앱이 답한다(쓰기형 = accept-edits · 판정형 = default + 고정 거절)
+        (WorkerCli::Agy, Grade::ReadOnly) => ("agy-default-app-answers", Some("none")),
+        (WorkerCli::Agy, _) => ("agy-accept-edits", Some("none")),
     };
     let allowed_rules = match (i.cli, i.grade) {
         (WorkerCli::Claude, Grade::Edit | Grade::Full) => i.allowed_commands.iter().filter_map(|c| command_rule(c)).collect(),
@@ -265,6 +490,10 @@ pub(crate) fn args_label(i: &TurnArgs<'_>, instructions_sha: Option<String>) -> 
         instructions_sha,
         resume: i.resume.is_some(),
         turn_minutes: None,
+        mode: (edit || codex_edit || agy_edit).then(|| i.perm.mode.as_str().to_string()),
+        user_allow: if edit && i.perm.mode != AlbumMode::Ask { i.perm.user_allow.len() as u32 } else { 0 },
+        user_deny: if i.cli == WorkerCli::Claude { i.perm.user_deny.len() as u32 } else { 0 },
+        remembered: if edit || codex_edit || agy_edit { i.perm.remembered.len() as u32 } else { 0 },
     }
 }
 
@@ -272,7 +501,7 @@ pub(crate) fn args_label(i: &TurnArgs<'_>, instructions_sha: Option<String>) -> 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Expect {
     pub cli: WorkerCli,
-    /// Codex 첫 턴은 `None` — `thread.started` 가 고정한다.
+    /// Codex 첫 턴은 `None` — 스레드 답(판정형 exec 는 `thread.started`)이 고정한다.
     pub conversation: Option<String>,
     pub mcp_server: Option<String>,
     pub permission_mode: Option<&'static str>,
@@ -280,16 +509,31 @@ pub(crate) struct Expect {
     pub judge: bool,
 }
 
+impl Expect {
+    /// Codex 쓰기형 — stdout 은 app-server JSON-RPC 다(`codex_app::app_event`).
+    pub(crate) fn app_server(&self) -> bool {
+        self.cli == WorkerCli::Codex && !self.judge
+    }
+
+    /// agy — stdout 은 ACP JSON-RPC 다(`agy_acp::acp_event`).
+    pub(crate) fn acp(&self) -> bool {
+        self.cli == WorkerCli::Agy
+    }
+}
+
 pub(crate) fn expect_for(i: &TurnArgs<'_>) -> Expect {
     let conversation = match i.cli {
         WorkerCli::Claude => i.resume.or(i.session_id).map(str::to_string),
-        WorkerCli::Codex => i.resume.map(str::to_string),
+        WorkerCli::Codex | WorkerCli::Agy => i.resume.map(str::to_string),
     };
     let (permission_mode, builtin_tools) = match (i.cli, i.grade) {
-        (WorkerCli::Claude, Grade::Edit) => (Some("acceptEdits"), Some(CLAUDE_EDIT_TOOLS.split(',').collect())),
+        (WorkerCli::Claude, Grade::Edit) => (Some(claude_mode(i.perm.mode)), Some(CLAUDE_EDIT_TOOLS.split(',').collect())),
         (WorkerCli::Claude, Grade::Full) => (Some("bypassPermissions"), None),
         (WorkerCli::Claude, Grade::ReadOnly) => (None, Some(CLAUDE_JUDGE_TOOLS.split(',').collect())),
-        (WorkerCli::Codex, _) => (None, None),
+        // app-server 스레드 답의 실효 정책을 채팅 타일 권한 낱말과 맞춘다(`codex_app::effective_ok`)
+        (WorkerCli::Codex, g) => (super::codex_app::tile_word(g, i.perm.mode), None),
+        // 세운 모드는 흐름(`agy_acp::AcpTurn`)이 확인한다 — 세션 답의 모드는 고르기 전 값이다
+        (WorkerCli::Agy, g) => (Some(super::agy_acp::mode_for(g)), None),
     };
     Expect {
         cli: i.cli,
@@ -674,6 +918,8 @@ pub(crate) enum TurnEvent {
     },
     Known,
     Unknown,
+    /// 턴을 곧바로 끝낼 까닭(app-server 악수 · 판 · 설정 오류).
+    Fail(&'static str),
 }
 
 /// 영속 · 보드에 실을 수 있는 모양만 통과시킨다.
@@ -692,6 +938,7 @@ pub(crate) fn turn_event(cli: WorkerCli, line: &[u8]) -> Option<TurnEvent> {
     let o = v.as_object()?;
     let ty = o.get("type").and_then(Value::as_str).unwrap_or("");
     Some(match cli {
+        WorkerCli::Agy => return super::agy_acp::acp_event(line, None),
         WorkerCli::Claude => match ty {
             "system" => match o.get("subtype").and_then(Value::as_str).unwrap_or("") {
                 "init" => TurnEvent::Init {
@@ -744,7 +991,8 @@ pub(crate) fn turn_event(cli: WorkerCli, line: &[u8]) -> Option<TurnEvent> {
                 conversation: conv_id(o.get("session_id")),
                 denials: o.get("permission_denials").and_then(Value::as_array).map(|d| d.len() as u32).unwrap_or(0),
             },
-            "user" | "rate_limit_event" | "stream_event" => TurnEvent::Known,
+            // 제어 줄은 서버 손이 따로 읽는다(`control_in`)
+            "user" | "rate_limit_event" | "stream_event" | "control_request" | "control_response" | "control_cancel_request" => TurnEvent::Known,
             _ => TurnEvent::Unknown,
         },
         WorkerCli::Codex => match ty {
@@ -785,7 +1033,7 @@ pub(crate) fn turn_event(cli: WorkerCli, line: &[u8]) -> Option<TurnEvent> {
     })
 }
 
-/// Codex 의 거절은 `--json` 에 항목이 없고 stderr 에만 있다.
+/// Codex exec(판정형)의 거절은 `--json` 에 항목이 없고 stderr 에만 있다.
 pub(crate) fn stderr_denial(line: &str) -> Option<&'static str> {
     let l = line.to_ascii_lowercase();
     if l.contains("writing outside of the project") {
@@ -807,7 +1055,7 @@ pub(crate) fn stderr_denial(line: &str) -> Option<&'static str> {
 pub(crate) struct TurnLog {
     pub init_seen: bool,
     pub conversation: Option<String>,
-    /// Claude init 에서만 온다 — Codex `--json` 에는 없다.
+    /// Claude init · Codex app-server 스레드 답에서 온다(exec `--json` 에는 없다).
     pub model: Option<String>,
     pub cli_version: Option<String>,
     /// 처음 것만.
@@ -819,6 +1067,10 @@ pub(crate) struct TurnLog {
     pub anomalies: TurnAnomalies,
     /// 곧바로 끝내야 할 까닭.
     pub abort: Option<&'static str>,
+    /// app-server 턴의 스레드 — 다른 스레드(하위 에이전트)의 알림은 이 턴의 끝 · 도구로 세지 않는다.
+    pub thread: Option<String>,
+    /// app-server · agy acp 턴 — 종료 코드는 턴 결과가 아니다(턴이 끝나면 앱이 stdin 을 닫아 늘 0 으로 끝난다).
+    pub app: bool,
 }
 
 /// init 에서 확인되는 것은 모두 확인한다.
@@ -828,8 +1080,11 @@ fn check_init(e: &Expect, conversation: Option<&str>, permission_mode: Option<&s
             return Err("conversation-mismatch");
         }
     }
-    if e.cli == WorkerCli::Codex && conversation.is_none() {
+    if matches!(e.cli, WorkerCli::Codex | WorkerCli::Agy) && conversation.is_none() {
         return Err("conversation-mismatch");
+    }
+    if e.app_server() && !e.permission_mode.is_some_and(|want| super::codex_app::effective_ok(want, permission_mode)) {
+        return Err("effective-mismatch");
     }
     if let Some(name) = e.mcp_server.as_deref() {
         // 연결됨(또는 아직 잇는 중)만 — 실패 · 인증 필요 · 없음은 보고할 길이 없는 턴이다.
@@ -840,7 +1095,8 @@ fn check_init(e: &Expect, conversation: Option<&str>, permission_mode: Option<&s
     }
     if e.cli == WorkerCli::Claude {
         if let Some(want) = e.permission_mode {
-            if permission_mode != Some(want) {
+            // auto 를 지원하지 않는 모델은 오류 없이 `default` 로 뜬다(실측) — 더 좁은 쪽이라 받는다(범위 밖은 사람 승인으로 온다)
+            if permission_mode != Some(want) && !(want == "auto" && permission_mode == Some("default")) {
                 return Err("effective-mismatch");
             }
         }
@@ -874,7 +1130,23 @@ impl TurnLog {
         if bytes.iter().all(u8::is_ascii_whitespace) {
             return None;
         }
-        let Some(ev) = turn_event(e.cli, bytes) else {
+        self.app = e.app_server() || e.acp();
+        let parsed = if e.acp() {
+            super::agy_acp::acp_event(bytes, e.conversation.as_deref())
+        } else if self.app {
+            super::codex_app::app_event(bytes).map(|(thread, ev)| {
+                if matches!(ev, TurnEvent::Init { .. }) && self.thread.is_none() {
+                    self.thread.clone_from(&thread);
+                }
+                match (&thread, &self.thread) {
+                    (Some(t), Some(mine)) if t != mine => TurnEvent::Known,
+                    _ => ev,
+                }
+            })
+        } else {
+            turn_event(e.cli, bytes)
+        };
+        let Some(ev) = parsed else {
             self.anomalies.non_json += 1;
             return None;
         };
@@ -898,7 +1170,8 @@ impl TurnLog {
                     self.init_seen = true;
                     self.conversation = conversation;
                     self.model = model;
-                    self.cli_version = cli_version;
+                    // agy 판은 init 앞의 악수 답에서 흐름이 먼저 적는다(`agy_acp::AcpTurn::on_line`)
+                    self.cli_version = cli_version.or(self.cli_version.take());
                 }
             }
             TurnEvent::Tools { count, last } => {
@@ -924,6 +1197,9 @@ impl TurnLog {
             }
             TurnEvent::Known => {}
             TurnEvent::Unknown => self.anomalies.unknown += 1,
+            TurnEvent::Fail(w) => {
+                self.abort.get_or_insert(w);
+            }
         }
         if before.is_none() {
             self.abort
@@ -934,7 +1210,8 @@ impl TurnLog {
 
     /// 본문은 남기지 않는다.
     pub(crate) fn feed_stderr(&mut self, e: &Expect, line: &str) {
-        if e.cli != WorkerCli::Codex {
+        // app-server 의 거절은 stdout 항목(`declined`)으로 온다
+        if e.cli != WorkerCli::Codex || e.app_server() {
             return;
         }
         if let Some(kind) = stderr_denial(line) {
@@ -1056,8 +1333,8 @@ pub(crate) fn turn_outcome(log: &TurnLog, exit: &Exit) -> Outcome {
     } else {
         match &log.ended {
             None => Outcome::failed("no-result"),
-            Some((true, _)) if exit.code != Some(0) => Outcome::failed("exit-mismatch"),
-            Some((false, _)) if exit.code == Some(0) => Outcome::failed("exit-mismatch"),
+            Some((true, _)) if !log.app && exit.code != Some(0) => Outcome::failed("exit-mismatch"),
+            Some((false, _)) if !log.app && exit.code == Some(0) => Outcome::failed("exit-mismatch"),
             Some((false, w)) => Outcome::failed(w.as_deref().filter(|w| *w != "success").unwrap_or("result-error")),
             Some((true, _)) => Outcome {
                 outcome: "ok",

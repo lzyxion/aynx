@@ -2,7 +2,9 @@
 // 사건은 구독 통로로만 온다 — 방송하지 않는다(다른 창 · 원격으로 본문이 새지 않는다).
 
 import { Channel, invoke } from "../ipc";
-import type { PermissionEv, SideChatCli, SideChatEv, SideChatStatus } from "$lib/side-chat-api";
+import { mirroredLocale } from "$lib/i18n/dict";
+import type { PermissionEv, SideChatEv, SideChatStatus } from "$lib/side-chat-api";
+import type { ProducerCli } from "./config";
 import type { RunAdoptable, RunState } from "./model/types";
 
 export { PRODUCER_CHAT_PREFIX, newProducerChatId } from "./orch-tab";
@@ -30,7 +32,7 @@ export type ProducerLife = "live" | "exiting" | "ended";
 
 export interface ProducerSnapshot {
   chat: string;
-  cli: SideChatCli;
+  cli: ProducerCli;
   model: string;
   effort: string | null;
   repo: string;
@@ -42,6 +44,8 @@ export interface ProducerSnapshot {
   /** `life: ended` 일 때 — `exited` · `crashed` · `ttl` · `album-ended` · `start-failed` … */
   ended: string | null;
   conversationId: string | null;
+  /** 이 채팅 자신의 대화 — 턴이 한 번 선 뒤에만 */
+  turnConversation?: string | null;
   /** 갈라 올 원본 대화(이 채팅 자신의 대화가 서기 전) */
   forkFrom: string | null;
   /** 귀속 앨범이 orphaned(서버 재시작) — 기록만 · 보내기 `[album-orphaned]` */
@@ -110,7 +114,7 @@ export type ProducerMode = { kind: "resume"; conv: string } | { kind: "adopt"; r
 
 export interface ProducerOpenArgs {
   chat: string;
-  cli: SideChatCli;
+  cli: ProducerCli;
   model: string;
   effort?: string | null;
   mode: ProducerMode;
@@ -124,16 +128,17 @@ export function producerChatOpen(a: ProducerOpenArgs): Promise<ProducerSnapshot>
     model: a.model,
     effort: a.effort ?? null,
     mode: a.mode,
+    locale: mirroredLocale(),
   });
 }
 
-/** 사람이 보낸 글만 — `clientId` = 중복 제거 열쇠 */
+/** 사람이 보낸 글만 — `clientId` = 중복 제거 열쇠. `locale` = 이 창의 화면 언어(서버가 다음에 띄우는 프로듀서 지침의 화면 이름) */
 export function producerChatSend(
   chat: string,
   clientId: string,
   text: string,
 ): Promise<{ state: QueueState; position?: number; epoch: number }> {
-  return invoke("producer_chat_send", { chat, clientId, text });
+  return invoke("producer_chat_send", { chat, clientId, text, locale: mirroredLocale() });
 }
 
 /** ✕ = `deliverQueued: false`(대기열 보류) · [끊고 전달] = true. 쉬는 중이면 false(그때 true 면 보류된 대기열을 곧바로 보낸다) */
@@ -159,13 +164,47 @@ export function producerChatQueueCancel(chat: string, clientId: string): Promise
   return invoke("producer_chat_queue_cancel", { chat, clientId });
 }
 
-/** 레지스트리에서 지움 · 대기열 버림 · 재시작 없음 */
-export function producerChatClose(chat: string): Promise<boolean> {
-  return invoke("producer_chat_close", { chat });
-}
-
 export function producerChatAttach(chat: string): Promise<ProducerSnapshot> {
   return invoke("producer_chat_attach", { chat });
+}
+
+/** 채팅 타일 `/album` 의 몸 — 글은 `/album` 과 멘션을 뗀 목표. 칩 · 외부 MCP · CLI · 모델은 서버가 그 타일에서 읽는다. */
+export interface TileAlbumInput {
+  tile: string;
+  clientId: string;
+  text: string;
+  mentions: string[];
+  name?: string;
+}
+
+export interface TileAlbumMember {
+  artist: string;
+  name: string;
+  kind: "write" | "judge";
+  cli: ProducerCli;
+  grade: "read" | "edit";
+}
+
+/** `sent:false` = 첫 말이 안 갔다(Run 은 섰다) — 글을 프로듀서 입력 칸에 돌려준다. `fullNotCarried` = Codex 전체 접근 칩을 edits 로 낮췄다. */
+export interface TileAlbumResult {
+  runId: string;
+  gen: number;
+  chat: string;
+  sent: boolean;
+  state: string;
+  epoch: number;
+  repo: string;
+  members: TileAlbumMember[];
+  mode: "ask" | "edits" | "auto";
+  fullNotCarried?: true;
+}
+
+/**
+ * 사람만(원격 창은 다시 확인) — 프로듀서가 서고 첫 말까지 간 뒤 서버가 출발 타일을 닫는다. 같은 `(tile, clientId)` 재시도는 첫 결과.
+ * 화면 언어를 함께 넘긴다 — 프로듀서 지침의 단추 이름이 이 창의 화면 표기가 된다(원격 창은 그 창의 언어).
+ */
+export function producerTileAlbum(input: TileAlbumInput): Promise<TileAlbumResult> {
+  return invoke("producer_tile_album", { input: { ...input, locale: mirroredLocale() } });
 }
 
 export function producerChatStatus(chat: string): Promise<ProducerStatus> {

@@ -28,6 +28,8 @@ export function artistOf(cli: string | null | undefined, profile?: Pick<ArtistPr
       return { cli, name: "Claude", icon: cliAvatarSrc(cli, big) };
     case "codex":
       return { cli, name: "Codex", icon: cliAvatarSrc(cli, big) };
+    case "agy":
+      return { cli, name: "Antigravity", icon: cliAvatarSrc(cli, big) };
     default:
       return { cli: cli ?? "", name: cli && cli.trim() ? cli : "?", icon: null };
   }

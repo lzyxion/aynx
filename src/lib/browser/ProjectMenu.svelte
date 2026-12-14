@@ -21,7 +21,6 @@
   import { loadHookTargets, remoteHookTargets } from "$lib/app/agent-hooks.svelte.js";
   import { openBranchGraph } from "$lib/app/branch-graph.svelte.js";
   import { openDiff } from "$lib/app/diff-view.svelte.js";
-  import { startOrchestrationHere } from "$lib/app/orchestration.svelte.js";
   import { worktreesOf } from "$lib/app/worktrees.svelte.js";
   import { currentWorkspaceId, workspaceList } from "$lib/app/workspaces.svelte.js";
   import { projectLocations, revealProjectLocation } from "$lib/app/project-locations.svelte.js";
@@ -510,12 +509,6 @@
     >
       {t("app.projects.menu.branches")}
     </button>
-    {#if !isRemote(project)}
-      <div class="ctx-sep menu-sep" role="separator"></div>
-      <button type="button" class="ctx-item menu-row" role="menuitem" data-project-action="orchestration" onclick={() => onProject((p) => void startOrchestrationHere(p.id))}>
-        {t("orch.start.openAiTile")}
-      </button>
-    {/if}
     {#if isRemote(project)}
       {#if remoteHookTargets().length > 0}
         <div class="ctx-sep menu-sep" role="separator"></div>

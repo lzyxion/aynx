@@ -1,6 +1,7 @@
 import type { Key } from "$lib/i18n/keys";
 import { keyOf, keyText, type Tr } from "./text";
 import type { Actor, OrchNotice, RunChanged, RunProgress } from "./types";
+import { TURN_REASON_KEY } from "./worker";
 
 /** `archive`(복원)는 seq 가 그대로라 seq 비교보다 먼저 본다 */
 export function changeAction(ev: RunChanged, watching: string | null, known: number | null): "refetch" | "skip" | "closed" {
@@ -97,6 +98,11 @@ export const ACTION_KEY: Record<string, Key> = {
   integration_merged: "orch.action.integration_merged",
   integration_auto_merged: "orch.action.integration_auto_merged",
   auto_merge_stopped: "orch.action.auto_merge_stopped",
+  worker_approval_requested: "orch.action.worker_approval_requested",
+  worker_approval_remembered: "orch.action.worker_approval_remembered",
+  worker_approval_decided: "orch.action.worker_approval_decided",
+  worker_approval_expired: "orch.action.worker_approval_expired",
+  album_allow_removed: "orch.action.album_allow_removed",
   verify_awaiting_approval: "orch.action.verify_awaiting_approval",
   verify_approved: "orch.action.verify_approved",
   verify_started: "orch.action.verify_started",
@@ -120,6 +126,7 @@ export const ACTION_KEY: Record<string, Key> = {
   server_temp_cleaned: "orch.action.server_temp_cleaned",
   server_temp_discarded: "orch.action.server_temp_discarded",
   run_cleaned: "orch.action.run_cleaned",
+  run_discarded: "orch.action.run_discarded",
 };
 
 export function actionLabel(action: string, tr: Tr): string {
@@ -149,6 +156,7 @@ export const NOTICE_KEY: Record<string, Key> = {
   "coordinator-exited": "orch.notice.coordinator-exited",
   "run-ended": "orch.notice.run-ended",
   "auto-merge-stopped": "orch.notice.auto-merge-stopped",
+  "worker-needs-approval": "orch.notice.worker-needs-approval",
   "commit-rejected": "orch.notice.commit-rejected",
   "persist-failed": "orch.notice.persist-failed",
   "integration-diverged": "orch.notice.integration-diverged",
@@ -182,6 +190,14 @@ export function noticeKey(kind: string): Key {
   return keyOf(NOTICE_KEY, kind) ?? "orch.notice.other";
 }
 
+/** 작업자 승인 요청 도구 → 사람의 종류 낱말. 서버 `orchestration::codex_app`(`commandExecution` · `fileChange`) · `agy_acp`(`agyCommand` · `agyEdit`) · Claude 도구 이름 */
+export function approvalKindText(tool: string, tr: (k: Key, v?: Record<string, string | number>) => string): string {
+  if (tool === "Bash" || tool === "commandExecution" || tool === "agyCommand") return tr("orch.notice.approvalKind.command");
+  if (["fileChange", "agyEdit", "Edit", "Write", "MultiEdit", "NotebookEdit"].includes(tool)) return tr("orch.notice.approvalKind.files");
+  if (tool.startsWith("mcp__")) return tr("orch.notice.approvalKind.mcp");
+  return tr("orch.notice.approvalKind.tool", { tool });
+}
+
 export function noticeText(
   n: Pick<OrchNotice, "kind" | "runName" | "taskTitle" | "attemptId"> & Partial<Pick<OrchNotice, "detail">>,
   tr: (k: Key, v?: Record<string, string | number>) => string,
@@ -190,11 +206,20 @@ export function noticeText(
   if (n.kind === "coordinator-exited" && n.detail === "already-paused") {
     return `${tr("orch.notice.prefix", { run: n.runName })} — ${tr("orch.notice.coordinator-exited.paused")}`;
   }
+  // 끝 사건의 detail 은 끝 상태 — 중단(사람 ■ · 실행 한도)으로 끝났으면 "끝났습니다" 가 아니다. 서버 `notice::message_text` 와 같은 갈래
+  if (n.kind === "run-ended" && n.detail === "stopped") {
+    return `${tr("orch.notice.prefix", { run: n.runName })} — ${tr("orch.notice.run-ended.stopped")}`;
+  }
   if (n.kind === "wake-limit") {
     return `${tr("orch.notice.prefix", { run: n.runName })} — ${tr(keyOf(WAKE_LIMIT_KEY, n.detail ?? "") ?? "orch.notice.wake-limit")}`;
   }
-  const vars: Record<string, string> = n.detail ? { task, reason: n.detail } : { task };
-  return `${tr("orch.notice.prefix", { run: n.runName })} — ${tr(noticeKey(n.kind), vars)}`;
+  // 승인 요청의 detail 은 도구 원어(`commandExecution` · `agyEdit` · `mcp__…`)다 — 종류 낱말로 바꿔 싣는다
+  const reason = n.detail && n.kind === "worker-needs-approval" ? approvalKindText(n.detail, tr) : n.detail;
+  const vars: Record<string, string> = reason ? { task, reason } : { task };
+  const text = `${tr("orch.notice.prefix", { run: n.runName })} — ${tr(noticeKey(n.kind), vars)}`;
+  // Codex 작업자 시작 거절 · agy 턴 전 검사(서버 `attempts` 가 `spawn-failed` 의 detail 로 싣는다)는 사람이 고칠 일이라 이유 문구를 붙인다
+  const why = n.kind === "spawn-failed" ? keyOf(TURN_REASON_KEY, n.detail) : null;
+  return why ? `${text}. ${tr(why)}` : text;
 }
 
 /** 토스트를 오래 띄운다 */
@@ -202,6 +227,7 @@ export function noticeUrgent(kind: string): boolean {
   return (
     kind === "verify-approval" ||
     kind === "worker-blocked" ||
+    kind === "worker-needs-approval" ||
     kind === "verify-needs-human" ||
     kind === "auto-merge-stopped" ||
     kind === "repo-identity-changed"

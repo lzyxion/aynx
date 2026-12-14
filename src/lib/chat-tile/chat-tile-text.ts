@@ -176,6 +176,12 @@ export function chatTileNoticeText(code: string, detail: string | null): string 
       return taskTurnText(parseTaskTurnDetail(detail));
     case "conversation-changed":
       return null;
+    // agy 프로듀서가 서지 않은 이유 · 갈라 오기를 못 하는 판(앨범 뒤 채팅) — 앨범 열기 실패와 같은 문구
+    case "agy-agent-not-applied":
+    case "agy-producer-unsupported":
+    case "agy-untested-version":
+    case "agy-fork-unsupported":
+      return t(`orch.inTile.fail.${code}`);
     default:
       return d ? `${code}: ${d}` : code;
   }

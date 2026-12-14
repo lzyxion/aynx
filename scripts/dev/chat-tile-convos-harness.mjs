@@ -1,5 +1,6 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · 지난 대화**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
 // O(지난 대화): ⋯ "대화 ▸ 이 폴더의 지난 대화"(눌러 콘솔 오류 0) · 입력 칸의 Ctrl+Shift+Y · 목록 폴더 = 타일 폴더(""= 홈) · [채팅] · [터미널] 은 그 타일 옆 · 원격 창.
+// OA: 지난 대화 줄의 앨범 표식 넷 · 앨범 하나에 줄 하나 · 끝난 앨범 줄 [채팅] = 옆에 채팅 + 진행 칸(`oa-album-marks.png` · `oa-album-open.png`).
 //
 //   node scripts/dev/run-harness.mjs chat-tile-convos-harness.mjs <outdir> --size 1280x860
 import {
@@ -286,6 +287,81 @@ otp = await tabPanes();
 check("채팅 → 터미널은 같은 대화 한 잎 · 고정 재개 명령", [otp.panes.length, otp.panes[0].kind, otp.panes[0].autorun, (await callsOf("agent_session_launch_spec", oc0)).map((a) => [a.id, a.mode])],
   [1, "local", "claude --resume " + OID(2), [[OID(2), "resume"]]]);
 
+// OA 지난 대화 줄의 앨범 표식 — 표식 넷 · 병합한 앨범은 표식 없음 · 서버 자리의 Codex 프로듀서 대화가 이 폴더 줄로 · 앨범 하나에 줄 하나 ·
+// 끝난 앨범 줄 [채팅] → 그 타일 옆에 채팅 타일(앨범 구간) + 진행 칸
+{
+  const SERVER = "C:/Users/h/AppData/Roaming/aynx-dev/producer/pc-1";
+  const pid = (i) => `0199aaaa-0000-4000-8000-${String(i).padStart(12, "0")}`;
+  const aConv = (i, agent, cwd, ago) => ({ agent, id: pid(i), cwd, branch: null, title: `Album convo ${i}`, titleSource: "prompt", startedAt: Date.now() - ago - 3600_000, updatedAt: Date.now() - ago, model: null, forkedFrom: null, cwdExists: true });
+  const aRun = (runId, extra) => ({ runId, name: runId, state: "running", orphaned: false, gen: 1, createdAt: Date.now() - 7200_000, updatedAt: Date.now(), repo: "C:/src/proj", latestSeq: 1,
+    taskCount: 1, taskStates: {}, attemptCount: 1, coordinatorAttached: true, origin: { by: "human", producer: `pc-${runId}` }, running: { write: 1, judge: 0 }, hold: null,
+    adoptable: { restore: false, autoResume: false, why: "running" }, coordinatorChat: `pc-${runId}`, producers: [`pc-${runId}`], producerConvs: [], merged: false, approvalsPending: 0, worktreesLeft: 1, wake: null, ...extra });
+  const RUNS = [
+    // 작업자 대화 — 장부의 고정 대화 id(pid11 · 저장소 폴더) · 대화 id 를 모르면 그 작업 자리 cwd(pid10)로 숨긴다(제목은 보지 않는다)
+    aRun("r-live", { producerConvs: [pid(1), pid(2)], workerConvs: [pid(11)], workerDirs: ["C:/src/proj-wt/orch-live-1"] }),
+    aRun("r-appr", { producerConvs: [pid(3)], approvalsPending: 3 }),
+    aRun("r-pause", { name: "멈춘 앨범", producerConvs: [pid(4)], hold: { reason: "human" } }),
+    aRun("r-merge", { producerConvs: [pid(5)], state: "done", worktreesLeft: 2, coordinatorAttached: false }),
+    aRun("r-merged", { producerConvs: [pid(6)], state: "done", merged: true, worktreesLeft: 2, coordinatorAttached: false }),
+    // [앨범 버리기] 한 앨범 — 작업 폴더가 남아도 표식 없음 · 앨범 뒤 agy 채팅이 갈라 온 대화(chatConvs)는 그 줄 하나로 묶임
+    aRun("r-drop", { producerConvs: [pid(7)], state: "stopped", discarded: true, worktreesLeft: 2, coordinatorAttached: false }),
+    aRun("r-agy", { producerConvs: [pid(8)], chatConvs: [pid(9)], state: "done", worktreesLeft: 1, coordinatorAttached: false }),
+  ];
+  // pid2 = 갈라 온 Codex 프로듀서 — 서버가 앨범 전 채팅의 제목을 준다 · pid4 = 그 제목을 모르는 프로듀서(대체 글) → 앨범 이름
+  const ALIST = [aConv(1, "codex", SERVER, 3600_000), { ...aConv(2, "codex", SERVER, 60_000), title: "안녕. 한 줄로만 답해 줘", forkedFrom: pid(12) }, aConv(3, "claude", "C:/src/proj", 120_000),
+    { ...aConv(4, "codex", SERVER, 180_000), title: "Codex · main", titleSource: "fallback" },
+    aConv(5, "codex", SERVER, 240_000), aConv(6, "codex", SERVER, 300_000), aConv(7, "codex", SERVER, 310_000), aConv(8, "agy", SERVER, 320_000), aConv(9, "agy", "C:/src/proj", 330_000),
+    { ...aConv(10, "claude", "C:/src/proj-wt/orch-live-1", 340_000), title: "[Aynx · worker att-1 · Task task-1]" }, { ...aConv(11, "claude", "C:/src/proj", 350_000), title: "[Aynx · worker att-2 · Task task-2]" }];
+  await ev(`(window.__convOthers = ${JSON.stringify([...O_LIST, ...ALIST])}, window.__orchRuns = ${JSON.stringify(RUNS)}, 1)`);
+  await ev(`(async () => { const o = await ${importApp("app/orch-coordinators.svelte.ts")}; await o.refreshCoordinators(); return 1; })()`);
+  const oa = await openCT("claude", { cli: "claude", permMode: null, cliMode: CMODE });
+  OP = oa.id;
+  OTAB = oa.tab;
+  await menuToConvos(OP);
+  const marks = await evj(`JSON.stringify([...document.querySelectorAll('[data-folder-convos] [data-fc-row]')].map((r) => { const m = r.querySelector('[data-convo-album]'); return [r.dataset.fcRow, r.dataset.album ?? null, m?.dataset.convoAlbum ?? null, m?.dataset.convoAlbumN ?? null]; }))`);
+  const want = [[pid(2), "r-live", "live", null], [pid(3), "r-appr", "approval", "3"], [pid(4), "r-pause", "paused", null], [pid(5), "r-merge", "merge", null], [pid(6), "r-merged", null, null],
+    [OID(1), null, null, null], [OID(2), null, null, null]];
+  const later = [pid(7), pid(8), pid(9)];
+  check("OA ⋯ › 지난 대화 — 표식 넷 · 병합한 앨범은 표식 없음 · 서버 자리 Codex 프로듀서 대화가 이 폴더에 · 갈라지기 전 대화(pid1) 숨김", marks.filter((m) => !later.includes(m[0])), want);
+  check("OA 버린 앨범은 표식 없음 · 앨범 뒤 agy 채팅 대화(chatConvs) 한 줄만(프로듀서 대화 숨김) · 병합 대기 표식",
+    marks.filter((m) => later.includes(m[0])), [[pid(7), "r-drop", null, null], [pid(9), "r-agy", "merge", null]]);
+  check("OA 작업자 대화 숨김 — Run 장부의 대화 id · 작업 자리 cwd", marks.filter((m) => [pid(10), pid(11)].includes(m[0])), []);
+  // (12-14 실기 7) 앨범 대화 줄 제목 — 서버 제목(앨범 전 채팅의 것) 그대로 · 모르면 앨범 이름 · 앱 지침 글은 어디에도 없다
+  const titles = await evj(`JSON.stringify(Object.fromEntries([...document.querySelectorAll('[data-folder-convos] [data-fc-row]')].map((r) => [r.dataset.fcRow, r.querySelector('.title')?.textContent.trim() ?? null])))`);
+  check("OA 앨범 대화 제목 — 갈라 온 대화의 제목 · 대체 글이면 앨범 이름 · 지침 글 없음",
+    [titles[pid(2)], titles[pid(4)], Object.values(titles).some((x) => (x ?? "").includes("[Aynx producer brief") || (x ?? "").includes("[Aynx app notice"))],
+    ["안녕. 한 줄로만 답해 줘", "멈춘 앨범", false]);
+  const allIds = await evj(`(async () => { const c = await ${importApp("app/convo-albums.svelte.ts")}; const a = await ${importApp("lib/agent-sessions.ts")};
+    const list = { groups: [], others: ${JSON.stringify([...ALIST])}, othersMore: false }; return JSON.stringify(a.flatConversations(c.albumConvosOf(list).list).map((x) => x.id)); })()`);
+  check("OA 작업자 대화 숨김 — 모든 대화 범위에서도", [allIds.includes(pid(10)), allIds.includes(pid(11)), allIds.includes(pid(9))], [false, false, true]);
+  await shot("oa-album-marks.png");
+  // 버린 직후 agy 대기 타일(첫 말 전 — `forkFrom` 만) — 그 줄이 열림으로 보여야 다시 눌러도 타일이 하나 더 서지 않는다. 앨범 구간 없는 보통 포크는 아니다
+  const forkOpen = await evj(`(async () => { const t = await ${W}; const s = await ${importApp("lib/session.ts")}; const a = await ${AS};
+    const base = { cli: 'agy', model: '', effort: '', cwd: 'C:/src/proj' };
+    const tab = s.newTab(); t.openTab(tab);
+    const after = s.newChatTilePane({ ...base, chatId: 'ct-fork-album', forkFrom: '${pid(7)}', albums: [{ runId: 'r-drop', chat: 'pc-r-drop', conv: '${pid(7)}' }] });
+    const plain = s.newChatTilePane({ ...base, chatId: 'ct-fork-plain', forkFrom: '${pid(9)}' });
+    t.openPaneBeside(tab.id, t.residentWindowTabs().find((x) => x.id === tab.id).root.pane.id, after, 'row', false);
+    t.openPaneBeside(tab.id, after.id, plain, 'row', false);
+    const r = [a.linkedTile('agy', '${pid(7)}')?.paneId === after.id, a.linkedTile('agy', '${pid(9)}') === null];
+    t.closeTab(tab.id);
+    return JSON.stringify(r); })()`);
+  check("OA 앨범 뒤 agy 대기 타일(forkFrom 만) — 그 대화 줄은 열림 · 앨범 구간 없는 포크는 아님", forkOpen, [true, true]);
+  const oc = await callCount();
+  await pickConvo(pid(5), "resume-chat");
+  await waitFor(`(async () => { const t = await ${W}; const tab = t.residentWindowTabs().find((x) => x.id === ${JSON.stringify(OTAB)}); const st = [tab.root]; let run = false;
+    while (st.length) { const x = st.pop(); if (x.type === 'leaf') run ||= x.pane.kind === 'run'; else st.push(x.a, x.b); } return run; })()`, 5000);
+  const otpA = await evj(`(async () => { const t = await ${W}; const tab = t.residentWindowTabs().find((x) => x.id === ${JSON.stringify(OTAB)}); const out = []; const st = [tab.root];
+    while (st.length) { const x = st.pop(); if (x.type === 'leaf') out.unshift([x.pane.kind, x.pane.chat?.conv ?? x.pane.run?.runId ?? null, x.pane.chat?.albums?.[0]?.runId ?? null]); else st.push(x.a, x.b); } return JSON.stringify(out); })()`);
+  // 앞 판의 터미널 잎이 같은 탭에 남아 있다 — 뒤 셋만 본다
+  check("OA 끝난 앨범 줄 [채팅] → 그 타일 옆에 채팅 타일(앨범 구간) + 진행 칸", otpA.slice(-3), [["chat", null, null], ["chat", pid(5), "r-merge"], ["run", "r-merge", null]]);
+  check("OA 재개 — 같은 CLI(codex) · 저장소 폴더", (await callsOf("chat_tile_open", oc)).map((a) => [a.cli, a.mode?.kind, a.mode?.conv, a.mode?.cwd ?? null]), [["codex", "resume", pid(5), "C:/src/proj"]]);
+  await shot("oa-album-open.png");
+  check("OA 콘솔 오류 0", errors.slice(), []);
+  await ev(`(window.__orchRuns = [], 1)`);
+  await ev(`(async () => { const o = await ${importApp("app/orch-coordinators.svelte.ts")}; await o.refreshCoordinators(); return 1; })()`);
+}
+
 // O5 폴더 "" = 홈 — 목록의 폴더 = 홈(머리줄 폴더 칩과 같은 판정) · 채팅 타일을 새로 연다
 await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, 1)`);
 const os2 = await openCT("claude", { cli: "claude", permMode: null, cliMode: CMODE });
@@ -316,6 +392,22 @@ om = await menuToConvos(ORP, "o6-remote-menu.png");
 opk = await picker();
 check("O6 원격 창 — 대화 ▸ 이 폴더의 지난 대화 · 누르면 그 타일 폴더의 목록", [om.ok, om.item?.all, opk?.anchor, opk?.where, opk?.rows], [true, ["folder-conversations"], ORP, "C:/src/proj", [OID(1), OID(2)]]);
 await key("Escape");
+// O6 원격 창(폰 포함)의 같은 목록에도 앨범 표식 — 원격 창도 Run 요약을 받아 둔다(변화 사건으로만 새로 읽음)
+{
+  const pid2 = "0199aaaa-0000-4000-8000-000000000002";
+  const live = { runId: "r-live", name: "r-live", state: "running", orphaned: false, gen: 1, createdAt: Date.now() - 7200_000, updatedAt: Date.now(), repo: "C:/src/proj", latestSeq: 1, taskCount: 1, taskStates: {},
+    attemptCount: 1, coordinatorAttached: true, origin: { by: "human", producer: "pc-r" }, running: { write: 1, judge: 0 }, hold: null, adoptable: { restore: false, autoResume: false, why: "running" },
+    coordinatorChat: "pc-r", producers: ["pc-r"], producerConvs: [pid2], merged: false, approvalsPending: 0, worktreesLeft: 1, wake: null };
+  const pconv = { agent: "codex", id: pid2, cwd: "C:/Users/h/AppData/Roaming/aynx-dev/producer/pc-r", branch: null, title: "Album convo 2", titleSource: "prompt", startedAt: Date.now() - 3600_000, updatedAt: Date.now() - 60_000, model: null, forkedFrom: null, cwdExists: true };
+  await ev(`(window.__convOthers = ${JSON.stringify([...O_LIST, pconv])}, window.__orchRuns = ${JSON.stringify([live])}, window.__emit('orchestration-changed', { runId: 'r-live', seq: 1 }), 1)`);
+  await sleep(1000);
+  await menuToConvos(ORP);
+  const rm = await evj(`JSON.stringify([...document.querySelectorAll('[data-folder-convos] [data-fc-row]')].map((r) => [r.dataset.fcRow, r.querySelector('[data-convo-album]')?.dataset.convoAlbum ?? null]))`);
+  check("O6 원격 창 — 서버 자리 프로듀서 대화가 이 폴더에 · 표식 진행 중", rm, [[pid2, "live"], [OID(1), null], [OID(2), null]]);
+  await shot("o6-remote-album-mark.png");
+  await key("Escape");
+  await ev(`(window.__orchRuns = [], 1)`);
+}
 await ev(`(window.__ctSnap = null, window.__convOthers = null, 1)`);
 check("O6 원격 창 예외 0", errors.slice(), []);
 

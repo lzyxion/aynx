@@ -29,7 +29,7 @@ function readLast(): Record<string, ProducerPick & { at: number }> {
 
 export function lastProducerOf(runId: string): ProducerPick | null {
   const v = readLast()[runId];
-  if (!v || (v.cli !== "claude" && v.cli !== "codex")) return null;
+  if (!v || (v.cli !== "claude" && v.cli !== "codex" && v.cli !== "agy")) return null;
   const out: ProducerPick = { cli: v.cli, model: typeof v.model === "string" ? v.model : "", effort: typeof v.effort === "string" ? v.effort : "" };
   if (typeof v.chat === "string" && CHAT_RE.test(v.chat)) {
     out.chat = v.chat;

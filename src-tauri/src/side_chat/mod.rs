@@ -20,6 +20,7 @@ pub mod store;
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod agy;
+pub(crate) mod agy_producer;
 pub(crate) mod agy_side;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod claude;

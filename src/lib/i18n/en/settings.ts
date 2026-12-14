@@ -156,6 +156,11 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "nav.templates": "Templates",
   "nav.triggers": "Triggers",
   "nav.ai": "AI agents",
+  "nav.artists": "Artists",
+  "artists.lead": "Agents you call with /album @name in a chat tile. What they may do follows the mode chip of the chat tile that opened the album.",
+  "artists.list.aria": "Artists",
+  "artists.modelEffort": "Model · effort",
+  "artists.row.edit.aria": "Edit {name}",
   "nav.mcp": "MCP",
   "nav.notifications": "Notifications",
   "nav.automation": "Auto-approval",
@@ -1520,7 +1525,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "automation.bundle.git.name": "Git queries",
   "automation.bundle.git.description": "status, log, diff, show, blame, ls-files, shortlog, branch, tag, remote reads (no branch, tag or remote changes)",
   "automation.bundle.gitfetch.name": "Git fetch",
-  "automation.bundle.gitfetch.description": "git fetch — one remote name at most, working tree untouched",
+  "automation.bundle.gitfetch.description": "git fetch — one remote name at most, checked-out files untouched",
   // Commands with several subcommands (systemctl, apt) — dim list.
   "automation.rule.subs": "only {items}",
   // A rule's argument limits — dim text inside the chip. {items} is a list joined with " · "

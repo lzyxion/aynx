@@ -45,7 +45,6 @@
   } from "$lib/app/mobile-sheets.svelte.js";
   import Toggle from "$lib/Toggle.svelte";
   import { runAfterClose } from "$lib/browser/menu-runner";
-  import { runAction } from "$lib/app/keys.svelte.js";
   import { openLocalServerBox } from "$lib/app/local-server-open.svelte.js";
   import { keepAwakeOn, keepAwakeSupported, setKeepAwake } from "$lib/app/keep-awake.svelte.js";
   import { launchItems, openAliases, recentHostRows, sheetHereBlock, type LaunchItem } from "$lib/mobile/launch";
@@ -137,12 +136,6 @@
       () => openFolderConversations(undefined, { newTab: true }),
     );
   }
-
-  /** `openInTarget` 을 타지 않고, 시트를 먼저 닫는다(메뉴 통로) */
-  function orchestration() {
-    runAfterClose(closeMobileOverlay, () => runAction("orchestration-board"));
-  }
-  const orchTip = $derived(t("orch.palette.board"));
 
   function localServer() {
     runAfterClose(closeMobileOverlay, openLocalServerBox);
@@ -263,11 +256,6 @@
         <button type="button" class="row" data-sheet="local-server" onclick={localServer}>
           <span class="row-ico" aria-hidden="true"><UiIcon name="globe" size={18} /></span>
           <span class="row-name">{t("app.mobile.sheet.localServer")}</span>
-          <UiIcon name="chevron" size={16} />
-        </button>
-        <button type="button" class="row" data-sheet="orchestration-start" title={orchTip} aria-label={orchTip} onclick={orchestration}>
-          <span class="row-ico" aria-hidden="true"><UiIcon name="orchestra" size={18} /></span>
-          <span class="row-name">{t("app.dock.launch.orchestration")}</span>
           <UiIcon name="chevron" size={16} />
         </button>
         {#if keepAwakeSupported()}

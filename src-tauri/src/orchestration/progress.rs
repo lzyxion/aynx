@@ -28,6 +28,8 @@ pub(crate) const RESPONSE_MAX: usize = 64 * 1024;
 const FILES_MAX_BYTES: usize = 16 * 1024;
 const HEAD_BYTES: u64 = 256 * 1024;
 const ACTIVITY_MAX: usize = 12;
+/// agy 작업자의 대화 판독 없음 — `read_worker` 의 `transcript.status`.
+pub(crate) const AGY_UNSUPPORTED: &str = "unsupported-cli";
 
 /// 시험이 갈아 끼운다.
 pub(crate) type RootsFn = Arc<dyn Fn(WorkerCli) -> Vec<PathBuf> + Send + Sync>;
@@ -36,7 +38,7 @@ pub(crate) type RootsFn = Arc<dyn Fn(WorkerCli) -> Vec<PathBuf> + Send + Sync>;
 #[derive(Clone, Default)]
 pub(crate) struct Watch {
     pub path: Option<PathBuf>,
-    /// Codex 는 첫 턴 도중 `thread.started` 에 선다.
+    /// Codex 는 첫 턴 도중 스레드 답(app-server)에 선다.
     pub for_id: Option<String>,
     /// `ok` · `pending`(아직 파일 없음) · `cwd-mismatch` · `outside-cli-dir` · `no-conversation` · `unreadable`.
     pub status: &'static str,
@@ -69,6 +71,7 @@ pub(crate) fn cli_roots(cli: WorkerCli) -> Vec<PathBuf> {
         return vec![r.join(match cli {
             WorkerCli::Claude => "projects",
             WorkerCli::Codex => "sessions",
+            WorkerCli::Agy => "brain",
         })];
     }
     crate::agent_sessions::target(cli.as_str()).map(|t| (t.roots)()).unwrap_or_default()
@@ -110,6 +113,8 @@ fn candidates_in(cli: WorkerCli, root: &Path, id: &str) -> Vec<PathBuf> {
             .map(|s| s.path)
             .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains(id)))
             .collect(),
+        // 고정하지 않는다(`pinned`) — 아래 판독도 서지 않는다
+        WorkerCli::Agy => Vec::new(),
     }
 }
 
@@ -135,6 +140,7 @@ fn recorded(cli: WorkerCli, path: &Path, f: &mut File) -> Option<(String, String
             let cwd = first["payload"]["cwd"].as_str()?;
             Some((id, cwd.to_owned()))
         }
+        WorkerCli::Agy => None,
     }
 }
 
@@ -213,6 +219,7 @@ pub(super) fn transcripts_view(slot: &Slot, now: u64) -> Value {
     for a in slot.run.attempts.iter().filter(|a| a.turn_may_live()) {
         let w = slot.transcripts.get(&a.id);
         let status = match (w, &a.conversation_id) {
+            _ if a.cli == WorkerCli::Agy => AGY_UNSUPPORTED,
             (_, None) => "no-conversation",
             (Some(w), Some(_)) if !w.status.is_empty() => w.status,
             _ => "pending",
@@ -222,7 +229,7 @@ pub(super) fn transcripts_view(slot: &Slot, now: u64) -> Value {
             json!({
                 "status": status,
                 "lastGrowthAt": w.and_then(|w| w.grew_at),
-                "lagging": lagging(a, w, now),
+                "lagging": a.cli != WorkerCli::Agy && lagging(a, w, now),
             }),
         );
     }
@@ -304,6 +311,11 @@ impl Orchestration {
             let g = self.lock();
             let Some(slot) = g.runs.get(run_id) else { return (None, "pending") };
             let Some(a) = slot.run.attempts.iter().find(|a| a.id == attempt_id) else { return (None, "pending") };
+            // agy 작업자의 대화(그 ACP 세션)는 판독하지 않는다 — 기록 파일(`brain/<id>/…/transcript_full.jsonl`)에 작업 폴더가 없어 "이 worktree 의
+            // 그 대화" 검증(`open_verified`)을 할 수 없다. 빈 값이 아니라 낱말로 알린다(전문 10).
+            if a.cli == WorkerCli::Agy {
+                return (None, AGY_UNSUPPORTED);
+            }
             let Some(id) = a.conversation_id.clone() else { return (None, "no-conversation") };
             let w = slot.transcripts.get(attempt_id).filter(|w| w.for_id.as_deref() == Some(id.as_str()));
             let cached = w.and_then(|w| w.path.clone().map(|p| (p, w.ident.clone())));
@@ -381,10 +393,15 @@ impl Orchestration {
         };
         let (path, status) = self.pinned(run_id, &attempt_id, true);
         let changed = changed_files(&self.probe(), worktree.as_deref(), base.as_deref());
+        let transcript = if status == AGY_UNSUPPORTED {
+            json!({ "status": status, "note": "This worker runs on Antigravity (agy) — its conversation cannot be read. Use the attempt summary, changedFiles, get_diff and its report." })
+        } else {
+            json!({ "status": status })
+        };
         let mut out = json!({
             "attemptId": attempt_id,
             "attempt": summary,
-            "transcript": { "status": status },
+            "transcript": transcript,
             "changedFiles": changed,
             "items": [],
             "cursor": cursor.as_ref().map(Cursor::encode),

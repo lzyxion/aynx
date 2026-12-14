@@ -122,10 +122,12 @@ export function reauthWhatKey(cmd: string): Key | null {
       return "app.remoteReauth.what.orchestration_approve_verify";
     case "orchestration_override_verify":
       return "app.remoteReauth.what.orchestration_override_verify";
-    case "producer_album_start":
-      return "app.remoteReauth.what.producer_album_start";
+    case "producer_tile_album":
+      return "app.remoteReauth.what.producer_tile_album";
     case "orchestration_album_widen":
       return "app.remoteReauth.what.orchestration_album_widen";
+    case "orchestration_worker_approval_decide":
+      return "app.remoteReauth.what.orchestration_worker_approval_decide";
     case "orchestration_delete_archived":
       return "app.remoteReauth.what.orchestration_delete_archived";
     case "orchestration_merge":

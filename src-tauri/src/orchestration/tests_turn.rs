@@ -64,6 +64,7 @@ fn args<'a>(
         append_file: (cli == WorkerCli::Claude).then_some("C:/data/turns/att-1-t1.md"),
         developer_instructions: None,
         prompt: PROMPT,
+        perm: Default::default(),
     }
 }
 
@@ -93,8 +94,16 @@ fn turn_args_table() {
         for resume in [None, Some("01a143b6-0000-7000-8000-00000000abcd")] {
             // --- Claude
             let c = argv(WorkerCli::Claude, grade, resume.map(|_| S1));
-            assert_eq!(&c[1..5], ["-p", "--output-format", "stream-json", "--verbose"], "늘 -p · stream-json");
-            assert_eq!(after(&c, "--permission-prompts"), "none", "늘 묻지 않고 거절");
+            let stream = grade != Grade::ReadOnly;
+            if stream {
+                // 쓰기형 — stdin 스트림 · 범위 밖은 제어 요청(사람 승인)으로
+                assert_eq!(&c[1..7], ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
+                assert_eq!(after(&c, "--permission-prompt-tool"), "stdio");
+                assert!(!has(&c, "--permission-prompts"));
+            } else {
+                assert_eq!(&c[1..5], ["-p", "--output-format", "stream-json", "--verbose"], "판정형은 늘 -p · stream-json");
+                assert_eq!(after(&c, "--permission-prompts"), "none", "판정형은 묻지 않고 거절");
+            }
             assert!(has(&c, "--strict-mcp-config"));
             match resume {
                 None => assert!(after(&c, "--session-id") == S1 && !has(&c, "--resume")),
@@ -124,42 +133,51 @@ fn turn_args_table() {
                     assert_eq!(after(&c, "--add-dir"), "C:/wt/x-rv");
                 }
             }
-            // --- Codex
+            // --- Codex — 쓰기형은 app-server(권한 · 샌드박스 · trust 덮기 · 지시는 stdin 의 thread 요청 — `tests_codex_app`), 판정형은 exec
             let x = argv(WorkerCli::Codex, grade, resume);
-            assert_eq!(&x[1..4], ["-a", "never", "exec"], "-a 는 exec 앞(최상위)");
-            for w in ["--ignore-user-config", "--ignore-rules", "--json"] {
-                assert!(has(&x, w), "{w}");
-            }
-            assert_eq!(x.iter().filter(|w| *w == "--disable").count(), 2);
-            assert!(has(&x, "plugins") && has(&x, "hooks"));
-            match resume {
-                None => {
-                    assert!(!has(&x, "resume"));
-                    assert_eq!(after(&x, "-C"), "C:/wt/x");
-                }
-                Some(id) => {
-                    // S6 — resume 에는 `-s` · `-C` 가 없다(이 턴의 샌드박스는 `-c sandbox_mode`, 폴더는 프로세스 cwd).
-                    assert_eq!(x[4], "resume");
-                    assert!(!has(&x, "-s") && !has(&x, "-C"));
-                    assert_eq!(x[x.len() - 3], id, "thread id 는 `--` 앞");
-                }
-            }
             let joined = x.join(" ");
-            match (grade, resume) {
-                (Grade::Edit, None) => assert_eq!(after(&x, "-s"), "workspace-write"),
-                (Grade::Edit, Some(_)) => assert!(joined.contains("sandbox_mode='workspace-write'")),
-                (Grade::ReadOnly, None) => assert_eq!(after(&x, "-s"), "read-only"),
-                (Grade::ReadOnly, Some(_)) => assert!(joined.contains("sandbox_mode='read-only'")),
-                (Grade::Full, _) => assert!(has(&x, "--dangerously-bypass-approvals-and-sandbox") && !has(&x, "-s")),
+            if stream {
+                assert_eq!(&x[1..8], ["app-server", "--disable", "hooks", "--disable", "plugins", "--disable", "apps"]);
+                for bad in ["exec", "resume", "-s", "-C", "-a", "--ignore-user-config", "--dangerously-bypass-approvals-and-sandbox"] {
+                    assert!(!has(&x, bad), "{bad}");
+                }
+                assert!(!joined.contains("sandbox") && !joined.contains("projects") && !joined.contains("approval_policy"), "{joined}");
+                if let Some(id) = resume {
+                    assert!(!has(&x, id), "thread id 는 stdin 의 thread/resume 로만");
+                }
+            } else {
+                assert_eq!(&x[1..6], ["-a", "never", "-c", "approval_policy='never'", "exec"], "-a 는 exec 앞(최상위) · `-a never` 만으로는 on-request(실측)");
+                for w in ["--ignore-user-config", "--ignore-rules", "--json"] {
+                    assert!(has(&x, w), "{w}");
+                }
+                assert_eq!(x.iter().filter(|w| *w == "--disable").count(), 2);
+                assert!(has(&x, "plugins") && has(&x, "hooks"));
+                match resume {
+                    None => {
+                        assert!(!has(&x, "resume"));
+                        assert_eq!(after(&x, "-C"), "C:/wt/x");
+                        assert_eq!(after(&x, "-s"), "read-only");
+                    }
+                    Some(id) => {
+                        // S6 — resume 에는 `-s` · `-C` 가 없다(이 턴의 샌드박스는 `-c sandbox_mode`, 폴더는 프로세스 cwd).
+                        assert_eq!(x[6], "resume");
+                        assert!(!has(&x, "-s") && !has(&x, "-C"));
+                        assert_eq!(x[x.len() - 3], id, "thread id 는 `--` 앞");
+                        assert!(joined.contains("sandbox_mode='read-only'"));
+                    }
+                }
+                assert!(!joined.contains("windows.sandbox='unelevated'") && !joined.contains("network_access"));
+                assert_eq!(has(&x, "--skip-git-repo-check"), resume.is_none());
             }
-            // E20 · S5 — Codex `edit` 은 첫 턴 · resume 모두 unelevated + 네트워크 켬. 다른 등급에는 없다.
-            assert_eq!(joined.contains("windows.sandbox='unelevated'"), grade == Grade::Edit, "{grade:?} {resume:?}");
-            assert_eq!(joined.contains("sandbox_workspace_write.network_access=true"), grade == Grade::Edit);
-            assert_eq!(has(&x, "--skip-git-repo-check"), grade == Grade::ReadOnly && resume.is_none());
             for a in [&c, &x] {
                 // 2-3a — 인증을 끊는 `--bare` · 훅 신뢰 우회 · 새 대화 id 를 내는 `--fork-session` 은 어디에도 없다.
                 for bad in ["--bare", "--dangerously-bypass-hook-trust", "--fork-session", "--no-daemon"] {
                     assert!(!has(a, bad), "{bad}");
+                }
+                if stream {
+                    // 스트림 턴 — 프롬프트는 argv 에 없다(stdin 첫 user 줄 · `stream_lines` · app-server `turn/start`)
+                    assert!(!has(a, "--") && !has(a, PROMPT));
+                    continue;
                 }
                 // 옵션 전부 → `--` → 프롬프트 하나(1b), 프롬프트 첫 글자 `[`.
                 assert_eq!(a[a.len() - 2], "--");
@@ -170,11 +188,12 @@ fn turn_args_table() {
     }
 }
 
-/// 역할 모델 · 강도 낱말과 Codex 추가 지침이 `--` 앞에 실린다(r3 · S19) — 지침은 TOML 문자열로 이스케이프된다.
+/// 역할 모델 · 강도 낱말과 Codex 추가 지침이 `--` 앞에 실린다(r3 · S19) — 지침은 TOML 문자열로 이스케이프된다. Codex 쓰기형은 thread 요청에
+/// 싣는다(`tests_codex_app::thread_start_and_resume_carry_the_contract`) — 여기서는 판정형 exec.
 #[test]
 fn turn_args_carry_model_and_developer_instructions() {
     let m = super::spawn::role_model_args(WorkerCli::Codex, Some("gpt-6.1-sol"), Some("low"), (None, None));
-    let mut a = args(WorkerCli::Codex, Grade::Edit, None, &[], &m, &[], WORKER_ALLOWED_TOOLS);
+    let mut a = args(WorkerCli::Codex, Grade::ReadOnly, None, &[], &m, &[], REVIEWER_ALLOWED_TOOLS);
     a.developer_instructions = Some("say \"hi\"\nthen \\ stop");
     let x = turn_argv(&a);
     assert_eq!(after(&x, "-m"), "gpt-6.1-sol");
@@ -454,6 +473,8 @@ fn turn_args_label_has_no_prompt() {
     // Codex 표시 — 실효 샌드박스 · 네트워크(Q7 · E20).
     let x = args_label(&args(WorkerCli::Codex, Grade::Edit, Some("t"), &allowed, &[], &[], WORKER_ALLOWED_TOOLS), None);
     assert_eq!(x.sandbox.as_deref(), Some("workspace-write · network on"));
+    assert_eq!(x.settings_control, "untrusted-worktree", "Codex 쓰기형은 worktree trust 덮기(app-server)");
+    assert_eq!(x.mode.as_deref(), Some("edits"));
     assert!(x.allowed_rules.is_empty(), "Codex 에는 명령 단위 허용 목록이 없다(Q7)");
     assert!(x.resume);
     // 옛 Attempt(턴 칸 없음)를 읽는다 · 빈 칸은 쓰지 않는다(v2 파일 호환).
@@ -533,7 +554,7 @@ fn extractor_claude_judge_fixture() {
 
 #[test]
 fn extractor_codex_fixture_and_stderr() {
-    let a = args(WorkerCli::Codex, Grade::Edit, None, &[], &[], &[], WORKER_ALLOWED_TOOLS);
+    let a = args(WorkerCli::Codex, Grade::ReadOnly, None, &[], &[], &[], REVIEWER_ALLOWED_TOOLS);
     let e = expect_for(&a);
     assert_eq!(e.conversation, None, "Codex 첫 턴은 thread.started 가 고정한다");
     let mut log = feed_all(&e, CODEX_EXEC);
@@ -550,7 +571,7 @@ fn extractor_codex_fixture_and_stderr() {
     assert_eq!(log.denial_kinds, vec!["outside-write", "policy"]);
     assert_eq!(turn_outcome(&log, &Exit { code: Some(0), killed: None, confirmed: true }).outcome, "ok");
     // resume 턴은 같은 thread id 여야 한다(D6).
-    let ra = args(WorkerCli::Codex, Grade::Edit, Some("01a143b6-ffff-7000-8000-00000000abcd"), &[], &[], &[], WORKER_ALLOWED_TOOLS);
+    let ra = args(WorkerCli::Codex, Grade::ReadOnly, Some("01a143b6-ffff-7000-8000-00000000abcd"), &[], &[], &[], REVIEWER_ALLOWED_TOOLS);
     let log = feed_all(&expect_for(&ra), CODEX_EXEC);
     assert_eq!(log.abort, Some("conversation-mismatch"));
     // Claude 의 stderr 는 거절로 세지 않는다(거절은 stdout 사건으로 온다).
@@ -562,7 +583,7 @@ fn extractor_codex_fixture_and_stderr() {
 /// F4 — 진행 문지기(가짜 시각): 처음 바뀐 것은 곧바로 · 그 뒤로는 바뀌었어도 2초에 한 번 · 안 바뀌면 조용 · 미룬 변화는 간격 뒤에 그때 값으로.
 #[test]
 fn progress_gate_two_seconds_on_change() {
-    let e = expect_for(&args(WorkerCli::Codex, Grade::Edit, None, &[], &[], &[], WORKER_ALLOWED_TOOLS));
+    let e = expect_for(&args(WorkerCli::Codex, Grade::ReadOnly, None, &[], &[], &[], REVIEWER_ALLOWED_TOOLS));
     let lines: Vec<&str> = CODEX_EXEC.lines().collect();
     let mut log = TurnLog::default();
     let feed = |log: &mut TurnLog, l: &str| {
@@ -605,7 +626,7 @@ fn progress_gate_two_seconds_on_change() {
 /// F4 — 턴 도중에 고정해도 되는 대화 id: init 확인을 지난 것만(어긋난 resume id · 다른 Claude id · id 모양이 아닌 것 · init 전은 없음).
 #[test]
 fn early_conversation_only_after_checked_init() {
-    let codex = expect_for(&args(WorkerCli::Codex, Grade::Edit, None, &[], &[], &[], WORKER_ALLOWED_TOOLS));
+    let codex = expect_for(&args(WorkerCli::Codex, Grade::ReadOnly, None, &[], &[], &[], REVIEWER_ALLOWED_TOOLS));
     let first = CODEX_EXEC.lines().next().unwrap();
     // init 전 — 없음.
     assert_eq!(TurnLog::default().early_conversation(), None);
@@ -613,7 +634,7 @@ fn early_conversation_only_after_checked_init() {
     let log = feed_all(&codex, &format!("{first}\n"));
     assert_eq!(log.early_conversation(), Some("01a143b6-0000-7000-8000-00000000abcd"));
     // resume 턴인데 다른 id — 확인에 걸렸다(고정 없음).
-    let ra = args(WorkerCli::Codex, Grade::Edit, Some("01a143b6-ffff-7000-8000-00000000abcd"), &[], &[], &[], WORKER_ALLOWED_TOOLS);
+    let ra = args(WorkerCli::Codex, Grade::ReadOnly, Some("01a143b6-ffff-7000-8000-00000000abcd"), &[], &[], &[], REVIEWER_ALLOWED_TOOLS);
     assert_eq!(feed_all(&expect_for(&ra), &format!("{first}\n")).early_conversation(), None);
     // id 모양이 아니다(대화 폴더에서 찾을 수 없는 id) — 고정하지 않는다.
     let odd = feed_all(&codex, "{\"type\":\"thread.started\",\"thread_id\":\"not-a-uuid-123\"}\n");
@@ -802,6 +823,8 @@ pub(super) fn fake_turn(fixture: &Path, tail: &str, expect: Expect, run_ms: u64)
         expect,
         start_ms: 5_000,
         run_ms,
+        stream: None,
+        app: None,
     }
 }
 
@@ -825,7 +848,7 @@ fn run_turn_blocking_outcomes_with_fake_cli() {
     let never = AtomicBool::new(false);
     // 정상 — 표본을 내고(stdout) 거절 줄을 내고(stderr — 두 파이프를 함께 비운다) 끝난다.
     let tail = format!(" & type {} 1>&2", stderr.display());
-    let (r, _) = run_turn_blocking(fake_turn(&codex, &tail, codex_expect(), 60_000), &never, |_| {}, |_| {}).unwrap();
+    let (r, _) = run_turn_blocking(fake_turn(&codex, &tail, codex_expect(), 60_000), None, &never, |_| {}, |_| {}, |_| {}).unwrap();
     assert!(r.confirmed);
     assert_eq!(r.outcome, Outcome { outcome: "ok", reason: None });
     assert_eq!(r.log.conversation.as_deref(), Some("01a143b6-0000-7000-8000-00000000abcd"));
@@ -835,7 +858,7 @@ fn run_turn_blocking_outcomes_with_fake_cli() {
     let mut wrong = expect_claude_edit();
     wrong.conversation = Some("99999999-2222-4333-8444-555555555555".into());
     let t0 = Instant::now();
-    let (r, _) = run_turn_blocking(fake_turn(&claude, " & ping -n 30 127.0.0.1 >nul", wrong, 60_000), &never, |_| {}, |_| {}).unwrap();
+    let (r, _) = run_turn_blocking(fake_turn(&claude, " & ping -n 30 127.0.0.1 >nul", wrong, 60_000), None, &never, |_| {}, |_| {}, |_| {}).unwrap();
     assert_eq!(r.outcome, Outcome { outcome: "failed", reason: Some("conversation-mismatch".into()) });
     assert!(r.confirmed && t0.elapsed() < Duration::from_secs(15));
     // 시작 시한 — init 이 오지 않는다.
@@ -843,12 +866,12 @@ fn run_turn_blocking_outcomes_with_fake_cli() {
     std::fs::write(&empty, "").unwrap();
     let mut spec = fake_turn(&empty, " & ping -n 30 127.0.0.1 >nul", codex_expect(), 60_000);
     spec.start_ms = 500;
-    let (r, _) = run_turn_blocking(spec, &never, |_| {}, |_| {}).unwrap();
+    let (r, _) = run_turn_blocking(spec, None, &never, |_| {}, |_| {}, |_| {}).unwrap();
     assert_eq!(r.outcome, Outcome { outcome: "failed", reason: Some("no-init".into()) });
     assert!(r.confirmed);
     // 실행 시한 — init 은 왔지만 끝나지 않는다. 도는 동안(1.5초 — 진행 간격 2초 안) 진행 칸은 한 번만 나가고, 턴 끝 기록은 예전 그대로다(F4).
     let mut pulses: Vec<Pulse> = Vec::new();
-    let (r, _) = run_turn_blocking(fake_turn(&codex, " & ping -n 30 127.0.0.1 >nul", codex_expect(), 1_500), &never, |_| {}, |p| pulses.push(p)).unwrap();
+    let (r, _) = run_turn_blocking(fake_turn(&codex, " & ping -n 30 127.0.0.1 >nul", codex_expect(), 1_500), None, &never, |_| {}, |p| pulses.push(p), |_| {}).unwrap();
     assert_eq!(r.outcome.outcome, "timeout");
     assert!(r.confirmed, "잡을 끝내고 트리 0 · EOF 를 확인했다");
     assert_eq!(pulses[0], Pulse::Conversation("01a143b6-0000-7000-8000-00000000abcd".into()));
@@ -859,9 +882,9 @@ fn run_turn_blocking_outcomes_with_fake_cli() {
     // 중단 — 깃발이 서면 잡을 끝내고 `stopped`.
     let stop = Arc::new(AtomicBool::new(false));
     let s2 = Arc::clone(&stop);
-    let (r, _) = run_turn_blocking(fake_turn(&codex, " & ping -n 30 127.0.0.1 >nul", codex_expect(), 60_000), &stop, move |_| {
+    let (r, _) = run_turn_blocking(fake_turn(&codex, " & ping -n 30 127.0.0.1 >nul", codex_expect(), 60_000), None, &stop, move |_| {
         s2.store(true, Ordering::SeqCst);
-    }, |_| {})
+    }, |_| {}, |_| {})
     .unwrap();
     assert_eq!(r.outcome.outcome, "stopped");
     assert!(r.confirmed);
@@ -905,7 +928,7 @@ fn s8_concurrent_conpty_verify_and_turns_do_not_stall() {
             hs.push(std::thread::spawn(move || {
                 let t0 = Instant::now();
                 let never = AtomicBool::new(false);
-                let (r, _) = run_turn_blocking(spec, &never, |_| {}, |_| {}).expect("턴 생성");
+                let (r, _) = run_turn_blocking(spec, None, &never, |_| {}, |_| {}, |_| {}).expect("턴 생성");
                 Ok((t0.elapsed(), r.confirmed && r.outcome.outcome == "ok", "turn"))
             }));
         }

@@ -96,7 +96,7 @@ impl Orchestration {
             return Err(OrchError::new(
                 reason::CLEANUP_PENDING,
                 format!(
-                    "{} server temp folder(s) of this run were kept (unexpected changes or a process still using them) — look at them on the album page first",
+                    "{} server temp folder(s) of this run were kept (unexpected changes or a process still using them) — look at them in the album progress pane first",
                     left.kept + left.busy
                 ),
             ));

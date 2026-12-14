@@ -168,12 +168,16 @@ fn album_change_rejects_ended_and_orphaned() {
 }
 
 #[test]
-fn album_change_cannot_write_verify_or_limits() {
+fn album_change_cannot_write_limits_or_verify_metadata() {
     let h = harness();
     verify(&h);
     let before = serde_json::to_value(h.run()).unwrap();
     for (key, value) in [
-        ("verify", json!({"command": "모델 글"})),
+        // 검증 칸은 받지만 해시 · 자동 실행 · 모르는 칸은 몸에 들어올 수 없다(해시는 서버가 짓는다).
+        ("verify", json!({"command": "모델 글", "commandSha": "가짜"})),
+        ("verify", json!({"command": "모델 글", "autoRun": true})),
+        ("verify", json!({"command": "한 줄\n두 줄"})),
+        ("verify", json!({"timeoutMinutes": 5})),
         ("command", json!("모델 글")),
         ("limits", json!({"turnMinutes": 999})),
         ("turnMinutes", json!(999)),
@@ -466,13 +470,14 @@ fn album_config_has_no_mcp_writer() {
         ]
         .map(|p| root.join(p)),
     );
-    let commands = ["orchestration_album_widen", "orchestration_album_set", "orchestration_rename_album"];
+    let commands = ["orchestration_album_widen", "orchestration_album_set", "orchestration_rename_album", "orchestration_album_allow_remove"];
     for path in files {
         let src = std::fs::read_to_string(&path).unwrap();
         for writer in [
             "album_widen",
             "album_set",
             "rename_album",
+            "album_allow_remove",
             "change_album",
             "start_album_core",
             "artist_set",
@@ -506,8 +511,8 @@ fn album_config_has_no_mcp_writer() {
         );
         assert!(crate::server::producer::is_producer_op(cmd));
     }
-    assert!(!crate::server::producer::is_producer_op("producer_album_start_basic"));
-    assert_eq!(crate::server::ipc::frame::required_grade("producer_album_start_basic"), None);
+    assert!(!crate::server::producer::is_producer_op("producer_tile_album_basic"));
+    assert_eq!(crate::server::ipc::frame::required_grade("producer_tile_album_basic"), None);
 }
 
 #[test]
@@ -570,4 +575,169 @@ fn album_rev_conflict_serializes_writers() {
     assert_eq!(o.lock().runs[&id].run.album.as_ref().unwrap().rev, 2);
     assert_eq!(audits.try_iter().count(), 1);
     assert_eq!(events.try_iter().count(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// 4b — [앨범 권한] 의 검증 칸(첫 검증 전까지 사람이 정하고 바꾼다)
+// ---------------------------------------------------------------------------
+
+fn with_verify(h: &H, v: Value) -> Value {
+    let mut a = next(h);
+    a["verify"] = v;
+    a
+}
+
+/// 잠금 전 — 넣기 · 바꾸기 · 시한 늘리기 · 환경 이름 더하기는 넓힘(`_set` 은 `widens` · `_widen` 은 위험 확인), 시한 줄이기 · 지우기는 좁힘.
+/// 해시는 서버가 다시 짓고 감사에는 길이 · 해시만 간다.
+#[test]
+fn verify_set_before_first_verification_is_a_widening() {
+    let (h, audits, _events) = observed(None);
+    assert!(h.run().verify.is_none());
+    let put = with_verify(&h, json!({"command": "npm test", "timeoutMinutes": 5}));
+    assert_eq!(change(&h, put.clone(), false, false).unwrap_err().code, "widens");
+    assert_eq!(change(&h, put.clone(), true, false).unwrap_err().code, "risk-not-confirmed");
+    assert!(h.run().verify.is_none() && h.run().album.unwrap().rev == 1);
+    let r = change(&h, put, true, true).unwrap();
+    assert_eq!(r["widened"], true);
+    let v = h.run().verify.unwrap();
+    assert_eq!((v.command.as_str(), v.timeout_minutes, v.auto_run), ("npm test", 5, false));
+    assert_eq!(v.command_sha, super::super::verify::sha256_hex(b"npm test"));
+    let rec: Vec<_> = audits.try_iter().filter(|a| a.event == "album_changed").collect();
+    let detail = serde_json::to_value(rec[0].orchestration.as_ref().unwrap()).unwrap();
+    assert_eq!((detail["commandLen"].clone(), detail["commandSha"].clone()), (json!(8), json!(v.command_sha)));
+    assert!(!serde_json::to_string(&rec[0]).unwrap().contains("npm test"), "감사에 글자 없음");
+    // 바꾸기 · 시한 늘리기 · 환경 이름 더하기 · 보존 폴더 더하기 = 넓힘
+    for (body, what) in [
+        (json!({"command": "npm ci && npm test", "timeoutMinutes": 5}), "명령 바꾸기"),
+        (json!({"command": "npm test", "timeoutMinutes": 6}), "시한 늘리기"),
+        (json!({"command": "npm test", "timeoutMinutes": 5, "extraEnvNames": ["NODE_ENV"]}), "환경 이름"),
+        (json!({"command": "npm test", "timeoutMinutes": 5, "keepDirs": ["node_modules"]}), "보존 폴더"),
+    ] {
+        assert_eq!(change(&h, with_verify(&h, body.clone()), false, false).unwrap_err().code, "widens", "{what}");
+        assert_eq!(change(&h, with_verify(&h, body), true, false).unwrap_err().code, "risk-not-confirmed", "{what}");
+    }
+    // 같은 값은 바뀐 것이 아니다 · 시한 줄이기는 좁힘(`_set`)
+    assert_eq!(change(&h, with_verify(&h, json!({"command": "npm test", "timeoutMinutes": 5})), false, false).unwrap()["widened"], false);
+    assert_eq!(change(&h, with_verify(&h, json!({"command": "npm test", "timeoutMinutes": 2})), false, false).unwrap()["widened"], false);
+    assert_eq!(h.run().verify.unwrap().timeout_minutes, 2);
+    // 자동 병합은 같은 몸의 새 검증 명령으로 판정한다
+    let mut on = with_verify(&h, json!({"command": "npm test", "timeoutMinutes": 2}));
+    on["autoMerge"] = json!(true);
+    assert_eq!(change(&h, on, true, true).unwrap()["widened"], true);
+    // 지우기는 좁힘이지만 자동 병합이 켜진 채면 `no-verify-command`
+    let mut gone = with_verify(&h, json!({"command": "  "}));
+    let keep_on = gone.clone();
+    assert_eq!(keep_on["autoMerge"], true);
+    assert_eq!(change(&h, keep_on, true, true).unwrap_err().code, "no-verify-command");
+    gone["autoMerge"] = json!(false);
+    assert_eq!(change(&h, gone, false, false).unwrap()["widened"], false);
+    assert!(h.run().verify.is_none());
+}
+
+fn job(phase: &str, extra: Value) -> IntegrationJob {
+    let mut j = json!({"jobId": "job-1", "taskId": "t", "gen": 1, "taskVersion": 1, "attemptId": "a", "reportId": "r",
+        "reportCommit": "c", "phase": phase, "requestId": "q", "by": "coordinator", "startedAt": 1});
+    for (k, v) in extra.as_object().unwrap() {
+        j[k] = v.clone();
+    }
+    serde_json::from_value(j).unwrap()
+}
+
+/// 첫 검증이 서면(대기 · 실행 · 끝 · 덮어쓰기) 검증 칸은 `verify-locked` — 같은 값을 다시 보내거나 칸을 빼는 몸은 받는다.
+/// 검증 없이 지나간 통합 작업은 잠그지 않는다.
+#[test]
+fn verify_locked_after_first_verification() {
+    let approval = json!({"by": "human", "candidate": "c", "commandSha": "고정", "old": "o", "at": 1});
+    let result = json!({"verifyId": "v", "jobId": "job-1", "candidate": "c", "commandSha": "고정", "envPolicy": "allow-v1", "hermetic": true,
+        "exitCode": 1, "outcome": "fail", "durationMs": 1, "outBytes": 0, "tailSha256": "", "approvedBy": "human", "at": 2});
+    for (phase, extra) in [
+        ("awaiting-approval", json!({"awaitingAt": 1})),
+        ("verifying", json!({"approval": approval})),
+        ("aborted", json!({"approval": approval, "verify": result})),
+        ("integrated", json!({"override": {"failedJobId": "j0", "verifyId": "v", "candidate": "c", "old": "o", "by": "human", "at": 1}})),
+    ] {
+        let h = harness();
+        verify(&h);
+        let j = job(phase, extra);
+        h.edit(|r| r.jobs.push(j));
+        assert!(super::super::verify::verify_locked(&h.run()), "{phase}");
+        let before = h.run().verify;
+        let moved = with_verify(&h, json!({"command": "다른 명령", "timeoutMinutes": 10}));
+        assert_eq!(change(&h, moved, true, true).unwrap_err().code, "verify-locked", "{phase}");
+        assert_eq!(change(&h, with_verify(&h, json!({"command": ""})), false, false).unwrap_err().code, "verify-locked", "지우기도");
+        assert_eq!(h.run().verify, before);
+        let same = with_verify(&h, json!({"command": "사람의 고정 검증", "timeoutMinutes": 10}));
+        assert_eq!(change(&h, same, false, false).unwrap()["widened"], false);
+        let mut other = next(&h);
+        other["wakeMax"] = json!(1);
+        change(&h, other, false, false).unwrap();
+        assert_eq!(h.run().verify, before, "검증 칸 없는 몸은 그대로");
+        assert_eq!(h.o.run_detail_fresh(&h.id).unwrap()["verifyLocked"], true);
+    }
+    // 검증 없는 앨범에서 바로 통합된 작업은 잠그지 않는다
+    let h = harness();
+    h.edit(|r| r.jobs.push(job("integrated", json!({}))));
+    assert!(!super::super::verify::verify_locked(&h.run()));
+    assert_eq!(h.o.run_detail_fresh(&h.id).unwrap()["verifyLocked"], false);
+    change(&h, with_verify(&h, json!({"command": "cargo test"})), true, true).unwrap();
+    assert_eq!(h.run().verify.unwrap().command, "cargo test");
+}
+
+/// 서버 넓힘 표 — 명령 넣기 · 바꾸기 · 시한 늘림 · 보존 폴더 · 환경 이름 더하기 · 캐시 키 빼기는 넓힘, 지우기 · 줄이기는 좁힘.
+#[test]
+fn verify_widens_table() {
+    use super::super::album::verify_widens;
+    let cfg = |cmd: &str, t: u32, keep: &[&str], keys: &[&str], env: &[&str]| VerifyConfig {
+        command: cmd.into(),
+        command_sha: String::new(),
+        timeout_minutes: t,
+        auto_run: false,
+        keep_dirs: keep.iter().map(|s| s.to_string()).collect(),
+        cache_key_files: keys.iter().map(|s| s.to_string()).collect(),
+        extra_env_names: env.iter().map(|s| s.to_string()).collect(),
+    };
+    let base = cfg("npm test", 10, &["node_modules"], &["package-lock.json"], &["NODE_ENV"]);
+    let w = |n: Option<&VerifyConfig>| verify_widens(Some(&base), n);
+    assert!(verify_widens(None, Some(&base)), "넣기");
+    assert!(!verify_widens(Some(&base), None), "지우기");
+    assert!(!verify_widens(None, None));
+    assert!(!w(Some(&base)));
+    assert!(w(Some(&cfg("npm ci", 10, &["node_modules"], &["package-lock.json"], &["NODE_ENV"]))), "명령");
+    assert!(w(Some(&cfg("npm test", 11, &["node_modules"], &["package-lock.json"], &["NODE_ENV"]))), "시한 늘림");
+    assert!(!w(Some(&cfg("npm test", 9, &["node_modules"], &["package-lock.json"], &["NODE_ENV"]))), "시한 줄임");
+    assert!(w(Some(&cfg("npm test", 10, &["node_modules", "target"], &["package-lock.json"], &["NODE_ENV"]))), "보존 폴더 더함");
+    assert!(!w(Some(&cfg("npm test", 10, &[], &["package-lock.json"], &["NODE_ENV"]))), "보존 폴더 뺌");
+    assert!(w(Some(&cfg("npm test", 10, &["node_modules"], &[], &["NODE_ENV"]))), "캐시 키 뺌");
+    assert!(!w(Some(&cfg("npm test", 10, &["node_modules"], &["package-lock.json", "Cargo.lock"], &["NODE_ENV"]))), "캐시 키 더함");
+    assert!(w(Some(&cfg("npm test", 10, &["node_modules"], &["package-lock.json"], &["NODE_ENV", "CI_TOKEN"]))), "환경 이름 더함");
+    assert!(!w(Some(&cfg("npm test", 10, &["node_modules"], &["package-lock.json"], &["node_env"]))), "대소문자만 다름");
+}
+
+/// 원격 창 — 넓힘(`_widen`)은 REAUTH, `_set` 은 ALLOW 다. 검증 명령 넣기 · 바꾸기는 넓힘이라 원격 창의 `_set` 으로는 서지 않는다.
+#[test]
+fn verify_change_follows_remote_widen_rule() {
+    assert_eq!(crate::remote::deny::class_of("orchestration_album_widen"), crate::remote::deny::Class::Reauth);
+    assert_eq!(crate::remote::deny::class_of("orchestration_album_set"), crate::remote::deny::Class::Allow);
+    let h = harness();
+    assert_eq!(change(&h, with_verify(&h, json!({"command": "npm test"})), false, false).unwrap_err().code, "widens");
+    verify(&h);
+    assert_eq!(change(&h, with_verify(&h, json!({"command": "rm -rf /", "timeoutMinutes": 10})), false, false).unwrap_err().code, "widens");
+    // 지우기는 좁힘 — 원격 창의 `_set` 으로 된다
+    assert_eq!(change(&h, with_verify(&h, json!({"command": ""})), false, false).unwrap()["widened"], false);
+}
+
+/// 다음 `/album` 은 같은 저장소 지난 앨범의 검증 값을 잇는다 — [앨범 권한] 에서 정한 값도.
+#[test]
+fn next_album_inherits_verify_set_in_permissions() {
+    let h = harness();
+    assert!(h.o.last_album(&h.run().repo, &Vec::new()).verify.is_none());
+    change(&h, with_verify(&h, json!({"command": "cargo test", "timeoutMinutes": 7, "keepDirs": ["target"]})), true, true).unwrap();
+    let artists = inputs().artists.unwrap();
+    let last = h.o.last_album(&h.run().repo, &artists);
+    let v = last.verify.as_ref().unwrap();
+    assert_eq!((v.command.as_str(), v.timeout_minutes, v.keep_dirs.clone()), ("cargo test", 7, vec!["target".to_string()]));
+    let tile = super::super::album_tile::build(&artists, &last, &[], AlbumMode::Ask, Vec::new()).unwrap();
+    assert_eq!((tile.input.verify.command.as_str(), tile.input.verify.timeout_minutes), ("cargo test", Some(7)));
+    let (_, _, verify) = tile.input.validate(1).unwrap();
+    assert_eq!(verify.unwrap().command_sha, super::super::verify::sha256_hex(b"cargo test"));
 }

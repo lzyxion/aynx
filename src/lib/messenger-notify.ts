@@ -25,6 +25,7 @@ export function noticeGrade(kind: string): MessengerGrade | null {
     case "verify-approval":
     case "verify-needs-human":
     case "worker-blocked":
+    case "worker-needs-approval":
     case "auto-merge-stopped":
     case "repo-identity-changed":
     case "commit-rejected":

@@ -154,50 +154,18 @@ fn artist_kind_locked() {
     assert_eq!(updated.cli, RoleCli::Codex);
 }
 
+/// 고정 씨앗(파일이 없으면 Builder · Reviewer)은 없다 — 파일이 없으면 빈 목록이고 읽기는 아무것도 쓰지 않는다. 0명은 씨앗 op 로만 채운다.
 #[test]
-fn artist_seed_only_once() {
+fn artist_missing_file_reads_empty_without_seeding() {
     let root = TempRoot::new();
     assert!(load_artists(&root.0).unwrap().is_empty());
-    assert!(
-        !root.0.join(FILE_NAME).exists(),
-        "서버의 읽기는 파일을 만들지 않는다"
-    );
-    assert!(seed_if_missing(&root.0).unwrap());
-    let artists = load_artists(&root.0).unwrap();
-    assert_eq!(artists.len(), 2);
-    assert_eq!(
-        (
-            &*artists[0].name,
-            &*artists[0].icon,
-            artists[0].cli,
-            artists[0].kind
-        ),
-        ("Builder", "claude", RoleCli::Claude, RoleKind::Write)
-    );
-    assert_eq!(
-        (
-            &*artists[1].name,
-            &*artists[1].icon,
-            artists[1].cli,
-            artists[1].kind
-        ),
-        ("Reviewer", "codex", RoleCli::Codex, RoleKind::Judge)
-    );
-    assert!(artists
-        .iter()
-        .all(|a| a.model.is_empty() && a.effort.is_empty() && a.instructions.is_empty()));
-    assert!(!seed_if_missing(&root.0).unwrap());
-    assert_eq!(load_artists(&root.0).unwrap(), artists);
-    let mut remaining = artists.clone();
-    for artist in artists {
-        assert!(remove_artist(&mut remaining, &artist.id, |_| Ok(())).unwrap());
-    }
-    write_artists(&root.0, &remaining).unwrap();
-    assert!(!seed_if_missing(&root.0).unwrap());
-    assert!(load_artists(&root.0).unwrap().is_empty());
+    assert!(!root.0.join(FILE_NAME).exists(), "읽기는 파일을 만들지 않는다");
     std::fs::write(root.0.join(FILE_NAME), "").unwrap();
-    assert!(!seed_if_missing(&root.0).unwrap());
-    assert!(load_artists(&root.0).unwrap().is_empty());
+    assert!(load_artists(&root.0).unwrap().is_empty(), "빈 파일도 0명 그대로");
+    // 소스에 고정 씨앗 이름이 없다(시험 아래는 보지 않는다)
+    let src = include_str!("artists.rs");
+    let prod = src.split("#[cfg(test)]").next().unwrap();
+    assert!(!prod.contains("\"Builder\"") && !prod.contains("\"Reviewer\"") && !prod.contains("seed_if_missing"));
 }
 
 #[test]
@@ -214,6 +182,58 @@ fn artist_duplicate_name_rejected() {
     upsert_artist(&mut artists, edit(&artist)).unwrap();
 }
 
+/// 이미 겹친 이름(손으로 고친 파일)은 읽기에서 버리지 않는다 — 다음 저장이 조용히 지우지 않게. 겹친 쪽의 저장만 거절(멘션은 `ambiguous-artist`).
+#[test]
+fn artist_duplicate_name_kept_on_read() {
+    let file = format!("{}{}", block("a-00000001", "Builder"), block("a-00000002", "builder"));
+    let mut artists = parse_artists(&file).unwrap();
+    assert_eq!(artists.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["a-00000001", "a-00000002"]);
+    let dup = artists[1].clone();
+    assert!(upsert_artist(&mut artists, edit(&dup)).is_err(), "겹친 이름 그대로는 저장하지 않는다");
+    let mut renamed = edit(&dup);
+    renamed.name = "Builder 2".into();
+    upsert_artist(&mut artists, renamed).unwrap();
+}
+
+fn seed_names() -> SeedNames {
+    SeedNames {
+        impl_claude: Some("Claude builder".into()),
+        impl_codex: Some("Codex builder".into()),
+        review_claude: Some("Claude reviewer".into()),
+        review_codex: Some("Codex reviewer".into()),
+    }
+}
+
+/// 씨앗은 설치된 CLI 로만 — 둘 다면 Claude 작업형 + Codex 판정형, 하나면 그 CLI 로 둘 · 없으면 `no-cli-installed` · 이미 있으면 `already-has-artists`.
+#[test]
+fn artist_seed_by_installed_cli() {
+    use RoleCli::{Claude, Codex};
+    for (claude, codex, want) in [
+        (true, true, [("Claude builder", Claude, RoleKind::Write), ("Codex reviewer", Codex, RoleKind::Judge)]),
+        (true, false, [("Claude builder", Claude, RoleKind::Write), ("Claude reviewer", Claude, RoleKind::Judge)]),
+        (false, true, [("Codex builder", Codex, RoleKind::Write), ("Codex reviewer", Codex, RoleKind::Judge)]),
+    ] {
+        let root = TempRoot::new();
+        let got = seed_in(&root.0, &seed_names(), |c| if c == Claude { claude } else { codex }).unwrap();
+        let rows: Vec<_> = got.iter().map(|a| (a.name.as_str(), a.cli, a.kind)).collect();
+        assert_eq!(rows, want, "{claude} {codex}");
+        assert!(got.iter().all(|a| a.icon == a.cli.as_str()));
+        assert_eq!(load_artists(&root.0).unwrap(), got);
+        let e = seed_in(&root.0, &seed_names(), |_| true).unwrap_err();
+        assert!(e.contains("[already-has-artists]"), "{e}");
+        assert_eq!(load_artists(&root.0).unwrap(), got, "있으면 건드리지 않는다");
+    }
+    let root = TempRoot::new();
+    assert!(seed_in(&root.0, &seed_names(), |_| false).unwrap_err().contains("[no-cli-installed]"));
+    let mut missing = seed_names();
+    missing.review_codex = None;
+    assert!(seed_in(&root.0, &missing, |_| true).unwrap_err().contains("[bad-args]"));
+    let mut same = seed_names();
+    same.review_claude = Some("claude BUILDER".into());
+    assert!(seed_in(&root.0, &same, |c| c == Claude).unwrap_err().contains("[bad-args]"), "두 이름도 겹치지 않는다");
+    assert!(load_artists(&root.0).unwrap().is_empty(), "실패는 쓰지 않는다");
+}
+
 #[test]
 fn artist_invalid_row_is_skipped() {
     let valid = block("a-00000001", "앞 사람");
@@ -227,7 +247,6 @@ fn artist_invalid_row_is_skipped() {
         format!("{middle}model = '--evil'\neffort = 'unknown'\n"),
         format!("{middle}instructions = '{}'\n", "가".repeat(1400)),
         middle.replace("a-00000002", "임의 id"),
-        middle.replace("틀린 사람", "앞 사람"),
         middle.replace("a-00000002", "a-00000001"),
     ] {
         let artists = parse_artists(&format!("{valid}{invalid}{tail}")).unwrap();
@@ -340,7 +359,7 @@ fn artist_file_error_does_not_reseed() {
     let root = TempRoot::new();
     let text = "[[artist]\n깨진 TOML";
     std::fs::write(root.0.join(FILE_NAME), text).unwrap();
-    assert!(!seed_if_missing(&root.0).unwrap());
+    assert!(seed_in(&root.0, &seed_names(), |_| true).is_err(), "깨진 파일 위에 씨앗을 쓰지 않는다");
     assert!(load_artists(&root.0).is_err());
     assert_eq!(
         std::fs::read_to_string(root.0.join(FILE_NAME)).unwrap(),

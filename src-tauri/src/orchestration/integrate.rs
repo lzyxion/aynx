@@ -1368,9 +1368,10 @@ impl Orchestration {
         let swept = self.sweep_temps(run_id);
         if let Some(o) = result.as_object_mut() {
             // 칸 이름이 범위를 말한다 — 서버 임시 자리만 센다. 작업자 worktree · 브랜치 · 보존 ref 는 남고 사람의 [정리]가 지운다
-            // (조정자가 "작업 worktree 를 정리했다" 고 잘못 전하지 않게).
+            // (조정자가 "작업 worktree 를 정리했다" 고 잘못 전하지 않게). 자동 병합 뒤 정리가 지운 것은 `autoMerge.cleanup` 이 센다.
+            let cleaned = o.get("autoMerge").and_then(|a| a["cleanup"]["removed"].as_u64()).unwrap_or(0) > 0;
             o.insert("serverTemp".into(), swept.to_json());
-            o.insert("workerWorktrees".into(), json!("kept"));
+            o.insert("workerWorktrees".into(), json!(if cleaned { "removedAfterMerge" } else { "kept" }));
         }
         Ok(result)
     }

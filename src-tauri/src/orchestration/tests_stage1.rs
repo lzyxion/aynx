@@ -546,6 +546,37 @@ fn turn_end_without_report_is_idle() {
     assert_eq!(d["tasks"][0]["state"], "active", "Task 는 그대로");
 }
 
+/// (5단계) Codex 작업자가 시작에서 거절된 턴(확인하지 않은 판 · 읽지 못한 사용자 설정)은 `worker-idle` 이 아니라 `spawn-failed`(이유 코드)로 알린다.
+#[test]
+fn codex_start_refusal_raises_spawn_failed() {
+    for reason in ["codex-untested-version", "codex-config-invalid"] {
+        let h = harness();
+        let rec = TurnRecord {
+            n: 1,
+            started_at: 0,
+            ended_at: None,
+            outcome: "failed".into(),
+            reason: Some(reason.into()),
+            exit_code: Some(0),
+            denials: 0,
+            denial_kinds: Vec::new(),
+            tools: 0,
+            last_tool: None,
+            cli_version: None,
+            model: None,
+            args: TurnArgsLabel::default(),
+            anomalies: TurnAnomalies::default(),
+        };
+        h.o.attempt_turn(&h.run, &h.att, rec, true);
+        h.end_turn();
+        assert_eq!(h.attempt()["state"], "idle");
+        let n = h.o.notices_view();
+        let n = n.as_array().unwrap();
+        assert!(n.iter().any(|x| x["kind"] == "spawn-failed" && x["detail"] == reason), "{n:?}");
+        assert!(!n.iter().any(|x| x["kind"] == "worker-idle"), "{n:?}");
+    }
+}
+
 /// 보고한 턴이 중단으로 끝나면 `stopped`(닫힘) — 보고는 그대로 · late 아님.
 #[test]
 fn stop_after_report_keeps_report() {

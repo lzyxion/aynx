@@ -9,6 +9,7 @@
 
 use std::path::Path;
 
+use crate::i18n::Lang;
 
 const SRC: &str = include_str!("mod.rs");
 const LAUNCH: &str = include_str!("launch.rs");
@@ -19,6 +20,10 @@ const ALBUM: &str = include_str!("album.rs");
 #[cfg(windows)]
 #[path = "tests_album.rs"]
 mod album;
+
+#[cfg(windows)]
+#[path = "tests_tile.rs"]
+mod tile;
 
 /// `fn name(` 의 몸(그 줄의 들여쓰기와 같은 닫는 `}` 까지 — 줄 끝은 LF 로 편다).
 fn body_of(src: &str, sig: &str) -> String {
@@ -57,13 +62,15 @@ fn producer_spawns_only_from_dispatch() {
     assert!(sp.contains("crate::chat_token::issue_producer(&chat.id, proc, &st.repo, st.album.as_deref(), pre.plan_tools)"));
     assert!(sp.contains("producer-mcp-unavailable"));
     assert_eq!(src.matches("issue_producer(").count(), 1);
-    // 새 사람 시작도 같은 준비 함수를 쓴다. ref → 프로세스 → 확정 → 전송 순서는 바뀌면 안 된다.
+    // 사람 시작(`/album`)은 준비 뒤 공용 걸음을 지난다. ref → 프로세스 → 확정 → 전송 순서는 바뀌면 안 된다.
+    let tile = code_lines(include_str!("tile_album.rs"));
+    let prepare = tile.find(".prepare_album(").unwrap();
+    assert!(prepare < tile.find("= open_prepared(").unwrap());
     let album = code_lines(ALBUM);
-    let prepare = album.find(".prepare_album(").unwrap();
     let ready = album.find("ensure_ready(").unwrap();
     let commit = album.find("prepared.commit(").unwrap();
     let dispatch = album.find("dispatch(&chat, &mut st, src, text)").unwrap();
-    assert!(prepare < ready && ready < commit && commit < dispatch);
+    assert!(ready < commit && commit < dispatch);
     assert_eq!(album.matches("ensure_ready(").count(), 1);
     assert!(!album.contains("chat_proc::start(") && !album.contains("issue_producer("));
 }
@@ -225,18 +232,55 @@ fn producer_args_policy() {
     assert!(!c.iter().any(|v| v.contains("context_size") || v == "web_search=\"live\""), "{c:?}");
     assert!(LAUNCH.contains("external: &[],"), "외부 MCP 없음");
     assert!(LAUNCH.contains("\"external-mcp-unblockable\""));
-    assert!(LAUNCH.contains(".producer(album_instructions(&st.repo, st.album.as_deref(), Cli::Codex))"));
+    assert!(LAUNCH.contains(".producer(album_instructions(&st.repo, st.album.as_deref(), Cli::Codex, st.lang))"));
     assert!(include_str!("../../side_chat/codex.rs").contains("self.approval = \"never\";"));
     // 고정 지침(U1) — 사람이 일을 맡길 때만 앨범 · 애매하면 먼저 묻기 · 스튜디오 경로 · 주 폴더 직접 고치지 말 것.
-    let ins = super::launch::album_instructions("C:/repo", Some("run-test"), crate::side_chat::Cli::Codex);
+    let ins = super::launch::album_instructions("C:/repo", Some("run-test"), crate::side_chat::Cli::Codex, Lang::Ko);
     // 사람이 멈춘 앨범은 wait_run 으로 기다리지 않는다(실기 a — 다시 붙인 프로듀서가 2분 넘게 "응답 중") — Claude · Codex 같은 글.
     for cli in [crate::side_chat::Cli::Claude, crate::side_chat::Cli::Codex] {
-        let ins = super::launch::album_instructions("C:/repo", Some("run-test"), cli);
-        for want in ["C:/repo", "A person opened this album", "only they can change them", "Never change the repository's main folder", "adopt_run", "paused by the person, do not wait for it with wait_run", "only the ones in your current tool list"] {
+        let ins = super::launch::album_instructions("C:/repo", Some("run-test"), cli, Lang::En);
+        for want in ["C:/repo", "turned this chat into an album by typing /album", "only the person changes them", "permission mode chip", "approves it in the album progress pane", "you cannot approve it", "Never change the repository's main folder", "adopt_run", "paused by the person, do not wait for it with wait_run", "only the ones in your current tool list"] {
             assert!(ins.contains(want), "{want}");
         }
         // 사이드 채팅의 답변 지침은 프로듀서에 싣지 않는다(2026-11-01)
         assert!(!ins.contains("Answering (Aynx side chat)"), "{cli:?}");
+    }
+    // (12-14 실기 7 · 9) 자리마다 단추 하나 · "panel" 낱말 없음 · 화면 언어 하나의 이름만(다른 언어 이름이 섞이지 않는다)
+    for cli in [crate::side_chat::Cli::Claude, crate::side_chat::Cli::Codex, crate::side_chat::Cli::Agy] {
+        for (lang, other) in [(Lang::Ko, Lang::En), (Lang::En, Lang::Ko)] {
+            let ins = super::launch::album_instructions("C:/repo", Some("run-test"), cli, lang);
+            let w = crate::orchestration::screen_names(lang);
+            let o = crate::orchestration::screen_names(other);
+            for want in [
+                format!("Aynx shows the person a {} screen.", w.language),
+                "name every place exactly as written below".to_string(),
+                "do not carry English words from these instructions or from Aynx notices into your reply (such as person, user, worker, worktree or reopened)".to_string(),
+                format!("A worker's worktree is called {} on the screen.", w.folder),
+                format!("The album's progress is shown in {p} beside this chat; call it {p} and nothing else.", p = w.pane),
+                format!("only the person changes them, with {} in {}", w.permissions, w.pane),
+                format!("Merging into main: the ▶| button ({}) in the middle of the playback bar of {}", w.merge, w.pane),
+                format!("Ending the album without merging: {} in the ⋯ menu of {}.", w.discard, w.pane),
+                // (12-14 실기 9) 보고된 트랙을 사람에게 "판정해 주세요" 로 넘겼다 — 판정은 프로듀서 몫
+                "You decide every reported track yourself: read its report, its changes (get_diff) and any review, then accept it or send it back with update_task.".to_string(),
+                "Do not hand that decision to the person and do not ask them to decide it.".to_string(),
+                format!("{} and {} in {} are for a person who wants to decide before you; mention them only when the person asks how to decide a track themselves.", w.accept, w.reject, w.pane),
+                "Wait without deciding only while the acceptRules from get_run still need a judgment".to_string(),
+                // (12-14 실기 8) 다시 연 트랙을 남은 멈춘 시도 때문에 맡기지 않았다
+                "A track the person reopened".to_string(),
+                "give it to an artist again with spawn_worker, whatever stopped or failed attempts it still lists".to_string(),
+            ] {
+                assert!(ins.contains(&want), "{cli:?} {lang:?}: {want}");
+            }
+            for name in [o.accept, o.reject, o.permissions, o.discard, o.merge, o.folder] {
+                assert!(!ins.contains(name), "{cli:?} {lang:?}: 다른 언어 이름 {name}");
+            }
+            assert!(!ins.contains("[Merge]") && !ins.contains("패널"), "{cli:?}");
+            assert!(!ins.to_lowercase().contains("panel"), "{cli:?}");
+            for sentence in ins.split(". ") {
+                let accept = sentence.contains(w.accept) || sentence.to_lowercase().contains("accepting");
+                assert!(!(accept && sentence.contains(w.permissions)), "{cli:?}: {sentence}");
+            }
+        }
     }
     assert!(ins.contains("end your turn"));
     // 미리 허용 — 행을 읽는 db_query 는 Claude 카드 · Codex 미리 허용(`never` 에서 카드가 설 길이 없다 — 판정은 서버의 연결 AI 권한) ·
@@ -248,6 +292,27 @@ fn producer_args_policy() {
     let codex_off = super::launch::preallowed(false, C::Codex);
     assert!(codex_off.contains(&"db_query") && !codex_off.contains(&"create_execution_plan") && !codex_off.contains(&"create_db_write_plan"));
     assert!(LAUNCH.contains("let tools = preallowed(plan_tools, st.cli);"));
+}
+
+/// 화면 언어(12-14 실기 9) — 사람 op 셋(시작 · 열기 · 보내기)의 몸이 싣고, 띄우기는 늘 `st.lang` 으로 짓는다. 없거나 모르는 값은 서버 표시 언어.
+#[test]
+fn producer_screen_lang_from_human_ops() {
+    use super::screen_lang;
+    assert_eq!(screen_lang(Some("en")), Lang::En);
+    assert_eq!(screen_lang(Some("ko")), Lang::Ko);
+    crate::i18n::set_lang(Lang::En);
+    assert_eq!([screen_lang(None), screen_lang(Some("fr"))], [Lang::En, Lang::En]);
+    crate::i18n::set_lang(Lang::Ko);
+    assert_eq!(screen_lang(None), Lang::Ko);
+    let tile = include_str!("tile_album.rs");
+    assert!(tile.contains("lang: screen_lang(b.locale.as_deref()),"));
+    let open = body_of(SRC, "fn op_open(");
+    assert_eq!(open.matches("screen_lang(b.locale.as_deref())").count(), 2, "새 항목 · 다시 쓰는 항목");
+    assert!(body_of(SRC, "fn op_send(").contains("st.lang = l;"));
+    for (sig, n) in [("fn claude_instructions(", 1), ("pub(super) fn prepare(", 3)] {
+        let b = body_of(LAUNCH, sig);
+        assert_eq!(b.matches("st.lang").count() + b.matches(", lang)").count(), n, "{sig}");
+    }
 }
 
 /// `producer_fork_brief_fixed` — 첫 사람 글 앞 앱 머리글: 서버의 repo · run만 받고, 고정 지침으로 한 곳에서 짓고 전송기에서만 붙인다.
@@ -272,9 +337,9 @@ fn producer_fork_brief_fixed() {
     }
     let repo = "C:/repo";
     let run = "run-00000000000000000000000000000001";
-    let b = album_fork_brief(repo, Some(run));
+    let b = album_fork_brief(repo, Some(run), Lang::Ko);
     assert!(b.starts_with(BRIEF_OPEN) && b.ends_with(BRIEF_CLOSE));
-    assert_eq!(&b[BRIEF_OPEN.len()..b.len() - BRIEF_CLOSE.len()], album_instructions(repo, Some(run), Codex).trim_end());
+    assert_eq!(&b[BRIEF_OPEN.len()..b.len() - BRIEF_CLOSE.len()], album_instructions(repo, Some(run), Codex, Lang::Ko).trim_end());
     assert!(b.contains(repo) && b.contains(run) && b.contains("Call get_run first"));
     assert!(!b.contains("Open an album with start_run"));
     assert!(b.contains("only the ones in your current tool list"));
@@ -289,9 +354,9 @@ fn producer_fork_brief_fixed() {
     assert_eq!(
         body_of(LAUNCH, "pub(super) fn album_fork_brief("),
         concat!(
-            "pub(super) fn album_fork_brief(repo: &str, run: Option<&str>) -> String {\n",
+            "pub(super) fn album_fork_brief(repo: &str, run: Option<&str>, lang: Lang) -> String {\n",
             "    use crate::side_chat::event::{BRIEF_CLOSE, BRIEF_OPEN};\n",
-            "    format!(\"{BRIEF_OPEN}{}{BRIEF_CLOSE}\", album_instructions(repo, run, Cli::Codex).trim_end())"
+            "    format!(\"{BRIEF_OPEN}{}{BRIEF_CLOSE}\", album_instructions(repo, run, Cli::Codex, lang).trim_end())"
         )
     );
     let event = include_str!("../../side_chat/event.rs");
@@ -302,12 +367,12 @@ fn producer_fork_brief_fixed() {
     assert_eq!(src.matches("album_fork_brief(").count(), 2, "전송기 하나 + 기록 판독 시험 감싸개");
     let d = body_of(SRC, "fn dispatch(");
     assert!(d.contains("let text = if !wake && launch::needs_brief(st.cli, st.fork_from.is_some(), st.conversation.is_some()) {"));
-    assert!(d.contains("format!(\"{}{text}\", launch::album_fork_brief(&st.repo, st.album.as_deref()))"));
+    assert!(d.contains("format!(\"{}{text}\", launch::album_fork_brief(&st.repo, st.album.as_deref(), st.lang))"));
     assert_eq!(d.matches("album_fork_brief(").count(), 1);
     assert!(d.find("launch::album_fork_brief").unwrap() < d.find(".encode_user(").unwrap());
     assert_eq!(
         body_of(SRC, "pub(crate) fn album_brief_for_test("),
-        "pub(crate) fn album_brief_for_test(repo: &str) -> String {\n    launch::album_fork_brief(repo, Some(\"run-test\"))"
+        "pub(crate) fn album_brief_for_test(repo: &str) -> String {\n    launch::album_fork_brief(repo, Some(\"run-test\"), Lang::Ko)"
     );
     let old_name = regex::Regex::new(r"\bfork_brief\(").unwrap();
     for source in [SRC, LAUNCH, INPUT, WAKE, ALBUM] {

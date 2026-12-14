@@ -77,15 +77,34 @@ export function cleanupCount(picked: { worktrees: readonly string[]; refs: reado
   return picked.worktrees.length + picked.refs.length;
 }
 
-/** 브랜치는 작업 폴더를 지울 때만 함께 지워지므로 그때만 적는다 */
-export function cleanupFootText(picked: { worktrees: readonly string[]; refs: readonly string[]; branches: boolean }, tr: Tr): string {
+/**
+ * 고른 작업 폴더의 트랙 브랜치 — 브랜치도 지우기가 켜졌을 때 지워질 것 · 남을 것(통합되지 않아 커밋을 되찾을 길로 남긴다).
+ * 꺼져 있으면 사람이 남긴 것이라 둘 다 0.
+ */
+export function cleanupBranchCounts(
+  rows: readonly Pick<CleanupWorktreeRow, "path" | "branch" | "branchDeletes">[],
+  picked: { worktrees: readonly string[]; branches: boolean },
+): { gone: number; kept: number } {
+  if (!picked.branches) return { gone: 0, kept: 0 };
+  const chosen = rows.filter((w) => w.branch && picked.worktrees.includes(w.path));
+  const gone = chosen.filter((w) => w.branchDeletes === true).length;
+  return { gone, kept: chosen.length - gone };
+}
+
+/** 브랜치는 작업 폴더를 지울 때만 함께 지워지므로 그때만 · 실제로 지워질 수만 적는다 */
+export function cleanupFootText(
+  picked: { worktrees: readonly string[]; refs: readonly string[]; branches: boolean },
+  tr: Tr,
+  rows: readonly Pick<CleanupWorktreeRow, "path" | "branch" | "branchDeletes">[] = [],
+): string {
   const wt = picked.worktrees.length;
   const refs = picked.refs.length;
   if (wt === 0) return refs === 0 ? tr("orch.cleanup.foot.none") : tr("orch.cleanup.foot.refsOnly", { n: refs });
+  const gone = cleanupBranchCounts(rows, picked).gone;
   return (
     tr("orch.cleanup.foot.worktrees", { n: wt }) +
     (refs > 0 ? tr("orch.cleanup.foot.plusRefs", { n: refs }) : "") +
-    (picked.branches ? tr("orch.cleanup.foot.plusBranches") : "")
+    (gone > 0 ? tr("orch.cleanup.foot.plusBranches", { n: gone }) : "")
   );
 }
 
@@ -147,9 +166,21 @@ export function albumGraph(
   return { ...g, commits, mainLine, mainMore: false, branches, folds, worktrees };
 }
 
-export function pickedScope(rows: readonly CleanupWorktreeRow[], picked: readonly string[]): { branches: Set<string>; paths: string[] } {
+/** `gone` = 실제로 지울 브랜치(브랜치도 지우기 켬 · 서버 미리 보기 `branchDeletes`) — 푸터 문구와 같은 판정 */
+export function pickedScope(
+  rows: readonly CleanupWorktreeRow[],
+  picked: readonly string[],
+  deleteBranches = false,
+): { branches: Set<string>; paths: string[]; gone: Set<string> } {
   const chosen = rows.filter((w) => picked.includes(w.path));
-  return { branches: new Set(chosen.flatMap((w) => (w.branch ? [w.branch] : []))), paths: chosen.map((w) => w.path) };
+  const gone = deleteBranches ? chosen.flatMap((w) => (w.branch && w.branchDeletes === true ? [w.branch] : [])) : [];
+  return { branches: new Set(chosen.flatMap((w) => (w.branch ? [w.branch] : []))), paths: chosen.map((w) => w.path), gone: new Set(gone) };
+}
+
+/** 고른 작업 폴더의 브랜치 줄 — 지울 브랜치만 `gone`, 남는 브랜치는 `kept`. 작업 폴더만 있는 줄 · 고르지 않은 줄은 `null` */
+export function albumBranchFate(r: GraphRow, picked: { branches: ReadonlySet<string>; paths: readonly string[]; gone: ReadonlySet<string> }): "gone" | "kept" | null {
+  if (r.branch === null || !albumRowPicked(r, picked)) return null;
+  return picked.gone.has(r.branch) ? "gone" : "kept";
 }
 
 /** 브랜치 줄기(단 1)만 — main 줄은 절대 아니다 */

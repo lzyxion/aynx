@@ -17,6 +17,8 @@ pub(crate) const WRITER_CODEX: &str = "a-000000a2";
 pub(crate) const WRITER_FULL: &str = "a-000000a3";
 pub(crate) const JUDGE: &str = "a-000000b1";
 pub(crate) const JUDGE_CODEX: &str = "a-000000b2";
+pub(crate) const WRITER_AGY: &str = "a-000000a4";
+pub(crate) const JUDGE_AGY: &str = "a-000000b3";
 pub(crate) const GIT_DIR: &str = "c:/test-repo/.git";
 pub(crate) const REPO_ID: &str = "fixture-repo";
 
@@ -104,6 +106,8 @@ pub(crate) fn default_roles() -> Vec<Role> {
             RoleCli::Codex,
             RolePermission::ReadOnly,
         ),
+        role(WRITER_AGY, "구현", RoleKind::Write, RoleCli::Agy, RolePermission::Edit),
+        role(JUDGE_AGY, "검토", RoleKind::Judge, RoleCli::Agy, RolePermission::ReadOnly),
     ]
 }
 pub(crate) fn block(
@@ -172,6 +176,8 @@ pub(crate) fn delegate_with(o: &Orchestration, f: Fixture) -> Shared {
         risk_confirmed_at: Some(1),
         changed_at: 1,
         auto_merge: false,
+        mode: AlbumMode::default(),
+        external_mcp: Vec::new(),
     };
     *o.test_config.lock().unwrap() = Some(config);
     let shared = Shared(Arc::new(Mutex::new(f)));

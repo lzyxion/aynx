@@ -77,8 +77,8 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
    [등록]뿐이다. `mcp_requests.rs` → [전문 3](docs/invariants.md#inv-3)
 4. **앱은 사용자가 명시적으로 위임한 범위 안에서만 실행한다** — 그 자리 사람 승인, 또는 **범위 · 한도가 명시된** 사전 정책. 원시
    `send_command` 는 만들지 않는다 · **AI 문자열→PTY 길은 없다** · AI 는 자기 실행을 **자가 승인 못 한다**(승인 등급 프레임은
-   `approve_operation` 하나). 메신저 다리와 사이드 채팅 · 채팅 타일 권한 답의 범위도 이 절이 정한다.
-   `operations/auto.rs` · `server/messenger_bridge.rs` · `orchestration.rs` → [전문 4](docs/invariants.md#inv-4)
+   `approve_operation` 하나). 메신저 다리와 사이드 채팅 · 채팅 타일 권한 답 · 오케스트레이션 작업자 승인의 범위도 이 절이 정한다.
+   `operations/auto.rs` · `server/messenger_bridge.rs` · `orchestration.rs` · `orchestration/worker_ask.rs` → [전문 4](docs/invariants.md#inv-4)
 5. 세션 로깅은 기본 꺼짐, **세션별 옵트인**. → [전문 5](docs/invariants.md#inv-5)
 6. **메신저 웹훅 URL · 봇 토큰은 채널마다 자기 파일에만** — 프런트 · MCP · 로그 · `Debug` 로 나가지 않고, 봇 토큰을 읽는 것은 세션 서버뿐이다. → [전문 6](docs/invariants.md#inv-6)
 7. 포트 포워드는 **127.0.0.1 전용**. `port_forward.rs` → [전문 7](docs/invariants.md#inv-7)

@@ -445,10 +445,15 @@ const WANTED = [
   /**
    * 쿼리 타일의 [실행] 단추 (`src/lib/QueryView.svelte`) — 재생 삼각형. 번개(`zap`)는 상태바의 **자동 승인**
    * 신호라 "실행" 에 같은 그림을 쓰면 뜻이 겹친다(한 그림은 한 뜻). 기본은 윤곽 그림이다 — 칠한 삼각형은 옆 12px
-   * 아이콘들보다 무거워 보인다. 꽉 찬 변형은 앨범 [이어받기] 원 단추(`orchestration/player/Home.svelte`)만 쓴다.
+   * 아이콘들보다 무거워 보인다.
    */
   ["play", "material-symbols:play-arrow-outline-rounded", { filled: "play-arrow-rounded" }],
   ["pause", "material-symbols:pause-outline-rounded"],
+  /** 진행 칸 재생 막대 가운데 [main에 병합] — 끝난 앨범의 ▶|(끝으로 건너뛰기) */
+  ["skip-next", "material-symbols:skip-next-outline-rounded", { filled: "skip-next-rounded" }],
+  /** 지난 대화 줄의 앨범 표식(`ConvoAlbumMark.svelte`) — 승인 대기 · 병합 대기 */
+  ["hourglass", "material-symbols:hourglass-top-rounded"],
+  ["merge", "material-symbols:merge-rounded"],
   ["stop", "material-symbols:stop-outline-rounded", { filled: "stop-rounded" }],
   /** 쿼리 타일의 [스크립트 실행] 단추 — 글이 적힌 두루마리(여러 문장을 차례로). 파일 타일 자세히 보기의 `list` 와 가른다 */
   ["scroll-text", "material-symbols:receipt-long-outline-rounded"],

@@ -392,15 +392,35 @@ fn is_worker_config(name: &str) -> bool {
     crate::orchestration::is_attempt_id(id)
 }
 
-/// 세션 서버가 작업자 · 검토자 Claude 턴의 실행 설정 파일을 쓴다 — 그 턴의 작업자 토큰만(`--strict-mcp-config` 와 짝 — 사용자 MCP 는 싣지 않는다).
+/// 세션 서버가 작업자 · 검토자 Claude 턴의 실행 설정 파일을 쓴다 — 그 턴의 작업자 토큰 + `extra`(사용자 범위 MCP · 앨범이 고른 외부 MCP —
+/// 이미 합친 것, `orchestration::claude_user::merge_mcp`). `--strict-mcp-config` 와 짝이라 이 파일 밖의 MCP 는 뜨지 않는다. 이름이 겹치면 Aynx 가 이긴다.
 /// 파일은 턴 자원이다 — 쓰기 전에 그 턴의 열쇠(`claim`)가 쥔다고 적고, 서버가 그 턴의 트리 종료를 확인한 뒤 놓는다.
-pub(crate) fn write_worker_config(attempt_id: &str, turn: u32, port: u16, token: &str, claim_key: &str) -> Option<String> {
+pub(crate) fn write_worker_config(
+    attempt_id: &str,
+    turn: u32,
+    port: u16,
+    token: &str,
+    claim_key: &str,
+    extra: &serde_json::Map<String, Value>,
+) -> Option<String> {
     if !crate::orchestration::is_attempt_id(attempt_id) || port == 0 || token.is_empty() || turn == 0 {
         return None;
     }
     let stream = claim_key;
     let server = SessionsServer::running(true, port, token, crate::instance::DEV)?;
     let config = claude_config(&[], Some(&server))?;
+    let config = if extra.is_empty() {
+        config
+    } else {
+        let mut v: Value = serde_json::from_str(&config).ok()?;
+        let map = v.get_mut("mcpServers")?.as_object_mut()?;
+        for (name, entry) in extra {
+            if !map.contains_key(name) {
+                map.insert(name.clone(), entry.clone());
+            }
+        }
+        v.to_string()
+    };
     let dir = crate::instance::data_root()?.join("agent-mcp");
     std::fs::create_dir_all(&dir).ok()?;
     let name = format!("orch-{attempt_id}-t{turn}.json");
@@ -717,6 +737,20 @@ pub(crate) fn side_chat_servers(cwd: Option<&str>) -> Vec<McpServer> {
     }
     let project = if all.iter().any(|s| s.project_id.is_some()) { project_for_cwd(cwd) } else { None };
     side_chat_selected(&all, project.as_deref())
+}
+
+/// 오케스트레이션 작업자 — 앨범이 이름으로 고른 서버만(켠 것 · 프로젝트 덮기 반영). 대상 칩은 보지 않는다(앨범을 고른 사람이 정했다). 블로킹.
+pub(crate) fn named_servers(names: &[String], cwd: Option<&str>) -> Vec<McpServer> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let all = crate::settings::agent_mcp_prefs().mcp_servers;
+    let project = if all.iter().any(|s| s.project_id.is_some()) { project_for_cwd(cwd) } else { None };
+    named_of(&all, names, project.as_deref())
+}
+
+pub(crate) fn named_of(servers: &[McpServer], names: &[String], project: Option<&str>) -> Vec<McpServer> {
+    servers_for_project(servers, project).into_iter().filter(|s| s.enabled && names.contains(&s.name)).collect()
 }
 
 /// 채팅 타일 — AI 타일과 같은 고르기(프로젝트 덮기 → 켬 · 대상 칩). 사이드 채팅 칩(`side_chat`)은 보지 않는다.

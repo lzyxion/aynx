@@ -161,6 +161,8 @@ pub(in crate::orchestration) fn view(slot: &Slot, now: u64, human: bool) -> Valu
         "reviewReports": super::review::reports_view(r),
         "reviewState": super::review::state_view(r),
         "remaining": remaining(slot, now),
+        // 사람 승인을 기다리는 작업자 — id 만(명령 글자는 사람 보기의 `workerApprovals` 에만).
+        "awaitingApproval": awaiting_approval(r),
         "latestSeq": r.seq,
         "persist": slot.persist.view(),
     });
@@ -187,9 +189,24 @@ pub(in crate::orchestration) fn view(slot: &Slot, now: u64, human: bool) -> Valu
             o.insert("origin".into(), json!(r.origin));
             o.insert("wakes".into(), json!(r.wakes));
             o.insert("merge".into(), json!(r.merge));
+            o.insert("workerApprovals".into(), json!(r.worker_approvals));
+            o.insert("albumAllows".into(), json!(r.album_allows));
+            // [앨범 권한] 의 검증 칸 잠금 — 첫 검증이 선 뒤에는 바꾸지 못한다(`album_change.rs` 의 `verify-locked`).
+            o.insert("verifyLocked".into(), json!(super::super::verify::verify_locked(r)));
         }
     }
     v
+}
+
+fn awaiting_approval(r: &Run) -> Vec<&str> {
+    let mut ids: Vec<&str> = r
+        .worker_approvals
+        .iter()
+        .filter(|a| a.state == ApprovalState::Pending)
+        .map(|a| a.attempt_id.as_str())
+        .collect();
+    ids.dedup();
+    ids
 }
 
 fn summary(slot: &Slot) -> Value {
@@ -222,6 +239,15 @@ fn summary(slot: &Slot) -> Value {
         "origin": r.origin,
         "coordinatorChat": live_producer(slot),
         "producers": r.producers,
+        // 지난 대화 줄의 앨범 표식 재료 — 사람 목록(`orchestration_snapshot`)에만 나간다.
+        "producerConvs": r.producer_convs,
+        "chatConvs": r.chat_convs,
+        // 작업자 · 검토자 대화는 지난 대화 목록에서 숨긴다 — 고정 대화 id, 없으면 그 시도의 작업 자리(대화 기록의 cwd).
+        "workerConvs": r.attempts.iter().filter_map(|a| a.conversation_id.as_deref()).map(str::to_lowercase).collect::<Vec<_>>(),
+        "workerDirs": r.attempts.iter().filter_map(|a| a.worktree.as_deref()).collect::<std::collections::BTreeSet<_>>(),
+        "discarded": r.discarded_at.is_some(),
+        "merged": merged_current(r),
+        "approvalsPending": awaiting_approval(r).len(),
         "persist": slot.persist.view(),
         "wake": super::super::wake::wake_view(slot),
     })
@@ -242,6 +268,12 @@ fn running_counts(r: &Run) -> Value {
         }
     }
     json!({ "write": write, "judge": judge })
+}
+
+/// 프런트 `mergeRow` 의 `merged` 와 같은 판정 — 앱이 한 병합의 머리가 지금 내보낸 머리일 때만(그 뒤 다시 내보냈으면 새 결과가 남았다).
+pub(in crate::orchestration) fn merged_current(r: &Run) -> bool {
+    let exported = r.integration.as_ref().and_then(|i| i.exported_head.as_deref());
+    r.merge.as_ref().and_then(|m| m.merged.as_ref()).is_some_and(|m| exported == Some(m.head.as_str()))
 }
 
 fn live_producer(slot: &Slot) -> Option<String> {

@@ -163,8 +163,9 @@ pub(crate) struct JobProc {
     pub stdin: Option<std::fs::File>,
 }
 
-/// 검증 · 헤드리스 턴은 [`Stdin::Eof`](사람 입력을 기다리는 명령이 멈추지 않게). [`Stdin::Pipe`] 는 채팅 프로세스(`server::chat_proc`)만 —
-/// MCP · AI 문자열에서 그 stdin 으로 가는 길은 없다(→ docs/architecture.md `arch-orch-spawn`).
+/// 검증 · 판정형 헤드리스 턴은 [`Stdin::Eof`](사람 입력을 기다리는 명령이 멈추지 않게). [`Stdin::Pipe`] 는 채팅 프로세스(`server::chat_proc`)와
+/// 쓰기형 작업자 턴(`server::workers` — Claude stream-json · Codex app-server, 앱이 지은 지시 · 제어 · 승인 답 줄만)뿐 — MCP · AI 문자열에서
+/// 그 stdin 으로 가는 길은 없다(→ docs/architecture.md `arch-orch-spawn`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stdin {
     Eof,

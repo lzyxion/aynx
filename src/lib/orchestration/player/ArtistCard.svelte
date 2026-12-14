@@ -52,7 +52,8 @@
     stopAttempt: (a: AttemptView) => void;
     removeWorktree: (a: AttemptView) => void;
     editDelegation: (role?: string | null) => void;
-    openDetail: (attemptId: string) => void;
+    /** 없으면 [보기]를 싣지 않는다 — 이미 그 트랙 보기 안 */
+    openDetail?: (attemptId: string) => void;
     viewTranscript?: (a: AttemptView) => void;
   } = $props();
 
@@ -85,9 +86,9 @@
     <span class="task-title" title={a.taskId}>{titles.get(a.taskId) ?? a.taskId}</span>
     {#if a.branch}<span class="meta mono" title={a.worktree ?? ""}>{a.branch}</span>{/if}
     <span class="grow"></span>
-    {#if detail.tasks.some((task) => task.id === a.taskId)}
+    {#if openDetail && detail.tasks.some((task) => task.id === a.taskId)}
     <button type="button" class="btn btn-sm btn-secondary" title={t("orch.artist.open.title")} data-attempt-detail={a.id}
-      onclick={() => openDetail(a.id)}>{t("orch.player.select")}</button>
+      onclick={() => openDetail?.(a.id)}>{t("orch.player.select")}</button>
     {:else if viewTranscript}<button type="button" class="btn btn-sm btn-secondary" data-attempt-transcript={a.id} disabled={!a.conversationId} onclick={() => viewTranscript?.(a)}>{t("orch.artist.transcript")}</button>{/if}
     {#if wa.stop}
       <button type="button" class="btn btn-sm btn-ghost danger" title={t("orch.worker.stop.title")} data-attempt-stop={a.id}

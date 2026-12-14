@@ -53,11 +53,14 @@
 //!   모두 닫기가 놓은 Codex 대화만 놓인 시각이 서버 수명 밖에 남는다([`released`] — 같은 채팅 id 의 resume 에만 쓰인다).
 //! - resume 거절 낱말은 갈래마다 다르다 — 열려 있음 `[conversation-busy]` · 방금 쓰임 `[conversation-recent]` · 파일 없음 `[conversation-not-found]`.
 //! - 사이드 채팅 표에 있는 대화의 resume 은 `[conversation-in-side-chat]` — 장부가 아니라 두 표를 맞대 본다.
+//!   산 앨범의 프로듀서가 쥔 대화는 `[conversation-in-use]` — 앨범이 끝나면 잇는다. 기록된 폴더가 프로듀서 임시 자리(Codex)면 열기 몸의 `cwd` 에서 잇는다.
+//! - `/album` 전환의 창구는 [`album`] 셋(확인 · 예약 → 풀기 · 닫기)뿐이다 — 산 항목의 인자 · 토큰을 바꾸지 않는다.
 //! - **첨부는 사본을 두지 않는다** — cwd 가 사용자 저장소라 앱 첨부 자리의 경로 줄만 글에 붙인다(서버가 그 자리 안의 실제 파일인지 다시 본다).
 //!
 //! **로그**: 채팅 id · 세대 · pid · 끝 코드 · 버린 줄 수 · 되감기 범위와 결과 낱말 · 검토 대상 종류 · 목표 낱말과 한도 · 작업 멈춤(작업 id 없이)만. 글 · 모델 답 · 도구 출력 · 경로 · 토큰 ·
 //! 기준점 · 목표 글 · 검토 지침 · MCP 줄 · CLI 오류 글은 남기지 않는다.
 
+pub(crate) mod album;
 pub(crate) mod convs;
 mod last;
 mod launch;
@@ -71,6 +74,7 @@ mod task_output;
 mod tests_remote;
 
 pub(crate) use last::EVENT as LAST_EVENT;
+pub(crate) use launch::prepare_external;
 
 #[cfg(test)]
 pub(super) mod tests;
@@ -318,6 +322,8 @@ pub(super) struct State {
     remote: Option<remote::Side>,
     /// 마지막 프로세스 끝의 까닭 — 띄우자마자 끝난 보내기가 까닭 낱말로 거절한다(원격 CLI 없음).
     last_exit: Option<&'static str>,
+    /// `/album` 전환 예약([`album`]) — 프로듀서가 서는 동안 새 턴을 받지 않는다(`[tile-moving]`).
+    album_moving: bool,
     core: Core,
 }
 
@@ -1103,6 +1109,9 @@ fn renew<'a>(chat: &'a Arc<ChatTile>, mut st: MutexGuard<'a, State>) -> Result<M
 /// 프로세스가 없으면 띄우고 준비를 기다린다 — **`spawn(` 을 부르는 유일한 함수**. 부르는 곳은 [`send_text`] · `op_rewind`(미리 보기) · `op_review` ·
 /// `op_goal`(정하기 · 이어 하기)뿐.
 fn start_ready<'a>(chat: &'a Arc<ChatTile>, mut st: MutexGuard<'a, State>) -> Result<MutexGuard<'a, State>, WireError> {
+    if st.album_moving {
+        return Err(moving());
+    }
     if !st.core.has_proc() {
         spawn(chat, &mut st)?;
     }
@@ -1116,6 +1125,10 @@ fn start_ready<'a>(chat: &'a Arc<ChatTile>, mut st: MutexGuard<'a, State>) -> Re
         st = chat.cv.wait_timeout(st, left).unwrap_or_else(|e| e.into_inner()).0;
     }
     Ok(st)
+}
+
+fn moving() -> WireError {
+    fail("tile-moving", "this chat is turning into an album")
 }
 
 // ---------------------------------------------------------------------------
@@ -1133,6 +1146,9 @@ enum ModeBody {
         conv: String,
         #[serde(rename = "handoffStream")]
         handoff_stream: Option<String>,
+        /// 프로듀서 대화(앨범 뒤 채팅)만 — 기록된 폴더가 프로듀서 임시 자리면 이 폴더에서 잇는다. 그 밖에는 읽지 않는다.
+        #[serde(default)]
+        cwd: Option<String>,
     },
     Fork {
         from: String,
@@ -1484,7 +1500,7 @@ fn conv_roots(t: &'static crate::agent_sessions::SessionTarget) -> Vec<PathBuf> 
 }
 
 /// 대화 색인에서만 cwd 를 얻고, 다른 타일 · 사이드 채팅 · 다른 곳에서 열린 대화는 거절한다. 블로킹(파일) — 표 잠금 앞에서.
-fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>) -> Result<String, WireError> {
+fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>, producer_cwd: Option<&str>) -> Result<String, WireError> {
     use crate::agent_sessions::{recorded_cwd_in, target, CwdMiss};
     let t = target(cli_name(cli)).map_err(|_| fail("bad-cli", "unknown chat tile CLI"))?;
     let roots = conv_roots(t);
@@ -1493,12 +1509,23 @@ fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>) ->
     let cwd = match ledger {
         Some(c) if !Path::new(&c).is_dir() => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
         Some(c) => PathBuf::from(c),
-        None => match recorded_cwd_in(t, &roots, conv) {
-            Ok(cwd) => PathBuf::from(cwd),
-            Err(CwdMiss::NoFolder(_)) => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
-            Err(CwdMiss::BadId) => return Err(fail("bad-conversation", "invalid conversation id")),
-            Err(CwdMiss::NotFound) => return Err(fail("conversation-not-found", "that conversation was not found for this CLI")),
-        },
+        None => {
+            let recorded = match recorded_cwd_in(t, &roots, conv) {
+                Ok(cwd) => Ok(cwd),
+                Err(CwdMiss::NoFolder(cwd)) => Err(cwd),
+                Err(CwdMiss::BadId) => return Err(fail("bad-conversation", "invalid conversation id")),
+                Err(CwdMiss::NotFound) => return Err(fail("conversation-not-found", "that conversation was not found for this CLI")),
+            };
+            match recorded {
+                // 프로듀서 대화 — Codex 프로듀서는 서버 빈 폴더(끝나면 지움)에서 돈다. 앨범 뒤 채팅은 사람이 준 폴더에서 잇는다
+                Ok(c) | Err(c) if super::producer::in_run_folder(&c) => match producer_cwd {
+                    Some(p) => PathBuf::from(p),
+                    None => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
+                },
+                Ok(c) => PathBuf::from(c),
+                Err(_) => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
+            }
+        }
     };
     if !cwd.is_absolute() {
         return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists"));
@@ -1509,6 +1536,10 @@ fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>) ->
     // 사이드 채팅은 장부에 link 하지 않는다 — 그 표를 직접 본다
     if super::side_chat::holds_conversation(cli, conv) {
         return Err(fail("conversation-in-side-chat", "this conversation is held by a side chat"));
+    }
+    // 산 앨범의 프로듀서 대화 — 앨범이 끝나면 그 자리 채팅 타일이 잇는다
+    if super::producer::holds_conversation(cli, conv) {
+        return Err(fail("conversation-in-use", "this conversation is coordinating an album that is still running"));
     }
     // 이 채팅 자신의 link 는 판정에서 뺀다 — 서버가 다시 뜬 뒤 같은 잎이 다시 세울 때
     let mut links = crate::agent_state::conversation_links();
@@ -1612,9 +1643,8 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
         "agy" => Cli::Agy,
         _ => return Err(fail("bad-cli", "unknown chat tile CLI")),
     };
-    if cli == Cli::Agy && matches!(b.mode, ModeBody::Fork { .. }) {
-        return Err(fail("unsupported", "Antigravity cannot fork conversations"));
-    }
+    // agy 갈라 오기는 `session/fork{cwd}`(1.5.30 · `sessionCapabilities.fork` 를 알릴 때만 — 없으면 어댑터가 `agy-fork-unsupported` 로 끊는다).
+    // 쓰는 곳은 agy 프로듀서 대화의 앨범 뒤 채팅 — 프로듀서 대화의 cwd 는 서버 자리라 저장소(`cwd`)로 갈라 온다
     // 빈 모델 = CLI 기본
     if !model_ok(&b.model) || b.effort.as_deref().is_some_and(|e| !word_ok(e)) {
         return Err(fail("bad-model", "invalid model"));
@@ -1666,12 +1696,12 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
         let skip = !full && conv.is_some() && same.as_ref().is_some_and(|c| *c == conv);
         let plan = match (&b.mode, &conv, &fork_id) {
             (_, Some(_), _) if skip => None,
-            (ModeBody::Resume { handoff_stream, .. }, Some(c), _) => Some(Plan {
+            (ModeBody::Resume { handoff_stream, cwd, .. }, Some(c), _) => Some(Plan {
                 conversation: Some(c.clone()),
                 fork_from: None,
                 cwd: match &remote_cwd {
                     Some(d) => d.clone(),
-                    None => resume_cwd(cli, &b.chat, c, handoff_stream.as_deref())?,
+                    None => resume_cwd(cli, &b.chat, c, handoff_stream.as_deref(), cwd.as_deref())?,
                 },
             }),
             (ModeBody::Fork { cwd, .. }, _, Some(from)) => {
@@ -1759,6 +1789,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             turn_clock: TurnClock::default(),
                             remote: side.clone(),
                             last_exit: None,
+                            album_moving: false,
                             core: Core::new(),
                         }),
                         cv: Condvar::new(),
@@ -2261,6 +2292,9 @@ fn op_compact(b: CompactBody) -> Result<Value, WireError> {
     }
     if st.core.status() == Status::Running {
         return Err(fail("turn-running", "a turn is running — compact after it ends"));
+    }
+    if st.album_moving {
+        return Err(moving());
     }
     if !st.core.has_proc() {
         return Err(fail("not-started", "the CLI is not running — send a message first"));

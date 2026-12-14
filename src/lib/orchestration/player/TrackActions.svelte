@@ -77,6 +77,7 @@
     confirmOverride,
     taskState = true,
     attention = false,
+    reviewButtons = true,
   }: {
     task: TaskView;
     detail: RunDetail;
@@ -101,13 +102,16 @@
     confirmOverride: (pin: OverridePin, task: TaskView) => void;
     taskState?: boolean;
     attention?: boolean;
+    /** 수락 · 반려를 이 칸에 싣는다 — 진행 칸 트랙 보기는 아래 단추 줄에 이미 있어 끈다 */
+    reviewButtons?: boolean;
   } = $props();
 
   const ta = $derived(taskActions(task, detail.state));
   const rep = $derived(reviewReport(detail, task));
   const acc = $derived(validAccepted(detail, task.id));
   // 통합 ref 에 쌓인 수락은 [반려로 뒤집기] 를 숨긴다
-  const ra = $derived(reviewActions(task, rep, detail.state, !!acc?.integrationCommit));
+  const raAll = $derived(reviewActions(task, rep, detail.state, !!acc?.integrationCommit));
+  const ra = $derived(reviewButtons ? raAll : { ...raAll, accept: false, reject: false });
   const rev = $derived(acc ? null : lastRevoked(detail, task.id));
   const lates = $derived(lateReports(detail, task.id));
   const job = $derived(liveJob(detail, task.id));
@@ -187,7 +191,7 @@
       {:else if verifyOn}
         <p class="gate-hint">{t("orch.verify.gate.hint")}</p>
       {/if}
-      {#if ra.accept && ra.blocked === null && waiverNoteNeeded(task)}
+      {#if raAll.accept && raAll.blocked === null && waiverNoteNeeded(task)}
         <p class="review-line warn-text" data-review-waiver-note={task.id}>{t("orch.waiver.note")}</p>
       {/if}
     </div>

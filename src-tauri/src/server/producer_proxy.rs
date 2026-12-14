@@ -48,26 +48,40 @@ pub async fn producer_chat_open(
     model: String,
     effort: Option<String>,
     mode: Value,
+    locale: Option<String>,
 ) -> Result<Value, String> {
     call(
         Grade::Write,
         "producer_chat_open",
-        json!({ "chat": chat, "cli": cli, "model": model, "effort": effort, "mode": mode }),
+        json!({ "chat": chat, "cli": cli, "model": model, "effort": effort, "mode": mode, "locale": locale }),
     )
     .await
 }
 
-/// 첫 말로 앨범 시작(원격 REAUTH). 몸은 서버가 검사하며 첫 전송까지 기다린다.
+/// 채팅 타일의 `/album`(원격 REAUTH) — Run 을 여는 사람 명령은 이것 하나다 — 몸 `{tile, clientId, text, mentions, name?, locale?}`. 서버가 그 대화에서 프로듀서를 갈라 띄우고 첫 말까지 보낸 뒤
+/// 출발 타일을 닫는다 — 그래서 시한이 길다.
 #[tauri::command]
-pub async fn producer_album_start(input: Value) -> Result<Value, String> {
+pub async fn producer_tile_album(input: Value) -> Result<Value, String> {
     check_protocol()?;
-    client::request_timed(Grade::Write, "producer_album_start", input, super::side_chat_proxy::send_timeout()).await.map_err(wire_message)
+    client::request_timed(Grade::Write, "producer_tile_album", input, super::side_chat_proxy::send_timeout()).await.map_err(wire_message)
 }
 
 /// 사람의 앨범 권한 넓히기(원격 REAUTH). next는 바꿀 구성 전체다.
 #[tauri::command]
 pub async fn orchestration_album_widen(run_id: String, expect_rev: u32, next: Value, risk_confirmed: bool) -> Result<Value, String> {
     call(Grade::Write, "orchestration_album_widen", json!({"runId": run_id, "expectRev": expect_rev, "next": next, "riskConfirmed": risk_confirmed})).await
+}
+
+/// 사람의 작업자 승인 결정(원격 REAUTH) — `decision` 은 `once` · `album` · `deny`. AI 가 부르는 길은 없다.
+#[tauri::command]
+pub async fn orchestration_worker_approval_decide(run_id: String, approval_id: String, decision: String) -> Result<Value, String> {
+    call(Grade::Write, "orchestration_worker_approval_decide", json!({"runId": run_id, "approvalId": approval_id, "decision": decision})).await
+}
+
+/// 앨범 기억 허용 하나 지우기(원격 ALLOW — 좁히기). 다음 턴부터 그 명령 · 도구는 다시 사람에게 묻는다. AI 가 부르는 길은 없다.
+#[tauri::command]
+pub async fn orchestration_album_allow_remove(run_id: String, approval_id: String) -> Result<Value, String> {
+    call(Grade::Write, "orchestration_album_allow_remove", json!({"runId": run_id, "approvalId": approval_id})).await
 }
 
 /// 넓힘 없는 앨범 권한 변경(원격 ALLOW). 넓힘 여부는 서버가 판정한다.
@@ -82,24 +96,14 @@ pub async fn orchestration_rename_album(run_id: String, name: String) -> Result<
     call(Grade::Write, "orchestration_rename_album", json!({"runId": run_id, "name": name})).await
 }
 
+/// 프로세스가 없으면 서버가 여기서 띄우고 준비를 기다린다 — 그래서 시한이 길다. `locale` = 그 창의 화면 언어(다음에 띄우는 프로듀서 지침의 화면 이름).
 #[tauri::command]
-pub async fn producer_fork_probe(agent: String, conv: String) -> Result<Value, String> {
-    call(Grade::Read, "producer_fork_probe", json!({"agent": agent, "conv": conv})).await
-}
-
-#[tauri::command]
-pub async fn orchestration_album_defaults(repo: String) -> Result<Value, String> {
-    call(Grade::Read, "orchestration_album_defaults", json!({"repo": repo})).await
-}
-
-/// 프로세스가 없으면 서버가 여기서 띄우고 준비를 기다린다 — 그래서 시한이 길다.
-#[tauri::command]
-pub async fn producer_chat_send(chat: String, client_id: String, text: String) -> Result<Value, String> {
+pub async fn producer_chat_send(chat: String, client_id: String, text: String, locale: Option<String>) -> Result<Value, String> {
     check_protocol()?;
     client::request_timed(
         Grade::Write,
         "producer_chat_send",
-        json!({ "chat": chat, "clientId": client_id, "text": text }),
+        json!({ "chat": chat, "clientId": client_id, "text": text, "locale": locale }),
         super::side_chat_proxy::send_timeout(),
     )
     .await

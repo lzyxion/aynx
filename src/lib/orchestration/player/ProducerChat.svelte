@@ -5,7 +5,6 @@
   * 깨움 알약은 id → 트랙 번호만 여기서 짓고 서버 문장은 쓰지 않는다.
    */
   import { untrack, type Snippet } from "svelte";
-  import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
   import TouchSelection from "$lib/term/TouchSelection.svelte";
   import { createTextSelectBar } from "$lib/text-select-bar.svelte.js";
@@ -15,12 +14,11 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import { agentConversationTranscript, type TranscriptItem, type TranscriptPage } from "$lib/context";
   import { entryItem, historyHold, pendingPermissions, type LiveEntry } from "$lib/side-chat-live";
-  import type { LiveRow } from "$lib/transcript";
+  import type { LiveRow, TranscriptNote } from "$lib/transcript";
   import { t, type Key } from "$lib/i18n/i18n.svelte.js";
   import { stripReason } from "$lib/error-reason";
   import {
     cancelQueued,
-    closeProducerLive,
     clearEndedProducer,
     decideProducer,
     dismissProducerDenied,
@@ -40,29 +38,30 @@
   import { needsHuman, type RunDetail } from "../model";
   import {
     WAKE_NOTE,
-    albumBusy,
     albumEnded,
-    isWakeWhat,
     wakeBanner,
-    wakeChips,
     wakeMarks,
-    groupToolPills,
+    agyMcpName,
     historyNotYet,
-    isCoordTool,
     producerSendClosed,
-    producerActivity,
-    producerOpenMode,
     queueRows,
     queueSummary,
     restartableWhy,
-    toolPillLabel,
   } from "../model/producer";
+  import { producerMcpWords, wakePillText, type WakePillSource } from "../producer-words";
+  import AlbumMark from "./AlbumMark.svelte";
   import { artistOf } from "../artists";
-  import { EFFORTS, MODEL_SUGGESTIONS, type RoleCli } from "../config";
+  import { EFFORTS, MODEL_SUGGESTIONS, producerCliOf, type ProducerCli } from "../config";
   import { effortLabel, modelLabel, orderModels } from "$lib/model-order";
-  import { producerClis, rememberProducer } from "$lib/app/orch-start.svelte.js";
-  import ArtistAvatar from "./ArtistAvatar.svelte";
-  import EqBars from "../EqBars.svelte";
+  import { rememberProducer } from "$lib/app/orch-start.svelte.js";
+  import { listAiClis, offeredAiClis } from "$lib/session";
+  import { settings } from "$lib/settings.svelte.js";
+  import { chainConvs, chainHistories } from "../producer-history";
+  import ChatModelMenu, { type ChatModelRow } from "$lib/pane/ChatModelMenu.svelte";
+  import ChatModelKeyword, { type KeywordView } from "$lib/chat/ChatModelKeyword.svelte";
+  import { runOnMenu } from "$lib/browser/menu-runner";
+
+  const NO_EARLIER: readonly string[] = [];
 
   let {
     target,
@@ -70,18 +69,24 @@
     onalbum,
     respec,
     onretune,
-    onclose,
+    source = null,
+    earlier = NO_EARLIER,
+    modeChip,
     inputEl = $bindable(null),
   }: {
     target: ProducerTarget;
     runId?: string | null;
     onalbum?: () => void;
     /** 잎이 주소에 적고 서버에 다시 연다(띄우지 않는다) */
-    respec?: (p: { cli: RoleCli; model: string; effort: string }) => void;
+    respec?: (p: { cli: ProducerCli; model: string; effort: string }) => void;
     /** 잎이 주소에 적는다(다음 띄우기도 그 값) */
     onretune?: (p: { model?: string; effort?: string }) => void;
-    /** 끝난 앨범의 읽기 전용 기록 — 머리에 ✕(잎을 걷고 채팅은 닫지 않는다) */
-    onclose?: () => void;
+    /** 출발 채팅 타일의 대화 — 프로듀서 기록 위에 읽기 전용으로 잇는다(`chainHistories`) */
+    source?: string | null;
+    /** 출발 대화보다 앞의 대화들(가까운 것부터) — 출발 타일이 앨범 뒤 agy 채팅 타일이었을 때 */
+    earlier?: readonly string[];
+    /** 입력 칸 아랫줄의 앨범 모드 칩(잎이 쥔다) */
+    modeChip?: Snippet;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -90,12 +95,17 @@
   const live = $derived(producerLiveOf(target.chat));
   const st = $derived(live?.state ?? null);
   const art = $derived(artistOf(target.cli));
-  const conv = $derived(live?.historyConv ?? null);
-  const convKey = $derived(conv ? `${target.cli}:${conv}` : null);
+  const own = $derived(live?.historyConv ?? null);
+  /** 화면이 위에 잇는 앞 대화 — 출발 대화부터 더 앞으로 */
+  const chain = $derived(chainConvs([source, ...earlier], own));
+  const from = $derived(chain[0] ?? null);
+  // 첫 턴이 돌아 자기 대화가 아직 없으면 원본만 보인다
+  const conv = $derived(own ?? from);
+  const convKey = $derived(conv ? `${target.cli}:${own ?? ""}<${chain.join("<")}` : null);
   const summary = $derived(runSummaryOf(runId));
 
-  async function fetchPage(before: number | null): Promise<TranscriptPage> {
-    const c = conv;
+  async function ownPage(before: number | null): Promise<TranscriptPage> {
+    const c = own;
     if (!c) throw new Error("no-conversation");
     try {
       return await agentConversationTranscript(target.cli, c, before, PAGE);
@@ -105,6 +115,37 @@
       throw e;
     }
   }
+
+  /** 앞 대화에서 온 줄 — 시각 없는 기록(agy)에서 "앨범 시작" 표지가 그 끝 뒤에 선다 */
+  // 표지는 줄 객체에 단다 — 본문이 기록을 `$state` 프록시로 쥐어 WeakSet 의 같은 객체 판정이 빗나간다
+  const EARLIER: unique symbol = Symbol("earlier");
+  const tagOf = (it: TranscriptItem) => it as TranscriptItem & Record<symbol, true | undefined>;
+  function markEarlier(f: (before: number | null) => Promise<TranscriptPage>) {
+    return async (before: number | null): Promise<TranscriptPage> => {
+      const p = await f(before);
+      for (const it of p.items) tagOf(it)[EARLIER] = true;
+      return p;
+    };
+  }
+
+  /** agy `call_mcp_tool` 을 `mcp__서버__도구` 로 — 줄 묶기가 서버마다 가르고 Aynx 도구에 사람 말을 단다(표시만) */
+  function unwrapAgy(it: TranscriptItem): TranscriptItem {
+    const name = it.tool ? agyMcpName(it.tool) : null;
+    return name && it.tool ? { ...it, tool: { ...it.tool, name } } : it;
+  }
+  const unwrapPage = (f: (before: number | null) => Promise<TranscriptPage>) => async (before: number | null): Promise<TranscriptPage> => {
+    const p = await f(before);
+    return { ...p, items: p.items.map(unwrapAgy) };
+  };
+
+  /** 대화가 바뀔 때만 새로 짓는다 — 원본 끝 쪽을 한 번만 읽게(`chainHistories`) */
+  const cliKey = $derived(target.cli);
+  const fetchPage = $derived.by((): ((before: number | null) => Promise<TranscriptPage>) => {
+    const cli = cliKey;
+    const pagesOf = chain.map((c) => markEarlier(unwrapPage((before: number | null) => agentConversationTranscript(cli, c, before, PAGE))));
+    if (!own) return pagesOf.length > 0 ? chainHistories(pagesOf[0], pagesOf.slice(1)) : unwrapPage(ownPage);
+    return chainHistories(unwrapPage(ownPage), pagesOf);
+  });
 
   function failureOf(e: unknown): string {
     return t("board.viewer.error", { e: stripReason(e instanceof Error ? e.message : String(e)) });
@@ -118,28 +159,7 @@
   // ── 상태 ──
 
   const pendingN = $derived(st ? pendingPermissions(st).length : 0);
-  const activity = $derived(
-    producerActivity({
-      readOnly: live?.readOnly ?? false,
-      life: live?.life ?? null,
-      gone: (live?.gone ?? null) !== null,
-      status: st?.status ?? null,
-      sending: live?.sending ?? false,
-      pending: pendingN,
-      album: summary ? { state: summary.state, busy: albumBusy(summary) } : (live?.album ?? null),
-    }),
-  );
   const responding = $derived(st?.status === "running");
-  const ACT_KEY: Record<string, Key> = {
-    starting: "orch.producer.act.starting",
-    responding: "orch.producer.act.responding",
-    permission: "orch.producer.act.permission",
-    waiting: "orch.producer.act.waiting",
-    idle: "orch.producer.act.idle",
-    ended: "orch.producer.act.ended",
-    readOnly: "orch.producer.act.readOnly",
-    rest: "orch.producer.act.rest",
-  };
 
   const modelRaw = $derived(st?.model || st?.ready?.models?.[0] || target.model || "");
   const modelText = $derived(modelRaw ? modelLabel(modelRaw) : t("orch.producer.model.default"));
@@ -152,8 +172,9 @@
   const rows = $derived.by<LiveRow[]>(() => {
     if (!st) return [];
     return st.entries.map((e) => {
-      const item = entryItem(e);
-      if (!item) return { key: keyOf(e), item: null };
+      const raw = entryItem(e);
+      if (!raw) return { key: keyOf(e), item: null };
+      const item = unwrapAgy(raw);
       if (e.kind === "user") {
         const note = e.failed ? t("app.chatDock.send.failed") : null;
         return { key: keyOf(e), item, dim: !e.accepted, note };
@@ -172,12 +193,9 @@
     return responding ? "running" : "idle";
   });
 
+  // ── 도구 줄 — 채팅 타일과 같은 줄 묶기 · Aynx 조율 도구만 사람 말 ──
 
-  const pills = {
-    group: (tools: readonly { name: string | null; input: string | null; state: "ok" | "err" | "running" }[]) =>
-      groupToolPills(tools.map((x) => ({ label: toolPillLabel(x, (id) => roles.get(id)), state: x.state }))),
-    title: (base: string) => (isCoordTool(base) ? t(`orch.producer.tool.${base}` as Key) : null),
-  };
+  const mcpWords = producerMcpWords({ detail: () => detail });
 
   // 라이브러리 이어받기 칩의 기본값 — 이 브라우저의 편의
   $effect(() => {
@@ -207,15 +225,15 @@
   $effect(() => {
     if (!prelaunch) return;
     untrack(() => {
-      void producerClis().then((all) => (preClis = all.filter((c) => c.id === "claude" || c.id === "codex")));
+      void listAiClis().then((all) => (preClis = offeredAiClis(all, settings.disabledAgents).filter((c) => c.id === "claude" || c.id === "codex")));
     });
   });
-  const preCli = $derived((target.cli === "codex" ? "codex" : "claude") as RoleCli);
+  const preCli = $derived(producerCliOf(target.cli));
   // 직전 프로듀서가 제안 밖 모델(Codex 의 계정 모델 등)이었으면 그 칩도 보인다
   const preModels = $derived(["", ...orderModels([...new Set([...MODEL_SUGGESTIONS[preCli], target.model])].filter(Boolean))]);
   const preEfforts = $derived(EFFORTS[preCli]);
 
-  function pickPre(p: Partial<{ cli: RoleCli; model: string; effort: string }>): void {
+  function pickPre(p: Partial<{ cli: ProducerCli; model: string; effort: string }>): void {
     if (!respec) return;
     const cli = p.cli ?? preCli;
     const model = p.model ?? (cli === preCli ? target.model : "");
@@ -283,9 +301,17 @@
   const ended = $derived(!!runId && albumEnded(summary ?? live?.album ?? null));
   const sendClosed = $derived(live && !live.readOnly ? producerSendClosed({ albumEnded: ended, exitWhy: live.ended, gone: live.gone }) : null);
   const restartTip: Key = "orch.producer.exit.tip";
+  /** 입력 칸을 끄는 까닭(자리 글) — 칸 모양은 그대로 두고 끈다 */
+  const tileClosed = $derived.by((): string | null => {
+    if (live?.readOnly) return t("orch.producer.gate.readOnly");
+    if (!sendClosed) return null;
+    if (sendClosed !== "albumEnded") return t("orch.producer.gate.closed");
+    return t(ended ? "orch.inTile.afterAlbum.wait" : "orch.producer.gate.albumEnded");
+  });
 
   const endNote = $derived.by((): { why: string; restartable: boolean } | null => {
-    if (!live || live.readOnly || onclose) return null;
+    // 끝난 앨범은 잎이 곧 같은 자리를 채팅 타일로 바꾼다 — 끝남 배너 · 카드를 띄우지 않는다
+    if (!live || live.readOnly || ended) return null;
     if (live.gone) return { why: live.gone, restartable: !ended && restartableWhy(live.gone) };
     return null;
   });
@@ -294,7 +320,6 @@
 
   let detail = $state<RunDetail | null>(null);
   // 프로필 · 권한의 원천은 서버다.
-  const roles = $derived(new Map((detail?.roles ?? []).map((r) => [r.id, r.name] as const)));
   $effect(() => {
     const id = runId;
     if (id === null) {
@@ -326,21 +351,7 @@
 
   // ── 앱이 깨움 ──
 
-  function whatText(w: string): string {
-    return isWakeWhat(w) ? t(`orch.producer.wake.what.${w}` as Key) : w;
-  }
-
-  /** 재시도는 "다시 알림" 을 단다 — 원래 알약과 글이 같으면 중복처럼 보인다 */
-  function wakePill(w: { items?: readonly { what: string; taskId?: string | null; attemptId?: string | null }[]; more?: number; resync?: boolean; retry?: boolean; fromSeq: number }): string {
-    const head = w.retry ? `${t("orch.producer.wake.title")} · ${t("orch.producer.wake.retry")}` : t("orch.producer.wake.title");
-    if (w.resync) return `${head} · ${t("orch.producer.wake.resync")}`;
-    const chips = wakeChips(
-      (w.items ?? []).map((i) => ({ what: i.what, taskId: i.taskId ?? null, attemptId: i.attemptId ?? null })),
-      detail,
-    ).map((c) => (c.no ? `${c.no} ${whatText(c.what)}` : whatText(c.what)));
-    if ((w.more ?? 0) > 0) chips.push(t("orch.producer.wake.more", { n: w.more ?? 0 }));
-    return `${head} · ${chips.join(" · ")} (${t("orch.producer.wake.seq", { n: w.fromSeq })})`;
-  }
+  const wakePill = (w: WakePillSource) => wakePillText(w, detail);
 
   /** 기록이 같은 깨움 말을 이미 받았으면 기록 쪽은 그리지 않는다 — 안 그러면 F5 직후 알약이 둘 선다 */
   const tailWakes = $derived(new Set((st?.entries ?? []).flatMap((e) => (e.kind === "notice" && e.code === WAKE_NOTE && e.detail ? [e.detail] : []))));
@@ -353,26 +364,29 @@
       if (m.kind === "unrecorded") return { note: t("orch.producer.wake.unrecorded") };
       if (tailWakes.has(m.record.wakeId)) return { hide: true };
       const rec = recs.find((r) => r.wakeId === m.record.wakeId);
-      return { pill: wakePill(rec ?? { fromSeq: m.record.fromSeq }) };
+      return { pill: wakePill(rec ?? {}) };
     });
   }
 
   const wakeOff = $derived(wakeBanner(summary?.wake ?? null, summary?.state ?? null));
 
-  function clockOf(at: number | null): string {
-    if (at === null) return "";
-    const d = new Date(at);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  function lastEarlier(xs: readonly TranscriptItem[]): number {
+    for (let i = xs.length - 1; i >= 0; i--) if (tagOf(xs[i])[EARLIER]) return i;
+    return -1;
   }
 
-  function turnBreak(at: number | null): string {
-    return at === null ? t("orch.producer.turnEnd") : t("orch.producer.turnEnd.at", { time: clockOf(at) });
-  }
+  /** "앨범 시작" · "앨범 완료" 표지 — 기록 시각 자리에 끼운다(대화 기록에는 없는 줄). 시각 없는 기록은 앞 대화 끝 뒤 · 마지막 줄 뒤 */
+  const marks = $derived.by((): TranscriptNote[] => {
+    const d = detail;
+    if (!d || d.runId !== runId) return [];
+    const out: TranscriptNote[] = [{ key: "album-start", at: d.createdAt, slot: lastEarlier }];
+    if (ended && d.endedAt) out.push({ key: "album-end", at: d.endedAt, slot: (xs) => xs.length - 1 });
+    return out;
+  });
 
   // ── 대화 중 모델 · 강도 칩 ──
 
-  let retuneOpen = $state<"model" | "effort" | null>(null);
-  const tuneCli = $derived((target.cli === "codex" ? "codex" : "claude") as RoleCli);
+  const tuneCli = $derived(producerCliOf(target.cli));
   const tuneModels = $derived([
     "",
     ...orderModels(
@@ -383,7 +397,6 @@
   const canRetune = $derived(!!live && !live.readOnly && live.gone === null && !prelaunch);
 
   async function retune(p: { model?: string; effort?: string }): Promise<void> {
-    retuneOpen = null;
     if (await retuneProducer(target.chat, p)) onretune?.(p);
   }
 
@@ -419,30 +432,38 @@
     return null;
   });
 
-  const lastTurnEnded = $derived((st?.ended ?? 0) > 0 && !responding && pendingN === 0 && activity !== "ended" && activity !== "readOnly");
-  let ending = $state(false);
-  let endError = $state<string | null>(null);
-  async function endProducer() {
-    if (ending) return;
-    const chat = target.chat;
-    ending = true; endError = null;
-    try {
-      if (await askConfirm(t("orch.producer.end.body"), { title: t("orch.producer.end"), kind: "warning", okLabel: t("orch.producer.end") })) await closeProducerLive(chat);
-    } catch { endError = t("orch.producer.end.error"); }
-    finally { ending = false; }
+  // ── 채팅 타일 입력 칸의 모델 칩 · 메뉴(대화 중 바꾸기와 같은 `retune`) ──
+
+  let modelOpen = $state(false);
+  let modelBtn = $state<HTMLElement | null>(null);
+  const pickedModel = $derived(st?.model ?? target.model);
+  const pickedEffort = $derived(st?.effort ?? target.effort ?? "");
+  const keyword = $derived.by((): KeywordView => ({
+    cli: target.cli,
+    label: modelText,
+    efforts: tuneEfforts.filter((e) => e !== ""),
+    effort: pickedEffort,
+    dim: !modelRaw,
+    title: `${modelText} · ${effortText}`,
+    open: modelOpen,
+    locked: !canRetune || tileClosed !== null,
+    onopen: (el) => {
+      modelBtn = el;
+      modelOpen = !modelOpen;
+    },
+  }));
+  const modelRows = $derived<ChatModelRow[]>(
+    tuneModels.map((m) => ({ value: m, label: m ? modelLabel(m) : t("orch.producer.model.default"), checked: pickedModel === m })),
+  );
+  $effect(() => {
+    if (keyword.locked) modelOpen = false;
+  });
+
+  /** 고른 뒤에도 메뉴는 열려 있다(모델과 강도를 한 번에) — 채팅 타일과 같다 */
+  function pickTune(p: { model?: string; effort?: string }): void {
+    runOnMenu(() => (p.model !== undefined ? p.model !== pickedModel : p.effort !== pickedEffort) ? p : null, () => {}, (x) => void retune(x));
   }
 </script>
-
-{#snippet head(isLive: boolean)}
-  <div class="agent-line" data-producer-head={isLive ? "live" : ""}>
-    <span class="avatar-wrap" class:live={isLive}><ArtistAvatar cli={target.cli} size={30} /></span>
-    <b>{art.name}</b>
-    {#if isLive}
-      <span class="dimtext">· {t("orch.producer.act.responding")}</span>
-      <EqBars size={11} />
-    {/if}
-  </div>
-{/snippet}
 
 {#snippet card(key: string)}
   {@const e = byKey.get(key)}
@@ -484,7 +505,7 @@
     </div>
   {:else if e && e.kind === "notice"}
     <div class="note" data-producer-notice={e.code}>{e.detail ? `${e.code}: ${e.detail}` : e.code}</div>
-  {:else if e && e.kind === "exited"}
+  {:else if e && e.kind === "exited" && !ended}
     {@const why = live?.ended ?? null}
     <div class="exited" data-producer-exited={why ?? e.reason}>
       <div class="exited-text"><b>{t("orch.producer.exit.title")}</b> — {whyText(why)}</div>
@@ -506,6 +527,22 @@
   {/if}
 {/snippet}
 
+{#snippet tileLead()}
+  <button type="button" class="plus" data-producer-plus disabled title={t("orch.inTile.attach.none")} aria-label={t("orch.inTile.attach.none")}
+    ><UiIcon name="plus" size={20} /></button
+  >
+{/snippet}
+
+{#snippet tileField()}
+  {@render deliver()}
+  {@render modeChip?.()}
+  <ChatModelKeyword view={keyword} />
+{/snippet}
+
+{#snippet markCard(key: string)}
+  {#if detail}<AlbumMark end={key === "album-end"} {detail} cli={target.cli} />{/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="face"
@@ -521,67 +558,7 @@
   {#if textSel.bar}
     <TouchSelection start={null} end={null} barTop={textSel.bar.top} oncopy={textSel.copy} onselectall={() => bodyEl && selectAllIn(bodyEl)} />
   {/if}
-  <header class="head">
-    <span class="avatar-wrap" class:live={responding}><ArtistAvatar cli={target.cli} size={30} /></span>
-    <span class="who">
-      <b class="title">{onclose ? t("orch.album.log.title") : t("orch.producer.head", { cli: art.name })}</b>
-      {#if onclose}
-        <span class="sub" data-producer-model>{art.name} · {modelText} · {t("orch.album.log.sub")}</span>
-      {:else if canRetune}
-        <span class="sub tune" data-producer-model>
-          <button type="button" class="tune-chip" aria-expanded={retuneOpen === "model"} title={t("orch.producer.chip.model")}
-            data-producer-tune="model" onclick={() => (retuneOpen = retuneOpen === "model" ? null : "model")}>{modelText}</button>
-          ·
-          <button type="button" class="tune-chip" aria-expanded={retuneOpen === "effort"} title={t("orch.producer.chip.effort")}
-            data-producer-tune="effort" onclick={() => (retuneOpen = retuneOpen === "effort" ? null : "effort")}>{effortText}</button>
-          {#if runId}· {t("orch.producer.albumOnly")}{/if}
-        </span>
-      {:else}
-        <span class="sub" data-producer-model>{modelText} · {effortText}{#if runId}{` · ${t("orch.producer.albumOnly")}`}{/if}</span>
-      {/if}
-    </span>
-    {#if !onclose}
-      <span class="state" data-producer-state={activity}>
-        {#if activity === "responding"}<EqBars size={11} />{:else}<span class="dot" aria-hidden="true"></span>{/if}
-        {t(ACT_KEY[activity])}
-      </span>
-    {/if}
-    <span class="grow"></span>
-    {#if activity !== "ended" && activity !== "readOnly"}<button type="button" class="end-pill" data-producer-end disabled={ending} title={t("orch.producer.end.title")} onclick={() => void endProducer()}>{t("orch.producer.end")}</button>{/if}
-    {#if responding}
-      <button type="button" class="icon-btn" title={t("orch.producer.interrupt")} aria-label={t("orch.producer.interrupt")}
-        data-producer-interrupt onclick={() => void interruptProducer(target.chat, false)}>
-        <UiIcon name="close" size={14} />
-      </button>
-    {/if}
-    {#if onclose}
-      <button type="button" class="icon-btn" title={t("orch.album.log.close")} aria-label={t("orch.album.log.close")} data-producer-log-close onclick={onclose}>
-        <UiIcon name="close" size={14} />
-      </button>
-    {/if}
-  </header>
 
-  {#if endError}<p class="note err" role="alert" data-producer-end-error>{endError}</p>{/if}
-
-  {#if retuneOpen && canRetune}
-    <div class="prelaunch tune-row" data-producer-tune-row={retuneOpen}>
-      {#if retuneOpen === "model"}
-        <div class="pre-row" role="radiogroup" aria-label={t("orch.producer.chip.model")}>
-          {#each tuneModels as m (m)}
-            <button type="button" class="pre-chip" role="radio" aria-checked={(st?.model ?? target.model) === m} data-producer-tune-model={m}
-              onclick={() => void retune({ model: m })}>{m ? modelLabel(m) : t("orch.producer.model.default")}</button>
-          {/each}
-        </div>
-      {:else}
-        <div class="pre-row" role="radiogroup" aria-label={t("orch.producer.chip.effort")}>
-          {#each tuneEfforts as ef (ef)}
-            <button type="button" class="pre-chip" role="radio" aria-checked={(st?.effort ?? target.effort ?? "") === ef} data-producer-tune-effort={ef}
-              onclick={() => void retune({ effort: ef })}>{ef || t("orch.producer.effort.default")}</button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {/if}
   {#if live?.error}
     <div class="banner err" role="alert" data-producer-error>
       <span class="grow">{live.error}</span>
@@ -598,9 +575,6 @@
       <UiIcon name="bell-off" size={13} />
       <span class="grow">{t(`orch.producer.wake.off.${wakeOff.why}` as Key, { segment: wakeOff.segment, cap: wakeOff.cap, total: wakeOff.total, max: wakeOff.max })}</span>
     </div>
-  {/if}
-  {#if target.forkFrom && !target.conv && !live?.readOnly && (live?.epoch ?? 0) === 0}
-    <div class="banner" data-producer-forked>{t("orch.producer.forked")}</div>
   {/if}
   {#if (live?.denied ?? 0) > 0}
     <div class="banner policy" data-producer-denied-line>
@@ -660,10 +634,12 @@
     activity={bodyActivity}
     live={rows}
     liveCard={card}
-    agentHead={head as Snippet<[boolean]>}
-    toolPills={pills}
+    agentGlyph={target.cli}
+    copyable
+    {mcpWords}
     {userMark}
-    {turnBreak}
+    notes={marks}
+    noteCard={markCard}
     hold={st ? historyHold(st) : null}
     refresh={st?.ended ?? 0}
     onrefreshed={(ok) => ok && clearEndedProducer(target.chat)}
@@ -673,12 +649,6 @@
   />
 
   <div class="foot">
-    {#if runId && !live?.readOnly && activity !== "ended"}
-      <div class="lifetime" data-producer-lifetime>
-        <UiIcon name="info" size={16} />
-        <span>{t("orch.producer.lifetime.a")}<b>{t("orch.producer.lifetime.b")}</b>{t("orch.producer.lifetime.c")}</span>
-      </div>
-    {/if}
     {#if human}
       <div class="human" role="status" data-producer-human>
         <div class="human-head"><UiIcon name="warning" size={15} />{t("orch.producer.human.title")}</div>
@@ -687,9 +657,6 @@
           <div><button type="button" class="human-btn" data-producer-human-open onclick={onalbum}>{t("orch.producer.human.open")}</button></div>
         {/if}
       </div>
-    {/if}
-    {#if lastTurnEnded && qsum.count === 0}
-      <div class="turn-end" data-producer-turn-end><span class="rule"></span>{t("orch.producer.turnEnd")}<span class="rule"></span></div>
     {/if}
     {#if qsum.count > 0}
       <div class="queue" data-producer-queue={qsum.count} data-held={qsum.held ? "1" : "0"}>
@@ -717,19 +684,34 @@
     {/if}
   </div>
 
-  {#if live?.readOnly}
-    <div class="readonly-foot" data-producer-readonly-foot>{t("orch.producer.gate.readOnly")}</div>
-  {:else if sendClosed}
-    <div class="readonly-foot" data-producer-closed-foot={sendClosed}>{t(sendClosed === "albumEnded" ? "orch.producer.gate.albumEnded" : "orch.producer.gate.closed")}</div>
-  {:else}
-    <ChatComposer
-      prefill={producerFillOf(target.chat)}
-      onprefilled={(n) => takeProducerFill(target.chat, n)}
-      onsend={send}
-      inField={deliver}
-      {gate}
-      placeholder={t("orch.producer.placeholder")}
-      bind:inputEl
+  <ChatComposer
+    prefill={producerFillOf(target.chat)}
+    onprefilled={(n) => takeProducerFill(target.chat, n)}
+    onsend={send}
+    leading={tileLead}
+    inField={tileField}
+    {gate}
+    busy={responding}
+    steer
+    oninterrupt={() => void interruptProducer(target.chat, false)}
+    stopTitle={t("orch.producer.interrupt")}
+    disabled={tileClosed !== null}
+    placeholder={tileClosed ?? t("orch.producer.placeholder")}
+    bind:inputEl
+  />
+  {#if modelOpen && modelBtn && !keyword.locked}
+    <ChatModelMenu
+      cli={target.cli}
+      models={modelRows}
+      levels={keyword.efforts}
+      effort={pickedEffort}
+      trigger={modelBtn}
+      onmodel={(v) => pickTune({ model: v })}
+      oneffort={(v) => pickTune({ effort: v })}
+      onclose={(back) => {
+        modelOpen = false;
+        if (back) modelBtn?.focus({ preventScroll: true });
+      }}
     />
   {/if}
 </div>
@@ -745,92 +727,20 @@
     color: var(--fg-1);
   }
 
-  .head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-    border-bottom: 1px solid var(--line);
-    min-width: 0;
-  }
-
-  .who {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .title {
-    font-size: var(--t-sm);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .sub,
-  .dimtext {
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    white-space: nowrap;
-  }
-
-  /* 넘치면 말줄임 — 부제가 머리 폭을 밀면 좁은 잎에서 ✕ 가 다음 줄로 밀린다 */
-  .sub {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .state {
+  /* 채팅 타일 `[+]` 와 같은 판 — 프로듀서는 첨부를 받지 않아 늘 꺼져 있다 */
+  .plus {
+    width: 32px;
+    height: 32px;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 3px 10px;
-    font-size: var(--t-xs);
-    color: var(--m3-on-primary-container, var(--fg-1));
-    background: var(--m3-primary-container, color-mix(in srgb, var(--accent) 22%, var(--surface-raised-solid)));
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-
-  .state[data-producer-state="ended"],
-  .state[data-producer-state="readOnly"],
-  .state[data-producer-state="idle"] {
-    background: var(--surface-hover);
-    color: var(--fg-2);
-  }
-
-  .state[data-producer-state="permission"] {
-    background: color-mix(in srgb, var(--warn) 22%, var(--surface-raised-solid));
-  }
-
-  .state .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: currentColor;
-    opacity: 0.7;
-  }
-
-  .avatar-wrap {
-    display: inline-flex;
-    border-radius: 50%;
-  }
-
-  .avatar-wrap.live {
-    box-shadow: 0 0 0 2px var(--accent);
-  }
-
-  .agent-line {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-  }
-
-  .agent-line b {
+    justify-content: center;
+    padding: 0;
     color: var(--fg-1);
+    background: var(--control-tile-bg);
+    border: none;
+    border-radius: 50%;
   }
+  .plus:disabled { opacity: 0.45; cursor: default; }
 
   .grow {
     flex: 1 1 auto;
@@ -902,7 +812,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    padding: 0 var(--space-3);
+    box-sizing: border-box;
+    width: 100%;
+    max-width: calc(760px + 2 * var(--space-5));
+    margin: 0 auto;
+    padding: 0 var(--space-5);
   }
 
   .foot:empty {
@@ -938,20 +852,6 @@
     border: none;
     border-radius: 999px;
     cursor: pointer;
-  }
-
-  .turn-end {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-  }
-
-  .turn-end .rule {
-    flex: 1;
-    height: 1px;
-    background: var(--line);
   }
 
   .queue {
@@ -1096,55 +996,6 @@
     overflow-wrap: anywhere;
   }
 
-  .lifetime {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 10px 12px;
-    font-size: var(--t-xs);
-    line-height: 1.55;
-    color: var(--fg-2);
-    background: var(--m3-surface-container-high, var(--surface-field));
-    border-radius: 12px;
-  }
-
-  .lifetime > :global(svg) {
-    flex: 0 0 auto;
-    margin-top: 1px;
-    color: var(--accent);
-  }
-
-  .lifetime b {
-    color: var(--fg-1);
-  }
-
-  .end-pill {
-    flex: 0 0 auto;
-    font: inherit;
-    font-size: var(--t-xs);
-    color: var(--err);
-    background: transparent;
-    border: 1px solid var(--line-strong, var(--line));
-    border-radius: 999px;
-    padding: 5px 12px;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .end-pill:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--err) 10%, transparent);
-  }
-
-  .end-pill:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .end-pill:focus-visible {
-    outline: 2px solid var(--focus-ring, var(--accent));
-    outline-offset: 2px;
-  }
-
   .note.err {
     color: var(--err);
   }
@@ -1166,16 +1017,6 @@
 
   .exited .btn {
     align-self: flex-start;
-  }
-
-  .readonly-foot {
-    margin: var(--space-2) var(--space-4) var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    text-align: center;
-    border: 1px dashed var(--line-strong);
-    border-radius: 22px;
   }
 
   /* TranscriptBody `.wake-in` 과 같은 모양 */
@@ -1205,29 +1046,6 @@
   .banner.wakeoff {
     color: var(--fg-2);
     border-style: dashed;
-  }
-
-  .sub.tune {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .tune-chip {
-    padding: 0 6px;
-    font: inherit;
-    color: var(--fg-2);
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-
-  .tune-chip:hover,
-  .tune-chip[aria-expanded="true"] {
-    color: var(--fg-1);
-    background: var(--control-ghost-hover);
-    border-color: var(--line-strong);
   }
 
   .prelaunch {
@@ -1275,43 +1093,4 @@
     color: var(--control-sel-fg, var(--fg-1));
   }
 
-  /* 수명 안내는 아주 좁은 잎에서만 걷는다 — 표준 채팅 폭(`orch-tab.ts` 의 `PRODUCER_SHARE` · `PRODUCER_PX`)에서는 보인다 */
-  @container (max-width: 300px) {
-    .lifetime { display: none; }
-  }
-
-  /* 잎(`ProducerLeaf .leaf`)이 크기 컨테이너 — 좁으면 머리를 두 줄로(제목 줄 · 상태 칩 줄) */
-  @container (max-width: 420px) {
-    .head [data-producer-end] { order: 4; margin-left: auto; }
-    .head {
-      flex-wrap: wrap;
-      row-gap: 6px;
-      padding: var(--space-2) var(--space-3);
-    }
-
-    .who {
-      flex: 1 1 calc(100% - 40px);
-    }
-
-    /* 닫기 · 끊기 원형 단추는 첫 줄에 남긴다 — 제목 칸이 그 몫까지 비워 둔다 */
-    .head:has(.icon-btn) .who {
-      flex-basis: calc(100% - 82px);
-    }
-
-    .head .icon-btn {
-      order: 2;
-    }
-
-    .state {
-      order: 3;
-    }
-
-    .head .grow {
-      display: none;
-    }
-
-    .foot {
-      padding: 0 var(--space-3);
-    }
-  }
 </style>

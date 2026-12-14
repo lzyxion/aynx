@@ -9,7 +9,6 @@
   import BellGlyph from "$lib/BellGlyph.svelte";
   import ErrorGlyph from "$lib/ErrorGlyph.svelte";
   import { hasBellMark } from "$lib/app/bell.svelte.js";
-  import EqBars from "$lib/orchestration/EqBars.svelte";
   import { pulseOfRun } from "$lib/app/orch-pulse.svelte.js";
   import TabStatusGlyph, { tabIconPane } from "$lib/tabbar/TabStatusGlyph.svelte";
   import {
@@ -567,9 +566,7 @@
     </div>
     <div class="tl">
       <span class="tk" data-sheet-tab-logo aria-hidden="true">
-        {#if spec?.orch}
-          <EqBars state={pulseOfRun(spec.orch.runId)} size={12} />
-        {:else if spec}
+        {#if spec}
           <PaneIcon pane={tabIconPane(spec, dot)} size={13} />
         {:else if firstCell?.card?.kind === "ai" && firstCell.card.ai}
           <AiGlyph name={firstCell.card.ai} size={13} />

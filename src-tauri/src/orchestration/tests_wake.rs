@@ -159,6 +159,35 @@ fn wake_text_takes_no_free_text() {
     assert!(text.chars().all(|c| c.is_ascii() || c == '—'), "{text}");
 }
 
+/// 시험 `wake_reopened_task_says_give_it_again`(12-14 실기 8 흠 A) — 사람이 다시 연 트랙은 "다시 맡겨라" 문장으로 깨운다. 취소와 다시 열기가 한
+/// 깨움에 묶이면 그 트랙의 마지막 것만 남는다(다시 열림이면 다시 열림 문장 · 반대 순서면 바뀜 문장).
+#[test]
+fn wake_reopened_task_says_give_it_again() {
+    let h = harness("w-reopen");
+    let (p, run) = album(&h, "reopen");
+    let t = task(&h, &p, &run, "t");
+    let u = task(&h, &p, &run, "u");
+    let from = run_of(&h, &run).seq;
+    ledger(&h, &run, Actor::Human, "task_updated", Some(&t), "cancelled");
+    ledger(&h, &run, Actor::Human, "task_updated", Some(&u), "cancelled");
+    ledger(&h, &run, Actor::Human, "task_updated", Some(&t), "todo");
+    let r = run_of(&h, &run);
+    let note = WakeNote::build(&r, from, r.seq).unwrap();
+    let kinds: Vec<(WakeKind, String)> = note.items.iter().map(|i| (i.what, i.task.as_ref().unwrap().as_str().to_string())).collect();
+    assert_eq!(kinds, vec![(WakeKind::PersonUpdatedTask, u.clone()), (WakeKind::PersonReopenedTask, t.clone())]);
+    let text = wake_text(&note);
+    assert!(text.contains(&format!("the person reopened task {t}; give it to an artist again (spawn_worker) unless the person said otherwise")), "{text}");
+    assert!(!text.contains(&format!("the person changed task {t}")), "{text}");
+    assert!(text.chars().all(|c| c.is_ascii() || c == '—'), "{text}");
+    // 다시 연 뒤 또 취소하면 취소(바뀜)가 남는다
+    let from = r.seq;
+    ledger(&h, &run, Actor::Human, "task_updated", Some(&t), "todo");
+    ledger(&h, &run, Actor::Human, "task_updated", Some(&t), "cancelled");
+    let r = run_of(&h, &run);
+    let text = wake_text(&WakeNote::build(&r, from, r.seq).unwrap());
+    assert!(text.contains(&format!("the person changed task {t}")) && !text.contains("reopened"), "{text}");
+}
+
 /// 시험 `wake_ids_exact_and_in_run` — id 는 `is_id` 형식 + 그 Run 의 Task · Attempt 일 때만.
 #[test]
 fn wake_ids_exact_and_in_run() {
@@ -203,6 +232,7 @@ fn wake_only_from_ledger() {
         (Human, "task_accepted", "human", Some(&t), PersonAccepted),
         (Human, "task_rejected", "human", Some(&t), PersonRejected),
         (Human, "task_updated", "cancelled", Some(&t), PersonUpdatedTask),
+        (Human, "task_updated", "todo", Some(&t), PersonReopenedTask),
         (Human, "human_override_verify", "ver-1", Some(&t), PersonOverrodeVerify),
         (Human, "human_resumed", "running", None, PersonResumed),
         (Human, "hold_released", "x", None, PersonReleasedHold),

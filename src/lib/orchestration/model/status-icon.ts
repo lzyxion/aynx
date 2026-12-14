@@ -8,7 +8,6 @@ import type { RunDetail, RunState, RunSummary } from "./types";
 import { needsHuman, turnRunning, type TrackRow } from "./album";
 import { blockedCount } from "./run";
 import { isReviewer } from "./review";
-import type { ContinueKind } from "./library";
 import { shownRunState } from "./run";
 
 export type StatusIcon = "playing" | "reviewing" | "attention" | "paused" | "waiting" | "done" | "failed" | "stopped" | "idle";
@@ -82,9 +81,4 @@ export function summaryStatusIcon(s: RunSummary): StatusIcon {
     judge: s.running?.judge ?? 0,
     attention: blockedCount(s) > 0 || !!s.hold || !!s.persist?.failing,
   });
-}
-
-export function cardStatusIcon(kind: ContinueKind, s: RunSummary): StatusIcon {
-  if (kind === "orphan" || kind === "reattach" || kind === "paused") return "paused";
-  return summaryStatusIcon(s);
 }

@@ -77,7 +77,6 @@ export interface DropPlan {
 /** 타일 위가 아니면(분할선 · 캔버스 여백) `kind` 가 `null` */
 export interface DropTarget {
   kind: PaneKind | null;
-  orch?: boolean;
   agent?: boolean;
   tabId: string;
   paneId: string;
@@ -119,8 +118,6 @@ function splitPlan(
 export function dropPlan(drag: DragCtx, target: DropTarget, zone: DropZone): DropPlan {
   const k = target.kind;
   if (k === null) return NONE;
-  // 오케스트레이션 탭은 배치가 고정이다 — 타일 안으로 넣는 것(OS 파일 · 파일 짐)만 받는다
-  if (target.orch === true && drag.kind !== "files" && drag.kind !== "fsfiles") return NONE;
 
   switch (drag.kind) {
     case "hosts":

@@ -96,15 +96,18 @@ fn side_chat_spawns_only_from_the_send_op() {
             assert!(!src.contains(bad), "{name}: {bad}");
         }
     }
-    // `Stdin::Pipe` 를 쓰는 곳은 os.rs(정의)와 코어의 띄우기뿐 — 검증 · 헤드리스 턴은 `Stdin::Eof`.
+    // `Stdin::Pipe` 를 쓰는 곳은 os.rs(정의)와 코어의 띄우기 · 쓰기형 작업자 턴뿐 — 검증 · 판정형 턴은 `Stdin::Eof`.
     let pipes: Vec<String> = sources()
         .into_iter()
         .filter(|(n, s)| !n.ends_with("src/server/os.rs") && s.contains("Stdin::Pipe"))
         .map(|(n, _)| n)
         .collect();
-    assert_eq!(pipes, vec!["src/server/chat_proc/spawn.rs".to_string()]);
+    // (작업자 승인 1 · 5단계) 둘째 — 쓰기형 작업자 턴(Claude stream-json · Codex app-server — 앱이 지은 줄만 — `orchestration::tests_ask` · `tests_codex_app`). 판정형은 그대로 EOF.
+    assert_eq!(pipes, vec!["src/server/chat_proc/spawn.rs".to_string(), "src/server/workers.rs".to_string()]);
     let workers = include_str!("workers.rs");
-    assert!(workers.contains("os::Stdin::Eof") && !workers.contains("Stdin::Pipe"), "작업자 턴은 stdin EOF");
+    let workers = workers.split("mod tests {").next().unwrap();
+    assert!(workers.contains("_ => os::Stdin::Eof,") && workers.matches("Stdin::Pipe").count() == 1, "작업자 턴은 스트림일 때만 파이프");
+    assert!(!workers.contains("side_chat") && !workers.contains("encode_user") && !workers.contains("encode_decision"), "채팅 stdin 길과 섞이지 않는다");
     let os = include_str!("os.rs");
     let vs = body_of(os, "pub(crate) fn verify_spawn(");
     assert!(vs.contains("Stdin::Eof"), "검증은 stdin EOF");

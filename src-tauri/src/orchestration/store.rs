@@ -40,7 +40,7 @@ pub(super) use rules::{
 use rules::no_randomness;
 use saver::Saver;
 pub(super) use saver::{PersistMark, SaveWait};
-pub(super) use view::view;
+pub(super) use view::{merged_current, view};
 
 /// 몸 `{runId, seq}` — 토큰 · 본문 없음. GUI 가 같은 이름으로 창에 중계한다(`RELAYED`).
 pub(crate) const EVT_CHANGED: &str = "orchestration-changed";
@@ -288,6 +288,8 @@ pub(super) struct Slot {
     pub ref_sig: Option<(usize, usize)>,
     /// 서버 시계 · 사람 [정리] 가 겹치지 않게.
     pub sweeping: bool,
+    /// 병합했거나 버린 앨범의 자동 정리(`cleanup::settle_sweep`) — 메모리만 · **서버가 다시 뜨면 다시 본다**.
+    pub settle: super::cleanup::SettleSweep,
     /// 정리는 검증 자리를 "아직 쓰는 중" 으로 본다. 남은 손잡이가 모두 확인되면 내린다.
     pub verify_unconfirmed: bool,
     /// 이것이 있는 동안 `verify_trees` 가 내려가지 않고 새 검증이 서지 않는다.
@@ -323,6 +325,7 @@ impl Slot {
             merging: false,
             ref_sig: None,
             sweeping: false,
+            settle: super::cleanup::SettleSweep::default(),
             verify_unconfirmed: false,
             verify_leftovers: Vec::new(),
             commit_unknown: Vec::new(),
@@ -382,7 +385,7 @@ pub(crate) struct StartRun {
     pub repo: String,
     pub worktree_dir: String,
     pub limits: Limits,
-    /// 수락 전 검증 — 시작 때 고정한 사본.
+    /// 수락 전 검증 — 시작 때의 사본(첫 검증 전까지만 [앨범 권한] 이 바꾼다).
     pub verify: Option<VerifyConfig>,
 }
 
@@ -421,7 +424,9 @@ impl Orchestration {
             if !loaded.is_empty() {
                 log::line(format!("orchestration — {} run file(s) loaded as orphaned (read-only)", loaded.len()));
             }
-            for run in loaded {
+            for mut run in loaded {
+                // 답할 프로세스가 없다 — 남은 대기 승인은 만료(메모리만 · 읽기 전용 Run)
+                super::worker_ask::expire_loaded(&mut run, clock());
                 let mut slot = Slot::new(run);
                 // 파일에서 읽었다 = 그 seq 까지는 디스크에 있다.
                 slot.persist.last_saved_seq = Some(slot.run.seq);

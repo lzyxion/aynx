@@ -489,7 +489,7 @@ fn real_sh_remote_badge_and_graph_scripts() {
         (Some(2), true, Some(MergeKind::Squash))
     );
 
-    let graph = crate::commit_graph::remote_graph_command(&repo, 12).unwrap();
+    let graph = crate::commit_graph::remote_graph_command(&repo, 12, &crate::commit_graph::GraphScope::default()).unwrap();
     let g = crate::commit_graph::assemble(
         &crate::commit_graph::parse_remote_graph(&sh(&graph)).unwrap(),
         12,
@@ -509,4 +509,22 @@ fn real_sh_remote_badge_and_graph_scripts() {
         .find(|b| b.name == "sq")
         .expect("워크트리에 선 브랜치는 남는다");
     assert!(b.merged && b.commits.is_empty());
+
+    // 범위 — 범위 밖 브랜치는 판정 줄(`aynx-br=`)이 없고, 범위 밖 워크트리는 커밋 안 한 것을 읽지 않는다. 브랜치로 범위 안이면 읽는다.
+    std::fs::write(wt.join("dirty.txt"), "d\n").unwrap();
+    let scoped = |branches: &[&str]| {
+        let scope = crate::commit_graph::GraphScope::new(
+            Some(branches.iter().map(|s| s.to_string()).collect()),
+            Some(Vec::new()),
+        );
+        sh(&crate::commit_graph::remote_graph_command(&repo, 12, &scope).unwrap())
+    };
+    let out = scoped(&["nope"]);
+    assert!(!out.contains("aynx-br=") && !out.contains("aynx-dirty="), "{out}");
+    let raw = crate::commit_graph::parse_remote_graph(&out).unwrap();
+    assert!(raw.branches.is_empty() && raw.dirty.is_empty());
+    let out = scoped(&["sq"]);
+    let raw = crate::commit_graph::parse_remote_graph(&out).unwrap();
+    assert_eq!(raw.branches.keys().collect::<Vec<_>>(), vec!["sq"]);
+    assert_eq!(raw.dirty.len(), 1, "{out}");
 }

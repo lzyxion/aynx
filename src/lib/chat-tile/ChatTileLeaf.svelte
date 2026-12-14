@@ -37,6 +37,8 @@
           cwd: spec.cwd,
           conv: spec.conv ?? null,
           forkFrom: spec.forkFrom ?? null,
+          history: spec.history ?? null,
+          albums: spec.albums ?? null,
           permMode: spec.permMode ?? null,
           collabMode: spec.collabMode ?? null,
           tier: spec.tier ?? null,

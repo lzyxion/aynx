@@ -281,8 +281,6 @@ export const DOCK_ACTION_ICONS: readonly (readonly [action: string, icon: string
   ["folder-conversations", "conversations"],
   ["open-console", "list"],
   ["open-plans", "list-checks"],
-  ["orchestration-start", "orchestra"],
-  ["orchestration-board", "orchestra"],
   ["open-settings", "settings"],
   ["quit-app", "power"],
 ];

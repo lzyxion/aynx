@@ -106,6 +106,11 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
         return r('manual', 'no_rule', {});
       }
       if (cmd === 'git_worktree_list') return Promise.resolve([]);
+      // 설정 › 아티스트 판만 채운다 — 그 전 판은 지금처럼 stub 거절
+      if (cmd === 'orchestration_artist_list' && window.__artists) return Promise.resolve(window.__artists);
+      if (cmd === 'orchestration_snapshot' && window.__runs) return Promise.resolve(window.__runs);
+      if (cmd === 'orchestration_cleanup_preview' && window.__previews) return window.__previews[args.runId] ? Promise.resolve(window.__previews[args.runId]) : Promise.reject(new Error('stub: no preview'));
+      if (cmd === 'orchestration_cleanup' && window.__previews) { (window.__cleaned ??= []).push(args); return Promise.resolve({ runId: args.runId, worktrees: [], refs: [], failed: [], temps: { removed: 0, kept: 0, busy: 0 } }); }
       // 에이전트 훅 — Claude 는 설치됨, Codex 는 업데이트 필요(접기 머리의 훅 배지 두 모양)
       if (cmd === 'agent_hooks_targets') return Promise.resolve([{ id: 'claude', display: 'Claude Code', needsTrustNote: false }, { id: 'codex', display: 'Codex', needsTrustNote: true }]);
       if (cmd === 'agent_hooks_status') return Promise.resolve({ installed: args.agent === 'claude', partial: args.agent === 'codex', settingsPath: '~/.' + args.agent + '/settings.json', scriptPath: '~/.aynx/hook', preview: '{}', error: null });
@@ -290,6 +295,79 @@ await send('Emulation.setDeviceMetricsOverride', { width: 600, height: 600, devi
 check(await ev(`!Array.from(document.querySelectorAll('#ai-mcp-sessions .name')).some(e=>e.textContent.trim()==='설치 상태')`), 'MCP manager has no separate installation rows');
 await ev(`(async () => (await ${dockMod}).closeDock())()`);
 await send('Emulation.clearDeviceMetricsOverride'); await sleep(200);
+// 설정 › 아티스트 — 목록 · 줄 펼침 편집 · 맨 아래 정리 줄(병합한 앨범만 · "통합 안 됨" 묶음 없음)
+{
+  await ev(`(() => {
+    window.__artists = [
+      { id: 'a1', name: 'Rhea', icon: 'claude', cli: 'claude', kind: 'write', model: 'opus', effort: 'high', instructions: '' },
+      { id: 'a2', name: 'Juno', icon: 'codex', cli: 'codex', kind: 'judge', model: '', effort: '', instructions: 'Review only.' },
+    ];
+    window.__runs = [];
+    window.__previews = {};
+    return true;
+  })()`);
+  // 앞 판이 모달을 열어 둔 채 끝났어도 같은 출발점에서 — 닫고 연다
+  await ev(`(async () => (await ${dockMod}).closeDock())()`); await sleep(200);
+  await ev(`(async () => (await ${overlaysMod}).openSettingsAt('artists'))()`); await sleep(500);
+  const navOrder = await ev(`[...document.querySelectorAll('.settings-modal [data-nav-tab]')].map((b) => b.dataset.navTab).join(',')`);
+  check(/(^|,)ai,artists(,|$)/.test(navOrder), `artists sits right under AI agents in the nav (${navOrder})`);
+  const art = () => ev(`(() => { const s = document.querySelector('.settings-modal [data-settings-artists]'); if (!s) return null; return JSON.stringify({ visible: s.getClientRects().length > 0, rows: [...s.querySelectorAll('[data-artist-row]')].map((r) => r.dataset.artistRow), open: [...s.querySelectorAll('[data-artist-open]')].map((r) => r.dataset.artistRow), editorIn: s.querySelector('[data-artist-editor]')?.closest('[data-artist-row]')?.dataset.artistRow ?? null, editors: s.querySelectorAll('[data-artist-editor]').length, lead: s.querySelector('.lead')?.textContent.trim() ?? '', cleanup: s.querySelector('[data-artists-cleanup]') ? { wt: s.querySelector('[data-artists-cleanup]').dataset.cleanupWt, albums: s.querySelector('[data-artists-cleanup]').dataset.cleanupAlbums, text: s.querySelector('[data-artists-cleanup]').textContent.trim() } : null, seed: !!s.querySelector('[data-artists-seed]'), create: !!s.querySelector('[data-artists-create]') }); })()`).then((v) => (v ? JSON.parse(v) : null));
+  let a = await art();
+  console.log('artists', JSON.stringify(a));
+  check(a?.visible && a.rows.join(',') === 'a1,a2' && a.editors === 0 && a.create && !a.seed, 'artists: list renders both rows collapsed, [+ new] present, seed hidden when list is not empty');
+  check(a?.lead.includes('/album @') && a.lead.includes('모드 칩'), `artists: lead line names /album @ and the mode chip (${a?.lead})`);
+  check(a?.cleanup === null, 'artists: no cleanup line (leftover cleanup lives in the command palette)');
+  await shot('settings-artists.png');
+  await ev(`document.querySelector('.settings-modal [data-artist-card="a2"]').click()`); await sleep(350);
+  a = await art();
+  check(a.open.join(',') === 'a2' && a.editorIn === 'a2' && a.editors === 1, `artists: clicking a row expands its editor in place (${JSON.stringify(a.open)})`);
+  check(await ev(`(() => { const e = document.querySelector('[data-artist-editor]'); return e.querySelector('[data-artist-name]').value === 'Juno' && !!e.querySelector('[data-artist-remove]') && e.querySelector('[data-artist-kind-choice="judge"]').getAttribute('aria-pressed') === 'true' && e.querySelector('[data-artist-kind-choice="write"]').disabled; })()`), 'artists: editor loads the artist, kind locked, remove offered');
+  await shot('settings-artists-edit.png');
+  await ev(`document.querySelector('.settings-modal [data-artist-card="a1"]').click()`); await sleep(350);
+  a = await art();
+  check(a.open.join(',') === 'a1' && a.editors === 1, 'artists: opening another row closes the first (one at a time)');
+  await ev(`document.querySelector('[data-artist-editor] [data-artist-cancel]').click()`); await sleep(250);
+  await ev(`document.querySelector('.settings-modal [data-artists-create]').click()`); await sleep(300);
+  a = await art();
+  check(a.editorIn === '+new' && a.editors === 1 && await ev(`!document.querySelector('[data-artist-editor] [data-artist-remove]')`), 'artists: [+ new] opens a blank editor without remove');
+  await ev(`document.querySelector('[data-artist-editor] [data-artist-cancel]').click()`); await sleep(250);
+
+  // 병합한 앨범(r1)만 대상 — 병합 안 한 r2 · 아직 도는 r3 은 폴더가 남아도 줄에 안 든다
+  await ev(`(() => {
+    const run = (runId, name, state, merged, worktreesLeft) => ({ runId, name, state, worktreesLeft, exportedBranch: 'aynx/' + runId, previousState: null, orphaned: false, gen: 1, createdAt: 1, updatedAt: 2, pauseReason: null, coordinatorAttached: false, repo: 'C:/src/proj', latestSeq: 3, taskCount: 2, taskStates: { done: 2 }, attemptCount: 2, origin: { by: 'human' }, persist: null, running: { write: 0, judge: 0 }, hold: null, adoptable: { restore: false, autoResume: false }, coordinatorChat: null, producers: [], producerConvs: [], merged, approvalsPending: 0, wake: null });
+    window.__runs = [run('r1', 'Login fix', 'done', true, 3), run('r2', 'Unmerged', 'done', false, 2), run('r3', 'Running', 'running', true, 1)];
+    const wt = (path, eligible, defaultChecked, integrated) => ({ path, attemptId: 'at-' + path, taskId: 't1', taskTitle: 'Track ' + path, taskState: 'done', branch: 'aynx/' + path, exists: true, inUse: false, dirty: false, integrated, eligible, blocker: eligible ? null : 'in-use', defaultChecked });
+    const pv = (runId, worktrees) => ({ runId, state: 'done', worktrees, refs: [{ name: 'refs/aynx/orch/' + runId + '/int', kind: 'int', oid: 'abc', eligible: true, blocker: null, defaultChecked: true }, { name: 'refs/aynx/orch/' + runId + '/cand', kind: 'candidate', oid: 'def', eligible: true, blocker: null, defaultChecked: false }], tempPending: [], exportBranch: 'aynx/' + runId });
+    window.__previews = { r1: pv('r1', [wt('C:/wt/a', true, true, true), wt('C:/wt/b', true, true, true), wt('C:/wt/review', true, false, false)]), r2: pv('r2', [wt('C:/wt/x', true, true, true)]), r3: pv('r3', [wt('C:/wt/y', true, true, true)]) };
+    window.__calls.length = 0;
+    return true;
+  })()`);
+  await ev(`(async () => (await ${overlaysMod}).openSettingsAt('ai'))()`); await sleep(250);
+  await ev(`(async () => (await ${overlaysMod}).openSettingsAt('artists'))()`); await sleep(600);
+  a = await art();
+  const previewedInSettings = await ev(`window.__calls.filter((c) => c[0] === 'orchestration_cleanup_preview').length`);
+  check(a.cleanup === null && previewedInSettings === 0, `artists: settled albums with folders left still show no cleanup line and read no preview (${JSON.stringify(a.cleanup)} · ${previewedInSettings})`);
+  await ev(`(async () => (await ${dockMod}).closeDock())()`); await sleep(200);
+  // 명령 팔레트 "남은 앨범 작업 폴더 정리…" — 팔레트 줄과 같은 액션(`runAction`)으로 연다
+  await ev(`(async () => (await ${keysMod}).runAction('album-leftover-cleanup'))()`); await sleep(700);
+  const previewed = await ev(`window.__calls.filter((c) => c[0] === 'orchestration_cleanup_preview').map((c) => c[1].runId).join(',')`);
+  check(previewed === 'r1', `leftover: unmerged and running albums are never previewed (${previewed})`);
+  const cp = await ev(`(() => { const d = document.querySelector('[data-run-cleanup]'); if (!d) return null; return JSON.stringify({ groups: [...d.querySelectorAll('[data-cleanup-group]')].map((g) => g.dataset.cleanupGroup), wts: [...d.querySelectorAll('li[data-cleanup-wt]')].map((l) => l.dataset.cleanupWt), album: d.querySelector('[data-cleanup-album]')?.textContent.trim() ?? null }); })()`).then((v) => (v ? JSON.parse(v) : null));
+  console.log('leftover dialog', JSON.stringify(cp));
+  check(cp && !cp.groups.includes('review') && !cp.wts.includes('C:/wt/review') && cp.wts.length === 2 && cp.album === 'Login fix', `leftover: dialog has only the merged album's default folders (${JSON.stringify(cp)})`);
+  await shot('leftover-cleanup-dialog.png');
+  await ev(`document.querySelector('[data-run-cleanup] [data-cleanup-ok]').click()`); await sleep(500);
+  const cleaned = await ev(`JSON.stringify((window.__cleaned ?? []).map((c) => [c.runId, c.worktrees.length, c.refs.length]))`);
+  check(cleaned === JSON.stringify([['r1', 2, 1]]), `leftover: [clean] removes only the merged album's default folders and refs (${cleaned})`);
+  // 지운 뒤 다시 부르면 남은 것이 없다 → 창 없이 토스트만
+  await ev(`(() => { window.__runs = window.__runs.map((r) => (r.runId === 'r1' ? { ...r, worktreesLeft: 0 } : r)); return true; })()`);
+  await ev(`(async () => (await ${keysMod}).runAction('album-leftover-cleanup'))()`); await sleep(600);
+  const toastText = await ev(`[...document.querySelectorAll('.toasts .toast')].map((x) => x.textContent.trim()).join(' | ')`);
+  check(!await ev(`!!document.querySelector('[data-run-cleanup]')`) && toastText.includes('남은 작업 폴더가 없습니다'), `leftover: nothing left → toast only (${toastText})`);
+  await ev(`(async () => (await ${dockMod}).closeDock())()`); await sleep(200);
+  await ev(`(() => { delete window.__artists; delete window.__runs; delete window.__previews; return true; })()`);
+}
+
 // 2026-10-18 통합 독 — 하단 호버 독은 걷혔다. 설정 단추는 독 머리 아이콘 줄에 있다(독을 알림 칸으로 열고 → 아이콘 줄의 설정 · 상태바 독 입구는 걷혔다)
 await ev(`(async()=>{const e=performance.getEntriesByType('resource').map(r=>r.name).find(u=>u.includes('app/dock.svelte'));(await import(e)).openDock('alerts');})()`); await sleep(300);
 // 하단 즐겨찾기 독(`data-floating-status-dock`)은 c5d1013a 에 되살아났다 — 설정 단추는 그 독이 아니라 사이드 독 머리 아이콘 줄에 있다

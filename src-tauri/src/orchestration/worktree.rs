@@ -413,22 +413,11 @@ pub(crate) fn remove_with(
     if let (true, Some(b)) = (rule != BranchRule::Keep, branch.as_deref()) {
         let checked_out = current.as_deref() == Some(b);
         if !checked_out {
-            let unique = match current.as_deref() {
-                Some(main) => {
-                    let range = format!("refs/heads/{main}..refs/heads/{b}");
-                    let r = git(repo, &["rev-list", "--count", &range])?;
-                    r.stdout.trim().parse::<u64>().ok().filter(|_| r.ok)
-                }
-                None => None,
+            let preserved = match rule {
+                BranchRule::Lenient { preserved } => preserved,
+                _ => None,
             };
-            if unique == Some(0) || crate::worktree_changes::branch_merged_blocking(repo, b, current.as_deref()) {
-                plan = Some(BranchDel::Merged);
-            } else if let BranchRule::Lenient { preserved: Some(p) } = rule {
-                let tip = git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}^{{commit}}")])?;
-                if tip.ok && tip.stdout.trim() == p {
-                    plan = Some(BranchDel::Preserved(p.to_string()));
-                }
-            }
+            plan = branch_plan(repo, b, current.as_deref(), preserved)?;
         }
         if plan.is_none() {
             if rule == BranchRule::Strict {
@@ -498,4 +487,42 @@ pub(crate) fn remove_with(
         branch_kept,
         unlinked,
     })
+}
+
+/// 체크아웃되지 않은 브랜치를 지울 근거 — main 에 병합됐거나 고유 커밋이 없거나, `preserved`(보존 ref 가 지키는 통합된 보고 커밋)가 끝이다.
+/// [`remove_with`] 와 [정리] 창의 미리 보기가 같은 판정을 쓴다. 블로킹.
+fn branch_plan(repo: &Path, b: &str, current: Option<&str>, preserved: Option<&str>) -> Result<Option<BranchDel>, OrchError> {
+    let unique = match current {
+        Some(main) => {
+            let range = format!("refs/heads/{main}..refs/heads/{b}");
+            let r = git(repo, &["rev-list", "--count", &range])?;
+            r.stdout.trim().parse::<u64>().ok().filter(|_| r.ok)
+        }
+        None => None,
+    };
+    if unique == Some(0) || crate::worktree_changes::branch_merged_blocking(repo, b, current) {
+        return Ok(Some(BranchDel::Merged));
+    }
+    if let Some(p) = preserved {
+        let tip = git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}^{{commit}}")])?;
+        if tip.ok && tip.stdout.trim() == p {
+            return Ok(Some(BranchDel::Preserved(p.to_string())));
+        }
+    }
+    Ok(None)
+}
+
+/// [정리](브랜치도 지우기 켬)가 지울 브랜치인가 — `(브랜치, 보존 ref 가 지키는 OID)` 마다. 읽지 못하면 남는 쪽(false). 블로킹.
+pub(crate) fn branches_deletable(repo: &Path, rows: &[(String, Option<String>)]) -> Vec<bool> {
+    let current = git(repo, &["worktree", "list", "--porcelain"])
+        .ok()
+        .filter(|r| r.ok)
+        .and_then(|r| wt::parse_porcelain(&r.stdout).into_iter().next())
+        .and_then(|w| w.branch);
+    rows.iter()
+        .map(|(b, preserved)| {
+            current.as_deref() != Some(b.as_str())
+                && matches!(branch_plan(repo, b, current.as_deref(), preserved.as_deref()), Ok(Some(_)))
+        })
+        .collect()
 }

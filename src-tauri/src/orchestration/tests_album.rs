@@ -39,6 +39,8 @@ fn config() -> AlbumConfig {
         risk_confirmed_at: Some(1),
         changed_at: 1,
         auto_merge: false,
+        mode: AlbumMode::default(),
+        external_mcp: Vec::new(),
     }
 }
 
@@ -673,7 +675,7 @@ fn artist_in_use() {
 }
 
 #[test]
-fn album_defaults_from_latest_and_archive() {
+fn last_album_from_latest_and_archive() {
     let dir = std::env::temp_dir().join(format!("aynx-s3-defaults-{}", new_id("run").unwrap()));
     std::fs::create_dir_all(dir.join("archived")).unwrap();
     let h = harness();
@@ -682,22 +684,17 @@ fn album_defaults_from_latest_and_archive() {
     recent.album.as_mut().unwrap().members.push(member("a-ffffffff", MemberGrade::Edit));
     recent.album.as_mut().unwrap().accept.require = vec![AcceptRule { role: "a-ffffffff".into(), passes: 1 }];
     recent.album.as_mut().unwrap().wake_max = 17;
-    recent.album.as_mut().unwrap().auto_merge = true;
-    recent.origin.producer_config = Some(ProducerConfig { cli: "codex".into(), model: "gpt-test".into(), effort: Some("low".into()) });
     super::persist::save(&dir.join("archived"), &recent).unwrap();
     let o = Orchestration::new(Some(dir.clone()), Arc::new(|_, _| {}), None);
     o.set_album_source(Arc::new(|_| inputs()));
-    let d = o.album_defaults("c:\\REPO").unwrap();
-    assert_eq!(d["wakeMax"], 17);
-    assert_eq!(d["fromLast"], true, "같은 저장소의 지난 Run 에서 왔다");
-    assert_eq!(d.get("autoMerge"), None, "자동 병합은 기본 꺼짐 — 지난 앨범에서 물려받지 않는다");
-    assert_eq!(d["producer"]["cli"], "codex");
-    assert_eq!(d["members"].as_array().unwrap().len(), 2);
-    assert!(d["accept"]["require"].as_array().unwrap().is_empty(), "지운 판정형 규칙도 빼야 한다");
-    let fresh = o.album_defaults("C:/other").unwrap();
-    assert_eq!(fresh["wakeMax"], 30);
-    assert_eq!(fresh["fromLast"], false, "처음 쓰는 저장소는 씨앗 기본");
-    assert_eq!(fresh["accept"]["require"][0]["role"], JUDGE);
+    let artists = inputs().artists.unwrap();
+    let d = o.last_album("c:\\REPO", &artists);
+    assert_eq!(d.album.wake_max, 17, "같은 저장소의 지난 Run 에서 왔다(보관함 포함)");
+    assert_eq!(d.album.members.len(), 2, "목록에 없는 멤버는 뺀다");
+    assert!(d.album.accept.require.is_empty(), "지운 판정형 규칙도 빼야 한다");
+    let fresh = o.last_album("C:/other", &artists);
+    assert_eq!(fresh.album.wake_max, 30, "처음 쓰는 저장소는 씨앗 기본");
+    assert_eq!(fresh.album.accept.require[0].role, JUDGE);
     drop(o);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -771,4 +768,55 @@ fn run_without_album_is_inert() {
     assert_eq!(h.o.album_verify_preflight(&h.id,true),Err("repo-changed"));
     assert_eq!(h.o.unattended_verify_ok(&h.id),Err("repo-changed"));
     assert!(h.jobs.try_recv().is_err());
+}
+
+/// 지난 대화 줄의 앨범 표식 — 귀속된 채팅의 대화만 적고(겹침 · 틀린 id · 남의 채팅은 버림) 사람 목록에만 싣는다.
+#[test]
+fn producer_convs_go_to_the_human_list_only() {
+    let h = harness();
+    h.o.note_producer_conv("pc-album-test", "Abcdef12-3456");
+    h.o.note_producer_conv("pc-album-test", "abcdef12-3456");
+    h.o.note_producer_conv("pc-not-bound", "zzzzzzzz-1111");
+    h.o.note_producer_conv("pc-album-test", "bad id!");
+    let row = |o: &Orchestration| o.snapshot().as_array().unwrap().iter().find(|r| r["runId"] == json!(h.id)).cloned().unwrap();
+    let r = row(&h.o);
+    assert_eq!(r["producerConvs"], json!(["abcdef12-3456"]));
+    assert_eq!(r["merged"], json!(false));
+    assert_eq!(r["approvalsPending"], json!(0));
+    assert!(h.o.run_detail(&h.id).unwrap().get("producerConvs").is_none(), "상세 · 조정자 보기에는 없다");
+    for n in 0..PRODUCER_CONVS_MAX {
+        h.o.note_producer_conv("pc-album-test", &format!("conv-{n:04}-xyz"));
+    }
+    let convs = row(&h.o)["producerConvs"].as_array().unwrap().clone();
+    assert_eq!(convs.len(), PRODUCER_CONVS_MAX);
+    assert_eq!(convs[0], json!("conv-0000-xyz"), "넘치면 오래된 것부터");
+}
+
+/// 앨범 뒤 채팅의 새 대화 · [앨범 버리기] — 사람 목록에만 싣고, 도는 앨범에는 대화를 적지 않는다.
+#[test]
+fn chat_convs_and_discard_go_to_the_human_list_only() {
+    let h = harness();
+    assert_eq!(h.o.note_chat_conv(&h.id, "abcdef12-0000").unwrap_err().code, "invalid-state", "도는 앨범");
+    h.o.stop(&h.id).unwrap();
+    assert_eq!(h.o.lock().runs[&h.id].run.state, RunState::Stopped);
+    assert_eq!(h.o.note_chat_conv(&h.id, "bad id!").unwrap_err().code, "invalid-argument");
+    assert_eq!(h.o.note_chat_conv("run-none", "abcdef12-0000").unwrap_err().code, "not-found");
+    assert_eq!(h.o.note_chat_conv(&h.id, "ABCDEF12-0000").unwrap()["noted"], true);
+    assert_eq!(h.o.note_chat_conv(&h.id, "abcdef12-0000").unwrap()["noted"], false, "겹침은 버린다");
+    let row = |o: &Orchestration| o.snapshot().as_array().unwrap().iter().find(|r| r["runId"] == json!(h.id)).cloned().unwrap();
+    assert_eq!(row(&h.o)["chatConvs"], json!(["abcdef12-0000"]));
+    assert_eq!(row(&h.o)["discarded"], false);
+    let detail = h.o.run_detail(&h.id).unwrap();
+    assert!(detail.get("chatConvs").is_none() && detail.get("discarded").is_none(), "상세 · 조정자 보기에는 없다");
+    // 버리기 — 지울 것이 없어도 장부에 한 번 적힌다
+    h.o.cleanup_run_by(&h.id, &[], &[], false, Actor::Human, true).unwrap();
+    h.o.cleanup_run_by(&h.id, &[], &[], false, Actor::Human, true).unwrap();
+    assert_eq!(row(&h.o)["discarded"], true);
+    let log = h.o.lock().runs[&h.id].run.log.clone();
+    assert_eq!(log.iter().filter(|e| e.action == "run_discarded").count(), 1);
+    // 그냥 [정리]는 버림을 적지 않는다
+    let h2 = harness();
+    h2.o.stop(&h2.id).unwrap();
+    h2.o.cleanup_run(&h2.id, &[], &[], false).unwrap();
+    assert_eq!(h2.o.snapshot().as_array().unwrap()[0]["discarded"], false);
 }

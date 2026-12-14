@@ -1,7 +1,5 @@
 <script lang="ts">
   import PaneIcon from "$lib/PaneIcon.svelte";
-  import EqBars from "$lib/orchestration/EqBars.svelte";
-  import { pulseOfRun } from "$lib/app/orch-pulse.svelte.js";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import type { TabSpec } from "$lib/session";
   import { displayTabTitle } from "$lib/app/titles.svelte.js";
@@ -50,7 +48,7 @@
       title={displayTabTitle(tab)}
       onclick={() => runOnMenu(() => tab.id, () => onclose(), onselect)}
     >
-      <!-- 오케스트레이션 탭은 탭 줄과 같은 막대(⑤) --><span class="menu-mark more-row-icon">{#if tab.orch}<EqBars state={pulseOfRun(tab.orch.runId)} size={12} />{:else}<PaneIcon pane={tabIconPane(tab, dot)} size={13} />{/if}</span>
+      <span class="menu-mark more-row-icon"><PaneIcon pane={tabIconPane(tab, dot)} size={13} /></span>
       <span class="more-row-name">{displayTabTitle(tab)}</span>
       {#if unsavedTabs.has(tab.id)}<span class="unsaved" aria-hidden="true">●</span>{/if}
       {#if dot}<TabStatusGlyph {dot} />{/if}

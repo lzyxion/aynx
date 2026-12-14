@@ -11,8 +11,6 @@
   import { runOnMenu } from "$lib/browser/menu-runner";
   import PaneIcon from "$lib/PaneIcon.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import EqBars from "$lib/orchestration/EqBars.svelte";
-  import { pulseOfRun } from "$lib/app/orch-pulse.svelte.js";
   import { displayCombo, effectiveCombo } from "$lib/keybindings";
   import { shortcutTitle } from "$lib/status-items";
   import {
@@ -764,7 +762,7 @@
           ondblclick={() => startRename(tab)}
           oncontextmenu={(ev) => openTabMenu(ev, tab)}
         >
-          <span class="kind">{#if tab.orch}<EqBars state={pulseOfRun(tab.orch.runId)} size={12} />{:else}<PaneIcon pane={tabIconPane(tab, dots[tab.id])} size={13} />{/if}</span>
+          <span class="kind"><PaneIcon pane={tabIconPane(tab, dots[tab.id])} size={13} /></span>
           <span class="title">{displayTabTitle(tab)}</span>
           {#if unsavedTabs.has(tab.id)}
             <span class="unsaved" title={t("app.tabs.unsaved")} aria-label={t("app.tabs.unsaved")}>●</span>

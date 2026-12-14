@@ -156,6 +156,7 @@ impl Orchestration {
                     branch,
                     base_commit: base,
                 }),
+                start_commit: slot.run.start_commit(),
                 token: token.clone(),
                 stream: spawn::turn_claim_key(&attempt_id, n),
                 session_id: None,
@@ -202,6 +203,13 @@ impl Orchestration {
             match rec {
                 Some(t) if t.outcome == "failed" && t.reason.as_deref() == Some("spawn-failed") => {
                     break json!({ "state": "rejected", "reason": "spawn-failed", "turn": n, "latestSeq": slot.run.seq });
+                }
+                // agy 턴 전 검사에 걸림(설정이 다름 · 시작 커밋에 훅) — 그 Attempt 는 blocked 로 섰다(이유는 get_run 의 blocked)
+                Some(t)
+                    if t.outcome == "failed"
+                        && matches!(t.reason.as_deref(), Some(super::agy_workspace::REASON | super::agy_workspace::HOOKS_REASON)) =>
+                {
+                    break json!({ "state": "rejected", "reason": t.reason, "turn": n, "latestSeq": slot.run.seq });
                 }
                 Some(_) => break json!({ "state": "started", "turn": n, "latestSeq": slot.run.seq }),
                 None => {}

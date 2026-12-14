@@ -52,7 +52,6 @@
   } from "$lib/app/web-tab-drag.svelte.js";
   import { tabDropPreview, tabDropTarget, type TabDropSnapshotItem, type TabDropTarget } from "$lib/tab-drop-preview";
   import { tabOfPane } from "$lib/app/tabs.svelte.js";
-  import { isOrchTab } from "$lib/orchestration/orch-tab";
   import { isRemote } from "$lib/ipc";
   import { comboFromEvent, displayCombo, effectiveCombo, resolveBindings } from "$lib/keybindings";
   import { settings } from "$lib/settings.svelte.js";
@@ -444,7 +443,7 @@
       const d = pane ? null : webTabDrag();
       const mode = pane
         ? webPaneDragOn(dt.types, paneId) ? "accept" : null
-        : webStripDrop(d, { paneId, count: tabs.tabs.length, locked: isOrchTab(tabOfPane(paneId)) });
+        : webStripDrop(d, { paneId, count: tabs.tabs.length });
       const box = list();
       if (mode === null || (!pane && d === null) || box === null) {
         if (stripDrop !== null) stripDrop = null;

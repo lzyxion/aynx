@@ -173,7 +173,8 @@ export interface ChatTileEvent {
 /** `fresh.cwd: null` = 사용자 홈 · `fork.cwd: null` = 원래 대화 폴더 */
 export type ChatTileMode =
   | { kind: "fresh"; cwd: string | null }
-  | { kind: "resume"; conv: string; handoffStream?: string }
+  /** `cwd` = 앨범 뒤 채팅(프로듀서 대화 resume)만 — 서버가 그 밖에는 읽지 않는다 */
+  | { kind: "resume"; conv: string; handoffStream?: string; cwd?: string }
   | { kind: "fork"; from: string; cwd: string | null };
 
 export interface ChatTileOpenArgs {

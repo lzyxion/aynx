@@ -5,7 +5,7 @@ import type { ProducerEvent, ProducerSnapshot } from "./producer-api";
 // 실제 상태 모듈/API를 부른다. 반응성 렌더링 대신 구독 수명과 사건 접기를 검사한다.
 vi.hoisted(() => { vi.stubGlobal("$state", <T>(value: T) => value); });
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
-import { joinProducer, leaveProducer, observeProducer, producerLiveOf, type ProducerTarget } from "$lib/app/producer-chat.svelte.js";
+import { joinProducer, leaveProducer, observeProducer, producerLiveOf, setProducerConvHook, type ProducerTarget } from "$lib/app/producer-chat.svelte.js";
 
 const target: ProducerTarget = { chat: "pc-resub", cli: "claude", model: "opus", effort: "high", studio: "C:/repo", conv: null };
 const snapshot = (seq = 0): ProducerSnapshot => ({
@@ -95,5 +95,30 @@ describe("프로듀서 재부착 — 새 Channel과 subGen", () => {
     expect(producerLiveOf(target.chat)?.subGen).toBe(2);
     expect(producerLiveOf(target.chat)?.state.entries).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "text", text: "보존" })]));
     expect(producerLiveOf(target.chat)?.state.entries).not.toEqual(expect.arrayContaining([expect.objectContaining({ text: "버림" })]));
+  });
+});
+
+describe("돌아갈 대화 — 첫 턴 뒤에 붙은 화면", () => {
+  it("턴 시작을 못 본 화면도 스냅숏의 turnConversation 으로 대화를 적고, 턴이 서기 전의 대화 id 는 적지 않는다", async () => {
+    const seen: [string, string][] = [];
+    setProducerConvHook((chat, conv) => seen.push([chat, conv]));
+    try {
+      server();
+      vi.mocked(invoke).mockImplementationOnce(async (_cmd, args) => {
+        subs.push({ channel: (args as { channel: Channel<unknown> }).channel, gen: 1 });
+        return { subGen: 1, snapshot: { ...snapshot(), status: "ready", conversationId: "fork-src", turnConversation: null } };
+      });
+      await joinProducer(target);
+      expect(seen).toEqual([]);
+      leaveProducer(target.chat);
+      vi.mocked(invoke).mockImplementationOnce(async (_cmd, args) => {
+        subs.push({ channel: (args as { channel: Channel<unknown> }).channel, gen: 2 });
+        return { subGen: 2, snapshot: { ...snapshot(), status: "ready", turnConversation: "conv-agy" } };
+      });
+      await joinProducer(target);
+      expect(seen).toEqual([[target.chat, "conv-agy"]]);
+    } finally {
+      setProducerConvHook(null);
+    }
   });
 });

@@ -62,6 +62,11 @@ export function mirrorLocale(next: Locale): void {
   mirrored = next;
 }
 
+/** 지금 언어 — 반응형이 아니다. 화면 밖으로 언어를 넘기는 호출(프로듀서 지침의 화면 이름)만 쓴다 */
+export function mirroredLocale(): Locale {
+  return mirrored;
+}
+
 /**
  * 평범한 변수라 언어가 바뀌어도 다시 그리지 않는다 — 화면 코드는 쓰지 않는다.
  * 키를 돌려줄 수 없는 자리(던지는 `Error` 의 `message`)만 쓴다 — 돌려줄 수 있으면 키를 돌려주고 `t()` 로 푼다.

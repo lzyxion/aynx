@@ -1684,36 +1684,25 @@ PAGE_PORT=1430 node scripts/dev/logos-icons-harness.mjs outdir 9231
 가로 상태바에서도 단추가 지금 이름 · 고른 아이콘 색. 옛 상태바 띠 · 채움 판(`.workspace-indicator`) 판정은 2026-11-21 에 걷었다. 판정은 모두 `=== true` 로 받는다.
 `node scripts/dev/run-harness.mjs workspaces-harness.mjs <outdir>`.
 
-## orch-tab-harness.mjs — 오케스트레이션 탭(앨범 먼저 · 프로듀서 채팅)
+## orch-in-tile-harness.mjs — 타일 안 앨범(채팅 타일 `/album` · 진행 칸 · 승인 카드)
 
-```powershell
-node scripts/dev/run-harness.mjs orch-tab-harness.mjs <outdir> --size 1400x900
-$env:ORCH_ONLY = "v3-all"; node scripts/dev/run-harness.mjs orch-tab-harness.mjs <outdir> --size 1400x900
-$env:ORCH_ONLY = "v3-track"; node scripts/dev/run-harness.mjs orch-tab-harness.mjs <outdir> --size 1400x900
-Remove-Item Env:ORCH_ONLY  # 다음 기본 전체 실행 전에 선택 해제
+```bash
+node scripts/dev/run-harness.mjs orch-in-tile-harness.mjs <outdir> --size 1400x900
+#   → s1-album-compose.png · s2-album-pane.png · s2-album-allows.png · s2-mode-menu.png · s2-perm-verify.png · s2-perm-verify-risk.png · s2-perm-verify-locked.png · s3-track.png · s4-done.png · s4-merge-agent-config.png ·
+#     s5-back-to-chat.png · s6-handoff.png · s7-artists-seed.png ·
+#     pane-s1-running.png · pane-s2-done-menu.png · pane-s4-limit.png · pane-s5-transport.png(목업 `output/mockups/pane-compact.html` 장면 1 · 2 · 4 · 5)
 ```
 
-**기본 실행(`ORCH_ONLY` 없음) = 남은 옛 묶음 + v3 16개 전부.** `v3-all`은 v3만, `v3-…`는 해당 시나리오만 실행한다.
-모델 호출 · 개발 앱 없이 격리 vite + 헤드리스 Edge + Tauri 메모리 스텁으로 실제 Svelte 화면을 검사한다(앱의 1420에 연결하지 않는다).
-설계 [앨범 먼저](../../docs/log/2026-10-30-orchestration-album-first.md) 5절 · 12절. 하네스 실행에는 Edge가 필요하다.
-
-| 선택 | 검사 |
-| --- | --- |
-| 기본의 이어진 옛 묶음 | 탭 틀 · 초안→사람 시작→같은 탭 앨범 · CLI 창/PTY 쓰기 없음 · 탭 닫기는 구독만/다시 열면 같은 채팅 · 앨범 판/상태/사람 관문 · 로고/막대/좁은 폭 · fork/이관 |
-| `producer` | ⑪ 프로듀서 응답/도구/대기열/끊기/권한/거절/종료/resume/좁은 폭 + ⑫ 깨움. **현재 코드에 남은 선택 옵션**이다 |
-| `wake` · `fixb` · `remote` · `db` | 각각 ⑫ 깨움 · ⑬/⑭ 실기 회귀 · ⑮ 원격 구독/폰 폭 · DB 연결 폼 설명 |
-| `v3-library` · `v3-artists` · `v3-nav-esc` | 라이브러리 상태×저장소 필터/아티스트 열 · 프로필 편집/종류 잠금/삭제 거절 · 경로/빵부스러기/←/Esc 제외/새 탭/옛 표지 폐기 |
-| `v3-new-album` · `v3-new-album-fail` | 초안 기본값/구성/위험/이름 · 첫 말 시작 · 오류/글 보존/멱등 재시도/sent:false 복원 |
-| `v3-fork` · `v3-adopt` · `v3-new-remote-reauth` | probe→잠긴 초안→fork 시작 · 사람 adopt 귀속/입력 채우기만 · 원격 시작 REAUTH/취소/거울 불변 |
-| `v3-album-perm` · `v3-album-perm-remote` | next 허용 칸/고정 검증·한도 · 넓힘/좁힘/위험/rev 충돌 · 원격 넓힘 재확인/좁힘 표 없음 |
-| `v3-producer-lives` · `v3-producer-end` | 탭 닫기/경로 이동 뒤 생존/같은 채팅 재부착 · 명시 끝내기 확인/조율 멈춤 |
-| `v3-track` · `v3-track-judge` · `v3-track-blocked` · `v3-track-verify-ask` | 트랙 경로/시도 선택/가사/파일/기록/diff/중단 · 판정/사람 관문 · 막힘/권한/사람 필요 종 · 검증 확인 고정/후보 교체 무효화 |
-
-옛 설정 묶음과 `settings` · `wake-o6` · `logo-settings` 선택은 제거됐다. `stage1` 복원 검사도 없다.
-AI 시작 · 보드 자동 배치 · 닫기 확인 · 줄 아래 펼침/별도 작업자 상세 검사는 현재 경로/수명/트랙 시나리오로 대체했다.
-초안에는 서버 채팅이 없고 `producer_album_start`가 Run/귀속/첫 말을 만든다. 스텁 `window.__pc` · `window.__pcEmit`은 채팅별 Channel/subGen을 쓰며,
-재구독 때 Channel 전송 index는 0부터, 채팅 사건 seq는 계속된다. 원격 시나리오는 `finally`에서 표식을 지우고 reload 뒤 로컬 복귀를 확인한다.
-스크린샷은 `orch-*.png` · `album-*.png` · `producer-*.png` · `v3-*.png` · `polish-*.png` 등이다. 기하는 탭 슬라이드 종료 뒤 두 프레임을 지나 한 번 판정한다.
+채팅 타일 스텁은 `chat-tile-kit.mjs` 것을 그대로 쓰고, 오케스트레이션 · 프로듀서 op(`producer_tile_album` · `orchestration_run` · `orchestration_snapshot` ·
+`orchestration_worker_approval_decide` · `orchestration_album_set`/`_widen` · `orchestration_album_allow_remove` · `orchestration_merge_preview` · `orchestration_artists_seed` ·
+`orchestration_pause`/`_resume`/`_stop` · `orchestration_release_hold` · `orchestration_reconcile_preview` · `orchestration_export` · `producer_chat_*`)만 이 하네스의 감싸개가 답한다
+(`__TAURI_INTERNALS__` 를 대입 순간에 감싼다). 판정: `/` 메뉴의 album 줄 · 아티스트 0명이면 씨앗 · 실패 문구(글 · 타일 그대로) · 다시 보내기의 같은 clientId ·
+멘션 칩 · 같은 자리 프로듀서(타일 열쇠 · 포커스 · `chat_tile_close` 없음) · 머리줄 표지 · 모드 칩 · 시작 알약 · 토스트 · 오른쪽 진행 칸(앨범 머리 꼴 · 칩 줄 · 트랙 표 열 넷 · 리듬바 · 진행 칸의 턴) ·
+트랙 줄 바로 밑 승인 카드와 세 단추 · 재생 막대(도는 동안만 · ❚❚ → ▶ · ■ 확인 창 · 종 → 그 트랙) · 한도 까닭 상태 줄 · 보류 띠의 [조정](칸 안 조정 보기) · [보류 풀기] ·
+[크게 보기] 없음 · 옛 오케스트레이션 탭 저장본 버림 · 진행 칸 ⋯ 세 항목(변경 보기 · 브랜치로 내보내기 · 앨범 버리기…) · [앨범 권한] 의 기억 허용 목록과 [지우기] · 모드 칩 넓힘(`_widen`) · 좁힘(`_set`) · [앨범 권한] 의 검증 칸(첫 검증 전 넣기 = 넓힘 + 위험 확인 · `next.verify` 에 해시 없음 · `verifyLocked` 뒤 읽기 전용 한 줄) · 칸 안 트랙 보기 · 칸 닫기 · 다시 열기 · 알림의 카드 포커스 · 완료 [병합] · 병합 확인의 설정 파일 줄 ·
+[채팅으로 돌아가기](`[conversation-in-use]` 문구 · resume + 저장소 폴더) · AI 터미널 타일 메뉴 [앨범으로 맡기기]를 진짜 마우스로 눌러 입력 칸 `/album ` 에서 멈춤 · 아티스트 0명 화면의 [기본 아티스트 만들기].
+원격 창(REAUTH)은 보지 않는다 — 원격 창에서는 `/album` 이 숨는다.
+오케스트레이션 탭([크게 보기])을 걷으며 그 탭의 하네스(`orch-tab-harness` · `orch-v3-*` · `orch-album-layout`)도 걷었다. 진행 칸 · 트랙 보기 · 보류 · 재생 막대 판정은 이 판으로 옮겼다.
 
 ## dock-unified-harness.mjs — 통합 독 (상태바 알림 배지 · 아이콘 줄 · 실행 단추 3×2 · 칸 카드 · 가장자리 호버 · 하단 즐겨찾기 독)
 

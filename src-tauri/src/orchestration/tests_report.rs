@@ -620,11 +620,14 @@ fn worker_preallow_includes_report_done() {
         append_file: None,
         developer_instructions: None,
         prompt: "[x]",
+        perm: Default::default(),
     };
     let claude = super::turn::turn_argv(&base(WorkerCli::Claude));
     let i = claude.iter().position(|a| a == "--allowedTools").unwrap();
     assert!(claude[i + 1..].contains(&"mcp__aynx-sessions-dev__report_done".to_string()));
-    assert!(claude.iter().position(|a| a == "mcp__aynx-sessions-dev__report_done").unwrap() < claude.iter().position(|a| a == "--").unwrap());
+    // 스트림 턴 — `--allowedTools` 가 끝에 서고 `--` · argv 프롬프트는 없다(지시는 stdin)
+    assert!(claude.iter().position(|a| a == "mcp__aynx-sessions-dev__report_done").unwrap() > claude.iter().position(|a| a == "--allowedTools").unwrap());
+    assert!(!claude.iter().any(|a| a == "--"));
     let codex = super::turn::turn_argv(&base(WorkerCli::Codex));
     assert!(codex.contains(&"mcp_servers.aynx-sessions-dev.tools.report_done.approval_mode='approve'".to_string()));
 }
