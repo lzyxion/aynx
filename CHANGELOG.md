@@ -78,7 +78,7 @@ If you install this version by hand instead of updating from inside the app, use
 
 ### What's new
 
-- **Android app**: `Aynx_0.1.15_android.apk` opens the remote window on a phone with Android 10 or later and Tailscale. It adds phone notifications, optional biometric unlock, saving downloads and receiving text or files shared from other apps into a tile's input box. See [Android app](https://github.com/lzyxion/aynx/blob/main/docs/user/remote-web.md#android-app).
+- **Android app**: `Aynx_0.1.15_android.apk` opens the remote window on a phone with Android 10 or later and Tailscale. It adds phone notifications, optional biometric unlock, saving downloads and receiving text or files shared from other apps into a tile's input box. See [Android app](https://github.com/lzyxion/aynx/blob/v0.1.15/docs/user/remote-web.md#android-app).
 - **Phone alerts in the background**: with **Stay connected in the background** on, the Android app keeps getting turn finished, failed, permission and plan approval alerts after Android pauses it and after the remote window locks. Its ongoing notification counts running, waiting and finished AI tiles.
 - **Settings › Notifications**: app and OS notifications moved to their own screen. Messengers and the **Aynx phone app** are listed together as remote alerts and follow one set of rules. A bot channel's switch now also turns talking to the bot on and off.
 - **Messenger alerts from AI tiles**: turn finished, failed and permission alerts now also arrive while the window is closed to the tray, and only once when several remote windows are open. The summary line shows only how long the turn took. Orchestration alerts arrive from the tray too.
@@ -229,7 +229,7 @@ If you install this version by hand instead of updating from inside the app, use
 
 ### What's new
 
-- **Talk to AI tiles from your phone**: connect a **Telegram, Discord or Slack bot** in **Settings › Notifications** to get notifications and talk back. Reply to a notification (on Slack, post in its thread) and your message goes to that Claude Code or Codex tile; the full answer and its permission prompts (**Allow** · **Deny**) come back in the chat. Off by default, turned on at the main PC, for local AI tiles. Setup steps are in the [messenger guide](https://github.com/lzyxion/aynx/blob/main/docs/user/messenger.md).
+- **Talk to AI tiles from your phone**: connect a **Telegram, Discord or Slack bot** in **Settings › Notifications** to get notifications and talk back. Reply to a notification (on Slack, post in its thread) and your message goes to that Claude Code or Codex tile; the full answer and its permission prompts (**Allow** · **Deny**) come back in the chat. Off by default, turned on at the main PC, for local AI tiles. Setup steps are in the [messenger guide](https://github.com/lzyxion/aynx/blob/v0.1.5/docs/user/messenger.md).
 - **Discord and Slack connect a bot or a webhook**, one method at a time, and messenger channels in Settings are now rows you expand.
 - **Allow AI to read** now works for Claude Code and Codex tiles too. It is a check row in the tile ⋯ menu, with an eye chip in the tile header while it is on.
 - **The side chat can link up to 8 tiles at once.**
@@ -330,7 +330,7 @@ The app was renamed from **AYNX** to **Aynx**. Uninstall the previous version be
 - **Query tile**: a data tab, filtering the result grid, following foreign keys in both directions, export, SQL autocomplete, and opening and saving `.sql` files.
 - **AI database access**: AI now reaches a database the same way it reaches an SSH host. While your query tile is connected, AI uses that connection's password from memory. Opening a database with no tile is a separate per-connection switch.
 - **Claude models**: `fable` is in the model suggestions for side chat and orchestration.
-- **Docs**: a [Getting started](https://github.com/lzyxion/aynx/blob/main/docs/user/getting-started.md) guide.
+- **Docs**: a [Getting started](https://github.com/lzyxion/aynx/blob/v0.1.1/docs/user/getting-started.md) guide.
 - Smaller fixes in remote access, the tab bar menu, and orchestration cleanup.
 
 ## [0.1.0] - 2026-11-08

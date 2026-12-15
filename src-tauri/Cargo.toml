@@ -257,7 +257,7 @@ wry = { version = "=0.55.1", default-features = false }
 # CryptProtectData/CryptUnprotectData 로 금고 키 파일을 **이 사용자 계정에 묶어** 감싼다.
 # `Win32_UI_WindowsAndMessaging` 은 `app_icon.rs` 의 큰 아이콘(CreateIcon · WM_SETICON ICON_BIG)이고,
 # `Win32_UI_Shell` 은 같은 파일의 작업 표시줄 앱 ID(SetCurrentProcessExplicitAppUserModelID)다.
-# 세션 서버(`server/` — 설계 internal/session-server-design-2026-10-08.md ③)가 여섯을 더 연다: 파이프의 사용자 SID·DACL
+# 세션 서버(`server/`)가 여섯을 더 연다: 파이프의 사용자 SID·DACL
 # (`Win32_Security` · `Win32_Security_Authorization`) · 상대 pid(`Win32_System_Pipes`) · 자기 잡(`Win32_System_JobObjects`) ·
 # 자식 트리·explorer 찾기(`Win32_System_Diagnostics_ToolHelp`) · explorer 의 로그온 세션 확인(`Win32_System_RemoteDesktop`).
 # 하나 더(`Win32_System_Console`)는 서버 진입의 SetConsoleCtrlHandler(NULL, FALSE) — 물려받은 Ctrl+C 무시를 걷는다.

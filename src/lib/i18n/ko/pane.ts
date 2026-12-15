@@ -1328,7 +1328,7 @@ export const pane = {
   "forward.kind.dynamic": "동적 · SOCKS (-D)",
   "forward.label.remote": "원격 127.0.0.1:{r} → 내 PC 127.0.0.1:{l}",
   "forward.label.dynamic": "SOCKS 127.0.0.1:{l}",
-  // ── 원격 창의 시청자 타일 · 메인 PC 화면 거울 (docs/user/remote-web.md) ─────────────
+  // ── 원격 창의 시청자 타일 · 메인 PC 화면 거울 ─────────────
   "viewer.waiting": "메인 PC 에서 이 타일의 세션이 아직 열려 있지 않습니다.",
   "viewer.ended": "세션이 끝났습니다.",
   // 다른 기기 크기 안내

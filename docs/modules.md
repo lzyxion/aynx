@@ -72,7 +72,7 @@ grep 없이 **고칠 파일을 찾고**, 고치기 전에 **그 파일의 불변
 | session_log | 세션 원시 바이트를 파일로 tee(호스트별 옵트인) | `start` · `session_log_path` | tests.rs |
 | agent_forward | 에이전트 포워딩(`ssh -A`) — 호스트별 옵트인, 헤드리스엔 없음 | `effective` · `enable` · `Registry` | 인라인 |
 
-## 세션 서버 층 (`server.rs` + `server/` — 설계 internal/session-server-design-2026-10-08.md ③)
+## 세션 서버 층 (`server.rs` + `server/`)
 
 분리 프로세스 `aynx session-server` 와 그것을 찾거나 띄워 붙는 GUI 쪽 클라이언트. **③-2**: 로컬 PTY 세션은 서버에 산다 —
 GUI 의 로컬 명령은 같은 이름의 프록시(`server/proxy.rs`), 출력은 이진 출력 프레임 + ACK 크레딧, GUI 연결이 끊기면(종료·kill) 임대만 풀린다.

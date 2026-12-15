@@ -18,7 +18,6 @@ import type { PaneSpec } from "./spec";
 
 // 세션 코어 ② — 프런트 몫: 손잡이가 임대 열쇠를 모든 be 호출에 싣는가 · pagehide 의 detach · 부팅 복원의 붙기 계획
 // (②-1 로컬 · ②-2 SSH).
-// (docs/internal/session-server-design-2026-10-08.md 4.3)
 
 interface Sent {
   cmd: string;

@@ -1,4 +1,4 @@
-// 생존·재부착 하네스의 공통 부품 (설계 docs/internal/session-server-design-2026-10-08.md 10절).
+// 생존·재부착 하네스의 공통 부품.
 //
 // **개발 앱만** 만진다 — GUI·서버 pid 는 언제나 `--exe`(기본: 이 저장소의 `src-tauri/target/debug/aynx.exe`)의
 // 실행 파일 경로로 가린다. 사용자의 설치본(`Program Files`)·다른 워크트리의 개발 앱은 건드리지 않는다.

@@ -304,7 +304,6 @@ jobs:
           APK_CERT_SHA256: ${{ needs.android.outputs.cert_sha256 }}
         run: |
           v="${{ steps.ver.outputs.version }}"
-          guide="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/user/remote-web.md#android-app"
           {
             cat out/changes-page.md
             echo
@@ -314,7 +313,7 @@ jobs:
             echo "|---|---|"
             echo "| \`Aynx_${v}_x64-setup.exe\` | the current user (no admin rights needed) |"
             echo "| \`Aynx_${v}_x64_en-US.msi\` | all users |"
-            echo "| \`Aynx_${v}_android.apk\` | the [Android app](${guide}) that opens the remote window on your phone |"
+            echo "| \`Aynx_${v}_android.apk\` | the Android app that opens the remote window on your phone |"
             echo
             echo "- **Windows 11 only** (WebView2). Linux and macOS support is undecided."
             echo "- The installers are **unsigned**, so Windows SmartScreen may warn on first run. Choose **More info → Run anyway**."

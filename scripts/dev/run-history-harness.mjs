@@ -427,7 +427,7 @@ await sleep(900);
 check("⑥ 링크 → 설정 독의 그 줄(출력 발췌 토글)이 선다",
   await ev(`(() => { const el = document.getElementById('audit-output-excerpt'); if (!el) return 'missing'; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })()`), true);
 // 설명은 ⓘ 팝오버가 아니라 이름에 얹는 툴팁이다(`TipName` — 이름의 title · aria-describedby 로 잇는 설명 칸).
-// 긴 사실(40줄 · 4 KB · 경로)은 docs/user/settings.md 로 갔고, 툴팁은 사전의 짧은 설명을 그대로 든다.
+// 툴팁은 사전의 짧은 설명을 그대로 든다.
 check("⑥ 설정 줄 이름의 툴팁이 사전의 짧은 발췌 설명을 든다 (ⓘ 없음)",
   await ev(`(async () => {
     const want = (await import('/src/lib/i18n/ko/settings.ts')).settings['automation.excerpt.note'];

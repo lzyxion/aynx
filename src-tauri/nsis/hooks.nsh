@@ -1,4 +1,4 @@
-﻿; Aynx 설치기 훅 (③-4 — 설계 docs/internal/session-server-design-2026-10-08.md ③ "설치기").
+﻿; Aynx 설치기 훅.
 ;
 ; 설치(업데이트)·제거는 같은 이름의 프로세스(aynx.exe)를 모두 끝낸다 — **세션 서버(aynx session-server)도** 끝나고 그
 ; 안의 로컬 셸·SSH·AI 에이전트가 함께 닫힌다(③-0 실측: NSIS 는 이름+사용자로 TerminateProcess). 그래서 Tauri 의 "앱이 실행 중"

@@ -45,10 +45,8 @@ At first the window looks almost empty: Aynx keeps its menus in three docks that
 - Open an AI agent with `Ctrl+Shift+A`; `Ctrl+Shift+P` lists every command and its keys.
 
 <p align="center">
-  <img src="docs/images/getting-started/hidden-docks.png" width="640" alt="Where the hidden docks open">
+  <img src="docs/images/hidden-docks.png" width="640" alt="Where the hidden docks open">
 </p>
-
-The [Getting started](docs/user/getting-started.md) guide walks through the first session step by step: AI tiles, tiling keys, adding an SSH host, the side chat, the session sheet and themes.
 
 ## Status
 
@@ -68,8 +66,7 @@ Aynx is not affiliated with or endorsed by Anthropic, OpenAI or Google.
 
 Get the installer from the [latest release](https://github.com/lzyxion/aynx/releases/latest): `Aynx_<version>_x64-setup.exe` installs for the current user, `Aynx_<version>_x64_en-US.msi` for all users.
 The installers are unsigned, so Windows SmartScreen may warn on first run. Choose **More info → Run anyway**.
-The same release has `Aynx_<version>_android.apk`, the [Android app](docs/user/remote-web.md#android-app) for the remote window (Android 10 or later, installed directly).
-New to Aynx? Start with the [Getting started](docs/user/getting-started.md) guide.
+The same release has `Aynx_<version>_android.apk`, the Android app for the remote window (Android 10 or later, installed directly).
 
 ## Build from source
 
@@ -84,8 +81,6 @@ npm run tauri build   # installers in src-tauri/target/release/bundle/{nsis,msi}
 ## Documentation
 
 [All features](docs/features.md) · [Security notes](docs/security.md) · [Reporting a vulnerability](SECURITY.md)
-
-User guides: [Getting started](docs/user/getting-started.md) · [Settings](docs/user/settings.md) · [Hosts](docs/user/hosts.md) · [Projects](docs/user/projects.md) · [Files and documents](docs/user/files.md) · [Query tile](docs/user/query-tile.md) · [Sessions and task plans](docs/user/dashboard.md) · [Orchestration](docs/user/orchestration.md) · [Remote access](docs/user/remote-web.md) · [Messenger](docs/user/messenger.md) · [Shortcuts](docs/user/shortcuts.md)
 
 For contributors: [Contributing](CONTRIBUTING.md)
 

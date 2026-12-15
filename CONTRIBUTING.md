@@ -2,7 +2,9 @@
 
 English · [한국어](CONTRIBUTING.ko.md)
 
-## Pre-commit checks
+## Pre-merge checks
+
+Run the full checks once, when the change is complete and before you open a pull request. Intermediate commits need only a quick check of what you touched (`npm run check`, `cargo check`, the related tests).
 
 Frontend changes must pass:
 

@@ -45,10 +45,8 @@
 - AI 에이전트는 `Ctrl+Shift+A`로 열고, `Ctrl+Shift+P`를 누르면 모든 명령과 단축키가 보입니다.
 
 <p align="center">
-  <img src="docs/images/getting-started/hidden-docks.png" width="640" alt="숨은 독이 열리는 곳">
+  <img src="docs/images/hidden-docks.png" width="640" alt="숨은 독이 열리는 곳">
 </p>
-
-[시작하기](docs/user/getting-started.ko.md) 안내에서 AI 타일, 타일 배치 단축키, SSH 호스트 추가, 사이드 채팅, 세션 판, 테마까지 처음 쓰는 흐름을 차례로 볼 수 있습니다.
 
 ## 상태
 
@@ -68,8 +66,7 @@ Aynx는 Anthropic·OpenAI·Google과 제휴하거나 그들의 보증을 받은 
 
 [최신 릴리스](https://github.com/lzyxion/aynx/releases/latest)에서 설치 관리자를 받습니다. `Aynx_<버전>_x64-setup.exe`는 현재 사용자에게, `Aynx_<버전>_x64_en-US.msi`는 모든 사용자에게 설치합니다.
 설치 관리자에 서명이 없어서 처음 실행할 때 Windows SmartScreen 경고가 뜰 수 있습니다. **추가 정보 → 실행**을 누르세요.
-같은 릴리스의 `Aynx_<버전>_android.apk`는 원격 창을 여는 [Android 앱](docs/user/remote-web.md#android-app)입니다(Android 10 이상 · 직접 설치).
-처음이라면 [시작하기](docs/user/getting-started.ko.md) 안내부터 보세요.
+같은 릴리스의 `Aynx_<버전>_android.apk`는 원격 창을 여는 Android 앱입니다(Android 10 이상 · 직접 설치).
 
 ## 소스에서 빌드
 
@@ -83,9 +80,7 @@ npm run tauri build   # 설치 관리자: src-tauri/target/release/bundle/{nsis,
 
 ## 문서
 
-[시작하기](docs/user/getting-started.ko.md) · [전체 기능](docs/features.ko.md) · [보안](docs/security.ko.md) · [취약점 신고](SECURITY.ko.md)
-
-사용자 안내(영어): [설정](docs/user/settings.md) · [호스트](docs/user/hosts.md) · [프로젝트](docs/user/projects.md) · [파일 · 문서 타일](docs/user/files.md) · [쿼리 타일](docs/user/query-tile.md) · [세션과 작업안](docs/user/dashboard.md) · [오케스트레이션](docs/user/orchestration.md) · [원격 접속](docs/user/remote-web.md) · [메신저](docs/user/messenger.md) · [단축키](docs/user/shortcuts.md)
+[전체 기능](docs/features.ko.md) · [보안](docs/security.ko.md) · [취약점 신고](SECURITY.ko.md)
 
 기여자용: [기여 안내](CONTRIBUTING.ko.md)
 

@@ -168,7 +168,7 @@ export const settings = {
 
   // ── 일반 ─────────────
   // 언어 이름(한국어 · English)은 사전에 없다 — 어느 언어로 보든 자기 글자로 적어야 해서 `settings.svelte.ts` 의 `LANGUAGE_NAMES` 에 산다.
-  // ⓘ 설명(`note`)은 한두 문장만 둔다 — 긴 설명은 docs/user/settings.md 에 산다. `note` 가 없는 줄은 ⓘ 도 없다.
+  // ⓘ 설명(`note`)은 한두 문장만 둔다. `note` 가 없는 줄은 ⓘ 도 없다.
   "general.display.heading": "화면",
   "general.startup.heading": "시작과 접속",
   "general.files.heading": "파일 타일",

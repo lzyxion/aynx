@@ -1284,7 +1284,7 @@ export const app = {
   "query.local.error.port": "포트는 1~65535 사이여야 합니다",
   "query.local.error.duplicate": "같은 경유에 같은 이름의 DB 연결이 이미 있습니다",
   "query.local.error.ca": "CA 검증은 CA 파일이 필요합니다. 공개 인증서를 쓰는 서버라면 CA+이름 검증을 고르세요.",
-  // AI 권한 — 원격 세션의 권한 = 호스트 하나의 단계 (docs/user/hosts.md "AI access") · 단계 이름·설명 줄은 `app.ai.stage.*` 이 쥐고 여기는 폼의 틀만.
+  // AI 권한 — 원격 세션의 권한 = 호스트 하나의 단계 · 단계 이름·설명 줄은 `app.ai.stage.*` 이 쥐고 여기는 폼의 틀만.
   "hostform.tab.ai": "AI 권한",
   "hostform.ai.title": "AI 권한",
   "hostform.ai.note":
@@ -1851,7 +1851,7 @@ export const app = {
   "ai.all.confirm.remote": "원격 웹에서는 이어서 마스터 암호를 다시 묻습니다(마스터가 있을 때)",
   "ai.all.confirm.ok": "YOLO 로 올리기",
   "ai.gauge.none": "고르지 않음",
-  // DB 연결의 AI 권한 (docs/user/query-tile.md "Showing a database to the AI") — 단계 이름은 `ai.stage.*` 를 그대로 쓰고 "Schema" 와 DB 뜻의 설명 줄만 여기.
+  // DB 연결의 AI 권한 — 단계 이름은 `ai.stage.*` 를 그대로 쓰고 "Schema" 와 DB 뜻의 설명 줄만 여기.
   "dbai.title": "AI 권한",
   "dbai.note":
     "이 연결에서 AI(Aynx 가 띄운 로컬 AI 타일)가 할 수 있는 일입니다. AI 는 쿼리 타일과 따로 연 읽기 전용 연결만 쓰고, 경유 호스트의 AI 권한과는 별개입니다.",
@@ -1928,7 +1928,7 @@ export const app = {
   "mirror.someDevice": "기기",
   "mirror.coldWorkspace": "메인 PC 에서 아직 열지 않은 워크스페이스입니다 — 메인 PC 에서 한 번 열면 여기서 볼 수 있습니다.",
   "mirror.fromFile": "메인 PC 창이 닫혀 있어 저장된 배치를 보여 줍니다 — 메인 PC 창이 열리면 그 화면을 따라갑니다.",
-  // ── 원격 창의 모바일 배치 (docs/user/remote-web.md "Using it from a phone") ─────────────
+  // ── 원격 창의 모바일 배치 ─────────────
   "mobile.picker.open": "탭 · 타일 고르기",
   "mobile.picker.close": "닫기",
   "mobile.picker.tabs": "탭 {n}개",
