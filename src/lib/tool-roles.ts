@@ -1,7 +1,7 @@
 import { mcpToolParts } from "$lib/transcript";
 
 /**
- * 도구 이름 → 역할(기록 보기의 아이콘 · 묶음 줄). CLI 마다 이름이 달라 표 하나로 모은다.
+ * 도구 이름 → 역할(기록 보기의 아이콘 · 묶음 문장). CLI 마다 이름이 달라 표 하나로 모은다.
  * 이름의 출처: Claude `side_chat/claude.rs` 의 `tool_summary` · Codex 실시간 `side_chat/codex.rs`(`command` · `fileChange` · `webSearch` · `Agent`)와
  * 기록 `agent_transcript.rs`(`shell` · `exec_command` · `apply_patch` · `web_search` · `exec` — `shown_tool` 이 실시간 이름으로 바꾸는 것 밖) ·
  * Antigravity `side_chat/agy.rs` 와 그 시험.
@@ -81,8 +81,8 @@ export const ROLE_ICON: Readonly<Record<Exclude<ToolRole, "agent">, string>> = {
 /** 이름 글자를 함께 적는 역할 — 아는 역할은 아이콘만 */
 export const roleShowsName = (role: ToolRole): boolean => role === "mcp" || role === "other";
 
-const TARGETS_MAX = 8;
 const SEARCH_MAX = 24;
+const COMMAND_MAX = 40;
 
 const pathParts = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter((x) => x !== "");
 
@@ -108,10 +108,17 @@ function fileNames(summaries: readonly string[]): string[] {
   });
 }
 
+/** 앞에 붙은 자리 옮기기(`cd 폴더 &&`)는 한 일이 아니다 */
+const CD_HEAD = /^cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;)\s*(?=\S)/;
+/** `npm run` 만으로는 무엇을 돌렸는지 모른다 — 스크립트 이름까지 */
+const RUNNERS = new Set(["npm run", "pnpm run", "yarn run", "bun run"]);
+
 function commandHead(s: string): string {
-  const w = s.trim().split(/\s+/).filter((x) => x !== "");
+  const w = s.trim().replace(CD_HEAD, "").split(/\s+/).filter((x) => x !== "");
   if (w.length === 0) return "";
-  return w.length > 1 && !w[1].startsWith("-") ? `${w[0]} ${w[1]}` : w[0];
+  if (w.length === 1 || w[1].startsWith("-")) return clip(w[0], COMMAND_MAX);
+  const two = `${w[0]} ${w[1]}`;
+  return clip(RUNNERS.has(two) && w.length > 2 && !w[2].startsWith("-") ? `${two} ${w[2]}` : two, COMMAND_MAX);
 }
 
 /** 따옴표가 닫히지 않아도(요약이 잘림) 거기까지를 명령으로 본다 */
@@ -138,7 +145,7 @@ function webHost(s: string): string | null {
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
-/** 묶음 줄의 "무엇을" — 같은 것은 한 번 · 처음 나온 차례 · 여덟 개까지. MCP 는 도구 이름 조각. `searches` = 웹 역할의 주소 아닌 것(검색어) 수 */
+/** 문장 조각의 "무엇을" — 같은 것은 한 번 · 처음 나온 차례. MCP 는 도구 이름 조각. `searches` = 웹 역할의 주소 아닌 것(검색어) 수 */
 export function foldTargets(
   role: ToolRole,
   tools: readonly { name: string; summary: string }[],
@@ -157,11 +164,5 @@ export function foldTargets(
       else if (s.trim() !== "") searches++;
     }
   }
-  const out: string[] = [];
-  for (const n of names) {
-    if (n === "" || out.includes(n)) continue;
-    out.push(n);
-    if (out.length >= TARGETS_MAX) break;
-  }
-  return { names: out, searches };
+  return { names: [...new Set(names.filter((n) => n !== ""))], searches };
 }

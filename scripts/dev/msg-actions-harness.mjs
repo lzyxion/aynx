@@ -15,7 +15,7 @@
 // ⑨ 에이전트 답 아래 단추는 [복사] 하나뿐(2026-11-15 사용자 결정 — 옛 [문서로 내보내기]를 걷음) — 사이드 채팅 · 원격 · 폰
 // ⑪ 기록의 파일 첨부(2026-11-14 · 판 32) — 사람 말 U2 에 `files`(Rust `parse_file_refs` 가 꼬리를 떼고 남긴 칸 — 스텁은 그 결과 모양을 준다):
 //    칩 = 이름만(보낼 때와 같은 `data-sent-file`) · 말풍선 글에 `Attached file:` 없음 · [복사] = 꼬리 없는 본문(사이드 채팅 · 원격 데스크톱 · 폰)
-// ⑫ 막 보낸 그림(2026-11-14) — 입력 칸에 그림 + 파일을 붙여 보내면 꼬리 말풍선에 그림 하나(`data-sent-pic` — 입력 칸 미리보기) + 파일 이름 칩 ·
+// ⑫ 막 보낸 그림(2026-11-14) — 입력 칸에 그림 + 파일을 붙여 보내면 꼬리 말풍선 위에 그림 하나(`data-sent-pic` — 입력 칸 미리보기) + 말풍선 안 파일 이름 칩 ·
 //    턴이 끝나 기록이 그 말을 받으면(`pictures`) 꼬리의 그림은 걷히고 기록 그림 하나만(둘이 함께 서지 않는다) · 기록 글 맨 앞 `[Image #1]` 은 숨김 ·
 //    사이드 채팅 · 원격 · 폰
 //
@@ -361,7 +361,9 @@ async function sentRound(name, root, prefix) {
   await clickXY(sb.x, sb.y);
   await sleep(500);
   const li = userLi(root, SENT);
-  const bubble = () => evj(`(() => { const li = ${li}; if (!li) return 'null'; return JSON.stringify({ sent: li.querySelectorAll('img[data-sent-pic]').length, hist: li.querySelectorAll('img.upic:not([data-sent-pic])').length, chips: [...li.querySelectorAll('[data-sent-file]')].map((c) => c.textContent.trim()), all: document.querySelectorAll('${root} img.upic').length }); })()`);
+  // 그림은 말풍선 밖 바로 위 줄(`[data-item="user-pics"]`)에 선다
+  const picsOf = `((li) => { const p = li?.previousElementSibling; return p?.matches('[data-item="user-pics"]') ? p : document.createElement('i'); })`;
+  const bubble = () => evj(`(() => { const li = ${li}; if (!li) return 'null'; const pp = ${picsOf}(li); return JSON.stringify({ sent: pp.querySelectorAll('img[data-sent-pic]').length, hist: pp.querySelectorAll('img.upic:not([data-sent-pic])').length, chips: [...li.querySelectorAll('[data-sent-file]')].map((c) => c.textContent.trim()), all: document.querySelectorAll('${root} img.upic').length }); })()`);
   check(`⑫ ${name} — 보낸 직후 꼬리 = 그림 하나(미리보기) + 파일 칩`, await bubble(), { sent: 1, hist: 0, chips: ["main.ts"], all: 1 });
   await shot(`${prefix}.png`);
   // 기록이 그 말을 받는다 — 사람 말(그림 자리 하나) + 답 → 턴 끝 → 꼬리가 걷히고 기록이 그린다
@@ -371,7 +373,7 @@ async function sentRound(name, root, prefix) {
   await sideEv(6, { t: "turnStarted", turn: "t9" });
   await sideEv(7, { t: "userAccepted", clientId: cid, text: SENT, files: ["shot.png", "main.ts"] });
   await sideEv(8, { t: "turnEnded", outcome: "completed" });
-  await waitFor(`(() => { const li = ${li}; return !!li && li.querySelectorAll('img.upic').length === 1 && li.querySelectorAll('img[data-sent-pic]').length === 0; })()`, 8000);
+  await waitFor(`(() => { const li = ${li}; const pp = ${picsOf}(li); return !!li && pp.querySelectorAll('img.upic').length === 1 && pp.querySelectorAll('img[data-sent-pic]').length === 0; })()`, 8000);
   await sleep(400);
   check(`⑫ ${name} — 기록 교체 뒤 그림 하나(기록 \`pictures\`) · 꼬리 그림 없음 · 같은 말풍선 하나`, [await bubble(), await ev(`[...document.querySelectorAll('${root} [data-item="user"] .utext')].filter((p) => p.textContent === ${JSON.stringify(SENT)}).length`)], [{ sent: 0, hist: 1, chips: [], all: 1 }, 1]);
   // 그림이 모두 그려졌다 — 기록 글 맨 앞의 `[Image #1]` 자리표는 화면 · [복사]에서 뗀다(`withoutImagePlaceholders`)

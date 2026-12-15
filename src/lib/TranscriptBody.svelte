@@ -7,15 +7,16 @@
    * - 코드 블록 단추(`codeActions` — [복사] · [터미널에 넣기])는 닫힌 블록에만 선다 — 자라는 꼬리 글의 닫히지 않은 울타리
    *   (`splitOpenFence`)에는 넘기지 않는다(반쯤 쓴 명령을 넣지 않게).
    * - 말 복사(`copyable`)는 화면의 글만 — 첨부 · 그림 칩 · "잘림" 같은 표식은 넣지 않는다. 답을 아직 쓰는 턴에는 없다.
-   * - 도구 줄 묶기(`[ai] fold_tools` · 판정은 `tool-fold.ts`): 접힌 도구의 `lead` · 알림 줄은 제자리에 그리고, 말 복사는 run 의 마지막 보이는 줄로
-   *   옮긴다(`copyAt`). 프로듀서 채팅도 같은 길이고, `mcpWords` 는 MCP 줄의 이름표 · "무엇을" 글만 바꾼다(묶는 판정은 그대로 · `on` 이 있으면 그 줄만).
+   * - 도구 줄 묶기(`[ai] fold_tools` · 판정은 `tool-fold.ts` · 문장은 `tool-fold-text.ts`): 접힌 도구의 `lead` · 알림 줄은 제자리에 그리고, 말 복사는 run 의 마지막 보이는 줄로
+   *   옮긴다(`copyAt`). 프로듀서 채팅도 같은 길이고, `mcpWords` 는 MCP 도구의 글만 바꾼다(묶는 판정은 그대로 · `on` 이 있으면 그 줄만).
    */
   import { onDestroy, tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import { settings } from "$lib/settings.svelte.js";
-  import { ROLE_ICON, foldTargets, roleShowsName, toolRole, type ToolRole } from "$lib/tool-roles";
+  import { ROLE_ICON, roleShowsName, toolRole, type ToolRole } from "$lib/tool-roles";
   import { foldTools, foldUnit, type ToolFold } from "$lib/tool-fold";
+  import { foldPhrases, linePhrase } from "$lib/tool-fold-text";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
   import { splitOpenFence } from "$lib/markdown";
   import { imageSrcsOfTexts } from "$lib/doc-images";
@@ -176,36 +177,10 @@
   const toolLabel = (name: string | null) =>
     name === null ? t("board.viewer.tool.result") : name === "imageGeneration" ? t("board.viewer.tool.imageGeneration") : name;
 
-  const ROLE_LABEL = {
-    command: "board.viewer.tool.role.command",
-    read: "board.viewer.tool.role.read",
-    search: "board.viewer.tool.role.search",
-    edit: "board.viewer.tool.role.edit",
-    web: "board.viewer.tool.role.web",
-    todo: "board.viewer.tool.role.todo",
-  } as const;
-  const foldServer = (g: ToolFold) => (g.role === "mcp" ? mcpToolParts(g.name)?.server : undefined);
   /** 그 줄에 사람 말을 쓰나 — `on` 이 가른 구간(돌아온 채팅 타일의 프로듀서 구간)만 */
   const wordsFor = (item: TranscriptItem | null | undefined): McpWords | null =>
     mcpWords && (!mcpWords.on || (!!item && mcpWords.on(item))) ? mcpWords : null;
-  const foldWords = (g: ToolFold) => wordsFor(flatItem.get(g.ids[0]));
-  /** MCP 는 서버 이름, 그 밖(과 서버를 못 가른 MCP 이름)은 도구 이름 그대로 */
-  function foldLabel(g: ToolFold): string {
-    const server = foldServer(g);
-    if (server !== undefined) return foldWords(g)?.server(server) ?? server;
-    return g.role === "mcp" || g.role === "other" || g.role === "agent" ? toolLabel(toolHeadline(g.tools[0]).name) : t(ROLE_LABEL[g.role]);
-  }
-  function foldWhat(g: ToolFold): string {
-    const { names, searches } = foldTargets(g.role, g.tools);
-    const server = foldServer(g);
-    const w = foldWords(g);
-    // 사람 말은 입력을 본다(`update_task` 의 수락 · 반려) — 고른 이름(`names`)의 호출만
-    const words =
-      server !== undefined && w
-        ? [...new Set(g.tools.flatMap((x) => { const n = mcpToolParts(x.name)?.tool ?? ""; return names.includes(n) ? [w.tool(server, n, x.input) ?? n] : []; }))]
-        : names;
-    return [...words, ...(searches > 0 ? [t("board.viewer.tool.fold.searches", { n: searches })] : [])].join(" · ");
-  }
+  const foldText = (g: ToolFold) => g.parts.flatMap((p) => foldPhrases(p, t, wordsFor(flatItem.get(p.ids[0]))));
   /** 도구 한 줄의 이름표 · 요약 — 사람 말이 있는 MCP 도구는 `서버말  도구말`(돌면 `doing`), 서버 말만 있으면 서버 이름만 바꾼다 */
   function toolText(item: TranscriptItem, spinning: boolean): { label: string; summary: string; said: boolean } {
     const tool = item.tool!;
@@ -635,6 +610,7 @@
   acted = false,
   waiting: string | null = null,
   cancel: LiveRow["cancel"] = null,
+  inFold = false,
 )}
   {#if item.role === "user" && mark && "hide" in mark}
     <!-- 같은 깨움을 꼬리가 지금 그린다 — 기록 쪽은 그리지 않는다 -->
@@ -649,11 +625,37 @@
     <!-- `[Image #N]` 자리표를 떼는 판정은 여기 — 불러오기 실패는 화면만 안다 -->
     {@const shownText = item.text ? withoutImagePlaceholders(unwrapPasted(item.text), item.images > 0 && pics.length > 0 && hidden === 0) : ""}
     {@const utext = copyable ? shownText : ""}
+    {@const okPics = pics.filter((p) => pictures?.state(p).status === "ok")}
+    {@const fileNames = [...(item.files ?? []), ...filesBesidePics(files, sentPics)]}
+    {@const hasPics = okPics.length > 0 || sentPics.length > 0}
+    <!-- 그림만 보낸 말은 빈 말풍선을 그리지 않는다 — 대기 · 흐림 표시는 그림 줄이 대신 받는다 -->
+    {@const bubble = !hasPics || shownText !== "" || hidden > 0 || fileNames.length > 0 || !!item.truncated || !!note || !!(mark && "note" in mark) || !!cancel}
     {#if chips.length > 0}
       <li class="item linkchip" data-item="link" data-link={chips[0].key === "board.viewer.unlinked" ? "off" : "on"}>
         {#each chips as chip, i (i)}<span>{t(chip.key, { label: chip.label })}</span>{/each}
       </li>
     {/if}
+    {#if hasPics}
+      <!-- 그림은 말풍선 밖 위에 정사각 썸네일로 -->
+      <li class="item upics" class:hug={bubble} class:pending={dim} class:waiting={waiting !== null} data-item="user-pics" title={fmtAt(item.at)}>
+        {#if !bubble && waiting !== null}<span class="sr">{t("board.viewer.waiting")}</span>{/if}
+        {#each okPics as p (pictureKey(p))}
+          {@const i = pics.indexOf(p)}
+          {@const st = pictures?.state(p)}
+          {#if st?.status === "ok"}
+            <img
+              class="upic"
+              src={st.url}
+              alt={inlineImageName(p.mime, i)}
+              oncontextmenu={(ev) => openPicMenu(ev, p, i)}
+              onerror={() => pictures?.broken(p)}
+            />
+          {/if}
+        {/each}
+        {#each sentPics as sp, i (i)}<img class="upic" src={sp.url} alt={sp.name} data-sent-pic />{/each}
+      </li>
+    {/if}
+    {#if bubble}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <li
       class="item user"
@@ -668,35 +670,15 @@
       <!-- 대기 표시는 흐림뿐 — 보조 기술에만 글로 알린다 -->
       {#if waiting !== null}<span class="sr">{t("board.viewer.waiting")}</span>{/if}
       {#if shownText}<p class="utext">{shownText}</p>{/if}
-      {#if pics.length > 0}
-        <div class="upics">
-          {#each pics as p, i (pictureKey(p))}
-            {@const st = pictures?.state(p)}
-            {#if st?.status === "ok"}
-              <img
-                class="upic"
-                src={st.url}
-                alt={inlineImageName(p.mime, i)}
-                oncontextmenu={(ev) => openPicMenu(ev, p, i)}
-                onerror={() => pictures?.broken(p)}
-              />
-            {/if}
-          {/each}
-        </div>
-      {/if}
-      {#if sentPics.length > 0}
-        <div class="upics">
-          {#each sentPics as sp, i (i)}<img class="upic" src={sp.url} alt={sp.name} data-sent-pic />{/each}
-        </div>
-      {/if}
       {#if hidden > 0}<span class="chip">{t("board.viewer.images", { n: hidden })}</span>{/if}
-      {#each [...(item.files ?? []), ...filesBesidePics(files, sentPics)] as f, i (i)}<span class="chip file" data-sent-file><UiIcon name="file" size={14} /><span>{f}</span></span>{/each}
+      {#each fileNames as f, i (i)}<span class="chip file" data-sent-file><UiIcon name="file" size={14} /><span>{f}</span></span>{/each}
       {#if item.truncated}<span class="cut">{t("board.viewer.truncated")}</span>{/if}
       {#if note}<span class="cut">{note}</span>{/if}
       {#if mark && "note" in mark}<span class="cut" data-wake-unrecorded>{mark.note}</span>{/if}
       {#if utext.trim() !== ""}{@render msgCopy(utext, "user", acted ? item : null, cancel)}
       {:else if cancel}<span class="mcopy user">{@render cancelBtn(cancel)}</span>{/if}
     </li>
+    {/if}
   {:else if item.role === "assistant"}
     {@const parts = streaming && (diagrams || codeActions) ? splitOpenFence(item.text ?? "") : { done: item.text ?? "", open: null }}
     <!-- 다이어그램 · 코드 블록 단추는 닫힌 몫에만 — 머리말 -->
@@ -716,6 +698,8 @@
     {@const role = toolRole(item.tool.name)}
     {@const said = toolText(item, spinning || !!task?.running)}
     {@const label = said.label}
+    {@const busy = spinning || !!task?.running}
+    {@const phrase = foldOn && !inFold ? linePhrase(item.tool, busy, t) : null}
     <li class="item tool" class:err={flag === "error"} class:denied={flag === "denied"} data-item="tool">
       <button
         type="button"
@@ -725,18 +709,19 @@
         data-tool-task={task ? (task.running ? "running" : (task.flag?.tone ?? "done")) : undefined}
         onclick={ontoggle}
       >
-        <!-- 도는 표시는 펼침 표시 자리에 선다 -->
-        {#if spinning || task?.running}
+        <!-- 도는 표시는 맨 앞 자리(묶기를 끄면 펼침 표시 자리)에 선다 -->
+        {#if busy}
           <span class="spin" data-tool-running aria-hidden="true"></span>
-        {:else}
+        {:else if !foldOn}
           <span class="chev" aria-hidden="true"
             ><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span
           >
         {/if}
-        {@render roleGlyph(role, label)}
+        {#if !(phrase && busy)}{@render roleGlyph(role, label)}{/if}
         {#if roleShowsName(role)}<span class="tname">{label}</span>{/if}
         {#if task?.model}<span class="tmdl" title={task.model.title} data-tool-task-model={task.model.title}>{task.model.text}</span>{/if}
-        {#if said.summary}<span class="tsum" class:task={role === "agent" || said.said} data-tool-said={said.said ? "" : undefined}>{said.summary}</span>{/if}
+        {#if phrase}<span class="tsay" data-tool-say>{phrase.pre}<b>{phrase.names}</b>{phrase.post}</span>
+        {:else if said.summary}<span class="tsum" class:task={role === "agent" || said.said} data-tool-said={said.said ? "" : undefined}>{said.summary}</span>{/if}
         {#if task?.activity}<span class="tact" data-tool-task-activity>· {task.activity}</span>{/if}
         {#if task?.flag}<span class="tflag" class:denied={task.flag.tone === "stopped"} data-tool-task-flag={task.flag.tone}>{task.flag.text}</span>
         {:else if flag === "denied"}<span class="tflag denied" data-tool-denied>{t("board.viewer.tool.denied")}</span>
@@ -775,32 +760,27 @@
 
 {#snippet foldRow(g: ToolFold, anchor: string)}
   {@const expanded = openFolds.has(g.key)}
-  {@const label = foldLabel(g)}
-  {@const what = foldWhat(g)}
   {@const copy = copyFor(foldUnit(anchor))}
   <li class="item tool fold" data-item="tool-fold">
-    <button type="button" class="tline" aria-expanded={expanded} data-tool-fold={g.role} onclick={() => toggleFold(g.key)}>
-      <span class="chev" aria-hidden="true"><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span>
-      <span class="kic" aria-hidden="true"><UiIcon name={g.role === "agent" ? "ai" : ROLE_ICON[g.role]} size={14} /></span>
-      <span class="tname">{label}</span>
-      <span class="cnt" data-tool-fold-count>{g.ids.length}</span>
-      {#if g.failed > 0}<span class="tflag" data-tool-fold-failed>{t("board.viewer.tool.fold.failed", { n: g.failed })}</span>{/if}
-      {#if g.denied > 0}<span class="tflag denied" data-tool-fold-denied>{t("board.viewer.tool.fold.denied", { n: g.denied })}</span>{/if}
-      {#if what}<span class="srcs">{what}</span>{/if}
+    <button type="button" class="sent" aria-expanded={expanded} data-tool-fold={g.parts.map((p) => p.role).join(" ")} onclick={() => toggleFold(g.key)}>
+      {#each foldText(g) as p, i (i)}{i > 0 ? " · " : ""}<span data-tool-fold-part={p.role}
+          >{p.pre}<b>{p.names}</b>{p.post}{#if p.failed > 0}{" "}<span class="tflag" data-tool-fold-failed>{t("board.viewer.tool.fold.failed", { n: p.failed })}</span
+            >{/if}{#if p.denied > 0}{" "}<span class="tflag denied" data-tool-fold-denied>{t("board.viewer.tool.fold.denied", { n: p.denied })}</span>{/if}</span
+        >{/each}<span class="chev" aria-hidden="true"><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span>
     </button>
     {#if copy !== null}{@render msgCopy(copy, "agent")}{/if}
   </li>
   {#if expanded}
-    <li class="item sub-rows" data-tool-fold-rows={g.role}>
+    <li class="item sub-rows" data-tool-fold-rows>
       <ol class="sub">
         {#each g.ids as id (id)}
           {@const it = flatItem.get(id)}
           {#if it && id.startsWith("h")}
             {@const k = Number(id.slice(1))}
-            {@render row(it, open.has(k), () => toggle(k), false)}
+            {@render row(it, open.has(k), () => toggle(k), false, false, null, false, [], null, null, [], false, null, null, true)}
           {:else if it}
             {@const key = id.slice(1)}
-            {@render row(it, openLive.has(key), () => toggleLive(key), false)}
+            {@render row(it, openLive.has(key), () => toggleLive(key), false, false, null, false, [], null, null, [], false, null, null, true)}
           {/if}
         {/each}
       </ol>
@@ -837,7 +817,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="body" class:column class:chat class:avatars={!!agentHead} class:cards-only={cardsOnly} tabindex="0" bind:this={bodyEl} data-viewer-body onscroll={onBodyScroll}>
+<div class="body" class:column class:chat class:avatars={!!agentHead} class:cards-only={cardsOnly} class:folded={foldOn} tabindex="0" bind:this={bodyEl} data-viewer-body onscroll={onBodyScroll}>
   <div class="col" bind:this={colEl}>
     {#if loading}
       <p class="quiet" data-viewer-loading>{t("board.viewer.loading")}</p>
@@ -1072,7 +1052,7 @@
   }
 
   .item.user.waiting .chip,
-  .item.user.waiting .upic {
+  .item.upics.waiting .upic {
     opacity: 0.55;
   }
 
@@ -1205,19 +1185,33 @@
     overflow-wrap: anywhere;
   }
 
-  .upics {
+  .item.upics {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1);
-    margin-top: var(--space-1);
+  }
+
+  /* 바로 아래 말풍선에 붙인다(`.linkchip` 과 같은 당김) */
+  .item.upics.hug {
+    margin-bottom: calc(-1 * var(--space-3));
+  }
+
+  .body.chat .item.upics {
+    justify-content: flex-end;
+  }
+
+  .item.upics.pending {
+    opacity: 0.6;
   }
 
   .upic {
     display: block;
-    max-width: 100%;
-    max-height: 240px;
-    object-fit: contain;
-    border-radius: var(--radius-sm);
+    width: 96px;
+    height: 96px;
+    object-fit: cover;
+    border-radius: var(--radius-md);
+    outline: 1px solid var(--line);
+    outline-offset: -1px;
   }
 
   .chip {
@@ -1389,19 +1383,63 @@
     text-overflow: ellipsis;
   }
 
-  .cnt {
-    flex: 0 0 auto;
-    color: var(--fg-3);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .srcs {
+  .tsay {
     flex: 0 1 auto;
     min-width: 0;
     color: var(--fg-3);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .tsay b,
+  .sent b {
+    font-weight: var(--fw-semibold);
+    color: var(--fg-2);
+  }
+
+  /* 글줄에 맞춰 왼쪽 끝을 세우고 누르는 면만 바깥으로 낸다 · 좁으면 자르지 않고 다음 줄로 */
+  .sent {
+    display: block;
+    width: fit-content;
+    max-width: calc(100% + 2 * var(--space-2));
+    margin-left: calc(-1 * var(--space-2));
+    padding: 3px var(--space-2);
+    font-family: var(--font-ui);
+    font-size: var(--t-xs);
+    line-height: 1.5;
+    text-align: left;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    color: var(--fg-3);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .sent:hover {
+    background: var(--surface-hover);
+  }
+
+  .sent:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* 묶기 — 펼침 표시가 없는 줄은 글줄에 왼쪽 끝을 맞추고, 문장은 앞 글에 붙인다 */
+  .body.folded .tline {
+    width: calc(100% + 2 * var(--space-1));
+    margin-left: calc(-1 * var(--space-1));
+  }
+
+  .body.folded .item.assistant + .item.tool {
+    margin-top: calc(-1 * var(--space-2));
+  }
+
+  .sent .chev {
+    margin-left: var(--space-1);
+    vertical-align: -2px;
   }
 
   .item.tool + .item.sub-rows,
@@ -1411,11 +1449,14 @@
 
   .sub {
     list-style: none;
-    margin: 0 0 0 9px;
-    padding: 0 0 0 var(--space-2);
+    margin: 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    border-left: 1px solid var(--line);
+  }
+
+  .sub .tflag {
+    margin-left: auto;
   }
 
   .sub > .item.tool + .item.tool {

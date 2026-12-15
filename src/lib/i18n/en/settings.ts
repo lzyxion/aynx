@@ -1420,7 +1420,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "ai.chat_tile.label": "Chat form for AI tiles",
   "ai.chat_tile.note": "Right-click an agent in the new tile menu for [Chat]. It opens the conversation in chat form with the same CLI, settings, instructions and MCP servers. Local folders only.",
   "ai.fold_tools.label": "Group tool calls",
-  "ai.fold_tools.note": "Groups finished tool calls into one line per kind. When off, every tool call gets its own line.",
+  "ai.fold_tools.note": "Groups finished tool calls into one sentence that says what was done. When off, every tool call gets its own line.",
   "ai.launch_form.label": "Form an AI tile opens in",
   "ai.launch_form.note": "Clicking an agent in the new tile menu, or pressing Enter, opens it in this form. 'Bring here' in past conversations also follows this setting. Use the right-click menu (Alt+Enter in the picker) for the other form. Agents without a chat form always open as a terminal.",
   "ai.launch_form.terminal": "Terminal",

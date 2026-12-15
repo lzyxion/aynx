@@ -2018,7 +2018,7 @@ export const app: Record<keyof typeof koApp, string> = {
   "mobile.settings.termThemeNote": "Importing and deleting theme files can be done on the main PC.",
   "mobile.settings.agents": "Agents",
   "mobile.settings.aiTiles": "AI tiles",
-  "mobile.settings.foldSub": "Finished tools, one line per role",
+  "mobile.settings.foldSub": "Finished tools in one sentence",
   "mobile.settings.aiNote": "Start folder, hooks and extra arguments can be changed on the main PC.",
   "mobile.settings.mcpHint": "Adding, editing and environment variables can be done on the main PC.",
   "mobile.settings.mcpGlobal": "Whole app",

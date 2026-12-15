@@ -2098,7 +2098,7 @@ export const app = {
   "mobile.settings.termThemeNote": "테마 파일 가져오기 · 지우기는 메인 PC 에서 할 수 있습니다.",
   "mobile.settings.agents": "에이전트",
   "mobile.settings.aiTiles": "AI 타일",
-  "mobile.settings.foldSub": "끝난 도구를 역할마다 한 줄로",
+  "mobile.settings.foldSub": "끝난 도구를 문장 한 줄로",
   "mobile.settings.aiNote": "시작 폴더 · 훅 · 추가 인자는 메인 PC 에서 바꿀 수 있습니다.",
   "mobile.settings.mcpHint": "추가 · 편집 · 환경변수는 메인 PC 에서 할 수 있습니다.",
   "mobile.settings.mcpGlobal": "앱 전체",

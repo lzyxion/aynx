@@ -644,7 +644,7 @@ await freshStart("P1");
   check(JSON.stringify(head.call) === JSON.stringify({ agent: "claude", id: id(1), before: null, limit: 40 }), `최신 쪽을 id 로만 부른다(경로 없음) (${JSON.stringify(head.call)})`);
   const body = JSON.parse(await ev(`(() => { const b = ${VW}.querySelector('[data-viewer-body]'); const it = [...b.querySelectorAll('[data-item]')]; return JSON.stringify({ n: it.length, kinds: [...new Set(it.map(x => x.dataset.item))].sort().join(','), last: it.at(-1)?.textContent.replace(/\\s+/g, ' ').trim().slice(0, 9), bottom: Math.abs(b.scrollHeight - b.clientHeight - b.scrollTop) < 4, scripts: document.querySelectorAll('[data-convo-viewer] script').length, pwned: window.__pwned ?? 0, shown: b.textContent.includes('<script>'), older: !!b.querySelector('[data-viewer-older]'), cut: it.at(-1)?.querySelector('.cut')?.textContent.trim() ?? null, focusIn: !!document.activeElement?.closest('[data-convo-viewer]') }); })()`));
   console.log("body:", JSON.stringify(body));
-  // 도구 줄은 묶기(기본 켜짐)로 역할 줄 — 도구 하나뿐이어도 같은 모양
+  // 도구 줄은 묶기(기본 켜짐)로 문장 줄 — 도구 하나뿐이어도 같은 모양
   check(body.n === 40 && body.kinds === "assistant,tool-fold,user" && body.last === "Answer 95", `한 쪽 40개 · 세 모양(생각 없음) · 최신이 맨 아래 (${body.n} · ${body.kinds} · ${body.last})`);
   check(body.bottom === true, "열면 맨 아래에서 시작");
   check(body.scripts === 0 && body.pwned === 0 && body.shown === true, `본문의 <script> 는 글자로만 (${body.scripts} · ${body.pwned})`);
@@ -655,7 +655,7 @@ await freshStart("P1");
   const tline = await ev(`(() => { const t = [...${VW}.querySelectorAll('[data-tool-fold-rows] [data-item="tool"]')].at(-1); if (!t) return null; const line = t.querySelector('.tline').textContent.replace(/\\s+/g, ' ').trim() + ' | ' + t.querySelector('.tline').dataset.tool; t.querySelector('.tline').click(); return line; })()`);
   await sleep(200);
   const tb = await ev(`[...${VW}.querySelectorAll('[data-tool-fold-rows] [data-item="tool"]')].at(-1)?.querySelector('[data-tool-body]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
-  check(fline === "command | 명령 1 git status" && tline === "git status 94 | Bash" && tb === "입력 git status 출력 On branch main …잘림", `묶음 줄 → 도구 한 줄 → 펼치면 입력 · 출력 발췌 (${fline} | ${tline} | ${tb})`);
+  check(fline === "command | git status 실행" && tline === "git status 94 | Bash" && tb === "입력 git status 출력 On branch main …잘림", `묶음 줄 → 도구 한 줄 → 펼치면 입력 · 출력 발췌 (${fline} | ${tline} | ${tb})`);
   // 아래 항목 수 세기에 펼친 도구 줄이 끼지 않게 다시 접는다
   await ev(`[...${VW}.querySelectorAll('[data-item="tool-fold"] [data-tool-fold]')].at(-1).click()`);
   await sleep(200);

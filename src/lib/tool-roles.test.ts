@@ -29,13 +29,15 @@ describe("foldTargets", () => {
     expect(ft("edit", ["src/i18n/ko/pane.ts, src/i18n/en/pane.ts", "src/web_tile.rs"]).names).toEqual(["ko/pane.ts", "en/pane.ts", "web_tile.rs"]);
   });
 
-  it("명령 = 첫 낱말 둘 · 둘째가 - 로 시작하면 첫 낱말만", () => {
+  it("명령 = 첫 낱말 둘 · 둘째가 - 로 시작하면 첫 낱말만 · 스크립트는 이름까지 · 앞의 cd 는 뗀다", () => {
     expect(ft("command", ["npm run tauri dev", "npm run check", "git status", "ls -la", "node scripts/dev/cdp.mjs eval x"]).names).toEqual([
-      "npm run",
+      "npm run tauri",
+      "npm run check",
       "git status",
       "ls",
       "node scripts/dev/cdp.mjs",
     ]);
+    expect(ft("command", ['cd "C:/my proj" && cargo test', "cd src-tauri; cargo clippy --all", "cd src"]).names).toEqual(["cargo test", "cargo clippy", "cd src"]);
   });
 
   it("Antigravity 제목 꼴 `File …` 은 접두를 떼고 경로로", () => {
@@ -47,7 +49,7 @@ describe("foldTargets", () => {
       'const results = await Promise.allSettled([tools.exec_command({cmd:"Get-Content -LiteralPath package.json -TotalCount 20"}),tools.exec_command({cmd:"Get-Content -LiteralPath AGE…';
     expect(ft("command", [multi]).names).toEqual(["Get-Content"]);
     const lines = 'text(await tools.exec_command({cmd:"git status --short"})); text(await tools.exec_command({cmd:"git nosuchcmd"}));';
-    expect(ft("command", [lines, "npm run check"]).names).toEqual(["git status", "git nosuchcmd", "npm run"]);
+    expect(ft("command", [lines, "npm run check"]).names).toEqual(["git status", "git nosuchcmd", "npm run check"]);
     expect(ft("command", ['const results = await Promise.allSettled([tools.web__run({search_query:[{q:"x"}]})]);']).names).toEqual([]);
   });
 
@@ -71,8 +73,7 @@ describe("foldTargets", () => {
     expect(foldTargets("mcp", [{ name: "mcp__my_db__query_rows", summary: "" }]).names).toEqual(["query_rows"]);
   });
 
-  it("여덟 개에서 멈춘다 · 할 일 · 그 밖은 없다", () => {
-    expect(ft("read", Array.from({ length: 12 }, (_, i) => `f${i}.ts`)).names).toHaveLength(8);
+  it("할 일 · 그 밖은 없다", () => {
     for (const r of ["todo", "other"] as const) expect(ft(r, ["x"]).names).toEqual([]);
   });
 });

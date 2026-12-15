@@ -437,7 +437,9 @@ check("⑲ chat_tile_send{images:[…png], files:[…ts]} — 앱 첨부 자리�
   sends.map((a) => [a.chat === CHD, a.text, a.images.map((x) => x.replace(/^.*\/attachments\/0+\d+\//, "@/")), a.files.map((x) => x.replace(/^.*\/attachments\/0+\d+\//, "@/"))]),
   [[true, "이거 봐 줘", ["@/shot.png"], ["@/main.ts"]]]);
 check("⑲ 보낸 뒤 칩 비움", (await chips()).length, 0);
-const bubble = await evj(`(() => { const u = [...document.querySelectorAll('${L} [data-item="user"]')].pop(); return JSON.stringify({ pics: u?.querySelectorAll('[data-sent-pic]').length ?? -1, files: [...(u?.querySelectorAll('[data-sent-file]') ?? [])].map((e) => e.textContent.trim()) }); })()`);
+// 그림은 말풍선 밖 바로 위 줄(`[data-item="user-pics"]`)에 선다
+const PICS_OF = `((u) => { const p = u?.previousElementSibling; return p?.matches('[data-item="user-pics"]') ? p : document.createElement('i'); })`;
+const bubble = await evj(`(() => { const u = [...document.querySelectorAll('${L} [data-item="user"]')].pop(); return JSON.stringify({ pics: u ? ${PICS_OF}(u).querySelectorAll('[data-sent-pic]').length : -1, files: [...(u?.querySelectorAll('[data-sent-file]') ?? [])].map((e) => e.textContent.trim()) }); })()`);
 check("⑲ 말풍선 — 그림 미리 보기 하나 · 파일 이름", bubble, { pics: 1, files: ["main.ts"] });
 await quietShot("chat-tile-attach-sent.png");
 await emit({ t: "userAccepted", clientId: sends[0]?.clientId, text: "이거 봐 줘" }, CHD);
@@ -450,7 +452,7 @@ await ev(`(window.__transcript = { items: [
 await endTurn("d1");
 await sleep(600);
 const recBubble = await evj(`(() => { const u = [...document.querySelectorAll('${L} [data-item="user"]')].pop(); return JSON.stringify({ text: u?.querySelector('.utext')?.textContent.trim() ?? null,
-  files: [...(u?.querySelectorAll('[data-sent-file]') ?? [])].map((e) => e.textContent.trim()), pics: u?.querySelectorAll('img.upic:not([data-sent-pic])').length ?? -1, answer: document.querySelector('${L}').textContent.includes('첨부 파일 이름은'),
+  files: [...(u?.querySelectorAll('[data-sent-file]') ?? [])].map((e) => e.textContent.trim()), pics: u ? ${PICS_OF}(u).querySelectorAll('img.upic:not([data-sent-pic])').length : -1, answer: document.querySelector('${L}').textContent.includes('첨부 파일 이름은'),
   countChip: [...(u?.querySelectorAll('.chip') ?? [])].some((e) => /그림|이미지/.test(e.textContent)), path: document.querySelector('${L}').textContent.includes('Attached file') }); })()`);
 check("㉖ 기록으로 그린 첨부 말 — 글 · 파일 칩 · 기록의 그림 한 장 · 답 · 개수 칩 · 경로 글 없음", recBubble, { text: "이거 봐 줘", files: ["main.ts"], pics: 1, answer: true, countChip: false, path: false });
 await quietShot("chat-tile-attach-record.png");

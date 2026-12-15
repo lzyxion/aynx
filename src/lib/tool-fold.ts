@@ -3,7 +3,7 @@ import { mcpToolParts, toolFlag } from "$lib/transcript";
 import { toolRole, type ToolRole } from "$lib/tool-roles";
 
 /**
- * 기록 보기의 도구 줄 묶기(순수) — 연달아 있는 도구 줄(run) 안에서 끝난 도구를 역할마다 한 줄로.
+ * 기록 보기의 도구 줄 묶기(순수) — 연달아 있는 도구 줄(run) 안에서 끝난 도구를 문장 한 줄로(글은 `tool-fold-text.ts`).
  * 하위 에이전트 · 도는 도구 · 턴이 도는 동안 맨 끝 run 의 마지막 도구는 제 줄로 남는다. 그리기는 `TranscriptBody`.
  */
 
@@ -14,11 +14,10 @@ export interface FoldEntry {
   running: boolean;
 }
 
-export interface ToolFold {
-  /** 펼침 상태의 열쇠 — run 첫 도구의 id + 묶음 */
-  key: string;
+/** 문장의 한 조각 — 같은 역할끼리 */
+export interface FoldPart {
   role: ToolRole;
-  /** 묶음 첫 도구의 원래 이름 — MCP 는 서버마다, 그 밖(과 서버를 못 가른 MCP 이름)은 이름마다 따로 묶는다 */
+  /** 조각 첫 도구의 원래 이름 — MCP 는 서버마다, 그 밖(과 서버를 못 가른 MCP 이름)은 이름마다 따로 */
   name: string;
   ids: string[];
   tools: TranscriptTool[];
@@ -26,8 +25,18 @@ export interface ToolFold {
   denied: number;
 }
 
+/** run 하나의 문장 줄 */
+export interface ToolFold {
+  /** 펼침 상태의 열쇠 — run 첫 도구의 id */
+  key: string;
+  /** 접힌 도구 전부 — 부른 차례 */
+  ids: string[];
+  /** 처음 나온 차례 */
+  parts: FoldPart[];
+}
+
 export interface FoldLayout {
-  /** 묶음 줄은 그 묶음 첫 도구의 자리에 선다 */
+  /** 묶음 줄은 접힌 첫 도구의 자리에 선다 */
   at: Map<string, ToolFold>;
   /** 제 자리에 그리지 않는 도구 줄 */
   hidden: Set<string>;
@@ -60,7 +69,8 @@ export function foldTools(
   const recent = o.busy && trailing ? trailing[trailing.length - 1].id : null;
 
   for (const run of runs) {
-    const groups = new Map<string, ToolFold>();
+    const groups = new Map<string, FoldPart>();
+    let fold: ToolFold | null = null;
     const units: string[] = [];
     for (const e of run) {
       const role = toolRole(e.tool.name);
@@ -70,12 +80,17 @@ export function foldTools(
       }
       const server = role === "mcp" ? mcpToolParts(e.tool.name)?.server : undefined;
       const gk = server !== undefined ? `mcp:${server}` : role === "mcp" || role === "other" ? `${role}:${e.tool.name}` : role;
+      if (!fold) {
+        fold = { key: run[0].id, ids: [], parts: [] };
+        at.set(e.id, fold);
+        units.push(foldUnit(e.id));
+      }
+      fold.ids.push(e.id);
       let g = groups.get(gk);
       if (!g) {
-        g = { key: `${run[0].id}:${gk}`, role, name: e.tool.name, ids: [], tools: [], failed: 0, denied: 0 };
+        g = { role, name: e.tool.name, ids: [], tools: [], failed: 0, denied: 0 };
         groups.set(gk, g);
-        at.set(e.id, g);
-        units.push(foldUnit(e.id));
+        fold.parts.push(g);
       }
       g.ids.push(e.id);
       g.tools.push(e.tool);

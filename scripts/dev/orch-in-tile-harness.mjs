@@ -887,9 +887,8 @@ check("알림 — 진행 칸으로 · 카드에 포커스(단추 아님)",
 await ev(`(async () => (await ${SET}).setFoldTools(true))()`);
 const TE = (e) => ev(`window.__pcEmit('${PCHAT}', ${JSON.stringify(e)})`);
 const PB = `${P(prodPane)} [data-viewer-body]`;
-// 묶음 줄 — [이름표, 개수, 무엇을, 실패 수 글]
-const foldRows = () => evj(`JSON.stringify([...document.querySelectorAll('${PB} [data-tool-fold="mcp"]')].map((b) => [b.querySelector('.tname')?.textContent.trim(), b.querySelector('.cnt')?.textContent.trim(),
-  b.querySelector('.srcs')?.textContent.trim() ?? null, b.querySelector('[data-tool-fold-failed]')?.textContent.trim() ?? null]))`);
+// 묶음 문장의 조각 — [문장마다 [글(실패 수 포함)]]
+const foldRows = () => evj(`JSON.stringify([...document.querySelectorAll('${PB} [data-tool-fold~="mcp"]')].map((b) => [...b.querySelectorAll('[data-tool-fold-part="mcp"]')].map((x) => x.textContent.trim())))`);
 // 묶이지 않은 도구 줄 — [도는가, 이름표, 글]
 const loneRows = () => evj(`JSON.stringify([...document.querySelectorAll('${PB} [data-item="tool"] .tline')].filter((x) => !x.closest('[data-tool-fold-rows]')).map((x) => [!!x.querySelector('[data-tool-running]'), x.querySelector('.tname')?.textContent.trim() ?? null, x.querySelector('.tsum')?.textContent.trim() ?? null]))`);
 const noPills = () => ev(`document.querySelectorAll('${PB} [data-tool-pill], ${PB} [data-item="pills"], ${PB} .pill').length`);
@@ -911,19 +910,19 @@ await TE({ t: "toolFinished", item: "pu5", ok: true, output: "[]" });
 await ev(`(() => { const d = window.__orch.details['${RUN}']; d.tasks = d.tasks.map((x) => x.id === 't3' ? { ...x, state: 'active' } : x); window.__orchBump('${RUN}'); return 1; })()`);
 await sleep(500);
 await TE({ t: "toolStarted", item: "pu6", name: "mcp__aynx-sessions-dev__wait_run", summary: "", input: { runId: RUN, until: "reported" } });
-await waitFor(`document.querySelectorAll('${PB} [data-tool-fold="mcp"]').length >= 3 && !!document.querySelector('${PB} [data-tool-running]')`, 5000);
+await waitFor(`document.querySelectorAll('${PB} [data-tool-fold~="mcp"]').length >= 2 && !!document.querySelector('${PB} [data-tool-running]')`, 5000);
 await sleep(300);
 check("도구 줄(Claude) — 알약 없음", await noPills(), 0);
 check("도구 줄(Claude) — Aynx 서버 한 줄 · 사람 말 · 실패 수는 줄 끝 글 · 사용자 MCP 는 서버 이름 · 도구 이름 그대로",
-  await foldRows(), [["Aynx", "2", "앨범 조회", "실패 1"], ["Aynx", "2", "트랙 만듦 · 아티스트 띄움", null], ["github", "1", "list_issues", null]]);
+  await foldRows(), [["Aynx 앨범 조회 1번 실패"], ["Aynx 트랙 만듦, 아티스트 띄움", "github list_issues"]]);
 check("도구 줄(Claude) — 도는 동안 최근 도구 한 줄(attemptIds 없는 wait_run 도 진행 중 트랙 하나면 그 번호)", await loneRows(), [[true, "Aynx", "트랙 3 을 기다리는 중"]]);
 await shot("s2-producer-tools.png");
-await clickAt(`document.querySelectorAll('${PB} [data-tool-fold="mcp"]')[1]`);
+await clickAt(`document.querySelectorAll('${PB} [data-tool-fold~="mcp"]')[1]`);
 await waitFor(`!!document.querySelector('${PB} [data-tool-fold-rows]')`, 3000);
 check("도구 줄(Claude) — 묶음 줄을 누르면 하나씩 펼쳐진다(사람 말)",
   await evj(`JSON.stringify([...document.querySelectorAll('${PB} [data-tool-fold-rows] [data-item="tool"] .tline')].map((x) => [x.querySelector('.tname')?.textContent.trim(), x.querySelector('[data-tool-said]')?.textContent.trim() ?? null]))`),
-  [["Aynx", "트랙 만듦"], ["Aynx", "아티스트 띄움"]]);
-await clickAt(`document.querySelectorAll('${PB} [data-tool-fold="mcp"]')[1]`);
+  [["Aynx", "트랙 만듦"], ["Aynx", "아티스트 띄움"], ["github · list_issues", null]]);
+await clickAt(`document.querySelectorAll('${PB} [data-tool-fold~="mcp"]')[1]`);
 // 턴 끝 — 기록에 같은 줄이 실리면 꼬리를 걷고 기록 쪽으로 묶는다
 await ev(`(() => { const S = window.__orch; const T = Date.now(); const tl = (name, input, output, error) => ({ role: 'tool', text: null, truncated: false, images: 0, at: T - 100,
     tool: { name, summary: '', input: JSON.stringify(input), inputTruncated: false, output, outputTruncated: false, error } });
@@ -935,15 +934,15 @@ await ev(`(() => { const S = window.__orch; const T = Date.now(); const tl = (na
 await TE({ t: "toolFinished", item: "pu6", ok: true, output: "ready" });
 await TE({ t: "text", item: "pm3", text: "구현이 보고하면 알려 드리겠습니다." });
 await TE({ t: "turnEnded", turn: "pt1", outcome: "ok", message: null });
-await waitFor(`!document.querySelector('${PB} [data-tool-running]') && [...document.querySelectorAll('${PB} [data-tool-fold="mcp"] .srcs')].some((x) => x.textContent.includes('기다림'))`, 6000);
+await waitFor(`!document.querySelector('${PB} [data-tool-running]') && [...document.querySelectorAll('${PB} [data-tool-fold~="mcp"]')].some((x) => x.textContent.includes('기다림'))`, 6000);
 await sleep(300);
 check("도구 줄(Claude) — 턴 끝 · 기록 쪽도 같은 묶음(기다림은 Aynx 줄에)",
-  await foldRows(), [["Aynx", "2", "앨범 조회", "실패 1"], ["Aynx", "3", "트랙 만듦 · 아티스트 띄움 · 기다림", null], ["github", "1", "list_issues", null]]);
+  await foldRows(), [["Aynx 앨범 조회 1번 실패"], ["Aynx 트랙 만듦, 아티스트 띄움, 기다림", "github list_issues"]]);
 // `[ai] fold_tools` 를 끄면 채팅 타일과 같이 묶지 않은 줄 — 알약으로 돌아가지 않는다
 await ev(`(async () => (await ${SET}).setFoldTools(false))()`);
 await sleep(400);
 check("도구 줄(Claude) — 묶기 끔 = 묶지 않은 줄 · 알약 없음 · Aynx 사람 말은 그대로",
-  [await ev(`document.querySelectorAll('${PB} [data-tool-fold="mcp"]').length`), await noPills(),
+  [await ev(`document.querySelectorAll('${PB} [data-tool-fold~="mcp"]').length`), await noPills(),
     await evj(`JSON.stringify([...document.querySelectorAll('${PB} [data-item="tool"] .tline')].filter((x) => x.dataset.tool.startsWith('aynx') || x.dataset.tool.startsWith('github')).map((x) => [x.querySelector('.tname')?.textContent.trim(), x.querySelector('.tsum')?.textContent.trim() ?? null]))`)],
   [0, 0, [["Aynx", "앨범 조회"], ["Aynx", "앨범 조회"], ["Aynx", "트랙 만듦"], ["Aynx", "아티스트 띄움"], ["github · list_issues", null], ["Aynx", "기다림"]]]);
 await shot("s2-producer-tools-unfolded.png");
@@ -1114,14 +1113,14 @@ check("앨범 뒤(Claude) — 사슬 [프로듀서 대화, 출발 대화] · 화
 // 돌아온 채팅 타일의 프로듀서 구간 — 깨움 알약 · Aynx 사람 말 줄 · 표지 둘(원어 · seq · id 없음)
 const segView = (pane) => evj(`(() => { const b = document.querySelector('${P("__ID__")} [data-viewer-body]'.replace('__ID__', ${JSON.stringify(pane)})); const tx = b?.innerText ?? '';
   return JSON.stringify({ wake: [...b.querySelectorAll('[data-item="wake"]')].map((x) => x.textContent.trim()), marks: [...b.querySelectorAll('[data-album-mark]')].map((x) => x.dataset.albumMark),
-    folds: [...b.querySelectorAll('[data-tool-fold="mcp"]')].map((x) => [x.querySelector('.tname')?.textContent.trim(), x.querySelector('.srcs')?.textContent.trim() ?? null]),
+    folds: [...b.querySelectorAll('[data-tool-fold~="mcp"]')].map((x) => [...x.querySelectorAll('[data-tool-fold-part="mcp"]')].map((y) => y.textContent.trim())),
     raw: ['[Aynx app notice', 'aynx-sessions', 'call_mcp_tool', 'seq 8'].filter((w) => tx.includes(w)) }); })()`);
 await waitFor(`!!document.querySelector('${P(backPane)} [data-album-mark="album-end"]') && !!document.querySelector('${P(backPane)} [data-item="wake"]')`, 6000);
 await sleep(300);
 check("앨범 뒤(Claude) — 프로듀서 구간: 깨움 알약(트랙 번호 사람 말) · Aynx 사람 말 줄(수락 · 세션 목록) · 표지 둘 · 원어 없음",
   await segView(backPane),
   { wake: ["Aynx 가 프로듀서를 깨움 · 트랙 2 보고"], marks: ["album-start", "album-end"],
-    folds: [["Aynx", "앨범 조회"], ["Aynx", "트랙 만듦 · 아티스트 띄움 · 기다림"], ["github", "list_issues"], ["Aynx", "트랙 수락 · 세션 목록"]], raw: [] });
+    folds: [["Aynx 앨범 조회 1번 실패"], ["Aynx 트랙 만듦, 아티스트 띄움, 기다림", "github list_issues"], ["Aynx 트랙 수락, 세션 목록"]], raw: [] });
 check("앨범 뒤(Claude) — 차례: 출발 대화 · 앨범 시작 · 프로듀서 대화 · 깨움 · 앨범 완료",
   ascending(await orderIn(backPane, [SRC_SAY, "앨범 시작", "앨범을 열었습니다", "Aynx 가 프로듀서를 깨움", "트랙 2 를 수락하고", "앨범 완료"])), true);
 await shot("s5-back-to-chat.png");
@@ -1195,11 +1194,10 @@ check("3 agy 프로듀서 — 머리줄 · 탭은 Antigravity 그대로 · 헤�
 await shot("s5-agy-marks.png");
 // agy 프로듀서의 도구 줄 — `call_mcp_tool` 은 인자(기록) · `서버.도구` 제목(꼬리)으로 풀어 Aynx 한 줄 · 사람 말 · 실패(모델이 인자를 틀림)는 실패로 센다
 const AB = `${P(agyPane)} [data-viewer-body]`;
-const agyFolds = () => evj(`JSON.stringify([...document.querySelectorAll('${AB} [data-tool-fold]')].map((b) => [b.dataset.toolFold, b.querySelector('.tname')?.textContent.trim(), b.querySelector('.cnt')?.textContent.trim(),
-  b.querySelector('.srcs')?.textContent.trim() ?? null, b.querySelector('[data-tool-fold-failed]')?.textContent.trim() ?? null]))`);
+const agyFolds = () => evj(`JSON.stringify([...document.querySelectorAll('${AB} [data-tool-fold]')].map((b) => [b.dataset.toolFold, b.textContent.trim()]))`);
 check("agy 도구 줄 — 알약 없음 · call_mcp_tool 을 풀어 Aynx 한 줄 · 사람 말 · 실패 수",
   [await ev(`document.querySelectorAll('${AB} [data-tool-pill], ${AB} [data-item="pills"], ${AB} .pill').length`), await agyFolds()],
-  [0, [["mcp", "Aynx", "3", "트랙 만듦 · 아티스트 띄움", "실패 1"], ["mcp", "Aynx", "1", "트랙 고침", null]]]);
+  [0, [["mcp", "Aynx 트랙 만듦, 아티스트 띄움 1번 실패"], ["mcp", "Aynx 트랙 고침"]]]);
 const AE = (e) => ev(`window.__pcEmit('${AGY_PCHAT}', ${JSON.stringify(e)})`);
 await AE({ t: "turnStarted", turn: "ag1" });
 await AE({ t: "text", item: "ag-m1", text: "트랙이 끝나기를 기다리겠습니다." });
@@ -1214,7 +1212,7 @@ await sleep(300);
 check("agy 도구 줄 — 실시간 제목 `MCP Tool <도구>` 도 Aynx 한 줄 · 도는 동안 최근 도구 한 줄(기다리는 중) · 원어 없음",
   [await evj(`JSON.stringify([...document.querySelectorAll('${AB} [data-item="tool"] .tline')].filter((x) => !x.closest('[data-tool-fold-rows]')).map((x) => [!!x.querySelector('[data-tool-running]'), x.querySelector('.tname')?.textContent.trim() ?? null, x.querySelector('.tsum')?.textContent.trim() ?? null]))`),
     (await agyFolds()).at(-1)],
-  [[[true, "Aynx", "아티스트를 기다리는 중"]], ["mcp", "Aynx", "2", "앨범 조회 · 트랙 만듦", "실패 1"]]);
+  [[[true, "Aynx", "아티스트를 기다리는 중"]], ["mcp", "Aynx 앨범 조회, 트랙 만듦 1번 실패"]]);
 check("agy 도구 줄 — 실시간 줄에 call_mcp_tool · MCP Tool 원어 없음", await ev(`['call_mcp_tool', 'MCP Tool'].filter((w) => (document.querySelector('${AB}')?.innerText ?? '').includes(w))`), []);
 await shot("s5-agy-tools.png");
 await AE({ t: "toolFinished", item: "ag-u2", ok: true, output: "ready" });
@@ -1239,7 +1237,7 @@ await waitFor(`!!document.querySelector('${P(agyBack)} [data-album-mark="album-e
 await sleep(300);
 check("2 agy 앨범 뒤 — 프로듀서 구간: 깨움 알약 · Aynx 사람 말 줄 · 표지 둘 · 원어(call_mcp_tool · aynx-sessions · 서버 문장) 없음",
   await segView(agyBack),
-  { wake: ["Aynx 가 프로듀서를 깨움 · 트랙 3 보고"], marks: ["album-start", "album-end"], folds: [["Aynx", "트랙 만듦 · 아티스트 띄움"], ["Aynx", "트랙 고침"]], raw: [] });
+  { wake: ["Aynx 가 프로듀서를 깨움 · 트랙 3 보고"], marks: ["album-start", "album-end"], folds: [["Aynx 트랙 만듦, 아티스트 띄움 1번 실패"], ["Aynx 트랙 고침"]], raw: [] });
 check("2 agy 앨범 뒤 — 차례: 앞 대화 · 앨범 시작 · 프로듀서 대화 · 깨움 · 앨범 완료",
   ascending(await orderIn(agyBack, [AGY_SRC_SAY, "앨범 시작", AGY_P_SAY, "Aynx 가 프로듀서를 깨움", "트랙 3 을 수락했습니다", "앨범 완료"])), true);
 await shot("s5-agy-back.png");
@@ -1267,7 +1265,7 @@ check("2 agy 새 턴 뒤 — 갈라 온 새 대화 id 를 Run 장부에 적는�
   [await evj(`JSON.stringify(window.__orch.noted ?? [])`), (await callsOf("orchestration_note_chat_conv")).length], [[[RUN, NEWCONV]], 1]);
 check("2 agy 새 턴 뒤 — 프로듀서 구간은 그대로(알약 · 표지) · 새 턴의 Aynx 도구는 일반 채팅 꼴(서버 이름 그대로)",
   await evj(`(() => { const v = document.querySelector('${P(agyBack)} [data-viewer-body]'); const rows = [...v.querySelectorAll('[data-tool-fold], [data-item="tool"] .tline')].filter((x) => !x.closest('[data-tool-fold-rows]'));
-    return JSON.stringify([v.querySelectorAll('[data-item="wake"]').length, [...v.querySelectorAll('[data-album-mark]')].map((x) => x.dataset.albumMark), rows.at(-1)?.querySelector('.tname')?.textContent.trim() ?? null]); })()`),
+    return JSON.stringify([v.querySelectorAll('[data-item="wake"]').length, [...v.querySelectorAll('[data-album-mark]')].map((x) => x.dataset.albumMark), rows.at(-1)?.querySelector('[data-tool-fold-part] b, .tname')?.textContent.trim() ?? null]); })()`),
   [1, ["album-start", "album-end"], "aynx-sessions-0123456789ab"]);
 await shot("s5-agy-after-turn.png");
 setSubGen(1);
