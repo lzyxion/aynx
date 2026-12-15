@@ -31,7 +31,7 @@
 //!   같은 결정 몸(허용 · 거절 · 도구 권한 카드만)으로 간다(시험 `bridge_chat_tile_upper_bound`). 답은 채팅 표가 미는 사건([`on_chat_event`])의 그 턴
 //!   마지막 모델 글 · 백그라운드 작업이 남으면 "따라가기"(답 + 한 줄 · 끝날 때 한 번 더). 채팅 카드의 단추 열쇠는 다리가 뽑은 32자리 hex 표지다(채팅
 //!   요청 id 는 그 꼴이 아니고 타일끼리 겹친다) · 계획 · 질문 카드는 "앱에서 답하세요" 한 통.
-//! - **서버 안에서 PTY 에 쓰는 길은 둘뿐이다** — 세션 op `write` 와 이 파일의 [`RealEnv::write_pty`] 하나(시험 `pty_writes_have_two_sites`
+//! - **서버 안의 PTY 쓰기** — 세션 op `write` · 방의 `dispatch_ai_terminal` · 이 파일의 [`RealEnv::write_pty`](시험 `pty_writes_have_three_sites`
 //!   — 전송 파일에는 없다). 쓰는 바이트는 늘 `ESC[200~` + 걷은 글 + `ESC[201~` 와 잠깐 뒤의 `\r` 둘뿐이다(그 사이 세션이 바뀌면 Enter 를
 //!   버린다). AI 문자열이 이 길에 오르는 일은 없다 — 글은 짝지은 사람의 메신저 글뿐이다.
 //! - **다리에는 작업안 승인 · AI 권한 · 위임 · 앨범 · 볼트로 가는 길이 없다** — 승인 등급 프레임을 만들지 않는다(시험 `bridge_has_no_approval_path`).
@@ -90,7 +90,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const BACKOFF: Duration = Duration::from_secs(5);
 const CONFLICT_BACKOFF: Duration = Duration::from_secs(30);
 /// 프런트 `SUBMIT_ENTER_DELAY_MS` 와 같다(Codex 가 글 바로 뒤의 Enter 를 줄바꿈으로 받는다 — `term/submit-text.ts`).
-const ENTER_DELAY: Duration = Duration::from_millis(200);
+pub(super) const ENTER_DELAY: Duration = Duration::from_millis(200);
 /// 이 안에 카드가 서면 카드의 단추 통이 그 신호 물음의 한 통이다(한 물음에 한 통).
 const ASK_GRACE: Duration = Duration::from_millis(1500);
 /// `stop` 신호가 CLI 의 마지막 글 줄 쓰기보다 먼저 닿기도 한다 — [`settled_answer`] 의 다시 읽기 간격 · 시한.
@@ -208,7 +208,7 @@ impl Env for RealEnv {
         }
     }
 
-    /// **서버 안에서 PTY 에 쓰는 두 길 중 하나**(다른 하나는 세션 op `write`) — 부르는 곳은 [`inject`] 하나다.
+    /// 메신저의 PTY 쓰기 — 부르는 곳은 [`inject`] 하나다.
     fn write_pty(&self, id: u32, bytes: &[u8]) -> Result<(), ()> {
         crate::pty::write_blocking(id, bytes).map_err(|_| ())
     }

@@ -1147,6 +1147,9 @@ fn remote_chat_tile_stays_out_of_the_messenger_bridge() {
     assert!(v.remote && v.conversation.is_some());
     assert_eq!(super::super::messenger_bridge::logic::chat_gate(true, &v, false), Err(Refusal::Remote));
     assert_eq!(super::bridge_send(&chat, epoch, "from phone", true), Err(Refusal::Remote));
+    assert!(super::assistant_summary(&chat).is_none());
+    assert_eq!(super::assistant_send(&chat, "from room").unwrap_err(), "[dispatch-unsupported-tile]");
+    assert!(!io.read("got.log").contains("from room"));
     assert!(super::bridge_cards(&chat).is_empty());
     assert_eq!(super::bridge_resolve(&chat, epoch, "r-1", true), Err(()));
     assert_eq!(io.read("got.log").matches("from phone").count(), 0, "원격 CLI 에 닿지 않았다");

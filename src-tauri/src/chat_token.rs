@@ -6,7 +6,7 @@
 //!
 //! ## 연결(link)
 //!
-//! 채팅마다 사람이 칩으로 고른 세션들 — 바꾸는 길은 서버 op `side_chat_link`(Tauri 명령 · 주 창 · 원격 HOME_ONLY) 하나다. 프로세스와
+//! 사람이 고른 세션들 — 일반 채팅은 `side_chat_link`, 방 멤버는 방의 연결 목록에서 동기화한다. 프로세스와
 //! 따로 산다. MCP(`mcp/chat_read.rs`)는 **연결된 동안만** 그 세션들의 읽기를 받아 주고, 판정은 요청마다 서버가 한다(Codex 는 대화 중
 //! 목록 갱신을 받지 않아 도구 목록은 바뀌지 않는다).
 //!
@@ -14,7 +14,7 @@
 //!
 //! - **값은 서버만** — Claude 는 그 프로세스의 임시 `--mcp-config` 파일(끝나면 지운다), Codex 는 그 프로세스의 환경 변수에만.
 //!   **프런트 · 로그 · `Debug` · 영속 파일 · 이벤트에 없다**(`Debug` 를 파생하지 않는다 — 시험 `chat_token_never_reaches_frontend`).
-//! - 사이드 채팅 토큰은 **읽기 도구만** 받는다(DB · 작업안 · 조율 도구 없음 — `mcp/rpc.rs`). 같은 계정 안의 보안 경계가 아니다
+//! - 사이드 채팅 토큰은 읽기와 자기 방의 전송 제안만 받는다(DB · 작업안 · 조율 도구 없음 — `mcp/rpc.rs`). 같은 계정 안의 보안 경계가 아니다
 //!   (타일 토큰과 같은 등급 → docs/invariants.md 전문 9).
 
 use std::collections::HashMap;
@@ -39,6 +39,12 @@ pub(crate) const READ_TOOLS: [&str; 7] = [
     "get_session_snapshot",
     "compare_command_results",
 ];
+
+/// 프로듀서의 세션 읽기에는 방 보드를 더하지 않는다.
+pub(crate) const SIDE_CHAT_TOOLS: [&str; 11] = {
+    let [a, b, c, d, e, f, g] = READ_TOOLS;
+    [a, b, c, d, e, f, g, "read_room", "list_linked_tiles", "read_chat_tile_summary", "propose_tile_dispatch"]
+};
 
 /// 판정만 다르다 — 사이드 채팅은 요청마다 그 채팅의 지금 프로세스 세대를 표 밖에서 보고(`server::side_chat::live_proc`), **프로듀서 ·
 /// 채팅 타일은 칸이 있는 것 자체가 생존**이다(코어가 닫기를 시작하는 순간 칸을 먼저 거둔다 — 인증은 이 표의 잠금 하나만 본다).
@@ -83,6 +89,7 @@ struct Entry {
     repo: Option<String>,
     /// 사람이 연 앨범 또는 이어받기 대상. 옛 시작 길만 `None` 을 쓴다.
     album: Option<String>,
+    room: Option<String>,
     /// 띄울 때의 "프로듀서 작업안 도구" 값 — 목록은 이 값으로 고정 · 판정은 호출마다 지금 맡기기.
     plan_tools: bool,
     /// 토큰과 함께 사라진다 — 같은 프로세스 안의 재시도만 처음 결과.
@@ -114,7 +121,7 @@ impl ChatTokens {
     }
 
     pub(crate) fn insert_kind(&mut self, chat: &str, token: String, proc: ProcId, kind: ChatKind, repo: Option<String>, plan_tools: bool) {
-        self.tokens.insert(chat.to_string(), Entry { token, proc, kind, repo, album: None, plan_tools, requests: Default::default() });
+        self.tokens.insert(chat.to_string(), Entry { token, proc, kind, repo, album: None, room: None, plan_tools, requests: Default::default() });
     }
 
     pub(crate) fn plan_tools(&self, chat: &str, proc: ProcId) -> bool {
@@ -413,9 +420,32 @@ impl Drop for FakeProducer {
     }
 }
 
-/// 서버 op `side_chat_link` 만.
+/// 일반 채팅의 연결 칩과 방 장부만.
 pub(crate) fn set_links(chat: &str, streams: Vec<String>) -> bool {
     table().set_links(chat, streams)
+}
+
+pub(crate) fn set_room(chat: &str, room_id: &str) {
+    if let Some(e) = table().tokens.get_mut(chat).filter(|e| e.kind == ChatKind::Side) {
+        e.room = Some(room_id.to_owned());
+    }
+}
+
+pub(crate) fn room_of(chat: &str) -> Option<String> {
+    table().tokens.get(chat)?.room.clone()
+}
+
+/// 방 id 는 호출 인자가 아니라 인증한 채팅의 현재 토큰에서만 얻는다.
+pub(crate) fn read_room(chat: &str, after: Option<u64>, limit: u64) -> Result<serde_json::Value, String> {
+    let room = room_of(chat).ok_or("not-in-room")?;
+    // 파일 읽기 오류(경로 · TOML 원문 포함 가능)는 모델에 돌려주지 않는다.
+    crate::server::side_chat_room::read_board_for_mcp(&room, after, limit).map_err(|_| "room-unavailable".into())
+}
+
+/// 방과 제안자를 도구 인자에서 받지 않는다. 토큰 잠금을 놓은 뒤 방 장부로 들어간다.
+pub(crate) fn room_tile_tool(chat: &str, tool: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    let room = room_of(chat).ok_or("not-in-room")?;
+    crate::server::side_chat_room::tile_tool(chat, &room, tool, args)
 }
 
 pub(crate) fn links_of(chat: &str) -> Vec<String> {

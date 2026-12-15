@@ -51,6 +51,9 @@ pub(crate) struct AgentState {
     pub signal_stop_at: Option<u64>,
     pub signal_subagent_at: Option<u64>,
     pub main_stopped: bool,
+    /// 한 stop 에 방 둘이 동시에 붙여넣지 않게 한다. 다음 stop 만 다시 연다.
+    #[serde(skip)]
+    dispatch_claimed: bool,
     /// 이 턴의 `start` 시각 — `signal_running_at` 은 도구 신호마다 바뀌어 턴 시작이 아니다. 창 모양에는 싣지 않고 [`attach`] 가 `turnMs` 로만 낸다.
     #[serde(skip)]
     pub turn_started_at: Option<u64>,
@@ -124,9 +127,11 @@ pub(crate) fn apply(prev: &AgentState, sig: &AgentSignal, at_ms: u64) -> Step {
                 next.signal_permission_at = Some(at_ms);
             }
         }
-        SignalEvent::Stop => {
+        SignalEvent::Stop | SignalEvent::Failed => {
             next.signal_stop_at = Some(at_ms);
-            next.main_stopped = true;
+            // 실패는 완료로 표시하되 새 글을 받는 stop 으로 보지 않는다.
+            next.main_stopped = sig.event == SignalEvent::Stop;
+            next.dispatch_claimed = false;
             completed = !busy;
         }
         SignalEvent::SubagentStart => {
@@ -346,6 +351,16 @@ pub(crate) fn record(sig: &AgentSignal, at_ms: u64) -> Step {
     table().record(sig, at_ms)
 }
 
+pub(crate) fn claim_dispatch(stream: &str, seq: u64) -> bool {
+    let mut states = table();
+    let Some(a) = states.map.get_mut(stream) else { return false };
+    if a.seq != seq || a.last_event != Some("stop") || a.dispatch_claimed {
+        return false;
+    }
+    a.dispatch_claimed = true;
+    true
+}
+
 pub(crate) fn question_signal(stream: &str, waiting: bool) -> Value {
     table().question_signal(stream, waiting, crate::agent_signal::now_ms())
 }
@@ -476,6 +491,22 @@ mod tests {
             agent: Some(id.into()),
             ..sig(event)
         }
+    }
+
+    #[test]
+    fn side_chat_dispatch_claims_only_one_real_stop() {
+        let mut s = sig(SignalEvent::Failed);
+        s.stream = "test-dispatch-claim".into();
+        let a = record(&s, 10).next;
+        assert!(!a.main_stopped && !claim_dispatch(&s.stream, a.seq));
+        s.event = SignalEvent::Stop;
+        let b = record(&s, 20).next;
+        assert!(!claim_dispatch(&s.stream, a.seq));
+        assert!(claim_dispatch(&s.stream, b.seq));
+        assert!(!claim_dispatch(&s.stream, b.seq));
+        let c = record(&s, 30).next;
+        assert!(claim_dispatch(&s.stream, c.seq));
+        forget(&s.stream);
     }
 
     #[test]

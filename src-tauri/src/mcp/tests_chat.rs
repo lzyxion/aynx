@@ -43,7 +43,7 @@ fn rpc(caller: &Caller, map: HashMap<String, SessionContext>, body: Value) -> Va
     }
 }
 
-fn call(caller: &Caller, name: &str, args: Value) -> (bool, String) {
+pub(crate) fn call(caller: &Caller, name: &str, args: Value) -> (bool, String) {
     let v = rpc(caller, mirror(), json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": name, "arguments": args } }));
     let r = &v["result"];
     (r["isError"].as_bool().unwrap_or(false), r["content"][0]["text"].as_str().unwrap().to_string())
@@ -155,7 +155,7 @@ fn board_schemas_use_the_authenticated_role() {
     }
 }
 
-/// `readOnlyHint` 는 진짜 `tools/list` 경로(채팅 타일 · 사이드 채팅 · 전역 · 타일 · 프로듀서)에서 세션 읽기 일곱에만 — 작업안 · DB ·
+/// `readOnlyHint` 는 세션 읽기 일곱과 방 읽기 셋에만 — 전송 제안 · 작업안 · DB ·
 /// 조율 도구와 모르는 이름에는 없다(Codex 는 이 힌트가 있으면 Auto 에서 묻지 않는다).
 #[test]
 fn read_only_hint_only_on_session_reads() {
@@ -175,7 +175,8 @@ fn read_only_hint_only_on_session_reads() {
         for t in tools {
             let n = t["name"].as_str().unwrap();
             let hinted = t["annotations"]["readOnlyHint"] == json!(true);
-            assert_eq!(hinted, crate::chat_token::READ_TOOLS.contains(&n), "{c:?} · {n}");
+            assert_eq!(hinted, crate::chat_token::READ_TOOLS.contains(&n)
+                || matches!(n, "read_room" | "read_chat_tile_summary" | "list_linked_tiles"), "{c:?} · {n}");
         }
         for r in crate::chat_token::READ_TOOLS {
             assert!(tools.iter().any(|t| t["name"] == r && t["annotations"]["readOnlyHint"] == json!(true)), "{c:?} · {r}");
@@ -192,17 +193,38 @@ fn read_only_hint_only_on_session_reads() {
     crate::chat_token::revoke("pc-roh", p_prod);
 }
 
-/// 목록은 **늘** 세션 읽기 일곱(연결 여부 · 맡긴 저장소 · DB 권한과 무관 — Codex 는 대화 중 갱신을 받지 않는다) · 스키마는 전역의 그 칸 그대로 ·
+/// 목록은 **늘** 방 도구 넷과 세션 읽기 일곱(연결 여부 · 맡긴 저장소 · DB 권한과 무관 — Codex 는 대화 중 갱신을 받지 않는다) · 스키마는 전역의 그 칸 그대로 ·
 /// 안내는 사이드 채팅 갈래(작업안 · DB 절 없음).
 #[test]
-fn side_chat_tools_are_the_seven_session_reads() {
+fn side_chat_tools_are_the_seven_session_reads_and_four_room_tools() {
     let c = Caller::SideChat { chat: "tlist01".into() };
     let v = rpc(&c, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     let tools = v["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, crate::chat_token::READ_TOOLS.to_vec());
+    assert_eq!(names, crate::chat_token::SIDE_CHAT_TOOLS);
+    let board = tools.iter().find(|t| t["name"] == "read_room").unwrap();
+    let schema = &board["inputSchema"]["properties"];
+    assert!(schema.get("roomId").is_none());
+    assert_eq!(schema["limit"]["maximum"], 100);
+    assert_eq!(schema["limit"]["default"], 30);
+    let (err, text) = call(&c, "read_room", json!({"roomId":"rm-spoof"}));
+    assert!(err && text.contains("not-in-room"));
+    let (err, text) = call(&Caller::Global, "read_room", json!({}));
+    assert!(err && text.contains("Unknown tool"));
     let global = base_tools();
-    for t in tools {
+    assert_eq!(tools.len(), 11);
+    for name in ["list_linked_tiles", "read_chat_tile_summary", "propose_tile_dispatch"] {
+        let schema = &tools.iter().find(|t| t["name"] == name).unwrap()["inputSchema"];
+        assert!(schema["properties"].get("roomId").is_none());
+        assert_eq!(schema["additionalProperties"], false);
+        let (err, text) = call(&c, name, json!({"roomId":"rm-spoof"}));
+        assert!(err && text.contains("not-in-room"));
+        for other in [Caller::Global, Caller::Tile { stream:"any".into() }] {
+            let (err, text) = call(&other, name, json!({}));
+            assert!(err && text.contains("Unknown tool"), "{text}");
+        }
+    }
+    for t in tools.iter().filter(|t| crate::chat_token::READ_TOOLS.contains(&t["name"].as_str().unwrap())) {
         let same = global["tools"].as_array().unwrap().iter().find(|g| g["name"] == t["name"]).unwrap();
         assert_eq!(t, same, "스키마는 전역과 같다");
     }

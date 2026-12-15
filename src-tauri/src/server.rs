@@ -40,6 +40,8 @@ pub(crate) mod resources;
 pub(crate) mod serve;
 pub(crate) mod sessions;
 pub(crate) mod side_chat;
+mod side_chat_dispatch;
+pub(crate) mod side_chat_room;
 pub(crate) mod side_chat_proxy;
 pub(crate) mod signal_http;
 pub(crate) mod signals;

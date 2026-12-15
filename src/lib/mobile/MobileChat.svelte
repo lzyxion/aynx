@@ -6,6 +6,8 @@
   import { onMount, untrack } from "svelte";
   import { pushOut } from "$lib/mobile/motion";
   import SideChatFace from "$lib/SideChatFace.svelte";
+  import TalkSurface from "$lib/chat/talk/TalkSurface.svelte";
+  import { talk, showLegacyChat, bootRooms, closeActiveRoom } from "$lib/app/side-chat-rooms.svelte.js";
   import ChatHistory from "$lib/chat/ChatHistory.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
@@ -39,6 +41,7 @@
   const current = $derived(currentSideChat());
   const rows = $derived(sortSideChats(chats));
   const headDot = $derived<Dot>(sideChatsHeadDot());
+  const inRoom = $derived(!talk.legacy && !!talk.activeRoom);
 
   let clis = $state<AiCli[] | null>(null);
   const offered = $derived(clis ? sideChatOfferedClis(clis, settings.disabledAgents) : null);
@@ -47,9 +50,12 @@
   let listOpen = $state(false);
   let now = $state(Date.now());
 
-  onMount(() => {
-    // 뒤로 단추에 포커스 — 입력 칸이면 화면 키보드가 대화를 가린다 · Esc 가 이 덮개에서 받힌다
+  // 방에서 목록으로 돌아올 때도 화면 키보드를 띄우지 않고 다음 Esc를 받는다.
+  $effect(() => {
     backBtn?.focus({ preventScroll: true });
+  });
+
+  onMount(() => {
     void knownAiClis().then((list) => (clis = list));
     void joinListedSideChats();
     return () => setShownSideChat(null);
@@ -63,7 +69,7 @@
   });
 
   $effect(() => {
-    setShownSideChat(current ? current.id : null);
+    setShownSideChat(talk.legacy && current ? current.id : null);
   });
 
   $effect(() => {
@@ -154,10 +160,11 @@
   }
 
   function onkeydown(ev: KeyboardEvent) {
-    if (ev.key !== "Escape" || ev.isComposing) return;
+    if (ev.key !== "Escape" || ev.isComposing || ev.keyCode === 229) return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (listOpen) listOpen = false;
+    if (inRoom) closeActiveRoom();
+    else if (listOpen) listOpen = false;
     else closeMobileOverlay();
   }
 </script>
@@ -181,42 +188,55 @@
   data-mobile-chat
   {onkeydown}
 >
-  <header class="head">
-    <button
-      type="button"
-      class="round"
-      bind:this={backBtn}
-      title={t("app.mobile.picker.close")}
-      aria-label={t("app.mobile.picker.close")}
-      data-mobile-chat-back
-      onclick={closeMobileOverlay}><UiIcon name="chevron-left" size={20} /></button
-    >
-    <button
-      type="button"
-      class="title-btn"
-      aria-haspopup="listbox"
-      aria-expanded={listOpen}
-      title={t("app.chatDock.list")}
-      data-mobile-chat-list
-      onclick={() => (listOpen = !listOpen)}
-    >
-      {#if current}<span class="title-logo">{@render logo(current.cli, 18)}</span>{/if}
-      <span class="title">{current ? titleOf(current) : t("app.chatDock.title")}</span>
-      {@render dot(headDot)}
-      <UiIcon name="chevron-down" size={16} />
-    </button>
-    <button
-      type="button"
-      class="round"
-      title={t("app.chatDock.new")}
-      aria-label={t("app.chatDock.new")}
-      disabled={!offered || offered.length === 0}
-      data-mobile-chat-new
-      onclick={() => void createChat()}><UiIcon name="plus" size={20} /></button
-    >
-  </header>
+  {#if !inRoom}
+    <header class="head">
+      <button
+        type="button"
+        class="round"
+        bind:this={backBtn}
+        title={t("app.mobile.picker.close")}
+        aria-label={t("app.mobile.picker.close")}
+        data-mobile-chat-back
+        onclick={closeMobileOverlay}><UiIcon name="chevron-left" size={20} /></button
+      >
+      {#if !talk.legacy}
+        <strong>{t("app.talk.rooms")}</strong>
+        {@render dot(headDot)}
+      {:else}
+        {#if !talk.outdated}
+          <button class="btn btn-ghost btn-sm" onclick={() => { listOpen = false; showLegacyChat(false); }}>{t("app.talk.rooms")}</button>
+        {/if}
+        <button
+          type="button"
+          class="title-btn"
+          aria-haspopup="listbox"
+          aria-expanded={listOpen}
+          title={t("app.chatDock.list")}
+          data-mobile-chat-list
+          onclick={() => (listOpen = !listOpen)}
+        >
+          {#if current}<span class="title-logo">{@render logo(current.cli, 18)}</span>{/if}
+          <span class="title">{current ? titleOf(current) : t("app.chatDock.title")}</span>
+          {@render dot(headDot)}
+          <UiIcon name="chevron-down" size={16} />
+        </button>
+        <button
+          type="button"
+          class="round"
+          title={t("app.chatDock.new")}
+          aria-label={t("app.chatDock.new")}
+          disabled={!offered || offered.length === 0}
+          data-mobile-chat-new
+          onclick={() => void createChat()}><UiIcon name="plus" size={20} /></button
+        >
+      {/if}
+    </header>
+  {/if}
 
-  {#if listOpen}
+  {#if talk.outdated}
+    <button class="btn btn-ghost btn-sm outdated" onclick={() => void bootRooms()}>{talk.error} · {t("app.talk.retry")}</button>
+  {/if}
+  {#if talk.legacy && listOpen}
     <ChatHistory
       {rows}
       {current}
@@ -240,7 +260,9 @@
   {/if}
 
   <div class="body">
-    {#if current}
+    {#if !talk.legacy}
+      <TalkSurface visible phone closeOverlay={closeMobileOverlay} />
+    {:else if current}
       {@const c = current}
       {#key c.id}
         <SideChatFace
@@ -270,6 +292,7 @@
 </div>
 
 <style>
+  .outdated { white-space: normal; height: auto; padding: var(--space-2); }
   .mchat {
     position: fixed;
     top: 0;
@@ -300,8 +323,9 @@
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    height: 56px;
-    padding: 0 var(--space-2);
+    min-height: 48px;
+    padding: max(var(--space-2), env(safe-area-inset-top)) var(--space-2) var(--space-1);
+    border-bottom: 1px solid var(--line-faint);
   }
   .round {
     flex: 0 0 auto;

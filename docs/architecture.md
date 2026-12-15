@@ -43,7 +43,7 @@
   조율은 그 채팅 세대가 서버 표에서 산 Run 의 조정자로 묶였을 때만 `orchestration/tile.rs` · 요청마다 **필수 `runId` · `gen`**, `get_run` 만 생략 가능해 둘을 돌려준다 ·
   아니면 `not-coordinator`). **로컬 AI 타일(터미널 · 채팅 모양) · 감싸개 셸 타일은 13 + DB + 등록 요청 `request_mcp_server`**(읽기 · DB · 작업안 도구는 전역과 같은 판정 · 조율 도구 없음 — 불러도 모르는 도구 ·
   INSTRUCTIONS 에는 여러 워커에게 맡기는 일은 사람이 로컬 채팅 타일에서만 시작할 수 있다고 안내한다. 화면에서 쓰는 명령은 `/swarm`이고 타일 메뉴에는 [스웜으로 맡기기]가 있다 — 시험
-  `tile_token_cannot_open_or_coordinate`). 사이드 채팅은 읽기 일곱. **목록은 조정자가 돼도 바뀌지 않는다**(Codex 는 대화 중 목록 갱신을 받지 않는다 — `list_changed` 에
+  `tile_token_cannot_open_or_coordinate`). 사이드 채팅은 연결한 세션 읽기 일곱과 자기 방의 `read_room` · `list_linked_tiles` · `read_chat_tile_summary` · `propose_tile_dispatch`. **목록은 조정자가 돼도 바뀌지 않는다**(Codex 는 대화 중 목록 갱신을 받지 않는다 — `list_changed` 에
   기대지 않음). CLI 미리 허용(타일 도구 · 조율 도구 — Claude `--allowedTools` · Codex `approval_mode`)은 프로듀서 실행 재료(`server/producer/launch.rs` `preallowed`)에만 있다 —
   타일 autorun · 감싸개 셸 타일의 장식 파일 · 채팅 타일 실행 인자에는 없다(시험 `tile_autorun_has_no_coordination_preallow`).
   도구 노출 · 미리 허용 · 서버 판정은 **세 겹 별개**다(판정은 늘 서버 — `orchestration/start.rs` · `tile.rs`). 전역 토큰(`mcp.json`)의 목록은 바뀌지 않는다.
@@ -131,10 +131,15 @@ Claude 는 `turn.rs` 의 `initialize` · 지시 user 줄 · 제어 답, Codex �
 시한 · 최소 환경 허용 목록 — `orchestration/verify.rs` · `server/os.rs` 의 `verify_spawn`). 헤드리스 턴과 검증의 OS 몸은 `server/os.rs` 의 `spawn_in_job`
 하나 — **`SPAWN_LOCK` 아래**, 헤드리스 턴의 환경은 PTY 와 같은 공용 정화(`pty::scrub_env_names`)(시험 `server_spawns_only_turns_and_verify` ·
 `headless_spawn_holds_spawn_lock` · `headless_env_uses_tile_scrub` · `verify_command_only_from_the_human_start` · `verify_locked_after_first_verification`).
-③ **사이드 채팅 프로세스는 GUI 요청(사람 창(메인 PC 주 창 · 원격 웹 창 — 보조 창 제외) Tauri 명령 → 서버 op `side_chat_open` · `side_chat_send`)으로만 선다.** 셸 없는 CLI 하나 · 고정 인자 ·
-같은 `spawn_in_job` · 공용 정화. stdin 에 닿는 것은 **사람이 보낸 글(+앱 고정 연결 머리글 · 사람이 첨부한 그림 · 파일 — 서버가 앱 첨부 폴더 안의 실제 파일인지 · 하나 10 MB · 합쳐 8개로 다시 확인 · 그림 밖 파일은 서버가 **늘 그 채팅 자기 폴더**(`sidechat/<id>/attachments/` — 갈라 온 채팅도 사용자 저장소에는 쓰지 않는다 · 채팅을 지우면 함께 지워진다)에 사본을 두고 글 끝에 그 경로 줄(`Attached file: …` — 서버가 지은 고정 꼬리)을 붙인다 — 판 32. 갈라 온 Claude 채팅은 cwd 가 다른 폴더라 띄울 때 **그 첨부 폴더 하나의 읽기만** 더한다(`--add-dir` + `Read(//…/**)` — 쓰기 · 실행 · 다른 폴더 허용 없음))과 권한 결정 — 사람의 그 자리 결정, 또는 사람이 그 채팅에 정한 모드 · 허용 목록에 따라 서버가 대신 낸 허용**뿐 — MCP · 오케스트레이션 · AI 문자열에서
-stdin 으로 가는 길은 없다(`server/side_chat.rs` — 첫 보내기 때만 띄움 · 프로세스 몸은 공용 코어 `server/chat_proc/` · `Stdin::Pipe` 는 이 코어와 ① 의 쓰기형 작업자 턴뿐 · 시험 `side_chat_stdin_only_human` · `side_chat_env_uses_tile_scrub`). 그 MCP 는 프로세스 세대마다의 **채팅 토큰**(`chat_token.rs` — 세션 읽기 도구 일곱만 ·
-사람이 연결 칩으로 고른 세션들만(최대 8 — 연결을 바꾸는 길은 사람의 Tauri 명령 `side_chat_link` 하나) · 읽기 권한은 기존 그대로(연결된 타일마다 따로) · 판정은 호출마다 서버 · 값은 그 프로세스의 임시 `--mcp-config` · 환경에만 — 시험 `chat_token_never_reaches_frontend`). 외부 MCP 는 **사람이 설정에서 사이드 채팅에 고른 서버만**(세션 서버가 저장된 설정을 직접 읽는다 — op 에 목록 칸 없음 · 사용자 CLI 설정의 서버는 여전히 안 실림 · 비밀 값은 AI 타일과 같은 브로커 — 시험 `side_chat_ops_take_no_server_list`) — 외부 도구는 CLI 에 미리 허용하지 않아 늘 승인 요청이 오고 묻지 않기는 아래 권한 모드(Auto · 허용 목록의
+③ **사이드 채팅 프로세스는 사람 창의 글(`side_chat_send`) 또는 방 대화 · 연결한 로컬 타일 완료의 고정 깨움에서만 선다.**
+방을 만들 때는 CLI 를 띄우지 않는다. 방의 각 멤버는 자기 채팅 프로세스를 쓰며, `side_chat_room` 은 한 방에서 한 번에 한 턴씩 예약한다.
+`send_room_wake` 는 방 id · 순번 · 사유로 재구성한 안내와 일치하는 글만 넘긴다. 멤버는 `read_room` 으로 자기 방의 보드만 읽는다.
+타일 완료 안내는 검증한 타일 id · 종류 · 결과와 고정 지시만 더한다. 연결한 채팅 타일의 마지막 답은 메모리에서만 읽는다.
+전송 제안은 방 장부에서 승인 · 위임을 확인한 뒤 로컬 타일 전용 함수로 보낸다([전문 4](invariants.md#inv-4)).
+셸 없는 CLI 하나 · 고정 인자 ·
+같은 `spawn_in_job` · 공용 정화. 방 깨움 외에 stdin 에 닿는 것은 **사람이 보낸 글(+앱 고정 연결 머리글 · 사람이 첨부한 그림 · 파일 — 서버가 앱 첨부 폴더 안의 실제 파일인지 · 하나 10 MB · 합쳐 8개로 다시 확인 · 그림 밖 파일은 서버가 **늘 그 채팅 자기 폴더**(`sidechat/<id>/attachments/` — 갈라 온 채팅도 사용자 저장소에는 쓰지 않는다 · 채팅을 지우면 함께 지워진다)에 사본을 두고 글 끝에 그 경로 줄(`Attached file: …` — 서버가 지은 고정 꼬리)을 붙인다 — 판 32. 갈라 온 Claude 채팅은 cwd 가 다른 폴더라 띄울 때 **그 첨부 폴더 하나의 읽기만** 더한다(`--add-dir` + `Read(//…/**)` — 쓰기 · 실행 · 다른 폴더 허용 없음))과 권한 결정 — 사람의 그 자리 결정, 또는 사람이 그 채팅에 정한 모드 · 허용 목록에 따라 서버가 대신 낸 허용**뿐 — MCP · 오케스트레이션 · AI 문자열에서
+stdin 으로 가는 길은 없다(`server/side_chat.rs` — 첫 보내기 때만 띄움 · 프로세스 몸은 공용 코어 `server/chat_proc/` · `Stdin::Pipe` 는 이 코어와 ① 의 쓰기형 작업자 턴뿐 · 시험 `side_chat_stdin_only_human` · `side_chat_env_uses_tile_scrub`). 그 MCP 는 프로세스 세대마다의 **채팅 토큰**(`chat_token.rs` — 자기 방 도구 넷과 세션 읽기 도구 일곱 ·
+사람이 연결한 타일만(최대 8 — 일반 채팅 `side_chat_link` · 방 `side_chat_room_link_tiles`) · 읽기 권한은 기존 그대로(연결된 타일마다 따로) · 판정은 호출마다 서버 · 값은 그 프로세스의 임시 `--mcp-config` · 환경에만 — 시험 `chat_token_never_reaches_frontend`). 외부 MCP 는 **사람이 설정에서 사이드 채팅에 고른 서버만**(세션 서버가 저장된 설정을 직접 읽는다 — op 에 목록 칸 없음 · 사용자 CLI 설정의 서버는 여전히 안 실림 · 비밀 값은 AI 타일과 같은 브로커 — 시험 `side_chat_ops_take_no_server_list`) — 외부 도구는 CLI 에 미리 허용하지 않아 늘 승인 요청이 오고 묻지 않기는 아래 권한 모드(Auto · 허용 목록의
 `mcp:<서버>`)로만 — 알고 받은 한계: 연결 칩을 붙인 채팅에서 AI 가 읽은 터미널 내용이 그 서버로 나갈 수 있다. **권한 모드**(2026-11-20 — `side_chat/perm.rs`):
 채팅마다 `Manual`(기본 — 카드로 묻는다) · `Auto`(그 채팅의 권한 요청에 서버가 허용으로 답한다)와 허용 목록(Manual 의 [이 채팅에서 허용] — 종류 넷: 채팅 폴더 밖
 읽기 · 파일 바꾸기 · 샌드박스 밖 명령 · MCP 서버 하나 — **종류는 서버가 그 기다리는 요청에서 읽는다**). 저장은 채팅마다 `sidechat/.perm/<id>.json`(채팅 폴더 =
@@ -148,7 +153,7 @@ stdin 없음 · 턴 몸의 `serviceTierForTurn` 에만). 맥락 사용량 · CLI
 **셋째 CLI agy**(판 50 — 2026-12-02): 채팅 타일 ⑤ 와 같은 ACP 어댑터의 사이드 갈래(`Agy::side` — `[exe, "acp", "--process-per-session"]` · 실행 파일 `agy_cli::find`). 도구를 좁히는 인자가 없어
 띄울 때 모드를 `default` 로 고정한다(세우지 못하면 띄우지 않는다). 세션 열기 줄에 사이드 채팅 토큰의 Aynx 서버 · 사람이 사이드 채팅에 고른 외부 서버(채팅 타일과 같은 재료) ·
 agy 가 능력을 알렸을 때만 지침(`_meta.antigravity.systemPrompt.append` — 고정 지침 + 사람 지침 · Codex 와 같은 글 · 같은 상한)을 싣는다. 서버 쪽 고정 규칙 층(`side_chat/agy_side.rs` — 어댑터를 감싼다)이 모드와 무관하게
-실은 Aynx 서버의 읽기 일곱을 고정 허용(`permissionAuto{by: fixed}` — 장부에 카드가 서지 않는다)하고, 싣지 않은 MCP 서버 · 일곱 밖 · 읽기/검색(`read` · `search`) 밖의 비-MCP 도구는 고정 거절(알림 `denied-by-policy` · Auto 여도)한다.
+실은 Aynx 서버의 사이드 채팅 도구 목록을 고정 허용(`permissionAuto{by: fixed}` — 장부에 카드가 서지 않는다)하고, 싣지 않은 MCP 서버 · 목록 밖 · 읽기/검색(`read` · `search`) 밖의 비-MCP 도구는 고정 거절(알림 `denied-by-policy` · Auto 여도)한다.
 카드가 되는 채팅 폴더 밖 읽기/검색 · 셸 · 편집 · 고른 외부 도구에는 위의 모드 · 허용 목록이 같은 코드 · 같은 op 로 적용된다(12-02 사용자 결정) — agy 에는 CLI 쪽 제한이 없어 Auto 는 그 채팅의 넷을 모두 허용한다.
 갈라 오기 · 기록된 폴더에서 잇기 · 압축 · MCP 상태 · 속도 · 설정 읽기는 없고 자기 대화 잇기(`session/resume`)는 된다. 프로듀서 · 오케스트레이션에는 오르지 않는다.
 ④ **프로듀서 채팅 프로세스**(프로듀서 채팅 잎 — 타일 안 · 사이드 채팅과 같은 프로세스 코어 `server/chat_proc/` 위의 별도 레지스트리
@@ -187,17 +192,17 @@ Run 확정 · 첫 말(목표) → **그 뒤에** 출발 타일 항목을 닫는�
 `producer_slow_receiver_alone` · `producer_two_windows_one_decision`) ·
 앱은 토큰 · 볼트 값을 사건 · 스냅숏에 구조적으로 싣지 않는다.
 ⑤ **채팅 모양 AI 타일 프로세스는 GUI 요청(사람 창 — 주 창 · 보조 창 · 원격 웹 창 — Tauri 명령 → `chat_tile_open` 으로 세우고, 띄우는 것은 보내기 `chat_tile_send` 와
-사람이 누른 되감기 미리 보기 `chat_tile_rewind{dryRun}` · 검토 `chat_tile_review` · 목표 정하기 · 이어 하기 `chat_tile_goal{set|resume}`(같은 대화 · 사용자 글 없음), 그리고 메신저 다리의 넣기(짝지은 사람의 글 — 보내기와 같은 몸 `send_text` · 이어 갈 대화가 있는 쉬는 항목만 · 전문 4)로만 선다.**
+사람이 누른 되감기 미리 보기 `chat_tile_rewind{dryRun}` · 검토 `chat_tile_review` · 목표 정하기 · 이어 하기 `chat_tile_goal{set|resume}`(같은 대화 · 사용자 글 없음), 그리고 메신저 다리의 넣기 · 방에서 승인하거나 위임한 글(같은 몸 `send_text` · 이어 갈 대화가 있는 쉬는 로컬 타일만 · 전문 4)로만 선다.**
 셸 없는 CLI 하나 · `spawn_in_job` · 공용 정화. **사용자 설정 · 지침 · 도구 · 사용자 MCP 그대로**(사이드 채팅의 제한 인자 없음 · 권한 모드 인자는 사람이 그 타일 칩에서 고른 값 · 새 타일이 물려받은 사람의 마지막 값(CLI 별 · 세션 서버가 쥔다 — 원격 창도 같은 값 · 계획은 물려받지 않는다)을 띄울 때만 — Codex 의 협업 모드 · 권한(`fullAccess` 포함)도 그 타일의 사람 Tauri 명령에서만 · 자동 검토는 CLI 자신이 하고 서버는 승인 답을 짓지 않는다 · 전문 4 · Codex 는 채팅 타일 악수만 `experimentalApi` ·
 Claude 는 파일 체크포인트 환경 `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1` 하나를 더 싣는다 — 사본은 CLI 자신의 `~/.claude/file-history` ·
 Claude 는 앱 첨부 자리 하나를 `--add-dir` 로도 싣는다 — 사람이 첨부한 파일의 읽기에 카드가 뜨지 않게(터미널 AI 타일에 끌어 놓은 파일과 30일 보관을 함께 쓰는 폴더 ·
 작업 폴더가 하나 더해지는 것이라 그 안에서는 편집도 작업 폴더와 같은 대접 · 못 만들면 싣지 않는다)) · cwd = 타일 폴더 ·
 stdin 에는 사람 글(창의 보내기 — +사람이 첨부한 그림 · 파일 — 서버가 앱 첨부 폴더 안의 실제 파일인지 · 하나 10 MB · 합쳐 8개로 다시 확인 ·
-파일은 **사본을 두지 않고** 그 첨부 폴더의 경로 줄(`Attached file: …` — 서버가 지은 고정 꼬리)만 붙인다 · 사용자 저장소에는 쓰지 않는다 · 판 39 · 또는 메신저 다리의 글 — 첨부 · 스킬 · `/` 명령 없음) · 사람 결정(창의 카드 · 다리의 허용 · 거절) ·
+파일은 **사본을 두지 않고** 그 첨부 폴더의 경로 줄(`Attached file: …` — 서버가 지은 고정 꼬리)만 붙인다 · 사용자 저장소에는 쓰지 않는다 · 판 39 · 또는 메신저 다리의 글 — 첨부 · 스킬 · `/` 명령 없음) · 방에서 승인하거나 위임한 글(첨부 · 스킬 · `/` 명령 없음) · 사람 결정(창의 카드 · 다리의 허용 · 거절) ·
 사람 제어(창만)만 닿는다. 창의 보내기는 턴 중에도 받는다(판 46) — 도는 턴에는 끼워 넣고(Claude 는 같은 사람 줄 + `uuid` · 읽힘은 `--replay-user-messages` 의
 그 `uuid` 재생 · Codex 는 `turn/steer`) · 끼워 넣을 수 없는 턴(Claude 압축 · Codex 검토 · 압축)에는 **서버가 그 글을 쥐었다가** 턴이 끝나면 보낸 순서로 넘긴다(사람이
 쥔 글을 취소할 수 있다 `chat_tile_cancel_held`). 쥔 글 · CLI 가 받지 않은 글(Codex 끊기에 버려짐 · 그 사이 턴이 끝남)도 사람이 보낸 그 몸 그대로 한 번이고, 사람 글을 쓰는
-문지기는 `queue::deliver` 하나다. 턴 중의 `/` 글 · 다리의 넣기는 지금처럼 쉬는 때만. 압축은 사람 op 하나(`chat_tile_compact` — 띄우지 않는다 · 턴 중에는 거절) · 맥락 사용량은 받기만 한다.
+문지기는 `queue::deliver` 하나다. `/` 글 · 다리의 넣기 · 방의 타일 전송은 쉬는 때만. 압축은 사람 op 하나(`chat_tile_compact` — 띄우지 않는다 · 턴 중에는 거절) · 맥락 사용량은 받기만 한다.
 되감기는 사람 op 하나(`chat_tile_rewind` — 미리 보기 뒤에만 실행 · 턴 중 · 권한 대기 중에는 거절 · 실행은 띄우지 않는다)이고 CLI 자신의 되감기만 쓴다.
 검토(Codex `review/start` — 같은 대화 안 · 사람이 대상을 고른다 · 앱은 git 을 부르지 않는다) · 목표(Codex `thread/goal/*` — `origin:"user"` 는 사람 op 에서만 ·
 한도는 고정 값 다섯 중 하나) · 속도 등급(턴 몸의 `serviceTierForTurn` — 사용자 config 에 쓰지 않는다 · 띄우지 않는다) ·

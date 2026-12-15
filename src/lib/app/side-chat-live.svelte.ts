@@ -470,6 +470,12 @@ export async function interruptSideChat(id: string): Promise<void> {
   }
 }
 
+/** 방 멤버는 일반 채팅 사건을 내지 않는다. 방의 pending 스냅숏에 찍힌 세대에만 답한다.
+ * 서버가 방 멤버에게 허용한 일반 채팅 명령은 side_chat_decide 하나다. */
+export function decideMemberPermission(chatId: string, epoch: number, requestId: string, decision: Decision, remember: boolean) {
+  return sideChatDecide(chatId, epoch, requestId, decision, null, remember && decision === "allow");
+}
+
 /** 사람의 그 자리 권한 결정 — `remember` 의 종류는 서버가 기다리는 요청에서 읽는다 */
 export async function decideSideChat(id: string, requestId: string, decision: Decision, remember = false): Promise<void> {
   try {

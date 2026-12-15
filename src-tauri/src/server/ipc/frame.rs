@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 61;
+pub(crate) const PROTOCOL_MAX: u32 = 62;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -180,6 +180,8 @@ pub(crate) const CHAT_TILE_TASK_OUTPUT_PROTOCOL: u32 = 60;
 
 /// 앨범 공용 보드와 사람 글쓰기 op. 옛 서버에는 글쓰기를 보내지 않는다.
 pub(crate) const ALBUM_BOARD_PROTOCOL: u32 = 61;
+/// 사이드 채팅 방 · 캐릭터별 턴 · 보드 읽기.
+pub(crate) const SIDE_CHAT_ASSISTANT_PROTOCOL: u32 = 62;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -391,6 +393,10 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         // 관찰 임대를 갱신하지만 세션 · 파일 · 권한은 바꾸지 않는다.
         "resource_snapshot" => Some(Grade::Read),
         // 사이드 채팅 · 프로듀서 채팅의 권한 결정 · 권한 모드도 승인 등급 프레임이 아니다 — 작업안 승인과 다른 길.
+        "side_chat_room_list" | "side_chat_room_get" => Some(Grade::Read),
+        "side_chat_room_create" | "side_chat_room_update" | "side_chat_room_delete" | "side_chat_room_send"
+        | "side_chat_room_stop" | "side_chat_room_mark_read" | "side_chat_room_link_tiles" | "side_chat_room_set_tile_summary"
+        | "side_chat_room_set_tile_delegation" | "side_chat_room_dispatch_decide" => Some(Grade::Write),
         "side_chat_attach" | "side_chat_list" => Some(Grade::Read),
         "side_chat_open" | "side_chat_send" | "side_chat_interrupt" | "side_chat_set_model" | "side_chat_set_effort"
         | "side_chat_decide" | "side_chat_close" | "side_chat_link" => Some(Grade::Write),

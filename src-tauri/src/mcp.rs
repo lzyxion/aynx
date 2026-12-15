@@ -51,4 +51,4 @@ pub(crate) use state::*;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_chat;
+pub(crate) mod tests_chat;

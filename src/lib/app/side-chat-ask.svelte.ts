@@ -1,3 +1,4 @@
+import { showLegacyChat } from "$lib/app/side-chat-rooms.svelte.js";
 import { showNotice } from "$lib/app/notice";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { currentWindowLabel, tileCode } from "$lib/context";
@@ -29,6 +30,7 @@ export function sideChatWindow(): boolean {
 }
 
 export function openSideChatHere(): void {
+  showLegacyChat(true);
   if (isRemote && mobileLayout()) openMobileChat();
   else openChatDockAt("chat");
 }

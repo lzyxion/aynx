@@ -1,3 +1,4 @@
+import { roomsHeadDot } from "$lib/app/side-chat-rooms.svelte.js";
 import { deleteSideChat, sideChats } from "$lib/app/side-chats.svelte.js";
 import { closeSideChatLive, joinLiveSideChats, sideChatDot } from "$lib/app/side-chat-live.svelte.js";
 import { mostUrgentDot, targetOf, type Dot } from "$lib/chat/chat-presentation";
@@ -19,7 +20,7 @@ export function joinListedSideChats(): Promise<void> {
 }
 
 export function sideChatsHeadDot(): Dot {
-  return mostUrgentDot(sideChats().map((c) => sideChatDot(c.id)));
+  return mostUrgentDot([roomsHeadDot(), ...sideChats().map((c) => sideChatDot(c.id))]);
 }
 
 /**

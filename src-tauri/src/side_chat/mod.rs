@@ -1,10 +1,10 @@
 //! 사이드 채팅 — 채팅 사이드 독의 백엔드. 어댑터([`claude`] · [`codex`] · [`agy`])는 순수하다 — 프로세스를 띄우지 않고 파일 · 환경을 읽지 않는다
 //! (docs/log/2026-10-23-side-chat-v2-design.md).
 //!
-//! **stdin 에 닿는 것은 사람이 보낸 글과 사람의 권한 결정뿐**(→ docs/invariants.md 전문 4) — 어댑터가 스스로 짓는 줄은 악수 · CLI 가 물은 것에 대한
+//! **stdin 에 닿는 입력은 사람 글 · 결정과 서버의 고정 방 깨움뿐**(→ docs/invariants.md 전문 4) — 어댑터가 스스로 짓는 줄은 악수 · CLI 가 물은 것에 대한
 //! 고정 답(모르는 요청 거절 · 대화형 도구 거절) · 채팅 타일의 목록 읽기(Codex `skills/list` — 악수 끝 한 번) · 사람이 연 MCP 상태 읽기의 다음 쪽
 //! (Codex `mcpServerStatus/list`) · agy 의 악수 · 세션 열기/잇기(서버가 준 Aynx 세션 서버 · 외부 서버 · 사이드 채팅 지침을 싣는다) · 띄울 때의 모델 · 강도 · 모드 지정(사람이 고른 · 물려받은 값 ·
-//! 사이드 채팅은 늘 `default`) · 모르는 요청 거절 · 끊기 때 대기 카드의 `cancelled` 답 · agy 사이드 채팅의 고정 규칙 둘([`agy_side`] — Aynx 읽기 일곱 허용 ·
+//! 사이드 채팅은 늘 `default`) · 모르는 요청 거절 · 끊기 때 대기 카드의 `cancelled` 답 · agy 사이드 채팅의 고정 규칙 둘([`agy_side`] — Aynx 읽기 목록 허용 ·
 //! 싣지 않은 서버 · 파일 읽기/검색 밖 비-MCP 도구 거절)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일 · 사이드 채팅은 더해
 //! 사람이 부른 압축 [`Adapter::encode_compact`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`] · 모델 메뉴의 설정 읽기 [`Adapter::encode_cli_settings`] ·
 //! 속도 등급 [`Adapter::encode_set_tier`](stdin 없음), 채팅 타일은 또 사람의 칩
@@ -16,6 +16,8 @@
 //! 그 앞에서 [`agy_side`] 의 고정 규칙 둘이 모드와 무관하게 허용 · 거절한다).
 //! 사람이 그 글에 붙인 그림(첨부 자리 안의 파일만 · 서버가 본다)도 그 사람 글의 일부로 같은 줄에 든다.
 
+pub(crate) mod personas;
+pub(crate) mod room;
 pub mod store;
 
 #[cfg_attr(not(test), allow(dead_code))]

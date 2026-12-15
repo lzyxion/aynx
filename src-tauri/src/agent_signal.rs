@@ -1,7 +1,7 @@
 //! 에이전트 훅 신호 — 에이전트 CLI(Claude Code · Codex · agy)의 훅이 턴 시작 · 도구 · 입력 대기 · 턴 끝을 한 줄로 알려 오는 길 (docs/log/2026-09-24-agent-hook-signals.md).
 //! 설치기는 `crate::agent_hooks`.
 //!
-//! MCP 도구가 아니다 — 같은 문지기를 지나는 다른 경로(`POST /agent-signal`)이고, 에이전트 상태 표 갱신과 UI 신호 하나뿐이라 작업안 · 세션 · 승인 어떤 상태도 바꾸지 않는다.
+//! `POST /agent-signal` 은 상태 표와 UI 를 갱신한다. 로컬 타일 완료는 연결한 방에 고정 표지로만 알린다.
 //! 받은 것은 로그 · 파일에 남기지 않는다. 소켓은 세션 서버 프로세스의 신호 전용 포트이고, GUI 는 파이프 op(`crate::server::signals`)로만 이 표에 닿는다.
 //!
 //! ## 신호 전용 토큰 — 원격 셸에 MCP 토큰을 두지 않는다
@@ -57,6 +57,7 @@ pub(crate) enum SignalEvent {
     ToolDone,
     Waiting,
     Stop,
+    Failed,
     SubagentStart,
     SubagentStop,
     SessionEnd,
@@ -73,6 +74,7 @@ impl SignalEvent {
             "tool-done" => Some(Self::ToolDone),
             "waiting" => Some(Self::Waiting),
             "stop" => Some(Self::Stop),
+            "failed" => Some(Self::Failed),
             "subagent-start" => Some(Self::SubagentStart),
             "subagent-stop" => Some(Self::SubagentStop),
             "session-end" => Some(Self::SessionEnd),
@@ -89,6 +91,7 @@ impl SignalEvent {
             Self::ToolDone => "tool-done",
             Self::Waiting => "waiting",
             Self::Stop => "stop",
+            Self::Failed => "failed",
             Self::SubagentStart => "subagent-start",
             Self::SubagentStop => "subagent-stop",
             Self::SessionEnd => "session-end",
@@ -370,13 +373,14 @@ mod tests {
     use crate::tile_env::STREAM_MAX_CHARS;
 
     #[test]
-    fn parses_the_seven_events() {
+    fn parses_signal_events() {
         for (name, ev) in [
             ("start", SignalEvent::Start),
             ("tool", SignalEvent::Tool),
             ("tool-done", SignalEvent::ToolDone),
             ("waiting", SignalEvent::Waiting),
             ("stop", SignalEvent::Stop),
+            ("failed", SignalEvent::Failed),
             ("subagent-start", SignalEvent::SubagentStart),
             ("subagent-stop", SignalEvent::SubagentStop),
             ("session-end", SignalEvent::SessionEnd),

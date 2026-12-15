@@ -81,7 +81,8 @@ pub async fn side_chats_save(app: tauri::AppHandle, json: String, base_rev: u64)
 #[tauri::command]
 pub async fn side_chat_dir(id: String) -> Result<String, String> {
     let root = root().ok_or_else(missing_dir)?;
-    let dir = chat_dir(&root, &id).ok_or_else(|| tr!(ko: "사이드 채팅 id 가 올바르지 않습니다", en: "Invalid side chat id"))?;
+    let dir = chat_dir(&root, &id).filter(|_| !reserved(&id))
+        .ok_or_else(|| tr!(ko: "사이드 채팅 id 가 올바르지 않습니다", en: "Invalid side chat id"))?;
     tauri::async_runtime::spawn_blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         dir.to_str()
@@ -100,15 +101,26 @@ pub async fn side_chat_remove(id: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+pub(crate) fn reserved(id: &str) -> bool {
+    id.eq_ignore_ascii_case("rooms") || super::room::member_id_reserved(id)
+}
+
 fn remove_chat_dir(root: &Path, id: &str) -> Result<(), String> {
+    if reserved(id) {
+        return Err(tr!(ko: "예약된 폴더입니다.", en: "This folder is reserved."));
+    }
     let dir = chat_dir(root, id).ok_or_else(|| tr!(ko: "사이드 채팅 id 가 올바르지 않습니다", en: "Invalid side chat id"))?;
     super::perm::remove(root, id);
-    let meta = match std::fs::symlink_metadata(&dir) {
+    remove_plain_dir(&dir)
+}
+
+pub(super) fn remove_plain_dir(dir: &Path) -> Result<(), String> {
+    let meta = match std::fs::symlink_metadata(dir) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.to_string()),
     };
-    if !meta.is_dir() || has_link(&dir)? {
+    if !meta.is_dir() || has_link(dir)? {
         let path = dir.display();
         return Err(tr!(
             ko: "사이드 채팅 폴더에 링크(심볼릭 · 정션)가 있거나 폴더가 아니라 지우지 않았습니다: {path}",
@@ -116,13 +128,27 @@ fn remove_chat_dir(root: &Path, id: &str) -> Result<(), String> {
             path = path
         ));
     }
-    std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
 
 /// 링크는 따라가지 않는다(`symlink_metadata` — Windows 정션도 링크로 본다).
+/// Windows 정션도 포함한다. is_symlink 만으로는 모든 재분석 지점을 잡지 못한다.
+pub(super) fn is_link(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
 fn has_link(path: &Path) -> Result<bool, String> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() {
+    if is_link(&meta) {
         return Ok(true);
     }
     if !meta.is_dir() {

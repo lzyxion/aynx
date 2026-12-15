@@ -21,6 +21,7 @@ export const SETTINGS_SECTIONS = [
   { id: "templates", labelKey: "settings.nav.templates", icon: "layout" },
 
   { id: "ai", labelKey: "settings.nav.ai", icon: "ai", dividerBefore: true },
+  { id: "personas", labelKey: "settings.nav.personas", icon: "user" },
   { id: "artists", labelKey: "settings.nav.artists", icon: "orchestra" },
   { id: "mcp", labelKey: "settings.nav.mcp", icon: "mcp" },
   { id: "instructions", labelKey: "settings.nav.instructions", icon: "file-text" },
@@ -145,6 +146,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("ai", "settings.ai.agent.enabled.label", agentAnchor("agy", "enabled"), "settings.ai.agent.agy"),
   row("ai", "settings.ai.hooks.label", agentAnchor("agy", "hooks"), "settings.ai.agent.agy"),
   row("ai", "settings.ai.args.label", agentAnchor("agy", "args"), "settings.ai.agent.agy"),
+
+  row("personas", "settings.personas.new", "persona-create"),
 
   // MCP
   row("mcp", "settings.ai.external.list.subhead", "ai-mcp-servers"),

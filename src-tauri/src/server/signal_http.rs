@@ -115,6 +115,14 @@ fn handle(mut request: tiny_http::Request, emit: &Emit) {
     // 요청마다 스레드라 방송 순서는 섞일 수 있다 — 창이 표가 매긴 seq 로 가른다
     let at = crate::agent_signal::now_ms();
     super::tile_permission::forward_signal(&sig, at, emit);
+    use crate::agent_signal::SignalEvent;
+    if matches!(sig.event, SignalEvent::Stop | SignalEvent::Failed)
+        && matches!(crate::session_core::core().live_resource(&sig.stream), Some((crate::session_core::Kind::Local, _, _)))
+    {
+        let id = sig.stream.clone();
+        let status = if sig.event == SignalEvent::Failed { "failed" } else { "done" };
+        super::side_chat_room::queue_tile_completed(id, crate::side_chat::room::LinkedTileKind::Terminal, status);
+    }
     // 같은 셸에서 다음 CLI 가 Codex 질문 대기를 물려받지 않게 함께 걷는다
     if matches!(sig.event, crate::agent_signal::SignalEvent::Interrupt | crate::agent_signal::SignalEvent::SessionEnd) {
         super::tile_permission::interrupted(&sig.stream);

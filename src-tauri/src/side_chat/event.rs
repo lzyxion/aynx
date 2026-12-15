@@ -98,7 +98,7 @@ pub(crate) enum ResolvedBy {
     Auto,
     /// 사람이 그 채팅에서 허용한 종류(허용 목록)라 세션 서버가 허용으로 답했다.
     Remembered,
-    /// agy 사이드 채팅의 고정 허용(Aynx 읽기 일곱) — 모드 · 허용 목록과 무관하다. `side_chat::agy_side` 만 쓴다.
+    /// agy 사이드 채팅의 고정 허용(Aynx 읽기 목록) — 모드 · 허용 목록과 무관하다. `side_chat::agy_side` 만 쓴다.
     Fixed,
 }
 

@@ -551,10 +551,21 @@ async fn serve_conn(stream: BoxStream, peer: Peer, shared: Arc<Shared>) {
             {
                 Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "side chat ops need protocol 21"))
             }
-            Routed::Session(body) if super::side_chat::is_side_chat_op(&op) => {
+            Routed::Session(_) if super::side_chat_room::is_room_op(&op)
+                && negotiated.is_some_and(|p| p < frame::SIDE_CHAT_ASSISTANT_PROTOCOL) =>
+            {
+                Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "room ops need protocol 62"))
+            }
+            Routed::Session(body) if super::side_chat::is_side_chat_op(&op) || super::side_chat_room::is_room_op(&op) => {
                 let tx = out_tx.clone();
                 tokio::spawn(async move {
-                    let r = tokio::task::spawn_blocking(move || super::side_chat::handle(&op, body, conn))
+                    let r = tokio::task::spawn_blocking(move || {
+                        if super::side_chat_room::is_room_op(&op) {
+                            super::side_chat_room::handle(&op, body, conn)
+                        } else {
+                            super::side_chat::handle(&op, body, conn)
+                        }
+                    })
                         .await
                         .unwrap_or_else(|_| Err(WireError::new(super::side_chat::SIDE_CHAT, "side chat task failed")));
                     let _ = tx.send(to_frame(id, r));

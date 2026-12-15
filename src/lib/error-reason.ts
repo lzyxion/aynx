@@ -207,6 +207,7 @@ export type ErrorReason =
   | "image-type"
   /** `chats.json` 이 다른 창에서 바뀌어 쓰지 않았다 — `app/side-chats` 가 다시 읽고 이 창의 바뀜을 다시 얹어 저장한다 */
   | "stale-list"
+  | "already-has-personas"
   /** 메신저 다리(`server/messenger_bridge_proxy.rs`) */
   | "bad-token"
   | "unreachable"
@@ -388,6 +389,7 @@ export const REASONS: readonly ErrorReason[] = [
   "image-not-file",
   "image-type",
   "stale-list",
+  "already-has-personas",
   "bad-token",
   "unreachable",
   "no-pending",

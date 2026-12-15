@@ -160,6 +160,7 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
             }
         }
         // 몸에 대화 본문이 있어 방송하지 않는다 — 통로를 건 창에만.
+        n if n == super::side_chat_room::ROOM_EVENT => super::side_chat_proxy::on_room_event(app, body),
         n if n == super::side_chat::EVENT => super::side_chat_proxy::on_event(app, body),
         // 같은 까닭으로 방송하지 않는다.
         n if n == super::producer::EVENT => super::producer_proxy::on_event(app, body),

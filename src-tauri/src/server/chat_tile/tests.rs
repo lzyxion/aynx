@@ -63,7 +63,7 @@ fn sources_under(dir: &str) -> Vec<(String, String)> {
 }
 
 /// 띄우기는 공용 코어의 `chat_proc::start` 하나이고, 그것을 부르는 곳은 [`super::spawn`] 하나, 그것은 [`super::start_ready`] 에서만 · 그것은 보내기 몸
-/// [`super::send_text`](창의 `chat_tile_send` · 메신저 다리의 `bridge_send`) · 되감기 **미리 보기** 갈래 · 검토 · 목표 **정하기 · 이어 하기** 갈래에서만 부른다
+/// [`super::send_text`](창 · 메신저 다리 · 방의 전송 카드) · 되감기 **미리 보기** 갈래 · 검토 · 목표 **정하기 · 이어 하기** 갈래에서만 부른다
 /// (되감기 실행 · 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기 · 다리의 목록 읽기는 띄우지 않는다).
 #[test]
 fn chat_tile_spawns_only_from_the_send_op() {
@@ -77,8 +77,13 @@ fn chat_tile_spawns_only_from_the_send_op() {
     assert_eq!(src.matches("start_ready(&chat, st)?").count(), 3, "검토 · 목표 · 되감기 미리 보기");
     assert!(body_of(&src, "fn send_text<").contains("let mut st = start_ready(chat, st)?;"), "보내기 몸");
     assert!(body_of(&src, "fn op_review(").contains("let mut st = start_ready(&chat, st)?;"));
-    // 보내기 몸을 부르는 곳은 창의 보내기 · 다리의 넣기 둘
-    assert_eq!(src.matches("send_text(&chat, st, ").count(), 2);
+    assert_eq!(src.matches("send_text(&chat, st, ").count(), 3);
+    let assistant = body_of(&src, "pub(crate) fn assistant_send(");
+    assert!(assistant.contains("send_text(&chat, st, epoch, text, &[], &[], &[], &client_id)"));
+    assert!(assistant.contains("format!(\"sc-{}\", &hex[..32])"));
+    assert!(assistant.find("slash_text(text)").unwrap() < assistant.find("lock(&chat.st)").unwrap());
+    let gate = assistant.find("chat_gate(true, &bridge_view(&chat, &st), false)").unwrap();
+    assert!(assistant.find("lock(&chat.st)").unwrap() < gate && gate < assistant.find("send_text(").unwrap());
     assert!(body_of(&src, "fn op_send(").contains("send_text(&chat, st, b.epoch, &b.text, &images, &files, &b.skills, &b.client_id)?"));
     assert!(body_of(&src, "pub(crate) fn bridge_send(").contains("send_text(&chat, st, epoch, text, &[], &[], &[], &client_id)"));
     assert!(!body_of(&src, "fn op_send(").contains("start_ready("));
@@ -121,7 +126,7 @@ fn chat_tile_spawns_only_from_the_send_op() {
     }
 }
 
-/// stdin 에는 사람 글 · 사람 결정 · 사람 제어만 — 줄을 짓는 곳은 사람 op 일곱이고, 서버가 권한 요청에 대신 답하는 길은 없다.
+/// 사람 글 · 승인 또는 위임한 방의 글 외에 결정과 제어는 사람만 한다. 서버가 권한 요청에 대신 답하는 길은 없다.
 /// 세션 op `write`(PTY)를 부르지 않고 MCP · 오케스트레이션은 이 표를 모른다. 메신저 다리가 아는 것은 창구 넷(시험 `bridge_chat_tile_upper_bound`).
 #[test]
 fn chat_tile_stdin_only_human() {
@@ -1196,7 +1201,8 @@ fn chat_tile_bridge_surface() {
     let send = body_of(&src, "pub(crate) fn bridge_send(");
     let (lock_at, gate_at, send_at) = (send.find("let st = lock(&chat.st);").unwrap(), send.find("chat_gate(").unwrap(), send.find("send_text(").unwrap());
     assert!(send.find("slash_text(text)").unwrap() < lock_at && lock_at < gate_at && gate_at < send_at);
-    assert_eq!(code.matches("chat_gate(").count(), 1);
+    assert_eq!(code.matches("chat_gate(").count(), 3);
+    assert!(body_of(&src, "fn send_text<").contains("chat_gate(true, &bridge_view(chat, &st), false)"));
     // 사건 재료에 도구 출력 · 권한 입력 · 사람 글은 없다 — 턴의 마지막 모델 글은 `shape` 가 꼬리에서 뗀 것뿐
     let note = body_of(&src, "fn bridge_note(");
     for bad in ["input", "detail", "title", "Said", "output", "message"] {
@@ -2769,6 +2775,7 @@ mod live {
         };
         // 새 대화의 첫 말은 PC 에서 — 띄우지 않는다
         assert_eq!(send(0, "hi", true).await.unwrap(), Err(Refusal::NotReady));
+        assert!(super::super::assistant_send(&chat, "hi").is_err());
         assert!(!root.join(".run").exists(), "거절은 띄우지 않는다");
         let e1 = a.ok(Grade::Write, "chat_tile_send", json!({ "chat": chat, "epoch": 0, "text": "hello", "clientId": "c1" })).await["epoch"].as_u64().unwrap();
         a.until(&chat, |e| t(e) == "turnEnded").await;
@@ -2798,6 +2805,8 @@ mod live {
         let perm = a.until(&chat, |e| t(e) == "permission").await;
         let req = perm.last().unwrap()["ev"]["requestId"].as_str().unwrap().to_string();
         assert_eq!(send(e1, "more", true).await.unwrap(), Err(Refusal::Asking), "카드가 먼저");
+        assert!(super::super::assistant_send(&chat, "blocked").is_err());
+        assert_eq!(super::super::assistant_summary(&chat).unwrap().status, "permission");
 
         // 다리의 카드 답 — 도구 권한 카드에 [허용] → 사람 결정(`by: human`) · 둘째 누름은 "이미" · 옛 세대는 거절
         let resolve = |epoch: u64, rid: &str, allow: bool| {

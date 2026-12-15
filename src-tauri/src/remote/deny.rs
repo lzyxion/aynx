@@ -96,6 +96,7 @@ pub(crate) const HOME_ONLY: &[&str] = &[
 
 /// 마스터가 없으면 그대로 통과.
 pub(crate) const REAUTH: &[&str] = &[
+    "side_chat_room_set_tile_delegation", "side_chat_room_dispatch_decide",
     // 앨범 시작 · 구성 넓힘 — Run 은 사람의 채팅 타일 `/album`(`producer_tile_album`)으로만 열린다.
     "producer_tile_album", "orchestration_album_widen",
     // 작업자 Claude 의 범위 밖 동작을 허용하거나 앨범에 기억한다 — 앨범 넓히기와 같은 급.
@@ -268,6 +269,12 @@ pub(crate) const ALLOW: &[&str] = &[
     // "셸에 치기" 등급이다(docs/log/2026-11-01-remote-side-chat.md). 사건 본문은 그 채팅을 보는 창의 통로에만 간다.
     "side_chats_load", "side_chats_save", "side_chat_dir", "side_chat_remove",
     "side_chat_instructions_load", "side_chat_instructions_save",
+    // 캐릭터는 권한 없는 프로필이다.
+    "side_chat_personas_list", "side_chat_persona_set", "side_chat_persona_remove", "side_chat_personas_seed",
+    "side_chat_room_list", "side_chat_room_get", "side_chat_room_create",
+    "side_chat_room_update", "side_chat_room_delete", "side_chat_room_send",
+    "side_chat_room_stop", "side_chat_room_mark_read", "side_chat_room_listen",
+    "side_chat_room_link_tiles", "side_chat_room_set_tile_summary",
     "side_chat_open", "side_chat_send", "side_chat_interrupt", "side_chat_set_model", "side_chat_set_effort", "side_chat_decide",
     "side_chat_close", "side_chat_attach", "side_chat_list", "side_chat_subscribe", "side_chat_link",
     // 표시 전용 · 몸은 id · 번호뿐.
@@ -378,6 +385,8 @@ pub(crate) fn command_label(cmd: &str) -> String {
         "messenger_bot_pair" => tr!(ko: "메신저 연결 요청 허용 · 거절", en: "allowing or denying a messenger pairing"),
         "messenger_bot_unpair" => tr!(ko: "메신저 연결 끊기", en: "unpairing a messenger"),
         "messenger_replace_bot_with_webhook" => tr!(ko: "메신저 봇을 웹훅으로 바꾸기", en: "switching a messenger bot to a webhook"),
+        "side_chat_room_set_tile_delegation" => tr!(ko: "연결한 타일의 자동 전송 위임 변경", en: "changing automatic dispatch for a linked tile"),
+        "side_chat_room_dispatch_decide" => tr!(ko: "연결한 타일로 전송 결정", en: "deciding a linked tile dispatch"),
         "side_chats_load" => tr!(ko: "사이드 채팅 목록 읽기", en: "reading the side chats"),
         "side_chats_save" => tr!(ko: "사이드 채팅 목록 저장", en: "saving the side chats"),
         "side_chat_dir" => tr!(ko: "사이드 채팅 폴더 만들기", en: "creating a side chat folder"),
@@ -625,10 +634,15 @@ mod tests {
             assert_eq!(class_of(c), Class::HomeOnly, "{c}");
         }
         assert_ne!(command_label("alert_labels_publish"), "alert_labels_publish");
-        // 사이드 채팅은 전부 ALLOW(`side_chat_decide` 도 재확인 없음).
+        for c in ["side_chat_room_set_tile_delegation", "side_chat_room_dispatch_decide"] {
+            assert_eq!(class_of(c), Class::Reauth, "{c}");
+        }
+        // 일반 권한 답과 연결 · 요약은 재확인 없음.
         for c in [
+            "side_chat_room_link_tiles", "side_chat_room_set_tile_summary",
             "side_chats_load", "side_chats_save", "side_chat_dir", "side_chat_remove",
             "side_chat_instructions_load", "side_chat_instructions_save",
+            "side_chat_personas_list", "side_chat_persona_set", "side_chat_persona_remove", "side_chat_personas_seed",
             "side_chat_open", "side_chat_send", "side_chat_interrupt", "side_chat_set_model", "side_chat_set_effort",
             "side_chat_decide", "side_chat_close", "side_chat_attach", "side_chat_list", "side_chat_subscribe", "side_chat_link",
             "side_chat_seen", "side_chat_set_perm_mode", "side_chat_forget_allow",

@@ -1,0 +1,41 @@
+/* 설정의 스웜 워커와 사이드 채팅 캐릭터 편집기 */
+.settings-view .profile-section {
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 var(--space-3); }
+  .acts .btn { gap: 4px; }
+  .new-profile { margin-bottom: var(--space-2); }
+  & .slist.accordion { gap: 6px; }
+  .avatar-lead { flex: 0 0 auto; display: inline-flex; border-radius: 50%; }
+  & .slist-panel { opacity: 1; padding: 2px 12px 12px; }
+  .editor { display: flex; flex-direction: column; gap: 9px; padding: 14px; border-radius: var(--radius-surface-inner); background: var(--slist-face); }
+  .ident { display: flex; align-items: center; gap: 12px; }
+  .fr { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; font-size: var(--t-sm); }
+  .fr > span:first-child { font-size: var(--t-xs); color: var(--fg-3); }
+  .ident .fr.name { flex: 1; grid-template-columns: auto minmax(0, 1fr); }
+  .face { position: relative; flex: 0 0 auto; }
+  .pencil { position: absolute; right: -4px; bottom: -4px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--surface-raised-solid, var(--bg-panel)); background: var(--control-sel-bg); color: var(--control-sel-fg); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+  .icon-pop { position: absolute; left: 0; top: calc(100% + 10px); z-index: 5; display: flex; flex-wrap: wrap; width: max-content; max-width: min(300px, 80vw); max-height: 200px; overflow-y: auto; gap: 6px; padding: 8px; border-radius: var(--radius-surface); background: var(--glass-float, var(--surface-raised-solid)); backdrop-filter: var(--glass-filter-raised, none); box-shadow: var(--shadow-raised); }
+  .icon { padding: 3px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; display: flex; }
+  .icon.chosen { box-shadow: 0 0 0 2px var(--accent); }
+  .pencil:focus-visible, .icon:focus-visible, .opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .value, .editor input.value { box-sizing: border-box; width: 100%; height: var(--field-height); padding: 0 var(--space-3); background: var(--field-bg, var(--surface-field)); color: var(--fg-1); border: 1px solid transparent; border-radius: var(--field-radius); font: inherit; font-size: var(--t-sm); outline: none; box-shadow: var(--glass-ctl-edge, none); }
+  .value:focus-visible, .editor input.value:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  textarea.value { height: auto; min-height: 56px; padding: 8px 10px; border-radius: var(--field-radius-multi); resize: vertical; line-height: 1.5; }
+  .seg { display: inline-flex; justify-self: start; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 999px; background: var(--field-bg, var(--surface-field)); }
+  .opt { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--control-fg); font: inherit; font-size: var(--t-xs); cursor: pointer; white-space: nowrap; }
+  .opt.with-face { padding: 0 10px 0 3px; }
+  .opt:hover:not(:disabled) { background: var(--control-ghost-hover); color: var(--fg-1); }
+  .opt[aria-pressed="true"] { background: var(--control-sel-bg); color: var(--control-sel-fg); }
+  .opt:disabled { cursor: default; }
+  .opt:disabled:not([aria-pressed="true"]) { opacity: 0.5; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, auto); gap: 8px; min-width: 0; }
+  .error { margin: 0; color: var(--err); font-size: var(--t-sm); overflow-wrap: anywhere; }
+  .ok { margin: 0; color: var(--ok); font-size: var(--t-sm); }
+  footer { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+  .spacer { flex: 1; }
+  .danger { color: var(--err); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @container (max-width: 560px) {
+    .fr { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .pair { grid-template-columns: minmax(0, 1fr); }
+  }
+}

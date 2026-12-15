@@ -29,6 +29,7 @@ const CONFIG_FILES: &[(&str, &str)] = &[
     ("tab-templates.json", "templates"),
     ("theme-profiles.json", "appearance"),
     ("snippets.json", "keys"),
+    ("assistant-personas.toml", "instructions"),
     ("orchestration-artists.toml", "artists"),
 ];
 
@@ -115,6 +116,7 @@ pub(crate) const ROOT_FILES: &[(&str, Option<&str>, &str)] = &[
     ("terminal-themes/<id>.json", Some("appearance"), "가져온 터미널 테마"),
     ("snippets.json", Some("keys"), "스니펫"),
     ("instructions/<이름>.md", Some("instructions"), "에이전트 지침 라이브러리"),
+    ("assistant-personas.toml", Some("instructions"), "사이드 채팅 캐릭터 — 권한 없는 프로필"),
     ("orchestration-artists.toml", Some("artists"), "아티스트 — 권한 없는 프로필"),
     ("~/.aynx/delegation.toml [[target]] · [[database]]", Some("ai"), "AI 권한(신원 스냅샷 그대로) — [[repo]] 는 뺀다"),
     ("~/.ssh/config 구체 Host 블록", Some("hosts"), "Host 블록 원문만 — 키 파일은 담지 않음"),

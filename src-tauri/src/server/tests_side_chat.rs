@@ -60,7 +60,7 @@ fn sources() -> Vec<(String, String)> {
 }
 
 /// 설계 2절 — 사이드 채팅의 생성은 공용 코어의 `os::spawn_in_job(…, Stdin::Pipe)` **하나**(`chat_proc::start` — 단계 1 에 이 파일에서
-/// 옮겨 감)이고, 그것을 부르는 곳은 이 파일의 [`spawn`] 하나, [`spawn`] 은 op `side_chat_send` 의 몸(`op_send`)에서만 부른다(게으른 띄우기 —
+/// 옮겨 감)이고, 그것을 부르는 곳은 이 파일의 [`spawn`] 하나, [`spawn`] 은 사람 글 · 방 깨움의 `start_ready` 에서만 부른다(게으른 띄우기 —
 /// `open` · 부팅은 안 띄운다). stdin 파이프를 여는 곳도 코어뿐이다.
 #[test]
 fn side_chat_spawns_only_from_the_send_op() {
@@ -88,8 +88,12 @@ fn side_chat_spawns_only_from_the_send_op() {
         starts,
         vec!["src/server/chat_tile/mod.rs".to_string(), "src/server/producer/mod.rs".to_string(), "src/server/side_chat.rs".to_string()]
     );
-    assert_eq!(SRC.matches("spawn(&chat, &mut st)").count(), 1, "띄우기를 부르는 곳은 하나");
-    assert!(body_of(SRC, "fn op_send(").contains("spawn(&chat, &mut st)?"));
+    assert_eq!(SRC.matches("spawn(chat, &mut st)").count(), 1, "띄우기를 부르는 곳은 하나");
+    assert!(body_of(SRC, "fn start_ready<").contains("spawn(chat, &mut st)?"));
+    assert_eq!(SRC.matches("start_ready(&chat, st)?").count(), 2);
+    for f in ["fn op_send(", "fn send_room_wake("] {
+        assert!(body_of(SRC, f).contains("start_ready(&chat, st)?"));
+    }
     assert!(SRC.contains("\"side_chat_send\" => op_send(body(b)?)"));
     for (name, src) in std::iter::once(("src/server/side_chat.rs", SRC)).chain(CORE) {
         for bad in ["std::process::Command", "Command::new", "spawn_shell", "spawn_program"] {
@@ -118,7 +122,35 @@ fn side_chat_spawns_only_from_the_send_op() {
 /// 부르지 않고, 사이드 채팅 op 이름 · 서버 모듈을 알지 못한다.
 #[test]
 fn side_chat_stdin_only_human() {
-    assert_eq!(SRC.matches(".encode_user(").count(), 1);
+    assert_eq!(SRC.matches(".encode_user(").count(), 2);
+    let wake = body_of(SRC, "fn send_room_wake(");
+    let write = wake.find(".encode_user(wake, &[], None)").unwrap();
+    for check in ["wake.starts_with(\"[aynx-room-turn \")", "wake.starts_with(\"[aynx-tile-done \")",
+                  "wake != room::room_turn_wake(room_id, seq, reason.clone())", "st.room_turn != Some((seq, reason))"] {
+        assert!(wake.find(check).unwrap() < write);
+    }
+    let rooms = include_str!("side_chat_room.rs");
+    assert_eq!(rooms.matches("side_chat::send_room_wake(").count(), 1);
+    assert!(rooms.contains("let wake = room_turn_wake(&id, seq, reason);"));
+    assert!(rooms.contains("side_chat::send_room_wake(&chat, &wake)"));
+    assert_eq!(SRC.matches("crate::chat_token::SIDE_CHAT_TOOLS").count(), 2);
+    assert!(include_str!("../mcp/chat_read.rs").contains("use crate::chat_token::SIDE_CHAT_TOOLS as TOOLS;"));
+    let proxy = include_str!("side_chat_proxy.rs");
+    for command in ["side_chat_room_list",
+                    "side_chat_room_get",
+                    "side_chat_room_create",
+                    "side_chat_room_update",
+                    "side_chat_room_delete",
+                    "side_chat_room_send",
+                    "side_chat_room_stop",
+                    "side_chat_room_mark_read",
+                    "side_chat_room_link_tiles",
+                    "side_chat_room_set_tile_summary",
+                    "side_chat_room_set_tile_delegation",
+                    "side_chat_room_dispatch_decide",
+                    "side_chat_room_listen"] {
+        assert!(body_of(proxy, &format!("pub async fn {command}(")).contains("room_caller(&webview)?"));
+    }
     let send = body_of(SRC, "fn op_send(");
     assert!(send.contains(".encode_user(&text, &images, b.client_id.as_deref())"));
     // (2026-10-24) 사람이 그 글에 붙인 그림도 사람 글의 일부 — 이 몸의 몸 칸(`b.images` — 입력 칸 칩)에서만, 서버가 첨부 자리 안의 그림
@@ -187,7 +219,7 @@ fn side_chat_stdin_only_human() {
     // 강도 · 결정)뿐이다. 코어 안에서 stdin 에 줄을 넣는 곳은 `apply`(걸음의 줄)와 띄울 때의 악수 둘뿐이고, 코어는 어댑터의 `encode_*` 를
     // 부르지 않는다(아래 훑기 — 코어 폴더는 빼지 않는다).
     // (판 48) 사람이 부른 압축 · 사람이 연 MCP 상태 · 설정 읽기도 그 op 몸에서만 — 서버는 스스로 압축하거나 읽지 않는다. 속도 등급은 stdin 을 짓지 않는다.
-    assert_eq!(SRC.matches("chat_proc::apply(").count(), 9, "사람의 op 여덟 + 서버가 대신 낸 허용 하나");
+    assert_eq!(SRC.matches("chat_proc::apply(").count(), 10, "사람의 op 여덟 + 서버가 대신 낸 허용 하나 + 방 깨움 하나");
     assert!(body_of(SRC, "fn policy_answer(").contains("chat_proc::apply(chat, st, step)"));
     for f in ["fn op_send(", "fn op_interrupt(", "fn op_set_model(", "fn op_set_effort(", "fn op_decide(", "fn op_compact(", "fn op_mcp_status(", "fn op_cli_settings("] {
         assert_eq!(body_of(SRC, f).matches("chat_proc::apply(&*chat, &mut st, step)").count(), 1, "{f}");
@@ -236,9 +268,18 @@ fn side_chat_stdin_only_human() {
         ] {
             assert!(!src.contains(bad), "{name} 가 {bad} 를 부른다");
         }
-        // (5단계) 연결을 바꾸는 것은 op `side_chat_link` 하나 — MCP · 오케스트레이션 · GUI 어디서도 표를 직접 바꾸지 않는다.
+        // 일반 채팅의 연결 칩과 방의 서버 장부만 연결을 바꾼다.
+        if name != "src/server/side_chat_room.rs" {
+            assert!(!src.contains("send_room_wake("), "{name} 가 방 깨움을 보낸다");
+        }
         if name != "src/chat_token.rs" {
-            assert!(!src.contains("chat_token::set_links(") && !src.contains("chat_token::issue("), "{name} 가 연결 · 채팅 토큰을 바꾼다");
+            assert!(!src.contains("chat_token::set_room(") && !src.contains("chat_token::issue("), "{name} 가 채팅 토큰을 바꾼다");
+            if name == "src/server/side_chat_room.rs" {
+                assert_eq!(src.matches("chat_token::set_links(").count(), 1);
+                assert!(body_of(&src, "fn sync_links(").contains("chat_token::set_links("));
+            } else {
+                assert!(!src.contains("chat_token::set_links("), "{name} 가 연결을 바꾼다");
+            }
         }
         let mcp_or_orch = name.starts_with("src/mcp/")
             || name == "src/mcp.rs"
@@ -381,7 +422,8 @@ fn side_chat_instructions_always_carry_search_guide() {
     use crate::side_chat::{fixed_guide, ANSWER_GUIDE, SEARCH_GUIDE};
     let ins = body_of(SRC, "fn instructions(");
     assert!(ins.contains("turn::instructions_text(&crate::side_chat::fixed_guide(), None, &docs)"));
-    assert!(SRC.contains("let append = Some(spot.write(\"instructions.md\", &instructions(&root))"));
+    assert!(SRC.contains("let guide = character.unwrap_or_else(|| instructions(&root));"));
+    assert!(SRC.contains("let append = Some(spot.write(\"instructions.md\", &guide)"));
     let body = crate::orchestration::turn::instructions_text(&fixed_guide(), None, &[("Global CLAUDE.md", "G")]).unwrap();
     assert!(body.starts_with(ANSWER_GUIDE) && body.ends_with("G\n\n"), "{body}");
     let (a, s) = (body.find("Answering (Aynx side chat):").unwrap(), body.find("Web search (Aynx side chat):").unwrap());
@@ -426,6 +468,15 @@ fn side_chat_person_instructions_from_file_for_both_clis() {
 #[test]
 fn side_chat_ops_have_grades() {
     use super::ipc::{frame, Grade};
+    for op in [
+        "side_chat_room_list", "side_chat_room_get", "side_chat_room_create", "side_chat_room_update",
+        "side_chat_room_delete", "side_chat_room_send", "side_chat_room_stop", "side_chat_room_mark_read",
+        "side_chat_room_link_tiles", "side_chat_room_set_tile_summary", "side_chat_room_set_tile_delegation", "side_chat_room_dispatch_decide",
+    ] {
+        let grade = if matches!(op, "side_chat_room_list" | "side_chat_room_get") { Grade::Read } else { Grade::Write };
+        assert_eq!(frame::required_grade(op), Some(grade));
+        assert!(super::side_chat_room::is_room_op(op));
+    }
     for op in ["side_chat_attach", "side_chat_list"] {
         assert_eq!(frame::required_grade(op), Some(Grade::Read), "{op}");
         assert!(super::side_chat::is_side_chat_op(op));
@@ -539,6 +590,10 @@ fn run_fake() -> i32 {
                 let id = v["request_id"].as_str().unwrap_or("");
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 emit(&[&CLAUDE_SETTINGS.lines().next().unwrap_or("").replace("\"RID\"", &format!("\"{id}\""))]);
+            }
+            // 방 요약은 권한 카드를 요청하는 두 번째 턴 견본과 별개다.
+            (Some("user"), _) if v["message"]["content"].as_str().is_some_and(|s| s.starts_with("[aynx-tile-done ")) => {
+                emit(&fix[1..=11]);
             }
             (Some("user"), _) => {
                 turn += 1;
@@ -1343,6 +1398,243 @@ mod live {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn side_chat_room_round_and_read_scope() {
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("room");
+        let log = root.join("stdin.log");
+        use super::super::{hub, side_chat_room};
+        let (events, mut rx) = tokio::sync::broadcast::channel(64);
+        let port = 53812;
+        hub::install(events, Some(port), std::sync::Arc::new(crate::vault::Vault::new(Some(root.join("vault")))), None);
+        side_chat::conn_opened(99);
+        let op = |op, body| side_chat_room::handle(op, body, 99).unwrap();
+        let path = root.join("personas.toml");
+        std::fs::write(&path, r#"
+[[persona]]
+id = "p-00000001"
+name = "Ann"
+icon = "claude"
+cli = "claude"
+persona = "Check assumptions"
+[[persona]]
+id = "p-00000002"
+name = "Bob"
+icon = "claude"
+cli = "claude"
+"#).unwrap();
+        *crate::side_chat::personas::TEST_FILE.lock().unwrap() = Some(path);
+        side_chat::set_fake_for_test(Some(FakeCli {
+            exe: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+            args: [FAKE_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect(),
+            env: vec![(FAKE_ENV.into(), "1".into()), (STDIN_LOG_ENV.into(), log.to_string_lossy().into_owned())],
+            root: root.clone(), mcp_port: Some(port), conv_roots: Vec::new(),
+        }));
+        side_chat::set_fake_servers_for_test(Some(vec![]));
+        let created = op("side_chat_room_create", json!({
+            "personaIds":["p-00000001","p-00000002"],"title":"Test room",
+            "autoDiscuss":{"enabled":true,"maxRounds":2}
+        }));
+        let id = created["room"]["id"].as_str().unwrap();
+        let chat = created["room"]["members"][0]["chatId"].as_str().unwrap();
+        let get = json!({"roomId":id,"window":"main"});
+        assert!(op("side_chat_room_get", get.clone())["messages"].as_array().unwrap().is_empty());
+        assert!(!root.join(".run").exists());
+        side_chat::conn_opened(100);
+        op("side_chat_room_get", json!({"roomId":id,"window":"remote-dev1-2"}));
+        side_chat::detach_window("remote-dev1-2");
+        side_chat_room::handle("side_chat_room_get", json!({"roomId":id,"window":"remote-dev2-1"}), 100).unwrap();
+        side_chat::conn_gone(100);
+        op("side_chat_room_send", json!({"roomId":id,"text":"PRIVATE @Ann"}));
+        let snapshot = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let r = op("side_chat_room_get", get.clone());
+                if r["round"]["stopped"] == true { break r; }
+                assert!(!r["memberStatuses"].to_string().contains("error"), "{r}");
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        }).await.unwrap();
+        assert_eq!(snapshot["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(snapshot["room"]["unreadCount"], 2);
+        assert_eq!(snapshot["messages"][1]["sender"]["name"], "Ann");
+        assert_eq!(snapshot["messages"][2]["sender"]["name"], "Bob");
+        let (event, payload) = rx.try_recv().unwrap();
+        assert_eq!(event, side_chat_room::ROOM_EVENT);
+        assert_eq!(payload["roomId"], id);
+        assert_eq!(payload["windows"], json!(["main"]));
+        let lines = user_lines(&log);
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|s| s.starts_with("[aynx-room-turn ") && !s.contains("PRIVATE")));
+        assert!(lines[1].contains("reason=discuss"));
+        for bad in ["raw", "[aynx-tile-done raw]", &format!("{}\nraw", lines[0])] {
+            assert!(side_chat::send_room_wake(chat, bad).is_err());
+        }
+        let epoch = snapshot["memberStatuses"]["p-00000001"]["epoch"].as_u64().unwrap();
+        assert!(side_chat::handle("side_chat_send",json!({"chat":chat,"epoch":epoch,"text":"raw"}),99).unwrap_err().message.contains("wrong-chat-kind"));
+        let dir = root.join(".run").join(format!("{chat}-{epoch}"));
+        let instructions = std::fs::read_to_string(dir.join("instructions.md")).unwrap();
+        assert!(instructions.contains("Check assumptions") && instructions.contains("@Bob") && instructions.contains("read_room"));
+        let cfg:Value = serde_json::from_slice(&std::fs::read(dir.join("mcp.json")).unwrap()).unwrap();
+        let tok = cfg["mcpServers"][crate::instance::mcp_name(crate::instance::DEV)]["headers"]["Authorization"]
+            .as_str().unwrap().strip_prefix("Bearer ").unwrap();
+        let auth = crate::chat_token::authenticate(Some(&format!("Bearer {tok}")));
+        assert!(matches!(auth, Some(crate::chat_token::Auth::Chat { chat: ref c, kind: crate::chat_token::ChatKind::Side, .. }) if c==chat));
+        let caller = crate::orchestration::Caller::SideChat { chat:chat.to_owned() };
+        let (err, result) = crate::mcp::tests_chat::call(&caller, "read_room", json!({"roomId":"rm-fake","afterSeq":1,"limit":1}));
+        assert!(!err, "{result}");
+        let result:Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(result["roomId"], id);
+        assert_eq!(result["messages"], json!([snapshot["messages"][1]]));
+        check_room_tiles(&root, &log, &created["room"], &caller).await;
+        assert_eq!(op("side_chat_room_mark_read", get.clone())["room"]["unreadCount"],0);
+        op("side_chat_room_update", json!({"roomId":id,"personaIds":["p-00000002"]}));
+        assert!(crate::chat_token::room_of(chat).is_none());
+        op("side_chat_room_send", json!({"roomId":id,"text":"again"}));
+        assert_eq!(op("side_chat_room_stop", get.clone())["round"]["stopped"],true);
+        op("side_chat_room_delete", get);
+        assert_eq!(op("side_chat_room_list", json!({}))["rooms"],json!([]));
+        assert!(!root.join("rooms").join(id).exists());
+        side_chat::conn_gone(99);
+        side_chat::set_fake_for_test(None);
+        side_chat::set_fake_servers_for_test(None);
+        *crate::side_chat::personas::TEST_FILE.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // 방과 타일에 각각 가짜 CLI 를 세운다. 보드 · 실제 stdin 양쪽에서 승인 경계와 고정 깨움을 확인한다.
+    async fn check_room_tiles(root: &std::path::Path, log: &std::path::Path, room: &Value, caller: &crate::orchestration::Caller) {
+        use super::super::{chat_tile, side_chat_room};
+        use crate::side_chat::room::LinkedTileKind;
+        let id = room["id"].as_str().unwrap();
+        let tile = "ct-room-integration";
+        let terminal = "test-terminal";
+        let op = |op, body| side_chat_room::handle(op, body, 99).unwrap();
+        let board = || op("side_chat_room_get", json!({"roomId":id,"window":"main"}))["messages"].clone();
+        let call = |name, args| {
+            let (err, text) = crate::mcp::tests_chat::call(caller, name, args);
+            assert!(!err, "{text}");
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        let denied = |name, args, reason: &str| {
+            let (err, text) = crate::mcp::tests_chat::call(caller, name, args);
+            assert!(err && text.contains(reason), "{text}");
+        };
+        let propose = || call("propose_tile_dispatch", json!({"tileId":tile, "title":"Task", "prompt":"original", "reason":"test"}));
+        denied("read_chat_tile_summary", json!({"tileId":tile}), "not-linked");
+        denied("propose_tile_dispatch", json!({"tileId":tile,"title":"ok","prompt":"test"}), "not-linked");
+        let links = json!({"roomId":id,"tiles":[
+            {"kind":"chat","tileId":tile,"name":"PRIVATE @Bob","autoDispatch":true,"autoSummarize":false},
+            {"kind":"chat","tileId":tile,"name":"duplicate"},
+            {"kind":"terminal","tileId":terminal,"name":"Shell"}
+        ]});
+        op("side_chat_room_link_tiles", links.clone());
+        for m in room["members"].as_array().unwrap() {
+            assert_eq!(crate::chat_token::links_of(m["chatId"].as_str().unwrap()), [terminal]);
+        }
+        let list = call("list_linked_tiles", json!({"roomId":"rm-other"}));
+        assert_eq!(list["roomId"], id);
+        assert_eq!(list["tiles"].as_array().unwrap().len(), 2);
+        assert_eq!(list["tiles"][0]["autoDispatch"], false);
+        assert_eq!(list["tiles"][0]["autoSummarize"], true);
+        denied("read_chat_tile_summary", json!({"tileId":terminal}), "not-the-linked-session");
+        denied("propose_tile_dispatch", json!({"tileId":"elsewhere","title":"ok","prompt":"test"}), "not-the-linked-session");
+        denied("propose_tile_dispatch", json!({"tileId":tile,"title":"ok","prompt":" /goal"}), "invalid-prompt");
+        for (title, reason) in [(" ".into(), "".into()), ("x".repeat(121), "".into()), ("ok".into(), "x".repeat(501))] {
+            denied("propose_tile_dispatch", json!({"tileId":tile,"title":title,"prompt":"ok","reason":reason}), "invalid title");
+        }
+
+        let stdin = root.join("tile-stdin.log");
+        chat_tile::tile_fake_for_test(root, "claude", vec![(STDIN_LOG_ENV.into(), stdin.to_string_lossy().into_owned())]);
+        let cwd = root.to_string_lossy().replace('\\', "/");
+        chat_tile::handle("chat_tile_open", json!({"chat":tile,"cli":"claude","model":"","mode":{"kind":"fresh","cwd":cwd},"window":"main"}), 99).unwrap();
+        chat_tile::handle("chat_tile_send", json!({"chat":tile,"epoch":0,"text":"PRIVATE input","clientId":"first"}), 99).unwrap();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while board().as_array().unwrap().len() < 5 {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        }).await.unwrap();
+        let messages = board();
+        let marker = &messages[3];
+        assert_eq!(marker["kind"], "tileSummary");
+        assert_eq!(marker["sender"]["kind"], "system");
+        assert_eq!(marker["tileRef"]["status"], "done");
+        assert_eq!(messages[4]["sender"]["name"], "Ann");
+        let lines = user_lines(log);
+        assert!(lines[2].starts_with(&format!("[aynx-tile-done room={id} seq=4 tile={tile} kind=chat status=done]")));
+        assert!(lines[2].contains("read_chat_tile_summary") && !lines[2].contains("PRIVATE") && !lines[2].contains("ok"));
+        assert_eq!(call("read_chat_tile_summary", json!({"tileId":tile})),
+            json!({"tileId":tile,"cli":"claude","status":"idle","lastTurnText":"ok"}));
+
+        let summary_off = json!({"roomId":id,"tileId":tile,"kind":"chat","enabled":false});
+        op("side_chat_room_set_tile_summary", summary_off);
+        side_chat_room::on_tile_completed(tile.into(), LinkedTileKind::Chat, "failed");
+        assert_eq!(board(), messages);
+        let pending = propose();
+        assert_eq!(pending["status"], "pending");
+        assert_eq!(pending["autoSent"], false);
+        assert!(pending["proposalId"].as_str().unwrap().starts_with("dp-"));
+        let card = &board()[5];
+        assert_eq!(card["kind"], "dispatchCard");
+        assert_eq!(card["dispatch"]["id"], pending["proposalId"]);
+        let decide = |p: &Value, decision, edit: Option<&str>| side_chat_room::handle("side_chat_room_dispatch_decide",
+            json!({"roomId":id,"proposalId":p["proposalId"],"decision":decision,"editedPrompt":edit}), 99);
+        let rejected = decide(&pending, "reject", None).unwrap();
+        assert_eq!(rejected["message"]["dispatch"]["status"], "rejected");
+        assert!(rejected["message"]["dispatch"]["decidedAt"].is_number());
+        assert!(decide(&pending, "send", None).unwrap_err().message.contains("[unknown-proposal]"));
+        assert_eq!(user_lines(&stdin), ["PRIVATE input"]);
+        let p = propose();
+        assert!(decide(&p, "send", Some("/goal")).is_err());
+        let sent = decide(&p, "send", Some("edited")).unwrap();
+        assert_eq!(sent["message"]["dispatch"]["status"], "approved");
+        assert_eq!(board()[6]["dispatch"]["prompt"], "edited");
+        let wait = |n| {
+            let stdin = &stdin;
+            tokio::time::timeout(Duration::from_secs(10), async move {
+                while user_lines(stdin).len() < n || chat_tile::assistant_summary(tile).unwrap().status != "idle" {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+        };
+        wait(2).await.unwrap();
+        let delegate = |tile, kind| op("side_chat_room_set_tile_delegation", json!({"roomId":id,"tileId":tile,"kind":kind,"enabled":true}));
+        delegate(tile, "chat");
+        op("side_chat_room_link_tiles", links.clone());
+        let auto = propose();
+        assert_eq!(auto["status"], "autoSent");
+        assert_eq!(auto["autoSent"], true);
+        wait(3).await.unwrap();
+        assert_eq!(user_lines(&stdin), ["PRIVATE input", "edited", "original"]);
+        assert_eq!(board()[7]["dispatch"]["status"], "autoSent");
+        let pending_terminal = call("propose_tile_dispatch", json!({"tileId":terminal,"title":"Task","prompt":"ignored"}));
+        let failed = decide(&pending_terminal, "send", None).unwrap();
+        assert_eq!(failed["message"]["dispatch"]["status"], "failed");
+        assert_eq!(failed["message"]["dispatch"]["error"], "[dispatch-unsupported-tile]");
+        delegate(terminal, "terminal");
+        let failed = call("propose_tile_dispatch", json!({"tileId":terminal,"title":"Task","prompt":"ignored"}));
+        assert_eq!(failed["status"], "failed");
+        assert_eq!(failed["error"], "[dispatch-unsupported-tile]");
+        op("side_chat_room_link_tiles", json!({"roomId":id,"tiles":[]}));
+        op("side_chat_room_link_tiles", links);
+        let reset = call("list_linked_tiles", json!({}));
+        assert!(reset["tiles"].as_array().unwrap().iter().all(|l| l["autoDispatch"] == false && l["autoSummarize"] == true));
+        side_chat::detach_window("main");
+        op("side_chat_room_mark_read", json!({"roomId":id}));
+        side_chat_room::on_tile_completed(terminal.into(), LinkedTileKind::Terminal, "failed");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while board().as_array().unwrap().len() < 12 {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
+        assert_eq!(board()[10]["tileRef"]["status"], "failed");
+        assert_eq!(op("side_chat_room_list", json!({}))["rooms"][0]["room"]["unreadCount"], 2);
+        let lines = user_lines(log);
+        assert!(lines[3].contains("kind=terminal status=failed]") && lines[3].contains("get_last_command or get_scrollback"));
+        chat_tile::handle("chat_tile_close", json!({"chat":tile}), 99).unwrap();
+        chat_tile::set_fake_for_test(None);
+        chat_tile::set_enabled_for_test(None);
+    }
+
     /// MCP `tools/call` — `(isError, 결과 글)`.
     async fn mcp_call(port: u16, token: &str, name: &str, args: Value) -> (bool, String) {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
@@ -1365,7 +1657,7 @@ mod live {
 
     /// 5단계 — **채팅 MCP 토큰 · 연결 칩**(가짜 CLI · 실제 `/mcp`): 띄울 때 그 세대의 토큰이 임시 `--mcp-config`(Aynx 서버 + 사람이 사이드
     /// 채팅에 고른 외부 서버만 — 2026-10-25 · 볼트가 잠겨 비밀 값을 못 준비한 서버는 빼고 `mcp-locked`)에만 들고 →
-    /// 목록은 세션 읽기 일곱(작업안 · DB · 조율 없음) → 연결 없으면 `not-linked` → `side_chat_link` 는 서버 거울의 창 타일만(`bad-link` — 하나라도
+    /// 목록은 방 도구 넷과 세션 읽기 일곱(작업안 · DB · 조율 없음) → 연결 없으면 `not-linked` → `side_chat_link` 는 서버 거울의 창 타일만(`bad-link` — 하나라도
     /// 아니면 아무것도 바꾸지 않음) · 상한(`too-many-links`) · 연결된 세션들만(다른 id · `sessions` 는 `not-the-linked-session` · `list_sessions` 는
     /// 읽을 수 있는 연결) · 읽기 허용이 꺼진 타일은 그것만 `not-readable` → 연결이 바뀐 뒤 첫 글에만 앱 고정 머리글 → 닫으면 토큰 폐기(401) ·
     /// 임시 파일 지움 · 연결도 잊음. 전역 토큰의 판정은 그대로.
@@ -1450,7 +1742,7 @@ mod live {
         assert_eq!(tok.len(), 64);
         assert_ne!(tok, global);
 
-        // ── 목록 = 세션 읽기 일곱(늘 같다) · 전역 토큰은 그대로 13 ──
+        // ── 목록 = 방 보드와 세션 읽기 일곱(늘 같다) · 전역 토큰은 그대로 13 ──
         let names = |body: &str| -> Vec<String> {
             let v: Value = serde_json::from_str(body).unwrap();
             v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
@@ -1458,7 +1750,7 @@ mod live {
         let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }).to_string();
         let (st, body) = post_mcp(port, &tok, list.clone()).await;
         assert!(st.starts_with("HTTP/1.1 200"), "{st}");
-        assert_eq!(names(&body), crate::chat_token::READ_TOOLS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(names(&body), crate::chat_token::SIDE_CHAT_TOOLS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         let (_, body) = post_mcp(port, &global, list).await;
         // DB 도구(뒷면이 있으면 늘 일곱 — 2026-11-09)는 빼고 센다
         let global_names: Vec<String> = names(&body).into_iter().filter(|n| !crate::mcp::db::is_db_tool(n)).collect();

@@ -14,6 +14,13 @@ export interface ArtistProfile {
 }
 export type ArtistInput = Omit<ArtistProfile, "id"> & { id?: string };
 
+/** 워커와 사이드 채팅 캐릭터가 같은 그림 목록을 쓴다. codex는 gpt 그림의 별칭이다. */
+export const ARTIST_ICONS = ["claude", "codex", "gpt", "gemini", "grok"] as const;
+
+export function profileIconChoices(avatars: readonly { id: string }[] = []): string[] {
+  return [...ARTIST_ICONS, ...avatars.map((a) => `user:${a.id.slice("user-".length)}`)];
+}
+
 export function blankArtist(): ArtistInput {
   return { name: "", icon: cliDefaultIcon("claude"), cli: "claude", kind: "write", model: "", effort: "", instructions: "" };
 }

@@ -1,0 +1,113 @@
+.talk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  color: var(--fg-1);
+  font-size: var(--t-sm);
+  overflow: hidden;
+}
+.talk .bar, .talk .actions, .talk .line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.talk .bar { padding: var(--space-2) var(--space-3); flex: none; }
+.talk .actions { justify-content: flex-end; flex-wrap: wrap; }
+.talk .cut {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.talk .grow { flex: 1; min-width: 0; }
+.talk .muted { color: var(--fg-3); font-size: var(--t-xs); }
+.talk .plain {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.talk .icon {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--fg-2);
+}
+.talk .icon:hover, .talk .hover:hover { background: var(--m3-surface-container-high); }
+.talk .menu-input { margin: 0; height: var(--talk-target, 32px); }
+.talk .slist-pill, .talk .perm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  font-weight: var(--fw-regular);
+  white-space: nowrap;
+  padding: 2px 7px;
+  color: var(--fg-2);
+}
+.talk .slist-pill { background: var(--m3-surface-container-highest); }
+.talk .perm-badge { border: 1px solid var(--line); }
+.talk .pip {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--line);
+}
+.talk .pip[data-status="running"] { background: var(--accent); }
+.talk .pip[data-status="permission"], .talk .pip[data-status="error"] { background: var(--warn); }
+.talk .center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  color: var(--fg-2);
+}
+.talk .pop {
+  position: absolute;
+  inset-inline: var(--space-3);
+  z-index: 4;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  background: var(--surface-raised-solid);
+  border: 1px solid var(--line);
+}
+.talk .talk-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-field);
+  border-radius: var(--radius-surface-inner);
+  border: 1px solid var(--line-faint);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.talk .talk-card.pending { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.talk .talk-card .line { flex-wrap: wrap; }
+.talk .warn { color: var(--warn); overflow-wrap: anywhere; }
+.talk.phone { --talk-target: 44px; }
+@media (pointer: coarse) {
+  .talk { --talk-target: 44px; }
+}
+.talk :is(.icon, .menu-row, .btn-sm, button[data-room-link], .rounds select, .rounds label) {
+  min-height: var(--talk-target, auto);
+  min-width: var(--talk-target, auto);
+}

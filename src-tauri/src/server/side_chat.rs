@@ -10,7 +10,7 @@
 //!
 //! ## 띄우기
 //!
-//! - 게으르게 — `side_chat_send` 에서만 [`spawn`] 한다. 생성은 코어의 잡 생성 하나다(`SPAWN_LOCK` · 생성과 동시에 Job — 검증 · 헤드리스 턴과 같은 몸).
+//! - 게으르게 — 사람 글 또는 고정 방 깨움에서만 [`spawn`] 한다. 생성은 코어의 잡 생성 하나다(`SPAWN_LOCK` · 생성과 동시에 Job — 검증 · 헤드리스 턴과 같은 몸).
 //! - 실행 파일은 PATH 의 `.exe` 만(agy 는 채팅 타일과 같은 `agy_cli::find` — 설치 자리도 본다) · 인자는 어댑터의 고정 배열 · 사용자 추가 인자 없음 ·
 //!   환경은 `turn::headless_env` 정화.
 //! - 서버 임시 자리 `<데이터 루트>/sidechat/.run/<id>-<epoch>/` 는 `.` 이 든 이름이라 채팅 id 와 겹치지 않는다. 사용자 CLI 설정 · CLAUDE.md 는 읽기만 한다.
@@ -25,13 +25,14 @@
 //! - 채팅 타일 표에 있는 대화의 `resume` 은 `[conversation-in-chat-tile]` — 장부가 아니라 두 표를 맞대 본다(채팅 타일도 반대로 거절한다).
 //!   산 앨범의 프로듀서가 쥔 대화는 `[conversation-in-use]`(채팅 타일도 같다).
 //!
-//! ## stdin — 사람의 글과 사람의 결정뿐
+//! ## stdin — 사람 글 · 권한 결정 · 서버가 예약한 고정 방 깨움
 //!
 //! stdin 에 줄을 넣는 것은 코어의 쓰기 스레드 하나이고(이 파일은 `chat_proc::apply` 로만 넘긴다) 줄을 짓는 것은 어댑터뿐이다: 악수 · CLI 물음에 대한
 //! 고정 답 · 사람 글(op `side_chat_send` 에서만 — 연결 머리글 · 서버가 확인한 첨부 그림 포함) · 끊기 · 모델 · 강도 바꾸기 · 압축 · MCP 상태 · 설정 읽기(사람의 op 에서만) ·
 //! 권한 결정(사람의 그 자리 결정은 op `side_chat_decide` 에서만, 그 밖은 사람이 그 채팅에 정한 모드 · 허용 목록에 따라 서버가 대신 내는 허용뿐 —
-//! agy 채팅은 그 앞에서 고정 규칙 층 `side_chat::agy_side` 가 모드와 무관하게 Aynx 읽기 일곱 허용 · 그 밖 거절을 낸다).
+//! agy 채팅은 그 앞에서 고정 규칙 층 `side_chat::agy_side` 가 모드와 무관하게 Aynx 고정 목록 허용 · 그 밖 거절을 낸다).
 //! 속도 등급(op `side_chat_set_tier`)은 stdin 을 짓지 않고 다음 턴 몸에만 실린다.
+//! 방의 본문은 read_room 으로만 읽고 stdin 에는 예약과 일치하는 고정 안내만 쓴다.
 //! MCP · 오케스트레이션 · AI 문자열에서 여기로 오는 길은 없다(시험 `side_chat_stdin_only_human` → docs/invariants.md 전문 4).
 //!
 //! ## 권한 모드(`side_chat::perm`)
@@ -46,7 +47,7 @@
 //!
 //! - 채팅 토큰은 [`prepare`] 가 그 세대로 뽑고 끝 정리 · 띄우기 실패가 거둔다. 값은 Claude 임시 `--mcp-config` · Codex 프로세스 환경 · agy 어댑터의 세션 열기 줄에만 —
 //!   로그 · 이벤트 · 스냅숏에 없다.
-//! - 연결은 op `side_chat_link` 만 바꾼다. 읽기 판정은 MCP 호출마다 서버가 한다. 연결 머리글에는 값 · 출력을 붙이지 않는다(AI 가 도구로 읽는다).
+//! - 일반 채팅은 `side_chat_link`, 방은 `side_chat_room_link_tiles` 로 연결한다. 읽기 판정은 MCP 호출마다 서버가 한다.
 //!
 //! ## 외부 MCP
 //!
@@ -85,7 +86,7 @@ use crate::errors::{with_reason, SESSION_GONE};
 use crate::orchestration::turn;
 use crate::side_chat::event::{model_ok, tier_ok, uuid_ok, word_ok, CompactPhase, Mode, ResolvedBy, TurnSpeedView};
 use crate::side_chat::perm::{self, ChatPerm, PermMode};
-use crate::side_chat::{agy, agy_side, claude, codex, store, Adapter, Cli, Decision, Ev};
+use crate::side_chat::{agy, agy_side, claude, codex, room, store, Adapter, Cli, Decision, Ev};
 
 pub(crate) const EVENT: &str = "side-chat-event";
 /// 몸이 채팅 id · 세대 · 번호뿐이라(본문 · 토큰 없음) GUI 가 모든 창에 중계한다.
@@ -147,6 +148,12 @@ struct Sent {
 }
 
 struct State {
+    persona_id: Option<String>,
+    room_id: Option<String>,
+    room_context: String,
+    room_profile: Option<crate::side_chat::personas::Persona>,
+    room_turn: Option<(u64, room::WakeReason)>,
+    room_text: Option<String>,
     cli: Cli,
     model: String,
     effort: Option<String>,
@@ -192,6 +199,44 @@ const MCP_WAIT: Duration = Duration::from_secs(15);
 const SETTINGS_WAIT: Duration = Duration::from_secs(15);
 /// 압축 지침 — 바이트(채팅 타일과 같다).
 const COMPACT_INSTRUCTIONS_MAX: usize = 4 * 1024;
+
+impl State {
+    fn new(cli: Cli, model: String, effort: Option<String>) -> Self {
+        Self {
+            persona_id: None,
+            room_id: None,
+            room_context: String::new(),
+            room_profile: None,
+            room_turn: None,
+            room_text: None,
+            cli,
+            model,
+            effort,
+            conversation: None,
+            fork_from: None,
+            cwd: None,
+            conv_seen: None,
+            viewers: Vec::new(),
+            lease_epoch: 0,
+            sent: VecDeque::new(),
+            detached: None,
+            core: Core::new(),
+            link_note: false,
+            mcp: Vec::new(),
+            perm: ChatPerm::default(),
+            context: None,
+            speed: None,
+            last_compaction: None,
+            mcp_status: None,
+            mcp_asked: None,
+            settings_asked: None,
+            tier: None,
+            tiers: None,
+            cli_model: None,
+            cli_default: None,
+        }
+    }
+}
 
 struct Chat {
     id: String,
@@ -258,6 +303,10 @@ impl chat_proc::Host for Chat {
 
     /// `clientId` 앞의 글은 버린다 — 받아들여지지 않고 끝난 글이다.
     fn shape(&self, st: &mut State, ev: &mut Ev) {
+        // record 가 TurnEnded 에서 꼬리를 지우기 전, 채팅 타일과 같은 최종 글만 잡는다.
+        if st.room_turn.is_some() && matches!(ev, Ev::TurnEnded { .. }) {
+            st.room_text = super::chat_tile::last_model_text(st.core.live_turn());
+        }
         if let Ev::UserAccepted { client_id, text, files } = ev {
             let at = match client_id.as_deref() {
                 Some(id) => st.sent.iter().position(|s| s.client_id.as_deref() == Some(id)),
@@ -340,6 +389,26 @@ impl chat_proc::Host for Chat {
             }
             _ => {}
         }
+        if let Some(room) = &st.room_id {
+            // 코어 콜백은 채팅 잠금 안이다. 방 잠금은 별도 스레드에서만 잡는다.
+            match ev {
+                Ev::TurnEnded { .. } | Ev::Exited { .. } => {
+                    if let Some((turn, _)) = st.room_turn.take() {
+                        let ok = matches!(ev, Ev::TurnEnded { outcome: crate::side_chat::event::Outcome::Ok, .. });
+                        let text = st.room_text.take().filter(|_| ok);
+                        let chat = self.id.clone();
+                        let room = room.clone();
+                        std::thread::spawn(move || super::side_chat_room::on_member_turn_ended(&room, &chat, turn, text));
+                    }
+                }
+                Ev::Permission { .. } | Ev::PermissionResolved { .. } => {
+                    let room = room.clone();
+                    std::thread::spawn(move || super::side_chat_room::status_changed(&room));
+                }
+                _ => {}
+            }
+            return;
+        }
         hub::emit(EVENT, event_body(st, &self.id, proc, seq, ev));
     }
 
@@ -407,7 +476,7 @@ fn cli_name(cli: Cli) -> &'static str {
     }
 }
 
-fn sidechat_root() -> Option<PathBuf> {
+pub(super) fn sidechat_root() -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(f) = lock(&FAKE).as_ref() {
         return Some(f.root.clone());
@@ -557,6 +626,20 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
     };
     // 채팅 토큰 값은 이 프로세스의 실행 재료에만 싣는다. 실패한 띄우기는 부르는 쪽(`spawn`)이 거둔다
     let mcp = chat_mcp(id, proc);
+    if let Some(room) = &st.room_id {
+        if mcp.is_none() {
+            return Err(fail("mcp-unavailable", "room board unavailable"));
+        }
+        crate::chat_token::set_room(id, room);
+    }
+    let character = st.persona_id.as_deref().map(|pid| {
+        let p = crate::side_chat::personas::find_persona(pid);
+        let role = match p {
+            Some(p) => format!("Character: {} ({})\n{}", p.name, p.role_tag, p.persona),
+            None => format!("Character: {pid}"),
+        };
+        format!("{}{}\n\n{}", instructions(&root), crate::orchestration::spawn::sanitize_text(&role), st.room_context)
+    });
     let cwd_s = cwd.to_string_lossy().replace('\\', "/");
     let user_names = if st.cli == Cli::Codex { codex_mcp_names() } else { codex::McpNames::default() };
     let ext = external_mcp(st.cli, &cwd_s, &user_names.names, &mut notices);
@@ -574,7 +657,7 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             let mcp_file = spot.write("mcp.json", &claude::mcp_config_with(&body, &ext)).map_err(|e| fail("temp-file", e))?;
             // 읽기 도구는 묻지 않는다 — 판정은 호출마다 서버가 한다(`mcp/chat_read.rs`)
             let mut allowed: Vec<String> = match &mcp {
-                Some(m) => crate::chat_token::READ_TOOLS.iter().map(|t| format!("mcp__{}__{t}", m.name)).collect(),
+                Some(m) => crate::chat_token::SIDE_CHAT_TOOLS.iter().map(|t| format!("mcp__{}__{t}", m.name)).collect(),
                 None => Vec::new(),
             };
             // 외부 서버의 도구는 미리 허용하지 않는다 — 묻지 않기는 이 서버가 채팅의 모드 · 허용 목록으로 답한다
@@ -583,7 +666,8 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             if let Some((_, rule)) = &attach_dir {
                 allowed.push(rule.clone());
             }
-            let append = Some(spot.write("instructions.md", &instructions(&root)).map_err(|e| fail("temp-file", e))?);
+            let guide = character.unwrap_or_else(|| instructions(&root));
+            let append = Some(spot.write("instructions.md", &guide).map_err(|e| fail("temp-file", e))?);
             let (mode, session_id) = match (st.conversation.as_deref(), fresh.as_deref()) {
                 (Some(c), _) => (Mode::Resume { conv: c }, c),
                 (None, Some(n)) => match st.fork_from.as_deref() {
@@ -631,7 +715,7 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
                     name: m.name,
                     url: &m.url,
                     token_env: crate::tile_env::MCP_TOKEN_ENV,
-                    tools: &crate::chat_token::READ_TOOLS,
+                    tools: &crate::chat_token::SIDE_CHAT_TOOLS,
                 }),
                 external: &ext,
             };
@@ -644,7 +728,10 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             argv.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));
             // 지침은 이 프로세스가 파일에서 직접 읽는다 — op 몸으로 받지 않는다
             let person = read_capped(&root.join(store::INSTRUCTIONS_FILE));
-            let a = codex::Codex::new(&o).person_instructions(person.as_deref()).with_meters().with_tier(st.tier.as_deref());
+            let a = match character {
+                Some(guide) => codex::Codex::new(&o).room_instructions(guide),
+                None => codex::Codex::new(&o).person_instructions(person.as_deref()),
+            }.with_meters().with_tier(st.tier.as_deref());
             (argv, Box::new(a))
         }
         // 도구를 좁히는 인자가 없다 — 모드는 어댑터가 띄울 때 `default` 로 고정하고, 권한 답은 고정 규칙 층(`agy_side`)과 이 채팅의 모드 · 허용 목록 · 사람의 카드뿐
@@ -669,7 +756,7 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             };
             let argv = agy::tile_argv(&o).map_err(bad)?;
             let person = read_capped(&root.join(store::INSTRUCTIONS_FILE));
-            let a = agy::Agy::side(&o, crate::side_chat::codex_instructions(person.as_deref()));
+            let a = agy::Agy::side(&o, character.unwrap_or_else(|| crate::side_chat::codex_instructions(person.as_deref())));
             (argv, Box::new(agy_side::AgySide::new(a)))
         }
     };
@@ -685,7 +772,7 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
     Ok(Launch { name, exe, argv, cwd, env, adapter, spot, notices })
 }
 
-/// `side_chat_send` 에서만. 부르는 쪽이 채팅 잠금을 쥐고 있어 코어의 스레드들은 세대 · 프로세스 칸이 선 뒤에야 줄을 반영한다.
+/// `start_ready` 에서만. 부르는 쪽이 채팅 잠금을 쥐고 있어 코어의 스레드들은 세대 · 프로세스 칸이 선 뒤에야 줄을 반영한다.
 fn spawn(chat: &Arc<Chat>, st: &mut State) -> Result<(), WireError> {
     let proc = ProcId::next();
     // 띄우지 못하면 이 세대의 채팅 토큰을 곧바로 거둔다
@@ -856,6 +943,14 @@ fn body<T: for<'de> Deserialize<'de>>(v: Value) -> Result<T, WireError> {
 
 /// 블로킹 — 블로킹 풀에서 부른다.
 pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> {
+    // serde 가 배열을 구조체로 읽어 아래 chat 검사만 건너뛰지 않게 한다.
+    if b.is_array() {
+        return Err(WireError::new(super::ipc::frame::code::BAD_BODY, "bad side chat request body"));
+    }
+    // 방 멤버의 stdin · 수명은 방이 쥔다. 사람은 기존 결정 op 로 대기 카드에만 답한다.
+    if op != "side_chat_decide" && b.get("chat").and_then(Value::as_str).is_some_and(store::reserved) {
+        return Err(fail("wrong-chat-kind", "reserved room chat"));
+    }
     match op {
         "side_chat_open" => op_open(body(b)?, conn),
         "side_chat_send" => op_send(body(b)?),
@@ -1026,31 +1121,12 @@ fn op_open(b: OpenBody, conn: u64) -> Result<Value, WireError> {
                 let c = Arc::new(Chat {
                     id: b.chat.clone(),
                     st: Mutex::new(State {
-                        cli,
-                        model: b.model.clone(),
-                        effort: b.effort.clone(),
                         conversation: conversation.clone(),
                         fork_from: fork_from.clone(),
                         cwd: cwd.clone(),
-                        conv_seen: None,
-                        viewers: Vec::new(),
-                        lease_epoch: 0,
-                        sent: VecDeque::new(),
-                        detached: None,
-                        core: Core::new(),
                         link_note: !crate::chat_token::links_of(&b.chat).is_empty(),
-                        mcp: Vec::new(),
                         perm: perm0,
-                        context: None,
-                        speed: None,
-                        last_compaction: None,
-                        mcp_status: None,
-                        mcp_asked: None,
-                        settings_asked: None,
-                        tier: None,
-                        tiers: None,
-                        cli_model: None,
-                        cli_default: None,
+                        ..State::new(cli, b.model.clone(), b.effort.clone())
                     }),
                     cv: Condvar::new(),
                 });
@@ -1098,7 +1174,120 @@ fn op_attach(b: AttachBody, conn: u64) -> Result<Value, WireError> {
     Ok(snapshot(&chat, &st, links))
 }
 
-/// 사람이 보낸 글 — 이 함수가 `encode_user` 를 부르는 유일한 곳이다(시험 `side_chat_stdin_only_human`).
+fn start_ready<'a>(chat: &'a Arc<Chat>, mut st: MutexGuard<'a, State>) -> Result<MutexGuard<'a, State>, WireError> {
+    if !st.core.has_proc() {
+        spawn(chat, &mut st)?;
+    }
+    let deadline = Instant::now() + Duration::from_millis(turn::START_MS);
+    while st.core.status() == Status::Starting && st.core.has_proc() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            st.core.kill("start-timeout");
+            return Err(fail("start-timeout", "the side chat CLI did not become ready in time"));
+        }
+        st = chat.cv.wait_timeout(st, left).unwrap_or_else(|e| e.into_inner()).0;
+    }
+    Ok(st)
+}
+
+/// 방 잠금 안에서 예약만 한다. 프로세스 준비 대기는 방 잠금을 놓은 뒤에 한다.
+pub(crate) fn ensure_room_member(
+    member: &room::RoomMember, room_id: &str, context: String, seq: u64, reason: room::WakeReason,
+) -> Result<(), WireError> {
+    let id = &member.chat_id;
+    let persona = crate::side_chat::personas::find_persona(&member.persona_id);
+    let cli = match persona.as_ref().map(|p| p.cli.as_str()).or(member.cli.as_deref()) {
+        Some("claude") => Cli::Claude,
+        Some("codex") => Cli::Codex,
+        Some("agy") => Cli::Agy,
+        _ => return Err(fail("bad-cli", "unknown room CLI")),
+    };
+    let model = persona.as_ref().map(|p| p.model.clone()).or_else(|| member.model.clone()).unwrap_or_default();
+    let effort = persona.as_ref().map(|p| p.effort.clone()).or_else(|| member.effort.clone()).filter(|s| !s.is_empty());
+    if !room::room_id_ok(room_id) || *id != format!("{room_id}-{}", member.persona_id) || !store::id_ok(id)
+        || !model_ok(&model) || effort.as_deref().is_some_and(|e| !word_ok(e)) {
+        return Err(fail("bad-chat", "invalid room member"));
+    }
+    if let Ok(c) = find(id) {
+        let mut st = lock(&c.st);
+        if st.room_id.as_deref() != Some(room_id) {
+            return Err(fail("wrong-chat-kind", "not a room member"));
+        }
+        if st.cli == cli && st.model == model && st.effort == effort && st.room_context == context && st.room_profile == persona {
+            st.room_turn = Some((seq, reason));
+            return Ok(());
+        }
+        drop(st);
+        close(id);
+    }
+    let mut st = State::new(cli, model, effort);
+    st.room_id = Some(room_id.to_owned());
+    st.persona_id = Some(member.persona_id.clone());
+    st.room_profile = persona;
+    st.room_context = context;
+    st.room_turn = Some((seq, reason));
+    let c = Arc::new(Chat { id: id.clone(), st: Mutex::new(st), cv: Condvar::new() });
+    lock(&TABLE).chats.insert(id.clone(), c);
+    Ok(())
+}
+
+/// 접두사만으로는 부족하다. 이 채팅에 예약한 순번과 사유로 다시 지은 글과 끝까지 같아야 한다.
+pub(crate) fn send_room_wake(chat_id: &str, wake: &str) -> Result<(), WireError> {
+    let invalid = || fail("invalid-wake", "invalid or cancelled room wake");
+    if !wake.starts_with("[aynx-room-turn ") && !wake.starts_with("[aynx-tile-done ") {
+        return Err(invalid());
+    }
+    let chat = find(chat_id)?;
+    let mut st = lock(&chat.st);
+    let (seq, reason) = st.room_turn.clone().ok_or_else(invalid)?;
+    let room_id = st.room_id.as_deref().ok_or_else(invalid)?;
+    if wake != room::room_turn_wake(room_id, seq, reason.clone()) {
+        return Err(invalid());
+    }
+    st = start_ready(&chat, st)?;
+    if st.room_turn != Some((seq, reason)) || st.core.live().is_none() {
+        return Err(invalid());
+    }
+    let a = st.core.adapter().ok_or_else(invalid)?;
+    let step = a.encode_user(wake, &[], None).map_err(|w| fail(w, "room wake failed"))?;
+    if !chat_proc::apply(&*chat, &mut st, step) {
+        return Err(fail("exited", "room member exited"));
+    }
+    Ok(())
+}
+
+pub(crate) fn interrupt_room_member(id: &str) {
+    if let Ok(chat) = find(id) {
+        let mut st = lock(&chat.st);
+        if st.room_turn.take().is_some() {
+            let epoch = st.core.id().get();
+            drop(st);
+            let _ = op_interrupt(EpochBody { chat: id.to_owned(), epoch });
+            // 준비 중이거나 권한 대기 중인 CLI 도 다음 예약을 가로채지 못하게 한다.
+            close(id);
+        }
+    }
+}
+
+pub(crate) fn close_room_member(id: &str) {
+    if let Ok(chat) = find(id) {
+        let mut st = lock(&chat.st);
+        if st.room_id.is_some() {
+            st.room_turn = None;
+            drop(st);
+            close(id);
+        }
+    }
+}
+
+pub(crate) fn member_live_status(id: &str) -> Value {
+    let Ok(chat) = find(id) else { return json!({"status":"idle"}) };
+    let st = lock(&chat.st);
+    let status = if st.core.has_pending() { "permission" } else if st.room_turn.is_some() { "running" } else { "idle" };
+    json!({"status":status, "epoch":st.core.id(), "pending":st.core.pending()})
+}
+
+/// 사람이 보낸 글과 첨부만 받는다. 방 깨움은 별도 검증을 거친다.
 fn op_send(b: SendBody) -> Result<Value, WireError> {
     if (b.text.trim().is_empty() && b.images.is_empty() && b.files.is_empty()) || b.text.len() > TEXT_MAX {
         return Err(fail("bad-text", "the message is empty or too long"));
@@ -1113,18 +1302,7 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
     let attached = chat_files(&chat.id, &b.files)?;
     let mut st = lock(&chat.st);
     check_epoch(&st, b.epoch)?;
-    if !st.core.has_proc() {
-        spawn(&chat, &mut st)?;
-    }
-    let deadline = Instant::now() + Duration::from_millis(turn::START_MS);
-    while st.core.status() == Status::Starting && st.core.has_proc() {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            st.core.kill("start-timeout");
-            return Err(fail("start-timeout", "the side chat CLI did not become ready in time"));
-        }
-        st = chat.cv.wait_timeout(st, left).unwrap_or_else(|e| e.into_inner()).0;
-    }
+    st = start_ready(&chat, st)?;
     let epoch = st.core.id();
     // 연결 머리글은 서버가 아는 연결 · 칩 이름이나 거울의 타일 이름으로만 짓는다
     let text = if st.link_note { format!("{}{}", link_header_now(&chat.id, b.link_names.as_ref()), b.text) } else { b.text.clone() };
@@ -1699,7 +1877,8 @@ pub(crate) fn link_target_ok(map: &HashMap<String, crate::context::SessionContex
 fn mirror_of(stream: &str) -> Option<(String, String, String, crate::context::SessionContext)> {
     let plane = hub::ai()?;
     let m = plane.ctx().lock().unwrap_or_else(|e| e.into_inner());
-    m.get(stream).map(|c| (c.code.clone(), c.label.clone(), c.kind.clone(), crate::context::permission_view(c)))
+    m.get(stream).filter(|c| c.owner_kind == crate::session_owner::SessionOwnerKind::Window)
+        .map(|c| (c.code.clone(), c.label.clone(), c.kind.clone(), crate::context::permission_view(c)))
 }
 
 fn link_views(chat: &str) -> Value {
@@ -1707,7 +1886,7 @@ fn link_views(chat: &str) -> Value {
     Value::Array(crate::chat_token::links_of(chat).iter().map(|s| link_view(s, &delegation)).collect())
 }
 
-fn link_view(stream: &str, delegation: &crate::delegation::Delegation) -> Value {
+pub(super) fn link_view(stream: &str, delegation: &crate::delegation::Delegation) -> Value {
     match mirror_of(stream) {
         Some((code, label, kind, view)) => {
             let readable = crate::context::ai_readable(&view, delegation);
@@ -1743,7 +1922,7 @@ pub(crate) fn dedup_streams(streams: Vec<String>) -> Vec<String> {
     out
 }
 
-/// 연결을 바꾸는 유일한 길이다(사람의 칩). 거절이면 아무것도 바꾸지 않는다.
+/// 일반 채팅의 연결을 바꾸는 유일한 길이다(사람의 칩). 거절이면 아무것도 바꾸지 않는다.
 fn op_link(b: LinkBody) -> Result<Value, WireError> {
     let chat = find(&b.chat)?;
     if let Some(e) = b.epoch {
@@ -1797,9 +1976,10 @@ fn list() -> Value {
     let chats: Vec<Arc<Chat>> = lock(&TABLE).chats.values().cloned().collect();
     let mut rows: Vec<Value> = chats
         .iter()
-        .map(|c| {
+        .filter_map(|c| {
             let st = lock(&c.st);
-            json!({
+            if st.room_id.is_some() { return None; }
+            Some(json!({
                 "chat": c.id,
                 "cli": st.cli,
                 "model": st.model,
@@ -1809,7 +1989,7 @@ fn list() -> Value {
                 "conversationId": st.conv_seen.as_ref().or(st.conversation.as_ref()),
                 "viewers": st.viewers.len(),
                 "detached": st.detached.is_some(),
-            })
+            }))
         })
         .collect();
     rows.sort_by(|a, b| a["chat"].as_str().cmp(&b["chat"].as_str()));
@@ -1821,6 +2001,7 @@ fn list() -> Value {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn conn_opened(conn: u64) {
+    super::side_chat_room::conn_opened(conn);
     lock(&TABLE).conns.insert(conn);
 }
 
@@ -1848,12 +2029,14 @@ fn detach_where(pick: impl Fn(&Viewer) -> bool) -> usize {
 }
 
 pub(crate) fn conn_gone(conn: u64) -> usize {
+    super::side_chat_room::conn_gone(conn);
     lock(&TABLE).conns.remove(&conn);
     detach_where(|v| v.conn == conn)
 }
 
 /// 그 창 하나만 뗀다 — 다른 창은 계속 받는다.
 pub(crate) fn detach_window(window: &str) -> usize {
+    super::side_chat_room::detach_window(window);
     detach_where(|v| v.window == window)
 }
 
@@ -1865,9 +2048,12 @@ pub(crate) fn viewers_for_test(id: &str) -> Option<(Vec<String>, bool)> {
 }
 
 pub(crate) fn close_all() -> usize {
+    super::side_chat_room::close_all();
     let chats: Vec<Arc<Chat>> = lock(&TABLE).chats.drain().map(|(_, c)| c).collect();
     for c in &chats {
-        lock(&c.st).core.kill("closed");
+        let mut st = lock(&c.st);
+        st.room_turn = None;
+        st.core.kill("closed");
         crate::chat_token::forget(&c.id);
     }
     chats.len()

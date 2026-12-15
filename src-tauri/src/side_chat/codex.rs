@@ -3,7 +3,7 @@
 //!
 //! - 사용자 MCP 서버는 이름마다 `-c mcp_servers.<이름>.enabled=false` 로 끈다 — `-c mcp_servers={}` 는 합쳐져 안 꺼진다.
 //! - `tools.web_search.context_size` 는 설정 스키마의 값이어야 한다 — 틀린 값이면 Codex 가 설정 읽기에서 죽는다.
-//! - 전역 지침 파일은 싣지 않는다 — `developerInstructions` 는 앱 고정 지침 + 사람의 사이드 채팅 지침뿐이다.
+//! - 일반 사이드 채팅에는 전역 지침 파일을 싣지 않는다 — `developerInstructions` 는 앱 고정 지침 + 사람의 사이드 채팅 지침뿐이다.
 //! - 승인 요청이 아닌 서버 요청(`item/tool/requestUserInput` · 폼 · URL elicitation · 모르는 것)은 곧바로 거절 · 취소로 답한다 — 영영 기다리지 않게.
 //! - 채팅 타일([`tile_argv`] · [`Codex::tile`])은 위의 끄기 · 정책 · 지침을 싣지 않는다 — 사용자 `config.toml` 이 정한다.
 //!   축이 둘이다 — 권한([`TILE_MODES`] · [`preset`] 하나가 `approvalPolicy` · `sandboxPolicy` · `approvalsReviewer` 셋을 정한다)과 작업 모드([`COLLAB_MODES`] ·
@@ -997,6 +997,11 @@ impl Codex {
         params["collaborationMode"] =
             json!({"mode": collab, "settings": {"model": model, "reasoning_effort": self.effort, "developer_instructions": null}});
         self.collab_sent = true;
+    }
+
+    pub(crate) fn room_instructions(mut self, instructions: String) -> Self {
+        self.instructions = instructions;
+        self
     }
 
     pub(crate) fn person_instructions(mut self, person: Option<&str>) -> Self {

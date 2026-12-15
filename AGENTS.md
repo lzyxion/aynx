@@ -84,9 +84,9 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
    디스크 · 설정 파일 · 프런트 · MCP RPC 에는 값이 없다. 에이전트는 외부 MCP 서버 등록을 **요청만** 하고(이름만 · 값 없음) 등록은 그 타일 카드의 사람
    [등록]뿐이다. `mcp_requests.rs` → [전문 3](docs/invariants.md#inv-3)
 4. **앱은 사용자가 명시적으로 위임한 범위 안에서만 실행한다** — 그 자리 사람 승인, 또는 **범위 · 한도가 명시된** 사전 정책. 원시
-   `send_command` 는 만들지 않는다 · **AI 문자열→PTY 길은 없다** · AI 는 자기 실행을 **자가 승인 못 한다**(승인 등급 프레임은
+   `send_command` 는 만들지 않는다 · 방의 전송 제안은 사람이 승인하거나 그 방에서 위임한 로컬 AI 타일에만 보낸다 · AI 는 자기 실행을 **자가 승인 못 한다**(승인 등급 프레임은
    `approve_operation` 하나). 메신저 다리와 사이드 채팅 · 채팅 타일 권한 답의 범위도 이 절이 정한다. **작업자 승인 카드에는 사람만 답한다.**
-   공용 보드 @멘션 깨움에는 앱이 정해진 형식으로 지은 알림만 싣고 본문은 `read_board` 로 읽는다.
+   공용 보드 멘션 · 방 대화 · 연결한 타일 완료 깨움에는 서버가 정해진 형식으로 지은 안내만 싣는다. 본문은 각자 허용된 도구로 읽는다.
    `operations/auto.rs` · `server/messenger_bridge.rs` · `orchestration.rs` · `orchestration/worker_ask.rs` → [전문 4](docs/invariants.md#inv-4)
 5. 세션 로깅은 기본 꺼짐, **세션별 옵트인**. → [전문 5](docs/invariants.md#inv-5)
 6. **메신저 웹훅 URL · 봇 토큰은 채널마다 자기 파일에만** — 프런트 · MCP · 로그 · `Debug` 로 나가지 않고, 봇 토큰을 읽는 것은 세션 서버뿐이다. → [전문 6](docs/invariants.md#inv-6)
@@ -94,14 +94,15 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 8. **DB 비밀번호는 볼트 `db_password` 에만**(빌린 값 예외는 전문). AI 는 **따로 연 읽기 전용 연결**로만 읽고 **AI 의 쓰기는 작업안뿐**.
    `db/` · `db/borrowed.rs` → [전문 8](docs/invariants.md#inv-8)
 9. **타일 토큰은 Run 을 열지도 이어받지도 조율하지도 못한다.** 공용 보드 MCP `post_board` · `read_board` 는 프로듀서 · 쓰기형 작업자 · 검토자만
-   자기 Run 에서 쓴다(타일 토큰 불가). 역할 · 타일 · 채팅 토큰은 **같은 계정 안의 보안 경계가 아니다.** 토큰 값은
-   프런트 · 로그 · `Debug` · 영속 파일에 나가지 않는다. `tile_token.rs` · `chat_token.rs` → [전문 9](docs/invariants.md#inv-9)
-10. **대화 기록이 MCP 로 나가는 길은 조정자 `read_worker` 하나 — 자기 Run 작업자의 고정 대화만.** 터미널 화면 거울은 여기 들지 않고
-    사람이 준 읽기 권한을 따른다. → [전문 10](docs/invariants.md#inv-10)
+   자기 Run 에서 쓴다(타일 토큰 불가). 사이드 채팅의 방 도구는 토큰에 귀속된 방만 본다. 역할 · 타일 · 채팅 토큰은 **같은 계정 안의 보안 경계가 아니다.** 토큰 값은
+   프런트 · 로그 · `Debug` · 앱 영속 파일에 나가지 않는다(agy 자체 대화 DB 예외는 전문). `tile_token.rs` · `chat_token.rs` → [전문 9](docs/invariants.md#inv-9)
+10. **CLI 대화 파일이 MCP 로 나가는 길은 조정자 `read_worker` 하나 — 자기 Run 작업자의 고정 대화만.** 터미널 화면 거울은 여기 들지 않고
+    사람이 준 읽기 권한을 따른다. 방은 연결한 로컬 채팅 타일의 최근 답 하나만 메모리에서 읽는다. → [전문 10](docs/invariants.md#inv-10)
 11. **원격 터미널 타일에는 신호 전용 토큰만 준다** — 예외는 원격 AI 터미널의 타일 토큰(서버가 쓴 원격 0600 파일에만 · 헤드리스 · 빠른 접속 없음)과 원격 채팅 타일의 채팅 타일 토큰 — 둘 다 끊기면 먼저 거둔다. `ssh/open.rs` · `remote_signal_file.rs` → [전문 11](docs/invariants.md#inv-11)
 12. 에이전트 포워딩은 **호스트별 옵트인(기본 꺼짐)**, 헤드리스 위임 접속에는 없다. → [전문 12](docs/invariants.md#inv-12)
 13. **원격 웹 클라이언트는 tailnet 안 브라우저 · Aynx Android 앱만** — 관문은 127.0.0.1, 노출은 `tailscale serve`(Funnel 없음), **앱 명령의 문은
     `remote/deny.rs` 하나.** 원격 진행 칸에서 사람이 공용 보드에 쓰는 `orchestration_board_post` 는 ALLOW · 작업자 승인 결정 `orchestration_worker_approval_decide` 는 REAUTH.
+    사이드 채팅 방의 타일 연결 · 요약 설정은 ALLOW, 자동 전송 위임 변경 · 전송 결정은 REAUTH.
     tailnet 밖에서 앱에 닿는 길은 메신저 다리 하나뿐이다(전문 4 의 범위만). 원격 기기가 메인 PC 의 로컬 서버를 여는 길은
     **중계 묶음 하나**(자리 넷 8443–8446 · 메인 PC 스위치 하나로만 켬 · 기본 꺼짐 · 루프백과 사람이 누른 로컬 html 의 폴더 읽기만). Android 앱이 알림을 받는 길은 **`GET /remote/alerts` 하나**(받기만 · 페어링한 기기는
     잠겨도 받는다 · 글은 이름 · 대화 제목뿐 · 누르면 열 타일의 스트림 · 채팅 id 하나 · 그 밖에는 실행 중 · 권한 대기 · 완료 수 셋뿐). `remote/` → [전문 13](docs/invariants.md#inv-13)
@@ -120,7 +121,7 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
   GUI 가 원격에 닿는 길은 서버 op `ssh_exec` 와 SFTP 채널 터널뿐이다 → [전문](docs/architecture.md#arch-backend)
 - **세션의 표 · 임대는 `session_core` 가 쥔다** — 리로드 · 웹뷰 크래시는 임대만 풀고, 창 파괴 · 타일 닫기만 세션을 끝낸다 →
   [전문](docs/architecture.md#arch-session-core)
-- `mcp.rs` + `mcp/` 는 **읽기 · 계획 + 오케스트레이션 조율** — 명령 실행 · 승인 · 키 전송 도구는 없다 → [전문](docs/architecture.md#arch-mcp)
+- `mcp.rs` + `mcp/` 는 **읽기 · 계획 + 오케스트레이션 조율 + 방의 타일 전송 제안** — 명령 실행 · 승인 · 키 전송 도구는 없다 → [전문](docs/architecture.md#arch-mcp)
 - **오케스트레이션**(`orchestration/` · `server/producer/` · `mcp/`)은 서버가 스스로 띄우는 것 · 채팅 stdin 에 들어가는 것 · main 병합의
   길이 좁게 정해져 있다 — 고치기 전에 [architecture](docs/architecture.md#arch-mcp) 와 [invariants](docs/invariants.md#inv-4) 의
   전문 4 · 9 · 10 을 읽는다.

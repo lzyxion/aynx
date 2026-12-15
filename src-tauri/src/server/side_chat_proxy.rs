@@ -1,7 +1,7 @@
 //! GUI 쪽 사이드 채팅 껍데기 — 프로세스 표 · stdin · 어댑터는 세션 서버(`server::side_chat`)에 살고, 여기는 같은 이름의 Tauri 명령과 사건 중계뿐이다.
 //!
 //! - 창 이름은 GUI 가 채운다(부른 웹뷰의 라벨 — 프런트 값을 받지 않는다). 사람 창(메인 PC 주 창 · 원격 웹 창)만 부를 수 있고 보조 · 떼어 낸 창은
-//!   `[main-window-only]` 로 거절한다. 원격 관문에서 `side_chat_*` 는 모두 ALLOW 다(원격 창은 이미 셸에 칠 수 있다 · `side_chat_decide` 도 재확인 없음).
+//!   `[main-window-only]` 로 거절한다. 원격 관문에서 방의 타일 위임 변경과 전송 결정은 REAUTH, 나머지는 ALLOW 다.
 //! - 사건 중계는 방송하지 않는다 — 몸에 대화 본문이 있어 `client::RELAYED` 에 넣지 않고, 그 채팅을 보는 사람 창의 Tauri `Channel` 에만 보낸다.
 //!   `emit_to` 를 쓰지 않는 까닭: Tauri 2 의 `emit_to` 는 대상 `Any` 리스너(전역 `listen` · 원격 관문의 `listen_any`)에도 닿아 다른 창이 본문을 받는다.
 //! - F5 의 새 페이지는 같은 라벨로 통로를 갈음하므로 `detach_window` 에서는 통로를 걷지 않는다 — 창 파괴 때만 걷는다.
@@ -379,6 +379,132 @@ pub async fn side_chat_list(webview: tauri::Webview) -> Result<Value, String> {
 // 사건 통로
 // ---------------------------------------------------------------------------
 
+fn room_caller(webview: &tauri::Webview) -> Result<String, String> {
+    let label = caller(webview)?;
+    if client::negotiated_protocol().is_some_and(|p| p < super::ipc::frame::SIDE_CHAT_ASSISTANT_PROTOCOL) {
+        return Err(with_reason(SERVER_OUTDATED, tr!(
+            ko: "대화방을 사용하려면 설정에서 세션 서버를 다시 시작하세요. 열린 셸 세션이 닫힙니다.",
+            en: "Restart the session server in Settings to use rooms. Open shell sessions will close."
+        )));
+    }
+    Ok(label)
+}
+
+#[tauri::command]
+pub async fn side_chat_room_list(webview: tauri::Webview) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Read, "side_chat_room_list", json!({})).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_get(
+    webview: tauri::Webview, room_id: String, after_seq: Option<u64>, limit: Option<u64>,
+) -> Result<Value, String> {
+    let window = room_caller(&webview)?;
+    call(Grade::Read, "side_chat_room_get", json!({
+        "roomId": room_id, "window": window, "afterSeq": after_seq, "limit": limit
+    })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_create(
+    webview: tauri::Webview, persona_ids: Vec<String>, kind: Option<String>, title: Option<String>, auto_discuss: Option<Value>,
+) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_create", json!({
+        "personaIds": persona_ids, "kind": kind, "title": title, "autoDiscuss": auto_discuss
+    })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_update(
+    webview: tauri::Webview, room_id: String, persona_ids: Option<Vec<String>>, title: Option<String>, auto_discuss: Option<Value>,
+) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_update", json!({
+        "roomId": room_id, "personaIds": persona_ids, "title": title, "autoDiscuss": auto_discuss
+    })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_delete(webview: tauri::Webview, room_id: String) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_delete", json!({ "roomId": room_id })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_send(webview: tauri::Webview, room_id: String, text: String) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_send", json!({ "roomId": room_id, "text": text })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_stop(webview: tauri::Webview, room_id: String) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_stop", json!({ "roomId": room_id })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_link_tiles(
+    webview: tauri::Webview, room_id: String, tiles: Vec<Value>,
+) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_link_tiles", json!({
+        "roomId": room_id, "tiles": tiles
+    })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_set_tile_summary(
+    webview: tauri::Webview, room_id: String, tile_id: String, kind: String, enabled: bool,
+) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_set_tile_summary", json!({
+        "roomId": room_id, "tileId": tile_id, "kind": kind, "enabled": enabled
+    })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_set_tile_delegation(
+    webview: tauri::Webview, room_id: String, tile_id: String, kind: String, enabled: bool,
+) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_set_tile_delegation", json!({
+        "roomId": room_id, "tileId": tile_id, "kind": kind, "enabled": enabled
+    })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_dispatch_decide(
+    webview: tauri::Webview, room_id: String, proposal_id: String, decision: String, edited_prompt: Option<String>,
+) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_dispatch_decide", json!({
+        "roomId": room_id, "proposalId": proposal_id, "decision": decision, "editedPrompt": edited_prompt
+    })).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_mark_read(webview: tauri::Webview, room_id: String) -> Result<Value, String> {
+    room_caller(&webview)?;
+    call(Grade::Write, "side_chat_room_mark_read", json!({ "roomId": room_id })).await
+}
+
+static ROOM_CHANNELS: LazyLock<Mutex<HashMap<String, Channel<Value>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[tauri::command]
+pub async fn side_chat_room_listen(webview: tauri::Webview, channel: Channel<Value>) -> Result<(), String> {
+    let label = room_caller(&webview)?;
+    ROOM_CHANNELS.lock().unwrap_or_else(|e| e.into_inner()).insert(label, channel);
+    Ok(())
+}
+
+pub(crate) fn on_room_event(app: &tauri::AppHandle, body: &Value) {
+    let mut chs = ROOM_CHANNELS.lock().unwrap_or_else(|e| e.into_inner());
+    chs.retain(|w, _| app.get_webview_window(w).is_some());
+    deliver(&mut chs, body, |l| app.get_webview_window(l).is_some(), |c, b| c.send(b.clone()).is_ok());
+}
+
 static CHANNELS: LazyLock<Mutex<HashMap<String, Channel<Value>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn channels() -> std::sync::MutexGuard<'static, HashMap<String, Channel<Value>>> {
@@ -423,6 +549,7 @@ pub(crate) fn on_event(app: &tauri::AppHandle, body: &Value) {
 /// 창 파괴 때만 — F5 · 크래시는 새 페이지가 같은 라벨로 갈음하므로 부르지 않는다.
 pub(crate) fn forget_window(label: &str) {
     channels().remove(label);
+    ROOM_CHANNELS.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
 }
 
 #[cfg(test)]

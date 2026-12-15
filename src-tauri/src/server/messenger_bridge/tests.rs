@@ -475,9 +475,9 @@ fn sources() -> Vec<(String, String)> {
     out
 }
 
-/// 서버 안에서 PTY(로컬 · SSH)에 쓰는 호출 자리는 둘 — 세션 op `write` 와 다리의 넣기 함수 하나.
+/// 로컬 PTY 쓰기는 창 · 다리 · 방 한 곳씩이고 SSH 쓰기는 창뿐이다.
 #[test]
-fn pty_writes_have_two_sites() {
+fn pty_writes_have_three_sites() {
     let mut local = Vec::new();
     let mut ssh = Vec::new();
     for (path, body) in sources() {
@@ -493,7 +493,21 @@ fn pty_writes_have_two_sites() {
     }
     let mut files: Vec<&str> = local.iter().map(|s| s.split(':').next().unwrap()).collect();
     files.sort();
-    assert_eq!(files, ["server/messenger_bridge.rs", "server/sessions/dispatch.rs"], "{local:?}");
+    assert_eq!(files, ["server/messenger_bridge.rs", "server/sessions/dispatch.rs", "server/side_chat_dispatch.rs"], "{local:?}");
+    let src = include_str!("../side_chat_dispatch.rs").replace("\r\n", "\n");
+    let dispatch = src.split_once("fn dispatch_ai_terminal(").unwrap().1.split_once("\n}").unwrap().0;
+    let write = dispatch.find("crate::pty::write_blocking(id, bytes)").unwrap();
+    for check in ["validate_prompt(LinkedTileKind::Terminal, text)?", "agent.last_event != Some(\"stop\")",
+        "logic::gate(true, &RealEnv.tile(stream))", "claim_dispatch(stream, agent.seq)", "RealEnv.local(stream) != Some((id, epoch))", "a.seq == agent.seq"] {
+        assert!(dispatch.find(check).unwrap() < write, "{check}");
+    }
+    assert_eq!(dispatch.matches("write(").count(), 2);
+    assert!(dispatch.contains("write(&logic::paste_bytes(text))?;\n    std::thread::sleep(ENTER_DELAY);\n    write(b\"\\r\")"));
+    for (path, body) in sources() {
+        for call in ["::dispatch_ai_terminal(", "::assistant_send("] {
+            assert_eq!(body.matches(call).count(), usize::from(path == "server/side_chat_room/tiles.rs"), "{path}: {call}");
+        }
+    }
     assert_eq!(ssh.len(), 1, "SSH 쓰기는 세션 op `write` 하나 — 다리는 원격 타일에 쓰지 않는다: {ssh:?}");
     assert!(ssh[0].starts_with("server/sessions/dispatch.rs"), "{ssh:?}");
     // 다리 안에서도 쓰기는 `RealEnv::write_pty` 한 곳 — 부르는 곳은 `inject` 뿐.
@@ -678,7 +692,10 @@ fn bridge_chat_tile_upper_bound() {
         "encode_", "op_", "start_ready", "spawn(", "chat_proc::", "interrupt", "goal", "rewind", "compact", "model", "effort", "perm_mode", "collab", "tier", "stop_task",
         "close", "decide", "Decision", "AllowSession", "Answers", "mcp", "settings", "kill(", "subscribe",
     ];
-    for (name, b) in [("bridge_send", &send), ("bridge_targets", &targets)] {
+    let assistant = fn_body("pub(crate) fn assistant_send(");
+    assert_eq!(assistant.matches("send_text(").count(), 1);
+    assert!(assistant.contains("send_text(&chat, st, epoch, text, &[], &[], &[], &client_id)"));
+    for (name, b) in [("bridge_send", &send), ("bridge_targets", &targets), ("assistant_send", &assistant)] {
         for w in bad {
             assert!(!b.contains(w), "{name}: {w}");
         }
@@ -688,8 +705,7 @@ fn bridge_chat_tile_upper_bound() {
     for w in ["encode_", "op_", "start_ready", "spawn(", "chat_proc::", "kill("] {
         assert!(!view.contains(w), "bridge_view: {w}");
     }
-    // 보내기 몸을 부르는 곳은 창의 보내기 · 다리의 넣기 둘(정의는 `fn send_text<'a>(`)
-    assert_eq!(tile.matches("send_text(").count(), 2, "op_send · bridge_send");
+    assert_eq!(tile.matches("send_text(").count(), 3, "op_send · bridge_send · assistant_send");
     assert!(fn_body("fn op_send(").contains("send_text(&chat, st, "));
     // 다리 글의 표지 · 다리 표지 접두는 채팅 표와 같다
     assert_eq!(CHAT_PREFIX, crate::server::chat_tile::ID_PREFIX);

@@ -1,3 +1,4 @@
+import { showLegacyChat } from "$lib/app/side-chat-rooms.svelte.js";
 import { chatDockAvailable, openChatDockAt } from "$lib/app/chat-dock.svelte.js";
 import { selectSideChat, sideChats } from "$lib/app/side-chats.svelte.js";
 import { isRemote } from "$lib/app/window.svelte.js";
@@ -8,6 +9,7 @@ import { openMobileChat } from "$lib/app/mobile-sheets.svelte.js";
 export function openSideChatFromAlert(id: string): boolean {
   if (!sideChats().some((c) => c.id === id)) return false;
   selectSideChat(id);
+  showLegacyChat(true);
   if (isRemote && mobileLayout()) openMobileChat();
   else if (chatDockAvailable()) openChatDockAt("chat");
   return true;

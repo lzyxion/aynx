@@ -31,6 +31,7 @@
 
   let {
     blocks,
+    prose,
     onlink,
     ondoclink,
     compact = false,
@@ -45,6 +46,8 @@
     paths,
   }: {
     blocks: MdBlock[];
+    /** 일반 글자에만 적용한다. 코드 · 링크 · 수식은 원문을 보존한다. */
+    prose?: import("svelte").Snippet<[string]>;
     /** 주소는 이미 `isWebUrl` 을 통과했다 · `reverse` = Shift 를 함께 눌렀다(설정의 반대쪽으로 연다) · `from` = 눌린 요소 */
     onlink?: (href: string, how?: LinkHow) => void;
     /** 주소는 적힌 그대로 — 푸는 일은 받는 쪽 몫 */
@@ -300,7 +303,7 @@
             data-path-link
             data-path={g.text}
             title={tip}>{g.text}</span
-          >{:else}{g.text}{/if}{/each}{:else}{s.text}{/if}{/each}{/snippet}
+          >{:else}{g.text}{/if}{/each}{:else if s.kind === "text" && prose}{@render prose(s.text)}{:else}{s.text}{/if}{/each}{/snippet}
 
 <!-- 표 칸은 `inl` 만 부른다. 한 줄로 적는다(pre-wrap) -->
 {#snippet blockInl(xs: MdInline[])}{#if linkStyle === "chip"}{@render inl(placeSourceChips(xs, chipLink))}{:else}{@render inl(xs)}{/if}{/snippet}

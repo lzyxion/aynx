@@ -4,13 +4,12 @@
  */
 
 import { BUILTIN_AVATARS, avatarLibrary, avatarSrc, cliAvatarSrc } from "$lib/avatars.svelte.js";
-import type { ArtistProfile } from "./artist-form";
+import { ARTIST_ICONS, profileIconChoices, type ArtistProfile } from "./artist-form";
 
-/** 순서 = 칩 순서. `codex` 는 옛 프로필 값이라 gpt 그림의 별칭으로 남긴다 */
-export const ARTIST_ICONS = ["claude", "codex", "gpt", "gemini", "grok"] as const;
+export { ARTIST_ICONS };
 
 export function artistIconChoices(): string[] {
-  return [...ARTIST_ICONS, ...avatarLibrary.list.map((a) => `user:${a.id.slice("user-".length)}`)];
+  return profileIconChoices(avatarLibrary.list);
 }
 
 export interface Artist {

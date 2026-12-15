@@ -33,6 +33,7 @@
   import TemplatesSection from "$lib/settings/TemplatesSection.svelte";
   import InstructionsSection from "$lib/settings/InstructionsSection.svelte";
   import ArtistsSection from "$lib/settings/ArtistsSection.svelte";
+  import AssistantPersonasSection from "$lib/settings/AssistantPersonasSection.svelte";
   import NotePopover from "$lib/settings/NotePopover.svelte";
 
   /**
@@ -254,6 +255,10 @@
 
       <section hidden={activeTab !== "ai"}>
         <McpSection bind:this={mcpSection} active={open && activeTab === "ai"} />
+      </section>
+
+      <section hidden={activeTab !== "personas"}>
+        <AssistantPersonasSection active={open && activeTab === "personas"} />
       </section>
 
       <section hidden={activeTab !== "artists"}>

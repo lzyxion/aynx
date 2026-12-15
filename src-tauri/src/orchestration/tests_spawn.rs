@@ -938,10 +938,10 @@ fn server_spawns_only_turns_and_verify() {
     // - `os::verify_spawn` 은 `verify::execute` 하나에서만, 그 실행은 `run_verify` 하나에서만, 실행 글자는 `cfg.command`(= `Run.verify.command`)
     //   하나에서만 온다(통합 설계 8절).
     assert_eq!(callers("verify_spawn"), vec!["src/orchestration/verify.rs".to_string()]);
-    // (사이드 채팅 v2 2단계) 셋째 — 사이드 채팅 프로세스(GUI 요청 op `side_chat_send` 의 게으른 띄우기 하나 ·
+    // (사이드 채팅 v2 2단계) 셋째 — 사이드 채팅 프로세스(사람 글과 고정 방 깨움이 게으른 띄우기 하나를 공유 ·
     // 시험 `server::tests_side_chat::side_chat_spawns_only_from_the_send_op`). docs/architecture.md "③ 사이드 채팅 프로세스" 문장과 함께 고쳤다.
     // (오케스트레이션 2단계 단계 1) 그 몸은 공용 채팅 프로세스 코어 `server/chat_proc/spawn.rs` 의 `start` 로 옮겨 갔다 — 생성은 여전히 하나이고,
-    // 코어의 `start` 를 부르는 곳은 사이드 채팅 표(`server/side_chat.rs` 의 `spawn` — `op_send` 하나)뿐이다.
+    // 사이드 채팅 표에서는 `start_ready` 한 곳이 `spawn` 을 거쳐 코어의 `start` 를 부른다.
     assert_eq!(
         callers("spawn_in_job"),
         vec!["src/server/chat_proc/spawn.rs".to_string(), "src/server/os.rs".to_string(), "src/server/workers.rs".to_string()]
@@ -981,7 +981,12 @@ fn server_spawns_only_turns_and_verify() {
     let side_chat = std::fs::read_to_string("src/server/side_chat.rs").unwrap();
     assert!(!side_chat.contains("spawn_in_job"), "사이드 채팅 표는 직접 띄우지 않는다");
     assert_eq!(side_chat.matches("chat_proc::start(").count(), 1, "spawn 하나");
-    assert_eq!(side_chat.matches("spawn(&chat, &mut st)").count(), 1, "op_send 하나");
+    assert_eq!(side_chat.matches("spawn(chat, &mut st)").count(), 1, "start_ready 하나");
+    assert_eq!(side_chat.matches("start_ready(&chat, st)?").count(), 2, "사람 글 · 검증한 방 깨움");
+    for entry in ["fn op_send(", "fn send_room_wake("] {
+        let body = side_chat.split_once(entry).unwrap().1.split("\n}").next().unwrap();
+        assert_eq!(body.matches("start_ready(&chat, st)?").count(), 1, "{entry}");
+    }
     for f in ["src/server/orchestration_proxy.rs", "src/orchestration/spawn.rs", "src/orchestration/turn.rs", "src/orchestration/codex_app.rs", "src/mcp.rs"] {
         let s = std::fs::read_to_string(f).unwrap();
         assert!(!s.contains("\"side_chat_") && !s.contains("side_chat::"), "{f} 는 사이드 채팅으로 가는 길이 없다");

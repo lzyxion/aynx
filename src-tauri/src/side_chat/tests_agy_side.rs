@@ -176,12 +176,14 @@ fn agy_side_forces_default_mode_before_ready() {
     assert!(a.encode_set_model("gemini-4-hydrogen").is_ok() && a.encode_set_effort(Some("low")).is_ok());
 }
 
-/// 순수 판정 — 고정 허용은 실은 Aynx 서버의 읽기 일곱만. 여덟째 도구 · 다른 서버의 같은 이름 · 싣지 않은 같은 이름 서버는 아니다.
+/// 순수 판정 — 고정 허용은 실은 Aynx 서버의 고정 도구 목록만. 목록 밖 도구 · 다른 서버의 같은 이름 · 싣지 않은 같은 이름 서버는 아니다.
 /// MCP 밖 `read` · `search` 도구(`read_tool: true`)만 카드로 넘기고 그 밖의 비-MCP 도구는 거절한다.
 #[test]
-fn agy_side_rule_allows_only_the_seven_reads_of_our_server() {
+fn agy_side_rule_allows_only_the_eleven_tools_of_our_server() {
+    assert_eq!(crate::chat_token::SIDE_CHAT_TOOLS.len(), 11);
+    assert!(crate::chat_token::SIDE_CHAT_TOOLS.contains(&"read_room"));
     let sent = vec![SERVER.to_string(), "fs_tools".to_string()];
-    for t in crate::chat_token::READ_TOOLS {
+    for t in crate::chat_token::SIDE_CHAT_TOOLS {
         assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{t}"), false, Some(SERVER), &sent), Rule::Allow, "{t}");
         assert_eq!(rule(PermKind::McpTool, &format!("mcp__fs_tools__{t}"), false, Some(SERVER), &sent), Rule::Card, "외부 서버의 같은 이름 {t}");
         assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{t}"), false, None, &sent[1..]), Rule::Deny, "싣지 않은 우리 이름 {t}");
@@ -190,7 +192,7 @@ fn agy_side_rule_allows_only_the_seven_reads_of_our_server() {
         assert_eq!(rule(PermKind::Tool, t, false, Some(SERVER), &sent), Rule::Deny, "MCP 가 아닌 {t}");
     }
     for bad in ["db_query", "create_execution_plan", "request_execution", "list_sessions_x", ""] {
-        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{bad}"), false, Some(SERVER), &sent), Rule::Deny, "여덟째 {bad}");
+        assert_eq!(rule(PermKind::McpTool, &format!("mcp__{SERVER}__{bad}"), false, Some(SERVER), &sent), Rule::Deny, "목록 밖 {bad}");
     }
     assert_eq!(rule(PermKind::McpTool, "mcp__fs_tools__write_file", false, Some(SERVER), &sent), Rule::Card);
     assert_eq!(rule(PermKind::McpTool, "list_sessions", false, Some(SERVER), &sent), Rule::Deny);
@@ -249,7 +251,7 @@ fn agy_side_fixed_allow_ignores_forged_server_keys() {
     assert!(matches!(&s.evs[..], [Ev::PermissionAuto { kind: PermKind::McpTool, by: ResolvedBy::Fixed, .. }]), "{:?}", s.evs);
 }
 
-/// 고정 거절 — 싣지 않은 서버(자료의 `aynx-probe` = agy 자체 설정) · 일곱 밖 도구 · MCP 가 아닌 그 밖 도구 · 능력이 없어 빠진 우리 서버.
+/// 고정 거절 — 싣지 않은 서버(자료의 `aynx-probe` = agy 자체 설정) · 목록 밖 도구 · MCP 가 아닌 그 밖 도구 · 능력이 없어 빠진 우리 서버.
 #[test]
 fn agy_side_fixed_deny_with_the_policy_notice() {
     for (mcp, name, kind, word) in [
@@ -329,12 +331,12 @@ fn agy_side_cards_for_shell_edit_and_picked_servers() {
 }
 
 /// 고정 규칙은 이 층에만 — 어댑터는 여전히 스스로 답하지 않고(`agy_never_answers_permission_by_itself`), 서버 표 · 프로듀서 가드 · 코어는 이 층을 모른다.
-/// 허용 목록 길이는 `chat_token::READ_TOOLS` 하나(이름을 다시 적지 않는다) · 감싸는 구조는 `Debug` 를 파생하지 않는다(안의 어댑터가 실행 재료를 든다).
+/// 허용 목록 길이는 `chat_token::SIDE_CHAT_TOOLS` 하나(이름을 다시 적지 않는다) · 감싸는 구조는 `Debug` 를 파생하지 않는다(안의 어댑터가 실행 재료를 든다).
 #[test]
 fn agy_side_rules_live_only_in_the_side_layer() {
     let me = include_str!("agy_side.rs").replace("\r\n", "\n");
-    assert!(me.contains("crate::chat_token::READ_TOOLS.contains(&tool)"));
-    for t in crate::chat_token::READ_TOOLS {
+    assert!(me.contains("crate::chat_token::SIDE_CHAT_TOOLS.contains(&tool)"));
+    for t in crate::chat_token::SIDE_CHAT_TOOLS {
         assert!(!me.contains(&format!("\"{t}\"")), "{t} 를 다시 적었다");
     }
     let at = me.find("pub(crate) struct AgySide").unwrap();
@@ -351,7 +353,7 @@ fn agy_side_rules_live_only_in_the_side_layer() {
     let server = include_str!("../server/side_chat.rs");
     assert_eq!(server.matches("agy_side::AgySide::new(").count(), 1);
     assert_eq!(server.matches("agy::Agy::side(").count(), 1);
-    assert!(!include_str!("agy.rs").contains("READ_TOOLS"), "어댑터는 고정 규칙을 모른다");
+    assert!(!include_str!("agy.rs").contains("SIDE_CHAT_TOOLS"), "어댑터는 고정 규칙을 모른다");
 }
 
 /// 자기 대화 잇기 — 잇기 줄에도 서버 · `_meta` · 띄운 뒤의 턴은 그대로.

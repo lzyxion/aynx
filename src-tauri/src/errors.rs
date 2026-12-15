@@ -34,6 +34,7 @@ pub const TMUX_GONE: &str = "tmux-gone";
 pub const SERVER_OUTDATED: &str = "server-outdated";
 /// `chats.json` 이 그 창이 읽은 `rev` 뒤에 바뀌어 쓰지 않았다(주 창 · 원격 창 동시 편집).
 pub const STALE_LIST: &str = "stale-list";
+pub const ALREADY_HAS_PERSONAS: &str = "already-has-personas";
 
 /// DB 가 비밀번호를 청했는데 실은 것이 없다(볼트에도 없다).
 pub const DB_PASSWORD: &str = "db-password";

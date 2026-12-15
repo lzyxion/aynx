@@ -3,6 +3,8 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import SideChatFace from "$lib/SideChatFace.svelte";
+  import TalkSurface from "$lib/chat/talk/TalkSurface.svelte";
+  import { talk, showLegacyChat, bootRooms } from "$lib/app/side-chat-rooms.svelte.js";
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import type { ToolbarMenuRow } from "$lib/browser/toolbar-tools";
@@ -129,7 +131,7 @@
 
   let autoTried = false;
   $effect(() => {
-    if (autoTried || !open || !offered || section !== "chat") return;
+    if (autoTried || !open || !offered || section !== "chat" || !talk.legacy) return;
     autoTried = true;
     if (untrack(() => chats.length) === 0 && offered.length > 0) untrack(() => void createChat());
   });
@@ -142,7 +144,7 @@
   });
 
   $effect(() => {
-    setShownSideChat(open && section === "chat" && current ? current.id : null);
+    setShownSideChat(talk.legacy && open && section === "chat" && current ? current.id : null);
   });
 
   function dotOf(c: SideChat): Dot {
@@ -205,7 +207,7 @@
         ? (plansEl?.querySelector<HTMLElement>("[data-plan-pending]") ??
           plansEl?.querySelector<HTMLElement>("[data-plans-body]") ??
           null)
-        : (bodyEl?.querySelector<HTMLElement>("textarea[data-flip-input]") ?? null);
+        : (bodyEl?.querySelector<HTMLElement>("textarea[data-flip-input], .talk input[type=search]") ?? null);
     (el ?? dockEl)?.focus({ preventScroll: true });
   }
 
@@ -381,7 +383,7 @@
    * 칸 · 찾기 띠 · 메뉴는 제 Escape 를 먼저 쓰고 전파를 멈춘다.
    */
   function onKeydown(ev: KeyboardEvent): void {
-    const chat = section === "chat" ? current : null;
+    const chat = section === "chat" && talk.legacy ? current : null;
     const now = Date.now();
     const act = chatDockEsc(ev, {
       now,
@@ -564,8 +566,16 @@
     </div>
   </div>
 
-  {#if section === "chat"}
+  {#if section === "chat" && talk.legacy}
+  {#if talk.outdated}
+    <button class="btn btn-ghost btn-sm outdated" onclick={() => void bootRooms()}>{talk.error} · {t("app.talk.retry")}</button>
+  {/if}
   <div class="head" bind:this={headEl}>
+    {#if !talk.outdated}
+      <button class="head-btn" title={t("app.talk.rooms")} aria-label={t("app.talk.rooms")} onclick={() => { closeLists(); showLegacyChat(false); }}>
+        <UiIcon name="chevron-left" size={18} />
+      </button>
+    {/if}
     <button
       type="button"
       class="title-btn"
@@ -605,7 +615,7 @@
   </div>
   {/if}
 
-  {#if listOpen && section === "chat"}
+  {#if talk.legacy && listOpen && section === "chat"}
     <ChatHistory
       {rows}
       {current}
@@ -629,7 +639,9 @@
   {/if}
 
   <div class="chat-body" data-chat-dock-body hidden={section !== "chat"} bind:this={bodyEl}>
-    {#if current}
+    {#if !talk.legacy}
+      <TalkSurface visible={open && section === "chat"} phone={handheld()} />
+    {:else if current}
       {@const c = current}
       {#key c.id}
         <SideChatFace
@@ -975,6 +987,8 @@
     overflow: hidden;
     background: var(--glass-inner, transparent);
   }
+
+  .outdated { white-space: normal; height: auto; padding: var(--space-2); }
 
   .empty {
     flex: 1;

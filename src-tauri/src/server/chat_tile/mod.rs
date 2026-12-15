@@ -2,11 +2,10 @@
 //! 세션이 아니다 — `session_core` 에 오르지 않고 떨어진 세션 목록 · 거울 · 트레이의 세션 수에 들지 않는다. `serve::Busy` 에는 도는 턴만 든다([`running_turns`]).
 //!
 //! - 열쇠는 `ct-` 로 시작한다 — 사이드 채팅 · 프로듀서 표는 이 id 를 `[wrong-chat-kind]` 로 거절한다.
-//! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 몸([`send_text`] — 창의 보내기 · 메신저 다리의 넣기) · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기
+//! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 몸([`send_text`] — 창 · 메신저 다리 · 방에서 승인하거나 위임한 글) · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기
 //!   (같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]). `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
-//! - **stdin 에는 사람 글 · 사람 결정 · 사람 제어만** — 줄은 사람 op(보내기 · 끊기 · 모델 · 강도 · 권한 모드 · 협업 모드 · 결정 · 압축 · 되감기 · 검토 · 목표 · MCP 상태 · 설정 읽기 ·
-//!   백그라운드 작업 멈추기)에서만 짓는다. 서버가 권한 요청에 대신 답하는 길 · 작업을 스스로 멈추는 길 · MCP → stdin 길은 없다(→ docs/invariants.md 전문 4).
-//!   예외 하나 — 턴 중에 받아 쥔 사람 글은 그 턴이 끝난 뒤 서버가 넘긴다([`queue`] — 사람이 보낸 그 글 그대로 한 번).
+//! - 권한 답과 제어는 사람만 한다. 방에서 승인하거나 위임한 글은 [`assistant_send`] 로 쉬는 로컬 타일에만 보낸다(전문 4).
+//!   턴 중에 받아 쥔 사람 글은 그 턴이 끝난 뒤 서버가 넘긴다([`queue`] — 사람이 보낸 그 글 그대로 한 번).
 //! - **턴 중 보내기**: 도는 턴에는 끼워 넣고(`passed` — CLI 가 같은 턴에서 읽는다) · 끼워 넣을 수 없는 턴(Claude 압축 · Codex 검토 · 압축)에는 쥔다(`held`).
 //!   카드 대기 중에도 받는다(카드의 답이 아니다). `/` 글 · 압축 · 되감기 · 검토 · 목표 · 모델 되돌리기는 턴 중이면 지금처럼 `[turn-running]`.
 //! - **메신저 다리의 창구는 [`bridge_targets`](판정 재료 읽기) · [`bridge_send`](짝지은 사람의 글 — 보내기 몸 그대로 · 첨부 · 스킬 · `/` 글 없음) ·
@@ -317,6 +316,9 @@ pub(super) struct State {
     background: Vec<BgTask>,
     /// 막 끝난 턴의 마지막 모델 글 — `shape` 가 꼬리가 비기 전에 떼어 두고 `on_event` 가 다리에 넘긴다. 스냅숏 · 로그에 없다.
     turn_text: Option<String>,
+    // 로컬 타일의 한 턴만 보존한다. 기록 파일 · 다리에 보내는 전문과 따로 둔다.
+    last_turn_text: Option<String>,
+    last_turn_failed: bool,
     turn_clock: TurnClock,
     /// 원격 호스트에서 도는 항목(`chat_tile_open{host}` · 판 57) — 대상 · 공유 전송로 핀 · 끊김(판 58). `None` = 이 PC.
     remote: Option<remote::Side>,
@@ -722,6 +724,10 @@ impl chat_proc::Host for ChatTile {
         // 기록 전 — `TurnEnded` 를 기록하면 꼬리가 빈다
         if let Ev::TurnEnded { .. } = ev {
             st.turn_text = last_model_text(st.core.live_turn());
+            if st.remote.is_none() {
+                st.last_turn_text = st.turn_text.as_deref().map(|s| s[..s.floor_char_boundary(16 * 1024)].to_owned());
+                st.last_turn_failed = matches!(ev, Ev::TurnEnded { outcome: crate::side_chat::event::Outcome::Error, .. });
+            }
         }
     }
 
@@ -804,6 +810,8 @@ impl chat_proc::Host for ChatTile {
                 }
             }
             Ev::Rewind { phase: RewindPhase::Done, scope, .. } if *scope != "files" => {
+                st.last_turn_text = None;
+                st.last_turn_failed = false;
                 // 창들이 `rewindGen` 을 보고 곧바로 기록을 다시 읽는다 — 표지가 적힌 뒤에 낸다(CLI 에는 아무것도 보내지 않는다)
                 if let Some(mark) = st.rewinding.as_mut().and_then(|r| r.watch.take()) {
                     let hold = NEXT_HOLD.fetch_add(1, Ordering::Relaxed);
@@ -842,6 +850,11 @@ impl chat_proc::Host for ChatTile {
         let conv = st.conversation.as_deref().or(st.conv_seen.as_deref());
         if let Some(body) = note.as_ref().and_then(|n| alert_note(&self.id, st.cli, &st.cwd, conv, n, ev, turn_ms)) {
             hub::emit(NOTE_EVENT, body);
+        }
+        if done && st.remote.is_none() {
+            let id = self.id.clone();
+            let status = if note.as_ref().and_then(alert_kind) == Some("failed") { "failed" } else { "done" };
+            super::side_chat_room::queue_tile_completed(id, crate::side_chat::room::LinkedTileKind::Chat, status);
         }
         // 잠금 순서는 채팅 → 다리 한 방향 — 다리는 다리 잠금 · 비교 · 태스크 넘기기만 한다
         if let Some(note) = note {
@@ -894,7 +907,7 @@ fn learn_first(first: &mut Option<(String, Option<String>)>, model: &str, effort
 }
 
 /// 순수 — 턴 꼬리의 마지막 모델 글(이어진 조각은 같은 항목끼리 잇고 `Text` 는 갈음한다 · 도구 같은 다른 사건이 끼면 새 조각). 비었으면 `None`.
-fn last_model_text(evs: &[Ev]) -> Option<String> {
+pub(super) fn last_model_text(evs: &[Ev]) -> Option<String> {
     let mut pieces: Vec<(Option<&str>, String)> = Vec::new();
     let mut open = false;
     for ev in evs {
@@ -1786,6 +1799,8 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             tasks: Vec::new(),
                             background: Vec::new(),
                             turn_text: None,
+                            last_turn_text: None,
+                            last_turn_failed: false,
                             turn_clock: TurnClock::default(),
                             remote: side.clone(),
                             last_exit: None,
@@ -1898,8 +1913,7 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
     Ok(json!({ "epoch": epoch, "delivery": delivery }))
 }
 
-/// **보내기 몸** — 사람 글 하나를 받는다(프로세스가 없으면 [`start_ready`] 가 띄운다). 부르는 곳은 창의 보내기 [`op_send`] 와 메신저 다리의
-/// [`bridge_send`] 둘뿐 — 글 · 그림 · 파일은 부르는 쪽이 다시 본 것이다. CLI 에 쓰는 것은 [`queue::deliver`] 하나.
+/// **보내기 몸** — [`op_send`] · [`bridge_send`] · [`assistant_send`] 만 부른다. CLI 에 쓰는 것은 [`queue::deliver`] 하나.
 /// 돌려주는 것은 그 글이 간 세대와 길 — `turn`(새 턴) · `passed`(도는 턴에 넘김 · 아직 읽지 않음) · `held`(끼워 넣을 수 없는 턴 — 서버가 쥔다).
 /// `/` 로 시작하는 글은 쉬는 때만(턴 중에는 `[turn-running]` — 명령은 끼워 넣지 않는다).
 #[allow(clippy::too_many_arguments)]
@@ -1916,6 +1930,10 @@ fn send_text<'a>(
     check_epoch(&st, epoch)?;
     let st = renew(chat, st)?;
     let mut st = start_ready(chat, st)?;
+    // 준비 중 잠금이 풀린 사이 다른 턴이 먼저 섰어도 방의 글을 그 턴에 끼워 넣지 않는다.
+    if client_id.starts_with("sc-") && chat_gate(true, &bridge_view(chat, &st), false).is_err() {
+        return Err(fail("dispatch-not-ready", "the chat tile is busy"));
+    }
     let epoch = st.core.id().get();
     let Some(a) = st.core.adapter() else {
         if st.last_exit == Some(chat_proc::remote::CLI_MISSING) {
@@ -2013,6 +2031,50 @@ pub(crate) fn bridge_send(id: &str, epoch: u64, text: &str, enabled: bool) -> Re
     let hex = crate::token::generate_token().ok_or(BridgeRefusal::NotSent)?;
     let client_id = format!("{BRIDGE_CLIENT}{}", &hex[..32]);
     send_text(&chat, st, epoch, text, &[], &[], &[], &client_id).map(|_| ()).map_err(|_| BridgeRefusal::NotSent)
+}
+
+pub(crate) struct AssistantTileSummary {
+    pub id: String,
+    pub cli: String,
+    pub status: String,
+    pub last_turn_text: Option<String>,
+}
+
+pub(crate) fn assistant_summary(id: &str) -> Option<AssistantTileSummary> {
+    let chat = find(id).ok()?;
+    let st = lock(&chat.st);
+    if st.remote.is_some() {
+        return None;
+    }
+    let view = bridge_view(&chat, &st);
+    let status = if view.pending > 0 {
+        "permission"
+    } else if matches!(view.status, Status::Running | Status::Starting) || view.bg_agents > 0 || view.goal_active || view.rewinding {
+        "running"
+    } else if st.last_turn_failed {
+        "error"
+    } else {
+        "idle"
+    };
+    Some(AssistantTileSummary {
+        id: chat.id.clone(), cli: cli_name(st.cli).into(), status: status.into(), last_turn_text: st.last_turn_text.clone(),
+    })
+}
+
+pub(crate) fn assistant_send(id: &str, text: &str) -> Result<(), String> {
+    if slash_text(text) || text.trim().is_empty() || text.chars().count() > 8192 {
+        return Err("[invalid-prompt]".into());
+    }
+    let chat = find(id).map_err(|_| "[dispatch-unsupported-tile]")?;
+    let st = lock(&chat.st);
+    chat_gate(true, &bridge_view(&chat, &st), false).map_err(|r| match r {
+        BridgeRefusal::Remote => "[dispatch-unsupported-tile]",
+        _ => "[dispatch-not-ready]",
+    })?;
+    let epoch = st.core.id().get();
+    let hex = crate::token::generate_token().ok_or("[dispatch-failed]")?;
+    let client_id = format!("sc-{}", &hex[..32]);
+    send_text(&chat, st, epoch, text, &[], &[], &[], &client_id).map(|_| ()).map_err(|_| "[dispatch-failed]".into())
 }
 
 /// 지금 서 있는 카드 가운데 다리가 단추로 답할 수 있는 것(→ [`bridge_card`]). 블로킹 · 부르는 쪽은 잠금을 쥐지 않는다.
