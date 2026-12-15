@@ -1270,7 +1270,10 @@ describe("`/` 메뉴 재료 · 맥락 사용량 · 압축", () => {
     emit(subs[0], tg.chat, { t: "turnStarted", turn: null });
     const m = chatTileLiveOf(tg.chat)!;
     expect(m.state.entries.some((e) => e.kind === "notice" && e.code === "compacted")).toBe(false);
-    expect(m.compactions.map((c) => c.detail)).toEqual(["36241>8335"]);
+    expect(m.compactions.map((c) => [c.detail, c.after])).toEqual([["36241>8335", null]]);
+    emit(subs[0], tg.chat, { t: "contextUsage", used: 9100, window: null, source: "tokenUsage" });
+    emit(subs[0], tg.chat, { t: "contextUsage", used: 12000, window: null, source: "tokenUsage" });
+    expect(chatTileLiveOf(tg.chat)!.compactions.map((c) => c.after)).toEqual([9100]);
   });
 
   it("캐시 — 같은 cli + cwd 의 새 항목이 목록을 받고 · 다른 cwd · 다른 cli 는 아니다", async () => {

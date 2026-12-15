@@ -194,6 +194,9 @@ check("① 쌓기 순서 = 메인 PC 읽는 순서", await order(), ["projects",
 check("① 시계 없음 = 메인 PC 와 같음", (await shown()).includes("clock"), false);
 check("① 좁은 판", await ev(`!!document.querySelector('[data-start-narrow]')`), true);
 check("① 이 브라우저에도 남음", JSON.parse(await stored()).widgets.map((w) => w.kind), ["projects", "hosts", "shells"]);
+const cards = () => ev(`JSON.stringify([...document.querySelectorAll('[data-start-widget]')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }))`).then(JSON.parse);
+check("① 카드가 폭을 채운다(양옆 16)", await cards(), [[16, 368], [16, 368], [16, 368]]);
+check("① 줄 높이 44", await ev(`Math.round(document.querySelector('[data-start-widget] [data-launch-key]').getBoundingClientRect().height)`), 44);
 await shot("board-phone.png");
 
 // ── ② 편집 없음 ─────────────────────────────────────────────────────────
@@ -209,6 +212,7 @@ check("② 편집 판정", await ev(`(async () => (await ${W}).startBoardEditabl
 // ── ③ 메인 PC 변경 · 망가진 값 · 칸 없음 ─────────────────────────────────────
 await emitLayout(snapshot(BOARD_B));
 check("③ 메인 PC 변경이 곧바로 반영", await order(), ["shells", "hosts"]);
+check("③ 메인 PC 배치가 좁아도 줄이지 않고 쌓는다", [await cards(), await ev(`document.querySelector('[data-start-scale]').dataset.startScale`)], [[[16, 368], [16, 368]], "1"]);
 await emitLayout(snapshot({ widgets: [{ kind: "nope", x: 0, y: 0, w: 1, h: 1 }], clock: CLOCK }));
 check("③ 망가진 값은 무시", await order(), ["shells", "hosts"]);
 await emitLayout(snapshot(undefined));

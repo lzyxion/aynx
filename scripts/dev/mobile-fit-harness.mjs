@@ -4,7 +4,7 @@
 // 붙을 때마다 새 임대 회차 · 답은 "메인 PC 가 주인"(120×40). 주인 바뀜은 `window.__emit('session-size-owner', …)`.
 // ① 꺼짐: 붙기 eligible false · ⤢ aria-pressed false · 되찾기 없음 ② ⤢ → eligible true 로 다시 붙고 키 없이 claim_session_size
 // ③ 다른 쪽이 주인(이벤트) → ⤢ 저절로 꺼짐 · eligible false 로 다시 붙음 · 되찾기 없음 ④ 다시 ⤢ → 다시 되찾기 ⑤ 켜진 ⤢ → 꺼짐 · eligible false
-// ⑦ 폰 상태줄 — 맞춤이 왼쪽 끝 · 고리 폭 40 이하 · 숫자에 % 없음 · 머리줄 오른쪽 끝 = ⚙ 설정 ⑥ 예외 0
+// ⑦ 폰 상태줄 — 맞춤이 왼쪽 끝 · 고리 폭 40 이하 · 숫자에 % 없음 · 머리줄 오른쪽 끝 = 사이드 채팅 ⑥ 예외 0
 //
 //   node scripts/dev/run-harness.mjs mobile-fit-harness.mjs <outdir> --size 400x844
 //     → <outdir>/fit-on.png · fit-off.png · statusbar-phone.png
@@ -232,7 +232,7 @@ check(
 );
 check((await ev(`(async () => (await ${M}).fitThisDevice())()`)) === false && (await ev(`localStorage.getItem('aynx.remote.fitHere')`)) === "0", "⑤ 저장 값도 꺼짐");
 
-// ── ⑦ 폰 상태줄 — 맞춤은 왼쪽 끝 · 머리줄 끝은 ⚙ · 고리는 작게(숫자에 % 없음) ─────────────────────
+// ── ⑦ 폰 상태줄 — 맞춤은 왼쪽 끝 · 머리줄 끝은 사이드 채팅 · 고리는 작게(숫자에 % 없음) ─────────────────────
 const bar = await ev(`(() => {
   const tools = document.querySelector('[data-status-tools]');
   const rings = [...document.querySelectorAll('.statusbar [data-resource-ring]')];
@@ -246,7 +246,7 @@ const bar = await ev(`(() => {
 const B = JSON.parse(bar);
 check(B.fitFirst, "⑦ 맞춤 단추가 상태줄 왼쪽 끝");
 check(B.rings.length === 2 && B.rings.every((r) => r.w <= 40 && !r.t.includes("%")), `⑦ 고리 폭 40 이하 · % 없음 ${JSON.stringify(B.rings)}`);
-check(B.headLast === "설정", `⑦ 머리줄 오른쪽 끝 = 설정 (${B.headLast})`);
+check(B.headLast === "사이드 채팅", `⑦ 머리줄 오른쪽 끝 = 사이드 채팅 (${B.headLast})`);
 await shot("statusbar-phone.png");
 
 // ── ⑥ 예외 ─────────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@
 <script lang="ts">
   import { scrimOut, sheetOut } from "$lib/mobile/motion";
   import HostIcon from "$lib/HostIcon.svelte";
+  import { pullClose } from "$lib/mobile/pull-close";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -38,7 +39,6 @@
     mobileSheetTarget,
     openFromSheet,
     openMobileBrowse,
-    openMobileChat,
     openMobileSettings,
     setMobileSheetPlace,
     type SheetPlace,
@@ -164,6 +164,7 @@
   aria-label={placeLabel}
   tabindex="-1"
   bind:this={panel}
+  use:pullClose={closeMobileOverlay}
   {onkeydown}
 >
   <div class="grip" aria-hidden="true"></div>
@@ -242,11 +243,6 @@
           <span class="row-ico" aria-hidden="true"><UiIcon name="conversations" size={18} /></span>
           <span class="row-name">{t("app.mobile.sheet.conversations")}</span>
         </button>
-        <button type="button" class="row" data-sheet="side-chat" onclick={openMobileChat}>
-          <span class="row-ico" aria-hidden="true"><UiIcon name="chat" size={18} /></span>
-          <span class="row-name">{t("app.mobile.sheet.chat")}</span>
-          <UiIcon name="chevron" size={16} />
-        </button>
         <button type="button" class="row" data-sheet="plans" onclick={openPlans}>
           <span class="row-ico" aria-hidden="true"><UiIcon name="list-checks" size={18} /></span>
           <span class="row-name">{t("app.mobile.sheet.plans")}</span>
@@ -266,16 +262,14 @@
             <Toggle id="sheet-keep-awake" checked={keepAwakeOn()} onchange={(on) => void setKeepAwake(on)} />
           </label>
         {/if}
+        <button type="button" class="row" data-sheet="settings" onclick={() => openMobileSettings()}>
+          <span class="row-ico" aria-hidden="true"><UiIcon name="settings" size={18} /></span>
+          <span class="row-name">{t("app.mobile.settings.title")}</span>
+          <UiIcon name="chevron" size={16} />
+        </button>
       </div>
     </section>
   </div>
-
-  <footer class="foot">
-    <button type="button" class="pill" onclick={() => openMobileSettings()}>
-      <UiIcon name="settings" size={18} />
-      {t("app.mobile.settings.title")}
-    </button>
-  </footer>
 </div>
 
 <style>
@@ -412,7 +406,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    padding: 0 var(--space-3) var(--space-2);
+    padding: 0 var(--space-3) var(--space-3);
   }
   .label {
     margin: 0 0 var(--space-2) var(--space-2);
@@ -539,31 +533,9 @@
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
-  .foot {
-    flex: 0 0 auto;
-    display: flex;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3) var(--space-3);
-  }
-  .pill {
-    flex: 1 1 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    height: 48px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--m3-surface-container-high);
-    color: var(--fg-1);
-    font: inherit;
-    font-size: var(--t-md);
-    cursor: pointer;
-  }
   .tile:focus-visible,
   .row:focus-visible,
-  .round:focus-visible,
-  .pill:focus-visible {
+  .round:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }

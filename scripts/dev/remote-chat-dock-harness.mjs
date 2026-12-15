@@ -8,8 +8,8 @@
 // ② 원격 독의 작업안 칸 → 주 창과 같이 독의 작업안 갈래로 바뀐다(2026-11-13 — 예전엔 캔버스를 덮는 판 `PlansCover`)
 // ③ 다른 창이 먼저 답한 권한 카드(`[unknown-request]`) — 오류 줄 · 오류 토스트 없이 삼킨다
 // ④ 다른 창이 보낸 사람 글(`userAccepted{text}`) — 곧바로 말풍선
-// ⑤ 원격 폰(390x844) — 독 없음 · 상태줄 말풍선(점 = 권한) → 전체 화면 덮개 · 포커스는 뒤로 단추(입력 칸 아님) · 입력 칸
-//    `enterkeyhint="enter"` · 입력 칸 `[+]`(파일 업로드 — 숨은 파일 칸 · 아무 파일) · Enter = 줄바꿈(보내지 않는다) · 휴대폰 '뒤로' = 닫기 · 시트의 사이드 채팅 줄 → 덮개
+// ⑤ 원격 폰(390x844) — 독 없음 · 위 띠 말풍선(점 = 권한) → 전체 화면 덮개 · 포커스는 뒤로 단추(입력 칸 아님) · 입력 칸
+//    `enterkeyhint="enter"` · 입력 칸 `[+]`(파일 업로드 — 숨은 파일 칸 · 아무 파일) · Enter = 줄바꿈(보내지 않는다) · 휴대폰 '뒤로' = 닫기 · 시트의 설정 줄 → 폰 설정
 // ⑥ 잡히지 않은 예외 · 콘솔 오류 0(`stub:` 거절 제외)
 // ⑧ 마지막 선택은 CLI 마다 — 모델 메뉴(입력 칸의 모델 키워드 — 2026-11-13 D안)에서 opus · high → Codex(강도 low) → Claude 로 돌아오면 opus · high 로
 //    다시 연다(side_chat_open 에 강도까지) · 저장의 last = {cli, byCli} · [새 채팅]도 Claude · opus · high
@@ -382,8 +382,8 @@ await send("Page.reload", { ignoreCache: true });
 check("⑤ 폰 배치로 떴다(위 띠)", await waitFor(`!!document.querySelector('.mobile-bar')`), true);
 await waitFor(`!!document.querySelector('[data-signal="side-chat"] .chat-dot')`);
 await sleep(500);
-check("⑤ 독 없음 · 상태줄 말풍선 · 점 = 권한",
-  JSON.parse(await ev(`JSON.stringify([!!document.querySelector('[data-chat-dock]'), !!document.querySelector('[data-signal="side-chat"]'), document.querySelector('[data-signal="side-chat"] .chat-dot')?.dataset.chatDot ?? null])`)),
+check("⑤ 독 없음 · 위 띠 말풍선 하나 · 점 = 권한",
+  JSON.parse(await ev(`JSON.stringify([!!document.querySelector('[data-chat-dock]'), document.querySelectorAll('[data-signal="side-chat"]').length === 1 && !!document.querySelector('.mobile-bar [data-signal="side-chat"]'), document.querySelector('[data-signal="side-chat"] .chat-dot')?.dataset.chatDot ?? null])`)),
   [false, true, "permission"]);
 await ev(`document.querySelector('[data-signal="side-chat"]').click()`);
 await waitFor(`!!document.querySelector('[data-mobile-chat] [data-side-chat-face]')`);
@@ -421,9 +421,17 @@ await sleep(700);
 check("⑤ 휴대폰 '뒤로' → 덮개가 닫힌다", await ev(`!!document.querySelector('[data-mobile-chat]')`), false);
 await ev(`(async () => (await ${sheetsMod}).openMobileSheet())()`);
 await sleep(600);
-await ev(`document.querySelector('[data-sheet="side-chat"]').click()`);
+await shot("phone-sheet.png");
+await ev(`document.querySelector('[data-sheet="settings"]').click()`);
 await sleep(800);
-check("⑤ 시트의 사이드 채팅 줄 → 폰 덮개", await ev(`!!document.querySelector('[data-mobile-chat]')`), true);
+check("⑤ 시트의 설정 줄 → 폰 설정", await ev(`document.querySelector('.msettings')?.dataset.mobileSettingsView ?? null`), "main");
+await ev(`history.back()`);
+await sleep(700);
+check("⑤ 휴대폰 '뒤로' → 폰 설정이 닫힌다", await ev(`!!document.querySelector('.msettings')`), false);
+await shot("phone-bar.png");
+await ev(`document.querySelector('[data-signal="side-chat"]').click()`);
+await waitFor(`!!document.querySelector('[data-mobile-chat]')`);
+await sleep(400);
 
 // ── ⑦ 폰 덮개의 목록 줄 단추 — 늘 보인다 ─────────────────────────────────────────
 await ev(`document.querySelector('[data-mobile-chat-list]').click()`);

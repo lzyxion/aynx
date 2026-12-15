@@ -76,6 +76,8 @@ function device(): DeviceState {
 export function startMobile(): void {
   if (!isRemote || started || typeof window === "undefined") return;
   started = true;
+  // 좌우로 밀다 브라우저가 이전 페이지로 나가지 않게
+  document.documentElement.style.overscrollBehaviorX = "none";
   const wide = window.matchMedia(`(max-width: ${MOBILE_MAX_WIDTH - 1}px)`);
   const touch = window.matchMedia("(pointer: coarse)");
   narrow = wide.matches;
@@ -120,7 +122,12 @@ export function terminalFontSize(): number {
 }
 
 export function stepTerminalFont(by: number): void {
-  const next = clampFont(terminalFontSize() + by);
+  setTerminalFont(terminalFontSize() + by);
+}
+
+export function setTerminalFont(size: number): void {
+  const next = clampFont(size);
+  if (next === terminalFontSize()) return;
   fontPref = next === settings.fontSize ? null : next;
   writeKey(FONT_KEY, fontPref === null ? null : String(fontPref));
 }

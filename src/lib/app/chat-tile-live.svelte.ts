@@ -67,7 +67,7 @@ import {
   type TaskViewWire,
   type TierView,
 } from "$lib/side-chat-api";
-import { addCompactTrace, type CompactTrace } from "$lib/chat/compact-traces";
+import { addCompactTrace, measureCompactTrace, type CompactTrace } from "$lib/chat/compact-traces";
 import { CliSettingsAsks, cliSettingsWanted } from "$lib/chat/cli-settings-ask";
 import { addSent, clearEnded, emptyLive, foldLive, markSendFailed, pendingPermissions, seedLive, type LiveState } from "$lib/side-chat-live";
 import { adoptQueued, delivered, enqueue, queuedOf, slashText, takeQueued, type ChatTileQueued } from "$lib/chat-tile/chat-tile-queue";
@@ -1079,7 +1079,10 @@ function apply(chat: string, e: ChatTileEvent): void {
     l.commands = commandsOf(ev);
     if (tg) cacheCommands(tg.cli, tg.cwd, l.commands);
   }
-  if (ev.t === "contextUsage") l.context = { used: ev.used, window: ev.window ?? null, source: ev.source };
+  if (ev.t === "contextUsage") {
+    l.context = { used: ev.used, window: ev.window ?? null, source: ev.source };
+    l.compactions = measureCompactTrace(l.compactions, ev.used, ev.source);
+  }
   if (ev.t === "turnSpeed") l.speed = speedOf(ev);
   // 새 턴에도 지우지 않는다 — 새 턴의 첫 속도 사건까지 지난 값을 둬 계기의 속도 칸이 빠졌다 붙지 않게 한다(턴 끝 없이 끝난 값은 끝난 값으로)
   if ((ev.t === "exited" || ev.t === "turnEnded" || ev.t === "turnStarted") && l.speed?.live) l.speed = { ...l.speed, live: false, paused: false };

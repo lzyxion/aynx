@@ -37,12 +37,15 @@
     minimapRect,
     minimapSize,
     panBy,
+    pinchOf,
+    pinchView,
     stepScale,
     wheelFactor,
     zoomAt,
     zoomCentered,
     zoomLabel,
     zoomPressed,
+    type Pinch,
     type Point,
     type Size,
     type View,
@@ -458,20 +461,74 @@
   }
 
   let drag: { id: number; x: number; y: number } | null = $state(null);
+
+  /** 무대에 닿은 손가락들 — 둘이면 확대 · 축소, 하나가 남으면 그 손가락으로 이어서 끈다 */
+  const touches = new Map<number, Point>();
+  let pinch: { img: Size; view: View; from: Pinch } | null = null;
+
+  function fingers(): Pinch | null {
+    const [a, b] = touches.values();
+    return a && b ? pinchOf(a, b) : null;
+  }
+
+  /** 손가락 수가 바뀔 때마다 지금 보기에서 다시 시작한다 */
+  function regrip() {
+    const from = fingers();
+    const img = natural;
+    pinch = from && img && phase === "ready" ? { img, view, from } : null;
+    if (pinch) {
+      drag = null;
+      return;
+    }
+    // 맞춤까지 오므렸으면 맞춤 보기로 — 창 크기를 다시 따라간다
+    if (!fit && img && !aboveFit(view.scale, img, box)) setFit();
+  }
+
+  function onTouchDown(ev: PointerEvent, node: HTMLElement) {
+    touches.set(ev.pointerId, stagePoint(ev));
+    if (touches.size < 2) return false;
+    node.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+    regrip();
+    return true;
+  }
+
+  function onTouchUp(ev: PointerEvent) {
+    if (!touches.delete(ev.pointerId) || pinch === null) return;
+    regrip();
+    const [id] = touches.keys();
+    if (pinch !== null || id === undefined || !pannable) return;
+    const r = stageEl?.getBoundingClientRect();
+    const p = touches.get(id);
+    if (r && p) drag = { id, x: p.x + r.left, y: p.y + r.top };
+  }
+
   function onPointerDown(ev: PointerEvent) {
     rootEl?.focus({ preventScroll: true });
+    if (ev.pointerType === "touch" && onTouchDown(ev, ev.currentTarget as HTMLElement)) return;
     if (ev.button !== 0 || !pannable) return;
     drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
     (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
     ev.preventDefault();
   }
   function onPointerMove(ev: PointerEvent) {
+    if (touches.has(ev.pointerId)) touches.set(ev.pointerId, stagePoint(ev));
+    // 벌리는 도중 다른 그림으로 넘어갔다
+    if (pinch && pinch.img !== natural) regrip();
+    if (pinch) {
+      const to = fingers();
+      if (!to) return;
+      free = pinchView(pinch.view, pinch.img, box, pinch.from, to);
+      fit = false;
+      return;
+    }
     if (!drag || drag.id !== ev.pointerId || !natural) return;
     free = panBy(free, natural, box, ev.clientX - drag.x, ev.clientY - drag.y);
     drag = { id: drag.id, x: ev.clientX, y: ev.clientY };
   }
   function onPointerUp(ev: PointerEvent) {
     if (drag?.id === ev.pointerId) drag = null;
+    onTouchUp(ev);
   }
 
   function onDblClick(ev: MouseEvent) {
@@ -825,6 +882,7 @@
     class="stage"
     class:grab={pannable}
     class:grabbing={drag !== null}
+    data-swipe-through={pannable ? undefined : ""}
     bind:this={stageEl}
     use:wheel
     onpointerdown={onPointerDown}

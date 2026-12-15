@@ -105,6 +105,14 @@ describe("hostBoxes — 타일 하나만(원격 웹 R5 모바일 배치)", () =>
     expect(lone[0].visible).toBe(true);
   });
 
+  it("밀려 들어오는 옆 타일은 캔버스 전체로 그려지되(`shown`) 보는 타일(`visible`)은 아니다 — solo 가 아니면 보지 않는다", () => {
+    const boxes = hostBoxes([t1, t2], "tab-1", () => "pane-2", null, true, "pane-1");
+    expect(boxes.filter((b) => b.shown).map((b) => [b.pane.id, b.visible])).toEqual([["pane-1", false], ["pane-2", true]]);
+    expect(boxes.find((b) => b.pane.id === "pane-1")?.rect).toEqual(FULL_RECT);
+    const wide = hostBoxes([t1, t2], "tab-1", () => "pane-2", null, false, "pane-1");
+    expect(wide).toEqual(hostBoxes([t1, t2], "tab-1", () => "pane-2"));
+  });
+
   it("진짜 최대화는 표식을 그대로 둔다 · solo 를 끄면 예전과 같다", () => {
     const zt = tab("tab-1", row(leaf("pane-2"), leaf("pane-1")), "pane-1");
     const solo = hostBoxes([zt], "tab-1", () => "pane-1", null, true).find((b) => b.pane.id === "pane-1");

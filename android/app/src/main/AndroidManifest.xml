@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- 원격 창이 타일을 넘길 때의 짧은 진동(`navigator.vibrate` · 런타임 권한 아님). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 알림 길: 알림을 받는 순간 · 깨우는 알람에서 다시 붙는 동안만 잠깐 쥔다. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 설치 권한(REQUEST_INSTALL_PACKAGES 등)은 두지 않는다. 있으면 Play 프로텍트가 앱을 유해로 막는다. 업데이트는 브라우저가 APK 를 받는다. -->

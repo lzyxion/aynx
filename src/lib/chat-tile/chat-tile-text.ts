@@ -100,6 +100,15 @@ export function taskTurnText(task: { kind: string; status: string; description: 
   return t(key, { kind: taskKindText(task.kind), desc: task.description });
 }
 
+/** 압축 표지의 크기 — 줄지 않았으면(작은 대화는 요약이 더 크기도 하다) 압축 전만 */
+export function compactAmountText(detail: string | null, after: number | null): string | null {
+  const { pre } = parseCompactNotice(detail);
+  if (pre === null) return null;
+  return after !== null && after < pre
+    ? t("pane.chatTile.compact.tokensAfter", { pre: formatTokens(pre), after: formatTokens(after) })
+    : t("pane.chatTile.compact.tokens", { pre: formatTokens(pre) });
+}
+
 /** `null` = 그리지 않는다(화면이 따로 알 일 없는 낱말) */
 export function chatTileNoticeText(code: string, detail: string | null): string | null {
   const d = detail ?? "";
@@ -142,13 +151,6 @@ export function chatTileNoticeText(code: string, detail: string | null): string 
       return t("app.chatDock.notice.retrying");
     case "unsupported-request":
       return t("app.chatDock.notice.unsupported", { d });
-    case "compacting":
-      return t("pane.chatTile.compact.running");
-    case "compacted": {
-      // 압축 뒤 수는 CLI 마다 미터와 기준이 달라(시스템 지침 · 도구 빠짐 · 오히려 늘기도) 보이지 않는다
-      const { pre } = parseCompactNotice(detail);
-      return pre !== null ? t("pane.chatTile.compact.doneTokens", { pre: formatTokens(pre) }) : t("pane.chatTile.compact.done");
-    }
     case "compact-failed":
       return t("pane.chatTile.compact.failed", { detail: d });
     case "compact-canceled":

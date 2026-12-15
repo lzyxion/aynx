@@ -75,6 +75,29 @@ export function zoomCentered(view: View, img: Size, box: Size, next: number): Vi
   return zoomAt(view, img, box, next, { x: box.w / 2, y: box.h / 2 });
 }
 
+/** 두 손가락의 가운데와 거리 */
+export interface Pinch {
+  at: Point;
+  dist: number;
+}
+
+export function pinchOf(a: Point, b: Point): Pinch {
+  return { at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y) };
+}
+
+/**
+ * 두 손가락을 댄 때의 보기(`start`)에서 지금 손가락까지 — 처음 가운데에 있던 그림 자리가 지금 가운데를 따라온다.
+ * 맞춤보다 작아지지 않는다. 늘 처음 보기에서 센다 — 앞 결과에 쌓으면 경계에 닿았던 만큼 손가락과 어긋난다.
+ */
+export function pinchView(start: View, img: Size, box: Size, from: Pinch, to: Pinch): View {
+  if (start.scale <= 0 || from.dist <= 0) return start;
+  const fit = fitScale(img, box);
+  const scale = clampScale(Math.max(fit, (start.scale * to.dist) / from.dist), fit);
+  const ix = (from.at.x - start.x) / start.scale;
+  const iy = (from.at.y - start.y) / start.scale;
+  return clampPan({ scale, x: to.at.x - ix * scale, y: to.at.y - iy * scale }, img, box);
+}
+
 export function panBy(view: View, img: Size, box: Size, dx: number, dy: number): View {
   return clampPan({ scale: view.scale, x: view.x + dx, y: view.y + dy }, img, box);
 }

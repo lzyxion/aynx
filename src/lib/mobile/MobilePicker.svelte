@@ -8,7 +8,7 @@
   import { activeTabId, closePaneIn, closeTabAsked, focusPane, paneOf, pickTab, residentWindowTabs } from "$lib/app/tabs.svelte.js";
   import { currentWorkspaceId } from "$lib/app/workspaces.svelte.js";
   import { listPanes, tabFixedTitle, type PaneSpec, type TabSpec } from "$lib/session";
-  import { closeMobileOverlay, openMobileSettings, openMobileSheet } from "$lib/app/mobile-sheets.svelte.js";
+  import { closeMobileOverlay, openMobileSheet } from "$lib/app/mobile-sheets.svelte.js";
   import { displayName, displayTabTitle } from "$lib/app/titles.svelte.js";
   import { mirrorViewOf, mirrorWorkspaces } from "$lib/app/mirror.svelte.js";
   import { AGENT_LABEL, tileLabel, tileParts, workspaceChips } from "$lib/mobile/labels";
@@ -80,13 +80,6 @@
       <span class="ws">{title}</span>
       <span class="muted">{t("app.mobile.picker.tabs", { n: browsed?.cold ? (browsed.tabCount ?? 0) : tabs.length })}</span>
     </h2>
-    <button
-      type="button"
-      class="round"
-      title={t("app.mobile.settings.title")}
-      aria-label={t("app.mobile.settings.title")}
-      onclick={() => openMobileSettings()}><UiIcon name="settings" size={18} /></button
-    >
     <button
       type="button"
       class="round close"

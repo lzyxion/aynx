@@ -83,8 +83,7 @@
   import { agentBannerBadge } from "$lib/app/agent-banners.svelte.js";
   import AgentNotifyBanners from "$lib/AgentNotifyBanners.svelte";
   import { dockKind, toggleDock, toggleLauncherDock } from "$lib/app/dock.svelte.js";
-  import { openMobileAlerts, openMobileChat } from "$lib/app/mobile-sheets.svelte.js";
-  import { sideChatsHeadDot } from "$lib/app/side-chat-surface.svelte.js";
+  import { openMobileAlerts } from "$lib/app/mobile-sheets.svelte.js";
   import { sessionSheetOpen } from "$lib/app/session-sheet.svelte.js";
   import SessionSheet from "$lib/SessionSheet.svelte";
   import { veilVisible } from "$lib/app/veil.svelte.js";
@@ -520,8 +519,6 @@
     onresources={() => toggleResourceView()}
     keybindings={settings.current.keybindings}
     onalerts={() => (mobileLayout() ? openMobileAlerts() : toggleDock("alerts"))}
-    onchat={isRemote && mobileLayout() ? openMobileChat : undefined}
-    chatDot={isRemote && mobileLayout() ? sideChatsHeadDot() : null}
     compact={mobileLayout()}
     fit={fitShown ? { on: fitThisDevice(), toggle: () => setFitThisDevice(!fitThisDevice()) } : null}
     onlauncher={toggleLauncherDock}

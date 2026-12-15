@@ -149,6 +149,7 @@
   onpointerdown={marquee.pointerdown}
   onpointermove={marquee.pointermove}
   onpointerup={marquee.pointerup}
+  onpointercancel={marquee.pointerup}
   ondragover={(ev) => drag.dirDragOver(ev, cwd)}
   ondragleave={() => drag.dirDragLeave(cwd)}
   ondrop={(ev) => drag.applyDrop(ev, cwd)}

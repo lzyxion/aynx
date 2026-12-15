@@ -312,12 +312,13 @@ check("④ 실패 · 멈춤은 '압축하는 중' 줄을 갈음", (await notices
 check("④ 꼬리에 끝 줄이 있는 동안은 흔적 줄을 그리지 않는다", await ev(`document.querySelectorAll('${D} [data-side-chat-compact-trace]').length`), 0);
 await emit({ t: "compaction", phase: "started", trigger: "auto", preTokens: null, postTokens: null });
 await emit({ t: "turnStarted", turn: "t1" });
+await emit({ t: "contextUsage", used: 9000, window: 200000, source: "turn" });
 await emit({ t: "turnEnded", turn: "t1", outcome: "ok", message: null });
 await sleep(400);
 const traces = () => evj(`JSON.stringify([...document.querySelectorAll('${D} [data-side-chat-compact-trace]')].map((n) => n.textContent.trim()))`);
 const tr1 = await traces();
 check("④ 다음 턴 뒤 — 알림 줄(시작 · 끝 · 실패 · 멈춤)은 걷히고 끝난 압축만 흔적 줄로 남는다(채팅 타일과 같은 문구 · 그림)",
-  [await notices(), tr1.length, !!tr1[0]?.includes("36.1k"), await ev(`!!document.querySelector('${D} [data-side-chat-compact-trace] svg')`)], [[], 1, true, true]);
+  [await notices(), tr1.length, !!tr1[0]?.includes("36.1k → 9k"), await ev(`!!document.querySelector('${D} [data-side-chat-compact-trace] svg')`)], [[], 1, true, true]);
 await shot("a4-compact-trace-after-turn.png");
 
 // ⑤ 가득 참

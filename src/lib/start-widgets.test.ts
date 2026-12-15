@@ -14,6 +14,7 @@ import {
   layoutValid,
   MIN_FIT_SCALE,
   narrowStack,
+  phoneStack,
   nearestFreeSpot,
   parseStartWidgets,
   readingOrder,
@@ -333,6 +334,25 @@ describe("좁은 판 — 줄이는 바닥 아래면 한 줄로 쌓는다", () =>
     expect(narrowStack(list, 400, 100).boxes[0].y).toBe(16);
     expect(JSON.stringify(list)).toBe(before);
     expect(narrowStack([], 400, 600)).toEqual({ boxes: [], height: 0 });
+  });
+});
+
+describe("폰의 쌓기", () => {
+  it("카드는 폭을 채우고 높이는 줄 수만큼(빈 목록도 한 줄) · 시계는 제 크기로 가운데", () => {
+    const list: StartWidget[] = [
+      { kind: "clock", x: -100, y: -300, w: 200, h: 120 },
+      { kind: "hosts", x: -376, y: -120, w: 240, h: 208 },
+      { kind: "shells", x: 136, y: -120, w: 240, h: 208 },
+    ];
+    const { boxes, height } = phoneStack(list, 430, 0, (k) => (k === "hosts" ? 3 : 0));
+    expect(boxes.map((b) => [b.kind, b.x, b.y, b.w, b.h])).toEqual([
+      ["clock", 115, 16, 200, 120],
+      ["hosts", 16, 152, 398, 180],
+      ["shells", 16, 348, 398, 92],
+    ]);
+    expect(height).toBe(456);
+    expect(list[1]).toEqual({ kind: "hosts", x: -376, y: -120, w: 240, h: 208 });
+    expect(phoneStack([], 430, 600, () => 1)).toEqual({ boxes: [], height: 0 });
   });
 });
 

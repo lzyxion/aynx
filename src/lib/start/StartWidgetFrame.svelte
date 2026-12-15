@@ -7,7 +7,7 @@
   /**
    * 끄는 동안은 `translate` 에 포인터의 차만 더한다 — 배치를 다시 계산하지 않는다(합성만) (docs/log/2026-10-28-start-widgets.md).
    * ×·모서리는 포커스를 가져가지 않는다 — 이 화면의 포커스 주인은 숨은 입력칸 하나다.
-   * 치수(머리 40 · 줄 32 · 여백 8 · 두 단 사이 8)는 `start-widgets.ts` 의 상수와 같은 값이다 — 줄 수를 거기서 센다.
+   * 치수(머리 40 · 줄 32(폰 44) · 여백 8 · 두 단 사이 8)는 `start-widgets.ts` 의 상수와 같은 값이다 — 줄 수를 거기서 센다.
    */
   let {
     kind,
@@ -98,7 +98,7 @@
     </header>
 
     {#if count > 0}
-      <div class="rows" style:grid-template-rows="repeat({Math.max(1, rows)}, 32px)">
+      <div class="rows" style:grid-template-rows="repeat({Math.max(1, rows)}, var(--start-row-h))">
         {@render children()}
       </div>
     {:else if empty}

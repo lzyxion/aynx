@@ -11,6 +11,8 @@ import {
   minimapSize,
   panBy,
   percentOf,
+  pinchOf,
+  pinchView,
   stepScale,
   wheelFactor,
   zoomAt,
@@ -124,6 +126,27 @@ describe("배율 글자 · [맞춤 | 1:1] · 배율 목록 체크 — 하나만 
     expect(presetChecked(true, 1, 1)).toBe(false);
     expect(presetChecked(false, 1, 1)).toBe(true);
     expect(presetChecked(false, 0.5, 1)).toBe(false);
+  });
+});
+
+describe("두 손가락", () => {
+  const img = { w: 4000, h: 3000 };
+  const start = fitView(img, box);
+  const from = pinchOf({ x: 150, y: 150 }, { x: 250, y: 150 });
+  it("벌린 만큼 커지고 손가락 가운데의 그림 자리가 따라온다", () => {
+    const to = pinchOf({ x: 110, y: 170 }, { x: 310, y: 170 });
+    const v = pinchView(start, img, box, from, to);
+    expect(v.scale).toBeCloseTo(start.scale * 2);
+    expect((to.at.x - v.x) / v.scale).toBeCloseTo((from.at.x - start.x) / start.scale);
+    expect((to.at.y - v.y) / v.scale).toBeCloseTo((from.at.y - start.y) / start.scale);
+  });
+  it("오므려도 맞춤보다 작아지지 않고 · 크게 벌려도 상한까지", () => {
+    expect(pinchView(start, img, box, from, pinchOf({ x: 195, y: 150 }, { x: 205, y: 150 }))).toEqual(start);
+    expect(pinchView({ scale: 20, x: 0, y: 0 }, img, box, from, pinchOf({ x: 0, y: 0 }, { x: 400, y: 0 })).scale).toBe(32);
+  });
+  it("두 손가락이 같은 자리면 그대로", () => {
+    const p = { x: 10, y: 10 };
+    expect(pinchView(start, img, box, pinchOf(p, p), from)).toEqual(start);
   });
 });
 

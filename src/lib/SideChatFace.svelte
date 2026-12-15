@@ -14,7 +14,6 @@
   import ChatComposer, { type ComposerGate } from "$lib/pane/ChatComposer.svelte";
   import DomFindBar from "$lib/DomFindBar.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import BusyRing from "$lib/BusyRing.svelte";
   import {
     agentConversationImage,
     agentConversationTranscript,
@@ -85,7 +84,8 @@
   import ChatPermCardBody from "$lib/chat/ChatPermCardBody.svelte";
   import { sidePermView } from "$lib/chat/side-perm-view";
   import { chatPermKindText, chatTileNoticeText } from "$lib/chat-tile/chat-tile-text";
-  import { shownCompactTraces } from "$lib/chat/compact-traces";
+  import CompactMark from "$lib/chat/CompactMark.svelte";
+  import { compactAfterOf, shownCompactTraces } from "$lib/chat/compact-traces";
   import { cardHintController, chatTileCardKey } from "$lib/chat-tile/chat-tile-card-keys";
   import { takeCardKey } from "$lib/chat-tile/ChatTilePermCard.svelte";
   import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
@@ -440,7 +440,7 @@
 
   // ── 알림 문구 ─────────────────────────────────────────────────────────────────
 
-  const TILE_NOTICES = new Set(["compacting", "compacted", "compact-failed", "compact-canceled", "mcp-status-failed"]);
+  const TILE_NOTICES = new Set(["compact-failed", "compact-canceled", "mcp-status-failed"]);
 
   function noticeText(code: string, detail: string | null): string {
     const d = detail ?? "";
@@ -630,12 +630,17 @@
           ? t("app.chatDock.outcome.error.detail", { e: e.message })
           : t("app.chatDock.outcome.error")}
     </div>
+  {:else if e && e.kind === "notice" && (e.code === "compacting" || e.code === "compacted")}
+    <CompactMark
+      busy={e.code === "compacting"}
+      detail={e.detail}
+      after={compactAfterOf(live?.compactions ?? [], st?.entries ?? [], e.n)}
+      data-side-chat-notice={e.code}
+    />
   {:else if e && e.kind === "notice" && TILE_NOTICES.has(e.code)}
-    <!-- 압축 · MCP 상태 표지는 채팅 타일과 같은 문구 · 그림 -->
+    <!-- 압축 실패 · 멈춤 · MCP 상태는 채팅 타일과 같은 문구 -->
     <div class="note" class:hint={e.code !== "compact-failed" && e.code !== "mcp-status-failed"} class:err={e.code === "compact-failed" || e.code === "mcp-status-failed"} data-side-chat-notice={e.code}>
-      {#if e.code === "compacting"}<BusyRing size={13} />
-      {:else if e.code === "compacted"}<UiIcon name="compress" size={13} />
-      {/if}<span>{chatTileNoticeText(e.code, e.detail)}</span>
+      {chatTileNoticeText(e.code, e.detail)}
     </div>
   {:else if e && e.kind === "notice"}
     <div class="note" data-side-chat-notice={e.code}>{noticeText(e.code, e.detail)}</div>
@@ -653,9 +658,7 @@
 {#snippet compactTrace(key: string)}
   {@const cp = live?.compactions.find((v) => v.key === key)}
   {#if cp}
-    <div class="note hint" data-side-chat-compact-trace>
-      <UiIcon name="compress" size={13} /><span>{chatTileNoticeText("compacted", cp.detail)}</span>
-    </div>
+    <CompactMark detail={cp.detail} after={cp.after} data-side-chat-compact-trace />
   {/if}
 {/snippet}
 
@@ -1039,11 +1042,6 @@
 
   .note.hint {
     color: var(--fg-2);
-  }
-
-  .note.hint :global(svg) {
-    flex: none;
-    margin-top: 1px;
   }
 
   .exited {

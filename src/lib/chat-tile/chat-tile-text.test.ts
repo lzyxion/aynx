@@ -11,7 +11,7 @@ import {
   chatPermKindText,
   chatPermView,
   chatTileErrorText,
-  chatTileNoticeText,
+  chatTileNoticeText, compactAmountText,
   taskTurnText,
   taskOutputNote,
   mcpArgsText,
@@ -114,16 +114,14 @@ describe("chatTileNoticeText", () => {
     expect(chatTileNoticeText("set-mode-failed", "auto_mode_model")).toBe(ko("pane.chatTile.notice.modeFailed", { detail: "auto_mode_model" }));
   });
 
-  it("압축 — 도는 중 · 끝(압축 전 수만 · 없음) · 실패 · 멈춤", () => {
-    expect(chatTileNoticeText("compacting", "manual")).toBe(ko("pane.chatTile.compact.running"));
-    expect(chatTileNoticeText("compacted", "36241>8335")).toBe(ko("pane.chatTile.compact.doneTokens", { pre: "36.2k" }));
-    expect(chatTileNoticeText("compacted", "36241>8335")).toBe("컨텍스트를 압축했습니다 — 압축 전 36.2k 토큰");
-    expect(chatTileNoticeText("compacted", "39200>")).toBe("컨텍스트를 압축했습니다 — 압축 전 39.2k 토큰");
-    expect(chatTileNoticeText("compacted", "25200>27700")).not.toContain("27.7k");
+  it("압축 — 크기(전 · 잰 뒤에는 전 → 뒤 · 줄지 않았으면 전만 · 모르면 없음) · 실패 · 멈춤", () => {
+    expect(compactAmountText("36241>8335", null)).toBe("36.2k 토큰");
+    expect(compactAmountText("371000>", 46000)).toBe("371k → 46k 토큰");
+    expect(compactAmountText("4800>", 27489)).toBe("4.8k 토큰");
+    expect(compactAmountText(">8335", 9000)).toBeNull();
+    expect(compactAmountText("", null)).toBeNull();
+    expect(compactAmountText(null, null)).toBeNull();
     expect(chatTileNoticeText("compact-canceled", null)).toBe("압축을 중지했습니다");
-    expect(chatTileNoticeText("compacted", ">8335")).toBe(ko("pane.chatTile.compact.done"));
-    expect(chatTileNoticeText("compacted", "")).toBe(ko("pane.chatTile.compact.done"));
-    expect(chatTileNoticeText("compacted", null)).toBe(ko("pane.chatTile.compact.done"));
     expect(chatTileNoticeText("compact-failed", "Not enough messages to compact.")).toBe(
       ko("pane.chatTile.compact.failed", { detail: "Not enough messages to compact." }),
     );

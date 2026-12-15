@@ -47,8 +47,6 @@
     onlauncher,
     onusage,
     onresources,
-    onchat,
-    chatDot = null,
     inline = false,
     compact = false,
     fit = null,
@@ -76,9 +74,6 @@
     usageRings?: UsageRing[];
     onalerts: () => void;
     onlauncher?: () => void;
-    /** 원격 폰 배치만 준다 — 데스크톱 폭은 채팅 독이 제 자리다 */
-    onchat?: () => void;
-    chatDot?: "permission" | "running" | "finished" | null;
     onusage?: () => void;
     onresources?: () => void;
     keybindings?: Overrides;
@@ -101,16 +96,6 @@
           ? t("app.statusbar.notify.unread")
           : t("app.statusbar.notify.none")
     }`,
-  );
-
-  const chatTip = $derived(
-    chatDot === "permission"
-      ? `${t("app.chatDock.open")} — ${t("app.chatDock.permission")}`
-      : chatDot === "finished"
-        ? `${t("app.chatDock.open")} — ${t("app.chatDock.unseen")}`
-        : chatDot === "running"
-          ? `${t("app.chatDock.open")} — ${t("app.chatDock.running")}`
-          : t("app.chatDock.open"),
   );
 
   const autoTip = $derived(t("app.statusbar.autoapprove"));
@@ -544,21 +529,6 @@
     <div class="signals">
       <UpdateChip {vertical} />
       <RemoteChip {position} {vertical} />
-      {#if onchat}
-        <button
-          type="button"
-          class="tray chat"
-          data-signal="side-chat"
-          title={chatTip}
-          aria-label={chatTip}
-          onclick={() => onchat()}
-        >
-          <span class="tray-bell">
-            <UiIcon name="chat" size={ICON_SIZE} />
-            {#if chatDot}<span class="chat-dot" data-chat-dot={chatDot}></span>{/if}
-          </span>
-        </button>
-      {/if}
       <!--
         알림 알약 — ⚡ · ☕ 는 표시뿐이다(켜고 끄는 자리는 각자 하나 — ⚡ = 설정 › 자동 승인 · ☕ = 독 실행 판의 ☕ 칸).
         `data-signal` 은 하네스용 — 알약 단추 `notify`, 안의 표시 `auto-approve` · `keep-awake`(span).
@@ -916,24 +886,6 @@
   .chat {
     --notify-ring: var(--surface-raised-solid);
   }
-  .chat-dot {
-    position: absolute;
-    top: -1px;
-    left: calc(50% + 4px);
-    width: 7px;
-    height: 7px;
-    background: var(--accent);
-    border-radius: 50%;
-    box-shadow: 0 0 0 2px var(--notify-ring);
-    pointer-events: none;
-  }
-  .chat-dot[data-chat-dot="permission"] {
-    background: var(--warn);
-  }
-  .chat-dot[data-chat-dot="finished"] {
-    background: var(--ok);
-  }
-
   .notify-pill.urgent {
     color: var(--on-accent);
     background: var(--accent);

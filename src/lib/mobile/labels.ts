@@ -49,6 +49,36 @@ export function mostUrgentAgent(states: Iterable<AgentStatus | null | undefined>
   return URGENCY[best] ?? null;
 }
 
+/** 사람을 기다리는 상태 — 도는 중은 늘 켜져 있게 되므로 세지 않는다 */
+export type WaitingAgent = Exclude<AgentStatus, "running">;
+
+const waiting = (s: AgentStatus | null | undefined): WaitingAgent | null => (s === "permission" || s === "finished" ? s : null);
+
+/** 이보다 많으면 점 대신 숫자(`2 · 1/6`) */
+export const MAX_TILE_DOTS = 5;
+
+export interface PillMarks {
+  /** 이 탭의 타일마다 하나 — 타일이 하나이거나 너무 많으면 `null` */
+  dots: { id: string; current: boolean; waiting: WaitingAgent | null }[] | null;
+  /** 점 줄에 나타나지 않는 타일 가운데 가장 급한 것 */
+  elsewhere: WaitingAgent | null;
+}
+
+/** 위 띠 알약의 위치 칩 — `ids` = 지금 탭의 타일 · `others` = 다른 탭의 타일 */
+export function pillMarks(
+  ids: readonly string[],
+  currentId: string | null,
+  others: readonly string[],
+  agentOf: (paneId: string) => AgentStatus | null | undefined,
+): PillMarks {
+  const dotted = ids.length > 1 && ids.length <= MAX_TILE_DOTS;
+  const hidden = dotted ? others : [...ids.filter((id) => id !== currentId), ...others];
+  return {
+    dots: dotted ? ids.map((id) => ({ id, current: id === currentId, waiting: id === currentId ? null : waiting(agentOf(id)) })) : null,
+    elsewhere: waiting(mostUrgentAgent(hidden.map((id) => waiting(agentOf(id))))),
+  };
+}
+
 export interface WorkspaceChip {
   id: string;
   name: string;

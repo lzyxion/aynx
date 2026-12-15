@@ -61,7 +61,8 @@
     type EditorViewport,
     type NarrowEditTab,
   } from "$lib/doc-edit-preview";
-  import { DOC_ZOOM_DEFAULT, wheelDocZoom } from "$lib/doc-zoom";
+  import { clampDocZoom, DOC_ZOOM_DEFAULT, wheelDocZoom } from "$lib/doc-zoom";
+  import { attachPinch } from "$lib/mobile/pinch";
   import { provideDocZoom } from "$lib/doc-zoom-context";
   import { editBlockOf } from "$lib/doc-edit";
   import { compareTexts, type CompareResult } from "$lib/doc-compare";
@@ -1202,7 +1203,15 @@
       setZoom(wheelDocZoom(zoom, d));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    const unpinch = attachPinch(el, (target) => {
+      if (target instanceof Element && target.closest("[data-mermaid]")) return null;
+      const from = zoom;
+      return (ratio) => setZoom(clampDocZoom(from * ratio) ?? from);
+    });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      unpinch();
+    };
   });
 
   const LINE_PX = 40;

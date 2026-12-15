@@ -41,6 +41,8 @@ export const MIN_FIT_SCALE = 0.5;
 // ── 위젯 안의 치수 — `StartWidgetFrame.svelte` 의 CSS 와 같은 값이다(같이 바꾼다) ─────────────
 export const WIDGET_HEADER_H = 40;
 export const WIDGET_ROW_H = 32;
+/** 폰 — 손가락으로 누르는 줄 */
+export const WIDGET_PHONE_ROW_H = 44;
 export const WIDGET_PAD = 8;
 export const WIDGET_COL_GAP = 8;
 export const TWO_COLUMN_MIN_W = 384;
@@ -397,13 +399,34 @@ export function narrowStack(
   boardH = 0,
   pad = FIT_PADDING,
 ): { boxes: StartWidget[]; height: number } {
-  if (list.length === 0) return { boxes: [], height: 0 };
   const avail = Math.max(0, boardW - 2 * pad);
   const sized = readingOrder(list).map((w) => {
     const min = WIDGET_MIN[w.kind].w;
     const width = avail >= min ? Math.max(min, Math.min(w.w, avail)) : avail;
     return { ...w, w: width };
   });
+  return stackBoxes(sized, boardW, boardH, pad);
+}
+
+/** 폰의 쌓기 — 카드는 폭을 채우고 높이는 줄 수(`rowsOf`)만큼이다. 시계는 제 크기. 저장된 배치는 그대로 */
+export function phoneStack(
+  list: readonly StartWidget[],
+  boardW: number,
+  boardH: number,
+  rowsOf: (kind: StartWidgetKind) => number,
+  pad = FIT_PADDING,
+): { boxes: StartWidget[]; height: number } {
+  const avail = Math.max(0, boardW - 2 * pad);
+  const sized = readingOrder(list).map((w) =>
+    w.kind === "clock"
+      ? { ...w, w: Math.min(w.w, avail) }
+      : { ...w, w: avail, h: WIDGET_HEADER_H + WIDGET_PAD + Math.max(1, rowsOf(w.kind)) * WIDGET_PHONE_ROW_H },
+  );
+  return stackBoxes(sized, boardW, boardH, pad);
+}
+
+function stackBoxes(sized: readonly StartWidget[], boardW: number, boardH: number, pad: number): { boxes: StartWidget[]; height: number } {
+  if (sized.length === 0) return { boxes: [], height: 0 };
   const stackH = sized.reduce((a, w) => a + w.h, 0) + WIDGET_GAP * (sized.length - 1);
   let y = Math.max(pad, Math.floor((boardH - stackH) / 2));
   const boxes = sized.map((w) => {

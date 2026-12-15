@@ -79,6 +79,7 @@
   import { isRemote } from "$lib/ipc";
   import { mirrorPlaceholder } from "$lib/app/mirror.svelte.js";
   import { mobileLayout } from "$lib/app/mobile.svelte.js";
+  import { cancelTileSwipe, registerSwipeHost, swipeFrom, swipePeek } from "$lib/app/tile-swipe.svelte.js";
   import MirrorPlaceholder from "$lib/pane/MirrorPlaceholder.svelte";
   import { settings } from "$lib/settings.svelte.js";
   import { t as tr } from "$lib/i18n/i18n.svelte.js";
@@ -165,7 +166,16 @@
   }
 
   const solo = $derived(mobileLayout());
-  const boxes = $derived(hostBoxes(tabs, activeId, focusedPaneOf, leavingId, solo));
+  const boxes = $derived(hostBoxes(tabs, activeId, focusedPaneOf, leavingId, solo, swipePeek()));
+
+  $effect(() => {
+    if (solo && host) return registerSwipeHost(host);
+  });
+  // 메인 PC 를 따라 보던 타일이 바뀌면 밀던 것을 걷는다
+  $effect(() => {
+    const from = swipeFrom();
+    if (from !== null && !boxes.some((b) => b.visible && b.pane.id === from)) untrack(cancelTileSwipe);
+  });
 
   // ── 패널 헤더의 정체성 ──
   // 호스트 메타는 별칭으로 한 스냅숏에서만 읽는다 — 그래야 서로 어긋나지 않는다.

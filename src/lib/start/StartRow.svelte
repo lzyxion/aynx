@@ -40,7 +40,7 @@
 </button>
 
 <style>
-  /* `start-widgets.ts` 의 `WIDGET_ROW_H` 와 같은 값 */
+  /* 줄 높이는 `StartPage` 가 건다(`WIDGET_ROW_H` · 폰 `WIDGET_PHONE_ROW_H`) */
   .row {
     display: flex;
     align-items: center;
@@ -48,7 +48,7 @@
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    height: 32px;
+    height: var(--start-row-h);
     padding: 0 var(--space-2);
     font-family: inherit;
     font-size: var(--t-sm);

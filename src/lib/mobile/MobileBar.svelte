@@ -3,12 +3,13 @@
   한 번에 하나이고 그리는 곳은 이 띠 하나다. 휴대폰 '뒤로' 는 덮개를 닫는다 — 기록 칸 수를 덮개 종류로만 정해 기록이 쌓이지 않게 한다.
 -->
 <script lang="ts">
-  import { activeTabId, currentWorkspaceTabs, paneOf } from "$lib/app/tabs.svelte.js";
+  import { activeTabId, currentWorkspaceTabs, paneOf, residentWindowTabs } from "$lib/app/tabs.svelte.js";
   import AgentStatusGlyph from "$lib/AgentStatusGlyph.svelte";
   import { listPanes } from "$lib/session";
   import { displayName } from "$lib/app/titles.svelte.js";
   import { mirrorViewOf } from "$lib/app/mirror.svelte.js";
-  import { positionChip, tileParts } from "$lib/mobile/labels";
+  import { attachTileSwipe, swipeLabel } from "$lib/app/tile-swipe.svelte.js";
+  import { AGENT_LABEL, pillMarks, positionChip, tileParts } from "$lib/mobile/labels";
   import MobilePicker from "$lib/mobile/MobilePicker.svelte";
   import MobileSheet from "$lib/mobile/MobileSheet.svelte";
   import MobileBrowse from "$lib/mobile/MobileBrowse.svelte";
@@ -17,15 +18,15 @@
   import MobilePlans from "$lib/mobile/MobilePlans.svelte";
   import MobileChat from "$lib/mobile/MobileChat.svelte";
   import { sideChats } from "$lib/app/side-chats.svelte.js";
-  import { joinListedSideChats } from "$lib/app/side-chat-surface.svelte.js";
+  import { joinListedSideChats, sideChatsHeadDot } from "$lib/app/side-chat-surface.svelte.js";
   import {
     backToMobileSheet,
     closeMobileOverlay,
     mobileOverlay,
     mobileSettingsBack,
     mobileSettingsView,
+    openMobileChat,
     openMobilePicker,
-    openMobileSettings,
     openMobileSheet,
     type MobileOverlay,
   } from "$lib/app/mobile-sheets.svelte.js";
@@ -42,9 +43,27 @@
   const focusedId = $derived(active ? paneOf(active) : null);
   const focused = $derived(panes.find((p) => p.id === focusedId) ?? null);
 
-  const view = $derived(focused ? mirrorViewOf(focused.id) : null);
-  const parts = $derived(focused ? tileParts(displayName(focused), view) : { name: "", sub: "" });
-  const chip = $derived(positionChip(tabIndex + 1, panes.findIndex((p) => p.id === focusedId) + 1, panes.length));
+  /** 타일을 밀어 넘기는 중이면 들어오는 타일의 이름을 먼저 보인다 — ⋯ 메뉴의 대상은 `focused` 그대로다 */
+  const named = $derived(panes.find((p) => p.id === swipeLabel()) ?? focused);
+  const view = $derived(named ? mirrorViewOf(named.id) : null);
+  const parts = $derived(named ? tileParts(displayName(named), view) : { name: "", sub: "" });
+  const chip = $derived(positionChip(tabIndex + 1, panes.findIndex((p) => p.id === named?.id) + 1, panes.length));
+  const marks = $derived(
+    pillMarks(
+      panes.map((p) => p.id),
+      named?.id ?? null,
+      residentWindowTabs().flatMap((tab) => (tab.id === active?.id ? [] : listPanes(tab.root).map((p) => p.id))),
+      (id) => mirrorViewOf(id)?.agent,
+    ),
+  );
+  /** 점은 색으로만 말하므로 이름에 낱말로 싣는다 */
+  const chipName = $derived(
+    [
+      chip,
+      ...(marks.dots ?? []).flatMap((d, i) => (d.waiting ? [t("app.mobile.pill.tile", { n: i + 1, state: t(AGENT_LABEL[d.waiting]) })] : [])),
+      ...(marks.elsewhere ? [t("app.mobile.pill.elsewhere", { state: t(AGENT_LABEL[marks.elsewhere]) })] : []),
+    ].join(", "),
+  );
 
   const overlay = $derived(mobileOverlay());
 
@@ -56,8 +75,11 @@
     void joinListedSideChats();
   });
   let pill = $state<HTMLButtonElement | null>(null);
+  $effect(() => {
+    if (pill) return attachTileSwipe(pill, false);
+  });
   let plus = $state<HTMLButtonElement | null>(null);
-  let gear = $state<HTMLButtonElement | null>(null);
+  let chat = $state<HTMLButtonElement | null>(null);
   /** 닫히면 그리로 포커스 — 터미널에 주면 폰 화면 키보드가 튄다 */
   let opener: HTMLButtonElement | null = null;
 
@@ -120,10 +142,21 @@
     openMobileSheet(undefined, "here");
   }
 
-  function openSettings() {
-    opener = gear;
-    openMobileSettings();
+  function openChat() {
+    opener = chat;
+    openMobileChat();
   }
+
+  const chatDot = $derived(sideChatsHeadDot());
+  const chatTip = $derived(
+    chatDot === "permission"
+      ? `${t("app.chatDock.open")} — ${t("app.chatDock.permission")}`
+      : chatDot === "finished"
+        ? `${t("app.chatDock.open")} — ${t("app.chatDock.unseen")}`
+        : chatDot === "running"
+          ? `${t("app.chatDock.open")} — ${t("app.chatDock.running")}`
+          : t("app.chatDock.open"),
+  );
 </script>
 
 <div class="mobile-bar glass-band">
@@ -143,7 +176,15 @@
       <span class="name">{parts.name || t("app.mobile.picker.open")}</span>
       {#if parts.sub}<span class="sub">{parts.sub}</span>{/if}
     </span>
-    {#if chip}<span class="chip">{chip}</span>{/if}
+    {#if chip}
+      <span class="chip" role="img" aria-label={chipName}>
+        {#if marks.dots}
+          {tabIndex + 1}
+          {#each marks.dots as d (d.id)}<i class="tdot" class:current={d.current} data-tile-dot={d.waiting ?? ""}></i>{/each}
+        {:else}{chip}{/if}
+        {#if marks.elsewhere}<i class="elsewhere" data-elsewhere={marks.elsewhere}></i>{/if}
+      </span>
+    {/if}
     <UiIcon name="chevron-down" size={16} />
   </button>
   {#if focused}
@@ -171,13 +212,15 @@
   <!-- 맞춤(⤢)은 이 띠가 아니라 상태줄 왼쪽 끝이다 — 터미널 타일을 볼 때만 선다(`StatusBar` 의 `fit`) -->
   <button
     type="button"
-    class="round"
-    bind:this={gear}
-    title={t("app.mobile.settings.title")}
-    aria-label={t("app.mobile.settings.title")}
+    class="round chat"
+    bind:this={chat}
+    data-signal="side-chat"
+    title={chatTip}
+    aria-label={chatTip}
     aria-haspopup="dialog"
-    aria-expanded={overlay === "settings"}
-    onclick={openSettings}><UiIcon name="settings" size={20} /></button
+    aria-expanded={overlay === "chat"}
+    onclick={openChat}
+    ><UiIcon name="chat" size={20} />{#if chatDot}<span class="chat-dot" data-chat-dot={chatDot}></span>{/if}</button
   >
 </div>
 
@@ -237,13 +280,55 @@
     color: var(--fg-2);
   }
   .chip {
+    position: relative;
     flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     padding: 2px 8px;
     border-radius: 999px;
     background: var(--m3-surface-container-highest);
     color: var(--fg-2);
     font-size: var(--t-xs);
     font-variant-numeric: tabular-nums;
+  }
+  .tdot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fg-2) 45%, transparent);
+    transition: width 160ms ease;
+  }
+  .tdot.current {
+    width: 14px;
+    background: var(--fg-1);
+  }
+  .tdot[data-tile-dot="permission"],
+  .tdot[data-tile-dot="finished"] {
+    width: 8px;
+    height: 8px;
+  }
+  .elsewhere {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--m3-surface-container-high);
+  }
+  .tdot[data-tile-dot="permission"],
+  .elsewhere[data-elsewhere="permission"] {
+    background: var(--warn);
+  }
+  .tdot[data-tile-dot="finished"],
+  .elsewhere[data-elsewhere="finished"] {
+    background: var(--ok);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tdot {
+      transition: none;
+    }
   }
   .round.more {
     width: 40px;
@@ -261,6 +346,26 @@
     background: var(--m3-surface-container-high);
     color: var(--fg-1);
     cursor: pointer;
+  }
+  .chat {
+    position: relative;
+  }
+  .chat-dot {
+    position: absolute;
+    top: 9px;
+    left: calc(50% + 5px);
+    width: 8px;
+    height: 8px;
+    background: var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--m3-surface-container-high);
+    pointer-events: none;
+  }
+  .chat-dot[data-chat-dot="permission"] {
+    background: var(--warn);
+  }
+  .chat-dot[data-chat-dot="finished"] {
+    background: var(--ok);
   }
   .pill:focus-visible,
   .round:focus-visible {

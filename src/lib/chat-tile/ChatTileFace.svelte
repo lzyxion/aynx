@@ -182,7 +182,8 @@
   import { hasReason, stripReason } from "$lib/error-reason";
   import { toast } from "$lib/toast.svelte.js";
   import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskMetaText, taskTurnText } from "$lib/chat-tile/chat-tile-text";
-  import { shownCompactTraces } from "$lib/chat/compact-traces";
+  import CompactMark from "$lib/chat/CompactMark.svelte";
+  import { compactAfterOf, shownCompactTraces } from "$lib/chat/compact-traces";
   import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, listedTitleOf, withLocals, withPartials, withPlans, withToolIds, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
   import { attachChatTileFiles } from "$lib/app/chat-tile-attach";  import type { SentPic } from "$lib/pane/composer-attachments";
@@ -327,7 +328,7 @@
   // ── 꼬리 → 줄 ──
 
   const keyOf = (e: LiveEntry) => `e${e.n}`;
-  const HINT_NOTICES = new Set(["needs-terminal", "compacting", "compacted", "compact-canceled", "reviewing", "reviewed", "review-stopped", "goal-feedback", TASK_TURN_NOTICE]);
+  const HINT_NOTICES = new Set(["needs-terminal", "compact-canceled", "reviewing", "reviewed", "review-stopped", "goal-feedback", TASK_TURN_NOTICE]);
   const ERR_NOTICES = new Set(["compact-failed", "review-failed", "goal-failed", "mcp-status-failed"]);
   /** 되감기 카드는 꼬리 끝 카드 줄로 선다 — 권한 카드처럼 대화 칸 높이까지 묶인다 */
   const REWIND_ROW = "rewind-card";
@@ -1850,6 +1851,13 @@
           ? t("app.chatDock.outcome.error.detail", { e: e.message })
           : t("app.chatDock.outcome.error")}
     </div>
+  {:else if e && e.kind === "notice" && (e.code === "compacting" || e.code === "compacted")}
+    <CompactMark
+      busy={e.code === "compacting"}
+      detail={e.detail}
+      after={compactAfterOf(live?.compactions ?? [], st?.entries ?? [], e.n)}
+      data-chat-tile-notice={e.code}
+    />
   {:else if e && e.kind === "notice"}
     {@const text = chatTileNoticeText(e.code, e.detail)}
     {#if text !== null}
@@ -1860,8 +1868,6 @@
         data-chat-tile-notice={e.code}
       >
         {#if e.code === "needs-terminal"}<UiIcon name="terminal" size={13} />
-        {:else if e.code === "compacting"}<BusyRing size={13} />
-        {:else if e.code === "compacted"}<UiIcon name="compress" size={13} />
         {:else if e.code === "reviewing"}{#if running}<BusyRing size={13} />{:else}<UiIcon name="list-checks" size={13} />{/if}
         {:else if e.code === "reviewed"}<UiIcon name="list-checks" size={13} />
         {:else if e.code === "review-stopped"}<UiIcon name="stop" size={13} />
@@ -1918,9 +1924,7 @@
       <UiIcon name="route" size={13} /><span>{chatTileNoticeText("goal-claude", null)}</span>
     </div>
   {:else if cp}
-    <div class="note hint" data-chat-tile-compact-trace>
-      <UiIcon name="compress" size={13} /><span>{chatTileNoticeText("compacted", cp.detail)}</span>
-    </div>
+    <CompactMark detail={cp.detail} after={cp.after} data-chat-tile-compact-trace />
   {:else if rw}
     <div class="note trace" data-chat-tile-rewind-trace={rw.scope}>
       <UiIcon name="undo" size={13} /><span>{rewindTraceText(rw)}</span>

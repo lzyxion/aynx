@@ -955,8 +955,8 @@ PAGE_PORT=1441 node scripts/dev/run-history-harness.mjs <outdir> 9273
 - ② 독의 작업안 칸 → 독의 작업안 갈래(주 창과 같다 · 덮는 판 없음 — 2026-11-13)
 - ③ 다른 창이 먼저 답한 카드(`[unknown-request]`) — 오류 줄 · 대괄호 낱말 없이 삼키고 다시 맞춘다
 - ④ 다른 창이 보낸 사람 글(`userAccepted{text}`) — 곧바로 말풍선
-- ⑤ 원격 폰(390x844) — 독 없음 · 상태줄 말풍선(점 = 권한) → 전체 화면 덮개 · 포커스 = 뒤로 단추 · `enterkeyhint="enter"` · 그림 고르기 ·
-  Enter = 줄바꿈(`side_chat_send` 없음) · 휴대폰 '뒤로' = 닫기 · 시트의 사이드 채팅 줄 → 덮개 · ⑥ 예외 0
+- ⑤ 원격 폰(390x844) — 독 없음 · 위 띠 말풍선(점 = 권한) → 전체 화면 덮개 · 포커스 = 뒤로 단추 · `enterkeyhint="enter"` · 그림 고르기 ·
+  Enter = 줄바꿈(`side_chat_send` 없음) · 휴대폰 '뒤로' = 닫기 · 시트의 설정 줄 → 폰 설정 · ⑥ 예외 0
 
 ## projects-harness.mjs — 프로젝트 (프로젝트 독 · 여는 길 · 팔레트 · 폼 · 워크트리)
 
@@ -1054,11 +1054,17 @@ node scripts/dev/run-harness.mjs dock-favorites-mirror-harness.mjs <outdir> --si
 그 탭 타일 +1 · 새 타일이 화면에 · 고르기 화면 [+ 새 탭] = "새 탭에"(→ `newTab`) · 다른 워크스페이스 · 메인 PC 가 다른 워크스페이스면 "지금 탭에" 꺼짐(+ 한 줄).
 ③ 고르기 화면 타일 줄마다 ✕(줄 단추와 형제 · 44px · 고른 줄 대비) · 줄 = 고르기만 · 파일 타일 ✕ = `closeTile`(묻지 않음) · 세션 타일 ✕ = 확인 상자 ·
 원격 창 자신의 저장 안 한 문서 = 저장/버리기/취소 물음(버리기 → `closeTile`) · 탭 ✕ 도 묻는다. 콘솔 오류 · 예외 0. `ONLY=1` 처럼 장면만 골라 돌릴 수 있다.
+④ 진짜 터치 입력으로 좌우 밀기 = 같은 탭의 옆 타일(`app/tile-swipe`) — 미는 동안 두 타일 · 알약 이름 · 첫/마지막 타일 · 세로 밀기 · 화면 가장자리 ·
+가로로 더 볼 것이 남은 상자가 먼저 · 알약에서 밀기 · 터미널로 넘겨도 키보드 자리에 포커스 없음 · 미는 도중 메인 PC 가 탭을 바꿈.
+⑤ 이미지 타일 두 손가락 — 벌리면 손가락 가운데 자리를 지키며 커짐 · 한 손가락을 떼면 이어서 끌기 · 오므리면 맞춤까지만 · 타일은 넘어가지 않음 · 맞춤이면 본문을 밀어 옆 타일로(짧은 진동 한 번).
+⑥ 키 띠는 터미널 타일에서만 · 열기 시트 끌어내려 닫기(조금 = 제자리 · 목록이 내려가 있으면 목록이 먼저).
+⑦ 위 띠 위치 칩의 점 줄 — 타일마다 하나 · 권한 대기 · 완료의 색 · 다른 탭은 모서리 점 · 여섯 이상은 숫자.
+⑧ 두 손가락 글자 크기 — 문서(그 타일의 배율) · 터미널(이 기기 값 · 8~24) · 화면 전체는 확대되지 않음.
 
 ```bash
 node scripts/dev/run-harness.mjs phone-tiles-harness.mjs <outdir> --size 390x844
 # <outdir>/1-before.png · 1-reload-keeps.png · 1-gone-follows.png · 2-sheet-here.png · 2-after-open.png · 2-sheet-new.png · 2-sheet-elsewhere.png ·
-#   3-picker-x.png · 3-confirm-session.png · 3-confirm-unsaved.png
+#   3-picker-x.png · 3-confirm-session.png · 3-confirm-unsaved.png · 4-dragging.png · 5-fit.png · 5-zoomed.png · 6-files-full.png · 6-sheet-pulled.png · 7-dots-permission.png · 7-dots-elsewhere.png · 8-doc-big.png
 ```
 
 ## share-inbox-harness.mjs — 공유 받기(원격 창 · Android 앱의 이음매 스텁)

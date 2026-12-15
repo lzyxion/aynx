@@ -48,7 +48,7 @@ import { noteSideChatConversation, setSideChatTiles, sideChats } from "$lib/app/
 import { pushKnownLinks, sameLinkStreams, withTileLink, withoutTileLink, type SideChatTileLink } from "$lib/side-chat-link";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { emptyMeters, foldMeters, metersOf, sideModelNow, type SideMeters } from "$lib/chat/side-meters";
-import { addCompactTrace, type CompactTrace } from "$lib/chat/compact-traces";
+import { addCompactTrace, measureCompactTrace, type CompactTrace } from "$lib/chat/compact-traces";
 import { CliSettingsAsks, cliSettingsWanted } from "$lib/chat/cli-settings-ask";
 import { COMPACT_WAIT_MS } from "$lib/chat-tile/chat-tile-context";
 import { MCP_SLOW_MS, MCP_WAIT_MS, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
@@ -356,6 +356,7 @@ function apply(id: string, e: SideChatEvent): void {
   l.state = foldLive(l.state, e.ev);
   l.meters = foldMeters(l.meters, e.ev, targets.get(id)?.model ?? l.state.model);
   if (e.ev.t === "compaction" && e.ev.phase === "done") l.compactions = addCompactTrace(l.compactions, e.ev.preTokens ?? null, e.ev.postTokens ?? null);
+  if (e.ev.t === "contextUsage") l.compactions = measureCompactTrace(l.compactions, e.ev.used, e.ev.source);
   if (e.ev.t === "cliDefault") noteCliDefault(id);
   if (e.ev.t === "ready") noteReady(id);
   if (e.ev.t === "cliDefault" || e.ev.t === "exited") settingsAsks.done(id);

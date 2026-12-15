@@ -1,12 +1,13 @@
 <!--
   공유 받기 시트(원격 창) — 상태 · 넣기는 `app/share-inbox.svelte.ts`. 사람이 줄을 눌러야만 넣고, 입력 칸에 넣기만 한다(보내지 않는다).
   폰 배치와 넓은 배치에서 다 선다(태블릿 · 펼친 폴더블의 기기 앱). 폰은 덮개 칸 `share` 를 빌려 '뒤로' 를 `MobileBar` 가 받고,
-  넓은 배치는 이 시트가 기록 칸 하나를 직접 넣는다. 닫기(바깥 · Esc · '뒤로') = 버리기다.
+  넓은 배치는 이 시트가 기록 칸 하나를 직접 넣는다. 닫기(바깥 · Esc · '뒤로' · 끌어내리기) = 버리기다.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
   import { pushState } from "$app/navigation";
   import { scrimOut, sheetOut } from "$lib/mobile/motion";
+  import { pullClose } from "$lib/mobile/pull-close";
   import UiIcon from "$lib/UiIcon.svelte";
   import PaneIcon from "$lib/PaneIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
@@ -88,6 +89,7 @@
     tabindex="-1"
     data-share-sheet={share.sid}
     bind:this={panel}
+    use:pullClose={discardShare}
     {onkeydown}
   >
     <div class="grip" aria-hidden="true"></div>

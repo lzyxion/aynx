@@ -276,7 +276,7 @@ await emit({ t: "turnStarted", turn: null }, GC);
 await emit({ t: "compaction", phase: "started", trigger: "manual", preTokens: null, postTokens: null }, GC);
 await sleep(300);
 check("S12 started → \"압축하는 중\" 알림 · [중지] · 바깥 [압축] 없음", [await noticeOf("compacting"), await ev(`!!document.querySelector('${STOP}')`), (await meter())?.inline],
-  ["컨텍스트를 압축하는 중…", true, null]);
+  ["컨텍스트 압축 중", true, null]);
 // 하는 중 줄의 표시 = 앱의 고리 스피너(`BusyRing`) — 도는 아이콘(`>>` 겹화살표 sync)이 아니다 · 줄 높이는 아이콘 줄 그대로
 check("S12 하는 중 줄 — 고리 스피너 하나 · 아이콘 svg 없음 · 13px 상자 · 돈다", await evj(`(() => { const n = document.querySelector('${L} [data-chat-tile-notice="compacting"]'); const r = n?.querySelector('[data-busy-ring]'); const b = r?.getBoundingClientRect(); const ring = r?.firstElementChild; return JSON.stringify([n?.querySelectorAll('[data-busy-ring]').length ?? 0, n?.querySelectorAll('svg').length ?? -1, b ? [Math.round(b.width), Math.round(b.height)] : null, ring ? getComputedStyle(ring).animationName.includes('busy-ring-spin') : false, r?.getAttribute('aria-hidden')]); })()`),
   [1, 0, [13, 13], true, "true"]);
@@ -290,7 +290,7 @@ await press("Escape");
 await emit({ t: "compaction", phase: "done", trigger: "manual", preTokens: 36241, postTokens: 8335 }, GC);
 await emit({ t: "contextUsage", used: 900000, window: 1000000, source: "preCompact" }, GC);
 await sleep(300);
-check("S12 done → \"압축했습니다 — 압축 전 36.2k 토큰\"(뒤 수 없음) · started 줄은 갈음됨", [await noticeOf("compacted"), await noticeOf("compacting")], ["컨텍스트를 압축했습니다 — 압축 전 36.2k 토큰", null]);
+check("S12 done → \"컨텍스트 압축됨 · 36.2k 토큰\"(CLI 가 실은 뒤 수는 쓰지 않음) · started 줄은 갈음됨", [await noticeOf("compacted"), await noticeOf("compacting")], ["컨텍스트 압축됨 · 36.2k 토큰", null]);
 check("S12 끝난 줄 — 압축 아이콘(compress) · 스피너 없음", await evj(`(() => { const n = document.querySelector('${L} [data-chat-tile-notice="compacted"]'); const d = n?.querySelector('svg path')?.getAttribute('d') ?? ''; return JSON.stringify([n?.querySelectorAll('svg').length ?? 0, d.startsWith('M5 14q-.425'), n?.querySelectorAll('[data-busy-ring]').length ?? -1]); })()`),
   [1, true, 0]);
 check("S12 압축 뒤 미터 — 압축 전 값 그대로 · 흐림 표지", [(await meter())?.text, await meterStale()], ["90%", true]);
@@ -1026,11 +1026,12 @@ await emit({ t: "compaction", phase: "done", trigger: "manual", preTokens: 36241
 await emit({ t: "turnEnded", turn: "c1", outcome: "ok", message: null }, RX);
 await sleep(400);
 await emit({ t: "turnStarted", turn: "c2" }, RX);
+await emit({ t: "contextUsage", used: 9100, window: 200000, source: "turn" }, RX);
 await emit({ t: "turnEnded", turn: "c2", outcome: "ok", message: null }, RX);
 await sleep(900);
-check("다음 턴 뒤 — 꼬리 알림은 걷혀도 압축 줄 하나가 기록 쪽에 남는다",
+check("다음 턴 뒤 — 꼬리 알림은 걷혀도 압축 줄 하나가 기록 쪽에 남고 · 그 턴에 잰 크기가 \"뒤\" 로 붙는다",
   await evj(`JSON.stringify({ trace: [...document.querySelectorAll('${L} [data-chat-tile-compact-trace]')].map((e) => [e.textContent.trim(), !!e.closest('[data-item="note"]')]), tail: document.querySelectorAll('${L} [data-chat-tile-notice="compacted"]').length })`),
-  { trace: [["컨텍스트를 압축했습니다 — 압축 전 36.2k 토큰", true]], tail: 0 });
+  { trace: [["컨텍스트 압축됨 · 36.2k → 9.1k 토큰", true]], tail: 0 });
 check("기록 쪽 압축 줄도 압축 아이콘(compress)", await ev(`(document.querySelector('${L} [data-chat-tile-compact-trace] svg path')?.getAttribute('d') ?? '').startsWith('M5 14q-.425')`), true);
 await shot("p-compact-kept.png");
 // S27 Codex /undo 는 이제 그 CLI 의 명령이 아니다(13-2) — 터미널 전용 줄 없음 · 글로 간다

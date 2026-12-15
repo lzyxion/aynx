@@ -11,6 +11,7 @@
     releasePaletteMirror,
   } from "$lib/app/overlays.svelte.js";
   import { addLocal, knownShellList } from "$lib/app/panes.svelte.js";
+  import { mobileLayout } from "$lib/app/mobile.svelte.js";
   import { hostHistory } from "$lib/app/host-history.svelte.js";
   import { dockAgentPanes, dockProjectFolders } from "$lib/app/dock-dots.svelte.js";
   import { projectDots } from "$lib/dock-dots";
@@ -48,10 +49,13 @@
     fitScale,
     isNarrowBoard,
     narrowStack,
+    phoneStack,
     LAYOUT_LIFT,
     widgetCapacity,
     widgetColumns,
     widgetRowsPerColumn,
+    WIDGET_PHONE_ROW_H,
+    WIDGET_ROW_H,
     withNewWidget,
     withoutWidget,
     withWidgetBox,
@@ -153,11 +157,16 @@
   let boardRect = $state<DOMRectReadOnly | null>(null);
   const boardW = $derived(boardRect?.width ?? 0);
   const boardH = $derived(boardRect?.height ?? 0);
-  const narrow = $derived(isNarrowBoard(layout, boardW, boardH));
+  /** 폰은 늘 쌓는다 — 좁은 배치를 통째로 줄이면 글자가 작아진다 */
+  const phone = $derived(mobileLayout());
+  const narrow = $derived(phone || isNarrowBoard(layout, boardW, boardH));
+  const rowH = $derived(phone ? WIDGET_PHONE_ROW_H : WIDGET_ROW_H);
   /** 놓인 배치로만 잰다 — 끄는 · 크기를 바꾸는 동안 판이 흔들리지 않게 */
   const scale = $derived(narrow ? 1 : fitScale(layout, boardW, boardH));
   const bounds = $derived(boardBounds(boardW, boardH, scale));
-  const stack = $derived(narrow ? narrowStack(layout, boardW, boardH) : null);
+  const stack = $derived(
+    phone ? phoneStack(layout, boardW, boardH, (kind) => itemsByKind[kind].length) : narrow ? narrowStack(layout, boardW, boardH) : null,
+  );
   const stackBy = $derived(new Map((stack?.boxes ?? []).map((b) => [b.kind, b])));
 
   /** 끄기 · 크기 손짓을 따로 두는 것은 줄 목록이 크기 손짓만 읽게 하려는 것이다 — 끄는 동안 포인터마다 목록을 다시 셈하지 않는다 */
@@ -175,8 +184,13 @@
   function capOf(kind: StartWidgetKind): number {
     const w = layout.find((x) => x.kind === kind);
     if (!w) return 0;
-    const b = shownBox(w);
+    // 폰의 카드 높이는 줄 수로 정해진다 — 담을 수는 저장된 크기에서
+    const b = phone ? w : shownBox(w);
     return widgetCapacity(b.w, b.h);
+  }
+
+  function rowsOf(kind: StartWidgetKind, box: Box): number {
+    return phone ? Math.max(1, itemsByKind[kind].length) : widgetRowsPerColumn(box.h);
   }
 
   // ── 위젯의 줄들 ──
@@ -265,7 +279,7 @@
   const areas = $derived(
     layout.map((w, i): LauncherArea => {
       const b = shownBox(w);
-      return { size: areaItems[i].length, rect: b, rows: widgetRowsPerColumn(b.h), cols: widgetColumns(b.w) };
+      return { size: areaItems[i].length, rect: b, rows: rowsOf(w.kind, b), cols: phone ? 1 : widgetColumns(b.w) };
     }),
   );
 
@@ -721,6 +735,7 @@
   tabindex="-1"
   data-launcher
   data-start-narrow={narrow ? "" : undefined}
+  style:--start-row-h="{rowH}px"
   bind:this={root}
   bind:contentRect={boardRect}
   onfocus={onRootFocus}
@@ -804,7 +819,7 @@
         fixed={narrow}
         {editing}
         bare={w.kind === "clock"}
-        rows={widgetRowsPerColumn(box.h)}
+        rows={rowsOf(w.kind, box)}
         count={items.length}
         empty={w.kind === "hosts"
           ? t("app.start.empty.hosts")

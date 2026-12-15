@@ -1,4 +1,4 @@
-// 헤드리스 검증 — **폰 배치의 타일 셋**(2026-11-15): ① 다시 읽으면 마지막으로 보던 타일 ② 같은 탭에 타일 열기 ③ 고르기 화면의 타일 ✕.
+// 헤드리스 검증 — **폰 배치의 타일 셋**(2026-11-15): ① 다시 읽으면 마지막으로 보던 타일 ② 같은 탭에 타일 열기 ③ 고르기 화면의 타일 ✕ ④ 좌우로 밀어 같은 탭의 옆 타일로(진짜 터치 입력) ⑤ 이미지 타일 두 손가락 확대 · 축소 ⑥ 키 띠는 터미널에서만 · 시트 끌어내려 닫기 ⑦ 위 띠 점 줄 ⑧ 두 손가락 글자 크기.
 // ③ 의 닫기 물음(2026-11-30)은 메인 PC 와 같은 규칙 — 쉬는 셸 타일은 묻지 않고 · 실행 중인 셸 · 턴이 도는 AI 타일은 묻는다.
 //
 // 원격 창 흉내(`__AYNX_REMOTE__` · 390x844 · 터치) — 배치는 스텁 `mirror_get`(sessionStorage 에 둔 스냅숏 — 다시 읽어도 남는다) ·
@@ -127,6 +127,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     local_home: 'C:\\\\h', local_roots: ['C:\\\\'], local_places: [], local_free_space: null, local_list: [], local_conflicts: [],
     projects_list: [], host_history_list: {}, local_cwd: null,
   };
+  window.__buzz = [];
+  Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (ms) => (window.__buzz.push(ms), true) });
   window.__emit = (name, payload) => { for (const h of evts.get(name) ?? []) cbs.get(h)?.({ event: name, id: 0, payload }); };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label }, currentWebview: { label, windowLabel: label }, windows: [{ label }], webviews: [{ label, windowLabel: label }] },
@@ -134,6 +136,10 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
       ${WORKSPACE_STUB}
       window.__calls.push([cmd, args]);
       if (cmd === 'load_settings') return Promise.resolve({ app: { status_bar: 'bottom' }, automation: { auto_approve: false } });
+      if (cmd === 'local_stat' && /pic[.]svg$/.test(args.path)) return Promise.resolve({ name: 'pic.svg', path: args.path, kind: 'file', size: 400, mtime: 1 });
+      if (cmd === 'local_stat' && /note[.]md$/.test(args.path)) return Promise.resolve({ name: 'note.md', path: args.path, kind: 'file', size: 60, mtime: 1 });
+      if (cmd === 'local_read_text' && /note[.]md$/.test(args.path)) return Promise.resolve({ text: '# 제목\\n\\n첫 줄입니다. 두 손가락으로 벌리면 글자가 커집니다.\\n\\n둘째 문단입니다.', size: 60, truncated: false, binary: false, lossy: false, version: 'v1' });
+      if (cmd === 'local_read_preview' && /pic[.]svg$/.test(args.path)) return Promise.resolve(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 16 12"><rect width="16" height="12" fill="#356"/><circle cx="8" cy="6" r="4" fill="#fc8"/><rect x="1" y="1" width="3" height="2" fill="#8d8"/></svg>').buffer);
       if (cmd === 'mirror_get') return Promise.resolve(JSON.parse(sessionStorage.getItem('h.mirror') ?? 'null'));
       if (cmd === 'mirror_request') { window.__requests.push(args.request); return window.__reject ? Promise.reject(window.__reject) : Promise.resolve(null); }
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
@@ -275,7 +281,7 @@ if (want(2)) {
   await push(snapshot({ tabs: opened, active: { w1: "tB", w2: "tD" }, cold: ["w3"] }));
   check("② 그 탭의 타일이 하나 는다", await leavesOf("htB"), 2);
   check("② 새 타일이 화면에 뜬다", await view(), ["htB", "hn1"]);
-  check("② 위 띠 위치 칩 = 2/2", await ev(`document.querySelector('.mobile-bar .chip')?.textContent?.trim() ?? ''`), "2 · 2/2");
+  check("② 위 띠 위치 칩 = 2/2", await ev(`document.querySelector('.mobile-bar .chip')?.getAttribute('aria-label') ?? ''`), "2 · 2/2");
   await sleep(300);
   await shot("2-after-open.png");
 
@@ -450,6 +456,344 @@ if (want(3)) {
   await shellStatus("ok");
   await ev(`(async () => (await ${D}).setDocDirty('hb1', false))()`);
   await closeOverlay();
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// ④ 좌우로 밀어 같은 탭의 옆 타일로
+// ═════════════════════════════════════════════════════════════════════════
+if (want(4)) {
+  const three = {
+    type: "split", dir: "row", ratio: 0.5, a: leaf(fsPane("b1", "kb1")),
+    b: { type: "split", dir: "col", ratio: 0.5, a: leaf(fsPane("b2", "kb2")), b: leaf(fsPane("b3", "kb3")) },
+  };
+  const TABS = [
+    { id: "tA", key: "A", root: leaf(fsPane("a1", "ka1")), focus: "a1" },
+    { id: "tB", key: "B", root: three, focus: "b1" },
+  ];
+  await setMirror(snapshot({ tabs: TABS, active: { w1: "tB" } }));
+  await ev(`localStorage.removeItem('aynx.remote.lastView')`);
+  check("④ 폰이 선다", await boot(), true);
+  check("④ 처음은 B · b1", await view(), ["htB", "hb1"]);
+
+  const touch = (type, x, y) => send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const pull = async (x0, x1, y, y1 = y) => {
+    await touch("touchStart", x0, y);
+    for (let i = 1; i <= 8; i++) {
+      await touch("touchMove", x0 + ((x1 - x0) * i) / 8, y + ((y1 - y) * i) / 8);
+      await sleep(16);
+    }
+  };
+  /** `hold` — 튕기기로 읽히지 않게 멈췄다 뗀다 */
+  const swipe = async (x0, x1, y, { hold = 0, y1 = y } = {}) => {
+    await pull(x0, x1, y, y1);
+    if (hold) await sleep(hold);
+    await touch("touchEnd");
+    await sleep(420);
+  };
+  /** 알약이 가리키는 타일 — 점 줄에서 몇 번째인가 */
+  const chip = () => ev(`[...document.querySelectorAll('.mobile-bar .tdot')].findIndex((d) => d.classList.contains('current')) + 1`);
+  const shown = () => ev(`JSON.stringify([...document.querySelectorAll('.pane-box')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.dataset.pane).sort())`).then(JSON.parse);
+  const leftovers = () => ev(`[...document.querySelectorAll('.pane-box')].filter((b) => b.style.translate !== '').length`);
+  const Y = 420;
+
+  await pull(330, 90, Y);
+  check("④ 미는 동안 두 타일이 함께 보인다", await shown(), ["hb1", "hb2"]);
+  check("④ 들어오는 타일은 나가는 타일 오른쪽에 붙어 있다", await ev(`(() => {
+    const r = (id) => document.querySelector('[data-pane="' + id + '"]').getBoundingClientRect();
+    return Math.round(r('hb2').left - r('hb1').right) === 10 && r('hb1').left < -150 && Math.round(r('hb2').width) === innerWidth;
+  })()`), true);
+  check("④ 절반을 넘으면 알약이 들어오는 타일을 가리킨다", await chip(), 2);
+  check("④ 떼기 전에는 고름이 그대로", await view(), ["htB", "hb1"]);
+  await shot("4-dragging.png");
+  await touch("touchEnd");
+  await sleep(420);
+  check("④ 왼쪽으로 밀면 다음 타일", [await view(), await shown(), await leftovers()], [["htB", "hb2"], ["hb2"], 0]);
+  check("④ 넘겨도 입력 칸에 포커스가 가지 않는다", await ev(`document.activeElement?.matches('input, textarea') ?? false`), false);
+  await swipe(60, 300, Y);
+  check("④ 오른쪽으로 밀면 이전 타일", await view(), ["htB", "hb1"]);
+  await swipe(60, 300, Y);
+  check("④ 첫 타일에서는 되돌아온다", [await view(), await shown(), await leftovers()], [["htB", "hb1"], ["hb1"], 0]);
+  await swipe(300, 230, Y, { hold: 200 });
+  check("④ 조금 밀고 멈췄다 떼면 되돌아온다", [await view(), await shown(), await leftovers()], [["htB", "hb1"], ["hb1"], 0]);
+  await swipe(200, 180, Y, { y1: Y - 200 });
+  check("④ 세로로 밀면 넘어가지 않는다", await view(), ["htB", "hb1"]);
+  await swipe(385, 120, Y);
+  check("④ 화면 가장자리에서 시작하면 넘어가지 않는다", await view(), ["htB", "hb1"]);
+
+  // 가로로 더 볼 것이 남은 상자가 먼저 — 끝에 닿은 뒤 다시 밀면 넘어간다
+  await ev(`(() => {
+    const d = document.createElement('div');
+    d.id = 'h-wide';
+    d.style.cssText = 'position:absolute;inset:200px 0 200px 0;overflow-x:auto;z-index:9;background:#234';
+    d.innerHTML = '<div style="width:560px;height:100%"></div>';
+    document.querySelector('[data-pane="hb1"] .pane-body').append(d);
+  })()`);
+  const left = () => ev(`Math.round(document.getElementById('h-wide').scrollLeft)`);
+  await swipe(330, 60, Y, { hold: 120 });
+  check("④ 넓은 내용이 먼저 움직인다", [await view(), (await left()) > 100], [["htB", "hb1"], true]);
+  await ev(`document.getElementById('h-wide').scrollLeft = 9999`);
+  await sleep(100);
+  await swipe(330, 90, Y);
+  check("④ 끝에서 다시 밀면 넘어간다", await view(), ["htB", "hb2"]);
+  await ev(`document.getElementById('h-wide').remove()`);
+
+  // 알약 — 본문과 상관없이 넘어가고 고르기 화면은 열리지 않는다 · 누르기는 그대로
+  await swipe(200, 60, 26);
+  check("④ 알약을 밀면 넘어간다", [await view(), await ev(`!!document.querySelector('.picker')`)], [["htB", "hb3"], false]);
+  await swipe(300, 90, Y);
+  check("④ 마지막 타일에서 다음 탭으로 가지 않는다", await view(), ["htB", "hb3"]);
+  await touch("touchStart", 80, 26);
+  await touch("touchEnd");
+  check("④ 알약 누르기는 고르기 화면", await waitFor(`!!document.querySelector('.picker')`, 3000), true);
+  await ev(`(async () => (await ${M}).closeMobileOverlay())()`);
+  await sleep(400);
+
+  // 터미널로 넘겨도 입력 칸 · xterm 이 포커스를 잡지 않는다(잡으면 폰 키보드가 올라온다)
+  const TERMS = [{ id: "tS", key: "S", root: split(shPane("s1", "ks1"), shPane("s2", "ks2")), focus: "s1" }];
+  const typing = () => ev(`document.activeElement?.matches('input, textarea') ?? false`);
+  await push(snapshot({ tabs: [...TABS, ...TERMS], active: { w1: "tS" } }));
+  await sleep(500);
+  await ev(`document.activeElement?.blur()`);
+  await swipe(330, 270, Y, { hold: 200 });
+  await sleep(300);
+  check("④ 밀다 말아도 포커스가 없다", [await view(), await typing()], [["htS", "hs1"], false]);
+  await swipe(330, 90, Y);
+  await sleep(300);
+  check("④ 터미널로 넘겨도 키보드가 올라올 자리에 포커스가 없다", [await view(), await typing()], [["htS", "hs2"], false]);
+  await ev(`document.querySelector('form input.field')?.focus()`);
+  check("④ 입력 칸에 치던 중", await typing(), true);
+  await swipe(60, 300, Y);
+  await sleep(300);
+  check("④ 치던 중이면 넘겨도 입력 칸에 그대로", [await view(), await typing()], [["htS", "hs1"], true]);
+  await ev(`document.activeElement?.blur()`);
+  await push(snapshot({ tabs: TABS, active: { w1: "tB" } }));
+
+  // 미는 도중 메인 PC 가 다른 탭으로 갔다
+  await pull(60, 200, Y);
+  await push(snapshot({ tabs: TABS, active: { w1: "tA" } }));
+  check("④ 미는 도중 보던 타일이 바뀌면 걷는다", [await view(), await shown(), await leftovers()], [["htA", "ha1"], ["ha1"], 0]);
+  await touch("touchEnd");
+  await sleep(420);
+  check("④ 떼어도 그대로", await view(), ["htA", "ha1"]);
+  await swipe(300, 90, Y);
+  await swipe(60, 330, Y);
+  check("④ 타일이 하나인 탭에서는 아무 일도 없다", [await view(), await leftovers()], [["htA", "ha1"], 0]);
+  check("④ 메인 PC 에 요청을 보내지 않는다", (await requests()).length, 0);
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// ⑤ 이미지 타일 — 두 손가락 확대 · 축소
+// ═════════════════════════════════════════════════════════════════════════
+if (want(5)) {
+  const picPane = { id: "p1", kind: "image", tileKey: "kp1", path: "C:\\h\\pic.svg" };
+  const TABS = [{ id: "tP", key: "P", root: split(picPane, fsPane("f1", "kf1")), focus: "p1" }];
+  await setMirror(snapshot({ tabs: TABS, active: { w1: "tP" } }));
+  await ev(`localStorage.removeItem('aynx.remote.lastView')`);
+  check("⑤ 폰이 선다", await boot(), true);
+  check("⑤ 그림이 선다", await waitFor(`(document.querySelector('.stage .pic')?.getBoundingClientRect().width ?? 0) > 50`, 6000), true);
+
+  const points = (type, ...pts) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  /** 그림의 화면 자리 — [왼쪽, 위, 폭] */
+  const pic = () => ev(`(() => { const r = document.querySelector('.stage .pic').getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width]); })()`).then(JSON.parse);
+  const pct = () => ev(`document.querySelector('[data-image-zoom] .pct-txt > span')?.textContent ?? ''`);
+  /** 두 손가락을 가운데 `at` 에서 거리 d0 → d1 로 — 놓지 않는다 */
+  const pinchTo = async (at, d0, d1) => {
+    const two = (d) => [[at[0] - d / 2, at[1]], [at[0] + d / 2, at[1]]];
+    await points("touchStart", two(d0)[0]);
+    await points("touchStart", ...two(d0));
+    for (let i = 1; i <= 8; i++) {
+      await points("touchMove", ...two(d0 + ((d1 - d0) * i) / 8));
+      await sleep(16);
+    }
+    await sleep(60);
+    return two(d1);
+  };
+  await ev(`window.__touchIds = []; addEventListener('pointerdown', (e) => window.__touchIds.push(e.pointerId), true); 0`);
+  const before = await pic();
+  const at = [150, before[1] + 100];
+  const spot = (p) => (at[0] - p[0]) / p[2];
+  await shot("5-fit.png");
+  const held = await pinchTo(at, 80, 240);
+  const big = await pic();
+  check("⑤ 벌린 만큼 커진다(세 배)", Math.round((big[2] / before[2]) * 10) / 10, 3);
+  check("⑤ 손가락 가운데의 그림 자리가 그대로다", Math.abs(spot(big) - spot(before)) < 0.01, true);
+  check("⑤ 배율 글자가 따라온다", parseInt(await pct(), 10), Math.round((big[2] / 1600) * 100));
+  await shot("5-zoomed.png");
+  // 한 손가락을 떼면 남은 손가락으로 이어서 끈다 — 튀지 않는다
+  // CDP 는 손가락 하나만 떼지 못한다 — 둘째 손가락의 `pointerup` 만 직접 보낸다
+  await ev(`document.querySelector('.stage').dispatchEvent(new PointerEvent('pointerup', { pointerId: window.__touchIds.at(-1), pointerType: 'touch', clientX: ${held[1][0]}, clientY: ${held[1][1]}, bubbles: true }))`);
+  await sleep(60);
+  check("⑤ 한 손가락을 떼도 튀지 않는다", (await pic()).map(Math.round), big.map(Math.round));
+  for (const dx of [10, 20, 30]) await points("touchMove", [held[0][0] - dx, held[0][1]], held[1]);
+  await sleep(60);
+  check("⑤ 남은 손가락으로 끈다", Math.round((await pic())[0] - big[0]), -30);
+  await points("touchEnd");
+  await sleep(200);
+  check("⑤ 벌리고 끌어도 타일은 넘어가지 않는다", await view(), ["htP", "hp1"]);
+  await pinchTo(at, 260, 30);
+  const small = await pic();
+  check("⑤ 오므리면 맞춤까지만 작아진다", small.map(Math.round), before.map(Math.round));
+  await points("touchEnd");
+  await sleep(200);
+  const swipeBody = async (x0, x1) => {
+    await points("touchStart", [x0, at[1]]);
+    for (let i = 1; i <= 8; i++) {
+      await points("touchMove", [x0 + ((x1 - x0) * i) / 8, at[1]]);
+      await sleep(16);
+    }
+    await points("touchEnd");
+    await sleep(420);
+  };
+  check("⑤ 맞춤 보기로 돌아온다", [(await pic()).map(Math.round), await ev(`!!document.querySelector('[data-image-minimap]')`)], [before.map(Math.round), false]);
+  check("⑤ 여기까지 진동 없음", await ev(`window.__buzz.length`), 0);
+  await swipeBody(330, 60);
+  check("⑤ 맞춤이면 본문을 밀어 다음 타일 · 진동 한 번", [await view(), await ev(`window.__buzz.length`)], [["htP", "hf1"], 1]);
+  await ev(`(async () => { const t = await ${T}; t.focusPane('htP', 'hp1'); })()`);
+  await sleep(300);
+  await swipeBody(60, 330);
+  check("⑤ 옆 타일이 없으면 되돌아온다 · 진동 없음", [await view(), await ev(`window.__buzz.length`)], [["htP", "hp1"], 1]);
+  await pinchTo(at, 80, 240);
+  await points("touchEnd");
+  await sleep(200);
+  await swipeBody(330, 60);
+  check("⑤ 키워 둔 그림은 끌기가 먼저", await view(), ["htP", "hp1"]);
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// ⑥ 키 띠는 터미널에서만 · 열기 시트 끌어내려 닫기
+// ═════════════════════════════════════════════════════════════════════════
+if (want(6)) {
+  const TABS = [{ id: "tK", key: "K", root: split(fsPane("k1", "kk1"), shPane("k2", "kk2")), focus: "k1" }];
+  await setMirror(snapshot({ tabs: TABS, active: { w1: "tK" } }));
+  await ev(`localStorage.removeItem('aynx.remote.lastView')`);
+  check("⑥ 폰이 선다", await boot(), true);
+  const strip = () => ev(`getComputedStyle(document.querySelector('.mobile-keys')).display !== 'none'`);
+  const bottom = () => ev(`Math.round(innerHeight - document.querySelector('.pane-box:not(.hidden)').getBoundingClientRect().bottom)`);
+  check("⑥ 파일 타일 = 띠 없음 · 타일이 화면 아래까지", [await strip(), await bottom()], [false, 0]);
+  await shot("6-files-full.png");
+  await ev(`(async () => { const t = await ${T}; t.focusPane('htK', 'hk2'); })()`);
+  await sleep(300);
+  check("⑥ 터미널 = 띠가 선다", [await strip(), (await bottom()) > 60], [true, true]);
+
+  const touch = (type, x, y) => send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const pullTo = async (y0, y1, hold = 0) => {
+    await touch("touchStart", 200, y0);
+    for (let i = 1; i <= 8; i++) {
+      await touch("touchMove", 200, y0 + ((y1 - y0) * i) / 8);
+      await sleep(16);
+    }
+    if (hold) await sleep(hold);
+  };
+  const top = () => ev(`Math.round(document.querySelector('.sheet')?.getBoundingClientRect().top ?? -1)`);
+  const openSheet = async () => {
+    await ev(`(async () => (await ${M}).openMobileSheet(undefined, "here"))()`);
+    await sleep(500);
+    return top();
+  };
+  const at = await openSheet();
+  await pullTo(at + 12, at + 92, 150);
+  check("⑥ 시트가 손가락을 따라온다", (await top()) - at > 50, true);
+  await shot("6-sheet-pulled.png");
+  await touch("touchEnd");
+  await sleep(400);
+  check("⑥ 조금 끌고 떼면 제자리", await top(), at);
+  await pullTo(at + 12, at + 400, 150);
+  await touch("touchEnd");
+  await sleep(500);
+  check("⑥ 많이 끌어내리면 닫힌다", await ev(`!!document.querySelector('.sheet')`), false);
+  await openSheet();
+  await ev(`document.querySelector('.sheet').style.maxHeight = '360px'`);
+  await sleep(150);
+  await ev(`document.querySelector('.sheet .body').scrollTop = 120`);
+  const low = await top();
+  await pullTo(low + 200, low + 290, 150);
+  check("⑥ 목록이 내려가 있으면 목록이 먼저 움직인다", [await top(), (await ev(`document.querySelector('.sheet .body').scrollTop`)) < 120], [low, true]);
+  await touch("touchEnd");
+  await ev(`(async () => (await ${M}).closeMobileOverlay())()`);
+  await sleep(400);
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// ⑦ 위 띠 위치 칩 — 타일마다 점 · 기다리는 타일의 색
+// ═════════════════════════════════════════════════════════════════════════
+if (want(7)) {
+  const three = { type: "split", dir: "row", ratio: 0.5, a: leaf(shPane("w1", "kw1")), b: split(shPane("w2", "kw2"), shPane("w3", "kw3")) };
+  const many = (n) => (n === 1 ? leaf(fsPane("m1", "km1")) : { type: "split", dir: "row", ratio: 0.5, a: leaf(fsPane("m" + n, "km" + n)), b: many(n - 1) });
+  const TABS = [
+    { id: "tW", key: "W", root: three, focus: "w1" },
+    { id: "tX", key: "X", root: leaf(shPane("x1", "kx1")), focus: "x1" },
+    { id: "tM", key: "M", root: many(6), focus: "m6" },
+  ];
+  /** 거울의 보이는 모습(`views`)에 AI 상태를 싣는다 */
+  const withAgents = (agents, active = "tW") => ({
+    ...snapshot({ tabs: TABS, active: { w1: active } }),
+    views: Object.fromEntries(Object.entries(agents).map(([id, agent]) => [id, { ai: "claude", agent }])),
+  });
+  await setMirror(withAgents({}));
+  await ev(`localStorage.removeItem('aynx.remote.lastView')`);
+  check("⑦ 폰이 선다", await boot(), true);
+  const marks = () => ev(`(() => { const c = document.querySelector('.mobile-bar .chip'); return JSON.stringify([
+    [...c.querySelectorAll('.tdot')].map((d) => d.classList.contains('current') ? 'on' : d.dataset.tileDot), c.querySelector('.elsewhere')?.dataset.elsewhere ?? null]); })()`).then(JSON.parse);
+  check("⑦ 타일 셋 = 점 셋 · 첫째가 지금", await marks(), [["on", "", ""], null]);
+  await push(withAgents({ w2: "running", w3: "permission" }));
+  check("⑦ 셋째가 권한 대기 · 도는 중은 색 없음", await marks(), [["on", "", "permission"], null]);
+  check("⑦ 이름에 낱말로 싣는다", await ev(`/3.*권한 대기/.test(document.querySelector('.mobile-bar .chip').getAttribute('aria-label'))`), true);
+  await shot("7-dots-permission.png");
+  await push(withAgents({ w2: "finished", x1: "permission" }));
+  check("⑦ 둘째 완료 · 다른 탭의 권한 대기는 모서리", await marks(), [["on", "finished", ""], "permission"]);
+  await shot("7-dots-elsewhere.png");
+  await ev(`(async () => { const t = await ${T}; t.focusPane('htW', 'hw2'); })()`);
+  await sleep(300);
+  check("⑦ 그 타일을 보면 색이 없다", (await marks())[0], ["", "on", ""]);
+  await push(withAgents({ m1: "finished" }, "tM"));
+  check("⑦ 타일 여섯 = 숫자 + 모서리 점", [await marks(), await ev(`document.querySelector('.mobile-bar .chip').textContent.trim()`)], [[[], "finished"], "3 · 1/6"]);
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// ⑧ 두 손가락 글자 크기 — 터미널(이 기기 값) · 문서(그 타일의 배율)
+// ═════════════════════════════════════════════════════════════════════════
+if (want(8)) {
+  const docPane = { id: "n1", kind: "doc", tileKey: "kn1", path: "C:\\h\\note.md" };
+  const TABS = [{ id: "tN", key: "N", root: split(docPane, shPane("n2", "kn2")), focus: "n1" }];
+  await setMirror(snapshot({ tabs: TABS, active: { w1: "tN" } }));
+  await ev(`localStorage.removeItem('aynx.remote.lastView'); localStorage.removeItem('aynx.remote.fontSize')`);
+  check("⑧ 폰이 선다", await boot(), true);
+  check("⑧ 문서가 선다", await waitFor(`/첫 줄/.test(document.querySelector('.pane-box:not(.hidden) .body.md')?.textContent ?? '')`, 6000), true);
+  const points = (type, ...pts) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  const pinch = async (y, d0, d1) => {
+    const two = (d) => [[195 - d / 2, y], [195 + d / 2, y]];
+    await points("touchStart", two(d0)[0]);
+    await points("touchStart", ...two(d0));
+    for (let i = 1; i <= 10; i++) {
+      await points("touchMove", ...two(d0 + ((d1 - d0) * i) / 10));
+      await sleep(16);
+    }
+    await points("touchEnd");
+    await sleep(300);
+  };
+  const docSize = () => ev(`parseFloat(getComputedStyle(document.querySelector('.pane-box:not(.hidden) .body.md p')).fontSize)`);
+  const doc0 = await docSize();
+  await pinch(300, 100, 108);
+  check("⑧ 문서 — 거리가 거의 그대로면 크기도 그대로", await docSize(), doc0);
+  await pinch(300, 100, 180);
+  const doc1 = await docSize();
+  check("⑧ 문서 — 벌리면 커진다", doc1 > doc0 * 1.2, true);
+  await shot("8-doc-big.png");
+  await pinch(300, 240, 60);
+  check("⑧ 문서 — 오므리면 작아진다", (await docSize()) < doc1 * 0.7, true);
+  check("⑧ 문서 — 화면 전체가 확대되지 않는다", await ev(`visualViewport.scale`), 1);
+  check("⑧ 문서 — 메인 PC 에 요청을 보내지 않는다 · 타일은 그대로", [await ev(`window.__requests.length`), await view()], [0, ["htN", "hn1"]]);
+  await ev(`(async () => { const t = await ${T}; t.focusPane('htN', 'hn2'); })()`);
+  await sleep(500);
+  const font = () => ev(`(async () => (await import('/src/lib/app/mobile.svelte.ts')).terminalFontSize())()`);
+  const f0 = await font();
+  await pinch(300, 100, 160);
+  const f1 = await font();
+  check("⑧ 터미널 — 벌리면 커지고 이 기기에 남는다", [f1 > f0, await ev(`localStorage.getItem('aynx.remote.fontSize')`)], [true, String(f1)]);
+  await pinch(300, 300, 30);
+  check("⑧ 터미널 — 오므려도 가장 작은 크기까지", await font(), 8);
+  check("⑧ 터미널 — 화면 전체가 확대되지 않는다 · 타일은 그대로", [await ev(`visualViewport.scale`), await view()], [1, ["htN", "hn2"]]);
+  await ev(`localStorage.removeItem('aynx.remote.fontSize')`);
 }
 
 check("콘솔 오류 · 예외 0", errors, []);

@@ -15,7 +15,7 @@ export interface HostBox {
   paneCount: number;
   /** 활성 탭의 (최대화에 가려지지 않은) 타일 — 포커스 · 활동 판정이 본다 */
   visible: boolean;
-  /** `visible` + 탭 전환 슬라이드로 빠져나가는 중인 탭의 타일. 거짓이면 `display:none` */
+  /** `visible` + 탭 전환 슬라이드로 빠져나가는 중인 탭의 타일 + 폰에서 밀려 들어오는 옆 타일. 거짓이면 `display:none` */
   shown: boolean;
   focused: boolean;
   zoomed: boolean;
@@ -44,6 +44,8 @@ export function hostBoxes(
   leavingId: string | null = null,
   /** 원격 창의 모바일 배치 — 포커스 타일만 캔버스 전체로 · `zoomed` 는 진짜 최대화에만 선다 */
   solo = false,
+  /** 폰에서 밀려 들어오는 옆 타일(`app/tile-swipe`) — `solo` 일 때만 본다 */
+  peekId: string | null = null,
 ): HostBox[] {
   const out: HostBox[] = [];
   for (const tab of tabs) {
@@ -57,13 +59,14 @@ export function hostBoxes(
     const zoomId = soloId ?? realZoom;
     for (const b of panes) {
       const full = zoomId !== null && b.pane.id === zoomId;
+      const peek = soloId !== null && visible && b.pane.id === peekId;
       out.push({
         tab,
         pane: b.pane,
-        rect: full ? canvas : b.rect,
+        rect: full || peek ? canvas : b.rect,
         paneCount: panes.length,
         visible: visible && (zoomId === null || full),
-        shown: drawn && (zoomId === null || full),
+        shown: drawn && (zoomId === null || full || peek),
         focused: b.pane.id === focusedId,
         zoomed: full && b.pane.id === realZoom,
       });

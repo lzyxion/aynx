@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mostUrgentAgent, positionChip, tileLabel, tileParts, workspaceChips } from "./labels";
+import { mostUrgentAgent, pillMarks, positionChip, tileLabel, tileParts, workspaceChips } from "./labels";
 
 describe("모바일 라벨(10-16 · 고르기 화면 10-20)", () => {
   it("AI 타일은 에이전트 이름이 굵은 토막, 폴더가 덧말", () => {
@@ -21,6 +21,28 @@ describe("모바일 라벨(10-16 · 고르기 화면 10-20)", () => {
     expect(positionChip(2, 1, 1)).toBe("2");
     expect(positionChip(1, 2, 3)).toBe("1 · 2/3");
     expect(positionChip(0, 1, 1)).toBe("");
+  });
+});
+
+describe("위 띠의 위치 칩", () => {
+  const states: Record<string, "running" | "permission" | "finished"> = { b: "running", c: "permission", x: "finished", y: "permission" };
+  const of = (id: string) => states[id];
+  it("타일마다 점 — 지금 타일과 도는 중은 표시하지 않고 · 다른 탭은 따로", () => {
+    expect(pillMarks(["a", "b", "c"], "a", ["x"], of)).toEqual({
+      dots: [
+        { id: "a", current: true, waiting: null },
+        { id: "b", current: false, waiting: null },
+        { id: "c", current: false, waiting: "permission" },
+      ],
+      elsewhere: "finished",
+    });
+    expect(pillMarks(["c", "a"], "c", [], of).dots?.[0]).toEqual({ id: "c", current: true, waiting: null });
+    expect(pillMarks(["a", "b"], "a", ["b"], of).elsewhere).toBeNull();
+  });
+  it("타일이 하나이거나 여섯 이상이면 점 줄이 없고 · 많을 때는 이 탭의 다른 타일도 모서리 점이 말한다", () => {
+    expect(pillMarks(["a"], "a", ["x", "y"], of)).toEqual({ dots: null, elsewhere: "permission" });
+    expect(pillMarks(["a", "1", "2", "3", "4", "c"], "a", [], of)).toEqual({ dots: null, elsewhere: "permission" });
+    expect(pillMarks(["a", "1", "2", "3", "4", "c"], "c", [], of).elsewhere).toBeNull();
   });
 });
 
