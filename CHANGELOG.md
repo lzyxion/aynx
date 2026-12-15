@@ -12,6 +12,17 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-15
+
+### What's new
+
+- **Tool calls in one sentence**: finished tool calls in a conversation fold into one line, such as "Edited ko/pane.ts, en/pane.ts and 1 more · ran npm run check". Expand it to see each call in order.
+- **Sent images**: images you send appear as square thumbnails above your message, in chat tiles and side chat.
+- **Smaller model and mode menus**: the model menu lists the main models first and folds the rest into an "N more" row. CLI names are no longer cut off.
+- **Lighter borders**: menus, dialogs, tooltips and popovers no longer have an outline, and highlighted cards use a softer one.
+- **MCP status in the context popover**: the MCP line shows how many servers are connected and names the ones that failed. Servers that only need a sign-in no longer show as a warning.
+- **Jump to bottom**: the button turns the accent color when something new arrived below, and no longer lights up just because a turn ended.
+
 ## [0.1.18] - 2026-12-15
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and albums started from chat tiles need the new one.
