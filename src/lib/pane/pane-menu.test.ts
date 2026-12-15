@@ -1207,16 +1207,16 @@ describe("terminalMenuItems — 사이드 채팅에 묻기(사이드 채팅 v2 5
 
 describe("오케스트레이션 탭(2026-10-29 — 노트 D11 · 0-3 Q1=B)", () => {
   const ids = (rows: PaneMenuRow[]) => rows.map(rowId);
-  it("탭 밖의 로컬 AI 타일에만 [앨범으로 맡기기](옛 [오케스트레이션으로 이어 가기]를 대체)", () => {
+  it("탭 밖의 로컬 AI 타일에만 [스웜으로 맡기기](옛 [오케스트레이션으로 이어 가기]를 대체)", () => {
     const on = menuItemsFor("local", { ...off, albumHandoff: true }, ko);
     // 지난 대화와 함께 '대화 ▸' 에 든다
     expect(flyoutOf("local", "convo", { ...off, albumHandoff: true })).toEqual(["folder-conversations", "album-handoff"]);
     const item = flatten(on).find((i) => i.action === "album-handoff") as PaneMenuItem;
-    expect(item.label).toBe("앨범으로 맡기기");
-    expect(flatten(menuItemsFor("local", { ...off, albumHandoff: true }, en)).find((i) => i.action === "album-handoff")?.label).toBe("Hand off to an album");
-    // 채팅 모양으로 바꾸고 `/album ` 을 채운다 — 사이드 채팅 이어 가기와 같은 무리에 나란히.
+    expect(item.label).toBe("스웜으로 맡기기");
+    expect(flatten(menuItemsFor("local", { ...off, albumHandoff: true }, en)).find((i) => i.action === "album-handoff")?.label).toBe("Hand off to a swarm");
+    // 채팅 모양으로 바꾸고 `/swarm ` 을 채운다 — 사이드 채팅 이어 가기와 같은 무리에 나란히.
     expect(item.title).toBe(ko("pane.menu.albumHandoff.title"));
-    expect(item.title).toContain("/album");
+    expect(item.title).toContain("/swarm");
     expect(flatten(on).some((i) => (i.action as string) === "continue-orchestration")).toBe(false);
     const both = flyoutOf("local", "convo", { ...off, albumHandoff: true, sideChatFork: true }) ?? [];
     expect(both.indexOf("album-handoff")).toBe(both.indexOf("continue-side-chat") + 1);

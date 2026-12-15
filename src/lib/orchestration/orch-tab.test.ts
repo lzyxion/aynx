@@ -15,7 +15,7 @@ function tab(root: TabSpec["root"]): TabSpec {
 function chatLeaf(): PaneSpec {
   return newProducerPane({ chatId: newProducerChatId(), cli: "claude", model: "", effort: "", studio: "C:/repo", opened: true });
 }
-/** 프로듀서 채팅 옆 진행 칸 — 보통 탭이다 */
+/** 조정자 채팅 옆 진행 칸 — 보통 탭이다 */
 function albumTab(runId: string): TabSpec {
   return tab({ type: "split", dir: "row", ratio: 0.5, a: { type: "leaf", pane: chatLeaf() }, b: { type: "leaf", pane: newRunPane(runId) } });
 }
@@ -31,7 +31,7 @@ describe("옛 오케스트레이션 탭 저장본", () => {
     expect(Object.keys(restored.tabs[0])).not.toContain("orch");
   });
 
-  it("표지(앨범 · 트랙 · 라이브러리 · 스튜디오 · 아티스트)가 있는 탭은 그 탭만 버리고 나머지와 활성 위치를 지킨다", () => {
+  it("옛 오케스트레이션 표지가 있는 탭은 그 탭만 버리고 나머지와 활성 위치를 지킨다", () => {
     const plain = tab({ type: "leaf", pane: newLocalPane() });
     const a = albumTab("run-9");
     const file = serialize([plain, a, plain], a.id) as unknown as { activeIndex: number; workspaces: Record<string, unknown>[] };

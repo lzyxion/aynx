@@ -8,7 +8,7 @@
 //! - **조정자 길은 `coordinator_slot`**(세대 · 분당 한도 · 다른 Run 은 not-found)을 지난다 — 사람 길(`human_slot`)과 섞지 않는다.
 //! - 통합 ref 는 **서버만 앞으로 쌓는다** — 서버는 자기가 아는 머리(`expectedHead`)만 이어 쓰고, 다르면 자동 채택하지 않고 Run 보류.
 //!   보류는 사람의 [조정](되돌리기 · 받아들이기)으로만 풀린다. 되돌리기는 사람이 올린 머리를 `diverged/<n>` 에 보존한다.
-//! - 새 Attempt 의 기준 = 통합 머리 — 조정자의 `base` 인자는 거절(조용히 무시하지 않는다). 의존 Task 결과는 통합 ref 가 품는다.
+//! - 새 worktree 의 기준 = 통합 머리. 공유 자리에서는 해당 작업자가 커밋한 구간만 통합한다. 조정자의 `base` 인자는 거절한다.
 //! - 내보내기는 사람(또는 Run 완료)만 · 체크아웃된 브랜치는 거절 · 사람이 바꾼 브랜치는 덮지 않는다(CAS).
 //! - git 은 모두 잠금 **밖**(공용 실행기 — 셸 없음 · `GIT_*` 걷기 · 훅 끔). 잠금 안에서는 다시 판정만 한다.
 
@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::integrate::{abort_job_in, begin_in, refs, set_hold, IntegrationGit, MergeResult, TxOutcome, NO_GIT_IDENTITY};
+use super::integrate::{abort_job_in, begin_in, integrated_shared_base, refs, set_hold, IntegrationGit, MergeResult, TxOutcome, NO_GIT_IDENTITY};
 use super::merge::{self, RefOp, SquashMeta, MIN_GIT};
 use super::model::*;
 use super::report::acceptable;
@@ -289,10 +289,13 @@ impl Orchestration {
                     .find(|r| r.report_id == job.report_id)
                     .map(|r| r.summary.clone())
                     .unwrap_or_default();
-                Some((PathBuf::from(&s.run.repo), integ, job, title, summary))
+                // 공유 브랜치에서 앞 작업의 보고 커밋을 이었으면 통합 쪽 조상은 그 작업의 squash 커밋이다.
+                // 실제 병합 기준은 보고에 고정한 원본 그대로여야 같은 줄을 다시 고쳐도 앞 변경을 두 번 넣지 않는다.
+                let integrated_base = integrated_shared_base(&s.run, &job).map(str::to_owned);
+                Some((PathBuf::from(&s.run.repo), integ, job, title, summary, integrated_base))
             })
         };
-        let Some((repo, integ, job, title, summary)) = snap else { return };
+        let Some((repo, integ, job, title, summary, integrated_base)) = snap else { return };
         let fail = |why: &str, n: Notify| self.fail_job(run_id, job_id, why, n);
         // 같은 경로에 다시 clone 한 저장소 등 — 신원이 다르면 시작하지 않고 Run 보류.
         if self.identity_drifted(run_id) {
@@ -312,7 +315,7 @@ impl Orchestration {
         };
         // merge-tree 는 조상이 아닌 기준도 그대로 받는다 — 여기서 막는다.
         match (
-            git.is_ancestor(&repo, &base, &old),
+            git.is_ancestor(&repo, integrated_base.as_deref().unwrap_or(&base), &old),
             git.is_ancestor(&repo, &base, &job.report_commit),
         ) {
             (Ok(true), Ok(true)) => {}
@@ -539,6 +542,7 @@ impl Orchestration {
                 t.updated_at = now;
             }
             slot.run.bump(now, Actor::Server, "integration_conflict", Some(&task_id), &entries.to_string());
+            super::board::push_system(&mut slot.run, now, "integration", Some(&attempt), Some(&task_id), "conflict");
             self.raise(
                 slot,
                 "integration-conflict",

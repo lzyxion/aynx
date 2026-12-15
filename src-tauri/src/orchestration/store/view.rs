@@ -1,4 +1,4 @@
-//! Run 의 보기 — 조정자 `get_run` · `wait_run` 과 사람 보드가 함께 쓴다. 토큰 · 멱등 기록을 싣지 않는다.
+//! Run 의 보기 — 조정자 `get_run` · `wait_run` 과 사람의 진행 칸이 함께 쓴다. 토큰 · 멱등 기록 · 임시 역할 지침을 싣지 않는다.
 
 use std::collections::BTreeMap;
 
@@ -88,7 +88,7 @@ fn remaining(slot: &Slot, now: u64) -> Value {
         "concurrentWorkers": l.max_concurrent_workers.saturating_sub(live),
         "totalWorkers": l.max_total_workers.saturating_sub(total),
         // 옛 파일의 붙여넣기 전달도 센다.
-        "turns": l.max_deliveries.saturating_sub(r.resume_turns() + r.legacy_deliveries()),
+        "turns": l.max_deliveries.saturating_sub(r.resume_turns() + r.legacy_deliveries() + slot.reserved_resumes.len() as u32),
         "reviews": r.limits.max_reviews.saturating_sub(r.review_count() as u32),
         "coordinationSeconds": r.coordination_deadline_at.saturating_sub(now) / 1000,
         "executionSeconds": r.execution_deadline_at.saturating_sub(now) / 1000,
@@ -163,9 +163,23 @@ pub(in crate::orchestration) fn view(slot: &Slot, now: u64, human: bool) -> Valu
         "remaining": remaining(slot, now),
         // 사람 승인을 기다리는 작업자 — id 만(명령 글자는 사람 보기의 `workerApprovals` 에만).
         "awaitingApproval": awaiting_approval(r),
+        "boardSeq": r.board_seq,
+        "boardCount": r.board.len(),
+        "pendingMentionsCount": r.pending_mentions.len(),
+        "boardWorkerWakes": r.board_worker_wakes,
         "latestSeq": r.seq,
         "persist": slot.persist.view(),
     });
+    if let Some(shared) = &r.shared_worktree {
+        v["sharedWorktree"] = json!(shared);
+    }
+    if let Some(rows) = v["attempts"].as_array_mut() {
+        for row in rows.iter_mut().filter_map(Value::as_object_mut) {
+            if row.remove("adhocRole").is_some() {
+                row.insert("adhoc".into(), Value::Bool(true));
+            }
+        }
+    }
     if let Some(album) = &r.album {
         if let Some(o) = v.as_object_mut() {
             o.remove("delegation");
@@ -181,6 +195,8 @@ pub(in crate::orchestration) fn view(slot: &Slot, now: u64, human: bool) -> Valu
             o.insert("previousState".into(), json!(r.previous_state));
             o.insert("orphaned".into(), json!(r.state == RunState::Orphaned));
             o.insert("log".into(), json!(r.log));
+            o.insert("board".into(), json!(r.board));
+            o.insert("pendingMentions".into(), json!(r.pending_mentions));
             o.insert("leftovers".into(), json!(slot.leftovers));
             // 경로는 사람 보기에만.
             o.insert("tempPending".into(), json!(r.temp_pending));
@@ -230,6 +246,10 @@ fn summary(slot: &Slot) -> Value {
         "repo": r.repo,
         "latestSeq": r.seq,
         "taskCount": r.tasks.len(),
+        "boardSeq": r.board_seq,
+        "boardCount": r.board.len(),
+        "pendingMentionsCount": r.pending_mentions.len(),
+        "boardWorkerWakes": r.board_worker_wakes,
         "exportedBranch": r.integration.as_ref().filter(|i| i.exported_head.is_some()).map(|i| i.export_branch.clone()),
         "taskStates": counts,
         "attemptCount": r.attempts.len(),

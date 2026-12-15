@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::ai_proxy::call;
 use super::client;
-use super::ipc::frame::{ALBUM_ARCHIVE_PROTOCOL, ALBUM_MERGE_PROTOCOL};
+use super::ipc::frame::{ALBUM_ARCHIVE_PROTOCOL, ALBUM_BOARD_PROTOCOL, ALBUM_MERGE_PROTOCOL};
 use super::ipc::Grade;
 use super::ssh_proxy::lang;
 
@@ -20,6 +20,28 @@ async fn ocall(kind: Grade, op: &str, mut body: Value) -> Result<Value, String> 
         o.insert("lang".into(), json!(lang()));
     }
     call(kind, op, body).await
+}
+
+#[tauri::command]
+pub async fn orchestration_board_post(
+    run_id: String,
+    body: String,
+    kind: Option<String>,
+    mentions: Option<Vec<String>>,
+    reply_to: Option<String>,
+) -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < ALBUM_BOARD_PROTOCOL) {
+        return Err(crate::errors::with_reason(
+            crate::errors::SERVER_OUTDATED,
+            crate::i18n::tr!(ko: "세션 서버를 다시 시작해야 쓸 수 있습니다", en: "Restart the session server to use this"),
+        ));
+    }
+    ocall(
+        Grade::Write,
+        "orchestration_board_post",
+        json!({ "runId": run_id, "body": body, "kind": kind, "mentions": mentions, "replyTo": reply_to }),
+    )
+    .await
 }
 
 #[tauri::command]

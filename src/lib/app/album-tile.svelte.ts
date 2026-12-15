@@ -1,17 +1,18 @@
-// 타일 안 앨범 — 채팅 타일 `/album` 을 그 자리 프로듀서로 바꾸고 같은 탭 오른쪽에 진행 칸을 연다.
-// 앨범을 여는 것은 사람 op `producer_tile_album` 하나다(이 모듈은 Run 을 짓지 않는다). 출발 채팅 타일은 서버가 이미 닫았으니
+// 타일 안 스웜 — 채팅 타일 `/swarm` 을 그 자리 조정자로 바꾸고 같은 탭 오른쪽에 진행 칸을 연다.
+// 스웜을 여는 것은 사람 op `producer_tile_album` 하나다(이 모듈은 Run 을 짓지 않는다). 출발 채팅 타일은 서버가 이미 닫았으니
 // 여기서는 `chat_tile_close` 를 다시 보내지 않고 잎 · 구독만 걷는다(`chatTileClosedByServer`). 실패면 타일 · 글은 그대로다.
+import { tick } from "svelte";
 import { artistList, artistsSeed } from "$lib/orchestration/api";
 import { producerTileAlbum, type TileAlbumResult } from "$lib/orchestration/producer-api";
 import { parseAlbumSlash, seedNames, tileAlbumFailure } from "$lib/orchestration/album-slash";
 import { modeWord } from "$lib/orchestration/in-tile";
-import { newChatTilePane, newProducerPane, newRunPane, listPanes, type PaneSpec } from "$lib/session";
+import { listAiClis, newChatTilePane, newProducerPane, newRunPane, listPanes, type ChatTileSpec, type PaneSpec } from "$lib/session";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { isRemote } from "$lib/ipc";
 import { showNotice } from "./notice";
 import { chatTileClosedByServer, closeChatTileEntry } from "./chat-tile-live.svelte.js";
 import { fillProducer, rememberAlbumFirst } from "./producer-chat.svelte.js";
-import { findPaneAnywhere, focusTile, openInNewTab, openPaneBeside, replaceTile, residentWindowTabs, tabOfPane } from "./tabs.svelte.js";
+import { activeTab, findPaneAnywhere, focusedPane, focusTile, openInNewTab, openPaneBeside, replaceTile, residentWindowTabs, tabOfPane } from "./tabs.svelte.js";
 import { applyTileSwitch } from "./tile-switch.svelte.js";
 import { SWITCH_REFUSAL_KEYS } from "$lib/chat-tile/switch";
 import { ALBUM_SLASH, fillComposerWhenReady } from "./album-start.svelte.js";
@@ -48,7 +49,7 @@ export interface AlbumTileSource {
   effort: string;
 }
 
-/** 프로듀서가 된 타일 · 진행 칸 · 토스트. 원격 창은 이 길을 쓰지 않는다(입력 칸이 `/album` 을 보이지 않는다) */
+/** 조정자가 된 타일 · 진행 칸 · 토스트. 원격 창은 이 길을 쓰지 않는다(입력 칸이 `/swarm` 을 보이지 않는다) */
 function placeAlbum(src: AlbumTileSource, res: TileAlbumResult, goal: string, clientId: string): void {
   const cli = producerCliOf(src.cli);
   const target = { chat: res.chat, cli, model: src.model, effort: src.effort, studio: res.repo, conv: null, adoptRun: res.runId } as const;
@@ -72,15 +73,15 @@ function placeAlbum(src: AlbumTileSource, res: TileAlbumResult, goal: string, cl
     showNotice(t("orch.inTile.placeFailed"));
     return;
   }
-  // 오른쪽 진행 칸 — 포커스는 프로듀서에 둔다
+  // 오른쪽 진행 칸 — 포커스는 조정자에 둔다
   openPaneBeside(tab.id, leaf.id, newRunPane(res.runId), "row", false);
   focusTile(tab.id, leaf.id);
   if (res.fullNotCarried) showNotice(t("orch.inTile.fullNotCarried", { mode: modeWord(cli, res.mode) }));
 }
 
 /**
- * 입력 칸 `/album <목표> [@아티스트…]` 보내기. 돌려주는 글 = 입력 칸 아래 안내(실패 · 빈 목표) · `null` = 열었다(그 자리가 바뀐다).
- * 아티스트가 0명이면 먼저 기본 둘을 화면 언어 이름으로 만든다.
+ * 입력 칸 `/swarm <목표> [@워커…]` 보내기. 돌려주는 글 = 입력 칸 아래 안내(실패 · 빈 목표) · `null` = 열었다(그 자리가 바뀐다).
+ * 워커가 0명이면 먼저 기본 둘을 화면 언어 이름으로 만든다.
  */
 export async function albumFromChatTile(src: AlbumTileSource, text: string): Promise<string | null> {
   if (isRemote) return t("orch.inTile.fail.remote-not-supported");
@@ -118,7 +119,7 @@ export async function albumFromChatTile(src: AlbumTileSource, text: string): Pro
   }
 }
 
-/** 로컬 Claude · Codex AI 터미널 타일 — [앨범으로 맡기기]가 보이는 조건(전환 자체의 판정은 `tile-switch`) */
+/** 로컬 Claude · Codex AI 터미널 타일 — [스웜으로 맡기기]가 보이는 조건(전환 자체의 판정은 `tile-switch`) */
 export function canHandAlbum(pane: PaneSpec): boolean {
   if (isRemote || pane.kind !== "local") return false;
   const cli = agentKindOf(pane);
@@ -126,7 +127,7 @@ export function canHandAlbum(pane: PaneSpec): boolean {
   return tabOfPane(pane.id) !== null;
 }
 
-/** 채팅 모양으로 바꾼 뒤 입력 칸에 `/album ` 을 채우고 멈춘다 — 보내기는 사람 */
+/** 채팅 모양으로 바꾼 뒤 입력 칸에 `/swarm ` 을 채우고 멈춘다 — 보내기는 사람 */
 export async function handAlbum(pane: PaneSpec): Promise<void> {
   const tab = tabOfPane(pane.id);
   const key = pane.tileKey ?? null;
@@ -144,8 +145,46 @@ export async function handAlbum(pane: PaneSpec): Promise<void> {
 }
 
 /**
- * 끝난 앨범의 프로듀서 대화 — 이 기기가 아는 것. 대화 id 를 모르면 `null`.
- * `cwd` 는 저장소 — 잎에 적힌 값, 없으면 Run 요약의 저장소. 프로듀서 대화의 기록 폴더는 서버 임시 자리라(서버가 다시 뜨면 없다) 서버가 이 값을 쓴다.
+ * 명령 팔레트 [스웜 시작 (/swarm)] — 포커스된 로컬 채팅 타일에 `/swarm ` 을 채워 워커 칩 바를 연다.
+ * 로컬 Claude · Codex AI 터미널 타일이면 채팅으로 전환해 채우고, 채팅 타일이 없으면 새 로컬 채팅 타일을 열어 채운다.
+ */
+export async function startSwarmFromPalette(): Promise<void> {
+  if (isRemote) {
+    showNotice(t("orch.inTile.fail.remote-not-supported"));
+    return;
+  }
+  const focused = focusedPane();
+  if (focused?.kind === "chat" && !focused.chat?.host) {
+    await fillComposerWhenReady(focused.id, ALBUM_SLASH);
+    return;
+  }
+  if (focused && canHandAlbum(focused)) {
+    await handAlbum(focused);
+    return;
+  }
+  const tab = activeTab();
+  const siblingChat = tab ? listPanes(tab.root).find((p) => p.kind === "chat" && !p.chat?.host) : null;
+  if (tab && siblingChat) {
+    focusTile(tab.id, siblingChat.id);
+    await fillComposerWhenReady(siblingChat.id, ALBUM_SLASH);
+    return;
+  }
+  const clis = await listAiClis().catch(() => []);
+  const pick = (["claude", "codex", "agy"] as const).find((id) => clis.some((c) => c.id === id && c.installed)) ?? "claude";
+  const folder = tab?.projectFolder?.trim() || null;
+  try {
+    const spec = await freshChatTile(pick as ChatTileSpec["cli"], folder, { model: "", effort: "", permMode: null });
+    const pane = newChatTilePane(spec);
+    openInNewTab(pane, undefined, folder ?? undefined);
+    await fillComposerWhenReady(pane.id, ALBUM_SLASH);
+  } catch (e) {
+    showNotice(String(e));
+  }
+}
+
+/**
+ * 끝난 스웜의 조정자 대화 — 이 기기가 아는 것. 대화 id 를 모르면 `null`.
+ * `cwd` 는 저장소 — 잎에 적힌 값, 없으면 Run 요약의 저장소. 조정자 대화의 기록 폴더는 서버 임시 자리라(서버가 다시 뜨면 없다) 서버가 이 값을 쓴다.
  */
 export function producerConvOf(
   pane: PaneSpec,
@@ -158,19 +197,19 @@ export function producerConvOf(
   const sum = runSummaryOf(p.runId);
   const cwd = p.studio || sum?.repo || "";
   if (!conv) return null;
-  // 돌아온 타일이 그 구간을 프로듀서 꼴로 그린다 — 시각 있는 기록은 앨범 시작 ~ 지금(돌아간 뒤의 새 턴은 일반 채팅 꼴)
+  // 돌아온 타일이 그 구간을 조정자 꼴로 그린다 — 시각 있는 기록은 스웜 시작 ~ 지금(돌아간 뒤의 새 턴은 일반 채팅 꼴)
   const seg: AlbumSegment[] = p.runId ? [{ runId: p.runId, chat: p.chatId, conv, ...(sum ? { from: sum.createdAt } : {}), until: now }] : [];
   const albums = [...(p.albums ?? []).filter((a) => a.runId !== p.runId), ...seg].slice(-CHAIN_MAX);
-  // 돌아온 타일이 화면에 잇는 사슬 — 프로듀서 대화 · 출발 대화 · 그 앞(agy 는 갈라 온 대화가 앞 기록을 담지 않는다)
+  // 돌아온 타일이 화면에 잇는 사슬 — 조정자 대화 · 출발 대화 · 그 앞(agy 는 갈라 온 대화가 앞 기록을 담지 않는다)
   return { cli, conv, cwd, keep: backPick(p, cli), history: chainConvs([conv, p.forkFrom?.conv, ...(p.history ?? [])], null), albums };
 }
 
-/** 앨범 뒤 채팅으로 바꾸기의 결과 — `busy` 는 서버가 아직 프로듀서 대화를 쥔다(프로세스가 턴을 마치는 중 · 부르는 쪽이 다시) */
+/** 스웜 뒤 채팅으로 바꾸기의 결과 — `busy` 는 서버가 아직 조정자 대화를 쥔다(프로세스가 턴을 마치는 중 · 부르는 쪽이 다시) */
 export type AfterAlbum = "done" | "busy" | "gone" | "failed";
 
 /**
- * 앨범이 끝난 자리를 같은 자리 채팅 타일로 — 사람이 누르지 않는다(`ProducerLeaf` 가 끝남을 보고 부른다). 프로세스는 다음 말에 뜬다.
- * Claude · Codex 는 프로듀서 대화를 resume · agy 는 저장소 폴더로 `session/fork`(프로듀서 대화는 서버가 지운 앱 자리 · 앱 에이전트로 섰다).
+ * 스웜이 끝난 자리를 같은 자리 채팅 타일로 — 사람이 누르지 않는다(`ProducerLeaf` 가 끝남을 보고 부른다). 프로세스는 다음 말에 뜬다.
+ * Claude · Codex 는 조정자 대화를 resume · agy 는 저장소 폴더로 `session/fork`(조정자 대화는 서버가 지운 앱 자리 · 앱 에이전트로 섰다).
  * 대화 id 를 모르면(첫 턴 전에 끝남) 같은 CLI 새 대화로 연다.
  */
 export async function continueAsChat(paneId: string): Promise<AfterAlbum> {
@@ -206,7 +245,7 @@ export async function continueAsChat(paneId: string): Promise<AfterAlbum> {
   }
 }
 
-/** 진행 칸 — 이 앨범의 run 잎(같은 탭 먼저) */
+/** 진행 칸 — 이 스웜의 run 잎(같은 탭 먼저) */
 export function albumPaneOf(runId: string, tabId?: string): { tabId: string; paneId: string } | null {
   const tabs = residentWindowTabs();
   const order = tabId ? [...tabs.filter((x) => x.id === tabId), ...tabs.filter((x) => x.id !== tabId)] : tabs;
@@ -217,7 +256,7 @@ export function albumPaneOf(runId: string, tabId?: string): { tabId: string; pan
   return null;
 }
 
-/** 프로듀서 머리줄의 진행 단추 — 있으면 그 칸으로 · 없으면 오른쪽에 다시 연다 */
+/** 조정자 머리줄의 진행 단추 — 있으면 그 칸으로 · 없으면 오른쪽에 다시 연다 */
 export function openAlbumPane(producerPaneId: string, runId: string, focus = true): string | null {
   const tab = tabOfPane(producerPaneId);
   if (!tab) return null;
@@ -231,12 +270,12 @@ export function openAlbumPane(producerPaneId: string, runId: string, focus = tru
   return pane.id;
 }
 
-/** 칸 밖(알림 · 종)에서 고른 트랙 — 진행 칸이 읽고 지운다(`AlbumPane`) */
-export const paneTrackAsks = $state<Record<string, { taskId: string; attemptId?: string }>>({});
+/** 알림에서 고른 작업이나 승인 대기 목록을 진행 칸이 한 번 읽고 지운다. */
+export const paneViewAsks = $state<Record<string, "approval" | { taskId: string; attemptId?: string }>>({});
 
 /**
- * 앨범을 연다 — 진행 칸이 있으면 그리로, 그 앨범의 프로듀서 타일이 있으면 그 옆에 칸을 열고, 없으면 새 탭에 칸 하나.
- * 트랙을 주면 칸이 그 트랙 보기로 들어간다(원격 창이 새로 연 칸은 id 를 몰라 앨범까지만).
+ * 스웜을 연다 — 진행 칸이 있으면 그리로, 그 스웜의 조정자 타일이 있으면 그 옆에 칸을 열고, 없으면 새 탭에 칸 하나.
+ * 작업을 주면 칸이 그 작업 보기로 들어간다(원격 창이 새로 연 칸은 id 를 몰라 스웜까지만).
  */
 export function openAlbum(runId: string, track?: { taskId: string; attemptId?: string }): void {
   const id = runId.trim();
@@ -257,14 +296,19 @@ export function openAlbum(runId: string, track?: { taskId: string; attemptId?: s
     if (tab && paneId) at = { tabId: tab.id, paneId };
   }
   if (!at) return;
-  if (track) paneTrackAsks[at.paneId] = { taskId: track.taskId, ...(track.attemptId ? { attemptId: track.attemptId } : {}) };
+  if (track) paneViewAsks[at.paneId] = { taskId: track.taskId, ...(track.attemptId ? { attemptId: track.attemptId } : {}) };
   focusTile(at.tabId, at.paneId);
 }
 
-/** 알림 `worker-needs-approval` — 그 앨범의 진행 칸으로 가서 첫 승인 카드에 포커스. 단추가 아니라 카드 자체에 둔다 —
+/** 알림 `worker-needs-approval` — 그 스웜의 진행 칸으로 가서 첫 승인 카드에 포커스. 단추가 아니라 카드 자체에 둔다 —
  *  첫 단추는 [한 번 허용]이라 Enter 한 번이 허용이 된다 */
 export async function openApprovalNotice(runId: string): Promise<void> {
   openAlbum(runId);
+  const pane = albumPaneOf(runId);
+  if (pane) {
+    paneViewAsks[pane.paneId] = "approval";
+    await tick();
+  }
   for (let i = 0; i < 40; i++) {
     const found = albumPaneOf(runId);
     const scope = found ? `[data-pane="${CSS.escape(found.paneId)}"] ` : "";

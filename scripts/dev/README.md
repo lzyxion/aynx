@@ -1685,7 +1685,7 @@ PAGE_PORT=1430 node scripts/dev/logos-icons-harness.mjs outdir 9231
 가로 상태바에서도 단추가 지금 이름 · 고른 아이콘 색. 옛 상태바 띠 · 채움 판(`.workspace-indicator`) 판정은 2026-11-21 에 걷었다. 판정은 모두 `=== true` 로 받는다.
 `node scripts/dev/run-harness.mjs workspaces-harness.mjs <outdir>`.
 
-## orch-in-tile-harness.mjs — 타일 안 앨범(채팅 타일 `/album` · 진행 칸 · 승인 카드)
+## orch-in-tile-harness.mjs — 타일 안 스웜(채팅 타일 `/swarm` · 진행 칸 · 승인 카드)
 
 ```bash
 node scripts/dev/run-harness.mjs orch-in-tile-harness.mjs <outdir> --size 1400x900
@@ -1694,16 +1694,16 @@ node scripts/dev/run-harness.mjs orch-in-tile-harness.mjs <outdir> --size 1400x9
 #     pane-s1-running.png · pane-s2-done-menu.png · pane-s4-limit.png · pane-s5-transport.png(목업 `output/mockups/pane-compact.html` 장면 1 · 2 · 4 · 5)
 ```
 
-채팅 타일 스텁은 `chat-tile-kit.mjs` 것을 그대로 쓰고, 오케스트레이션 · 프로듀서 op(`producer_tile_album` · `orchestration_run` · `orchestration_snapshot` ·
+채팅 타일 스텁은 `chat-tile-kit.mjs` 것을 그대로 쓰고, 오케스트레이션 · 조정자 op(`producer_tile_album` · `orchestration_run` · `orchestration_snapshot` ·
 `orchestration_worker_approval_decide` · `orchestration_album_set`/`_widen` · `orchestration_album_allow_remove` · `orchestration_merge_preview` · `orchestration_artists_seed` ·
 `orchestration_pause`/`_resume`/`_stop` · `orchestration_release_hold` · `orchestration_reconcile_preview` · `orchestration_export` · `producer_chat_*`)만 이 하네스의 감싸개가 답한다
-(`__TAURI_INTERNALS__` 를 대입 순간에 감싼다). 판정: `/` 메뉴의 album 줄 · 아티스트 0명이면 씨앗 · 실패 문구(글 · 타일 그대로) · 다시 보내기의 같은 clientId ·
-멘션 칩 · 같은 자리 프로듀서(타일 열쇠 · 포커스 · `chat_tile_close` 없음) · 머리줄 표지 · 모드 칩 · 시작 알약 · 토스트 · 오른쪽 진행 칸(앨범 머리 꼴 · 칩 줄 · 트랙 표 열 넷 · 리듬바 · 진행 칸의 턴) ·
-트랙 줄 바로 밑 승인 카드와 세 단추 · 재생 막대(도는 동안만 · ❚❚ → ▶ · ■ 확인 창 · 종 → 그 트랙) · 한도 까닭 상태 줄 · 보류 띠의 [조정](칸 안 조정 보기) · [보류 풀기] ·
-[크게 보기] 없음 · 옛 오케스트레이션 탭 저장본 버림 · 진행 칸 ⋯ 세 항목(변경 보기 · 브랜치로 내보내기 · 앨범 버리기…) · [앨범 권한] 의 기억 허용 목록과 [지우기] · 모드 칩 넓힘(`_widen`) · 좁힘(`_set`) · [앨범 권한] 의 검증 칸(첫 검증 전 넣기 = 넓힘 + 위험 확인 · `next.verify` 에 해시 없음 · `verifyLocked` 뒤 읽기 전용 한 줄) · 칸 안 트랙 보기 · 칸 닫기 · 다시 열기 · 알림의 카드 포커스 · 완료 [병합] · 병합 확인의 설정 파일 줄 ·
-[채팅으로 돌아가기](`[conversation-in-use]` 문구 · resume + 저장소 폴더) · AI 터미널 타일 메뉴 [앨범으로 맡기기]를 진짜 마우스로 눌러 입력 칸 `/album ` 에서 멈춤 · 아티스트 0명 화면의 [기본 아티스트 만들기].
-원격 창(REAUTH)은 보지 않는다 — 원격 창에서는 `/album` 이 숨는다.
-오케스트레이션 탭([크게 보기])을 걷으며 그 탭의 하네스(`orch-tab-harness` · `orch-v3-*` · `orch-album-layout`)도 걷었다. 진행 칸 · 트랙 보기 · 보류 · 재생 막대 판정은 이 판으로 옮겼다.
+(`__TAURI_INTERNALS__` 를 대입 순간에 감싼다). 판정: `/` 메뉴의 swarm 줄 · 워커 0명이면 씨앗 · 실패 문구(글 · 타일 그대로) · 다시 보내기의 같은 clientId ·
+멘션 칩 · 같은 자리 조정자(타일 열쇠 · 포커스 · `chat_tile_close` 없음) · 머리줄 표지 · 모드 칩 · 시작 알약 · 토스트 · 오른쪽 진행 칸(스웜 머리 꼴 · 칩 줄 · 작업 표 열 셋 · 리듬바 · 진행 칸의 턴) ·
+작업 줄 바로 밑 승인 카드와 세 단추 · 진행 칸 머리(실행 중 · ❚❚ → ▶ · ■ 확인 창 · 종 → 그 작업) · 한도 까닭 상태 줄 · 보류 띠의 [조정](칸 안 조정 보기) · [보류 풀기] ·
+[크게 보기] 없음 · 옛 오케스트레이션 탭 저장본 버림 · 진행 칸 ⋯ 세 항목(변경 보기 · 브랜치로 내보내기 · 스웜 버리기…) · [스웜 권한] 의 기억 허용 목록과 [지우기] · 모드 칩 넓힘(`_widen`) · 좁힘(`_set`) · [스웜 권한] 의 검증 칸(첫 검증 전 넣기 = 넓힘 + 위험 확인 · `next.verify` 에 해시 없음 · `verifyLocked` 뒤 읽기 전용 한 줄) · 칸 안 작업 보기 · 칸 닫기 · 다시 열기 · 알림의 카드 포커스 · 완료 [병합] · 병합 확인의 설정 파일 줄 ·
+[채팅으로 돌아가기](`[conversation-in-use]` 문구 · resume + 저장소 폴더) · AI 터미널 타일 메뉴 [스웜으로 맡기기]를 진짜 마우스로 눌러 입력 칸 `/swarm ` 에서 멈춤 · 워커 0명 화면의 [기본 워커 만들기].
+원격 창(REAUTH)은 보지 않는다 — 원격 창에서는 `/swarm` 이 숨는다.
+오케스트레이션 탭([크게 보기])을 걷으며 그 탭의 하네스(`orch-tab-harness` · `orch-v3-*` · `orch-album-layout`)도 걷었다. 진행 칸 · 작업 보기 · 보류 · 머리 단추 판정은 이 판으로 옮겼다.
 
 ## dock-unified-harness.mjs — 통합 독 (상태바 알림 배지 · 아이콘 줄 · 실행 단추 3×2 · 칸 카드 · 가장자리 호버 · 하단 즐겨찾기 독)
 

@@ -1,12 +1,17 @@
 <script lang="ts">
-  /** 대화 안 "앨범 시작" · 끝 표지 — 프로듀서 채팅과 앨범 뒤 채팅 타일의 프로듀서 구간이 같이 쓴다(기록에는 없는 줄) */
+  /** 대화의 스웜 시작 · 끝 표지. 조정자 채팅과 스웜 종료 후 채팅 타일에서 같은 구간에 표시한다. */
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { runSummaryOf } from "$lib/app/orch-pulse.svelte.js";
   import { albumEndKind, type RunDetail } from "../model";
   import { albumModeOf, modeWord } from "../in-tile";
 
-  let { end, detail, cli }: { end: boolean; detail: RunDetail; cli: string } = $props();
+  let { end, detail, cli, onopen }: {
+    end: boolean;
+    detail: RunDetail;
+    cli: string;
+    onopen?: (runId: string) => void;
+  } = $props();
 
   // 버림은 요약(진행 칸 메뉴 · 지난 대화 줄과 같은 칸)에만 있다
   const kind = $derived(end ? albumEndKind(detail.state, detail.previousState, runSummaryOf(detail.runId)?.discarded) : null);
@@ -15,7 +20,7 @@
 <div class="album-mark" class:done={kind === "done"} class:off={kind !== null && kind !== "done"} data-album-mark={end ? "album-end" : "album-start"}
   data-album-end={kind ?? undefined} data-album-mark-run={detail.runId}>
   <span class="rule"></span>
-  <span class="mark-body">
+  {#snippet markBody()}
     {#if kind === "done"}
       <UiIcon name="check" size={14} /><b>{t("orch.inTile.mark.end")}</b>
       <span>{t("orch.inTile.mark.accepted", { n: detail.tasks.filter((x) => x.state === "accepted").length })}</span>
@@ -28,7 +33,20 @@
       <span class="dot">·</span><UiIcon name="folder" size={12} />{detail.repo.split(/[\\/]/).filter(Boolean).pop() ?? detail.repo}
       <span class="dot">·</span>{modeWord(cli, albumModeOf(detail))}
     {/if}
-  </span>
+  {/snippet}
+  {#if onopen}
+    <button
+      type="button"
+      class="mark-body clickable"
+      data-album-mark-open={detail.runId}
+      title={t("orch.inTile.mark.openTip")}
+      onclick={() => onopen(detail.runId)}
+    >
+      {@render markBody()}
+    </button>
+  {:else}
+    <span class="mark-body">{@render markBody()}</span>
+  {/if}
   <span class="rule"></span>
 </div>
 
@@ -42,5 +60,8 @@
   .album-mark.done .mark-body { background: var(--ok-soft, var(--surface-hover)); }
   /* 중단 · 버림은 중립 회색 */
   .album-mark.off .mark-body { background: var(--surface-hover); color: var(--fg-2); }
+  .mark-body.clickable { font: inherit; border: none; cursor: pointer; }
+  .mark-body.clickable:hover { filter: brightness(1.08); }
+  .mark-body.clickable:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   .album-mark .dot { opacity: 0.6; }
 </style>

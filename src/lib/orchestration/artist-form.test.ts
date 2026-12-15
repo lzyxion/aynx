@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { artistDirty, artistFormError, artistInUseRunIds, blankArtist, cliDefaultIcon, iconAfterCliChange } from "./artist-form";
 
-describe("아티스트 폼", () => {
+describe("스웜 워커 폼", () => {
   const valid = () => ({ ...blankArtist(), name: "구현가" });
   it("이름은 공백 정리 뒤 1~40 유니코드 글자", () => {
     expect(artistFormError(blankArtist())).toBe("orch.artists.error.name");
@@ -23,7 +23,7 @@ describe("아티스트 폼", () => {
     expect(artistFormError({ ...original, kind: "judge" }, original)).toBe("orch.artists.error.kind");
     expect(artistFormError({ ...original, cli: "codex" }, original)).toBeNull();
   });
-  it("고르기만 한 기존 아티스트는 저장할 것이 없다(정규화 차이는 변경이 아니다)", () => {
+  it("고르기만 한 기존 워커는 저장할 것이 없다(정규화 차이는 변경이 아니다)", () => {
     const original = { ...valid(), id: "a-12345678", model: "", effort: "", instructions: "한 줄\r\n두 줄" };
     expect(artistDirty({ ...original }, original)).toBe(false);
     expect(artistDirty({ ...original, instructions: "한 줄\n두 줄", name: " 구현가 " }, original)).toBe(false);
@@ -47,7 +47,7 @@ describe("아티스트 폼", () => {
     expect(iconAfterCliChange("grok", "claude", "codex", false), "기본이 아닌 얼굴").toBe("grok");
     expect(iconAfterCliChange("user:0123456789ab", "codex", "agy", false)).toBe("user:0123456789ab");
   });
-  it("삭제 거절에서 앨범 열쇠만 읽는다", () => {
+  it("삭제 거절에서 스웜 열쇠만 읽는다", () => {
     expect(artistInUseRunIds('[artist-in-use] {"runIds":["r1",4,"r2"]}')).toEqual(["r1", "r2"]);
     expect(artistInUseRunIds("다른 오류")).toBeNull();
     expect(artistInUseRunIds("[artist-in-use] 잘못된 몸")).toEqual([]);

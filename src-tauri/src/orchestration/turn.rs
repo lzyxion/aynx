@@ -165,6 +165,11 @@ fn push_all(a: &mut Vec<String>, xs: &[&str]) {
 
 /// `[exe, 옵션…, "--", 프롬프트]` — 프롬프트는 늘 `--` 뒤 마지막 한 칸이다. 스트림 턴([`streams`])만 `--` · 프롬프트가 없다.
 pub(crate) fn turn_argv(i: &TurnArgs<'_>) -> Vec<String> {
+    turn_argv_with_codex_mcp(i, &[], &[])
+}
+
+/// 앨범 외부 MCP 의 실행 티켓 · 프록시 주소는 Codex 쓰기형의 인자에만 싣는다. 턴 기록(`args_label`)에는 남기지 않는다.
+pub(crate) fn turn_argv_with_codex_mcp(i: &TurnArgs<'_>, external: &[crate::agent_mcp::McpServer], user_names: &[String]) -> Vec<String> {
     let mut a: Vec<String> = vec![i.exe.to_string()];
     let stream = streams(i.cli, i.grade);
     match i.cli {
@@ -222,6 +227,7 @@ pub(crate) fn turn_argv(i: &TurnArgs<'_>) -> Vec<String> {
             push_all(&mut a, &["app-server", "--disable", "hooks", "--disable", "plugins", "--disable", "apps"]);
             a.extend(i.codex_extra.iter().cloned());
             push_codex_mcp(&mut a, i);
+            crate::codex_mcp::push_external_mcp_args(&mut a, external, Some(i.mcp_name), user_names);
         }
         WorkerCli::Agy => {
             // 모드 · 모델 · MCP(Aynx 는 HTTP — 이 인자 없이는 agy 가 HTTP MCP 능력을 알리지 않는다) · 지침 · 지시는 stdin 의 ACP 줄에 싣는다.
@@ -619,7 +625,7 @@ pub(crate) fn instructions_text(fixed: &str, role: Option<&str>, docs: &[(&str, 
         out.push_str("\n\n");
     }
     if let Some(r) = role {
-        out.push_str("## Role instructions (written by the person who delegated this repository)\n\n");
+        out.push_str("## Role instructions\n\n");
         out.push_str(&sanitize_text(r));
         out.push_str("\n\n");
     }
@@ -922,7 +928,7 @@ pub(crate) enum TurnEvent {
     Fail(&'static str),
 }
 
-/// 영속 · 보드에 실을 수 있는 모양만 통과시킨다.
+/// 영속 파일 · 진행 칸에 실을 수 있는 모양만 통과시킨다.
 fn word(v: Option<&Value>) -> Option<String> {
     let s = v?.as_str()?;
     (!s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:[]".contains(&b))).then(|| s.to_string())

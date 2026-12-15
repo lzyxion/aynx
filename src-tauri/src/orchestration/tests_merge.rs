@@ -655,6 +655,9 @@ fn blocker_requires_a_verified_head_and_a_done_run() {
     assert_eq!(auto_merge_blocker(&r, &album), Some("run-state"), "중단은 제외");
     r.state = RunState::Done;
     assert_eq!(auto_merge_blocker(&r, &album), None);
+    let mut shared = r.clone();
+    shared.attempts[0].workspace = WorkspaceMode::Shared;
+    assert_eq!(auto_merge_blocker(&shared, &album), Some("shared-worktree"));
     let mut moved = r.clone();
     moved.integration.as_mut().unwrap().expected_head = "2".repeat(40);
     assert_eq!(auto_merge_blocker(&moved, &album), Some("head-not-verified"));

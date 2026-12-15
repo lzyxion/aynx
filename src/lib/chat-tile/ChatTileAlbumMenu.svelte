@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * `/album ` 뒤 자동완성 — 명령 설명 한 줄 + 아티스트 멘션 칩. 포커스는 늘 입력 칸에 있다(칩은 누를 때 포커스를 뺏지 않는다).
+   * `/swarm ` 뒤 자동완성 — 명령 설명 한 줄 + 워커 멘션 칩. 포커스는 늘 입력 칸에 있다(칩은 누를 때 포커스를 뺏지 않는다).
    * 칩은 `@이름 ` 을 넣거나(없으면) 뗀다(이미 멘션했으면) — 글을 바꿀 뿐 보내지 않는다. Enter 는 입력 칸의 보내기 그대로.
    * 자리는 `/` 메뉴(`ChatTileSlashMenu`)와 같다 — 입력 칸 상자 위 · 타일 몸 안.
    */
@@ -83,7 +83,7 @@
   <div class="cam-cmd" data-chat-tile-album-cmd>
     <span class="cam-ico" aria-hidden="true"><UiIcon name="orchestra" size={16} /></span>
     <span class="cam-text">
-      <span class="cam-line"><span class="cam-name">/album</span><span class="cam-hint">{t("pane.chatTile.slash.albumHint")}</span></span>
+      <span class="cam-line"><span class="cam-name">/swarm</span><span class="cam-hint">{t("pane.chatTile.slash.albumHint")}</span></span>
       <span class="cam-desc">{t("pane.chatTile.slash.action.album")}</span>
     </span>
   </div>

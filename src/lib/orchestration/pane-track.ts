@@ -1,4 +1,4 @@
-// 진행 칸 안 트랙 보기(`player/PaneTrack`)와 트랙 표(`player/TrackRow`)의 순수 층 — 가사 줄을 사람 말 한 줄로, 지금 줄(`trackNow`) · 지시 · 아래 단추 줄을 고른다.
+// 진행 칸 안 작업 보기(`player/PaneTrack`)와 작업 표(`player/TrackRow`)의 순수 층 — 타임라인 줄을 사람 말 한 줄로, 지금 줄(`trackNow`) · 지시 · 아래 단추 줄을 고른다.
 // 도구 원어(`Edit` · `command_execution`)는 종류 낱말로 바꾸고 id 는 싣지 않는다. 판정은 전용 탭과 같은 `reviewActions` 다(서버가 다시 판정).
 // 툴팁(`PaneLine.full`)은 사람 글뿐이다 — 도구 인자 JSON 은 어디에도 싣지 않는다(12-14 실기 8).
 
@@ -59,7 +59,7 @@ export function paneToolKey(name: string): Key | null {
   return null;
 }
 
-/** 종류 낱말 — 남의 MCP 는 `<서버> · <도구>` 원어 · 모르는 도구는 이름 그대로. 진행 칸 목록 줄 · 트랙 보기가 같이 쓴다 */
+/** 종류 낱말 — 남의 MCP 는 `<서버> · <도구>` 원어 · 모르는 도구는 이름 그대로. 진행 칸 목록 줄 · 작업 보기가 같이 쓴다 */
 export function toolWord(name: string, tr: Tr): string {
   const k = paneToolKey(name);
   if (k) return tr(k);
@@ -68,7 +68,7 @@ export function toolWord(name: string, tr: Tr): string {
 }
 
 /**
- * 턴 기록의 마지막 도구(`lastTool` — 이름 뒤에 대상이 붙기도 한다)를 표 · 가사와 같은 낱말로. 재생 막대 지금 줄이 쓴다.
+ * 턴 기록의 마지막 도구(`lastTool` — 이름 뒤에 대상이 붙기도 한다)를 표 · 타임라인과 같은 낱말로 바꾼다.
  * 모르는 도구는 `null`(부르는 쪽이 원어 그대로) — MCP 이름(`mcp__<서버>__<도구>`)은 늘 낱말이 된다.
  */
 export function lastToolWord(lastTool: string, tr: Tr): string | null {
@@ -109,7 +109,7 @@ export interface PaneLine {
   body?: string;
 }
 
-/** 대시 덧말 없는 칸 문구 — 지시 · 보고는 지시 카드 · 보고 카드가 전문을 보이므로 가사에는 표지만 */
+/** 대시 덧말 없는 칸 문구 — 지시 · 보고는 지시 카드 · 보고 카드가 전문을 보이므로 타임라인에는 표지만 */
 const PANE_KEY: Partial<Record<Key, Key>> = {
   "orch.lyric.prompt": "orch.inTile.lyric.prompt",
   "orch.lyric.report": "orch.lyric.reportBare",
@@ -126,7 +126,7 @@ export function worktreeRelative(target: string, worktree: string | null | undef
   return same && (sep === "/" || sep === "\\") ? target.slice(wt.length + 1) : target;
 }
 
-/** 도구 한 줄 — 가사의 도구 줄과 트랙 표의 지금 줄(`rowLines`)이 같은 글을 쓴다 */
+/** 도구 한 줄 — 타임라인의 도구 줄과 작업 표의 지금 줄(`rowLines`)이 같은 글을 쓴다 */
 export function toolLine(name: string, summary: string | null | undefined, worktree: string | null | undefined, tr: Tr): string {
   const word = toolWord(name, tr);
   const raw = (summary ?? "").trim();
@@ -191,7 +191,7 @@ export interface PaneBar {
   rejectFlip: boolean;
   /** 단추 옆 안내 글 */
   cap: Key | null;
-  /** 단추 줄 밖의 관문 — [앨범 권한], 또는 트랙 보기 안 관문 블록(검증 확인 · 충돌 · 멈춤) */
+  /** 단추 줄 밖의 관문 — [스웜 권한], 또는 작업 보기 안 관문 블록(검증 확인 · 충돌 · 멈춤) */
   go: "permissions" | "gate" | null;
 }
 
@@ -232,12 +232,12 @@ export async function projectAtRepoIn<P extends { path: string }>(
   return found === null ? null : (list[found] ?? null);
 }
 
-// ── 지금 줄 — 트랙 표 둘째 줄의 "지금 하는 일" = 트랙 보기 가사의 마지막 줄. 둘 다 `trackNow` 하나에서 뽑는다 ──
+// ── 지금 줄 — 작업 표 둘째 줄의 "지금 하는 일" = 작업 보기 타임라인의 마지막 줄. 둘 다 `trackNow` 하나에서 뽑는다 ──
 
 /** `run` 도는 중 · `warn` 사람만 풀 일 · `ok` 수락 · `mute` 그 밖 */
 export type NowTone = "run" | "warn" | "ok" | "mute";
 
-/** `key` 가 가사 줄의 열쇠면 그 줄이 곧 지금 줄이다(덧붙이지 않는다) */
+/** `key` 가 타임라인 줄의 열쇠면 그 줄이 곧 지금 줄이다(덧붙이지 않는다) */
 export interface TrackNow {
   key: string;
   text: string;
@@ -249,9 +249,9 @@ export interface TrackNowIn {
   task: TaskView;
   /** `trackRows`(+ 승인 표지) 의 그 줄 */
   row: Pick<TrackRow, "need" | "glyph" | "blockedNeed" | "writer">;
-  /** 그 트랙의 가장 오래된 대기 승인 */
+  /** 그 작업의 가장 오래된 대기 승인 */
   ask: Pick<WorkerApprovalView, "tool" | "shown" | "mcpServer"> | null;
-  /** 지금 시도의 가사 줄 — 트랙 보기는 대화 기록(`paneLines`), 트랙 표는 서버 칸(`rowLines`) */
+  /** 지금 시도의 타임라인 줄 — 작업 보기는 대화 기록(`paneLines`), 작업 표는 서버 칸(`rowLines`) */
   lines: readonly PaneLine[];
   judgeName?: string;
 }
@@ -294,7 +294,7 @@ export function trackNow(c: TrackNowIn, tr: Tr): TrackNow {
   const halted = detail.state === "stopped" || detail.state === "stopping";
   switch (task.state) {
     case "reported":
-      // 멈춘 · 끝난 앨범에서는 프로듀서가 판정하지 못한다(조율 권한이 풀렸다)
+      // 멈춘 · 끝난 스웜에서는 조정자가 판정하지 못한다(조율 권한이 풀렸다)
       if (detail.state === "orphaned") return S(tr("orch.inTile.now.reportedOrphaned"), "mute");
       if (halted) return S(tr("orch.inTile.now.reportedStopped"), "mute");
       if (detail.state === "done") return S(tr("orch.inTile.now.reportedEnded"), "mute");
@@ -322,8 +322,8 @@ export function trackNow(c: TrackNowIn, tr: Tr): TrackNow {
 }
 
 /**
- * 트랙 보기 가사의 끝 = 지금 줄. 마지막 가사 줄이 곧 지금 줄(같은 열쇠 · 같은 글)이면 그대로, 아니면 붙인다.
- * 트랙 보기도 지금 줄은 표와 같은 `rowLines` 로 짓는다 — 대화 기록이 늦거나 앞서도 두 곳의 낱말이 갈리지 않는다.
+ * 작업 보기 타임라인의 끝 = 지금 줄. 마지막 타임라인 줄이 곧 지금 줄(같은 열쇠 · 같은 글)이면 그대로, 아니면 붙인다.
+ * 작업 보기도 지금 줄은 표와 같은 `rowLines` 로 짓는다 — 대화 기록이 늦거나 앞서도 두 곳의 낱말이 갈리지 않는다.
  */
 export function withNow(lines: readonly PaneLine[], now: TrackNow): PaneLine[] {
   const last = lines[lines.length - 1];
@@ -332,8 +332,8 @@ export function withNow(lines: readonly PaneLine[], now: TrackNow): PaneLine[] {
 }
 
 /**
- * 트랙 표의 가사 줄 — 대화 기록을 읽지 않는 자리라 서버 칸(턴 · 보고 · 막힘 + 활동 읽기의 마지막 도구)으로 짓는다.
- * 도구 줄 글은 가사와 같은 `toolLine` 이다.
+ * 작업 표의 타임라인 줄 — 대화 기록을 읽지 않는 자리라 서버 칸(턴 · 보고 · 막힘 + 활동 읽기의 마지막 도구)으로 짓는다.
+ * 도구 줄 글은 타임라인과 같은 `toolLine` 이다.
  */
 export function rowLines(
   a: AttemptView | null,
@@ -365,7 +365,7 @@ export function rowLines(
   return out;
 }
 
-/** # 칸 그림 하나 — 리듬바 · `!`(사람만 풀 일) · ✓ · ❚❚(아티스트가 붙은 채 쉼) · ✕(취소) · 번호 */
+/** # 칸 그림 하나 — 리듬바 · `!`(사람만 풀 일) · ✓ · ❚❚(워커가 붙은 채 쉼) · ✕(취소) · 번호 */
 export type TrackMark = "play" | "review" | "need" | "done" | "halt" | "cancel" | "number";
 
 export function trackMark(row: Pick<TrackRow, "need" | "glyph" | "tone" | "writer">, task: Pick<TaskView, "state">): TrackMark {
@@ -392,7 +392,7 @@ export function briefText(text: string): string {
     .trim();
 }
 
-/** 가장 최근 지시 — 기록(끝 한 쪽)에 없으면 트랙 목표(프로듀서가 쓴 글) */
+/** 가장 최근 지시 — 기록(끝 한 쪽)에 없으면 작업 목표(조정자가 쓴 글) */
 export function paneBrief(lines: readonly PaneLine[], task: Pick<TaskView, "goal">, fallbackAt: number | null): { text: string; at: number | null } | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
@@ -411,7 +411,7 @@ export function reportReview(d: Pick<RunDetail, "reviewReports">, reportId: stri
   return list.length > 0 ? list.reduce((x, y) => (y.at >= x.at ? y : x)) : null;
 }
 
-/** 이미 판정된 트랙 — 유효한 수락이면 그 수락, 반려 상태면 마지막 반려 기록. 판정자는 프로듀서(`coordinator`) · 사람 */
+/** 이미 판정된 작업 — 유효한 수락이면 그 수락, 반려 상태면 마지막 반려 기록. 판정자는 조정자(`coordinator`) · 사람 */
 export function trackVerdict(
   d: Pick<RunDetail, "accepted" | "reviews">,
   task: Pick<TaskView, "id" | "state">,

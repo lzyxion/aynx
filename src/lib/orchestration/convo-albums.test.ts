@@ -1,4 +1,4 @@
-// 지난 대화 줄의 앨범 — 표식 넷 · 앨범 하나에 줄 하나 · 프로듀서 대화의 보일 폴더.
+// 지난 대화 줄의 스웜 — 표식 넷 · 스웜 하나에 줄 하나 · 조정자 대화의 보일 폴더.
 import { describe, expect, it } from "vitest";
 import { conversationsInFolder } from "$lib/project-start";
 import { flatConversations, type AgentConversation, type ConversationList } from "$lib/agent-sessions";
@@ -14,7 +14,7 @@ const ORIGIN = "0199dddd-1111-4222-8333-444444444444";
 
 function run(extra: Partial<RunSummary> = {}): RunSummary {
   return {
-    runId: "r1", name: "앨범", state: "running", orphaned: false, gen: 1, createdAt: 1, updatedAt: 10, repo: REPO, latestSeq: 1,
+    runId: "r1", name: "스웜", state: "running", orphaned: false, gen: 1, createdAt: 1, updatedAt: 10, repo: REPO, latestSeq: 1,
     taskCount: 1, taskStates: {}, attemptCount: 1, coordinatorAttached: true, origin: { by: "ai", producer: "pc-1" },
     running: { write: 1, judge: 0 }, hold: null, adoptable: { restore: false, autoResume: false, why: "running" },
     coordinatorChat: "pc-1", producers: ["pc-1"], producerConvs: [P1], merged: false, approvalsPending: 0, worktreesLeft: 1, wake: null,
@@ -42,21 +42,21 @@ describe("표식 넷", () => {
     expect(albumMarkOf(run({ state: "orphaned", orphaned: true, previousState: "done", worktreesLeft: 1 }))).toEqual({ kind: "merge", n: 0 });
   });
 
-  it("병합 · 정리가 끝나면 사라진다 · 끝난 앨범의 승인 수는 보지 않는다", () => {
+  it("병합 · 정리가 끝나면 사라진다 · 끝난 스웜의 승인 수는 보지 않는다", () => {
     expect(albumMarkOf(run({ state: "done", merged: true, worktreesLeft: 3 }))).toBeNull();
     expect(albumMarkOf(run({ state: "done", worktreesLeft: 0 }))).toBeNull();
     expect(albumMarkOf(run({ state: "stopped", worktreesLeft: 0 }))).toBeNull();
     expect(albumMarkOf(run({ state: "done", approvalsPending: 3, worktreesLeft: 0 }))).toBeNull();
   });
-  it("버린 앨범은 작업 폴더가 남아도 표식이 없다", () => {
+  it("버린 스웜은 작업 폴더가 남아도 표식이 없다", () => {
     expect(albumMarkOf(run({ state: "stopped", discarded: true, worktreesLeft: 2 }))).toBeNull();
     expect(albumMarkOf(run({ state: "done", discarded: true, worktreesLeft: 1 }))).toBeNull();
     expect(albumMarkOf(run({ state: "done", discarded: false, worktreesLeft: 1 }))).toEqual({ kind: "merge", n: 0 });
   });
 });
 
-describe("앨범 하나에 줄 하나", () => {
-  it("Codex 프로듀서 대화(서버 자리)는 저장소 폴더의 줄로 보이고 표식이 붙는다", () => {
+describe("스웜 하나에 줄 하나", () => {
+  it("Codex 조정자 대화(서버 자리)는 저장소 폴더의 줄로 보이고 표식이 붙는다", () => {
     const out = albumConvos(list(convo(P1, SERVER), convo(ORIGIN, REPO, "codex", 3)), [run()], []);
     const here = conversationsInFolder(out.list, REPO);
     expect(here.map((s) => s.id)).toEqual([P1, ORIGIN]);
@@ -66,45 +66,45 @@ describe("앨범 하나에 줄 하나", () => {
     expect(conversationsInFolder(out.list, SERVER)).toEqual([]);
   });
 
-  it("앨범 대화의 제목 — 서버 목록의 제목(갈라 온 대화의 것) 그대로 · 대체 글이면 앨범 이름(12-14 실기 7)", () => {
+  it("스웜 대화의 제목 — 서버 목록의 제목(갈라 온 대화의 것) 그대로 · 대체 글이면 스웜 이름(12-14 실기 7)", () => {
     const kept = { ...convo(P1, SERVER), title: "안녕. 한 줄로만" };
     expect(flatConversations(albumConvos(list(kept), [run()], []).list!).map((s) => s.title)).toEqual(["안녕. 한 줄로만"]);
     const fb = { ...convo(P1, SERVER), title: "Codex · main", titleSource: "fallback" } as AgentConversation;
     const other = { ...convo(ORIGIN, REPO, "codex", 3), title: "Codex · dev", titleSource: "fallback" } as AgentConversation;
-    const out = flatConversations(albumConvos(list(fb, other), [run({ name: "앨범 A" })], []).list!);
-    expect(out.map((s) => [s.id, s.title])).toEqual([[P1, "앨범 A"], [ORIGIN, "Codex · dev"]]);
-    expect(albumNameOfConv(P1.toUpperCase(), [run({ name: " 앨범 A " })])).toBe("앨범 A");
-    expect(albumNameOfConv(Q, [run({ chatConvs: [Q] })])).toBe("앨범");
+    const out = flatConversations(albumConvos(list(fb, other), [run({ name: "스웜 A" })], []).list!);
+    expect(out.map((s) => [s.id, s.title])).toEqual([[P1, "스웜 A"], [ORIGIN, "Codex · dev"]]);
+    expect(albumNameOfConv(P1.toUpperCase(), [run({ name: " 스웜 A " })])).toBe("스웜 A");
+    expect(albumNameOfConv(Q, [run({ chatConvs: [Q] })])).toBe("스웜");
     expect(albumNameOfConv(ORIGIN, [run()])).toBeNull();
   });
 
-  it("다시 연 프로듀서의 앞 대화는 숨기고 마지막 것만", () => {
+  it("다시 연 조정자의 앞 대화는 숨기고 마지막 것만", () => {
     const out = albumConvos(list(convo(P1, SERVER), convo(P2, SERVER)), [run({ producerConvs: [P1, P2] })], []);
     expect(flatConversations(out.list).map((s) => s.id)).toEqual([P2]);
     expect([...out.rows.keys()]).toEqual([P2]);
   });
 
-  it("앨범 뒤 채팅에서는 그 타일이 잇는 대화에 표식 · 프로듀서 대화는 숨긴다", () => {
+  it("스웜 뒤 채팅에서는 그 타일이 잇는 대화에 표식 · 조정자 대화는 숨긴다", () => {
     const tiles: TileAlbumConvs[] = [{ conv: Q, runId: null, segments: [{ runId: "r1", conv: P1 }] }];
     const out = albumConvos(list(convo(P1, SERVER), convo(Q, REPO, "codex", 9), convo(ORIGIN, REPO)), [run({ state: "done" })], tiles);
     expect(flatConversations(out.list).map((s) => s.id).sort()).toEqual([ORIGIN, Q].sort());
     expect(out.rows.get(Q)).toMatchObject({ runId: "r1", mark: { kind: "merge" }, producer: false });
   });
 
-  it("앨범 뒤 agy 채팅 타일을 닫아도 서버가 적은 대화(chatConvs) 한 줄만 · 프로듀서 대화는 숨긴다", () => {
+  it("스웜 뒤 agy 채팅 타일을 닫아도 서버가 적은 대화(chatConvs) 한 줄만 · 조정자 대화는 숨긴다", () => {
     const out = albumConvos(list(convo(P1, SERVER, "agy"), convo(Q, REPO, "agy", 9)), [run({ state: "done", chatConvs: [Q] })], []);
     expect(flatConversations(out.list).map((s) => s.id)).toEqual([Q]);
     expect(out.rows.get(Q)).toMatchObject({ runId: "r1", mark: { kind: "merge" }, producer: false });
   });
 
-  it("열린 프로듀서 잎의 대화가 먼저다(서버가 아직 적지 않은 대화)", () => {
+  it("열린 조정자 잎의 대화가 먼저다(서버가 아직 적지 않은 대화)", () => {
     const tiles: TileAlbumConvs[] = [{ conv: P2, runId: "r1", segments: [] }];
     const out = albumConvos(list(convo(P1, SERVER), convo(P2, SERVER)), [run({ producerConvs: [P1] })], tiles);
     expect([...out.rows.keys()]).toEqual([P2]);
     expect(flatConversations(out.list).map((s) => s.id)).toEqual([P2]);
   });
 
-  it("두 앨범을 이은 채팅 타일 — 그 대화는 표식이 있는 앨범 하나 · 지난 앨범은 제 프로듀서 대화 줄", () => {
+  it("두 스웜을 이은 채팅 타일 — 그 대화는 표식이 있는 스웜 하나 · 지난 스웜은 제 조정자 대화 줄", () => {
     const P3 = "0199eeee-1111-4222-8333-444444444444";
     const tiles: TileAlbumConvs[] = [{ conv: Q, runId: null, segments: [{ runId: "r1", conv: P1 }, { runId: "r2", conv: P3 }] }];
     const runs = [run({ state: "done", merged: true, worktreesLeft: 0 }), run({ runId: "r2", producerConvs: [P3] })];
@@ -114,10 +114,10 @@ describe("앨범 하나에 줄 하나", () => {
     expect(flatConversations(out.list).map((s) => s.id).sort()).toEqual([P1, Q].sort());
   });
 
-  it("목록에 없는 앨범 · 빈 목록 · 대화를 모르는 앨범은 아무것도 바꾸지 않는다", () => {
+  it("목록에 없는 스웜 · 빈 목록 · 대화를 모르는 스웜은 아무것도 바꾸지 않는다", () => {
     const l = list(convo(ORIGIN, REPO));
     expect(albumConvos(null, [run()], []).list).toBeNull();
-    const out = albumConvos(l, [run({ producerConvs: [] })], [{ conv: Q, runId: "없는 앨범", segments: [] }]);
+    const out = albumConvos(l, [run({ producerConvs: [] })], [{ conv: Q, runId: "없는 스웜", segments: [] }]);
     expect(flatConversations(out.list)).toEqual(flatConversations(l));
     expect(out.rows.size).toBe(0);
   });

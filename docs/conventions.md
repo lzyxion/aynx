@@ -131,8 +131,8 @@ touch src-tauri/build.rs && (cd src-tauri && cargo build)
 | 웹 페이지를 띄우는 타일 ↔ OS 기본 브라우저 | **브라우저 타일** (en `Browser tile`) ↔ **외부 브라우저** (en `External browser`) | "웹 타일" 이라 쓰지 않는다. 원격 창에서는 **이 기기의 브라우저**(en `this device's browser`) |
 | 글자로 찾거나 목록을 좁히는 일 | **찾기** (en `Find`) | "검색" 이라 쓰지 않는다 — **웹 검색**만 예외 |
 | 단추 · 고르개로 종류 · 조건을 좁히는 일 | **필터** (en `Filter`) | "거르기" 라 쓰지 않는다 |
-| 오케스트레이션의 Run · Task · 작업자 정의 · 조정자 | **앨범 · 트랙 · 아티스트 · 프로듀서** (en `Album · Track · Artist · Producer`) | 화면에만 쓴다. 코드와 MCP 계약은 Run · Task · role · 조정자 그대로 |
-| 앨범을 조율하는 채팅(`/album` 을 보낸 채팅 타일 자리) | **프로듀서 채팅** (en `Producer chat`) | **사이드 채팅**과 다른 것이다 |
+| 오케스트레이션의 Run · Task · 작업자 정의 · 조정자 | **스웜 · 작업 · 워커 · 조정자** (en `Swarm · Task · Worker · Coordinator`) | 화면에만 쓴다. 저장한 프로필 목록은 설정 › 스웜 워커. 코드와 MCP 계약은 Run · Task · role · 조정자 그대로 |
+| 스웜을 조율하는 채팅(`/swarm` 을 보낸 채팅 타일 자리) | **조정자 채팅** (en `Coordinator chat`) | **사이드 채팅**과 다른 것이다 |
 | Aynx 가 도는 PC ↔ 다른 기기에서 그것을 연 쪽 | **메인 PC** (en `main PC`) ↔ **원격 창** · **원격 기기** (en `remote window` · `remote device`) | "집 PC" · "원격 PC" · "호스트 PC" 라 쓰지 않는다. "이 PC" 는 지금 이 기계를 말할 때만 |
 | 탭 하나를 여는 법(배치 + 연결 대상)을 저장한 것 | **템플릿** (en `Template`) | "레이아웃" · "즐겨찾기" · "스냅샷" 이라 쓰지 않는다. 프로젝트와의 관계는 "○○ 프로젝트 템플릿" / "프로젝트 없음"("붙이기" 쓰지 않음) |
 

@@ -59,7 +59,7 @@ export function paneName(pane: PaneSpec, tr: Tr): string {
     const name = pane.run?.name?.trim();
     return name ? tr("pane.name.run.named", { name }) : tr("pane.name.run");
   }
-  // 일반 탭의 프로듀서(`/album`)는 쓰던 채팅 타일 이름 그대로
+  // 일반 탭의 조정자(`/swarm`)는 쓰던 채팅 타일 이름 그대로
   if (pane.kind === "producer" && pane.producer?.runId) return aiDisplayName(pane.producer.cli || "claude") ?? tr("pane.name.producer");
   if (pane.kind === "producer") return tr("pane.name.producer");
   // 터미널 모양 AI 타일(`localPaneIdentity`)과 같은 이름 — 모양은 아이콘 · 몸이 말한다

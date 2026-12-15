@@ -510,6 +510,18 @@ pub(super) fn abort_cancellable(slot: &mut Slot, now: u64, actor: Actor, why: &s
         .collect()
 }
 
+/// 공유 작업의 원본 커밋과 통합 ref 의 squash 커밋을 잇는 증거는 같은 Run 의 유효한 수락 기록뿐이다.
+pub(super) fn integrated_shared_base<'a>(run: &'a Run, job: &IntegrationJob) -> Option<&'a str> {
+    let base = job.merge_base.as_deref()?;
+    let shared = |id: &str| run.attempts.iter().any(|a| a.id == id && a.workspace == WorkspaceMode::Shared);
+    if !shared(&job.attempt_id) {
+        return None;
+    }
+    run.accepted.iter().find(|a| {
+        a.revoked_at.is_none() && a.commit_oid == base && shared(&a.attempt_id)
+    })?.integration_commit.as_deref()
+}
+
 fn integrated_in(slot: &mut Slot, ji: usize, now: u64, recovered: bool) {
     let job = slot.run.jobs[ji].clone();
     let candidate = job.candidate.clone().unwrap_or_default();
@@ -582,6 +594,7 @@ fn integrated_in(slot: &mut Slot, ji: usize, now: u64, recovered: bool) {
     });
     let action = if recovered { "recovered_integrated" } else { "task_integrated" };
     slot.run.bump(now, Actor::Server, action, Some(&job.task_id), &job.job_id);
+    super::board::push_system(&mut slot.run, now, "integration", Some(&job.attempt_id), Some(&job.task_id), "integrated");
 }
 
 /// running 이면 paused(`pause_reason: hold`). 중단 중 · 끝난 Run 은 표시만.

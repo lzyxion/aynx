@@ -53,7 +53,7 @@ const report = (extra: Partial<ReportView> = {}): ReportView =>
   ({ reportId: "rep-1", attemptId: "att-aaa", taskId: "t1", outcome: "success", summary: "끝냈습니다", dirty: false, changedFiles: ["a.ts"], commitOid: "c1", baseCommitOid: "b0", at: NOW, late: false, ...extra }) as ReportView;
 const run = (tasks: TaskView[], extra: Partial<RunDetail> = {}): RunDetail => ({ state: "running", tasks, attempts: [att("att-aaa")], reports: [], accepted: [], limits: { turnMinutes: 60 }, ...extra }) as unknown as RunDetail;
 
-describe("칸 트랙 · 도구 종류 낱말", () => {
+describe("칸 작업 · 도구 종류 낱말", () => {
   it("Claude · Codex · agy 의 원어를 종류 낱말로 · 모르는 도구는 이름 그대로", () => {
     expect(["Edit", "apply_patch", "agyEdit", "Bash", "command_execution", "Read", "Grep", "WebFetch", "mcp_tool_call", "Task", "TodoWrite"].map(paneToolKey)).toEqual([
       "orch.bar.tool.files",
@@ -75,7 +75,7 @@ describe("칸 트랙 · 도구 종류 낱말", () => {
     expect(["mcp__aynx-sessions__commit_changes", "mcp__aynx-sessions-dev__report_done", "mcp__aynx-sessions__get_task"].map((n) => toolWord(n, tr))).toEqual([
       "커밋",
       "보고",
-      "트랙 명세 읽기",
+      "작업 명세 읽기",
     ]);
     // Codex · agy 는 맨 이름으로 온다(agy 턴 서버 이름에는 난수 꼬리)
     expect(["commit_changes", "report_review", "get_diff"].map((n) => toolWord(n, tr))).toEqual(["커밋", "검토 보고", "변경 읽기"]);
@@ -87,7 +87,7 @@ describe("칸 트랙 · 도구 종류 낱말", () => {
   });
 });
 
-describe("재생 막대 지금 줄의 도구 낱말 — 표 · 가사와 같은 함수(실기 9)", () => {
+describe("마지막 도구 이름 — 작업 표 · 타임라인과 같은 문구", () => {
   it("Aynx MCP 원어 · Codex 항목 · Claude 도구(+대상)는 낱말 · 남의 MCP 는 '<서버> · <도구>' · 모르는 이름은 null", () => {
     for (const loc of ["ko", "en"] as const) {
       const t2 = (key: Key, params?: Record<string, string | number>) => translate(loc, key, params);
@@ -104,7 +104,7 @@ describe("재생 막대 지금 줄의 도구 낱말 — 표 · 가사와 같은 
   });
 });
 
-describe("칸 트랙 · 지시 첫 줄", () => {
+describe("칸 작업 · 지시 첫 줄", () => {
   const worker = "[Aynx · worker att-fe3d433fdf969ed8257c19b3cfd0 · Task task-5924932e11aa]\nYou are a worker agent that Aynx started for one task.\n- Start with get_task.\n\n# Task: README에 live2 A 추가\n\n## Goal\n마지막 줄에 넣는다\n";
   it("머리표를 걷고 사람 말 첫 줄 — 작업자 첫 지시는 Task 제목", () => {
     expect(promptHead(worker)).toBe("README에 live2 A 추가");
@@ -117,7 +117,7 @@ describe("칸 트랙 · 지시 첫 줄", () => {
     expect(promptHead("앞말\n# Task: x")).toBe("앞말");
   });
 
-  it("가사 줄은 표지만 — 전문은 지시 카드(`body`) · 툴팁에 원문 없음", () => {
+  it("타임라인 줄은 표지만 — 전문은 지시 카드(`body`) · 툴팁에 원문 없음", () => {
     const a = att("att-aaa", { turns: [turn(1, "running", NOW - 60_000)] });
     const next = "[Aynx · coordinator → worker att-fe3d · turn 2]\n" + "가".repeat(120);
     const lines = paneLines([ask(worker, NOW - 59_000), ask(next, NOW - 50_000)], a, [], tr);
@@ -127,7 +127,7 @@ describe("칸 트랙 · 지시 첫 줄", () => {
     expect(lines.some((l) => /att-|task-|\[Aynx/.test(`${l.text} ${l.full ?? ""}`))).toBe(false);
   });
 
-  it("지시 카드 — 앱 안내 문단 · 머리표 · 제목(머리에 있다)을 걷은 브리프 · 가장 최근 지시 · 기록이 없으면 트랙 목표", () => {
+  it("지시 카드 — 앱 안내 문단 · 머리표 · 제목(머리에 있다)을 걷은 브리프 · 가장 최근 지시 · 기록이 없으면 작업 목표", () => {
     expect(briefText(worker)).toBe("마지막 줄에 넣는다");
     expect(briefText("[Aynx · coordinator → worker att-1 · turn 2]\n±5분 경우도 더해 주세요\n둘째 줄")).toBe("±5분 경우도 더해 주세요\n둘째 줄");
     const a = att("att-aaa", { turns: [turn(1, "running", NOW - 60_000)] });
@@ -138,7 +138,7 @@ describe("칸 트랙 · 지시 첫 줄", () => {
   });
 });
 
-describe("칸 트랙 · 정보 없는 도구 줄", () => {
+describe("칸 작업 · 정보 없는 도구 줄", () => {
   const T0 = NOW - 300_000;
   const a = att("att-aaa", { turns: [turn(1, "ok", T0, { endedAt: T0 + 100_000 })] });
   it("Aynx 보고 도구 줄은 서버 보고 줄이 대신한다 · 커밋은 사람 말", () => {
@@ -180,14 +180,14 @@ describe("worktree 기준 상대 경로", () => {
     expect(worktreeRelative("D:\\other\\c3.txt", WT)).toBe("D:\\other\\c3.txt");
     expect(worktreeRelative("npm -v", null)).toBe("npm -v");
   });
-  it("가사 줄의 파일 편집 대상이 상대 경로로", () => {
+  it("타임라인 줄의 파일 편집 대상이 상대 경로로", () => {
     const a = att("att-aaa", { worktree: WT, turns: [turn(1, "ok", NOW - 9_000, { endedAt: NOW - 1_000 })] });
     const lines = paneLines([tool("Write", `${WT}\\c3.txt`, NOW - 5_000)], a, [], tr);
     expect(lines.find((l) => l.tool === "Write")?.text).toBe("파일 편집 · c3.txt");
   });
 });
 
-describe("칸 트랙 · 가사 줄", () => {
+describe("칸 작업 · 타임라인 줄", () => {
   const T0 = NOW - 300_000;
   const items = [
     ask("[aynx] 시계 어긋남 ±30초 경계를 보세요", T0 + 1_000),
@@ -214,7 +214,7 @@ describe("칸 트랙 · 가사 줄", () => {
   });
 });
 
-describe("칸 트랙 · 지금 줄 — 트랙 표 둘째 줄 = 트랙 보기 가사 끝", () => {
+describe("칸 작업 · 지금 줄 — 작업 표 둘째 줄 = 작업 보기 타임라인 끝", () => {
   const T0 = NOW - 120_000;
   const playing = att("att-aaa", { worktree: "C:\\wt", turns: [turn(1, "running", T0, { lastTool: "Edit C:\\wt\\a8.txt" })] });
   const look = (d: RunDetail, lines = rowLines(d.attempts?.[0] ?? null, d.reports ?? [], null, tr), ask: Parameters<typeof askWhat>[0] | null = null) => {
@@ -222,14 +222,14 @@ describe("칸 트랙 · 지금 줄 — 트랙 표 둘째 줄 = 트랙 보기 가
     return { now: trackNow({ detail: d, task: d.tasks[0], row, ask, lines }, tr), mark: trackMark(row, d.tasks[0]) };
   };
 
-  it("도는 중 — 활동 읽기의 마지막 도구 · 없으면 턴 기록의 마지막 도구 · 가사 도구 줄과 같은 글", () => {
+  it("도는 중 — 활동 읽기의 마지막 도구 · 없으면 턴 기록의 마지막 도구 · 타임라인 도구 줄과 같은 글", () => {
     const d = run([task("active")], { attempts: [playing] });
     expect(look(d)).toEqual({ now: expect.objectContaining({ text: "파일 편집", tone: "run" }), mark: "play" });
     const act = { recent: { tools: [{ name: "Write", summary: "C:\\wt\\a8.txt", pending: true }], lastAt: NOW } } as never;
     const lines = rowLines(playing, [], act, tr);
     expect(lines[lines.length - 1].text).toBe("파일 편집 · a8.txt");
     expect(look(d, lines).now.text).toBe("파일 편집 · a8.txt");
-    // 가사의 같은 도구 줄과 낱말이 같다
+    // 타임라인의 같은 도구 줄과 낱말이 같다
     expect(paneLines([tool("Write", "C:\\wt\\a8.txt", NOW, { output: null })], playing, [], tr).find((l) => l.kind === "tool")?.text).toBe("파일 편집 · a8.txt");
     // 끝난 보고 도구는 서버 보고 줄이 대신한다
     const rep = { recent: { tools: [{ name: "mcp__aynx-sessions__report_done", summary: "", pending: false }], lastAt: NOW } } as never;
@@ -248,9 +248,9 @@ describe("칸 트랙 · 지금 줄 — 트랙 표 둘째 줄 = 트랙 보기 가
     expect(look(d, undefined, ask).now).toEqual({ key: "now", text: "승인 대기 · 명령 실행 git status", tone: "warn" });
   });
 
-  it("보고됨은 주황이 아니다(프로듀서가 판정) · 수락은 통합 커밋 · 취소 · 대기는 순서와 뒤", () => {
+  it("보고됨은 주황이 아니다(조정자가 판정) · 수락은 통합 커밋 · 취소 · 대기는 순서와 뒤", () => {
     const idle = att("att-aaa", { state: "idle", turns: [turn(1, "ok", T0)] });
-    expect(look(run([task("reported")], { attempts: [idle], reports: [report()] })).now).toMatchObject({ text: "보고 · 프로듀서가 판정하는 중", tone: "run" });
+    expect(look(run([task("reported")], { attempts: [idle], reports: [report()] })).now).toMatchObject({ text: "보고 · 조정자가 판정하는 중", tone: "run" });
     const acc = { taskId: "t1", attemptId: "att-aaa", reportId: "rep-1", commitOid: "c1", reviewer: "coordinator", acceptedAt: NOW, integrationCommit: "9c4bedc0000" };
     expect(look(run([task("accepted")], { attempts: [idle], accepted: [acc] } as Partial<RunDetail>))).toEqual({
       now: expect.objectContaining({ text: "수락 · 통합 9c4bedc", tone: "ok" }),
@@ -260,18 +260,18 @@ describe("칸 트랙 · 지금 줄 — 트랙 표 둘째 줄 = 트랙 보기 가
     const t4 = task("todo", { id: "t4" });
     const t5 = task("todo", { id: "t5", dependsOn: ["t4"], currentAttempt: null });
     const d = run([t5, t4], { attempts: [] });
-    expect(look(d)).toEqual({ now: expect.objectContaining({ text: "아직 아티스트 없음 · 트랙 2 뒤", tone: "mute" }), mark: "number" });
+    expect(look(d)).toEqual({ now: expect.objectContaining({ text: "아직 워커 없음 · 작업 2 뒤", tone: "mute" }), mark: "number" });
     expect(look(run([task("active")], { state: "paused", attempts: [idle] })).mark).toBe("halt");
   });
 
-  it("멈춘 · 끝난 앨범의 보고됨은 '판정하는 중' 이 아니다(실기 9)", () => {
+  it("멈춘 · 끝난 스웜의 보고됨은 '판정하는 중' 이 아니다(실기 9)", () => {
     const idle = att("att-aaa", { state: "idle", turns: [turn(1, "ok", T0)] });
     const of = (state: RunDetail["state"]) => look(run([task("reported")], { state, attempts: [idle], reports: [report()] })).now;
     expect(of("stopped")).toMatchObject({ text: "보고 · 중단으로 멈춤", tone: "mute" });
     expect(of("stopping")).toMatchObject({ text: "보고 · 중단으로 멈춤", tone: "mute" });
     expect(of("orphaned")).toMatchObject({ text: "보고 · 멈춤 · 읽기 전용", tone: "mute" });
-    expect(of("done")).toMatchObject({ text: "보고 · 앨범 끝남", tone: "mute" });
-    expect(of("paused")).toMatchObject({ text: "보고 · 프로듀서가 판정하는 중", tone: "run" });
+    expect(of("done")).toMatchObject({ text: "보고 · 스웜 끝남", tone: "mute" });
+    expect(of("paused")).toMatchObject({ text: "보고 · 조정자가 판정하는 중", tone: "run" });
   });
 
   it("사람만 풀 일 — 막힘은 ! · 주황", () => {
@@ -279,17 +279,17 @@ describe("칸 트랙 · 지금 줄 — 트랙 표 둘째 줄 = 트랙 보기 가
     expect(look(run([task("active")], { attempts: [blocked] }))).toEqual({ now: expect.objectContaining({ text: "막힘 · npm install 권한", tone: "warn" }), mark: "need" });
   });
 
-  it("가사 끝 — 같은 줄이면 덧붙이지 않고 · 다르면 지금 줄을 붙인다", () => {
+  it("타임라인 끝 — 같은 줄이면 덧붙이지 않고 · 다르면 지금 줄을 붙인다", () => {
     const base = { kind: "tool" as const, at: 1, pending: false, tool: "Edit", warn: false, ok: false, full: null };
     const lines = [{ ...base, key: "x", text: "파일 편집 · a8.txt" }];
     expect(withNow(lines, { key: "now", text: "파일 편집 · a8.txt", tone: "run" })).toHaveLength(1);
-    const out = withNow(lines, { key: "now", text: "보고 · 프로듀서가 판정하는 중", tone: "run" });
-    expect(out[out.length - 1]).toMatchObject({ kind: "state", text: "보고 · 프로듀서가 판정하는 중", warn: false, full: null });
+    const out = withNow(lines, { key: "now", text: "보고 · 조정자가 판정하는 중", tone: "run" });
+    expect(out[out.length - 1]).toMatchObject({ kind: "state", text: "보고 · 조정자가 판정하는 중", warn: false, full: null });
     expect(withNow([], { key: "now", text: "승인 대기 · 명령 실행", tone: "warn" })[0].warn).toBe(true);
   });
 });
 
-describe("칸 트랙 · 검토 한 줄 · 판정 줄", () => {
+describe("칸 작업 · 검토 한 줄 · 판정 줄", () => {
   const rr = (extra: Partial<ReviewReportView>): ReviewReportView =>
     ({ reviewId: "rv", attemptId: "att-r", taskId: "t1", reportId: "rep-1", commitOid: "c1", verdict: "pass", findings: [], summary: "", at: 1, state: "current", ...extra }) as ReviewReportView;
   it("그 보고의 지금 판정만 — 낡은 · 늦은 판정은 뺀다 · 가장 최근", () => {
@@ -298,7 +298,7 @@ describe("칸 트랙 · 검토 한 줄 · 판정 줄", () => {
     expect(reportReview(d, "rep-x")).toBeNull();
     expect(reportReview(d, null)).toBeNull();
   });
-  it("이미 판정된 트랙 — 유효한 수락 · 마지막 반려 · 판정자", () => {
+  it("이미 판정된 작업 — 유효한 수락 · 마지막 반려 · 판정자", () => {
     const acc = { taskId: "t1", attemptId: "att-aaa", reportId: "rep-1", commitOid: "c1", reviewer: "coordinator", acceptedAt: 7, integrationCommit: null };
     expect(trackVerdict({ accepted: [acc] } as never, { id: "t1", state: "accepted" })).toEqual({ decision: "accepted", by: "coordinator", at: 7 });
     const reviews = [{ taskId: "t1", decision: "rejected", reviewer: "coordinator", at: 2 }, { taskId: "t1", decision: "rejected", reviewer: "human", at: 4 }];
@@ -307,7 +307,7 @@ describe("칸 트랙 · 검토 한 줄 · 판정 줄", () => {
   });
 });
 
-describe("칸 트랙 · 아래 단추 줄", () => {
+describe("칸 작업 · 아래 단추 줄", () => {
   it("보고 전 — 둘 다 꺼짐 · '보고가 오면'", () => {
     expect(paneBar(run([task("active")]), task("active"), null)).toMatchObject({ accept: false, reject: false, cap: "orch.inTile.track.cap.wait", go: null });
   });
@@ -322,12 +322,12 @@ describe("칸 트랙 · 아래 단추 줄", () => {
     expect(paneBar(d, task("reported"), null)).toMatchObject({ accept: false, reject: true, cap: "orch.review.blocked.dirty" });
   });
 
-  it("막힘은 [앨범 권한] · 검증 · 충돌은 트랙 보기 관문으로", () => {
+  it("막힘은 [스웜 권한] · 검증 · 충돌은 작업 보기 관문으로", () => {
     expect(paneBar(run([task("active")]), task("active"), "blocked")).toMatchObject({ go: "permissions", cap: "orch.inTile.track.cap.blocked" });
     expect(paneBar(run([task("reported")]), task("reported"), "verify")).toMatchObject({ go: "gate", cap: "orch.inTile.track.cap.gate" });
   });
 
-  it("수락됨 — [반려로 뒤집기] · 통합됐으면 둘 다 꺼짐 · 끝난 앨범은 안내 없음", () => {
+  it("수락됨 — [반려로 뒤집기] · 통합됐으면 둘 다 꺼짐 · 끝난 스웜은 안내 없음", () => {
     const acc = { taskId: "t1", attemptId: "att-aaa", reportId: "rep-1", commitOid: "c1", reviewer: "human", acceptedAt: NOW, integrationCommit: null };
     expect(paneBar(run([task("accepted")], { accepted: [acc] } as Partial<RunDetail>), task("accepted"), null)).toMatchObject({ accept: false, reject: true, rejectFlip: true });
     expect(paneBar(run([task("accepted")], { accepted: [{ ...acc, integrationCommit: "i1" }] } as Partial<RunDetail>), task("accepted"), null)).toMatchObject({

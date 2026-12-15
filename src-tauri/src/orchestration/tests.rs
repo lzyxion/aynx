@@ -135,6 +135,8 @@ fn put_attempt(o: &Orchestration, run: &str, state: AttemptState) -> String {
             kind: Some(AttemptKind::Write),
             role_id: Some(super::test_album::WRITER.into()),
             role_name: Some("구현".into()),
+            workspace: Default::default(),
+            adhoc_role: None,
             blocked: None,
             conversation_broken: false,
             stop_requested: false,
@@ -376,6 +378,10 @@ fn worker_token_cannot_orchestrate() {
     let w = h.o.resolve(Some(&bearer(&t))).unwrap();
     assert!(matches!(&w, Caller::Worker { attempt_id, .. } if *attempt_id == att));
     for name in super::COORDINATOR_TOOLS.iter().copied() {
+        if matches!(name, "post_board" | "read_board") {
+            assert!(super::is_tool_for(&w, name));
+            continue;
+        }
         assert!(!super::is_tool_for(&w, name), "{name}");
         let e = call(&h.o, &w, name, json!({ "requestId": "x", "title": "t", "goal": "g" })).unwrap_err();
         assert!(e.starts_with("Unknown tool"), "{name}: {e}");
@@ -384,13 +390,13 @@ fn worker_token_cannot_orchestrate() {
     let v = call(&h.o, &w, "get_task", json!({})).unwrap();
     assert_eq!(v["attemptId"], att.as_str());
     assert_eq!(v["task"]["title"], "A");
-    // MCP 디스패치 — 작업자 목록은 작업자 도구뿐, 13개 도구도 못 부른다.
+    // 작업자는 자기 작업과 공용 보드 도구만 받는다. 전역 도구는 호출도 거절한다.
     let names = mcp_tool_names(&w, &h.o);
-    assert_eq!(names, vec!["get_task".to_string(), "report_done".to_string(), "commit_changes".to_string()]);
+    assert_eq!(names, ["get_task", "report_done", "commit_changes", "post_board", "read_board"]);
     let r = mcp_call(&w, &h.o, "list_sessions", json!({}));
     assert_eq!(r["isError"], true);
     assert!(r["content"][0]["text"].as_str().unwrap().starts_with("Unknown tool"));
-    // 조정자는 작업자 도구를 못 쓴다.
+    // 조정자는 작업자 전용 도구를 못 쓴다.
     assert!(!super::is_tool_for(&c, "get_task"));
 }
 
@@ -579,6 +585,7 @@ fn run_json_has_no_tokens_or_bodies() {
     create(&h.o, &c2, "r2", "B", &[]).unwrap();
     let a2 = put_attempt(&h.o, &run, AttemptState::Running);
     let t2 = h.o.issue_worker_token(&run, &a2).unwrap();
+    h.o.human_board_post(&run, &json!({"body":"@producer board text"})).unwrap();
     h.o.flush_saves();
     let text = std::fs::read_to_string(dir.join(format!("{run}.json"))).unwrap();
     assert!(!text.contains(&t1) && !text.contains(&t2), "토큰이 파일에 없다");
@@ -707,43 +714,47 @@ fn limits_tasks_and_rate() {
     // 1분이 지나면 창이 비워진다.
     h.clock.fetch_add(60_001, Ordering::SeqCst);
     assert_eq!(call(&h.o, &c, "get_run", json!({})).unwrap()["remaining"]["callsThisMinute"], 5);
-    // 한도는 기본값(설계 수치)을 넘지 못한다.
+    // 한도마다 정한 범위로 자른다.
     let l = LimitsInput {
         max_tasks: Some(500),
         max_calls_per_minute: Some(0),
         max_concurrent_workers: Some(99),
+        max_total_workers: Some(99),
         coordination_minutes: Some(10_000_000),
         ..Default::default()
     }
     .resolve();
-    assert_eq!((l.max_tasks, l.max_calls_per_minute, l.max_concurrent_workers), (50, 1, 3));
+    assert_eq!((l.max_tasks, l.max_calls_per_minute), (50, 1));
+    assert_eq!((l.max_concurrent_workers, l.max_total_workers), (8, 32));
     assert_eq!(l.coordination_minutes, 24 * 60);
-    assert_eq!(Limits::default().max_total_workers, 8);
+    let d = Limits::default();
+    assert_eq!((d.max_concurrent_workers, d.max_total_workers), (6, 20));
 }
 
 #[test]
 fn worker_slot_reservation_limits() {
     let h = harness(None);
-    let run = start(&h.o);
-    for _ in 0..3 {
+    let limits = Limits::default();
+    let run = start_with(&h.o, limits);
+    for _ in 0..limits.max_concurrent_workers {
         h.o.reserve_worker(&run).unwrap();
     }
-    assert_eq!(h.o.reserve_worker(&run).unwrap_err().code, "worker-limit", "동시 3");
+    assert_eq!(h.o.reserve_worker(&run).unwrap_err().code, "worker-limit", "동시 한도");
     h.o.release_worker(&run);
     h.o.reserve_worker(&run).unwrap();
-    // 총 8 — 끝난 Attempt 여섯 + 예약 둘(동시는 2 < 3 이라 총 한도가 막는다).
+    // 끝난 Attempt 와 예약 둘로 총 한도를 채우고 동시 자리는 남긴다.
     {
         let mut g = h.o.lock();
         g.runs.get_mut(&run).unwrap().reserved_workers = 0;
     }
-    for _ in 0..6 {
+    for _ in 0..limits.max_total_workers - 2 {
         put_attempt(&h.o, &run, AttemptState::Exited);
     }
     for _ in 0..2 {
         h.o.reserve_worker(&run).unwrap();
     }
     let e = h.o.reserve_worker(&run).unwrap_err();
-    assert_eq!(e.code, "worker-limit", "총 8");
+    assert_eq!(e.code, "worker-limit", "총 한도");
     assert!(e.message.contains("in total"), "{}", e.message);
     // paused 면 예약 자체가 막힌다.
     h.o.pause(&run).unwrap();
@@ -913,7 +924,7 @@ fn mcp_tool_names(caller: &Caller, o: &Orchestration) -> Vec<String> {
     v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
 }
 
-fn mcp_call(caller: &Caller, o: &Orchestration, name: &str, args: Value) -> Value {
+pub(super) fn mcp_call(caller: &Caller, o: &Orchestration, name: &str, args: Value) -> Value {
     let v = mcp_reply(
         caller,
         o,
@@ -944,15 +955,15 @@ fn global_token_tools_unchanged() {
     let run = start(&h.o);
     let names = mcp_tool_names(&Caller::Global, &h.o);
     assert_eq!(names, GLOBAL_13.iter().map(|s| s.to_string()).collect::<Vec<_>>(), "13개 그대로 · 순서도");
-    // 전역 토큰으로는 조율 도구를 못 부른다 — 3차 4단계부터 이유 낱말 `not-a-tile`(조정자는 로컬 AI 타일의 토큰으로만).
+    // 전역 토큰으로는 조율 도구를 못 부른다. 거절 코드는 옛 이름 `not-a-tile` 그대로다.
     let r = mcp_call(&Caller::Global, &h.o, "get_run", json!({ "runId": run }));
     assert_eq!(r["isError"], true);
     assert!(r["content"][0]["text"].as_str().unwrap().starts_with("not-a-tile"), "{r}");
-    // 조정자 = 13개 + 조율 여섯(13개는 같은 가시성 — 같은 디스패치 갈래).
+    // 조정자도 전역 도구 13개는 같은 순서로 받는다.
     let (c, _) = coordinator(&h.o, &run);
     let cn = mcp_tool_names(&c, &h.o);
     assert_eq!(&cn[..13], &names[..]);
-    // (3차 5단계) 타일 도구 둘(start_run · adopt_run) + 조율 도구(complete_run 포함) — 미리 허용과 한 표.
+    // 이어받기 · 조율 · 공용 보드는 조정자의 추가 도구다.
     assert_eq!(
         &cn[13..],
         &[
@@ -966,7 +977,9 @@ fn global_token_tools_unchanged() {
             "send_prompt",
             "read_worker",
             "get_diff",
-            "complete_run"
+            "complete_run",
+            "post_board",
+            "read_board",
         ]
     );
     let r = mcp_call(&c, &h.o, "get_run", json!({}));
@@ -1085,6 +1098,7 @@ fn tile_token_has_no_frontend_command() {
         assert!(!list.contains(needle), "프런트 명령에 {needle} 이 있으면 안 된다");
     }
     assert!(list.contains("orchestration_pause"));
+    assert!(list.contains("orchestration_board_post"), "사람도 진행 칸에서 공용 보드에 쓴다");
     // (3차 6단계) 사람이 Run 을 여는 명령 · [이어 가기] · 시작 미리 보기 · worktree 목록 명령은 걷었다 · (2단계 단계 6 뒤) [이 타일의 MCP 거두기]도.
     for gone in [
         "orchestration_start_run",
@@ -1098,8 +1112,8 @@ fn tile_token_has_no_frontend_command() {
     let proxy = include_str!("../server/orchestration_proxy.rs");
     let cmd_count = proxy.matches("#[tauri::command]").count();
     assert_eq!(
-        cmd_count, 34,
-        "앨범 뒤 채팅 대화 적기 하나 · 앨범 병합 [병합] 재료 · [병합] 둘 · 6단계 — 최근 활동 · [기록 보기] 둘 · 리뷰 F11 감독 사건 둘 · F14 같은 폴더 판정 하나 · 통합 1단계 [파일 목록] 하나 · 2단계 [Run 완료] · 보류 풀기 · 통합 [취소] 셋 · 3단계 [조정] 재료 · [조정] · [브랜치로 내보내기] 셋 · 4단계 [검증 실행] · [검증 실패인데 수락] 둘 · 통합 6단계 [정리] 재료 · [정리] · [그래도 지우기] 셋 — (3a) [돌려주기] · [복구 완료] · [유지] 셋은 걷었다 · (3차 4단계의 [이 타일의 MCP 거두기] 하나는 2단계 단계 6 뒤 걷었다) · (3차 5단계) 보드 배치 장부 하나 · (10-29 오케스트레이션 탭 1단계의 프로듀서 표지 하나는 2단계 전환에 걷었다) · (3차 6단계) 시작 · [이어 가기] · 기준 줄 · worktree 목록 넷은 걷었다"
+        cmd_count, 35,
+        "공용 보드 글 쓰기(orchestration_board_post) 하나 · 앨범 뒤 채팅 대화 적기 하나 · 앨범 병합 [병합] 재료 · [병합] 둘 · 6단계 — 최근 활동 · [기록 보기] 둘 · 리뷰 F11 감독 사건 둘 · F14 같은 폴더 판정 하나 · 통합 1단계 [파일 목록] 하나 · 2단계 [Run 완료] · 보류 풀기 · 통합 [취소] 셋 · 3단계 [조정] 재료 · [조정] · [브랜치로 내보내기] 셋 · 4단계 [검증 실행] · [검증 실패인데 수락] 둘 · 통합 6단계 [정리] 재료 · [정리] · [그래도 지우기] 셋 — (3a) [돌려주기] · [복구 완료] · [유지] 셋은 걷었다 · (3차 4단계의 [이 타일의 MCP 거두기] 하나는 2단계 단계 6 뒤 걷었다) · (3차 5단계) 보드 배치 장부 하나 · (10-29 오케스트레이션 탭 1단계의 프로듀서 표지 하나는 2단계 전환에 걷었다) · (3차 6단계) 시작 · [이어 가기] · 기준 줄 · worktree 목록 넷은 걷었다"
     );
     assert!(!proxy.contains("coordinator_token") && !proxy.contains("CoordinatorGrant"), "조정자 토큰 길은 걷었다");
     // 타일 토큰을 읽는 GUI 함수(`ai_proxy::mcp_tile_token`)는 Tauri 명령이 아니다.

@@ -1,12 +1,22 @@
-// 프로듀서 대화의 사람 말 — Aynx 도구 낱말 · 기다리는 트랙 · `on` 이 가른 줄만(돌아온 채팅 타일의 프로듀서 구간)
+// 조정자 대화의 사람 말 — Aynx 도구 낱말 · 기다리는 작업 · `on` 이 가른 줄만(돌아온 채팅 타일의 조정자 구간)
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string, p?: Record<string, unknown>) => (p ? `${key}${JSON.stringify(p)}` : key) }));
 
-const { aynxToolWord, producerMcpWords } = await import("./producer-words");
+const { aynxToolWord, producerMcpWords, wakeWhatText } = await import("./producer-words");
 
 describe("Aynx 도구 낱말", () => {
-  it("update_task — state 가 있으면 수락 · 반려 · 취소, 없으면 트랙 고침", () => {
+  it("공용 보드 도구와 멘션 · 승인 대기 깨움은 화면 문구로 풀고 모르는 낱말은 보존한다", () => {
+    for (const name of ["post_board", "read_board"]) {
+      expect(aynxToolWord(name, null)).toBe(`orch.producer.tool.${name}`);
+    }
+    for (const what of ["board-mention", "worker-awaiting-approval"]) {
+      expect(wakeWhatText(what)).toBe(`orch.producer.wake.what.${what}`);
+    }
+    expect(wakeWhatText("unknown-event")).toBe("unknown-event");
+  });
+
+  it("update_task — state 가 있으면 수락 · 반려 · 취소, 없으면 작업 고침", () => {
     expect(aynxToolWord("update_task", JSON.stringify({ state: "accepted" }))).toBe("orch.producer.tool.update_task.accepted");
     expect(aynxToolWord("update_task", JSON.stringify({ Arguments: { state: "rejected" } }))).toBe("orch.producer.tool.update_task.rejected");
     expect(aynxToolWord("update_task", JSON.stringify({ title: "x" }))).toBe("orch.producer.tool.update_task");
@@ -19,7 +29,7 @@ describe("Aynx 도구 낱말", () => {
     for (const x of ["get_scrollback", "db_query", "create_execution_plan"]) expect(aynxToolWord(x, null), x).toBeNull();
   });
 
-  it("mcpWords — Aynx 서버만 · 기다리는 트랙은 진행 중 트랙 · on 은 그대로 넘긴다", () => {
+  it("mcpWords — Aynx 서버만 · 기다리는 작업은 진행 중 작업 · on 은 그대로 넘긴다", () => {
     const d = { tasks: [{ id: "t1", state: "active" }] };
     const w = producerMcpWords({ detail: () => d });
     expect([w.server("aynx-sessions-dev"), w.server("github")]).toEqual(["Aynx", null]);

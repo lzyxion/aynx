@@ -10,7 +10,7 @@
     wide = false,
     onpick,
   }: {
-    tabs: readonly { id: string; label: string; title?: string }[];
+    tabs: readonly { id: string; label: string; title?: string; count?: number }[];
     value: string;
     label: string;
     idBase: string;
@@ -43,7 +43,9 @@
 <div class="seg" class:wide role="tablist" aria-label={label} tabindex={-1} bind:this={el} onkeydown={onkey}>
   {#each tabs as tab (tab.id)}
     <button type="button" role="tab" id="{idBase}-{tab.id}-tab" aria-selected={value === tab.id} aria-controls="{idBase}-{tab.id}" tabindex={value === tab.id ? 0 : -1} title={tab.title}
-      {...{ [`data-${name}-tab`]: tab.id }} onclick={() => pick(tab.id)}>{tab.label}</button>
+      {...{ [`data-${name}-tab`]: tab.id }} onclick={() => pick(tab.id)}>
+      {tab.label}{#if tab.count != null}<span class="count">{tab.count}</span>{/if}
+    </button>
   {/each}
 </div>
 
@@ -54,5 +56,7 @@
   button { flex: 0 0 auto; padding: 5px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-2); font: inherit; font-size: var(--t-xs); white-space: nowrap; cursor: pointer; }
   button:hover { background: var(--control-ghost-hover); color: var(--fg-1); }
   button[aria-selected="true"] { background: var(--control-sel-bg); color: var(--control-sel-fg); font-weight: 700; }
+  .count { display: inline-block; margin-left: 6px; min-width: 1.5em; padding: 0 4px; box-sizing: border-box; line-height: 1.5; border-radius: 999px;
+    background: color-mix(in srgb, currentColor 12%, transparent); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
   button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 </style>

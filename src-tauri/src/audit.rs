@@ -224,6 +224,10 @@ pub struct OrchestrationAudit {
     pub text_len: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mention_count: Option<u32>,
     /// 거절 · 미확인 까닭(짧은 낱말) · 사람 복구 결과(`processed` · `not-processed`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -264,7 +268,7 @@ pub struct OrchestrationAudit {
     pub turn: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<bool>,
-    /// 맡기기 `[[repo.role]]` 의 id — 이름 · 지침 본문은 싣지 않는다.
+    /// 앨범 멤버의 아티스트 id 또는 Attempt 에서 발급한 임시 역할 id — 이름 · 지침 본문은 싣지 않는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role_id: Option<String>,
     /// 개발 덮기 뒤의 실제 인자.

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { mergeControl } from "./player/swarm-controls";
+import type { RunDetail } from "./model/types";
 import { orch as ko } from "$lib/i18n/ko/orch";
 import { orch as en } from "$lib/i18n/en/orch";
 import {
@@ -13,7 +15,33 @@ const H1 = "1".repeat(40);
 const H2 = "2".repeat(40);
 const integration = (over = {}) => ({ workRef: "refs/x", exportBranch: "orch-1-int", baseCommit: "0".repeat(40), baseBranch: "main", expectedHead: H1, exportedHead: H1, ...over });
 
-describe("앨범 줄", () => {
+describe("진행 칸 머리의 병합 단추", () => {
+  const run = (state: RunDetail["state"], over = {}) => ({
+    state, tasks: [{ id: "a", state: "accepted" }, { id: "b", state: "running" }], integration: integration(), ...over,
+  }) as RunDetail;
+
+  it("진행 중에는 수락 수만 표시하고 읽기 전용이면 조작을 숨긴다", () => {
+    for (const state of ["running", "paused", "stopping"] as const) {
+      expect(mergeControl(run(state), tr)).toMatchObject({ label: "orch.bar.progress|1|2", enabled: false });
+    }
+    expect(mergeControl(run("orphaned"), tr)).toBeNull();
+  });
+  it("공유 폴더로 자동 병합이 멈춰도 사람이 직접 병합할 수 있다", () => {
+    const merge = { stopped: { reason: "shared-worktree", at: 1 } };
+    expect(mergeControl(run("done", { merge }), tr)).toMatchObject({
+      enabled: true, state: "waiting", hint: expect.stringContaining("orch.merge.why.shared-worktree"),
+    });
+    expect(mergeControl(run("done", { integration: integration({ exportedHead: H2 }) }), tr)?.enabled).toBe(false);
+  });
+  it("중단 후에는 수락해 통합한 작업이 있어야 하며 이미 병합한 결과는 다시 병합하지 않는다", () => {
+    const accepted = [{ taskId: "a", integrationCommit: H1 }];
+    expect(mergeControl(run("stopped"), tr)?.enabled).toBe(false);
+    expect(mergeControl(run("stopped", { accepted, integration: integration({ exportedHead: null }) }), tr)?.enabled).toBe(true);
+    expect(mergeControl(run("stopped", { accepted, mergedOutside: true }), tr)).toMatchObject({ enabled: false, state: "merged" });
+  });
+});
+
+describe("스웜 줄", () => {
   it("내보내기 전이거나 통합이 없으면 줄이 없다", () => {
     expect(mergeRow({}).kind).toBe("hidden");
     expect(mergeRow({ integration: integration({ exportedHead: null }) }).kind).toBe("hidden");
@@ -90,6 +118,11 @@ describe("확인 창 검사 줄", () => {
 });
 
 describe("까닭 문구", () => {
+  it("공유 워크트리는 자동 병합만 멈추고 직접 병합은 열어 둔다", () => {
+    const stopped = { reason: "shared-worktree", at: 1 };
+    expect(mergeRow({ integration: integration(), merge: { stopped } })).toMatchObject({ kind: "waiting", canMerge: true, stop: stopped });
+    expect(mergeWhyText(stopped.reason, null, tr)).toBe("orch.merge.why.shared-worktree|");
+  });
   it("낱말 표의 키가 두 언어에 다 있다", () => {
     for (const key of Object.values(MERGE_WHY_KEY)) {
       const k = key.replace(/^orch\./, "") as keyof typeof ko;
@@ -105,7 +138,7 @@ describe("까닭 문구", () => {
   });
 });
 
-describe("트랙 줄 · 타임라인", () => {
+describe("작업 줄 · 타임라인", () => {
   const task = (id: string, title: string) => ({ id, title }) as never;
   const art = (over = {}) => ({ taskId: "t", jobId: "j", integrationCommit: H1, ...over }) as never;
   it("수락 · 검증 · 검토를 잇고 거둔 수락은 뺀다", () => {
@@ -128,7 +161,7 @@ describe("자동 병합 칸", () => {
   const base = (over: Partial<AlbumConfigView> = {}): AlbumConfigView => ({
     rev: 7, changedAt: 1, riskConfirmedAt: null, members: [], accept: { require: [], maxRework: 3 }, verifyAuto: false, planTools: false, wakeMax: 30, ...over,
   });
-  it("앨범 권한 — 켬은 넓힘 · 위험 확인, 끔은 좁힘", () => {
+  it("스웜 권한 — 켬은 넓힘 · 위험 확인, 끔은 좁힘", () => {
     const off = base();
     const on = base({ autoMerge: true, riskConfirmedAt: 1 });
     expect(albumWidens(off, { ...albumPermissions(off), autoMerge: true })).toBe(true);
@@ -136,7 +169,7 @@ describe("자동 병합 칸", () => {
     expect(albumPermissionRisk(off, { ...albumPermissions(off), autoMerge: true })).toBe(true);
     expect(albumPermissionRisk(on, albumPermissions(on))).toBe(false);
   });
-  it("앨범 권한 몸 — 끄면 칸을 뺀다(서버는 칸 없음 = 꺼짐)", () => {
+  it("스웜 권한 몸 — 끄면 칸을 뺀다(서버는 칸 없음 = 꺼짐)", () => {
     const on = base({ autoMerge: true, riskConfirmedAt: 1 });
     expect(albumChangeBody("r", on, albumPermissions(on), false, false).next).toMatchObject({ autoMerge: true });
     expect("autoMerge" in albumChangeBody("r", on, { ...albumPermissions(on), autoMerge: false }, false, false).next).toBe(false);
@@ -144,7 +177,7 @@ describe("자동 병합 칸", () => {
 });
 
 describe("병합 확인 창의 정리 줄", () => {
-  it("통합된 작업 폴더 · 그 트랙 브랜치 수 — 잠겨 고를 수 없는 것도 센다(못 지우면 답의 kept)", () => {
+  it("통합된 작업 폴더 · 그 작업 브랜치 수 — 잠겨 고를 수 없는 것도 센다(못 지우면 답의 kept)", () => {
     const row = (integrated: boolean, eligible: boolean, branch: string | null, exists = true) =>
       ({ path: "p", attemptId: "a", taskId: "t", taskTitle: "t", taskState: "accepted", exists, inUse: !eligible, integrated, eligible, defaultChecked: integrated && eligible, branch }) as const;
     expect(mergeCleanupCounts({ worktrees: [row(true, true, "a"), row(true, false, "b"), row(false, true, "c"), row(true, true, null), row(true, true, "d", false)] })).toEqual({ wt: 3, br: 2 });
@@ -152,10 +185,10 @@ describe("병합 확인 창의 정리 줄", () => {
   });
 });
 
-describe("중단된 앨범의 병합", () => {
+describe("중단된 스웜의 병합", () => {
   const tasks = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}` })) as never;
   const ok = (taskId: string, over = {}) => ({ taskId, integrationCommit: H1, ...over }) as never;
-  it("수락돼 통합된 트랙만 센다 — 거둔 수락 · 통합 전 수락은 빠진다 · 통합이 없으면 0", () => {
+  it("수락돼 통합된 작업만 센다 — 거둔 수락 · 통합 전 수락은 빠진다 · 통합이 없으면 0", () => {
     const run = { tasks: tasks(4), integration: integration({ exportedHead: null }), accepted: [ok("t1"), ok("t2", { revokedAt: 1 }), ok("t3", { integrationCommit: null }), ok("t4")] };
     expect(acceptedForMerge(run)).toEqual({ n: 2, left: [2, 3] });
     expect(acceptedForMerge({ ...run, integration: null as never })).toEqual({ n: 0, left: [1, 2, 3, 4] });
@@ -168,11 +201,11 @@ describe("중단된 앨범의 병합", () => {
     expect(partialMergeText({ n: 1, left: [2, 3, 5, 6] }, tr)).toBe("orch.merge.partial.left.reul|1|orch.merge.partial.more|orch.merge.partial.track|2|3");
     const ko2 = (k: string, v?: Record<string, string | number>): string =>
       Object.entries(v ?? {}).reduce<string>((s, [a, b]) => s.replace(`{${a}}`, String(b)), ko[k.replace(/^orch\./, "") as keyof typeof ko]);
-    expect(partialMergeText({ n: 2, left: [3] }, ko2)).toBe("수락된 트랙 2개만 들어갑니다. 트랙 3은 빠집니다.");
-    expect(partialMergeText({ n: 2, left: [2] }, ko2)).toBe("수락된 트랙 2개만 들어갑니다. 트랙 2는 빠집니다.");
-    expect(partialMergeText({ n: 1, left: [3, 4, 5, 6] }, ko2)).toBe("수락된 트랙 1개만 들어갑니다. 트랙 3 외 3개는 빠집니다.");
+    expect(partialMergeText({ n: 2, left: [3] }, ko2)).toBe("수락된 작업 2개만 들어갑니다. 작업 3은 빠집니다.");
+    expect(partialMergeText({ n: 2, left: [2] }, ko2)).toBe("수락된 작업 2개만 들어갑니다. 작업 2는 빠집니다.");
+    expect(partialMergeText({ n: 1, left: [3, 4, 5, 6] }, ko2)).toBe("수락된 작업 1개만 들어갑니다. 작업 3 외 3개는 빠집니다.");
   });
-  it("병합한 뒤(실기 10) — 완료 · 중단 모두 머리 · 막대가 같은 '병합함' 갈래 · 병합 전 · 도는 앨범은 아니다", () => {
+  it("완료 · 중단된 스웜만 병합 뒤 머리에 '병합함'을 표시한다", () => {
     const merge = { merged: { commit: H2, head: H1, target: "main", by: "human" as const, at: 1 } };
     const at = (state: string, over = {}) => ({ state, integration: integration(), merge, ...over }) as never;
     expect(mergedEnd(at("stopped"))).toEqual({ kind: "merged", target: "main", commit: H2, auto: false });

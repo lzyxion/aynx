@@ -761,15 +761,15 @@ describe("tabDisplayTitle — 타일 하나뿐인 탭", () => {
     expect(tabDisplayTitle({ ...lone(newSshPane("web-01")), name: "배포" }, ko)).toBe("배포");
   });
 
-  it("일반 탭의 프로듀서 곁 진행 칸은 제목에 넣지 않는다 — 쓰던 채팅 타일의 탭 이름 그대로", () => {
+  it("일반 탭의 조정자 곁 진행 칸은 제목에 넣지 않는다 — 쓰던 채팅 타일의 탭 이름 그대로", () => {
     const prod = newProducerPane({ chatId: "pc-1", cli: "agy", model: "", effort: "", studio: "C:/w", runId: "run-1" });
     const pair = (run: PaneSpec): TabSpec => ({ id: "t", title: newTab().title, root: split("row", leafOf(prod), leafOf(run)) });
     expect(tabDisplayTitle(pair(newRunPane("run-1")), ko)).toBe("Antigravity");
-    // 다른 앨범의 칸은 그대로 잇는다
-    expect(tabDisplayTitle(pair(newRunPane("run-2")), ko)).toBe("Antigravity · 앨범");
+    // 다른 스웜의 칸은 그대로 잇는다
+    expect(tabDisplayTitle(pair(newRunPane("run-2")), ko)).toBe("Antigravity · 스웜");
   });
 
-  it("앨범 뒤 채팅 타일 곁의 끝난 진행 칸도 제목에 넣지 않는다", () => {
+  it("스웜 뒤 채팅 타일 곁의 끝난 진행 칸도 제목에 넣지 않는다", () => {
     const chat = newChatTilePane({ chatId: "ct-0f8fad5b-d9cb-469f-a165-70867728950e", cli: "agy", model: "", effort: "", cwd: "C:/w" });
     const tab: TabSpec = { id: "t", title: newTab().title, root: split("row", leafOf(chat), leafOf(newRunPane("run-1"))) };
     expect(tabDisplayTitle(tab, ko)).toBe("Antigravity");

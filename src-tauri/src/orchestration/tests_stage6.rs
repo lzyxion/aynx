@@ -241,6 +241,8 @@ pub(super) fn fake_worker(h: &H, run: &str, task: &str, name: &str, base: &str, 
         kind: None,
         role_id: None,
         role_name: None,
+        workspace: Default::default(),
+        adhoc_role: None,
         blocked: None,
         conversation_broken: false,
         stop_requested: false,
@@ -603,6 +605,65 @@ fn top_level_junction_unlinked_and_unowned_folder_untouched() {
     h.o.tick();
     assert!(v2.join("mine.txt").exists() && t2.join("mine.txt").exists(), "미소유 폴더는 그대로");
     assert!(run_of(&h.o, &run2).temp_pending.is_empty(), "남긴 목록에도 싣지 않는다(우리 자리가 아니다)");
+}
+
+/// 공유 자리의 첫 작업은 수락됐지만 두 번째 작업자는 아직 같은 폴더를 쥐고 있다.
+#[test]
+fn shared_worktree_waits_for_every_writer_and_clears_all_references() {
+    let h = harness("shared");
+    let (run, c) = start(&h, None, &[]);
+    one_integrated(&h, &run, &c, "orch-shared");
+    let task = create_task(&h.o, &c, "second");
+    let path = {
+        let mut g = h.o.lock();
+        let r = &mut g.runs.get_mut(&run).unwrap().run;
+        let first = &mut r.attempts[0];
+        first.workspace = WorkspaceMode::Shared;
+        let path = first.worktree.clone().unwrap();
+        r.shared_worktree = Some(SharedWorktree {
+            path: path.clone(),
+            branch: first.branch.clone().unwrap(),
+            base_commit: first.base_commit.clone().unwrap(),
+        });
+        let second = Attempt {
+            id: new_id("att").unwrap(),
+            task_id: task.clone(),
+            state: AttemptState::Running,
+            kind: Some(AttemptKind::Write),
+            ended_at: None,
+            ..first.clone()
+        };
+        let t = r.tasks.iter_mut().find(|t| t.id == task).unwrap();
+        t.state = TaskState::Active;
+        t.current_attempt = Some(second.id.clone());
+        r.attempts.push(second);
+        path
+    };
+    for state in [AttemptState::Running, AttemptState::Idle] {
+        h.o.lock().runs.get_mut(&run).unwrap().run.attempts[1].state = state;
+        let e = super::ops::wt_remove(&h.o, &run, &path, false).unwrap_err();
+        assert_eq!(e.code, reason::WORKTREE_IN_USE, "{state:?}");
+        assert!(Path::new(&path).is_dir());
+        assert!(run_of(&h.o, &run).shared_worktree.is_some());
+    }
+    stop_settled(&h, &run);
+    let p = h.o.cleanup_preview(&run).unwrap();
+    assert_eq!(p["worktrees"].as_array().unwrap().len(), 1);
+    assert_eq!(p["worktrees"][0]["eligible"], true);
+    assert_eq!(p["worktrees"][0]["defaultChecked"], false, "일부만 수락된 공유 폴더는 자동 정리하지 않는다");
+    git(Path::new(&path), &["switch", "-q", "-c", "personal"]);
+    let e = super::ops::wt_remove(&h.o, &run, &path, false).unwrap_err();
+    assert_eq!(e.code, reason::NOT_RUN_WORKTREE);
+    assert!(run_of(&h.o, &run).shared_worktree.is_some());
+    git(Path::new(&path), &["switch", "-q", "orch-shared"]);
+    let cleaned = h.o.cleanup_run(&run, std::slice::from_ref(&path), &[], false).unwrap();
+    assert_eq!(cleaned["failed"], json!([]), "{cleaned}");
+    assert_eq!(cleaned["worktrees"].as_array().unwrap().len(), 1);
+    assert!(!Path::new(&path).exists());
+    let r = run_of(&h.o, &run);
+    assert!(r.shared_worktree.is_none());
+    assert!(r.attempts.iter().all(|a| a.worktree.is_none()));
+    assert!(crate::worktree::record_for(&crate::worktree::load_sidecar(&h.side), &crate::worktree::path_key(&path)).is_none());
 }
 
 /// E2E 10-16 #9 — [정리]의 "브랜치도 지우기". 통합은 squash 라 작업자 브랜치는 통합 ref 의 조상이 될 수 없다: 끝이 보존 ref 가 지키는

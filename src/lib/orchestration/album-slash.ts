@@ -1,19 +1,19 @@
-// 채팅 타일 `/album` 입력의 순수 층 — 글 쪼개기 · 멘션 후보 · 이유 코드 → 문구 열쇠. 값 import 없음.
+// 채팅 타일 `/swarm` 입력의 순수 층 — 글 쪼개기 · 멘션 후보 · 이유 코드 → 문구 열쇠. 값 import 없음.
 // 멘션은 줄 머리나 빈칸 뒤의 `@` 만 본다(`a@b` 는 글이다). 아는 이름은 긴 것부터 대소문자 무시로 잡고,
 // 모르는 `@낱말` 도 멘션으로 넘긴다 — 판정은 서버(`[unknown-artist]`)가 한다.
 
 import type { Key } from "$lib/i18n/keys";
 
-const HEAD_RE = /^\s*\/album(?=\s|$)/i;
+const HEAD_RE = /^\s*\/swarm(?=\s|$)/i;
 
-/** 입력 칸 글이 `/album` 명령인가 — 이름 뒤에 빈칸이 있거나 글 끝 */
+/** 입력 칸 글이 `/swarm` 명령인가 — 이름 뒤에 빈칸이 있거나 글 끝 */
 export function albumTyping(value: string): boolean {
   return HEAD_RE.test(value);
 }
 
-/** 이름 뒤에 빈칸이 서야 멘션 자동완성 줄을 연다(`/album` 만 친 때는 `/` 메뉴가 쥔다) */
+/** `/swarm` 을 다 치면 빈칸 전부터 멘션 칩 바를 연다(`/sw` 까지는 `/` 메뉴가 쥔다) */
 export function albumMentionMode(value: string): boolean {
-  return /^\s*\/album\s/i.test(value);
+  return HEAD_RE.test(value);
 }
 
 interface Mention {
@@ -52,7 +52,7 @@ export interface AlbumSlash {
   mentions: string[];
 }
 
-/** `/album` 과 `@이름` 들을 뗀 목표 — 빈칸은 한 칸으로 */
+/** `/swarm` 과 `@이름` 들을 뗀 목표 — 빈칸은 한 칸으로 */
 export function parseAlbumSlash(text: string, names: readonly string[]): AlbumSlash {
   const body = text.replace(HEAD_RE, "");
   const found = scanMentions(body, names);
@@ -75,7 +75,7 @@ export function mentionedNames(text: string, names: readonly string[]): string[]
 }
 
 /**
- * 칩 누름 — 없으면 `/album ` 과 앞선 멘션들 뒤에 `@이름 ` 을 넣고, 이미 있으면 그 멘션을 뗀다.
+ * 칩 누름 — 없으면 `/swarm ` 과 앞선 멘션들 뒤에 `@이름 ` 을 넣고, 이미 있으면 그 멘션을 뗀다.
  * 커서 자리는 돌려주지 않는다(부르는 쪽이 글 끝으로).
  */
 export function toggleMention(text: string, name: string, names: readonly string[]): string {
@@ -112,7 +112,7 @@ export function toggleMention(text: string, name: string, names: readonly string
   return `${prefix}${before === "" ? " " : before}${gap}@${name} ${after.replace(/^ +/, "")}`;
 }
 
-/** 서버 이유 코드 — 타일 `/album` 이 받는 것. 나머지는 `unknown` 문구에 서버 글을 싣는다 */
+/** 서버 이유 코드 — 타일 `/swarm` 이 받는 것. 나머지는 `unknown` 문구에 서버 글을 싣는다 */
 export const TILE_ALBUM_FAILURES = [
   "remote-not-supported",
   "cli-not-supported",
@@ -146,7 +146,7 @@ export function tileAlbumFailure(error: unknown): { key: Key; code: string | nul
   return { key: "orch.inTile.fail.unknown" as Key, code, detail: detail || text };
 }
 
-/** 기본 아티스트 이름 — 화면 언어로(서버는 설치 조합이 고른 둘만 쓴다) */
+/** 기본 워커 이름 — 화면 언어로(서버는 설치 조합이 고른 둘만 쓴다) */
 export function seedNames(tr: (k: Key) => string): { implClaude: string; implCodex: string; reviewClaude: string; reviewCodex: string } {
   return {
     implClaude: tr("orch.inTile.seed.implClaude" as Key),

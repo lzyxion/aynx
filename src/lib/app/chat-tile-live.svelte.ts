@@ -2166,7 +2166,7 @@ export function closeChatTileEntry(chat: string): Promise<boolean> {
   return chatTileClose(chat);
 }
 
-/** 서버가 이미 닫았다(`/album` 이 그 자리를 프로듀서로 바꿨다) — 잎이 내려갈 때 `chat_tile_close` 를 다시 보내지 않는다 */
+/** 서버가 이미 닫았다(`/swarm` 이 그 자리를 조정자로 바꿨다) — 잎이 내려갈 때 `chat_tile_close` 를 다시 보내지 않는다 */
 export function chatTileClosedByServer(chat: string): void {
   closed.add(chat);
 }

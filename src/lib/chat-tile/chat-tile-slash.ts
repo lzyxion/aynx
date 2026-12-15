@@ -25,7 +25,7 @@ export type AynxAction =
   | "review"
   | "goal"
   | "fast"
-  /** 이 타일을 프로듀서로 바꾸고 앨범을 연다 — 로컬 Claude · Codex 타일만(`SlashOpts.album`) */
+  /** 이 타일을 조정자로 바꾸고 스웜을 연다 — 로컬 채팅 타일만(`SlashOpts.album`) */
   | "album";
 export type SlashGroup = "aynx" | "builtin" | "skill" | "command" | "terminal";
 
@@ -97,7 +97,7 @@ export const CLAUDE_SLASH: SlashTable = Object.freeze({
     // 인자(`/rewind 3`)는 버린다 — 늘 고르기 메뉴를 연다
     act("rewind", "rewind", "checkpoint"),
     act("mcp", "mcpStatus"),
-    act("album", "album"),
+    act("swarm", "album"),
   ]),
   terminal: Object.freeze([
     row("config", "settings"),
@@ -151,7 +151,7 @@ export const CODEX_SLASH: SlashTable = Object.freeze({
     act("goal", "goal"),
     act("mcp", "mcpStatus"),
     act("fast", "fast"),
-    act("album", "album"),
+    act("swarm", "album"),
   ]),
   terminal: Object.freeze([
     row("init"),
@@ -180,7 +180,7 @@ export const AGY_SLASH: SlashTable = Object.freeze({
     act("compact", "compact"),
     act("copy", "copyHint"),
     act("diff", "diffHint"),
-    act("album", "album"),
+    act("swarm", "album"),
   ]),
   terminal: Object.freeze([
     row("config", "settings"),
@@ -205,7 +205,7 @@ export const AGY_SLASH: SlashTable = Object.freeze({
   argsTerminal: Object.freeze([]),
 });
 
-/** 타일마다 다른 줄 — `album` 은 로컬 채팅 타일(메인 PC 창)에서만 보이고 갈린다 */
+/** 메인 PC의 로컬 채팅 타일에서만 Aynx가 `/swarm`을 처리한다. 그 밖에서는 CLI가 알린 명령을 따른다. */
 export interface SlashOpts {
   album?: boolean;
 }

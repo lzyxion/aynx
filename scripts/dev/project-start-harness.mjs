@@ -976,8 +976,8 @@ check(L.panes[0].kind === "local" && L.panes[0].autorun === "claude --model opus
 await setForm("terminal");
 await ev(`window.__tpl = null`);
 await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`);
-// Ⓐ 지난 대화 줄의 앨범 표식 — 표식 넷 · 서버 자리의 Codex 프로듀서 대화가 저장소(이 폴더) 줄로 · 앨범 하나에 줄 하나 ·
-// 끝난 앨범 줄 Enter = 그 자리에 채팅 타일(재개 · 앨범 구간) + 오른쪽 진행 칸
+// Ⓐ 지난 대화 줄의 스웜 표식 — 표식 넷 · 서버 자리의 Codex 조정자 대화가 저장소(이 폴더) 줄로 · 스웜 하나에 줄 하나 ·
+// 끝난 스웜 줄 Enter = 그 자리에 채팅 타일(재개 · 스웜 구간) + 오른쪽 진행 칸
 {
   const SERVER = "C:/Users/me/AppData/Roaming/aynx-dev/producer/pc-1";
   const QK = "C:/src/quiet";
@@ -1001,11 +1001,11 @@ await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`);
   await ev(`(async () => { const o = await ${importApp("app/orch-coordinators.svelte.ts")}; await o.refreshCoordinators(); const m = await ${convMod}; await m.loadConversations(); })()`);
   await freshStart("P3"); await sleep(400);
   const rowsA = JSON.parse(await ev(`JSON.stringify([...${PS}.querySelectorAll('[data-start-row]')].map(r => { const m = r.querySelector('[data-convo-album]'); return [r.dataset.startRow, r.dataset.album ?? null, m?.dataset.convoAlbum ?? null, m?.dataset.convoAlbumN ?? null, m?.textContent.trim() ?? null]; }))`));
-  console.log("album rows:", JSON.stringify(rowsA));
-  const want = [[pid(2), "r-live", "live", null, "앨범 · 진행 중"], [pid(3), "r-appr", "approval", "2", "앨범 · 승인 대기 2"], [pid(4), "r-pause", "paused", null, "앨범 · 멈춤"],
-    [pid(5), "r-merge", "merge", null, "앨범 · 병합 대기"], [pid(6), "r-merged", null, null, null]];
-  check(JSON.stringify(rowsA) === JSON.stringify(want), "Ⓐ 표식 넷 · 병합한 앨범은 표식 없음 · 서버 자리 Codex 프로듀서 대화가 이 폴더에");
-  check(!rowsA.some((r) => r[0] === pid(1)), "Ⓐ 앨범 하나에 줄 하나 — 갈라지기 전 프로듀서 대화(pid1)는 숨김");
+  console.log("swarm rows:", JSON.stringify(rowsA));
+  const want = [[pid(2), "r-live", "live", null, "스웜 · 진행 중"], [pid(3), "r-appr", "approval", "2", "스웜 · 승인 대기 2"], [pid(4), "r-pause", "paused", null, "스웜 · 멈춤"],
+    [pid(5), "r-merge", "merge", null, "스웜 · 병합 대기"], [pid(6), "r-merged", null, null, null]];
+  check(JSON.stringify(rowsA) === JSON.stringify(want), "Ⓐ 표식 넷 · 병합한 스웜은 표식 없음 · 서버 자리 Codex 조정자 대화가 이 폴더에");
+  check(!rowsA.some((r) => r[0] === pid(1)), "Ⓐ 스웜 하나에 줄 하나 — 갈라지기 전 조정자 대화(pid1)는 숨김");
   await shot("pstart-album-marks.png");
   const open0 = Number(await ev(`window.__ctOpen.length`));
   await selectStart(pid(5));
@@ -1014,7 +1014,7 @@ await ev(`(async () => (await ${tplMod}).reloadTabTemplates())()`);
   const runLeaf = JSON.parse(await ev(`(async () => { const w = await ${tabsMod}; ${WALK} const t = w.activeTab(); return JSON.stringify(walk(t.root, []).filter(p => p.kind === 'run').map(p => p.run?.runId ?? null)); })()`));
   const opened = JSON.parse(await ev(`JSON.stringify(window.__ctOpen.slice(${open0}).map(o => [o.cli, o.mode?.kind, o.mode?.conv, o.mode?.cwd ?? null]))`));
   check(LA.panes.length === 2 && LA.panes[0].kind === "chat" && LA.panes[0].chat?.conv === pid(5) && LA.panes[0].chat?.albums?.[0]?.runId === "r-merge" && JSON.stringify(runLeaf) === JSON.stringify(["r-merge"]),
-    `Ⓐ 끝난 앨범 줄 Enter → 그 자리 채팅 타일(앨범 구간) + 오른쪽 진행 칸 (${JSON.stringify(LA.panes.map((p) => [p.kind, p.chat?.conv ?? null]))} · ${JSON.stringify(runLeaf)})`);
+    `Ⓐ 끝난 스웜 줄 Enter → 그 자리 채팅 타일(스웜 구간) + 오른쪽 진행 칸 (${JSON.stringify(LA.panes.map((p) => [p.kind, p.chat?.conv ?? null]))} · ${JSON.stringify(runLeaf)})`);
   check(JSON.stringify(opened) === JSON.stringify([["codex", "resume", pid(5), QK]]), `Ⓐ 재개 = 같은 CLI · 저장소 폴더 (${JSON.stringify(opened)})`);
   await shot("pstart-album-open.png");
   await ev(`(() => { window.__orchRuns = []; window.__albumOthers = []; delete window.__convo['c:\\\\src\\\\quiet']; })()`);

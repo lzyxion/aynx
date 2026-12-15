@@ -261,6 +261,11 @@ fn writer_permission_cards() {
     assert!(asks.is_empty());
     assert_eq!(chosen(&l[0]), Some("proceed_once"));
     assert_eq!(l[0]["id"], "p1");
+    for name in ["post_board", "read_board"] {
+        let (l, asks) = t.push(permission(name, mcp_call(&aynx, name)));
+        assert!(asks.is_empty());
+        assert_eq!(chosen(&l[0]), Some("proceed_once"));
+    }
     // 작업자 표 밖 Aynx 도구 — 거절
     let (l, _) = t.push(permission("p2", mcp_call(&aynx, "spawn_worker")));
     assert_eq!(chosen(&l[0]), Some("cancel"));
@@ -382,6 +387,8 @@ fn reviewer_answers_without_cards() {
     let cases = [
         (mcp_call(&aynx, "report_review"), Some("proceed_once")),
         (mcp_call(&aynx, "get_diff"), Some("proceed_once")),
+        (mcp_call(&aynx, "post_board"), Some("proceed_once")),
+        (mcp_call(&aynx, "read_board"), Some("proceed_once")),
         (mcp_call(&aynx, "report_done"), Some("cancel")),
         (mcp_call(AYNX, "get_diff"), Some("cancel")),
         (mcp_call("github", "create_issue"), Some("cancel")),
@@ -591,6 +598,12 @@ fn human_deny_records_blocked() {
     let blocked = a["blocked"].to_string();
     assert!(blocked.contains("rm -rf build") && blocked.contains("declined"), "{a}");
     assert!(!o.agy_denied_blocked(&run, &att, 1), "두 번 세우지 않는다");
+    let d = o.run_detail(&run).unwrap();
+    let board = d["board"].as_array().unwrap();
+    assert_eq!(board.len(), 3);
+    assert_eq!(board[1]["meta"], json!({"event":"approval-decided", "outcome":"deny"}));
+    assert_eq!(board[2]["meta"], json!({"event":"report_done", "outcome":"blocked"}));
+    assert!(!d["board"].to_string().contains("rm -rf build"));
 }
 
 /// stdin 줄의 생성자는 agy_acp.rs 안에만 — 서버 손은 받은 줄을 쓰기만 한다.
@@ -667,4 +680,29 @@ fn model_record_follows_set_config_answer() {
     assert_eq!(next[0]["params"]["value"], "gemini-4-hydrogen");
     t.push(json!({"jsonrpc": "2.0", "id": next[0]["id"], "result": {"configOptions": [{"id": "model", "currentValue": "gemini-4-hydrogen-low"}]}}));
     assert_eq!(t.log.model.as_deref(), Some("gemini-4-hydrogen-low"), "답이 알린 지금 값");
+}
+
+#[test]
+fn resumed_model_falls_back_to_request_only_after_success() {
+    let sid = "a9a00000-0000-4000-8000-000000000009";
+    let model = vec!["--model".to_string(), "gemini-4-hydrogen".into()];
+    let a = args(Grade::Edit, Some(sid), &model, None, AlbumMode::Ask);
+    for success in [true, false] {
+        let mut t = T::new(&a, &[CWD]);
+        t.push(init("1.5.30", true));
+        let next = t.push(json!({"jsonrpc": "2.0", "id": 2, "result": {
+            "configOptions": [{"id": "model", "currentValue": "gemini-default"}]
+        }})).0;
+        assert_eq!(next[0]["params"]["configId"], "model");
+        let id = &next[0]["id"];
+        if success {
+            t.push(json!({"jsonrpc":"2.0", "id":id, "result":{}}));
+            assert_eq!(t.log.model.as_deref(), Some("gemini-4-hydrogen"));
+            assert!(t.log.abort.is_none());
+        } else {
+            t.push(json!({"jsonrpc":"2.0", "id":id, "error":{"code":-1}}));
+            assert_eq!(t.log.model.as_deref(), Some("gemini-default"));
+            assert_eq!(t.log.abort, Some("agy-config-failed"));
+        }
+    }
 }

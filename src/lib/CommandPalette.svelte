@@ -357,7 +357,9 @@
     { id: "rename-workspace", key: "app.workspaces.edit" },
     { id: "delete-workspace", key: "app.workspaces.delete" },
     { id: "open-local-server", key: "commands.palette.action.openLocalServer" },
-    // 자동 정리가 남긴 앨범 작업 폴더 — 남은 것이 없으면 토스트만
+    // 스웜 시작 — 메인 PC 에서 채팅 타일에 `/swarm ` 을 채우고 워커 칩 바를 연다
+    { id: "swarm-start", key: "commands.palette.action.swarmStart" },
+    // 자동 정리가 남긴 스웜 작업 폴더 — 남은 것이 없으면 토스트만
     { id: "album-leftover-cleanup", key: "commands.palette.action.albumLeftovers" },
   ];
 
@@ -559,8 +561,8 @@
       }
       for (const a of PALETTE_ONLY) {
         if (a.id.endsWith("-workspace") && !workspaceMainWindow()) continue;
-        // 설정 옮기기는 원격 창에 없다 — 메인 PC 의 파일 대화상자를 연다
-        if (remoteWindow && (a.id === "export-settings" || a.id === "import-settings")) continue;
+        // 설정 옮기기 · 스웜 시작은 메인 PC 창에만 있다
+        if (remoteWindow && (a.id === "export-settings" || a.id === "import-settings" || a.id === "swarm-start")) continue;
         // 로컬 서버 열기는 원격 창에만 있다 — 메인 PC 창은 브라우저 타일을 연다
         if (!remoteWindow && a.id === "open-local-server") continue;
         const label = t(a.key);

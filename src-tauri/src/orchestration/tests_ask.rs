@@ -454,6 +454,25 @@ fn worker_approval_flow() {
     // 같은 요청이 다시 와도 카드는 하나
     assert_eq!(o.worker_ask(&run, &att, 1, &ask("c1", "Bash", lint.clone(), None)), AskVerdict::Wait);
     assert_eq!(approvals(&o, &run).len(), 1);
+    {
+        let g = o.lock();
+        let r = &g.runs[&run].run;
+        assert_eq!(r.board.len(), 1);
+        let m = &r.board[0];
+        assert_eq!((m.kind, m.actor), (BoardKind::System, Actor::Server));
+        assert_eq!(m.attempt_id.as_deref(), Some(att.as_str()));
+        assert_eq!(m.task_id.as_deref(), Some(r.attempts[0].task_id.as_str()));
+        assert_eq!(m.meta, Some(json!({"event":"approval-waiting", "outcome":"waiting"})));
+        let note = super::wake::WakeNote::build(r, 0, r.seq).unwrap();
+        assert_eq!(note.items.len(), 1);
+        assert_eq!(note.items[0].what.word(), "worker-awaiting-approval");
+        let text = super::wake::wake_text(&note);
+        assert!(text.contains(&att) && text.contains(&r.attempts[0].task_id) && text.contains("only a person"));
+        let board = serde_json::to_string(&r.board).unwrap();
+        for private in ["npm run lint", "Bash", "not allowed"] {
+            assert!(!text.contains(private) && !board.contains(private));
+        }
+    }
     // 2. once — 허용 답 · 장부에 기억 없음 · 두 번 답할 수 없다
     let id1 = a["id"].as_str().unwrap().to_string();
     let r = o.worker_approval_decide(&run, &id1, ApprovalDecision::Once).unwrap();
@@ -462,6 +481,9 @@ fn worker_approval_flow() {
     let a = find(&o, &run, "c1");
     assert_eq!((a["state"].as_str(), a["decision"].as_str(), a["resolvedBy"].as_str()), (Some("allowed"), Some("once"), Some("human")));
     assert_eq!(o.worker_approval_decide(&run, &id1, ApprovalDecision::Deny).unwrap_err().code, "approval-not-pending");
+    let d = o.run_detail(&run).unwrap();
+    assert_eq!(d["board"].as_array().unwrap().len(), 2);
+    assert_eq!(d["board"][1]["meta"], json!({"event":"approval-decided", "outcome":"once"}));
     assert!(o.run_detail(&run).unwrap()["albumAllows"].as_array().unwrap().is_empty());
     // 3. album — 같은 명령의 다른 대기(다른 요청)도 함께 허용
     assert_eq!(o.worker_ask(&run, &att, 1, &ask("c2", "Bash", lint.clone(), None)), AskVerdict::Wait);
@@ -475,6 +497,11 @@ fn worker_approval_flow() {
     // 4. 기억 허용 — 다음 같은 명령은 서버가 곧바로 허용(카드는 remembered 로 남는다) · 한 글자라도 다르면 대기
     assert_eq!(o.worker_ask(&run, &att, 2, &ask("c4", "Bash", lint.clone(), None)), AskVerdict::Allow);
     assert_eq!(find(&o, &run, "c4")["resolvedBy"], "remembered");
+    let d = o.run_detail(&run).unwrap();
+    assert_eq!(d["board"].as_array().unwrap().len(), 6, "기억으로 바로 허용한 요청은 대기 글을 남기지 않는다");
+    for i in [4, 5] {
+        assert_eq!(d["board"][i]["meta"], json!({"event":"approval-decided", "outcome":"album"}));
+    }
     assert_eq!(o.worker_ask(&run, &att, 2, &ask("c5", "Bash", json!({"command": "npm run lint "}), None)), AskVerdict::Wait);
     // 5. deny — 거절 답
     let id5 = find(&o, &run, "c5")["id"].as_str().unwrap().to_string();

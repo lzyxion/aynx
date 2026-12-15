@@ -26,7 +26,7 @@
 //! - 턴 토큰은 세션 열기 줄(`mcpServers` 의 Authorization 머리)에만 — 채팅 타일처럼 agy 대화 DB 에도 남는다(턴 토큰이라 턴 끝에 거둔다).
 //! - **거절하면 agy 는 그 턴을 곧바로 끝낸다**(도구 failed → `end_turn` · 실측 A1). 쓰기형은 작업자가 `report_done{blocked}` 를 부를 틈이 없어
 //!   서버가 같은 기록을 대신 세운다(`Orchestration::agy_denied_blocked`). 판정형은 판정 없이 끝나 판정 실패다.
-//! - 판정형(검토자)은 사람 카드로 보내지 않는다(비대화형 그대로 — 전문 4): 편집 · 명령 · 그 밖의 도구는 모두 거절, MCP 는 Aynx 검토 도구만,
+//! - 판정형(검토자)은 사람 카드로 보내지 않는다(비대화형 그대로 — 전문 4): 편집 · 명령 · 그 밖의 도구는 모두 거절, MCP 는 Aynx 검토 · 공용 보드 도구만,
 //!   읽기 · 검색은 검토 자리 안만 허용한다.
 
 use std::collections::VecDeque;
@@ -146,7 +146,10 @@ fn ident_ok(s: &str) -> bool {
 }
 
 fn word(v: &Value) -> Option<String> {
-    let s = v.as_str()?;
+    checked_word(v.as_str()?)
+}
+
+fn checked_word(s: &str) -> Option<String> {
     (!s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:[]".contains(&b))).then(|| s.to_string())
 }
 
@@ -444,7 +447,9 @@ impl AcpTurn {
                     }
                     Some(MODEL_ID) => {
                         // 턴 기록의 모델은 세션 답(고르기 전 기본값)이 아니라 바꾼 뒤의 값 — 답에 칸이 없으면 받아들여진 요청 값
-                        if let Some(m) = config_value(&r["configOptions"], "model").or_else(|| self.model.as_deref().and_then(|m| word(&json!(m)))) {
+                        let applied = config_value(&r["configOptions"], "model")
+                            .or_else(|| self.model.as_deref().and_then(checked_word));
+                        if let Some(m) = applied {
                             log.model = Some(m);
                         }
                         self.next_setup().into_iter().map(AcpOut::Line).collect()
@@ -479,7 +484,7 @@ impl AcpTurn {
         request(SESSION_ID, method, params)
     }
 
-    /// 고르기 다음 줄 — 모델 · 강도는 아티스트 설정이 있을 때만, 모드는 늘. 남은 것이 없으면 지시.
+    /// 고르기 다음 줄 — 모델 · 강도는 역할 설정이 있을 때만, 모드는 늘. 남은 것이 없으면 지시.
     fn next_setup(&mut self) -> Option<AcpLine> {
         let session = self.session.clone()?;
         while let Some(step) = self.setup.pop_front() {

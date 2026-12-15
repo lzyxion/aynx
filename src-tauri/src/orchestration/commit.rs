@@ -13,6 +13,7 @@
 //! - **전용 임시 index** — `read-tree <HEAD>` → 선택분만 `add -A`(`:(literal)` · NUL · stdin) → `write-tree` → `commit-tree` →
 //!   `update-ref` CAS(움직였으면 `head-moved`). 실제 index 는 커밋 뒤 `read-tree` + `update-index --refresh` 로 맞춘다(작업 파일은 건드리지
 //!   않는다 · ref 를 움직이는 `reset` 은 쓰지 않는다).
+//! - **공유 자리**에서는 다른 작업자의 미커밋 파일을 한꺼번에 담지 않도록 파일을 지정한다. 같은 작업자의 커밋들은 한 구간으로 이어져야 한다.
 //! - **신원** — git 설정의 `user.name` · `user.email` 그대로(작업자가 고르지 못한다 · 없으면 `no-git-identity`). trailer `Aynx-Task` ·
 //!   `Aynx-Attempt`(작업자가 쓴 같은 이름의 줄은 걷는다).
 //! - **경로** — 상대 경로 · 파일 단위만. `..` · 절대 · 드라이브 · `:` · `.git` 낱말(대소문자 · 끝 점/공백 무시) · 실제 경로가 worktree 밖
@@ -26,7 +27,7 @@ use serde_json::{json, Value};
 pub(crate) use super::git::child_env;
 use super::git::{hex40, Git};
 
-use super::model::{commit_needs_human, Actor, AttemptState, CommitRejection, RunState, WorkerCommit, CHANGED_FILES_MAX};
+use super::model::{commit_needs_human, Actor, AttemptState, CommitRejection, RunState, WorkerCommit, WorkspaceMode, CHANGED_FILES_MAX};
 use super::store::{reason, release_request, request_seen, reserve_request, OrchError, Orchestration, Slot};
 use super::tools::{arg, bad, opt_text, req_text, request_id};
 use crate::audit::OrchestrationAudit;
@@ -271,15 +272,7 @@ pub(crate) fn commit_blocking(job: &CommitJob<'_>, before_cas: &dyn Fn()) -> Res
     if !hex40(&old) {
         return Err(failed("your branch has no commit"));
     }
-    if let Some(e) = job.expected_head.map(str::trim).filter(|e| !e.is_empty()) {
-        let e = e.to_ascii_lowercase();
-        if !(7..=40).contains(&e.len()) || !e.bytes().all(|b| b.is_ascii_hexdigit()) || !old.starts_with(&e) {
-            return Err(fail(
-                reason::HEAD_MOVED,
-                format!("your branch is at {old}, not at expectedHead — read it again before committing"),
-            ));
-        }
-    }
+    check_expected_head(&old, job.expected_head)?;
     // 3. 신원 — 설정 그대로.
     let get = |k: &str| -> Result<String, OrchError> {
         let o = g.run(&["config", "--get", k], &[], None)?;
@@ -415,9 +408,17 @@ pub(crate) fn commit_blocking(job: &CommitJob<'_>, before_cas: &dyn Fn()) -> Res
 // MCP 작업자 도구 `commit_changes`
 // ---------------------------------------------------------------------------
 
-/// 서버 데이터 폴더 아래(없으면 임시 폴더).
-fn index_dir() -> PathBuf {
-    super::persist::store_dir().unwrap_or_else(std::env::temp_dir).join("commit-index")
+fn check_expected_head(head: &str, expected: Option<&str>) -> Result<(), OrchError> {
+    if let Some(s) = expected.map(str::trim).filter(|s| !s.is_empty()) {
+        let s = s.to_ascii_lowercase();
+        if !(7..=40).contains(&s.len()) || !s.bytes().all(|b| b.is_ascii_hexdigit()) || !head.starts_with(&s) {
+            return Err(fail(
+                reason::HEAD_MOVED,
+                format!("expectedHead does not match {head} — check the branch before committing"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn selection_arg(args: Option<&Value>) -> Result<Selection, OrchError> {
@@ -495,6 +496,15 @@ fn rejection_hints(args: Option<&Value>) -> (Option<String>, Option<u32>) {
 }
 
 impl Orchestration {
+    /// 공유 브랜치의 ref · 실제 index · 커밋 장부를 함께 맞춘 뒤 다음 커밋이나 보고가 읽는다.
+    /// 표 잠금은 손잡이를 꺼낼 때만 잡는다. 단독 작업자끼리는 서로 기다리지 않는다.
+    pub(super) fn shared_git_lock(&self, run_id: &str, attempt_id: &str) -> Option<std::sync::Arc<std::sync::Mutex<()>>> {
+        let g = self.lock();
+        let slot = g.runs.get(run_id)?;
+        slot.run.attempts.iter().any(|a| a.id == attempt_id && a.workspace == WorkspaceMode::Shared)
+            .then(|| slot.shared_git.clone())
+    }
+
     /// 사람이 해야 하는 사유는 감독 알림도 — 바로 앞 거절과 같은 사유면 다시 알리지 않는다(되풀이해도 알림은 하나).
     /// **경로 목록 · 메시지 본문은 어디에도 싣지 않는다.**
     fn commit_rejected(&self, run_id: &str, attempt_id: &str, args: Option<&Value>, err: &OrchError) {
@@ -582,7 +592,9 @@ impl Orchestration {
         let key = format!("{attempt_id}:{request}");
         let raw = req_text(args, "message", MESSAGE_MAX)?;
         let selection = selection_arg(args)?;
-        let expected = opt_text(args, "expectedHead", 64)?;
+        let mut expected = opt_text(args, "expectedHead", 64)?;
+        let shared = self.shared_git_lock(run_id, attempt_id);
+        let _guard = shared.as_ref().map(|m| m.lock().unwrap_or_else(|e| e.into_inner()));
         // 1. 관문 · 요청 예약.
         let (worktree, branch, task_id, repo, markers) = {
             let mut g = self.lock();
@@ -591,6 +603,15 @@ impl Orchestration {
                 return Ok(first);
             }
             let (wt, branch, task_id, markers) = commit_gate(slot, attempt_id)?;
+            if shared.is_some() {
+                if selection == Selection::All {
+                    return Err(bad("in a shared worktree, list your own files in selection.paths"));
+                }
+                if let Some(last) = slot.run.commits.iter().rev().find(|c| c.attempt_id == attempt_id) {
+                    check_expected_head(&last.commit_oid, expected.as_deref())?;
+                    expected = Some(last.commit_oid.clone());
+                }
+            }
             reserve_request(slot, &key, "commit_changes", &super::store::request_sha(args));
             (wt, branch, task_id, slot.run.repo.clone(), markers)
         };
@@ -606,7 +627,8 @@ impl Orchestration {
         };
         // 2. git — 잠금 밖.
         let hooks = super::worktree::empty_hooks_dir();
-        let idx = index_dir();
+        // 이 서버의 저장 폴더를 따른다. 비영속 시험도 개발 앱의 실제 index 폴더를 건드리지 않는다.
+        let idx = self.dir.clone().unwrap_or_else(std::env::temp_dir).join("commit-index");
         let job = CommitJob {
             repo: Path::new(&repo),
             worktree: Path::new(&worktree),

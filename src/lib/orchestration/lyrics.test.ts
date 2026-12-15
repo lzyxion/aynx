@@ -1,5 +1,5 @@
-// 오케스트레이션 탭 ③ 작업자 상세의 순수 층(`model/lyrics.ts`) — 끝 쪽 이어 붙임 · 같은 줄 건너뜀 · 거절 · 사람(프로듀서) 말 · 턴/보고 줄 끼우기 ·
-// 필터 · 지금 하는 일 · 턴 목록 · 턴 시한 · 파일 줄 · 이웃 아티스트 · 부제 — 노트 2026-10-29-orchestration-player-tab 3-3 · 8절 단계 3.
+// 오케스트레이션 탭 ③ 작업자 상세의 순수 층(`model/lyrics.ts`) — 끝 쪽 이어 붙임 · 같은 줄 건너뜀 · 거절 · 사람(조정자) 말 · 턴/보고 줄 끼우기 ·
+// 필터 · 지금 하는 일 · 턴 목록 · 턴 시한 · 파일 줄 · 이웃 워커 · 부제 — 노트 2026-10-29-orchestration-player-tab 3-3 · 8절 단계 3.
 import { describe, expect, it } from "vitest";
 import { translate } from "$lib/i18n/dict";
 import type { Key } from "$lib/i18n/keys";
@@ -54,7 +54,7 @@ function task(id: string, extra: Partial<TaskView> = {}): TaskView {
 function run(tasks: TaskView[], attempts: AttemptView[], extra: Partial<RunDetail> = {}): RunDetail {
   return {
     runId: "r",
-    name: "앨범",
+    name: "스웜",
     state: "running",
     gen: 1,
     createdAt: 0,
@@ -121,7 +121,7 @@ describe("끝 쪽 이어 붙임(mergeTail)", () => {
   });
 });
 
-describe("가사 줄(lyricLines)", () => {
+describe("타임라인 줄(lyricLines)", () => {
   const T0 = NOW - 300_000;
   const items = [
     ask("[aynx] 로그 회전을 추가해 주세요", T0 + 1_000),
@@ -220,7 +220,7 @@ describe("파일 줄 · 이웃 · 부제", () => {
     ]);
   });
 
-  it("아티스트 줄 — 트랙 순서의 쓰기형 · 판정형, 끝에서 이웃 없음, 옛 시도는 같은 트랙 자리", () => {
+  it("워커 줄 — 작업 순서의 쓰기형 · 판정형, 끝에서 이웃 없음, 옛 시도는 같은 작업 자리", () => {
     const d = run(
       [task("t1", { currentAttempt: "w1" }), task("t2", { currentAttempt: "w2" })],
       [

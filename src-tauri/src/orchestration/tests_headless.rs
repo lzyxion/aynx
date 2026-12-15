@@ -118,29 +118,14 @@ impl WorkerLauncher for Turns {
             let place = format!("{}/{}-rv", job.worktree_dir, job.attempt_id);
             assert!(o.attempt_review_place(&job.run_id, &job.attempt_id, &place, &format!("{place}-cwd")));
             None
-        } else if let Some(r) = job.reuse.as_ref().filter(|_| n > 1) {
-            // 이어지는 턴 — 자기 worktree 를 그대로(worktree 를 다시 알리지 않는다).
-            Some(PathBuf::from(&r.path))
-        } else if let Some(r) = &job.reuse {
-            assert!(o.attempt_worktree(&job.run_id, &job.attempt_id, &r.path, &r.branch, &r.base_commit));
-            Some(PathBuf::from(&r.path))
         } else {
-            let name = spawn::worktree_name(&job.task.id, &job.attempt_id);
-            let c = super::worktree::create_blocking(
-                Path::new(&job.repo),
-                &job.worktree_dir,
-                &name,
-                &job.base,
-                &job.run_id,
-                None,
-                &super::worktree::empty_hooks_dir(),
-            )
-            .expect("worktree");
-            if !o.attempt_worktree(&job.run_id, &job.attempt_id, &c.path, &c.branch, &c.base_commit) {
-                o.attempt_spawn_failed(&job.run_id, &job.attempt_id, "stopped before the worker started");
-                return;
+            match o.writer_worktree_blocking(&job) {
+                Ok(c) => Some(PathBuf::from(c.path)),
+                Err(e) => {
+                    o.attempt_spawn_failed(&job.run_id, &job.attempt_id, &e.message);
+                    return;
+                }
             }
-            Some(PathBuf::from(c.path))
         };
         let pid = 40_000 + self.pid.fetch_add(1, Ordering::SeqCst) as u32;
         if o.attempt_spawned(&job.run_id, &job.attempt_id, Some(pid)) == super::SpawnVerdict::Reap {
@@ -212,7 +197,7 @@ const MCP_CALL_NAME: &str = super::agy_acp::MCP_CALL;
 
 /// 가짜 CLI 가 이 턴에 할 일.
 #[derive(Clone)]
-enum Act {
+pub(super) enum Act {
     /// 파일 하나를 쓰고 `commit_changes` → `report_done{success}`.
     Report(&'static str),
     /// `report_done{blocked}` — 필요한 것.
@@ -228,7 +213,7 @@ enum Act {
 }
 
 /// 끝난 턴의 사실.
-struct Ended {
+pub(super) struct Ended {
     outcome: turn::Outcome,
     log: TurnLog,
 }
@@ -237,8 +222,8 @@ struct Ended {
 // 하네스
 // ---------------------------------------------------------------------------
 
-struct H {
-    o: Arc<Orchestration>,
+pub(super) struct H {
+    pub(super) o: Arc<Orchestration>,
     turns: Arc<Turns>,
     root: PathBuf,
     repo: PathBuf,
@@ -254,7 +239,7 @@ impl Drop for H {
 }
 
 /// 맡긴 저장소 하나 + Run 하나(통합 ref) — 수락 규칙 `require`(판정형 역할 · pass 수).
-fn harness(tag: &str, require: Vec<(&str, u32)>) -> (H, String, Caller) {
+pub(super) fn harness(tag: &str, require: Vec<(&str, u32)>) -> (H, String, Caller) {
     harness_in(tag, require, None)
 }
 
@@ -271,6 +256,7 @@ fn harness_in(tag: &str, require: Vec<(&str, u32)>, data: Option<PathBuf>) -> (H
         o.set_ephemeral(true);
     }
     o.set_integrator(Arc::new(super::integrate::GitRefs));
+    o.set_sidecar(Some(root.join("worktrees.json")));
     let turns = Arc::new(Turns::default());
     *turns.o.lock().unwrap() = Arc::downgrade(&o);
     o.set_launcher(turns.clone());
@@ -306,7 +292,7 @@ fn harness_in(tag: &str, require: Vec<(&str, u32)>, data: Option<PathBuf>) -> (H
 
 /// 도구 하나 — 프로듀서(조정자)면 **조정자가 `get_run` 에서 읽은 `runId` · `gen` 을 싣는다**(3차 4단계 — 조율 도구의 필수 인자. 운영 CLI 와 같은
 /// 순서: 시험은 서버 표의 묶음에서 그 둘을 읽는다). 이미 실었으면(어긋남 시험) 그대로.
-fn call(o: &Orchestration, c: &Caller, name: &str, args: Value) -> Result<Value, String> {
+pub(super) fn call(o: &Orchestration, c: &Caller, name: &str, args: Value) -> Result<Value, String> {
     let mut args = args;
     if let Caller::Producer { chat, proc } = c {
         if let (Some((run, gen)), Some(obj)) = (o.bound_seat(&Seat { chat: chat.clone(), proc: *proc }), args.as_object_mut()) {
@@ -329,7 +315,7 @@ fn body(r: Result<Value, String>) -> (String, Value) {
 }
 
 impl H {
-    fn task(&self, c: &Caller, req: &str) -> String {
+    pub(super) fn task(&self, c: &Caller, req: &str) -> String {
         call(&self.o, c, "create_task", json!({ "requestId": req, "title": req, "goal": "do it" })).unwrap()["task"]["id"]
             .as_str()
             .unwrap()
@@ -340,7 +326,7 @@ impl H {
         call(&self.o, c, "spawn_worker", json!({ "requestId": req, "taskId": task, "role": role }))
     }
 
-    fn spawn_ok(&self, c: &Caller, req: &str, task: &str, role: &str) -> String {
+    pub(super) fn spawn_ok(&self, c: &Caller, req: &str, task: &str, role: &str) -> String {
         self.spawn(c, req, task, role).unwrap()["attemptId"].as_str().unwrap().to_string()
     }
 
@@ -367,11 +353,11 @@ impl H {
         call(&self.o, c, "update_task", json!({ "requestId": req, "taskId": task, "version": v, "state": state }))
     }
 
-    fn last_job(&self, att: &str) -> LaunchJob {
+    pub(super) fn last_job(&self, att: &str) -> LaunchJob {
         self.turns.jobs.lock().unwrap().iter().rev().find(|j| j.attempt_id == att).unwrap().clone()
     }
 
-    fn live(&self, att: &str) -> bool {
+    pub(super) fn live(&self, att: &str) -> bool {
         self.turns.live.lock().unwrap().iter().any(|l| l.job.attempt_id == att)
     }
 
@@ -379,13 +365,13 @@ impl H {
         self.o.resolve(Some(&format!("Bearer {token}"))).is_some()
     }
 
-    fn audits(&self) -> Vec<AuditRecord> {
+    pub(super) fn audits(&self) -> Vec<AuditRecord> {
         let rx = self.audit.lock().unwrap();
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
     }
 
     /// 도는 턴 하나를 끝낸다 — 가짜 CLI 의 stdout JSONL 을 진짜 추출기에 먹이고, 그 턴의 토큰으로 도구를 부르고, 운영 손의 순서로 알린다.
-    fn finish(&self, att: &str, act: Act) -> Ended {
+    pub(super) fn finish(&self, att: &str, act: Act) -> Ended {
         let Live { job, path } = {
             let mut live = self.turns.live.lock().unwrap();
             let i = live.iter().position(|l| l.job.attempt_id == att).expect("도는 턴");
@@ -442,7 +428,8 @@ impl H {
                 Act::Report(file) => {
                     std::fs::write(path.as_ref().unwrap().join(file), format!("{file} by {att} turn {n}\n")).unwrap();
                     tool("commit_changes", &mut lines);
-                    call(&self.o, &w, "commit_changes", json!({ "requestId": format!("c-{n}"), "message": format!("add {file}"), "selection": "all" }))
+                    let selection = if job.workspace.is_isolated() { json!("all") } else { json!({ "paths": [file] }) };
+                    call(&self.o, &w, "commit_changes", json!({ "requestId": format!("c-{n}"), "message": format!("add {file}"), "selection": selection }))
                         .unwrap();
                     tool("report_done", &mut lines);
                     call(&self.o, &w, "report_done", json!({ "requestId": format!("r-{n}"), "outcome": "success", "summary": "done" })).unwrap();
@@ -511,6 +498,56 @@ impl H {
 // ---------------------------------------------------------------------------
 // 끝에서 끝까지(가짜 작업자 JSONL 판)
 // ---------------------------------------------------------------------------
+
+/// 두 작업자가 동시에 합류해 같은 줄을 차례로 고친다. 두 번째 커밋 뒤에 첫 보고가 와도 각자 고친 구간만 수락한다.
+#[test]
+fn shared_commits_integrate_in_order_and_leave_main_untouched() {
+    let (h, run, c) = harness("shared-int", vec![]);
+    let main = git(&h.repo, &["rev-parse", "main"]);
+    let spawn = |id: &str| {
+        let task = h.task(&c, id);
+        let v = call(&h.o, &c, "spawn_worker", json!({
+            "requestId": format!("spawn-{id}"), "taskId": task, "role": WRITER, "workspace": "shared"
+        })).unwrap();
+        let att = v["attemptId"].as_str().unwrap().to_string();
+        let worker = h.o.resolve(Some(&format!("Bearer {}", h.last_job(&att).token))).unwrap();
+        (task, att, worker)
+    };
+    let (ta, a, wa) = spawn("one");
+    let (tb, b, wb) = spawn("two");
+    let shared = h.o.lock().runs[&run].run.shared_worktree.clone().unwrap();
+    let file = Path::new(&shared.path).join("a.txt");
+    let commit = |w: &Caller, text: &str, selection: Value| {
+        call(&h.o, w, "commit_changes", json!({"requestId": text, "message": text, "selection": selection}))
+    };
+    let report = |w: &Caller| call(&h.o, w, "report_done", json!({"requestId": "done", "outcome": "success", "summary": "done"}));
+    std::fs::write(&file, "one\n").unwrap();
+    assert_eq!(code(commit(&wa, "all", json!("all"))), reason::INVALID_ARGUMENT);
+    let paths = json!({"paths": ["a.txt"]});
+    let first = commit(&wa, "one", paths.clone()).unwrap();
+    assert_eq!(code(report(&wb)), reason::NO_COMMIT, "다른 작업자의 커밋을 보고할 수 없다");
+    std::fs::write(&file, "two\n").unwrap();
+    assert_eq!(code(report(&wa)), reason::WORKTREE_DIRTY);
+    let second = commit(&wb, "two", paths).unwrap();
+    assert_eq!(second["parent"], first["commitSha"]);
+    let int = super::integrate::refs::int(&run);
+    for (task, att, worker, result, text) in [(&ta, &a, &wa, first, "one"), (&tb, &b, &wb, second, "two")] {
+        assert_eq!(report(worker).unwrap()["commitOid"], result["commitSha"]);
+        h.finish(att, Act::Nothing);
+        h.update(&c, &run, &format!("accept-{text}"), task, "accepted").unwrap();
+        assert_eq!(h.task_view(&run, task)["state"], "accepted");
+        assert_eq!(git(&h.repo, &["show", &format!("{int}:a.txt")]), text);
+    }
+    assert_eq!(git(&h.repo, &["rev-list", "--count", &format!("main..{int}")]), "2");
+    h.o.complete_run(&run).unwrap();
+    let preview = h.o.cleanup_preview(&run).unwrap();
+    assert_eq!(preview["worktrees"].as_array().unwrap().len(), 1);
+    assert_eq!(preview["worktrees"][0]["branchDeletes"], true, "{preview}");
+    let removed = h.o.cleanup_run(&run, &[shared.path], &[], true).unwrap();
+    assert_eq!(removed["worktrees"][0]["branchDeleted"], true, "{removed}");
+    assert_eq!(git(&h.repo, &["rev-parse", "main"]), main);
+    assert_eq!(git(&h.repo, &["status", "--porcelain"]), "");
+}
 
 /// spawn(역할) → 턴(JSONL) → `commit_changes` → `report_done` → 턴 끝(`reported`) → 판정형 → 수락 규칙 → 통합.
 #[test]
@@ -830,8 +867,7 @@ fn idle_attempt_holds_no_slot() {
     assert_eq!(h.send(&c, "p1", &a1, "go").unwrap()["state"], "started");
 }
 
-/// 4-7 · E5 — 역할은 맡기기 표에서만: 옛 `cli` 인자는 bad-args, 표에 없는 id 는 unknown-role, 쓸 수 없는 역할은 role-invalid, 맡기기가
-/// 없거나 앱 밖에서 바뀌었으면 새 Attempt 를 띄우지 않는다.
+/// 막힌 작업자는 대기 상태로 돌아가도 worktree 와 Task 를 계속 쥔다.
 #[test]
 fn blocked_is_non_terminal_and_keeps_worktree() {
     let (h, run, c) = harness("blockedwt", Vec::new());
@@ -845,7 +881,7 @@ fn blocked_is_non_terminal_and_keeps_worktree() {
     assert_eq!(h.task_view(&run, &t)["state"], "active");
     assert_eq!(code(h.update(&c, &run, "a", &t, "accepted")), "not-reported");
     assert_eq!(code(h.spawn(&c, "s2", &t, WRITER)), "task-busy", "열린 Attempt 가 있는 Task");
-    // 사람 쪽 요약(보드 · 가림막 목록)에 blocked 작업자 수.
+    // 사람 쪽 요약에 blocked 작업자 수.
     let snap = h.o.snapshot();
     let row = snap.as_array().unwrap().iter().find(|r| r["runId"] == run.as_str()).unwrap().clone();
     assert_eq!(row["blocked"], 1, "{row}");
@@ -856,7 +892,7 @@ fn blocked_is_non_terminal_and_keeps_worktree() {
     assert!(Path::new(&wt).is_dir(), "worktree 는 지우지 않는다");
 }
 
-/// 2-6 · E17 — 모델 · 강도 · 권한 · 허용 명령 · 지침은 **턴마다 지금 맡기기**(좁힘도 다음 턴부터).
+/// 판정 없이 끝난 검토자는 대화를 잇지 못하며 새 검토자가 그 자리를 쓸 수 있다.
 #[test]
 fn reviewer_no_verdict_is_closed() {
     let (h, run, c) = harness("noverdict", vec![(JUDGE, 1)]);
@@ -875,7 +911,7 @@ fn reviewer_no_verdict_is_closed() {
     h.spawn_ok(&c, "j2", &t, JUDGE);
 }
 
-/// 4-7 — 판정형은 권한 칸과 무관하게 읽기 전용(`Grade::ReadOnly` → 판정형 고정 인자).
+/// 수락 규칙을 못 채우면 부족한 판정과 남은 검토 횟수를 돌려준다.
 #[test]
 fn accept_rule_unmet_shape() {
     let (h, run, c) = harness("unmet", vec![(JUDGE, 2)]);
@@ -891,7 +927,7 @@ fn accept_rule_unmet_shape() {
         (u["rule"].as_str(), u["role"].as_str(), u["roleName"].as_str(), u["need"].as_u64(), u["have"].as_u64(), u["last"].as_str()),
         (Some("judgment"), Some(JUDGE), Some("검토"), Some(2), Some(1), Some("pass"))
     );
-    assert_eq!(b["reviewsLeft"], 5);
+    assert_eq!(b["reviewsLeft"], DEFAULT_MAX_REVIEWS - 1);
     assert_eq!(b["hint"], format!("spawn_worker role={JUDGE}"));
     // get_run 의 수락 준비도 같은 판정.
     let g = call(&h.o, &c, "get_run", json!({})).unwrap();
@@ -899,7 +935,7 @@ fn accept_rule_unmet_shape() {
     assert_eq!(tv["acceptReadiness"]["ok"], false);
 }
 
-/// E18 — 수락 규칙은 **수락 순간의 지금 맡기기**로 판정한다(Run 시작 때의 규칙이 아니다).
+/// 사람이 수락하면 채우지 못한 수락 규칙을 산출물에 면제로 남긴다.
 #[test]
 fn human_accept_waives_rules_recorded() {
     let (h, run, c) = harness("waive", vec![(JUDGE, 1)]);
@@ -990,7 +1026,7 @@ fn fake_agent_is_debug_only() {
     assert!(Path::new("../scripts/dev/fake-agent-headless.mjs").is_file(), "가짜 작업자 스크립트");
 }
 
-/// 3-2a · D11 — 역할 지침 본문은 영속 · 보기 · 조정자 응답 · 감사에 싣지 않는다(길이만).
+/// 작업자 stdout 의 모델 답변 본문은 Run 파일 · 사람 보기 · 감사에 싣지 않는다.
 #[test]
 fn stdout_bodies_never_persisted() {
     let dir = scratch("stdout-data");

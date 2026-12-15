@@ -37,8 +37,9 @@
 
   const remoteAi = $derived(pane.kind === "ssh" ? paneAi(pane) : null);
   const chatAi = $derived(pane.kind === "chat" ? aiIconName(pane.chat?.cli ?? "") : null);
-  /** 일반 탭의 프로듀서(`/album`)는 쓰던 채팅 타일의 로고 그대로 — 프로듀서 표지는 머리줄의 헤드폰 하나다 */
+  /** 조정자가 탭을 대표하는 동안에도 실행 중인 워커의 상태는 진행 칸과 같은 막대로 표시한다. */
   const tileProducerAi = $derived(pane.kind === "producer" && pane.producer?.runId ? aiIconName(pane.producer.cli || "claude") : null);
+  const pulse = $derived(pane.kind === "producer" ? pulseOfRun(pane.producer?.runId) : null);
 
   const favicon = $derived(pane.kind === "web" ? paneFavicon(pane.id) : null);
 
@@ -78,6 +79,8 @@
   <AiGlyph name={chatAi} {size} />
 {:else if pane.kind === "chat"}
   <UiIcon name="ai" {size} />
+{:else if pulse === "playing" || pulse === "reviewing"}
+  <EqBars state={pulse} size={Math.max(10, size - 1)} />
 {:else if tileProducerAi}
   <AiGlyph name={tileProducerAi} {size} />
 {:else if pane.kind === "producer"}

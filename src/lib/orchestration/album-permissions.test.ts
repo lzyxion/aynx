@@ -12,7 +12,7 @@ const base = (): AlbumConfigView => ({
 
 describe("권한 패널 ↔ 서버 구성", () => {
   it("다섯 칸만 복사하고 서버 메타데이터·고정 칸 · 걷은 허용 명령 칸을 몸에서 뺀다", () => {
-    const server = { ...base(), name: "앨범", limits: { turnMinutes: 10 }, verify: { command: "npm test" } };
+    const server = { ...base(), name: "스웜", limits: { turnMinutes: 10 }, verify: { command: "npm test" } };
     // 서버 구성에 허용 명령이 남아 있어도(옛 Run) 화면은 싣지 않는다 — 보내지 않으면 서버가 비운다(좁힘)
     (server.members[0] as Record<string, unknown>).allowedCommands = ["cargo test"];
     const draft = albumPermissions(server);

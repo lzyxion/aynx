@@ -11,7 +11,7 @@
 //! - **훅 끔** — 저장소 안 훅은 AI 가 바꿀 수 있는 코드다. 사람의 [병합]도 같은 몸이라 사용자 훅이 돌지 않는다(알고 받은 한계 — 돌려야 하면 터미널에서).
 //! - **git 은 잠금 밖** · 한 앨범의 병합은 한 번에 하나(`Slot.merging`) — 겹친 실패가 다른 쪽의 병합을 `--abort` 하지 않게.
 //! - **실패는 되돌리고 정직하게**: 실패면 `MERGE_HEAD` 가 **우리가 넣던 머리일 때만** `git merge --abort`.
-//! - **자동 병합은 재시도하지 않는다**: 멈추면 까닭을 Run 칸 · 장부 · 사람 알림에 남기고 끝이다. 다시 하는 것은 사람의 [병합].
+//! - **공유 worktree 를 쓴 Run 은 사람이 병합한다.** 자동 병합은 재시도하지 않는다. 멈추면 까닭을 Run 칸 · 장부 · 사람 알림에 남긴다.
 //! - 장부 낱말(`integration_merged` · `integration_auto_merged` · `auto_merge_stopped`)은 깨움 허용 목록(`wake.rs`)에 없다 — 깨우지 않는다.
 //! - **에이전트 설정 파일**(어느 단계든 `.claude/` · `.codex/` · `.agents/` · `.agent/` · `_agents/` · `_agent/` 폴더 아래 · `.mcp.json` · `AGENTS.md` ·
 //!   `AGENTS.override.md` · `CLAUDE.md` · `CLAUDE.local.md` · `GEMINI.md` — [`agent_config_path`])을 앨범이 바꿨으면
@@ -354,6 +354,10 @@ pub(super) fn auto_merge_blocker(run: &Run, album: &AlbumConfig) -> Option<&'sta
     }
     if run.hold.is_some() {
         return Some("on-hold");
+    }
+    // 사람이 폴더를 먼저 지워도 공유했다는 사실은 Attempt 에 남는다.
+    if run.attempts.iter().any(|a| a.workspace == WorkspaceMode::Shared) {
+        return Some("shared-worktree");
     }
     if run.verify.as_ref().is_none_or(|v| v.command.is_empty()) {
         return Some("no-verify-command");

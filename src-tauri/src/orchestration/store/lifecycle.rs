@@ -84,10 +84,15 @@ impl Orchestration {
                 allowed_clis: None,
                 repo: s.repo,
                 worktree_dir: s.worktree_dir,
+                shared_worktree: None,
                 coordination_deadline_at: now + coordination,
                 execution_deadline_at: now + execution,
                 pause_reason: None,
                 seq: 0,
+                board_seq: 0,
+                board: Vec::new(),
+                pending_mentions: Vec::new(),
+                board_worker_wakes: 0,
                 tasks: Vec::new(),
                 attempts: Vec::new(),
                 reports: Vec::new(),
@@ -214,6 +219,7 @@ impl Orchestration {
             gen
         };
         self.audit("human_resumed", run_id, human_detail(gen, RunState::Running));
+        self.drain_pending_mentions(run_id);
         Ok(())
     }
 

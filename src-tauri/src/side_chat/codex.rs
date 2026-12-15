@@ -47,6 +47,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde_json::{json, Value};
 
+use crate::codex_mcp::{mcp_name_ok, push_external_mcp_args};
+pub(crate) use crate::codex_mcp::McpNames;
+
 use super::event::{
     cap, clip, commands_ev, effort_ok, goal_view, image_markdown, mcp_row_name, mcp_summary, model_ok, one_line, push_mcp_row, rewind_error, rewind_ev, semver3,
     slash_desc, slash_name_ok, str_of, task_id_ok, task_label, task_text, tier_ok, tiers_of, tile_input, uuid_ok, word_ok, BgTask, Cli, CompactPhase, Decision, Dropped, Ev,
@@ -248,33 +251,8 @@ pub(crate) struct Mcp<'a> {
     pub tools: &'a [&'a str],
 }
 
-/// `-c` 키 경로 조각 하나로 쓸 수 있는 이름.
-fn mcp_name_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
 pub(crate) fn mcp_server_names(config_toml: &str) -> McpNames {
-    let Ok(t) = config_toml.parse::<toml::Table>() else {
-        return McpNames::default();
-    };
-    let Some(servers) = t.get("mcp_servers").and_then(toml::Value::as_table) else {
-        return McpNames::default();
-    };
-    let mut out = McpNames::default();
-    for k in servers.keys() {
-        if mcp_name_ok(k) {
-            out.names.push(k.clone());
-        } else {
-            out.skipped += 1;
-        }
-    }
-    out
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(crate) struct McpNames {
-    pub names: Vec<String>,
-    pub skipped: usize,
+    crate::codex_mcp::try_mcp_server_names(config_toml).unwrap_or_default()
 }
 
 pub(crate) fn argv(o: &Opts<'_>) -> Result<Vec<String>, &'static str> {
@@ -313,19 +291,7 @@ pub(crate) fn argv(o: &Opts<'_>) -> Result<Vec<String>, &'static str> {
             a.extend(["-c".into(), format!("mcp_servers.{s}.tools.{t}.approval_mode='approve'")]);
         }
     }
-    // `prompt` 를 빼면 기본 `auto` 가 읽기 표시 도구를 묻지 않는다.
-    for x in o.external {
-        let n = x.name.as_str();
-        if !mcp_name_ok(n) || o.mcp_names.iter().any(|u| u == n) || Some(n) == ours || !crate::agent_mcp::launch_ok(x) {
-            continue;
-        }
-        for v in crate::agent_mcp::codex_overrides(x)
-            .into_iter()
-            .chain([format!("mcp_servers.{n}.enabled=true"), format!("mcp_servers.{n}.default_tools_approval_mode='prompt'")])
-        {
-            a.extend(["-c".into(), v]);
-        }
-    }
+    push_external_mcp_args(&mut a, o.external, ours, o.mcp_names);
     Ok(a)
 }
 

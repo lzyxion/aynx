@@ -10,7 +10,7 @@ use super::model::*;
 use super::roles::{self, AcceptGate, TurnRole};
 use super::store::{OrchError, Orchestration, Slot};
 use super::turn::Grade;
-use super::config::{RoleCli, RoleKind};
+use super::config::{self, RoleCli, RoleKind};
 use super::repo_identity::{IdentityError, RepoIdentity};
 
 /// 저장소 신원과 지금 프로필. 목록 읽기 실패도 빈 목록과 구별해 좁은 쪽으로 판정한다.
@@ -195,12 +195,55 @@ pub(crate) fn pick_role(run: &Run, inputs: &AlbumInputs, id: &str) -> Result<Tur
     })
 }
 
-pub(crate) fn role_for_turn(run: &Run, inputs: &AlbumInputs, attempt: &Attempt) -> Result<TurnRole, OrchError> {
+/// 임시 역할은 멤버의 등급 · 허용 명령을 빌리지 않는다. 앨범 전체에 적용되는 값은 매 턴 다시 읽는다.
+pub(crate) fn pick_adhoc_role(run: &Run, inputs: &AlbumInputs, adhoc: &AdhocRole, id: &str) -> Result<TurnRole, OrchError> {
     let album = gate(run, inputs)?;
+    let name = adhoc.name.trim();
+    let cli = match adhoc.cli {
+        WorkerCli::Claude => RoleCli::Claude,
+        WorkerCli::Codex => RoleCli::Codex,
+        WorkerCli::Agy => RoleCli::Agy,
+    };
+    if name.is_empty() || name.chars().count() > config::NAME_MAX || adhoc.name.chars().any(char::is_control) {
+        return Err(error(super::store::reason::ROLE_INVALID, "임시 역할 이름이 올바르지 않습니다"));
+    }
+    // 모델이 CLI 옵션으로 해석되지 않도록 조정자가 고른 값의 맨 앞에는 '-'를 허용하지 않는다.
+    if adhoc.model.as_deref().is_some_and(|m| m.starts_with('-') || !config::model_ok(m))
+        || adhoc.effort.as_deref().is_some_and(|e| !config::effort_ok(cli, e))
+        || adhoc.instructions.as_deref().is_some_and(|s| s.len() > config::INSTRUCTIONS_MAX || s.contains('\0'))
+    {
+        return Err(error(super::store::reason::ROLE_INVALID, "임시 역할의 모델 · 강도 · 지침이 올바르지 않습니다"));
+    }
+    let writer = adhoc.kind == AttemptKind::Write;
+    Ok(TurnRole {
+        id: id.into(),
+        name: name.into(),
+        kind: adhoc.kind,
+        cli: adhoc.cli,
+        grade: if writer { Grade::Edit } else { Grade::ReadOnly },
+        model: adhoc.model.clone().filter(|m| !m.is_empty()),
+        effort: adhoc.effort.clone().filter(|e| !e.is_empty()),
+        instructions: adhoc.instructions.clone().filter(|s| !s.trim().is_empty()),
+        allowed_commands: Vec::new(),
+        mode: album.mode,
+        remembered: if writer { super::worker_ask::settings_rules(&run.album_allows) } else { Vec::new() },
+        external_mcp: if writer { album.external_mcp.clone() } else { Vec::new() },
+    })
+}
+
+pub(crate) fn role_for_turn(run: &Run, inputs: &AlbumInputs, attempt: &Attempt) -> Result<TurnRole, OrchError> {
     let id = attempt
         .role_id
         .as_deref()
         .ok_or_else(|| error(super::store::reason::ROLE_REMOVED, "시도의 아티스트가 없습니다"))?;
+    if let Some(adhoc) = &attempt.adhoc_role {
+        let role = pick_adhoc_role(run, inputs, adhoc, id)?;
+        if attempt.kind != Some(adhoc.kind) || attempt.cli != adhoc.cli {
+            return Err(error(super::store::reason::ROLE_CHANGED, "임시 역할의 CLI 또는 종류가 달라졌습니다"));
+        }
+        return Ok(role);
+    }
+    let album = gate(run, inputs)?;
     let artist = inputs.artists.as_ref().ok().and_then(|a| a.iter().find(|a| a.id == id));
     if !album.members.iter().any(|m| m.artist == id) || artist.is_none() {
         return Err(error(
@@ -287,6 +330,9 @@ impl RunInputs {
     }
     pub(crate) fn pick_role(&self, run: &Run, id: &str) -> Result<TurnRole, OrchError> {
         pick_role(run, self.album(run)?, id)
+    }
+    pub(crate) fn pick_adhoc_role(&self, run: &Run, adhoc: &AdhocRole, id: &str) -> Result<TurnRole, OrchError> {
+        pick_adhoc_role(run, self.album(run)?, adhoc, id)
     }
     pub(crate) fn role_for_turn(&self, run: &Run, a: &Attempt) -> Result<TurnRole, OrchError> {
         role_for_turn(run, self.album(run)?, a)

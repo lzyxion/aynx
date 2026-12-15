@@ -432,9 +432,10 @@ struct WtRow {
     branch: Option<String>,
     exists: bool,
     in_use: bool,
+    shared: bool,
     integrated: bool,
-    /// 이 Run 이 통합한 보고 커밋 — 브랜치 판정의 재료.
-    integrated_report: Option<String>,
+    /// 보존 ref 가 속한 작업과 보고 커밋. 공유 자리에서는 `fill_git` 이 실제 브랜치 끝과 맞는 쌍만 남긴다.
+    integrated_reports: Vec<(String, String)>,
     dirty: Option<bool>,
     run_ended: bool,
     /// 미리 보기만 — [정리](브랜치도 지우기 켬)가 이 줄의 브랜치를 지울지(`branch_fates`). 창의 발 문구가 센다.
@@ -492,14 +493,13 @@ fn worktree_rows(slot: &Slot) -> Vec<WtRow> {
         let task = r.task(&a.task_id);
         let art = r.valid_artifact(&a.task_id).filter(|art| art.attempt_id == a.id);
         let integrated = art.is_some();
-        let integrated_report = art.filter(|art| art.integration_commit.is_some()).map(|art| art.commit_oid.clone());
+        let integrated_report = art.filter(|art| art.integration_commit.is_some()).map(|art| (a.task_id.clone(), art.commit_oid.clone()));
         let alive = attempt_alive(r.state, a);
         if let Some(row) = out.iter_mut().find(|x| super::worktree::wt_key(&x.path) == key) {
             row.in_use |= alive;
-            row.integrated |= integrated;
-            if integrated_report.is_some() {
-                row.integrated_report = integrated_report;
-            }
+            // 공유 폴더는 한 작업만 수락돼도 다른 작업의 결과가 남아 있을 수 있다. 자동 정리는 모두 수락된 뒤에만.
+            row.integrated = if row.shared { row.integrated && integrated } else { row.integrated || integrated };
+            row.integrated_reports.extend(integrated_report);
             continue;
         }
         out.push(WtRow {
@@ -511,8 +511,9 @@ fn worktree_rows(slot: &Slot) -> Vec<WtRow> {
             branch: a.branch.clone(),
             exists: false,
             in_use: alive,
+            shared: a.workspace == WorkspaceMode::Shared,
             integrated,
-            integrated_report,
+            integrated_reports: integrated_report.into_iter().collect(),
             dirty: None,
             run_ended: cleanable_state(r.state),
             branch_deletes: false,
@@ -527,6 +528,14 @@ fn fill_git(rows: &mut [WtRow]) {
         row.exists = Path::new(&row.path).is_dir();
         if !row.exists {
             continue;
+        }
+        if row.shared {
+            // 띄운 순서와 커밋 순서가 다를 수 있다. 보고 뒤에 다른 커밋이 붙은 폴더도 자동으로 지우지 않는다.
+            let head = wt::run_git(Path::new(&row.path), &["rev-parse", "--verify", "HEAD"], wt::GIT_TIMEOUT)
+                .ok()
+                .filter(|s| s.ok);
+            row.integrated_reports.retain(|(_, oid)| head.as_ref().is_some_and(|s| s.stdout.trim() == oid));
+            row.integrated &= !row.integrated_reports.is_empty();
         }
         row.dirty = wt::run_git(Path::new(&row.path), &["status", "--porcelain"], wt::GIT_TIMEOUT)
             .ok()
@@ -900,8 +909,8 @@ impl Orchestration {
         let mut asks: Vec<(usize, (String, Option<String>))> = Vec::new();
         for (i, row) in rows.iter().enumerate() {
             let Some(b) = row.branch.clone().filter(|_| row.exists) else { continue };
-            let preserved = row.integrated_report.as_ref().and_then(|oid| {
-                let held = hand.as_ref()?.read_ref(repo, &refs::accepted(&base, &row.task_id)).ok().flatten()?;
+            let preserved = row.integrated_reports.last().and_then(|(task_id, oid)| {
+                let held = hand.as_ref()?.read_ref(repo, &refs::accepted(&base, task_id)).ok().flatten()?;
                 (&held == oid).then_some(held)
             });
             asks.push((i, (b, preserved)));
@@ -1025,15 +1034,12 @@ impl Orchestration {
             };
             // 통합은 squash 라 작업자 브랜치는 통합 ref 의 조상이 될 수 없다 — 끝이 이 Run 이 통합한 보고 커밋이고 보존 ref 가 지키면 지운다.
             // 같은 정리에서 그 보존 ref 를 지우면 지킬 것이 없으니 남긴다.
-            let preserve_ref = refs::accepted(&refs::base_of(run_id, integ.as_ref().map_or("", |i| i.work_ref.as_str())), &row.task_id);
-            let preserve_dropped = ref_names.contains(&preserve_ref);
-            let preserved = match (&row.integrated_report, delete_branches && !preserve_dropped) {
-                (Some(oid), true) => self
-                    .integrator()
-                    .and_then(|git| git.read_ref(&repo, &preserve_ref).ok().flatten())
-                    .filter(|held| held == oid),
-                _ => None,
-            };
+            let base = refs::base_of(run_id, integ.as_ref().map_or("", |i| i.work_ref.as_str()));
+            let preserve = row.integrated_reports.last().map(|(task_id, oid)| (refs::accepted(&base, task_id), oid));
+            let preserve_dropped = preserve.as_ref().is_some_and(|(name, _)| ref_names.contains(name));
+            let preserved = preserve.filter(|_| delete_branches && !preserve_dropped).and_then(|(name, oid)| {
+                self.integrator()?.read_ref(&repo, &name).ok().flatten().filter(|held| held == oid)
+            });
             let rule = if delete_branches {
                 super::worktree::BranchRule::Lenient { preserved: preserved.as_deref() }
             } else {
@@ -1048,7 +1054,7 @@ impl Orchestration {
             self.end_worktree_claim(run_id, &key);
             match r {
                 Ok(mut removed) => {
-                    if removed.branch_kept == Some("unmerged") && preserve_dropped && row.integrated_report.is_some() {
+                    if removed.branch_kept == Some("unmerged") && preserve_dropped {
                         removed.branch_kept = Some("preserve-ref-removed");
                     }
                     done_wt.push(removed.to_json(&row.path))
@@ -1259,8 +1265,9 @@ mod tests {
             branch: None,
             exists: true,
             in_use: false,
+            shared: false,
             integrated: false,
-            integrated_report: None,
+            integrated_reports: Vec::new(),
             dirty: Some(false),
             run_ended,
             branch_deletes: false,

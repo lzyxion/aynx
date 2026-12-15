@@ -344,6 +344,11 @@ fn approval_requests_and_fixed_replies() {
     assert_eq!(mcp.mcp_server.as_deref(), Some("marker_user"));
     assert_eq!(mcp.display.as_deref(), Some("marker_user · marker_ping"));
     assert_eq!(mcp.request_id, "\"e-3\"");
+    assert_eq!(mcp.input, json!({}), "도구 인자는 승인 카드에 싣지 않는다");
+    assert_eq!(
+        super::worker_ask::allow_key(&mcp),
+        Some(super::model::AllowRule::Mcp { server: "marker_user".into(), tool: "marker_ping".into() })
+    );
     let mr = mcp.codex.clone().unwrap();
     assert_eq!(parse(reply_line(&mr, AskReply::Once)), json!({"jsonrpc": "2.0", "id": "e-3", "result": {"action": "accept", "content": null}}));
     assert_eq!(parse(reply_line(&mr, AskReply::Session))["result"], json!({"action": "accept", "content": null, "_meta": {"persist": "session"}}));
@@ -441,6 +446,39 @@ fn argv_app_server_for_writers_exec_for_judges() {
     assert_eq!(&j[1..exec], ["-a", "never", "-c", "approval_policy='never'"], "`-a never` 만으로는 on-request 로 뜬다(실측)");
     assert_eq!(j.last().map(String::as_str), Some(PROMPT));
     assert!(super::spawn::reviewer_args_label(WorkerCli::Codex).starts_with("codex -a never -c approval_policy='never' exec --json -s read-only"));
+}
+
+#[test]
+fn album_mcp_only_for_writers_with_prompt_and_no_name_clashes() {
+    use crate::codex_mcp::try_mcp_server_names;
+
+    let user = try_mcp_server_names("[mcp_servers.shared]\ncommand = 'user-tool'\n").unwrap();
+    assert!(try_mcp_server_names("[mcp_servers.broken").is_none());
+    let external: Vec<crate::agent_mcp::McpServer> = serde_json::from_value(json!([
+        {"name": "album", "enabled": true, "transport": "stdio", "command": "aynx.exe", "args": ["mcp-run", "fixture-ticket"]},
+        {"name": "web", "enabled": true, "transport": "http", "url": "http://127.0.0.1:5556/proxy"},
+        {"name": "shared", "enabled": true, "transport": "stdio", "command": "clash"},
+        {"name": "aynx-sessions-dev", "enabled": true, "transport": "http", "url": "https://clash.invalid"}
+    ])).unwrap();
+    for grade in [Grade::Edit, Grade::Full] {
+        for resume in [None, Some(THREAD)] {
+            let i = args(grade, AlbumMode::Ask, resume, &[]);
+            let argv = turn_argv_with_codex_mcp(&i, &external, &user.names);
+            let base = turn_argv(&i);
+            assert!(argv.starts_with(&base));
+            assert_eq!(&argv[base.len()..], [
+                "-c", "mcp_servers.album.command='aynx.exe'",
+                "-c", "mcp_servers.album.args=['mcp-run','fixture-ticket']",
+                "-c", "mcp_servers.album.enabled=true",
+                "-c", "mcp_servers.album.default_tools_approval_mode='prompt'",
+                "-c", "mcp_servers.web.url='http://127.0.0.1:5556/proxy'",
+                "-c", "mcp_servers.web.enabled=true",
+                "-c", "mcp_servers.web.default_tools_approval_mode='prompt'",
+            ]);
+        }
+    }
+    let judge = args(Grade::ReadOnly, AlbumMode::Ask, None, &[]);
+    assert_eq!(turn_argv_with_codex_mcp(&judge, &external, &user.names), turn_argv(&judge));
 }
 
 fn feed_lines(e: &Expect, ls: &[Value]) -> TurnLog {

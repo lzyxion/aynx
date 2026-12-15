@@ -214,6 +214,11 @@ fn first_instruction_starts_with_bracket() {
     let body = task_body(&sample_task("t", "g"));
     assert!(body.contains("You run headless") && body.contains("outcome blocked"));
     assert!(!body.contains("answered by a person"));
+    let review = reviewer_prompt("att-1", "task-1", "commit", None, "C:/review");
+    for prompt in [body.as_str(), &review, WORKER_FIXED_INSTRUCTIONS, REVIEWER_FIXED_INSTRUCTIONS] {
+        assert!(prompt.contains("read_board") && prompt.contains("post_board"));
+    }
+    assert!(body.contains(BOARD_INSTRUCTIONS) && review.contains(BOARD_INSTRUCTIONS));
 }
 
 /// 머리줄은 작업자 활동 · 턴 줄에 그대로 보인다 — 앱 언어를 따지지 않는 영어 고정(본문 · 깨움 머리글과 같다 · 2026-11-07).
@@ -279,6 +284,8 @@ fn spawn_does_not_append_user_agent_args() {
             "mcp__aynx-sessions-dev__get_task",
             "mcp__aynx-sessions-dev__commit_changes",
             "mcp__aynx-sessions-dev__report_done",
+            "mcp__aynx-sessions-dev__post_board",
+            "mcp__aynx-sessions-dev__read_board",
             "Read(//c/data/run/**)",
         ]
     );
@@ -299,7 +306,7 @@ fn spawn_does_not_append_user_agent_args() {
 
 #[test]
 fn first_instruction_passed_as_argv_not_shell_line() {
-    // 셸이 해석할 글자가 든 지시도 인자 하나로 **그대로** 간다(인용은 MSVC 표준 — 셸 줄을 짓지 않는다). 첫 턴 · resume 턴 모두.
+    // Codex 판정형은 셸이 해석할 글자가 든 지시도 인자 하나로 **그대로** 받는다(셸 줄을 짓지 않는다).
     let nasty = "[Aynx]\n\"quoted\" $env:PATH; & calc | !x %PATH% `n '; exit";
     let a = argv_for_grade(WorkerCli::Codex, Grade::ReadOnly, nasty);
     assert_eq!(a.last().unwrap(), nasty);
@@ -379,7 +386,8 @@ fn spawn_slot_reservation_is_atomic() {
     let h = harness();
     let run = start(&h.o);
     let c = coordinator(&h.o, &run);
-    let tasks: Vec<String> = (0..6).map(|i| task(&h.o, &c, &format!("t{i}"))).collect();
+    let slots = Limits::default().max_concurrent_workers as usize;
+    let tasks: Vec<String> = (0..2 * slots).map(|i| task(&h.o, &c, &format!("t{i}"))).collect();
     let mut threads = Vec::new();
     for (i, t) in tasks.iter().enumerate() {
         let (o, c, t) = (Arc::clone(&h.o), c.clone(), t.clone());
@@ -387,16 +395,16 @@ fn spawn_slot_reservation_is_atomic() {
     }
     let results: Vec<Result<Value, String>> = threads.into_iter().map(|t| t.join().unwrap()).collect();
     let ok = results.iter().filter(|r| r.is_ok()).count();
-    assert_eq!(ok, 3, "동시 3 — {results:?}");
+    assert_eq!(ok, slots, "동시 한도 — {results:?}");
     for r in results.iter().filter(|r| r.is_err()) {
         assert!(r.as_ref().unwrap_err().starts_with("worker-limit"), "{r:?}");
     }
-    assert_eq!(h.fake.jobs.lock().unwrap().len(), 3);
+    assert_eq!(h.fake.jobs.lock().unwrap().len(), slots);
     // 같은 requestId 는 처음 결과 — 두 번 띄우지 않는다.
     let first = results.iter().position(|r| r.is_ok()).unwrap();
     let again = spawn_req(&h.o, &c, &format!("s{first}"), &tasks[first]).unwrap();
     assert_eq!(&again, results[first].as_ref().unwrap());
-    assert_eq!(h.fake.jobs.lock().unwrap().len(), 3);
+    assert_eq!(h.fake.jobs.lock().unwrap().len(), slots);
     // 띄운 일 — 턴 자원 열쇠 · Claude 대화 id · 첫 턴의 작업자 토큰(그 Attempt 로 풀린다) · 역할(표에서) · Task 는 active.
     let jobs = h.fake.jobs.lock().unwrap();
     let j = &jobs[0];
@@ -418,9 +426,9 @@ fn spawn_slot_reservation_is_atomic() {
     // 같은 Task 에 열린 작업자가 있으면 `task-busy`.
     assert_eq!(code(spawn_req(&h.o, &c, "again", &j.task.id)), "task-busy");
     // 옛 `cli` 인자 · 모르는 역할.
-    let t6 = task(&h.o, &c, "t6");
-    assert_eq!(code(call(&h.o, &c, "spawn_worker", json!({ "requestId": "cx", "taskId": t6, "cli": "codex" }))), "bad-args");
-    assert_eq!(code(call(&h.o, &c, "spawn_worker", json!({ "requestId": "cy", "taskId": t6, "role": "r-deadbeef" }))), "unknown-role");
+    let extra = task(&h.o, &c, "extra");
+    assert_eq!(code(call(&h.o, &c, "spawn_worker", json!({ "requestId": "cx", "taskId": extra, "cli": "codex" }))), "bad-args");
+    assert_eq!(code(call(&h.o, &c, "spawn_worker", json!({ "requestId": "cy", "taskId": extra, "role": "r-deadbeef" }))), "unknown-role");
 }
 
 #[test]

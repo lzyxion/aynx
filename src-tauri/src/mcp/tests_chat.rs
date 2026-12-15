@@ -66,7 +66,7 @@ fn producer_tools_list() {
     let on = Caller::Producer { chat: "pc-tl-on".into(), proc: p_on };
     let l_off = names(&off);
     let l_on = names(&on);
-    for t in crate::chat_token::READ_TOOLS.iter().chain(["adopt_run", "get_run", "wait_run", "spawn_worker", "complete_run"].iter()) {
+    for t in crate::chat_token::READ_TOOLS.iter().chain(["adopt_run", "get_run", "wait_run", "spawn_worker", "complete_run", "post_board", "read_board"].iter()) {
         assert!(l_off.iter().any(|n| n == t) && l_on.iter().any(|n| n == t), "{t}");
     }
     for t in ["create_execution_plan", "request_execution", "get_operation", "wait_for_operation", "get_operation_results", "get_auto_approval_policy"] {
@@ -74,7 +74,7 @@ fn producer_tools_list() {
         assert!(l_on.iter().any(|n| n == t), "켜짐이면 목록에: {t}");
     }
     let init = rpc(&off, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
-    assert!(init["result"]["instructions"].as_str().unwrap().contains("album is already open"), "사람이 연 앨범 안내");
+    assert!(init["result"]["instructions"].as_str().unwrap().contains("swarm is already open"), "사람이 연 스웜 안내");
     // 호출마다 지금 값 — 목록에 있어도 꺼졌으면 거절, 켜졌으면 기존 관문으로.
     super::rpc::PLAN_TOOLS_NOW_FOR_TEST.with(|c| c.set(Some(false)));
     let (err, text) = call(&on, "get_auto_approval_policy", json!({}));
@@ -88,6 +88,71 @@ fn producer_tools_list() {
     assert!(!err);
     crate::chat_token::revoke("pc-tl-off", p_off);
     crate::chat_token::revoke("pc-tl-on", p_on);
+}
+
+#[test]
+fn board_tools_require_album_roles_even_when_called_by_name() {
+    for caller in [
+        Caller::Global,
+        Caller::Tile { stream: "tile-board".into() },
+        Caller::ChatTile { chat: "ct-board".into(), proc: crate::server::chat_proc::ProcId::next() },
+        Caller::SideChat { chat: "sc-board".into() },
+    ] {
+        let list = rpc(&caller, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+        let tools = list["result"]["tools"].as_array().unwrap();
+        let init = rpc(&caller, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }));
+        for name in ["post_board", "read_board"] {
+            assert!(!tools.iter().any(|t| t["name"] == name), "{caller:?} {name}");
+            assert!(!init["result"]["instructions"].as_str().unwrap().contains(name), "{caller:?} {name}");
+            let mut args = json!({"runId":"run-board", "gen":1});
+            if name == "post_board" {
+                args["requestId"] = json!("p");
+                args["body"] = json!("@all hello");
+            }
+            let (err, text) = call(&caller, name, args);
+            let refusal = if matches!(caller, Caller::Global) { "not-a-tile" } else { "Unknown tool" };
+            assert!(err && text.starts_with(refusal), "{caller:?} {name}: {text}");
+        }
+    }
+}
+
+#[test]
+fn board_schemas_use_the_authenticated_role() {
+    for caller in [
+        Caller::Producer { chat: "pc-board".into(), proc: crate::server::chat_proc::ProcId::next() },
+        Caller::Worker { run_id: "run-board".into(), gen: 1, attempt_id: "att-w".into() },
+        Caller::Reviewer { run_id: "run-board".into(), gen: 1, attempt_id: "att-r".into() },
+    ] {
+        let producer = matches!(caller, Caller::Producer { .. });
+        let list = rpc(&caller, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+        let tools = list["result"]["tools"].as_array().unwrap();
+        let init = rpc(&caller, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }));
+        let instructions = init["result"]["instructions"].as_str().unwrap();
+        for name in ["post_board", "read_board"] {
+            assert!(instructions.contains(name), "{caller:?} {name}");
+            let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+            assert!(tool.get("annotations").is_none());
+            let schema = &tool["inputSchema"];
+            let props = schema["properties"].as_object().unwrap();
+            assert_eq!(schema["additionalProperties"], false);
+            let mut required = if producer { vec!["runId", "gen"] } else { vec![] };
+            for key in ["runId", "gen"] {
+                assert_eq!(props.contains_key(key), producer, "{caller:?} {name} {key}");
+            }
+            assert!(!props.contains_key("author"));
+            if name == "post_board" {
+                required.extend(["requestId", "body"]);
+                assert_eq!(props["kind"]["enum"], json!(["note", "question", "decision", "handoff", "status"]));
+                assert_eq!(props["mentions"]["items"]["type"], "string");
+                assert_eq!(props["replyTo"]["type"], "string");
+            } else {
+                assert_eq!(props["afterSeq"]["type"], "integer");
+                assert_eq!(props["limit"]["type"], "integer");
+                assert_eq!(props["onlyMentionsForMe"]["type"], "boolean");
+            }
+            assert_eq!(schema.get("required").cloned().unwrap_or_else(|| json!([])), json!(required));
+        }
+    }
 }
 
 /// `readOnlyHint` 는 진짜 `tools/list` 경로(채팅 타일 · 사이드 채팅 · 전역 · 타일 · 프로듀서)에서 세션 읽기 일곱에만 — 작업안 · DB ·

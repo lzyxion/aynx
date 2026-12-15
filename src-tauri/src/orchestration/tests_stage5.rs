@@ -252,6 +252,11 @@ fn fake_reviewer_flow_pass() {
     // 같은 requestId 는 처음 결과 · 다른 요청은 already-reported.
     assert_eq!(verdict(&h.o, &r, "v1", "pass").unwrap(), v);
     assert_eq!(code(verdict(&h.o, &r, "v2", "changes-requested")), "already-reported");
+    let d = detail(&h.o, &run);
+    assert_eq!(d["latestSeq"], v["latestSeq"]);
+    assert_eq!(d["board"].as_array().unwrap().len(), 2);
+    assert_eq!(d["board"][1]["meta"], json!({"event":"report_review", "outcome":"pass"}));
+    assert!(!d["board"].to_string().contains("off by one"));
     // (3차 2단계) 보고 뒤 자동 종료를 걸지 않는다 — 헤드리스 검토자는 턴(= 프로세스)이 끝나면 끝이다(턴 시한이 받친다).
     assert!(detail(&h.o, &run).get("autoStop").is_none());
     exit(&h.o, &run, &att);
@@ -460,13 +465,17 @@ fn review_invalidated_on_reject_and_late_old_review_does_not_override() {
     // 늦게 끝난 옛 검토 A(옛 보고 대상)가 이제 pass 를 내도 새 보고의 판정을 덮지 않는다.
     let late = verdict(&h.o, &ra, "late2", "pass").unwrap();
     assert_eq!(late["state"], "stale");
+    let d = detail(&h.o, &run);
+    let reviews: Vec<_> = d["board"].as_array().unwrap().iter().filter(|m| m["meta"]["event"] == "report_review").collect();
+    assert_eq!(reviews.len(), 1, "효력이 없는 판정은 공용 보드에 올리지 않는다");
+    assert_eq!(reviews[0]["meta"]["outcome"], "changes-requested");
     let rs = review_state(&h.o, &run, &t);
     assert_eq!(rs["state"], "changes-requested");
     assert_eq!(rs["attemptId"], b.as_str());
 }
 
 /// E2E 10-16 #7b — 끝난 `current` 판정도 그 보고가 더는 Task 의 현재 보고가 아니면(새 Attempt 의 보고) 보기에서 `stale` —
-/// 보드(`run_detail`) · 조정자 `get_run` · `reviewState`(requireReview 관문) 가 같은 규칙. 현재 보고의 판정은 `current` 그대로.
+/// 진행 칸(`run_detail`) · 조정자 `get_run` · `reviewState`(requireReview 관문) 가 같은 규칙. 현재 보고의 판정은 `current` 그대로.
 #[test]
 fn finished_verdict_on_replaced_report_reads_stale() {
     let h = harness();
@@ -735,7 +744,7 @@ fn reviewer_argv_fixed_claude() {
         "--verbose",
         "--session-id",
         "11111111-2222-4333-8444-555555555555",
-        // 설정 출처 통제 B(2-3a — 사용자 · 프로젝트 설정 · 훅 · 플러그인이 안 실린다) + 읽기 도구만.
+        // 설정 출처 통제 B(2-3a — 사용자 · 프로젝트 설정 · 훅 · 플러그인이 안 실린다) + 내장 도구는 읽기만.
         "--setting-sources",
         "",
         "--tools",
@@ -755,6 +764,8 @@ fn reviewer_argv_fixed_claude() {
         "mcp__aynx-sessions-dev__get_task",
         "mcp__aynx-sessions-dev__get_diff",
         "mcp__aynx-sessions-dev__report_review",
+        "mcp__aynx-sessions-dev__post_board",
+        "mcp__aynx-sessions-dev__read_board",
         "--",
         "[Aynx · reviewer att-1 · Task task-1]\nreview",
     ];
@@ -802,6 +813,10 @@ fn reviewer_argv_fixed_codex() {
         "mcp_servers.aynx-sessions-dev.tools.get_diff.approval_mode='approve'",
         "-c",
         "mcp_servers.aynx-sessions-dev.tools.report_review.approval_mode='approve'",
+        "-c",
+        "mcp_servers.aynx-sessions-dev.tools.post_board.approval_mode='approve'",
+        "-c",
+        "mcp_servers.aynx-sessions-dev.tools.read_board.approval_mode='approve'",
         "-C",
         "C:/data/orchestration/run-1/review-bbbbbbbb",
         "--",

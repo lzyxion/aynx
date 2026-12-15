@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 60;
+pub(crate) const PROTOCOL_MAX: u32 = 61;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -177,6 +177,9 @@ pub(crate) const TMUX_SWITCH_PROTOCOL: u32 = 59;
 /// 채팅 타일 셸 작업의 출력 꼬리 op `chat_tile_task_output` · 작업 · 목록 줄의 `command`. 옛 서버는 그 op 를 모른다 — 낮으면 GUI 프록시가
 /// `[server-outdated]` 로 답한다(`command` 는 없으면 화면이 설명으로 대신한다).
 pub(crate) const CHAT_TILE_TASK_OUTPUT_PROTOCOL: u32 = 60;
+
+/// 앨범 공용 보드와 사람 글쓰기 op. 옛 서버에는 글쓰기를 보내지 않는다.
+pub(crate) const ALBUM_BOARD_PROTOCOL: u32 = 61;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -367,6 +370,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "orchestration_archive_list" => Some(Grade::Read),
         "orchestration_archive" | "orchestration_restore" | "orchestration_delete_archived" => Some(Grade::Write),
         "orchestration_review_task" => Some(Grade::Write),
+        "orchestration_board_post" => Some(Grade::Write),
         "orchestration_worker_activity" | "orchestration_worker_transcript" => Some(Grade::Read),
         "orchestration_notices" => Some(Grade::Read),
         "orchestration_notices_ack" => Some(Grade::Write),

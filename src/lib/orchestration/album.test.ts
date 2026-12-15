@@ -1,5 +1,5 @@
-// 오케스트레이션 탭 ② 앨범 판의 순수 층(`model/album.ts`) — 트랙 글리프 · 지금 곡 · 사람 필요 사유 순서 · 참여 아티스트 ·
-// 프로듀서 끝남 알림 문구(이미 멈춘 앨범) — 노트 2026-10-29-orchestration-player-tab 3-2 · 8절 단계 2.
+// 오케스트레이션 탭 ② 스웜 판의 순수 층(`model/album.ts`) — 작업 글리프 · 현재 작업 · 사람 필요 사유 순서 · 참여 워커 ·
+// 조정자 끝남 알림 문구(이미 멈춘 스웜) — 노트 2026-10-29-orchestration-player-tab 3-2 · 8절 단계 2.
 import { describe, expect, it } from "vitest";
 import { translate } from "$lib/i18n/dict";
 import type { Key } from "$lib/i18n/keys";
@@ -35,7 +35,7 @@ function att(id: string, taskId: string, extra: Partial<AttemptView> = {}): Atte
 function run(tasks: TaskView[], attempts: AttemptView[], extra: Partial<RunDetail> = {}): RunDetail {
   return {
     runId: "r",
-    name: "앨범",
+    name: "스웜",
     state: "running",
     gen: 1,
     createdAt: 0,
@@ -68,7 +68,7 @@ function run(tasks: TaskView[], attempts: AttemptView[], extra: Partial<RunDetai
 
 const awaiting = (taskId: string): IntegrationJobView => ({ jobId: "j", taskId, phase: "awaiting-approval", startedAt: 0, candidate: "c", old: "o" });
 
-describe("트랙 글리프", () => {
+describe("작업 글리프", () => {
   it("쓰기형 턴이 돌면 이퀄라이저 · 판정형만 돌면 보라 · 쉬면 번호", () => {
     const d = run(
       [task("a"), task("b", "reported"), task("c", "todo")],
@@ -104,7 +104,7 @@ describe("트랙 글리프", () => {
   });
 });
 
-describe("트랙 줄", () => {
+describe("작업 줄", () => {
   it("번호는 Task 순서 그대로 · 관문 단추 · 진행 단계 · 시간", () => {
     const d = run(
       [task("a"), task("b"), task("c", "accepted"), task("d", "reported")],
@@ -136,7 +136,7 @@ describe("트랙 줄", () => {
   });
 });
 
-describe("지금 곡", () => {
+describe("현재 작업", () => {
   it("도는 쓰기형 중 마지막으로 시작한 턴 · 없으면 판정형 · 없으면 null", () => {
     const d = run(
       [task("a"), task("b")],
@@ -154,7 +154,7 @@ describe("지금 곡", () => {
 });
 
 describe("사람 필요", () => {
-  it("앨범 단위(보류 → 프로듀서 없음) 먼저, 그다음 트랙 순서", () => {
+  it("스웜 단위(보류 → 조정자 없음) 먼저, 그다음 작업 순서", () => {
     const d = run(
       [task("a"), task("b"), task("c", "reported")],
       [att("w1", "b", { blocked: { need: "x", at: 0 } }), att("w2", "c", { state: "reported" })],
@@ -175,13 +175,13 @@ describe("사람 필요", () => {
     expect(needsHuman(held).some((n) => n.kind === "no-producer")).toBe(false);
   });
 
-  it("끝난 앨범은 없음 · orphaned 는 기록만 하나", () => {
+  it("끝난 스웜은 없음 · orphaned 는 기록만 하나", () => {
     expect(needsHuman(run([task("a")], [att("w", "a", { blocked: { need: "x", at: 0 } })], { state: "done" }))).toEqual([]);
     expect(needsHuman(run([task("a")], [], { state: "orphaned" }))).toEqual([{ kind: "orphaned", taskId: null }]);
   });
 });
 
-describe("참여 아티스트", () => {
+describe("참여 워커", () => {
   it("Attempt 의 CLI 마다 역할(등장 순서 · 겹침 없음), 없으면 라인업", () => {
     const d = run(
       [task("a")],
@@ -201,9 +201,9 @@ describe("참여 아티스트", () => {
   });
 });
 
-describe("프로듀서 끝남 알림", () => {
-  it("이미 멈춘 앨범이면 '이미 멈춰 있었다' 문구", () => {
-    const base = { kind: "coordinator-exited", runName: "앨범", taskTitle: null, attemptId: null };
+describe("조정자 끝남 알림", () => {
+  it("이미 멈춘 스웜이면 '이미 멈춰 있었다' 문구", () => {
+    const base = { kind: "coordinator-exited", runName: "스웜", taskTitle: null, attemptId: null };
     expect(noticeText(base, tr)).toContain("멈췄습니다");
     const paused = noticeText({ ...base, detail: "already-paused" }, tr);
     expect(paused).toContain("이미 멈춰");

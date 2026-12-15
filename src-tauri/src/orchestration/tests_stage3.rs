@@ -240,6 +240,8 @@ fn reported(o: &Orchestration, run: &str, task: &str, base: &str, commit: &str) 
         kind: None,
         role_id: None,
         role_name: None,
+        workspace: Default::default(),
+        adhoc_role: None,
         blocked: None,
         conversation_broken: false,
         stop_requested: false,
@@ -391,6 +393,12 @@ fn same_line_conflict_records_structure() {
     assert_eq!(rev(&r, &refs::conflict(&refs::new_base(&run), &b)).as_deref(), Some(cc.as_str()));
     assert!(show(&r, &format!("{cc}:f.txt")).contains("<<<<<<<"));
     assert_eq!(last_job(&h.o, &run).phase, JobPhase::Conflict);
+    let board = run_of(&h.o, &run).board;
+    assert_eq!(board[0].meta, Some(json!({"event":"integration", "outcome":"integrated"})));
+    assert_eq!(board[0].task_id.as_deref(), Some(a.as_str()));
+    assert_eq!(board[1].meta, Some(json!({"event":"integration", "outcome":"conflict"})));
+    assert_eq!(board[1].task_id.as_deref(), Some(b.as_str()));
+    assert!(!serde_json::to_string(&board).unwrap().contains("f.txt"));
     // 충돌한 Task 는 반려로도 나간다(해결 Attempt 는 `tests_stage3b`) → 그 뒤 통합 머리에서 새로.
     let v = task_of(&h.o, &run, &b).version;
     call(&h.o, &c, "update_task", json!({ "requestId": "rej", "taskId": b, "version": v, "state": "rejected" })).unwrap();

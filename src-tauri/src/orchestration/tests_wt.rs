@@ -116,6 +116,8 @@ fn put_attempt(e: &Env, task: &str, state: AttemptState, path: &str, branch: &st
         kind: None,
         role_id: None,
         role_name: None,
+        workspace: Default::default(),
+        adhoc_role: None,
         blocked: None,
         conversation_broken: false,
         stop_requested: false,

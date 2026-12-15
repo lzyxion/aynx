@@ -91,6 +91,8 @@ fn attempt(h: &H, run: &str, task_id: &str) -> String {
         kind: Some(AttemptKind::Write),
         role_id: None,
         role_name: None,
+        workspace: Default::default(),
+        adhoc_role: None,
         blocked: None,
         conversation_broken: false,
         stop_requested: false,
@@ -134,7 +136,7 @@ fn wake_text_takes_no_free_text() {
         let body = &code[at..at + code[at..].find("\n}").unwrap()];
         assert!(!body.contains("String") && !body.contains("&str") && !body.contains("Value"), "{name}: {body}");
     }
-    for id in ["RunId", "TaskId", "AttemptId"] {
+    for id in ["RunId", "TaskId", "AttemptId", "MsgId"] {
         assert!(code.contains(&format!("pub(crate) struct {id}(String);")), "{id} 칸은 숨긴다");
     }
     assert!(!code.contains("impl From<"), "문자열에서 id 를 만드는 길이 없다");
@@ -157,6 +159,41 @@ fn wake_text_takes_no_free_text() {
     assert!(!text.contains("IGNORE") && !text.contains("rm -rf"), "{text}");
     assert!(text.starts_with(PREFIX) && text.contains(&t) && text.contains(&run), "{text}");
     assert!(text.chars().all(|c| c.is_ascii() || c == '—'), "{text}");
+}
+
+#[test]
+fn board_mentions_wake_with_distinct_checked_ids_only() {
+    let h = harness("w-board");
+    let (_, run) = album(&h, "board");
+    let from = run_of(&h, &run).seq;
+    let mut ids = Vec::new();
+    for body in ["@producer SECRET-FIRST", "@producer SECRET-SECOND"] {
+        let posted = h.o.human_board_post(&run, &json!({ "body": body })).unwrap();
+        ids.push(posted["message"]["id"].as_str().unwrap().to_string());
+    }
+    let mut r = run_of(&h, &run);
+    let note = WakeNote::build(&r, from, r.seq).unwrap();
+    let text = wake_text(&note);
+    assert!(text.contains("read_board") && text.contains("post_board"));
+    assert!(!text.contains("SECRET") && !note.view().to_string().contains("SECRET"));
+    assert_eq!(note.items.len(), ids.len());
+    for (i, id) in ids.iter().enumerate() {
+        assert!(text.contains(id));
+        assert_eq!(note.items[i].what, WakeKind::BoardMention);
+        assert_eq!(note.view()["items"][i]["what"], "board-mention");
+        assert_eq!(note.view()["items"][i]["msgId"], id.as_str());
+    }
+    for actor in [Actor::Worker, Actor::Reviewer, Actor::Coordinator, Actor::Server] {
+        r.bump(0, actor, "board_mention", Some(&ids[0]), "producer");
+        assert_eq!(classify(&r, r.log.last().unwrap()).is_some(), matches!(actor, Actor::Worker | Actor::Reviewer));
+    }
+    let other = new_id("msg").unwrap();
+    let malformed = format!("{} SECRET", ids[1]);
+    r.board[1].id = malformed.clone();
+    for bad in [other, malformed] {
+        r.bump(0, Actor::Human, "board_mention", Some(&bad), "producer");
+        assert!(classify(&r, r.log.last().unwrap()).is_none());
+    }
 }
 
 /// 시험 `wake_reopened_task_says_give_it_again`(12-14 실기 8 흠 A) — 사람이 다시 연 트랙은 "다시 맡겨라" 문장으로 깨운다. 취소와 다시 열기가 한
@@ -219,6 +256,7 @@ fn wake_only_from_ledger() {
         (Worker, "worker_reported", "success", Some(&a), ReportedSuccess),
         (Worker, "worker_reported", "failure", Some(&a), ReportedFailure),
         (Worker, "worker_blocked", "blocked", Some(&a), Blocked),
+        (Server, "worker_awaiting_approval", "waiting", Some(&a), WorkerAwaitingApproval),
         (Server, "worker_idle", "idle", Some(&a), IdleNoReport),
         (Server, "spawn_failed", "spawn-error", Some(&a), SpawnFailed),
         (Server, "turn_ended", "timeout", Some(&a), TurnTimeout),
@@ -244,6 +282,10 @@ fn wake_only_from_ledger() {
         (Reviewer, "reviewer_reported", "stale", Some(&a)),
         (Server, "turn_ended", "ok", Some(&a)),
         (Server, "verify_finished", "pass", Some(&t)),
+        (Server, "worker_awaiting_approval", "waiting", Some(&t)),
+        (Server, "worker_awaiting_approval", "done", Some(&a)),
+        (Worker, "worker_awaiting_approval", "waiting", Some(&a)),
+        (Human, "worker_approval_decided", "once", Some(&a)),
         (Coordinator, "task_created", "todo", Some(&t)),
         (Coordinator, "task_updated", "active", Some(&t)),
         (Coordinator, "task_accepted", "coordinator", Some(&t)),

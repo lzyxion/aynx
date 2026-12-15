@@ -48,6 +48,7 @@ import { toggleChatDock } from "$lib/app/chat-dock.svelte.js";
 import { closeSessionSheet, sessionSheetOpen, toggleSessionSheet } from "$lib/app/session-sheet.svelte.js";
 import { togglePlans } from "$lib/app/plans.svelte.js";
 import { openLeftoverCleanup } from "$lib/app/leftover-cleanup.svelte.js";
+import { startSwarmFromPalette } from "$lib/app/album-tile.svelte.js";
 import { closeCoverView, coverViewOpen } from "$lib/app/usage-view.svelte.js";
 import { closeConversationView, conversationViewOpen } from "$lib/app/conversation-viewer.svelte.js";
 import {
@@ -316,6 +317,9 @@ export function runAction(action: string): void {
       break;
     case "branch-graph":
       openBranchGraphHere();
+      break;
+    case "swarm-start":
+      void startSwarmFromPalette();
       break;
     case "album-leftover-cleanup":
       void openLeftoverCleanup();

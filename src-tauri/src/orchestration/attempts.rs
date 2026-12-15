@@ -1,5 +1,5 @@
 //! Attempt 의 수명 — 조정자의 `spawn_worker` · `stop_worker`, 사람의 [중단], 서버 손이 알려 오는 턴의 단계, 종료 미확인 다시 보기,
-//! 서버 재시작 뒤 잔존 자원. 이어지는 턴(`send_prompt`)은 `resume.rs`.
+//! 서버 재시작 뒤 잔존 자원. 이어지는 턴(`send_prompt` · 보드 멘션)은 `resume.rs`.
 //!
 //! 불변식:
 //! - **작업자 · 해결자 · 검토자는 헤드리스 턴이다** — 한 턴 = 셸 없는 CLI 프로세스 하나(파이프 · 생성 시 Job · `SPAWN_LOCK` 아래).
@@ -12,9 +12,8 @@
 //!   아니면 `idle`(비종결). 판정형은 한 턴 — 판정이 있으면 `reported` · 없으면 `exited`. 트리 종료를 확인하지 못하면 `stop-unconfirmed`
 //!   (산 것으로 센다). `stopped` 는 **트리 종료가 확인된 뒤에만**(`stopped_only_after_tree_exit`). `idle` 은 닫는 사건에서 곧바로 닫힌다.
 //! - **작업자 토큰은 턴 단위** — 턴을 띄울 때 뽑고 그 턴의 트리 종료가 확인될 때 거둔다(`idle` 에는 산 토큰이 없다 · 생성 실패면 곧바로).
-//! - 서버는 작업자에게 키를 보내지 않는다. 지시는 첫 지시 · resume 턴의 지시뿐이다 — 판정형은 실행 인자(stdin = NUL),
-//!   쓰기형은 stdin 파이프(Claude 첫 user 줄 · Codex app-server `turn/start`)이고 그 stdin 에는 앱이 지은 제어 · 승인 답 줄만 더 든다
-//!   (`server::workers` · `worker_ask` · `codex_app`).
+//! - 서버는 작업자에게 키를 보내지 않는다. Claude · Codex 판정형은 지시를 실행 인자로 받는다(stdin = NUL).
+//!   쓰기형과 agy 판정형은 앱이 지은 stdin 줄로 받는다(Claude 첫 user 줄 · Codex `turn/start` · agy `session/prompt`).
 
 use std::path::Path;
 
@@ -24,7 +23,7 @@ use super::model::*;
 use super::spawn::{self, Base, LaunchJob, TurnPlan};
 use super::store::reason;
 use super::store::{revoke_run, revoke_worker, settle_stopping, state_error, writable, Binding, OrchError, Orchestration, Slot};
-use super::tools::{arg, bad, coordinator_slot, opt_text, request_id};
+use super::tools::{bad, coordinator_slot, opt_text, request_id};
 use crate::audit::OrchestrationAudit;
 
 /// 서버 손에 돌려주는 판정 — 프로세스가 섰는데 그사이 중단됐으면 곧바로 회수한다.
@@ -73,6 +72,7 @@ pub(super) fn mark_stopping(slot: &mut Slot, attempt_id: &str, now: u64, actor: 
     let Some(a) = slot.run.attempts.iter_mut().find(|a| a.id == attempt_id) else {
         return false;
     };
+    slot.run.pending_mentions.retain(|m| m.attempt_id != attempt_id);
     if !a.turn_may_live() || matches!(a.state, AttemptState::Stopping | AttemptState::StopUnconfirmed) {
         if a.turn_may_live() {
             a.stop_requested = true;
@@ -97,6 +97,7 @@ pub(super) fn close_idle(slot: &mut Slot, attempt_id: &str, now: u64, actor: Act
     a.state = AttemptState::Stopped;
     a.stop_requested = true;
     a.ended_at = Some(now);
+    slot.run.pending_mentions.retain(|m| m.attempt_id != attempt_id);
     slot.run.bump(now, actor, "worker_closed", Some(attempt_id), AttemptState::Stopped.as_str());
     true
 }
@@ -219,37 +220,95 @@ fn attempt_audit(gen: u32, actor: Actor, a: &Attempt) -> OrchestrationAudit {
     }
 }
 
-/// 영속 파일 · 보드에 싣는다 — 제어 문자 · 긴 글을 걷는다.
+/// 영속 파일 · 진행 칸에 싣는다 — 제어 문자 · 긴 글을 걷는다.
 fn short_reason(s: &str) -> String {
     let one: String = s.chars().filter(|c| !c.is_control()).collect();
     one.chars().take(240).collect()
 }
 
+/// 첫 판정은 쓰기형 · 판정형을 가르는 데만 쓴다. 예약 잠금 안에서 같은 선택으로 권한을 다시 판정한다.
+pub(super) struct SpawnRole {
+    pub attempt_id: String,
+    id: String,
+    pub adhoc: Option<AdhocRole>,
+    pub workspace: WorkspaceMode,
+}
+
+impl SpawnRole {
+    fn parse(args: Option<&Value>, run: &Run) -> Result<Self, OrchError> {
+        let get = |key: &str| args.and_then(|a| a.get(key));
+        let invalid = || OrchError::new(reason::BAD_ARGS, "pass either a role id from get_run or an adhoc profile with a name");
+        if get("cli").is_some() {
+            return Err(OrchError::new(reason::BAD_ARGS, "cli is only valid inside adhoc"));
+        }
+        let attempt_id = new_id("att").ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?;
+        let (id, adhoc) = match (get("role"), get("adhoc")) {
+            (Some(Value::String(id)), None) => {
+                let id = id.trim();
+                if id.len() > 64 || matches!(id, "" | "worker" | "reviewer") {
+                    return Err(invalid());
+                }
+                (id.to_owned(), None)
+            }
+            (None, Some(Value::Object(fields))) => {
+                if fields.values().any(|v| !v.is_string()) {
+                    return Err(invalid());
+                }
+                let mut profile = fields.clone();
+                profile.entry("kind").or_insert_with(|| json!("write"));
+                profile.entry("cli").or_insert_with(|| {
+                    json!(run.origin.producer_config.as_ref().map_or("claude", |p| p.cli.as_str()))
+                });
+                let mut adhoc: AdhocRole = serde_json::from_value(Value::Object(profile)).map_err(|_| invalid())?;
+                // 줄바꿈 같은 제어 문자는 양 끝에서도 역할 검사에 걸려야 한다.
+                adhoc.name = adhoc.name.trim_matches(|c: char| c.is_whitespace() && !c.is_control()).to_owned();
+                (format!("adhoc-{}", &attempt_id[4..12]), Some(adhoc))
+            }
+            _ => return Err(invalid()),
+        };
+        let workspace = get("workspace")
+            .map(|v| serde_json::from_value::<WorkspaceMode>(v.clone()))
+            .transpose()
+            .map_err(|_| bad("workspace must be isolated or shared"))?
+            .unwrap_or_default();
+        Ok(Self { attempt_id, id, adhoc, workspace })
+    }
+
+    pub(super) fn pick(&self, lookup: &super::album::RunInputs, run: &Run) -> Result<super::roles::TurnRole, OrchError> {
+        match &self.adhoc {
+            Some(adhoc) => lookup.pick_adhoc_role(run, adhoc, &self.id),
+            None => lookup.pick_role(run, &self.id),
+        }
+    }
+}
+
 impl Orchestration {
-    /// 옛 `cli` 인자는 `bad-args` — 조용히 무시하지 않는다.
     pub(super) fn spawn_worker(&self, run_id: &str, gen: u32, args: Option<&Value>) -> Result<Value, OrchError> {
-        if arg(args, "cli").is_some() {
-            return Err(OrchError::new(
-                reason::BAD_ARGS,
-                "cli is not an argument any more — pick a role id from get_run roles and pass role: <id> (the CLI, model and permission come from the role)",
-            ));
-        }
-        let role_id = opt_text(args, "role", 64)?.map(|s| s.trim().to_string()).unwrap_or_default();
-        if role_id.is_empty() || matches!(role_id.as_str(), "worker" | "reviewer") {
-            return Err(OrchError::new(
-                reason::BAD_ARGS,
-                "role is required — a role id from get_run roles (like r-1a2b3c4d), not worker or reviewer",
-            ));
-        }
         let lookup = self.run_inputs(run_id);
-        let role = {
+        let (choice, role) = {
             let g = self.lock();
             let slot = g.runs.get(run_id).ok_or_else(super::store::not_found_run)?;
-            lookup.pick_role(&slot.run, &role_id)
+            let choice = SpawnRole::parse(args, &slot.run)?;
+            let role = choice.pick(&lookup, &slot.run);
+            (choice, role)
         };
+        // 실행 파일 조회는 잠금 밖에서만. 이미 성공한 요청의 재시도는 아래 예약 단계에서 처음 결과를 돌려준다.
+        #[cfg(not(test))]
+        let role = role.and_then(|r| {
+            if choice.adhoc.is_some() {
+                let exe = match r.cli {
+                    WorkerCli::Agy => crate::agy_cli::find(),
+                    cli => spawn::find_exe(cli.as_str(), std::env::var_os("PATH").as_deref()),
+                };
+                if exe.is_none() {
+                    return Err(OrchError::new("cli-not-found", format!("{} is not installed", r.cli.as_str())));
+                }
+            }
+            Ok(r)
+        });
         match role {
-            Ok(r) if r.kind == AttemptKind::Judge => self.spawn_reviewer(run_id, gen, args, r, &lookup),
-            other => self.spawn_writer(run_id, gen, args, other, &lookup),
+            Ok(r) if r.kind == AttemptKind::Judge => self.spawn_reviewer(run_id, gen, args, choice, r.cli, &lookup),
+            other => self.spawn_writer(run_id, gen, args, other.map(|_| choice), &lookup),
         }
     }
 
@@ -258,13 +317,16 @@ impl Orchestration {
         run_id: &str,
         gen: u32,
         args: Option<&Value>,
-        role: Result<super::roles::TurnRole, OrchError>,
+        choice: Result<SpawnRole, OrchError>,
         lookup: &super::album::RunInputs,
     ) -> Result<Value, OrchError> {
         let request_id = request_id(args)?;
         let task_id = super::tools::req_text(args, "taskId", 64)?;
         let base_arg = opt_text(args, "base", 64)?;
         let reuse_of = opt_text(args, "reuseWorktreeOf", 64)?.map(|s| s.trim().to_string());
+        if choice.as_ref().is_ok_and(|c| c.workspace == WorkspaceMode::Shared) && (reuse_of.is_some() || base_arg.is_some()) {
+            return Err(bad("a shared worktree is chosen by the server — omit reuseWorktreeOf and base"));
+        }
         if reuse_of.as_deref().is_some_and(|s| !is_id("att", s)) {
             return Err(bad("reuseWorktreeOf must be an attempt id"));
         }
@@ -283,7 +345,6 @@ impl Orchestration {
         };
         // 새 Attempt 의 기준은 통합 머리 — git 은 잠금 밖에서 먼저 읽고 잠금 안에서 기대 머리와 견준다.
         let int_head = if reuse_of.is_none() { self.read_integration_head(run_id) } else { None };
-        let attempt_id = new_id("att").ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?;
         let token = crate::token::generate_token().ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?;
         let uuid = spawn::new_uuid().ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?;
         let now = self.now();
@@ -297,10 +358,11 @@ impl Orchestration {
             if self.launcher().is_none() {
                 return Err(OrchError::new(reason::SPAWN_UNAVAILABLE, "this server cannot start workers"));
             }
-            // 앨범 관문 → 역할(서버 표에서만).
             lookup.gate(&slot.run)?;
-            role?;
-            let role = lookup.pick_role(&slot.run, &super::tools::req_text(args, "role", 64)?)?;
+            let choice = choice?;
+            let role = choice.pick(lookup, &slot.run)?;
+            let attempt_id = choice.attempt_id;
+            let workspace = choice.workspace;
             if slot.run.integration.is_some() && base_arg.as_deref().is_some_and(|b| !b.trim().is_empty()) {
                 return Err(bad("base is chosen by the server (integration head) — omit it"));
             }
@@ -316,6 +378,9 @@ impl Orchestration {
             // 충돌 해결 Attempt 는 일반 텍스트 내용 충돌만 — 나머지는 사람에게.
             let resolving = match (task.state, &task.conflict) {
                 (TaskState::Conflict, Some(info)) if super::resolve::resolvable(info) && slot.run.integration.is_some() => {
+                    if workspace == WorkspaceMode::Shared {
+                        return Err(bad("conflict resolution requires an isolated worktree"));
+                    }
                     if reuse_of.is_some() {
                         return Err(bad("a conflict resolution starts in a fresh worktree from the integration head — omit reuseWorktreeOf"));
                     }
@@ -396,6 +461,23 @@ impl Orchestration {
                 (None, false) => resolve_base(&slot.run, &task, base_arg.as_deref())?,
             };
             check_worker_slot(slot)?;
+            // 공유 자리도 의존 · 통합 머리 검사를 지난다. 실제 기준은 합류할 때 공유 브랜치에서 읽는다.
+            let reuse = if workspace == WorkspaceMode::Shared {
+                if !matches!(base, Base::Commit(_)) {
+                    return Err(bad("a shared worktree requires a pinned starting commit"));
+                }
+                let shared = slot.run.shared_worktree.as_ref();
+                if let Some(w) = shared {
+                    check_shared_slot(slot, w)?;
+                }
+                shared.map(|w| spawn::Reuse {
+                    path: w.path.clone(),
+                    branch: w.branch.clone(),
+                    base_commit: w.base_commit.clone(),
+                })
+            } else {
+                reuse
+            };
             let cli = role.cli;
             // Claude 는 서버가 대화 id 를 정한다(`--session-id`), Codex 는 첫 턴의 스레드 id(app-server 스레드 답)가 고정한다.
             let session_id = (cli == WorkerCli::Claude).then(|| uuid.clone());
@@ -406,7 +488,8 @@ impl Orchestration {
                 gen,
                 state: AttemptState::Spawning,
                 stream: None,
-                // 처음부터 그 자리를 적는다 — 같은 worktree 를 두 번째 생성이 다시 집지 못하게(한 worktree 한 작성자).
+                // 다시 쓰는 자리는 예약 순간부터 지우기를 막는다. 단독 자리는 다른 작성자도 막는다.
+                workspace,
                 worktree: reuse.as_ref().map(|r| r.path.clone()),
                 branch: reuse.as_ref().map(|r| r.branch.clone()),
                 base_commit: reuse.as_ref().map(|r| r.base_commit.clone()),
@@ -427,6 +510,7 @@ impl Orchestration {
                 kind: Some(AttemptKind::Write),
                 role_id: Some(role.id.clone()),
                 role_name: Some(role.name.clone()),
+                adhoc_role: choice.adhoc,
                 blocked: None,
                 conversation_broken: false,
                 stop_requested: false,
@@ -454,6 +538,7 @@ impl Orchestration {
                 "role": { "id": role.id, "name": role.name, "kind": role.kind.as_str(), "cli": cli.as_str() },
                 "state": AttemptState::Spawning,
                 "turn": 1,
+                "workspace": workspace,
                 "base": match &base {
                     Base::Main => "main".to_string(),
                     Base::Commit(c) => c.clone(),
@@ -473,6 +558,7 @@ impl Orchestration {
                 cli,
                 repo: slot.run.repo.clone(),
                 worktree_dir: slot.run.worktree_dir.clone(),
+                workspace,
                 base,
                 reuse,
                 start_commit: slot.run.start_commit(),
@@ -620,7 +706,31 @@ impl Orchestration {
     pub(crate) fn attempt_worktree(&self, run_id: &str, attempt_id: &str, path: &str, branch: &str, base: &str) -> bool {
         let now = self.now();
         let mut g = self.lock();
+        let key = super::worktree::wt_key(path);
+        if owned_by_other_run(&g, run_id, &key) {
+            return false;
+        }
         let Some(slot) = g.runs.get_mut(run_id) else { return false };
+        let Some(attempt) = slot.run.attempts.iter().find(|a| a.id == attempt_id) else { return false };
+        if attempt.workspace == WorkspaceMode::Shared {
+            if let Some(w) = &slot.run.shared_worktree {
+                if w.path != path || w.branch != branch || check_shared_slot(slot, w).is_err() {
+                    return false;
+                }
+            } else {
+                // 처음 만든 손만 올린다. 지운 뒤 늦게 도착한 재사용은 새 자리가 아니다.
+                if attempt.worktree.is_some() || slot.wt_busy.contains_key(&key) || worktree_used(slot, &key) {
+                    return false;
+                }
+                slot.run.shared_worktree = Some(SharedWorktree {
+                    path: path.to_owned(),
+                    branch: branch.to_owned(),
+                    base_commit: base.to_owned(),
+                });
+            }
+        } else if !isolated_available(slot, attempt_id, &key) {
+            return false;
+        }
         let Some(a) = slot.run.attempts.iter_mut().find(|a| a.id == attempt_id) else {
             return false;
         };
@@ -644,6 +754,7 @@ impl Orchestration {
         let (detail, ended, gen) = {
             let mut g = self.lock();
             let Some(slot) = g.runs.get_mut(run_id) else { return };
+            slot.reserved_resumes.remove(attempt_id);
             let Some(a) = slot.run.attempts.iter_mut().find(|a| a.id == attempt_id) else {
                 return;
             };
@@ -682,6 +793,7 @@ impl Orchestration {
                 a.exit_reason = Some(word);
             } else {
                 a.state = if was_stopping { AttemptState::Stopped } else { AttemptState::Exited };
+                slot.run.pending_mentions.retain(|m| m.attempt_id != attempt_id);
                 a.ended_at = Some(now);
                 a.attention = None;
                 a.exit_reason = Some(word);
@@ -741,6 +853,7 @@ or reject the task before this artist runs again."
         if ended {
             self.audit("run_ended", run_id, run_ended_detail(gen));
         }
+        self.drain_pending_mentions(run_id);
     }
 
     /// `blocked` 표지는 새 턴이 서면 지운다. 그사이 중단됐으면 [`SpawnVerdict::Reap`].
@@ -813,6 +926,8 @@ or reject the task before this artist runs again."
             }
             let timeout = ended && rec.outcome == "timeout";
             let rec_n = rec.n;
+            // 기록이 생기면 resume_turns 가 센다. 예약과 실제 턴은 같은 잠금에서 바꾼다.
+            slot.reserved_resumes.remove(attempt_id);
             match a.turns.iter_mut().find(|t| t.n == rec.n) {
                 Some(t) => *t = rec,
                 None => a.turns.push(rec),
@@ -942,6 +1057,12 @@ or reject the task before this artist runs again."
                 });
             }
             let blocked = state == AttemptState::Idle && a.blocked.is_some();
+            if confirmed {
+                slot.reserved_resumes.remove(attempt_id);
+                if !a.resumable() || a.conversation_id.is_none() {
+                    slot.run.pending_mentions.retain(|m| m.attempt_id != attempt_id);
+                }
+            }
             // Codex 작업자가 시작에서 거절된 턴(확인하지 않은 판 · 읽지 못한 사용자 설정 — `codex_app`)은 사람이 고칠 일이다
             let refused = a
                 .turns
@@ -982,6 +1103,9 @@ or reject the task before this artist runs again."
         self.audit(event, run_id, detail);
         if ended {
             self.audit("run_ended", run_id, run_ended_detail(gen));
+        }
+        if confirmed {
+            self.drain_pending_mentions(run_id);
         }
     }
 
@@ -1048,6 +1172,10 @@ or reject the task before this artist runs again."
         let want = super::worktree::wt_key(path);
         let mut g = self.lock();
         let Some(slot) = g.runs.get_mut(run_id) else { return };
+        // 개별 지우기와 Run 정리 모두 같은 예약 안에서 공유 자리와 모든 사용 기록을 함께 비운다.
+        if slot.run.shared_worktree.as_ref().is_some_and(|w| super::worktree::wt_key(&w.path) == want) {
+            slot.run.shared_worktree = None;
+        }
         let ids: Vec<String> = slot
             .run
             .attempts
@@ -1070,6 +1198,34 @@ or reject the task before this artist runs again."
             self.after_change(&g, run_id);
         }
     }
+}
+
+pub(super) fn owned_by_other_run(g: &super::store::Inner, run_id: &str, key: &str) -> bool {
+    g.runs.iter().any(|(id, s)| {
+        id != run_id && (s.wt_busy.contains_key(key)
+            || s.run.shared_worktree.as_ref().is_some_and(|w| super::worktree::wt_key(&w.path) == key)
+            || worktree_used(s, key))
+    })
+}
+
+pub(super) fn isolated_available(slot: &Slot, attempt_id: &str, key: &str) -> bool {
+    !slot.wt_busy.contains_key(key)
+        && !slot.run.shared_worktree.as_ref().is_some_and(|w| super::worktree::wt_key(&w.path) == key)
+        && !slot.run.attempts.iter().any(|a| {
+            a.id != attempt_id && a.owns_worktree() && a.worktree.as_deref().is_some_and(|p| super::worktree::wt_key(p) == key)
+        })
+}
+
+/// 공유 생성 · 합류 · 재개만 같은 Run 의 공유 작성자와 겹칠 수 있다. 지우기는 예외 없이 모두 기다린다.
+pub(super) fn check_shared_slot(slot: &Slot, shared: &SharedWorktree) -> Result<(), OrchError> {
+    let key = super::worktree::wt_key(&shared.path);
+    if slot.wt_busy.contains_key(&key) || slot.run.attempts.iter().any(|a| {
+        a.worktree.as_deref().is_some_and(|p| super::worktree::wt_key(p) == key)
+            && (a.workspace != WorkspaceMode::Shared || a.is_reviewer() || a.branch.as_ref() != Some(&shared.branch))
+    }) {
+        return Err(OrchError::new(reason::WORKTREE_IN_USE, "the shared worktree is reserved or has a different owner"));
+    }
+    Ok(())
 }
 
 /// orphaned Run 의 Attempt 상태는 옛 서버의 마지막 기록이라 그 프로세스가 실제로 살아 있을 때만 쓰는 중으로 본다.
@@ -1155,8 +1311,8 @@ fn reuse_worktree(run: &Run, task_id: &str, of: &str, clean: Option<Result<bool,
         .iter()
         .find(|a| a.id == of)
         .ok_or_else(|| OrchError::new(reason::NOT_FOUND, format!("no attempt {of} in this run")))?;
-    if prev.task_id != task_id || prev.is_reviewer() {
-        return Err(bad("reuseWorktreeOf must be an earlier worker attempt of the same task"));
+    if prev.task_id != task_id || prev.is_reviewer() || !prev.workspace.is_isolated() {
+        return Err(bad("reuseWorktreeOf must be an earlier isolated worker attempt of the same task"));
     }
     if prev.owns_worktree() {
         return Err(OrchError::new(
@@ -1168,7 +1324,7 @@ fn reuse_worktree(run: &Run, task_id: &str, of: &str, clean: Option<Result<bool,
         return Err(OrchError::new(reason::NOT_FOUND, format!("attempt {of} has no worktree to reuse")));
     };
     let want = super::worktree::wt_key(&path);
-    if run.attempts.iter().any(|a| {
+    if run.shared_worktree.as_ref().is_some_and(|w| super::worktree::wt_key(&w.path) == want) || run.attempts.iter().any(|a| {
         a.owns_worktree() && a.worktree.as_deref().is_some_and(|w| super::worktree::wt_key(w) == want)
     }) {
         return Err(OrchError::new(reason::WORKTREE_IN_USE, "another worker already uses that worktree"));

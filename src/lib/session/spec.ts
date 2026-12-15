@@ -405,13 +405,13 @@ export interface ProducerSpec {
   studio: string;
   opened?: boolean;
   conv?: string;
-  /** 갈라 온 원본 대화 — 일반 탭의 프로듀서(`/album`)는 출발 채팅 타일의 대화라 화면이 그 기록을 위에 잇는다 */
+  /** 갈라 온 원본 대화 — 일반 탭의 조정자(`/swarm`)는 출발 채팅 타일의 대화라 화면이 그 기록을 위에 잇는다 */
   forkFrom?: { agent: string; conv: string };
   /** 출발 대화보다 앞의 대화(가까운 것부터) — 출발 채팅 타일의 `history` 를 잇는다 */
   history?: string[];
   /** 출발 채팅 타일의 `albums` 를 잇는다(이 프로듀서는 앨범 뒤 채팅으로 바뀔 때 더한다) */
   albums?: AlbumSegment[];
-  /** 일반 탭의 프로듀서(채팅 타일 `/album`)만 — 그 앨범. 오케스트레이션 탭의 잎은 탭 경로에서 읽는다 */
+  /** 일반 탭의 조정자(채팅 타일 `/swarm`)만 — 그 스웜. 오케스트레이션 탭의 잎은 탭 경로에서 읽는다 */
   runId?: string;
   /** 일반 탭의 프로듀서만 — 앨범을 연 채팅 타일의 권한 모드. 앨범 뒤 채팅이 이 값을 잇는다(마지막 고르기로 넓어지지 않게) */
   permMode?: string;

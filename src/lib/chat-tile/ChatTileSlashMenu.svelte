@@ -81,7 +81,7 @@
     album: "orchestra",
   };
 
-  /** 이름 뒤 인자 꼴 — `/album` 만 Aynx 가 정한다(나머지는 CLI 가 알린 힌트) */
+  /** 이름 뒤 인자 꼴 — `/swarm` 만 Aynx 가 정한다(나머지는 CLI 가 알린 힌트) */
   const hintOf = (e: SlashEntry) => (e.action === "album" ? t("pane.chatTile.slash.albumHint") : e.hint);
 
   function desc(e: SlashEntry): string {

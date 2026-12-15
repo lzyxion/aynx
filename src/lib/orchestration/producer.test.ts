@@ -1,4 +1,4 @@
-// 오케스트레이션 2단계 단계 3 — 프로듀서 채팅(aynx-notes docs/log/2026-10-30-orchestration-structured-producer.md 4-2 · 5-1 · 5-2 · 2-4).
+// 오케스트레이션 2단계 단계 3 — 조정자 채팅(aynx-notes docs/log/2026-10-30-orchestration-structured-producer.md 4-2 · 5-1 · 5-2 · 2-4).
 import { describe, expect, it } from "vitest";
 import { listPanes, newProducerPane, newRunPane, adoptTab, type PaneSpec, type TabSpec } from "$lib/session";
 import { deserialize, serialize } from "$lib/tabs";
@@ -25,7 +25,7 @@ function tab(root: TabSpec["root"]): TabSpec {
   seq += 1;
   return { id: `t${seq}`, title: `탭 ${seq}`, root };
 }
-/** 프로듀서 채팅 타일 옆 진행 칸 — 보통 탭 */
+/** 조정자 채팅 타일 옆 진행 칸 — 보통 탭 */
 function beside(p: PaneSpec, run: PaneSpec): TabSpec["root"] {
   return { type: "split", dir: "row", ratio: 0.5, a: { type: "leaf", pane: p }, b: { type: "leaf", pane: run } };
 }
@@ -34,7 +34,7 @@ function leaf(opened = false, extra: Partial<NonNullable<PaneSpec["producer"]>> 
   return newProducerPane({ chatId: newProducerChatId(), cli: "claude", model: "opus", effort: "high", studio: "C:/repo", ...(opened ? { opened } : {}), ...extra });
 }
 
-describe("프로듀서 잎 — 탭 모양 · 주소", () => {
+describe("조정자 잎 — 탭 모양 · 주소", () => {
   it("주소 모양 — 채팅 id 가 틀리면 버린다 · 낱말 칸은 비운다 · 키 순서 고정", () => {
     const id = newProducerChatId();
     expect(producerChatIdOk(id)).toBe(true);
@@ -75,7 +75,7 @@ describe("프로듀서 잎 — 탭 모양 · 주소", () => {
   });
 });
 
-describe("Aynx 도구 줄 — 서버 · agy 풀기 · 기다리는 트랙", () => {
+describe("Aynx 도구 줄 — 서버 · agy 풀기 · 기다리는 작업", () => {
   it("Aynx 세션 서버 이름 — 인스턴스 · dev · agy 턴 꼬리 · Codex 별칭만", () => {
     for (const s of ["aynx-sessions", "aynx-sessions-dev", "aynx-sessions-0123456789ab", "aynx-sessions-dev-0123456789ab", "aynx_sessions_dev"]) expect(isAynxServer(s), s).toBe(true);
     for (const s of ["github", "aynx", "aynx-sessionsx", "my-aynx-sessions"]) expect(isAynxServer(s), s).toBe(false);
@@ -105,7 +105,7 @@ describe("Aynx 도구 줄 — 서버 · agy 풀기 · 기다리는 트랙", () =
     for (const v of [JSON.stringify({ title: "x" }), JSON.stringify({ state: "reported" }), "nope", null]) expect(updateTaskState(v)).toBeNull();
   });
 
-  it("wait_run — attemptIds 의 트랙 번호(같은 트랙은 한 번 · 모르는 시도 · 다른 칸은 빼고)", () => {
+  it("wait_run — attemptIds 의 작업 번호(같은 작업은 한 번 · 모르는 시도 · 다른 칸은 빼고)", () => {
     const d = { tasks: [{ id: "t1" }, { id: "t2" }], attempts: [{ id: "a1", taskId: "t1" }, { id: "a2", taskId: "t2" }, { id: "a3", taskId: "t2" }] };
     expect(waitTracks(JSON.stringify({ runId: "r", attemptIds: ["a2", "a3", "zz"] }), d)).toEqual([2]);
     expect(waitTracks(JSON.stringify({ ServerName: "aynx-sessions-0123", ToolName: "wait_run", Arguments: { attemptIds: ["a1"] } }), d)).toEqual([1]);
@@ -114,7 +114,7 @@ describe("Aynx 도구 줄 — 서버 · agy 풀기 · 기다리는 트랙", () =
     expect(waitTracks(JSON.stringify({ attemptIds: ["a1"] }), null)).toEqual([]);
   });
 
-  it("wait_run — attemptIds 가 없거나 못 찾으면(입력 없음 · 앨범 전체 · 상세가 아직 모르는 시도) 진행 중 트랙 번호", () => {
+  it("wait_run — attemptIds 가 없거나 못 찾으면(입력 없음 · 스웜 전체 · 상세가 아직 모르는 시도) 진행 중 작업 번호", () => {
     const d = { tasks: [{ id: "t1", state: "accepted" }, { id: "t2", state: "active" }, { id: "t3", state: "todo" }] };
     for (const input of [null, "", "not json", JSON.stringify({ runId: "r", until: "any" }), JSON.stringify({ attemptIds: ["new"] })]) expect(waitTracks(input, d), String(input)).toEqual([2]);
     expect(waitTracks(null, { tasks: [{ id: "t1", state: "active" }, { id: "t2", state: "active" }] })).toEqual([1, 2]);
@@ -177,7 +177,7 @@ describe("머리 상태 낱말 · 끝 · 이어받기", () => {
     expect(adoptKeepsPause(null)).toBe(false);
   });
 
-  it("서버 표에 없는 채팅 — 귀속 앨범이 orphaned 이고 되찾을 수 없으면 처음부터 기록만", () => {
+  it("서버 표에 없는 채팅 — 귀속 스웜이 orphaned 이고 되찾을 수 없으면 처음부터 기록만", () => {
     expect(goneReadOnly({ state: "orphaned", adoptable: { restore: false, autoResume: false, why: "orphaned" } })).toBe(true);
     expect(goneReadOnly({ state: "orphaned", adoptable: { restore: true, autoResume: false } })).toBe(false);
     expect(goneReadOnly({ state: "paused", adoptable: { restore: false, autoResume: false } })).toBe(false);

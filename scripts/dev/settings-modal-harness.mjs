@@ -106,7 +106,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
         return r('manual', 'no_rule', {});
       }
       if (cmd === 'git_worktree_list') return Promise.resolve([]);
-      // 설정 › 아티스트 판만 채운다 — 그 전 판은 지금처럼 stub 거절
+      // 설정 › 스웜 워커 판만 채운다 — 그 전 판은 지금처럼 stub 거절
       if (cmd === 'orchestration_artist_list' && window.__artists) return Promise.resolve(window.__artists);
       if (cmd === 'orchestration_snapshot' && window.__runs) return Promise.resolve(window.__runs);
       if (cmd === 'orchestration_cleanup_preview' && window.__previews) return window.__previews[args.runId] ? Promise.resolve(window.__previews[args.runId]) : Promise.reject(new Error('stub: no preview'));
@@ -295,7 +295,7 @@ await send('Emulation.setDeviceMetricsOverride', { width: 600, height: 600, devi
 check(await ev(`!Array.from(document.querySelectorAll('#ai-mcp-sessions .name')).some(e=>e.textContent.trim()==='설치 상태')`), 'MCP manager has no separate installation rows');
 await ev(`(async () => (await ${dockMod}).closeDock())()`);
 await send('Emulation.clearDeviceMetricsOverride'); await sleep(200);
-// 설정 › 아티스트 — 목록 · 줄 펼침 편집 · 맨 아래 정리 줄(병합한 앨범만 · "통합 안 됨" 묶음 없음)
+// 설정 › 스웜 워커 — 목록 · 줄 펼침 편집 · 남은 작업 폴더 정리는 명령 팔레트에서만 연다.
 {
   await ev(`(() => {
     window.__artists = [
@@ -310,12 +310,14 @@ await send('Emulation.clearDeviceMetricsOverride'); await sleep(200);
   await ev(`(async () => (await ${dockMod}).closeDock())()`); await sleep(200);
   await ev(`(async () => (await ${overlaysMod}).openSettingsAt('artists'))()`); await sleep(500);
   const navOrder = await ev(`[...document.querySelectorAll('.settings-modal [data-nav-tab]')].map((b) => b.dataset.navTab).join(',')`);
-  check(/(^|,)ai,artists(,|$)/.test(navOrder), `artists sits right under AI agents in the nav (${navOrder})`);
+  check(/(^|,)ai,artists(,|$)/.test(navOrder), `the Swarm workers section sits right under AI agents in the nav (${navOrder})`);
+  const navLabels = await ev(`[...document.querySelectorAll('.settings-modal :is([data-nav-tab="ai"], [data-nav-tab="artists"]) .nav-label')].map(el => el.textContent.trim()).join(',')`);
+  check(navLabels === 'AI 에이전트,스웜 워커', `AI agents and Swarm workers have distinct labels (${navLabels})`);
   const art = () => ev(`(() => { const s = document.querySelector('.settings-modal [data-settings-artists]'); if (!s) return null; return JSON.stringify({ visible: s.getClientRects().length > 0, rows: [...s.querySelectorAll('[data-artist-row]')].map((r) => r.dataset.artistRow), open: [...s.querySelectorAll('[data-artist-open]')].map((r) => r.dataset.artistRow), editorIn: s.querySelector('[data-artist-editor]')?.closest('[data-artist-row]')?.dataset.artistRow ?? null, editors: s.querySelectorAll('[data-artist-editor]').length, lead: s.querySelector('.lead')?.textContent.trim() ?? '', cleanup: s.querySelector('[data-artists-cleanup]') ? { wt: s.querySelector('[data-artists-cleanup]').dataset.cleanupWt, albums: s.querySelector('[data-artists-cleanup]').dataset.cleanupAlbums, text: s.querySelector('[data-artists-cleanup]').textContent.trim() } : null, seed: !!s.querySelector('[data-artists-seed]'), create: !!s.querySelector('[data-artists-create]') }); })()`).then((v) => (v ? JSON.parse(v) : null));
   let a = await art();
   console.log('artists', JSON.stringify(a));
   check(a?.visible && a.rows.join(',') === 'a1,a2' && a.editors === 0 && a.create && !a.seed, 'artists: list renders both rows collapsed, [+ new] present, seed hidden when list is not empty');
-  check(a?.lead.includes('/album @') && a.lead.includes('모드 칩'), `artists: lead line names /album @ and the mode chip (${a?.lead})`);
+  check(a?.lead.includes('/swarm <목표> @이름') && a.lead.includes('권한 모드'), `Swarm workers: lead explains /swarm mentions and the permission mode (${a?.lead})`);
   check(a?.cleanup === null, 'artists: no cleanup line (leftover cleanup lives in the command palette)');
   await shot('settings-artists.png');
   await ev(`document.querySelector('.settings-modal [data-artist-card="a2"]').click()`); await sleep(350);
@@ -332,7 +334,7 @@ await send('Emulation.clearDeviceMetricsOverride'); await sleep(200);
   check(a.editorIn === '+new' && a.editors === 1 && await ev(`!document.querySelector('[data-artist-editor] [data-artist-remove]')`), 'artists: [+ new] opens a blank editor without remove');
   await ev(`document.querySelector('[data-artist-editor] [data-artist-cancel]').click()`); await sleep(250);
 
-  // 병합한 앨범(r1)만 대상 — 병합 안 한 r2 · 아직 도는 r3 은 폴더가 남아도 줄에 안 든다
+  // 병합한 스웜(r1)만 대상 — 병합 안 한 r2 · 아직 도는 r3 은 폴더가 남아도 줄에 안 든다
   await ev(`(() => {
     const run = (runId, name, state, merged, worktreesLeft) => ({ runId, name, state, worktreesLeft, exportedBranch: 'aynx/' + runId, previousState: null, orphaned: false, gen: 1, createdAt: 1, updatedAt: 2, pauseReason: null, coordinatorAttached: false, repo: 'C:/src/proj', latestSeq: 3, taskCount: 2, taskStates: { done: 2 }, attemptCount: 2, origin: { by: 'human' }, persist: null, running: { write: 0, judge: 0 }, hold: null, adoptable: { restore: false, autoResume: false }, coordinatorChat: null, producers: [], producerConvs: [], merged, approvalsPending: 0, wake: null });
     window.__runs = [run('r1', 'Login fix', 'done', true, 3), run('r2', 'Unmerged', 'done', false, 2), run('r3', 'Running', 'running', true, 1)];
@@ -348,7 +350,7 @@ await send('Emulation.clearDeviceMetricsOverride'); await sleep(200);
   const previewedInSettings = await ev(`window.__calls.filter((c) => c[0] === 'orchestration_cleanup_preview').length`);
   check(a.cleanup === null && previewedInSettings === 0, `artists: settled albums with folders left still show no cleanup line and read no preview (${JSON.stringify(a.cleanup)} · ${previewedInSettings})`);
   await ev(`(async () => (await ${dockMod}).closeDock())()`); await sleep(200);
-  // 명령 팔레트 "남은 앨범 작업 폴더 정리…" — 팔레트 줄과 같은 액션(`runAction`)으로 연다
+  // 명령 팔레트 "남은 스웜 작업 폴더 정리…" — 팔레트 줄과 같은 액션(`runAction`)으로 연다
   await ev(`(async () => (await ${keysMod}).runAction('album-leftover-cleanup'))()`); await sleep(700);
   const previewed = await ev(`window.__calls.filter((c) => c[0] === 'orchestration_cleanup_preview').map((c) => c[1].runId).join(',')`);
   check(previewed === 'r1', `leftover: unmerged and running albums are never previewed (${previewed})`);

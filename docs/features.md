@@ -96,18 +96,18 @@ English · [한국어](features.ko.md)
 ![An approval card: the AI's summary, the app's own analysis of each statement, and the row limit](images/features/approval.png)
 
 **Orchestration**
-- An **album** (run) splits a job into **tracks** (tasks) in one repository. **Artists** are permission-free profiles (name, CLI, model, instructions) kept in Settings › Artists.
-- There is no album list. The producer's row in past conversations carries a mark (running, awaiting approval, paused, ready to merge) until the album is merged or cleaned up, and opening it brings the album back with its progress pane.
-- Start an album from a chat tile: type `/album <goal>`, optionally with `@artist` mentions. That chat turns into the album's producer in the same spot, and an album progress pane opens beside it.
-  The repository is the conversation's folder, and the lineup, verification command and limits carry over from the last album in that repository. A terminal AI tile can do the same through **Hand off to an album**.
-- The **producer** is a read-only chat that coordinates the album. Artists run headless in their own git worktrees; reviewer artists only read the reported commit and give a verdict.
-- The progress pane is the album's only screen: the album head, a track table with each track's status and progress, and a transport bar while the album runs (the track playing now, pause, resume, stop, and a bell for what needs you). Click a track to follow it inside the pane.
-- Artists follow the producer chat's permission mode and your own CLI permission rules. Anything outside that waits for your approval card in the progress pane: **Allow once**, **Allow for this album** or **Deny**.
-- Accepted tracks are squashed onto an integration ref; the verification command runs before acceptance, either after you
+- A **swarm** splits a job into **tasks** in one repository. Save worker profiles in **Settings › Agents**. Each profile specifies a name, CLI, model and instructions.
+- There is no swarm list. The coordinator's row in past conversations carries a mark (running, awaiting approval, paused, ready to merge) until the swarm is merged or cleaned up, and opening it brings the swarm back with its progress pane.
+- Start a swarm from a chat tile: type `/swarm <goal>`, optionally with `@worker` mentions. That chat turns into the swarm's coordinator in the same spot, and a swarm progress pane opens beside it.
+  The repository is the conversation's folder, and the lineup, verification command and limits carry over from the last swarm in that repository. A terminal AI tile can do the same through **Hand off to a swarm**.
+- The **coordinator** assigns workers their own worktrees or a shared worktree. Reviewers read the reported commit and give a verdict. A swarm that uses a shared worktree requires a manual merge.
+- The progress pane opens on **Shared board**. Use the header to control the swarm. Select a worker to see its task or use `@` to mention it. Review approvals above the composer or by task in **Tasks · Merge**.
+- Workers follow the coordinator chat's permission mode and your own CLI permission rules. Anything outside that waits for your approval card in the progress pane: **Allow once**, **Allow for this swarm** or **Deny**.
+- Accepted tasks are squashed onto an integration ref. The verification command runs before acceptance, either after you
   confirm it or inside an auto-run scope you turned on.
-- After an album ends, **Clean up** opens a window where you pick which work folders to delete, beside a read-only branch graph.
-- Only a person can start an album, widen its permissions or answer an artist's approval card — no AI or MCP path exists. **Merging into main happens only through a person's Merge button or auto-merge a person turned on for that album — no AI or MCP path exists, and nothing is pushed.**
-  If the album changed AI config files (`.claude/`, `.codex/`, `.mcp.json`, `AGENTS.md` and the like), the Merge dialog warns you and auto-merge stops.
+- After a swarm ends, **Clean up** opens a window where you pick which work folders to delete, beside a read-only branch graph.
+- Only a person can start a swarm, widen its permissions or answer a worker's approval card — no AI or MCP path exists. **Merging into main happens only through a person's Merge button or auto-merge a person turned on for that swarm — no AI or MCP path exists, and nothing is pushed.**
+  If the swarm changed AI config files (`.claude/`, `.codex/`, `.mcp.json`, `AGENTS.md` and the like), the Merge dialog warns you and auto-merge stops.
 
 **Remote web client**
 - Open the app from another PC or a phone browser inside your Tailscale tailnet. The app listens on `127.0.0.1` only;

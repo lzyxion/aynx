@@ -156,7 +156,7 @@ export interface PaneMenuCtx {
   phone?: { flip: TileSwitchState; remoteChat?: boolean };
   /** 폰 배치 — "분할 · 분리 ▸" 를 그리지 않는다 */
   solo?: boolean;
-  /** 로컬 Claude · Codex AI 터미널 — [앨범으로 맡기기](채팅 모양으로 바꾸고 입력 칸에 `/album `) */
+  /** 로컬 Claude · Codex AI 터미널 — [스웜으로 맡기기](채팅 모양으로 바꾸고 입력 칸에 `/swarm `) */
   albumHandoff?: boolean;
   /** 머리줄 ⋯ · 머리줄 우클릭에만 넘긴다 — 메뉴 맨 위에 얹힌다 */
   tools?: readonly PaneMenuRow[];

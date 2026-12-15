@@ -3,7 +3,7 @@
 //!
 //! - 열쇠는 `pc-` 로 시작한다 — 사이드 채팅 id 와 섞이지 않는다(`side_chat_*` 는 `pc-` 를 `[wrong-chat-kind]` 로 거절). 앨범 귀속은 여기 없다 —
 //!   오케스트레이션 장부(Run 파일 `producers`)가 권위다.
-//! - Run 을 여는 길은 사람 op 하나 — 채팅 타일 `/album` 의 `producer_tile_album`([`tile_album`] — 그 대화에서 갈라 와
+//! - Run 을 여는 길은 사람 op 하나 — 채팅 타일 `/swarm` 의 `producer_tile_album`([`tile_album`] — 그 대화에서 갈라 와
 //!   서고 출발 타일은 첫 말 뒤에 닫는다). `producer_chat_open` 은 이미 열린 앨범의 재개 · 이어받기만이고 **띄우지 않는다**.
 //! - 산 프로듀서가 쥔 대화는 채팅 타일 · 사이드 채팅이 이어 가지 못한다(`[conversation-in-use]` — [`holds_conversation`]). 앨범이 끝나 프로세스가 닫히면
 //!   그 자리가 저절로 채팅 타일이 되어 잇는다(프런트 `album-tile` — 프로세스는 다음 사람 글에 선다).
@@ -954,7 +954,7 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
         return Err(fail("album-starting", "앨범을 여는 중입니다"));
     }
     if lock(&chat.st).read_only {
-        return Err(fail("album-orphaned", "this chat's album was left by a server restart — it is read-only; start a new album with /album in a chat tile"));
+        return Err(fail("album-orphaned", "A server restart left this swarm read-only. Start a new swarm with /swarm in a local chat tile."));
     }
     let pre = pre_spawn(&chat)?;
     let mut st = lock(&chat.st);

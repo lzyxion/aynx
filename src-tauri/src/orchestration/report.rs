@@ -1,8 +1,9 @@
-//! **보고 · 수락** — 작업자의 `report_done` → `Report`, 조정자 · 사람의 수락 · 반려 · 뒤집기, 보드의 "보고 뒤 변경".
+//! **보고 · 수락** — 작업자의 `report_done` → `Report`, 조정자 · 사람의 수락 · 반려 · 뒤집기, 진행 칸의 "보고 뒤 변경".
 //!
 //! 불변식:
 //! - **보고의 git 칸은 서버가 읽는다** — 셸 없음 · 훅 · fsmonitor 끔(보고 읽기가 worktree 안의 프로그램을 돌리지 않게). git 은 잠금 **밖**,
 //!   그 뒤 잠금 안에서 관문을 **다시** 본다(그사이 보고 · 중단이 끼어들 수 있다).
+//! - 공유 자리의 성공 보고는 다른 작업자가 이미 HEAD 를 이었어도 자기 `commit_changes` 구간만 가리킨다.
 //! - `report_done` 은 그 Task 의 현재 Attempt 만(`stale-attempt`) · Attempt 마다 한 번(`already-reported`). 작업자의 `requestId` 는 Attempt 를
 //!   앞에 붙여 조정자 것과 섞이지 않는다.
 //! - 중단 · 세대 교체 뒤의 보고는 **기록만 하고 `late`** — 상태는 그대로(작업자 토큰이 종료 확인까지 살아 있어 이 길이 닿는다).
@@ -48,6 +49,10 @@ fn hex40(s: &str) -> bool {
 
 /// **블로킹**. `--no-optional-locks` — 작업자의 git 과 `index.lock` 을 다투지 않게.
 pub(crate) fn git_probe(dir: &Path, base: Option<&str>) -> Result<WorktreeState, String> {
+    git_probe_at(dir, base, None)
+}
+
+fn git_probe_at(dir: &Path, base: Option<&str>, pinned: Option<&str>) -> Result<WorktreeState, String> {
     if !dir.is_dir() {
         return Err("the worktree folder is missing".into());
     }
@@ -58,7 +63,14 @@ pub(crate) fn git_probe(dir: &Path, base: Option<&str>) -> Result<WorktreeState,
         crate::worktree::run_git(dir, &args, crate::worktree::GIT_TIMEOUT)
     };
     let head = git(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
-    let head = Some(head.stdout.trim().to_string()).filter(|h| head.ok && hex40(h));
+    let mut head = Some(head.stdout.trim().to_string()).filter(|h| head.ok && hex40(h));
+    if let Some(oid) = pinned {
+        let tip = head.as_deref().ok_or("the shared branch has no HEAD")?;
+        if !hex40(oid) || !git(&["merge-base", "--is-ancestor", oid, tip])?.ok {
+            return Err("the shared branch no longer contains your commit".into());
+        }
+        head = Some(oid.to_string());
+    }
     let status = git(&["status", "--porcelain", "-z", "--untracked-files=normal"])?;
     if !status.ok {
         return Err(crate::worktree::first_line(&crate::worktree::git_failure(&status)));
@@ -409,7 +421,7 @@ fn review_event(d: Decision) -> &'static str {
     }
 }
 
-/// 작업자가 쓴 글 — 영속 · 보드 · 조정자에만(감사에는 길이 · 해시).
+/// 작업자가 쓴 글 — 영속 파일 · 사람의 진행 칸 · 조정자에만(감사에는 길이 · 해시).
 fn need_text(s: &str) -> String {
     let t = super::spawn::sanitize_text(s);
     let t = t.trim();
@@ -432,7 +444,8 @@ impl Orchestration {
         if let Some(a) = slot.run.attempts.iter_mut().find(|a| a.id == attempt_id) {
             a.blocked = Some(Blocked { need: need.clone(), at: now });
         }
-        let seq = slot.run.bump(now, Actor::Worker, "worker_blocked", Some(attempt_id), "blocked");
+        slot.run.bump(now, Actor::Worker, "worker_blocked", Some(attempt_id), "blocked");
+        super::board::push_system(&mut slot.run, now, "report_done", Some(attempt_id), Some(&task_id), "blocked");
         self.raise(slot, "worker-blocked", Some(attempt_id), None);
         let task_state = slot.run.task(&task_id).map(|t| t.state);
         let result = json!({
@@ -441,7 +454,7 @@ impl Orchestration {
             "outcome": "blocked",
             "blocked": true,
             "taskState": task_state,
-            "latestSeq": seq,
+            "latestSeq": slot.run.seq,
             "note": "Recorded as blocked — your attempt stays open and your changes stay in the worktree. End your turn now (do not revert anything); the coordinator tells a person what you need and resumes you in this same conversation once it is allowed.",
         });
         slot.run.remember(key, "report_done", sha, result.clone());
@@ -465,8 +478,9 @@ impl Orchestration {
             .ok_or_else(|| bad("outcome must be success, failure or blocked"))?;
         let summary = req_text(args, "summary", SUMMARY_MAX)?;
         let notes = opt_text(args, "notes", NOTES_MAX)?.filter(|n| !n.trim().is_empty());
-        // 해결 Attempt 의 성공 보고는 `resolved` 가 충돌 경로 전부를 덮어야 한다.
-        let (path, base, want_branch, resolve) = {
+        let shared = self.shared_git_lock(run_id, attempt_id);
+        let _guard = shared.as_ref().map(|m| m.lock().unwrap_or_else(|e| e.into_inner()));
+        let (path, base, want_branch, resolve, pinned) = {
             let mut g = self.lock();
             let slot = worker_run(&mut g, run_id)?;
             if let Some(first) = super::store::request_seen(slot, &key, "report_done", &super::store::request_sha(args))? {
@@ -483,6 +497,7 @@ impl Orchestration {
                 return Ok(result);
             }
             let a = slot.run.attempts.iter().find(|a| a.id == attempt_id).ok_or_else(not_found_run)?;
+            // 해결 Attempt 의 성공 보고는 `resolved` 가 충돌 경로 전부를 덮어야 한다.
             let resolve = match super::resolve::resolve_info(&slot.run, a) {
                 Some(info) if outcome == ReportOutcome::Success && !late => {
                     let paths = super::resolve::conflict_paths(info);
@@ -491,9 +506,31 @@ impl Orchestration {
                 }
                 _ => None,
             };
-            (a.worktree.clone(), a.base_commit.clone(), a.branch.clone(), resolve)
+            let (base, pinned) = if shared.is_some() && outcome == ReportOutcome::Success && !late {
+                let mut commits = slot.run.commits.iter().filter(|c| c.attempt_id == attempt_id);
+                let first = commits.next().ok_or_else(|| OrchError::new(
+                    reason::NO_COMMIT, "commit your own files with commit_changes before reporting success in a shared worktree",
+                ))?;
+                let last = commits.next_back().unwrap_or(first);
+                (Some(first.parent_oid.clone()), Some(last.commit_oid.clone()))
+            } else {
+                (a.base_commit.clone(), None)
+            };
+            (a.worktree.clone(), base, a.branch.clone(), resolve, pinned)
         };
         let probed = match path.as_deref() {
+            Some(p) if pinned.is_some() => {
+                let state = git_probe_at(Path::new(p), base.as_deref(), pinned.as_deref())
+                    .map_err(|e| OrchError::new(reason::GIT_FAILED, short(&e)))?;
+                if state.branch.is_none() || state.branch != want_branch || state.descends != Some(true) {
+                    return Err(OrchError::new(reason::REPORT_MISMATCH, "check the shared branch and your commit before reporting"));
+                }
+                // 남의 미커밋 변경일 수도 있다. 보고를 닫아 버리면 다른 작업자가 커밋한 뒤에도 다시 보고할 수 없다.
+                if state.dirty {
+                    return Err(OrchError::new(reason::WORKTREE_DIRTY, "the shared worktree has uncommitted changes — coordinate with the other writers and retry"));
+                }
+                Ok(state)
+            }
             Some(p) => (self.probe())(Path::new(p), base.as_deref()),
             None => Err("the attempt has no worktree".into()),
         };
@@ -574,13 +611,16 @@ impl Orchestration {
                     task_state = Some(t.state);
                 }
             }
-            let seq = slot.run.bump(
+            slot.run.bump(
                 now,
                 Actor::Worker,
                 "worker_reported",
                 Some(attempt_id),
                 if late { "late" } else { outcome.as_str() },
             );
+            if !late {
+                super::board::push_system(&mut slot.run, now, "report_done", Some(attempt_id), Some(&task_id), outcome.as_str());
+            }
             let mut result = json!({
                 "reportId": report_id,
                 "attemptId": attempt_id,
@@ -593,7 +633,7 @@ impl Orchestration {
                 "mismatch": report.mismatch,
                 "late": late,
                 "taskState": task_state,
-                "latestSeq": seq,
+                "latestSeq": slot.run.seq,
             });
             let warning = if late {
                 Some("the run or this attempt was stopped, or a person started a new coordinator generation — the report is recorded as late and changes no task state")
@@ -733,7 +773,7 @@ impl Orchestration {
         self.lock().runs.get(run_id).is_some_and(|s| s.run.integration.is_some())
     }
 
-    /// **블로킹**(git) · 잠금 밖. 보드가 열려 있을 때만 부른다.
+    /// **블로킹**(git) · 잠금 밖. 진행 칸이 열려 있을 때만 부른다.
     pub(crate) fn report_drift(&self, run_id: &str) -> Result<Value, OrchError> {
         let items: Vec<(String, String, String, Option<String>, bool)> = {
             let g = self.lock();

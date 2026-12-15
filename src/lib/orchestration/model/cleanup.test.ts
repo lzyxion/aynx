@@ -125,12 +125,12 @@ describe("바닥 문장 · 개수", () => {
     ];
     const f = (worktrees: string[], branches: boolean) => cleanupFootText({ worktrees, refs: [], branches }, tr, rows);
     expect(f(["b"], true)).toBe("작업 폴더 1개를 지웁니다");
-    expect(f(["a", "b", "c"], true)).toBe("작업 폴더 3개를 지웁니다 · 트랙 브랜치 1개");
+    expect(f(["a", "b", "c"], true)).toBe("작업 폴더 3개를 지웁니다 · 작업 브랜치 1개");
     expect(f(["a"], false)).toBe("작업 폴더 1개를 지웁니다");
     expect(cleanupBranchCounts(rows, { worktrees: ["a", "b", "c"], branches: true })).toEqual({ gone: 1, kept: 1 });
     expect(cleanupBranchCounts(rows, { worktrees: ["a", "b"], branches: false })).toEqual({ gone: 0, kept: 0 });
-    expect(tr("orch.cleanup.deleteBranches.kept", { n: 1 })).toBe("통합되지 않은 트랙 브랜치 1개는 되찾기용으로 남습니다.");
-    expect(trEn("orch.cleanup.foot.plusBranches", { n: 2 })).toBe(" · 2 track branch(es)");
+    expect(tr("orch.cleanup.deleteBranches.kept", { n: 1 })).toBe("통합되지 않은 작업 브랜치 1개는 되찾기용으로 남습니다.");
+    expect(trEn("orch.cleanup.foot.plusBranches", { n: 2 })).toBe(" · 2 task branch(es)");
   });
 
   it("n = 작업 폴더 + 복구용 기록", () => {
@@ -142,7 +142,7 @@ describe("바닥 문장 · 개수", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 앨범 그래프
+// 스웜 그래프
 // ---------------------------------------------------------------------------
 
 const c = (hash: string, parents: string[] = ["p"]): GraphCommit => ({ hash, parents, subject: `s-${hash}`, time: 1, added: 1, deleted: 0 });
@@ -162,7 +162,7 @@ const br = (name: string, commits: string[], base: string | null): GraphBranch =
 const gw = (path: string, branch: string | null, o: Partial<GraphWorktree> = {}): GraphWorktree => ({ path, branch, head: null, primary: false, dirty: null, ...o });
 
 /**
- * main 줄 m7(위) … m1(아래). 앨범 브랜치 = orch-a(m5 에서) · 합쳐진 orch-int(m3 병합 · m2 에서) · 커밋 안 한 것이 있는 orch-b(m6 위 · 앞선 커밋 없음).
+ * main 줄 m7(위) … m1(아래). 스웜 브랜치 = orch-a(m5 에서) · 합쳐진 orch-int(m3 병합 · m2 에서) · 커밋 안 한 것이 있는 orch-b(m6 위 · 앞선 커밋 없음).
  * 다른 브랜치 = other(m7 에서) · 다른 병합(m4) · 다른 워크트리(더러움).
  */
 function sample(): CommitGraph {
@@ -190,8 +190,8 @@ function sample(): CommitGraph {
 
 const scope = { branches: ["orch-a", "orch-b", "orch-int"], worktrees: ["C:\\repo-wt\\a", "C:\\repo-wt\\b"] };
 
-describe("albumGraph — 이 앨범의 브랜치만", () => {
-  it("이 앨범의 브랜치 = 내보낸 브랜치 + 작업 폴더의 브랜치(중복 · 빈 값 없이)", () => {
+describe("albumGraph — 이 스웜의 브랜치만", () => {
+  it("이 스웜의 브랜치 = 내보낸 브랜치 + 작업 폴더의 브랜치(중복 · 빈 값 없이)", () => {
     expect(albumBranches({ exportBranch: "int", worktrees: [wt("a", { branch: "x" }), wt("b", { branch: "x" }), wt("c", { branch: null })] })).toEqual(["int", "x"]);
     expect(albumBranches({ exportBranch: null, worktrees: [] })).toEqual([]);
   });
@@ -205,7 +205,7 @@ describe("albumGraph — 이 앨범의 브랜치만", () => {
     expect(g.mainMore).toBe(false);
   });
 
-  it("main 줄 = 앨범이 닿는 줄 + 사이는 건너뜀 · 원본을 바꾸지 않는다", () => {
+  it("main 줄 = 스웜이 닿는 줄 + 사이는 건너뜀 · 원본을 바꾸지 않는다", () => {
     const src = sample();
     const g = albumGraph(src, scope);
     // m7 맨 위 · m6 orch-b 의 HEAD · m5 orch-a 갈라짐 · m3 병합 · m2 그 갈라짐. m4 건너뜀 · m1 아래는 그리지 않음.
@@ -235,7 +235,7 @@ describe("albumGraph — 이 앨범의 브랜치만", () => {
     ]);
   });
 
-  it("줄을 그리면 앨범 것만 · main 줄기가 끊기지 않는다", () => {
+  it("줄을 그리면 스웜 것만 · main 줄기가 끊기지 않는다", () => {
     const rows = buildRows(albumGraph(sample(), scope), new Set());
     expect(rows.map((r) => r.key)).toEqual([
       "m:m7",
@@ -265,7 +265,7 @@ describe("albumGraph — 이 앨범의 브랜치만", () => {
     expect(g.mainLine.map((r) => r.hash)).toEqual(["m7", "m3", "m2"]);
   });
 
-  it("앨범 브랜치가 재료에 없으면 브랜치 줄기가 없다(이미 정리된 앨범 — 창이 안내로 바꾼다)", () => {
+  it("스웜 브랜치가 재료에 없으면 브랜치 줄기가 없다(이미 정리된 스웜 — 창이 안내로 바꾼다)", () => {
     const rows = buildRows(albumGraph(sample(), { branches: ["orch-gone"], worktrees: [] }), new Set());
     expect(rows.map((r) => r.key)).toEqual(["m:m7"]);
     expect(rows.some((r) => r.lane === 1)).toBe(false);
@@ -323,7 +323,7 @@ describe("고른 작업 폴더 표시", () => {
   });
 });
 
-describe("커밋이 없는 트랙 브랜치도 그래프에 한 줄(2026-11-07 실기 — 통합된 앨범에서 점선이 보이지 않았다)", () => {
+describe("커밋이 없는 작업 브랜치도 그래프에 한 줄(2026-11-07 실기 — 통합된 스웜에서 점선이 보이지 않았다)", () => {
   const base = (): CommitGraph => ({
     main: "main",
     mainHead: "m1",

@@ -267,6 +267,8 @@ fn reported(o: &Orchestration, run: &str, task: &str, base: &str, commit: &str) 
         kind: None,
         role_id: None,
         role_name: None,
+        workspace: Default::default(),
+        adhoc_role: None,
         blocked: None,
         conversation_broken: false,
         stop_requested: false,

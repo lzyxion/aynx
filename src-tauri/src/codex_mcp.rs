@@ -1,6 +1,8 @@
-//! Codex 전역 등록 해제 이관 — 이 인스턴스의 현재·옛 서버 표만 걷는다.
+//! Codex MCP — 사이드 채팅 · 작업자에 실을 외부 서버와 사용자 서버의 이름 충돌을 막는다.
+//! 전역 등록 해제 이관은 이 인스턴스의 현재·옛 서버 표만 걷는다.
 //! toml_edit로 다른 서버·주석·순서·줄바꿈을 보존한다. 파일 내용은 오류에 싣지 않는다.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Item};
@@ -18,6 +20,67 @@ pub(crate) fn codex_home() -> Option<PathBuf> {
 
 pub(crate) fn config_path() -> Option<PathBuf> {
     Some(codex_home()?.join("config.toml"))
+}
+
+/// `-c` 키 경로 조각 하나로 쓸 수 있는 이름.
+pub(crate) fn mcp_name_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// 작업자는 사용자 서버를 그대로 싣는다. 이름을 확인할 수 없는 설정과 서버가 없는 설정을 구별한다.
+pub(crate) fn try_mcp_server_names(config_toml: &str) -> Option<McpNames> {
+    let t = config_toml.parse::<toml::Table>().ok()?;
+    let Some(servers) = t.get("mcp_servers") else {
+        return Some(McpNames::default());
+    };
+    let mut out = McpNames::default();
+    for k in servers.as_table()?.keys() {
+        if mcp_name_ok(k) {
+            out.names.push(k.clone());
+        } else {
+            out.skipped += 1;
+        }
+    }
+    Some(out)
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct McpNames {
+    pub names: Vec<String>,
+    pub skipped: usize,
+}
+
+/// Codex 는 같은 이름의 MCP 설정을 합친다. 파일이 없으면 겹칠 이름도 없고, 일부만 읽었거나 해석할 수 없으면 주입을 건너뛴다.
+pub(crate) fn user_mcp_names(cwd: &str) -> Option<Vec<String>> {
+    const FILE_MAX: u64 = 8 * 1024 * 1024;
+    let path = Path::new(cwd).join(config_path()?);
+    let f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Err(_) => return None,
+    };
+    let mut text = String::new();
+    if f.take(FILE_MAX + 1).read_to_string(&mut text).ok()? as u64 > FILE_MAX {
+        return None;
+    }
+    Some(try_mcp_server_names(&text)?.names)
+}
+
+/// 사이드 채팅 · 쓰기형 작업자 공통. 같은 이름의 설정은 Codex 가 합치므로 Aynx · 사용자 서버와 겹치면 싣지 않는다.
+/// `prompt` 를 빼면 기본 `auto` 가 읽기 표시 도구를 묻지 않는다.
+pub(crate) fn push_external_mcp_args(a: &mut Vec<String>, external: &[crate::agent_mcp::McpServer], ours: Option<&str>, user_names: &[String]) {
+    for x in external {
+        let n = x.name.as_str();
+        if !mcp_name_ok(n) || user_names.iter().any(|u| u == n) || Some(n) == ours || !crate::agent_mcp::launch_ok(x) {
+            continue;
+        }
+        for v in crate::agent_mcp::codex_overrides(x)
+            .into_iter()
+            .chain([format!("mcp_servers.{n}.enabled=true"), format!("mcp_servers.{n}.default_tools_approval_mode='prompt'")])
+        {
+            a.extend(["-c".into(), v]);
+        }
+    }
 }
 
 fn parse_error(text: &str, e: &toml_edit::TomlError) -> String {

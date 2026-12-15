@@ -237,7 +237,12 @@ fn report_done_idempotent_request() {
     );
     let again = report(&h.o, &w, "same", "success").unwrap();
     assert_eq!(first, again);
-    assert_eq!(h.o.run_detail(&run).unwrap()["reports"].as_array().unwrap().len(), 1);
+    let d = h.o.run_detail(&run).unwrap();
+    assert_eq!(d["reports"].as_array().unwrap().len(), 1);
+    assert_eq!(d["latestSeq"], first["latestSeq"]);
+    assert_eq!(d["board"].as_array().unwrap().len(), 1);
+    assert_eq!(d["board"][0]["meta"], json!({"event":"report_done", "outcome":"success"}));
+    assert!(!d["board"].to_string().contains("tests pass"));
     // 조정자의 같은 requestId 와 섞이지 않는다(작업자 것은 Attempt 이름표가 붙는다).
     let v = call(&h.o, &c, "create_task", json!({ "requestId": "same", "title": "x", "goal": "g" })).unwrap();
     assert!(v["task"].is_object(), "조정자의 같은 글자 requestId 는 새 호출: {v}");
@@ -344,6 +349,11 @@ fn failure_report_cannot_be_accepted() {
     let v = call(&h.o, &w, "report_done", json!({ "requestId": "b", "outcome": "blocked", "summary": "need network", "notes": "npm install" }))
         .unwrap();
     assert_eq!(v["blocked"], true, "{v}");
+    let d = h.o.run_detail(&run).unwrap();
+    assert_eq!(d["board"][0]["meta"], json!({"event":"report_done", "outcome":"failure"}));
+    assert_eq!(d["board"][1]["meta"], json!({"event":"report_done", "outcome":"blocked"}));
+    assert_eq!(d["board"][1]["attemptId"], a.as_str());
+    assert!(!d["board"].to_string().contains("need network") && !d["board"].to_string().contains("npm install"));
     assert_eq!(task_view(&h.o, &run, &t)["state"], "active");
     assert!(h.o.run_detail(&run).unwrap()["reports"].as_array().unwrap().iter().all(|r| r["attemptId"] != a.as_str()));
     assert_eq!(code(accept(&h.o, &c, &run, "a1", &t)), "not-reported");
@@ -599,7 +609,7 @@ fn worker_preallow_includes_report_done() {
         .iter()
         .map(|s| s["name"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(names, vec!["get_task".to_string(), "report_done".to_string(), "commit_changes".to_string()]);
+    assert_eq!(names, ["get_task", "report_done", "commit_changes", "post_board", "read_board"]);
     let base = |cli| super::turn::TurnArgs {
         cli,
         exe: "C:/bin/cli.exe",
@@ -629,7 +639,9 @@ fn worker_preallow_includes_report_done() {
     assert!(claude.iter().position(|a| a == "mcp__aynx-sessions-dev__report_done").unwrap() > claude.iter().position(|a| a == "--allowedTools").unwrap());
     assert!(!claude.iter().any(|a| a == "--"));
     let codex = super::turn::turn_argv(&base(WorkerCli::Codex));
-    assert!(codex.contains(&"mcp_servers.aynx-sessions-dev.tools.report_done.approval_mode='approve'".to_string()));
+    for tool in ["report_done", "post_board", "read_board"] {
+        assert!(codex.contains(&format!("mcp_servers.aynx-sessions-dev.tools.{tool}.approval_mode='approve'")));
+    }
 }
 
 #[test]

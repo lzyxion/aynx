@@ -1,5 +1,5 @@
-//! 채팅 타일의 `/album` — 사람 op `producer_tile_album`(Tauri 전용 · 원격 창은 REAUTH)이 그 자리 대화를 프로듀서로 바꾼다
-//! (설계 docs/log/2026-12-13-orchestration-in-tile.md 4.1 · 5.1). 서버는 `/album` 글을 보지 않는다 — 몸은 목표 · 멘션 이름뿐이다.
+//! 채팅 타일의 `/swarm` — 사람 op `producer_tile_album`(Tauri 전용 · 원격 창은 REAUTH)이 그 자리 대화를 프로듀서로 바꾼다
+//! (설계 docs/log/2026-12-13-orchestration-in-tile.md 4.1 · 5.1). 서버는 `/swarm` 글을 보지 않는다 — 몸은 목표 · 멘션 이름뿐이다.
 //!
 //! - **산 채팅 타일의 인자 · 도구 · 토큰은 바꾸지 않는다**(→ docs/invariants.md 전문 9). 프로듀서는 그 대화에서 **갈라 와** 새로 서고(`pc-` 새 id ·
 //!   `issue_producer` 새 신원), 첫 말까지 보낸 **뒤에** 출발 타일 항목을 닫는다(토큰 먼저 — 채팅 타일 닫기 길). 그 전의 실패는 타일을 그대로 두고 이유 코드.
@@ -20,7 +20,7 @@ const MENTIONS_MAX: usize = 16;
 struct TileBody {
     tile: String,
     client_id: String,
-    /// 목표 — `/album` 과 멘션을 뗀 글.
+    /// 목표 — `/swarm` 과 멘션을 뗀 글.
     text: String,
     #[serde(default)]
     mentions: Vec<String>,
@@ -32,7 +32,7 @@ struct TileBody {
 }
 
 pub(super) fn start(value: Value) -> Result<Value, WireError> {
-    let b: TileBody = serde_json::from_value(value).map_err(|_| fail("bad-args", "/album 몸이 올바르지 않습니다"))?;
+    let b: TileBody = serde_json::from_value(value).map_err(|_| fail("bad-args", "/swarm 요청 형식이 올바르지 않습니다"))?;
     // 멱등 조회가 먼저 — 성공 뒤의 재시도에는 출발 타일이 이미 없다.
     let mut starts = lock(&STARTS);
     let key = (b.tile.clone(), b.client_id.clone());
@@ -56,7 +56,7 @@ fn once(b: TileBody) -> Result<Value, WireError> {
         || b.mentions.iter().any(|m| m.trim().is_empty() || m.chars().count() > 64 || m.chars().any(char::is_control))
         || b.name.as_ref().is_some_and(|n| !name_ok(n))
     {
-        return Err(fail("bad-args", "/album 입력이 올바르지 않습니다"));
+        return Err(fail("bad-args", "/swarm 입력이 올바르지 않습니다"));
     }
     // 확인과 함께 그 타일의 새 턴을 막는다 — 닫기 전에 사람 글이 끼어 죽지 않게. 실패하면 푼다.
     let src = tile::source(&b.tile)?;

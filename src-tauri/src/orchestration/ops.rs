@@ -21,6 +21,7 @@ pub(crate) fn is_op(op: &str) -> bool {
         op,
         "orchestration_snapshot"
             | "orchestration_run"
+            | "orchestration_board_post"
             | "orchestration_pause"
             | "orchestration_resume"
             | "orchestration_stop"
@@ -423,6 +424,10 @@ pub(crate) fn wt_remove(orch: &Orchestration, run_id: &str, path: &str, delete_b
 pub(crate) fn handle(op: &str, b: Value, orch: &Orchestration) -> Result<Value, WireError> {
     match op {
         "orchestration_snapshot" => Ok(orch.snapshot()),
+        "orchestration_board_post" => {
+            let run_id = b.get("runId").and_then(Value::as_str).ok_or_else(bad_body)?;
+            orch.human_board_post(run_id, &b).map_err(fail)
+        }
         "orchestration_run" => {
             let a: RunIdBody = body(b)?;
             orch.run_detail_fresh(&a.run_id).map_err(fail)

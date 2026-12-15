@@ -7,6 +7,43 @@ export type Actor = "human" | "coordinator" | "worker" | "server" | "reviewer";
 /** 역할의 `kind` 사본 — `write` = 작업자 · 해결자, `judge` = 검토자 */
 export type AttemptKind = "write" | "judge";
 
+export type BoardKind = "note" | "question" | "decision" | "handoff" | "status" | "system";
+
+export type MentionTargetView =
+  | { kind: "producer" }
+  | { kind: "all" }
+  | { kind: "attempt"; id: string }
+  | { kind: "task"; id: string }
+  | { kind: "role"; name: string };
+
+export interface BoardMentionView {
+  raw: string;
+  target: MentionTargetView;
+}
+
+export interface BoardMessageView {
+  id: string;
+  seq: number;
+  at: number;
+  actor: Actor;
+  authorName: string;
+  attemptId?: string;
+  taskId?: string;
+  kind: BoardKind;
+  body: string;
+  mentions?: BoardMentionView[];
+  replyTo?: string;
+  /** 서버가 남긴 시스템 글의 사건과 결과 */
+  meta?: { event?: string; outcome?: string };
+}
+
+export interface PendingMentionView {
+  attemptId: string;
+  msgIds: string[];
+  fromHuman: boolean;
+  queuedAt: number;
+}
+
 export interface RunLimits {
   maxTasks: number;
   maxCallsPerMinute: number;
@@ -201,6 +238,8 @@ export interface AttemptView {
   gen: number;
   state: AttemptState;
   stream?: string | null;
+  /** 생략하면 단독 워크트리다. */
+  workspace?: "isolated" | "shared";
   worktree?: string | null;
   branch?: string | null;
   baseCommit?: string | null;
@@ -229,6 +268,8 @@ export interface AttemptView {
   /** 이름은 띄울 때의 사본 — 역할을 지워도 남는다 */
   roleId?: string | null;
   roleName?: string | null;
+  /** 임시 역할의 지침은 서버에만 둔다. */
+  adhoc?: boolean;
   /** 비종결 — 턴이 끝나면 `idle` + 이것. 새 턴이 서면 걷힌다 */
   blocked?: { need: string; at: number } | null;
   /** resume 턴의 init 이 고정 id 와 다르다 — 더는 resume 하지 않는다 */
@@ -455,7 +496,8 @@ export interface RunRemaining {
 
 export interface RunDetail {
   worktreesLeft?: number;
-  /** 지침 · 프로듀서 토큰은 포함하지 않는다 */
+  sharedWorktree?: { path: string; branch: string; baseCommit: string } | null;
+  /** 지침 · 조정자 토큰은 포함하지 않는다 */
   album?: {
     rev: number; members: { artist: string; name: string; grade: "read" | "edit" | "full"; joinedRev: number }[];
     accept: { require: { role: string; passes: number }[]; maxRework: number };
@@ -505,7 +547,7 @@ export interface RunDetail {
   completable?: CompletableView;
   /** 사람이 정한 것만 — 없으면 검증 없음 */
   verify?: VerifyConfigView | null;
-  /** 사람 보기에만 — 첫 검증이 섰으면 [앨범 권한] 의 검증 칸이 잠긴다(서버 `verify-locked`) */
+  /** 사람 보기에만 — 첫 검증이 섰으면 [스웜 권한]의 검증 칸이 잠긴다(서버 `verify-locked`) */
   verifyLocked?: boolean;
   /** 출력 꼬리는 끝 8 KiB(서버 메모리) */
   lastVerify?: Record<string, LastVerifyView>;
@@ -517,6 +559,13 @@ export interface RunDetail {
   reviewState?: Record<string, ReviewStateView>;
   remaining: RunRemaining;
   latestSeq: number;
+  /** 보드 순번은 Run 사건 순번과 별개다. 옛 서버에는 보드 칸이 없다. */
+  boardSeq?: number;
+  boardCount?: number;
+  board?: BoardMessageView[];
+  pendingMentions?: PendingMentionView[];
+  pendingMentionsCount?: number;
+  boardWorkerWakes?: number;
   log?: LogEntry[];
   leftovers?: LeftoverView[];
   tempPending?: TempPendingView[];
@@ -525,9 +574,9 @@ export interface RunDetail {
   origin: RunOrigin;
   /** 사람 승인을 기다리는 작업자 attempt id */
   awaitingApproval?: string[];
-  /** 작업자 Claude 의 승인 카드(끝난 것 포함 · 사람 보기에만) */
+  /** 워커 승인 카드(끝난 것 포함 · 사람 보기에만) */
   workerApprovals?: WorkerApprovalView[];
-  /** [앨범에서 늘 허용]으로 남긴 규칙 */
+  /** [이 스웜 동안 허용]으로 남긴 규칙 */
   albumAllows?: AlbumAllowView[];
 }
 
@@ -555,7 +604,7 @@ export interface WorkerApprovalView {
   resolvedBy?: "human" | "remembered" | "cli";
   decision?: WorkerApprovalDecision;
   resolvedAt?: number;
-  /** [앨범에서 늘 허용]을 고를 수 있나 */
+  /** [이 스웜 동안 허용]을 고를 수 있나 */
   canRemember: boolean;
 }
 
@@ -789,9 +838,9 @@ export interface RunSummary {
   coordinatorChat: string | null;
   /** 연 채팅 + 이어받은 채팅 */
   producers: string[];
-  /** 귀속 채팅의 대화 id(선 차례 · 소문자) — 지난 대화 목록의 앨범 표식 · 표시 폴더 재료 */
+  /** 귀속 채팅의 대화 id(선 차례 · 소문자) — 지난 대화 목록의 스웜 표식 · 표시 폴더 재료 */
   producerConvs?: string[];
-  /** 앨범 뒤 채팅 타일이 새로 연 대화 id(agy 갈라 오기) — 사람 명령 `orchestration_note_chat_conv` 가 적는다 */
+  /** 스웜 뒤 채팅 타일이 새로 연 대화 id(agy 갈라 오기) — 사람 명령 `orchestration_note_chat_conv` 가 적는다 */
   chatConvs?: string[];
   /** 작업자 · 검토자의 고정 대화 id(소문자) — 지난 대화 목록에서 숨긴다 */
   workerConvs?: string[];
@@ -799,7 +848,7 @@ export interface RunSummary {
   workerDirs?: string[];
   /** 앱이 한 병합이 지금 내보낸 머리와 같다(`mergeRow` 의 `merged`) */
   merged?: boolean;
-  /** 사람이 [앨범 버리기]로 버렸다 — 표식이 없고 남은 작업 폴더 정리(자동 · 팔레트)의 대상이다 */
+  /** 사람이 [스웜 버리기]로 버렸다 — 표식이 없고 남은 작업 폴더 정리(자동 · 팔레트)의 대상이다 */
   discarded?: boolean;
   approvalsPending?: number;
   wake: RunWakeView | null;

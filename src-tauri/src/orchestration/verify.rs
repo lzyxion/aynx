@@ -10,7 +10,7 @@
 //! - 프로세스: 신뢰된 `GetSystemDirectoryW()\cmd.exe` · 고정 직렬화(인자 배열 인용은 거짓 pass) · 보간 없음 · 잡 **생성과 동시에** 귀속
 //!   (실패면 시작 안 함) · 허용 목록 env(차단 목록 아님) · 잡 비움 · 파이프 EOF 확인 뒤에만 결과(아니면 `stop-unconfirmed`).
 //! - OS 를 타는 몸은 `server::os::verify_spawn` 하나(비Windows 는 명시적 스텁 — `validate_input` 이 `verify-unsupported` 로 거절한다).
-//! - 출력 꼬리 본문은 **메모리만**(`Slot.verify_tails`) — 영속 · 감사에는 바이트 수 · 해시만. 꼬리는 조정자(모델 제공자)와 보드에 간다.
+//! - 출력 꼬리 본문은 **메모리만**(`Slot.verify_tails`) — 영속 · 감사에는 바이트 수 · 해시만. 꼬리는 조정자(모델 제공자)와 사람의 진행 칸에만 간다.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -1251,6 +1251,7 @@ impl Orchestration {
                 abort_job_in(slot, ji, now, Actor::Server, &why);
                 if cancelled.is_none() {
                     let attempt = slot.run.jobs[ji].attempt_id.clone();
+                    super::board::push_system(&mut slot.run, now, "integration", Some(&attempt), Some(&task_id), "verify-failed");
                     self.raise(slot, "verify-failed", Some(&attempt), Some(outcome.as_str()));
                 }
                 let mut d = verify_audit(slot, &slot.run.jobs[ji], Actor::Server);

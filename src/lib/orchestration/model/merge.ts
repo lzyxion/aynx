@@ -1,4 +1,4 @@
-/** 앨범 병합의 보기 — 판정은 서버(`orchestration/album_merge.rs`)가 한다. */
+/** 스웜 병합의 보기 — 판정은 서버(`orchestration/album_merge.rs`)가 한다. */
 
 import type { Key } from "$lib/i18n/keys";
 import { keyOf, type Tr } from "./text";
@@ -25,7 +25,7 @@ export interface MergePreview {
   current?: string | null;
   onTarget: boolean;
   conflicts: { count: number; paths: string[] };
-  /** 앨범이 바꾼 에이전트 설정 파일(`.claude/` · `.codex/` · agy 폴더 넷 `.agents/` · `.agent/` · `_agents/` · `_agent/` · `.mcp.json` · `AGENTS.md` · `CLAUDE.md` · `GEMINI.md`) — 사람 병합은 막지 않고 경고만, 자동 병합은 멈춘다(`agent-config`) */
+  /** 스웜이 바꾼 에이전트 설정 파일(`.claude/` · `.codex/` · agy 폴더 넷 `.agents/` · `.agent/` · `_agents/` · `_agent/` · `.mcp.json` · `AGENTS.md` · `CLAUDE.md` · `GEMINI.md`) — 사람 병합은 막지 않고 경고만, 자동 병합은 멈춘다(`agent-config`) */
   agentConfigFiles?: string[];
   /** 아직 내보내지 않아 지금 통합 머리를 내보낼 셈으로 검사했다 — [병합]은 `mergeAlbum(…, exportFirst)` */
   exportFirst?: boolean;
@@ -73,6 +73,7 @@ export const MERGE_WHY_KEY: Record<string, Key> = {
   "export-failed": "orch.merge.why.export-failed",
   "role-invalid": "orch.merge.why.role-invalid",
   "agent-config": "orch.merge.why.agent-config",
+  "shared-worktree": "orch.merge.why.shared-worktree",
 };
 
 /** 분리 HEAD 는 세부가 비어 있다 */
@@ -109,7 +110,7 @@ export function mergeRow(run: Pick<RunDetail, "integration" | "merge" | "mergedO
 
 export type MergedRow = Extract<MergeRow, { kind: "merged" }>;
 
-/** 끝난 앨범(완료 · 중단)이 병합됐으면 그 병합 — 머리 상태 · 막대 왼쪽이 끝 상태 대신 "main에 병합함" 을 같은 모양으로 보인다 */
+/** 끝난 스웜(완료 · 중단)이 병합됐으면 그 병합 — 진행 칸 머리에 끝 상태 대신 "main에 병합함"을 표시한다 */
 export function mergedEnd(run: Pick<RunDetail, "state" | "previousState" | "integration" | "merge" | "mergedOutside">): MergedRow | null {
   const state = shownRunState(run.state, run.previousState);
   if (state !== "done" && state !== "stopped") return null;
@@ -181,14 +182,14 @@ export function mergeTracks(run: Pick<RunDetail, "tasks" | "accepted" | "jobs">,
   });
 }
 
-/** 중단된 앨범의 병합 재료 — 수락돼 통합된 트랙만 들어간다. `left` = 빠지는 트랙의 표 번호(1부터). 통합이 없으면 들어갈 것도 없다 */
+/** 중단된 스웜의 병합 재료 — 수락돼 통합된 작업만 들어간다. `left` = 빠지는 작업의 표 번호(1부터). 통합이 없으면 들어갈 것도 없다 */
 export function acceptedForMerge(run: Pick<RunDetail, "tasks" | "accepted" | "integration">): { n: number; left: number[] } {
   const ids = new Set(run.integration ? (run.accepted ?? []).filter((a) => !a.revokedAt && !!a.integrationCommit).map((a) => a.taskId) : []);
   const left = run.tasks.flatMap((task, i) => (ids.has(task.id) ? [] : [i + 1]));
   return { n: run.tasks.length - left.length, left };
 }
 
-/** 중단된 앨범 병합 창의 첫 줄 — 빠지는 트랙은 셋까지 번호로, 넘으면 "트랙 3 외 2개". 조사는 마지막 번호의 받침으로 */
+/** 중단된 스웜 병합 창의 첫 줄 — 빠지는 작업은 셋까지 번호로, 넘으면 "작업 3 외 2개". 조사는 마지막 번호의 받침으로 */
 export function partialMergeText(p: { n: number; left: readonly number[] }, tr: Tr): string {
   if (p.left.length === 0) return tr("orch.merge.partial", { n: p.n });
   const track = (no: number) => tr("orch.merge.partial.track", { no });
@@ -205,7 +206,7 @@ export function mergeTimelineWhat(e: Pick<LogEntry, "action" | "target">, tr: Tr
   return null;
 }
 
-/** 병합 확인 창의 정리 줄 — 서버 `cleanup_after_merge` 의 대상과 같다(통합된 작업 폴더 · 그 트랙 브랜치). 잠겨 못 지운 것은 답의 `kept` */
+/** 병합 확인 창의 정리 줄 — 서버 `cleanup_after_merge` 의 대상과 같다(통합된 작업 폴더 · 그 작업 브랜치). 잠겨 못 지운 것은 답의 `kept` */
 export function mergeCleanupCounts(c: Pick<CleanupPreview, "worktrees">): { wt: number; br: number } {
   const rows = c.worktrees.filter((w) => w.integrated && w.exists);
   return { wt: rows.length, br: rows.filter((w) => !!w.branch).length };

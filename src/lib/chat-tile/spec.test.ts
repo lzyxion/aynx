@@ -170,7 +170,7 @@ describe("saveChatTileSpec", () => {
     expect(copy.chat).not.toHaveProperty("forkFrom");
   });
 
-  it("history — 앨범 뒤 채팅 타일의 앞 대화 사슬 · conv 가 서도 남는다 · 원격 · 복제는 버린다", () => {
+  it("history — 스웜 뒤 채팅 타일의 앞 대화 사슬 · conv 가 서도 남는다 · 원격 · 복제는 버린다", () => {
     const P = "2c5e28ba-2fa1-11d2-883f-0016d3cca427";
     const base = { chatId: ID, cli: "agy" as const, model: "", effort: "", cwd: "C:/wt" };
     expect(parseChatTileSpec({ ...base, history: [P, CONV, "bad id", 3, P] })?.history).toEqual([P, CONV]);

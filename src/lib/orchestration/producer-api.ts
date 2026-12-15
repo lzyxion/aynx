@@ -168,7 +168,7 @@ export function producerChatAttach(chat: string): Promise<ProducerSnapshot> {
   return invoke("producer_chat_attach", { chat });
 }
 
-/** 채팅 타일 `/album` 의 몸 — 글은 `/album` 과 멘션을 뗀 목표. 칩 · 외부 MCP · CLI · 모델은 서버가 그 타일에서 읽는다. */
+/** 채팅 타일 `/swarm` 의 몸 — 글은 `/swarm` 과 멘션을 뗀 목표. 칩 · 외부 MCP · CLI · 모델은 서버가 그 타일에서 읽는다. */
 export interface TileAlbumInput {
   tile: string;
   clientId: string;

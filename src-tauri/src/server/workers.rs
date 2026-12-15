@@ -3,12 +3,12 @@
 //! 불변식:
 //! - 서버가 GUI 요청 없이 띄우는 것은 헤드리스 턴과 수락 전 검증뿐이다 — 둘의 OS 몸은 `server::os::spawn_in_job` 하나다
 //!   (시험 `server_spawns_only_turns_and_verify`). 턴은 세션 · PTY 가 아니다.
-//! - 서버는 작업자에게 키를 보내지 않는다(PTY 쓰기 없음). 판정형 턴은 stdin = EOF 이고 지시는 실행 인자뿐이다.
-//!   쓰기형 턴은 stdin 파이프([`WorkerStdin`])이고, 거기 드는 줄은 앱이 지은 것뿐이다 — Claude 는 지시 · `initialize`(`turn::stream_lines`)와
+//! - 서버는 작업자에게 키를 보내지 않는다(PTY 쓰기 없음). Claude · Codex 판정형 턴은 stdin = EOF 이고 지시는 실행 인자뿐이다.
+//!   쓰기형과 agy 판정형은 stdin 파이프([`WorkerStdin`])로 앱이 지은 줄만 받는다 — Claude 는 지시 · `initialize`(`turn::stream_lines`)와
 //!   제어 답(`turn::allow_line` · `deny_line` · `error_line`), Codex app-server 는 `codex_app::AppLine`(악수 · thread 요청 · 지시 ·
 //!   `turn/interrupt` · 승인 답), agy 는 `agy_acp::AcpLine`(악수 · 세션 · 고르기 · 지시 · `session/cancel` · 권한 답 — 판정형도 이 길이다).
 //!   허용 · 거절은 앨범 기억 허용 · 대화형 도구 거절 · 사람 결정 op 셋과 `agy_acp` 의 고정 규칙에서만 온다
-//!   (`orchestration::worker_ask`). MCP · AI 문자열이 이 stdin 에 닿는 길은 없다.
+//!   (`orchestration::worker_ask`). 조정자의 지시는 앱이 지은 지시 줄에만 싣고, 보드 멘션은 본문 없이 고정 안내만 싣는다.
 //! - Codex · agy 턴의 중단 · 시한은 `turn/interrupt` · `session/cancel` 을 먼저 보내고 [`INTERRUPT_GRACE`] 뒤 트리를 끝낸다 — 끝을 확인한 뒤 토큰을
 //!   거두는 순서는 같다.
 //! - 작업자 환경에는 타일 신호 변수(`AYNX_MCP_URL` · `AYNX_STREAM` · 토큰)가 없다(`turn::headless_env` 가 PTY 와 같은 목록으로 지운다). agy 는 사용자
@@ -363,8 +363,8 @@ struct McpBits {
     codex_extra: Vec<String>,
 }
 
-/// `extra` = 사용자 범위 MCP · 앨범이 고른 외부 MCP(합친 것 — Claude 쓰기형만, 판정형은 빈 목록). Codex 쓰기형은 사용자 범위 MCP 를
-/// 사용자 CODEX_HOME 에서 Codex 가 직접 싣는다.
+/// `extra` 는 Claude 쓰기형의 사용자 범위 MCP 와 앨범 외부 MCP 를 합친 값이다. Codex · agy 쓰기형은 사용자 MCP 를 직접 읽고
+/// 앨범 외부 MCP 는 `album_external` 을 거쳐 각각 실행 인자 · ACP 세션 열기 줄로 받는다.
 fn mcp_bits(job: &LaunchJob, extra: &serde_json::Map<String, serde_json::Value>) -> Result<McpBits, String> {
     let port = super::hub::signal_port().ok_or_else(|| why("mcp-unavailable", "the session server has no MCP port"))?;
     let name = crate::instance::mcp_name(crate::instance::DEV);
@@ -448,34 +448,7 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
     let cli = job.cli;
     let n = job.turn.n;
     let resume = job.turn.resume.clone();
-    let created = match &job.reuse {
-        Some(r) => {
-            if !Path::new(&r.path).is_dir() {
-                return Err(why("worktree-failed", "the worktree is gone"));
-            }
-            crate::orchestration::worktree::Created {
-                path: r.path.clone(),
-                branch: r.branch.clone(),
-                base_commit: r.base_commit.clone(),
-            }
-        }
-        None => {
-            let name = spawn::worktree_name(&job.task.id, &job.attempt_id);
-            crate::orchestration::worktree::create_blocking(
-                Path::new(&job.repo),
-                &job.worktree_dir,
-                &name,
-                &job.base,
-                &job.run_id,
-                crate::worktree::sidecar_path().as_deref(),
-                &crate::orchestration::worktree::empty_hooks_dir(),
-            )
-            .map_err(|e| why(e.code, e.message))?
-        }
-    };
-    if resume.is_none() && !o.attempt_worktree(&job.run_id, &job.attempt_id, &created.path, &created.branch, &created.base_commit) {
-        return Err("stopped before the worker started".into());
-    }
+    let created = o.writer_worktree_blocking(&job).map_err(|e| why(e.code, e.message))?;
     if let Some(seed) = &job.seed {
         crate::orchestration::seed_conflict(Path::new(&created.path), seed).map_err(|e| why(e.code, e.message))?;
     }
@@ -485,7 +458,8 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
     // 긴 첫 지시의 파일 폴더 — agy 는 이 폴더 읽기를 묻지 않고 허용한다(Claude 의 `Read(…)` 규칙과 같은 자리)
     let mut prompt_dir: Option<String> = None;
     let (prompt_arg, read_rule) = match &job.turn.text {
-        Some(text) => (spawn::resume_instruction(&job.attempt_id, n, text), None),
+        // 이어지는 턴의 머리줄은 예약 때 지시 종류에 맞게 붙였다.
+        Some(text) => (text.clone(), None),
         None => {
             let prompt = spawn::plan_prompt_with(&job.attempt_id, &job.task, &run_dir, job.seed.as_ref().map(|s| s.prompt.as_str()));
             let read_rule = match &prompt {
@@ -580,7 +554,20 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
             remembered: &role.remembered,
         },
     };
-    let mut argv = turn::turn_argv(&args);
+    let mut argv = if turn::app_server(cli, role.grade) && !role.external_mcp.is_empty() {
+        match crate::codex_mcp::user_mcp_names(&created.path) {
+            Some(names) => {
+                let external = album_external(&job, &created.path, mcp.name, &names);
+                turn::turn_argv_with_codex_mcp(&args, &external, &names)
+            }
+            None => {
+                log::line(format!("orchestration — turn {n} of {}: cannot read Codex MCP names, skipping album MCP", job.attempt_id));
+                turn::turn_argv(&args)
+            }
+        }
+    } else {
+        turn::turn_argv(&args)
+    };
     let expect = turn::expect_for(&args);
     let mut label = turn::args_label(&args, instructions_sha);
     // 아래 `run_ms` 와 같은 값이어야 한다
@@ -599,7 +586,7 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
             (Some(app.first_lines()), Some(Flow::Codex(Box::new(app))))
         }
         (true, false, true) => {
-            let ext = agy_external(&job, &created.path);
+            let ext = album_external(&job, &created.path, mcp.name, &[]);
             let roots: Vec<String> = std::iter::once(created.path.clone()).chain(prompt_dir).collect();
             let acp = AcpTurn::new(&args, &job.token, &ext, roots).map_err(|e| why("prompt", e))?;
             (Some(acp.first_lines()), Some(Flow::Agy(Box::new(acp))))
@@ -768,15 +755,26 @@ const AGY_REVIEWER_RULE: &str = "Never run shell commands and never edit files �
 before you can report. Read the code at the review path and use get_task and get_diff, then report_review.";
 
 /// 앨범이 고른 외부 MCP — 서버가 준비한 실행 모양(Claude 쓰기형과 같은 준비 · 볼트가 잠겼거나 준비 못한 서버는 빠지고 턴은 계속).
-/// 사용자 범위 MCP 는 agy 가 사용자 gemini-dir 에서 스스로 싣는다.
-fn agy_external(job: &LaunchJob, cwd: &str) -> Vec<crate::agent_mcp::McpServer> {
-    let picked = crate::agent_mcp::named_servers(&job.turn.role.external_mcp, Some(cwd));
+/// 사용자 범위 MCP 는 Codex · agy 가 사용자 설정에서 스스로 싣는다.
+fn album_external(job: &LaunchJob, cwd: &str, ours: &str, user_names: &[String]) -> Vec<crate::agent_mcp::McpServer> {
+    let mut picked = crate::agent_mcp::named_servers(&job.turn.role.external_mcp, Some(cwd));
+    // 이름이 겹치면 실행 티켓 · 헤더 프록시를 만들기 전에 제외한다.
+    let mut dropped = Vec::new();
+    picked.retain(|s| {
+        if s.name == ours || user_names.contains(&s.name) {
+            dropped.push(s.name.clone());
+            return false;
+        }
+        true
+    });
     let (prepared, locked, failed) = super::chat_tile::prepare_external(picked, cwd);
     log::line(format!(
-        "orchestration — turn {} of {}: agy MCP {} album{}{}",
+        "orchestration — turn {} of {}: {} MCP {} album prepared{}{}{}",
         job.turn.n,
         job.attempt_id,
+        job.cli.as_str(),
         prepared.len(),
+        if dropped.is_empty() { String::new() } else { format!(" · name clash dropped: {}", dropped.join(", ")) },
         if locked.is_empty() { String::new() } else { format!(" · vault locked: {}", locked.join(", ")) },
         if failed.is_empty() { String::new() } else { format!(" · not prepared: {}", failed.join(", ")) },
     ));
@@ -1912,7 +1910,7 @@ mod tests {
     const AGY_SESSION: &str = "a9a00000-1111-4222-8333-444455556666";
 
     /// 가짜 `agy acp`(ACP 1 · 줄 단위 JSON-RPC): 장면(`FAKE_ACP_ENV` 값)마다 —
-    /// `approve` = 환경에 타일 신호 변수가 없는지 확인 → 악수 → session/new 답 → set_mode 답 → 지시 → 권한 요청 다섯(Aynx 도구 · 명령 · 같은 명령 ·
+    /// `approve` = 환경에 타일 신호 변수가 없는지 확인 → 악수 → session/new 답 → 모델 고르기 → set_mode 답 → 지시 → 권한 요청 다섯(Aynx 도구 · 명령 · 같은 명령 ·
     /// 외부 MCP · worktree 밖 편집 — 요청마다 답 줄 하나를 기다린다) → 마지막 답이 거절이면 도구 failed 뒤 곧바로 `end_turn`(실측 A1) → stdin EOF 까지 기다렸다 0.
     /// `interrupt` = 지시 뒤 `session/cancel` 을 기다렸다 `cancelled`. `oldver` = 확인 밖 판.
     #[test]
@@ -1967,6 +1965,13 @@ mod tests {
             return 17;
         }
         emit(json!({"jsonrpc": "2.0", "id": session["id"], "result": {"sessionId": AGY_SESSION, "configOptions": [{"id": "model", "currentValue": "gemini-fake"}]}}));
+        if scene == "approve" {
+            let Some(model) = next() else { return 18 };
+            if model["method"] != "session/set_config_option" || model["params"]["configId"] != "model" {
+                return 19;
+            }
+            emit(json!({"jsonrpc": "2.0", "id": model["id"], "result": {"configOptions": [{"id": "model", "currentValue": "gemini-4-hydrogen-low"}]}}));
+        }
         let Some(mode) = next() else { return 7 };
         if mode["method"] != "session/set_mode" {
             return 8;
@@ -2018,11 +2023,12 @@ mod tests {
         0
     }
 
-    fn acp_spec(c: &AppCase, scene: &str) -> TurnSpec {
+    fn acp_spec(c: &AppCase, scene: &str) -> (TurnSpec, TurnArgsLabel) {
         let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
         let argv: Vec<String> = [exe.as_str(), FAKE_ACP_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect();
         let add = vec![(FAKE_ACP_ENV.to_string(), scene.to_string()), (FAKE_WORKER_LOG.to_string(), c.log.to_string_lossy().into_owned())];
         let cwd = c.dir.to_string_lossy().into_owned();
+        let model_args = spawn::turn_model_args(WorkerCli::Agy, (scene == "approve").then_some("gemini-4-hydrogen"), None);
         let args = TurnArgs {
             cli: WorkerCli::Agy,
             exe: &exe,
@@ -2039,7 +2045,7 @@ mod tests {
             add_dir: None,
             cwd: Some(&cwd),
             codex_extra: &[],
-            model_args: &[],
+            model_args: &model_args,
             append_file: None,
             developer_instructions: Some("ROLE"),
             prompt: "[Aynx · worker x · Task t]\ndo it",
@@ -2052,7 +2058,7 @@ mod tests {
             ("AYNX_MCP_URL".to_string(), "http://127.0.0.1:9/mcp".to_string()),
             ("AYNX_MCP_TOKEN".to_string(), "tile-token".to_string()),
         ]);
-        TurnSpec {
+        let spec = TurnSpec {
             exe: exe.clone(),
             cmdline: turn::quote_argv(&argv),
             cwd: c.dir.clone(),
@@ -2062,10 +2068,11 @@ mod tests {
             run_ms: 60_000,
             stream: Some(acp.first_lines()),
             app: Some(Flow::Agy(Box::new(acp))),
-        }
+        };
+        (spec, turn::args_label(&args, None))
     }
 
-    /// 진짜 프로세스 왕복 — 악수 → session/new(cwd · Aynx HTTP + 토큰 머리 · 지시 덧붙임) → set_mode accept-edits(앨범 Auto 여도) → 지시 ·
+    /// 진짜 프로세스 왕복 — 악수 → session/new(cwd · Aynx HTTP + 토큰 머리 · 지시 덧붙임) → 모델 고르기 → set_mode accept-edits(앨범 Auto 여도) → 지시 ·
     /// Aynx 도구는 묻지 않고 허용 · 명령 album → 같은 명령은 기억 허용 · 외부 MCP once · 밖 편집 deny → agy 가 턴을 끝냄 → 서버가 blocked 를 세움 ·
     /// 작업자 환경에 타일 신호 변수 없음 · 턴 끝 뒤 stdin 닫기.
     #[cfg(windows)]
@@ -2097,22 +2104,27 @@ mod tests {
             })
         };
         let never = AtomicBool::new(false);
-        let (r, _) = run_turn_blocking(acp_spec(&c, "approve"), Some(&c.pipe), &never, |_| {}, |_| {}, |x| on_worker_control(&c.o, &c.pipe, &c.run, &c.att, 1, x)).unwrap();
+        let (spec, label) = acp_spec(&c, "approve");
+        let (r, _) = run_turn_blocking(spec, Some(&c.pipe), &never, |_| {}, |_| {}, |x| on_worker_control(&c.o, &c.pipe, &c.run, &c.att, 1, x)).unwrap();
         assert_eq!(human.join().unwrap(), 3, "사람 결정 셋(명령 · MCP · 편집)");
         assert_eq!(r.outcome, turn::Outcome { outcome: "ok", reason: None }, "{}", String::from_utf8_lossy(&r.stderr_tail));
         assert_eq!(r.exit_code, Some(0), "환경 확인을 지나 stdin 을 닫아 스스로 끝났다");
         assert_eq!(r.log.conversation.as_deref(), Some(AGY_SESSION));
-        assert_eq!((r.log.cli_version.as_deref(), r.log.model.as_deref()), (Some("1.5.30"), Some("gemini-fake")));
+        let record = ended_record(1, &label, &r);
+        assert_eq!(record.cli_version.as_deref(), Some("1.5.30"));
+        assert_eq!(record.args.model.as_deref(), Some("gemini-4-hydrogen"));
+        assert_eq!(record.model.as_deref(), Some("gemini-4-hydrogen-low"), "세션 기본값과 요청값을 거쳐 agy 가 알린 적용값을 기록한다");
         assert_eq!((r.log.tools, r.log.denials), (1, 1));
 
         let lines = stdin_lines(&c);
         let methods: Vec<&str> = lines.iter().filter_map(|l| l["method"].as_str()).collect();
-        assert_eq!(methods, ["initialize", "session/new", "session/set_mode", "session/prompt"]);
+        assert_eq!(methods, ["initialize", "session/new", "session/set_config_option", "session/set_mode", "session/prompt"]);
         let new = &lines[1]["params"];
         assert_eq!(new["cwd"], c.dir.to_string_lossy().as_ref());
         assert!(new["mcpServers"][0].to_string().contains("Bearer tok-acp-test"));
         assert_eq!(new["_meta"]["antigravity"]["systemPrompt"]["append"], "ROLE");
-        assert_eq!(lines[2]["params"]["modeId"], "accept-edits");
+        assert_eq!(lines[2]["params"]["value"], "gemini-4-hydrogen");
+        assert_eq!(lines[3]["params"]["modeId"], "accept-edits");
         let answer = |id: &str| {
             let l = lines.iter().find(|l| l["id"] == id && l.get("method").is_none()).unwrap_or_else(|| panic!("{id} 답 없음 — {lines:?}"));
             l["result"]["outcome"]["optionId"].as_str().unwrap_or("").to_string()
@@ -2162,7 +2174,7 @@ mod tests {
                 }
             })
         };
-        let (r, _) = run_turn_blocking(acp_spec(&c, "interrupt"), Some(&c.pipe), &stop, |_| {}, |_| {}, |_| {}).unwrap();
+        let (r, _) = run_turn_blocking(acp_spec(&c, "interrupt").0, Some(&c.pipe), &stop, |_| {}, |_| {}, |_| {}).unwrap();
         setter.join().unwrap();
         assert_eq!(r.outcome.outcome, "stopped");
         assert_eq!(r.exit_code, Some(0), "유예 안에 스스로 끝났다(트리 종료 전)");
@@ -2179,7 +2191,7 @@ mod tests {
     fn agy_refuses_untested_version() {
         let c = app_case("acp-old");
         let never = AtomicBool::new(false);
-        let (r, _) = run_turn_blocking(acp_spec(&c, "oldver"), Some(&c.pipe), &never, |_| {}, |_| {}, |_| {}).unwrap();
+        let (r, _) = run_turn_blocking(acp_spec(&c, "oldver").0, Some(&c.pipe), &never, |_| {}, |_| {}, |_| {}).unwrap();
         assert_eq!(r.outcome, turn::Outcome { outcome: "failed", reason: Some("agy-untested-version".into()) });
         assert!(r.confirmed);
         assert_eq!(stdin_lines(&c).iter().filter_map(|l| l["method"].as_str()).collect::<Vec<_>>(), ["initialize"]);

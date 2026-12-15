@@ -2,7 +2,7 @@
 //!
 //! 불변식:
 //! - 13개 도구는 전부 읽기·계획이다. 작업안 도구 설명은 하나같이 **"이 도구는 명령을 실행하지 않는다"** 를 못 박는다.
-//! - 조율 도구는 자기 Run 의 Task 를 정의 · 갱신하고 기다릴 뿐이다 — 명령 실행 · PTY 입력은 없다.
+//! - 조율 도구와 공용 보드는 자기 Run 안에서만 쓴다 — 명령 실행 · PTY 입력은 없다.
 //! - 승인·실행·취소·키 전송·권한 응답 도구와 위임 쓰기 도구는 **어느 역할의** 목록에도 없다 — 승인은 사용자가 앱에서만 한다.
 //! - DB 도구는 구조 · 읽기 조회 · **쓰기 작업안 초안**(`create_db_write_plan` — 저장만)이다. `db_query` 설명은 **"행이 모델 제공자로 간다"** 를 밝힌다.
 //!   작업자 · 검토자 · 사이드 채팅에는 DB 도구가 없다.
@@ -12,6 +12,7 @@
 use serde_json::{json, Value};
 
 use super::*;
+use crate::orchestration::spawn::BOARD_INSTRUCTIONS;
 
 /// MCP 최초 안정 버전 — Claude Code 가 협상에서 받아들이는 값이고, 우리 표면은 이후 개정에서도 같아 올릴 이유가 없다.
 pub(super) const PROTOCOL_VERSION: &str = "2024-11-05";
@@ -32,9 +33,9 @@ pub(super) enum Instructions {
 pub(super) fn initialize_result_for(kind: Instructions) -> Value {
     let text = match kind {
         Instructions::Base => INSTRUCTIONS.to_string(),
-        Instructions::Album => format!("{INSTRUCTIONS} {ALBUM_INSTRUCTIONS}"),
+        Instructions::Album => format!("{INSTRUCTIONS} {ALBUM_INSTRUCTIONS} {BOARD_INSTRUCTIONS}"),
         Instructions::TileHint => format!("{INSTRUCTIONS} {TILE_ORCHESTRATION_HINT}"),
-        Instructions::Worker => format!("{INSTRUCTIONS} {WORKER_INSTRUCTIONS}"),
+        Instructions::Worker => format!("{INSTRUCTIONS} {WORKER_INSTRUCTIONS} {BOARD_INSTRUCTIONS}"),
         Instructions::SideChat => super::chat_read::INSTRUCTIONS.to_string(),
     };
     json!({
@@ -48,27 +49,30 @@ pub(super) fn initialize_result_for(kind: Instructions) -> Value {
 /// 구성과 검증 명령은 사람이 이미 고른 값이며 MCP 쓰기 도구는 없다. 화면 단추 이름은 싣지 않는다 — MCP 표면은 표시 언어를 타지 않고,
 /// 영어 이름을 주면 한국어 말에 그대로 옮겼다(12-14 실기 9). 이름은 화면 언어로 지은 프로듀서 고정 지침(`server::producer::launch`)에만.
 const ALBUM_INSTRUCTIONS: &str = "\
-Orchestration (Aynx): the album is already open. When you point the person at a button, use the names in your producer instructions, which match the language of their screen. Call get_run first without arguments to read runId and gen. \
+Orchestration (Aynx): the swarm is already open. When you point the person at a button, use the names in your coordinator instructions, which match the language of their screen. Call get_run first without arguments to read runId and gen. \
 Pass runId and gen on every other coordination call. Retry the same write with the same requestId; use a new requestId for a different call. \
-Split the work into tasks whose changes do not overlap, then spawn_worker with an artist id from get_run roles; never implement in the main working folder yourself. \
-Only a person changes the album's artists, permissions or verification command. If an artist cannot do the work (role-read-only, a blocked report, a missing artist), tell the person exactly what to change in the album permissions (the button is named in your producer instructions) and stop. \
-After they widen the album's permissions continue the same idle worker with send_prompt. On busy wait_run until=ready with the attemptIds it returns. \
+For wait_run until=board pass the run's latestSeq as afterSeq. For read_board use the last board message's seq as afterSeq. \
+Split the work into tasks whose changes do not overlap, then spawn_worker with either a role id from get_run roles or a temporary adhoc profile. Adhoc writers have edit access and judges are read-only. Never implement in the main working folder yourself. \
+Use workspace \"isolated\" (default) for independent writers or \"shared\" for live collaboration in this run's dedicated worktree. Coordinate shared commits on the board. Only isolated writers may use reuseWorktreeOf for a clean earlier attempt of the same task. \
+Only a person changes the swarm's members, permissions or verification command. If a worker cannot do the work (role-read-only, a blocked report, a missing worker), tell the person exactly what to change in the swarm permissions (the button is named in your coordinator instructions) and stop. \
+After they widen the swarm's permissions continue the same idle worker with send_prompt. On busy wait_run until=ready with the attemptIds it returns. \
 Read reports with get_diff and read_worker; obtain the judgments acceptRules require before accepting with update_task. On rework-limit stop and tell the person. \
-You decide every reported track yourself, accepting it or sending it back with update_task; do not hand that decision to the person. A person who wants to decide first can do it in the album progress pane, so mention that only when they ask. \
-A track the person reopened (back to todo) is new work: give it to an artist again with spawn_worker, whatever stopped or failed attempts it still lists, unless the person said otherwise. \
+You decide every reported task yourself, accepting it or sending it back with update_task; do not hand that decision to the person. A person who wants to decide first can do it in the swarm progress pane, so mention that only when they ask. \
+A task the person reopened (back to todo) is new work: give it to a worker again with spawn_worker, whatever stopped or failed attempts it still lists, unless the person said otherwise. \
 A worker can wait for a person to approve an action (its attempt id is in get_run awaitingApproval) — only the person answers it in the app; tell them and wait_run. The app runs verification; only a person can override a failure. If get_run shows persist.ok false, tell the person. \
-When everything is accepted call complete_run and report the exported branch; you cannot merge, discard or clean up: a person merges into main with the ▶| button in the middle of the album progress pane's playback bar, which also removes the worktrees, or ends the album without merging from that pane's ⋯ menu; or the album merges itself after you complete it if the person turned on auto-merge. Mention auto-merge only when the complete_run result has an autoMerge field. \
-If this chat restarted or was opened to take over, call adopt_run only for the album in your producer instructions. A run a person paused stays paused until they resume it; tell them its state and end your turn.";
+When everything is accepted call complete_run and report the exported branch. You cannot merge, discard or clean up. A person merges into main using the button at the top of the swarm progress pane or ends the swarm without merging from that pane's ⋯ menu. Merging removes worktrees by default. Any shared attempt requires a manual merge. Mention auto-merge only when the complete_run result has an autoMerge field. \
+If this chat restarted or was opened to take over, call adopt_run only for the swarm in your coordinator instructions. A run a person paused stays paused until they resume it; tell them its state and end your turn.";
 
 /// 조율 도구는 타일 목록에 없다(불러도 모르는 도구 — `orchestration::is_tool_for`).
 pub(super) const TILE_ORCHESTRATION_HINT: &str = "\
-Orchestration (Aynx): albums that split work across several workers open only when a person types /album <goal> in an Aynx chat tile — \
-that chat becomes the album's producer. To split work across workers, tell the person to type /album in a chat tile, or to use [Hand off to an album] in this tile's menu (it turns the tile into a chat and fills in /album).";
+Orchestration (Aynx): only a person can start a swarm by sending /swarm <goal> in a local Aynx chat tile. That chat becomes the coordinator. \
+To split work across workers, ask the person to send /swarm <goal>. On a supported AI terminal tile, [Hand off to a swarm] switches to chat and fills in /swarm for them to complete and send.";
 
 /// 역할별 실패 지침은 턴 지침 파일에 있다(`orchestration::spawn`).
 pub(super) const WORKER_INSTRUCTIONS: &str = "\
-If you were started as an orchestration worker, commit your work with commit_changes (the app runs git for you — selection \"all\" or a list of files) and call report_done exactly once when you finish (also when you failed or are blocked). \
-If you were started as a reviewer, call report_review exactly once.";
+If you were started as an orchestration worker, commit your work with commit_changes (use selection.paths for your own files in a shared worktree) and call report_done exactly once when you finish (also when you failed or are blocked). \
+If you were started as a reviewer, call report_review exactly once. \
+Your turn identifies your swarm. Omit runId and gen on read_board and post_board.";
 
 /// 핸드셰이크 기본 안내 — 사이드 채팅을 뺀 모든 호출자.
 pub(super) const INSTRUCTIONS: &str = "\

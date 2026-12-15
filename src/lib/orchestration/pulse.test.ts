@@ -1,4 +1,4 @@
-// 오케스트레이션 탭 ⑤ 막대 상태의 순수 층(`model/pulse.ts`) — 앨범 요약 → 막대 하나 · 독 칸 접기 — 노트 5-2 · D9.
+// 오케스트레이션 탭 ⑤ 막대 상태의 순수 층(`model/pulse.ts`) — 스웜 요약 → 막대 하나 · 독 칸 접기 — 노트 5-2 · D9.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { UI_ICONS } from "$lib/ui-icons.generated";
@@ -45,7 +45,7 @@ describe("albumPulse", () => {
   it("사람 필요 — orphaned · 일시정지 · blocked · 보류 · 영속 실패 · 상세의 사람 필요", () => {
     expect(albumPulse(run("a", { state: "orphaned", orphaned: true }))).toBe("attention");
     expect(albumPulse(run("a", { state: "paused" }))).toBe("paused");
-    // 조율 멈춤은 까닭(막힘 · 보류)과 무관하게 ⏸ — 아티스트가 계속 돌아도
+    // 조율 멈춤은 까닭(막힘 · 보류)과 무관하게 ⏸ — 워커가 계속 돌아도
     expect(albumPulse(run("a", { state: "paused", blocked: 1, running: { write: 1, judge: 0 } }))).toBe("paused");
     expect(albumPulse(run("a", { blocked: 1, running: { write: 1, judge: 0 } }))).toBe("attention");
     expect(albumPulse(run("a", { hold: { kind: "x" } as unknown as RunSummary["hold"] }))).toBe("attention");

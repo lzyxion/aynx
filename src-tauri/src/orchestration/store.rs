@@ -256,6 +256,8 @@ pub(super) struct Slot {
     pub calls: VecDeque<u64>,
     pub waiters: u32,
     pub reserved_workers: u32,
+    /// 새 턴 예약부터 첫 TurnRecord 가 서기 전까지도 이어지는 턴 한도에 센다.
+    pub reserved_resumes: std::collections::HashSet<String>,
     /// 이 묶음이 곧 **조정자 역할**이다. 메모리만 — 서버 재시작 = orphaned · 묶음 없음.
     pub coordinator: Option<(u32, Seat)>,
     /// 풀린 프로듀서의 늦은 조율 요청을 `not-coordinator` 가 아니라 `stale-run` · `stale-generation` 으로 답하려고.
@@ -272,6 +274,8 @@ pub(super) struct Slot {
     pub pending_requests: HashMap<String, (&'static str, String)>,
     /// 지우기 · 만들기가 효과 전에 세우고 같은 잠금 안에서 서로 본다.
     pub wt_busy: HashMap<String, &'static str>,
+    /// 공유 자리의 생성 · 커밋 · 보고를 직렬화한다. 표 잠금 밖에서만 잡는다.
+    pub shared_git: Arc<Mutex<()>>,
     /// `settle_stopping` 은 이것도 0 일 때만 stopped.
     pub verify_trees: u32,
     pub verify_runs: HashMap<String, Arc<super::verify::VerifyCtl>>,
@@ -307,6 +311,7 @@ impl Slot {
             calls: VecDeque::new(),
             waiters: 0,
             reserved_workers: 0,
+            reserved_resumes: Default::default(),
             coordinator: None,
             past_coordinators: VecDeque::new(),
             cursor: SeatCursor::default(),
@@ -316,6 +321,7 @@ impl Slot {
             transcripts: HashMap::new(),
             pending_requests: HashMap::new(),
             wt_busy: HashMap::new(),
+            shared_git: Arc::default(),
             verify_trees: 0,
             verify_runs: HashMap::new(),
             verify_tails: HashMap::new(),

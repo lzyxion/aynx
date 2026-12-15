@@ -60,7 +60,7 @@
   import ChatTileSlashMenu from "$lib/chat-tile/ChatTileSlashMenu.svelte";
   import ChatTileAlbumMenu from "$lib/chat-tile/ChatTileAlbumMenu.svelte";
   import { albumMentionMode, toggleMention } from "$lib/orchestration/album-slash";
-  import { albumFromChatTile } from "$lib/app/album-tile.svelte.js";
+  import { albumFromChatTile, openAlbumPane } from "$lib/app/album-tile.svelte.js";
   import { isRemote as isRemoteWindow } from "$lib/ipc";
   import ChatTileContextMeter, { meterGauge } from "$lib/chat-tile/ChatTileContextMeter.svelte";
   import ChatTileContextPopover from "$lib/chat-tile/ChatTileContextPopover.svelte";
@@ -223,13 +223,13 @@
 
   const st = $derived(live?.state ?? null);
   const conv = $derived(live?.historyConv ?? null);
-  /** 위에 잇는 앞 대화 — 앨범 뒤 채팅 타일(agy 는 갈라 온 대화가 앞 기록을 담지 않는다) */
+  /** 위에 잇는 앞 대화 — 스웜 뒤 채팅 타일(agy 는 갈라 온 대화가 앞 기록을 담지 않는다) */
   const chainKey = $derived(target.host ? "" : chainConvs(target.history ?? [], conv).join("<"));
   const chain = $derived(chainKey ? chainKey.split("<") : []);
   // 대화 되감기마다 처음부터 다시 읽는다(다른 창이 되감아도) — 그림 캐시도 이 열쇠
   const convKey = $derived(conv ? `${target.cli}:${conv}:${live?.rewindGen ?? 0}${chainKey ? `<${chainKey}` : ""}` : null);
 
-  /** 기록 속 프로듀서 구간 — 그 구간만 프로듀서 채팅 꼴(깨움 알약 · Aynx 사람 말 · 앨범 표지) */
+  /** 기록 속 조정자 구간 — 그 구간만 조정자 채팅 꼴(깨움 알약 · Aynx 사람 말 · 스웜 표지) */
   const segs = createAlbumSegments(() => (target.host ? [] : (target.albums ?? [])));
 
   /** 앞 대화 줄은 읽기 전용 — 되감기 기준점을 걷는다(그 대화의 자리라 이 대화를 되감지 못한다) */
@@ -473,7 +473,7 @@
     // 끼워 넣기는 사람 글만 — `/` 글은 턴 중이면 지금처럼 아무 일 없다(메뉴 동작 · 카드 열기도 하지 않는다)
     if (working && slashText(text)) return false;
     const intent = slashIntent(target.cli, text, slashAll, slashOpts);
-    // `/album` — 그 자리를 프로듀서로 바꾼다. 열기 전까지(실패 포함) 글은 입력 칸에 남는다
+    // `/swarm` — 그 자리를 조정자로 바꾼다. 열기 전까지(실패 포함) 글은 입력 칸에 남는다
     if (intent.kind === "aynx" && intent.action === "album") {
       void openAlbumFromSlash(text);
       return false;
@@ -1189,7 +1189,7 @@
   // ── `/` 메뉴 ──
 
   const slashId = `ct-slash-${++faceSeq}`;
-  /** `/album` — 로컬 Claude · Codex 채팅 타일(메인 PC 창)만 */
+  /** `/swarm` — 메인 PC 창의 로컬 채팅 타일만 */
   const albumOn = $derived(!target.host && !isRemoteWindow);
   const slashOpts = $derived({ album: albumOn });
   const slashAll = $derived(slashEntries(target.cli, live?.commands ?? null, slashOpts));
@@ -1234,6 +1234,12 @@
     const el = inputEl;
     if (!el) return;
     syncAlbum(el);
+    // `/swarm` 을 다 치면 `/` 메뉴 대신 워커 멘션 칩 바가 바로 열린다.
+    if (albumOn && albumMentionMode(el.value)) {
+      slashDismissed = null;
+      closeSlash(false);
+      return;
+    }
     const q = slashTrigger(el.value, el.selectionStart ?? el.value.length);
     if (q === null) {
       slashDismissed = null;
@@ -1256,7 +1262,7 @@
     }
   }
 
-  // ── `/album ` 뒤 아티스트 멘션 줄 ──
+  // ── `/swarm ` 뒤 워커 멘션 줄 ──
 
   /** 열린 동안의 입력 칸 글 — null 이면 닫힘 */
   let albumText = $state<string | null>(null);
@@ -1365,9 +1371,9 @@
       el?.focus({ preventScroll: true });
       return;
     }
-    // `/album` 은 인자(목표 · 멘션)를 받는다 — 이름만 넣고 멘션 줄로 이어진다
+    // `/swarm` 은 인자(목표 · 멘션)를 받는다 — 이름만 넣고 멘션 줄로 이어진다
     if (e.cls === "aynx" && e.action === "album") {
-      if (el) setComposerText(el, "/album ");
+      if (el) setComposerText(el, `/${e.name} `);
       return;
     }
     if (e.cls === "aynx" && e.action) {
@@ -1898,7 +1904,7 @@
   {@const tt = rw || cp || gn || rv ? undefined : live?.taskTurns.find((v) => v.key === key)}
   {@const x = rw || cp || gn || rv || tt ? undefined : live?.traces.find((v) => v.requestId === key)}
   {#if am}
-    <AlbumMark end={am.end} detail={am.detail} cli={target.cli} />
+    <AlbumMark end={am.end} detail={am.detail} cli={target.cli} onopen={(id) => openAlbumPane(target.paneId, id)} />
   {:else if tt}
     <div class="note hint" data-chat-tile-task-turn-trace>
       <UiIcon name="sync" size={13} /><span>{taskTurnText(tt.task)}</span>

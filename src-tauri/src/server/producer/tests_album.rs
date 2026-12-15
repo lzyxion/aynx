@@ -277,7 +277,7 @@ fn album_start_shape_validation() {
     assert!(serde_json::from_value::<AlbumInput>(json!({"members": [{"grade": "unknown"}]})).is_err());
     let input = json!({"members": [{"artist": WRITE, "grade": "edit", "allowedCommands": []}],
         "accept": {"require": [], "maxRework": 3}, "verify": {"command": "echo human", "auto": false},
-        "limits": {"maxConcurrentWorkers": 3, "maxTotalWorkers": 8, "coordinationMinutes": 120, "turnMinutes": 240, "maxReviews": 20},
+        "limits": {"maxConcurrentWorkers": 8, "maxTotalWorkers": 32, "coordinationMinutes": 120, "turnMinutes": 240, "maxReviews": 30},
         "planTools": false, "wakeMax": 0, "riskConfirmed": false});
     let validate = |v: Value| serde_json::from_value::<AlbumInput>(v).unwrap().validate(1);
     validate(input.clone()).unwrap();
@@ -292,11 +292,11 @@ fn album_start_shape_validation() {
         assert_eq!(validate(on).unwrap_err().code, "no-verify-command");
     }
     for (key, max) in [
-        ("maxConcurrentWorkers", 3),
-        ("maxTotalWorkers", 8),
+        ("maxConcurrentWorkers", 8),
+        ("maxTotalWorkers", 32),
         ("coordinationMinutes", 120),
         ("turnMinutes", 240),
-        ("maxReviews", 20),
+        ("maxReviews", 30),
     ] {
         for invalid in [0, max + 1] {
             let mut v = input.clone();

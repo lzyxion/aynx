@@ -1,7 +1,7 @@
 /**
  * 이어받기 — 프로듀서가 없는 앨범에 새 프로듀서 채팅을 세운다(`mode:adopt` 로 귀속만 · 조율은 사람이 보낸 뒤 AI 의 `adopt_run`).
  * - 이어받기 문장은 입력 칸에 채우기만 한다(사람이 보고 [보내기]) — 앱이 보이지 않는 글을 보내는 길은 없다.
- * - Run 을 여는 길은 여기 없다 — 채팅 타일 `/album`(`app/album-tile.svelte.ts`) 하나다.
+ * - Run 을 여는 길은 여기 없다 — 채팅 타일 `/swarm`(`app/album-tile.svelte.ts`) 하나다.
  */
 
 import { t } from "$lib/i18n/i18n.svelte.js";
@@ -52,7 +52,7 @@ async function adoptProducer(run: AdoptTarget): Promise<void> {
   const chat = newProducerChatId();
   const target: ProducerTarget = { chat, cli: cliId, model: pick.model, effort: pick.effort, studio: run.repo, conv: null, adoptRun: run.runId };
   if (!await openProducer(target)) { showNotice(t("orch.new.adoptFailed")); return; }
-  // 진행 칸 왼쪽에 프로듀서 타일 — 칸이 없으면 새 탭에 둘을 나란히(`/album` 이 여는 배치와 같다)
+  // 진행 칸 왼쪽에 조정자 타일 — 칸이 없으면 새 탭에 둘을 나란히(`/swarm` 이 여는 배치와 같다)
   const leaf = newProducerPane({ chatId: chat, cli: cliId, model: pick.model, effort: pick.effort, studio: run.repo, opened: true, runId: run.runId });
   const at = albumPaneOf(run.runId);
   if (at) openPaneBeside(at.tabId, at.paneId, leaf, "row", true, "before");

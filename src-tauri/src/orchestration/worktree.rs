@@ -3,7 +3,7 @@
 //! 불변식:
 //! - **만들기**: Run 의 worktree 자리 **안**만(링크로 밖을 가리키면 거절) · **Git 훅 끔**(`-c core.hooksPath=<빈 폴더>` — post-checkout 이
 //!   작업자 권한 모드 전에 서버 권한으로 돌지 않게) · 프로젝트 설정 스크립트는 돌리지 않는다 · 새 브랜치(`-b`)만(있는 브랜치 · 폴더는 거절 —
-//!   한 worktree 한 작성자). 곁 파일(`worktrees.json`)에 `run` 칸을 적는다.
+//!   단독 자리는 한 worktree 한 작성자). 곁 파일(`worktrees.json`)에 `run` 칸을 적는다. 공유는 같은 Run 의 전용 자리 하나만 허용한다.
 //! - **지우기는 보수적**: 곁 파일의 `run` 이 그 Run 인 worktree 만(사람 것 · 다른 Run 것은 `not-run-worktree` — 줄이 아예 없을 때만 사람 [정리]의
 //!   [`LedgerClaim`]) · 미커밋 변경이 있으면 거절 · 브랜치 삭제는 병합됐거나 고유 커밋이 없을 때만(아니면 아무것도 안 하고 `branch-has-unmerged`) ·
 //!   **지우기 전에 그 안의 정션 · 심볼릭 링크는 링크만 걷는다**([`unlink_links`] — 재귀 삭제가 정션 대상을 지우지 않게, 노트 저장소 사고와
@@ -14,8 +14,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::spawn::Base;
-use super::store::{reason, OrchError};
+use super::model::WorkspaceMode;
+use super::spawn::{self, Base, LaunchJob};
+use super::store::{reason, OrchError, Orchestration};
 use crate::worktree as wt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,6 +171,111 @@ pub(crate) fn create_blocking(
         branch: name,
         base_commit: oid,
     })
+}
+
+impl Orchestration {
+    /// 서버 손과 진짜 git 시험이 같은 길로 첫 자리를 만들고 이어 쓴다. 판정형은 별도의 분리 HEAD 를 쓴다.
+    pub(crate) fn writer_worktree_blocking(&self, job: &LaunchJob) -> Result<Created, OrchError> {
+        let side = self.sidecar();
+        let shared = self.shared_git_lock(&job.run_id, &job.attempt_id);
+        if shared.is_some() != (job.workspace == WorkspaceMode::Shared) {
+            return Err(failed("workspace mode changed"));
+        }
+        // 첫 요청 둘이 겹쳐도 한 손이 장부에 올린 뒤에 다음 손이 자리를 찾는다. 표 잠금은 git 동안 풀어 둔다.
+        let _guard = shared.as_ref().map(|m| m.lock().unwrap_or_else(|e| e.into_inner()));
+        let created = if shared.is_some() {
+            self.ensure_shared_blocking(job, side.as_deref().ok_or_else(|| failed("no worktree ledger"))?)?
+        } else if let Some(r) = &job.reuse {
+            if job.turn.resume.is_some() {
+                let key = wt_key(&r.path);
+                let g = self.lock();
+                let slot = g.runs.get(&job.run_id).ok_or_else(super::store::not_found_run)?;
+                if super::attempts::owned_by_other_run(&g, &job.run_id, &key)
+                    || !super::attempts::isolated_available(slot, &job.attempt_id, &key)
+                {
+                    return Err(OrchError::new(reason::WORKTREE_IN_USE, "another writer holds this worktree"));
+                }
+            }
+            writer_head(job, &r.path, &r.branch)?;
+            Created { path: r.path.clone(), branch: r.branch.clone(), base_commit: r.base_commit.clone() }
+        } else {
+            create_blocking(
+                Path::new(&job.repo), &job.worktree_dir, &spawn::worktree_name(&job.task.id, &job.attempt_id),
+                &job.base, &job.run_id, side.as_deref(), &empty_hooks_dir(),
+            )?
+        };
+        if job.turn.resume.is_none()
+            && !self.attempt_worktree(&job.run_id, &job.attempt_id, &created.path, &created.branch, &created.base_commit)
+        {
+            return Err(failed("worker stopped or worktree already in use"));
+        }
+        // create_blocking 은 곁 기록 실패도 만든 자리를 돌려준다. 정리할 수 있게 장부에는 남기되 공유는 시작하지 않는다.
+        if shared.is_some() && !side.as_deref().is_some_and(|p| {
+            wt::record_for(&wt::load_sidecar(p), &wt::path_key(&created.path)).is_some_and(|r| {
+                r.run.as_deref() == Some(job.run_id.as_str()) && r.role.is_none() && r.branch == created.branch && r.created_by_app
+            })
+        }) {
+            return Err(OrchError::new(reason::NOT_RUN_WORKTREE, "the shared worktree ledger does not match this run"));
+        }
+        Ok(created)
+    }
+
+    fn ensure_shared_blocking(&self, job: &LaunchJob, side: &Path) -> Result<Created, OrchError> {
+        let existing = {
+            let g = self.lock();
+            let slot = g.runs.get(&job.run_id).ok_or_else(super::store::not_found_run)?;
+            if let Some(w) = &slot.run.shared_worktree {
+                super::attempts::check_shared_slot(slot, w)?;
+                if super::attempts::owned_by_other_run(&g, &job.run_id, &wt_key(&w.path)) {
+                    return Err(OrchError::new(reason::WORKTREE_IN_USE, "another run holds the shared worktree"));
+                }
+            }
+            slot.run.shared_worktree.clone()
+        };
+        let repo = Path::new(&job.repo);
+        let Some(w) = existing else {
+            if job.reuse.is_some() || !matches!(job.base, Base::Commit(_)) {
+                return Err(failed("the shared worktree or its starting commit is missing"));
+            }
+            // 사람이 지우고 브랜치는 남겨도 다음 자리를 새 브랜치로 만들 수 있게 첫 Attempt 꼬리를 붙인다.
+            let run: String = job.run_id.trim_start_matches("run-").chars().take(8).collect();
+            let att: String = job.attempt_id.trim_start_matches("att-").chars().take(8).collect();
+            let name = format!("aynx-shared-{run}-{att}");
+            return create_blocking(repo, &job.worktree_dir, &name, &job.base, &job.run_id, Some(side), &empty_hooks_dir());
+        };
+        if job.reuse.as_ref().is_some_and(|r| r.path != w.path || r.branch != w.branch) {
+            return Err(failed("the shared worktree changed"));
+        }
+        let head = writer_head(job, &w.path, &w.branch)?;
+        // 이어지는 턴은 처음 합류했을 때의 기준을 지킨다.
+        let base_commit = match (&job.turn.resume, &job.reuse) {
+            (Some(_), Some(r)) => r.base_commit.clone(),
+            _ => head,
+        };
+        Ok(Created { path: w.path, branch: w.branch, base_commit })
+    }
+}
+
+/// 브랜치를 바꿨거나 연결된 폴더가 사라졌으면 재생성하지 않는다. .git 파일이 다른 저장소로 바뀌었어도 거절한다.
+fn writer_head(job: &LaunchJob, folder: &str, expected_branch: &str) -> Result<String, OrchError> {
+    let path = Path::new(folder);
+    let mismatch = || OrchError::new(reason::NOT_RUN_WORKTREE, "the worktree no longer belongs to this run");
+    if !path.join(".git").is_file() || !inside(Path::new(&job.worktree_dir), path) {
+        return Err(mismatch());
+    }
+    let info = git(path, &["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "HEAD"])?;
+    let mut lines = info.stdout.lines();
+    let top = lines.next().ok_or_else(mismatch)?;
+    let common = lines.next().ok_or_else(mismatch)?;
+    let head = lines.next().filter(|s| super::git::hex40(s)).ok_or_else(mismatch)?;
+    if !info.ok || wt_key(top) != wt_key(folder) || wt_key(common) != wt_key(&Path::new(&job.repo).join(".git").to_string_lossy()) {
+        return Err(mismatch());
+    }
+    let branch = git(path, &["symbolic-ref", "--quiet", "HEAD"])?;
+    if !branch.ok || branch.stdout.trim() != format!("refs/heads/{expected_branch}") {
+        return Err(mismatch());
+    }
+    Ok(head.to_owned())
 }
 
 #[derive(Debug, Clone)]
@@ -373,8 +479,9 @@ pub(crate) fn remove_with(
             "only a worktree this run created can be removed here (a person's worktree is removed from the project dock)",
         )
     };
-    let by_ledger = match wt::record_for(&file, &key) {
-        Some(rec) if rec.run.as_deref() == Some(run_id) => None,
+    // 같은 폴더라도 다른 브랜치로 바뀌었으면 이 Run 이 만든 자리로 볼 수 없다.
+    let expected_branch = match wt::record_for(&file, &key) {
+        Some(rec) if rec.run.as_deref() == Some(run_id) => Some(rec.branch.as_str()),
         Some(_) => return Err(not_ours()),
         None => match ledger {
             Some(l) if l.branch.is_some() && inside(Path::new(l.worktree_dir), Path::new(path)) => l.branch,
@@ -393,7 +500,7 @@ pub(crate) fn remove_with(
     if idx == 0 {
         return Err(OrchError::new(reason::NOT_RUN_WORKTREE, "the main working folder is never removed"));
     }
-    if by_ledger.is_some() && entry.branch.as_deref() != by_ledger {
+    if entry.branch.as_deref() != expected_branch {
         return Err(not_ours());
     }
     let branch = entry.branch.clone();

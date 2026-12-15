@@ -10,9 +10,9 @@ const T1 = `task-${hex("1")}`;
 const T2 = `task-${hex("2")}`;
 const A1 = `att-${hex("a")}`;
 
-describe("깨움 알약 — id → 트랙 번호(서버 문장은 쓰지 않는다)", () => {
+describe("깨움 알약 — id → 작업 번호(서버 문장은 쓰지 않는다)", () => {
   const d = { tasks: [{ id: T1 }, { id: T2 }], attempts: [{ id: A1, taskId: T2 }] };
-  it("Task 는 순서 번호 · Attempt 는 그 Task 의 번호 · 앨범 단위는 빈 글자", () => {
+  it("Task 는 순서 번호 · Attempt 는 그 Task 의 번호 · 스웜 단위는 빈 글자", () => {
     const chips = wakeChips(
       [
         { what: "reported-success", taskId: T2, attemptId: A1 },
@@ -33,11 +33,11 @@ describe("깨움 알약 — id → 트랙 번호(서버 문장은 쓰지 않는�
     expect(wakeChips([{ what: "integrated", taskId: T1, attemptId: null }], null)).toEqual([{ no: "11111111", what: "integrated" }]);
     expect(wakeChips([{ what: "blocked", taskId: null, attemptId: A1 }], null)).toEqual([{ no: "aaaaaaaa", what: "blocked" }]);
   });
-  it("알약 글 — #n 은 트랙 번호 말 · 짧은 id 는 싣지 않는다(내부 번호)", () => {
+  it("알약 글 — #n 은 작업 번호 말 · 짧은 id 는 싣지 않는다(내부 번호)", () => {
     const what = (w: string) => (w === "integrated" ? "통합" : w);
-    const track = (n: number) => `트랙 ${n}`;
+    const track = (n: number) => `작업 ${n}`;
     expect(wakeChipTexts([{ no: "#1", what: "integrated" }, { no: "", what: "person-resumed" }, { no: "11111111", what: "integrated" }], what, track)).toEqual([
-      "트랙 1 통합",
+      "작업 1 통합",
       "person-resumed",
       "통합",
     ]);
@@ -48,7 +48,7 @@ describe("깨움 알약 — id → 트랙 번호(서버 문장은 쓰지 않는�
   });
 });
 
-describe("M21 — 기록 출처(앨범의 예약 기록과 한 번씩 · 표시용)", () => {
+describe("M21 — 기록 출처(스웜의 예약 기록과 한 번씩 · 표시용)", () => {
   const rec = (wakeId: string, sha: string, at: number, chat = "pc-a") => ({ wakeId, chat, sha, fromSeq: 4, toSeq: 9, at });
   const user = (sha: string | null, at: number | null) => ({ role: "user", at, wake: sha ? { sha } : null });
   it("진짜 깨움은 알약 · 사람이 같은 문장을 그대로 쳐도 그 기록은 이미 앞의 깨움이 가져갔다 → 앱 기록 없음", () => {
@@ -70,7 +70,7 @@ describe("M21 — 기록 출처(앨범의 예약 기록과 한 번씩 · 표시�
 });
 
 describe("깨움 꺼짐 띠 · 사건", () => {
-  it("도는 앨범에서 꺼졌을 때만 · 까닭과 셈을 싣는다", () => {
+  it("도는 스웜에서 꺼졌을 때만 · 까닭과 셈을 싣는다", () => {
     const w = { off: "segment-max", segment: 30, cap: 30, total: 41, max: 200, live: null };
     expect(wakeBanner(w, "running")).toEqual({ why: "segment-max", segment: 30, cap: 30, total: 41, max: 200 });
     expect(wakeBanner({ ...w, off: null }, "running")).toBeNull();
@@ -99,19 +99,19 @@ describe("실기 b 고침", () => {
       expect(NOTICE_KEY[k]).toBe(`orch.notice.${k}`);
       expect(K(NOTICE_KEY[k])).not.toMatch(/^\?/);
     }
-    const n = { kind: "wake-limit", runName: "앨범", taskTitle: null, attemptId: null };
-    expect(noticeText({ ...n, detail: "segment-max" }, tr as never)).toBe(`앨범 · 앨범 — ${K("orch.notice.wake-limit.segment-max")}`);
+    const n = { kind: "wake-limit", runName: "스웜", taskTitle: null, attemptId: null };
+    expect(noticeText({ ...n, detail: "segment-max" }, tr as never)).toBe(`스웜 · 스웜 — ${K("orch.notice.wake-limit.segment-max")}`);
     expect(noticeText({ ...n, detail: "run-max" }, tr as never)).toContain("200");
-    expect(noticeText({ ...n, detail: "?" }, tr as never)).toBe(`앨범 · 앨범 — ${K("orch.notice.wake-limit")}`);
+    expect(noticeText({ ...n, detail: "?" }, tr as never)).toBe(`스웜 · 스웜 — ${K("orch.notice.wake-limit")}`);
     expect(noticeText({ ...n, kind: "wake-ignored" }, tr as never)).not.toContain(K("orch.notice.other"));
   });
-  it("E — 끝난 앨범 = 서버 이어받기 판정 why ended", () => {
+  it("E — 끝난 스웜 = 서버 이어받기 판정 why ended", () => {
     expect(albumEnded({ adoptable: { why: "ended" } })).toBe(true);
     expect(albumEnded({ adoptable: { why: "paused-by-person" } })).toBe(false);
     expect(albumEnded({ adoptable: { why: "running" } })).toBe(false);
     expect(albumEnded(null)).toBe(false);
   });
-  it("G — 도는 앨범이라도 도는 아티스트 · 판정 · 통합이 없으면 쉼(말하면 이어 감)", () => {
+  it("G — 도는 스웜이라도 도는 워커 · 판정 · 통합이 없으면 쉼(말하면 이어 감)", () => {
     const base = { readOnly: false, life: "live" as const, gone: false, status: "ready", sending: false, pending: 0 };
     const idleSum = { running: { write: 0, judge: 0 }, taskStates: { accepted: 2 } };
     expect(albumBusy(idleSum)).toBe(false);

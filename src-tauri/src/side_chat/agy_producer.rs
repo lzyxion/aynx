@@ -198,9 +198,13 @@ mod tests {
     fn agy_producer_rules() {
         let aynx = "aynx-sessions-0123456789ab";
         let sent = vec![aynx.to_string(), "user-mcp".to_string()];
-        let allowed = vec!["get_run".to_string(), "spawn_worker".to_string()];
+        let allowed: Vec<String> = crate::orchestration::preallowed_tools().map(str::to_string).collect();
         let r = |k: PermKind, t: &str, read: Option<Option<&str>>| rule(k, t, read, Some(aynx), &sent, &allowed, REPO);
         assert_eq!(r(PermKind::McpTool, &format!("mcp__{aynx}__get_run"), None), Rule::Allow);
+        for tool in ["post_board", "read_board"] {
+            assert_eq!(r(PermKind::McpTool, &format!("mcp__{aynx}__{tool}"), None), Rule::Allow);
+            assert_eq!(r(PermKind::McpTool, &format!("mcp__user-mcp__{tool}"), None), Rule::Deny);
+        }
         assert_eq!(r(PermKind::McpTool, &format!("mcp__{aynx}__db_query"), None), Rule::Card, "DB 는 카드");
         assert_eq!(r(PermKind::McpTool, &format!("mcp__{aynx}__create_execution_plan"), None), Rule::Deny);
         assert_eq!(r(PermKind::McpTool, "mcp__user-mcp__anything", None), Rule::Deny, "사용자 MCP 는 거절");

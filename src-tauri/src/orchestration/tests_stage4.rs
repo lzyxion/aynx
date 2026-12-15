@@ -469,6 +469,8 @@ fn reported(o: &Orchestration, run: &str, task: &str, base: &str, commit: &str) 
         kind: None,
         role_id: None,
         role_name: None,
+        workspace: Default::default(),
+        adhoc_role: None,
         blocked: None,
         conversation_broken: false,
         stop_requested: false,
@@ -585,6 +587,9 @@ fn verify_failure_returns_task_and_reverify_is_limited() {
     assert_eq!(job.verify.as_ref().unwrap().exit_code, Some(3));
     let g = call(&h.o, &c, "get_run", json!({})).unwrap();
     assert!(g["lastVerify"][&t]["tail"].as_str().unwrap().contains("failing"));
+    let board = run_of(&h.o, &run).board;
+    assert_eq!(board.last().unwrap().meta, Some(json!({"event":"integration", "outcome":"verify-failed"})));
+    assert!(!serde_json::to_string(&board).unwrap().contains("failing"));
     // 재검증 — 새 Job · 새 검증 id, 같은 보고 3회까지.
     accept(&h.o, &c, &run, &t, "a2").unwrap();
     let j2 = last_job(&h.o, &run);

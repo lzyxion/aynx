@@ -85,7 +85,7 @@
     } catch (e) { error = String(e); }
     finally { busy = false; }
   }
-  /** 0명일 때만 — `/album` 과 같은 씨앗 op(설치된 CLI 로 작업형 + 판정형 · 이름은 화면 언어) */
+  /** 0명일 때만 — `/swarm` 과 같은 씨앗 op(설치된 CLI 로 작업형 + 판정형 · 이름은 화면 언어) */
   async function seed(): Promise<void> {
     if (busy) return;
     busy = true; error = null;

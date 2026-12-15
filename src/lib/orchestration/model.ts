@@ -14,6 +14,8 @@ export * from "./model/merge";
 export * from "./model/events";
 export * from "./model/reasons";
 export * from "./model/album";
+export * from "./model/board";
+export * from "./model/roster";
 export * from "./model/lyrics";
 export * from "./model/library";
 export * from "./model/pulse";

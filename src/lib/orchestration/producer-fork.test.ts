@@ -39,7 +39,7 @@ describe("갈라 오기 — 원본 · 여는 뜻", () => {
     expect(sideChatForkSource("local", true, null)).toBeNull();
   });
 
-  it("여는 뜻 — 앨범 대화 재개와 사람이 연 이어받기만 허용", () => {
+  it("여는 뜻 — 스웜 대화 재개와 사람이 연 이어받기만 허용", () => {
     expect(producerOpenMode({ conv: "c-1" })).toEqual({ kind: "resume", conv: "c-1" });
     expect(producerOpenMode({ conv: null, adoptRun: "run-1" })).toEqual({ kind: "adopt", run: "run-1" });
     expect(() => producerOpenMode({ conv: null })).toThrow();
@@ -47,13 +47,13 @@ describe("갈라 오기 — 원본 · 여는 뜻", () => {
 
   it("갈라 온 잎 — 원본은 주소에만(토큰 · 경로 없음)", () => {
     const p = forkLeaf();
-    const tab: TabSpec = { id: "t1", title: "앨범", root: beside(p, newRunPane("run-1")) };
+    const tab: TabSpec = { id: "t1", title: "스웜", root: beside(p, newRunPane("run-1")) };
     expect(producerOf(tab)?.producer?.forkFrom).toEqual({ agent: "codex", conv: SRC });
   });
 });
 
 describe("주소의 forkFrom — 저장 · 이관 · 거울", () => {
-  it("파싱 — agent 는 claude · codex · agy(타일 안 프로듀서의 출발 대화) · 대화 id 모양 · 틀리면 칸을 버린다(잎은 남는다)", () => {
+  it("파싱 — agent 는 claude · codex · agy(타일 안 조정자의 출발 대화) · 대화 id 모양 · 틀리면 칸을 버린다(잎은 남는다)", () => {
     const id = newProducerChatId();
     const base = { chatId: id, cli: "codex", model: "", effort: "", studio: "C:/r", opened: true };
     expect(parseProducerSpec({ ...base, forkFrom: { agent: "codex", conv: SRC } })?.forkFrom).toEqual({ agent: "codex", conv: SRC });
@@ -80,7 +80,7 @@ describe("주소의 forkFrom — 저장 · 이관 · 거울", () => {
     expect(parseProducerSpec({ ...base, history: [P, "../x", SRC] })?.history).toEqual([P, SRC]);
     expect(parseProducerSpec({ ...base, history: [] })?.history).toBeUndefined();
     expect(saveProducerSpec({ ...base, history: [P] }).history).toEqual([P]);
-    // 출발 채팅 타일의 프로듀서 구간도 같은 길로 잇는다(다음 앨범 뒤 채팅이 이 앨범 구간을 더한다)
+    // 출발 채팅 타일의 조정자 구간도 같은 길로 잇는다(다음 스웜 뒤 채팅이 이 스웜 구간을 더한다)
     const seg = { runId: "run-1", chat: "pc-1", conv: P, until: 5 };
     expect(parseProducerSpec({ ...base, albums: [seg, { runId: "x" }] })?.albums).toEqual([seg]);
     expect(saveProducerSpec({ ...base, albums: [seg] }).albums).toEqual([seg]);
@@ -88,7 +88,7 @@ describe("주소의 forkFrom — 저장 · 이관 · 거울", () => {
 
   it("저장 왕복 · 다른 창으로 이관 · 원격 거울 — 주소가 따라간다(새 창이 같은 채팅을 다시 구독 · 다시 열 때 fork)", () => {
     const p = forkLeaf();
-    const a: TabSpec = { id: "t2", title: "앨범", root: beside(p, newRunPane("run-2")) };
+    const a: TabSpec = { id: "t2", title: "스웜", root: beside(p, newRunPane("run-2")) };
     const back = deserialize(JSON.parse(JSON.stringify(serialize([a], a.id))));
     expect(producerOf(back.tabs[0])?.producer).toEqual(p.producer);
     const moved = adoptTab(JSON.parse(JSON.stringify(a)) as TabSpec, () => undefined);

@@ -2,7 +2,7 @@ import type { Key } from "$lib/i18n/keys";
 const MODEL_MAX = 64;
 /** `agy` = Antigravity(실험) — 기본 아티스트 씨앗에는 없고 전체 접근 등급을 쓸 수 없다(서버 `album::pick_role`) */
 export type RoleCli = "claude" | "codex" | "agy";
-/** 프로듀서(`/album` 을 받는 채팅) — 로컬 채팅 타일의 셋 모두(agy 는 서버가 앱 에이전트로 띄운다) */
+/** 조정자(`/swarm` 을 받는 채팅) — 로컬 채팅 타일의 셋 모두(agy 는 서버가 앱 에이전트로 띄운다) */
 export type ProducerCli = RoleCli;
 
 /** 명세 · 기록의 CLI 글을 프로듀서 CLI 로 — 모르는 값은 Claude */
@@ -11,11 +11,11 @@ export function producerCliOf(v: string | null | undefined): ProducerCli {
 }
 export type LimitKey = "maxConcurrentWorkers" | "maxTotalWorkers" | "coordinationMinutes" | "turnMinutes" | "maxReviews";
 export const LIMITS: readonly { key: LimitKey; default: number; max: number; label: Key }[] = [
-  { key: "maxConcurrentWorkers", default: 3, max: 3, label: "orch.config.limit.concurrent" },
-  { key: "maxTotalWorkers", default: 8, max: 8, label: "orch.config.limit.total" },
+  { key: "maxConcurrentWorkers", default: 6, max: 8, label: "orch.config.limit.concurrent" },
+  { key: "maxTotalWorkers", default: 20, max: 32, label: "orch.config.limit.total" },
   { key: "coordinationMinutes", default: 120, max: 120, label: "orch.config.limit.minutes" },
   { key: "turnMinutes", default: 60, max: 240, label: "orch.config.limit.turn" },
-  { key: "maxReviews", default: 6, max: 20, label: "orch.config.limit.reviews" },
+  { key: "maxReviews", default: 12, max: 30, label: "orch.config.limit.reviews" },
 ];
 
 /** 빈 값 = 에이전트 기본값 — Claude `--effort`, Codex `model_reasoning_effort`, agy `thought_level` */

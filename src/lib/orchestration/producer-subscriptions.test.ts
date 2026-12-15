@@ -41,7 +41,7 @@ function emit(sub: Sub, ev: ProducerEvent["ev"], n = ++seq) {
 afterEach(() => { leaveProducer(target.chat); vi.mocked(invoke).mockReset(); });
 afterAll(() => vi.unstubAllGlobals());
 
-describe("프로듀서 재부착 — 새 Channel과 subGen", () => {
+describe("조정자 재부착 — 새 Channel과 subGen", () => {
   it("떠나도 close/open 없이 같은 채팅을 다시 구독하고 도구·권한·깨움·턴 끝·exited를 받는다", async () => {
     server();
     const release = observeProducer(target);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createProducerObservers } from "./producer-observers";
 
-describe("앨범 프로듀서 구독 수명", () => {
+describe("스웜 조정자 구독 수명", () => {
   it("탭 닫기·경로 이동·이관은 구독만 해제하고 같은 채팅에 다시 붙는다", () => {
     const join = vi.fn(); const leave = vi.fn();
     const observe = createProducerObservers(join, leave);

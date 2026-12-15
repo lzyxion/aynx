@@ -3,9 +3,11 @@
 //! 불변식 (AGENTS.md "보안 제약"):
 //! - 원시 `send_command`(AI 문자열 → PTY) 갈래는 없다.
 //! - 승인·거절·취소 갈래는 없다 — 그것은 `crate::operations` 의 Tauri 명령뿐(AI 는 자가 승인 못 한다). 위임을 고치는 갈래도 없다.
-//! - 호출자(역할)에 따라 목록 · 갈래가 다르고, 역할은 서버 표에서만 정한다: 전역 = 13(조율 도구는 `not-a-tile`) · 타일 = 13 + DB
-//!   (조율 도구 없음 — 부르면 모르는 도구) · 프로듀서 채팅 = 13(작업안 도구는 앨범 구성 칸) + DB + 타일 도구 + 조율 도구(자기 Run 만 · 요청마다
-//!   `runId` · `gen` 확인 — `orchestration::tile`) · 작업자 · 검토자 = 자기 도구만 · 사이드 채팅 = 세션 읽기 일곱 + 사람이 건 연결만(`chat_read`).
+//! - 호출자(역할)에 따라 목록 · 갈래가 다르고, 역할은 서버 표에서만 정한다. 전역은 읽기 · 계획 + DB(조율 도구는 `not-a-tile`),
+//!   타일은 여기에 등록 요청만 더한다(조율 도구는 모르는 도구). 프로듀서 채팅은 읽기 · 계획(작업안 도구는 앨범 구성 칸) + DB + 이어받기 · 조율,
+//!   작업자 · 검토자는 각 역할 도구를 받는다. 조율 요청은 `orchestration::tile` 이 묶음과 `runId` · `gen` 을 확인한다.
+//!   공용 보드는 조정자 · 작업자 · 검토자만 자기 Run 에서 쓴다.
+//!   사이드 채팅은 세션 읽기 일곱 + 사람이 건 연결만(`chat_read`).
 //! - 오케스트레이션 도구 · `wait_for_operation` · DB 도구는 컨텍스트 잠금 **앞**에서 갈라진다 — 잠근 채 자지 않게.
 //! - AI 권한(`delegation.toml`)은 `tools/call` 하나에 **한 번**, 잠금 앞에서 읽는다 — 캐시가 없어 권한을 바꾸면 다음 호출부터 반영된다.
 //! - DB 쓰기 작업안 초안 `create_db_write_plan` 은 저장만 한다 — 실행 · 승인 갈래는 없다.
@@ -214,7 +216,7 @@ fn tools_call(
             && (crate::orchestration::COORDINATOR_TOOLS.contains(&n) || crate::orchestration::TILE_TOOLS.contains(&n))
         {
             return tool_result(Err(format!(
-                "{}: coordination tools need an Aynx AI tile's own token — the shared token cannot coordinate a run",
+                "{}: coordination tools require an album role — the shared token cannot coordinate a run",
                 crate::orchestration::NOT_A_TILE
             )));
         }

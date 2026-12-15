@@ -14,7 +14,7 @@
 //! - 중단 중 · 끝난 앨범에는 카드를 세우지 않고 사람 결정도 받지 않는다(`run-stopped`). 일시정지는 도는 턴을 두므로 받는다.
 //! - Codex 에 내는 답은 고정 낱말뿐이다 — 기억은 `acceptForSession` · MCP `persist:"session"`(그 프로세스 = 그 턴 안)까지이고, 사용자
 //!   설정 파일에 남는 답(`acceptWithExecpolicyAmendment` · `persist:"always"`)은 내지 않는다.
-//! - 로그에는 id · 도구 이름 · 결정만 — 명령 글자 · MCP 인자는 영속 Run 파일의 승인 카드(`shown`)에만 남는다.
+//! - 로그에는 id · 도구 이름 · 결정만, 공용 보드와 깨움에는 도구 이름도 없다. 명령 글자 · MCP 인자는 영속 Run 파일의 승인 카드(`shown`)에만 남는다.
 //! - 턴이 끝나면(시한 · 중단 · 프로세스 종료) 그 턴의 대기 승인은 `expired` 다. 서버가 다시 뜨면 남은 대기는 모두 `expired` 다.
 
 use serde_json::{json, Value};
@@ -193,6 +193,11 @@ fn trim_kept(run: &mut Run) {
     }
 }
 
+fn approval_post(run: &mut Run, now: u64, attempt_id: &str, event: &'static str, outcome: &'static str) {
+    let task = run.attempts.iter().find(|a| a.id == attempt_id).map(|a| a.task_id.clone());
+    super::board::push_system(run, now, event, Some(attempt_id), task.as_deref(), outcome);
+}
+
 /// 서버가 다시 떴다 — 답할 프로세스가 없다. 메모리에서만 닫는다(orphaned Run 은 읽기 전용).
 pub(super) fn expire_loaded(run: &mut Run, now: u64) {
     for a in run.worker_approvals.iter_mut().filter(|a| a.state == ApprovalState::Pending) {
@@ -279,6 +284,8 @@ impl Orchestration {
             trim_kept(&mut slot.run);
             slot.run.bump(now, Actor::Server, action, Some(attempt_id), &ask.tool);
             if !remembered {
+                slot.run.bump(now, Actor::Server, "worker_awaiting_approval", Some(attempt_id), "waiting");
+                approval_post(&mut slot.run, now, attempt_id, "approval-waiting", "waiting");
                 self.raise(slot, "worker-needs-approval", Some(attempt_id), Some(&ask.tool));
             }
             self.after_change(&g, run_id);
@@ -368,6 +375,7 @@ impl Orchestration {
                 ApprovalDecision::Deny => "deny",
             };
             slot.run.bump(now, Actor::Human, "worker_approval_decided", Some(&cur.attempt_id), word);
+            approval_post(&mut slot.run, now, &cur.attempt_id, "approval-decided", word);
             if let Some(r) = &rule {
                 for a in slot.run.worker_approvals.iter_mut() {
                     if a.state == ApprovalState::Pending && remember_rule(a).as_ref() == Some(r) {
@@ -379,6 +387,7 @@ impl Orchestration {
                 }
                 for (_, att, _, _) in answers.iter().skip(1) {
                     slot.run.bump(now, Actor::Server, "worker_approval_remembered", Some(att), &cur.tool);
+                    approval_post(&mut slot.run, now, att, "approval-decided", "album");
                 }
             }
             self.after_change(&g, run_id);

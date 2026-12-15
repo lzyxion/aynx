@@ -97,7 +97,7 @@ describe("살아 있는 트리 → 템플릿 트리", () => {
     expect(templateLeaves(root as SavedNode)[0].cwd).toBe("C:\\work\\aynx");
   });
 
-  it("시작 화면 · 오케스트레이션 타일은 빼고 센다 — 남는 것이 없으면 null", () => {
+  it("시작 화면 · 스웜 타일은 빼고 센다 — 남는 것이 없으면 null", () => {
     const tree = split("row", leafOf(newProjectStartPane("p1", "C:\\w")), split("col", leafOf(newRunPane("r1")), leafOf(newLocalPane())));
     const out = templateFromTree(tree, null);
     expect(out.skipped).toBe(2);

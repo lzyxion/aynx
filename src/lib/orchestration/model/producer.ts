@@ -17,6 +17,8 @@ export const COORD_TOOLS = [
   "stop_worker",
   "send_prompt",
   "read_worker",
+  "post_board",
+  "read_board",
   "get_diff",
   "complete_run",
 ] as const;
@@ -147,7 +149,7 @@ export function producerOpenMode(tg: {
 }): { kind: "resume"; conv: string } | { kind: "adopt"; run: string } {
   if (tg.conv) return { kind: "resume", conv: tg.conv };
   if (tg.adoptRun) return { kind: "adopt", run: tg.adoptRun };
-  throw new Error("귀속된 앨범 또는 대화가 필요합니다");
+  throw new Error("[missing-producer-target]");
 }
 
 export type ProducerActivity = "starting" | "responding" | "permission" | "waiting" | "rest" | "idle" | "ended" | "readOnly";
@@ -300,6 +302,8 @@ export const WAKE_WHATS = [
   "person-released-hold",
   "person-reconciled",
   "album-changed",
+  "board-mention",
+  "worker-awaiting-approval",
 ] as const;
 export type WakeWhat = (typeof WAKE_WHATS)[number];
 

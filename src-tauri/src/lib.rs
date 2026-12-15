@@ -533,6 +533,7 @@ pub fn run() {
             operations::approval::cancel_operation,
             server::ai_proxy::take_unseen_operation_results,
             server::orchestration_proxy::orchestration_pause,
+            server::orchestration_proxy::orchestration_board_post,
             server::orchestration_proxy::orchestration_resume,
             server::orchestration_proxy::orchestration_stop,
             server::orchestration_proxy::orchestration_snapshot,

@@ -1,4 +1,4 @@
-//! agy 프로듀서(`/album` 을 agy 채팅 타일에서) — 가짜 agy ACP(이 시험 실행 파일 자신 · 모델 호출 없음). 1.5.30 실측 꼴: fork 능력 · 지침 `_meta` ·
+//! agy 프로듀서(`/swarm` 을 agy 채팅 타일에서) — 가짜 agy ACP(이 시험 실행 파일 자신 · 모델 호출 없음). 1.5.30 실측 꼴: fork 능력 · 지침 `_meta` ·
 //! `--agent` 를 세션 cwd 의 `.agents/agents/<이름>/agent.md` 로 찾고 못 찾으면 로그에 떨어짐 줄 + 기본 에이전트 명령 목록.
 
 use super::*;
@@ -144,7 +144,7 @@ fn wait_status(pc: &str, want: crate::server::chat_proc::Status) {
     }
 }
 
-/// agy 채팅 타일의 `/album` — 그 대화에서 `session/fork{cwd: P}` 로 갈라 온 프로듀서 · 앱 에이전트 · 앱 소유 로그 · 지침 `_meta` ·
+/// agy 채팅 타일의 `/swarm` — 그 대화에서 `session/fork{cwd: P}` 로 갈라 온 프로듀서 · 앱 에이전트 · 앱 소유 로그 · 지침 `_meta` ·
 /// 난수 꼬리 Aynx 서버 하나 · 칩 `acceptEdits` → edits · 권한 요청은 카드 없이(명령 거절 · Aynx 미리 허용) · 닫으면 P 와 로그가 사라진다.
 #[test]
 fn tile_album_agy_producer() {
@@ -186,7 +186,7 @@ fn tile_album_agy_producer() {
     let base = crate::instance::mcp_name(crate::instance::DEV);
     assert!(name.starts_with(&format!("{base}-")) && name.len() == base.len() + 13, "{name}");
     let append = fork["params"]["_meta"]["antigravity"]["systemPrompt"]["append"].as_str().unwrap();
-    assert!(append.contains("read_file and the Aynx tools only") && append.contains("/album"), "{append}");
+    assert!(append.contains("read_file and the Aynx tools only") && append.contains("/swarm"), "{append}");
     assert!(!lines.iter().any(|l| l["method"] == "session/new" || l["method"] == "session/resume"));
     // 첫 말은 사람 글 그대로 · 갈라 온 새 대화에서
     let prompt = lines.iter().find(|l| l["method"] == "session/prompt").unwrap();

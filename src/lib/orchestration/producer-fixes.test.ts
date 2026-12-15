@@ -1,11 +1,11 @@
-// 실기(진짜 Claude 로 앨범 하나 끝까지)에서 나온 프로듀서 채팅 버그 — 18 · 34.
+// 실기(진짜 Claude 로 스웜 하나 끝까지)에서 나온 조정자 채팅 버그 — 18 · 34.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { historyNotYet, producerSendClosed } from "./model/producer";
 
-describe("끝난 앨범 · 끝낸 프로듀서는 입력 칸을 끈다(실기 34)", () => {
-  it("앨범 끝은 서버 판정 · 끝 사건 · 표에 없는 이유 어느 쪽이든", () => {
+describe("끝난 스웜 · 끝낸 조정자는 입력 칸을 끈다(실기 34)", () => {
+  it("스웜 끝은 서버 판정 · 끝 사건 · 표에 없는 이유 어느 쪽이든", () => {
     expect(producerSendClosed({ albumEnded: true, exitWhy: null, gone: null })).toBe("albumEnded");
     expect(producerSendClosed({ albumEnded: false, exitWhy: "album-ended", gone: null })).toBe("albumEnded");
     expect(producerSendClosed({ albumEnded: false, exitWhy: null, gone: "album-ended" })).toBe("albumEnded");
@@ -19,7 +19,7 @@ describe("끝난 앨범 · 끝낸 프로듀서는 입력 칸을 끈다(실기 34
   });
 });
 
-describe("앨범 시작 직후 기록이 아직 없다(실기 18)", () => {
+describe("스웜 시작 직후 기록이 아직 없다(실기 18)", () => {
   it("첫 턴이 끝나기 전의 산 채팅만 실패를 '아직 기록 없음' 으로 본다 — 대화 id 는 첫 턴 전에도 있다", () => {
     expect(historyNotYet({ status: "starting", ended: 0 })).toBe(true);
     expect(historyNotYet({ status: "ready", ended: 0 })).toBe(true);

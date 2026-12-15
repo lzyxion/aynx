@@ -32,10 +32,12 @@ pub(crate) const COORDINATOR_TOOLS: &[&str] = &[
     "read_worker",
     "get_diff",
     "complete_run",
+    "post_board",
+    "read_board",
 ];
-pub(crate) const WORKER_TOOLS: &[&str] = &["get_task", "commit_changes", "report_done"];
+pub(crate) const WORKER_TOOLS: &[&str] = &["get_task", "commit_changes", "report_done", "post_board", "read_board"];
 /// 커밋 · 보고(`report_done`) · 조율 도구는 없다.
-pub(crate) const REVIEWER_TOOLS: &[&str] = &["get_task", "get_diff", "report_review"];
+pub(crate) const REVIEWER_TOOLS: &[&str] = &["get_task", "get_diff", "report_review", "post_board", "read_board"];
 
 const TITLE_MAX: usize = 200;
 const GOAL_MAX: usize = 16 * 1024;
@@ -86,11 +88,53 @@ fn ids() -> Value {
     json!({ "type": "array", "items": { "type": "string" } })
 }
 
+/// 작업자 · 검토자의 Run 은 턴 토큰에서만 정한다. 조정자만 예상 Run · 세대를 함께 보낸다.
+fn board_tool_schemas(coordinator: bool) -> [Value; 2] {
+    let mut post = json!({
+        "name": "post_board",
+        "description": "Posts to this run's shared board. Set replyTo to a msg-… id to reply.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "requestId": if coordinator { request_id_prop() } else { worker_request_id_prop() },
+                "body": s(),
+                "kind": { "type": "string", "enum": ["note", "question", "decision", "handoff", "status"] },
+                "mentions": ids(),
+                "replyTo": s()
+            },
+            "required": ["requestId", "body"],
+            "additionalProperties": false
+        }
+    });
+    let mut read = json!({
+        "name": "read_board",
+        "description": "Reads this run's board after a board sequence number.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "afterSeq": { "type": "integer", "minimum": 0 },
+                "limit": { "type": "integer", "minimum": 1 },
+                "onlyMentionsForMe": { "type": "boolean" }
+            },
+            "additionalProperties": false
+        }
+    });
+    if coordinator {
+        for schema in [&mut post["inputSchema"], &mut read["inputSchema"]] {
+            schema["properties"]["runId"] = run_id_req();
+            schema["properties"]["gen"] = gen_prop();
+        }
+        post["inputSchema"]["required"] = json!(["runId", "gen", "requestId", "body"]);
+        read["inputSchema"]["required"] = json!(["runId", "gen"]);
+    }
+    [post, read]
+}
+
 pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
     vec![
         json!({
             "name": "get_run",
-            "description": "Reads your run: tasks (version, state, acceptReadiness), attempts (idle — continue with send_prompt; blocked — tell the person what it needs), jobs (awaiting-approval waits for a person), reviewState, roles (pick by id), acceptRules. Every other tool requires runId and gen from this answer.",
+            "description": "Reads tasks (version, state, acceptReadiness), attempts (idle or blocked), jobs, reviewState, roles and acceptRules. Every other coordination tool requires runId and gen from here.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "runId": run_id_req(), "gen": gen_prop() },
@@ -99,7 +143,7 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "create_task",
-            "description": "Adds a todo task: title, goal, optional scope, doneWhen, dependsOn. On run-paused, wait_run then retry with the same requestId.",
+            "description": "Adds a todo task. After a pause retry with the same requestId.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -118,8 +162,7 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "update_task",
-            "description": "Edits a todo task, or sets state alone: cancelled, accepted or rejected (reported tasks). Pass the version you read. Read get_diff before accepting. Accepting is asynchronous — the app verifies and integrates it; wait_run until=settled: accepted, conflict (needsHuman false: spawn_worker resolves it) or reported again (never cover a failed verification by accepting again). \
-Refused: accept-rule-unmet {unmet, hint}, review-pending (wait_run until=reviewed), verify-failed, git-unsupported. A rejection closes the task's open worker; rework = spawn_worker again (rework-limit: tell the person).",
+            "description": "Edit todo or set state alone at the read version. Check get_diff before accepting, then wait_run until=settled for verification and integration. Never reaccept failed verification. On review-pending use wait_run until=reviewed. A rejection closes the task's open worker. Use spawn_worker for rework or needsHuman=false conflicts. Follow the accept-rule-unmet hint. Report rework-limit.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -141,14 +184,14 @@ Refused: accept-rule-unmet {unmet, hint}, review-pending (wait_run until=reviewe
         }),
         json!({
             "name": "wait_run",
-            "description": "Waits server-side (≤120 s). until: any (an event after afterSeq), ready (an attemptIds worker is idle or past it), reported, settled (no taskIds task integrating or verifying), reviewed (no judge running).",
+            "description": "Wait up to 120s. Use any for events or board for posts after the run's afterSeq, ready for idle or finished attemptIds, settled after integration, reviewed for verdicts.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "runId": run_id_req(),
                     "gen": gen_prop(),
                     "afterSeq": gen_prop(),
-                    "until": { "type": "string", "enum": ["any", "ready", "reported", "settled", "reviewed"] },
+                    "until": { "type": "string", "enum": ["any", "ready", "reported", "settled", "reviewed", "board"] },
                     "attemptIds": ids(),
                     "taskIds": ids(),
                     "timeoutSeconds": gen_prop()
@@ -159,8 +202,7 @@ Refused: accept-rule-unmet {unmet, hint}, review-pending (wait_run until=reviewe
         }),
         json!({
             "name": "spawn_worker",
-            "description": "Starts a role (id from get_run roles) for a task, headless: actions outside its scope wait for the person supervising the run to approve or decline them — declined work comes back as blocked. write: a worker in a new worktree from the integration head (reuseWorktreeOf: an earlier clean attempt; on a conflict task, a resolver). judge: reviews the current report read-only, one turn. Then wait_run. \
-Refused: repo-changed (tell the person, do not retry), task-busy, rework-limit, worker-limit.",
+            "description": "Choose role or adhoc. Writers default to isolated. Shared writers use one Run worktree. Judges are read-only. On repo-changed alert the person and stop.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -169,9 +211,23 @@ Refused: repo-changed (tell the person, do not retry), task-busy, rework-limit, 
                     "requestId": request_id_prop(),
                     "taskId": s(),
                     "role": s(),
+                    "adhoc": {
+                        "type": "object",
+                        "properties": {
+                            "name": s(),
+                            "kind": { "type": "string", "enum": ["write", "judge"] },
+                            "cli": { "type": "string", "enum": ["claude", "codex", "agy"] },
+                            "model": s(),
+                            "effort": s(),
+                            "instructions": s()
+                        },
+                        "required": ["name"],
+                        "additionalProperties": false
+                    },
+                    "workspace": { "type": "string", "enum": ["isolated", "shared"] },
                     "reuseWorktreeOf": s()
                 },
-                "required": ["runId", "gen", "requestId", "taskId", "role"],
+                "required": ["runId", "gen", "requestId", "taskId"],
                 "additionalProperties": false
             }
         }),
@@ -192,7 +248,7 @@ Refused: repo-changed (tell the person, do not retry), task-busy, rework-limit, 
         }),
         json!({
             "name": "send_prompt",
-            "description": "Continues an idle worker with a new turn of its conversation. Returns {state: started} or {state: rejected} (nothing sent); started with launching:true means the turn is still starting — if it fails, wait_run shows the attempt idle again. No queue: busy {attemptIds} while a turn runs — wait_run until=ready attemptIds=<those>, then send again. Refused when reported or closed (start a new attempt).",
+            "description": "Resume an idle worker. If launching:true, failure returns to idle. On busy {attemptIds} use wait_run until=ready with those ids and resend. For reported or closed workers start a new attempt.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -211,6 +267,7 @@ Refused: repo-changed (tell the person, do not retry), task-busy, rework-limit, 
     .chain(std::iter::once(read_worker_schema()))
     .chain(std::iter::once(get_diff_schema()))
     .chain(std::iter::once(super::start::complete_run_schema()))
+    .chain(board_tool_schemas(true))
     .collect()
 }
 
@@ -237,7 +294,7 @@ fn get_diff_schema() -> Value {
 fn read_worker_schema() -> Value {
     json!({
         "name": "read_worker",
-        "description": "Reads a worker's pinned conversation forward from cursor (omit it first, then pass the returned one), its changed files and state.",
+        "description": "Reads a worker's pinned conversation, changed files and state. Omit cursor first, then use the returned one.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -262,6 +319,7 @@ pub(crate) fn worker_tool_schemas() -> Vec<Value> {
         json!({
             "name": "report_done",
             "description": "Reports how your task went — call it before you end your turn. outcome success or failure is your final report (once — the app records the worktree's HEAD commit, whether it has uncommitted changes and the changed files itself; commit with commit_changes first). \
+    In a shared worktree, success covers only your consecutive commit_changes commits. Coordinate with the other workers and retry if there are uncommitted changes. \
     outcome **blocked** is not final: use it when something you need was denied (a command, network access, a folder — a person declined it, or it is outside your scope) — say exactly what in summary/notes and do not revert your changes. Your attempt stays open with your work in the worktree; the coordinator tells a person and resumes you in this same conversation once it is allowed (you may commit and report again then). \
     A success report with uncommitted changes cannot be accepted, nor one whose worktree left its branch or whose HEAD does not descend from the task's base (mismatch). noChanges: true means your branch has no new commit and nothing changed. A report is not an acceptance — the coordinator or a person reviews it. \
     If you resolve an integration conflict, a success report must list every conflicting file in resolved [{path, how}] (unresolved-conflicts otherwise) and the reported commit must have no conflict markers left in them (conflict-markers-left) — both refusals record nothing: fix it and call report_done again. \
@@ -292,6 +350,7 @@ pub(crate) fn worker_tool_schemas() -> Vec<Value> {
         json!({
             "name": "commit_changes",
             "description": "Commits changes in your own worktree — **the app runs git for you** (you do not need write access to .git). You decide what to commit: selection \"all\" (every change in your worktree: added, modified, deleted and new files that are not ignored) or {paths: [files relative to your worktree]} (only those files — the rest stays uncommitted and is listed in remaining). \
+    In a shared worktree, selection.paths is required. List only your files and keep your commits consecutive. \
     The commit goes to your attempt's branch only, with the repository's git identity and trailers naming your task and attempt; hooks do not run. You cannot choose the folder, branch, author or git options. \
     Pass expectedHead (the commit you think your branch is at) to make sure nothing moved meanwhile. You may commit several times; call report_done once at the end. \
     Refused with head-moved (your branch moved — read it and retry with a new requestId), branch-mismatch (switch back to your branch), nothing-to-commit, path-outside (a path outside your worktree or under .git), filters-configured (a file uses a git clean/process filter such as Git LFS — tell the person, they must commit it), conflict-markers-left (you resolve a conflict and a conflicting file still has conflict markers), no-git-identity (a person must set user.name / user.email), already-reported, stale-attempt. \
@@ -320,6 +379,9 @@ pub(crate) fn worker_tool_schemas() -> Vec<Value> {
             }
         }),
     ]
+    .into_iter()
+    .chain(board_tool_schemas(false))
+    .collect()
 }
 
 pub(crate) fn reviewer_tool_schemas() -> Vec<Value> {
@@ -357,6 +419,9 @@ pub(crate) fn reviewer_tool_schemas() -> Vec<Value> {
             }
         }),
     ]
+    .into_iter()
+    .chain(board_tool_schemas(false))
+    .collect()
 }
 
 // ── 인자 ──
@@ -487,6 +552,8 @@ impl Orchestration {
             return self.producer_tool(chat, *proc, name, args);
         }
         let out = match (caller, name) {
+            (Caller::Coordinator { run_id, .. } | Caller::Worker { run_id, .. } | Caller::Reviewer { run_id, .. },
+                "post_board" | "read_board") => self.board_tool(run_id, caller, name, args),
             (Caller::Coordinator { run_id, gen }, "get_run") => self.get_run(run_id, *gen, args),
             (Caller::Coordinator { run_id, gen }, "create_task") => self.create_task(run_id, *gen, args),
             (Caller::Coordinator { run_id, gen }, "update_task") => self.update_task(run_id, *gen, args),
@@ -708,8 +775,8 @@ impl Orchestration {
             Some(v) => Some(v.as_u64().ok_or_else(|| bad("afterSeq must be a whole number"))?),
         };
         let until = opt_text(args, "until", 16)?.unwrap_or_else(|| "any".into());
-        if !matches!(until.as_str(), "any" | "ready" | "reported" | "settled" | "reviewed") {
-            return Err(bad("until must be any, ready, reported, settled or reviewed"));
+        if !matches!(until.as_str(), "any" | "ready" | "reported" | "settled" | "reviewed" | "board") {
+            return Err(bad("until must be any, ready, reported, settled, reviewed or board"));
         }
         let task_ids: Option<Vec<String>> = match arg(args, "taskIds") {
             None => None,
@@ -743,7 +810,7 @@ impl Orchestration {
         let now = self.now();
 
         let mut g = self.lock();
-        let (after, start_state, cancel_gen) = {
+        let (after, start_state, cancel_gen, board_at_start) = {
             let slot = coordinator_slot(&mut g, run_id, gen, args, now)?;
             if slot.waiters >= slot.run.limits.max_waiters {
                 return Err(OrchError::new(
@@ -753,7 +820,7 @@ impl Orchestration {
             }
             slot.waiters += 1;
             // 취소된 대기의 늦은 응답은 오류여야 한다 — 그래야 잠정 커서를 올리지 못한다.
-            (after.unwrap_or(slot.run.seq), slot.run.state, slot.cursor.cancel_gen)
+            (after.unwrap_or(slot.run.seq), slot.run.state, slot.cursor.cancel_gen, slot.run.board_seq)
         };
         let result = loop {
             let Some(slot) = g.runs.get(run_id) else {
@@ -772,6 +839,9 @@ impl Orchestration {
                 None => !a.is_reviewer(),
             };
             let satisfied = match until.as_str() {
+                // afterSeq 는 Run 순번이다. 대기 중 장부가 잘려도 보드 순번 변화는 놓치지 않는다.
+                "board" => r.board_seq > board_at_start
+                    || (r.seq > after && r.log.iter().rev().take_while(|e| e.seq > after).any(|e| e.action == "board_posted")),
                 // 이름을 댄 Attempt 는 이미 그 단계를 지난 것도 선다 — 시한까지 헛되이 기다리지 않게. 이름 없이는 옛 끝난 작업자가 늘 세우지 않게 `ready` 만.
                 "ready" => r.attempts.iter().filter(picked).any(|a| {
                     (a.resumable() && r.state == RunState::Running) || (attempt_ids.is_some() && ready_passed(a))
@@ -845,6 +915,7 @@ impl Orchestration {
             "runId": slot.run.id,
             "runState": slot.run.state,
             "attemptId": attempt.id,
+            "workspace": attempt.workspace,
             "task": task,
         });
         if let (Some(info), Some(o)) = (super::resolve::resolve_info(&slot.run, attempt), out.as_object_mut()) {

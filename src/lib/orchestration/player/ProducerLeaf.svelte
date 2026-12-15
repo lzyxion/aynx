@@ -5,10 +5,10 @@
 </script>
 
 <script lang="ts">
-  // 프로듀서 채팅 잎 — 채팅 타일 `/album`(또는 진행 칸의 [프로듀서 열기])이 세운 타일이다. 앨범 id 는 잎 명세(`ProducerSpec.runId`).
-  // 쓰던 채팅 타일 모습 그대로다(`ProducerChat`) — 아이콘 · 탭 이름도 그 CLI 것이고, 머리줄 오른쪽 헤드폰 하나가 프로듀서 표지다(누르면 진행 칸).
+  // 조정자 채팅 잎 — 채팅 타일 `/swarm`(또는 진행 칸의 [조정자 열기])이 세운 타일이다. 스웜 id 는 잎 명세(`ProducerSpec.runId`).
+  // 쓰던 채팅 타일 모습 그대로다(`ProducerChat`) — 아이콘 · 탭 이름도 그 CLI 것이고, 머리줄 오른쪽 헤드폰 하나가 조정자 표지다(누르면 진행 칸).
   // 진행 칸은 ⋯ 메뉴(`runTileMenu` → `runOnMenu`)다. 모드 칩은 입력 칸 아랫줄에 선다 — 사람만 바꾼다(`album_set` · `_widen`).
-  // 앨범이 끝나면(완료 · 중지 · 버림) 같은 자리가 저절로 채팅 타일이 된다(`continueAsChat`). 조율만 멈추는 [프로듀서 끝내기]는 두지 않는다(사용자 결정) — 재생 막대의 ❚❚ · ✕ 가 그 자리다.
+  // 스웜이 끝나면(완료 · 중지 · 버림) 같은 자리가 저절로 채팅 타일이 된다(`continueAsChat`). 조율만 멈추는 [조정자 끝내기]는 두지 않는다(사용자 결정) — 진행 칸 머리의 ❚❚ · ✕ 가 그 자리다.
   import { untrack } from "svelte";
   import type { PaneSpec } from "$lib/session";
   import { noteProducerSpec } from "$lib/app/orchestration.svelte.js";
@@ -34,7 +34,7 @@
   import ProducerChat from "./ProducerChat.svelte";
 
   let { pane, visible }: { pane: PaneSpec; visible: boolean } = $props();
-  /** 서버의 끝난 앨범 유예(`ALBUM_END_GRACE` 600 초)보다 조금 길게 */
+  /** 서버의 끝난 스웜 유예(`ALBUM_END_GRACE` 600 초)보다 조금 길게 */
   const AFTER_ALBUM_GIVE_UP_MS = 11 * 60_000;
   const NO_EARLIER: readonly string[] = [];
   const spec = $derived(pane.producer ?? null);
@@ -136,8 +136,8 @@
     if (key === "album-pane" && runId) openAlbumPane(pane.id, runId);
   }
 
-  // ── 앨범이 끝나면 같은 자리를 채팅 타일로 ──
-  // 서버는 프로듀서가 턴을 마쳐야 닫고 그때까지 대화를 쥔다(`conversation-in-use` → `busy`) — 사람이 누르지 않으니 여기서 다시 부른다.
+  // ── 스웜이 끝나면 같은 자리를 채팅 타일로 ──
+  // 서버는 조정자가 턴을 마쳐야 닫고 그때까지 대화를 쥔다(`conversation-in-use` → `busy`) — 사람이 누르지 않으니 여기서 다시 부른다.
   const procLife = $derived(chatLive?.life ?? null);
   $effect(() => {
     if (!ended) return;

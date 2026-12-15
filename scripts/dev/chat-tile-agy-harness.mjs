@@ -1,5 +1,5 @@
 // 헤드리스 검증 — **채팅 모양 AI 타일 · Antigravity(`agy`)**(`chat-tile-kit.mjs` 의 스텁 · 도우미 위 · 전체는 `chat-tile-all.mjs`).
-// AG: 독 칸(`list_ai_clis` 의 셋째 줄 — 우클릭 두 모양 메뉴 · `launch_form` 이 터미널이면 터미널 AI 타일 · [채팅] 은 채팅 타일) · 이름 · `/album` 줄 · 모드 칩 넷(Claude 와 같은 낱말 · 설명) ·
+// AG: 독 칸(`list_ai_clis` 의 셋째 줄 — 우클릭 두 모양 메뉴 · `launch_form` 이 터미널이면 터미널 AI 타일 · [채팅] 은 채팅 타일) · 이름 · `/swarm` 줄 · 모드 칩 넷(Claude 와 같은 낱말 · 설명) ·
 // 모델 메뉴(서버 `ready` 의 밑 이름 · 강도 없는 모델) · 권한 카드 [허용] [거절] 둘 · 가린 것(압축 · MCP 줄 · 되감기 · `/rewind` 는 터미널 전용 안내) · 로그인 알림 ·
 // 채팅 모양을 끄면 터미널 모양만. 서버 꼴은 docs/log/2026-12-01-agy-chat-tile-contract.md §2 · 터미널 모양은 docs/log/2026-12-01-agy-terminal-contract.md.
 //
@@ -53,10 +53,10 @@ check("AG1 list_chat_only_clis 를 묻지 않는다", (await callsOf("list_chat_
 const C = s?.chat?.chatId;
 check("AG1 머리줄 이름 = Antigravity", await headOf(s?.id), "Antigravity");
 await shot("ag1-opened.png");
-// 로컬 agy 채팅 타일도 `/album` 을 연다(agy 프로듀서 · 오케스트레이션 6단계 B)
-await typeIn("/al");
+// 로컬 agy 채팅 타일도 `/swarm`으로 조정자가 된다.
+await typeIn("/sw");
 const am = await slashMenu();
-check("AG1 `/` 메뉴에 album 줄(Aynx 동작)", [am?.rows?.includes("album"), am?.groups?.[0]], [true, "aynx"]);
+check("AG1 `/` 메뉴에 swarm 줄(Aynx 동작)", [am?.rows?.includes("swarm"), am?.groups?.[0]], [true, "aynx"]);
 await shot("ag1-album-slash.png");
 await setField("");
 await key("Escape");

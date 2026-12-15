@@ -96,7 +96,7 @@ describe("cellMark — 칸의 표식 하나 · 순서는 탭과 같다", () => {
   });
 });
 
-describe("albumCell — 플레이어 칸의 면은 앨범의 맥박으로 정한다", () => {
+describe("albumCell — 스웜 진행 칸의 모양은 실행 상태로 정한다", () => {
   it("재생 · 검토 = 옅은 면 · 사람 필요와 조율 멈춤 = 권한 대기와 같은 면", () => {
     expect(albumCell("playing")).toEqual({ face: "album-playing", vivid: true });
     expect(albumCell("reviewing")).toEqual({ face: "album-reviewing", vivid: true });

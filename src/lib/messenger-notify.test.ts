@@ -154,12 +154,12 @@ describe("문구 — 평문 (서식은 Rust 가 입힌다)", () => {
 });
 
 describe("등급 · 거르기 (2026-11-16)", () => {
-  it("앨범 사건 — 제 칸 없이 채널만(전송 조건은 Rust)", () => {
+  it("스웜 사건 — 제 칸 없이 채널만(전송 조건은 Rust)", () => {
     expect(shouldSendMessenger("orchestration", on)).toBe(true);
     expect(shouldSendMessenger("orchestration", { ...on, discord: false, slack: false, telegram: false })).toBe(false);
   });
 
-  it("앨범 등급 표 — Rust messenger_grade 와 같다", () => {
+  it("스웜 등급 표 — Rust messenger_grade 와 같다", () => {
     expect(noticeGrade("verify-approval")).toBe("action");
     expect(noticeGrade("worker-blocked")).toBe("action");
     expect(noticeGrade("run-ended")).toBe("done");

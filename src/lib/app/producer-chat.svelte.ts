@@ -102,6 +102,7 @@ export function producerErrorText(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
   const known: [string, Parameters<typeof t>[0]][] = [
     ["queue-full", "orch.producer.err.queueFull"],
+    ["missing-producer-target", "orch.producer.err.missingTarget"],
     ["album-orphaned", "orch.producer.err.orphaned"],
     ["exiting", "orch.producer.err.exiting"],
     ["start-timeout", "orch.producer.err.startTimeout"],

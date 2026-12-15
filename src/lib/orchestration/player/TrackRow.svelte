@@ -35,8 +35,6 @@
   const nameOf = (a: AttemptView) => profileOf(a)?.name || a.roleName?.trim() || artistOf(a.cli).name;
   const done = $derived(mark === "done");
   const quiet = $derived(mark === "cancel" || done);
-  /** ♪ 는 도는 · 사람이 볼 지금 줄에만 */
-  const lyric = $derived(now.tone === "run" || now.tone === "warn");
 
   function pick(e: Event, id: string): void {
     e.stopPropagation();
@@ -86,7 +84,7 @@
           </span>
         {/if}
         <span class="sub-text">
-          {#if row.writer}<span class="who">{nameOf(row.writer)}</span>{" · "}{/if}<span class="now" data-track-now={now.tone}>{#if lyric}{"♪ "}{/if}{now.text}</span>
+          {#if row.writer}<span class="who">{nameOf(row.writer)}</span>{" · "}{/if}<span class="now" data-track-now={now.tone}>{now.text}</span>
         </span>
       </span>
     </span>

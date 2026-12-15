@@ -126,21 +126,21 @@ const trEn = (key: Key, params?: Record<string, string | number>) => translate("
 
 describe("보드 상태 문구(설계 D)", () => {
   it("paused = 조율 멈춤 — 작업자는 계속 돎 · stopping = 중단 요청 중", () => {
-    expect(runStatePhrase({ state: "paused", pauseReason: "human" }, tr)).toBe("조율 멈춤 — 아티스트는 계속 돎");
+    expect(runStatePhrase({ state: "paused", pauseReason: "human" }, tr)).toBe("조율 멈춤 — 워커는 계속 돎");
     expect(runStatePhrase({ state: "stopping" }, tr)).toBe("중단 요청 중");
     expect(runStatePhrase({ state: "running" }, tr)).toBeNull();
     expect(runStatePhrase({ state: "stopped" }, tr)).toBeNull();
   });
 
   it("멈춘 까닭(조정자 종료 · 시간 한도)을 덧붙인다 · orphaned 는 읽기 전용 안내", () => {
-    expect(runStatePhrase({ state: "paused", pauseReason: "coordinator-exited" }, tr)).toContain("프로듀서가 끝났습니다");
-    // (2단계 단계 6) 복구 길을 말한다 — 타일은 이어받지 못하고 라이브러리의 [새 프로듀서로 이어받기] 가 새 프로듀서 채팅을 세운다.
-    expect(runStatePhrase({ state: "paused", pauseReason: "coordinator-exited" }, tr)).toContain("새 프로듀서로 이어받기");
-    expect(runStatePhrase({ state: "paused", pauseReason: "coordinator-exited" }, trEn)).toContain("Take over with a new producer");
+    expect(runStatePhrase({ state: "paused", pauseReason: "coordinator-exited" }, tr)).toContain("조정자가 끝났습니다");
+    // (2단계 단계 6) 복구 길을 말한다 — 타일은 이어받지 못하고 라이브러리의 [새 조정자로 이어받기] 가 새 조정자 채팅을 세운다.
+    expect(runStatePhrase({ state: "paused", pauseReason: "coordinator-exited" }, tr)).toContain("새 조정자로 이어받기");
+    expect(runStatePhrase({ state: "paused", pauseReason: "coordinator-exited" }, trEn)).toContain("Take over with a new coordinator");
     expect(runStatePhrase({ state: "paused", pauseReason: "coordinator-exited" }, tr)).not.toContain("AI 타일");
     expect(runStatePhrase({ state: "paused", pauseReason: "coordination-limit" }, tr)).toContain("한도");
     expect(runStatePhrase({ state: "orphaned" }, tr)).toContain("읽기 전용");
-    expect(runStatePhrase({ state: "paused", pauseReason: null }, trEn)).toBe("Coordination paused — artists keep running");
+    expect(runStatePhrase({ state: "paused", pauseReason: null }, trEn)).toBe("Coordination paused — workers keep running");
   });
 
   it("사람 동작의 표시 판정", () => {
@@ -520,9 +520,9 @@ describe("supervision notices (review F11)", () => {
   it("run-ended — 중단으로 끝났으면(detail stopped) '중단됐습니다' · 완료 · 모름은 '끝났습니다' (실기 10)", () => {
     const ko = (k: Key, v?: Record<string, string | number>) => translate("ko", k, v);
     const end = (detail?: string) => noticeText({ kind: "run-ended", runName: "R", taskTitle: null, attemptId: null, detail }, ko);
-    expect(end("stopped")).toBe("앨범 · R — 앨범이 중단됐습니다");
-    expect(end("done")).toBe("앨범 · R — 앨범이 끝났습니다");
-    expect(end()).toBe("앨범 · R — 앨범이 끝났습니다");
+    expect(end("stopped")).toBe("스웜 · R — 스웜이 중단됐습니다");
+    expect(end("done")).toBe("스웜 · R — 스웜이 끝났습니다");
+    expect(end()).toBe("스웜 · R — 스웜이 끝났습니다");
   });
   it("names the run and the task (or attempt) in one line", () => {
     const line = noticeText({ kind: "worker-idle", runName: "R", taskTitle: "fix", attemptId: "att-1" }, tr as never);
@@ -690,7 +690,7 @@ describe("보류 · Run 완료 · 통합 작업(통합 설계 2단계)", () => {
     expect(noticeKey("persist-failed")).toBe("orch.notice.persist-failed");
     expect(noticeKey("integration-diverged")).toBe("orch.notice.integration-diverged");
     expect(runStatePhrase({ state: "paused", pauseReason: "hold" }, tr)).toBe(tr("orch.phrase.paused.hold"));
-    // 프로듀서가 끝남 — 프로듀서 채팅이 연 앨범이면 "같은 채팅" 문구, 사람이 연 앨범이면 이어받기 문구만
+    // 조정자가 끝남 — 조정자 채팅이 연 스웜이면 "같은 채팅" 문구, 사람이 연 스웜이면 이어받기 문구만
     const exited = { state: "paused" as const, pauseReason: "coordinator-exited" };
     expect(runStatePhrase({ ...exited, origin: { by: "ai", producer: "pc-1" } }, tr)).toBe(tr("orch.phrase.paused.coordinatorChat"));
     expect(runStatePhrase(exited, tr)).toBe(tr("orch.phrase.paused.coordinator"));
@@ -994,7 +994,7 @@ const RUST = {
     "integration-unsupported", "integration-failed", "review-changes-requested", "cleanup-pending",
     // 3차 5단계
     "run-adopted",
-    // 앨범 병합
+    // 스웜 병합
     "auto-merge-stopped",
     // 작업자 승인
     "worker-needs-approval",
@@ -1015,9 +1015,9 @@ const RUST = {
     "run_adopted",
     // F7 — 영속 저장 실패 표지
     "persist_failed", "persist_recovered",
-    // 앨범 우선(10-30) — 사람의 앨범 구성 · 이름 변경, 프로듀서 세대 · 깨움(실기 10-31 — 타임라인에 원문으로 나왔다)
+    // 스웜 우선(10-30) — 사람의 스웜 구성 · 이름 변경, 조정자 세대 · 깨움(실기 10-31 — 타임라인에 원문으로 나왔다)
     "album_changed", "album_renamed", "generation_bumped", "producer_woken",
-    // 앨범 병합
+    // 스웜 병합
     "integration_merged", "integration_auto_merged", "auto_merge_stopped",
     // 작업자 승인
     "worker_approval_requested", "worker_approval_remembered", "worker_approval_decided", "worker_approval_expired", "album_allow_removed",

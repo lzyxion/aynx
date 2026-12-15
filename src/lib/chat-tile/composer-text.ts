@@ -28,6 +28,8 @@ export function appendDraft(current: string, add: string): string {
 export interface ComposerFill {
   /** 보내지 않는다 · 포커스를 옮기지 않는다 */
   fill(text: string): void;
+  /** 앞머리에 접두어를 붙인다(이미 같은 접두어로 시작하면 건드리지 않는다) */
+  prepend?(prefix: string): void;
   focus(): void;
 }
 
@@ -49,6 +51,15 @@ export function composerFillOf(paneId: string): ComposerFill | null {
 export function composerFillFor(el: ComposerField): ComposerFill {
   return {
     fill: (text) => setComposerText(el, appendDraft(el.value, text), { focus: false }),
+    prepend: (prefix) => {
+      const trimmed = el.value.trimStart();
+      if (trimmed.toLowerCase().startsWith(prefix.trim().toLowerCase())) {
+        // 이미 `/swarm` 으로 시작하면 칩 바 동기화만 깨운다
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
+      setComposerText(el, trimmed === "" ? prefix : `${prefix}${trimmed}`, { focus: false });
+    },
     focus: () => {
       el.setSelectionRange(el.value.length, el.value.length);
       el.focus({ preventScroll: true });

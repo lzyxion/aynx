@@ -232,6 +232,7 @@ pub(crate) const ALLOW: &[&str] = &[
     "mcp_requests_list", "mcp_request_take",
     // 오케스트레이션(앨범 시작 · 넓힘 · 검증 확인 · 실패 덮어쓰기 · 병합 · 영구 삭제는 REAUTH)
     "orchestration_pause", "orchestration_resume", "orchestration_stop", "orchestration_snapshot", "orchestration_run",
+    "orchestration_board_post",
     "orchestration_set_task_state", "orchestration_stop_worker",
     // 앨범 보관함 — 기록 · ref 는 그대로 · 권한을 주지 않는다.
     "orchestration_archive", "orchestration_archive_list", "orchestration_restore",

@@ -1,6 +1,11 @@
 //! 앨범 구성의 공통 자료형과 입력 검사. 저장소 위임 파일은 읽지 않는다.
 use serde::{Deserialize, Serialize};
 
+use super::model::{
+    DEFAULT_MAX_CONCURRENT_WORKERS, DEFAULT_MAX_REVIEWS, DEFAULT_MAX_TOTAL_WORKERS, DEFAULT_TURN_MINUTES,
+    MAX_CONCURRENT_WORKERS_CAP, MAX_REVIEWS_CAP, MAX_TOTAL_WORKERS_CAP,
+};
+
 pub(crate) const ROLES_MAX: usize = 8;
 pub(crate) const NAME_MAX: usize = 40;
 /// 바이트.
@@ -66,11 +71,11 @@ pub(crate) fn effort_ok(cli: RoleCli, s: &str) -> bool {
 
 /// (파일 키, 기본값, 상한) — 표 하나가 읽기 · 쓰기 · 자르기를 함께 맞춘다.
 pub(crate) const LIMIT_TABLE: [(&str, u32, u32); 5] = [
-    ("max_concurrent_workers", 3, 3),
-    ("max_total_workers", 8, 8),
+    ("max_concurrent_workers", DEFAULT_MAX_CONCURRENT_WORKERS, MAX_CONCURRENT_WORKERS_CAP),
+    ("max_total_workers", DEFAULT_MAX_TOTAL_WORKERS, MAX_TOTAL_WORKERS_CAP),
     ("coordination_minutes", 120, 120),
-    ("turn_minutes", 60, 240),
-    ("max_reviews", 6, 20),
+    ("turn_minutes", DEFAULT_TURN_MINUTES, 240),
+    ("max_reviews", DEFAULT_MAX_REVIEWS, MAX_REVIEWS_CAP),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

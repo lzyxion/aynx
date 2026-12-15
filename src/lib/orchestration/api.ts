@@ -11,6 +11,8 @@ import type {
   ArchivedAlbum,
   WorkerApprovalDecision,
   AcceptedView,
+  BoardKind,
+  BoardMessageView,
   CleanupPreview,
   CleanupResult,
   DriftView,
@@ -52,6 +54,25 @@ export const RUN_PROGRESS_EVENT = "orchestration-progress";
 
 /** 서버 `serve::EVENTS_LAGGED` — 어느 이벤트가 빠졌는지 모르므로 보이는 화면이 한 번 다시 읽는다 */
 export const EVENTS_LAGGED_EVENT = "events-lagged";
+
+export interface BoardPostResult {
+  messageId: string;
+  message: BoardMessageView;
+  latestBoardSeq: number;
+  latestSeq: number;
+  woken: string[];
+  queued?: string[];
+}
+
+export function postBoard(
+  runId: string,
+  body: string,
+  opts?: { kind?: Exclude<BoardKind, "system">; mentions?: string[]; replyTo?: string | null },
+): Promise<BoardPostResult> {
+  return invoke("orchestration_board_post", {
+    runId, body, kind: opts?.kind ?? null, mentions: opts?.mentions ?? null, replyTo: opts?.replyTo ?? null,
+  });
+}
 
 export function stopWorker(runId: string, attemptId: string): Promise<{ attemptId: string; state: string | null }> {
   return invoke("orchestration_stop_worker", { runId, attemptId });
@@ -161,7 +182,7 @@ export function reportDrift(runId: string): Promise<DriftView[]> {
   return invoke<DriftView[]>("orchestration_report_drift", { runId }).then((v) => (Array.isArray(v) ? v : []));
 }
 
-/* Run 을 여는 명령은 여기 두지 않는다 — Run 은 채팅 타일 `/album`(`producer_tile_album` · `producer-api.ts`)으로만 열린다. */
+/* Run 을 여는 명령은 여기 두지 않는다 — Run 은 채팅 타일 `/swarm`(`producer_tile_album` · `producer-api.ts`)으로만 열린다. */
 
 /** 사람만 — 확인 대화가 보인 후보 · 명령 해시 · 통합 머리에 묶인다(바뀌었으면 `[approval-stale]`) */
 export function approveVerify(

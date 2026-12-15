@@ -62,7 +62,7 @@ fn producer_spawns_only_from_dispatch() {
     assert!(sp.contains("crate::chat_token::issue_producer(&chat.id, proc, &st.repo, st.album.as_deref(), pre.plan_tools)"));
     assert!(sp.contains("producer-mcp-unavailable"));
     assert_eq!(src.matches("issue_producer(").count(), 1);
-    // 사람 시작(`/album`)은 준비 뒤 공용 걸음을 지난다. ref → 프로세스 → 확정 → 전송 순서는 바뀌면 안 된다.
+    // 사람 시작(`/swarm`)은 준비 뒤 공용 걸음을 지난다. ref → 프로세스 → 확정 → 전송 순서는 바뀌면 안 된다.
     let tile = code_lines(include_str!("tile_album.rs"));
     let prepare = tile.find(".prepare_album(").unwrap();
     assert!(prepare < tile.find("= open_prepared(").unwrap());
@@ -239,7 +239,7 @@ fn producer_args_policy() {
     // 사람이 멈춘 앨범은 wait_run 으로 기다리지 않는다(실기 a — 다시 붙인 프로듀서가 2분 넘게 "응답 중") — Claude · Codex 같은 글.
     for cli in [crate::side_chat::Cli::Claude, crate::side_chat::Cli::Codex] {
         let ins = super::launch::album_instructions("C:/repo", Some("run-test"), cli, Lang::En);
-        for want in ["C:/repo", "turned this chat into an album by typing /album", "only the person changes them", "permission mode chip", "approves it in the album progress pane", "you cannot approve it", "Never change the repository's main folder", "adopt_run", "paused by the person, do not wait for it with wait_run", "only the ones in your current tool list"] {
+        for want in ["C:/repo", "started this swarm by sending /swarm in this chat", "only the person changes them", "permission mode chip", "approves it in the swarm progress pane", "you cannot approve it", "Never change the repository's main folder", "adopt_run", "paused by the person, do not wait for it with wait_run", "only the ones in your current tool list"] {
             assert!(ins.contains(want), "{want}");
         }
         // 사이드 채팅의 답변 지침은 프로듀서에 싣지 않는다(2026-11-01)
@@ -249,6 +249,13 @@ fn producer_args_policy() {
     for cli in [crate::side_chat::Cli::Claude, crate::side_chat::Cli::Codex, crate::side_chat::Cli::Agy] {
         for (lang, other) in [(Lang::Ko, Lang::En), (Lang::En, Lang::Ko)] {
             let ins = super::launch::album_instructions("C:/repo", Some("run-test"), cli, lang);
+            let allowed = super::launch::preallowed(false, cli);
+            for tool in ["post_board", "read_board"] {
+                assert!(ins.contains(tool) && allowed.contains(&tool), "{cli:?}: {tool}");
+            }
+            for mention in ["@producer", "@all", "@<name>", "@#<track>"] {
+                assert!(ins.contains(mention), "{cli:?}: {mention}");
+            }
             let w = crate::orchestration::screen_names(lang);
             let o = crate::orchestration::screen_names(other);
             for want in [
@@ -256,18 +263,18 @@ fn producer_args_policy() {
                 "name every place exactly as written below".to_string(),
                 "do not carry English words from these instructions or from Aynx notices into your reply (such as person, user, worker, worktree or reopened)".to_string(),
                 format!("A worker's worktree is called {} on the screen.", w.folder),
-                format!("The album's progress is shown in {p} beside this chat; call it {p} and nothing else.", p = w.pane),
+                format!("The swarm's progress is shown in {p} beside this chat; call it {p} and nothing else.", p = w.pane),
                 format!("only the person changes them, with {} in {}", w.permissions, w.pane),
-                format!("Merging into main: the ▶| button ({}) in the middle of the playback bar of {}", w.merge, w.pane),
-                format!("Ending the album without merging: {} in the ⋯ menu of {}.", w.discard, w.pane),
+                format!("Merging into main: the {} button at the top of {}", w.merge, w.pane),
+                format!("Ending the swarm without merging: {} in the ⋯ menu of {}.", w.discard, w.pane),
                 // (12-14 실기 9) 보고된 트랙을 사람에게 "판정해 주세요" 로 넘겼다 — 판정은 프로듀서 몫
-                "You decide every reported track yourself: read its report, its changes (get_diff) and any review, then accept it or send it back with update_task.".to_string(),
+                "You decide every reported task yourself: read its report, its changes (get_diff) and any review, then accept it or send it back with update_task.".to_string(),
                 "Do not hand that decision to the person and do not ask them to decide it.".to_string(),
-                format!("{} and {} in {} are for a person who wants to decide before you; mention them only when the person asks how to decide a track themselves.", w.accept, w.reject, w.pane),
+                format!("{} and {} in {} are for a person who wants to decide before you; mention them only when the person asks how to decide a task themselves.", w.accept, w.reject, w.pane),
                 "Wait without deciding only while the acceptRules from get_run still need a judgment".to_string(),
                 // (12-14 실기 8) 다시 연 트랙을 남은 멈춘 시도 때문에 맡기지 않았다
-                "A track the person reopened".to_string(),
-                "give it to an artist again with spawn_worker, whatever stopped or failed attempts it still lists".to_string(),
+                "A task the person reopened".to_string(),
+                "give it to a worker again with spawn_worker, whatever stopped or failed attempts it still lists".to_string(),
             ] {
                 assert!(ins.contains(&want), "{cli:?} {lang:?}: {want}");
             }

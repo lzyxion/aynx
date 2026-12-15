@@ -1,4 +1,4 @@
-// 프로듀서를 띄우는 사람 호출 셋은 이 창의 화면 언어를 넘긴다 — 서버가 그 언어의 단추 이름을 프로듀서 지침에 끼운다(12-14 실기 9)
+// 조정자를 띄우는 사람 호출 셋은 이 창의 화면 언어를 넘긴다 — 서버가 그 언어의 단추 이름을 조정자 지침에 끼운다(12-14 실기 9)
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "$lib/ipc";
 import { mirrorLocale } from "$lib/i18n/dict";
@@ -11,8 +11,8 @@ afterEach(() => {
 
 const argsOf = (cmd: string) => vi.mocked(invoke).mock.calls.find(([c]) => c === cmd)?.[1] as Record<string, unknown> | undefined;
 
-describe("프로듀서 호출의 화면 언어", () => {
-  it("/album 시작 · 열기 · 보내기가 지금 화면 언어를 싣는다", async () => {
+describe("조정자 호출의 화면 언어", () => {
+  it("/swarm 시작 · 열기 · 보내기가 지금 화면 언어를 싣는다", async () => {
     for (const loc of ["ko", "en"] as const) {
       vi.mocked(invoke).mockClear();
       mirrorLocale(loc);

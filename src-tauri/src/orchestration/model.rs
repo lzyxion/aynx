@@ -3,7 +3,7 @@
 //! 불변식:
 //! - 이 파일의 자료형은 **비밀을 담지 않는다** — 역할 토큰은 `store.rs` 의 표에만 있다. 그래서 `Debug` 파생이 안전하고 `Run` 을 통째로
 //!   영속 파일에 써도 토큰이 새지 않는다(시험 `run_json_has_no_tokens_or_bodies`). 프롬프트 전문 · 대화 기록 · PTY 출력 칸도 없다.
-//! - 보고 본문(`summary` · `notes`)은 작업자가 쓴 글이라 영속 파일 · 사람 보기에는 싣지만 **감사에는 길이만**.
+//! - 보고 본문은 감사에 길이만, 공용 보드 글은 본문 대신 길이 · 해시만 남긴다. 보드 본문은 Run 파일에 저장한다.
 //! - `AcceptedArtifact` 는 한 번 만들면 **바뀌지 않는다** — 뒤집기는 `revoked_at` · `revoked_by` 를 한 번 채우는 것뿐이고 다시 수락하면
 //!   새 기록을 더한다. 유효한 수락 = 그 Task 의 마지막 · 거둬지지 않은 기록.
 //! - 직렬화 이름 · 상태 글자는 영속 파일 · MCP · 프런트 계약이다 — 바꾸지 않는다.
@@ -251,7 +251,8 @@ impl AttemptKind {
     }
 }
 
-/// `blocked` 보고 — **비종결**(턴이 끝나면 `idle` + 이 표지). `need` 는 작업자가 쓴 글이라 영속 · 보드 · 조정자에만 — 감사에는 길이 · 해시만.
+/// `blocked` 보고 — **비종결**(턴이 끝나면 `idle` + 이 표지). `need` 는 영속 파일 · 사람의 진행 칸 · 조정자에만 싣는다.
+/// 공용 보드에는 막힌 사실만, 감사에는 글의 길이 · 해시만 남긴다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Blocked {
@@ -438,7 +439,85 @@ impl Actor {
     }
 }
 
-/// 기본값이 곧 상한이다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum BoardKind {
+    Note,
+    Question,
+    Decision,
+    Handoff,
+    Status,
+    System,
+}
+
+impl BoardKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Note => "note",
+            Self::Question => "question",
+            Self::Decision => "decision",
+            Self::Handoff => "handoff",
+            Self::Status => "status",
+            Self::System => "system",
+        }
+    }
+
+    pub(crate) fn parse(s: &str) -> Option<Self> {
+        [Self::Note, Self::Question, Self::Decision, Self::Handoff, Self::Status, Self::System]
+            .into_iter()
+            .find(|k| k.as_str() == s)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum MentionTarget {
+    Producer,
+    All,
+    Attempt { id: String },
+    Task { id: String },
+    Role { name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BoardMention {
+    pub raw: String,
+    pub target: MentionTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BoardMessage {
+    pub id: String,
+    pub seq: u64,
+    pub at: u64,
+    pub actor: Actor,
+    pub author_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    pub kind: BoardKind,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<BoardMention>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PendingMention {
+    pub attempt_id: String,
+    pub msg_ids: Vec<String>,
+    pub from_human: bool,
+    pub queued_at: u64,
+}
+
+/// Run 을 시작할 때 정한 한도는 끝날 때까지 고정한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Limits {
@@ -452,7 +531,7 @@ pub(crate) struct Limits {
     pub execution_grace_minutes: u32,
     pub max_concurrent_workers: u32,
     pub max_total_workers: u32,
-    /// 이어지는 턴(`send_prompt` 의 resume 턴) 수 — 영속 칸 이름은 옛 "전달 횟수" 그대로.
+    /// 이어지는 턴(`send_prompt` · 보드 멘션) 수 — 영속 칸 이름은 옛 "전달 횟수" 그대로.
     pub max_deliveries: u32,
     /// 작업자 한도와 따로 센다.
     #[serde(default = "default_max_reviews")]
@@ -467,9 +546,12 @@ fn default_turn_minutes() -> u32 {
     DEFAULT_TURN_MINUTES
 }
 
-pub(crate) const DEFAULT_MAX_REVIEWS: u32 = 6;
-#[cfg(test)]
-pub(crate) const MAX_REVIEWS_CAP: u32 = 20;
+pub(crate) const DEFAULT_MAX_CONCURRENT_WORKERS: u32 = 6;
+pub(crate) const MAX_CONCURRENT_WORKERS_CAP: u32 = 8;
+pub(crate) const DEFAULT_MAX_TOTAL_WORKERS: u32 = 20;
+pub(crate) const MAX_TOTAL_WORKERS_CAP: u32 = 32;
+pub(crate) const DEFAULT_MAX_REVIEWS: u32 = 12;
+pub(crate) const MAX_REVIEWS_CAP: u32 = 30;
 
 fn default_max_reviews() -> u32 {
     DEFAULT_MAX_REVIEWS
@@ -483,8 +565,8 @@ impl Default for Limits {
             max_waiters: 2,
             coordination_minutes: 120,
             execution_grace_minutes: 30,
-            max_concurrent_workers: 3,
-            max_total_workers: 8,
+            max_concurrent_workers: DEFAULT_MAX_CONCURRENT_WORKERS,
+            max_total_workers: DEFAULT_MAX_TOTAL_WORKERS,
             max_deliveries: 200,
             max_reviews: DEFAULT_MAX_REVIEWS,
             turn_minutes: DEFAULT_TURN_MINUTES,
@@ -526,8 +608,8 @@ impl LimitsInput {
             execution_grace_minutes: self
                 .execution_grace_minutes
                 .map_or(d.execution_grace_minutes, |v| v.min(MAX_MINUTES)),
-            max_concurrent_workers: cap(self.max_concurrent_workers, d.max_concurrent_workers),
-            max_total_workers: cap(self.max_total_workers, d.max_total_workers),
+            max_concurrent_workers: self.max_concurrent_workers.map_or(d.max_concurrent_workers, |v| v.clamp(1, MAX_CONCURRENT_WORKERS_CAP)),
+            max_total_workers: self.max_total_workers.map_or(d.max_total_workers, |v| v.clamp(1, MAX_TOTAL_WORKERS_CAP)),
             max_deliveries: cap(self.max_deliveries, d.max_deliveries),
             max_reviews: self.max_reviews.map_or(d.max_reviews, |v| v.clamp(1, MAX_REVIEWS_CAP)),
             turn_minutes: d.turn_minutes,
@@ -794,6 +876,58 @@ pub(crate) struct ConflictInfo {
     pub at: u64,
 }
 
+/// 임시 프로필은 이 Attempt 에만 저장한다. 권한은 저장하지 않고 매 턴 앨범에서 정한다.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct AdhocRole {
+    pub name: String,
+    pub kind: AttemptKind,
+    pub cli: WorkerCli,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+}
+
+impl std::fmt::Debug for AdhocRole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdhocRole")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("cli", &self.cli)
+            .field("model", &self.model)
+            .field("effort", &self.effort)
+            .field("instructions_len", &self.instructions.as_ref().map_or(0, String::len))
+            .finish()
+    }
+}
+
+/// 쓰기형만 같은 Run 의 전용 worktree 를 함께 쓸 수 있다. 옛 기록은 모두 단독이다.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum WorkspaceMode {
+    #[default]
+    Isolated,
+    Shared,
+}
+
+impl WorkspaceMode {
+    pub(crate) fn is_isolated(&self) -> bool {
+        *self == Self::Isolated
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SharedWorktree {
+    pub path: String,
+    pub branch: String,
+    /// 처음 갈라 온 통합 머리. 뒤에 합류한 작업자의 기준은 합류할 때의 공유 브랜치 머리다.
+    pub base_commit: String,
+}
+
 /// 작업자 · 검토자 한 번.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -805,6 +939,8 @@ pub(crate) struct Attempt {
     pub state: AttemptState,
     #[serde(default)]
     pub stream: Option<String>,
+    #[serde(default, skip_serializing_if = "WorkspaceMode::is_isolated")]
+    pub workspace: WorkspaceMode,
     #[serde(default)]
     pub worktree: Option<String>,
     #[serde(default)]
@@ -847,12 +983,14 @@ pub(crate) struct Attempt {
     /// 띄울 때의 사본 · 바뀌지 않는다. 있으면 헤드리스다(첫 턴 전 `spawning` 도 가린다 — [`Attempt::exec_mode`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<AttemptKind>,
-    /// 턴마다 이 id 로 지금 역할을 다시 찾는다(`role-removed` · `role-changed`).
+    /// 멤버는 턴마다 이 id 로 다시 찾는다. 임시 역할은 Attempt 에서 발급한 id 다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role_id: Option<String>,
     /// 보기용 사본 — 역할을 지운 뒤에도 이름을 보인다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adhoc_role: Option<AdhocRole>,
     /// 새 턴이 서면 지운다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<Blocked>,
@@ -1458,7 +1596,7 @@ pub(crate) struct MergedRecord {
     pub at: u64,
 }
 
-/// 세부는 사람 보드에만 나간다(MCP · 알림은 낱말뿐).
+/// 세부는 사람의 진행 칸에만 나간다(MCP · 알림은 낱말뿐).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MergeStop {
@@ -1499,6 +1637,8 @@ pub(crate) struct Run {
     pub allowed_clis: Option<Vec<WorkerCli>>,
     pub repo: String,
     pub worktree_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_worktree: Option<SharedWorktree>,
     /// epoch ms — 넘으면 paused.
     pub coordination_deadline_at: u64,
     /// epoch ms — 넘으면 stopping.
@@ -1506,6 +1646,14 @@ pub(crate) struct Run {
     #[serde(default)]
     pub pause_reason: Option<String>,
     pub seq: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub board_seq: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub board: Vec<BoardMessage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_mentions: Vec<PendingMention>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub board_worker_wakes: u32,
     #[serde(default)]
     pub tasks: Vec<Task>,
     #[serde(default)]
@@ -1699,6 +1847,8 @@ fn is_zero_u32(v: &u32) -> bool {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WakeRecordItem {
     pub what: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msg_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

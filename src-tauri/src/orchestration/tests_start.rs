@@ -226,23 +226,26 @@ fn coordination_schemas_fit_budget() {
     assert!(desc("create_task").contains("same requestId"));
     assert!(desc("get_run").contains("requires runId and gen"));
     assert!(!desc("adopt_run").contains("tile"));
-    // (10-31 실기) 프로듀서가 옛 낱말("보드" · [Export branch] · [Clean up])을 사람에게 전했다 — 지금 화면의 단추 이름만 쓴다.
+    // (10-31 실기) 프로듀서가 옛 단추 이름([Export branch] · [Clean up])을 사람에게 전했다 — 지금 화면의 단추 이름만 쓴다.
     assert!(desc("complete_run").contains("[Export as branch]"));
     // (3차 6단계 — 5단계 실기) 완료가 지우는 것은 서버 임시 자리뿐 — 작업자 worktree · 브랜치는 사람의 병합 · 버리기(조정자가 "정리했다" 고 잘못 전했다).
-    // (12-14 실기 6) 걷은 화면 이름([Clean up worktrees] · album page)을 전했다 — 진행 칸의 [Merge] · ⋯ [Discard album…] 만.
+    // (12-14 실기 6) 걷은 화면 이름([Clean up worktrees] · album page)을 전했다 — 진행 칸 머리의 [Merge into main] · ⋯ [Discard swarm…] 만.
     assert!(
         desc("complete_run").contains("worker worktrees and branches stay")
-            && desc("complete_run").contains("▶| button in the middle of the playback bar of the album progress pane")
+            && desc("complete_run").contains("Merge into main button at the top of the swarm progress pane")
             && desc("complete_run").contains("on a Korean screen: 진행 칸")
             && !desc("complete_run").contains("[Merge]")
-            && desc("complete_run").contains("[Discard album…]")
+            && desc("complete_run").contains("[Discard swarm…]")
             && !desc("complete_run").contains("[Clean up worktrees]")
     );
     for tool in names_of(&all) {
         assert!(!desc(tool).contains("album page"), "{tool}");
     }
+    let wait = all.iter().find(|t| t["name"] == "wait_run").unwrap();
+    assert!(wait["inputSchema"]["properties"]["until"]["enum"].as_array().unwrap().contains(&json!("board")));
     for tool in names_of(&all) {
-        assert!(!desc(tool).contains("board"), "{tool}");
+        // 공용 보드와 관련된 도구에서만 board 를 쓴다. 진행 칸 전체의 옛 이름과 구분한다.
+        assert_eq!(desc(tool).contains("board"), matches!(tool, "post_board" | "read_board" | "wait_run"), "{tool}");
         // (12-14 실기 7) "진행 패널" 로 옮겨 전했다 — 사용자 문구는 "progress pane" 하나
         assert!(!desc(tool).to_lowercase().contains("panel"), "{tool}");
     }
@@ -295,16 +298,16 @@ fn start_run_is_gone() {
     let text = instructions(&p.caller(), &h.o, false);
     assert!(!text.contains("start_run"));
     // (12-14 실기 9) 영어 단추 이름을 한국어 말에 옮겼다 — MCP 안내는 화면 이름을 싣지 않는다(고정 지침이 화면 언어로 싣는다)
-    assert!(text.contains("the ▶| button in the middle of the album progress pane's playback bar"), "{text}");
-    assert!(text.contains("use the names in your producer instructions"), "{text}");
-    for name in ["[Accept]", "[Reject]", "[Album permissions]", "[Discard album…]", "[Merge]", "[수락]", "[앨범 권한]"] {
+    assert!(text.contains("the button at the top of the swarm progress pane"), "{text}");
+    assert!(text.contains("use the names in your coordinator instructions"), "{text}");
+    for name in ["[Accept]", "[Reject]", "[Swarm permissions]", "[Discard swarm…]", "[Merge]", "[수락]", "[스웜 권한]"] {
         assert!(!text.contains(name), "{name}: {text}");
     }
     assert!(!text.to_lowercase().contains("panel") && !text.contains("패널"), "{text}");
     // (12-14 실기 9) 보고된 트랙은 프로듀서가 판정한다 — 사람에게 넘기지 않는다
-    assert!(text.contains("You decide every reported track yourself, accepting it or sending it back with update_task; do not hand that decision to the person."), "{text}");
+    assert!(text.contains("You decide every reported task yourself, accepting it or sending it back with update_task; do not hand that decision to the person."), "{text}");
     // (12-14 실기 8) 다시 연 트랙은 새로 맡긴다
-    assert!(text.contains("A track the person reopened (back to todo) is new work: give it to an artist again with spawn_worker"), "{text}");
+    assert!(text.contains("A task the person reopened (back to todo) is new work: give it to a worker again with spawn_worker"), "{text}");
     let fixed = include_str!("../server/producer/launch.rs");
     assert!(!fixed.contains("start_run"));
     assert_eq!(h.o.snapshot(), json!([]));
@@ -314,6 +317,8 @@ fn start_run_is_gone() {
 fn tile_token_cannot_open_or_coordinate() {
     let h = harness("tile-only");
     let tile = FakeTile::open("only");
+    let hint = instructions(&tile.caller(), &h.o, false);
+    assert!(hint.contains("/swarm <goal>") && hint.contains("[Hand off to a swarm]"), "{hint}");
     let listed = names(&tile.caller(), &h.o, false);
     for tool in super::preallowed_tools() {
         assert!(!listed.iter().any(|n| n == tool));
@@ -431,6 +436,8 @@ fn put_attempt(o: &Orchestration, run: &str, task: &str, state: AttemptState) ->
         kind: Some(AttemptKind::Write),
         role_id: Some(td::WRITER.into()),
         role_name: Some("구현".into()),
+        workspace: Default::default(),
+        adhoc_role: None,
         blocked: None,
         conversation_broken: false,
         stop_requested: false,

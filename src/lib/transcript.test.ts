@@ -342,7 +342,7 @@ describe("placeNotes (기록 사이 표지)", () => {
   });
 
   it("시각 없는 기록(agy) — 구조 자리(앞 대화 끝 뒤 · 마지막 줄 뒤)", () => {
-    const items = [it0("앞 질문", null), it0("앞 답", null), it0("프로듀서 첫 말", null), it0("프로듀서 끝 말", null)];
+    const items = [it0("앞 질문", null), it0("앞 답", null), it0("조정자 첫 말", null), it0("조정자 끝 말", null)];
     const earlier = new Set([items[0], items[1]]);
     const slotStart = (xs: readonly TranscriptItem[]) => {
       let i = -1;

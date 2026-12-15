@@ -153,6 +153,13 @@ describe("slashEntries · slashIntent — Antigravity", () => {
     expect(by(full, "swarm")).toMatchObject({ cls: "pass", group: "builtin", insert: "/swarm " });
   });
 
+  it("로컬 타일에서는 agy의 같은 이름 명령보다 Aynx /swarm이 우선한다", () => {
+    const opts = { album: true };
+    const entries = slashEntries("agy", AGY, opts);
+    expect(entries.filter((e) => e.name === "swarm").map((e) => e.cls)).toEqual(["aynx"]);
+    expect(slashIntent("agy", "/swarm 작업", entries, opts)).toEqual({ kind: "aynx", action: "album", name: "swarm", args: "작업" });
+  });
+
   it("Aynx 동작 · 인자 없는 `/compact` · TUI 전용 막기 · 나머지 `/글` 은 그대로 보낸다", () => {
     const es = slashEntries("agy", AGY);
     expect(slashIntent("agy", "/compact", es)).toEqual({ kind: "compact" });
@@ -319,7 +326,7 @@ describe("slashIntent — 갈래 표", () => {
   const codex = slashEntries("codex", CODEX);
 
   const claudeAynx: [string, string][] = CLAUDE_SLASH.aynx.flatMap((r) => [r.name, ...r.aliases].map((n): [string, string] => [n, r.action]));
-  // `/album` 줄은 로컬 타일 옵션이 켜져야 선다(아래 "/album" 절)
+  // `/swarm` 줄은 로컬 타일 옵션이 켜져야 선다(아래 "/swarm" 절)
   const ON = { album: true } as const;
   it.each(claudeAynx)("Claude (b) /%s → aynx %s(목록 없어도)", (name, action) => {
     for (const es of [claude, claudeNone]) {
@@ -486,18 +493,18 @@ describe("모듈", () => {
   });
 });
 
-describe("/album — 로컬 Claude · Codex 채팅 타일만", () => {
+describe("/swarm — 로컬 Claude · Codex · agy 채팅 타일만", () => {
   it("옵션이 없으면(원격 · 원격 창) 줄도 갈래도 없다 — 글로 간다", () => {
     for (const cli of ["claude", "codex", "agy"] as const) {
       expect(slashEntries(cli, null).some((e) => e.action === "album"), cli).toBe(false);
-      expect(slashIntent(cli, "/album 목표", slashEntries(cli, null)), cli).toEqual({ kind: "send" });
+      expect(slashIntent(cli, "/swarm 목표", slashEntries(cli, null)), cli).toEqual({ kind: "send" });
     }
   });
   it("켜면 aynx 줄 하나 · 인자는 목표와 멘션째 넘긴다", () => {
     for (const cli of ["claude", "codex", "agy"] as const) {
       const es = slashEntries(cli, null, { album: true });
-      expect(es.filter((e) => e.action === "album").map((e) => [e.name, e.cls, e.group]), cli).toEqual([["album", "aynx", "aynx"]]);
-      expect(slashIntent(cli, "/Album @구현 로그인 고치기", es, { album: true }), cli).toEqual({ kind: "aynx", action: "album", name: "album", args: "@구현 로그인 고치기" });
+      expect(es.filter((e) => e.action === "album").map((e) => [e.name, e.cls, e.group]), cli).toEqual([["swarm", "aynx", "aynx"]]);
+      expect(slashIntent(cli, "/Swarm @구현 로그인 고치기", es, { album: true }), cli).toEqual({ kind: "aynx", action: "album", name: "swarm", args: "@구현 로그인 고치기" });
     }
   });
 });

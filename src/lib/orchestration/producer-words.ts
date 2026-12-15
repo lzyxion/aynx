@@ -1,7 +1,7 @@
 // 프로듀서 대화의 사람 말 — 프로듀서 채팅(`ProducerChat`)과 앨범 뒤 채팅 타일의 프로듀서 구간(`album-segments`)이 같이 쓴다.
 // 서버가 모델에게 준 영어 고정 글(깨움 문장)은 쓰지 않는다 — 같은 재료(앨범 상세)로 따로 짓는다.
 
-import { t, type Key } from "$lib/i18n/i18n.svelte.js";
+import { t } from "$lib/i18n/i18n.svelte.js";
 import type { McpWords } from "$lib/transcript";
 import type { TranscriptItem } from "$lib/context";
 import { eulReul, isAynxServer, isCoordTool, isWakeWhat, updateTaskState, waitTracks, wakeChips, wakeChipTexts, type TrackLookup } from "./model/producer";
@@ -12,7 +12,7 @@ export function aynxToolWord(tool: string, input: string | null | undefined): st
     const s = updateTaskState(input);
     if (s) return t(`orch.producer.tool.update_task.${s}`);
   }
-  if (isCoordTool(tool)) return t(`orch.producer.tool.${tool}` as Key);
+  if (isCoordTool(tool)) return t(`orch.producer.tool.${tool}`);
   if (tool === "list_sessions") return t("app.sheet.aria");
   return null;
 }
@@ -32,7 +32,7 @@ export function producerMcpWords(o: { detail: () => TrackLookup | null; on?: (it
 }
 
 export function wakeWhatText(w: string): string {
-  return isWakeWhat(w) ? t(`orch.producer.wake.what.${w}` as Key) : w;
+  return isWakeWhat(w) ? t(`orch.producer.wake.what.${w}`) : w;
 }
 
 export interface WakePillSource {

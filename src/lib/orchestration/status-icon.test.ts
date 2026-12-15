@@ -1,4 +1,4 @@
-// 상태 아이콘의 순수 층(`model/status-icon.ts` — 2026-10-30 실기 다듬기): 트랙 줄 · 앨범 머리 · 라이브러리 카드의 상태 낱말 앞 그림.
+// 상태 아이콘의 순수 층(`model/status-icon.ts` — 2026-10-30 실기 다듬기): 작업 줄 · 스웜 머리 · 라이브러리 카드의 상태 낱말 앞 그림.
 import { describe, expect, it } from "vitest";
 import { statusTone } from "./model/status-icon";
 import {
@@ -28,7 +28,7 @@ function att(id: string, taskId: string, extra: Partial<AttemptView> = {}): Atte
 function detail(tasks: TaskView[], attempts: AttemptView[], extra: Partial<RunDetail> = {}): RunDetail {
   return {
     runId: "r",
-    name: "앨범",
+    name: "스웜",
     state: "running",
     gen: 1,
     createdAt: 0,
@@ -107,7 +107,7 @@ describe("trackStatusIcon", () => {
     expect(trackStatusIcon(row("number", "active"))).toBe("idle");
   });
 
-  it("trackRows 의 줄을 그대로 받는다(막힌 아티스트 · 도는 턴)", () => {
+  it("trackRows 의 줄을 그대로 받는다(막힌 워커 · 도는 턴)", () => {
     const d = detail(
       [task("a"), task("b")],
       [att("w1", "a", { state: "running", turns: [turn(1, "running")] }), att("w2", "b", { blocked: { need: "curl", at: 0 } as AttemptView["blocked"] })],
@@ -123,7 +123,7 @@ describe("albumStatusIcon", () => {
     expect(albumStatusIcon("stopped", quiet)).toBe("stopped");
     expect(albumStatusIcon("stopping", { ...quiet, write: 2 })).toBe("stopped");
     expect(albumStatusIcon("orphaned", quiet)).toBe("stopped");
-    // 조율 멈춤 — 아티스트가 계속 돌아도 · 사람이 필요해도 멈춤 그림
+    // 조율 멈춤 — 워커가 계속 돌아도 · 사람이 필요해도 멈춤 그림
     expect(albumStatusIcon("paused", { write: 1, judge: 0, attention: true })).toBe("paused");
   });
 

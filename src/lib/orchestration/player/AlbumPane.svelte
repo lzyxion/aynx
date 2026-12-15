@@ -1,14 +1,14 @@
 <script lang="ts">
-  // 진행 칸 — 앨범 하나의 유일한 화면(채팅 타일 `/album` 이 프로듀서 옆에, 알림 · 지난 대화 표식이 새 탭에 연다). 머리 · 칩 줄 · 트랙 표 · 재생 막대(완료 · 중단 때 가운데 ▶| 가 병합).
-  // 칸 안 트랙 보기는 `PaneTrack`, 사람이 풀어야 하는 관문(보류 풀기 · 조정 · 이어받기 · 임시 폴더)은 이 칸의 띠에 — 다른 화면이 없다.
+  // 진행 칸 — 공용 보드를 먼저 열고, 작업과 병합 내역은 둘째 탭에서 본다.
+  // 보드에서는 입력 칸 위에 승인 요청 하나를, 작업 탭에서는 각 작업 아래에 해당 요청을 모두 둔다.
   // 알림 포커스(`app/album-tile` `openApprovalNotice`)가 `[data-run-board][data-run-id] [data-worker-approval]` 로 카드를 찾는다 — 뿌리 표지를 지킨다.
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { listPanes, type PaneSpec } from "$lib/session";
   import { isRemote } from "$lib/ipc";
   import { tabOfPane } from "$lib/app/tabs.svelte.js";
   import { openReportDiff, repoInProjectDock } from "$lib/app/orchestration.svelte.js";
-  import { paneTrackAsks } from "$lib/app/album-tile.svelte.js";
+  import { paneViewAsks } from "$lib/app/album-tile.svelte.js";
   import { adoptWithNewProducer } from "$lib/app/orch-start.svelte.js";
   import { runSummaryOf } from "$lib/app/orch-pulse.svelte.js";
   import { AlbumDiscard, canDiscard } from "$lib/app/album-discard.svelte.js";
@@ -30,7 +30,7 @@
     keyText,
     limitReason,
     mergeCommand,
-    mergeRow,
+    needsHuman,
     orchReasonText,
     pauseBand,
     persistBand,
@@ -47,7 +47,7 @@
   import { rowLines, trackMark, trackNow } from "../pane-track";
   import { artistOf } from "../artists";
   import { discardTemp, exportBranch, reconcile, reconcilePreview, releaseHold, resumeRun } from "../api";
-  import { albumDenyRules, albumModeOf, approvalsByTask, modeWord, withApprovalTone } from "../in-tile";
+  import { albumDenyRules, albumModeOf, approvalsByTask, modeWord, pendingApprovals, withApprovalTone } from "../in-tile";
   import { createArtistLoader } from "../artist-loader.svelte.js";
   import { createBoardLoader } from "../board/board-loader.svelte.js";
   import { createTrackOps } from "../board/track-ops.svelte.js";
@@ -57,8 +57,10 @@
   import AlbumPermissions from "./AlbumPermissions.svelte";
   import MergeDialog from "./MergeDialog.svelte";
   import AlbumHead, { type AlbumMenuItem } from "./AlbumHead.svelte";
+  import AlbumBoard from "./AlbumBoard.svelte";
+  import SegTabs from "./SegTabs.svelte";
   import TrackRow from "./TrackRow.svelte";
-  import AlbumTransport from "./AlbumTransport.svelte";
+  import SwarmRosterStrip from "./SwarmRosterStrip.svelte";
   import CleanupPanel from "../board/CleanupPanel.svelte";
   import ReconcilePanel from "../board/ReconcilePanel.svelte";
 
@@ -67,7 +69,12 @@
   const visible = $derived(shownProp);
 
   const runId = $derived(pane.run?.runId ?? null);
-  /** 칸 안 트랙 보기 — 탭 경로가 아니라 이 칸의 상태다 */
+  let viewTab = $state<"board" | "tracks">("board");
+  // 작업 탭으로 옮겨도 보드를 내리지 않아 입력 중인 글과 답글 대상을 유지한다.
+  let boardVisited = $state(true);
+  let board = $state<ReturnType<typeof AlbumBoard>>();
+  let collapsed = $state(false);
+  let approvalId = $state<string | null>(null);
   let picked = $state<{ taskId: string; attemptId?: string } | null>(null);
   let permOpen = $state(false);
   let mergeOpen = $state(false);
@@ -78,21 +85,32 @@
   $effect(() => {
     void runId;
     untrack(() => {
+      viewTab = "board";
+      boardVisited = true;
+      collapsed = false;
+      approvalId = null;
       picked = null;
       permOpen = false;
       mergeOpen = false;
       recOpen = false;
     });
   });
-  // 칸 밖(알림 · 지난 대화 표식)에서 고른 트랙 — 한 번 읽고 지운다
+  // 승인 알림은 접힌 카드도 펼친다. 카드 자체에 포커스를 주는 쪽은 openApprovalNotice 다.
   $effect(() => {
-    const ask = paneTrackAsks[pane.id];
+    const ask = paneViewAsks[pane.id];
     if (!ask) return;
     untrack(() => {
-      delete paneTrackAsks[pane.id];
+      delete paneViewAsks[pane.id];
       permOpen = false;
       recOpen = false;
-      picked = { ...ask };
+      if (ask === "approval") {
+        viewTab = "board";
+        picked = null;
+        collapsed = false;
+        approvalId = null;
+      } else {
+        picked = { ...ask };
+      }
     });
   });
 
@@ -117,6 +135,7 @@
   });
   const detail = $derived(loader.detail);
   const selectedTask = $derived(picked && detail ? (detail.tasks.find((x) => x.id === picked!.taskId) ?? null) : null);
+  const showBoard = $derived(viewTab === "board" && !selectedTask && !recOpen && !(permOpen && detail?.album));
   const attemptId = $derived(detail && selectedTask ? (currentTrackAttempt(detail, selectedTask.id, picked?.attemptId)?.id ?? null) : null);
 
   const ops = createTrackOps({
@@ -156,7 +175,7 @@
     const selected = attemptId;
     if (visible && selected) untrack(() => void loader.checkActivity(true));
   });
-  // 판정은 불리언으로 — 상세가 다시 올 때마다 돌면 미뤄 둔 읽기(`actLater` — 트랙을 연 때의 바뀐 파일)를 지운다
+  // 판정은 불리언으로 — 상세가 다시 올 때마다 돌면 미뤄 둔 읽기(`actLater` — 작업을 연 때의 바뀐 파일)를 지운다
   const activityWanted = $derived(visible && !!detail && wantsActivity(detail));
   $effect(() => {
     if (!activityWanted) return;
@@ -195,8 +214,14 @@
     picked = { taskId, ...(a ? { attemptId: a.id } : {}) };
   }
 
+  async function mention(token: string): Promise<void> {
+    viewTab = "board";
+    await tick();
+    board?.insertMention(token);
+  }
+
   const tab = $derived(tabOfPane(pane.id));
-  /** 같은 탭의 이 앨범 프로듀서 잎 — 모드 낱말은 그 CLI 의 원어 · 재생 막대 ✕ 는 연 잎만 */
+  /** 같은 탭의 이 스웜 조정자 잎 — 모드 낱말은 그 CLI 의 원어 · 머리줄 ✕ 는 연 잎만 */
   const producerLeaf = $derived(tab ? (listPanes(tab.root).find((x) => x.kind === "producer" && x.producer?.runId === runId)?.producer ?? null) : null);
   const producerCli = $derived(producerLeaf?.cli || null);
   const producerChat = $derived(producerLeaf?.opened ? producerLeaf.chatId : null);
@@ -207,10 +232,22 @@
   const deny = $derived(albumDenyRules(detail));
   const elapsed = $derived(detail ? formatDuration((detail.endedAt ?? now) - detail.createdAt) : "");
   const asks = $derived(approvalsByTask(detail));
-  const askCount = $derived([...asks.byTask.values()].reduce((n, l) => n + l.length, asks.stray.length));
+  const pending = $derived(pendingApprovals(detail));
+  const askCount = $derived(pending.length);
+  // 다른 창에서 앞선 카드를 처리해도 보고 있던 요청이 바뀌지 않도록 id 로 고른다.
+  const page = $derived(Math.max(0, pending.findIndex((a) => a.id === approvalId)));
+  function stepApproval(delta: number): void {
+    approvalId = pending[(page + delta + askCount) % askCount].id;
+  }
+  $effect(() => {
+    if (!askCount) {
+      collapsed = false;
+      approvalId = null;
+    }
+  });
   const rows = $derived(detail ? trackRows(detail, now).map((r) => withApprovalTone(r, asks.byTask.has(r.task.id))) : []);
   const nameOf = (a: AttemptView) => (a.roleId ? profiles.list.find((p) => p.id === a.roleId)?.name : null) || a.roleName?.trim() || artistOf(a.cli).name;
-  /** 줄마다 # 그림 · 지금 줄 — 지금 줄은 트랙 보기 가사의 끝과 같은 `trackNow` */
+  /** 줄마다 # 그림 · 지금 줄 — 작업 보기와 같은 `trackNow` */
   const looks = $derived(
     detail
       ? rows.map((row) => ({
@@ -233,17 +270,18 @@
   const pause = $derived(detail ? pauseBand(detail, t) : null);
   const hold = $derived(detail ? holdBar(detail.hold, t) : null);
   const persistWarn = $derived(detail ? persistBand(detail.persist, t) : null);
-  const merge = $derived(detail ? mergeRow(detail) : null);
+  const needs = $derived(detail ? needsHuman(detail).filter((n) => n.taskId) : []);
+  const mentions = $derived(detail?.pendingMentionsCount ?? detail?.pendingMentions?.length ?? 0);
   const limit = $derived(detail ? limitReason(detail, t) : null);
   const headNote = $derived(limit ? { text: limit, warn: true } : askCount > 0 ? { text: t("orch.inTile.pane.note.approval", { n: askCount }), warn: true } : null);
-  // [새 프로듀서로 이어받기] — 프로듀서가 끝나 재개가 막혔고, 이 탭에 그 프로듀서 타일이 없을 때만(판정은 서버 `adoptable`)
+  // [새 조정자로 이어받기] — 조정자가 끝나 재개가 막혔고, 이 탭에 그 조정자 타일이 없을 때만(판정은 서버 `adoptable`)
   const adoptOk = $derived(!!pause && !!actions?.resumeBlocked && !producerLeaf && !isRemote && (runSummaryOf(runId)?.adoptable.restore ?? true));
   const verify = $derived.by(() => {
     const all = Object.values(detail?.lastVerify ?? {});
     return all.length ? all.reduce((a, b) => (b.at > a.at ? b : a)) : null;
   });
 
-  // ── ⋯ 메뉴: 변경 보기 · 브랜치로 내보내기 · 앨범 버리기…(병합한 앨범은 남은 작업 폴더 정리…) — 버리기 · 정리 · 내보내기는 사람만(MCP 길 없음) ──
+  // ── ⋯ 메뉴: 변경 보기 · 브랜치로 내보내기 · 스웜 버리기…(병합한 스웜은 남은 작업 폴더 정리…) — 버리기 · 정리 · 내보내기는 사람만(MCP 길 없음) ──
   const albumDiscard = new AlbumDiscard();
   let inDock = $state<boolean | null>(null);
   $effect(() => {
@@ -262,7 +300,7 @@
     !!detail?.integration && detail.integration.expectedHead !== detail.integration.baseCommit && integ?.exported !== "current" && !ops.busy && detail.state !== "orphaned",
   );
   const discardOk = $derived(!!runId && canDiscard(runSummaryOf(runId)));
-  // 병합한 앨범에 폴더가 남았으면(부분 병합에서 빠진 트랙 · 정리를 끈 병합 · 잠김) 팔레트와 같은 정리 창을 이 앨범만으로
+  // 병합한 스웜에 폴더가 남았으면(부분 병합에서 빠진 작업 · 정리를 끈 병합 · 잠김) 팔레트와 같은 정리 창을 이 스웜만으로
   const leftoverOk = $derived.by(() => {
     const s = runId ? runSummaryOf(runId) : null;
     return !!s?.merged && (s.worktreesLeft ?? 0) > 0 && (s.state === "done" || s.state === "stopped");
@@ -350,6 +388,33 @@
   {/each}
 {/snippet}
 
+{#snippet approvalDock()}
+  {#if showBoard && askCount}
+    <div class="dock" data-swarm-approvals={askCount}>
+      <div class="pager">
+        <button type="button" class="toggle" aria-expanded={!collapsed} data-approval-toggle onclick={() => (collapsed = !collapsed)}>
+          {t("orch.inTile.pane.note.approval", { n: askCount })}<UiIcon name={collapsed ? "chevron-down" : "chevron-up"} size={14} />
+        </button>
+        {#if askCount > 1 && !collapsed}
+          <span class="grow"></span>
+          <span aria-live="polite">{page + 1} / {askCount}</span>
+          <button type="button" data-approval-prev aria-label={t("orch.inTile.ask.prev")} title={t("orch.inTile.ask.prev")} onclick={() => stepApproval(-1)}>
+            <UiIcon name="chevron-left" size={14} />
+          </button>
+          <button type="button" data-approval-next aria-label={t("orch.inTile.ask.next")} title={t("orch.inTile.ask.next")} onclick={() => stepApproval(1)}>
+            <UiIcon name="chevron" size={14} />
+          </button>
+        {/if}
+      </div>
+      {#if !collapsed}
+        {#key pending[page].id}
+          <div class="request">{@render askCards([pending[page]], true)}</div>
+        {/key}
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 <div class="pane" data-run-board data-album-pane data-run-id={runId ?? ""}>
   {#if loader.missing}
     <p class="empty">{t("orch.board.missing")}</p>
@@ -368,114 +433,153 @@
     {#snippet trackAsks()}{@render askCards(pending, true)}{/snippet}
     {#if loader.error}<p class="error" role="alert">{loader.error}</p>{/if}
   {:else}
-    <div class="scroll">
-      <div class="head-wrap">
-        <AlbumHead {detail} {producerCli} {elapsed} busy={ops.busy} note={headNote} menuItems={menu} permissionsOpen={permOpen}
-          onpermissions={() => (permOpen = true)} />
+    <div class="scroll" class:board={viewTab === "board"}>
+      <div class="summary">
+        <div class="head-wrap">
+          <AlbumHead {detail} {producerCli} {elapsed} busy={ops.busy} note={headNote} menuItems={menu}
+            {producerChat} profiles={profiles.list} act={(fn) => ops.act(fn)} onmerge={() => (mergeOpen = true)}
+            onpermissions={() => (permOpen = true)} />
+        </div>
+
+        <div class="inh" data-swarm-meta data-album-inherit={detail.album && live ? mode : undefined}>
+          {#if detail.album && live}
+            <button type="button" class="ichip" data-album-inherit-mode data-album-permissions-open title={t("orch.perm.title")}
+              onclick={() => (permOpen = true)}><UiIcon name={mode === "ask" ? "shield-check" : mode === "edits" ? "edit" : "zap"} size={13} />{modeWord(modeCli, mode)}
+              <span class="from">· {t("orch.inTile.inherit.from")}</span></button>
+            {#if deny > 0}<span class="ichip plain" data-album-deny={deny} title={t("orch.inTile.pane.deny.title")}><UiIcon name="shield-off" size={13} />{t("orch.inTile.pane.deny", { n: deny })}</span>{/if}
+          {/if}
+          {#if detail.verify?.command}
+            <span class="ichip plain" data-album-verify-cmd title={detail.verify.command}><UiIcon name="check" size={13} />{t("orch.inTile.pane.verifyChip", { command: clipText(detail.verify.command, 32).short })}</span>
+          {/if}
+          {#if detail.sharedWorktree}
+            <span class="ichip plain" data-swarm-shared title={detail.sharedWorktree.branch}><UiIcon name="git-branch" size={13} />{t("orch.inTile.pane.shared")}</span>
+          {/if}
+          {#if detail.state !== "orphaned"}
+            {@const max = detail.limits.maxConcurrentWorkers}
+            {@const reviews = detail.limits.maxReviews}
+            <span data-orch-bar-workers>{t("orch.bar.workers", { n: max - detail.remaining.concurrentWorkers, max })}</span>
+            {#if reviews && detail.remaining.reviews != null}
+              <span data-orch-bar-reviews>{t("orch.bar.reviews", { n: reviews - detail.remaining.reviews, max: reviews })}</span>
+            {/if}
+            <span data-swarm-wakes>{t("orch.board.wakes", { n: detail.boardWorkerWakes ?? 0 })}</span>
+            {#if mentions > 0}<span class="pending" data-swarm-pending>{t("orch.board.pending", { n: mentions })}</span>{/if}
+          {/if}
+        </div>
+
+        <SwarmRosterStrip {detail} profiles={profiles.list} activity={loader.activity}
+          onpick={(a) => openTrack(a.taskId, a.id)} onmention={mention} />
+
+        <div class="bands">
+          {#if viewTab === "tracks"}{@render askCards(asks.stray, true)}{/if}
+          {#if pause}
+            <div class="band" role="status" data-run-pause-band={pause.reason} title={pause.title}>
+              <UiIcon name="warning" size={15} /><span class="band-text">{pause.text}</span>
+              {#if adoptOk}
+                <button type="button" class="btn btn-sm btn-secondary" data-run-pause-action="adopt"
+                  onclick={() => void adoptWithNewProducer({ runId: detail!.runId, name: detail!.name, repo: detail!.repo, adoptable: runSummaryOf(detail!.runId)?.adoptable ?? null })}
+                  >{t("orch.home.adopt")}</button>
+              {:else if actions?.resume && !actions.resumeBlocked && !hold}
+                <button type="button" class="btn btn-sm btn-secondary" data-run-pause-action="resume" disabled={ops.busy}
+                  onclick={() => void ops.act(() => resumeRun(detail!.runId))}>{t("orch.btn.resume")}</button>
+              {/if}
+            </div>
+          {/if}
+          {#if hold && detail.hold}
+            <div class="band" role="status" data-run-hold={detail.hold.reason} title={hold.text}>
+              <UiIcon name="warning" size={15} /><span class="band-text">{hold.text}</span>
+              {#if hold.delegation && detail.album}
+                <button type="button" class="btn btn-sm btn-ghost" data-run-action="edit-delegation" onclick={() => (permOpen = true)}>{t("orch.perm.title")}</button>
+              {/if}
+              {#if hold.release && detail.state !== "orphaned"}
+                <button type="button" class="btn btn-sm btn-secondary" data-run-action="release-hold" title={t("orch.hold.release.title")} disabled={ops.busy}
+                  onclick={() => void ops.act(() => releaseHold(detail!.runId))}>{t("orch.hold.release")}</button>
+              {/if}
+              {#if hold.reconcile && detail.state !== "orphaned"}
+                <button type="button" class="btn btn-sm btn-secondary" data-run-action="reconcile" title={t("orch.hold.reconcile.title")} disabled={ops.busy}
+                  onclick={() => void openReconcile()}>{t("orch.hold.reconcile")}</button>
+              {/if}
+            </div>
+          {/if}
+          {#if persistWarn}<div class="band" role="alert" data-run-persist-failing={persistWarn.reason}><UiIcon name="warning" size={15} /><span class="band-text">{persistWarn.text}</span></div>{/if}
+          {#if (detail.tempPending ?? []).length > 0}
+            <div class="temp" role="status" data-run-temp-pending>
+              <p class="temp-head"><UiIcon name="warning" size={15} /><span><b>{t("orch.temp.title")}.</b> {t("orch.temp.text")}</span></p>
+              <ul>
+                {#each detail.tempPending ?? [] as p (p.path)}
+                  <li data-temp-pending={p.path} data-why={p.why}>
+                    <span class="tchip">{t(tempRoleKey(p.role))}</span>
+                    <span class="mono path" title={p.path}>{shortPath(p.path)}</span>
+                    <span class="tchip warn">{t(tempWhyKey(p.why))}</span>
+                    <span class="grow"></span>
+                    <!-- [열기] 는 메인 PC 의 탐색기라 원격 창에는 없다 -->
+                    {#if !isRemote}
+                      <button type="button" class="btn btn-sm btn-ghost" data-temp-open onclick={() => void revealItemInDir(p.path).catch(() => {})}>{t("orch.temp.open")}</button>
+                    {/if}
+                    <button type="button" class="btn btn-sm btn-secondary" data-temp-discard title={t("orch.temp.discard.title")} disabled={ops.busy}
+                      onclick={() => void ops.act(() => discardTemp(detail!.runId, p.path))}>{t("orch.temp.discard")}</button>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+          {#if loader.error}<p class="error" role="alert">{loader.error}</p>{/if}
+        </div>
       </div>
 
-      {#if detail.album && live}
-        <div class="inh" data-album-inherit={mode}>
-          <!-- 상속 모드 칩이 곧 [앨범 권한] 입구다 -->
-          <button type="button" class="ichip" data-album-inherit-mode data-album-permissions-open title={t("orch.perm.title")}
-            onclick={() => (permOpen = true)}><UiIcon name={mode === "ask" ? "shield-check" : mode === "edits" ? "edit" : "zap"} size={14} />{modeWord(modeCli, mode)}<span
-              class="from">{t("orch.inTile.inherit.from")}</span></button>
-          {#if deny > 0}<span class="ichip plain" data-album-deny={deny} title={t("orch.inTile.pane.deny.title")}><UiIcon name="shield-off" size={14} />{t("orch.inTile.pane.deny", { n: deny })}</span>{/if}
-          {#if detail.verify?.command}<span class="ichip plain" data-album-verify-cmd title={detail.verify.command}><UiIcon name="check" size={14} />{t("orch.inTile.pane.verifyChip", {
-                command: clipText(detail.verify.command, 32).short,
-              })}</span>{/if}
-        </div>
-      {/if}
-
-      <div class="bands">
-        {@render askCards(asks.stray, true)}
-        {#if pause}
-          <div class="band" role="status" data-run-pause-band={pause.reason} title={pause.title}>
-            <UiIcon name="warning" size={15} /><span class="band-text">{pause.text}</span>
-            {#if adoptOk}
-              <button type="button" class="btn btn-sm btn-secondary" data-run-pause-action="adopt"
-                onclick={() => void adoptWithNewProducer({ runId: detail!.runId, name: detail!.name, repo: detail!.repo, adoptable: runSummaryOf(detail!.runId)?.adoptable ?? null })}
-                >{t("orch.home.adopt")}</button>
-            {:else if actions?.resume && !actions.resumeBlocked && !hold}
-              <button type="button" class="btn btn-sm btn-secondary" data-run-pause-action="resume" disabled={ops.busy}
-                onclick={() => void ops.act(() => resumeRun(detail!.runId))}>{t("orch.btn.resume")}</button>
-            {/if}
-          </div>
+      <div class="tabs">
+        <SegTabs
+          tabs={[
+            { id: "board", label: t("orch.inTile.pane.board"), count: detail.boardCount ?? detail.board?.length ?? 0 },
+            { id: "tracks", label: t("orch.inTile.pane.tracks"), count: rows.length },
+          ]}
+          bind:value={viewTab} label={t("orch.inTile.pane.title")} idBase="album-{pane.id}" name="album-pane"
+          onpick={(id) => { if (id === "board") boardVisited = true; }} />
+        {#if needs.length}
+          {@const tip = t("orch.bar.needs", { n: needs.length })}
+          <button type="button" class="ichip needs" data-orch-bar-needs={needs.length} aria-label={tip} title={tip}
+            onclick={() => needs[0]?.taskId && openTrack(needs[0].taskId)}><UiIcon name="bell" size={15} />{needs.length}</button>
         {/if}
-        {#if hold && detail.hold}
-          <div class="band" role="status" data-run-hold={detail.hold.reason} title={hold.text}>
-            <UiIcon name="warning" size={15} /><span class="band-text">{hold.text}</span>
-            {#if hold.delegation && detail.album}
-              <button type="button" class="btn btn-sm btn-ghost" data-run-action="edit-delegation" onclick={() => (permOpen = true)}>{t("orch.perm.title")}</button>
-            {/if}
-            {#if hold.release && detail.state !== "orphaned"}
-              <button type="button" class="btn btn-sm btn-secondary" data-run-action="release-hold" title={t("orch.hold.release.title")} disabled={ops.busy}
-                onclick={() => void ops.act(() => releaseHold(detail!.runId))}>{t("orch.hold.release")}</button>
-            {/if}
-            {#if hold.reconcile && detail.state !== "orphaned"}
-              <button type="button" class="btn btn-sm btn-secondary" data-run-action="reconcile" title={t("orch.hold.reconcile.title")} disabled={ops.busy}
-                onclick={() => void openReconcile()}>{t("orch.hold.reconcile")}</button>
-            {/if}
-          </div>
-        {/if}
-        {#if persistWarn}<div class="band" role="alert" data-run-persist-failing={persistWarn.reason}><UiIcon name="warning" size={15} /><span class="band-text">{persistWarn.text}</span></div>{/if}
-        {#if (detail.tempPending ?? []).length > 0}
-          <div class="temp" role="status" data-run-temp-pending>
-            <p class="temp-head"><UiIcon name="warning" size={15} /><span><b>{t("orch.temp.title")}.</b> {t("orch.temp.text")}</span></p>
-            <ul>
-              {#each detail.tempPending ?? [] as p (p.path)}
-                <li data-temp-pending={p.path} data-why={p.why}>
-                  <span class="tchip">{t(tempRoleKey(p.role))}</span>
-                  <span class="mono path" title={p.path}>{shortPath(p.path)}</span>
-                  <span class="tchip warn">{t(tempWhyKey(p.why))}</span>
-                  <span class="grow"></span>
-                  <!-- [열기] 는 메인 PC 의 탐색기라 원격 창에는 없다 -->
-                  {#if !isRemote}
-                    <button type="button" class="btn btn-sm btn-ghost" data-temp-open onclick={() => void revealItemInDir(p.path).catch(() => {})}>{t("orch.temp.open")}</button>
-                  {/if}
-                  <button type="button" class="btn btn-sm btn-secondary" data-temp-discard title={t("orch.temp.discard.title")} disabled={ops.busy}
-                    onclick={() => void ops.act(() => discardTemp(detail!.runId, p.path))}>{t("orch.temp.discard")}</button>
-                </li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-        {#if loader.error}<p class="error" role="alert">{loader.error}</p>{/if}
       </div>
 
-      {#if rows.length === 0}
-        <p class="empty">{t("orch.track.empty")}</p>
-      {:else}
-        <div class="table" data-run-tracks>
-          <div class="cols" aria-hidden="true">
-            <span class="c-no">#</span><span>{t("orch.track.col.track")}</span><span class="c-prog">{t("orch.track.col.progress")}</span>
-          </div>
-          <ol class="tracks">
-            {#each rows as row, i (row.task.id)}
-              {@const pending = asks.byTask.get(row.task.id) ?? []}
-              <TrackRow {row} now={looks[i].now} mark={looks[i].mark} profiles={profiles.list} ontoggle={() => openTrack(row.task.id)} onartist={pickAttempt}
-                below={pending.length > 0 ? rowAsks : undefined} />
-              {#snippet rowAsks()}{@render askCards(pending, false)}{/snippet}
-            {/each}
-          </ol>
-        </div>
-      {/if}
+      <div role="tabpanel" id="album-{pane.id}-tracks" aria-labelledby="album-{pane.id}-tracks-tab" hidden={viewTab !== "tracks"}>
+        {#if viewTab === "tracks"}
+          {#if rows.length === 0}
+            <p class="empty">{t("orch.track.empty")}</p>
+          {:else}
+            <div class="table" data-run-tracks>
+              <div class="cols" aria-hidden="true">
+                <span class="c-no">#</span><span>{t("orch.track.col.track")}</span><span class="c-prog">{t("orch.track.col.progress")}</span>
+              </div>
+              <ol class="tracks">
+                {#each rows as row, i (row.task.id)}
+                  {@const pending = asks.byTask.get(row.task.id) ?? []}
+                  <TrackRow {row} now={looks[i].now} mark={looks[i].mark} profiles={profiles.list} ontoggle={() => openTrack(row.task.id)} onartist={pickAttempt}
+                    below={pending.length > 0 ? rowAsks : undefined} />
+                  {#snippet rowAsks()}{@render askCards(pending, false)}{/snippet}
+                {/each}
+              </ol>
+            </div>
+          {/if}
 
-      {#if ended && verify && detail.verify}
-        <div class="verify" data-album-pane-verify={verify.outcome}>
-          <span class="st {verify.outcome === 'pass' ? 'done' : 'attention'}">{t("orch.inTile.pane.verify", { outcome: keyText(VERIFY_OUTCOME_KEY, verify.outcome, t) })}</span>
-          <span class="mono" title={detail.verify.command}>{clipText(detail.verify.command, 40).short}</span>
-          <span class="grow"></span><span class="faint">{formatDuration(verify.durationMs)}</span>
-        </div>
-      {/if}
-
+          {#if ended && verify && detail.verify}
+            <div class="verify" data-album-pane-verify={verify.outcome}>
+              <span class="st {verify.outcome === 'pass' ? 'done' : 'attention'}">{t("orch.inTile.pane.verify", { outcome: keyText(VERIFY_OUTCOME_KEY, verify.outcome, t) })}</span>
+              <span class="mono" title={detail.verify.command}>{clipText(detail.verify.command, 40).short}</span>
+              <span class="grow"></span><span class="faint">{formatDuration(verify.durationMs)}</span>
+            </div>
+          {/if}
+        {/if}
+      </div>
     </div>
   {/if}
 
-  <!-- 읽기 전용(orphaned) 앨범은 막대를 두지 않는다. 멈출 · 병합할 것이 없고, 서버가 붙잡지 않은 앨범의 시간 · 종은 맞지 않는다 -->
-  {#if detail && detail.state !== "orphaned" && !loader.missing}
-    <AlbumTransport {detail} {now} busy={ops.busy} {producerChat} {merge} profiles={profiles.list} act={(fn) => ops.act(fn)}
-      onpick={(taskId, attempt) => openTrack(taskId, attempt)} onmerge={() => (mergeOpen = true)} />
+  <!-- 상세나 권한 화면을 열어도 초안 · 답글 대상 · 스크롤 위치가 사라지지 않게 보드는 유지한다. -->
+  {#if boardVisited && detail && !loader.missing}
+    <div class="board-panel" role="tabpanel" id="album-{pane.id}-board" aria-labelledby="album-{pane.id}-board-tab" hidden={!showBoard}>
+      {#key detail.runId}
+        <AlbumBoard bind:this={board} {detail} {approvalDock} profiles={profiles.list} busy={ops.busy} onposted={() => void loader.load()} onpicktrack={(taskId, attemptId) => openTrack(taskId, attemptId)} />
+      {/key}
+    </div>
   {/if}
   <NotePopover active={visible} />
 </div>
@@ -494,6 +598,11 @@
   .pane > :global(.panel) { flex: 1; min-height: 0; overflow: auto; }
   .scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px; }
   .scroll.pad { padding: 12px 18px; }
+  .tabs { display: flex; align-items: center; gap: 8px; flex: none; padding: 0 18px 4px; }
+  /* 작은 타일에서도 보드와 입력 칸이 남도록 긴 안내는 머리 안에서 스크롤한다. */
+  .scroll.board { display: flex; flex: none; max-height: 47%; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+  .board .summary { flex: 0 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
+  .board-panel:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .empty { margin: 12px 18px; color: var(--fg-3); }
   .error { margin: 6px 0 0; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--err-soft); color: var(--fg-1); user-select: text; }
   .grow { flex: 1; }
@@ -502,16 +611,30 @@
 
   .head-wrap { padding: 6px 14px 10px 18px; }
 
-  .inh { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 18px 10px; }
-  .ichip { height: 26px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px 0 8px; border: 0; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap;
+  .inh { display: flex; align-items: center; gap: 9px; padding: 2px 18px 8px; overflow-x: auto; scrollbar-width: thin;
+    white-space: nowrap; color: var(--fg-2); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+  .inh:empty { display: none; }
+  .inh > * { flex: none; }
+  .inh .ichip { max-width: none; }
+  .inh .pending, .tabs .needs { color: var(--warn); }
+  .tabs .needs { background: var(--warn-soft); margin-left: auto; flex: none; }
+  .ichip { height: 23px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px 0 8px; border: 0; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap;
     background: var(--m3-secondary-container, var(--accent-soft)); color: var(--m3-on-secondary-container, var(--fg-1)); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .ichip:hover:not(.plain) { filter: brightness(1.08); }
   .ichip .from { font-weight: 400; opacity: 0.7; }
   .ichip.plain { background: var(--control-bg, var(--surface-hover)); color: var(--fg-2); font-weight: 500; cursor: default; }
 
+  .dock { display: flex; flex: none; flex-direction: column; max-height: max(178px, 44cqh); margin: 0 var(--gutter) 5px; }
+  .request { min-height: 0; padding: 3px; overflow: auto; scrollbar-width: thin; overflow-wrap: anywhere; }
+  .pager { flex: none; display: flex; align-items: center; gap: 4px; font-size: var(--t-xs); font-variant-numeric: tabular-nums; color: var(--fg-2); }
+  .pager button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 25px; height: 25px;
+    background: transparent; border: none; border-radius: 999px; color: inherit; font: inherit; cursor: pointer; }
+  .pager .toggle { color: var(--warn); font-weight: 600; padding-inline: 8px; }
+  .pager button:hover { background: var(--control-ghost-hover); }
+  .pager button:focus-visible { outline: 2px solid var(--focus-ring); }
   .bands { display: flex; flex-direction: column; gap: 8px; padding: 0 18px; }
-  .bands:empty { display: none; }
-  .bands:not(:empty) { padding-bottom: 8px; }
+  .bands:not(:has(> *)) { display: none; }
+  .bands:has(> *) { padding-bottom: 8px; }
   .band { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 12px; border-radius: 999px; font-size: var(--t-sm);
     background: color-mix(in srgb, var(--warn) 16%, var(--m3-surface-container, var(--bg-panel))); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
   .band > :global(svg) { flex: none; color: var(--warn); }
@@ -544,6 +667,7 @@
   .ichip:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 3px; }
 
   @container (max-width: 460px) {
+    .tabs, .inh { padding-inline: 12px; }
     .cols { grid-template-columns: 24px minmax(0, 1fr); }
     .c-prog { display: none; }
     .head-wrap { padding-left: 12px; padding-right: 8px; }

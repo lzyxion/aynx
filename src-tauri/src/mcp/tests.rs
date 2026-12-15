@@ -444,7 +444,7 @@ fn tools_list_has_all_tools_with_schemas() {
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object");
     }
-    // **역할별 목록**(2026-10-14 오케스트레이션) — 전역 = 위의 13개 그대로 · 조정자 = 13개 + 조율 넷 · 작업자 = 작업자 도구만.
+    // 전역 목록에 조정자는 이어받기 · 조율 도구를 더한다. 작업자는 자기 역할 도구를 받고 공용 보드는 둘 다 쓴다.
     // 어느 역할에도 실행 · 승인 · 취소 · 정책 쓰기 · 키 전송 · 권한 응답 도구는 없다.
     use crate::orchestration::Caller;
     let forbidden = [
@@ -485,12 +485,10 @@ fn tools_list_has_all_tools_with_schemas() {
         assert!(!g.iter().any(|n| n == crate::mcp_requests::TOOL), "전역 토큰에는 등록 요청이 없다");
         assert_eq!(g, tools_list_result_for(db)["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>(), "{db:?}");
         assert_eq!(&c[..g.len()], &g[..], "조정자 = 전역과 같은 목록 + 타일 도구 + 조율 도구 ({db:?})");
-        // (3차 6단계) worktree 셋을 걷어 15 → 12.
-        assert_eq!(c.len(), g.len() + 11, "start_run · adopt_run + 조율 넷 + spawn/stop + send_prompt + read_worker + get_diff + complete_run ({db:?})");
-        assert_eq!(names(&worker, true), vec!["get_task".to_string(), "report_done".to_string(), "commit_changes".to_string()], "작업자는 DB 도구가 없다 ({db:?})");
+        assert_eq!(c.len(), g.len() + 13, "adopt_run + 조율 도구 열둘(공용 보드 포함) ({db:?})");
+        assert_eq!(names(&worker, true), ["get_task", "report_done", "commit_changes", "post_board", "read_board"], "작업자는 DB 도구가 없다 ({db:?})");
     }
-    // 조정자 = 13 + 타일 도구 둘 + 조율 열 (3차 6단계 — worktree 도구 셋을 걷어 28 → 25).
-    for (caller, expect) in [(&Caller::Global, 13usize), (&coordinator, 24), (&worker, 3)] {
+    for (caller, expect) in [(&Caller::Global, 13usize), (&coordinator, 26), (&worker, 5)] {
         let list = tools_list_for(caller, false, false);
         let role_tools = list["tools"].as_array().unwrap();
         assert_eq!(role_tools.len(), expect, "{caller:?}");

@@ -440,7 +440,7 @@ export function tabAgents(): Record<string, TabDotAgent[]> {
         ...(chatTilePlanWaiting(pane.id) ? { plan: true } : {}),
       });
     }
-    // 일반 탭의 프로듀서(`/album`) — 앨범이 도는 동안 AI 실행 고리(진행 칸을 닫아도 탭에서 보인다)
+    // 일반 탭의 조정자(`/swarm`) — 스웜이 도는 동안 AI 실행 고리(진행 칸을 닫아도 탭에서 보인다)
     for (const pane of listPanes(tab.root)) {
       if (pane.kind !== "producer" || !pane.producer?.runId) continue;
       const r = runSummaryOf(pane.producer.runId);

@@ -4,7 +4,7 @@
 //!   판정은 `stale` 로 기록만 한다(늦은 옛 검토가 새 판정을 덮지 않는다).
 //! - cwd 는 빈 폴더, 보고 커밋은 분리 HEAD 읽기 자리로만 넘긴다. 추적 symlink 가 그 자리 밖이면 띄우지 않는다. 인자는 작업자 권한과 무관한 고정 인자다.
 //! - **검토자는 역할 기반 보조 검토다 — 독립 진위 보증이 아니다.** 같은 계정 안의 이름표 토큰이라 작업자가 검토자를 사칭하는 것은 막지 못한다(→ docs/invariants.md 전문 9).
-//! - 검토 본문(요약 · 찾은 것)은 영속 · 보드 · 조정자에만 — 감사에는 판정 · 길이 · 개수만.
+//! - 검토 본문(요약 · 찾은 것)은 영속 · 사람의 진행 칸 · 조정자에만 — 감사에는 판정 · 길이 · 개수만, 공용 보드에는 판정과 id 만.
 
 use std::path::{Path, PathBuf};
 
@@ -216,22 +216,24 @@ fn findings_arg(args: Option<&Value>) -> Result<Vec<String>, OrchError> {
 }
 
 impl Orchestration {
-    /// 조정자 `spawn_worker{role: <판정형 역할 id>}`. 권한은 역할과 무관하게 **늘 읽기 전용**(판정형 고정 인자).
+    /// 멤버 · 임시 역할 모두 **늘 읽기 전용**(판정형 고정 인자).
     pub(super) fn spawn_reviewer(
         &self,
         run_id: &str,
         gen: u32,
         args: Option<&Value>,
-        role: super::roles::TurnRole,
+        choice: super::attempts::SpawnRole,
+        cli: WorkerCli,
         lookup: &super::album::RunInputs,
     ) -> Result<Value, OrchError> {
         let request_id = request_id(args)?;
         let task_id = req_text(args, "taskId", 64)?;
-        let cli = role.cli;
-        if opt_text(args, "base", 64)?.is_some() || opt_text(args, "reuseWorktreeOf", 64)?.is_some() {
-            return Err(bad("a judge reads the task's current report — omit base and reuseWorktreeOf"));
+        if choice.workspace == WorkspaceMode::Shared
+            || opt_text(args, "base", 64)?.is_some()
+            || opt_text(args, "reuseWorktreeOf", 64)?.is_some()
+        {
+            return Err(bad("a judge reads the task's current report — omit workspace, base and reuseWorktreeOf"));
         }
-        let attempt_id = new_id("att").ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?;
         let token = crate::token::generate_token().ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?;
         let session_id = match cli {
             WorkerCli::Claude => Some(spawn::new_uuid().ok_or_else(|| OrchError::new(reason::INTERNAL, "no randomness source"))?),
@@ -248,8 +250,8 @@ impl Orchestration {
             if self.launcher().is_none() {
                 return Err(OrchError::new(reason::SPAWN_UNAVAILABLE, "this server cannot start reviewers"));
             }
-            lookup.gate(&slot.run)?;
-            let role = lookup.pick_role(&slot.run, &role.id)?;
+            let role = choice.pick(lookup, &slot.run)?;
+            let attempt_id = choice.attempt_id;
             let Some(task) = slot.run.task(&task_id).cloned() else {
                 return Err(OrchError::new(reason::NOT_FOUND, format!("no task {task_id} in this run")));
             };
@@ -286,6 +288,7 @@ impl Orchestration {
                 gen,
                 state: AttemptState::Spawning,
                 stream: None,
+                workspace: WorkspaceMode::Isolated,
                 worktree: None,
                 branch: None,
                 base_commit: report.base_commit_oid.clone(),
@@ -312,6 +315,7 @@ impl Orchestration {
                 kind: Some(AttemptKind::Judge),
                 role_id: Some(role.id.clone()),
                 role_name: Some(role.name.clone()),
+                adhoc_role: choice.adhoc,
                 blocked: None,
                 conversation_broken: false,
                 stop_requested: false,
@@ -339,6 +343,7 @@ impl Orchestration {
                 cli,
                 repo: slot.run.repo.clone(),
                 worktree_dir: slot.run.worktree_dir.clone(),
+                workspace: WorkspaceMode::Isolated,
                 base: Base::Commit(commit.clone()),
                 reuse: None,
                 start_commit: slot.run.start_commit(),
@@ -516,20 +521,23 @@ impl Orchestration {
                     self.raise(slot, "review-changes-requested", Some(attempt_id), None);
                 }
             }
-            let seq = slot.run.bump(
+            slot.run.bump(
                 now,
                 Actor::Reviewer,
                 "reviewer_reported",
                 Some(attempt_id),
                 if state == ReviewReportState::Current { verdict.as_str() } else { state.as_str() },
             );
+            if state == ReviewReportState::Current {
+                super::board::push_system(&mut slot.run, now, "report_review", Some(attempt_id), Some(&a.task_id), verdict.as_str());
+            }
             let mut result = json!({
                 "reviewId": review_id,
                 "taskId": a.task_id,
                 "reportId": of.report_id,
                 "verdict": verdict,
                 "state": state,
-                "latestSeq": seq,
+                "latestSeq": slot.run.seq,
             });
             let warning = match state {
                 ReviewReportState::Current => None,

@@ -3,7 +3,7 @@
 //! 설계: docs/log/2026-10-30-orchestration-structured-producer.md
 //!
 //! - `WakeNote` · `WakeItem` 에는 **문자열 칸이 없다** — 열거 · 그 Run 의 id · 세대 · seq · 수만. 제목 · 설명 · 보고 · 판정 · 대화 · 명령 ·
-//!   경로 · 오류 상세는 싣지 않는다(→ docs/invariants.md 전문 4).
+//!   경로 · 오류 상세 · 공용 보드 본문은 싣지 않는다(→ docs/invariants.md 전문 4).
 //! - 열거 값(보고 결과 · 판정)은 AI 가 고를 수 있다 — 사람의 지시 · 승인으로 치지 않는다(깨움을 일으키는 힘은 상한의 대상).
 
 use serde_json::{json, Value};
@@ -37,9 +37,12 @@ pub(crate) struct RunId(String);
 /// 트랙 id(`task-` + 32 hex · 그 Run 의 Task).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TaskId(String);
-/// 아티스트 id(`att-` + 32 hex · 그 Run 의 Attempt).
+/// Attempt id(`att-` + 32 hex · 그 Run 의 작업자 또는 검토자).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AttemptId(String);
+/// 보드 글 id(`msg-` + 32 hex · 그 Run 의 공용 보드).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MsgId(String);
 
 impl RunId {
     pub(crate) fn of(run: &Run) -> Option<RunId> {
@@ -62,6 +65,15 @@ impl TaskId {
 impl AttemptId {
     pub(crate) fn of(run: &Run, id: &str) -> Option<AttemptId> {
         (is_id("att", id) && run.attempts.iter().any(|a| a.id == id)).then(|| AttemptId(id.to_string()))
+    }
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl MsgId {
+    pub(crate) fn of(run: &Run, id: &str) -> Option<MsgId> {
+        (is_id("msg", id) && run.board.iter().any(|m| m.id == id)).then(|| MsgId(id.to_string()))
     }
     pub(crate) fn as_str(&self) -> &str {
         &self.0
@@ -96,6 +108,8 @@ pub(crate) enum WakeKind {
     PersonReleasedHold,
     PersonReconciled,
     AlbumChanged,
+    BoardMention,
+    WorkerAwaitingApproval,
 }
 
 impl WakeKind {
@@ -123,13 +137,27 @@ impl WakeKind {
             WakeKind::PersonReleasedHold => "person-released-hold",
             WakeKind::PersonReconciled => "person-reconciled",
             WakeKind::AlbumChanged => "album-changed",
+            WakeKind::BoardMention => "board-mention",
+            WakeKind::WorkerAwaitingApproval => "worker-awaiting-approval",
         }
     }
+}
 
-    fn phrase(self, task: Option<&TaskId>, attempt: Option<&AttemptId>) -> String {
-        let t = task.map_or("", TaskId::as_str);
-        let a = attempt.map_or("", AttemptId::as_str);
-        match self {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WakeItem {
+    pub what: WakeKind,
+    pub task: Option<TaskId>,
+    pub attempt: Option<AttemptId>,
+    pub msg: Option<MsgId>,
+    pub seq: u64,
+    pub at: u64,
+}
+
+impl WakeItem {
+    fn phrase(&self) -> String {
+        let t = self.task.as_ref().map_or("", TaskId::as_str);
+        let a = self.attempt.as_ref().map_or("", AttemptId::as_str);
+        match self.what {
             WakeKind::ReportedSuccess => format!("task {t} reported success"),
             WakeKind::ReportedFailure => format!("task {t} reported failure"),
             WakeKind::Blocked => format!("attempt {a} blocked"),
@@ -153,17 +181,15 @@ impl WakeKind {
             WakeKind::PersonReleasedHold => "the person released the hold".to_string(),
             WakeKind::PersonReconciled => "the person reconciled the integration".to_string(),
             WakeKind::AlbumChanged => "album-changed".to_string(),
+            WakeKind::BoardMention => {
+                let id = self.msg.as_ref().map_or("", MsgId::as_str);
+                format!("you were mentioned in board message {id} — read it with read_board and reply with post_board if needed")
+            }
+            WakeKind::WorkerAwaitingApproval => {
+                format!("attempt {a} on task {t} is waiting for approval — only a person can decide")
+            }
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WakeItem {
-    pub what: WakeKind,
-    pub task: Option<TaskId>,
-    pub attempt: Option<AttemptId>,
-    pub seq: u64,
-    pub at: u64,
 }
 
 /// 문자열 칸을 두지 않는다 — 자유 글이 깨움에 실리지 않게(시험 `wake_text_takes_no_free_text`).
@@ -187,7 +213,16 @@ pub(crate) fn classify(run: &Run, e: &LogEntry) -> Option<WakeItem> {
     };
     let task = || target.and_then(|t| TaskId::of(run, t));
     let o = e.outcome.as_str();
+    let mut msg = None;
     let (what, task, attempt) = match (e.actor, e.action.as_str()) {
+        (Actor::Human | Actor::Worker | Actor::Reviewer, "board_mention") => {
+            msg = Some(MsgId::of(run, target?)?);
+            (WakeKind::BoardMention, None, None)
+        }
+        (Actor::Server, "worker_awaiting_approval") if o == "waiting" => {
+            let a = att()?;
+            (WakeKind::WorkerAwaitingApproval, Some(task_of_att(&a)?), Some(a))
+        }
         (Actor::Worker, "worker_reported") => {
             let k = match o {
                 "success" => WakeKind::ReportedSuccess,
@@ -244,7 +279,7 @@ pub(crate) fn classify(run: &Run, e: &LogEntry) -> Option<WakeItem> {
         (Actor::Human, "album_changed") if target.is_none() => (WakeKind::AlbumChanged, None, None),
         _ => return None,
     };
-    Some(WakeItem { what, task, attempt, seq: e.seq, at: e.at })
+    Some(WakeItem { what, task, attempt, msg, seq: e.seq, at: e.at })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,7 +298,7 @@ pub(crate) fn wake_items(run: &Run, after: u64, upto: u64) -> WakeScan {
             if matches!(i.what, WakeKind::PersonUpdatedTask | WakeKind::PersonReopenedTask) {
                 items.retain(|x| !(matches!(x.what, WakeKind::PersonUpdatedTask | WakeKind::PersonReopenedTask) && x.task == i.task));
             }
-            if !items.iter().any(|x| x.what == i.what && x.task == i.task && x.attempt == i.attempt) {
+            if !items.iter().any(|x| x.what == i.what && x.task == i.task && x.attempt == i.attempt && x.msg == i.msg) {
                 items.push(i);
             }
         }
@@ -291,7 +326,10 @@ impl WakeNote {
         let items: Vec<Value> = self
             .items
             .iter()
-            .map(|i| json!({ "what": i.what.word(), "taskId": i.task.as_ref().map(TaskId::as_str), "attemptId": i.attempt.as_ref().map(AttemptId::as_str) }))
+            .map(|i| json!({
+                "what": i.what.word(), "taskId": i.task.as_ref().map(TaskId::as_str),
+                "attemptId": i.attempt.as_ref().map(AttemptId::as_str), "msgId": i.msg.as_ref().map(MsgId::as_str),
+            }))
             .collect();
         json!({ "runId": self.run.as_str(), "gen": self.gen, "fromSeq": self.from_seq, "toSeq": self.to_seq, "items": items, "more": self.more, "resync": self.resync })
     }
@@ -303,6 +341,7 @@ impl WakeNote {
                 what: i.what.word().to_string(),
                 task_id: i.task.as_ref().map(|t| t.as_str().to_string()),
                 attempt_id: i.attempt.as_ref().map(|a| a.as_str().to_string()),
+                msg_id: i.msg.as_ref().map(|m| m.as_str().to_string()),
             })
             .collect()
     }
@@ -322,7 +361,7 @@ pub(crate) fn wake_text(n: &WakeNote) -> String {
             n.from_seq
         );
     }
-    let mut parts: Vec<String> = n.items.iter().map(|i| i.what.phrase(i.task.as_ref(), i.attempt.as_ref())).collect();
+    let mut parts: Vec<String> = n.items.iter().map(WakeItem::phrase).collect();
     if n.more > 0 {
         parts.push(format!("+{} more", n.more));
     }
