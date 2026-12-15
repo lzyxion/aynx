@@ -571,7 +571,7 @@
   let modelOpen = $state(false);
   let modelBtn = $state<HTMLElement | null>(null);
   const modelLocked = $derived(working || !!live?.gone || !live?.attached);
-  /** 처음 모델을 모르는 대화 — Default 줄을 잠그고 이유를 단다(서버도 거절한다) */
+  /** 처음 모델을 모르는 대화 — Default 줄을 잠근다(서버도 거절한다) */
   const defaultLocked = $derived(
     chatTileDefaultLocked({
       pick: model,
@@ -602,7 +602,7 @@
         label: t("app.chatDock.cliDefault"),
         checked: model === "",
         hint: chip.modelHint,
-        locked: defaultLocked ? t("pane.chatTile.model.defaultUnknown") : null,
+        locked: defaultLocked,
       },
       ...list.map((m) => ({ value: m, label: modelLabel(m), checked: model === m })),
     ];

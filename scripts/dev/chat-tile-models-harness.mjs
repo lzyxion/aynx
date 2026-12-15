@@ -256,7 +256,7 @@ check("Y6 확인 뒤 메뉴 — Default 줄 덧붙임 · 체크 Default", [ym?.h
 await press("Escape");
 await sleep(200);
 await closeCT((await chatSpec()) ?? ys);
-// Y6b 처음 모델을 모르는 대화(다시 연 지난 대화 · 처음부터 고른 모델로 연 타일) — Default 줄 잠김 + 이유 한 줄 · 눌러도 요청 없음 · 오류 줄 없음
+// Y6b 처음 모델을 모르는 대화(다시 연 지난 대화 · 처음부터 고른 모델로 연 타일) — Default 줄 잠김(설명 문구 없음) · 눌러도 요청 없음 · 오류 줄 없음
 ys = await openCT("codex", Y_BASE);
 YC = ys.chat.chatId;
 await emit({ ...Y_READY, conversationId: CONV }, YC);
@@ -269,8 +269,8 @@ await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model="
 await sleep(400);
 y0 = await callCount();
 ym = await ymenu();
-check("Y6b 모르는 대화 — Default 줄 잠김 · 이유 글 · 메뉴 폭 안 · aria-describedby",
-  [ym?.locked, ym?.why, ym?.whyIn, ym?.described, ym?.hint], [true, "이 대화가 처음 쓰던 모델을 알 수 없어 되돌릴 수 없습니다", true, true, null]);
+check("Y6b 모르는 대화 — Default 줄 잠김 · 이유 글 없음 · 힌트 없음",
+  [ym?.locked, ym?.why, ym?.hint], [true, null, null]);
 await shot("y6b-default-locked.png");
 await clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-model=""]')`);
 await sleep(400);
@@ -278,13 +278,13 @@ ym = await ymenu();
 check("Y6b 잠긴 줄을 눌러도 요청 없음 · 체크 그대로 · 오류 줄 없음",
   [(await callsOf("chat_tile_set_model", y0)).length, ym?.checked, await ev(`!!document.querySelector('${L} [data-chat-tile-error]')`)], [0, ["gpt-6.2-sol"], false]);
 await press("Escape");
-// Y6c 작은 타일(560×400) — 이유 글이 메뉴 폭 안
+// Y6c 작은 타일(560×400) — 잠긴 줄 · 메뉴 화면 안
 await send("Emulation.setDeviceMetricsOverride", { width: 560, height: 400, deviceScaleFactor: 1, mobile: false });
 await sleep(600);
 await openModelMenu();
 await sleep(300);
 ym = await ymenu();
-check("Y6c 560×400 — 잠긴 줄 · 이유 글 메뉴 폭 안 · 메뉴 화면 안", [ym?.locked, ym?.whyIn, ym?.inside], [true, true, true]);
+check("Y6c 560×400 — 잠긴 줄 · 이유 글 없음 · 메뉴 화면 안", [ym?.locked, ym?.why, ym?.inside], [true, null, true]);
 await shot("y6c-locked-small.png");
 await press("Escape");
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });

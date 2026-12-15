@@ -455,8 +455,8 @@ check(tr.avgText === stripCells[1][2] && tr.legend.join("|") === "합계|Claude 
 const trendCol = (date) => ev(`(() => { const b = document.querySelector('[data-trend-day="${date}"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
 await ev(`document.querySelector('[data-usage-trend]').scrollIntoView({ block: 'center' })`); await sleep(200);
 { const [hx, hy] = await trendCol(today); await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: hx, y: hy }); await sleep(250); }
-const ttip = JSON.parse(await ev(`JSON.stringify({ tip: document.querySelector('[data-trend-tip]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null, dots: document.querySelectorAll('[data-usage-trend] .dot').length, cross: !!document.querySelector('[data-usage-trend] .cross'), on: document.querySelector('[data-trend-day].on')?.dataset.trendDay ?? null })`));
-check(typeof ttip.tip === "string" && ttip.tip.includes("Claude Code") && ttip.tip.includes("Codex") && ttip.dots === 3 && ttip.cross && ttip.on === today, `추이에 올리면 세로줄 · 점 셋 · 말풍선(날짜 · 합계 · 에이전트 줄) (${JSON.stringify(ttip)})`);
+const ttip = JSON.parse(await ev(`JSON.stringify({ tip: document.querySelector('[data-trend-tip]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null, agents: [...document.querySelectorAll('[data-trend-tip] [data-trend-agent]')].map(r => [r.dataset.trendAgent, !!r.querySelector('svg')]), dots: document.querySelectorAll('[data-usage-trend] .dot').length, cross: !!document.querySelector('[data-usage-trend] .cross'), on: document.querySelector('[data-trend-day].on')?.dataset.trendDay ?? null })`));
+check(typeof ttip.tip === "string" && ttip.tip.includes("Claude Code") && ttip.tip.includes("Codex") && JSON.stringify(ttip.agents) === JSON.stringify([["claude", true], ["codex", true]]) && ttip.dots === 3 && ttip.cross && ttip.on === today, `추이에 올리면 세로줄 · 점 셋 · 말풍선(날짜 · 합계 · 벤더 로고 + 이름 줄) (${JSON.stringify(ttip)})`);
 console.log("capture:", await shot("usage-trend-hover.png"));
 await unhover();
 check((await ev(`!!document.querySelector('[data-trend-tip]')`)) === false, "추이에서 내려오면 말풍선이 걷힌다");

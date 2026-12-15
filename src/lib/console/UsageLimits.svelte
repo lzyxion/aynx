@@ -51,10 +51,12 @@
   $effect(() => {
     if (!visible) return;
     now = Date.now();
-    void loadLimits();
+    // 판 열림 첫 페인트 뒤에 한도를 다시 읽는다 — 열기 직후 IPC 가 슬라이드 프레임과 겹치지 않게
+    const raf = requestAnimationFrame(() => void loadLimits());
     const read = setInterval(() => void loadLimits(), 60_000);
     const tick = setInterval(() => (now = Date.now()), 30_000);
     return () => {
+      cancelAnimationFrame(raf);
       clearInterval(read);
       clearInterval(tick);
     };

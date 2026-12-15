@@ -13,6 +13,8 @@
   import { onDestroy, tick, untrack, type ComponentProps, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
+  import { aiAvatarSrc } from "$lib/avatars.svelte.js";
+  import { aiIconName } from "$lib/pane-icons";
   import { settings } from "$lib/settings.svelte.js";
   import { ROLE_ICON, roleShowsName, toolRole, type ToolRole } from "$lib/tool-roles";
   import { foldTools, foldUnit, type ToolFold } from "$lib/tool-fold";
@@ -894,8 +896,28 @@
           {/if}
         {/each}
         {#if activity === "running"}
-          <li class="item typing" data-item="typing" role="status" aria-label={t("pane.flip.typing")}>
-            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          {@const typingCli = agentGlyph ? aiIconName(agentGlyph) : null}
+          {@const typingAvatar = aiAvatarSrc(agentGlyph) !== null}
+          <li
+            class="item typing"
+            data-item="typing"
+            role="status"
+            aria-label={t("pane.flip.typing")}
+            style:--typing-accent={typingCli ? `var(--agent-${typingCli}-1)` : "var(--accent)"}
+          >
+            <span class="typing-emblem" aria-hidden="true">
+              <span class="typing-glyph" class:logo={!typingAvatar}>
+                {#if agentGlyph}<AiGlyph name={agentGlyph} size={typingAvatar ? 18 : 11} />
+                {:else}<UiIcon name="ai" size={11} />{/if}
+              </span>
+              <svg class="typing-spark s1" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M8 1L9.6 6.4L15 8L9.6 9.6L8 15L6.4 9.6L1 8L6.4 6.4Z" />
+              </svg>
+              <svg class="typing-spark s2" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M8 1L9.6 6.4L15 8L9.6 9.6L8 15L6.4 9.6L1 8L6.4 6.4Z" />
+              </svg>
+            </span>
+            <span class="typing-label" aria-hidden="true">{t("pane.flip.typingLabel")}</span>
           </li>
         {/if}
       </ol>
@@ -1128,27 +1150,78 @@
   .item.typing {
     display: flex;
     align-items: center;
-    gap: 5px;
-    height: 16px;
-    padding-left: 2px;
+    gap: 8px;
+    min-height: 24px;
   }
 
-  .dot {
+  .typing-emblem {
+    position: relative;
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    margin-left: -2px;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .typing-glyph {
+    width: 18px;
+    height: 18px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 50%;
+    overflow: hidden;
+    color: var(--fg-2);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--typing-accent) 26%, transparent),
+      0 2px 5px rgb(0 0 0 / 0.18);
+    /* 초당 30번 — 길이와 지연은 1/30초 배수로 맞춰 다른 스피너와 같은 박자에 바뀐다(app/anim-clock.ts) */
+    animation: tb-bob 1.2s steps(36) infinite;
+  }
+
+  .typing-glyph.logo {
+    background: color-mix(in srgb, var(--typing-accent) 14%, var(--surface-field-solid));
+  }
+
+  .typing-spark {
+    position: absolute;
+    color: var(--typing-accent);
+    pointer-events: none;
+    animation: tb-spark 1.2s steps(36) infinite;
+  }
+
+  .typing-spark.s1 {
+    top: -2px;
+    right: -2px;
+    width: 8px;
+    height: 8px;
+  }
+
+  .typing-spark.s2 {
+    bottom: -1px;
+    left: -2px;
     width: 6px;
     height: 6px;
-    border-radius: 50%;
-    background: var(--fg-2);
-    opacity: 0.25;
-    /* 초당 30번 — 구간(0.5s)과 지연이 1/30초의 배수여야 다른 스피너와 같은 박자에 바뀐다(app/anim-clock.ts) */
-    animation: tb-dot 1.2s steps(15) infinite;
+    animation-delay: 0.6s;
   }
 
-  .dot:nth-child(2) {
-    animation-delay: 0.16667s;
-  }
-
-  .dot:nth-child(3) {
-    animation-delay: 0.33333s;
+  .typing-label {
+    font-size: var(--t-xs);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    background: linear-gradient(
+      105deg,
+      var(--fg-3) 0%,
+      var(--fg-3) 35%,
+      var(--fg-1) 50%,
+      var(--fg-3) 65%,
+      var(--fg-3) 100%
+    );
+    background-size: 240% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: tb-shimmer 1.8s steps(54) infinite;
   }
 
   @keyframes tb-spin {
@@ -1157,25 +1230,52 @@
     }
   }
 
-  @keyframes tb-dot {
+  @keyframes tb-bob {
     0%,
-    83.3333%,
     100% {
-      opacity: 0.25;
+      transform: translateY(0.6px) rotate(-4deg);
     }
-    41.6667% {
+    50% {
+      transform: translateY(-1.4px) rotate(4deg);
+    }
+  }
+
+  @keyframes tb-spark {
+    0%,
+    100% {
+      transform: scale(0.45) rotate(0deg);
+      opacity: 0.2;
+    }
+    50% {
+      transform: scale(1.15) rotate(45deg);
       opacity: 1;
     }
   }
 
+  @keyframes tb-shimmer {
+    0% {
+      background-position: 115% 0;
+    }
+    100% {
+      background-position: -115% 0;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .spin {
+    .spin,
+    .typing-glyph,
+    .typing-spark,
+    .typing-label {
       animation: none;
     }
 
-    .dot {
-      animation: none;
-      opacity: 0.6;
+    .typing-spark {
+      opacity: 0.75;
+    }
+
+    .typing-label {
+      background: none;
+      color: var(--fg-3);
     }
   }
 

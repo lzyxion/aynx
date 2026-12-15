@@ -2,6 +2,8 @@
   /** 일별 추이 — 고른 기간의 하루 합계 선 + 에이전트별 선 + 하루 평균 점선. 올리거나 ←→ 로 그날의 풀이 */
   import { formatTokens } from "$lib/agent-usage";
   import { gridSteps } from "$lib/chart-geom";
+  import HostIcon from "$lib/HostIcon.svelte";
+  import { glyphFor, iconRef } from "$lib/host-icons";
   import { modelColor, monthDay, type DailyTrend } from "$lib/usage-board";
   import { aiDisplayName } from "$lib/pane-icons";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
@@ -117,9 +119,13 @@
       <div class="pop" class:flip={x(active) > width / 2} style:left="{x(active)}px" role="tooltip" data-trend-tip>
         <span class="p-head">{tipText}</span>
         {#each lines as a, ai (a)}
-          <span class="p-row"
-            ><span class="p-name">{agentName(a)}</span><span class="p-n">{formatTokens(day.byAgent[ai])}</span></span
-          >
+          <span class="p-row" data-trend-agent={a}>
+            {#if glyphFor(a)}
+              <span class="p-logo" aria-hidden="true"><HostIcon icon={iconRef(a)} size={14} /></span>
+            {/if}
+            <span class="p-name">{agentName(a)}</span>
+            <span class="p-n">{formatTokens(day.byAgent[ai])}</span>
+          </span>
         {/each}
       </div>
     {/if}
@@ -237,8 +243,8 @@
     top: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    min-width: 132px;
+    gap: 4px;
+    min-width: 148px;
     margin-left: 10px;
     padding: var(--space-2) var(--space-3);
     font-size: var(--t-xs);
@@ -264,7 +270,17 @@
   .p-row {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .p-logo {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    line-height: 0;
   }
 
   .p-name {
@@ -273,6 +289,7 @@
   }
 
   .p-n {
+    padding-left: var(--space-2);
     font-variant-numeric: tabular-nums;
   }
 

@@ -42,8 +42,9 @@
   import UsageTrend from "$lib/console/UsageTrend.svelte";
   import UsageSplit from "$lib/console/UsageSplit.svelte";
   import UsageModels from "$lib/console/UsageModels.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
   import HostIcon from "$lib/HostIcon.svelte";
-  import { iconRef } from "$lib/host-icons";
+  import { glyphFor, iconRef } from "$lib/host-icons";
   import { aiDisplayName } from "$lib/pane-icons";
   import { stripReason } from "$lib/error-reason";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
@@ -72,9 +73,26 @@
     return () => clearInterval(id);
   });
 
+  /** 판이 화면에 먼저 열리고 로딩 표시가 그려진 뒤 무거운 조회를 시작한다 — 열림 첫 프레임이 IPC · 파일 스캔과 겹치지 않게 */
+  function afterPaint(fn: () => void): () => void {
+    let alive = true;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (alive) fn();
+      });
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }
+
   // 칩의 "이 PC · N" 은 대화 목록의 수다
   $effect(() => {
-    if (visible && conversationList() === null) void loadConversations();
+    if (!visible || conversationList() !== null) return;
+    return afterPaint(() => void loadConversations());
   });
 
   const sources = $derived(dashboardSources());
@@ -97,10 +115,11 @@
     if (!visible) return;
     const sc = JSON.parse(scopeSig) as { local: boolean; hosts: string[] };
     void remoteStamp;
-    untrack(() => setUsageSource(sc, true));
+    return afterPaint(() => untrack(() => setUsageSource(sc, true)));
   });
   $effect(() => {
-    if (visible) untrack(() => refreshDashboardSource());
+    if (!visible) return;
+    return afterPaint(() => untrack(() => refreshDashboardSource()));
   });
 
   const coverage = $derived(
@@ -254,12 +273,22 @@
             class:on={filter.agent === a}
             aria-pressed={filter.agent === a}
             data-usage-agent={a}
-            onclick={() => setAgent(a)}>{agentName(a)}</button
+            onclick={() => setAgent(a)}
           >
+            {#if glyphFor(a)}
+              <span class="seg-logo" aria-hidden="true"><HostIcon icon={iconRef(a)} size={13} /></span>
+            {/if}
+            <span>{agentName(a)}</span>
+          </button>
         {/each}
       </div>
     {/if}
     <div class="seg" role="group" aria-label={t("board.usage.filter.period.aria")}>
+      {#if s !== null && usageSummaryLoading()}
+        <span class="filter-busy" role="status" aria-label={t("board.usage.loading")} data-usage-reloading
+          ><BusyRing size={13} /></span
+        >
+      {/if}
       {#each PERIODS as p (p)}
         <button
           type="button"
@@ -276,8 +305,32 @@
   {#if s === null}
     {#if usageSummaryError()}
       <p class="quiet" data-usage-error>{t("board.usage.error", { e: stripReason(usageSummaryError() ?? "") })}</p>
-    {:else if usageSummaryLoading() || !visible}
-      <p class="quiet" data-usage-loading>{t("board.usage.loading")}</p>
+    {:else}
+      <div class="loading-shell" data-usage-loading>
+        <div class="loading-bar" role="status" aria-live="polite">
+          <BusyRing size={14} />
+          <span>{t("board.usage.loading")}</span>
+        </div>
+        <ul class="strip skel-strip" aria-hidden="true">
+          {#each [0, 1, 2, 3, 4] as i (i)}
+            <li>
+              <span class="skel skel-k"></span>
+              <span class="skel skel-v"></span>
+              <span class="skel skel-sub"></span>
+            </li>
+          {/each}
+        </ul>
+        <div class="pair" aria-hidden="true">
+          <div class="card skel-card">
+            <span class="skel skel-h"></span>
+            <span class="skel skel-box"></span>
+          </div>
+          <div class="card skel-card">
+            <span class="skel skel-h"></span>
+            <span class="skel skel-box"></span>
+          </div>
+        </div>
+      </div>
     {/if}
   {:else if strip}
     <ul class="strip" data-usage-strip>
@@ -495,6 +548,7 @@
   .seg-btn {
     display: inline-flex;
     align-items: center;
+    gap: 5px;
     height: 24px;
     padding: 0 var(--space-2);
     font-family: var(--font-ui);
@@ -505,6 +559,16 @@
     border: none;
     border-radius: 999px;
     cursor: pointer;
+  }
+
+  .seg-logo {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
+    line-height: 0;
   }
 
   .seg-btn:hover {
@@ -519,6 +583,91 @@
   .seg-btn:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
+  }
+
+  .filter-busy {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-1);
+    color: var(--fg-3);
+  }
+
+  /* ── 초기 로딩 스켈레톤 ── */
+  .loading-shell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .loading-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+  }
+
+  .skel {
+    display: block;
+    border-radius: var(--radius-sm);
+    background: linear-gradient(
+      90deg,
+      var(--surface-hover) 0%,
+      color-mix(in srgb, var(--line-strong) 45%, var(--surface-hover)) 50%,
+      var(--surface-hover) 100%
+    );
+    background-size: 200% 100%;
+    /* 초당 30번 — 다른 스피너와 같은 박자(app/anim-clock.ts) */
+    animation: usage-skel 1.2s steps(36) infinite;
+  }
+
+  .skel-strip li {
+    gap: 6px;
+  }
+
+  .skel-k {
+    width: 44%;
+    height: 11px;
+  }
+
+  .skel-v {
+    width: 68%;
+    height: 18px;
+  }
+
+  .skel-sub {
+    width: 56%;
+    height: 11px;
+  }
+
+  .skel-card {
+    min-height: 188px;
+  }
+
+  .skel-h {
+    width: 34%;
+    height: 14px;
+  }
+
+  .skel-box {
+    flex: 1;
+    min-height: 120px;
+  }
+
+  @keyframes usage-skel {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skel {
+      animation: none;
+      background: var(--surface-hover);
+    }
   }
 
   /* ── 요약 띠 ── */

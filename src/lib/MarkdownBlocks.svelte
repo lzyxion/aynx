@@ -736,6 +736,18 @@
     vertical-align: middle;
   }
 
+  /* 채팅 · 기록 본문(`compact`)은 원본 해상도가 대화 흐름을 덮지 않게 미리보기 상한을 둔다 — 크게 보기는 링크 클릭 · 우클릭 메뉴 */
+  .md.compact .md-img {
+    max-width: min(100%, 420px);
+    max-height: 280px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+    outline: 1px solid var(--line-faint);
+    outline-offset: -1px;
+  }
+
   .link-img {
     display: block;
     margin-top: var(--space-1);

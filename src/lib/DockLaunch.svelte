@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import HostIcon from "$lib/HostIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
+  import { aiAvatarSrc } from "$lib/avatars.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { runAfterClose, runOnMenu } from "$lib/browser/menu-runner";
@@ -27,9 +28,9 @@
    * 셸 메뉴 · 백드롭은 독 안의 DOM 이다 — 밖이면 독의 바깥 누르기 감지가 메뉴 줄을 누르는 순간 독을 접는다. 독이 쉬는 동안
    * `transform` 이 없고 흐림은 `::before` 에만 걸려(`theme.css`) 안쪽 `fixed` 의 기준은 창 그대로다.
    * 채팅 모양 설정이 켜지면 AI 칸(Claude Code · Codex · Antigravity)의 누르기는 `[ai] launch_form` 모양 · 우클릭 = 두 모양 메뉴 — 꺼지면 터미널만.
-   * 줄마다 따로 잡는 격자다(`launchLayout`): 1줄 = 셸 + 로컬 파일 · 브라우저 · 잠자기 방지, 2줄 = AI 칸 + 지난 대화.
+   * 줄마다 따로 잡는 격자다(`launchLayout`): 1줄 = 셸 + 로컬 파일 · 브라우저, 2줄 = AI 통합 알약 + 지난 대화 · 잠자기 방지.
    * 아이콘은 줄 오른쪽 끝에 붙고, 셸 칸이 아이콘 칸보다 좁아지는 좁은 독은 아이콘을 두 열로 쌓는다.
-   * AI 칸이 셋 이상이면 2줄 한 줄에 같은 폭 — 이름이 다 안 들어가면 배지만, 배지도 안 들어가면 한 줄에 둘.
+   * AI 칸은 2줄의 통합 알약 하나에 같은 폭으로 묶인다 — 이름이 안 들어가면 아이콘만, 아주 좁으면 줄마다 둘씩 나눈다.
    */
   let {
     onclose,
@@ -39,6 +40,8 @@
   } = $props();
 
   const LOGO_PX = 20;
+  const AVATAR_PX = 28;
+  const AVATAR_LABELED_PX = 24;
   const ICON_PX = 22;
 
   /** `null` = 아직 감지가 안 왔다 */
@@ -78,14 +81,14 @@
   const aiItems = $derived(clis ? offeredAiClis(clis, settings.disabledAgents) : []);
   const noAiInstalled = $derived(clis !== null && noneInstalled(clis));
 
-  /** 1줄 아이콘 — 있는 것만 센다(빠지면 셸 칸이 넓어진다). 원격 창의 브라우저 칸은 빈 타일을 연다(원격 창에서는 로컬 서버 보기 시작 화면) */
-  const topKeys = $derived(["localfs", "web", ...(keepAwakeSupported() ? ["keep-awake"] : [])]);
-  const BOTTOM_KEYS = ["folder-conversations"];
-  const iconKeys = $derived([...topKeys, ...BOTTOM_KEYS]);
+  /** 1줄 아이콘(로컬 파일 · 브라우저), 2줄 아이콘(지난 대화 · 잠자기 방지). 원격 창의 브라우저 칸은 빈 타일을 연다(원격 창에서는 로컬 서버 보기 시작 화면) */
+  const TOP_KEYS = ["localfs", "web"] as const;
+  const bottomKeys = $derived(["folder-conversations", ...(keepAwakeSupported() ? ["keep-awake"] : [])]);
+  const iconKeys = $derived([...TOP_KEYS, ...bottomKeys]);
   /** 1줄 전체 폭을 잰다 — 독 폭만 따르고 칸 배치와 무관해 되먹임이 없다 */
   let rowWidth = $state<number | undefined>(undefined);
   const layout = $derived(
-    launchLayout(noAiInstalled ? 1 : aiItems.length, topKeys.length, BOTTOM_KEYS.length, rowWidth || DEFAULT_ROW_WIDTH),
+    launchLayout(noAiInstalled ? 1 : aiItems.length, TOP_KEYS.length, bottomKeys.length, rowWidth || DEFAULT_ROW_WIDTH),
   );
   const chatOn = $derived(settings.chatTile && !noAiInstalled);
   /** 이 칸이 채팅 모양으로도 열린다 — 아니면 우클릭 메뉴도 없다 */
@@ -284,7 +287,7 @@
     <button type="button" class="tile text" class:bare={!layout.shellLabel} data-launch="shell" data-shell-id={defaultId ?? ""}
       title={shellTitle} aria-label={shellAria} bind:this={tileEl} onclick={openDefault} oncontextmenu={onTileContext} onkeydown={onTileKey}
       style:grid-column="1">
-      <span class="badge"><HostIcon icon={iconRef(shellIconName(defaultId))} size={LOGO_PX} mono /></span>
+      <span class="ico"><HostIcon icon={iconRef(shellIconName(defaultId))} size={LOGO_PX} mono /></span>
       {#if layout.shellLabel}<span class="lbl">{defaultName}</span>{/if}
     </button>
     {@render iconTiles(1)}
@@ -292,26 +295,31 @@
 
   {#each layout.rows.slice(1) as shape, k (k)}
     {@const row = k + 2}
+    {@const rowAis = aiItems.filter((_, i) => layout.ais[i]?.row === row)}
     <div class="launch-row" style:grid-template-columns={rowTemplate(shape)}>
-      <!-- 모르는 CLI 에는 지어낸 로고를 붙이지 않는다 -->
-      {#each aiItems as cli, i (cli.id)}
-        {@const at = layout.ais[i]}
-        {#if at?.row === row}
-          {@const logo = aiIconName(cli.id)}
-          {@const chat = chatCli(cli.id)}
-          <button type="button" class="tile text" class:bare={!layout.aiLabels} data-launch="ai" data-ai-id={cli.id} title={cli.name}
-            aria-label={cli.name} onclick={() => pickAi(cli)} oncontextmenu={chat ? (ev) => onTileContext(ev, cli) : undefined}
-            onkeydown={chat ? (ev) => onTileKey(ev, cli) : undefined} style:grid-column={gridColumn(at)}>
-            <span class="badge">{#if logo}<AiGlyph name={logo} size={LOGO_PX} mono />{:else}<UiIcon name="ai" size={LOGO_PX} />{/if}</span>
-            {#if layout.aiLabels}<span class="lbl">{cli.name}</span>{/if}
-          </button>
-        {/if}
-      {/each}
+      {#if rowAis.length > 0}
+        <div class="ai-group" role="group" aria-label="AI" data-launch-ai-group style:grid-column="1">
+          <!-- 모르는 CLI 에는 지어낸 로고를 붙이지 않는다 -->
+          {#each rowAis as cli (cli.id)}
+            {@const logo = aiIconName(cli.id)}
+            {@const avatar = logo ? aiAvatarSrc(logo) !== null : false}
+            {@const chat = chatCli(cli.id)}
+            <button type="button" class="ai-seg" class:bare={!layout.aiLabels} data-launch="ai" data-ai-id={cli.id} title={cli.name}
+              aria-label={cli.name} onclick={() => pickAi(cli)} oncontextmenu={chat ? (ev) => onTileContext(ev, cli) : undefined}
+              onkeydown={chat ? (ev) => onTileKey(ev, cli) : undefined}>
+              <span class="ai-mark"
+                >{#if logo}<AiGlyph name={logo} size={avatar ? (layout.aiLabels ? AVATAR_LABELED_PX : AVATAR_PX) : LOGO_PX} />{:else}<UiIcon name="ai" size={LOGO_PX} />{/if}</span
+              >
+              {#if layout.aiLabels}<span class="lbl">{cli.name}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
       {#if noAiInstalled && layout.ais[0]?.row === row}
         <button type="button" class="tile text add" class:bare={!layout.aiLabels} data-launch="ai-install"
           title={t("app.dock.launch.installAiTip")} aria-label={t("app.dock.launch.installAi")}
           onclick={openAiSettings} style:grid-column={gridColumn(layout.ais[0])}>
-          <span class="badge"><UiIcon name="plus" size={LOGO_PX} /></span>
+          <span class="ico"><UiIcon name="plus" size={LOGO_PX} /></span>
           {#if layout.aiLabels}<span class="lbl">{t("app.dock.launch.installAi")}</span>{/if}
         </button>
       {/if}
@@ -413,7 +421,7 @@
 
   .tile.text {
     gap: 10px;
-    padding: 0 var(--space-3) 0 8px;
+    padding: 0 14px;
     text-align: start;
   }
 
@@ -422,20 +430,77 @@
     padding: 0;
   }
 
-  /* 판 위에 섞어 불투명하게 — 무늬 구멍이 같은 색으로 메워진다 */
-  .badge {
-    --badge-face: color-mix(in srgb, var(--accent) 16%, var(--tile-face));
+  /* AI 통합 세그먼트 알약 — 바깥 곡선 26 − 안쪽 여백 4 = 세그먼트 곡선 22(docs/conventions.md) */
+  .ai-group {
+    box-sizing: border-box;
+    min-width: 0;
+    height: 52px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    padding: 4px;
+    gap: 2px;
+    border-radius: 26px;
+    background: var(--control-tile-bg);
+    box-shadow: var(--glass-ctl-edge, none);
+  }
+
+  .ai-seg {
+    position: relative;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 8px;
+    font-family: var(--font-ui);
+    font-size: var(--t-sm);
+    font-weight: 500;
+    color: var(--fg-1);
+    background: transparent;
+    border: none;
+    border-radius: 22px;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .ai-seg.bare {
+    padding: 0;
+  }
+
+  .ai-seg:hover {
+    background: var(--control-tile-bg-hover);
+  }
+
+  .ai-seg:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  .ai-seg + .ai-seg::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 12px;
+    bottom: 12px;
+    width: 1px;
+    background: var(--line-faint);
+    pointer-events: none;
+  }
+
+  .ai-seg:hover::before,
+  .ai-seg:hover + .ai-seg::before {
+    opacity: 0;
+  }
+
+  .ai-mark {
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
     line-height: 0;
     color: var(--accent);
-    background: var(--badge-face);
-    --mono-cut: var(--badge-face);
   }
 
   .tile.add {
@@ -446,9 +511,6 @@
   }
   .tile.add:hover {
     --tile-face: var(--control-tile-bg);
-  }
-  .tile.add .badge {
-    --badge-face: transparent;
   }
   .lbl {
     min-width: 0;

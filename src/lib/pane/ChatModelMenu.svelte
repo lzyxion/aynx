@@ -6,8 +6,8 @@
     checked: boolean;
     /** 이름 뒤 흐린 글 — 채팅 타일 Default 줄의 CLI 가 알린 실제 모델 */
     hint?: string | null;
-    /** 잠긴 줄의 이유 한 줄 — 있으면 눌러도 올리지 않는다(채팅 타일 Default 줄). 넘기지 않으면 지금과 같다 */
-    locked?: string | null;
+    /** 잠긴 줄 — 참이면 눌러도 올리지 않는다(채팅 타일 Default 줄). 넘기지 않으면 지금과 같다 */
+    locked?: boolean;
   }
 </script>
 
@@ -264,7 +264,6 @@
           class="row menu-row"
           aria-checked={m.checked}
           aria-disabled={m.locked ? "true" : undefined}
-          aria-describedby={m.locked ? `${labelId}-why-${i}` : undefined}
           tabindex={m.checked || (!anyChecked && i === 0) ? 0 : -1}
           data-flip-model={m.value}
           onkeydown={(ev) => rove(ev, MODEL_ROWS, ["ArrowUp", "ArrowDown"], false)}
@@ -275,7 +274,6 @@
           <span class="row-label">{m.label}{#if m.hint}{" "}<span class="row-hint" data-flip-model-hint>{m.hint}</span>{/if}</span>
           <span class="check" aria-hidden="true">{#if m.checked}<UiIcon name="check" size={14} />{/if}</span>
         </button>
-        {#if m.locked}<p class="row-why" id="{labelId}-why-{i}" data-flip-model-locked={m.value}>{m.locked}</p>{/if}
       {/each}
       {#if moreCount > 0}
         <button
@@ -539,14 +537,6 @@
   .row[aria-disabled="true"] {
     color: var(--fg-3);
     cursor: default;
-  }
-
-  .row-why {
-    margin: 0;
-    padding: 0 var(--space-3) 4px;
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    overflow-wrap: anywhere;
   }
 
   .custom {
