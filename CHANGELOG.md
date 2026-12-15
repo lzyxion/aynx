@@ -12,6 +12,18 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-15
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and swarm shared boards and side chat talk rooms need the new one.
+
+### What's new
+
+- **Side chat talk rooms and characters**: side chat is now a messenger-style room list with 1:1 and group rooms, a top-center character stage, `@mention` autocomplete, and bounded multi-character discussions with a **Stop** button (on desktop and phone). Define character names, avatars, models and personas in **Settings › Characters**.
+- **Tile dispatch and completion summaries**: link local chat tiles or terminal tiles to a side chat room to receive automatic summaries when turns finish. Characters can propose follow-up tile instructions as editable approval cards, or send directly to local AI tiles where you explicitly turn on delegation.
+- **Swarms and shared board**: start a swarm with `/swarm` (from a chat tile or the command palette) with a shared board for `@mention` wakeups between the coordinator, workers and reviewers, ad-hoc worker roles, automatic isolated or shared worktrees, and a swarm badge that opens the board.
+- **Phone gestures and layout**: swipe across tiles in a tab, pinch to zoom images, documents and terminal text, pull down to close bottom sheets, and use the top strip's tile dots and side chat button.
+- **Chat polish**: animated progress indicators while an AI is working, a unified AI pill in the launcher dock, usage card logos, startup skeletons, bounded chat image previews, and a divider line for context compaction.
+
 ## [0.1.19] - 2026-12-15
 
 ### What's new
