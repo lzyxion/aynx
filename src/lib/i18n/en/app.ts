@@ -445,6 +445,8 @@ export const app: Record<keyof typeof koApp, string> = {
   "chatDock.plus.link": "Link a tile",
   "chatDock.cli.aria": "CLI",
   "chatDock.model.label": "Model",
+  "chatDock.model.more": "{n} more",
+  "chatDock.model.less": "Show less",
   "chatDock.effort.chip": "Effort · {e}",
   "chatDock.effort.default": "Default",
   "chatDock.effort.menu": "Effort",

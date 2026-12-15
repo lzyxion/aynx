@@ -24,6 +24,9 @@ const MCP_ROWS = [
   { name: "tavily", state: "connecting", auth: null, tools: null, scope: "app", picked: true },
   { name: "zeta", state: "failed", auth: null, tools: null, scope: "user" },
 ];
+/** 컨텍스트 풍선의 MCP 줄 — [값, 상세, 점 색] */
+const mcpLine = () =>
+  evj(`(() => { const b = document.querySelector('[data-chat-tile-context-mcp]'); return b ? JSON.stringify([b.querySelector('[data-chat-tile-context-mcp-value]').textContent.trim(), b.querySelector('[data-chat-tile-context-mcp-detail]')?.textContent.trim() ?? null, b.querySelector('[data-tone]').dataset.tone]) : 'null'; })()`);
 const mcpPop = () =>
   evj(`(() => { const p = document.querySelector('[data-chat-tile-mcp-popover]'); if (!p) return 'null'; const R = p.getBoundingClientRect(); const w = document.querySelector('${L} [data-flip-composer] .wrap')?.getBoundingClientRect();
     const rows = [...p.querySelectorAll('[data-chat-tile-mcp-row]')];
@@ -146,7 +149,12 @@ await setField("");
 await ev(`(window.__ctMcpAnswer = true, 1)`);
 // 미터 풍선의 MCP 요약 줄 → MCP 풍선으로 바꿔 연다(묻기 한 번)
 await openPop();
-check("S32 미터 풍선 MCP 요약 줄", await ev(`document.querySelector('[data-chat-tile-context-mcp]')?.textContent.trim() ?? null`), "MCP 4개 · 문제 1개");
+check("S32 컨텍스트 풍선 MCP 줄 — 로그인 필요만 있으면 경고색 아님", await mcpLine(), ["3개 연결됨", "로그인 필요 1개", "ok"]);
+await shot("s32-context-mcp-ok.png");
+await emit({ t: "mcpStatus", source: "list", servers: MCP_ROWS }, VC);
+await sleep(200);
+check("S32 컨텍스트 풍선 MCP 줄 — 실패는 이름 · 경고색", await mcpLine(), ["2개 연결됨", "zeta 실패 · 로그인 필요 1개 · 연결 중 1개", "warn"]);
+await shot("s32-context-mcp-failed.png");
 v0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-context-mcp]')`);
 await sleep(300);

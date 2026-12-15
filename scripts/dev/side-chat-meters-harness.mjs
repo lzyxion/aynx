@@ -271,9 +271,9 @@ await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 30
 await sleep(300);
 const pop = await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); const d = document.querySelector('${D}').getBoundingClientRect(); const r = p.getBoundingClientRect();
   return JSON.stringify({ cli: p.dataset.chatTileContextPopover, tokens: p.querySelector('[data-chat-tile-context-tokens]').textContent.trim(), source: p.querySelector('[data-chat-tile-context-source]')?.dataset.chatTileContextSource ?? null,
-    mcp: p.querySelector('[data-chat-tile-context-mcp]')?.textContent.trim() ?? null, instr: !!p.querySelector('[data-chat-tile-compact-instr]'), blocked: !!p.querySelector('[data-chat-tile-compact-blocked]'),
+    mcp: ['value', 'detail'].map((k) => p.querySelector('[data-chat-tile-context-mcp-' + k + ']')?.textContent.trim() ?? null).concat(p.querySelector('[data-chat-tile-context-mcp] [data-tone]')?.dataset.tone ?? null), instr: !!p.querySelector('[data-chat-tile-compact-instr]'), blocked: !!p.querySelector('[data-chat-tile-compact-blocked]'),
     inDock: r.left >= d.left - 1 && r.right <= d.right + 1 }); })()`);
-check("② 풍선 — 수(36.1k / 200k · 18%) · 출처 · MCP 요약(3 · 문제 1) · 지침 칸 없음 · 막힘 없음 · 독 안", [pop.cli, pop.tokens, pop.source, !!pop.mcp && pop.mcp.includes("3"), pop.instr, pop.blocked, pop.inDock], ["claude", "36.1k / 200k · 18%", "turn", true, false, false, true]);
+check("② 풍선 — 수(36.1k / 200k · 18%) · 출처 · MCP 요약(로그인 필요는 경고색 아님) · 지침 칸 없음 · 막힘 없음 · 독 안", [pop.cli, pop.tokens, pop.source, pop.mcp, pop.instr, pop.blocked, pop.inDock], ["claude", "36.1k / 200k · 18%", "turn", ["2개 연결됨", "로그인 필요 1개", "ok"], false, false, true]);
 await shot("a2-context-popover.png");
 const c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-compact]')`);
@@ -339,7 +339,7 @@ check("⑥ [+] 줄 = 파일 · 타일 연결(MCP 줄 없음)", await evj(`JSON.s
 await shot("a6-plus.png");
 await key("Escape");
 await sleep(200);
-check("⑥ 맥락 고리 › MCP 요약 줄(서버 수 3)", await mcpRowFromRing().then((t) => !!t && t.includes("3")), true);
+check("⑥ 맥락 고리 › MCP 요약 줄", await mcpRowFromRing().then((t) => !!t && t.includes("2개 연결됨")), true);
 const c6 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-context-mcp]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-mcp-popover]')`, 3000);

@@ -342,8 +342,13 @@ check("⑧ 새 채팅도 Claude · opus · high", await chipText(), "Claude Code
 
 // ── ⑨ 모델 메뉴의 모델 줄(2026-11-13 — `model-order.ts`): "CLI 기본" 맨 앞 고정 → 별칭(등급 순) → 버전 → 등급(고른 것도 제자리) · 줄 글자만 첫 글자 대문자 ──────────
 /** 모델 메뉴를 열어 모델 줄([값, 글자, ✓])을 읽고(캡처가 있으면 찍고) 닫는다 */
-const modelRows = async (rows, png) => {
+const modelRows = async (rows, png, expand = false) => {
   await ev(`document.querySelector('[data-chat-dock] [data-chat-model-chip]').click()`);
+  // 접힌 줄([더 보기] 뒤 — `foldedModels`)까지 읽으려면 펼친다
+  if (expand) {
+    await waitFor(`!!document.querySelector('[data-flip-model-menu] [data-flip-model-more]')`, 3000);
+    await ev(`(document.querySelector('[data-flip-model-menu] [data-flip-model-more][aria-expanded="false"]')?.click(), 1)`);
+  }
   await waitFor(`document.querySelectorAll('[data-flip-model-menu] [data-flip-model]').length === ${rows}`, 3000);
   const got = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-flip-model-menu] [data-flip-model]')].map((b) =>
     [b.dataset.flipModel, b.querySelector('.row-label')?.textContent.trim() ?? null, b.getAttribute('aria-checked') === 'true']))`));
@@ -357,13 +362,14 @@ check("⑨ Claude — 고정 순서 fable > opus > sonnet > haiku · 고른 opus
   cliDefault, ["fable", "Fable", false], ["opus", "Opus", true], ["sonnet", "Sonnet", false], ["haiku", "Haiku", false],
 ]);
 await pickMenu('[data-flip-cli="codex"]');
-check("⑨ Codex — CLI 기본 ✓ · 버전 먼저(6.1 > 6 > 5.6) · 같은 버전 안 astra > sol > luna · 모르는 gpt-reserve 는 뒤 · GPT 머리글자", await modelRows(7, "chip-models-codex.png"), [
+check("⑨ Codex 접힘 — 같은 등급의 낮은 버전(6 · 5.6 sol)은 [더 보기] 뒤", (await modelRows(5)).map((r) => r[0]), ["", "gpt-6.1-astra", "gpt-6.1-sol", "gpt-6.1-luna", "gpt-reserve"]);
+check("⑨ Codex — CLI 기본 ✓ · 버전 먼저(6.1 > 6 > 5.6) · 같은 버전 안 astra > sol > luna · 모르는 gpt-reserve 는 뒤 · GPT 머리글자", await modelRows(7, "chip-models-codex.png", true), [
   ["", "Default", true], ["gpt-6.1-astra", "GPT-6.1-Astra", false], ["gpt-6.1-sol", "GPT-6.1-Sol", false], ["gpt-6.1-luna", "GPT-6.1-Luna", false],
   ["gpt-6-sol", "GPT-6-Sol", false], ["gpt-5.6-sol", "GPT-5.6-Sol", false], ["gpt-reserve", "GPT-Reserve", false],
 ]);
 await pickMenu('[data-flip-model="gpt-reserve"]');
 check("⑨ 모르는 이름을 골라도 제자리(맨 뒤)에 ✓ · Default 는 풀림(값은 소문자 그대로 넘긴다)",
-  [(await modelRows(7)).filter((r, i) => i === 0 || i === 6), JSON.parse(await ev(`JSON.stringify((window.__calls.filter(([c]) => c === 'side_chat_set_model' || c === 'side_chat_open').at(-1) ?? [null, {}])[1].model ?? null)`))],
+  [(await modelRows(7, undefined, true)).filter((r, i) => i === 0 || i === 6), JSON.parse(await ev(`JSON.stringify((window.__calls.filter(([c]) => c === 'side_chat_set_model' || c === 'side_chat_open').at(-1) ?? [null, {}])[1].model ?? null)`))],
   [[["", "Default", false], ["gpt-reserve", "GPT-Reserve", true]], "gpt-reserve"]);
 await pickMenu('[data-flip-cli="claude"]');
 

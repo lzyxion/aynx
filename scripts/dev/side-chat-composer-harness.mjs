@@ -619,9 +619,9 @@ const pc = await popInfo();
 const opens = await callsOf("side_chat_open", c6);
 // 다시 열기는 한 번 이상일 수 있다 — 바꾸는 동안 독의 붙기 효과(지금 채팅이 바뀜)가 `attached = false` 사이에 한 번 더 연다(옛 칩 길과 같은 순서 · 마지막 뜻이 이긴다)
 console.log(`   (side_chat_open ${opens.length}번)`);
-check("⑦ CLI → Codex = side_chat_open{codex}(마지막) · 열린 채 · Codex ✓ · 모델 = Codex 캐시 · 강도 5자리(Default + 넷)",
+check("⑦ CLI → Codex = side_chat_open{codex}(마지막) · 열린 채 · Codex ✓ · 모델 = Codex 캐시(같은 등급의 낮은 6-sol 은 [더 보기] 뒤) · 강도 5자리(Default + 넷)",
   [opens.at(-1)?.cli, pc?.cli, pc?.models.map((m) => m[0]), pc?.effort.length],
-  ["codex", [["claude", false], ["codex", true]], ["", "gpt-6.1-sol", "gpt-6-sol"], 5]);
+  ["codex", [["claude", false], ["codex", true]], ["", "gpt-6.1-sol"], 5]);
 await shot("home-model-codex.png");
 await clickAt(pop('[data-flip-cli="claude"]'));
 await sleep(900);

@@ -410,7 +410,7 @@
     overflow: hidden; /* 스크롤은 안쪽 `.glass-scroll` */
     container-type: inline-size;
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-raised);
   }
@@ -706,7 +706,7 @@
     font-size: var(--t-xs);
     color: var(--fg-2);
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface-inner, var(--radius-surface));
     box-shadow: var(--shadow-raised);
   }

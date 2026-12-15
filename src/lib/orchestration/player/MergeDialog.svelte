@@ -188,7 +188,7 @@
   .overlay { position: fixed; inset: 0; z-index: 112; display: grid; place-items: center; padding: var(--space-4); background: rgb(0 0 0 / 0.3); }
   .dialog {
     display: flex; flex-direction: column; width: min(460px, 100%); max-height: calc(100vh - 32px); overflow: hidden; box-sizing: border-box; /* 스크롤은 안쪽 `.glass-scroll`(theme.css) — 흐림 층이 밑동까지 덮게 */
-    background: var(--glass-raised, var(--surface-raised-solid)); border: 1px solid var(--line); border-radius: var(--radius-surface); box-shadow: var(--shadow-raised); color: var(--fg-1); outline: none;
+    background: var(--glass-raised, var(--surface-raised-solid)); border: 1px solid transparent; border-radius: var(--radius-surface); box-shadow: var(--shadow-raised); color: var(--fg-1); outline: none;
   }
   .glass-scroll { display: grid; gap: 14px; padding: 22px 24px; }
   h2 { margin: 0; font-size: 18px; font-weight: var(--fw-semibold); }

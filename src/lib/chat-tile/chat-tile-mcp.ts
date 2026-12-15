@@ -118,13 +118,25 @@ export function mcpRowsSorted(rows: readonly McpRowView[]): McpRowView[] {
   return [...rows].sort((a, b) => rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-/** 미터 풍선 한 줄 재료 — 줄이 없으면 null */
-export function mcpSummary(rows: readonly McpRowView[]): { total: number; trouble: number; connecting: number } | null {
+export interface McpSummary {
+  connected: number;
+  connecting: number;
+  needsLogin: number;
+  /** 로그인 탓이 아닌 실패 — 이름(이름순) */
+  failed: string[];
+}
+
+/**
+ * 컨텍스트 풍선 MCP 줄의 재료 — 줄이 없으면 null.
+ * 로그인 필요는 실패와 가른다: 안 쓰는 커넥터처럼 늘 남는 상태라 경고로 치면 경고가 늘 켜져 있다.
+ */
+export function mcpSummary(rows: readonly McpRowView[]): McpSummary | null {
   if (rows.length === 0) return null;
   return {
-    total: rows.length,
-    trouble: rows.filter((r) => r.state === "needsAuth" || r.state === "failed").length,
+    connected: rows.filter((r) => r.state === "connected").length,
     connecting: rows.filter((r) => r.state === "connecting").length,
+    needsLogin: rows.filter(mcpNeedsLogin).length,
+    failed: mcpRowsSorted(rows.filter((r) => r.state === "failed" && !mcpNeedsLogin(r))).map((r) => r.name),
   };
 }
 

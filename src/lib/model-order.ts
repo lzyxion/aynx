@@ -65,6 +65,30 @@ export function orderModels(models: readonly string[]): string[] {
   return ranked.map((x) => x.m);
 }
 
+/** 등급 이름만 있고 버전이 없는 별칭(`opus` · `opus[1m]`) */
+export function isModelAlias(model: string): boolean {
+  const r = rankOf(model);
+  return r !== null && r.version === null;
+}
+
+/**
+ * 모델 메뉴에서 [더 보기] 뒤로 접을 모델 — Claude 는 별칭이 아닌 것 전부,
+ * Codex 는 같은 등급에 더 높은 버전이 있는 것(등급을 모르는 이름은 접지 않는다). Antigravity 는 접지 않는다.
+ */
+export function foldedModels(cli: string, models: readonly string[]): Set<string> {
+  if (cli === "claude") return new Set(models.filter((m) => m !== "" && !isModelAlias(m)));
+  if (cli !== "codex") return new Set();
+  const ranked = models.map((m) => ({ m, r: rankOf(m) }));
+  const out = new Set<string>();
+  for (const a of ranked) {
+    if (!a.r?.version) continue;
+    const av = a.r.version;
+    const newer = ranked.some((b) => b.r?.version && b.r.family === a.r!.family && b.r.tier === a.r!.tier && versionDesc(av, b.r.version) > 0);
+    if (newer) out.add(a.m);
+  }
+  return out;
+}
+
 /** Antigravity 는 CLI 가 알린 순서 그대로 — `orderModels` 는 `claude-*` 를 맨 앞으로 끌어 올린다(채팅 타일 · 사이드 채팅) */
 export function orderModelsOf(cli: string, models: readonly string[]): string[] {
   return cli === "agy" ? [...models] : orderModels(models);

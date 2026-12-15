@@ -383,7 +383,7 @@
     line-height: 1.5;
     color: var(--fg-1);
     background: var(--surface-raised-solid);
-    border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line-strong));
+    border: 1px solid color-mix(in srgb, var(--warn) 25%, var(--line));
     border-radius: var(--radius-md);
   }
 
@@ -394,7 +394,7 @@
 
   /* 테두리만 — 배경까지 물들이면 명령 글자 대비가 흔들린다 */
   .pcard.danger {
-    border-color: color-mix(in srgb, var(--err) 45%, var(--line-strong));
+    border-color: color-mix(in srgb, var(--err) 30%, var(--line));
   }
 
   .aynx {

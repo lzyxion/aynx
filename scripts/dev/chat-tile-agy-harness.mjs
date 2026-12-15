@@ -84,11 +84,14 @@ await clickAt(`document.querySelector('${L} [data-chat-model-chip]')`);
 await waitFor(`!!document.querySelector('[data-flip-model-menu]')`, 3000);
 const mm = await evj(`(() => { const m = document.querySelector('[data-flip-model-menu]'); return JSON.stringify({
   models: [...m.querySelectorAll('[data-flip-model]')].map((b) => [b.dataset.flipModel, b.textContent.trim()]),
-  clis: [...m.querySelectorAll('[data-flip-cli]')].map((b) => b.dataset.flipCli) }); })()`);
+  clis: [...m.querySelectorAll('[data-flip-cli]')].map((b) => b.dataset.flipCli),
+  clipped: [...m.querySelectorAll('[data-flip-cli] .seg-name')].filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent.trim()) }); })()`);
 check("AG3 모델 줄 — Default + 알린 넷 · 이름",
   mm?.models?.slice(1).map(([v, l]) => [v, l.split("\n")[0].trim()]),
   [["gemini-4-neon", "Gemini 4 Neon"], ["gemini-4-carbon", "Gemini 4 Carbon"], ["gemini-pro-orchestrator", "Gemini Pro Orchestrator"], ["claude-opus-5-5", "Opus 5.5"]]);
 check("AG3 CLI 줄 — Claude Code · Codex · Antigravity", mm?.clis, ["claude", "codex", "agy"]);
+check("AG3 CLI 줄 — 셋이어도 이름이 잘리지 않는다(로고 위 · 이름 아래)", mm?.clipped, []);
+await shot("ag3-cli-row.png");
 check("AG3 설정 읽기를 묻지 않는다(Claude 만)", (await callsOf("chat_tile_cli_settings")).length, 0);
 await shot("ag3-model-menu.png");
 await key("Escape");

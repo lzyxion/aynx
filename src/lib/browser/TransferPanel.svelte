@@ -164,7 +164,7 @@
     max-width: 320px;
     padding: 10px 12px;
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-modal);
   }

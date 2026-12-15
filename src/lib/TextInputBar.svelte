@@ -38,7 +38,7 @@
   {#if pos !== null}
     {@const b = inputBar()}
     <div
-      class="bar glass-raised"
+      class="bar glass-raised glass-rimmed"
       role="toolbar"
       aria-label={t("pane.term.touchsel.bar")}
       data-input-bar

@@ -45,6 +45,8 @@
     toolHeadline,
     unwrapPasted,
     agentTurnCopies,
+    liveGrew,
+    liveMark,
     hiddenImageCount,
     withoutImagePlaceholders,
     pictureKey,
@@ -334,13 +336,12 @@
     };
   });
 
-  let liveSig = "";
+  let mark = liveMark([]);
   $effect(() => {
-    const last = live.length > 0 ? live[live.length - 1] : null;
-    const sig = `${live.length}|${last?.key ?? ""}|${last?.item?.text?.length ?? 0}`;
-    if (sig === liveSig) return;
-    liveSig = sig;
-    if (!untrack(() => stuck)) unseen = true;
+    const next = liveMark(live);
+    const grew = liveGrew(mark, next);
+    mark = next;
+    if (grew && !untrack(() => stuck)) unseen = true;
   });
 
   $effect(() => {
@@ -425,11 +426,13 @@
       if (mine !== seq) return "busy";
       const el = bodyEl;
       const stick = !el || stuck || atBottom(el);
+      // 꼬리가 있으면 새로 읽은 줄은 꼬리가 이미 보인 턴이다 — 새 내용은 꼬리 쪽이 잰다
+      const news = !stick && live.length === 0;
       const cur = items;
       const m = cur.length === 0 ? null : mergeLatestPage(cur.map((x) => x.item), page.items);
       if (m === null) {
         if (cur.length > 0 || page.items.length > 0) {
-          if (!stick) unseen = true;
+          if (news) unseen = true;
           items = wrap(page.items);
           cursor = page.cursor;
           open = new Set();
@@ -443,7 +446,7 @@
         });
         const same = tail.length === cur.length - m.at && tail.every((x, i) => x === cur[m.at + i]);
         if (!same) {
-          if (!stick) unseen = true;
+          if (news) unseen = true;
           items = [...cur.slice(0, m.at), ...tail];
         }
       }

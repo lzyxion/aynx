@@ -950,7 +950,7 @@
     font-size: var(--t-xs);
     color: var(--fg-1);
     background: color-mix(in srgb, var(--err) 12%, var(--surface-field));
-    border: 1px solid color-mix(in srgb, var(--err) 40%, var(--line-strong));
+    border: 1px solid color-mix(in srgb, var(--err) 25%, var(--line));
     border-radius: var(--radius-surface-inner);
   }
 
@@ -1054,7 +1054,7 @@
     padding: var(--space-3);
     font-size: var(--t-sm);
     background: var(--surface-field);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
     border-radius: var(--radius-surface-inner);
   }
 

@@ -395,7 +395,7 @@
     font-family: var(--font-ui);
     color: var(--fg-1);
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-raised);
     overflow: hidden;

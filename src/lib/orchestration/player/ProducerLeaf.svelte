@@ -215,7 +215,7 @@
   .mode-chip:hover:not(:disabled) { color: var(--fg-1); background: var(--control-tile-bg-hover); }
   .mode-chip.accent { color: var(--on-accent); background: var(--accent); }
   .mode-chip.accent:hover:not(:disabled) { color: var(--on-accent); background: var(--accent-hover, var(--accent)); }
-  .mode-chip[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--line-strong); }
+  .mode-chip[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--line); }
   .mode-chip:disabled { opacity: 0.5; cursor: default; }
   .mode-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 </style>

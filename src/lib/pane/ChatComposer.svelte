@@ -419,6 +419,7 @@
           type="button"
           class="jump"
           class:touch
+          class:unseen={jump.unseen}
           style:left="{shape.cx}px"
           style:--k={dip.current / DIP}
           tabindex={jump.away ? undefined : -1}
@@ -426,7 +427,7 @@
           title={t("pane.flip.composer.toBottom")}
           aria-label={t("pane.flip.composer.toBottom")}
           onclick={onJump}
-          ><UiIcon name="down" size={16} />{#if jump.unseen}<span class="jump-new" aria-hidden="true"></span>{/if}</button
+          ><UiIcon name="down" size={16} /></button
         >
       {/if}
       {#if above}
@@ -690,6 +691,16 @@
     background: color-mix(in srgb, var(--fg) 8%, var(--surface-raised-solid));
   }
 
+  .jump.unseen {
+    color: var(--on-accent);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .jump.unseen:hover {
+    background: var(--accent-hover);
+  }
+
   .jump:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
@@ -699,17 +710,6 @@
     content: "";
     position: absolute;
     inset: -8px;
-  }
-
-  .jump-new {
-    position: absolute;
-    top: -1px;
-    right: -1px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 2px var(--surface-raised-solid);
   }
 
   .atts {

@@ -194,7 +194,7 @@
   .dialog {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px 20px;
     width: min(980px, 100%); max-height: calc(100vh - 32px); overflow: hidden; box-sizing: border-box; padding: 22px 24px;
-    background: var(--glass-raised, var(--surface-raised-solid)); border: 1px solid var(--line); border-radius: var(--radius-surface); box-shadow: var(--shadow-raised); color: var(--fg-1); outline: none;
+    background: var(--glass-raised, var(--surface-raised-solid)); border: 1px solid transparent; border-radius: var(--radius-surface); box-shadow: var(--shadow-raised); color: var(--fg-1); outline: none;
   }
   .head, .foot, .loading { grid-column: 1 / -1; }
   .head p { margin: 2px 0 0; font-size: var(--t-sm); color: var(--fg-2); }

@@ -68,7 +68,7 @@
   /* 대화 칸 안의 띠 — 테두리 · 둥근 모서리를 두른다 */
   .slot.collapsed > :global(.strip) {
     height: 32px;
-    border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line-strong));
+    border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
     border-radius: var(--radius-md);
   }
 </style>

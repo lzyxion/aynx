@@ -916,7 +916,7 @@
     overflow-y: auto;
     padding: var(--space-4);
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-raised);
   }

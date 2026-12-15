@@ -5,7 +5,8 @@
 // U4 [+] = 메뉴 없이 파일 고르기(2026-12-01) · MCP 풍선은 맥락 고리 › MCP 줄 · 풍선이 열린 채 Esc 는 풍선만 닫는다(정지 없음)
 // U5 답 속 그림(`![](절대 경로)` · 상대 경로 · 그림 링크) 이 `<img>` 로 선다(타일 폴더 기준 · local_read_preview)
 // U6 계기에 속도가 서도 바탕 · 테두리 없는 글 · 백그라운드 칩과 띄움 · 호버는 채운 칩보다 옅은 바탕 · 좁은 타일에서도 한 줄(2026-12-05)
-//    호버 카드 · 클릭 창 위 칸 = 같은 읽는 칸 · 클릭 창 = 읽는 칸 → 압축 → MCP(구분선은 칸 앞에만)
+//    호버 카드 · 클릭 창 위 칸 = 같은 읽는 칸 · 클릭 창 = 읽는 칸 → MCP → 압축(구분선은 칸 앞에만)
+// U7 [맨 아래로] — 위로 올린 사이 새 내용이 오면 단추가 강조색 · 올리기만 하거나 턴이 끝나 줄이 기록으로 넘어가는 것은 아니다
 // 그림: 보통 폭 · 좁은 타일 · Codex 메뉴 · 맥락 고리의 MCP 풍선 · 밝은/어두운 테마.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-composer-harness.mjs <outdir> --size 1280x860
@@ -220,9 +221,9 @@ await clickAt(`document.querySelector('${L} [data-chat-tile-context]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 2000);
 await sleep(300);
 check("U6 클릭 창 — 위 칸은 호버 카드와 같은 읽는 칸 · 호버 카드 없음", [await readoutOf("[data-chat-tile-context-popover]"), await ev(`!document.querySelector('[data-chat-tile-telemetry-tip]')`)], [READOUT, true]);
-check("U6 클릭 창 — 구분선은 칸 앞에만(맨 끝 · 연달음 없음) · 지침 칸 없이 [지금 압축] 이 줄 폭을 채움",
+check("U6 클릭 창 — 구분선은 칸 앞에만(맨 끝 · 연달음 없음) · 지침 칸 없이 [지금 압축] 은 글 길이만큼 오른쪽 끝",
   await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); const k = [...p.children]; const a = p.querySelector('.ctp-act').getBoundingClientRect(); const g = p.querySelector('[data-chat-tile-compact]').getBoundingClientRect();
-    return JSON.stringify([k.every((c, n) => !c.classList.contains('ctp-rule') || (n + 1 < k.length && !k[n + 1].classList.contains('ctp-rule'))), !p.querySelector('[data-chat-tile-compact-instr]') && Math.abs(g.width - a.width) < 1]); })()`),
+    return JSON.stringify([k.every((c, n) => !c.classList.contains('ctp-rule') || (n + 1 < k.length && !k[n + 1].classList.contains('ctp-rule'))), !p.querySelector('[data-chat-tile-compact-instr]') && g.width < a.width - 1 && Math.abs(g.right - a.right) < 1]); })()`),
   [true, true]);
 await shot("u6-speed-popover.png");
 await press("Escape");
@@ -233,6 +234,45 @@ r = await row();
 check("U6 360px · 속도 + 백그라운드 — 한 줄 · 상자 안 · 겹침 · 넘침 없음", [r?.oneLine, r?.inBox, r?.noOverlap, r?.noScroll], [true, true, true, true]);
 await shot("u6-speed-bg-360.png");
 await size(1280);
+
+// ═══ U7 [맨 아래로] 의 새 내용 강조 ════════════════════════════════════════════════════
+const jumpNow = () =>
+  evj(`(() => { const b = document.querySelector('${L} [data-flip-jump]'); if (!b) return 'null'; const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; b.append(probe); const accent = getComputedStyle(probe).color; probe.remove();
+    return JSON.stringify([b.dataset.flipJump, getComputedStyle(b).backgroundColor === accent]); })()`);
+const bodyUp = async () => {
+  await ev(`(document.querySelector('${L} [data-viewer-body]').scrollTop = 0, 1)`);
+  await sleep(500);
+};
+const U7_TEXT = Array.from({ length: 60 }, (_, i) => `줄 ${i + 1}`).join("\n\n");
+const u7Rec = [
+  { role: "user", text: "길게 써 줘", truncated: false, images: 0, tool: null, at: Date.now() - 3000 },
+  { role: "assistant", text: U7_TEXT, truncated: false, images: 0, tool: null, at: Date.now() - 2000 },
+];
+await emit({ t: "turnStarted", turn: "u7" }, C);
+await emit({ t: "textDelta", item: "u7a", text: U7_TEXT }, C);
+await sleep(400);
+check("U7 맨 아래 — 단추 없음", await jumpNow(), null);
+await bodyUp();
+check("U7 올리기만 — 보통 단추", await jumpNow(), ["", false]);
+await shot("u7-jump-plain.png");
+await setRecord(u7Rec);
+await emit({ t: "text", item: "u7a", text: U7_TEXT }, C);
+await emit({ t: "turnEnded", turn: "u7", outcome: "ok", message: null }, C);
+check("U7 턴이 끝나 기록으로 넘어감", await waitFor(`[...document.querySelectorAll('${L} [data-item="user"]')].some((e) => e.textContent.includes('길게 써 줘'))`, 6000), true);
+await sleep(500);
+check("U7 기록으로 넘어가도 새 내용 아님", await jumpNow(), ["", false]);
+await emit({ t: "turnStarted", turn: "u7b" }, C);
+await emit({ t: "textDelta", item: "u7b", text: "이어서 한 줄" }, C);
+await sleep(400);
+check("U7 올려 둔 사이 새 글 → 강조색 단추", await jumpNow(), ["new", true]);
+await shot("u7-jump-new.png");
+await clickAt(`document.querySelector('${L} [data-flip-jump]')`);
+check("U7 누름 → 맨 아래 · 단추 사라짐", await waitFor(`!document.querySelector('${L} [data-flip-jump]')`, 3000), true);
+await sleep(1200); // 부드러운 스크롤이 끝난 뒤에 올린다
+await bodyUp();
+check("U7 다시 올리면 보통 단추", await jumpNow(), ["", false]);
+await emit({ t: "turnEnded", turn: "u7b", outcome: "ok", message: null }, C);
+await sleep(300);
 
 // 백그라운드 작업이 남으면 닫기가 확인 상자를 띄운다 — 비우고 닫는다
 await emit({ t: "backgroundTasks", tasks: [] }, C);

@@ -183,6 +183,26 @@ export interface LiveRow {
 }
 
 /**
+ * 꼬리에 새 내용이 왔는가 — 새 줄이 섰거나 같은 마지막 줄의 글이 늘었을 때만.
+ * 줄이 빠지는 것(답한 카드 · 턴이 끝나 기록으로 넘어간 줄)은 새 내용이 아니다.
+ */
+export function liveGrew(prev: LiveMark, next: LiveMark): boolean {
+  for (const k of next.keys) if (!prev.keys.has(k)) return true;
+  return next.last !== null && next.last === prev.last && next.len > prev.len;
+}
+
+export interface LiveMark {
+  keys: ReadonlySet<string>;
+  last: string | null;
+  len: number;
+}
+
+export function liveMark(rows: readonly LiveRow[]): LiveMark {
+  const last = rows.length > 0 ? rows[rows.length - 1] : null;
+  return { keys: new Set(rows.map((r) => r.key)), last: last?.key ?? null, len: last?.item?.text?.length ?? 0 };
+}
+
+/**
  * 턴이 도는 동안 받은 기록을 어디서 자를까(`null` = 자르지 않는다) — 그 쪽에는 이미 지금 턴의 앞부분이 들어 있어 꼬리와 겹친다.
  * 보낸 말이 있으면 기록의 마지막 사람 말이 그 글일 때만 그 말부터(앞 턴을 자르지 않는다), F5(`userText: null`)면 마지막 사람 말 뒤부터.
  * `earlier` = 같은 턴에 먼저 읽힌 사람 말(채팅 타일의 끼워 넣은 글 · 앞 → 뒤) — 기록 끝의 사람 말들이 그 차례와 맞으면 턴 첫 말부터 자른다.

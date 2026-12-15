@@ -93,7 +93,9 @@ describe("정렬 · 요약 · 로그인", () => {
 
   it("요약 — 줄이 없으면 null · 문제 = needsAuth · failed(연결된 줄은 인증 낱말과 무관)", () => {
     expect(mcpSummary([])).toBeNull();
-    expect(mcpSummary([row("a"), row("b", { state: "needsAuth" }), row("c", { state: "failed" }), row("d", { auth: "notLoggedIn" }), row("e", { state: "connecting" })])).toEqual({ total: 5, trouble: 2, connecting: 1 });
+    expect(mcpSummary([row("a"), row("b", { state: "needsAuth" }), row("c", { state: "failed" }), row("d", { auth: "notLoggedIn" }), row("e", { state: "connecting" })])).toEqual({ connected: 2, connecting: 1, needsLogin: 1, failed: ["c"] });
+    // 로그인이 없어 실패한 줄은 실패가 아니라 로그인 필요
+    expect(mcpSummary([row("z", { state: "failed" }), row("a", { state: "failed" }), row("b", { state: "failed", auth: "notLoggedIn" }), row("c", { state: "disabled" })])).toEqual({ connected: 0, connecting: 0, needsLogin: 1, failed: ["a", "z"] });
   });
 
   it("로그인 안내 — needsAuth · 로그인이 없어 실패한 줄만 · 연결된 줄은 '로그인 안 됨' 이어도 아니다", () => {

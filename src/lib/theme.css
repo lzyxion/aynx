@@ -555,6 +555,11 @@
   background-clip: padding-box;
   box-shadow: var(--glass-shadow);
 }
+/* 뜬 면은 테두리 없이(사람 결정) — 그림자 · 판으로만 뜬다. 타일에 붙는 띠만 `.glass-rimmed` 로 선을 남긴다.
+ * `:where` 로 특이도를 위 규칙과 같게 두고 뒤에서 이긴다 — 올리면 상태 색 테두리를 덮는다 */
+:root[data-material="glass"] body :is(.menu-surface, .glass-raised:not(:where(.glass-rimmed))) {
+  border-color: transparent;
+}
 /* 뜬 면 상자는 스크롤하지 않고 이 안쪽 칸이 스크롤한다 — 상자가 스크롤하면 흐림 층이 함께 밀려 밑동이 빠진다.
  * 이 칸에도 transform · filter 를 걸지 않는다 — 안쪽 `position: fixed` 목록이 창 좌표에 서야 한다. */
 .glass-scroll {
@@ -790,7 +795,7 @@ body {
   font-family: var(--font-ui);
   color: var(--fg-1);
   background: var(--glass-float, var(--surface-raised-solid));
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--radius-surface);
   box-shadow: var(--shadow-raised);
 }
@@ -1152,7 +1157,7 @@ body {
   color: var(--fg-1);
   text-align: center;
   background: var(--glass-raised, var(--surface-raised-solid));
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: 28px;
   box-shadow: var(--shadow-raised);
   outline: none;

@@ -38,7 +38,7 @@
 
 <style>
   .overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgb(0 0 0 / 0.3); }
-  .modal { box-sizing: border-box; width: calc(min(640px, 90vw) + 2 * 24px + 2px); max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; /* 스크롤은 안쪽 `.glass-scroll`(theme.css) — 흐림 층이 밑동까지 덮게 · 너비는 옛 content-box 그대로(여백 · 테두리를 더함) */ border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--glass-raised, var(--surface-raised-solid)); color: var(--fg-1); box-shadow: var(--shadow-raised); }
+  .modal { box-sizing: border-box; width: calc(min(640px, 90vw) + 2 * 24px + 2px); max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; /* 스크롤은 안쪽 `.glass-scroll`(theme.css) — 흐림 층이 밑동까지 덮게 · 너비는 옛 content-box 그대로(여백 · 테두리를 더함) */ border: 1px solid transparent; border-radius: var(--radius-surface); background: var(--glass-raised, var(--surface-raised-solid)); color: var(--fg-1); box-shadow: var(--shadow-raised); }
   .glass-scroll { padding: 24px; }
   .btn.danger-solid { color: var(--err); background: var(--err-soft); font-weight: var(--fw-semibold); }
   .btn.danger-solid:hover { background: color-mix(in srgb, var(--err) 22%, var(--err-soft)); }

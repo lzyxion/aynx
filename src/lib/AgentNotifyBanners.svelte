@@ -335,7 +335,7 @@
     color: var(--fg-1);
     background: var(--glass-float, color-mix(in srgb, var(--surface-raised-solid) 86%, transparent));
     backdrop-filter: var(--glass-filter-raised, blur(16px) saturate(1.2));
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
     box-shadow: var(--glass-shadow, var(--shadow-raised));
   }
 
@@ -379,7 +379,7 @@
 
   .card.permission,
   .pill.permission {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
   }
   /* 권한 물음의 강조색 선은 뜻이 있어 글래스에서도 그대로 둔다 */
   :global(:root[data-material="glass"]) :is(.card, .pill, .chip):not(.permission) {
@@ -556,7 +556,7 @@
     color: var(--fg-2);
     background: var(--glass-float, color-mix(in srgb, var(--surface-raised-solid) 86%, transparent));
     backdrop-filter: var(--glass-filter-raised, blur(16px));
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
     border-radius: 999px;
     box-shadow: var(--glass-shadow, var(--shadow-raised));
     cursor: pointer;

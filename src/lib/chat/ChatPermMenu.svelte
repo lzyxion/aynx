@@ -13,8 +13,10 @@
   let el = $state<HTMLElement | null>(null);
   let left = $state(0);
   let top = $state(0);
-  let width = $state<number | null>(null);
-  const MAX_W = 320;
+  /** 폭 상한 — 글 길이만큼만 차고 입력 상자보다 넓어지지 않는다 */
+  let maxW = $state<number | null>(null);
+  const MAX_W = 280;
+  const MIN_W = 200;
 
   function place(): void {
     const node = el;
@@ -22,8 +24,8 @@
     const r = trigger.getBoundingClientRect();
     // 오른쪽 끝을 칩을 담은 입력 칸 상자(`ChatComposer` 의 `.wrap`)에 맞춘다 — 칩 끝에 맞추면 독 왼쪽 밖으로 나간다
     const box = trigger.closest("[data-flip-composer] .wrap")?.getBoundingClientRect() ?? null;
-    if (box) width = Math.min(MAX_W, box.width, window.innerWidth - 2 * EDGE);
-    const w = box && width !== null ? width : node.offsetWidth;
+    if (box) maxW = Math.min(MAX_W, box.width, window.innerWidth - 2 * EDGE);
+    const w = node.offsetWidth;
     const h = node.offsetHeight;
     const right = box ? box.right : r.right;
     left = Math.max(EDGE, Math.min(right - w, window.innerWidth - EDGE - w));
@@ -110,7 +112,7 @@
   aria-label={t("app.chatDock.permMode.menu")}
   tabindex="-1"
   bind:this={el}
-  style="left:{left}px;top:{top}px{width !== null ? `;width:${width}px;min-width:0;max-width:none` : ''}"
+  style="left:{left}px;top:{top}px{maxW !== null ? `;max-width:${maxW}px;min-width:${Math.min(MIN_W, maxW)}px` : ''}"
   onkeydown={onKey}
   data-chat-perm-menu
 >
@@ -123,7 +125,7 @@
       data-perm-mode={m}
       onclick={() => ctl.pickPermMode(m)}
     >
-      <span class="pmm-icon" class:auto={m === "auto"} aria-hidden="true"><UiIcon name={m === "auto" ? PERM_AUTO_ICON : PERM_MANUAL_ICON} size={14} /></span>
+      <span class="pmm-icon" class:auto={m === "auto"} aria-hidden="true"><UiIcon name={m === "auto" ? PERM_AUTO_ICON : PERM_MANUAL_ICON} size={12} /></span>
       <span class="pmm-text">
         <span class="pmm-word">{PERM_MODE_WORD[m]}</span>
         <span class="pmm-desc">{t(m === "auto" ? "app.chatDock.permMode.auto.desc" : ctl.agy ? "app.chatDock.permMode.manual.agy.desc" : "app.chatDock.permMode.manual.desc")}</span>
@@ -157,11 +159,11 @@
   .pmm {
     position: fixed;
     z-index: 41;
-    /* content-box 면 인라인 `width` 에 테두리 · 패딩만큼 상자 오른쪽 밖으로 나간다 */
+    /* content-box 면 인라인 `max-width` 에 테두리 · 패딩만큼 상자 오른쪽 밖으로 나간다 */
     box-sizing: border-box;
     width: max-content;
-    min-width: 240px;
-    max-width: min(340px, calc(100vw - 16px));
+    min-width: 200px;
+    max-width: min(280px, calc(100vw - 16px));
   }
 
   .pmm-mode {
@@ -169,9 +171,9 @@
     align-items: center;
     gap: var(--space-2);
     height: auto;
-    min-height: 40px;
-    padding-top: 5px;
-    padding-bottom: 5px;
+    min-height: 32px;
+    padding-top: 3px;
+    padding-bottom: 3px;
     white-space: normal;
   }
 
@@ -181,8 +183,8 @@
 
   .pmm-icon {
     flex: none;
-    width: 22px;
-    height: 22px;
+    width: 18px;
+    height: 18px;
     display: inline-flex;
     align-items: center;
     justify-content: center;

@@ -178,7 +178,7 @@
     font-size: var(--t-sm);
     color: var(--fg-1);
     background: var(--surface-field);
-    border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--line-strong));
+    border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
     border-radius: 10px;
     overflow: hidden;
     box-sizing: border-box;

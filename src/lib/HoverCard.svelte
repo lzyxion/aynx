@@ -88,7 +88,7 @@
     line-height: var(--hc-lh);
     color: var(--fg-1);
     background: var(--glass-float, var(--surface-raised-solid));
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
     pointer-events: none;
     opacity: 0;

@@ -167,7 +167,7 @@
     gap: 14px;
     color: var(--fg-1);
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: 24px;
     box-shadow: var(--shadow-raised);
     outline: none;

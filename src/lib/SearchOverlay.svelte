@@ -761,7 +761,7 @@
     padding: 10px;
     /* 판 자신은 굴리지 않는다(목록은 `.results` 가 굴린다) — 흐림 판(`::before`)이 내용과 함께 굴러가지 않게 */
     background: var(--glass-float, var(--surface-raised-solid));
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-modal);
   }

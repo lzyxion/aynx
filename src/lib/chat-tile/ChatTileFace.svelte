@@ -2368,7 +2368,7 @@
 
   .banner.err {
     background: color-mix(in srgb, var(--err) 12%, var(--surface-field));
-    border: 1px solid color-mix(in srgb, var(--err) 40%, var(--line-strong));
+    border: 1px solid color-mix(in srgb, var(--err) 25%, var(--line));
   }
 
   .banner .grow {

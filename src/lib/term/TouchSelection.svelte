@@ -38,7 +38,7 @@
   <span class="handle start" class:off={!start} data-term-handle="start" style:left="{start?.x ?? 0}px" style:top="{start?.y ?? 0}px" aria-hidden="true"></span>
   <span class="handle end" class:off={!end} data-term-handle="end" style:left="{end?.x ?? 0}px" style:top="{end?.y ?? 0}px" aria-hidden="true"></span>
   {#if barTop !== null}
-    <div class="bar glass-raised" role="toolbar" aria-label={t("pane.term.touchsel.bar")} style:top="{barTop}px">
+    <div class="bar glass-raised glass-rimmed" role="toolbar" aria-label={t("pane.term.touchsel.bar")} style:top="{barTop}px">
       <button type="button" class="main" onpointerdown={keep} onclick={oncopy}><span>{t("pane.menu.copy")}</span></button>
       {#if onpaste}<button type="button" onpointerdown={keep} onclick={onpaste}><span>{t("pane.menu.paste")}</span></button>{/if}
       <button type="button" onpointerdown={keep} onclick={onselectall}><span>{t("pane.menu.select_all")}</span></button>

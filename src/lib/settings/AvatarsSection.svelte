@@ -839,7 +839,7 @@
     font-family: var(--font-ui);
     color: var(--fg-1);
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: 12px;
     box-shadow: var(--shadow-raised);
     /* 호버 말풍선은 커서를 먹지 않는다(밑의 동그라미에서 pointerleave 가 나 깜빡이지 않게) */
@@ -861,8 +861,8 @@
     width: 12px;
     height: 12px;
     background: var(--surface-raised-solid);
-    border-top: 1px solid var(--line-strong);
-    border-left: 1px solid var(--line-strong);
+    border-top: 1px solid transparent;
+    border-left: 1px solid transparent;
     transform: rotate(45deg);
   }
 
@@ -1062,7 +1062,7 @@
     box-sizing: border-box;
     padding: var(--space-4);
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-raised);
   }

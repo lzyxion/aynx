@@ -65,12 +65,12 @@
     line-height: 1.2;
     color: var(--fg-1);
     background: color-mix(in srgb, var(--warn) 12%, var(--surface-raised-solid));
-    border-top: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line-strong));
+    border-top: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
     user-select: none;
   }
   .strip.err {
     background: color-mix(in srgb, var(--err) 12%, var(--surface-raised-solid));
-    border-top-color: color-mix(in srgb, var(--err) 45%, var(--line-strong));
+    border-top-color: color-mix(in srgb, var(--err) 30%, var(--line));
   }
   .ic {
     flex: none;

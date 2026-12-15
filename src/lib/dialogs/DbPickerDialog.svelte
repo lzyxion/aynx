@@ -536,7 +536,7 @@
     flex-direction: column;
     overflow: hidden;
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-raised);
     outline: none;

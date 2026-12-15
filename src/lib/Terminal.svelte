@@ -2920,7 +2920,7 @@
     font-size: 11px;
     color: var(--fg);
     background: var(--glass-float, var(--surface-raised-solid));
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     border-radius: var(--radius);
     box-shadow: var(--shadow-modal);
     pointer-events: none;

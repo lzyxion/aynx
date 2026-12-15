@@ -134,7 +134,7 @@
 
   .cx.on {
     color: var(--fg-1);
-    box-shadow: 0 0 0 1px var(--line-strong);
+    box-shadow: 0 0 0 1px var(--line);
   }
 
   /* Full Access — 묻지 않고 실행한다는 표지. 사이드 채팅 Auto · Claude 칩의 강조와 같은 채움 */

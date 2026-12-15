@@ -1,6 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { hiddenImageCount, pictureKey, userPictures, isViewKey, linkChips, mergeLatestPage, placeNotes, runningToolIndexes, parseInline, parseMarkdown, prependItems, toolFlag, toolHeadline, unwrapPasted, agentTurnCopies, withoutImagePlaceholders } from "$lib/transcript";
+import { hiddenImageCount, pictureKey, userPictures, isViewKey, linkChips, mergeLatestPage, placeNotes, runningToolIndexes, parseInline, parseMarkdown, prependItems, toolFlag, toolHeadline, unwrapPasted, agentTurnCopies, withoutImagePlaceholders, liveGrew, liveMark, type LiveRow } from "$lib/transcript";
 import type { TranscriptItem } from "$lib/context";
+
+describe("liveGrew", () => {
+  const text = (key: string, t: string): LiveRow => ({ key, item: { role: "assistant", text: t, truncated: false, images: 0, tool: null, at: null } });
+  const card = (key: string): LiveRow => ({ key, item: null });
+  const grew = (a: LiveRow[], b: LiveRow[]) => liveGrew(liveMark(a), liveMark(b));
+
+  it("새 줄 · 카드 · 흐르는 글은 새 내용", () => {
+    expect(grew([], [text("e1", "가")])).toBe(true);
+    expect(grew([text("e1", "가")], [text("e1", "가나")])).toBe(true);
+    expect(grew([text("e1", "가")], [text("e1", "가"), card("e2")])).toBe(true);
+    expect(grew([text("e1", "가"), card("plan")], [text("e1", "가"), text("e2", "나"), card("plan")])).toBe(true);
+  });
+
+  it("줄이 빠지거나 그대로면 아니다", () => {
+    expect(grew([text("e1", "가")], [])).toBe(false);
+    expect(grew([text("e1", "긴 글"), card("e2")], [text("e1", "긴 글")])).toBe(false);
+    expect(grew([text("e1", "가")], [text("e1", "가")])).toBe(false);
+  });
+});
 
 describe("parseInline", () => {
   it("인라인 코드 · 굵게 · 글자", () => {

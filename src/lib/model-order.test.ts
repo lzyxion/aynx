@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effortLabel, modelEffortLabel, modelLabel, orderModels } from "./model-order";
+import { effortLabel, foldedModels, isModelAlias, modelEffortLabel, modelLabel, orderModels } from "./model-order";
 
 describe("orderModels", () => {
   it("Claude 등급 순 — fable > opus > sonnet > haiku", () => {
@@ -149,5 +149,27 @@ describe("modelEffortLabel", () => {
     expect(modelEffortLabel("claude-haiku-5-5", null)).toBe("Haiku 5.5");
     expect(modelEffortLabel("gpt-6.2-astra", "high")).toBe("GPT-6.2-Astra · High");
     expect(modelEffortLabel("flash_lite", "")).toBe("Flash_lite");
+  });
+});
+
+describe("isModelAlias", () => {
+  it("버전 없는 등급 이름만 별칭 — 날짜 꼬리 · 괄호 꼬리는 버전이 아니다", () => {
+    expect(["fable", "opus", "sonnet", "haiku", "opus[1m]", "claude-opus-20250514"].map(isModelAlias)).toEqual([true, true, true, true, true, true]);
+    expect(["claude-opus-4-8", "claude-sonnet-5", "default", "opusplan", ""].map(isModelAlias)).toEqual([false, false, false, false, false]);
+  });
+});
+
+describe("foldedModels", () => {
+  it("Claude — 별칭이 아닌 것은 전부 접는다 · Default(빈 값)는 남긴다", () => {
+    expect([...foldedModels("claude", ["", "fable", "opus", "claude-opus-4-8", "claude-fable-5-1", "default"])]).toEqual(["claude-opus-4-8", "claude-fable-5-1", "default"]);
+  });
+
+  it("Codex — 같은 등급의 낮은 버전만 접는다 · 등급 · 버전을 모르는 이름은 남긴다", () => {
+    const m = ["", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol", "gpt-6.1-terra", "gpt-5.6-luna", "gpt-reserve", "gpt-6.0-astra"];
+    expect([...foldedModels("codex", m)]).toEqual(["gpt-6.1-sol", "gpt-6-sol", "gpt-6.0-astra"]);
+  });
+
+  it("Antigravity 는 접지 않는다", () => {
+    expect(foldedModels("agy", ["gemini-4-neon", "gemini-3-neon"]).size).toBe(0);
   });
 });

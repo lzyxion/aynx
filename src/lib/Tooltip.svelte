@@ -67,7 +67,7 @@
     color: var(--fg-1);
     /* 무엇 위에든 뜨므로 비치지 않는 판 */
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
     /* 커서를 먹으면 자기 밑의 요소에서 pointerout 이 나 말풍선이 깜빡인다 */
     pointer-events: none;

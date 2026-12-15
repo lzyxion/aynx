@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * 텔레메트리 팝오버 — 위는 읽는 칸(`ChatTileTelemetryReadout`, 호버 카드와 같은 부품), 아래는 압축 · MCP 줄. 압축 · MCP 줄은 맥락 값이 있을 때만이다.
+   * 텔레메트리 팝오버 — 위는 읽는 칸(`ChatTileTelemetryReadout`, 호버 카드와 같은 부품)과 그 모양을 따른 MCP 줄, 아래는 압축. MCP 줄 · 압축은 맥락 값이 있을 때만이다.
    * 압축은 부르는 쪽이 한다(`runOnMenu` → 사람 op 하나 · 프로세스가 없으면 입력 칸에 넣기만). `oncompact` 를 넘기지 않으면 압축 줄이 없다(Antigravity 사이드 채팅).
    * MCP 줄은 누르면 MCP 상태 풍선으로 바꿔 연다(부르는 쪽) — 이 풍선은 CLI 에 묻지 않는다.
    */
@@ -8,6 +8,7 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import type { ChatTileCompaction } from "$lib/chat-tile/chat-tile-api";
   import type { ContextView } from "$lib/chat-tile/chat-tile-context";
+  import type { McpSummary } from "$lib/chat-tile/chat-tile-mcp";
   import type { SpeedView } from "$lib/chat-tile/chat-tile-speed";
   import ChatTileTelemetryReadout from "$lib/chat-tile/ChatTileTelemetryReadout.svelte";
   import type { SideChatStatus } from "$lib/side-chat-api";
@@ -40,7 +41,7 @@
     anchor: HTMLElement;
     touch?: boolean;
     /** `mcpSummary` — null 이면 줄이 없다 */
-    mcp?: { total: number; trouble: number } | null;
+    mcp?: McpSummary | null;
     /** 없으면 [지금 압축] 칸을 보이지 않는다 */
     oncompact?: () => void;
     onmcp?: () => void;
@@ -59,6 +60,33 @@
 
   // Codex · Antigravity 는 프로세스가 없으면 압축할 것이 없다 — Claude 는 입력 칸에 넣어 사람이 보내게 한다
   const blocked = $derived(!canCompact ? t("pane.chatTile.ctx.busy") : cli !== "claude" && status === "stopped" ? t("pane.chatTile.ctx.notStarted") : null);
+
+  const mcpValue = $derived(
+    !mcp
+      ? ""
+      : mcp.connected > 0
+        ? t("pane.chatTile.mcp.sum.connected", { n: mcp.connected })
+        : mcp.connecting > 0
+          ? t("pane.chatTile.mcp.sum.allConnecting", { n: mcp.connecting })
+          : t("pane.chatTile.mcp.sum.none"),
+  );
+  const mcpDetail = $derived(
+    !mcp
+      ? ""
+      : [
+          mcp.failed.length === 0
+            ? null
+            : mcp.failed.length === 1
+              ? t("pane.chatTile.mcp.sum.failedOne", { name: mcp.failed[0] })
+              : t("pane.chatTile.mcp.sum.failedMore", { name: mcp.failed[0], n: mcp.failed.length - 1 }),
+          mcp.needsLogin > 0 ? t("pane.chatTile.mcp.sum.needsLogin", { n: mcp.needsLogin }) : null,
+          mcp.connected > 0 && mcp.connecting > 0 ? t("pane.chatTile.mcp.sum.connecting", { n: mcp.connecting }) : null,
+        ]
+          .filter((p) => p !== null)
+          .join(" · "),
+  );
+  /** 경고색은 실패에만 — 로그인 필요는 늘 남는 상태라 흐린 글로만 */
+  const mcpTone = $derived(!mcp ? "off" : mcp.failed.length > 0 ? "warn" : mcp.connected > 0 ? "ok" : "off");
 
   function place(): void {
     const node = el;
@@ -137,9 +165,26 @@
   data-chat-tile-context-popover={cli}
 >
   <ChatTileTelemetryReadout {view} {speed} {source} {last} />
+  {#if view && mcp && onmcp}
+    <button type="button" class="ctp-mcp" data-chat-tile-context-mcp onclick={onmcp}>
+      <span class="ctp-kv"
+        ><span class="ctp-k">MCP</span><span class="ctp-v"
+          ><span class="ctp-dot" data-tone={mcpTone} aria-hidden="true"></span><span data-chat-tile-context-mcp-value>{mcpValue}</span><span
+            class="ctp-chev"
+            aria-hidden="true"><UiIcon name="chevron" size={12} /></span
+          ></span
+        ></span
+      >
+      {#if mcpDetail}<span class="ctp-sub" data-chat-tile-context-mcp-detail>{mcpDetail}</span>{/if}
+    </button>
+  {/if}
   {#if view && oncompact}
     <div class="ctp-rule" aria-hidden="true"></div>
+    <!-- 이유는 단추 왼쪽 같은 줄 — 단추는 글 길이만큼 오른쪽 끝에 -->
     <div class="ctp-act">
+      {#if blocked !== null}
+        <span class="ctp-why" data-chat-tile-compact-blocked>{blocked}</span>
+      {/if}
       <button
         type="button"
         class="btn btn-primary btn-sm ctp-go"
@@ -149,17 +194,6 @@
         onclick={compact}>{t("pane.chatTile.ctx.compact")}</button
       >
     </div>
-    {#if blocked !== null}
-      <div class="ctp-why" data-chat-tile-compact-blocked>{blocked}</div>
-    {/if}
-  {/if}
-  {#if view && mcp && onmcp}
-    <div class="ctp-rule" aria-hidden="true"></div>
-    <button type="button" class="ctp-mcp" class:trouble={mcp.trouble > 0} data-chat-tile-context-mcp onclick={onmcp}
-      ><UiIcon name="mcp" size={13} /><span class="ctp-mcp-text">{t("pane.chatTile.mcp.summary", { total: mcp.total, trouble: mcp.trouble })}</span><span
-        class="ctp-chev"><UiIcon name="chevron" size={12} /></span
-      ></button
-    >
   {/if}
 </div>
 
@@ -193,35 +227,39 @@
   .ctp-act {
     display: flex;
     align-items: center;
-    gap: 6px;
+    justify-content: flex-end;
+    gap: var(--space-2);
     min-width: 0;
   }
 
   .ctp-go {
-    flex: 1 1 auto;
-    height: 28px;
+    flex: none;
+    height: 24px;
     padding: 0 var(--space-3);
+    font-size: var(--t-xs);
   }
 
   .ctp.touch .ctp-go {
-    height: 40px;
+    height: 36px;
   }
 
   .ctp-why {
-    margin-top: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: var(--t-xs);
     color: var(--fg-2);
   }
 
+  /* 글 · 간격은 읽는 칸(`ChatTileTelemetryReadout` 의 `.ro-kv` · `.ro-sub`)과 같다 — 바깥 여백은 안쪽 여백만큼 뺀 값 */
   .ctp-mcp {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0 calc(-1 * var(--space-2));
+    flex: none;
+    flex-direction: column;
+    margin: calc(var(--space-3) - var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1));
     padding: var(--space-1) var(--space-2);
     font-family: var(--font-ui);
     font-size: var(--t-xs);
-    color: var(--fg-2);
+    line-height: 1.4;
     text-align: left;
     background: transparent;
     border: none;
@@ -238,17 +276,52 @@
     outline-offset: 1px;
   }
 
-  .ctp-mcp.trouble {
-    color: var(--warn);
-  }
-
   .ctp.touch .ctp-mcp {
+    justify-content: center;
     min-height: 40px;
   }
 
-  .ctp-mcp-text {
-    flex: 1 1 auto;
-    min-width: 0;
+  .ctp-kv {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 16px;
+  }
+
+  .ctp-k {
+    font-weight: var(--fw-semibold);
+    color: var(--fg-2);
+  }
+
+  .ctp-v {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    font-weight: var(--fw-semibold);
+    color: var(--fg-1);
+    white-space: nowrap;
+  }
+
+  .ctp-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    background: var(--fg-3);
+    border-radius: 50%;
+  }
+
+  .ctp-dot[data-tone="ok"] {
+    background: var(--ok);
+  }
+
+  .ctp-dot[data-tone="warn"] {
+    background: var(--warn);
+  }
+
+  .ctp-sub {
+    margin-top: var(--space-1);
+    color: var(--fg-3);
     overflow-wrap: anywhere;
   }
 

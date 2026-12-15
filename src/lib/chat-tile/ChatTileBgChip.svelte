@@ -227,7 +227,7 @@
   }
 
   .bgc.on {
-    box-shadow: 0 0 0 1px var(--line-strong);
+    box-shadow: 0 0 0 1px var(--line);
   }
 
   .bgc:focus-visible {

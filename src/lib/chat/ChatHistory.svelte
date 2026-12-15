@@ -135,7 +135,7 @@
     gap: 2px;
     padding: var(--space-1);
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: 12px;
     box-shadow: var(--shadow-raised);
   }

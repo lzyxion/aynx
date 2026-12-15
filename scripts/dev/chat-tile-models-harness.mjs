@@ -36,7 +36,7 @@ const cliMenu = () =>
     return JSON.stringify({ row: !!row, first: !!row && m.firstElementChild === row, segs: segs.map((s) => s.dataset.flipCli), on: segs.filter((s) => s.getAttribute('aria-checked') === 'true').map((s) => s.dataset.flipCli),
       logos: segs.length > 0 && segs.every((s) => !!s.querySelector('svg')), names: segs.map((s) => s.textContent.trim()), models: m.querySelectorAll('[data-flip-model]').length > 0,
       inside: M.left >= -0.5 && M.right <= innerWidth + 0.5 && M.top >= -0.5 && M.bottom <= innerHeight + 0.5, segsIn: segs.every(inM), noX: document.documentElement.scrollWidth <= innerWidth + 1,
-      segH: Math.round(segs[0]?.getBoundingClientRect().height ?? 0) }); })()`);
+      segH: Math.round(segs[0]?.getBoundingClientRect().height ?? 0), clipped: segs.filter((s) => { const n = s.querySelector('.seg-name'); return !!n && n.scrollWidth > n.clientWidth; }).map((s) => s.dataset.flipCli) }); })()`);
 const clickCli = (id) => clickAt(`document.querySelector('[data-flip-model-menu] [data-flip-cli="${id}"]')`);
 /** 갈아 끼우기를 기다린다 — 옛 항목 close · 새 항목 subscribe(open 뒤) */
 const waitSwap = async (oldChat, from) => {
@@ -54,8 +54,8 @@ await setField("쓰던 글 그대로");
 check("X1 모델 메뉴 열림", await openModelMenu(), true);
 let xm = await cliMenu();
 check("X1 CLI 줄 — 맨 위 · Claude Code | Codex · 로고 · 지금 CLI 고름 · 모델 줄은 아래 그대로",
-  [xm?.row, xm?.first, xm?.segs, xm?.names, xm?.logos, xm?.on, xm?.models, xm?.inside, xm?.segsIn],
-  [true, true, ["claude", "codex"], ["Claude Code", "Codex"], true, ["claude"], true, true, true]);
+  [xm?.row, xm?.first, xm?.segs, xm?.names, xm?.logos, xm?.on, xm?.models, xm?.inside, xm?.segsIn, xm?.clipped],
+  [true, true, ["claude", "codex"], ["Claude Code", "Codex"], true, ["claude"], true, true, true, []]);
 await shot("x1-cli-row.png");
 // ←→ 는 옮기기만 — 고르지 않는다
 await ev(`document.querySelector('[data-flip-model-menu] [data-flip-cli="claude"]').focus()`);
@@ -321,7 +321,22 @@ await openModelMenu();
 await sleep(300);
 ym = await ymenu();
 check("Y9 Claude 메뉴 — Default 줄 덧붙임 · 강도 덧붙임 없음", [ym?.hint, ym?.effHint, ym?.ghost, ym?.ringTitle], ["Fable 5.2", null, 0, "Default"]);
+check("Y9 Effort 이름표 — 잘림 · 서로 겹침 없음", await evj(`(() => { const t = [...document.querySelectorAll('[data-flip-model-menu] [data-chat-effort] .tick')]; const r = t.map((n) => { const g = document.createRange(); g.selectNodeContents(n); return g.getBoundingClientRect(); });
+  return JSON.stringify([t.length, t.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent), r.some((a, i) => i > 0 && a.left < r[i - 1].right)]); })()`), [6, [], false]);
 await shot("y9-claude-menu.png");
+await press("Escape");
+// Y9b 버전 붙은 Claude 모델은 [더 보기] 뒤 — 별칭만 먼저 · 누르면 펼치고 [접기]
+await emit({ t: "ready", cli: "claude", version: "2.1.332", model: null, models: ["opus", "claude-opus-4-8", "sonnet", "claude-sonnet-5", "haiku"], efforts: {}, conversationId: null }, YC);
+await sleep(300);
+const modelVals = () => evj(`JSON.stringify([...document.querySelectorAll('[data-flip-model-menu] [data-flip-model]')].map((b) => b.dataset.flipModel))`);
+const moreBtn = () => evj(`(() => { const b = document.querySelector('[data-flip-model-menu] [data-flip-model-more]'); return JSON.stringify(b ? [b.textContent.trim(), b.getAttribute('aria-expanded')] : null); })()`);
+await openModelMenu();
+await sleep(300);
+check("Y9b 접힘 — Default · 별칭만 · [2개 더 보기]", [await modelVals(), await moreBtn()], [["", "opus", "sonnet", "haiku"], ["2개 더 보기", "false"]]);
+await ev(`(document.querySelector('[data-flip-model-menu] [data-flip-model-more]').click(), 1)`);
+await sleep(200);
+check("Y9b 펼침 — 버전 줄까지 · [접기] · 메뉴 열린 채", [await modelVals(), await moreBtn()], [["", "opus", "sonnet", "haiku", "claude-sonnet-5", "claude-opus-4-8"], ["접기", "true"]]);
+await shot("y9b-claude-more.png");
 await press("Escape");
 // Y10 작은 타일(560×400) · 좁은 창(400) — 칩이 타일 밖으로 넘치지 않는다
 for (const [w, h, name] of [[560, 400, "y10-small-tile.png"], [400, 760, "y10-narrow.png"]]) {

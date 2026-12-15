@@ -86,7 +86,7 @@
     padding: 10px 12px;
     /* 평면은 불투명이어야 한다 — 밑의 터미널 글자가 비치지 않게 */
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-modal);
   }

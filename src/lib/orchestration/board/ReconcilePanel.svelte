@@ -103,7 +103,7 @@
     margin: var(--space-2) var(--space-3) 0;
     padding: var(--space-2) var(--space-3);
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
   }
 

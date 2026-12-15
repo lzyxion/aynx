@@ -1102,7 +1102,7 @@
     line-height: 1.45;
     color: var(--fg-1);
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
     pointer-events: none;
     opacity: 0;
@@ -1121,7 +1121,7 @@
     height: 8px;
     margin-left: -4px;
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-right: none;
     border-bottom: none;
     transform: rotate(45deg);
@@ -1130,7 +1130,7 @@
   .tip.above::after {
     top: auto;
     bottom: -5px;
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-left: none;
     border-top: none;
   }

@@ -483,6 +483,8 @@ export const app = {
   "chatDock.plus.link": "타일 연결",
   "chatDock.cli.aria": "CLI",
   "chatDock.model.label": "모델",
+  "chatDock.model.more": "{n}개 더 보기",
+  "chatDock.model.less": "접기",
   "chatDock.effort.chip": "Effort · {e}",
   "chatDock.effort.default": "Default",
   "chatDock.effort.menu": "Effort",

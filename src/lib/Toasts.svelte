@@ -19,7 +19,7 @@
    * `transform` 이 아니라 `translate` 속성으로 민다 — `transform` 은 `animate:flip` 과 떠나는 항목의 제자리 보정이 쓴다
    * (전이가 덮으면 그 보정이 지워져 떠나는 항목이 기둥 맨 위로 튄다).
    * 글래스에서는 상자의 `opacity` 를 움직이지 않는다(theme.css "글래스 면의 등장은 `opacity` 를 움직이지 않는다" · `CheatSheet` 의 `slide` 와 같은 수)
-   * — 판 색 · 선 · 그림자와 안의 내용(`--toast-fade`)을 페이드한다. 재질은 전이가 설 때 한 번 본다.
+   * — 판 색 · 그림자와 안의 내용(`--toast-fade`)을 페이드한다(테두리는 없다). 재질은 전이가 설 때 한 번 본다.
    */
   function slideCss(): (t: number, u: number) => string {
     const glass = document.documentElement.dataset.material === "glass";
@@ -30,7 +30,6 @@
       return (
         `${move};--toast-fade:${t.toFixed(3)};` +
         `background-color:color-mix(in srgb, var(--glass-float) ${p}, transparent);` +
-        `border-color:color-mix(in srgb, var(--glass-rim) ${p}, transparent);` +
         // 모양은 `--glass-shadow` 와 같은 값 — 끝 프레임이 쉬는 상태와 같다
         `box-shadow:0 8px 32px color-mix(in srgb, var(--glass-shadow-color) ${p}, transparent)`
       );
@@ -185,7 +184,7 @@
     color: var(--fg-1);
     /* 타일 글자 위에 뜬다 — 평면은 투명도를 타지 않는 판 */
     background: var(--glass-float, var(--surface-raised-solid));
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-raised);
     user-select: text;

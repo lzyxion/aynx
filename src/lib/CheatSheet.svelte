@@ -35,7 +35,7 @@
 
   /**
    * 글래스에서는 덮개 · 상자의 `opacity` 를 움직이지 않는다 — 1 아래인 동안 그 요소가 배경 뿌리가 되어 흐림이 창 뒤를 못 보고, 끝나는 순간 유리가 툭 켜진다.
-   * 그래서 덮개는 배경색, 상자는 판 색 · 선 · 그림자와 안의 내용(`--sheet-fade`)을 페이드한다.
+   * 그래서 덮개는 배경색, 상자는 판 색 · 그림자와 안의 내용(`--sheet-fade`)을 페이드한다.
    */
   const IN_MS = 320;
   const OUT_MS = 220;
@@ -54,7 +54,6 @@
         return (
           `${move}; --sheet-fade: ${a.toFixed(3)}; ` +
           `background-color: color-mix(in srgb, var(--glass-raised) ${p}, transparent); ` +
-          `border-color: color-mix(in srgb, var(--glass-rim) ${p}, transparent); ` +
           `box-shadow: 0 8px 32px color-mix(in srgb, var(--glass-shadow-color) ${p}, transparent)`
         );
       },
@@ -339,7 +338,7 @@
     width: min(1000px, 100%);
     max-height: 100%;
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--border);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-modal);
     outline: none;

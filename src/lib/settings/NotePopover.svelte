@@ -134,7 +134,7 @@
     white-space: normal;
     text-align: left;
     background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-raised);
     user-select: text;

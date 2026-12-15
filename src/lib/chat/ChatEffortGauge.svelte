@@ -148,7 +148,7 @@
     flex-direction: column;
     align-items: stretch;
     min-width: 0;
-    min-height: 36px;
+    min-height: 30px;
     padding: 0;
     font: inherit;
     color: var(--fg-2);
@@ -170,13 +170,13 @@
   .mark {
     display: flex;
     align-items: center;
-    height: 20px;
+    height: 16px;
   }
 
   .seg {
     display: block;
     width: 100%;
-    height: 8px;
+    height: 6px;
     border-radius: 2px;
     background: var(--control-track);
     transition: background-color 120ms ease;
@@ -229,7 +229,9 @@
     background: color-mix(in srgb, var(--control-on-bg) 35%, transparent);
   }
 
+  /* 이름표는 칸보다 조금 넓게 — 좁은 메뉴(240)에서 "Medium" 이 잘린다. 양옆 "Low" · "High" 가 짧아 겹치지 않는다 */
   .tick {
+    margin: 0 -5px;
     overflow: hidden;
     font-size: 10px;
     line-height: 1.3;
@@ -239,6 +241,7 @@
   }
 
   .lv.def .tick {
+    margin: 0;
     text-align: left;
   }
 

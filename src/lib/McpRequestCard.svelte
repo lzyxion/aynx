@@ -261,11 +261,11 @@
     line-height: 1.5;
     color: var(--fg-1);
     background: var(--surface-raised-solid);
-    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line-strong));
+    border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
     border-radius: var(--radius-md);
   }
   .mcard.warnb {
-    border-color: color-mix(in srgb, var(--warn) 45%, var(--line-strong));
+    border-color: color-mix(in srgb, var(--warn) 30%, var(--line));
   }
 
   .headrow {

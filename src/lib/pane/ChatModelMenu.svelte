@@ -21,6 +21,7 @@
   import AiGlyph from "$lib/AiGlyph.svelte";
   import ChatEffortGauge from "$lib/chat/ChatEffortGauge.svelte";
   import { aiIconName } from "$lib/pane-icons";
+  import { foldedModels } from "$lib/model-order";
   import { effortName } from "$lib/chat/side-chat-controls.svelte";
   import type { TierView } from "$lib/side-chat-api";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -75,7 +76,13 @@
 
   const EDGE = 8;
   const labelId = `flip-models-${Math.random().toString(36).slice(2, 8)}`;
-  const anyChecked = $derived(models.some((m) => m.checked));
+  // 접는 규칙은 `foldedModels` — 고른 줄이 접힌 쪽에 있으면 펼친 채로 연다
+  const folded = $derived(foldedModels(cli, models.map((m) => m.value)));
+  const isMore = (m: ChatModelRow): boolean => folded.has(m.value);
+  const moreCount = $derived(models.filter(isMore).length);
+  let moreOpen = $state(untrack(() => models.some((m) => m.checked && isMore(m))));
+  const shown = $derived(moreOpen ? models : models.filter((m) => !isMore(m)));
+  const anyChecked = $derived(shown.some((m) => m.checked));
 
   let el = $state<HTMLElement | null>(null);
   let inputEl = $state<HTMLInputElement | null>(null);
@@ -178,7 +185,7 @@
     list[next].focus({ preventScroll: true });
   }
 
-  const MODEL_ROWS = "[data-flip-model], [data-flip-model-custom]";
+  const MODEL_ROWS = "[data-flip-model], [data-flip-model-more], [data-flip-model-custom]";
 
   function startCustom(): void {
     customText = models.find((m) => m.checked)?.value ?? "";
@@ -238,7 +245,7 @@
             onkeydown={(ev) => rove(ev, "[data-flip-cli]", ["ArrowLeft", "ArrowRight"], true)}
             onclick={() => oncli?.(x.id)}
           >
-            {#if logo}<AiGlyph name={logo} size={14} mono />{:else}<UiIcon name="ai" size={14} />{/if}
+            {#if logo}<AiGlyph name={logo} size={16} mono />{:else}<UiIcon name="ai" size={16} />{/if}
             <span class="seg-name">{x.name}</span>
           </button>
         {/each}
@@ -250,7 +257,7 @@
     <div class="label" id={labelId}>{t("app.chatDock.model.label")}</div>
     <!-- 넘치면 이 칸만 굴린다 — 상자를 굴리면 글래스 흐림 층이 밀린다 -->
     <div class="models" role="radiogroup" aria-labelledby={labelId}>
-      {#each models as m, i (m.value)}
+      {#each shown as m, i (m.value)}
         <button
           type="button"
           role="radio"
@@ -270,6 +277,22 @@
         </button>
         {#if m.locked}<p class="row-why" id="{labelId}-why-{i}" data-flip-model-locked={m.value}>{m.locked}</p>{/if}
       {/each}
+      {#if moreCount > 0}
+        <button
+          type="button"
+          class="row menu-row dim"
+          tabindex="-1"
+          aria-expanded={moreOpen}
+          data-flip-model-more
+          onkeydown={(ev) => rove(ev, MODEL_ROWS, ["ArrowUp", "ArrowDown"], false)}
+          onclick={() => (moreOpen = !moreOpen)}
+          ><span class="row-label">{moreOpen ? t("app.chatDock.model.less") : t("app.chatDock.model.more", { n: moreCount })}</span><span
+            class="more-chev"
+            class:open={moreOpen}
+            aria-hidden="true"><UiIcon name="chevron" size={12} /></span
+          ></button
+        >
+      {/if}
       {#if custom}
         {#if customOpen}
           <input
@@ -357,12 +380,12 @@
     position: fixed;
     z-index: 41;
     box-sizing: border-box;
-    width: min(288px, calc(100vw - 16px));
+    width: min(240px, calc(100vw - 16px));
     max-height: calc(100vh - 16px);
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: var(--space-2);
+    gap: 4px;
+    padding: 6px;
     overflow: hidden;
   }
 
@@ -392,24 +415,26 @@
     gap: 2px;
     padding: 3px;
     background: var(--m3-surface-container-low);
-    border-radius: 999px;
+    border-radius: 12px;
   }
 
+  /* 로고 위 · 이름 아래 두 줄 — 한 줄이면 메뉴 폭(240)에서 "Claude Code" · "Antigravity" 가 잘린다 */
   .seg {
     min-width: 0;
-    height: 30px;
+    height: 42px;
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 0 var(--space-2);
+    gap: 3px;
+    padding: 0 2px;
     font-family: var(--font-ui);
-    font-size: var(--t-xs);
+    font-size: 11px;
     font-weight: 500;
     color: var(--control-fg);
     background: transparent;
     border: none;
-    border-radius: 999px;
+    border-radius: 9px;
     cursor: pointer;
   }
 
@@ -429,6 +454,7 @@
   }
 
   .seg-name {
+    max-width: 100%;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -453,7 +479,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    height: 32px;
+    height: 28px;
   }
 
   .fm.touch .row,
@@ -486,6 +512,17 @@
     color: var(--fg-3);
   }
 
+  .more-chev {
+    display: inline-flex;
+    flex: none;
+    color: var(--fg-3);
+    transform: rotate(90deg);
+  }
+
+  .more-chev.open {
+    transform: rotate(-90deg);
+  }
+
   .check {
     display: inline-flex;
     flex: none;
@@ -515,7 +552,7 @@
   .custom {
     box-sizing: border-box;
     width: 100%;
-    height: 32px;
+    height: 28px;
     margin: 0;
   }
 

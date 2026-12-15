@@ -31,11 +31,13 @@
   } = $props();
 
   const EDGE = 8;
-  const MAX_W = 320;
+  const MAX_W = 280;
+  const MIN_W = 200;
   let el = $state<HTMLElement | null>(null);
   let left = $state(0);
   let top = $state(0);
-  let width = $state<number | null>(null);
+  /** 폭 상한 — 글 길이만큼만 차고 입력 상자보다 넓어지지 않는다 */
+  let maxW = $state<number | null>(null);
 
   const ICON: Readonly<Record<string, string>> = { default: "shield-check", readOnly: "shield-check", acceptEdits: "edit", plan: "list-checks", auto: "zap" };
 
@@ -49,8 +51,8 @@
     const r = trigger.getBoundingClientRect();
     // 오른쪽 끝을 입력 칸 상자(`ChatComposer` 의 `.wrap`)에 맞춘다 — 칩은 그 상자의 아랫줄 오른쪽(사이드 채팅 `ChatPermMenu` 와 같은 기준)
     const box = trigger.closest("[data-flip-composer] .wrap")?.getBoundingClientRect() ?? null;
-    if (box) width = Math.min(MAX_W, box.width, window.innerWidth - 2 * EDGE);
-    const w = box && width !== null ? width : node.offsetWidth;
+    if (box) maxW = Math.min(MAX_W, box.width, window.innerWidth - 2 * EDGE);
+    const w = node.offsetWidth;
     const h = node.offsetHeight;
     const end = box ? box.right : r.right;
     left = Math.max(EDGE, Math.min(end - w, window.innerWidth - EDGE - w));
@@ -126,13 +128,13 @@
   aria-label={t("pane.chatTile.mode.menu")}
   tabindex="-1"
   bind:this={el}
-  style="left:{left}px;top:{top}px{width !== null ? `;width:${width}px;min-width:0;max-width:none` : ''}"
+  style="left:{left}px;top:{top}px{maxW !== null ? `;max-width:${maxW}px;min-width:${Math.min(MIN_W, maxW)}px` : ''}"
   onkeydown={onKey}
   data-chat-tile-mode-menu={cli}
 >
   {#if view.foreign && view.current !== null}
     <div class="menu-row cmm-row foreign" role="menuitemradio" aria-checked="true" aria-disabled="true" data-chat-tile-mode-foreign={view.current}>
-      <span class="cmm-icon warn" aria-hidden="true"><UiIcon name="warning" size={14} /></span>
+      <span class="cmm-icon warn" aria-hidden="true"><UiIcon name="warning" size={12} /></span>
       <span class="cmm-text">
         <span class="cmm-word">{t("pane.chatTile.mode.foreign", { mode: cliModeWord(view.current) })}</span>
         <span class="cmm-desc">{t("pane.chatTile.mode.foreignNote")}</span>
@@ -144,7 +146,7 @@
   {#each view.choices as m (m)}
     {@const on = m === view.current}
     <button type="button" class="menu-row cmm-row" role="menuitemradio" aria-checked={on} data-chat-tile-mode={m} onclick={() => onpick(m)}>
-      <span class="cmm-icon" class:accent={m !== "default" && m !== "readOnly"} aria-hidden="true"><UiIcon name={ICON[m] ?? "shield-check"} size={14} /></span>
+      <span class="cmm-icon" class:accent={m !== "default" && m !== "readOnly"} aria-hidden="true"><UiIcon name={ICON[m] ?? "shield-check"} size={12} /></span>
       <span class="cmm-text">
         <span class="cmm-word">{cliModeWord(m)}</span>
         <span class="cmm-desc">{desc(m)}</span>
@@ -160,8 +162,8 @@
     z-index: 41;
     box-sizing: border-box;
     width: max-content;
-    min-width: 240px;
-    max-width: min(340px, calc(100vw - 16px));
+    min-width: 200px;
+    max-width: min(280px, calc(100vw - 16px));
   }
 
   .cmm-row {
@@ -169,9 +171,9 @@
     align-items: center;
     gap: var(--space-2);
     height: auto;
-    min-height: 40px;
-    padding-top: 5px;
-    padding-bottom: 5px;
+    min-height: 32px;
+    padding-top: 3px;
+    padding-bottom: 3px;
     white-space: normal;
   }
 
@@ -189,8 +191,8 @@
 
   .cmm-icon {
     flex: none;
-    width: 22px;
-    height: 22px;
+    width: 18px;
+    height: 18px;
     display: inline-flex;
     align-items: center;
     justify-content: center;

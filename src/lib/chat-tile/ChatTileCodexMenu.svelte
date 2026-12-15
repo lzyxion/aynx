@@ -36,7 +36,7 @@
 
   const EDGE = 8;
   const GAP = 4;
-  const MAX_W = 320;
+  const MAX_W = 280;
   const MIN_H = 120;
   let el = $state<HTMLElement | null>(null);
   let left = $state(0);
@@ -208,7 +208,7 @@
   <div class="cxm-label" id="{id}-perm">{t("pane.chatTile.codex.perm")}</div>
   {#if view.perm.foreign && view.perm.current !== null}
     <div class="menu-row cxm-row foreign" data-chat-tile-mode-foreign={view.perm.current}>
-      <span class="cxm-icon warn" aria-hidden="true"><UiIcon name="warning" size={14} /></span>
+      <span class="cxm-icon warn" aria-hidden="true"><UiIcon name="warning" size={12} /></span>
       <span class="cxm-text">
         <span class="cxm-word">{t("pane.chatTile.mode.foreign", { mode: codexPermWord(view.perm.current) })}</span>
         <span class="cxm-desc">{t("pane.chatTile.mode.foreignNote")}</span>
@@ -233,7 +233,7 @@
         data-chat-tile-mode={m}
         onclick={() => pickPerm(m)}
       >
-        <span class="cxm-icon" aria-hidden="true"><UiIcon name={ICON[m] ?? "shield-check"} size={14} /></span>
+        <span class="cxm-icon" aria-hidden="true"><UiIcon name={ICON[m] ?? "shield-check"} size={12} /></span>
         <span class="cxm-text">
           <span class="cxm-word">{codexPermWord(m)}</span>
           <span class="cxm-desc" id="{id}-d-{m}">
@@ -329,9 +329,9 @@
     gap: var(--space-2);
     width: 100%;
     height: auto;
-    min-height: 40px;
-    padding-top: 5px;
-    padding-bottom: 5px;
+    min-height: 32px;
+    padding-top: 3px;
+    padding-bottom: 3px;
     white-space: normal;
     text-align: left;
   }
@@ -351,8 +351,8 @@
 
   .cxm-icon {
     flex: none;
-    width: 22px;
-    height: 22px;
+    width: 18px;
+    height: 18px;
     display: inline-flex;
     align-items: center;
     justify-content: center;

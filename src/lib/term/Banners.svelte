@@ -96,7 +96,7 @@
 
 <!-- 막대는 터미널 위에 겹쳐(absolute) 뜬다 — 레이아웃을 밀면 cols/rows 가 흔들린다 -->
 {#if reconnect}
-  <div class="reco glass-raised" role="status">
+  <div class="reco glass-raised glass-rimmed" role="status">
     <div class="row">
       <span class="head">
         {tr("pane.banner.reconnect.head")}
@@ -132,7 +132,7 @@
 {/if}
 
 {#if deferred}
-  <div class="reco glass-raised" role="status">
+  <div class="reco glass-raised glass-rimmed" role="status">
     <div class="row">
       <span class="head">
         {#if deferred.connecting}
@@ -157,7 +157,7 @@
 {/if}
 
 {#if setupFail && !ended}
-  <div class="reco glass-raised setup-fail" role="status" data-setup-fail={setupFail.code}>
+  <div class="reco glass-raised glass-rimmed setup-fail" role="status" data-setup-fail={setupFail.code}>
     <div class="row">
       <span class="head">{tr("pane.setup.failed", { code: setupFail.code })}</span>
       <span class="why"></span>
@@ -191,7 +191,7 @@
 {#if wtPrep && !ended}
   {#if wtPrep.kind === "ask"}
     {@const ask = wtPrep}
-    <div class="reco glass-raised warn" role="status" data-worktree-prep="ask">
+    <div class="reco glass-raised glass-rimmed warn" role="status" data-worktree-prep="ask">
       <div class="row">
         <span class="head">{tr("pane.worktree.noCommit.head")}</span>
         <span class="why"></span>
@@ -215,7 +215,7 @@
     </div>
   {:else}
     {@const failed = wtPrep.kind === "failed" ? wtPrep.message : null}
-    <div class="reco glass-raised err" role="status" data-worktree-prep={wtPrep.kind}>
+    <div class="reco glass-raised glass-rimmed err" role="status" data-worktree-prep={wtPrep.kind}>
       <div class="row">
         <span class="head">{tr("pane.worktree.failed.head")}</span>
         <span class="why" title={failed ?? ""}
@@ -239,7 +239,7 @@
 {/if}
 
 {#if lost && !ended}
-  <div class="reco glass-raised warn lost" role="status" data-lost-notice={lost.bytes}>
+  <div class="reco glass-raised glass-rimmed warn lost" role="status" data-lost-notice={lost.bytes}>
     <div class="row">
       <span class="head">{lostNoticeText(lost, tr)}</span>
     </div>
@@ -249,7 +249,7 @@
 <!-- 두 버튼의 문구가 Enter · Ctrl+D 키를 그대로 말한다 — 죽은 타일에서만 도는 키라 안 적으면 아무도 못 찾는다. Enter = 첫 단추(`reconnectEnded`) -->
 {#if ended}
   {@const exited = ended.tmuxEnd === "exited"}
-  <div class="reco glass-raised" role="status" data-tmux-end={ended.tmuxEnd ?? null}>
+  <div class="reco glass-raised glass-rimmed" role="status" data-tmux-end={ended.tmuxEnd ?? null}>
     <div class="row">
       <span class="head">
         {#if ended.connecting}

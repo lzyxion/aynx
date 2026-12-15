@@ -51,7 +51,7 @@
     width: 380px;
     padding: var(--space-4);
     background: var(--glass-raised, var(--surface-raised-solid));
-    border: 1px solid var(--line);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface); /* 바깥 면(2026-10-25) */
     box-shadow: var(--shadow-raised);
     color: var(--fg-1);

@@ -775,19 +775,19 @@
     padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
     font-size: var(--t-xs);
     background: var(--surface-field);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
     border-radius: 10px;
     overflow-wrap: anywhere;
   }
 
   .banner.err {
     background: color-mix(in srgb, var(--err) 12%, var(--surface-field));
-    border-color: color-mix(in srgb, var(--err) 40%, var(--line-strong));
+    border-color: color-mix(in srgb, var(--err) 25%, var(--line));
   }
 
   .banner.policy {
     background: color-mix(in srgb, var(--warn) 10%, var(--surface-field));
-    border-color: color-mix(in srgb, var(--warn) 35%, var(--line-strong));
+    border-color: color-mix(in srgb, var(--warn) 20%, var(--line));
   }
 
   .ghost-pill {
@@ -797,7 +797,7 @@
     font-size: var(--t-xs);
     color: var(--fg-1);
     background: transparent;
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
     border-radius: 999px;
     cursor: pointer;
     white-space: nowrap;
@@ -830,7 +830,7 @@
     padding: var(--space-3);
     font-size: var(--t-sm);
     background: color-mix(in srgb, var(--warn) 12%, var(--surface-field));
-    border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line-strong));
+    border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
     border-radius: 12px;
   }
 
@@ -929,12 +929,12 @@
     padding: var(--space-3);
     font-size: var(--t-sm);
     background: var(--surface-field);
-    border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line-strong));
+    border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
     border-radius: 10px;
   }
 
   .perm.done {
-    border-color: var(--line-strong);
+    border-color: var(--line);
     opacity: 0.85;
   }
 
@@ -1011,7 +1011,7 @@
     padding: var(--space-3);
     font-size: var(--t-sm);
     background: var(--surface-field);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
     border-radius: 10px;
   }
 
@@ -1056,7 +1056,7 @@
     padding: var(--space-2) var(--space-3);
     font-size: var(--t-xs);
     background: var(--surface-field);
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
     border-radius: 10px;
   }
 

@@ -65,7 +65,7 @@
     max-width: calc(100vw - 32px);
     padding: var(--space-3);
     background: var(--glass-float, var(--surface-raised-solid));
-    border: 1px solid var(--line);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-raised);
   }
