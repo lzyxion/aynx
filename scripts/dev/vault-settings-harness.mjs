@@ -179,7 +179,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     agent_usage_scan: { files: 0, elapsedMs: 1, conversations: [] }, agent_usage_limits: [],
     agent_sessions_list: { groups: [], others: [], othersMore: false },
     term_theme_list: [], restore_done_sessions: { closed: 0, unclaimed: 0 }, git_worktree_list: [],
-    side_chats_load: { json: null, rev: 1 }, side_chat_list: [], agent_states_snapshot: [],
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [], agent_states_snapshot: [],
     audit_status: { state: 'off', written: 0, failed: 0 },
     mcp_status: { name: 'aynx-sessions-dev', running: true, url: 'http://127.0.0.1:43210/mcp' }, mcp_activity: null,
     'plugin:notification|is_permission_granted': true, 'plugin:path|resolve_directory': 'C:\\\\Users\\\\me',

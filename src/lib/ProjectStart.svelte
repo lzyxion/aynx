@@ -96,8 +96,6 @@
   import { rememberTarget } from "$lib/app/prompts.svelte.js";
   import { isRemoteConversation, remoteHere, remoteScopeChips } from "$lib/remote-conversations";
   import { isViewKey } from "$lib/transcript";
-  import { sideChatConvBadge } from "$lib/side-chat";
-  import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
   import { formatTokens, usageKey } from "$lib/agent-usage";
   import { chatOpenBlockKey, conversationCanFork, conversationCanRename, pathKey, resumeAutorunFor, shortenHome, type AgentConversation, type ChatOpenState } from "$lib/agent-sessions";
   import { isRemote, paneForWorktree, projectTail, type Project } from "$lib/projects";
@@ -1264,7 +1262,6 @@
             {@const key = keyOf(s)}
             {@const at = conversationOpen(s)}
             {@const meta = metaOf(s)}
-            {@const side = sideChatConvBadge(sideChatConvMarkOf(s.agent, s.id))}
             {@const album = albumOf(s)}
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <li
@@ -1304,8 +1301,7 @@
                       onsave={(name) => renameConversation(s, name)}
                       ondone={renameDone}
                     />{:else}<span class="title" class:fallback={s.titleSource === "fallback"}>{s.title}</span
-                    >{/if}{#if album?.mark}<ConvoAlbumMark mark={album.mark} />{/if}{#if side}<span class="pill side" data-pill="side-chat" title={t(side.title)}>{t(side.label)}</span
-                    >{/if}{#if at}<span
+                    >{/if}{#if album?.mark}<ConvoAlbumMark mark={album.mark} />{/if}{#if at}<span
                       class="pill open"
                       data-pill="open"
                       title={conversationOpenOtherWindow(s) ? t("board.convo.openOther.title") : undefined}
@@ -1924,10 +1920,6 @@
     flex: 0 0 auto;
   }
 
-  .pill.side {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-  }
 
   .warnq {
     min-width: 0;

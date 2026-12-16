@@ -15,6 +15,7 @@ export interface RoomMember {
   effort: string | null;
 }
 export type LinkedTileKind = "terminal" | "chat";
+export const ROOM_LINK_MAX = 8;
 export interface RoomTile {
   tileId: string;
   kind: LinkedTileKind;

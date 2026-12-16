@@ -12,19 +12,18 @@
 </script>
 
 <script lang="ts">
-  /**
-   * 채팅 타일과 사이드 채팅의 모델 메뉴. 고른 값을 적용하는 일은 부르는 쪽이 맡는다.
-   * 사이드 채팅은 `portal={false}` — 독(z-index 100) 밖으로 옮기면 독 뒤로 숨는다.
-   */
   import { untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import ChatEffortGauge from "$lib/chat/ChatEffortGauge.svelte";
   import { aiIconName } from "$lib/pane-icons";
-  import { foldedModels } from "$lib/model-order";
-  import { effortName } from "$lib/chat/side-chat-controls.svelte";
+  import { effortLabel, foldedModels } from "$lib/model-order";
   import type { TierView } from "$lib/side-chat-api";
   import { t } from "$lib/i18n/i18n.svelte.js";
+
+  function effortName(effort: string): string {
+    return effort ? effortLabel(effort) : t("app.chatDock.effort.default");
+  }
 
   let {
     cli,
@@ -33,13 +32,10 @@
     effort,
     defaultEffort = null,
     note = "",
-    warn = null,
     clis,
     tiers,
-    custom,
     trigger,
     touch = false,
-    portal: toBody = true,
     onmodel,
     oneffort,
     oncli,
@@ -54,17 +50,12 @@
     /** Default 고리에 덧붙일 CLI 기본 강도 낱말(채팅 타일) */
     defaultEffort?: string | null;
     note?: string;
-    /** 맨 위 경고 한 줄(사이드 채팅의 확인하지 않은 CLI 버전) */
-    warn?: string | null;
     /** 주면 맨 위에 CLI 줄 — ←→ 는 옮기기만 하고 고르지 않는다(바꾸면 프로세스를 다시 연다) */
     clis?: readonly { id: string; name: string }[];
     /** 주면 바닥에 Codex 속도 줄(구분선 아래) */
     tiers?: { rows: readonly TierView[]; current: TierView | null; thread: string | null };
-    /** 주면 모델 줄 끝에 [직접 입력…] — 이름 검사. Enter 가 `onmodel` 로 올린다 */
-    custom?: (name: string) => boolean;
     trigger: HTMLElement;
     touch?: boolean;
-    portal?: boolean;
     onmodel: (value: string) => void;
     oneffort: (level: string) => void;
     oncli?: (id: string) => void;
@@ -85,13 +76,8 @@
   const anyChecked = $derived(shown.some((m) => m.checked));
 
   let el = $state<HTMLElement | null>(null);
-  let inputEl = $state<HTMLInputElement | null>(null);
-  let customOpen = $state(false);
-  let customText = $state("");
-  const customOk = $derived(!!custom && custom(customText.trim()));
 
-  function portal(node: HTMLElement, on: boolean) {
-    if (!on) return;
+  function portal(node: HTMLElement) {
     document.body.appendChild(node);
     return { destroy: () => node.remove() };
   }
@@ -140,13 +126,6 @@
     };
   });
 
-  $effect(() => {
-    if (customOpen && inputEl) {
-      inputEl.focus({ preventScroll: true });
-      inputEl.select();
-    }
-  });
-
   function onKey(ev: KeyboardEvent): void {
     const node = el;
     if (!node) return;
@@ -185,31 +164,7 @@
     list[next].focus({ preventScroll: true });
   }
 
-  const MODEL_ROWS = "[data-flip-model], [data-flip-model-more], [data-flip-model-custom]";
-
-  function startCustom(): void {
-    customText = models.find((m) => m.checked)?.value ?? "";
-    customOpen = true;
-  }
-
-  function onCustomKey(ev: KeyboardEvent): void {
-    if (ev.isComposing) return;
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-      if (!customOk) return;
-      customOpen = false;
-      onmodel(customText.trim());
-      requestAnimationFrame(() => {
-        const cur = el?.querySelector<HTMLElement>('[data-flip-model][aria-checked="true"]');
-        (cur ?? el?.querySelector<HTMLElement>("[data-flip-model-custom]"))?.focus({ preventScroll: true });
-      });
-    } else if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation(); // 메뉴를 닫지 않는다 — 입력만 그만둔다
-      customOpen = false;
-      requestAnimationFrame(() => el?.querySelector<HTMLElement>("[data-flip-model-custom]")?.focus({ preventScroll: true }));
-    }
-  }
+  const MODEL_ROWS = "[data-flip-model], [data-flip-model-more]";
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -220,14 +175,11 @@
   aria-label={t("pane.flip.model.menu")}
   tabindex="-1"
   bind:this={el}
-  use:portal={toBody}
+  use:portal
   style="left:{left}px;top:{top}px"
   onkeydown={onKey}
   data-flip-model-menu={cli}
 >
-  {#if warn}
-    <p class="warn" role="note" data-flip-model-warn><UiIcon name="warning" size={14} /><span>{warn}</span></p>
-  {/if}
   {#if clis}
     <div class="cli-row" data-flip-cli-row>
       <div class="seg-group" role="radiogroup" aria-label={t("app.chatDock.cli.aria")} style:--seg-n={clis.length}>
@@ -290,33 +242,6 @@
             aria-hidden="true"><UiIcon name="chevron" size={12} /></span
           ></button
         >
-      {/if}
-      {#if custom}
-        {#if customOpen}
-          <input
-            class="custom menu-input"
-            bind:this={inputEl}
-            bind:value={customText}
-            aria-label={t("app.chatDock.chip.custom.aria")}
-            aria-invalid={!customOk}
-            title={customOk ? t("app.chatDock.chip.custom.aria") : t("app.chatDock.chip.custom.bad")}
-            placeholder={t("app.chatDock.cliDefault")}
-            spellcheck="false"
-            autocomplete="off"
-            data-flip-model-input
-            onkeydown={onCustomKey}
-            onblur={() => (customOpen = false)}
-          />
-        {:else}
-          <button
-            type="button"
-            class="row menu-row dim"
-            tabindex="-1"
-            data-flip-model-custom
-            onkeydown={(ev) => rove(ev, MODEL_ROWS, ["ArrowUp", "ArrowDown"], false)}
-            onclick={startCustom}><span class="row-label">{t("app.chatDock.chip.custom")}</span></button
-          >
-        {/if}
       {/if}
     </div>
     <hr class="menu-sep" />
@@ -385,22 +310,6 @@
     gap: 4px;
     padding: 6px;
     overflow: hidden;
-  }
-
-  .warn {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    margin: 0;
-    padding: var(--space-1) var(--space-2);
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-  }
-
-  .warn :global(svg) {
-    flex: none;
-    margin-top: 1px;
-    color: var(--warn);
   }
 
   .cli-row {
@@ -481,8 +390,7 @@
   }
 
   .fm.touch .row,
-  .fm.touch .seg,
-  .fm.touch .custom {
+  .fm.touch .seg {
     height: 44px;
   }
 
@@ -537,17 +445,6 @@
   .row[aria-disabled="true"] {
     color: var(--fg-3);
     cursor: default;
-  }
-
-  .custom {
-    box-sizing: border-box;
-    width: 100%;
-    height: 28px;
-    margin: 0;
-  }
-
-  .custom[aria-invalid="true"] {
-    border-color: var(--err);
   }
 
   .tiers {

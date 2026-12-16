@@ -117,28 +117,6 @@ node scripts/dev/render-web.mjs 520 out.png     # 폭 520 으로 렌더 → 시�
 측정 부분(`.start .card`)은 예시다 — 다른 화면이면 스크립트 안의 표현식을 바꾼다. 세션·설정을
 쓰는 화면은 invoke 가 거부되어 비거나 오류가 난다(그건 CDP 9222 로 실제 앱에서 본다).
 
-## side-chat-path-links-harness.mjs — 사이드 채팅의 파일 경로 링크
-
-`SideChatFace` 의 `pathLinks` → `app/panes` 의 `openPathFromChat`(2026-11-12). 사이드 채팅 명령 스텁
-(`remote-chat-dock-harness` 의 것 · 에이전트 말은 스냅숏의 `liveTurn`)에 파일 명령(`local_stat` · `local_read_text` · `local_home`)을 더했고, `side_chat_dir` 의
-답은 하네스가 풀 때까지 붙잡는다. 걸릴 것 / 안 걸릴 것(`[data-path-link]` · title = 풀린 경로 + `:줄`) · 채팅 폴더를 알기 전엔 절대 · `~/` 만 → 안 뒤엔 상대도 ·
-탭이 없을 때 클릭 → 새 탭에 문서 타일 · 지금 탭의 포커스 타일(셸) 곁에 문서 타일 · 줄 강조(.md · .ts · `#L12`) · `~/` 는 홈에 이어 stat ·
-원격 폰(400x844 · 거울로 탭 하나) 클릭 → 메인 PC 에 `openBeside` 요청 · 덮개 닫힘 · 콘솔 오류 0 을 판정한다. 원격 판은 안내 토스트가 덮개를 덮어 토스트를 숨긴다.
-원격 판(데스크톱 1280x860 · 폰)은 거울 흉내가 `mirror_request` 의 문서 요청을 받아 **메인 PC 처럼 새 id** 의 문서 타일을 거울에 더한다 — 원격 창의 줄이
-그 새 타일에 걸리는지(`app/panes` 의 `setLineOnOpened`)를 옆에 열기(`openBeside`) · 미리 보기 갈아 끼우기(`replaceTile`) · 이미 열린 같은 파일(요청 없음 ·
-거울의 실제 id) · 터미널 경로 링크(openPathFromTerminal)로 본다.
-⑧(2026-11-13) **사이드 채팅 알림 줄 → 그 채팅** — 스텁에 둘째 채팅(chat-b)을 두고 `notifySideChat` 으로 알린 뒤 [모두 읽음](`resolveFinishedBanners`)으로
-풀어(사이드 채팅 알림은 배너 저장소에 산다 — 지난 알림 줄 = 해결된 배너 기록) 런처 독 알림 칸의 줄(`[data-notify-side-chat]`)이 단추인지 · 누르면 런처 독이
-닫히고 chat-b 가 골라져 채팅 독(채팅 갈래)이 열리는지 · 지워진 채팅(목록에 없는 id 의 배너 — 곧바로 저절로 해결)의 줄은 독만 닫히는지 ·
-폰은 알림 덮개(`MobileAlerts`)의 같은 줄 → 그 채팅의 폰 덮개가 서는지를 본다.
-
-```bash
-node scripts/dev/run-harness.mjs side-chat-path-links-harness.mjs <outdir> --size 1280x860
-#   → scpl-before-dir.png · scpl-links.png · scpl-newtab.png · scpl-beside.png · scpl-remote-beside.png · scpl-remote-replace.png ·
-#     scpl-remote-term.png · scpl-phone-before.png · scpl-phone-after.png · scpl-notify-row.png · scpl-notify-open.png ·
-#     scpl-phone-notify-row.png · scpl-phone-notify-open.png
-```
-
 ## chat-tile-*-harness.mjs — 채팅 모양 AI 타일 (조각 · 공용 모듈 `chat-tile-kit.mjs` · 전체 `chat-tile-all.mjs`)
 
 (2026-11-27 — `chat-tile/ChatTileLeaf` · `ChatTileFace` · `ChatTilePermCard` · 독 · AI 고르기 상자의 모양 메뉴) 서버 없이 `chat_tile_*` 명령을 스텁이 답하고 사건은
@@ -152,7 +130,7 @@ Channel 로 민다(`__ctEmit`). 스텁 서버 표는 `sessionStorage` 에 남아
 
 | 조각 | 보는 것 |
 |---|---|
-| `basics` | 독 칸 · 모양 메뉴 · 여닫기 · 보내기 · 흐름 · 도구 줄 · 권한 카드 · [중지] · 모델/강도 · needs-terminal · 리로드 · 턴 중 닫기 물음 · 고르기 상자 · 머리줄(H) · 카드 대기 중 입력 칸(K) · 첨부 · 탭 점 · 배너 · 메신저 · 사이드 채팅 독 문구 |
+| `basics` | 독 칸 · 모양 메뉴 · 여닫기 · 보내기 · 흐름 · 도구 줄 · 권한 카드 · [중지] · 모델/강도 · needs-terminal · 리로드 · 턴 중 닫기 물음 · 고르기 상자 · 머리줄(H) · 카드 대기 중 입력 칸(K) · 첨부 · 탭 점 · 배너 · 메신저 |
 | `cards` | 권한 모드 칩 · 늘 허용 · 계획 · 질문 · 패치 카드(E1–E13) · Codex 두 축 · 카드 키(CK) · 턴이 끝난 뒤(F) · 마지막 고르기(LS) |
 | `remote` | 원격 창 · 폰 400 — 거울로 선 채팅 잎(명세 안 씀) · Codex 카드 · 키 띠 숨김 · 위 두 조각의 원격 몫 |
 | `slash` | `/` 메뉴 · 컨텍스트 사용량 · 압축(S1–S15) · 되감기(S16–S30) · 그 원격 창 · 폰 |
@@ -178,53 +156,9 @@ node scripts/dev/chat-tile-all.mjs <outdir> [--jobs 3] [--only cards,esc] [--tim
 #            steer-remote.png · steer-phone.png
 ```
 
-## side-chat-perm-mode-harness.mjs — 사이드 채팅 권한 모드(Ask · Auto)
-
-(2026-11-20 — 판 37 · `chat/ChatPermChip` · `chat/ChatPermMenu`) 스텁은 `side-chat-composer-harness.mjs` 그대로 + 사건 통로 쏘기 · 새 명령
-`side_chat_set_perm_mode` · `side_chat_forget_allow` · 스냅숏 `permMode` · `permAllow` · 옛 설정 칸 `side_chat_no_ask: true` 가 남은 외부 서버. 모드 칩 모양 · 자리
-(모델 키워드 바로 왼쪽 · 24px · Ask 중성 면 · Auto 강조색) · 카드 단추 셋([이 채팅에서 허용] = `decide{remember: true}` — 종류 글자 없음) · 칩 메뉴(라디오
-둘 · "이 채팅에서 허용한 것" · × = `forget_allow`) · 서버가 대신 답한 끝난 한 줄 · 독 320 · 설정 › MCP 에 '묻지 않기' 가 없음 · 원격 데스크톱 · 폰(44px)을 본다. 2026-12-01 두 면 맞추기: 카드의 판 = 채팅 타일 카드(`chat/ChatPermCardBody` — 머리 · 무엇을 줄 · 경로 · 색 diff) · ⑧ 카드 키 `Ctrl+1/2/3`(단추 순서 ·
-`Ctrl` 을 누르는 동안만 번호 · 독 밖 포커스 · 메뉴면 안 받음) · Esc(턴 중 = 정지 op 한 번 · 메뉴 먼저 · 턴 없으면 독 닫기) · 입력 칸 글 · D Codex 채팅(독 320 · 파일 변경 · 명령 · 안내 줄).
-2026-12-02 E Antigravity 채팅(그 스텁에만 `list_ai_clis` 에 agy): CLI 고르기 · 칩 · 메뉴 · 카드는 Claude · Codex 와 같다(메뉴 두 줄 · 카드 단추 셋 ·
-[이 채팅에서 허용] 뒤 허용 목록 '셸 명령' · Auto 고르기) · 명령 · 파일 편집 카드 · Auto 로 대신 답한 줄 · 고정 허용 줄(`by: fixed`) · `denied-by-policy` 알림 ·
-컨텍스트 풍선에 압축 · MCP 줄 없음 · 연결 칩 · 부르지 않은 op · 폰 카드.
-
-```bash
-node scripts/dev/run-harness.mjs side-chat-perm-mode-harness.mjs <outdir> --size 1280x860
-#   → perm-chip-manual.png · perm-card.png · perm-menu-allowed.png · perm-chip-auto.png · perm-auto-line.png · perm-320.png ·
-#     settings-mcp-list.png · settings-mcp-editor.png · remote-perm-menu.png · remote-perm-card.png · phone-perm-chip.png ·
-#     phone-perm-menu.png · phone-perm-card.png · perm-card-keys.png · perm-card-keys-light.png · codex-perm-320.png ·
-#     codex-perm-320-light.png · codex-perm-command-320.png · agy-cli-picker.png · agy-perm-menu.png · agy-perm-command.png ·
-#     agy-perm-menu-allowed.png · agy-perm-file.png · agy-perm-chip-auto.png · agy-policy-lines.png · agy-context.png ·
-#     agy-plus-menu.png · agy-phone-card.png
-```
-
-## side-chat-banner-harness.mjs — 사이드 채팅 알림 = AI 타일 알림 배너
-
-사이드 채팅 알림(끝남 · 권한 · 실패)이 오른쪽 위 토스트 대신 **AI 타일 알림 배너**로 서는지(2026-11-13 사용자 결정 · 목업 A안 — `app/side-chat-notify` →
-`app/agent-banners` 항목의 대상 `sideChatId`). 스텁은 `side-chat-path-links-harness` 의 사이드 채팅 명령(채팅 셋)에 통로 먹이기(`__scFeed` — `side_chat_subscribe`
-의 Channel) · 창 포커스 스텁(`window.__focus` + `focus`/`blur`) · OS 알림 스텁(`window.Notification` → `__os`)을 더했다.
-① 모양 — 로고 · 제목 "Claude Code · <채팅 제목>" · 채팅 칩 · 상태 점(끝남 `--ok` · 권한 `--accent` · 실패 `--err`) · 둘째 줄 · 단추 문구 · 권한 강조 테두리 ·
-사이드 채팅 토스트 없음 · 배지(수 · 강조색) · 일반 기록에 안 적힘 ② 진짜 사건 길(권한 사건 → 배너 · 다른 창이 답함 → 저절로 해결 · 오류 턴 끝 → 실패 · 새 턴 → 저절로 해결)
-③ `` Alt+` `` 차례(권한 먼저 → 최근) ④ [보기] → 그 채팅 + 해결 ⑤ 독에서 그 채팅을 고르면 해결 · 보고 있는 채팅은 알리지 않음 ⑥ 창이 뒤 → OS 알림 + 배너 →
-창이 앞에 서면 곧바로 해결 ⑦ 10초 뒤 알약 → 누르면 펼침 ⑧ 독 "새 알림" 줄 → 그 채팅 · 지난 알림 줄(`data-notify-side-chat`) → 그 채팅 ⑨ 지워진 채팅 → 저절로 해결 ⑩ 원격 폰(400x844) —
-배너 · [확인하러 가기] → 폰 채팅 덮개 ⑪ 콘솔 오류 0. 접힘을 실제로 기다려 약 1분.
-⑫(2026-11-13) **두 창 완료 확인 공유** — 같은 Edge 에 둘째 탭(`/json/new`)으로 원격 폰 창을 띄워 메인 PC 창과 나란히 둔다(두 탭 모두 `visibilityState` 를 보임으로
-스텁). 채팅 사건은 두 창에 같이 먹이고, 서버(op `side_chat_seen` → 방송 `side-chat-seen`)는 하네스가 흉내 낸다(두 창의 `__seenOut` 을 모아 두 창에 `__emit`).
-메인 PC 에서 그 채팅을 보면(턴 끝 뒤 입력) 폰의 끝남 배너가 풀리고 · 폰 덮개로 보면 메인 PC 의 실패 배너가 풀리고 · 앞 턴 번호 · 다른 세대의 확인은 버리고 ·
-권한 물음은 확인으로 풀리지 않는지를 본다.
-⑬(2026-12-06) **턴이 끝난 뒤 붙은 창** — 두 창을 새로 고쳐 스냅숏으로만 붙인 뒤, 폰은 덮개로 보자마자 · 메인 PC 는 독을 열고 입력한 뒤 `side_chat_seen` 을
-스냅숏 세대 · 번호로 한 번 보내는지, 돌고 있는 스냅숏(스텁의 `sessionStorage` `scb-running`)이면 보내지 않는지, 스냅숏으로는 배너가 서지 않는지를 본다.
-
-```bash
-node scripts/dev/run-harness.mjs side-chat-banner-harness.mjs <outdir> --size 1280x860
-#   → scb-three.png · scb-pill.png · scb-alerts.png · scb-phone.png · scb-phone-open.png · scb-two-remote-cleared.png · scb-two-home-cleared.png
-```
-
 ## doc-head-narrow-harness.mjs — 좁은 문서 타일 머리줄의 [저장] · [새 문서…]
 
-`PaneTools.keepBar`(2026-11-15 — `pane/PaneHeader` 의 `keep-tools` · `DocToolbar` 의 머리줄 안 `container-type: normal`). 스텁은
-`msg-actions-harness` 를 줄인 것(가짜 로컬 세션 · 파일은 `window.__files` 표 — 디스크에 쓰지 않는다). 긴 이름의 로컬 문서를 편집 상태로 연다.
+`PaneTools.keepBar`(2026-11-15 — `pane/PaneHeader` 의 `keep-tools` · `DocToolbar` 의 머리줄 안 `container-type: normal`). 스텁(가짜 로컬 세션 · 파일은 `window.__files` 표 — 디스크에 쓰지 않는다). 긴 이름의 로컬 문서를 편집 상태로 연다.
 
 ```bash
 node scripts/dev/run-harness.mjs doc-head-narrow-harness.mjs <outdir> --size 1280x860
@@ -378,27 +312,11 @@ node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400
   브라우저 타일에는 시작 화면이 없다
 - 판마다(메인 PC · 원격 · 폰) 콘솔 오류 · 예외 · Svelte 경고 0 — `binding_property_non_reactive` 는 query-edit 처럼 수만 찍는다.
 
-## msg-actions-harness.mjs — 대화의 말 복사 (사이드 채팅)
-
-`TranscriptBody` 의 `copyable`(2026-11-14 — 목업 F1 · `transcript.ts` 의 `agentTurnCopies`). 스텁은 `code-to-term-chat-harness` 를 줄인 것이고,
-사이드 채팅은 기록이 있는 채팅(`links.claude` · 턴이 돌지 않음)으로 뜬다. 대화 글은 턴 1 = 글 · 도구 · 글(제목 + 코드 울타리), 턴 2 = 글 하나.
-클립보드는 진짜 `writeText` 를 부르되 쓴 글을 `window.__clip` 에 적는다. 판 셋 — 로컬 사이드 채팅 · 원격 데스크톱 · 원격 폰(400x844 · 터치).
-
-```bash
-node scripts/dev/run-harness.mjs msg-actions-harness.mjs <outdir> --size 1280x860
-```
-
-- ① 사람 말풍선마다 [복사] — 호버 전 숨김(자리는 22px 늘 있음) · 호버에 보임 · 말풍선 바로 아래 · 오른쪽 끝 ② 클립보드 = 말풍선 글 · 토스트 "복사했습니다"
-- ③ 에이전트 [복사]는 턴마다 하나(그 턴 마지막 에이전트 줄 안 · 왼쪽 끝) ④ 턴 글 = 글 조각만 빈 줄로(도구 출력 없음 · 울타리 그대로)
-- ⑤ 말풍선 포커스 → Tab = 그 [복사] ⑥ 진행 중 턴(사이드 채팅 통로의 지금 턴)엔 에이전트 [복사] 없음 · 첨부 칩 있는 사람 말의 [복사] = 글만
-- ⑦ 폰 — 말풍선을 누르면 보이고 다른 곳을 누르면 숨음 · 눌러 복사 ⑧ 콘솔 오류 0
-- ⑨ 에이전트 답 아래 단추는 [복사] 하나뿐(2026-11-15 사용자 결정 — 옛 [문서로 내보내기]를 걷음) — 사이드 채팅 · 원격 데스크톱 · 폰
-
 ## code-to-term-chat-harness.mjs — 코드 블록 [터미널에 넣기] (사이드 채팅)
 
 사이드 채팅에서 코드 블록을 셸로 보내는 경로를 로컬과 원격 데스크톱·폰에서 확인한다. 셸 스텁은 OSC 133 프롬프트를 내고 괄호 붙여넣기를 켠다. 원격에서 새 탭을 요청하면 메인 PC처럼 새 셸을 거울에 더한다.
 
-- ① 셸 블록(bash · powershell · 언어 없음)에만 [터미널에 넣기], ts 는 [복사]만 · 자라는 꼬리의 닫힌 블록엔 단추 · 닫히지 않은 울타리엔 띠 · 단추 없음
+- ① 셸 블록(bash · powershell · 언어 없음)에만 [터미널에 넣기], ts 는 [복사]만
 - ② 셸 하나 → 상자 없이 바로 넣기: `write_session`(출처 `paste`) 바이트 = `codeForTerm`(주석 · 빈 줄 빠짐) 을 괄호 붙여넣기로 감싼 것 · 밖에 `\r` 없음 · 받는 셸로 포커스(xterm 입력 칸)
 - ③ 셸 둘 → 고르기 상자(사이드 채팅 "새 탭에 터미널 열기") · 줄 고르기 → 그 셸 · Esc → 닫힘 · 포커스 = 누른 단추
 - ④ 셸 없음 → 새 탭에 셸 · 준비 뒤 넣기
@@ -945,19 +863,6 @@ PAGE_PORT=1441 node scripts/dev/run-history-harness.mjs <outdir> 9273
   휴대폰 '뒤로'(`history.back`) = 닫기 · 시트의 작업안 줄 → 덮개 · 부른 타일이 없는 작업안은 폰에도 카드가 없다 · ⑥ 원격 데스크톱 폭 — 주 창과 같은 채팅 독의 작업안 갈래(덮는 판 없음 —
   2026-11-13) · ⑦ 예외 0(`stub:` 거절 제외)
 
-## remote-chat-dock-harness.mjs — 원격 웹 창의 사이드 채팅 (2026-11-01)
-
-처음부터 원격 창 흉내(`window.__AYNX_REMOTE__`)로 뜬다. 사이드 채팅 명령은 스텁(채팅 하나 · 턴이 돌고 권한 카드 하나 대기 · 통로
-`side_chat_subscribe` 의 Channel id 로 사건을 손으로 흘린다). 러너로만 돌린다(개발 앱 · 1420 포트를 쓰지 않는다):
-`node scripts/dev/run-harness.mjs remote-chat-dock-harness.mjs <outdir> --size 1400x900` → `remote-dock.png` · `phone-chat.png`.
-
-- ① 원격 데스크톱 폭 — 채팅 독 마운트 · `toggleChatDock` 으로 열림 · 독 안 작업안 몸통 숨음 · ▾ 점 = 권한 · 권한 카드
-- ② 독의 작업안 칸 → 독의 작업안 갈래(주 창과 같다 · 덮는 판 없음 — 2026-11-13)
-- ③ 다른 창이 먼저 답한 카드(`[unknown-request]`) — 오류 줄 · 대괄호 낱말 없이 삼키고 다시 맞춘다
-- ④ 다른 창이 보낸 사람 글(`userAccepted{text}`) — 곧바로 말풍선
-- ⑤ 원격 폰(390x844) — 독 없음 · 위 띠 말풍선(점 = 권한) → 전체 화면 덮개 · 포커스 = 뒤로 단추 · `enterkeyhint="enter"` · 그림 고르기 ·
-  Enter = 줄바꿈(`side_chat_send` 없음) · 휴대폰 '뒤로' = 닫기 · 시트의 설정 줄 → 폰 설정 · ⑥ 예외 0
-
 ## projects-harness.mjs — 프로젝트 (프로젝트 독 · 여는 길 · 팔레트 · 폼 · 워크트리)
 
 `host-history-harness.mjs` 의 사본 — 스텁 표와 시나리오만 다르다
@@ -1070,14 +975,13 @@ node scripts/dev/run-harness.mjs phone-tiles-harness.mjs <outdir> --size 390x844
 ## share-inbox-harness.mjs — 공유 받기(원격 창 · Android 앱의 이음매 스텁)
 
 `__AYNX_DEVICE__.share` 를 스텁으로 걸고(`window.__share(q, files)` · 늦게 답하는 peek `__peekDelay` · 읽기 지연 `__shareDelay` · 옛 sid 읽기는 reject)
-거울은 채팅 타일 · 터미널 AI 타일(괄호 붙여넣기 켬) · 셸 타일(꺼짐). ① 글 → 채팅 타일 입력 칸(전송 0) ② 글 + 그림 → 사이드 채팅 · 진행 표시 ·
-잘림 · 뺀 파일 ③ 시청자를 떼어 둔 AI 타일에 여러 줄 = 괄호 붙여넣기 하나 ④ 괄호 붙여넣기 꺼진 셸 + 여러 줄 = 거절 · 쓴 바이트 0 ⑤ 파일이면 셸 없음
+거울은 채팅 타일 · 터미널 AI 타일(괄호 붙여넣기 켬) · 셸 타일(꺼짐). ① 글 → 채팅 타일 입력 칸(전송 0) ② 글 + 그림 → 대화방 제외 · 글만 공유 → 대화방 입력 칸(전송 0) ③ 시청자를 떼어 둔 AI 타일에 여러 줄 = 괄호 붙여넣기 하나 ④ 괄호 붙여넣기 꺼진 셸 + 여러 줄 = 거절 · 쓴 바이트 0 ⑤ 파일이면 셸 없음
 ⑥ 가림막 ⑦ [버리기] ⑧ '뒤로' = 버리기 ⑨ 이음매 없음 ⑩ 넓은 창 · 밝은 테마 ⑪ 늦은 peek · 떠 있는 중 새 공유 ⑫ 읽는 중 새 공유 ⑬ 이벤트 없이 부팅 때 대기.
 측정(화면 안 · 가로 넘침 · 44px) · 판마다 예외 0.
 
 ```bash
 node scripts/dev/run-harness.mjs share-inbox-harness.mjs <outdir> --size 400x844
-# <outdir>/share-web-text.png · share-web-files.png · share-web-progress.png · share-web-fail.png · share-web-wide.png · share-web-light.png
+# <outdir>/share-web-text.png · share-web-files.png · share-web-fail.png · share-web-wide.png · share-web-light.png
 ```
 
 ## toast-position-harness.mjs — 토스트 자리

@@ -72,7 +72,7 @@ English · [한국어](features.ko.md)
 - Chat tiles also run Claude Code and Codex on SSH hosts. The turn keeps running on the host when the connection drops or the app quits, and the tile picks it up when it reconnects or you open the chat again. Aynx MCP tools work there too.
 - Antigravity (`agy`) as a third agent on this PC (experimental): terminal tiles, chat tiles, side chat, past conversations list, and usage/limits view. Not in orchestration or on remote hosts.
 - Chat tiles show permission requests and questions as cards. In terminal tiles, answer in the CLI or use a configured messenger bridge for supported permission requests.
-- Side chat dock with session chips, image attachments, source chips and a per-chat permission mode (Manual · Auto), on the desktop and in remote windows.
+- Side chat rooms with AI characters on desktop and in remote windows. Rooms can read open local tiles and linked SSH terminals with host read permission. Each room can inherit the default permission mode or use Ask or Auto. Terminal questions and shared text appear as drafts for you to send.
 - Attach files from a file tile to an AI tile; per-agent extra arguments; per-project setup scripts that run before the agent starts.
 - Claude Code or Codex typed in a local PowerShell or Git Bash tile gets the same integration as an AI tile (shell integration on).
 - Edit global and project agent instruction files (`CLAUDE.md`, `AGENTS.md`) directly, and save reusable templates to apply to other global or project files.

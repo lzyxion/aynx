@@ -28,7 +28,7 @@
    *   목표 띠의 [멈춤] [다시] [지우기]도 누른 그 한 번뿐 · MCP 상태는 풍선을 열 때 · [새로 고침] 때만 CLI 에 묻는다(열린 동안 스스로 묻지 않는다).
    * - 카드 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
    * - `[+]` 는 메뉴 없이 파일 고르기 · MCP 풍선은 맥락 풍선의 MCP 줄 · `/mcp` 로만 연다.
-   * - 입력 칸 아랫줄은 왼쪽 = 보여 주는 것(`[+]` · 백그라운드), 오른쪽 = 고르는 것(권한 모드 · 모델) + 보내기 — 사이드 채팅과 같은 자리.
+   * - 입력 칸 아랫줄은 왼쪽 = 보여 주는 것(`[+]` · 백그라운드), 오른쪽 = 고르는 것(권한 모드 · 모델) + 보내기.
    *   맥락 · 속도는 상자 윗변의 게이지와 새긴 글(`ChatComposer` 의 `edge` · `gauge`)이다.
    * - Esc 는 고정 키 — 열린 층이 먼저 받고, 턴 · 카드 대기 중에는 쓰던 글을 남기고 정지한다. 쉬는 중에는 한 번에 글만 지우고 빈 칸에서 두 번 누르면 되감기를 연다.
    *   카드 답의 고정 키(`Ctrl+숫자` · `Ctrl+Enter`)는 가장 최근 대기 카드 하나(`keyCard`)가 면에 직접 걸어 받는다 — 같은 층에 비켜 선다.
@@ -165,8 +165,8 @@
   import { remoteConversations } from "$lib/app/remote-conversations.svelte.js";
   import { runSummaries } from "$lib/app/orch-pulse.svelte.js";
   import { albumNameOfConv } from "$lib/orchestration/convo-albums";
-  import { loadCodexModels, type CodexModels } from "$lib/app/side-chats.svelte.js";
-  import { sideChatEffortChoices, sideChatModelChoices } from "$lib/side-chat";
+  import { loadCodexModels, type CodexModels } from "$lib/chat/codex-models";
+  import { sideChatEffortChoices, sideChatModelChoices } from "$lib/chat/model-choices";
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
   import { cliListsFor } from "$lib/app/chat-tile-seen";
   import { modelEffortLabel, modelLabel, orderModelsOf } from "$lib/model-order";
@@ -269,7 +269,7 @@
     return { ...page, items };
   }
 
-  // 사람 말에 실린 그림 — 기록에서 다시 그린다(사이드 채팅과 같은 캐시 · 같은 명령)
+  // 사람 말에 실린 그림 — 기록에서 다시 그린다
   const picCache = new ConvImageCache();
   onDestroy(() => picCache.dispose());
   function fetchPicture(p: TranscriptPicture): Promise<ArrayBuffer> {
@@ -294,7 +294,7 @@
     },
   };
 
-  // 답 속 그림(`![](경로)`) — 사이드 채팅과 같은 캐시 · 같은 명령. 상대 경로는 타일 폴더 기준(폴더를 모르면 절대 경로만)
+  // 답 속 그림(`![](경로)`) — 상대 경로는 타일 폴더 기준(폴더를 모르면 절대 경로만)
   const imageCache = new DocImageCache();
   onDestroy(() => imageCache.dispose());
   const images = {
@@ -457,7 +457,7 @@
     for (const pics of Object.values(untrack(() => sentPics))) revokeSentPics(pics);
   });
 
-  // 놓기는 타일 캔버스가 받아 `app/transfer` 가 같은 길(`app/chat-tile-attach`)로 넣는다 — 입력 칸에는 `ondropdata` 를 주지 않는다
+  // 놓기는 타일 캔버스가 받아 `app/transfer` 가 같은 길(`app/chat-tile-attach`)로 넣는다
   function attachFiles(files: File[]): void {
     void attachChatTileFiles(attachKey, files);
   }
@@ -565,7 +565,7 @@
   // ── 모델 · 강도 ──
 
   const isCodex = $derived(target.cli === "codex");
-  // 사람이 고른 값 — CLI 가 알린 실효 이름이 아니다(사이드 채팅 칩과 같다)
+  // 사람이 고른 값 — CLI 가 알린 실효 이름이 아니다
   const model = $derived(live?.pick ?? target.model);
   const effort = $derived(st?.effort ?? (target.effort || ""));
   let codexList = $state<CodexModels | null>(null);
@@ -956,7 +956,7 @@
     if (el.closest("input, textarea, [contenteditable], button:not([data-href])")) return;
     const linkEl = el.closest<HTMLElement>("[data-href], [data-path-link]");
     // 폰의 손가락 길게 누르기는 브라우저가 글을 고른다 — 브라우저 띠를 막고 앱 띠가 선다. 링크 위에서만 선택을 풀고 링크 줄만 연다
-    // (사이드 채팅 · 문서 타일과 같다). 폰이 아닌 터치 화면은 브라우저 것 그대로다(앱 띠가 없다).
+    // (문서 타일과 같다). 폰이 아닌 터치 화면은 브라우저 것 그대로다(앱 띠가 없다).
     const touch = textSel.byTouch(ev);
     if (touch && !phone) return;
     if (touch) ev.preventDefault();

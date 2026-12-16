@@ -360,9 +360,6 @@ await clearToasts();
 await ev(`(async () => (await ${chatDockMod}).openChatDockAt('chat'))()`);
 await sleep(400);
 await finish(plan({ operationId: "op-agents", title: "채팅 갈래에서", targets: ["s1"] }), { s1: res("succeeded") });
-// 채팅 갈래는 새 채팅을 열려다 스텁에 막혀("새 채팅을 열지 못했습니다: … side_chat_dir") 한 줄 토스트를 하나 더 띄운다 —
-// 스텁 몫이라 실행 결과 토스트(두 줄 몸 = 머리가 있다)만 센다. `side_chat_dir` 을 스텁에 넣으면 채팅 면이 다음 명령을
-// 기다리며 페이지가 멈췄다(2026-11-21).
 check("⑩ 채팅 갈래 → 토스트가 뜬다", (await readToasts()).filter((t) => t.head !== null).map((t) => t.head), ["채팅 갈래에서"]);
 await ev(`(async () => (await ${chatDockMod}).closeChatDock(false))()`);
 await sleep(400);

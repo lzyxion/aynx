@@ -2,7 +2,7 @@
  * 에이전트 알림 배너의 규칙 — 순수 모듈(룬 · DOM · Tauri 없음 — vitest 로 그대로 돈다). 상태 · 타이머는 `app/agent-banners.svelte.ts`.
  *
  * - 턴 끝 · 권한 물음은 사람이 답할 때까지 에이전트가 노는 부름이라 토스트처럼 사라지지 않고 해결될 때까지 남는다.
- * - 대상(타일 하나 또는 사이드 채팅 하나)마다 항목 하나 — 새 알림은 그 항목을 바꿔 맨 위로 올린다.
+ * - 대상(타일 하나 또는 대화방 하나)마다 항목 하나 — 새 알림은 그 항목을 바꿔 맨 위로 올린다.
  * - × 는 해결이 아니다 — 배너에서만 비키고 배지 · 센터에는 남는다.
  * - `bornFocused`: 포커스된 타일에서 선 항목은 방문으로 풀면 서자마자 풀린다 — 포커스가 다른 타일로 떠날 때까지 방문 해결을
  *   건너뛰고, 접힘 시계도 사람이 돌아올(첫 입력) 때까지 멈춘다. 채팅은 보는 중이면 알리지 않으므로 이 표식이 없다.
@@ -11,7 +11,7 @@
 import type { AlertGroup } from "$lib/dock-alert-groups";
 
 /**
- * `stop` · `permission` 은 `$lib/agent-notify` 의 `AgentNotifyKind` 와 같은 값 · `failed` 는 사이드 채팅에만 ·
+ * `stop` · `permission` 은 `$lib/agent-notify` 의 `AgentNotifyKind` 와 같은 값 · `failed` 는 대화방에만 ·
  * `plan` 은 타일이 낸 작업안의 승인 대기(`app/plan-tiles`) — 훅 신호가 풀지 않고 대기가 끝나야(또는 방문 · 누름) 풀린다.
  */
 export type BannerKind = "stop" | "permission" | "failed" | "plan";
@@ -21,17 +21,17 @@ export function bannerAwaits(kind: BannerKind): boolean {
   return kind === "permission" || kind === "plan";
 }
 
-export type BannerWhere = { paneId: string; sideChatId?: undefined } | { sideChatId: string; paneId?: undefined };
+export type BannerWhere = { paneId: string; roomId?: undefined } | { roomId: string; paneId?: undefined };
 
-/** 문자열은 타일의 `paneId`(옛 부름 그대로), `{ sideChatId }` 는 사이드 채팅 */
-export type BannerTarget = string | { sideChatId: string };
+/** 문자열은 타일의 `paneId`(옛 부름 그대로), `{ roomId }` 는 대화방 */
+export type BannerTarget = string | { roomId: string };
 
 export function bannerAt(b: BannerWhere, target: BannerTarget): boolean {
-  return typeof target === "string" ? b.paneId === target : b.sideChatId === target.sideChatId;
+  return typeof target === "string" ? b.paneId === target : b.roomId === target.roomId;
 }
 
 function sameTarget(a: BannerWhere, b: BannerWhere): boolean {
-  return a.paneId !== undefined ? b.paneId === a.paneId : b.sideChatId === a.sideChatId;
+  return a.paneId !== undefined ? b.paneId === a.paneId : b.roomId === a.roomId;
 }
 
 export type BannerResolution = "checked" | "auto";
@@ -91,7 +91,7 @@ export const EMPTY_BANNERS: BannerState = { active: [], resolved: [] };
 
 export function addBanner(state: BannerState, input: BannerInput, id: number, now: number): BannerState {
   const old = state.active.find((b) => sameTarget(b, input));
-  const where: BannerWhere = input.paneId !== undefined ? { paneId: input.paneId } : { sideChatId: input.sideChatId };
+  const where: BannerWhere = input.paneId !== undefined ? { paneId: input.paneId } : { roomId: input.roomId };
   const item: BannerItem = {
     id: old?.id ?? id,
     ...where,

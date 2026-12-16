@@ -334,26 +334,10 @@ describe("menuItemsFor — 구분선", () => {
       expect(flyoutOf("chat", "convo", ctx)).toEqual(["folder-conversations"]);
       expect(itemOf("chat", "folder-conversations", ctx)).toEqual(itemOf("local", "folder-conversations", ctx));
     }
-    // 사이드 채팅 · 오케스트레이션 이어 가기는 로컬 터미널 타일의 것 — 채팅 타일에는 오지 않는다
-    expect(flyoutOf("chat", "convo", { ...hint, sideChatFork: true, albumHandoff: true })).toEqual(["folder-conversations"]);
+    // 스웜으로 맡기기는 로컬 터미널 타일의 것 — 채팅 타일에는 오지 않는다
+    expect(flyoutOf("chat", "convo", { ...hint, albumHandoff: true })).toEqual(["folder-conversations"]);
     const g = menuItemsFor("chat", hint, ko).find((r) => rowId(r) === "convo") as PaneMenuGroup;
     expect([g.label, g.icon, g.separator]).toEqual(["대화", "conversations", true]);
-  });
-
-  it("사이드 채팅에서 이어 가기(사이드 채팅 v2 6단계) — 로컬 타일 · 부르는 쪽이 대화를 안다고 할 때만 · '대화 ▸' 의 지난 대화 바로 아래 · 두 메뉴 모두", () => {
-    expect(itemOf("local", "continue-side-chat"), "대화를 모른다").toBeUndefined();
-    const on = { ...off, sideChatFork: true };
-    expect(flyoutOf("local", "convo", on)).toEqual(["folder-conversations", "continue-side-chat"]);
-    for (const kind of ["ssh", "localfs", "doc", "query"] as const) {
-      expect(itemOf(kind, "continue-side-chat", on), kind).toBeUndefined();
-    }
-    const item = itemOf("local", "continue-side-chat", on);
-    expect(item?.label).toBe("사이드 채팅에서 이어 가기");
-    expect(item?.title).toBe(ko("pane.menu.continueSideChat.title"));
-    expect(item?.separator).toBeUndefined();
-    expect(UI_ICONS).toHaveProperty(item?.icon ?? "");
-    expect(terminalMenuItems("local", { ...bare, sideChatFork: true }, ko).map(rowId)).toContain("convo");
-    expect(flatten(menuItemsFor("local", on, en)).find((i) => i.action === "continue-side-chat")?.label).toBe("Continue in side chat");
   });
 
   it("'대화 ▸' — 지난 대화 하나뿐이어도 묶는다(일반 터미널 · 원격 타일) · 자리는 선을 인 한 줄 · 안의 지난 대화는 단축키 글자 유지", () => {
@@ -361,9 +345,7 @@ describe("menuItemsFor — 구분선", () => {
     for (const [kind, ctx] of [
       ["local", hint],
       ["ssh", hint],
-      ["local", { ...hint, sideChatFork: true }],
       ["local", { ...hint, albumHandoff: true }],
-      ["local", { ...hint, sideChatFork: true, albumHandoff: true }],
     ] as const) {
       const rows = menuItemsFor(kind, ctx, ko);
       expect(rows.map(rowId), kind).not.toContain("folder-conversations");
@@ -374,14 +356,13 @@ describe("menuItemsFor — 구분선", () => {
       expect(g.children[0]).toMatchObject({ action: "folder-conversations", hint: "Ctrl+Shift+Y" });
     }
     expect(flyoutOf("local", "convo", hint)).toEqual(["folder-conversations"]);
-    expect(flyoutOf("ssh", "convo", { ...hint, sideChatFork: true, albumHandoff: true })).toEqual(["folder-conversations"]);
-    expect(flyoutOf("local", "convo", { ...hint, sideChatFork: true, albumHandoff: true })).toEqual([
+    expect(flyoutOf("ssh", "convo", { ...hint, albumHandoff: true })).toEqual(["folder-conversations"]);
+    expect(flyoutOf("local", "convo", { ...hint, albumHandoff: true })).toEqual([
       "folder-conversations",
-      "continue-side-chat",
       "album-handoff",
     ]);
     // 세션이 없는 타일(채팅 타일 말고)에는 묶음째 없다
-    for (const kind of ["localfs", "sftp", "doc", "query"] as const) expect(actionsOf(kind, { ...hint, sideChatFork: true }), kind).not.toContain("convo");
+    for (const kind of ["localfs", "sftp", "doc", "query"] as const) expect(actionsOf(kind, hint), kind).not.toContain("convo");
     expect(menuItemsFor("local", off, en).filter(isGroup).find((x) => x.flyout === "convo")?.label).toBe("Conversations");
   });
 
@@ -1180,12 +1161,10 @@ describe("오케스트레이션 탭(2026-10-29 — 노트 D11 · 0-3 Q1=B)", () 
     const item = flatten(on).find((i) => i.action === "album-handoff") as PaneMenuItem;
     expect(item.label).toBe("스웜으로 맡기기");
     expect(flatten(menuItemsFor("local", { ...off, albumHandoff: true }, en)).find((i) => i.action === "album-handoff")?.label).toBe("Hand off to a swarm");
-    // 채팅 모양으로 바꾸고 `/swarm ` 을 채운다 — 사이드 채팅 이어 가기와 같은 무리에 나란히.
+    // 채팅 모양으로 바꾸고 `/swarm ` 을 채운다.
     expect(item.title).toBe(ko("pane.menu.albumHandoff.title"));
     expect(item.title).toContain("/swarm");
     expect(flatten(on).some((i) => (i.action as string) === "continue-orchestration")).toBe(false);
-    const both = flyoutOf("local", "convo", { ...off, albumHandoff: true, sideChatFork: true }) ?? [];
-    expect(both.indexOf("album-handoff")).toBe(both.indexOf("continue-side-chat") + 1);
     expect(UI_ICONS).toHaveProperty(item.icon!);
     expect(itemOf("local", "album-handoff")).toBeUndefined();
     expect(itemOf("ssh", "album-handoff", { ...off, albumHandoff: true })).toBeUndefined();

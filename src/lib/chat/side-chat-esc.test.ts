@@ -7,8 +7,6 @@ const ESC = { key: "Escape", code: "Escape", ctrlKey: false, altKey: false, shif
 const s = (over: Partial<DockEscState> = {}): DockEscState => ({
   now: 10_000,
   composeEndAt: null,
-  listOpen: false,
-  inner: false,
   running: false,
   appLayer: false,
   stopAt: null,
@@ -25,12 +23,6 @@ describe("chatDockEsc", () => {
   it("턴이 돌면 정지 — 고정이어도 · 독은 닫지 않는다", () => {
     expect(chatDockEsc(ESC, s({ running: true }))).toBe("stop");
     expect(chatDockEsc(ESC, s({ running: true, pinned: true }))).toBe("stop");
-  });
-
-  it("목록 · 면의 메뉴가 먼저 — 턴이 돌아도", () => {
-    expect(chatDockEsc(ESC, s({ listOpen: true, running: true }))).toBe("list");
-    expect(chatDockEsc(ESC, s({ inner: true, running: true }))).toBe("inner");
-    expect(chatDockEsc(ESC, s({ listOpen: true, inner: true }))).toBe("list");
   });
 
   it("방금 보낸 정지 · 누르고 있는 Esc 는 삼키기만 — 독이 닫히지 않는다", () => {

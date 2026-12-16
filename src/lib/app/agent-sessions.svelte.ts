@@ -55,7 +55,6 @@ import { conversationTarget, type ConversationTarget } from "$lib/project-start"
 import { listPanes, newAiPane, newChatTilePane, type ChatTileHost, type ChatTileSpec, type PaneSpec } from "$lib/session";
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import { focusAuxStream } from "$lib/app/workspace-status.svelte.js";
-import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
 import { chatSpecWithConv, cliDefaultOf, newChatTileId, paneStreamOf, seenSpecOf } from "$lib/chat-tile/spec";
 import type { ChatTileMode } from "$lib/chat-tile/chat-tile-api";
 import { openChatTileEntry } from "$lib/app/chat-tile-open";
@@ -205,12 +204,9 @@ export function deleteBlockedReason(
 ): string | null {
   if (conversationDeleting(s)) return t("board.convo.delete.deleting");
   const forks = conversationForkCount(s);
-  const sideChat = sideChatConvMarkOf(s.agent, s.id) !== null;
-  switch (deleteBlock({ ...where, sideChat, forks })) {
+  switch (deleteBlock({ ...where, forks })) {
     case "open":
       return t(linkedTile(s.agent, s.id) ? "board.convo.delete.blocked.open" : "board.convo.delete.blocked.openOther");
-    case "side-chat":
-      return t("board.convo.delete.blocked.sideChat");
     case "elsewhere":
       return t("board.convo.delete.blocked.elsewhere");
     case "forks":
@@ -263,47 +259,6 @@ export async function deleteConversation(s: AgentConversation): Promise<void> {
     const next = new Set(deleting);
     next.delete(key);
     deleting = next;
-  }
-}
-
-/**
- * 확인 상자는 부르는 쪽이 이미 띄웠다. 막 닫힌 CLI 가 아직 파일을 쥐었거나 서버 장부에 놓임이 아직 안 적혔으면 Rust 가 거절하므로
- * 잠깐 뒤에 다시 해 본다(서버는 프로세스가 끝날 때 놓인 시각을 적는다 — `agent_state::note_released`).
- */
-export async function deleteSideChatConversations(convs: readonly { agent: string; id: string }[]): Promise<void> {
-  if (convs.length === 0) return;
-  await loadConversations();
-  const rows = flatConversations(list);
-  try {
-    for (const c of convs) {
-      const row = rows.find((r) => r.agent === c.agent && r.id.toLowerCase() === c.id.toLowerCase());
-      if (!row) continue;
-      const forks = conversationForkCount(row);
-      if (forks > 0) throw new Error(t("board.convo.delete.blocked.forks", { n: forks }));
-      const key = convKey(row);
-      deleting = new Set([...deleting, key]);
-      try {
-        let err: unknown = null;
-        for (const wait of [0, 1500, 4000]) {
-          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-          try {
-            await agentSessionDelete(row.agent, row.id);
-            err = null;
-            break;
-          } catch (e) {
-            err = e;
-          }
-        }
-        if (err !== null) throw err;
-      } finally {
-        const next = new Set(deleting);
-        next.delete(key);
-        deleting = next;
-      }
-    }
-  } finally {
-    await loadConversations();
-    if (usageSummary() !== null) void loadUsageSummary();
   }
 }
 
@@ -581,7 +536,6 @@ export function conversationChatState(s: AgentConversation, now: number): ChatOp
     remote: isRemoteConversation(s),
     open: conversationOpen(s),
     elsewhere: conversationOpenElsewhere(s, now),
-    sideChat: sideChatConvMarkOf(s.agent, s.id) !== null,
   });
 }
 
@@ -875,4 +829,3 @@ export function conversationOpenElsewhere(s: AgentConversation, now: number): bo
 export function conversationRunningRemote(s: AgentConversation): boolean {
   return !conversationOpen(s) && remoteRunLeft(s);
 }
-

@@ -3,7 +3,7 @@
 // `run-history-harness.mjs` 의 스텁 그대로(부팅 · 감사 · 작업안 목록). 보는 것:
 // ① `openPlans` → 채팅 독이 열리고 작업안 갈래(탭 트리에 작업안 타일 없음) · 갈래 칸(독 폭 절반 큰 알약 안 알약 두 칸 · 32px · 고른 칸 아래 알약(.sec-thumb) = --accent-soft) ·
 //    작업안 칸 배지 = 승인 대기 수 · 머리줄은 '작업안' · 📌 · ✕ 만 · 부른 타일이 없는 작업안은 타일 카드가 없다(승인은 이 갈래)
-// ② 채팅 갈래 — 머리줄(제목 ▾ · +)이 돌아오고 작업안 배지는 남는다 · plansShown 거짓 · 갈래는 `aynx:dock` 의 `chatSection`
+// ② 채팅 갈래 — 대화방 목록이 보이고 작업안 배지는 남는다 · plansShown 거짓 · 갈래는 `aynx:dock` 의 `chatSection`
 // ③ `togglePlans`(open-plans) — 채팅 갈래면 작업안으로, 작업안이 보이면 닫기 · `toggleChatDock`(open-chat-dock) = 채팅 갈래로
 // ④ `openPlansAt` — 작업안 갈래 · 그 카드 · 위험 작업안의 [승인]은 처음부터 위험 색이고 한 번에 승인(approve_operation{manual} 하나)
 // ⑤ 원격 폰(390x844 · `__AYNX_REMOTE__`) — 전체 화면 덮개 · 넓은 두 칸 보기 탭 · 거절/승인 44 · 휴대폰 '뒤로' = 닫기 · 시트의 작업안 줄 ·
@@ -174,6 +174,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   window.__settings = { app: { status_bar: 'bottom' }, automation: { auto_approve: false } };
   window.__vault = { state: 'unlocked', hasMaster: false, entryCount: 0 };
   const answers = {
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     restore_done_sessions: { closed: 0, unclaimed: 0 },
     list_hosts: { hosts: [], warnings: [] },
     list_shells: {shells:[{id:'pwsh',label:'PowerShell 7'}], default_id:'pwsh'},
@@ -248,14 +249,11 @@ await sleep(1200);
 const dock = async () => JSON.parse(await ev(`(() => {
   const d = document.querySelector('[data-chat-dock]');
   const secs = [...document.querySelectorAll('[data-dock-section]')].map((b) => [b.dataset.dockSection, b.getAttribute('aria-pressed'), b.querySelector('.sec-badge')?.textContent.trim() ?? null, b.getAttribute('aria-label')]);
-  const head = document.querySelector('[data-chat-dock] .head');
   const top = document.querySelector('[data-chat-dock-top]');
   return JSON.stringify({
     open: !!d?.classList.contains('open'),
     secs,
-    head: !!head,
-    chatHead: !!head?.querySelector('[data-chat-dock-list]'),
-    newBtn: !!head?.querySelector('[data-chat-dock-new]'),
+    roomList: !!d?.querySelector(".talk .rooms"),
     pin: !!top?.querySelector('[data-chat-dock-pin]'),
     close: !!top?.querySelector('[data-chat-dock-close]'),
     plansBody: !document.querySelector('[data-chat-dock-plans]')?.hidden,
@@ -271,7 +269,7 @@ await sleep(900);
 let D = await dock();
 check("① openPlans → 채팅 독이 열리고 작업안 갈래", [D.open, D.secs.map((s) => [s[0], s[1]]), D.plansBody, D.chatBody], [true, [["chat", "false"], ["plans", "true"]], true, false]);
 check("① 작업안 칸 배지 = 승인 대기 수 · aria-label 에 수", [D.secs[1][2], D.secs[1][3]], ["2", "작업안 · 승인 대기 2"]);
-check("① 작업안 갈래 — 머리줄 없음 · 📌 ✕ 는 윗줄(갈래 옆)", [D.head, D.chatHead, D.newBtn, D.pin, D.close], [false, false, false, true, true]);
+check("① 작업안 갈래 — 머리줄 없음 · 📌 ✕ 는 윗줄(갈래 옆)", [D.pin, D.close], [true, true]);
 check("① plansShown · 탭 트리에 작업안 타일 없음", [await shown(), await plansPanes()], [true, 0]);
 check("① 갈래 칸 — 독 폭 절반 · 알약 · 고른 칸 아래 알약(.sec-thumb) = --accent-soft",
   JSON.parse(await ev(`(() => { const g = document.querySelector('[data-chat-dock-sections]'); const d = document.querySelector('[data-chat-dock]'); const on = g.querySelector('.sec.on'); const toRgb = (v) => { const i = document.createElement('i'); i.style.color = getComputedStyle(document.documentElement).getPropertyValue(v).trim(); document.body.appendChild(i); const c = getComputedStyle(i).color; i.remove(); return c; }; return JSON.stringify([Math.abs(g.getBoundingClientRect().width - d.getBoundingClientRect().width / 2) < 4, parseFloat(getComputedStyle(g).borderTopLeftRadius) >= 20, Math.round(on.getBoundingClientRect().height), (() => { const th = g.querySelector('.sec-thumb'); const a = th.getBoundingClientRect(), b = on.getBoundingClientRect(); return getComputedStyle(th).backgroundColor === toRgb('--accent-soft') && Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2) < 3; })()]); })()`)),
@@ -289,7 +287,7 @@ await sleep(600);
 check("② 알약이 채팅 칸 아래로 옮겨 갔다",
   await ev(`(() => { const a = document.querySelector('.sec-thumb').getBoundingClientRect(), b = document.querySelector('[data-dock-section="chat"]').getBoundingClientRect(); return Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2) < 3; })()`), true);
 D = await dock();
-check("② 채팅 갈래 — 고른 칸 · 몸통 · 제목 ▾ · + · 작업안 배지는 그대로", [D.secs.map((s) => s[1]), D.chatBody, D.plansBody, D.chatHead, D.newBtn, D.secs[1][2]], [["true", "false"], true, false, true, true, "2"]);
+check("② 채팅 갈래 — 고른 칸 · 몸통 · 방 목록 · 작업안 배지는 그대로", [D.secs.map((s) => s[1]), D.chatBody, D.plansBody, D.roomList, D.secs[1][2]], [["true", "false"], true, false, true, "2"]);
 check("② 채팅 갈래면 plansShown 거짓", await shown(), false);
 check("② 갈래는 독 저장소(`aynx:dock` 의 chatSection)에", await ev(`JSON.parse(localStorage.getItem('aynx:dock') ?? '{}').chatSection ?? null`), "chat");
 await shot("dock-chat.png");

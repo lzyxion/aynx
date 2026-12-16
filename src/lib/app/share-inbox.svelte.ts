@@ -18,7 +18,7 @@ import { shareAttachProblem, shareRows, shareStep, type ShareForm, type ShareRow
 import { listPanes, type PaneSpec } from "$lib/session";
 import { termActionsOf } from "$lib/term-actions";
 import { composerFillOf } from "$lib/chat-tile/composer-text";
-import { COMPOSER_ATTACH_MAX, SIDE_CHAT_ATTACH_MAX_BYTES } from "$lib/pane/composer-attachments";
+import { COMPOSER_ATTACH_MAX, COMPOSER_ATTACH_MAX_BYTES } from "$lib/pane/composer-attachments";
 import { composerAttachmentsOf } from "$lib/pane/composer-attachments.svelte.js";
 import { tileLabel } from "$lib/mobile/labels";
 import { isRemote } from "$lib/app/window.svelte.js";
@@ -35,10 +35,7 @@ import { shellTiles } from "$lib/app/code-to-term.svelte.js";
 import { retryUntilViewerBack } from "$lib/app/viewer-wait";
 import { attachChatTileFiles } from "$lib/app/chat-tile-attach";
 import { attachFilesToAgentTile } from "$lib/app/transfer.svelte.js";
-import { attachSideChatFiles, sideChatAttachKey } from "$lib/app/side-chat-attach";
-import { ensureSideChat, openSideChatHere } from "$lib/app/side-chat-ask.svelte.js";
-import { fillSideChatComposer } from "$lib/app/side-chat-live.svelte.js";
-import { currentSideChat } from "$lib/app/side-chats.svelte.js";
+import { fillSideChat, sideChatAskTitle } from "$lib/app/side-chat-ask.svelte.js";
 
 export interface ShareProgress {
   /** 읽는 파일 번호(1부터) · 0 = 옮기거나 넣는 중 */
@@ -202,16 +199,15 @@ export function shareSheetRows(): ShareSheetRow[] {
   const rows = shareRows({
     tiles: candidateTiles(),
     focusedId: focusedPane()?.id ?? null,
-    hasText: share.text !== null,
+    hasText: !!share.text?.trim(),
     hasFiles: share.files.length > 0,
   });
   return rows.map((row) => {
     if (row.kind === "sideChat") {
-      const chat = currentSideChat();
       return {
         key: "side-chat",
         row,
-        name: chat ? chat.title || t("app.chatDock.untitled") : t("app.share.newChat"),
+        name: sideChatAskTitle(),
         sub: t("app.share.sideChat"),
         pane: null,
       };
@@ -254,7 +250,6 @@ function settle(sid: number, r: Outcome): void {
     return;
   }
   error = r.reason;
-  // 사이드 채팅을 연 뒤 실패했으면 폰 덮개 칸이 채팅으로 넘어가 있다 — 시트를 다시 세워 다른 곳을 고르게 한다
   if (open.onPhone && mobileOverlay() !== "share") openMobileShare();
   busy = null;
   // 넣는 사이 앱이 새 공유로 바꿨으면 옛 sid 읽기가 실패한다 — 넣는 중에 거른 새 공유를 다시 묻는다
@@ -281,9 +276,9 @@ async function readFiles(share: DeviceShare): Promise<File[] | Outcome> {
 }
 
 /** 채팅 입력 칸의 첨부 상한 — 넣기 전에 본다(넘으면 아무것도 붙이지 않는다) */
-function attachProblem(share: DeviceShare, key: string | null): Outcome | null {
-  const existing = key === null ? 0 : composerAttachmentsOf(key).length;
-  const p = shareAttachProblem(share.files, existing, COMPOSER_ATTACH_MAX, SIDE_CHAT_ATTACH_MAX_BYTES);
+function attachProblem(share: DeviceShare, key: string): Outcome | null {
+  const existing = composerAttachmentsOf(key).length;
+  const p = shareAttachProblem(share.files, existing, COMPOSER_ATTACH_MAX, COMPOSER_ATTACH_MAX_BYTES);
   if (!p) return null;
   return fail(p.kind === "tooMany" ? t("pane.flip.composer.tooMany", { n: p.max }) : t("pane.flip.composer.fileTooBig", { name: p.name }));
 }
@@ -371,23 +366,7 @@ function arrive(paneId: string, focus: () => void): void {
 }
 
 async function toSideChat(share: DeviceShare): Promise<Outcome> {
-  const now = currentSideChat();
-  const early = attachProblem(share, now ? sideChatAttachKey(now.id) : null);
-  if (early) return early;
-  let id: string | null;
-  try {
-    id = await ensureSideChat();
-  } catch {
-    id = null;
-  }
-  if (!id) return fail(t("app.chatDock.noCli"));
-  // 파일을 다 읽은 뒤에 연다 — 폰은 채팅 덮개가 시트 자리를 가져간다
-  const files = await readFiles(share);
-  if (!Array.isArray(files)) return files;
-  const problem = attachProblem(share, sideChatAttachKey(id));
-  if (problem) return problem;
-  openSideChatHere();
-  if (share.text !== null) fillSideChatComposer(id, share.text);
-  if (files.length > 0 && !(await attachSideChatFiles(id, files))) return fail(t("app.share.fail.attach"));
+  if (!share.text?.trim() || share.files.length) return fail(t("app.share.fail.empty"));
+  await fillSideChat(share.text);
   return { ok: true };
 }

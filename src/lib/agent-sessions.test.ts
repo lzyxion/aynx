@@ -437,12 +437,11 @@ describe("삭제", () => {
     expect(forkCountOf([], parent)).toBe(0);
   });
 
-  it("deleteBlock — 열림 → 사이드 채팅 → 밖에서 열림 → 갈라 나간 대화 순서", () => {
-    expect(deleteBlock({ open: true, sideChat: true, elsewhere: true, forks: 3 })).toBe("open");
-    expect(deleteBlock({ open: false, sideChat: true, elsewhere: true, forks: 3 })).toBe("side-chat");
-    expect(deleteBlock({ open: false, sideChat: false, elsewhere: true, forks: 3 })).toBe("elsewhere");
-    expect(deleteBlock({ open: false, sideChat: false, elsewhere: false, forks: 1 })).toBe("forks");
-    expect(deleteBlock({ open: false, sideChat: false, elsewhere: false, forks: 0 })).toBeNull();
+  it("deleteBlock — 열림 → 밖에서 열림 → 갈라 나간 대화 순서", () => {
+    expect(deleteBlock({ open: true, elsewhere: true, forks: 3 })).toBe("open");
+    expect(deleteBlock({ open: false, elsewhere: true, forks: 3 })).toBe("elsewhere");
+    expect(deleteBlock({ open: false, elsewhere: false, forks: 1 })).toBe("forks");
+    expect(deleteBlock({ open: false, elsewhere: false, forks: 0 })).toBeNull();
   });
 });
 
@@ -554,7 +553,7 @@ describe("채팅 잎 — 한 곳 열림의 재료(isThisWindowStream · persistL
 });
 
 describe("채팅으로 열기 — chatOpenState · chatOpenBlockKey", () => {
-  const ok = { chatTile: true, remote: false, open: false, elsewhere: false, sideChat: false };
+  const ok = { chatTile: true, remote: false, open: false, elsewhere: false };
   const s = (agent = "claude", cwdExists = true) => ({ agent, cwdExists });
 
   it("hidden — 설정 끔 · 원격의 agy · 열림 · 다른 에이전트", () => {
@@ -573,22 +572,18 @@ describe("채팅으로 열기 — chatOpenState · chatOpenBlockKey", () => {
     expect([conversationCanRename("claude"), conversationCanRename("codex"), conversationCanRename("agy")]).toEqual([true, true, false]);
   });
 
-  it("missing · sideChat · elsewhere — 순서가 판정이다", () => {
+  it("missing · elsewhere — 순서가 판정이다", () => {
     expect(chatOpenState(s("claude", false), ok)).toBe("missing");
-    expect(chatOpenState(s(), { ...ok, sideChat: true })).toBe("sideChat");
     expect(chatOpenState(s(), { ...ok, elsewhere: true })).toBe("elsewhere");
-    // 열림 + 경로 없음 → hidden · 경로 없음 + 사이드 채팅 → missing · 사이드 채팅 + 밖에서 열림 → sideChat
     expect(chatOpenState(s("claude", false), { ...ok, open: true })).toBe("hidden");
-    expect(chatOpenState(s("claude", false), { ...ok, sideChat: true })).toBe("missing");
-    expect(chatOpenState(s(), { ...ok, sideChat: true, elsewhere: true })).toBe("sideChat");
-    expect(chatOpenState(s("gemini", false), { ...ok, sideChat: true })).toBe("hidden");
+    expect(chatOpenState(s("claude", false), { ...ok, elsewhere: true })).toBe("missing");
+    expect(chatOpenState(s("gemini", false), { ...ok, elsewhere: true })).toBe("hidden");
   });
 
   it("chatOpenBlockKey — 흐림만 툴팁", () => {
     expect(chatOpenBlockKey("ok")).toBeNull();
     expect(chatOpenBlockKey("hidden")).toBeNull();
     expect(chatOpenBlockKey("missing")).toBe("board.convo.missing.title");
-    expect(chatOpenBlockKey("sideChat")).toBe("board.convo.openChat.sideChat");
     expect(chatOpenBlockKey("elsewhere")).toBe("board.convo.openChat.elsewhere");
   });
 });

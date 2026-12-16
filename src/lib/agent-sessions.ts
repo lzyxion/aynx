@@ -127,15 +127,12 @@ export function forkCountOf(all: readonly AgentConversation[], s: Pick<AgentConv
   return all.filter((c) => c.agent === s.agent && c.forkedFrom?.toLowerCase() === id && c.id.toLowerCase() !== id).length;
 }
 
-/** `side-chat` — 지우면 그 채팅이 지운 대화를 이어 가려다 깨진다(채팅 독의 채팅 지우기가 그 대화까지 지운다) */
 export function deleteBlock(o: {
   open: boolean;
-  sideChat: boolean;
   elsewhere: boolean;
   forks: number;
-}): "open" | "side-chat" | "elsewhere" | "forks" | null {
+}): "open" | "elsewhere" | "forks" | null {
   if (o.open) return "open";
-  if (o.sideChat) return "side-chat";
   if (o.elsewhere) return "elsewhere";
   if (o.forks > 0) return "forks";
   return null;
@@ -510,7 +507,7 @@ export function conversationPaletteEntries(
 // ---------------------------------------------------------------------------
 
 /** 지난 대화 줄의 [채팅으로 열기] — `hidden` 이면 단추를 그리지 않는다(오늘 UI 그대로) */
-export type ChatOpenState = "hidden" | "ok" | "missing" | "elsewhere" | "sideChat";
+export type ChatOpenState = "hidden" | "ok" | "missing" | "elsewhere";
 
 /** 새 대화로 계속(포크)을 지원하는 에이전트 — Antigravity 는 포크 명령이 없다 */
 export function conversationCanFork(agent: string): boolean {
@@ -522,16 +519,15 @@ export function conversationCanRename(agent: string): boolean {
   return agent === "claude" || agent === "codex";
 }
 
-/** `remote` = 원격 대화(그 호스트의 채팅 타일). 순서가 판정이다 — 열림이 경로 없음보다, 경로 없음이 사이드 채팅보다, 사이드 채팅이 밖에서 열림보다 먼저 */
+/** `remote` = 원격 대화(그 호스트의 채팅 타일). 순서가 판정이다 — 열림이 경로 없음보다, 경로 없음이 밖에서 열림보다 먼저 */
 export function chatOpenState(
   s: Pick<AgentConversation, "agent" | "cwdExists">,
-  o: { chatTile: boolean; remote: boolean; open: boolean; elsewhere: boolean; sideChat: boolean },
+  o: { chatTile: boolean; remote: boolean; open: boolean; elsewhere: boolean },
 ): ChatOpenState {
   if (!o.chatTile || o.open || (s.agent !== "claude" && s.agent !== "codex" && s.agent !== "agy")) return "hidden";
   // 원격 대화는 그 호스트에 선 채팅 타일로 연다 — agy 는 원격에 서지 않는다
   if (o.remote && s.agent === "agy") return "hidden";
   if (!s.cwdExists) return "missing";
-  if (o.sideChat) return "sideChat";
   if (o.elsewhere) return "elsewhere";
   return "ok";
 }
@@ -541,8 +537,6 @@ export function chatOpenBlockKey(st: ChatOpenState): Key | null {
   switch (st) {
     case "missing":
       return "board.convo.missing.title";
-    case "sideChat":
-      return "board.convo.openChat.sideChat";
     case "elsewhere":
       return "board.convo.openChat.elsewhere";
     default:

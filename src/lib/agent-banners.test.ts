@@ -341,43 +341,43 @@ describe("nextBannerToVisit (Alt+` 알림 위치로 가기)", () => {
   });
 });
 
-/** 사이드 채팅 항목 — 대상이 `sideChatId` (2026-11-13) */
-const chatInput = (sideChatId: string, kind: "stop" | "permission" | "failed" = "stop"): BannerInput => ({
-  sideChatId,
+/** 대화방 항목 — 대상이 `roomId` (2026-11-13) */
+const chatInput = (roomId: string, kind: "stop" | "permission" | "failed" = "stop"): BannerInput => ({
+  roomId,
   kind,
   agent: "Codex",
   logo: "codex",
-  label: `chat-${sideChatId}`,
-  text: `‘chat-${sideChatId}’ 답변이 끝났습니다`,
+  label: `chat-${roomId}`,
+  text: `‘chat-${roomId}’ 답변이 끝났습니다`,
 });
 
-describe("사이드 채팅 대상 — 타일과 같은 규칙, 대상만 다르다", () => {
+describe("대화방 대상 — 타일과 같은 규칙, 대상만 다르다", () => {
   it("채팅마다 하나로 합친다 — 같은 id 의 타일과는 섞지 않는다", () => {
     let s = addBanner(EMPTY_BANNERS, input("x"), 1, 1000);
     s = addBanner(s, chatInput("x"), 2, 2000);
     expect(s.active).toHaveLength(2);
     s = addBanner(s, chatInput("x", "failed"), 3, 3000);
     expect(s.active).toHaveLength(2);
-    expect(s.active[0]).toMatchObject({ id: 2, sideChatId: "x", kind: "failed", at: 3000 });
+    expect(s.active[0]).toMatchObject({ id: 2, roomId: "x", kind: "failed", at: 3000 });
     expect("paneId" in s.active[0]).toBe(false);
     expect(s.active[1]).toMatchObject({ id: 1, paneId: "x" });
-    expect("sideChatId" in s.active[1]).toBe(false);
+    expect("roomId" in s.active[1]).toBe(false);
   });
 
-  it("문자열 대상은 타일만 · `{ sideChatId }` 는 채팅만 푼다", () => {
+  it("문자열 대상은 타일만 · `{ roomId }` 는 채팅만 푼다", () => {
     let s = addBanner(EMPTY_BANNERS, input("x"), 1, 1000);
     s = addBanner(s, chatInput("x"), 2, 2000);
     const tile = resolveBanner(s, "x", "checked", 3000);
     expect(tile.active.map((b) => b.id)).toEqual([2]);
-    const chat = resolveVisit(s, { sideChatId: "x" }, 3000);
+    const chat = resolveVisit(s, { roomId: "x" }, 3000);
     expect(chat.active.map((b) => b.id)).toEqual([1]);
-    expect(chat.resolved[0]).toMatchObject({ id: 2, sideChatId: "x", resolution: "checked", resolvedAt: 3000 });
+    expect(chat.resolved[0]).toMatchObject({ id: 2, roomId: "x", resolution: "checked", resolvedAt: 3000 });
   });
 
   it("갈래를 주면 그 갈래일 때만 — 채팅의 자동 해결", () => {
     const s = addBanner(EMPTY_BANNERS, chatInput("c", "failed"), 1, 1000);
-    expect(resolveBanner(s, { sideChatId: "c" }, "auto", 2000, ["permission"])).toBe(s);
-    expect(resolveBanner(s, { sideChatId: "c" }, "auto", 2000, ["stop", "failed"]).active).toHaveLength(0);
+    expect(resolveBanner(s, { roomId: "c" }, "auto", 2000, ["permission"])).toBe(s);
+    expect(resolveBanner(s, { roomId: "c" }, "auto", 2000, ["stop", "failed"]).active).toHaveLength(0);
   });
 
   it("타일 포커스 이동은 채팅 항목을 건드리지 않는다", () => {

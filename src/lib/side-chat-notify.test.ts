@@ -3,17 +3,7 @@ import {
   bannerKindOfSideChat,
   shouldNotifySideChat,
   sideChatNotifyText,
-  sideChatResolvedBy,
-  sideChatTurnNotifyKind,
 } from "$lib/side-chat-notify";
-
-describe("sideChatTurnNotifyKind", () => {
-  it("잘 끝남 · 오류는 알리고 사람이 끊은 턴은 알리지 않는다", () => {
-    expect(sideChatTurnNotifyKind("ok")).toBe("finished");
-    expect(sideChatTurnNotifyKind("error")).toBe("failed");
-    expect(sideChatTurnNotifyKind("interrupted")).toBeNull();
-  });
-});
 
 describe("shouldNotifySideChat", () => {
   it("끄면 어떤 경우에도 알리지 않는다", () => {
@@ -49,13 +39,5 @@ describe("bannerKindOfSideChat", () => {
     expect(bannerKindOfSideChat("finished")).toBe("stop");
     expect(bannerKindOfSideChat("failed")).toBe("failed");
     expect(bannerKindOfSideChat("permission")).toBe("permission");
-  });
-});
-
-describe("sideChatResolvedBy", () => {
-  it("새 턴은 전부 · 권한이 비면 권한만 · 그 밖은 없음", () => {
-    expect(sideChatResolvedBy({ turnStarted: true, permissionsCleared: false })).toEqual(["stop", "failed", "permission"]);
-    expect(sideChatResolvedBy({ turnStarted: false, permissionsCleared: true })).toEqual(["permission"]);
-    expect(sideChatResolvedBy({ turnStarted: false, permissionsCleared: false })).toEqual([]);
   });
 });

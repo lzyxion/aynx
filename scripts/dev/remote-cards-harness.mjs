@@ -84,7 +84,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     vault_list: [], mcp_status: { clis: [] }, mcp_activity: null, list_forwards: [], session_log_path: null,
     audit_status: { state: 'off', written: 0, failed: 0 }, audit_runs: [], operation_results: {}, list_console_sessions: [], delegation_list_targets: [],
     list_operations: { pending: [], recent: [] }, agent_usage_scan: { files: 0, elapsedMs: 1, conversations: [] }, agent_usage_limits: [],
-    side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     'plugin:notification|is_permission_granted': true, 'plugin:path|resolve_directory': 'C:\\\\Users\\\\me',
   };
   window.__TAURI_INTERNALS__ = {

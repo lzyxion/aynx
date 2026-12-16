@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { listPanes, newProducerPane, newRunPane, adoptTab, type PaneSpec, type TabSpec } from "$lib/session";
 import { deserialize, serialize } from "$lib/tabs";
 import { buildSnapshot, parseSnapshot } from "$lib/mirror/snapshot";
-import { sideChatForkSource } from "$lib/side-chat";
 import { newProducerChatId, parseProducerSpec, saveProducerSpec } from "./orch-tab";
 import { leafGoneAction, producerOpenMode } from "./model/producer";
 
@@ -31,14 +30,6 @@ function forkLeaf(extra: Partial<NonNullable<PaneSpec["producer"]>> = {}): PaneS
 }
 
 describe("갈라 오기 — 원본 · 여는 뜻", () => {
-  it("원본은 로컬 타일의 대화 연결(claude · codex)만 — 주 창이 아니어도 된다(보조 창)", () => {
-    expect(sideChatForkSource("local", true, { agent: "codex", id: SRC.toUpperCase() })).toEqual({ agent: "codex", conv: SRC });
-    expect(sideChatForkSource("local", true, { agent: "gemini", id: SRC })).toBeNull();
-    expect(sideChatForkSource("ssh", true, { agent: "claude", id: SRC })).toBeNull();
-    expect(sideChatForkSource("local", true, { agent: "claude", id: "../x" })).toBeNull();
-    expect(sideChatForkSource("local", true, null)).toBeNull();
-  });
-
   it("여는 뜻 — 스웜 대화 재개와 사람이 연 이어받기만 허용", () => {
     expect(producerOpenMode({ conv: "c-1" })).toEqual({ kind: "resume", conv: "c-1" });
     expect(producerOpenMode({ conv: null, adoptRun: "run-1" })).toEqual({ kind: "adopt", run: "run-1" });

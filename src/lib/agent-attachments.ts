@@ -136,7 +136,7 @@ export async function stageFsPaths(
   return remote.downloadPaths(paths, dir, "rename", nextOp(), null);
 }
 
-/** 사이드 채팅용 — 서버가 로컬 첨부 자리 안의 그림만 받는다. 폴더 · 100MB 규칙은 [`stageFsPaths`] 와 같다. */
+/** 채팅 타일에 붙일 로컬 파일을 서버의 첨부 폴더에 복사한다. 폴더 · 100MB 규칙은 [`stageFsPaths`] 와 같다. */
 export async function stageLocalPaths(paths: readonly string[], tr: Tr): Promise<string[]> {
   const local = localBackend();
   for (const path of paths) {

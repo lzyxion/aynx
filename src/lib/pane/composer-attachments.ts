@@ -29,7 +29,7 @@ export function filesBesidePics(files: readonly string[], pics: readonly SentPic
 /** 서버 `server::side_chat::IMAGES_MAX`(그림 + 파일 합쳐)와 같은 8 */
 export const COMPOSER_ATTACH_MAX = 8;
 /** 서버 `IMAGE_MAX_BYTES` · `FILE_MAX_BYTES` 와 같은 10 MB */
-export const SIDE_CHAT_ATTACH_MAX_BYTES = 10 * 1024 * 1024;
+export const COMPOSER_ATTACH_MAX_BYTES = 10 * 1024 * 1024;
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
 

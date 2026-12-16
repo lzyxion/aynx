@@ -1,4 +1,4 @@
-<!-- 컨텍스트 압축 표지 — 앞 대화가 요약으로 바뀐 경계를 가운데 구분선으로 긋는다. 채팅 타일 · 사이드 채팅이 함께 쓴다. -->
+<!-- 컨텍스트 압축 표지 — 앞 대화가 요약으로 바뀐 경계를 가운데 구분선으로 긋는다. -->
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
   import BusyRing from "$lib/BusyRing.svelte";

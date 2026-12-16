@@ -37,7 +37,7 @@ import { noteChatTileEvent } from "$lib/app/chat-tile-notify";
 import { dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { codexControlsView } from "$lib/chat-tile/chat-tile-mode";
-import { cliListsFor, refreshChatTileLast, sideCliListsFor } from "$lib/app/chat-tile-seen";
+import { cliListsFor, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import {
   askCliSettings,
   askMcpStatus,
@@ -584,7 +584,6 @@ describe("띄우기 전 메뉴의 기억 — ready 가 알린 목록(계약 2026
     await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
     emit(subs[0], tg.chat, { t: "ready", cli: "codex", version: null, model: "gpt-6.1-sol", ...READY, conversationId: null });
     expect(cliListsFor("codex")).toEqual(READY);
-    expect(sideCliListsFor("codex")).toBeNull();
   });
 
   it("모델을 고른 타일의 ready 는 Default 강도(`\"\"`)를 믿지 않는다", async () => {

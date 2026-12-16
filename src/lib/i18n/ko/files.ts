@@ -381,7 +381,7 @@ export const files = {
   "doc.md.image.notfile": "그림 경로가 폴더입니다",
   "doc.md.image.toolarge": "그림이 너무 큽니다({size} — {limit} 까지)",
   "doc.md.image.error": "그림을 불러오지 못했습니다 — {message}",
-  // 그림 우클릭 메뉴(`ImageMenu.svelte` · `image-actions.ts`) — 문서 보기 타일 · 사이드 채팅의 그림 · ```svg 그림
+  // 그림 우클릭 메뉴(`ImageMenu.svelte` · `image-actions.ts`) — 문서 보기 타일 · 채팅 타일의 그림 · ```svg 그림
   "doc.md.image.menu.aria": "그림 메뉴",
   "doc.md.image.menu.download": "이미지 다운로드",
   "doc.md.image.menu.saveAs": "다른 이름으로 저장…",

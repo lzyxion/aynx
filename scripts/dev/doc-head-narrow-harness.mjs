@@ -1,6 +1,6 @@
 // 헤드리스 검증 — **좁은 문서 타일 머리줄의 [저장]** (2026-11-15 — `PaneTools.keepBar` · `pane/PaneHeader` 의 `keep-tools`) · 문서 타일 **[새 문서…]**.
 //
-// 스텁은 `msg-actions-harness.mjs` 의 것(가짜 로컬 세션 · 파일은 `window.__files` 표 — 디스크에 쓰지 않는다)을 줄였다.
+// 가짜 로컬 세션과 window.__files 표로 디스크에 쓰지 않고 확인한다.
 // 로컬 문서 하나(긴 이름)를 시작 화면 곁에 열고 한 번짜리 "편집으로"(`app/doc-anchors` 의 `setDocEdit`)로 편집 상태에 둔다.
 //
 // 보는 것:
@@ -146,7 +146,7 @@ const stub = () => `
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
     agent_states_snapshot: [], local_home: 'C:\\\\Users\\\\h', projects_list: [], host_history_list: {},
-    side_chats_load: { json: JSON.stringify({ v: 2, current: null, last: { cli: 'claude', model: '', effort: '' }, chats: [] }), rev: 1 },
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
   };
   const label = 'main';
   window.__label = label;

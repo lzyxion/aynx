@@ -126,11 +126,6 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
       if (cmd === 'agent_autorun_command') return Promise.resolve(args.command);
       // 채팅으로 열기(Ⓐ) — open 은 __ctHold 면 풀릴 때까지 잡아 두고 __ctFail 이면 한 번 거절한다
       if (cmd === 'agent_conversation_links') { window.__linksReads++; return Promise.resolve([]); }
-      if (cmd === 'side_chat_dir') return Promise.resolve('C:/Users/me/AppData/Roaming/aynx/sidechat/' + args.id);
-      if (cmd === 'side_chats_save') return Promise.resolve({ rev: 2 });
-      if (cmd === 'side_chat_list') return Promise.resolve([]);
-      if (cmd === 'side_chat_subscribe') return Promise.resolve(null);
-      if (cmd === 'side_chat_attach') return Promise.resolve({ link: null, chat: args.chat, cli: 'claude', model: '', effort: null, epoch: 0, leaseEpoch: 0, seq: 0, status: 'stopped', conversationId: null, cwd: null, mcpServers: [], liveTurn: [], pending: [] });
       if (cmd === 'chat_tile_open') {
         window.__ctOpen.push({ args, panes: document.querySelectorAll('[data-pane]').length });
         if (window.__ctFail) { const m = window.__ctFail; window.__ctFail = null; return Promise.reject(new Error(m)); }
@@ -458,7 +453,7 @@ const openPicker = async (pane) => { await focusPaneBody(pane); await key("KeyY"
 const setChat = async (on) => { await ev(`(async () => { const s = await ${setMod}; s.setChatTile(${on}); })()`); await sleep(200); };
 const toasts = async () => JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('.toasts .toast')].map(t => t.textContent.replace(/\\s+/g, ' ').trim()))`));
 const opens = async () => JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`));
-// 줄 셋을 더 둔다 — 23 경로 없음 · 24 사이드 채팅의 대화 · 22 는 밖에서 열리지 않게 되돌린다
+// 줄 셋을 더 둔다 — 23 경로 없음 · 24 일반 대화 · 22 는 밖에서 열리지 않게 되돌린다
 await ev(`(() => { const L = window.__convo[${JSON.stringify(FEAT.toLowerCase())}]; const b = L.find(x => x.id === '${id(21)}'); L.find(x => x.id === '${id(22)}').updatedAt = Date.now() - 50 * 3600_000; L.push({ ...b, id: '${id(23)}', title: 'Gone folder', updatedAt: b.updatedAt - 60_000, cwdExists: false }, { ...b, id: '${id(24)}', title: 'Side chat convo', updatedAt: b.updatedAt - 120_000 }); })()`);
 const shellC = await openShellTab(null, "C:\\src\\proj-wt\\feat-y\\src");
 const tabC = (await state()).tab;
@@ -586,20 +581,6 @@ await ev(`document.querySelector('[data-viewer-acts] [data-act="resume-chat"]').
 o = await opens();
 cp = await chatPanes();
 check(o.length === 4 && JSON.stringify(o[3].args.mode) === JSON.stringify({ kind: "resume", conv: id(22) }) && cp.length === 3 && !(await ev(`!!document.querySelector('[data-convo-viewer]')`)), `A9 시트의 채팅 → 같은 호출 · 시트 닫힘 · 잎 (${o.length} · ${cp.length})`);
-// (사이드 채팅을 세우는 판이라 맨 끝)
-// A8 사이드 채팅의 대화 → 채팅만 흐림(사이드 채팅 하나가 id(24) 를 쥔다)
-const scMod = importApp("app/side-chats.svelte.ts");
-await ev(`(async () => { const m = await ${scMod}; const c = await m.newSideChat('claude', ''); m.noteSideChatConversation(c.id, 'claude', '${id(24)}'); })()`); await sleep(400);
-await openPicker(shellC);
-await selectRow(id(24));
-a = await acts(id(24));
-const sidePill = await ev(`!!${PICK}.querySelector('[data-fc-row="${id(24)}"] [data-pill="side-chat"]')`);
-check(sidePill === true && !a?.[1].disabled && a?.[2].disabled && a[2].title === "사이드 채팅의 대화입니다 — 사이드 채팅에서 이어 가세요", `A8 사이드 채팅 → 채팅 흐림 · 툴팁 (${sidePill} · ${a?.[2]?.title})`);
-await key("Enter", ALT); await sleep(300);
-check((await opens()).length === 4, "A8 Alt+Enter → 아무것도 안 함");
-console.log("capture:", await shot("fconv-chat-blocked.png"));
-await key("Escape"); await sleep(300);
-
 // 끝 — 만든 탭을 걷고 빈 탭 하나
 await closeAllTabs();
 await ev(`(async () => { const w = await ${tabsMod}; const s = await ${sessMod}; w.openTab(s.newTab()); })()`); await sleep(300);

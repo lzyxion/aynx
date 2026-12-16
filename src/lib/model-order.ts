@@ -44,7 +44,7 @@ function versionDesc(a: number[], b: number[]): number {
   return 0;
 }
 
-/** 목록에 없는 지금 값을 더하는 것은 부르는 쪽 몫(사이드 채팅 `sideChatModelChoices` · 프로듀서 채팅) */
+/** 목록에 없는 지금 값을 더하는 것은 부르는 쪽 몫(채팅 타일 `sideChatModelChoices` · 프로듀서 채팅) */
 export function orderModels(models: readonly string[]): string[] {
   const ranked = models.map((m, i) => ({ m, i, r: rankOf(m) }));
   ranked.sort((a, b) => {

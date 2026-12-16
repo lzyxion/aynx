@@ -181,7 +181,7 @@ export interface ChatTileLive {
   mcpServers: string[];
   /** 권한 요청의 도구 입력(`requestId` →) — 꼬리 항목(`LiveEntry`)에는 칸이 없다 */
   permInputs: Record<string, unknown>;
-  /** 사람이 고른 모델(빈 값 = CLI 기본) — 칩 · 메뉴가 읽는다. CLI 가 알린 실효 이름(`state.model`)이 아니다(사이드 채팅 칩과 같다) */
+  /** 사람이 고른 모델(빈 값 = CLI 기본) — 칩 · 메뉴가 읽는다. CLI 가 알린 실효 이름(`state.model`)이 아니다 */
   pick: string;
   /** 끊긴 턴에서 본 글 — 기록(Codex 롤아웃)에 없는 부분 답을 기록 쪽에 다시 끼운다(`chat-tile/chat-tile-view.ts`) */
   partials: ChatTilePartial[];
@@ -1251,7 +1251,7 @@ async function ready(chat: string): Promise<boolean> {
 
 /**
  * 사람 글 · 사람이 붙인 첨부(앱 첨부 자리의 사본 경로)만 · 낙관 표시 후 서버 — 실패면 말풍선에 실패 표시 · `error`. 참이면 입력 칸을 비운다.
- * 일하는 중이면 끼워 넣기(`steerSend`)로 — 보낼 수 있는지는 `chatTileSendable`. 그림 / 파일 판정(`isImageName`)은 서버 · 사이드 채팅과 같은 표다.
+ * 일하는 중이면 끼워 넣기(`steerSend`)로 — 보낼 수 있는지는 `chatTileSendable`. 그림 / 파일 판정(`isImageName`)은 서버와 같은 표다.
  */
 export function sendChatTile(
   tg: ChatTileTarget,

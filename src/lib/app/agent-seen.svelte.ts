@@ -2,17 +2,15 @@ import { invoke, listen } from "$lib/ipc";
 import {
   noteEnded,
   parseAgentSeen,
-  parseSideChatSeen,
+  parseChatTileSeen,
   seenApplies,
   shouldSend,
-  sideChatSeenApplies,
+  chatTileSeenApplies,
   turnEnded,
   type SeenMark,
 } from "$lib/agent-seen";
-import { sideChatSeen } from "$lib/side-chat-api";
 import { CHAT_TILE_SEEN_EVENT, chatTileSeen } from "$lib/chat-tile/chat-tile-api";
-import { seenAgentBanner, seenSideChatBanner } from "$lib/app/agent-banners.svelte.js";
-import { seenSideChatElsewhere, shownSideChat, sideChatTurnEnd, sideChatTurnEnds } from "$lib/app/side-chat-live.svelte.js";
+import { seenAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { chatTileTurnEnd } from "$lib/app/chat-tile-live.svelte.js";
 import { agentSeqOf, agentSignalsOf } from "$lib/app/agent-status.svelte.js";
 import { clearAgentUnseen } from "$lib/app/agent-unseen.svelte.js";
@@ -22,7 +20,7 @@ import { noteWindowFocus, windowWatched } from "$lib/app/window-watch.svelte.js"
 import { findPaneByStream, listPanes } from "$lib/session";
 
 /**
- * 완료 확인 공유 — 서버 op `agent_state_seen` · `side_chat_seen` · `chat_tile_seen` 은 서버 표를 바꾸지 않고 방송만 한다. 몸은 id · 번호뿐(본문 · 토큰 없음)이라
+ * 완료 확인 공유 — 서버 op `agent_state_seen` · `chat_tile_seen` 은 서버 표를 바꾸지 않고 방송만 한다. 몸은 id · 번호뿐(본문 · 토큰 없음)이라
  * 모든 창에 중계된다(원격은 `remote/deny.rs` ALLOW). 보내기는 `$effect` 에서 한다 — `clearSeenStatus` 안에서 보내면 `tabs` ↔ `agent-status` 가 돈다.
  * 벨 · 안 본 명령 결과는 창마다 그대로다 — 터미널의 사건이라 서버 표에 없다.
  */
@@ -89,46 +87,22 @@ function sendSeen(): void {
       void invoke("agent_state_seen", { stream: pane.historyStreamId ?? pane.id, seq }).catch(() => {});
     }
   }
-  // 턴 끝을 안 때는 보이지 않는 채팅도 적는다 — 그 뒤 입력을 센다
-  const shownChat = shownSideChat();
-  for (const [chat, end] of Object.entries(sideChatTurnEnds())) {
-    const key = chatKey(chat);
-    const mark = noteEnded(marks.get(key), end.seq, now);
-    if (mark !== marks.get(key)) {
-      marks.set(key, mark);
-      newestMark = Math.max(newestMark, mark.gen);
-    }
-    if (!shouldSend({ visible: chat === shownChat, watching: see, handheld: hand, mark, gen: now, sent: sent.get(key) })) continue;
-    sent.set(key, end.seq);
-    void sideChatSeen(chat, end.epoch, end.seq).catch(() => {});
-  }
 }
 
 /** 타일 id 와 겹치지 않게 */
-const chatKey = (chat: string): string => `chat:${chat}`;
 const tileKey = (chat: string): string => `tile:${chat}`;
 
-/** 몸 · 판정은 사이드 채팅 확인과 같은 꼴(채팅 id · 세대 · 번호) — 표식 · 배너는 터미널 AI 타일처럼 잎 id 로 거둔다 */
+/** 채팅 타일 확인(채팅 id · 세대 · 번호) — 표식 · 배너는 터미널 AI 타일처럼 잎 id 로 거둔다 */
 function onChatTileSeen(payload: unknown): void {
-  const seen = parseSideChatSeen(payload);
+  const seen = parseChatTileSeen(payload);
   if (!seen) return;
   const end = chatTileTurnEnd(seen.chat);
-  if (!end || !sideChatSeenApplies(seen, end)) return;
+  if (!end || !chatTileSeenApplies(seen, end)) return;
   const key = tileKey(seen.chat);
   const own = sent.get(key) === seen.seq;
   sent.set(key, seen.seq);
   clearAgentUnseen([end.paneId]);
   if (!own) seenAgentBanner(end.paneId);
-}
-
-function onSideChatSeen(payload: unknown): void {
-  const seen = parseSideChatSeen(payload);
-  if (!seen || !sideChatSeenApplies(seen, sideChatTurnEnd(seen.chat))) return;
-  const key = chatKey(seen.chat);
-  const own = sent.get(key) === seen.seq;
-  sent.set(key, seen.seq);
-  seenSideChatElsewhere(seen.chat);
-  if (!own) seenSideChatBanner(seen.chat);
 }
 
 function onSeen(payload: unknown): void {
@@ -156,12 +130,10 @@ export function mountAgentSeen(): () => void {
     $effect(sendSeen);
   });
   const unlisten = listen<unknown>("agent-seen", (ev) => onSeen(ev.payload)).catch(() => () => {});
-  const unlistenChat = listen<unknown>("side-chat-seen", (ev) => onSideChatSeen(ev.payload)).catch(() => () => {});
   const unlistenTile = listen<unknown>(CHAT_TILE_SEEN_EVENT, (ev) => onChatTileSeen(ev.payload)).catch(() => () => {});
   return () => {
     stop();
     void unlisten.then((un) => un());
-    void unlistenChat.then((un) => un());
     void unlistenTile.then((un) => un());
     window.removeEventListener("focus", onFocus);
     window.removeEventListener("blur", onBlur);

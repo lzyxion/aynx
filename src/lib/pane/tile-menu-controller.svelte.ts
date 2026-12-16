@@ -34,7 +34,7 @@ import { localBackend } from "$lib/fs-backend";
 import { FLYOUT_EST_WIDTH, FLYOUT_GAP } from "$lib/menu-flyout";
 import type { AskBlockRef } from "$lib/ask-ai";
 import { askAiAboutBlock, askSideChatFromTerminal } from "$lib/app/ask-ai.svelte.js";
-import { continueTileInSideChat, sideChatWindow, tileForkSource } from "$lib/app/side-chat-ask.svelte.js";
+import { sideChatWindow } from "$lib/app/side-chat-ask.svelte.js";
 import type { PaneHostProps } from "$lib/pane/props";
 import { displayCombo, effectiveCombo } from "$lib/keybindings";
 import { commandsOf, copyPaneOutput } from "$lib/shell-integration";
@@ -123,7 +123,6 @@ export function createTileMenu(h: TileMenuHost) {
       logging: (termActionsOf(menuBox.pane.id)?.logPath() ?? null) !== null,
       remoteWindow: isRemote,
       folderConvoHint: displayCombo(effectiveCombo("folder-conversations", h.keybindings)),
-      sideChatFork: tileForkSource(menuBox.pane) !== null,
       // `startPaneTear` 와 같은 판정 하나
       borrowed: borrowsSession(menuBox.pane),
       docPath: isFileLeafKind(menuBox.pane.kind)
@@ -305,8 +304,6 @@ export function createTileMenu(h: TileMenuHost) {
           return ask === null || at === null
             ? undefined
             : askAiAboutBlock(m.pane.id, ask.blockId, { x: at.left, y: at.top, align: "left" });
-        case "continue-side-chat":
-          return void continueTileInSideChat(m.pane.id);
         case "album-handoff":
           return void handAlbum(m.pane);
         case "ask-side-chat":

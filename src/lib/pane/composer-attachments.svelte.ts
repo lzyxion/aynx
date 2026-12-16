@@ -1,5 +1,5 @@
 /**
- * 채팅 입력 칸의 첨부 칩 상태 — 열쇠(AI 타일 = 타일 id · 사이드 채팅 = `side:<채팅 id>`)마다 목록 하나, 저장하지 않는다.
+ * 채팅 입력 칸의 첨부 칩 상태 — 타일 id마다 목록 하나, 저장하지 않는다.
  * 경로가 차기 전에는 보내기를 막는다. `blob:` 은 빼기 · 비우기에서 거둔다.
  */
 import { showNotice } from "$lib/app/notice";
@@ -7,7 +7,7 @@ import { stripReason } from "$lib/error-reason";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import {
   COMPOSER_ATTACH_MAX,
-  SIDE_CHAT_ATTACH_MAX_BYTES,
+  COMPOSER_ATTACH_MAX_BYTES,
   isImageName,
   type SentPic,
   removeAttachment,
@@ -38,7 +38,7 @@ function setList(key: string, list: ComposerAttachment[]): void {
 export function withinAttachSize<T>(items: readonly T[], name: (x: T) => string, size: (x: T) => number | null): T[] {
   const out: T[] = [];
   for (const x of items) {
-    if ((size(x) ?? 0) > SIDE_CHAT_ATTACH_MAX_BYTES) showNotice(t("pane.flip.composer.fileTooBig", { name: name(x) }));
+    if ((size(x) ?? 0) > COMPOSER_ATTACH_MAX_BYTES) showNotice(t("pane.flip.composer.fileTooBig", { name: name(x) }));
     else out.push(x);
   }
   return out;

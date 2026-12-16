@@ -5,7 +5,7 @@ import type { AlertGroup } from "$lib/dock-alert-groups";
 
 /**
  * 기록하는 자리가 정해져 있어 종류도 그만큼이다. `operation-finish` 만 타일이 아니라 실행(`operationId`)을 가리킨다.
- * `side-chat` 은 이 목록에 적히지 않는다 — 독 알림 칸이 사이드 채팅 배너 줄의 그림을 고를 때만 쓰는 이름이다(`DockAlerts` 의 `kindOf`).
+ * `room` 은 이 목록에 적히지 않는다 — 독 알림 칸이 대화방 배너 줄의 그림을 고를 때만 쓰는 이름이다(`DockAlerts` 의 `kindOf`).
  */
 export type NotificationKind =
   | "agent-stop"
@@ -15,7 +15,7 @@ export type NotificationKind =
   | "program-notify"
   | "operation-finish"
   | "orchestration"
-  | "side-chat";
+  | "room";
 
 /** 글자는 기록할 때 만들어 둔다 — 언어를 바꿔도 지난 줄은 그때 뜬 글자 그대로다(`text` 와 같은 규칙) */
 export interface RunNotificationParts {

@@ -10,8 +10,6 @@
     /** 채팅 타일만 — 강도를 고르지 않았을 때 흐리게 채울 CLI 기본 강도 */
     ghost?: string | null;
     title: string;
-    /** 사이드 채팅만 — 확인하지 않은 CLI 버전이면 경고 표 */
-    untested?: string | null;
     open: boolean;
     locked: boolean;
     onopen: (el: HTMLElement) => void;
@@ -59,7 +57,6 @@
         ><span class="kw-sep" aria-hidden="true">·</span>{effortWord}</span
       >
     {/if}
-    {#if k.untested}<span class="kw-warn" aria-hidden="true"><UiIcon name="warning" size={12} /></span>{/if}
     {#if !k.locked}<span class="kw-chev" aria-hidden="true"><UiIcon name="chevron-down" size={14} /></span>{/if}
   </button>
 {/if}
@@ -122,14 +119,9 @@
   }
 
   .kw-logo,
-  .kw-chev,
-  .kw-warn {
+  .kw-chev {
     flex: none;
     display: inline-flex;
-  }
-
-  .kw-warn {
-    color: var(--warn);
   }
 
   .kw-name {

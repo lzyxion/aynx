@@ -104,7 +104,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     audit_status: { running: true, written: 0, failed: 0, lastOkAt: 0, dir: '' },
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
-    side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     agent_states_snapshot: [], mirror_publish: null, mirror_request_inbox: null, theme_profiles_edit: '{}',
     web_tile_open: null, web_tile_bounds: null, web_tile_visible: null, web_tile_z: true, web_tile_bg: 'rgb(255, 255, 255)',
     web_tile_theme: null, web_tile_sink: null, web_tile_close: null, web_tile_focus: null, web_tile_focus_app: null, web_tile_history: null,

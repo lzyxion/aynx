@@ -7,7 +7,7 @@
 
 import type { BannerKind } from "$lib/agent-banners";
 import type { Key } from "$lib/i18n/keys";
-import type { Outcome } from "$lib/side-chat-api";
+import type { RoomEvent, RoomSummary } from "$lib/side-chat-room";
 
 export type SideChatNotifyKind = "finished" | "failed" | "permission";
 
@@ -18,16 +18,15 @@ export function bannerKindOfSideChat(kind: SideChatNotifyKind): BannerKind {
   return kind === "finished" ? "stop" : kind;
 }
 
-/** 사람이 다른 창(원격 웹 · 폰)에서 그 채팅에 답했을 때 이 창의 배너가 남지 않게 */
-export function sideChatResolvedBy(ev: { turnStarted: boolean; permissionsCleared: boolean }): readonly BannerKind[] {
-  if (ev.turnStarted) return ["stop", "failed", "permission"];
-  return ev.permissionsCleared ? ["permission"] : [];
-}
-
-/** 끊은 턴(`interrupted`)은 사람이 한 일이라 알리지 않는다 */
-export function sideChatTurnNotifyKind(outcome: Outcome): SideChatNotifyKind | null {
-  if (outcome === "ok") return "finished";
-  return outcome === "error" ? "failed" : null;
+/** 방의 실시간 사건만 본다. 권한 대기 중에는 다른 멤버의 답이 권한 배너를 밀어내지 않는다. */
+export function roomNotifyKind(event: RoomEvent, before?: RoomSummary): SideChatNotifyKind | null {
+  if (event.type === "deleted" || event.type === "read" || event.round.stopped) return null;
+  const waiting = Object.entries(event.memberStatuses).filter(([, m]) => m.status === "permission");
+  if (waiting.length) {
+    return waiting.some(([id]) => before?.memberStatuses[id]?.status !== "permission") ? "permission" : null;
+  }
+  if (event.type === "error") return "failed";
+  return event.type === "message" && event.message?.sender.kind === "persona" && event.message.kind === "text" ? "finished" : null;
 }
 
 export function shouldNotifySideChat(input: { enabled: boolean; windowFocused: boolean; chatShown: boolean }): SideChatNotify {

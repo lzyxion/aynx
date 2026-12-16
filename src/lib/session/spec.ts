@@ -339,7 +339,7 @@ export interface WebSpec {
   at?: number;
 }
 
-/** 채팅 타일만의 CLI — `agy` 는 채팅 모양 전용이라 `SideChatCli` · `RoleCli` 에 넣지 않는다(사이드 채팅 · 오케스트레이션에 새지 않게) */
+/** 채팅 타일의 CLI 목록은 오케스트레이션의 역할별 CLI 목록과 별개다. */
 export type ChatTileCli = "claude" | "codex" | "agy";
 
 /** 원격 채팅 타일의 대상 — 비밀이 없다. `adhoc` 이 있으면 `alias` 는 화면 이름(`user@host:port`)이다(`PaneSpec.adhoc` 과 같다) */

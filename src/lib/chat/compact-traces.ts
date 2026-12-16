@@ -1,4 +1,4 @@
-// 끝난 압축의 흔적 줄 — 채팅 타일 · 사이드 채팅이 함께 쓰는 순수 층(그림은 `CompactMark`). 꼬리의 압축 끝 알림 줄은 다음 턴이 걷으니, 이 창이 본 압축 끝을
+// 끝난 압축의 흔적 줄 — 채팅 타일의 순수 층(그림은 `CompactMark`). 꼬리의 압축 끝 알림 줄은 다음 턴이 걷으니, 이 창이 본 압축 끝을
 // 메모리에만 적어 두었다가 대화의 그 자리(`TranscriptBody` 의 `notes` — 시각 순)에 다시 그린다. 기록에서 짓지 않는다.
 
 import { compactNoticeDetail, type LiveEntry } from "$lib/side-chat-live";

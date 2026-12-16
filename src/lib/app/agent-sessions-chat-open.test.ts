@@ -41,7 +41,6 @@ vi.mock("$lib/settings.svelte.js", () => ({ settings: { chatTile: true } }));
 vi.mock("$lib/project-start", () => ({ conversationTarget: () => ({ kind: "new" }) }));
 vi.mock("$lib/app/recent-worktrees.svelte.js", () => ({ noteFolderOpened: vi.fn() }));
 vi.mock("$lib/app/workspace-status.svelte.js", () => ({ focusAuxStream: vi.fn(() => false) }));
-vi.mock("$lib/app/side-chats.svelte.js", () => ({ sideChatConvMarkOf: () => null }));
 vi.mock("$lib/chat-tile/chat-tile-api", () => ({ chatTileOpen: vi.fn(), chatTileLast: vi.fn(async () => ({})), CHAT_TILE_LAST_EVENT: "chat-tile-last" }));
 vi.mock("$lib/chat-tile/chat-tile-text", () => ({ chatTileErrorText: (e: unknown) => String(e) }));
 vi.mock("$lib/remote-conversations", () => ({ isRemoteConversation: () => false }));

@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string, a?: Record<string, unknown>) => `${key}${a ? JSON.stringify(a) : ""}` }));
 
-import { PERM_AUTO_ICON, PERM_MANUAL_ICON, PERM_MODE_WORD, allowKeyLabel, permChipTitle, policyResultKey } from "$lib/chat/perm-mode";
+import { PERM_AUTO_ICON, PERM_MANUAL_ICON, PERM_MODE_WORD, allowKeyLabel } from "$lib/chat/perm-mode";
 import { emptyLive, foldAll, foldLive, pendingPermissions, policyResolved, seedLive } from "$lib/side-chat-live";
 import { isSideChatEvent, type SideChatSnapshot } from "$lib/side-chat-api";
 
-describe("사이드 채팅 권한 모드 칩 (2026-11-20)", () => {
+describe("대화방 권한 모드", () => {
   it("모드 낱말은 번역하지 않고 그림은 상수 하나", () => {
     expect(PERM_MODE_WORD).toEqual({ manual: "Ask", auto: "Auto" });
     expect(PERM_MANUAL_ICON).toBe("shield-check");
@@ -22,17 +22,7 @@ describe("사이드 채팅 권한 모드 칩 (2026-11-20)", () => {
     expect(allowKeyLabel("weird", tr)).toBe("weird");
   });
 
-  it("칩 title 은 지금 모드를 풀어 적는다", () => {
-    const tr = (k: string, a?: Record<string, string | number>) => `${k}${a ? JSON.stringify(a) : ""}`;
-    expect(permChipTitle("auto", 3, tr)).toBe("app.chatDock.permMode.title.auto");
-    expect(permChipTitle("manual", 0, tr)).toBe("app.chatDock.permMode.title.manual");
-    expect(permChipTitle("manual", 2, tr)).toBe('app.chatDock.permMode.title.manualAllow{"n":2}');
-  });
-
-  it("대신 답한 줄의 글자는 auto · remembered 만", () => {
-    expect(policyResultKey("auto")).toBe("app.chatDock.perm.byAuto");
-    expect(policyResultKey("remembered")).toBe("app.chatDock.perm.byRemembered");
-    expect(policyResultKey("human")).toBeNull();
+  it("자동 허용 여부를 구별한다", () => {
     expect(policyResolved("auto") && policyResolved("remembered") && !policyResolved("human") && !policyResolved(null)).toBe(true);
   });
 });

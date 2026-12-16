@@ -115,7 +115,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     audit_status: { running: true, written: 0, failed: 0, lastOkAt: 0, dir: '' },
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
-    side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     agent_states_snapshot: [], mirror_publish: null, mirror_request: null, mirror_request_inbox: null, theme_profiles_edit: '{}',
   };
   window.__emit = (name, payload) => { for (const h of evts.get(name) ?? []) cbs.get(h)?.({ event: name, id: 0, payload }); };

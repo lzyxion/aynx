@@ -8,7 +8,7 @@
   import { personaById, personasList, personasLoaded, personasError, loadPersonas } from "$lib/app/side-chat-personas.svelte.js";
   import { seedPersonas, seedPersonaPayload } from "$lib/side-chat-personas";
   import { filterRooms, type Room } from "$lib/side-chat-room";
-  import { talk, openRoom, roomError, showLegacyChat, refreshRooms } from "$lib/app/side-chat-rooms.svelte.js";
+  import { talk, openRoom, roomError, refreshRooms } from "$lib/app/side-chat-rooms.svelte.js";
   import { mobileLayout } from "$lib/app/mobile.svelte.js";
   import { confirmRemove, openCharacters, tileCount } from "./actions";
   import RoomEditor from "./RoomEditor.svelte";
@@ -111,9 +111,6 @@
       {/each}
     {/if}
   {/each}
-</div>
-<div class="bar">
-  <button class="btn btn-ghost btn-sm grow" onclick={() => showLegacyChat(true)}><UiIcon name="chat" size={16} />{t("app.talk.legacy")}</button>
 </div>
 
 {#if menu}

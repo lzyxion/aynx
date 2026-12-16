@@ -52,7 +52,7 @@ export function parseAgentSeen(v: unknown): { stream: string; seq: number } | nu
   return typeof stream === "string" && typeof seq === "number" && Number.isFinite(seq) ? { stream, seq } : null;
 }
 
-export function parseSideChatSeen(v: unknown): { chat: string; epoch: number; seq: number } | null {
+export function parseChatTileSeen(v: unknown): { chat: string; epoch: number; seq: number } | null {
   if (typeof v !== "object" || v === null) return null;
   const { chat, epoch, seq } = v as Record<string, unknown>;
   const num = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -60,7 +60,7 @@ export function parseSideChatSeen(v: unknown): { chat: string; epoch: number; se
 }
 
 /** `mine` = 이 창이 받은 마지막 턴 끝(다음 턴이 섰으면 `null`) · 세대가 다르면 다른 턴이다 */
-export function sideChatSeenApplies(seen: { epoch: number; seq: number }, mine: { epoch: number; seq: number } | null): boolean {
+export function chatTileSeenApplies(seen: { epoch: number; seq: number }, mine: { epoch: number; seq: number } | null): boolean {
   return mine !== null && mine.epoch === seen.epoch && seen.seq >= mine.seq;
 }
 

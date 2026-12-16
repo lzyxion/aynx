@@ -33,8 +33,6 @@
     type RowState,
   } from "$lib/folder-conversations";
   import { moveStartSelection } from "$lib/project-start";
-  import { sideChatConvBadge } from "$lib/side-chat";
-  import { sideChatConvMarkOf } from "$lib/app/side-chats.svelte.js";
   import {
     conversationHome,
     conversationList,
@@ -425,7 +423,6 @@
         {#each rows as s, i (keyOf(s))}
           {@const st = stateOf(s)}
           {@const meta = metaOf(s)}
-          {@const side = sideChatConvBadge(sideChatConvMarkOf(s.agent, s.id))}
           {@const album = albumOf(s)}
           <!-- 줄 안에 단추가 서므로 줄 자체는 단추가 아니다. 키보드는 입력칸이 쥐고 있다 -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -455,8 +452,7 @@
                     onsave={(name) => renameConversation(s, name)}
                     ondone={renameDone}
                   />{:else}<span class="title" class:fallback={s.titleSource === "fallback"}>{s.title}</span
-                  >{/if}{#if album?.mark}<ConvoAlbumMark mark={album.mark} />{/if}{#if side}<span class="pill side" data-pill="side-chat" title={t(side.title)}>{t(side.label)}</span
-                  >{/if}{#if st === "open"}<span
+                  >{/if}{#if album?.mark}<ConvoAlbumMark mark={album.mark} />{/if}{#if st === "open"}<span
                     class="pill open"
                     data-pill="open"
                     title={conversationOpenOtherWindow(s) ? t("board.convo.openOther.title") : undefined}
@@ -831,10 +827,6 @@
   }
 
   /* 사이드 채팅의 대화 — 상태 칩이 아니라 출처 표지라 흐린 강조색 */
-  .pill.side {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-  }
 
   .foot {
     box-sizing: border-box;

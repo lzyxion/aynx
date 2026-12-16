@@ -1,10 +1,11 @@
 import { listen } from "$lib/ipc";
-import { stripReason } from "$lib/error-reason";
+import { hasReason, stripReason } from "$lib/error-reason";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { mostUrgentDot, type Dot } from "$lib/chat/chat-presentation";
-import { subscribePersonas } from "./side-chat-personas.svelte";
+import { loadPersonas, subscribePersonas } from "./side-chat-personas.svelte";
 import * as api from "$lib/side-chat-room";
-import type { PermMode } from "$lib/side-chat-api";
+import { listPersonas, seedPersonas, seedPersonaPayload } from "$lib/side-chat-personas";
+import { sideChatDecide, type Decision, type PermMode } from "$lib/side-chat-api";
 import type { RoomEvent, RoomSummary, RoomMessage, RoomTile } from "$lib/side-chat-room";
 
 let rooms = $state.raw<RoomSummary[]>([]);
@@ -14,26 +15,27 @@ let hasEarlier = $state(false);
 let loading = $state(false);
 let error = $state<string | null>(null);
 let outdated = $state(false);
-let legacy = $state(false);
-const active = $derived(rooms.find(s => s.room.id === activeRoomId));
+let prefill = $state.raw<{ roomId: string; text: string; n: number } | null>(null);
+let prefillSeq = 0;
 const running = (s: RoomSummary) => s.queued > 0 || Object.values(s.memberStatuses).some(m => m.status === "running" || m.status === "permission");
 
 export const talk = {
   get rooms() { return rooms; },
   get activeRoomId() { return activeRoomId; },
-  get activeRoom() { return active?.room; },
-  get activeSummary() { return active; },
+  get activeRoom() { return talk.activeSummary?.room; },
+  get activeSummary() { return rooms.find(s => s.room.id === activeRoomId); },
   get messages() { return messages; },
   get hasEarlier() { return hasEarlier && messages.length < 500; },
-  get roundState() { return active?.round; },
-  get memberStatuses() { return active?.memberStatuses ?? {}; },
-  get running() { return !!active && running(active); },
+  get roundState() { return talk.activeSummary?.round; },
+  get memberStatuses() { return talk.activeSummary?.memberStatuses ?? {}; },
+  get running() { const summary = talk.activeSummary; return !!summary && running(summary); },
   get loading() { return loading; },
   get error() { return error; },
   get outdated() { return outdated; },
-  get legacy() { return legacy || outdated; },
+  get prefill() { return prefill; },
   get unread() { return rooms.reduce((n, s) => n + s.room.unreadCount, 0); },
   get permissions() {
+    const active = talk.activeSummary;
     return active?.room.members.flatMap(member => {
       const status = active?.memberStatuses[member.personaId];
       const epoch = status?.epoch;
@@ -43,9 +45,17 @@ export const talk = {
   },
 };
 
-export function showLegacyChat(on: boolean) {
-  legacy = on;
+// 마운트 전에 들어온 글도 한 번만 전달한다. 이전 글의 소비 확인이 새 글을 지우지 않도록 번호를 매긴다.
+export function fillRoomComposer(roomId: string, text: string) {
+  if (activeRoomId !== roomId) return;
+  const previous = prefill?.roomId === roomId ? prefill.text + "\n\n" : "";
+  prefill = { roomId, text: previous + text, n: ++prefillSeq };
 }
+
+export function consumeRoomPrefill(n: number) {
+  if (prefill?.n === n) prefill = null;
+}
+
 export function roomsHeadDot(): Dot {
   return mostUrgentDot(rooms.map(s => {
     if (Object.values(s.memberStatuses).some(m => m.status === "permission")) return "permission";
@@ -53,12 +63,30 @@ export function roomsHeadDot(): Dot {
   }));
 }
 
+export function sideChatErrorText(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (hasReason(msg, "start-timeout")) return t("app.chatDock.err.startTimeout");
+  if (hasReason(msg, "exited")) return t("app.chatDock.err.exited");
+  if (hasReason(msg, "main-window-only")) return t("app.chatDock.err.mainOnly");
+  if (hasReason(msg, "session-gone")) return t("app.chatDock.err.gone");
+  if (hasReason(msg, "bad-effort")) return t("app.chatDock.err.badEffort");
+  if (hasReason(msg, "bad-link")) return t("app.chatDock.err.badLink");
+  if (hasReason(msg, "too-many-links")) return t("app.chatDock.err.tooManyLinks");
+  if (hasReason(msg, "cli-not-found")) return t("app.chatDock.err.cliNotFound");
+  return stripReason(msg);
+}
+
+/** 방 멤버의 대기 카드에 찍힌 세대에만 답한다. */
+export function decideMemberPermission(chatId: string, epoch: number, requestId: string, decision: Decision, remember: boolean) {
+  return sideChatDecide(chatId, epoch, requestId, decision, null, remember && decision === "allow");
+}
+
 export function roomError(e: unknown) {
   if (api.roomServerOutdated(e)) outdated = true;
   const message = e instanceof Error ? e.message : String(e);
   if (message.includes("[invalid-prompt]")) error = t("app.talk.invalid");
   else if (message.includes("[unknown-proposal]")) error = t("app.talk.stale");
-  else error = stripReason(message);
+  else error = sideChatErrorText(message);
 }
 export function clearRoomError() { error = null; }
 
@@ -81,11 +109,14 @@ function forget(id: string) {
 }
 
 function fold(event: RoomEvent) {
+  notify?.(event, rooms.find(s => s.room.id === event.roomId));
   if (event.type === "deleted") return forget(event.roomId);
   adopt(event);
   if (event.roomId !== activeRoomId) return;
   if (event.message) messages = api.mergeMessages(messages, [event.message]);
 }
+
+let notify: ((event: RoomEvent, before?: RoomSummary) => void) | undefined;
 
 function receive(event: RoomEvent) {
   if (opening && event.roomId === activeRoomId) opening.push(event);
@@ -93,7 +124,8 @@ function receive(event: RoomEvent) {
 }
 
 // listen은 창마다 하나다. get을 한 방만 사건을 받으므로 목록을 다시 열 때 다른 창의 새 방도 읽는다.
-export async function bootRooms() {
+export async function bootRooms(onEvent?: typeof notify) {
+  if (onEvent) notify = onEvent;
   const ticket = selection;
   if (!watching) {
     watching = true;
@@ -114,13 +146,17 @@ export async function refreshRooms() {
   const start = revision;
   try {
     const list = await api.listRooms();
-    if (start !== revision) return;
+    if (start !== revision) return true;
     revision++;
     rooms = api.sortRooms(list.rooms);
     if (outdated) error = null;
     outdated = false;
-    if (activeRoomId && !active) closeActiveRoom();
-  } catch (e) { roomError(e); }
+    if (activeRoomId && !talk.activeRoom) closeActiveRoom();
+    return true;
+  } catch (e) {
+    roomError(e);
+    return false;
+  }
 }
 
 export async function openRoom(id: string) {
@@ -128,6 +164,7 @@ export async function openRoom(id: string) {
   const events: RoomEvent[] = [];
   opening = events;
   if (activeRoomId !== id) {
+    prefill = null;
     messages = [];
     hasEarlier = false;
   }
@@ -179,6 +216,7 @@ export async function loadEarlier() {
 export function closeActiveRoom() {
   selection++;
   opening = null;
+  prefill = null;
   activeRoomId = null;
   loading = false;
   hasEarlier = false;
@@ -191,6 +229,39 @@ export async function createNewRoom(personaIds: string[], title?: string) {
     adopt(summary);
     await openRoom(summary.room.id);
   } catch (e) { roomError(e); }
+}
+
+/** 목록 조회 실패를 빈 목록으로 오인하지 않는다. 다른 창에서 만든 방도 먼저 확인한다. */
+async function selectComposerRoom() {
+  const ticket = selection;
+  if (!talk.activeRoom && !(await refreshRooms())) return;
+  if (ticket !== selection) return;
+  let id = activeRoomId ?? rooms[0]?.room.id;
+  if (!id) {
+    let profiles = await listPersonas();
+    if (!profiles.length) {
+      profiles = await seedPersonas(seedPersonaPayload(t));
+      void loadPersonas();
+    }
+    const persona = profiles.find(p => p.defaultAssistant) ?? profiles[0];
+    if (!persona) throw new Error(t("app.talk.emptyProfiles"));
+    if (ticket !== selection) return;
+    const summary = await api.createRoom([persona.id]);
+    adopt(summary);
+    if (ticket !== selection) return;
+    id = summary.room.id;
+  }
+  if (activeRoomId !== id || loading) await openRoom(id);
+  return activeRoomId === id && !loading ? talk.activeRoom : undefined;
+}
+
+// 첫 방을 만드는 동안 들어온 질문과 공유는 같은 방을 기다린다.
+let selecting: ReturnType<typeof selectComposerRoom> | undefined;
+export async function ensureComposerRoom() {
+  selecting ??= selectComposerRoom().finally(() => { selecting = undefined; });
+  const room = await selecting;
+  if (!room || activeRoomId !== room.id) throw new Error(error ?? t("app.talk.openFailed"));
+  return room;
 }
 
 async function change(id: string, request: Promise<RoomSummary>) {

@@ -27,7 +27,7 @@
   function keydown(ev: KeyboardEvent) {
     if (ev.key !== "Escape" || ev.isComposing || ev.keyCode === 229 || appEscapeLayerOpen(ev.target)) return;
     const now = Date.now();
-    const action = chatDockEsc(ev, { now, composeEndAt, stopAt, pinned: true, listOpen: false, inner: false, appLayer: false, running: talk.running });
+    const action = chatDockEsc(ev, { now, composeEndAt, stopAt, pinned: true, appLayer: false, running: talk.running });
     if (view?.dismiss() || list?.dismiss()) {
       // 편집 칸이 사라져 포커스가 빠지면 다음 Esc도 이 면에서 받는다.
       const surface = ev.currentTarget as HTMLElement;

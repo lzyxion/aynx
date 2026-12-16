@@ -213,10 +213,8 @@ export const pane: Record<keyof typeof koPane, string> = {
   "menu.askai.title":
     "Pastes the command, exit code and the end of its output into an AI tile's input (you press Enter yourself)",
   "menu.askSideChat": "Ask the side chat",
-  "menu.askSideChat.selection": "Fills the side chat input with the selected text and links this tile (nothing is sent)",
-  "menu.askSideChat.block": "Fills the side chat input with this block (command · exit code · end of output) and links this tile (nothing is sent)",
-  "menu.continueSideChat": "Continue in side chat",
-  "menu.continueSideChat.title": "Forks this tile's conversation into a new side chat — the original conversation and this tile stay as they are, and the side chat runs in that conversation's folder",
+  "menu.askSideChat.selection": "Fills the room input with the selected text without sending. Links the tile if it uses SSH.",
+  "menu.askSideChat.block": "Fills the room input with this block (command · exit code · end of output) without sending. Links the tile if it uses SSH.",
   "menu.albumHandoff": "Hand off to a swarm",
   "menu.albumHandoff.title": "Switches to a chat tile and fills in /swarm. Add a goal and send it to start the coordinator here",
 
@@ -266,7 +264,7 @@ export const pane: Record<keyof typeof koPane, string> = {
   "askai.picker.tab": "Tab {n}",
   "askai.picker.default": "Default",
   "askai.picker.sideChat": "Side chat · {title}",
-  "askai.picker.sideChat.title": "Fills the side chat input and links this tile (nothing is sent)",
+  "askai.picker.sideChat.title": "Fills the room input without sending. Links the tile if it uses SSH.",
   "askai.picker.new": "Open {name} beside it and paste",
   "askai.picker.keys.move": "choose",
   "askai.picker.keys.send": "paste",

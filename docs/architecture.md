@@ -132,6 +132,8 @@ Claude 는 `turn.rs` 의 `initialize` · 지시 user 줄 · 제어 답, Codex �
 하나 — **`SPAWN_LOCK` 아래**, 헤드리스 턴의 환경은 PTY 와 같은 공용 정화(`pty::scrub_env_names`)(시험 `server_spawns_only_turns_and_verify` ·
 `headless_spawn_holds_spawn_lock` · `headless_env_uses_tile_scrub` · `verify_command_only_from_the_human_start` · `verify_locked_after_first_verification`).
 ③ **사이드 채팅 프로세스는 사람 창의 글(`side_chat_send`) 또는 방 대화 · 요약을 켠 로컬 타일 완료의 고정 깨움에서만 선다.**
+데스크톱과 원격 창의 사이드 채팅은 대화방만 연다. 사람이 보낸 글은 `side_chat_room_send`로 방에 전달한다.
+터미널 질문과 공유한 글은 입력 칸에만 채운다. 부팅과 화면 전환에서 예전 `chats.json`이나 일반 채팅 기록을 읽거나 삭제하지 않는다.
 방을 만들 때는 CLI 를 띄우지 않는다. 방의 각 멤버는 자기 채팅 프로세스를 쓰며, `side_chat_room` 은 한 방에서 한 번에 한 턴씩 예약한다.
 `send_room_wake` 는 방 id · 순번 · 사유로 재구성한 안내와 일치하는 글만 넘긴다. 멤버는 `read_room` 으로 자기 방의 보드만 읽는다.
 타일 완료 안내는 검증한 타일 id · 종류 · 결과와 고정 지시만 더한다. 열린 로컬 채팅 타일의 마지막 완료 답은 메모리에서만 읽는다.

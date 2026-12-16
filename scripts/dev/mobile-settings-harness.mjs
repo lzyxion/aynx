@@ -129,7 +129,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     list_operations: { pending: [], recent: [] }, audit_runs: [],
     audit_status: { running: true, written: 0, failed: 0, lastOkAt: 0, dir: '' },
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
-    side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     term_theme_list: [], load_theme_profiles: ${JSON.stringify(PROFILES)}, theme_profiles_edit: ${JSON.stringify(PROFILES)},
     remote_status: { enabled: true, listening: true, port: 8765, host: 'mypc.tail1234.ts.net', funnel: 'off', tailscaleCli: true, error: null },
     // 이 기기(d1)를 일부러 맨 뒤에 — 화면이 맨 앞으로 올리는지 본다

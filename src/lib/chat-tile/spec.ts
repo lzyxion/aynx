@@ -226,7 +226,7 @@ export function tierOffered(tiers: ChatTileTiers | null, model: string, tier: st
 }
 
 /**
- * 칩 표 · 속도 줄이 보일 지금 등급(채팅 타일 · 사이드 채팅) — 고른 등급은 그 모델의 목록을 몰라도 숨기지 않는다(이름은 다른 모델이 알린 것 · 없으면 id).
+ * 칩 표 · 속도 줄이 보일 지금 등급(채팅 타일) — 고른 등급은 그 모델의 목록을 몰라도 숨기지 않는다(이름은 다른 모델이 알린 것 · 없으면 id).
  * 숨기면 칩도 끌 길도 없이 등급이 산다.
  */
 export function tierNowOf(cli: string, tier: string | null, tiers: ChatTileTiers | null, model: string): TierView | null {

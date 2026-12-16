@@ -4,11 +4,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
-import { cliListsOf, nextCliLists, parseCliLists, sideChatEffortChoices, sideChatModelChoices, type CliLists } from "$lib/side-chat";
+import { cliListsOf, nextCliLists, parseCliLists, sideChatEffortChoices, sideChatModelChoices, type CliLists } from "$lib/chat/model-choices";
 import { orderModelsOf } from "$lib/model-order";
 import { dropDefaultAlias } from "$lib/chat-tile/chat-tile-view";
 import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
-import { cliListsFor, rememberCliLists, rememberSideCliLists, sideCliListsFor } from "./chat-tile-seen";
+import { cliListsFor, rememberCliLists } from "./chat-tile-seen";
 
 const src = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
@@ -91,16 +91,12 @@ describe("기억 한 줄 — 모양 검사 · 통째로 바꾸기", () => {
   });
 });
 
-describe("localStorage — 면마다 · CLI 마다", () => {
-  it("쓰고 읽는다 · 면 사이에 섞이지 않는다", () => {
+describe("localStorage — CLI 마다", () => {
+  it("쓰고 읽는다 · CLI 사이에 섞이지 않는다", () => {
     rememberCliLists("agy", READY.agy, true);
     expect(cliListsFor("agy")).toEqual(READY.agy);
-    expect(sideCliListsFor("agy")).toBeNull();
     expect(cliListsFor("claude")).toBeNull();
-    rememberSideCliLists("claude", READY.claude, true);
-    expect(sideCliListsFor("claude")).toEqual(READY.claude);
-    expect(cliListsFor("claude")).toBeNull();
-    expect([...store.keys()].sort()).toEqual(["aynx.chatTile.cliLists", "aynx.sideChat.cliLists"]);
+    expect([...store.keys()].sort()).toEqual(["aynx.chatTile.cliLists"]);
   });
 
   it("빈 목록의 ready 는 기억을 지우지 않는다 · 다른 CLI 줄은 그대로", () => {
@@ -148,12 +144,9 @@ describe("차례 — ready > 기억 > 내장 표 · 기억 메뉴 = ready 를 �
     expect(tileMenu("agy", cliListsFor("agy"), "")).toEqual({ models: [], efforts: [] });
   });
 
-  it("두 면 모두 `ready` 를 먼저 · 없을 때만 기억을 같은 함수에 넣는다", () => {
+  it("`ready` 를 먼저 · 없을 때만 기억을 같은 함수에 넣는다", () => {
     const face = src("../chat-tile/ChatTileFace.svelte");
     expect(face).toContain("const known = $derived(st?.ready ?? cliListsFor(target.cli));");
     expect(face).toContain("sideChatEffortChoices(known?.efforts ?? null, model, TILE_EFFORTS[target.cli])");
-    const side = src("../chat/side-chat-controls.svelte.ts");
-    expect(side).toContain("return this.#live?.state.ready ?? sideCliListsFor(c.cli);");
-    expect(side).toContain("sideChatEffortChoices(this.#known?.efforts ?? null, c.model,");
   });
 });

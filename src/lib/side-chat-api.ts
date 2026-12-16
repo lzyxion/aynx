@@ -1,16 +1,9 @@
-// 사이드 채팅의 프런트 얼굴 — 세션 서버 채팅 op 를 부르는 Tauri 명령(`server/side_chat_proxy.rs`)의 감싸개 · 사건 꼴(Rust `side_chat/event.rs` 의 거울) · 사건 통로.
-//
-// - 사람 창(메인 PC 주 창 · 원격 웹 창)만 부를 수 있다 — 창 이름은 Rust 가 채운다(여기서 싣지 않는다). 보조 · 떼어 낸 창은 `[main-window-only]`.
-// - 사건은 전역 이벤트가 아니다: 그 채팅을 보는 창이 건 `Channel` 에만 간다(본문이 다른 창 · 원격의 `listen` 에 닿지 않게) — `listen` 으로는 못 받는다.
-// - 사건은 빠질 수 있다(서버 broadcast `Lagged`) — `seqStep` 이 `gap` 이면 `sideChatAttach` 로 다시 받는다.
-
-import { Channel, invoke } from "./ipc";
+// 채팅 타일·조정자와 공유하는 세션 사건 및 스냅숏. 방 멤버에게는 대기 중인 권한 결정만 보낸다.
+import { invoke } from "./ipc";
 import type { TranscriptLink } from "$lib/context";
 import type { ChatTileCompaction, ChatTileContext, ChatTileTiers } from "$lib/chat-tile/chat-tile-api";
 
-/** 프로듀서 · 오케스트레이션 · 갈라 오기와 함께 쓴다 — 사이드 채팅 목록 · 열기의 CLI 는 `SideChatAnyCli` */
 export type SideChatCli = "claude" | "codex";
-/** 사이드 채팅만 — Antigravity 는 프로듀서 채팅 · 오케스트레이션 · 갈라 오기에 들지 않는다 */
 export type SideChatAnyCli = SideChatCli | "agy";
 /** `mcpTool` = 외부 MCP 서버의 도구 */
 export type PermKind = "tool" | "command" | "fileChange" | "mcpTool";
@@ -286,74 +279,6 @@ export interface SideChatSnapshot {
   defaultKnown?: boolean;
 }
 
-export interface SideChatRow {
-  chat: string;
-  cli: SideChatAnyCli;
-  model: string;
-  effort: string | null;
-  epoch: number;
-  status: SideChatStatus;
-  conversationId: string | null;
-  /** 남의 창 라벨은 오지 않는다 */
-  viewers: number;
-  detached: boolean;
-}
-
-/** `fork` 의 폴더는 서버가 대화 색인에서 정한다. `resume` 의 `project` = 갈라 온 채팅 자신의 대화 */
-export type SideChatMode =
-  | { kind: "fresh" }
-  | { kind: "resume"; conv: string; project?: boolean }
-  | { kind: "fork"; from: string };
-
-/** `agy` 의 `fork` · `resume{project}` 는 서버가 거절한다 — 갈라 오기는 `SideChatCli` 만 */
-export interface SideChatOpenArgs {
-  chat: string;
-  cli: SideChatAnyCli;
-  model: string;
-  effort?: string | null;
-  mode: SideChatMode;
-}
-
-/** 띄우지 않는다(첫 보내기 때 서버가 띄운다). */
-export function sideChatOpen(a: SideChatOpenArgs): Promise<SideChatSnapshot> {
-  return invoke("side_chat_open", { chat: a.chat, cli: a.cli, model: a.model, effort: a.effort ?? null, mode: a.mode });
-}
-
-/**
- * 사람이 보낸 글. `images` · `files` 는 앱 첨부 자리의 사본만 — 서버가 다시 보고 한도 밖이면 `[image-*]` · `[file-*]` · `[too-many-*]`.
- * `link` = 서버가 붙인 연결 머리글(세션 id 는 없다) · `linkNames` 는 머리글을 붙일 때만 그 이름으로 짓는다.
- */
-export function sideChatSend(
-  chat: string,
-  epoch: number,
-  text: string,
-  clientId?: string | null,
-  linkNames?: Readonly<Record<string, string>> | null,
-  images: readonly string[] = [],
-  files: readonly string[] = [],
-): Promise<{ epoch: number; link?: TranscriptLink | null }> {
-  return invoke("side_chat_send", { chat, epoch, text, clientId: clientId ?? null, linkNames: linkNames ?? null, images, files });
-}
-
-/** 완료 확인 공유 — 판 31 미만 서버면 보내지 않고 `{sent: false}` */
-export function sideChatSeen(chat: string, epoch: number, seq: number): Promise<{ sent: boolean }> {
-  return invoke("side_chat_seen", { chat, epoch, seq });
-}
-
-export function sideChatInterrupt(chat: string, epoch: number): Promise<boolean> {
-  return invoke("side_chat_interrupt", { chat, epoch });
-}
-
-/** 산 프로세스에 보냈나(없으면 다음 띄우기에 쓴다) */
-export function sideChatSetModel(chat: string, epoch: number, model: string): Promise<boolean> {
-  return invoke("side_chat_set_model", { chat, epoch, model });
-}
-
-/** 다시 띄우지 않는다 */
-export function sideChatSetEffort(chat: string, epoch: number, effort: string | null): Promise<boolean> {
-  return invoke("side_chat_set_effort", { chat, epoch, effort });
-}
-
 /**
  * 사람의 권한 결정. `remember` 의 종류는 서버가 기다리는 요청에서 읽는다 — 여기서 보내지 않는다.
  * 기다리는 요청이 아니면 `[unknown-request]` · 판 36 이하 서버에 `remember` 면 `[server-outdated]`.
@@ -368,63 +293,6 @@ export function sideChatDecide(
 ): Promise<boolean> {
   return invoke("side_chat_decide", { chat, epoch, requestId, decision, message: message ?? null, remember });
 }
-
-export interface SideChatPermView {
-  mode: PermMode;
-  allow: string[];
-}
-
-/** Auto 면 서버가 기다리는 카드도 허용으로 답한다. 옛 서버면 `[server-outdated]` */
-export function sideChatSetPermMode(chat: string, mode: PermMode): Promise<SideChatPermView> {
-  return invoke("side_chat_set_perm_mode", { chat, mode });
-}
-
-export function sideChatForgetAllow(chat: string, kind: string): Promise<SideChatPermView> {
-  return invoke("side_chat_forget_allow", { chat, kind });
-}
-
-/** 사람이 부른 맥락 압축 — 띄우지 않는다. 지침은 Claude 만(Codex 면 `[bad-instructions]`) */
-export function sideChatCompact(chat: string, epoch: number, instructions: string | null): Promise<boolean> {
-  return invoke("side_chat_compact", { chat, epoch, instructions });
-}
-
-/** Codex 속도 등급 — `null` = CLI 기본. 도는 어댑터에 반영했으면 참, 다음 띄우기 값으로만 기억했으면 거짓(서버 메모리뿐) */
-export function sideChatSetTier(chat: string, epoch: number, tier: string | null): Promise<boolean> {
-  return invoke("side_chat_set_tier", { chat, epoch, tier });
-}
-
-/** MCP 상태 읽기 — 답은 사건 `mcpStatus{list}`. 프로세스가 없거나 옛 서버면 오류 없이 거짓 */
-export function sideChatMcpStatus(chat: string, epoch: number): Promise<boolean> {
-  return invoke("side_chat_mcp_status", { chat, epoch });
-}
-
-/** 모델 메뉴의 설정 읽기(Claude) — 답은 사건 `cliDefault`(실효 모델 · 강도). 프로세스가 없거나 Codex · 옛 서버면 오류 없이 거짓 */
-export function sideChatCliSettings(chat: string, epoch: number): Promise<boolean> {
-  return invoke("side_chat_cli_settings", { chat, epoch });
-}
-
-export function sideChatClose(chat: string): Promise<boolean> {
-  return invoke("side_chat_close", { chat });
-}
-
-/** 서버 표에 없으면 `[session-gone]`. */
-export function sideChatAttach(chat: string): Promise<SideChatSnapshot> {
-  return invoke("side_chat_attach", { chat });
-}
-
-/**
- * 묶음을 통째로 놓는다(최대 8 — 넘으면 `[too-many-links]`). 모르는 스트림이 하나라도 섞이면 `[bad-link]` 이고 아무것도 안 바뀐다.
- * 옛 서버에 둘 이상을 걸면 `[server-outdated]`. 읽기 판정은 MCP 호출 · 타일마다 서버가 한다.
- */
-export function sideChatLink(chat: string, streams: readonly string[]): Promise<{ links: SideChatLinkView[]; changed: boolean }> {
-  return invoke("side_chat_link", { chat, epoch: null, streams: [...streams] });
-}
-
-export function sideChatList(): Promise<SideChatRow[]> {
-  return invoke("side_chat_list");
-}
-
-// ── 사건 통로 ──
 
 /** Rust `side_chat/event.rs` 의 `Ev` 갈래와 같은 목록(`side-chat-api.test.ts` 가 대조한다). */
 export const EV_TAGS: ReadonlySet<string> = new Set([
@@ -455,49 +323,4 @@ export function isSideChatEvent(x: unknown): x is SideChatEvent {
 export function seqStep(last: number, seq: number): "apply" | "drop" | "gap" {
   if (seq <= last) return "drop";
   return seq === last + 1 ? "apply" : "gap";
-}
-
-type Handler = (e: SideChatEvent) => void;
-
-/** 통로는 창(페이지)마다 하나 — 첫 구독이 건다. */
-const handlers = new Map<string, Set<Handler>>();
-let opened: Promise<void> | null = null;
-
-export function dispatchSideChatEvent(msg: unknown): void {
-  if (!isSideChatEvent(msg)) return;
-  const set = handlers.get(msg.chat);
-  if (!set) return;
-  for (const h of [...set]) h(msg);
-}
-
-function ensureChannel(): Promise<void> {
-  if (!opened) {
-    const channel = new Channel<unknown>();
-    channel.onmessage = dispatchSideChatEvent;
-    opened = invoke<void>("side_chat_subscribe", { channel }).catch((e: unknown) => {
-      opened = null; // 다음 구독이 다시 건다.
-      throw e;
-    });
-  }
-  return opened;
-}
-
-/** 순서: 구독을 먼저 걸고 그다음 스냅숏을 받은 뒤 `seqStep` 으로 겹친 것을 버린다. */
-export async function onSideChatEvent(chat: string, handler: Handler): Promise<() => void> {
-  let set = handlers.get(chat);
-  if (!set) handlers.set(chat, (set = new Set()));
-  set.add(handler);
-  const off = () => {
-    const s = handlers.get(chat);
-    if (!s) return;
-    s.delete(handler);
-    if (s.size === 0) handlers.delete(chat);
-  };
-  try {
-    await ensureChannel();
-  } catch (e) {
-    off();
-    throw e;
-  }
-  return off;
 }

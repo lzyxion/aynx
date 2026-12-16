@@ -34,7 +34,6 @@ export type PaneMenuAction =
   | "split-row"
   | "split-col"
   | "folder-conversations"
-  | "continue-side-chat"
   | "album-handoff"
   | "forward"
   | "edit-remote"
@@ -145,7 +144,6 @@ export interface PaneMenuCtx {
   /** 원격 창이면 메인 PC 의 저장 대화상자 · 기본 앱 · 편집기 · 창을 여는 줄을 그리지 않는다(폴리필 · 명령의 문이 거절한다) */
   remoteWindow?: boolean;
   folderConvoHint?: string;
-  sideChatFork?: boolean;
   /** 종류만으로 갈리지 않는 빌림(원격 문서 타일) — 참이면 분리를 그리지 않는다 */
   borrowed?: boolean;
   /** 위 띠 ⋯(`MobileBar`)로 연 메뉴에만 넘긴다. */
@@ -204,7 +202,7 @@ export interface TermMenuCtx extends PaneMenuCtx {
   sideChat?: boolean;
   /** 채팅 타일 본문에서 열었다 — 같은 메뉴에서 붙여넣기 · 화면 지우기만 뺀다 */
   convo?: boolean;
-  /** 폰에서 링크를 길게 눌렀다 — 링크 줄만 낸다(사이드 채팅 · 문서 타일과 같다) */
+  /** 폰에서 링크를 길게 눌렀다 — 링크 줄만 낸다(문서 타일과 같다) */
   linkOnly?: boolean;
   /** 타일에 머리줄이 서 있다 — ⋯ 메뉴에 닿으니 "분할 · 분리 ▸" 를 우클릭에 두지 않는다 */
   headed?: boolean;
@@ -270,14 +268,6 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
       label: tr("pane.menu.folder_conversations"),
       icon: "conversations",
       hint: ctx.folderConvoHint || undefined,
-    });
-  }
-  if (kind === "local" && ctx.sideChatFork === true) {
-    convo.push({
-      action: "continue-side-chat",
-      label: tr("pane.menu.continueSideChat"),
-      icon: "side-panel",
-      title: tr("pane.menu.continueSideChat.title"),
     });
   }
   if (kind === "local" && ctx.albumHandoff === true) {

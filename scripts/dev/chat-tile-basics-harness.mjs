@@ -5,7 +5,7 @@
 // ⑬ Claude MCP · Write 카드 ⑭ 띄우는 중(보낸 뒤 턴 전) 닫기 → 확인 상자 · AI 고르기 상자의 모양 메뉴 ⑭-2 바쁜 채팅 타일이 든 탭 닫기 → 확인 상자(취소 · 확인 · 한가하면 묻지 않음).
 // ⑲ [+] 메뉴 › 파일 업로드 → 파일 고르기 → 칩 · send{images, files} · 말풍선의 그림 · 파일 이름 ⑳ 빈 글 + 칩만 · 상한(8개 · 10 MB) ㉑ 붙여 넣기 · 입력 칸 · 대화 영역에 놓기(OS 파일 · 파일 짐 — 캔버스가 받아 한 번 · 미리보기 안 남음)
 // ㉒ 판 거절 · 첨부 판정 오류 문구 ㉓ 숨은 탭의 점 실행 → 권한 → 끝남 · 배너 · 그 탭을 보면 풀림 · 끊긴 턴은 배너 없음
-// ㉔ 메신저(채널 끔 → 0 · 권한 · 끝남 · 실패 = 와이어 stop · 1분 미만 버림 · 봇 이름표 · 미룬 턴의 걸린 시간) ㉕ 사이드 채팅 독 [conversation-in-chat-tile] 문구.
+// ㉔ 메신저(채널 끔 → 0 · 권한 · 끝남 · 실패 = 와이어 stop · 1분 미만 버림 · 봇 이름표 · 미룬 턴의 걸린 시간)
 // ㉖ 턴이 끝나 기록으로 그린 첨부 말 — 파일 칩 · 그림(경로 글 없음) ㉗ Read 카드 경로 한 번 ㉘ 작은 타일(560×400)의 긴 카드 — 단추가 보이고 긴 몫만 구른다
 // ㉙ 로컬 명령(/context) — 기록을 다시 받아도 말풍선 · 출력이 남는다 · 문단 나눔.
 // H(머리줄): H1 몸 위 띠 없음 · 대화 영역이 머리줄 바로 아래 H2 이름 뒤 흐린 대화 제목(말줄임) · 머리줄에 [중지] 없음 H3 좁은 타일
@@ -184,7 +184,7 @@ check("K 카드 대기 중 — Enter 는 끼워 넣기 send 하나 · 카드 답
   [["카드 뒤에 할 일"], 0, "", true]);
 hs = await headShape();
 check("H4 카드가 떠도 머리줄 [중지] 없음 · 제목은 그대로", [hs?.stop, hs?.name], [false, LONG_TITLE]);
-check("⑤ 늘 허용 · 모드 칩 · 사이드 채팅 [+] 메뉴 없음", await ev(`!document.querySelector('${L} [data-side-chat-allow-chat], ${L} [data-chat-perm-chip], ${L} [data-chat-plus]')`), true);
+check("⑤ 모드 칩 · [+] 메뉴 없음", await ev(`!document.querySelector('${L} [data-chat-perm-chip], ${L} [data-chat-plus]')`), true);
 await shot("chat-tile-perm.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('${L} [data-chat-tile-allow]')`);
@@ -637,20 +637,4 @@ await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(TA
 await sleep(500);
 check("D 채팅 잎 닫힘 = chat_tile_close", [(await callsOf("chat_tile_close")).some((a) => a.chat === CHD), await ev(`!document.querySelector('${L}')`)], [true, true]);
 check("A 예외 0", errors.slice(), []);
-// ㉕ 사이드 채팅 독 — 그 대화를 채팅 타일이 쥐면 서버가 거절하고 독 오류 줄이 그 문구다
-await bootPage({ remote: false, width: 1280, height: 860, sc: true });
-errors.length = 0;
-const CHATS = importApp("app/side-chats.svelte.ts");
-const CDOCK = importApp("app/chat-dock.svelte.ts");
-await ev(`(async () => { (await ${CHATS}).selectSideChat('sc-1'); (await ${CDOCK}).openChatDockAt('chat'); })()`);
-await waitFor(`!!document.querySelector('[data-side-chat-error]')`, 6000);
-check("㉕ side_chat_open [conversation-in-chat-tile] → 독 오류 줄 문구",
-  [await ev(`document.querySelector('[data-side-chat-error] .error-text')?.textContent.trim() ?? null`), [...new Set((await callsOf("side_chat_open")).map((a) => JSON.stringify(a.mode)))]],
-  ["이 대화는 채팅 타일에 열려 있습니다 — 그 타일을 닫은 뒤 다시 해 보세요", [JSON.stringify({ kind: "resume", conv: CONV })]]);
-await sleep(1500);
-// 거절은 곧바로 와도 독이 open 을 되풀이하지 않는다
-check("㉕ 거절이 이어져도 side_chat_open 한 번", (await callsOf("side_chat_open")).length, 1);
-await shot("side-chat-in-chat-tile.png");
-check("㉕ 예외 0", errors.slice(), []);
-
 done();

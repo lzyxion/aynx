@@ -4,8 +4,7 @@
   import { parseMarkdown } from "$lib/markdown";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
   import { openWebLink, tileOfTarget } from "$lib/app/web-links.svelte.js";
-  import { decideMemberPermission, sideChatErrorText } from "$lib/app/side-chat-live.svelte.js";
-  import { talk, roomError, loadEarlier } from "$lib/app/side-chat-rooms.svelte.js";
+  import { talk, roomError, loadEarlier, decideMemberPermission } from "$lib/app/side-chat-rooms.svelte.js";
   import { personaById } from "$lib/app/side-chat-personas.svelte.js";
   import { highlightMentions, type Room } from "$lib/side-chat-room";
   import { sidePermView } from "$lib/chat/side-perm-view";
@@ -34,7 +33,7 @@
     deciding = true;
     try {
       await decideMemberPermission(card.member.chatId, card.epoch, card.request.requestId, index === 1 ? "deny" : "allow", index === 2);
-    } catch (e) { roomError(sideChatErrorText(e)); }
+    } catch (e) { roomError(e); }
     finally { deciding = false; }
   }
 

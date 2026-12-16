@@ -22,7 +22,7 @@
   import type { ResolvedBanner } from "$lib/agent-banners";
   import { groupAlertRows, type AlertGroup, type AlertGroupView } from "$lib/dock-alert-groups";
   import { openPlansAt } from "$lib/app/plans.svelte.js";
-  import { openSideChatFromAlert } from "$lib/app/side-chat-open";
+  import { openRoomFromAlert } from "$lib/app/side-chat-open";
   import { focusTile, tabOfPane } from "$lib/app/tabs.svelte.js";
   import { currentWorkspaceId } from "$lib/app/workspaces.svelte.js";
   import { windowSessionCards, workspaceSheetBuckets } from "$lib/console/window-cards";
@@ -97,7 +97,7 @@
 
   function kindOf(row: HistoryRow): NotificationEntry["kind"] {
     if (row.type === "generic") return row.entry.kind;
-    if (row.entry.sideChatId !== undefined) return "side-chat";
+    if (row.entry.roomId !== undefined) return "room";
     return row.entry.kind === "permission" || row.entry.kind === "plan" ? "agent-permission" : "agent-stop";
   }
 
@@ -166,8 +166,8 @@
     );
   }
 
-  function goToSideChat(entry: { sideChatId?: string }): void {
-    runOnMenu(() => entry.sideChatId, onclose, (id) => void openSideChatFromAlert(id));
+  function goToRoom(entry: { roomId?: string }): void {
+    runOnMenu(() => entry.roomId, onclose, (id) => void openRoomFromAlert(id));
   }
 
   /** 누른 × 가 사라지면 포커스가 몸통으로 떨어지니 목록에 남긴다 */
@@ -223,7 +223,7 @@
     "program-notify": "bell",
     "operation-finish": "console",
     orchestration: "orchestra",
-    "side-chat": "chat",
+    "room": "chat",
   } as const;
 </script>
 
@@ -271,14 +271,14 @@
       >
       <span class="text"><span class="name">{name}</span><span class="detail">{detail}</span></span>
     </button>
-  {:else if row.type === "agent" && row.entry.sideChatId !== undefined}
+  {:else if row.type === "agent" && row.entry.roomId !== undefined}
     {@const logo = row.entry.logo}
     <button
       type="button"
       class="pick"
       data-alert-row
-      data-notify-side-chat={row.entry.sideChatId}
-      onclick={() => goToSideChat(row.entry)}
+      data-notify-room={row.entry.roomId}
+      onclick={() => goToRoom(row.entry)}
     >
       <span class="mark {level}" class:logo={!!logo}
         >{#if logo}{@render agentMark(logo, child)}{:else}<UiIcon

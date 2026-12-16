@@ -32,7 +32,8 @@ export function shareRows(o: {
   const current = ok.find((t) => t.paneId === o.focusedId) ?? null;
   const rows: ShareRow[] = [];
   if (current) rows.push({ kind: "tile", tile: current, current: true });
-  rows.push({ kind: "sideChat" });
+  // 방은 글만 받는다. 글과 파일이 함께 왔을 때 파일을 조용히 버리지 않는다.
+  if (o.hasText && !o.hasFiles) rows.push({ kind: "sideChat" });
   for (const t of ok) if (t !== current) rows.push({ kind: "tile", tile: t, current: false });
   return rows;
 }
@@ -70,7 +71,7 @@ export function sharePreview(text: string): { text: string; chars: number; long:
   return { text: chars > PREVIEW_CHARS ? [...text].slice(0, PREVIEW_CHARS).join("") : text, chars, long };
 }
 
-/** 입력 칸 첨부(채팅 타일 · 사이드 채팅)의 상한 — 넣기 전에 본다. 넘으면 아무것도 붙이지 않는다 */
+/** 채팅 타일 입력 칸 첨부의 상한 — 넣기 전에 본다. 넘으면 아무것도 붙이지 않는다 */
 export type ShareAttachProblem = { kind: "tooMany"; max: number } | { kind: "tooBig"; name: string } | null;
 
 export function shareAttachProblem(

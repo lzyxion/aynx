@@ -7,10 +7,10 @@
   import Toggle from "$lib/Toggle.svelte";
   import { runOnMenu, runAfterClose } from "$lib/browser/menu-runner";
   import { personaById } from "$lib/app/side-chat-personas.svelte.js";
-  import { talk, sendToRoom, updateRoomLinks, toggleLocalAutoSummary, toggleTileSummary, toggleTileDelegation,
+  import { talk, fillRoomComposer, consumeRoomPrefill, sendToRoom, updateRoomLinks, toggleLocalAutoSummary, toggleTileSummary, toggleTileDelegation,
     updateRoomPermMode, forgetRoomAllow } from "$lib/app/side-chat-rooms.svelte.js";
   import { allowKeyLabel, PERM_MANUAL_ICON, PERM_AUTO_ICON, PERM_MODE_WORD, PERM_MODES } from "$lib/chat/perm-mode";
-  import { applyMention, mentionQueryAtCursor, type Room, type RoomTile } from "$lib/side-chat-room";
+  import { ROOM_LINK_MAX, applyMention, mentionQueryAtCursor, type Room, type RoomTile } from "$lib/side-chat-room";
   import { revealTile, roomTilesHere } from "./actions";
 
   let { room, phone }: { room: Room; phone: boolean } = $props();
@@ -19,7 +19,7 @@
   let query = $state<string | null>(null);
   let selected = $state(0);
   let sending = $state(false);
-  let prefill = $state<{ text: string; n: number } | null>(null);
+  const prefill = $derived(talk.prefill?.roomId === room.id ? talk.prefill : null);
   let popup = $state<HTMLDivElement>();
   const choices = $derived(query === null ? [] :
     [...room.members.map(m => personaById(m.personaId)?.name ?? m.personaId), "all"].filter(name => name.toLowerCase().startsWith(query!.toLowerCase())));
@@ -30,7 +30,7 @@
   const target = $derived(tiles.find(v => selection && same(selection, v)));
   const local = $derived(tiles.filter(tile => !tile.remote));
   const remote = $derived(tiles.filter(tile => tile.remote));
-  const full = $derived(room.linkedTiles.length >= 8);
+  const full = $derived(room.linkedTiles.length >= ROOM_LINK_MAX);
   const opened = $derived(!!pop || !!choices.length);
   const defaultMode = $derived(talk.activeSummary?.defaultPermMode ?? "manual");
   const effective = $derived(talk.activeSummary?.effectivePermMode ?? room.permMode ?? defaultMode);
@@ -107,7 +107,7 @@
     dismiss();
     void sendToRoom(room.id, text).then(ok => {
       sending = false;
-      if (!ok) prefill = { text, n: (prefill?.n ?? 0) + 1 };
+      if (!ok) fillRoomComposer(room.id, text);
     });
     return true;
   }
@@ -144,7 +144,7 @@
       {/each}
     </div>
   {/if}
-  <ChatComposer bind:inputEl={input} onsend={send} {prefill} placeholder={t("app.talk.input")} touch={phone} enterNewline={phone} voice={phone}
+  <ChatComposer bind:inputEl={input} onsend={send} {prefill} onprefilled={consumeRoomPrefill} placeholder={t("app.talk.input")} touch={phone} enterNewline={phone} voice={phone}
     gate={sending || talk.loading ? { text: "", quiet: true } : null}>
     {#snippet leading()}
       <button class="btn btn-ghost btn-sm" data-room-link aria-haspopup="dialog" onclick={picker}><UiIcon name="link" size={15} />{t("app.talk.link")}</button>

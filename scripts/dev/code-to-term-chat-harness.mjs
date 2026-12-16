@@ -3,7 +3,7 @@
 // `mirror_request` 의 새 탭 요청을 받으면 **메인 PC 처럼 새 id** 의 셸 타일을 거울에 더한다(시청자 붙기 = `attach_session_viewer`).
 //
 // 로컬 · 원격 데스크톱 · 원격 폰의 사이드 채팅에서 확인한다.
-// ① 셸 블록(bash · powershell · 언어 없음)에만 [터미널에 넣기], ts 는 [복사]만 · 자라는 꼬리의 닫히지 않은 울타리엔 단추 없음
+// ① 셸 블록(bash · powershell · 언어 없음)에만 [터미널에 넣기], ts 는 [복사]만
 // ② 셸 타일 하나 → 바로 넣기: `write_session` 바이트 = `codeForTerm`(주석 · 빈 줄 빠짐) + 괄호 붙여넣기 · Enter(\r) 없음 · 받는 타일로 포커스
 // ③ 셸 타일 둘 → 고르기 상자(사이드 채팅 = "새 탭에 터미널 열기") · 줄 고르기 → 그 타일 · Esc → 닫힘 · 포커스 = 누른 단추
 // ④ 셸 타일 없음 → 사이드 채팅: 새 탭 + 셸 준비 뒤 넣기
@@ -14,6 +14,7 @@
 //    "세션이 끊겨 있습니다" 없음 — 메인 PC 창 · 원격 데스크톱 · 원격 폰
 //
 //   node scripts/dev/run-harness.mjs code-to-term-chat-harness.mjs <outdir> --size 1280x860
+import { talkAnswers } from "./talk-stub.mjs";
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
@@ -135,7 +136,7 @@ const S = importApp("lib/session.ts");
 const SESS = importApp("app/sessions.svelte.ts");
 const PANES = importApp("app/panes.svelte.ts");
 
-// ── 대화 글 — 셸 블록 셋 · ts 블록 하나 · 자라는 꼬리(닫힌 블록 하나 + 닫히지 않은 울타리) ───────────────────
+// ── 대화 글 — 셸 블록 셋 · ts 블록 하나 ───────────────────
 const F = "\u0060".repeat(3);
 const MSG = [
   "Install:",
@@ -159,7 +160,6 @@ const MSG = [
   F,
   "",
 ].join("\n");
-const TAIL = ["Closed in tail:", F + "bash", "echo closed", F, "Open:", F + "bash", "echo half"].join("\n");
 const BR = (s) => `\x1b[200~${s.replace(/\n/g, "\r")}\x1b[201~`;
 const WANT = { bash: BR("npm ci\necho done  # trailing"), powershell: BR("Get-Process | Select -First 3"), none: BR("ls -la") };
 
@@ -173,30 +173,10 @@ const stub = (remote) => `
   const cbs = new Map(); let n = 0; window.__cbs = cbs; window.__chan = {}; window.__calls = []; window.__writes = []; window.__requests = [];
   const evts = new Map();
   window.__emit = (name, payload) => { const ids = evts.get(name) ?? []; for (const id of ids) cbs.get(id)?.({ event: name, id, payload }); return ids.length; };
-  window.__sideChan = null; window.__sideIdx = 0;
   let nextSession = 100;
-  const T0 = Date.now() - 3600_000;
-  window.__tx = [
-    { role: 'user', text: 'how do I install?', truncated: false, images: 0, tool: null, at: T0 + 1000 },
-    { role: 'assistant', text: ${JSON.stringify(MSG)}, truncated: false, images: 0, tool: null, at: T0 + 2000 },
-  ];
   window.__feed = (sid, text) => { const c = window.__chan[sid]; if (!c) return 'no session'; const cb = cbs.get(c.cb); if (!cb) return 'no cb'; cb({ message: new TextEncoder().encode(text).buffer, index: c.idx++ }); return 'ok'; };
   /** 새 셸 — 곧 프롬프트 + 괄호 붙여넣기 켬(셸이 준비된 모양) */
   const boot = (id) => setTimeout(() => window.__feed(id, ${JSON.stringify(PROMPT)}), 300);
-  const NOW = Date.now();
-  const FILE = { v: 2, current: 'chat-a', last: { cli: 'claude', model: '', effort: '' },
-    chats: [{ id: 'chat-a', cli: 'claude', model: '', effort: '', title: 'install', createdAt: NOW - 600000, usedAt: NOW - 60000, used: [], links: {} }] };
-  const snap = () => ({
-    link: null, chat: 'chat-a', cli: 'claude', model: '', effort: null, epoch: 1, leaseEpoch: 1, seq: 5, status: 'running',
-    conversationId: null, cwd: null, mcpServers: [],
-    liveTurn: [
-      { t: 'turnStarted', turn: 't1' },
-      { t: 'userAccepted', clientId: null, text: 'how do I install?' },
-      { t: 'text', item: 'i1', text: ${JSON.stringify(MSG)} },
-      { t: 'textDelta', item: 'i2', text: ${JSON.stringify(TAIL)} },
-    ],
-    pending: [],
-  });
   const answers = {
     restore_done_sessions: { closed: 0, unclaimed: 0 },
     list_hosts: { hosts: [], warnings: [] },
@@ -210,8 +190,7 @@ const stub = (remote) => `
     audit_status: { running: true, written: 0, failed: 0, lastOkAt: 0, dir: '' },
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
-    side_chat_dir: 'C:/Users/me/side-chats/chat-a',
-    side_chat_list: [{ chat: 'chat-a', cli: 'claude', model: '', effort: null, epoch: 1, status: 'running', conversationId: null, viewers: 1, detached: false }],
+    ...${JSON.stringify(talkAnswers(MSG))},
     agent_states_snapshot: [], local_home: 'C:\\\\Users\\\\h', projects_list: [], host_history_list: {},
   };
   const label = ${remote ? "'remote-h-1'" : "'main'"};
@@ -229,15 +208,7 @@ const stub = (remote) => `
       if (cmd === 'probe_session') return Promise.resolve(${remote} ? { state: 'attached', kind: 'local', sessionEpoch: 1, checkpoint: null } : { state: 'none', sessionEpoch: null, checkpoint: null });
       if (cmd === 'write_session') { window.__writes.push({ id: args.id ?? null, stream: args.stream ?? null, data: args.data, source: args.source ?? null }); return Promise.resolve(null); }
       if (cmd === 'resize_session' || cmd === 'claim_session_size') return Promise.resolve(true);
-      if (cmd === 'agent_conversation_transcript') {
-        const all = window.__tx; const lim = args.limit ?? 40; const end = args.before ?? all.length; const start = Math.max(0, end - lim);
-        return Promise.resolve({ items: all.slice(start, end), cursor: start > 0 ? start : null });
-      }
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false, mark_after_secs: 1 }, app: { status_bar: 'bottom', tile_header: 'always' }, automation: { auto_approve: false } });
-      if (cmd === 'side_chats_load') return Promise.resolve({ json: JSON.stringify(FILE), rev: 1 });
-      if (cmd === 'side_chats_save') return Promise.resolve({ rev: 2 });
-      if (cmd === 'side_chat_subscribe') { window.__sideChan = args.channel.id; return Promise.resolve(null); }
-      if (cmd === 'side_chat_attach') return Promise.resolve(snap());
       if (cmd === 'mirror_request') { window.__requests.push(args.request); window.__onMirror?.(args.request); return Promise.resolve(null); }
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
       if (cmd === 'plugin:event|unlisten') return Promise.resolve();
@@ -326,7 +297,7 @@ const pickerInfo = () =>
 const pickerOpen = () => ev(`!!document.querySelector('[data-code-term-picker]')`);
 
 /** ①: 블록 모양 판정 */
-const checkBlocks = async (label, root, withTail) => {
+const checkBlocks = async (label, root) => {
   const info = await blockInfo(root);
   console.log(label, "blocks:", JSON.stringify(info));
   const by = (t) => info?.find((b) => b.text === t) ?? null;
@@ -334,10 +305,6 @@ const checkBlocks = async (label, root, withTail) => {
   check(`① ${label} powershell → [터미널에 넣기]`, [by("Get-Process | Select -First 3")?.lang, by("Get-Process | Select -First 3")?.term], ["powershell", true]);
   check(`① ${label} 언어 없음 → 띠 없이 떠 있는 단추 · [터미널에 넣기]`, [by("ls -la")?.dcb, by("ls -la")?.lang, by("ls -la")?.term], [true, null, true]);
   check(`① ${label} ts → [복사]만`, [by("const x = 1;")?.lang, by("const x = 1;")?.copy, by("const x = 1;")?.term], ["ts", true, false]);
-  if (withTail) {
-    check(`① ${label} 자라는 꼬리의 닫힌 블록 → 단추 있음`, by("echo closed")?.term ?? null, true);
-    check(`① ${label} 자라는 꼬리의 닫히지 않은 울타리 → 머리 띠 · 단추 없음`, [by("echo half")?.dcb, by("echo half")?.term], [false, false]);
-  }
 };
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -347,14 +314,21 @@ await bootPage({ remote: false, width: 1280, height: 860 });
 errors.length = 0;
 const CHAT = importApp("app/chat-dock.svelte.ts");
 const DOCK = "[data-chat-dock-body]";
+const selectRoom = async () => {
+  if (await ev(`!!document.querySelector('.talk .room')`)) return;
+  await waitFor(`!!document.querySelector('.talk .rooms .row button')`, 5000);
+  await ev(`document.querySelector('.talk .rooms .row button')?.click()`);
+};
 const openDock = async () => {
-  if (await ev(`document.querySelector('[data-chat-dock]')?.classList.contains('open') ?? false`)) return true;
-  await ev(`(async () => (await ${CHAT}).toggleChatDock())()`);
+  if (!(await ev(`document.querySelector('[data-chat-dock]')?.classList.contains('open') ?? false`))) {
+    await ev(`(async () => (await ${CHAT}).toggleChatDock())()`);
+  }
+  await selectRoom();
   return waitFor(`!!document.querySelector('${DOCK} [data-code-block]')`, 8000);
 };
 check("0 로컬 — 채팅 독이 열리고 에이전트 말이 선다", await openDock(), true);
 await sleep(500);
-await checkBlocks("사이드 채팅", DOCK, true);
+await checkBlocks("대화방", DOCK);
 await shot("ctt-chat-blocks.png");
 
 // ④ 셸 타일 없음 → 상자(새 탭 줄만) → Esc 는 단추로 → 다시 → 새 탭 + 준비 뒤 넣기
@@ -451,7 +425,7 @@ const installMirror = async (withShell = true) =>
   })()`);
 const remoteRound = async (label, phone) => {
   check(`⑥ ${label} 거울 설치`, await installMirror(), "ok");
-  // 원격 창의 안내 토스트("메인 PC 창이 닫혀 있어…")가 폰 덮개의 단추 위를 덮는다 — remote-chat-dock-harness 와 같이 이 판만 토스트를 숨긴다
+  // 원격 창의 안내 토스트("메인 PC 창이 닫혀 있어…")가 폰 덮개의 단추 위를 덮는다 — 이 판만 토스트를 숨긴다
   await ev(`(() => { const s = document.createElement('style'); s.textContent = '.toast { display: none !important; }'; document.head.append(s); })()`);
   let tabs = [];
   for (let i = 0; i < 40; i++) {
@@ -467,6 +441,7 @@ const remoteRound = async (label, phone) => {
   const openChat = async () => {
     if (phone) {
       if (!(await ev(`!!document.querySelector('[data-mobile-chat]')`))) await ev(`document.querySelector('[data-signal="side-chat"]')?.click()`);
+      await selectRoom();
       return waitFor(`!!document.querySelector('[data-mobile-chat] [data-code-block]')`, 8000);
     }
     return openDock();
@@ -537,6 +512,7 @@ const remoteTwiceRound = async (label, phone) => {
   const openChat = async () => {
     if (phone) {
       if (!(await ev(`!!document.querySelector('[data-mobile-chat]')`))) await ev(`document.querySelector('[data-signal="side-chat"]')?.click()`);
+      await selectRoom();
       return waitFor(`!!document.querySelector('[data-mobile-chat] [data-code-block]')`, 8000);
     }
     return openDock();

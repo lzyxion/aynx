@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * 권한 카드의 판 — 머리("X가 권한을 묻고 있습니다") · 무엇을 하려는지 한 줄 · 경로 · 색 diff · 명령 · MCP 인자 · 모델이 쓴 이유, 그리고 단추 줄 자리.
-   * 채팅 타일(`chat-tile/ChatTilePermCard`)과 사이드 채팅(`SideChatFace`)이 함께 쓴다 — 단추 낱말 · 뜻 · 끝난 모습은 면마다 다르다(`actions` · `foot`).
+   * 채팅 타일(`chat-tile/ChatTilePermCard`)과 대화방(`TalkBubbleList`)이 함께 쓴다 — 단추 낱말 · 뜻 · 끝난 모습은 면마다 다르다(`actions` · `foot`).
    * 안쪽 표지(`data-chat-tile-perm-*`)는 채팅 타일 하네스가 읽는 이름 그대로다 — 두 면에 같이 붙는다. 바깥 표지는 부르는 쪽이 `rest` 로 단다.
    */
   import type { Snippet } from "svelte";

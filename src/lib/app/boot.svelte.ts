@@ -66,7 +66,8 @@ import { leaveViewers, reapWindowSessions, restoreDoneSessions } from "$lib/sess
 import { bootMirror } from "$lib/app/mirror.svelte.js";
 import { startMirrorRequests, startRemoteLayoutRequests } from "$lib/app/mirror-requests.svelte.js";
 import { openDetachedList, refreshDetached, startDetached } from "$lib/app/detached.svelte.js";
-import { bootSideChats, closeLegacySideChatSessions } from "$lib/app/side-chats.svelte.js";
+import { notifyRoom } from "./side-chat-notify";
+import { bootRooms } from "$lib/app/side-chat-rooms.svelte.js";
 import { bootTear, holdTearSource, releaseWorkspaceTear, thawTearSource } from "$lib/app/tear.svelte.js";
 import {
   applyStoredLanguage,
@@ -156,13 +157,11 @@ export async function boot(): Promise<void> {
       await bootMirror();
     }
     else if (tearToken === null) await bootTabs();
-    if (isMainWindow || isRemote) await bootSideChats();
+    if (isMainWindow || isRemote) void bootRooms(notifyRoom);
   } finally {
     // 아무 타일도 데려가지 않은 세션은 닫지 않고 떨어진 세션으로 남긴다 — 복원이 실패해도 돈다
-    void restoreDoneSessions(windowSessionStreams()).then(async () => {
+    void restoreDoneSessions(windowSessionStreams()).then(() => {
       if (!isMainWindow) return;
-      // v1 사이드 채팅의 PTY 세션(`sidechat-*`)을 닫는다 — 떨어진 세션 안내에 세지 않게 그 전에
-      await closeLegacySideChatSessions().catch(() => 0);
       void noticeDetached();
     });
   }

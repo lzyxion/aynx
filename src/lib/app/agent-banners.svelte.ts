@@ -26,7 +26,7 @@ import {
 } from "$lib/agent-banners";
 import { focusTile, tabOfPane } from "$lib/app/tabs.svelte.js";
 import { glowTile } from "$lib/app/tile-glow.svelte.js";
-import { openSideChatFromAlert } from "$lib/app/side-chat-open";
+import { openRoomFromAlert } from "$lib/app/side-chat-open";
 
 /** 에이전트 알림 배너의 저장소 — 창 하나에 한 벌 · 메모리에만 산다(알림 센터와 같은 이유 — AGENTS.md "보안 제약") */
 
@@ -97,9 +97,9 @@ export function dropAgentBanner(paneId: string): void {
   set(resolveBanner(state, paneId, "auto", Date.now()));
 }
 
-export function sideChatBannerSignal(sideChatId: string, kinds: readonly BannerKind[]): void {
+export function roomBannerSignal(roomId: string, kinds: readonly BannerKind[]): void {
   if (kinds.length === 0) return;
-  set(resolveBanner(state, { sideChatId }, "auto", Date.now(), kinds));
+  set(resolveBanner(state, { roomId }, "auto", Date.now(), kinds));
 }
 
 /** 채팅 잎 — 훅 신호가 없어 사건에서 고른 종류로 푼다(과녁은 터미널 타일과 같은 `paneId`) */
@@ -113,8 +113,8 @@ export function planBannerDone(paneId: string): void {
   set(resolveBanner(state, paneId, "auto", Date.now(), ["plan"]));
 }
 
-export function dropSideChatBanner(sideChatId: string): void {
-  set(resolveBanner(state, { sideChatId }, "auto", Date.now()));
+export function dropRoomBanner(roomId: string): void {
+  set(resolveBanner(state, { roomId }, "auto", Date.now()));
 }
 
 function resolveChecked(item: BannerItem & { paneId: string }): void {
@@ -126,9 +126,9 @@ function resolveChecked(item: BannerItem & { paneId: string }): void {
 export function openAgentBanner(id: number): void {
   const item = state.active.find((b) => b.id === id);
   if (!item) return;
-  if (item.sideChatId !== undefined) {
-    const chat = item.sideChatId;
-    set(resolveBanner(state, { sideChatId: chat }, openSideChatFromAlert(chat) ? "checked" : "auto", Date.now()));
+  if (item.roomId !== undefined) {
+    const { roomId } = item;
+    set(resolveBanner(state, { roomId }, openRoomFromAlert(roomId) ? "checked" : "auto", Date.now()));
     return;
   }
   const tab = tabOfPane(item.paneId);
@@ -155,8 +155,8 @@ export function resolveVisited(paneId: string): void {
   glowTile(paneId, bannerAwaits(item.kind) ? "accent" : "ok");
 }
 
-export function resolveVisitedSideChat(sideChatId: string): void {
-  set(resolveVisit(state, { sideChatId }, Date.now()));
+export function resolveVisitedRoom(roomId: string): void {
+  set(resolveVisit(state, { roomId }, Date.now()));
 }
 
 /** 배너의 `$effect` 가 [`resolveVisited`] 앞에 부른다 */
@@ -173,10 +173,6 @@ export function touchAgentBanner(paneId: string): void {
 /** 다른 창에서 본 턴 끝 — 권한 물음은 답해야 풀린다 */
 export function seenAgentBanner(paneId: string): void {
   set(resolveBanner(state, paneId, "checked", Date.now(), ["stop"]));
-}
-
-export function seenSideChatBanner(sideChatId: string): void {
-  set(resolveBanner(state, { sideChatId }, "checked", Date.now(), ["stop", "failed"]));
 }
 
 export function hideAgentBanner(id: number): void {

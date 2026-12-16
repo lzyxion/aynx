@@ -85,7 +85,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     audit_status: { running: true, written: 0, failed: 0, lastOkAt: 0, dir: '' },
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
-    side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     probe_session: { state: 'attached', kind: 'local', sessionEpoch: 1, checkpoint: null },
     resize_session: null, claim_session_size: true, ack_session: null, write_session: null, detach_session_viewer: null,
   };

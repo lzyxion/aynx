@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * 사이드 채팅 v2 프런트 얼굴(3단계) — 봉투 모양 판정 · `seq` 갈래 · 채팅 id 로 나눠 주기 · 통로는 창마다 하나 · 창 이름을 싣지 않음.
- */
-
 const mocks = vi.hoisted(() => {
   class FakeChannel<T> {
     onmessage: (m: T) => void = () => {};
@@ -15,14 +11,9 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, Channel: mocks.Fa
 import { readFileSync } from "node:fs";
 import {
   EV_TAGS,
-  dispatchSideChatEvent,
   isSideChatEvent,
-  onSideChatEvent,
   seqStep,
-  sideChatAttach,
   sideChatDecide,
-  sideChatOpen,
-  sideChatSetEffort,
   type SideChatEvent,
 } from "./side-chat-api";
 
@@ -87,49 +78,12 @@ describe("seqStep", () => {
   });
 });
 
-describe("onSideChatEvent", () => {
-  it("통로는 하나만 걸고 채팅 id 로 나눠 준다 · 그만 받으면 오지 않는다", async () => {
-    const a: number[] = [];
-    const b: number[] = [];
-    const offA = await onSideChatEvent("a", (e) => a.push(e.seq));
-    const offB = await onSideChatEvent("b", (e) => b.push(e.seq));
-    const subs = mocks.invoke.mock.calls.filter(([cmd]) => cmd === "side_chat_subscribe");
-    expect(subs.length).toBe(1);
-    const channel = (subs[0][1] as { channel: { onmessage: (m: unknown) => void } }).channel;
-
-    channel.onmessage(env("a", 1));
-    channel.onmessage(env("b", 1));
-    channel.onmessage(env("c", 1)); // 구독 없는 채팅 — 버린다
-    channel.onmessage({ chat: "a", seq: 2 }); // 모양이 틀림 — 버린다
-    expect(a).toEqual([1]);
-    expect(b).toEqual([1]);
-
-    offA();
-    dispatchSideChatEvent(env("a", 2));
-    dispatchSideChatEvent(env("b", 2));
-    expect(a).toEqual([1]);
-    expect(b).toEqual([1, 2]);
-    offB();
-  });
-});
-
 describe("명령 감싸개", () => {
   it("창 이름을 싣지 않는다(Rust 가 부른 웹뷰에서 채운다)", async () => {
-    await sideChatOpen({ chat: "c1", cli: "claude", model: "sonnet", mode: { kind: "fresh" } });
-    await sideChatAttach("c1");
     await sideChatDecide("c1", 2, "r1", "allow");
-    await sideChatSetEffort("c1", 2, null);
     for (const [, args] of mocks.invoke.mock.calls) {
       expect(args).not.toHaveProperty("window");
     }
-    expect(mocks.invoke).toHaveBeenCalledWith("side_chat_open", {
-      chat: "c1",
-      cli: "claude",
-      model: "sonnet",
-      effort: null,
-      mode: { kind: "fresh" },
-    });
-    expect(mocks.invoke).toHaveBeenCalledWith("side_chat_set_effort", { chat: "c1", epoch: 2, effort: null });
     expect(mocks.invoke).toHaveBeenCalledWith("side_chat_decide", {
       chat: "c1",
       epoch: 2,

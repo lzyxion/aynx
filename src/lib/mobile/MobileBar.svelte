@@ -17,8 +17,7 @@
   import MobileAlerts from "$lib/mobile/MobileAlerts.svelte";
   import MobilePlans from "$lib/mobile/MobilePlans.svelte";
   import MobileChat from "$lib/mobile/MobileChat.svelte";
-  import { sideChats } from "$lib/app/side-chats.svelte.js";
-  import { joinListedSideChats, sideChatsHeadDot } from "$lib/app/side-chat-surface.svelte.js";
+  import { roomsHeadDot } from "$lib/app/side-chat-rooms.svelte.js";
   import {
     backToMobileSheet,
     closeMobileOverlay,
@@ -67,13 +66,6 @@
 
   const overlay = $derived(mobileOverlay());
 
-  // 부팅(`bootSideChats`)이 이 띠보다 늦게 목록을 채울 수 있어 채팅이 처음 보일 때 한 번 붙는다
-  let joinedLive = false;
-  $effect(() => {
-    if (joinedLive || sideChats().length === 0) return;
-    joinedLive = true;
-    void joinListedSideChats();
-  });
   let pill = $state<HTMLButtonElement | null>(null);
   $effect(() => {
     if (pill) return attachTileSwipe(pill, false);
@@ -147,7 +139,7 @@
     openMobileChat();
   }
 
-  const chatDot = $derived(sideChatsHeadDot());
+  const chatDot = $derived(roomsHeadDot());
   const chatTip = $derived(
     chatDot === "permission"
       ? `${t("app.chatDock.open")} — ${t("app.chatDock.permission")}`

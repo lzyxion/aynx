@@ -139,6 +139,8 @@
                 {#if r.sub}<span class="sub">{r.sub}</span>{/if}
               </span>
             </button>
+          {:else}
+            <p class="warn">{t("app.share.noFileTarget")}</p>
           {/each}
         </div>
       </section>

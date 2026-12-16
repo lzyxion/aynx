@@ -20,15 +20,15 @@ describe("shareRows", () => {
     expect(shareRows({ tiles, focusedId: "x", hasText: true, hasFiles: false })[0]).toEqual({ kind: "sideChat" });
   });
 
-  it("파일이 있으면 셸 타일은 빠진다 — 지금 보는 타일이어도", () => {
+  it("글과 파일이 함께 있으면 셸과 방은 빠진다 — 지금 보는 타일이어도", () => {
     const rows = shareRows({ tiles, focusedId: "s", hasText: true, hasFiles: true });
     expect(rows.some((r) => r.kind === "tile" && r.tile.form === "shell")).toBe(false);
-    expect(rows[0]).toEqual({ kind: "sideChat" });
+    expect(rows).toEqual([{ kind: "tile", tile: chat, current: false }, { kind: "tile", tile: agent, current: false }]);
   });
 
-  it("글 없이 파일만이어도 셸 타일은 빠진다", () => {
+  it("파일만 있으면 셸과 방은 빠진다", () => {
     const rows = shareRows({ tiles: [shell], focusedId: "s", hasText: false, hasFiles: true });
-    expect(rows).toEqual([{ kind: "sideChat" }]);
+    expect(rows).toEqual([]);
   });
 
   it("후보가 없으면 사이드 채팅만", () => {

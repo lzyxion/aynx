@@ -43,8 +43,6 @@ import { settings } from "$lib/settings.svelte.js";
 import { askSideChat, sideChatAskBasis, sideChatAskTitle } from "$lib/app/side-chat-ask.svelte.js";
 import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { composerFillOf } from "$lib/chat-tile/composer-text";
-import { sideChatAskOffered } from "$lib/side-chat-link";
-import { sideChatCliOk } from "$lib/side-chat";
 
 /**
  * 명령 블록을 AI 타일에 넘기기 — 사람 → AI 타일 방향이고, 붙여 넣기만 하고 Enter 는 보내지 않는다(괄호 붙여넣기가 꺼진
@@ -137,8 +135,7 @@ export function askAiWithText(sourcePaneId: string, text: string, summary: strin
   const paneId = sourcePaneId;
   void knownAiClis().then((detected) => {
     const clis: AskCli[] = offeredAiClis(detected, settings.disabledAgents).filter((c) => c.id !== NO_ASK_TERMINAL);
-    const basis = sideChatAskBasis();
-    const sideChat = sideChatAskOffered({ ...basis, hasCli: clis.some((c) => sideChatCliOk(c.id)) }) ? sideChatAskTitle() : null;
+    const sideChat = sideChatAskBasis(clis) ? sideChatAskTitle() : null;
     const plan = withSideChatRow(
       planAskTarget({
         tiles: aiTiles(),

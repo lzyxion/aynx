@@ -27,8 +27,7 @@
   /**
    * 채팅 입력 칸 — IME 조합 중의 Enter 는 보내지 않는다(`pane/composer-keys.ts` 의 `composerEnter`). 글은 이 컴포넌트의 상태에만 있다(저장 · 로그 없음).
    * `leading` 을 주면 두 줄 상자, 없으면 한 줄 알약(프로듀서 채팅)이다.
-   * 채팅 타일의 칸은 `ondropdata` 를 주지 않는다 — 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
-   * 여기서 받으면 캔버스까지 올라가지 않아 캔버스의 미리보기가 남는다. 주는 곳은 캔버스 밖(사이드 채팅)뿐이다.
+   * 채팅 타일에서 파일 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
    * `voice`(폰)면 빈 칸일 때 보내기 자리에 🎤 — 받은 글은 칸에 넣기만 하고 보내지 않는다 · 포커스도 옮기지 않는다(키보드를 올리지 않게).
    * 두 줄 상자의 윤곽 · 바탕은 SVG 로 그린다(윗변 게이지 · 새긴 글 자리의 끊김 · [맨 아래로] 요람). 재기 전에는 CSS 테두리 · 바탕 그대로다.
    * `.wrap` 은 둘레 풍선들의 자리 기준(`[data-flip-composer] .wrap`)이라 이름 · 크기를 지킨다 — 새긴 글에는 transform 을 주지 않는다(안의 호버 카드가 fixed).
@@ -41,7 +40,6 @@
   import { toast } from "$lib/toast.svelte.js";
   import { composerEnter } from "$lib/pane/composer-keys";
   import { attachmentsReady, clipboardFiles, type ComposerAttachment } from "$lib/pane/composer-attachments";
-  import { FS_DRAG_TYPE } from "$lib/fs-drag";
   import {
     currentVoiceRoute,
     insertHeard,
@@ -68,7 +66,6 @@
     attachments = [],
     onremove,
     onattach,
-    ondropdata,
     placeholder,
     enterNewline = false,
     terminalKeys = false,
@@ -91,7 +88,7 @@
     /** 채팅 타일만 — 턴 중에도 글이나 첨부를 끼워 넣을 수 있다 */
     steer?: boolean;
     oninterrupt?: () => void;
-    /** [중지] 말풍선 — 없으면 기본 문구(채팅 타일과 사이드 채팅은 Esc 표기를 준다) */
+    /** [중지] 말풍선 — 없으면 기본 문구(채팅 타일은 Esc 표기를 준다) */
     stopTitle?: string;
     /** 번호가 바뀔 때마다 한 번 채우기만 한다(보내지 않는다) */
     prefill?: { text: string; n: number } | null;
@@ -100,8 +97,6 @@
     attachments?: readonly ComposerAttachment[];
     onremove?: (id: number) => void;
     onattach?: (files: File[]) => void;
-    /** 없으면 놓기를 받지 않는다 */
-    ondropdata?: (dt: DataTransfer) => void;
     /** 폰: Enter 는 줄바꿈 — 화면 키보드의 Enter 자리도 줄바꿈 모양이어야 한다("보내기" 로 그려 놓고 줄을 바꾸면 거짓말이 된다) */
     enterNewline?: boolean;
     /** 전역 단축키가 이 칸에서도 먹는다(`keybindings` 의 `isTerminalKeysInput`) */
@@ -306,34 +301,6 @@
     onattach(files);
   }
 
-  const takesDrag = (ev: DragEvent) => {
-    const types = ev.dataTransfer?.types;
-    return !!ondropdata && !!types && (types.includes("Files") || types.includes(FS_DRAG_TYPE));
-  };
-  let dragOver = $state(false);
-
-  function onDragOver(ev: DragEvent): void {
-    if (!takesDrag(ev)) return;
-    ev.preventDefault();
-    if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
-    dragOver = true;
-  }
-
-  function onDragLeave(ev: DragEvent): void {
-    const to = ev.relatedTarget;
-    if (to instanceof Node && (ev.currentTarget as Node).contains(to)) return;
-    dragOver = false;
-  }
-
-  function onDrop(ev: DragEvent): void {
-    dragOver = false;
-    if (!takesDrag(ev) || !ev.dataTransfer) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    ondropdata?.(ev.dataTransfer);
-    inputEl?.focus({ preventScroll: true });
-  }
-
   const INTERACTIVE = 'button, a, input, textarea, select, label, [role="button"], [tabindex], [contenteditable]';
 
   /** 두 줄 상자의 빈 자리를 누르면 글 칸으로 — `mousedown` 에서 막아 이미 칸에 있던 커서 · 선택이 그대로 남는다 */
@@ -366,15 +333,10 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="composer"
   class:compact={!!inField || !!leading || !!above}
-  class:drag-over={dragOver}
   data-flip-composer
-  ondragover={onDragOver}
-  ondragleave={onDragLeave}
-  ondrop={onDrop}
 >
   {#if gate && !gate.quiet}
     <div class="gate-line" role="status" data-flip-gate="line">{gate.text}</div>
@@ -577,15 +539,9 @@
     border-color: color-mix(in srgb, var(--focus-ring) 30%, var(--line));
   }
 
-  .composer.drag-over .wrap {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
-  }
-
   /* 윤곽 · 바탕은 SVG 가 — 안의 것은 위치만 주어 SVG 위에 그린다(z-index 없이 · 쌓임 맥락을 만들지 않는다) */
   .wrap.drawn,
-  .wrap.drawn:focus-within,
-  .composer.drag-over .wrap.drawn {
+  .wrap.drawn:focus-within {
     background: transparent;
     border-color: transparent;
   }
@@ -619,11 +575,6 @@
 
   .wrap:focus-within .shape .track {
     stroke: color-mix(in srgb, var(--fg) 8%, var(--line));
-  }
-
-  .composer.drag-over .shape .track {
-    stroke: var(--accent);
-    stroke-width: 1.5;
   }
 
   /* 단계 색은 svg 의 color — defs 안 그라데이션 stop 의 currentColor 는 svg 에서 물려받는다 */

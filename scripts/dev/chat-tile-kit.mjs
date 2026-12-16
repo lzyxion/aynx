@@ -1,6 +1,6 @@
 // 채팅 모양 AI 타일 하네스의 **공용 모듈** — CDP 연결 · 키 · 마우스 · `shot` · `check`(집계) · 가짜 서버(스텁) · `bootPage` · 여러 조각이 함께 쓰는 도우미.
 // 조각(`chat-tile-*-harness.mjs`)이 import 하면 러너가 띄운 페이지에 붙는다(위치 인자 `<outdir> <cdp>` · `PAGE_PORT` · `CDP_PORT`). 조각은 `done()` 으로 끝낸다.
-// 서버는 없다 — `chat_tile_*` 명령은 스텁이 답하고 사건은 Channel 로 민다(`__ctEmit`). 스텁 꼴은 `side-chat-perm-mode-harness.mjs` 그대로.
+// 서버는 없다 — `chat_tile_*` 명령은 스텁이 답하고 사건은 Channel 로 민다(`__ctEmit`).
 // **스텁은 여기에만 둔다**(조각에 사본을 두면 한쪽이 낡는다). 두 조각 이상이 쓰는 도우미 · 자료도 여기에 — 한 조각만 쓰면 그 조각에 둔다.
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
@@ -153,7 +153,7 @@ export const CHAT = "ct-0f1e2d3c-4b5a-4697-8877-665544332211";
 
 /** `list_ai_clis` 의 Antigravity 줄 — MCP · 원격 없음 · `bootPage({ agy: true })` 일 때만 */
 export const AGY_ROW = { id: "agy", name: "Antigravity", command: "agy", installed: true, mcp: false, remote: false };
-const stub = (remote, sc = false, agy = false) => `
+const stub = (remote, agy = false) => `
   performance.setResourceTimingBufferSize(10000);
   ${remote ? "window.__AYNX_REMOTE__ = true;" : ""}
   try { localStorage.clear(); } catch {}
@@ -226,16 +226,12 @@ const stub = (remote, sc = false, agy = false) => `
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
     codex_models: { configured: null, models: [] },
-    side_chats_load: { json: null, rev: 1 }, side_chat_list: [],
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     agent_states_snapshot: [], local_home: 'C:\\\\Users\\\\h', projects_list: [], host_history_list: {},
     agent_conversation_links: [], save_settings: null,
     messenger_send: null, messenger_bot_label: null,
     chat_tile_seen: { sent: true },
   };
-  // ㉕ 사이드 채팅 하나 — 그 대화를 채팅 타일이 쥐고 있다고 서버가 거절한다
-  const SC = { v: 2, current: 'sc-1', last: { cli: 'claude', model: '', effort: '' },
-    chats: [{ id: 'sc-1', cli: 'claude', model: '', effort: '', title: 'held', createdAt: 1, usedAt: 2, used: [], links: { claude: '${CONV}' } }] };
-  if (${sc ? "true" : "false"}) answers.side_chats_load = { json: JSON.stringify(SC), rev: 1 };
   let att = 0;
   const label = ${remote ? "'remote-h-1'" : "'main'"};
   window.__TAURI_INTERNALS__ = {
@@ -327,9 +323,6 @@ const stub = (remote, sc = false, agy = false) => `
       if (cmd === 'resource_snapshot') { const tiles = window.__resTiles; return Promise.resolve({ intervalMs: 2000, keepMs: 1800000,
         samples: tiles && window.__resAt > (args?.since ?? 0) ? [{ at: window.__resAt, gui: { cpu: 1, mem: 1.1 * 2 ** 30 }, server: { cpu: 0.5, mem: 190 * 2 ** 20 }, tiles, system: { cpu: 10, memUsed: 17 * 2 ** 30, memTotal: 32 * 2 ** 30 } }] : [],
         top: { gui: [], server: [], tiles: {} } }); }
-      if (cmd === 'side_chat_subscribe') return Promise.resolve(null);
-      if (cmd === 'side_chat_attach') return Promise.reject(new Error('[session-gone] no such side chat'));
-      if (cmd === 'side_chat_open') return Promise.reject(new Error('[conversation-in-chat-tile] this conversation is open in a chat tile'));
       if (cmd === 'agent_conversation_transcript') return Promise.resolve(window.__transcript);
       // O 지난 대화 — 터미널로 열기의 명세(폴더 = 그 대화의 폴더)
       if (cmd === 'agent_session_launch_spec') { (window.__launch ??= []).push(args); const s = (window.__convOthers ?? []).find((x) => x.id === args.id);
@@ -365,9 +358,9 @@ await send("Page.enable");
 await send("Runtime.enable");
 let scriptId = null;
 /** `agy` = Antigravity 가 깔린 기기(`list_ai_clis` 에 셋째 줄) — 기본은 둘(다른 조각의 독 · 고르기 줄이 그대로) */
-export const bootPage = async ({ remote, width, height, mobile = false, fresh = true, sc = false, agy = false }) => {
+export const bootPage = async ({ remote, width, height, mobile = false, fresh = true, agy = false }) => {
   if (scriptId) await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: scriptId });
-  scriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: stub(remote, sc, agy) })).result.identifier;
+  scriptId = (await send("Page.addScriptToEvaluateOnNewDocument", { source: stub(remote, agy) })).result.identifier;
   if (fresh) await ev(`(sessionStorage.clear(), 1)`);
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile });
   await send("Page.reload", { ignoreCache: true });

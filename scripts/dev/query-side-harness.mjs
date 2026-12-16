@@ -144,7 +144,7 @@ const stub = () => `
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
     agent_states_snapshot: [], local_home: 'C:\\\\Users\\\\h', projects_list: [], host_history_list: {},
     local_roots: ['C:\\\\'],
-    side_chats_load: { json: JSON.stringify({ v: 2, current: null, last: { cli: 'claude', model: '', effort: '' }, chats: [] }), rev: 1 },
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     db_conn_list: { conns: ${JSON.stringify([CONN, CONN2])}, warnings: [] },
     db_folders_load: null,
     db_schema: { schemas: [{ name: 'main' }] },

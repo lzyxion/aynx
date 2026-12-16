@@ -1,4 +1,4 @@
-/** 완료 확인 공유(`app/agent-seen`)의 재료 — 마지막 턴 끝의 프로세스 세대 · 번호(채팅 타일 · 사이드 채팅) */
+/** 완료 확인 공유(`app/agent-seen`)의 재료 — 마지막 턴 끝의 프로세스 세대 · 번호(채팅 타일) */
 export interface TurnEnd {
   epoch: number;
   seq: number;

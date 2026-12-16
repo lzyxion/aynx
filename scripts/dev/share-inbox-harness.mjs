@@ -3,10 +3,10 @@
 // 넣은 바이트는 `window.__writes` 로 본다.
 //
 // ① 글만 → 시트(지금 보는 채팅 타일이 맨 위) → 채팅 타일 입력 칸에 글 · chat_tile_send 0 · done
-// ② 글 + 그림 → 사이드 채팅(덮개가 채팅으로 · 입력 칸 글 · 첨부 칩 하나) · 진행 표시(파일 1/1) · 잘림 · 뺀 파일 줄
+// ② 글 + 그림은 타일만 · 텍스트는 대화방 입력 칸에 넣기
 // ③ 터미널 AI 타일(다른 탭 · 폰이 시청자를 떼어 둔 뒤)에 여러 줄 — 괄호 붙여넣기로 감싼 바이트 하나 · 밖에 \r 없음
 // ④ 셸 타일 · 괄호 붙여넣기 꺼짐 + 여러 줄 → 거절 안내 · 시트 · 공유 남음 · 쓴 바이트 없음
-// ⑤ 파일이 있으면 셸 타일은 후보에 없다
+// ⑤ 파일이 있으면 방과 셸 타일은 후보에 없다
 // ⑥ 가림막이 서 있으면 안 뜨고 걷히면 뜬다
 // ⑦ [버리기] → done
 // ⑧ 휴대폰 '뒤로'(history.back) → 닫힘 = 버리기(폰 · 넓은 화면)
@@ -18,6 +18,7 @@
 // 측정: 시트가 화면 안 · 가로 넘침 없음 · 누르는 대상 44px 이상. 콘솔 오류 0.
 //
 //   node scripts/dev/run-harness.mjs share-inbox-harness.mjs <outdir> --size 400x844
+import { talkAnswers } from "./talk-stub.mjs";
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
@@ -160,11 +161,6 @@ const stub = ({ seam, pre = null, peekDelay = 0 }) => `
   } };
   window.__share = (q, files = []) => { window.__shareQ = q; window.__shareFiles = files; window.dispatchEvent(new Event('aynx-device-share')); return true; };
   ` : ""}
-  const NOW = Date.now();
-  const FILE = { v: 2, current: 'chat-a', last: { cli: 'claude', model: '', effort: '' },
-    chats: [{ id: 'chat-a', cli: 'claude', model: '', effort: '', title: 'notes', createdAt: NOW - 600000, usedAt: NOW - 60000, used: [], links: {} }] };
-  const sideSnap = () => ({ link: null, chat: 'chat-a', cli: 'claude', model: '', effort: null, epoch: 1, leaseEpoch: 1, seq: 0, status: 'idle',
-    conversationId: null, cwd: null, mcpServers: [], liveTurn: [], pending: [] });
   const ctSnap = (chat) => ({ chat, cli: 'claude', model: '', effort: null, cwd: 'C:/src/proj', epoch: 0, seq: 0, status: 'stopped', conversationId: null,
     mcpServers: [], liveTurn: [], pending: [], steer: true, queued: [] });
   const answers = {
@@ -180,8 +176,7 @@ const stub = ({ seam, pre = null, peekDelay = 0 }) => `
     audit_status: { running: true, written: 0, failed: 0, lastOkAt: 0, dir: '' },
     list_console_sessions: [], delegation_list_targets: [], vault_list: [], mcp_activity: null,
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
-    side_chat_dir: 'C:/Users/me/side-chats/chat-a',
-    side_chat_list: [{ chat: 'chat-a', cli: 'claude', model: '', effort: null, epoch: 1, status: 'idle', conversationId: null, viewers: 1, detached: false }],
+    ...${JSON.stringify(talkAnswers())},
     agent_states_snapshot: [], local_home: 'C:\\\\Users\\\\h', projects_list: [], host_history_list: {},
     agent_conversation_links: [], save_settings: null, codex_models: { configured: null, models: [] },
     chat_tile_seen: { sent: true }, chat_tile_last: {},
@@ -209,10 +204,6 @@ const stub = ({ seam, pre = null, peekDelay = 0 }) => `
         return Promise.resolve('C:/Users/h/AppData/Roaming/aynx-dev/attachments/' + String(att).padStart(64, '0') + '/' + name); }
       if (cmd === 'agent_conversation_transcript') return Promise.resolve({ items: [], cursor: null });
       if (cmd === 'load_settings') return Promise.resolve({ terminal: { webgl: false }, app: { status_bar: 'bottom', tile_header: 'always' }, automation: { auto_approve: false } });
-      if (cmd === 'side_chats_load') return Promise.resolve({ json: JSON.stringify(FILE), rev: 1 });
-      if (cmd === 'side_chats_save') return Promise.resolve({ rev: 2 });
-      if (cmd === 'side_chat_subscribe') return Promise.resolve(null);
-      if (cmd === 'side_chat_attach') return Promise.resolve(sideSnap());
       if (cmd === 'mirror_request') return Promise.resolve(null);
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
       if (cmd === 'plugin:event|unlisten') return Promise.resolve();
@@ -319,26 +310,24 @@ check("① 넣은 뒤 시트 닫힘", await waitFor(`!document.querySelector('${
 check("① 채팅 타일 입력 칸에 글 · 보내기 0 · done[1]",
   [await ev(`document.querySelector('[data-chat-tile] [data-flip-input]')?.value`), (await callsOf("chat_tile_send")).length, await done()], [TEXT1, 0, [1]]);
 
-// ② 글 + 그림 → 사이드 채팅 · ⑤ 셸 타일 없음 · 진행 표시
+// ② 글 + 그림은 타일만 · 텍스트는 대화방 입력 칸에 넣기
 const size = await shareSize();
 await ev(`(window.__shareDelay = 2400, 1)`);
 await ev(`window.__share({ sid: 2, text: 'see picture', cut: true, files: [{ name: 'shot.png', mime: 'image/png', size: ${size} }], skipped: 2 }, ${FILES(["shot.png"])})`);
 check("② 글 + 그림 — 시트", await waitFor(`!!document.querySelector('${SHEET}')`, 5000), true);
 await sleep(400);
-check("⑤ 파일이 있으면 셸 타일은 후보에 없다", (await sheetRows()).map((r) => r[1]), ["chat", "side-chat", "agent"]);
+check("⑤ 파일이 있으면 방과 셸 타일은 후보에 없다", (await sheetRows()).map((r) => r[1]), ["chat", "agent"]);
 check("② 파일 줄 · 잘림 · 뺀 파일 줄", [await ev(`document.querySelectorAll('${SHEET} [data-share-file]').length`), await ev(`!!document.querySelector('${SHEET} [data-share-cut]')`), await ev(`document.querySelector('${SHEET} [data-share-skipped]')?.textContent.includes('2')`)], [1, true, true]);
 check("② 측정(폰 · 파일)", await measure(), { inside: true, scroll: true, small: [], over: 0, width: 400 });
 await shot("share-web-files.png");
+await clickAt(`document.querySelector('${SHEET} [data-share-discard]')`);
+await waitFor(`!document.querySelector('${SHEET}')`, 3000);
+await ev(`window.__share({ sid: 22, text: 'for the room', cut: false, files: [], skipped: 0 })`);
+await waitFor(`!!document.querySelector('${SHEET}')`, 5000);
+await sleep(400);
 await clickAt(row("side-chat"));
-check("② 읽는 동안 진행 표시(파일 1/1)", await waitFor(`document.querySelector('${SHEET} [data-share-busy]')?.textContent.includes('1/1') ?? false`, 3000), true);
-await sleep(500);
-await shot("share-web-progress.png");
-check("② 넣은 뒤 폰 덮개 = 사이드 채팅", await waitFor(`!document.querySelector('${SHEET}') && !!document.querySelector('[data-mobile-chat]')`, 8000), true);
-await sleep(600);
-check("② 사이드 채팅 입력 칸 글 · 첨부 칩 하나 · 이음매 읽기 한 번 · done[1,2]",
-  [await ev(`document.querySelector('[data-mobile-chat] [data-flip-input]')?.value`), await ev(`document.querySelectorAll('[data-mobile-chat] [data-flip-attachment]').length`),
-    await evj(`JSON.stringify(window.__shareReads)`), await done()],
-  ["see picture", 1, [[2, 0]], [1, 2]]);
+check("② 방에 채우기만 한다", await waitFor(`document.querySelector('[data-mobile-chat] [data-flip-input]')?.value === 'for the room'`, 5000), true);
+check("② 전송 없음 · 파일 읽기 없음", [(await callsOf("side_chat_room_send")).length, await evj(`JSON.stringify(window.__shareReads)`)], [0, []]);
 await ev(`(window.__shareDelay = 0, 1)`);
 await ev(`history.back()`);
 await waitFor(`!document.querySelector('[data-mobile-chat]')`, 3000);

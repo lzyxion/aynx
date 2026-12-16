@@ -109,7 +109,7 @@ const STUB = `
     agent_usage_scan: { files: 0, elapsedMs: 1, conversations: [] }, agent_usage_limits: [],
     agent_sessions_list: { groups: [], others: [], othersMore: false },
     term_theme_list: [], restore_done_sessions: { closed: 0, unclaimed: 0 }, git_worktree_list: [],
-    side_chats_load: { json: null, rev: 1 }, side_chat_list: [], agent_states_snapshot: [],
+    side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [], agent_states_snapshot: [],
     remote_status: { enabled: true, listening: false, port: 8765, host: 'mypc.tail1234.ts.net', funnel: 'unknown', tailscaleCli: true, error: 'bind 127.0.0.1:8765 failed' },
     remote_serve_status: { state: 'ours' },
     remote_devices_list: [

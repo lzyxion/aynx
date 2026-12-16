@@ -13,7 +13,7 @@
   import {
     agentBannerItems,
     agentBannerState,
-    dropSideChatBanner,
+    dropRoomBanner,
     expandAgentBanner,
     hideAgentBanner,
     hideAllAgentBanners,
@@ -22,10 +22,10 @@
     focusMovedTo,
     releaseAgentBanners,
     resolveVisited,
-    resolveVisitedSideChat,
+    resolveVisitedRoom,
   } from "$lib/app/agent-banners.svelte.js";
-  import { shownSideChat } from "$lib/app/side-chat-live.svelte.js";
-  import { sideChats } from "$lib/app/side-chats.svelte.js";
+  import { shownRoomId } from "$lib/app/side-chat-open";
+  import { talk } from "$lib/app/side-chat-rooms.svelte.js";
   import { focusedPane } from "$lib/app/tabs.svelte.js";
   import { windowFocused } from "$lib/app/os-notify";
   import { cubicIn, cubicOut } from "svelte/easing";
@@ -69,16 +69,16 @@
   });
 
   $effect(() => {
-    const chat = shownSideChat();
+    const chat = shownRoomId();
     void agentBannerItems().length;
     if (!winFocused || chat === null) return;
-    untrack(() => resolveVisitedSideChat(chat));
+    untrack(() => resolveVisitedRoom(chat));
   });
 
   $effect(() => {
-    const ids = new Set(sideChats().map((c) => c.id));
-    const gone = agentBannerItems().flatMap((b) => (b.sideChatId !== undefined && !ids.has(b.sideChatId) ? [b.sideChatId] : []));
-    if (gone.length > 0) untrack(() => gone.forEach(dropSideChatBanner));
+    const ids = new Set(talk.rooms.map(s => s.room.id));
+    const gone = agentBannerItems().flatMap((b) => (b.roomId !== undefined && !ids.has(b.roomId) ? [b.roomId] : []));
+    if (gone.length > 0) untrack(() => gone.forEach(dropRoomBanner));
   });
 
   let now = $state(Date.now());
@@ -147,7 +147,7 @@
         ? "app.agent.banner.permission"
         : item.kind === "failed"
           ? "app.agent.banner.failed"
-          : item.sideChatId !== undefined
+          : item.roomId !== undefined
             ? "app.agent.banner.chat.stop"
             : "app.agent.banner.stop",
     );
@@ -188,7 +188,7 @@
         data-float={item.kind}
         data-agent-banner={item.id}
         data-pane={item.paneId}
-        data-side-chat={item.sideChatId}
+        data-room={item.roomId}
         data-kind={item.kind}
         data-collapsed={item.collapsed}
         in:bannerIn|global
@@ -241,7 +241,7 @@
               <span class="body">
                 <span class="line1">
                   <strong class="title">{bannerTitle(item)}</strong>
-                  {#if item.sideChatId !== undefined}
+                  {#if item.roomId !== undefined}
                     <span
                       class="where"
                       data-banner-chat-chip

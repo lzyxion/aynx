@@ -2,7 +2,7 @@
   /**
    * 권한 모드 메뉴 — 줄은 `view.choices` 뿐이다. 칩 밖 모드(bypass · 묻지 않기 · Codex custom)는 맨 위 고를 수 없는 줄로만 보인다.
    * 고르기는 부르는 쪽의 `runOnMenu`(스냅숏 → 닫기 → 실행)를 탄다 — 이 메뉴는 값을 넘기기만 한다.
-   * 줄은 이름 + 짧은 한 문장뿐(사이드 채팅 `ChatPermMenu` 와 같다).
+   * 줄은 이름 + 짧은 한 문장뿐.
    * Claude · Antigravity 가 쓴다 — Codex 는 두 축을 한 풍선에서 고른다(`ChatTileCodexMenu`).
    */
   import { untrack } from "svelte";
@@ -49,7 +49,7 @@
     const node = el;
     if (!node) return;
     const r = trigger.getBoundingClientRect();
-    // 오른쪽 끝을 입력 칸 상자(`ChatComposer` 의 `.wrap`)에 맞춘다 — 칩은 그 상자의 아랫줄 오른쪽(사이드 채팅 `ChatPermMenu` 와 같은 기준)
+    // 오른쪽 끝을 입력 칸 상자(`ChatComposer` 의 `.wrap`)에 맞춘다 — 칩은 그 상자의 아랫줄 오른쪽
     const box = trigger.closest("[data-flip-composer] .wrap")?.getBoundingClientRect() ?? null;
     if (box) maxW = Math.min(MAX_W, box.width, window.innerWidth - 2 * EDGE);
     const w = node.offsetWidth;
