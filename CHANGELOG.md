@@ -12,6 +12,17 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-16
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed for automatic local tile access and room-level execution permissions.
+
+### What's new
+
+- **Automatic local tile access**: local terminals are now always readable by AI without a per-tile toggle, and side chat rooms can read open local chat and terminal tiles automatically without manually linking each one. Direct dispatch still requires per-tile delegation, and SSH terminals remain opt-in.
+- **Unified AI execution permissions**: permission labels are unified as **Read Only · Ask · Edits · Auto · Full Access** across chat tiles, side chat, and swarms (`Plan` stays a separate work mode). Set the default side chat permission (`Ask` or `Auto`) in **Settings › AI**, and customize per-room permissions or review persistent room allow lists from the room's **Link** popover.
+- **Talk-only side chat**: removed the legacy 1:1 standard chat view from side chat so everything lives in talk rooms. Terminal **Ask the side chat**, **Ask AI**, and shared text now open and fill the active or latest talk room instead.
+- **Compact chat tile popovers**: slimmed down the permission/mode menu (`240px`), MCP server popover (`260px`, right-aligned with single-line rows and a minimal spinning refresh icon), and context / `tok/s` popover (`260px`, hover tooltip card removed).
+
 ## [0.1.20] - 2026-12-15
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed, and swarm shared boards and side chat talk rooms need the new one.
