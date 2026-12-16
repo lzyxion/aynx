@@ -45,7 +45,7 @@ describe("사이드 채팅 캐릭터", () => {
   it("CLI별 강도와 모델 꼴을 검사한다", () => {
     expect(personaFormError({ ...original, model: "opus", effort: "max" })).toBeNull();
     expect(personaFormError({ ...original, model: "bad model" })).toBe("settings.personas.error.model");
-    expect(personaFormError({ ...original, cli: "agy", effort: "max" })).toBe("settings.personas.error.model");
+    expect(personaFormError({ ...original, cli: "agy", effort: "x y" })).toBe("settings.personas.error.model");
   });
 
   it("사용자 그림과 내장 그림을 함께 쓰고 직접 고른 그림은 유지한다", () => {

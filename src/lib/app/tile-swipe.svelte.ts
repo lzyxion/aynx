@@ -1,11 +1,12 @@
-// 폰 배치의 타일 넘기기 — 본문(`PaneHost`)과 위 띠 알약(`MobileBar`)이 같은 몸짓을 쓴다. 고르기는 원격 로컬이다(`focusPane`).
+// 폰 배치의 타일 넘기기 — 본문(`PaneHost`)과 위 띠 알약(`MobileBar`)이 같은 몸짓을 쓴다. 고르기는 원격 로컬이다(`aimLayoutPane`).
+// 타일 줄은 지금 워크스페이스의 탭들을 이어 붙인 것이다 — 탭의 끝 타일에서 더 밀면 옆 탭의 가까운 쪽 타일이다.
 // 상자에는 `translate` 만 얹는다 — 크기를 바꾸지 않아 터미널이 다시 맞추지 않고, 탭 슬라이드의 `transform` 과 겹치지 않는다.
 // 거리는 상자 폭의 % 로 적는다 — 원격의 UI 크기(루트 CSS zoom)에서는 화면 좌표와 CSS px 가 다르다.
 
-import { activeTab, focusPane, paneOf } from "$lib/app/tabs.svelte.js";
+import { activeTab, aimLayoutPane, currentWorkspaceTabs, paneOf } from "$lib/app/tabs.svelte.js";
 import { mobileLayout } from "$lib/app/mobile.svelte.js";
 import { prefersReducedMotion } from "$lib/console/dashboard-motion";
-import { hasSession, listPanes } from "$lib/session";
+import { listPanes } from "$lib/session";
 import {
   ownsHorizontalTouch,
   SWIPE_EDGE,
@@ -22,6 +23,8 @@ const SETTLE_MS = 220;
 const SPEED_WINDOW_MS = 100;
 /** 넘어갔다는 손끝 신호 — 없는 기기(iOS · 데스크톱)는 조용하다 */
 const BUZZ_MS = 12;
+/** 탭을 넘어온 뒤 위 띠의 번호를 강조해 두는 동안 */
+const CROSS_MS = 500;
 
 interface Press {
   x: number;
@@ -33,6 +36,8 @@ interface Press {
 interface Drag {
   tabId: string;
   ids: string[];
+  /** 타일 id → 탭 id */
+  tabs: Map<string, string>;
   from: string;
   x0: number;
   dx: number;
@@ -43,12 +48,12 @@ interface Drag {
 let fromId = $state<string | null>(null);
 let peekId = $state<string | null>(null);
 let pastHalf = $state(false);
+let crossing = $state(false);
+let crossTimer: ReturnType<typeof setTimeout> | undefined;
 
 let host: HTMLElement | null = null;
 let press: Press | null = null;
 let drag: Drag | null = null;
-/** 밀어서 막 도착한 터미널 — 제 포커스를 한 번 거른다 */
-let arrived: string | null = null;
 let settling: { anims: Animation[]; done: () => void } | null = null;
 
 export function swipeFrom(): string | null {
@@ -65,15 +70,9 @@ export function swipeLabel(): string | null {
   return pastHalf ? peekId : null;
 }
 
-/**
- * 밀어서 도착한 터미널이면 한 번 참 — 포커스를 잡으면 넘길 때마다 폰 키보드가 올라온다.
- * 아래 입력 칸에 치던 중이었으면 거르지 않는다(키보드가 이미 떠 있고 칸도 그대로다).
- */
-export function takeSwipeArrival(paneId: string): boolean {
-  if (arrived !== paneId) return false;
-  arrived = null;
-  const el = document.activeElement;
-  return !(el instanceof HTMLInputElement && !host?.contains(el));
+/** 다른 탭으로 넘어가는 중이거나 막 넘어왔다 */
+export function swipeCrossing(): boolean {
+  return crossing;
 }
 
 function boxOf(paneId: string | null): HTMLElement | null {
@@ -95,6 +94,8 @@ function clear(): void {
   fromId = null;
   peekId = null;
   pastHalf = false;
+  clearTimeout(crossTimer);
+  crossing = false;
   drag = null;
   press = null;
 }
@@ -110,10 +111,12 @@ export function cancelTileSwipe(): void {
 function begin(p: Press, x: number, dir: SwipeDir, inBody: boolean): boolean {
   const tab = activeTab();
   if (!host || !tab || !mobileLayout()) return false;
-  const ids = listPanes(tab.root).map((pane) => pane.id);
-  if (ids.length < 2) return false;
+  const tabs = new Map(currentWorkspaceTabs().flatMap((t) => listPanes(t.root).map((pane) => [pane.id, t.id] as const)));
+  if (tabs.size < 2) return false;
   if (inBody && ownsHorizontalTouch(p.target, host, dir)) return false;
-  drag = { tabId: tab.id, ids, from: paneOf(tab), x0: x, dx: 0, width: host.getBoundingClientRect().width, samples: [] };
+  clearTimeout(crossTimer);
+  crossing = false;
+  drag = { tabId: tab.id, ids: [...tabs.keys()], tabs, from: paneOf(tab), x0: x, dx: 0, width: host.getBoundingClientRect().width, samples: [] };
   fromId = drag.from;
   return true;
 }
@@ -130,6 +133,7 @@ function follow(d: Drag, x: number): void {
   }
   const ratio = swipeRatio(d.dx, d.width, next !== null);
   pastHalf = next !== null && Math.abs(ratio) > 0.5;
+  crossing = pastHalf && next !== null && d.tabs.get(next) !== d.tabId;
   place(d.from, fromAt(ratio));
   place(next, peekAt(ratio, dir));
 }
@@ -148,17 +152,20 @@ function release(d: Drag, commit: boolean): void {
   const dir: SwipeDir = d.dx <= 0 ? 1 : -1;
   const to = peekId;
   pastHalf = commit;
+  const cross = commit && to !== null && d.tabs.get(to) !== d.tabId;
+  crossing = cross;
   if (commit) navigator.vibrate?.(BUZZ_MS);
   const finish = () => {
     settling = null;
-    const tab = activeTab();
-    const pane = tab?.id === d.tabId ? listPanes(tab.root).find((p) => p.id === to) : undefined;
-    // 포커스와 걷기를 한 번에 — 사이에 그려지면 나간 타일이 한 프레임 되돌아온다
-    if (commit && pane) {
-      arrived = hasSession(pane.kind) ? pane.id : null;
-      focusPane(d.tabId, pane.id);
-    }
+    const tab = currentWorkspaceTabs().find((t) => listPanes(t.root).some((p) => p.id === to));
+    const moved = commit && to !== null && tab !== undefined && activeTab()?.id === d.tabId;
+    // 고르기와 걷기를 한 번에 — 사이에 그려지면 나간 타일이 한 프레임 되돌아온다
+    if (moved) aimLayoutPane(tab, to);
     clear();
+    if (moved && cross) {
+      crossing = true;
+      crossTimer = setTimeout(() => (crossing = false), CROSS_MS);
+    }
   };
   if (prefersReducedMotion()) return finish();
   const end = commit ? -dir : 0;

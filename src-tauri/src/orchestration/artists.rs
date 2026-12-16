@@ -94,7 +94,7 @@ fn validate(artist: &mut Artist) -> Result<(), String> {
     if !icon_ok(&artist.icon) {
         return Err("아티스트 아이콘 낱말이 올바르지 않습니다".into());
     }
-    if !model_ok(&artist.model) || !effort_ok(artist.cli, &artist.effort) {
+    if !model_ok(&artist.model) || !effort_ok(&artist.effort) {
         return Err("아티스트 모델 또는 CLI별 강도가 올바르지 않습니다".into());
     }
     if artist.instructions.len() > INSTRUCTIONS_MAX || artist.instructions.contains('\0') {

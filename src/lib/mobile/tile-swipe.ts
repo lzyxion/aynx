@@ -1,4 +1,4 @@
-// 폰 배치에서 좌우로 밀어 같은 탭의 옆 타일로 넘기는 판정. 움직임과 상태는 `app/tile-swipe.svelte.ts` 가 쥔다.
+// 폰 배치에서 좌우로 밀어 옆 타일로 넘기는 판정 — 탭의 끝에서는 옆 탭으로 이어진다. 움직임과 상태는 `app/tile-swipe.svelte.ts` 가 쥔다.
 
 /** Chrome 은 첫 `touchmove` 를 막지 않으면 제 스크롤을 시작한다 — 이만큼 움직인 첫 사건에서 곧바로 정한다 */
 export const SWIPE_SLOP = 8;
@@ -23,6 +23,7 @@ export function swipeAxis(dx: number, dy: number): "swipe" | "other" | null {
   return ax > ay * 1.2 ? "swipe" : "other";
 }
 
+/** `ids` 는 탭 순서대로 이어 붙인 타일 줄이다 */
 export function swipeNeighbor(ids: readonly string[], from: string, dir: SwipeDir): string | null {
   const i = ids.indexOf(from);
   return i < 0 ? null : (ids[i + dir] ?? null);

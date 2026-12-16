@@ -34,7 +34,8 @@ describe("스웜 워커 폼", () => {
   });
   it("모델·강도는 기존 역할 편집과 같은 CLI별 규칙", () => {
     expect(artistFormError({ ...valid(), model: "bad/name" })).toBe("orch.artists.error.model");
-    expect(artistFormError({ ...valid(), cli: "codex", effort: "max" })).toBe("orch.artists.error.model");
+    expect(artistFormError({ ...valid(), effort: "x y" })).toBe("orch.artists.error.model");
+    expect(artistFormError({ ...valid(), cli: "codex", effort: "ultra" })).toBeNull();
     expect(artistFormError({ ...valid(), effort: "max" })).toBeNull();
   });
   it("CLI 를 바꾸면 기본 얼굴도 따라가고, 사람이 고른 얼굴은 남는다(실기 12-13)", () => {

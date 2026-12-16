@@ -308,9 +308,10 @@
   const optId = (kind: StartWidgetKind, index: number) => `${uid}-${kind}-${index}`;
   const activeId = $derived(selPos && layout[selPos.area] ? optId(layout[selPos.area].kind, selPos.index) : undefined);
 
+  /** 폰 배치에서는 잡지 않는다 — 숨은 칸이어도 화면 키보드가 올라온다 */
   async function focusSelected() {
     await tick();
-    holder?.focus({ preventScroll: true });
+    if (!phone) holder?.focus({ preventScroll: true });
   }
 
   /**
@@ -365,7 +366,7 @@
 
   /** 탭이 하나도 없을 때의 본문에는 타일 포커스 라우팅이 없다 — `<body>` 에 떨어진 포커스를 스스로 받는다 */
   $effect(() => {
-    if (!root || !holder || root.closest("[data-pane]")) return;
+    if (phone || !root || !holder || root.closest("[data-pane]")) return;
     const active = document.activeElement;
     if (active === null || active === document.body) holder.focus({ preventScroll: true });
   });

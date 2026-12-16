@@ -113,6 +113,13 @@ describe("hostBoxes — 타일 하나만(원격 웹 R5 모바일 배치)", () =>
     expect(wide).toEqual(hostBoxes([t1, t2], "tab-1", () => "pane-2"));
   });
 
+  it("옆 탭의 타일도 밀려 들어온다 — 타일이 하나인 탭 · 여럿인 탭 모두", () => {
+    const shown = (active: string, focused: string, peek: string) =>
+      hostBoxes([t1, t2], active, () => focused, null, true, peek).filter((b) => b.shown).map((b) => [b.pane.id, b.visible, b.rect]);
+    expect(shown("tab-1", "pane-1", "pane-3")).toEqual([["pane-1", true, FULL_RECT], ["pane-3", false, FULL_RECT]]);
+    expect(shown("tab-2", "pane-3", "pane-1")).toEqual([["pane-1", false, FULL_RECT], ["pane-3", true, FULL_RECT]]);
+  });
+
   it("진짜 최대화는 표식을 그대로 둔다 · solo 를 끄면 예전과 같다", () => {
     const zt = tab("tab-1", row(leaf("pane-2"), leaf("pane-1")), "pane-1");
     const solo = hostBoxes([zt], "tab-1", () => "pane-1", null, true).find((b) => b.pane.id === "pane-1");

@@ -59,8 +59,14 @@ pub(crate) fn model_ok(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._:[]-".contains(c))
 }
 
-/// 빈 값 = CLI 기본 · Claude `--effort` · Codex `model_reasoning_effort` · agy `thought_level` 의 값(Codex 쪽은 확인 안 됨).
-pub(crate) fn effort_ok(cli: RoleCli, s: &str) -> bool {
+/// 빈 값 = CLI 기본 · Claude `--effort` · Codex `model_reasoning_effort` · agy `thought_level` 의 값.
+/// 사람이 CLI 가 알린 목록에서 고른 값이라 모양만 본다 — 받는 강도는 모델마다 다르고 CLI 가 늘린다.
+pub(crate) fn effort_ok(s: &str) -> bool {
+    s.is_empty() || crate::codex_models::level_ok(s)
+}
+
+/// 조정자(AI)가 짓는 임시 역할의 강도 — 목록을 보지 않고 쓴 낱말이라 아는 것만 받는다(Claude 는 모르는 강도를 조용히 무시한다).
+pub(crate) fn effort_known(cli: RoleCli, s: &str) -> bool {
     match cli {
         RoleCli::Claude => matches!(s, "" | "low" | "medium" | "high" | "xhigh" | "max"),
         RoleCli::Codex => matches!(s, "" | "low" | "medium" | "high" | "xhigh"),

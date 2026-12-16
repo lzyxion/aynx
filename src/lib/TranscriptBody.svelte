@@ -153,7 +153,7 @@
     toolTaskRunning?: (tool: NonNullable<TranscriptItem["tool"]>) => boolean;
     /** 하위 에이전트 줄의 그림 — 그 대화 CLI 의 `AiGlyph` 이름. 없으면 `ai` 아이콘 */
     agentGlyph?: string | null;
-    /** 맨 아래가 아니다(읽기만) — 입력 칸 윗변의 [맨 아래로] */
+    /** 맨 아래가 아니다(읽기만) — 채팅 타일의 [맨 아래로] */
     away?: boolean;
     /** 맨 아래가 아닌 사이 새 내용이 왔다(읽기만) */
     unseen?: boolean;

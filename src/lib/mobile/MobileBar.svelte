@@ -8,7 +8,7 @@
   import { listPanes } from "$lib/session";
   import { displayName } from "$lib/app/titles.svelte.js";
   import { mirrorViewOf } from "$lib/app/mirror.svelte.js";
-  import { attachTileSwipe, swipeLabel } from "$lib/app/tile-swipe.svelte.js";
+  import { attachTileSwipe, swipeCrossing, swipeLabel } from "$lib/app/tile-swipe.svelte.js";
   import { AGENT_LABEL, pillMarks, positionChip, tileParts } from "$lib/mobile/labels";
   import MobilePicker from "$lib/mobile/MobilePicker.svelte";
   import MobileSheet from "$lib/mobile/MobileSheet.svelte";
@@ -36,14 +36,15 @@
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   const tabs = $derived(currentWorkspaceTabs());
-  const tabIndex = $derived(tabs.findIndex((tab) => tab.id === activeTabId()));
-  const active = $derived(tabIndex >= 0 ? tabs[tabIndex] : null);
-  const panes = $derived(active ? listPanes(active.root) : []);
+  const active = $derived(tabs.find((tab) => tab.id === activeTabId()) ?? null);
   const focusedId = $derived(active ? paneOf(active) : null);
-  const focused = $derived(panes.find((p) => p.id === focusedId) ?? null);
+  const focused = $derived(active ? (listPanes(active.root).find((p) => p.id === focusedId) ?? null) : null);
 
-  /** 타일을 밀어 넘기는 중이면 들어오는 타일의 이름을 먼저 보인다 — ⋯ 메뉴의 대상은 `focused` 그대로다 */
+  /** 밀어 넘기는 중이면 들어오는 타일(옆 탭의 것일 수 있다)의 이름 · 번호를 먼저 보인다 — ⋯ 메뉴의 대상은 `focused` 그대로다 */
+  const namedTab = $derived(tabs.find((tab) => listPanes(tab.root).some((p) => p.id === swipeLabel())) ?? active);
+  const panes = $derived(namedTab ? listPanes(namedTab.root) : []);
   const named = $derived(panes.find((p) => p.id === swipeLabel()) ?? focused);
+  const tabIndex = $derived(tabs.findIndex((tab) => tab.id === namedTab?.id));
   const view = $derived(named ? mirrorViewOf(named.id) : null);
   const parts = $derived(named ? tileParts(displayName(named), view) : { name: "", sub: "" });
   const chip = $derived(positionChip(tabIndex + 1, panes.findIndex((p) => p.id === named?.id) + 1, panes.length));
@@ -51,7 +52,7 @@
     pillMarks(
       panes.map((p) => p.id),
       named?.id ?? null,
-      residentWindowTabs().flatMap((tab) => (tab.id === active?.id ? [] : listPanes(tab.root).map((p) => p.id))),
+      residentWindowTabs().flatMap((tab) => (tab.id === namedTab?.id ? [] : listPanes(tab.root).map((p) => p.id))),
       (id) => mirrorViewOf(id)?.agent,
     ),
   );
@@ -169,7 +170,7 @@
       {#if parts.sub}<span class="sub">{parts.sub}</span>{/if}
     </span>
     {#if chip}
-      <span class="chip" role="img" aria-label={chipName}>
+      <span class="chip" class:cross={swipeCrossing()} role="img" aria-label={chipName}>
         {#if marks.dots}
           {tabIndex + 1}
           {#each marks.dots as d (d.id)}<i class="tdot" class:current={d.current} data-tile-dot={d.waiting ?? ""}></i>{/each}
@@ -283,6 +284,13 @@
     color: var(--fg-2);
     font-size: var(--t-xs);
     font-variant-numeric: tabular-nums;
+    transition:
+      background 160ms ease,
+      color 160ms ease;
+  }
+  .chip.cross {
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .tdot {
     width: 6px;
@@ -294,6 +302,12 @@
   .tdot.current {
     width: 14px;
     background: var(--fg-1);
+  }
+  .cross .tdot {
+    background: color-mix(in srgb, var(--on-accent) 45%, transparent);
+  }
+  .cross .tdot.current {
+    background: var(--on-accent);
   }
   .tdot[data-tile-dot="permission"],
   .tdot[data-tile-dot="finished"] {
@@ -318,6 +332,7 @@
     background: var(--ok);
   }
   @media (prefers-reduced-motion: reduce) {
+    .chip,
     .tdot {
       transition: none;
     }

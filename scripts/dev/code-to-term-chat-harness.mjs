@@ -12,6 +12,7 @@
 // ⑦ 콘솔 오류 0(`stub:` 거절 제외)
 // ⑧ 두 번 넣기(2026-11-13 폰 실기) — 셸 없음 → 새 탭 → 다시(같은 셸) → 다른 탭을 보다가 그 셸 고르기(폰은 떼어 둔 시청자가 다시 붙은 뒤) ·
 //    "세션이 끊겨 있습니다" 없음 — 메인 PC 창 · 원격 데스크톱 · 원격 폰
+// ⑨ [맨 아래로](`chat/JumpToEnd`) — 올리면 가운데의 32px 원 · 내 말은 새 내용 아님 · 남의 말은 강조색 · 휠은 기록으로 · 누르면 맨 아래 + 입력 칸 포커스
 //
 //   node scripts/dev/run-harness.mjs code-to-term-chat-harness.mjs <outdir> --size 1280x860
 import { talkAnswers } from "./talk-stub.mjs";
@@ -330,6 +331,47 @@ check("0 로컬 — 채팅 독이 열리고 에이전트 말이 선다", await o
 await sleep(500);
 await checkBlocks("대화방", DOCK);
 await shot("ctt-chat-blocks.png");
+
+// ⑨ [맨 아래로]
+const say = (n, text, mine = false) =>
+  ev(`(() => { const id = window.__calls.find(([c]) => c === 'side_chat_room_listen')[1].channel.id; const a = ${JSON.stringify(talkAnswers("x"))};
+    const base = a.side_chat_room_list.rooms[0], m = a.side_chat_room_get.messages[0];
+    window.__roomIdx ??= 0;
+    window.__cbs.get(id)({ index: window.__roomIdx++, message: { ...base, type: 'message', roomId: 'room-a', message: { ...m, id: 'm${n}', seq: ${n}, text: ${JSON.stringify(text)}, sender: ${mine} ? { kind: 'user' } : m.sender } } }); return true; })()`);
+const jump = () =>
+  evj(`(() => { const b = document.querySelector('${DOCK} [data-flip-jump]'); if (!b) return 'null'; const r = b.getBoundingClientRect(), q = document.querySelector('${DOCK} .timeline').getBoundingClientRect();
+    return JSON.stringify({ kind: b.dataset.flipJump, size: [r.width, r.height], mid: Math.abs(r.left + r.width / 2 - (q.left + q.width / 2)) < 1, x: r.left + 16, y: r.top + 16 }); })()`);
+const roomTop = () => ev(`document.querySelector('${DOCK} .scroll').scrollTop`);
+const roomUp = async () => {
+  await ev(`(document.querySelector('${DOCK} .scroll').scrollTop = 0, 1)`);
+  await sleep(400);
+};
+await say(2, Array.from({ length: 50 }, (_, i) => `줄 ${i + 1}`).join("\n\n"));
+await sleep(500);
+check("⑨ 맨 아래에서는 새 말이 와도 단추 없음", await jump(), null);
+await roomUp();
+let j = await jump();
+check("⑨ 올리면 보통 단추 · 32px 원 · 가운데", [j?.kind, j?.size, j?.mid], ["", [32, 32], true]);
+await shot("ctt-jump-plain.png");
+await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: j.x, y: j.y, deltaX: 0, deltaY: 120 });
+await sleep(500);
+check("⑨ 단추 위의 휠 → 기록이 굴러간다", (await roomTop()) > 0, true);
+await say(3, "내가 보낸 말", true);
+await sleep(400);
+check("⑨ 내 말은 새 내용이 아니다", (await jump())?.kind, "");
+await say(4, "이어진 답");
+await sleep(400);
+check("⑨ 올려 둔 사이 온 답 → 강조색 단추", (await jump())?.kind, "new");
+await shot("ctt-jump-new.png");
+j = await jump();
+await mouse("mousePressed", j.x, j.y);
+await mouse("mouseReleased", j.x, j.y);
+await sleep(100);
+check("⑨ 내려가는 동안 단추가 다시 뜨지 않는다", await jump(), null);
+await sleep(1200);
+check("⑨ 누르면 맨 아래 · 입력 칸 포커스", await evj(`(() => { const v = document.querySelector('${DOCK} .scroll'); return JSON.stringify([v.scrollHeight - v.clientHeight - v.scrollTop < 2, document.activeElement?.matches('[data-flip-input]') ?? false]); })()`), [true, true]);
+await roomUp();
+check("⑨ 다시 올리면 보통 단추", (await jump())?.kind, "");
 
 // ④ 셸 타일 없음 → 상자(새 탭 줄만) → Esc 는 단추로 → 다시 → 새 탭 + 준비 뒤 넣기
 const tabs0 = await panesNow();

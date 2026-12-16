@@ -37,7 +37,7 @@ export function personaFormError(form: PersonaInput, list: readonly PersonaProfi
   if ([...form.roleTag.trim()].length > 32 || CONTROL.test(form.roleTag)) return "settings.personas.error.role";
   const icon = form.icon.trim();
   if (!ARTIST_ICONS.some((id) => id === icon) && !/^user:[a-f0-9]{12}$/.test(icon)) return "settings.personas.error.icon";
-  if (!modelOk(form.model.trim()) || !effortOk(form.cli, form.effort.trim())) return "settings.personas.error.model";
+  if (!modelOk(form.model.trim()) || !effortOk(form.effort.trim())) return "settings.personas.error.model";
   if (form.persona.includes("\0") || new TextEncoder().encode(form.persona).length > 8192) return "settings.personas.error.persona";
   return null;
 }

@@ -49,6 +49,7 @@
   import ChatModelKeyword, { type KeywordView } from "$lib/chat/ChatModelKeyword.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
+  import JumpToEnd from "$lib/chat/JumpToEnd.svelte";
   import ChatTilePermCard from "$lib/chat-tile/ChatTilePermCard.svelte";
   import ChatTilePlanCard from "$lib/chat-tile/ChatTilePlanCard.svelte";
   import ChatTileQuestionCard from "$lib/chat-tile/ChatTileQuestionCard.svelte";
@@ -719,8 +720,8 @@
     untrack(() => {
       const d = takeChatTileDraft(target.chat);
       if (d === null) return;
-      if (d !== "") setComposerText(el, d);
-      else el.focus({ preventScroll: true });
+      if (d !== "") setComposerText(el, d, { focus: !phone });
+      else if (!phone) el.focus({ preventScroll: true });
     });
   });
 
@@ -937,6 +938,10 @@
   let transcript = $state<ReturnType<typeof TranscriptBody> | null>(null);
   let trAway = $state(false);
   let trUnseen = $state(false);
+  function jumpToEnd(): void {
+    transcript?.toEnd();
+    if (!phone) inputEl?.focus({ preventScroll: true });
+  }
   let finder = $state<ReturnType<typeof DomFindBar> | null>(null);
 
   $effect(() => {
@@ -2099,6 +2104,12 @@
     bind:this={transcript}
   />
 
+  <div class="jump-slot">
+    {#if trAway}
+      <JumpToEnd unseen={trUnseen} touch={phone} scroller={bodyEl} onjump={jumpToEnd} />
+    {/if}
+  </div>
+
   {#if goalView && live?.goal}
     <div class="goal-slot" data-chat-tile-goal-slot>
       <ChatTileGoalBar
@@ -2133,7 +2144,6 @@
     voice={phone}
     edge={ctxView || outputSpeed ? meterEdge : undefined}
     gauge={meterGauge(ctxView, outputSpeed)}
-    jump={{ away: trAway, unseen: trUnseen, go: () => transcript?.toEnd() }}
     bind:inputEl
   />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-chat-tile-pick onchange={onPicked} />
@@ -2455,6 +2465,13 @@
   }
 
   /* 목표 띠 — 입력 칸과 같은 가운데 단 · 입력 칸 · 모드 칩을 덮지 않는 제 줄 */
+  /* 높이 없는 자리 — 단추가 기록 끝 위에 뜬다(목표 띠가 있으면 그 위) */
+  .jump-slot {
+    position: relative;
+    flex: none;
+    height: 0;
+  }
+
   .goal-slot {
     flex: none;
     box-sizing: border-box;

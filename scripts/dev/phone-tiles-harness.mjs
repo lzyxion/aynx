@@ -1,4 +1,4 @@
-// 헤드리스 검증 — **폰 배치의 타일 셋**(2026-11-15): ① 다시 읽으면 마지막으로 보던 타일 ② 같은 탭에 타일 열기 ③ 고르기 화면의 타일 ✕ ④ 좌우로 밀어 같은 탭의 옆 타일로(진짜 터치 입력) ⑤ 이미지 타일 두 손가락 확대 · 축소 ⑥ 키 띠는 터미널에서만 · 시트 끌어내려 닫기 ⑦ 위 띠 점 줄 ⑧ 두 손가락 글자 크기.
+// 헤드리스 검증 — **폰 배치의 타일 셋**(2026-11-15): ① 다시 읽으면 마지막으로 보던 타일 ② 같은 탭에 타일 열기 ③ 고르기 화면의 타일 ✕ ④ 좌우로 밀어 옆 타일로 · 탭의 끝에서는 옆 탭으로(진짜 터치 입력) ⑤ 이미지 타일 두 손가락 확대 · 축소 ⑥ 키 띠는 터미널에서만 · 시트 끌어내려 닫기 ⑦ 위 띠 점 줄 ⑧ 두 손가락 글자 크기.
 // ③ 의 닫기 물음(2026-11-30)은 메인 PC 와 같은 규칙 — 쉬는 셸 타일은 묻지 않고 · 실행 중인 셸 · 턴이 도는 AI 타일은 묻는다.
 //
 // 원격 창 흉내(`__AYNX_REMOTE__` · 390x844 · 터치) — 배치는 스텁 `mirror_get`(sessionStorage 에 둔 스냅숏 — 다시 읽어도 남는다) ·
@@ -511,8 +511,26 @@ if (want(4)) {
   check("④ 넘겨도 입력 칸에 포커스가 가지 않는다", await ev(`document.activeElement?.matches('input, textarea') ?? false`), false);
   await swipe(60, 300, Y);
   check("④ 오른쪽으로 밀면 이전 타일", await view(), ["htB", "hb1"]);
+
+  // 탭의 끝 — 옆 탭의 가까운 쪽 타일로 이어진다
+  const crossing = () => ev(`document.querySelector('.mobile-bar .chip').classList.contains('cross')`);
+  const tabNo = () => ev(`document.querySelector('.mobile-bar .chip').textContent.trim().slice(0, 1)`);
+  await pull(60, 330, Y);
+  check("④ 첫 타일에서 이전 쪽으로 밀면 앞 탭의 타일이 들어온다", await shown(), ["ha1", "hb1"]);
+  check("④ 탭이 바뀌는 중 = 앞 탭 번호 · 강조", [await tabNo(), await crossing()], ["1", true]);
+  await shot("4-crossing-tab.png");
+  await touch("touchEnd");
+  await sleep(420);
+  check("④ 떼면 앞 탭", [await view(), await shown(), await leftovers()], [["htA", "ha1"], ["ha1"], 0]);
+  check("④ 넘어온 직후에는 번호가 강조된 채", await crossing(), true);
+  await sleep(600);
+  check("④ 잠시 뒤 강조가 걷힌다", await crossing(), false);
   await swipe(60, 300, Y);
-  check("④ 첫 타일에서는 되돌아온다", [await view(), await shown(), await leftovers()], [["htB", "hb1"], ["hb1"], 0]);
+  check("④ 첫 탭의 첫 타일에서는 되돌아온다", [await view(), await shown(), await leftovers()], [["htA", "ha1"], ["ha1"], 0]);
+  // 그 탭에서 마지막으로 본 타일이 아니라 가까운 쪽 끝이다
+  await ev(`(async () => { const t = await ${T}; t.focusPane('htB', 'hb3'); })()`);
+  await swipe(330, 90, Y);
+  check("④ 타일이 하나인 탭에서 다음 탭의 첫 타일로", [await view(), await shown(), await leftovers()], [["htB", "hb1"], ["hb1"], 0]);
   await swipe(300, 230, Y, { hold: 200 });
   check("④ 조금 밀고 멈췄다 떼면 되돌아온다", [await view(), await shown(), await leftovers()], [["htB", "hb1"], ["hb1"], 0]);
   await swipe(200, 180, Y, { y1: Y - 200 });
@@ -541,7 +559,7 @@ if (want(4)) {
   await swipe(200, 60, 26);
   check("④ 알약을 밀면 넘어간다", [await view(), await ev(`!!document.querySelector('.picker')`)], [["htB", "hb3"], false]);
   await swipe(300, 90, Y);
-  check("④ 마지막 타일에서 다음 탭으로 가지 않는다", await view(), ["htB", "hb3"]);
+  check("④ 마지막 탭의 끝에서는 되돌아온다", await view(), ["htB", "hb3"]);
   await touch("touchStart", 80, 26);
   await touch("touchEnd");
   check("④ 알약 누르기는 고르기 화면", await waitFor(`!!document.querySelector('.picker')`, 3000), true);
@@ -554,6 +572,11 @@ if (want(4)) {
   await push(snapshot({ tabs: [...TABS, ...TERMS], active: { w1: "tS" } }));
   await sleep(500);
   await ev(`document.activeElement?.blur()`);
+  await swipe(60, 300, Y);
+  check("④ 터미널 탭에서 이전 쪽으로 밀면 앞 탭의 마지막 타일", await view(), ["htB", "hb3"]);
+  await swipe(330, 90, Y);
+  await sleep(300);
+  check("④ 다음 탭의 터미널로 넘겨도 키보드가 없다", [await view(), await typing()], [["htS", "hs1"], false]);
   await swipe(330, 270, Y, { hold: 200 });
   await sleep(300);
   check("④ 밀다 말아도 포커스가 없다", [await view(), await typing()], [["htS", "hs1"], false]);
@@ -566,6 +589,25 @@ if (want(4)) {
   await sleep(300);
   check("④ 치던 중이면 넘겨도 입력 칸에 그대로", [await view(), await typing()], [["htS", "hs1"], true]);
   await ev(`document.activeElement?.blur()`);
+  // 밀기 말고 다른 길 — 고르기 화면의 줄 · 탭 바꾸기 · 앱이 타일로 데려가는 길(알림 · 세션 시트)
+  await touch("touchStart", 80, 26);
+  await touch("touchEnd");
+  await waitFor(`!!document.querySelector('.picker')`, 3000);
+  await sleep(500);
+  const row = JSON.parse(await ev(`(() => { const b = document.querySelector('.picker [data-tile-row="hs2"] .row'); if (!b) return 'null'; const r = b.getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`));
+  await touch("touchStart", ...(row ?? [0, 0]));
+  await touch("touchEnd");
+  await sleep(700);
+  check("④ 고르기 화면에서 터미널을 골라도 키보드가 없다", [await view(), await typing()], [["htS", "hs2"], false]);
+  await ev(`(async () => { const t = await ${T}; t.pickTab('htB'); })()`);
+  await sleep(400);
+  await ev(`(async () => { const t = await ${T}; t.focusTile('htS', 'hs1'); })()`);
+  await sleep(700);
+  check("④ 앱이 터미널로 데려가도 키보드가 없다", [await view(), await typing()], [["htS", "hs1"], false]);
+  await ev(`document.querySelector('[data-pane="hs1"] textarea.xterm-helper-textarea')?.focus()`);
+  await sleep(200);
+  check("④ 터미널을 누르면(xterm 이 포커스를 잡으면) 입력 칸으로 간다", await typing(), true);
+  await ev(`document.activeElement?.blur()`);
   await push(snapshot({ tabs: TABS, active: { w1: "tB" } }));
 
   // 미는 도중 메인 PC 가 다른 탭으로 갔다
@@ -575,9 +617,6 @@ if (want(4)) {
   await touch("touchEnd");
   await sleep(420);
   check("④ 떼어도 그대로", await view(), ["htA", "ha1"]);
-  await swipe(300, 90, Y);
-  await swipe(60, 330, Y);
-  check("④ 타일이 하나인 탭에서는 아무 일도 없다", [await view(), await leftovers()], [["htA", "ha1"], 0]);
   check("④ 메인 PC 에 요청을 보내지 않는다", (await requests()).length, 0);
 }
 

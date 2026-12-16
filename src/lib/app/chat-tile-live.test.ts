@@ -20,6 +20,7 @@ vi.mock("$lib/app/tabs.svelte.js", () => ({
   requestRemoteLayout: vi.fn<(req: LayoutRequest) => Promise<RemoteLayoutResult>>(),
 }));
 vi.mock("$lib/app/agent-sessions.svelte.js", () => ({ noteChatTileConversation: vi.fn(), scheduleConversationRefresh: vi.fn(), unlinkAgentSession: vi.fn() }));
+vi.mock("$lib/pane/focus", () => ({ focusPaneBody: vi.fn() }));
 vi.mock("$lib/app/worktrees.svelte.js", () => ({ refreshWorktreeChangesAfterTurn: vi.fn() }));
 vi.mock("$lib/app/chat-tile-notify", () => ({ noteChatTileEvent: vi.fn() }));
 vi.mock("$lib/app/agent-banners.svelte.js", () => ({ dropAgentBanner: vi.fn() }));

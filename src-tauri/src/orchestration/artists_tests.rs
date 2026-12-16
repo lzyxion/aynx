@@ -244,7 +244,7 @@ fn artist_invalid_row_is_skipped() {
         middle.replace("kind = 'write'", "kind = 'unknown'"),
         middle.replace("cli = 'claude'", "cli = 'unknown'"),
         middle.replace("icon = 'claude'", "icon = '../image.png'"),
-        format!("{middle}model = '--evil'\neffort = 'unknown'\n"),
+        format!("{middle}model = '--evil'\neffort = 'x --flag'\n"),
         format!("{middle}instructions = '{}'\n", "가".repeat(1400)),
         middle.replace("a-00000002", "임의 id"),
         middle.replace("a-00000002", "a-00000001"),
@@ -299,14 +299,16 @@ fn artist_validation_limits() {
             ..edit(&artist)
         },
         ArtistInput {
-            cli: RoleCli::Codex,
-            effort: "max".into(),
+            effort: "high --flag".into(),
             ..edit(&artist)
         },
     ] {
         assert!(upsert_artist(&mut artists, invalid).is_err());
         assert_eq!(artists, vec![artist.clone()]);
     }
+    // 강도는 모델마다 다르다 — 표에 없던 낱말도 저장된다
+    let codex = ArtistInput { cli: RoleCli::Codex, effort: "ultra".into(), ..edit(&artist) };
+    assert_eq!(upsert_artist(&mut artists, codex).unwrap().effort, "ultra");
 }
 
 #[test]

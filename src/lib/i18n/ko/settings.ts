@@ -160,7 +160,7 @@ export const settings = {
   "personas.effort": "강도",
   "personas.modelEffort": "모델 · 강도",
   "personas.defaultModel": "기본 모델",
-  "personas.cliDefault": "CLI 기본값",
+  "personas.cliDefault": "Default",
   "personas.default": "기본 캐릭터",
   "personas.instructions": "캐릭터 지침",
   "personas.hint": "성격과 말투, 답변 방식을 적어 주세요.",

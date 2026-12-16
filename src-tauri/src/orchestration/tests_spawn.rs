@@ -1096,9 +1096,13 @@ fn role_model_effort_args_table() {
         role_model_args(WorkerCli::Codex, Some("gpt-6.1-sol"), Some("high"), (Some("haiku"), Some("low"))),
         vec!["-m", "gpt-6.1-sol", "-c", "model_reasoning_effort=low"]
     );
-    // 이상한 글자 · 모르는 강도는 그 칸을 버린다(좁은 쪽 — 자유 인자로 새지 않는다).
-    assert!(role_model_args(WorkerCli::Claude, Some("a b"), Some("ultra"), none).is_empty());
-    assert!(role_model_args(WorkerCli::Codex, Some("x;rm"), Some("max"), none).is_empty(), "Codex 에는 max 가 없다");
+    // 이상한 글자는 그 칸을 버린다(좁은 쪽 — 자유 인자로 새지 않는다).
+    for cli in [WorkerCli::Claude, WorkerCli::Codex, WorkerCli::Agy] {
+        for bad in ["", "a b", "--flag", "high\"", "x=1", "HIGH", "abcdefghijklmnopq"] {
+            assert!(role_model_args(cli, Some("x;rm"), Some(bad), none).is_empty(), "{bad}");
+        }
+    }
+    assert_eq!(role_model_args(WorkerCli::Codex, None, Some("ultra"), none), vec!["-c", "model_reasoning_effort=ultra"]);
     assert_eq!(role_model_args(WorkerCli::Claude, None, Some("max"), none), vec!["--effort", "max"]);
     // 릴리스 빌드에는 덮기가 없다 — 이 시험 프로세스의 덮기(개발 빌드)는 환경을 따르므로 모양만 본다.
     let (m, e) = dev_model_override();

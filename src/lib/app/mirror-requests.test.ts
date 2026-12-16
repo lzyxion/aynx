@@ -54,6 +54,7 @@ vi.mock("$lib/app/agent-unseen.svelte.js", () => ({ clearAgentUnseen: vi.fn() })
 vi.mock("$lib/app/console.svelte.js", () => ({ bumpBlocks: vi.fn() }));
 vi.mock("$lib/app/usage-view.svelte.js", () => ({ leaveCoverView: () => false, coverViewOpen: () => false }));
 vi.mock("$lib/pane/tab-slide.svelte.js", () => ({ clearTabSlide: vi.fn(), requestTabSlide: vi.fn() }));
+vi.mock("$lib/pane/focus", () => ({ focusPaneBody: vi.fn() }));
 vi.mock("$lib/layout-anim.svelte.js", () => ({ CLOSE_SLIDE_DELAY_MS: 120, noteTileClosing: vi.fn(), withLayoutAnim: vi.fn((change: () => void) => change()) }));
 vi.mock("$lib/app/panes.svelte.js", () => ({ applyFileUiChange: vi.fn() }));
 vi.mock("$lib/tear", () => ({ isHandoff: () => false }));

@@ -40,7 +40,7 @@ export function artistFormError(form: ArtistInput, original?: ArtistProfile | nu
   if (!form.name.trim() || [...form.name.trim()].length > 40 || /[\x00-\x1f\x7f-\x9f]/.test(form.name)) return "orch.artists.error.name";
   if (new TextEncoder().encode(form.instructions).length > 4096 || form.instructions.includes("\0")) return "orch.artists.error.instructions";
   if (original && original.kind !== form.kind) return "orch.artists.error.kind";
-  if (!modelOk(form.model.trim()) || !effortOk(form.cli, form.effort)) return "orch.artists.error.model";
+  if (!modelOk(form.model.trim()) || !effortOk(form.effort)) return "orch.artists.error.model";
   return null;
 }
 

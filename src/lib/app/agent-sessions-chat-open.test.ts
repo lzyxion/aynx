@@ -32,6 +32,7 @@ vi.mock("$lib/app/tabs.svelte.js", () => ({
   residentWindowTabs: () => h.tabs,
 }));
 vi.mock("$lib/app/notice", () => ({ showNotice: vi.fn() }));
+vi.mock("$lib/pane/focus", () => ({ focusPaneBody: vi.fn() }));
 vi.mock("$lib/toast.svelte.js", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("$lib/app/tile-glow.svelte.js", () => ({ glowTile: vi.fn() }));
 vi.mock("$lib/app/agent-usage.svelte.js", () => ({ loadUsage: vi.fn(), loadUsageSummary: vi.fn(), scheduleLimitsRefresh: vi.fn(), usageSummary: () => null }));

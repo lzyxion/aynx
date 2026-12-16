@@ -9,7 +9,7 @@
 import {
   errors, send, ev, evj, sleep, shot, waitFor, key, clickAt, check, CONV, CHAT, bootPage, callsOf, callCount, emit, chatSpec, L, STOP,
   composerShape, CT_HEAD, headShape, permCard, actionsSeen, CODEX_PERMS, COLLAB, COLLAB_CMD, modeChip, openModeMenu, keysOf, cardButtons,
-  SESSION_LABEL, menuIn, ctrlKey, hintsOf, ctrlDown, ctrlUp, badgesOf, PATCH, PATCH_CMD, pushMirror, MIRROR_PANE, setLabel, setSubGen, done
+  SESSION_LABEL, menuIn, ctrlKey, hintsOf, ctrlDown, ctrlUp, badgesOf, PATCH, PATCH_CMD, pushMirror, MIRROR_PANE, setLabel, setSubGen, done, W
 } from "./chat-tile-kit.mjs";
 let spec, hs, c0, pc;
 
@@ -192,6 +192,12 @@ errors.length = 0;
 await pushMirror(MIRROR_PANE);
 const phoneUp = await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]')`, 8000);
 check("⑫ 폰 — 채팅 잎", phoneUp, true);
+await sleep(500);
+const inField = () => ev(`document.activeElement?.matches('input, textarea') ?? false`);
+check("⑫ 폰 — 채팅 타일이 떠도 입력 칸에 포커스가 없다(화면 키보드)", await inField(), false);
+await ev(`(async () => { const t = await ${W}; const tab = t.activeTab(); t.focusTile(tab.id, t.focusedPane().id); })()`);
+await sleep(500);
+check("⑫ 폰 — 앱이 채팅 타일로 데려가도 포커스가 없다", await inField(), false);
 await emit({ t: "turnStarted", turn: "m1" }, CHAT);
 await emit({ t: "textDelta", item: "m", text: "폰에서도 보입니다" }, CHAT);
 await sleep(500);

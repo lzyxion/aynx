@@ -167,7 +167,6 @@
   import TouchSelection from "$lib/term/TouchSelection.svelte";
   import { encodingSuffix, watchMouseEncoding } from "$lib/term/mouse-encoding";
   import { parkDelayMs } from "$lib/mobile/policy";
-  import { takeSwipeArrival } from "$lib/app/tile-swipe.svelte.js";
   import type { AskBlockRef } from "$lib/ask-ai";
   import { classifyInput, mergeSource, type InputContext, type InputSource } from "$lib/term/input-source";
   import {
@@ -569,9 +568,14 @@
     return { x: (r.left + r.right) / 2 - host.left, y: (r.top + r.bottom) / 2 - host.top };
   }
 
+  /** 폰 배치에서는 스스로 포커스를 잡지 않는다 — 화면 키보드가 올라온다. 사람이 화면을 누르면 xterm 이 잡는다. */
+  function regainFocus(): void {
+    if (active && !mobileLayout()) term?.focus();
+  }
+
   function closeBlockView(): void {
     blockView = null;
-    if (active) term?.focus();
+    regainFocus();
   }
   let triggers: TriggerHighlighter | null = null;
   let pathLinks: { dispose(): void } | null = null;
@@ -695,7 +699,7 @@
               ? tr("pane.notice.connected")
               : tr("pane.notice.reconnected"),
       );
-      if (active) term?.focus();
+      regainFocus();
       return;
     }
 
@@ -875,32 +879,28 @@
   function runNotice(a: NoticeAction) {
     if (a.act === "all") void reclaimAll();
     else void reclaimSize();
-    if (active) term?.focus();
+    regainFocus();
   }
 
   function dismissNotice() {
     noticeDismissed = true;
-    if (active) term?.focus();
+    regainFocus();
   }
 
   // 포커스는 활성 패널에만 — 분할 탭의 모든 패널이 부르면 마지막 패널이 훔친다.
   // WebGL 은 숨길 때 떼고, 보일 때 refit 과 같은 rAF 안에서 붙인다 — 레이아웃 확정 전이면 캔버스가 0×0 으로 잡힌다.
-  // 이 효과는 타일 목록이 바뀔 때마다 다시 돈다 — 폰에서는 보는 타일이 된 때 한 번만 잡는다(아니면 밀기만 해도 키보드가 올라온다).
-  let focusTaken = false;
   $effect(() => {
     const useLigatures = settings.ligatures;
     // 합자는 WebGL 렌더러에서만 그려진다(xterm 6). 폰 · 터치 기기는 DOM 렌더러만(모바일 GPU 컨텍스트 상실 — `$lib/mobile/policy`).
     const useWebgl = (settings.webgl || useLigatures) && !domRendererOnly();
     if (!visible) {
-      focusTaken = false;
       // 문을 먼저 닫는다 — WebGL dispose 가 세운 DOM 렌더러가 숨은 채 모든 행을 그리며 메인 스레드를 수 초 잡는다.
       renderGate?.hide();
       addons.unloadLigatures();
       addons.unloadWebgl();
       return;
     }
-    if (!active) focusTaken = false;
-    const takeFocus = active && !(focusTaken && mobileLayout());
+    const takeFocus = active && !mobileLayout();
     const raf = requestAnimationFrame(() => {
       // 렌더러를 먼저 정하고 잰다 — 칸 폭이 렌더러마다 달라, 거꾸로면 탭을 볼 때마다 리플로 · 원격 resize 가 두 번 나간다.
       if (useWebgl) addons.loadWebgl();
@@ -911,10 +911,7 @@
       else addons.unloadLigatures();
       // 묻는 창이 떠 있으면 포커스를 가져가지 않는다 — Escape · Enter 가 모달 대신 셸로 간다.
       // 조건을 rAF 안에서 읽는다 — 밖에서 읽으면 모달이 뜨고 닫힐 때마다 이 효과와 refit 이 다시 돈다.
-      if (takeFocus && !promptsBlocking()) {
-        focusTaken = true;
-        if (!takeSwipeArrival(pane.id)) term?.focus();
-      }
+      if (takeFocus && !promptsBlocking()) term?.focus();
     });
     return () => cancelAnimationFrame(raf);
   });
@@ -1489,7 +1486,7 @@
       agentStateResumed(pane);
       logPath = null;
       void refreshLogPath(s);
-      if (active) t.focus();
+      regainFocus();
     } catch (e) {
       notice(tr("pane.notice.handoff_failed", { reason: describeOpenError(e, tr) }), "91");
     }
@@ -1831,7 +1828,7 @@
       const tools = remoteToolsNotice(droppedAgent, session?.sessionTools, session?.sessionToolsOnRestart, pane.alias ?? "", tr);
       droppedAgent = null;
       if (tools) appToast.info(tools);
-      if (active) term?.focus();
+      regainFocus();
       return;
     }
 
@@ -1887,7 +1884,7 @@
       deferred = null;
       unconnect?.();
       unconnect = null;
-      if (active) term?.focus();
+      regainFocus();
       return;
     }
 

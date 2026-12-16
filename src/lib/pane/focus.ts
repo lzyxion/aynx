@@ -1,3 +1,4 @@
+import { mobileLayout } from "$lib/app/mobile.svelte.js";
 import { cancelLayoutAnim } from "$lib/layout-anim.svelte.js";
 
 export interface TileFocusOptions {
@@ -37,6 +38,11 @@ export function delegateTileFocus(
   return () => el.removeEventListener("pointerdown", onDown, true);
 }
 
+/** 폰 배치에서 글 칸에 스스로 포커스를 주면 타일을 옮길 때마다 화면 키보드가 올라온다 — 사람이 그 칸을 눌렀을 때만 올린다 */
+function raisesKeyboard(el: HTMLElement): boolean {
+  return mobileLayout() && el.matches("input, textarea, [contenteditable='true']");
+}
+
 /**
  * 세션 없는 타일에도 진짜 키보드 포커스를 준다 — 안쪽 `[data-tile-focus]` 자손이 키를 들으면 그쪽에.
  * 이미 그 타일 안에 포커스가 있으면 건드리지 않는다 — 입력 칸에 치는 중 상자가 포커스를 뺏으면 글자가 사라진다.
@@ -50,8 +56,8 @@ export function routeTileFocus(
   const raf = requestAnimationFrame(() => {
     const box = el.querySelector<HTMLElement>(`[data-tile-focus="${CSS.escape(paneId)}"]`);
     if (!box || box.contains(document.activeElement) || box.querySelector("[data-page-focus]")) return;
-    const inner = box.querySelector<HTMLElement>("[data-tile-focus]");
-    (inner ?? box).focus({ preventScroll: true });
+    const body = box.querySelector<HTMLElement>("[data-tile-focus]") ?? box;
+    if (!raisesKeyboard(body)) body.focus({ preventScroll: true });
   });
   return () => cancelAnimationFrame(raf);
 }
@@ -66,7 +72,7 @@ export function focusPaneBody(paneId: string): boolean {
     outer === null
       ? box.querySelector<HTMLElement>("textarea.xterm-helper-textarea")
       : (outer.querySelector<HTMLElement>("[data-tile-focus]") ?? outer);
-  if (!body) return false;
+  if (!body || raisesKeyboard(body)) return false;
   body.focus({ preventScroll: true });
   return true;
 }

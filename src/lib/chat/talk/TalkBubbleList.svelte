@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
   import { parseMarkdown } from "$lib/markdown";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
@@ -16,14 +16,15 @@
   import DispatchCard from "./DispatchCard.svelte";
   import TileSummaryCard from "./TileSummaryCard.svelte";
   import { insertCode } from "./actions";
-  import UiIcon from "$lib/UiIcon.svelte";
+  import JumpToEnd from "$lib/chat/JumpToEnd.svelte";
 
-  let { room }: { room: Room } = $props();
+  let { room, phone, onjumped }: { room: Room; phone: boolean; onjumped: () => void } = $props();
   const names = $derived(room.members.map(m => personaById(m.personaId)?.name ?? m.personaId));
   const clock = $derived(new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" }));
-  let viewport: HTMLDivElement;
+  let viewport = $state<HTMLDivElement>(null!);
   let content: HTMLDivElement;
   let away = $state(false);
+  let unseen = $state(false);
   let paging = $state(false);
   let deciding = $state(false);
   const requests = $derived(talk.permissions);
@@ -48,6 +49,38 @@
     away = false;
     viewport.scrollTop = viewport.scrollHeight;
   }
+
+  // 부드러운 스크롤 중간의 `scroll` 로 `away` 를 다시 켜지 않는다 — 사람이 끼어들면 거둔다
+  let glideUntil = 0;
+  function jump() {
+    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    away = false;
+    glideUntil = smooth ? performance.now() + 900 : 0;
+    viewport.scrollTo({ top: viewport.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    onjumped();
+  }
+  function scrolled() {
+    const off = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 40;
+    if (off && glideUntil > performance.now()) return;
+    glideUntil = 0;
+    away = off;
+  }
+
+  // 새 내용 = 남의 새 말 · 새 권한 카드. 앞쪽 기록을 더 불러온 것과 내가 보낸 말은 아니다
+  let lastSeq = 0;
+  let lastCards = 0;
+  $effect(() => {
+    const last = talk.messages.at(-1);
+    const seq = last?.seq ?? 0;
+    const cards = requests.length;
+    const fresh = (seq > lastSeq && last?.sender.kind !== "user") || cards > lastCards;
+    lastSeq = seq;
+    lastCards = cards;
+    if (fresh && untrack(() => away)) unseen = true;
+  });
+  $effect(() => {
+    if (!away) unseen = false;
+  });
   async function earlier() {
     if (paging) return;
     paging = true;
@@ -62,6 +95,9 @@
     const observer = new ResizeObserver(() => { if (!away) bottom(); });
     observer.observe(content);
     observer.observe(viewport);
+    const stop = () => { glideUntil = 0; };
+    const kinds = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+    for (const kind of kinds) viewport.addEventListener(kind, stop, { passive: true });
     return () => observer.disconnect();
   });
 </script>
@@ -70,7 +106,7 @@
 
 <div class="timeline grow">
   <div class="scroll" bind:this={viewport} role="log" aria-label={room.title}
-    onscroll={() => away = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 40}>
+    onscroll={scrolled}>
     <div class="content" bind:this={content}>
       {#if talk.hasEarlier}
         <button class="btn btn-ghost btn-sm" disabled={paging || talk.loading} onclick={earlier}>{t("app.talk.earlier")}</button>
@@ -143,7 +179,7 @@
     </div>
   </div>
   {#if away}
-    <button class="btn btn-secondary btn-sm jump" onclick={bottom}><UiIcon name="chevron-down" size={14} />{t("pane.flip.composer.toBottom")}</button>
+    <JumpToEnd {unseen} touch={phone} scroller={viewport} onjump={jump} />
   {/if}
 </div>
 
@@ -162,7 +198,6 @@
   mark { background: var(--control-sel-bg); color: var(--control-sel-fg); border-radius: var(--radius-row); font-weight: var(--fw-semibold); }
   .user mark { background: transparent; color: inherit; text-decoration: underline; }
   time { margin-inline: 4px; }
-  .jump { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); }
   .typing { font-size: var(--t-xs); color: var(--fg-2); overflow-wrap: anywhere; }
   i { display: inline-block; width: 4px; height: 4px; margin-left: 3px; background: currentColor; border-radius: 50%; }
   @media (prefers-reduced-motion: no-preference) {

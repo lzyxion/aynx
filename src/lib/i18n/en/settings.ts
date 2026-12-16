@@ -174,7 +174,7 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "personas.effort": "Effort",
   "personas.modelEffort": "Model · effort",
   "personas.defaultModel": "Default model",
-  "personas.cliDefault": "CLI default",
+  "personas.cliDefault": "Default",
   "personas.default": "Default character",
   "personas.instructions": "Instructions",
   "personas.hint": "Describe the character’s personality, tone and response style.",

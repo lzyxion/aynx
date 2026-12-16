@@ -146,7 +146,7 @@ pub(crate) fn pick_role(run: &Run, inputs: &AlbumInputs, id: &str) -> Result<Tur
         .and_then(|a| a.iter().find(|a| a.id == id))
         .ok_or_else(|| error(super::store::reason::UNKNOWN_ROLE, "아티스트 목록에 없습니다 — get_run의 roles에서 고르세요"))?;
     if !crate::orchestration::config::model_ok(&artist.model)
-        || !crate::orchestration::config::effort_ok(artist.cli, &artist.effort)
+        || !crate::orchestration::config::effort_ok(&artist.effort)
         || artist.instructions.len() > crate::orchestration::config::INSTRUCTIONS_MAX
         || artist.instructions.contains('\0')
     {
@@ -209,7 +209,7 @@ pub(crate) fn pick_adhoc_role(run: &Run, inputs: &AlbumInputs, adhoc: &AdhocRole
     }
     // 모델이 CLI 옵션으로 해석되지 않도록 조정자가 고른 값의 맨 앞에는 '-'를 허용하지 않는다.
     if adhoc.model.as_deref().is_some_and(|m| m.starts_with('-') || !config::model_ok(m))
-        || adhoc.effort.as_deref().is_some_and(|e| !config::effort_ok(cli, e))
+        || adhoc.effort.as_deref().is_some_and(|e| !config::effort_known(cli, e))
         || adhoc.instructions.as_deref().is_some_and(|s| s.len() > config::INSTRUCTIONS_MAX || s.contains('\0'))
     {
         return Err(error(super::store::reason::ROLE_INVALID, "임시 역할의 모델 · 강도 · 지침이 올바르지 않습니다"));

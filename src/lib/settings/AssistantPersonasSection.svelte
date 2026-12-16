@@ -3,8 +3,8 @@
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { hasReason, stripReason } from "$lib/error-reason";
   import { avatarLabel, avatarLibrary, refreshAvatars } from "$lib/avatars.svelte.js";
-  import { effortLabel, modelLabel, orderModels } from "$lib/model-order";
-  import { cliShort, EFFORTS, MODEL_SUGGESTIONS, type RoleCli } from "$lib/orchestration/config";
+  import { effortLabel, modelLabel } from "$lib/model-order";
+  import { cliShort, type RoleCli } from "$lib/orchestration/config";
   import { listAiClis } from "$lib/session";
   import {
     PERSONAS_MAX, blankPersona, iconAfterCliChange, personaDirty, personaFormError, personaIconChoices,
@@ -18,6 +18,7 @@
   import Dropdown from "$lib/Dropdown.svelte";
   import Toggle from "$lib/Toggle.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import { createProfileModels } from "./profile-models.svelte.js";
   import "./profile-editor.css";
 
   // 설정 창의 저장 · 취소와 별개로, 펼친 캐릭터 한 명씩 저장한다.
@@ -38,7 +39,9 @@
   const validation = $derived(personaFormError(form, list));
   const dirty = $derived(personaDirty(form, original));
   const cliChoices = $derived<RoleCli[]>(agyInstalled || form.cli === "agy" ? ["claude", "codex", "agy"] : ["claude", "codex"]);
-  const efforts = $derived(EFFORTS[form.cli].map((value) => ({
+  const lists = createProfileModels(() => active && openId !== null
+    ? { cli: form.cli, model: form.model, effort: form.effort, saved: original?.cli === form.cli ? original.model : "" } : null);
+  const efforts = $derived(lists.efforts.map((value) => ({
     value, label: value ? effortLabel(value) : t("settings.personas.cliDefault"),
   })));
 
@@ -76,9 +79,13 @@
   }
 
   function changeCli(cli: RoleCli): void {
+    if (cli === form.cli) return;
     form.icon = iconAfterCliChange(form.icon, form.cli, cli, iconPicked);
     form.cli = cli;
-    if (!EFFORTS[cli].includes(form.effort)) form.effort = "";
+    // 모델 이름 · 강도는 CLI 마다 다르다 — 저장된 CLI 로 돌아오면 저장된 값을 되살린다
+    const back = original?.cli === cli ? original : null;
+    form.model = back?.model ?? "";
+    form.effort = back?.effort ?? "";
   }
 
   function meta(p: PersonaProfile): string {
@@ -161,7 +168,7 @@
     </div>
     <div class="fr"><span>{t("settings.personas.modelEffort")}</span>
       <div class="pair">
-        <Combobox inputClass="value" suggestions={orderModels(MODEL_SUGGESTIONS[form.cli])} label={modelLabel}
+        <Combobox inputClass="value" suggestions={lists.models} label={modelLabel}
           ariaLabel={t("settings.personas.model")} placeholder={t("settings.personas.cliDefault")}
           openOnClick data-persona-model bind:value={form.model} disabled={busy} />
         <span data-persona-effort>

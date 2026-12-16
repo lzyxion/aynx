@@ -58,7 +58,7 @@
 
   /** 클릭으로 연 목록은 전부 보인다(이미 든 값으로 거르면 고를 것이 그 하나뿐이다) */
   let all = $state(false);
-  const rows = $derived(filterSuggestions(suggestions, all ? "" : value, SUGGEST_MAX));
+  const rows = $derived(all ? [...suggestions] : filterSuggestions(suggestions, value, SUGGEST_MAX));
   const shown = $derived(open && rows.length > 0);
 
   function gone(): boolean {

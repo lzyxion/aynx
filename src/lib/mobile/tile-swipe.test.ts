@@ -11,7 +11,7 @@ describe("swipeAxis", () => {
 });
 
 describe("swipeNeighbor", () => {
-  it("같은 탭의 앞뒤 타일만 · 끝에서는 없다", () => {
+  it("줄의 앞뒤 타일만 · 끝에서는 없다", () => {
     const ids = ["a", "b", "c"];
     expect(swipeNeighbor(ids, "b", 1)).toBe("c");
     expect(swipeNeighbor(ids, "b", -1)).toBe("a");

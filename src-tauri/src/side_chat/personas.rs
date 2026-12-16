@@ -95,7 +95,7 @@ fn validate(p: &mut Persona) -> Result<(), String> {
     if !icon_ok(&p.icon) {
         return Err(tr!(ko: "캐릭터 아이콘이 올바르지 않습니다.", en: "Invalid character icon."));
     }
-    if !model_ok(&p.model) || !effort_ok(p.cli, &p.effort) {
+    if !model_ok(&p.model) || !effort_ok(&p.effort) {
         return Err(
             tr!(ko: "모델 또는 CLI별 강도가 올바르지 않습니다.", en: "Invalid model or effort for this CLI."),
         );
@@ -364,8 +364,7 @@ mod tests {
                 ..input("a")
             },
             PersonaInput {
-                cli: RoleCli::Codex,
-                effort: "max".into(),
+                effort: "high --flag".into(),
                 ..input("a")
             },
             PersonaInput {
@@ -384,6 +383,8 @@ mod tests {
             assert!(upsert(&mut list, bad).is_err());
         }
         assert_eq!(list, [p]);
+        let codex = PersonaInput { cli: RoleCli::Codex, effort: "ultra".into(), ..input("b") };
+        assert_eq!(upsert(&mut list, codex).unwrap().effort, "ultra");
     }
 
     #[test]

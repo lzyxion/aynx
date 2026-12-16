@@ -20,7 +20,7 @@ pub struct CodexLevels {
     pub default: Option<String>,
 }
 
-fn level_ok(s: &str) -> bool {
+pub(crate) fn level_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 16 && s.chars().all(|c| c.is_ascii_lowercase())
 }
 

@@ -41,9 +41,12 @@
   }
 
   let root: HTMLDivElement;
+  function focusInput() {
+    if (!phone) root.querySelector<HTMLElement>("[data-flip-input]")?.focus({ preventScroll: true });
+  }
   onMount(() => {
     if (closeOverlay) root.querySelector<HTMLElement>(".back")?.focus({ preventScroll: true });
-    else if (!phone) root.querySelector<HTMLElement>("[data-flip-input]")?.focus({ preventScroll: true });
+    else focusInput();
     const keys = (ev: KeyboardEvent) => list.cardKey(ev, !!editor || !!menu || stage.isOpen() || composer.isOpen() || appEscapeLayerOpen(ev.target));
     root.addEventListener("keydown", keys);
     return () => root.removeEventListener("keydown", keys);
@@ -86,7 +89,7 @@
       {/if}
     </div>
   {/if}
-  <TalkBubbleList bind:this={list} {room} />
+  <TalkBubbleList bind:this={list} {room} {phone} onjumped={focusInput} />
   <RoomComposer bind:this={composer} {room} {phone} />
   {#if menu}
     <ToolbarMenu trigger={menu} label={t("app.chatDock.more")} align="right" touch={phone}

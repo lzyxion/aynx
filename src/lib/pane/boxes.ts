@@ -44,7 +44,7 @@ export function hostBoxes(
   leavingId: string | null = null,
   /** 원격 창의 모바일 배치 — 포커스 타일만 캔버스 전체로 · `zoomed` 는 진짜 최대화에만 선다 */
   solo = false,
-  /** 폰에서 밀려 들어오는 옆 타일(`app/tile-swipe`) — `solo` 일 때만 본다 */
+  /** 폰에서 밀려 들어오는 옆 타일(`app/tile-swipe` · 옆 탭의 것일 수 있다) — `solo` 일 때만 본다 */
   peekId: string | null = null,
 ): HostBox[] {
   const out: HostBox[] = [];
@@ -59,14 +59,14 @@ export function hostBoxes(
     const zoomId = soloId ?? realZoom;
     for (const b of panes) {
       const full = zoomId !== null && b.pane.id === zoomId;
-      const peek = soloId !== null && visible && b.pane.id === peekId;
+      const peek = solo && b.pane.id === peekId;
       out.push({
         tab,
         pane: b.pane,
         rect: full || peek ? canvas : b.rect,
         paneCount: panes.length,
         visible: visible && (zoomId === null || full),
-        shown: drawn && (zoomId === null || full || peek),
+        shown: peek || (drawn && (zoomId === null || full)),
         focused: b.pane.id === focusedId,
         zoomed: full && b.pane.id === realZoom,
       });

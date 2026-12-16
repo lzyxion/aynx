@@ -108,6 +108,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
       if (cmd === 'git_worktree_list') return Promise.resolve([]);
       // 설정 › 스웜 워커 판만 채운다 — 그 전 판은 지금처럼 stub 거절
       if (cmd === 'orchestration_artist_list' && window.__artists) return Promise.resolve(window.__artists);
+      if (cmd === 'codex_models' && window.__codexModels) return Promise.resolve(window.__codexModels);
+      if (cmd === 'side_chat_personas_list' && window.__personas) return Promise.resolve(window.__personas);
       if (cmd === 'orchestration_snapshot' && window.__runs) return Promise.resolve(window.__runs);
       if (cmd === 'orchestration_cleanup_preview' && window.__previews) return window.__previews[args.runId] ? Promise.resolve(window.__previews[args.runId]) : Promise.reject(new Error('stub: no preview'));
       if (cmd === 'orchestration_cleanup' && window.__previews) { (window.__cleaned ??= []).push(args); return Promise.resolve({ runId: args.runId, worktrees: [], refs: [], failed: [], temps: { removed: 0, kept: 0, busy: 0 } }); }
@@ -333,6 +335,51 @@ await send('Emulation.clearDeviceMetricsOverride'); await sleep(200);
   a = await art();
   check(a.editorIn === '+new' && a.editors === 1 && await ev(`!document.querySelector('[data-artist-editor] [data-artist-remove]')`), 'artists: [+ new] opens a blank editor without remove');
   await ev(`document.querySelector('[data-artist-editor] [data-artist-cancel]').click()`); await sleep(250);
+
+  // 모델 · 강도 = 채팅 타일과 같은 출처(CLI 가 알린 목록 · Codex 모델 캐시) — 스웜 워커 · 캐릭터 둘 다
+  await ev(`(() => {
+    const lv = (...levels) => ({ levels, default: 'low' });
+    const models = ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'];
+    window.__codexModels = { configured: 'gpt-6.3-astra', models, levels: Object.fromEntries(models.map((m) => [m, m.endsWith('luna') ? lv('low', 'max') : lv('low', 'max', 'ultra')])) };
+    window.__personas = [{ id: 'p-12345678', name: 'Mina', icon: 'claude', roleTag: '', cli: 'claude', model: 'opus', effort: 'high', persona: '', defaultAssistant: true }];
+    localStorage.setItem('aynx.chatTile.cliLists', JSON.stringify({ claude: { models: ['default', 'opus', 'sonnet', 'claude-haiku-5-5'], efforts: { '': ['low', 'high'], opus: ['low', 'high', 'max'], 'claude-haiku-5-5': [] } } }));
+    return true;
+  })()`);
+  const pickRows = async (sel) => {
+    await ev(`document.querySelector(${JSON.stringify(sel)}).click()`); await sleep(250);
+    const rows = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[role="listbox"] [role="option"]')].map((x) => x.textContent.trim()))`));
+    return rows;
+  };
+  const choose = async (text) => { await ev(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].find((x) => x.textContent.trim() === ${JSON.stringify(text)}).click()`); await sleep(250); };
+  for (const [kind, tab, card] of [['artist', 'artists', '[data-artist-card="a1"]'], ['persona', 'personas', '[data-persona-card="p-12345678"]']]) {
+    await ev(`(async () => (await ${overlaysMod}).openSettingsAt('${tab}'))()`); await sleep(600);
+    if (kind === 'persona') { await ev(`(async () => { await (await ${importApp('app/side-chat-personas.svelte.ts')}).loadPersonas(); return true; })()`); await sleep(200); }
+    await ev(`document.querySelector('.settings-modal ${card}').click()`); await sleep(400);
+    const M = `[data-${kind}-editor] input[data-${kind}-model]`, E = `[data-${kind}-editor] [data-${kind}-effort] button`;
+    const value = () => ev(`document.querySelector('${M}').value`);
+    let rows = await pickRows(M);
+    check(rows.join() === 'Opus,Sonnet,Haiku 5.5', `${kind}: Claude models come from the list the CLI reported (${rows})`);
+    await choose('Haiku 5.5');
+    await ev(`document.querySelector('[data-${kind}-cli="codex"]').click()`); await sleep(400);
+    check(await value() === '', `${kind}: switching the CLI clears the other CLI's model`);
+    rows = await pickRows(M);
+    check(rows.length === 9 && rows[0] === 'GPT-6.3-Astra', `${kind}: every Codex model in the cache is listed, not cut at eight (${rows.length} · ${rows[0]})`);
+    await shot(`settings-${kind}-models.png`);
+    await choose('GPT-6-Luna');
+    rows = await pickRows(E);
+    check(rows.slice(1).join() === 'Low,Max', `${kind}: efforts follow the picked model (${rows})`);
+    await choose('Low');
+    rows = await pickRows(M);
+    await choose('GPT-6.3-Astra');
+    rows = await pickRows(E);
+    check(rows.slice(1).join() === 'Low,Max,Ultra', `${kind}: another model shows its own efforts (${rows})`);
+    await choose('Ultra');
+    check(await ev(`!document.querySelector('[data-${kind}-validation]') && !document.querySelector('[data-${kind}-save]').disabled`), `${kind}: an effort the CLI reports can be saved`);
+    await shot(`settings-${kind}-efforts.png`);
+    await ev(`document.querySelector('[data-${kind}-cli="claude"]').click()`); await sleep(300);
+    check(await value() === 'opus', `${kind}: going back to the saved CLI restores the saved model`);
+  }
+  await ev(`(() => { delete window.__codexModels; delete window.__personas; localStorage.removeItem('aynx.chatTile.cliLists'); return true; })()`);
 
   // 병합한 스웜(r1)만 대상 — 병합 안 한 r2 · 아직 도는 r3 은 폴더가 남아도 줄에 안 든다
   await ev(`(() => {

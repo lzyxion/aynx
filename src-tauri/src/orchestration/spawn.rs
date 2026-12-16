@@ -301,13 +301,14 @@ pub(crate) fn reviewer_args_label(cli: WorkerCli) -> String {
 pub(crate) fn role_model_args(cli: WorkerCli, model: Option<&str>, effort: Option<&str>, dev: (Option<&str>, Option<&str>)) -> Vec<String> {
     let dev_ok = |v: &&str| !v.is_empty() && v.len() <= 40 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
     let model_ok = |v: &&str| !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._:[]".contains(&b));
+    let effort = effort.filter(|e| crate::codex_models::level_ok(e));
     let mut out = Vec::new();
     match cli {
         WorkerCli::Claude => {
             if let Some(m) = dev.0.filter(dev_ok).or(model.filter(model_ok)) {
                 out.extend(["--model".to_owned(), m.to_owned()]);
             }
-            if let Some(e) = effort.filter(|e| matches!(*e, "low" | "medium" | "high" | "xhigh" | "max")) {
+            if let Some(e) = effort {
                 out.extend(["--effort".to_owned(), e.to_owned()]);
             }
         }
@@ -315,7 +316,7 @@ pub(crate) fn role_model_args(cli: WorkerCli, model: Option<&str>, effort: Optio
             if let Some(m) = model.filter(model_ok) {
                 out.extend(["-m".to_owned(), m.to_owned()]);
             }
-            let e = dev.1.filter(dev_ok).or(effort.filter(|e| matches!(*e, "low" | "medium" | "high" | "xhigh")));
+            let e = dev.1.filter(dev_ok).or(effort);
             if let Some(e) = e {
                 out.extend(["-c".to_owned(), format!("model_reasoning_effort={e}")]);
             }
@@ -326,7 +327,7 @@ pub(crate) fn role_model_args(cli: WorkerCli, model: Option<&str>, effort: Optio
             if let Some(m) = model.filter(model_ok) {
                 out.extend(["--model".to_owned(), m.to_owned()]);
             }
-            if let Some(e) = effort.filter(|e| matches!(*e, "low" | "medium" | "high" | "xhigh")) {
+            if let Some(e) = effort {
                 out.extend(["--effort".to_owned(), e.to_owned()]);
             }
         }

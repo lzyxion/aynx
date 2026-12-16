@@ -18,7 +18,7 @@ export const LIMITS: readonly { key: LimitKey; default: number; max: number; lab
   { key: "maxReviews", default: 12, max: 30, label: "orch.config.limit.reviews" },
 ];
 
-/** 빈 값 = 에이전트 기본값 — Claude `--effort`, Codex `model_reasoning_effort`, agy `thought_level` */
+/** CLI 가 알린 표가 없을 때의 강도 · 빈 값 = 에이전트 기본값 — Claude `--effort`, Codex `model_reasoning_effort`, agy `thought_level` */
 export const EFFORTS: Record<RoleCli, readonly string[]> = {
   claude: ["", "low", "medium", "high", "xhigh", "max"],
   codex: ["", "low", "medium", "high", "xhigh"],
@@ -36,8 +36,9 @@ export function modelOk(s: string): boolean {
   return [...s].length <= MODEL_MAX && /^[A-Za-z0-9._:[\]-]*$/.test(s);
 }
 
-export function effortOk(cli: RoleCli, s: string): boolean {
-  return EFFORTS[cli].includes(s);
+/** 모양만 본다 — 받는 강도는 모델마다 다르고 CLI 가 늘린다(서버 `config::effort_ok` 와 같은 규칙) */
+export function effortOk(s: string): boolean {
+  return /^[a-z]{0,16}$/.test(s);
 }
 
 // eslint-disable-next-line no-control-regex

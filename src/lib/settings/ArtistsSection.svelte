@@ -6,14 +6,15 @@
   import Dropdown from "$lib/Dropdown.svelte";
   import { listAiClis } from "$lib/session";
   import { avatarLabel, refreshAvatars } from "$lib/avatars.svelte.js";
-  import { effortLabel, modelLabel, orderModels } from "$lib/model-order";
+  import { effortLabel, modelLabel } from "$lib/model-order";
   import { createArtistLoader } from "$lib/orchestration/artist-loader.svelte.js";
   import { artistDirty, artistFormError, artistInUseRunIds, blankArtist, iconAfterCliChange, type ArtistInput, type ArtistProfile } from "$lib/orchestration/artist-form";
   import { artistRemove, artistSet, artistsSeed, runSnapshot } from "$lib/orchestration/api";
   import { seedNames, tileAlbumFailure } from "$lib/orchestration/album-slash";
   import { artistIconChoices, isBuiltinArtistIcon } from "$lib/orchestration/artists";
-  import { EFFORTS, MODEL_SUGGESTIONS, type RoleCli } from "$lib/orchestration/config";
+  import type { RoleCli } from "$lib/orchestration/config";
   import ArtistAvatar from "$lib/orchestration/player/ArtistAvatar.svelte";
+  import { createProfileModels } from "./profile-models.svelte.js";
   import "./profile-editor.css";
 
   /**
@@ -38,7 +39,9 @@
   let iconPicked = false;
   const validation = $derived(artistFormError(form, original));
   const dirty = $derived(artistDirty(form, original));
-  const efforts = $derived(EFFORTS[form.cli].map((value) => ({ value, label: value || t("orch.config.role.cliDefault") })));
+  const lists = createProfileModels(() => active && openId !== null
+    ? { cli: form.cli, model: form.model, effort: form.effort, saved: original?.cli === form.cli ? original.model : "" } : null);
+  const efforts = $derived(lists.efforts.map((value) => ({ value, label: value ? effortLabel(value) : t("orch.config.role.cliDefault") })));
 
   /** agy(실험)는 설치돼 있을 때만 고를 수 있다 — 이미 agy 인 아티스트는 그대로 보인다 */
   let agyInstalled = $state(false);
@@ -68,9 +71,13 @@
   function closeIcons(): void { iconOpen = false; pencil?.focus(); }
   function focusFirstIcon(node: HTMLElement): void { (node.querySelector<HTMLButtonElement>("button.icon.chosen") ?? node.querySelector<HTMLButtonElement>("button.icon"))?.focus(); }
   function changeCli(cli: RoleCli): void {
+    if (cli === form.cli) return;
     form.icon = iconAfterCliChange(form.icon, form.cli, cli, iconPicked);
     form.cli = cli;
-    if (!EFFORTS[cli].includes(form.effort)) form.effort = "";
+    // 모델 이름 · 강도는 CLI 마다 다르다 — 저장된 CLI 로 돌아오면 저장된 값을 되살린다
+    const back = original?.cli === cli ? original : null;
+    form.model = back?.model ?? "";
+    form.effort = back?.effort ?? "";
   }
   function cliName(cli: string): string { return cli === "claude" ? "Claude Code" : cli === "agy" ? "Antigravity" : "Codex"; }
   function meta(a: ArtistProfile): string {
@@ -141,7 +148,7 @@
       {#each ["write", "judge"] as kind (kind)}<button type="button" class="opt" aria-pressed={form.kind === kind} data-artist-kind-choice={kind} disabled={busy || original !== null} onclick={() => (form.kind = kind as "write" | "judge")}>{t(kind === "write" ? "orch.artists.write.long" : "orch.artists.judge.long")}</button>{/each}
     </div></div>
     <div class="fr"><span>{t("settings.artists.modelEffort")}</span><div class="pair">
-      <Combobox inputClass="value" suggestions={orderModels(MODEL_SUGGESTIONS[form.cli])} label={modelLabel} placeholder={t("orch.config.role.cliDefault")} disabled={busy} openOnClick data-artist-model bind:value={form.model} />
+      <Combobox inputClass="value" suggestions={lists.models} label={modelLabel} placeholder={t("orch.config.role.cliDefault")} disabled={busy} openOnClick data-artist-model bind:value={form.model} />
       <span data-artist-effort title={t("orch.artists.effort")}><span id="artist-effort-label" class="sr-only">{t("orch.artists.effort")}</span><Dropdown value={form.effort} options={efforts} disabled={busy} labelledby="artist-effort-label" onchange={(v) => (form.effort = v)} /></span>
     </div></div>
     <label class="fr"><span>{t("orch.artists.instructions")}</span><textarea class="value" rows="2" data-artist-instructions bind:value={form.instructions} disabled={busy}></textarea></label>

@@ -13,14 +13,6 @@
     /** 압축 직후의 지난 값 */
     dim: boolean;
   }
-
-  export interface ComposerJump {
-    /** 기록이 맨 아래가 아니다 */
-    away: boolean;
-    /** 위로 올려 둔 사이 새 내용이 왔다 */
-    unseen: boolean;
-    go: () => void;
-  }
 </script>
 
 <script lang="ts">
@@ -29,12 +21,10 @@
    * `leading` 을 주면 두 줄 상자, 없으면 한 줄 알약(프로듀서 채팅)이다.
    * 채팅 타일에서 파일 놓기는 타일 캔버스가 받아 `app/transfer` 가 칩으로 넣는다.
    * `voice`(폰)면 빈 칸일 때 보내기 자리에 🎤 — 받은 글은 칸에 넣기만 하고 보내지 않는다 · 포커스도 옮기지 않는다(키보드를 올리지 않게).
-   * 두 줄 상자의 윤곽 · 바탕은 SVG 로 그린다(윗변 게이지 · 새긴 글 자리의 끊김 · [맨 아래로] 요람). 재기 전에는 CSS 테두리 · 바탕 그대로다.
+   * 두 줄 상자의 윤곽 · 바탕은 SVG 로 그린다(윗변 게이지 · 새긴 글 자리의 끊김). 재기 전에는 CSS 테두리 · 바탕 그대로다.
    * `.wrap` 은 둘레 풍선들의 자리 기준(`[data-flip-composer] .wrap`)이라 이름 · 크기를 지킨다 — 새긴 글에는 transform 을 주지 않는다(안의 호버 카드가 fixed).
    */
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
-  import { Tween, prefersReducedMotion } from "svelte/motion";
-  import { cubicOut } from "svelte/easing";
   import UiIcon from "$lib/UiIcon.svelte";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
   import { toast } from "$lib/toast.svelte.js";
@@ -74,7 +64,6 @@
     disabled = false,
     edge,
     gauge = null,
-    jump = null,
     inputEl = $bindable(null),
   }: {
     /** 참이면 보냈다(칸을 비운다) */
@@ -110,7 +99,6 @@
     /** 두 줄 상자만 — 윗변 오른쪽, 선을 끊은 자리에 새기는 글 */
     edge?: Snippet;
     gauge?: ComposerGauge | null;
-    jump?: ComposerJump | null;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -214,9 +202,6 @@
   const RADIUS = 20;
   /** 숨긴 CSS 테두리 — SVG 는 테두리 상자(border-box) 좌표로 그린다 */
   const BORDER = 1;
-  const DIP = 14;
-  const CRADLE_R = 18;
-  const CRADLE_W = CRADLE_R + 16;
   const FADE = 6;
   const maskId = $props.id();
   let wrapEl = $state<HTMLElement | null>(null);
@@ -240,11 +225,6 @@
     return () => ro.disconnect();
   });
 
-  const dip = new Tween(0, { duration: 220, easing: cubicOut });
-  $effect(() => {
-    void dip.set(twoRow && jump?.away ? DIP : 0, { duration: prefersReducedMotion.current ? 0 : 220 });
-  });
-
   const shape = $derived.by(() => {
     if (!box) return null;
     const { w, h } = box;
@@ -255,32 +235,20 @@
     const y1 = h - e;
     const r = RADIUS - e;
     const legend = box.lw > 0;
-    // 요람은 가운데 — 새긴 글과 겹치면 왼쪽으로 비킨다
-    const cx = Math.max(x0 + r + CRADLE_W, Math.min(w / 2, legend ? box.lx - 6 - CRADLE_W : w / 2));
-    const d = dip.current;
-    const top =
-      `L ${cx - CRADLE_W} ${y0} C ${cx - CRADLE_W + 9} ${y0} ${cx - CRADLE_R - 2} ${y0 + d} ${cx} ${y0 + d} ` +
-      `C ${cx + CRADLE_R + 2} ${y0 + d} ${cx + CRADLE_W - 9} ${y0} ${cx + CRADLE_W} ${y0}`;
     const ring =
-      `M ${x0 + r} ${y0} ${top} L ${x1 - r} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y0 + r} L ${x1} ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} ` +
+      `M ${x0 + r} ${y0} L ${x1 - r} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y0 + r} L ${x1} ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} ` +
       `L ${x0 + r} ${y1} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} L ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} Z`;
     return {
       w,
       h,
       ring,
       // 왼쪽 옆변에서 모서리 곡선을 타고 올라온다 — 시작 FADE px 는 투명에서 진해진다(선이 툭 끊겨 시작하지 않게)
-      gauge: legend ? `M ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} ${top} L ${box.lx} ${y0}` : null,
+      gauge: legend ? `M ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} L ${box.lx} ${y0}` : null,
       fade: { x1: x0, x2: x0 + r + FADE },
       hole: legend ? { x: box.lx, w: box.lw } : null,
-      cx: cx - BORDER,
     };
   });
   const gaugePct = $derived(gauge && gauge.pct !== null && gauge.pct > 0 ? gauge.pct : null);
-
-  function onJump(): void {
-    jump?.go();
-    if (!touch) inputEl?.focus({ preventScroll: true });
-  }
 
   onDestroy(() => {
     const s = voiceSession;
@@ -375,22 +343,6 @@
       {/if}
       {#if twoRow && edge}
         <div class="legend" bind:this={legendEl} data-flip-legend>{@render edge()}</div>
-      {/if}
-      {#if shape && jump && dip.current > 0.5}
-        <button
-          type="button"
-          class="jump"
-          class:touch
-          class:unseen={jump.unseen}
-          style:left="{shape.cx}px"
-          style:--k={dip.current / DIP}
-          tabindex={jump.away ? undefined : -1}
-          data-flip-jump={jump.unseen ? "new" : ""}
-          title={t("pane.flip.composer.toBottom")}
-          aria-label={t("pane.flip.composer.toBottom")}
-          onclick={onJump}
-          ><UiIcon name="down" size={16} /></button
-        >
       {/if}
       {#if above}
         <div class="above" data-flip-above>{@render above()}</div>
@@ -546,7 +498,7 @@
     border-color: transparent;
   }
 
-  .wrap.drawn > :not(.shape, .legend, .jump) {
+  .wrap.drawn > :not(.shape, .legend) {
     position: relative;
   }
 
@@ -618,49 +570,6 @@
     display: flex;
     align-items: center;
     padding: 0 4px;
-  }
-
-  .jump {
-    position: absolute;
-    top: -0.5px;
-    width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    color: var(--fg-1);
-    background: var(--surface-raised-solid);
-    border: 1px solid var(--line-strong);
-    border-radius: 50%;
-    box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
-    cursor: pointer;
-    opacity: var(--k);
-    transform: translate(-50%, -50%) translateY(calc((1 - var(--k)) * 12px)) scale(calc(0.75 + 0.25 * var(--k)));
-  }
-
-  .jump:hover {
-    background: color-mix(in srgb, var(--fg) 8%, var(--surface-raised-solid));
-  }
-
-  .jump.unseen {
-    color: var(--on-accent);
-    background: var(--accent);
-    border-color: var(--accent);
-  }
-
-  .jump.unseen:hover {
-    background: var(--accent-hover);
-  }
-
-  .jump:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-
-  .jump.touch::after {
-    content: "";
-    position: absolute;
-    inset: -8px;
   }
 
   .atts {

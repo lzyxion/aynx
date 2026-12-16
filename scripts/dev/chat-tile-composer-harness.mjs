@@ -7,6 +7,7 @@
 // U6 계기에 속도가 서도 바탕 · 테두리 없는 글 · 백그라운드 칩과 띄움 · 호버는 채운 칩보다 옅은 바탕 · 좁은 타일에서도 한 줄(2026-12-05)
 //    호버 카드 · 클릭 창 위 칸 = 같은 읽는 칸 · 클릭 창 = 읽는 칸 → MCP → 압축(구분선은 칸 앞에만)
 // U7 [맨 아래로] — 위로 올린 사이 새 내용이 오면 단추가 강조색 · 올리기만 하거나 턴이 끝나 줄이 기록으로 넘어가는 것은 아니다
+//    기록 끝 가운데의 원(입력 상자에 닿지 않음) · 떠도 입력 상자 윤곽은 그대로 · 단추 위의 휠은 기록을 굴린다
 // 그림: 보통 폭 · 좁은 타일 · Codex 메뉴 · 맥락 고리의 MCP 풍선 · 밝은/어두운 테마.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-composer-harness.mjs <outdir> --size 1280x860
@@ -251,9 +252,27 @@ await emit({ t: "turnStarted", turn: "u7" }, C);
 await emit({ t: "textDelta", item: "u7a", text: U7_TEXT }, C);
 await sleep(400);
 check("U7 맨 아래 — 단추 없음", await jumpNow(), null);
+const outline = () => ev(`document.querySelector('${L} [data-flip-outline] .track').getAttribute('d')`);
+const outline0 = await outline();
 await bodyUp();
 check("U7 올리기만 — 보통 단추", await jumpNow(), ["", false]);
+check("U7 입력 상자 윤곽은 그대로", (await outline()) === outline0, true);
+const jumpBox = () =>
+  evj(`(() => { const b = document.querySelector('${L} [data-flip-jump]').getBoundingClientRect(), w = document.querySelector('${L} [data-flip-composer] .wrap').getBoundingClientRect();
+    return JSON.stringify({ x: b.left + b.width / 2, y: b.top + b.height / 2, size: [b.width, b.height], centered: Math.abs(b.left + b.width / 2 - (w.left + w.width / 2)) < 1, above: b.bottom <= w.top }); })()`);
+const jb = await jumpBox();
+check("U7 32px 원 · 가운데 · 입력 상자 위", [jb.size, jb.centered, jb.above], [[32, 32], true, true]);
+await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: jb.x, y: jb.y, deltaX: 0, deltaY: 120 });
+check("U7 단추 위의 휠 → 기록이 굴러간다", await waitFor(`document.querySelector('${L} [data-viewer-body]').scrollTop > 0`, 2000), true);
+await bodyUp();
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
 await shot("u7-jump-plain.png");
+await size(360);
+const jn = await jumpBox();
+check("U7 360px — 가운데 · 입력 상자 위", [jn.centered, jn.above], [true, true]);
+await shot("u7-jump-360.png");
+await size(1280);
+await bodyUp();
 await setRecord(u7Rec);
 await emit({ t: "text", item: "u7a", text: U7_TEXT }, C);
 await emit({ t: "turnEnded", turn: "u7", outcome: "ok", message: null }, C);
