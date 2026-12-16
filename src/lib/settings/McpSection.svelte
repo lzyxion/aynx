@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import StatusChip from "$lib/settings/StatusChip.svelte";
   import {
     agentHooksStatus,
@@ -15,6 +16,10 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
   import { isRemote } from "$lib/ipc";
+  import { stripReason } from "$lib/error-reason";
+  import { getDefaultSideChatPerm, setDefaultSideChatPerm } from "$lib/side-chat-room";
+  import type { PermMode } from "$lib/side-chat-api";
+  import { PERM_MANUAL_ICON, PERM_AUTO_ICON } from "$lib/chat/perm-mode";
   import { askHookInstall } from "$lib/app/confirm-dialog.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
   import InfoNote from "$lib/settings/InfoNote.svelte";
@@ -48,6 +53,40 @@
   ];
 
   let pickingDir = $state(false);
+  const PERM_ENTRIES: readonly ChoiceEntry[] = [
+    ["manual", "settings.ai.sideChatPerm.ask"],
+    ["auto", "settings.ai.sideChatPerm.auto"],
+  ];
+  let defaultPerm = $state<PermMode | null>(null);
+  let permBusy = $state(false);
+  let permError = $state("");
+
+  // 설정 파일과 별도로 세션 서버가 저장한다. 섹션을 다시 열면 다른 창의 변경도 읽는다.
+  $effect(() => {
+    if (!active || untrack(() => permBusy)) return;
+    let current = true;
+    defaultPerm = null;
+    permError = "";
+    void getDefaultSideChatPerm().then(({ mode }) => {
+      if (current) defaultPerm = mode;
+    }).catch(e => {
+      if (current) permError = stripReason(String(e));
+    });
+    return () => { current = false; };
+  });
+
+  async function pickDefaultPerm(mode: string) {
+    if (permBusy || !defaultPerm || mode === defaultPerm || (mode !== "manual" && mode !== "auto")) return;
+    permBusy = true;
+    permError = "";
+    try {
+      defaultPerm = (await setDefaultSideChatPerm(mode)).mode;
+    } catch (e) {
+      permError = stripReason(String(e));
+    } finally {
+      permBusy = false;
+    }
+  }
 
   /** 폴더가 있는지 여기서 따지지 않는다 — 판정은 백엔드 `pty.rs` 의 `spawn_cwd` 하나다(없으면 조용히 홈) */
   async function pickStartDir() {
@@ -266,6 +305,13 @@
       <Toggle id="ai-chat-tile" checked={settings.chatTile} onchange={setChatTile} />
     </div>
   </div>
+  <div class="srow">
+    <TipName id="ai-sidechat-default-perm" label={t("settings.ai.sideChatPerm.label")} tip={t("settings.ai.sideChatPerm.note")} />
+    <ChoiceChips id="ai-sidechat-default-perm" labelledby="ai-sidechat-default-perm-label" entries={PERM_ENTRIES}
+      icons={{ manual: PERM_MANUAL_ICON, auto: PERM_AUTO_ICON }} value={defaultPerm ?? ""}
+      disabled={permBusy || !defaultPerm} onpick={pickDefaultPerm} />
+  </div>
+  {#if permError}<div role="alert" class="warn">{permError}</div>{/if}
   <div class="srow">
     <TipName id="ai-fold-tools" for="ai-fold-tools" label={t("settings.ai.fold_tools.label")} tip={t("settings.ai.fold_tools.note")} />
     <div class="size-row">

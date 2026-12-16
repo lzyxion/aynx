@@ -4,7 +4,8 @@ import { t } from "$lib/i18n/i18n.svelte.js";
 import { mostUrgentDot, type Dot } from "$lib/chat/chat-presentation";
 import { subscribePersonas } from "./side-chat-personas.svelte";
 import * as api from "$lib/side-chat-room";
-import type { RoomEvent, RoomSummary, RoomMessage, RoomLinkedTile } from "$lib/side-chat-room";
+import type { PermMode } from "$lib/side-chat-api";
+import type { RoomEvent, RoomSummary, RoomMessage, RoomTile } from "$lib/side-chat-room";
 
 let rooms = $state.raw<RoomSummary[]>([]);
 let activeRoomId = $state<string | null>(null);
@@ -21,6 +22,7 @@ export const talk = {
   get rooms() { return rooms; },
   get activeRoomId() { return activeRoomId; },
   get activeRoom() { return active?.room; },
+  get activeSummary() { return active; },
   get messages() { return messages; },
   get hasEarlier() { return hasEarlier && messages.length < 500; },
   get roundState() { return active?.round; },
@@ -66,9 +68,10 @@ let listening: Promise<void> | undefined;
 let watching = false;
 let opening: RoomEvent[] | null = null;
 
-function adopt({ room, memberStatuses, round, queued }: RoomSummary) {
+function adopt({ room, memberStatuses, round, queued, defaultPermMode, effectivePermMode, permAllow }: RoomSummary) {
   revision++;
-  rooms = api.sortRooms([{ room, memberStatuses, round, queued }, ...rooms.filter(s => s.room.id !== room.id)]);
+  const summary = { room, memberStatuses, round, queued, defaultPermMode, effectivePermMode, permAllow };
+  rooms = api.sortRooms([summary, ...rooms.filter(s => s.room.id !== room.id)]);
 }
 
 function forget(id: string) {
@@ -203,10 +206,14 @@ export const renameRoom = (id: string, title: string) => change(id, api.updateRo
 export const setRoomMembers = (id: string, personaIds: string[]) => change(id, api.updateRoom(id, { personaIds }));
 export const setRoomAutoDiscuss = (id: string, autoDiscuss: api.AutoDiscussConfig) => change(id, api.updateRoom(id, { autoDiscuss }));
 export const updateRoomLinks = (id: string, tiles: api.RoomTile[]) => change(id, api.linkRoomTiles(id, tiles));
-export const toggleTileSummary = (id: string, tile: RoomLinkedTile, enabled: boolean) =>
-  change(id, api.setRoomTileSummary(id, tile.tileId, tile.kind, enabled));
-export const toggleTileDelegation = (id: string, tile: RoomLinkedTile, enabled: boolean) =>
-  change(id, api.setRoomTileDelegation(id, tile.tileId, tile.kind, enabled));
+export const updateRoomPermMode = (id: string, mode: PermMode | null) => change(id, api.setRoomPermMode(id, mode));
+export const forgetRoomAllow = (id: string, kind: string) => change(id, api.forgetRoomPermAllow(id, kind));
+export const toggleLocalAutoSummary = (roomId: string, enabled: boolean) =>
+  change(roomId, api.updateRoom(roomId, { autoSummarizeLocal: enabled }));
+export const toggleTileSummary = (id: string, tile: RoomTile, enabled: boolean) =>
+  change(id, api.setRoomTileSummary(id, tile.tileId, tile.kind, enabled, tile.name));
+export const toggleTileDelegation = (id: string, tile: RoomTile, enabled: boolean) =>
+  change(id, api.setRoomTileDelegation(id, tile.tileId, tile.kind, enabled, tile.name));
 
 export function stopActiveRoom() {
   if (activeRoomId) return change(activeRoomId, api.stopRoom(activeRoomId));

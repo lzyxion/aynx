@@ -105,9 +105,10 @@
   let modeBtn = $state<HTMLButtonElement | null>(null);
   let modeOpen = $state(false);
   let modeBusy = $state(false);
+  const modeIcon = (m: typeof mode) => m === "ask" ? "shield-check" : m === "edits" && cli !== "codex" ? "edit" : "zap";
   const modeRows = $derived<ToolbarMenuRow[]>(
-    modeChoices(cli).map((m) => ({ key: m, icon: m === "ask" ? "shield-check" : m === "edits" ? "edit" : "zap", label: modeWord(cli, m),
-      title: t(`orch.inTile.mode.desc.${m}`), checked: modeChecked(cli, mode, m), radio: true })),
+    modeChoices(cli).map((m) => ({ key: m, icon: modeIcon(m), label: modeWord(cli, m),
+      title: t(`orch.inTile.mode.desc.${cli === "codex" && m !== "ask" ? "codex" : m}`), checked: modeChecked(cli, mode, m), radio: true })),
   );
 
   function pickMode(key: string): void {
@@ -176,7 +177,7 @@
   {#if detail?.album}
     <button type="button" class="mode-chip" class:accent={mode !== "ask"} data-album-mode-chip={mode} disabled={!live || modeBusy} bind:this={modeBtn}
       aria-haspopup="menu" aria-expanded={modeOpen} title={t("orch.inTile.mode.tip")} onclick={() => (modeOpen = !modeOpen)}
-      ><UiIcon name={mode === "ask" ? "shield-check" : mode === "edits" ? "edit" : "zap"} size={13} /><span class="mode-word">{modeWord(cli, mode)}</span></button
+      ><UiIcon name={modeIcon(mode)} size={13} /><span class="mode-word">{modeWord(cli, mode)}</span></button
     >
   {/if}
 {/snippet}

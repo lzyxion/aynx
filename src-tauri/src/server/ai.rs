@@ -555,7 +555,7 @@ pub(crate) fn apply_mirror(plane: &AiPlane, op: MirrorOp) -> Value {
                     _ => crate::routing::clear(&mut rmap, &key),
                 }
             }
-            if !opted_in {
+            if is_ssh && !opted_in {
                 // 사라진 공유를 향한 대기 작업안이 유효한 척 남지 않게.
                 let mut opmap = plane.ops.ops.lock().unwrap_or_else(|e| e.into_inner());
                 crate::operations::invalidate_for_target(&mut opmap, &key);
@@ -847,9 +847,9 @@ mod tests {
         assert!(plane.ctx().lock().unwrap().is_empty());
     }
 
-    /// 로컬 AI 타일(타일 MCP 토큰이 있는 스트림)의 거울 보고도 평범한 로컬 셸처럼 사람이 켠 대로 적힌다.
+    /// 로컬 AI 타일(타일 MCP 토큰이 있는 스트림)의 거울 보고도 평범한 로컬 셸처럼 항상 기록한다.
     #[test]
-    fn local_ai_tile_report_follows_opt_in() {
+    fn local_ai_tile_report_ignores_legacy_opt_out() {
         let (tx, _rx) = broadcast::channel(16);
         let plane = AiPlane::new(tx, None, None, None);
         let ai = format!("ai-tile-optin-{}", std::process::id());
@@ -859,7 +859,7 @@ mod tests {
             apply_mirror(
                 &plane,
                 serde_json::from_value(json!({ "op": "report", "key": key, "label": "claude", "kind": "local", "code": "p1",
-                    "optedIn": true, "owner": "main" }))
+                    "optedIn": false, "owner": "main" }))
                 .unwrap(),
             );
             apply_mirror(

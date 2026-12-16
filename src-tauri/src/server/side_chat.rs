@@ -37,8 +37,8 @@
 //!
 //! ## 권한 모드(`side_chat::perm`)
 //!
-//! - 저장은 `<sidechat>/.perm/<id>.json` — 채팅 폴더(= CLI cwd) 밖이어야 한다.
-//! - 바꾸는 길은 사람의 op 셋(`side_chat_set_perm_mode` · `side_chat_forget_allow` · `side_chat_decide{remember}`)뿐 — `remember` 의 종류는 몸이 아니라
+//! - 저장은 채팅 폴더(= CLI cwd) 밖 `<sidechat>/.perm/` 이다. 기본값과 방 정책은 방 장부에서 직렬화한다.
+//! - 일반 채팅은 사람의 op 셋(`side_chat_set_perm_mode` · `side_chat_forget_allow` · `side_chat_decide{remember}`)으로 바꾼다. `remember` 의 종류는 몸이 아니라
 //!   서버의 pending 에서 읽는다. CLI 쪽 제한(Claude `--tools` · Codex `read-only` + `on-request`)은 그대로이고, 어댑터가 카드 없이 거절하는 요청은 Auto 여도 거절이다.
 //! - agy 채팅도 같은 모드 · 목록 · op 를 쓰지만 CLI 쪽 제한이 없다 — Auto 는 그 채팅의 셸 명령 · 파일 편집 · 고른 외부 MCP 도구를 모두 허용한다
 //!   (docs/invariants.md 전문 4). `agy_side` 의 고정 거절은 Auto 여도 거절이다.
@@ -1192,7 +1192,7 @@ fn start_ready<'a>(chat: &'a Arc<Chat>, mut st: MutexGuard<'a, State>) -> Result
 
 /// 방 잠금 안에서 예약만 한다. 프로세스 준비 대기는 방 잠금을 놓은 뒤에 한다.
 pub(crate) fn ensure_room_member(
-    member: &room::RoomMember, room_id: &str, context: String, seq: u64, reason: room::WakeReason,
+    member: &room::RoomMember, room_id: &str, context: String, seq: u64, reason: room::WakeReason, perm: ChatPerm,
 ) -> Result<(), WireError> {
     let id = &member.chat_id;
     let persona = crate::side_chat::personas::find_persona(&member.persona_id);
@@ -1214,6 +1214,7 @@ pub(crate) fn ensure_room_member(
             return Err(fail("wrong-chat-kind", "not a room member"));
         }
         if st.cli == cli && st.model == model && st.effort == effort && st.room_context == context && st.room_profile == persona {
+            st.perm = perm;
             st.room_turn = Some((seq, reason));
             return Ok(());
         }
@@ -1222,6 +1223,7 @@ pub(crate) fn ensure_room_member(
     }
     let mut st = State::new(cli, model, effort);
     st.room_id = Some(room_id.to_owned());
+    st.perm = perm;
     st.persona_id = Some(member.persona_id.clone());
     st.room_profile = persona;
     st.room_context = context;
@@ -1638,6 +1640,12 @@ fn op_decide(b: DecideBody) -> Result<Value, WireError> {
         .map_err(|w| fail(w, "the decision was not sent"))?;
     chat_proc::apply(&*chat, &mut st, step);
     if let Some(k) = key {
+        if let Some(id) = st.room_id.clone() {
+            // 방 → 채팅 순서. 방 잠금 안에서 삭제 여부를 확인하고 이 멤버까지 함께 갱신한다.
+            drop(st);
+            super::side_chat_room::perm_changed(&id, &k).map_err(|e| fail("perm-save", e))?;
+            return Ok(json!(true));
+        }
         let mut next = st.perm.clone();
         if perm::remember(&mut next, &k) {
             // 저장이 실패해도 이 채팅 표에는 남긴다(사람이 방금 고른 뜻 — 다시 열면 그때의 저장 판)
@@ -1701,6 +1709,20 @@ fn note_policy(chat: &Chat, st: &mut State) {
     chat_proc::push(chat, st, ev);
 }
 
+pub(super) fn sync_room_members_perm(room_id: &str, perm: &ChatPerm) {
+    // 다른 방 · 일반 채팅의 프로세스 잠금은 잡지 않는다. 실제 귀속은 아래에서 다시 확인한다.
+    let prefix = format!("{room_id}-");
+    let chats: Vec<_> = lock(&TABLE).chats.values().filter(|c| c.id.starts_with(&prefix)).cloned().collect();
+    for chat in chats {
+        let mut st = lock(&chat.st);
+        if st.room_id.as_deref() == Some(room_id) {
+            st.perm.clone_from(perm);
+            note_policy(&chat, &mut st);
+            answer_waiting(&chat, &mut st);
+        }
+    }
+}
+
 fn perm_view(p: &ChatPerm) -> Value {
     json!({ "mode": p.mode, "allow": p.allow })
 }
@@ -1718,8 +1740,6 @@ fn op_set_perm_mode(b: PermModeBody) -> Result<Value, WireError> {
     let mut next = st.perm.clone();
     next.mode = mode;
     perm::save(&root, &chat.id, &next).map_err(|_| fail("perm-save", "the permission mode was not saved"))?;
-    // 새 채팅이 이어받는 "마지막 모드" — 실패해도 이 채팅은 바뀐다
-    let _ = perm::save_last(&root, mode);
     st.perm = next;
     note_policy(&chat, &mut st);
     answer_waiting(&chat, &mut st);
@@ -2428,7 +2448,7 @@ mod image_tests {
         assert_eq!((names, parse_link_note(rest).map(|(_, r)| r)), (vec!["a.ts".to_string()], Some("")));
     }
 
-    /// agy 사이드 채팅 — 모드 · 허용 목록은 Claude · Codex 와 같은 저장 · op(새 채팅은 `_last.json` 을 물려받는다) · 갈라 오기 · 폴더 잇기 · 압축 거절 ·
+    /// agy 사이드 채팅 — 모드 · 허용 목록은 Claude · Codex 와 같은 저장 · op · 갈라 오기 · 폴더 잇기 · 압축 거절 ·
     /// 실행 재료(세션 열기 줄에 사이드 채팅 토큰의 Aynx 서버 · 고정 지침 + 사람 지침의 `_meta` · 알림에 토큰 없음).
     #[test]
     fn agy_side_chat_ops_and_launch() {
@@ -2436,7 +2456,7 @@ mod image_tests {
         let base = std::env::temp_dir().join(format!("aynx-sidechat-agy-{}", crate::token::generate_token().unwrap()));
         let root = base.join("sidechat");
         std::fs::create_dir_all(&root).unwrap();
-        perm::save_last(&root, PermMode::Auto).unwrap();
+        perm::save_default(&root, PermMode::Auto).unwrap();
         std::fs::write(root.join(store::INSTRUCTIONS_FILE), "Be brief.").unwrap();
         set_fake_for_test(Some(FakeCli {
             exe: "no-such-cli.exe".into(),
@@ -2454,14 +2474,14 @@ mod image_tests {
             assert!(reason(open(mode.clone()).unwrap_err()).starts_with("[unsupported] "), "{mode}");
         }
         let snap = open(json!({ "kind": "fresh" })).unwrap();
-        assert_eq!((&snap["cli"], &snap["permMode"], &snap["permAllow"]), (&json!("agy"), &json!("auto"), &json!([])), "새 채팅은 마지막 모드");
+        assert_eq!((&snap["cli"], &snap["permMode"], &snap["permAllow"]), (&json!("agy"), &json!("auto"), &json!([])), "새 채팅은 전역 기본값");
         assert!(root.join(perm::DIR).join(format!("{id}.json")).is_file(), "그 채팅에 적힌다");
         assert_eq!(handle("side_chat_set_perm_mode", json!({ "chat": id, "mode": "manual" }), 0).unwrap(), json!({ "mode": "manual", "allow": [] }));
         assert_eq!(handle("side_chat_forget_allow", json!({ "chat": id, "kind": "command" }), 0).unwrap(), json!({ "mode": "manual", "allow": [] }));
         let e = reason(handle("side_chat_decide", json!({ "chat": id, "epoch": 0, "requestId": "r1", "decision": "allow", "remember": true }), 0).unwrap_err());
         assert!(e.starts_with("[unknown-request] "), "remember 도 Claude · Codex 와 같은 판정: {e}");
         assert!(reason(handle("side_chat_compact", json!({ "chat": id, "epoch": 0 }), 0).unwrap_err()).starts_with("[unsupported] "));
-        assert_eq!(perm::load_or_init(&root, "sc-other"), ChatPerm::default(), "agy 채팅이 고른 모드도 마지막 모드가 된다");
+        assert_eq!(perm::load_or_init(&root, "sc-other").mode, PermMode::Auto, "개별 설정은 기본값을 바꾸지 않는다");
         // 자기 대화 잇기는 된다
         assert_eq!(open(json!({ "kind": "resume", "conv": conv })).unwrap()["conversationId"], json!(conv));
         assert_eq!(handle("side_chat_open", json!({ "chat": id, "cli": "agy", "model": "", "mode": { "kind": "fresh" }, "window": "main" }), 0).unwrap()["permMode"], "manual");

@@ -31,8 +31,8 @@
   } = $props();
 
   const EDGE = 8;
-  const MAX_W = 280;
-  const MIN_W = 200;
+  const MAX_W = 240;
+  const MIN_W = 190;
   let el = $state<HTMLElement | null>(null);
   let left = $state(0);
   let top = $state(0);
@@ -162,18 +162,18 @@
     z-index: 41;
     box-sizing: border-box;
     width: max-content;
-    min-width: 200px;
-    max-width: min(280px, calc(100vw - 16px));
+    min-width: 190px;
+    max-width: min(240px, calc(100vw - 16px));
+    padding: 6px;
   }
 
   .cmm-row {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
     height: auto;
-    min-height: 32px;
-    padding-top: 3px;
-    padding-bottom: 3px;
+    min-height: 28px;
+    padding: 4px 6px;
     white-space: normal;
   }
 
@@ -216,15 +216,17 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    line-height: 1.3;
+    gap: 1px;
+    line-height: 1.25;
   }
 
   .cmm-word {
+    font-size: var(--t-sm);
     font-weight: var(--fw-semibold);
   }
 
   .cmm-desc {
-    font-size: var(--t-xs);
+    font-size: 11px;
     color: var(--fg-2);
     white-space: normal;
     word-break: keep-all;

@@ -46,7 +46,6 @@
     /** 포커스됐거나 타일이 하나뿐이면 참 — 하나뿐인 타일이 흐리면 없는 "다른 활성 타일" 을 암시한다 */
     active = false,
     included = false,
-    shared = false,
     aiStage = null,
     dbAi = null,
     aiMenuOpen = false,
@@ -78,7 +77,6 @@
     host?: HostEntry | null;
     active?: boolean;
     included?: boolean;
-    shared?: boolean;
     aiStage?: AiStage | null;
     dbAi?: { level: DbAiLevel; broken: boolean } | null;
     aiMenuOpen?: boolean;
@@ -420,7 +418,6 @@
     <HeaderChips
       {pane}
       {host}
-      {shared}
       {aiStage}
       {dbAi}
       {aiMenuOpen}
@@ -611,7 +608,6 @@
     --ai-lv4: var(--head-ai-lv4);
   }
 
-  /* AI 읽기 허용은 머리줄에 색을 입히지 않는다 — 켠 옵션일 뿐 AI 가 지금 이 타일에서 일한다는 뜻이 아니다 */
 
   .pane-head:active {
     cursor: grabbing;

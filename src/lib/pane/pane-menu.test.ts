@@ -32,7 +32,6 @@ const en = (key: Parameters<typeof translate>[1], params?: Record<string, string
 const src = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
 const off: PaneMenuCtx = {
-  shared: false,
   syncOn: false,
   included: false,
   hasOutput: false,
@@ -103,7 +102,6 @@ describe("menuItemsFor — 종류별 항목 표", () => {
       "split",
       "convo",
       "output",
-      "toggle-ai-read",
       "toggle-sync",
       "close",
     ]);
@@ -235,39 +233,10 @@ describe("menuItemsFor — 종류별 항목 표", () => {
 });
 
 describe("menuItemsFor — 토글 상태", () => {
-  it("로컬 타일은 체크 줄 'AI 읽기 허용'(11-18) — 앞자리는 늘 눈 그림 · 켜짐은 `checked` · 권한 묶음의 선을 이고 · 'AI 권한…' 줄은 없다", () => {
-    const offItem = itemOf("local", "toggle-ai-read", off);
-    expect(offItem?.checkbox).toBe(true);
-    expect(offItem?.checked).toBe(false);
-    // 머리줄 눈 칩과 같은 그림 — 켬끔과 무관하다(✓ 는 `PaneMenu` 가 줄 끝에 그린다)
-    expect(offItem?.icon).toBe("ai-read");
-    expect(UI_ICONS).toHaveProperty("ai-read");
-    expect(offItem?.disabled).toBeUndefined();
-    expect(offItem?.separator).toBe(true);
-    expect(offItem?.label).toBe("AI 읽기 허용");
-    expect(offItem?.title).toContain("이 타일에만");
-
-    const onItem = itemOf("local", "toggle-ai-read", { ...off, shared: true });
-    expect(onItem?.checked).toBe(true);
-    expect(onItem?.icon).toBe("ai-read");
-    // 원격 단계는 로컬 줄에 뜻이 없다
-    expect(itemOf("local", "toggle-ai-read", { ...off, shared: true, aiStage: "all" })).toEqual(onItem);
+  it("로컬 터미널에는 읽기 토글이나 호스트 권한 항목이 없다", () => {
     expect(itemOf("local", "ai-permission", off)).toBeUndefined();
-    expect(itemOf("local", "toggle-sync", off)?.separator).toBeUndefined();
-    expect(flatten(menuItemsFor("local", off, en)).find((i) => i.action === "toggle-ai-read")?.label).toBe("Allow AI to read");
-    // 원격 · 쿼리에는 체크 줄이 서지 않는다
-    expect(itemOf("ssh", "toggle-ai-read", { ...off, aiStage: "read" })).toBeUndefined();
-    expect(itemOf("query", "toggle-ai-read", { ...off, dbAi: { level: "read", broken: false } })).toBeUndefined();
-  });
-
-  it("로컬 AI CLI 타일도 같은 체크 줄이다(11-18 — 판정 갈래 없음)", () => {
-    const tm = src("./tile-menu-controller.svelte.ts");
-    expect(tm).not.toContain("localAiTile");
-    expect(tm).not.toContain("aiTile:");
-    // 실행은 `runTileMenu`(runOnMenu 통로) 안의 배선표 한 칸 — 켜고 끄는 몸통은 `local-ai.ts` 하나
-    expect(tm).toMatch(/case "toggle-ai-read":\s*return toggleLocalAiRead\(m\.pane\.id\);/);
-    expect(tm).not.toContain("h.lam");
-    expect(src("./pane-menu.ts")).not.toContain("noAiRow");
+    expect(itemOf("local", "toggle-sync", off)?.separator).toBe(true);
+    expect(src("./tile-menu-controller.svelte.ts")).not.toContain("toggle-ai-read");
   });
 
   it("원격 타일은 체크가 아니라 'AI 권한…' — 그림은 고정(방패) · 툴팁이 호스트 단계를 말한다", () => {
@@ -281,8 +250,6 @@ describe("menuItemsFor — 토글 상태", () => {
       expect(itemOf("ssh", "ai-permission", { ...off, aiStage: stage })?.icon, String(stage)).toBe("shield-check");
     }
     expect(item?.title).toContain("Ask");
-    // 원격 타일의 로컬 토글 값은 뜻이 없다 — 켜져 있어도 줄은 같다
-    expect(itemOf("ssh", "ai-permission", { ...off, aiStage: "approve", shared: true })).toEqual(item);
   });
 
   it("호스트 목록에 없는 원격 타일(빠른 접속)은 'AI 권한…' 이 흐리고 이유를 말한다", () => {
@@ -458,7 +425,6 @@ describe("menuItemsFor — 아이콘과 이름", () => {
   it("두 메뉴의 모든 아이콘 이름이 생성 목록에 있다", () => {
     const kinds: PaneKind[] = ["ssh", "local", "sftp", "localfs", "start", "doc"];
     const on: TermMenuCtx = {
-      shared: true,
       aiStage: "auto",
       syncOn: true,
       included: true,

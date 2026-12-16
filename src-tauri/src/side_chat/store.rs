@@ -102,7 +102,8 @@ pub async fn side_chat_remove(id: String) -> Result<(), String> {
 }
 
 pub(crate) fn reserved(id: &str) -> bool {
-    id.eq_ignore_ascii_case("rooms") || super::room::member_id_reserved(id)
+    // Windows 에서는 대소문자만 달라도 같은 방 허용 파일(room-rm-….json)을 가리킨다.
+    id.eq_ignore_ascii_case("rooms") || id.to_ascii_lowercase().starts_with("room-rm-") || super::room::member_id_reserved(id)
 }
 
 fn remove_chat_dir(root: &Path, id: &str) -> Result<(), String> {

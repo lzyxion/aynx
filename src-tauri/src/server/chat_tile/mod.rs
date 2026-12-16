@@ -2033,20 +2033,34 @@ pub(crate) fn bridge_send(id: &str, epoch: u64, text: &str, enabled: bool) -> Re
     send_text(&chat, st, epoch, text, &[], &[], &[], &client_id).map(|_| ()).map_err(|_| BridgeRefusal::NotSent)
 }
 
+pub(crate) struct AssistantLocalTile {
+    pub id: String,
+    pub cli: String,
+    pub name: String,
+    pub status: String,
+}
+
+/// 표 잠금을 놓고 각 타일의 상태만 읽는다. 대화 본문이나 폴더 전체 경로는 목록에 싣지 않는다.
+pub(crate) fn assistant_local_tiles() -> Vec<AssistantLocalTile> {
+    let chats: Vec<_> = lock(&TABLE).chats.values().cloned().collect();
+    let mut tiles: Vec<_> = chats.iter().filter_map(|chat| assistant_tile(chat, &lock(&chat.st))).collect();
+    tiles.sort_by(|a, b| a.id.cmp(&b.id));
+    tiles
+}
+
 pub(crate) struct AssistantTileSummary {
+    pub name: String,
     pub id: String,
     pub cli: String,
     pub status: String,
     pub last_turn_text: Option<String>,
 }
 
-pub(crate) fn assistant_summary(id: &str) -> Option<AssistantTileSummary> {
-    let chat = find(id).ok()?;
-    let st = lock(&chat.st);
+fn assistant_tile(chat: &ChatTile, st: &State) -> Option<AssistantLocalTile> {
     if st.remote.is_some() {
         return None;
     }
-    let view = bridge_view(&chat, &st);
+    let view = bridge_view(chat, st);
     let status = if view.pending > 0 {
         "permission"
     } else if matches!(view.status, Status::Running | Status::Starting) || view.bg_agents > 0 || view.goal_active || view.rewinding {
@@ -2056,8 +2070,26 @@ pub(crate) fn assistant_summary(id: &str) -> Option<AssistantTileSummary> {
     } else {
         "idle"
     };
+    let leaf = st.cwd.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = if leaf.is_empty() { view.cli.to_owned() } else { format!("{leaf} · {}", view.cli) };
+    Some(AssistantLocalTile {
+        id: chat.id.clone(),
+        cli: view.cli.into(),
+        name: name.chars().filter(|c| !c.is_control()).take(256).collect(),
+        status: status.into(),
+    })
+}
+
+pub(crate) fn assistant_summary(id: &str) -> Option<AssistantTileSummary> {
+    let chat = find(id).ok()?;
+    let st = lock(&chat.st);
+    let tile = assistant_tile(&chat, &st)?;
     Some(AssistantTileSummary {
-        id: chat.id.clone(), cli: cli_name(st.cli).into(), status: status.into(), last_turn_text: st.last_turn_text.clone(),
+        id: tile.id,
+        cli: tile.cli,
+        name: tile.name,
+        status: tile.status,
+        last_turn_text: st.last_turn_text.clone(),
     })
 }
 

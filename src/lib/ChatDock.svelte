@@ -63,7 +63,6 @@
   import { shortcutTitle } from "$lib/status-items";
   import { linkChipStates, type LinkTile } from "$lib/side-chat-link";
   import { linkTilesHere } from "$lib/app/side-chat-ask.svelte.js";
-  import { setLocalAiRead } from "$lib/pane/local-ai";
   import { focusTile } from "$lib/app/tabs.svelte.js";
   import { targetOf, type Dot } from "$lib/chat/chat-presentation";
   import ChatHistory from "$lib/chat/ChatHistory.svelte";
@@ -244,11 +243,6 @@
   const linkTiles = $derived<LinkTile[]>(current ? linkTilesHere() : []);
 
   const chipLinks = $derived(current ? linkChipStates(current.tiles, linkTiles, sideChatLiveOf(current.id)?.links ?? []) : []);
-
-  /** 로컬 타일의 'AI 읽기 허용' — 사람 손의 문(원격 창이면 마스터 재확인) */
-  function allowRead(tile: LinkTile): void {
-    if (tile.kind === "local") setLocalAiRead(tile.paneId, true);
-  }
 
   function revealLinked(tile: LinkTile): void {
     focusTile(tile.tabId, tile.paneId);
@@ -664,18 +658,12 @@
                   <span class="link-note-text">{t("app.chatDock.fork.note", { folder: sideChatCwdLabel(c.cwd) })}</span>
                 </div>
               {/if}
-              {#each chipLinks.filter((x) => x.closed || x.readable === false) as chip (chip.stream)}
+              {#each chipLinks.filter((x) => x.closed || (x.readable === false && x.tile?.kind !== "local")) as chip (chip.stream)}
                 <div class="link-note" role="status" data-chat-link-note={chip.closed ? "closed" : "read-off"}>
                   {#if chip.closed}
                     <span class="link-note-text">{t("app.chatDock.link.closedNote", { name: chip.name })}</span>
                     <button type="button" class="link-go" onclick={() => void removeSideChatLink(c.id, chip.stream)}
                       >{t("app.chatDock.link.unlink")}</button
-                    >
-                  {:else if chip.tile?.kind === "local"}
-                    {@const tile = chip.tile}
-                    <span class="link-note-text">{t("app.chatDock.link.readOffNote", { name: chip.name })}</span>
-                    <button type="button" class="link-go" data-chat-link-allow onclick={() => allowRead(tile)}
-                      >{t("app.chatDock.link.allowRead")}</button
                     >
                   {:else}
                     <span class="link-note-text">{t("app.chatDock.link.readOffRemote", { name: chip.name })}</span>

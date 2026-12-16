@@ -135,8 +135,8 @@ describe("linkChipStates — 타일마다 칩 하나(연결 순서)", () => {
     expect(linkChipStates([], [tile()], [])).toEqual([]);
   });
 
-  it("이 창의 타일이 먼저 — 지금 이름 · 지금 읽기 권한(토글하면 곧바로)", () => {
-    const off = tile({ readable: false, name: "bash" });
+  it("이 창의 타일이 먼저 — 지금 이름 · 현재 호스트 읽기 권한", () => {
+    const off = tile({ kind: "ssh", readable: false, name: "web" });
     expect(linkChipStates([link], [off], [{ stream: "s-pane-2", readable: true, closed: false }])).toEqual([
       { stream: "s-pane-2", name: linkTileName(off), closed: false, readable: false, tile: off },
     ]);
@@ -278,9 +278,10 @@ describe("화면 — 여러 타일 연결(2026-11-18 · 소스 고정)", () => {
   });
 
   it("칸 위 안내 = 문제 있는 연결마다 한 줄 · 닫힘의 [연결 끊기] 는 그 타일만", () => {
-    expect(dock).toContain("{#each chipLinks.filter((x) => x.closed || x.readable === false) as chip (chip.stream)}");
+    expect(dock).toContain('x.closed || (x.readable === false && x.tile?.kind !== "local")');
     expect(dock).toContain("removeSideChatLink(c.id, chip.stream)");
-    expect(dock).toContain('t("app.chatDock.link.readOffNote", { name: chip.name })');
+    expect(dock).toContain('t("app.chatDock.link.readOffRemote", { name: chip.name })');
+    expect(dock).not.toContain("data-chat-link-allow");
   });
 
   it("칸 위 안내 = 신뢰 말풍선과 같은 면(--hint-bubble-*) · 꼬리는 맨 아래 하나 · 단추는 알약(.link-go)", () => {
@@ -293,6 +294,6 @@ describe("화면 — 여러 타일 연결(2026-11-18 · 소스 고정)", () => {
     const notes = dock.slice(dock.indexOf("{#snippet linkNote()}"), dock.indexOf("{/snippet}", dock.indexOf("{#snippet linkNote()}")));
     expect(notes).toContain('<div class="link-notes">');
     expect(notes).not.toContain("btn btn-secondary");
-    expect(notes.match(/class="link-go"/g)).toHaveLength(3);
+    expect(notes.match(/class="link-go"/g)).toHaveLength(2);
   });
 });

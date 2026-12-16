@@ -8,7 +8,7 @@ export const PERM_MANUAL_ICON = "shield-check";
 export const PERM_AUTO_ICON = "zap";
 
 /** 번역하지 않는다(ko · en 모두 그대로 · 사용자 확정) */
-export const PERM_MODE_WORD: Readonly<Record<PermMode, string>> = { manual: "Manual", auto: "Auto" };
+export const PERM_MODE_WORD: Readonly<Record<PermMode, string>> = { manual: "Ask", auto: "Auto" };
 
 export const PERM_MODES: readonly PermMode[] = ["manual", "auto"];
 

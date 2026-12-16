@@ -43,7 +43,7 @@
   조율은 그 채팅 세대가 서버 표에서 산 Run 의 조정자로 묶였을 때만 `orchestration/tile.rs` · 요청마다 **필수 `runId` · `gen`**, `get_run` 만 생략 가능해 둘을 돌려준다 ·
   아니면 `not-coordinator`). **로컬 AI 타일(터미널 · 채팅 모양) · 감싸개 셸 타일은 13 + DB + 등록 요청 `request_mcp_server`**(읽기 · DB · 작업안 도구는 전역과 같은 판정 · 조율 도구 없음 — 불러도 모르는 도구 ·
   INSTRUCTIONS 에는 여러 워커에게 맡기는 일은 사람이 로컬 채팅 타일에서만 시작할 수 있다고 안내한다. 화면에서 쓰는 명령은 `/swarm`이고 타일 메뉴에는 [스웜으로 맡기기]가 있다 — 시험
-  `tile_token_cannot_open_or_coordinate`). 사이드 채팅은 연결한 세션 읽기 일곱과 자기 방의 `read_room` · `list_linked_tiles` · `read_chat_tile_summary` · `propose_tile_dispatch`. **목록은 조정자가 돼도 바뀌지 않는다**(Codex 는 대화 중 목록 갱신을 받지 않는다 — `list_changed` 에
+  `tile_token_cannot_open_or_coordinate`). 사이드 채팅은 세션 읽기 일곱과 자기 방의 `read_room` · `list_linked_tiles` · `read_chat_tile_summary` · `propose_tile_dispatch`. **목록은 조정자가 돼도 바뀌지 않는다**(Codex 는 대화 중 목록 갱신을 받지 않는다 — `list_changed` 에
   기대지 않음). CLI 미리 허용(타일 도구 · 조율 도구 — Claude `--allowedTools` · Codex `approval_mode`)은 프로듀서 실행 재료(`server/producer/launch.rs` `preallowed`)에만 있다 —
   타일 autorun · 감싸개 셸 타일의 장식 파일 · 채팅 타일 실행 인자에는 없다(시험 `tile_autorun_has_no_coordination_preallow`).
   도구 노출 · 미리 허용 · 서버 판정은 **세 겹 별개**다(판정은 늘 서버 — `orchestration/start.rs` · `tile.rs`). 전역 토큰(`mcp.json`)의 목록은 바뀌지 않는다.
@@ -131,16 +131,16 @@ Claude 는 `turn.rs` 의 `initialize` · 지시 user 줄 · 제어 답, Codex �
 시한 · 최소 환경 허용 목록 — `orchestration/verify.rs` · `server/os.rs` 의 `verify_spawn`). 헤드리스 턴과 검증의 OS 몸은 `server/os.rs` 의 `spawn_in_job`
 하나 — **`SPAWN_LOCK` 아래**, 헤드리스 턴의 환경은 PTY 와 같은 공용 정화(`pty::scrub_env_names`)(시험 `server_spawns_only_turns_and_verify` ·
 `headless_spawn_holds_spawn_lock` · `headless_env_uses_tile_scrub` · `verify_command_only_from_the_human_start` · `verify_locked_after_first_verification`).
-③ **사이드 채팅 프로세스는 사람 창의 글(`side_chat_send`) 또는 방 대화 · 연결한 로컬 타일 완료의 고정 깨움에서만 선다.**
+③ **사이드 채팅 프로세스는 사람 창의 글(`side_chat_send`) 또는 방 대화 · 요약을 켠 로컬 타일 완료의 고정 깨움에서만 선다.**
 방을 만들 때는 CLI 를 띄우지 않는다. 방의 각 멤버는 자기 채팅 프로세스를 쓰며, `side_chat_room` 은 한 방에서 한 번에 한 턴씩 예약한다.
 `send_room_wake` 는 방 id · 순번 · 사유로 재구성한 안내와 일치하는 글만 넘긴다. 멤버는 `read_room` 으로 자기 방의 보드만 읽는다.
-타일 완료 안내는 검증한 타일 id · 종류 · 결과와 고정 지시만 더한다. 연결한 채팅 타일의 마지막 답은 메모리에서만 읽는다.
+타일 완료 안내는 검증한 타일 id · 종류 · 결과와 고정 지시만 더한다. 열린 로컬 채팅 타일의 마지막 완료 답은 메모리에서만 읽는다.
 전송 제안은 방 장부에서 승인 · 위임을 확인한 뒤 로컬 타일 전용 함수로 보낸다([전문 4](invariants.md#inv-4)).
 셸 없는 CLI 하나 · 고정 인자 ·
 같은 `spawn_in_job` · 공용 정화. 방 깨움 외에 stdin 에 닿는 것은 **사람이 보낸 글(+앱 고정 연결 머리글 · 사람이 첨부한 그림 · 파일 — 서버가 앱 첨부 폴더 안의 실제 파일인지 · 하나 10 MB · 합쳐 8개로 다시 확인 · 그림 밖 파일은 서버가 **늘 그 채팅 자기 폴더**(`sidechat/<id>/attachments/` — 갈라 온 채팅도 사용자 저장소에는 쓰지 않는다 · 채팅을 지우면 함께 지워진다)에 사본을 두고 글 끝에 그 경로 줄(`Attached file: …` — 서버가 지은 고정 꼬리)을 붙인다 — 판 32. 갈라 온 Claude 채팅은 cwd 가 다른 폴더라 띄울 때 **그 첨부 폴더 하나의 읽기만** 더한다(`--add-dir` + `Read(//…/**)` — 쓰기 · 실행 · 다른 폴더 허용 없음))과 권한 결정 — 사람의 그 자리 결정, 또는 사람이 그 채팅에 정한 모드 · 허용 목록에 따라 서버가 대신 낸 허용**뿐 — MCP · 오케스트레이션 · AI 문자열에서
 stdin 으로 가는 길은 없다(`server/side_chat.rs` — 첫 보내기 때만 띄움 · 프로세스 몸은 공용 코어 `server/chat_proc/` · `Stdin::Pipe` 는 이 코어와 ① 의 쓰기형 작업자 턴뿐 · 시험 `side_chat_stdin_only_human` · `side_chat_env_uses_tile_scrub`). 그 MCP 는 프로세스 세대마다의 **채팅 토큰**(`chat_token.rs` — 자기 방 도구 넷과 세션 읽기 도구 일곱 ·
-사람이 연결한 타일만(최대 8 — 일반 채팅 `side_chat_link` · 방 `side_chat_room_link_tiles`) · 읽기 권한은 기존 그대로(연결된 타일마다 따로) · 판정은 호출마다 서버 · 값은 그 프로세스의 임시 `--mcp-config` · 환경에만 — 시험 `chat_token_never_reaches_frontend`). 외부 MCP 는 **사람이 설정에서 사이드 채팅에 고른 서버만**(세션 서버가 저장된 설정을 직접 읽는다 — op 에 목록 칸 없음 · 사용자 CLI 설정의 서버는 여전히 안 실림 · 비밀 값은 AI 타일과 같은 브로커 — 시험 `side_chat_ops_take_no_server_list`) — 외부 도구는 CLI 에 미리 허용하지 않아 늘 승인 요청이 오고 묻지 않기는 아래 권한 모드(Auto · 허용 목록의
-`mcp:<서버>`)로만 — 알고 받은 한계: 연결 칩을 붙인 채팅에서 AI 가 읽은 터미널 내용이 그 서버로 나갈 수 있다. **권한 모드**(2026-11-20 — `side_chat/perm.rs`):
+일반 채팅은 연결한 터미널만, 방은 열린 로컬 타일 전체와 연결한 SSH 터미널만(방별 개별 설정과 연결 합계 최대 8) · SSH 는 호스트 Read 이상 · 판정은 호출마다 서버 · 값은 그 프로세스의 임시 `--mcp-config` · 환경에만 — 시험 `chat_token_never_reaches_frontend`). 외부 MCP 는 **사람이 설정에서 사이드 채팅에 고른 서버만**(세션 서버가 저장된 설정을 직접 읽는다 — op 에 목록 칸 없음 · 사용자 CLI 설정의 서버는 여전히 안 실림 · 비밀 값은 AI 타일과 같은 브로커 — 시험 `side_chat_ops_take_no_server_list`) — 외부 도구는 CLI 에 미리 허용하지 않아 늘 승인 요청이 오고 묻지 않기는 아래 권한 모드(Auto · 허용 목록의
+`mcp:<서버>`)로만 — 알고 받은 한계: 사이드 채팅에서 AI 가 읽은 타일 내용이 그 서버로 나갈 수 있다. **권한 모드**(2026-11-20 — `side_chat/perm.rs`):
 채팅마다 `Manual`(기본 — 카드로 묻는다) · `Auto`(그 채팅의 권한 요청에 서버가 허용으로 답한다)와 허용 목록(Manual 의 [이 채팅에서 허용] — 종류 넷: 채팅 폴더 밖
 읽기 · 파일 바꾸기 · 샌드박스 밖 명령 · MCP 서버 하나 — **종류는 서버가 그 기다리는 요청에서 읽는다**). 저장은 채팅마다 `sidechat/.perm/<id>.json`(채팅 폴더 =
 CLI cwd 밖) · 새 채팅은 사람이 마지막에 고른 모드. 바꾸는 길은 **사람의 Tauri 명령 셋**(`side_chat_set_perm_mode` · `side_chat_forget_allow` ·

@@ -11,7 +11,6 @@ import type { HostBox } from "$lib/pane/boxes";
 import type { TmuxMenuController } from "$lib/pane/tmux-menu.svelte.js";
 import type { AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
 import { queryAiOf, type DbAiMenuController } from "$lib/pane/db-ai-menu.svelte.js";
-import { toggleLocalAiRead } from "$lib/pane/local-ai";
 import type { ForwardMenuController } from "$lib/pane/forward-menu.svelte.js";
 import { paneAiStage } from "$lib/app/delegation.svelte.js";
 import { aiHostAlias } from "$lib/delegation";
@@ -39,7 +38,6 @@ import { continueTileInSideChat, sideChatWindow, tileForkSource } from "$lib/app
 import type { PaneHostProps } from "$lib/pane/props";
 import { displayCombo, effectiveCombo } from "$lib/keybindings";
 import { commandsOf, copyPaneOutput } from "$lib/shell-integration";
-import { isShared } from "$lib/ai.svelte.js";
 import { t as tr } from "$lib/i18n/i18n.svelte.js";
 import { writeClipboard } from "$lib/clipboard";
 import { toast } from "$lib/toast.svelte";
@@ -114,7 +112,6 @@ export function createTileMenu(h: TileMenuHost) {
     if (tileMenu?.doc) return tileMenu.doc.rows;
     const term = tileMenu?.term ?? null;
     const ctx = {
-      shared: isShared(menuBox.pane.id),
       aiStage: aiHostAlias(menuBox.pane) === null ? null : paneAiStage(menuBox.pane),
       dbAi: menuBox.pane.kind === "query" ? queryAiOf(menuBox.pane) : null,
       syncOn: h.syncOn(menuBox.tab.id),
@@ -263,8 +260,6 @@ export function createTileMenu(h: TileMenuHost) {
           return h.tm.openTmuxMenu(m, at);
         case "ai-permission":
           return m.pane.kind === "query" ? h.dbm.open(m, at) : h.ai.openAiMenu(m, at);
-        case "toggle-ai-read":
-          return toggleLocalAiRead(m.pane.id);
         case "copy-output":
           return void copyPaneOutput(m.pane.id);
         case "copy-path": {

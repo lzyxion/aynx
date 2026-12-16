@@ -94,7 +94,7 @@ export function isHandoff(paneId: string): boolean {
 // 이관 페이로드
 // ---------------------------------------------------------------------------
 
-/** 타일에 딸린 부속 상태(이력 · 마커 · 공유 · 대화 연결 · 이름 신호 · 초안)도 실어야 한다 — 빠지면 받는 창에서 말없이 사라진다 */
+/** 타일에 딸린 부속 상태(이력 · 마커 · 대화 연결 · 이름 신호 · 초안)도 실어야 한다 — 빠지면 받는 창에서 말없이 사라진다 */
 export interface TearPane {
   /** `id` 는 소스 창의 것 — 받는 쪽이 새로 매긴다 */
   pane: PaneSpec;
@@ -105,7 +105,6 @@ export interface TearPane {
   history: CommandBlock[];
   /** 줄 번호가 아니라 거리다 — 받는 창의 버퍼는 잘리거나 크기가 달라 절대 줄이 그대로일 수 없다 */
   markers: MarkerDistance[];
-  shared: boolean;
   agentLink?: AgentLink | null;
   titles?: PaneTitleSignals | null;
   /** 명세(`pane`)가 아니라 여기다 — 명세는 배치 파일에 적히고 초안은 사서함과 받는 창의 메모리에만 산다 */
@@ -149,7 +148,6 @@ export function buildTear(
   tab: TabSpec,
   panes: readonly PaneSpec[],
   sessionOf: (paneId: string) => number | null,
-  sharedOf: (paneId: string) => boolean,
   markersOf: (paneId: string) => MarkerDistance[],
   agentLinkOf?: (paneId: string) => AgentLink | null,
   titlesOf?: (paneId: string) => PaneTitleSignals | null,
@@ -169,7 +167,6 @@ export function buildTear(
         ...(snap && typeof snap.consumed === "number" ? { consumed: snap.consumed } : {}),
         // 반응형 저장소의 값은 함수로 받는다 — 이 파일이 svelte 런타임 · 터미널에 얽히면 순수 모듈 테스트에서 못 부른다.
         history: exportHistory(pane.id),
-        shared: sharedOf(pane.id),
         markers: markersOf(pane.id),
         agentLink: agentLinkOf?.(pane.id) ?? null,
         titles: titlesOf?.(pane.id) ?? null,
@@ -227,13 +224,11 @@ function sanitizeSize(raw: unknown): TermSize | undefined {
 }
 
 /**
- * 부속 상태는 `adoptTab` 이 id 를 다 매긴 뒤(`옛 id → 새 id`), 타일이 마운트되기 전에 심는다 —
- * 늦으면 `Terminal` 이 마운트 때 `optedIn:false` 로 보고해 서버가 그 타일의 공유 데이터를 지운다.
+ * 부속 상태는 `adoptTab` 이 id 를 다 매긴 뒤(`옛 id → 새 id`), 타일이 마운트되기 전에 심는다.
  * 대화 연결 · 이름 신호는 산 세션을 데려온 타일(`sessionId` 있음)에만 넘긴다.
  */
 export function restoreTab(
   payload: TearPayload,
-  onShared?: (paneId: string, shared: boolean) => void,
   onAgentLink?: (paneId: string, link: AgentLink) => void,
   onTitles?: (paneId: string, titles: PaneTitleSignals) => void,
   onDocDraft?: (paneId: string, draft: DocDraft) => void,
@@ -264,7 +259,6 @@ export function restoreTab(
         if (Array.isArray(rec.history) && rec.history.length > 0) {
           importHistory(newId, rec.history);
         }
-        onShared?.(newId, rec.shared === true);
         const link = typeof rec.sessionId === "number" ? sanitizeAgentLink(rec.agentLink) : null;
         if (link) onAgentLink?.(newId, link);
         const titles = typeof rec.sessionId === "number" ? sanitizeTitleSignals(rec.titles) : null;
@@ -386,7 +380,6 @@ export function beginTear(
   tab: TabSpec,
   panes: readonly PaneSpec[],
   sessionOf: (paneId: string) => number | null,
-  sharedOf: (paneId: string) => boolean,
   markersOf: (paneId: string) => MarkerDistance[],
   agentLinkOf?: (paneId: string) => AgentLink | null,
   titlesOf?: (paneId: string) => PaneTitleSignals | null,
@@ -394,7 +387,7 @@ export function beginTear(
   draftOf?: (paneId: string) => DocDraft | null,
 ): number {
   const token = newToken();
-  const payload = buildTear(tab, panes, sessionOf, sharedOf, markersOf, agentLinkOf, titlesOf, draftOf);
+  const payload = buildTear(tab, panes, sessionOf, markersOf, agentLinkOf, titlesOf, draftOf);
   if (workspace) {
     const saved = serialize([tab], tab.id).workspaces[0];
     payload.workspace = { ...workspace, savedTab: { ...saved, tabKey: tab.tabKey!, placement: { kind: "main" }, root: assignTileKeys(saved.root) } };
@@ -409,7 +402,6 @@ export function beginPaneTear(
   tab: TabSpec,
   pane: PaneSpec,
   sessionOf: (paneId: string) => number | null,
-  sharedOf: (paneId: string) => boolean,
   markersOf: (paneId: string) => MarkerDistance[],
   agentLinkOf?: (paneId: string) => AgentLink | null,
   titlesOf?: (paneId: string) => PaneTitleSignals | null,
@@ -417,7 +409,7 @@ export function beginPaneTear(
   draftOf?: (paneId: string) => DocDraft | null,
 ): number {
   const token = newToken();
-  const payload = buildTear(tab, [pane], sessionOf, sharedOf, markersOf, agentLinkOf, titlesOf, draftOf);
+  const payload = buildTear(tab, [pane], sessionOf, markersOf, agentLinkOf, titlesOf, draftOf);
   if (workspace) {
     const saved = serialize([tab], tab.id).workspaces[0];
     // 원래 탭은 sourceTabKey로 찾고, savedTab은 같은 tileKey를 담은 새 탭으로 옮긴다.

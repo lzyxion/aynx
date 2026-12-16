@@ -125,11 +125,7 @@ export function albumModeOf(d: Pick<RunDetail, "album"> | null | undefined): Alb
   return d?.album?.mode ?? "edits";
 }
 
-/**
- * 그 CLI 의 원어 — 프로듀서 칩과 같은 낱말. Claude · agy 는 권한 모드 이름(채팅 타일 칩), Codex 는 승인 낱말(edits · auto 는 같은 단계로 옮겨 적는다).
- * 번역하지 않는 CLI 고유 낱말이다.
- */
-/** 칩 낱말 — 채팅 타일 모드 칩과 같은 함수(앨범이 끝나 채팅으로 돌아와도 같은 모드면 같은 낱말) */
+/** Codex Edit 작업자는 edits · auto 모두 자동 검토를 요청한다(orchestration/codex_app.rs 의 tile_word). */
 export function modeWord(cli: string, mode: AlbumMode): string {
   if (cli === "codex") return codexPermWord(mode === "ask" ? "auto" : "autoReview");
   return cliModeWord(mode === "ask" ? "default" : mode === "edits" ? "acceptEdits" : "auto");

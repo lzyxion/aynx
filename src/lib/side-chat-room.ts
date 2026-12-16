@@ -3,7 +3,7 @@ import { Channel, invoke } from "$lib/ipc";
 import { hasReason } from "$lib/error-reason";
 import { sessionStreamOf } from "$lib/session/open";
 import type { PaneSpec } from "$lib/session/spec";
-import type { PermissionEv } from "$lib/side-chat-api";
+import type { PermissionEv, PermMode } from "$lib/side-chat-api";
 import type { PersonaProfile } from "$lib/side-chat-personas";
 
 export type RoomKind = "direct" | "group";
@@ -21,6 +21,7 @@ export interface RoomTile {
   name: string;
 }
 export interface RoomLinkedTile extends RoomTile {
+  remote?: boolean;
   autoSummarize: boolean;
   autoDispatch: boolean;
 }
@@ -35,6 +36,8 @@ export interface Room {
   members: RoomMember[];
   linkedTiles: RoomLinkedTile[];
   autoDiscuss: AutoDiscussConfig;
+  autoSummarizeLocal?: boolean;
+  permMode?: PermMode | null;
   createdAt: number;
   updatedAt: number;
   unreadCount: number;
@@ -86,6 +89,9 @@ export interface MemberLiveStatus {
 }
 export interface RoomSummary {
   room: Room;
+  defaultPermMode?: PermMode;
+  effectivePermMode?: PermMode;
+  permAllow?: string[];
   memberStatuses: Record<string, MemberLiveStatus>;
   round: RoomRoundState;
   queued: number;
@@ -101,11 +107,17 @@ export interface RoomEvent extends RoomSummary {
 }
 
 export const listRooms = () => invoke<{ rooms: RoomSummary[] }>("side_chat_room_list");
+export const getDefaultSideChatPerm = () => invoke<{ mode: PermMode }>("side_chat_default_perm_get");
+export const setDefaultSideChatPerm = (mode: PermMode) => invoke<{ mode: PermMode }>("side_chat_default_perm_set", { mode });
+export const setRoomPermMode = (roomId: string, mode: PermMode | null) =>
+  invoke<RoomSummary>("side_chat_room_set_perm_mode", { roomId, mode });
+export const forgetRoomPermAllow = (roomId: string, kind: string) =>
+  invoke<RoomSummary>("side_chat_room_forget_allow", { roomId, kind });
 export const getRoom = (roomId: string, afterSeq: number | null = null, limit = 100) =>
   invoke<RoomDetail>("side_chat_room_get", { roomId, afterSeq, limit });
 export const createRoom = (personaIds: string[], title?: string, kind?: RoomKind, autoDiscuss?: AutoDiscussConfig) =>
   invoke<RoomSummary>("side_chat_room_create", { personaIds, title, kind, autoDiscuss });
-export const updateRoom = (roomId: string, patch: { title?: string; personaIds?: string[]; autoDiscuss?: AutoDiscussConfig }) =>
+export const updateRoom = (roomId: string, patch: { title?: string; personaIds?: string[]; autoDiscuss?: AutoDiscussConfig; autoSummarizeLocal?: boolean }) =>
   invoke<RoomSummary>("side_chat_room_update", { roomId, ...patch });
 export const deleteRoom = (roomId: string) => invoke<boolean>("side_chat_room_delete", { roomId });
 export const sendRoomMessage = (roomId: string, text: string) =>
@@ -114,10 +126,10 @@ export const stopRoom = (roomId: string) => invoke<RoomSummary>("side_chat_room_
 export const markRoomRead = (roomId: string) => invoke<RoomSummary>("side_chat_room_mark_read", { roomId });
 export const linkRoomTiles = (roomId: string, tiles: RoomTile[]) =>
   invoke<RoomSummary>("side_chat_room_link_tiles", { roomId, tiles: tiles.map(({ tileId, kind, name }) => ({ tileId, kind, name })) });
-export const setRoomTileSummary = (roomId: string, tileId: string, kind: LinkedTileKind, enabled: boolean) =>
-  invoke<RoomSummary>("side_chat_room_set_tile_summary", { roomId, tileId, kind, enabled });
-export const setRoomTileDelegation = (roomId: string, tileId: string, kind: LinkedTileKind, enabled: boolean) =>
-  invoke<RoomSummary>("side_chat_room_set_tile_delegation", { roomId, tileId, kind, enabled });
+export const setRoomTileSummary = (roomId: string, tileId: string, kind: LinkedTileKind, enabled: boolean, name?: string) =>
+  invoke<RoomSummary>("side_chat_room_set_tile_summary", { roomId, tileId, kind, enabled, name });
+export const setRoomTileDelegation = (roomId: string, tileId: string, kind: LinkedTileKind, enabled: boolean, name?: string) =>
+  invoke<RoomSummary>("side_chat_room_set_tile_delegation", { roomId, tileId, kind, enabled, name });
 export const decideRoomDispatch = (roomId: string, proposalId: string, decision: "send" | "reject", editedPrompt?: string) =>
   invoke<{ message: RoomMessage }>("side_chat_room_dispatch_decide", { roomId, proposalId, decision, editedPrompt });
 
@@ -188,7 +200,7 @@ export function highlightMentions(text: string, memberNames: readonly string[]) 
 }
 
 export function linkableRoomTiles(panes: readonly PaneSpec[], focusedPaneId: string | null) {
-  const result: (RoomTile & { paneId: string; focused: boolean })[] = [];
+  const result: (RoomTile & { paneId: string; focused: boolean; remote: boolean })[] = [];
   for (const pane of panes) {
     const chat = pane.kind === "chat";
     if (!chat && pane.kind !== "local" && pane.kind !== "ssh") continue;
@@ -196,7 +208,7 @@ export function linkableRoomTiles(panes: readonly PaneSpec[], focusedPaneId: str
     const tileId = chat ? pane.chat?.chatId : sessionStreamOf(pane);
     if (!tileId) continue;
     const kind = chat ? "chat" : "terminal";
-    result.push({ tileId, kind, name: pane.alias || pane.shell || tileId, paneId: pane.id, focused: pane.id === focusedPaneId });
+    result.push({ tileId, kind, remote: pane.kind === "ssh", name: pane.alias || pane.shell || tileId, paneId: pane.id, focused: pane.id === focusedPaneId });
   }
   return result.sort((a, b) => Number(b.focused) - Number(a.focused));
 }

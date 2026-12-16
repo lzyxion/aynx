@@ -1,5 +1,5 @@
 // 사이드 채팅 연결 칩의 순수 층 — 아무것도 부르지 않는다 (docs/log/2026-10-23-side-chat-dock.md 결정 10 · 11).
-// 연결은 사람이 고른 타일 묶음이다 — AI 는 MCP 읽기 도구로 그 세션들만 읽고(판정은 서버가 호출 · 타일마다 — 로컬 'AI 읽기 허용' · 원격 호스트
+// 연결은 사람이 고른 타일 묶음이다 — AI 는 MCP 읽기 도구로 그 세션들만 읽고(판정은 서버가 호출 · 타일마다 — 로컬 항상 허용 · 원격 호스트
 // AI 권한), 앱은 값 · 출력을 대화에 붙여 넣지 않는다(연결이 바뀐 뒤 첫 글 앞의 짧은 머리글만 — 서버가 짓는다).
 
 import type { PaneSpec } from "$lib/session";
@@ -90,7 +90,7 @@ export interface LinkTile {
   code: string;
   name: string;
   kind: "local" | "ssh";
-  /** 로컬 = 'AI 읽기 허용' · 원격 = 호스트 AI 권한 읽기 전용 이상 */
+  /** 로컬 = 항상 허용 · 원격 = 호스트 AI 권한 읽기 전용 이상 */
   readable: boolean;
   focused: boolean;
   pane?: PaneSpec;

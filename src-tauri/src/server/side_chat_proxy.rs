@@ -1,7 +1,7 @@
 //! GUI 쪽 사이드 채팅 껍데기 — 프로세스 표 · stdin · 어댑터는 세션 서버(`server::side_chat`)에 살고, 여기는 같은 이름의 Tauri 명령과 사건 중계뿐이다.
 //!
 //! - 창 이름은 GUI 가 채운다(부른 웹뷰의 라벨 — 프런트 값을 받지 않는다). 사람 창(메인 PC 주 창 · 원격 웹 창)만 부를 수 있고 보조 · 떼어 낸 창은
-//!   `[main-window-only]` 로 거절한다. 원격 관문에서 방의 타일 위임 변경과 전송 결정은 REAUTH, 나머지는 ALLOW 다.
+//!   `[main-window-only]` 로 거절한다. 원격 관문에서 기본값 · 방 권한 변경과 타일 위임 변경 · 전송 결정은 REAUTH 다.
 //! - 사건 중계는 방송하지 않는다 — 몸에 대화 본문이 있어 `client::RELAYED` 에 넣지 않고, 그 채팅을 보는 사람 창의 Tauri `Channel` 에만 보낸다.
 //!   `emit_to` 를 쓰지 않는 까닭: Tauri 2 의 `emit_to` 는 대상 `Any` 리스너(전역 `listen` · 원격 관문의 `listen_any`)에도 닿아 다른 창이 본문을 받는다.
 //! - F5 의 새 페이지는 같은 라벨로 통로를 갈음하므로 `detach_window` 에서는 통로를 걷지 않는다 — 창 파괴 때만 걷는다.
@@ -20,7 +20,7 @@ use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
     SIDE_CHAT_AGY_PROTOCOL, SIDE_CHAT_FILES_PROTOCOL, SIDE_CHAT_LINKS_PROTOCOL, SIDE_CHAT_METERS_PROTOCOL, SIDE_CHAT_PERM_PROTOCOL,
-    SIDE_CHAT_SEEN_PROTOCOL, SIDE_CHAT_VIEWERS_PROTOCOL,
+    SIDE_CHAT_ROOM_PERM_PROTOCOL, SIDE_CHAT_SEEN_PROTOCOL, SIDE_CHAT_VIEWERS_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -390,6 +390,46 @@ fn room_caller(webview: &tauri::Webview) -> Result<String, String> {
     Ok(label)
 }
 
+fn check_room_perm(protocol: Option<u32>) -> Result<(), String> {
+    if protocol.is_some_and(|p| p < SIDE_CHAT_ROOM_PERM_PROTOCOL) {
+        return Err(with_reason(SERVER_OUTDATED, tr!(
+            ko: "실행 권한을 변경하려면 설정에서 세션 서버를 다시 시작하세요. 열린 셸 세션이 닫힙니다.",
+            en: "Restart the session server in Settings to change execution permissions. Open shell sessions will close."
+        )));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn side_chat_default_perm_get(webview: tauri::Webview) -> Result<Value, String> {
+    caller(&webview)?;
+    if check_room_perm(client::negotiated_protocol()).is_err() {
+        return Ok(json!({"mode":"manual"}));
+    }
+    call(Grade::Read, "side_chat_default_perm_get", json!({})).await
+}
+
+#[tauri::command]
+pub async fn side_chat_default_perm_set(webview: tauri::Webview, mode: String) -> Result<Value, String> {
+    caller(&webview)?;
+    check_room_perm(client::negotiated_protocol())?;
+    call(Grade::Write, "side_chat_default_perm_set", json!({"mode":mode})).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_set_perm_mode(webview: tauri::Webview, room_id: String, mode: Option<String>) -> Result<Value, String> {
+    room_caller(&webview)?;
+    check_room_perm(client::negotiated_protocol())?;
+    call(Grade::Write, "side_chat_room_set_perm_mode", json!({"roomId":room_id,"mode":mode})).await
+}
+
+#[tauri::command]
+pub async fn side_chat_room_forget_allow(webview: tauri::Webview, room_id: String, kind: String) -> Result<Value, String> {
+    room_caller(&webview)?;
+    check_room_perm(client::negotiated_protocol())?;
+    call(Grade::Write, "side_chat_room_forget_allow", json!({"roomId":room_id,"kind":kind})).await
+}
+
 #[tauri::command]
 pub async fn side_chat_room_list(webview: tauri::Webview) -> Result<Value, String> {
     room_caller(&webview)?;
@@ -416,13 +456,26 @@ pub async fn side_chat_room_create(
     })).await
 }
 
+fn check_local_summary(protocol: Option<u32>, enabled: Option<bool>) -> Result<(), String> {
+    if enabled.is_some() && protocol.is_some_and(|p| p < super::ipc::frame::SIDE_CHAT_LOCAL_TILES_PROTOCOL) {
+        return Err(with_reason(SERVER_OUTDATED, tr!(
+            ko: "로컬 타일 자동 요약을 설정하려면 설정에서 세션 서버를 다시 시작하세요. 열린 셸 세션이 닫힙니다.",
+            en: "Restart the session server in Settings to configure local tile summaries. Open shell sessions will close."
+        )));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn side_chat_room_update(
     webview: tauri::Webview, room_id: String, persona_ids: Option<Vec<String>>, title: Option<String>, auto_discuss: Option<Value>,
+    auto_summarize_local: Option<bool>,
 ) -> Result<Value, String> {
     room_caller(&webview)?;
+    check_local_summary(client::negotiated_protocol(), auto_summarize_local)?;
     call(Grade::Write, "side_chat_room_update", json!({
-        "roomId": room_id, "personaIds": persona_ids, "title": title, "autoDiscuss": auto_discuss
+        "roomId": room_id, "personaIds": persona_ids, "title": title, "autoDiscuss": auto_discuss,
+        "autoSummarizeLocal": auto_summarize_local
     })).await
 }
 
@@ -456,21 +509,21 @@ pub async fn side_chat_room_link_tiles(
 
 #[tauri::command]
 pub async fn side_chat_room_set_tile_summary(
-    webview: tauri::Webview, room_id: String, tile_id: String, kind: String, enabled: bool,
+    webview: tauri::Webview, room_id: String, tile_id: String, kind: String, enabled: bool, name: Option<String>,
 ) -> Result<Value, String> {
     room_caller(&webview)?;
     call(Grade::Write, "side_chat_room_set_tile_summary", json!({
-        "roomId": room_id, "tileId": tile_id, "kind": kind, "enabled": enabled
+        "roomId": room_id, "tileId": tile_id, "kind": kind, "enabled": enabled, "name": name
     })).await
 }
 
 #[tauri::command]
 pub async fn side_chat_room_set_tile_delegation(
-    webview: tauri::Webview, room_id: String, tile_id: String, kind: String, enabled: bool,
+    webview: tauri::Webview, room_id: String, tile_id: String, kind: String, enabled: bool, name: Option<String>,
 ) -> Result<Value, String> {
     room_caller(&webview)?;
     call(Grade::Write, "side_chat_room_set_tile_delegation", json!({
-        "roomId": room_id, "tileId": tile_id, "kind": kind, "enabled": enabled
+        "roomId": room_id, "tileId": tile_id, "kind": kind, "enabled": enabled, "name": name
     })).await
 }
 
@@ -555,6 +608,22 @@ pub(crate) fn forget_window(label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_permissions_need_protocol_64() {
+        assert!(check_room_perm(Some(63)).unwrap_err().contains(SERVER_OUTDATED));
+        assert!(check_room_perm(Some(64)).is_ok());
+    }
+
+    #[test]
+    fn local_summary_patch_needs_protocol_63() {
+        for flag in [true, false] {
+            assert!(check_local_summary(Some(62), Some(flag)).unwrap_err().contains(SERVER_OUTDATED));
+            assert!(check_local_summary(Some(63), Some(flag)).is_ok());
+        }
+        assert!(check_local_summary(Some(62), None).is_ok());
+        assert!(check_local_summary(None, Some(true)).is_ok());
+    }
 
     fn ev(windows: &[&str]) -> Value {
         json!({ "windows": windows, "chat": "c1", "epoch": 1, "seq": 3, "ev": { "t": "text", "item": null, "text": "본문" } })
@@ -697,6 +766,10 @@ mod tests {
             ("side_chat_seen", "Grade::Write"),
             ("side_chat_set_perm_mode", "Grade::Write"),
             ("side_chat_forget_allow", "Grade::Write"),
+            ("side_chat_default_perm_get", "Grade::Read"),
+            ("side_chat_default_perm_set", "Grade::Write"),
+            ("side_chat_room_set_perm_mode", "Grade::Write"),
+            ("side_chat_room_forget_allow", "Grade::Write"),
             ("side_chat_compact", "Grade::Write"),
             ("side_chat_set_tier", "Grade::Write"),
             ("side_chat_mcp_status", "Grade::Write"),

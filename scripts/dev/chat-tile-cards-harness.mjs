@@ -9,7 +9,7 @@
 // CB(번호 배지 B2): 평소 안 보임 · Ctrl 0.15초 뒤 보임 · 밀림 0 · 잘림 없음 · 떼면/blur/포커스 나감이면 사라짐 · 빠른 Ctrl+C 는 한 번도 안 보임 ·
 // 안 보일 때 Ctrl+2 그대로 · 타일 밖 포커스면 안 뜸 · 권한 · 질문 · 계획 × 어두운 · 밝은 테마 그림(cb-*.png).
 // LS(마지막 고르기 — 스텁 `chat_tile_last` 는 기본 빈 표): 새 Claude 타일 = 기억한 모델 · 강도 · auto · 새 Codex 타일 = Full Access · 협업 모드는 싣지 않음.
-// AM(띄우기 전 Auto): 띄우기 전 메뉴 넷 · 고르면 set_perm_mode{auto} · CLI 가 auto 없이 알리면 칩 Manual · 메뉴 셋 · `localStorage` 에 기억 없음.
+// AM(띄우기 전 Auto): 띄우기 전 메뉴 넷 · 고르면 set_perm_mode{auto} · CLI 가 auto 없이 알리면 칩 Ask · 메뉴 셋 · `localStorage` 에 기억 없음.
 //
 //   node scripts/dev/run-harness.mjs chat-tile-cards-harness.mjs <outdir> --size 1280x860
 import {
@@ -34,7 +34,7 @@ const doneText = (id) => ev(`document.querySelector('${L} [data-chat-tile-perm="
 // ㉛ E1 Claude — 스냅숏 cliMode 가 칩 글자 · 메뉴는 고를 수 있는 셋 · 고르면 set_perm_mode{chat, epoch, mode} 그대로
 spec = await openChatTile("claude", { permMode: null, cliMode: { mode: "default", choices: CLAUDE3 } });
 const CE = spec.chat.chatId;
-check("㉛ E1 칩 = CLI 가 알린 모드(Manual · 중성 면)", await modeChip(), { mode: "default", foreign: "false", text: "Manual", accent: false, disabled: false });
+check("㉛ E1 칩 = CLI 가 알린 모드(Ask · 중성 면)", await modeChip(), { mode: "default", foreign: "false", text: "Ask", accent: false, disabled: false });
 check("㉛ E1 칩은 [+] 오른쪽 · 입력 칸 아랫줄 왼쪽", await ev(`(() => { const p = document.querySelector('${L} [data-chat-tile-plus]').getBoundingClientRect(); const c = document.querySelector('${L} [data-chat-tile-mode-chip]').getBoundingClientRect(); return c.left >= p.right && Math.abs((c.top + c.bottom) / 2 - (p.top + p.bottom) / 2) < 3; })()`), true);
 check("㉛ E1 메뉴가 열린다", await openModeMenu(), true);
 check("㉛ E1 메뉴 줄 = 셋(auto · bypass · 묻지 않기 없음) · 지금 것 체크", [await menuRows(), await ev(`document.querySelector('[data-chat-tile-mode-menu] [aria-checked="true"]')?.dataset.chatTileMode ?? null`),
@@ -46,12 +46,12 @@ c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode="acceptEdits"]')`);
 await sleep(300);
 let modeCalls = await callsOf("chat_tile_set_perm_mode", c0);
-check("㉛ E1 [Accept edits] = chat_tile_set_perm_mode — 열쇠 정확히 chat · epoch · mode", modeCalls.map((a) => [keysOf(a), a.chat === CE, typeof a.epoch, a.mode]), [[["chat", "epoch", "mode"], true, "number", "acceptEdits"]]);
+check("㉛ E1 [Edits] = chat_tile_set_perm_mode — 열쇠 정확히 chat · epoch · mode", modeCalls.map((a) => [keysOf(a), a.chat === CE, typeof a.epoch, a.mode]), [[["chat", "epoch", "mode"], true, "number", "acceptEdits"]]);
 check("㉛ E1 고른 뒤 메뉴 닫힘 · 입력 칸에 포커스(BODY 로 잃지 않는다)", [await ev(`!document.querySelector('[data-chat-tile-mode-menu]')`), await ev(`document.activeElement?.hasAttribute('data-flip-input') ?? false`)], [true, true]);
 await emit({ t: "cliMode", mode: "acceptEdits", choices: CLAUDE3, chosen: "acceptEdits" }, CE);
 await sleep(300);
 spec = await chatSpec();
-check("㉛ E1 사건 cliMode → 칩 Accept edits(강조 면) · 메인 PC 명세 permMode", [await modeChip(), spec.chat.permMode], [{ mode: "acceptEdits", foreign: "false", text: "Accept edits", accent: true, disabled: false }, "acceptEdits"]);
+check("㉛ E1 사건 cliMode → 칩 Edits(강조 면) · 메인 PC 명세 permMode", [await modeChip(), spec.chat.permMode], [{ mode: "acceptEdits", foreign: "false", text: "Edits", accent: true, disabled: false }, "acceptEdits"]);
 await shot("e1-mode-chip-accept.png");
 
 // ㉜ E2 CLI 가 auto 를 알리면 넷째 줄
@@ -520,8 +520,8 @@ await sleep(500);
 spec = await openChatTile("codex", { permMode: null, cliMode: { mode: "readOnly", choices: CODEX_PERMS }, cliCollab: { mode: "default", choices: COLLAB } });
 const CX = spec.chat.chatId;
 const NEXT = "다음 메시지부터 적용됩니다";
-const cxChipOf = (collab, perm, text, warm, hint) => ({ mode: collab === "plan" ? "plan" : perm, collab, perm, foreign: "false", text, title: `${collab === "plan" ? "Plan" : "Default"} · ${({ auto: "Ask for approval", autoReview: "Approve for me", fullAccess: "Full Access", readOnly: "Read Only" })[perm]} · ${NEXT}`,
-  aria: `작업 모드 ${collab === "plan" ? "Plan" : "Default"}, 실행 권한 ${({ auto: "Ask for approval", autoReview: "Approve for me", fullAccess: "Full Access", readOnly: "Read Only" })[perm]} — 바꾸기`, warm, hint, disabled: false });
+const cxChipOf = (collab, perm, text, warm, hint) => ({ mode: collab === "plan" ? "plan" : perm, collab, perm, foreign: "false", text, title: `${collab === "plan" ? "Plan" : "Default"} · ${({ auto: "Ask", autoReview: "Auto", fullAccess: "Full Access", readOnly: "Read Only" })[perm]} · ${NEXT}`,
+  aria: `작업 모드 ${collab === "plan" ? "Plan" : "Default"}, 실행 권한 ${({ auto: "Ask", autoReview: "Auto", fullAccess: "Full Access", readOnly: "Read Only" })[perm]} — 바꾸기`, warm, hint, disabled: false });
 check("㊵ E4 Codex 칩 = Read Only · 말풍선 · aria 에 두 축", await codexChip(), cxChipOf("default", "readOnly", "Read Only", false, false));
 check("㊵ E4 Codex 칩은 하나 · Claude 칩 없음", await ev(`document.querySelectorAll('${L} [data-chat-tile-mode-chip]').length === 1 && !!document.querySelector('${L} [data-chat-tile-codex-chip]')`), true);
 await openModeMenu();
@@ -532,13 +532,13 @@ check("㊵ E4 Codex 풍선 — dialog · 작업 모드 둘(Default 고름) · �
   await ev(`[...document.querySelectorAll('[data-chat-tile-codex-menu] [data-chat-tile-mode] .cxm-word')].map((w) => w.textContent.trim()).join(' · ')`),
   await evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-codex-menu] [data-chat-tile-mode] .cxm-desc')].map((d) => d.textContent.replace(/\\s+/g, ' ').trim()))`),
   await ev(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode][aria-checked="true"]')?.dataset.chatTileMode ?? null`)],
-  ["dialog", [["default", "true", null], ["plan", "false", null]], CODEX_PERMS, "Ask for approval · Approve for me · Full Access · Read Only",
+  ["dialog", [["default", "true", null], ["plan", "false", null]], CODEX_PERMS, "Ask · Auto · Full Access · Read Only",
     ["폴더 밖 쓰기 · 네트워크 · 위험한 명령은 실행 전에 묻습니다", "승인이 필요한 요청은 자동 검토가 대신 판단합니다", "묻지 않고 폴더 밖 · 네트워크까지 실행합니다", "읽기 · 조회만 하고, 변경은 승인을 요청합니다"], "readOnly"]);
 await shot("e4-mode-menu-codex.png");
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode="auto"]')`);
 await sleep(300);
-check("㊵ E4 [Ask for approval] = set_perm_mode{mode:auto} 만 · 풍선 그대로", [(await callsOf("chat_tile_set_perm_mode", c0)).map((a) => [keysOf(a), a.chat === CX, a.mode]), (await callsOf(COLLAB_CMD, c0)).length, await ev(`!!document.querySelector('[data-chat-tile-codex-menu]')`)],
+check("㊵ E4 [Ask] = set_perm_mode{mode:auto} 만 · 풍선 그대로", [(await callsOf("chat_tile_set_perm_mode", c0)).map((a) => [keysOf(a), a.chat === CX, a.mode]), (await callsOf(COLLAB_CMD, c0)).length, await ev(`!!document.querySelector('[data-chat-tile-codex-menu]')`)],
   [[[["chat", "epoch", "mode"], true, "auto"]], 0, true]);
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-collab="plan"]')`);
@@ -547,6 +547,9 @@ check("㊵ E4 [Plan] = set_collab_mode{mode:plan} 만 · 권한은 그대로 · 
   [[[["chat", "epoch", "mode"], true, "plan"]], 0, true]);
 c0 = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode="fullAccess"]')`);
+await waitFor(`!!document.querySelector('[data-confirm-dialog] [data-confirm-choice="Ok"]')`, 2000);
+check("㊵ E4 위험 확인 전에는 권한을 바꾸지 않는다", (await callsOf("chat_tile_set_perm_mode", c0)).length, 0);
+await clickAt(`document.querySelector('[data-confirm-dialog] [data-confirm-choice="Ok"]')`);
 await sleep(300);
 check("㊵ E4 이어서 [Full Access] = set_perm_mode{mode:fullAccess}", (await callsOf("chat_tile_set_perm_mode", c0)).map((a) => a.mode), ["fullAccess"]);
 await emit({ t: "cliCollab", mode: "plan", choices: COLLAB, chosen: "plan" }, CX);
@@ -554,9 +557,7 @@ await emit({ t: "cliMode", mode: "fullAccess", choices: CODEX_PERMS, chosen: "fu
 await sleep(300);
 check("㊵ E4 Plan + Full Access → 칩 글은 Plan · 테두리 표지 · 말풍선 · aria 에 Full Access", await codexChip(), cxChipOf("plan", "fullAccess", "Plan", false, true));
 await shot("e4-codex-plan-full.png");
-await key("Escape");
-await sleep(200);
-check("㊵ E4 Esc → 풍선 닫힘 · 칩에 포커스", [await ev(`!document.querySelector('[data-chat-tile-codex-menu]')`), await ev(`document.activeElement?.hasAttribute('data-chat-tile-codex-chip') ?? false`)], [true, true]);
+check("㊵ E4 확인 뒤 풍선 닫힘 · 칩에 포커스", [await ev(`!document.querySelector('[data-chat-tile-codex-menu]')`), await ev(`document.activeElement?.hasAttribute('data-chat-tile-codex-chip') ?? false`)], [true, true]);
 await emit({ t: "cliCollab", mode: "default", choices: COLLAB, chosen: "default" }, CX);
 await sleep(300);
 check("㊵ E4 Default + Full Access → 칩 Full Access(채운 강조 면)", await codexChip(), cxChipOf("default", "fullAccess", "Full Access", true, false));
@@ -888,7 +889,7 @@ check("AM2 [Auto] = chat_tile_set_perm_mode{mode:auto} · 칩 Auto",
 await emit({ t: "cliMode", mode: "default", choices: CLAUDE3, chosen: "default" }, AM);
 await sleep(300);
 await openModeMenu();
-check("AM3 CLI 가 auto 없이 알림 → 칩 Manual · 메뉴 셋", [(await modeChip()).text, await menuRows()], ["Manual", CLAUDE3]);
+check("AM3 CLI 가 auto 없이 알림 → 칩 Ask · 메뉴 셋", [(await modeChip()).text, await menuRows()], ["Ask", CLAUDE3]);
 await key("Escape");
 check("AM4 localStorage 에 autoSeen 열쇠 없음", await storageKeys(), []);
 await ev(`(async () => { const w = await ${W}; w.closePaneIn(${JSON.stringify(spec.tab)}, ${JSON.stringify(spec.id)}); })()`);

@@ -61,23 +61,23 @@ await shot("ag1-album-slash.png");
 await setField("");
 await key("Escape");
 
-// AG2 모드 칩 — 띄우기 전 "CLI 설정" → 알린 뒤 Manual · 메뉴 넷(Claude 와 같은 낱말) · Manual 설명은 신뢰 폴더를 말한다
+// AG2 모드 칩 — 띄우기 전 "CLI 설정" → 알린 뒤 Ask · 메뉴 넷(Claude 와 같은 낱말) · Ask 설명은 신뢰 폴더를 말한다
 check("AG2 띄우기 전 칩", (await modeChip())?.mode, "unknown");
 await emit(READY_A, C);
 await emit({ t: "cliMode", mode: AMODE.mode, choices: AMODE.choices, chosen: null }, C);
 await emit(CLI_DEFAULT_A, C);
 await sleep(400);
-check("AG2 알린 뒤 칩 — Manual · 강조 아님", [(await modeChip())?.mode, (await modeChip())?.text, (await modeChip())?.accent], ["default", "Manual", false]);
+check("AG2 알린 뒤 칩 — Ask · 강조 아님", [(await modeChip())?.mode, (await modeChip())?.text, (await modeChip())?.accent], ["default", "Ask", false]);
 check("AG2 메뉴 열림", await openModeMenu(), true);
 const rows = await evj(`JSON.stringify([...document.querySelectorAll('[data-chat-tile-mode-menu] [data-chat-tile-mode]')].map((b) => [b.dataset.chatTileMode, b.querySelector('.cmm-desc')?.textContent.trim() ?? '']))`);
 check("AG2 메뉴 줄 — 넷 · 차례 · 설명이 있다(키 글자가 아니다)",
   [rows.map((r) => r[0]), rows.every((r) => r[1] !== "" && !r[1].startsWith("pane."))], [["default", "acceptEdits", "auto", "plan"], true]);
-check("AG2 Manual 설명 — agy 가 신뢰한 폴더", /신뢰/.test(rows[0]?.[1] ?? ""), true);
+check("AG2 Ask 설명 — agy 가 신뢰한 폴더", /신뢰/.test(rows[0]?.[1] ?? ""), true);
 await shot("ag2-mode-menu.png");
 const fromM = await callCount();
 await clickAt(`document.querySelector('[data-chat-tile-mode-menu] [data-chat-tile-mode="acceptEdits"]')`);
 await sleep(400);
-check("AG2 Accept edits 고르기 → set_perm_mode(Claude 와 같은 id)", (await callsOf("chat_tile_set_perm_mode", fromM)).map((a) => a.mode), ["acceptEdits"]);
+check("AG2 Edits 고르기 → set_perm_mode(Claude 와 같은 id)", (await callsOf("chat_tile_set_perm_mode", fromM)).map((a) => a.mode), ["acceptEdits"]);
 
 // AG3 모델 메뉴 — 서버가 알린 밑 이름 · 표시 이름은 id 에서 · CLI 줄은 셋
 await clickAt(`document.querySelector('${L} [data-chat-model-chip]')`);

@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 62, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 64, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,8 +227,10 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 62);
+    assert_eq!(frame::PROTOCOL_MAX, 64);
+    assert_eq!(frame::SIDE_CHAT_ROOM_PERM_PROTOCOL, 64);
     assert_eq!(frame::SIDE_CHAT_ASSISTANT_PROTOCOL, 62);
+    assert_eq!(frame::SIDE_CHAT_LOCAL_TILES_PROTOCOL, 63);
     assert_eq!(frame::ALBUM_BOARD_PROTOCOL, 61);
     assert!(frame::check_grade("orchestration_board_post", Grade::Write).is_ok());
     assert!(frame::check_grade("orchestration_board_post", Grade::Approve).is_err());
@@ -955,7 +957,7 @@ pub(in crate::server) mod live {
         assert_eq!(probe["state"], "detached", "release_unclaimed 를 걷었다 — 살아 있다: {probe}");
         let rows = ok_body(call(&mut b, 44, Grade::Read, "sessions_detached", json!({})).await);
         assert!(rows.as_array().unwrap().iter().any(|r| r["stream"] == stream.as_str() && r["unclaimed"] == true));
-        // 로컬 "AI 읽기 허용" 은 세션 메타 — probe 가 돌려준다(GUI 재시작 뒤 되살리기).
+        // 구판의 session_ai_read 와 probe.aiRead 도 계속 지원한다.
         assert_eq!(ok_body(call(&mut b, 45, Grade::Write, "session_ai_read", json!({ "stream": stream, "on": true })).await), true);
         assert_eq!(ok_body(call(&mut b, 46, Grade::Read, "probe", json!({ "stream": stream })).await)["aiRead"], true);
 
@@ -1396,13 +1398,13 @@ pub(in crate::server) mod live {
             call_skip(&mut a, 6, Grade::Write, "open", json!({ "stream": plain, "window": "main", "spec": spec2, "signal": true })).await,
         );
         assert_eq!(ok_body(call_skip(&mut a, 7, Grade::Read, "mcp_tile_token", json!({ "stream": plain })).await)["token"], Value::Null);
-        // ③-2 (2026-11-18) AI 타일도 AI 읽기 허용은 사람이 켠 대로다 — 켬을 보내면 세션 메타가 켜지고(probe `aiRead`), 평범한 셸도 같다.
+        // 구판의 끄기 요청은 받아도 로컬 AI 터미널과 셸은 항상 읽을 수 있다.
         for (i, s) in [&stream, &plain].into_iter().enumerate() {
-            ok_body(call_skip(&mut a, 20 + i as u64, Grade::Write, "session_ai_read", json!({ "stream": s, "on": true })).await);
+            ok_body(call_skip(&mut a, 20 + i as u64, Grade::Write, "session_ai_read", json!({ "stream": s, "on": false })).await);
         }
         assert_eq!(ok_body(call_skip(&mut a, 22, Grade::Read, "probe", json!({ "stream": stream })).await)["aiRead"], true);
         assert_eq!(ok_body(call_skip(&mut a, 23, Grade::Read, "probe", json!({ "stream": plain })).await)["aiRead"], true);
-        // ③-3 (2026-10-26) 감싸개가 있는 로컬 셸 타일(`mcp` · `ai:false` — 서버는 `ai` 를 버린다)도 제 토큰을 받고, AI 읽기 허용은 사람이 켠 대로.
+        // ③-3 (2026-10-26) 감싸개가 있는 로컬 셸 타일(`mcp` · `ai:false` — 서버는 `ai` 를 버린다)도 제 토큰을 받는다.
         let spec3 = json!({ "cols": 80, "rows": 24, "shellId": "cmd", "integration": null, "env": [], "cwd": null });
         let opened3 = ok_body(
             call_skip(&mut a, 30, Grade::Write, "open", json!({ "stream": shell, "window": "main", "spec": spec3, "signal": true, "mcp": true, "ai": false }))
@@ -1822,19 +1824,22 @@ pub(in crate::server) mod live {
         let row = list.as_array().unwrap().iter().find(|r| r["id"] == stream.as_str()).expect("목록에 그 세션").clone();
         assert_eq!((row["attached"].as_bool(), row["state"].as_str(), row["stale"].as_bool()), (Some(true), Some("attached"), Some(false)));
         assert!(row["sessionEpoch"].as_u64().unwrap() >= 1);
+        let back = mcp_tool(port, &token, "get_scrollback", json!({ "session": stream })).await;
+        assert_eq!(back["lines"], json!(["ss3c-line-1", "ss3c-line-2"]));
         let console = ok_body(call_skip(&mut a, 7, Grade::Read, "console_sessions", json!({})).await);
         assert!(console.as_array().unwrap().iter().any(|r| r["id"] == stream.as_str()), "관제판도 같은 목록");
         drop(a); // GUI kill
 
-        // ── ③ GUI 없이도 같은 포트·토큰으로 읽힌다 — 떨어진 세션의 거울은 남고 stale ──
+        // ── ③ GUI 없이도 같은 포트·토큰으로 읽힌다 — 로컬 세션은 서버 거울이 이어 받아 stale 이 거짓 ──
         tokio::time::sleep(Duration::from_millis(300)).await;
         let list = mcp_tool(port, &token, "list_sessions", json!({})).await;
         let row = list.as_array().unwrap().iter().find(|r| r["id"] == stream.as_str()).expect("GUI 가 죽어도 거울은 남는다").clone();
-        assert_eq!((row["attached"].as_bool(), row["state"].as_str(), row["stale"].as_bool()), (Some(false), Some("detached"), Some(true)));
+        assert_eq!((row["attached"].as_bool(), row["state"].as_str(), row["stale"].as_bool()), (Some(false), Some("detached"), Some(false)));
         let snap = mcp_tool(port, &token, "get_session_snapshot", json!({ "session": stream })).await;
-        assert_eq!((snap["status"].as_str(), snap["scrollbackLines"].as_u64()), (Some("ok"), Some(2)), "{snap}");
+        assert_eq!(snap["status"].as_str(), Some("ok"), "{snap}");
+        assert!(snap["scrollbackLines"].as_u64().unwrap_or(0) >= 1, "{snap}");
         let back = mcp_tool(port, &token, "get_scrollback", json!({ "session": stream })).await;
-        assert_eq!(back["lines"], json!(["ss3c-line-1", "ss3c-line-2"]));
+        assert!(!back["lines"].as_array().unwrap().is_empty(), "{back}");
 
         // ── ④ 작업안 — 승인 등급 · 서버 재검사 · 실행 · 결과 ──
         let (mut b, _) = connect_retry(&pipe).await;
@@ -2484,7 +2489,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 62);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 64);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

@@ -70,14 +70,14 @@ describe("승인 카드 표시 판정", () => {
 
 describe("모드 칩 낱말 — 그 CLI 의 원어", () => {
   it("Claude 셋 · Codex 둘(edits · auto 는 같은 낱말)", () => {
-    expect(modeChoices("claude").map((m) => modeWord("claude", m))).toEqual(["Manual", "Accept edits", "Auto"]);
-    expect(modeChoices("codex").map((m) => modeWord("codex", m))).toEqual(["Ask for approval", "Approve for me"]);
-    expect(modeWord("codex", "auto")).toBe("Approve for me");
+    expect(modeChoices("claude").map((m) => modeWord("claude", m))).toEqual(["Ask", "Edits", "Auto"]);
+    expect(modeChoices("codex").map((m) => modeWord("codex", m))).toEqual(["Ask", "Auto"]);
+    expect(modeWord("codex", "auto")).toBe("Auto");
     expect(modeChecked("codex", "auto", "edits")).toBe(true);
     expect(modeChecked("claude", "auto", "edits")).toBe(false);
   });
   it("agy 는 채팅 타일 칩과 같은 낱말 셋", () => {
-    expect(modeChoices("agy").map((m) => modeWord("agy", m))).toEqual(["Manual", "Accept edits", "Auto"]);
+    expect(modeChoices("agy").map((m) => modeWord("agy", m))).toEqual(["Ask", "Edits", "Auto"]);
   });
   it("조정자 칩과 돌아온 채팅 타일 칩이 같은 모드면 같은 낱말", () => {
     expect(modeWord("claude", "ask")).toBe(cliModeWord("default"));

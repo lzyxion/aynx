@@ -6,10 +6,10 @@
 //! - 창이 다시 붙어도 서버가 쓴 블록 · 마지막 명령은 남는다 — `context::update` 의 모르는 값 무시 · `push_block` 의 번호 밀기 ·
 //!   `src/lib/context.ts` 의 `shouldReportMirror` 가 함께 지킨다.
 //!
-//! **권한은 넓어지지 않는다**: 쓰기 문지기는 거울 항목의 `opted_in`(서버는 바꾸지 않는다) **그리고** 로컬 타일이면 세션 코어의 "AI 읽기 허용"이다.
-//! 읽기 문지기는 그대로 `context::ai_readable`. 항목이 없으면(창이 한 번도 보고하지 않았다) 쓰지 않는다.
+//! 로컬과 SSH 모두 계속 따라간다. 거울 항목이 없거나 SSH 쓰기가 꺼져 있으면 context 가 갱신을 무시한다.
+//! 읽을 때는 `context::ai_readable` 이 SSH 호스트 권한을 확인한다.
 //!
-//! **잠금 순서**: 해석기 → (세션 코어 — 읽기 허용 한 번, 곧바로 놓음) → 컨텍스트. 슬롯 잠금 안에서는 원자 값만 만진다
+//! **잠금 순서**: 해석기 → 컨텍스트. 슬롯 잠금 안에서는 원자 값만 만진다
 //! ([`Tap::on_attach`] · [`Tap::on_detach`]). 등록표는 잎 잠금이다.
 
 pub(crate) mod vt;
@@ -26,7 +26,7 @@ use crate::session_core::Kind;
 const PEN_WINDOW: u8 = 0;
 const PEN_SERVER: u8 = 1;
 
-/// SSH 는 늘 참이다 — 호스트 권한은 읽을 때 본다.
+/// 로컬과 SSH 모두 거울 쓰기 여부는 context 가 정한다.
 type Allow = fn(&str) -> bool;
 
 pub(crate) struct Tap {
@@ -39,10 +39,6 @@ pub(crate) struct Tap {
     allow: Allow,
 }
 
-fn local_ai_read(stream: &str) -> bool {
-    crate::session_core::core().ai_read_of(stream)
-}
-
 fn always(_: &str) -> bool {
     true
 }
@@ -50,8 +46,7 @@ fn always(_: &str) -> bool {
 impl Tap {
     pub(crate) fn new(stream: &str, kind: Kind, cols: u16, rows: u16, store: Option<Store>) -> Arc<Tap> {
         let allow: Allow = match kind {
-            Kind::Local => local_ai_read,
-            Kind::Ssh => always,
+            Kind::Local | Kind::Ssh => always,
         };
         Tap::with_allow(stream, cols, rows, store, allow)
     }
@@ -157,7 +152,7 @@ pub(crate) fn install(slot: &crate::output::OutputSlot, stream: &str, kind: Kind
     crate::output::set_tap(slot, tap);
 }
 
-/// 펜을 쥐었어도 쓰기 문지기가 닫혀 있으면 잇지 않는 것이다. 등록표 잠금을 먼저 놓고 본다 — 로컬 문지기는 세션 코어를 잠깐 잡는다.
+/// 등록표 잠금을 먼저 놓고 서버가 갱신 중인지 본다.
 pub(crate) fn server_pen(stream: &str) -> bool {
     let tap = taps().get(stream).and_then(Weak::upgrade);
     tap.is_some_and(|t| t.server_pen() && (t.allow)(&t.stream))

@@ -6,7 +6,6 @@ import { initializeWorkspaceWindow } from "$lib/app/tabs.svelte.js";
 import { invoke, isRemote } from "../ipc";
 import { tick } from "svelte";
 import { toast } from "$lib/toast.svelte.js";
-import { isShared, setShared } from "$lib/ai.svelte.js";
 import { showNotice } from "$lib/app/notice";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { paneMarkerDistances } from "$lib/shell-integration";
@@ -95,7 +94,7 @@ function adoptTitles(paneId: string, s: PaneTitleSignals): void {
 }
 
 function restore(payload: TearPayload): TabSpec {
-  return restoreTab(payload, setShared, adoptAgentLink, adoptTitles, holdDocDraft);
+  return restoreTab(payload, adoptAgentLink, adoptTitles, holdDocDraft);
 }
 
 // ── 저장 안 한 문서는 초안을 싣고 창을 넘는다 ──
@@ -194,8 +193,6 @@ export function startTear(tabId: string): number | null {
     snap,
     listPanes(snap.root),
     (paneId) => sessionOf(paneId),
-    // 안 실으면 뜯어낸 타일의 AI 공유 옵트인이 말없이 꺼진다
-    (paneId) => isShared(paneId),
     // 안 실으면 새 창에서 `#` 검색의 점프와 실패 거터 표시가 죽는다
     (paneId) => paneMarkerDistances(paneId),
     agentLinkOf,
@@ -231,7 +228,6 @@ export function startPaneTear(paneId: string): number | null {
     incoming,
     snap,
     (id) => sessionOf(id),
-    (id) => isShared(id),
     (id) => paneMarkerDistances(id),
     agentLinkOf,
     titlesOf,

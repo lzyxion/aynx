@@ -18,7 +18,6 @@ export interface DetachedSession {
   shell: string | null;
   alias: string | null;
   tmux: string | null;
-  aiRead: boolean;
   /** 그 창의 복원이 끝났는데 데려가지 않았다 */
   unclaimed: boolean;
   /** 쿼리 타일(`db`)의 연결 id(`db-connections.json`) */
@@ -53,7 +52,6 @@ export function parseDetached(raw: unknown): DetachedSession[] {
       shell: str(o.shell),
       alias: str(o.alias),
       tmux: str(o.tmux),
-      aiRead: o.aiRead === true,
       unclaimed: o.unclaimed === true,
       conn: str(o.conn),
       inTx: o.inTx === true,

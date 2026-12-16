@@ -24,7 +24,6 @@ function row(over: Partial<DetachedSession> = {}): DetachedSession {
     shell: "pwsh",
     alias: null,
     tmux: null,
-    aiRead: false,
     unclaimed: true,
     conn: null,
     inTx: false,

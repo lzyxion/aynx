@@ -8,7 +8,7 @@
    * - stdin 에 닿는 것은 사람이 친 글 · 사람이 누른 카드 결정 · [중지] · 모델/강도/권한 모드 고르기뿐이다 — 이 면은 글을 짓지 않는다.
    *   카드 결정에는 결정 낱말과 사람이 친 글 · 고른 답만 싣는다(늘 허용의 제안 · 규칙 · 모드는 서버 어댑터가 고른다).
    * - 모드 칩은 CLI 가 알린 모드를 보인다 — 칩 밖 모드(사용자 설정의 bypass 등)는 표지일 뿐 고르는 줄이 없다.
-   *   Codex 는 칩 하나 · 풍선 하나에 두 축(작업 모드 · 실행 권한)이고 풍선은 고른 뒤에도 열려 있다(`ChatTileCodexMenu`).
+   *   Codex는 작업 모드와 권한을 이어서 고른다. Full Access만 풍선을 닫고 위험을 확인한다.
    * - 턴 중 · 카드 대기 중에도 입력 칸은 남는다. 판 46 서버에서 글이나 첨부를 끼워 넣을 수 있으면 [중지]가 보내기로 바뀐다.
    *   턴 중 `/` 글과 옛 서버의 끼워 넣기는 막는다. 입력 칸의 글은 카드 답이 되지 않는다.
    *   끼워 넣은 글은 읽힐 때까지 대화 끝의 흐린 말풍선이다(서버가 쥔 글만 [취소]) · 빠진 글(CLI 끝 · 넘기지 못함)은 입력 칸으로 돌아온다.
@@ -186,6 +186,7 @@
   import { compactAfterOf, shownCompactTraces } from "$lib/chat/compact-traces";
   import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, listedTitleOf, withLocals, withPartials, withPlans, withToolIds, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
   import { CLI_MODE_WORD } from "$lib/chat-tile/chat-tile-mode";
+  import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
   import { attachChatTileFiles } from "$lib/app/chat-tile-attach";  import type { SentPic } from "$lib/pane/composer-attachments";
   import {
     clearComposerAttachments,
@@ -773,12 +774,17 @@
     );
   }
 
-  /** Codex — 고른 축만 바꾸고 풍선은 그대로(다른 축을 이어서) */
+  /** Codex — 고른 축만 바꾼다. Full Access 확인 중에는 타일이 바뀔 수 있다. */
   function pickCodexPerm(mode: string): void {
     runOnMenu(
       () => (!modeBusy && mode !== codexView.perm.current && codexView.perm.choices.includes(mode) ? { tg: target, mode } : null),
-      () => {},
-      (x) => void setChatTilePermMode(x.tg, x.mode),
+      () => { if (mode === "fullAccess") closeMode(true); },
+      async (x) => {
+        if (x.mode === "fullAccess" && !await askConfirm(t("pane.chatTile.codex.fullRisk"), {
+          kind: "warning", danger: true, okLabel: t("pane.chatTile.codex.fullConfirm"),
+        })) return;
+        if (target.chat === x.tg.chat && !modeBusy) void setChatTilePermMode(x.tg, x.mode);
+      },
     );
   }
 
@@ -1972,16 +1978,7 @@
 {/snippet}
 
 {#snippet meterEdge()}
-  <ChatTileContextMeter
-    view={ctxView}
-    speed={outputSpeed}
-    source={live?.context?.source ?? ""}
-    last={live?.lastCompaction ?? null}
-    busy={working}
-    open={ctxOpen}
-    touch={phone}
-    ontoggle={toggleCtx}
-  />
+  <ChatTileContextMeter view={ctxView} speed={outputSpeed} busy={working} open={ctxOpen} touch={phone} ontoggle={toggleCtx} />
 {/snippet}
 
 {#snippet slashNoteRow()}

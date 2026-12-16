@@ -32,7 +32,7 @@ const mcpPop = () =>
     const rows = [...p.querySelectorAll('[data-chat-tile-mcp-row]')];
     return JSON.stringify({ rows: rows.map((r) => r.dataset.chatTileMcpRow), states: rows.map((r) => r.querySelector('[data-chat-tile-mcp-state]')?.textContent.trim()),
       tools: rows.map((r) => r.querySelector('[data-chat-tile-mcp-tools]')?.textContent.trim() ?? null), tags: rows.map((r) => [...r.querySelectorAll('[data-chat-tile-mcp-tag]')].map((x) => x.textContent.trim()).join('+')),
-      login: rows.filter((r) => r.querySelector('[data-chat-tile-mcp-login]')).map((r) => r.dataset.chatTileMcpRow), asking: !!p.querySelector('[data-chat-tile-mcp-asking]'),
+      login: rows.filter((r) => (r.getAttribute('title') ?? '').includes('터미널 모양')).map((r) => r.dataset.chatTileMcpRow), asking: !!p.querySelector('[data-chat-tile-mcp-asking]'),
       askText: p.querySelector('[data-chat-tile-mcp-asking]')?.textContent.trim() ?? null, dim: p.querySelector('[data-chat-tile-mcp-dim]')?.textContent.trim() ?? null,
       error: p.querySelector('[data-chat-tile-mcp-error]')?.textContent.trim() ?? null, empty: !!p.querySelector('[data-chat-tile-mcp-empty]'), secret: p.textContent.includes('SECRET'),
       buttons: [...p.querySelectorAll('button')].map((b) => b.dataset.chatTileMcpRefresh !== undefined ? 'refresh' : b.textContent.trim()),

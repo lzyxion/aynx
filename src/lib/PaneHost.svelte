@@ -46,7 +46,7 @@
   import { AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
   import { DbAiMenuController, queryAiOf } from "$lib/pane/db-ai-menu.svelte.js";
   import { ForwardMenuController, type ForwardsCardView } from "$lib/pane/forward-menu.svelte.js";
-  import { paneAiReadable, paneAiStage } from "$lib/app/delegation.svelte.js";
+  import { paneAiStage } from "$lib/app/delegation.svelte.js";
   import { untrack } from "svelte";
   import { dropLabel } from "$lib/pane/drop-rules";
   import { delegateTileFocus, routeTileFocus } from "$lib/pane/focus";
@@ -619,7 +619,6 @@
           host={hostOf(item.pane)}
           active={item.focused || item.paneCount === 1}
           included={included(item.tab.id, item.pane.id)}
-          shared={isTerminalPane(item.pane) && paneAiReadable(item.pane)}
           aiStage={isTerminalPane(item.pane) ? paneAiStage(item.pane) : null}
           dbAi={item.pane.kind === "query" ? queryAiOf(item.pane) : null}
           aiMenuOpen={ai.aiMenu?.paneId === item.pane.id || dbm.at?.paneId === item.pane.id}

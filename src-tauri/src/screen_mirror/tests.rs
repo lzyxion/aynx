@@ -1,7 +1,6 @@
 //! 서버 해석기 시험 — OSC 133 표본 → 블록 · 스크롤백 · ANSI 제거 · 상한, 그리고 거울 펜(창 ↔ 서버) · 권한 문지기 · MCP 읽기.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -238,10 +237,6 @@ fn store_with(key: &str, kind: &str, opted_in: bool) -> crate::context::Store {
     store
 }
 
-static ALLOW: AtomicBool = AtomicBool::new(true);
-fn allow_flag(_: &str) -> bool {
-    ALLOW.load(Ordering::SeqCst)
-}
 
 fn entry(store: &crate::context::Store, key: &str) -> SessionContext {
     store.lock().unwrap().get(key).cloned().unwrap()
@@ -293,27 +288,19 @@ fn window_attached_front_owns_then_server_continues_after_detach() {
 }
 
 #[test]
-fn server_writes_respect_opt_in_and_local_ai_read() {
-    // 거울이 옵트아웃이면 쓰지 않는다(서버는 `opted_in` 을 바꾸지 않는다).
-    let key = "tap-gate-1";
-    let store = store_with(key, "local", false);
-    let tap = Tap::with_allow(key, 80, 24, Some(store.clone()), always);
-    tap.on_detach();
-    tap.feed(ps_command("dir", &["secret"], 0).as_bytes());
-    tap.flush();
-    let e = entry(&store, key);
-    assert!(e.history.is_empty() && e.scrollback.is_empty() && e.last.is_none());
-    // 로컬 타일의 읽기 허용(세션 코어)이 꺼져 있으면 거울이 옵트인이어도 쓰지 않는다.
-    let key = "tap-gate-2";
-    let store = store_with(key, "local", true);
-    let tap = Tap::with_allow(key, 80, 24, Some(store.clone()), allow_flag);
-    ALLOW.store(false, Ordering::SeqCst);
-    tap.on_detach();
-    tap.feed(ps_command("dir", &["secret"], 0).as_bytes());
-    tap.flush();
-    let e = entry(&store, key);
-    assert!(e.history.is_empty() && e.scrollback.is_empty());
-    ALLOW.store(true, Ordering::SeqCst);
+fn detached_writes_always_track_local_but_respect_ssh_opt_out() {
+    for (kind, label) in [(Kind::Local, "local"), (Kind::Ssh, "ssh")] {
+        let key = "tap-gate";
+        let store = store_with(key, label, false);
+        let tap = Tap::new(key, kind, 80, 24, Some(store.clone()));
+        tap.on_detach();
+        tap.feed(ps_command("dir", &["output"], 0).as_bytes());
+        tap.flush();
+        let e = entry(&store, key);
+        assert_eq!(e.history.is_empty(), kind == Kind::Ssh);
+        assert_eq!(e.scrollback.is_empty(), kind == Kind::Ssh);
+        assert_eq!(e.last.is_none(), kind == Kind::Ssh);
+    }
     // 항목이 없으면(창이 한 번도 보고하지 않았다) 만들지 않는다.
     let empty = crate::context::Store::default();
     let tap = Tap::with_allow("tap-gate-3", 80, 24, Some(empty.clone()), always);
@@ -323,11 +310,6 @@ fn server_writes_respect_opt_in_and_local_ai_read() {
     assert!(empty.lock().unwrap().is_empty());
 }
 
-#[test]
-fn local_ai_read_from_core_gates_real_taps() {
-    // 실제 로컬 문지기 — 코어에 세션이 없으면(끝났다 · 모른다) 거짓.
-    assert!(!local_ai_read("tap-core-unknown"));
-}
 
 #[test]
 fn front_block_ids_after_server_blocks_never_overwrite() {
@@ -388,11 +370,7 @@ fn front_block(id: i64, line: &str, at: i64) -> Value {
 }
 
 /// **트레이 → 다시 연 창**(2026-11-10 실기 재현). 창이 붙은 채 명령이 돌다 트레이로 가고(서버 펜), 그 동안 끝난 명령을 서버가 블록으로
-/// 쓴다. 다시 연 창의 새 페이지가 실제로 보내는 순서(붙기가 토글을 되살린 뒤의 첫 보고 → 모르는 상태의 갱신 → 그 뒤 첫 블록 번호 1)를
-/// 그대로 재생하면 서버 블록이 남고 새 블록은 그 뒤 번호로 붙는다 · `lastCommand` 도 지워지지 않는다.
-///
-/// 예전 시험(`front_block_ids_after_server_blocks_never_overwrite`)이 이 실기를 못 잡은 까닭: 블록만 `push_block` 으로 넣고 새 페이지의
-/// **마운트 보고**(그때는 토글이 아직 꺼진 `optedIn:false` — 서버가 이력 · 마지막 명령을 지우는 옵트아웃)와 첫 갱신을 재생하지 않았다.
+/// 쓴다. 새 페이지의 첫 보고와 갱신이 이력과 마지막 명령을 보존해야 한다.
 #[test]
 fn reopened_window_keeps_server_blocks_and_numbers_after_them() {
     let (tx, _rx) = tokio::sync::broadcast::channel(16);
@@ -416,8 +394,7 @@ fn reopened_window_keeps_server_blocks_and_numbers_after_them() {
         (1, "dir"),
         (2, "1..40 | % { \"tick $_\" }")
     ]);
-    // 다시 연 창 — 주 싱크가 꽂힌다(펜은 창). 새 페이지는 붙기가 토글을 되살린 **뒤** 첫 보고를 켜진 채 보내고, 아직 아무 명령도 모르는
-    // 갱신을 보낸다(`pushContext` — status · last 가 null).
+    // 다시 붙은 창은 아직 명령을 모른다.
     tap.on_attach();
     front(&plane, report(true));
     front(&plane, json!({ "op": "update", "key": key, "status": null, "last": null, "scrollbackTail": ["tick 40", "PS C:\\work> "] }));
@@ -435,10 +412,11 @@ fn reopened_window_keeps_server_blocks_and_numbers_after_them() {
         (3, "echo after-reopen"),
         (4, "echo again"),
     ]);
-    // 끄기(사람이 정한 꺼짐)는 여전히 그 자리에서 지운다 — 프라이버시 게이트는 그대로다.
+    // 구판의 꺼짐 보고도 로컬 이력을 지우지 않는다.
     front(&plane, report(false));
     let e = entry(&plane.ctx().clone(), key);
-    assert!(e.history.is_empty() && e.last.is_none() && e.scrollback.is_empty());
+    assert_eq!(e.history.len(), 4);
+    assert!(e.last.is_some() && !e.scrollback.is_empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -496,7 +474,7 @@ fn mcp_reads_server_mirror_while_no_window_and_not_stale() {
 }
 
 #[test]
-fn mcp_hides_local_session_without_read_allow_even_with_server_mirror() {
+fn mcp_reads_local_session_even_after_legacy_opt_out() {
     let key = "tap-mcp-local-2";
     let store = store_with(key, "local", false);
     let tap = Tap::with_allow(key, 80, 24, Some(store.clone()), always);
@@ -504,9 +482,9 @@ fn mcp_hides_local_session_without_read_allow_even_with_server_mirror() {
     tap.on_detach();
     tap.feed(ps_command("dir", &["secret"], 0).as_bytes());
     let d = crate::delegation::Delegation::default();
-    assert!(call(&store, &d, "get_scrollback", json!({ "session": key })).is_err());
+    assert!(call(&store, &d, "get_scrollback", json!({ "session": key })).is_ok());
     let list = call(&store, &d, "list_sessions", Value::Null).unwrap();
-    assert!(list.as_array().unwrap().iter().all(|r| r["id"] != key));
+    assert!(list.as_array().unwrap().iter().any(|r| r["id"] == key));
 }
 
 #[test]

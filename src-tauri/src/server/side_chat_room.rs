@@ -2,6 +2,7 @@
 //! 방마다 한 턴씩 보낸다. (채팅, 보드 순번)이 지금 예약과 다르면 늦은 종료 · 실패는 버린다.
 use super::{hub, ipc::WireError, side_chat};
 use crate::side_chat::{
+    perm::{self, ChatPerm, PermMode},
     personas::{self, Persona},
     room::*,
 };
@@ -18,6 +19,11 @@ pub(crate) use tiles::tile_tool;
 
 pub(crate) const ROOM_EVENT: &str = "side-chat-room-event";
 
+pub(super) fn is_perm_op(op: &str) -> bool {
+    matches!(op, "side_chat_default_perm_get" | "side_chat_default_perm_set"
+        | "side_chat_room_set_perm_mode" | "side_chat_room_forget_allow")
+}
+
 pub(crate) fn is_room_op(op: &str) -> bool {
     matches!(
         op,
@@ -29,7 +35,7 @@ pub(crate) fn is_room_op(op: &str) -> bool {
             | "side_chat_room_send"
             | "side_chat_room_stop"
             | "side_chat_room_mark_read"
-    ) || tiles::is_tile_op(op)
+    ) || tiles::is_tile_op(op) || is_perm_op(op)
 }
 
 #[derive(Default)]
@@ -136,7 +142,9 @@ fn view(room: &Room, live: &Live) -> Value {
         }
         statuses[&m.persona_id] = status;
     }
-    json!({"room":room, "memberStatuses":statuses, "round":live.round,"queued":live.pending.len()})
+    let (default, allow) = root().map(|path| (perm::load_default(&path), perm::load_room_allow(&path, &room.id))).unwrap_or_default();
+    json!({"room":room, "memberStatuses":statuses, "round":live.round,"queued":live.pending.len(),
+        "defaultPermMode":default, "effectivePermMode":room.perm_mode.unwrap_or(default), "permAllow":allow})
 }
 
 fn emit(room: &Room, live: &Live, kind: &str, message: Option<&RoomMessage>) {
@@ -250,7 +258,18 @@ fn append(
     Ok(msg)
 }
 
-fn pump(room: &Room, live: &mut Live, people: &[Persona]) {
+fn should_summarize_tile(room: &Room, tile_id: &str, kind: LinkedTileKind) -> Option<String> {
+    // 명시적으로 끈 타일은 방 기본값이 켜져 있어도 깨우지 않는다.
+    if let Some(tile) = room.linked_tiles.iter().find(|t| t.kind == kind && t.tile_id == tile_id) {
+        return tile.auto_summarize.then(|| tile.name.clone());
+    }
+    if !room.auto_summarize_local {
+        return None;
+    }
+    tiles::local_name(tile_id, kind)
+}
+
+fn pump(root: &Path, room: &Room, live: &mut Live, people: &[Persona]) {
     if live.active.is_some() {
         return;
     }
@@ -259,11 +278,7 @@ fn pump(room: &Room, live: &mut Live, people: &[Persona]) {
     }
     while let Some((pid, seq, reason)) = live.pending.pop_front() {
         if let WakeReason::TileDone { tile_id, kind, .. } = &reason {
-            if !room
-                .linked_tiles
-                .iter()
-                .any(|t| t.tile_id == *tile_id && t.kind == *kind && t.auto_summarize)
-            {
+            if should_summarize_tile(room, tile_id, *kind).is_none() {
                 continue;
             }
         }
@@ -280,7 +295,8 @@ fn pump(room: &Room, live: &mut Live, people: &[Persona]) {
              When woken by [aynx-room-turn ...], use read_room for the latest board messages and respond in character.",
             room.title
         );
-        if side_chat::ensure_room_member(m, &room.id, context, seq, reason.clone()).is_err() {
+        let policy = perm::effective_room_perm(root, &room.id, room.perm_mode);
+        if side_chat::ensure_room_member(m, &room.id, context, seq, reason.clone(), policy).is_err() {
             live.failed.insert(m.chat_id.clone());
             continue;
         }
@@ -323,17 +339,13 @@ pub(crate) fn on_tile_completed(tile_id: String, kind: LinkedTileKind, status: &
     let Ok(mut rooms) = load_rooms(&root) else { return };
     for i in 0..rooms.len() {
         let room = &mut rooms[i];
-        let Some(tile) = room
-            .linked_tiles
-            .iter()
-            .find(|l| l.tile_id == tile_id && l.kind == kind && l.auto_summarize)
-        else {
+        let Some(tile_name) = should_summarize_tile(room, &tile_id, kind) else {
             continue;
         };
         let marker = TileRef {
             tile_id: tile_id.clone(),
             tile_kind: kind,
-            tile_name: tile.name.clone(),
+            tile_name,
             status: status.into(),
         };
         let live = t.rooms.entry(room.id.clone()).or_default();
@@ -352,7 +364,7 @@ pub(crate) fn on_tile_completed(tile_id: String, kind: LinkedTileKind, status: &
             failed: status == "failed",
         };
         live.pending.push_back((room.members[0].persona_id.clone(), msg.seq, reason));
-        pump(room, live, &personas::load_personas().unwrap_or_default());
+        pump(&root, room, live, &personas::load_personas().unwrap_or_default());
         emit(room, live, "message", Some(&msg));
     }
 }
@@ -405,7 +417,7 @@ pub(super) fn on_member_turn_ended(id: &str, chat: &str, seq: u64, text: Option<
         live.failed.insert(chat.into());
         side_chat::close_room_member(chat);
     }
-    pump(room, live, &people);
+    pump(&root, room, live, &people);
     emit(
         room,
         live,
@@ -414,15 +426,49 @@ pub(super) fn on_member_turn_ended(id: &str, chat: &str, seq: u64, text: Option<
     );
 }
 
+/// 방 잠금 아래서만 호출한다. 저장한 정책을 모든 멤버에 적용한 뒤 대기 카드까지 반영한 화면을 보낸다.
+fn sync_perm(room: &Room, live: &Live, policy: ChatPerm) {
+    side_chat::sync_room_members_perm(&room.id, &policy);
+    emit(room, live, "updated", None);
+}
+
+/// 사람이 허용한 대기 카드에서 서버가 읽은 종류만 받는다.
+pub(super) fn perm_changed(room_id: &str, key: &str) -> Result<(), String> {
+    let path = root()?;
+    let t = table();
+    let live = t.rooms.get(room_id).ok_or("room not found")?;
+    let rooms = load_rooms(&path)?;
+    let room = rooms.iter().find(|r| r.id == room_id).ok_or("room not found")?;
+    let (allow, _) = perm::remember_room_allow(&path, room_id, key)?;
+    let mode = room.perm_mode.unwrap_or_else(|| perm::load_default(&path));
+    sync_perm(room, live, ChatPerm { mode, allow });
+    Ok(())
+}
+
+fn default_perm_changed(path: &Path, t: &Table, rooms: &[Room], mode: PermMode) -> Result<(), String> {
+    perm::save_default(path, mode)?;
+    for room in rooms {
+        let Some(live) = t.rooms.get(&room.id) else { continue };
+        if room.perm_mode.is_none() {
+            side_chat::sync_room_members_perm(&room.id, &perm::effective_room_perm(path, &room.id, Some(mode)));
+        }
+        // 개별 설정 방도 '기본값' 단추의 표시가 바뀐다.
+        emit(room, live, "updated", None);
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Request {
     room_id: Option<String>,
     window: Option<String>,
-    kind: Option<RoomKind>,
+    kind: Option<String>,
+    mode: Option<PermMode>,
     persona_ids: Option<Vec<String>>,
     title: Option<String>,
     auto_discuss: Option<AutoDiscussConfig>,
+    auto_summarize_local: Option<bool>,
     text: Option<String>,
     after_seq: Option<u64>,
     limit: Option<u64>,
@@ -439,7 +485,15 @@ pub(crate) fn handle(op: &str, body: Value, conn: u64) -> Result<Value, WireErro
 fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
     let root = root()?;
     let mut t = table();
+    if op == "side_chat_default_perm_get" {
+        return Ok(json!({"mode":perm::load_default(&root)}));
+    }
     let mut rooms = load_rooms(&root)?;
+    if op == "side_chat_default_perm_set" {
+        let mode = b.mode.ok_or("missing permission mode")?;
+        default_perm_changed(&root, &t, &rooms, mode)?;
+        return Ok(json!({"mode":mode}));
+    }
     if op == "side_chat_room_list" {
         let rows: Vec<_> = rooms
             .iter()
@@ -451,11 +505,13 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
         let id = format!("rm-{}", crate::orchestration::spawn::new_uuid().ok_or("no randomness")?);
         let people = personas::load_personas()?;
         let members = resolve_members(&id, b.persona_ids.ok_or("missing members")?, &[], &people)?;
-        let kind = b.kind.unwrap_or(if members.len() == 1 {
-            RoomKind::Direct
-        } else {
-            RoomKind::Group
-        });
+        let kind = match b.kind.as_deref() {
+            Some("direct") => RoomKind::Direct,
+            Some("group") => RoomKind::Group,
+            Some(_) => return Err("invalid room kind".into()),
+            None if members.len() == 1 => RoomKind::Direct,
+            None => RoomKind::Group,
+        };
         if kind == RoomKind::Direct && members.len() != 1 {
             return Err("direct room requires one member".into());
         }
@@ -466,6 +522,8 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
             title: String::new(),
             members,
             linked_tiles: vec![],
+            auto_summarize_local: false,
+            perm_mode: None,
             auto_discuss: b.auto_discuss.unwrap_or_default(),
             created_at: ts,
             updated_at: ts,
@@ -497,6 +555,18 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
     let connected = t.conns.contains(&conn);
     let live = t.rooms.entry(id.clone()).or_default();
     match op {
+        "side_chat_room_set_perm_mode" => {
+            room.perm_mode = b.mode;
+            room.updated_at = now();
+            rooms[index] = room.clone();
+            save_rooms(&root, &rooms)?;
+            sync_perm(&room, live, perm::effective_room_perm(&root, &id, room.perm_mode));
+        }
+        "side_chat_room_forget_allow" => {
+            let (allow, _) = perm::forget_room_allow(&root, &id, &b.kind.ok_or("missing permission kind")?)?;
+            let mode = room.perm_mode.unwrap_or_else(|| perm::load_default(&root));
+            sync_perm(&room, live, ChatPerm { mode, allow });
+        }
         "side_chat_room_get" => {
             let window = b.window.ok_or("missing window")?;
             let messages = board(&root, &id)?;
@@ -530,7 +600,7 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
                     .retain(|(prev, _, why)| prev != pid || matches!(why, WakeReason::TileDone { .. }));
                 live.pending.push_back((pid.clone(), msg.seq, WakeReason::User));
             }
-            pump(&room, live, &people);
+            pump(&root, &room, live, &people);
             emit(&room, live, "message", Some(&msg));
             return Ok(json!({"message":msg,"round":live.round}));
         }
@@ -558,6 +628,7 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
                 save_rooms(&root, &rooms)?;
                 return Err(e);
             }
+            perm::remove_room_perm(&root, &id);
             emit(&room, live, "deleted", None);
             t.rooms.remove(&id);
             return Ok(json!(true));
@@ -572,6 +643,9 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
                 if room.members.len() > 1 {
                     room.kind = RoomKind::Group;
                 }
+            }
+            if let Some(enabled) = b.auto_summarize_local {
+                room.auto_summarize_local = enabled;
             }
             if let Some(config) = b.auto_discuss {
                 room.auto_discuss = config;
@@ -601,7 +675,7 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
             if live.round.active_round >= room.auto_discuss.max_rounds {
                 live.round.stopped = true;
             }
-            pump(&room, live, &people);
+            pump(&root, &room, live, &people);
             emit(&room, live, "updated", None);
         }
         "side_chat_room_mark_read" => {

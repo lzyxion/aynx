@@ -53,7 +53,7 @@
   **쓰기형 워커의 작업 폴더는 조정자가 `spawn_worker` 의 `workspace` 로 매번 정한다**(`isolated` 기본 · `shared` 는 그 스웜 전용).
   화면 설정은 없고, 폴더를 공유해도 사람이 정한 권한 · 한도와 승인 절차는 그대로다. 워커와 조정자는 `main` 을 직접 수정하지 않는다([전문 4](#inv-4)).
   **원격 세션의 AI 권한은 호스트 하나**(Off · Read · Ask · Auto · YOLO = 끔 · 읽기 · 승인 후 실행 · 허용 목록 자동 · 무엇이든 자동 — 이름은 모든 언어에서 이 영어 낱말 — 사람이 연 타일과
-  헤드리스에 똑같이), 로컬 타일은 타일별 읽기 허용만(실행 대상 아님 · 기본 꺼짐 · AI CLI 타일도 같다), 호스트 목록에 없는 원격 타일은 끔 →
+  헤드리스에 똑같이), **로컬 터미널(셸 · AI CLI)은 항상 읽기 가능**(2026-12-16 사용자 결정 · 창이 떨어져도 거울 유지 · 작업안 대상과 자동 실행 · 모두 승인에서 제외), 호스트 목록에 없는 원격 타일은 끔 →
   [docs/log/2026-10-07-ai-permission-unify.md](log/2026-10-07-ai-permission-unify.md) ·
   [docs/log/2026-09-19-vault.md](log/2026-09-19-vault.md) ·
   [docs/log/2026-09-19-identity-file-auth.md](log/2026-09-19-identity-file-auth.md) ·
@@ -101,18 +101,27 @@
   **사이드 채팅 방** — 사람이 보낸 글과 캐릭터의 마지막 답은 그 방 보드에만 공유한다. 멘션 · 자동 토론은 방마다 사람이 보낸 글에서 시작해 최대 12턴까지 이어진다.
   멤버의 입력에는 서버가 예약한 방 id · 보드 순번 · 사유로 지은 고정 안내만 싣는다. 방 본문은 `read_room` 으로 읽는다. 방은 서버가 인증한 채팅 토큰의 귀속으로만 정하고
   일반 사이드 채팅은 `not-in-room` 이다. CLI 대화 파일 · 도구 출력 · 권한 카드는 보드에 싣지 않는다. 방 도구로 권한 요청이나 작업안을 승인할 수 없다.
-  **방의 타일 전송** — 사람이 방마다 최대 8개를 연결한다. 연결의 열쇠는 종류와 타일 id 이며 새 연결은 완료 요약 켬 · 자동 전송 끔이다.
-  연결을 유지하면 두 설정을 보존하고, 끊었다 다시 연결하면 기본값으로 돌아간다. 멤버는 `propose_tile_dispatch` 로 자기 방의 연결에만 제안한다.
+  **방의 타일 전송**(2026-12-16 사용자 결정) — 멤버는 `propose_tile_dispatch` 로 연결 없이 열린 로컬 채팅 타일과 로컬 AI 터미널에 제안할 수 있다.
+  방마다 종류와 타일 id 로 구분한 개별 설정과 SSH 연결을 합쳐 최대 8개 저장한다. 열린 로컬 타일의 수는 이 한도에 들지 않는다.
+  명시적 연결을 새로 만들면 완료 요약 켬 · 자동 전송 끔이다. 로컬 개별 설정을 처음 저장할 때 요약은 방 기본값, 자동 전송은 끔에서 시작한다.
+  기존 설정은 연결 목록을 다시 저장해도 유지하고, 초기화하면 위임이 사라진다. 설정 없는 로컬 타일의 제안은 항상 대기 카드로 남는다.
   실제 전송은 사람이 카드에서 한 번 보냄(수정 가능)을 고르거나 그 방의 그 타일에 미리 자동 전송을 위임한 경우뿐이다. 거절 · 전송한 카드에는 다시 답할 수 없다. 전송 전에 대기를 걷고 중단으로 결과가 불명확하면 `[dispatch-unconfirmed]` 로 남긴다.
   서버는 1–8192자 글만 받고 제어 문자(줄바꿈 LF · 탭 제외)를 거절한다. 채팅은 `assistant_send` → `send_text` 로 쉬는 로컬 대화에만 보낸다.
   다리와 같은 문지기(권한 대기 · 백그라운드 에이전트 · 목표 진행 · 되감기 없음)를 거치며 첨부 · 스킬 · 슬래시 명령 · 권한 답은 없다.
   터미널은 `dispatch_ai_terminal` 에서 살아 있는 로컬 PTY · 마지막 신호 `stop` · 다리의 입력 문지기를 확인한다. 한 `stop` 에 방 전송은 한 번만 허용하며 괄호 붙여넣기와 Enter 직전에 같은 세션 회차와 신호 순번을 다시 본다.
   SSH · 신호 없는 셸 · 원격 채팅 타일은 전송 대상에서 빠진다. 메신저와 방의 위임은 서로 권한을 주지 않는다.
-  **완료 요약** — 로컬 타일의 완료 · 실패 때 요약을 켠 방에 시스템 표지를 남긴다. 첫 멤버의 입력에는 서버가 예약한
+  **완료 요약** — 로컬 타일의 완료 · 실패 때 요약을 켠 방에 시스템 표지를 남긴다. 방 기본값(`auto_summarize_local`)은 꺼짐이다.
+  개별 설정(`auto_summarize`)은 꺼짐도 방 기본값보다 우선한다. 표지를 남길 때와 대기 중인 깨움을 보낼 때 모두 확인한다. 첫 멤버의 입력에는 서버가 예약한
   `[aynx-tile-done …]` 안내(방 id · 순번 · 타일 id · 종류 · 결과와 고정 지시)만 싣는다. 이름 · 출력 · 제안 본문은 싣지 않는다.
   요약 턴은 멘션이나 자동 토론을 이어 가지 않는다.
-  **사이드 채팅의 권한 답**(2026-11-20) — stdin 으로 가는 권한 답은 사람의 그 자리 결정, 또는 **사람이 그 채팅에 정한 모드(Manual · Auto) · 허용 목록**([이 채팅에서
-  허용] 이 올린 종류)에 따라 세션 서버가 대신 낸 **허용**이다. 모드 · 목록을 바꾸는 길은 사람의 Tauri 명령(→ 세션 서버 op — 원격 창은 같은 문)뿐이고 MCP · 채팅
+  **실행 권한**(2026-12-16 사용자 결정) — 모든 언어에서 Read Only · Ask · Edits · Auto · Full Access 중 해당 CLI에서 지원하는 단계만 표시한다. Plan은 작업 모드다.
+  설정 › AI의 사이드 채팅 기본값은 Ask(`manual`) 또는 Auto(`auto`)다. 새 일반 채팅은 처음 열 때만 복사하고 이후에는 채팅마다 따로 저장한다.
+  방은 `rooms.json`의 `permMode`가 없거나 null이면 기본값을 따르고, 명시한 경우 그 방의 값이 우선한다. 기본값을 바꾸면 상속 중인 방의 모든 멤버에게 즉시 적용한다.
+  CLI 작업 폴더 밖 `sidechat/.perm/`에 기본값은 `_default.json`(없을 때만 옛 `_last.json`, 둘 다 없으면 Ask), 방별 허용 종류는 `room-<방 id>.json`에 저장한다.
+  [이 방에서 허용]은 그 방의 모든 멤버에게 적용되고 앱 · 프로세스를 다시 시작해도 남는다. [연결]에서 종류별로 해제할 수 있고 방을 삭제하면 함께 지운다.
+  Auto 전환과 허용 추가는 조건에 맞는 대기 카드에도 즉시 적용한다. **타일 전송은 별개다.** 방 권한 · 허용 목록으로 `autoDispatch`를 바꾸거나 전송 카드를 승인할 수 없다.
+  **사이드 채팅의 권한 답** — stdin으로 가는 권한 답은 사람의 그 자리 결정, 또는 **채팅이나 방에 적용되는 모드(Ask · Auto)와 허용 목록**에 따라 세션 서버가 대신 낸
+  **허용**이다. 모드 · 목록을 바꾸는 길은 사람의 Tauri 명령(→ 세션 서버 op — 원격 창은 같은 문)뿐이고 MCP · 채팅
   토큰 · 타일 토큰 · AI 가 쓴 글에는 없다 · 허용 목록의 종류는 서버가 그 기다리는 요청에서 읽는다(프런트가 보낸 글자를 믿지 않는다). 대신 답하는 것은 카드가 되는
   네 종류(채팅 폴더 밖 읽기 · 파일 바꾸기 · 샌드박스 밖 명령 · 실은 외부 MCP 서버의 도구)뿐이고 대화형 도구 · 그 밖의 서버 요청은 Auto 여도 거절이며, CLI 쪽
   제한(Claude `--tools` 다섯 · Codex `read-only` 샌드박스 + `on-request`)은 그대로다 — Auto 는 범위를 넓히지 않고 사람이 그 채팅에 위임한 사전 정책이다(범위 = 그 채팅의
@@ -141,9 +150,9 @@
   Tauri 명령 하나씩이고(판 48 · 채팅 타일의 같은 op 와 같은 판정) 서버는 스스로 압축하거나 읽지 않는다. **채팅 모양 AI 타일의 권한 답은 사람의 그 자리 결정뿐**이다(창의 카드, 또는 메신저 다리의 [허용] · [거절] — 아래 메신저 다리). 서버가 대신 답하는 모드 · 허용 목록은 없다. [이 대화에서 늘 허용]은
   사람이 누른 CLI 자신의 세션 규칙(설정 파일에 쓰지 않음 — 서버가 대기 기록에서 고른 제안을 목적지 `session` 으로 고쳐 싣는다)이다. 입력 칸의 권한 모드 칩은 CLI
   자신의 모드(TUI 의 Shift+Tab)를 사람이 고르는 것이다. Claude 는 bypass · 묻지 않기를 내지 않는다. **Codex 는(2026-11-30 사용자 결정) 협업 모드(default · plan —
-  `chat_tile_set_collab_mode`)와 CLI 자신의 권한(`readOnly` · `auto` = Ask for approval · `autoReview` = Approve for me · `fullAccess` — `chat_tile_set_perm_mode`)을
-  따로 고른다**(칩 하나가 Plan 또는 권한 영어 이름을 보이고 팝오버에 둘 다 · 고른 뒤에도 열려 있다). 바꾸는 길은 그 타일의 사람 Tauri 명령(→ 세션 서버 op — 원격 창은 같은 문)뿐이고,
-  Approve for me 의 자동 검토는 Codex CLI 자신이 하며 서버는 승인 답을 지어 쓰지 않는다. `fullAccess` 는 이 Codex 사람 타일 길에서만 열린다(전에는 금지) — 새 일반 권한 길이 아니고
+  `chat_tile_set_collab_mode`)와 CLI 자신의 권한(`readOnly` = Read Only · `auto` = Ask · `autoReview` = Auto · `fullAccess` = Full Access — `chat_tile_set_perm_mode`)을
+  따로 고른다**(칩 하나가 Plan 또는 권한 영어 이름을 보이고 팝오버에 둘 다 · Full Access를 고르면 위험 확인 후 적용한다). 바꾸는 길은 그 타일의 사람 Tauri 명령(→ 세션 서버 op — 원격 창은 같은 문)뿐이고,
+  Auto의 자동 검토는 Codex CLI 자신이 하며 서버는 승인 답을 지어 쓰지 않는다. `fullAccess` 는 이 Codex 사람 타일 길에서만 열린다(전에는 금지) — 새 일반 권한 길이 아니고
   다른 클라이언트 · MCP · 채팅 · 타일 토큰 · 메신저 다리 · Claude 는 그대로 막힌다. 고르지 않은 값은 사용자 CLI 설정에서 물려받은 그대로이고, 옛 `plan` 값은 plan + `readOnly` 로 읽는다.
   새 타일은 사람이 칩에서 마지막으로 고른 모드로 시작한다(CLI 별 · 계획 모드 제외 · Codex 전체 접근도 칩에서 고른 값이라 이어진다 · AI · MCP 가 바꾸는 길 없음).
   계획 승인 · 질문 답도 같은 사람 결정 op 하나(`chat_tile_decide`)로만 간다.
@@ -324,7 +333,7 @@
 ## 9. 오케스트레이션 역할 토큰
 
 - **오케스트레이션 역할 토큰** — **로컬 AI 타일마다 MCP 토큰**(감싸개가 있는 로컬 셸 타일도 — 서버 표는 둘을 가르지 않고,
-  AI 읽기 허용은 둘 다 타일별 · 원격 AI 터미널도 같은 종류를 SSH 세션 회차에 묶어 받는다 — 값이 사는 자리 · 수명은 [전문 11](#inv-11))(`src-tauri/src/tile_token.rs` — 세션 서버가 세션 `open` 에서 뽑아
+  로컬 터미널은 둘 다 항상 읽기 가능 · 원격 AI 터미널도 같은 종류를 SSH 세션 회차에 묶어 받는다 — 값이 사는 자리 · 수명은 [전문 11](#inv-11))(`src-tauri/src/tile_token.rs` — 세션 서버가 세션 `open` 에서 뽑아
   `(stream, sessionEpoch)` 에 묶는다: 요청마다 그 회차가 살아 있어야 하고 아니면 `stale-tile` · 회차가 바뀌거나 세션 회수 · 타일 닫기 때 폐기 ·
   F5 · 웹뷰 크래시 재부착은 그대로). **타일 토큰은 Run 을 열지도 이어받지도
   조율하지도 못한다** — 타일의 목록에 타일 도구 · 조율 도구가 없고, 불러도 서버가 거절한다(호출자 갈래에 타일이 없어 모르는 도구 — 시험
@@ -367,7 +376,9 @@
   [docs/log/2026-10-30-orchestration-structured-producer.md](log/2026-10-30-orchestration-structured-producer.md) 2절 · 6절.
 - **사이드 채팅 토큰** — 세션 읽기 일곱과 `read_room` · `list_linked_tiles` · `read_chat_tile_summary` · `propose_tile_dispatch` 만 받는다.
   방 도구는 인증한 `Caller::SideChat` 의 채팅에 서버가 붙인 방에서만 동작한다. 요청자가 방이나 글쓴이를 고를 수 없다. 일반 채팅은 `not-in-room` 이다.
-  모든 멤버는 그 방의 터미널 연결을 공유하고, 각 세션의 AI 읽기 권한은 호출마다 따로 본다. 연결 · 요약 설정 · 위임 변경 · 결정은 사람 명령뿐이다.
+  방의 모든 멤버는 열린 로컬 채팅 타일과 로컬 터미널을 연결 없이 본다. `list_linked_tiles` 는 여기에 방의 명시적 연결을 합쳐 보여 준다.
+  SSH 터미널은 그 방에 사람이 연결하고 호스트 AI 권한이 Read 이상일 때만 읽는다. 일반 사이드 채팅은 사람이 연결한 터미널만 읽는다.
+  서버는 호출마다 범위와 권한을 다시 확인하며 헤드리스 세션은 양쪽 모두 제외한다. 연결 · 요약 설정 · 위임 변경 · 결정은 사람 명령뿐이다.
 - **Run 마다 공용 보드 하나**(2026-12-15 사용자 결정) — 프로듀서 · 쓰기형 작업자 · 검토자는 MCP `post_board` · `read_board` 로 **자기 Run 의 보드에서만 글을 쓰고 읽는다**.
   글쓴이와 Run 은 서버가 인증한 역할과 귀속에서 정한다. 전역 · 타일 · 사이드 채팅 토큰에는 두 도구가 없다. 사람은 진행 칸에서 같은 보드를 읽고
   입력 칸으로 글을 쓴다(Tauri `orchestration_board_post` · 원격 ALLOW — [전문 13](#inv-13)). 멘션과 깨움은 [전문 4](#inv-4) 의 범위뿐이다.
@@ -378,9 +389,9 @@
 ## 10. 대화 기록의 MCP 출구
 
 - **CLI 대화 기록 파일이 MCP 로 나가는 길은 조정자 `read_worker` 하나 — 자기 Run 작업자의 고정 대화만**(처음 받은 대화 id · 그 CLI 대화 폴더 안 · 기록된 cwd = 그 worktree — Codex 쓰기형은 그 턴의 `codex app-server` 스레드 답에서 선 스레드의 롤아웃이다 · 2026-12-13). **agy 작업자의 대화(그 ACP 세션)는 읽지 않는다** — agy 의 기록 파일에는 cwd 가 없어 고정 대화임을 확인할 수 없다. `read_worker` 는 빈 값 대신 `unsupported-cli` 와 안내 글로 명확히 거절한다. 다른 대화(사람 타일 · 다른 Run · 작업자가 옮겨 간 대화)의 기록은 MCP 로 나가지 않고, 본문은 로그 · 감사 · 영속 파일 · `Debug` 에 없다 → 같은 설계 C-6.
-- **터미널 화면 거울은 이 출구에 들지 않는다 — 사람이 준 읽기 권한을 따른다.** AI CLI 타일의 화면(그 대화가 보이는 글자)은 다른 타일과 똑같이 세션 읽기 도구(`get_scrollback` · `get_session_snapshot` …)로 읽힌다: 로컬 타일은 타일별 'AI 읽기 허용'(기본 꺼짐 — AI CLI 타일도 같다), 원격은 호스트 AI 권한([전문 2](#inv-2)). 읽히는 것은 화면 글자뿐이고 CLI 가 남긴 대화 기록 파일은 아니다. 채팅 모양 AI 타일의 본문은 거울에 싣지 않는다.
+- **터미널 화면 거울은 이 출구에 들지 않는다.** 로컬 셸과 로컬 AI CLI 타일의 화면은 항상 세션 읽기 도구(`get_scrollback` · `get_session_snapshot` …)로 읽을 수 있다. SSH 는 호스트 AI 권한([전문 2](#inv-2)), 사이드 채팅은 추가로 [전문 9](#inv-9)의 범위를 따른다. 읽히는 것은 화면 글자뿐이고 CLI 가 남긴 대화 기록 파일은 아니다. 채팅 모양 AI 타일의 본문은 거울에 싣지 않는다.
 - **사이드 채팅 방** — `read_room` 은 자기 방의 공개 보드(사람 글 · 멤버 답 · 전송 카드 · 완료 표지, 최근 500개 저장)만 읽는다.
-  `read_chat_tile_summary` 는 그 방에 연결한 로컬 채팅 타일의 CLI · 상태 · 메모리에 남은 마지막 완료 턴의 모델 글 하나(최대 16 KiB)만 읽는다.
+  `read_chat_tile_summary` 는 연결 없이 열린 로컬 채팅 타일의 CLI · 상태 · 메모리에 남은 마지막 완료 턴의 모델 글 하나(최대 16 KiB)만 읽는다.
   지난 대화 파일 · 진행 중인 턴 · 도구 출력 · 권한 카드 · 원격 채팅 타일은 읽지 않는다. 답을 담은 구조는 `Debug` 로 내지 않는다.
 
 <a id="inv-11"></a>
@@ -461,7 +472,7 @@
   ws·로그에 없음) / 조정자 채팅 명령(`producer_chat_*`)은 ALLOW(사람의 말 · 결정 · 끊기 — `decide` 는 허용 목록 두 카드에만 뜻 · 채팅 타일 `/swarm` 의 스웜 시작 `producer_tile_album` · 스웜 권한 넓힘 `orchestration_album_widen` ·
   작업자 승인 결정 `orchestration_worker_approval_decide` 는 REAUTH · 진행 칸의 공용 보드에 글 쓰기 `orchestration_board_post` 는 ALLOW(작업자 직접 멘션 포함 · 승인 길 없음) ·
   앨범 영구 삭제 `orchestration_delete_archived` · 앨범 병합 `orchestration_merge` 는 REAUTH(병합 미리 보기는 ALLOW) · 넓힘 없는 변경 `orchestration_album_set` ·
-  앨범 기억 허용 지우기 `orchestration_album_allow_remove` · 아티스트 명령(기본 아티스트 만들기 `orchestration_artists_seed` 포함) · 이름 변경은 ALLOW — 서버가 다시 판정 · 걷은 `producer_album_start` · `producer_fork_probe` · `orchestration_album_defaults` 는 표에 없다) / 사이드 채팅 방의 `side_chat_room_set_tile_delegation` · `side_chat_room_dispatch_decide` 는 REAUTH, `side_chat_room_link_tiles` · `side_chat_room_set_tile_summary` 와 나머지 사이드 채팅 명령은 ALLOW(권한 카드 `side_chat_decide` 포함 · 재확인 없음 → [docs/log/2026-11-01-remote-side-chat.md](log/2026-11-01-remote-side-chat.md)) / 채팅 타일 명령(`chat_tile_*`)도 ALLOW(권한 카드 포함 · 재확인 없음 — 예외 하나: CLI 가 스스로 턴을 이어 여는 목표 정하기 · 이어 하기 `chat_tile_goal_start` 는 REAUTH ·
+  앨범 기억 허용 지우기 `orchestration_album_allow_remove` · 아티스트 명령(기본 아티스트 만들기 `orchestration_artists_seed` 포함) · 이름 변경은 ALLOW — 서버가 다시 판정 · 걷은 `producer_album_start` · `producer_fork_probe` · `orchestration_album_defaults` 는 표에 없다) / 사이드 채팅 기본값 변경 `side_chat_default_perm_set` · 방 권한 변경 `side_chat_room_set_perm_mode` · `side_chat_room_set_tile_delegation` · `side_chat_room_dispatch_decide` 는 REAUTH, 기본값 조회 `side_chat_default_perm_get` · 방 허용 해제 `side_chat_room_forget_allow` · `side_chat_room_link_tiles` · `side_chat_room_set_tile_summary` 와 나머지 사이드 채팅 명령은 ALLOW(권한 카드 `side_chat_decide` 포함 · 재확인 없음 → [docs/log/2026-11-01-remote-side-chat.md](log/2026-11-01-remote-side-chat.md)) / 채팅 타일 명령(`chat_tile_*`)도 ALLOW(권한 카드 포함 · 재확인 없음 — 예외 하나: CLI 가 스스로 턴을 이어 여는 목표 정하기 · 이어 하기 `chat_tile_goal_start` 는 REAUTH ·
   멈춤 · 지우기 `chat_tile_goal_stop` 은 ALLOW). 플러그인은 `capabilities/remote.json` ACL 이 막고, 그 ACL 이 연 **이벤트 emit 은 이름으로 다시 거른다**(`deny::REMOTE_EMIT`
   넷만 — 기본 거절 · 메인 PC 리스너가 받는 순간 일을 하는 이벤트를 원격이 못 낸다). 메인 PC 에는 원격이 열 때 OS 알림 + 상태바 "원격 접속 중"
   (둘 다 끌 수 없다). 볼트 값·MCP 토큰·웹훅 URL · 봇 토큰은 여전히 원격으로 나가지 않는다 →

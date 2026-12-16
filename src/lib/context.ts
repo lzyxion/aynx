@@ -2,7 +2,7 @@
  * 세션 컨텍스트 거울 · 세션 서버 명령의 얇은 `invoke` 래퍼. 거울 쪽 래퍼는 오류를 삼킨다 — 실패한 명령이 터미널을 무너뜨리면 안 된다.
  *
  * 프라이버시: 거울에 내용을 올리는 명령(`update_session_context` · `push_session_block(s)`)은 공유가 켜진 타일에서만 부른다.
- * 공유를 끄면 `report_session({ optedIn:false })` 가 서버 쪽 공유 데이터를 지운다. 새 타일의 기본값은 꺼짐이다.
+ * SSH 읽기를 끄면 `report_session({ optedIn:false })` 가 서버 쪽 공유 데이터를 지운다. 로컬 터미널은 항상 기록한다.
  */
 
 import { invoke } from "./ipc";
@@ -65,7 +65,7 @@ export function tileCode(windowLabel: string, paneId: string): string {
 }
 
 /**
- * 새로 뜬 페이지의 타일은 공유가 꺼짐에서 시작해 붙은 뒤에야 서버 값으로 되살아난다 — 그 앞의 꺼짐을 보내면 서버가 거울을 지운다.
+ * 새 페이지에서 SSH 권한이 정해지기 전에 꺼짐을 보내면 서버가 거울을 지운다.
  * 그래서 보고한 적 없고 세션도 서지 않은 채의 꺼짐은 보내지 않는다. 한 번 보고한 뒤의 꺼짐은 언제나 보낸다(프라이버시).
  */
 export function shouldReportMirror(optedIn: boolean, announced: boolean, sessionLive: boolean): boolean {
@@ -77,7 +77,7 @@ export function shouldReportMirror(optedIn: boolean, announced: boolean, session
 // ---------------------------------------------------------------------------
 
 /**
- * `optedIn:false` 를 보내면 서버가 그 타일의 공유 데이터를 지운다(프라이버시). `key` 는 스트림을 따라 사는 거울 키,
+ * SSH 에서 `optedIn:false` 를 보내면 서버가 그 타일의 공유 데이터를 지운다(프라이버시). `key` 는 스트림을 따라 사는 거울 키,
  * `code` 는 타일의 지금 자리라 갈라 보낸다.
  * `sshSessionId` 는 실행 라우팅 표(`streamId → 살아 있는 SSH`)를 채운다 — executor 는 이 표로만 대상을 SSH 로 푼다(보안 불변).
  * 승인 · 실행에 닿는 표면은 여기 없다.

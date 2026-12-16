@@ -26,11 +26,19 @@ struct Request {
     room_id: String,
     tiles: Option<Vec<Link>>,
     tile_id: Option<String>,
+    name: Option<String>,
     kind: Option<LinkedTileKind>,
     enabled: Option<bool>,
     proposal_id: Option<String>,
     decision: Option<String>,
     edited_prompt: Option<String>,
+}
+
+fn validate_link(id: &str, name: &str) -> Result<(), String> {
+    if !crate::tile_env::stream_ok(id) || name.chars().count() > 256 || name.chars().any(char::is_control) {
+        return Err("[bad-link]".into());
+    }
+    Ok(())
 }
 
 fn replace_links(room: &mut Room, links: Vec<Link>) -> Result<(), String> {
@@ -43,11 +51,16 @@ fn replace_links(room: &mut Room, links: Vec<Link>) -> Result<(), String> {
         if next.len() >= crate::chat_token::LINKS_MAX {
             return Err("[too-many-links]".into());
         }
-        if !crate::tile_env::stream_ok(&tile_id) || name.chars().count() > 256 || name.chars().any(char::is_control) {
-            return Err("[bad-link]".into());
-        }
+        validate_link(&tile_id, &name)?;
         let old = room.linked_tiles.iter().find(|t| same(t));
+        let remote = kind == LinkedTileKind::Terminal && hub::ai()
+            .and_then(|plane| {
+                let map = plane.ctx().lock().unwrap_or_else(|e| e.into_inner());
+                map.get(&tile_id).map(|ctx| ctx.kind == "ssh")
+            })
+            .unwrap_or_else(|| old.is_some_and(|t| t.remote));
         next.push(RoomLinkedTile {
+            remote,
             tile_id,
             kind,
             name,
@@ -104,17 +117,7 @@ pub(super) fn handle(op: &str, body: Value) -> Result<Value, String> {
     if op == "side_chat_room_link_tiles" {
         replace_links(room, b.tiles.ok_or("missing tiles")?)?;
     } else {
-        let tile = room
-            .linked_tiles
-            .iter_mut()
-            .find(|l| Some(l.kind) == b.kind && Some(&l.tile_id) == b.tile_id.as_ref())
-            .ok_or("[not-linked]")?;
-        let enabled = b.enabled.ok_or("missing enabled")?;
-        match op {
-            "side_chat_room_set_tile_summary" => tile.auto_summarize = enabled,
-            "side_chat_room_set_tile_delegation" => tile.auto_dispatch = enabled,
-            _ => return Err("unknown tile operation".into()),
-        }
+        set_flag(room, b, op)?;
     }
     room.updated_at = now();
     let room = room.clone();
@@ -125,53 +128,137 @@ pub(super) fn handle(op: &str, body: Value) -> Result<Value, String> {
     Ok(view(&room, live))
 }
 
-fn linked(room: &Room, id: &str, kind: Option<LinkedTileKind>) -> Result<RoomLinkedTile, String> {
-    if room.linked_tiles.is_empty() {
-        return Err("not-linked".into());
+pub(super) fn local_name(id: &str, kind: LinkedTileKind) -> Option<String> {
+    match kind {
+        LinkedTileKind::Chat => chat_tile::assistant_summary(id).map(|s| s.name),
+        LinkedTileKind::Terminal => {
+            let plane = hub::ai()?;
+            let map = plane.ctx().lock().unwrap_or_else(|e| e.into_inner());
+            map.get(id).filter(|c| crate::context::is_local_window(c)).map(|c| terminal_name(id, c))
+        }
     }
-    let mut hits = room
-        .linked_tiles
-        .iter()
-        .filter(|l| l.tile_id == id && kind.is_none_or(|k| l.kind == k));
-    let tile = hits.next().ok_or("not-the-linked-session")?;
-    // 제안에는 종류 칸이 없다. 같은 id 가 두 종류로 서 있으면 추측하지 않는다.
-    if hits.next().is_some() {
+}
+
+fn terminal_name(id: &str, ctx: &crate::context::SessionContext) -> String {
+    let label = ctx.label.trim();
+    if label.is_empty() { id.to_owned() } else { label.chars().filter(|c| !c.is_control()).take(256).collect() }
+}
+
+fn set_flag(room: &mut Room, b: Request, op: &str) -> Result<(), String> {
+    let id = b.tile_id.ok_or("[not-linked]")?;
+    let kind = b.kind.ok_or("[not-linked]")?;
+    let enabled = b.enabled.ok_or("missing enabled")?;
+    let tile = match room.linked_tiles.iter().position(|l| l.tile_id == id && l.kind == kind) {
+        Some(i) => &mut room.linked_tiles[i],
+        None => {
+            let fallback = local_name(&id, kind).ok_or("[not-linked]")?;
+            let name = b.name.unwrap_or(fallback);
+            validate_link(&id, &name)?;
+            if room.linked_tiles.len() >= crate::chat_token::LINKS_MAX {
+                return Err("[too-many-links]".into());
+            }
+            let (tile, _) = effective_tile(room, &id, kind, name);
+            let index = room.linked_tiles.len();
+            room.linked_tiles.push(tile);
+            &mut room.linked_tiles[index]
+        }
+    };
+    match op {
+        "side_chat_room_set_tile_summary" => tile.auto_summarize = enabled,
+        "side_chat_room_set_tile_delegation" => tile.auto_dispatch = enabled,
+        _ => return Err("unknown tile operation".into()),
+    }
+    Ok(())
+}
+
+// 로컬 기본값은 장부에 저장하지 않는다. 자동 전송은 같은 종류와 id 에 사람이 남긴 설정만 허용한다.
+fn effective_tile(room: &Room, id: &str, kind: LinkedTileKind, name: String) -> (RoomLinkedTile, bool) {
+    if let Some(tile) = room.linked_tiles.iter().find(|t| t.tile_id == id && t.kind == kind) {
+        return (tile.clone(), true);
+    }
+    (RoomLinkedTile {
+        tile_id: id.into(),
+        remote: false,
+        kind,
+        name,
+        auto_summarize: room.auto_summarize_local,
+        auto_dispatch: false,
+    }, false)
+}
+
+fn dispatch_target(room: &Room, id: &str) -> Result<RoomLinkedTile, String> {
+    use LinkedTileKind::{Chat, Terminal};
+    let mut links = room.linked_tiles.iter().filter(|t| t.tile_id == id);
+    let linked = links.next();
+    if links.next().is_some() {
         return Err("ambiguous-tile".into());
     }
-    Ok(tile.clone())
+    let (kind, name) = match (local_name(id, Chat), local_name(id, Terminal)) {
+        (Some(_), Some(_)) => return Err("ambiguous-tile".into()),
+        (Some(name), None) => (Chat, name),
+        (None, Some(name)) => (Terminal, name),
+        _ => return Err("not-the-linked-session: open local tile required".into()),
+    };
+    if linked.is_some_and(|t| t.kind != kind) {
+        return Err("ambiguous-tile".into());
+    }
+    Ok(effective_tile(room, id, kind, name).0)
+}
+
+fn terminal_status(id: &str) -> &'static str {
+    use crate::agent_state::Phase;
+    match crate::agent_state::get(id) {
+        Some(a) if a.last_event == Some("failed") => "error",
+        Some(a) if a.state == Some(Phase::Permission) => "permission",
+        Some(a) if a.state == Some(Phase::Running) => "running",
+        _ => "idle",
+    }
 }
 
 fn list(room: &Room) -> Value {
+    use LinkedTileKind::{Chat, Terminal};
+    let mut tiles = Vec::new();
+    let mut seen = HashSet::new();
+    let mut add = |tile: &RoomLinkedTile, linked: bool, scope: &str, status: &str, readable: bool| {
+        tiles.push(json!({
+            "tileId":tile.tile_id, "kind":tile.kind, "name":tile.name, "scope":scope, "linked":linked,
+            "status":status, "readable":readable, "autoSummarize":tile.auto_summarize, "autoDispatch":tile.auto_dispatch
+        }));
+    };
+    for chat in chat_tile::assistant_local_tiles() {
+        let (tile, linked) = effective_tile(room, &chat.id, Chat, chat.name);
+        add(&tile, linked, "local", &chat.status, true);
+        seen.insert((Chat, chat.id));
+    }
+    if let Some(plane) = hub::ai() {
+        // 거울 잠금 안에서는 이름과 id 만 복사한다.
+        let mut terminals: Vec<_> = plane.ctx().lock().unwrap_or_else(|e| e.into_inner()).iter()
+            .filter(|(_, c)| crate::context::is_local_window(c))
+            .map(|(id, c)| (id.clone(), terminal_name(id, c)))
+            .collect();
+        terminals.sort();
+        for (id, name) in terminals {
+            let (tile, linked) = effective_tile(room, &id, Terminal, name);
+            add(&tile, linked, "local", terminal_status(&id), true);
+            seen.insert((Terminal, id));
+        }
+    }
     let delegation = crate::delegation::Delegation::load_default();
-    let tiles: Vec<_> = room
-        .linked_tiles
-        .iter()
-        .map(|l| {
-            let (status, readable) = match l.kind {
-                LinkedTileKind::Chat => {
-                    chat_tile::assistant_summary(&l.tile_id).map_or(("unavailable".into(), false), |s| (s.status, true))
-                }
-                LinkedTileKind::Terminal => {
-                    let v = side_chat::link_view(&l.tile_id, &delegation);
-                    let status = if v["closed"] == true {
-                        "closed"
-                    } else {
-                        use crate::agent_state::Phase;
-                        match crate::agent_state::get(&l.tile_id) {
-                            Some(a) if a.last_event == Some("failed") => "error",
-                            Some(a) if a.state == Some(Phase::Permission) => "permission",
-                            Some(a) if a.state == Some(Phase::Running) => "running",
-                            _ => "idle",
-                        }
-                    };
-                    (status.into(), v["readable"] == true)
-                }
-            };
-            json!({"tileId":l.tile_id, "kind":l.kind, "name":l.name, "status":status, "readable":readable,
-            "autoSummarize":l.auto_summarize, "autoDispatch":l.auto_dispatch})
-        })
-        .collect();
-    json!({"roomId":room.id, "tiles":tiles})
+    for tile in &room.linked_tiles {
+        if seen.contains(&(tile.kind, tile.tile_id.clone())) {
+            continue;
+        }
+        match tile.kind {
+            Chat => add(tile, true, "local", "unavailable", false),
+            Terminal => {
+                let v = side_chat::link_view(&tile.tile_id, &delegation);
+                let status = if v["closed"] == true { "closed" } else { terminal_status(&tile.tile_id) };
+                let scope = if v["kind"] == "ssh" || (v["closed"] == true && tile.remote) { "remote" } else { "local" };
+                add(tile, true, scope, status, v["readable"] == true);
+            }
+        }
+    }
+    json!({"roomId":room.id, "autoSummarizeLocal":room.auto_summarize_local, "tiles":tiles})
 }
 
 #[derive(Deserialize)]
@@ -201,20 +288,16 @@ pub(crate) fn tile_tool(chat: &str, room_id: &str, tool: &str, args: Value) -> R
             return Ok(list(room));
         }
         "read_chat_tile_summary" => {
-            let tile = linked(
-                room,
-                args["tileId"].as_str().ok_or("missing tileId")?,
-                Some(LinkedTileKind::Chat),
-            )?;
+            let id = args["tileId"].as_str().ok_or("missing tileId")?;
             drop(t);
-            let s = chat_tile::assistant_summary(&tile.tile_id).ok_or("linked-tile-closed: local chat tile unavailable")?;
+            let s = chat_tile::assistant_summary(id).ok_or("linked-tile-closed: local chat tile unavailable")?;
             return Ok(json!({"tileId":s.id,"cli":s.cli,"status":s.status,"lastTurnText":s.last_turn_text}));
         }
         "propose_tile_dispatch" => {}
         _ => return Err("unknown tool".into()),
     }
     let input: Proposal = serde_json::from_value(args).map_err(|_| "invalid proposal")?;
-    let tile = linked(room, &input.tile_id, None)?;
+    let tile = dispatch_target(room, &input.tile_id)?;
     if input.title.trim().is_empty()
         || input.title.chars().count() > 120
         || input.title.chars().any(char::is_control)
@@ -256,10 +339,11 @@ fn reserve(p: &mut DispatchProposal) {
 }
 
 fn execute(root: &Path, room: &Room, mut p: DispatchProposal, auto: bool) -> Result<Value, String> {
-    let sent = linked(room, &p.tile_id, Some(p.tile_kind)).and_then(|_| match p.tile_kind {
+    // 실행 시점의 로컬 여부 · 유휴 상태 · stop 신호는 각 전송 함수가 다시 확인한다.
+    let sent = match p.tile_kind {
         LinkedTileKind::Chat => chat_tile::assistant_send(&p.tile_id, &p.prompt),
         LinkedTileKind::Terminal => side_chat_dispatch::dispatch_ai_terminal(&p.tile_id, &p.prompt),
-    });
+    };
     p.error = sent.err();
     p.status = if p.error.is_some() {
         DispatchStatus::Failed
@@ -317,10 +401,11 @@ mod tests {
             vec![link(Terminal, "shared"), link(Chat, "shared"), link(Chat, "shared")],
         )
         .unwrap();
+        assert!(!room.auto_summarize_local);
         assert_eq!(room.linked_tiles.len(), 2);
         assert!(room.linked_tiles[0].auto_summarize && !room.linked_tiles[0].auto_dispatch);
         assert!(!room.linked_tiles[1].auto_summarize && room.linked_tiles[1].auto_dispatch);
-        assert!(linked(&room, "shared", None).is_err());
+        assert_eq!(dispatch_target(&room, "shared").err().as_deref(), Some("ambiguous-tile"));
         assert!(replace_links(&mut room, vec![link(Chat, "bad] wake")]).is_err());
         assert!(replace_links(&mut room, (0..9).map(|i| link(Terminal, &i.to_string())).collect()).is_err());
         assert_eq!(room.linked_tiles.len(), 2);

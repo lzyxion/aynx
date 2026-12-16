@@ -2,7 +2,7 @@
 // `chat/ChatPermMenu` · `SideChatFace` 의 카드 단추 셋 · 대신 답한 줄 · 설정 › MCP 의 '묻지 않기' 걷음). 스텁은 `side-chat-composer-harness.mjs` 그대로 +
 // 사건 통로 쏘기(`__sideEmit`) · 새 명령 `side_chat_set_perm_mode` · `side_chat_forget_allow` · 스냅숏 `permMode` · `permAllow` · 옛 설정 칸
 // `side_chat_no_ask: true` 가 남은 외부 서버 하나.
-// 보는 것: ① Manual 칩 모양 · 자리(모델 키워드 바로 왼쪽) ② 카드 [허용 한 번] [이 채팅에서 허용] [거절] · remember ③ 칩 메뉴(라디오 둘 · 허용한 것 · ×)
+// 보는 것: ① Ask 칩 모양 · 자리(모델 키워드 바로 왼쪽) ② 카드 [허용 한 번] [이 채팅에서 허용] [거절] · remember ③ 칩 메뉴(라디오 둘 · 허용한 것 · ×)
 // ④ Auto(강조색) ⑤ 대신 답한 끝난 한 줄 ⑥ 독 320 ⑦ 설정 › MCP 에 묻지 않기 없음 · B 원격 데스크톱 · C 폰(44px · 화면 안).
 // 2026-12-01 두 면 맞추기: 카드의 판 = 채팅 타일 카드(머리 · 무엇을 줄 · 경로 · 색 diff) · ⑧ 카드 키 Ctrl+1/2/3(단추 순서 · Ctrl 을 누르는 동안만 번호 ·
 // 독 밖 포커스 · 메뉴는 안 받음) · Esc(턴 중 = 정지 · 메뉴 먼저 · 턴 없으면 독 닫기) · 입력 칸 글 · D Codex 채팅(독 320 · 파일 변경 · 명령 · 안내 줄).
@@ -314,10 +314,10 @@ await ev(`(async () => (await ${DOCK}).openChatDock())()`);
 check("A 독 · 대화 면 · 모드 칩", await waitFor(`!!document.querySelector('${D}.open [data-chat-perm-chip]')`), true);
 await sleep(600);
 const a0 = await chipInfo(D);
-console.log("info 칩(Manual):", JSON.stringify(a0));
-check("① Manual 칩 — 24px · 글자 Manual · 중성 면(강조색 아님) · 그림 · 아래 줄 안 · [+] 뒤 모델 키워드 앞 · 같은 줄 · 겹침 없음",
-  [a0.mode, a0.word, a0.h, a0.accentBg, a0.icon, a0.inField, a0.afterPlus, a0.beforeKw, a0.sameRow, a0.noOverlap], ["manual", "Manual", 24, false, true, true, true, true, true, true]);
-check("① title = aria-label · 지금 모드를 풀어 적음", [a0.title === a0.label, a0.title?.includes("Manual") && a0.title?.includes("카드로 묻습니다")], [true, true]);
+console.log("info 칩(Ask):", JSON.stringify(a0));
+check("① Ask 칩 — 24px · 글자 Ask · 중성 면(강조색 아님) · 그림 · 아래 줄 안 · [+] 뒤 모델 키워드 앞 · 같은 줄 · 겹침 없음",
+  [a0.mode, a0.word, a0.h, a0.accentBg, a0.icon, a0.inField, a0.afterPlus, a0.beforeKw, a0.sameRow, a0.noOverlap], ["manual", "Ask", 24, false, true, true, true, true, true, true]);
+check("① title = aria-label · 지금 모드를 풀어 적음", [a0.title === a0.label, a0.title?.includes("Ask") && a0.title?.includes("카드로 묻습니다")], [true, true]);
 await shot("perm-chip-manual.png");
 
 // ② 권한 카드 — 단추 셋 · [이 채팅에서 허용] = remember
@@ -351,7 +351,7 @@ await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
 await sleep(300);
 const m1 = await menuInfo();
-check("③ 메뉴 — 라디오 둘(Manual ✓) · 설명 · \"이 채팅에서 허용한 것\" · 항목 칩 둘 · 포커스 안 · 화면 안", [m1.modes, m1.head, m1.allow, m1.focusIn, m1.inView], [
+check("③ 메뉴 — 라디오 둘(Ask ✓) · 설명 · \"이 채팅에서 허용한 것\" · 항목 칩 둘 · 포커스 안 · 화면 안", [m1.modes, m1.head, m1.allow, m1.focusIn, m1.inView], [
   [["manual", "menuitemradio", true, "권한이 필요한 일은 카드로 묻습니다"], ["auto", "menuitemradio", false, "파일 바꾸기 · 명령 · MCP 도구까지 묻지 않습니다"]],
   "이 채팅에서 허용한 것", [["fileChange", "파일 바꾸기"], ["mcp:github", "MCP · github"]], true, true]);
 const fit1 = await menuFit(D);
@@ -534,7 +534,7 @@ await ev(`(async () => (await ${DOCK}).openChatDock())()`);
 check("B 원격 데스크톱 — 모드 칩", await waitFor(`!!document.querySelector('${D}.open [data-chat-perm-chip]')`), true);
 await sleep(500);
 const b0 = await chipInfo(D);
-check("B 칩 모양 같음(Manual · 24 · 겹침 없음)", [b0.mode, b0.h, b0.noOverlap, b0.sameRow], ["manual", 24, true, true]);
+check("B 칩 모양 같음(Ask · 24 · 겹침 없음)", [b0.mode, b0.h, b0.noOverlap, b0.sameRow], ["manual", 24, true, true]);
 await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
 await shot("remote-perm-menu.png");
@@ -636,12 +636,12 @@ check("E CLI 고르기 = Claude Code · Codex · Antigravity(차례) · 지금 =
 await shot("agy-cli-picker.png");
 await key("Escape");
 const g0 = await chipInfo(D);
-check("E 칩 = Manual · 중성 면 · 겹침 없음", [g0.mode, g0.word, g0.accentBg, g0.noOverlap], ["manual", "Manual", false, true]);
+check("E 칩 = Ask · 중성 면 · 겹침 없음", [g0.mode, g0.word, g0.accentBg, g0.noOverlap], ["manual", "Ask", false, true]);
 await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
 await sleep(300);
 const gm = await menuInfo();
-check("E 메뉴 = 라디오 둘(Manual ✓ · agy 설명 / Auto · 기존 설명) · 허용 목록 없음 · 화면 안",
+check("E 메뉴 = 라디오 둘(Ask ✓ · agy 설명 / Auto · 기존 설명) · 허용 목록 없음 · 화면 안",
   [gm.modes, gm.head, gm.allow, gm.inView],
   [[["manual", "menuitemradio", true, "셸 명령 · 파일 바꾸기는 카드로 묻습니다 — Antigravity 가 신뢰한 폴더에서는 파일 바꾸기를 묻지 않습니다"],
     ["auto", "menuitemradio", false, "파일 바꾸기 · 명령 · MCP 도구까지 묻지 않습니다"]], null, [], true]);
@@ -666,7 +666,7 @@ check("E Ctrl+3 = [이 채팅에서 허용] = decide{allow, remember: true}", aw
 await emit({ t: "permissionResolved", requestId: "g1", decision: "allow", by: "human" });
 await emit({ t: "permPolicy", mode: "manual", allow: ["command"] });
 await sleep(300);
-check("E 허용 목록이 서면 칩 = Manual 그대로", (await chipInfo(D)).mode, "manual");
+check("E 허용 목록이 서면 칩 = Ask 그대로", (await chipInfo(D)).mode, "manual");
 await clickAt(`document.querySelector('${D} [data-chat-perm-chip]')`);
 await waitFor(`!!document.querySelector('[data-chat-perm-menu]')`, 3000);
 await sleep(300);
@@ -740,7 +740,7 @@ errors.length = 0;
 evSeq = 2;
 await waitFor(`!!document.querySelector('[data-signal="side-chat"]')`, 8000);
 await ev(`document.querySelector('[data-signal="side-chat"]').click()`);
-check("E 폰 덮개 — 모드 칩 Manual", await waitFor(`document.querySelector('${M} [data-chat-perm-chip]')?.dataset.chatPermChip === 'manual'`), true);
+check("E 폰 덮개 — 모드 칩 Ask", await waitFor(`document.querySelector('${M} [data-chat-perm-chip]')?.dataset.chatPermChip === 'manual'`), true);
 await emit({ t: "permission", requestId: "gp", kind: "command", title: "Run command", detail: "dir", toolName: "run_command" });
 await waitFor(`!!document.querySelector('${M} [data-side-chat-perm="gp"]')`, 3000);
 await sleep(300);

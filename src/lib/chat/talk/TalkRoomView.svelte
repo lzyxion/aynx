@@ -12,7 +12,7 @@
   import TalkBubbleList from "./TalkBubbleList.svelte";
   import RoomComposer from "./RoomComposer.svelte";
   import RoomEditor from "./RoomEditor.svelte";
-  import { confirmRemove, tileCount } from "./actions";
+  import { confirmRemove } from "./actions";
 
   let { room, phone, closeOverlay }: { room: Room; phone: boolean; closeOverlay?: () => void } = $props();
   let composer: ReturnType<typeof RoomComposer>;
@@ -59,8 +59,6 @@
       {/if}
     </button>
     <strong class="grow cut" title={room.title}>{room.title}</strong>
-    <button class="plain slist-pill" data-room-link title={t("app.talk.picker")} aria-label={tileCount(room.linkedTiles.length)}
-      onclick={() => composer.picker()}><UiIcon name="link" size={15} />{room.linkedTiles.length}</button>
     <button class="plain icon" aria-label={t("app.talk.invite")} title={t("app.talk.invite")} onclick={invite}><UiIcon name="plus" size={18} /></button>
     <button class="plain icon" aria-label={t("app.chatDock.more")} aria-haspopup="menu" onclick={e => menu = menu ? null : e.currentTarget}><UiIcon name="more" size={18} /></button>
     {#if phone && closeOverlay}
@@ -115,7 +113,6 @@
     padding: max(var(--space-2), env(safe-area-inset-top)) var(--space-2) var(--space-1);
     border-bottom: 1px solid var(--line-faint);
   }
-  .mobile-head [data-room-link] { flex: none; justify-content: center; }
   .back { position: relative; }
   .back .pip { position: absolute; top: 3px; right: 3px; }
   .room .rounds { flex-wrap: wrap; justify-content: center; gap: var(--space-2); color: var(--fg-2); font-size: var(--t-xs); }

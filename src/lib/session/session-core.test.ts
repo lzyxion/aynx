@@ -192,13 +192,7 @@ describe("부팅 복원 — 붙기 계획", () => {
       sessionEpoch: 3,
       checkpoint: cp(3),
       consumed: 77,
-      aiRead: false,
     });
-  });
-
-  it("세션 메타의 AI 읽기 허용을 실어 준다(③-4 — 다시 붙는 로컬 타일이 토글을 되살린다)", () => {
-    expect(planAttach(probe({ aiRead: true }))).toMatchObject({ mode: "attach", aiRead: true });
-    expect(planAttach(probe({}))).toMatchObject({ aiRead: false });
   });
 
   it("화면이 없거나 다른 회차면 링 전체(오프셋 0)", () => {

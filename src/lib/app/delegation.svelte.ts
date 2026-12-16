@@ -1,5 +1,4 @@
 import { listen } from "../ipc";
-import { isShared } from "$lib/ai.svelte.js";
 import type { PaneSpec } from "$lib/session";
 import { refreshDbAi } from "$lib/app/db-ai.svelte.js";
 import {
@@ -85,7 +84,7 @@ export function hostAiStage(alias: string): AiStage {
   return stageOf(delegationGrantsOf(alias));
 }
 
-/** 로컬 타일은 `null`(단계가 없다 · 읽기 허용 하나다) · 호스트 목록에 없는 원격 타일(빠른 접속)은 `off` 고정이다 */
+/** 로컬 타일은 `null`(항상 읽기만 허용) · 호스트 목록에 없는 원격 타일(빠른 접속)은 `off` 고정이다 */
 export function paneAiStage(pane: { kind: string; alias?: string; adhoc?: unknown }): AiStage | null {
   if (pane.kind !== "ssh") return null;
   const alias = aiHostAlias(pane);
@@ -94,12 +93,12 @@ export function paneAiStage(pane: { kind: string; alias?: string; adhoc?: unknow
 
 /**
  * 서버로 거울을 밀어 올릴지(프라이버시 쓰기 게이트)를 정하는 판정 하나다.
- * 원격은 호스트 단계가 `read` 이상(타일의 `opted_in` 은 원격에서 뜻이 없다) · 로컬은 타일별 "AI 읽기 허용"(셸 · AI CLI 타일 같은 규칙).
+ * 원격은 호스트 단계가 `read` 이상(타일의 `opted_in` 은 원격에서 뜻이 없다) · 로컬은 항상 허용(셸 · AI CLI 타일 같은 규칙).
  */
 export function paneAiReadable(pane: PaneSpec): boolean {
   const stage = paneAiStage(pane);
   if (stage !== null) return stageAtLeast(stage, "read");
-  return isShared(pane.id);
+  return pane.kind === "local";
 }
 
 /** 모두 승인으로 새로 올리면 확인 상자가 먼저 선다 — [취소]면 아무것도 바꾸지 않는다 */

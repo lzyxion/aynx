@@ -31,7 +31,7 @@ pub(crate) struct RoomMember {
     pub effort: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum LinkedTileKind {
     Terminal,
@@ -48,6 +48,9 @@ pub(crate) struct RoomLinkedTile {
     pub tile_id: String,
     pub kind: LinkedTileKind,
     pub name: String,
+    /// 닫힌 터미널의 표시용이다. 접근 범위는 매번 살아 있는 거울에서 판정한다.
+    #[serde(default)]
+    pub remote: bool,
     #[serde(default = "yes")]
     pub auto_summarize: bool,
     #[serde(default)]
@@ -86,6 +89,11 @@ pub(crate) struct Room {
     pub linked_tiles: Vec<RoomLinkedTile>,
     #[serde(default)]
     pub auto_discuss: AutoDiscussConfig,
+    #[serde(default)]
+    pub auto_summarize_local: bool,
+    /// 비어 있으면 설정 › AI 의 기본값을 따른다. 타일별 전송 위임과는 무관하다.
+    #[serde(default)]
+    pub perm_mode: Option<super::perm::PermMode>,
     pub created_at: i64,
     pub updated_at: i64,
     pub unread_count: u32,

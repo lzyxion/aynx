@@ -97,7 +97,7 @@ describe("게이지 하나로 — 네 자리가 같은 고르개(10-23)", () => 
   });
 
   it("머리줄 칩 · 설정 › 보안 표는 미니 게이지를 단다", () => {
-    // 원격 · 쿼리 둘 + 권한을 줄 수 없는 타일의 흐린 Off 칩 하나(로컬은 11-18 부터 게이지가 아니라 눈 칩)
+    // 원격 · 쿼리 둘 + 권한을 줄 수 없는 타일의 흐린 Off 칩 하나
     const chips = src("./pane/HeaderChips.svelte");
     expect(chips.match(/<AiGaugeMini /g)?.length).toBe(3);
     // 10-23 사용자 결정 — 끔이어도 칩이 선다(빈 게이지 + Off · 흐린 색). 숨기는 길은 설정의 'ai' 칩 하나
@@ -105,17 +105,7 @@ describe("게이지 하나로 — 네 자리가 같은 고르개(10-23)", () => 
     expect(chips).not.toContain("dbAi.shown");
     expect(chips).toContain("--c: var(--chip-ai-off);");
     expect(src("./theme.css")).toContain("--chip-ai-off: var(--ai-lv0);");
-    // 11-18 사용자 결정 — 로컬 타일(셸 · AI CLI 타일 같은 규칙)은 꺼짐이면 칩이 없고 켜졌을 때만 눈 칩 · 누르면 바로 끈다
-    expect(chips).toContain('{:else if pane.kind === "local" && shared}');
-    expect(chips).toContain('<UiIcon name="ai-read" ');
-    expect(chips).toContain("onclick={() => setLocalAiRead(pane.id, false)}");
-    expect(chips).toContain('title={t("pane.header.aiRead.title")}');
-    expect(chips).not.toContain("localAiTile");
-    expect(UI_ICONS).toHaveProperty("ai-read");
-    // 판정 · 되살리기에 AI 타일만 빼는 갈래가 없다
-    expect(src("./app/delegation.svelte.ts")).toContain("return isShared(pane.id);");
-    expect(src("./app/delegation.svelte.ts")).not.toContain("localAiTile");
-    expect(src("./Terminal.svelte")).not.toContain("localAiTile");
+    expect(chips).not.toContain("data-ai-read-chip");
     // 별칭 없는 원격 · 목록에 없는 DB 연결 — 팝오버가 없으니 흐린 Off 칩이 ⋯ 메뉴와 같은 이유를 말한다
     expect(chips).toContain("data-ai-chip-disabled");
     expect(chips).toContain('t("app.ai.adhoc")');

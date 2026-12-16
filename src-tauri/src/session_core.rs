@@ -116,7 +116,7 @@ pub(crate) struct Entry {
     pub detached_at_ms: Option<u64>,
     /// 복원이 데려가지 않은 떨어진 세션 — 닫지 않고 떨어진 세션 목록에 남긴다. 붙으면 지운다.
     pub unclaimed: bool,
-    /// 로컬 타일의 "AI 읽기 허용" — 재부착이 되살린다. SSH 는 호스트 AI 권한이 정해 이 칸을 쓰지 않는다.
+    /// 구판 클라이언트용 aiRead. 로컬은 항상 켜고 SSH 권한은 별도로 호스트에서 판정한다.
     pub ai_read: bool,
     pub viewers: Vec<Viewer>,
     /// 주 · 시청자 공용 임대 회차 카운터 — 둘의 열쇠가 겹치지 않게.
@@ -336,7 +336,7 @@ impl Core {
                 opened_at_ms: now_ms(),
                 detached_at_ms: None,
                 unclaimed: false,
-                ai_read: false,
+                ai_read: kind == Kind::Local,
                 viewers: Vec::new(),
                 issued: 1,
                 size_owner: Some(1),
@@ -810,14 +810,14 @@ impl Core {
     pub(crate) fn set_ai_read(&mut self, stream: &str, on: bool) -> bool {
         match self.streams.get_mut(stream) {
             Some(e) if !e.state.ended() => {
-                e.ai_read = on;
+                e.ai_read = e.kind == Kind::Local || on;
                 true
             }
             _ => false,
         }
     }
 
-    /// 서버 해석기가 거울에 쓰기 직전에 다시 본다 — 창이 없을 때도 사람이 마지막으로 정한 값보다 넓어지지 않게.
+    /// 구판 probe 응답도 살아 있는 로컬 세션은 항상 읽기 가능으로 표시한다.
     pub(crate) fn ai_read_of(&self, stream: &str) -> bool {
         self.streams.get(stream).is_some_and(|e| e.ai_read && !e.state.ended())
     }
@@ -856,7 +856,7 @@ impl Core {
             kind: Some(entry.kind.as_str()),
             session_epoch: Some(entry.session_epoch),
             checkpoint,
-            ai_read: entry.ai_read,
+            ai_read: self.ai_read_of(stream),
         }
     }
 

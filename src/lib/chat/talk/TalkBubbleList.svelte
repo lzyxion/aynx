@@ -132,9 +132,9 @@
           badge={view.kind === "mcp" ? t("app.chatDock.perm.mcp") : null}
           heading={t("pane.chatTile.perm.title", { agent: p?.name ?? card.member.personaId })} label={t("app.chatDock.perm.aria")}>
           {#snippet actions()}
-            {#each [t("app.chatDock.perm.allow"), t("app.chatDock.perm.deny"), t("app.chatDock.perm.allowChat")] as label, n (n)}
+            {#each [t("app.chatDock.perm.allow"), t("app.chatDock.perm.deny"), t(talk.activeSummary?.defaultPermMode ? "app.talk.allowRoom" : "app.chatDock.perm.allowChat")] as label, n (n)}
               <button class="btn btn-sm" class:btn-primary={n === 0} class:btn-secondary={n !== 0} disabled={deciding}
-                title={n === 2 ? t("app.talk.remember") : undefined}
+                title={n === 2 && talk.activeSummary?.defaultPermMode ? t("app.talk.remember") : undefined}
                 aria-keyshortcuts={i === requests.length - 1 ? "Control+" + (n+1) : undefined}
                 onclick={() => answer(card, n)}>{label}</button>
             {/each}

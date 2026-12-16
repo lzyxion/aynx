@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Codex 작업 모드(Default/Plan) · 실행 권한(넷) 풍선 하나 — 두 묶음은 서로 독립이고 고른 축만 바꾼다.
-   * - 고른 뒤에도 열려 있다(두 축을 이어서) — 닫기는 Esc(칩으로) · 바깥 누름 · 포커스가 바깥으로 나갈 때.
+   * - Full Access 위험 확인 외에는 고른 뒤에도 열려 있다. Esc · 바깥 누름 · 바깥으로 포커스 이동 때 닫는다.
    * - 방향키는 포커스만 옮기고 고르기는 누름 · Enter · Space 다 — 방향키 한 번으로 Full Access 가 켜지지 않게.
    * - CLI 가 알린 choices 밖 줄은 흐린 줄(고를 수 없음) · CLI 설정의 모를 값은 맨 위 표지 줄로만 — 지어내지 않는다.
    * - 바꾸는 중(`busy`)에는 누름을 버린다 — 줄을 disabled 로 만들지 않는다(포커스를 BODY 로 잃지 않게).
@@ -36,7 +36,7 @@
 
   const EDGE = 8;
   const GAP = 4;
-  const MAX_W = 280;
+  const MAX_W = 240;
   const MIN_H = 120;
   let el = $state<HTMLElement | null>(null);
   let left = $state(0);
@@ -261,12 +261,13 @@
     box-sizing: border-box;
     min-width: 0;
     max-width: none;
+    padding: 6px;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
   .cxm-label {
-    padding: 4px 8px 4px;
+    padding: 2px 6px 3px;
     font-size: var(--t-xs);
     font-weight: var(--fw-semibold);
     color: var(--fg-2);
@@ -275,26 +276,26 @@
   .cxm-segs {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 3px;
-    padding: 3px;
-    margin: 0 4px 2px;
+    gap: 2px;
+    padding: 2px;
+    margin: 0 2px 2px;
     background: var(--control-tile-bg);
-    border-radius: 10px;
+    border-radius: 9px;
   }
 
   .cxm-seg {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    height: 28px;
+    gap: 4px;
+    height: 26px;
     font: inherit;
-    font-size: var(--t-sm, var(--t-xs));
+    font-size: var(--t-xs);
     font-weight: var(--fw-semibold);
     color: var(--fg-2);
     background: transparent;
     border: none;
-    border-radius: 8px;
+    border-radius: 7px;
     cursor: pointer;
   }
 
@@ -326,12 +327,11 @@
   .cxm-row {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
     width: 100%;
     height: auto;
-    min-height: 32px;
-    padding-top: 3px;
-    padding-bottom: 3px;
+    min-height: 28px;
+    padding: 4px 6px;
     white-space: normal;
     text-align: left;
   }
@@ -381,15 +381,17 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    line-height: 1.3;
+    gap: 1px;
+    line-height: 1.25;
   }
 
   .cxm-word {
+    font-size: var(--t-sm);
     font-weight: var(--fw-semibold);
   }
 
   .cxm-desc {
-    font-size: var(--t-xs);
+    font-size: 11px;
     color: var(--fg-2);
     white-space: normal;
     word-break: keep-all;

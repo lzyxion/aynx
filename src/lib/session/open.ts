@@ -499,12 +499,6 @@ export interface SessionProbe {
   kind?: SessionKind | null;
   sessionEpoch: number | null;
   checkpoint: SessionCheckpoint | null;
-  /** 옛 서버에는 없다 */
-  aiRead?: boolean;
-}
-
-export function setSessionAiRead(stream: string, on: boolean): void {
-  invoke("set_session_ai_read", { stream, on }).catch(() => {});
 }
 
 /** Rust `session_core::Checkpoint` */
@@ -542,7 +536,7 @@ export function planAttach(
   kind?: SessionKind,
 ):
   | { mode: "open" }
-  | { mode: "attach"; sessionEpoch: number; checkpoint: SessionCheckpoint | null; consumed: number; aiRead: boolean } {
+  | { mode: "attach"; sessionEpoch: number; checkpoint: SessionCheckpoint | null; consumed: number } {
   if (!probe || probe.state !== "detached" || probe.sessionEpoch === null) return { mode: "open" };
   if (kind && probe.kind && probe.kind !== kind) return { mode: "open" };
   const cp = probe.checkpoint && probe.checkpoint.sessionEpoch === probe.sessionEpoch ? probe.checkpoint : null;
@@ -551,7 +545,6 @@ export function planAttach(
     sessionEpoch: probe.sessionEpoch,
     checkpoint: cp,
     consumed: cp ? cp.consumed : 0,
-    aiRead: probe.aiRead === true,
   };
 }
 

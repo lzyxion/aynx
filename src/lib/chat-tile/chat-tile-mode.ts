@@ -1,4 +1,4 @@
-// 채팅 모양 AI 타일의 권한 모드 칩 · 계획의 순수 층 — CLI 자신의 모드(TUI 의 Shift+Tab)다. 사이드 채팅의 앱 Manual/Auto 가 아니다.
+// 채팅 모양 AI 타일의 권한 모드 칩 · 계획의 순수 층 — CLI 자신의 모드(TUI 의 Shift+Tab)다. 사이드 채팅의 앱 Ask/Auto 가 아니다.
 // 값 import 를 두지 않는다(`check:cycles`). 칩이 내는 값에 Claude bypass · 묻지 않기는 없다 — CLI 가 알리면 읽기 전용 표지일 뿐.
 // Codex 는 두 축이다 — 작업 모드(Default/Plan · `collabMode`)와 실행 권한(`permMode`). Plan 은 권한이 아니다.
 // Codex Full Access(`--yolo`)는 사람이 타일에서 고르는 값으로만 있다(사용자 승인) — AI 가 바꾸는 길은 없다.
@@ -8,7 +8,7 @@ import type { ChatTileCliMode } from "./chat-tile-api";
 
 /** 명세 · open 에 실을 수 있는 값 — 미지원 모델의 Claude `auto` 는 CLI 가 오류 없이 `default` 로 뜨고 서버가 그 알림을 따라간다 */
 export const CLAUDE_MODES: readonly string[] = ["default", "acceptEdits", "plan", "auto"];
-/** Codex 실행 권한 — 메뉴 순서 그대로(Ask for approval · Approve for me · Full Access · Read Only) */
+/** Codex 실행 권한 — 메뉴 순서 그대로(Ask · Auto · Full Access · Read Only) */
 export const CODEX_MODES: readonly string[] = ["auto", "autoReview", "fullAccess", "readOnly"];
 /** Antigravity — Claude 와 같은 id · 낱말(서버 어댑터가 `acceptEdits` ⇄ `accept-edits` 를 바꾼다) */
 export const AGY_MODES: readonly string[] = ["default", "acceptEdits", "auto", "plan"];
@@ -27,15 +27,15 @@ export function collabModeOk(v: unknown): v is string {
   return typeof v === "string" && COLLAB_MODES.includes(v);
 }
 
-/** 칩 낱말 — 번역하지 않는다(CLI 자신의 이름). 모르는 낱말은 그대로 */
+/** Aynx 공통 권한 표기. 모르는 CLI 낱말은 그대로 둔다. */
 export const CLI_MODE_WORD: Readonly<Record<string, string>> = {
-  default: "Manual",
-  acceptEdits: "Accept edits",
+  default: "Ask",
+  acceptEdits: "Edits",
   plan: "Plan",
   auto: "Auto",
   bypassPermissions: "Bypass",
   dontAsk: "Don't ask",
-  readOnly: "Read only",
+  readOnly: "Read Only",
   custom: "Custom",
 };
 
@@ -61,10 +61,10 @@ export function chatModeView(cli: ChatTileCli, cliMode: ChatTileCliMode | null, 
   return { current, foreign: current !== null && !choices.includes(current), choices };
 }
 
-/** Codex 칩 낱말 — 번역하지 않는다(Codex 자신의 이름). 모르는 낱말은 그대로 */
+/** Codex의 auto는 사람에게 묻고 autoReview가 자동으로 검토한다. */
 export const CODEX_PERM_WORD: Readonly<Record<string, string>> = {
-  auto: "Ask for approval",
-  autoReview: "Approve for me",
+  auto: "Ask",
+  autoReview: "Auto",
   fullAccess: "Full Access",
   readOnly: "Read Only",
   custom: "Custom",

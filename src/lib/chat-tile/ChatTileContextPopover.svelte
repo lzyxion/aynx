@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * 텔레메트리 팝오버 — 위는 읽는 칸(`ChatTileTelemetryReadout`, 호버 카드와 같은 부품)과 그 모양을 따른 MCP 줄, 아래는 압축. MCP 줄 · 압축은 맥락 값이 있을 때만이다.
+   * 텔레메트리 팝오버 — 위는 읽는 칸(`ChatTileTelemetryReadout`)과 그 모양을 따른 MCP 줄, 아래는 압축. MCP 줄 · 압축은 맥락 값이 있을 때만이다.
    * 압축은 부르는 쪽이 한다(`runOnMenu` → 사람 op 하나 · 프로세스가 없으면 입력 칸에 넣기만). `oncompact` 를 넘기지 않으면 압축 줄이 없다(Antigravity 사이드 채팅).
-   * MCP 줄은 누르면 MCP 상태 풍선으로 바꿔 연다(부르는 쪽) — 이 풍선은 CLI 에 묻지 않는다.
+   * MCP 줄은 누르면 MCP 상태 풍선(`ChatTileMcpPopover`, 같은 폭 · 오른쪽 정렬)으로 바꿔 연다(부르는 쪽) — 이 풍선은 CLI 에 묻지 않는다.
    */
   import { untrack } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -50,7 +50,7 @@
   } = $props();
 
   const EDGE = 8;
-  const MAX_W = 340;
+  const MAX_W = 260;
   let el = $state<HTMLElement | null>(null);
   let left = $state(0);
   let top = $state(0);
@@ -96,11 +96,11 @@
     if (box) width = Math.min(MAX_W, box.width, window.innerWidth - 2 * EDGE);
     const w = box && width !== null ? width : node.offsetWidth;
     const h = node.offsetHeight;
-    const start = box ? Math.max(box.left, Math.min(r.left, box.right - w)) : r.left;
+    const start = box ? Math.max(box.left, box.right - w) : r.right - w;
     left = Math.max(EDGE, Math.min(start, window.innerWidth - EDGE - w));
     // 입력 칸 상자 위에 — 친 글을 덮지 않게
     // 앵커(윗변에 새긴 글)는 상자 위로 반쯤 나와 있다 — 그것도 덮지 않게
-    const above = Math.min(box ? box.top : r.top, r.top) - 4 - h;
+    const above = Math.min(box ? box.top : r.top, r.top) - 6 - h;
     top = above >= EDGE ? above : Math.min(r.bottom + 4, Math.max(EDGE, window.innerHeight - EDGE - h));
   }
 
@@ -211,16 +211,18 @@
     display: flex;
     flex-direction: column;
     width: max-content;
-    min-width: 240px;
-    max-width: min(340px, calc(100vw - 16px));
+    min-width: 220px;
+    max-width: min(260px, calc(100vw - 16px));
     max-height: calc(100dvh - 16px);
     overflow-y: auto;
-    padding: var(--space-3);
+    padding: var(--space-2) 10px;
+    transform-origin: bottom right;
+    animation: ctp-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .ctp-rule {
     flex: none;
-    margin: 10px calc(-1 * var(--space-3));
+    margin: 7px -10px;
     border-top: 1px solid var(--line);
   }
 
@@ -235,7 +237,7 @@
   .ctp-go {
     flex: none;
     height: 24px;
-    padding: 0 var(--space-3);
+    padding: 0 10px;
     font-size: var(--t-xs);
   }
 
@@ -255,11 +257,11 @@
     display: flex;
     flex: none;
     flex-direction: column;
-    margin: calc(var(--space-3) - var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1));
-    padding: var(--space-1) var(--space-2);
+    margin: 6px -6px -2px;
+    padding: 4px 6px;
     font-family: var(--font-ui);
     font-size: var(--t-xs);
-    line-height: 1.4;
+    line-height: 1.35;
     text-align: left;
     background: transparent;
     border: none;
@@ -320,7 +322,9 @@
   }
 
   .ctp-sub {
-    margin-top: var(--space-1);
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.35;
     color: var(--fg-3);
     overflow-wrap: anywhere;
   }
@@ -329,5 +333,22 @@
     display: inline-flex;
     flex: none;
     color: var(--fg-3);
+  }
+
+  @keyframes ctp-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ctp {
+      animation: none;
+    }
   }
 </style>

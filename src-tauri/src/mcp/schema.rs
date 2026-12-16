@@ -77,7 +77,7 @@ Your turn identifies your swarm. Omit runId and gen on read_board and post_board
 /// 핸드셰이크 기본 안내 — 사이드 채팅을 뺀 모든 호출자.
 pub(super) const INSTRUCTIONS: &str = "\
 This server (the session server of the aynx app) is a **read-and-plan-only** MCP server that serves context from several remote sessions — it runs nothing. \
-The user decides in the app which sessions are visible: a remote (SSH) session follows its host's AI permission (Read or higher — the same for every tile of that host and for its headless sessions), and a local session is visible only while 'allow AI to read' is on for that tile (sessions you may not read are hidden entirely). \
+Local terminal sessions are always readable. SSH sessions require host AI permission of Read or higher. \
 Only remote sessions whose host's AI permission is 'Ask' or higher can be task plan targets — local sessions never can. \
 The loop: \
 1. Read — look at the state with list_sessions and get_session_snapshot. \
@@ -198,7 +198,7 @@ fn base_tool_schemas() -> Value {
         "tools": [
             {
                 "name": "list_sessions",
-                "description": "The AI-readable open sessions (remote: the host's AI permission is Read or higher; local: the tile allows AI to read), each with the state and exit code of its last command and how many blocks it holds (commands). \
+                "description": "Open terminals visible to this caller (local terminals are always readable, SSH requires host AI permission of Read or higher). Side chats also require a link except for local terminals in rooms. Each entry includes the state and exit code of its last command and how many blocks it holds (commands). \
     Each session's `code` (e.g. p2, t7·p2) is **exactly what the user sees in the tile header**, so use it when pointing a person at a tile (two sessions with the same label still differ by code). \
     The `session` tool argument still takes the exact `id`. \
     `mode` says what can be read in that session: `\"blocks\"` (the usual — command block history accumulates) or `\"screen\"` (attached through tmux, a 'screen-only session' — \
@@ -393,7 +393,7 @@ fn base_tool_schemas() -> Value {
     Each target: id (= the id from list_sessions = streamId), code (the tile position, only while it is shared), state (pending, running, succeeded, failed, timedOut, cancelled), exitCode, stdout, stderr, startedAt, endedAt, errorClass, outputTruncated, stdoutTruncated, stderrTruncated, redacted. \
     It returns **as much as exists right now** regardless of the aggregate state, so partial results can be read as progress while it runs (meant for polling). \
     The output is an **excerpt** (each target and stream has a cap; past it the tail is kept and outputTruncated:true). stdoutTruncated / stderrTruncated are true when the beginning of that stream was already dropped at capture time (only the last 64 KiB were kept). \
-    A target you may no longer read after the run (its host's AI permission was turned Off, or the tile's 'allow AI to read' was turned off) has its stdout/stderr emptied and redacted:true set — the state, exit code and timestamps stay. \
+    A target you may no longer read after the run (its host's AI permission was turned Off) has its stdout/stderr emptied and redacted:true set — the state, exit code and timestamps stay. \
     Reading per-target output with this tool after get_operation shows a terminal state is the last step of the loop.",
                 "inputSchema": {
                     "type": "object",

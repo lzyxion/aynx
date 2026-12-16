@@ -1,11 +1,8 @@
 //! 세션 컨텍스트 저장소 — AI(MCP)에게 읽기 전용으로 내줄 라이브 세션 거울. 세션 서버 프로세스에 살아 GUI 를 꺼도 남는다.
 //!
-//! - 거울의 주인은 창이 있으면 프런트, 없으면 세션 서버의 해석기다([`crate::screen_mirror`]). 서버는 사람이 정한 쓰기 문지기(`opted_in` ·
-//!   로컬은 세션 코어의 읽기 허용)도 읽기 문지기([`ai_readable`])도 바꾸지 않는다.
-//! - 프라이버시 게이트는 쓰기 · 읽기 양쪽에 건다(기본 꺼짐). 옵트아웃이 오면 그 즉시 라이브 필드를 비운다 — "나중에 안 보냄" 이 아니라
-//!   "지금 지움" 이라야 끈 순간 이미 공유된 데이터가 남지 않는다. 옵트인이 아닌 항목에의 쓰기는 조용히 무시한다.
-//! - AI 권한: 원격 창 타일은 그 호스트 별칭의 `delegation.toml` 권한 하나(별칭 없는 원격 타일은 언제나 off) · 로컬 타일은 타일별 읽기
-//!   허용뿐(실행 권한 없음) · 헤드리스 세션은 접속 때의 `read` 스냅샷 그리고 지금의 `read`. 판정은 이 모듈에 모으고 `&Delegation` 을
+//! - 거울의 주인은 창이 있으면 프런트, 없으면 세션 서버의 해석기다([`crate::screen_mirror`]). 로컬 창 세션은
+//!   항상 기록하고 읽을 수 있다. SSH 는 옵트아웃 즉시 라이브 필드를 비우고 읽을 때마다 호스트 권한을 확인한다.
+//! - AI 권한: SSH 창 타일은 호스트 별칭의 `delegation.toml` 권한(별칭 없으면 off) · 로컬은 읽기만(실행 권한 없음) · 헤드리스 세션은 접속 때의 `read` 스냅샷 그리고 지금의 `read`. 판정은 이 모듈에 모으고 `&Delegation` 을
 //!   받는다 — 부르는 쪽이 요청 하나에 한 번 읽고, 동기 Tauri 명령 안에서는 읽지 않는다.
 //! - 쓰기 도구는 없다 — `send_command` 류는 만들지 않는다(→ docs/invariants.md 전문 4).
 
@@ -90,7 +87,7 @@ pub struct SessionContext {
     /// 소유 창 라벨(표시용 `label` 이 아니라 OS 창 라벨) — 창이 갑자기 파괴돼 [`crate::reap`] 이 거둘 때 그 창의 거울을 함께 되거두는
     /// 열쇠다(안 거두면 죽은 세션의 공유 데이터가 남는다).
     pub owner: String,
-    /// 쓰기 쪽 프라이버시 문지기. 로컬 타일에서는 읽기 가시성 그 자체이고, 원격 타일의 읽기 판정은 이 값이 아니라 호스트 권한을 본다.
+    /// 거울 쓰기 허용. 로컬 창은 항상 켜며 SSH 읽기 판정은 별도로 호스트 권한을 본다.
     pub opted_in: bool,
     /// 호스트 목록에 있는 별칭일 때만 실린다 — `None` 인 원격 타일의 AI 권한은 off 고정이다. 헤드리스 세션은 쓰지 않는다(별칭 = `label`).
     pub host_alias: Option<String>,
@@ -132,11 +129,15 @@ fn permission_alias(ctx: &SessionContext) -> Option<&str> {
     }
 }
 
+pub(crate) fn is_local_window(ctx: &SessionContext) -> bool {
+    ctx.owner_kind == SessionOwnerKind::Window && ctx.kind != "ssh"
+}
+
 /// AI 읽기 도구의 가시성 게이트. 원격 창 타일은 호스트 별칭의 `read`(타일의 `opted_in` 은 보지 않는다 · 별칭이 없으면 거짓), 로컬
-/// 타일은 `opted_in`, 헤드리스 세션은 접속 때 스냅샷 그리고 지금의 `read` — 권한을 내리면 다시 붙지 않아도 바로 숨는다.
+/// 타일은 항상 허용, 헤드리스 세션은 접속 때 스냅샷 그리고 지금의 `read` — 권한을 내리면 다시 붙지 않아도 바로 숨는다.
 pub(crate) fn ai_readable(ctx: &SessionContext, delegation: &crate::delegation::Delegation) -> bool {
     match ctx.owner_kind {
-        SessionOwnerKind::Window if ctx.kind != "ssh" => ctx.opted_in,
+        SessionOwnerKind::Window if ctx.kind != "ssh" => true,
         SessionOwnerKind::Window => {
             permission_alias(ctx).is_some_and(|alias| delegation.read_granted(alias))
         }
@@ -212,7 +213,7 @@ pub type Store = Arc<Mutex<HashMap<String, SessionContext>>>;
 // 순수 저장소 연산
 // ---------------------------------------------------------------------------
 
-/// 옵트아웃은 라이브 필드를 즉시 지운다. 옵트인이 유지되면 라이브 필드는 건드리지 않는다 — 정체성 갱신이 스크롤백을 날리면 안 된다.
+/// SSH 옵트아웃은 라이브 필드를 즉시 지운다. 옵트인이 유지되면 라이브 필드는 건드리지 않는다 — 정체성 갱신이 스크롤백을 날리면 안 된다.
 pub(crate) fn report(
     map: &mut HashMap<String, SessionContext>,
     key: String,
@@ -229,8 +230,8 @@ pub(crate) fn report(
     entry.label = label;
     entry.kind = kind;
     entry.code = code;
-    entry.opted_in = opted_in;
-    if !opted_in {
+    entry.opted_in = is_local_window(entry) || opted_in;
+    if !entry.opted_in {
         // 옵트아웃 = 지금 당장 공유 데이터 제거 — 블록 이력도 같은 자리에서 비운다.
         entry.status = None;
         entry.last = None;

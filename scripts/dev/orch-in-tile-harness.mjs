@@ -325,7 +325,7 @@ const COMPOSER = `document.querySelector('${P(prodPane)} [data-producer-face] [d
 check("2 입력 칸 = 채팅 타일 모양 — 두 줄 상자 · [+] · 모드 칩(그 CLI 원어 · 툴팁에 다음 턴부터) · 모델 칩",
   await evj(`(() => { const c = ${COMPOSER}; const m = c?.querySelector('[data-album-mode-chip]'); return JSON.stringify([!!c?.querySelector('.wrap.two'), !!c?.querySelector('[data-flip-leading] [data-producer-plus]'),
     m?.dataset.albumModeChip, m?.textContent.trim(), (m?.title ?? '').includes('다음 턴부터'), !!c?.querySelector('[data-flip-in-field] [data-chat-model-chip]')]); })()`),
-  [true, true, "edits", "Accept edits", true, true]);
+  [true, true, "edits", "Edits", true, true]);
 check("2 걷은 것 — 둘째 머리줄 · 수명 안내 띠 · '턴 끝 · 조정자 쉼' · 대화 머리(아바타 줄) 없음",
   await evj(`(() => { const f = document.querySelector('${P(prodPane)} [data-producer-face]'); return JSON.stringify([!!f.querySelector('header.head, [data-producer-model], [data-producer-end], [data-producer-state]'),
     !!f.querySelector('[data-producer-lifetime]'), !!f.querySelector('[data-producer-turn-end]'), f.innerText.includes('턴 끝'), !!f.querySelector('[data-item="agent-head"]')]); })()`),
@@ -343,7 +343,7 @@ check("2 진행 칸 — 이름 '스웜 진행' · [크게 보기] 없음 · 홈 
   await evj(`(() => { const b = document.querySelector('${P(runPane)}'); return JSON.stringify([b?.querySelector(':scope > [data-pane-head]')?.textContent.includes('스웜 진행'), !!b?.querySelector('[data-album-pane-full], [data-pane-track-go="full"]'), !!b?.querySelector('[data-library-new-album]'), !!b?.querySelector('[data-orch-path]')]); })()`),
   [true, false, false, false]);
 check("2 칩 줄(진행 중만) — 상속 모드 칩 · Deny 규칙 · 워커는 별도 줄로",
-  await evj(`(() => { const b = document.querySelector('${P(runPane)} [data-album-inherit]'); return JSON.stringify([b?.dataset.albumInherit, b?.querySelector('[data-album-inherit-mode]')?.textContent.includes('Accept edits'), b?.querySelector('[data-album-deny]')?.dataset.albumDeny ?? null, b?.querySelectorAll('[data-album-inherit-member]').length]); })()`),
+  await evj(`(() => { const b = document.querySelector('${P(runPane)} [data-album-inherit]'); return JSON.stringify([b?.dataset.albumInherit, b?.querySelector('[data-album-inherit-mode]')?.textContent.includes('Edits'), b?.querySelector('[data-album-deny]')?.dataset.albumDeny ?? null, b?.querySelectorAll('[data-album-inherit-member]').length]); })()`),
   ["edits", true, "3", 0]);
 const cardOf = (id) =>
   evj(`(() => { const c = document.querySelector('${P(runPane)} [data-worker-approval="${id}"]'); if (!c) return 'null'; return JSON.stringify({ track: c.closest('[data-track]')?.dataset.track ?? null,
@@ -490,7 +490,7 @@ await clickAt(MODE);
 await waitFor(`!!document.querySelector('[data-toolbar-menu] button[data-menu-key]')`, 3000);
 check("모드 메뉴 — 채팅 타일 칩과 같은 낱말 셋 · 지금 것 고름",
   await evj(`JSON.stringify([...document.querySelectorAll('[data-toolbar-menu] button[data-menu-key]')].map((b) => [b.dataset.menuKey, b.textContent.trim(), b.getAttribute('aria-checked')]))`),
-  [["ask", "Manual", "false"], ["edits", "Accept edits", "true"], ["auto", "Auto", "false"]]);
+  [["ask", "Ask", "false"], ["edits", "Edits", "true"], ["auto", "Auto", "false"]]);
 await shot("s2-mode-menu.png");
 await clickAt(`document.querySelector('[data-toolbar-menu] button[data-menu-key="auto"]')`);
 await waitFor(`${MODE}?.dataset.albumModeChip === 'auto'`, 4000);

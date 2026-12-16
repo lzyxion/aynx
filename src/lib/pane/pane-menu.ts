@@ -44,7 +44,6 @@ export type PaneMenuAction =
   | "save-scrollback"
   | "session-log"
   | "ai-permission"
-  | "toggle-ai-read"
   | "copy-path"
   | "new-doc"
   | "toggle-sync"
@@ -132,8 +131,6 @@ function flyoutRow(
 }
 
 export interface PaneMenuCtx {
-  /** 로컬 타일의 "AI 읽기 허용"(원격은 [`aiStage`]) */
-  shared: boolean;
   /** 호스트 하나의 단계 — 호스트 목록에 없는 원격 타일(빠른 접속)은 `null` 이고 "AI 권한…" 줄이 흐려진다 */
   aiStage?: AiStage | null;
   /** 연결이 목록에 없으면 `null` */
@@ -355,36 +352,22 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
             ]),
       ]),
     );
-    const aiRow: PaneMenuItem =
-      kind === "ssh"
-        ? // 원격 — 권한은 호스트 하나의 단계라 체크 하나로 말할 수 없다
-          {
-            action: "ai-permission",
-            separator: true,
-            label: tr("pane.menu.aiperm"),
-            // 단계는 머리줄 칩의 게이지가 말한다 — 메뉴 줄은 단계와 무관한 고정 그림
-            icon: "shield-check",
-            disabled: ctx.aiStage == null,
-            title:
-              ctx.aiStage == null
-                ? tr("app.ai.adhoc")
-                : tr("pane.menu.aiperm.title", { stage: tr(AI_STAGE_NAME[ctx.aiStage]) }),
-          }
-        : // 로컬 — 단계가 Off · Read 둘뿐이라 체크 하나로 말한다
-          {
-            action: "toggle-ai-read",
-            separator: true,
-            label: tr("pane.menu.aiRead"),
-            // 머리줄 눈 칩과 같은 그림 — 켜짐 ✓ 는 `PaneMenu` 가 줄 끝에 그린다
-            icon: "ai-read",
-            checkbox: true,
-            checked: ctx.shared,
-            title: tr("pane.menu.aiRead.title"),
-          };
+    if (kind === "ssh") {
+      items.push({
+        action: "ai-permission",
+        separator: true,
+        label: tr("pane.menu.aiperm"),
+        icon: "shield-check",
+        disabled: ctx.aiStage == null,
+        title: ctx.aiStage == null
+          ? tr("app.ai.adhoc")
+          : tr("pane.menu.aiperm.title", { stage: tr(AI_STAGE_NAME[ctx.aiStage]) }),
+      });
+    }
     items.push(
-      aiRow,
       {
         action: "toggle-sync",
+        separator: kind === "local",
         label: tr("pane.menu.sync"),
         icon: "keyboard",
         checkbox: true,

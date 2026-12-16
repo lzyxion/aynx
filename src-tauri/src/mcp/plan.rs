@@ -130,7 +130,7 @@ fn target_labels(targets: &[String], map: &HashMap<String, SessionContext>) -> s
     out
 }
 
-/// 로컬 타일은 "AI 읽기 허용" 이 켜져 있어도 대상이 아니고, 별칭 없는 원격 타일도 아니다.
+/// 로컬 타일과 별칭 없는 원격 타일은 작업안 대상이 아니다.
 pub(super) fn plan_target_eligible(
     ctx: &SessionContext,
     delegation: &crate::delegation::Delegation,

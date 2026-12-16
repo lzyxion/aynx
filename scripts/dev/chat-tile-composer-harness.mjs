@@ -206,21 +206,20 @@ await sleep(250);
 ml = await meterLook();
 check("U6 호버 — 옅은 바탕(투명 아님 · 채운 백그라운드 칩과 다른 색)", ml && [ml.clear, ml.bg !== ml.chipBg], [false, true]);
 await shot("u6-speed-bg-hover.png");
-// 호버 카드 · 클릭 창의 위 칸 = 같은 읽는 칸(`ChatTileTelemetryReadout`) — 이름 · 값 한 줄 + 막대 / 작은 스파크라인 + 흐린 덧줄
+// 호버 툴팁 카드 없음 · 클릭 팝오버 = 컴팩트 폭(≤260px) · 읽는 칸(`ChatTileTelemetryReadout`)
 const readoutOf = (root) =>
   evj(`(() => { const p = document.querySelector('${root}'); if (!p) return 'null'; const c = p.querySelector('[data-telemetry-section="context"]'); const s = p.querySelector('[data-telemetry-section="speed"]'); const sp = s?.querySelector('[data-chat-tile-speed-spark]');
     return JSON.stringify({ tokens: c?.querySelector('[data-chat-tile-context-tokens]')?.textContent.trim() ?? null, ctxSub: c?.querySelector('.ro-sub')?.textContent.trim() ?? null, bar: !!c?.querySelector('.ro-bar'),
       speed: s?.querySelector('.ro-v')?.textContent.trim() ?? null, speedSub: s?.querySelector('.ro-sub')?.textContent.trim() ?? null, spark: sp ? [sp.getAttribute('width'), sp.getAttribute('height')] : null }); })()`);
 const READOUT = { tokens: "36.1k / 1M · 4%", ctxSub: "마지막 턴 기준", bar: true, speed: "48 tok/s", speedSub: "실측 · 첫 토큰 1.8s · 출력 612 tok · 생성 12.7s", spark: ["56", "16"] };
-check("U6 호버 카드 — 읽는 칸(컨텍스트 · 막대 · 출처 / 생성 속도 · 56×16 스파크라인 · 덧줄)",
-  (await waitFor(`!!document.querySelector('[data-chat-tile-telemetry-tip] [data-telemetry-section="speed"]')`, 2000)) && (await readoutOf("[data-chat-tile-telemetry-tip]")), READOUT);
-await shot("u6-telemetry-card.png");
+await sleep(500);
+check("U6 호버 툴팁 카드 없음", await ev(`!document.querySelector('[data-chat-tile-telemetry-tip]')`), true);
 await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
 await sleep(200);
 await clickAt(`document.querySelector('${L} [data-chat-tile-context]')`);
 await waitFor(`!!document.querySelector('[data-chat-tile-context-popover]')`, 2000);
 await sleep(300);
-check("U6 클릭 창 — 위 칸은 호버 카드와 같은 읽는 칸 · 호버 카드 없음", [await readoutOf("[data-chat-tile-context-popover]"), await ev(`!document.querySelector('[data-chat-tile-telemetry-tip]')`)], [READOUT, true]);
+check("U6 클릭 창 — 읽는 칸 · 컴팩트 폭(≤260) · 호버 카드 없음", [await readoutOf("[data-chat-tile-context-popover]"), await ev(`document.querySelector('[data-chat-tile-context-popover]').getBoundingClientRect().width <= 261`), await ev(`!document.querySelector('[data-chat-tile-telemetry-tip]')`)], [READOUT, true, true]);
 check("U6 클릭 창 — 구분선은 칸 앞에만(맨 끝 · 연달음 없음) · 지침 칸 없이 [지금 압축] 은 글 길이만큼 오른쪽 끝",
   await evj(`(() => { const p = document.querySelector('[data-chat-tile-context-popover]'); const k = [...p.children]; const a = p.querySelector('.ctp-act').getBoundingClientRect(); const g = p.querySelector('[data-chat-tile-compact]').getBoundingClientRect();
     return JSON.stringify([k.every((c, n) => !c.classList.contains('ctp-rule') || (n + 1 < k.length && !k[n + 1].classList.contains('ctp-rule'))), !p.querySelector('[data-chat-tile-compact-instr]') && g.width < a.width - 1 && Math.abs(g.right - a.right) < 1]); })()`),

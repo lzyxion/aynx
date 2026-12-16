@@ -562,14 +562,13 @@ fn restore_done_keeps_unclaimed_sessions_alive_and_lists_them() {
     assert_eq!(core.state_of_stream("tear-lost"), None);
 }
 
-/// **③-4 — 로컬 "AI 읽기 허용" 은 세션 메타**: 적어 두면 떨어졌다 다시 묻는 `probe` 가 돌려준다(GUI 재시작 뒤 되살리기). 끝난
-/// 세션에는 적지 않는다.
 #[test]
 fn ai_read_lives_in_session_meta_and_survives_detach() {
     let mut core = Core::default();
     opened(&mut core, S, 9, "main");
-    assert!(!core.probe(S, Instant::now()).ai_read);
-    assert!(core.set_ai_read(S, true));
+    assert!(core.probe(S, Instant::now()).ai_read);
+    assert!(core.set_ai_read(S, false));
+    assert!(core.ai_read_of(S));
     core.detach_window("main", &HashSet::new());
     assert!(core.probe(S, Instant::now()).ai_read);
     assert!(core.detached()[0].ai_read);

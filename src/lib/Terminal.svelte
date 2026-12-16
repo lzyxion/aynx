@@ -43,7 +43,6 @@
     probeSession,
     reattachSession,
     sessionStreamOf,
-    setSessionAiRead,
     stashCheckpoint,
     describeOpenError,
     describeSessionError,
@@ -103,7 +102,6 @@
     tileCode,
     updateSessionContext,
   } from "$lib/context";
-  import { dropShared, setShared } from "$lib/ai.svelte.js";
   import { paneAiReadable } from "$lib/app/delegation.svelte.js";
   import { aiHostAlias } from "$lib/delegation";
   import { sessionOf } from "$lib/app/sessions.svelte.js";
@@ -263,7 +261,7 @@
   });
 
   // ── AI 컨텍스트 미러링 ──
-  // 공유가 켜진 패널(`aiOn`)만 밀어 올린다(프라이버시) — 로컬은 타일 토글, 원격은 호스트 AI 권한 `read` 이상. `optedIn:false` 는 서버 쪽 데이터를 지운다.
+  // 공유가 켜진 패널(`aiOn`)만 밀어 올린다(프라이버시) — 로컬은 항상 켬, 원격은 호스트 AI 권한 `read` 이상. SSH `optedIn:false` 는 서버 쪽 데이터를 지운다.
   // 거울 키는 창 이관 · 리로드를 넘는 `historyStreamId` 다 — AI 의 `(session, blockId)` 참조가 타일이 창을 옮겨도 산다.
   const contextKeyOf = $derived(pane.historyStreamId ?? pane.id);
   const codeOf = $derived(tileCode(currentWindowLabel(), pane.id));
@@ -326,7 +324,7 @@
   // `$state` 로 두면 아래 `$effect` 가 제가 쓴 값을 읽어 스스로를 깨운다.
   let prevShared = false;
 
-  // 새 페이지의 첫 꺼짐은 세션이 서기 전엔 보내지 않는다 — 붙기가 토글을 되살리기 전의 꺼짐이 서버 거울을 지운다.
+  // SSH 호스트 권한을 불러오기 전의 꺼짐 보고로 기존 거울을 지우지 않는다.
   let mirrorAnnounced = false;
 
   $effect(() => {
@@ -336,7 +334,6 @@
     // `sessionOf` 를 읽어 세션 id 가 바뀔 때도 다시 돈다 — 라우팅 표가 늘 산 연결을 가리키게.
     const live = sessionOf(pane.id);
     const sshSessionId = pane.kind === "ssh" ? (live ?? undefined) : undefined;
-    // 붙기는 토글을 되살린 **뒤** 세션을 알린다 — 같은 틱이라 첫 보고가 켜진 채 나간다.
     if (!shouldReportMirror(on, mirrorAnnounced, live !== null && live !== undefined)) return;
     mirrorAnnounced = true;
     const reported = reportSession(
@@ -368,19 +365,6 @@
     carriedHistory = false;
     const blocks = blocksOf(pane.id);
     if (blocks.length > 0) void reported.then(() => pushSessionBlocks(key, blocks));
-  });
-
-  // 로컬 "AI 읽기 허용" 을 세션 메타에 남긴다 — 세션이 선 뒤에만(마운트 직후의 `false` 가 붙기 전에 서버 값을 지운다).
-  let aiReadSent: string | null = null;
-  $effect(() => {
-    if (pane.kind !== "local" || viewer) return;
-    const live = sessionOf(pane.id);
-    const on = aiOn;
-    if (live === null || live === undefined) return;
-    const mark = `${live}:${on}`;
-    if (aiReadSent === mark) return;
-    aiReadSent = mark;
-    setSessionAiRead(contextKeyOf, on);
   });
 
   const ACTIVITY_THROTTLE_MS = 500;
@@ -1452,8 +1436,6 @@
       for (const q of queued) writeAttached(t, count, q.chunk, q.done);
       gated = false;
       shell?.resetSource();
-      // 세션을 알리기 전에 되살린다 — 거울이 첫 보고부터 켜진 채 나가게.
-      if (pane.kind === "local" && plan.aiRead) setShared(pane.id, true);
       onsession?.(pane.id, s.id);
       agentStateResumed(pane);
       if (s.resolvedShell) onshell?.(pane.id, s.resolvedShell);
@@ -2791,7 +2773,6 @@
       oncommand?.(pane.id, null);
       // 시청자는 거울을 지우지 않는다 — 같은 열쇠의 메인 PC 거울이 지워진다.
       if (!viewer) void dropSession(contextKeyOf);
-      dropShared(pane.id);
       // 이관이어도 안전하다 — 페이로드는 `dragstart` 때 이미 사본으로 떴다.
       dropHistory(pane.id);
       dropBell(pane.id);

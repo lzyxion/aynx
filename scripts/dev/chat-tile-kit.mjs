@@ -503,7 +503,7 @@ export const cardUp = async (id) => {
   await sleep(500);
 };
 export const resolve = (id, decision, chat) => emit({ t: "permissionResolved", requestId: id, decision, by: "human" }, chat);
-export const SESSION_LABEL = { mode: "허용 · 이 대화를 편집 자동 허용(Accept edits)으로", rules: "허용 · 이 대화에서 Bash(npm test:*) 늘 허용", dirs: "허용 · 이 대화에서 이 폴더 허용: C:\\src\\other", command: "허용 · 이 대화에서 같은 명령은 늘" };
+export const SESSION_LABEL = { mode: "허용 · 이 대화를 편집 자동 허용(Edits)으로", rules: "허용 · 이 대화에서 Bash(npm test:*) 늘 허용", dirs: "허용 · 이 대화에서 이 폴더 허용: C:\\src\\other", command: "허용 · 이 대화에서 같은 명령은 늘" };
 export const menuIn = () => evj(`(() => { const m = document.querySelector('[data-chat-tile-mode-menu]'); if (!m) return 'null'; const r = m.getBoundingClientRect(); return JSON.stringify({ inside: r.left >= 0 && r.right <= innerWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5, rows: m.querySelectorAll('button[data-chat-tile-mode]').length }); })()`);
 // Ctrl+숫자 · Ctrl+Enter 는 진짜 CDP 키로 보낸다 — Chromium 의 예약 단축키(Ctrl+W 등)가 아니라 페이지가 먼저 받는다
 export const ctrlKey = async (code, extra = {}) => {

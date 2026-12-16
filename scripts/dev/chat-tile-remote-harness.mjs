@@ -119,7 +119,7 @@ check("㊸ E11 원격 — [Plan] = set_collab_mode{chat, epoch, mode:plan} · �
   [[[["chat", "epoch", "mode"], true, "plan"]], 0]);
 await clickAt(`document.querySelector('[data-chat-tile-codex-menu] [data-chat-tile-mode="autoReview"]')`);
 await sleep(300);
-check("㊸ E11 원격 — 이어서 [Approve for me] = set_perm_mode{mode:autoReview}", (await callsOf("chat_tile_set_perm_mode", c0)).map((a) => a.mode), ["autoReview"]);
+check("㊸ E11 원격 — 이어서 [Auto] = set_perm_mode{mode:autoReview}", (await callsOf("chat_tile_set_perm_mode", c0)).map((a) => a.mode), ["autoReview"]);
 await key("Escape");
 await emit({ t: "cliCollab", mode: "plan", choices: COLLAB, chosen: "plan" }, CHAT);
 await emit({ t: "cliMode", mode: "autoReview", choices: CODEX_PERMS, chosen: "autoReview" }, CHAT);

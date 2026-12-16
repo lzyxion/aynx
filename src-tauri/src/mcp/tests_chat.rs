@@ -14,7 +14,7 @@ use crate::orchestration::Caller;
 fn mirror() -> HashMap<String, SessionContext> {
     let mut m = HashMap::new();
     report(&mut m, "sc-a".into(), "pwsh".into(), "local".into(), "p1".into(), true);
-    report(&mut m, "sc-b".into(), "secret".into(), "local".into(), "p2".into(), false);
+    report(&mut m, "sc-b".into(), "secret".into(), "ssh".into(), "p2".into(), false);
     // 호스트 목록 밖 원격 타일 — AI 권한 끔 고정.
     report(&mut m, "sc-r".into(), "web".into(), "ssh".into(), "p3".into(), true);
     m.get_mut("sc-a").unwrap().scrollback = vec!["a-line".into()];
@@ -241,6 +241,44 @@ fn links(x: &[&str]) -> Vec<String> {
     x.iter().map(|s| s.to_string()).collect()
 }
 
+#[test]
+fn empty_room_lists_no_sessions() {
+    let chat = "room-scope-empty";
+    let proc = crate::server::chat_proc::ProcId::next();
+    crate::chat_token::issue(chat, proc).unwrap();
+    crate::chat_token::set_room(chat, "rm-empty");
+    let result = super::chat_read::call(chat, Some("list_sessions"), None, &Store::default(), Default::default);
+    crate::chat_token::revoke(chat, proc);
+    assert_eq!(result.unwrap(), json!({"sessions":[]}));
+}
+
+#[test]
+fn room_scope_includes_local_windows_and_only_permitted_ssh_links() {
+    use super::chat_read::scope_with;
+    let mut m = mirror();
+    report(&mut m, "local2".into(), "shell".into(), "local".into(), "p5".into(), false);
+    m.get_mut("sc-r").unwrap().host_alias = Some("web".into());
+    let allowed = crate::delegation::Delegation::parse(r#"
+[[target]]
+alias = "web"
+expect_user = "u"
+expect_host = "h"
+expect_port = 22
+read = true
+"#).unwrap();
+    let off = crate::delegation::Delegation::default();
+    let args = json!({"sessions":["sc-a","sc-r"]});
+    let links = links(&["sc-r"]);
+    let local = scope_with(&[], true, None, &m, &allowed).unwrap();
+    assert!(local.len() == 2 && local.contains_key("sc-a") && local.contains_key("local2"));
+    assert!(scope_with(&[], true, Some(&args), &m, &allowed).unwrap_err().starts_with(NOT_THE_LINKED_SESSION));
+    assert!(scope_with(&links, true, Some(&args), &m, &off).unwrap_err().starts_with(NOT_READABLE));
+    assert_eq!(scope_with(&links, true, Some(&args), &m, &allowed).unwrap().len(), 3);
+    assert!(scope_with(&[], true, None, &HashMap::new(), &allowed).unwrap().is_empty());
+    assert!(scope_with(&links, true, Some(&json!({"session":"sc-r"})), &HashMap::new(), &allowed)
+        .unwrap_err().starts_with(LINKED_TILE_CLOSED));
+}
+
 /// 판정(순수) — 연결 없음 → (가리킨 세션마다) 묶음 밖 → 닫힌 타일 → 읽기 권한 순. 지나면 묶음 가운데 읽을 수 있는 세션들만 든 거울.
 #[test]
 fn scope_judges_link_then_permission_then_target() {
@@ -250,7 +288,7 @@ fn scope_judges_link_then_permission_then_target() {
     assert!(err(&[], json!({})).starts_with(&format!("{NOT_LINKED}:")));
     assert!(err(&["sc-gone"], json!({})).starts_with(&format!("{LINKED_TILE_CLOSED}:")));
     let off = err(&["sc-b"], json!({ "session": "sc-b" }));
-    assert!(off.starts_with(&format!("{NOT_READABLE}:")) && off.contains("allow AI to read"), "{off}");
+    assert!(off.starts_with(&format!("{NOT_READABLE}:")) && off.contains("host"), "{off}");
     let remote = err(&["sc-r"], json!({}));
     assert!(remote.starts_with(&format!("{NOT_READABLE}:")) && remote.contains("host"), "{remote}");
     assert!(err(&["sc-a"], json!({ "session": "sc-b" })).starts_with(&format!("{NOT_THE_LINKED_SESSION}:")));
@@ -327,8 +365,8 @@ fn side_chat_reads_each_linked_session_on_its_own() {
     let mut ids: Vec<&str> = rows.as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
     ids.sort();
     assert!(!e && ids == ["sc-a", "sc-c"], "{t}");
-    // sc-c 의 읽기 허용을 끈다 — 그것만 not-readable, sc-a 는 그대로 · 목록에서 빠진다.
-    m.get_mut("sc-c").unwrap().opted_in = false;
+    // 같은 자리에 읽을 수 없는 SSH 타일이 오면 그것만 목록에서 빠진다.
+    m.get_mut("sc-c").unwrap().kind = "ssh".into();
     let (e, t) = call_in(&m, "get_scrollback", json!({ "session": "sc-c" }));
     assert!(e && t.starts_with("not-readable:"), "{t}");
     let (e, t) = call_in(&m, "get_scrollback", json!({ "session": "sc-a" }));

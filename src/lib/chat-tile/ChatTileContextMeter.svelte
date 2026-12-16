@@ -13,21 +13,16 @@
 <script lang="ts">
   /**
    * 입력 상자 윗변에 새긴 사용량 글(`ChatComposer` 의 `edge`) — `42% · 스파크 · 85 tok/s` 한 덩어리가 곧 단추다. 게이지 선은 상자 윤곽이 그린다(`meterGauge`).
-   * 호버 · 키보드 포커스 = 카드(`ChatTileTelemetryCard`) · 누르기 = 팝오버(`ChatTileContextPopover` — 압축은 거기서만). 폰은 누르기만.
+   * 누르기 = 컴팩트 팝오버(`ChatTileContextPopover` — 사용량 · 속도 · MCP · 압축). 호버 툴팁 카드는 띄우지 않는다.
    * 압축 직후의 수는 미터와 기준이 달라 보이지 않는다 — 압축 전 값을 흐리게 두고 다음 턴 값을 기다린다(`stale`).
    * 쉬는 중(생성 아님 · 멈춤)에는 지난 속도를 흐리게 남긴다.
    */
-  import type { ChatTileCompaction } from "$lib/chat-tile/chat-tile-api";
   import ChatTileSpeedSpark from "$lib/chat-tile/ChatTileSpeedSpark.svelte";
-  import ChatTileTelemetryCard from "$lib/chat-tile/ChatTileTelemetryCard.svelte";
-  import { createHoverArm } from "$lib/pane/hover-arm.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
 
   let {
     view,
     speed = null,
-    source = "",
-    last = null,
     busy,
     open,
     touch = false,
@@ -35,9 +30,6 @@
   }: {
     view: ContextView | null;
     speed?: SpeedView | null;
-    /** 호버 카드의 덧줄(출처 · 마지막 압축) — 팝오버에 넘기는 값과 같다 */
-    source?: string;
-    last?: ChatTileCompaction | null;
     /** 압축 · 턴이 도는 중 */
     busy: boolean;
     open: boolean;
@@ -62,18 +54,6 @@
         .join(" · "),
   );
   const ariaLabel = $derived([ctxAria, speedAria].filter(Boolean).join(" · "));
-
-  let btnEl = $state<HTMLButtonElement | null>(null);
-  const hover = createHoverArm({
-    target: () => btnEl,
-    before: () => !touch && !open && !!(view || speed),
-  });
-
-  $effect(() => {
-    if (open || touch || (!view && !speed)) hover.hide();
-  });
-
-  $effect(() => () => hover.hide());
 </script>
 
 {#if view || speed}
@@ -82,7 +62,6 @@
     class="lg"
     class:on={open}
     class:touch
-    bind:this={btnEl}
     data-chat-tile-context={view?.tone}
     data-chat-tile-context-stale={view?.stale ? "" : undefined}
     data-chat-tile-telemetry={speed ? "" : undefined}
@@ -90,16 +69,7 @@
     aria-expanded={open}
     aria-busy={busy}
     aria-label={ariaLabel}
-    onpointerenter={() => hover.arm()}
-    onpointerleave={() => hover.hide()}
-    onfocus={(ev) => {
-      if (ev.currentTarget.matches(":focus-visible")) hover.arm();
-    }}
-    onblur={() => hover.hide()}
-    onclick={(ev) => {
-      hover.hide();
-      ontoggle(ev.currentTarget);
-    }}
+    onclick={(ev) => ontoggle(ev.currentTarget)}
   >
     {#if view}
       <span class="pct" data-tone={view.tone} class:stale={view.stale} data-chat-tile-context-pct>{view.short}</span>
@@ -114,9 +84,6 @@
       </span>
     {/if}
   </button>
-  {#if hover.anchor && !open && !touch}
-    <ChatTileTelemetryCard {view} {speed} {source} {last} anchor={hover.anchor} />
-  {/if}
 {/if}
 
 <style>

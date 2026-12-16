@@ -1148,6 +1148,7 @@ fn remote_chat_tile_stays_out_of_the_messenger_bridge() {
     assert_eq!(super::super::messenger_bridge::logic::chat_gate(true, &v, false), Err(Refusal::Remote));
     assert_eq!(super::bridge_send(&chat, epoch, "from phone", true), Err(Refusal::Remote));
     assert!(super::assistant_summary(&chat).is_none());
+    assert!(super::assistant_local_tiles().iter().all(|tile| tile.id != chat));
     assert_eq!(super::assistant_send(&chat, "from room").unwrap_err(), "[dispatch-unsupported-tile]");
     assert!(!io.read("got.log").contains("from room"));
     assert!(super::bridge_cards(&chat).is_empty());

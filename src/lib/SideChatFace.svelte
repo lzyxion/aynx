@@ -4,7 +4,7 @@
    * - 턴이 끝나면(`ended` 가 늘면) 기록을 한 번 받고, 받은 뒤에야 그 턴의 꼬리를 걷는다(`clearEndedSideChat`) — 따라가기 폴링은 쓰지 않는다.
    * - 권한 카드의 답은 사람만 낸다(`side_chat_decide`) — [이 채팅에서 허용] = 허용 + 그 종류를 이 채팅의 허용 목록에(종류는 서버가 그 요청에서 읽는다).
    * - 카드의 판은 채팅 타일과 같다(`chat/ChatPermCardBody`) · 단추 낱말과 뜻은 이 면의 것. 가장 최근 대기 카드는 `Ctrl+1/2/3` = 단추 순서(포커스가 이 면 안일 때만).
-   * - 서버가 모드(Manual · Auto) · 허용 목록 · agy 의 고정 허용(Aynx 읽기 도구 — `fixed`)으로 대신 허용한 요청은 카드 대신 단추 없는 끝난 한 줄(`perm-auto`)로 남는다.
+   * - 서버가 모드(Ask · Auto) · 허용 목록 · agy 의 고정 허용(Aynx 읽기 도구 — `fixed`)으로 대신 허용한 요청은 카드 대신 단추 없는 끝난 한 줄(`perm-auto`)로 남는다.
    * - 첨부는 로컬 첨부 자리의 사본만 보낸다 — 서버가 그 자리 안의 실제 파일인지 다시 본다.
    * - [터미널에 넣기]는 입력 줄에 넣기만 하고 Enter 는 사람이 친다. 이 면은 타일이 아니라 `sourcePaneId` 가 없어 새 터미널 줄은 새 탭에 연다.
    * - 그림 · 경로 링크의 상대 경로 기준은 CLI 의 cwd(`baseDir`) — 원격 창(웹 · 폰)에서도 경로는 메인 PC 경로다.
@@ -681,8 +681,6 @@
   <ChatTileContextMeter
     view={ctl.ctxView}
     speed={ctl.speedView}
-    source={ctl.meters.context?.source ?? ""}
-    last={ctl.meters.lastCompaction}
     busy={busy || !!live?.meters.compactBusy}
     open={ctl.ctxOpen}
     touch={phone}

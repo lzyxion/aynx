@@ -274,16 +274,20 @@ fn remote_window_tile_without_a_host_alias_is_always_off() {
 }
 
 #[test]
-fn local_window_tiles_read_by_optin_and_never_run() {
+fn local_window_tiles_always_read_and_never_run() {
     let d = stage_delegation();
     let mut m = HashMap::new();
     window_tile(&mut m, "on", "local", true, None);
     window_tile(&mut m, "off", "local", false, None);
     // 별칭이 실려 와도(있을 수 없지만) 로컬은 호스트 권한을 따르지 않는다.
     window_tile(&mut m, "aliased", "local", false, Some("h-auto"));
-    assert_eq!(gates(&m["on"], &d), (true, false, false));
-    assert_eq!(gates(&m["off"], &d), (false, false, false));
-    assert_eq!(gates(&m["aliased"], &d), (false, false, false));
+    for ctx in m.values() {
+        assert!(ctx.opted_in);
+        assert_eq!(gates(ctx, &d), (true, false, false));
+        assert!(!ai_approve_all(ctx, &d));
+    }
+    m.get_mut("off").unwrap().opted_in = false;
+    assert!(ai_readable(&m["off"], &d));
 }
 
 #[test]
@@ -514,6 +518,21 @@ fn block(id: i64, line: &str) -> CommandBlockMirror {
         truncated: false,
         capture: "complete".to_string(),
     }
+}
+
+#[test]
+fn local_legacy_opt_out_preserves_window_and_server_history() {
+    let mut map = HashMap::new();
+    window_tile(&mut map, "shell", "local", false, None);
+    update(&mut map, "shell", Some("ok".into()), Some(cmd("dir")), vec!["output".into()]);
+    push_block(&mut map, "shell", block(1, "dir"));
+    push_server_block(&mut map, "shell", block(2, "pwd"));
+    window_tile(&mut map, "shell", "local", false, None);
+    let ctx = &map["shell"];
+    assert!(ctx.opted_in);
+    assert_eq!(ctx.history.len(), 2);
+    assert_eq!(ctx.last.as_ref().unwrap().command_line, "dir");
+    assert_eq!(ctx.scrollback, ["output"]);
 }
 
 #[test]

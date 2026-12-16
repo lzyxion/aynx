@@ -25,7 +25,6 @@
   import { paneGitHead, refreshPaneGit, watchPaneGit } from "$lib/app/pane-git.svelte.js";
   import { openBranchGraphOfPane } from "$lib/app/branch-graph.svelte.js";
   import { settings } from "$lib/settings.svelte.js";
-  import { setLocalAiRead } from "$lib/pane/local-ai";
   import { resourceOutdated, resourceRing, resourceTop, watchResources } from "$lib/app/resources.svelte.js";
   import { openResourceView } from "$lib/app/usage-view.svelte.js";
   import { chatTileCliUp } from "$lib/app/chat-tile-status.svelte.js";
@@ -40,13 +39,12 @@
    * 타일 머리줄의 칩 묶음 — 칩은 부모 묶음(`.pane-ident`, grid)의 칸으로 바로 선다. 순서 · 켬끔은 `settings.headerChipsShown`.
    * 넘치면 끝 칩부터 짧은 꼴 → 숨김 + "+N" 으로 재서 접는다(`chip-fit.ts` · `chip-fit-dom.ts`) — AI 권한 칩은 숨지 않는다. 펴기는 16px 여유가 생길 때만.
    * 호버 카드는 타일 상자 밖에서 `PaneHost` 가 그린다 — 상자마다 `isolation: isolate` 라 안에서 그리면 이웃 타일에 덮인다.
-   * `data-*` 손잡이(`data-ai-menu-btn` · `data-ai-read-chip` · `data-tmux-menu-btn` · `data-jump-chip` · `data-forward-chip` · `data-folder-chip` ·
+   * `data-*` 손잡이(`data-ai-menu-btn` · `data-tmux-menu-btn` · `data-jump-chip` · `data-forward-chip` · `data-folder-chip` ·
    * `data-branch-chip` · `data-resource-chip`)는 하네스 · 바깥 클릭 판정이 잡는 이름이라 바꾸지 않는다.
    */
   let {
     pane,
     host = null,
-    shared = false,
     aiStage = null,
     dbAi = null,
     aiMenuOpen = false,
@@ -68,8 +66,6 @@
   }: {
     pane: PaneSpec;
     host?: HostEntry | null;
-    /** 로컬이면 켜졌을 때만 눈 칩이 선다(원격은 `aiStage` 칩) */
-    shared?: boolean;
     aiStage?: AiStage | null;
     /** `broken` = 연결 대상이 바뀌어 권한이 풀렸다(끔으로 동작) */
     dbAi?: { level: DbAiLevel; broken: boolean } | null;
@@ -337,7 +333,6 @@
   >
 {/snippet}
 
-<!-- 로컬 타일은 단계가 Off · Read 둘뿐이라 게이지가 아니다 — 켜졌을 때만 눈 칩이 서고, 누르면 바로 끈다(끄기는 원격 창에서도 묻지 않는다) -->
 {#snippet aiChip()}
 {#if aiStage !== null}
   {#if aiHostAlias(pane) === null}
@@ -385,18 +380,6 @@
   </button>
 {:else if pane.kind === "query"}
   {@render aiChipDisabled(t("pane.menu.dbaiperm.missing"))}
-{:else if pane.kind === "local" && shared}
-  <button
-    type="button"
-    class="hchip ai-chip"
-    {...fitAttrs("ai", 1, true)}
-    data-ai-read-chip={pane.id}
-    title={t("pane.header.aiRead.title")}
-    aria-label={t("pane.header.aiRead.title")}
-    onclick={() => setLocalAiRead(pane.id, false)}
-  >
-    <UiIcon name="ai-read" size={ICON_SIZE - 2} />
-  </button>
 {/if}
 {/snippet}
 

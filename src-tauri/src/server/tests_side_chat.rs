@@ -196,7 +196,7 @@ fn side_chat_stdin_only_human() {
     assert!(!policy.contains("Decision::Deny"));
     assert_eq!(SRC.matches("policy_answer(").count(), 3, "정의 + 부르는 곳 둘(on_event · answer_waiting)");
     assert_eq!(SRC.matches("perm::answer_by(").count(), 2, "판정은 on_event · answer_waiting 의 answer_by 하나");
-    // 모드 · 허용 목록을 바꾸는 곳은 사람의 op 셋뿐(설정 · `remember`) — 넓히는 것은 [이 채팅에서 허용] 하나(종류는 서버의 pending 에서)
+    // 일반 채팅은 사람의 op 셋으로 바꾼다. 방과 일반 채팅 모두 허용 종류는 서버의 pending 에서만 읽는다.
     assert_eq!(SRC.matches("st.perm = next;").count(), 3);
     for f in ["fn op_decide(", "fn op_set_perm_mode(", "fn op_forget_allow("] {
         assert!(body_of(SRC, f).contains("st.perm = next;"), "{f}");
@@ -472,8 +472,9 @@ fn side_chat_ops_have_grades() {
         "side_chat_room_list", "side_chat_room_get", "side_chat_room_create", "side_chat_room_update",
         "side_chat_room_delete", "side_chat_room_send", "side_chat_room_stop", "side_chat_room_mark_read",
         "side_chat_room_link_tiles", "side_chat_room_set_tile_summary", "side_chat_room_set_tile_delegation", "side_chat_room_dispatch_decide",
+        "side_chat_default_perm_get", "side_chat_default_perm_set", "side_chat_room_set_perm_mode", "side_chat_room_forget_allow",
     ] {
-        let grade = if matches!(op, "side_chat_room_list" | "side_chat_room_get") { Grade::Read } else { Grade::Write };
+        let grade = if matches!(op, "side_chat_room_list" | "side_chat_room_get" | "side_chat_default_perm_get") { Grade::Read } else { Grade::Write };
         assert_eq!(frame::required_grade(op), Some(grade));
         assert!(super::side_chat_room::is_room_op(op));
     }
@@ -996,8 +997,8 @@ mod live {
 
     /// **권한 모드 · 허용 목록**(2026-11-20 — 판 37 · `side_chat::perm`) — 가짜 Claude 의 권한 요청(글 2 의 `can_use_tool` — 채팅 폴더 밖 읽기 종류)으로:
     /// (a) Auto 면 카드 없이 서버가 허용으로 답하고 사건이 `permissionAuto` → `permissionResolved{by: auto}` 로 남는다(번호 빈틈 없음 · 기다림 없음) ·
-    /// (b) Manual 이면 카드 · [이 채팅에서 허용](`remember`)은 사람의 허용 + 그 종류를 목록에 · (c) 목록은 채팅에 저장돼 닫고 다시 열어도 살아 있고
-    /// 그 종류는 `by: remembered` 로 대신 답한다 · 빼면 다시 묻는다 · (d) 새 채팅은 마지막에 고른 모드 · Auto 로 바꾼 순간 기다리던 카드도 허용 ·
+    /// (b) Ask이면 카드 · [이 채팅에서 허용](`remember`)은 사람의 허용 + 그 종류를 목록에 · (c) 목록은 채팅에 저장돼 닫고 다시 열어도 살아 있고
+    /// 그 종류는 `by: remembered` 로 대신 답한다 · 빼면 다시 묻는다 · (d) 새 채팅은 설정의 기본값 · Auto 로 바꾼 순간 기다리던 카드도 허용 ·
     /// 거절과 함께 기억하기 · 모르는 종류 · 모르는 모드는 거절. 진짜 CLI 없음.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn side_chat_perm_modes_with_fake_cli() {
@@ -1051,7 +1052,7 @@ mod live {
         assert!(snap["pending"].as_array().unwrap().is_empty());
         assert_eq!(snap["permMode"], "auto");
 
-        // ── (b) Manual — 카드 · [이 채팅에서 허용] ──
+        // ── (b) Ask — 카드 · [이 채팅에서 허용] ──
         a.ok(Grade::Write, "side_chat_set_perm_mode", json!({ "chat": chat, "mode": "manual" })).await;
         assert_eq!(a.ok(Grade::Write, "side_chat_close", json!({ "chat": chat })).await, true);
         a.until(chat, |e| t(e) == "exited").await;
@@ -1094,10 +1095,10 @@ mod live {
         assert_eq!(v, json!({ "mode": "manual", "allow": [] }));
         assert_eq!(perm_file(chat)["allow"], json!([]));
 
-        // ── (d) Auto 로 바꾼 순간 기다리던 카드도 허용 · 새 채팅은 마지막 모드 ──
+        // ── (d) Auto 로 바꾼 순간 기다리던 카드도 허용 · 새 채팅은 설정의 기본값 ──
         let c2 = "sp0002";
         let snap = a.ok(Grade::Write, "side_chat_open", open(c2)).await;
-        assert_eq!(snap["permMode"], "manual", "마지막 모드 = Manual(위에서 Manual 로 되돌렸다)");
+        assert_eq!(snap["permMode"], "manual");
         let mut seq = 0u64;
         let e4 = two_turns(&mut a, c2, 0, &mut seq).await;
         let evs = a.until(c2, |e| t(e) == "permission").await;
@@ -1109,10 +1110,13 @@ mod live {
         assert_eq!(&k[..2], ["permPolicy", "permissionResolved"], "{k:?}");
         assert_eq!((evs[1]["ev"]["by"].as_str(), evs[1]["ev"]["decision"].as_str()), (Some("auto"), Some("allow")));
         assert_eq!(evs.last().unwrap()["ev"]["outcome"], "ok");
+        assert_eq!(a.ok(Grade::Read, "side_chat_default_perm_get", json!({})).await["mode"], "manual");
+        assert_eq!(a.ok(Grade::Write, "side_chat_default_perm_set", json!({"mode":"auto"})).await["mode"], "auto");
         let c3 = "sp0003";
-        assert_eq!(a.ok(Grade::Write, "side_chat_open", open(c3)).await["permMode"], "auto", "새 채팅은 마지막에 고른 모드");
+        assert_eq!(a.ok(Grade::Write, "side_chat_open", open(c3)).await["permMode"], "auto", "새 채팅은 전역 기본값");
         assert_eq!(perm_file(c3)["mode"], "auto", "새 채팅의 모드는 곧바로 그 채팅에 적힌다");
         a.ok(Grade::Write, "side_chat_set_perm_mode", json!({ "chat": c3, "mode": "manual" })).await;
+        assert_eq!(a.ok(Grade::Read, "side_chat_default_perm_get", json!({})).await["mode"], "auto");
         assert_eq!(a.ok(Grade::Write, "side_chat_open", open(chat)).await["permMode"], "manual", "옛 채팅은 제 모드");
 
         assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
@@ -1204,8 +1208,10 @@ mod live {
             assert_eq!(n["ev"]["detail"], word, "{what}");
         }
 
-        // ── 새 agy 채팅은 마지막 모드 ──
-        assert_eq!(a.ok(Grade::Write, "side_chat_open", open("sa0002")).await["permMode"], "auto");
+        // ── 개별 채팅 변경은 전역 기본값을 바꾸지 않고, 전역 기본값 변경만 새 채팅에 적용된다 ──
+        assert_eq!(a.ok(Grade::Write, "side_chat_open", open("sa0002")).await["permMode"], "manual");
+        assert_eq!(a.ok(Grade::Write, "side_chat_default_perm_set", json!({ "mode": "auto" })).await["mode"], "auto");
+        assert_eq!(a.ok(Grade::Write, "side_chat_open", open("sa0003")).await["permMode"], "auto");
 
         assert_eq!(a.ok(Grade::Write, "shutdown", json!({})).await["stopping"], true);
         let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
@@ -1398,6 +1404,44 @@ mod live {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[tokio::test]
+    async fn side_chat_room_permission_restart_and_events() {
+        use super::super::{hub, side_chat_room};
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("room-policy");
+        fake(&root);
+        let (events, mut rx) = tokio::sync::broadcast::channel(16);
+        hub::install(events, None, std::sync::Arc::new(crate::vault::Vault::new(Some(root.join("vault")))), None);
+        let op = |op, body| side_chat_room::handle(op, body, 99).unwrap();
+        // 판 63 장부에는 permMode가 없다.
+        let old = json!({"id":"rm-old","kind":"direct","title":"Old","createdAt":0,"updatedAt":0,
+            "unreadCount":0,"lastPreview":"","members":[{"personaId":"p-00000001","chatId":"rm-old-p-00000001"}]});
+        std::fs::write(root.join("rooms.json"), json!([old]).to_string()).unwrap();
+        side_chat::conn_opened(99);
+        let get = || op("side_chat_room_get", json!({"roomId":"rm-old","window":"main"}));
+        assert_eq!(get()["effectivePermMode"], "manual");
+        op("side_chat_default_perm_set", json!({"mode":"auto"}));
+        let (name, event) = rx.try_recv().unwrap();
+        assert_eq!(name, side_chat_room::ROOM_EVENT);
+        assert_eq!(event["type"], "updated");
+        assert_eq!(event["windows"], json!(["main"]));
+        assert_eq!(event["effectivePermMode"], "auto");
+        op("side_chat_room_set_perm_mode", json!({"roomId":"rm-old","mode":"manual"}));
+        side_chat_room::perm_changed("rm-old", "mcp:docs").unwrap();
+        side_chat_room::close_all();
+        let restored = get();
+        assert_eq!(restored["defaultPermMode"], "auto");
+        assert_eq!(restored["room"]["permMode"], "manual");
+        assert_eq!(restored["effectivePermMode"], "manual");
+        assert_eq!(restored["permAllow"], json!(["mcp:docs"]));
+        op("side_chat_room_delete", json!({"roomId":"rm-old"}));
+        assert!(side_chat_room::perm_changed("rm-old", "command").is_err());
+        assert!(!root.join(".perm/room-rm-old.json").exists());
+        side_chat::conn_gone(99);
+        side_chat::set_fake_for_test(None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn side_chat_room_round_and_read_scope() {
         let _g = SESSION_STATE.lock().await;
@@ -1406,7 +1450,9 @@ mod live {
         use super::super::{hub, side_chat_room};
         let (events, mut rx) = tokio::sync::broadcast::channel(64);
         let port = 53812;
+        let plane = super::super::ai::AiPlane::new(events.clone(), None, None, None);
         hub::install(events, Some(port), std::sync::Arc::new(crate::vault::Vault::new(Some(root.join("vault")))), None);
+        hub::install_ai(plane);
         side_chat::conn_opened(99);
         let op = |op, body| side_chat_room::handle(op, body, 99).unwrap();
         let path = root.join("personas.toml");
@@ -1436,6 +1482,16 @@ cli = "claude"
             "autoDiscuss":{"enabled":true,"maxRounds":2}
         }));
         let id = created["room"]["id"].as_str().unwrap();
+        assert!(created["room"]["permMode"].is_null());
+        assert_eq!(created["defaultPermMode"], "manual");
+        assert_eq!(created["effectivePermMode"], "manual");
+        assert_eq!(created["permAllow"], json!([]));
+        for bad in [json!("ask"), json!("fullAccess"), json!(true)] {
+            for cmd in ["side_chat_default_perm_set", "side_chat_room_set_perm_mode"] {
+                assert!(side_chat_room::handle(cmd, json!({"roomId":id,"mode":bad}), 99).is_err());
+            }
+        }
+        assert!(side_chat_room::handle("side_chat_room_forget_allow", json!({"roomId":id,"kind":"bad"}), 99).is_err());
         let chat = created["room"]["members"][0]["chatId"].as_str().unwrap();
         let get = json!({"roomId":id,"window":"main"});
         assert!(op("side_chat_room_get", get.clone())["messages"].as_array().unwrap().is_empty());
@@ -1486,12 +1542,14 @@ cli = "claude"
         assert_eq!(result["roomId"], id);
         assert_eq!(result["messages"], json!([snapshot["messages"][1]]));
         check_room_tiles(&root, &log, &created["room"], &caller).await;
+        check_room_permissions(&root, &created["room"]).await;
         assert_eq!(op("side_chat_room_mark_read", get.clone())["room"]["unreadCount"],0);
         op("side_chat_room_update", json!({"roomId":id,"personaIds":["p-00000002"]}));
         assert!(crate::chat_token::room_of(chat).is_none());
         op("side_chat_room_send", json!({"roomId":id,"text":"again"}));
         assert_eq!(op("side_chat_room_stop", get.clone())["round"]["stopped"],true);
         op("side_chat_room_delete", get);
+        assert!(!root.join(".perm").join(format!("room-{id}.json")).exists());
         assert_eq!(op("side_chat_room_list", json!({}))["rooms"],json!([]));
         assert!(!root.join("rooms").join(id).exists());
         side_chat::conn_gone(99);
@@ -1499,6 +1557,60 @@ cli = "claude"
         side_chat::set_fake_servers_for_test(None);
         *crate::side_chat::personas::TEST_FILE.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    async fn check_room_permissions(root: &std::path::Path, room: &Value) {
+        use super::super::side_chat_room;
+        let id = &room["id"];
+        let op = |op, body| side_chat_room::handle(op, body, 99).unwrap();
+        let get = || op("side_chat_room_get", json!({"roomId":id,"window":"main"}));
+        let mode = |mode: Value| op("side_chat_room_set_perm_mode", json!({"roomId":id,"mode":mode}));
+        let send = |name| op("side_chat_room_send", json!({"roomId":id,"text":name}));
+        let wait = |pid: &'static str, status: &'static str| tokio::time::timeout(Duration::from_secs(15), async move {
+            loop {
+                let s = get()["memberStatuses"][pid].clone();
+                if s["status"] == status { break s; }
+                assert_ne!(s["status"], "error");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+        op("side_chat_room_update", json!({"roomId":id,"autoDiscuss":{"enabled":false}}));
+        mode(json!("manual"));
+        send("@Ann");
+        let card = wait("p-00000001", "permission").await.unwrap();
+        op("side_chat_default_perm_set", json!({"mode":"auto"}));
+        let s = get();
+        assert_eq!(s["effectivePermMode"], "manual");
+        assert_eq!(s["defaultPermMode"], "auto");
+        assert_eq!(s["memberStatuses"]["p-00000001"], card);
+        let chat = &room["members"][0]["chatId"];
+        side_chat::handle("side_chat_decide", json!({
+            "chat":chat,"epoch":card["epoch"],"requestId":card["pending"][0]["requestId"],
+            "decision":"allow","remember":true
+        }), 99).unwrap();
+        wait("p-00000001", "idle").await.unwrap();
+        assert_eq!(get()["permAllow"], json!(["outsideRead"]));
+        assert!(!root.join(".perm").join(format!("{}.json", chat.as_str().unwrap())).exists());
+        // Bob 의 두 번째 턴도 같은 카드를 낸다. Ann 이 기억한 종류라 기다리지 않고 끝나야 한다.
+        send("@Bob");
+        wait("p-00000002", "idle").await.unwrap();
+        assert_eq!(op("side_chat_room_forget_allow", json!({"roomId":id,"kind":"outsideRead"}))["permAllow"], json!([]));
+        assert_eq!(mode(Value::Null)["effectivePermMode"], "auto");
+        op("side_chat_default_perm_set", json!({"mode":"manual"}));
+        for global in [true, false] {
+            side_chat::close_room_member(chat.as_str().unwrap());
+            send("@Ann");
+            wait("p-00000001", "idle").await.unwrap();
+            send("@Ann");
+            wait("p-00000001", "permission").await.unwrap();
+            if global {
+                op("side_chat_default_perm_set", json!({"mode":"auto"}));
+            } else {
+                mode(json!("auto"));
+            }
+            wait("p-00000001", "idle").await.unwrap();
+            op("side_chat_default_perm_set", json!({"mode":"manual"}));
+        }
     }
 
     // 방과 타일에 각각 가짜 CLI 를 세운다. 보드 · 실제 stdin 양쪽에서 승인 경계와 고정 깨움을 확인한다.
@@ -1520,8 +1632,49 @@ cli = "claude"
             assert!(err && text.contains(reason), "{text}");
         };
         let propose = || call("propose_tile_dispatch", json!({"tileId":tile, "title":"Task", "prompt":"original", "reason":"test"}));
-        denied("read_chat_tile_summary", json!({"tileId":tile}), "not-linked");
-        denied("propose_tile_dispatch", json!({"tileId":tile,"title":"ok","prompt":"test"}), "not-linked");
+        denied("read_chat_tile_summary", json!({"tileId":tile}), "linked-tile-closed");
+        denied("propose_tile_dispatch", json!({"tileId":tile,"title":"ok","prompt":"test"}), "not-the-linked-session");
+        assert_eq!(call("list_sessions", json!({}))["sessions"][0]["id"], "sc-a");
+        let plane = super::super::hub::ai().unwrap();
+        {
+            let mut map = plane.ctx().lock().unwrap();
+            for (stream, kind) in [(terminal, "local"), ("room-ssh", "ssh")] {
+                crate::context::report(&mut map, stream.into(), "Shell".into(), kind.into(), "p1".into(), false);
+            }
+        }
+        let stdin = root.join("tile-stdin.log");
+        chat_tile::tile_fake_for_test(root, "claude", vec![(STDIN_LOG_ENV.into(), stdin.to_string_lossy().into_owned())]);
+        let cwd = root.to_string_lossy().replace('\\', "/");
+        chat_tile::handle("chat_tile_open", json!({"chat":tile,"cli":"claude","model":"","mode":{"kind":"fresh","cwd":cwd},"window":"main"}), 99).unwrap();
+        let initial = call("list_linked_tiles", json!({}));
+        assert_eq!(initial["autoSummarizeLocal"], false);
+        for target in [tile, terminal] {
+            let row = initial["tiles"].as_array().unwrap().iter().find(|t| t["tileId"] == target).unwrap();
+            assert_eq!(row["scope"], "local");
+            assert_eq!(row["linked"], false);
+            assert_eq!(row["readable"], true);
+            assert_eq!(row["autoSummarize"], false);
+            assert_eq!(row["autoDispatch"], false);
+        }
+        assert!(!initial.to_string().contains("room-ssh"));
+        assert!(!initial.to_string().contains(&cwd));
+        assert_eq!(call("read_chat_tile_summary", json!({"tileId":tile}))["status"], "idle");
+        denied("propose_tile_dispatch", json!({"tileId":"room-ssh","title":"ok","prompt":"test"}), "not-the-linked-session");
+        for op in ["side_chat_room_set_tile_summary", "side_chat_room_set_tile_delegation"] {
+            for remote in ["room-ssh", "missing"] {
+                assert!(side_chat_room::handle(op, json!({"roomId":id,"tileId":remote,"kind":"terminal","enabled":true}), 99)
+                    .unwrap_err().message.contains("[not-linked]"));
+            }
+        }
+        op("side_chat_room_link_tiles", json!({"roomId":id,"tiles":[
+            {"kind":"terminal","tileId":"room-ssh","name":"Remote"}
+        ]}));
+        let listed = call("list_linked_tiles", json!({}));
+        let ssh = listed["tiles"].as_array().unwrap().iter().find(|t| t["tileId"] == "room-ssh").unwrap();
+        assert_eq!(ssh["scope"], "remote");
+        assert_eq!(ssh["linked"], true);
+        assert_eq!(ssh["readable"], false);
+        denied("propose_tile_dispatch", json!({"tileId":"room-ssh","title":"ok","prompt":"test"}), "not-the-linked-session");
         let links = json!({"roomId":id,"tiles":[
             {"kind":"chat","tileId":tile,"name":"PRIVATE @Bob","autoDispatch":true,"autoSummarize":false},
             {"kind":"chat","tileId":tile,"name":"duplicate"},
@@ -1533,20 +1686,22 @@ cli = "claude"
         }
         let list = call("list_linked_tiles", json!({"roomId":"rm-other"}));
         assert_eq!(list["roomId"], id);
-        assert_eq!(list["tiles"].as_array().unwrap().len(), 2);
-        assert_eq!(list["tiles"][0]["autoDispatch"], false);
-        assert_eq!(list["tiles"][0]["autoSummarize"], true);
-        denied("read_chat_tile_summary", json!({"tileId":terminal}), "not-the-linked-session");
+        let linked = list["tiles"].as_array().unwrap().iter().find(|l| l["tileId"] == tile).unwrap();
+        assert_eq!(linked["autoDispatch"], false);
+        assert_eq!(linked["autoSummarize"], true);
+        denied("read_chat_tile_summary", json!({"tileId":terminal}), "linked-tile-closed");
         denied("propose_tile_dispatch", json!({"tileId":"elsewhere","title":"ok","prompt":"test"}), "not-the-linked-session");
         denied("propose_tile_dispatch", json!({"tileId":tile,"title":"ok","prompt":" /goal"}), "invalid-prompt");
         for (title, reason) in [(" ".into(), "".into()), ("x".repeat(121), "".into()), ("ok".into(), "x".repeat(501))] {
             denied("propose_tile_dispatch", json!({"tileId":tile,"title":title,"prompt":"ok","reason":reason}), "invalid title");
         }
 
-        let stdin = root.join("tile-stdin.log");
-        chat_tile::tile_fake_for_test(root, "claude", vec![(STDIN_LOG_ENV.into(), stdin.to_string_lossy().into_owned())]);
-        let cwd = root.to_string_lossy().replace('\\', "/");
-        chat_tile::handle("chat_tile_open", json!({"chat":tile,"cli":"claude","model":"","mode":{"kind":"fresh","cwd":cwd},"window":"main"}), 99).unwrap();
+        let unlink = || op("side_chat_room_link_tiles", json!({"roomId":id,"tiles":[]}));
+        unlink();
+        side_chat_room::on_tile_completed(tile.into(), LinkedTileKind::Chat, "done");
+        assert_eq!(board().as_array().unwrap().len(), 3);
+        let summaries = |enabled| op("side_chat_room_update", json!({"roomId":id,"autoSummarizeLocal":enabled}));
+        summaries(true);
         chat_tile::handle("chat_tile_send", json!({"chat":tile,"epoch":0,"text":"PRIVATE input","clientId":"first"}), 99).unwrap();
         tokio::time::timeout(Duration::from_secs(15), async {
             while board().as_array().unwrap().len() < 5 {
@@ -1565,10 +1720,16 @@ cli = "claude"
         assert_eq!(call("read_chat_tile_summary", json!({"tileId":tile})),
             json!({"tileId":tile,"cli":"claude","status":"idle","lastTurnText":"ok"}));
 
-        let summary_off = json!({"roomId":id,"tileId":tile,"kind":"chat","enabled":false});
-        op("side_chat_room_set_tile_summary", summary_off);
+        let summary_off = json!({"roomId":id,"tileId":tile,"kind":"chat","enabled":false,"name":"Local override"});
+        let saved = op("side_chat_room_set_tile_summary", summary_off);
+        assert_eq!(saved["room"]["linkedTiles"][0]["name"], "Local override");
+        assert_eq!(saved["room"]["linkedTiles"][0]["autoDispatch"], false);
+        assert_eq!(saved["room"]["linkedTiles"][0]["autoSummarize"], false);
         side_chat_room::on_tile_completed(tile.into(), LinkedTileKind::Chat, "failed");
         assert_eq!(board(), messages);
+        summaries(false);
+        unlink();
+        op("side_chat_room_set_perm_mode", json!({"roomId":id,"mode":"auto"}));
         let pending = propose();
         assert_eq!(pending["status"], "pending");
         assert_eq!(pending["autoSent"], false);
@@ -1598,7 +1759,10 @@ cli = "claude"
         };
         wait(2).await.unwrap();
         let delegate = |tile, kind| op("side_chat_room_set_tile_delegation", json!({"roomId":id,"tileId":tile,"kind":kind,"enabled":true}));
-        delegate(tile, "chat");
+        let saved = delegate(tile, "chat");
+        assert_eq!(saved["room"]["linkedTiles"][0]["name"], chat_tile::assistant_summary(tile).unwrap().name);
+        assert_eq!(saved["room"]["linkedTiles"][0]["autoDispatch"], true);
+        assert_eq!(saved["room"]["linkedTiles"][0]["autoSummarize"], false);
         op("side_chat_room_link_tiles", links.clone());
         let auto = propose();
         assert_eq!(auto["status"], "autoSent");
@@ -1617,7 +1781,7 @@ cli = "claude"
         op("side_chat_room_link_tiles", json!({"roomId":id,"tiles":[]}));
         op("side_chat_room_link_tiles", links);
         let reset = call("list_linked_tiles", json!({}));
-        assert!(reset["tiles"].as_array().unwrap().iter().all(|l| l["autoDispatch"] == false && l["autoSummarize"] == true));
+        assert!(reset["tiles"].as_array().unwrap().iter().filter(|l| l["linked"] == true).all(|l| l["autoDispatch"] == false && l["autoSummarize"] == true));
         side_chat::detach_window("main");
         op("side_chat_room_mark_read", json!({"roomId":id}));
         side_chat_room::on_tile_completed(terminal.into(), LinkedTileKind::Terminal, "failed");
@@ -1633,6 +1797,9 @@ cli = "claude"
         chat_tile::handle("chat_tile_close", json!({"chat":tile}), 99).unwrap();
         chat_tile::set_fake_for_test(None);
         chat_tile::set_enabled_for_test(None);
+        let mut map = plane.ctx().lock().unwrap();
+        map.remove(terminal);
+        map.remove("room-ssh");
     }
 
     /// MCP `tools/call` — `(isError, 결과 글)`.
@@ -1699,7 +1866,7 @@ cli = "claude"
             json!({ "ops": [
                 { "at": now, "op": "report", "key": sa, "label": "pwsh", "kind": "local", "code": "p1", "optedIn": true, "owner": "main" },
                 { "at": now, "op": "update", "key": sa, "status": "ok", "last": null, "scrollbackTail": ["link-line-1"] },
-                { "at": now, "op": "report", "key": sb, "label": "secret", "kind": "local", "code": "p2", "optedIn": false, "owner": "main" },
+                { "at": now, "op": "report", "key": sb, "label": "secret", "kind": "ssh", "code": "p2", "optedIn": false, "owner": "main" },
             ]}),
         )
         .await;

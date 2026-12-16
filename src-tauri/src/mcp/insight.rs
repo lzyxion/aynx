@@ -4,7 +4,7 @@
 //! - 도구 목록은 `tools/list` 가 싣는 **바로 그 스키마 함수들**에서 뽑는다 — 프런트에 손으로 옮긴 표가 없다.
 //! - 호출 기록 한 줄([`McpCallRecord`])은 **도구 이름 · 시각 · 호출자 종류 · 클라이언트 이름 · 결과 종류 · 거절 낱말**뿐이다.
 //!   인자 · 결과 본문 · 토큰 · 세션 내용 · 스트림 id 는 **싣지 않는다**(시험 `call_record_keeps_no_arguments`).
-//!   - 도구 이름은 목록에 있는 이름일 때만 그대로 — 모르는 이름은 `(unknown)`(AI 가 보낸 아무 글자가 기록에 남지 않게).
+//!   - 도구 목록과 사이드 채팅 전용 목록에 있는 이름만 그대로 — 모르는 이름은 `(unknown)`(AI 가 보낸 아무 글자가 기록에 남지 않게).
 //!   - 거절 낱말은 오케스트레이션 거절 사유 표(`orchestration::store::reason` — 소스에서 읽는다)에 있는 낱말일 때만.
 //!   - 호출자 → 클라이언트 이름 표의 열쇠(스트림 · Attempt id)는 이 파일 밖으로 나가지 않는다.
 //! - 고리는 메모리에만 — **세션 서버가 다시 뜨면 비어 있다**(화면이 그렇게 밝힌다).
@@ -87,7 +87,12 @@ pub(crate) fn first_sentence(s: &str) -> String {
     }
 }
 
-static TOOL_NAMES: LazyLock<HashSet<String>> = LazyLock::new(|| tool_catalog().into_iter().map(|t| t.name).collect());
+// 방 전용 도구는 설정의 일반 도구 목록에는 없지만 사이드 채팅의 tools/list 에는 있다.
+static TOOL_NAMES: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    tool_catalog().into_iter().map(|t| t.name)
+        .chain(crate::chat_token::SIDE_CHAT_TOOLS.into_iter().map(String::from))
+        .collect()
+});
 
 /// 거절 사유 표(`store.rs` 의 `mod reason`)를 소스에서 읽는다 — 표가 늘면 같이 는다. `send_prompt` 의 구조화된 거절
 /// `spawn-failed`(`resume.rs`)는 표 밖이라 여기 더한다.
@@ -286,6 +291,21 @@ mod tests {
         assert_eq!(rows[0], McpCallRecord {
             tool: "get_scrollback".into(), at_ms: 42, caller: "tile".into(), client: Some("claude-code".into()), outcome: "ok".into(), code: None,
         });
+    }
+
+    #[test]
+    fn side_chat_calls_keep_only_known_tool_names() {
+        let log = CallLog::default();
+        let caller = Caller::SideChat { chat: "SECRET-CHAT".into() };
+        for name in crate::chat_token::SIDE_CHAT_TOOLS.into_iter().chain(["read_room-SECRET"]) {
+            let body = json!({ "method": "tools/call", "params": { "name": name, "arguments": { "prompt": "SECRET" } } });
+            log.observe(&caller, &body.to_string(), None, 1);
+        }
+        let rows = log.recent();
+        assert_eq!(rows[0].tool, "(unknown)");
+        let names: Vec<_> = rows[1..].iter().rev().map(|r| r.tool.as_str()).collect();
+        assert_eq!(names, crate::chat_token::SIDE_CHAT_TOOLS);
+        assert!(!serde_json::to_string(&rows).unwrap().contains("SECRET"));
     }
 
     #[test]

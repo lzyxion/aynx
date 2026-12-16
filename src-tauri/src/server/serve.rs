@@ -551,6 +551,11 @@ async fn serve_conn(stream: BoxStream, peer: Peer, shared: Arc<Shared>) {
             {
                 Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "side chat ops need protocol 21"))
             }
+            Routed::Session(_) if super::side_chat_room::is_perm_op(&op)
+                && negotiated.is_some_and(|p| p < frame::SIDE_CHAT_ROOM_PERM_PROTOCOL) =>
+            {
+                Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "room permissions need protocol 64"))
+            }
             Routed::Session(_) if super::side_chat_room::is_room_op(&op)
                 && negotiated.is_some_and(|p| p < frame::SIDE_CHAT_ASSISTANT_PROTOCOL) =>
             {

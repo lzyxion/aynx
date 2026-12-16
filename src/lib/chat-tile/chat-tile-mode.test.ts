@@ -75,7 +75,7 @@ describe("chatModeView — 칩이 보일 값 · 메뉴 줄", () => {
     });
     // 어댑터가 바꾸지 못한 CLI 낱말(`accept-edits`)이 오면 표지일 뿐 줄이 아니다
     expect(chatModeView("agy", { mode: "accept-edits", choices: ["default", "accept-edits"] }, null)).toEqual({ current: "accept-edits", foreign: true, choices: ["default"] });
-    expect(["default", "acceptEdits", "auto", "plan"].map(cliModeWord)).toEqual(["Manual", "Accept edits", "Auto", "Plan"]);
+    expect(["default", "acceptEdits", "auto", "plan"].map(cliModeWord)).toEqual(["Ask", "Edits", "Auto", "Plan"]);
   });
 
   it("Codex 가 알리지 않은 권한은 줄에서 빠진다", () => {
@@ -94,14 +94,14 @@ describe("permModeOk — 명세 · open 에 실을 수 있는 값", () => {
     expect(permModeOk("codex", "acceptEdits")).toBe(false);
     // Plan 은 Codex 권한이 아니다 — 작업 모드(collabModeOk)
     expect(permModeOk("codex", "plan")).toBe(false);
-    for (const bad of ["bypassPermissions", "dontAsk", "never", "untrusted", "dangerFullAccess", "", "Manual", "Full Access", null, undefined, 3]) {
+    for (const bad of ["bypassPermissions", "dontAsk", "never", "untrusted", "dangerFullAccess", "", "Ask", "Full Access", null, undefined, 3]) {
       expect(permModeOk("claude", bad)).toBe(false);
       expect(permModeOk("codex", bad)).toBe(false);
     }
     expect(permModeOk("gemini", "plan")).toBe(false);
     expect([...AGY_MODES]).toEqual(["default", "acceptEdits", "auto", "plan"]);
     for (const m of AGY_MODES) expect(permModeOk("agy", m)).toBe(true);
-    for (const bad of ["accept-edits", "readOnly", "fullAccess", "bypassPermissions", "Manual", null]) expect(permModeOk("agy", bad)).toBe(false);
+    for (const bad of ["accept-edits", "readOnly", "fullAccess", "bypassPermissions", "Ask", null]) expect(permModeOk("agy", bad)).toBe(false);
   });
 });
 
@@ -159,7 +159,7 @@ describe("codexControlsView — 칩 하나 · 두 축", () => {
   });
 
   it("영어 이름 — 번역하지 않는다", () => {
-    expect(CODEX4.map(codexPermWord)).toEqual(["Ask for approval", "Approve for me", "Full Access", "Read Only"]);
+    expect(CODEX4.map(codexPermWord)).toEqual(["Ask", "Auto", "Full Access", "Read Only"]);
     expect([collabWord("default"), collabWord("plan"), collabWord("x"), codexPermWord("toString")]).toEqual(["Default", "Plan", "x", "toString"]);
   });
 });
@@ -187,7 +187,10 @@ describe("옛 서버(판 44 미만)의 Codex 모드", () => {
 
 describe("칩 낱말", () => {
   it("번역하지 않고 · 모르는 낱말은 그대로", () => {
-    expect(CLI_MODE_WORD.default).toBe("Manual");
+    expect(CLI_MODE_WORD.default).toBe("Ask");
+    expect(cliModeWord("readOnly")).toBe("Read Only");
+    expect(cliModeWord("auto")).toBe("Auto");
+    expect(codexPermWord("auto")).toBe("Ask");
     expect(cliModeWord("bypassPermissions")).toBe("Bypass");
     expect(cliModeWord("weird")).toBe("weird");
     expect(cliModeWord("toString")).toBe("toString");

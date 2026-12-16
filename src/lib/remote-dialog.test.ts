@@ -102,7 +102,7 @@ describe("원격 앱 모달 — 마스터 재확인", () => {
     const rs = readFileSync(new URL("../../src-tauri/src/remote/deny.rs", import.meta.url), "utf8");
     const body = rs.slice(rs.indexOf("pub(crate) const REAUTH: &[&str] = &["));
     const list = body.slice(0, body.indexOf("];"));
-    const names = [...list.matchAll(/^\s*"([a-z_]+)",/gm)].map((m) => m[1]);
+    const names = [...list.matchAll(/"([a-z_]+)",/g)].map((m) => m[1]);
     expect(names.length).toBeGreaterThanOrEqual(6);
     for (const n of [...names, "set_session_ai_read"]) {
       const key = reauthWhatKey(n);
@@ -111,5 +111,7 @@ describe("원격 앱 모달 — 마스터 재확인", () => {
       expect(lookup(en as never, key!)).toBeTruthy();
     }
     expect(reauthWhatKey("list_shells")).toBeNull();
+    expect(reauthWhatKey("side_chat_default_perm_get")).toBeNull();
+    expect(reauthWhatKey("side_chat_room_forget_allow")).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   aiHostAlias,
   anyGrant,
@@ -11,6 +11,24 @@ import {
   withStage,
   type DelegationGrants,
 } from "$lib/delegation";
+
+vi.mock("$lib/app/db-ai.svelte.js", () => ({}));
+vi.mock("./app/approve-all-confirm", () => ({}));
+
+it("always reads local shells and AI terminals while SSH follows its host", async () => {
+  vi.stubGlobal("$state", (value: unknown) => value);
+  const { paneAiReadable, refreshDelegationTargets } = await import("./app/delegation.svelte");
+  vi.unstubAllGlobals();
+  const { invoke } = await import("$lib/ipc");
+  vi.mocked(invoke).mockResolvedValueOnce([{ alias: "web", ...g({ read: true }) }]);
+  await refreshDelegationTargets();
+  expect(paneAiReadable({ id: "shell", kind: "local" })).toBe(true);
+  expect(paneAiReadable({ id: "ai", kind: "local", injectMcpToken: true })).toBe(true);
+  expect(paneAiReadable({ id: "ssh", kind: "ssh", alias: "web" })).toBe(true);
+  expect(paneAiReadable({ id: "ssh", kind: "ssh", alias: "off" })).toBe(false);
+  expect(paneAiReadable({ id: "ssh", kind: "ssh" })).toBe(false);
+  expect(paneAiReadable({ id: "db", kind: "query" })).toBe(false);
+});
 
 /** 읽기 쉬운 줄 하나 — 빠진 칸은 꺼짐 */
 function g(on: Partial<DelegationGrants>): DelegationGrants {

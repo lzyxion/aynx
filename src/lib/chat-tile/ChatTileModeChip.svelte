@@ -28,7 +28,7 @@
           ? `${t("pane.chatTile.mode.title", { mode: word })} · ${t("pane.chatTile.mode.codexNext")}`
           : t("pane.chatTile.mode.title", { mode: word }),
   );
-  // 묻는 쪽(Manual · Read only)은 중성 면, 덜 묻는 쪽은 강조 면
+  // 묻는 쪽(Ask · Read Only)은 중성 면, 덜 묻는 쪽은 강조 면
   const accent = $derived(view.current !== null && !view.foreign && view.current !== "default" && view.current !== "readOnly");
   const icon = $derived(
     view.foreign

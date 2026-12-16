@@ -8,7 +8,7 @@ import { isSideChatEvent, type SideChatSnapshot } from "$lib/side-chat-api";
 
 describe("사이드 채팅 권한 모드 칩 (2026-11-20)", () => {
   it("모드 낱말은 번역하지 않고 그림은 상수 하나", () => {
-    expect(PERM_MODE_WORD).toEqual({ manual: "Manual", auto: "Auto" });
+    expect(PERM_MODE_WORD).toEqual({ manual: "Ask", auto: "Auto" });
     expect(PERM_MANUAL_ICON).toBe("shield-check");
     expect(PERM_AUTO_ICON).toBe("zap");
   });
@@ -57,7 +57,7 @@ describe("꼬리 접기 — 대신 허용한 요청 · 모드 사건", () => {
     expect(s.entries[0]).toMatchObject({ resolved: { by: "auto" } });
   });
 
-  it("permPolicy · 스냅숏이 모드 · 목록을 맞춘다(옛 서버 = Manual)", () => {
+  it("permPolicy · 스냅숏이 모드 · 목록을 맞춘다(옛 서버 = Ask)", () => {
     expect(emptyLive().perm).toEqual({ mode: "manual", allow: [] });
     const s = foldLive(emptyLive(), { t: "permPolicy", mode: "auto", allow: ["mcp:x"] });
     expect(s.perm).toEqual({ mode: "auto", allow: ["mcp:x"] });

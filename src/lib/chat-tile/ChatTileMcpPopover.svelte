@@ -47,7 +47,8 @@
   } = $props();
 
   const EDGE = 8;
-  const MAX_W = 380;
+  const MAX_W = 260;
+  const MAX_H = 340;
   const headId = `ct-mcp-${Math.random().toString(36).slice(2, 10)}`;
   let el = $state<HTMLElement | null>(null);
   let left = $state(0);
@@ -59,25 +60,32 @@
   const asking = $derived(ask === "asking" || ask === "slow");
   const fresh = $derived(notStarted && (status?.servers.length ?? 0) === 0);
   const dimKey = $derived(fresh ? null : mcpAskKey(ask, status?.stale ?? false));
+  /** 빨리 끝나도 한 바퀴는 채운 뒤 바퀴 끝에서 멈춘다(LocationBar · DocToolbar · BranchGraph 와 같은 규칙) */
+  let spinning = $state(false);
+  $effect(() => {
+    if (asking) spinning = true;
+  });
 
   function place(): void {
     const node = el;
     if (!node) return;
     const r = anchor.getBoundingClientRect();
     const box = anchor.closest("[data-flip-composer] .wrap")?.getBoundingClientRect() ?? r;
-    width = Math.min(MAX_W, Math.max(240, box.width), window.innerWidth - 2 * EDGE);
+    width = Math.min(MAX_W, window.innerWidth - 2 * EDGE);
     const w = width;
-    left = Math.max(EDGE, Math.min(box.left, window.innerWidth - EDGE - w));
-    // 입력 칸 상자 위에 — 친 글을 덮지 않게. 위 자리가 모자라면 그 높이까지만 서고 줄 목록이 구른다
+    // 우측 컨텍스트 · 속도 칩 팝오버와 같은 자리(입력 칸 상자 오른쪽 끝)에 맞춰 전환되듯 띄운다
+    left = Math.max(EDGE, Math.min(box.right - w, window.innerWidth - EDGE - w));
+    // 입력 칸 상자 위에 — 친 글을 덮지 않게. 앵커(윗변에 새긴 계기 글)도 덮지 않게
+    const anchorTop = Math.min(box.top, r.top);
     const ceil = Math.max(EDGE, bound?.getBoundingClientRect().top ?? EDGE);
-    const room = box.top - 4 - ceil;
+    const room = anchorTop - 12 - ceil;
     const below = window.innerHeight - EDGE - (r.bottom + 4);
     if (room >= 160 || room >= below) {
-      maxH = Math.max(120, room);
+      maxH = Math.min(MAX_H, Math.max(120, room));
       const h = Math.min(node.scrollHeight, maxH);
-      top = Math.max(ceil, box.top - 4 - h);
+      top = Math.max(ceil, anchorTop - 12 - h);
     } else {
-      maxH = Math.max(120, below);
+      maxH = Math.min(MAX_H, Math.max(120, below));
       top = r.bottom + 4;
     }
   }
@@ -91,7 +99,7 @@
       ro.observe(node);
       const list = node.querySelector("[data-chat-tile-mcp-rows]");
       if (list) ro.observe(list);
-      (node.querySelector<HTMLElement>("[data-chat-tile-mcp-refresh]") ?? node).focus({ preventScroll: true });
+      node.focus({ preventScroll: true });
       return () => ro.disconnect();
     });
   });
@@ -123,7 +131,9 @@
   }
 
   function refresh(): void {
-    if (!asking) onrefresh();
+    if (asking) return;
+    spinning = true;
+    onrefresh();
   }
 
   /** 상태 점의 색 무리 */
@@ -153,11 +163,17 @@
     <span class="title" id={headId}>{t("pane.chatTile.mcp.title")}</span>
     <button
       type="button"
-      class="btn btn-ghost btn-sm refresh"
+      class="refresh"
+      class:spinning
+      aria-label={t("pane.chatTile.mcp.refresh")}
+      title={t("pane.chatTile.mcp.refresh")}
+      aria-busy={asking}
       aria-disabled={asking ? "true" : undefined}
       data-chat-tile-mcp-refresh
       onclick={refresh}
-      ><span class:spin={asking} aria-hidden="true"><UiIcon name="refresh" size={13} /></span>{t("pane.chatTile.mcp.refresh")}</button
+      onanimationiteration={() => {
+        if (!asking) spinning = false;
+      }}><UiIcon name="refresh" size={13} /></button
     >
   </div>
   {#if asking}
@@ -175,23 +191,36 @@
     <ul class="rows" data-chat-tile-mcp-rows>
       {#each rows as r (r.name)}
         {@const auth = mcpAuthKey(r.auth)}
-        <li class="row" class:idle={mcpRowIdle(r)} data-chat-tile-mcp-row={r.name} data-state={r.state}>
+        {@const stateText = t(mcpStateKey(r.state))}
+        {@const toolsText = r.tools !== null ? t("pane.chatTile.mcp.tools", { n: r.tools }) : null}
+        {@const loginText = loginHint && mcpNeedsLogin(r) ? t("pane.chatTile.mcp.loginTerminal") : null}
+        {@const rowTip = [r.name, stateText, auth ? t(auth) : null, toolsText, loginText].filter(Boolean).join(" · ")}
+        <li class="row" class:idle={mcpRowIdle(r)} data-chat-tile-mcp-row={r.name} data-state={r.state} title={rowTip}>
           <div class="r1">
             {#if r.state === "connecting"}
               <span class="dot-spin"><BusyRing size={10} /></span>
             {:else}
               <span class="dot" data-tone={tone(r.state)} aria-hidden="true"></span>
             {/if}
-            <span class="name" title={r.name}>{r.name}</span>
+            <span class="name">{r.name}</span>
             {#if r.aynx}<span class="tag" data-chat-tile-mcp-tag="aynx">{t("pane.chatTile.mcp.tag.aynx")}</span>{/if}
             {#if r.picked}<span class="tag" data-chat-tile-mcp-tag="picked">{t("pane.chatTile.mcp.tag.picked")}</span>{/if}
+            <span class="meta">
+              <span
+                class="state"
+                class:sr-only={r.state === "connected"}
+                data-tone={tone(r.state)}
+                data-chat-tile-mcp-state={r.state}>{stateText}</span
+              >
+              {#if toolsText}
+                <span
+                  class="tools"
+                  class:sr-only={r.state !== "connected" && r.tools === 0}
+                  data-chat-tile-mcp-tools={r.tools}>{toolsText}</span
+                >
+              {/if}
+            </span>
           </div>
-          <div class="r2">
-            <span class="state" data-tone={tone(r.state)} data-chat-tile-mcp-state={r.state}>{t(mcpStateKey(r.state))}</span>
-            {#if auth}<span class="sep" aria-hidden="true">·</span><span data-chat-tile-mcp-auth={r.auth}>{t(auth)}</span>{/if}
-            {#if r.tools !== null}<span class="sep" aria-hidden="true">·</span><span data-chat-tile-mcp-tools={r.tools}>{t("pane.chatTile.mcp.tools", { n: r.tools })}</span>{/if}
-          </div>
-          {#if loginHint && mcpNeedsLogin(r)}<div class="login" data-chat-tile-mcp-login>{t("pane.chatTile.mcp.loginTerminal")}</div>{/if}
         </li>
       {/each}
     </ul>
@@ -210,18 +239,21 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: 4px;
     min-width: 0;
     max-width: calc(100vw - 16px);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    padding: 6px;
     overflow: hidden;
+    transform-origin: bottom right;
+    animation: mcp-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .head {
     flex: none;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
+    padding: 0 2px 2px 6px;
     color: var(--fg-2);
   }
 
@@ -235,16 +267,45 @@
 
   .refresh {
     flex: none;
-    gap: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    color: var(--fg-3);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .refresh:hover:not([aria-disabled="true"]) {
+    background: var(--surface-hover);
+    color: var(--fg-1);
+  }
+
+  .refresh:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
   }
 
   .refresh[aria-disabled="true"] {
-    opacity: 0.55;
     cursor: default;
   }
 
+  /* 도는 동안은 흐리지 않는다 — 눌러서 돌고 있다는 것이 곧 응답이다 */
+  .refresh.spinning {
+    opacity: 1;
+  }
+
+  .refresh.spinning :global(svg) {
+    animation: mcp-spin 0.9s linear infinite;
+  }
+
   .mcp.touch .refresh {
-    min-height: 40px;
+    width: 36px;
+    height: 36px;
   }
 
   .line {
@@ -268,29 +329,30 @@
     flex: 0 1 auto;
     min-height: 0;
     margin: 0;
-    padding: 0 var(--space-1) 0 0;
+    padding: 0;
     list-style: none;
     overflow-y: auto;
     overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
+    gap: 1px;
   }
 
   .row {
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    padding: 6px 0;
-    border-top: 1px solid var(--line);
+    gap: 2px;
+    padding: 4px 6px;
+    border-radius: var(--radius-sm);
   }
 
-  .row:first-child {
-    border-top: none;
+  .row:hover {
+    background: var(--surface-hover);
   }
 
   .row.idle {
-    opacity: 0.55;
+    opacity: 0.5;
   }
 
   .r1 {
@@ -302,8 +364,8 @@
 
   .dot {
     flex: none;
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--fg-3);
   }
@@ -337,22 +399,24 @@
 
   .tag {
     flex: none;
-    padding: 0 6px;
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-    border: 1px solid var(--line-strong);
+    padding: 1px 5px;
+    font-size: 10px;
+    line-height: 1.3;
+    color: var(--fg-3);
+    background: var(--m3-surface-container-high);
     border-radius: 999px;
     white-space: nowrap;
   }
 
-  .r2 {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
+  .meta {
+    flex: none;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
     gap: 4px;
-    padding-left: 14px;
-    font-size: var(--t-xs);
-    color: var(--fg-2);
+    font-size: 11px;
+    color: var(--fg-3);
+    white-space: nowrap;
   }
 
   .state[data-tone="warn"] {
@@ -363,8 +427,13 @@
     color: var(--ok);
   }
 
-  .sep {
-    color: var(--fg-3);
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 
   .settings {
@@ -377,17 +446,15 @@
     min-height: 40px;
   }
 
-  .login {
-    padding-left: 14px;
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    overflow-wrap: anywhere;
-  }
-
-  .spin {
-    flex: none;
-    display: inline-flex;
-    animation: mcp-spin 1.1s linear infinite;
+  @keyframes mcp-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   @keyframes mcp-spin {
@@ -396,9 +463,15 @@
     }
   }
 
+  /* 돌지 않으니 바퀴 끝 이벤트도 없다 — 흐림은 `spinning` 이 아니라 `aria-busy` 를 따른다 */
   @media (prefers-reduced-motion: reduce) {
-    .spin {
+    .mcp,
+    .refresh.spinning :global(svg) {
       animation: none;
+    }
+
+    .refresh[aria-busy="true"] :global(svg) {
+      opacity: 0.45;
     }
   }
 </style>

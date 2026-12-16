@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * 계기의 읽는 칸 — 클릭 팝오버의 위 칸과 호버 카드가 같은 부품을 쓴다(둘이 어긋나지 않게).
+   * 계기의 읽는 칸 — 텔레메트리 팝오버(`ChatTileContextPopover`)의 컨텍스트 · 생성 속도 영역.
    * 마지막 압축은 압축 전 수만 보인다 — 압축 뒤 수는 CLI 마다 미터와 기준이 다르다.
    */
   import type { ChatTileCompaction } from "$lib/chat-tile/chat-tile-api";
@@ -84,10 +84,10 @@
   .ro {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-2);
     min-width: 0;
     font-size: var(--t-xs);
-    line-height: 1.4;
+    line-height: 1.35;
   }
 
   .ro-sec {
@@ -155,8 +155,8 @@
   }
 
   .ro-bar {
-    height: 4px;
-    margin-top: 6px;
+    height: 3px;
+    margin-top: 5px;
     overflow: hidden;
     background: var(--line);
     border-radius: 2px;
@@ -182,7 +182,9 @@
   }
 
   .ro-sub {
-    margin-top: var(--space-1);
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.35;
     color: var(--fg-3);
     overflow-wrap: anywhere;
   }

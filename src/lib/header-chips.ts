@@ -3,7 +3,7 @@
  * 파일에는 끈 것을 적는다 — 나중에 늘어난 칩은 저절로 켬이다.
  */
 
-/** 이 배열의 순서가 기본 순서다. `ai` 는 원격 호스트 단계 칩 · 쿼리 타일 DB AI 칩 · 로컬 타일의 눈 칩을 함께 켜고 끈다 */
+/** 이 배열의 순서가 기본 순서다. `ai` 는 원격 호스트 단계 칩 · 쿼리 타일 DB AI 칩을 함께 켜고 끈다 */
 export const HEADER_CHIP_IDS = ["folder", "branch", "jump", "tmux", "forward", "resource", "ai"] as const;
 
 /**

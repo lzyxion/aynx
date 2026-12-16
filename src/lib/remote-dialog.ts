@@ -136,6 +136,10 @@ export function reauthWhatKey(cmd: string): Key | null {
       return "app.remoteReauth.what.set_session_ai_read";
     case "chat_tile_goal_start":
       return "app.remoteReauth.what.chat_tile_goal_start";
+    case "side_chat_default_perm_set":
+      return "app.remoteReauth.what.side_chat_default_perm_set";
+    case "side_chat_room_set_perm_mode":
+      return "app.remoteReauth.what.side_chat_room_set_perm_mode";
     case "side_chat_room_set_tile_delegation":
       return "app.remoteReauth.what.side_chat_room_set_tile_delegation";
     case "side_chat_room_dispatch_decide":

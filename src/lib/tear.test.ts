@@ -16,8 +16,7 @@ import { leafOf, listPanes, tabFromPane, type PaneSpec, type TabSpec } from "$li
  * 이관 페이로드가 **타일에 딸린 부속 상태**까지 나르는가
  * (docs/log/2026-09-08-block-history-store.md · 설계 문서의 "소유와 이관" 절).
  *
- * 여기서 시험하는 것은 두 사례가 아니라 **하나의 결함**이다: 블록 이력도 AI 공유 옵트인도
- * `PaneSpec` 안에 없어서, 예전 페이로드(pane·sessionId·buffer)에 실리지 않았다.
+ * 블록 이력은 `PaneSpec` 밖에 있어 따로 실어야 한다.
  */
 beforeEach(() => resetHistories());
 
@@ -30,7 +29,7 @@ function ranCommand(paneId: string, line: string, output: string[]) {
 const tabOf = (pane: PaneSpec): TabSpec => ({ id: "old-tab", title: "탭 3", root: leafOf(pane) });
 
 describe("buildTear — 무엇을 싣는가", () => {
-  it("블록 이력과 공유 플래그를 함께 싣는다", () => {
+  it("블록 이력을 싣는다", () => {
     const pane: PaneSpec = { id: "old-1", kind: "ssh", alias: "web-01" };
     ranCommand(pane.id, "$ ls", ["a", "b"]);
     ranCommand(pane.id, "$ pwd", ["/srv"]);
@@ -39,28 +38,24 @@ describe("buildTear — 무엇을 싣는가", () => {
       tabOf(pane),
       [pane],
       () => 42,
-      () => true,
       () => [],
     );
 
     expect(payload.panes).toHaveLength(1);
     const [carried] = payload.panes;
     expect(carried.sessionId).toBe(42);
-    expect(carried.shared).toBe(true);
     expect(carried.history.map((b) => b.commandLine)).toEqual(["$ ls", "$ pwd"]);
     expect(carried.history[0].excerpt.head).toEqual(["a", "b"]);
   });
 
-  it("공유가 꺼진 타일·이력이 없는 타일도 계약대로 값을 싣는다", () => {
+  it("이력이 없는 타일도 계약대로 값을 싣는다", () => {
     const pane: PaneSpec = { id: "old-1", kind: "local" };
     const payload = buildTear(
       tabOf(pane),
       [pane],
       () => null,
-      () => false,
       () => [],
     );
-    expect(payload.panes[0].shared).toBe(false);
     expect(payload.panes[0].history).toEqual([]);
   });
 
@@ -73,17 +68,15 @@ describe("buildTear — 무엇을 싣는가", () => {
       tabOf(pane),
       [pane],
       () => 7,
-      () => true,
       () => [],
     );
     off();
     expect(payload.panes[0].buffer).toBe("");
-    expect(payload.panes[0].shared).toBe(true);
   });
 });
 
 describe("restoreTab — 받는 쪽이 다시 세운다", () => {
-  it("블록 2건 + 공유 켜짐인 타일이 JSON 왕복을 거쳐도 그대로 살아난다", () => {
+  it("블록 두 건이 JSON 왕복을 거쳐도 그대로 살아난다", () => {
     const pane: PaneSpec = { id: "old-1", kind: "ssh", alias: "web-01" };
     ranCommand(pane.id, "$ cargo test", ["ok"]);
     ranCommand(pane.id, "$ git status", ["clean"]);
@@ -92,7 +85,6 @@ describe("restoreTab — 받는 쪽이 다시 세운다", () => {
       tabOf(pane),
       [pane],
       () => 42,
-      () => true,
       () => [],
     );
     // 실제 경로는 사서함(Rust)을 거치므로 문자열이 된다 — 그 왕복까지 포함해 시험한다.
@@ -102,14 +94,13 @@ describe("restoreTab — 받는 쪽이 다시 세운다", () => {
     // 받는 창은 옛 타일 id 를 모른다. 이력은 **새 id 아래에** 심겨야 한다.
     dropHistory(pane.id);
 
-    const seen: [string, boolean][] = [];
-    const tab = restoreTab(wire!, (paneId, shared) => seen.push([paneId, shared]));
+    const tab = restoreTab(wire!);
     const [moved] = listPanes(tab.root);
 
     expect(moved.id).not.toBe("old-1");
     expect(moved.restore).toEqual({ sessionId: 42, buffer: "", markers: [] });
 
-    // ① 이력 — 새 id 아래에 두 건이 같은 순서·같은 내용으로.
+    // 이력 — 새 id 아래에 두 건이 같은 순서·같은 내용으로.
     const blocks = blocksOf(moved.id);
     expect(blocks.map((b) => b.commandLine)).toEqual(["$ cargo test", "$ git status"]);
     expect(blocks.map((b) => b.paneId)).toEqual([moved.id, moved.id]);
@@ -117,27 +108,9 @@ describe("restoreTab — 받는 쪽이 다시 세운다", () => {
     expect(blocks[1].exit).toBe(0);
     // 옛 id 아래에는 아무것도 남지 않는다.
     expect(blocksOf("old-1")).toHaveLength(0);
-
-    // ② 공유 — **새 id 로** 다시 세워진다 (이것이 예전의 "공유 플래그 이관 유실" 버그다).
-    expect(seen).toEqual([[moved.id, true]]);
   });
 
-  it("공유가 꺼진 타일은 꺼진 채로 알린다 (값 하나로 계약을 유지한다)", () => {
-    const pane: PaneSpec = { id: "old-1", kind: "local" };
-    const payload = buildTear(
-      tabOf(pane),
-      [pane],
-      () => 1,
-      () => false,
-      () => [],
-    );
-    const seen: [string, boolean][] = [];
-    const tab = restoreTab(payload, (paneId, shared) => seen.push([paneId, shared]));
-    const [moved] = listPanes(tab.root);
-    expect(seen).toEqual([[moved.id, false]]);
-  });
-
-  it("옛 페이로드(이력·공유 없음)도 받는다 — 없는 값은 꺼짐·빈 이력이다", () => {
+  it("옛 페이로드(이력 없음)도 빈 이력으로 받는다", () => {
     // 사서함의 짐은 JSON 이라 필드가 빠져 올 수 있다 (앱 버전이 섞이는 순간).
     const legacy = parseTear(
       JSON.stringify({
@@ -146,13 +119,11 @@ describe("restoreTab — 받는 쪽이 다시 세운다", () => {
       }),
     );
     expect(legacy).not.toBeNull();
-    const seen: [string, boolean][] = [];
-    const tab = restoreTab(legacy!, (paneId, shared) => seen.push([paneId, shared]));
+    const tab = restoreTab(legacy!);
     const [moved] = listPanes(tab.root);
     // 마커 칸이 없는 짐은 **빈 목록**으로 온다 — 그 타일의 블록은 지금까지처럼 "밀려난 블록" 이다.
     expect(moved.restore).toEqual({ sessionId: 5, buffer: "hi", markers: [] });
     expect(blocksOf(moved.id)).toHaveLength(0);
-    expect(seen).toEqual([[moved.id, false]]);
   });
 });
 
@@ -172,7 +143,6 @@ describe("소스 터미널 크기 — 버퍼와 한 봉투로 간다", () => {
       tabOf(pane),
       [pane],
       () => 9,
-      () => false,
       () => [],
     );
 
@@ -200,7 +170,7 @@ describe("소스 터미널 크기 — 버퍼와 한 봉투로 간다", () => {
     const off = registerSerialize(pane.id, () => ({ buffer: "hi", cols: 120, rows: 40 }));
     const wire = parseTear(JSON.stringify(build()));
     off();
-    const [moved] = listPanes(restoreTab(wire!, () => {}).root);
+    const [moved] = listPanes(restoreTab(wire!).root);
     expect(moved.restore).toEqual({
       sessionId: 9,
       buffer: "hi",
@@ -227,7 +197,7 @@ describe("소스 터미널 크기 — 버퍼와 한 봉투로 간다", () => {
           panes: [{ pane: { id: "old-1", kind: "local" }, sessionId: 5, buffer: "hi", size }],
         }),
       );
-      const [moved] = listPanes(restoreTab(legacy!, () => {}).root);
+      const [moved] = listPanes(restoreTab(legacy!).root);
       expect(moved.restore?.size, JSON.stringify(size)).toBeUndefined();
     }
   });
@@ -244,7 +214,6 @@ describe("출력 오프셋 — 버퍼와 한 봉투로 간다", () => {
       tabOf(pane),
       [pane],
       () => 9,
-      () => false,
       () => [],
     );
 
@@ -254,7 +223,7 @@ describe("출력 오프셋 — 버퍼와 한 봉투로 간다", () => {
     const wire = parseTear(JSON.stringify(payload));
     off();
     expect(payload.panes[0].consumed).toBe(12345);
-    const [moved] = listPanes(restoreTab(wire!, () => {}).root);
+    const [moved] = listPanes(restoreTab(wire!).root);
     expect(moved.restore?.consumed).toBe(12345);
   });
 
@@ -269,7 +238,7 @@ describe("출력 오프셋 — 버퍼와 한 봉투로 간다", () => {
           panes: [{ pane: { id: "old-1", kind: "ssh" }, sessionId: 5, buffer: "hi", consumed }],
         }),
       );
-      const [moved] = listPanes(restoreTab(legacy!, () => {}).root);
+      const [moved] = listPanes(restoreTab(legacy!).root);
       expect(moved.restore?.consumed, JSON.stringify(consumed)).toBeUndefined();
     }
   });
@@ -297,7 +266,6 @@ describe("마커 거리 — 짐에 싣고 복원 지시서로 내린다", () => 
       tabOf(pane),
       [pane],
       () => 42,
-      () => true,
       (paneId) => (paneId === "old-1" ? distances : []),
     );
     expect(payload.panes[0].markers).toEqual(distances);
@@ -309,11 +277,10 @@ describe("마커 거리 — 짐에 싣고 복원 지시서로 내린다", () => 
       tabOf(pane),
       [pane],
       () => 7,
-      () => false,
       () => distances,
     );
     const wire = parseTear(JSON.stringify(payload));
-    const tab = restoreTab(wire!, () => {});
+    const tab = restoreTab(wire!);
     const [moved] = listPanes(tab.root);
     // 타일 id 는 새로 매겨지지만 `blockId` 는 타일 안의 번호라 손대지 않는다.
     expect(moved.id).not.toBe("old-1");
@@ -340,7 +307,7 @@ describe("마커 거리 — 짐에 싣고 복원 지시서로 내린다", () => 
         ],
       }),
     );
-    const tab = restoreTab(legacy!, () => {});
+    const tab = restoreTab(legacy!);
     const [moved] = listPanes(tab.root);
     expect(moved.restore?.markers).toEqual([{ blockId: 1, promptFromBottom: 4 }]);
   });
@@ -356,7 +323,6 @@ describe("대화 연결도 건너간다 (docs/log/2026-09-26-agent-sessions.md \
           tabOf(pane),
           [pane],
           () => sessionId,
-          () => false,
           () => [],
           () => link as { agent: string; id: string } | null,
         ),
@@ -365,7 +331,7 @@ describe("대화 연결도 건너간다 (docs/log/2026-09-26-agent-sessions.md \
 
   it("산 세션을 데려온 타일은 새 id 로 연결을 다시 세운다", () => {
     const seen: [string, unknown][] = [];
-    const tab = restoreTab(build(42, { agent: "claude", id: U }), undefined, (id, l) => seen.push([id, l]));
+    const tab = restoreTab(build(42, { agent: "claude", id: U }), (id, l) => seen.push([id, l]));
     const [moved] = listPanes(tab.root);
     expect(seen).toEqual([[moved.id, { agent: "claude", id: U }]]);
   });
@@ -373,16 +339,16 @@ describe("대화 연결도 건너간다 (docs/log/2026-09-26-agent-sessions.md \
   it("세션이 없는 짐 · 연결이 없는 짐 · 망가진 연결 · 옛 짐은 아무것도 세우지 않는다", () => {
     const seen: unknown[] = [];
     const on = (id: string, l: unknown) => seen.push([id, l]);
-    restoreTab(build(null, { agent: "claude", id: U }), undefined, on);
-    restoreTab(build(7, null), undefined, on);
-    restoreTab(build(7, { agent: "claude", id: "not-a-uuid" }), undefined, on);
+    restoreTab(build(null, { agent: "claude", id: U }), on);
+    restoreTab(build(7, null), on);
+    restoreTab(build(7, { agent: "claude", id: "not-a-uuid" }), on);
     const legacy = parseTear(
       JSON.stringify({
         tab: { id: "old-tab", title: "탭 1", root: leafOf({ id: "old-1", kind: "local" }) },
         panes: [{ pane: { id: "old-1", kind: "local" }, sessionId: 5, buffer: "" }],
       }),
     );
-    restoreTab(legacy!, undefined, on);
+    restoreTab(legacy!, on);
     expect(seen).toEqual([]);
   });
 });
@@ -398,7 +364,6 @@ describe("타일 이름 신호도 건너간다 (docs/log/2026-09-30-tear-title-a
           tabOf(pane),
           [pane],
           () => sessionId,
-          () => false,
           () => [],
           () => null,
           () => titles as never,
@@ -409,7 +374,7 @@ describe("타일 이름 신호도 건너간다 (docs/log/2026-09-30-tear-title-a
   it("산 세션을 데려온 타일은 새 id 로 셸 이름 · OSC 제목 · 도는 명령을 다시 심는다", () => {
     const seen: [string, unknown][] = [];
     const titles = { resolvedShell: "pwsh", oscTitle: "✳ Claude Code", runningCommand: "claude" };
-    const tab = restoreTab(build(42, titles), undefined, undefined, (id, s) => seen.push([id, s]));
+    const tab = restoreTab(build(42, titles), undefined, (id, s) => seen.push([id, s]));
     const [moved] = listPanes(tab.root);
     expect(seen).toEqual([[moved.id, titles]]);
   });
@@ -419,7 +384,6 @@ describe("타일 이름 신호도 건너간다 (docs/log/2026-09-30-tear-title-a
     restoreTab(
       build(3, { resolvedShell: "gitbash", oscTitle: 7, runningCommand: "   " }),
       undefined,
-      undefined,
       (_id, s) => seen.push(s),
     );
     expect(seen).toEqual([{ resolvedShell: "gitbash" }]);
@@ -428,16 +392,16 @@ describe("타일 이름 신호도 건너간다 (docs/log/2026-09-30-tear-title-a
   it("세션이 없는 짐 · 신호가 없는 짐 · 옛 짐은 아무것도 심지 않는다", () => {
     const seen: unknown[] = [];
     const on = (id: string, s: unknown) => seen.push([id, s]);
-    restoreTab(build(null, { resolvedShell: "pwsh" }), undefined, undefined, on);
-    restoreTab(build(7, null), undefined, undefined, on);
-    restoreTab(build(7, { oscTitle: "" }), undefined, undefined, on);
+    restoreTab(build(null, { resolvedShell: "pwsh" }), undefined, on);
+    restoreTab(build(7, null), undefined, on);
+    restoreTab(build(7, { oscTitle: "" }), undefined, on);
     const legacy = parseTear(
       JSON.stringify({
         tab: { id: "old-tab", title: "탭 1", root: leafOf({ id: "old-1", kind: "local" }) },
         panes: [{ pane: { id: "old-1", kind: "local" }, sessionId: 5, buffer: "" }],
       }),
     );
-    restoreTab(legacy!, undefined, undefined, on);
+    restoreTab(legacy!, undefined, on);
     expect(seen).toEqual([]);
   });
 
@@ -450,7 +414,7 @@ describe("타일 이름 신호도 건너간다 (docs/log/2026-09-30-tear-title-a
       projectFolder: "C:/src/aynx",
       root: leafOf(pane),
     };
-    const wire = parseTear(JSON.stringify(buildTear(named, [pane], () => 1, () => false, () => [])));
+    const wire = parseTear(JSON.stringify(buildTear(named, [pane], () => 1, () => [])));
     const tab = restoreTab(wire!);
     expect(tab.title).toBe("탭 7");
     expect(tab.name).toBe("배포");
@@ -483,7 +447,6 @@ describe("저장 안 한 문서의 초안도 건너간다 (doc-draft.ts · 2026-
           tabOf2(),
           [term, doc],
           () => null,
-          () => false,
           () => [],
           undefined,
           undefined,
@@ -493,7 +456,7 @@ describe("저장 안 한 문서의 초안도 건너간다 (doc-draft.ts · 2026-
     )!;
 
   it("초안은 명세(`pane`)가 아니라 짐의 타일 칸에만 실린다 — 배치 파일에 글이 적히지 않는다", () => {
-    const payload = buildTear(tabOf2(), [term, doc], () => null, () => false, () => [], undefined, undefined, (id) =>
+    const payload = buildTear(tabOf2(), [term, doc], () => null, () => [], undefined, undefined, (id) =>
       id === doc.id ? draft : null,
     );
     const carried = payload.panes.find((p) => p.pane.id === doc.id)!;
@@ -506,7 +469,7 @@ describe("저장 안 한 문서의 초안도 건너간다 (doc-draft.ts · 2026-
 
   it("JSON 왕복 뒤 새 문서 타일 id 로 초안을 건다", () => {
     const seen: [string, unknown][] = [];
-    const tab = restoreTab(roundTrip((id) => (id === doc.id ? draft : null)), undefined, undefined, undefined, (id, d) =>
+    const tab = restoreTab(roundTrip((id) => (id === doc.id ? draft : null)), undefined, undefined, (id, d) =>
       seen.push([id, d]),
     );
     const moved = listPanes(tab.root).find((p) => p.kind === "doc")!;
@@ -517,10 +480,10 @@ describe("저장 안 한 문서의 초안도 건너간다 (doc-draft.ts · 2026-
   it("모양이 틀린 초안 · 문서가 아닌 타일의 초안 · 옛 짐은 아무것도 걸지 않는다", () => {
     const seen: unknown[] = [];
     const on = (id: string, d: unknown) => seen.push([id, d]);
-    restoreTab(roundTrip((id) => (id === doc.id ? { ...draft, text: 42 } : null)), undefined, undefined, undefined, on);
-    restoreTab(roundTrip((id) => (id === doc.id ? { ...draft, eol: "\r" } : null)), undefined, undefined, undefined, on);
-    restoreTab(roundTrip((id) => (id === term.id ? draft : null)), undefined, undefined, undefined, on);
-    restoreTab(roundTrip(), undefined, undefined, undefined, on);
+    restoreTab(roundTrip((id) => (id === doc.id ? { ...draft, text: 42 } : null)), undefined, undefined, on);
+    restoreTab(roundTrip((id) => (id === doc.id ? { ...draft, eol: "\r" } : null)), undefined, undefined, on);
+    restoreTab(roundTrip((id) => (id === term.id ? draft : null)), undefined, undefined, on);
+    restoreTab(roundTrip(), undefined, undefined, on);
     expect(seen).toEqual([]);
   });
 
@@ -555,7 +518,7 @@ describe("workspace tear metadata and persistent restore spec", () => {
       workspaceId: source.workspaceId!, workspaceName: "작업", sourceWindow: "main", sourceTabKey: source.tabKey!,
     };
     vi.mocked(invoke).mockClear();
-    const token = beginPaneTear(incoming, snap, () => 42, () => false, () => [], undefined, undefined, workspace);
+    const token = beginPaneTear(incoming, snap, () => 42, () => [], undefined, undefined, workspace);
     const pending = pendingTear()!;
     const stashed = await pending.stashed;
     claimTear(token);
@@ -584,7 +547,7 @@ describe("workspace tear metadata and persistent restore spec", () => {
     const pane: PaneSpec = { id: "old-1", kind: "local", tileKey: "tile-persistent",
       autorun: "claude", cwd: "/project", injectMcpToken: true, historyStreamId: "stable-stream" };
     const tab = { ...tabOf(pane), workspaceId: "workspace-A", tabKey: "tab-persistent" };
-    const payload = buildTear(tab, [pane], () => 42, () => true, () => []);
+    const payload = buildTear(tab, [pane], () => 42, () => []);
     const parsed = parseTear(JSON.stringify(payload))!;
     expect(parsed.workspaceId).toBe("workspace-A");
     const adopted = restoreTab(parsed);
@@ -600,12 +563,12 @@ describe("workspace tear metadata and persistent restore spec", () => {
       tileKey: "tile-persistent", autorun: "claude", cwd: "/project", injectMcpToken: true, historyStreamId: "stable-stream",
     });
     // 다시 tear해도 최초 명세가 살아 있다.
-    const twice = restoreTab(buildTear(adopted, [leaf], () => 42, () => true, () => []));
+    const twice = restoreTab(buildTear(adopted, [leaf], () => 42, () => []));
     expect(serialize([twice], twice.id).workspaces[0].root).toMatchObject({ autorun: "claude", cwd: "/project" });
   });
   it("flag-off legacy adoption does not add a persistent exec spec", () => {
     const pane: PaneSpec = { id: "old-1", kind: "local", autorun: "claude", cwd: "/project" };
-    const adopted = restoreTab(buildTear(tabOf(pane), [pane], () => 1, () => false, () => []));
+    const adopted = restoreTab(buildTear(tabOf(pane), [pane], () => 1, () => []));
     expect(listPanes(adopted.root)[0].restart).toBeUndefined();
   });
 });

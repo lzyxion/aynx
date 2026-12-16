@@ -268,7 +268,7 @@ export interface SideChatSnapshot {
   cwd?: string | null;
   forkFrom?: string | null;
   mcpServers?: string[];
-  /** 옛 서버는 칸 없음 = Manual · 빈 목록 */
+  /** 옛 서버는 칸 없음 = Ask · 빈 목록 */
   permMode?: PermMode;
   permAllow?: string[];
   /** 지금 턴의 사건(지난 턴은 기록 파일) */

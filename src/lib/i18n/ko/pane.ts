@@ -71,8 +71,6 @@ export const pane = {
   "header.forward.relaying": "연결 {n}개 중계 중",
   // 머리줄 "+N" 칩
   "header.more.aria": "숨은 칩 {n}개 — {list}",
-  // 로컬 타일의 눈 칩
-  "header.aiRead.title": "AI 읽기 허용 켜짐 — 누르면 끕니다",
   "header.sync.title": "동시 입력 중",
   "header.menu.title": "타일 메뉴",
   "header.menu.aria": "타일 메뉴",
@@ -190,9 +188,6 @@ export const pane = {
   "menu.session_log.title.on": "이 세션이 쌓고 있는 로그 파일을 기본 앱으로 엽니다",
   "menu.session_log.title.off":
     "이 세션은 로그를 남기지 않습니다 — 호스트 설정의 '세션 로깅' 을 켜면 다음 접속부터 쌓입니다",
-  // 로컬 타일의 체크 줄 — 로컬 셸 · 로컬 AI CLI 타일 같은 규칙
-  "menu.aiRead": "AI 읽기 허용",
-  "menu.aiRead.title": "AI(MCP)가 이 타일의 화면과 명령 기록을 읽습니다 — 이 타일에만 적용됩니다 · 끄면 이 타일의 서버 데이터도 지워집니다",
   // 원격 타일 — 권한은 타일이 아니라 호스트 하나의 단계다.
   "menu.aiperm": "AI 권한…",
   "menu.aiperm.title": "{stage} — 이 호스트의 타일과 헤드리스 세션에 함께 적용됩니다",
@@ -576,7 +571,7 @@ export const pane = {
   "chatTile.err.remoteCli": "이 CLI는 원격 호스트의 채팅 타일을 지원하지 않습니다",
   "chatTile.err.remoteCliMissing": "이 호스트에 {cli}가 없습니다.",
   "chatTile.err.agyLogin": "Antigravity에 로그인되어 있지 않습니다 — 터미널에서 agy를 한 번 실행해 로그인하세요",
-  // 권한 모드 칩 — CLI 자신의 모드(TUI 의 Shift+Tab). 칩 낱말(Manual · Accept edits …)은 번역하지 않는다(`chat-tile/chat-tile-mode.ts`)
+  // 권한 모드 칩 — CLI 자신의 모드(TUI 의 Shift+Tab). 칩 낱말(Ask · Edits …)은 번역하지 않는다(`chat-tile/chat-tile-mode.ts`)
   "chatTile.mode.menu": "권한 모드",
   "chatTile.mode.title": "권한 모드 — {mode}",
   "chatTile.mode.unknown": "CLI 설정",
@@ -588,16 +583,18 @@ export const pane = {
   "chatTile.mode.claude.plan": "계획만 세우고 파일을 바꾸지 않습니다",
   "chatTile.mode.claude.auto": "CLI가 판단해 묻지 않고 진행합니다",
   // Codex 는 칩 하나 · 두 축(작업 모드 Default/Plan · 실행 권한 넷) — 이름은 번역하지 않는다
-  "chatTile.mode.codex.auto": "폴더 밖 쓰기 · 네트워크 · 위험한 명령은 실행 전에 묻습니다",
-  "chatTile.mode.codex.autoReview": "승인이 필요한 요청은 자동 검토가 대신 판단합니다",
-  "chatTile.mode.codex.fullAccess": "묻지 않고 폴더 밖 · 네트워크까지 실행합니다",
-  "chatTile.mode.codex.readOnly": "읽기 · 조회만 하고, 변경은 승인을 요청합니다",
+  "chatTile.mode.codex.auto": "폴더 밖 · 네트워크 · 명령 전에 묻기",
+  "chatTile.mode.codex.autoReview": "승인 요청을 자동 검토로 판단",
+  "chatTile.mode.codex.fullAccess": "묻지 않고 폴더 밖 · 네트워크 실행",
+  "chatTile.mode.codex.readOnly": "읽기 전용 · 변경 시 승인 요청",
   // Antigravity — Claude 와 같은 넷. 신뢰한 폴더의 편집을 묻지 않는 것은 agy 자신의 동작이다(앱이 덮지 않는다)
-  "chatTile.mode.agy.default": "명령마다 묻고, agy가 신뢰한 폴더에서는 파일 편집을 묻지 않습니다",
+  "chatTile.mode.agy.default": "명령마다 묻고 신뢰 폴더 편집은 허용",
   "chatTile.mode.agy.acceptEdits": "파일 편집은 묻지 않습니다",
   "chatTile.mode.agy.auto": "CLI가 판단해 묻지 않고 진행합니다",
   "chatTile.mode.agy.plan": "계획만 세우고 파일을 바꾸지 않습니다",
   "chatTile.mode.codexNext": "다음 메시지부터 적용됩니다",
+  "chatTile.codex.fullRisk": "Full Access에서는 Codex가 묻지 않고 명령을 실행하고 폴더 밖 파일을 변경하며 네트워크를 사용합니다. 새 Codex 채팅 타일에도 이 권한이 적용됩니다.",
+  "chatTile.codex.fullConfirm": "Full Access 켜기",
   "chatTile.codex.menu": "작업 모드와 실행 권한",
   "chatTile.codex.collab": "작업 모드",
   "chatTile.codex.perm": "실행 권한",
@@ -608,7 +605,7 @@ export const pane = {
   "chatTile.codex.busy": "바꾸는 중…",
   "chatTile.notice.modeFailed": "권한 모드를 바꾸지 못했습니다: {detail}",
   // [이 대화에서 늘 허용] — 단추 글은 누르면 실제로 되는 것을 말한다(규칙 · 모드 전환 · 폴더 · 같은 명령)
-  "chatTile.perm.session.mode": "허용 · 이 대화를 편집 자동 허용(Accept edits)으로",
+  "chatTile.perm.session.mode": "허용 · 이 대화를 편집 자동 허용(Edits)으로",
   "chatTile.perm.session.rules": "허용 · 이 대화에서 {detail} 늘 허용",
   "chatTile.perm.session.dirs": "허용 · 이 대화에서 이 폴더 허용: {detail}",
   "chatTile.perm.session.command": "허용 · 이 대화에서 같은 명령은 늘",

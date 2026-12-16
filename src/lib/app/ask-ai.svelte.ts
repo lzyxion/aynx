@@ -63,7 +63,7 @@ export interface AskPicker {
   selected: number;
   hasTiles: boolean;
   anchor: AskAnchor;
-  /** AI 읽기 허용이 꺼진 타일이다 — 세션에 한 번 */
+  /** 호스트 AI 읽기 권한이 없는 SSH 타일 안내 — 세션에 한 번 */
   privateNote: boolean;
 }
 

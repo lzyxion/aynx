@@ -1306,8 +1306,7 @@ fn audit_excerpt_only_for_enabled_and_shared_targets() {
     let ctx: crate::context::Store = Arc::new(Mutex::new(HashMap::new()));
     {
         let mut m = ctx.lock().unwrap();
-        // 로컬 타일로 짓는다 — 원격 타일의 판정은 실제 delegation.toml 을 읽으므로 여기서 쓰지 않는다
-        // (원격은 아래 `excerpt_targets_follow_the_host_permission_for_remote_tiles` 가 순수 알맹이로 본다).
+        // 실제 delegation.toml 과 무관하게 로컬은 항상 보이고 별칭 없는 SSH 는 항상 숨는다.
         crate::context::report(
             &mut m,
             "shared".into(),
@@ -1319,8 +1318,8 @@ fn audit_excerpt_only_for_enabled_and_shared_targets() {
         crate::context::report(
             &mut m,
             "hidden".into(),
-            "pwsh".into(),
-            "local".into(),
+            "user@host".into(),
+            "ssh".into(),
             "p2".into(),
             false,
         );

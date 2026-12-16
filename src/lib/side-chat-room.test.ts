@@ -75,8 +75,8 @@ it("links shell streams and local chat IDs, focused first, excluding remote and 
     { kind: "chat", id: "d", chat: { ...chat, host: { alias: "web" } } },
     { kind: "chat", id: "e" }, { kind: "web", id: "f" }, { kind: "producer", id: "g" },
   ], "c");
-  expect(result.map(t => [t.kind, t.tileId, t.focused])).toEqual([
-    ["chat", "ct-x", true], ["terminal", "persisted", false], ["terminal", "b", false],
+  expect(result.map(t => [t.kind, t.tileId, t.focused, t.remote])).toEqual([
+    ["chat", "ct-x", true, false], ["terminal", "persisted", false, false], ["terminal", "b", false, true],
   ]);
 });
 
@@ -92,7 +92,26 @@ it("merges out of order card updates once and retains the 500-message board limi
   expect(api.mergeMessages([], Array.from({ length: 501 }, (_, i) => msg(i)))[0].seq).toBe(1);
 });
 
-it("uses the v62 command names and camelCase arguments, keeping permission flags out of replacement links", async () => {
+it("keeps the v64 permission commands independent of tile dispatch and sends null to inherit", async () => {
+  vi.mocked(invoke).mockClear();
+  const roomId = "rm-test";
+  await api.getDefaultSideChatPerm();
+  await api.setDefaultSideChatPerm("manual");
+  await api.setRoomPermMode(roomId, "auto");
+  await api.setRoomPermMode(roomId, "manual");
+  await api.setRoomPermMode(roomId, null);
+  await api.forgetRoomPermAllow(roomId, "mcp:docs");
+  expect(vi.mocked(invoke).mock.calls).toEqual([
+    ["side_chat_default_perm_get"],
+    ["side_chat_default_perm_set", { mode: "manual" }],
+    ["side_chat_room_set_perm_mode", { roomId, mode: "auto" }],
+    ["side_chat_room_set_perm_mode", { roomId, mode: "manual" }],
+    ["side_chat_room_set_perm_mode", { roomId, mode: null }],
+    ["side_chat_room_forget_allow", { roomId, kind: "mcp:docs" }],
+  ]);
+});
+
+it("uses the v63 command names and camelCase arguments, keeping permission flags out of replacement links", async () => {
   vi.mocked(invoke).mockClear();
   const tile = { tileId: "t", name: "Tile", kind: "terminal" as const, autoDispatch: true };
   const autoDiscuss = { enabled: true, maxRounds: 2 };
@@ -102,11 +121,11 @@ it("uses the v62 command names and camelCase arguments, keeping permission flags
   await api.listRooms();
   await api.getRoom(roomId, 8, 30);
   await api.createRoom(["p-one"], "a", "direct");
-  await api.updateRoom(roomId, { autoDiscuss });
+  await api.updateRoom(roomId, { autoDiscuss, autoSummarizeLocal: false });
   await api.sendRoomMessage(roomId, "hi");
   await api.linkRoomTiles(roomId, [tile]);
-  await api.setRoomTileSummary(roomId, "t", "chat", true);
-  await api.setRoomTileDelegation(roomId, "t", "terminal", false);
+  await api.setRoomTileSummary(roomId, "t", "chat", true, "Chat");
+  await api.setRoomTileDelegation(roomId, "t", "terminal", false, "Shell");
   await api.decideRoomDispatch(roomId, "dp", "send", "edit");
   await api.stopRoom(roomId);
   await api.markRoomRead(roomId);
@@ -116,11 +135,11 @@ it("uses the v62 command names and camelCase arguments, keeping permission flags
     ["side_chat_room_list"],
     ["side_chat_room_get", { roomId, afterSeq: 8, limit: 30 }],
     ["side_chat_room_create", { personaIds: ["p-one"], title: "a", kind: "direct", autoDiscuss: undefined }],
-    ["side_chat_room_update", { roomId, autoDiscuss }],
+    ["side_chat_room_update", { roomId, autoDiscuss, autoSummarizeLocal: false }],
     ["side_chat_room_send", { roomId, text: "hi" }],
     ["side_chat_room_link_tiles", { roomId, tiles: [{ tileId: "t", name: "Tile", kind: "terminal" }] }],
-    ["side_chat_room_set_tile_summary", { roomId, tileId: "t", kind: "chat", enabled: true }],
-    ["side_chat_room_set_tile_delegation", { roomId, tileId: "t", kind: "terminal", enabled: false }],
+    ["side_chat_room_set_tile_summary", { roomId, tileId: "t", kind: "chat", enabled: true, name: "Chat" }],
+    ["side_chat_room_set_tile_delegation", { roomId, tileId: "t", kind: "terminal", enabled: false, name: "Shell" }],
     ["side_chat_room_dispatch_decide", { roomId, proposalId: "dp", decision: "send", editedPrompt: "edit" }],
     ["side_chat_room_stop", { roomId }], ["side_chat_room_mark_read", { roomId }], ["side_chat_room_delete", { roomId }],
   ]);
