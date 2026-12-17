@@ -244,6 +244,24 @@ export function writeChatDockSection(section: ChatDockSection): void {
   }
 }
 
+// ── 대화방 위쪽(구성원 · 자동 대화) ──
+
+/** 모든 방에 하나로 기억한다 — 없으면 접힘 */
+export function readRoomHeadOpen(): boolean {
+  return readStore(DOCK_STORE_KEY)?.roomHead === true;
+}
+
+export function writeRoomHeadOpen(open: boolean): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const store = readStore(DOCK_STORE_KEY) ?? {};
+    store.roomHead = open;
+    localStorage.setItem(DOCK_STORE_KEY, JSON.stringify(store));
+  } catch {
+    /* 저장 못 해도 이번 방에서는 유지된다 */
+  }
+}
+
 /** 구형 저장값의 layouts 칸은 호스트 칸으로 접는다. ID를 실행 경로에 재사용하지 않는다. */
 export function normalizeLauncherSegment(value: unknown): LauncherKind {
   return value === "alerts" || value === "projects" || value === "db" ? value : "hosts";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hiddenImageCount, pictureKey, userPictures, isViewKey, linkChips, mergeLatestPage, placeNotes, runningToolIndexes, parseInline, parseMarkdown, prependItems, toolFlag, toolHeadline, unwrapPasted, agentTurnCopies, withoutImagePlaceholders, liveGrew, liveMark, type LiveRow } from "$lib/transcript";
+import { hiddenImageCount, pictureKey, userPictures, isViewKey, linkChips, mergeLatestPage, notesInReach, placeNotes, runningToolIndexes, parseInline, parseMarkdown, prependItems, toolFlag, toolHeadline, unwrapPasted, agentTurnCopies, withoutImagePlaceholders, liveGrew, liveMark, type LiveRow } from "$lib/transcript";
 import type { TranscriptItem } from "$lib/context";
 
 describe("liveGrew", () => {
@@ -363,5 +363,26 @@ describe("placeNotes (기록 사이 표지)", () => {
   it("slot 이 없으면 옛 규칙 그대로(시각 없는 줄은 건너뛰어 맨 위)", () => {
     const p = placeNotes(rows([it0("x", null), it0("y", null)]), [{ key: "n", at: 1 }]);
     expect(p.head).toEqual(["n"]);
+  });
+});
+
+describe("notesInReach (받지 않은 앞쪽의 표지)", () => {
+  const line = (text: string, at: number | null): TranscriptItem => ({ role: "assistant", text, truncated: false, images: 0, tool: null, at });
+  const keys = (items: TranscriptItem[], notes: Parameters<typeof notesInReach>[1], more: boolean) => notesInReach(items, notes, more).map((n) => n.key);
+  const notes = [{ key: "old1", at: 5 }, { key: "old2", at: 8 }, { key: "now", at: 15 }];
+
+  it("앞쪽이 남아 있으면 받은 첫 줄보다 이른 표지를 뺀다", () => {
+    expect(keys([line("a", 10), line("b", 20)], notes, true)).toEqual(["now"]);
+    expect(keys([line("시각 없음", null), line("b", 10)], notes, true)).toEqual(["now"]);
+  });
+
+  it("대화 처음까지 받았으면 전부 둔다 · 줄이 없으면 거르지 않는다", () => {
+    expect(keys([line("a", 10)], notes, false)).toEqual(["old1", "old2", "now"]);
+    expect(keys([], notes, true)).toEqual(["old1", "old2", "now"]);
+  });
+
+  it("시각 없는 기록 — 받은 쪽에 자리가 있는 표지만", () => {
+    const items = [line("x", null), line("y", null)];
+    expect(keys(items, [{ key: "in", at: 1, slot: () => 1 }, { key: "above", at: 1, slot: () => -1 }, { key: "none", at: 1, slot: () => null }, { key: "bare", at: 1 }], true)).toEqual(["in"]);
   });
 });

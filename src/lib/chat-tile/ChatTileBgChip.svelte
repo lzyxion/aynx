@@ -155,7 +155,7 @@
       {#if gi === 1 && both}<span class="gsep" aria-hidden="true"></span>{/if}
       <span class="group" data-chat-tile-bg-group={gi === 0 ? "agent" : "shell"}>
         {#each g.shown as r, i (r.id)}
-          <span class="slot" class:lead={i === 0} data-chat-tile-bg-av={r.id}><ChatTileBgLogo kind={r.kind} command={r.command} {cli} size={20} /></span>
+          <span class="slot" class:lead={i === 0} data-chat-tile-bg-av={r.id}><ChatTileBgLogo kind={r.kind} command={r.command} {cli} agentCli={r.cli} size={20} /></span>
         {/each}
         {#if g.more > 0}<span class="more" data-chat-tile-bg-more>+{g.more}</span>{/if}
         <span class="count" data-chat-tile-bg-count>{g.total}</span>
@@ -192,7 +192,7 @@
           if (btn) onpick(r.id, btn);
         }}
       >
-        <ChatTileBgLogo kind={r.kind} command={r.command} {cli} size={20} />
+        <ChatTileBgLogo kind={r.kind} command={r.command} {cli} agentCli={r.cli} size={20} />
         <span class="d">{title(r)}</span>
         {#if meta(r)}<span class="m">{meta(r)}</span>{/if}
       </button>

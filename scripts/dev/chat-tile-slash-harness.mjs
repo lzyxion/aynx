@@ -1034,6 +1034,26 @@ check("다음 턴 뒤 — 꼬리 알림은 걷혀도 압축 줄 하나가 기록
   { trace: [["컨텍스트 압축됨 · 36.2k → 9.1k 토큰", true]], tail: 0 });
 check("기록 쪽 압축 줄도 압축 아이콘(compress)", await ev(`(document.querySelector('${L} [data-chat-tile-compact-trace] svg path')?.getAttribute('d') ?? '').startsWith('M5 14q-.425')`), true);
 await shot("p-compact-kept.png");
+// 긴 대화 — 최신 쪽만 받은 동안 그보다 앞선 압축 줄은 맨 위에 쌓이지 않고, 앞쪽을 받으면 제자리에 선다
+{
+  const now = await ev("Date.now()");
+  const line = (text, at) => ({ role: "assistant", text, truncated: false, images: 0, tool: null, at });
+  const setPage = (items, cursor) => ev(`(window.__transcript = ${JSON.stringify({ items, cursor })}, 1)`);
+  const kinds = () => evj(`JSON.stringify([...document.querySelectorAll('${L} [data-viewer-items] > li')].map((e) => e.querySelector('[data-chat-tile-compact-trace]') ? '|' : e.textContent.trim().slice(0, 3)).filter((x) => ['|', '앞 글', '뒤 글', '새 글'].includes(x)))`);
+  await setPage([line("새 글 하나", now + 1000), line("새 글 둘", now + 2000)], 5);
+  await emit({ t: "turnStarted", turn: "c3" }, RX);
+  await emit({ t: "turnEnded", turn: "c3", outcome: "ok", message: null }, RX);
+  await waitFor(`!!document.querySelector('${L} [data-viewer-older]')`, 4000);
+  await sleep(300);
+  check("최신 쪽만 받은 대화 — 받지 않은 앞쪽의 압축 줄을 맨 위에 쌓지 않는다", await kinds(), ["새 글", "새 글"]);
+  await shot("p-compact-older.png");
+  await setPage([line("앞 글", now - 3600_000), line("뒤 글", now - 1)], null);
+  await clickAt(`document.querySelector('${L} [data-viewer-older]')`);
+  await waitFor(`!document.querySelector('${L} [data-viewer-older]')`, 4000);
+  await sleep(300);
+  const all = await kinds();
+  check("앞쪽을 받으면 압축 줄이 앞 글 뒤에 하나 선다", [all.filter((x) => x === "|").length, all[0], all.slice(-2)], [1, "앞 글", ["새 글", "새 글"]]);
+}
 // S27 Codex /undo 는 이제 그 CLI 의 명령이 아니다(13-2) — 터미널 전용 줄 없음 · 글로 간다
 await setField("/undo");
 await sleep(200);

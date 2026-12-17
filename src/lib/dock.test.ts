@@ -8,6 +8,8 @@ import {
   readChatDockWidth,
   normalizeChatDockSection,
   readChatDockSection,
+  readRoomHeadOpen,
+  writeRoomHeadOpen,
   writeChatDockSection,
   writeChatDockWidth,
   DEFAULT_LAUNCHER_SEGMENT,
@@ -139,6 +141,29 @@ describe("채팅 독 갈래 (2026-10-25 — [채팅 | 작업안])", () => {
     });
     expect(readChatDockSection()).toBe("chat");
     expect(() => writeChatDockSection("plans")).not.toThrow();
+  });
+});
+
+describe("대화방 위쪽 접힘", () => {
+  it("없음 · 모르는 값은 접힘 · 제 칸에만 쓴다 · 저장소가 던져도 접힘", () => {
+    const mem = memoryStorage({ [DOCK_STORE_KEY]: JSON.stringify({ chat: { width: 400 }, roomHead: "yes" }) });
+    stubStorage(mem.impl);
+    expect(readRoomHeadOpen()).toBe(false);
+    writeRoomHeadOpen(true);
+    expect(JSON.parse(mem.store[DOCK_STORE_KEY])).toEqual({ chat: { width: 400 }, roomHead: true });
+    expect(readRoomHeadOpen()).toBe(true);
+    writeRoomHeadOpen(false);
+    expect(readRoomHeadOpen()).toBe(false);
+    stubStorage({
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    });
+    expect(readRoomHeadOpen()).toBe(false);
+    expect(() => writeRoomHeadOpen(true)).not.toThrow();
   });
 });
 

@@ -1562,7 +1562,7 @@ impl Codex {
                             self.files.insert(id.clone(), (paths.clone(), diff, shown));
                             ("fileChange".to_string(), paths.join(", "))
                         }
-                        "webSearch" => ("webSearch".to_string(), item["query"].as_str().unwrap_or("").to_string()),
+                        "webSearch" => ("webSearch".to_string(), web_summary(item)),
                         "imageGeneration" => ("imageGeneration".to_string(), String::new()),
                         // 이름은 Claude 와 같은 꼴 `mcp__<서버>__<도구>` 로 낸다
                         "mcpToolCall" => {
@@ -1607,7 +1607,7 @@ impl Codex {
                             status == "completed" && item["exitCode"].as_i64().unwrap_or(0) == 0,
                             item["aggregatedOutput"].as_str().map(cap),
                         ),
-                        "webSearch" => (true, item["results"][0]["title"].as_str().or(item["query"].as_str()).map(one_line)),
+                        "webSearch" => return web_finished(item, id),
                         "fileChange" => {
                             self.files.remove(&id);
                             (status == "completed", None)
@@ -1953,6 +1953,40 @@ impl Codex {
         }
         Step { evs, stdin: Vec::new() }
     }
+}
+
+/// 검색어 · 연 주소 — 시작 알림은 대개 검색어가 비어 있어 끝날 때 다시 쓴다
+fn web_summary(item: &Value) -> String {
+    let action = &item["action"];
+    [&item["query"], &action["query"], &action["url"]]
+        .into_iter()
+        .filter_map(Value::as_str)
+        .find(|s| !s.trim().is_empty())
+        .unwrap_or("")
+        .to_string()
+}
+
+/// 끝난 검색은 같은 줄에 요약을 다시 싣고(시작 때 빈 검색어 → 아이콘만 남던 줄), 결과는 `제목\n주소` 줄들로 — 화면이 주소에서 사이트를 뽑는다
+fn web_finished(item: &Value, id: String) -> Step {
+    let results: Vec<String> = item["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            let url = r["url"].as_str().filter(|u| !u.trim().is_empty())?;
+            Some(match r["title"].as_str().map(one_line).filter(|t| !t.is_empty()) {
+                Some(title) => format!("{title}\n{url}"),
+                None => url.to_string(),
+            })
+        })
+        .collect();
+    let summary = web_summary(item);
+    let output = if results.is_empty() { (!summary.trim().is_empty()).then(|| one_line(&summary)) } else { Some(cap(&results.join("\n"))) };
+    let evs = vec![
+        Ev::ToolStarted { item: id.clone(), name: "webSearch".into(), summary: one_line(&summary), input: None },
+        Ev::ToolFinished { item: id, ok: true, output },
+    ];
+    Step { evs, stdin: Vec::new() }
 }
 
 /// `result`(그림 바이트)는 어디에도 싣지 않는다 — 통로 · 화면은 경로만 안다.

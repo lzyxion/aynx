@@ -79,6 +79,39 @@
   transform: rotate(180deg);
 }
 
+/* 줄 안의 칩 — 원격 프로젝트의 호스트 · DB 가 거치는 호스트 · 호스트 태그 · 주 폴더. 타일 머리줄 칩(`pane/header-chip.css`)과 같은 알약이다 */
+.dtree-chip {
+  --c: var(--fg-2);
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 20px;
+  max-width: 120px;
+  padding: 0 8px;
+  font-size: var(--t-xs);
+  line-height: 1;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) var(--chip-tint), transparent);
+  border-radius: 999px;
+}
+
+.dtree-chip > span {
+  overflow: hidden;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dtree-chip:has(> svg) {
+  padding-left: 6px;
+}
+
+.selected .dtree-chip {
+  --c: currentColor;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dtree-node,
   .dtree-chev {

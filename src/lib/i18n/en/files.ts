@@ -57,6 +57,8 @@ export const files: Record<keyof typeof koFiles, string> = {
   "toolbar.back.title": "Back (Backspace)",
   "toolbar.forward": "Forward",
   "toolbar.forward.title": "Forward (Shift+Backspace)",
+  "toolbar.up": "Up",
+  "toolbar.up.title": "Up to {name}",
   "toolbar.refresh": "Refresh",
   "toolbar.more": "More tools",
   "location.edit.title": "Click an empty spot to type a path",

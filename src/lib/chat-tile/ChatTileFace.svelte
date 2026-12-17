@@ -121,6 +121,8 @@
   import { ConvImageCache } from "$lib/conv-images.svelte";
   import { entryItem, historyHold, pendingPermissions, TASK_TURN_NOTICE, type LiveEntry } from "$lib/side-chat-live";
   import type { LiveRow, ToolTaskView } from "$lib/transcript";
+  import type { TypingHint } from "$lib/typing-phase";
+  import { cliAgentCall } from "$lib/tool-roles";
   import {
     askCliSettings,
     askMcpStatus,
@@ -414,6 +416,14 @@
       if (!hasReason(msg, "cancelled")) toast.error(chatTileErrorText(msg, target.cli));
     }
   }
+  /** "…하는 중" 줄 — 압축 줄이 서 있거나 꼬리 끝이 CLI 다시 시도 알림이면 */
+  const typingHint = $derived.by((): TypingHint => {
+    if (awaiting && !busy && !remoteDown) return "starting";
+    const es = st?.entries ?? [];
+    if (es.some((e) => e.kind === "notice" && e.code === "compacting")) return "compacting";
+    const last = es.at(-1);
+    return last?.kind === "notice" && last.code === "cli-retrying" ? "retrying" : null;
+  });
   const activity = $derived.by((): "running" | "permission" | "idle" => {
     if (pendingN > 0) return "permission";
     return running ? "running" : "idle";
@@ -423,9 +433,9 @@
 
   const gate = $derived.by((): ComposerGate | null => {
     if (remoteDown) return { text: t("pane.chatTile.remote.locked"), quiet: true };
-    // 띄우는 중 · 턴이 서기 전도 — 그 사이 둘째 글을 받지 않는다
+    // 띄우는 중 · 턴이 서기 전도 — 그 사이 둘째 글을 받지 않는다. 문구는 대화 끝 "…하는 중" 줄이 싣는다(`typingHint`)
     if (!awaiting || busy) return null;
-    return { text: t("pane.chatTile.starting", { agent }) };
+    return { text: t("pane.chatTile.starting", { agent }), quiet: true };
   });
 
   // ── 첨부 ──
@@ -846,7 +856,7 @@
   }
 
   const bgView = $derived(live && !live.gone ? bgChip(live.background) : null);
-  const bgList = $derived(live ? bgRows(live.background, live.tasks, live.stopping, now) : []);
+  const bgList = $derived(live ? bgRows(live.background, live.tasks, live.stopping, now, cliAgentCall) : []);
   let bgAnchor = $state<HTMLElement | null>(null);
   /** 상세 카드가 보이는 작업 — null · 목록에서 빠짐 = 첫 작업 */
   let bgPick = $state<string | null>(null);
@@ -2081,6 +2091,7 @@
     {images}
     {pictures}
     {activity}
+    {typingHint}
     live={rows}
     liveCard={card}
     hold={turnHold}

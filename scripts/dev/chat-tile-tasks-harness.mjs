@@ -3,7 +3,7 @@
 // 겹친 동그라미 칩(0개면 없음 · 좁으면 무리마다 하나 + 숫자) · 호버 알약 · 상세 카드(제목 · 모델 · 토큰 수 · 걸린 시간 · 단계 기록 · ←/→ · 셸 출력 꼬리 task_output ·
 // 중지 아이콘 → stop_task{taskId} · 멈추는 중 · 빠짐) · 턴이 끝나도 에이전트가 남으면
 // 묶기를 켜도 1초 시계가 묶음을 다시 짓지 않음(T2b) · 탭 점 "작업 중"(셸만 남으면 아님) · 자동 턴 표시 줄(꼬리 · 기록 흔적) · 턴 밖 권한 카드에 답하기 · 원격 창 · Codex(같은 사건 — 에이전트 줄 = 이름 마디 ·
-// 칩 · 목록의 에이전트 · 셸 · 중지 · 에이전트가 남으면 작업 중) · agy(턴 끝 다시 읽기 뒤에도 에이전트 줄 ✓ — 기록 도구 id 되돌리기).
+// 칩 · 목록의 에이전트 · 셸 · 중지 · 에이전트가 남으면 작업 중) · AI CLI 를 부른 셸(T11b — 에이전트 무리 · 그 CLI 로고 · 모델 · 카드에 명령 한 줄) · agy(턴 끝 다시 읽기 뒤에도 에이전트 줄 ✓ — 기록 도구 id 되돌리기).
 //
 //   node scripts/dev/run-harness.mjs chat-tile-tasks-harness.mjs <outdir> --size 1280x860
 import {
@@ -261,6 +261,23 @@ await clickAt(`document.querySelector('[data-chat-tile-bg-stop="s2"]')`);
 await sleep(400);
 bp = await bgPop();
 check("T11 거절 — 오류 줄 · 잠금 풂 · 출력 없음은 조용한 한 줄", [bp?.err, bp?.locked, bp?.note], ["이미 끝났거나 목록에 없는 작업입니다", false, "아직 출력이 없습니다"]);
+await key("Escape");
+// AI CLI 를 부른 셸(`codex exec`)은 하위 에이전트와 같게 — 에이전트 무리 · Codex 로고 · 설명 · -m 모델 · 카드에 원래 명령 한 줄
+const CX = { ...SHELL, id: "s3", item: "toolu_C", description: "관문 압축 구현", command: "cd C:/w; codex exec -m gpt-6.3-astra -C C:/w - < c.md > r.log 2>&1", startedAt: Date.now() - 41_000 };
+await emit({ t: "backgroundTasks", tasks: bgOf({ ...SHELL, id: "s2", startedAt: Date.now() }, CX) }, TC);
+await sleep(400);
+const cxChip = await bgChipNow();
+check("T11b AI CLI 셸 — 에이전트 무리 1 · 셸 무리 1", [cxChip?.n, cxChip?.agent?.avs, cxChip?.shell?.avs], ["2", 1, 1]);
+check("T11b AI CLI 셸이 남으면 탭 표식은 작업 중(다른 셸만 남으면 아님 — T9)", await tTabDot(), "running");
+await clickAt(`document.querySelector('${L} [data-chat-tile-bg-chip]')`);
+await waitFor(`!!document.querySelector('[data-chat-tile-bg-popover]')`, 3000);
+await clickAt(`document.querySelector('[data-chat-tile-bg-row="s3"]')`);
+await sleep(300);
+check("T11b 카드 — 에이전트 · 설명 제목 · 모델 · 원래 명령 한 줄 · Codex 로고", await evj(`(() => { const p = document.querySelector('[data-chat-tile-bg-popover]');
+  return JSON.stringify({ kind: p.dataset.kind, title: p.querySelector('[data-chat-tile-bg-title]')?.textContent.trim(), sub: (p.querySelector('[data-chat-tile-bg-sub]')?.textContent ?? '').split(' · ')[0],
+    cmd: p.querySelector('[data-chat-tile-bg-cmd]')?.textContent.startsWith('cd C:/w; codex exec') ?? false, logo: !!p.querySelector('.head .av.agent svg') }); })()`),
+  { kind: "agent", title: "관문 압축 구현", sub: "GPT-6.3-Astra", cmd: true, logo: true });
+await shot("t11b-cli-agent-card.png");
 await key("Escape");
 check("T 콘솔 오류 0", errors.slice(), []);
 

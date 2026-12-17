@@ -67,8 +67,7 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: "open-db-dock", scope: "global", def: "Ctrl+Shift+KeyK" },
   // Shift 가 있어야 앱 몫이다 — `Ctrl+[`(Shift 없음)는 터미널에서 ESC 와 같은 키라 묶지 않는다. 작업안 `]` 와 한 쌍
   { id: "open-chat-dock", scope: "global", def: "Ctrl+Shift+BracketLeft" },
-  // 로컬 셸 타일에서는 그 셸의 폴더로 로컬 파일 타일을 연다 — 라벨이 둘을 다 적는다
-  { id: "open-sftp", scope: "global", def: "Ctrl+Shift+KeyO" },
+  // 포커스한 터미널 · 채팅 타일이 있으면 그 폴더, 없으면 로컬 파일(옛 `open-sftp` 를 흡수했다 — `DEPRECATED_ACTION_IDS`)
   { id: "open-localfs", scope: "global", def: "Ctrl+Shift+KeyL" },
   { id: "open-web", scope: "global", def: "Ctrl+Shift+KeyS" },
   { id: "ai-panel", scope: "global", def: "Ctrl+Shift+KeyA" },

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { BgTaskWire } from "$lib/side-chat-api";
 import { chatTileBgDoneNotifyKind, chatTileClock, chatTileDot, chatTileResolvedBy, chatTileTime, chatTileTurnNotifyKind } from "./chat-tile-status";
 
 const base = { status: "ready" as const, sending: false, pending: 0, unseen: false };
@@ -103,5 +104,12 @@ describe("Codex — 마지막 백그라운드 에이전트가 끝나면 알린�
     expect(chatTileBgDoneNotifyKind({ ...x, status: "running", tasks: task("completed") })).toBeNull();
     expect(chatTileBgDoneNotifyKind({ ...x, before: [sh], after: [], tasks: {} })).toBeNull();
     expect(chatTileBgDoneNotifyKind({ ...x, cli: "claude", tasks: task("completed") })).toBeNull();
+  });
+
+  it("`works` 를 주면 그 판정으로 센다 — AI CLI 를 부른 셸이 빠져도 알린다", () => {
+    const cx = { ...sh, command: "codex exec -" };
+    const works = (b: BgTaskWire) => b.kind === "agent" || !!b.command?.startsWith("codex exec");
+    expect(chatTileBgDoneNotifyKind({ ...x, before: [cx], after: [], tasks: {}, works })).toBe("stop");
+    expect(chatTileBgDoneNotifyKind({ ...x, before: [cx], after: [], tasks: {} })).toBeNull();
   });
 });

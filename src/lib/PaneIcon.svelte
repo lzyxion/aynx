@@ -14,6 +14,7 @@
   import { paneAi, paneIdentity } from "$lib/app/titles.svelte.js";
   import { aiIconName } from "$lib/pane-icons";
   import { paneFavicon } from "$lib/app/web-favicons.svelte.js";
+  import { aiAvatarSrc } from "$lib/avatars.svelte.js";
 
   let {
     pane,
@@ -24,7 +25,7 @@
   } = $props();
 
   const hostMetaOf = $derived.by(() => {
-    const alias = pane.alias?.trim();
+    const alias = (pane.kind === "chat" ? pane.chat?.host?.alias : pane.alias)?.trim();
     const host = alias ? lookupHost(alias) : undefined;
     return host ? hostMeta(host) : null;
   });
@@ -37,6 +38,9 @@
 
   const remoteAi = $derived(pane.kind === "ssh" ? paneAi(pane) : null);
   const chatAi = $derived(pane.kind === "chat" ? aiIconName(pane.chat?.cli ?? "") : null);
+  /** 원격 AI 타일(터미널 · 채팅) — AI 로고와 호스트 로고를 함께 세운다 */
+  const pairAi = $derived(remoteAi ?? (pane.chat?.host ? chatAi : null));
+  const disc = $derived(size + 4);
   /** 조정자가 탭을 대표하는 동안에도 실행 중인 워커의 상태는 진행 칸과 같은 막대로 표시한다. */
   const tileProducerAi = $derived(pane.kind === "producer" && pane.producer?.runId ? aiIconName(pane.producer.cli || "claude") : null);
   const pulse = $derived(pane.kind === "producer" ? pulseOfRun(pane.producer?.runId) : null);
@@ -50,10 +54,10 @@
   });
 </script>
 
-{#if pane.kind === "ssh" && remoteAi}
-  <span class="pair" aria-hidden="true">
-    <AiGlyph name={remoteAi} {size} />
-    <HostIcon icon={hostIcon} {size} fallback="server" color={hostColor} />
+{#if pairAi}
+  <span class="pair" style:--d="{disc}px" aria-hidden="true" data-pane-icon-pair>
+    <span class="disc"><AiGlyph name={pairAi} size={aiAvatarSrc(pairAi) ? disc : size - 2} /></span>
+    <span class="disc"><HostIcon icon={hostIcon} size={size - 2} fallback="server" color={hostColor} /></span>
   </span>
 {:else if pane.kind === "ssh" || pane.kind === "sftp"}
   <HostIcon icon={hostIcon} {size} fallback="server" color={hostColor} />
@@ -102,10 +106,45 @@
     border-radius: 3px;
   }
 
+  /* 겹친 동그라미 둘 — 올리면 나란히 벌어진다(백그라운드 칩 `ChatTileBgChip` 과 같은 겹침 · 벌어짐 · 빠르기).
+     벌어짐은 `--pair-shift`(theme.css 에 등록) 하나가 자리와 오린 자국을 함께 움직인다 */
   .pair {
+    --pair-shift: -6px;
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 2px;
+    transition: --pair-shift 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @media (hover: hover) {
+    .pair:hover {
+      --pair-shift: 2px;
+    }
+  }
+
+  .disc {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--d);
+    height: var(--d);
+    border-radius: 50%;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .disc + .disc {
+    margin-left: var(--pair-shift);
+  }
+
+  /* 뒤 동그라미의 가장자리는 바탕색 테가 아니라 오려낸다 — 머리줄 바탕이 터미널 색 · 유리 · 고른 탭으로 제각각이다 */
+  .disc:first-child {
+    --cut: calc(var(--d) / 2 + 1.5px);
+    mask: radial-gradient(circle at calc(var(--d) * 1.5 + var(--pair-shift)) 50%, transparent var(--cut), #000 calc(var(--cut) + 0.5px));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pair {
+      transition: none;
+    }
   }
 </style>

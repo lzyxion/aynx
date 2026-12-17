@@ -1,8 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { foldTargets, roleShowsName, toolRole, type ToolRole } from "./tool-roles";
+import CASES from "./cli-agent-call-cases.json";
+import { cliAgentCall, commandDescription, foldTargets, roleShowsName, toolRole, webSites, type ToolRole } from "./tool-roles";
 
 /** 요약만 보는 역할 — 이름은 비워 둔다 */
 const ft = (role: ToolRole, summaries: string[]) => foldTargets(role, summaries.map((summary) => ({ name: "", summary })));
+
+describe("cliAgentCall", () => {
+  const RUN = 'cd C:/w/fix-1217; codex exec -m gpt-6.3-astra -C "C:/w/fix-1217" -s workspace-write -o "C:/t/last.md" - < "C:/t/c.md" > "C:/t/r.log" 2>&1; echo "exit $?"';
+
+  it("AI CLI 의 비대화 호출이면 그 CLI 와 모델 — 명령 역할이 하위 에이전트가 된다", () => {
+    expect(cliAgentCall(RUN)).toEqual({ cli: "codex", model: "gpt-6.3-astra" });
+    expect(cliAgentCall('cd x && claude -p "fix it" --model=opus')).toEqual({ cli: "claude", model: "opus" });
+    expect(cliAgentCall("& C:\\bin\\codex.exe e 'hi'")).toEqual({ cli: "codex", model: null });
+    expect(toolRole("Bash", RUN)).toBe("agent");
+    expect(toolRole("PowerShell", "claude --print hi")).toBe("agent");
+  });
+
+  it("대화형 실행 · 다른 명령 속 낱말 · 명령이 아닌 도구는 그대로", () => {
+    for (const c of ["codex", "claude", "codex --version", "grep codex exec.log", "echo claude -p", "npm run codex"]) expect(cliAgentCall(c), c).toBeNull();
+    expect(toolRole("Bash", "grep codex exec.log")).toBe("command");
+    expect(toolRole("Grep", "codex exec")).toBe("search");
+  });
+
+  it("Rust `ai_cli_call` 과 같은 사례 표(cli-agent-call-cases.json)", () => {
+    for (const c of CASES.yes) expect(cliAgentCall(c), c).not.toBeNull();
+    for (const c of CASES.no) expect(cliAgentCall(c), c).toBeNull();
+  });
+
+  it("설명은 명령 도구 입력의 description", () => {
+    expect(commandDescription(JSON.stringify({ command: "x", description: " 관문 압축 구현 " }))).toBe("관문 압축 구현");
+    expect(commandDescription(JSON.stringify({ command: "x" }))).toBeNull();
+    expect(commandDescription("not json")).toBeNull();
+  });
+});
 
 describe("toolRole", () => {
   it("CLI 마다 다른 이름을 같은 역할로", () => {
@@ -64,6 +94,15 @@ describe("foldTargets", () => {
     expect(ft("web", ["https://www.svelte.dev/docs/svelte/snippet", "svelte 5 snippet props", "github.com/sveltejs/svelte/issues/97", "svelte"])).toEqual({
       names: ["svelte.dev", "github.com"],
       searches: 2,
+    });
+  });
+
+  it("웹 검색 결과의 사이트 = 글 속 http(s) 주소의 호스트 · 같은 것은 한 번 · 따옴표 · 괄호에서 끊는다", () => {
+    expect(webSites('[{"url":"https://www.a.dev/x"}] (https://b.io/y) https://a.dev/z ftp://c.dev')).toEqual(["a.dev", "b.io"]);
+    expect(webSites(null)).toEqual([]);
+    expect(foldTargets("web", [{ name: "webSearch", summary: "q", output: "https://a.dev/1\nhttps://b.dev/2" }, { name: "webSearch", summary: "q2" }])).toEqual({
+      names: ["a.dev", "b.dev"],
+      searches: 1,
     });
   });
 

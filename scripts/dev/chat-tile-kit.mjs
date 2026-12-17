@@ -157,7 +157,7 @@ const stub = (remote, agy = false) => `
   performance.setResourceTimingBufferSize(10000);
   ${remote ? "window.__AYNX_REMOTE__ = true;" : ""}
   try { localStorage.clear(); } catch {}
-  const cbs = new Map(); let n = 0; window.__chan = {}; window.__calls = [];
+  const cbs = new Map(); let n = 0; window.__cbs = cbs; window.__chan = {}; window.__calls = [];
   const evts = new Map();
   window.__emit = (name, payload) => { for (const h of evts.get(name) ?? []) cbs.get(h)?.({ event: name, id: 0, payload }); };
   // 리로드를 넘어 남는 기록 — 리로드 전 닫기가 없었는지 · 뒤의 open/subscribe 를 본다
@@ -345,6 +345,7 @@ const stub = (remote, agy = false) => `
       if (cmd === 'plugin:event|listen') { const a = evts.get(args.event) ?? []; a.push(args.handler); evts.set(args.event, a); return Promise.resolve(args.handler); }
       // 실제처럼 끊는다 — 남겨 두면 사라진 컴포넌트의 듣기가 계속 불려 없는 경고(derived_inert)가 난다
       if (cmd === 'plugin:event|unlisten') { const a = evts.get(args.event); if (a) evts.set(args.event, a.filter((h) => h !== args.eventId)); return Promise.resolve(); }
+      if (cmd in (window.__answers ?? {})) { const v = window.__answers[cmd]; return Promise.resolve(typeof v === 'function' ? v(args) : v); }
       return (cmd in answers) ? Promise.resolve(answers[cmd]) : Promise.reject(new Error('stub: ' + cmd));
     },
     transformCallback: (cb) => { const id = ++n; cbs.set(id, cb); return id; },

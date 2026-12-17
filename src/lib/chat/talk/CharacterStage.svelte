@@ -26,7 +26,7 @@
   if (info && ev.target instanceof Element && !ev.target.closest("[data-room-info]")) dismiss();
 }} />
 
-<div class="stage" class:direct>
+<div class="stage" class:direct data-faces="stage">
   {#each room.members as m (m.chatId)}
     {@const profile = personaById(m.personaId)}
     {@const name = profile?.name ?? m.personaId}
@@ -35,7 +35,7 @@
     {@const model = profile?.model ?? m.model}
     {@const effort = profile?.effort ?? m.effort}
     <button class="plain person" data-room-info title={direct ? t("app.talk.info") : name} onclick={() => direct ? info = !info : mention(name)}>
-      <span class="portrait" class:speaking={status === "running"}>
+      <span class="portrait" data-face={m.chatId} class:speaking={status === "running"}>
         <ArtistAvatar {cli} {profile} size={direct ? 56 : 44} />
         <span class="pip" data-status={status}></span>
       </span>

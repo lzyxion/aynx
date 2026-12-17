@@ -615,13 +615,13 @@
                         <UiIcon name="lock" size={12} label={t("app.db.dock.saved")} />
                       </span>
                     {/if}
+                    {#if row.via !== null}
+                      <span class="dtree-chip" data-db-ssh={row.via} title={t("app.db.dock.ssh.title", { host: row.via })}
+                        ><UiIcon name="server" size={13} /><span>{row.via}</span></span
+                      >
+                    {/if}
                   </span>
                   {#if opened.badge}<span class="open-elsewhere" data-db-open-elsewhere>{opened.badge}</span>{/if}
-                  {#if row.via !== null}
-                    <span class="tag" data-db-ssh={row.via} title={t("app.db.dock.ssh.title", { host: row.via })}
-                      >{t("app.db.dock.ssh.chip")}</span
-                    >
-                  {/if}
                   {#if lastOk !== null}<span class="hint" data-db-when>{relativeTime(lastOk, now, t)}</span>{/if}
                   <span class="dtree-chev-pad" aria-hidden="true"></span>
                 </span>
@@ -820,17 +820,6 @@
     white-space: nowrap;
   }
 
-  .tag {
-    flex: 0 0 auto;
-    padding: 0 var(--space-1);
-    font-size: var(--t-xs);
-    line-height: 18px;
-    color: var(--fg-2);
-    background: var(--surface-hover);
-    border-radius: var(--radius-sm);
-    white-space: nowrap;
-  }
-
   .hint {
     flex: 0 1 auto;
     min-width: 0;
@@ -877,13 +866,5 @@
     border-radius: 50%;
     color: var(--m3-on-tertiary-container);
     background: var(--m3-tertiary-container);
-  }
-
-  :global(.dock.launcher) :is(.tag) {
-    padding: 1px 8px;
-    color: var(--fg-2);
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 8px;
   }
 </style>

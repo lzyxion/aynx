@@ -353,8 +353,10 @@ c0 = await callCount();
 await key("Enter");
 await waitFor(`window.__calls.slice(${c0}).some(([c]) => c === 'chat_tile_send')`, 3000);
 await sleep(300);
-check("⑭ 보낸 뒤 턴 전 — 입력 칸 대신 '시작하는 중' 줄 · [중지] 없음", [await ev(`document.querySelector('${L} [data-flip-gate]')?.textContent.trim() ?? null`), await ev(`!document.querySelector('${STOP}')`)],
-  ["Claude Code 시작하는 중…", true]);
+check("⑭ 보낸 뒤 턴 전 — 대화 끝 진행 줄에 '시작하는 중'(입력 칸 위 줄 없음) · 보내기 막힘 · [중지] 없음", [
+  await ev(`document.querySelector('${L} [data-item="typing"] .typing-label')?.textContent.trim() ?? null`), await ev(`!!document.querySelector('${L} [data-flip-gate]')`),
+  await ev(`document.querySelector('${L} [data-flip-send]')?.disabled ?? null`), await ev(`!document.querySelector('${STOP}')`)],
+  ["시작하는 중", false, true, true]);
 await ev(`(async () => (await ${W}).closePaneIn(${JSON.stringify(spec.tab)}, ${JSON.stringify(spec.id)}))()`);
 check("⑭ 띄우는 중 닫기 = 확인 상자", await waitFor(`!!document.querySelector('[data-confirm-dialog]')`, 3000), true);
 await shot("chat-tile-close-starting.png");

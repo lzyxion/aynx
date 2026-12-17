@@ -1,7 +1,7 @@
 import type { TranscriptTool } from "$lib/context";
 import type { t as translateNow } from "$lib/i18n/i18n.svelte.js";
 import type { FoldPart } from "$lib/tool-fold";
-import { foldTargets, toolRole, type ToolRole } from "$lib/tool-roles";
+import { foldTargets, toolRole, webSites, webSummaryHost, type ToolRole } from "$lib/tool-roles";
 import { mcpToolParts, toolHeadline, type McpWords } from "$lib/transcript";
 
 /**
@@ -70,10 +70,26 @@ export function foldPhrases(part: FoldPart, t: T, words: McpWords | null = null)
 
 /** 묶이지 않은 도구 한 줄(도는 도구 · 최근 도구)의 글 — 문장으로 쓸 수 없는 역할 · 대상이 없는 도구는 `null` */
 export function linePhrase(tool: TranscriptTool, running: boolean, t: T): Pick<FoldPhrase, "pre" | "names" | "post"> | null {
-  const role = known(toolRole(tool.name));
+  const role = known(toolRole(tool.name, tool.summary));
   if (!role) return null;
   const summary = toolHeadline(tool).summary;
+  if (role === "web") return webPhrase(summary, tool.output, running, t);
   const what = role === "read" || role === "edit" ? foldTargets(role, [tool]).names.join(", ") : summary;
   if (what.trim() === "") return null;
   return around(t(running ? `board.viewer.tool.doing.${role}` : `board.viewer.tool.fold.${role}`, { what: MARK }), what);
+}
+
+/** 웹 한 줄 — 연 페이지는 `svelte.dev 참고`, 검색은 `검색어 검색 · svelte.dev, github.com 외 3개`(결과 사이트가 없으면 검색어만).
+ * Codex 는 검색어 없이 시작을 알린다 — 그동안은 `웹 검색 중` */
+function webPhrase(summary: string, output: string | null, running: boolean, t: T): Pick<FoldPhrase, "pre" | "names" | "post"> | null {
+  const host = webSummaryHost(summary);
+  const query = summary.trim();
+  if (host !== null) return around(t(running ? "board.viewer.tool.doing.web" : "board.viewer.tool.fold.web", { what: MARK }), host);
+  if (query === "") return running ? around(t("board.viewer.tool.doing.web.blank"), "") : null;
+  if (running) return around(t("board.viewer.tool.doing.web", { what: MARK }), query);
+  const sites = webSites(output);
+  if (sites.length === 0) return around(t("board.viewer.tool.web.searched", { what: MARK }), query);
+  const shown = sites.slice(0, NAMES_MAX).join(", ");
+  const list = sites.length > NAMES_MAX ? t("board.viewer.tool.fold.more", { names: shown, n: sites.length - NAMES_MAX }) : shown;
+  return around(t("board.viewer.tool.web.sites", { what: MARK, sites: list }), query);
 }

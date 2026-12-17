@@ -1,6 +1,7 @@
 // 원격 창에 붙은 SSH 타일의 머리줄 제목 · 재조회 시점 · 좁은 머리줄의 호스트 표기.
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { fakeAgentSignal } from "./agent-signal-fake.mjs";
+import { checkIconPair } from "./icon-pair-checks.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -163,6 +164,8 @@ async function titleChecks() {
   await sleep(300);
   const h1 = await sshHead();
   check("⑬ 연결 뒤 — 머리줄 = 제목 조각 + 호스트 조각", [h1?.text, h1?.lent, h1?.host], [RTITLE, true, "· dev"]);
+  await checkIconPair({ ev, send, sleep, check, sel: HEAD, label: "⑬ 머리줄", shot: (n) => headShot(`ssh-pair-${n}.png`) });
+  await checkIconPair({ ev, send, sleep, check, sel: '.tab[data-tab="tab-s"]', label: "⑬ 탭" });
   const c1 = await titleCalls();
   check("⑬ 신호 하나에 읽기 하나 · 인자 = 세션 번호 · codex · 새 대화 id", [c1.length - n0, c1.at(-1)], [1, [sid, "codex", CONVS2]]);
   check("⑬ 호스트 조각 — 이름과 같은 굵기 · 색", h1?.hostFont, h1?.font);

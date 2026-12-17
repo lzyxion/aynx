@@ -3,6 +3,7 @@
 // 페이지(WebView2 자식 창)는 없다 — `web_tile_*` 는 스텁이 받고, 페이지 사건(`web-tile`)은 하네스가 흘린다. 보는 것은 앱 쪽 화면 · 호출 기록뿐이다.
 //
 //   node scripts/dev/run-harness.mjs web-tabs-harness.mjs <outdir> --size 1280x860
+//   뒤로 · 앞으로 옆 새로고침(열기 전 흐림 · 읽는 중 중지 · 주소 칸 안에는 없음)은 ① 에서 본다
 //     → <outdir>/tabs-1.png · tabs-2.png · tabs-many.png · tabs-menu.png · tabs-two-tiles.png · tabs-narrow.png · tabs-24.png · tabs-drag-gap.png · tabs-drag-apptab.png
 import { reloadBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
@@ -261,8 +262,32 @@ const oneTabRow = (id) =>
   W(`(() => { const b = w.box(${JSON.stringify(id)}); const head = b.querySelector('.pane-head'); const bar = b.querySelector('.web[data-web-current] .bar'); return [!!b.querySelector('.pane-head [data-web-tabs]'), w.tabs(${JSON.stringify(id)}).length, b.querySelectorAll('[data-web-tab-new]').length, !!b.querySelector('.pane-head .wstrip [data-web-tab-new]'), !!bar && !bar.closest('.pane-head') && !bar.querySelector('[data-web-tab-new]'), !!bar && bar.getBoundingClientRect().top >= head.getBoundingClientRect().bottom - 1]; })()`);
 check("① 탭 하나짜리 탭 줄(머리줄 안) · + 는 탭 줄에 하나 · 도구줄은 머리줄 아랫줄(+ 없음)", await oneTabRow(P), [true, 1, 1, true, true, true]);
 check("① 명세 = 옛 모양(탭 없음)", await spec(P), { url: "" });
+/** 뒤로 · 앞으로 옆의 새로고침(읽는 중이면 중지) — 주소 칸 안에는 없다 */
+const reloadBtn = (id) =>
+  W(`(() => { const b = w.box(${JSON.stringify(id)}).querySelector('.web[data-web-current]'); const r = b.querySelector('[data-web-reload]');
+    return { nav: [...b.querySelectorAll('.nav > button')].map((x) => x.getAttribute('aria-label')), disabled: r.disabled, inAddr: !!b.querySelector('.addr [aria-label="새로고침"], .addr [aria-label="중지"]') }; })()`);
+check("① 열기 전 — 뒤로 · 앞으로 · 새로고침 순서 · 새로고침은 흐림 · 주소 칸 안에 없음", await reloadBtn(P), { nav: ["뒤로", "앞으로", "새로고침"], disabled: true, inAddr: false });
 const pA = await openIn(P, URL_A, "Example Domain");
 check("① 첫 탭에 페이지", typeof pA, "string");
+check("① 열면 새로고침이 살아난다", await reloadBtn(P), { nav: ["뒤로", "앞으로", "새로고침"], disabled: false, inAddr: false });
+{
+  const RELOAD = `window.__wt.box(${JSON.stringify(P)}).querySelector('.web[data-web-current] [data-web-reload]')`;
+  const histSince = (m) => W(`window.__calls.slice(${m}).filter(([c]) => c === 'web_tile_history').map(([, a]) => a.action)`);
+  let m = await mark();
+  await ev(`(${RELOAD}.click(), 1)`);
+  await sleep(200);
+  check("① 새로고침 → web_tile_history reload", await histSince(m), ["reload"]);
+  await ev(`window.__emit('web-tile', ${JSON.stringify({ window: "main", id: pA, kind: "loadStart", url: URL_A })})`);
+  await sleep(250);
+  check("① 읽는 중 — 같은 자리가 중지", (await reloadBtn(P)).nav, ["뒤로", "앞으로", "중지"]);
+  m = await mark();
+  await ev(`(${RELOAD}.click(), 1)`);
+  await sleep(200);
+  check("① 중지 → web_tile_history stop", await histSince(m), ["stop"]);
+  await ev(`window.__emit('web-tile', ${JSON.stringify({ window: "main", id: pA, kind: "loadEnd", success: true, errorStatus: 0 })})`);
+  await sleep(250);
+  check("① 다 읽으면 다시 새로고침", (await reloadBtn(P)).nav, ["뒤로", "앞으로", "새로고침"]);
+}
 /** 고른 탭 페이지 자리(구멍)의 top — 탭 수가 1 ↔ 2 로 바뀌어도 그대로여야 한다 */
 const slotTop = (id) => W(`w.rect(w.box(${JSON.stringify(id)}).querySelector('.web[data-web-current] .slot'))?.t ?? null`);
 const slot1 = await slotTop(P);

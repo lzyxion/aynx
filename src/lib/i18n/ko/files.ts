@@ -59,6 +59,8 @@ export const files = {
   "toolbar.back.title": "뒤로 (Backspace)",
   "toolbar.forward": "앞으로",
   "toolbar.forward.title": "앞으로 (Shift+Backspace)",
+  "toolbar.up": "위로",
+  "toolbar.up.title": "위로 · {name}",
   "toolbar.refresh": "새로고침",
   // 좁은 타일에서 오른쪽 단추들을 접은 ⋯
   "toolbar.more": "도구 더 보기",

@@ -143,7 +143,7 @@ export function createToggleMotion(windowMs = ACCORDION_MS + 200, now: () => num
   };
 }
 
-/** 세 칸이 나눠 쓴다 — 키에 칸 이름을 붙인다(`host:` · `db:` · `project:`) */
+/** 여러 칸이 나눠 쓴다 — 키에 칸 이름을 붙인다(`host:` · `db:` · `project:` · `room:`) */
 export const treeMotion = createToggleMotion();
 
 function reducedMotion(): boolean {

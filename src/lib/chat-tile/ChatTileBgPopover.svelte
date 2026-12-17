@@ -64,7 +64,8 @@
 
   const row = $derived(rows.find((r) => r.id === pick) ?? rows[0] ?? null);
   const agent = $derived(row?.kind === "agent");
-  const shellId = $derived(row && row.kind !== "agent" ? row.id : null);
+  /** 출력 꼬리를 읽는 셸 — 에이전트로 그리는 AI CLI 셸(`row.cli`)도 셸이다 */
+  const shellId = $derived(row && (row.kind !== "agent" || row.cli) ? row.id : null);
 
   function titleOf(r: BgRow): string {
     return r.kind === "agent" ? r.description : (r.command ?? r.description);
@@ -250,7 +251,7 @@
 >
   {#if row}
     <div class="head" class:stopping={row.stopping}>
-      <ChatTileBgLogo kind={row.kind} command={row.command} {cli} size={28} />
+      <ChatTileBgLogo kind={row.kind} command={row.command} {cli} agentCli={row.cli} size={28} />
       <div class="txt">
         <div class="title" id={headId} title={titleOf(row)} data-chat-tile-bg-title>{titleOf(row)}</div>
         {#if sub}<div class="sub" data-chat-tile-bg-sub>{sub}</div>{/if}
@@ -287,12 +288,13 @@
             title={titleOf(r)}
             data-chat-tile-bg-row={r.id}
             data-kind={r.kind}
-            onclick={() => onpick(r.id)}><ChatTileBgLogo kind={r.kind} command={r.command} {cli} size={24} /></button
+            onclick={() => onpick(r.id)}><ChatTileBgLogo kind={r.kind} command={r.command} {cli} agentCli={r.cli} size={24} /></button
           >
         {/each}
       </div>
     {/if}
-    {#if agent}
+    {#if row.cli && row.command}<div class="line quiet cmd" title={row.command} data-chat-tile-bg-cmd>{row.command}</div>{/if}
+    {#if agent && !row.cli}
       {#if shownSteps.length > 0}
         <ol class="body steps" data-chat-tile-bg-steps bind:this={bodyEl} onscroll={onBodyScroll}>
           {#each shownSteps as s, i (i)}
@@ -431,6 +433,13 @@
 
   .line.quiet {
     color: var(--fg-3);
+  }
+
+  /* 원래 명령은 한 줄 — 전체는 툴팁 */
+  .line.cmd {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .line.err {

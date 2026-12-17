@@ -238,22 +238,12 @@ describe("레지스트리 모양", () => {
     expect(all?.scope).toBe("global");
   });
 
-  it("`open-sftp` 는 `Ctrl+Shift+O` 로 비켰고 id 는 그대로다 (라벨만 로컬 셸까지 아우른다)", () => {
-    // `Ctrl+Shift+F` 를 `find-all` 에 넘겨준 이사다. id 는 `settings.toml` 의 키라 바꾸면
-    // 저장해 둔 오버라이드가 조용히 날아간다. 라벨은 설정 화면·치트시트가 같이 쓰는 문구라
-    // **로컬 셸의 "현재 폴더 열기" 까지 담아야 한다** (같은 키가 두 종류의 타일에서 산다 —
-    // docs/log/2026-09-08-local-cwd-folder.md).
-    const sftp = ACTIONS.find((a) => a.id === "open-sftp");
-    expect(sftp, "open-sftp").toBeDefined();
-    expect(sftp?.def).toBe("Ctrl+Shift+KeyO");
-    expect(translate("ko", actionLabel("open-sftp").key)).toBe(
-      "파일 열기 (원격 SFTP · 로컬 현재 폴더)",
-    );
-    expect(sftp?.scope).toBe("global");
-  });
-
-  it("이미 저장해 둔 `open-sftp` 오버라이드는 이사와 무관하게 그대로 이긴다", () => {
-    expect(effectiveCombo("open-sftp", { "open-sftp": "Ctrl+Shift+KeyF" })).toBe("Ctrl+Shift+KeyF");
+  it("`open-sftp`(Ctrl+Shift+O)는 `open-localfs`(Ctrl+Shift+L) 하나로 합쳤다 — 포커스한 타일의 폴더, 없으면 로컬 파일", () => {
+    expect(ACTIONS.some((a) => a.id === "open-sftp")).toBe(false);
+    expect(effectiveCombo("open-sftp", {})).toBeNull();
+    expect(resolveBindings({}).global.has("Ctrl+Shift+KeyO")).toBe(false);
+    expect(resolveBindings({}).global.get("Ctrl+Shift+KeyL")).toBe("open-localfs");
+    expect(translate("ko", actionLabel("open-localfs").key)).toBe("파일 열기 (포커스한 타일의 폴더 · 없으면 로컬 파일)");
   });
 
   it("세션 목록(`open-console`)은 `Ctrl+Shift+M` 이고 다른 액션과 겹치지 않는다", () => {

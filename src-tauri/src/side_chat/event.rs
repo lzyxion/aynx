@@ -388,6 +388,68 @@ pub(crate) struct BgTask {
     pub started_at: Option<u64>,
 }
 
+impl BgTask {
+    /// "작업 중" 으로 세는 작업 — 에이전트, 그리고 AI CLI 를 비대화로 부른 셸(`codex exec` · `claude -p`).
+    /// 셸은 개발 서버처럼 끝없이 돌 수 있어 세지 않는다. 종류(`kind`) 자체는 바꾸지 않는다 — 중지 · 진행 읽기는 셸 그대로.
+    pub(crate) fn works(&self) -> bool {
+        self.kind == "agent" || self.command.as_deref().is_some_and(ai_cli_call)
+    }
+}
+
+/// 명령 속 AI CLI 의 비대화 호출 — 프런트 `tool-roles.ts` 의 `cliAgentCall` 과 같은 판정(같은 사례로 양쪽을 시험한다).
+/// `;` · `&&` · `||` · `|` 로 나눈 조각마다 첫 낱말(PowerShell `&` 다음 · 경로 · `.exe` 뗌)이 `codex`(`exec` · `e` 와 함께) ·
+/// `claude`(`-p` · `--print` 와 함께)인가.
+pub(crate) fn ai_cli_call(command: &str) -> bool {
+    let lower = command.to_ascii_lowercase();
+    if !lower.contains("codex") && !lower.contains("claude") {
+        return false;
+    }
+    command.replace("&&", ";").replace("||", ";").split([';', '|']).any(|seg| {
+        let words = shell_words(seg);
+        let head = match words.first().map(String::as_str) {
+            Some("&") => words.get(1),
+            _ => words.first(),
+        };
+        let Some(head) = head else { return false };
+        let base = head.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+        let base = [".exe", ".cmd", ".ps1"].iter().find_map(|x| base.strip_suffix(x)).unwrap_or(&base).to_string();
+        let has = |w: &[&str]| words.iter().any(|x| w.contains(&x.as_str()));
+        (base == "codex" && has(&["exec", "e"])) || (base == "claude" && has(&["-p", "--print"]))
+    })
+}
+
+/// 따옴표로 묶은 낱말은 하나로(따옴표는 뗀다)
+fn shell_words(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    for c in s.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => cur.push(c),
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                started = true;
+            }
+            None if c.is_whitespace() => {
+                if started {
+                    out.push(std::mem::take(&mut cur));
+                    started = false;
+                }
+            }
+            None => {
+                cur.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        out.push(cur);
+    }
+    out
+}
+
 /// 자동 턴 표시 줄의 재료 — 끝난 작업 하나.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -386,6 +386,19 @@ if ((await ev(`document.querySelector('[data-floating-status-dock]')?.hidden ===
 await openDockNow(); await sleep(250);
 await ev(`document.documentElement.dataset.theme='light'`); await sleep(150); await shot('dock-light.png');
 await ev(`document.documentElement.dataset.theme='dark'`); await sleep(150); await shot('dock-dark.png');
+// 런처 독과 채팅 독은 같은 면이다 — 재질 · 테마마다 테두리 · 그림자 · 바탕 · 모서리가 같고, 평면에서는 테두리가 보이지 않는다
+{
+  const was = JSON.parse(await ev(`JSON.stringify([document.documentElement.dataset.material ?? null, document.documentElement.dataset.theme ?? null])`));
+  await openDockNow(); await ev(`(async()=>{const m=await ${importApp('app/chat-dock.svelte.ts')};m.setChatDockAvailable(true);m.openChatDock();})()`); await sleep(500);
+  for (const material of ['flat','glass']) for (const theme of ['dark','light']) {
+    await ev(`(document.documentElement.dataset.material='${material}',document.documentElement.dataset.theme='${theme}',1)`); await sleep(350);
+    const [a,b] = JSON.parse(await ev(`JSON.stringify(['.dock.launcher','[data-chat-dock]'].map((q)=>{const s=getComputedStyle(document.querySelector(q));return {border:s.borderTopWidth+' '+s.borderTopColor,shadow:s.boxShadow,bg:s.backgroundColor,radius:s.borderRadius};}))`));
+    check(JSON.stringify(a) === JSON.stringify(b) && (material === 'glass' || a.border === '1px rgba(0, 0, 0, 0)'), `launcher dock and chat dock share one surface (${material}/${theme}: ${a.border} | ${b.border})`);
+    await shot(`docks-${material}-${theme}.png`);
+  }
+  await ev(`(()=>{const d=document.documentElement.dataset;${was.map((v,i)=>{const k=['material','theme'][i];return v===null?`delete d.${k}`:`d.${k}='${v}'`;}).join(';')}})()`);
+  await ev(`(async()=>{(await ${importApp('app/chat-dock.svelte.ts')}).closeChatDock();(await ${importApp('app/dock.svelte.ts')}).closeDock();})()`); await sleep(400);
+}
 await key('Escape'); await sleep(200);
 
 await checkColorThemes({ ev, check, click, sleep, send, importApp, shot });

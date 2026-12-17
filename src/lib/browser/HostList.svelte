@@ -289,8 +289,8 @@
               {/if}
               {#if tags.length > 0}
                 <span class="tags">
-                  {#each tags as tag}<span class="tag">{tag}</span>{/each}
-                  {#if hidden > 0}<span class="tag" title={t("files.host.tags.more", { count: hidden })}>+{hidden}</span>{/if}
+                  {#each tags as tag}<span class="dtree-chip tag"><span>{tag}</span></span>{/each}
+                  {#if hidden > 0}<span class="dtree-chip" title={t("files.host.tags.more", { count: hidden })}>+{hidden}</span>{/if}
                 </span>
               {/if}
               {#if agentDots[host.name.toLowerCase()]}
@@ -428,17 +428,8 @@
     gap: var(--space-1);
   }
 
-  .tag {
-    padding: 0 var(--space-1);
-    font-size: var(--t-xs);
-    line-height: 18px;
-    color: var(--fg-2);
-    background: var(--surface-hover);
-    border-radius: var(--radius-sm);
-    white-space: nowrap;
-    max-width: 56px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .tags .tag {
+    max-width: 72px;
   }
 
   .name-cell {
@@ -529,13 +520,5 @@
     border-radius: 50%;
     color: var(--m3-on-primary-container);
     background: var(--m3-primary-container);
-  }
-
-  :global(.dock.launcher) :is(.tag) {
-    padding: 1px 8px;
-    color: var(--fg-2);
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 8px;
   }
 </style>

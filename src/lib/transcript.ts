@@ -107,6 +107,17 @@ export interface McpWords {
   on?(item: TranscriptItem): boolean;
 }
 
+/**
+ * 앞쪽이 더 있는데 아직 받지 않았으면(`more`) 그 앞쪽에 설 표지를 뺀다 — 두면 받은 쪽 맨 위에 쌓인다. 앞쪽을 받으면 제자리에 선다.
+ * 시각 없는 기록(agy)은 `slot` 으로만 자리를 알 수 있다.
+ */
+export function notesInReach(items: readonly TranscriptItem[], notes: readonly TranscriptNote[], more: boolean): readonly TranscriptNote[] {
+  if (!more || items.length === 0 || notes.length === 0) return notes;
+  const from = items.find((x) => x.at !== null)?.at ?? null;
+  if (from !== null) return notes.filter((n) => n.at >= from);
+  return notes.filter((n) => (n.slot?.(items) ?? -1) >= 0);
+}
+
 /** 표지 자리 — `after` = 그 줄 열쇠 뒤 · `head` = 맨 위 · `tail` = 마지막 줄 뒤 */
 export function placeNotes(
   shown: readonly { k: number; item: TranscriptItem }[],

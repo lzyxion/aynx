@@ -9,7 +9,7 @@
 // api-login 폴더에서 연 로컬 claude 타일 하나(권한 대기).
 //
 // 보는 것: ① 독 워크트리 줄 배지를 누르면 그 브랜치 첫 커밋을 고른 채 지금 탭에 분할로 선다 ② 줄 차례 — 덩어리는 base 의
-// main 줄 바로 위 · 접힘은 병합 커밋 바로 아래 · ✎ 줄은 덩어리 맨 위 · 줄 높이 32 · 줄기 칸 46 · 이름 칸(main · 주 폴더 ·
+// main 줄 바로 위 · 접힘은 병합 커밋 바로 아래 · ✎ 줄은 덩어리 맨 위 · 줄 높이 32 · 줄기 칸 46 · 이름 칸(main · primary ·
 // 갈라진 곳 · 에이전트 점) ③ 오른쪽 칸 — 커밋 파일(git_commit_files) · [그 타일로] ④ 접힘 펴기 → 덩어리 · 다시 접기
 // ⑤ ↑↓ 로 초점만 옮기고 Enter 로 고르기 → 명세에 브랜치(배치 저장 모양) · 워크트리 없는 브랜치의 파일은 흐림 ⑥ ✎ 줄 →
 // git_worktree_wip_files ⑦ 파일을 누르면 문서 타일(경로 = 워크트리 + 파일) ⑧ 워크트리 줄 우클릭 "브랜치 그래프" → 새 타일
@@ -192,7 +192,7 @@ const rowH = await ev(`Math.round(document.querySelector('[data-branch-key="m:m6
 check(rowH >= 31 && rowH <= 33, `줄 높이 ≈ 32px (${rowH})`);
 check((await ev(`document.querySelector('[data-branch-key="m:m6"] svg').getAttribute('width')`)) === "46", "줄기 칸 46px");
 check((await ev(`document.querySelector('[data-branch-key="m:m6"] .name').textContent.trim()`)) === "main", "main 맨 위 줄 = main 알약");
-check((await ev(`document.querySelector('[data-branch-key="m:m6"] .wt').textContent.trim()`)) === "주 폴더", "main 옆 = 주 폴더(늘 보임)");
+check((await ev(`document.querySelector('[data-branch-key="m:m6"] .wt').textContent.trim()`)) === "primary", "main 옆 = primary(늘 보임)");
 check((await count(`.name .stripe`)) === 0 && (await count(`[data-branch-key="c:b:fix-token:fx2"] .name`)) === 0, "세로 막대 없음 · 알약은 덩어리 첫 줄에만");
 check((await ev(`document.querySelector('[data-branch-key="c:b:fix-token:fx1"] .fork')?.textContent.trim()`)) === "↳ m4에서 갈라짐", "덩어리 끝 줄 = 갈라진 곳(이름 칸)");
 check((await exists(`[data-branch-key="w:C:/src/api-wt/api-login"] .agentdot.permission`)) === true, "✎ 줄(덩어리 첫 줄)에 에이전트 점 = 권한 대기");

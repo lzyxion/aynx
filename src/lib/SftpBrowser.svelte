@@ -834,6 +834,20 @@
     void ls.load(path);
   }
 
+  /** 한 칸 위 — 원격 `/` 는 제 자신이 부모라 맨 위로 본다 */
+  const upPath = $derived(ls.hasCwd && !atRoot && backend.parentOf(ls.cwd) !== ls.cwd ? backend.parentOf(ls.cwd) : null);
+  const upName = $derived.by(() => {
+    if (upPath === null) return null;
+    const c = shownCrumbs.at(-2);
+    return c ? (c.labelKey ? t(c.labelKey) : c.label) : upPath;
+  });
+
+  /** 탐색기처럼 떠나온 폴더를 골라 둔다 */
+  function goUp() {
+    if (offline || upPath === null) return;
+    void ls.load(upPath, [ls.cwd]);
+  }
+
   const actions = new FileActions(tile, ls);
 
   // ── 키보드 ──
@@ -873,6 +887,8 @@
     disabled={offline}
     onback={() => void nav.go("back")}
     onforward={() => void nav.go("forward")}
+    {upName}
+    onup={goUp}
   />
   <BrowserViewPick {view} {onview} />
 {/snippet}

@@ -419,6 +419,13 @@
   initial-value: 1;
 }
 
+/* `PaneIcon` 의 겹친 로고 사이 — 음수면 겹친다 · 같은 까닭으로 등록한다 */
+@property --pair-shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* 글래스 하단 독의 내용 페이드 값 — `--tile-in` 과 같은 까닭으로 등록한다 */
 @property --floating-in {
   syntax: "<number>";

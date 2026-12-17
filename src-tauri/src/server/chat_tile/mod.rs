@@ -370,9 +370,9 @@ fn task_seen_at(st: &State, id: &str) -> Option<u64> {
         .or_else(|| st.background.iter().find(|t| t.id == id).and_then(|t| t.started_at))
 }
 
-/// 백그라운드 에이전트가 살아 있다 — 떼어 둔 항목의 TTL 이 도는 턴과 같이 본다. 셸만 남은 것은 아니다.
+/// 백그라운드 에이전트가 살아 있다(AI CLI 를 부른 셸 포함 · `BgTask::works`) — 떼어 둔 항목의 TTL 이 도는 턴과 같이 본다. 셸만 남은 것은 아니다.
 fn bg_agents(st: &State) -> bool {
-    st.background.iter().any(|t| t.kind == "agent")
+    st.background.iter().any(BgTask::works)
 }
 
 fn note_task(st: &mut State, task: &TaskView) {
@@ -934,7 +934,7 @@ pub(super) fn last_model_text(evs: &[Ev]) -> Option<String> {
 }
 
 fn bg_entries(st: &State, l: &[BgTask]) -> Vec<BgEntry> {
-    l.iter().map(|b| BgEntry { kind: b.kind, status: st.tasks.iter().find(|t| t.id == b.id).map(|t| t.status) }).collect()
+    l.iter().map(|b| BgEntry { kind: if b.works() { "agent" } else { b.kind }, status: st.tasks.iter().find(|t| t.id == b.id).map(|t| t.status) }).collect()
 }
 
 /// 메신저 다리에 미는 재료 — 다리가 보는 사건만(글 조각마다 부르지 않는다). 백그라운드 목록을 갈아 끼우기 전에 부른다.
@@ -944,7 +944,7 @@ fn bridge_note(st: &mut State, ev: &Ev) -> Option<ChatNote> {
         Ev::UserAccepted { client_id, .. } => ChatNote::Accepted { bridge: client_id.as_deref().is_some_and(|c| c.starts_with(BRIDGE_CLIENT)) },
         Ev::TurnEnded { outcome, .. } => ChatNote::Ended {
             outcome: *outcome,
-            bg_agents: st.background.iter().filter(|t| t.kind == "agent").count(),
+            bg_agents: st.background.iter().filter(|t| t.works()).count(),
             text: st.turn_text.take(),
             cli,
             conversation: st.conversation.clone().or_else(|| st.conv_seen.clone()),
@@ -1474,7 +1474,7 @@ fn list() -> Value {
                 "detached": st.detached.is_some(),
                 // 판 55 — 주 창이 없을 때 GUI 가 폰 상태 수를 센다(`remote/tally.rs`)
                 "pending": st.core.pending().len(),
-                "bgAgents": st.background.iter().filter(|t| t.kind == "agent").count(),
+                "bgAgents": st.background.iter().filter(|t| t.works()).count(),
                 "remote": st.remote.is_some(),
             })
         })
@@ -1999,7 +1999,7 @@ fn bridge_view(chat: &ChatTile, st: &State) -> ChatView {
         // 받아 둔 사람 글이 있으면 바쁜 타일이다 — 다리 글이 그 앞으로 끼지 않게(쥔 글을 넘기기 전 · 넘긴 글이 읽히기 전)
         status: if st.queue.is_empty() { st.core.status() } else { Status::Running },
         pending: st.core.pending().len(),
-        bg_agents: st.background.iter().filter(|t| t.kind == "agent").count(),
+        bg_agents: st.background.iter().filter(|t| t.works()).count(),
         goal_active: st.goal.as_ref().is_some_and(|g| g.status == "active"),
         rewinding: st.held.is_some() || st.rewinding.as_ref().is_some_and(|r| r.at.elapsed() <= REWIND_WAIT),
         conversation: st.conversation.clone(),

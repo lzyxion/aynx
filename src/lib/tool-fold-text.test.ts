@@ -48,6 +48,11 @@ describe("foldPhrases", () => {
     expect(say([tool("WebSearch", "svelte 5 props")])).toBe("웹 검색 1번");
   });
 
+  it("웹 검색 결과에 주소가 있으면 검색 수 대신 그 사이트들", () => {
+    const out = "Snippets\nhttps://svelte.dev/docs/svelte/snippet\nhttps://github.com/a\nhttps://www.svelte.dev/b\nhttps://x.dev/c";
+    expect(say([tool("webSearch", "svelte 5 snippet props", { output: out }), tool("webSearch", "https://mdn.dev/x")])).toBe("*svelte.dev, github.com* 외 2개 참고");
+  });
+
   it("MCP = 서버 이름과 부른 수 · 할 일 · 모르는 도구는 이름 · 대상이 없으면 수", () => {
     expect(say([tool("mcp__aynx-sessions__list_sessions", ""), tool("mcp__aynx-sessions__get_scrollback", "")])).toBe("*aynx-sessions* 도구 2개 사용");
     expect(say([tool("TodoWrite", ""), tool("Foo", "x"), tool("Bash", "")])).toBe("할 일 정리 · *Foo* 사용 · 명령 1개 실행");
@@ -69,6 +74,20 @@ describe("linePhrase", () => {
     expect(linePhrase(tool("Bash", "cargo test --all"), true, ko)).toEqual({ pre: "", names: "cargo test --all", post: " 실행 중" });
     expect(linePhrase(tool("Bash", "cargo test --all"), false, en)).toEqual({ pre: "Ran ", names: "cargo test --all", post: "" });
     expect(linePhrase(tool("Read", "C:\\p\\src\\a.ts"), true, ko)).toEqual({ pre: "", names: "a.ts", post: " 읽는 중" });
+  });
+
+  it("웹 = 연 페이지는 호스트 · 검색은 검색어 뒤에 결과 사이트 둘과 나머지 수 · 결과가 없으면 검색어만", () => {
+    const links = 'Web search results for query: "svelte"\n\nLinks: [{"title":"A","url":"https://svelte.dev/docs"},{"title":"B","url":"https://github.com/x"},{"title":"C","url":"https://so.com/q"}]';
+    expect(linePhrase(tool("WebSearch", "svelte 5 snippet props", { output: links }), false, ko)).toEqual({
+      pre: "",
+      names: "svelte 5 snippet props",
+      post: " 검색 · svelte.dev, github.com 외 1개",
+    });
+    expect(linePhrase(tool("WebSearch", "svelte", { output: "https://svelte.dev/a" }), false, en)).toEqual({ pre: "Searched ", names: "svelte", post: " · svelte.dev" });
+    expect(linePhrase(tool("WebSearch", "svelte", { output: "no links" }), false, ko)).toEqual({ pre: "", names: "svelte", post: " 검색" });
+    expect(linePhrase(tool("WebFetch", "https://www.svelte.dev/docs/x"), false, ko)).toEqual({ pre: "", names: "svelte.dev", post: " 참고" });
+    expect(linePhrase(tool("webSearch", ""), true, ko)).toEqual({ pre: "웹 검색 중", names: "", post: "" });
+    expect(linePhrase(tool("webSearch", ""), false, ko)).toBeNull();
   });
 
   it("에이전트 · MCP · 모르는 도구 · 대상이 없는 도구는 문장으로 쓰지 않는다", () => {

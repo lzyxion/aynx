@@ -56,6 +56,10 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     get_host_meta: META, list_group_meta: {}, list_host_meta: {},
     list_shells: { shells: [{ id: 'pwsh', label: 'PowerShell 7' }], default_id: 'pwsh' },
     list_ai_clis: [],
+    db_conn_list: { conns: [
+      { id: 'd1', name: 'orders', engine: 'postgres', host: 'localhost', port: 5432, user: 'app', database: 'orders', via: 'web-01' },
+      { id: "d2", name: "side.db", engine: "sqlite", path: "C:/data/side.db" } ], warnings: [] },
+    db_folders_load: null,
     
     load_snippets: null, 
      save_snippets: null, 
@@ -159,8 +163,11 @@ const tileBg = await cssVal("--control-tile-bg");
 check(sBox === `48|13px|${tileBg}|999px|solid`, `검색 알약 48px · 13px · surfaceContainerHigh · 포커스 링 (${sBox} vs ${tileBg})`);
 await key("ArrowDown", 0, "ArrowDown");
 // 태그는 태그 있는 줄(web-01 · prod)에서 잰다 — 첫 줄(최근 순 db-02)에는 태그가 없다(2026-11-21)
-const rowF = await ev(`(() => { const items = [...document.querySelectorAll('.dock .sidebar .item:not(.folder)')]; const r = items[0]; const tg = items.map((x) => x.querySelector('.tag')).find(Boolean); return [getComputedStyle(r.querySelector('.name')).fontSize, Math.round(r.getBoundingClientRect().height), tg ? getComputedStyle(tg).fontSize : 'no-tag'].join('|'); })()`);
+const rowF = await ev(`(() => { const items = [...document.querySelectorAll('.dock .sidebar .item:not(.folder)')]; const r = items[0]; const tg = items.map((x) => x.querySelector('.dtree-chip.tag')).find(Boolean); return [getComputedStyle(r.querySelector('.name')).fontSize, Math.round(r.getBoundingClientRect().height), tg ? getComputedStyle(tg).fontSize : 'no-tag'].join('|'); })()`);
 check(String(rowF).startsWith("13px|") && String(rowF).endsWith("|12px"), `호스트 줄 13px · 태그 12px (${rowF})`);
+const chipOf = (sel) => ev(`(() => { const e = document.querySelector('${sel}'); if (!e) return 'none'; const cs = getComputedStyle(e); return [e.textContent.trim(), Math.round(e.getBoundingClientRect().height), cs.fontSize, cs.borderTopLeftRadius, cs.borderTopWidth, cs.backgroundColor !== 'rgba(0, 0, 0, 0)'].join('|'); })()`);
+const tagChip = await chipOf(".dock .sidebar .dtree-chip.tag");
+check(tagChip === "prod|20|12px|999px|0px|true", `호스트 태그 = 테두리 없는 채운 알약 (${tagChip})`);
 const soft = await cssVal("--accent-soft"), accent = await cssVal("--accent");
 // 런처 독의 고른 줄 = 재질 글래스면 흰 반투명 칠(`--glass-pick`), 평면이면 `--accent-soft`(`browser/HostList` · `ProjectList` 의 `.dock.launcher .item.selected`)
 const pick = await cssVal("--glass-pick, var(--accent-soft)");
@@ -177,8 +184,9 @@ check(s.focus === "projects:search", `프로젝트 검색 칸에 커서 (${s.foc
 check((await foot()) === "↵ 열기 · Ctrl+↵ 지금 탭에 · Ins 워크트리 · Esc 닫기", `프로젝트 바닥 줄 (${await foot()})`);
 await key("ArrowDown", 0, "ArrowDown");
 check((await ev(`getComputedStyle(document.querySelector('[data-project-dock] .item.selected')).backgroundColor`)) === pick, `고른 프로젝트 줄 = 글래스면 --glass-pick · 아니면 --accent-soft (${pick})`);
-const meta = await ev(`(() => { const w = document.querySelector('[data-project-dock] .where'); const cs = getComputedStyle(w); return [cs.fontSize, cs.backgroundColor, cs.borderTopWidth].join('|'); })()`);
-check(meta === "12px|rgba(0, 0, 0, 0)|1px", `위치 = 12px 테두리 보조 칩(outlineVariant · 판 없음) (${meta})`);
+const projChip = await chipOf("[data-project-dock] [data-project-host]");
+check(projChip === "dev-01|20|12px|999px|0px|true", `원격 프로젝트 = 같은 알약에 호스트 이름 (${projChip})`);
+check((await ev(`document.querySelectorAll('[data-project-host]').length`)) === 1, "로컬 프로젝트에는 칩이 없다");
 // ⑦ 강조색(primary) — 실행 타일(아이콘 · 기본 셸 타일)과 고른 줄 · 칸 지시자의 secondaryContainer 판 말고는 없다
 // 줄 앞 아이콘(`.lead`)도 뺀다 — 아이콘 없는 프로젝트의 기본 폴더는 `--folder` 이고 2026-12-09(380c7dd1)부터 그 토큰이 강조색이다
 const accentUse = await ev(`(() => { const d = document.querySelector('.dock'); const out = []; for (const el of [d, ...d.querySelectorAll('*')]) { if (!el.getClientRects().length || el.closest('[data-dock-launch]') || el.closest('.seg.active') || el.closest('[data-project-dock] .lead')) continue; const cs = getComputedStyle(el); for (const p of ['color', 'backgroundColor', 'borderTopColor', 'borderBottomColor', 'outlineColor', 'stroke', 'fill']) { const v = cs[p]; if (v === '${accent}') out.push((el.className?.baseVal ?? el.className) + ':' + p); if (v === '${soft}' && !(p === 'backgroundColor' && el.matches('.item.selected'))) out.push((el.className?.baseVal ?? el.className) + ':' + p + '(soft)'); } } return out.join(', '); })()`);
@@ -193,6 +201,10 @@ check(s.hidden, `같은 키(Ctrl+Shift+H) → 닫힌다 (${JSON.stringify(s)})`)
 await key("KeyK", 10, "K", 500);
 s = await state();
 check(!s.hidden && s.kind === "db" && s.seg === "db", `Ctrl+Shift+K → DB 칸 (${JSON.stringify(s)})`);
+const dbChip = await chipOf("[data-db-ssh]");
+check(dbChip === "web-01|20|12px|999px|0px|true", `SSH 로 여는 DB = 같은 알약에 거치는 호스트 (${dbChip})`);
+check((await ev(`document.querySelectorAll('[data-db-ssh]').length + '|' + !!document.querySelector('.name-cell > [data-db-ssh]')`)) === "1|true", "직접 여는 DB 에는 칩이 없다 · 칩은 이름 옆");
+console.log("capture:", await shot("dock-db.png"));
 await key("KeyK", 10, "K", 400);
 check((await state()).hidden, "같은 키(Ctrl+Shift+K) → 닫힌다");
 await key("KeyS", 10, "S", 200);

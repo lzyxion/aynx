@@ -31,6 +31,8 @@ export const app: Record<keyof typeof koApp, string> = {
   "talk.info": "Character details",
   "talk.unread": "Unread messages · {n}",
   "talk.invite": "Invite characters",
+  "talk.headOpen": "Show members",
+  "talk.headClose": "Hide members",
   "talk.mention": "Mention a character",
   "talk.all": "Everyone",
   "talk.auto": "Auto-discuss",
@@ -577,7 +579,6 @@ export const app: Record<keyof typeof koApp, string> = {
   "db.dock.search.placeholder": "Find DB connections",
   "db.dock.search.aria": "Find DB connections",
   "db.dock.list.aria": "DB connections",
-  "db.dock.ssh.chip": "SSH",
   "db.dock.ssh.title": "Via SSH — {host}",
   "db.dock.empty": "No DB connections",
   "db.dock.noMatch": "No matching DB connections",
@@ -802,7 +803,6 @@ export const app: Record<keyof typeof koApp, string> = {
 
   // ── Tiles ─────────────────────────────────────────────────────────────────
   "tile.split.start": "The start page cannot be split",
-  "pane.needTerminalFocus": "A terminal tile has to be focused.",
   "ai.notInstalled":
     "{name} ({command}) has to be installed and signed in — {command} may not run in this tile.",
   "ai.noneEnabled": "No AI agent is in use — turn one on in Settings › AI agents.",
@@ -1569,7 +1569,7 @@ export const app: Record<keyof typeof koApp, string> = {
   "branches.empty": "No commits — the repository is empty",
   "branches.list.aria": "Commit graph",
   "branches.more": "Show older commits",
-  "branches.sub.primary": "main folder",
+  "branches.sub.primary": "primary",
   "branches.sub.noWorktree": "no worktree",
   "branches.sub.merged": "merged",
   "branches.row.fork": "↳ branched from {base}",

@@ -392,7 +392,9 @@
                         aria-label={pdot.label}
                       />
                     {/if}
-                    <span class="where" class:remote>{remote ? p.host : t("app.projects.badge.local")}</span>
+                    {#if remote}
+                      <span class="dtree-chip" data-project-host><UiIcon name="server" size={13} /><span>{p.host}</span></span>
+                    {/if}
                   </span>
                   {#if opened.badge}<span class="open-elsewhere" data-project-open-elsewhere>{opened.badge}</span>{/if}
                   <span class="hint">{projectTail(p.path)}</span>
@@ -463,11 +465,11 @@
                       />
                     {/if}
                     {#if row.primary}
-                      <span class="where" data-worktree-primary>{t("app.projects.worktrees.primary")}</span>
+                      <span class="dtree-chip" data-worktree-primary><span>{t("app.projects.worktrees.primary")}</span></span>
                     {/if}
                   </span>
                   {#if row.primary && isUnbornHead(w.head)}
-                    <span class="where" data-worktree-nocommit>{t("app.projects.worktrees.noCommit")}</span>
+                    <span class="dtree-chip" data-worktree-nocommit><span>{t("app.projects.worktrees.noCommit")}</span></span>
                   {/if}
                   {#if opened.badge}<span class="open-elsewhere" data-worktree-open-elsewhere>{opened.badge}</span>{/if}
                   {#if badge.length > 0 || merged}
@@ -656,20 +658,6 @@
     white-space: nowrap;
   }
 
-  .where {
-    flex: 0 0 auto;
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    white-space: nowrap;
-    max-width: 90px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .where.remote {
-    color: var(--fg-2);
-  }
-
   .hint {
     flex: 0 1 auto;
     min-width: 0;
@@ -755,9 +743,16 @@
   }
 
   .changes.merged {
-    border: 1px solid var(--line);
+    padding: 0 8px;
+    line-height: 20px;
     color: var(--fg-2);
+    background: color-mix(in srgb, currentColor var(--chip-tint), transparent);
+    border-radius: 999px;
     font-family: var(--font-ui);
+  }
+
+  .changes.merged:hover {
+    background: color-mix(in srgb, currentColor var(--chip-tint-hover), transparent);
   }
 
   .cleanup {
@@ -828,13 +823,5 @@
     border-radius: 50%;
     color: var(--m3-on-secondary-container);
     background: var(--m3-secondary-container);
-  }
-
-  :global(.dock.launcher) :is(.where) {
-    padding: 1px 8px;
-    color: var(--fg-2);
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 8px;
   }
 </style>

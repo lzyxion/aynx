@@ -146,7 +146,7 @@
     min-width: 0;
   }
 
-  /* 호스트 목록의 태그(`browser/HostList.svelte` 의 `.tag`)와 같은 토큰 — 크기만 다르다 */
+  /* 호스트 목록의 태그(`browser/dock-tree.css` 의 `.dtree-chip`)와 같은 알약 */
   .chip {
     display: inline-flex;
     align-items: center;
@@ -159,7 +159,7 @@
     font-size: 12px;
     color: var(--fg-chip);
     background: var(--bg-chip);
-    border-radius: 4px;
+    border-radius: 999px;
   }
 
   .label {

@@ -9,7 +9,7 @@
 //
 // 보는 것: ① 호스트 독(`Ctrl+Shift+J`)에는 **프로젝트가 없다**(가짜 폴더·줄 없음, `+` 는 평범한
 // "호스트 추가") · 프로젝트 독(`Ctrl+Shift+H` — 2026-12-03 H · J 교환)이 제목 "프로젝트" 로 뜨고 검색 칸이 포커스를 받으며
-// 두 줄(`R1`·`L1`, 이름순)과 위치 배지(`dev-01`·`로컬`)가 선다 · 원격을 펼치면(세션 없음) 왕복 없이
+// 두 줄(`R1`·`L1`, 이름순)과 원격 줄에만 호스트 칩(`dev-01`)이 선다 · 원격을 펼치면(세션 없음) 왕복 없이
 // "접속 후 표시됩니다" ② 로컬 줄 우클릭 → 메뉴 여섯 줄(브랜치 그래프 포함) →
 // "열기" → 시작 화면 [Claude Code] 가 `open_local_session { cwd, injectMcpToken }` + 첫 입력 `write_session "claude\r"` ·
 // 열린 타일 명세(앱 모듈 인스턴스로 읽는다) ③ 키보드 — 검색 `api` → Enter → 시작 화면 [Codex] 가 원격을 연다
@@ -220,8 +220,8 @@ check((await ev(`document.activeElement?.classList.contains('search') && !!docum
 const rows0 = await projectRowIds();
 console.log("project dock rows:", rows0);
 check(rows0 === "R1|L1", "줄 = 원격 api · 로컬 aynx (이름순)");
-const badges = await ev(`[...document.querySelectorAll('[data-project-dock] .where')].map(e => e.textContent.trim()).join('|')`);
-check(badges === "dev-01|로컬", `위치 배지 = dev-01 | 로컬 (${badges})`);
+const badges = await ev(`[...document.querySelectorAll('[data-project-host]')].map(e => e.textContent.trim()).join('|')`);
+check(badges === "dev-01", `호스트 칩은 원격에만 = dev-01 (${badges})`);
 const tails = await ev(`[...document.querySelectorAll('[data-project-dock] .hint')].map(e => e.textContent.trim()).join('|')`);
 check(tails === "api|proj", `폴더 꼬리 = api | proj (${tails})`);
 // 원격 프로젝트를 펼치면 — 붙은 세션이 없으니 왕복 없이 "접속 후 표시됩니다" 한 줄
@@ -345,7 +345,7 @@ check((await projectRowIds()).split("|").includes("N1"), "저장한 줄이 곧�
 // ── ⑥ 워크트리 — 독의 트리 (docs/log/2026-09-24-worktrees.md "독의 트리") ──────
 /**
  * 독의 줄 모양 — P:id(+ 펼침) · W:왼쪽(`.branch`)(*주 폴더) · 오른쪽(`.hint`) · N:안내.
- * **모든 줄이 왼쪽 폴더 이름 · 오른쪽 브랜치**다 — 주 폴더 줄은 이름을 굵게 하고 `주 폴더` 표식을 붙인다
+ * **모든 줄이 왼쪽 폴더 이름 · 오른쪽 브랜치**다 — 주 폴더 줄은 이름을 굵게 하고 `primary` 표식을 붙인다
  * (2026-09-30 `179a48c` 가 나머지 줄을, 2026-10-03 `27180b8` 이 주 폴더 줄까지 같은 배치로).
  */
 const treeShape = () => ev(`[...document.querySelectorAll('[data-project-dock] [data-row-key], [data-project-dock] [data-worktree-note]')].map(e => {

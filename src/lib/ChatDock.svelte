@@ -328,7 +328,7 @@
     flex-direction: column;
     min-height: 0;
     background: var(--glass-mid, var(--surface-raised-solid));
-    border: 1px solid var(--line-strong);
+    border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-raised);
     overflow: hidden;

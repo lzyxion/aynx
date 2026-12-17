@@ -183,7 +183,7 @@ export function cloneBundleOff(o: Readonly<Record<string, readonly string[]>>): 
 }
 
 /** 폐기 ID는 설정 왕복만 보존한다. ACTIONS에 넣지 않으므로 실행/설정/도움말에서 보이지 않는다. */
-export const DEPRECATED_ACTION_IDS = ["open-layouts", "save-layout"] as const;
+export const DEPRECATED_ACTION_IDS = ["open-layouts", "save-layout", "open-sftp"] as const;
 
 const KNOWN_ACTION_IDS = new Set([...ACTIONS.map((a) => a.id), ...DEPRECATED_ACTION_IDS]);
 

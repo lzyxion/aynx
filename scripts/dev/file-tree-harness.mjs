@@ -10,7 +10,7 @@
 //
 // 보는 것: ① 기본 보기 = 트리(화살표 · 들여쓰기 16px · 뿌리만 읽음) ② 화살표로 펼치기/접기 · 게으른 읽기
 // (펼칠 때 한 번 · 다시 펼치면 캐시) ③ 키 → ← Home End ↑↓ · 글자 쳐서 고르기 ④ 더블클릭 = 뿌리 옮기기 ·
-// 빵부스러기 · Backspace 뒤로 · 펼침이 남는다 ⑤ 대상 폴더(툴바 새 폴더 · Ctrl+V · 메뉴 붙여넣기 · 폴더 메뉴
+// 빵부스러기 · Backspace 뒤로 · 펼침이 남는다 · [위로](뒤로 · 앞으로 옆 꺾쇠 — 한 칸 위로 가며 떠나온 폴더를 고름 · 내 PC 에서 흐림) ⑤ 대상 폴더(툴바 새 폴더 · Ctrl+V · 메뉴 붙여넣기 · 폴더 메뉴
 // "새 폴더…") ⑥ 끌어 놓기 — 폴더 줄 하이라이트 · 파일 줄 = 든 폴더 · 600ms 머물면 펼침 · 줄 위 OS 파일 =
 // 그 폴더로 업로드(타일 전체 하이라이트 없음) ⑦ 큰 폴더 — 500 줄 + "N개 더 보기" · 그리는 시간 ⑧ 링크 폴더
 // 펼치기 ⑨ 보기 전환(Dolphin 세 보기 — 2026-10-07) — 아이콘(화살표 없음 · 평평) · 패널 명세에 기억 · 설정 기본값이 새 타일에 ⑩ SFTP —
@@ -58,6 +58,10 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
   FS.set(J(H, 'docs'), [mk(J(H, 'docs'), 'guide.md', 'file')]);
   FS.set(J(H, 'big'), Array.from({ length: 3000 }, (_, i) => mk(J(H, 'big'), 'pkg' + String(i).padStart(4, '0'), 'dir')));
   FS.set(J(H, 'shared'), [mk(J(H, 'shared'), 'x.txt', 'file')]);
+  // [위로] 가 밟는 윗 폴더들
+  FS.set('C:\\\\Users\\\\me', [mk('C:\\\\Users\\\\me', 'proj', 'dir'), mk('C:\\\\Users\\\\me', 'notes', 'dir')]);
+  FS.set('C:\\\\Users', [mk('C:\\\\Users', 'me', 'dir')]);
+  FS.set('C:\\\\', [mk('C:\\\\', 'Users', 'dir')]);
   window.__FS = FS;
   const add = (dir, entry) => { const l = FS.get(dir) ?? []; if (!l.some((e) => e.path === entry.path)) l.push(entry); sortList(l); FS.set(dir, l); if (entry.kind === 'dir' && !FS.has(entry.path)) FS.set(entry.path, []); };
   const base = (p) => p.slice(p.lastIndexOf('\\\\') + 1);
@@ -233,6 +237,25 @@ await key("Backspace");
 await sleep(500);
 s = await shape(H);
 check(s[0] === "▾ src" && s.includes("  main.ts"), `뒤로 = 옛 뿌리 · 펼침이 남았다 (${s.slice(0, 3).join(" | ")})`);
+
+// [위로] — 뒤로 · 앞으로 옆의 꺾쇠. 지나온 기록과 상관없이 한 칸 위로 가고 떠나온 폴더를 고른다.
+const FT = `[...document.querySelectorAll('.pane-box')].find(b => b.querySelector('.sftp'))`;
+const UP = `(${FT}).querySelector('button[aria-label="위로"]')`;
+const here = () => ev(`(${FT}).querySelector('.crumb[aria-current="page"]')?.title ?? ''`);
+const upState = () => ev(`JSON.stringify((() => { const u = ${UP}; return [u.title || u.getAttribute('data-tip'), u.disabled, u.querySelector('svg path')?.getAttribute('d')?.slice(0, 12)]; })())`).then(JSON.parse);
+const navOrder = await ev(`[...(${FT}).querySelectorAll('.nav > button')].map(b => b.getAttribute('aria-label')).join('|')`);
+check(navOrder === "뒤로|앞으로|위로", `뒤로 · 앞으로 · 위로 순서 (${navOrder})`);
+const chevUp = await ev(`(async () => (await ${importApp("ui-icons.generated")}).UI_ICONS['chevron-up'].body.match(/ d="([^"]+)"/)[1].slice(0, 12))()`);
+check(JSON.stringify(await upState()) === JSON.stringify(["위로 · me", false, chevUp]), `위로 = 꺾쇠(chevron-up) · 말풍선에 윗 폴더 이름 (${JSON.stringify(await upState())})`);
+await mouse(UP);
+await sleep(400);
+check((await here()) === "C:\\Users\\me" && (await selected("C:\\Users\\me")).join() === "proj", `위로 → me · 떠나온 proj 가 골라짐 (${await here()} · ${await selected("C:\\Users\\me")})`);
+for (let i = 0; i < 3; i++) { await mouse(UP); await sleep(400); }
+const top = await upState();
+check((await here()) === "" && top[0] === "위로" && top[1] === true, `세 번 더 → 내 PC · 위로는 흐림 (${await here()} · ${JSON.stringify(top)})`);
+console.log("capture:", await shot("files-up-top.png", await tileClip("", 200)));
+for (let i = 0; i < 4; i++) { await mouse(`(${FT}).querySelector('button[aria-label="뒤로"]')`); await sleep(400); }
+check((await here()) === H, `뒤로 넷 = 원래 폴더 — 위로도 기록에 남는다 (${await here()})`);
 
 // ── ⑤ 대상 폴더 ─────────────────────────────────────────────────────────────
 await clickRow(J(H, "src"));

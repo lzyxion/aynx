@@ -31,6 +31,8 @@ export const app = {
   "talk.info": "캐릭터 정보",
   "talk.unread": "읽지 않은 메시지 {n}개",
   "talk.invite": "캐릭터 초대",
+  "talk.headOpen": "구성원 펼치기",
+  "talk.headClose": "구성원 접기",
   "talk.mention": "캐릭터 멘션",
   "talk.all": "모두",
   "talk.auto": "자동 대화",
@@ -617,7 +619,6 @@ export const app = {
   "db.dock.search.placeholder": "DB 연결 찾기",
   "db.dock.search.aria": "DB 연결 찾기",
   "db.dock.list.aria": "DB 연결 목록",
-  "db.dock.ssh.chip": "SSH",
   "db.dock.ssh.title": "SSH 경유 — {host}",
   "db.dock.empty": "DB 연결이 없습니다",
   "db.dock.noMatch": "맞는 DB 연결이 없습니다",
@@ -859,7 +860,6 @@ export const app = {
 
   // ── 타일 ──────────────────────────────────────────────────────────────────
   "tile.split.start": "시작 화면은 분할할 수 없습니다",
-  "pane.needTerminalFocus": "터미널 타일이 포커스돼 있어야 합니다.",
   "ai.notInstalled":
     "{name}({command}) 가 설치·로그인되어 있어야 합니다 — 이 타일의 {command} 가 실행되지 않을 수 있습니다.",
   "ai.noneEnabled": "사용 중인 AI 에이전트가 없습니다 — 설정 › AI 에이전트에서 켭니다.",
@@ -1460,7 +1460,7 @@ export const app = {
   "projects.worktrees.loading": "읽는 중…",
   "projects.worktrees.offline": "접속 후 표시됩니다",
   "projects.worktrees.detached": "(분리된 HEAD)",
-  "projects.worktrees.primary": "주 폴더",
+  "projects.worktrees.primary": "primary",
   "projects.worktrees.open.title": "{path}",
   "projects.worktrees.remove": "제거…",
   "projects.worktrees.remove.aria": "{branch} 워크트리 제거",
@@ -1641,7 +1641,7 @@ export const app = {
   "branches.empty": "커밋이 없습니다 — 비어 있는 저장소입니다",
   "branches.list.aria": "커밋 그래프",
   "branches.more": "이전 커밋 더 보기",
-  "branches.sub.primary": "주 폴더",
+  "branches.sub.primary": "primary",
   "branches.sub.noWorktree": "워크트리 없음",
   "branches.sub.merged": "병합됨",
   "branches.row.fork": "↳ {base}에서 갈라짐",

@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * 백그라운드 작업 동그라미 하나 — 에이전트는 그 채팅 타일 CLI 의 로고 + 도는 호, 셸은 명령 첫 낱말로 고른 앱 로고(`commandIconName`).
+   * 백그라운드 작업 동그라미 하나 — 에이전트는 그 채팅 타일 CLI 의 로고(셸로 부른 AI CLI 면 `agentCli`) + 도는 호, 셸은 명령 첫 낱말로 고른 앱 로고(`commandIconName`).
    * 장식이다 — 이름은 감싸는 단추 · 옆 글자가 읽어 준다.
    * 터미널 로고는 어두운 테마에서도 원본 검은 판 그대로 그린다(사람 결정 — 실루엣으로 바꾸지 않는다).
    */
@@ -14,16 +14,18 @@
     kind,
     command = null,
     cli,
+    agentCli = null,
     size = 20,
   }: {
     kind: string;
     command?: string | null;
     cli: ChatTileCli;
+    agentCli?: string | null;
     size?: number;
   } = $props();
 
   const agent = $derived(kind === "agent");
-  const ai = $derived(aiIconName(cli));
+  const ai = $derived(aiIconName(agentCli ?? cli));
   const glyph = $derived(Math.round(size * 0.62));
   const shellIcon = $derived(agent ? "terminal" : commandIconName(command));
 </script>

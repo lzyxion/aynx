@@ -73,7 +73,7 @@ export function foldTools(
     let fold: ToolFold | null = null;
     const units: string[] = [];
     for (const e of run) {
-      const role = toolRole(e.tool.name);
+      const role = toolRole(e.tool.name, e.tool.summary);
       if (role === "agent" || e.running || e.id === recent) {
         units.push(e.id);
         continue;

@@ -56,8 +56,11 @@ export function chatTileBgDoneNotifyKind(x: {
   before: readonly BgTaskWire[];
   after: readonly BgTaskWire[];
   tasks: Record<string, TaskViewWire>;
+  /** "작업 중" 으로 세는 작업(`bgWorks`) — 없으면 에이전트만 */
+  works?: (b: BgTaskWire) => boolean;
 }): "stop" | "failed" | null {
-  const agents = (l: readonly BgTaskWire[]) => l.filter((b) => b.kind === "agent");
+  const works = x.works ?? ((b: BgTaskWire) => b.kind === "agent");
+  const agents = (l: readonly BgTaskWire[]) => l.filter(works);
   if (x.cli !== "codex" || x.status === "running" || agents(x.before).length === 0 || agents(x.after).length > 0) return null;
   const ended = agents(x.before).map((b) => x.tasks[b.id]?.status ?? "completed");
   if (ended.includes("failed")) return "failed";

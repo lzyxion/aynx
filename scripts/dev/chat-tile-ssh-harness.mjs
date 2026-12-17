@@ -8,6 +8,7 @@ import {
   errors, ev, evj, sleep, shot, waitFor, clickAt, rightClickAt, key, check, importApp, W, CONV, bootPage, callsOf, callCount, emit, L,
   chatSpec, setLabel, done, send, clearField, STOP
 } from "./chat-tile-kit.mjs";
+import { checkIconPair } from "./icon-pair-checks.mjs";
 
 setLabel("main");
 await bootPage({ remote: false, width: 1280, height: 860, agy: true });
@@ -94,6 +95,7 @@ const names = await evj(`(async () => { const ti = await ${importApp("app/titles
   return JSON.stringify(ti.displayName(pane)); })()`);
 check("S3 타일 이름 — CLI · 호스트(SSH AI 타일과 같다)", names, `Claude Code · ${HOST}`);
 await shot("s3-remote-head.png");
+await checkIconPair({ ev, send, sleep, check, sel: `.pane-box[data-pane="${PANE}"] > [data-pane-head]`, label: "S3 머리줄", shot: (n) => shot(`s3-pair-${n}.png`) });
 
 // S4 되감기 · 전환 — 원격도 로컬과 같다(되감기는 원격 기록 기준 · 전환은 원격 터미널 AI 타일로)
 check("S4 되감기 단추 — 원격에서도 사람 메시지마다", await ev(`document.querySelectorAll('${L} [data-chat-tile-rewind]').length`), 1);

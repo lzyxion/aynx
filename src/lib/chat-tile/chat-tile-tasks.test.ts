@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskViewWire } from "$lib/side-chat-api";
+import { cliAgentCall } from "$lib/tool-roles";
 import {
   bgAgentCount,
   bgChip,
@@ -234,6 +235,21 @@ describe("목록 풍선 줄 · 멈추는 중", () => {
     expect(row({ tokens: null, tools: 3 })).toBeNull();
     expect(row({ tokens: 0 })).toBeNull();
     expect(row({})).toBeNull();
+  });
+
+  it("bgRows — AI CLI 를 부른 셸은 에이전트 줄(그 CLI · -m 모델 · 설명) · 명령은 남긴다 · 에이전트 무리 앞으로", () => {
+    const run = "cd C:/w; codex exec -m gpt-6.3-astra -C C:/w - < c.md > r.log 2>&1";
+    const bg = bgOf([{ id: "s0", kind: "shell", description: "dev" }, { id: "s1", kind: "shell", description: "관문 압축 구현", command: run }]);
+    const rows = bgRows(bg, {}, {}, 10_000, cliAgentCall);
+    expect(rows.map((r) => [r.id, r.kind, r.cli ?? null])).toEqual([["s1", "agent", "codex"], ["s0", "shell", null]]);
+    expect(rows[0]).toMatchObject({ description: "관문 압축 구현", command: run, model: { name: "gpt-6.3-astra", effort: null }, tokens: null, activity: null });
+    expect(bgRows(bg, {}, {}, 10_000)[1].kind).toBe("shell");
+  });
+
+  it("bgAgentCount — 에이전트와 AI CLI 를 부른 셸만 센다(판정을 받을 때) · 다른 셸은 세지 않는다", () => {
+    const bg = bgOf([{ id: "a", kind: "agent", description: "x" }, { id: "s", kind: "shell", description: "dev", command: "npm run dev" }, { id: "c", kind: "shell", description: "c", command: "codex exec -" }]);
+    expect(bgAgentCount(bg, cliAgentCall)).toBe(2);
+    expect(bgAgentCount(bg)).toBe(1);
   });
 
   it("bgRows — 셸 줄에는 수치가 없다", () => {

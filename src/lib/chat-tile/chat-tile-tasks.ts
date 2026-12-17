@@ -3,6 +3,7 @@
 // 걸린 시간은 서버가 처음 본 시각(`startedAt`)에서 화면 시계로 센다 — 진행 줄이 올 때만 바뀌면 멈춘 것처럼 보인다. 끝난 뒤에는 CLI 가 알린 값.
 
 import type { BgTaskWire, TaskKind, TaskStatus, TaskViewWire } from "$lib/side-chat-api";
+import type { CliAgentCall } from "$lib/tool-roles";
 
 /** 기억하는 작업 수 — 서버 `TASKS_KEEP` 과 같다 */
 export const TASKS_MAX = 64;
@@ -102,9 +103,14 @@ export function endedTasks(tasks: Record<string, TaskViewWire>): Record<string, 
   return out;
 }
 
-/** "작업 중" 으로 보는 백그라운드 작업 수 — 에이전트만(셸만 남은 것은 칩만 남는다 · CLI 의 `session_state_changed` 와 같다) */
-export function bgAgentCount(background: readonly BgTaskWire[]): number {
-  return background.filter((b) => b.kind === "agent").length;
+/** "작업 중" 으로 세는 작업 — 에이전트, 그리고 `callOf` 가 알아본 AI CLI 셸(Rust `BgTask::works` 와 같은 판정) */
+export function bgWorks(b: BgTaskWire, callOf: (command: string) => CliAgentCall | null = () => null): boolean {
+  return b.kind === "agent" || (!!b.command && callOf(b.command) !== null);
+}
+
+/** "작업 중" 으로 보는 백그라운드 작업 수 — 에이전트와 AI CLI 셸만(셸만 남은 것은 칩만 남는다 · 개발 서버처럼 끝없이 도는 셸이 있어서) */
+export function bgAgentCount(background: readonly BgTaskWire[], callOf: (command: string) => CliAgentCall | null = () => null): number {
+  return background.filter((b) => bgWorks(b, callOf)).length;
 }
 
 /** 입력 칸 아랫줄 칩 — 0 이면 없음 */
@@ -207,19 +213,45 @@ export interface BgRow {
   model: { name: string; effort: string | null } | null;
   elapsed: number | null;
   stopping: boolean;
+  /** AI CLI 를 부른 셸(`codex exec` · `claude -p`)을 에이전트로 그릴 때 그 CLI — 로고를 타일 CLI 대신 이것으로 · `command` 는 남는다 */
+  cli?: CliAgentCall["cli"];
 }
 
-/** 에이전트 먼저 · 그다음 셸(무리 안은 받은 차례) — 칩 · 알약 · 카드의 동그라미 줄이 같은 차례를 쓴다 */
-export function bgRows(background: readonly BgTaskWire[], tasks: Record<string, TaskViewWire>, stopping: Record<string, number>, now: number): BgRow[] {
+/** 에이전트 먼저 · 그다음 셸(무리 안은 받은 차례) — 칩 · 알약 · 카드의 동그라미 줄이 같은 차례를 쓴다.
+ * `callOf`(`tool-roles` 의 `cliAgentCall` — 이 파일은 값 import 를 두지 않아 받아 쓴다)가 알아본 셸은 에이전트 줄 */
+export function bgRows(
+  background: readonly BgTaskWire[],
+  tasks: Record<string, TaskViewWire>,
+  stopping: Record<string, number>,
+  now: number,
+  callOf: (command: string) => CliAgentCall | null = () => null,
+): BgRow[] {
   const rows = background.map((b): BgRow => {
     const t = tasks[b.id];
     const started = b.startedAt ?? t?.startedAt;
     const agent = b.kind === "agent";
+    const command = agent ? null : b.command || t?.command || null;
+    const call = command ? callOf(command) : null;
+    if (call) {
+      // 대화의 도구 줄과 같게 하위 에이전트로 — CLI 가 알리는 진행(지금 하는 일 · 토큰)은 셸에 없다
+      return {
+        id: b.id,
+        kind: "agent",
+        description: b.description || t?.description || command || "",
+        command,
+        activity: null,
+        tokens: null,
+        model: call.model ? { name: call.model, effort: null } : null,
+        elapsed: typeof started === "number" ? Math.max(0, now - started) : (t?.ms ?? null),
+        stopping: b.id in stopping && now - stopping[b.id] < STOP_WAIT_MS,
+        cli: call.cli,
+      };
+    }
     return {
       id: b.id,
       kind: b.kind,
       description: b.description || t?.description || "",
-      command: agent ? null : b.command || t?.command || null,
+      command,
       activity: agent ? (t?.activity ?? null) : null,
       tokens: agent && t?.tokens ? t.tokens : null,
       model: agent && t?.model ? { name: t.model, effort: t.effort ?? null } : null,

@@ -6,15 +6,20 @@
   let {
     canBack = false,
     canForward = false,
+    /** 한 칸 위 폴더의 이름 — 맨 위(내 PC · 원격 `/`)면 `null` */
+    upName = null,
     disabled = false,
     onback,
     onforward,
+    onup,
   }: {
     canBack?: boolean;
     canForward?: boolean;
+    upName?: string | null;
     disabled?: boolean;
     onback: () => void;
     onforward: () => void;
+    onup: () => void;
   } = $props();
 </script>
 
@@ -34,6 +39,14 @@
     aria-label={t("files.toolbar.forward")}
     disabled={disabled || !canForward}
     onclick={onforward}><UiIcon name="chevron" size={14} /></button
+  >
+  <button
+    type="button"
+    class="bar-btn"
+    title={upName === null ? t("files.toolbar.up") : t("files.toolbar.up.title", { name: upName })}
+    aria-label={t("files.toolbar.up")}
+    disabled={disabled || upName === null}
+    onclick={onup}><UiIcon name="chevron-up" size={14} /></button
   >
 </span>
 

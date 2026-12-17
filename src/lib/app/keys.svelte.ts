@@ -40,7 +40,6 @@ import {
 import {
   openDefaultShell,
   openFilesHere,
-  openLocalFsPaneHere,
   openWebPaneHere,
 } from "$lib/app/panes.svelte.js";
 import { closeDock, dockKind, toggleDock } from "$lib/app/dock.svelte.js";
@@ -372,11 +371,8 @@ export function runAction(action: string): void {
     case "go-to-alert":
       openNextAgentBanner();
       break;
-    case "open-sftp":
-      openFilesHere();
-      break;
     case "open-localfs":
-      openLocalFsPaneHere();
+      openFilesHere();
       break;
     // 원격 창은 빈 타일만 연다(`mirror/request.ts` 의 `paneShape`)
     case "open-web":

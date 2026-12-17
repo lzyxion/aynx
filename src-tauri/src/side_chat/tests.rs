@@ -661,7 +661,8 @@ fn codex_fixture_replays_into_events() {
 
     // ④ 웹 검색
     assert!(evs.iter().any(|e| matches!(e, Ev::ToolStarted { name, .. } if name == "webSearch")));
-    assert!(evs.iter().any(|e| matches!(e, Ev::ToolFinished { ok: true, output: Some(o), .. } if o == "Example Domain")));
+    assert!(evs.iter().any(|e| matches!(e, Ev::ToolFinished { ok: true, output: Some(o), .. } if o == "Example Domain\nhttps://example.com/")));
+    assert!(evs.iter().any(|e| matches!(e, Ev::ToolStarted { name, summary, .. } if name == "webSearch" && summary == "https://example.com")), "끝날 때 요약을 다시 싣는다");
 }
 
 #[test]
@@ -1099,6 +1100,43 @@ fn codex_image_generation_becomes_a_card_and_an_image_line() {
         .to_string(),
     );
     assert_eq!(s.evs, vec![Ev::ToolFinished { item: "exec-2".into(), ok: false, output: Some("usageLimitExceeded".into()) }]);
+}
+
+/// 웹 검색 — 시작 알림의 검색어는 비어 있다. 끝날 때 같은 줄에 검색어를 다시 싣고, 결과는 `제목\n주소` 줄들(화면이 사이트를 뽑는다)
+#[test]
+fn codex_web_search_restates_query_and_lists_results() {
+    let mut a = codex_ready();
+    let s = a.on_line(&json!({"method": "item/started", "params": {"item": {"type": "webSearch", "id": "ws_1", "query": "", "action": {"type": "other"}}}}).to_string());
+    assert_eq!(s.evs, vec![Ev::ToolStarted { item: "ws_1".into(), name: "webSearch".into(), summary: String::new(), input: None }]);
+    let s = a.on_line(
+        &json!({"method": "item/completed", "params": {"item": {"type": "webSearch", "id": "ws_1", "query": "svelte 5 snippet props",
+            "action": {"type": "search", "query": "svelte 5 snippet props"},
+            "results": [
+                {"type": "text_result", "domain": "svelte.dev", "title": "Snippets", "url": "https://svelte.dev/docs/svelte/snippet"},
+                {"type": "text_result", "title": null, "url": "https://github.com/sveltejs/svelte/issues/1"},
+                {"type": "text_result", "title": "no url"}
+            ]}}})
+        .to_string(),
+    );
+    assert_eq!(
+        s.evs,
+        vec![
+            Ev::ToolStarted { item: "ws_1".into(), name: "webSearch".into(), summary: "svelte 5 snippet props".into(), input: None },
+            Ev::ToolFinished {
+                item: "ws_1".into(),
+                ok: true,
+                output: Some("Snippets\nhttps://svelte.dev/docs/svelte/snippet\nhttps://github.com/sveltejs/svelte/issues/1".into()),
+            },
+        ]
+    );
+    // 페이지 열기 — 검색어 없이 주소만
+    a.on_line(&json!({"method": "item/started", "params": {"item": {"type": "webSearch", "id": "ws_2", "query": ""}}}).to_string());
+    let s = a.on_line(
+        &json!({"method": "item/completed", "params": {"item": {"type": "webSearch", "id": "ws_2", "query": "",
+            "action": {"type": "openPage", "url": "https://svelte.dev/docs"}, "results": []}}})
+        .to_string(),
+    );
+    assert!(matches!(&s.evs[..], [Ev::ToolStarted { summary, .. }, Ev::ToolFinished { output: Some(o), .. }] if summary == "https://svelte.dev/docs" && o == "https://svelte.dev/docs"));
 }
 
 /// 그림 마크다운 — 대체 글자는 한 줄 · 대괄호 없음 · 상한, 경로는 프런트 파서를 끊는 글자만 퍼센트 인코딩(`\` · 비-ASCII 는 그대로).
@@ -4640,4 +4678,21 @@ fn side_chat_meters_codex_default_and_tiers() {
     for bad in ["turbo", "bad id", ""] {
         assert_eq!(a.encode_set_tier(Some(bad)), Err("bad-tier"), "{bad}");
     }
+}
+
+/// 프런트 `cliAgentCall` 과 같은 사례 표 — 둘이 어긋나면 탭 "작업 중" 과 폰 · 메신저 수가 다르게 센다
+#[test]
+fn ai_cli_call_matches_front_cases() {
+    let cases: Value = serde_json::from_str(include_str!("../../../src/lib/cli-agent-call-cases.json")).unwrap();
+    for c in cases["yes"].as_array().unwrap() {
+        assert!(ai_cli_call(c.as_str().unwrap()), "{c}");
+    }
+    for c in cases["no"].as_array().unwrap() {
+        assert!(!ai_cli_call(c.as_str().unwrap()), "{c}");
+    }
+    let bg = |kind, command: Option<&str>| BgTask { id: "x".into(), kind, description: String::new(), command: command.map(Into::into), started_at: None };
+    assert!(bg("agent", None).works());
+    assert!(bg("shell", Some("cd w; codex exec -m gpt-6.3-astra -")).works());
+    assert!(!bg("shell", Some("npm run dev")).works());
+    assert!(!bg("shell", None).works());
 }

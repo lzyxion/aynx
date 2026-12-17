@@ -43,7 +43,8 @@ import { reviewTargetError, reviewWireOf } from "$lib/chat-tile/chat-tile-review
 import { claudeGoalSet, goalBudgetOk, goalObjectiveError, goalViewOf } from "$lib/chat-tile/chat-tile-goal";
 import { MCP_SLOW_MS, MCP_WAIT_MS, mcpRowsInherit, mcpRowsOf, mcpStatusOf, type McpAsk } from "$lib/chat-tile/chat-tile-mcp";
 import { collabModeOk, legacyCodexMode, legacyCodexView, permModeOk, planOf } from "$lib/chat-tile/chat-tile-mode";
-import { bgAgentCount, bgOf, endedTasks, foldSteps, keepStopping, STOP_WAIT_MS, taskOf, tasksOf, upsertTask, type TaskStep } from "$lib/chat-tile/chat-tile-tasks";
+import { bgAgentCount, bgOf, bgWorks, endedTasks, foldSteps, keepStopping, STOP_WAIT_MS, taskOf, tasksOf, upsertTask, type TaskStep } from "$lib/chat-tile/chat-tile-tasks";
+import { cliAgentCall } from "$lib/tool-roles";
 import { chatTileBgDoneNotifyKind } from "$lib/chat-tile/chat-tile-status";
 import {
   rewindQuote,
@@ -598,7 +599,7 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
 
 /** 탭 점 · 닫기 물음이 도는 턴과 같이 보는 백그라운드 에이전트 수 */
 export function chatTileBgAgents(l: ChatTileLive): number {
-  return bgAgentCount(l.background);
+  return bgAgentCount(l.background, cliAgentCall);
 }
 
 /** 꼬리에 남은 권한 항목의 것만 */
@@ -1000,7 +1001,7 @@ function apply(chat: string, e: ChatTileEvent): void {
     const before = l.background;
     l.background = bgOf(ev.tasks);
     l.stopping = keepStopping(l.stopping, l.background, Date.now());
-    if (tg) bgDone = chatTileBgDoneNotifyKind({ cli: tg.cli, status: l.state.status, before, after: l.background, tasks: l.tasks });
+    if (tg) bgDone = chatTileBgDoneNotifyKind({ cli: tg.cli, status: l.state.status, before, after: l.background, tasks: l.tasks, works: (b) => bgWorks(b, cliAgentCall) });
   }
   if (ev.t === "taskTurn") {
     const first = Array.isArray(ev.tasks) ? (ev.tasks[0] ?? null) : null;

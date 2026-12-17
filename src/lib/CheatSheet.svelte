@@ -124,7 +124,6 @@
         many(["open-projects-dock", "open-hosts-dock", "open-db-dock"], "commands.cheatsheet.open.dock", "/"),
         ...(chatDockAvailable() ? [reg("open-chat-dock")] : []),
         reg("open-plans"),
-        reg("open-sftp", "commands.cheatsheet.open.sftp"),
         reg("open-localfs", "commands.cheatsheet.open.localfs"),
         reg("open-web", "commands.cheatsheet.open.web"),
         reg("open-file"),

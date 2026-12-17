@@ -423,33 +423,36 @@ export function bumpSftpRefresh(): void {
   refreshKey += 1;
 }
 
-/** 세션이 아직 없어도 연다 — SFTP 브라우저가 대기 배너를 띄우고 붙는 순간 이어받는다 */
-export function openFilesFor(tabId: string, paneId: string): void {
+/**
+ * 세션이 아직 없어도 연다 — SFTP 브라우저가 대기 배너를 띄우고 붙는 순간 이어받는다.
+ * 폴더를 가진 타일(터미널 · 로컬 채팅)이 아니면 `false` — 부르는 쪽이 로컬 파일로 연다.
+ */
+export function openFilesFor(tabId: string, paneId: string): boolean {
   const tab = residentWindowTabs().find((t) => t.id === tabId);
   const pane = tab ? findPane(tab.root, paneId) : null;
-  if (!tab || !pane) return;
+  if (!tab || !pane) return false;
   if (pane.kind === "ssh") {
     // tmux 타일에는 OSC 7 이 없다(셸 통합을 심지 않는다) — tmux 에게 직접 묻는다
     if (pane.tmux) {
       void resolveSshCwd(pane).then((path) =>
         place(tabId, paneId, withLastFileUi(newSftpPane(paneId, pane.alias ?? "", path))),
       );
-      return;
+      return true;
     }
     place(tabId, pane.id, withLastFileUi(newSftpPane(pane.id, pane.alias ?? "", paneCwd(pane.id) ?? undefined)));
-    return;
+    return true;
   }
   if (pane.kind === "local") {
     // 왕복 뒤에 연다 — 그때 탭 · 타일이 아직 있는지 `place` 가 다시 확인한다
     void resolveLocalCwd(pane).then((path) => place(tabId, paneId, withLastFileUi(newLocalFsPane(path))));
-    return;
+    return true;
   }
   // 채팅 타일은 고정된 타일 폴더 — 빈 값(홈)이면 파일 타일이 제 첫 자리(홈)로 연다. 원격 채팅 타일은 빌릴 SSH 세션이 없어 뺀다
   if (pane.kind === "chat" && pane.chat && !pane.chat.host) {
     place(tabId, paneId, withLastFileUi(newLocalFsPane(pane.chat.cwd)));
-    return;
+    return true;
   }
-  showNotice(t("app.pane.needTerminalFocus"));
+  return false;
 }
 
 /** 원격 문서가 빌릴 세션의 주인 — ssh 터미널 타일 */
@@ -937,11 +940,8 @@ export async function resolveLocalCwd(pane: PaneSpec): Promise<string | undefine
   }
 }
 
+/** 포커스한 타일의 폴더 — 그런 타일이 없으면(빈 탭 · 파일 · 브라우저 · 원격 채팅 타일 등) 로컬 파일 */
 export function openFilesHere(): void {
   const tab = activeTab();
-  if (!tab) {
-    showNotice(t("app.pane.needTerminalFocus"));
-    return;
-  }
-  openFilesFor(tab.id, paneOf(tab));
+  if (!tab || !openFilesFor(tab.id, paneOf(tab))) openLocalFsPaneHere();
 }

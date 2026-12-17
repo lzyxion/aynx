@@ -137,11 +137,11 @@ Channel 로 민다(`__ctEmit`). 스텁 서버 표는 `sessionStorage` 에 남아
 | `review` | 검토 · 목표 · MCP 상태 · 속도(S31–S46) · 6차 다듬기(S47–S52) · 그 원격 창 · 폰 |
 | `models` | CLI 바꾸기(X) · CLI 기본(Y) · 설정 읽기(Z) · 기억한 CLI 기본(D) · 그 원격 창 · 폰 |
 | `head` | 머리줄 칩(J — 폴더 · 브랜치 · 자원) · 원격 창 |
-| `tasks` | 작업(T — 하위 에이전트 도구 줄 · 백그라운드 칩 · 목록(좁은 풍선) · 두 자리의 토큰/도구 수 · 중지 아이콘 · 묶기를 켜도 1초 시계가 묶음을 다시 짓지 않음(T2b — V8 정밀 커버리지 호출 수)) · Codex · 원격 창 |
+| `tasks` | 작업(T — 하위 에이전트 도구 줄 · 백그라운드 칩(AI CLI 를 부른 셸은 에이전트 무리 T11b) · 목록(좁은 풍선) · 두 자리의 토큰/도구 수 · 중지 아이콘 · 묶기를 켜도 1초 시계가 묶음을 다시 짓지 않음(T2b — V8 정밀 커버리지 호출 수)) · Codex · 원격 창 |
 | `convos` | 지난 대화(O — ⋯ 메뉴 · 단축키 · 목록 폴더 · 여는 자리) · 원격 창 |
 | `esc` | Esc(E — 정지 · 되감기 고르기 · IME · 전역 층) · 타일 안 찾기 · 코드 블록 단추 · 본문 우클릭 메뉴 · AI 에게 묻기 채우기(E13) · Codex · 원격 창 · 답 속 목록(E14 — 번호 아래 글머리표 · 번호 항목 안 코드 블록 · 흐르는 중) |
 | `steer` | 답변 중 끼워 넣기(W — 턴 중 보내기 · 흐린 대기 말풍선 · 읽힌 자리 · 카드 대기 중 · 쥔 글 [취소] · CLI 끝의 되돌림 · 리로드 · 밝은 테마) · 옛 서버의 막힘(K) · 원격 창 · 폰 |
-| `fold` | 도구 묶음 문장(F — run 마다 한 줄 · 펼치면 도구 목록 → 내용 · 도는 도구 한 줄 · 좁은 폭 · 묶기 끔) |
+| `fold` | 도구 묶음 문장(F — run 마다 한 줄 · 펼치면 도구 목록 → 내용 · 도는 도구 한 줄 · 좁은 폭 · 묶기 끔 · 웹 검색 줄의 결과 사이트 · "…하는 중" 줄의 상황 문구 · AI CLI 를 부른 명령은 하위 에이전트 줄) |
 | `focus` | 채팅 타일 ↔ 터미널 AI 타일 Alt+화살표 포커스(앱 · 테두리 · 키보드) · 원격 창(거울 재방송 · TUI · 턴 중) · 메인 PC 창 |
 
 ```bash
@@ -311,6 +311,18 @@ node scripts/dev/run-harness.mjs query-takeover-harness.mjs <outdir> --size 1400
   자리 표시(단추 둘) · 비 루프백이면 [이 기기에서 열기]. 폰은 같은 시작 화면(저절로 포커스 없음 · 44px) · 시트 "새 타일" 에 브라우저 없음. 메인 PC 창의 빈
   브라우저 타일에는 시작 화면이 없다
 - 판마다(메인 PC · 원격 · 폰) 콘솔 오류 · 예외 · Svelte 경고 0 — `binding_property_non_reactive` 는 query-edit 처럼 수만 찍는다.
+
+## talk-head-harness.mjs — 대화방 위쪽 접기
+
+사이드 채팅 방의 구성원 · 자동 대화 줄을 제목으로 접고 펼친다(`chat/talk/TalkRoomView` · `MemberStack` · `fly-faces`). 스텁은 `chat-tile-kit.mjs` 이고
+방 자료는 `window.__answers`(명령 이름 → 값이나 함수)로 얹는다.
+
+- 처음은 접힘 · 라운드 고르기는 공용 드롭다운(안 잘림 · 고르면 저장 · Esc 는 목록만) · 펼친 상태는 모든 방에 하나 · 얼굴 사본이 날고 끝나면 남지 않음 · 접고 펼쳐도 대화는 맨 아래
+- 자동 대화 중 [중지] · 가려진 사람이 말하면 나옴 · 1:1 · 폰(390)에서 제목이 잘리지 않고 누르는 대상 44px · 폭 320 에서 한글 제목 온전 · 초대는 ⋯ 의 "캐릭터 관리"
+
+```bash
+node scripts/dev/run-harness.mjs talk-head-harness.mjs <outdir> --size 1280x860
+```
 
 ## code-to-term-chat-harness.mjs — 코드 블록 [터미널에 넣기] (사이드 채팅)
 
@@ -935,7 +947,7 @@ node scripts/dev/run-harness.mjs web-bookmarks-harness.mjs <outdir> --size 1280x
 
 ## web-tabs-harness.mjs — 브라우저 타일 페이지 탭
 
-페이지 없이 앱 쪽만 본다(스텁 · 사건은 `web-bookmarks-harness.mjs` 와 같다). 빈 타일(탭 줄 없음 · 도구줄 맨 앞 +) · + → 머리줄의 탭 줄 · 주소 칸은 아랫줄 · 새 탭 주소 칸 포커스 · 명세 `tabs` · `at` · 제목 반영 · 탭 전환(숨은 페이지 `web_tile_sink` → `web_tile_visible false` · 이미 연 탭은 다시 열지 않음) · 단축키(`Ctrl+T` · `Ctrl+W` · `Alt+Shift+]` `[` — 끝에서 돈다, 주소 칸 · 탭 · 한 줄 도구줄에서) · ✕ 닫기(`web_tile_close` · 하나면 한 줄 · 마지막이면 빈 탭) · 우클릭 메뉴 넷(빈 탭이면 앞 둘 꺼짐 · Esc · 옆 타일로 빼기 · 복제 · 다른 탭 닫기 · 닫기) · 끌어 순서(합성 `DragEvent` + `DataTransfer`) · 넉넉하면 제목 · 상한 24(토스트 · 아이콘만 · 넘치지 않음) · 새 창 사건(같은 타일 새 탭 · 꽉 차면 옆 타일 · 로컬 파일은 버림) · 좁은 타일(~400px, 뷰포트 덮어쓰기) · 배치 저장 → 다시 읽기(sessionStorage `h.ws` — 탭 수 · 고른 탭 · 열기는 고른 탭 하나 · 처음 고르는 탭만 그때 연다) · 콘솔 오류 0.
+페이지 없이 앱 쪽만 본다(스텁 · 사건은 `web-bookmarks-harness.mjs` 와 같다). 뒤로 · 앞으로 옆 새로고침(열기 전 흐림 · 읽는 중 중지 · 주소 칸 안에는 없음). 빈 타일(탭 줄 없음 · 도구줄 맨 앞 +) · + → 머리줄의 탭 줄 · 주소 칸은 아랫줄 · 새 탭 주소 칸 포커스 · 명세 `tabs` · `at` · 제목 반영 · 탭 전환(숨은 페이지 `web_tile_sink` → `web_tile_visible false` · 이미 연 탭은 다시 열지 않음) · 단축키(`Ctrl+T` · `Ctrl+W` · `Alt+Shift+]` `[` — 끝에서 돈다, 주소 칸 · 탭 · 한 줄 도구줄에서) · ✕ 닫기(`web_tile_close` · 하나면 한 줄 · 마지막이면 빈 탭) · 우클릭 메뉴 넷(빈 탭이면 앞 둘 꺼짐 · Esc · 옆 타일로 빼기 · 복제 · 다른 탭 닫기 · 닫기) · 끌어 순서(합성 `DragEvent` + `DataTransfer`) · 넉넉하면 제목 · 상한 24(토스트 · 아이콘만 · 넘치지 않음) · 새 창 사건(같은 타일 새 탭 · 꽉 차면 옆 타일 · 로컬 파일은 버림) · 좁은 타일(~400px, 뷰포트 덮어쓰기) · 배치 저장 → 다시 읽기(sessionStorage `h.ws` — 탭 수 · 고른 탭 · 열기는 고른 탭 하나 · 처음 고르는 탭만 그때 연다) · 콘솔 오류 0.
 
 ```bash
 node scripts/dev/run-harness.mjs web-tabs-harness.mjs <outdir> --size 1280x860
@@ -1059,11 +1071,21 @@ PAGE_PORT=1434 node scripts/dev/hosts-tree-harness.mjs <outdir> 9250
 - 끌어 놓기는 CDP 의 드래그 대신 **한 `DataTransfer` 로 합성한** `dragstart → dragover → drop` 이다(받았는지는 dragover 의
   `defaultPrevented`). `get_host_meta` 스텁은 호스트마다 제 그룹을 돌려준다 — 그룹 옮기기가 "이미 그 그룹" 이면 쓰지 않는다.
 
-## file-tree-harness.mjs — 파일 타일의 트리 보기 (게으른 읽기 · 키 · 대상 폴더 · 끌어 놓기 · 큰 폴더 · 보기 전환)
+## files-shortcut-harness.mjs — 파일 열기 단축키 하나 (Ctrl+Shift+L)
+
+`open-localfs` → `app/panes.svelte.ts` 의 `openFilesHere`. 로컬 채팅 타일에 포커스면 그 폴더 · 파일 타일이나 빈 탭이면 로컬 파일 ·
+옛 `Ctrl+Shift+O`(`open-sftp`)는 아무것도 열지 않는다. 스텁은 `chat-tile-kit.mjs`.
+
+```bash
+node scripts/dev/run-harness.mjs files-shortcut-harness.mjs <outdir> --size 1280x860
+```
+
+## file-tree-harness.mjs — 파일 타일의 트리 보기 (게으른 읽기 · 키 · 위로 · 대상 폴더 · 끌어 놓기 · 큰 폴더 · 보기 전환)
 
 `file-glyphs-harness.mjs` 의 사본 (docs/log/2026-09-25-file-tree-view.md). 스텁이 **바뀌는 가짜 디스크**(`window.__FS` —
 중첩 · 3000 개 폴더 · 링크 · `local_mkdir`/`local_copy` 가 실제로 적힌다)와 늦게 답하는 가짜 SFTP(`/srv/app` 1.5s ·
 `/srv/secret` 거절)를 든다. 읽은 폴더는 `window.__lists`/`__sftpLists` 에 쌓인다(게으른 읽기 확인).
+[위로]는 ④ 에서 본다 — 꺾쇠 · 말풍선의 윗 폴더 이름 · 떠나온 폴더 고름 · 내 PC 에서 흐림 · 기록에 남음(가짜 디스크에 `C:\Users\me` 까지 있다).
 
 ```bash
 npx vite --port 1434 --strictPort
@@ -1487,6 +1509,7 @@ PAGE_PORT=1430 node scripts/dev/profile-switcher-harness.mjs <outdir> 9231
 
 - `ai-tile-title-harness.mjs` — 로컬 터미널의 기록 한 항목 조회, 제목과 탭 이름, 신호에 따른 갱신, F5 뒤 재부착, CLI 종료.
 - `ai-tile-title-remote-harness.mjs` — SSH 타일의 세션 번호와 대화 연결, 제목 조회 시점과 횟수, 넓고 좁은 머리줄에서의 제목과 호스트 표시.
+- 원격 AI 타일의 겹친 로고(쉴 때 겹침 · 올리면 나란히)는 `icon-pair-checks.mjs` 한 벌을 위 원격 판과 `chat-tile-ssh-harness.mjs` 가 함께 부른다.
 
 ## block-view-harness.mjs — 명령 블록 리치 보기 카드 (블록 단추 · 커지기 · 형식 · 닫기)
 

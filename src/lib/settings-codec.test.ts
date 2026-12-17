@@ -376,7 +376,7 @@ describe("sameAllowRules — 순서·exec·서브커맨드까지 본다", () => 
 
 it("폐기 ID override는 설정 왕복에서 보존되지만 실행 바인딩은 만들지 않는다", () => {
   const old = { "open-layouts": "Alt+F10", "save-layout": "Ctrl+Shift+KeyS" };
-  expect(DEPRECATED_ACTION_IDS).toEqual(["open-layouts", "save-layout"]);
+  expect(DEPRECATED_ACTION_IDS).toEqual(["open-layouts", "save-layout", "open-sftp"]);
   const normalized = normalizeKeybindings(old);
   expect(normalizeKeybindings(keybindingsToPayload(normalized))).toEqual(old);
   const bindings = resolveBindings(normalized);

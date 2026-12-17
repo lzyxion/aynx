@@ -1,0 +1,20 @@
+{
+  "yes": [
+    "cd C:/w/fix-1217; codex exec -m gpt-6.3-astra -C \"C:/w/fix-1217\" -s workspace-write -o \"C:/t/last.md\" - < \"C:/t/c.md\" > \"C:/t/r.log\" 2>&1; echo \"exit $?\"",
+    "cd x && claude -p \"fix it\" --model=opus",
+    "& C:\\bin\\codex.exe e 'hi'",
+    "claude --print hi",
+    "codex.cmd exec -",
+    "cat c.md | codex exec -"
+  ],
+  "no": [
+    "codex",
+    "claude",
+    "codex --version",
+    "grep codex exec.log",
+    "echo claude -p",
+    "npm run codex",
+    "npm run dev",
+    "cd claude-dir; ls"
+  ]
+}

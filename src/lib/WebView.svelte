@@ -1632,6 +1632,16 @@
         aria-label={t("pane.web.forward")}
         onclick={() => navHistory("forward")}><UiIcon name="chevron" size={14} /></button
       >
+      <!-- 열기 전에도 자리는 둔다 — 주소 칸이 옆으로 밀리지 않게 -->
+      <button
+        type="button"
+        class="btn ico"
+        data-web-reload
+        disabled={!page?.opened}
+        title={loading ? t("pane.web.stop") : t("pane.web.reload")}
+        aria-label={loading ? t("pane.web.stop") : t("pane.web.reload")}
+        onclick={() => navHistory(loading ? "stop" : "reload")}><UiIcon name={loading ? "close" : "refresh"} size={14} /></button
+      >
     </div>
     <div class="addr" class:editing={editing || shownUrl === ""} class:invalid bind:this={addrEl}>
       {#if editing || shownUrl === ""}
@@ -1656,16 +1666,6 @@
       {:else}
         <button type="button" class="addr-view" title={shownUrl} aria-label={t("pane.web.address")} onclick={() => void beginEdit()}
           ><span class="dim">{parts.scheme}</span><span class="host">{parts.host}</span><span class="dim">{parts.rest}</span></button
-        >
-      {/if}
-      {#if page?.opened}
-        <button
-          type="button"
-          class="addr-btn"
-          title={loading ? t("pane.web.stop") : t("pane.web.reload")}
-          aria-label={loading ? t("pane.web.stop") : t("pane.web.reload")}
-          onclick={() => navHistory(loading ? "stop" : "reload")}
-          ><UiIcon name={loading ? "close" : "refresh"} size={13} /></button
         >
       {/if}
       {#if live && page && !isDefaultZoom(page.zoom)}

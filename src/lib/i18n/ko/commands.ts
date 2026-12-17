@@ -109,8 +109,7 @@ export const commands = {
   "cheatsheet.open.title": "열기",
   "cheatsheet.open.shell": "새 터미널",
   "cheatsheet.open.dock": "독: 프로젝트 · 호스트 · DB",
-  "cheatsheet.open.sftp": "현재 폴더 열기",
-  "cheatsheet.open.localfs": "로컬 파일",
+  "cheatsheet.open.localfs": "파일 · 타일의 폴더",
   "cheatsheet.open.web": "브라우저 타일",
   "cheatsheet.open.ai": "AI 타일",
 

@@ -16,9 +16,11 @@
   import { aiAvatarSrc } from "$lib/avatars.svelte.js";
   import { aiIconName } from "$lib/pane-icons";
   import { settings } from "$lib/settings.svelte.js";
-  import { ROLE_ICON, roleShowsName, toolRole, type ToolRole } from "$lib/tool-roles";
+  import { cliAgentCall, commandDescription, ROLE_ICON, roleShowsName, toolRole, type ToolRole } from "$lib/tool-roles";
   import { foldTools, foldUnit, type ToolFold } from "$lib/tool-fold";
   import { foldPhrases, linePhrase } from "$lib/tool-fold-text";
+  import { typingPhase, type TypingHint } from "$lib/typing-phase";
+  import { modelEffortLabel } from "$lib/model-order";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
   import { splitOpenFence } from "$lib/markdown";
   import { imageSrcsOfTexts } from "$lib/doc-images";
@@ -41,6 +43,7 @@
     mcpToolParts,
     mergeLatestPage,
     parseMarkdown,
+    notesInReach,
     placeNotes,
     prependItems,
     runningToolIndexes,
@@ -71,6 +74,7 @@
     onloaded,
     chat = false,
     activity = null,
+    typingHint = null,
     live = [],
     liveCard,
     hold = null,
@@ -108,7 +112,9 @@
     onloaded?: (ok: boolean) => void;
     chat?: boolean;
     activity?: "running" | "permission" | "idle" | null;
-    /** 자리 규칙은 `placeNotes` */
+    /** 맨 끝 "…하는 중" 줄에 부르는 쪽만 아는 상황(채팅 타일의 압축 · 다시 시도) */
+    typingHint?: TypingHint;
+    /** 자리 규칙은 `notesInReach` · `placeNotes` */
     notes?: readonly TranscriptNote[];
     noteCard?: Snippet<[string]>;
     live?: readonly LiveRow[];
@@ -187,6 +193,14 @@
   function toolText(item: TranscriptItem, spinning: boolean): { label: string; summary: string; said: boolean } {
     const tool = item.tool!;
     const h = toolHeadline(tool);
+    // 웹은 묶기를 꺼도 검색어 뒤에 결과 사이트까지 — 요약(검색어)만으로는 어디를 봤는지 모른다
+    const role = toolRole(tool.name, tool.summary);
+    // AI CLI 를 부른 명령은 하위 에이전트 줄과 같은 글 — 명령 대신 설명(없으면 명령 그대로)
+    if (role === "agent" && cliAgentCall(tool.summary)) return { label: toolLabel(h.name), summary: commandDescription(tool.input) ?? h.summary, said: false };
+    if (role === "web") {
+      const p = linePhrase(tool, spinning, t);
+      return { label: toolLabel(h.name), summary: p ? `${p.pre}${p.names}${p.post}` : h.summary, said: false };
+    }
     const words = wordsFor(item);
     const parts = words ? mcpToolParts(tool.name) : null;
     if (!parts || !words) return { label: toolLabel(h.name), summary: h.summary, said: false };
@@ -235,7 +249,9 @@
     return { ks, last };
   });
 
-  const notePlace = $derived(placeNotes(shown, noteCard ? notes : []));
+  const notePlace = $derived(
+    placeNotes(shown, noteCard ? notesInReach(items.map((x) => x.item), notes, cursor !== null) : []),
+  );
 
   $effect(() => {
     if (!images) return;
@@ -482,6 +498,16 @@
     return new Set(runningToolIndexes(shown.map((x) => x.item)).map((i) => shown[i].k));
   });
 
+  /** 꼬리에 답 줄이 있으면 꼬리만 · 없으면 받은 쪽(도는 도구는 `running`) */
+  const typing = $derived.by(() => {
+    // 뜨는 중은 턴이 서기 전이라 activity 가 아직 idle 이다
+    if (activity !== "running" && activity !== "permission" && typingHint !== "starting") return null;
+    const tail = live.some((r) => r.item && r.item.role !== "user")
+      ? live.map((r) => ({ item: r.item, running: (r.spinning ?? false) || (!!r.item?.tool && !!toolTaskRunning?.(r.item.tool)), streaming: r.streaming ?? false }))
+      : shown.map((x) => ({ item: x.item, running: running.has(x.k), streaming: false }));
+    return typingPhase(tail, { permission: activity === "permission", hint: typingHint });
+  });
+
   let openLive = $state<Set<string>>(new Set());
   function toggleLive(key: string): void {
     const next = new Set(openLive);
@@ -697,7 +723,8 @@
     {@const h = toolHeadline(item.tool)}
     {@const flag = toolFlag(item.tool)}
     {@const task = toolTask?.(item.tool) ?? null}
-    {@const role = toolRole(item.tool.name)}
+    {@const role = toolRole(item.tool.name, item.tool.summary)}
+    {@const cliCall = role === "agent" ? cliAgentCall(item.tool.summary) : null}
     {@const said = toolText(item, spinning || !!task?.running)}
     {@const label = said.label}
     {@const busy = spinning || !!task?.running}
@@ -711,17 +738,14 @@
         data-tool-task={task ? (task.running ? "running" : (task.flag?.tone ?? "done")) : undefined}
         onclick={ontoggle}
       >
-        <!-- 도는 표시는 맨 앞 자리(묶기를 끄면 펼침 표시 자리)에 선다 -->
+        <!-- 펼침 표시는 두지 않는다 — 줄 전체가 펼치는 단추다(aria-expanded). 도는 표시만 맨 앞에 선다 -->
         {#if busy}
           <span class="spin" data-tool-running aria-hidden="true"></span>
-        {:else if !foldOn}
-          <span class="chev" aria-hidden="true"
-            ><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span
-          >
         {/if}
-        {#if !(phrase && busy)}{@render roleGlyph(role, label)}{/if}
+        {#if !(phrase && busy)}{@render roleGlyph(role, label, cliCall?.cli)}{/if}
         {#if roleShowsName(role)}<span class="tname">{label}</span>{/if}
-        {#if task?.model}<span class="tmdl" title={task.model.title} data-tool-task-model={task.model.title}>{task.model.text}</span>{/if}
+        {#if task?.model}<span class="tmdl" title={task.model.title} data-tool-task-model={task.model.title}>{task.model.text}</span>
+        {:else if cliCall?.model}<span class="tmdl" title={cliCall.model} data-tool-task-model={cliCall.model}>{modelEffortLabel(cliCall.model, null)}</span>{/if}
         {#if phrase}<span class="tsay" data-tool-say>{phrase.pre}<b>{phrase.names}</b>{phrase.post}</span>
         {:else if said.summary}<span class="tsum" class:task={role === "agent" || said.said} data-tool-said={said.said ? "" : undefined}>{said.summary}</span>{/if}
         {#if task?.activity}<span class="tact" data-tool-task-activity>· {task.activity}</span>{/if}
@@ -752,10 +776,10 @@
   {/if}
 {/snippet}
 
-{#snippet roleGlyph(role: ToolRole, label: string)}
+{#snippet roleGlyph(role: ToolRole, label: string, cli: string | undefined = undefined)}
   <span class="kic" role="img" aria-label={label} title={label}>
     {#if role !== "agent"}<UiIcon name={ROLE_ICON[role]} size={14} />
-    {:else if agentGlyph}<AiGlyph name={agentGlyph} size={14} />
+    {:else if cli ?? agentGlyph}<AiGlyph name={cli ?? agentGlyph ?? ""} size={14} />
     {:else}<UiIcon name="ai" size={14} />{/if}
   </span>
 {/snippet}
@@ -895,7 +919,7 @@
             <li class="item card" data-item="live-card">{@render liveCard(r.key)}</li>
           {/if}
         {/each}
-        {#if activity === "running"}
+        {#if typing}
           {@const typingCli = agentGlyph ? aiIconName(agentGlyph) : null}
           {@const typingAvatar = aiAvatarSrc(agentGlyph) !== null}
           <li
@@ -903,7 +927,8 @@
             data-item="typing"
             role="status"
             aria-label={t("pane.flip.typing")}
-            style:--typing-accent={typingCli ? `var(--agent-${typingCli}-1)` : "var(--accent)"}
+            data-typing={typing}
+            style:--typing-accent={typing === "approval" || typing === "retrying" ? "var(--warn)" : typingCli ? `var(--agent-${typingCli}-1)` : "var(--accent)"}
           >
             <span class="typing-emblem" aria-hidden="true">
               <span class="typing-glyph" class:logo={!typingAvatar}>
@@ -917,7 +942,7 @@
                 <path d="M8 1L9.6 6.4L15 8L9.6 9.6L8 15L6.4 9.6L1 8L6.4 6.4Z" />
               </svg>
             </span>
-            <span class="typing-label" aria-hidden="true">{t("pane.flip.typingLabel")}</span>
+            <span class="typing-label" aria-hidden="true">{t(`pane.flip.typing.${typing}`)}</span>
           </li>
         {/if}
       </ol>
@@ -1527,12 +1552,13 @@
     outline-offset: -2px;
   }
 
-  /* 묶기 — 펼침 표시가 없는 줄은 글줄에 왼쪽 끝을 맞추고, 문장은 앞 글에 붙인다 */
-  .body.folded .tline {
+  /* 도구 줄에는 펼침 표시가 없다 — 글줄에 왼쪽 끝을 맞춘다 */
+  .tline {
     width: calc(100% + 2 * var(--space-1));
     margin-left: calc(-1 * var(--space-1));
   }
 
+  /* 묶기 — 문장은 앞 글에 붙인다 */
   .body.folded .item.assistant + .item.tool {
     margin-top: calc(-1 * var(--space-2));
   }

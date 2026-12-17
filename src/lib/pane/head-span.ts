@@ -60,8 +60,8 @@ export const PLACES_LINE_W = 0;
 
 export const FILE_PATH_MIN_W = 240;
 
-/** 왼쪽 여백 12 + 왼쪽 무리 94 + 간격 8 */
-export const FILE_HEAD_LEAD_END = 12 + 94 + 8;
+/** 왼쪽 여백 12 + 왼쪽 무리(뒤로 · 앞으로 · 위로 · 보기) 122 + 간격 8 */
+export const FILE_HEAD_LEAD_END = 12 + 122 + 8;
 
 export const FILE_FOLD_TOOLS_W = 60;
 
@@ -71,7 +71,8 @@ export const FILE_HEAD_RIGHT_W = 30 + 100;
 /** `FileList.svelte` 의 `@container file-list (max-width: 479px)` 와 같은 값 — 시험이 소스를 읽어 묶는다 */
 export const FILE_LIST_MODE_MIN_W = 480;
 
-export const PLACES_FULL_MIN_WIDTH = 560;
+/** 단추를 접기 직전에도 경로 칸에 `FILE_PATH_MIN_W` 가 남는 폭 — 왼쪽 무리가 넓어지면 함께 올린다 */
+export const PLACES_FULL_MIN_WIDTH = 572;
 
 /** 장소 패널이 아이콘만으로 접히는 순간과 같다 */
 export const FILE_FOLD_MIN_WIDTH = PLACES_FULL_MIN_WIDTH;

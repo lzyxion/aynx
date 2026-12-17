@@ -61,10 +61,46 @@ const ROLES = new Map<string, ToolRole>(Object.entries({
   invoke_subagent: "agent",
 } satisfies Record<string, ToolRole>));
 
-/** 원래 이름(`mcp__서버__도구` 꼴 그대로)으로 본다 */
-export function toolRole(name: string): ToolRole {
+/** 원래 이름(`mcp__서버__도구` 꼴 그대로)으로 본다. 명령이 AI CLI 를 비대화로 부르면(`cliAgentCall`) 하위 에이전트 */
+export function toolRole(name: string, summary = ""): ToolRole {
   if (name.startsWith("mcp__")) return "mcp";
-  return ROLES.get(name) ?? "other";
+  const role = ROLES.get(name) ?? "other";
+  return role === "command" && cliAgentCall(summary) ? "agent" : role;
+}
+
+/** 명령 속 AI CLI 의 비대화 호출 — 그 CLI 로고 · `-m` 모델로 하위 에이전트 줄을 그린다 */
+export interface CliAgentCall {
+  cli: "codex" | "claude";
+  model: string | null;
+}
+
+const unquote = (w: string) => w.replace(/^(["'])(.*)\1$/, "$2");
+
+/** `cd 폴더;` · `&&` 로 이은 조각마다 첫 낱말이 `codex`(`exec` · `e` 와 함께) · `claude`(`-p` · `--print` 와 함께)인가 */
+export function cliAgentCall(command: string): CliAgentCall | null {
+  if (!/codex|claude/i.test(command)) return null;
+  for (const seg of command.split(/;|&&|\|\||\|/)) {
+    const words = (seg.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map(unquote);
+    const head = words[0]?.replace(/^&$/, "") === "" ? words[1] : words[0];
+    const base = head?.split(/[\\/]/).pop()?.toLowerCase().replace(/\.(exe|cmd|ps1)$/, "");
+    const cli = base === "codex" && words.some((w) => w === "exec" || w === "e") ? "codex" : base === "claude" && words.some((w) => w === "-p" || w === "--print") ? "claude" : null;
+    if (!cli) continue;
+    const i = words.findIndex((w) => w === "-m" || w === "--model");
+    const eq = words.find((w) => w.startsWith("--model="));
+    return { cli, model: (i >= 0 ? words[i + 1] : eq?.slice("--model=".length)) || null };
+  }
+  return null;
+}
+
+/** 명령 도구 입력의 설명(Claude `Bash` · `PowerShell` 의 `description`) — 하위 에이전트 줄의 글 */
+export function commandDescription(input: string | null): string | null {
+  if (!input) return null;
+  try {
+    const d = (JSON.parse(input) as { description?: unknown }).description;
+    return typeof d === "string" && d.trim() !== "" ? d.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 export const ROLE_ICON: Readonly<Record<Exclude<ToolRole, "agent">, string>> = {
@@ -143,12 +179,26 @@ function webHost(s: string): string | null {
   return host.replace(/^www\./, "");
 }
 
+/** 결과 글(Claude 의 링크 목록 · Codex 의 `제목\n주소` 줄)에 나온 주소 */
+const URL_IN_TEXT = /https?:\/\/[^\s"'`<>()[\]{}]+/gi;
+
+/** 결과 글에 나온 사이트들 — 같은 것은 한 번 · 처음 나온 차례 */
+export function webSites(output: string | null | undefined): string[] {
+  if (!output) return [];
+  const hosts = Array.from(output.matchAll(URL_IN_TEXT), (m) => webHost(m[0])).filter((h): h is string => !!h);
+  return [...new Set(hosts)];
+}
+
+/** 웹 요약이 주소면 그 호스트, 검색어면 `null` */
+export const webSummaryHost = (summary: string): string | null => webHost(summary);
+
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
-/** 문장 조각의 "무엇을" — 같은 것은 한 번 · 처음 나온 차례. MCP 는 도구 이름 조각. `searches` = 웹 역할의 주소 아닌 것(검색어) 수 */
+/** 문장 조각의 "무엇을" — 같은 것은 한 번 · 처음 나온 차례. MCP 는 도구 이름 조각.
+ * 웹 역할의 검색(주소 아닌 요약)은 결과에 나온 사이트들, 결과에 주소가 없으면 `searches` 로 센다 */
 export function foldTargets(
   role: ToolRole,
-  tools: readonly { name: string; summary: string }[],
+  tools: readonly { name: string; summary: string; output?: string | null }[],
 ): { names: string[]; searches: number } {
   const summaries = tools.map((x) => x.summary);
   let names: string[] = [];
@@ -158,10 +208,12 @@ export function foldTargets(
   else if (role === "command") names = summaries.flatMap(commandHeads);
   else if (role === "search") names = summaries.map((s) => clip(s.trim(), SEARCH_MAX));
   else if (role === "web") {
-    for (const s of summaries) {
-      const h = webHost(s);
+    for (const x of tools) {
+      const h = webHost(x.summary);
+      const sites = h === null ? webSites(x.output) : [];
       if (h !== null) names.push(h);
-      else if (s.trim() !== "") searches++;
+      else if (sites.length > 0) names.push(...sites);
+      else if (x.summary.trim() !== "") searches++;
     }
   }
   return { names: [...new Set(names.filter((n) => n !== ""))], searches };
