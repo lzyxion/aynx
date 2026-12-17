@@ -138,8 +138,10 @@ impl AppSettings {
             self.ai.mcp_sessions_enabled = None;
         }
         if self.ai.mcp_sessions_agents.as_ref().is_some_and(|agents| {
-            agents.len() == 2 && agents.iter().any(|id| id == "claude")
+            agents.len() == 3
+                && agents.iter().any(|id| id == "claude")
                 && agents.iter().any(|id| id == "codex")
+                && agents.iter().any(|id| id == "agy")
         }) {
             self.ai.mcp_sessions_agents = None;
         }

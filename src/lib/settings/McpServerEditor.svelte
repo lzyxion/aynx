@@ -278,7 +278,7 @@
         <AgentChip agent={{ id: "side-chat", display: t("settings.ai.external.side_chat") }} pressed={sideChat} disabled={busy} showLabel
           title={t(sideChat ? "settings.ai.external.side_chat_on" : "settings.ai.external.side_chat_off")}
           onclick={() => (sideChat = !sideChat)}>
-          {#snippet icon()}<UiIcon name="side-panel" size={14} />{/snippet}
+          {#snippet icon()}<UiIcon name="chat" size={14} />{/snippet}
         </AgentChip>
       </div>
 

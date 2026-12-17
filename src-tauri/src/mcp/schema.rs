@@ -16,14 +16,16 @@ use super::*;
 /// MCP 최초 안정 버전 — Claude Code 가 협상에서 받아들이는 값이고, 우리 표면은 이후 개정에서도 같아 올릴 이유가 없다.
 pub(super) const PROTOCOL_VERSION: &str = "2024-11-05";
 
-/// 안내의 갈래 — 오케스트레이션 절은 조율 도구가 목록에 실리는 프로듀서 채팅에만 싣는다. 타일은 안내 한 줄([`TILE_ORCHESTRATION_HINT`]).
+/// 타일은 조율 도구 없이 사람이 스웜을 시작하는 법만 안내한다([`TILE_ORCHESTRATION_HINT`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Instructions {
     Base,
     /// 사람이 이미 연 앨범의 프로듀서.
     Album { plans: bool },
-    /// 로컬 AI 타일 · 감싸개 셸 타일 — 기본 안내 + 한 줄(조율 도구는 없다).
+    /// 터미널 타일의 기본 안내와 스웜 시작 방법.
     TileHint,
+    /// 채팅 타일은 같은 권한에 짧은 안내를 쓴다.
+    ChatTileHint,
     Worker,
     /// 사이드 채팅 — 기본 안내 대신 짧은 연결 안내(작업안 · DB 도구가 없다).
     SideChat,
@@ -38,6 +40,7 @@ pub(super) fn initialize_result_for(kind: Instructions) -> Value {
             format!("{ALBUM_INSTRUCTIONS} {intro}")
         }
         Instructions::TileHint => format!("{INSTRUCTIONS} {TILE_ORCHESTRATION_HINT}"),
+        Instructions::ChatTileHint => format!("{CHAT_TILE_INSTRUCTIONS} {TILE_ORCHESTRATION_HINT}"),
         // 이 역할에는 세션 · 작업안 · DB 도구가 없다. 해당 안내는 목록과 함께 제외한다.
         Instructions::Worker => WORKER_INSTRUCTIONS.to_string(),
         Instructions::SideChat => super::chat_read::INSTRUCTIONS.to_string(),
@@ -66,6 +69,24 @@ const ALBUM_READ_INSTRUCTIONS: &str = "\
 Local terminals are readable, SSH needs Read. For mode=screen use get_scrollback instead of command blocks. \
 Use list_db_connections for shared databases. Inspect schema before querying. Read-only queries use a separate connection and send rows to the model provider. \
 If headless is false ask the person to open a query tile. Only the person can change permissions or unlock the vault.";
+
+// Claude Code는 기본적으로 서버 안내의 첫 4096자만 읽는다. DB 안내와 뒤의 /swarm까지 이 안에 둔다.
+// Codex의 도구 검색 전에는 안내 첫 부분만 보이므로 도구를 고르는 법을 먼저 둔다.
+const CHAT_TILE_INSTRUCTIONS: &str = "\
+Aynx is read-and-plan-only. Look up only the tools you need by name. \
+Start with list_sessions (id for tools, code for people), get_scrollback for screen mode, list_db_connections for shared databases. \
+Only a person can start /swarm. This server cannot execute commands, approve, cancel, change permissions or read passwords. \
+Local terminals are always readable, never plan targets. SSH requires Read to inspect and Ask or higher to propose commands. \
+Screen mode has no command blocks. Draft with create_execution_plan or create_db_write_plan. State the summary and strongest effect. \
+Check get_auto_approval_policy before request_execution. The app runs approved plans immediately. \
+Only the user approves or sets auto-approval. \
+With auto-approval on, plans targeting only approveAll:true sessions or one aiLevel=all database bypass review and allow lists. \
+Otherwise automatic approval requires the entire command to be allowed and never covers SQL. Use wait_for_operation instead of polling. \
+After about 5 minutes explain pending status, expiresAt and automatic execution after approval, then end your turn. \
+Never silently retry expired requests. On return read get_operation and get_operation_results. Inspect schema first. \
+db_query (Read+) sends rows to the model provider. Limit results and count before proposing writes (Ask+, maxAffected required). \
+AI connections are separate. An open query tile can supply authentication even while locked. \
+Without a query tile, headless access is required. Passwords then need an unlocked vault. SQLite needs no password. Ask the user if blocked.";
 
 /// 조율 도구는 타일 목록에 없다(불러도 모르는 도구 — `orchestration::is_tool_for`).
 pub(super) const TILE_ORCHESTRATION_HINT: &str = "\
@@ -138,8 +159,25 @@ pub(super) fn tools_list_result_for(with_db: bool) -> Value {
     v
 }
 
-// 조정자 목록의 읽기 도구만 짧게 설명한다. 인자 · 권한 힌트는 원본 하나를 공유한다.
-fn shorten_read_descriptions(tools: &mut [Value]) {
+// 도구 검색 결과에는 서버 안내가 없을 수 있다. 채팅 타일은 권한과 결과 해석에 필요한 단서도 도구에 남긴다.
+fn chat_tile_read_detail(name: &str) -> &'static str {
+    match name {
+        "list_sessions" => "Local terminals cannot be plan targets. SSH plans require Ask or higher. With auto-approval on, plans targeting only approveAll:true sessions run immediately. mirror=server is live even when detached. For locating a session use brief=true.",
+        "list_commands" => "History is in memory only. For screenOnly use get_scrollback.",
+        "get_command" => "In-memory history ends with the session or eviction after 200 blocks.",
+        "compare_command_results" => "Groups are largest first. Screen sessions have no blocks.",
+        "list_db_connections" => "Schema exposes no rows. read enables db_query, approve enables write plans. Immediate approval needs auto-approval on. The command allow list never applies to SQL.",
+        "db_list_objects" => "objectsCapped indicates the 500-object limit.",
+        "db_get_definition" => "Check reconstructed and truncated (64 KiB).",
+        "db_query" => "No session changes or transaction control. One query at a time per connection. Large integers are strings and binary cells show size and a hex prefix.",
+        _ => "",
+    }
+}
+
+// 읽기 도구의 설명만 줄인다. 선택 인자는 tools_list_for에서 호출자별로 더한다.
+fn shorten_read_descriptions(tools: &mut [Value], caller: &crate::orchestration::Caller) {
+    use crate::orchestration::Caller;
+    let chat_tile = matches!(caller, Caller::ChatTile { .. });
     for tool in tools {
         let Some(name) = tool["name"].as_str() else { continue };
         let desc = match name {
@@ -158,7 +196,8 @@ fn shorten_read_descriptions(tools: &mut [Value]) {
             "db_query" => "Read-only SQL on a separate connection. Requires Read or higher. The rows you read are sent to your model provider. Filter or aggregate. SQL is audited. Scripts stop on error. EXPLAIN ANALYZE executes the query. Check truncated (256 KiB) and cellTruncated (1 KiB).",
             _ => continue,
         };
-        tool["description"] = json!(desc);
+        let detail = if chat_tile { chat_tile_read_detail(name) } else { "" };
+        tool["description"] = Value::String(if detail.is_empty() { desc.to_owned() } else { format!("{desc} {detail}") });
     }
 }
 
@@ -171,6 +210,15 @@ pub(super) fn tools_list_for(caller: &crate::orchestration::Caller, db: bool, or
         Caller::Tile { .. } | Caller::ChatTile { .. } => {
             let mut v = tools_list_result_for(db);
             if let Some(list) = v.get_mut("tools").and_then(Value::as_array_mut) {
+                if matches!(caller, Caller::ChatTile { .. }) {
+                    shorten_read_descriptions(list, caller);
+                    if let Some(tool) = list.iter_mut().find(|t| t["name"] == "list_sessions") {
+                        tool["inputSchema"]["properties"]["brief"] = json!({
+                            "type": "boolean",
+                            "description": "Use true for discovery. Omit for all metadata including last commands."
+                        });
+                    }
+                }
                 list.push(crate::mcp_requests::tool_schema());
             }
             v
@@ -181,7 +229,7 @@ pub(super) fn tools_list_for(caller: &crate::orchestration::Caller, db: bool, or
                 if matches!(caller, Caller::Producer { .. }) && !orchestration {
                     list.retain(|t| !t["name"].as_str().is_some_and(|n| super::rpc::PRODUCER_PLAN_TOOLS.contains(&n)));
                 }
-                shorten_read_descriptions(list);
+                shorten_read_descriptions(list, caller);
                 list.extend(crate::orchestration::tile_tool_schemas());
                 list.extend(crate::orchestration::coordinator_tool_schemas());
             }

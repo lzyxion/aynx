@@ -2198,6 +2198,7 @@
       cli={target.cli}
       view={ctxView}
       speed={outputSpeed}
+      usage={live?.lastUsage ?? null}
       last={live?.lastCompaction ?? null}
       source={live?.context?.source ?? ""}
       status={st?.status ?? "stopped"}

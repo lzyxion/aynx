@@ -7,6 +7,15 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value;
 
+/// 채팅 타일에서 끝난 턴의 모든 요청 합계. input에는 캐시 읽기와 쓰기도 들어 있다.
+/// 맥락 창 사용량(마지막 요청 크기)이나 출력 속도(충분히 긴 답만)와 별개다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub(crate) struct TurnUsage {
+    pub input: u64,
+    pub cached: u64,
+    pub output: u64,
+}
+
 /// 마지막 출력 속도의 스냅숏. 사건의 `t` 없이 같은 칸 이름으로 보낸다.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -195,6 +204,8 @@ pub(crate) enum Ev {
         turn: Option<String>,
         outcome: Outcome,
         message: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        usage: Option<TurnUsage>,
     },
     /// 채팅 타일 · 사이드 채팅의 출력 생성 속도. 첫 토큰 대기와 도구 · 권한 대기는 생성 시간에서 뺀다.
     TurnSpeed {

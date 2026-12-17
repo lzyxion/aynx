@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CONTEXT_HIGH, CONTEXT_WARN, contextView, formatTokens } from "./chat-tile-context";
+import { CONTEXT_HIGH, CONTEXT_WARN, contextView, formatTokens, turnUsageOf } from "./chat-tile-context";
+
+it("턴 사용량은 캐시 0과 누락을 구분하고 잘못된 합계를 숨긴다", () => {
+  const row = { input: 105, cached: 0, output: 3 };
+  expect(turnUsageOf(row)).toEqual(row);
+  expect(turnUsageOf(undefined)).toBeNull();
+  expect(turnUsageOf({ ...row, cached: 106 })).toBeNull();
+  expect(turnUsageOf({ ...row, output: -1 })).toBeNull();
+});
 
 describe("formatTokens", () => {
   it.each([

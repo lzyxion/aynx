@@ -3238,10 +3238,14 @@ fn no_legacy_app_dir_is_a_noop() {
 fn sessions_preferences_roundtrip_and_defaults_are_not_written() {
     let mut settings = crate::settings::AppSettings::default();
     settings.ai.mcp_sessions_enabled = Some(true);
-    settings.ai.mcp_sessions_agents = Some(vec!["codex".into(), "claude".into()]);
+    settings.ai.mcp_sessions_agents = Some(vec!["codex".into(), "claude".into(), "agy".into()]);
     settings.sanitize();
     let text = toml::to_string(&settings).unwrap();
     assert!(!text.contains("mcp_sessions_"));
+    // agy 만 끈 목록은 기본값으로 접히지 않는다
+    settings.ai.mcp_sessions_agents = Some(vec!["claude".into(), "codex".into()]);
+    settings.sanitize();
+    assert_eq!(settings.ai.mcp_sessions_agents, Some(vec!["claude".into(), "codex".into()]));
     settings.ai.mcp_sessions_enabled = Some(false);
     settings.ai.mcp_sessions_agents = Some(vec![]);
     let text = toml::to_string(&settings).unwrap();

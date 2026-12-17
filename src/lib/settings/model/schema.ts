@@ -155,7 +155,7 @@ export interface AiPrefs {
    */
   args?: Record<string, string> | null;
   mcp_servers?: AiMcpServer[] | null;
-  /** 생략은 켬 · Claude/Codex 둘 다 */
+  /** 생략하면 지원하는 에이전트 모두 켜짐(agy는 채팅 타일만) */
   mcp_sessions_enabled?: boolean | null;
   mcp_sessions_agents?: string[] | null;
   /** 모르는 id 도 버리지 않는다(`automation.bundles` 와 같은 보존 규칙) */

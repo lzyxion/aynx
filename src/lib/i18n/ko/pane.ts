@@ -687,6 +687,8 @@ export const pane = {
   "chatTile.speed.output": "출력 토큰",
   "chatTile.speed.ttftShort": "첫 토큰",
   "chatTile.speed.outputShort": "출력",
+  "chatTile.usage.input": "지난 턴 입력 토큰",
+  "chatTile.usage.details": "새 입력 {fresh} · 캐시 읽기 {cached} · 출력 {output}",
   "chatTile.speed.genShort": "생성",
   "chatTile.speed.metric": "{name} {value}",
   "chatTile.compact.running": "컨텍스트 압축 중",

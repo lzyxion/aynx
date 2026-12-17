@@ -141,7 +141,8 @@ pub(crate) fn dispatch_as(
                 },
                 Caller::Coordinator { .. } => Instructions::Album { plans: true },
                 Caller::Global => Instructions::Base,
-                Caller::Tile { .. } | Caller::ChatTile { .. } => Instructions::TileHint,
+                Caller::Tile { .. } => Instructions::TileHint,
+                Caller::ChatTile { .. } => Instructions::ChatTileHint,
             };
             RpcReply::Json(ok_response(&id, initialize_result_for(kind)))
         }
@@ -306,7 +307,13 @@ fn tools_call(
     let map = &*guard;
 
     let outcome: Result<Value, String> = match name {
-        Some("list_sessions") => Ok(list_sessions(map, &delegation)),
+        Some("list_sessions") => {
+            let mut sessions = list_sessions(map, &delegation);
+            if matches!(caller, Caller::ChatTile { .. }) && args.is_some_and(|a| a["brief"] == true) {
+                super::sessions::keep_discovery_fields(&mut sessions);
+            }
+            Ok(sessions)
+        }
         Some("get_last_command") => get_last_command(map, &delegation, args),
         Some("get_scrollback") => get_scrollback(map, &delegation, args),
         Some("list_commands") => list_commands(map, &delegation, args),

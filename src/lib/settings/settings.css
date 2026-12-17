@@ -719,6 +719,19 @@
   width: 40px;
 }
 
+.settings-view .mcp-agents {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.settings-view .mcp-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--line);
+}
+
 /* 스위치 없는 목록도 꺾쇠 열을 맞추려 자리를 비워 둔다 — 눌림은 덮개가 받게 비켜 선다 */
 .settings-view .slist-switch.empty {
   pointer-events: none;

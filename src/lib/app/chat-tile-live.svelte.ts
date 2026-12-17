@@ -37,7 +37,7 @@ import {
   type GoalAction,
   type ReviewTargetWire,
 } from "$lib/chat-tile/chat-tile-api";
-import { COMPACT_WAIT_MS } from "$lib/chat-tile/chat-tile-context";
+import { COMPACT_WAIT_MS, turnUsageOf } from "$lib/chat-tile/chat-tile-context";
 import { speedOf } from "$lib/chat-tile/chat-tile-speed";
 import { reviewTargetError, reviewWireOf } from "$lib/chat-tile/chat-tile-review";
 import { claudeGoalSet, goalBudgetOk, goalObjectiveError, goalViewOf } from "$lib/chat-tile/chat-tile-goal";
@@ -214,6 +214,7 @@ export interface ChatTileLive {
   commands: ChatTileCommands | null;
   context: ChatTileContext | null;
   speed: ChatTileSpeed | null;
+  lastUsage: ReturnType<typeof turnUsageOf>;
   lastCompaction: ChatTileCompaction | null;
   /** 이 창이 본 압축 끝 줄 — 꼬리가 걷힌 뒤에도 타일이 떠 있는 동안 기록 쪽에 남긴다(메모리뿐 · 기록에서 짓지 않는다) */
   compactions: CompactTrace[];
@@ -562,6 +563,7 @@ function blank(tg: ChatTileTarget, prev: ChatTileLive | null): ChatTileLive {
     commands: prev?.commands ?? cachedCommands(tg.cli, tg.cwd),
     context: prev?.context ?? null,
     speed: prev?.speed ?? null,
+    lastUsage: prev?.lastUsage ?? null,
     lastCompaction: prev?.lastCompaction ?? null,
     compactions: prev?.compactions ?? [],
     compactBusy: prev?.compactBusy ?? false,
@@ -737,6 +739,7 @@ function adopt(chat: string, snap: ChatTileSnapshot, subGen: number | null): voi
     commands: snap.commands ? commandsOf(snap.commands) : cachedCommands(snap.cli, tg.cwd),
     context: snap.context ?? null,
     speed: speedOf(snap.speed),
+    lastUsage: turnUsageOf(snap.lastUsage),
     lastCompaction: snap.lastCompaction ?? null,
     compactBusy: base.compactBusy && snap.status !== "running",
     rewindCaps: snap.rewind === undefined ? base.rewindCaps : snap.rewind,
@@ -1085,6 +1088,7 @@ function apply(chat: string, e: ChatTileEvent): void {
     l.compactions = measureCompactTrace(l.compactions, ev.used, ev.source);
   }
   if (ev.t === "turnSpeed") l.speed = speedOf(ev);
+  if (ev.t === "turnEnded") l.lastUsage = turnUsageOf(ev.usage);
   // 새 턴에도 지우지 않는다 — 새 턴의 첫 속도 사건까지 지난 값을 둬 계기의 속도 칸이 빠졌다 붙지 않게 한다(턴 끝 없이 끝난 값은 끝난 값으로)
   if ((ev.t === "exited" || ev.t === "turnEnded" || ev.t === "turnStarted") && l.speed?.live) l.speed = { ...l.speed, live: false, paused: false };
   if (ev.t === "compaction" && ev.phase === "done") {

@@ -347,12 +347,12 @@ describe("외부 MCP 대상 에이전트", () => {
 });
 
 describe("세션 MCP 다음 실행 설정", () => {
-  it("기본값은 생략하고 꺼짐·빈 대상·한 대상은 왕복한다", () => {
-    const defaults = normalizeSettings({ ai: { mcp_sessions_enabled: true, mcp_sessions_agents: ["codex", "claude"] } });
+  it("기본값은 생략하고 꺼짐·빈 대상·일부 대상은 왕복한다", () => {
+    const defaults = normalizeSettings({ ai: { mcp_sessions_enabled: true, mcp_sessions_agents: ["codex", "claude", "agy"] } });
     expect(toPayload(defaults).ai).toEqual({});
     expect(sameSettings(defaults, emptySettings())).toBe(true);
-    // agy 는 세션 서버 대상이 아니다 — 셋을 적어도 "모두"로 접지 않는다
-    for (const agents of [[], ["claude"], ["codex"], ["unknown"], ["claude", "codex", "agy"]]) {
+    // agy 를 뺀 목록(["claude", "codex"])도 명시 목록으로 보존한다
+    for (const agents of [[], ["claude"], ["codex"], ["agy"], ["claude", "codex"], ["unknown"]]) {
       const s = normalizeSettings({ ai: { mcp_sessions_enabled: false, mcp_sessions_agents: agents } });
       expect(toPayload(s).ai).toEqual({ mcp_sessions_enabled: false, mcp_sessions_agents: agents });
       expect(sameSettings(s, normalizeSettings(toPayload(s)))).toBe(true);

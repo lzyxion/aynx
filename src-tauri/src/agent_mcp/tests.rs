@@ -793,6 +793,24 @@ fn tile_autorun_has_no_coordination_preallow() {
     }
 }
 
+#[test]
+fn retired_chat_tile_setting_preserves_server_and_agent_selection() {
+    let settings: crate::settings::AppSettings = toml::from_str(r#"
+[[ai.mcp_servers]]
+name = "play"
+enabled = true
+transport = "stdio"
+command = "npx"
+agents = ["claude"]
+skip_chat_tiles = true
+"#).unwrap();
+    let servers = &settings.ai.mcp_servers;
+    assert_eq!(servers.len(), 1);
+    assert_eq!(chat_tile_selected(servers, "claude", None), *servers);
+    assert!(chat_tile_selected(servers, "codex", None).is_empty());
+    assert!(!toml::to_string(&settings).unwrap().contains("skip_chat_tiles"));
+}
+
 /// 시험 `chat_tile_selected_follows_ai_tile` — 채팅 타일의 외부 서버 고르기는 AI 타일(`enabled(servers_for_project(..))`)과 같다.
 #[test]
 fn chat_tile_selected_follows_ai_tile() {

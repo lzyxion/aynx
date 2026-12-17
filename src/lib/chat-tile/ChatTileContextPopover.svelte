@@ -11,7 +11,7 @@
   import type { McpSummary } from "$lib/chat-tile/chat-tile-mcp";
   import type { SpeedView } from "$lib/chat-tile/chat-tile-speed";
   import ChatTileTelemetryReadout from "$lib/chat-tile/ChatTileTelemetryReadout.svelte";
-  import type { SideChatStatus } from "$lib/side-chat-api";
+  import type { SideChatStatus, TurnUsageWire } from "$lib/side-chat-api";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { ChatTileCli } from "$lib/session/spec";
 
@@ -19,6 +19,7 @@
     cli,
     view,
     speed = null,
+    usage = null,
     last,
     source,
     status,
@@ -33,6 +34,7 @@
     cli: ChatTileCli;
     view: ContextView | null;
     speed?: SpeedView | null;
+    usage?: TurnUsageWire | null;
     last: ChatTileCompaction | null;
     source: string;
     status: SideChatStatus;
@@ -164,7 +166,7 @@
   onkeydown={onKey}
   data-chat-tile-context-popover={cli}
 >
-  <ChatTileTelemetryReadout {view} {speed} {source} {last} />
+  <ChatTileTelemetryReadout {view} {speed} {usage} {source} {last} />
   {#if view && mcp && onmcp}
     <button type="button" class="ctp-mcp" data-chat-tile-context-mcp onclick={onmcp}>
       <span class="ctp-kv"

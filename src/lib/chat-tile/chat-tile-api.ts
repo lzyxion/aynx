@@ -15,6 +15,7 @@ import {
   type TaskViewWire,
   type TierView,
   type TurnSpeedWire,
+  type TurnUsageWire,
 } from "$lib/side-chat-api";
 import type { ChatTileCli, ChatTileHost } from "$lib/session/spec";
 import type { SshGateCreds } from "$lib/session/ssh-gates";
@@ -53,6 +54,7 @@ export interface ChatTileSnapshot {
   commands?: ChatTileCommands | null;
   context?: ChatTileContext | null;
   speed?: ChatTileSpeed | null;
+  lastUsage?: TurnUsageWire | null;
   lastCompaction?: ChatTileCompaction | null;
   /** 한 번도 알리지 않았으면 `null` · 옛 서버는 칸이 없다 */
   rewind?: ChatTileRewindCaps | null;

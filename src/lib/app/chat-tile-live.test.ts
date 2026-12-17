@@ -504,6 +504,22 @@ describe("보내기", () => {
   });
 });
 
+it("짧은 턴도 마지막 입력·캐시 합계를 복구하고 누락된 다음 턴에는 이전 값을 지운다", async () => {
+  server();
+  const usage = { input: 5200, cached: 5100, output: 2 };
+  snapExtra = { lastUsage: usage };
+  const tg = target();
+  observe(tg);
+  await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.lastUsage).toEqual(usage));
+  const next = { ...usage, input: 5300 };
+  emit(subs[0], tg.chat, { t: "turnStarted", turn: "t1" });
+  emit(subs[0], tg.chat, { t: "turnEnded", turn: "t1", outcome: "ok", message: null, usage: next });
+  expect(chatTileLiveOf(tg.chat)?.lastUsage).toEqual(next);
+  emit(subs[0], tg.chat, { t: "turnStarted", turn: "t2" });
+  emit(subs[0], tg.chat, { t: "turnEnded", turn: "t2", outcome: "ok", message: null });
+  expect(chatTileLiveOf(tg.chat)?.lastUsage).toBeNull();
+});
+
 it("속도 스냅숏과 실시간 사건을 대화 꼬리와 별도로 반영한다", async () => {
   server();
   const speed = { tokS: 54, tokens: 27, genMs: 500, ttftMs: 800, samples: [54], live: true, paused: false, exact: false };

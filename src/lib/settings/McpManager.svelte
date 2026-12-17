@@ -1,7 +1,8 @@
 <script lang="ts">
   import { mcpStatus, agentArgsTargets, type AgentArgsTarget, type McpStatus } from "$lib/context";
   import { settings, setMcpSessionsEnabled, setMcpSessionsAgent } from "$lib/settings.svelte.js";
-  import { anyFormMcpCapable, terminalMcpCapable } from "$lib/session";
+  import { anyFormMcpCapable } from "$lib/session";
+  import { DEFAULT_AGENTS } from "$lib/settings/model/mcp-server-form";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
   import Toggle from "$lib/Toggle.svelte";
@@ -10,13 +11,11 @@
   import McpSessionsView from "./McpSessionsView.svelte";
 
   let { active = false, onloaded }: { active?: boolean; onloaded?: () => void } = $props();
-  /** 세션 서버 칩 — 터미널 모양이 MCP 를 싣는 CLI 만(agy 채팅 타일은 전역 스위치만 따른다) */
-  let sessionTargets = $state<AgentArgsTarget[]>([]);
-  /** 외부 서버 칩 — 어느 모양으로든 싣는 CLI(agy 는 채팅 모양만) */
-  let externalTargets = $state<AgentArgsTarget[]>([]);
+  /** 세션 · 외부 MCP 대상 칩 — 어느 모양으로든 싣는 CLI(agy 는 채팅 모양만) */
+  let mcpTargets = $state<AgentArgsTarget[]>([]);
   let mcp = $state<McpStatus | null>(null);
   const enabled = $derived(settings.current.ai.mcp_sessions_enabled ?? true);
-  const agents = $derived(settings.current.ai.mcp_sessions_agents ?? ["claude", "codex"]);
+  const agents = $derived(settings.current.ai.mcp_sessions_agents ?? DEFAULT_AGENTS);
   let external = $state<ReturnType<typeof ExternalMcpServers> | undefined>();
 
   const SUB_VIEW_ANCHORS = new Set(["ai-mcp-sessions-info", "ai-mcp-sessions-targets", "ai-mcp-sessions-tools", "ai-mcp-sessions-calls"]);
@@ -26,8 +25,7 @@
   }
   async function loadMcp() {
     const rows = await agentArgsTargets();
-    sessionTargets = rows.filter(terminalMcpCapable);
-    externalTargets = rows.filter(anyFormMcpCapable);
+    mcpTargets = rows.filter(anyFormMcpCapable);
     mcp = await mcpStatus();
     onloaded?.();
   }
@@ -36,7 +34,7 @@
   });
 </script>
 
-<ExternalMcpServers bind:this={external} targets={externalTargets} {active}>
+<ExternalMcpServers bind:this={external} targets={mcpTargets} {active}>
   {#snippet pinned(open: () => void)}
     <div class="slist-row mcp-row" id="ai-mcp-sessions" class:off={!enabled}>
       <button type="button" id="ai-mcp-sessions-toggle" class="slist-open sessions-open"
@@ -53,31 +51,28 @@
       </button>
       <span class="slist-trail">
         <span class="mcp-agents">
-          {#each sessionTargets as target (target.id)}
+          {#each mcpTargets as target (target.id)}
             {@const pressed = agents.includes(target.id)}
             <AgentChip agent={target} {pressed}
               title={t(pressed ? "settings.ai.external.agent_on" : "settings.ai.external.agent_off", { name: mcp?.name || t("settings.ai.sessions.label"), agent: target.display })}
               onclick={() => setMcpSessionsAgent(target.id, !pressed)} />
           {/each}
+          <span class="mcp-divider" aria-hidden="true"></span>
+          <AgentChip agent={{ id: "side-chat", display: t("settings.ai.external.side_chat") }} pressed fixed
+            title={t("settings.ai.sessions.side_fixed_tip")}>
+            {#snippet icon()}<UiIcon name="chat" size={14} />{/snippet}
+          </AgentChip>
         </span>
         <span class="slist-switch">
           <Toggle checked={enabled} onchange={setMcpSessionsEnabled}
-            label={t("settings.ai.external.enabled_aria", { name: mcp?.name || t("settings.ai.sessions.label") })}
-            title={t("settings.ai.external.enabled_note")} />
+            label={t("settings.ai.sessions.tiles_aria", { name: mcp?.name || t("settings.ai.sessions.label") })}
+            title={t("settings.ai.sessions.tiles_tip")} />
         </span>
         <span class="slist-chev" aria-hidden="true"><UiIcon name="chevron" size={16} /></span>
       </span>
     </div>
   {/snippet}
   {#snippet pinnedView(back: () => void)}
-    <McpSessionsView {mcp} targets={sessionTargets} onback={back} />
+    <McpSessionsView {mcp} targets={mcpTargets} onback={back} />
   {/snippet}
 </ExternalMcpServers>
-
-<style>
-  .mcp-agents {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-</style>

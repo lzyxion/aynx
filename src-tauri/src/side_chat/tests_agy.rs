@@ -239,7 +239,7 @@ fn agy_turn_opens_on_send_and_ends_on_the_prompt_answer() {
     let text: String = out.evs.iter().filter_map(|e| if let Ev::TextDelta { text, .. } = e { Some(text.as_str()) } else { None }).collect();
     assert_eq!(text, "PONG-7341");
     assert!(out.evs.contains(&Ev::ContextUsage { used: 9938, window: Some(1048576), source: "tokenUsage" }));
-    assert_eq!(out.evs.last(), Some(&Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: None }));
+    assert_eq!(out.evs.last(), Some(&Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Ok, message: None }));
     assert!(out.stdin.is_empty());
     assert_eq!(a.steer(), Steer::Idle);
     assert_eq!(a.dropped(), Dropped::default(), "제목 · 명령 목록은 모르는 줄이 아니다");
@@ -432,7 +432,7 @@ fn agy_interrupt_cancels_and_answers_waiting_cards() {
     assert_eq!(j(&s.stdin[1]), json!({"jsonrpc": "2.0", "id": "jetski-acp-front:2", "result": {"outcome": {"outcome": "cancelled"}}}));
     assert_eq!(s.evs, vec![Ev::PermissionResolved { request_id: "jetski-acp-front:2".into(), decision: None, by: ResolvedBy::Cli }]);
     let out = replay(&mut a, CANCEL, id, |_, _| unreachable!());
-    assert_eq!(out.evs.last(), Some(&Ev::TurnEnded { turn: None, outcome: Outcome::Interrupted, message: None }));
+    assert_eq!(out.evs.last(), Some(&Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Interrupted, message: None }));
     assert_eq!(a.steer(), Steer::Idle);
     // 프로세스가 끝나면 남은 카드는 닫힘
     send(&mut a, "again");
@@ -997,7 +997,7 @@ fn agy_compact_sends_slash_compact_and_reports_lifecycle() {
         vec![
             Ev::Compaction { phase: CompactPhase::Done, trigger: Some("manual".into()), pre_tokens: Some(9938), post_tokens: None },
             Ev::ContextUsage { used: 9938, window: Some(1048576), source: "preCompact" },
-            Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: None },
+            Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Ok, message: None },
         ]
     );
     // 압축 뒤 다음 턴에서 같은 수여도 다시 낸다
@@ -1012,7 +1012,7 @@ fn agy_compact_sends_slash_compact_and_reports_lifecycle() {
         stop.evs,
         vec![
             Ev::Notice { code: "compact-canceled", detail: None },
-            Ev::TurnEnded { turn: None, outcome: Outcome::Interrupted, message: None },
+            Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Interrupted, message: None },
         ]
     );
 
@@ -1024,7 +1024,7 @@ fn agy_compact_sends_slash_compact_and_reports_lifecycle() {
         err.evs,
         vec![
             Ev::Notice { code: "compact-failed", detail: Some("boom".into()) },
-            Ev::TurnEnded { turn: None, outcome: Outcome::Error, message: Some("boom".into()) },
+            Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Error, message: Some("boom".into()) },
         ]
     );
 }

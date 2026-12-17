@@ -97,7 +97,7 @@ use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
 use crate::side_chat::event::{
     model_ok, PermKind, review_target, rewind_scope, slash_name_ok, task_id_ok, tier_ok, uuid_ok, word_ok, BgTask, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase,
-    SlashCommand, Steer, TaskView, TileAnswer, Tier, TurnSpeedView, GOAL_BUDGETS, OBJECTIVE_CHARS,
+    SlashCommand, Steer, TaskView, TileAnswer, Tier, TurnSpeedView, TurnUsage, GOAL_BUDGETS, OBJECTIVE_CHARS,
 };
 use crate::side_chat::{store, Cli, Decision, Ev};
 
@@ -277,6 +277,7 @@ pub(super) struct State {
     commands: Option<CommandsSeen>,
     context: Option<ContextSeen>,
     speed: Option<TurnSpeedView>,
+    last_usage: Option<TurnUsage>,
     last_compaction: Option<CompactSeen>,
     /// 마지막 `Ev::RewindCaps` — 띄운 뒤에도 지우지 않는다.
     rewind_caps: Option<RewindCaps>,
@@ -780,7 +781,10 @@ impl chat_proc::Host for ChatTile {
             Ev::Commands { commands, terminal } => st.commands = Some(CommandsSeen { commands: commands.clone(), terminal: terminal.clone() }),
             Ev::ContextUsage { used, window, source } => st.context = Some(ContextSeen { used: *used, window: *window, source }),
             Ev::TurnSpeed { .. } => st.speed = TurnSpeedView::from_event(ev),
-            Ev::TurnEnded { .. } => st.speed.iter_mut().for_each(TurnSpeedView::finish),
+            Ev::TurnEnded { usage, .. } => {
+                st.last_usage = *usage;
+                st.speed.iter_mut().for_each(TurnSpeedView::finish);
+            }
             Ev::Compaction { phase: CompactPhase::Done, trigger, pre_tokens, post_tokens } => {
                 st.last_compaction = Some(CompactSeen { trigger: trigger.clone(), pre_tokens: *pre_tokens, post_tokens: *post_tokens })
             }
@@ -1450,6 +1454,9 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         // 판 57 — 원격 항목의 호스트 별칭 · 길의 생사(`null` = 이 PC) · 판 58 — 끊김(`detached`)
         "remote": st.remote.as_ref().map(remote::Side::view),
     });
+    if let Some(usage) = &st.last_usage {
+        snap["lastUsage"] = json!(usage);
+    }
     if let Some(speed) = &st.speed {
         snap["speed"] = json!(speed);
     }
@@ -1778,6 +1785,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             commands: None,
                             context: None,
                             speed: None,
+                            last_usage: None,
                             last_compaction: None,
                             rewind_caps: None,
                             rewinding: None,

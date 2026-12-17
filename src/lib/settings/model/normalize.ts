@@ -264,7 +264,7 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     sameStringMap(a.ai.args, b.ai.args) &&
     sameMcpServers(a.ai.mcp_servers, b.ai.mcp_servers) &&
     (a.ai.mcp_sessions_enabled ?? true) === (b.ai.mcp_sessions_enabled ?? true) &&
-    sameStringList(normalizeMcpSessionsAgents(a.ai.mcp_sessions_agents) ?? ["claude", "codex"], normalizeMcpSessionsAgents(b.ai.mcp_sessions_agents) ?? ["claude", "codex"]) &&
+    sameStringList(normalizeMcpSessionsAgents(a.ai.mcp_sessions_agents) ?? DEFAULT_AGENTS, normalizeMcpSessionsAgents(b.ai.mcp_sessions_agents) ?? DEFAULT_AGENTS) &&
     sameStringList(a.ai.disabled_agents ?? [], b.ai.disabled_agents ?? []) &&
     (a.ai.chat_tile !== false) === (b.ai.chat_tile !== false) &&
     (a.ai.fold_tools !== false) === (b.ai.fold_tools !== false) &&
@@ -686,9 +686,11 @@ function sameMcpServers(a: AiMcpServer[] | null | undefined, b: AiMcpServer[] | 
   });
 }
 
-/** 둘 다 대상인 기본값은 생략하고, 명시한 빈 목록 · 모르는 id 는 뜻을 유지한다 */
+/** 모두 대상인 기본값은 생략하고, 명시한 빈 목록 · 모르는 id 는 뜻을 유지한다 */
 export function normalizeMcpSessionsAgents(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw) || !raw.every((value) => typeof value === "string")) return undefined;
   const agents = [...new Set<string>(raw)];
-  return agents.length === 2 && agents.includes("claude") && agents.includes("codex") ? undefined : agents;
+  return agents.length === DEFAULT_AGENTS.length && DEFAULT_AGENTS.every((id) => agents.includes(id))
+    ? undefined
+    : agents;
 }

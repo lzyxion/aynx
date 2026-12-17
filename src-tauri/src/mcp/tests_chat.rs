@@ -1,4 +1,4 @@
-//! 사이드 채팅 v2 5단계 시험 — 호출자 `Caller::SideChat`(`crate::chat_token`)의 목록 · 안내 · 판정(`chat_read`).
+//! 채팅 호출자별 MCP 도구 목록 · 안내 · 권한 판정.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -124,13 +124,52 @@ fn board_tools_require_album_roles_even_when_called_by_name() {
 #[test]
 fn coordinator_shortens_only_read_descriptions_and_preserves_db_disclosure() {
     let caller = Caller::Producer { chat: "pc-short".into(), proc: crate::server::chat_proc::ProcId::next() };
+    check_read_descriptions(&caller);
+}
+
+#[test]
+fn chat_tile_instructions_fit_with_plan_db_and_swarm_guidance() {
+    let init = schema::initialize_result_for(schema::Instructions::ChatTileHint);
+    let text = init["instructions"].as_str().unwrap();
+    assert!(text.chars().count() <= 4096, "Claude Code would truncate the server instructions");
+    let preview: String = text.chars().take(250).collect();
+    for tool in ["list_sessions", "get_scrollback", "list_db_connections"] {
+        assert!(preview.contains(tool), "missing {tool} in the tool search preview");
+    }
+    for required in [
+        "read-and-plan-only", "never plan targets", "get_scrollback", "get_auto_approval_policy",
+        "approveAll:true", "aiLevel=all", "wait_for_operation", "expiresAt", "maxAffected",
+        "rows to the model provider", "query tile", "headless", "SQLite needs no password", "/swarm <goal>",
+    ] {
+        assert!(text.contains(required), "missing {required}");
+    }
+}
+
+#[test]
+fn chat_tile_shortens_read_descriptions_and_keeps_registration() {
+    let chat = Caller::ChatTile { chat: "ct-short".into(), proc: crate::server::chat_proc::ProcId::next() };
+    check_read_descriptions(&chat);
+    let list = schema::tools_list_for(&chat, true, false);
+    let tools = list["tools"].as_array().unwrap();
+    let description = |name: &str| tools.iter().find(|t| t["name"] == name).unwrap()["description"].as_str().unwrap();
+    assert!(description("list_sessions").contains("approveAll:true"));
+    assert!(description("list_db_connections").contains("auto-approval on"));
+    assert!(description("db_query").contains("audited"));
+    assert_eq!(tools.last(), Some(&crate::mcp_requests::tool_schema()));
+}
+
+fn check_read_descriptions(caller: &Caller) {
     let global = schema::tools_list_result_for(true);
-    let mut reduced = schema::tools_list_for(&caller, true, true);
+    let mut reduced = schema::tools_list_for(caller, true, true);
     let short = reduced["tools"].as_array_mut().unwrap();
     let mut sizes = (0, 0);
     let mut count = 0;
     for original in global["tools"].as_array().unwrap() {
         let tool = short.iter_mut().find(|t| t["name"] == original["name"]).unwrap();
+        if matches!(caller, Caller::ChatTile { .. }) && tool["name"] == "list_sessions" {
+            let arg = tool["inputSchema"]["properties"].as_object_mut().unwrap().remove("brief").unwrap();
+            assert_eq!(arg["type"], "boolean");
+        }
         if tool["description"] != original["description"] {
             let name = tool["name"].as_str().unwrap();
             assert!(crate::chat_token::READ_TOOLS.contains(&name)
@@ -414,17 +453,53 @@ fn side_chat_reads_each_linked_session_on_its_own() {
     crate::chat_token::forget(chat);
 }
 
-/// 시험 `chat_tile_cannot_coordinate` — 채팅 타일 토큰의 목록 · 안내 · 조율 판정은 `Caller::Tile` 과 같다(자리가 되지 못한다).
+#[test]
+fn brief_sessions_is_opt_in_and_preserves_visibility_and_safety_fields() {
+    let tile = Caller::Tile { stream: "tile-x".into() };
+    let chat = Caller::ChatTile { chat: "ct-x".into(), proc: crate::server::chat_proc::ProcId::next() };
+    let sessions = mirror();
+    let list = |who: &Caller, args: Value| {
+        let reply = rpc(who, sessions.clone(), json!({
+            "jsonrpc":"2.0", "id":2, "method":"tools/call",
+            "params":{"name":"list_sessions", "arguments":args}
+        }));
+        let result = &reply["result"];
+        assert_ne!(result["isError"], true, "{result}");
+        serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let full = list(&chat, json!({}));
+    assert_eq!(list(&chat, json!({"brief":false})), full);
+    assert_eq!(list(&tile, json!({"brief":true})), full);
+    let brief = list(&chat, json!({"brief":true}));
+    assert_eq!(brief.as_array().unwrap().len(), 1);
+    assert_eq!(brief[0]["id"], "sc-a");
+    for field in ["id", "code", "label", "kind", "mode", "connected", "stale", "approveAll", "running"] {
+        assert_eq!(brief[0].get(field).unwrap(), &full[0][field]);
+    }
+    assert!(brief[0].get("lastCommand").is_none() && full[0].get("lastCommand").is_some());
+    assert!(brief.to_string().len() < full.to_string().len() / 2);
+}
+
+/// 채팅 타일은 터미널 타일과 안내, 읽기 설명, 세션 목록의 선택 인자만 다르다. 어느 쪽도 조율할 수 없다.
 #[test]
 fn chat_tile_cannot_coordinate() {
     let tile = Caller::Tile { stream: "tile-x".into() };
     let chat = Caller::ChatTile { chat: "ct-x".into(), proc: crate::server::chat_proc::ProcId::next() };
-    for method in ["tools/list", "initialize"] {
-        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": {} });
-        assert_eq!(rpc(&chat, mirror(), body.clone())["result"], rpc(&tile, mirror(), body)["result"], "{method}");
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} });
+    let terminal = rpc(&tile, mirror(), body.clone());
+    let mut listed = rpc(&chat, mirror(), body);
+    let original = terminal["result"]["tools"].as_array().unwrap();
+    for (tool, source) in listed["result"]["tools"].as_array_mut().unwrap().iter_mut().zip(original) {
+        if tool["name"] == "list_sessions" {
+            tool["inputSchema"]["properties"].as_object_mut().unwrap().remove("brief").unwrap();
+        }
+        if crate::chat_token::READ_TOOLS.contains(&tool["name"].as_str().unwrap()) {
+            tool["description"] = source["description"].clone();
+        }
     }
+    assert_eq!(listed["result"], terminal["result"]);
     let init = rpc(&chat, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
-    assert_eq!(init["result"], super::schema::initialize_result_for(super::schema::Instructions::TileHint));
+    assert_eq!(init["result"], schema::initialize_result_for(schema::Instructions::ChatTileHint));
     let tools: Vec<&str> = crate::orchestration::preallowed_tools()
         .chain(crate::orchestration::COORDINATOR_TOOLS.iter().copied())
         .chain(crate::orchestration::TILE_TOOLS.iter().copied())

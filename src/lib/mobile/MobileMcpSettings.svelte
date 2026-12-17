@@ -6,11 +6,12 @@
   import { onMount } from "svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { agentArgsTargets, mcpStatus, type AgentArgsTarget } from "$lib/context";
-  import { anyFormMcpCapable, terminalMcpCapable } from "$lib/session";
+  import { anyFormMcpCapable } from "$lib/session";
   import { settings } from "$lib/settings.svelte.js";
   import { DEFAULT_AGENTS, sortForDisplay } from "$lib/settings/model/mcp-server-form";
   import { projects } from "$lib/app/project-list.svelte.js";
   import StatusChip from "$lib/settings/StatusChip.svelte";
+  import UiIcon from "$lib/UiIcon.svelte";
   import { mcpGroups, type McpViewRow } from "$lib/mobile/settings-view";
   import "$lib/mobile/mobile-settings.css";
 
@@ -23,10 +24,10 @@
   }
 
   const sessionRow = $derived.by((): McpViewRow => {
-    const picked = settings.current.ai.mcp_sessions_agents ?? ["claude", "codex"];
+    const picked = settings.current.ai.mcp_sessions_agents ?? DEFAULT_AGENTS;
     return {
       name: serverName || t("settings.ai.sessions.label"),
-      agents: targets.filter(terminalMcpCapable).filter((tg) => picked.includes(tg.id)).map((tg) => tg.display),
+      agents: targets.filter(anyFormMcpCapable).filter((tg) => picked.includes(tg.id)).map((tg) => tg.display),
       enabled: settings.current.ai.mcp_sessions_enabled ?? true,
     };
   });
@@ -55,12 +56,19 @@
 {#snippet rows(list: McpViewRow[])}
   <div class="panel">
     {#each list as r, i (i)}
+      {@const session = r === sessionRow}
       <div class="row" data-mcp-row={r.name}>
         <span class="row-text">
           <span class="row-name">{r.name}</span>
           <span class="row-sub">{r.agents.length > 0 ? r.agents.join(" · ") : t("app.mobile.settings.mcpNoAgents")}</span>
+          {#if session}
+            <span class="row-sub side-fixed"><UiIcon name="chat" size={14} />{t("settings.ai.sessions.side_fixed")}</span>
+          {/if}
         </span>
-        <StatusChip tone={r.enabled ? "ok" : "off"}>{r.enabled ? t("app.mobile.settings.on") : t("app.mobile.settings.off")}</StatusChip>
+        <StatusChip tone={r.enabled ? "ok" : "off"}>
+          {#if session}{t(r.enabled ? "settings.ai.sessions.tiles_on" : "settings.ai.sessions.tiles_off")}
+          {:else}{t(r.enabled ? "app.mobile.settings.on" : "app.mobile.settings.off")}{/if}
+        </StatusChip>
       </div>
     {/each}
   </div>
@@ -75,3 +83,11 @@
     {@render rows(g.rows)}
   {/each}
 </div>
+
+<style>
+  .side-fixed {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+</style>

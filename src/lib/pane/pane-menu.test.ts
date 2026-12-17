@@ -1119,6 +1119,7 @@ describe("terminalMenuItems — 사이드 채팅에 묻기(사이드 채팅 v2 5
     expect(g?.children.map((c) => c.action)).toEqual(["ask-ai", "ask-side-chat", "save-snippet"]);
     expect(termItem("ssh", "ask-side-chat", withBlock)?.label).toBe("사이드 채팅에 묻기");
     expect(termItem("local", "ask-side-chat", withBlock)?.title).toContain("블록");
+    expect(termItem("local", "ask-side-chat", withBlock)?.icon).toBe("chat");
   });
 
   it("고른 글자가 있으면 선택에 하는 일이라 묶음 밖의 펼친 줄 — 편집 묶음 바로 아래 · 블록 묶음 위", () => {
@@ -1131,6 +1132,7 @@ describe("terminalMenuItems — 사이드 채팅에 묻기(사이드 채팅 v2 5
       .find((x) => x.flyout === "block");
     expect(g?.children.map((c) => c.action)).toEqual(["ask-ai", "save-snippet"]);
     expect(termItem("local", "ask-side-chat", withSel)?.title).toContain("고른 글자");
+    expect(termItem("local", "ask-side-chat", withSel)?.icon).toBe("chat");
     // 고른 글자만 있어도(블록 없음 · tmux 간이 모드) 선다 — 말풍선이 글자를 말한다
     const sel: TermMenuCtx = { ...bare, hasSelection: true, sideChat: true, screenOnly: true };
     expect(termActions("ssh", sel)).toContain("ask-side-chat");

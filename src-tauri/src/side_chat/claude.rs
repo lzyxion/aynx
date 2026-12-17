@@ -568,6 +568,15 @@ fn usage_sum(u: &Value) -> u64 {
     ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].iter().map(|k| u[*k].as_u64().unwrap_or(0)).sum()
 }
 
+// result.usage는 턴 전체다. assistant 줄과 더하면 도구를 부른 턴이 중복된다.
+fn result_usage(u: &Value) -> Option<super::event::TurnUsage> {
+    let cached = u["cache_read_input_tokens"].as_u64()?;
+    let created = u["cache_creation_input_tokens"].as_u64()?;
+    let input = u["input_tokens"].as_u64()?.checked_add(created)?.checked_add(cached)?;
+    let output = u["output_tokens"].as_u64()?;
+    (input > 0 || output > 0).then_some(super::event::TurnUsage { input, cached, output })
+}
+
 /// `initialize` 답의 `commands[]` — 칸이 없으면(옛 CLI) `None`.
 fn initialize_commands(body: &Value) -> Option<Vec<SlashCommand>> {
     let mut out: Vec<SlashCommand> = Vec::new();
@@ -1659,6 +1668,7 @@ impl Adapter for Claude {
                         .unwrap_or_else(|| one_line(v["subtype"].as_str().unwrap_or("error")))
                 });
                 let mut evs = if self.tile { self.resolve_turn() } else { self.resolve_all(ResolvedBy::Cli) };
+                let usage = if self.tile && !self.compact_op { result_usage(&v["usage"]) } else { None };
                 if self.tile {
                     self.settle_auto(&v);
                 }
@@ -1681,7 +1691,7 @@ impl Adapter for Claude {
                     self.compact_failed = false;
                     evs.extend(self.speed.on_turn_end_now());
                 }
-                evs.push(Ev::TurnEnded { turn: None, outcome, message });
+                evs.push(Ev::TurnEnded { turn: None, outcome, message, usage });
                 Step { evs, stdin: Vec::new() }
             }
             // `command_lifecycle` 은 `uuid` 를 실은 사람 줄의 장부 줄이다 — 읽힘은 재생 줄로만 안다
@@ -2005,6 +2015,17 @@ pub(crate) fn answered_request(line: &str) -> Option<(String, Decision)> {
 mod speed_tests {
     use super::*;
     use crate::side_chat::tests::copts;
+
+    #[test]
+    fn tile_usage_includes_cache_creation_even_for_short_answers() {
+        let opts = copts(Mode::Fresh, "11111111-2222-4333-8444-000000000001");
+        let mut a = Claude::new(&opts).with_meters();
+        a.tile = true;
+        a.on_line(r#"{"type":"system","subtype":"init"}"#);
+        let done = a.on_line(r#"{"type":"result","usage":{"input_tokens":4,"cache_read_input_tokens":90,"cache_creation_input_tokens":6,"output_tokens":2}}"#);
+        assert!(matches!(done.evs.last(), Some(Ev::TurnEnded { usage: Some(super::super::event::TurnUsage { input: 100, cached: 90, output: 2 }), .. })));
+        assert!(result_usage(&json!({"input_tokens":2,"output_tokens":1})).is_none());
+    }
 
     #[test]
     fn claude_counts_hidden_deltas_and_replaces_step_usage_with_result_usage() {

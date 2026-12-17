@@ -42,7 +42,8 @@
   기본 꺼짐 · 띄울 때 고정 · 호출마다 지금 값으로 재판정 `producer-plan-tools-off`) + DB(늘 일곱 · 권한은 호출마다 서버 판정) + `adopt_run` + 조율 도구 전부(처음부터 고정 —
   조율은 그 채팅 세대가 서버 표에서 산 Run 의 조정자로 묶였을 때만 `orchestration/tile.rs` · 요청마다 **필수 `runId` · `gen`**, `get_run` 만 생략 가능해 둘을 돌려준다 ·
   아니면 `not-coordinator`). **로컬 AI 타일(터미널 · 채팅 모양) · 감싸개 셸 타일은 13 + DB + 등록 요청 `request_mcp_server`**(읽기 · DB · 작업안 도구는 전역과 같은 판정 · 조율 도구 없음 — 불러도 모르는 도구 ·
-  INSTRUCTIONS 에는 여러 워커에게 맡기는 일은 사람이 로컬 채팅 타일에서만 시작할 수 있다고 안내한다. 화면에서 쓰는 명령은 `/swarm`이고 타일 메뉴에는 [스웜으로 맡기기]가 있다 — 시험
+  채팅 타일의 `initialize` 안내는 첫 부분에 도구 선택법을 두고 승인 · DB · 스웜 안내까지 4,096자 이내로 유지한다. 채팅 타일의 `tools/list`는 세션 · DB 읽기 도구 13개의 설명을 줄이고 `list_sessions`에만 찾기용 선택 인자 `brief`를 더한다. 생략하면 전체 목록이고 권한 판정과 승인 힌트는 같다.
+  여러 워커에게 맡기는 일은 사람이 로컬 채팅 타일에서만 시작할 수 있다고 안내한다. 화면에서 쓰는 명령은 `/swarm`이고 타일 메뉴에는 [스웜으로 맡기기]가 있다 — 시험
   `tile_token_cannot_open_or_coordinate`). 사이드 채팅은 세션 읽기 일곱과 자기 방의 `read_room` · `list_linked_tiles` · `read_chat_tile_summary` · `propose_tile_dispatch`. **목록은 조정자가 돼도 바뀌지 않는다**(Codex 는 대화 중 목록 갱신을 받지 않는다 — `list_changed` 에
   기대지 않음). CLI 미리 허용(타일 도구 · 조율 도구 — Claude `--allowedTools` · Codex `approval_mode`)은 프로듀서 실행 재료(`server/producer/launch.rs` `preallowed`)에만 있다 —
   타일 autorun · 감싸개 셸 타일의 장식 파일 · 채팅 타일 실행 인자에는 없다(시험 `tile_autorun_has_no_coordination_preallow`).
@@ -267,6 +268,8 @@ stdin 에는 사람 글(창의 보내기 — +사람이 첨부한 그림 · 파�
 그 `uuid` 재생 · Codex 는 `turn/steer`) · 끼워 넣을 수 없는 턴(Claude 압축 · Codex 검토 · 압축)에는 **서버가 그 글을 쥐었다가** 턴이 끝나면 보낸 순서로 넘긴다(사람이
 쥔 글을 취소할 수 있다 `chat_tile_cancel_held`). 쥔 글 · CLI 가 받지 않은 글(Codex 끊기에 버려짐 · 그 사이 턴이 끝남)도 사람이 보낸 그 몸 그대로 한 번이고, 사람 글을 쓰는
 문지기는 `queue::deliver` 하나다. `/` 글 · 다리의 넣기 · 방의 타일 전송은 쉬는 때만. 압축은 사람 op 하나(`chat_tile_compact` — 띄우지 않는다 · 턴 중에는 거절) · 맥락 사용량은 받기만 한다.
+채팅 타일은 마지막 턴의 전체 입력 · 캐시 읽기 · 출력을 `turnEnded.usage`와 스냅숏 `lastUsage`로 받는다. Claude는 `result.usage`, Codex는 본 스레드 누계의 차이를 쓰고 기준을 모르면 표시하지 않는다. 입력에는 캐시 읽기와 쓰기가 포함된다.
+Claude와 Codex의 로컬 채팅 타일과 터미널 타일은 외부 MCP 서버의 프로젝트 범위, 사용 여부, 에이전트 선택을 공유한다. 사이드 채팅과 스웜 작업자는 각각 별도로 서버를 선택한다.
 되감기는 사람 op 하나(`chat_tile_rewind` — 미리 보기 뒤에만 실행 · 턴 중 · 권한 대기 중에는 거절 · 실행은 띄우지 않는다)이고 CLI 자신의 되감기만 쓴다.
 검토(Codex `review/start` — 같은 대화 안 · 사람이 대상을 고른다 · 앱은 git 을 부르지 않는다) · 목표(Codex `thread/goal/*` — `origin:"user"` 는 사람 op 에서만 ·
 한도는 고정 값 다섯 중 하나) · 속도 등급(턴 몸의 `serviceTierForTurn` — 사용자 config 에 쓰지 않는다 · 띄우지 않는다) ·

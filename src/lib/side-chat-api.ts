@@ -28,6 +28,13 @@ export type ExitReason =
   | "remote-observed";
 export type SideChatStatus = "stopped" | "starting" | "ready" | "running";
 
+/** 완료된 턴의 합계. input은 cached를 포함한다. */
+export interface TurnUsageWire {
+  input: number;
+  cached: number;
+  output: number;
+}
+
 export interface TurnSpeedWire {
   tokS: number;
   tokens: number;
@@ -83,7 +90,7 @@ export type SideChatEv =
   | { t: "permissionAuto"; requestId: string; kind: PermKind; title: string; toolName: string; by: ResolvedBy }
   /** `allow` = 종류 열쇠(`outsideRead` · `fileChange` · `command` · `mcp:<서버>`) */
   | { t: "permPolicy"; mode: PermMode; allow: string[] }
-  | { t: "turnEnded"; turn: string | null; outcome: Outcome; message: string | null }
+  | { t: "turnEnded"; turn: string | null; outcome: Outcome; message: string | null; usage?: TurnUsageWire }
   | { t: "modelChanged"; model: string }
   /** `null` = CLI 기본 */
   | { t: "effortChanged"; effort: string | null }

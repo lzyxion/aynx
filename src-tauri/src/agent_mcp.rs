@@ -87,12 +87,16 @@ impl std::fmt::Debug for McpServer {
 pub(crate) fn deserialize_servers<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<McpServer>, D::Error> {
-    let value = Value::deserialize(deserializer)?;
-    Ok(value
-        .as_array()
+    let Value::Array(servers) = Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    Ok(servers
         .into_iter()
-        .flatten()
-        .filter_map(|v| serde_json::from_value(v.clone()).ok())
+        .filter_map(|mut server| {
+            // 제거한 키가 남아 있어도 deny_unknown_fields로 서버 전체가 빠지지 않게 한다.
+            server.as_object_mut()?.remove("skip_chat_tiles");
+            serde_json::from_value(server).ok()
+        })
         .collect())
 }
 
@@ -634,23 +638,24 @@ fn sessions_for<'a>(
     server.filter(|_| inject_mcp_token && !shell.is_some_and(|s| s.starts_with("wsl:")) && sessions_pref_on(agent, prefs))
 }
 
-pub(crate) fn sessions_pref_on(agent: &str, prefs: &crate::settings::AiPrefs) -> bool {
-    crate::agent_args::mcp_agent(agent)
+fn sessions_pref_if(agent: &str, capable: bool, prefs: &crate::settings::AiPrefs) -> bool {
+    capable
         && prefs.mcp_sessions_enabled.unwrap_or(true)
         && prefs.mcp_sessions_agents.as_ref().is_none_or(|agents| agents.iter().any(|id| id == agent))
 }
 
-/// 채팅 타일에 Aynx 세션 서버를 싣나 — AI 타일과 같은 설정 판정. 블로킹(설정 파일).
+pub(crate) fn sessions_pref_on(agent: &str, prefs: &crate::settings::AiPrefs) -> bool {
+    sessions_pref_if(agent, crate::agent_args::mcp_agent(agent), prefs)
+}
+
+/// 채팅 타일에 Aynx 세션 서버를 싣나 — AI 타일과 같은 설정 판정(능력만 `chat_mcp_agent` — agy 포함). 블로킹(설정 파일).
 pub(crate) fn chat_tile_sessions_on(agent: &str) -> bool {
     chat_tile_pref_on(agent, &crate::settings::agent_mcp_prefs())
 }
 
-/// agy 채팅 타일만 전역 스위치 하나로 — `mcp_agent("agy")` 는 터미널 모양 판정이라 false 그대로 두고, 에이전트 목록(설정 화면에 agy 칩 없음)은 보지 않는다.
+/// 채팅 타일의 Aynx 세션 서버 판정 — 터미널과 같은 전역 스위치 · 대상 칩(`mcp_sessions_agents`)을 따르되, 능력은 `chat_mcp_agent`(agy 포함)다.
 pub(crate) fn chat_tile_pref_on(agent: &str, prefs: &crate::settings::AiPrefs) -> bool {
-    if agent == "agy" {
-        return prefs.mcp_sessions_enabled.unwrap_or(true);
-    }
-    sessions_pref_on(agent, prefs)
+    sessions_pref_if(agent, crate::agent_args::chat_mcp_agent(agent), prefs)
 }
 
 /// 파일 실패는 이 장식만 빼고 띄우기는 계속한다. 실행 설정 파일을 쓰기 전에 세션 서버에 주장한다. 블로킹(파일 · 파이프 왕복).

@@ -806,7 +806,7 @@ impl Agy {
                 };
                 evs.extend(self.finish_turn_tasks(task_status));
                 evs.extend(self.speed.on_turn_end_now());
-                evs.push(Ev::TurnEnded { turn: None, outcome, message });
+                evs.push(Ev::TurnEnded { usage: None, turn: None, outcome, message });
                 Step { evs, stdin: Vec::new() }
             }
             (Req::Compact { pre_tokens }, e) => {
@@ -836,7 +836,7 @@ impl Agy {
                     }
                 };
                 evs.extend(self.finish_turn_tasks(task_status));
-                evs.push(Ev::TurnEnded { turn: None, outcome, message });
+                evs.push(Ev::TurnEnded { usage: None, turn: None, outcome, message });
                 Step { evs, stdin: Vec::new() }
             }
             (Req::Model(m), None) => {

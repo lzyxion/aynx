@@ -1123,7 +1123,7 @@ fn chat_tile_alert_note_matches_the_front_rules() {
     use crate::side_chat::event::{Outcome, PermKind};
     use crate::side_chat::{Cli, Ev};
     let ended = |outcome, bg_agents| ChatNote::Ended { outcome, bg_agents, text: Some("모델 글".into()), cli: "claude", conversation: None };
-    let turn_end = Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: Some("글".into()) };
+    let turn_end = Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Ok, message: Some("글".into()) };
     let kind = |n: &ChatNote, ev: &Ev| super::alert_note("ct-1", Cli::Claude, "C:/work/proj", None, n, ev, None).map(|b| b["kind"].as_str().unwrap().to_string());
     assert_eq!(kind(&ended(Outcome::Ok, 0), &turn_end).as_deref(), Some("stop"));
     assert_eq!(kind(&ended(Outcome::Error, 0), &turn_end).as_deref(), Some("failed"));
@@ -4004,6 +4004,14 @@ fn chat_tile_snapshot_carries_commands_context_and_speed() {
     assert_eq!(attach(&a)["speed"], json!({
         "tokS": 54, "tokens": 27, "genMs": 500, "ttftMs": 800, "samples": [51, 57], "live": false, "paused": false, "exact": false,
     }));
+    {
+        let mut st = super::lock(&chat.st);
+        chat_proc::push(&*chat, &mut st, Ev::TurnEnded {
+            turn: None, outcome: crate::side_chat::event::Outcome::Ok, message: None,
+            usage: Some(super::TurnUsage { input: 5000, cached: 4000, output: 3 }),
+        });
+    }
+    assert_eq!(attach(&a)["lastUsage"], json!({"input": 5000, "cached": 4000, "output": 3}));
     let rows = handle("chat_tile_list", json!({}), 0).unwrap().to_string();
     assert!(!rows.contains("commands") && !rows.contains("lastCompaction"), "목록 줄은 그대로");
     handle("chat_tile_close", json!({ "chat": a }), 0).unwrap();
@@ -4130,7 +4138,7 @@ fn chat_tile_goal_rules() {
     assert!(reason(goal_op(&codex, 0, "set", ok_text.clone(), json!(500000))).contains("[turn-running]"));
     {
         let mut st = super::lock(&chat.st);
-        chat_proc::push(&*chat, &mut st, Ev::TurnEnded { turn: Some("g1".into()), outcome: crate::side_chat::event::Outcome::Ok, message: None });
+        chat_proc::push(&*chat, &mut st, Ev::TurnEnded { usage: None, turn: Some("g1".into()), outcome: crate::side_chat::event::Outcome::Ok, message: None });
         chat_proc::push(&*chat, &mut st, goal_ev("budgetLimited"));
     }
     super::note_argv_for_test(&[]);
@@ -4761,12 +4769,12 @@ fn chat_tile_rewind_has_no_other_caller() {
     assert_eq!(body.matches(": ").count(), 5, "{body}");
 }
 
-/// agy 채팅 타일의 실행 재료 — 전역 `[ai] mcp_sessions_enabled` 가 켜졌으면(기본) 세션 서버를 세션 열기 줄에 싣고 `--process-per-session` 을 단다 ·
-/// 에이전트 목록(`mcp_sessions_agents`)은 agy 에 닿지 않는다 · 끄면 토큰을 뽑지 않는다.
+/// agy 채팅 타일의 실행 재료 — `[ai] mcp_sessions_enabled` · `mcp_sessions_agents` 가 모두 허용하면(기본 켬 · 생략) 세션 서버를 세션 열기 줄에 싣고 `--process-per-session` 을 단다 ·
+/// 전역 스위치를 끄거나 대상 목록에서 agy 를 빼면 토큰을 뽑지 않는다.
 /// 외부 MCP(12-02)는 Claude · Codex 와 같은 고르기 · 준비 — 대상 없음(모두)은 실리고 · 다른 에이전트만 고른 것은 빠지고 · 볼트가 잠겨 못 준비한
 /// 비밀 값 서버는 빼고 `mcp-locked`. 외부 HTTP 가 있으니 `--process-per-session` 은 늘 달린다.
 #[test]
-fn chat_tile_agy_launch_carries_the_session_server_by_the_global_switch() {
+fn chat_tile_agy_launch_carries_the_session_server_by_sessions_prefs() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let root = scratch("agymcp-prep");
     let cwd = root.join("work");
@@ -4794,7 +4802,9 @@ fn chat_tile_agy_launch_carries_the_session_server_by_the_global_switch() {
     for (p, want) in [
         (None, true),
         (Some(prefs(None, None)), true),
-        (Some(prefs(Some(true), Some(vec!["claude".into()]))), true),
+        (Some(prefs(Some(true), Some(vec!["agy".into()]))), true),
+        (Some(prefs(Some(true), Some(vec!["claude".into()]))), false),
+        (Some(prefs(Some(true), Some(vec!["claude".into(), "codex".into()]))), false),
         (Some(prefs(Some(false), None)), false),
         (Some(prefs(Some(false), Some(vec!["agy".into()]))), false),
     ] {
@@ -4844,9 +4854,9 @@ fn chat_tile_agy_launch_carries_the_session_server_by_the_global_switch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 설정 판정 — agy 채팅 타일은 전역 스위치 하나(기본 켬) · 목록은 보지 않는다. 터미널 모양 판정(`mcp_agent`)과 Claude · Codex 의 판정은 그대로.
+/// 설정 판정 — agy 채팅 타일도 전역 스위치와 대상 목록(`mcp_sessions_agents`)을 따른다. 터미널 모양 판정(`mcp_agent`)과 Claude · Codex 의 판정은 그대로.
 #[test]
-fn chat_tile_agy_pref_is_the_global_switch_only() {
+fn chat_tile_agy_pref_follows_sessions_enabled_and_agents() {
     use crate::agent_mcp::chat_tile_pref_on;
     let p = |on: Option<bool>, agents: Option<&[&str]>| crate::settings::AiPrefs {
         mcp_sessions_enabled: on,
@@ -4854,8 +4864,11 @@ fn chat_tile_agy_pref_is_the_global_switch_only() {
         ..Default::default()
     };
     assert!(chat_tile_pref_on("agy", &p(None, None)));
-    assert!(chat_tile_pref_on("agy", &p(Some(true), Some(&["claude"]))));
-    assert!(chat_tile_pref_on("agy", &p(Some(true), Some(&[]))));
+    assert!(chat_tile_pref_on("agy", &p(Some(true), Some(&["agy"]))));
+    assert!(chat_tile_pref_on("agy", &p(Some(true), Some(&["claude", "agy"]))));
+    assert!(!chat_tile_pref_on("agy", &p(Some(true), Some(&["claude"]))));
+    assert!(!chat_tile_pref_on("agy", &p(Some(true), Some(&["claude", "codex"]))));
+    assert!(!chat_tile_pref_on("agy", &p(Some(true), Some(&[]))));
     assert!(!chat_tile_pref_on("agy", &p(Some(false), Some(&["agy"]))));
     assert!(!crate::agent_args::mcp_agent("agy"), "터미널 모양은 그대로 MCP 없음");
     assert!(chat_tile_pref_on("claude", &p(None, None)) && !chat_tile_pref_on("claude", &p(Some(true), Some(&["codex"]))));
@@ -5285,7 +5298,7 @@ fn turn_clock_matches_the_front() {
     use crate::side_chat::event::Outcome;
     use crate::side_chat::Ev;
     let started = Ev::TurnStarted { turn: None };
-    let ended_ev = Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: None };
+    let ended_ev = Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Ok, message: None };
     let ended = |bg_agents| ChatNote::Ended { outcome: Outcome::Ok, bg_agents, text: None, cli: "codex", conversation: None };
     let mut c = super::TurnClock::default();
     assert_eq!(c.step(&ended_ev, Some(&ended(0)), true, 5_000), None, "시작을 못 봤다");

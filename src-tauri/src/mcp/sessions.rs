@@ -54,6 +54,19 @@ pub(super) fn list_sessions(
 
 use crate::ssh_config::{config_index, ConfigIndex};
 
+/// 채팅 타일이 brief=true로 세션을 찾을 때만, 권한 판정과 미접속 위임 항목 합성이 끝난 목록에서 고른다.
+/// 마지막 명령 등 긴 값은 기본 목록에서 그대로 읽을 수 있다. 연결·신선도와 즉시 승인 여부는 남긴다.
+pub(super) fn keep_discovery_fields(sessions: &mut Value) {
+    let Some(rows) = sessions.as_array_mut() else { return };
+    for row in rows {
+        if let Some(fields) = row.as_object_mut() {
+            fields.retain(|k, _| matches!(k.as_str(),
+                "id" | "code" | "label" | "kind" | "mode" | "connected" | "stale" | "approveAll" | "running"
+            ));
+        }
+    }
+}
+
 /// 로컬 셸은 `None` — 관제판은 그 칸에 프런트가 이미 든 셸 이름을 쓴다. 빠른 접속 타일은 이름(`user@host[:port]`)이 곧 신원이다.
 pub(super) fn session_user(kind: &str, label: &str, index: Option<&ConfigIndex>) -> Option<String> {
     if kind != "ssh" {

@@ -202,7 +202,7 @@
           onpointermove={() => (sel = i)}
           onclick={() => choose(i)}
         >
-          <span class="logo"><UiIcon name="side-panel" size={16} /></span>
+          <span class="logo"><UiIcon name="chat" size={16} /></span>
           <span class="name">{t("pane.askai.picker.sideChat", { title: row.title })}</span>
         </button>
       {:else}

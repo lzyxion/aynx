@@ -454,7 +454,7 @@ export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): Pan
     items.push({
       action: "ask-side-chat",
       label: tr("pane.menu.askSideChat"),
-      icon: "side-panel",
+      icon: "chat",
       title: tr("pane.menu.askSideChat.selection"),
     });
   }
@@ -476,7 +476,7 @@ export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): Pan
     if (sideChat && !ctx.hasSelection) {
       const label = tr("pane.menu.askSideChat");
       block.push({
-        item: { action: "ask-side-chat", label, icon: "side-panel", title: tr("pane.menu.askSideChat.block") },
+        item: { action: "ask-side-chat", label, icon: "chat", title: tr("pane.menu.askSideChat.block") },
         short: label,
       });
     }

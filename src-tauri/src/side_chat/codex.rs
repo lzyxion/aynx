@@ -58,7 +58,7 @@ use super::event::{
 };
 use super::claude::TILE_USE_TERMINAL;
 use super::task_out::{Ring, TaskOutput};
-use super::{speed::SpeedMeter, Adapter};
+use super::{event::TurnUsage, speed::SpeedMeter, Adapter};
 
 /// 확인한 버전의 시작 — CLI 가 며칠마다 올라 정확 일치로는 경고가 늘 뜨니 0.x 안에서 이 버전 이상을 받는다(0.x 는 minor 로 오른다).
 /// 그 밖(낮은 버전 · 1.0 이상 · 못 읽은 버전)은 `notice{untested-version}` 만 낸다.
@@ -523,6 +523,9 @@ pub(crate) struct Codex {
     speed: SpeedMeter,
     total_out_seen: Option<u64>,
     turn_out_base: u64,
+    // 스레드 누계에서 턴 시작 직전 값을 뺀다. resume · fork는 첫 누계가 오기 전까지 기준을 모른다.
+    usage_seen: Option<TurnUsage>,
+    usage_base: Option<TurnUsage>,
     /// 사람이 고른 권한([`TILE_MODES`]) · 작업 모드([`COLLAB_MODES`]).
     perm_mode: Option<String>,
     collab_mode: Option<String>,
@@ -627,6 +630,20 @@ fn skills_of(result: &Value, cwd: &str) -> Option<Vec<(SlashCommand, String)>> {
     Some(out)
 }
 
+fn thread_usage(total: &Value) -> Option<TurnUsage> {
+    let input = total["inputTokens"].as_u64()?;
+    let cached = total["cachedInputTokens"].as_u64()?;
+    let output = total["outputTokens"].as_u64()?;
+    (cached <= input).then_some(TurnUsage { input, cached, output })
+}
+
+fn usage_delta(base: TurnUsage, end: TurnUsage) -> Option<TurnUsage> {
+    let input = end.input.checked_sub(base.input)?;
+    let cached = end.cached.checked_sub(base.cached)?;
+    let output = end.output.checked_sub(base.output)?;
+    (cached <= input && (input > 0 || output > 0)).then_some(TurnUsage { input, cached, output })
+}
+
 enum ModeOwned {
     Fresh,
     Resume(String),
@@ -691,6 +708,8 @@ impl Codex {
             speed: SpeedMeter::default(),
             total_out_seen: None,
             turn_out_base: 0,
+            usage_seen: matches!(o.mode, Mode::Fresh).then(TurnUsage::default),
+            usage_base: None,
             perm_mode: None,
             collab_mode: None,
             native: Native::default(),
@@ -1183,7 +1202,7 @@ impl Codex {
             }
             (Purpose::TurnStart, Some(e)) => {
                 self.queued.pop_front();
-                Step::ev(Ev::TurnEnded { turn: None, outcome: Outcome::Error, message: Some(e) })
+                Step::ev(Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Error, message: Some(e) })
             }
             (Purpose::Interrupt, None) => Step::default(),
             (Purpose::Interrupt, Some(e)) => Step::ev(Ev::Notice { code: "interrupt-failed", detail: Some(e) }),
@@ -1373,6 +1392,9 @@ impl Codex {
             // 사람 글 없이 서는 턴(목표 · resume 뒤 CLI 스스로)도 같은 길이다. 검토 턴은 여기 id(B)로만 끊긴다
             "turn/started" => {
                 self.live_turn = str_of(&p["turn"]["id"]);
+                if self.tile {
+                    self.usage_base = self.usage_seen.take().filter(|_| !self.compact_req);
+                }
                 if self.meters && !self.compact_req {
                     self.turn_out_base = self.total_out_seen.unwrap_or(0);
                     self.speed.on_turn_start_now();
@@ -1423,7 +1445,8 @@ impl Codex {
                 if self.meters {
                     evs.extend(self.speed.on_turn_end_now());
                 }
-                evs.push(Ev::TurnEnded { turn, outcome, message });
+                let usage = self.usage_base.take().zip(self.usage_seen).and_then(|(base, end)| usage_delta(base, end));
+                evs.push(Ev::TurnEnded { turn, outcome, message, usage });
                 // 받아 줄 세웠는데 적히지 않은 끼워 넣기는 끊기에 버려진 것이다 — 턴 끝 뒤에 알려 서버가 새 턴으로 보낸다.
                 // 아직 답이 없는 것은 그 답(오류)이 알린다
                 if self.tile {
@@ -1486,6 +1509,10 @@ impl Codex {
             // 맥락 사용량은 받기만 — 압축 직후의 `last` 는 `totalTokens` 만 차 있다
             "thread/tokenUsage/updated" if self.meters => {
                 let tu = &p["tokenUsage"];
+                if self.tile {
+                    // 같은 알림이 여러 번 오거나 도구 요청이 섞여도 마지막 누계만 센다.
+                    self.usage_seen = thread_usage(&tu["total"]);
+                }
                 if let Some(total) = tu["total"]["outputTokens"].as_u64() {
                     self.total_out_seen = Some(total);
                     if self.compact_trigger.is_none() {
@@ -2638,6 +2665,31 @@ pub(crate) fn answered_request(line: &str) -> Option<(String, Decision)> {
 mod speed_tests {
     use super::*;
     use crate::side_chat::tests::xopts;
+
+    #[test]
+    fn tile_usage_uses_thread_deltas_and_omits_missing_baselines() {
+        let mut a = Codex::new(&xopts(Mode::Fresh, &[])).with_meters();
+        a.tile = true;
+        let start = r#"{"method":"turn/started","params":{"turn":{"id":"id"}}}"#;
+        let end = r#"{"method":"turn/completed","params":{"turn":{"id":"id","status":"completed"}}}"#;
+        let usage = |n| json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{
+            "total":{"inputTokens":n,"cachedInputTokens":n/2,"outputTokens":n/10}}}}).to_string();
+        a.on_line(start);
+        a.on_line(&usage(30));
+        a.on_line(&usage(50));
+        a.on_line(&usage(50));
+        assert!(matches!(a.on_line(end).evs.last(), Some(Ev::TurnEnded { usage: Some(TurnUsage { input: 50, cached: 25, output: 5 }), .. })));
+        a.on_line(start);
+        a.on_line(&usage(90));
+        assert!(matches!(a.on_line(end).evs.last(), Some(Ev::TurnEnded { usage: Some(TurnUsage { input: 40, cached: 20, output: 4 }), .. })));
+        a.on_line(start);
+        assert!(matches!(a.on_line(end).evs.last(), Some(Ev::TurnEnded { usage: None, .. })));
+        for n in [100, 20] {
+            a.on_line(start);
+            a.on_line(&usage(n));
+            assert!(matches!(a.on_line(end).evs.last(), Some(Ev::TurnEnded { usage: None, .. })));
+        }
+    }
 
     #[test]
     fn codex_uses_turn_delta_of_total_usage_and_preserves_drop_diagnostics() {

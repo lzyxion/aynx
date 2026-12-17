@@ -309,7 +309,7 @@ pub struct AiPrefs {
         deserialize_with = "crate::agent_mcp::deserialize_servers"
     )]
     pub mcp_servers: Vec<crate::agent_mcp::McpServer>,
-    /// 세션 서버도 다음 로컬 AI 타일 실행에만 싣는다. 생략은 켬·두 에이전트 모두다.
+    /// AI 타일용 세션 서버 설정. 생략하면 지원하는 에이전트 모두 켜짐(agy는 채팅 타일만).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_sessions_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

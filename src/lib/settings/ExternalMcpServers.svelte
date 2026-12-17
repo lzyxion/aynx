@@ -118,8 +118,20 @@
   {:else}
     <p class="lead">
       <InfoNote id="ai-mcp-servers-info" label={t("settings.ai.external.subhead")} plain>
-        {#snippet summary()}{t("settings.ai.external.subhead")}{/snippet}
-        {#snippet note()}{t("settings.ai.external.note")}{/snippet}
+        {#snippet summary()}{t("settings.ai.external.controls")}{/snippet}
+        {#snippet note()}
+          <div class="mcp-help">
+            <div>
+              <strong><UiIcon name="mcp" size={14} />{t("settings.ai.sessions.label")}</strong>
+              {t("settings.ai.sessions.tiles_tip")}
+            </div>
+            <div>
+              <strong><UiIcon name="server" size={14} />{t("settings.ai.external.help_label")}</strong>
+              {t("settings.ai.external.note")}
+            </div>
+            <div class="apply-note">{t("settings.ai.external.apply_note")}</div>
+          </div>
+        {/snippet}
       </InfoNote>
     </p>
 
@@ -168,7 +180,7 @@
               <AgentChip agent={{ id: "side-chat", display: t("settings.ai.external.side_chat") }} pressed={!!server.side_chat}
                 title={t(!server.side_chat ? "settings.ai.external.side_chat_row_off" : "settings.ai.external.side_chat_row_ask", { name: server.name })}
                 onclick={() => toggleSide(index)}>
-                {#snippet icon()}<UiIcon name="side-panel" size={14} />{/snippet}
+                {#snippet icon()}<UiIcon name="chat" size={14} />{/snippet}
               </AgentChip>
             </span>
             <span class="slist-switch">
@@ -188,6 +200,24 @@
 </SubViewStack>
 
 <style>
+  .mcp-help {
+    display: grid;
+    gap: var(--space-2);
+    text-wrap: pretty;
+  }
+
+  .mcp-help strong {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-bottom: 2px;
+  }
+
+  .apply-note {
+    padding-top: var(--space-2);
+    border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  }
+
   .mcp-add {
     display: inline-flex;
     align-items: center;
@@ -197,18 +227,5 @@
   .scope.project {
     color: var(--tertiary);
     background: var(--tertiary-soft);
-  }
-
-  .mcp-agents {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  .mcp-divider {
-    width: 1px;
-    height: 16px;
-    margin: 0 2px;
-    background: var(--line);
   }
 </style>

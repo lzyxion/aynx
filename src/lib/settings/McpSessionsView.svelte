@@ -11,6 +11,7 @@
     type McpToolInfo,
   } from "$lib/context";
   import { settings, setMcpSessionsEnabled, setMcpSessionsAgent } from "$lib/settings.svelte.js";
+  import { DEFAULT_AGENTS } from "$lib/settings/model/mcp-server-form";
   import { relativeTime } from "$lib/notifications";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { Key } from "$lib/i18n/keys";
@@ -32,7 +33,7 @@
   } = $props();
 
   const enabled = $derived(settings.current.ai.mcp_sessions_enabled ?? true);
-  const agents = $derived(settings.current.ai.mcp_sessions_agents ?? ["claude", "codex"]);
+  const agents = $derived(settings.current.ai.mcp_sessions_agents ?? DEFAULT_AGENTS);
   const name = $derived(mcp?.name || t("settings.ai.sessions.label"));
 
   let activity = $state<McpActivity | null>(null);
@@ -159,13 +160,13 @@
   <div class="slist">
     <div class="slist-row">
       <span class="slist-text">
-        <span class="slist-name">{t("settings.ai.external.enabled_label")}</span>
-        <span class="slist-sup">{t("settings.ai.external.enabled_note")}</span>
+        <span class="slist-name">{t("settings.ai.sessions.tiles_label")}</span>
       </span>
       <span class="slist-trail">
         <span class="slist-switch">
           <Toggle checked={enabled} onchange={setMcpSessionsEnabled}
-            label={t("settings.ai.external.enabled_aria", { name })} />
+            label={t("settings.ai.sessions.tiles_aria", { name })}
+            title={t("settings.ai.sessions.tiles_tip")} />
         </span>
       </span>
     </div>
@@ -179,6 +180,13 @@
             onclick={() => setMcpSessionsAgent(target.id, !pressed)} />
         {/each}
       </span>
+    </div>
+    <div class="slist-row">
+      <span class="slist-text">
+        <span class="slist-name side-label"><UiIcon name="chat" size={14} />{t("settings.ai.external.side_chat")}</span>
+        <span class="slist-sup side-note">{t("settings.ai.sessions.side_note")}</span>
+      </span>
+      <span class="slist-trail"><StatusChip tone="info">{t("settings.ai.sessions.always_on")}</StatusChip></span>
     </div>
   </div>
   <p class="footnote">{t("settings.ai.sessions.view.targets_note")}</p>
@@ -271,9 +279,15 @@
     font-size: var(--t-xs);
     user-select: text;
   }
+  .slist-sup.side-note,
   .slist-sup.url-line {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .side-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
   }
   .agents {
     gap: var(--space-1);

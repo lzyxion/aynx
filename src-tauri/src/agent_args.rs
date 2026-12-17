@@ -37,7 +37,7 @@ pub(crate) struct ArgsTarget {
     preview_decorate: fn(&str, bool) -> String,
     /// 세션 서버 · 외부 MCP · 권한 훅을 싣는가 — `false` 면 그 장식 전부가 볼트 준비 앞에서 빈 결과다([`mcp_agent`]).
     pub mcp: bool,
-    /// 채팅 모양 타일에 외부 MCP 를 싣는가([`chat_mcp_agent`]) — agy 는 `mcp` 가 false 여도 참(세션 열기 줄로 싣는다).
+    /// 채팅 모양 타일에 MCP(세션 서버 · 외부 MCP)를 싣는가([`chat_mcp_agent`]) — agy 는 `mcp` 가 false 여도 참(세션 열기 줄로 싣는다).
     pub chat_mcp: bool,
     /// 원격(SSH) 타일 · 원격 프로젝트 · 호스트별 인자에 쓰는가([`remote_agent`]).
     pub remote: bool,
@@ -332,7 +332,7 @@ pub(crate) fn mcp_agent(id: &str) -> bool {
     TARGETS.iter().any(|t| t.id == id && t.mcp)
 }
 
-/// 채팅 모양 타일에 외부 MCP 를 싣는 에이전트 — 서버의 대상 "모두"(`None`)는 채팅 타일에서 이 전부다(`agent_mcp::chat_tile_selected`).
+/// 채팅 모양 타일에 MCP(세션 서버 · 외부 MCP)를 싣는 에이전트 — 대상 "모두"(`None`)는 채팅 타일에서 이 전부다(`agent_mcp::chat_tile_pref_on` · `chat_tile_selected`).
 pub(crate) fn chat_mcp_agent(id: &str) -> bool {
     TARGETS.iter().any(|t| t.id == id && t.chat_mcp)
 }
@@ -422,7 +422,7 @@ pub struct ArgsTargetInfo {
     pub id: &'static str,
     pub display: &'static str,
     pub mcp: bool,
-    /// 프런트가 외부 MCP 서버의 채팅 타일 대상 칩에 쓰는 칸 이름 — 바꾸지 않는다.
+    /// 프런트가 MCP 서버(세션 · 외부)의 채팅 타일 대상 칩에 쓰는 칸 이름 — 바꾸지 않는다.
     #[serde(rename = "chatMcp")]
     pub chat_mcp: bool,
     pub remote: bool,

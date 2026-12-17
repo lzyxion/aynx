@@ -460,9 +460,16 @@ const escapeCloseSettings = async (choice) => {
   const open = (await ev(`(async () => (await ${dockMod}).dockKind())()`)) === 'settings';
   return { dirty, asked, open, ok: !open && (dirty ? asked === '저장하지 않은 변경' : asked === null) };
 };
+// 구분선 앞은 AI 타일 대상, 뒤는 사이드 채팅이다. 세션 서버에서만 사이드 채팅이 고정된다.
+const TARGET_CHIPS = '.mcp-agents > button:not(.mcp-divider ~ button)';
+const SIDE_CHIP = '.mcp-agents > .mcp-divider + button';
+const fixedSide = `document.querySelector('#ai-mcp-sessions ${SIDE_CHIP}')`;
+check(await ev(`${fixedSide}?.matches(':disabled[aria-pressed="true"]') === true`), 'session server side chat is fixed on');
 await ev(`document.querySelector('#ai-mcp-sessions [role="switch"]').click(); document.querySelector('#ai-mcp-sessions .mcp-agents button').click()`); await sleep(100);
-check(await ev(`(async () => { const s=(await ${settingsMod}).settings; return s.current.ai.mcp_sessions_enabled===false && s.current.ai.mcp_sessions_agents.length===1 && s.current.ai.mcp_sessions_agents[0]==='codex' && s.saved.ai.mcp_sessions_enabled===undefined && !window.__calls.some(c=>['register_mcp','mcp_setup_command'].includes(c[0])); })()`), 'pinned switch and targets edit draft without registering globally');
-check(await ev(`(() => { const chips=Array.from(document.querySelectorAll('#ai-mcp-sessions .mcp-agents button')); return chips.length===2 && !chips.some(b=>(b.getAttribute('aria-label')??'').includes('Antigravity')); })()`), 'session server targets leave out Antigravity (terminal form carries no MCP)');
+await ev(`${fixedSide}.click()`);
+check(await ev(`(async () => { const s=(await ${settingsMod}).settings; return s.current.ai.mcp_sessions_enabled===false && s.current.ai.mcp_sessions_agents.join(',')==='codex,agy' && s.saved.ai.mcp_sessions_enabled===undefined && !window.__calls.some(c=>['register_mcp','mcp_setup_command'].includes(c[0])); })()`), 'pinned switch and targets edit draft without registering globally');
+check(await ev(`(() => { const chips=Array.from(document.querySelectorAll('#ai-mcp-sessions ${TARGET_CHIPS}')); return chips.length===3 && chips.every(b=>!b.disabled) && chips[2].getAttribute('aria-label').includes('Antigravity'); })()`), 'session server has three editable tile targets including Antigravity');
+check(await ev(`${fixedSide}?.matches(':disabled[aria-pressed="true"]') === true`), 'turning off AI tiles keeps side chat fixed on');
 await ev(`document.querySelector('#ai-mcp-add').click()`); await sleep(100);
 check(await ev(`!!document.querySelector('.settings-panel [data-view="add"] #ai-mcp-name') && !!document.activeElement?.closest('.sub-head')`), 'add opens a sub-view (not a modal) and focuses back');
 await key('Escape');
@@ -472,9 +479,8 @@ await ev(`(() => { for (const [id,value] of [['ai-mcp-name','playwright'],['ai-m
 await sleep(100); await ev(`document.querySelector('#ai-mcp-submit').click()`); await sleep(150);
 check(await ev(`document.querySelector('.settings-panel .mcp-name:nth-child(1)') && Array.from(document.querySelectorAll('.settings-panel .mcp-open .mcp-name')).some(e=>e.textContent==='playwright')`), 'validated server added to list');
 check(await ev(`document.activeElement?.matches('.mcp-open[data-index]') && document.activeElement.textContent.includes('playwright') && !!document.activeElement.closest('.mcp-row').querySelector('.mcp-edit-btn')`), 'after add the summary focuses the new row, which has an edit chevron');
-// 대상 칩(Claude · Codex · Antigravity)만 — 구분선 뒤의 사이드 채팅 칩(2026-10-25 · 기본 꺼짐)은 대상이 아니다
-const TARGET_CHIPS = '.mcp-agents > button:not(.mcp-divider ~ button)';
 const externalRow = `Array.from(document.querySelectorAll('.settings-panel .mcp-row')).find(e=>e.querySelector('.mcp-open .mcp-name')?.textContent==='playwright')`;
+check(await ev(`${externalRow}.querySelector('${SIDE_CHIP}')?.matches(':enabled[aria-pressed="false"]') === true`), 'external server side chat starts off and stays editable');
 check(await ev(`(() => { const chips=Array.from(${externalRow}.querySelectorAll('${TARGET_CHIPS}')); return chips.length===3 && ['Claude Code','Codex','Antigravity'].every((n,i)=>(chips[i].getAttribute('aria-label')??'').includes(n)); })()`), 'external server target chips: Claude Code, Codex, Antigravity in order');
 check(await ev(`(async () => { const r=${externalRow}; const s=(await ${settingsMod}).settings.current.ai.mcp_servers[0]; return r.querySelector('[role="switch"]').checked && Array.from(r.querySelectorAll('${TARGET_CHIPS}')).every(b=>b.getAttribute('aria-pressed')==='true') && s.agents===undefined; })()`), 'new server starts enabled with all targets (agents omitted = all)');
 await ev(`${externalRow}.querySelector('[role="switch"]').click()`); await sleep(100);
@@ -600,7 +606,7 @@ check(await ev(`(async () => (await ${dockMod}).dockKind())()`) === 'settings' &
 await ev(`document.querySelector('.settings-panel .sub-head .back').click()`); await sleep(150);
 check(await ev(`!document.querySelector('[data-view="pinned"]') && document.activeElement?.id === 'ai-mcp-sessions-toggle'`), 'sub-view back button returns to the pinned row');
 await ev(`document.querySelector('.settings-panel #ai-mcp-sessions .mcp-agents button').click()`); await sleep(150);
-check(await ev(`(async () => { const s=(await ${settingsMod}).settings; return (s.current.ai.mcp_sessions_agents ?? ['claude','codex']).includes('claude') && !s.saved.ai.mcp_sessions_agents.includes('claude') && !window.__calls.some(c=>c[0]==='register_mcp'); })()`), 'pinned server chip edits only the target draft');
+check(await ev(`(async () => { const s=(await ${settingsMod}).settings; return s.current.ai.mcp_sessions_agents===undefined && s.saved.ai.mcp_sessions_agents.join(',')==='codex,agy' && !window.__calls.some(c=>c[0]==='register_mcp'); })()`), 'selecting all three agents restores the default in the draft only');
 {
   const r = await escapeCloseSettings('저장 안 함');
   check(r.ok, `Escape closes MCP settings (unsaved draft → asks first, [저장 안 함]) (${JSON.stringify(r)})`);

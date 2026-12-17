@@ -56,12 +56,12 @@ export interface AiCli {
   remote?: boolean;
 }
 
-/** 터미널 모양이 MCP 를 싣는가 — `mcp` 칸이 거짓인 CLI(agy)만 아니다 · 칸이 없는 행(옛 판 · 폴백)은 참. Aynx 세션 서버 대상 칩이 쓴다 */
+/** 터미널 모양이 MCP 를 싣는가 — `mcp` 칸이 거짓인 CLI(agy)만 아니다 · 칸이 없는 행(옛 판 · 폴백)은 참 */
 export function terminalMcpCapable(row: { mcp?: boolean } | null | undefined): boolean {
   return row?.mcp !== false;
 }
 
-/** 어느 모양으로든 MCP 를 싣는가(터미널 또는 채팅) — 외부 MCP 서버 대상 칩이 쓴다 · `chatMcp` 칸이 없으면 `mcp` 와 같다고 본다 */
+/** 어느 모양으로든 MCP 를 싣는가(터미널 또는 채팅) — 세션 · 외부 MCP 서버 대상 칩이 쓴다 · `chatMcp` 칸이 없으면 `mcp` 와 같다고 본다 */
 export function anyFormMcpCapable(row: { mcp?: boolean; chatMcp?: boolean } | null | undefined): boolean {
   return terminalMcpCapable(row) || row?.chatMcp === true;
 }

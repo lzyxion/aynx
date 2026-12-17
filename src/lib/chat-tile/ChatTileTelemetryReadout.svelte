@@ -6,6 +6,7 @@
   import type { ChatTileCompaction } from "$lib/chat-tile/chat-tile-api";
   import { formatTokens, type ContextView } from "$lib/chat-tile/chat-tile-context";
   import type { SpeedView } from "$lib/chat-tile/chat-tile-speed";
+  import type { TurnUsageWire } from "$lib/side-chat-api";
   import ChatTileSpeedSpark from "$lib/chat-tile/ChatTileSpeedSpark.svelte";
   import type { Key } from "$lib/i18n/keys";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -13,11 +14,13 @@
   let {
     view,
     speed,
+    usage = null,
     source = "",
     last = null,
   }: {
     view: ContextView | null;
     speed: SpeedView | null;
+    usage?: TurnUsageWire | null;
     /** 맥락 사건의 `source` — 아는 값만 덧줄에 */
     source?: string;
     last?: ChatTileCompaction | null;
@@ -63,6 +66,21 @@
             >{/if}
         </div>
       {/if}
+    </div>
+  {/if}
+  {#if usage}
+    <div class="ro-sec" data-telemetry-section="usage">
+      <div class="ro-kv">
+        <span class="ro-k">{t("pane.chatTile.usage.input")}</span>
+        <span class="ro-v">{usage.input.toLocaleString()}</span>
+      </div>
+      <div class="ro-sub">
+        {t("pane.chatTile.usage.details", {
+          fresh: (usage.input - usage.cached).toLocaleString(),
+          cached: usage.cached.toLocaleString(),
+          output: usage.output.toLocaleString(),
+        })}
+      </div>
     </div>
   {/if}
   {#if speed}

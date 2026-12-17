@@ -384,7 +384,7 @@ fn claude_allow_echoes_input_and_pending_closes_or_is_withdrawn() {
     a.on_line(&req("p-6", "a"));
     let s = a.on_line(r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#);
     assert_eq!(s.evs[0], Ev::PermissionResolved { request_id: "p-6".into(), decision: None, by: ResolvedBy::Cli });
-    assert_eq!(s.evs[1], Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: None });
+    assert_eq!(s.evs[1], Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Ok, message: None });
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn claude_odd_lines_are_answered_or_counted() {
     assert!(a.on_line(r#"{"type":"assistant","parent_tool_use_id":"toolu_t","message":{"content":[{"type":"text","text":"sub"}]}}"#).evs.is_empty());
     // 오류 턴 — 메시지
     let s = a.on_line(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["API Error: 500"]}"#);
-    assert_eq!(s.evs, vec![Ev::TurnEnded { turn: None, outcome: Outcome::Error, message: Some("API Error: 500".into()) }]);
+    assert_eq!(s.evs, vec![Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Error, message: Some("API Error: 500".into()) }]);
     // 다른 대화 id 가 서면 알린다(그 id 를 따른다)
     let s = a.on_line(&json!({"type": "system", "subtype": "init", "session_id": S2}).to_string());
     assert!(s.evs.contains(&Ev::Notice { code: "conversation-changed", detail: Some(S2.into()) }));
@@ -688,11 +688,11 @@ fn codex_odd_requests_are_answered_at_once_and_counted() {
     let s = a.on_line(r#"{"method":"error","params":{"error":{"message":"stream disconnected"},"threadId":"01a00000-0000-7000-8000-000000000001","turnId":"u","willRetry":true}}"#);
     assert_eq!(s.evs, vec![Ev::Notice { code: "cli-retrying", detail: Some("stream disconnected".into()) }]);
     let s = a.on_line(r#"{"method":"turn/completed","params":{"threadId":"01a00000-0000-7000-8000-000000000001","turn":{"id":"u","status":"failed","error":{"message":"quota"}}}}"#);
-    assert_eq!(s.evs, vec![Ev::TurnEnded { turn: Some("u".into()), outcome: Outcome::Error, message: Some("quota".into()) }]);
+    assert_eq!(s.evs, vec![Ev::TurnEnded { usage: None, turn: Some("u".into()), outcome: Outcome::Error, message: Some("quota".into()) }]);
     let sent = a.encode_user("hi", &[], None).unwrap();
     let id = j(&sent.stdin[0])["id"].as_u64().unwrap();
     let s = a.on_line(&json!({"id": id, "error": {"code": -32602, "message": "unknown model"}}).to_string());
-    assert_eq!(s.evs, vec![Ev::TurnEnded { turn: None, outcome: Outcome::Error, message: Some("unknown model".into()) }]);
+    assert_eq!(s.evs, vec![Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Error, message: Some("unknown model".into()) }]);
 }
 
 #[test]
@@ -819,7 +819,7 @@ fn events_serialize_with_tag_t_and_camel_case() {
         json!({"t": "permissionResolved", "requestId": "0", "decision": "allow", "by": "human"})
     );
     assert_eq!(
-        v(Ev::TurnEnded { turn: None, outcome: Outcome::Interrupted, message: None }),
+        v(Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Interrupted, message: None }),
         json!({"t": "turnEnded", "turn": null, "outcome": "interrupted", "message": null})
     );
     assert_eq!(v(Ev::UserAccepted { client_id: Some("c".into()), text: None, files: Vec::new() }), json!({"t": "userAccepted", "clientId": "c"}));
@@ -2816,7 +2816,7 @@ fn no_chrome(evs: Vec<Ev>) -> Vec<Ev> {
 }
 
 fn ok_end() -> Ev {
-    Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: None }
+    Ev::TurnEnded { usage: None, turn: None, outcome: Outcome::Ok, message: None }
 }
 
 #[test]
@@ -3062,11 +3062,15 @@ fn claude_tile_context_usage_sources() {
         ls.push(result);
         no_chrome(feed(a, ls).evs)
     };
-    // `iterations` 의 원소(그 턴 마지막 호출) — 최상위 합(턴 안 누적)은 쓰지 않는다 · TurnEnded 앞
+    // 맥락은 마지막 요청 크기, TurnEnded의 사용량은 최상위 합(턴 안 누적).
     let mut top = it(8, 15022, 127411);
     top["iterations"] = json!([it(2, 13143, 23004)]);
     let evs = turn(&mut a, vec![], claude_result(top, mu.clone()));
-    assert_eq!(evs[evs.len() - 2..], [Ev::ContextUsage { used: 36149, window: Some(1000000), source: "turn" }, ok_end()]);
+    let usage = Some(super::event::TurnUsage { input: 142441, cached: 127411, output: 9 });
+    assert_eq!(evs[evs.len() - 2..], [
+        Ev::ContextUsage { used: 36149, window: Some(1000000), source: "turn" },
+        Ev::TurnEnded { turn: None, outcome: Outcome::Ok, message: None, usage },
+    ]);
     // 원소가 둘이면 마지막 것
     let mut top = it(8, 1, 1);
     top["iterations"] = json!([it(1, 1, 1), it(2, 13143, 23100)]);
@@ -3234,7 +3238,7 @@ fn codex_tile_compact_request_and_items() {
             Ev::Compaction { phase: CompactPhase::Started, trigger: Some("manual".into()), pre_tokens: None, post_tokens: None },
             Ev::ContextUsage { used: 27489, window: Some(258400), source: "tokenUsage" },
             Ev::Compaction { phase: CompactPhase::Done, trigger: Some("manual".into()), pre_tokens: Some(4800), post_tokens: Some(27489) },
-            Ev::TurnEnded { turn: Some("01a00000-0000-7000-8000-0000000000c1".into()), outcome: Outcome::Ok, message: None },
+            Ev::TurnEnded { usage: None, turn: Some("01a00000-0000-7000-8000-0000000000c1".into()), outcome: Outcome::Ok, message: None },
         ],
         "도구 줄이 서지 않는다"
     );
@@ -3983,7 +3987,7 @@ fn codex_tile_review_request_and_items() {
         s.evs,
         vec![
             Ev::Review { phase: ReviewPhase::Done, label: "current changes".into(), text: None },
-            Ev::TurnEnded { turn: Some(REVIEW_B.into()), outcome: Outcome::Ok, message: None }
+            Ev::TurnEnded { usage: None, turn: Some(REVIEW_B.into()), outcome: Outcome::Ok, message: None }
         ],
         "끝은 A 의 completed · 화면에는 연 턴(B)"
     );
@@ -3998,7 +4002,7 @@ fn codex_tile_review_request_and_items() {
         c.on_line(&end.to_string()).evs,
         vec![
             Ev::Review { phase: ReviewPhase::Stopped, label: "current changes".into(), text: None },
-            Ev::TurnEnded { turn: Some(REVIEW_B.into()), outcome: Outcome::Interrupted, message: None }
+            Ev::TurnEnded { usage: None, turn: Some(REVIEW_B.into()), outcome: Outcome::Interrupted, message: None }
         ]
     );
     assert_eq!(serde_json::to_value(Ev::Review { phase: ReviewPhase::Stopped, label: "x".into(), text: None }).unwrap()["phase"], "stopped");
@@ -4624,7 +4628,7 @@ fn side_chat_meters_codex_usage_compact_and_mcp() {
             Ev::Compaction { phase: CompactPhase::Started, trigger: Some("manual".into()), pre_tokens: None, post_tokens: None },
             Ev::ContextUsage { used: 27489, window: Some(258400), source: "tokenUsage" },
             Ev::Compaction { phase: CompactPhase::Done, trigger: Some("manual".into()), pre_tokens: Some(4800), post_tokens: Some(27489) },
-            Ev::TurnEnded { turn: Some("01a00000-0000-7000-8000-0000000000c1".into()), outcome: Outcome::Ok, message: None },
+            Ev::TurnEnded { usage: None, turn: Some("01a00000-0000-7000-8000-0000000000c1".into()), outcome: Outcome::Ok, message: None },
         ],
         "도구 줄이 서지 않는다"
     );

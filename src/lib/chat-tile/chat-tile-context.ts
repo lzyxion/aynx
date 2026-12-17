@@ -1,6 +1,14 @@
 // 채팅 모양 AI 타일의 맥락 사용량 — CLI 가 알린 수(받기만 한 것)를 미터 글 · 색으로 바꾸는 순수 층. 값 import 없음.
 
 import type { ChatTileContext } from "./chat-tile-api";
+import type { TurnUsageWire } from "$lib/side-chat-api";
+
+export function turnUsageOf(raw: TurnUsageWire | null | undefined): TurnUsageWire | null {
+  if (!raw) return null;
+  const { input, cached, output } = raw;
+  if (![input, cached, output].every((n) => Number.isSafeInteger(n) && n >= 0) || cached > input) return null;
+  return { input, cached, output };
+}
 
 /** 주의색 */
 export const CONTEXT_WARN = 75; // %

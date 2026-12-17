@@ -29,6 +29,7 @@ import {
   type WebLinkTarget,
 } from "./options";
 import type { AiMcpServer } from "./schema";
+import { DEFAULT_AGENTS } from "./mcp-server-form";
 import { normalizeMcpSessionsAgents } from "./normalize";
 import { saveSettings, settings } from "./store.svelte.js";
 
@@ -182,7 +183,7 @@ export function setMcpSessionsEnabled(enabled: boolean) {
 }
 
 export function setMcpSessionsAgent(agent: string, on: boolean) {
-  const agents = new Set(settings.current.ai.mcp_sessions_agents ?? ["claude", "codex"]);
+  const agents = new Set(settings.current.ai.mcp_sessions_agents ?? DEFAULT_AGENTS);
   if (on) agents.add(agent);
   else agents.delete(agent);
   settings.current.ai.mcp_sessions_agents = normalizeMcpSessionsAgents([...agents]);

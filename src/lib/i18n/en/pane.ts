@@ -660,6 +660,8 @@ export const pane: Record<keyof typeof koPane, string> = {
   "chatTile.speed.output": "Output tokens",
   "chatTile.speed.ttftShort": "TTFT",
   "chatTile.speed.outputShort": "Output",
+  "chatTile.usage.input": "Last turn input tokens",
+  "chatTile.usage.details": "New {fresh} · Cache read {cached} · Output {output}",
   "chatTile.speed.genShort": "Gen",
   "chatTile.speed.metric": "{name} {value}",
   "chatTile.compact.running": "Compacting context",
