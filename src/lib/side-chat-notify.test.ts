@@ -3,7 +3,9 @@ import {
   bannerKindOfSideChat,
   shouldNotifySideChat,
   sideChatNotifyText,
+  summarizingRoomIds,
 } from "$lib/side-chat-notify";
+import type { RoomSummary } from "$lib/side-chat-room";
 
 describe("shouldNotifySideChat", () => {
   it("끄면 어떤 경우에도 알리지 않는다", () => {
@@ -39,5 +41,42 @@ describe("bannerKindOfSideChat", () => {
     expect(bannerKindOfSideChat("finished")).toBe("stop");
     expect(bannerKindOfSideChat("failed")).toBe("failed");
     expect(bannerKindOfSideChat("permission")).toBe("permission");
+  });
+});
+
+function summary(id: string, opts: { autoLocal?: boolean; linked?: { tileId: string; kind: "chat" | "terminal"; autoSummarize: boolean }[]; empty?: boolean }): RoomSummary {
+  return {
+    room: {
+      id,
+      kind: "direct",
+      title: id,
+      members: opts.empty ? [] : [{ personaId: "p-1", chatId: `${id}-p-1`, cli: "claude", model: null, effort: null }],
+      linkedTiles: (opts.linked ?? []).map((t) => ({ ...t, name: t.tileId, autoDispatch: false })),
+      autoDiscuss: { enabled: false, maxRounds: 6 },
+      autoSummarizeLocal: opts.autoLocal ?? false,
+      createdAt: 0,
+      updatedAt: 0,
+      unreadCount: 0,
+      lastPreview: "",
+    },
+    memberStatuses: {},
+    round: { activeRound: 0, stopped: false },
+    queued: 0,
+  };
+}
+
+describe("summarizingRoomIds", () => {
+  it("로컬 기본 요약 켜짐 + 개별 끔 오버라이드 + SSH 명시 연결 규칙이 서버와 같다", () => {
+    const rooms = [
+      summary("r-default", { autoLocal: true }),
+      summary("r-off", { autoLocal: true, linked: [{ tileId: "ct-1", kind: "chat", autoSummarize: false }] }),
+      summary("r-on", { autoLocal: false, linked: [{ tileId: "ct-1", kind: "chat", autoSummarize: true }] }),
+      summary("r-ssh", { autoLocal: false, linked: [{ tileId: "ssh-1", kind: "terminal", autoSummarize: true }] }),
+      summary("r-empty", { autoLocal: true, empty: true }),
+    ];
+    expect(summarizingRoomIds(rooms, "ct-1", "chat", true)).toEqual(["r-default", "r-on"]);
+    expect(summarizingRoomIds(rooms, "ct-other", "chat", true)).toEqual(["r-default", "r-off"]);
+    expect(summarizingRoomIds(rooms, "ssh-1", "terminal", false)).toEqual(["r-ssh"]);
+    expect(summarizingRoomIds(rooms, "ssh-unlinked", "terminal", false)).toEqual([]);
   });
 });

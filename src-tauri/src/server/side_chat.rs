@@ -32,7 +32,7 @@
 //! 권한 결정(사람의 그 자리 결정은 op `side_chat_decide` 에서만, 그 밖은 사람이 그 채팅에 정한 모드 · 허용 목록에 따라 서버가 대신 내는 허용뿐 —
 //! agy 채팅은 그 앞에서 고정 규칙 층 `side_chat::agy_side` 가 모드와 무관하게 Aynx 고정 목록 허용 · 그 밖 거절을 낸다).
 //! 속도 등급(op `side_chat_set_tier`)은 stdin 을 짓지 않고 다음 턴 몸에만 실린다.
-//! 방의 본문은 read_room 으로만 읽고 stdin 에는 예약과 일치하는 고정 안내만 쓴다.
+//! 방 본문은 read_room 으로만 읽는다. 예약과 일치하는 고정 안내에 해당 순번의 사람 첨부만 별도로 실을 수 있다.
 //! MCP · 오케스트레이션 · AI 문자열에서 여기로 오는 길은 없다(시험 `side_chat_stdin_only_human` → docs/invariants.md 전문 4).
 //!
 //! ## 권한 모드(`side_chat::perm`)
@@ -1246,12 +1246,27 @@ pub(crate) fn send_room_wake(chat_id: &str, wake: &str) -> Result<(), WireError>
     if wake != room::room_turn_wake(room_id, seq, reason.clone()) {
         return Err(invalid());
     }
+    // 예약에 묶인 사람 첨부만 다시 확인한다. 파일 복사 중 취소되거나 다른 턴이 서면 보내지 않는다.
+    let (images, attached) = if let room::WakeReason::User { images, files } = &reason {
+        let bytes = st.cli == Cli::Claude;
+        drop(st);
+        check_attachment_count(images, files)?;
+        let checked = (chat_images(images, bytes)?, chat_files(chat_id, files)?);
+        st = lock(&chat.st);
+        if st.room_turn.as_ref().is_none_or(|(s, r)| *s != seq || r != &reason) {
+            return Err(invalid());
+        }
+        checked
+    } else {
+        (vec![], vec![])
+    };
     st = start_ready(&chat, st)?;
     if st.room_turn != Some((seq, reason)) || st.core.live().is_none() {
         return Err(invalid());
     }
     let a = st.core.adapter().ok_or_else(invalid)?;
-    let step = a.encode_user(wake, &[], None).map_err(|w| fail(w, "room wake failed"))?;
+    let text = with_file_refs(wake, &attached);
+    let step = a.encode_user(&text, &images, None).map_err(|w| fail(w, "room wake failed"))?;
     if !chat_proc::apply(&*chat, &mut st, step) {
         return Err(fail("exited", "room member exited"));
     }
@@ -1294,9 +1309,7 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
     if (b.text.trim().is_empty() && b.images.is_empty() && b.files.is_empty()) || b.text.len() > TEXT_MAX {
         return Err(fail("bad-text", "the message is empty or too long"));
     }
-    if b.images.len() + b.files.len() > IMAGES_MAX {
-        return Err(fail("too-many-attachments", "too many attachments in one message"));
-    }
+    check_attachment_count(&b.images, &b.files)?;
     let chat = find(&b.chat)?;
     // 파일을 읽고 쓰는 일이라 채팅 잠금 앞에서 — CLI 는 채팅마다 고정이다
     let cli = lock(&chat.st).cli;
@@ -1331,6 +1344,12 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
 }
 
 pub(super) const IMAGES_MAX: usize = 8;
+pub(super) fn check_attachment_count(images: &[String], files: &[String]) -> Result<(), WireError> {
+    if images.len() + files.len() > IMAGES_MAX {
+        return Err(fail("too-many-attachments", "too many attachments in one message"));
+    }
+    Ok(())
+}
 /// 기록 그림(`agent_transcript::IMAGE_MAX_BYTES`)과 같은 값.
 const IMAGE_MAX_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -1339,7 +1358,7 @@ pub(super) fn chat_images(paths: &[String], bytes: bool) -> Result<Vec<crate::si
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let root = crate::agent_attachments::attachments_root().map_err(|_| fail("image-outside", "the attachment folder is unavailable"))?;
+    let root = attachments_root().map_err(|_| fail("image-outside", "the attachment folder is unavailable"))?;
     images_in(&root, paths, bytes)
 }
 
@@ -1352,7 +1371,7 @@ fn images_in(root: &Path, paths: &[String], bytes: bool) -> Result<Vec<crate::si
         .iter()
         .map(|p| {
             let real = std::fs::canonicalize(p).map_err(|_| fail("image-missing", "an attached image is missing"))?;
-            if real == root || !real.starts_with(&root) {
+            if real == root || !real.starts_with(&root) || Path::new(p).is_symlink() {
                 return Err(fail("image-outside", "an attached image is outside the attachment folder"));
             }
             let meta = std::fs::metadata(&real).map_err(|_| fail("image-missing", "an attached image is missing"))?;
@@ -1418,7 +1437,7 @@ fn chat_files(id: &str, paths: &[String]) -> Result<Vec<AttachedFile>, WireError
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let root = crate::agent_attachments::attachments_root().map_err(|_| fail("file-outside", "the attachment folder is unavailable"))?;
+    let root = attachments_root().map_err(|_| fail("file-outside", "the attachment folder is unavailable"))?;
     let chats = sidechat_root().ok_or_else(|| fail("no-data-root", "the app data folder is unknown"))?;
     let own = store::chat_dir(&chats, id).ok_or_else(|| fail("bad-chat", "invalid side chat id"))?;
     std::fs::create_dir_all(&own).map_err(|e| fail("chat-dir", e.to_string()))?;
@@ -1441,12 +1460,20 @@ pub(super) fn files_in(root: &Path, cwd: &Path, paths: &[String]) -> Result<Vec<
     picked.into_iter().map(|(real, name)| copy_unique(&real, &dest, Path::new(&name))).collect()
 }
 
+fn attachments_root() -> Result<PathBuf, String> {
+    #[cfg(test)]
+    if let Some(f) = lock(&FAKE).as_ref() {
+        return Ok(f.root.join("attachments"));
+    }
+    crate::agent_attachments::attachments_root()
+}
+
 /// 앱 첨부 자리 안의 실제 파일인지만 본다 — 옮기지 않는다(채팅 타일은 cwd 가 사용자 저장소라 사본을 두지 않는다).
 pub(super) fn files_checked(paths: &[String]) -> Result<Vec<AttachedFile>, WireError> {
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let root = crate::agent_attachments::attachments_root().map_err(|_| fail("file-outside", "the attachment folder is unavailable"))?;
+    let root = attachments_root().map_err(|_| fail("file-outside", "the attachment folder is unavailable"))?;
     files_checked_in(&root, paths)
 }
 
@@ -1463,7 +1490,7 @@ fn pick_files(root: &Path, paths: &[String]) -> Result<Vec<(PathBuf, std::ffi::O
     let mut picked = Vec::with_capacity(paths.len());
     for p in paths {
         let real = std::fs::canonicalize(p).map_err(|_| fail("file-missing", "an attached file is missing"))?;
-        if real == root || !real.starts_with(&root) {
+        if real == root || !real.starts_with(&root) || Path::new(p).is_symlink() {
             return Err(fail("file-outside", "an attached file is outside the attachment folder"));
         }
         let meta = std::fs::metadata(&real).map_err(|_| fail("file-missing", "an attached file is missing"))?;

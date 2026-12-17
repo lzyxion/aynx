@@ -36,6 +36,9 @@ import { retryUntilViewerBack } from "$lib/app/viewer-wait";
 import { attachChatTileFiles } from "$lib/app/chat-tile-attach";
 import { attachFilesToAgentTile } from "$lib/app/transfer.svelte.js";
 import { fillSideChat, sideChatAskTitle } from "$lib/app/side-chat-ask.svelte.js";
+import { ensureComposerRoom, fillRoomComposer, talk } from "./side-chat-rooms.svelte";
+import { openRoomSurface } from "./side-chat-open";
+import { attachRoomFiles } from "./side-chat-room-attach";
 
 export interface ShareProgress {
   /** 읽는 파일 번호(1부터) · 0 = 옮기거나 넣는 중 */
@@ -366,7 +369,19 @@ function arrive(paneId: string, focus: () => void): void {
 }
 
 async function toSideChat(share: DeviceShare): Promise<Outcome> {
-  if (!share.text?.trim() || share.files.length) return fail(t("app.share.fail.empty"));
-  await fillSideChat(share.text);
+  if (!share.files.length) {
+    if (!share.text?.trim()) return fail(t("app.share.fail.empty"));
+    await fillSideChat(share.text);
+    return { ok: true };
+  }
+  const { id } = await ensureComposerRoom();
+  const problem = attachProblem(share, id);
+  if (problem) return problem;
+  const files = await readFiles(share);
+  if (!Array.isArray(files)) return files;
+  if (talk.activeRoomId !== id) return fail(t("app.share.fail.gone"));
+  if (!(await attachRoomFiles(id, files))) return fail(t("app.share.fail.attach"));
+  if (share.text?.trim()) fillRoomComposer(id, share.text);
+  openRoomSurface();
   return { ok: true };
 }

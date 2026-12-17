@@ -1,11 +1,17 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { Channel, invoke } from "$lib/ipc";
+import { stageAgentFiles, stageFsPaths, stageLocalPaths } from "$lib/agent-attachments";
+import { attachProducerFiles, attachProducerFsDrag, observeProducerComposer } from "$lib/app/producer-attach";
+import { composerAttachmentsOf } from "$lib/pane/composer-attachments.svelte.js";
 import type { ProducerEvent, ProducerSnapshot } from "./producer-api";
 
 // 실제 상태 모듈/API를 부른다. 반응성 렌더링 대신 구독 수명과 사건 접기를 검사한다.
 vi.hoisted(() => { vi.stubGlobal("$state", <T>(value: T) => value); });
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
-import { joinProducer, leaveProducer, observeProducer, producerLiveOf, setProducerConvHook, type ProducerTarget } from "$lib/app/producer-chat.svelte.js";
+vi.mock("$lib/app/notice", () => ({ showNotice: vi.fn() }));
+vi.mock("$lib/fs-backend", () => ({ LOCAL_KEY: "local" }));
+vi.mock("$lib/agent-attachments", () => ({ stageAgentFiles: vi.fn(), stageFsPaths: vi.fn(), stageLocalPaths: vi.fn() }));
+import { joinProducer, leaveProducer, observeProducer, producerLiveOf, sendProducer, setProducerConvHook, type ProducerTarget } from "$lib/app/producer-chat.svelte.js";
 
 const target: ProducerTarget = { chat: "pc-resub", cli: "claude", model: "opus", effort: "high", studio: "C:/repo", conv: null };
 const snapshot = (seq = 0): ProducerSnapshot => ({
@@ -40,6 +46,79 @@ function emit(sub: Sub, ev: ProducerEvent["ev"], n = ++seq) {
 }
 afterEach(() => { leaveProducer(target.chat); vi.mocked(invoke).mockReset(); });
 afterAll(() => vi.unstubAllGlobals());
+
+describe("조정자 첨부", () => {
+  it("준비 도중 읽기 전용이 되거나 채팅이 닫히면 칩을 걷는다", async () => {
+    server();
+    await joinProducer(target);
+    const live = producerLiveOf(target.chat)!;
+    for (const close of [() => { live.readOnly = true; }, () => { live.ended = "closed"; }, () => leaveProducer(target.chat)]) {
+      live.readOnly = false;
+      live.ended = null;
+      vi.mocked(stageAgentFiles).mockResolvedValueOnce(["C:/attachments/a.txt"]);
+      const pending = attachProducerFiles(target.chat, [new File(["a"], "a.txt")]);
+      expect(composerAttachmentsOf(target.chat)).toHaveLength(1);
+      close();
+      expect(await pending).toBe(false);
+      expect(composerAttachmentsOf(target.chat)).toHaveLength(0);
+    }
+  });
+
+  it("로컬 · SSH 파일을 같은 채팅에 준비하고 마지막 잎을 닫을 때만 비운다", async () => {
+    server();
+    await joinProducer(target);
+    const first = observeProducerComposer(target);
+    const last = observeProducerComposer(target);
+    vi.mocked(stageLocalPaths).mockResolvedValueOnce(["C:/attachments/a.png"]);
+    vi.mocked(stageFsPaths).mockResolvedValueOnce(["C:/attachments/b.txt"]);
+    attachProducerFsDrag(target.chat, { backendKey: "local", paths: ["C:/a.png"] });
+    attachProducerFsDrag(target.chat, { backendKey: "ssh:7", paths: ["/home/b.txt"] });
+    await Promise.resolve();
+    expect(stageFsPaths).toHaveBeenCalledWith("download", 7, ["/home/b.txt"], expect.any(Function));
+    first();
+    expect(composerAttachmentsOf(target.chat).map(a => a.path)).toEqual(["C:/attachments/a.png", "C:/attachments/b.txt"]);
+    last();
+    expect(composerAttachmentsOf(target.chat)).toHaveLength(0);
+  });
+
+  it("첨부만 보내고 대기열에서 수락되면 파일 이름이 말풍선에 남는다", async () => {
+    server();
+    await joinProducer(target);
+    vi.mocked(invoke).mockResolvedValueOnce({ state: "queued", epoch: 3 });
+    const id = await sendProducer(target, "", ["C:/attachments/a.png"], ["C:/attachments/b.txt"]);
+    expect(id).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith("producer_chat_send", expect.objectContaining({
+      clientId: id, text: "", images: ["C:/attachments/a.png"], files: ["C:/attachments/b.txt"],
+    }));
+    emit(subs[0], { t: "userAccepted", clientId: id, text: "", files: ["a.png", "b.txt"] });
+    expect(producerLiveOf(target.chat)?.state.entries).toEqual([
+      expect.objectContaining({ kind: "user", text: "", accepted: true, files: ["a.png", "b.txt"] }),
+    ]);
+  });
+
+  it("빈 글과 읽기 전용은 보내지 않고 서버 거절도 입력 칸에 실패로 돌려준다", async () => {
+    server();
+    await joinProducer(target);
+    const live = producerLiveOf(target.chat)!;
+    expect(await sendProducer(target, " ")).toBeNull();
+    live.readOnly = true;
+    expect(await sendProducer(target, "", ["a.png"])).toBeNull();
+    expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "producer_chat_send")).toBe(false);
+    live.readOnly = false;
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("[server-outdated]"));
+    expect(await sendProducer(target, "확인", [], ["b.txt"])).toBeNull();
+    expect(live.error).toBe("orch.producer.err.attachOutdated");
+    expect(live.sending).toBe(false);
+  });
+
+  it("다시 붙을 때 liveTurn의 첨부를 복원한다", async () => {
+    server(async sub => ({ subGen: sub.gen, snapshot: { ...snapshot(), liveTurn: [
+      { t: "userAccepted", clientId: "c1", text: "", files: ["img.png"] },
+    ] } }));
+    await joinProducer(target);
+    expect(producerLiveOf(target.chat)?.state.entries[0]).toMatchObject({ kind: "user", accepted: true, files: ["img.png"] });
+  });
+});
 
 describe("조정자 재부착 — 새 Channel과 subGen", () => {
   it("떠나도 close/open 없이 같은 채팅을 다시 구독하고 도구·권한·깨움·턴 끝·exited를 받는다", async () => {

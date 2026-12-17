@@ -254,7 +254,7 @@ fn verify_command_only_from_the_human_start() {
 #[test]
 fn album_opens_only_from_human_op() {
     let src = include_str!("album.rs");
-    assert!(src.contains("prepared.commit(") && src.contains("dispatch(&chat, &mut st, src, text)"));
+    assert!(src.contains("prepared.commit(") && src.contains("dispatch(&chat, &mut st, src, message)"));
     // 걷은 새 앨범 화면의 op 는 서버가 모른다
     for gone in ["producer_album_start", "producer_fork_probe", "orchestration_album_defaults"] {
         assert!(!super::super::is_producer_op(gone), "{gone}");

@@ -9,6 +9,7 @@ import { pushAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { messengerBotLabel } from "$lib/app/messenger";
 import { bridgeLabel, scopeOf, tileLabel } from "$lib/app/messenger-label";
 import { agentAlertGroup } from "$lib/dock-alert-groups";
+import { deferTileAlertForSummary } from "$lib/app/tile-summary-defer";
 
 /**
  * 에이전트 턴 끝 · 권한 물음을 띄운다 — 이벤트는 모든 창에 방송되지만 그 타일을 쥔 창만 여기까지 온다.
@@ -31,23 +32,40 @@ export function notifyAgent(pane: PaneSpec, kind: AgentNotifyKind, logo: string 
   if (where === "none") return;
 
   const msg = agentNotifyMessage(kind, name, t, agent);
-  pushAgentBanner({
-    paneId: pane.id,
-    kind,
-    agent,
-    logo,
-    label: name,
-    text: msg.toast,
-    short: msg.body,
-    bornFocused: where === "focused",
-    // 묶음은 알린 순간 정한다
-    group: agentAlertGroup({
+  const emit = () => {
+    pushAgentBanner({
       paneId: pane.id,
-      host: pane.kind === "ssh" ? pane.alias || null : null,
-      tileLabel: name,
+      kind,
+      agent,
       logo,
-      scope: scopeOf(pane),
-    }),
-  });
-  if (where === "os" && !deviceTakesAgentAlerts()) void notifyOs(`${APP} · ${name}`, msg.body).catch(() => {});
+      label: name,
+      text: msg.toast,
+      short: msg.body,
+      bornFocused: where === "focused",
+      // 묶음은 알린 순간 정한다
+      group: agentAlertGroup({
+        paneId: pane.id,
+        host: pane.kind === "ssh" ? pane.alias || null : null,
+        tileLabel: name,
+        logo,
+        scope: scopeOf(pane),
+      }),
+    });
+    if (where === "os" && !deviceTakesAgentAlerts()) void notifyOs(`${APP} · ${name}`, msg.body).catch(() => {});
+  };
+  if (
+    kind !== "permission" &&
+    (pane.kind === "local" || pane.kind === "ssh") &&
+    deferTileAlertForSummary({
+      enabled: settings.notifySideChat,
+      paneId: pane.id,
+      tileId: sessionStreamOf(pane),
+      tileKind: "terminal",
+      isLocal: pane.kind === "local",
+      fallback: emit,
+    })
+  ) {
+    return;
+  }
+  emit();
 }

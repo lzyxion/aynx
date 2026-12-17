@@ -149,6 +149,13 @@ describe("대기열 줄", () => {
     expect(queueSummary([], true)).toEqual({ count: 0, held: false, failed: 0 });
     expect(queueRows(null, {})).toEqual([]);
   });
+
+  it("첨부만 보낸 글도 새 창과 보낸 창에 이름이 보인다", () => {
+    const queue = { items: [{ clientId: "a", state: "queued" as const, files: ["a.png", "b.txt"] }], held: false };
+    expect(queueRows(queue, {})[0].text).toBe("a.png · b.txt");
+    expect(queueRows(queue, { a: "  " })[0].text).toBe("a.png · b.txt");
+    expect(queueRows(queue, { a: "확인" })[0].text).toBe("확인 · a.png · b.txt");
+  });
 });
 
 describe("머리 상태 낱말 · 끝 · 이어받기", () => {

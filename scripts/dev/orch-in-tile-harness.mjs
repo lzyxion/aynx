@@ -323,7 +323,8 @@ check("2 머리줄 · 탭 — 아이콘은 쓰던 채팅 타일 그대로(CLI �
   [true, true, false, ["조정자", "조정자", true], false, false, true, false]);
 const COMPOSER = `document.querySelector('${P(prodPane)} [data-producer-face] [data-flip-composer]')`;
 check("2 입력 칸 = 채팅 타일 모양 — 두 줄 상자 · [+] · 모드 칩(그 CLI 원어 · 툴팁에 다음 턴부터) · 모델 칩",
-  await evj(`(() => { const c = ${COMPOSER}; const m = c?.querySelector('[data-album-mode-chip]'); return JSON.stringify([!!c?.querySelector('.wrap.two'), !!c?.querySelector('[data-flip-leading] [data-producer-plus]'),
+  await evj(`(() => { const c = ${COMPOSER}; const m = c?.querySelector('[data-album-mode-chip]'); return JSON.stringify([!!c?.querySelector('.wrap.two'),
+    !!c?.querySelector('[data-flip-leading] [data-producer-plus]:enabled') && !!c.querySelector('input[type="file"][multiple]'),
     m?.dataset.albumModeChip, m?.textContent.trim(), (m?.title ?? '').includes('다음 턴부터'), !!c?.querySelector('[data-flip-in-field] [data-chat-model-chip]')]); })()`),
   [true, true, "edits", "Edits", true, true]);
 check("2 걷은 것 — 둘째 머리줄 · 수명 안내 띠 · '턴 끝 · 조정자 쉼' · 대화 머리(아바타 줄) 없음",
@@ -338,7 +339,7 @@ check("2 앞 대화가 그대로 — 출발 대화 기록이 위 · '스웜 시�
     return JSON.stringify([at(${JSON.stringify(SRC_SAY)}) >= 0, at('판정을 한 곳으로') < at('스웜 시작'), at('스웜 시작') < at('스웜을 열었습니다'), (tx.match(/대화의 처음입니다/g) ?? []).length,
       at('대화의 처음입니다') < at(${JSON.stringify(SRC_SAY)}), b.querySelectorAll('[data-item="tool"], [data-item="tool-fold"], [data-item="pills"]').length > 0]); })()`),
   [true, true, true, 1, true, true]);
-check("2 fullNotCarried — 토스트 한 줄", (await toasts()).some((x) => x.includes("전체 접근은 스웜에 넘기지 않습니다")), true);
+check("2 fullNotCarried — 토스트 한 줄", (await toasts()).some((x) => x.includes("스웜은 Full Access를 이어받지 않습니다")), true);
 check("2 진행 칸 — 이름 '스웜 진행' · [크게 보기] 없음 · 홈 · 새 스웜 · 경로 줄 없음",
   await evj(`(() => { const b = document.querySelector('${P(runPane)}'); return JSON.stringify([b?.querySelector(':scope > [data-pane-head]')?.textContent.includes('스웜 진행'), !!b?.querySelector('[data-album-pane-full], [data-pane-track-go="full"]'), !!b?.querySelector('[data-library-new-album]'), !!b?.querySelector('[data-orch-path]')]); })()`),
   [true, false, false, false]);

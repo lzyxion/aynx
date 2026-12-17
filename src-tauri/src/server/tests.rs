@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 64, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 65, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,7 +227,9 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 64);
+    assert_eq!(frame::PROTOCOL_MAX, 65);
+    assert_eq!(frame::SIDE_CHAT_ROOM_ATTACH_PROTOCOL, 65);
+    assert_eq!(frame::PRODUCER_ATTACH_PROTOCOL, 65);
     assert_eq!(frame::SIDE_CHAT_ROOM_PERM_PROTOCOL, 64);
     assert_eq!(frame::SIDE_CHAT_ASSISTANT_PROTOCOL, 62);
     assert_eq!(frame::SIDE_CHAT_LOCAL_TILES_PROTOCOL, 63);
@@ -2489,7 +2491,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 64);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 65);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

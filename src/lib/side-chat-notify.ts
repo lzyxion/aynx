@@ -7,7 +7,7 @@
 
 import type { BannerKind } from "$lib/agent-banners";
 import type { Key } from "$lib/i18n/keys";
-import type { RoomEvent, RoomSummary } from "$lib/side-chat-room";
+import type { LinkedTileKind, RoomEvent, RoomSummary } from "$lib/side-chat-room";
 
 export type SideChatNotifyKind = "finished" | "failed" | "permission";
 
@@ -47,4 +47,21 @@ export function sideChatNotifyText(
   tr: (key: Key, params?: Record<string, string | number>) => string,
 ): string {
   return tr(TEXT[kind], { title });
+}
+
+/** 서버 `side_chat_room::should_summarize_tile` 와 같은 판정 — 이 타일이 끝날 때 요약을 돌릴 방 id 목록 */
+export function summarizingRoomIds(
+  rooms: readonly RoomSummary[],
+  tileId: string,
+  tileKind: LinkedTileKind,
+  isLocal: boolean,
+): string[] {
+  const ids: string[] = [];
+  for (const { room } of rooms) {
+    if (room.members.length === 0) continue;
+    const saved = room.linkedTiles.find((t) => t.kind === tileKind && t.tileId === tileId);
+    const active = saved ? saved.autoSummarize : isLocal && !!room.autoSummarizeLocal;
+    if (active) ids.push(room.id);
+  }
+  return ids;
 }

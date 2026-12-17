@@ -14,6 +14,7 @@ import { APP, deviceTakesAgentAlerts, notifyOs, windowFocused } from "$lib/app/o
 import { messengerBotLabel } from "$lib/app/messenger";
 import { bridgeLabel, scopeOf, tileLabel } from "$lib/app/messenger-label";
 import { agentAlertGroup } from "$lib/dock-alert-groups";
+import { clearDeferredTileAlert, deferTileAlertForSummary } from "$lib/app/tile-summary-defer";
 
 /**
  * 채팅 잎의 턴 끝 · 권한 물음 알림 — 터미널 AI 타일(`app/agent-notify.ts`)과 같은 표면 · 같은 설정이다. 터미널 알림 함수는 부르지 않는다 — 시험이 소스를 훑는다.
@@ -46,18 +47,28 @@ function notifyChatTile(paneId: string, cli: ChatTileCli, kind: Exclude<BannerKi
     kind === "failed"
       ? { toast: t("app.agent.failed.toast", { name: label, agent: agent ?? cli }), body: t("app.agent.failed.body", { agent: agent ?? cli }) }
       : agentNotifyMessage(kind, label, t, agent);
-  pushAgentBanner({
-    paneId,
-    kind,
-    agent,
-    logo: cli,
-    label,
-    text: msg.toast,
-    short: msg.body,
-    bornFocused: where === "focused",
-    group: agentAlertGroup({ paneId, host: null, tileLabel: label, logo: cli, scope: scopeOf(pane) }),
-  });
-  if (where === "os" && !deviceTakesAgentAlerts()) void notifyOs(`${APP} · ${label}`, msg.body).catch(() => {});
+  const emit = () => {
+    pushAgentBanner({
+      paneId,
+      kind,
+      agent,
+      logo: cli,
+      label,
+      text: msg.toast,
+      short: msg.body,
+      bornFocused: where === "focused",
+      group: agentAlertGroup({ paneId, host: null, tileLabel: label, logo: cli, scope: scopeOf(pane) }),
+    });
+    if (where === "os" && !deviceTakesAgentAlerts()) void notifyOs(`${APP} · ${label}`, msg.body).catch(() => {});
+  };
+  if (
+    kind !== "permission" &&
+    stream &&
+    deferTileAlertForSummary({ enabled: settings.notifySideChat, paneId, tileId: stream, tileKind: "chat", isLocal: !pane.chat?.host, fallback: emit })
+  ) {
+    return;
+  }
+  emit();
 }
 
 /** 사건 적용에서만 부른다 — 스냅숏으로 다시 맞춘 지난 일은 알리지 않는다 */
@@ -70,6 +81,7 @@ export function noteChatTileEvent(
   // 알림보다 먼저 — 턴 끝의 새 알림이 곧바로 풀리지 않게
   chatTileBannerSignal(paneId, chatTileResolvedBy({ turnStarted: ev.t === "turnStarted", permissionsCleared: p.pendingBefore > 0 && p.pendingAfter === 0 }));
   if (ev.t === "turnStarted") {
+    clearDeferredTileAlert(paneId);
     clearAgentUnseen([paneId]);
     startedAt.set(paneId, Date.now());
   }
@@ -93,6 +105,7 @@ export function noteChatTileEvent(
     notifyChatTile(paneId, cli, kind, at === undefined ? null : Date.now() - at);
   }
   if (ev.t === "exited") {
+    clearDeferredTileAlert(paneId);
     startedAt.delete(paneId);
     deferredAt.delete(paneId);
   }

@@ -1,5 +1,5 @@
 /**
- * 채팅 입력 칸의 첨부 칩 상태 — 타일 id마다 목록 하나, 저장하지 않는다.
+ * 채팅 입력 칸의 첨부 칩 상태 — 타일 또는 방 id마다 목록 하나, 저장하지 않는다.
  * 경로가 차기 전에는 보내기를 막는다. `blob:` 은 빼기 · 비우기에서 거둔다.
  */
 import { showNotice } from "$lib/app/notice";
@@ -111,7 +111,21 @@ export function revokeSentPics(pics: readonly SentPic[] | undefined): void {
   for (const p of pics ?? []) URL.revokeObjectURL(p.url);
 }
 
-export function clearComposerAttachments(key: string): void {
-  for (const a of composerAttachmentsOf(key)) revoke(a);
+/** 전송 결과가 올 때까지 미리보기 URL도 함께 넘긴다. */
+export function takeComposerAttachments(key: string): ComposerAttachment[] {
+  const list = [...composerAttachmentsOf(key)];
   setList(key, []);
+  return list;
+}
+
+export function restoreComposerAttachments(key: string, list: readonly ComposerAttachment[]): void {
+  setList(key, [...list, ...composerAttachmentsOf(key)]);
+}
+
+export function releaseComposerAttachments(list: readonly ComposerAttachment[]): void {
+  for (const a of list) revoke(a);
+}
+
+export function clearComposerAttachments(key: string): void {
+  releaseComposerAttachments(takeComposerAttachments(key));
 }

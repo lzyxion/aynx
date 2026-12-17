@@ -1,7 +1,10 @@
 import { listen } from "$lib/ipc";
+import { clearComposerAttachments } from "$lib/pane/composer-attachments.svelte.js";
+import { syncRoomsForSummaryDefer } from "./tile-summary-defer";
 import { hasReason, stripReason } from "$lib/error-reason";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { mostUrgentDot, type Dot } from "$lib/chat/chat-presentation";
+import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
 import { loadPersonas, subscribePersonas } from "./side-chat-personas.svelte";
 import * as api from "$lib/side-chat-room";
 import { listPersonas, seedPersonas, seedPersonaPayload } from "$lib/side-chat-personas";
@@ -17,6 +20,8 @@ let error = $state<string | null>(null);
 let outdated = $state(false);
 let prefill = $state.raw<{ roomId: string; text: string; n: number } | null>(null);
 let prefillSeq = 0;
+// 전송 결과를 기다리는 사이 다른 방을 열었으면 원래 방을 다시 열 때만 글을 돌려준다.
+const failedText = new Map<string, string>();
 const running = (s: RoomSummary) => s.queued > 0 || Object.values(s.memberStatuses).some(m => m.status === "running" || m.status === "permission");
 
 export const talk = {
@@ -54,6 +59,11 @@ export function fillRoomComposer(roomId: string, text: string) {
 
 export function consumeRoomPrefill(n: number) {
   if (prefill?.n === n) prefill = null;
+}
+
+function clearRoomDraft(id: string) {
+  failedText.delete(id);
+  clearComposerAttachments(id);
 }
 
 export function roomsHeadDot(): Dot {
@@ -96,16 +106,22 @@ let listening: Promise<void> | undefined;
 let watching = false;
 let opening: RoomEvent[] | null = null;
 
+function setRooms(next: RoomSummary[]) {
+  rooms = next;
+  syncRoomsForSummaryDefer(next);
+}
+
 function adopt({ room, memberStatuses, round, queued, defaultPermMode, effectivePermMode, permAllow }: RoomSummary) {
   revision++;
   const summary = { room, memberStatuses, round, queued, defaultPermMode, effectivePermMode, permAllow };
-  rooms = api.sortRooms([summary, ...rooms.filter(s => s.room.id !== room.id)]);
+  setRooms(api.sortRooms([summary, ...rooms.filter(s => s.room.id !== room.id)]));
 }
 
 function forget(id: string) {
   revision++;
+  clearRoomDraft(id);
   if (activeRoomId === id) closeActiveRoom();
-  rooms = rooms.filter(s => s.room.id !== id);
+  setRooms(rooms.filter(s => s.room.id !== id));
 }
 
 function fold(event: RoomEvent) {
@@ -148,7 +164,10 @@ export async function refreshRooms() {
     const list = await api.listRooms();
     if (start !== revision) return true;
     revision++;
-    rooms = api.sortRooms(list.rooms);
+    for (const { room } of rooms) {
+      if (!list.rooms.some(s => s.room.id === room.id)) clearRoomDraft(room.id);
+    }
+    setRooms(api.sortRooms(list.rooms));
     if (outdated) error = null;
     outdated = false;
     if (activeRoomId && !talk.activeRoom) closeActiveRoom();
@@ -175,6 +194,11 @@ export async function openRoom(id: string) {
     const detail = await api.getRoom(id);
     if (ticket !== selection) return;
     adopt(detail);
+    const retry = failedText.get(id);
+    if (retry) {
+      failedText.delete(id);
+      fillRoomComposer(id, retry);
+    }
     messages = detail.messages;
     hasEarlier = (messages[0]?.seq ?? 0) > 1;
   } catch (e) {
@@ -297,13 +321,18 @@ export async function removeRoom(id: string) {
   } catch (e) { roomError(e); }
 }
 
-export async function sendToRoom(id: string, text: string) {
+export async function sendToRoom(id: string, text: string, images: string[] = [], files: string[] = []) {
   try {
-    const { message } = await api.sendRoomMessage(id, text);
+    const { message } = await api.sendRoomMessage(id, text, images, files);
     if (activeRoomId === id) messages = api.mergeMessages(messages, [message]);
     return true;
   } catch (e) {
-    roomError(e);
+    if (activeRoomId !== id) {
+      if (text && rooms.some(s => s.room.id === id)) failedText.set(id, text);
+    } else if (images.length || files.length) {
+      // 판 62~64에서도 글만 보내기는 계속 쓸 수 있다.
+      error = api.roomServerOutdated(e) ? sideChatErrorText(e) : chatTileErrorText(e);
+    } else roomError(e);
     return false;
   }
 }

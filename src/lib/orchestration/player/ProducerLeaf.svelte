@@ -13,6 +13,7 @@
   import type { PaneSpec } from "$lib/session";
   import { noteProducerSpec } from "$lib/app/orchestration.svelte.js";
   import { observeProducer, openProducer, producerLiveOf, type ProducerTarget } from "$lib/app/producer-chat.svelte.js";
+  import { observeProducerComposer } from "$lib/app/producer-attach";
   import { runSummaryOf } from "$lib/app/orch-pulse.svelte.js";
   import { continueAsChat, openAlbumPane } from "$lib/app/album-tile.svelte.js";
   import { setPaneTools } from "$lib/pane/pane-tools.svelte.js";
@@ -51,6 +52,10 @@
   // 붙기는 채팅 id 에만 건다 — target 이 대화 id 로 새로 지어질 때 떠났다 다시 붙으면 첫 말 말풍선을 잃고
   // CLI 가 아직 쓰지 않은 기록을 읽어 "그 대화를 찾지 못했습니다" 가 뜬다.
   const chatId = $derived(target?.chat ?? null);
+  // 탭을 숨겨 구독이 풀려도 아직 보내지 않은 첨부는 마지막 잎이 닫힐 때까지 둔다.
+  $effect(() => {
+    if (chatId) return observeProducerComposer({ chat: chatId });
+  });
   // 부모 상자 목록이 다시 지어질 때마다 prop 이 새로 읽힌다 — 값으로 걸러야 떠났다 다시 붙지 않는다(다시 붙으면 실시간 상태가 스냅숏으로 되돌아감)
   const shown = $derived(visible);
   $effect(() => {

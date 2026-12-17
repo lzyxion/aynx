@@ -20,7 +20,7 @@ use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
     SIDE_CHAT_AGY_PROTOCOL, SIDE_CHAT_FILES_PROTOCOL, SIDE_CHAT_LINKS_PROTOCOL, SIDE_CHAT_METERS_PROTOCOL, SIDE_CHAT_PERM_PROTOCOL,
-    SIDE_CHAT_ROOM_PERM_PROTOCOL, SIDE_CHAT_SEEN_PROTOCOL, SIDE_CHAT_VIEWERS_PROTOCOL,
+    SIDE_CHAT_ROOM_ATTACH_PROTOCOL, SIDE_CHAT_ROOM_PERM_PROTOCOL, SIDE_CHAT_SEEN_PROTOCOL, SIDE_CHAT_VIEWERS_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -485,10 +485,28 @@ pub async fn side_chat_room_delete(webview: tauri::Webview, room_id: String) -> 
     call(Grade::Write, "side_chat_room_delete", json!({ "roomId": room_id })).await
 }
 
+fn room_send_body(protocol: Option<u32>, room_id: String, text: String, images: Vec<String>, files: Vec<String>) -> Result<Value, String> {
+    let mut body = json!({ "roomId": room_id, "text": text });
+    if !images.is_empty() || !files.is_empty() {
+        if protocol.is_some_and(|p| p < SIDE_CHAT_ROOM_ATTACH_PROTOCOL) {
+            return Err(with_reason(SERVER_OUTDATED, tr!(
+                ko: "대화방에 파일을 첨부하려면 설정에서 세션 서버를 다시 시작하세요. 열린 셸 세션이 닫힙니다.",
+                en: "Restart the session server in Settings to attach files in rooms. Open shell sessions will close."
+            )));
+        }
+        body["images"] = json!(images);
+        body["files"] = json!(files);
+    }
+    Ok(body)
+}
+
 #[tauri::command]
-pub async fn side_chat_room_send(webview: tauri::Webview, room_id: String, text: String) -> Result<Value, String> {
+pub async fn side_chat_room_send(
+    webview: tauri::Webview, room_id: String, text: String, images: Option<Vec<String>>, files: Option<Vec<String>>,
+) -> Result<Value, String> {
     room_caller(&webview)?;
-    call(Grade::Write, "side_chat_room_send", json!({ "roomId": room_id, "text": text })).await
+    let body = room_send_body(client::negotiated_protocol(), room_id, text, images.unwrap_or_default(), files.unwrap_or_default())?;
+    call(Grade::Write, "side_chat_room_send", body).await
 }
 
 #[tauri::command]
@@ -608,6 +626,15 @@ pub(crate) fn forget_window(label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_attachments_need_protocol_65() {
+        let body = |p, i, f| room_send_body(Some(p), "rm-a".into(), "hi".into(), i, f);
+        assert_eq!(body(64, vec![], vec![]).unwrap(), json!({"roomId":"rm-a","text":"hi"}));
+        assert!(body(64, vec!["a.png".into()], vec![]).unwrap_err().contains(SERVER_OUTDATED));
+        assert!(body(64, vec![], vec!["b.txt".into()]).unwrap_err().contains(SERVER_OUTDATED));
+        assert_eq!(body(65, vec![], vec!["b.txt".into()]).unwrap()["files"], json!(["b.txt"]));
+    }
 
     #[test]
     fn room_permissions_need_protocol_64() {

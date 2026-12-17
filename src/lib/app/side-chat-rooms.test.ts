@@ -3,7 +3,8 @@ import { invoke } from "$lib/ipc";
 import type { RoomEvent, RoomSummary } from "$lib/side-chat-room";
 import { roomNotifyKind } from "$lib/side-chat-notify";
 import { askSideChat, fillSideChat, sideChatAskBasis, sideChatAskTitle } from "./side-chat-ask.svelte";
-import { closeActiveRoom, consumeRoomPrefill, decideMemberPermission, openRoom, refreshRooms, roomsHeadDot, talk } from "./side-chat-rooms.svelte";
+import { closeActiveRoom, consumeRoomPrefill, decideMemberPermission, openRoom, refreshRooms, roomsHeadDot, sendToRoom, talk } from "./side-chat-rooms.svelte";
+import { composerAttachmentsOf, restoreComposerAttachments, stageComposerAttachments, takeComposerAttachments } from "$lib/pane/composer-attachments.svelte.js";
 
 const ui = vi.hoisted(() => {
   const identity = <T>(value: T) => value;
@@ -40,6 +41,48 @@ beforeEach(async () => {
   vi.clearAllMocks();
 });
 afterAll(() => vi.unstubAllGlobals());
+
+describe("대화방 첨부", () => {
+  it("글 없이도 두 종류의 경로를 보내고 응답의 첨부를 보드에 남긴다", async () => {
+    rpc.mockResolvedValueOnce({ ...old, messages: [] });
+    await openRoom("old");
+    const images = ["C:/attachments/pic.png"], files = ["C:/attachments/note.txt"];
+    const message = { id: "m1", seq: 1, sender: { kind: "user" }, text: "", images, files };
+    rpc.mockResolvedValueOnce({ message, round: old.round });
+    expect(await sendToRoom("old", "", images, files)).toBe(true);
+    expect(rpc).toHaveBeenLastCalledWith("side_chat_room_send", { roomId: "old", text: "", images, files });
+    expect(talk.messages).toEqual([message]);
+  });
+
+  it("옛 서버의 거절 뒤에도 해당 방의 칩만 복원하고 글 전송은 유지한다", async () => {
+    rpc.mockResolvedValueOnce({ ...old, messages: [] });
+    await openRoom("old");
+    await stageComposerAttachments("old", [{ name: "a.txt" }], async () => ["C:/attachments/a.txt"]);
+    const taken = takeComposerAttachments("old");
+    expect(composerAttachmentsOf("old")).toEqual([]);
+    rpc.mockRejectedValueOnce("[server-outdated] restart");
+    expect(await sendToRoom("old", "hello", [], [taken[0].path!])).toBe(false);
+    expect(talk.outdated).toBe(false);
+    expect(talk.messages).toEqual([]);
+    restoreComposerAttachments("old", taken);
+    expect(composerAttachmentsOf("recent")).toEqual([]);
+    expect(composerAttachmentsOf("old")).toEqual(taken);
+  });
+
+  it("늦은 전송 실패는 원래 방을 다시 열 때 복원한다", async () => {
+    rpc.mockResolvedValueOnce({ ...old, messages: [] });
+    await openRoom("old");
+    rpc.mockRejectedValueOnce("[image-missing] gone");
+    const sent = sendToRoom("old", "사진 확인", ["C:/attachments/a.png"]);
+    rpc.mockResolvedValueOnce({ ...recent, messages: [] });
+    await openRoom("recent");
+    expect(await sent).toBe(false);
+    expect(talk.prefill).toBeNull();
+    rpc.mockResolvedValueOnce({ ...old, messages: [] });
+    await openRoom("old");
+    expect(talk.prefill).toMatchObject({ roomId: "old", text: "사진 확인" });
+  });
+});
 
 describe("터미널 질문과 공유의 대화방 입력", () => {
   it("최근 방을 골라 SSH 스트림만 추가하고 권한과 전송 설정은 보내지 않는다", async () => {

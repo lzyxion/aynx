@@ -74,8 +74,8 @@ fn fire(c: &Arc<ProducerChat>, o: &Orchestration, proc: ProcId) {
     let mut st = lock(&c.st);
     let kept = st.input.wake_reserved() && st.core.live() == Some(proc);
     let Some(r) = reserved else {
-        if let Next::Dispatch { src, text } = st.input.release_wake(now_ms()) {
-            dispatch(c, &mut st, src, text);
+        if let Next::Dispatch { src, message } = st.input.release_wake(now_ms()) {
+            dispatch(c, &mut st, src, message);
         }
         return;
     };
@@ -83,8 +83,8 @@ fn fire(c: &Arc<ProducerChat>, o: &Orchestration, proc: ProcId) {
     if kept {
         let src = st.input.start_wake(&r.wake_id, &r.text, now_ms());
         st.wake_view = Some(r.event);
-        let text = r.text;
-        if dispatch(c, &mut st, src, text) {
+        let message = r.text.as_str().into();
+        if dispatch(c, &mut st, src, message) {
             return;
         }
         st.wake_view = None;
@@ -93,8 +93,8 @@ fn fire(c: &Arc<ProducerChat>, o: &Orchestration, proc: ProcId) {
     }
     // 그 사이 프로세스가 끝났다 — 예약한 깨움은 나가지 않았다.
     let end = if st.core.live() == Some(proc) { WakeEnd::Unacked } else { WakeEnd::Exited };
-    if let Next::Dispatch { src, text } = st.input.release_wake(now_ms()) {
-        dispatch(c, &mut st, src, text);
+    if let Next::Dispatch { src, message } = st.input.release_wake(now_ms()) {
+        dispatch(c, &mut st, src, message);
     }
     orch_later(move |o| o.wake_ended(&s, &wake_id, end));
 }

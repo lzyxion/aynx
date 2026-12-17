@@ -4,6 +4,7 @@ import { settings } from "$lib/settings.svelte.js";
 import { pushAgentBanner, roomBannerSignal } from "$lib/app/agent-banners.svelte.js";
 import { APP, notifyOs, windowFocused } from "$lib/app/os-notify";
 import { shownRoomId } from "./side-chat-open";
+import { noteRoomEventForDeferredTiles } from "./tile-summary-defer";
 import type { RoomEvent, RoomSummary } from "$lib/side-chat-room";
 
 /**
@@ -13,14 +14,23 @@ import type { RoomEvent, RoomSummary } from "$lib/side-chat-room";
 
 export function notifyRoom(event: RoomEvent, before?: RoomSummary): void {
   const id = event.roomId;
-  if (event.type === "deleted") return;
+  if (event.type === "deleted") {
+    noteRoomEventForDeferredTiles(event, false);
+    return;
+  }
   if (event.type === "read" || event.message?.sender.kind === "user") roomBannerSignal(id, ["stop", "failed"]);
   if (!Object.values(event.memberStatuses).some(m => m.status === "permission")) roomBannerSignal(id, ["permission"]);
   const kind = roomNotifyKind(event, before);
-  if (!kind) return;
+  if (!kind) {
+    noteRoomEventForDeferredTiles(event, false);
+    return;
+  }
   const chatShown = shownRoomId() === id;
   const where = shouldNotifySideChat({ enabled: settings.notifySideChat, windowFocused: windowFocused(), chatShown });
-  if (where === "none") return;
+  if (where === "none") {
+    noteRoomEventForDeferredTiles(event, false);
+    return;
+  }
 
   const title = event.room.title;
   const text = sideChatNotifyText(kind, title, t);
@@ -42,4 +52,5 @@ export function notifyRoom(event: RoomEvent, before?: RoomSummary): void {
     group: { key: `room:${id}`, label: title },
   });
   if (where === "os") void notifyOs(APP, text).catch(() => {});
+  noteRoomEventForDeferredTiles(event, true);
 }

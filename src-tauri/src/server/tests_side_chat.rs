@@ -124,9 +124,11 @@ fn side_chat_spawns_only_from_the_send_op() {
 fn side_chat_stdin_only_human() {
     assert_eq!(SRC.matches(".encode_user(").count(), 2);
     let wake = body_of(SRC, "fn send_room_wake(");
-    let write = wake.find(".encode_user(wake, &[], None)").unwrap();
+    let write = wake.find(".encode_user(&text, &images, None)").unwrap();
     for check in ["wake.starts_with(\"[aynx-room-turn \")", "wake.starts_with(\"[aynx-tile-done \")",
-                  "wake != room::room_turn_wake(room_id, seq, reason.clone())", "st.room_turn != Some((seq, reason))"] {
+                  "wake != room::room_turn_wake(room_id, seq, reason.clone())", "st.room_turn != Some((seq, reason))",
+                  "room::WakeReason::User { images, files } = &reason", "chat_images(images, bytes)?",
+                  "chat_files(chat_id, files)?", "let text = with_file_refs(wake, &attached);"] {
         assert!(wake.find(check).unwrap() < write);
     }
     let rooms = include_str!("side_chat_room.rs");
@@ -156,17 +158,18 @@ fn side_chat_stdin_only_human() {
     // (2026-10-24) 사람이 그 글에 붙인 그림도 사람 글의 일부 — 이 몸의 몸 칸(`b.images` — 입력 칸 칩)에서만, 서버가 첨부 자리 안의 그림
     // 파일인지 본 것만(`chat_images`) 싣는다.
     assert!(send.contains("let images = chat_images(&b.images, cli == Cli::Claude)?;"));
-    assert_eq!(SRC.matches("chat_images(&").count(), 1, "그림을 싣는 곳은 op_send 하나");
-    assert!(body_of(SRC, "fn chat_images(").contains("crate::agent_attachments::attachments_root()"));
+    assert!(body_of(SRC, "fn attachments_root(").contains("crate::agent_attachments::attachments_root()"));
+    assert!(body_of(SRC, "fn chat_images(").contains("let root = attachments_root()"));
     // (2026-11-14 · 판 32) 그림 밖 파일도 같다 — 몸 칸 `b.files` 에서만 · 첨부 자리 안의 실제 파일만 · 사본 자리는 서버가 정한 채팅 자기 폴더 ·
     // 글 끝의 경로 꼬리는 서버가 지은 사본 경로로만(`with_file_refs` — 이 몸에서 한 번).
     assert!(send.contains("let attached = chat_files(&chat.id, &b.files)?;"));
     assert!(send.contains("let text = with_file_refs(&text, &attached);"));
-    assert_eq!(SRC.matches("chat_files(&").count(), 1, "파일을 싣는 곳은 op_send 하나");
-    assert_eq!(SRC.matches("with_file_refs(&").count(), 1, "경로 꼬리를 붙이는 곳은 op_send 하나");
+    for call in ["chat_images(", "chat_files(", "with_file_refs("] {
+        assert_eq!(SRC.split("mod image_tests {").next().unwrap().matches(call).count(), 3, "정의 · 사람 전송 · 방 깨움만 허용: {call}");
+    }
     let files = body_of(SRC, "fn chat_files(");
     // 사본 자리는 늘 채팅 자기 폴더 — 갈라 온 채팅의 기록된 cwd(사용자 저장소)에는 쓰지 않는다(2026-11-14 사용자 결정)
-    assert!(files.contains("crate::agent_attachments::attachments_root()") && files.contains("files_in(&root, &own, paths)"));
+    assert!(files.contains("let root = attachments_root()") && files.contains("files_in(&root, &own, paths)"));
     assert!(!files.contains("run_cwd(") && !files.contains("st.cwd"));
     // 갈라 온 Claude 채팅만 그 폴더 하나의 읽기를 더한다 — `--add-dir` + `Read(//…/**)`(쓰기 · 실행 도구는 `--tools` 에 없다)
     let prep = body_of(SRC, "fn prepare(");
@@ -1501,7 +1504,28 @@ cli = "claude"
         side_chat::detach_window("remote-dev1-2");
         side_chat_room::handle("side_chat_room_get", json!({"roomId":id,"window":"remote-dev2-1"}), 100).unwrap();
         side_chat::conn_gone(100);
-        op("side_chat_room_send", json!({"roomId":id,"text":"PRIVATE @Ann"}));
+        let dir = root.join("attachments");
+        std::fs::create_dir_all(&dir).unwrap();
+        let image = dir.join("pic.png");
+        let file = dir.join("note.txt");
+        std::fs::write(&image, b"pic").unwrap();
+        std::fs::write(&file, b"notes").unwrap();
+        let outside = root.join("outside.png");
+        std::fs::write(&outside, b"x").unwrap();
+        for (images, files, reason) in [
+            (vec![], vec![], "invalid room message"),
+            (vec![&outside], vec![], "[image-outside]"),
+            (vec![], vec![&outside], "[file-outside]"),
+            (vec![&image; side_chat::IMAGES_MAX], vec![&file], "[too-many-attachments]"),
+        ] {
+            let body = json!({"roomId":id,"text":" ","images":images,"files":files});
+            let err = side_chat_room::handle("side_chat_room_send", body, 99).unwrap_err();
+            assert!(err.message.contains(reason), "{}", err.message);
+        }
+        let sent = op("side_chat_room_send", json!({"roomId":id,"text":"PRIVATE @Ann","images":[image],"files":[file]}));
+        assert_eq!(sent["message"]["seq"], 1);
+        assert_eq!(sent["message"]["images"], json!([side_chat::plain_path(&image.canonicalize().unwrap())]));
+        assert_eq!(sent["message"]["files"], json!([side_chat::plain_path(&file.canonicalize().unwrap())]));
         let snapshot = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let r = op("side_chat_room_get", get.clone());
@@ -1514,6 +1538,17 @@ cli = "claude"
         assert_eq!(snapshot["room"]["unreadCount"], 2);
         assert_eq!(snapshot["messages"][1]["sender"]["name"], "Ann");
         assert_eq!(snapshot["messages"][2]["sender"]["name"], "Bob");
+        assert_eq!(side_chat_room::read_board_for_mcp(id, Some(0), 1).unwrap()["messages"][0], sent["message"]);
+        assert!(snapshot["messages"][1].get("images").is_none());
+        let turns: Vec<_> = std::fs::read_to_string(&log).unwrap().lines()
+            .filter_map(|s| serde_json::from_str::<Value>(s).ok())
+            .filter(|v| v["type"] == "user").collect();
+        let blocks = &turns[0]["message"]["content"];
+        assert_eq!(blocks[0]["source"]["data"], "cGlj");
+        let copied = root.join(chat).join("attachments").join("note.txt");
+        assert_eq!(std::fs::read(&copied).unwrap(), b"notes");
+        assert!(blocks[1]["text"].as_str().unwrap().ends_with(&format!("Attached file: {}", side_chat::plain_path(&copied.canonicalize().unwrap()))));
+        assert!(!turns[1].to_string().contains("note.txt") && turns[1]["message"]["content"].is_string());
         let (event, payload) = rx.try_recv().unwrap();
         assert_eq!(event, side_chat_room::ROOM_EVENT);
         assert_eq!(payload["roomId"], id);
@@ -1546,7 +1581,9 @@ cli = "claude"
         assert_eq!(op("side_chat_room_mark_read", get.clone())["room"]["unreadCount"],0);
         op("side_chat_room_update", json!({"roomId":id,"personaIds":["p-00000002"]}));
         assert!(crate::chat_token::room_of(chat).is_none());
-        op("side_chat_room_send", json!({"roomId":id,"text":"again"}));
+        let only = op("side_chat_room_send", json!({"roomId":id,"text":" ","images":[image],"files":[file]}));
+        assert_eq!(only["message"]["files"], sent["message"]["files"]);
+        assert_eq!(op("side_chat_room_list", json!({}))["rooms"][0]["room"]["lastPreview"], "pic.png, note.txt");
         assert_eq!(op("side_chat_room_stop", get.clone())["round"]["stopped"],true);
         op("side_chat_room_delete", get);
         assert!(!root.join(".perm").join(format!("room-{id}.json")).exists());
@@ -1568,8 +1605,13 @@ cli = "claude"
         let send = |name| op("side_chat_room_send", json!({"roomId":id,"text":name}));
         let wait = |pid: &'static str, status: &'static str| tokio::time::timeout(Duration::from_secs(15), async move {
             loop {
-                let s = get()["memberStatuses"][pid].clone();
-                if s["status"] == status { break s; }
+                let snapshot = get();
+                let s = snapshot["memberStatuses"][pid].clone();
+                // 보드 반영은 별도 스레드다. 대기열에만 있는 멤버도 idle이라, 답이 올라오기 전에
+                // 다음 지목을 보내면 첫 지목을 덮어써 가짜 CLI의 두 번째 턴이 오지 않는다.
+                let replied = || snapshot["messages"].as_array().unwrap().last()
+                    .is_some_and(|m| m["sender"]["personaId"] == pid);
+                if s["status"] == status && (status != "idle" || replied()) { break s; }
                 assert_ne!(s["status"], "error");
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -1818,7 +1860,11 @@ cli = "claude"
             .lines()
             .filter_map(|l| serde_json::from_str::<Value>(l).ok())
             .filter(|v| v["type"] == "user")
-            .map(|v| v["message"]["content"].as_str().unwrap_or("").to_string())
+            .map(|v| {
+                let content = &v["message"]["content"];
+                content.as_str().or_else(|| content.as_array()?.iter().find_map(|b| b["text"].as_str()))
+                    .unwrap_or("").to_string()
+            })
             .collect()
     }
 

@@ -167,7 +167,7 @@ export function foldLive(s: LiveState, ev: SideChatEv): LiveState {
           : s.entries.findIndex((e) => e.kind === "user" && !e.accepted && !e.failed);
       const e = i >= 0 ? s.entries[i] : null;
       if (!e || e.kind !== "user") {
-        // 다른 창이 보낸 글 — 본문이 없으면(옛 꼴 · 프로듀서) 그대로.
+        // 다른 창이 보낸 글 — 본문이 없으면(옛 꼴 · 깨움) 그대로.
         if (typeof ev.text !== "string") return s;
         const files = Array.isArray(ev.files) ? ev.files.filter((f): f is string => typeof f === "string") : [];
         return push(s, { kind: "user", text: ev.text, clientId: ev.clientId, accepted: true, failed: false, ...(files.length > 0 ? { files } : {}) });

@@ -69,7 +69,7 @@ fn producer_spawns_only_from_dispatch() {
     let album = code_lines(ALBUM);
     let ready = album.find("ensure_ready(").unwrap();
     let commit = album.find("prepared.commit(").unwrap();
-    let dispatch = album.find("dispatch(&chat, &mut st, src, text)").unwrap();
+    let dispatch = album.find("dispatch(&chat, &mut st, src, message)").unwrap();
     assert!(ready < commit && commit < dispatch);
     assert_eq!(album.matches("ensure_ready(").count(), 1);
     assert!(!album.contains("chat_proc::start(") && !album.contains("issue_producer("));
@@ -86,20 +86,28 @@ fn producer_stdin_only_human_or_wake() {
     let wake = code_lines(WAKE);
     assert_eq!(src.matches(".encode_user(").count(), 1);
     assert!(!wake.contains(".encode_") && !wake.contains("chat_proc::apply("), "깨움도 전송기를 거친다");
-    assert!(body_of(SRC, "fn dispatch(").contains("a.encode_user(&text, &[], Some(&id))"));
+    let send = body_of(SRC, "fn op_send(");
+    for check in ["check_attachment_count(&b.images, &b.files)", "chat_images(&b.images, false)", "files_checked(&b.files)"] {
+        assert!(send.find(check).unwrap() < send.find("st.input.submit(").unwrap());
+    }
+    let dispatch = body_of(SRC, "fn dispatch(");
+    for check in ["chat_images(&message.images, st.cli == Cli::Claude)", "files_checked(&message.files)", "with_file_refs(&text, &files)"] {
+        assert!(dispatch.find(check).unwrap() < dispatch.find("a.encode_user(&text, &images, Some(&id))").unwrap());
+    }
+    assert!(INPUT.contains("Self { text: text.into(), images: Vec::new(), files: Vec::new() }"));
     assert!(!LAUNCH.contains(".encode_") && !INPUT.contains(".encode_"));
     // 전송기를 부르는 곳 = 보내기 · 쉬는 중의 끊고 전달(사람 op) · 턴 끝의 대기열 처리(사람이 이미 보낸 글) · 깨움.
-    assert_eq!(src.matches("dispatch(&chat, &mut st, src, text)").count(), 2);
-    assert!(body_of(SRC, "fn op_send(").contains("dispatch(&chat, &mut st, src, text)"));
-    assert!(body_of(SRC, "fn op_interrupt(").contains("dispatch(&chat, &mut st, src, text)"));
-    assert_eq!(src.matches("dispatch(self, st, src, text)").count(), 1);
+    assert_eq!(src.matches("dispatch(&chat, &mut st, src, message)").count(), 2);
+    assert!(body_of(SRC, "fn op_send(").contains("dispatch(&chat, &mut st, src, message)"));
+    assert!(body_of(SRC, "fn op_interrupt(").contains("dispatch(&chat, &mut st, src, message)"));
+    assert_eq!(src.matches("dispatch(self, st, src, message)").count(), 1);
     assert!(body_of(SRC, "fn on_event(").contains("st.input.turn_ended(end, now_ms())"));
     // 깨움 — 전송기 하나 · 글은 예약의 문장 하나(`Reserved.text` = `wake_text`) · 나머지 둘은 예약을 거둔 뒤의 대기열(사람 글).
     let fire = body_of(WAKE, "fn fire(");
-    assert_eq!(wake.matches("dispatch(c, &mut st, src, text)").count(), 3);
+    assert_eq!(wake.matches("dispatch(c, &mut st, src, message)").count(), 3);
     assert_eq!(wake.matches("st.input.start_wake(").count(), 1);
     let at = fire.find("let src = st.input.start_wake(&r.wake_id, &r.text, now_ms());").unwrap();
-    assert!(fire[at..].starts_with("let src = st.input.start_wake(&r.wake_id, &r.text, now_ms());\n        st.wake_view = Some(r.event);\n        let text = r.text;\n        if dispatch(c, &mut st, src, text) {"));
+    assert!(fire[at..].starts_with("let src = st.input.start_wake(&r.wake_id, &r.text, now_ms());\n        st.wake_view = Some(r.event);\n        let message = r.text.as_str().into();\n        if dispatch(c, &mut st, src, message) {"));
     assert_eq!(fire.matches("st.input.release_wake(now_ms())").count(), 2, "거둔 뒤 = 대기열의 사람 글");
     let orch_wake = std::fs::read_to_string("src/orchestration/wake.rs").unwrap();
     assert!(orch_wake.contains("let text = wake_text(&note);") && orch_wake.contains("Some(Reserved { wake_id, text, event })"));
@@ -117,7 +125,7 @@ fn producer_stdin_only_human_or_wake() {
     assert_eq!(src.matches("send_interrupt(").count(), 3, "정의 + 사람 끊기 + 턴 시작 즉시 끊기(사람이 붙인 의도)");
     assert_eq!(wake.matches("send_interrupt(").count(), 1);
     assert!(wake.contains("if st.core.live() == Some(proc) && st.input.stop_wake() {\n                send_interrupt(&c, &mut st);"));
-    assert!(body_of(INPUT, "pub(crate) fn stop_wake(").contains("Phase::Running { src: Src::Wake { .. }, stop }"), "깨움 턴에만");
+    assert!(body_of(INPUT, "pub(crate) fn stop_wake(").contains("Phase::Running { src: Src::Wake { .. }, stop, .. }"), "깨움 턴에만");
     assert_eq!(src.matches(".encode_set_model(").count(), 1);
     assert!(body_of(SRC, "fn op_set_model(").contains(".encode_set_model("));
     assert_eq!(src.matches(".encode_set_effort(").count(), 1);
@@ -484,6 +492,46 @@ mod live {
         let c = super::super::find(chat).unwrap();
         let st = c.st.lock().unwrap();
         super::super::notice(&c, &st, "queue-changed", None);
+    }
+
+    #[test]
+    fn producer_attachment_send() {
+        use crate::server::side_chat;
+        let _g = SERIAL.blocking_lock();
+        let root = setup("attach");
+        side_chat::set_fake_for_test(Some(side_chat::FakeCli {
+            exe: String::new(), args: vec![], env: vec![], root: root.clone(), mcp_port: None, conv_roots: vec![],
+        }));
+        let dir = root.join("attachments");
+        std::fs::create_dir(&dir).unwrap();
+        let image = dir.join("a.png");
+        let file = dir.join("b.txt");
+        let outside = root.join("outside.png");
+        for path in [&image, &file, &outside] {
+            std::fs::write(path, b"test").unwrap();
+        }
+        let chat = format!("pc-attach-{}", std::process::id());
+        open(&chat, &root);
+        for (field, reason) in [("images", "[image-outside]"), ("files", "[file-outside]")] {
+            let mut b = json!({"chat": chat, "clientId": "bad", "text": ""});
+            b[field] = json!([outside]);
+            assert!(err("producer_chat_send", b).contains(reason));
+        }
+        assert!(err("producer_chat_send", json!({"chat": chat, "clientId": "bad", "text": " "})).contains("[bad-text]"));
+        assert!(err("producer_chat_send", json!({"chat": chat, "clientId": "bad", "text": "", "images": [image], "files": vec![&file; 8]}))
+            .contains("[too-many-attachments]"));
+        for (id, text) in [("a", ""), ("b", "확인")] {
+            let r = ok("producer_chat_send", json!({"chat": chat, "clientId": id, "text": text, "images": [image], "files": [file]}));
+            assert_eq!(r["state"], "dispatching");
+            wait_ev(&chat, |ev| ev["t"] == "userAccepted" && ev["clientId"] == id
+                && ev["text"] == text && ev["files"] == json!(["a.png", "b.txt"]));
+            // 가짜 Claude의 둘째 턴은 WebFetch 고정 거절 뒤 끝난다.
+            let end = if id == "a" { "turnEnded" } else { "exited" };
+            wait_ev(&chat, |ev| ev["t"] == end);
+        }
+        ok("producer_chat_close", json!({ "chat": chat }));
+        side_chat::set_fake_for_test(None);
+        teardown(&root);
     }
 
     #[test]

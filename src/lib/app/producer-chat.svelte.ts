@@ -1,3 +1,4 @@
+import { baseName } from "$lib/pane/composer-attachments";
 import { listen } from "../ipc";
 import { createProducerObservers } from "$lib/orchestration/producer-observers";
 import {
@@ -28,7 +29,7 @@ import { WAKE_NOTE, goneReadOnly, producerOpenMode } from "$lib/orchestration/mo
 
 /**
  * 프로듀서 채팅의 지금 상태 — 세션 서버 프로듀서 레지스트리와 맞춘 사본(docs/log/2026-10-30-orchestration-structured-producer.md).
- * stdin 에 닿는 것은 사람이 보낸 글뿐이다 — 이 모듈은 글을 짓지 않고, 이어받기 문장은 입력 칸을 채우기만 한다([`fillProducer`]).
+ * 이 모듈이 보내는 것은 사람이 고른 글과 첨부뿐이다 — 이 모듈은 글을 짓지 않고, 이어받기 문장은 입력 칸을 채우기만 한다([`fillProducer`]).
  * 사이드 채팅과 달리 서버 표에 없으면(`session-gone`) 스스로 열지 않는다 — 끝난 이유를 그리고, 사람이 다시 말할 때 연다.
  * 대기열 글은 서버 보기에 없다(보낸 창만 안다). 레지스트리 알림(`queue-changed` · `queue-failed`)은 `seq` 를 올리지 않는다.
  */
@@ -363,9 +364,9 @@ function apply(chat: string, e: ProducerEvent): void {
   }
   l.seq = e.seq;
   l.epoch = e.epoch;
-  if (ev.t === "userAccepted" && ev.clientId && l.texts[ev.clientId] !== undefined) {
+  if (ev.t === "userAccepted" && ev.text === undefined && ev.clientId && l.texts[ev.clientId] !== undefined) {
     const has = l.state.entries.some((x) => x.kind === "user" && x.clientId === ev.clientId);
-    if (!has) l.state = addSent(l.state, l.texts[ev.clientId], ev.clientId);
+    if (!has) l.state = addSent(l.state, l.texts[ev.clientId], ev.clientId, ev.files);
   }
   if (ev.t === "notice" && ev.code === "denied-by-policy") l.denied += 1;
   const ended = l.state.ended;
@@ -436,51 +437,50 @@ function likelyDispatch(l: ProducerLive | null): boolean {
   return l.state.status !== "running" && l.queue.items.length === 0 && !l.sending;
 }
 
-/** 사람이 보낸 글 — 참이면 칸을 비운다(실패는 오류 줄 · 말풍선에 남는다) */
-export function sendProducer(tg: ProducerTarget, text: string): boolean {
-  targets.set(tg.chat, { ...(targets.get(tg.chat) ?? {}), ...tg, conv: targets.get(tg.chat)?.conv ?? tg.conv });
+/** 접수한 글의 clientId를 돌려준다. 거절되면 입력 칸이 원문과 첨부를 복원한다. */
+export async function sendProducer(tg: ProducerTarget, text: string, images: string[] = [], files: string[] = []): Promise<string | null> {
   const l = lives[tg.chat] ?? null;
-  if (text.trim() === "" || l?.readOnly) return false;
+  if ((!text.trim() && !images.length && !files.length) || l?.readOnly) return null;
+  targets.set(tg.chat, { ...(targets.get(tg.chat) ?? {}), ...tg, conv: targets.get(tg.chat)?.conv ?? tg.conv });
   const clientId = `c${Date.now().toString(36)}${(++clientSeq).toString(36)}`;
   const optimistic = likelyDispatch(l);
   if (!lives[tg.chat]) lives[tg.chat] = { ...blank(tg, null), attached: true };
   const now = lives[tg.chat];
   now.texts = { ...now.texts, [clientId]: text };
-  if (optimistic) now.state = addSent(now.state, text, clientId);
+  if (optimistic) now.state = addSent(now.state, text, clientId, [...images, ...files].map(baseName));
   now.sending = true;
   now.error = null;
-  void (async () => {
-    try {
-      const cur = lives[tg.chat];
-      if (!cur || cur.gone !== null || cur.subGen === null) await openAndSubscribe(targets.get(tg.chat) ?? tg);
-      const r = await producerChatSend(tg.chat, clientId, text);
-      const after = lives[tg.chat];
-      if (after) {
-        if (r.epoch > after.epoch) after.epoch = r.epoch;
-        if (r.state === "queued") {
-          // 대기열 줄이 그린다 — 받아지면 `userAccepted` 에서 다시 선다
-          after.state = { ...after.state, entries: after.state.entries.filter((x) => !(x.kind === "user" && x.clientId === clientId)) };
-          void refreshQueue(tg.chat);
-        }
+  try {
+    if (now.gone !== null || now.subGen === null) await openAndSubscribe(targets.get(tg.chat) ?? tg);
+    const r = await producerChatSend(tg.chat, clientId, text, images, files);
+    const after = lives[tg.chat];
+    if (after) {
+      if (r.epoch > after.epoch) after.epoch = r.epoch;
+      if (r.state === "queued") {
+        // 대기열 줄이 그린다. 응답보다 먼저 수락 사건이 도착했다면 그 말풍선은 남긴다.
+        after.state = { ...after.state, entries: after.state.entries.filter(x => !(x.kind === "user" && x.clientId === clientId && !x.accepted)) };
+        await refreshQueue(tg.chat);
       }
-    } catch (e) {
-      const after = lives[tg.chat];
-      if (after && reasonIs(e, "album-orphaned")) {
-        // 오류 줄을 겹쳐 세우지 않는다 — 기록만 띠가 이유를 말한다
-        after.state = markSendFailed(after.state, clientId);
+    }
+    return clientId;
+  } catch (e) {
+    const after = lives[tg.chat];
+    if (after) {
+      after.state = markSendFailed(after.state, clientId);
+      if (reasonIs(e, "album-orphaned")) {
         after.readOnly = true;
         after.error = null;
-      } else if (after) {
-        after.state = markSendFailed(after.state, clientId);
-        after.error = producerErrorText(e);
+      } else {
+        after.error = (images.length || files.length) && reasonIs(e, "server-outdated")
+          ? t("orch.producer.err.attachOutdated") : producerErrorText(e);
         if (reasonIs(e, "session-gone")) void markGone(tg.chat);
       }
-    } finally {
-      const after = lives[tg.chat];
-      if (after) after.sending = false;
     }
-  })();
-  return true;
+    return null;
+  } finally {
+    const after = lives[tg.chat];
+    if (after) after.sending = false;
+  }
 }
 
 /** `deliverQueued: false` = 대기열 보류 */

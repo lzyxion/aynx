@@ -12,9 +12,9 @@ export { PRODUCER_CHAT_PREFIX, newProducerChatId } from "./orch-tab";
 /** 서버 `input::ClientState` */
 export type QueueState = "queued" | "dispatching" | "sent" | "cancelled" | "failed";
 
-/** 글은 없다(보낸 창이 쥔다) · `held` = 보류(✕ · 오류 · 프로세스 끝) */
+/** 글은 보낸 창이 쥔다. 서버는 첨부 이름만 준다. `held` = 보류(✕ · 오류 · 프로세스 끝) */
 export interface ProducerQueueView {
-  items: { clientId: string; state: QueueState }[];
+  items: { clientId: string; state: QueueState; files?: string[] }[];
   held: boolean;
 }
 
@@ -137,8 +137,10 @@ export function producerChatSend(
   chat: string,
   clientId: string,
   text: string,
+  images?: string[],
+  files?: string[],
 ): Promise<{ state: QueueState; position?: number; epoch: number }> {
-  return invoke("producer_chat_send", { chat, clientId, text, locale: mirroredLocale() });
+  return invoke("producer_chat_send", { chat, clientId, text, images, files, locale: mirroredLocale() });
 }
 
 /** ✕ = `deliverQueued: false`(대기열 보류) · [끊고 전달] = true. 쉬는 중이면 false(그때 true 면 보류된 대기열을 곧바로 보낸다) */

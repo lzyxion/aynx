@@ -126,7 +126,7 @@ pub(crate) enum Ev {
     TurnStarted {
         turn: Option<String>,
     },
-    /// `text` · `files` 는 어댑터가 채우지 않는다 — 세션 서버가 사람이 보낸 글을 얹는다. 없으면 칸째 싣지 않는다(프로듀서 채팅의 모양은 그대로).
+    /// `text` · `files` 는 어댑터가 채우지 않는다 — 세션 서버가 사람이 보낸 글을 얹는다. 깨움에는 싣지 않는다.
     UserAccepted {
         client_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]

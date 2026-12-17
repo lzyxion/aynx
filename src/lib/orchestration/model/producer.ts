@@ -122,7 +122,7 @@ export function goneReadOnly(album: Pick<ProducerAlbum, "state" | "adoptable"> |
 export interface QueueRow {
   clientId: string;
   state: QueueState;
-  /** 다른 창이 보냈거나 새로 고침 앞이면 `null` */
+  /** 글과 첨부 이름이 모두 없으면 `null` */
   text: string | null;
   cancellable: boolean;
 }
@@ -131,7 +131,12 @@ export function queueRows(view: ProducerQueueView | null | undefined, texts: Rea
   if (!view) return [];
   return view.items
     .filter((q) => q.state === "queued" || q.state === "failed")
-    .map((q) => ({ clientId: q.clientId, state: q.state, text: texts[q.clientId] ?? null, cancellable: q.state === "queued" }));
+    .map((q) => ({
+      clientId: q.clientId,
+      state: q.state,
+      text: [texts[q.clientId]?.trim(), ...(q.files ?? [])].filter(Boolean).join(" · ") || null,
+      cancellable: q.state === "queued",
+    }));
 }
 
 export function queueSummary(rows: readonly QueueRow[], held: boolean): { count: number; held: boolean; failed: number } {
@@ -196,7 +201,7 @@ export function restartableWhy(why: string | null | undefined): boolean {
 /** 서버 거절은 그대로다 — 화면이 먼저 까닭을 말할 뿐이다 */
 export function producerSendClosed(s: { albumEnded: boolean; exitWhy: string | null; gone: string | null }): "albumEnded" | "closed" | null {
   if (s.albumEnded || s.exitWhy === "album-ended" || s.gone === "album-ended") return "albumEnded";
-  if (s.gone !== null && !restartableWhy(s.gone)) return "closed";
+  if ((s.gone !== null && !restartableWhy(s.gone)) || (s.exitWhy !== null && !restartableWhy(s.exitWhy))) return "closed";
   return null;
 }
 

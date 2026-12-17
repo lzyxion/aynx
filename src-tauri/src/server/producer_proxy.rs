@@ -16,7 +16,7 @@ use tauri::Manager;
 
 use super::ai_proxy::wire_message;
 use super::client;
-use super::ipc::frame::PRODUCER_PROTOCOL;
+use super::ipc::frame::{PRODUCER_ATTACH_PROTOCOL, PRODUCER_PROTOCOL};
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
 use crate::i18n::tr;
@@ -98,16 +98,31 @@ pub async fn orchestration_rename_album(run_id: String, name: String) -> Result<
 
 /// 프로세스가 없으면 서버가 여기서 띄우고 준비를 기다린다 — 그래서 시한이 길다. `locale` = 그 창의 화면 언어(다음에 띄우는 프로듀서 지침의 화면 이름).
 #[tauri::command]
-pub async fn producer_chat_send(chat: String, client_id: String, text: String, locale: Option<String>) -> Result<Value, String> {
+pub async fn producer_chat_send(
+    chat: String, client_id: String, text: String, locale: Option<String>, images: Option<Vec<String>>, files: Option<Vec<String>>,
+) -> Result<Value, String> {
     check_protocol()?;
+    let images = images.unwrap_or_default();
+    let files = files.unwrap_or_default();
+    check_attachments(client::negotiated_protocol(), &images, &files)?;
     client::request_timed(
         Grade::Write,
         "producer_chat_send",
-        json!({ "chat": chat, "clientId": client_id, "text": text, "locale": locale }),
+        json!({ "chat": chat, "clientId": client_id, "text": text, "locale": locale, "images": images, "files": files }),
         super::side_chat_proxy::send_timeout(),
     )
     .await
     .map_err(wire_message)
+}
+
+fn check_attachments(protocol: Option<u32>, images: &[String], files: &[String]) -> Result<(), String> {
+    if (!images.is_empty() || !files.is_empty()) && protocol.is_some_and(|p| p < PRODUCER_ATTACH_PROTOCOL) {
+        return Err(with_reason(SERVER_OUTDATED, tr!(
+            ko: "조정자 채팅에 파일을 첨부하려면 설정에서 세션 서버를 다시 시작하세요. 열린 셸 세션이 닫힙니다.",
+            en: "Restart the session server in Settings to attach files in coordinator chats. Open shell sessions will close."
+        )));
+    }
+    Ok(())
 }
 
 /// `deliverQueued: false` 면 대기열을 보류한다.
@@ -277,6 +292,16 @@ fn take_window_in<T>(subs: &mut Subs<T>, label: &str) -> Vec<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn producer_attachments_require_protocol_65() {
+        let image = ["a.png".to_string()];
+        let file = ["b.txt".to_string()];
+        assert!(super::check_attachments(Some(64), &[], &[]).is_ok());
+        assert!(super::check_attachments(Some(64), &image, &[]).unwrap_err().contains("[server-outdated]"));
+        assert!(super::check_attachments(Some(64), &[], &file).unwrap_err().contains("[server-outdated]"));
+        assert!(super::check_attachments(Some(65), &image, &file).is_ok());
+    }
+
     use super::*;
 
     fn ev(chat: &str, subs: &[(&str, u64)]) -> Value {

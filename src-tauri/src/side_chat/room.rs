@@ -165,6 +165,10 @@ pub(crate) struct RoomMessage {
     pub sender: MessageSender,
     pub kind: MessageKind,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     pub mentions: Vec<String>,
     pub dispatch: Option<DispatchProposal>,
     pub tile_ref: Option<TileRef>,
@@ -172,7 +176,8 @@ pub(crate) struct RoomMessage {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum WakeReason {
-    User,
+    // 예약 순번의 사람 메시지에서만 복사한다. 경로는 깨움 안내 문자열에 넣지 않는다.
+    User { images: Vec<String>, files: Vec<String> },
     Mention,
     Discuss,
     TileDone { tile_id: String, kind: LinkedTileKind, failed: bool },
@@ -183,7 +188,7 @@ pub(crate) fn room_turn_wake(room_id: &str, seq: u64, reason: WakeReason) -> Str
         return String::new();
     }
     let reason = match reason {
-        WakeReason::User => "user",
+        WakeReason::User { .. } => "user",
         WakeReason::Mention => "mention",
         WakeReason::Discuss => "discuss",
         WakeReason::TileDone { tile_id, kind, failed } => {
@@ -372,7 +377,7 @@ mod tests {
             &format!("rm-{}", "a".repeat(62)),
         ] {
             assert!(!room_id_ok(id));
-            assert!(room_turn_wake(id, 42, WakeReason::User).is_empty());
+            assert!(room_turn_wake(id, 42, WakeReason::User { images: vec![], files: vec![] }).is_empty());
         }
         assert!(room_id_ok(&format!("rm-{}", "a".repeat(61))));
         let done = |id: &str| WakeReason::TileDone { tile_id: id.into(), kind: LinkedTileKind::Terminal, failed: true };
@@ -425,6 +430,8 @@ mod tests {
                 sender: MessageSender::User,
                 kind: MessageKind::Text,
                 text: "hello".into(),
+                images: vec![],
+                files: vec![],
                 mentions: vec![],
                 dispatch: None,
                 tile_ref: None,
@@ -432,6 +439,10 @@ mod tests {
             .collect();
         save_board(&root, "rm-a", &messages).unwrap();
         let saved = board(&root, "rm-a").unwrap();
+        // 판 64의 첨부 칸 없는 보드도 그대로 읽고 같은 모양으로 쓴다.
+        assert!(saved[0].images.is_empty() && saved[0].files.is_empty());
+        let legacy = serde_json::to_value(&saved[0]).unwrap();
+        assert!(legacy.get("images").is_none() && legacy.get("files").is_none());
         assert_eq!((saved.len(), saved[0].seq), (500, 5));
         assert_eq!(page(&saved, None, 30)[0].seq, 475);
         assert_eq!(page(&saved, Some(34), 200).len(), 100);

@@ -32,6 +32,7 @@ import { planWaiting } from "$lib/app/plan-waiting.svelte.js";
 import { runSummaryOf } from "$lib/app/orch-pulse.svelte.js";
 import { albumBusy, albumEnded } from "$lib/orchestration/model/producer";
 import { notifyAgent } from "$lib/app/agent-notify";
+import { clearDeferredTileAlert } from "$lib/app/tile-summary-defer";
 import { agentBannerSignal, dropAgentBanner } from "$lib/app/agent-banners.svelte.js";
 import { agentNotifyKind } from "$lib/agent-notify";
 import {
@@ -169,6 +170,7 @@ export function agentExit(pane: PaneSpec): void {
   if (isAgentPane(pane)) note(pane.id, "exitedAt");
   clearSignalAttested(pane.id);
   dropAgentBanner(pane.id);
+  clearDeferredTileAlert(pane.id);
   clearAgentUnseen([pane.id]);
 }
 
@@ -268,7 +270,10 @@ export function agentSignal(payload: AgentSignalPayload): boolean {
       if (turnEndUnseen(tab.id === activeTabId())) markAgentUnseen(pane.id);
       else clearAgentUnseen([pane.id]);
     } else if (running) clearAgentUnseen([pane.id]);
-    if (payload.event === "start") turnStarted[pane.id] = signals[pane.id]?.signalRunningAt ?? Date.now();
+    if (payload.event === "start") {
+      clearDeferredTileAlert(pane.id);
+      turnStarted[pane.id] = signals[pane.id]?.signalRunningAt ?? Date.now();
+    }
     if (typeof payload.session === "string" && payload.session !== "") {
       const kind = agentKindOf(pane);
       if (kind) linkAgentSession(pane.id, kind, payload.session, payload.event === "session");
@@ -302,6 +307,7 @@ function agentCliEnded(pane: PaneSpec, payload: AgentSignalPayload): boolean {
   clearSignalAttested(pane.id);
   unlinkAgentSession(pane.id);
   dropAgentBanner(pane.id);
+  clearDeferredTileAlert(pane.id);
   clearAgentUnseen([pane.id]);
   delete turnStarted[pane.id];
   return true;
@@ -325,6 +331,7 @@ export function agentSessionStart(paneId: string): void {
   commandStartedAt.delete(paneId);
   lastOutput.delete(paneId);
   delete turnStarted[paneId];
+  clearDeferredTileAlert(paneId);
   clearAgentUnseen([paneId]);
   if (!(paneId in signals)) return;
   delete signals[paneId];

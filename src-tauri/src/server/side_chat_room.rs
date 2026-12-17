@@ -196,6 +196,7 @@ fn sync_links(room: &Room) {
 }
 
 enum Content {
+    Human { text: String, images: Vec<String>, files: Vec<String> },
     Text(String),
     Dispatch(DispatchProposal),
     Summary(TileRef),
@@ -216,7 +217,12 @@ fn append(
         .map_or(0, |m| m.seq)
         .checked_add(1)
         .ok_or("room sequence exhausted")?;
+    let (mut images, mut files) = (vec![], vec![]);
     let (kind, text, dispatch, tile_ref) = match content {
+        Content::Human { text, images: pics, files: docs } => {
+            (images, files) = (pics, docs);
+            (MessageKind::Text, text, None, None)
+        }
         Content::Text(text) => (MessageKind::Text, text, None, None),
         Content::Dispatch(d) => (MessageKind::DispatchCard, d.title.clone(), Some(d), None),
         Content::Summary(t) => (
@@ -236,7 +242,13 @@ fn append(
         room.unread_count = room.unread_count.saturating_add(1);
     }
     room.updated_at = now();
-    room.last_preview = text.chars().take(120).collect();
+    room.last_preview = if text.trim().is_empty() {
+        images.iter().chain(&files)
+            .filter_map(|p| Path::new(p).file_name()?.to_str())
+            .collect::<Vec<_>>().join(", ").chars().take(120).collect()
+    } else {
+        text.chars().take(120).collect()
+    };
     let msg = RoomMessage {
         seq,
         id: format!("msg-{seq}"),
@@ -244,6 +256,8 @@ fn append(
         sender,
         kind,
         text,
+        images,
+        files,
         mentions,
         dispatch,
         tile_ref,
@@ -470,6 +484,10 @@ struct Request {
     auto_discuss: Option<AutoDiscussConfig>,
     auto_summarize_local: Option<bool>,
     text: Option<String>,
+    #[serde(default)]
+    images: Vec<String>,
+    #[serde(default)]
+    files: Vec<String>,
     after_seq: Option<u64>,
     limit: Option<u64>,
 }
@@ -478,7 +496,13 @@ pub(crate) fn handle(op: &str, body: Value, conn: u64) -> Result<Value, WireErro
     if tiles::is_tile_op(op) {
         return tiles::handle(op, body).map_err(|e| WireError::new(side_chat::SIDE_CHAT, e));
     }
-    let req = serde_json::from_value(body).map_err(|_| WireError::new(super::ipc::frame::code::BAD_BODY, "bad room request"))?;
+    let mut req: Request = serde_json::from_value(body).map_err(|_| WireError::new(super::ipc::frame::code::BAD_BODY, "bad room request"))?;
+    // 파일 확인은 방 잠금 밖에서 한다. 보드와 read_room에는 실제 경로만 남긴다.
+    if op == "side_chat_room_send" {
+        side_chat::check_attachment_count(&req.images, &req.files)?;
+        req.images = side_chat::chat_images(&req.images, false)?.into_iter().map(|im| im.path).collect();
+        req.files = side_chat::files_checked(&req.files)?.iter().map(|f| f.path().to_owned()).collect();
+    }
     run(op, req, conn).map_err(|e| WireError::new(side_chat::SIDE_CHAT, e))
 }
 
@@ -578,18 +602,19 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
             return Ok(result);
         }
         "side_chat_room_send" => {
-            let text = b
-                .text
-                .filter(|s| !s.trim().is_empty() && s.len() <= 256 * 1024)
-                .ok_or("invalid room message")?;
+            let text = b.text.unwrap_or_default();
+            if text.len() > 256 * 1024 || (text.trim().is_empty() && b.images.is_empty() && b.files.is_empty()) {
+                return Err("invalid room message".into());
+            }
             let people = personas::load_personas()?;
-            let msg = append(&root, &mut rooms, index, MessageSender::User, Content::Text(text), &people)?;
+            let content = Content::Human { text, images: b.images, files: b.files };
+            let msg = append(&root, &mut rooms, index, MessageSender::User, content, &people)?;
             room = rooms[index].clone();
             live.round.human_send();
             live.human_seq = msg.seq;
             // 새 토론은 이전 자동 깨움을 대체한다. 아직 답하지 않은 사람의 지목은 멤버마다 한 번씩 남긴다.
             live.pending
-                .retain(|(_, _, why)| matches!(why, WakeReason::User | WakeReason::TileDone { .. }));
+                .retain(|(_, _, why)| matches!(why, WakeReason::User { .. } | WakeReason::TileDone { .. }));
             let targets = if msg.mentions.is_empty() {
                 std::slice::from_ref(&room.members[0].persona_id)
             } else {
@@ -598,7 +623,8 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
             for pid in targets {
                 live.pending
                     .retain(|(prev, _, why)| prev != pid || matches!(why, WakeReason::TileDone { .. }));
-                live.pending.push_back((pid.clone(), msg.seq, WakeReason::User));
+                let reason = WakeReason::User { images: msg.images.clone(), files: msg.files.clone() };
+                live.pending.push_back((pid.clone(), msg.seq, reason));
             }
             pump(&root, &room, live, &people);
             emit(&room, live, "message", Some(&msg));

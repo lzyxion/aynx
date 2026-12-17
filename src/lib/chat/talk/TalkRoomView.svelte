@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { talk, closeActiveRoom, setRoomAutoDiscuss, stopActiveRoom } from "$lib/app/side-chat-rooms.svelte.js";
   import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
@@ -7,7 +7,8 @@
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
   import Toggle from "$lib/Toggle.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import type { Room } from "$lib/side-chat-room";
+  import type { Room, RoomTile } from "$lib/side-chat-room";
+  import RoomSettings from "./RoomSettings.svelte";
   import CharacterStage from "./CharacterStage.svelte";
   import TalkBubbleList from "./TalkBubbleList.svelte";
   import RoomComposer from "./RoomComposer.svelte";
@@ -20,6 +21,23 @@
   let list: ReturnType<typeof TalkBubbleList>;
   let menu = $state<HTMLElement | null>(null);
   let editor = $state<"rename" | "members" | null>(null);
+  let headerHeight = $state(0);
+  let settingsOpen = $state(false);
+  let selection = $state<RoomTile | null>(null);
+  let trigger: HTMLButtonElement;
+
+  function showSettings(tile: RoomTile | null) {
+    stage.dismiss();
+    composer.dismiss();
+    selection = tile;
+    settingsOpen = true;
+    void tick().then(() => root.querySelector<HTMLElement>("[data-room-settings-panel] button")?.focus({ preventScroll: true }));
+  }
+  function hideSettings() {
+    settingsOpen = false;
+    selection = null;
+    trigger.focus({ preventScroll: true });
+  }
   const config = $derived(room.autoDiscuss);
   const group = $derived(room.kind === "group");
   const round = $derived(talk.roundState?.activeRound ?? 0);
@@ -33,6 +51,10 @@
   }
 
   export function dismiss() {
+    if (settingsOpen) {
+      hideSettings();
+      return true;
+    }
     if (menu || editor) {
       menu = editor = null;
       return true;
@@ -47,14 +69,21 @@
   onMount(() => {
     if (closeOverlay) root.querySelector<HTMLElement>(".back")?.focus({ preventScroll: true });
     else focusInput();
-    const keys = (ev: KeyboardEvent) => list.cardKey(ev, !!editor || !!menu || stage.isOpen() || composer.isOpen() || appEscapeLayerOpen(ev.target));
+    const keys = (ev: KeyboardEvent) => list.cardKey(ev, settingsOpen || !!editor || !!menu || stage.isOpen() || composer.isOpen() || appEscapeLayerOpen(ev.target));
     root.addEventListener("keydown", keys);
     return () => root.removeEventListener("keydown", keys);
   });
 </script>
 
-<div class="room" bind:this={root}>
-  <div class="bar" class:mobile-head={phone && !!closeOverlay}>
+<svelte:window onpointerdown={ev => {
+  if (settingsOpen && ev.target instanceof Element && !ev.target.closest("[data-room-settings-panel], [data-room-settings], [data-room-link]")) {
+    settingsOpen = false;
+    selection = null;
+  }
+}} />
+
+<div class="room" bind:this={root} style:--room-header={headerHeight + "px"}>
+  <div class="bar" bind:offsetHeight={headerHeight} class:mobile-head={phone && !!closeOverlay}>
     <button class="plain icon back" aria-label={t("app.talk.rooms")} onclick={closeActiveRoom}>
       <UiIcon name="chevron-left" size={20} />
       {#if talk.unread > room.unreadCount}
@@ -63,6 +92,10 @@
     </button>
     <strong class="grow cut" title={room.title}>{room.title}</strong>
     <button class="plain icon" aria-label={t("app.talk.invite")} title={t("app.talk.invite")} onclick={invite}><UiIcon name="plus" size={18} /></button>
+    <button class="plain icon" bind:this={trigger} data-room-settings aria-label={t("app.talk.roomSettings")} title={t("app.talk.roomSettings")}
+      aria-haspopup="dialog" aria-expanded={settingsOpen} onclick={() => settingsOpen ? hideSettings() : showSettings(null)}>
+      <UiIcon name="settings" size={18} />
+    </button>
     <button class="plain icon" aria-label={t("app.chatDock.more")} aria-haspopup="menu" onclick={e => menu = menu ? null : e.currentTarget}><UiIcon name="more" size={18} /></button>
     {#if phone && closeOverlay}
       <button class="plain icon" aria-label={t("app.mobile.picker.close")} onclick={closeOverlay}><UiIcon name="close" size={18} /></button>
@@ -90,7 +123,10 @@
     </div>
   {/if}
   <TalkBubbleList bind:this={list} {room} {phone} onjumped={focusInput} />
-  <RoomComposer bind:this={composer} {room} {phone} />
+  <RoomComposer bind:this={composer} {room} {phone} {showSettings} />
+  {#if settingsOpen}
+    <RoomSettings {room} {selection} select={showSettings} dismiss={hideSettings} />
+  {/if}
   {#if menu}
     <ToolbarMenu trigger={menu} label={t("app.chatDock.more")} align="right" touch={phone}
       rows={[
@@ -109,7 +145,7 @@
 </div>
 
 <style>
-  .room { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .room { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .room .bar { gap: var(--space-1); }
   .room .mobile-head {
     min-height: 48px;

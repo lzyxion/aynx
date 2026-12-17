@@ -3,7 +3,7 @@
 //! - `Dispatching`(stdin 에 썼고 턴 시작을 아직 못 봤다)도 **실행 중으로 친다** — 턴 중 입력은 두 CLI 모두 지금 턴에 섞인다.
 //! - 사람 글은 늘 깨움보다 먼저 — 깨움은 쉬고 · 대기열이 비고 · 보류가 없을 때만 예약된다. 깨움 글은 대기열에 넣지 않는다.
 //! - **끊기 의도는 턴에 붙는다** — 다음 턴 끝이 어떤 결과든 소비한다. 그래서 끊기 ↔ 자연 종료 경합이 대기열 처리를 바꾸지 않는다.
-//! - 사람 글은 **자동 재전송하지 않는다**(중복 위험) — 못 보내면 `failed` 로 맨 앞에 두고 보류한다. 프로세스 끝에 자동 재시작 없음.
+//! - 사람 글은 **자동 재전송하지 않는다**(중복 위험) — 이미 접수한 글은 실패하면 맨 앞에 보류한다. 호출 자체가 거절된 글은 화면에서 복원한다.
 
 use std::collections::VecDeque;
 
@@ -36,9 +36,9 @@ pub(crate) enum Phase {
     /// 프로세스가 없어도 보낼 수 있다 — 보내기가 띄운다.
     Idle,
     /// `since` 는 부르는 쪽의 시각(ms · 시한 판정).
-    Dispatching { src: Src, text: String, since: u64, stop: Option<bool> },
+    Dispatching { src: Src, message: Message, since: u64, stop: Option<bool> },
     /// `stop` = 끊기 의도(`Some(deliverQueued)`).
-    Running { src: Src, stop: Option<bool> },
+    Running { src: Src, message: Message, stop: Option<bool> },
     /// 오케스트레이션 판정을 기다린다 — 실행 중으로 친다(사람 글은 대기열로).
     WakeReserved,
 }
@@ -72,15 +72,42 @@ struct Seen {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Message {
+    pub text: String,
+    pub images: Vec<String>,
+    pub files: Vec<String>,
+}
+
+impl From<&str> for Message {
+    fn from(text: &str) -> Self {
+        Self { text: text.into(), images: Vec::new(), files: Vec::new() }
+    }
+}
+
+impl Message {
+    fn sha(&self) -> String {
+        // 글 · 두 목록의 경계와 각 경로의 순서까지 중복 판정에 포함한다.
+        let bytes = serde_json::to_vec(&(&self.text, &self.images, &self.files)).expect("strings serialize");
+        crate::orchestration::verify::sha256_hex(&bytes)
+    }
+
+    pub(super) fn names(&self) -> Vec<String> {
+        self.images.iter().chain(&self.files)
+            .filter_map(|p| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Queued {
     pub client_id: String,
-    pub text: String,
+    pub message: Message,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Submit {
     /// 부르는 쪽이 이 글을 쓴다.
-    Dispatch { src: Src, text: String },
+    Dispatch { src: Src, message: Message },
     /// 1부터.
     Queued { position: usize },
     /// 같은 `clientId` 의 재전송 — 효과 없음.
@@ -89,7 +116,7 @@ pub(crate) enum Submit {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Next {
-    Dispatch { src: Src, text: String },
+    Dispatch { src: Src, message: Message },
     Nothing,
 }
 
@@ -116,10 +143,6 @@ impl Default for Input {
     }
 }
 
-fn sha(text: &str) -> String {
-    crate::orchestration::verify::sha256_hex(text.as_bytes())
-}
-
 impl Input {
     fn mark(&mut self, client_id: &str, state: ClientState) {
         if let Some(s) = self.seen.iter_mut().find(|s| s.client_id == client_id) {
@@ -135,20 +158,21 @@ impl Input {
         !matches!(self.phase, Phase::Idle)
     }
 
-    fn take_front(&mut self, now: u64) -> Option<(Src, String)> {
+    fn take_front(&mut self, now: u64) -> Option<(Src, Message)> {
         if self.busy() || self.held {
             return None;
         }
         let q = self.queue.pop_front()?;
         let src = Src::Queue { client_id: q.client_id.clone() };
         self.mark(&q.client_id, ClientState::Dispatching);
-        self.phase = Phase::Dispatching { src: src.clone(), text: q.text.clone(), since: now, stop: None };
-        Some((src, q.text))
+        self.phase = Phase::Dispatching { src: src.clone(), message: q.message.clone(), since: now, stop: None };
+        Some((src, q.message))
     }
 
     /// `can_dispatch` = 프로세스가 끝나는 중(`Exiting`)이 아니다.
-    pub(crate) fn submit(&mut self, client_id: &str, text: &str, now: u64, can_dispatch: bool) -> Result<Submit, &'static str> {
-        let h = sha(text);
+    pub(crate) fn submit(&mut self, client_id: &str, message: impl Into<Message>, now: u64, can_dispatch: bool) -> Result<Submit, &'static str> {
+        let message = message.into();
+        let h = message.sha();
         if let Some(s) = self.seen.iter().find(|s| s.client_id == client_id) {
             if s.sha != h {
                 return Err("client-id-reused");
@@ -160,18 +184,18 @@ impl Input {
             self.held = false;
             self.remember(client_id, h, ClientState::Dispatching);
             let src = Src::Human { client_id: client_id.to_string() };
-            self.phase = Phase::Dispatching { src: src.clone(), text: text.to_string(), since: now, stop: None };
-            return Ok(Submit::Dispatch { src, text: text.to_string() });
+            self.phase = Phase::Dispatching { src: src.clone(), message: message.clone(), since: now, stop: None };
+            return Ok(Submit::Dispatch { src, message });
         }
         if self.queue.len() >= QUEUE_MAX {
             return Err("queue-full");
         }
         self.remember(client_id, h, ClientState::Queued);
-        self.queue.push_back(Queued { client_id: client_id.to_string(), text: text.to_string() });
+        self.queue.push_back(Queued { client_id: client_id.to_string(), message });
         if free {
             self.held = false;
-            if let Some((src, text)) = self.take_front(now) {
-                return Ok(Submit::Dispatch { src, text });
+            if let Some((src, message)) = self.take_front(now) {
+                return Ok(Submit::Dispatch { src, message });
             }
         }
         Ok(Submit::Queued { position: self.queue.len() })
@@ -197,29 +221,38 @@ impl Input {
         }
     }
 
+    /// 보내기 호출 자체가 실패한 글은 화면이 복원한다. 이전 요청의 보류 글은 그대로 둔다.
+    pub(super) fn withdraw(&mut self, client_id: &str) {
+        if matches!(self.state_of(client_id), Some(ClientState::Failed | ClientState::Queued)) {
+            self.queue.retain(|q| q.client_id != client_id);
+            self.mark(client_id, ClientState::Failed);
+            self.held &= !self.queue.is_empty();
+        }
+    }
+
     pub(crate) fn write_failed(&mut self) {
-        if let Phase::Dispatching { src, text, .. } = std::mem::replace(&mut self.phase, Phase::Idle) {
-            self.fail_back(src, text);
+        if let Phase::Dispatching { src, message, .. } = std::mem::replace(&mut self.phase, Phase::Idle) {
+            self.fail_back(src, message);
         }
     }
 
     /// 깨움 글은 버린다 — 오케스트레이션이 재시도를 정한다.
-    fn fail_back(&mut self, src: Src, text: String) {
+    fn fail_back(&mut self, src: Src, message: Message) {
         if src.is_wake() {
             return;
         }
         let id = src.client_id().to_string();
         self.mark(&id, ClientState::Failed);
-        self.queue.push_front(Queued { client_id: id, text });
+        self.queue.push_front(Queued { client_id: id, message });
         self.held = true;
     }
 
     /// 끊기 의도가 이미 있으면 true(곧바로 끊기를 보낸다).
     pub(crate) fn turn_started(&mut self) -> bool {
         match std::mem::replace(&mut self.phase, Phase::Idle) {
-            Phase::Dispatching { src, stop, .. } => {
+            Phase::Dispatching { src, message, stop, .. } => {
                 self.mark(src.client_id(), ClientState::Sent);
-                self.phase = Phase::Running { src, stop };
+                self.phase = Phase::Running { src, message, stop };
                 stop.is_some()
             }
             other => {
@@ -244,8 +277,8 @@ impl Input {
             Phase::Idle => {
                 if deliver_queued {
                     self.held = false;
-                    if let Some((src, text)) = self.take_front(now) {
-                        return (false, Next::Dispatch { src, text });
+                    if let Some((src, message)) = self.take_front(now) {
+                        return (false, Next::Dispatch { src, message });
                     }
                 }
                 (false, Next::Nothing)
@@ -257,9 +290,9 @@ impl Input {
     pub(crate) fn turn_ended(&mut self, end: End, now: u64) -> Next {
         let stop = match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Running { stop, .. } => stop,
-            Phase::Dispatching { src, text, stop, .. } => {
+            Phase::Dispatching { src, message, stop, .. } => {
                 // 턴 시작 없이 끝(Codex `turn/start` 오류) — 그 글은 받아들여지지 않았다.
-                self.fail_back(src, text);
+                self.fail_back(src, message);
                 stop
             }
             Phase::Idle | Phase::WakeReserved => None,
@@ -267,21 +300,21 @@ impl Input {
         match (stop, end) {
             (Some(true), _) => {
                 self.held = false;
-                self.take_front(now).map_or(Next::Nothing, |(src, text)| Next::Dispatch { src, text })
+                self.take_front(now).map_or(Next::Nothing, |(src, message)| Next::Dispatch { src, message })
             }
             (Some(false), _) | (None, End::Error) => {
                 self.held = !self.queue.is_empty();
                 Next::Nothing
             }
             (None, End::Natural | End::Interrupted) => {
-                self.take_front(now).map_or(Next::Nothing, |(src, text)| Next::Dispatch { src, text })
+                self.take_front(now).map_or(Next::Nothing, |(src, message)| Next::Dispatch { src, message })
             }
         }
     }
 
     pub(crate) fn proc_exited(&mut self) {
         match std::mem::replace(&mut self.phase, Phase::Idle) {
-            Phase::Dispatching { src, text, .. } => self.fail_back(src, text),
+            Phase::Dispatching { src, message, .. } => self.fail_back(src, message),
             Phase::Running { .. } | Phase::Idle | Phase::WakeReserved => {}
         }
         self.held = !self.queue.is_empty();
@@ -312,7 +345,7 @@ impl Input {
 
     pub(crate) fn start_wake(&mut self, wake_id: &str, text: &str, now: u64) -> Src {
         let src = Src::Wake { wake_id: wake_id.to_string() };
-        self.phase = Phase::Dispatching { src: src.clone(), text: text.to_string(), since: now, stop: None };
+        self.phase = Phase::Dispatching { src: src.clone(), message: text.into(), since: now, stop: None };
         src
     }
 
@@ -321,12 +354,12 @@ impl Input {
             return Next::Nothing;
         }
         self.phase = Phase::Idle;
-        self.take_front(now).map_or(Next::Nothing, |(src, text)| Next::Dispatch { src, text })
+        self.take_front(now).map_or(Next::Nothing, |(src, message)| Next::Dispatch { src, message })
     }
 
     pub(crate) fn live_wake(&self) -> Option<(String, bool)> {
         match &self.phase {
-            Phase::Dispatching { src: Src::Wake { wake_id }, stop, .. } | Phase::Running { src: Src::Wake { wake_id }, stop } => {
+            Phase::Dispatching { src: Src::Wake { wake_id }, stop, .. } | Phase::Running { src: Src::Wake { wake_id }, stop, .. } => {
                 Some((wake_id.clone(), stop.is_some()))
             }
             _ => None,
@@ -336,7 +369,7 @@ impl Input {
     /// 깨움 턴 시한 — 시계가 붙이는 유일한 끊기다.
     pub(crate) fn stop_wake(&mut self) -> bool {
         match &mut self.phase {
-            Phase::Running { src: Src::Wake { .. }, stop } => {
+            Phase::Running { src: Src::Wake { .. }, stop, .. } => {
                 *stop = Some(true);
                 true
             }
@@ -344,14 +377,23 @@ impl Input {
         }
     }
 
-    /// 서버는 본문을 다시 보내지 않는다 — 글은 화면이 이미 안다.
+    /// 어댑터마다 턴 시작과 수락 사건의 순서가 다르다. 사람의 원문만 구독에 싣는다.
+    pub(super) fn human_message(&self, id: &str) -> Option<&Message> {
+        match &self.phase {
+            Phase::Dispatching { src, message, .. } | Phase::Running { src, message, .. }
+                if !src.is_wake() && src.client_id() == id => Some(message),
+            _ => None,
+        }
+    }
+
+    /// 대기열에는 본문 · 전체 경로 없이 첨부 이름만 보낸다.
     pub(crate) fn queue_view(&self) -> serde_json::Value {
         let rows: Vec<serde_json::Value> = self
             .queue
             .iter()
             .map(|q| {
                 let st = self.state_of(&q.client_id).unwrap_or(ClientState::Queued);
-                serde_json::json!({ "clientId": q.client_id, "state": st.word() })
+                serde_json::json!({ "clientId": q.client_id, "state": st.word(), "files": q.message.names() })
             })
             .collect();
         serde_json::json!({ "items": rows, "held": self.held })
@@ -364,9 +406,45 @@ mod tests {
 
     fn dispatched(s: Submit) -> String {
         match s {
-            Submit::Dispatch { text, .. } => text,
+            Submit::Dispatch { message, .. } => message.text,
             other => panic!("보내지 않음: {other:?}"),
         }
+    }
+
+    #[test]
+    fn producer_attachments_follow_the_human_turn() {
+        let mut i = Input::default();
+        let mut msg = Message { text: "봐 줘".into(), images: vec!["dir/a.png".into()], files: vec!["dir/b.txt".into()] };
+        assert!(matches!(i.submit("a", msg.clone(), 0, true), Ok(Submit::Dispatch { message, .. }) if message == msg));
+        assert_eq!(i.submit("a", msg.clone(), 0, true), Ok(Submit::Duplicate(ClientState::Dispatching)));
+        for other in [
+            Message { images: vec![], ..msg.clone() },
+            Message { files: vec![], ..msg.clone() },
+            Message { images: vec![], files: vec!["dir/a.png".into(), "dir/b.txt".into()], ..msg.clone() },
+        ] {
+            assert_eq!(i.submit("a", other, 0, true), Err("client-id-reused"));
+        }
+        i.turn_started();
+        assert_eq!(i.human_message("a"), Some(&msg));
+        msg.text.clear();
+        assert_eq!(i.submit("b", msg.clone(), 1, true), Ok(Submit::Queued { position: 1 }));
+        assert_eq!(i.queue_view()["items"][0]["files"], serde_json::json!(["a.png", "b.txt"]));
+        let next = Next::Dispatch { src: Src::Queue { client_id: "b".into() }, message: msg };
+        assert_eq!(i.turn_ended(End::Natural, 2), next);
+        i.write_failed();
+        assert_eq!(i.interrupt(true, 3).1, next);
+        i.write_failed();
+        // 보류를 풀며 들어온 새 글이 거절돼도 앞에 보류된 첨부는 남는다.
+        assert!(matches!(i.submit("c", "C", 4, true), Ok(Submit::Dispatch { src: Src::Queue { .. }, .. })));
+        i.write_failed();
+        i.withdraw("c");
+        assert_eq!(i.queue.len(), 1);
+        assert_eq!(i.queue.front().unwrap().message.names(), ["a.png", "b.txt"]);
+        i.withdraw("b");
+        assert!(i.reserve_wake());
+        i.start_wake("wake", "note", 4);
+        assert!(i.human_message("wake").is_none());
+        assert!(matches!(&i.phase, Phase::Dispatching { message, .. } if message.images.is_empty() && message.files.is_empty()));
     }
 
     /// 시험 `producer_queue_table` — 끝난 이유별 대기열 처리.
@@ -377,7 +455,7 @@ mod tests {
         assert_eq!(dispatched(i.submit("a", "A", 0, true).unwrap()), "A");
         assert_eq!(i.submit("b", "B", 1, true).unwrap(), Submit::Queued { position: 1 });
         assert!(!i.turn_started());
-        assert_eq!(i.turn_ended(End::Natural, 2), Next::Dispatch { src: Src::Queue { client_id: "b".into() }, text: "B".into() });
+        assert_eq!(i.turn_ended(End::Natural, 2), Next::Dispatch { src: Src::Queue { client_id: "b".into() }, message: "B".into() });
         assert!(i.busy());
         i.turn_started();
         assert_eq!(i.turn_ended(End::Natural, 3), Next::Nothing);
@@ -393,7 +471,7 @@ mod tests {
             assert_eq!(i.turn_ended(end, 2), Next::Nothing, "{end:?}");
             assert!(i.held);
             // 사람이 [보내기](= 쉬는 중의 끊고 전달) → 보류 풀고 맨 앞.
-            assert_eq!(i.interrupt(true, 3).1, Next::Dispatch { src: Src::Queue { client_id: "b".into() }, text: "B".into() });
+            assert_eq!(i.interrupt(true, 3).1, Next::Dispatch { src: Src::Queue { client_id: "b".into() }, message: "B".into() });
         }
 
         // [끊고 전달] → 결과 무관 맨 앞 곧바로.
@@ -455,7 +533,7 @@ mod tests {
         let mut i = Input::default();
         assert!(i.reserve_wake() && i.busy());
         assert_eq!(i.submit("h", "H", 0, true).unwrap(), Submit::Queued { position: 1 });
-        assert_eq!(i.release_wake(1), Next::Dispatch { src: Src::Queue { client_id: "h".into() }, text: "H".into() });
+        assert_eq!(i.release_wake(1), Next::Dispatch { src: Src::Queue { client_id: "h".into() }, message: "H".into() });
         // 예약 → 보냄 → 못 씀: 대기열로 되돌리지 않는다(사람 글이 아니다).
         let mut i = Input::default();
         assert!(i.reserve_wake());

@@ -75,6 +75,8 @@ export interface RoomMessage {
   sender: MessageSender;
   kind: MessageKind;
   text: string;
+  images?: string[];
+  files?: string[];
   mentions: string[];
   dispatch: DispatchProposal | null;
   tileRef: TileRef | null;
@@ -121,8 +123,8 @@ export const createRoom = (personaIds: string[], title?: string, kind?: RoomKind
 export const updateRoom = (roomId: string, patch: { title?: string; personaIds?: string[]; autoDiscuss?: AutoDiscussConfig; autoSummarizeLocal?: boolean }) =>
   invoke<RoomSummary>("side_chat_room_update", { roomId, ...patch });
 export const deleteRoom = (roomId: string) => invoke<boolean>("side_chat_room_delete", { roomId });
-export const sendRoomMessage = (roomId: string, text: string) =>
-  invoke<{ message: RoomMessage; round: RoomRoundState }>("side_chat_room_send", { roomId, text });
+export const sendRoomMessage = (roomId: string, text: string, images: string[] = [], files: string[] = []) =>
+  invoke<{ message: RoomMessage; round: RoomRoundState }>("side_chat_room_send", { roomId, text, images, files });
 export const stopRoom = (roomId: string) => invoke<RoomSummary>("side_chat_room_stop", { roomId });
 export const markRoomRead = (roomId: string) => invoke<RoomSummary>("side_chat_room_mark_read", { roomId });
 export const linkRoomTiles = (roomId: string, tiles: RoomTile[]) =>

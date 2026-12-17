@@ -17,6 +17,9 @@
   import TileSummaryCard from "./TileSummaryCard.svelte";
   import { insertCode } from "./actions";
   import JumpToEnd from "$lib/chat/JumpToEnd.svelte";
+  import UiIcon from "$lib/UiIcon.svelte";
+  import { baseName } from "$lib/pane/composer-attachments";
+  import RoomImage from "./RoomImage.svelte";
 
   let { room, phone, onjumped }: { room: Room; phone: boolean; onjumped: () => void } = $props();
   const names = $derived(room.members.map(m => personaById(m.personaId)?.name ?? m.personaId));
@@ -134,7 +137,19 @@
             {:else if message.tileRef}
               <TileSummaryCard tile={message.tileRef} />
             {:else if user}
-              <div class="bubble">{@render prose(message.text)}</div>
+              {#if message.images?.length || message.files?.length}
+                <div class="attachments" aria-label={t("pane.flip.composer.attachments")} role="group">
+                  {#each message.images ?? [] as path, i (i)}
+                    <RoomImage {path} />
+                  {/each}
+                  {#each message.files ?? [] as path, i (i)}
+                    <span class="file line" title={baseName(path)}>
+                      <UiIcon name="file" size={16} /><span class="cut">{baseName(path)}</span>
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              {#if message.text.trim()}<div class="bubble">{@render prose(message.text)}</div>{/if}
             {:else if profile}
               <div class="bubble">
                 <MarkdownBlocks blocks={parseMarkdown(message.text)} compact {prose} linkClick="plain" linkStyle="chip"
@@ -192,6 +207,8 @@
   .body.card { flex: 1; }
   .user { justify-content: flex-end; }
   .user .body { max-width: 88%; text-align: right; }
+  .attachments { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+  .file { background: var(--m3-primary-container); color: var(--m3-on-primary-container); padding: 7px 11px; border-radius: 999px; max-width: 100%; }
   .bubble { padding: 9px 13px; background: var(--m3-surface-container-high); border-radius: var(--radius-surface-inner); line-height: 1.55; }
   .user .bubble { background: var(--m3-primary-container); color: var(--m3-on-primary-container); white-space: pre-wrap; text-align: left; }
   .bubble :global(.md) { overflow-x: auto; }

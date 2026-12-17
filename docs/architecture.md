@@ -132,10 +132,13 @@ Claude 는 `turn.rs` 의 `initialize` · 지시 user 줄 · 제어 답, Codex �
 하나 — **`SPAWN_LOCK` 아래**, 헤드리스 턴의 환경은 PTY 와 같은 공용 정화(`pty::scrub_env_names`)(시험 `server_spawns_only_turns_and_verify` ·
 `headless_spawn_holds_spawn_lock` · `headless_env_uses_tile_scrub` · `verify_command_only_from_the_human_start` · `verify_locked_after_first_verification`).
 ③ **사이드 채팅 프로세스는 사람 창의 글(`side_chat_send`) 또는 방 대화 · 요약을 켠 로컬 타일 완료의 고정 깨움에서만 선다.**
-데스크톱과 원격 창의 사이드 채팅은 대화방만 연다. 사람이 보낸 글은 `side_chat_room_send`로 방에 전달한다.
-터미널 질문과 공유한 글은 입력 칸에만 채운다. 부팅과 화면 전환에서 예전 `chats.json`이나 일반 채팅 기록을 읽거나 삭제하지 않는다.
+데스크톱과 원격 창의 사이드 채팅은 대화방만 연다. 사람이 보낸 글과 첨부는 `side_chat_room_send`로 방에 전달한다. 첨부만 보내면 방 목록에는 파일 이름을 표시한다.
+터미널 질문과 기기에서 공유한 글 · 파일은 입력 칸에만 채운다. 부팅과 화면 전환에서 예전 `chats.json`이나 일반 채팅 기록을 읽거나 삭제하지 않는다.
 방을 만들 때는 CLI 를 띄우지 않는다. 방의 각 멤버는 자기 채팅 프로세스를 쓰며, `side_chat_room` 은 한 방에서 한 번에 한 턴씩 예약한다.
 `send_room_wake` 는 방 id · 순번 · 사유로 재구성한 안내와 일치하는 글만 넘긴다. 멤버는 `read_room` 으로 자기 방의 보드만 읽는다.
+판 65부터 사람이 첨부한 그림과 파일을 합쳐 8개, 하나 10 MB까지 받는다. 옛 서버에는 첨부 전송을 거절하고 글만 보내기는 유지한다.
+서버는 앱 `attachments/` 안의 실제 파일 경로만 보드에 저장한다. `read_room`은 이 목록도 반환한다. 첨부가 없는 옛 보드에는 새 칸이 필요 없다.
+서버는 그 순번의 사람 첨부를 `WakeReason::User`에 묶고 전송 직전에 다시 검증한다. 그림과 멤버 채팅 폴더에 복사한 파일의 고정 경로 줄만 안내에 더한다. 멘션 답 · 자동 토론 · 완료 요약에는 첨부를 이어 싣지 않는다.
 타일 완료 안내는 검증한 타일 id · 종류 · 결과와 고정 지시만 더한다. 열린 로컬 채팅 타일의 마지막 완료 답은 메모리에서만 읽는다.
 전송 제안은 방 장부에서 승인 · 위임을 확인한 뒤 로컬 타일 전용 함수로 보낸다([전문 4](invariants.md#inv-4)).
 셸 없는 CLI 하나 · 고정 인자 ·

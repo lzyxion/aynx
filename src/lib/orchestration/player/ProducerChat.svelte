@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
-  * 프로듀서 채팅 면. 사람이 보낸 글만 서버로 간다 — 이 면이 짓는 글은 없다(이어받기 문장은 칸에 채우기만).
+  * 프로듀서 채팅 면. 사람이 보낸 글과 첨부만 서버로 간다 — 이 면이 짓는 글은 없다(이어받기 문장은 칸에 채우기만).
   * 권한 카드는 서버가 카드로 세운 요청만 온다(그 밖은 서버가 카드 없이 거절한다).
   * 깨움 알약은 id → 트랙 번호만 여기서 짓고 서버 문장은 쓰지 않는다.
    */
-  import { untrack, type Snippet } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import TranscriptBody from "$lib/TranscriptBody.svelte";
   import TouchSelection from "$lib/term/TouchSelection.svelte";
   import { createTextSelectBar } from "$lib/text-select-bar.svelte.js";
@@ -12,7 +12,16 @@
   import { handheld } from "$lib/app/mobile.svelte.js";
   import ChatComposer, { type ComposerGate } from "$lib/pane/ChatComposer.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import { agentConversationTranscript, type TranscriptItem, type TranscriptPage } from "$lib/context";
+  import { agentConversationImage, agentConversationTranscript, type TranscriptItem, type TranscriptPage, type TranscriptPicture } from "$lib/context";
+  import { ConvImageCache } from "$lib/conv-images.svelte";
+  import { attachProducerFiles, attachProducerFsDrag } from "$lib/app/producer-attach";
+  import { decodeFsDrag, fsDragActive, FS_DRAG_TYPE } from "$lib/fs-drag";
+  import { LOCAL_KEY } from "$lib/fs-backend";
+  import { isImageName, type SentPic } from "$lib/pane/composer-attachments";
+  import {
+    composerAttachmentsOf, removeComposerAttachment, takeComposerAttachments, restoreComposerAttachments,
+    releaseComposerAttachments, revokeSentPics,
+  } from "$lib/pane/composer-attachments.svelte.js";
   import { entryItem, historyHold, pendingPermissions, type LiveEntry } from "$lib/side-chat-live";
   import type { LiveRow, TranscriptNote } from "$lib/transcript";
   import { t, type Key } from "$lib/i18n/i18n.svelte.js";
@@ -23,6 +32,7 @@
     decideProducer,
     dismissProducerDenied,
     dismissProducerError,
+    fillProducer,
     interruptProducer,
     producerFillOf,
     producerLiveOf,
@@ -120,10 +130,16 @@
   // 표지는 줄 객체에 단다 — 본문이 기록을 `$state` 프록시로 쥐어 WeakSet 의 같은 객체 판정이 빗나간다
   const EARLIER: unique symbol = Symbol("earlier");
   const tagOf = (it: TranscriptItem) => it as TranscriptItem & Record<symbol, true | undefined>;
-  function markEarlier(f: (before: number | null) => Promise<TranscriptPage>) {
+  const PIC_CONV: unique symbol = Symbol("pictureConversation");
+  const picOf = (p: TranscriptPicture) => p as TranscriptPicture & { [PIC_CONV]?: string };
+  function markEarlier(id: string, f: (before: number | null) => Promise<TranscriptPage>) {
     return async (before: number | null): Promise<TranscriptPage> => {
       const p = await f(before);
-      for (const it of p.items) tagOf(it)[EARLIER] = true;
+      for (const it of p.items) {
+        tagOf(it)[EARLIER] = true;
+        // 그림의 바이트 위치는 그 그림을 읽은 대화 파일 안에서만 유효하다.
+        for (const pic of it.pictures ?? []) picOf(pic)[PIC_CONV] = id;
+      }
       return p;
     };
   }
@@ -142,10 +158,23 @@
   const cliKey = $derived(target.cli);
   const fetchPage = $derived.by((): ((before: number | null) => Promise<TranscriptPage>) => {
     const cli = cliKey;
-    const pagesOf = chain.map((c) => markEarlier(unwrapPage((before: number | null) => agentConversationTranscript(cli, c, before, PAGE))));
+    const pagesOf = chain.map((c) => markEarlier(c, unwrapPage((before: number | null) => agentConversationTranscript(cli, c, before, PAGE))));
     if (!own) return pagesOf.length > 0 ? chainHistories(pagesOf[0], pagesOf.slice(1)) : unwrapPage(ownPage);
     return chainHistories(unwrapPage(ownPage), pagesOf);
   });
+
+  const picCache = new ConvImageCache();
+  const pictures = {
+    state: (p: TranscriptPicture) => picCache.state(p),
+    broken: (p: TranscriptPicture) => picCache.broken(p),
+    source: (p: TranscriptPicture) => picCache.source(p),
+    sync: (ps: readonly TranscriptPicture[]) => {
+      const cli = target.cli;
+      const id = conv;
+      if (id === null) return picCache.dispose();
+      picCache.sync(ps, convKey, p => agentConversationImage(cli, picOf(p)[PIC_CONV] ?? id, p));
+    },
+  };
 
   function failureOf(e: unknown): string {
     return t("board.viewer.error", { e: stripReason(e instanceof Error ? e.message : String(e)) });
@@ -177,7 +206,7 @@
       const item = unwrapAgy(raw);
       if (e.kind === "user") {
         const note = e.failed ? t("app.chatDock.send.failed") : null;
-        return { key: keyOf(e), item, dim: !e.accepted, note };
+        return { key: keyOf(e), item, dim: !e.accepted, note, files: e.files, sentPics: e.clientId ? sentPics[e.clientId] : undefined };
       }
       return {
         key: keyOf(e),
@@ -258,8 +287,63 @@
     return null;
   });
 
+  let pickEl = $state<HTMLInputElement>();
+  let sentPics = $state<Record<string, SentPic[]>>({});
+  let disposed = false;
+  onDestroy(() => {
+    disposed = true;
+    picCache.dispose();
+    for (const pics of Object.values(sentPics)) revokeSentPics(pics);
+  });
+
+  // 기록이 말풍선을 받거나 대기열에서 취소되면 임시 미리보기를 거둔다.
+  $effect(() => {
+    const keep = new Set((live?.queue.items ?? []).map(q => q.clientId));
+    for (const e of st?.entries ?? []) if (e.kind === "user" && e.clientId) keep.add(e.clientId);
+    for (const id of Object.keys(sentPics)) {
+      if (!keep.has(id)) {
+        revokeSentPics(sentPics[id]);
+        delete sentPics[id];
+      }
+    }
+  });
+
+  function attach(files: File[]) {
+    if (tileClosed === null && files.length) void attachProducerFiles(target.chat, files);
+  }
+
+  function drop(ev: DragEvent) {
+    const dt = ev.dataTransfer;
+    if (!dt || (!dt.types.includes(FS_DRAG_TYPE) && !dt.types.includes("Files"))) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (tileClosed !== null || ev.type !== "drop") return;
+    if (dt.types.includes(FS_DRAG_TYPE)) {
+      const drag = decodeFsDrag(dt.getData(FS_DRAG_TYPE));
+      // SSH 세션 번호는 드래그를 시작한 창 안에서만 의미가 있다.
+      if (drag.backendKey === LOCAL_KEY || fsDragActive()?.backendKey === drag.backendKey) attachProducerFsDrag(target.chat, drag);
+    } else attach(Array.from(dt.files));
+  }
+
   function send(text: string): boolean {
-    return sendProducer(target, text);
+    if (tileClosed !== null) return false;
+    const chat = target.chat;
+    const taken = takeComposerAttachments(chat);
+    const images: string[] = [], files: string[] = [];
+    for (const a of taken) {
+      if (a.path !== null) (isImageName(a.name) ? images : files).push(a.path);
+    }
+    void sendProducer(target, text, images, files).then(id => {
+      if (disposed || target.chat !== chat) releaseComposerAttachments(taken);
+      else if (id === null) {
+        restoreComposerAttachments(chat, taken);
+        if (text) fillProducer(chat, text);
+      } else {
+        const pics = taken.flatMap(a => a.url ? [{ name: a.name, url: a.url }] : []);
+        if (pics.length) sentPics[id] = pics;
+      }
+    });
+    return true;
   }
 
   // ── 권한 · 끝 ──
@@ -528,7 +612,12 @@
 {/snippet}
 
 {#snippet tileLead()}
-  <button type="button" class="plus" data-producer-plus disabled title={t("orch.inTile.attach.none")} aria-label={t("orch.inTile.attach.none")}
+  <input hidden type="file" multiple bind:this={pickEl} onchange={(ev) => {
+    attach(Array.from(ev.currentTarget.files ?? []));
+    ev.currentTarget.value = "";
+  }} />
+  <button type="button" class="plus" data-producer-plus disabled={tileClosed !== null}
+    title={t("pane.flip.composer.attach")} aria-label={t("pane.flip.composer.attach")} onclick={() => pickEl?.click()}
     ><UiIcon name="plus" size={20} /></button
   >
 {/snippet}
@@ -552,6 +641,8 @@
   aria-label={t("orch.producer.aria")}
   data-producer-face={target.chat}
   bind:this={faceEl}
+  ondragover={drop}
+  ondrop={drop}
   oncontextmenu={textSel.blockTouchMenu}
   ontouchstart={textSel.onTouch}
   ontouchend={textSel.onTouch}
@@ -635,6 +726,7 @@
     diagrams
     activity={bodyActivity}
     live={rows}
+    {pictures}
     liveCard={card}
     agentGlyph={target.cli}
     copyable
@@ -690,6 +782,9 @@
     prefill={producerFillOf(target.chat)}
     onprefilled={(n) => takeProducerFill(target.chat, n)}
     onsend={send}
+    attachments={composerAttachmentsOf(target.chat)}
+    onremove={id => removeComposerAttachment(target.chat, id)}
+    onattach={attach}
     leading={tileLead}
     inField={tileField}
     {gate}
@@ -729,7 +824,6 @@
     color: var(--fg-1);
   }
 
-  /* 채팅 타일 `[+]` 와 같은 판 — 프로듀서는 첨부를 받지 않아 늘 꺼져 있다 */
   .plus {
     width: 32px;
     height: 32px;
@@ -742,6 +836,7 @@
     border: none;
     border-radius: 50%;
   }
+  .plus:not(:disabled) { cursor: pointer; }
   .plus:disabled { opacity: 0.45; cursor: default; }
 
   .grow {

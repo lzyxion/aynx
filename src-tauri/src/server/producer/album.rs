@@ -107,13 +107,13 @@ pub(super) fn open_prepared(prepared: &mut PreparedAlbum, b: Opening) -> Result<
     // ⑨ Run 확정 뒤 첫 글. stdin 실패만 Run을 남기고 sent:false로 돌려준다.
     let mut st = lock(&chat.st);
     st.album_starting = false;
-    let sent = match st.input.submit(&b.client_id, &b.text, now_ms(), true) {
-        Ok(Submit::Dispatch { src, text }) => {
+    let sent = match st.input.submit(&b.client_id, b.text.as_str(), now_ms(), true) {
+        Ok(Submit::Dispatch { src, message }) => {
             if checkpoint("stdin").is_err() {
                 st.input.write_failed();
                 false
             } else {
-                dispatch(&chat, &mut st, src, text)
+                dispatch(&chat, &mut st, src, message)
             }
         }
         _ => false,

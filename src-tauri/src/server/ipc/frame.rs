@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 64;
+pub(crate) const PROTOCOL_MAX: u32 = 65;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -188,6 +188,10 @@ pub(crate) const SIDE_CHAT_ASSISTANT_PROTOCOL: u32 = 62;
 pub(crate) const SIDE_CHAT_LOCAL_TILES_PROTOCOL: u32 = 63;
 /// 판 64 — 사이드 채팅 기본 권한 조회 · 변경과 방별 권한 설정 · 공유 허용 종류 해제.
 pub(crate) const SIDE_CHAT_ROOM_PERM_PROTOCOL: u32 = 64;
+/// 판 65 — 방의 사람 메시지에 images · files. 옛 서버가 첨부만 버리지 않게 한다.
+pub(crate) const SIDE_CHAT_ROOM_ATTACH_PROTOCOL: u32 = 65;
+/// 판 65 — 조정자 채팅의 사람 메시지에도 images · files를 받는다.
+pub(crate) const PRODUCER_ATTACH_PROTOCOL: u32 = 65;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 

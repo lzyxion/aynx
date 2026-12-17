@@ -13,7 +13,7 @@
 //!
 //! ## stdin — 사람의 입력과 앱이 깨움뿐
 //!
-//! 새 사용자 턴의 본문을 짓는 곳은 [`dispatch`] 하나(시험 `producer_stdin_only_human_or_wake`). 들어가는 것은 사람이 보낸 글과 **깨움 하나**
+//! 새 사용자 턴의 본문을 짓는 곳은 [`dispatch`] 하나(시험 `producer_stdin_only_human_or_wake`). 들어가는 것은 사람이 보낸 글 · 첨부와 **깨움 하나**
 //! (오케스트레이션이 Run 장부에서 제한된 타입으로 지은 `orchestration::wake::wake_text`)뿐이다. 제어 프레임(끊기 · 모델 · 강도 · 결정)은 사람
 //! op 에서만(예외 — 깨움 턴 시한의 끊기). MCP 결과 · 작업자 대화 · 보고 · 판정 본문이 여기로 오는 길은 없다(→ docs/invariants.md 전문 4).
 //!
@@ -59,7 +59,7 @@ use crate::side_chat::event::{model_ok, uuid_ok, word_ok};
 use crate::side_chat::event::Outcome;
 use crate::side_chat::{Cli, Decision, Ev};
 use crate::orchestration::wake::WakeEnd;
-use input::{End, Input, Next, Src, Submit};
+use input::{End, Input, Message, Next, Src, Submit};
 
 pub(crate) const EVENT: &str = "producer-chat-event";
 pub(crate) const PRODUCER: &str = "producer-chat";
@@ -326,6 +326,16 @@ impl chat_proc::Host for ProducerChat {
         &mut st.core
     }
 
+    // 코어가 liveTurn을 기록하기 전에 원문과 파일 이름만 얹는다. 지침 · 파일 경로 · 깨움 문장은 싣지 않는다.
+    fn shape(&self, st: &mut State, ev: &mut Ev) {
+        if let Ev::UserAccepted { client_id: Some(id), text, files } = ev {
+            if let Some(message) = st.input.human_message(id) {
+                *text = Some(crate::side_chat::event::Said(message.text.clone()));
+                *files = message.names();
+            }
+        }
+    }
+
     fn on_event(&self, st: &mut State, proc: ProcId, seq: u64, ev: &Ev) {
         let mut woke: Option<String> = None;
         match ev {
@@ -398,8 +408,8 @@ impl chat_proc::Host for ProducerChat {
                     o.wake_ended(&s, &w, e);
                 }
             });
-            if let Next::Dispatch { src, text } = st.input.turn_ended(end, now_ms()) {
-                dispatch(self, st, src, text);
+            if let Next::Dispatch { src, message } = st.input.turn_ended(end, now_ms()) {
+                dispatch(self, st, src, message);
             }
         }
     }
@@ -474,21 +484,28 @@ fn send_interrupt(chat: &ProducerChat, st: &mut State) -> bool {
 }
 
 /// **전송기 — 새 사용자 턴의 본문을 stdin 에 쓰는 유일한 곳**(머리말 "stdin"). 쓰기 결과를 버리지 않는다.
-fn dispatch(chat: &ProducerChat, st: &mut State, src: Src, text: String) -> bool {
+fn dispatch(chat: &ProducerChat, st: &mut State, src: Src, message: Message) -> bool {
     let id = src.client_id().to_string();
     let wake = matches!(src, Src::Wake { .. });
+    // 대기 중 파일 교체 · 삭제에 대비해 전송 직전에 다시 확인한다. Claude에만 그림 바이트가 필요하다.
+    let prepared = super::side_chat::chat_images(&message.images, st.cli == Cli::Claude)
+        .and_then(|images| super::side_chat::files_checked(&message.files).map(|files| (images, files)));
+    let text = message.text;
     // 갈라 온 Codex 프로듀서의 첫 사람 글 — 앞에 앱 고정 지침 머리글(`launch::album_fork_brief` 하나 · 사람 · AI 글 없음)
     let text = if !wake && launch::needs_brief(st.cli, st.fork_from.is_some(), st.conversation.is_some()) {
         format!("{}{text}", launch::album_fork_brief(&st.repo, st.album.as_deref(), st.lang))
     } else {
         text
     };
-    let ok = match st.core.adapter() {
-        Some(a) => match a.encode_user(&text, &[], Some(&id)) {
-            Ok(step) => chat_proc::apply(chat, st, step),
-            Err(_) => false,
-        },
-        None => false,
+    let ok = match (prepared, st.core.adapter()) {
+        (Ok((images, files)), Some(a)) => {
+            let text = super::side_chat::with_file_refs(&text, &files);
+            match a.encode_user(&text, &images, Some(&id)) {
+                Ok(step) => chat_proc::apply(chat, st, step),
+                Err(_) => false,
+            }
+        }
+        _ => false,
     };
     if !ok {
         st.input.write_failed();
@@ -601,7 +618,10 @@ fn ensure_ready<'a>(chat: &'a Arc<ProducerChat>, mut st: MutexGuard<'a, State>, 
         return Err(fail("exiting", "the producer process is ending — send again in a moment"));
     }
     if !st.core.has_proc() {
-        let Some(pre) = pre else { return Err(fail("not-ready", "the producer process is not running")) };
+        let Some(pre) = pre else {
+            st.input.write_failed();
+            return Err(fail("not-ready", "the producer process is not running"));
+        };
         if let Err(e) = spawn(chat, &mut st, pre) {
             st.input.write_failed();
             return Err(e);
@@ -670,6 +690,10 @@ struct SendBody {
     chat: String,
     client_id: String,
     text: String,
+    #[serde(default)]
+    images: Vec<String>,
+    #[serde(default)]
+    files: Vec<String>,
     #[serde(default)]
     locale: Option<String>,
 }
@@ -943,7 +967,7 @@ fn conv_roots(t: &'static crate::agent_sessions::SessionTarget) -> Vec<PathBuf> 
 }
 
 fn op_send(b: SendBody) -> Result<Value, WireError> {
-    if b.text.trim().is_empty() || b.text.len() > TEXT_MAX {
+    if (b.text.trim().is_empty() && b.images.is_empty() && b.files.is_empty()) || b.text.len() > TEXT_MAX {
         return Err(fail("bad-text", "the message is empty or too long"));
     }
     if b.client_id.is_empty() || b.client_id.len() > 128 || !word_ok(&b.client_id) {
@@ -956,6 +980,16 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
     if lock(&chat.st).read_only {
         return Err(fail("album-orphaned", "A server restart left this swarm read-only. Start a new swarm with /swarm in a local chat tile."));
     }
+    // 대기열에는 검증된 경로만 둔다. 큰 그림 데이터는 보관하지 않는다.
+    let as_producer = |e: WireError| WireError::new(PRODUCER, e.message);
+    super::side_chat::check_attachment_count(&b.images, &b.files).map_err(as_producer)?;
+    let images = super::side_chat::chat_images(&b.images, false).map_err(as_producer)?;
+    let files = super::side_chat::files_checked(&b.files).map_err(as_producer)?;
+    let message = Message {
+        text: b.text,
+        images: images.into_iter().map(|im| im.path).collect(),
+        files: files.iter().map(|f| f.path().to_owned()).collect(),
+    };
     let pre = pre_spawn(&chat)?;
     let mut st = lock(&chat.st);
     // 다음에 띄우는 프로세스의 지침부터 — 산 프로세스의 지침은 그대로다
@@ -963,17 +997,29 @@ fn op_send(b: SendBody) -> Result<Value, WireError> {
         st.lang = l;
     }
     let can = st.life != Life::Exiting;
-    let sub = st.input.submit(&b.client_id, &b.text, now_ms(), can).map_err(|w| fail(w, "the message was not accepted"))?;
+    let sub = st.input.submit(&b.client_id, message, now_ms(), can).map_err(|w| fail(w, "the message was not accepted"))?;
     match sub {
         Submit::Duplicate(s) => Ok(json!({ "state": s.word(), "epoch": st.core.id() })),
         Submit::Queued { position } => {
             notice(&chat, &st, "queue-changed", None);
             Ok(json!({ "state": "queued", "position": position, "epoch": st.core.id() }))
         }
-        Submit::Dispatch { src, text } => {
-            let mut st = ensure_ready(&chat, st, pre.as_ref())?;
-            if !dispatch(&chat, &mut st, src, text) {
+        Submit::Dispatch { src, message } => {
+            // 이 요청을 거절하면 입력 칸이 복원한다. 이미 보류 중이던 앞 글은 대기열에 남긴다.
+            let mut st = ensure_ready(&chat, st, pre.as_ref()).inspect_err(|_| {
+                let mut st = lock(&chat.st);
+                st.input.withdraw(&b.client_id);
+                notice(&chat, &st, "queue-changed", None);
+            })?;
+            if !dispatch(&chat, &mut st, src, message) {
+                st.input.withdraw(&b.client_id);
+                notice(&chat, &st, "queue-changed", None);
                 return Err(fail("not-sent", "the message could not be written to the producer CLI"));
+            }
+            // 보류를 푼 요청은 앞 글을 보냈다. 응답과 대기열 표시는 이번 요청의 위치를 따른다.
+            if let Some(at) = st.input.queue.iter().position(|q| q.client_id == b.client_id) {
+                notice(&chat, &st, "queue-changed", None);
+                return Ok(json!({ "state": "queued", "position": at + 1, "epoch": st.core.id() }));
             }
             Ok(json!({ "state": "dispatching", "epoch": st.core.id() }))
         }
@@ -991,9 +1037,9 @@ fn op_interrupt(b: InterruptBody) -> Result<Value, WireError> {
     let mut st = lock(&chat.st);
     let (send, next) = st.input.interrupt(b.deliver_queued, now_ms());
     let sent = send && send_interrupt(&chat, &mut st);
-    if let Next::Dispatch { src, text } = next {
+    if let Next::Dispatch { src, message } = next {
         let mut st = ensure_ready(&chat, st, pre.as_ref())?;
-        dispatch(&chat, &mut st, src, text);
+        dispatch(&chat, &mut st, src, message);
     }
     Ok(json!(sent))
 }

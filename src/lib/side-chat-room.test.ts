@@ -136,7 +136,7 @@ it("uses the v63 command names and camelCase arguments, keeping permission flags
     ["side_chat_room_get", { roomId, afterSeq: 8, limit: 30 }],
     ["side_chat_room_create", { personaIds: ["p-one"], title: "a", kind: "direct", autoDiscuss: undefined }],
     ["side_chat_room_update", { roomId, autoDiscuss, autoSummarizeLocal: false }],
-    ["side_chat_room_send", { roomId, text: "hi" }],
+    ["side_chat_room_send", { roomId, text: "hi", images: [], files: [] }],
     ["side_chat_room_link_tiles", { roomId, tiles: [{ tileId: "t", name: "Tile", kind: "terminal" }] }],
     ["side_chat_room_set_tile_summary", { roomId, tileId: "t", kind: "chat", enabled: true, name: "Chat" }],
     ["side_chat_room_set_tile_delegation", { roomId, tileId: "t", kind: "terminal", enabled: false, name: "Shell" }],
