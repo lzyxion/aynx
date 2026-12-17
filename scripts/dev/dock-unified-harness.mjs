@@ -139,7 +139,7 @@ check(await dockKind() === null, 'dock starts closed');
 
 await key('KeyP','P',10); check(await ev(`!!document.querySelector('.palette')`) === true,'command palette shortcut remains available'); await key('Escape');
 await checkBrowserShortcuts({send,ev,check,key,sleep});
-await checkTooltips({ev,check,move,click,sleep,key});
+await checkTooltips({ev,check,move,click,sleep,key,shot});
 
 // ── 가장자리 호버 (상태바 오른쪽 → 띠도 오른쪽, 기둥의 캔버스 쪽 끝) ─────────────────────────────
 {

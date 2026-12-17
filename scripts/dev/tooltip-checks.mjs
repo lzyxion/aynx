@@ -1,5 +1,6 @@
 // dock-unified-harness 에서 실제 포인터/클릭으로 툴팁 수명을 검증한다.
-export async function checkTooltips({ ev, check, move, click, sleep, key }) {
+export async function checkTooltips({ ev, check, move, click, sleep, key, shot }) {
+  await checkGlide({ ev, check, move, click, sleep, shot });
   check(await ev(`(() => {
     const fixture=document.createElement('div');fixture.id='tooltip-probe';
     fixture.style.cssText='position:fixed;right:8px;top:120px;z-index:125;padding:20px';
@@ -64,5 +65,58 @@ export async function checkTooltips({ ev, check, move, click, sleep, key }) {
   } finally {
     await move(50,100);
     await ev(`document.querySelector('#tooltip-probe').remove()`);
+  }
+}
+
+// 색 반전 · 같은 줄의 옆 단추로 따라 이동 · 위아래 줄은 새로 뜸 · 나가면 걷힘
+async function checkGlide({ ev, check, move, sleep, shot }) {
+  await ev(`(() => {
+    const f=document.createElement('div');f.id='tip-glide';
+    f.style.cssText='position:fixed;left:400px;top:200px;z-index:125;display:grid;grid-template-columns:40px 40px;gap:8px';
+    f.innerHTML=['짧게','오른쪽으로 나란히 분할 (Ctrl+Shift+D)','아랫줄'].map((t,i)=>'<button data-g="'+i+'" style="height:40px;padding:0" title="'+t+'">'+i+'</button>').join('');
+    document.body.append(f);
+  })()`);
+  const over = async (i, dx = 0) => { const r=JSON.parse(await ev(`(() => {const r=document.querySelector('[data-g="${i}"]').getBoundingClientRect();return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2});})()`)); await move(r.x+dx,r.y); };
+  const tips = async () => JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('.tip')].map((t)=>({on:t.classList.contains('on'),text:t.textContent,mark:t.dataset.mark??null})))`));
+  const until = async (fn, ms = 2000) => { const end=Date.now()+ms; let v=await fn(); while (!v && Date.now()<end) { await sleep(20); v=await fn(); } return v; };
+  const theme = await ev(`document.documentElement.getAttribute('data-theme')`);
+  try {
+    await move(50,100); await over(0);
+    check(await until(async () => (await tips())[0]?.on === true) === true, 'glide: first tooltip shows');
+    await sleep(250);
+    // 표식을 심는다 — 옮긴 뒤에도 있으면 새로 뜬 것이 아니라 같은 말풍선이다
+    await ev(`(() => { const t=document.querySelector('.tip.on'); t.dataset.mark='same'; window.__glide=[];
+      const tick=()=>{ if(!window.__glide) return; const b=document.querySelector('.tip'); if(b){const r=b.getBoundingClientRect(); window.__glide.push([Math.round(r.left),Math.round(r.width),Math.round(r.height)]);} requestAnimationFrame(tick); }; tick(); })()`);
+    const started = Date.now();
+    await over(1);
+    const moved = await until(async () => { const t=await tips(); return t.length===1 && t[0].text.startsWith('오른쪽') && t[0]; }, 400);
+    check(moved && moved.mark === 'same', `glide: neighbour keeps the same bubble without the 500ms wait (${Date.now()-started}ms)`);
+    await sleep(350);
+    const frames = JSON.parse(await ev(`(() => { const f=window.__glide; window.__glide=null; return JSON.stringify(f); })()`));
+    const widths = [...new Set(frames.map((f)=>f[1]))];
+    check(widths.length > 3 && new Set(frames.map((f)=>f[2])).size === 1, `glide: width moves through in-between sizes on one line (${widths.slice(0,8)})`);
+    const centered = await ev(`(() => { const t=document.querySelector('.tip').getBoundingClientRect(),b=document.querySelector('[data-g="1"]').getBoundingClientRect(); return Math.abs((t.left+t.right)-(b.left+b.right))/2; })()`);
+    check(centered < 1, `glide: ends centred under the neighbour (${centered})`);
+    for (const t of ['dark','light']) {
+      await ev(t === 'light' ? `document.documentElement.setAttribute('data-theme','light')` : `document.documentElement.removeAttribute('data-theme')`);
+      await sleep(60);
+      const c = JSON.parse(await ev(`(() => { const lum=(v)=>{const c=document.createElement('canvas').getContext('2d');c.fillStyle=v;c.fillRect(0,0,1,1);const [r,g,b]=c.getImageData(0,0,1,1).data;return (r*.299+g*.587+b*.114)/255;};
+        const s=getComputedStyle(document.querySelector('.tip')),k=getComputedStyle(document.querySelector('.tip .keycap'));
+        return JSON.stringify({bg:lum(s.backgroundColor),fg:lum(s.color),key:lum(k.color)}); })()`));
+      check(t === 'dark' ? c.bg > .9 && c.fg < .2 && c.key < .2 : c.bg < .3 && c.fg > .85 && c.key > .85, `tooltip is inverted in ${t} (${JSON.stringify(c)})`);
+      if (shot) await shot(`tooltip-${t}.png`);
+    }
+    await over(0);
+    await until(async () => (await tips())[0]?.text === '짧게', 400);
+    await over(2); await sleep(250);
+    check((await tips()).length === 0, 'glide: a row below does not inherit the bubble');
+    check(await until(async () => { const t=await tips(); return t[0]?.on && t[0].text === '아랫줄' && t[0].mark === null; }) === true, 'glide: the row below shows its own after the delay');
+    await move(50,100); await sleep(60);
+    check((await tips()).length === 1, 'leaving keeps the bubble briefly');
+    await sleep(500);
+    check((await tips()).length === 0, 'leaving removes the bubble');
+  } finally {
+    await ev(theme ? `document.documentElement.setAttribute('data-theme','${theme}')` : `document.documentElement.removeAttribute('data-theme')`);
+    await ev(`(() => { window.__glide=null; document.querySelector('#tip-glide').remove(); })()`);
   }
 }

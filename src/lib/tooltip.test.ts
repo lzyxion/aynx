@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  isNextDoor,
   placeBeside,
   placeTooltip,
   tooltipSegments,
   TOOLTIP_GAP,
   TOOLTIP_MARGIN,
+  TOOLTIP_NEXT_DOOR,
   type TooltipSegment,
 } from "$lib/tooltip";
 
@@ -254,5 +256,26 @@ describe("tooltipSegments — 접은 조합 (Ctrl+Shift+H/J/K)", () => {
       ["text", "주석 "],
       ["kbd", "Ctrl+/"],
     ]);
+  });
+});
+
+describe("isNextDoor — 말풍선이 따라갈 옆 요소", () => {
+  const box = (left: number, top: number, width = 30, height = 30) => ({ left, top, width, height });
+
+  it("같은 줄의 옆 단추는 왼쪽이든 오른쪽이든 따라간다", () => {
+    expect(isNextDoor(box(100, 10), box(134, 10))).toBe(true);
+    expect(isNextDoor(box(134, 10), box(100, 10))).toBe(true);
+    expect(isNextDoor(box(100, 10), box(130, 12, 60, 24))).toBe(true);
+  });
+
+  it("같은 줄이라도 멀면 새로 뜬다", () => {
+    expect(isNextDoor(box(100, 10), box(130 + TOOLTIP_NEXT_DOOR, 10))).toBe(true);
+    expect(isNextDoor(box(100, 10), box(131 + TOOLTIP_NEXT_DOOR, 10))).toBe(false);
+  });
+
+  it("위아래로 쌓인 줄과 겹친 요소는 따라가지 않는다", () => {
+    expect(isNextDoor(box(100, 10, 200), box(100, 40, 200))).toBe(false);
+    expect(isNextDoor(box(100, 10), box(134, 40))).toBe(false);
+    expect(isNextDoor(box(100, 10), box(90, 0, 200, 60))).toBe(false);
   });
 });

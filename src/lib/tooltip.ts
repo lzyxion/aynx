@@ -2,6 +2,12 @@
 
 export const TOOLTIP_DELAY_MS = 500;
 
+/** 포인터가 나간 뒤 말풍선이 남는 시간 — 단추 사이 틈을 건너는 동안이다 */
+export const TOOLTIP_LINGER_MS = 160;
+
+/** 이만큼까지 떨어져 있으면 옆 단추다([`isNextDoor`]) */
+export const TOOLTIP_NEXT_DOOR = 48;
+
 export const TOOLTIP_GAP = 8;
 
 export const TOOLTIP_MARGIN = 8;
@@ -207,6 +213,17 @@ export function placeTooltip(
   const left = Math.min(Math.max(centered, TOOLTIP_MARGIN), maxLeft);
 
   return { left, top, above };
+}
+
+/**
+ * 말풍선이 닫히지 않고 따라갈 옆 요소인가 — 같은 줄에서 나란한 것만. 위아래로 쌓인 목록은 말풍선이 다음 줄을 계속 덮게 되고,
+ * 겹친 것(조상 · 자손)은 포인터가 옮겨 간 것이 아니다.
+ */
+export function isNextDoor(from: TooltipRect, to: TooltipRect): boolean {
+  const gap = Math.max(from.left, to.left) - Math.min(from.left + from.width, to.left + to.width);
+  if (gap < -4 || gap > TOOLTIP_NEXT_DOOR) return false;
+  const shared = Math.min(from.top + from.height, to.top + to.height) - Math.max(from.top, to.top);
+  return shared >= Math.min(from.height, to.height) / 2;
 }
 
 /** 옆에 놓을 자리 — 세로 기둥(왼쪽 · 오른쪽 상태바)에서 뜨는 카드용. [`placeTooltip`] 을 옆으로 돌린 규칙이다 */

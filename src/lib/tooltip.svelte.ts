@@ -7,7 +7,7 @@
 // 빠져나가는 문: `[data-native-tooltip]` 안쪽은 건드리지 않는다(조상 줄 걷기도 그 경계에서 멈춘다) · `.xterm` 안쪽도 건드리지 않되
 // 앱이 심은 데코(`shell-integration/decorations.ts`)는 `[data-app-tooltip]` 로 받는다 · `[data-tip-hover-only]` 안쪽은 키보드 포커스로는
 // 띄우지 않는다(네이티브는 그대로 끈다).
-import { TOOLTIP_DELAY_MS, type TooltipRect } from "$lib/tooltip";
+import { isNextDoor, TOOLTIP_DELAY_MS, TOOLTIP_LINGER_MS, type TooltipRect } from "$lib/tooltip";
 
 export interface TooltipShown {
   text: string;
@@ -16,6 +16,8 @@ export interface TooltipShown {
   above?: boolean;
   /** 요소의 `data-tip-sub` — 이름 뒤 흐린 곁말. 띄우는 순간의 값이다 */
   sub?: string;
+  /** 옆 요소에서 옮겨 왔다 — 새로 뜨지 않고 그 자리에서 따라간다 */
+  glide?: boolean;
 }
 
 let shown = $state<TooltipShown | null>(null);
@@ -133,7 +135,20 @@ function hide(): void {
   }
 }
 
-function show(el: HTMLElement, text: string): void {
+/** 말풍선을 잠깐 남긴다 — 그 사이 옆 요소에 닿으면 이어 간다 */
+function linger(): void {
+  if (shown === null) return hide();
+  if (timer !== null) clearTimeout(timer);
+  armed = null;
+  timer = setTimeout(hide, TOOLTIP_LINGER_MS);
+}
+
+function canGlideTo(el: HTMLElement): boolean {
+  if (shown === null || (shown.above ?? false) !== (el.dataset.tipPlace === "above")) return false;
+  return isNextDoor(shown.rect, el.getBoundingClientRect());
+}
+
+function show(el: HTMLElement, text: string, glide = false): void {
   timer = null;
   // 시계가 도는 동안 메뉴가 닫혔을 수 있다 — 사라진 요소를 설명하지 않는다.
   if (!el.isConnected || text === "") {
@@ -147,6 +162,7 @@ function show(el: HTMLElement, text: string): void {
     rect: { left: r.left, top: r.top, width: r.width, height: r.height },
     above: el.dataset.tipPlace === "above",
     sub: el.dataset.tipSub?.trim() || undefined,
+    glide,
   };
 }
 
@@ -155,12 +171,11 @@ function show(el: HTMLElement, text: string): void {
 function onPointerOver(ev: PointerEvent): void {
   const el = tipTarget(ev.target);
   if (el === hovered) return; // 클릭으로 닫힌 뒤에도 같은 대상 안에서는 다시 띄우지 않는다
+  const text = el ? tipText(el) : "";
+  const glide = el !== null && text !== "" && canGlideTo(el);
   restore();
-  hide();
-  if (!el) return;
-
-  const text = tipText(el);
-  if (text === "") return;
+  if (!glide) hide();
+  if (!el || text === "") return;
   hovered = el;
   armed = el;
 
@@ -175,6 +190,11 @@ function onPointerOver(ev: PointerEvent): void {
     titleObserver.observe(node, { attributes: true, attributeFilter: ["title"] });
   }
 
+  if (glide) {
+    if (timer !== null) clearTimeout(timer);
+    show(el, text, true);
+    return;
+  }
   timer = setTimeout(() => show(el, tipText(el)), TOOLTIP_DELAY_MS);
 }
 
@@ -183,7 +203,7 @@ function onPointerOut(ev: PointerEvent): void {
   const to = ev.relatedTarget;
   if (to instanceof Node && hovered.contains(to)) return; // 자식으로 들어간 것뿐이다
   restore();
-  hide();
+  linger();
 }
 
 // ── 키보드 경로 ────────────────────────────────────────────────────────────
