@@ -1,8 +1,10 @@
 use super::funnel::{port_is_funneled, self_dns_name, targets_port};
 use super::gateway::{asset_response, check_request, Allowed, Reject};
-use super::static_files::{gateway_csp, inline_script_hashes, safe_asset_path};
+use super::static_files::{compressible, gateway_csp, inline_script_hashes, negotiate_encoding, safe_asset_path, Encoding};
 use super::*;
 
+use http_body_util::BodyExt;
+use hyper::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING};
 use hyper::Method;
 use tauri::utils::config::Csp;
 
@@ -297,12 +299,74 @@ fn inline_script_hash_matches_the_browser() {
     assert_eq!(inline_script_hashes(crlf), inline_script_hashes(lf));
 }
 
+fn accept_encoding(value: &str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(ACCEPT_ENCODING, HeaderValue::from_str(value).unwrap());
+    headers
+}
+
 #[test]
-fn asset_response_carries_csp_and_security_headers() {
+fn encoding_negotiation_respects_explicit_refusals() {
+    use Encoding::{Br, Gzip};
+    assert_eq!(negotiate_encoding(&HeaderMap::new()), None);
+    for (value, expected) in [
+        ("", None),
+        ("identity, deflate, zstd", None),
+        ("br", Some(Br)),
+        ("gzip", Some(Gzip)),
+        ("gzip, deflate, br", Some(Br)),
+        (" GZip ; Q = 1.0 , \tBR ; q=0.25 ", Some(Br)),
+        ("br;q=0, gzip", Some(Gzip)),
+        ("gzip; q=0.000, br;Q=0.0", None),
+        ("*", Some(Br)),
+        ("*;q=0", None),
+        ("br;q=0, *", Some(Gzip)),
+        ("*, GZIP;q=0, Br ; q = 0", None),
+        ("*;q=0, gzip;q=0.1", Some(Gzip)),
+        ("br;q=invalid, gzip", Some(Gzip)),
+    ] {
+        assert_eq!(negotiate_encoding(&accept_encoding(value)), expected, "{value:?}");
+    }
+    let mut headers = accept_encoding("br, gzip");
+    headers.append(ACCEPT_ENCODING, HeaderValue::from_static("br;q=0"));
+    assert_eq!(negotiate_encoding(&headers), Some(Gzip));
+}
+
+#[test]
+fn only_immutable_text_assets_are_compressible() {
+    for (path, mime) in [
+        ("chunks/X.js", "text/javascript"),
+        ("chunks/X.mjs", "application/javascript; charset=UTF-8"),
+        ("assets/X.css", "text/css"),
+        ("assets/X.json", "application/json"),
+        ("assets/X.svg", "image/svg+xml"),
+        ("assets/X.txt", "text/plain"),
+    ] {
+        assert!(compressible(&format!("_app/immutable/{path}"), mime), "{path}");
+    }
+    for (path, mime) in [
+        ("index.html", "text/html"),
+        ("remote/polyfill.js", "text/javascript"),
+        ("remote/gate.js", "text/javascript"),
+        ("remote/asset", "image/svg+xml"),
+        ("_app/version.json", "application/json"),
+        ("_app/immutable-copy/X.js", "text/javascript"),
+        ("_app/immutable/missing.js", "text/html; charset=utf-8"),
+        ("_app/immutable/assets/X.woff2", "font/woff2"),
+        ("_app/immutable/assets/X.png", "image/png"),
+    ] {
+        assert!(!compressible(path, mime), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn asset_response_carries_csp_and_security_headers() {
     let csp = conf_csp();
     let html = b"<!doctype html><script>alert('Hello, world.');</script>".to_vec();
-    let r = asset_response("index.html", html, "text/html".into(), &csp);
+    let r = asset_response("index.html", html, "text/html".into(), &csp, &accept_encoding("br")).await;
     let h = r.headers();
+    assert!(!h.contains_key("content-encoding"));
+    assert!(!h.contains_key("vary"));
     assert_eq!(h["content-type"], "text/html; charset=utf-8");
     assert_eq!(h["cache-control"], "no-store");
     assert_eq!(h["x-content-type-options"], "nosniff");
@@ -311,11 +375,156 @@ fn asset_response_carries_csp_and_security_headers() {
     assert!(policy.contains("'sha256-qznLcsROx4GACP2dm0UCKCzCG+HiZ1guq6ZZDob/Tng='"), "{policy}");
     assert!(policy.contains("frame-ancestors 'none'"));
 
-    let js = asset_response("_app/immutable/entry/start.js", b"x".to_vec(), "text/javascript".into(), &csp);
+    let js = asset_response("_app/immutable/entry/start.js", b"x".to_vec(), "text/javascript".into(), &csp, &HeaderMap::new()).await;
+    assert_eq!(js.headers()["vary"], "Accept-Encoding");
+    assert!(!js.headers().contains_key("content-encoding"));
     assert_eq!(js.headers()["content-type"], "text/javascript");
     assert_eq!(js.headers()["cache-control"], "public, max-age=31536000, immutable");
     assert!(js.headers().contains_key("content-security-policy"));
     assert_eq!(js.headers()["x-content-type-options"], "nosniff");
+}
+
+#[tokio::test]
+async fn precompressed_bundle_is_a_brotli_hit_for_the_request_path_only() {
+    use std::future::ready;
+    use std::io::Read;
+    let path = "_app/immutable/chunks/warm.js";
+    let embedded = tauri::utils::assets::AssetKey::from(path);
+    let paths = [
+        safe_asset_path(embedded.as_ref()).unwrap(),
+        "_app/immutable/assets/image.png".to_string(),
+        "_app/immutable/missing.js".to_string(),
+        "index.html".to_string(),
+    ];
+    let source = b"const warm = true;".repeat(1024);
+    let (count, original, compressed) = static_files::COMPRESSED
+        .precompress(paths, |key| {
+            ready(match key.as_str() {
+                "_app/immutable/assets/image.png" => Some((vec![42], "image/png".into())),
+                "_app/immutable/missing.js" => None,
+                "index.html" => Some((vec![42], "text/html".into())),
+                _ => Some((source.clone(), "text/javascript".into())),
+            })
+        })
+        .await;
+    assert_eq!((count, original), (1, source.len()));
+
+    let request = safe_asset_path("/_app/immutable/chunks/warm.js").unwrap();
+    let cold = b"const warm = false;".to_vec();
+    let csp = conf_csp();
+    for encoding in ["br", "gzip"] {
+        let r = asset_response(&request, cold.clone(), "text/javascript".into(), &csp, &accept_encoding(encoding)).await;
+        assert_eq!(r.headers()["content-encoding"], encoding);
+        let bytes = r.into_body().collect().await.unwrap().to_bytes();
+        let mut decoded = Vec::new();
+        if encoding == "br" {
+            assert_eq!(bytes.len(), compressed);
+            brotli::BrotliDecompress(&mut bytes.as_ref(), &mut decoded).unwrap();
+            assert_eq!(decoded, source);
+        } else {
+            flate2::read::GzDecoder::new(bytes.as_ref()).read_to_end(&mut decoded).unwrap();
+            assert_eq!(decoded, cold);
+        }
+    }
+}
+
+#[tokio::test]
+async fn precompression_stops_reading_when_the_cache_fills() {
+    let cache = static_files::CompressionCache::new(1);
+    let paths = ["a", "b"].map(|name| format!("_app/immutable/{name}.js"));
+    let mut reads = 0;
+    let totals = cache
+        .precompress(paths, |_| {
+            reads += 1;
+            std::future::ready(Some((vec![42; 100], "text/javascript".into())))
+        })
+        .await;
+    assert_eq!(totals, (0, 0, 0));
+    assert_eq!(reads, 1);
+}
+
+#[cfg(dev)]
+#[tokio::test]
+async fn dev_bundle_paths_use_the_dist_and_prioritize_large_scripts() {
+    use std::fs;
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+    use tauri::utils::config::FrontendDist;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dist = std::env::temp_dir().join(format!("aynx-bundle-{}-{nanos}", std::process::id()));
+    fs::create_dir(&dist).unwrap();
+    let chunks = dist.join("_app/immutable/chunks");
+    fs::create_dir_all(&chunks).unwrap();
+    fs::write(chunks.join("entry.A-b.js"), "const x = 1;").unwrap();
+    fs::write(chunks.join("small.js"), "x").unwrap();
+    fs::write(chunks.join("large.json"), "[123456789, 987654321]").unwrap();
+    fs::write(chunks.join("has space.js"), "skip").unwrap();
+    fs::write(dist.join("_app/version.json"), "{}").unwrap();
+    let mut context = mock_context(noop_assets());
+    let build = &mut context.config_mut().build;
+    build.dev_url = Some("http://localhost:1420".parse().unwrap());
+    build.frontend_dist = Some(FrontendDist::Directory(dist.clone()));
+    let app = mock_builder().build(context).unwrap();
+    let paths = static_files::bundle_paths(app.handle());
+    let first = static_files::load_asset(app.handle(), paths[0].clone()).await;
+    fs::remove_dir_all(&dist).unwrap();
+    assert_eq!(paths, [
+        "_app/immutable/chunks/entry.A-b.js",
+        "_app/immutable/chunks/small.js",
+        "_app/immutable/chunks/large.json",
+    ]);
+    assert_eq!(first, Some((b"const x = 1;".to_vec(), "text/javascript".into())));
+}
+
+#[tokio::test]
+async fn full_compression_cache_keeps_hits_and_stops_admitting_misses() {
+    use hyper::body::Bytes;
+    let cache = static_files::CompressionCache::new(64);
+    let small = Bytes::from_static(b"let x = 1;");
+    let large = Bytes::from_iter(0..=255);
+    let get = |path| cache.get_or_compress(path, Encoding::Gzip, &small);
+    let first = get("first.js").await.unwrap();
+    assert!(first.len() * 2 <= 64);
+    assert!(cache.get_or_compress("large.js", Encoding::Gzip, &large).await.is_none());
+    assert!(get("another.js").await.is_none());
+    assert_eq!(get("first.js").await.unwrap().as_ptr(), first.as_ptr());
+}
+
+#[tokio::test]
+async fn compressed_responses_round_trip_and_share_only_the_same_encoding() {
+    use std::io::Read;
+    let csp = conf_csp();
+    let path = "_app/immutable/chunks/roundtrip.js";
+    let source = "const msg = '원격 창';\n".repeat(2048).into_bytes();
+    for (offer, expected) in [("gzip, br", "br"), ("br;q=0, gzip", "gzip")] {
+        let request = accept_encoding(offer);
+        let response = || asset_response(path, source.clone(), "text/javascript".into(), &csp, &request);
+        let (first, second) = tokio::join!(response(), response());
+        let (parts, body) = first.into_parts();
+        let h = parts.headers;
+        let bytes = body.collect().await.unwrap().to_bytes();
+        assert_eq!(h["content-encoding"], expected);
+        assert_eq!(h["content-length"], bytes.len().to_string());
+        assert_eq!(h["vary"], "Accept-Encoding");
+        assert_eq!(h["content-type"], "text/javascript");
+        assert_eq!(h["cache-control"], "public, max-age=31536000, immutable");
+        assert_eq!(h["content-security-policy"], gateway_csp(&csp, &[]));
+        assert_eq!(h["x-content-type-options"], "nosniff");
+        assert_eq!(h["referrer-policy"], "no-referrer");
+        assert!(bytes.len() < source.len());
+        let again = second.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(again.as_ptr(), bytes.as_ptr());
+        let mut decoded = Vec::new();
+        if expected == "br" {
+            brotli::BrotliDecompress(&mut bytes.as_ref(), &mut decoded).unwrap();
+        } else {
+            flate2::read::GzDecoder::new(bytes.as_ref()).read_to_end(&mut decoded).unwrap();
+        }
+        assert_eq!(decoded, source);
+    }
+    let plain = asset_response(path, source.clone(), "text/javascript".into(), &csp, &accept_encoding("*;q=0")).await;
+    assert_eq!(plain.headers()["vary"], "Accept-Encoding");
+    assert!(!plain.headers().contains_key("content-encoding"));
+    assert_eq!(plain.into_body().collect().await.unwrap().to_bytes(), source);
 }
 
 #[test]

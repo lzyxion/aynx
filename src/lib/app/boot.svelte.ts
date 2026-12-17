@@ -64,6 +64,7 @@ import { routeSettingsToPhone } from "$lib/app/mobile-sheets.svelte.js";
 import { setSettingsOpener } from "$lib/app/dock.svelte.js";
 import { leaveViewers, reapWindowSessions, restoreDoneSessions } from "$lib/session";
 import { bootMirror } from "$lib/app/mirror.svelte.js";
+import { bootMark } from "$lib/app/boot-timing";
 import { startMirrorRequests, startRemoteLayoutRequests } from "$lib/app/mirror-requests.svelte.js";
 import { openDetachedList, refreshDetached, startDetached } from "$lib/app/detached.svelte.js";
 import { notifyRoom } from "./side-chat-notify";
@@ -108,26 +109,10 @@ import { noticeOrphanedRuns } from "$lib/app/orchestration.svelte.js";
  * 이 창이 켜지는 순서와 켜져 있는 동안 듣는 것들 — `$effect` 의 몸통도 여기 있고, 효과 자체는 `+page` 가 건다(룬 모듈에는 붙일 수명이 없다).
  */
 
-/**
- * 설정이 먼저다 — `app.auto_reconnect` 판단이 타일이 뜨기 전에 끝나 있어야 한다(뜬 뒤에 정하면 대기 배너가 보였다 사라진다).
- * 월페이퍼는 설정 뒤 · 타일 앞이어야 배경이 한 박자 늦게 나타나지 않는다.
- */
-export async function boot(): Promise<void> {
-  // 폴리필이 볼 손잡이를 무엇보다 먼저 건다 — 부팅 중 묻는 것도 앱 모달로
-  if (isRemote) installRemoteUi();
-  setTileWorkProbe(paneWorking);
-  // 타일이 뜨기 전에 — 첫 시청자 붙기가 크기 주인 자격을 싣는다
-  if (isRemote) {
-    startMobile();
-    // 폰 배치에서는 메인 PC 설정 창 대신 폰 설정 덮개 — 설정을 여는 모든 길이 `openDock` 을 지난다
-    setSettingsOpener(routeSettingsToPhone);
-  }
-  // 가장 먼저 — 예전 페이지가 남긴 세션을 놓는다(닫지 않고 손만 놓는다 — 복원된 타일이 같은 스트림에 다시 붙는다).
-  // 타일이 뜨기 전에 끝나야 한다 — 순서가 뒤집히면 방금 연 세션까지 거둔다(docs/log/2026-09-05-session-leak-on-reload.md).
-  await reapWindowSessions();
-  await loadSettings();
-  // `user:` 테마 키를 푸는 목록 — 설정 바로 뒤 · 타일이 뜨기 전에
+async function applyBootSettings(): Promise<void> {
+  // 설정 뒤 · 모드 적용 전에 읽는다 — 모드를 먼저 바꾸면 사라진 `user:` 테마의 대체색이 달라질 수 있다.
   await loadUserTermThemes();
+  bootMark("boot:term-themes");
   void refreshAvatars();
   // 월페이퍼보다 앞이어야 한다 — 모드가 확정되기 전에 동적 색 `$effect` 가 배경을 보면 사진을 한 번 더 디코딩한다
   adoptStoredMode();
@@ -138,10 +123,28 @@ export async function boot(): Promise<void> {
     if (blocked.length) showNotice(t("app.workspaces.keyConflict", { combos: blocked.map((action) => displayCombo(action.def)).join(", ") }));
   }
   await refreshWallpaper();
-  await loadSnippets();
-  await ensureTabTemplates();
-  // 목록만 읽고 아무것도 입히지 않는다 — 지금 걸린 모양은 이미 `settings.toml` 에 있다
-  await loadThemeProfiles();
+}
+
+/**
+ * 설정이 먼저다 — `app.auto_reconnect` 판단이 타일이 뜨기 전에 끝나 있어야 한다(뜬 뒤에 정하면 대기 배너가 보였다 사라진다).
+ * 월페이퍼는 설정 뒤 · 타일 앞이어야 배경이 한 박자 늦게 나타나지 않는다.
+ */
+export async function boot(): Promise<void> {
+  bootMark("boot-start");
+  // 폴리필이 볼 손잡이를 무엇보다 먼저 건다 — 부팅 중 묻는 것도 앱 모달로
+  if (isRemote) installRemoteUi();
+  setTileWorkProbe(paneWorking);
+  // 타일이 뜨기 전에 — 첫 시청자 붙기가 크기 주인 자격을 싣는다
+  if (isRemote) {
+    startMobile();
+    // 폰 배치에서는 메인 PC 설정 창 대신 폰 설정 덮개 — 설정을 여는 모든 길이 `openDock` 을 지난다
+    setSettingsOpener(routeSettingsToPhone);
+  }
+  // 이전 페이지의 임대를 타일이 뜨기 전에 놓아야 한다 — 순서가 뒤집히면 방금 연 세션까지 거둔다.
+  await Promise.all([reapWindowSessions(), loadSettings()]);
+  bootMark("boot:reap-settings");
+  await Promise.all([applyBootSettings(), loadSnippets(), ensureTabTemplates(), loadThemeProfiles()]);
+  bootMark("boot:parallel");
   // 호스트 삭제 확인이 "경유하는 DB 연결 N개" 를 동기로 센다
   void ensureDbConns();
   void refreshDelegationTargets().then(() => {
@@ -151,10 +154,12 @@ export async function boot(): Promise<void> {
   void refreshDbAi();
   try {
     await bootTear();
+    bootMark("boot:tear");
     // 원격 창은 제 탭을 만들지 않는다 — 메인 PC 주 창의 화면을 비춘다
     if (isRemote) {
       startRemoteLayoutRequests();
       await bootMirror();
+      bootMark("boot:mirror");
     }
     else if (tearToken === null) await bootTabs();
     if (isMainWindow || isRemote) void bootRooms(notifyRoom);
@@ -197,6 +202,7 @@ export async function boot(): Promise<void> {
   if (isRemote) startDeviceOpen();
   // Aynx 폰 앱 안에서만 무엇이든 보인다(다리가 없으면 아무 일 없음)
   if (isRemote) startAppUpdate();
+  bootMark("boot-done");
 }
 
 /** 고아 위임(호스트 이름을 바꿔 남은 옛 블록 — 영영 붙지 않는다)을 앱 시작마다 한 번 알리고 고치는 자리로 데려간다 */

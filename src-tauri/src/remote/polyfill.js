@@ -7,6 +7,7 @@
 // 브라우저에서는 모두 없다.
 "use strict";
 (() => {
+  const polyfillAt = Math.round(performance.now());
   const meta = document.querySelector('meta[name="aynx-remote"]');
   if (!meta) return;
   let boot;
@@ -69,6 +70,93 @@
   }
   const listenerCallbacks = new Map();
 
+  // ── 접속 계측 ──
+  const RESUME_KEY = "aynx-timing-resume";
+  const marks = Object.create(null);
+  marks.polyfill = polyfillAt;
+  let bootReported = false;
+  let rtts = [];
+  let queueMaxMs = 0;
+  let textBytes = 0;
+  let binaryBytes = 0;
+
+  function mark(name) {
+    if (typeof name !== "string" || !/^[a-z0-9:-]{1,40}$/.test(name)) return;
+    const done = name === "boot-done";
+    const limit = done || bootReported ? 64 : 63;
+    if (!(name in marks) && Object.keys(marks).length < limit) marks[name] = Math.round(performance.now());
+    if (!done || bootReported || !ready || ws?.readyState !== 1) return;
+    bootReported = true;
+    setTimeout(() => {
+      reportTiming("settle");
+      rtts = null;
+    }, 10000);
+    reportTiming("boot");
+  }
+  window.__AYNX_TIMING__ = { mark };
+
+  function takeResume() {
+    try {
+      const raw = sessionStorage.getItem(RESUME_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(RESUME_KEY);
+      const saved = JSON.parse(raw);
+      const resume = {};
+      for (const key of ["awayMs", "probeMs", "reloaded", "closeReload", "readyBefore", "aliveMs"]) {
+        if (Number.isFinite(saved?.[key])) resume[key] = saved[key];
+      }
+      if (Object.keys(resume).length) return resume;
+    } catch {}
+  }
+
+  function bootTiming() {
+    const rounded = (n) => Number.isFinite(n) ? Math.round(n) : 0;
+    const navigation = performance.getEntriesByType?.("navigation")?.[0];
+    const nav = {};
+    for (const key of ["responseStart", "responseEnd", "domInteractive", "domContentLoadedEventEnd", "loadEventEnd", "transferSize"]) {
+      nav[key] = rounded(navigation?.[key]);
+    }
+    const bundle = { count: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, responseEnd: 0 };
+    const largest = { duration: 0, transferSize: 0, decodedBodySize: 0 };
+    for (const entry of performance.getEntriesByType?.("resource") ?? []) {
+      try {
+        if (!new URL(entry.name, location.origin).pathname.startsWith("/_app/")) continue;
+      } catch {
+        continue;
+      }
+      bundle.count++;
+      bundle.transferSize += rounded(entry.transferSize);
+      bundle.encodedBodySize += rounded(entry.encodedBodySize);
+      bundle.decodedBodySize += rounded(entry.decodedBodySize);
+      bundle.responseEnd = Math.max(bundle.responseEnd, rounded(entry.responseEnd));
+      if (bundle.count === 1 || entry.decodedBodySize > largest.decodedBodySize) {
+        largest.duration = rounded(entry.duration);
+        largest.transferSize = rounded(entry.transferSize);
+        largest.decodedBodySize = rounded(entry.decodedBodySize);
+      }
+    }
+    rtts.sort((a, b) => a - b);
+    const count = rtts.length;
+    const percentile = (q) => rtts[Math.ceil(count * q) - 1] ?? 0;
+    const ipc = { count, p50: percentile(0.5), p90: percentile(0.9), max: percentile(1), queueMaxMs };
+    return { marks: { ...marks }, ipc, rx: { textBytes, binaryBytes }, nav, bundle, largest };
+  }
+
+  function reportTiming(phase, resume) {
+    if (reloading || !ready || ws?.readyState !== 1) return;
+    try {
+      const data = phase === "resume" ? { resume } : bootTiming();
+      if (phase === "boot") {
+        const saved = takeResume();
+        if (saved) data.resume = saved;
+      }
+      console.info("[aynx] timing", phase, data);
+      ws.send(JSON.stringify({ t: "timing", v: 1, phase, data }));
+    } catch {
+      /* 계측 실패로 부팅을 막지 않는다 */
+    }
+  }
+
   // ── ws ──
   let ws = null;
   let ready = false;
@@ -79,29 +167,66 @@
   let nextId = 1;
   let reloading = false;
 
-  function reloadSoon(ms) {
+  function reloadSoon(ms, resume) {
     if (reloading) return;
     reloading = true;
     for (const p of pending.values()) p.reject(L(CLOSED));
     pending.clear();
-    setTimeout(() => location.reload(), ms);
+    setTimeout(() => {
+      try {
+        sessionStorage.setItem(RESUME_KEY, JSON.stringify(resume));
+      } catch {}
+      location.reload();
+    }, ms);
   }
 
-  function send(frame) {
-    if (ready && ws && ws.readyState === 1) ws.send(frame);
-    else queue.push(frame);
+  function sendNow(frame, request) {
+    if (request) {
+      request.sentAt = performance.now();
+      if (request.queuedAt !== undefined) queueMaxMs = Math.max(queueMaxMs, Math.round(request.sentAt - request.queuedAt));
+    }
+    ws.send(frame);
+  }
+
+  function send(frame, request) {
+    if (ready && ws && ws.readyState === 1) sendNow(frame, request);
+    else {
+      if (request) request.queuedAt = performance.now();
+      queue.push({ frame, request });
+    }
+  }
+
+  function takePending(id, receivedAt) {
+    const p = pending.get(id);
+    if (!p) return;
+    pending.delete(id);
+    if (rtts && p.sentAt !== undefined) rtts.push(Math.round(receivedAt - p.sentAt));
+    return p;
   }
 
   function connect() {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const started = performance.now();
     ws = new WebSocket(`${scheme}://${location.host}/remote/ws?t=${encodeURIComponent(String(boot.ticket || ""))}`);
     ws.binaryType = "arraybuffer";
-    ws.onmessage = (ev) => (typeof ev.data === "string" ? onText(ev.data) : onBinary(ev.data));
-    ws.onclose = () => reloadSoon(ready ? 1500 : 4000);
+    ws.onopen = () => mark("ws-open");
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === "string") {
+        textBytes += ev.data.length;
+        onText(ev.data);
+      } else {
+        binaryBytes += ev.data.byteLength;
+        onBinary(ev.data);
+      }
+    };
+    ws.onclose = () => reloadSoon(ready ? 1500 : 4000, {
+      closeReload: 1, readyBefore: ready ? 1 : 0, aliveMs: Math.round(performance.now() - started),
+    });
     ws.onerror = () => {};
   }
 
   function onText(text) {
+    const receivedAt = rtts && performance.now();
     let m;
     try {
       m = JSON.parse(text);
@@ -110,15 +235,15 @@
     }
     switch (m.t) {
       case "hello":
+        mark("hello");
         version = m.version;
         for (const w of versionWaiters.splice(0)) w(version);
         ready = true;
-        for (const f of queue.splice(0)) ws.send(f);
+        for (const { frame, request } of queue.splice(0)) sendNow(frame, request);
         break;
       case "res": {
-        const p = pending.get(m.id);
+        const p = takePending(m.id, receivedAt);
         if (!p) return;
-        pending.delete(m.id);
         if (m.ok) p.resolve(m.b);
         else p.reject(m.b);
         break;
@@ -151,9 +276,8 @@
       runCallback(cb, { message, index });
     } else if (kind === 2) {
       const id = v.getUint32(1, true);
-      const p = pending.get(id);
+      const p = takePending(id, rtts && performance.now());
       if (!p) return;
-      pending.delete(id);
       p.resolve(buf.slice(5));
     }
   }
@@ -175,12 +299,13 @@
     return out;
   }
 
-  function call(frameFor) {
+  function call(frameFor, isInvoke = false) {
     return new Promise((resolve, reject) => {
       if (reloading) return reject(L(CLOSED));
       const id = nextId++;
-      pending.set(id, { resolve, reject });
-      send(frameFor(id));
+      const p = { resolve, reject };
+      pending.set(id, p);
+      send(frameFor(id), isInvoke && rtts ? p : null);
     });
   }
 
@@ -197,11 +322,11 @@
         out.set(head, 9);
         out.set(raw, 9 + head.length);
         return out.buffer;
-      });
+      }, true);
     }
     const json = JSON.stringify(args === undefined ? {} : args, replacer);
     const extra = reauth ? `,"reauth":${JSON.stringify(reauth)}` : "";
-    return call((id) => `{"t":"invoke","id":${id},"cmd":${JSON.stringify(cmd)},"args":${json},"headers":${JSON.stringify(headersObject(options))}${extra}}`);
+    return call((id) => `{"t":"invoke","id":${id},"cmd":${JSON.stringify(cmd)},"args":${json},"headers":${JSON.stringify(headersObject(options))}${extra}}`, true);
   }
 
   // ── 재확인 ──
@@ -534,6 +659,7 @@
   }
 
   // 폰 브라우저는 뒤로 간 탭의 연결을 소리 없이 끊기도 한다(열린 것처럼 보이는 죽은 소켓) — 돌아오면 답을 확인하고 없으면 다시 읽는다.
+  const RESUME_PROBE_TIMEOUT_MS = 2500;
   let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
@@ -544,18 +670,20 @@
     hiddenAt = 0;
     if (away < 10000 || reloading || !ready || !ws || ws.readyState !== 1) return;
     const sock = ws;
+    const probeAt = performance.now();
     const timer = setTimeout(() => {
       try {
         sock.close();
       } catch {
         /* 이미 닫힘 */
       }
-      reloadSoon(0);
-    }, 6000);
-    remoteInvoke("tray_status", {}).then(
-      () => clearTimeout(timer),
-      () => clearTimeout(timer),
-    );
+      reloadSoon(0, { awayMs: away, probeMs: RESUME_PROBE_TIMEOUT_MS, reloaded: 1 });
+    }, RESUME_PROBE_TIMEOUT_MS);
+    const answered = () => {
+      clearTimeout(timer);
+      reportTiming("resume", { awayMs: away, probeMs: Math.round(performance.now() - probeAt) });
+    };
+    remoteInvoke("tray_status", {}).then(answered, answered);
   });
 
   // ── 앱 껍데기(Aynx Android) ── 앱이 관문 출처의 주 프레임에만 `AynxAndroid` 를 넣는다. 없으면 이 절은 아무것도 하지 않는다.

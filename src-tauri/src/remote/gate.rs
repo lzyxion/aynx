@@ -318,7 +318,11 @@ pub(crate) async fn post(app: &AppHandle, auth: &Arc<Auth>, path: &str, headers:
     match path {
         "/remote/pair/request" => pair_request(app, auth, headers, now).await,
         "/remote/pair/status" => pair_status(app, auth, body, now).await,
-        "/remote/unlock" => unlock(app, auth, headers, body, now).await,
+        "/remote/unlock" => {
+            let response = unlock(app, auth, headers, body, now).await;
+            eprintln!("[aynx] 원격 관문: 잠금 해제 처리 {} ms ({})", ms(now.elapsed()), response.status().as_u16());
+            response
+        }
         "/remote/lock" => lock(app, auth, headers),
         "/remote/reauth" => reauth(auth, headers, body, now).await,
         _ => json_response(StatusCode::NOT_FOUND, json!({ "error": "route" }), &[]),

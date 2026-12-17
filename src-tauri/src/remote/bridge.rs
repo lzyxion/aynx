@@ -17,11 +17,11 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 use tauri::http::{HeaderMap, HeaderName, HeaderValue};
-use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse, InvokeResponseBody};
+use tauri::ipc::{CallbackFn, InvokeBody, InvokeError, InvokeResponse, InvokeResponseBody};
 use tauri::webview::InvokeRequest;
 use tauri::{AppHandle, EventId, Listener, Runtime, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tokio::sync::mpsc;
@@ -34,6 +34,8 @@ use super::windows::is_remote_label;
 /// 넘으면 그 연결을 끊는다 — 느린 폰이 GUI 메모리를 끝없이 먹지 않게. 프런트 `deviceDownloadTooBig` 시험이 이 값을 읽는다.
 const MAX_QUEUED: usize = 64 * 1024 * 1024;
 const MAX_HEADERS: usize = 16;
+const SLOW_INVOKE: Duration = Duration::from_millis(1000);
+const MAX_SLOW_LOGS: usize = 32;
 
 pub(crate) enum Out {
     Text(String),
@@ -46,6 +48,7 @@ pub(crate) enum Out {
 pub(crate) struct Outbox {
     tx: mpsc::UnboundedSender<Out>,
     queued: Arc<AtomicUsize>,
+    slow_logs_left: Arc<AtomicUsize>,
 }
 
 impl Outbox {
@@ -55,6 +58,7 @@ impl Outbox {
             Outbox {
                 tx,
                 queued: Arc::new(AtomicUsize::new(0)),
+                slow_logs_left: Arc::new(AtomicUsize::new(MAX_SLOW_LOGS)),
             },
             rx,
         )
@@ -85,6 +89,14 @@ impl Outbox {
     /// ws 쓰기 쪽이 부른다.
     pub(crate) fn sent(&self, len: usize) {
         self.queued.fetch_sub(len, Ordering::SeqCst);
+    }
+
+    pub(super) fn take_slow_log(&self, elapsed: Duration) -> bool {
+        elapsed >= SLOW_INVOKE
+            && self
+                .slow_logs_left
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                .is_ok()
     }
 }
 
@@ -199,33 +211,51 @@ pub(crate) fn channel_interceptor<R: Runtime>(
     true
 }
 
+// 명령 이름도 원격이 보낸 문자열이다 — 긴 값이나 개행 등으로 로그를 오염시키지 않게 한다.
+pub(super) fn log_command(cmd: &str) -> &str {
+    if (1..=80).contains(&cmd.len()) && cmd.bytes().all(|b| b.is_ascii_alphanumeric() || b"_:|.-".contains(&b)) {
+        cmd
+    } else {
+        "?"
+    }
+}
+
 /// 불리면 응답을, 불리지 않고 버려지면 오류를 보낸다.
-pub(crate) struct Reply {
+pub(super) struct Reply {
     id: u32,
     out: Outbox,
+    started: Instant,
+    label: String,
+    cmd: String,
     done: bool,
 }
 
 impl Reply {
-    #[cfg(test)]
-    pub(crate) fn for_test(id: u32, out: &Outbox) -> Reply {
+    pub(super) fn new(id: u32, out: &Outbox, started: Instant, label: &str, cmd: &str) -> Reply {
         Reply {
             id,
             out: out.clone(),
+            started,
+            label: label.to_string(),
+            cmd: log_command(cmd).to_string(),
             done: false,
         }
     }
 
-    fn fail(mut self, why: String) {
-        self.done = true;
-        self.out.text(frames::res_err(self.id, &Value::String(why)));
+    fn fail(&mut self, why: String) {
+        self.send(&InvokeResponse::Err(InvokeError(Value::String(why))));
     }
 
-    fn send(mut self, response: &InvokeResponse) {
+    pub(super) fn send(&mut self, response: &InvokeResponse) {
         self.done = true;
         match frames::response(self.id, response) {
             Encoded::Text(t) => self.out.text(t),
             Encoded::Binary(b) => self.out.binary(b),
+        }
+        let elapsed = self.started.elapsed();
+        if self.out.take_slow_log(elapsed) {
+            let status = if matches!(response, InvokeResponse::Ok(_)) { "ok" } else { "err" };
+            eprintln!("[aynx] 원격 관문: 느린 명령 {} {} {} ms ({status})", self.label, self.cmd, elapsed.as_millis());
         }
     }
 }
@@ -233,10 +263,7 @@ impl Reply {
 impl Drop for Reply {
     fn drop(&mut self) {
         if !self.done {
-            self.out.text(frames::res_err(
-                self.id,
-                &Value::String("응답 없이 끝났습니다 — invoke dropped".into()),
-            ));
+            self.fail("응답 없이 끝났습니다 — invoke dropped".into());
         }
     }
 }
@@ -341,12 +368,14 @@ pub(crate) fn invoke<R: Runtime>(
     out: &Outbox,
     caller: &Caller<'_>,
 ) {
+    let started = Instant::now();
     if let Err(why) = admit(&cmd, caller).and_then(|()| admit_event(&cmd, &body)) {
-        eprintln!("[aynx] 원격 창: 거절 — {cmd}");
+        eprintln!("[aynx] 원격 창: 거절 — {}", log_command(&cmd));
         out.text(frames::res_err(id, &Value::String(why)));
         return;
     }
-    dispatch(app, window, id, cmd, body, headers, out);
+    let reply = Reply::new(id, out, started, window.label(), &cmd);
+    dispatch(app, window, cmd, body, headers, reply);
 }
 
 /// 시험 전용 — 문 없이 넣는다(시험 명령 `rt_*` 은 분류 표에 없다).
@@ -360,18 +389,18 @@ pub(crate) fn invoke_ungated<R: Runtime>(
     headers: HeaderMap,
     out: &Outbox,
 ) {
-    dispatch(app, window, id, cmd, body, headers, out);
+    let reply = Reply::new(id, out, Instant::now(), window.label(), &cmd);
+    dispatch(app, window, cmd, body, headers, reply);
 }
 
 /// [`invoke`] 밖에서 부르지 않는다(시험만 [`invoke_ungated`]).
 fn dispatch<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
-    id: u32,
     cmd: String,
     body: InvokeBody,
     headers: HeaderMap,
-    out: &Outbox,
+    mut reply: Reply,
 ) {
     let settings_gate = cmd == deny::SAVE_SETTINGS;
     let request = InvokeRequest {
@@ -382,11 +411,6 @@ fn dispatch<R: Runtime>(
         body,
         headers,
         invoke_key: app.invoke_key().to_string(),
-    };
-    let reply = Reply {
-        id,
-        out: out.clone(),
-        done: false,
     };
     let webview: Webview<R> = window.as_ref().clone();
     tauri::async_runtime::spawn_blocking(move || {

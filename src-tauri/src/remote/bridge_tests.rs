@@ -16,7 +16,7 @@ use super::bridge::{self, Out, Outbox};
 use super::frames::{self, ClientFrame, ListenTarget};
 use super::static_files::{asset_request, inject_remote_boot, inline_script_hashes, query_param};
 use super::windows::{is_remote_label, vault_lock_due, Presence, DISCONNECT_GRACE, UNLOCK_GRACE};
-use super::ws::accept_key;
+use super::ws::{accept_key, timing_line};
 
 // ── 창 셈 ─────────────────────────────────────────────────────────────────────
 
@@ -195,6 +195,48 @@ fn client_frames_parse() {
 }
 
 #[test]
+fn timing_frames_parse() {
+    let frame: ClientFrame = serde_json::from_str(r#"{"t":"timing","v":1,"phase":"boot","data":{"marks":{"boot-done":123}}}"#).unwrap();
+    assert_eq!(frame, ClientFrame::Timing { phase: "boot".into(), data: json!({"marks":{"boot-done":123}}) });
+    let frame: ClientFrame = serde_json::from_str(r#"{"t":"timing"}"#).unwrap();
+    assert_eq!(frame, ClientFrame::Timing { phase: String::new(), data: Value::Null });
+}
+
+#[test]
+fn timing_line_keeps_only_numbers_and_short_keys() {
+    let data = json!({
+        "count": 5, "marks": {"boot:reap": 101, "A_b.2": 2.5, "bad/key": 4, "name": "secret", "nested": {"n": 1}},
+        "url": "https://example.test/", "bad\nkey": 1, "": 2, "한글": 3, "list": [4], "flag": true, "empty": null,
+        ("x".repeat(41)): 5
+    });
+    for phase in ["boot", "settle", "resume"] {
+        let line = timing_line(phase, &data).expect("계측");
+        let clean: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(clean, json!({"count": 5, "marks": {"boot:reap": 101, "A_b.2": 2.5}}));
+    }
+    assert_eq!(timing_line("other", &data), None);
+    assert_eq!(timing_line("boot", &json!([1])), None);
+}
+
+#[test]
+fn timing_line_limits_total_keys_and_encoded_bytes() {
+    let mut data = json!({"count": 1, "marks": {}});
+    for n in 0..90 {
+        data["marks"][format!("m{n}")] = json!(n);
+    }
+    let line = timing_line("settle", &data).unwrap();
+    let clean: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(clean["marks"].as_object().unwrap().len(), 78);
+
+    let mut large = json!({});
+    for n in 0..80 {
+        large[format!("{n:040}")] = json!(1234567890);
+    }
+    assert!(large.to_string().len() > 4096);
+    assert_eq!(timing_line("boot", &large), None);
+}
+
+#[test]
 fn server_frames_shape() {
     assert_eq!(frames::res_ok_json(7, "{\"a\":1}"), r#"{"t":"res","id":7,"ok":true,"b":{"a":1}}"#);
     assert_eq!(frames::res_ok_json(7, ""), r#"{"t":"res","id":7,"ok":true,"b":null}"#);
@@ -219,14 +261,54 @@ fn server_frames_shape() {
 }
 
 #[test]
+fn command_logs_accept_only_short_ascii_names() {
+    use bridge::log_command;
+    for name in ["tray_status", "plugin:my-plugin|read.V2_0", &"a".repeat(80)] {
+        assert_eq!(log_command(name), name);
+    }
+    for bad in ["", "a b", "a\nb", "cmd\r", "a/b", "a\\b", "한글", "plugin:x|y?key", &"a".repeat(81)] {
+        assert_eq!(log_command(bad), "?");
+    }
+}
+
+#[test]
+fn slow_command_limit_is_shared_only_within_one_connection() {
+    let (out, _rx) = Outbox::new();
+    let other = out.clone();
+    assert!(!out.take_slow_log(Duration::from_millis(999)));
+    for _ in 0..32 {
+        assert!(other.take_slow_log(Duration::from_millis(1000)));
+    }
+    assert!(!out.take_slow_log(Duration::from_secs(2)));
+    assert!(Outbox::new().0.take_slow_log(Duration::from_secs(2)));
+}
+
+#[test]
+fn slow_success_and_error_each_use_one_log_slot() {
+    use tauri::ipc::InvokeResponse;
+    let (out, mut rx) = Outbox::new();
+    let started = Instant::now() - Duration::from_secs(2);
+    let ok = InvokeResponse::Ok(InvokeResponseBody::Raw(vec![42]));
+    let err = InvokeResponse::Err("private".into());
+    bridge::Reply::new(1, &out, started, "remote-test-1", "tray_status").send(&ok);
+    bridge::Reply::new(2, &out, started, "remote-test-1", "plugin:event|emit").send(&err);
+    assert!(matches!(rx.try_recv(), Ok(Out::Binary(_))));
+    assert_eq!(text(rx.try_recv().unwrap())["ok"], false);
+    assert!(rx.try_recv().is_err());
+    assert_eq!((0..32).filter(|_| out.take_slow_log(Duration::from_secs(2))).count(), 30);
+}
+
+#[test]
 fn a_dropped_reply_answers_with_an_error() {
     let (out, mut rx) = Outbox::new();
-    drop(bridge::Reply::for_test(41, &out));
+    let started = Instant::now() - Duration::from_secs(2);
+    drop(bridge::Reply::new(41, &out, started, "remote-test-1", "tray_status"));
     let Some(Out::Text(t)) = rx.try_recv().ok() else {
         panic!("오류 응답이 없다");
     };
     let v: Value = serde_json::from_str(&t).unwrap();
     assert_eq!((v["id"].as_u64(), v["ok"].as_bool()), (Some(41), Some(false)));
+    assert_eq!((0..32).filter(|_| out.take_slow_log(Duration::from_secs(2))).count(), 31);
 }
 
 // ── 다리 통합 시험(MockRuntime) ───────────────────────────────────────────────

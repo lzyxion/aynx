@@ -59,6 +59,10 @@ opt-level = 3
 [profile.dev.package.vte]
 opt-level = 3
 
+# 관문의 번들 압축(`remote/static_files.rs`) — 디버그 빌드면 첫 요청이 수 초 늦어 원격 접속 실측이 틀어진다.
+[profile.dev.package.brotli]
+opt-level = 3
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -202,6 +206,7 @@ x509-cert = { version = "0.2", default-features = false }
 hyper = { version = "1", default-features = false, features = ["server", "http1", "client"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 http-body-util = "0.1"
+brotli = "=8.0.4"
 # 같은 관문이 내는 HTML 의 인라인 `<script>` sha256(CSP 해시 — `remote/static_files.rs`). 이미 전이 의존(0.11)이라 새로 받는 크레이트가 없다.
 # 오케스트레이션 수락 전 검증의 명령 해시 · 출력 꼬리 해시(SHA-256 — 통합 설계 2-1 · 2-5)도 같은 크레이트다.
 sha2 = "0.11"

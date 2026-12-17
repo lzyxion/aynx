@@ -1,5 +1,7 @@
 // 폰의 "새 탭에 열기" 시트 · 둘러보기 화면의 재료 — 순수 모듈. 목록은 데스크톱 독(`DockLaunch`)과 같은 출처를 부르는 쪽이 넘긴다.
 
+import { chatTileCli, launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
+
 export type MobileBrowseKind = "projects" | "hosts" | "db";
 
 /** 데스크톱 런처 독(`LAUNCHER_SEGMENTS`)과 같은 순서 */
@@ -28,6 +30,10 @@ export function launchItems(input: LaunchInput): LaunchItem[] {
   }
   out.push({ kind: "localfs", key: "localfs", name: input.filesName });
   return out;
+}
+
+export function sheetAiForm(id: string, chatOn: boolean, pref: AiLaunchForm): AiLaunchForm {
+  return launchFormFor(chatOn && chatTileCli(id), pref);
 }
 
 export const RECENT_ROWS = 3;

@@ -12,9 +12,10 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{Sink, SinkExt, StreamExt};
 use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
+use serde_json::{Map, Value};
 use tauri::ipc::InvokeBody;
 use tauri::{AppHandle, WebviewWindow};
 use tokio::sync::{watch, Notify};
@@ -32,6 +33,7 @@ pub(crate) const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 const PING_EVERY: Duration = Duration::from_secs(20);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const SESSION_CHECK: Duration = Duration::from_secs(5);
+const SEND_WINDOW: Duration = Duration::from_secs(15);
 pub(crate) const MAX_PER_DEVICE: usize = 4;
 pub(crate) const MAX_TOTAL: usize = 12;
 
@@ -106,7 +108,42 @@ enum End {
     Other,
 }
 
+#[derive(Default)]
+struct FirstSends {
+    start: Option<Instant>,
+    text: usize,
+    binary: usize,
+    frames: usize,
+}
+
+impl FirstSends {
+    async fn send<S: Sink<Message> + Unpin>(&mut self, sink: &mut S, msg: Message) -> Result<(), S::Error> {
+        let bytes = msg.len();
+        let binary = msg.is_binary();
+        sink.send(msg).await?;
+        if self.start.is_some_and(|start| start.elapsed() < SEND_WINDOW) {
+            if binary {
+                self.binary += bytes;
+            } else {
+                self.text += bytes;
+            }
+            self.frames += 1;
+        }
+        Ok(())
+    }
+
+    fn log(&mut self, label: &str) {
+        let Some(start) = self.start.take() else { return };
+        let seconds = start.elapsed().min(SEND_WINDOW).as_millis() as f64 / 1000.0;
+        eprintln!(
+            "[aynx] 원격 관문: 첫 {seconds}초 송신 {label} — 텍스트 {} B · 바이너리 {} B · 프레임 {}",
+            self.text, self.binary, self.frames
+        );
+    }
+}
+
 pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Receiver<bool>) {
+    let upgraded_at = Instant::now();
     let Conn {
         app,
         auth,
@@ -131,16 +168,22 @@ pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Recei
             return;
         }
     };
+    let window_ms = upgraded_at.elapsed().as_millis();
     let (out, mut rx) = Outbox::new();
     bridge::register(&label, gen, out.clone(), session);
     windows::conn_opened();
-    eprintln!("[aynx] 원격 관문: 원격 창 열림 — {label}");
     super::activity::conn_opened(&device);
     let name = auth.lock().device_name(&device);
     super::activity::record(super::activity::Kind::Connected, &device, &name);
     super::gate::activity_changed(&app, &auth);
-    out.text(frames::hello(&label, gen, &app.package_info().version.to_string()));
+    let hello = frames::hello(&label, gen, &app.package_info().version.to_string());
+    out.text(hello.clone());
+    let mut pending_hello = Some(hello);
 
+    let mut timing_logs = 0;
+    let mut first = FirstSends::default();
+    let report = tokio::time::sleep(SEND_WINDOW);
+    tokio::pin!(report);
     let mut ping = tokio::time::interval(PING_EVERY);
     ping.tick().await;
     let mut check = tokio::time::interval(SESSION_CHECK);
@@ -150,21 +193,22 @@ pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Recei
 
     let end = loop {
         tokio::select! {
+            _ = &mut report, if first.start.is_some() => first.log(&label),
             changed = stop.changed() => {
                 if changed.is_err() || *stop.borrow() {
-                    let _ = sink.send(Message::text(frames::bye("gateway"))).await;
+                    let _ = first.send(&mut sink, Message::text(frames::bye("gateway"))).await;
                     break End::Other;
                 }
             }
             _ = SESSIONS.notified() => {
                 if !alive(&auth) {
-                    let _ = sink.send(Message::text(frames::bye("session"))).await;
+                    let _ = first.send(&mut sink, Message::text(frames::bye("session"))).await;
                     break End::SessionEnded;
                 }
             }
             _ = check.tick() => {
                 if !alive(&auth) {
-                    let _ = sink.send(Message::text(frames::bye("session"))).await;
+                    let _ = first.send(&mut sink, Message::text(frames::bye("session"))).await;
                     break End::SessionEnded;
                 }
             }
@@ -181,18 +225,27 @@ pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Recei
                 let sent = match next {
                     Out::Text(t) => {
                         let n = t.len();
-                        let r = sink.send(Message::text(t)).await;
+                        let is_hello = pending_hello.as_ref() == Some(&t);
+                        let r = first.send(&mut sink, Message::text(t)).await;
                         out.sent(n);
+                        if is_hello && r.is_ok() {
+                            let now = Instant::now();
+                            let hello_ms = now.duration_since(upgraded_at).as_millis();
+                            pending_hello = None;
+                            first.start = Some(now);
+                            report.as_mut().reset((now + SEND_WINDOW).into());
+                            eprintln!("[aynx] 원격 관문: 원격 창 열림 — {label} (창 {window_ms} ms · hello {hello_ms} ms)");
+                        }
                         r
                     }
                     Out::Binary(b) => {
                         let n = b.len();
-                        let r = sink.send(Message::binary(b)).await;
+                        let r = first.send(&mut sink, Message::binary(b)).await;
                         out.sent(n);
                         r
                     }
                     Out::Close(reason) => {
-                        let _ = sink.send(Message::text(frames::bye(reason))).await;
+                        let _ = first.send(&mut sink, Message::text(frames::bye(reason))).await;
                         break End::Other;
                     }
                 };
@@ -206,14 +259,14 @@ pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Recei
                 match msg {
                     Message::Text(text) => {
                         if !alive(&auth) {
-                            let _ = sink.send(Message::text(frames::bye("session"))).await;
+                            let _ = first.send(&mut sink, Message::text(frames::bye("session"))).await;
                             break End::SessionEnded;
                         }
-                        on_text(&app, &auth, &session, &window, &out, text.as_str());
+                        on_text(&app, &auth, &session, &window, &out, text.as_str(), &mut timing_logs);
                     }
                     Message::Binary(bytes) => {
                         if !alive(&auth) {
-                            let _ = sink.send(Message::text(frames::bye("session"))).await;
+                            let _ = first.send(&mut sink, Message::text(frames::bye("session"))).await;
                             break End::SessionEnded;
                         }
                         on_binary(&app, &auth, &session, &window, &out, &bytes);
@@ -224,6 +277,7 @@ pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Recei
             }
         }
     };
+    first.log(&label);
     let _ = sink.close().await;
     bridge::unregister(&app, &window, &label);
     eprintln!("[aynx] 원격 관문: 원격 창 닫힘 — {label} ({device})");
@@ -234,7 +288,48 @@ pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Recei
     windows::conn_closed(&app, end == End::SessionEnded);
 }
 
-fn on_text(app: &AppHandle, auth: &Auth, session: &[u8; 32], window: &WebviewWindow, out: &Outbox, text: &str) {
+// 원격이 보낸 원문에는 비밀 · 경로가 섞일 수 있다 — 검증한 짧은 키와 숫자만 로그에 남긴다.
+pub(super) fn timing_line(phase: &str, data: &Value) -> Option<String> {
+    fn valid_key(key: &str) -> bool {
+        (1..=40).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
+    }
+    if !matches!(phase, "boot" | "settle" | "resume") {
+        return None;
+    }
+    let mut left = 80;
+    let mut clean = Map::new();
+    for (key, value) in data.as_object()? {
+        if left == 0 {
+            break;
+        }
+        if !valid_key(key) {
+            continue;
+        }
+        let value = if value.as_f64().is_some_and(f64::is_finite) {
+            value.clone()
+        } else if let Some(group) = value.as_object() {
+            let numbers: Map<_, _> = group
+                .iter()
+                .filter(|(k, v)| valid_key(k) && v.as_f64().is_some_and(f64::is_finite))
+                .take(left - 1)
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            if numbers.is_empty() {
+                continue;
+            }
+            left -= numbers.len();
+            Value::Object(numbers)
+        } else {
+            continue;
+        };
+        left -= 1;
+        clean.insert(key.clone(), value);
+    }
+    let json = serde_json::to_string(&clean).ok()?;
+    (json.len() <= 4096).then_some(json)
+}
+
+fn on_text(app: &AppHandle, auth: &Auth, session: &[u8; 32], window: &WebviewWindow, out: &Outbox, text: &str, timing_logs: &mut u8) {
     let frame = match serde_json::from_str::<ClientFrame>(text) {
         Ok(f) => f,
         Err(_) => return, // 모르는 프레임은 버린다(답할 id 도 모른다)
@@ -250,7 +345,7 @@ fn on_text(app: &AppHandle, auth: &Auth, session: &[u8; 32], window: &WebviewWin
         }
         ClientFrame::Listen { id, event, target, handler } => match bridge::listen(app, window, &event, &target, handler) {
             Ok(eid) => out.text(frames::res_ok_json(id, &eid.to_string())),
-            Err(e) => out.text(frames::res_err(id, &serde_json::Value::String(e))),
+            Err(e) => out.text(frames::res_err(id, &Value::String(e))),
         },
         ClientFrame::Unlisten { id, event: _, event_id } => {
             bridge::unlisten(app, window.label(), event_id);
@@ -258,6 +353,16 @@ fn on_text(app: &AppHandle, auth: &Auth, session: &[u8; 32], window: &WebviewWin
         }
         ClientFrame::Active => {
             auth.lock().touch_session(session, Instant::now());
+        }
+        ClientFrame::Timing { phase, data } => {
+            if *timing_logs >= 16 {
+                return;
+            }
+            if let Some(json) = timing_line(&phase, &data) {
+                *timing_logs += 1;
+                let label = window.label();
+                eprintln!("[aynx] 원격 관문: 계측 {label} {phase} {json}");
+            }
         }
     }
 }
@@ -272,5 +377,26 @@ fn on_binary(app: &AppHandle, auth: &Auth, session: &[u8; 32], window: &WebviewW
         };
         let headers = bridge::headers_from(&raw.headers);
         bridge::invoke(app, window, raw.id, raw.cmd, InvokeBody::Raw(raw.body), headers, out, &caller);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn first_sends_counts_only_successful_payloads_after_hello() {
+        let (socket, peer) = tokio::io::duplex(1024);
+        let mut sink = WebSocketStream::from_raw_socket(socket, Role::Server, None).await;
+        let mut first = FirstSends::default();
+        first.send(&mut sink, Message::text("hello")).await.unwrap();
+        first.start = Some(Instant::now());
+        first.send(&mut sink, Message::text("한글")).await.unwrap();
+        first.send(&mut sink, Message::binary(vec![1, 2, 3])).await.unwrap();
+        drop(peer);
+        assert!(first.send(&mut sink, Message::text("closed")).await.is_err());
+        assert_eq!((first.text, first.binary, first.frames), (6, 3, 2));
+        first.log("remote-test");
+        assert!(first.start.is_none());
     }
 }

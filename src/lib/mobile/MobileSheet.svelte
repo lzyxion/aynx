@@ -18,6 +18,8 @@
     knownShellList,
     openAiInNewTab,
     openAiPaneHere,
+    openChatTileHere,
+    openChatTileInNewTab,
     openDefaultShell,
     openLocalFsInNewTab,
     openLocalFsPaneHere,
@@ -47,7 +49,7 @@
   import { runAfterClose } from "$lib/browser/menu-runner";
   import { openLocalServerBox } from "$lib/app/local-server-open.svelte.js";
   import { keepAwakeOn, keepAwakeSupported, setKeepAwake } from "$lib/app/keep-awake.svelte.js";
-  import { launchItems, openAliases, recentHostRows, sheetHereBlock, type LaunchItem } from "$lib/mobile/launch";
+  import { launchItems, openAliases, recentHostRows, sheetAiForm, sheetHereBlock, type LaunchItem } from "$lib/mobile/launch";
 
   const LOGO_PX = 22;
 
@@ -107,18 +109,17 @@
   const placeLabel = $derived(place === "here" ? t("app.mobile.sheet.titleHere") : t("app.mobile.sheet.title"));
 
   function launch(item: LaunchItem) {
-    openFromSheet(
-      () => {
-        if (item.kind === "shell") return openDefaultShell();
-        if (item.kind === "ai") return openAiPaneHere({ command: item.command, id: item.id });
-        openLocalFsPaneHere();
-      },
-      () => {
-        if (item.kind === "shell") return openShellInNewTab(item.shellId ?? undefined);
-        if (item.kind === "ai") return openAiInNewTab({ command: item.command, id: item.id });
-        openLocalFsInNewTab();
-      },
-    );
+    if (item.kind === "shell") {
+      openFromSheet(openDefaultShell, () => openShellInNewTab(item.shellId ?? undefined));
+    } else if (item.kind === "ai") {
+      const chat = sheetAiForm(item.id, settings.chatTile, settings.aiLaunchForm) === "chat";
+      openFromSheet(
+        () => (chat ? openChatTileHere(item) : openAiPaneHere(item)),
+        () => (chat ? openChatTileInNewTab(item) : openAiInNewTab(item)),
+      );
+    } else {
+      openFromSheet(openLocalFsPaneHere, openLocalFsInNewTab);
+    }
   }
 
   function connect(name: string) {

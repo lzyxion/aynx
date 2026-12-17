@@ -4,10 +4,19 @@
 //! - `Asset::csp_header` 는 쓰지 않는다 — 개발 빌드는 `None` 이고 릴리스는 브라우저에 뜻 없는 웹뷰 초기화 스크립트 해시가 섞인다.
 //!   인라인 스크립트 해시는 **실제로 내는 바이트**에서 뽑는다(릴리스는 tauri 가 HTML 을 다시 직렬화한다).
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::future::Future;
+use std::io::{self, Write};
+use std::path::Path;
+use std::sync::{LazyLock, Mutex, Once};
+use std::time::Instant;
 
+use hyper::body::Bytes;
+use hyper::header::{HeaderMap, ACCEPT_ENCODING};
 use sha2::{Digest, Sha256};
-use tauri::utils::config::{Csp, CspDirectiveSources};
+use tauri::utils::config::{Csp, CspDirectiveSources, FrontendDist};
+use tokio::sync::watch;
 
 /// 빌드 산출물의 이름은 `[A-Za-z0-9._~-]` 와 `/` 뿐이다 — 퍼센트 인코딩·역슬래시·`:` 는 받지 않는다.
 pub(crate) fn safe_asset_path(path: &str) -> Option<String> {
@@ -103,14 +112,238 @@ pub(crate) fn with_frame_src(csp: &Csp, sources: &[String]) -> Csp {
     Csp::DirectiveMap(map)
 }
 
+const IMMUTABLE_PREFIX: &str = "_app/immutable/";
+
 /// HTML 은 CSP 해시·부트스트랩이 빌드마다 바뀌어 저장하지 않는다.
 pub(crate) fn cache_control(path: &str, is_html: bool) -> &'static str {
     if is_html {
         "no-store"
-    } else if path.starts_with("_app/immutable/") {
+    } else if path.starts_with(IMMUTABLE_PREFIX) {
         "public, max-age=31536000, immutable"
     } else {
         "no-cache"
+    }
+}
+
+// 부팅 표처럼 요청마다 달라지는 값이 실린 응답을 압축하면 BREACH 위험이 있다 — 해시 번들만 허용한다.
+pub(super) fn compressible(path: &str, mime: &str) -> bool {
+    if !path.starts_with(IMMUTABLE_PREFIX) {
+        return false;
+    }
+    let mime = mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    match mime.as_str() {
+        "text/html" => false,
+        "application/javascript" | "application/json" | "image/svg+xml" => true,
+        _ => mime.starts_with("text/"),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum Encoding {
+    Br,
+    Gzip,
+}
+
+impl Encoding {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Br => "br",
+            Self::Gzip => "gzip",
+        }
+    }
+
+    fn compress(self, mut source: &[u8]) -> io::Result<Bytes> {
+        let mut out = Vec::new();
+        match self {
+            Self::Br => {
+                let params = brotli::enc::BrotliEncoderParams {
+                    quality: 5,
+                    lgwin: 22,
+                    ..Default::default()
+                };
+                brotli::BrotliCompress(&mut source, &mut out, &params)?;
+            }
+            Self::Gzip => {
+                let mut encoder = flate2::write::GzEncoder::new(&mut out, flate2::Compression::default());
+                encoder.write_all(source)?;
+                encoder.finish()?;
+            }
+        }
+        Ok(Bytes::from(out.into_boxed_slice()))
+    }
+}
+
+pub(super) fn negotiate_encoding(headers: &HeaderMap) -> Option<Encoding> {
+    let (mut br, mut gzip, mut wildcard) = (None, None, None);
+    for item in headers
+        .get_all(ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|line| line.split(','))
+    {
+        let mut parts = item.split(';');
+        let name = parts.next().unwrap_or_default().trim();
+        let slot = if name.eq_ignore_ascii_case("br") {
+            &mut br
+        } else if name.eq_ignore_ascii_case("gzip") {
+            &mut gzip
+        } else if name == "*" {
+            &mut wildcard
+        } else {
+            continue;
+        };
+        // 명시한 q=0 을 * 이나 같은 이름의 다른 항목이 되살리면 안 된다.
+        *slot.get_or_insert(true) &= parts.all(|param| {
+            param.split_once('=').is_some_and(|(k, v)| {
+                k.trim().eq_ignore_ascii_case("q") && v.trim().parse::<f32>().is_ok_and(|q| q > 0.0 && q <= 1.0)
+            })
+        });
+    }
+    if br.or(wildcard).unwrap_or(false) {
+        Some(Encoding::Br)
+    } else if gzip.or(wildcard).unwrap_or(false) {
+        Some(Encoding::Gzip)
+    } else {
+        None
+    }
+}
+
+pub(super) static COMPRESSED: LazyLock<CompressionCache> = LazyLock::new(|| CompressionCache::new(48 * 1024 * 1024));
+
+pub(super) async fn load_asset<R: tauri::Runtime>(app: &tauri::AppHandle<R>, path: String) -> Option<(Vec<u8>, String)> {
+    let resolver = app.asset_resolver();
+    tokio::task::spawn_blocking(move || resolver.get(path).map(|a| (a.bytes, a.mime_type)))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn disk_bundle_entries(dist: &Path) -> Vec<(String, u64)> {
+    let mut files = Vec::new();
+    let mut dirs = vec![IMMUTABLE_PREFIX.to_string()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(dist.join(&dir)) else { continue };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            let Some(path) = safe_asset_path(&format!("/{dir}{}", entry.file_name().to_string_lossy())) else { continue };
+            if meta.is_dir() {
+                dirs.push(format!("{path}/"));
+            } else if meta.is_file() {
+                files.push((path, meta.len()));
+            }
+        }
+    }
+    files
+}
+
+pub(super) fn bundle_paths<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<String> {
+    // iter() 의 바이트는 이미 압축돼 있을 수 있다 — 원본과 MIME 은 요청과 같이 get() 으로만 읽는다.
+    let mut files: Vec<_> = app
+        .asset_resolver()
+        .iter()
+        .filter_map(|(key, bytes)| safe_asset_path(&key).map(|path| (path, bytes.len() as u64)))
+        .filter(|(path, _)| path.starts_with(IMMUTABLE_PREFIX))
+        .collect();
+    // devUrl 이 있는 개발 빌드는 내장 목록이 비어 있다. frontendDist 는 tauri.conf.json 기준 상대 경로일 수 있다.
+    let build = &app.config().build;
+    if files.is_empty() && tauri::is_dev() && build.dev_url.is_some() {
+        if let Some(FrontendDist::Directory(dist)) = &build.frontend_dist {
+            files = disk_bundle_entries(&Path::new(env!("CARGO_MANIFEST_DIR")).join(dist));
+        }
+    }
+    files.sort_unstable_by_key(|(path, size)| Reverse((path.ends_with(".js") || path.ends_with(".css"), *size)));
+    files.into_iter().map(|(path, _)| path).collect()
+}
+
+pub(super) fn precompress_once(app: &tauri::AppHandle, stopped: watch::Receiver<bool>) {
+    static STARTED: Once = Once::new();
+    if *stopped.borrow() {
+        return;
+    }
+    STARTED.call_once(|| {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let started = Instant::now();
+            let list_app = app.clone();
+            let paths = tokio::task::spawn_blocking(move || bundle_paths(&list_app)).await.unwrap_or_default();
+            let paths = paths.into_iter().take_while(|_| !*stopped.borrow() && stopped.has_changed().is_ok());
+            let (count, original, compressed) = COMPRESSED.precompress(paths, |path| load_asset(&app, path)).await;
+            let ms = started.elapsed().as_millis();
+            eprintln!("[aynx] 원격 관문: 번들 미리 압축 {count}개 · 원본 {original} B → {compressed} B · {ms} ms");
+        });
+    });
+}
+
+pub(super) struct CompressionCache(Mutex<CacheState>);
+
+struct CacheState {
+    entries: HashMap<(String, Encoding), Bytes>,
+    remaining: usize,
+}
+
+impl CompressionCache {
+    pub(super) fn new(limit: usize) -> Self {
+        Self(Mutex::new(CacheState {
+            entries: HashMap::new(),
+            remaining: limit,
+        }))
+    }
+
+    pub(super) async fn precompress<F: Future<Output = Option<(Vec<u8>, String)>>>(
+        &self,
+        paths: impl IntoIterator<Item = String>,
+        mut load: impl FnMut(String) -> F,
+    ) -> (usize, usize, usize) {
+        let (mut count, mut original, mut compressed) = (0, 0, 0);
+        for path in paths {
+            {
+                let Ok(cache) = self.0.lock() else { break };
+                if cache.remaining == 0 {
+                    break;
+                }
+                if cache.entries.contains_key(&(path.clone(), Encoding::Br)) {
+                    continue;
+                }
+            }
+            let Some((bytes, mime)) = load(path.clone()).await else { continue };
+            if !compressible(&path, &mime) {
+                continue;
+            }
+            let source = Bytes::from(bytes);
+            if let Some(br) = self.get_or_compress(&path, Encoding::Br, &source).await {
+                count += 1;
+                original += source.len();
+                compressed += br.len();
+            }
+        }
+        (count, original, compressed)
+    }
+
+    pub(super) async fn get_or_compress(&self, path: &str, encoding: Encoding, source: &Bytes) -> Option<Bytes> {
+        let key = (path.to_owned(), encoding);
+        {
+            let cache = self.0.lock().ok()?;
+            if let Some(hit) = cache.entries.get(&key) {
+                return Some(hit.clone());
+            }
+            if cache.remaining == 0 {
+                return None;
+            }
+        }
+        let source = source.clone();
+        let bytes = tokio::task::spawn_blocking(move || encoding.compress(&source)).await.ok()?.ok()?;
+        let mut cache = self.0.lock().ok()?;
+        if let Some(hit) = cache.entries.get(&key) {
+            return Some(hit.clone());
+        }
+        if bytes.len() > cache.remaining {
+            // 자리가 없을 때마다 같은 번들을 다시 압축하지 않는다.
+            cache.remaining = 0;
+            return None;
+        }
+        cache.remaining -= bytes.len();
+        cache.entries.insert(key, bytes.clone());
+        Some(bytes)
     }
 }
 

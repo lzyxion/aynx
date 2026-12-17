@@ -26,6 +26,7 @@ import {
   newWebPane,
   offeredAiClis,
   type AiCli,
+  type ChatTileCli,
   type DocMode,
   type DocEditView,
   type FileUiPatch,
@@ -177,6 +178,13 @@ export async function openAiInNewTab(cli: { command: string; id: string }): Prom
   await ensureAiCliReady(cli);
 }
 
+export async function openChatTileInNewTab(cli: { command: string; id: string }): Promise<void> {
+  if (!chatTileCliOk(cli.id)) return;
+  noteShellMenuAi(cli.id);
+  openInNewTab(await chatTilePaneFor(cli.id, NO_FOCUS));
+  await ensureAiCliReady(cli);
+}
+
 export function openLocalFsInNewTab(): void {
   openInNewTab(withLastFileUi(newLocalFsPane()));
 }
@@ -235,12 +243,15 @@ export async function openAiPaneHere(
  * 채팅 모양 AI 타일 — 서버 표에 세우는 것은 잎이 마운트할 때고, CLI 는 첫 보내기가 띄운다.
  * 폴더는 AI 타일과 같은 규칙(`startDirHere("ai")`) · 못 정하면 `""`(서버가 홈). 모델 · 강도 · 권한 모드는 그 CLI 에서 사람이 마지막으로 고른 값.
  */
-export async function openChatTileHere(cli: { command: string; id: string }, at?: FocusSnapshot): Promise<void> {
-  const here = at ?? focusHere();
-  if (!chatTileCliOk(cli.id)) return;
+async function chatTilePaneFor(id: ChatTileCli, here: FocusSnapshot): Promise<PaneSpec> {
   // 서버 기억을 새로 읽는다 — 다른 창(원격 포함)에서 고른 값도 닿게
   const [dir] = await Promise.all([startDirHere("ai", here), refreshChatTileLast()]);
-  openPaneHere(newChatTilePane(newChatTileSpec(cli.id, dir ?? "")));
+  return newChatTilePane(newChatTileSpec(id, dir ?? ""));
+}
+
+export async function openChatTileHere(cli: { command: string; id: string }, at?: FocusSnapshot): Promise<void> {
+  if (!chatTileCliOk(cli.id)) return;
+  openPaneHere(await chatTilePaneFor(cli.id, at ?? focusHere()));
   await ensureAiCliReady(cli);
 }
 

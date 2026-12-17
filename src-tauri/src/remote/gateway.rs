@@ -22,7 +22,8 @@ use super::auth::Auth;
 use super::funnel::{self, Funnel};
 use super::gate::{self, Level};
 use super::static_files::{
-    self, cache_control, gateway_csp, inline_script_hashes, safe_asset_path, ASSET_PATH, POLYFILL_PATH, WS_PATH,
+    self, cache_control, compressible, gateway_csp, inline_script_hashes, negotiate_encoding,
+    safe_asset_path, ASSET_PATH, POLYFILL_PATH, WS_PATH,
 };
 use super::{alerts, ws, Config, Handle};
 use crate::i18n::tr;
@@ -175,6 +176,7 @@ pub(crate) async fn run(handle: Handle, cfg: Config, mut stopped: watch::Receive
         }
     };
     report_funnel(&handle, &first, true);
+    static_files::precompress_once(&handle.app, stopped.clone());
     let ctx = Arc::new(Ctx {
         app: handle.app.clone(),
         allowed: Allowed {
@@ -366,17 +368,7 @@ async fn handle_app(ctx: &Ctx, req: Request<Incoming>, has_origin: bool) -> Resp
     let Some(path) = safe_asset_path(raw_path) else {
         return plain(StatusCode::NOT_FOUND, "");
     };
-    let app = ctx.app.clone();
-    let key = path.clone();
-    let asset = tauri::async_runtime::spawn_blocking(move || {
-        app.asset_resolver()
-            .get(key)
-            .map(|a| (a.bytes, a.mime_type))
-    })
-    .await
-    .ok()
-    .flatten();
-    let Some((bytes, mime)) = asset else {
+    let Some((mut bytes, mime)) = static_files::load_asset(&ctx.app, path.clone()).await else {
         return plain(StatusCode::NOT_FOUND, "");
     };
     // 부팅 표는 이 응답에만 실린다(`no-store`).
@@ -384,9 +376,9 @@ async fn handle_app(ctx: &Ctx, req: Request<Incoming>, has_origin: bool) -> Resp
         let Some(html) = remote_shell(ctx, req.headers(), now, &bytes) else {
             return plain(StatusCode::UNAUTHORIZED, "");
         };
-        return asset_response(&path, html.into_bytes(), mime, &ctx.csp);
+        bytes = html.into_bytes();
     }
-    asset_response(&path, bytes, mime, &ctx.csp)
+    asset_response(&path, bytes, mime, &ctx.csp, req.headers()).await
 }
 
 const POLYFILL: &str = include_str!("polyfill.js");
@@ -533,7 +525,13 @@ fn ws_upgrade(ctx: &Ctx, mut req: Request<Incoming>, has_origin: bool) -> Respon
 }
 
 /// HTML 이면 CSP 에 인라인 스크립트 해시까지 넣는다.
-pub(crate) fn asset_response(path: &str, bytes: Vec<u8>, mime: String, csp: &Csp) -> Response<Full<Bytes>> {
+pub(super) async fn asset_response(
+    path: &str,
+    bytes: Vec<u8>,
+    mime: String,
+    csp: &Csp,
+    request: &hyper::HeaderMap,
+) -> Response<Full<Bytes>> {
     let is_html = mime.starts_with("text/html");
     let csp = if is_html {
         gateway_csp(csp, &inline_script_hashes(&String::from_utf8_lossy(&bytes)))
@@ -545,13 +543,24 @@ pub(crate) fn asset_response(path: &str, bytes: Vec<u8>, mime: String, csp: &Csp
     } else {
         mime
     };
-    let mut response = Response::new(Full::new(Bytes::from(bytes)));
+    let mut body = Bytes::from(bytes);
+    let mut response = Response::new(());
     let headers = response.headers_mut();
+    if compressible(path, &content_type) {
+        set(headers, header::VARY, "Accept-Encoding");
+        if let Some(encoding) = negotiate_encoding(request) {
+            if let Some(compressed) = static_files::COMPRESSED.get_or_compress(path, encoding, &body).await {
+                set(headers, header::CONTENT_ENCODING, encoding.name());
+                headers.insert(header::CONTENT_LENGTH, compressed.len().into());
+                body = compressed;
+            }
+        }
+    }
     set(headers, header::CONTENT_TYPE, &content_type);
     set(headers, header::CACHE_CONTROL, cache_control(path, is_html));
     set(headers, header::CONTENT_SECURITY_POLICY, &csp);
     security_headers(headers);
-    response
+    response.map(|()| Full::new(body))
 }
 
 fn plain(status: StatusCode, body: &'static str) -> Response<Full<Bytes>> {

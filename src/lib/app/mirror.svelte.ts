@@ -18,6 +18,7 @@ import { parseLastView, serializeLastView } from "$lib/mobile/prefs";
 import { followHomeStartBoard } from "$lib/start-widgets.svelte.js";
 import { followHomeFavorites } from "$lib/favorites.svelte.js";
 import { mobileLayout } from "$lib/app/mobile.svelte.js";
+import { bootMark } from "$lib/app/boot-timing";
 
 /**
  * 원격 창은 제 탭을 만들거나 저장하지 않는다 — 탭에 쓰는 길은 `applyMirrorTabs` 하나이고, 배치를 바꾸는 조작은 메인 PC 주 창에 요청으로 보낸다.
@@ -111,6 +112,7 @@ export function mirrorPlaceholder(paneId: string): boolean {
 }
 
 function apply(snap: MirrorSnapshot): void {
+  if (last === null) bootMark("mirror:first");
   last = snap;
   if (snap.startBoard) followHomeStartBoard(snap.startBoard);
   if (snap.favorites) followHomeFavorites(snap.favorites);
@@ -208,6 +210,7 @@ export async function bootMirror(): Promise<void> {
     fileNoticeShown = false;
     apply(snap);
   }).catch(() => {});
+  bootMark("mirror:listen");
   await load();
 }
 

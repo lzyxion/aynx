@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { launchItems, MOBILE_BROWSE_KINDS, openAliases, recentHostRows, recentProjectIds, sheetHereBlock } from "./launch";
+import { launchItems, MOBILE_BROWSE_KINDS, openAliases, recentHostRows, recentProjectIds, sheetAiForm, sheetHereBlock } from "./launch";
 
 describe("둘러보기 칸 순서", () => {
   it("런처 독과 같은 프로젝트 · 호스트 · DB 순서다", () => {
@@ -28,6 +28,23 @@ describe("새 탭 시트의 새 타일 칸", () => {
     const items = launchItems({ shellId: null, shellName: "셸", ai: [], filesName: "파일" });
     expect(items.map((i) => i.kind)).toEqual(["shell", "localfs"]);
     expect(items[0]).toMatchObject({ shellId: null });
+  });
+});
+
+describe("열기 시트의 AI 타일 모양", () => {
+  it("채팅을 켜면 지원하는 CLI 는 설정한 모양으로 연다", () => {
+    for (const id of ["claude", "codex", "agy"]) {
+      expect(sheetAiForm(id, true, "chat")).toBe("chat");
+      expect(sheetAiForm(id, true, "terminal")).toBe("terminal");
+    }
+  });
+
+  it("채팅을 끄면 기본 모양이 채팅이어도 터미널로 연다", () => {
+    expect(sheetAiForm("codex", false, "chat")).toBe("terminal");
+  });
+
+  it("채팅을 지원하지 않는 CLI 는 채팅을 켜도 터미널로 연다", () => {
+    expect(sheetAiForm("gemini", true, "chat")).toBe("terminal");
   });
 });
 

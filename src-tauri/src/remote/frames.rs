@@ -9,6 +9,7 @@
 //! | 텍스트 `listen` | `{t:"listen", id, event, target, handler}` → 관문이 Rust 리스너를 대신 단다 |
 //! | 텍스트 `unlisten` | `{t:"unlisten", id, event, eventId}` |
 //! | 텍스트 `active` | `{t:"active"}` — 사람이 입력했다(원격 세션의 무입력 시계를 되감는다) |
+//! | 텍스트 `timing` | `{t:"timing", v:1, phase, data}` — 접속 계측(숫자만 · 답 없음) |
 //!
 //! ## 관문 → 브라우저
 //!
@@ -59,6 +60,12 @@ pub(crate) enum ClientFrame {
         event_id: u32,
     },
     Active,
+    Timing {
+        #[serde(default)]
+        phase: String,
+        #[serde(default)]
+        data: Value,
+    },
 }
 
 #[derive(Debug, PartialEq)]
