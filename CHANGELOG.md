@@ -12,6 +12,20 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-17
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed for file and image attachments in talk rooms and swarm coordinators.
+
+### What's new
+
+- **Faster phone connections**: the remote gateway now compresses the app bundle (about 6.7 MB to 1.7 MB) and prepares it as soon as remote access starts, so the Android app can cache it and reopens in about half the time. Startup reads run in parallel, and a dead connection is noticed in 2.5 seconds instead of 6 after you return to the app.
+- **AI CLI calls as sub-agents**: `codex exec` and `claude -p` run from a shell now appear as sub-agents with their CLI logo, description and model, and count as working in tab marks, phone counts and messenger notices.
+- **Clearer chat progress**: the line at the end of a running turn now says what the AI is doing (thinking, writing, searching, running a sub-agent, waiting for approval, compacting, retrying), and web search rows show the query and the result sites.
+- **Talk rooms**: room settings moved to a ⚙ button at the top, tapping the room title folds the header away, and talk rooms and swarm coordinators accept file and image attachments. Automatic tile summaries no longer send duplicate completion notices.
+- **Swarm usage and MCP**: swarms show new input, cache, output and tool usage per role and worker, and you can choose which external MCP servers swarm workers may use.
+- **Phone**: swiping past the last tile moves to the next tab, the keyboard opens only when you tap a text field, and new AI tiles from the open sheet follow your **Settings › AI** choice of chat or terminal.
+- **Polish**: tooltips use the opposite brightness of the app and glide between neighboring buttons, chats have a centered **Jump to bottom** button, file tiles have an **Up** button, and **Ctrl+Shift+L** opens files from the focused tile's folder.
+
 ## [0.1.21] - 2026-12-16
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed for automatic local tile access and room-level execution permissions.
