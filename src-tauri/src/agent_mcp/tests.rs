@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn worker_search_keeps_aynx_upfront_and_preserves_external_preferences() {
+    for dev in [false, true] {
+        let server = SessionsServer::running(true, 53812, "test-secret", dev).unwrap();
+        let name = crate::instance::mcp_name(dev);
+        assert_eq!(worker_config(&server, &Default::default()), claude_config(&[], Some(&server)));
+        let extra = json!({
+            (name): {"command":"shadow"},
+            "docs":{"command":"example"},
+            "pinned":{"command":"local","alwaysLoad":true},
+            "lazy":{"command":"other","alwaysLoad":false}
+        });
+        let config = worker_config(&server, extra.as_object().unwrap()).unwrap();
+        let parsed: Value = serde_json::from_str(&config).unwrap();
+        let servers = &parsed["mcpServers"];
+        assert_eq!(servers[name]["alwaysLoad"], true);
+        assert_eq!(servers[name]["type"], "http");
+        assert!(servers[name].get("command").is_none());
+        for key in ["docs", "pinned", "lazy"] {
+            assert_eq!(servers[key], extra[key]);
+        }
+    }
+}
+
+#[test]
 fn project_entries_replace_global_entries_including_disabled_ones() {
     let global = stdio("postgres");
     let mut project = global.clone();
@@ -24,6 +48,10 @@ fn project_entries_replace_global_entries_including_disabled_ones() {
     assert_eq!(servers_for_project(&all, Some("p1")), vec![project]);
     assert_eq!(servers_for_project(&all, Some("p2")), vec![other]);
     assert!(codex_tokens(&servers_for_project(&all, Some("p2")), None).is_empty());
+    assert!(enabled_for_workers(&all, Some("p2")).is_empty());
+    let names = |project| enabled_for_workers(&all, project).into_iter().map(|s| s.name).collect::<Vec<_>>();
+    assert_eq!(names(Some("p1")), ["postgres"]);
+    assert_eq!(names(None), ["postgres"]);
 }
 
 #[test]

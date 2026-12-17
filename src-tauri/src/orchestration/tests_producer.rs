@@ -145,6 +145,75 @@ fn wait_run_cancelled_per_seat() {
     assert_eq!(h.o.seat_cursor(&run).unwrap().pending, h.o.seat_cursor(&run).unwrap().committed, "해제는 잠정 커서를 되돌린다");
 }
 
+#[test]
+fn wait_fields_are_opt_in_and_require_a_current_base() {
+    let h = harness("fields");
+    let a = spawn_p(&h, &chat_id("fields"));
+    let run = run_of(&start(&h, &a, "start").unwrap());
+    let call = |tool: &str, args: Value| h.o.call_tool(&a.caller(), tool, Some(&args)).unwrap();
+    call("create_task", json!({"runId":run,"gen":1,"requestId":"new","title":"one","goal":"abc".repeat(200)}));
+    let first = call("get_run", json!({"compact":true}));
+    let task = &first["tasks"][0];
+    let edit = |version: &Value, title: &str| call("update_task", json!({
+        "runId":run,"gen":1,"requestId":title,"taskId":task["id"],"version":version,"title":title
+    }));
+    let wait = |base: &Value, fields: bool| call("wait_run", json!({
+        "runId":run,"gen":1,"base":base,"fields":fields,"until":"reviewed","taskIds":[]
+    }));
+    edit(&task["version"], "two");
+    let delta = wait(&first["snapshot"], true);
+    let field = &delta["changes"]["fields"]["tasks"]["0"];
+    assert_eq!(field["id"], task["id"]);
+    assert_eq!(field["set"]["title"], "two");
+    assert!(!delta.to_string().contains("abcabc"));
+    edit(&field["set"]["version"], "three");
+    let legacy = wait(&delta["snapshot"], false);
+    assert_eq!(legacy["changes"]["rows"]["tasks"]["0"]["goal"], task["goal"]);
+    let stale = wait(&delta["snapshot"], true);
+    assert_eq!(stale["run"]["tasks"][0]["title"], "three");
+    assert!(stale.get("changes").is_none());
+}
+
+#[test]
+fn compact_wait_covers_all_tasks_and_recovers_after_interruption() {
+    let h = harness("delta");
+    let a = spawn_p(&h, &chat_id("delta"));
+    let run = run_of(&start(&h, &a, "start").unwrap());
+    let call = |tool: &str, args: Value| h.o.call_tool(&a.caller(), tool, Some(&args)).unwrap();
+    let first = call("get_run", json!({"compact":true}));
+    assert!(first["snapshot"].is_string());
+    assert!(first.get("modelUsage").is_none());
+    h.o.seat_turn_ended(&a.seat(), true);
+    for i in 0..2 {
+        call("create_task", json!({"runId":run,"gen":1,"requestId":format!("new{i}"),"title":"task","goal":format!("goal{i}")}));
+    }
+    let wait = |base: &Value| call("wait_run", json!({
+        "runId":run,"gen":1,"base":base,"until":"reviewed","taskIds":[],"timeoutSeconds":1
+    }));
+    let delta = call("wait_run", json!({
+        "runId":run,"gen":1,"base":first["snapshot"],"timeoutSeconds":1
+    }));
+    assert_eq!(delta["satisfied"], true);
+    assert!(delta.get("run").is_none());
+    assert_eq!(delta["changes"]["rows"]["tasks"]["0"]["goal"], "goal0");
+    assert_eq!(delta["changes"]["rows"]["tasks"]["1"]["goal"], "goal1");
+    assert_eq!(h.o.seat_cursor(&run).unwrap().pending, delta["latestSeq"].as_u64().unwrap());
+    let idle = call("wait_run", json!({
+        "runId":run,"gen":1,"base":delta["snapshot"],"afterSeq":delta["latestSeq"],"timeoutSeconds":1
+    }));
+    assert_eq!(idle["timedOut"], true);
+    assert!(!idle.to_string().contains("goal0"));
+    assert!(idle.to_string().len() < first.to_string().len());
+    let stale = wait(&first["snapshot"]);
+    assert_eq!(stale["run"]["tasks"].as_array().unwrap().len(), 2);
+    h.o.cancel_seat_waits(&a.seat());
+    assert_eq!(h.o.seat_cursor(&run).unwrap().pending, first["latestSeq"].as_u64().unwrap());
+    assert!(wait(&stale["snapshot"])["run"].is_object());
+    let full = call("get_run", json!({}));
+    assert!(full.get("snapshot").is_none());
+    assert_eq!(full["tasks"], stale["run"]["tasks"]);
+}
+
 /// 시험 `seat_cursor_commit_rollback`(설계 3-3 · R7) — seen = 유효한 조회 응답으로 돌려준 범위(잠정) · 자연 종료 때만 확정 · 끊김 · 오류는
 /// 되돌림 · 묶음이 바뀌면 새 자리는 옛 `committed` 를 물려받지 않는다.
 #[test]

@@ -228,6 +228,7 @@ fn get_diff_is_a_coordinator_preallowed_read_tool() {
     let schemas = super::coordinator_tool_schemas();
     let s = schemas.iter().find(|s| s["name"] == "get_diff").expect("tools/list 에 get_diff");
     let props = s["inputSchema"]["properties"].as_object().unwrap();
+    assert_eq!(props["inline"]["type"], "boolean");
     for k in ["taskId", "reportId", "path", "page", "runId"] {
         assert!(props.contains_key(k), "{k}");
     }
@@ -340,11 +341,23 @@ fn get_diff_lists_files_at_the_reports_fixed_commits() {
     let again = diff(&e, json!({ "taskId": task, "reportId": rid })).unwrap();
     assert_eq!(again["commit"], commit.as_str());
     assert_eq!(again["fileCount"], 4);
+    assert!(again.get("patch").is_none());
+    assert_eq!(diff(&e, json!({ "taskId": task, "inline": false })).unwrap(), again);
+    assert_eq!(code(diff(&e, json!({ "taskId": task, "inline": 1 }))), "invalid-argument");
+    let inline = diff(&e, json!({ "taskId": task, "inline": true, "reportId": rid })).unwrap();
+    assert_eq!(inline["files"], again["files"]);
+    assert_eq!(inline["commit"], again["commit"]);
+    let combined = inline["patch"].as_str().unwrap();
+    for part in ["+a changed", "new/b.txt", "rename from keep.txt", "bin.dat"] {
+        assert!(combined.contains(part), "{part}");
+    }
+    assert!(!combined.contains("late.txt"));
     // 파일 하나의 패치 — 그 커밋 · 그 파일만, 이름 바꿈은 짝을 잃지 않는다.
     let p = diff(&e, json!({ "taskId": task, "path": "a.txt" })).unwrap();
     assert_eq!(p["page"], 1);
     assert_eq!(p["pages"], 1);
     assert_eq!(p["truncated"], false);
+    assert_eq!(diff(&e, json!({ "taskId": task, "path": "a.txt", "inline": true })).unwrap(), p);
     let patch = p["patch"].as_str().unwrap();
     assert!(patch.contains("+a changed"), "{patch}");
     assert!(!patch.contains("b.txt"));
@@ -367,6 +380,11 @@ fn get_diff_pages_a_long_patch_and_marks_truncation() {
     write(&wt.join("huge.txt"), huge.as_bytes());
     commit_and_report(&e, &w);
     // 32 KiB 쪽 여럿 — 이어 붙이면 그 파일의 패치 전부.
+    let list = diff(&e, json!({ "taskId": task, "inline": true })).unwrap();
+    assert_eq!(list["fileCount"], 2);
+    assert_eq!(list["truncated"], false, "목록 자체는 완전하다");
+    assert!(list.get("patch").is_none());
+    assert!(list["note"].as_str().unwrap().contains("page 1 through pages"));
     let first = diff(&e, json!({ "taskId": task, "path": "mid.txt" })).unwrap();
     let pages = first["pages"].as_u64().unwrap();
     assert!(pages > 1, "{}", first["pages"]);
@@ -397,6 +415,7 @@ fn get_diff_file_list_is_capped_with_truncated() {
     let v = diff(&e, json!({ "taskId": task })).unwrap();
     assert_eq!(v["truncated"], true);
     assert_eq!(v["fileCount"], super::diff::FILES_MAX + 5);
+    assert_eq!(diff(&e, json!({ "taskId": task, "inline": true })).unwrap(), v);
     assert_eq!(v["files"].as_array().unwrap().len(), super::diff::FILES_MAX);
     assert!(v["note"].as_str().unwrap().contains("do not claim"));
     cleanup(&e.root);

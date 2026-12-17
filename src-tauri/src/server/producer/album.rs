@@ -50,6 +50,7 @@ pub(super) fn open_prepared(prepared: &mut PreparedAlbum, b: Opening) -> Result<
             conversation: None,
             fork_from: b.fork_from,
             conv_seen: None,
+            usage: Default::default(),
             conv_noted: None,
             core: Core::new(),
             input: Input::default(),

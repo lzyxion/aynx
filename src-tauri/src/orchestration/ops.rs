@@ -429,7 +429,13 @@ pub(crate) fn handle(op: &str, b: Value, orch: &Orchestration) -> Result<Value, 
             orch.human_board_post(run_id, &b).map_err(fail)
         }
         "orchestration_run" => {
+            let choices_only = b.get("mcpChoicesOnly") == Some(&Value::Bool(true));
             let a: RunIdBody = body(b)?;
+            if choices_only {
+                // 폴링과 분리한다. 경로는 Run에서만 받고 설정 · git 조회 전에 잠금을 놓는다.
+                let (repo, _) = orch.run_paths(&a.run_id).map_err(fail)?;
+                return Ok(json!({ "mcpChoices": crate::agent_mcp::worker_server_names(&repo) }));
+            }
             orch.run_detail_fresh(&a.run_id).map_err(fail)
         }
         "orchestration_pause" => {

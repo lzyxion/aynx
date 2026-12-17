@@ -1,10 +1,10 @@
-//! `get_diff` — 보고 하나의 고정 OID 쌍으로 바뀐 파일 목록 + 파일별 패치 한 쪽. 보드의 [파일 목록]도 같은 목록을 쓴다.
+//! `get_diff` — 보고의 고정 OID 쌍으로 파일 목록과 선택한 패치를 읽는다. 보드의 [파일 목록]은 패치를 요청하지 않는다.
 //!
 //! 불변식:
 //! - **읽기 전용** · **자기 Run 만**. 대상은 보고 기록의 두 OID 다 — worktree 의 지금 상태 · 브랜치 이름이 아니다(보고 뒤 더 커밋해도 같은 답).
 //! - git 은 서버 집행 실행기로 잠금 **밖**에서, `--no-ext-diff --no-textconv`(외부 diff · textconv 프로그램을 돌리지 않는다 —
 //!   시스템 설정의 `diff.astextplain.textconv` 도) + `--attr-source=<보고 커밋>`(주 작업 폴더의 `.gitattributes` 가 아니라 그 커밋의 속성).
-//! - **잘림을 숨기지 않는다** — 파일 수 · git 출력 · 패치 상한을 넘으면 모두 `truncated: true`.
+//! - **잘림을 숨기지 않는다** — 목록·파일별 패치의 잘림은 `truncated`. 목록에 덧붙이는 통합 패치는 온전할 때만 보낸다.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -237,18 +237,18 @@ pub(crate) fn list_blocking(t: &Target, env: &[(OsString, OsString)], hooks: &Pa
     Ok((out, total, truncated))
 }
 
-/// 블로킹. 이름 바꿈이면 옛 경로도 pathspec 에 — 짝을 잃지 않게.
-pub(crate) fn patch_blocking(
+/// 파일을 고르지 않으면 보고 전체를 한 쪽 한도에서 읽는다. 이름 바꿈은 옛 경로도 pathspec에 넣어 짝을 유지한다.
+fn patch_blocking(
     t: &Target,
-    entry: &FileEntry,
+    entry: Option<&FileEntry>,
     env: &[(OsString, OsString)],
     hooks: &Path,
 ) -> Result<(String, bool), OrchError> {
     let repo = Path::new(&t.repo);
-    let g = git_in(repo, env, hooks, PATCH_MAX)?;
+    let g = git_in(repo, env, hooks, if entry.is_some() { PATCH_MAX } else { PAGE_BYTES })?;
     let attr = format!("--attr-source={}", t.commit);
-    let lit_new = format!(":(literal){}", entry.path);
-    let lit_old = entry.old_path.as_ref().map(|o| format!(":(literal){o}"));
+    let lit_new = entry.map(|e| format!(":(literal){}", e.path));
+    let lit_old = entry.and_then(|e| e.old_path.as_ref()).map(|o| format!(":(literal){o}"));
     let mut args = vec![
         attr.as_str(),
         "diff",
@@ -263,7 +263,9 @@ pub(crate) fn patch_blocking(
     if let Some(o) = &lit_old {
         args.push(o.as_str());
     }
-    args.push(lit_new.as_str());
+    if let Some(n) = &lit_new {
+        args.push(n.as_str());
+    }
     let o = g.run(&args, &[], None)?;
     if !o.ok() {
         return Err(OrchError::new(reason::GIT_FAILED, o.line()));
@@ -275,7 +277,7 @@ fn server_env() -> Vec<(OsString, OsString)> {
     child_env(std::env::vars_os())
 }
 
-fn list_value(t: &Target) -> Result<Value, OrchError> {
+fn list_value(t: &Target, inline: bool) -> Result<Value, OrchError> {
     let env = server_env();
     let hooks = super::worktree::empty_hooks_dir();
     let (files, total, truncated) = list_blocking(t, &env, &hooks)?;
@@ -288,6 +290,17 @@ fn list_value(t: &Target) -> Result<Value, OrchError> {
             "note".into(),
             json!(format!("the file list is cut — only the first {} of {total} files are listed; do not claim you saw every change", files.len())),
         );
+    } else if inline {
+        // 목록과 같은 두 커밋만 사용한다. 일부 패치를 완전한 것으로 오인하거나 첫 쪽을 두 번 읽지 않도록 한다.
+        // 전체 diff가 시간 한도를 넘겨도 이미 구한 목록과 파일별 조회는 쓸 수 있다.
+        match patch_blocking(t, None, &env, &hooks) {
+            Ok((patch, false)) if patch.len() <= PAGE_BYTES => {
+                m.insert("patch".into(), Value::String(patch));
+            }
+            _ => {
+                m.insert("note".into(), json!("No inline patch. Read each listed path with get_diff, page 1 through pages."));
+            }
+        }
     }
     Ok(Value::Object(m))
 }
@@ -297,21 +310,17 @@ impl Orchestration {
     pub(super) fn get_diff(&self, run_id: &str, gen: u32, args: Option<&Value>) -> Result<Value, OrchError> {
         let task_id = req_text(args, "taskId", 64)?;
         let report_id = opt_text(args, "reportId", 64)?;
-        let path = opt_text(args, "path", 4096)?;
-        let page = page_arg(args)?;
         let now = self.now();
         let t = {
             let mut g = self.lock();
             let slot = coordinator_slot(&mut g, run_id, gen, args, now)?;
             target(slot, &task_id, report_id.as_deref())?
         };
-        answer(&t, path, page)
+        answer(&t, args)
     }
 
     /// 검토자는 대상을 고르지 못한다 — 자기 Task 의 고정 대상 보고(`Attempt.review_of`)만.
     pub(super) fn reviewer_diff(&self, run_id: &str, attempt_id: &str, args: Option<&Value>) -> Result<Value, OrchError> {
-        let path = opt_text(args, "path", 4096)?;
-        let page = page_arg(args)?;
         let t = {
             let g = self.lock();
             let slot = g.runs.get(run_id).filter(|s| s.run.state != RunState::Orphaned).ok_or_else(not_found_run)?;
@@ -324,7 +333,7 @@ impl Orchestration {
             let of = a.review_of.as_ref().ok_or_else(|| OrchError::new(reason::NOT_FOUND, "this attempt has no review target"))?;
             target(slot, &a.task_id, Some(&of.report_id))?
         };
-        answer(&t, path, page)
+        answer(&t, args)
     }
 }
 
@@ -340,9 +349,15 @@ fn page_arg(args: Option<&Value>) -> Result<usize, OrchError> {
 }
 
 /// 블로킹(git) · 잠금 밖.
-fn answer(t: &Target, path: Option<String>, page: usize) -> Result<Value, OrchError> {
+fn answer(t: &Target, args: Option<&Value>) -> Result<Value, OrchError> {
+    let path = opt_text(args, "path", 4096)?;
+    let page = page_arg(args)?;
+    let inline = match super::tools::arg(args, "inline") {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| bad("inline must be a boolean"))?,
+    };
     let Some(path) = path else {
-        return list_value(t);
+        return list_value(t, inline);
     };
     let env = server_env();
     let hooks = super::worktree::empty_hooks_dir();
@@ -353,7 +368,7 @@ fn answer(t: &Target, path: Option<String>, page: usize) -> Result<Value, OrchEr
             "that path is not in this report's file list — call get_diff without path to list the files",
         )
     })?;
-    let (patch, cut) = patch_blocking(t, &entry, &env, &hooks)?;
+    let (patch, cut) = patch_blocking(t, Some(&entry), &env, &hooks)?;
     let pages = paginate(&patch, PAGE_BYTES);
     let n = pages.len();
     if page > n {
@@ -382,7 +397,7 @@ impl Orchestration {
             let slot = g.runs.get(run_id).ok_or_else(not_found_run)?;
             target(slot, task_id, report_id)?
         };
-        list_value(&t)
+        list_value(&t, false)
     }
 }
 

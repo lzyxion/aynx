@@ -177,6 +177,7 @@ pub(in crate::orchestration) fn unbind_coordinator(slot: &mut Slot) -> Option<u3
     }
     slot.past_coordinators.push_back(seat);
     slot.cursor.cancel_gen += 1;
+    slot.snapshot = None;
     slot.cursor.pending = slot.cursor.committed;
     // 나가 있던 깨움은 그 자리와 함께 끝난다 — 처리 끝을 올리지 않으므로 다시 묶인 새 자리가 이어받은 뒤 깨운다.
     slot.wake.live = None;
@@ -185,6 +186,7 @@ pub(in crate::orchestration) fn unbind_coordinator(slot: &mut Slot) -> Option<u3
 
 /// 새 자리의 커서는 옛 자리의 `committed` 를 물려받지 않는다(취소 세대는 이어 센다).
 pub(in crate::orchestration) fn bind_seat(slot: &mut Slot, gen: u32, seat: Seat) {
+    slot.snapshot = None;
     slot.past_coordinators.retain(|s| *s != seat);
     slot.cursor = SeatCursor { committed: 0, pending: 0, cancel_gen: slot.cursor.cancel_gen + 1 };
     slot.coordinator = Some((gen, seat));

@@ -1078,6 +1078,12 @@ fn human_start_ops_are_gone() {
     op(&h.o, "orchestration_stop", json!({ "runId": run })).unwrap();
     // 보기 · 요약에 2차 시작 대화의 옛 칸이 없다(영속 파일 읽기 호환은 `tests_state.rs`).
     let d = op(&h.o, "orchestration_run", json!({ "runId": run })).unwrap();
+    assert!(d.get("mcpChoices").is_none());
+    let unknown = op(&h.o, "orchestration_run", json!({"runId":"missing","mcpChoicesOnly":true})).unwrap_err();
+    assert!(unknown.starts_with("[not-found]"), "{unknown}");
+    let choices = op(&h.o, "orchestration_run", json!({"runId":run,"mcpChoicesOnly":true})).unwrap();
+    assert_eq!(choices.as_object().unwrap().len(), 1);
+    assert!(choices["mcpChoices"].as_array().unwrap().iter().all(Value::is_string));
     let row = h.o.snapshot()[0].clone();
     for k in ["workerPermission", "attachMode", "autoStopReported", "allowedClis", "reviewerClis", "deliveries"] {
         assert!(d.get(k).is_none(), "보기에 {k}");

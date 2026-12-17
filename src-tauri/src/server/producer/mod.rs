@@ -190,6 +190,7 @@ pub(super) struct State {
     /// 갈라 올 원본 대화 — 이 채팅 자신의 대화가 서기 전의 띄우기만 갈라 오기다.
     pub(super) fork_from: Option<String>,
     conv_seen: Option<String>,
+    usage: crate::orchestration::usage::Meter,
     /// 장부에 이미 적은 대화(`note_conv`)
     conv_noted: Option<String>,
     core: Core,
@@ -336,6 +337,16 @@ impl chat_proc::Host for ProducerChat {
         }
     }
 
+    fn observe_usage(&self, st: &mut State, line: &str) {
+        use crate::orchestration::WorkerCli;
+        let cli = match st.cli {
+            Cli::Claude => WorkerCli::Claude,
+            Cli::Codex => WorkerCli::Codex,
+            Cli::Agy => WorkerCli::Agy,
+        };
+        st.usage.observe(cli, st.conv_seen.as_deref(), line);
+    }
+
     fn on_event(&self, st: &mut State, proc: ProcId, seq: u64, ev: &Ev) {
         let mut woke: Option<String> = None;
         match ev {
@@ -346,6 +357,8 @@ impl chat_proc::Host for ProducerChat {
                 self.cv.notify_all();
             }
             Ev::TurnStarted { .. } => {
+                // resume 직후의 누적 알림은 다음 턴의 기준으로만 쓴다.
+                st.usage.measured = None;
                 if st.conv_seen.is_some() {
                     st.conversation = st.conv_seen.clone();
                     note_conv(&self.id, st);
@@ -396,7 +409,12 @@ impl chat_proc::Host for ProducerChat {
             }
             // 깨움의 끝 판정은 확정 커서를 본다 — 순서 그대로 일꾼에게.
             let s = seat(&self.id, proc);
+            let run = st.album.clone();
+            let usage = st.usage.measured.take();
             orch_later(move |o| {
+                if let Some(run) = run {
+                    o.coordinator_usage(&run, usage);
+                }
                 o.seat_turn_ended(&s, end == End::Natural);
                 if let Some((w, stopped)) = wake {
                     let e = match end {
@@ -605,6 +623,7 @@ fn spawn(chat: &Arc<ProducerChat>, st: &mut State, pre: &PreSpawn) -> Result<(),
     let pid = chat_proc::start(chat, st, proc, l).map_err(|(w, m)| revoke(fail(w, m)))?;
     log::line(format!("producer chat {} — started (process {proc}, pid {pid})", chat.id));
     st.conv_seen = None;
+    st.usage = Default::default();
     st.life = Life::Live;
     st.closing = None;
     Ok(())
@@ -912,6 +931,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                         conversation: conversation.clone(),
                         fork_from: None,
                         conv_seen: None,
+                        usage: Default::default(),
                         conv_noted: None,
                         core: Core::new(),
                         input: Input::default(),

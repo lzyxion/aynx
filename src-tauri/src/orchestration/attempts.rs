@@ -354,6 +354,9 @@ impl Orchestration {
             if let Some(first) = super::store::request_seen(slot, &request_id, "spawn_worker", &super::store::request_sha(args))? {
                 return Ok(first);
             }
+            if super::tools::arg(args, "waitBase").is_some() && choice.is_ok() {
+                return Err(bad("waitBase is only for judges. For writers omit it and use wait_run until=quiet after spawning"));
+            }
             writable(&slot.run)?;
             if self.launcher().is_none() {
                 return Err(OrchError::new(reason::SPAWN_UNAVAILABLE, "this server cannot start workers"));

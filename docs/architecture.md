@@ -50,10 +50,61 @@
   조율 도구 스키마 합은 7.5 KB 이하(시험 `coordination_schemas_fit_budget`) — 긴 계약은 INSTRUCTIONS 의 오케스트레이션 절(프로듀서 채팅만 받는다).
   명령 실행·승인·키 전송 도구는 없다. 지금 선 것은 프로듀서 채팅의 `adopt_run` ·
   조정자 `get_run`·`create_task`·`update_task`·`wait_run`·`spawn_worker`·`stop_worker`·
-  `send_prompt`(이어지는 지시 = resume 턴 — `orchestration/resume.rs`) · `read_worker` · `get_diff`(고정 보고 커밋의 파일 목록·파일별 패치 — 읽기 전용) ·
+  `send_prompt`(이어지는 지시 = resume 턴 — `orchestration/resume.rs`) · `read_worker` · `get_diff`(고정 보고 커밋의 파일 목록과 패치 — 읽기 전용) ·
   `complete_run`(서버 `completable` 판정 · 남은 idle 은 닫음 · 결과 `export{ok, branch | reason}` — 내보내기 실패도 Done · `serverTemp` 는 서버 임시 자리만 센다 — 작업자 worktree · 브랜치는 사람 [정리]) · 작업자 `get_task`·`commit_changes`·`report_done` · 검토자 `get_task`(검토 지시서)·`get_diff`(고정 대상만)·`report_review`(pass · changes-requested · 찾은 것 ≤20) 이다(`src-tauri/src/orchestration.rs` · [docs/log/2026-10-14-orchestration-design.md](log/2026-10-14-orchestration-design.md)).
   작업자 worktree 는 서버가 만들고 정리는 사람 — 남은 것은 사람의 [worktree 지우기] op ·
   공통 구현 `orchestration/worktree.rs`.
+
+조정자와 검토자는 각자 `get_diff(inline=true)`로 보고의 파일 목록과 전체 패치를 한 번에 요청할 수 있다. 검토자는 자신의 고정 대상만 읽는다.
+목록이 온전하고 전체 패치가 32 KiB 이내일 때만 `patch`를 붙인다. 목록 응답의 `truncated`는 목록의 잘림을 나타낸다.
+`patch`가 없으면 같은 보고의 파일별 `path`와 `page`로 1부터 `pages`까지 읽는다. 목록이나 파일별 패치가 잘렸다면 전체를 확인한 것으로 보지 않는다.
+`path`를 주면 파일별 조회가 우선한다. 기본 목록과 진행 칸은 패치를 요청하지 않는다.
+
+조정자가 `get_run(compact=true)`로 읽으면 통과한 검증 출력만 생략하고 `snapshot`을 돌려준다. 다음 `wait_run`에 그 값을 `base`로 보내면
+서버가 직전 보기 하나와 현재 보기를 비교한다(`orchestration/delta.rs`). `changes.set`은 필드를 통째로 바꾸고 `changes.rows`는 배열의 0부터 센 위치 또는
+객체 키로 항목을 바꾸거나 추가한다. 빠진 필드는 유지한다. 기준이 어긋나면 `run`으로 전체를 다시 준다. 이후에는 응답의 새 `snapshot`을 쓴다.
+`wait_run`에 `base`와 `fields=true`를 함께 주면 `tasks`와 `attempts`의 같은 위치·같은 id인 행을 더 작게 보낼 수 있다.
+`changes.fields`에서 배열 이름과 0부터 센 위치로 행을 찾고 id를 확인한 뒤, `set`에 있는 필드를 통째로 교체하고 `unset`에 적힌 키를 지운다.
+`null`도 값이다. 새 행이나 순서가 달라진 행, 쪼개도 작아지지 않는 행은 `changes.rows`로 받는다. id가 맞지 않으면 `get_run`으로 다시 읽는다.
+`fields`를 생략하면 이전의 행 단위 계약을 유지한다.
+중단·실패·조정자 교체 시 기준을 버린다. `latestSeq`는 대기와 깨움 확인용이며 차이를 계산하는 기준이 아니다. 이전과 같이 옵션 없이 호출하면
+통과한 검증의 출력 꼬리까지 포함한 전체 보기를 읽는다. 사람의 진행 칸도 전체 보기다.
+
+조정자는 처음에 `get_run(progress=true)`로 진행 보기를 받고, 작업자를 띄운 뒤에도 그 기준으로 `wait_run`을 이어 간다.
+진행 보기는 `compact`에서 시도별 실행 인자·대화 id·프로세스 id·스트림·검토 임시 경로를 빼고 턴 이력 대신 인자를 제외한
+마지막 턴(`lastTurn`)만 보낸다. 판정 본문은 `reviewState`의 `reviewId`로 `reviewReports`에서 찾는다. 유효한 기준을 쓸 때만
+이 방식을 이어받는다. 기준이 맞지 않으면 기존 `compact` 전체를 받는다. 턴 이력이 필요하면 `compact=true`만 지정해 다시 읽는다.
+진행 보기의 `accepted`·`reviews`·`reviewReports`·`jobs`에서 `reportId`로 찾은 보고와 같은 `attemptId`·`commitOid`·`baseCommitOid`는
+생략한다. `jobs.reportCommit`도 보고의 `commitOid`와 같을 때만 생략한다. 판정이나 통합 결과는 별도로 확인한다.
+검토자 시도와 `reviewOf`의 `baseCommit`이 보고의 `baseCommitOid`와 같으면 생략한다. 판정이 나온 `reviewState`의 시도와 시각은
+`reviewId`로 `reviewReports`에서 읽는다. `jobs`의 `old`·`candidate`는 같은 `jobId`와 `reportId`의 `accepted`에 있는
+`integrationParent`·`integrationCommit`과 각각 같을 때만 생략한다. 실패·보류·승인과 검증 결과는 남긴다.
+서버가 직전 스냅샷 하나만 유지하므로 조정자는 대기를 병렬로 보내지 않는다. 작업자 대화는 보고와 변경 내역으로 풀리지 않는 문제나 실패를 진단할 때만 조회한다.
+
+검토자 `spawn_worker`와 마지막 수락 `update_task(state=accepted)`에 선택 인자 `waitBase`로 최신 `snapshot`을 보내면 쓰기가 성공한 뒤
+각각 `reviewer_idle`·`settled_idle` 조건으로 최대 60초 기다린다. 한 호출에 한도는 한 번만 세고 대기 자리 제한은 그대로다.
+조정자가 요청한 검토나 수락만 실행한다. `wait`는 `fields=true`인 `wait_run` 응답이며 다음 기준은 `wait.snapshot`이다.
+쓰기 결과의 `latestSeq`는 쓰기 시점이고 읽음 확인은 `wait.latestSeq`까지만 한다. 판정 누락·반려·대상 교체·승인 대기 등은
+`needsAttention`을 확인한다. `satisfied`는 대기 조건만 뜻하므로 판정, 통합 결과, `completable.ok`를 따로 본다.
+만료 시 기존 `wait_run`으로 이어 간다. 동시 대기·기준 소실·취소 등으로 `waitSkipped`가 오더라도 쓰기는 이미 성공했다.
+다시 쓸 필요 없이 다음 유효한 조회에서 `get_run`으로 기준을 복구한다. 같은 요청의 재시도는 기존 쓰기 결과만 재사용하고 대기 응답은 영속화하지 않는다.
+
+조정자의 세션·DB 읽기 도구는 설명만 줄이고 인자·권한 힌트와 호출 시점의 판정은 공통이다. 작업안 안내는 해당 프로세스의 도구 목록에
+작업안 도구가 있을 때만 싣는다. 공용 보드 멘션과 커서 사용법은 역할별 지시에 둔다.
+
+최신 기준으로 `wait_run`의 일반 대기(`any`)가 사건 없이 만료되면 서버가 `canYield`를 안내할 수 있다. 남은 작업이 모두 쓰기형 워커의
+실행 중인 시도이고, 승인 대기나 보류가 없고, 깨움 루프가 현재 상한을 확인해 여유가 있을 때만 안내한다. 조정자는 다른 할 일이 없으면
+턴을 끝내고 기존 자동 깨움을 이용한다. 특정 조건이나 보드 글을 기다리는 경우에는 계속 대기한다. 안내 자체는 깨움을 예약하거나 커서를 옮기지 않는다.
+`wait_run(until=quiet)`은 워커 기동 직후에 쓴다. 기본 2초이며 `base`가 필요하고 작업·시도 필터는 받지 않는다.
+기준부터 이어지는 장부에 조정자의 작업 생성·쓰기형 기동만 있으면 기다렸다가 변경을 함께 돌려준다. `afterSeq`로 중간 사건을 건너뛰지 않는다.
+다른 사건이 생기거나 기준·장부가 끊기면 바로 반환한다. 조용히 만료된 경우에만 일반 대기와 같은 깨움 가능 여부를 확인한다.
+
+진행 칸의 **측정 토큰**은 세션 서버가 실행된 동안 끝난 턴에서 CLI가 보고한 수치다(`orchestration/usage.rs`). 조정자·워커·검토자별 합계와
+시도별 상세에 캐시 외 입력·캐시 읽기·캐시 쓰기·출력과 측정한 턴 수를 둔다. 같은 시도를 이어가면 합산하고 재시도는 구분한다.
+화면의 신규 입력은 캐시 외 입력과 캐시 쓰기의 합이다. 전체 토큰은 신규 입력·캐시 읽기·출력을 더한다. 스웜 전체는 역할별 합계에서만 계산한다.
+분기·재개 전의 누적량과 맥락 점유량은 더하지 않는다. **MCP 호출 통계**는 해당 Run에 귀속된 Aynx 세션 서버 도구별 호출 수·오류 수와
+응답 텍스트의 UTF-8 바이트 합계다. 오류 응답도 포함하며 JSON-RPC 봉투는 제외한다. 목록에 없는 도구명은 `(unknown)`으로 묶는다.
+두 통계는 서버 메모리에만 두고 조정자 응답, Run 영속 파일, 감사에는 넣지 않는다. 집계로 Run 순번을 올리거나 조정자를 깨우지 않는다.
 
 <a id="arch-orch-screen"></a>
 ### 오케스트레이션 화면 구성
@@ -88,6 +139,8 @@ agy 는 저장소 폴더로 `session/fork` · 모델 · 강도 · 권한 모드�
 **서버는 보드 본문을 다른 에이전트의 stdin · 프롬프트에 넣지 않는다.** 멘션으로 [프로듀서](#arch-orch-spawn) · [쓰기형 작업자](#arch-orch-workers)를 깨울 때는
 글 id(`msg-…`) · 보드 순번 · 글쓴이(역할 · 이름표) · 글 종류만 앱의 고정 문장에 넣어 `read_board` 로 읽고 답하라고 알린다.
 서버는 id · 순번 · 이름표를 그 Run 의 장부와 맞춰 보고 역할 · 종류는 허용된 열거 값만 쓴다.
+`read_board`가 준 `nextAfterSeq`는 같은 필터의 다음 `afterSeq`로 쓴다. 전체 글과 내 멘션의 읽은 위치는 따로 유지한다.
+이 둘은 보드 순번이며 `wait_run(until=board)`의 `afterSeq`는 Run 사건 순번이다.
 
 <a id="arch-orch-roles"></a>
 ### 역할
@@ -113,6 +166,12 @@ Claude `-p --output-format stream-json --verbose --setting-sources "" --tools Re
 + 지침 턴 파일 `--append-system-prompt-file`(고정 문장 + 전역 CLAUDE.md 를 읽기만) · Codex `-a never exec --json -s read-only --ignore-user-config --ignore-rules
 --disable plugins --disable hooks --skip-git-repo-check` — 세션 · PTY · 타일 · 붙이기 없음 · 턴(= 프로세스)이 끝나면 끝 · 판정 없이 끝나면 종결) · cwd = 서버 빈 폴더 ·
 보고 커밋은 Run 자리의 분리 HEAD 읽기 자리(추적 symlink 가 밖이면 거절 `symlink-outside`). 조정자 수락은 지금 앨범 구성의 수락 규칙이 정한다.
+`wait_run(until=reviewed)`는 지정한 작업의 활성 검토가 해제되면 돌아온다. 판정 뒤에도 검토자 턴이 끝나기까지 시간이 걸릴 수 있다.
+다음 검토를 시작하려면 `wait_run(until=reviewer_idle)`로 Run 전체의 검토자 종료를 기다린다. 이 조건은 작업·시도 필터와 무관하고,
+종료 미확인 상태도 기다린다. 종료 자체가 통과를 뜻하지 않으므로 조정자는 판정 결과를 따로 확인한다.
+마지막 수락 뒤에는 `wait_run(until=settled_idle)` 한 번으로 지정한 작업의 통합 대기 해제와 Run 전체의 검토자 종료를 함께 확인한다.
+두 조건이 충족돼도 통합 성공이 보장되지는 않는다. 완료 전 판정과 `completable.ok`를 확인한다. 새 대기 두 종류는 승인·보류 등으로
+조치가 필요하면 만료 전에 `needsAttention`으로 알려 준다. 기존 `settled`와 `reviewer_idle`은 각각 따로 쓸 수 있다.
 **다섯 한도는 시작 때 고정**하고 도중에 바꾸지 않는다. 그중 동시 작업자(`max_concurrent_workers`)는 기본 6 · 상한 8, 누적 작업자(`max_total_workers`)는 기본 20 · 상한 32,
 검토(`max_reviews`)는 기본 12 · 상한 30이다(2026-12-15 사용자 결정). 검증 글자는 그 앨범의 첫 검증 작업 전까지만 사람이 [앨범 권한]에서 바꾸고 그 뒤 잠긴다(`verify-locked`). 영속 Run 은 판 4만 읽고 미지원 판은 건너뛴다(로그 한 줄) · 앨범 없는 Run 은 실행 · 수락 · 검증을 못 한다(`run_without_album_is_inert`).
 GUI `write` op 는 입력 출처(`keyboard`·`paste`·`mouse`·`protocol` — 프런트 `src/lib/term/input-source.ts`)를 싣는다(원격 웹의 크기 주인 판정 — 키 · 붙여넣기만 주인을 바꾼다. 마우스 보고 · 휠은 셸에 보내되 주인을 바꾸지 않고, 터미널 응답은 사람 입력이 아니다). 작업자 타일이 없으므로 개입 잠금도 없다.
@@ -259,6 +318,8 @@ Run 이 `running` 이고 한도 안이며 대화가 끊기지 않은 `idle` 작�
 Claude `-p --input-format stream-json --output-format stream-json --restricted`(편집 등급 · Full 은 `--setting-sources ""`) `--settings {사용자 allow/deny · 앨범 기억 허용 — Full 은 사용자 deny 만}`
 `--permission-mode acceptEdits | auto`(앨범 모드 · Full 은 `bypassPermissions`) `--permission-prompt-tool stdio --disallowedTools AskUserQuestion,EnterPlanMode,ExitPlanMode
 --strict-mcp-config --mcp-config {Aynx + 앨범 외부 MCP + 사용자 범위 MCP}` — 지시는 stdin 의 user 줄 · 범위 밖 도구는 `can_use_tool` 제어 요청으로 온다.
+사람은 [스웜 권한]에서 다음 쓰기 턴에 실을 앨범 외부 MCP를 최대 16개까지 고른다. 후보는 해당 저장소의 프로젝트 설정을 반영한 서버 이름만 편집할 때 조회한다. CLI 개인 설정은 그대로 둔다.
+Claude 쓰기형에 외부 서버가 있으면 Aynx는 `alwaysLoad`로 고정하고, 편집 등급의 `--tools`에 `ToolSearch`를 포함한다. 외부 도구 정의를 언제 불러올지는 CLI가 결정한다. 검색을 켜도 실행 승인 목록은 그대로다.
 Codex 는 턴마다 새 `codex app-server --disable hooks --disable plugins --disable apps`(사용자 `CODEX_HOME` 그대로 — 사용자 rules · 사용자 `mcp_servers`)에 `initialize` → 판 확인
 (`codex_app::TESTED` 밖이면 `codex-untested-version`) → `thread/start` · `thread/resume`(둘 다 worktree `config.projects` = `untrusted` 덮기 · `approvalPolicy` + `sandbox` 함께 ·
 `notify: []` · `windows.sandbox` · 편집 등급 `sandbox_workspace_write{writable_roots: [], …}` — 실효 값이 넓거나 `writableRoots` 가 비지 않으면 `effective-mismatch`) → `turn/start`(지시) · 중지는 `turn/interrupt` → 3초 → 트리 종료. 앨범 모드 대응 —

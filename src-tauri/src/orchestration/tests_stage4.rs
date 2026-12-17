@@ -571,6 +571,30 @@ fn auto_run_requires_confirmed_risk_and_is_marked() {
 }
 
 #[test]
+fn linked_accept_wait_returns_the_job_even_when_verification_needs_attention() {
+    let _g = serial();
+    for (tag, cmd, auto) in [("pass", "exit 0", true), ("fail", "exit 1", true), ("approve", "exit 0", false)] {
+        let h = harness();
+        let r = repo(tag);
+        let (run, c) = start(&h.o, &r, cmd, auto);
+        let (t, _) = one_task(&h, &r, &run, &c, &[("100644", "new.txt", "new\n")]);
+        let base = call(&h.o, &c, "get_run", json!({"progress":true})).unwrap();
+        let args = json!({"requestId":"accept","taskId":t,"version":task_of(&h.o,&run,&t).version,
+            "state":"accepted","waitBase":base["snapshot"]});
+        let result = call(&h.o, &c, "update_task", args.clone()).unwrap();
+        assert_eq!(result["jobId"], last_job(&h.o, &run).job_id);
+        assert_eq!(result["wait"]["needsAttention"] == true, tag != "pass");
+        assert_eq!(result["wait"]["satisfied"], auto);
+        assert!(result["wait"]["changes"].is_object());
+        assert_eq!(task_of(&h.o, &run, &t).state == TaskState::Accepted, tag == "pass");
+        let retry = call(&h.o, &c, "update_task", args).unwrap();
+        assert_eq!(retry["jobId"], result["jobId"]);
+        assert_eq!(retry["waitSkipped"], "snapshot-unavailable");
+        assert_eq!(run_of(&h.o, &run).jobs.len(), 1);
+    }
+}
+
+#[test]
 fn verify_failure_returns_task_and_reverify_is_limited() {
     let _g = serial();
     let h = harness();
@@ -978,6 +1002,10 @@ fn commit_without_verification_is_refused() {
     accept(&h.o, &c, &run, &t, "a1").unwrap();
     let job = last_job(&h.o, &run);
     assert_eq!(job.phase, JobPhase::AwaitingApproval);
+    let waiting = call(&h.o, &c, "wait_run", json!({"until":"settled_idle","timeoutSeconds":1})).unwrap();
+    assert_eq!(waiting["needsAttention"], true);
+    assert_eq!(waiting["timedOut"], false);
+    assert_eq!(waiting["satisfied"], false);
     // 사람 확인 없이 후보 단계로 되돌려 올리기를 시도해도 관문이 막는다.
     {
         let mut g = h.o.lock();

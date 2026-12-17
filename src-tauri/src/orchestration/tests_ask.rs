@@ -17,7 +17,7 @@ use super::worker_ask::{self, AskVerdict};
 const PROMPT: &str = "[Aynx · worker a · Task t]\ndo it";
 
 fn perm<'a>(mode: AlbumMode, allow: &'a [String], deny: &'a [String], remembered: &'a [String]) -> WorkerPerm<'a> {
-    WorkerPerm { mode, user_allow: allow, user_deny: deny, remembered }
+    WorkerPerm { mode, user_allow: allow, user_deny: deny, remembered, ..Default::default() }
 }
 
 fn args<'a>(cli: WorkerCli, grade: Grade, allowed: &'a [String], perm: WorkerPerm<'a>) -> TurnArgs<'a> {
@@ -729,7 +729,7 @@ fn turn_rec(n: u32) -> TurnRecord {
     }
 }
 
-/// 앨범 모드 변경 op — 칸 없음 = 그대로, 넓히면 `_widen`(원격 REAUTH) 이어야 한다.
+/// 앨범 모드 · 외부 MCP 변경 op — 칸 없음 = 그대로, 넓히면 `_widen`(원격 REAUTH) 이어야 한다.
 #[test]
 fn album_mode_changes_through_the_human_op() {
     let (o, _l, run, _att, _) = setup();
@@ -759,6 +759,15 @@ fn album_mode_changes_through_the_human_op() {
     assert_eq!(set(&o, next(Some("auto"))).unwrap_err().code, "widens");
     widen(&o, next(Some("auto"))).unwrap();
     assert_eq!(o.run_detail(&run).unwrap()["album"]["mode"], "auto");
+    let mut picked = next(None);
+    picked["externalMcp"] = json!(["docs", "db"]);
+    assert_eq!(set(&o, picked.clone()).unwrap_err().code, "widens");
+    widen(&o, picked.clone()).unwrap();
+    set(&o, next(None)).unwrap();
+    assert_eq!(o.run_detail(&run).unwrap()["album"]["externalMcp"], json!(["db","docs"]));
+    picked["externalMcp"] = json!([]);
+    set(&o, picked).unwrap();
+    assert!(o.run_detail(&run).unwrap()["album"].get("externalMcp").is_none());
     // 승인 결정도 같은 사람 op 입구
     assert_eq!(
         super::album_change::handle("orchestration_worker_approval_decide", json!({"runId": run, "approvalId": "wap-x", "decision": "maybe"}), &o).unwrap_err().code,

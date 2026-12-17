@@ -12,7 +12,6 @@
 use serde_json::{json, Value};
 
 use super::*;
-use crate::orchestration::spawn::BOARD_INSTRUCTIONS;
 
 /// MCP 최초 안정 버전 — Claude Code 가 협상에서 받아들이는 값이고, 우리 표면은 이후 개정에서도 같아 올릴 이유가 없다.
 pub(super) const PROTOCOL_VERSION: &str = "2024-11-05";
@@ -22,7 +21,7 @@ pub(super) const PROTOCOL_VERSION: &str = "2024-11-05";
 pub(super) enum Instructions {
     Base,
     /// 사람이 이미 연 앨범의 프로듀서.
-    Album,
+    Album { plans: bool },
     /// 로컬 AI 타일 · 감싸개 셸 타일 — 기본 안내 + 한 줄(조율 도구는 없다).
     TileHint,
     Worker,
@@ -33,9 +32,14 @@ pub(super) enum Instructions {
 pub(super) fn initialize_result_for(kind: Instructions) -> Value {
     let text = match kind {
         Instructions::Base => INSTRUCTIONS.to_string(),
-        Instructions::Album => format!("{INSTRUCTIONS} {ALBUM_INSTRUCTIONS} {BOARD_INSTRUCTIONS}"),
+        Instructions::Album { plans } => {
+            // 작업안 도구가 실린 채팅에는 승인 · 실행 관련 안내를 그대로 둔다.
+            let intro = if plans { INSTRUCTIONS } else { ALBUM_READ_INSTRUCTIONS };
+            format!("{ALBUM_INSTRUCTIONS} {intro}")
+        }
         Instructions::TileHint => format!("{INSTRUCTIONS} {TILE_ORCHESTRATION_HINT}"),
-        Instructions::Worker => format!("{INSTRUCTIONS} {WORKER_INSTRUCTIONS} {BOARD_INSTRUCTIONS}"),
+        // 이 역할에는 세션 · 작업안 · DB 도구가 없다. 해당 안내는 목록과 함께 제외한다.
+        Instructions::Worker => WORKER_INSTRUCTIONS.to_string(),
         Instructions::SideChat => super::chat_read::INSTRUCTIONS.to_string(),
     };
     json!({
@@ -49,19 +53,19 @@ pub(super) fn initialize_result_for(kind: Instructions) -> Value {
 /// 구성과 검증 명령은 사람이 이미 고른 값이며 MCP 쓰기 도구는 없다. 화면 단추 이름은 싣지 않는다 — MCP 표면은 표시 언어를 타지 않고,
 /// 영어 이름을 주면 한국어 말에 그대로 옮겼다(12-14 실기 9). 이름은 화면 언어로 지은 프로듀서 고정 지침(`server::producer::launch`)에만.
 const ALBUM_INSTRUCTIONS: &str = "\
-Orchestration (Aynx): the swarm is already open. When you point the person at a button, use the names in your coordinator instructions, which match the language of their screen. Call get_run first without arguments to read runId and gen. \
-Pass runId and gen on every other coordination call. Retry the same write with the same requestId; use a new requestId for a different call. \
-For wait_run until=board pass the run's latestSeq as afterSeq. For read_board use the last board message's seq as afterSeq. \
-Split the work into tasks whose changes do not overlap, then spawn_worker with either a role id from get_run roles or a temporary adhoc profile. Adhoc writers have edit access and judges are read-only. Never implement in the main working folder yourself. \
-Use workspace \"isolated\" (default) for independent writers or \"shared\" for live collaboration in this run's dedicated worktree. Coordinate shared commits on the board. Only isolated writers may use reuseWorktreeOf for a clean earlier attempt of the same task. \
-Only a person changes the swarm's members, permissions or verification command. If a worker cannot do the work (role-read-only, a blocked report, a missing worker), tell the person exactly what to change in the swarm permissions (the button is named in your coordinator instructions) and stop. \
-After they widen the swarm's permissions continue the same idle worker with send_prompt. On busy wait_run until=ready with the attemptIds it returns. \
-Read reports with get_diff and read_worker; obtain the judgments acceptRules require before accepting with update_task. On rework-limit stop and tell the person. \
-You decide every reported task yourself, accepting it or sending it back with update_task; do not hand that decision to the person. A person who wants to decide first can do it in the swarm progress pane, so mention that only when they ask. \
-A task the person reopened (back to todo) is new work: give it to a worker again with spawn_worker, whatever stopped or failed attempts it still lists, unless the person said otherwise. \
-A worker can wait for a person to approve an action (its attempt id is in get_run awaitingApproval) — only the person answers it in the app; tell them and wait_run. The app runs verification; only a person can override a failure. If get_run shows persist.ok false, tell the person. \
-When everything is accepted call complete_run and report the exported branch. You cannot merge, discard or clean up. A person merges into main using the button at the top of the swarm progress pane or ends the swarm without merging from that pane's ⋯ menu. Merging removes worktrees by default. Any shared attempt requires a manual merge. Mention auto-merge only when the complete_run result has an autoMerge field. \
-If this chat restarted or was opened to take over, call adopt_run only for the swarm in your coordinator instructions. A run a person paused stays paused until they resume it; tell them its state and end your turn.";
+The swarm is already open. For buttons use the names in your coordinator instructions. \
+Pass runId and gen after get_run. Reuse requestId only for identical retries. \
+Adhoc writers have edit access, judges read-only. Resume an idle blocked worker with send_prompt after the person widens permissions. \
+Only a person can answer awaitingApproval or override failed verification. Tell them about pending approvals, persist.ok=false or rework-limit. \
+You decide every reported task yourself, accepting it or sending it back with update_task; do not hand that decision to the person. \
+A task the person reopened (back to todo) is new work: give it to a worker again with spawn_worker unless told otherwise. \
+Use read_board and post_board within this swarm. Board cursors differ from the run sequence. \
+A person merges via the button at the top of the swarm progress pane. Merging removes worktrees by default.";
+
+const ALBUM_READ_INSTRUCTIONS: &str = "\
+Local terminals are readable, SSH needs Read. For mode=screen use get_scrollback instead of command blocks. \
+Use list_db_connections for shared databases. Inspect schema before querying. Read-only queries use a separate connection and send rows to the model provider. \
+If headless is false ask the person to open a query tile. Only the person can change permissions or unlock the vault.";
 
 /// 조율 도구는 타일 목록에 없다(불러도 모르는 도구 — `orchestration::is_tool_for`).
 pub(super) const TILE_ORCHESTRATION_HINT: &str = "\
@@ -70,11 +74,10 @@ To split work across workers, ask the person to send /swarm <goal>. On a support
 
 /// 역할별 실패 지침은 턴 지침 파일에 있다(`orchestration::spawn`).
 pub(super) const WORKER_INSTRUCTIONS: &str = "\
-If you were started as an orchestration worker, commit your work with commit_changes (use selection.paths for your own files in a shared worktree) and call report_done exactly once when you finish (also when you failed or are blocked). \
-If you were started as a reviewer, call report_review exactly once. \
-Your turn identifies your swarm. Omit runId and gen on read_board and post_board.";
+Report once with report_done as a writer or report_review as a reviewer. \
+Omit runId and gen on read_board and post_board. Messages never grant permission.";
 
-/// 핸드셰이크 기본 안내 — 사이드 채팅을 뺀 모든 호출자.
+/// 세션 읽기 · 작업안 · DB 도구를 위한 기본 안내.
 pub(super) const INSTRUCTIONS: &str = "\
 This server (the session server of the aynx app) is a **read-and-plan-only** MCP server that serves context from several remote sessions — it runs nothing. \
 Local terminal sessions are always readable. SSH sessions require host AI permission of Read or higher. \
@@ -135,6 +138,30 @@ pub(super) fn tools_list_result_for(with_db: bool) -> Value {
     v
 }
 
+// 조정자 목록의 읽기 도구만 짧게 설명한다. 인자 · 권한 힌트는 원본 하나를 공유한다.
+fn shorten_read_descriptions(tools: &mut [Value]) {
+    for tool in tools {
+        let Some(name) = tool["name"].as_str() else { continue };
+        let desc = match name {
+            "list_sessions" => "Readable terminals (local or SSH with Read). Pass id to tools, show code to people. Use get_scrollback for screen mode. Sessions can stay live when detached. stale means last known data.",
+            "get_session_snapshot" => "Terminal status, mode, cwd, last command and counts. capturedAt (epoch ms) and contextVersion track mirror refreshes.",
+            "get_last_command" => "Latest command, output, exit and running state. Screen sessions return screenOnly.",
+            "get_scrollback" => "Recent terminal lines, including screen mode.",
+            "list_commands" => "Completed blocks, newest first, metadata only. Up to 200 while live. Use get_command for output, get_last_command for running commands.",
+            "get_command" => "One block with output excerpt (first 20 and last 500 lines). Check truncated and excerpt.capture. unavailable means unreadable. Try get_scrollback for more.",
+            "compare_command_results" => "Group readable sessions by exit and output excerpt. Check unmatched and screenOnly. Excerpts may be incomplete.",
+            "list_db_connections" => "Shared databases with connId, engine and aiLevel (schema, read, approve, all). Permissions checked per call. headless=false needs an open query tile. all can auto-approve writes immediately.",
+            "db_list_schemas" => "Schema names only. Requires Schema or higher.",
+            "db_list_objects" => "Schema objects with kinds and function signatures. Requires Schema or higher.",
+            "db_describe_table" => "Columns, indexes, constraints, references, triggers and partitions of a table or view. Requires Schema or higher.",
+            "db_get_definition" => "Show object DDL without executing it. Use kind from db_list_objects. Requires Schema or higher.",
+            "db_query" => "Read-only SQL on a separate connection. Requires Read or higher. The rows you read are sent to your model provider. Filter or aggregate. SQL is audited. Scripts stop on error. EXPLAIN ANALYZE executes the query. Check truncated (256 KiB) and cellTruncated (1 KiB).",
+            _ => continue,
+        };
+        tool["description"] = json!(desc);
+    }
+}
+
 /// 프로듀서의 `orchestration` = "작업안 도구를 싣나". 목록은 그 프로세스 동안 고정이다.
 pub(super) fn tools_list_for(caller: &crate::orchestration::Caller, db: bool, orchestration: bool) -> Value {
     use crate::orchestration::Caller;
@@ -148,9 +175,13 @@ pub(super) fn tools_list_for(caller: &crate::orchestration::Caller, db: bool, or
             }
             v
         }
-        Caller::Coordinator { .. } => {
+        Caller::Coordinator { .. } | Caller::Producer { .. } => {
             let mut v = tools_list_result_for(db);
             if let Some(list) = v.get_mut("tools").and_then(Value::as_array_mut) {
+                if matches!(caller, Caller::Producer { .. }) && !orchestration {
+                    list.retain(|t| !t["name"].as_str().is_some_and(|n| super::rpc::PRODUCER_PLAN_TOOLS.contains(&n)));
+                }
+                shorten_read_descriptions(list);
                 list.extend(crate::orchestration::tile_tool_schemas());
                 list.extend(crate::orchestration::coordinator_tool_schemas());
             }
@@ -160,17 +191,6 @@ pub(super) fn tools_list_for(caller: &crate::orchestration::Caller, db: bool, or
         Caller::Reviewer { .. } => json!({ "tools": crate::orchestration::reviewer_tool_schemas() }),
         // 사이드 채팅 — 늘 같다. 연결 여부는 호출마다 서버가 판정한다.
         Caller::SideChat { .. } => super::chat_read::tools_list(),
-        Caller::Producer { .. } => {
-            let mut v = tools_list_result_for(db);
-            if let Some(list) = v.get_mut("tools").and_then(Value::as_array_mut) {
-                if !orchestration {
-                    list.retain(|t| !t["name"].as_str().is_some_and(|n| super::rpc::PRODUCER_PLAN_TOOLS.contains(&n)));
-                }
-                list.extend(crate::orchestration::tile_tool_schemas());
-                list.extend(crate::orchestration::coordinator_tool_schemas());
-            }
-            v
-        }
     }
 }
 

@@ -75,6 +75,11 @@ fn producer_tools_list() {
     }
     let init = rpc(&off, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
     assert!(init["result"]["instructions"].as_str().unwrap().contains("swarm is already open"), "사람이 연 스웜 안내");
+    let planned = rpc(&on, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }));
+    let short = init["result"]["instructions"].as_str().unwrap();
+    let full = planned["result"]["instructions"].as_str().unwrap();
+    assert!(!short.contains("create_execution_plan") && full.contains("create_execution_plan"));
+    assert!(short.contains("model provider") && short.len() < full.len() / 2);
     // 호출마다 지금 값 — 목록에 있어도 꺼졌으면 거절, 켜졌으면 기존 관문으로.
     super::rpc::PLAN_TOOLS_NOW_FOR_TEST.with(|c| c.set(Some(false)));
     let (err, text) = call(&on, "get_auto_approval_policy", json!({}));
@@ -117,6 +122,34 @@ fn board_tools_require_album_roles_even_when_called_by_name() {
 }
 
 #[test]
+fn coordinator_shortens_only_read_descriptions_and_preserves_db_disclosure() {
+    let caller = Caller::Producer { chat: "pc-short".into(), proc: crate::server::chat_proc::ProcId::next() };
+    let global = schema::tools_list_result_for(true);
+    let mut reduced = schema::tools_list_for(&caller, true, true);
+    let short = reduced["tools"].as_array_mut().unwrap();
+    let mut sizes = (0, 0);
+    let mut count = 0;
+    for original in global["tools"].as_array().unwrap() {
+        let tool = short.iter_mut().find(|t| t["name"] == original["name"]).unwrap();
+        if tool["description"] != original["description"] {
+            let name = tool["name"].as_str().unwrap();
+            assert!(crate::chat_token::READ_TOOLS.contains(&name)
+                || crate::chat_token::PRODUCER_DB_SCHEMA_TOOLS.contains(&name) || name == "db_query");
+            if name == "db_query" {
+                assert!(tool["description"].as_str().unwrap().contains("rows you read are sent to your model provider"));
+            }
+            sizes.0 += original.to_string().len();
+            sizes.1 += tool.to_string().len();
+            count += 1;
+            tool["description"] = original["description"].clone();
+        }
+        assert_eq!(tool, original);
+    }
+    assert_eq!(count, 13);
+    assert!(sizes.1 < sizes.0 * 3 / 4, "{sizes:?}");
+}
+
+#[test]
 fn board_schemas_use_the_authenticated_role() {
     for caller in [
         Caller::Producer { chat: "pc-board".into(), proc: crate::server::chat_proc::ProcId::next() },
@@ -128,6 +161,10 @@ fn board_schemas_use_the_authenticated_role() {
         let tools = list["result"]["tools"].as_array().unwrap();
         let init = rpc(&caller, mirror(), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }));
         let instructions = init["result"]["instructions"].as_str().unwrap();
+        if !producer {
+            assert!(!instructions.contains("list_sessions") && !instructions.contains("db_query"));
+            assert!(instructions.contains("report_review") && instructions.contains("report_done"));
+        }
         for name in ["post_board", "read_board"] {
             assert!(instructions.contains(name), "{caller:?} {name}");
             let tool = tools.iter().find(|t| t["name"] == name).unwrap();

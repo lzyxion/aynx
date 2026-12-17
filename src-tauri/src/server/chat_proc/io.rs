@@ -75,6 +75,7 @@ pub(super) fn on_line<H: Host>(h: &H, proc: ProcId, line: &str) {
     }
     let Some(p) = core.proc.as_mut() else { return };
     let step = p.adapter.on_line(line);
+    h.observe_usage(&mut st, line);
     apply(h, &mut st, step);
 }
 

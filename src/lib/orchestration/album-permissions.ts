@@ -13,7 +13,17 @@ export interface AlbumPermissions {
   autoMerge?: boolean;
   /** 프로듀서 모드 칩만 싣는다 — 권한 편집 화면은 이 칸을 건드리지 않는다(없음 = 그대로) */
   mode?: AlbumMode;
+  /** 편집했을 때만 전송. 빈 배열은 모두 해제. */
   externalMcp?: string[];
+}
+
+/** 서버 album_start::external_mcp_names와 같은 개수 제한. */
+export const WORKER_MCP_MAX = 16;
+
+/** 선택을 되돌리면 칸을 생략한다. 설정에서 사라진 이름도 사람이 직접 빼기 전까지 보존한다. */
+export function workerMcpEdit(original: readonly string[], selected: readonly string[]): string[] | undefined {
+  const next = [...new Set(selected)].sort();
+  return next.length === original.length && original.every((name) => next.includes(name)) ? undefined : next;
 }
 
 /** 허용한 칸만 새 객체로 뽑는다. 서버 메타데이터나 시작 때 고정한 칸은 절대 전송하지 않는다. */
@@ -105,7 +115,8 @@ export function albumPermissionFailureKey(error: unknown) {
 }
 
 export function albumPermissionsValid(d: AlbumPermissions): boolean {
-  return d.members.length <= 8 && new Set(d.members.map((m) => m.artist)).size === d.members.length
+  return (d.externalMcp?.length ?? 0) <= WORKER_MCP_MAX
+    && d.members.length <= 8 && new Set(d.members.map((m) => m.artist)).size === d.members.length
     && Number.isInteger(d.accept.maxRework) && d.accept.maxRework >= 0 && d.accept.maxRework <= 10
     && d.accept.require.every((r) => d.members.some((m) => m.artist === r.role) && Number.isInteger(r.passes) && r.passes >= 1 && r.passes <= 3)
     && Number.isInteger(d.wakeMax) && d.wakeMax >= 0 && d.wakeMax <= 200;

@@ -256,6 +256,15 @@ export function runDetail(runId: string): Promise<RunDetail> {
   return invoke<RunDetail>("orchestration_run", { runId });
 }
 
+/** 이름만 요청한다. 옛 서버가 전체 보기를 돌려줘도 선택한 서버가 0개라고 해석하지 않는다. */
+export async function workerMcpChoices(runId: string): Promise<string[]> {
+  const result = await invoke<{ mcpChoices?: string[] }>("orchestration_run", { runId, mcpChoicesOnly: true });
+  if (!Array.isArray(result.mcpChoices) || !result.mcpChoices.every((s) => typeof s === "string")) {
+    throw new Error("Missing worker MCP choices");
+  }
+  return result.mcpChoices;
+}
+
 export function setTaskState(
   runId: string,
   taskId: string,

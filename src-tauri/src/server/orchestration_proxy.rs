@@ -317,8 +317,12 @@ pub async fn orchestration_snapshot() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn orchestration_run(run_id: String) -> Result<Value, String> {
-    ocall(Grade::Read, "orchestration_run", json!({ "runId": run_id })).await
+pub async fn orchestration_run(run_id: String, mcp_choices_only: Option<bool>) -> Result<Value, String> {
+    let mut body = json!({ "runId": run_id });
+    if mcp_choices_only == Some(true) {
+        body["mcpChoicesOnly"] = json!(true);
+    }
+    ocall(Grade::Read, "orchestration_run", body).await
 }
 
 #[tauri::command]

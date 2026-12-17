@@ -86,12 +86,22 @@ pub(crate) struct TurnArgs<'a> {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct WorkerPerm<'a> {
     pub mode: AlbumMode,
+    /// 이번 Claude 쓰기 턴에 Aynx 외의 MCP가 실제로 실린 경우에만 검색 도구를 제공한다.
+    pub has_extra_mcp: bool,
     /// 사용자 `settings.json` 의 `permissions.allow` — Edit 만 · Ask 모드에는 싣지 않는다.
     pub user_allow: &'a [String],
     /// 사용자 `permissions.deny` — 어느 등급 · 모드든 싣는다.
     pub user_deny: &'a [String],
     /// 앨범 기억 허용(정확한 명령 · MCP 도구) — 어느 모드든 싣는다.
     pub remembered: &'a [String],
+}
+
+impl WorkerPerm<'_> {
+    // 실행 인자와 init 실효 도구 검사를 맞춘다. 검색은 도구 정의만 가져오며
+    // 외부 도구 실행은 --allowedTools에 더하지 않고 기존 승인 경로를 거친다.
+    fn claude_edit_tools(&self) -> &'static str {
+        if self.has_extra_mcp { "Read,Edit,Write,Glob,Grep,Bash,ToolSearch" } else { CLAUDE_EDIT_TOOLS }
+    }
 }
 
 /// stdin 스트림으로 띄우는 턴인가 — 쓰기형 모두와 agy 판정형. 범위 밖 도구는 Claude `can_use_tool` · Codex 승인 요청 · agy 권한 요청으로 와서
@@ -185,7 +195,7 @@ pub(crate) fn turn_argv_with_codex_mcp(i: &TurnArgs<'_>, external: &[crate::agen
                 (None, None) => {}
             }
             match i.grade {
-                Grade::Edit => push_all(&mut a, &["--restricted", "--tools", CLAUDE_EDIT_TOOLS]),
+                Grade::Edit => push_all(&mut a, &["--restricted", "--tools", i.perm.claude_edit_tools()]),
                 Grade::Full => push_all(&mut a, &["--setting-sources", ""]),
                 Grade::ReadOnly => push_all(&mut a, &["--setting-sources", "", "--tools", CLAUDE_JUDGE_TOOLS]),
             }
@@ -533,7 +543,7 @@ pub(crate) fn expect_for(i: &TurnArgs<'_>) -> Expect {
         WorkerCli::Codex | WorkerCli::Agy => i.resume.map(str::to_string),
     };
     let (permission_mode, builtin_tools) = match (i.cli, i.grade) {
-        (WorkerCli::Claude, Grade::Edit) => (Some(claude_mode(i.perm.mode)), Some(CLAUDE_EDIT_TOOLS.split(',').collect())),
+        (WorkerCli::Claude, Grade::Edit) => (Some(claude_mode(i.perm.mode)), Some(i.perm.claude_edit_tools().split(',').collect())),
         (WorkerCli::Claude, Grade::Full) => (Some("bypassPermissions"), None),
         (WorkerCli::Claude, Grade::ReadOnly) => (None, Some(CLAUDE_JUDGE_TOOLS.split(',').collect())),
         // app-server 스레드 답의 실효 정책을 채팅 타일 권한 낱말과 맞춘다(`codex_app::effective_ok`)
@@ -1059,6 +1069,7 @@ pub(crate) fn stderr_denial(line: &str) -> Option<&'static str> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct TurnLog {
+    pub usage: super::usage::Meter,
     pub init_seen: bool,
     pub conversation: Option<String>,
     /// Claude init · Codex app-server 스레드 답에서 온다(exec `--json` 에는 없다).
@@ -1156,6 +1167,9 @@ impl TurnLog {
             self.anomalies.non_json += 1;
             return None;
         };
+        if let Ok(line) = std::str::from_utf8(bytes) {
+            self.usage.observe(e.cli, self.thread.as_deref(), line);
+        }
         let before = self.abort;
         match ev {
             TurnEvent::Init {

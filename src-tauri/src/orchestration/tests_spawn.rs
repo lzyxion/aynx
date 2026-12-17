@@ -219,6 +219,12 @@ fn first_instruction_starts_with_bracket() {
         assert!(prompt.contains("read_board") && prompt.contains("post_board"));
     }
     assert!(body.contains(BOARD_INSTRUCTIONS) && review.contains(BOARD_INSTRUCTIONS));
+    let task = sample_task("one", "unique-goal");
+    let prompt = plan_prompt_with("att", &task, Path::new("C:/run"), WorkspaceMode::Shared, None);
+    assert!(prompt.arg().contains("Workspace: shared"));
+    assert_eq!(prompt.arg().matches("unique-goal").count(), 1);
+    assert!(!prompt.arg().contains("Start with the get_task"));
+    assert!(review.contains("Start with the get_task"));
 }
 
 /// 머리줄은 작업자 활동 · 턴 줄에 그대로 보인다 — 앱 언어를 따지지 않는 영어 고정(본문 · 깨움 머리글과 같다 · 2026-11-07).

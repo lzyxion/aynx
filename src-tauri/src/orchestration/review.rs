@@ -26,6 +26,12 @@ pub(super) fn current_report(run: &Run, task: &Task) -> Option<String> {
     current_report_id(run, task)
 }
 
+// 판정이 도착하면 review.active는 비지만 프로세스가 끝날 때까지 다음 검토자를 띄울 수 없다.
+// wait_run과 시작 판정이 중단 중 · 종료 미확인 상태까지 똑같이 기다리게 한다.
+pub(super) fn reviewer_busy(run: &Run) -> bool {
+    run.attempts.iter().any(|a| a.is_reviewer() && a.turn_may_live())
+}
+
 pub(super) fn review_state<'r>(run: &'r Run, task: &Task) -> (&'static str, Option<&'r ReviewReport>) {
     let cur = current_report_id(run, task);
     if task.review.active.is_some() && task.review.target.is_some() && task.review.target == cur {
@@ -265,13 +271,13 @@ impl Orchestration {
             if task.review.active.is_some() {
                 return Err(OrchError::new(
                     reason::REVIEW_ACTIVE,
-                    format!("task {task_id} already has a review running — wait for its verdict (wait_run until=reviewed)"),
+                    format!("task {task_id} already has a reviewer. Use wait_run until=reviewer_idle and check the verdict"),
                 ));
             }
-            if slot.run.attempts.iter().any(|a| a.is_reviewer() && a.turn_may_live()) {
+            if reviewer_busy(&slot.run) {
                 return Err(OrchError::new(
                     reason::REVIEW_ACTIVE,
-                    "another reviewer of this run is still running — reviews run one at a time; wait for it (wait_run until=reviewed)",
+                    "one reviewer per run at a time. Wait for exit with wait_run until=reviewer_idle before retrying",
                 ));
             }
             let max = lookup.max_reviews(&slot.run);
@@ -451,7 +457,7 @@ impl Orchestration {
             "commit": of.commit_oid,
             "readOnlyFolder": of.place.as_deref().map(|p| p.replace('\\', "/")),
             "stillCurrent": still,
-            "rules": "Review the reported commit against its base (the task's own change — not the integration result). Read the code in readOnlyFolder and the change with get_diff; do not edit, commit or change anything. Then call report_review once: verdict pass or changes-requested, a short summary and at most 20 short findings. This is a role-based supplementary review — the coordinator and a person decide.",
+            "rules": "Read-only. Check readOnlyFolder and get_diff (base to commit). Use the complete inline patch if present. Call report_review once. The coordinator and person decide.",
         }))
     }
 

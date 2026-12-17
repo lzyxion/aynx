@@ -10,6 +10,7 @@
   import { albumChangeBody, albumPermissionFailureKey, albumPermissionRisk, albumPermissions, albumPermissionsValid, albumWidens, verifyChanged, verifyNext, verifyNextValid, verifyWidens } from "../album-permissions";
   import { VERIFY_COMMAND_MAX, VERIFY_TIMEOUT_MAX } from "../model/integration";
   import AlbumMembers from "./AlbumMembers.svelte";
+  import WorkerMcpField from "./WorkerMcpField.svelte";
   import AlbumRisk from "./AlbumRisk.svelte";
   import AutoMergeField from "./AutoMergeField.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -98,6 +99,9 @@
     <p class="lead">{t("orch.perm.lead")}</p>
     <fieldset disabled={busy || stale || ended}>
       <AlbumMembers bind:members={draft.members} bind:accept={draft.accept} artists={artists.list} original={base.album} tag="perm" onchange={changed} status={gradeStatus} />
+      {#key base.album?.rev}
+        <WorkerMcpField runId={base.runId} original={base.album?.externalMcp ?? []} bind:edit={draft.externalMcp} onchange={changed} />
+      {/key}
       <!-- 검증 명령 · 시한은 첫 검증이 서기 전까지만 바꾼다(넣기 · 바꾸기는 넓힘 + 위험 확인). 잠긴 뒤에는 읽기 전용 한 줄 -->
       <div class="verify" data-perm-verify={verifyLocked ? "locked" : "open"} class:changed={verifyDirty || draft.verifyAuto !== base.album?.verifyAuto}>
         <span class="group">{t("orch.perm.verify")}</span>

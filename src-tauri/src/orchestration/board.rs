@@ -290,8 +290,11 @@ impl Participant<'_> {
                     })
         });
         let messages: Vec<_> = matching.by_ref().take(limit).collect();
+        let has_more = matching.next().is_some();
+        // 멘션만 읽은 커서는 그 필터에서만 재사용한다. 아직 못 보낸 일치 항목을 넘지 않는다.
+        let next = if has_more { messages.last().map_or(after, |m| m.seq) } else { run.board_seq };
         Ok(
-            json!({"messages":messages, "latestBoardSeq":run.board_seq, "total":run.board.len(), "hasMore":matching.next().is_some()}),
+            json!({"messages":messages, "latestBoardSeq":run.board_seq, "total":run.board.len(), "hasMore":has_more, "nextAfterSeq":next}),
         )
     }
 

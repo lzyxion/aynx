@@ -263,6 +263,9 @@ pub(super) struct Slot {
     /// 풀린 프로듀서의 늦은 조율 요청을 `not-coordinator` 가 아니라 `stale-run` · `stale-generation` 으로 답하려고.
     pub past_coordinators: VecDeque<Seat>,
     pub cursor: SeatCursor,
+    /// 조정자에게 보낸 마지막 축약 보기 하나. 장부 · 영속 파일 · 사람 화면에는 넣지 않는다.
+    pub snapshot: Option<super::delta::Snapshot>,
+    pub usage: super::usage::Usage,
     /// Run 에 귀속(adopt · 프로세스 재시작 무관) · 메모리만 — 누적은 영속 칸 `Run.wakes` 가 센다.
     pub wake: super::wake::WakeMem,
     pub leftovers: Vec<Value>,
@@ -315,6 +318,8 @@ impl Slot {
             coordinator: None,
             past_coordinators: VecDeque::new(),
             cursor: SeatCursor::default(),
+            snapshot: None,
+            usage: Default::default(),
             wake: Default::default(),
             leftovers: Vec::new(),
             inputs_seen: None,

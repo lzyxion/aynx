@@ -225,6 +225,14 @@ fn coordination_schemas_fit_budget() {
     );
     assert!(desc("create_task").contains("same requestId"));
     assert!(desc("get_run").contains("requires runId and gen"));
+    assert!(desc("get_run").contains("progress=true"));
+    assert!(desc("spawn_worker").contains("until=reviewer_idle"));
+    assert!(desc("spawn_worker").contains("get_run.roles[].id"));
+    for name in ["spawn_worker", "update_task"] {
+        let tool = all.iter().find(|t| t["name"] == name).unwrap();
+        assert_eq!(tool["inputSchema"]["properties"]["waitBase"]["type"], "string");
+        assert!(desc(name).contains("waitBase"));
+    }
     assert!(!desc("adopt_run").contains("tile"));
     // (10-31 실기) 프로듀서가 옛 단추 이름([Export branch] · [Clean up])을 사람에게 전했다 — 지금 화면의 단추 이름만 쓴다.
     assert!(desc("complete_run").contains("[Export as branch]"));
@@ -242,6 +250,10 @@ fn coordination_schemas_fit_budget() {
         assert!(!desc(tool).contains("album page"), "{tool}");
     }
     let wait = all.iter().find(|t| t["name"] == "wait_run").unwrap();
+    for mode in ["settled_idle", "quiet"] {
+        assert!(wait["inputSchema"]["properties"]["until"]["enum"].as_array().unwrap().contains(&json!(mode)));
+    }
+    assert!(wait["inputSchema"]["properties"]["until"]["enum"].as_array().unwrap().contains(&json!("reviewer_idle")));
     assert!(wait["inputSchema"]["properties"]["until"]["enum"].as_array().unwrap().contains(&json!("board")));
     for tool in names_of(&all) {
         // 공용 보드와 관련된 도구에서만 board 를 쓴다. 진행 칸 전체의 옛 이름과 구분한다.
@@ -258,6 +270,27 @@ fn coordination_schemas_fit_budget() {
         names_of(&all),
         super::preallowed_tools().collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn tool_usage_counts_response_text_by_bound_run_only() {
+    let h = harness("toolusage");
+    let p = FakeProducer::open("toolusage", &h.repo.display().to_string());
+    let key = open(&h, &p.seat());
+    let run = key["runId"].as_str().unwrap();
+    let get = || mcp(&p.caller(), &h.o, false, call_body("get_run", key.clone()));
+    let a = get();
+    assert_ne!(a["result"]["isError"], true, "{a}");
+    let b = get();
+    let bytes = |v: &Value| v["result"]["content"][0]["text"].as_str().unwrap().len();
+    assert!(!b.to_string().contains("toolUsage"));
+    let bad = mcp(&p.caller(), &h.o, false, call_body("private-name", json!({"runId":"other"})));
+    mcp(&Caller::Global, &h.o, false, call_body("get_run", key.clone()));
+    let detail = h.o.run_detail(run).unwrap();
+    assert_eq!(detail["toolUsage"], json!({
+        "get_run":{"calls":2,"errors":0,"bytes":bytes(&a)+bytes(&b)},
+        "(unknown)":{"calls":1,"errors":1,"bytes":bytes(&bad)}
+    }));
 }
 
 #[test]

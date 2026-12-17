@@ -356,6 +356,16 @@ fn producer_fork_brief_fixed() {
     assert!(b.starts_with(BRIEF_OPEN) && b.ends_with(BRIEF_CLOSE));
     assert_eq!(&b[BRIEF_OPEN.len()..b.len() - BRIEF_CLOSE.len()], album_instructions(repo, Some(run), Codex, Lang::Ko).trim_end());
     assert!(b.contains(repo) && b.contains(run) && b.contains("Call get_run first"));
+    let other = album_instructions("D:/elsewhere", Some("run-2"), Codex, Lang::Ko);
+    let current = album_instructions(repo, Some(run), Codex, Lang::Ko);
+    assert_eq!(current.rsplit_once("\nSwarm ").unwrap().0, other.rsplit_once("\nSwarm ").unwrap().0);
+    assert!(current.contains("compact=true") && current.contains("wait_run base"));
+    assert!(current.contains("progress=true") && current.contains("until=reviewer_idle"));
+    assert!(current.contains("until=quiet") && current.contains("until=settled_idle"));
+    assert!(current.contains("one wait_run at a time") && current.contains("Use read_worker only"));
+    assert!(current.contains("get_diff with inline=true") && current.contains("by path and page"));
+    assert!(current.contains("get_run.roles[].id as role"));
+    assert!(current.contains("spawn_worker waitBase") && current.contains("wait.snapshot") && current.contains("waitSkipped"));
     assert!(!b.contains("Open an album with start_run"));
     assert!(b.contains("only the ones in your current tool list"));
     assert_eq!(parse_producer_brief(&format!("{b}hello")), Some("hello"));

@@ -117,8 +117,18 @@ impl Orchestration {
             return Ok(self.with_now(out));
         }
         let c = self.seat_coordinator(&seat, name, args).map_err(|e| e.to_string())?;
+        // 응답을 만들고 잠금을 놓은 직후의 interrupt도 늦은 읽음 확인보다 우선한다.
+        let linked = matches!(name, "spawn_worker" | "update_task") && super::tools::arg(args, "waitBase").is_some();
+        let cancel_gen = if linked || matches!(name, "get_run" | "wait_run") {
+            self.lock().runs.values().find(|s| coordinates(s, &seat)).map(|s| s.cursor.cancel_gen)
+        } else {
+            None
+        };
         let out = self.call_tool(&c, name, args)?;
-        self.note_seen(&seat, name, &out);
+        if let Some(epoch) = cancel_gen {
+            // 쓰기 자체의 latestSeq는 읽음 확인이 아니다. 대기를 건너뛰었으면 커서를 유지한다.
+            self.note_seen(&seat, Some(epoch), if linked { &out["wait"] } else { &out });
+        }
         Ok(out)
     }
 
@@ -131,18 +141,17 @@ impl Orchestration {
                 self.call_tool(&c, name, args)?
             }
         };
-        self.note_seen(seat, name, &out);
+        if name == "adopt_run" {
+            self.note_seen(seat, None, &out);
+        }
         Ok(out)
     }
 
     /// 잠정 커서 — 성공 응답으로 그 자리에 돌려준 스냅숏 범위만 올린다(오류 · 풀린 자리 · 취소된 대기는 올리지 못한다).
-    fn note_seen(&self, seat: &Seat, name: &str, out: &Value) {
-        if !matches!(name, "get_run" | "wait_run" | "adopt_run") {
-            return;
-        }
+    fn note_seen(&self, seat: &Seat, cancel_gen: Option<u64>, out: &Value) {
         let Some(seq) = out.get("latestSeq").and_then(Value::as_u64) else { return };
         let mut g = self.lock();
-        if let Some(slot) = g.runs.values_mut().find(|s| coordinates(s, seat)) {
+        if let Some(slot) = g.runs.values_mut().find(|s| coordinates(s, seat) && cancel_gen.is_none_or(|g| s.cursor.cancel_gen == g)) {
             slot.cursor.pending = slot.cursor.pending.max(seq);
         }
     }

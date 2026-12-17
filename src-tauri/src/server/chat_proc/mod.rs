@@ -291,6 +291,8 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn core(st: &mut Self::St) -> &mut Core;
     /// 코어 장부에 반영하기 **전**(잠금 안) — 지금 턴 꼬리에도 채운 모양으로 남아 다시 붙은 창이 그린다.
     fn shape(&self, _st: &mut Self::St, _ev: &mut Ev) {}
+    /// 어댑터가 끝 사건을 내기 전에 주인이 CLI 사용량 숫자만 집계한다. 원문은 저장하지 않는다.
+    fn observe_usage(&self, _st: &mut Self::St, _line: &str) {}
     /// 잠금 안. `seq` 는 이 사건의 번호.
     fn on_event(&self, st: &mut Self::St, proc: ProcId, seq: u64, ev: &Ev);
     /// 잠금 안 · 프로세스 칸 · 임시 자리 · stdin 은 이미 떨어졌다 · **끝 사건 전** — 그 세대의 토큰 거두기 자리.

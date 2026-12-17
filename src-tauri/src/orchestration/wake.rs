@@ -8,7 +8,7 @@
 
 use serde_json::{json, Value};
 
-use super::model::{is_id, new_id, Actor, LogEntry, Run, RunState, WakeRecord, WakeRecordItem};
+use super::model::{is_id, new_id, Actor, ApprovalState, AttemptKind, AttemptState, LogEntry, Run, RunState, TaskState, WakeRecord, WakeRecordItem};
 use super::store::{coordinates, Orchestration, Seat, Slot};
 use crate::audit::OrchestrationAudit;
 
@@ -357,7 +357,7 @@ pub(crate) fn wake_text(n: &WakeNote) -> String {
     let tail = "If nothing needs you now, end your turn with a one-line note.";
     if n.resync {
         return format!(
-            "{head} changed a lot after seq {} — read get_run from scratch, then keep coordinating. {tail}",
+            "{head} changed a lot after seq {} — read get_run from scratch with compact=true, then keep coordinating. {tail}",
             n.from_seq
         );
     }
@@ -366,7 +366,7 @@ pub(crate) fn wake_text(n: &WakeNote) -> String {
         parts.push(format!("+{} more", n.more));
     }
     format!(
-        "{head} changed after seq {}: {}. Read get_run (or wait_run with afterSeq={}) for details, then keep coordinating. {tail}",
+        "{head} changed after seq {}: {}. Use wait_run with afterSeq={} and the latest snapshot as base (or get_run with compact=true to resync), then keep coordinating. {tail}",
         n.from_seq,
         parts.join("; "),
         n.from_seq
@@ -564,6 +564,41 @@ fn due_in(slot: &Slot, seat: &Seat, now: u64, idle: bool, rest_from: Option<u64>
         failed: w.failed,
     };
     (i, from, to)
+}
+
+/// 일반 대기가 조용히 만료됐을 때만 쓰는 안내다. 예약 · 커서 이동 · 승인 효과는 없다.
+/// 실행 중인 쓰기형의 보고, 막힘, 보고 없는 휴식은 모두 classify가 깨우는 사건이다.
+pub(super) fn can_yield(slot: &Slot, now: u64) -> bool {
+    let r = &slot.run;
+    let w = &slot.wake;
+    let Some(album) = &r.album else { return false };
+    // 깨움 루프가 확인한 상한과 현재 설정이 다르거나 아직 확인 전이면 계속 기다린다.
+    if w.cap != Some(album.wake_max)
+        || off_reason(r.wakes.len() as u32, w.segment, album.wake_max, w.streak, w.failed).is_some()
+        || w.retry.is_some()
+        || w.live.as_ref().is_some_and(|l| l.timed_out)
+        || r.state != RunState::Running
+        || r.hold.is_some()
+        || r.coordination_deadline_at.saturating_sub(now) <= GAP_MS + BATCH_MS + REST_MS
+        || !super::store::has_coordinator(slot)
+        || slot.persist.failing.is_some()
+        || r.worker_approvals.iter().any(|a| a.state == ApprovalState::Pending)
+    {
+        return false;
+    }
+    let mut waiting = false;
+    for t in r.tasks.iter().filter(|t| !t.state.terminal()) {
+        if t.state != TaskState::Active || t.review.active.is_some() || !r.attempts.iter().any(|a| {
+            t.current_attempt.as_ref() == Some(&a.id)
+                && a.kind == Some(AttemptKind::Write)
+                && a.state == AttemptState::Running
+                && a.blocked.is_none()
+        }) {
+            return false;
+        }
+        waiting = true;
+    }
+    waiting
 }
 
 pub(super) fn wake_view(slot: &Slot) -> Value {

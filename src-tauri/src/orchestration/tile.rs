@@ -92,6 +92,7 @@ impl Orchestration {
         let mut n = 0;
         for slot in g.runs.values_mut().filter(|s| coordinates(s, seat)) {
             slot.cursor.cancel_gen += 1;
+            slot.snapshot = None;
             slot.cursor.pending = slot.cursor.committed;
             n += 1;
         }
@@ -108,6 +109,7 @@ impl Orchestration {
             if natural {
                 slot.cursor.committed = slot.cursor.committed.max(slot.cursor.pending);
             } else {
+                slot.snapshot = None;
                 slot.cursor.pending = slot.cursor.committed;
             }
         }

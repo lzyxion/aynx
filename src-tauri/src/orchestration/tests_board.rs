@@ -183,6 +183,13 @@ fn pending_mentions_coalesce_and_resume_with_metadata_only() {
     assert_eq!(h.o.run_detail(&run).unwrap()["pendingMentionsCount"], 0);
     let one = post(&h, &c, "one", "@구현 @#1 FIRST_SECRET");
     let two = human(&h, &run, "@all SECOND_SECRET");
+    let page = call(&h.o, &worker, "read_board", json!({"onlyMentionsForMe":true,"limit":1})).unwrap();
+    assert_eq!(page["hasMore"], true);
+    assert_eq!(page["nextAfterSeq"], page["messages"][0]["seq"]);
+    let next = call(&h.o, &worker, "read_board", json!({"onlyMentionsForMe":true,"afterSeq":page["nextAfterSeq"]})).unwrap();
+    assert_eq!(next["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(next["messages"][0]["id"], two["message"]["id"]);
+    assert_eq!(next["nextAfterSeq"], next["latestBoardSeq"]);
     assert_eq!(two["queued"], json!([att]));
     let d = h.o.run_detail(&run).unwrap();
     assert_eq!(d["pendingMentionsCount"], 1);
@@ -198,6 +205,7 @@ fn pending_mentions_coalesce_and_resume_with_metadata_only() {
     let text = job.turn.text.unwrap();
     assert!(text.starts_with(&format!("[Aynx · board mention · worker {att} · turn 2]")));
     assert!(text.contains("read_board") && text.contains("post_board") && !text.contains("SECRET"));
+    assert!(text.contains("afterSeq=1"));
     for id in [&one["messageId"], &two["message"]["id"]] {
         assert_eq!(text.matches(id.as_str().unwrap()).count(), 1);
     }

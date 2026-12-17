@@ -192,6 +192,9 @@ pub(in crate::orchestration) fn view(slot: &Slot, now: u64, human: bool) -> Valu
     }
     if human {
         if let Some(o) = v.as_object_mut() {
+            o.insert("modelUsage".into(), json!(slot.usage));
+            o.insert("attemptUsage".into(), json!(slot.usage.attempts));
+            o.insert("toolUsage".into(), json!(slot.usage.tools));
             o.insert("previousState".into(), json!(r.previous_state));
             o.insert("orphaned".into(), json!(r.state == RunState::Orphaned));
             o.insert("log".into(), json!(r.log));

@@ -136,7 +136,10 @@ pub(crate) fn dispatch_as(
             let kind = match caller {
                 Caller::Worker { .. } | Caller::Reviewer { .. } => Instructions::Worker,
                 Caller::SideChat { .. } => Instructions::SideChat,
-                Caller::Producer { .. } | Caller::Coordinator { .. } => Instructions::Album,
+                Caller::Producer { chat, proc } => Instructions::Album {
+                    plans: crate::chat_token::plan_tools_listed(chat, *proc),
+                },
+                Caller::Coordinator { .. } => Instructions::Album { plans: true },
                 Caller::Global => Instructions::Base,
                 Caller::Tile { .. } | Caller::ChatTile { .. } => Instructions::TileHint,
             };
@@ -155,6 +158,14 @@ pub(crate) fn dispatch_as(
         }
         "tools/call" => {
             let result = tools_call(caller, orch, store, ops, results, signal, v.get("params"), load_delegation, db);
+            if let Some(o) = orch.filter(|_| matches!(caller,
+                Caller::Producer { .. } | Caller::Coordinator { .. } | Caller::Worker { .. } | Caller::Reviewer { .. }
+            )) {
+                // JSON-RPC 직렬화 전, 모델에 전달할 텍스트의 UTF-8 바이트만 합산한다.
+                let bytes = result["content"].as_array().into_iter().flatten()
+                    .filter_map(|item| item["text"].as_str()).map(str::len).sum();
+                o.tool_usage(caller, insight::known_tool(&v), bytes, result["isError"] == true);
+            }
             RpcReply::Json(ok_response(&id, result))
         }
         _ => RpcReply::Json(error_response(&id, -32601, "Method not found")),

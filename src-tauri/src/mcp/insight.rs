@@ -94,6 +94,13 @@ static TOOL_NAMES: LazyLock<HashSet<String>> = LazyLock::new(|| {
         .collect()
 });
 
+pub(super) fn known_tool(v: &Value) -> &str {
+    v.pointer("/params/name")
+        .and_then(Value::as_str)
+        .filter(|n| TOOL_NAMES.contains(*n))
+        .unwrap_or("(unknown)")
+}
+
 /// 거절 사유 표(`store.rs` 의 `mod reason`)를 소스에서 읽는다 — 표가 늘면 같이 는다. `send_prompt` 의 구조화된 거절
 /// `spawn-failed`(`resume.rs`)는 표 밖이라 여기 더한다.
 static REASON_CODES: LazyLock<HashSet<String>> = LazyLock::new(|| {
@@ -184,12 +191,7 @@ impl CallLog {
                 }
             }
             Some("tools/call") => {
-                let tool = v
-                    .pointer("/params/name")
-                    .and_then(Value::as_str)
-                    .filter(|n| TOOL_NAMES.contains(*n))
-                    .unwrap_or("(unknown)")
-                    .to_string();
+                let tool = known_tool(&v).to_string();
                 let (outcome, code) = outcome_of(reply);
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 let client = g.clients.get(&caller_key(caller)).cloned();

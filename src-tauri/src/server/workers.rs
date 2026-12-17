@@ -461,7 +461,7 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
         // 이어지는 턴의 머리줄은 예약 때 지시 종류에 맞게 붙였다.
         Some(text) => (text.clone(), None),
         None => {
-            let prompt = spawn::plan_prompt_with(&job.attempt_id, &job.task, &run_dir, job.seed.as_ref().map(|s| s.prompt.as_str()));
+            let prompt = spawn::plan_prompt_with(&job.attempt_id, &job.task, &run_dir, job.workspace, job.seed.as_ref().map(|s| s.prompt.as_str()));
             let read_rule = match &prompt {
                 Prompt::File { file, body, read_dir, .. } => {
                     std::fs::create_dir_all(read_dir).map_err(|e| why("prompt", e))?;
@@ -549,6 +549,7 @@ fn launch_writer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard: &
         prompt: &prompt_arg,
         perm: WorkerPerm {
             mode: role.mode,
+            has_extra_mcp: !extra_mcp.is_empty(),
             user_allow: &user_rules.allow,
             user_deny: &user_rules.deny,
             remembered: &role.remembered,
@@ -1148,6 +1149,7 @@ fn start_turn(
         o.agy_denied_blocked(&run_id, &attempt_id, n);
     }
     let rec = ended_record(n, &label, &run);
+    o.worker_usage(&run_id, &attempt_id, kind, run.log.usage.measured);
     o.attempt_turn(&run_id, &attempt_id, rec, true);
     // 도중에 이미 고정됐으면 같은 값 확인만이다 — init 확인에 걸려 도중 고정이 없던 턴의 id 는 여기서 선다
     if let Some(conv) = run.log.conversation.as_deref() {

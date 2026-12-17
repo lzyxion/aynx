@@ -315,10 +315,173 @@ fn one_active_review_per_report_and_per_run() {
         "review-active",
         "Run 당 동시 하나"
     );
-    // 판정하고 끝나면 다음 검토가 선다.
+    // 판정만 기다리는 기존 호출은 먼저 돌아온다. 다음 검토는 다른 작업이라도 턴 끝까지 기다린다.
     verdict(&h.o, &r, "v", "changes-requested").unwrap();
+    let verdict_only = call(&h.o, &c, "wait_run", json!({"until":"reviewed","timeoutSeconds":1})).unwrap();
+    assert_eq!(verdict_only["satisfied"], true);
+    let retry = json!({"requestId":"rv4","taskId":t2,"role":td::JUDGE});
+    let busy = call(&h.o, &c, "spawn_worker", retry).unwrap_err();
+    assert!(busy.starts_with("review-active:") && busy.contains("until=reviewer_idle"), "{busy}");
+    let wait = || call(&h.o, &c, "wait_run", json!({
+        "until":"reviewer_idle","taskIds":[t2],"attemptIds":[],"timeoutSeconds":1
+    })).unwrap();
+    let pending = wait();
+    assert_eq!(pending["timedOut"], true);
+    assert_eq!(pending["satisfied"], false);
+    assert!(pending.get("canYield").is_none());
     exit(&h.o, &run, &att);
+    assert_eq!(wait()["satisfied"], true);
     reviewer(&h, &run, &c, "rv4", &t2, "claude");
+}
+
+#[test]
+fn linked_review_wait_tracks_exit_and_never_replays_the_spawn() {
+    for outcome in ["pass", "changes-requested", "no-verdict", "interrupt", "superseded"] {
+        let h = harness();
+        let (run, c) = start(&h, true, Limits::default());
+        let t = task(&h.o, &c, "task");
+        reported_worker(&h, &run, &c, "writer", &t);
+        let seat = Seat::test("pc-linked");
+        let gen = h.o.lock().runs[&run].run.gen;
+        bind_seat(h.o.lock().runs.get_mut(&run).unwrap(), gen, seat.clone());
+        let producer = Caller::Producer { chat: seat.chat.clone(), proc: seat.proc };
+        let start = call(&h.o, &producer, "get_run", json!({"progress":true})).unwrap();
+        h.o.seat_turn_ended(&seat, true);
+        let args = json!({"requestId":"review","runId":run,"gen":gen,"taskId":t,"role":td::JUDGE,"waitBase":start["snapshot"]});
+        let spawn = || call(&h.o, &producer, "spawn_worker", args.clone()).unwrap();
+        let response = std::thread::scope(|scope| {
+            let handle = scope.spawn(spawn);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let id = loop {
+                if let Some(id) = h.fake.jobs.lock().unwrap().get(1).map(|j| j.attempt_id.clone()) {
+                    if h.o.lock().runs[&run].waiters == 1 {
+                        break id;
+                    }
+                }
+                assert!(std::time::Instant::now() < deadline && !handle.is_finished(), "{outcome}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert!(h.o.attempt_review_place(&run, &id, "C:/repo-wt/review", "C:/data/review"));
+            assert_eq!(h.o.attempt_spawned(&run, &id, Some(4343)), crate::orchestration::SpawnVerdict::Keep);
+            let r = h.o.resolve(Some(&format!("Bearer {}", token_of(&h, &id)))).unwrap();
+            if outcome == "interrupt" {
+                assert_eq!(h.o.cancel_seat_waits(&seat), 1);
+            } else if outcome == "superseded" {
+                let fresh = call(&h.o, &c, "get_run", json!({"progress":true})).unwrap();
+                exit(&h.o, &run, &id);
+                assert!(super::delta::sequence(&h.o.lock().runs[&run], fresh["snapshot"].as_str().unwrap()).is_some());
+            } else {
+                if outcome != "no-verdict" {
+                    verdict(&h.o, &r, "v", outcome).unwrap();
+                }
+                if outcome != "changes-requested" {
+                    assert!(!handle.is_finished());
+                    exit(&h.o, &run, &id);
+                }
+            }
+            let result = handle.join().unwrap();
+            assert_eq!(result["attemptId"], id);
+            result
+        });
+        match outcome {
+            "interrupt" => assert_eq!(response["waitSkipped"], "wait-cancelled"),
+            "superseded" => assert_eq!(response["waitSkipped"], "snapshot-unavailable"),
+            _ => {
+                let wait = &response["wait"];
+                assert_eq!(wait["satisfied"], outcome != "changes-requested");
+                assert_eq!(wait["needsAttention"] == true, outcome != "pass");
+                assert!(wait["changes"].is_object() && wait["snapshot"].is_string());
+                if outcome == "pass" {
+                    assert_eq!(wait["changes"]["rows"]["reviewState"][&t]["verdict"], "pass");
+                }
+            }
+        }
+        let retry = spawn();
+        assert_eq!(retry["attemptId"], response["attemptId"]);
+        assert!(retry.get("wait").is_none());
+        let seen = response["wait"].get("latestSeq").unwrap_or(&start["latestSeq"]);
+        assert_eq!(h.o.seat_cursor(&run).unwrap().pending, seen.as_u64().unwrap());
+        assert_eq!(h.fake.jobs.lock().unwrap().len(), 2);
+        assert_eq!(h.o.lock().runs[&run].waiters, 0);
+    }
+}
+
+#[test]
+fn linked_wait_rejects_bad_options_before_mutating() {
+    let h = harness();
+    let (run, c) = start(&h, false, Limits::default());
+    let t = task(&h.o, &c, "t");
+    let v = version(&h.o, &run, &t);
+    for base in [json!(true), json!(""), json!("view")] {
+        let args = json!({"requestId":"s","taskId":t,"role":td::WRITER,"waitBase":base});
+        assert_eq!(code(call(&h.o, &c, "spawn_worker", args)), "invalid-argument");
+    }
+    let args = json!({"requestId":"u","taskId":t,"version":v,"state":"cancelled","waitBase":"view"});
+    assert_eq!(code(call(&h.o, &c, "update_task", args)), "invalid-argument");
+    assert_eq!(version(&h.o, &run, &t), v);
+    assert!(h.fake.jobs.lock().unwrap().is_empty());
+}
+
+#[test]
+fn settled_idle_waits_for_both_integration_and_reviewer_exit() {
+    let h = harness();
+    let (run, c) = start(&h, false, Limits::default());
+    let t = task(&h.o, &c, "t");
+    reported_worker(&h, &run, &c, "w", &t);
+    let (att, r) = reviewer(&h, &run, &c, "rv", &t, "claude");
+    verdict(&h.o, &r, "v", "pass").unwrap();
+    let wait = |until: &str| call(&h.o, &c, "wait_run", json!({"until":until,"taskIds":[t],"timeoutSeconds":1})).unwrap();
+    let state = |s| h.o.lock().runs.get_mut(&run).unwrap().run.tasks[0].state = s;
+    state(TaskState::Accepted);
+    assert_eq!(wait("settled")["satisfied"], true);
+    assert_eq!(wait("settled_idle")["timedOut"], true);
+    state(TaskState::Conflict);
+    assert_eq!(wait("settled_idle")["needsAttention"], true);
+    state(TaskState::Integrating);
+    exit(&h.o, &run, &att);
+    assert_eq!(wait("reviewer_idle")["satisfied"], true);
+    assert_eq!(wait("settled_idle")["timedOut"], true);
+    state(TaskState::Accepted);
+    assert_eq!(wait("settled_idle")["satisfied"], true);
+}
+
+#[test]
+fn progress_snapshot_keeps_verdict_body_once_and_full_diagnostics_remain_available() {
+    let h = harness();
+    let (run, c) = start(&h, true, Limits::default());
+    let t = task(&h.o, &c, "t");
+    reported_worker(&h, &run, &c, "w1", &t);
+    let (att, r) = reviewer(&h, &run, &c, "rv1", &t, "claude");
+    assert!(call(&h.o, &c, "get_run", json!({"progress":"yes"})).is_err());
+    let start = call(&h.o, &c, "get_run", json!({"progress":true})).unwrap();
+    assert_eq!(start["progress"], true);
+    assert!(start["attempts"][1].get("launchArgs").is_none());
+    assert!(start["attempts"][1]["reviewOf"].get("cwd").is_none());
+    assert_eq!(start["attempts"][1]["reviewOf"]["commitOid"], HEAD1);
+    verdict(&h.o, &r, "v", "pass").unwrap();
+    exit(&h.o, &run, &att);
+    let wait = || call(&h.o, &c, "wait_run", json!({
+        "base":start["snapshot"],"fields":true,"until":"reviewer_idle","timeoutSeconds":1
+    })).unwrap();
+    let patch = wait();
+    assert_eq!(patch["satisfied"], true);
+    let rows = &patch["changes"]["rows"];
+    let state = &rows["reviewState"][&t];
+    assert_eq!(state["verdict"], "pass");
+    assert!(state.get("findings").is_none() && state.get("summary").is_none());
+    let report = &rows["reviewReports"]["0"];
+    assert_eq!(report["reviewId"], state["reviewId"]);
+    assert_eq!(report["findings"][0], "a.rs:3 off by one");
+    assert_eq!(patch.to_string().matches("off by one").count(), 1);
+    let restored = wait();
+    assert!(restored["run"].get("progress").is_none());
+    assert_eq!(restored["run"]["reviewState"][&t]["findings"], report["findings"]);
+    for args in [json!({"compact":true}), json!({})] {
+        let full = call(&h.o, &c, "get_run", args).unwrap();
+        assert!(full.get("progress").is_none());
+        assert!(full["attempts"][1].get("launchArgs").is_some());
+        assert_eq!(full["reviewState"][&t]["summary"], report["summary"]);
+    }
 }
 
 #[test]
@@ -659,6 +822,10 @@ fn reviewer_and_worker_tools_are_separate() {
         .map(|s| s["name"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(names, super::tools::REVIEWER_TOOLS);
+    let schemas = super::reviewer_tool_schemas();
+    let diff = schemas.iter().find(|s| s["name"] == "get_diff").unwrap();
+    assert_eq!(diff["inputSchema"]["properties"]["inline"]["type"], "boolean");
+    assert!(diff["inputSchema"]["properties"].get("reportId").is_none());
     assert_eq!(super::tools::REVIEWER_TOOLS, REVIEWER_ALLOWED_TOOLS);
     // 찾은 것 상한.
     let too_many: Vec<String> = (0..=REVIEW_FINDINGS_MAX).map(|i| format!("f{i}")).collect();
@@ -860,6 +1027,7 @@ fn reviewer_argv_has_no_permission_or_write_flags() {
     let p = reviewer_prompt("att-1", "task-1", HEAD1, Some(BASE), "C:\\wt\\x-rv");
     assert!(p.starts_with('['), "머리줄");
     assert!(p.contains(HEAD1) && p.contains(BASE) && p.contains("C:/wt/x-rv"));
+    assert!(p.contains("get_diff(inline=true)") && p.contains("page 1 through pages"));
     // 헤드리스 실패 지침(3-6 · D14) — 검토자에게는 report_done 이 없다.
     assert!(p.contains("never end without report_review") && !p.contains("report_done"));
 }
@@ -977,7 +1145,12 @@ fn reviewer_diff_reads_only_the_fixed_target() {
     assert_eq!(list["base"], base.as_str());
     assert_eq!(list["commit"], commit.as_str());
     assert_eq!(list["files"][0]["path"], "a.txt");
+    assert!(list.get("patch").is_none());
+    let full = call(&h.o, &r, "get_diff", json!({ "inline": true, "taskId": "task-other", "reportId": "rep-other" })).unwrap();
+    assert_eq!(full["reportId"], list["reportId"]);
+    assert_eq!(full["commit"], list["commit"]);
     let p = call(&h.o, &r, "get_diff", json!({ "path": "a.txt" })).unwrap();
+    assert_eq!(full["patch"], p["patch"]);
     assert!(p["patch"].as_str().unwrap().contains("+TWO"));
 }
 

@@ -510,6 +510,31 @@ fn expect_claude_edit() -> Expect {
 }
 
 #[test]
+fn claude_search_is_only_for_writers_with_extra_servers_and_does_not_preapprove_calls() {
+    for resume in [None, Some(S1)] {
+        let mut a = args(WorkerCli::Claude, Grade::Edit, resume, &[], &[], &[], WORKER_ALLOWED_TOOLS);
+        let before = turn_argv(&a);
+        let original = expect_for(&a);
+        a.perm.has_extra_mcp = true;
+        let after_search = turn_argv(&a);
+        let mut expected = before.clone();
+        let at = before.iter().position(|s| s == "--tools").unwrap() + 1;
+        expected[at].push_str(",ToolSearch");
+        assert_eq!(after_search, expected);
+        let effective = expect_for(&a);
+        let init = CLAUDE_EDIT.replacen("\"Glob\"", "\"Glob\",\"ToolSearch\"", 1);
+        assert_ne!(init, CLAUDE_EDIT);
+        assert_eq!(feed_all(&original, &init).abort, Some("effective-mismatch"));
+        assert!(feed_all(&effective, &init).abort.is_none());
+        assert!(feed_all(&effective, CLAUDE_EDIT).abort.is_none(), "검색이 꺼진 CLI도 허용한다");
+        let unexpected = init.replacen("\"ToolSearch\"", "\"WebFetch\"", 1);
+        assert_eq!(feed_all(&effective, &unexpected).abort, Some("effective-mismatch"));
+        a.grade = Grade::ReadOnly;
+        assert_eq!(after(&turn_argv(&a), "--tools"), CLAUDE_JUDGE_TOOLS);
+    }
+}
+
+#[test]
 fn extractor_claude_edit_fixture() {
     let e = expect_claude_edit();
     assert_eq!(e.conversation.as_deref(), Some(S1));

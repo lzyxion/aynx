@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { invoke } from "$lib/ipc";
+import { workerMcpChoices } from "./api";
 import { orch as ko } from "$lib/i18n/ko/orch";
 import { orch as en } from "$lib/i18n/en/orch";
-import { albumChangeBody, albumPermissionFailureKey, albumPermissionRisk, albumPermissions, albumPermissionsValid, albumWidens, ALBUM_PERMISSION_FAILURES, verifyChanged, verifyNext, verifyNextValid, verifyWidens, type AlbumConfigView, type VerifyNext } from "./album-permissions";
+import { albumChangeBody, albumPermissionFailureKey, albumPermissionRisk, albumPermissions, albumPermissionsValid, albumWidens, ALBUM_PERMISSION_FAILURES, verifyChanged, verifyNext, verifyNextValid, verifyWidens, workerMcpEdit, type AlbumConfigView, type VerifyNext } from "./album-permissions";
 import type { VerifyConfigView } from "./model/types";
 
 const base = (): AlbumConfigView => ({
@@ -102,6 +104,29 @@ describe("모드 · 외부 MCP 넓힘(서버 album::widens 와 같은 표)", () 
     expect(albumChangeBody("r", old, { ...albumPermissions(old), mode: "ask" }, false, false).next).toMatchObject({ mode: "ask" });
     expect("mode" in albumChangeBody("r", old, albumPermissions(old), false, false).next).toBe(false);
     expect("externalMcp" in albumChangeBody("r", old, albumPermissions(old), false, false).next).toBe(false);
+  });
+});
+
+describe("스웜별 외부 MCP 선택", () => {
+  it("해당 Run의 이름 목록만 요청하고 옛 서버의 응답은 빈 목록과 구분한다", async () => {
+    const call = vi.mocked(invoke);
+    call.mockResolvedValueOnce({ mcpChoices: ["docs"] }).mockResolvedValueOnce({ runId: "r" });
+    expect(await workerMcpChoices("r")).toEqual(["docs"]);
+    expect(call).toHaveBeenCalledWith("orchestration_run", { runId: "r", mcpChoicesOnly: true });
+    await expect(workerMcpChoices("r")).rejects.toThrow();
+  });
+  it("이름 순서가 바뀌거나 선택을 복원하면 전송하지 않고 모두 해제하면 빈 배열을 보낸다", () => {
+    const old = { ...base(), externalMcp: ["docs", "missing"] };
+    const edit = (names: string[]) => ({ ...albumPermissions(old), externalMcp: workerMcpEdit(old.externalMcp, names) });
+    const body = (n: string[]) => albumChangeBody("r", old, edit(n), albumWidens(old, edit(n)), false);
+    expect(body(["missing", "docs"]).next).not.toHaveProperty("externalMcp");
+    expect(body([])).toMatchObject({ expectRev: 7, next: { externalMcp: [] } });
+    expect(body([])).not.toHaveProperty("riskConfirmed");
+    expect(body(["missing", "db", "db"])).toMatchObject({ next: { externalMcp: ["db", "missing"] }, riskConfirmed: false });
+    expect(old.externalMcp).toEqual(["docs", "missing"]);
+    const names = Array.from({ length: 16 }, (_, i) => `s${i}`);
+    expect(albumPermissionsValid(edit(names))).toBe(true);
+    expect(albumPermissionsValid(edit([...names, "extra"]))).toBe(false);
   });
 });
 

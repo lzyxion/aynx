@@ -5,7 +5,7 @@
 //!   (전역의 조율은 `not-a-tile`, 타일은 모르는 도구).
 //! - 조정자의 조율은 자기 Run 안에서만 — 다른 `runId` 는 `not-found`(있는지 없는지도 흘리지 않는다). 조정자는 프로듀서 채팅의 호출자를
 //!   서버 표의 묶음과 요청의 필수 `runId` · `gen` 으로 올린 것이다(`tile.rs`).
-//! - 쓰기 도구의 같은 `(runId, requestId)` 는 처음 결과를 돌려준다 — 효과가 난 호출만 적으므로 거절된 호출은 같은 id 로 다시 시도할 수 있다.
+//! - 같은 (runId, requestId)의 재시도는 처음 쓰기 결과를 돌려준다. 후속 대기는 저장하지 않고 호출 시점에 읽는다.
 //! - 키 전송 · 권한 응답 · 승인 · 실행 · 위임(역할 · 수락 규칙) 편집 도구는 어느 역할에도 없다. `send_prompt` 는 키 전송이 아니라 같은 대화를
 //!   resume 하는 새 턴 하나다(`resume.rs`) — PTY 에 쓰는 길은 없다.
 //! - `wait_run` 은 컨텍스트(거울) 잠금을 잡지 않는다(`mcp/rpc.rs` 가 그 앞에서 갈라낸다).
@@ -77,7 +77,7 @@ fn request_id_prop() -> Value {
 
 /// 예산 밖 — 작업자 · 검토자는 INSTRUCTIONS 의 조정자 절을 받지 않는다.
 fn worker_request_id_prop() -> Value {
-    json!({ "type": "string", "description": "a unique id you choose for this write (≤128 chars). Retrying with the same requestId returns the first result instead of doing it twice — reuse it exactly when you retry after a lost response, never for a different call (request-id-reused)." })
+    json!({ "type": "string", "description": "Unique write ID (≤128 chars). Retry the identical call with the same requestId for its first result. Never reuse for a different call (request-id-reused)." })
 }
 
 fn s() -> Value {
@@ -134,16 +134,16 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
     vec![
         json!({
             "name": "get_run",
-            "description": "Reads tasks (version, state, acceptReadiness), attempts (idle or blocked), jobs, reviewState, roles and acceptRules. Every other coordination tool requires runId and gen from here.",
+            "description": "Use progress=true first, then wait_run. For turn history use compact=true alone. Every other coordination tool requires runId and gen.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "runId": run_id_req(), "gen": gen_prop() },
+                "properties": { "runId": run_id_req(), "gen": gen_prop(), "compact": { "type": "boolean" }, "progress": { "type": "boolean" } },
                 "additionalProperties": false
             }
         }),
         json!({
             "name": "create_task",
-            "description": "Adds a todo task. After a pause retry with the same requestId.",
+            "description": "Add todo. Put paths, symbols and dependencies in goal, boundaries in scope. After pause retry with the same requestId.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -162,7 +162,7 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "update_task",
-            "description": "Edit todo or set state alone at the read version. Check get_diff before accepting, then wait_run until=settled for verification and integration. Never reaccept failed verification. On review-pending use wait_run until=reviewed. A rejection closes the task's open worker. Use spawn_worker for rework or needsHuman=false conflicts. Follow the accept-rule-unmet hint. Report rework-limit.",
+            "description": "Edit todo or set state alone at read version. Check get_diff first. Never reaccept failed verification. On review-pending wait_run until=reviewed. Final acceptance: waitBase=snapshot for wait_run until=settled_idle. A rejection closes the task's open worker. Respawn for rework or needsHuman=false conflicts. Follow accept-rule-unmet hints. Report rework-limit.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -171,6 +171,7 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
                     "requestId": request_id_prop(),
                     "taskId": s(),
                     "version": gen_prop(),
+                    "waitBase": s(),
                     "title": s(),
                     "goal": s(),
                     "scope": s(),
@@ -184,14 +185,16 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "wait_run",
-            "description": "Wait up to 120s. Use any for events or board for posts after the run's afterSeq, ready for idle or finished attemptIds, settled after integration, reviewed for verdicts.",
+            "description": "Wait ≤120s, base=snapshot, fields=true. quiet skips startup (canYield), any/board use run afterSeq, ready idle/finished, reviewed verdicts, reviewer_idle exit, settled integration, settled_idle both.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "runId": run_id_req(),
                     "gen": gen_prop(),
                     "afterSeq": gen_prop(),
-                    "until": { "type": "string", "enum": ["any", "ready", "reported", "settled", "reviewed", "board"] },
+                    "base": s(),
+                    "fields": { "type": "boolean" },
+                    "until": { "type": "string", "enum": ["any", "quiet", "ready", "reported", "settled", "settled_idle", "reviewed", "reviewer_idle", "board"] },
                     "attemptIds": ids(),
                     "taskIds": ids(),
                     "timeoutSeconds": gen_prop()
@@ -202,7 +205,7 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "spawn_worker",
-            "description": "Choose role or adhoc. Writers default to isolated. Shared writers use one Run worktree. Judges are read-only. On repo-changed alert the person and stop.",
+            "description": "Use get_run.roles[].id as role or adhoc. Writers default isolated. One read-only judge at a time. Judge only: waitBase=snapshot for wait_run until=reviewer_idle. On repo-changed alert the person and stop.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -211,6 +214,7 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
                     "requestId": request_id_prop(),
                     "taskId": s(),
                     "role": s(),
+                    "waitBase": s(),
                     "adhoc": {
                         "type": "object",
                         "properties": {
@@ -248,7 +252,7 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "send_prompt",
-            "description": "Resume an idle worker. If launching:true, failure returns to idle. On busy {attemptIds} use wait_run until=ready with those ids and resend. For reported or closed workers start a new attempt.",
+            "description": "Resume idle worker. launching:true failure returns to idle. On busy {attemptIds} wait_run until=ready with those ids and resend. Respawn reported or closed workers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -274,13 +278,14 @@ pub(crate) fn coordinator_tool_schemas() -> Vec<Value> {
 fn get_diff_schema() -> Value {
     json!({
         "name": "get_diff",
-        "description": "Reads a report's change at fixed commits: no path = changed files (≤500), path = that file's patch by page. truncated: true — never claim you read it all.",
+        "description": "Fixed report files (≤500). inline=true adds small patches as one patch. Otherwise use path and page from 1. Never claim full coverage if truncated.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "runId": run_id_req(),
                 "gen": gen_prop(),
                 "taskId": s(),
+                "inline": { "type": "boolean" },
                 "reportId": s(),
                 "path": s(),
                 "page": gen_prop()
@@ -294,7 +299,7 @@ fn get_diff_schema() -> Value {
 fn read_worker_schema() -> Value {
     json!({
         "name": "read_worker",
-        "description": "Reads a worker's pinned conversation, changed files and state. Omit cursor first, then use the returned one.",
+        "description": "Only for failures or gaps after report and diff. No agy transcript. Omit cursor first, then use returned cursor.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -330,8 +335,8 @@ pub(crate) fn worker_tool_schemas() -> Vec<Value> {
                 "properties": {
                     "requestId": worker_request_id_prop(),
                     "outcome":{ "type": "string", "enum": ["success", "failure", "blocked"] },
-                    "summary": { "type": "string", "description": "what you did and the result, for the reviewer (≤8 KiB)" },
-                    "notes": { "type": "string", "description": "optional: anything the reviewer should know — open problems, why you are blocked (≤16 KiB)" },
+                    "summary": { "type": "string", "description": "Brief change, result and checks (passed, failed or not run). Omit routine file lists, commit ids and logs (≤8 KiB)" },
+                    "notes": { "type": "string", "description": "Optional risks, handoff or minimal reproduction. If blocked, specify exactly what you need (≤16 KiB)" },
                     "resolved": {
                         "type": "array",
                         "description": "conflict resolvers only: one item per conflicting file — how you resolved it (≤500 characters)",
@@ -388,24 +393,25 @@ pub(crate) fn reviewer_tool_schemas() -> Vec<Value> {
     vec![
         json!({
             "name": "get_task",
-            "description": "Reads your review assignment: the task (title, goal, scope, doneWhen), the worker's report you review (outcome, summary, notes, changed files), the fixed commits (base … commit) and the read-only folder where that commit is checked out. Read-only — only your own task and report.",
+            "description": "Your review task, report, changed files, fixed base and commit, readOnlyFolder and stillCurrent.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "get_diff",
-            "description": "Reads the change you review, at its fixed commits (base … the reported commit — the task's own change, not the integration result). Read-only.     Without path it lists the changed files: {path, status, adds, dels, binary, oldPath?} — at most 500; fileCount is the full count.     With path (one of the listed paths) it returns that file's patch one page at a time (32 KiB pages): pass page 1, 2 … up to pages.     truncated: true means you did not get everything — never claim you read a truncated diff in full.",
+            "description": "Fixed review diff. List files (≤500) with inline=true for a combined patch up to 32 KiB. If absent use path and page 1 through pages per file. Never claim full coverage if truncated.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "optional: one listed file path — returns its patch instead of the list" },
-                    "page": { "type": "number", "description": "optional with path: the patch page, from 1 (default 1)" }
+                    "inline": { "type": "boolean" },
+                    "path": s(),
+                    "page": { "type": "number", "description": "Patch page for path, from 1 (default)." }
                 },
                 "additionalProperties": false
             }
         }),
         json!({
             "name": "report_review",
-            "description": "Reports your review verdict — call it exactly once. verdict pass (the change does what the task asks and you found nothing that must change) or changes-requested (something must change — say what in findings).     summary: a short overall judgement (≤4 KiB). findings: at most 20 short items (each ≤500 characters) — concrete problems with file and line where you can.     Your review is a role-based supplementary review: the coordinator and a person read it next to the diff; it does not accept or reject the task.     If the report you review was replaced, rejected, cancelled or accepted meanwhile, your verdict is recorded as stale and does not count; after the run or your session was stopped it is late.     Refused with already-reported (retry with the same requestId to read the first result). After report_review, end your turn: the app closes your CLI shortly afterwards.     Returns: {reviewId, verdict, state (current, stale or late), latestSeq}.",
+            "description": "Call once then end your turn. Pass only if the change meets the task with no required fixes. Otherwise request changes with concrete findings (file and line where possible). Advisory only. A superseded report makes the verdict stale, a stopped session or run makes it late. Returns reviewId, verdict, state and latestSeq. Retry already-reported with the original requestId.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -437,6 +443,54 @@ pub(super) fn ready_passed(a: &Attempt) -> bool {
             | AttemptState::Stopped
             | AttemptState::StopUnconfirmed
     ) || (a.state == AttemptState::Idle && a.conversation_broken)
+}
+
+// quiet은 직전 보기부터 장부가 연속이고 조정자 자신의 작업 생성 · 쓰기형 기동만 있을 때만 더 기다린다.
+// 잘려서 확인할 수 없는 사건, 다른 주체의 변경과 미지의 사건은 곧바로 반환한다.
+fn startup_only(run: &Run, base: u64) -> bool {
+    let mut seq = run.seq;
+    for e in run.log.iter().rev().take_while(|e| e.seq > base) {
+        if e.seq != seq {
+            return false;
+        }
+        seq -= 1;
+        match (e.actor, e.action.as_str()) {
+            (Actor::Coordinator, "task_created" | "worker_spawning") => continue,
+            (Actor::Server, "worktree_created") => {}
+            (Actor::Server, "worker_started" | "turn_started") if e.outcome == "running" => {}
+            _ => return false,
+        }
+        if !run.attempts.iter().any(|a| e.target.as_ref() == Some(&a.id) && a.kind == Some(AttemptKind::Write)) {
+            return false;
+        }
+    }
+    seq == base
+}
+
+// 승인이나 실패 처리가 필요한데 검토자 프로세스까지 기다리지는 않는다.
+fn needs_attention(slot: &Slot, until: &str, task_ids: Option<&[String]>) -> bool {
+    let r = &slot.run;
+    r.state != RunState::Running || r.hold.is_some() || slot.persist.failing.is_some()
+        || r.worker_approvals.iter().any(|a| a.state == ApprovalState::Pending)
+        || r.jobs.iter().any(|j| j.phase == JobPhase::AwaitingApproval)
+        || (until == "settled_idle" && r.tasks.iter().any(|t| {
+            task_ids.is_none_or(|ids| ids.contains(&t.id))
+                && matches!(t.state, TaskState::Conflict | TaskState::Reported | TaskState::Rejected | TaskState::Cancelled)
+        }))
+}
+
+// 후속 대기는 이 요청이 띄운 검토의 상태를 본다. 무판정 종료·반려·대상 교체를 통과로 읽지 않는다.
+fn write_needs_attention(run: &Run, write: &Value) -> bool {
+    let Some(id) = write["attemptId"].as_str() else { return false };
+    let Some(task) = write["taskId"].as_str().and_then(|id| run.task(id)) else { return true };
+    if task.state != TaskState::Reported || super::review::current_report(run, task).as_deref() != write["reviewOf"]["reportId"].as_str() {
+        return true;
+    }
+    match super::review::review_state(run, task) {
+        ("pending", _) => task.review.active.as_deref() != Some(id),
+        ("pass", Some(report)) => report.attempt_id != id,
+        _ => true,
+    }
 }
 
 pub(super) fn bad(msg: impl Into<String>) -> OrchError {
@@ -556,9 +610,8 @@ impl Orchestration {
                 "post_board" | "read_board") => self.board_tool(run_id, caller, name, args),
             (Caller::Coordinator { run_id, gen }, "get_run") => self.get_run(run_id, *gen, args),
             (Caller::Coordinator { run_id, gen }, "create_task") => self.create_task(run_id, *gen, args),
-            (Caller::Coordinator { run_id, gen }, "update_task") => self.update_task(run_id, *gen, args),
-            (Caller::Coordinator { run_id, gen }, "wait_run") => self.wait_run(run_id, *gen, args),
-            (Caller::Coordinator { run_id, gen }, "spawn_worker") => self.spawn_worker(run_id, *gen, args),
+            (Caller::Coordinator { run_id, gen }, "update_task" | "spawn_worker") => self.write_then_wait(run_id, *gen, name, args),
+            (Caller::Coordinator { run_id, gen }, "wait_run") => self.wait_run(run_id, *gen, args, None),
             (Caller::Coordinator { run_id, gen }, "stop_worker") => self.stop_worker(run_id, *gen, args),
             (Caller::Coordinator { run_id, gen }, "send_prompt") => self.send_prompt(run_id, *gen, args),
             (Caller::Coordinator { run_id, gen }, "read_worker") => self.read_worker(run_id, *gen, args),
@@ -576,13 +629,26 @@ impl Orchestration {
     }
 
     fn get_run(&self, run_id: &str, gen: u32, args: Option<&Value>) -> Result<Value, OrchError> {
+        let compact = match arg(args, "compact") {
+            None => false,
+            Some(v) => v.as_bool().ok_or_else(|| bad("compact must be a boolean"))?,
+        };
+        let progress = match arg(args, "progress") {
+            None => false,
+            Some(v) => v.as_bool().ok_or_else(|| bad("progress must be a boolean"))?,
+        };
         // 잠금 밖에서 읽는다(파일 · git).
         let lookup = self.run_inputs(run_id);
         let now = self.now();
         let mut g = self.lock();
         let slot = coordinator_slot(&mut g, run_id, gen, args, now)?;
         lookup.remember(slot);
-        Ok(view(slot, now, false))
+        if compact || progress {
+            Ok(super::delta::initial(slot, now, progress))
+        } else {
+            slot.snapshot = None;
+            Ok(view(slot, now, false))
+        }
     }
 
     fn create_task(&self, run_id: &str, gen: u32, args: Option<&Value>) -> Result<Value, OrchError> {
@@ -769,14 +835,44 @@ impl Orchestration {
         Ok(result)
     }
 
-    fn wait_run(&self, run_id: &str, gen: u32, args: Option<&Value>) -> Result<Value, OrchError> {
+    // 쓰기 권한·한도·멱등 판정은 기존 경로 한 곳에서만 한다. 대기가 끊겨도 확정한
+    // attemptId/jobId를 돌려주며 대기 응답은 멱등 기록에 넣지 않는다.
+    fn write_then_wait(&self, run_id: &str, gen: u32, name: &str, args: Option<&Value>) -> Result<Value, OrchError> {
+        let base = opt_text(args, "waitBase", 64)?;
+        if base.as_ref().is_some_and(|s| s.trim().is_empty()) {
+            return Err(bad("waitBase must be the latest snapshot"));
+        }
+        let (mut result, until) = if name == "spawn_worker" {
+            (self.spawn_worker(run_id, gen, args)?, "reviewer_idle")
+        } else {
+            if base.is_some() && arg(args, "state").and_then(Value::as_str) != Some("accepted") {
+                return Err(bad("update_task supports waitBase only for acceptance"));
+            }
+            (self.update_task(run_id, gen, args)?, "settled_idle")
+        };
+        if let Some(base) = base {
+            let wait = json!({"base":base, "fields":true, "until":until});
+            match self.wait_run(run_id, gen, Some(&wait), Some(&result)) {
+                Ok(view) => result["wait"] = view,
+                Err(e) => result["waitSkipped"] = json!(e.code),
+            }
+        }
+        Ok(result)
+    }
+
+    fn wait_run(&self, run_id: &str, gen: u32, args: Option<&Value>, write: Option<&Value>) -> Result<Value, OrchError> {
+        let base = opt_text(args, "base", 64)?;
+        let fields = match arg(args, "fields") {
+            None => false,
+            Some(v) => v.as_bool().ok_or_else(|| bad("fields must be a boolean"))?,
+        };
         let after = match arg(args, "afterSeq") {
             None => None,
             Some(v) => Some(v.as_u64().ok_or_else(|| bad("afterSeq must be a whole number"))?),
         };
         let until = opt_text(args, "until", 16)?.unwrap_or_else(|| "any".into());
-        if !matches!(until.as_str(), "any" | "ready" | "reported" | "settled" | "reviewed" | "board") {
-            return Err(bad("until must be any, ready, reported, settled, reviewed or board"));
+        if !matches!(until.as_str(), "any" | "quiet" | "ready" | "reported" | "settled" | "settled_idle" | "reviewed" | "reviewer_idle" | "board") {
+            return Err(bad("until must be any, quiet, ready, reported, settled, settled_idle, reviewed, reviewer_idle or board"));
         }
         let task_ids: Option<Vec<String>> = match arg(args, "taskIds") {
             None => None,
@@ -798,7 +894,11 @@ impl Orchestration {
             ),
             Some(_) => return Err(bad("attemptIds must be an array of ids")),
         };
+        if until == "quiet" && (base.is_none() || task_ids.is_some() || attempt_ids.is_some()) {
+            return Err(bad("quiet needs base=snapshot and no taskIds or attemptIds"));
+        }
         let timeout = match arg(args, "timeoutSeconds") {
+            None if until == "quiet" => 2,
             None => WAIT_DEFAULT_SECONDS,
             Some(v) => {
                 let n = v.as_f64().ok_or_else(|| bad("timeoutSeconds must be a number"))?;
@@ -811,7 +911,11 @@ impl Orchestration {
 
         let mut g = self.lock();
         let (after, start_state, cancel_gen, board_at_start) = {
-            let slot = coordinator_slot(&mut g, run_id, gen, args, now)?;
+            let slot = if write.is_some() {
+                coordinator_gate(&mut g, run_id, gen, args)?
+            } else {
+                coordinator_slot(&mut g, run_id, gen, args, now)?
+            };
             if slot.waiters >= slot.run.limits.max_waiters {
                 return Err(OrchError::new(
                     reason::TOO_MANY_WAITERS,
@@ -820,10 +924,12 @@ impl Orchestration {
             }
             slot.waiters += 1;
             // 취소된 대기의 늦은 응답은 오류여야 한다 — 그래야 잠정 커서를 올리지 못한다.
-            (after.unwrap_or(slot.run.seq), slot.run.state, slot.cursor.cancel_gen, slot.run.board_seq)
+            // base만 넘겨도 이전 응답 이후 대기 직전까지 들어온 사건을 즉시 처리한다.
+            let seen = after.or_else(|| base.as_deref().and_then(|id| super::delta::sequence(slot, id)));
+            (seen.unwrap_or(slot.run.seq), slot.run.state, slot.cursor.cancel_gen, slot.run.board_seq)
         };
         let result = loop {
-            let Some(slot) = g.runs.get(run_id) else {
+            let Some(slot) = g.runs.get_mut(run_id) else {
                 break Err(not_found_run());
             };
             if slot.run.gen != gen {
@@ -831,6 +937,15 @@ impl Orchestration {
                     reason::STALE_GENERATION,
                     "the run moved to a new coordinator generation while waiting",
                 ));
+            }
+            // 다른 대기·재조회·중단이 기준을 바꾸면 후속 대기가 그 새 기준을 덮어쓰지 않는다.
+            if write.is_some() {
+                if slot.cursor.cancel_gen != cancel_gen {
+                    break Err(OrchError::new(reason::WAIT_CANCELLED, "wait cancelled"));
+                }
+                if slot.waiters > 1 || base.as_deref().and_then(|id| super::delta::sequence(slot, id)).is_none() {
+                    break Err(OrchError::new("snapshot-unavailable", "use get_run to resync"));
+                }
             }
             let r = &slot.run;
             // 검토자는 attemptIds 로 이름을 댈 때만 ready · reported 에 든다(작업자를 기다리는 조정자가 검토자 판정에 깨지 않게).
@@ -855,12 +970,17 @@ impl Orchestration {
                             }))
                 }),
                 // 검증 확인 대기도 통합 중이다.
-                "settled" => !r.tasks.iter().any(|t| {
+                "settled" | "settled_idle" => !r.tasks.iter().any(|t| {
                     t.state == TaskState::Integrating && task_ids.as_ref().is_none_or(|ids| ids.contains(&t.id))
-                }),
+                }) && (until == "settled" || !super::review::reviewer_busy(r)),
                 "reviewed" => !r.tasks.iter().any(|t| {
                     t.review.active.is_some() && task_ids.as_ref().is_none_or(|ids| ids.contains(&t.id))
                 }),
+                // 검토자는 Run 전체에 한 자리다. taskIds · attemptIds로 다른 검토자를 제외할 수 없다.
+                "reviewer_idle" => !super::review::reviewer_busy(r),
+                // afterSeq가 앞서 있어도 실제로 받은 보기 이후의 사건을 전부 검사한다.
+                "quiet" => !base.as_deref().and_then(|id| super::delta::sequence(slot, id))
+                    .is_some_and(|seq| startup_only(r, seq)),
                 _ => r.seq > after,
             };
             let state_changed = r.state != start_state || !matches!(r.state, RunState::Running | RunState::Paused);
@@ -872,15 +992,41 @@ impl Orchestration {
                     "this wait was cancelled (the person interrupted, the coordinator was released or its process ended) — do not wait again in this turn",
                 ));
             }
-            if satisfied || state_changed || waited >= deadline {
-                break Ok(json!({
-                    "run": view(slot, self.now(), false),
+            let attention = if let Some(result) = write {
+                needs_attention(slot, &until, None) || write_needs_attention(r, result)
+            } else {
+                !satisfied && !state_changed && matches!(until.as_str(), "quiet" | "settled_idle")
+                    && needs_attention(slot, &until, task_ids.as_deref())
+            };
+            let timed_out = !satisfied && !state_changed && !attention && waited >= deadline;
+            if satisfied || state_changed || attention || timed_out {
+                let mut out = json!({
                     "latestSeq": r.seq,
                     "satisfied": satisfied,
                     "stateChanged": state_changed,
-                    "timedOut": !satisfied && !state_changed,
+                    "timedOut": timed_out,
                     "waitedSeconds": waited.as_secs(),
-                }));
+                });
+                if attention {
+                    out["needsAttention"] = json!(true);
+                }
+                if let Some(base) = base.as_deref().filter(|_| slot.cursor.cancel_gen == cancel_gen) {
+                    // quiet은 위에서 최신 기준과 기동 사건만 있음을 확인했다. 그 밖의 특정 조건은 깨움이 보장하지 않는다.
+                    if timed_out
+                        && task_ids.is_none() && attempt_ids.is_none()
+                        && (until == "quiet" || (until == "any" && after == r.seq && super::delta::sequence(slot, base) == Some(after)))
+                        && super::wake::can_yield(slot, self.now())
+                    {
+                        out["canYield"] = json!(true);
+                    }
+                    super::delta::wait(slot, self.now(), base, fields, &mut out);
+                } else {
+                    if slot.cursor.cancel_gen == cancel_gen {
+                        slot.snapshot = None;
+                    }
+                    out["run"] = view(slot, self.now(), false);
+                }
+                break Ok(out);
             }
             g = self
                 .changed

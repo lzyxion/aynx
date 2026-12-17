@@ -35,6 +35,7 @@
     pauseBand,
     persistBand,
     runActions,
+    runUsage,
     tempRoleKey,
     tempWhyKey,
     trackRows,
@@ -61,6 +62,7 @@
   import SegTabs from "./SegTabs.svelte";
   import TrackRow from "./TrackRow.svelte";
   import SwarmRosterStrip from "./SwarmRosterStrip.svelte";
+  import SwarmUsage from "./SwarmUsage.svelte";
   import CleanupPanel from "../board/CleanupPanel.svelte";
   import ReconcilePanel from "../board/ReconcilePanel.svelte";
 
@@ -77,6 +79,7 @@
   let approvalId = $state<string | null>(null);
   let picked = $state<{ taskId: string; attemptId?: string } | null>(null);
   let permOpen = $state(false);
+  let usageOpen = $state(false);
   let mergeOpen = $state(false);
   let recOpen = $state(false);
   let rec = $state<ReconcilePreview | null>(null);
@@ -91,6 +94,7 @@
       approvalId = null;
       picked = null;
       permOpen = false;
+      usageOpen = false;
       mergeOpen = false;
       recOpen = false;
     });
@@ -462,10 +466,19 @@
               <span data-orch-bar-reviews>{t("orch.bar.reviews", { n: reviews - detail.remaining.reviews, max: reviews })}</span>
             {/if}
             <span data-swarm-wakes>{t("orch.board.wakes", { n: detail.boardWorkerWakes ?? 0 })}</span>
+            {@const usage = runUsage(detail.modelUsage, t)}
+            {#if usage || Object.keys(detail.toolUsage ?? {}).length}
+              <button type="button" class="ichip" data-swarm-usage aria-expanded={usageOpen}
+                title={usage?.title ?? t("orch.usage.mcp")} onclick={() => (usageOpen = !usageOpen)}>
+                {usage?.label ?? t("orch.usage.mcp")}
+                <UiIcon name={usageOpen ? "chevron-up" : "chevron-down"} size={13} />
+              </button>
+            {/if}
             {#if mentions > 0}<span class="pending" data-swarm-pending>{t("orch.board.pending", { n: mentions })}</span>{/if}
           {/if}
         </div>
 
+        {#if usageOpen && detail.state !== "orphaned"}<SwarmUsage {detail} />{/if}
         <SwarmRosterStrip {detail} profiles={profiles.list} activity={loader.activity}
           onpick={(a) => openTrack(a.taskId, a.id)} onmention={mention} />
 

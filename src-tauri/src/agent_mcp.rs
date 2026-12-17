@@ -3,7 +3,7 @@
 //! 사용자 ~/.claude.json · ~/.codex/config.toml 은 쓰지 않는다 — Claude 는 앱 데이터 루트의 JSON 파일, Codex 는 -c TOML 값으로 다음 실행에만 싣는다.
 //! 세션 서버는 [ai]의 켬/끔·대상 선택에 따라 같은 실행 설정에 더한다. 외부 목록에서 현재·옛 이름은 거절한다.
 //! 토큰은 Claude 실행 설정 파일에만 쓰고 Codex 인자에는 토큰 환경변수 이름만 싣는다.
-//! 로컬 autorun 관문과 로컬 셸 타일의 장식 파일(`crate::agent_tile`)에서만 부른다. SSH 는 여기를 지나지 않고(원격 AI 터미널은 설정 판정 [`sessions_pref_on`] 만 빌린다 — `ssh::open::remote_mcp_agents`), WSL 은 파일 · 인자 모두 싣지 않는다.
+//! 로컬 타일과 스웜은 프로젝트 범위 판정을 공유한다. 원격 AI 터미널은 설정 판정 [`sessions_pref_on`] 만 빌린다(`ssh::open::remote_mcp_agents`). WSL 은 파일 · 인자 모두 싣지 않는다.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -392,6 +392,24 @@ fn is_worker_config(name: &str) -> bool {
     crate::orchestration::is_attempt_id(id)
 }
 
+// 작업 지시·커밋·보고 도구는 첫 요청부터 보여야 한다. 다른 서버의 로딩 설정은 그대로 둔다.
+fn worker_config(server: &SessionsServer, extra: &serde_json::Map<String, Value>) -> Option<String> {
+    let config = claude_config(&[], Some(server))?;
+    if extra.is_empty() {
+        return Some(config);
+    }
+    let mut v: Value = serde_json::from_str(&config).ok()?;
+    let map = v.get_mut("mcpServers")?.as_object_mut()?;
+    let name = crate::instance::mcp_name(server.dev);
+    map.get_mut(name)?["alwaysLoad"] = json!(true);
+    for (key, entry) in extra {
+        if key != name {
+            map.insert(key.clone(), entry.clone());
+        }
+    }
+    Some(v.to_string())
+}
+
 /// 세션 서버가 작업자 · 검토자 Claude 턴의 실행 설정 파일을 쓴다 — 그 턴의 작업자 토큰 + `extra`(사용자 범위 MCP · 앨범이 고른 외부 MCP —
 /// 이미 합친 것, `orchestration::claude_user::merge_mcp`). `--strict-mcp-config` 와 짝이라 이 파일 밖의 MCP 는 뜨지 않는다. 이름이 겹치면 Aynx 가 이긴다.
 /// 파일은 턴 자원이다 — 쓰기 전에 그 턴의 열쇠(`claim`)가 쥔다고 적고, 서버가 그 턴의 트리 종료를 확인한 뒤 놓는다.
@@ -408,19 +426,7 @@ pub(crate) fn write_worker_config(
     }
     let stream = claim_key;
     let server = SessionsServer::running(true, port, token, crate::instance::DEV)?;
-    let config = claude_config(&[], Some(&server))?;
-    let config = if extra.is_empty() {
-        config
-    } else {
-        let mut v: Value = serde_json::from_str(&config).ok()?;
-        let map = v.get_mut("mcpServers")?.as_object_mut()?;
-        for (name, entry) in extra {
-            if !map.contains_key(name) {
-                map.insert(name.clone(), entry.clone());
-            }
-        }
-        v.to_string()
-    };
+    let config = worker_config(&server, extra)?;
     let dir = crate::instance::data_root()?.join("agent-mcp");
     std::fs::create_dir_all(&dir).ok()?;
     let name = format!("orch-{attempt_id}-t{turn}.json");
@@ -739,18 +745,28 @@ pub(crate) fn side_chat_servers(cwd: Option<&str>) -> Vec<McpServer> {
     side_chat_selected(&all, project.as_deref())
 }
 
-/// 오케스트레이션 작업자 — 앨범이 이름으로 고른 서버만(켠 것 · 프로젝트 덮기 반영). 대상 칩은 보지 않는다(앨범을 고른 사람이 정했다). 블로킹.
+// 앨범 권한 칸과 실제 작업자 모두 프로젝트 덮기를 먼저 적용한다. 꺼진 프로젝트 항목도 전역 항목을 가린다.
+fn worker_servers(cwd: Option<&str>) -> Vec<McpServer> {
+    let all = crate::settings::agent_mcp_prefs().mcp_servers;
+    let project = if all.iter().any(|s| s.project_id.is_some()) { project_for_cwd(cwd) } else { None };
+    enabled_for_workers(&all, project.as_deref())
+}
+
+fn enabled_for_workers(servers: &[McpServer], project: Option<&str>) -> Vec<McpServer> {
+    servers_for_project(servers, project).into_iter().filter(|s| s.enabled).collect()
+}
+
+/// 스웜 권한 편집 때만 읽는다. 브로커를 준비하거나 비밀 참조 · 실행 설정을 화면에 보내지 않는다.
+pub(crate) fn worker_server_names(repo: &str) -> Vec<String> {
+    worker_servers(Some(repo)).into_iter().map(|s| s.name).collect()
+}
+
+/// 오케스트레이션 작업자 — 앨범이 이름으로 고른 서버만. 대상 칩은 보지 않는다(앨범을 고른 사람이 정했다). 블로킹.
 pub(crate) fn named_servers(names: &[String], cwd: Option<&str>) -> Vec<McpServer> {
     if names.is_empty() {
         return Vec::new();
     }
-    let all = crate::settings::agent_mcp_prefs().mcp_servers;
-    let project = if all.iter().any(|s| s.project_id.is_some()) { project_for_cwd(cwd) } else { None };
-    named_of(&all, names, project.as_deref())
-}
-
-pub(crate) fn named_of(servers: &[McpServer], names: &[String], project: Option<&str>) -> Vec<McpServer> {
-    servers_for_project(servers, project).into_iter().filter(|s| s.enabled && names.contains(&s.name)).collect()
+    worker_servers(cwd).into_iter().filter(|s| names.contains(&s.name)).collect()
 }
 
 /// 채팅 타일 — AI 타일과 같은 고르기(프로젝트 덮기 → 켬 · 대상 칩). 사이드 채팅 칩(`side_chat`)은 보지 않는다.

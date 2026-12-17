@@ -1,6 +1,65 @@
 import type { Key } from "$lib/i18n/keys";
+import { formatTokens } from "$lib/agent-usage";
 import { formatDuration, keyText, type Tr } from "./text";
-import type { RunDetail, RunPersistView, RunState, RunSummary, TaskState, TaskView } from "./types";
+import type { RunDetail, RunPersistView, RunRoleUsage, RunState, RunSummary, TaskState, TaskView } from "./types";
+
+// 캐시 쓰기는 이번에 처리한 신규 입력의 일부다. 합계에는 한 번만 더한다.
+function tokenParts({ counts: n, measured }: RunRoleUsage) {
+  if (!measured) return { newInput: null, total: null };
+  const newInput = n.input + n.cacheWrite;
+  return { newInput, total: newInput + n.cacheRead + n.output };
+}
+
+function sumRoles(usage: RunDetail["modelUsage"]): RunRoleUsage {
+  const counts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let turns = 0, measured = 0;
+  for (const row of Object.values(usage ?? {})) {
+    turns += row.turns;
+    measured += row.measured;
+    counts.input += row.counts.input;
+    counts.output += row.counts.output;
+    counts.cacheRead += row.counts.cacheRead;
+    counts.cacheWrite += row.counts.cacheWrite;
+  }
+  return { counts, turns, measured };
+}
+
+export function usageBreakdown(detail: RunDetail) {
+  const models = [];
+  const coordinator = detail.modelUsage?.coordinator;
+  if (coordinator?.turns) {
+    models.push({ attempt: null, usage: coordinator, ...tokenParts(coordinator) });
+  }
+  for (const attempt of detail.attempts ?? []) {
+    const usage = detail.attemptUsage?.[attempt.id];
+    if (usage?.turns) models.push({ attempt, usage, ...tokenParts(usage) });
+  }
+  const tools = Object.entries(detail.toolUsage ?? {}).sort(([, a], [, b]) => b.bytes - a.bytes || b.calls - a.calls);
+  const usage = sumRoles(detail.modelUsage);
+  return { models, tools, summary: usage.turns ? { usage, ...tokenParts(usage) } : null };
+}
+
+export function runUsage(usage: RunDetail["modelUsage"], tr: Tr) {
+  if (!usage) return null;
+  const sum = sumRoles(usage);
+  const { turns, measured, counts: { input, cacheRead, cacheWrite, output } } = sum;
+  if (!turns) return null;
+  const { newInput, total } = tokenParts(sum);
+  const byRole = (row: RunRoleUsage) => {
+    const n = tokenParts(row).total;
+    return n == null ? "—" : formatTokens(n);
+  };
+  return {
+    label: tr("orch.usage.total", { n: total == null ? "—" : formatTokens(total) }),
+    title: [
+      tr("orch.usage.coverage", { measured, turns }),
+      tr("orch.usage.roles", {
+        coordinator: byRole(usage.coordinator), worker: byRole(usage.worker), reviewer: byRole(usage.reviewer),
+      }),
+      ...(newInput == null ? [] : [tr("orch.usage.counts", { newInput, input, output, cacheRead, cacheWrite })]),
+    ].join("\n"),
+  };
+}
 
 export function blockedCount(r: Pick<RunSummary, "blocked">): number {
   const v = r.blocked;

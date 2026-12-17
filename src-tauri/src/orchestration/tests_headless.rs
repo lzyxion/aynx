@@ -810,6 +810,85 @@ fn agy_workspace_base_is_the_run_start_commit() {
     assert_eq!(job.start_commit.as_deref(), Some(start.as_str()));
 }
 
+#[test]
+fn quiet_wait_batches_writer_startup_but_never_skips_other_events() {
+    let (h, run, c) = harness("quiet", vec![]);
+    let first = call(&h.o, &c, "get_run", json!({"progress":true})).unwrap();
+    let task = h.task(&c, "t");
+    h.spawn_ok(&c, "s", &task, WRITER);
+    {
+        let mut g = h.o.lock();
+        let slot = g.runs.get_mut(&run).unwrap();
+        slot.wake.cap = Some(slot.run.album.as_ref().unwrap().wake_max);
+    }
+    let wait = |base: &Value| call(&h.o, &c, "wait_run", json!({
+        "base": base["snapshot"], "until":"quiet", "timeoutSeconds":1, "fields":true
+    })).unwrap();
+    let q = wait(&first);
+    assert_eq!(q["timedOut"], true, "{q}");
+    assert_eq!(q["canYield"], true);
+    assert_eq!(q["changes"]["rows"]["tasks"]["0"]["id"], task);
+    assert!(q["changes"]["rows"]["attempts"]["0"]["lastTurn"].is_object());
+    assert!(call(&h.o, &c, "wait_run", json!({"until":"quiet"})).is_err());
+    {
+        let mut g = h.o.lock();
+        g.runs.get_mut(&run).unwrap().run.bump(h.o.now(), Actor::Human, "board_posted", None, "note");
+    }
+    let event = wait(&q);
+    assert_eq!(event["satisfied"], true);
+    assert!(event.get("canYield").is_none());
+    let stale = wait(&q);
+    assert!(stale["run"].is_object());
+    assert!(stale.get("canYield").is_none());
+    {
+        let mut g = h.o.lock();
+        let r = &mut g.runs.get_mut(&run).unwrap().run;
+        r.bump(h.o.now(), Actor::Server, "worker_failed", None, "failed");
+        r.log.clear();
+    }
+    let lost = wait(&stale);
+    assert_eq!(lost["satisfied"], true);
+    assert!(lost.get("canYield").is_none());
+}
+
+#[test]
+fn compact_wait_only_suggests_yield_for_quiet_workers_with_wakes_available() {
+    let (h, run, c) = harness("yield", vec![]);
+    let task = h.task(&c, "t");
+    h.spawn_ok(&c, "s", &task, WRITER);
+    let first = call(&h.o, &c, "get_run", json!({"compact":true})).unwrap();
+    {
+        let mut g = h.o.lock();
+        let slot = g.runs.get_mut(&run).unwrap();
+        let cap = slot.run.album.as_ref().unwrap().wake_max;
+        let ready = |s: &Slot| super::wake::can_yield(s, h.o.now());
+        assert!(!ready(slot));
+        slot.wake.cap = Some(cap);
+        slot.wake.segment = cap;
+        assert!(!ready(slot));
+        slot.wake.segment = 0;
+        slot.wake.failed = true;
+        assert!(!ready(slot));
+        slot.wake.failed = false;
+        slot.run.album.as_mut().unwrap().wake_max = 0;
+        slot.wake.cap = Some(0);
+        assert!(!ready(slot));
+        slot.run.album.as_mut().unwrap().wake_max = cap;
+        slot.wake.cap = Some(cap);
+        assert!(ready(slot));
+    }
+    let wait = |base: &Value, until: &str| call(&h.o, &c, "wait_run",
+        json!({"base":base["snapshot"],"until":until,"timeoutSeconds":1})).unwrap();
+    let quiet = wait(&first, "any");
+    assert_eq!(quiet["timedOut"], true);
+    assert_eq!(quiet["canYield"], true);
+    let board = wait(&quiet, "board");
+    assert!(board.get("canYield").is_none());
+    h.task(&c, "next");
+    assert!(wait(&board, "any").get("canYield").is_none());
+    assert!(!super::wake::can_yield(&h.o.lock().runs[&run], h.o.now()));
+}
+
 /// 서버 손이 시한 안에 결과를 못 알리면 `started{launching}`(예약은 섰다) — 뒤늦게 서지 못하면 Attempt 는 `idle` 로 돌아온다.
 #[test]
 fn turn_start_wait_is_bounded() {

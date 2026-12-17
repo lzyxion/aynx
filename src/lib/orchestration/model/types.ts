@@ -1,4 +1,5 @@
-/** 서버 JSON 모양(camelCase) — 타입만. 토큰 칸은 두지 않는다. */
+/** 서버 JSON 모양(camelCase) — 타입만. 인증 토큰 칸은 두지 않는다. */
+import type { Tokens } from "$lib/agent-usage";
 
 export type RunState = "running" | "paused" | "stopping" | "stopped" | "done" | "orphaned";
 export type TaskState = "todo" | "active" | "reported" | "accepted" | "rejected" | "cancelled" | "integrating" | "conflict";
@@ -494,7 +495,19 @@ export interface RunRemaining {
   executionSeconds: number;
 }
 
+export interface RunRoleUsage {
+  turns: number;
+  measured: number;
+  counts: Tokens;
+}
+
 export interface RunDetail {
+  /** 완료된 턴에서 CLI가 보고한 수치만. 세션 서버 메모리에만 있다. */
+  modelUsage?: Record<"coordinator" | "worker" | "reviewer", RunRoleUsage>;
+  /** 같은 워커를 이어서 실행하면 같은 시도에 합산한다. 역할 합계에 이미 포함된 값이다. */
+  attemptUsage?: Record<string, RunRoleUsage>;
+  /** 세션 서버 MCP 응답 텍스트의 UTF-8 바이트. 오류 응답도 포함한다. */
+  toolUsage?: Record<string, { calls: number; errors: number; bytes: number }>;
   worktreesLeft?: number;
   sharedWorktree?: { path: string; branch: string; baseCommit: string } | null;
   /** 지침 · 조정자 토큰은 포함하지 않는다 */
@@ -919,11 +932,9 @@ export interface ArchivedAlbum {
 /**
  * 토큰 · 본문 없음. seq 를 올리지 않는 사건이다 — `wait_run` 을 깨우지 않는다(서버가 Attempt 마다 2초에 한 번까지로 줄인다).
  */
-export interface RunProgress {
-  runId: string;
-  attemptId: string;
-  turn: number;
-}
+export type RunProgress =
+  | { runId: string; attemptId: string; turn: number }
+  | { runId: string; usage: true };
 
 export type ExecModeFields = Partial<Pick<AttemptView, "kind" | "turns" | "role" | "stream">>;
 

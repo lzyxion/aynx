@@ -8,6 +8,8 @@ import {
   needsHuman,
   noticeText,
   nowPlaying,
+  runUsage,
+  usageBreakdown,
   trackGlyph,
   trackRows,
   type AttemptView,
@@ -19,6 +21,52 @@ import {
 
 const tr = (key: Key, params?: Record<string, string | number>) => translate("ko", key, params);
 const NOW = 1_000_000;
+
+it("스웜 사용량은 캐시를 한 번만 더하고 미측정 턴을 0으로 표시하지 않는다", () => {
+  const empty = { turns: 0, measured: 0, counts: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+  const none = { coordinator: empty, worker: empty, reviewer: empty };
+  expect(runUsage(undefined, tr)).toBeNull();
+  expect(runUsage(none, tr)).toBeNull();
+  const partial = { ...none, reviewer: { ...empty, turns: 1 } };
+  expect(runUsage(partial, tr)?.label).toContain("—");
+  const result = runUsage({
+    ...partial, worker: { turns: 2, measured: 2, counts: { input: 100, output: 25, cacheRead: 40, cacheWrite: 6 } },
+  }, tr);
+  expect(result?.label).toContain("171");
+  expect(result?.title).toContain("신규 입력 106 (일반 100 + 캐시 쓰기 6) · 캐시 읽기 40 · 출력 25");
+  expect(result?.title).toContain("3턴 중 2턴");
+  expect(result?.title).toContain("검토자 —");
+});
+
+it("같은 이름의 재시도와 검토자를 별도로 집계하고 MCP 응답이 큰 순서로 보여 준다", () => {
+  const row = { turns: 2, measured: 1, counts: { input: 11, cacheRead: 5, cacheWrite: 1, output: 3 } };
+  const unknown = { turns: 1, measured: 0, counts: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } };
+  const detail = run([task("t")], [
+    att("a", "t"), att("b", "t"), att("c", "t", { role: "reviewer" }), att("d", "t"),
+  ]);
+  expect(usageBreakdown(detail)).toEqual({ models: [], tools: [], summary: null });
+  const { models, tools } = usageBreakdown({
+    ...detail, modelUsage: { coordinator: row, worker: row, reviewer: unknown },
+    attemptUsage: { a: row, b: unknown, c: { ...unknown, measured: 1 } },
+    toolUsage: { wait_run: { calls: 3, errors: 1, bytes: 100 }, get_run: { calls: 1, errors: 0, bytes: 200 } },
+  });
+  expect(models.map((m) => [m.attempt?.id, m.total])).toEqual([[undefined, 20], ["a", 20], ["b", null], ["c", 0]]);
+  expect(models.map((m) => m.newInput)).toEqual([12, 12, null, 0]);
+  expect(tools.map(([name]) => name)).toEqual(["get_run", "wait_run"]);
+});
+
+it("스웜 전체는 역할 합계만 사용하고 워커별 값과 캐시 쓰기를 다시 더하지 않는다", () => {
+  const coordinator = { turns: 2, measured: 2, counts: { input: 28, cacheRead: 300448, cacheWrite: 33572, output: 3553 } };
+  const worker = { turns: 1, measured: 1, counts: { input: 10, cacheRead: 115761, cacheWrite: 30268, output: 1419 } };
+  const reviewer = { turns: 1, measured: 1, counts: { input: 5151, cacheRead: 77647, cacheWrite: 0, output: 441 } };
+  const detail = run([task("t")], [att("a", "t")], {
+    modelUsage: { coordinator, worker, reviewer }, attemptUsage: { a: worker },
+  });
+  expect(usageBreakdown(detail).summary).toEqual({
+    newInput: 69029, total: 568298,
+    usage: { measured: 4, turns: 4, counts: { input: 5189, cacheRead: 493856, cacheWrite: 63840, output: 5413 } },
+  });
+});
 
 function task(id: string, state: TaskView["state"] = "active", extra: Partial<TaskView> = {}): TaskView {
   return { id, title: `T ${id}`, goal: "", dependsOn: [], version: 1, state, createdAt: 0, updatedAt: 0, ...extra };
