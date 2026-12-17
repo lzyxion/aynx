@@ -1424,7 +1424,8 @@ mod live {
         let get = || op("side_chat_room_get", json!({"roomId":"rm-old","window":"main"}));
         assert_eq!(get()["effectivePermMode"], "manual");
         op("side_chat_default_perm_set", json!({"mode":"auto"}));
-        let (name, event) = rx.try_recv().unwrap();
+        // 허브는 프로세스 전역이라 함께 도는 시험의 이벤트(`agent-signal` 등)가 먼저 올 수 있다.
+        let (name, event) = std::iter::from_fn(|| rx.try_recv().ok()).find(|(n, _)| n == side_chat_room::ROOM_EVENT).unwrap();
         assert_eq!(name, side_chat_room::ROOM_EVENT);
         assert_eq!(event["type"], "updated");
         assert_eq!(event["windows"], json!(["main"]));
@@ -1549,7 +1550,7 @@ cli = "claude"
         assert_eq!(std::fs::read(&copied).unwrap(), b"notes");
         assert!(blocks[1]["text"].as_str().unwrap().ends_with(&format!("Attached file: {}", side_chat::plain_path(&copied.canonicalize().unwrap()))));
         assert!(!turns[1].to_string().contains("note.txt") && turns[1]["message"]["content"].is_string());
-        let (event, payload) = rx.try_recv().unwrap();
+        let (event, payload) = std::iter::from_fn(|| rx.try_recv().ok()).find(|(n, _)| n == side_chat_room::ROOM_EVENT).unwrap();
         assert_eq!(event, side_chat_room::ROOM_EVENT);
         assert_eq!(payload["roomId"], id);
         assert_eq!(payload["windows"], json!(["main"]));
