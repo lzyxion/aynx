@@ -12,6 +12,20 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-19
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed for branching and turn usage in chat tiles.
+
+### What's new
+
+- **Branch from any answer**: **Branch from here** under an answer opens a new chat tile that continues from that point and keeps the original. Reopened conversations keep their own model and effort, and **Show older conversations** reaches further back.
+- **One port forwarding window**: clicking the **forward** chip opens a single window where you can open, stop and add forwards. It stays open after you add one.
+- **Pinned bottom dock**: tiles and side docks now end above a pinned dock instead of sitting under it. Favorites have no count limit, and **Edit favorites** (right-click or long-press) removes them with an undo.
+- **MCP connections**: choose which agents and side chats use each external MCP server with icons, and turn the Aynx session server on or off for AI tiles. Chat tiles also send less MCP text to the model.
+- **Turn details**: chat tiles show the last turn's input, cache and output tokens, and the total time of a turn when you hover over its answer.
+- **Side chat**: `@mentions` appear as chips, suggestions show avatars, and times appear only where there is a gap or a new day.
+- **Polish**: launcher dock rows group their setting marks into one pill and name the AI permission (**Read**, **Ask**, **Auto**, **YOLO**), and the terminal and chat switch moved to the tile's **⋯** menu.
+
 ## [0.1.22] - 2026-12-17
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed for file and image attachments in talk rooms and swarm coordinators.
