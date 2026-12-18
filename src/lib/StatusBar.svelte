@@ -221,6 +221,7 @@
   // 그린 칸 수가 0 이면 독이 뜨지 않는다 — 저장된 수가 아니라 그린 수로 가른다(가리키는 것이 사라진 칸은 그리지 않는다).
   let favoritesBusy = $state(false);
   let favoritesCount = $state(0);
+  let favoritesEditing = $state(false);
   let dockFavorites = $state<ReturnType<typeof DockFavorites> | null>(null);
   const FAVORITE_ICON_SIZE = 20;
   const pinned = $derived(dockPinned());
@@ -371,7 +372,7 @@
   감지가 메뉴 줄을 누르는 순간 독을 접는다).
   `data-chrome-toggle` — 독의 바깥 누르기 감지가 물러나는 표식이다. 없으면 `pointerdown` 에 닫히고 뒤따르는 `click` 에 다시 열린다.
 -->
-<FloatingStatusDock busy={favoritesBusy} {blocked} oncollapse={() => { dockFavorites?.closeMenu(); dockFavorites?.clearDrop(); }}
+<FloatingStatusDock busy={favoritesBusy} {blocked} oncollapse={() => { dockFavorites?.closeMenu(); dockFavorites?.clearDrop(); dockFavorites?.endEdit(); }}
   bottomInset={position !== "bottom" ? "0px" : barStyle === "panel"
     ? "calc(var(--sb-h) + var(--space-2))" : "var(--sb-h)"}>
   <div class="floating-menu glass-raised" role="group" aria-label={t("app.start.favorites.aria")}
@@ -381,11 +382,18 @@
       title={pinTip} aria-label={pinTip}
       onclick={() => setDockPinned(!pinned)}><UiIcon name="pin" size={18} /></button>
     <span class="fdock-sep" aria-hidden="true"></span>
-    <DockFavorites bind:this={dockFavorites} bind:busy={favoritesBusy} bind:count={favoritesCount} iconSize={FAVORITE_ICON_SIZE} />
+    <DockFavorites bind:this={dockFavorites} bind:busy={favoritesBusy} bind:count={favoritesCount} bind:editing={favoritesEditing}
+      iconSize={FAVORITE_ICON_SIZE} />
     {#if favoritesCount > 0}<span class="fdock-sep" aria-hidden="true"></span>{/if}
-    <button type="button" class="fdock-launcher" data-floating-launcher data-chrome-toggle
-      aria-expanded={isLauncherKind(dockOpen)} title={launcherTip} aria-label={launcherTip}
-      onclick={() => onlauncher?.()}><UiIcon name="layout" size={20} /></button>
+    <!-- 즐겨찾기 편집 중에는 런처 자리가 ✓(편집 끝내기)가 된다 -->
+    {#if favoritesEditing}
+      <button type="button" class="fdock-launcher" data-dock-fav-done title={t("app.statusbar.favorite.editDone")}
+        aria-label={t("app.statusbar.favorite.editDone")} onclick={() => (favoritesEditing = false)}><UiIcon name="check" size={22} /></button>
+    {:else}
+      <button type="button" class="fdock-launcher" data-floating-launcher data-chrome-toggle
+        aria-expanded={isLauncherKind(dockOpen)} title={launcherTip} aria-label={launcherTip}
+        onclick={() => onlauncher?.()}><UiIcon name="layout" size={20} /></button>
+    {/if}
   </div>
 </FloatingStatusDock>
 <div class="statusbar glass-band" class:vertical class:compact data-pos={inline ? "inline" : position} data-style={barStyle}
@@ -588,7 +596,7 @@
 <style>
   /* 판은 완전한 알약(999px) — 큰 면 16 규칙의 예외(사용자 결정) */
   .floating-menu {
-    position: relative; /* "가득 참" 글자(`DockFavorites`)가 판 위에 선다 */
+    position: relative;
     box-sizing: border-box;
     max-width: 100%;
     --sb-cell-w: 44px;

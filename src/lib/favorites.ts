@@ -8,9 +8,6 @@ import type { DbDockConn } from "$lib/db-dock";
  * 못 찾은 칸은 그릴 때 빠지기만 하고 저장소는 건드리지 않는다 — 잠시 주석 처리한 호스트가 돌아오면 칸도 살아난다.
  */
 
-/** 넘치면 더하지 않는다 — 가장 오래된 것을 밀어내면 사람이 고정해 둔 칸이 소리 없이 사라진다 */
-export const MAX_FAVORITES = 10;
-
 /** 호스트 · 프로젝트 · DB 연결 참조만 남긴다. 구형 layout 항목은 parseFavorites에서 제외한다. */
 export type Favorite =
   | { kind: "host"; alias: string }
@@ -41,7 +38,6 @@ export function withFavorite(
 ): readonly Favorite[] {
   if (!validFavorite(fav)) return list;
   if (hasFavorite(list, fav)) return list;
-  if (list.length >= MAX_FAVORITES) return list;
   const at = beforeKey === null ? -1 : list.findIndex((f) => favoriteKey(f) === beforeKey);
   if (at < 0) return [...list, fav];
   return [...list.slice(0, at), fav, ...list.slice(at)];
@@ -51,7 +47,6 @@ export interface AddFavoritesResult {
   list: readonly Favorite[];
   added: Favorite[];
   existing: Favorite[];
-  full: boolean;
 }
 
 export function withFavorites(
@@ -62,21 +57,16 @@ export function withFavorites(
   let next = list;
   const added: Favorite[] = [];
   const existing: Favorite[] = [];
-  let full = false;
   for (const fav of items) {
     if (!validFavorite(fav)) continue;
     if (hasFavorite(next, fav)) {
       existing.push(fav);
       continue;
     }
-    if (next.length >= MAX_FAVORITES) {
-      full = true;
-      break;
-    }
     next = withFavorite(next, fav, beforeKey);
     added.push(fav);
   }
-  return { list: next, added, existing, full };
+  return { list: next, added, existing };
 }
 
 /**
@@ -167,7 +157,6 @@ export function favoritesFrom(data: unknown): Favorite[] {
     if (seen.has(key)) continue; // 중복은 앞의 것이 이긴다 (순서가 곧 자리다)
     seen.add(key);
     out.push(fav);
-    if (out.length >= MAX_FAVORITES) break;
   }
   return out;
 }

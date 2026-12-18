@@ -20,6 +20,18 @@ export function dockPinned(): boolean {
   return pinned;
 }
 
+/** 독 판의 높이(px) — 마지막으로 잰 값. 모달 · 가림막으로 숨은 동안은 0 으로 재지므로 덮어쓰지 않는다 */
+let panelHeight = $state(0);
+
+export function noteDockHeight(px: number): void {
+  if (px > 0) panelHeight = px;
+}
+
+/** 고정한 독 때문에 타일 영역이 아래에서 비켜야 하는 판 높이(px). 숨은 동안에도 그대로 둔다 — 자리가 들락날락하면 터미널이 매번 다시 맞춰진다 */
+export function dockReserve(): number {
+  return pinned ? panelHeight : 0;
+}
+
 export function setDockPinned(on: boolean): void {
   pinned = on;
   try {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import { dockPinned } from "$lib/floating-dock-pin.svelte.js";
+  import { dockPinned, noteDockHeight } from "$lib/floating-dock-pin.svelte.js";
   import { inDockHover } from "$lib/floating-dock";
   import { favoriteDropKind } from "$lib/favorite-drop";
   import { favoritesEditable } from "$lib/favorites.svelte.js";
@@ -31,6 +31,9 @@
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
   /** 모달 · 가림막(`blocked`)은 고정보다 먼저다 */
   const pinned = $derived(dockPinned());
+  /** 고정 때 타일 영역이 비킬 높이(`dockReserve`)의 근거 */
+  let panelH = $state(0);
+  $effect(() => noteDockHeight(panelH));
 
   function clearTimer(): void {
     if (closeTimer !== null) clearTimeout(closeTimer);
@@ -154,7 +157,7 @@
   style:--floating-status-inset={bottomInset}
   role="toolbar" tabindex={blocked ? -1 : 0} aria-label={t("app.start.favorites.aria")}
   hidden={blocked} bind:this={root} onfocusin={focusIn} onfocusout={focusOut}>
-  <div class="floating-status-panel" class:expanded aria-hidden={!expanded} inert={!expanded} data-float bind:this={panel}>
+  <div class="floating-status-panel" class:expanded aria-hidden={!expanded} inert={!expanded} data-float bind:this={panel} bind:offsetHeight={panelH}>
     {@render children()}
   </div>
 </div>
@@ -162,13 +165,15 @@
 <style>
   .floating-status-dock {
     position: fixed;
-    inset-inline: 0;
+    /* 세로 상태줄(왼쪽 · 오른쪽)이면 그 기둥 폭을 비우고 남은 자리의 가운데에 선다 — 값은 `+page` 의 `.body` 가 준다 */
+    left: var(--dock-inset-left, 0px);
+    right: var(--dock-inset-right, 0px);
     bottom: var(--floating-status-inset);
     z-index: 101;
     width: fit-content;
     min-width: 180px;
     height: 16px;
-    max-width: calc(100vw - 24px);
+    max-width: calc(100vw - var(--dock-inset-left, 0px) - var(--dock-inset-right, 0px) - 24px);
     margin-inline: auto;
     display: flex;
     align-items: flex-end;

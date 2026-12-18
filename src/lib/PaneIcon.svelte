@@ -14,7 +14,6 @@
   import { paneAi, paneIdentity } from "$lib/app/titles.svelte.js";
   import { aiIconName } from "$lib/pane-icons";
   import { paneFavicon } from "$lib/app/web-favicons.svelte.js";
-  import { aiAvatarSrc } from "$lib/avatars.svelte.js";
 
   let {
     pane,
@@ -56,7 +55,9 @@
 
 {#if pairAi}
   <span class="pair" style:--d="{disc}px" aria-hidden="true" data-pane-icon-pair>
-    <span class="disc"><AiGlyph name={pairAi} size={aiAvatarSrc(pairAi) ? disc : size - 2} /></span>
+    <!-- 로고 · 아바타는 `size - 2` 로 동그라미(`size + 4`) 안에 둘레 3px 여백을 둔다(14 로 키운 안은 빡빡해 되돌림 — 12-18).
+         아바타로 동그라미를 채우면 앞의 것만 커 보인다 -->
+    <span class="disc"><AiGlyph name={pairAi} size={size - 2} /></span>
     <span class="disc"><HostIcon icon={hostIcon} size={size - 2} fallback="server" color={hostColor} /></span>
   </span>
 {:else if pane.kind === "ssh" || pane.kind === "sftp"}

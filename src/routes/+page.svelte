@@ -79,6 +79,7 @@
   import MobileBar from "$lib/mobile/MobileBar.svelte";
   import MobileKeys from "$lib/mobile/MobileKeys.svelte";
   import { fitThisDevice, handheld, mobileLayout, setFitThisDevice } from "$lib/app/mobile.svelte.js";
+  import { dockReserve } from "$lib/floating-dock-pin.svelte.js";
   import { pendingCount } from "$lib/app/pending-plans.svelte.js";
   import { agentBannerBadge } from "$lib/app/agent-banners.svelte.js";
   import AgentNotifyBanners from "$lib/AgentNotifyBanners.svelte";
@@ -568,8 +569,10 @@
   {#if barPos === "top" && mobileLayout()}{@render statusbar()}{/if}
 
   <!-- `data-slide-bleed` — 둥근 패널이면 탭 전환 슬라이드가 캔버스 거터에서 잘리지 않고 패널 뒤로 창 끝까지 지나간다(`PaneHost` 의 `.sliding`) -->
+  <!-- `--dock-reserve` — 하단 독을 고정하면 그 높이 + 틈만큼 타일 영역(`.tile-canvas`)과 사이드 독 · 채팅 독이 함께 위에서 끝난다 -->
   <div class="body" data-statusbar={barPos} data-statusbar-style={settings.statusBarStyle}
-    data-slide-bleed={settings.statusBarStyle === "panel" && !mobileLayout() ? "" : undefined}>
+    data-slide-bleed={settings.statusBarStyle === "panel" && !mobileLayout() ? "" : undefined}
+    style:--dock-reserve={!mobileLayout() && dockReserve() > 0 ? `calc(var(--gap) + ${dockReserve()}px)` : undefined}>
     {#if barPos === "left"}{@render statusbar()}{/if}
     <!-- 독 · 배너는 `.body` 안이어야 한다 — 이 상자가 곧 "타이틀바 아래" 기준이라 탭 바 높이를 숫자로 적지 않는다 -->
     <!-- 채팅 독은 런처 독보다 앞 — 같은 z-index 라 뒤에 오는 설정 모달 · 배경막이 이것을 덮는다 -->

@@ -15,6 +15,12 @@
   let popEl = $state<HTMLElement | null>(null);
   const MAX_W = 340;
 
+  const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
+  function popOut(_node: Element) {
+    return { duration: reduced() ? 0 : 90, css: (t: number) => `opacity: ${t}; scale: ${0.94 + 0.06 * t}` };
+  }
+
   const cur = $derived.by(() => {
     const c = openNote();
     const root = rootEl?.parentElement;
@@ -48,6 +54,8 @@
     );
     el.style.left = `${p.left}px`;
     el.style.top = `${p.top}px`;
+    // 툴팁(`Tooltip.svelte`)처럼 ⓘ 쪽에서 튀어나온다
+    el.style.transformOrigin = `${a.left + a.width / 2 - p.left}px ${p.above ? "calc(100% + 8px)" : "-8px"}`;
     el.style.visibility = "visible";
     el.scrollTop = 0;
     el.focus({ preventScroll: true });
@@ -112,14 +120,20 @@
     tabindex="-1"
     bind:this={popEl}
     onkeydown={onKeydown}
+    out:popOut
   >
     {@render cur.note()}
   </div>
 {/if}
 
 <style>
-  /* 비치지 않는 바탕이라 뒤의 설정 글자와 겹쳐 읽히지 않는다 */
+  /* 비치지 않는 바탕이라 뒤의 설정 글자와 겹쳐 읽히지 않는다.
+     툴팁과 같은 반전 바탕 — 노트 내용은 각 화면의 스타일이 `--fg-*` · `--warn` 으로 칠하므로 여기서 반전 기준으로 다시 정한다 */
   .note-pop {
+    --fg-1: var(--tip-fg);
+    --fg-2: color-mix(in srgb, var(--tip-fg) 82%, var(--tip-bg));
+    --fg-3: color-mix(in srgb, var(--tip-fg) 64%, var(--tip-bg));
+    --warn: var(--tip-warn);
     position: fixed;
     z-index: 111;
     box-sizing: border-box;
@@ -133,7 +147,7 @@
     word-break: keep-all;
     white-space: normal;
     text-align: left;
-    background: var(--surface-raised-solid);
+    background: var(--tip-bg);
     border: 1px solid transparent;
     border-radius: var(--radius-surface);
     box-shadow: var(--shadow-raised);
@@ -142,6 +156,24 @@
     left: 0;
     top: 0;
     visibility: hidden;
+    /* 툴팁과 같은 튀어나오기 — 삽입과 함께 시작하고, 자리를 잡아 보이게 하는 것은 같은 프레임의 그리기 전이다 */
+    animation: note-in 190ms cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+
+  @keyframes note-in {
+    from {
+      opacity: 0;
+      scale: 0.82;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note-pop {
+      animation: none;
+    }
   }
 
   .note-pop:focus {

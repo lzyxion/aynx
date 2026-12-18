@@ -368,6 +368,11 @@ export const app = {
   // ── 상태 표시줄 ──────────────────────────────────────────────────────────
   // 선두단 칸의 이름 — 표는 `status-items.ts` 에 있고 거기에는 키만 산다.
   "statusbar.favorite.remove": "제거",
+  "statusbar.favorite.edit": "즐겨찾기 편집",
+  "statusbar.favorite.editDone": "편집 끝내기",
+  "statusbar.favorite.removeOne": "{name} 빼기",
+  "statusbar.favorite.removed": "즐겨찾기에서 뺐습니다",
+  "statusbar.favorite.undo": "되돌리기",
   "statusbar.aria": "상태바",
   // 셸 목록 (독 실행 단추의 ▾ · docs/log/2026-09-25-plus-vs-shell-menu.md)
   "shellmenu.here": "이 탭에 열기",
@@ -520,7 +525,6 @@ export const app = {
   "dock.launcher.open": "독 열기",
   "dock.pin.on": "독 고정",
   "dock.pin.off": "독 고정 풀기",
-  "dock.favorites.full": "가득 참",
   "dock.alerts.sessions.running": "실행 {n}",
   "dock.alerts.sessions.waiting": "대기 {n}",
   "dock.alerts.sessions.aria": "세션 목록 열기 — 실행 {running} · 대기 {waiting}",
@@ -763,7 +767,6 @@ export const app = {
   "start.board.menu.placed": "놓임",
   "start.board.menu.reset": "레이아웃 리셋",
   "start.favorites.aria": "즐겨찾기",
-  "start.favorites.full": "즐겨찾기는 {max}개까지입니다.",
   "start.favorite.menu.aria": "{name} 메뉴",
   // 프로젝트 시작 화면 (docs/log/2026-09-26-project-start-screen.md)
   "projectStart.new": "새로 시작",

@@ -102,6 +102,8 @@
   /* 툴팁 말풍선 — 앱과 반대 밝기. 다크의 역할 값 그대로는 회색으로 읽혀 흰색 쪽으로 민다 */
   --tip-bg: color-mix(in srgb, var(--m3-inverse-surface) 35%, white);
   --tip-fg: var(--m3-surface);
+  /* 반전 바탕 위의 경고색 = 반대 테마의 `--warn` */
+  --tip-warn: #906816;
   --shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.55);
   --shadow-tile: 0 1px 2px rgba(0, 0, 0, 0.3), 0 3px 10px rgba(0, 0, 0, 0.18);
   /* ── 시작 화면 ──
@@ -247,6 +249,7 @@
   /* 스크림은 라이트에서도 어둡다 — 흰 스크림은 아무것도 가리지 않는다 */
   --bg-overlay: color-mix(in srgb, var(--m3-inverse-surface) 35%, transparent);
   --tip-bg: var(--m3-inverse-surface);
+  --tip-warn: #d9a441;
   --shadow-modal: 0 8px 32px rgba(20, 20, 24, 0.18);
   --shadow-tile: 0 1px 2px rgba(20, 20, 24, 0.07), 0 3px 10px rgba(20, 20, 24, 0.05);
   /* 머리줄 종류 칩 — 기본 팔레트의 라이트 값(짝 시험) */
@@ -688,6 +691,8 @@ body {
 .tile-canvas {
   position: absolute;
   inset: var(--gap);
+  /* 하단 독을 고정하면 그 높이만큼 위에서 끝난다(`+page` 의 `.body` 가 준다 — 사이드 독 · 채팅 독도 같은 값) */
+  bottom: calc(var(--gap) + var(--dock-reserve, 0px));
 }
 
 /* 테두리는 늘 1px 자리를 차지한다(색만 바뀐다) — 포커스가 옮길 때마다 터미널 크기가 흔들려 refit 이 돈다 */

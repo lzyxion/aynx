@@ -9,10 +9,11 @@
   import ProjectIcon from "$lib/ProjectIcon.svelte";
   import { hostActions } from "$lib/pane/host-actions";
   import { hostMeta, loadHosts, type HostEntry } from "$lib/hosts";
-  import { MAX_FAVORITES, favoriteKey, favoriteName, favoriteTitle, resolveFavorites } from "$lib/favorites";
+  import { favoriteKey, favoriteName, favoriteTitle, resolveFavorites } from "$lib/favorites";
+  import { toast } from "$lib/toast.svelte.js";
   import { favoriteDropKind, type FavoriteDropKind } from "$lib/favorite-drop";
   import { addDroppedFavorites } from "$lib/app/favorite-drop";
-  import { favorites, favoritesEditable, moveFavorite, removeFavorite } from "$lib/favorites.svelte.js";
+  import { addFavorites, favorites, favoritesEditable, moveFavorite, removeFavorite } from "$lib/favorites.svelte.js";
   import { openFavorite } from "$lib/app/open-favorite";
   import { projects } from "$lib/app/projects.svelte.js";
   import { workspaceDropBefore } from "$lib/workspaces/sidebar";
@@ -34,14 +35,18 @@
    * `dragover` 에서는 짐의 값을 못 읽어 중복은 놓는 순간에야 안다 — 그래서 끄는 동안에는 틈이 벌어진다.
    * 메뉴는 독 안에 뜬다 — 밖에 두면 독의 바깥 누르기 감지가 메뉴 줄을 누르는 순간 독을 접는다.
    * 원격 창은 메인 PC 목록을 보이고 열기만 한다(`editable`) — 더하기 · 빼기 · 순서 바꾸기의 입구를 막는다.
+   * 편집 모드(`editing`) — 칸마다 × 로 바로 뺀다. 들어가기는 우클릭 [즐겨찾기 편집] · 길게 누르기, 나오기는 독의 ✓(`StatusBar`) · Esc · 독 바깥 누르기.
    */
   let {
     busy = $bindable(false),
     count = $bindable(0),
+    editing = $bindable(false),
     iconSize = 20,
   }: {
     /** 참인 동안 독(`FloatingStatusDock`)이 접히지 않는다 */
     busy?: boolean;
+    /** 편집 모드 — 칸을 눌러도 열지 않고 × 가 뜬다 */
+    editing?: boolean;
     /** 미리보기 칸 포함 — 독이 구분선 수를 가른다 */
     count?: number;
     iconSize?: number;
@@ -116,6 +121,57 @@
   function removeFromMenu(): void {
     runOnMenu(() => favs.find((f) => f.key === menu?.key)?.fav, () => (menu = null), removeFavorite);
   }
+  function editFromMenu(): void {
+    runOnMenu(() => menu?.key, () => (menu = null), (key) => {
+      editing = true;
+      void tick().then(() => row?.querySelector<HTMLElement>(`[data-dock-fav-x="${CSS.escape(key)}"]`)?.focus());
+    });
+  }
+  export function endEdit(): void {
+    editing = false;
+  }
+
+  // ── 편집 모드 ──
+  /** × — 옆 칸이 미끄러져 메우고, 토스트의 [되돌리기]가 같은 자리에 되살린다 */
+  function removeWithUndo(key: string): void {
+    const at = favs.findIndex((f) => f.key === key);
+    const target = favs[at];
+    if (!target) return;
+    const before = favs[at + 1]?.key ?? null;
+    const fav = target.fav;
+    void flipRow(() => removeFavorite(fav));
+    toast.info(t("app.statusbar.favorite.removed"), {
+      sub: favoriteName(target),
+      tag: "dock-fav-removed",
+      action: { label: t("app.statusbar.favorite.undo"), id: "dock-fav-undo", run: () => void flipRow(() => addFavorites([fav], before)) },
+    });
+  }
+  $effect(() => {
+    if (!editing) return;
+    if (!editable || favs.length === 0) {
+      editing = false;
+      return;
+    }
+    const dock = row?.closest<HTMLElement>("[data-floating-status-dock]") ?? null;
+    // 토스트([되돌리기])를 누르는 것은 바깥 누르기가 아니다
+    const outside = (ev: PointerEvent) => {
+      const el = ev.target instanceof Element ? ev.target : null;
+      if (menu || !el || dock?.contains(el) || el.closest(".toasts")) return;
+      editing = false;
+    };
+    const escape = (ev: KeyboardEvent) => {
+      if (ev.code !== "Escape" || menu || drag) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      editing = false;
+    };
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("keydown", escape, true);
+    };
+  });
 
   // ── 끌어서 순서 바꾸기 ── (더하기 끌기의 틈 `gap` 과는 따로다)
   /** `ox`·`oy` = 칸 안에서 잡은 자리 — 잔상이 그 점을 커서에 붙여 따라온다 */
@@ -144,7 +200,7 @@
 
   /** 키 = 그 칸 앞 · `null` = 맨 뒤 · `undefined` = 틈 없음 */
   let gap = $state<string | null | undefined>(undefined);
-  let addDrag = $state<{ kind: FavoriteDropKind; full: boolean } | null>(null);
+  let addDrag = $state<{ kind: FavoriteDropKind } | null>(null);
   /** 참이면 틈이 움직임 없이 닫힌다 — 미리보기와 진짜 칸이 겹쳐 폭이 튀지 않게 */
   let settle = false;
   const movingFav = $derived(drag?.moved ? favs.find((f) => f.key === drag?.key) ?? null : null);
@@ -201,14 +257,8 @@
     ev.preventDefault();
     ev.stopPropagation();
     menu = null;
-    if (favorites().length >= MAX_FAVORITES) {
-      dt.dropEffect = "none";
-      addDrag = { kind, full: true };
-      gap = undefined;
-      return;
-    }
     dt.dropEffect = "copy";
-    addDrag = { kind, full: false };
+    addDrag = { kind };
     gap = gapAt(ev.clientX);
   }
 
@@ -252,11 +302,11 @@
   });
 
   $effect(() => {
-    busy = menu !== null || drag !== null;
+    busy = menu !== null || drag !== null || editing;
   });
 
   function press(key: string): void {
-    if (drag || performance.now() - dragEndedAt < 250) return;
+    if (editing || drag || performance.now() - dragEndedAt < 250) return;
     const fav = favs.find((f) => f.key === key);
     if (fav) openFavorite(fav, onconnect);
   }
@@ -264,7 +314,14 @@
   $effect(() => {
     const el = row;
     if (!el) return;
+    // 길게 누르기 = 편집 모드 — 움직이면(끌기) · 떼면 취소된다
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    const unhold = () => {
+      if (holdTimer !== null) clearTimeout(holdTimer);
+      holdTimer = null;
+    };
     const finish = () => {
+      unhold();
       const d = drag;
       if (d?.moved) dragEndedAt = performance.now();
       drag = null;
@@ -298,12 +355,19 @@
         key: cell.dataset.dockFav!, pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY, moved: false,
         px: ev.clientX, py: ev.clientY, ox: ev.clientX - r.left, oy: ev.clientY - r.top,
       };
+      if (!editing) holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (!drag || drag.moved) return;
+        finish();
+        editing = true;
+      }, 500);
     };
     const move = (ev: PointerEvent) => {
       const d = drag;
       if (!d || ev.pointerId !== d.pointerId) return;
       if (!d.moved && Math.max(Math.abs(ev.clientX - d.x), Math.abs(ev.clientY - d.y)) < 5) return;
       const first = !d.moved;
+      unhold();
       if (first && ev.isTrusted) el.setPointerCapture(ev.pointerId);
       d.moved = true;
       d.px = ev.clientX;
@@ -350,6 +414,41 @@
       window.removeEventListener("keydown", escape, true);
       finish();
       order = null;
+    };
+  });
+
+  // ── 넘칠 때 ── 독이 좁아 다 못 보이면 숨은 쪽 끝을 흐리게 하고, 세로 휠을 가로 넘김으로 바꾼다(스크롤바는 숨김)
+  let fadeL = $state(false);
+  let fadeR = $state(false);
+  function syncFade(): void {
+    const el = row;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    fadeL = el.scrollLeft > 1;
+    fadeR = el.scrollLeft < max - 1;
+  }
+  $effect(() => {
+    const el = row;
+    if (!el) return;
+    // 칸이 늘고 줄어도 줄 상자 크기는 그대로일 수 있다(최대 폭에 닿은 뒤) — 칸 수가 바뀌면 다시 잰다
+    void shown.length;
+    void gap;
+    void tick().then(syncFade);
+    const ro = new ResizeObserver(syncFade);
+    ro.observe(el);
+    const wheel = (ev: WheelEvent) => {
+      if (ev.ctrlKey || el.scrollWidth <= el.clientWidth) return;
+      const d = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+      if (d === 0) return;
+      ev.preventDefault();
+      el.scrollLeft += ev.deltaMode === WheelEvent.DOM_DELTA_LINE ? d * 32 : d;
+    };
+    el.addEventListener("scroll", syncFade, { passive: true });
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", syncFade);
+      el.removeEventListener("wheel", wheel);
     };
   });
 
@@ -410,20 +509,16 @@
   </span>
 {/if}
 
-{#if addDrag?.full}
-  <span class="dock-full-hint" role="status" data-dock-fav-full>{t("app.dock.favorites.full")}</span>
-{/if}
-
 {#if favs.length > 0 || gap !== undefined}
-  <div class="dock-favs" class:grabbing={drag?.moved} role="group" aria-label={t("app.start.favorites.aria")} data-dock-favorites bind:this={row}>
-    {#each shown as fav (fav.key)}
+  <div class="dock-favs" class:grabbing={drag?.moved} class:fade-l={fadeL} class:fade-r={fadeR} role="group" aria-label={t("app.start.favorites.aria")} data-dock-favorites bind:this={row}>
+    {#each shown as fav, i (fav.key)}
       {@const title = favoriteTitle(fav, t)}
       {#if gap === fav.key}{@render preview(fav.key)}{/if}
+      <!-- × 는 칸 단추 안에 둘 수 없다(단추 안 단추) — 칸과 × 를 한 자리로 묶는다 -->
+      <span class="dock-fav-slot" class:lifted={drag?.key === fav.key && drag.moved} data-flip-id={fav.key} style:--i={i}>
       <button
         type="button"
         class="dock-fav"
-        class:lifted={drag?.key === fav.key && drag.moved}
-        data-flip-id={fav.key}
         class:flash-new={flash?.kind === "new" && flash.keys.includes(fav.key)}
         class:flash-dup={flash?.kind === "dup" && flash.keys.includes(fav.key)}
         class:menued={menu?.key === fav.key}
@@ -448,6 +543,12 @@
         </span>
         {#if isOpen(fav)}<span class="fav-open" data-dock-fav-open aria-hidden="true"></span>{/if}
       </button>
+      {#if editing}
+        {@const label = t("app.statusbar.favorite.removeOne", { name: favoriteName(fav) })}
+        <button type="button" class="fav-x" data-dock-fav-x={fav.key} title={label} aria-label={label}
+          onclick={() => removeWithUndo(fav.key)}><UiIcon name="close" size={12} /></button>
+      {/if}
+      </span>
     {/each}
     {#if gap === null}{@render preview("")}{/if}
   </div>
@@ -460,6 +561,10 @@
     aria-label={target ? t("app.start.favorite.menu.aria", { name: favoriteName(target) }) : t("app.start.favorites.aria")}
     bind:this={menuEl} style:left={menu.x + "px"} style:top={menu.y + "px"}
     onkeydown={(ev) => { if (ev.code === "Escape") { ev.preventDefault(); closeMenu(true); } ev.stopPropagation(); }}>
+    {#if !editing}
+      <button type="button" class="menu-row" role="menuitem" data-dock-fav-edit
+        onclick={editFromMenu}>{t("app.statusbar.favorite.edit")}</button>
+    {/if}
     <button type="button" class="menu-row danger" role="menuitem" data-dock-fav-remove
       onclick={removeFromMenu}>{t("app.statusbar.favorite.remove")}</button>
   </div>
@@ -482,6 +587,23 @@
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
+    --fade-l: 0px;
+    --fade-r: 0px;
+  }
+  /* 숨은 칸이 있는 쪽 끝만 흐린다 — 다 들어가면 마스크를 걸지 않는다 */
+  .dock-favs.fade-l {
+    --fade-l: 28px;
+  }
+  .dock-favs.fade-r {
+    --fade-r: 28px;
+  }
+  .dock-favs:is(.fade-l, .fade-r) {
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+  }
+  .dock-fav-slot {
+    position: relative;
+    flex: 0 0 auto;
+    display: grid;
   }
   .dock-fav {
     position: relative;
@@ -542,8 +664,46 @@
     border-color: var(--focus-ring);
   }
   /* 자리(폭)는 남긴다 — 그 빈자리가 곧 놓일 자리다 */
-  .dock-fav.lifted {
+  .dock-fav-slot.lifted {
     visibility: hidden;
+  }
+  /* 줄은 세로로 넘친 것을 자른다 — × 는 포커스 링 여백(`--fav-ring-out`) 안에 들어와야 보인다. 들어올 때 툴팁처럼 톡 튀어나온다 */
+  .fav-x {
+    position: absolute;
+    top: -2px;
+    left: -2px;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    color: var(--surface-raised-solid);
+    background: var(--fg-2);
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    animation: fav-x-in 220ms cubic-bezier(0.34, 1.45, 0.64, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 25ms);
+  }
+  .fav-x:hover {
+    color: var(--surface-raised-solid);
+    background: var(--err);
+  }
+  .fav-x:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+  @keyframes fav-x-in {
+    from {
+      scale: 0;
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fav-x {
+      animation: none;
+    }
   }
   .dock-fav.flash-new .fav-face::after {
     border-color: var(--accent);
@@ -583,20 +743,6 @@
   }
   .dock-fav-preview .fav-face::after {
     display: none;
-  }
-  .dock-full-hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(100% + 6px);
-    transform: translateX(-50%);
-    padding: 2px 10px;
-    border-radius: 999px;
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-    background: var(--glass-float, var(--surface-raised-solid));
-    box-shadow: var(--shadow-raised);
-    white-space: nowrap;
-    pointer-events: none;
   }
   .fav-menu-backdrop {
     position: fixed;

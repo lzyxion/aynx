@@ -319,7 +319,8 @@
     --chat-dock-w: min(var(--chat-dock-px, 380px), calc(100% - 2 * var(--gap)));
     position: absolute;
     top: var(--gap);
-    bottom: calc(var(--gap) + var(--dock-inset-bottom, 0px));
+    /* `--dock-reserve` = 고정한 하단 독 자리(`+page` 의 `.body`) — 타일 영역과 같은 선에서 끝난다 */
+    bottom: calc(var(--gap) + var(--dock-inset-bottom, 0px) + var(--dock-reserve, 0px));
     left: calc(var(--gap) + var(--dock-inset-left, 0px));
     z-index: 100;
     box-sizing: border-box;

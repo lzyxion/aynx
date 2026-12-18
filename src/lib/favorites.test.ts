@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_FAVORITES,
   favoriteKey,
   favoriteName,
   favoriteTitle,
@@ -61,13 +60,11 @@ describe("withFavorite", () => {
     expect(withFavorite(list, { kind: "host", alias: "a" })).toBe(list);
   });
 
-  it("열 칸이 차면 더하지 않는다 — 오래된 것을 밀어내지 않는다", () => {
-    const full: Favorite[] = Array.from({ length: MAX_FAVORITES }, (_, i) => ({
-      kind: "host" as const,
-      alias: `h${i}`,
-    }));
-    expect(withFavorite(full, { kind: "host", alias: "new" })).toBe(full);
-    expect(full).toHaveLength(MAX_FAVORITES);
+  it("개수 상한이 없다 — 많아도 맨 뒤에 더한다", () => {
+    const many: Favorite[] = Array.from({ length: 30 }, (_, i) => ({ kind: "host" as const, alias: `h${i}` }));
+    const next = withFavorite(many, { kind: "host", alias: "new" });
+    expect(next).toHaveLength(31);
+    expect(favoriteKey(next[30])).toBe("host:new");
   });
 
   it("빈 별칭·빈 id 는 가리키는 것이 없어 받지 않는다", () => {
@@ -94,7 +91,6 @@ describe("withFavorites", () => {
     expect(r.list.map(favoriteKey)).toEqual(["host:a", "host:x", "host:y", "host:b"]);
     expect(r.added.map(favoriteKey)).toEqual(["host:x", "host:y"]);
     expect(r.existing).toEqual([]);
-    expect(r.full).toBe(false);
   });
 
   it("이미 있는 칸은 조용히 넘기고 따로 알려 준다 — 더한 것이 없으면 같은 배열", () => {
@@ -104,12 +100,11 @@ describe("withFavorites", () => {
     expect(r.added).toEqual([]);
   });
 
-  it("열 칸이 차면 거기서 멈추고 full 을 세운다", () => {
-    const nine: Favorite[] = Array.from({ length: MAX_FAVORITES - 1 }, (_, i) => ({ kind: "host" as const, alias: `h${i}` }));
-    const r = withFavorites(nine, [{ kind: "host", alias: "x" }, { kind: "host", alias: "y" }, { kind: "host", alias: "z" }]);
-    expect(r.list).toHaveLength(MAX_FAVORITES);
-    expect(r.added.map(favoriteKey)).toEqual(["host:x"]);
-    expect(r.full).toBe(true);
+  it("많아도 짐을 전부 더한다", () => {
+    const many: Favorite[] = Array.from({ length: 20 }, (_, i) => ({ kind: "host" as const, alias: `h${i}` }));
+    const r = withFavorites(many, [{ kind: "host", alias: "x" }, { kind: "host", alias: "y" }, { kind: "host", alias: "z" }]);
+    expect(r.list).toHaveLength(23);
+    expect(r.added.map(favoriteKey)).toEqual(["host:x", "host:y", "host:z"]);
   });
 });
 
@@ -203,11 +198,11 @@ describe("parseFavorites", () => {
     ]);
   });
 
-  it("열 칸에서 끊는다", () => {
+  it("개수로 끊지 않는다", () => {
     const raw = JSON.stringify(
       Array.from({ length: 20 }, (_, i) => ({ kind: "host", alias: `h${i}` })),
     );
-    expect(parseFavorites(raw)).toHaveLength(MAX_FAVORITES);
+    expect(parseFavorites(raw)).toHaveLength(20);
   });
 
   it("빈 값·깨진 JSON·배열이 아닌 것은 빈 목록 (절대 throw 하지 않는다)", () => {

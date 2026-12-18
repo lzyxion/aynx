@@ -344,6 +344,11 @@ export const app: Record<keyof typeof koApp, string> = {
 
   // ── Status bar ────────────────────────────────────────────────────────────
   "statusbar.favorite.remove": "Remove",
+  "statusbar.favorite.edit": "Edit favorites",
+  "statusbar.favorite.editDone": "Done editing",
+  "statusbar.favorite.removeOne": "Remove {name}",
+  "statusbar.favorite.removed": "Removed from favorites",
+  "statusbar.favorite.undo": "Undo",
   "statusbar.aria": "Status bar",
   "shellmenu.here": "Open in this tab",
   "shellmenu.default": "default",
@@ -483,7 +488,6 @@ export const app: Record<keyof typeof koApp, string> = {
   "dock.launcher.open": "Open dock",
   "dock.pin.on": "Pin dock",
   "dock.pin.off": "Unpin dock",
-  "dock.favorites.full": "Full",
   "dock.alerts.sessions.running": "{n} running",
   "dock.alerts.sessions.waiting": "{n} waiting",
   "dock.alerts.sessions.aria": "Open the session list — {running} running · {waiting} waiting",
@@ -708,7 +712,6 @@ export const app: Record<keyof typeof koApp, string> = {
   "start.board.menu.placed": "Placed",
   "start.board.menu.reset": "Reset layout",
   "start.favorites.aria": "Favorites",
-  "start.favorites.full": "Favorites hold up to {max} items.",
   "start.favorite.menu.aria": "{name} menu",
   // Project start screen
   "projectStart.new": "Start new",

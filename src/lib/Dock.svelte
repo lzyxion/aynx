@@ -563,7 +563,8 @@
   .dock {
     position: absolute;
     top: var(--gap);
-    bottom: calc(var(--gap) + var(--dock-inset-bottom, 0px));
+    /* `--dock-reserve` = 고정한 하단 독 자리(`+page` 의 `.body`) — 타일 영역과 같은 선에서 끝난다 */
+    bottom: calc(var(--gap) + var(--dock-inset-bottom, 0px) + var(--dock-reserve, 0px));
     /* `--dock-inset-left` 는 `+page` 의 `.body` 가 왼쪽 상태바 기둥 폭으로 채운다 */
     left: calc(var(--gap) + var(--dock-inset-left, 0px));
     z-index: 100;
