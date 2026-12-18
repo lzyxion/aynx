@@ -386,6 +386,17 @@ describe("대화 id — 턴이 선 뒤에만 · 메인 PC 창만", () => {
     expect(noteChatTileConversation).toHaveBeenCalledWith(tg2.paneId, "claude", NEW);
   });
 
+  it("[여기서 분기] 타일 — 다시 세울 때 기준점(`at`)을 함께 싣는다", async () => {
+    const AT = "aaaaaaa1-0000-4000-8000-000000000001";
+    server();
+    gone = true;
+    snapExtra = { status: "stopped", conversationId: null, forkFrom: CONV, forkAt: AT, cwd: "C:/wt-b" };
+    const tg = target({ forkFrom: CONV, forkAt: AT, cwd: "C:/wt-b" });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBe(1));
+    expect(calls("chat_tile_open")[0].mode).toEqual({ kind: "fork", from: CONV, cwd: "C:/wt-b", at: AT });
+  });
+
   it("원격 창은 연결 표 · 명세를 고치지 않는다", async () => {
     state.remote = true;
     server();

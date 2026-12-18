@@ -132,6 +132,7 @@ export const TILE_ALBUM_FAILURES = [
   "agy-producer-unsupported",
   "agy-untested-version",
   "agy-fork-unsupported",
+  "branch-pending",
 ] as const;
 export type TileAlbumFailure = (typeof TILE_ALBUM_FAILURES)[number];
 

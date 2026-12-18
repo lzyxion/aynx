@@ -733,7 +733,7 @@ export const settings = {
   "keybinding.ai-panel": "AI 타일 열기",
   "keybinding.open-console": "세션 목록",
   "keybinding.open-plans": "작업안",
-  "keybinding.folder-conversations": "이 폴더의 지난 대화",
+  "keybinding.folder-conversations": "지난 대화",
   "keybinding.open-file": "파일 열기…",
   "keybinding.switch-profile": "테마 프로필 전환",
   "keybinding.toggle-sync": "동시 입력 토글",
@@ -1538,7 +1538,7 @@ export const settings = {
   "ai.args.preview": "실행될 명령:",
   "ai.args.invalid": "적용되지 않습니다 — {reason}",
   "ai.args.danger": "권한 확인을 건너뛰는 옵션입니다 — Aynx 가 띄우는 모든 {agent} 에 적용됩니다",
-  "ai.args.note": "Aynx 가 띄우는 에이전트(AI 타일 · 셸 메뉴 · 프로젝트 시작 화면 · 재개 · 새 대화로 계속)에만 붙습니다 — 셸에 직접 친 명령은 친 그대로입니다. 공백으로 나누고 따옴표로 묶습니다. 셸 문법(; & | < > ` $)과 변수는 쓰지 않으며, 각 인자는 타일의 셸에 맞게 다시 인용됩니다. 채팅 모양 AI 타일에는 붙지 않습니다 — 권한은 타일의 모드 칩에서 고릅니다.",
+  "ai.args.note": "Aynx 가 띄우는 에이전트(AI 타일 · 셸 메뉴 · 프로젝트 시작 화면 · 재개 · 분기)에만 붙습니다 — 셸에 직접 친 명령은 친 그대로입니다. 공백으로 나누고 따옴표로 묶습니다. 셸 문법(; & | < > ` $)과 변수는 쓰지 않으며, 각 인자는 타일의 셸에 맞게 다시 인용됩니다. 채팅 모양 AI 타일에는 붙지 않습니다 — 권한은 타일의 모드 칩에서 고릅니다.",
   // ── 자동 승인 ──────────────────────────────────────────
   // 늘 보이는 위험 경고 한 줄 — `middle` 과 `middle2` 사이에 `<code>&&</code>` 가 들어간다.
   // 파이프(|) 허용

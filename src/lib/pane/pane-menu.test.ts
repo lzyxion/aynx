@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   asksSideChat,
   docPathShown,
+  hideUnavailable,
   isGroup,
   menuItemsFor,
   rowId,
@@ -88,7 +89,7 @@ describe("menuItemsFor — 종류별 항목 표", () => {
   it("SSH 타일은 일곱 줄 — 접힌 묶음 셋(분할 · 분리 · 서버 · 출력)을 포함해서", () => {
     expect(actionsOf("ssh")).toEqual([
       "split",
-      "convo",
+      "folder-conversations",
       "server",
       "output",
       "ai-permission",
@@ -100,7 +101,7 @@ describe("menuItemsFor — 종류별 항목 표", () => {
   it("로컬 셸에는 '서버' 묶음이 없다 (거기 든 셋이 전부 SSH 세션에 거는 것이다)", () => {
     expect(actionsOf("local")).toEqual([
       "split",
-      "convo",
+      "folder-conversations",
       "output",
       "toggle-sync",
       "close",
@@ -311,14 +312,14 @@ describe("menuItemsFor — 구분선", () => {
     const marks = menuItemsFor("ssh", off, ko)
       .filter((i) => i.separator)
       .map(rowId);
-    expect(marks).toEqual(["convo", "server", "output", "ai-permission", "close"]);
+    expect(marks).toEqual(["folder-conversations", "server", "output", "ai-permission", "close"]);
   });
 
   it("이 폴더의 지난 대화 — 터미널 · 채팅 타일에만 · 단축키 글자는 부르는 쪽이 넘긴 그대로", () => {
     for (const kind of ["localfs", "sftp", "start", "doc"] as const) {
       expect(itemOf(kind, "folder-conversations"), kind).toBeUndefined();
     }
-    expect(itemOf("local", "folder-conversations")?.label).toBe("이 폴더의 지난 대화");
+    expect(itemOf("local", "folder-conversations")?.label).toBe("지난 대화");
     expect(itemOf("local", "folder-conversations")?.icon).toBe("conversations");
     expect(itemOf("local", "folder-conversations")?.hint).toBeUndefined();
     expect(itemOf("local", "folder-conversations", { ...off, folderConvoHint: "Ctrl+Shift+Y" })?.hint).toBe(
@@ -328,42 +329,36 @@ describe("menuItemsFor — 구분선", () => {
     expect(itemOf("local", "folder-conversations", { ...off, folderConvoHint: "" })?.hint).toBeUndefined();
   });
 
-  it("채팅 타일도 '대화 ▸ 이 폴더의 지난 대화' — 터미널 타일과 같은 이름 · 아이콘 · 단축키 글자 · 원격 창 · 폰에서도", () => {
+  it("채팅 타일도 '이 폴더의 지난 대화' — 터미널 타일과 같은 이름 · 아이콘 · 단축키 글자 · 원격 창 · 폰에서도", () => {
     const hint = { ...off, folderConvoHint: "Ctrl+Shift+Y" };
-    for (const ctx of [hint, { ...hint, remoteWindow: true }, { ...hint, solo: true, phone: { flip: "hidden" as const } }]) {
-      expect(flyoutOf("chat", "convo", ctx)).toEqual(["folder-conversations"]);
+    for (const ctx of [hint, { ...hint, remoteWindow: true }, { ...hint, solo: true, phone: {}, flip: "hidden" as const }]) {
       expect(itemOf("chat", "folder-conversations", ctx)).toEqual(itemOf("local", "folder-conversations", ctx));
     }
     // 스웜으로 맡기기는 로컬 터미널 타일의 것 — 채팅 타일에는 오지 않는다
-    expect(flyoutOf("chat", "convo", { ...hint, albumHandoff: true })).toEqual(["folder-conversations"]);
-    const g = menuItemsFor("chat", hint, ko).find((r) => rowId(r) === "convo") as PaneMenuGroup;
-    expect([g.label, g.icon, g.separator]).toEqual(["대화", "conversations", true]);
+    expect(actionsOf("chat", { ...hint, albumHandoff: true })).not.toContain("album-handoff");
   });
 
-  it("'대화 ▸' — 지난 대화 하나뿐이어도 묶는다(일반 터미널 · 원격 타일) · 자리는 선을 인 한 줄 · 안의 지난 대화는 단축키 글자 유지", () => {
+  it("지난 대화는 묶지 않고 ⋯ 에 바로 선다 — 분할 다음 · 선을 인 한 줄 · 단축키 글자 유지", () => {
     const hint = { ...off, folderConvoHint: "Ctrl+Shift+Y" };
     for (const [kind, ctx] of [
       ["local", hint],
       ["ssh", hint],
+      ["chat", hint],
       ["local", { ...hint, albumHandoff: true }],
     ] as const) {
       const rows = menuItemsFor(kind, ctx, ko);
-      expect(rows.map(rowId), kind).not.toContain("folder-conversations");
-      const at = rows.findIndex((r) => rowId(r) === "convo");
+      expect(rows.filter(isGroup).map((g) => g.flyout as string), kind).not.toContain("convo");
+      const at = rows.findIndex((r) => rowId(r) === "folder-conversations");
       expect(at, kind).toBe(1);
-      const g = rows[at] as PaneMenuGroup;
-      expect([g.label, g.icon, g.separator, g.title, g.disabled]).toEqual(["대화", "conversations", true, ko("pane.menu.convo.title"), undefined]);
-      expect(g.children[0]).toMatchObject({ action: "folder-conversations", hint: "Ctrl+Shift+Y" });
+      expect(rows[at], kind).toMatchObject({ action: "folder-conversations", separator: true, hint: "Ctrl+Shift+Y" });
     }
-    expect(flyoutOf("local", "convo", hint)).toEqual(["folder-conversations"]);
-    expect(flyoutOf("ssh", "convo", { ...hint, albumHandoff: true })).toEqual(["folder-conversations"]);
-    expect(flyoutOf("local", "convo", { ...hint, albumHandoff: true })).toEqual([
-      "folder-conversations",
-      "album-handoff",
-    ]);
-    // 세션이 없는 타일(채팅 타일 말고)에는 묶음째 없다
-    for (const kind of ["localfs", "sftp", "doc", "query"] as const) expect(actionsOf(kind, hint), kind).not.toContain("convo");
-    expect(menuItemsFor("local", off, en).filter(isGroup).find((x) => x.flyout === "convo")?.label).toBe("Conversations");
+    // 스웜으로 맡기기는 그 바로 아래 · 선 없이 같은 묶음
+    const rows = menuItemsFor("local", { ...hint, albumHandoff: true }, ko);
+    expect(rows.slice(1, 3).map(rowId)).toEqual(["folder-conversations", "album-handoff"]);
+    expect(rows[2].separator).toBeUndefined();
+    expect(actionsOf("ssh", { ...hint, albumHandoff: true })).not.toContain("album-handoff");
+    // 세션이 없는 타일(채팅 타일 말고)에는 없다
+    for (const kind of ["localfs", "sftp", "doc", "query"] as const) expect(actionsOf(kind, hint), kind).not.toContain("folder-conversations");
   });
 
   it("닫기는 늘 선을 인다 — 분리가 있든 없든", () => {
@@ -457,7 +452,8 @@ describe("terminalMenuItems — 묶음 넷", () => {
       "select-all",
       "clear-screen",
       "output",
-      "convo",
+      "folder-conversations",
+      "server",
       "ai-permission",
       "toggle-sync",
       "close",
@@ -477,15 +473,10 @@ describe("terminalMenuItems — 묶음 넷", () => {
     expect(termActions("local", { ...bare, solo: true })[0]).toBe("paste");
   });
 
-  /**
-   * **"서버 ▸" 는 ⋯ 전용이다** (2026-09-17). 우클릭은 화면 위에서 시작한 몸짓이라 그 자리에서
-   * 하고 싶은 일이 먼저 와야 하는데, 포워딩·원격 파일은 타일이 아니라 저쪽 기계에 건다.
-   */
-  it("우클릭 메뉴에는 '서버' 묶음이 서지 않는다", () => {
-    expect(termActions("ssh")).not.toContain("server");
-    expect(termActions("ssh", { ...bare, screenOnly: true })).not.toContain("server");
-    // 헤더 ⋯ 에는 그대로 있다 — 두 메뉴가 갈리는 유일한 자리가 여기다.
-    expect(actionsOf("ssh")).toContain("server");
+  /** 같은 대상엔 같은 명령 — "서버 ▸" 도 우클릭에 선다(2026-12-18 · 예전엔 ⋯ 전용이었다) */
+  it("우클릭 메뉴에도 '서버' 묶음이 선다", () => {
+    expect(termActions("ssh")).toContain("server");
+    expect(termActions("local")).not.toContain("server");
   });
 
   it("선택이 있을 때만 '복사' 가 편집 묶음 맨 앞에 붙는다", () => {
@@ -547,9 +538,9 @@ describe("terminalMenuItems — 묶음 넷", () => {
     expect(termActions("chat", { ...web, link: null })).toEqual(termActions("chat", { ...web, link: null, linkOnly: false }));
   });
 
-  it("아래 절반은 헤더 ⋯ 의 목록 **그대로**다 ('분할' · '출력' 은 위로, '서버' 는 아예 빠진다)", () => {
+  it("아래 절반은 헤더 ⋯ 의 목록 **그대로**다 ('분할' · '출력' 은 위로)", () => {
     for (const kind of ["ssh", "local"] as const) {
-      const moved = ["split", "output", "server"];
+      const moved = ["split", "output"];
       const header = actionsOf(kind).filter((a) => !moved.includes(a));
       expect(termActions(kind).slice(-header.length)).toEqual(header);
     }
@@ -604,13 +595,13 @@ describe("terminalMenuItems — 구분선", () => {
 
   it("분할 아래 편집 묶음부터 묶음마다 선 하나", () => {
     // 분할 · 분리 / 편집 셋 / 출력 / 지난 대화 / 공유·동시 입력 / 닫기. 헤더 ⋯ 의 경계가 그대로 살아 있다.
-    expect(seps(bare)).toEqual(["paste", "output", "convo", "ai-permission", "close"]);
+    expect(seps(bare)).toEqual(["paste", "output", "folder-conversations", "server", "ai-permission", "close"]);
   });
 
   it("우클릭한 자리의 묶음(고른 글자의 사이드 채팅 · 이 블록 · 출력)은 첫 줄만 선을 인다", () => {
     const block: TermMenuCtx = { ...onRow, askBlock: { fromRow: true }, sideChat: true };
-    expect(seps(block)).toEqual(["paste", "block", "convo", "ai-permission", "close"]);
-    expect(seps({ ...block, hasSelection: true })).toEqual(["copy", "ask-side-chat", "convo", "ai-permission", "close"]);
+    expect(seps(block)).toEqual(["paste", "block", "folder-conversations", "server", "ai-permission", "close"]);
+    expect(seps({ ...block, hasSelection: true })).toEqual(["copy", "ask-side-chat", "folder-conversations", "server", "ai-permission", "close"]);
   });
 
   it("링크가 있으면 링크와 그 아래 첫 항목이 각각 선을 인다", () => {
@@ -619,12 +610,44 @@ describe("terminalMenuItems — 구분선", () => {
   });
 
   it("빠져나간 묶음이 이고 있던 경계는 **다음 줄이 물려받는다**", () => {
-    // 헤더 메뉴에서는 그 선을 `server`·`output` 이 이고 있었다 — 둘 다 이 목록에서 빠지면
-    // 뒤따르는 지난 대화가 경계를 이어 인다 (안 그러면 출력 묶음에 그대로 붙는다).
+    // 헤더 메뉴에서 `output` 이 이던 선은 위로 끌어올린 뒤에도 다음 묶음(권한)이 잇는다.
     const items = terminalMenuItems("ssh", bare, ko);
-    const at = items.findIndex((i) => rowId(i) === "convo");
+    const at = items.findIndex((i) => rowId(i) === "folder-conversations");
     expect(rowId(items[at - 1])).toBe("output");
     expect(items[at].separator).toBe(true);
+    const perm = items.findIndex((i) => rowId(i) === "ai-permission");
+    expect(items[perm].separator).toBe(true);
+  });
+});
+
+describe("hideUnavailable — 우클릭은 쓸 수 없는 줄을 숨긴다", () => {
+  const item = (action: PaneMenuAction, extra: Partial<Omit<PaneMenuItem, "icon">> = {}): PaneMenuItem => ({ action, label: action, icon: null, ...extra });
+
+  it("흐린 줄을 빼고 그 줄이 인 선은 다음 줄이 잇는다 · 첫 줄은 선이 없다", () => {
+    const rows = hideUnavailable([
+      item("flip", { disabled: true }),
+      item("folder-conversations", { separator: true }),
+      item("toggle-sync", { separator: true, disabled: true }),
+      item("close"),
+    ]);
+    expect(rows.map(rowId)).toEqual(["folder-conversations", "close"]);
+    expect(rows[0].separator).toBeUndefined();
+    expect(rows[1].separator).toBe(true);
+  });
+
+  it("묶음은 안을 거르고 다 흐리면 묶음째 뺀다", () => {
+    const ssh = menuItemsFor("ssh", off, ko);
+    expect(flatten(ssh).find((i) => i.action === "copy-output")?.disabled).toBe(true);
+    const hidden = hideUnavailable(ssh);
+    expect(flatten(hidden).some((i) => i.disabled === true)).toBe(false);
+    expect(flatten(hidden).map((i) => i.action)).not.toContain("copy-output");
+    expect(hidden.map(rowId)).toContain("split");
+  });
+
+  it("⋯ 와 같은 목록에서 빠지는 것은 흐린 줄뿐이다", () => {
+    const rows = menuItemsFor("chat", { ...off, flip: "missing" }, ko);
+    const visible = flatten(rows).filter((i) => i.disabled !== true).map((i) => i.action);
+    expect(flatten(hideUnavailable(rows)).map((i) => i.action)).toEqual(visible);
   });
 });
 
@@ -814,12 +837,9 @@ describe("menuItemsFor — tmux 세션…", () => {
     expect(item?.disabled).toBeUndefined();
   });
 
-  it("터미널 우클릭 메뉴에는 없다 — '서버' 묶음째 빠진 자리다 (2026-09-17)", () => {
+  it("터미널 우클릭 메뉴에도 '서버' 묶음 안에 선다 (2026-12-18 · ⋯ 와 같은 명령)", () => {
     const ctx: TermMenuCtx = { ...tmuxCtx, link: null, hasSelection: false, snippet: null };
-    expect(flatten(terminalMenuItems("ssh", ctx, ko)).map((i) => i.action)).not.toContain(
-      "tmux-sessions",
-    );
-    // 머리줄의 tmux 칩과 ⋯ › 서버 둘이 남는다 (주 입구는 칩이다).
+    expect(flatten(terminalMenuItems("ssh", ctx, ko)).map((i) => i.action)).toContain("tmux-sessions");
     expect(flyoutOf("ssh", "server", tmuxCtx)).toContain("tmux-sessions");
   });
 });
@@ -945,10 +965,20 @@ describe("menuItemsFor — 폰의 머리줄 줄들(`phone` · 10-20)", () => {
     expect(actionsOf("local")[0]).toBe("split");
   });
 
+  it("데스크톱 ⋯ 에도 터미널 ⇄ 채팅 전환 줄 — 분할 · 분리 바로 아래 · 단축키 힌트 · 셸 타일(hidden)은 없음", () => {
+    const rows = menuItemsFor("local", { ...off, flip: "ok", flipHint: "Ctrl+Shift+J" }, ko);
+    expect(rows.slice(0, 2).map(rowId)).toEqual(["split", "flip"]);
+    const flip = rows[1] as PaneMenuItem;
+    expect([flip.label, flip.hint, flip.disabled, flip.separator]).toEqual([ko("pane.switch.toChat"), "Ctrl+Shift+J", undefined, true]);
+    expect(actionsOf("local", { ...off, flip: "hidden" })).not.toContain("flip");
+    const busy = menuItemsFor("chat", { ...off, flip: "busy" }, ko).find((r) => rowId(r) === "flip") as PaneMenuItem;
+    expect([busy.label, busy.disabled, !!busy.title]).toEqual([ko("pane.flip.toTerm"), true, true]);
+  });
+
   // `phone` 은 폰 배치(`solo`)에서만 넘어온다 — 그래서 "분할 · 분리 ▸" 와 함께 서지 않는다
   it("AI 타일 넘기기 · 폴더(로컬) · 브랜치가 맨 위에 서고 다음 줄이 선을 인다(조정자 타일의 Run 줄은 2단계 단계 6 에서 걷었다)", () => {
-    const rows = menuItemsFor("local", { ...off, solo: true, phone: { flip: "ok" } }, ko);
-    expect(rows.slice(0, 4).map(rowId)).toEqual(["flip", "files", "branches", "convo"]);
+    const rows = menuItemsFor("local", { ...off, solo: true, phone: {}, flip: "ok" }, ko);
+    expect(rows.slice(0, 4).map(rowId)).toEqual(["flip", "files", "branches", "folder-conversations"]);
     const flip = rows[0] as PaneMenuItem;
     expect(flip.label).toBe(ko("pane.switch.toChat"));
     expect(flip.icon).toBe("conversations");
@@ -956,32 +986,32 @@ describe("menuItemsFor — 폰의 머리줄 줄들(`phone` · 10-20)", () => {
   });
 
   it("일하는 채팅 타일은 터미널 전환 줄에 막힌 까닭을 싣는다", () => {
-    const rows = menuItemsFor("chat", { ...off, solo: true, phone: { flip: "busy" } }, ko);
+    const rows = menuItemsFor("chat", { ...off, solo: true, phone: {}, flip: "busy" }, ko);
     expect(rows.slice(0, 3).map(rowId)).toEqual(["flip", "files", "branches"]);
     expect((rows[0] as PaneMenuItem).label).toBe(ko("pane.flip.toTerm"));
     expect(rows[0]).toMatchObject({ disabled: true, title: ko("pane.switch.busy") });
   });
 
   it("원격 SSH AI 타일은 채팅 전환 줄이 선다(폴더 줄은 없다)", () => {
-    const rows = menuItemsFor("ssh", { ...off, solo: true, phone: { flip: "ok" } }, ko);
+    const rows = menuItemsFor("ssh", { ...off, solo: true, phone: {}, flip: "ok" }, ko);
     expect(rows.slice(0, 2).map(rowId)).toEqual(["flip", "branches"]);
     expect(rows[0]).toMatchObject({ label: ko("pane.switch.toChat"), icon: "conversations" });
   });
 
   it("전환을 숨긴 채팅 타일도 폴더 · 브랜치 줄이 선다", () => {
-    const rows = menuItemsFor("chat", { ...off, solo: true, phone: { flip: "hidden" } }, ko);
-    expect(rows.slice(0, 3).map(rowId)).toEqual(["files", "branches", "convo"]);
+    const rows = menuItemsFor("chat", { ...off, solo: true, phone: {}, flip: "hidden" }, ko);
+    expect(rows.slice(0, 3).map(rowId)).toEqual(["files", "branches", "folder-conversations"]);
     expect((rows[2] as PaneMenuItem).separator).toBe(true);
   });
 
   it("터미널이 아닌 타일은 줄이 없어 맨 윗줄(닫기)에 선도 없다", () => {
-    const rows = menuItemsFor("localfs", { ...off, solo: true, phone: { flip: "hidden" } }, ko);
+    const rows = menuItemsFor("localfs", { ...off, solo: true, phone: {}, flip: "hidden" }, ko);
     expect(rowId(rows[0])).toBe("close");
     expect(rows[0].separator).toBeUndefined();
   });
 
   it("줄 그림이 생성 목록에 있다", () => {
-    const rows = menuItemsFor("local", { ...off, solo: true, phone: { flip: "busy" } }, ko);
+    const rows = menuItemsFor("local", { ...off, solo: true, phone: {}, flip: "busy" }, ko);
     for (const r of rows.slice(0, 4)) expect(UI_ICONS[(r as PaneMenuItem).icon as keyof typeof UI_ICONS]).toBeDefined();
   });
 });
@@ -1014,10 +1044,10 @@ describe("폰 배치(`solo` · 10-20) — '분할 · 분리 ▸'(분할 둘 · �
   });
 
   it("머리줄 줄 뒤 첫 줄이 선을 이고, 머리줄 줄이 없으면 맨 윗줄에 선이 없다", () => {
-    const rows = menuItemsFor("local", { ...off, solo: true, phone: { flip: "ok" } }, ko);
-    expect(rows.slice(0, 4).map(rowId)).toEqual(["flip", "files", "branches", "convo"]);
+    const rows = menuItemsFor("local", { ...off, solo: true, phone: {}, flip: "ok" }, ko);
+    expect(rows.slice(0, 4).map(rowId)).toEqual(["flip", "files", "branches", "folder-conversations"]);
     expect((rows[3] as PaneMenuItem).separator).toBe(true);
-    const bareRows = menuItemsFor("localfs", { ...off, solo: true, phone: { flip: "hidden" } }, ko);
+    const bareRows = menuItemsFor("localfs", { ...off, solo: true, phone: {}, flip: "hidden" }, ko);
     expect(bareRows.map(rowId)).toEqual(["close"]);
     expect(bareRows[0].separator).not.toBe(true);
   });
@@ -1158,8 +1188,9 @@ describe("오케스트레이션 탭(2026-10-29 — 노트 D11 · 0-3 Q1=B)", () 
   const ids = (rows: PaneMenuRow[]) => rows.map(rowId);
   it("탭 밖의 로컬 AI 타일에만 [스웜으로 맡기기](옛 [오케스트레이션으로 이어 가기]를 대체)", () => {
     const on = menuItemsFor("local", { ...off, albumHandoff: true }, ko);
-    // 지난 대화와 함께 '대화 ▸' 에 든다
-    expect(flyoutOf("local", "convo", { ...off, albumHandoff: true })).toEqual(["folder-conversations", "album-handoff"]);
+    // 지난 대화 바로 아래에 선다
+    const at = on.findIndex((r) => rowId(r) === "folder-conversations");
+    expect(rowId(on[at + 1])).toBe("album-handoff");
     const item = flatten(on).find((i) => i.action === "album-handoff") as PaneMenuItem;
     expect(item.label).toBe("스웜으로 맡기기");
     expect(flatten(menuItemsFor("local", { ...off, albumHandoff: true }, en)).find((i) => i.action === "album-handoff")?.label).toBe("Hand off to a swarm");

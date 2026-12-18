@@ -186,7 +186,7 @@ await sleep(650);
 await ev(`window.__feed(${ai.sid}, ${JSON.stringify(`${ESC}[?2004h╭─ Claude Code ─╮\r\n│ > │\r\n╰───────────────╯\r\n`)})`);
 await sleep(300);
 
-check("① shell tile has no toggle", await ev(`!!document.querySelector('[data-pane="${shell.id}"] [data-flip-toggle]')`), false);
+check("① no tile head has a switch toggle (it lives in the ⋯ menu)", await ev(`!!document.querySelector('[data-flip-toggle]')`), false);
 // ⑳ 머리줄 대화 제목 — 대화를 모르는 AI 타일 · 셸 타일은 맡긴 이름이 없다
 check("⑳ unknown conversation · shell tile → no lent title", [(await headName(ai.id)).lent, (await headName(ai.id)).text, (await headName(shell.id)).lent], [false, "Claude Code", false]);
 

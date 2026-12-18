@@ -83,11 +83,13 @@ fn commands_quote_every_path_and_stay_inside_sh_c() {
             path: "/r/it's here.jsonl".into(),
             head: 65536,
             tail: 100,
+            last: None,
         },
         FetchItem {
             path: "/r/b.jsonl".into(),
             head: 0,
             tail: 262144,
+            last: None,
         },
     ];
     let cmd = fetch_command("@@n", &items);
@@ -161,6 +163,7 @@ fn a_tail_starting_on_a_line_start_keeps_that_line() {
     let got = Fetched {
         head: Some(body[..it.head as usize].to_vec()),
         tail: Some(body[body.len() - it.tail as usize..].to_vec()),
+        last: None,
     };
     // 턴이 없으면(`turn_context` 를 잃으면) 대화가 아니라 `None`
     let (p, _) = parse_fetched(&f, got);
@@ -179,7 +182,7 @@ fn remote_list_still_needs_a_sampled_turn() {
         mtime_ms: 1,
         path: format!("/r/x/2026/11/30/rollout-a-{X1}.jsonl"),
     };
-    let (p, _) = parse_fetched(&f, Fetched { head: Some(body), tail: None });
+    let (p, _) = parse_fetched(&f, Fetched { head: Some(body), tail: None, last: None });
     assert!(p.is_none());
 }
 
@@ -258,6 +261,7 @@ fn a_cut_off_fetch_drops_the_last_partial_piece() {
         path: "/x".into(),
         head: 10,
         tail: 0,
+        last: None,
     };
     assert!(fetched_whole(&it, &got[&0]));
     assert!(!fetched_whole(&FetchItem { tail: 5, ..it }, &got[&0]));
@@ -283,6 +287,7 @@ fn remote_bytes_go_through_the_same_parser_as_local_files() {
         Fetched {
             head: Some(lines(&claude_lines("/srv/api"))),
             tail: None,
+            last: None,
         },
     );
     let p = p.expect("대화다");
@@ -316,6 +321,7 @@ fn codex_tail_gives_the_last_cumulative_tokens() {
         Fetched {
             head: Some(head),
             tail: Some(tail),
+            last: None,
         },
     );
     assert_eq!(p.expect("대화다").id, X1);
@@ -336,7 +342,8 @@ fn index_tail_drops_its_first_partial_line_only_when_cut() {
             &whole,
             Fetched {
                 head: None,
-                tail: Some(body.clone())
+                tail: Some(body.clone()),
+                last: None,
             }
         )
         .get(X1)
@@ -355,7 +362,8 @@ fn index_tail_drops_its_first_partial_line_only_when_cut() {
             &cut,
             Fetched {
                 head: None,
-                tail: Some(t)
+                tail: Some(t),
+                last: None,
             }
         )
         .len(),
@@ -394,6 +402,7 @@ fn parsed(id: &str, cwd: &str) -> Parsed {
         Fetched {
             head: Some(lines(&claude_lines(cwd))),
             tail: None,
+            last: None,
         },
     )
     .0
@@ -529,6 +538,7 @@ fn a_file_that_fits_in_the_head_is_counted_from_those_bytes_and_a_big_one_is_not
     let got = Fetched {
         head: Some(body.clone()),
         tail: None,
+        last: None,
     };
     let (u, limits) = usage_from_fetch(&f, &it, &got);
     let u = u.expect("머리 한 번에 다 왔다 — 센다");
@@ -546,6 +556,7 @@ fn a_file_that_fits_in_the_head_is_counted_from_those_bytes_and_a_big_one_is_not
         &Fetched {
             head: Some(body.clone()),
             tail: Some(body),
+            last: None,
         },
     );
     assert!(u.is_none());
@@ -564,6 +575,7 @@ fn a_file_that_fits_in_the_head_is_counted_from_those_bytes_and_a_big_one_is_not
         &Fetched {
             head: Some(Vec::new()),
             tail: Some(lines(&[rl])),
+            last: None,
         },
     );
     assert_eq!(limits.expect("한도").1[0].used_percent, 42.0);
@@ -1139,4 +1151,34 @@ fn view_output_must_be_whole_and_the_command_quotes_the_path() {
     assert!(view_command("/r/a.jsonl", None, 1).contains("e=$s"));
     let inner = crate::ssh::sh_quote("/r/it's.jsonl");
     assert!(cmd.contains(&inner.replace('\'', r"'\''")), "{cmd}");
+}
+
+/// 꼬리 창에 모델 줄이 없으면 원격이 골라 보낸 마지막 줄(`L`)로 덮는다 — 꼬리에 있으면 그것이 이긴다 · 없거나 틀린 줄이면 앞 창의 값.
+#[test]
+fn remote_last_line_fills_the_model_the_tail_missed() {
+    let f = Listed { agent: "claude", size: 10 * 1024 * 1024, mtime_ms: 1, path: format!("/r/p/{X1}.jsonl") };
+    let it = fetch_item(&f);
+    assert_eq!(it.last, Some((LAST_SCAN_BYTES, "\"type\":\"assistant\"")));
+    let cmd = fetch_command("@@n", std::slice::from_ref(&it));
+    assert!(cmd.contains("tac --version"), "GNU tac 은 한 번만 잰다: {cmd}");
+    assert!(cmd.contains("-m 1 -F -e") && cmd.contains("tail -n 1"), "tac 이 있으면 거슬러 첫 줄 · 없으면 좁은 꼬리의 마지막 줄: {cmd}");
+    assert!(!fetch_command("@@n", &[FetchItem { last: None, ..it.clone() }]).contains("tac"), "물을 파일이 없으면 재지도 않는다");
+    assert!(fetch_item(&Listed { size: 1000, ..f.clone() }).last.is_none(), "앞 · 꼬리 사이가 없으면 묻지 않는다");
+    assert!(item_bound(&it) > it.head + it.tail + LAST_LINE_MAX);
+
+    let said = |model: &str| json!({"type": "assistant", "cwd": "/srv/api", "effort": "high", "message": {"model": model, "content": []}});
+    let parsed = |tail: Option<Vec<u8>>, last: Option<Vec<u8>>| {
+        let p = parse_fetched(&f, Fetched { head: Some(lines(&claude_lines("/srv/api"))), tail, last }).0.unwrap();
+        let r = local::record(local::target("claude").unwrap(), &p, 0, None, true);
+        (r.model, r.effort)
+    };
+    let big = lines(&[json!({"type": "attachment", "attachment": {"blob": "z"}})]);
+    let got = parsed(Some(big.clone()), Some(lines(&[said("claude-sonnet-5-5")])));
+    assert_eq!((got.0.as_deref(), got.1.as_deref()), (Some("claude-sonnet-5-5"), Some("high")));
+    let mut tail = big.clone();
+    tail.extend(lines(&[said("claude-haiku-5-5")]));
+    assert_eq!(parsed(Some(tail), Some(lines(&[said("claude-sonnet-5-5")]))).0.as_deref(), Some("claude-haiku-5-5"));
+    let before = parsed(Some(big.clone()), None);
+    assert_eq!(before.0.as_deref(), Some("claude-opus"), "앞 창의 값");
+    assert_eq!(parsed(Some(big), Some(b"{\"type\":\"assistant\",\"cut".to_vec())), before, "잘린 줄은 풀지 않는다");
 }

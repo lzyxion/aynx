@@ -45,10 +45,13 @@
     conversationOpenElsewhere,
     conversationRunningRemote,
     conversationsError,
+    conversationsExpand,
+    expandConversations,
     conversationDeleting,
     deleteBlockedReason,
     deleteConversation,
     conversationChatState,
+    conversationForkable,
     conversationOpen,
     conversationOpenOtherWindow,
     goToOpenConversation,
@@ -96,6 +99,8 @@
   import { rememberTarget } from "$lib/app/prompts.svelte.js";
   import { isRemoteConversation, remoteHere, remoteScopeChips } from "$lib/remote-conversations";
   import { isViewKey } from "$lib/transcript";
+  import UiIcon from "$lib/UiIcon.svelte";
+  import EmptyState from "$lib/EmptyState.svelte";
   import { formatTokens, usageKey } from "$lib/agent-usage";
   import { chatOpenBlockKey, conversationCanFork, conversationCanRename, pathKey, resumeAutorunFor, shortenHome, type AgentConversation, type ChatOpenState } from "$lib/agent-sessions";
   import { isRemote, paneForWorktree, projectTail, type Project } from "$lib/projects";
@@ -114,6 +119,7 @@
     effectiveScope,
     folderLists,
     forkHereForm,
+    hiddenCounts,
     listForScope,
     nextScope,
     resolveFolderContext,
@@ -136,7 +142,7 @@
    *
    * - 무엇을 고르든 이 타일 자리에서 바뀐다(`replaceTile` — 같은 탭 · 같은 칸). 새로 시작의 타일은 새 원격 워크트리와 같은 명세(`paneForWorktree`)로 짓는다.
    * - 키는 이 타일이 포커스를 가졌을 때만 뿌리에서 듣는다. V(기록 보기)는 새로 시작의 글자와 겹치지 않는다.
-   * - 밖에서 열린 대화는 처음 고르는 줄이 되지 않고 재개 전에 한 번 묻는다 — 새 대화로 계속은 원본을 건드리지 않아 묻지 않는다.
+   * - 밖에서 열린 대화는 처음 고르는 줄이 되지 않고 재개 전에 한 번 묻는다 — 분기는 원본을 건드리지 않아 묻지 않는다.
    * - 목록이 0 이어도 화면은 그대로다 — 이미 보고 있는 화면을 셸로 바꾸지 않는다. 기록 보기(`V`)는 원격 줄에 아직 없다.
    * - 실행 중인 세션(원격 · tmux 프로젝트만)은 ↑↓ 고르기 자리를 지난 대화와 함께 쓴다 — 세션 줄이 먼저다(`sel` 은 둘을 이은 자리).
    */
@@ -223,6 +229,22 @@
   let pickedScope = $state<FolderScope | null>(null);
   const scope = $derived(effectiveScope(chips, pickedScope));
   const convos = $derived(listForScope(lists, scope));
+  /** 서버 상한에 잘린 대화(로컬만) — 불러온 것을 다 펼친 뒤에 [이전 대화 더 보기] 를 세운다(`FolderConversations` 와 같은 규칙) */
+  const older = $derived(
+    remoteAlias === null && conversationsExpand() !== "on" ? (hiddenCounts(list, folderCtx)[scope as "here" | "project" | "all"] ?? 0) : 0,
+  );
+  const olderLoading = $derived(older > 0 && conversationsExpand() === "loading");
+
+  function showOlder(): void {
+    // 불러온 것을 다 본 뒤에 누른다 — 새로 온 줄도 접지 않고 보인다
+    expanded = true;
+    void expandConversations();
+  }
+
+  // 빈 칸에는 단추를 세우지 않는다 — 잘린 대화가 남았으면 곧장 이어 읽는다(`FolderConversations` 와 같다)
+  $effect(() => {
+    if (list !== null && convos.length === 0 && older > 0 && conversationsExpand() === "off") showOlder();
+  });
 
   /** 워크트리 사본이 없으면 가장 최근 대화가 적어 둔 것 */
   const branch = $derived.by((): string | null => {
@@ -805,7 +827,7 @@
   }
 
   function fork(s: AgentConversation): void {
-    if (!s.cwdExists || !conversationCanFork(s.agent)) return;
+    if (!s.cwdExists || !conversationForkable(s)) return;
     confirmKey = null;
     const tab = tabOfPane(paneId);
     if (isRemoteConversation(s)) void openRemoteConversation(s, "fork", tab ? { tabId: tab.id, paneId } : undefined, "replace");
@@ -825,7 +847,7 @@
     }
   }
 
-  /** 시트의 재개 · 새 대화로 계속이 이 타일 자리를 갈아 끼우도록 자리를 함께 넘긴다 */
+  /** 시트의 재개 · 분기가 이 타일 자리를 갈아 끼우도록 자리를 함께 넘긴다 */
   function view(s: AgentConversation): void {
     confirmKey = null;
     const tab = tabOfPane(paneId);
@@ -962,6 +984,12 @@
 </script>
 
 <!-- `tabindex="-1" data-tile-focus` — 이 상자가 타일의 키보드 몸이다(포커스 라우팅이 여기에 준다) -->
+{#snippet olderButton()}
+  <button type="button" class="btn btn-ghost btn-sm older" data-start-older disabled={olderLoading} onclick={showOlder}
+    >{#if olderLoading}{t("app.folderConvos.older.loading")}{:else}<UiIcon name="chevron-down" size={14} />{t("app.folderConvos.older")}{/if}</button
+  >
+{/snippet}
+
 <div
   class="pstart"
   role="presentation"
@@ -1234,28 +1262,18 @@
       {:else if unread}
         {#if !conversationsError()}<p class="quiet" data-start-loading>{t("board.convo.loading")}</p>{/if}
       {:else if convos.length === 0}
-        <div class="emptyp" data-start-empty-box>
-          <p class="quiet" data-start-empty>
-            {scope === "project"
+        <!-- 아이콘 · 글만 — 범위는 위 칩 · Tab 이 바꾼다 -->
+        <EmptyState
+          icon="conversations"
+          text={older > 0
+            ? t("app.folderConvos.older.loading")
+            : scope === "project"
               ? t("app.folderConvos.empty.project")
               : scope === "all"
                 ? t("app.folderConvos.empty.all")
                 : t("app.projectStart.empty")}
-          </p>
-          {#if scope === "here" && remoteAlias !== null && lists.all.length > 0}
-            <button type="button" class="btn btn-secondary btn-sm" data-start-show-host onclick={() => setScope("host")}
-              >{t("app.folderConvos.scope.host", { host: remoteAlias, n: lists.all.length })}</button
-            >
-          {/if}
-          {#if scope === "here" && lists.project && lists.project.length > 0}
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              data-start-show-project
-              onclick={() => setScope("project")}>{t("app.folderConvos.showProject", { n: lists.project.length })}</button
-            >
-          {/if}
-        </div>
+          data-start-empty
+        />
       {:else}
         <ul class="rows" role="listbox" aria-label={t("app.projectStart.past")}>
           {#each visible as s, i (keyOf(s))}
@@ -1346,7 +1364,7 @@
                       cwdExists={s.cwdExists}
                       viewKey="V"
                       onview={() => view(s)}
-                      onfork={conversationCanFork(s.agent) ? () => fork(s) : undefined}
+                      onfork={conversationForkable(s) ? () => fork(s) : undefined}
                       onhere={remoteAlias === null && !isRemoteConversation(s) && conversationCanFork(s.agent) && canForkHere(s, start.folder)
                         ? () => forkHere(s)
                         : undefined}
@@ -1373,6 +1391,8 @@
             <button type="button" class="btn btn-ghost btn-sm" data-start-more onclick={() => (expanded = true)}
               >{t("board.convo.more", { n: convos.length - visible.length })}</button
             >
+          {:else if older > 0}
+            {@render olderButton()}
           {/if}
         </div>
       {/if}
@@ -1678,13 +1698,6 @@
 
   .pasthead h3 {
     margin: 0;
-  }
-
-  .emptyp {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
   }
 
   /* ── 새로 시작 ── */

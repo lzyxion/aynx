@@ -674,7 +674,7 @@ check("S49 다음 턴 뒤에도 — `/goal` 말풍선 · 로컬 출력 · 모델
   { users: ["/goal 시험이 모두 지날 때까지"], set: 1, answer: 1 });
 await shot("w-s49-goal-bubble-kept.png");
 
-// S49b Claude `/code-review` — 기록은 사람 말을 글 그대로 돌려주고 로컬 출력은 숨긴다 · 답은 한 번 남고 말풍선은 겹치지 않는다
+// S49b Claude `/code-review`(답 줄의 턴 시간 글은 빼고 센다) — 기록은 사람 말을 글 그대로 돌려주고 로컬 출력은 숨긴다 · 답은 한 번 남고 말풍선은 겹치지 않는다
 await setField("/code-review low");
 w0 = await callCount();
 await press("Enter");
@@ -687,7 +687,7 @@ await ev(`(window.__transcript = { items: [...window.__transcript.items, { role:
 await emit({ t: "turnEnded", turn: null, outcome: "ok", message: null }, WX);
 await sleep(900);
 const reviewSeen = () => evj(`JSON.stringify({ users: [...document.querySelectorAll('${L} [data-item="user"]')].map((e) => e.textContent.trim()).filter((x) => x.startsWith('/code-review')).length,
-  out: [...document.querySelectorAll('${L} [data-item="assistant"]')].filter((e) => e.textContent.trim() === '(none)').length })`);
+  out: [...document.querySelectorAll('${L} [data-item="assistant"]')].filter((e) => { const c = e.cloneNode(true); c.querySelectorAll('[data-msg-time]').forEach((t) => t.remove()); return c.textContent.trim() === '(none)'; }).length })`);
 check("S49b `/code-review` 턴 끝 — 말풍선 하나 · 답 (none) 한 번", [rsent.map((a) => a.text), await reviewSeen()], [["/code-review low"], { users: 1, out: 1 }]);
 await turn(WX, "w5");
 await sleep(900);

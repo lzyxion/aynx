@@ -103,6 +103,8 @@ pub(crate) struct TileOpts<'a> {
     /// 사람이 그 타일 칩에서 고른 권한 · 새 타일이 물려받은 사람의 마지막 권한([`TILE_MODES`] · 옛 저장 값 [`LEGACY_PLAN`] = `readOnly` + 계획) — `turn/start` 에 싣는다. `None` = 사용자 config 그대로.
     /// 작업 모드는 [`Codex::with_collab_mode`] 로.
     pub perm_mode: Option<&'a str>,
+    /// Fork 만 — 원본의 이 턴까지 이어받는다(`thread/fork` 의 `lastTurnId` · 그 턴 포함).
+    pub fork_through: Option<&'a str>,
 }
 
 /// 채팅 타일 권한 칩이 낼 수 있는 값 — 늘 넷 다 고를 수 있다. `plan` 은 권한이 아니다([`COLLAB_MODES`]).
@@ -303,6 +305,9 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
     match o.mode {
         Mode::Resume { conv: id } | Mode::Fork { from: id } if !uuid_ok(id) => return Err("bad-conversation"),
         _ => {}
+    }
+    if o.fork_through.is_some_and(|t| !matches!(o.mode, Mode::Fork { .. }) || !uuid_ok(t)) {
+        return Err("bad-conversation");
     }
     let mut a: Vec<String> = vec![o.exe.to_string(), "app-server".to_string()];
     let ours = o.mcp.map(|m| m.name);
@@ -647,7 +652,8 @@ fn usage_delta(base: TurnUsage, end: TurnUsage) -> Option<TurnUsage> {
 enum ModeOwned {
     Fresh,
     Resume(String),
-    Fork(String),
+    /// 원본 · 이어받을 마지막 턴(없으면 끝까지).
+    Fork(String, Option<String>),
 }
 
 /// 세지 않고 버린다. 뒤 둘은 채팅 타일 악수(`experimentalApi:true`)에서만 온다.
@@ -677,7 +683,7 @@ impl Codex {
             mode: match o.mode {
                 Mode::Fresh => ModeOwned::Fresh,
                 Mode::Resume { conv } => ModeOwned::Resume(conv.to_string()),
-                Mode::Fork { from } => ModeOwned::Fork(from.to_string()),
+                Mode::Fork { from } => ModeOwned::Fork(from.to_string(), None),
             },
             client_version: o.client_version.to_string(),
             approval: "on-request",
@@ -914,6 +920,10 @@ impl Codex {
         let legacy = o.perm_mode == Some(LEGACY_PLAN);
         let perm_mode = if legacy { Some("readOnly") } else { o.perm_mode.filter(|m| TILE_MODES.contains(m)) };
         let word = |w: Option<&str>| w.filter(|w| word_ok(w)).map(str::to_string);
+        let mut inner = Codex::new(&base);
+        if let (ModeOwned::Fork(_, through), Some(t)) = (&mut inner.mode, o.fork_through.filter(|t| uuid_ok(t))) {
+            *through = Some(t.to_string());
+        }
         Codex {
             tile: true,
             meters: true,
@@ -922,7 +932,7 @@ impl Codex {
             collab_mode: legacy.then(|| LEGACY_PLAN.to_string()),
             first_model: word(o.first_model),
             first_effort: word(o.first_effort),
-            ..Codex::new(&base)
+            ..inner
         }
     }
 
@@ -1075,7 +1085,13 @@ impl Codex {
         let (method, params) = match &self.mode {
             ModeOwned::Fresh => ("thread/start", base),
             ModeOwned::Resume(id) => ("thread/resume", with(base, &[("threadId", json!(id)), ("excludeTurns", json!(true))])),
-            ModeOwned::Fork(id) => ("thread/fork", with(base, &[("threadId", json!(id)), ("excludeTurns", json!(true))])),
+            ModeOwned::Fork(id, through) => {
+                let mut p = with(base, &[("threadId", json!(id)), ("excludeTurns", json!(true))]);
+                if let Some(t) = through {
+                    p["lastTurnId"] = json!(t);
+                }
+                ("thread/fork", p)
+            }
         };
         self.request(Purpose::Thread, method, params)
     }

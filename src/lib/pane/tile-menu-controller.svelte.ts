@@ -15,6 +15,7 @@ import type { ForwardMenuController } from "$lib/pane/forward-menu.svelte.js";
 import { paneAiStage } from "$lib/app/delegation.svelte.js";
 import { aiHostAlias } from "$lib/delegation";
 import {
+  hideUnavailable,
   isGroup,
   menuItemsFor,
   terminalMenuItems,
@@ -64,6 +65,8 @@ export interface TileMenu {
   } | null;
   /** 문서 타일 본문 우클릭 — `term` 과 같이 누른 순간의 스냅샷이다 */
   doc?: { rows: PaneMenuRow[]; run: (key: string) => void } | null;
+  /** ⋯ 단추로 열었다 — 쓸 수 없는 줄도 흐리게 보인다. 아니면(우클릭) `hideUnavailable` 로 숨긴다 */
+  fromButton?: boolean;
 }
 
 /** `PaneHost` 가 넘기는 값 — 게터라 그때그때의 값이다(생성 시점 사본이 아니다) */
@@ -110,6 +113,11 @@ export function createTileMenu(h: TileMenuHost) {
   const menuItems = $derived.by(() => {
     if (menuBox === null) return [];
     if (tileMenu?.doc) return tileMenu.doc.rows;
+    const rows = tileRows(menuBox);
+    return tileMenu?.fromButton === true ? rows : hideUnavailable(rows);
+  });
+
+  function tileRows(menuBox: HostBox): PaneMenuRow[] {
     const term = tileMenu?.term ?? null;
     const ctx = {
       aiStage: aiHostAlias(menuBox.pane) === null ? null : paneAiStage(menuBox.pane),
@@ -123,6 +131,8 @@ export function createTileMenu(h: TileMenuHost) {
       logging: (termActionsOf(menuBox.pane.id)?.logPath() ?? null) !== null,
       remoteWindow: isRemote,
       folderConvoHint: displayCombo(effectiveCombo("folder-conversations", h.keybindings)),
+      flip: tileSwitchOf(menuBox.pane),
+      flipHint: displayCombo(effectiveCombo("flip-convo", h.keybindings)),
       // `startPaneTear` 와 같은 판정 하나
       borrowed: borrowsSession(menuBox.pane),
       docPath: isFileLeafKind(menuBox.pane.kind)
@@ -134,7 +144,7 @@ export function createTileMenu(h: TileMenuHost) {
     };
     if (term === null) {
       const p = menuBox.pane;
-      const phone: PaneMenuCtx["phone"] = h.solo ? { flip: tileSwitchOf(p), ...(p.chat?.host ? { remoteChat: true } : {}) } : undefined;
+      const phone: PaneMenuCtx["phone"] = h.solo ? (p.chat?.host ? { remoteChat: true } : {}) : undefined;
       // 도구줄의 ⋯ 줄 · 문서의 "이 파일" 줄은 머리줄이 서 있을 때만 — 아니면 도구줄 끝의 제 ⋯ 가 쥔다
       const head = paneHeadShown(p.id);
       const tools = head ? paneToolsOf(p.id)?.menu?.() : undefined;
@@ -156,7 +166,7 @@ export function createTileMenu(h: TileMenuHost) {
       headed: h.headed(menuBox),
     };
     return terminalMenuItems(menuBox.pane.kind, termCtx, tr);
-  });
+  }
 
   function openTileMenu(
     item: { tab: TabSpec; pane: PaneSpec },
@@ -164,6 +174,7 @@ export function createTileMenu(h: TileMenuHost) {
     y: number,
     term: TileMenu["term"] = null,
     doc: TileMenu["doc"] = null,
+    fromButton = false,
   ) {
     const was = document.activeElement;
     tileMenuReturn = was instanceof HTMLElement ? was : null;
@@ -179,6 +190,7 @@ export function createTileMenu(h: TileMenuHost) {
       top: y,
       term,
       doc,
+      fromButton,
     };
   }
 
@@ -203,7 +215,7 @@ export function createTileMenu(h: TileMenuHost) {
     }
     tileMenuTrigger = btn;
     const b = btn.getBoundingClientRect();
-    openTileMenu(item, b.right - TILE_MENU_WIDTH, b.bottom + 2);
+    openTileMenu(item, b.right - TILE_MENU_WIDTH, b.bottom + 2, null, null, true);
   }
 
   /** 대상은 인자로 받는다 — `menuBox` 는 닫는 순간 `null` 이 되어 클로저가 읽으면 조용히 터진다 */

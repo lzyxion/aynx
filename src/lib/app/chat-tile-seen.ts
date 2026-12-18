@@ -81,6 +81,8 @@ export function cliSeenSeed(cli: ChatTileSpec["cli"]): Pick<ChatTileSpec, "seen"
 /**
  * 사람이 마지막으로 고른 모델 · 강도 · 권한 모드(CLI 별) — 세션 서버가 쥐고(`chat_tile_last` · 원격 창과 같은 표) 이 창은 사본만 든다.
  * 서버는 사람의 모델 · 강도 · 권한 모드 op 가 성공할 때만 적는다. 사본은 다시 읽기(잎 마운트 · 이 창의 고르기 · 새 타일 짓기)와 사건이 맞춘다.
+ * 새 대화로 서는 타일만 쓴다(새 채팅 타일 · 템플릿 · 분할 복제 · CLI 바꾸기). 이미 있는 대화를 여는 타일은 쓰지 않는다 —
+ * 지난 대화 재개 · 목록의 분기는 그 대화의 모델 · 강도와 CLI 설정 권한, 답에서 분기 · 스웜 뒤 채팅은 그 타일의 값(`ChatTileKeep`).
  */
 let last: ChatTileLastMap = {};
 let listening = false;
@@ -105,13 +107,13 @@ export async function refreshChatTileLast(): Promise<void> {
   }
 }
 
-/** 새 타일의 명세에 펼친다 — 기존 타일(그 자리 새 대화 · 복원 · 이관)에는 쓰지 않는다 */
+/** 새 대화로 서는 타일의 명세에 펼친다 — 복원 · 이관 · 이미 있는 대화를 여는 타일에는 쓰지 않는다 */
 export function lastPermModeSeed(cli: ChatTileSpec["cli"]): Pick<ChatTileSpec, "permMode"> {
   const m = last[cli]?.permMode;
   return m ? { permMode: m } : {};
 }
 
-/** 새 타일의 `model` · `effort` — 모르면 CLI 기본(`""`) */
+/** 새 대화로 서는 타일의 `model` · `effort` — 모르면 CLI 기본(`""`) */
 export function lastPickFor(cli: ChatTileSpec["cli"]): Pick<ChatTileSpec, "model" | "effort"> {
   const v = last[cli];
   return v ? { model: v.model, effort: v.effort } : { model: "", effort: "" };

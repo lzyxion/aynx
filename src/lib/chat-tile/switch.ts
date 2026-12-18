@@ -11,14 +11,16 @@ export interface TileSwitchInput {
   remote?: boolean;
 }
 
-export function tileSwitchState({ kind, cli, conv, busy, enabled, remote }: TileSwitchInput) {
+/** 글자를 적어 둔다 — 추론한 반환(넓어지는 글자)이면 객체 칸에 넣을 때 string 으로 넓어진다 */
+export type TileSwitchState = "hidden" | "busy" | "ok" | "missing";
+
+export function tileSwitchState({ kind, cli, conv, busy, enabled, remote }: TileSwitchInput): TileSwitchState {
   const onHost = remote === true || kind === "ssh";
   if (!enabled || (kind !== "local" && kind !== "chat" && kind !== "ssh") || !(onHost ? chatTileRemoteCli(cli) : chatTileCliOk(cli))) return "hidden";
   if (busy) return "busy";
   return conv ? "ok" : "missing";
 }
 
-export type TileSwitchState = ReturnType<typeof tileSwitchState>;
 
 export const SWITCH_REFUSAL_KEYS = {
   "switch-busy": "pane.switch.busy",

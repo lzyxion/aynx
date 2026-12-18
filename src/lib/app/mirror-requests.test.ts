@@ -61,6 +61,7 @@ vi.mock("$lib/tear", () => ({ isHandoff: () => false }));
 vi.mock("$lib/app/agent-sessions.svelte.js", () => ({
   noteChatTileConversation: vi.fn(), scheduleConversationRefresh: vi.fn(), unlinkAgentSession: vi.fn(),
   conversationList: () => null, resumeChatTile: vi.fn(), linkOpenedConversation: vi.fn(),
+  conversationKeep: (s: { model: string | null }) => ({ model: s.model ?? "", effort: "", permMode: null }),
   confirmedAgentLinkOf: (id: string) => h.tabs.flatMap((tab) => listPanes(tab.root)).find((pane) => pane.id === id)?.agentLink ?? null,
 }));
 vi.mock("$lib/app/agent-status.svelte.js", () => ({ agentKindOf: (pane: PaneSpec) => pane.agentLink?.agent ?? null, agentTurnBusy: vi.fn(() => false) }));
@@ -514,7 +515,8 @@ it("메인 PC — 터미널의 대화 · 스트림 · 턴을 대조하고 채팅
   const pending = applyLayoutRequest(req, "phone");
   expect(await applyLayoutRequest(req, "second phone")).toBe("[mirror-switch-busy]");
   expect(await pending).toBeNull();
-  expect(resumeChatTile).toHaveBeenLastCalledWith("claude", conv, null, pane.historyStreamId);
+  // 목록에 없는 대화 — 모델 · 강도는 CLI 기본 · 권한은 CLI 설정
+  expect(resumeChatTile).toHaveBeenLastCalledWith("claude", conv, { model: "", effort: "", permMode: null }, pane.historyStreamId);
   const chat = listPanes(tab.root)[0];
   expect(chat).toMatchObject({ kind: "chat", tileKey: pane.tileKey, chat: next });
   expect(tab.zoomedPaneId).toBe(chat.id);
@@ -557,7 +559,7 @@ it("메인 PC — tmux 없는 원격 SSH AI 타일은 원격 채팅 타일을 �
     const next = remoteChat();
     vi.mocked(resumeChatTile).mockResolvedValueOnce(next);
     expect(await applyLayoutRequest(switchRequest(pane), "phone")).toBeNull();
-    expect(resumeChatTile).toHaveBeenLastCalledWith("claude", conv, null, undefined, { alias: "ops" });
+    expect(resumeChatTile).toHaveBeenLastCalledWith("claude", conv, { model: "", effort: "", permMode: null }, undefined, { alias: "ops" });
     expect(order.filter((c) => c.startsWith("ssh_tmux"))).toEqual([]);
     expect(listPanes(tab.root)[0]).toMatchObject({ kind: "chat", tileKey: "remote", chat: next });
   } finally {

@@ -33,7 +33,6 @@
   import { dbAiLevelOf } from "$lib/app/db-ai.svelte.js";
   import { queryAddress, queryCardIcon, queryInfoCard } from "$lib/query/info-card";
   import { markPaneHead, paneToolsOf } from "$lib/pane/pane-tools.svelte.js";
-  import { switchReasonKey, type TileSwitchState } from "$lib/chat-tile/switch";
 
   /**
    * 타일 머리줄 — 붙을지는 `PaneHost` 가 정한다(`[app] tile_header`) (docs/log/2026-09-02-pane-identity.md).
@@ -51,9 +50,6 @@
     aiMenuOpen = false,
     zoomed = false,
     zoomCombo,
-    switchState = "hidden",
-    switchCombo = "",
-    onswitchtile,
     menuOpen = false,
     tmuxMenuOpen = false,
     forwardMenuOpen = false,
@@ -82,9 +78,6 @@
     aiMenuOpen?: boolean;
     zoomed?: boolean;
     zoomCombo: string;
-    switchCombo?: string;
-    switchState?: TileSwitchState;
-    onswitchtile?: () => void;
     menuOpen?: boolean;
     tmuxMenuOpen?: boolean;
     forwardMenuOpen?: boolean;
@@ -455,26 +448,6 @@
     <span class="syncmark" title={t("pane.header.sync.title")}>
       <UiIcon name="check" size={ICON_SIZE} />
     </span>
-  {/if}
-
-  {#if switchState !== "hidden"}
-    {@const to = pane.kind === "chat" ? "term" : "chat"}
-    {@const label = t(to === "chat" ? "pane.switch.toChat" : "pane.flip.toTerm")}
-    {@const reason = switchReasonKey(switchState)}
-    <button
-      type="button"
-      class="head-btn flip-toggle"
-      data-flip-toggle
-      data-flip-to={to}
-      title={reason ? t(reason) : switchCombo ? `${label} (${switchCombo})` : label}
-      aria-label={label}
-      aria-disabled={switchState !== "ok"}
-      onclick={(e) => {
-        e.stopPropagation();
-        if (switchState === "ok") onswitchtile?.();
-      }}
-      ><UiIcon name={to === "chat" ? "conversations" : "terminal"} size={ICON_SIZE} /></button
-    >
   {/if}
 
   <!-- `data-tile-menu-btn` — "바깥 클릭으로 닫기" 가 이 버튼만 비켜 가야 다시 눌러 닫는 토글이 선다 -->
@@ -857,11 +830,6 @@
   .head-btn:hover {
     color: var(--fg-2);
     background: color-mix(in srgb, var(--fg) 7%, var(--surface-hover));
-  }
-
-  .flip-toggle[aria-disabled="true"] {
-    opacity: 0.45;
-    cursor: default;
   }
 
   .pane-head.term .head-btn {

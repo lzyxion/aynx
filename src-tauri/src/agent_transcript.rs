@@ -7,6 +7,7 @@
 //! - 쪽이 찬 뒤에도 보이는 것이 없는 줄은 계속 먹는다 — 그래야 파일 맨 앞의 메타 줄만 남았을 때 "더 있다" 로 잘못 말하지 않는다.
 //! - 되감은 대화: Claude 는 버린 갈래의 줄을 빼고([`claude_cut`] — 표지가 없는 기록은 지금 그대로) · Codex 는 되감기 조각을 앞 파일과 이어 읽는다
 //!   ([`codex_segments`] — 커서 · 그림 자리는 이은 흐름의 바이트 자리). 사람 말 항목의 `anchor` 는 채팅 타일 되감기의 기준점이다.
+//!   분기한 Codex 대화(0.166+ — 부모 기록을 베끼지 않고 `history_base` 로 가리킴)도 같은 사슬로 부모의 그 앞부분을 잇는다.
 //!
 //! ## 개인정보 — 화면과 오케스트레이션 조정자에만
 //!
@@ -1857,7 +1858,7 @@ fn located_source(t: &'static SessionTarget, roots: &[PathBuf], id: &str) -> Res
     let files = crate::agent_sessions::codex_files_of(roots, &id);
     // 되감은 직후의 새 조각에는 턴이 없어 색인이 옛 파일을 고를 수 있다 — 이름(만든 순)이 가장 늦은 것이 지금 조각이다
     let newest = files.last().cloned().unwrap_or_else(|| path.clone());
-    let segs = codex_segments(&files, &newest, &id);
+    let segs = codex_segments(roots, &files, &newest, &id);
     let src = match segs.as_slice() {
         [(only, _)] => Source::File(only.clone(), Arc::default()),
         _ => Segments::open(&segs).map(Source::Segments).map_err(|e| tr!(ko: "대화 파일을 읽지 못했습니다: {e}", en: "Could not read the conversation file: {e}"))?,
@@ -2111,6 +2112,42 @@ fn rewind_point_of<L: AsRef<[u8]>>(lines: impl Iterator<Item = L>, cut: &HashSet
     Some(RewindPoint { last_seen, before_compact })
 }
 
+/// 채팅 타일 [여기서 분기]의 Claude 자를 자리 — `through`(그 턴의 사람 줄 기준점)가 현재 갈래에 없으면 `None`.
+/// 그 뒤 턴이 없으면 `Some(None)`(대화 끝까지) · 있으면 다음 사람 줄의 `parentUuid`(`--resume-session-at` 이 받는 그 턴의 마지막 줄 · 압축 경계 앞도 받는다 — 실측). 블로킹(파일).
+pub(crate) fn claude_fork_cut(path: &Path, through: &str) -> Option<Option<String>> {
+    use std::io::BufRead;
+    let cut = claude_cut(path);
+    let f = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    fork_cut_of(f.split(b'\n').map_while(Result::ok), &cut, through)
+}
+
+fn fork_cut_of<L: AsRef<[u8]>>(lines: impl Iterator<Item = L>, cut: &HashSet<String>, through: &str) -> Option<Option<String>> {
+    let mut found = false;
+    for raw in lines {
+        let raw = raw.as_ref();
+        // 기준점을 내는 사람 줄은 늘 `"type":"user"` 를 품는다(`rewind_point_of` 와 같은 거르기)
+        if !raw.windows(6).any(|w| w == b"\"user\"") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_slice::<Value>(raw) else { continue };
+        if v["uuid"].as_str().is_some_and(|u| cut.contains(u)) {
+            continue;
+        }
+        let Some(id) = claude_events(&v).into_iter().find_map(|e| match e {
+            Ev::Anchor { id } => Some(id),
+            _ => None,
+        }) else {
+            continue;
+        };
+        if found {
+            let parent = v["parentUuid"].as_str().filter(|p| crate::side_chat::event::uuid_ok(p))?;
+            return Some(Some(parent.to_owned()));
+        }
+        found = id == through;
+    }
+    found.then_some(None)
+}
+
 /// `from` 바이트 뒤에 대화 되감기 표지가 적혔나 — CLI 는 제어 답을 먼저 내고 표지를 조금 뒤에 쓴다. 블로킹(파일).
 pub(crate) fn claude_marked_since(path: &Path, from: u64) -> bool {
     has_mark(path, from.saturating_sub(REWOUND_MARK.len() as u64 - 1)).unwrap_or(false)
@@ -2142,19 +2179,20 @@ fn stem_thread_id(stem: &str, id: &str) -> Option<String> {
 
 /// 그 대화의 읽을 조각들 — 앞 조각부터 `(파일, 읽을 바이트)`. 지금 조각의 첫 줄 `session_meta.payload.history_base{thread_id, end_byte_offset}` 의
 /// `thread_id` 를 **파일 이름의 id** 와 맞춰 그 파일의 앞 `end_byte_offset` 바이트를 붙인다(되풀이 · 16개). 대상 크기가 모자라거나 그 자리가 줄 끝이
-/// 아니면 거기서 멈춘다 — 그 조각부터만 읽는다.
-fn codex_segments(files: &[PathBuf], newest: &Path, id: &str) -> Vec<(PathBuf, u64)> {
+/// 아니면 거기서 멈춘다 — 그 조각부터만 읽는다. 되감기는 같은 대화의 파일을, 분기(Codex 0.166+ 는 부모 기록을 베끼지 않는다)는 부모 대화의 파일을 가리킨다.
+fn codex_segments(roots: &[PathBuf], files: &[PathBuf], newest: &Path, id: &str) -> Vec<(PathBuf, u64)> {
     let seg = SegFiles {
         stem: |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
         size: |p: &PathBuf| std::fs::metadata(p).map(|m| m.len()).ok(),
         meta: |p: &PathBuf| crate::agent_sessions::first_line_json(p),
         line_end: |p: &PathBuf, off: u64| byte_at(p, off - 1) == Some(b'\n'),
+        other: |tid: &str| crate::agent_sessions::codex_named_files(roots, tid),
     };
     segment_chain(files, &newest.to_path_buf(), id, &seg)
 }
 
 /// 조각 파일을 보는 손잡이 — 로컬 파일 · 원격 채팅 타일의 원격 파일이 같은 사슬 규칙([`segment_chain`])을 쓴다.
-pub(crate) struct SegFiles<S, Z, M, E> {
+pub(crate) struct SegFiles<S, Z, M, E, O> {
     /// 확장자 뺀 파일 이름.
     pub stem: S,
     pub size: Z,
@@ -2162,16 +2200,25 @@ pub(crate) struct SegFiles<S, Z, M, E> {
     pub meta: M,
     /// `off` 앞 바이트가 줄 끝(`\n`)인가(`off > 0`).
     pub line_end: E,
+    /// 이 대화 밖의 파일 — 이름에 그 thread id 가 든 것(분기한 대화의 부모). 맞춤은 [`ends_thread`].
+    pub other: O,
+}
+
+/// 이름 끝이 그 thread id 인가 — 원본 `…-<id>` · 되감기 조각 `…_<id>`.
+fn ends_thread(stem: &str, tid: &str) -> bool {
+    let s = stem.to_ascii_lowercase();
+    s.strip_suffix(tid).is_some_and(|rest| rest.ends_with('-') || rest.ends_with('_'))
 }
 
 /// [`codex_segments`] 의 사슬 — 앞 조각부터 `(파일, 읽을 바이트)`.
-pub(crate) fn segment_chain<P, S, Z, M, E>(files: &[P], newest: &P, id: &str, f: &SegFiles<S, Z, M, E>) -> Vec<(P, u64)>
+pub(crate) fn segment_chain<P, S, Z, M, E, O>(files: &[P], newest: &P, id: &str, f: &SegFiles<S, Z, M, E, O>) -> Vec<(P, u64)>
 where
     P: Clone + PartialEq,
     S: Fn(&P) -> String,
     Z: Fn(&P) -> Option<u64>,
     M: Fn(&P) -> Option<Value>,
     E: Fn(&P, u64) -> bool,
+    O: Fn(&str) -> Vec<P>,
 {
     let Some(n) = (f.size)(newest) else { return vec![(newest.clone(), 0)] };
     let mut chain = vec![(newest.clone(), n)];
@@ -2181,16 +2228,20 @@ where
         let hb = &meta["payload"]["history_base"];
         let (Some(tid), Some(off)) = (hb["thread_id"].as_str(), hb["end_byte_offset"].as_u64()) else { break };
         let tid = tid.to_ascii_lowercase();
-        let Some(target) =
-            files.iter().find(|p| **p != cur && !chain.iter().any(|(c, _)| c == *p) && stem_thread_id(&(f.stem)(p), id).as_deref() == Some(tid.as_str()))
+        let fresh = |p: &P| *p != cur && !chain.iter().any(|(c, _)| c == p);
+        let Some(target) = files
+            .iter()
+            .find(|p| fresh(p) && stem_thread_id(&(f.stem)(p), id).as_deref() == Some(tid.as_str()))
+            .cloned()
+            .or_else(|| (f.other)(&tid).into_iter().find(|p| fresh(p) && ends_thread(&(f.stem)(p), &tid)))
         else {
             break;
         };
-        if off == 0 || (f.size)(target).is_none_or(|s| s < off) || !(f.line_end)(target, off) {
+        if off == 0 || (f.size)(&target).is_none_or(|s| s < off) || !(f.line_end)(&target, off) {
             break;
         }
         chain.push((target.clone(), off));
-        cur = target.clone();
+        cur = target;
     }
     chain.reverse();
     chain

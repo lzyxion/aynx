@@ -62,7 +62,7 @@ English · [한국어](features.ko.md)
 **Projects and git**
 - Local and remote projects with git worktrees (one worktree per branch), change badges, and a branch / commit graph tile.
 - Diff tile with line comments that can be handed to an AI tile.
-- Project start screen with past agent conversations: resume, continue as new, or read the transcript.
+- Project start screen with past agent conversations: resume, branch, or read the transcript.
 
 ![The branch graph tile beside a diff tile of uncommitted changes](images/features/git.png)
 
@@ -72,6 +72,7 @@ English · [한국어](features.ko.md)
 - Chat tiles also run Claude Code and Codex on SSH hosts. The turn keeps running on the host when the connection drops or the app quits, and the tile picks it up when it reconnects or you open the chat again. Aynx MCP tools work there too.
 - Antigravity (`agy`) as a third agent on this PC (experimental): terminal tiles, chat tiles, side chat, past conversations list, and usage/limits view. Not in orchestration or on remote hosts.
 - Chat tiles show permission requests and questions as cards. In terminal tiles, answer in the CLI or use a configured messenger bridge for supported permission requests.
+- Branch from any finished answer in a Claude Code or Codex chat tile: a new chat tile opens beside it with the conversation up to that answer. The original stays as it is.
 - Side chat rooms with AI characters on desktop and in remote windows. Rooms can read open local tiles and linked SSH terminals with host read permission. Each room can inherit the default permission mode or use Ask or Auto. Terminal questions and shared text appear as drafts for you to send.
 - Attach files from a file tile to an AI tile; per-agent extra arguments; per-project setup scripts that run before the agent starts.
 - Claude Code or Codex typed in a local PowerShell or Git Bash tile gets the same integration as an AI tile (shell integration on).

@@ -17,6 +17,7 @@
   import { folderIcon, iconRef } from "$lib/host-icons";
   import {
     CONVERSATION_QUERY_WORDS,
+    conversationForkForm,
     conversationMatches,
     conversationQuery,
     type ConversationPaletteEntry,
@@ -711,7 +712,10 @@
     if (item.kind === "host" || item.kind === "recent") {
       return { mod: "Ctrl", label: t("commands.palette.hint.newTab") };
     }
-    if (item.kind === "conversation" && (item.entry?.state === "ok" || item.entry?.state === "elsewhere")) {
+    // 팔레트의 대화는 이 PC 것뿐 · 채팅 설정이 꺼지면 `onopenconversationchat` 이 없다
+    const forkable = item.kind === "conversation" && item.entry !== null &&
+      conversationForkForm(item.entry.agent, { chatTile: onopenconversationchat !== undefined, remote: false }) !== null;
+    if (forkable && (item.entry?.state === "ok" || item.entry?.state === "elsewhere")) {
       return { mod: "Shift", label: t("commands.palette.conversation.hint.shiftEnter") };
     }
     return null;

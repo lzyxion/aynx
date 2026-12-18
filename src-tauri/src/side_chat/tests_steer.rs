@@ -54,6 +54,7 @@ fn claude_tile() -> Claude {
         exe: "C:/bin/claude.exe",
         mode: Mode::Fresh,
         session_id: S1,
+        resume_at: None,
         model: "",
         first_model: None,
         effort: None,
@@ -217,6 +218,7 @@ fn codex_tile() -> Codex {
         mcp: None,
         external: &[],
         perm_mode: None,
+        fork_through: None,
     });
     a.handshake();
     for l in [

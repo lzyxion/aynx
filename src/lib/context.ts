@@ -342,7 +342,7 @@ export interface AgentLaunchSpec {
   command: string;
 }
 
-/** `into` — 새 대화로 계속을 기록된 폴더가 아니라 이 폴더에서 */
+/** `into` — 분기를 기록된 폴더가 아니라 이 폴더에서 */
 export async function agentSessionLaunchSpec(
   agent: string,
   id: string,

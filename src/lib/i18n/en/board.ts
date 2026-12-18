@@ -76,7 +76,7 @@ export const board: Record<keyof typeof koBoard, string> = {
 
   // ── Past conversations ──
   "convo.resume": "Resume",
-  "convo.fork": "Continue in new conversation",
+  "convo.fork": "Branch",
   "convo.fork.title": "Keeps the original",
   "convo.goto": "Go to tile",
   "convo.open": "Open",
@@ -94,7 +94,7 @@ export const board: Record<keyof typeof koBoard, string> = {
   "convo.elsewhere.confirm": "This conversation is open outside Aynx — resuming here too means writing to it from two places",
   "convo.elsewhere.resume": "Resume anyway",
   "convo.elsewhere.cancel": "Cancel",
-  "convo.forked": "↳ Forked",
+  "convo.forked": "↳ Branched",
   "convo.untitled": "Untitled",
   "convo.more": "Show {n} more",
   "convo.loading": "Reading conversations…",
@@ -146,6 +146,7 @@ export const board: Record<keyof typeof koBoard, string> = {
   "viewer.truncated": "…truncated",
   "viewer.waiting": "Waiting to be read",
   "viewer.copy": "Copy",
+  "viewer.turnTime": "Total time for this turn (from sending to the last record, including permission waits)",
   "viewer.copy.done": "Copied",
   "viewer.copy.fail": "Couldn't copy",
   "viewer.tool.result": "Tool result",

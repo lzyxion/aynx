@@ -74,7 +74,6 @@ export interface PaneMenuItem {
 /** `data-flyout` 속성으로 그대로 나간다 — 헤드리스 스크립트가 겨누는 이름 */
 export type PaneFlyoutId =
   | "split"
-  | "convo"
   | "block"
   | "server"
   | "output"
@@ -148,7 +147,10 @@ export interface PaneMenuCtx {
   borrowed?: boolean;
   /** 위 띠 ⋯(`MobileBar`)로 연 메뉴에만 넘긴다. */
   /** `remoteChat` = 원격 채팅 타일 — 이 PC 폴더가 아니라 [파일]을 빼는 표지 */
-  phone?: { flip: TileSwitchState; remoteChat?: boolean };
+  phone?: { remoteChat?: boolean };
+  /** 터미널 ⇄ 채팅 전환 — 머리줄 단추 대신 ⋯ 맨 위 줄(데스크톱 · 폰 같음). `hidden` · 없으면 줄 없음 */
+  flip?: TileSwitchState;
+  flipHint?: string;
   /** 폰 배치 — "분할 · 분리 ▸" 를 그리지 않는다 */
   solo?: boolean;
   /** 로컬 Claude · Codex AI 터미널 — [스웜으로 맡기기](채팅 모양으로 바꾸고 입력 칸에 `/swarm `) */
@@ -214,20 +216,25 @@ export interface SnippetSource {
   fromRow: boolean;
 }
 
+function flipRows(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenuItem[] {
+  if (ctx.flip === undefined || ctx.flip === "hidden") return [];
+  const toChat = kind !== "chat";
+  const reason = switchReasonKey(ctx.flip);
+  return [
+    {
+      action: "flip",
+      label: tr(toChat ? "pane.switch.toChat" : "pane.flip.toTerm"),
+      icon: toChat ? "conversations" : "terminal",
+      hint: ctx.flipHint || undefined,
+      ...(reason ? { disabled: true, title: tr(reason) } : {}),
+    },
+  ];
+}
+
 function phoneRows(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenuItem[] {
   const phone = ctx.phone;
   if (phone === undefined) return [];
   const rows: PaneMenuItem[] = [];
-  if (phone.flip !== "hidden") {
-    const toChat = kind !== "chat";
-    const reason = switchReasonKey(phone.flip);
-    rows.push({
-      action: "flip",
-      label: tr(toChat ? "pane.switch.toChat" : "pane.flip.toTerm"),
-      icon: toChat ? "conversations" : "terminal",
-      ...(reason ? { disabled: true, title: tr(reason) } : {}),
-    });
-  }
   if (kind === "local" || (kind === "chat" && !phone.remoteChat)) rows.push({ action: "files", label: tr("pane.header.folder.unknown"), icon: "folder" });
   if (kind === "local" || kind === "ssh" || kind === "chat") rows.push({ action: "branches", label: tr("pane.menu.branches"), icon: "git-branch" });
   return rows;
@@ -255,7 +262,7 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
         : flyoutRow("split", tr("pane.menu.split"), "layout", tr("pane.menu.split.title"), split),
     );
   }
-  const lead: PaneMenuRow[] = [...phoneRows(kind, ctx, tr), ...(ctx.tools ?? [])];
+  const lead: PaneMenuRow[] = [...flipRows(kind, ctx, tr), ...phoneRows(kind, ctx, tr), ...(ctx.tools ?? [])];
   const leadHead = lead[0];
   if (leadHead !== undefined) lead[0] = { ...leadHead, separator: true };
   items.push(...lead);
@@ -278,9 +285,11 @@ export function menuItemsFor(kind: PaneKind, ctx: PaneMenuCtx, tr: Tr): PaneMenu
       title: tr("pane.menu.albumHandoff.title"),
     });
   }
-  // 하나뿐이어도 묶는다 — 대화를 알게 되는 순간 지난 대화 줄이 묶음에 들어갔다 나왔다 하면 손이 자리를 잃는다
-  if (convo.length > 0) {
-    items.push(flyoutRow("convo", tr("pane.menu.convo"), "conversations", tr("pane.menu.convo.title"), convo));
+  // 묶지 않고 바로 — 지난 대화는 자주 가는 길이라 하위 메뉴 한 단계를 줄인다. 줄은 종류로만 서서 자리가 흔들리지 않는다
+  const convoHead = convo[0];
+  if (convoHead !== undefined) {
+    convo[0] = { ...convoHead, separator: true };
+    items.push(...convo);
   }
 
   if (kind === "ssh") {
@@ -423,8 +432,8 @@ export function asksSideChat(kind: PaneKind, sideChat: boolean | undefined): boo
 /**
  * 헤더 ⋯ 메뉴와 한 정의다 — 머리줄을 끈 사람에게 타일 조작으로 가는 유일한 마우스 길이라 새 항목이 저절로 따라와야 한다.
  * 맨 위는 링크 · 편집 묶음 · 우클릭한 자리에 하는 일(고른 글자의 사이드 채팅 · "이 블록 ▸" · 끌어올린 "출력 ▸")이고,
- * 그 뒤가 ⋯ 의 나머지다. 머리줄이 없는 타일에서만 "분할 · 분리 ▸" 를 맨 위에 얹는다.
- * "서버 ▸" 는 ⋯ 전용이다(우클릭은 화면 위 몸짓 — 팔레트 · `Ctrl+Shift+O` 가 같은 곳으로 간다).
+ * 그 뒤가 ⋯ 의 나머지다(같은 대상엔 같은 명령 — "서버 ▸" 도). 머리줄이 없는 타일에서만 "분할 · 분리 ▸" 를 맨 위에 얹는다.
+ * 쓸 수 없는 줄을 숨기는 것은 부르는 쪽(`hideUnavailable`)이다 — ⋯ 는 흐린 줄로 있다는 것 · 까닭을 알린다.
  */
 export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): PaneMenuRow[] {
   const links = linkRows(ctx, tr);
@@ -518,7 +527,7 @@ export function terminalMenuItems(kind: PaneKind, ctx: TermMenuCtx, tr: Tr): Pan
   const head = items[at];
   if (head !== undefined) items[at] = { ...head, separator: at > 0 || undefined };
 
-  const tail = dropRows(rest, ["split", "output", "server"]);
+  const tail = dropRows(rest, ["split", "output"]);
   for (const [i, item] of tail.entries()) {
     items.push(i === 0 ? { ...item, separator: items.length > 0 } : item);
   }
@@ -533,6 +542,33 @@ function linkRows(ctx: TermMenuCtx, tr: Tr): PaneMenuItem[] {
   if (ctx.linkExternal) rows.push({ action: "open-link-external", label: tr("files.menu.openexternal"), icon: "external", title: ctx.link });
   rows.push({ action: "copy-link", label: tr("pane.menu.copy_link"), icon: "copy", title: ctx.link });
   return rows;
+}
+
+/**
+ * 우클릭 메뉴(머리줄 · 본문)는 쓸 수 없는 줄을 숨긴다 — 커서 자리에서 짧게. ⋯ 단추는 그대로 흐린 줄 · 까닭을 보인다.
+ * 묶음은 안을 거르고 비면 묶음째 뺀다. 빠진 줄의 구분선은 다음 줄이 잇는다.
+ */
+export function hideUnavailable(rows: readonly PaneMenuRow[]): PaneMenuRow[] {
+  const out: PaneMenuRow[] = [];
+  let carried = false;
+  for (const row of rows) {
+    let keep: PaneMenuRow | null = row;
+    if (isGroup(row)) {
+      const children = row.children.filter((c) => c.disabled !== true);
+      keep = row.disabled === true || children.length === 0 ? null : { ...row, children };
+    } else if (row.disabled === true) {
+      keep = null;
+    }
+    if (keep === null) {
+      carried ||= row.separator === true;
+      continue;
+    }
+    out.push(carried && keep.separator !== true ? { ...keep, separator: true } : keep);
+    carried = false;
+  }
+  const first = out[0];
+  if (first !== undefined && first.separator === true) out[0] = { ...first, separator: undefined };
+  return out;
 }
 
 /** 빼는 줄이 들고 있던 구분선은 다음 줄에 넘긴다 — 구분선은 묶음의 경계다 */

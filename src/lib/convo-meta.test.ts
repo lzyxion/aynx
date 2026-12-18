@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { convoMetaChips } from "$lib/convo-meta";
 
 const base = { cwd: "C:\\src\\proj-wt\\feat-a", branch: "feat-a", model: "claude-opus-5-5", forkedFrom: null };
-const input = { mixed: false, tokens: "182k 토큰", forkedLabel: "↳ 갈라짐" };
+const input = { mixed: false, tokens: "182k 토큰", forkedLabel: "↳ 분기됨" };
 
 describe("convoMetaChips — 지난 대화 줄의 아래 칩", () => {
-  it("순서 = 브랜치 · 모델 · 사용량 (· 갈라짐)", () => {
+  it("순서 = 브랜치 · 모델 · 사용량 (· 분기됨)", () => {
     expect(convoMetaChips(base, input).map((c) => c.kind)).toEqual(["branch", "model", "tokens"]);
     expect(convoMetaChips({ ...base, forkedFrom: "x" }, input).map((c) => c.kind)).toEqual([
       "branch",

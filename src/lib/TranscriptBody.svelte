@@ -7,6 +7,7 @@
    * - 코드 블록 단추(`codeActions` — [복사] · [터미널에 넣기])는 닫힌 블록에만 선다 — 자라는 꼬리 글의 닫히지 않은 울타리
    *   (`splitOpenFence`)에는 넘기지 않는다(반쯤 쓴 명령을 넣지 않게).
    * - 말 복사(`copyable`)는 화면의 글만 — 첨부 · 그림 칩 · "잘림" 같은 표식은 넣지 않는다. 답을 아직 쓰는 턴에는 없다.
+   *   답 복사 곁의 `agentAction`(채팅 타일의 [여기서 분기])도 같은 자리 · 같은 때에만 선다.
    * - 도구 줄 묶기(`[ai] fold_tools` · 판정은 `tool-fold.ts` · 문장은 `tool-fold-text.ts`): 접힌 도구의 `lead` · 알림 줄은 제자리에 그리고, 말 복사는 run 의 마지막 보이는 줄로
    *   옮긴다(`copyAt`). 프로듀서 채팅도 같은 길이고, `mcpWords` 는 MCP 도구의 글만 바꾼다(묶는 판정은 그대로 · `on` 이 있으면 그 줄만).
    */
@@ -34,6 +35,7 @@
   import { runImageAction } from "$lib/image-actions";
   import { isRemote } from "$lib/ipc";
   import { writeClipboard } from "$lib/clipboard";
+  import { formatDuration } from "$lib/finish-notify";
   import { toast } from "$lib/toast.svelte.js";
   import { openWebLink, tileOfTarget } from "$lib/app/web-links.svelte.js";
   import type { LinkHow } from "$lib/web/links";
@@ -50,13 +52,15 @@
     toolFlag,
     toolHeadline,
     unwrapPasted,
-    agentTurnCopies,
+    agentTurns,
     liveGrew,
     liveMark,
     hiddenImageCount,
     withoutImagePlaceholders,
     pictureKey,
     userPictures,
+    type AgentTurn,
+    type AgentTurnEnd,
     type LiveRow,
     type McpWords,
     type TranscriptNote,
@@ -95,6 +99,8 @@
     cardItem,
     itemCard,
     userAction,
+    agentAction,
+    turnTime = false,
     toolTask,
     toolTaskRunning,
     agentGlyph = null,
@@ -153,6 +159,10 @@
     itemCard?: Snippet<[TranscriptItem, boolean]>;
     /** 받은 쪽 사람 줄의 복사 단추 곁에 그린다(꼬리 · 보내는 중 줄에는 없다) — 없으면 아무것도 그리지 않는다 */
     userAction?: Snippet<[TranscriptItem]>;
+    /** 답 턴의 복사 단추 곁에 그린다(`copyable` 일 때 · 답을 쓰는 턴에는 없다) — 없으면 아무것도 그리지 않는다 */
+    agentAction?: Snippet<[AgentTurnEnd]>;
+    /** 채팅 타일만 — 답 턴의 복사 단추 줄 오른쪽 끝에 그 턴의 총 소요 시간(늘 보임) */
+    turnTime?: boolean;
     /** 채팅 타일만 — 그 도구 호출이 띄운 작업의 진행(도는 표시 · 지금 하는 일 · 합계 · 멈춤/실패 표지). 없거나 `null` 이면 보통 줄 */
     toolTask?: (tool: NonNullable<TranscriptItem["tool"]>) => ToolTaskView | null;
     /** 그 작업이 도는가 — 도구 묶기(`fold`)는 `toolTask` 대신 이것만 본다(`toolTask` 는 걸린 시간 시계를 읽어 1초마다 기록 전체를 다시 묶는다) */
@@ -166,13 +176,13 @@
   } = $props();
 
   const agentCopies = $derived.by(() => {
-    if (!copyable) return new Map<string, string>();
+    if (!copyable) return new Map<string, AgentTurn>();
     const seq = [
       ...shown.map((x) => ({ id: `h${x.k}`, item: x.item })),
       ...live.flatMap((r) => (r.item ? [{ id: `l${r.key}`, item: r.item }] : [])),
     ];
     const busy = activity === "running" || activity === "permission" || live.some((r) => r.streaming);
-    return agentTurnCopies(seq, !busy);
+    return agentTurns(seq, !busy);
   });
 
   async function copyMessage(text: string) {
@@ -592,7 +602,7 @@
   });
   const flatItem = $derived(new Map(flat.map((f) => [f.id, f.item])));
   /** 그 자리의 말 복사 — 접힌 도구에 걸린 것도 여기로 옮겨 온다 */
-  const copyFor = (unit: string): string | null => {
+  const copyFor = (unit: string): AgentTurn | null => {
     const moved = fold?.copyAt.get(unit);
     return agentCopies.get(moved ?? unit) ?? null;
   };
@@ -633,7 +643,7 @@
   streaming = false,
   files: readonly string[] = [],
   mark: { pill: string } | { note: string } | { hide: true } | null = null,
-  copyText: string | null = null,
+  copy: AgentTurn | null = null,
   sentPics: readonly SentPic[] = [],
   acted = false,
   waiting: string | null = null,
@@ -715,10 +725,10 @@
       <MarkdownBlocks blocks={parseMarkdown(parts.done)} compact {diagrams} {images} linkImages={!!images} onlink={openLink} linkClick="plain" linkStyle="chip" {paths} {codeActions} />
       {#if parts.open !== null}<MarkdownBlocks blocks={parseMarkdown(parts.open)} compact {images} linkImages={!!images} onlink={openLink} linkClick="plain" linkStyle="chip" {paths} />{/if}
       {#if item.truncated}<span class="cut">{t("board.viewer.truncated")}</span>{/if}
-      {#if copyText !== null}{@render msgCopy(copyText, "agent")}{/if}
+      {#if copy !== null}{@render msgCopy(copy.text, "agent", null, null, copy)}{/if}
     </li>
   {:else if item.role === "interrupted"}
-    <li class="item stopped" data-item="interrupted" title={fmtAt(item.at)}>{t("board.viewer.interrupted")}{#if copyText !== null}{@render msgCopy(copyText, "agent")}{/if}</li>
+    <li class="item stopped" data-item="interrupted" title={fmtAt(item.at)}>{t("board.viewer.interrupted")}{#if copy !== null}{@render msgCopy(copy.text, "agent", null, null, copy)}{/if}</li>
   {:else if item.tool}
     {@const h = toolHeadline(item.tool)}
     {@const flag = toolFlag(item.tool)}
@@ -771,7 +781,7 @@
           {/if}
         </div>
       {/if}
-      {#if copyText !== null}{@render msgCopy(copyText, "agent")}{/if}
+      {#if copy !== null}{@render msgCopy(copy.text, "agent", null, null, copy)}{/if}
     </li>
   {/if}
 {/snippet}
@@ -794,7 +804,7 @@
             >{/if}{#if p.denied > 0}{" "}<span class="tflag denied" data-tool-fold-denied>{t("board.viewer.tool.fold.denied", { n: p.denied })}</span>{/if}</span
         >{/each}<span class="chev" aria-hidden="true"><UiIcon name={expanded ? "chevron-down" : "chevron"} size={12} /></span>
     </button>
-    {#if copy !== null}{@render msgCopy(copy, "agent")}{/if}
+    {#if copy !== null}{@render msgCopy(copy.text, "agent", null, null, copy)}{/if}
   </li>
   {#if expanded}
     <li class="item sub-rows" data-tool-fold-rows>
@@ -818,7 +828,7 @@
   <button type="button" class="wait-x" class:touch={c.touch} data-wait-cancel disabled={c.busy} aria-label={c.aria} onclick={c.run}>{c.label}</button>
 {/snippet}
 
-{#snippet msgCopy(text: string, side: "user" | "agent", actItem: TranscriptItem | null = null, cancel: LiveRow["cancel"] = null)}
+{#snippet msgCopy(text: string, side: "user" | "agent", actItem: TranscriptItem | null = null, cancel: LiveRow["cancel"] = null, turn: AgentTurn | null = null)}
   <span class="mcopy" class:user={side === "user"} data-msg-copy={side}>
     <button
       type="button"
@@ -828,8 +838,12 @@
       onclick={() => void copyMessage(text)}><UiIcon name="copy" size={14} /></button
     >
     {#if actItem && userAction}{@render userAction(actItem)}{/if}
+    {#if turn && agentAction}{@render agentAction(turn)}{/if}
     <!-- 말풍선 오른쪽 끝 — 복사 단추는 호버 때만 비친다 -->
     {#if cancel}{@render cancelBtn(cancel)}{/if}
+    {#if turnTime && turn && turn.ms !== null}<span class="mtime" data-msg-time={turn.ms} title={t("board.viewer.turnTime")}
+        >{formatDuration(turn.ms, t)}</span
+      >{/if}
   </span>
 {/snippet}
 
@@ -1034,6 +1048,18 @@
     margin-top: 2px;
   }
 
+  /* 단추 바로 오른쪽 · 복사 단추와 같이 호버 때만 비친다 */
+  .mtime {
+    opacity: 0;
+    transition: opacity 120ms ease;
+    padding-left: var(--space-1);
+    align-self: center;
+    font-size: var(--t-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-3);
+    white-space: nowrap;
+  }
+
   .mcopy.user {
     position: absolute;
     top: 100%;
@@ -1066,12 +1092,15 @@
   }
 
   .item:hover .mcopy-btn,
-  .item:focus-within .mcopy-btn {
+  .item:focus-within .mcopy-btn,
+  .item:hover .mtime,
+  .item:focus-within .mtime {
     opacity: 1;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .mcopy-btn {
+    .mcopy-btn,
+    .mtime {
       transition: none;
     }
   }

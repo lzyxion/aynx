@@ -1578,14 +1578,12 @@ const aiPane = st.leaves[0]?.id;
 await ev(`(async () => (await ${importApp("app/agent-sessions.svelte.ts")}).linkAgentSession(${JSON.stringify(aiPane)}, 'claude', '${AI_CONV}'))()`);
 await sleep(200);
 await rightClickAt(`document.querySelector('${P(aiPane)} > [data-pane-head]')`);
-await waitFor(`!!document.querySelector('.tilemenu [data-flyout="convo"]')`, 3000);
-await clickAt(`document.querySelector('.tilemenu [data-flyout="convo"]')`);
-await waitFor(`!!document.querySelector('.flyout [data-action="album-handoff"]')`, 3000);
+await waitFor(`!!document.querySelector('.tilemenu [data-action="album-handoff"]')`, 3000);
 const rows = await evj(`JSON.stringify([...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]')].map((b) => b.dataset.action ?? b.dataset.flyout ?? ''))`);
 check("메뉴 — [스웜으로 맡기기] 있음 · 옛 [오케스트레이션으로 이어 가기] 없음", [rows.includes("album-handoff"), rows.includes("continue-orchestration"),
-  await ev(`document.querySelector('.flyout [data-action="album-handoff"]')?.textContent.trim()`)], [true, false, "스웜으로 맡기기"]);
+  await ev(`document.querySelector('.tilemenu [data-action="album-handoff"]')?.textContent.trim()`)], [true, false, "스웜으로 맡기기"]);
 const tileAlbumN = (await callsOf("producer_tile_album")).length;
-await clickAt(`document.querySelector('.flyout [data-action="album-handoff"]')`);
+await clickAt(`document.querySelector('.tilemenu [data-action="album-handoff"]')`);
 await waitFor(`(() => { const f = document.querySelector('${P(aiPane)}') ? null : [...document.querySelectorAll('${L} [data-flip-input]')].find((x) => x.value === '/swarm '); return !!f; })()`, 8000);
 await sleep(400);
 st = await tabState();

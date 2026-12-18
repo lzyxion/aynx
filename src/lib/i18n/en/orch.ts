@@ -1128,6 +1128,7 @@ export const orch: Record<keyof typeof koOrch, string> = {
   "inTile.fail.agy-agent-not-applied": "Antigravity did not apply the Aynx coordinator settings, so the coordinator was not started. Update Antigravity, then send again.",
   "inTile.fail.agy-producer-unsupported": "This Antigravity version does not offer what the coordinator needs (instructions and Aynx tools). Update Antigravity.",
   "inTile.fail.agy-untested-version": "Aynx has not checked this Antigravity version. The coordinator starts only on checked versions.",
+  "inTile.fail.branch-pending": "Send a first message in this branch before opening a swarm.",
   "inTile.fail.agy-fork-unsupported": "This Antigravity version cannot fork a conversation. Update Antigravity.",
   "inTile.fail.emptyGoal": "Write a goal after /swarm.",
   "inTile.fail.unknown": "Could not open the swarm. {detail}",

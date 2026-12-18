@@ -5,7 +5,7 @@
 //   node scripts/dev/run-harness.mjs chat-tile-convos-harness.mjs <outdir> --size 1280x860
 import {
   errors, ev, evj, sleep, shot, waitFor, key, clickAt, check, importApp, W, bootPage, callsOf, callCount, emit, L, markFrame, frameKept,
-  pushMirror, MIRROR_PANE, press, FIELD, setField, fieldState, openCT, CMODE, headOf, setLabel, setSubGen, done
+  pushMirror, MIRROR_PANE, press, FIELD, setField, fieldState, openCT, CMODE, headOf, setLabel, setSubGen, done, rightClickAt
 } from "./chat-tile-kit.mjs";
 
 // ═══ O. 채팅 타일의 "대화 ▸ 이 폴더의 지난 대화" — ⋯ 메뉴 · 단축키 · 목록의 폴더 = 그 타일 폴더 · 여는 자리 ═══════════════
@@ -21,41 +21,67 @@ await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, 1)`);
 const os = await openCT("claude", { cli: "claude", permMode: null, cliMode: CMODE });
 let OP = os.id, OTAB = os.tab;
 const O_HEAD = (paneId) => `document.querySelector('.pane-box[data-pane="${paneId}"] > [data-pane-head]')`;
-const switchButton = (id) => `${O_HEAD(id)}?.querySelector('[data-flip-toggle]')`;
-const switchTip = (id) => evj(`(() => { const b = ${switchButton(id)}; return JSON.stringify(b ? [b.getAttribute('aria-disabled'), b.title] : null); })()`);
-check("새 채팅 전환 단추에 대화가 없는 까닭", await switchTip(OP), ["true", "아직 이어 갈 대화가 없습니다"]);
+// 터미널 ⇄ 채팅 전환은 머리줄 단추가 아니라 ⋯ 메뉴의 줄(`data-action="flip"`)이다
+const FLIP_ROW = `document.querySelector('.tilemenu [data-action="flip"]')`;
+const openTileMenu = async (id) => {
+  for (let i = 0; i < 2 && !(await ev(`!!document.querySelector('.tilemenu')`)); i++) {
+    await clickAt(`${O_HEAD(id)}?.querySelector('[data-tile-menu-btn]')`);
+    await waitFor(`!!document.querySelector('.tilemenu')`, 2000);
+  }
+};
+const closeTileMenu = async (id) => {
+  if (await ev(`!!document.querySelector('.tilemenu')`)) await clickAt(`${O_HEAD(id)}?.querySelector('[data-tile-menu-btn]')`);
+  await waitFor(`!document.querySelector('.tilemenu')`, 2000);
+};
+/** [막힘, 까닭 글, 줄 이름] — 줄이 없으면 null */
+const switchTip = async (id) => {
+  await openTileMenu(id);
+  const out = await evj(`(() => { const b = ${FLIP_ROW}; return JSON.stringify(b ? [String(b.disabled), b.title, [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()] : null); })()`);
+  await closeTileMenu(id);
+  return out;
+};
+const menuFlip = async (id) => {
+  await openTileMenu(id);
+  await waitFor(`${FLIP_ROW}?.disabled === false`, 5000);
+  await clickAt(FLIP_ROW);
+};
+check("머리줄에 전환 단추 없음", await ev(`!!${O_HEAD(OP)}?.querySelector('[data-flip-toggle]')`), false);
+check("새 채팅의 ⋯ 전환 줄에 대화가 없는 까닭", (await switchTip(OP))?.slice(0, 2), ["true", "아직 이어 갈 대화가 없습니다"]);
+// 우클릭은 쓸 수 없는 줄을 숨긴다 — ⋯ 는 흐린 줄 · 까닭 그대로
+await rightClickAt(O_HEAD(OP));
+await waitFor(`!!document.querySelector('.tilemenu [data-action="folder-conversations"]')`, 2000);
+const rcRows = await evj(`JSON.stringify([...document.querySelectorAll('.tilemenu > [data-flyout], .tilemenu > [data-action]')].map((b) => [b.dataset.flyout ?? b.dataset.action, b.disabled === true]))`);
+check("머리줄 우클릭 — 흐린 전환 줄은 숨고 흐린 줄이 하나도 없다 · 지난 대화는 그대로", [rcRows.some(([a]) => a === "flip"), rcRows.some(([, d]) => d), rcRows.some(([a]) => a === "folder-conversations")], [false, false, true]);
+await shot("o0-head-rightclick.png");
+await key("Escape"); await waitFor(`!document.querySelector('.tilemenu')`, 2000);
 const picker = () => evj(`(async () => { const m = await ${FCV}; const p = document.querySelector('[data-folder-convos]'); if (!p) return 'null';
   return JSON.stringify({ anchor: m.folderConversationsAnchor()?.paneId ?? null, source: p.dataset.source, scope: p.dataset.scope, where: p.querySelector('[data-fc-where]')?.getAttribute('title') ?? p.querySelector('[data-fc-where]')?.dataset.tip ?? null,
     rows: [...p.querySelectorAll('[data-fc-row]')].map((r) => r.dataset.fcRow) }); })()`);
 const tabPanes = () => evj(`(async () => { const t = await ${W}; const tab = t.residentWindowTabs().find((x) => x.id === ${JSON.stringify(OTAB)}); if (!tab) return 'null'; const out = []; const st = [tab.root];
   while (st.length) { const x = st.pop(); if (x.type === 'leaf') out.push({ id: x.pane.id, kind: x.pane.kind, conv: x.pane.chat?.conv ?? null, autorun: x.pane.autorun ?? null, cwd: x.pane.cwd ?? x.pane.chat?.cwd ?? null }); else st.push(x.a, x.b); }
   return JSON.stringify({ panes: out, focus: t.paneOf(tab) }); })()`);
-/** ⋯ → 대화 ▸ → 이 폴더의 지난 대화 — 진짜 마우스로 */
+/** ⋯ → 지난 대화(묶음 없이 바로) — 진짜 마우스로 */
 const menuToConvos = async (paneId, shotName) => {
   // 새 타일이 막 선 직후에는 첫 누름이 빗나갈 수 있다 — 메뉴가 없을 때만 한 번 더
   for (let i = 0; i < 2 && !(await ev(`!!document.querySelector('.tilemenu')`)); i++) {
     await clickAt(`${O_HEAD(paneId)}?.querySelector('[data-tile-menu-btn]')`);
-    await waitFor(`!!document.querySelector('.tilemenu [data-flyout="convo"]')`, 2000);
+    await waitFor(`!!document.querySelector('.tilemenu [data-action="folder-conversations"]')`, 2000);
   }
-  if (!(await ev(`!!document.querySelector('.tilemenu [data-flyout="convo"]')`))) return { ok: false, why: "no convo row" };
+  if (!(await ev(`!!document.querySelector('.tilemenu [data-action="folder-conversations"]')`))) return { ok: false, why: "no convo row" };
   const rows = await evj(`JSON.stringify([...document.querySelectorAll('.tilemenu > [data-flyout], .tilemenu > [data-action]')].map((b) => b.dataset.flyout ?? b.dataset.action))`);
-  const FLY = `!!document.querySelector('.flyout [data-action="folder-conversations"]')`;
   await sleep(300);
-  await clickAt(`document.querySelector('.tilemenu [data-flyout="convo"]')`);
-  await waitFor(FLY, 3000);
-  if (!(await ev(FLY))) return { ok: false, why: "no flyout", rows };
-  const item = await evj(`(() => { const b = document.querySelector('.flyout [data-action="folder-conversations"]'); return JSON.stringify({ text: [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(), hint: b.querySelector('[data-menu-hint]')?.textContent.trim() ?? null, icon: !!b.querySelector('.mark svg'), all: [...document.querySelectorAll('.flyout [data-action]')].map((x) => x.dataset.action) }); })()`);
+  const item = await evj(`(() => { const b = document.querySelector('.tilemenu [data-action="folder-conversations"]'); return JSON.stringify({ text: [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim(), hint: b.querySelector('[data-menu-hint]')?.textContent.trim() ?? null, icon: !!b.querySelector('.mark svg'), all: [...document.querySelectorAll('.tilemenu > [data-action]')].map((x) => x.dataset.action).filter((a) => a === 'folder-conversations' || a === 'album-handoff') }); })()`);
   if (shotName) await shot(shotName);
-  await clickAt(`document.querySelector('.flyout [data-action="folder-conversations"]')`);
+  await clickAt(`document.querySelector('.tilemenu [data-action="folder-conversations"]')`);
   await waitFor(`!!document.querySelector('[data-folder-convos]')`, 3000);
   await sleep(500);
   return { ok: true, rows, item, menuGone: await ev(`!document.querySelector('.tilemenu')`) };
 };
 
-// O1 ⋯ 메뉴 — 대화 묶음 · 이름 · 아이콘 · 단축키 글자 · 누르면 그 타일 폴더의 목록 · 콘솔 오류 0(runOnMenu)
+// O1 ⋯ 메뉴 — 지난 대화 줄(묶음 없이) · 이름 · 아이콘 · 단축키 글자 · 누르면 그 타일 폴더의 목록 · 콘솔 오류 0(runOnMenu)
 let om = await menuToConvos(OP, "o1-chat-menu-convo.png");
-check("O1 채팅 타일 ⋯ — 분할 · 분리 다음 '대화 ▸' · 닫기", [om.ok, om.rows?.[0], om.rows?.[1], om.rows?.at(-1)], [true, "split", "convo", "close"]);
-check("O1 대화 ▸ — 이 폴더의 지난 대화 하나 · 아이콘 · Ctrl+Shift+Y", om.item, { text: "이 폴더의 지난 대화", hint: "Ctrl+Shift+Y", icon: true, all: ["folder-conversations"] });
+check("O1 채팅 타일 ⋯ — 분할 · 분리 다음 터미널 전환 · 지난 대화 · 닫기", [om.ok, om.rows?.[0], om.rows?.[1], om.rows?.[2], om.rows?.at(-1)], [true, "split", "flip", "folder-conversations", "close"]);
+check("O1 지난 대화 하나 · 아이콘 · Ctrl+Shift+Y", om.item, { text: "지난 대화", hint: "Ctrl+Shift+Y", icon: true, all: ["folder-conversations"] });
 let opk = await picker();
 check("O1 누름 → 메뉴 닫힘 · 목록이 그 채팅 타일 폴더로(자리 = 그 타일 · 이 폴더 범위)", [om.menuGone, opk?.anchor, opk?.source, opk?.scope, opk?.where, opk?.rows],
   [true, OP, "tile", "here", os.chat.cwd, [OID(1), OID(2)]]);
@@ -160,7 +186,7 @@ check("O3 콘솔 오류 0", errors.slice(), []);
 let curChat = await chatIdOf(OP);
 await emit({ t: "turnStarted", turn: "o7" }, curChat);
 await sleep(400);
-check("도는 턴의 전환 단추에 일하는 중인 까닭", await switchTip(OP), ["true", "일하는 중에는 전환할 수 없습니다"]);
+check("도는 턴의 ⋯ 전환 줄에 일하는 중인 까닭", (await switchTip(OP))?.slice(0, 2), ["true", "일하는 중에는 전환할 수 없습니다"]);
 oc0 = await callCount();
 await menuToConvos(OP);
 check("O7 바닥 줄 Enter = 옆에서 이어서(턴 중)", await footKeys(), "beside");
@@ -252,30 +278,31 @@ check("O4 터미널로 열기 → launch_spec{resume} · 그 자리 셸 타일(�
 check("O4 콘솔 오류 0", errors.slice(), []);
 
 // 같은 대화를 양방향으로 전환한다. 거절 뒤에도 같은 터미널에서 다시 누를 수 있다.
-const termSwitch = switchButton(oTerm.id);
-await waitFor(`${termSwitch}?.getAttribute('aria-disabled') === 'false'`, 5000);
-check("로컬 AI 터미널의 전환 단추", await ev(`${termSwitch}?.getAttribute('aria-label')`), "채팅으로 전환");
+await openTileMenu(oTerm.id);
+await waitFor(`${FLIP_ROW}?.disabled === false`, 5000);
+await closeTileMenu(oTerm.id);
+check("로컬 AI 터미널의 ⋯ 전환 줄", (await switchTip(oTerm.id))?.[2], "채팅으로 전환");
 const sourceStream = await ev(`(async () => { const p = (await ${W}).findPaneAnywhere(${JSON.stringify(oTerm.id)}); return p.historyStreamId ?? p.id; })()`);
 await ev(`(window.__ctOpenFail = '[conversation-busy] held', 1)`);
-await clickAt(termSwitch);
+await menuFlip(oTerm.id);
 await waitFor(`!!document.querySelector('.toasts .toast')`, 3000);
 check("넘겨받기 거절 뒤 원래 터미널 유지", (await tabPanes()).panes.map((p) => [p.kind, p.id]), [["local", oTerm.id]]);
 await dismissToasts();
 await ev(`(window.__ctOpenFail = null, 1)`);
 oc0 = await callCount();
-await ev(`(() => { const b = ${termSwitch}; b.click(); b.click(); })()`);
+// 두 번 불러도(메뉴 · 단축키가 겹쳐도) 넘겨받기는 한 번 — 전환 함수를 곧장 두 번
+await ev(`(async () => { const s = await ${importApp("app/tile-switch.svelte.ts")}; const p = (await ${W}).findPaneAnywhere(${JSON.stringify(oTerm.id)}); void s.switchTile(p); void s.switchTile(p); return 1; })()`);
 await waitFor(`!!document.querySelector('[data-chat-tile-face]')`, 5000);
 otp = await tabPanes();
 const switched = otp.panes[0];
 check("터미널 → 채팅은 같은 대화 한 잎", otp.panes.map((p) => [p.kind, p.conv]), [["chat", OID(2)]]);
 check("두 번 눌러도 넘겨받기 한 번", (await callsOf("chat_tile_open", oc0)).filter((a) => a.mode.handoffStream).map((a) => a.mode),
   [{ kind: "resume", conv: OID(2), handoffStream: sourceStream }]);
-const chatSwitch = switchButton(switched.id);
-check("채팅 타일의 전환 단추", await ev(`${chatSwitch}?.getAttribute('aria-label')`), "터미널로 전환");
+check("채팅 타일의 ⋯ 전환 줄", (await switchTip(switched.id))?.[2], "터미널로 전환");
 ocChat = await chatIdOf(switched.id);
 oc0 = await callCount();
 await ev(`(window.__ctHoldClose = ${JSON.stringify(ocChat)}, 1)`);
-await clickAt(chatSwitch);
+await menuFlip(switched.id);
 check("채팅 닫기 응답을 기다리는 동안 셸 열기 없음", [
   await waitFor(`typeof window.__ctFinishClose === 'function'`, 5000),
   (await callsOf("open_local_session", oc0)).length,
@@ -384,13 +411,13 @@ await ev(`(window.__convOthers = ${JSON.stringify(O_LIST)}, window.__ctSnap = { 
 await pushMirror({ ...MIRROR_PANE, chat: { ...MIRROR_PANE.chat, cli: "claude" } });
 await waitFor(`!!document.querySelector('${L} [data-chat-tile-face]')`, 8000);
 const ORP = await ev(`document.querySelector('${L}')?.closest('[data-pane]')?.dataset.pane ?? ''`);
-check("원격 웹 창에서도 전환 단추가 보이고 대화가 없으면 비활성 안내", await switchTip(ORP), ["true", "아직 이어 갈 대화가 없습니다"]);
+check("원격 웹 창의 ⋯ 에도 전환 줄 · 대화가 없으면 비활성 안내", (await switchTip(ORP))?.slice(0, 2), ["true", "아직 이어 갈 대화가 없습니다"]);
 // 원격 창의 첫 알림(저장된 배치)이 메뉴 오른쪽 위를 덮는다 — 걷고 누른다
 await ev(`([...document.querySelectorAll('.toasts .toast .x')].forEach((b) => b.click()), 1)`);
 await waitFor(`!document.querySelector('.toasts .toast')`, 3000);
 om = await menuToConvos(ORP, "o6-remote-menu.png");
 opk = await picker();
-check("O6 원격 창 — 대화 ▸ 이 폴더의 지난 대화 · 누르면 그 타일 폴더의 목록", [om.ok, om.item?.all, opk?.anchor, opk?.where, opk?.rows], [true, ["folder-conversations"], ORP, "C:/src/proj", [OID(1), OID(2)]]);
+check("O6 원격 창 — ⋯ › 지난 대화 · 누르면 그 타일 폴더의 목록", [om.ok, om.item?.all, opk?.anchor, opk?.where, opk?.rows], [true, ["folder-conversations"], ORP, "C:/src/proj", [OID(1), OID(2)]]);
 await key("Escape");
 // O6 원격 창(폰 포함)의 같은 목록에도 앨범 표식 — 원격 창도 Run 요약을 받아 둔다(변화 사건으로만 새로 읽음)
 {

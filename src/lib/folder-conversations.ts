@@ -123,6 +123,19 @@ export function folderLists(list: ConversationList | null, ctx: FolderContext): 
   return { here, project, all };
 }
 
+/** 범위마다 상한에 잘린 대화 수 — `folderLists` 와 같은 cwd 규칙으로 센다 */
+export function hiddenCounts(list: ConversationList | null, ctx: FolderContext): Record<"here" | "project" | "all", number> {
+  const hidden = list?.hidden ?? [];
+  const sum = (keep: (k: string) => boolean) => hidden.reduce((n, h) => (keep(pathKey(h.cwd)) ? n + h.count : n), 0);
+  const here = ctx.folder ? pathKey(ctx.folder) : "";
+  const keys = ctx.project && ctx.project.paths.length > 1 ? new Set(ctx.project.paths.map(pathKey)) : null;
+  return {
+    here: here === "" ? 0 : sum((k) => k === here),
+    project: keys ? sum((k) => keys.has(k)) : 0,
+    all: sum(() => true),
+  };
+}
+
 export interface ScopeChip {
   scope: FolderScope;
   count: number;

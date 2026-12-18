@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hiddenImageCount, pictureKey, userPictures, isViewKey, linkChips, mergeLatestPage, notesInReach, placeNotes, runningToolIndexes, parseInline, parseMarkdown, prependItems, toolFlag, toolHeadline, unwrapPasted, agentTurnCopies, withoutImagePlaceholders, liveGrew, liveMark, type LiveRow } from "$lib/transcript";
+import { hiddenImageCount, pictureKey, userPictures, isViewKey, linkChips, mergeLatestPage, notesInReach, placeNotes, runningToolIndexes, parseInline, parseMarkdown, prependItems, toolFlag, toolHeadline, unwrapPasted, agentTurns, withoutImagePlaceholders, liveGrew, liveMark, type LiveRow } from "$lib/transcript";
 import type { TranscriptItem } from "$lib/context";
 
 describe("liveGrew", () => {
@@ -278,7 +278,7 @@ describe("사람 말의 그림 자리", () => {
   });
 });
 
-describe("agentTurnCopies (에이전트 답 복사)", () => {
+describe("agentTurns (에이전트 답 복사 · 분기 재료)", () => {
   const it_ = (role: TranscriptItem["role"], text: string | null = null): TranscriptItem => ({
     role,
     text,
@@ -301,16 +301,43 @@ describe("agentTurnCopies (에이전트 답 복사)", () => {
       it_("user", "셋째"),
       it_("assistant", "끝"),
     ]);
-    const m = agentTurnCopies(s, true);
-    expect([...m.entries()]).toEqual([
+    const m = agentTurns(s, true);
+    expect([...m.entries()].map(([k, v]) => [k, v.text])).toEqual([
       ["h4", "먼저 봅니다.\n\n결과:\n```sh\nls\n```"],
       ["h8", "끝"],
     ]);
+    // 앞뒤 사람 줄 — 답 글이 없는 턴("둘째")은 건너뛰어도 다음 사람 줄은 바로 뒤의 것
+    expect(m.get("h4")?.opener?.text).toBe("질문");
+    expect(m.get("h4")?.next?.text).toBe("둘째");
+    expect(m.get("h8")?.opener?.text).toBe("셋째");
+    expect(m.get("h8")?.next).toBeNull();
   });
 
   it("끝 턴이 진행 중이면 그 턴은 없다", () => {
     const s = seq([it_("user", "a"), it_("assistant", "b"), it_("user", "c"), it_("assistant", "쓰는 중")]);
-    expect([...agentTurnCopies(s, false).keys()]).toEqual(["h1"]);
+    expect([...agentTurns(s, false).keys()]).toEqual(["h1"]);
+  });
+
+  it("사람 줄 없이 시작한 답은 연 줄이 없다", () => {
+    const m = agentTurns(seq([it_("assistant", "앞 대화 끝"), it_("user", "a")]), true);
+    expect(m.get("h0")).toEqual({ text: "앞 대화 끝", opener: null, next: expect.objectContaining({ text: "a" }), ms: null });
+  });
+
+  it("걸린 시간 = 연 사람 줄 ~ 그 턴의 가장 늦은 기록 시각 · 시각이 없으면 null", () => {
+    const at = (item: TranscriptItem, ms: number | null): TranscriptItem => ({ ...item, at: ms });
+    const m = agentTurns(
+      seq([
+        at(it_("user", "q1"), 1_000),
+        at(it_("assistant", "보는 중"), 2_000),
+        at(it_("tool"), 73_000),
+        at(it_("assistant", "끝"), 72_000),
+        at(it_("user", "q2"), 80_000),
+        at(it_("assistant", "a2"), null),
+      ]),
+      true,
+    );
+    expect(m.get("h3")?.ms).toBe(72_000);
+    expect(m.get("h5")?.ms).toBeNull();
   });
 });
 

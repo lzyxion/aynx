@@ -32,6 +32,12 @@ const CALL_BUDGET: Duration = Duration::from_secs(4);
 const FRESH: Duration = Duration::from_secs(60);
 /// 꼬리 바이트 — 로컬과 같다(`agent_sessions::TAIL_BYTES`).
 const TAIL_BYTES: u64 = 64 * 1024;
+/// 꼬리 창에 모델 줄이 없을 때 원격이 마지막 모델 줄을 찾는 범위(끝에서). GNU `tac` 이 있으면 끝에서 거슬러 첫 줄에서 멈추니 넓게,
+/// 없으면 `tail -c | grep` 이 범위를 다 읽으니 좁게 — 좁은 쪽은 실측(최근 200개)으로 Codex 7% 쯤이 못 미친다(그때는 앞 창의 값).
+const LAST_SCAN_BYTES: u64 = 2 * 1024 * 1024;
+const LAST_SCAN_BACK_BYTES: u64 = 32 * 1024 * 1024;
+/// 그 줄 하나의 상한 — 넘으면 잘린 줄이라 풀지 못하고 앞 창의 값으로 둔다.
+const LAST_LINE_MAX: u64 = 64 * 1024;
 const INDEX_TAIL_BYTES: u64 = 256 * 1024;
 const CWDS_MAX: usize = 256;
 
@@ -176,6 +182,8 @@ pub(crate) struct FetchItem {
     pub path: String,
     pub head: u64,
     pub tail: u64,
+    /// 앞 · 꼬리 사이가 있는 파일 — 끝 몇 바이트에서 이 글자가 든 마지막 줄 하나(마지막 모델 줄)
+    pub last: Option<(u64, &'static str)>,
 }
 
 fn head_bytes(t: &SessionTarget) -> u64 {
@@ -190,6 +198,7 @@ pub(crate) fn fetch_item(f: &Listed) -> FetchItem {
             path: f.path.clone(),
             head: 0,
             tail: INDEX_TAIL_BYTES,
+            last: None,
         };
     }
     let head = local::target(f.agent).map(head_bytes).unwrap_or(64 * 1024);
@@ -199,21 +208,30 @@ pub(crate) fn fetch_item(f: &Listed) -> FetchItem {
     } else {
         0
     };
+    let last = match local::target(f.agent).map(|t| &t.source) {
+        Ok(SessionSource::JsonlFiles { last: Some(l), .. }) if f.size > head + TAIL_BYTES => Some((LAST_SCAN_BYTES.min(f.size), l.needle)),
+        _ => None,
+    };
     FetchItem {
         path: f.path.clone(),
         head,
         tail,
+        last,
     }
 }
 
 fn item_bound(i: &FetchItem) -> u64 {
-    i.head + i.tail + 64
+    i.head + i.tail + if i.last.is_some() { LAST_LINE_MAX + 64 } else { 0 } + 64
 }
 
 /// 대화 파일의 줄은 JSON(`{` 로 시작)이라 표식 줄과 섞이지 않는다 — 부를 때마다 새 표식이라 더 그렇다.
 /// 표식 앞의 줄바꿈은 우리가 넣은 것이라 가를 때 떼어 낸다([`parse_fetch`]).
 pub(crate) fn fetch_command(nonce: &str, items: &[FetchItem]) -> String {
     let mut script = String::new();
+    if items.iter().any(|it| it.last.is_some()) {
+        // 한 번만 잰다 — BusyBox `tac` 은 파일을 통째 메모리에 올리고, 옛 BusyBox `grep` 은 `-a` 를 모른다.
+        script.push_str("R=; tac --version 2>/dev/null | grep -q GNU && R=1; G=grep; echo x | grep -a x >/dev/null 2>&1 && G=\"grep -a\"; ");
+    }
     for (i, it) in items.iter().enumerate() {
         let p = crate::ssh::sh_quote(&it.path);
         if it.head > 0 {
@@ -228,6 +246,13 @@ pub(crate) fn fetch_command(nonce: &str, items: &[FetchItem]) -> String {
                 it.tail
             ));
         }
+        if let Some((n, needle)) = it.last {
+            let needle = crate::ssh::sh_quote(needle);
+            script.push_str(&format!(
+                "printf '\\n{nonce} {i} L\\n'; if [ -n \"$R\" ]; then tac {p} | head -c {LAST_SCAN_BACK_BYTES} | LC_ALL=C $G -m 1 -F -e {needle}; \
+                 else tail -c {n} {p} | LC_ALL=C $G -F -e {needle} | tail -n 1; fi 2>/dev/null | head -c {LAST_LINE_MAX}; "
+            ));
+        }
     }
     script.push_str(&format!("printf '\\n{nonce} END\\n'"));
     format!("sh -c {}", crate::ssh::sh_quote(&script))
@@ -237,6 +262,8 @@ pub(crate) fn fetch_command(nonce: &str, items: &[FetchItem]) -> String {
 pub(crate) struct Fetched {
     pub head: Option<Vec<u8>>,
     pub tail: Option<Vec<u8>>,
+    /// [`FetchItem::last`] 의 답 — 없거나 잘렸으면 앞 창의 값으로 둔다(파일이 온전한지는 이것을 보지 않는다)
+    pub last: Option<Vec<u8>>,
 }
 
 /// 끝이 잘렸으면(시한 · 상한) 마지막 조각은 버린다 — 반쯤 온 조각을 온전한 것으로 믿지 않는다.
@@ -255,6 +282,7 @@ pub(crate) fn parse_fetch(nonce: &str, out: &[u8]) -> (HashMap<usize, Fetched>, 
         match which {
             "H" => e.head = Some(body.to_vec()),
             "T" => e.tail = Some(body.to_vec()),
+            "L" => e.last = Some(body.to_vec()),
             _ => {}
         }
     }
@@ -303,13 +331,14 @@ pub(crate) fn parse_fetched(f: &Listed, got: Fetched) -> (Option<Parsed>, Option
     let Ok(t) = local::target(f.agent) else {
         return (None, None);
     };
-    let SessionSource::JsonlFiles { parse, .. } = &t.source;
+    let SessionSource::JsonlFiles { parse, last, .. } = &t.source;
     let name = file_name(&f.path);
     let stem = name
         .strip_suffix(".jsonl")
         .or_else(|| name.strip_suffix(".JSONL"))
         .unwrap_or(name)
         .to_string();
+    let last_line = got.last;
     let chunk = local::chunk_from_parts(stem, got.head.unwrap_or_default(), got.tail);
     let tokens = if f.agent == "codex" {
         codex_tokens(if chunk.tail.is_empty() {
@@ -320,7 +349,10 @@ pub(crate) fn parse_fetched(f: &Listed, got: Fetched) -> (Option<Parsed>, Option
     } else {
         None
     };
-    (parse(&chunk).filter(Parsed::sampled_turns), tokens)
+    let parsed = parse(&chunk)
+        .filter(Parsed::sampled_turns)
+        .map(|p| local::with_last_line(p, &chunk, *last, last_line.as_deref()));
+    (parsed, tokens)
 }
 
 /// 셈은 머리 한 번에 파일 전체가 온 때만 선다 — 큰 파일은 머리 · 꼬리 사이를 모르므로 세지 않는다.
@@ -852,8 +884,8 @@ fn launch_from_cache(
             Some(f) => f(&id),
             None => {
                 return Err(tr!(
-                    ko: "{name} 은(는) 새 대화로 계속할 수 없습니다",
-                    en: "{name} cannot continue in a new conversation",
+                    ko: "{name} 은(는) 분기할 수 없습니다",
+                    en: "{name} cannot branch a conversation",
                     name = t.display
                 ))
             }

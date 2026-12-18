@@ -174,6 +174,12 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
         (None, Some(from)) => Mode::Fork { from },
         (None, None) => Mode::Fresh,
     };
+    // [여기서 분기] — Claude 의 자를 자리는 띄울 때마다 기록에서 다시 고른다(열기 뒤 원본에 턴이 늘어도 같은 자리)
+    let fork_at = st.fork_at.as_deref().filter(|_| matches!(mode, Mode::Fork { .. }));
+    let claude_at = match (st.cli, mode, fork_at) {
+        (Cli::Claude, Mode::Fork { from }, Some(at)) => super::claude_fork_cut(from, at)?,
+        _ => None,
+    };
     // 이어 가는 대화는 마지막 모델로 뜬다 — 고르지 않았으면 그 대화의 처음 값을 이름으로 싣는다(새 대화에는 싣지 않는다)
     let first = st.first.as_ref().filter(|_| st.conversation.is_some());
     let first_model = first.map(|f| f.0.as_str());
@@ -201,6 +207,7 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 exe: &exe,
                 mode,
                 session_id: &fresh,
+                resume_at: claude_at.as_deref(),
                 model: &st.model,
                 first_model,
                 effort: st.effort.as_deref(),
@@ -231,6 +238,7 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 mcp: mcp.as_ref().map(|m| codex::Mcp { name: m.name, url: &m.url, token_env: crate::tile_env::MCP_TOKEN_ENV, tools: &[] }),
                 external: &ext,
                 perm_mode: st.perm_mode.as_deref(),
+                fork_through: fork_at,
             };
             if let Some(m) = &mcp {
                 add.push((crate::tile_env::MCP_TOKEN_ENV.to_string(), m.token.clone()));
@@ -335,6 +343,7 @@ pub(super) fn prepare_remote(id: &str, st: &State, proc: ProcId, add_dir: Option
                 exe: name,
                 mode,
                 session_id: &fresh,
+                resume_at: None,
                 model: &st.model,
                 first_model,
                 effort: st.effort.as_deref(),
@@ -364,6 +373,7 @@ pub(super) fn prepare_remote(id: &str, st: &State, proc: ProcId, add_dir: Option
                 mcp: aynx.as_ref().map(|m| codex::Mcp { name: m.name, url: &m.url, token_env: crate::tile_env::MCP_TOKEN_ENV, tools: &[] }),
                 external: &[],
                 perm_mode: st.perm_mode.as_deref(),
+                fork_through: None,
             };
             if let Some(m) = &aynx {
                 vars.push((crate::tile_env::MCP_TOKEN_ENV, &m.token));
@@ -395,6 +405,7 @@ pub(super) fn rejoin_adapter(
                 exe: name,
                 mode,
                 session_id: conv.unwrap_or(""),
+                resume_at: None,
                 model: &st.model,
                 first_model: None,
                 effort: st.effort.as_deref(),
@@ -419,6 +430,7 @@ pub(super) fn rejoin_adapter(
                 mcp: None,
                 external: &[],
                 perm_mode: st.perm_mode.as_deref(),
+                fork_through: None,
             };
             Box::new(codex::Codex::tile(&o).with_tier(st.tier.as_deref()).with_collab_mode(st.collab_mode.as_deref()))
         }

@@ -264,7 +264,7 @@ await send("Input.insertText", { text: "대화 scratch" }); await sleep(400);
 const pal = JSON.parse(await ev(`JSON.stringify({ sections: [...${P}.querySelectorAll('.section')].map(s => s.textContent.trim()), rows: [...${P}.querySelectorAll('[data-row]')].map(r => r.querySelector('.label').textContent.trim() + ' | ' + (r.querySelector('.tail')?.textContent.trim() ?? '')), hint: ${P}.querySelector('[data-keys]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null })`));
 console.log("palette:", JSON.stringify(pal));
 check(pal.sections.join("|") === "지난 대화" && pal.rows.length === 1 && pal.rows[0].startsWith("Scratch question | ~/scratch"), `대화 접두사 → 지난 대화 줄 (${pal.rows.join(" / ")})`);
-check(/Shift.*새 대화로 계속/.test(pal.hint ?? ""), `고른 줄의 변형 힌트 = Shift ↵ 새 대화로 계속 (${pal.hint})`);
+check(/Shift.*분기/.test(pal.hint ?? ""), `고른 줄의 변형 힌트 = Shift ↵ 분기 (${pal.hint})`);
 const footFits = await ev(`(() => { const f = ${P}.querySelector('[data-palette-foot]'); const last = [...f.querySelectorAll('.grp')].pop(); return last.getBoundingClientRect().right <= f.getBoundingClientRect().right - 12; })()`);
 check(footFits === true, "바닥 줄의 접두사가 넘치지 않는다");
 console.log("capture:", await shot("convo-palette.png"));

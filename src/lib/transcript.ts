@@ -250,25 +250,49 @@ export function unwrapPasted(text: string): string {
   return text.replace(/<pasted_content id="([^"]*)">\r?\n?([\s\S]*?)\r?\n?<\/pasted_content id="\1">/g, "$2");
 }
 
-/** 턴마다 마지막 에이전트 줄 id → 복사할 글(에이전트 말 원문만 빈 줄로). 끝 턴은 `lastDone` 일 때만 — 답을 쓰는 중이면 단추가 없다 */
-export function agentTurnCopies(seq: readonly { id: string; item: TranscriptItem }[], lastDone: boolean): Map<string, string> {
-  const out = new Map<string, string>();
+/** 답 턴의 앞뒤 사람 줄 — [여기서 분기]가 자를 자리를 고르는 재료 */
+export interface AgentTurnEnd {
+  /** 그 턴을 연 사람 줄 — 앞에 사람 줄이 없으면 null */
+  opener: TranscriptItem | null;
+  /** 다음 턴을 연 사람 줄 — 끝 턴이면 null */
+  next: TranscriptItem | null;
+}
+
+export interface AgentTurn extends AgentTurnEnd {
+  /** 복사할 글 — 에이전트 말 원문만 빈 줄로 */
+  text: string;
+  /** 연 사람 줄 ~ 그 턴의 마지막 기록 시각(권한 대기 포함) — 어느 쪽 시각이든 없으면(꼬리 줄 · 연 줄 없음) null */
+  ms: number | null;
+}
+
+/** 턴마다 마지막 에이전트 줄 id → 그 턴(복사할 글 · 앞뒤 사람 줄). 끝 턴은 `lastDone` 일 때만 — 답을 쓰는 중이면 단추가 없다 */
+export function agentTurns(seq: readonly { id: string; item: TranscriptItem }[], lastDone: boolean): Map<string, AgentTurn> {
+  const out = new Map<string, AgentTurn>();
   let texts: string[] = [];
   let last: string | null = null;
-  const flush = () => {
-    if (last !== null && texts.length > 0) out.set(last, texts.join("\n\n"));
+  let opener: TranscriptItem | null = null;
+  let endAt: number | null = null;
+  const flush = (next: TranscriptItem | null) => {
+    if (last !== null && texts.length > 0) {
+      const from = opener?.at ?? null;
+      const ms = from !== null && endAt !== null && endAt >= from ? endAt - from : null;
+      out.set(last, { text: texts.join("\n\n"), opener, next, ms });
+    }
     texts = [];
     last = null;
+    endAt = null;
   };
   for (const { id, item } of seq) {
     if (item.role === "user") {
-      flush();
+      flush(item);
+      opener = item;
       continue;
     }
     last = id;
+    if (item.at !== null && (endAt === null || item.at > endAt)) endAt = item.at;
     if (item.role === "assistant" && item.text && item.text.trim() !== "") texts.push(item.text.trim());
   }
-  if (lastDone) flush();
+  if (lastDone) flush(null);
   return out;
 }
 

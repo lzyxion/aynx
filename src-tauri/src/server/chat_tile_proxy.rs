@@ -23,7 +23,7 @@ use tauri::Manager;
 use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
-    CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_FORK_PROTOCOL, CHAT_TILE_LAST_PROTOCOL,
+    CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_FORK_AT_PROTOCOL, CHAT_TILE_FORK_PROTOCOL, CHAT_TILE_LAST_PROTOCOL,
     CHAT_TILE_CONNECT_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REMOTE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL,
     CHAT_TILE_STEER_PROTOCOL, CHAT_TILE_TASK_OUTPUT_PROTOCOL,
 };
@@ -130,9 +130,18 @@ fn remote_protocol(remote: bool) -> Result<(), String> {
 }
 
 /// 판 53 미만 서버는 `mode.kind == "fork"` 를 모른다(`[bad-body]`) — 열기를 보내지 않는다.
+/// 판 66 미만 서버는 `mode.at` 을 버리고 대화 끝까지 갈라 온다 — 기준점 있는 포크도 보내지 않는다.
 fn fork_protocol(mode: &Value) -> Result<(), String> {
     let is_fork = mode.get("kind").and_then(Value::as_str) == Some("fork");
+    let at = is_fork && mode.get("at").is_some_and(|v| !v.is_null());
     match client::negotiated_protocol() {
+        Some(p) if at && p < CHAT_TILE_FORK_AT_PROTOCOL => Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 답에서 분기할 수 없습니다. 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot branch from an answer. Restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        )),
         Some(p) if is_fork && p < CHAT_TILE_FORK_PROTOCOL => Err(with_reason(
             SERVER_OUTDATED,
             tr!(
@@ -795,6 +804,8 @@ mod tests {
         let gate = &gate[..gate.find("\n}").unwrap()];
         assert!(gate.contains("p < CHAT_TILE_FORK_PROTOCOL") && gate.contains("SERVER_OUTDATED"));
         assert_eq!(super::super::ipc::frame::CHAT_TILE_FORK_PROTOCOL, 53);
+        // 기준점(`mode.at`)이 있으면 판 66 — 옛 서버는 그 칸을 버린다
+        assert!(gate.contains("at && p < CHAT_TILE_FORK_AT_PROTOCOL"));
     }
 
     /// 첨부는 판 39 서버에만 — 옛 서버는 몸의 칸을 버려 글만 간다.

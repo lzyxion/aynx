@@ -1,4 +1,4 @@
-//! 에이전트 대화 목록 — 에이전트 CLI 가 남긴 지난 대화를 프로젝트 · 워크트리별로 보여 주고 재개 · 새 대화로 계속(포크) 명령을 짓는다 (docs/log/2026-09-26-agent-sessions.md).
+//! 에이전트 대화 목록 — 에이전트 CLI 가 남긴 지난 대화를 프로젝트 · 워크트리별로 보여 주고 재개 · 분기(포크) 명령을 짓는다 (docs/log/2026-09-26-agent-sessions.md).
 //! 화면의 단어는 "대화"다. 코드 이름 `agent_sessions` 는 CLI 들이 스스로를 "session" 이라 부르는 말 그대로 둔다.
 //! 대화 파일은 90 MB 까지 자라므로 통째로 읽지 않는다 — 앞과 꼬리만 읽고 `(경로, mtime, 크기)` 캐시에 둔다.
 //! 묶기 비교는 `crate::worktree::comparable` 한 벌이다 — OS 분기가 없다.
@@ -31,6 +31,10 @@ const LIMIT_DEFAULT: usize = 50;
 const LIMIT_MAX: usize = 500;
 const OTHERS_MAX: usize = 100;
 const INDEX_TAIL_BYTES: u64 = 1024 * 1024;
+/// 꼬리 창에 모델 줄이 없을 때(끝의 큰 첨부 · 도구 출력 줄) 그 앞을 거슬러 읽는 상한 — 최근 200개 실측에서 마지막 모델 줄은
+/// Claude 200 KB · Codex 3.4 MB 안에 있었다. 못 찾으면 앞 창의 값으로 둔다.
+const LAST_PICK_SCAN_MAX: u64 = 4 * 1024 * 1024;
+const LAST_PICK_WINDOW: u64 = 256 * 1024;
 const CACHE_MAX: usize = 8192;
 
 // ── 에이전트 표 — 에이전트마다 다른 것은 여기에만 있다 ──
@@ -55,6 +59,8 @@ pub(crate) struct Parsed {
     prompt: Option<String>,
     started_at: Option<i64>,
     model: Option<String>,
+    /// `model` 과 같은 줄의 추론 강도(Claude 답 줄 `effort` · Codex `turn_context.effort`) — 없으면 CLI 기본.
+    effort: Option<String>,
     forked_from: Option<String>,
     /// 첫 사람 자리의 말이 프로듀서 지침 머리글이다(갈라 온 Codex 프로듀서) — 제목은 갈라 온 대화의 것([`inherit_fork_titles`]).
     briefed: bool,
@@ -84,8 +90,23 @@ pub(crate) enum SessionSource {
         /// 대화가 아니면(빈 대화 · 사이드체인 · 비대화형) `None`. Codex 는 메타만 맞으면 `Some` 이고 턴을 봤는지는
         /// [`Parsed::sampled_turns`] — 상태 DB 가 없는 쪽(원격)은 그것이 참인 것만 받는다.
         parse: fn(&Chunk) -> Option<Parsed>,
+        /// 목록의 `model` · `effort` 를 싣는 줄 — 꼬리 창에 없으면 거슬러 읽는다([`scan_back`]).
+        last: Option<&'static LastPick>,
     },
 }
+
+/// 한 줄의 (모델, 강도).
+type ModelEffort = (String, Option<String>);
+
+/// 모델 · 강도를 함께 싣는 기록 줄(Claude 답 줄 · Codex `turn_context`).
+pub(crate) struct LastPick {
+    /// 이 글자가 없는 줄(큰 첨부 · 도구 출력)은 JSON 으로 풀지 않는다 — 두 CLI 모두 빈칸 없는 JSON 을 쓴다.
+    pub(crate) needle: &'static str,
+    pub(crate) pick: fn(&Value) -> Option<ModelEffort>,
+}
+
+const CLAUDE_PICK: LastPick = LastPick { needle: "\"type\":\"assistant\"", pick: claude_pick };
+const CODEX_PICK: LastPick = LastPick { needle: "\"type\":\"turn_context\"", pick: codex_pick };
 
 type CustomTitles = fn(&Path) -> HashMap<String, String>;
 /// 루트와 id 들 → 받아들인 상태 DB 행(cwd 대조는 파일마다 [`admitted`] 가 한다) — 훑기 한 번에 한 번 부른다.
@@ -166,6 +187,7 @@ pub(crate) const TARGETS: &[SessionTarget] = &[
             layout: Layout::DirPerProject,
             head_bytes: 64 * 1024,
             parse: claude_parse,
+            last: Some(&CLAUDE_PICK),
         },
         id_ok: uuid_shape,
         resume_argv: claude_resume,
@@ -187,6 +209,7 @@ pub(crate) const TARGETS: &[SessionTarget] = &[
             layout: Layout::DateTree,
             head_bytes: 128 * 1024,
             parse: codex_sample,
+            last: Some(&CODEX_PICK),
         },
         id_ok: uuid_shape,
         resume_argv: codex_resume,
@@ -202,7 +225,7 @@ pub(crate) const TARGETS: &[SessionTarget] = &[
 ];
 
 /// 원격 · 훅 표([`TARGETS`]) 밖의 로컬 CLI(agy) — 로컬 지난 대화 목록 · 재개 · 기록 보기 · 지우기 · 로컬 사용량 · 한도를 지원한다.
-/// 포크 · 이름 바꾸기 · 원격 목록은 없다.
+/// CLI 포크 명령 · 이름 바꾸기 · 원격 목록은 없다(분기는 채팅 타일의 ACP `session/fork` 로만).
 pub(crate) const AGY: SessionTarget = SessionTarget {
     id: "agy",
     display: "Antigravity",
@@ -211,6 +234,7 @@ pub(crate) const AGY: SessionTarget = SessionTarget {
         layout: Layout::BrainDir,
         head_bytes: 64 * 1024,
         parse: agy::parse,
+        last: None,
     },
     id_ok: uuid_shape,
     resume_argv: agy::resume_argv,
@@ -298,6 +322,13 @@ pub(crate) fn str_of(v: &Value) -> Option<&str> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty())
 }
 
+/// 강도 낱말만(`high` · `xhigh` · `persistent` …) — 모양이 틀리면 CLI 기본으로 둔다.
+fn effort_of(v: &Value) -> Option<String> {
+    str_of(v)
+        .filter(|e| e.len() <= 32 && e.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        .map(str::to_owned)
+}
+
 pub(crate) fn ms_of(ts: &Value) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(ts.as_str()?)
         .ok()
@@ -340,6 +371,23 @@ fn claude_prompt(v: &Value) -> Option<String> {
         return None;
     }
     prompt_title(t)
+}
+
+/// 모델이 있는 답 줄 — `<synthetic>` 은 모델이 아니다. 강도는 같은 줄의 것.
+fn claude_pick(v: &Value) -> Option<ModelEffort> {
+    if v["type"] != "assistant" || v["isSidechain"] == true {
+        return None;
+    }
+    let m = str_of(&v["message"]["model"]).filter(|m| !m.starts_with('<'))?;
+    Some((m.to_owned(), effort_of(&v["effort"])))
+}
+
+fn codex_pick(v: &Value) -> Option<ModelEffort> {
+    if v["type"] != "turn_context" {
+        return None;
+    }
+    let m = str_of(&v["payload"]["model"])?;
+    Some((m.to_owned(), effort_of(&v["payload"]["effort"])))
 }
 
 fn claude_parse(c: &Chunk) -> Option<Parsed> {
@@ -386,8 +434,9 @@ fn claude_parse(c: &Chunk) -> Option<Parsed> {
             }
             "assistant" => {
                 convo = true;
-                if let Some(m) = str_of(&v["message"]["model"]).filter(|m| !m.starts_with('<')) {
-                    p.model = Some(m.to_owned());
+                if let Some((m, e)) = claude_pick(v) {
+                    p.model = Some(m);
+                    p.effort = e;
                 }
             }
             "ai-title" => {
@@ -507,8 +556,9 @@ fn codex_sample(c: &Chunk) -> Option<Parsed> {
     {
         if v["type"] == "turn_context" {
             p.turns = true;
-            if let Some(m) = str_of(&v["payload"]["model"]) {
-                p.model = Some(m.to_owned());
+            if let Some((m, e)) = codex_pick(v) {
+                p.model = Some(m);
+                p.effort = e;
             }
         } else if in_head && p.prompt.is_none() {
             if !p.briefed && codex_user_texts(v).iter().any(|t| producer_brief(t)) {
@@ -574,7 +624,8 @@ pub(crate) fn read_tail(path: &Path, n: u64) -> std::io::Result<Vec<u8>> {
 }
 
 /// 앞이 줄 가운데서 끝나면 그 줄의 끝까지 더 읽는다 — 그림을 붙인 첫 말은 한 줄이 수십~수백 KB 라, 앞이 그 줄을 자르면 목록에서 그 대화가 빠진다.
-fn read_chunk(path: &Path, head: u64) -> std::io::Result<Chunk> {
+/// 함께 주는 것은 앞 · 꼬리 창 사이(앞 창 끝 줄 다음 ~ 꼬리 창 첫 온전한 줄) — 사이가 없으면 `None`.
+fn read_chunk_gap(path: &Path, head: u64) -> std::io::Result<(Chunk, Option<(u64, u64)>)> {
     let mut f = std::fs::File::open(path)?;
     let size = f.metadata()?.len();
     let mut head_buf = Vec::new();
@@ -597,19 +648,98 @@ fn read_chunk(path: &Path, head: u64) -> std::io::Result<Chunk> {
     }
     let head = head_buf.len() as u64;
     let mut tail_buf = None;
+    let mut gap = None;
     if size > head {
         // 꼬리는 한 바이트 앞부터 — `chunk_from_parts` 가 꼬리의 첫 줄을 잘린 줄로 보고 버리므로, 꼬리가 줄 첫머리에서 시작하면 온전한 줄 하나를 잃는다.
         let start = size.saturating_sub(TAIL_BYTES).max(head).saturating_sub(1);
         f.seek(SeekFrom::Start(start))?;
         let mut buf = Vec::new();
-        f.take(TAIL_BYTES + 1).read_to_end(&mut buf)?;
+        (&mut f).take(TAIL_BYTES + 1).read_to_end(&mut buf)?;
+        let lo = head_buf.iter().rposition(|b| *b == b'\n').map_or(0, |i| i as u64 + 1);
+        let hi = start + buf.iter().position(|b| *b == b'\n').map_or(buf.len(), |i| i + 1) as u64;
+        gap = (hi > lo).then_some((lo, hi));
         tail_buf = Some(buf);
     }
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    Ok(chunk_from_parts(stem, head_buf, tail_buf))
+    Ok((chunk_from_parts(stem, head_buf, tail_buf), gap))
+}
+
+#[cfg(test)]
+fn read_chunk(path: &Path, head: u64) -> std::io::Result<Chunk> {
+    read_chunk_gap(path, head).map(|(c, _)| c)
+}
+
+/// `[lo, hi)` 를 끝에서부터 창 단위로 거슬러 마지막 모델 줄을 찾는다(`lo` · `hi` 는 줄 첫머리). `max` 바이트를 넘으면 `None`.
+/// 창 첫 조각은 앞 줄의 끝이라 다음 창에 붙여 온전한 줄로만 푼다 — 상한에 걸린 조각은 버린다.
+fn scan_back(path: &Path, lo: u64, hi: u64, last: &LastPick, max: u64) -> Option<ModelEffort> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let finder = memchr::memmem::Finder::new(last.needle.as_bytes());
+    let floor = lo.max(hi.saturating_sub(max));
+    let mut pos = hi;
+    let mut carry: Vec<u8> = Vec::new();
+    while pos > floor {
+        let n = (pos - floor).min(LAST_PICK_WINDOW);
+        pos -= n;
+        let mut buf = vec![0u8; usize::try_from(n).ok()?];
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        f.read_exact(&mut buf).ok()?;
+        buf.extend_from_slice(&carry);
+        let body = if pos > lo {
+            match buf.iter().position(|b| *b == b'\n') {
+                Some(i) => i + 1,
+                None => {
+                    carry = buf;
+                    continue;
+                }
+            }
+        } else {
+            0
+        };
+        for line in buf[body..].split(|b| *b == b'\n').rev() {
+            if finder.find(line).is_none() {
+                continue;
+            }
+            if let Some(r) = serde_json::from_slice::<Value>(line).ok().and_then(|v| (last.pick)(&v)) {
+                return Some(r);
+            }
+        }
+        buf.truncate(body);
+        carry = buf;
+    }
+    None
+}
+
+/// 원격 — 꼬리 창에 모델 줄이 없으면 원격이 골라 보낸 줄(`tac | grep -m 1` · 없으면 `tail -c | grep | tail -n 1`)로 덮는다. 없으면 앞 창의 값 그대로.
+pub(crate) fn with_last_line(mut p: Parsed, c: &Chunk, last: Option<&LastPick>, line: Option<&[u8]>) -> Parsed {
+    let (Some(l), Some(bytes)) = (last, line) else { return p };
+    if c.tail.iter().any(|v| (l.pick)(v).is_some()) {
+        return p;
+    }
+    let found = bytes
+        .split(|b| *b == b'\n')
+        .rev()
+        .find_map(|x| serde_json::from_slice::<Value>(x).ok().and_then(|v| (l.pick)(&v)));
+    if let Some((m, e)) = found {
+        p.model = Some(m);
+        p.effort = e;
+    }
+    p
+}
+
+/// 꼬리 창에 모델 줄이 없을 때만 거슬러 읽어 덮는다 — 못 찾으면 앞 창의 값 그대로.
+fn with_last_pick(mut p: Parsed, c: &Chunk, gap: Option<(u64, u64)>, last: Option<&LastPick>, path: &Path, max: u64) -> Parsed {
+    let (Some(l), Some((lo, hi))) = (last, gap) else { return p };
+    if c.tail.iter().any(|v| (l.pick)(v).is_some()) {
+        return p;
+    }
+    if let Some((m, e)) = scan_back(path, lo, hi, l, max) {
+        p.model = Some(m);
+        p.effort = e;
+    }
+    p
 }
 
 /// 로컬 [`read_chunk`] 와 원격(`crate::agent_sessions_remote`)이 같은 다듬기를 지난다.
@@ -738,11 +868,11 @@ fn parsed_of(t: &SessionTarget, f: &FileStamp) -> Option<Arc<Parsed>> {
         }
     }
     let SessionSource::JsonlFiles {
-        head_bytes, parse, ..
+        head_bytes, parse, last, ..
     } = &t.source;
-    let parsed = read_chunk(&f.path, *head_bytes)
+    let parsed = read_chunk_gap(&f.path, *head_bytes)
         .ok()
-        .and_then(|c| parse(&c))
+        .and_then(|(c, gap)| parse(&c).map(|p| with_last_pick(p, &c, gap, *last, &f.path, LAST_PICK_SCAN_MAX)))
         .map(Arc::new);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if cache.len() >= CACHE_MAX {
@@ -785,6 +915,8 @@ pub struct AgentSession {
     /// 마지막 활동(파일 mtime, epoch ms).
     pub updated_at: i64,
     pub model: Option<String>,
+    /// `model` 과 같은 기록 줄의 추론 강도 — 채팅 타일로 다시 열 때 그 대화의 값을 잇는다.
+    pub effort: Option<String>,
     pub forked_from: Option<String>,
     pub cwd_exists: bool,
     /// 제목을 이을 갈라 온 대화(지침 머리글로 시작한 프로듀서 대화 — 제 제목이 대체 글일 때만) — 화면에 싣지 않는다
@@ -808,6 +940,15 @@ pub struct AgentSessionList {
     pub groups: Vec<CwdSessions>,
     pub others: Vec<AgentSession>,
     pub others_more: bool,
+    /// 상한에 잘린 대화 수(대화의 cwd 마다) — 화면이 범위마다 "더 있음" 을 센다. 후보 파일 상한(`MAX_FILES_PER_AGENT`) 밖은 모른다.
+    pub hidden: Vec<HiddenDir>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenDir {
+    pub cwd: String,
+    pub count: usize,
 }
 
 pub(crate) fn record(
@@ -842,6 +983,7 @@ pub(crate) fn record(
         started_at: p.started_at,
         updated_at,
         model: p.model.clone(),
+        effort: p.effort.clone(),
         forked_from: p.forked_from.clone(),
         cwd_exists,
         inherit: p.forked_from.clone().filter(|_| p.briefed && title_source == TitleSource::Fallback),
@@ -1008,13 +1150,18 @@ fn scan(
         lists.push(&mut others);
         inherit_fork_titles(sources, &mut lists);
     }
-    let cut = |v: &mut Vec<AgentSession>, n: usize| -> bool {
+    let mut hidden: HashMap<String, usize> = HashMap::new();
+    let mut cut = |v: &mut Vec<AgentSession>, n: usize| -> bool {
         v.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
+        for s in v.iter().skip(n) {
+            *hidden.entry(s.cwd.clone()).or_default() += 1;
+        }
         let more = v.len() > n;
         v.truncate(n);
         more
     };
-    let others_more = cut(&mut others, OTHERS_MAX);
+    // 더 보기(`limit` 를 키운 읽기)는 등록 밖 대화도 같이 늘린다
+    let others_more = cut(&mut others, OTHERS_MAX.max(limit));
     let groups = cwds
         .iter()
         .zip(groups)
@@ -1028,10 +1175,13 @@ fn scan(
             }
         })
         .collect();
+    let mut hidden: Vec<HiddenDir> = hidden.into_iter().map(|(cwd, count)| HiddenDir { cwd, count }).collect();
+    hidden.sort_by(|a, b| a.cwd.cmp(&b.cwd));
     AgentSessionList {
         groups,
         others,
         others_more,
+        hidden,
     }
 }
 
@@ -1146,7 +1296,7 @@ fn codex_meta_cwd(path: &Path, id: &str) -> Option<String> {
     str_of(&meta["cwd"]).map(str::to_owned)
 }
 
-/// `into` — 새 대화로 계속을 기록된 폴더가 아니라 이 폴더에서 연다(기록된 폴더가 지워졌어도 된다).
+/// `into` — 분기를 기록된 폴더가 아니라 이 폴더에서 연다(기록된 폴더가 지워졌어도 된다).
 /// 재개에는 받지 않는다 — 같은 대화를 다른 폴더에서 이으면 그 대화가 두 폴더에 걸친다.
 fn launch_spec_in(
     t: &'static SessionTarget,
@@ -1167,8 +1317,8 @@ fn launch_spec_in(
             Some(f) => f(&id),
             None => {
                 return Err(tr!(
-                    ko: "{name} 은(는) 새 대화로 계속할 수 없습니다",
-                    en: "{name} cannot continue in a new conversation",
+                    ko: "{name} 은(는) 분기할 수 없습니다",
+                    en: "{name} cannot branch a conversation",
                     name = t.display
                 ))
             }
@@ -1178,8 +1328,8 @@ fn launch_spec_in(
     if let Some(into) = into {
         if mode != "fork" {
             return Err(tr!(
-                ko: "다른 폴더로 가져오기는 새 대화로 계속할 때만 됩니다",
-                en: "Only continuing as a new conversation can move to another folder"
+                ko: "다른 폴더로 가져오기는 분기할 때만 됩니다",
+                en: "Only a branch can move to another folder"
             ));
         }
         if !Path::new(into).is_dir() {
@@ -1288,6 +1438,11 @@ pub(crate) fn codex_files_of(roots: &[PathBuf], id: &str) -> Vec<PathBuf> {
     let over = out.len().saturating_sub(FILES_MAX);
     out.drain(..over);
     out
+}
+
+/// 이름에 `id` 가 든 Codex 기록 파일(모든 뿌리) — 분기한 대화의 앞 기록(`history_base`)이 가리키는 부모 파일 찾기. 내용은 읽지 않는다.
+pub(crate) fn codex_named_files(roots: &[PathBuf], id: &str) -> Vec<PathBuf> {
+    roots.iter().flat_map(|root| codex_named_paths(root, id)).collect()
 }
 
 /// `<root>/YYYY/MM/DD/` 아래 이름에 `id` 가 든 `.jsonl` — 이름만 보고 내용은 읽지 않는다. 순서는 정하지 않는다.

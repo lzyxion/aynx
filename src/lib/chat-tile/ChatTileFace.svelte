@@ -24,6 +24,8 @@
    * - 압축은 사람 op 하나(`compactChatTile`) — 프로세스가 없으면 Claude 는 입력 칸에 `/compact` 를 넣기만 한다(보내기는 사람).
    * - 되감기는 사람이 카드의 [실행]을 눌러야만 간다 — 기록 줄 단추 · `/rewind` 고르기는 카드(미리 보기)를 열 뿐이다.
    *   대화 되감기 뒤 되감은 글은 입력 칸이 비었을 때만 넣는다(보내지 않는다 · 친 글을 덮지 않는다).
+   * - 답 줄의 [여기서 분기]는 그 답까지 이어받은 새 채팅 타일을 옆에 연다 — 이 타일 · 원본 대화에는 아무것도 보내지 않는다.
+   *   첫 말 전의 분기 타일은 원본 기록을 그 답까지만 보인다(`itemsThroughBranch` — 자를 자리는 서버와 같은 규칙).
    * - 검토 · 목표(Codex)는 사람이 카드의 단추를 눌러야만 간다 — `/review` · `/goal` 은 카드를 열 뿐이고 실패해도 다시 보내지 않는다.
    *   목표 띠의 [멈춤] [다시] [지우기]도 누른 그 한 번뿐 · MCP 상태는 풍선을 열 때 · [새로 고침] 때만 CLI 에 묻는다(열린 동안 스스로 묻지 않는다).
    * - 카드 · 모드 메뉴 · 모델 메뉴 · 맥락 풍선 · MCP 풍선 · `/` 메뉴 · 고르기 메뉴는 한 번에 하나만 열린다.
@@ -115,6 +117,7 @@
   import { chatModeView, codexControlsView, collabModeOk, isPlanItem } from "$lib/chat-tile/chat-tile-mode";
   import { chatTileTranscriptRemote, type ChatTileDecision, type ReviewTargetWire } from "$lib/chat-tile/chat-tile-api";
   import { agentConversationImage, agentConversationTranscript, type TranscriptItem, type TranscriptPage, type TranscriptPicture } from "$lib/context";
+  import type { AgentTurnEnd } from "$lib/transcript";
   import { chainConvs, chainHistories } from "$lib/orchestration/producer-history";
   import { createAlbumSegments } from "$lib/orchestration/album-segments.svelte.js";
   import AlbumMark from "$lib/orchestration/player/AlbumMark.svelte";
@@ -164,7 +167,8 @@
   import { offeredAiClis, type AiCli } from "$lib/session";
   import { chatFormCli } from "$lib/ai-launch-pick";
   import { settings } from "$lib/settings.svelte.js";
-  import { conversationList } from "$lib/app/agent-sessions.svelte.js";
+  import { conversationList, openChatTileBranch } from "$lib/app/agent-sessions.svelte.js";
+  import { branchOfTurn, itemsThroughBranch } from "$lib/chat-tile/chat-tile-branch";
   import { remoteConversations } from "$lib/app/remote-conversations.svelte.js";
   import { runSummaries } from "$lib/app/orch-pulse.svelte.js";
   import { albumNameOfConv } from "$lib/orchestration/convo-albums";
@@ -251,14 +255,35 @@
     return chainHistories(ownPage, chain.map((c) => earlierPage(cli, c)));
   });
 
+  /** 첫 말 전의 [여기서 분기] 타일 — 원본 기록(`conv` = `forkFrom`)을 그 답까지만 보인다 */
+  const branchCut = $derived(
+    !target.conv && target.forkFrom && target.forkAt && conv?.toLowerCase() === target.forkFrom.toLowerCase() ? target.forkAt : null,
+  );
+  /** 원본이 그 뒤로 길어도 기준점이 든 쪽까지 거슬러 읽는다 — 못 찾으면 최신 쪽 그대로(띄울 때 서버가 `[bad-anchor]` 로 알린다) */
+  const BRANCH_PAGES_MAX = 50;
+  async function pageThroughBranch(c: string, at: string): Promise<TranscriptPage> {
+    let before: number | null = null;
+    let first: TranscriptPage | null = null;
+    for (let n = 0; n < BRANCH_PAGES_MAX; n++) {
+      const p = await agentConversationTranscript(target.cli, c, before, PAGE);
+      first ??= p;
+      const kept = itemsThroughBranch(p.items, at);
+      if (kept) return { ...p, items: kept, ...(first.title !== undefined ? { title: first.title } : {}) };
+      if (p.cursor === null) break;
+      before = p.cursor;
+    }
+    return first ?? agentConversationTranscript(target.cli, c, null, PAGE);
+  }
+
   async function ownPage(before: number | null): Promise<TranscriptPage> {
     const c = conv;
     if (!c) throw new Error("no-conversation");
     const seq = before === null ? ++pageTitleSeq : 0;
+    const cut = before === null && !target.host ? branchCut : null;
     // 원격 채팅 타일의 기록은 그 호스트에 있다 — 서버가 이 타일의 원격 접속으로 읽는다
     const page = target.host
       ? ((await chatTileTranscriptRemote(target.chat, before, PAGE)) ?? { items: [], cursor: null })
-      : await agentConversationTranscript(target.cli, c, before, PAGE).then((p) => ({ ...p, items: segs.tag(c, p.items) }));
+      : await (cut ? pageThroughBranch(c, cut) : agentConversationTranscript(target.cli, c, before, PAGE)).then((p) => ({ ...p, items: segs.tag(c, p.items) }));
     // 늦게 온 옛 응답이 새 응답을 덮지 않게 — 대화 id 가 바뀐 뒤의 응답은 `chatTileTitle` 이 id 로 버린다
     if (before === null && seq === pageTitleSeq) pageTitle = { conv: c, title: page.title ?? null, empty: page.items.length === 0 };
     const partials = untrack(() => live?.partials ?? []);
@@ -1096,6 +1121,24 @@
       return (await fetchPage(null)).items;
     } catch {
       return null;
+    }
+  }
+
+  /** 분기할 대화 — 보이는 기록이 이 타일의 대화일 때만(첫 말 전 포크 타일은 원본 기록을 보인다) */
+  const branchConv = $derived(target.forkFrom && !target.conv ? null : conv);
+  let branching = false;
+  async function branchFrom(at: string | null): Promise<void> {
+    const c = branchConv;
+    const cli = target.cli;
+    if (!c || branching || cli === "agy") return;
+    branching = true;
+    try {
+      // Plan 은 작업 모드라 넘기지 않는다(앨범 뒤 채팅의 `backPick` 과 같다)
+      const perm = live ? live.permMode : target.permMode;
+      const keep = { model: target.model, effort: target.effort, permMode: perm === "plan" ? null : perm };
+      await openChatTileBranch({ cli, conv: c, cwd: target.cwd, at, paneId: target.paneId, tab: phone, keep });
+    } finally {
+      branching = false;
     }
   }
 
@@ -1958,6 +2001,21 @@
   {/if}
 {/snippet}
 
+{#snippet branchAction(turn: AgentTurnEnd)}
+  {@const b = branchOfTurn(turn, { cli: target.cli, remote: !!target.host, conv: branchConv })}
+  {#if b}
+    <button
+      type="button"
+      class="rw-btn br-btn"
+      class:touch={phone}
+      data-chat-tile-branch={b.at ?? ""}
+      title={t("pane.chatTile.branch.action")}
+      aria-label={t("pane.chatTile.branch.action")}
+      onclick={() => void branchFrom(b.at)}><UiIcon name="branch-split" size={14} /></button
+    >
+  {/if}
+{/snippet}
+
 {#snippet rewindAction(it: TranscriptItem)}
   {#if live && !live.gone && (target.conv !== null || !!st?.conversationId) && rewindable(it, rewindScopesNow)}
     <button
@@ -2106,6 +2164,8 @@
     mcpWords={segs.mcpWords}
     userMark={segs.mcpWords ? segs.userMark : undefined}
     userAction={rewindAction}
+    agentAction={branchAction}
+    turnTime
     {toolTask}
     {toolTaskRunning}
     agentGlyph={target.cli}
@@ -2319,7 +2379,7 @@
     display: none;
   }
 
-  /* 기록 사람 줄의 [되감기] — 복사 단추와 같은 크기 · 같은 보임(데스크톱은 호버 · 포커스, 폰은 늘) */
+  /* 기록 사람 줄의 [되감기] · 답 줄의 [여기서 분기](`br-btn`) — 복사 단추와 같은 크기 · 같은 보임(데스크톱은 호버 · 포커스, 폰은 늘) */
   .rw-btn {
     display: inline-flex;
     align-items: center;
@@ -2352,6 +2412,8 @@
 
   :global([data-item="user"]:hover) .rw-btn,
   :global([data-item="user"]:focus-within) .rw-btn,
+  :global(.item:hover) .br-btn,
+  :global(.item:focus-within) .br-btn,
   .rw-btn.touch {
     opacity: 1;
   }

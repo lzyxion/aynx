@@ -183,6 +183,8 @@ pub(crate) struct TileOpts<'a> {
     pub mode: Mode<'a>,
     /// Fresh · Fork 의 `--session-id` (uuid) — Resume 에서는 보지 않는다.
     pub session_id: &'a str,
+    /// Fork 만 — 원본의 이 줄까지만 이어받는다(`--resume-session-at`). 서버가 기록에서 고른 그 턴의 마지막 줄 `uuid`.
+    pub resume_at: Option<&'a str>,
     pub model: &'a str,
     /// `model` 이 빈 값일 때 `--model` 에 실을 이 대화의 처음 모델(서버가 기억한 것) — 어댑터는 고르지 않은 것으로 다룬다.
     pub first_model: Option<&'a str>,
@@ -225,7 +227,8 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
         Mode::Resume { conv } => uuid_ok(conv),
         Mode::Fork { from } => uuid_ok(from) && uuid_ok(o.session_id) && from != o.session_id,
     };
-    if !conv_ok {
+    let at_ok = o.resume_at.is_none_or(|at| matches!(o.mode, Mode::Fork { .. }) && uuid_ok(at));
+    if !conv_ok || !at_ok {
         return Err("bad-conversation");
     }
     if o.perm_mode.is_some_and(|m| !TILE_MODES.contains(&m)) {
@@ -266,7 +269,11 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
         Mode::Fresh => a.extend(["--session-id".into(), o.session_id.into()]),
         Mode::Resume { conv } => a.extend(["--resume".into(), conv.into()]),
         Mode::Fork { from } => {
-            a.extend(["--resume".into(), from.into(), "--fork-session".into(), "--session-id".into(), o.session_id.into()])
+            a.extend(["--resume".into(), from.into()]);
+            if let Some(at) = o.resume_at {
+                a.extend(["--resume-session-at".into(), at.into()]);
+            }
+            a.extend(["--fork-session".into(), "--session-id".into(), o.session_id.into()]);
         }
     }
     Ok(a)

@@ -344,6 +344,29 @@ fn codex_meta_line(id: &str, cwd: &str, source: Value, forked: Option<&str>) -> 
     json!({"type": "session_meta", "payload": pl})
 }
 
+/// 다시 열 때 잇는 강도 — 모델과 같은 줄에서만 · 낱말 꼴만(Claude 답 줄 `effort` · Codex `turn_context.effort`)
+#[test]
+fn effort_rides_with_the_model_line() {
+    let mut said = c_assistant("claude-opus-5-5", "main");
+    said["effort"] = json!("xhigh");
+    let p = claude_parse(&chunk(U1, claude_file("/w"), vec![said.clone()])).unwrap();
+    assert_eq!((p.model.as_deref(), p.effort.as_deref()), (Some("claude-opus-5-5"), Some("xhigh")));
+    assert_eq!(record(claude(), &p, 5, None, true).effort.as_deref(), Some("xhigh"));
+    // 뒤 줄에 강도가 없으면(옛 CLI) 앞 줄의 강도를 남기지 않는다
+    let p = claude_parse(&chunk(U1, claude_file("/w"), vec![said.clone(), c_assistant("claude-haiku-5-5", "main")])).unwrap();
+    assert_eq!((p.model.as_deref(), p.effort), (Some("claude-haiku-5-5"), None));
+    said["effort"] = json!("../x");
+    assert_eq!(claude_parse(&chunk(U1, claude_file("/w"), vec![said])).unwrap().effort, None);
+
+    let mut head = vec![codex_meta_line(U3, "/w", json!("cli"), None)];
+    head.extend(codex_body());
+    let turn = |e: Value| json!({"type": "turn_context", "payload": {"cwd": "/w", "model": "gpt-6.3-astra", "effort": e}});
+    let p = codex_parse(&chunk("rollout-x", head.clone(), vec![turn(json!("persistent"))])).unwrap();
+    assert_eq!((p.model.as_deref(), p.effort.as_deref()), (Some("gpt-6.3-astra"), Some("persistent")));
+    let p = codex_parse(&chunk("rollout-x", head, vec![turn(json!("high")), turn(Value::Null)])).unwrap();
+    assert_eq!(p.effort, None, "강도 없는 턴 = CLI 기본");
+}
+
 fn codex_body() -> Vec<Value> {
     vec![
         json!({"type": "response_item", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "<permissions instructions>"}]}}),
@@ -429,6 +452,39 @@ fn read_chunk_reads_only_head_and_tail_of_a_big_file() {
     assert_eq!(p.ai_title.as_deref(), Some("Tail title"));
     assert_eq!(p.model.as_deref(), Some("tail-model"));
     assert_eq!(p.prompt.as_deref(), Some("Fix the flaky build script"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 끝에 큰 줄(첨부 · 도구 출력)이 있어 꼬리 창에 답 줄이 없는 대화 — 그 앞을 거슬러 마지막 모델 · 강도를 읽는다(창을 넘는 큰 줄도 이어 붙여 건너뛴다).
+/// 상한 안에 없으면 앞 창의 값 그대로.
+#[test]
+fn last_model_is_found_behind_a_big_tail_line() {
+    let dir = temp_dir("last-pick");
+    let path = dir.join(format!("{U1}.jsonl"));
+    let mut said = c_assistant("claude-sonnet-5-5", "main");
+    said["effort"] = json!("high");
+    let mut s = lines(&claude_file("/w"));
+    // 앞 창(64 KB)을 넘기는 사람 줄들 — 앞 창에는 `claude-opus-5` 답 줄만 있다
+    let filler = c_user(json!("x".repeat(1000)), "/w", json!({"isMeta": true})).to_string();
+    while s.len() < 80 * 1024 {
+        s.push_str(&filler);
+        s.push('\n');
+    }
+    s.push_str(&lines(&[said]));
+    // 창(256 KB)보다 큰 줄 하나 + 꼬리 창(64 KB)보다 큰 첨부 줄
+    s.push_str(&lines(&[json!({"type": "attachment", "attachment": {"blob": "y".repeat(300 * 1024)}})]));
+    s.push_str(&lines(&[json!({"type": "attachment", "attachment": {"blob": "z".repeat(100 * 1024)}})]));
+    std::fs::write(&path, &s).unwrap();
+
+    let (c, gap) = read_chunk_gap(&path, 64 * 1024).unwrap();
+    let p = claude_parse(&c).unwrap();
+    assert_eq!(p.model.as_deref(), Some("claude-opus-5"), "앞 · 꼬리 창만으로는 낡은 앞 값");
+    assert!(c.tail.is_empty(), "꼬리 창은 큰 줄 가운데서 시작해 온전한 줄이 없다");
+    let found = with_last_pick(p.clone(), &c, gap, Some(&CLAUDE_PICK), &path, LAST_PICK_SCAN_MAX);
+    assert_eq!((found.model.as_deref(), found.effort.as_deref()), (Some("claude-sonnet-5-5"), Some("high")));
+    // 상한이 답 줄까지 닿지 못하면 앞 창의 값으로 떨어진다
+    let short = with_last_pick(p, &c, gap, Some(&CLAUDE_PICK), &path, 200 * 1024);
+    assert_eq!((short.model.as_deref(), short.effort), (Some("claude-opus-5"), None));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -677,6 +733,13 @@ fn scan_limit_cuts_and_reports_more() {
     let list = scan(&sources(&f), std::slice::from_ref(&proj), 1);
     assert_eq!(list.groups[0].sessions.len(), 1);
     assert!(list.groups[0].more);
+    // 잘린 수는 대화의 cwd 마다 — 보이는 것과 더하면 상한 없는 읽기와 같다
+    let whole = scan(&sources(&f), std::slice::from_ref(&proj), LIMIT_MAX);
+    let shown = |l: &AgentSessionList| l.groups[0].sessions.len() + l.others.len();
+    let cut: usize = list.hidden.iter().map(|h| h.count).sum();
+    assert!(cut > 0);
+    assert_eq!(shown(&list) + cut, shown(&whole));
+    assert!(whole.hidden.is_empty());
     let _ = std::fs::remove_dir_all(&f.dir);
 }
 

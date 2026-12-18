@@ -16,6 +16,7 @@ fn tile() -> Claude {
         exe: "C:/bin/claude.exe",
         mode: Mode::Fresh,
         session_id: S1,
+        resume_at: None,
         model: "",
         first_model: None,
         effort: None,

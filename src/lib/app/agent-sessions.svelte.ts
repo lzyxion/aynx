@@ -3,9 +3,12 @@ import { isRemote } from "$lib/ipc";
 import { agentConversationLaunched, agentConversationLinks, agentSessionDelete, agentSessionLaunchSpec, agentSessionRename, agentSessionsList } from "$lib/context";
 import {
   buildScopes,
+  CONVERSATIONS_LIMIT_MAX,
   chatOpenBlockKey,
   chatOpenState,
+  conversationForkForm,
   conversationLinkKey,
+  conversationPick,
   conversationPaletteEntries,
   deleteBlock,
   flatConversations,
@@ -55,11 +58,10 @@ import { conversationTarget, type ConversationTarget } from "$lib/project-start"
 import { listPanes, newAiPane, newChatTilePane, type ChatTileHost, type ChatTileSpec, type PaneSpec } from "$lib/session";
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import { focusAuxStream } from "$lib/app/workspace-status.svelte.js";
-import { chatSpecWithConv, cliDefaultOf, newChatTileId, paneStreamOf, seenSpecOf } from "$lib/chat-tile/spec";
+import { chatSpecWithConv, newChatTileId, paneStreamOf } from "$lib/chat-tile/spec";
 import type { ChatTileMode } from "$lib/chat-tile/chat-tile-api";
 import { openChatTileEntry } from "$lib/app/chat-tile-open";
 import { chatTileErrorText } from "$lib/chat-tile/chat-tile-text";
-import { lastPermModeSeed, lastPickFor, refreshChatTileLast } from "$lib/app/chat-tile-seen";
 import { isRemoteConversation } from "$lib/remote-conversations";
 import { remoteRunLeft } from "$lib/app/remote-left-runs.svelte.js";
 
@@ -75,6 +77,8 @@ let loading = $state(false);
 let failed = $state<string | null>(null);
 let home = $state<string | null>(null);
 let homeAsked = false;
+/** [이전 대화 더 보기] — 누르면 `loading`(그 읽기만의 표시), 끝나면 `on` · 이 창이 사는 동안 목록을 큰 상한으로 읽는다 */
+let expand = $state<"off" | "loading" | "on">("off");
 /** 늦게 온 옛 답이 새 목록을 덮지 않게 */
 let seq = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -106,6 +110,20 @@ export function conversationsError(): string | null {
   return failed;
 }
 
+export function conversationsExpand(): "off" | "loading" | "on" {
+  return expand;
+}
+
+export async function expandConversations(): Promise<void> {
+  if (expand !== "off") return;
+  expand = "loading";
+  try {
+    await loadConversations();
+  } finally {
+    expand = "on";
+  }
+}
+
 export function conversationHome(): string | null {
   return home;
 }
@@ -127,7 +145,7 @@ export async function loadConversations(): Promise<void> {
     void loadConversationLinks();
     const locals = localProjects(projects());
     await Promise.all(locals.filter((p) => worktreesOf(p.id) === undefined).map((p) => loadWorktrees(p)));
-    const r = await agentSessionsList(registeredCwds(projects(), readyWorktrees));
+    const r = await agentSessionsList(registeredCwds(projects(), readyWorktrees), expand === "off" ? undefined : CONVERSATIONS_LIMIT_MAX);
     if (mine === seq) {
       list = r;
       failed = null;
@@ -514,6 +532,11 @@ export async function openConversation(
   stillIdle?: () => boolean,
 ): Promise<void> {
   if (mode === "resume" && goToOpenConversation(s)) return;
+  // CLI 에 포크 명령이 없는 agy 는 채팅 타일로 갈라 온다
+  if (mode === "fork" && forkFormOf(s) === "chat") {
+    await openConversationForkInChat(s, into, at, how);
+    return;
+  }
   let spec;
   try {
     spec = await agentSessionLaunchSpec(s.agent, s.id, mode, into);
@@ -527,6 +550,15 @@ export async function openConversation(
   // 가져와 계속이면 원래 폴더가 아니라 새 타일이 서는 폴더
   const label = scopeLabelOf({ ...s, cwd: spec.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
   placeOpened(pane, spec.cwd, label, at, how === "replace" && stillIdle && !stillIdle() ? "beside" : how);
+}
+
+function forkFormOf(s: AgentConversation): "terminal" | "chat" | null {
+  return conversationForkForm(s.agent, { chatTile: settings.chatTile, remote: isRemoteConversation(s) });
+}
+
+/** 지난 대화의 [분기]를 그릴지 — 줄 · 시트 · 시작 화면이 같은 판정을 쓴다 */
+export function conversationForkable(s: AgentConversation): boolean {
+  return forkFormOf(s) !== null;
 }
 
 /** 줄 · 시트 · 팔레트가 쓰는 판정 */
@@ -600,7 +632,7 @@ async function openInChat(
   const host = isRemoteConversation(s) ? s.host : null;
   let spec: ChatTileSpec;
   try {
-    spec = await resumeChatTile(cli, s.id, s.model, undefined, host ? { alias: host } : undefined);
+    spec = await resumeChatTile(cli, s.id, conversationKeep(s), undefined, host ? { alias: host } : undefined);
   } catch (e) {
     // 사람이 SSH 물음을 닫았으면 조용히
     if (!hasReason(String(e), "cancelled")) showNotice(chatTileErrorText(e));
@@ -645,7 +677,7 @@ async function openInChat(
 }
 
 /**
- * 같은 대화를 다른 폴더에서 새 대화(fork)로 채팅 타일에 연다 — 원본 대화와 다른 창 열림을 건드리지 않는다.
+ * 같은 대화를 새 대화(fork)로 채팅 타일에 연다(`into` = 다른 폴더에서) — 원본 대화와 다른 창 열림을 건드리지 않는다.
  */
 export async function openConversationForkInChat(
   s: AgentConversation,
@@ -653,10 +685,10 @@ export async function openConversationForkInChat(
   at?: { tabId: string; paneId: string },
   how: ConversationPlace = "replace",
 ): Promise<boolean> {
-  if (isRemoteConversation(s) || !settings.chatTile || (s.agent !== "claude" && s.agent !== "codex")) return false;
+  if (isRemoteConversation(s) || !settings.chatTile || (s.agent !== "claude" && s.agent !== "codex" && s.agent !== "agy")) return false;
   let spec: ChatTileSpec;
   try {
-    spec = await forkChatTile(s.agent, s.id, into ?? null, s.model);
+    spec = await forkChatTile(s.agent, s.id, into ?? null, conversationKeep(s));
   } catch (e) {
     showNotice(chatTileErrorText(e));
     return false;
@@ -667,79 +699,110 @@ export async function openConversationForkInChat(
   return true;
 }
 
-/** 이어 갈 타일의 값(앨범 뒤 채팅) — 있으면 그 CLI 의 마지막 고르기를 쓰지 않는다 */
+/**
+ * 이미 있는 대화를 여는 타일의 값 — 마지막 고른 값(`app/chat-tile-seen`)은 새 대화 타일만 쓴다.
+ * 지난 대화 열기 · 목록의 분기 = `conversationKeep`(그 대화의 모델 · 강도 · 권한은 CLI 설정) · 앨범 뒤 채팅 · 답에서 분기 = 그 타일의 값.
+ */
 export interface ChatTileKeep {
   model: string;
   effort: string;
   permMode: string | null;
 }
 
-async function openChatTileWithMode(
-  cli: ChatTileSpec["cli"],
-  mode: ChatTileMode,
-  model: string | null,
-  host?: ChatTileHost,
-  keep?: ChatTileKeep,
-): Promise<ChatTileSpec> {
+/** 지난 대화를 채팅 타일로 다시 열 때 — `permMode` 없음(CLI 설정) */
+export function conversationKeep(s: Pick<AgentConversation, "model" | "effort">): ChatTileKeep {
+  return { ...conversationPick(s), permMode: null };
+}
+
+/**
+ * 모델 · 강도 · 권한 모드를 `chatTileOpen` 과 명세 양쪽에 싣는다.
+ * 잎이 마운트할 때는 이미 표에 선 `chat` 에 `subscribe` 만 하므로, `chatTileOpen` 에 빠지면 서버 스냅숏(`permMode: null`)이 명세를 덮어쓴다.
+ */
+async function openChatTileWithMode(cli: ChatTileSpec["cli"], mode: ChatTileMode, keep: ChatTileKeep, host?: ChatTileHost): Promise<ChatTileSpec> {
   const chat = newChatTileId();
-  if (!keep) await refreshChatTileLast();
-  const pick = keep ? { model: keep.model, effort: keep.effort } : lastPickFor(cli);
-  const perm: Pick<ChatTileSpec, "permMode"> = keep ? (keep.permMode ? { permMode: keep.permMode } : {}) : lastPermModeSeed(cli);
+  const pick = { model: keep.model, effort: keep.effort };
   const snap = await openChatTileEntry({
     chat,
     cli,
     mode,
     model: pick.model,
     effort: pick.effort || null,
-    permMode: perm.permMode ?? null,
+    permMode: keep.permMode,
     host: host ?? null,
   });
-  const last = cliDefaultOf({ model });
-  return {
-    chatId: chat, cli, ...pick, cwd: snap.cwd,
-    ...(host ? { host } : {}),
-    ...(pick.model === "" && last ? { seen: seenSpecOf(last) } : {}),
-    ...perm,
-  };
+  return { chatId: chat, cli, ...pick, cwd: snap.cwd, ...(host ? { host } : {}), ...(keep.permMode ? { permMode: keep.permMode } : {}) };
 }
 
-/**
- * 서버의 마지막 고르기(모델 · 강도 · 권한 모드)를 먼저 읽어 `chatTileOpen` 과 명세 양쪽에 싣는다.
- * 잎이 마운트할 때는 이미 표에 선 `chat` 에 `subscribe` 만 하므로, `chatTileOpen` 에 빠지면 서버 스냅숏(`permMode: null`)이 명세를 덮어쓴다.
- */
 export async function resumeChatTile(
   cli: ChatTileSpec["cli"],
   id: string,
-  model: string | null,
+  keep: ChatTileKeep,
   handoffStream?: string,
   host?: ChatTileHost,
 ): Promise<ChatTileSpec> {
   const mode = { kind: "resume" as const, conv: id, ...(handoffStream ? { handoffStream } : {}) };
-  const base = await openChatTileWithMode(cli, mode, model, host);
+  const base = await openChatTileWithMode(cli, mode, keep, host);
   return { ...base, conv: id.toLowerCase() };
 }
 
 /** 끝난 앨범의 프로듀서 대화를 같은 CLI 채팅 타일로 잇는다 — 기록 폴더가 프로듀서 임시 자리라 저장소 폴더(`cwd`)를 함께 준다 */
 export async function resumeProducerChat(cli: "claude" | "codex", conv: string, cwd: string, keep: ChatTileKeep): Promise<ChatTileSpec> {
-  const base = await openChatTileWithMode(cli, { kind: "resume", conv, ...(cwd ? { cwd } : {}) }, null, undefined, keep);
+  const base = await openChatTileWithMode(cli, { kind: "resume", conv, ...(cwd ? { cwd } : {}) }, keep);
   return { ...base, conv: conv.toLowerCase() };
 }
 
 /** 앨범 뒤 채팅 — 프로듀서 대화 id 를 모를 때 같은 CLI 새 대화(저장소 폴더) */
 export async function freshChatTile(cli: ChatTileSpec["cli"], cwd: string | null, keep: ChatTileKeep): Promise<ChatTileSpec> {
-  return openChatTileWithMode(cli, { kind: "fresh", cwd }, null, undefined, keep);
+  return openChatTileWithMode(cli, { kind: "fresh", cwd }, keep);
 }
 
-/** 포크 채팅 타일 세우기 — 첫 턴 전까지는 `conv` 대신 `forkFrom` 만 싣는다 */
+/** 포크 채팅 타일 세우기 — 첫 턴 전까지는 `conv` 대신 `forkFrom`(답에서 분기면 `forkAt` 도)만 싣는다 */
 export async function forkChatTile(
   cli: ChatTileSpec["cli"],
   fromId: string,
   cwd: string | null,
-  model: string | null,
-  keep?: ChatTileKeep,
+  keep: ChatTileKeep,
+  at?: string,
 ): Promise<ChatTileSpec> {
-  const base = await openChatTileWithMode(cli, { kind: "fork", from: fromId, cwd }, model, undefined, keep);
-  return { ...base, forkFrom: fromId.toLowerCase() };
+  const base = await openChatTileWithMode(cli, { kind: "fork", from: fromId, cwd, ...(at ? { at } : {}) }, keep);
+  return { ...base, forkFrom: fromId.toLowerCase(), ...(at ? { forkAt: at.toLowerCase() } : {}) };
+}
+
+/** 채팅 타일 답의 [여기서 분기] — 원본 타일 · 대화는 건드리지 않는다 */
+export interface ChatTileBranch {
+  cli: "claude" | "codex";
+  conv: string;
+  cwd: string;
+  /** 그 답 턴의 사람 줄 기준점 — 없으면 원본 끝까지 */
+  at: string | null;
+  /** 누른 타일 — 그 옆에 선다 */
+  paneId: string;
+  /** 폰은 타일 하나만 그려서 새 탭으로 */
+  tab: boolean;
+  /** 누른 타일의 모델 · 강도 · 권한 — 마지막 고른 값을 따르면 Ask 대화가 Auto 로 갈라질 수 있다 */
+  keep: ChatTileKeep;
+}
+
+/**
+ * 그 답까지 이어받은 새 채팅 타일을 지금 타일 옆(폰은 새 탭)에 연다. 실패는 알림 하나.
+ * 같은 원본 대화가 열려 있어도 막지 않는다 — 포크는 원본에 쓰지 않는다.
+ */
+export async function openChatTileBranch(b: ChatTileBranch): Promise<boolean> {
+  if (!settings.chatTile) return false;
+  let spec: ChatTileSpec;
+  try {
+    spec = await forkChatTile(b.cli, b.conv, b.cwd || null, b.keep, b.at ?? undefined);
+  } catch (e) {
+    showNotice(chatTileErrorText(e));
+    return false;
+  }
+  const pane = newChatTilePane(spec);
+  const s = flatConversations(list).find((c) => c.agent === b.cli && c.id.toLowerCase() === b.conv.toLowerCase());
+  const label = s ? scopeLabelOf({ ...s, cwd: spec.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows) : projectTail(spec.cwd);
+  // 자리는 명세를 받은 뒤에 — 그 사이 원본 타일이 닫혔으면 새 탭
+  const tab = tabOfPane(b.paneId);
+  placeOpened(pane, spec.cwd, label, tab ? { tabId: tab.id, paneId: b.paneId } : undefined, b.tab || !tab ? "tab" : "beside");
+  return true;
 }
 
 /** 터미널 · 채팅 모양이 같이 쓰는 자리 · 포커스 */

@@ -126,6 +126,8 @@ export interface ChatTileTarget {
   cwd: string;
   conv: string | null;
   forkFrom?: string | null;
+  /** 명세의 `forkAt` — [여기서 분기]의 기준점. `forkFrom` 이 있을 때만 뜻이 있다 */
+  forkAt?: string | null;
   /** 명세의 `history` — 화면이 위에 잇는 앞 대화(표시 전용 · 서버에 싣지 않는다) */
   history?: readonly string[] | null;
   /** 명세의 `albums` — 기록 속 프로듀서 구간(표시 전용 · 서버에 싣지 않는다) */
@@ -501,14 +503,15 @@ function remember(tg: ChatTileTarget): ChatTileTarget {
   const modes = chatTileModesOf(tg.cli, tg.permMode, tg.collabMode ?? null);
   const conv = tg.conv ?? cur?.conv ?? null;
   const forkFrom = conv !== null ? null : (tg.forkFrom ?? cur?.forkFrom ?? null);
-  const next = { ...tg, ...modes, conv, forkFrom };
+  const forkAt = forkFrom === null ? null : (tg.forkAt ?? cur?.forkAt ?? null);
+  const next = { ...tg, ...modes, conv, forkFrom, forkAt };
   targets.set(tg.chat, next);
   return next;
 }
 
 function openMode(tg: ChatTileTarget): ChatTileMode {
   if (tg.conv) return { kind: "resume", conv: tg.conv };
-  if (tg.forkFrom) return { kind: "fork", from: tg.forkFrom, cwd: tg.cwd || null };
+  if (tg.forkFrom) return { kind: "fork", from: tg.forkFrom, cwd: tg.cwd || null, ...(tg.forkAt ? { at: tg.forkAt } : {}) };
   return { kind: "fresh", cwd: tg.cwd || null };
 }
 
@@ -912,7 +915,7 @@ function resync(chat: string, after = false): Promise<void> {
 function noteConversation(chat: string, conv: string): void {
   const tg = targets.get(chat);
   if (!tg) return;
-  if (tg.conv !== conv || tg.forkFrom) targets.set(chat, { ...tg, conv, forkFrom: null });
+  if (tg.conv !== conv || tg.forkFrom) targets.set(chat, { ...tg, conv, forkFrom: null, forkAt: null });
   if (!isRemote) noteChatTileConversation(tg.paneId, tg.cli, conv);
   if (tg.forkFrom) noteAfterAlbumConv(tg.paneId, conv);
 }

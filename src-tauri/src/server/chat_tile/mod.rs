@@ -251,6 +251,9 @@ pub(super) struct State {
     pub(super) conversation: Option<String>,
     /// `conversation` 이 서기 전의 첫 띄우기만 쓴다.
     pub(super) fork_from: Option<String>,
+    /// [여기서 분기] — 원본의 이 턴(사람 줄 기준점)까지만 이어받는다. `fork_from` 과 함께 서고 함께 지운다.
+    /// 자를 자리는 띄울 때 기록에서 다시 고른다 — 그 사이 원본에 턴이 늘어도 같은 자리에서 자른다.
+    pub(super) fork_at: Option<String>,
     conv_seen: Option<String>,
     /// 대화 장부에 이 채팅 id 로 link 한 대화 — 표에서 빠질 때 release 와 짝을 맞춘다.
     linked: Option<String>,
@@ -757,6 +760,7 @@ impl chat_proc::Host for ChatTile {
                 if st.conv_seen.is_some() {
                     st.conversation = st.conv_seen.clone();
                     st.fork_from = None;
+                    st.fork_at = None;
                 }
                 relink(self, st);
                 remote::note_conv(st);
@@ -771,6 +775,7 @@ impl chat_proc::Host for ChatTile {
                 if st.core.status() == Status::Running {
                     st.conversation = Some(id.clone());
                     st.fork_from = None;
+                    st.fork_at = None;
                     relink(self, st);
                     remote::note_conv(st);
                 }
@@ -1171,6 +1176,9 @@ enum ModeBody {
         from: String,
         #[serde(default)]
         cwd: Option<String>,
+        /// [여기서 분기] — 그 턴의 사람 줄 기준점(Claude 는 user 줄 `uuid` · Codex 는 턴 id). 없으면 대화 끝까지.
+        #[serde(default)]
+        at: Option<String>,
     },
 }
 
@@ -1427,6 +1435,7 @@ fn snapshot(chat: &ChatTile, st: &State) -> Value {
         "status": st.core.status(),
         "conversationId": st.conv_seen.as_ref().or(st.conversation.as_ref()),
         "forkFrom": st.fork_from,
+        "forkAt": st.fork_at,
         "mcpServers": st.mcp,
         "liveTurn": st.core.live_turn(),
         "pending": st.core.pending(),
@@ -1624,6 +1633,31 @@ fn fork_cwd(cli: Cli, from: &str, into: Option<&str>) -> Result<String, WireErro
     Ok(cwd.to_string_lossy().replace('\\', "/"))
 }
 
+/// [여기서 분기]의 기준점 — 꼴을 보고, Claude 는 그 기록의 현재 갈래에 있는 사람 줄인지까지 본다(Codex 는 띄울 때 CLI 가 `turn not found` 로 거절한다).
+/// agy 는 자를 길이 없다. 블로킹(파일).
+fn fork_at_checked(cli: Cli, from: &str, at: Option<&str>) -> Result<Option<String>, WireError> {
+    let Some(at) = at else { return Ok(None) };
+    if cli == Cli::Agy {
+        return Err(fail("unsupported", "branching from an answer is not supported for this CLI"));
+    }
+    if !uuid_ok(at) {
+        return Err(fail("bad-anchor", "the branch point is malformed"));
+    }
+    let at = at.to_ascii_lowercase();
+    if cli == Cli::Claude {
+        claude_fork_cut(from, &at)?;
+    }
+    Ok(Some(at))
+}
+
+/// Claude [여기서 분기]의 `--resume-session-at` 값 — `None` 이면 끝까지. 기준점이 현재 갈래에 없으면 `[bad-anchor]`. 블로킹(파일).
+pub(super) fn claude_fork_cut(conv: &str, through: &str) -> Result<Option<String>, WireError> {
+    let bad = || fail("bad-anchor", "that message is not in this conversation's record");
+    let t = crate::agent_sessions::target("claude").map_err(|_| bad())?;
+    let path = crate::agent_sessions::conversation_file(t, &conv_roots(t), conv).map_err(|_| bad())?;
+    crate::agent_transcript::claude_fork_cut(&path, through).ok_or_else(bad)
+}
+
 /// 순수 — 지난 서버가 남긴 놓인 시각을 장부 행에 얹는다(더 늦은 쪽). link 는 건드리지 않는다 — 다른 곳의 열림은 그대로 막힌다.
 fn with_release(links: &mut Vec<crate::agent_state::convo::ConvoLinkRow>, agent: &str, conv: &str, at: u64) {
     match links.iter_mut().find(|r| r.agent == agent && r.id.eq_ignore_ascii_case(conv)) {
@@ -1649,6 +1683,7 @@ fn tile_enabled() -> bool {
 struct Plan {
     conversation: Option<String>,
     fork_from: Option<String>,
+    fork_at: Option<String>,
     cwd: String,
 }
 
@@ -1719,17 +1754,19 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
             (ModeBody::Resume { handoff_stream, cwd, .. }, Some(c), _) => Some(Plan {
                 conversation: Some(c.clone()),
                 fork_from: None,
+                fork_at: None,
                 cwd: match &remote_cwd {
                     Some(d) => d.clone(),
                     None => resume_cwd(cli, &b.chat, c, handoff_stream.as_deref(), cwd.as_deref())?,
                 },
             }),
-            (ModeBody::Fork { cwd, .. }, _, Some(from)) => {
+            (ModeBody::Fork { cwd, at, .. }, _, Some(from)) => {
                 let cwd = fork_cwd(cli, from, cwd.as_deref())?;
                 if same.is_none() && !tile_enabled() {
                     return Err(fail("chat-tile-off", "the chat form for AI tiles is turned off in the settings"));
                 }
-                Some(Plan { conversation: None, fork_from: Some(from.clone()), cwd })
+                let fork_at = fork_at_checked(cli, from, at.as_deref())?;
+                Some(Plan { conversation: None, fork_from: Some(from.clone()), fork_at, cwd })
             }
             (ModeBody::Fresh { cwd }, _, _) => {
                 let cwd = match &remote_cwd {
@@ -1739,7 +1776,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                 if same.is_none() && !tile_enabled() {
                     return Err(fail("chat-tile-off", "the chat form for AI tiles is turned off in the settings"));
                 }
-                Some(Plan { conversation: None, fork_from: None, cwd })
+                Some(Plan { conversation: None, fork_from: None, fork_at: None, cwd })
             }
             (ModeBody::Resume { .. } | ModeBody::Fork { .. }, _, _) => unreachable!("틀린 대화 id 는 위에서 거절했다"),
         };
@@ -1769,6 +1806,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             cwd: p.cwd.clone(),
                             conversation: p.conversation.clone(),
                             fork_from: p.fork_from.clone(),
+                            fork_at: p.fork_at.clone(),
                             conv_seen: None,
                             linked: None,
                             home: b.window.clone(),
@@ -1862,13 +1900,15 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                     }
                     st.conversation = Some(c);
                     st.fork_from = None;
+                    st.fork_at = None;
                     st.cwd = cwd;
                 }
-                Some(Plan { conversation: None, fork_from: Some(f), cwd }) if st.conversation.is_none() => {
+                Some(Plan { conversation: None, fork_from: Some(f), fork_at, cwd }) if st.conversation.is_none() => {
                     st.fork_from = Some(f);
+                    st.fork_at = fork_at;
                     st.cwd = cwd;
                 }
-                Some(Plan { conversation: None, fork_from: None, cwd }) if st.conversation.is_none() => st.cwd = cwd,
+                Some(Plan { conversation: None, fork_from: None, cwd, .. }) if st.conversation.is_none() => st.cwd = cwd,
                 _ => {}
             }
         }

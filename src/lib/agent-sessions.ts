@@ -1,6 +1,7 @@
 /** 지난 대화 목록의 순수 층 — 제목은 사용자 글자일 수 있어 화면에만 쓴다 · 로그·설정·MCP 로 보내지 않는다 */
 import type { Key } from "$lib/i18n/keys";
 import type { Project, WorktreeInfo } from "$lib/projects";
+import { sideChatEffortOk, sideChatModelOk } from "$lib/chat/model-choices";
 
 /** Rust `TitleSource` (소문자) */
 export type TitleSource = "custom" | "ai" | "prompt" | "fallback";
@@ -17,6 +18,8 @@ export interface AgentConversation {
   startedAt: number | null;
   updatedAt: number;
   model: string | null;
+  /** `model` 과 같은 기록 줄의 추론 강도 — 옛 서버 · agy 는 없다 */
+  effort?: string | null;
   forkedFrom: string | null;
   cwdExists: boolean;
 }
@@ -35,7 +38,12 @@ export interface ConversationList {
   groups: CwdConversations[];
   others: AgentConversation[];
   othersMore: boolean;
+  /** 상한에 잘린 대화 수(대화의 cwd 마다) — 원격 호스트 목록에는 없다 */
+  hidden?: { cwd: string; count: number }[];
 }
+
+/** Rust `LIMIT_MAX` — [이전 대화 더 보기] 가 한 번에 읽는 폴더마다의 상한 */
+export const CONVERSATIONS_LIMIT_MAX = 500;
 
 export const OTHER_DIRS_MAX = 20;
 export const ROWS_INITIAL = 8;
@@ -509,9 +517,28 @@ export function conversationPaletteEntries(
 /** 지난 대화 줄의 [채팅으로 열기] — `hidden` 이면 단추를 그리지 않는다(오늘 UI 그대로) */
 export type ChatOpenState = "hidden" | "ok" | "missing" | "elsewhere";
 
-/** 새 대화로 계속(포크)을 지원하는 에이전트 — Antigravity 는 포크 명령이 없다 */
+/**
+ * 지난 대화를 채팅 타일로 다시 열 때(재개 · 목록의 분기)의 모델 · 강도 — 그 대화가 쓰던 값, 모르면 CLI 기본(`""`).
+ * 권한은 여기 없다 — 대화 파일의 권한 모드는 되살리지 않고 CLI 설정을 따른다(넓은 권한을 이어받지 않는다).
+ */
+export function conversationPick(s: Pick<AgentConversation, "model" | "effort">): { model: string; effort: string } {
+  const model = s.model && sideChatModelOk(s.model) ? s.model : "";
+  const effort = model && s.effort && sideChatEffortOk(s.effort) ? s.effort : "";
+  return { model, effort };
+}
+
+/** CLI 포크 명령으로 분기하는 에이전트(터미널 · "여기로 가져오기") — Antigravity CLI 에는 포크 옵션이 없다 */
 export function conversationCanFork(agent: string): boolean {
   return agent === "claude" || agent === "codex";
+}
+
+/**
+ * 지난 대화의 [분기]가 여는 모양 — 없으면 `null`(단추를 그리지 않는다).
+ * agy 는 채팅 타일(ACP `session/fork`)로만 · 대화 끝에서만 · 이 PC 대화만 갈라 온다.
+ */
+export function conversationForkForm(agent: string, o: { chatTile: boolean; remote: boolean }): "terminal" | "chat" | null {
+  if (conversationCanFork(agent)) return "terminal";
+  return agent === "agy" && o.chatTile && !o.remote ? "chat" : null;
 }
 
 /** 이름 바꾸기를 지원하는 에이전트 — Antigravity 는 CLI 이름 바꾸기가 없다 */

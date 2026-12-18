@@ -172,7 +172,7 @@ await sleep(300);
 
 // ═══ U5 답 속 그림 ══════════════════════════════════════════════════════════════════════
 await setRecord([
-  { role: "user", text: "차트 그려 줘", truncated: false, images: 0, tool: null, at: Date.now() - 3000 },
+  { role: "user", text: "차트 그려 줘", truncated: false, images: 0, tool: null, at: Date.now() - 74_200 },
   { role: "assistant", text: "만들었습니다.\n\n![차트](C:/src/proj/out/chart.png)\n\n상대 경로: ![상대](img/rel.png)\n\n링크: [첨부 그림](C:/Users/h/AppData/Roaming/aynx-dev/attachments/0001/pic.png)", truncated: false, images: 0, tool: null, at: Date.now() - 2000 },
 ]);
 await ev(`(window.__previews = [], 1)`);
@@ -190,6 +190,19 @@ check("U5 읽은 경로 — 절대 · 타일 폴더 기준 상대 · 앱 첨부"
 await ev(`document.querySelector('${L} [data-item="assistant"] img.md-img')?.scrollIntoView({ block: 'center' })`);
 await sleep(300);
 await shot("u5-answer-images.png");
+// 답 줄 단추 바로 오른쪽의 총 소요 시간 — 연 사람 말 ~ 마지막 기록(72.2초) · 복사 단추와 같이 호버 때만(가장 아래 답도)
+const ttLook = () => evj(`(() => { const m = document.querySelector('${L} [data-msg-time]'); if (!m) return 'null'; const btns = [...m.closest('.mcopy').querySelectorAll('button')]; const b = btns.at(-1).getBoundingClientRect(); const r = m.getBoundingClientRect();
+  return JSON.stringify({ text: m.textContent.trim(), op: getComputedStyle(m).opacity, copyOp: getComputedStyle(btns[0]).opacity, gap: Math.round(r.left - b.right), title: m.title }); })()`);
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+await sleep(300);
+let tt = await ttLook();
+check("U5 총 소요 시간 — 호버 없으면 복사 단추와 같이 숨음(가장 아래 답도)", tt && [tt.text, tt.op, tt.copyOp], ["1분 12초", "0", "0"]);
+const ansAt = await evj(`JSON.stringify((() => { const r = document.querySelector('${L} [data-item="assistant"]').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 10 }; })())`);
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: ansAt.x, y: ansAt.y });
+await sleep(300);
+tt = await ttLook();
+check("U5 호버 — 단추 바로 오른쪽에 총 소요 시간이 함께 비침", tt && [tt.op, tt.copyOp, tt.gap >= 0 && tt.gap <= 8, tt.title.startsWith("이 턴의 총 소요 시간")], ["1", "1", true, true]);
+await shot("u5-turn-time-hover.png");
 // ═══ U6 계기 + 속도 + 백그라운드 — 알약은 백그라운드 칩만 ═══════════════════════════════════
 await emit({ t: "turnSpeed", tokS: 48, tokens: 612, genMs: 12700, ttftMs: 1800, samples: [30, 42, 51, 47, 55, 49], live: false, paused: false, exact: true }, C);
 await sleep(300);

@@ -13,6 +13,8 @@ import {
   chatOpenBlockKey,
   chatOpenState,
   conversationCanFork,
+  conversationForkForm,
+  conversationPick,
   conversationCanRename,
   deleteBlock,
   forkCountOf,
@@ -569,6 +571,21 @@ describe("채팅으로 열기 — chatOpenState · chatOpenBlockKey", () => {
     expect(chatOpenState(s("claude"), ok)).toBe("ok");
     expect(chatOpenState(s("agy"), ok)).toBe("ok");
     expect([conversationCanFork("claude"), conversationCanFork("codex"), conversationCanFork("agy")]).toEqual([true, true, false]);
+    // agy 는 CLI 포크 명령이 없어 채팅 타일로만 · 이 PC 대화만
+    const local = { chatTile: true, remote: false };
+    expect(["claude", "codex", "agy", "gemini"].map((a) => conversationForkForm(a, local))).toEqual(["terminal", "terminal", "chat", null]);
+    expect(conversationForkForm("agy", { ...local, chatTile: false })).toBeNull();
+    expect(conversationForkForm("agy", { ...local, remote: true })).toBeNull();
+    expect(conversationForkForm("claude", { chatTile: false, remote: true })).toBe("terminal");
+  });
+
+  it("다시 열 때의 모델 · 강도 — 그 대화가 쓰던 값 · 모르면 CLI 기본 · 강도는 모델과 함께만", () => {
+    expect(conversationPick({ model: "claude-opus-5-5", effort: "xhigh" })).toEqual({ model: "claude-opus-5-5", effort: "xhigh" });
+    expect(conversationPick({ model: "gpt-6.3-astra", effort: "persistent" })).toEqual({ model: "gpt-6.3-astra", effort: "persistent" });
+    expect(conversationPick({ model: "gemini-4-neon-high" })).toEqual({ model: "gemini-4-neon-high", effort: "" });
+    expect(conversationPick({ model: null, effort: "high" })).toEqual({ model: "", effort: "" });
+    expect(conversationPick({ model: "bad model", effort: "high" })).toEqual({ model: "", effort: "" });
+    expect(conversationPick({ model: "opus", effort: "bad effort" })).toEqual({ model: "opus", effort: "" });
     expect([conversationCanRename("claude"), conversationCanRename("codex"), conversationCanRename("agy")]).toEqual([true, true, false]);
   });
 

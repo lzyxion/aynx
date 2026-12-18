@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import EmptyState from "$lib/EmptyState.svelte";
   import Keys from "$lib/Keys.svelte";
   import ScopeChips from "$lib/ScopeChips.svelte";
   import ConvoRowActions from "$lib/ConvoRowActions.svelte";
@@ -24,6 +25,7 @@
     effectiveScope,
     filterByTitle,
     folderBranch,
+    hiddenCounts,
     listForScope,
     nextScope,
     pickerActionForKey,
@@ -39,10 +41,13 @@
     conversationOpenElsewhere,
     conversationRunningRemote,
     conversationsError,
+    conversationsExpand,
+    expandConversations,
     conversationDeleting,
     deleteBlockedReason,
     deleteConversation,
     conversationChatState,
+    conversationForkable,
     conversationOpen,
     conversationOpenOtherWindow,
     renameBlockedReason,
@@ -101,6 +106,11 @@
       ? { here: remoteHere(rh.rows, remote.folder, rh.home), project: null, all: rh.rows ?? [] }
       : pickerLists(),
   );
+  /**
+   * 상한에 잘린 수 — 목록 끝에 [이전 대화 더 보기] 를 세우는 데만 쓴다(로컬만). 칩에 더하지 않는다: 잘린 것에는 앨범 줄로 접힐
+   * 작업자 대화가 섞여 있어 불러오면 수가 줄어든다.
+   */
+  const hidden = $derived(remote ? null : hiddenCounts(list, ctx));
   const chips = $derived(
     remote ? remoteScopeChips(remote.folder !== null, lists.here.length, lists.all.length) : scopeChips(ctx, lists, true),
   );
@@ -108,7 +118,17 @@
   const scope = $derived(effectiveScope(chips, picked));
   const base = $derived(listForScope(lists, scope));
   const rows = $derived(filterByTitle(base, query));
-  const selIndex = $derived(rows.length === 0 ? -1 : Math.min(Math.max(0, sel), rows.length - 1));
+  /** 한 번 더 읽은 뒤에도 남은 것(상한 밖)은 더 부를 길이 없어 줄을 세우지 않는다 */
+  const older = $derived(
+    hidden && conversationsExpand() !== "on" ? (hidden[scope as "here" | "project" | "all"] ?? 0) : 0,
+  );
+  const olderLoading = $derived(older > 0 && conversationsExpand() === "loading");
+  /** 빈 목록에는 줄을 세우지 않는다 — 아래 `$effect` 가 단추 없이 곧장 이어 읽는다 */
+  const olderRow = $derived(older > 0 && rows.length > 0);
+  /** 고르는 칸 수 — [이전 대화 더 보기] 줄은 맨 끝 칸이다 */
+  const slots = $derived(rows.length + (olderRow ? 1 : 0));
+  const selIndex = $derived(slots === 0 ? -1 : Math.min(Math.max(0, sel), slots - 1));
+  const olderSel = $derived(olderRow && selIndex === rows.length);
   const home = $derived(remote ? (rh?.home ?? null) : conversationHome());
   const baseFolder = $derived(remote ? remote.folder : ctx.folder);
   const shownPath = $derived(baseFolder ? shortenHome(baseFolder, home) : null);
@@ -169,7 +189,7 @@
     const i = selIndex;
     const el = listEl;
     if (!el || i < 0) return;
-    void tick().then(() => el.querySelector<HTMLElement>(`[data-fc-row][data-sel="true"]`)?.scrollIntoView({ block: "nearest" }));
+    void tick().then(() => el.querySelector<HTMLElement>(`[data-sel="true"]`)?.scrollIntoView({ block: "nearest" }));
   });
 
   // ── 동작 ──
@@ -209,7 +229,7 @@
   }
 
   function fork(s: AgentConversation): void {
-    if (!s.cwdExists || !conversationCanFork(s.agent)) return;
+    if (!s.cwdExists || !conversationForkable(s)) return;
     openFromPicker(s, "fork");
   }
 
@@ -226,6 +246,17 @@
     viewFromPicker(s);
   }
 
+  function showOlder(): void {
+    if (olderLoading) return;
+    confirmKey = null;
+    void expandConversations();
+  }
+
+  // 불러온 것에 없는데 잘린 대화가 남았으면(찾기 결과 0 이 흔한 자리) 단추 없이 이어 읽는다 — 창이 사는 동안 한 번
+  $effect(() => {
+    if (!unread && rows.length === 0 && older > 0 && conversationsExpand() === "off") showOlder();
+  });
+
   function onKeydown(ev: KeyboardEvent): void {
     // 같은 단축키로 닫는다 — 입력칸이 포커스라 창의 전역 처리기까지 오지 않는다
     const combo = comboFromEvent(ev);
@@ -239,7 +270,11 @@
     if (act === null || (act === "resumeChat" && !chatOn)) return;
     ev.preventDefault();
     ev.stopPropagation();
-    const s = selIndex >= 0 ? rows[selIndex] : null;
+    const s = selIndex >= 0 ? (rows[selIndex] ?? null) : null;
+    if (olderSel && (act === "resume" || act === "resumeChat")) {
+      showOlder();
+      return;
+    }
     switch (act) {
       case "close":
         if (confirmKey !== null) confirmKey = null;
@@ -247,7 +282,7 @@
         return;
       case "up":
       case "down":
-        sel = moveStartSelection(rows.length, selIndex, act);
+        sel = moveStartSelection(slots, selIndex, act);
         confirmKey = null;
         return;
       case "scope":
@@ -318,6 +353,7 @@
   }
 
   function emptyText(): string {
+    if (older > 0) return t("app.folderConvos.older.loading");
     if (query.trim() !== "") return t("app.folderConvos.empty.filter");
     if (scope === "here") return t(ctx.registered ? "app.folderConvos.empty.worktree" : "app.folderConvos.empty.folder");
     if (scope === "project") return t("app.folderConvos.empty.project");
@@ -405,20 +441,8 @@
       {:else if unread}
         <p class="quiet" data-fc-loading>{conversationsError() ?? t("board.convo.loading")}</p>
       {:else if rows.length === 0}
-        <div class="empty" data-fc-empty>
-          <span>{emptyText()}</span>
-          {#if query.trim() === "" && scope !== "all" && shownPath}<span class="sub">{shownPath}</span>{/if}
-          {#if query.trim() === "" && scope === "here" && lists.project && lists.project.length > 0}
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              data-fc-show-project
-              onmousedown={(ev) => ev.preventDefault()}
-              onclick={() => setScope("project")}
-              >{t("app.folderConvos.showProject", { n: lists.project.length })}</button
-            >
-          {/if}
-        </div>
+        <!-- 아이콘 · 글만 — 범위는 위 칩 · Tab 이, 경로는 칩 줄 끝이 이미 보인다 -->
+        <EmptyState icon={query.trim() !== "" ? "search-off" : "conversations"} text={emptyText()} data-fc-empty />
       {:else}
         {#each rows as s, i (keyOf(s))}
           {@const st = stateOf(s)}
@@ -481,7 +505,7 @@
                   keepFocus
                   viewKey="Ctrl+Enter"
                   onview={() => view(s)}
-                  onfork={conversationCanFork(s.agent) ? () => fork(s) : undefined}
+                  onfork={conversationForkable(s) ? () => fork(s) : undefined}
                   onhere={!remote && conversationCanFork(s.agent) && canForkHere(s, baseFolder) ? () => forkHere(s) : undefined}
                   onrename={remote || isRemoteConversation(s) || !conversationCanRename(s.agent) ? undefined : () => (renaming = keyOf(s))}
                   renameBlocked={renameBlockedReason(s, { open: st === "open", elsewhere: st === "elsewhere" })}
@@ -499,6 +523,30 @@
             </span>
           </div>
         {/each}
+      {/if}
+      {#if !unread && olderRow}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+          class="older"
+          class:sel={olderSel}
+          class:busy={olderLoading}
+          role="option"
+          aria-selected={olderSel}
+          tabindex="-1"
+          data-fc-older={older}
+          data-sel={olderSel ? "true" : "false"}
+          onmousedown={(ev) => ev.preventDefault()}
+          onmouseenter={() => onRowEnter(rows.length)}
+          onclick={showOlder}
+        >
+          {#if olderLoading}
+            <span>{t("app.folderConvos.older.loading")}</span>
+          {:else if query.trim() !== ""}
+            <UiIcon name="chevron-down" size={16} /><span>{t("app.folderConvos.older.search")}</span>
+          {:else}
+            <UiIcon name="chevron-down" size={16} /><span>{t("app.folderConvos.older")}</span>
+          {/if}
+        </div>
       {/if}
       {#if remote && rh && rh.rows !== null && rh.loading}
         <p class="more" data-fc-progress>
@@ -692,24 +740,6 @@
     color: var(--fg-3);
   }
 
-  .empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-6) var(--space-4);
-    font-size: var(--t-sm);
-    text-align: center;
-    color: var(--fg-2);
-  }
-
-  .empty .sub {
-    font-family: var(--font-mono);
-    font-size: var(--t-xs);
-    color: var(--fg-3);
-    word-break: break-all;
-  }
-
   .row {
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr) auto;
@@ -864,6 +894,35 @@
     border-radius: 999px;
     color: var(--fg-2);
     background: var(--surface-hover);
+  }
+
+  /* 글자 폭 알약 · 가운데 — 목록 폭을 다 칠하면 아래 전체가 칠해진 것처럼 보였다 */
+  .older {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    box-sizing: border-box;
+    width: fit-content;
+    margin: var(--space-1) auto;
+    padding: var(--space-1) var(--space-4);
+    font-size: var(--t-sm);
+    color: var(--accent);
+    border-radius: 999px;
+    cursor: default;
+    user-select: none;
+  }
+
+  .older:hover:not(.sel) {
+    background: var(--surface-hover);
+  }
+
+  .older.sel {
+    background: var(--accent-soft);
+  }
+
+  .older.busy {
+    color: var(--fg-3);
   }
 
   .more {

@@ -5,7 +5,7 @@ import type { PaneSpec } from "$lib/session";
 const h = vi.hoisted(() => {
   const id = <T>(value: T) => value;
   vi.stubGlobal("$state", Object.assign(id, { raw: id }));
-  return { remote: false, tabs: [] as { id: string; root: { type: "leaf"; pane: PaneSpec } }[] };
+  return { remote: false, settings: { chatTile: true }, tabs: [] as { id: string; root: { type: "leaf"; pane: PaneSpec } }[] };
 });
 vi.mock("$lib/ipc", async (orig) => ({ ...await orig<typeof import("$lib/ipc")>(), get isRemote() { return h.remote; } }));
 vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn(async () => "C:/Users/u") }));
@@ -38,7 +38,7 @@ vi.mock("$lib/app/tile-glow.svelte.js", () => ({ glowTile: vi.fn() }));
 vi.mock("$lib/app/agent-usage.svelte.js", () => ({ loadUsage: vi.fn(), loadUsageSummary: vi.fn(), scheduleLimitsRefresh: vi.fn(), usageSummary: () => null }));
 vi.mock("$lib/app/confirm-dialog.svelte.js", () => ({ askConfirm: vi.fn(async () => false) }));
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
-vi.mock("$lib/settings.svelte.js", () => ({ settings: { chatTile: true } }));
+vi.mock("$lib/settings.svelte.js", () => ({ settings: h.settings }));
 vi.mock("$lib/project-start", () => ({ conversationTarget: () => ({ kind: "new" }) }));
 vi.mock("$lib/app/recent-worktrees.svelte.js", () => ({ noteFolderOpened: vi.fn() }));
 vi.mock("$lib/app/workspace-status.svelte.js", () => ({ focusAuxStream: vi.fn(() => false) }));
@@ -47,8 +47,9 @@ vi.mock("$lib/chat-tile/chat-tile-text", () => ({ chatTileErrorText: (e: unknown
 vi.mock("$lib/remote-conversations", () => ({ isRemoteConversation: () => false }));
 
 import { chatTileLast, chatTileOpen } from "$lib/chat-tile/chat-tile-api";
+import { agentSessionLaunchSpec } from "$lib/context";
 import { focusTile, openInNewTab, openPaneBeside } from "$lib/app/tabs.svelte.js";
-import { linkedTile, openConversationInChat, seedChatTileLink } from "./agent-sessions.svelte.js";
+import { conversationForkable, linkedTile, openChatTileBranch, openConversation, openConversationInChat, seedChatTileLink } from "./agent-sessions.svelte.js";
 import type { AgentConversation } from "$lib/agent-sessions";
 
 const CONV = "1B4E28BA-2FA1-11D2-883F-0016D3CCA427";
@@ -88,7 +89,10 @@ function deferredOpen() {
 beforeEach(() => {
   h.tabs.length = 0;
   h.remote = false;
+  h.settings.chatTile = true;
   vi.mocked(chatTileOpen).mockReset();
+  vi.mocked(agentSessionLaunchSpec).mockReset();
+  vi.mocked(chatTileLast).mockClear();
   vi.mocked(openInNewTab).mockClear();
   vi.mocked(openPaneBeside).mockClear();
   vi.mocked(focusTile).mockClear();
@@ -162,28 +166,29 @@ describe("[채팅으로 열기] 두 번 누름", () => {
     expect(vi.mocked(chatTileOpen)).toHaveBeenCalledTimes(2);
   });
 
-  it("새 잎의 명세와 서버 open 모두 서버에서 새로 읽은 그 CLI 의 마지막 모델 · 강도 · 권한 모드를 싣는다 · 갈아 끼우기는 받은 명세를 넘긴다", async () => {
-    // 서버의 마지막 고르기 — 열기마다 먼저 읽고 chatTileOpen 과 명세 양쪽에 싣는다
-    vi.mocked(chatTileLast).mockResolvedValue({ claude: { model: "opus", effort: "high", permMode: "auto" }, codex: { model: "", effort: "", permMode: "readOnly" } });
+  it("지난 대화 다시 열기 — 모델 · 강도는 그 대화가 쓰던 값 · 권한은 싣지 않는다(CLI 설정) · 마지막 고른 값을 읽지 않는다", async () => {
+    vi.mocked(chatTileLast).mockResolvedValue({ claude: { model: "haiku", effort: "low", permMode: "auto" }, codex: { model: "", effort: "", permMode: "readOnly" } });
     vi.mocked(chatTileOpen).mockResolvedValue({ cwd: "C:/src/proj" } as never);
-    expect(await openConversationInChat(convo({ model: "claude-sonnet-4-5" }))).toBe(true);
-    expect(h.tabs[0].root.pane.chat).toMatchObject({ model: "opus", effort: "high", permMode: "auto" });
+    expect(await openConversationInChat(convo({ model: "claude-opus-5-5", effort: "xhigh" }))).toBe(true);
+    expect(h.tabs[0].root.pane.chat).toMatchObject({ model: "claude-opus-5-5", effort: "xhigh" });
+    expect(h.tabs[0].root.pane.chat).not.toHaveProperty("permMode");
     expect(h.tabs[0].root.pane.chat).not.toHaveProperty("seen");
-    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).toMatchObject({ model: "opus", effort: "high", permMode: "auto" });
-    expect(vi.mocked(chatTileLast)).toHaveBeenCalled();
+    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).toMatchObject({ model: "claude-opus-5-5", effort: "xhigh", permMode: null });
+    expect(vi.mocked(chatTileLast)).not.toHaveBeenCalled();
 
-    // 모델이 Default("")인 CLI 는 목록의 마지막 모델을 표시용 seen 으로 남긴다
+    // 모르는 모델 · 강도(옛 서버 · 틀린 꼴)는 CLI 기본 — 갈아 끼우기는 받은 명세를 넘긴다
     const swap = vi.fn(async () => true);
     expect(
       await openConversationInChat(
-        convo({ agent: "codex", id: "3c4e28ba-2fa1-11d2-883f-0016d3cca427", model: "gpt-5.4" }),
+        convo({ agent: "codex", id: "3c4e28ba-2fa1-11d2-883f-0016d3cca427", model: null, effort: "high" }),
         { tabId: "t9", paneId: "p9" },
         "replace",
         swap,
       ),
     ).toBe(true);
-    expect(vi.mocked(chatTileOpen).mock.calls[1][0]).toMatchObject({ model: "", effort: null, permMode: "readOnly" });
-    expect(swap).toHaveBeenCalledWith("p9", expect.objectContaining({ cli: "codex", model: "", effort: "", permMode: "readOnly", seen: { model: "gpt-5.4" } }));
+    expect(vi.mocked(chatTileOpen).mock.calls[1][0]).toMatchObject({ model: "", effort: null, permMode: null });
+    expect(swap).toHaveBeenCalledWith("p9", expect.objectContaining({ cli: "codex", model: "", effort: "" }));
+    expect((swap.mock.calls[0] as unknown[])[1]).not.toHaveProperty("permMode");
   });
 
   it("다른 대화는 따로 연다", async () => {
@@ -193,5 +198,43 @@ describe("[채팅으로 열기] 두 번 누름", () => {
     expect(b).not.toBe(a);
     expect(await Promise.all([a, b])).toEqual([true, true]);
     expect(vi.mocked(chatTileOpen)).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("지난 대화의 [분기] — 여는 길", () => {
+  const AGY = "4d4e28ba-2fa1-11d2-883f-0016d3cca427";
+
+  it("agy 는 CLI 포크 명령 없이 채팅 타일로 갈라 온다(대화 끝에서 · 기준점 없음)", async () => {
+    vi.mocked(chatTileOpen).mockResolvedValue({ cwd: "C:/src/proj" } as never);
+    expect(conversationForkable(convo({ agent: "agy", id: AGY }))).toBe(true);
+    await openConversation(convo({ agent: "agy", id: AGY, model: "gemini-4-neon-high" }), "fork");
+    expect(agentSessionLaunchSpec).not.toHaveBeenCalled();
+    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).toMatchObject({ cli: "agy", mode: { kind: "fork", from: AGY, cwd: null } });
+    expect(vi.mocked(chatTileOpen).mock.calls[0][0].mode).not.toHaveProperty("at");
+    // 목록의 분기도 원본 대화의 값 · 권한은 CLI 설정
+    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).toMatchObject({ model: "gemini-4-neon-high", effort: null, permMode: null });
+    expect(h.tabs[0].root.pane.chat).toMatchObject({ cli: "agy", forkFrom: AGY });
+    expect(h.tabs[0].root.pane.chat).not.toHaveProperty("forkAt");
+  });
+
+  it("답 줄의 [여기서 분기]는 누른 타일의 모델 · 강도 · 권한을 잇는다 — 마지막 고른 값(Auto)을 따르지 않는다", async () => {
+    vi.mocked(chatTileLast).mockResolvedValue({ claude: { model: "haiku", effort: "low", permMode: "auto" } });
+    vi.mocked(chatTileOpen).mockResolvedValue({ cwd: "C:/src/proj" } as never);
+    const at = "5e4e28ba-2fa1-11d2-883f-0016d3cca427";
+    const keep = { model: "opus", effort: "high", permMode: null };
+    expect(await openChatTileBranch({ cli: "claude", conv: CONV, cwd: "C:/src/proj", at, paneId: "p1", tab: false, keep })).toBe(true);
+    expect(vi.mocked(chatTileOpen).mock.calls[0][0]).toMatchObject({ cli: "claude", model: "opus", effort: "high", permMode: null, mode: { kind: "fork", from: CONV, at } });
+    expect(vi.mocked(chatTileLast)).not.toHaveBeenCalled();
+  });
+
+  it("채팅 설정이 꺼지면 agy 의 [분기]는 없다 · Claude · Codex 는 늘 터미널 포크 명령", async () => {
+    h.settings.chatTile = false;
+    expect(conversationForkable(convo({ agent: "agy", id: AGY }))).toBe(false);
+    expect(conversationForkable(convo())).toBe(true);
+    h.settings.chatTile = true;
+    vi.mocked(agentSessionLaunchSpec).mockResolvedValue({ command: "claude --resume x --fork-session", cwd: "C:/src/proj" } as never);
+    await openConversation(convo(), "fork");
+    expect(agentSessionLaunchSpec).toHaveBeenCalledWith("claude", CONV, "fork", undefined);
+    expect(chatTileOpen).not.toHaveBeenCalled();
   });
 });

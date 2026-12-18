@@ -23,7 +23,7 @@ import { newAdhocSshPane, newAiPane, newChatTilePane, type PaneSpec } from "$lib
 import type { ChatTileHost, ChatTileSpec } from "$lib/session/spec";
 import { settings } from "$lib/settings.svelte.js";
 import { killTmuxSession, tmuxSwitchFacts } from "$lib/tmux";
-import { confirmedAgentLinkOf, conversationList, linkOpenedConversation, resumeChatTile } from "./agent-sessions.svelte.js";
+import { confirmedAgentLinkOf, conversationKeep, conversationList, linkOpenedConversation, resumeChatTile } from "./agent-sessions.svelte.js";
 import { agentKindOf, agentTurnBusy } from "./agent-status.svelte.js";
 import { chatTileIdleAt, closeChatTileEntry } from "./chat-tile-live.svelte.js";
 import { askConfirm } from "./confirm-dialog.svelte.js";
@@ -32,6 +32,7 @@ import { mirrorViewOf } from "./mirror.svelte.js";
 import { showNotice } from "./notice";
 import { projects } from "./project-list.svelte.js";
 import { confirmRemoteAgentStart } from "./remote-agent-ask";
+import { remoteConversations } from "./remote-conversations.svelte.js";
 import { remoteHomeOf } from "./remote-home.svelte.js";
 import { sessionOf } from "./sessions.svelte.js";
 import { findPaneAnywhere, replaceTile, requestRemoteLayout, tabOfPane } from "./tabs.svelte.js";
@@ -170,10 +171,15 @@ async function runSwitch(pane: PaneSpec, expected?: SwitchTileRequest): Promise<
   }
   if (pane.kind === "ssh") return await sshToChat(pane, cli, conv, still, replace, expected !== undefined);
   const row = flatConversations(conversationList()).find((r) => r.agent === cli && r.id.toLowerCase() === conv);
-  const spec = await resumeChatTile(cli, conv, row?.model ?? null, stream);
+  const spec = await resumeChatTile(cli, conv, conversationKeep({ model: row?.model ?? null, effort: row?.effort }), stream);
   const blocked = replace(newChatTilePane(spec));
   if (blocked) await chatTileClose(spec.chatId).catch(() => false);
   return blocked;
+}
+
+/** 읽어 둔 원격 지난 대화 줄 — 없으면 모델 · 강도는 CLI 기본 */
+function remoteRowOf(alias: string, cli: string, conv: string) {
+  return remoteConversations(alias).rows?.find((r) => r.agent === cli && r.id.toLowerCase() === conv) ?? null;
 }
 
 /**
@@ -207,7 +213,7 @@ async function sshToChat(
   }
   let spec: ChatTileSpec;
   try {
-    spec = await resumeChatTile(cli, conv, null, undefined, host);
+    spec = await resumeChatTile(cli, conv, conversationKeep(remoteRowOf(host.alias, cli, conv) ?? { model: null }), undefined, host);
   } catch (e) {
     // 사람이 SSH 물음을 닫았으면 조용히 — 아직 아무것도 끝내지 않았다
     if (hasReason(String(e), "cancelled")) return null;

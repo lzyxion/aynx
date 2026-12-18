@@ -224,7 +224,7 @@ export async function continueAsChat(paneId: string): Promise<AfterAlbum> {
       const cli = producerCliOf(p.cli);
       opened = await freshChatTile(cli, p.studio || runSummaryOf(p.runId)?.repo || null, backPick(p, cli));
     } else {
-      opened = src.cli === "agy" ? await forkChatTile("agy", src.conv, src.cwd || null, null, src.keep) : await resumeProducerChat(src.cli, src.conv, src.cwd, src.keep);
+      opened = src.cli === "agy" ? await forkChatTile("agy", src.conv, src.cwd || null, src.keep) : await resumeProducerChat(src.cli, src.conv, src.cwd, src.keep);
     }
     const history = src?.history ?? [];
     const albums = src?.albums ?? (p.albums ?? []);

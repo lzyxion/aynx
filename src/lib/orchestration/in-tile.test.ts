@@ -106,7 +106,7 @@ describe("agy 조정자", () => {
     const src = readFileSync(fileURLToPath(new URL("../app/album-tile.svelte.ts", import.meta.url)), "utf8");
     const body = src.slice(src.indexOf("export async function continueAsChat"));
     expect(body.slice(0, body.indexOf("\n}\n"))).toContain(
-      'src.cli === "agy" ? await forkChatTile("agy", src.conv, src.cwd || null, null, src.keep) : await resumeProducerChat(src.cli, src.conv, src.cwd, src.keep)',
+      'src.cli === "agy" ? await forkChatTile("agy", src.conv, src.cwd || null, src.keep) : await resumeProducerChat(src.cli, src.conv, src.cwd, src.keep)',
     );
     expect(body.slice(0, body.indexOf("\n}\n"))).toContain('if (f.code === "conversation-in-use") return "busy";');
     // 사람이 누르는 단추 · 띠는 없다 — 잎이 끝남을 보고 부른다
@@ -118,10 +118,10 @@ describe("agy 조정자", () => {
     expect(chat).not.toContain("data-producer-back");
     // 스웜을 연 채팅의 권한 모드를 잎 명세에 싣는다
     expect(src).toContain('const permMode = old?.kind === "chat" ? old.chat?.permMode : undefined;');
-    // keep 이 있으면 마지막 고르기(lastPickFor · lastPermModeSeed)를 쓰지 않는다
+    // 있는 대화를 여는 길은 늘 keep 을 받는다 — 마지막 고르기(lastPickFor · lastPermModeSeed)는 새 대화 타일만
     const sessions = readFileSync(fileURLToPath(new URL("../app/agent-sessions.svelte.ts", import.meta.url)), "utf8");
-    expect(sessions).toContain("const pick = keep ? { model: keep.model, effort: keep.effort } : lastPickFor(cli);");
-    expect(sessions).toContain('const perm: Pick<ChatTileSpec, "permMode"> = keep ? (keep.permMode ? { permMode: keep.permMode } : {}) : lastPermModeSeed(cli);');
+    expect(sessions).toContain("async function openChatTileWithMode(cli: ChatTileSpec[\"cli\"], mode: ChatTileMode, keep: ChatTileKeep, host?: ChatTileHost)");
+    expect(sessions).not.toMatch(/lastPickFor|lastPermModeSeed/);
   });
 });
 

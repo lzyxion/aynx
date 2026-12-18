@@ -39,6 +39,8 @@ export interface ChatTileSnapshot {
   conversationId: string | null;
   /** 첫 턴 전의 포크 원본 대화 id — 턴이 서면 `null` · 옛 서버는 칸이 없다 */
   forkFrom?: string | null;
+  /** 판 66 — [여기서 분기]의 기준점(`forkFrom` 과 함께 지운다) · 옛 서버는 칸이 없다 */
+  forkAt?: string | null;
   mcpServers: string[];
   liveTurn: SideChatEv[];
   pending: PermissionEv[];
@@ -172,12 +174,12 @@ export interface ChatTileEvent {
   ev: SideChatEv;
 }
 
-/** `fresh.cwd: null` = 사용자 홈 · `fork.cwd: null` = 원래 대화 폴더 */
+/** `fresh.cwd: null` = 사용자 홈 · `fork.cwd: null` = 원래 대화 폴더 · `fork.at` = [여기서 분기]의 기준점(없으면 원본 끝까지) */
 export type ChatTileMode =
   | { kind: "fresh"; cwd: string | null }
   /** `cwd` = 앨범 뒤 채팅(프로듀서 대화 resume)만 — 서버가 그 밖에는 읽지 않는다 */
   | { kind: "resume"; conv: string; handoffStream?: string; cwd?: string }
-  | { kind: "fork"; from: string; cwd: string | null };
+  | { kind: "fork"; from: string; cwd: string | null; at?: string };
 
 export interface ChatTileOpenArgs {
   chat: string;

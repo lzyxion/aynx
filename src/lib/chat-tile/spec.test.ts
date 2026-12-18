@@ -147,14 +147,14 @@ describe("saveChatTileSpec", () => {
     expect(Object.keys(saveChatTileSpec({ ...messy, conv: undefined }))).toEqual(["chatId", "cli", "model", "effort", "cwd"]);
   });
 
-  it("forkFrom — conv 없을 때 Claude · Codex 만 유지 · 첫 턴 뒤 conv 승격 시 제거 · 복제는 버린다", () => {
+  it("forkFrom — conv 없을 때 유지(agy 도) · 첫 턴 뒤 conv 승격 시 제거 · 복제는 버린다", () => {
     const base = { chatId: ID, cli: "claude" as const, model: "", effort: "", cwd: "C:/wt" };
     expect(parseChatTileSpec({ ...base, forkFrom: CONV })).toEqual({ ...base, forkFrom: CONV });
     expect(parseChatTileSpec({ ...base, cli: "codex", forkFrom: CONV })).toEqual({ ...base, cli: "codex", forkFrom: CONV });
     // conv 가 이미 있으면 forkFrom 은 버린다
     expect(parseChatTileSpec({ ...base, conv: CONV, forkFrom: "2c5e28ba-2fa1-11d2-883f-0016d3cca427" })).toEqual({ ...base, conv: CONV });
-    // agy · 틀린 id 는 버린다
-    expect(parseChatTileSpec({ ...base, cli: "agy", forkFrom: CONV })).not.toHaveProperty("forkFrom");
+    // agy 도 대화 끝에서 분기한다(리로드해도 포크가 새 대화로 바뀌지 않게) · 틀린 id 는 버린다
+    expect(parseChatTileSpec({ ...base, cli: "agy", forkFrom: CONV })).toEqual({ ...base, cli: "agy", forkFrom: CONV });
     expect(parseChatTileSpec({ ...base, forkFrom: "bad id" })).not.toHaveProperty("forkFrom");
 
     const saved = saveChatTileSpec({ ...base, forkFrom: CONV, tier: undefined });
@@ -168,6 +168,28 @@ describe("saveChatTileSpec", () => {
 
     const copy = clonePane(newChatTilePane({ ...base, forkFrom: CONV }));
     expect(copy.chat).not.toHaveProperty("forkFrom");
+  });
+
+  it("forkAt — [여기서 분기]의 기준점 · forkFrom 과 함께만 · uuid 꼴만 · 첫 턴 뒤 · 복제에서 함께 버린다", () => {
+    const AT = "aaaaaaa1-0000-4000-8000-000000000001";
+    const base = { chatId: ID, cli: "claude" as const, model: "", effort: "", cwd: "C:/wt" };
+    expect(parseChatTileSpec({ ...base, forkFrom: CONV, forkAt: AT })).toEqual({ ...base, forkFrom: CONV, forkAt: AT });
+    expect(parseChatTileSpec({ ...base, cli: "codex", forkFrom: CONV, forkAt: AT })).toEqual({ ...base, cli: "codex", forkFrom: CONV, forkAt: AT });
+    expect(parseChatTileSpec({ ...base, forkAt: AT }), "포크가 아니면 버린다").not.toHaveProperty("forkAt");
+    expect(parseChatTileSpec({ ...base, conv: CONV, forkFrom: CONV, forkAt: AT })).toEqual({ ...base, conv: CONV });
+    expect(parseChatTileSpec({ ...base, forkFrom: CONV, forkAt: "../x" })).not.toHaveProperty("forkAt");
+    expect(parseChatTileSpec({ ...base, cli: "agy", forkFrom: CONV, forkAt: AT })).toEqual({ ...base, cli: "agy", forkFrom: CONV });
+    expect(saveChatTileSpec({ ...base, cli: "agy", forkFrom: CONV, forkAt: AT })).not.toHaveProperty("forkAt");
+
+    expect(Object.keys(saveChatTileSpec({ ...base, forkFrom: CONV, forkAt: AT }))).toEqual(["chatId", "cli", "model", "effort", "cwd", "forkFrom", "forkAt"]);
+    expect(saveChatTileSpec({ ...base, conv: CONV, forkFrom: CONV, forkAt: AT })).not.toHaveProperty("forkAt");
+    expect(saveChatTileSpec({ ...base, forkAt: AT })).not.toHaveProperty("forkAt");
+
+    const promoted = chatSpecWithConv({ ...base, forkFrom: CONV, forkAt: AT }, "2c5e28ba-2fa1-11d2-883f-0016d3cca427", false);
+    expect(promoted).toEqual({ ...base, conv: "2c5e28ba-2fa1-11d2-883f-0016d3cca427" });
+
+    const copy = clonePane(newChatTilePane({ ...base, forkFrom: CONV, forkAt: AT }));
+    expect(copy.chat).not.toHaveProperty("forkAt");
   });
 
   it("history — 스웜 뒤 채팅 타일의 앞 대화 사슬 · conv 가 서도 남는다 · 원격 · 복제는 버린다", () => {

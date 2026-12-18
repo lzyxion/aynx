@@ -21,8 +21,12 @@ const CODEX_IMAGE: &str = include_str!("fixtures/codex-0.163.0-image.jsonl");
 /// 재료의 가짜 Claude 대화 id.
 const S1: &str = "11111111-2222-4333-8444-000000000001";
 const S2: &str = "11111111-2222-4333-8444-000000000002";
+/// 가짜 Claude 기록 줄 uuid(분기의 자를 자리).
+const S3: &str = "11111111-2222-4333-8444-000000000003";
 /// 재료의 가짜 Codex 스레드 id.
 const T1: &str = "01a00000-0000-7000-8000-000000000001";
+/// 가짜 Codex 턴 id(분기의 마지막 턴).
+const T2: &str = "01a00000-0000-7000-8000-000000000002";
 
 pub(super) fn copts<'a>(mode: Mode<'a>, sid: &'a str) -> claude::Opts<'a> {
     claude::Opts {
@@ -1489,6 +1493,7 @@ fn ctile<'a>(mode: Mode<'a>, model: &'a str, effort: Option<&'a str>) -> claude:
         exe: "C:/bin/claude.exe",
         mode,
         session_id: S1,
+        resume_at: None,
         model,
         first_model: None,
         effort,
@@ -1501,7 +1506,7 @@ fn ctile<'a>(mode: Mode<'a>, model: &'a str, effort: Option<&'a str>) -> claude:
 }
 
 fn xtile<'a>(mode: Mode<'a>, mcp: Option<codex::Mcp<'a>>, external: &'a [crate::agent_mcp::McpServer]) -> codex::TileOpts<'a> {
-    codex::TileOpts { exe: "C:/bin/codex.exe", mode, cwd: "C:/src/proj", model: "", first_model: None, first_effort: None, effort: None, client_version: "0.1.0", mcp, external, perm_mode: None }
+    codex::TileOpts { exe: "C:/bin/codex.exe", mode, cwd: "C:/src/proj", model: "", first_model: None, first_effort: None, effort: None, client_version: "0.1.0", mcp, external, perm_mode: None, fork_through: None }
 }
 
 /// `--permission-mode` 는 사람이 고른 모드가 있을 때만 — 값 단언은 [`claude_tile_argv_permission_mode`]. `--add-dir` 는 `add_dir` 가 있을 때만.
@@ -1568,6 +1573,16 @@ fn claude_tile_argv_snapshot() {
     for bad in CLAUDE_TILE_BANNED.iter().filter(|b| **b != "--fork-session") {
         assert!(!fork.iter().any(|x| x.contains(bad)), "{bad}: {fork:?}");
     }
+    // [여기서 분기] — 원본의 그 줄까지만(`--resume` 뒤 · `--fork-session` 앞). 포크가 아니거나 꼴이 틀리면 거절
+    let mut at = ctile(Mode::Fork { from: S2 }, "", None);
+    at.resume_at = Some(S3);
+    let want_at: Vec<&str> = head.iter().copied().chain(["--resume", S2, "--resume-session-at", S3, "--fork-session", "--session-id", S1]).collect();
+    assert_eq!(claude::tile_argv(&at).unwrap(), want_at);
+    at.resume_at = Some("x y");
+    assert_eq!(claude::tile_argv(&at), Err("bad-conversation"));
+    let mut at_resume = ctile(Mode::Resume { conv: S2 }, "", None);
+    at_resume.resume_at = Some(S3);
+    assert_eq!(claude::tile_argv(&at_resume), Err("bad-conversation"), "되감기 아닌 이어 가기에는 자를 자리가 없다");
     let mut same_sid = ctile(Mode::Fork { from: S2 }, "", None);
     same_sid.session_id = S2;
     assert_eq!(claude::tile_argv(&same_sid), Err("bad-conversation"), "갈라 온 id 는 원본과 달라야 한다");
@@ -1608,6 +1623,10 @@ fn codex_tile_argv_snapshot() {
     assert_eq!(codex::tile_argv(&xtile(Mode::Fork { from: T1 }, None, &[])).unwrap(), ["C:/bin/codex.exe", "app-server"]);
     assert_eq!(codex::tile_argv(&xtile(Mode::Fork { from: "../x" }, None, &[])), Err("bad-conversation"));
     assert_eq!(codex::tile_argv(&xtile(Mode::Resume { conv: "../x" }, None, &[])), Err("bad-conversation"));
+    let through = codex::TileOpts { fork_through: Some(T2), ..xtile(Mode::Fork { from: T1 }, None, &[]) };
+    assert_eq!(codex::tile_argv(&through).unwrap(), ["C:/bin/codex.exe", "app-server"], "자를 턴은 인자가 아니라 thread/fork 몸에");
+    assert_eq!(codex::tile_argv(&codex::TileOpts { fork_through: Some("../x"), ..xtile(Mode::Fork { from: T1 }, None, &[]) }), Err("bad-conversation"));
+    assert_eq!(codex::tile_argv(&codex::TileOpts { fork_through: Some(T2), ..xtile(Mode::Resume { conv: T1 }, None, &[]) }), Err("bad-conversation"));
     let bad = codex::Mcp { url: "http://x/'y", ..mcp };
     assert_eq!(codex::tile_argv(&xtile(Mode::Fresh, Some(bad), &[])), Err("bad-mcp"));
     let mut m = xtile(Mode::Fresh, None, &[]);
@@ -1634,6 +1653,18 @@ fn codex_tile_thread_request_has_no_policy() {
             assert_eq!((t["params"]["threadId"].as_str(), t["params"]["excludeTurns"].as_bool()), (Some(T1), Some(true)));
         }
     }
+}
+
+/// [여기서 분기] — `thread/fork` 에 `lastTurnId`(그 턴 포함 · app-server 0.178 실측). 없으면 칸도 없다.
+#[test]
+fn codex_tile_fork_through_sets_last_turn_id() {
+    let mut a = Codex::tile(&codex::TileOpts { fork_through: Some(T2), ..xtile(Mode::Fork { from: T1 }, None, &[]) });
+    a.handshake();
+    let s = a.on_line(lines(CODEX_HANDSHAKE).next().unwrap());
+    let t = j(&s.stdin[3]);
+    assert_eq!(t["method"], "thread/fork");
+    assert_eq!((t["params"]["threadId"].as_str(), t["params"]["lastTurnId"].as_str()), (Some(T1), Some(T2)));
+    assert_eq!(t["params"]["excludeTurns"], json!(true));
 }
 
 /// 계획 · 질문은 카드가 된다([`claude_tile_plan_card`] · [`claude_tile_question_answer`]) — 그릴 수 없는 질문(꼴이 틀림 · 16 KiB 넘음)만 터미널 안내로 거절한다.

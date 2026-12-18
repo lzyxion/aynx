@@ -1129,6 +1129,7 @@ export const orch = {
   "inTile.fail.agy-agent-not-applied": "Antigravity 가 Aynx 조정자 설정을 적용하지 않아 조정자를 세우지 않았습니다. Antigravity 를 업데이트한 뒤 다시 보내세요.",
   "inTile.fail.agy-producer-unsupported": "이 Antigravity 판은 조정자에 필요한 기능(지침 · Aynx 도구)을 알리지 않습니다. Antigravity 를 업데이트하세요.",
   "inTile.fail.agy-untested-version": "Aynx 가 확인하지 않은 Antigravity 판입니다. 조정자는 확인한 판에서만 섭니다.",
+  "inTile.fail.branch-pending": "분기한 채팅은 첫 메시지를 보낸 뒤에 스웜을 열 수 있습니다.",
   "inTile.fail.agy-fork-unsupported": "이 Antigravity 판은 대화 갈라 오기를 지원하지 않습니다. Antigravity 를 업데이트하세요.",
   "inTile.fail.emptyGoal": "/swarm 뒤에 목표를 적어 주세요.",
   "inTile.fail.unknown": "스웜을 열지 못했습니다. {detail}",

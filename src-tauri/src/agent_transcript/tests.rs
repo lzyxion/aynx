@@ -1797,6 +1797,26 @@ fn claude_rewind_point_knows_the_compact_boundary() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// [여기서 분기]의 자를 자리 — 다음 사람 줄의 부모 · 끝 턴은 자르지 않음 · 모르는 기준점 · 되감기로 버린 갈래.
+#[test]
+fn claude_fork_cut_is_the_parent_of_the_next_human_line() {
+    let dir = temp_dir("fork-cut");
+    let path = dir.join("anchor.jsonl");
+    let body = include_str!("fixtures/claude-anchor.jsonl");
+    std::fs::write(&path, body).unwrap();
+    // 끼운 줄(도구 결과 · 로컬 명령 · 압축 요약 · 끊김 표지)은 사람 줄이 아니다 — 다음 사람 줄은 aaaaaaa7
+    assert_eq!(claude_fork_cut(&path, "aaaaaaa1-0000-4000-8000-000000000001"), Some(Some("aaaaaaa6-0000-4000-8000-000000000006".into())));
+    assert_eq!(claude_fork_cut(&path, "aaaaaaa7-0000-4000-8000-000000000007"), Some(None), "끝 턴은 대화 끝까지");
+    assert_eq!(claude_fork_cut(&path, "aaaaaaa2-0000-4000-8000-000000000002"), None, "도구 결과 줄은 기준점이 아니다");
+    assert_eq!(claude_fork_cut(&path, "deadbeef-0000-4000-8000-000000000000"), None);
+    // 되감기로 버린 줄은 보지 않는다
+    let mark = json!({"type": "last-prompt", "leafUuid": null, "rewound": true, "cutUuid": "aaaaaaa7-0000-4000-8000-000000000007"});
+    std::fs::write(&path, format!("{body}{mark}\n")).unwrap();
+    assert_eq!(claude_fork_cut(&path, "aaaaaaa7-0000-4000-8000-000000000007"), None);
+    assert_eq!(claude_fork_cut(&path, "aaaaaaa1-0000-4000-8000-000000000001"), Some(None));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn cut_to_unknown(l: &str) -> String {
     let mut v: Value = serde_json::from_str(l).unwrap();
     v["cutUuid"] = json!("deadbeef-0000-4000-8000-000000000000");
@@ -1900,6 +1920,42 @@ fn codex_reverted_thread_reads_history_base() {
     assert_eq!(file_thread_id(&p, XB).as_deref(), Some(s1));
     assert_eq!(file_thread_id(&PathBuf::from(format!("C:/x/rollout-2026-11-28T01-00-00-{XB}.jsonl")), XB).as_deref(), Some(XB));
     assert_eq!(file_thread_id(&PathBuf::from("C:/x/rollout-2026-11-28T01-00-00-other.jsonl"), XB), None);
+}
+
+/// 분기한 Codex 대화(0.166+) — 새 파일은 부모 기록을 베끼지 않고 `history_base` 로 **다른 대화**(부모)의 앞부분을 가리킨다. 부모의 그 앞부분 +
+/// 새 턴으로 읽고, 부모가 또 분기였으면 그 부모까지 잇는다. 부모 파일이 없으면 새 파일만.
+#[test]
+fn codex_fork_reads_the_parent_history_base() {
+    const FK: &str = "01a30000-0000-7000-8000-0000000000f1";
+    const FK2: &str = "01a30000-0000-7000-8000-0000000000f2";
+    let fork = |text: &str, turn: &str, me: &str, parent: &str, off: u64| -> String {
+        let mut ls: Vec<Value> = seg(text, turn, parent, off).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        ls[0]["payload"]["id"] = json!(me);
+        ls[0]["payload"]["session_id"] = json!(me);
+        ls[0]["payload"]["forked_from_id"] = json!(parent);
+        lines(&ls)
+    };
+    let users_of = |root: &Path, id: &str| -> Vec<String> {
+        let codex = crate::agent_sessions::target("codex").unwrap();
+        user_texts(&transcript_in(codex, &[root.to_path_buf()], id, None, Some(200)).unwrap())
+    };
+    let (dir, root) = codex_day("fork");
+    let day = root.join("2026").join("11").join("28");
+    let f1 = day.join(format!("rollout-2026-11-28T02-00-00-{FK}.jsonl"));
+    std::fs::write(&f1, fork("six", "01a30000-0006-7000-8000-000000000006", FK, XB, base_cut("three-done"))).unwrap();
+    assert_eq!(users_of(&root, FK), ["one", "two", "three", "six"], "부모 앞 세 턴 + 새 턴");
+    assert_eq!(users_of(&root, XB), ["one", "two", "three", "four", "five"], "부모는 그대로");
+
+    // 분기의 분기 — 첫 분기의 새 턴 앞에서 갈라 옴
+    let body = std::fs::read_to_string(&f1).unwrap();
+    let before_six = body.find("\"text\":\"six\"").map(|at| body[..at].rfind('\n').unwrap() + 1).unwrap() as u64;
+    std::fs::write(day.join(format!("rollout-2026-11-28T03-00-00-{FK2}.jsonl")), fork("seven", "01a30000-0007-7000-8000-000000000007", FK2, FK, before_six)).unwrap();
+    assert_eq!(users_of(&root, FK2), ["one", "two", "three", "seven"]);
+
+    // 부모 파일이 없으면 새 파일만
+    std::fs::remove_file(day.join(format!("rollout-2026-11-28T01-00-00-{XB}.jsonl"))).unwrap();
+    assert_eq!(users_of(&root, FK), ["six"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 실측(2.1.332 채팅 타일 · 글만 바꿈) — 같은 턴에 흡수된 끼운 글은 `queued_command` 첨부 줄뿐이고 user 줄 · 체크포인트가 없다.

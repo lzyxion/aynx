@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 65;
+pub(crate) const PROTOCOL_MAX: u32 = 66;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -192,6 +192,9 @@ pub(crate) const SIDE_CHAT_ROOM_PERM_PROTOCOL: u32 = 64;
 pub(crate) const SIDE_CHAT_ROOM_ATTACH_PROTOCOL: u32 = 65;
 /// 판 65 — 조정자 채팅의 사람 메시지에도 images · files를 받는다.
 pub(crate) const PRODUCER_ATTACH_PROTOCOL: u32 = 65;
+/// 판 66 — 채팅 타일 열기 몸의 `mode.at`([여기서 분기]의 기준점) · 스냅숏 `forkAt`. 옛 서버는 `at` 을 버리고 대화 끝까지 갈라 온다 —
+/// 낮으면 GUI 프록시가 `[server-outdated]` 로 답한다.
+pub(crate) const CHAT_TILE_FORK_AT_PROTOCOL: u32 = 66;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 

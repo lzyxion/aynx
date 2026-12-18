@@ -28,7 +28,7 @@
   import ProjectStart from "$lib/ProjectStart.svelte";
   import DropOverlay from "$lib/pane/DropOverlay.svelte";
   import PaneHeader from "$lib/pane/PaneHeader.svelte";
-  import { switchTile, terminalWaitingForChat, tileSwitchOf } from "$lib/app/tile-switch.svelte.js";
+  import { terminalWaitingForChat } from "$lib/app/tile-switch.svelte.js";
   import PanePopovers from "$lib/pane/PanePopovers.svelte";
   import { ChipMoreMenuController, type ChipMoreItem } from "$lib/pane/chip-more-menu.svelte.js";
   import { openResourceView } from "$lib/app/usage-view.svelte.js";
@@ -183,7 +183,6 @@
   const hostByName = $derived(new Map(hosts.map((h) => [h.name, h])));
 
   const zoomCombo = $derived(displayCombo(effectiveCombo("zoom-tile", keybindings)));
-  const switchCombo = $derived(displayCombo(effectiveCombo("flip-convo", keybindings)));
 
   const hostOf = (pane: PaneSpec) => hostOfPane(pane, hostByName);
 
@@ -624,9 +623,6 @@
           aiMenuOpen={ai.aiMenu?.paneId === item.pane.id || dbm.at?.paneId === item.pane.id}
           zoomed={item.zoomed}
           {zoomCombo}
-          switchState={tileSwitchOf(item.pane)}
-          {switchCombo}
-          onswitchtile={() => void switchTile(item.pane)}
           menuOpen={tmc.tileMenu?.paneId === item.pane.id}
           tmuxMenuOpen={tm.tmuxMenu?.paneId === item.pane.id}
           forwardMenuOpen={fm.forwardMenu?.paneId === item.pane.id}

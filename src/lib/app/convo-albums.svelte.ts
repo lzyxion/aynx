@@ -15,6 +15,7 @@ import { showNotice } from "./notice";
 import { runSummaries, runSummaryOf } from "./orch-pulse.svelte.js";
 import { findPaneAnywhere, focusTile, openInNewTab, openPaneBeside, replaceTile, residentWindowTabs, tabOfPane } from "./tabs.svelte.js";
 import {
+  conversationKeep,
   conversationOpenOtherWindow,
   forkChatTile,
   goToOpenConversation,
@@ -105,9 +106,9 @@ export async function openAlbumRow(s: AgentConversation, row: AlbumRow, where: A
     const cli = producerCliOf(s.agent);
     const keep = backPick({ model: s.model ?? "", effort: "" }, cli);
     let spec: ChatTileSpec;
-    if (row.producer && cli === "agy") spec = await forkChatTile("agy", s.id, row.repo || null, null, keep);
+    if (row.producer && cli === "agy") spec = await forkChatTile("agy", s.id, row.repo || null, keep);
     else if (row.producer) spec = await resumeProducerChat(cli as "claude" | "codex", s.id, row.repo, keep);
-    else spec = await resumeChatTile(s.agent as ChatTileSpec["cli"], s.id, s.model);
+    else spec = await resumeChatTile(s.agent as ChatTileSpec["cli"], s.id, conversationKeep(s));
     // 그 구간을 프로듀서 꼴로 그리고, 이 타일이 이 앨범을 잇는다고 목록이 알게 — 프로듀서 대화를 모르면 싣지 않는다
     const producerConv = row.producer ? s.id.toLowerCase() : (run?.producerConvs ?? []).at(-1);
     const producerChat = run?.producers.at(-1);

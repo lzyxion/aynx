@@ -82,7 +82,7 @@ export const board = {
   // ── 지난 대화 — 에이전트 CLI 가 남긴 대화 (docs/log/2026-09-26-agent-sessions.md) ─────────
   // 화면 단어는 **대화**다 — "세션" 은 이 대시보드에서 터미널 세션을 뜻한다.
   "convo.resume": "재개",
-  "convo.fork": "새 대화로 계속",
+  "convo.fork": "분기",
   "convo.fork.title": "원본은 그대로",
   "convo.goto": "타일로 가기",
   "convo.open": "열림",
@@ -100,7 +100,7 @@ export const board = {
   "convo.elsewhere.confirm": "Aynx 밖에서 열려 있는 대화입니다 — 여기서도 재개하면 두 곳에서 이어 쓰게 됩니다",
   "convo.elsewhere.resume": "그래도 재개",
   "convo.elsewhere.cancel": "취소",
-  "convo.forked": "↳ 갈라짐",
+  "convo.forked": "↳ 분기됨",
   "convo.untitled": "제목 없음",
   "convo.more": "{n}개 더 보기",
   "convo.loading": "대화를 읽는 중…",
@@ -154,6 +154,7 @@ export const board = {
   "viewer.truncated": "…잘림",
   "viewer.waiting": "읽기를 기다리는 글",
   "viewer.copy": "복사",
+  "viewer.turnTime": "이 턴의 총 소요 시간(보낸 때부터 마지막 기록까지 · 권한 대기 포함)",
   "viewer.copy.done": "복사했습니다",
   "viewer.copy.fail": "복사하지 못했습니다",
   "viewer.tool.result": "도구 결과",

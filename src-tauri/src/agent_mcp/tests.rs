@@ -757,6 +757,7 @@ fn tile_autorun_has_no_coordination_preallow() {
             exe: "claude.exe",
             mode: Mode::Fresh,
             session_id: sid,
+            resume_at: None,
             model: "",
             first_model: None,
             effort: None,
@@ -781,6 +782,7 @@ fn tile_autorun_has_no_coordination_preallow() {
             mcp: Some(codex::Mcp { name, url: "http://127.0.0.1:53812/mcp", token_env: crate::instance::mcp_token_env(dev), tools: &[] }),
             external: &external,
             perm_mode: None,
+            fork_through: None,
         })
         .unwrap()
         .join(" ");

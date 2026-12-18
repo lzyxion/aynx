@@ -36,6 +36,7 @@ fn ready(tile: bool) -> Codex {
             mcp: None,
             external: &[],
             perm_mode: None,
+            fork_through: None,
         })
     } else {
         Codex::new(&codex::Opts {

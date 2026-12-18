@@ -19,9 +19,10 @@
   import { isRemoteConversation } from "$lib/remote-conversations";
   import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
   import { openRemoteConversation, remoteConversations } from "$lib/app/remote-conversations.svelte.js";
-  import { chatOpenBlockKey, conversationCanFork, flatConversations, shortenHome, type AgentConversation } from "$lib/agent-sessions";
+  import { chatOpenBlockKey, flatConversations, shortenHome, type AgentConversation } from "$lib/agent-sessions";
   import {
     conversationChatState,
+    conversationForkable,
     conversationHome,
     conversationList,
     conversationOpenElsewhere,
@@ -66,7 +67,7 @@
       ? `${view.worker ? `run|${view.worker.attemptId}|` : ""}${isRemoteConversation(view.conv) ? `${view.conv.host}|` : ""}${view.conv.agent}:${view.conv.id}`
       : null,
   );
-  /** Run 작업자의 고정 대화면 재개 · 새 대화로 계속을 내지 않는다 */
+  /** Run 작업자의 고정 대화면 재개 · 분기를 내지 않는다 */
   const worker = $derived(view?.worker ?? null);
   const remoteHost = $derived(view && isRemoteConversation(view.conv) ? view.conv.host : null);
 
@@ -168,7 +169,7 @@
   function fork(): void {
     const s = conv;
     const v = view;
-    if (!s || !v || !s.cwdExists || !conversationCanFork(s.agent)) return;
+    if (!s || !v || !s.cwdExists || !conversationForkable(s)) return;
     confirming = false;
     closeConversationView(false);
     if (v.open) v.open(s, "fork");
@@ -315,7 +316,7 @@
               onclick={gotoTile}
             />
           {:else}
-            {#if conversationCanFork(conv.agent)}
+            {#if conversationForkable(conv)}
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"

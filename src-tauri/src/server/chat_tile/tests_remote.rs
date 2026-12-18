@@ -866,6 +866,7 @@ fn remote_chat_rejoin_ids_and_answered_lines() {
         mcp: None,
         external: &[],
         perm_mode: None,
+        fork_through: None,
     };
     let id_of = |line: &str| serde_json::from_str::<Value>(line).unwrap()["id"].as_u64().unwrap();
     let mut first = codex::Codex::tile(&o);
@@ -1099,6 +1100,16 @@ fn remote_chat_record_stitches_codex_revert_segments() {
     }
     assert_eq!(got, ["one", "two", "three", "six"], "쪽을 나눠 거꾸로 읽어도 같다");
     assert!(super::record::page(&*io, Cli::Codex, "01a30000-0000-7000-8000-0000000000ff", None, None).unwrap().is_none(), "없는 대화");
+
+    // 분기한 대화 — 파일 하나뿐이어도 첫 줄 `history_base` 가 부모(다른 대화)를 가리키면 같은 찾기로 부모를 받아 잇는다
+    const FK: &str = "01a30000-0000-7000-8000-0000000000f1";
+    let mut fk = ls.clone();
+    fk[0]["payload"]["id"] = json!(FK);
+    fk[0]["payload"]["forked_from_id"] = json!(XB);
+    let fork: String = fk.iter().map(|v| v.to_string() + "\n").collect();
+    std::fs::write(day.join(format!("rollout-2026-11-28T02-00-00-{FK}.jsonl")), fork).unwrap();
+    let p = super::record::page(&*io, Cli::Codex, FK, None, Some(200)).unwrap().expect("분기 기록");
+    assert_eq!(user_texts(&serde_json::to_value(&p).unwrap()), ["one", "two", "three", "six"], "부모 앞 세 턴 + 새 턴");
 }
 
 /// 원격 되감기의 길(S8) — 끊김 · 관찰 중에는 사람 op 의 문(`check_epoch`)이 먼저 막는다(두 CLI 같은 판정 — 끝에서 끝은 S4 · S7 시험) ·

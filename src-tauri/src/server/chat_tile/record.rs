@@ -101,13 +101,13 @@ fn first_line(io: &dyn RemoteIo, path: &str) -> Option<Value> {
     }
 }
 
-/// 조각이 하나면 그 파일 그대로 · 여럿이면 로컬과 같은 사슬로 이어 통째로.
+/// 조각이 하나면 그 파일 그대로 · 여럿이거나 분기한 대화(첫 줄 `history_base` 가 부모를 가리킴)면 로컬과 같은 사슬로 이어 통째로.
 fn codex_source(io: &dyn RemoteIo, files: Vec<(String, u64)>, id: &str) -> Result<Option<Source>, WireError> {
-    if files.len() <= 1 {
-        return Ok(files.into_iter().next().map(|(path, size)| Source::File { path, size }));
-    }
     let metas: RefCell<HashMap<String, Option<Value>>> = RefCell::default();
     let meta = |p: &String| metas.borrow_mut().entry(p.clone()).or_insert_with(|| first_line(io, p)).clone();
+    if files.len() <= 1 && !files.first().is_some_and(|(p, _)| meta(p).is_some_and(|v| v["payload"]["history_base"]["thread_id"].is_string())) {
+        return Ok(files.into_iter().next().map(|(path, size)| Source::File { path, size }));
+    }
     // 로컬 `codex_files_of` 와 같은 거르기 — 첫 줄이 그 대화의 `session_meta` 인 것 · 이름(만든 순) 순
     let mut valid: Vec<String> = files
         .iter()
@@ -116,17 +116,27 @@ fn codex_source(io: &dyn RemoteIo, files: Vec<(String, u64)>, id: &str) -> Resul
         .collect();
     valid.sort_by(|a, b| a.rsplit('/').next().cmp(&b.rsplit('/').next()));
     let Some(newest) = valid.last().cloned() else { return Ok(None) };
-    let sizes: HashMap<String, u64> = files.into_iter().collect();
+    let sizes: RefCell<HashMap<String, u64>> = RefCell::new(files.into_iter().collect());
+    // 분기한 대화의 부모 — 같은 찾기 exec 로 그 id 의 파일(경로 · 크기)을 받는다
+    let other = |tid: &str| -> Vec<String> {
+        let Ok((_, found)) = self::files(io, Cli::Codex, tid) else { return Vec::new() };
+        let mut s = sizes.borrow_mut();
+        found.into_iter().map(|(p, n)| {
+            s.insert(p.clone(), n);
+            p
+        }).collect()
+    };
     let seg = tx::SegFiles {
         stem: |p: &String| p.rsplit('/').next().unwrap_or(p).trim_end_matches(".jsonl").to_string(),
-        size: |p: &String| sizes.get(p).copied(),
+        size: |p: &String| sizes.borrow().get(p).copied(),
         meta,
         line_end: |p: &String, off: u64| io.read_range(p, off - 1, 1).is_ok_and(|b| b == b"\n"),
+        other,
     };
     let chain = tx::segment_chain(&valid, &newest, id, &seg);
     let total: u64 = chain.iter().map(|(_, n)| n).sum();
     if chain.len() <= 1 || total > WHOLE_MAX {
-        let size = sizes.get(&newest).copied().unwrap_or(0);
+        let size = sizes.borrow().get(&newest).copied().unwrap_or(0);
         return Ok(Some(Source::File { path: newest, size }));
     }
     let mut bytes = Vec::with_capacity(total as usize);

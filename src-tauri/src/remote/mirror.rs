@@ -466,7 +466,9 @@ fn chat_ok(chat: &Map<String, Value>, expected: &str) -> bool {
         && chat.iter().all(|(k, v)| match k.as_str() {
             "chatId" | "cli" | "model" | "effort" | "cwd" => true,
             "conv" => v.as_str().is_some_and(chat_conv_ok),
-            "forkFrom" => cli != "agy" && v.as_str().is_some_and(chat_conv_ok),
+            "forkFrom" => v.as_str().is_some_and(chat_conv_ok),
+            // agy 포크(ACP `session/fork`)는 자를 자리가 없다
+            "forkAt" => cli != "agy" && chat.contains_key("forkFrom") && v.as_str().is_some_and(uuid_ok),
             "permMode" => match cli {
                 "codex" => matches!(v.as_str(), Some("auto" | "autoReview" | "fullAccess" | "readOnly" | "plan")),
                 _ => matches!(v.as_str(), Some("default" | "acceptEdits" | "plan" | "auto")),
@@ -774,6 +776,11 @@ mod tests {
                 "chat": { "chatId": "ct-00000000-0000-4000-8000-000000000003", "cli": "claude", "cwd": "C:/작업", "model": "", "effort": "",
                     "forkFrom": "conv-12345" },
             }),
+            json!({
+                "op": "replaceChat", "tile": "k:a", "expectedChatId": "ct-00000000-0000-4000-8000-000000000001",
+                "chat": { "chatId": "ct-00000000-0000-4000-8000-000000000003", "cli": "claude", "cwd": "C:/작업", "model": "", "effort": "",
+                    "forkFrom": "conv-12345", "forkAt": "aaaaaaa1-0000-4000-8000-000000000001" },
+            }),
             switch_tile(),
             json!({ "op": "switchTile", "tile": "i:pane-2", "expectedCli": "agy", "expectedConv": "conv-12345", "expectedStream": "" }),
             query_tabs(),
@@ -884,7 +891,18 @@ mod tests {
         agy_fork["chat"].as_object_mut().unwrap().remove("tier");
         agy_fork["chat"]["permMode"] = json!("auto");
         agy_fork["chat"]["forkFrom"] = json!("conv-12345");
+        assert!(parse(agy_fork.clone()).is_ok(), "agy 는 대화 끝에서 분기한다");
+        agy_fork["chat"]["forkAt"] = json!("aaaaaaa1-0000-4000-8000-000000000001");
         assert!(parse(agy_fork).unwrap_err().starts_with("[mirror-invalid]"));
+        // 분기 기준점은 포크 원본과 함께 · uuid 꼴만
+        let mut lone_at = replace_chat();
+        lone_at["chat"]["forkAt"] = json!("aaaaaaa1-0000-4000-8000-000000000001");
+        assert!(parse(lone_at).unwrap_err().starts_with("[mirror-invalid]"));
+        let mut bad_at = replace_chat();
+        bad_at["chat"].as_object_mut().unwrap().remove("conv");
+        bad_at["chat"]["forkFrom"] = json!("conv-12345");
+        bad_at["chat"]["forkAt"] = json!("../x");
+        assert!(parse(bad_at).unwrap_err().starts_with("[mirror-invalid]"));
 
         for (field, value) in [
             ("expectedCli", json!("other")),

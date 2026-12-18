@@ -365,6 +365,8 @@ export interface ChatTileSpec {
   conv?: string;
   /** 첫 턴 전의 포크 원본 대화 id — 첫 턴이 서서 `conv` 가 생기면 지운다 */
   forkFrom?: string;
+  /** [여기서 분기]의 기준점(그 답 턴의 사람 줄 `anchor`) — `forkFrom` 과 함께 서고 함께 지운다. 없으면 원본 끝까지 */
+  forkAt?: string;
   /** 화면이 위에 잇는 앞 대화(가까운 것부터 · 같은 CLI) — 앨범 뒤 채팅 타일. `conv` 가 서도 지우지 않는다 */
   history?: string[];
   /** 기록 속 프로듀서 구간(`history` 와 같은 규칙 · 오래된 것부터) — 그 구간만 프로듀서 채팅 꼴(깨움 알약 · Aynx 사람 말 · 앨범 표지)로 그린다 */

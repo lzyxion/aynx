@@ -64,7 +64,7 @@
       : [
           {
             key: "fork",
-            icon: "git-branch",
+            icon: "branch-split",
             label: t("board.convo.fork"),
             hint: "Shift+Enter",
             disabled: !cwdExists,

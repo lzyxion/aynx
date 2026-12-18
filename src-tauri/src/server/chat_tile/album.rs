@@ -35,7 +35,7 @@ fn busy(st: &State) -> bool {
         || st.goal.as_ref().is_some_and(|g| g.status == "active")
 }
 
-/// 확인 + 예약. 로컬 타일만(`[remote-not-supported]`) · 쉬는 때만(`[tile-busy]` — 다른 `/album` 의 예약도).
+/// 확인 + 예약. 로컬 타일만(`[remote-not-supported]`) · 쉬는 때만(`[tile-busy]` — 다른 `/album` 의 예약도) · 첫 말 전의 답 분기는 아니다(`[branch-pending]`).
 pub(crate) fn source(id: &str) -> Result<Source, WireError> {
     let chat = find(id)?;
     let mut s = {
@@ -50,6 +50,10 @@ pub(crate) fn source(id: &str) -> Result<Source, WireError> {
         };
         if st.album_moving || busy(&st) {
             return Err(super::fail("tile-busy", "the chat is working — open the album after the turn ends"));
+        }
+        // 첫 말 전의 [여기서 분기] 타일 — 원본 대화로 갈라 가면 자른 뒤 턴까지 딸려 간다
+        if st.conversation.is_none() && st.fork_at.is_some() {
+            return Err(super::fail("branch-pending", "send a first message in this branch before opening an album"));
         }
         st.album_moving = true;
         Source {

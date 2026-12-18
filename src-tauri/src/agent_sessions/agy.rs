@@ -185,6 +185,8 @@ pub(super) fn scan_root(root: &Path, parse_cached: impl Fn(&FileStamp) -> Option
                 prompt,
                 started_at,
                 model,
+                // agy 는 강도가 모델 id 에 들어 있다(`…-high`)
+                effort: None,
                 forked_from: None,
                 // agy 프로듀서 지침은 사람 자리 말이 아니다(`--agent` 파일) — 제목은 agy 의 것
                 briefed: false,

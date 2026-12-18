@@ -11,6 +11,7 @@ const ID_RE = /^ct-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 /** `orch-tab` 의 `WORD_RE` 와 같은 꼴(서버 `word_ok` 근사) */
 const WORD_RE = /^[A-Za-z0-9._:[\]-]{0,64}$/;
 const CONV_RE = /^[A-Za-z0-9-]{8,80}$/;
+const ANCHOR_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const CWD_MAX = 4096;
 /** CLI 가 알린 모델 · 강도 낱말(빈 값 없음) */
 const CLI_WORD_RE = /^[A-Za-z0-9._:[\]-]{1,64}$/;
@@ -24,6 +25,11 @@ export function chatTileCliOk(v: unknown): v is ChatTileCli {
 
 export function chatTileConvOk(v: unknown): v is string {
   return typeof v === "string" && CONV_RE.test(v);
+}
+
+/** [여기서 분기]의 기준점 — 서버 `uuid_ok` 와 같은 꼴(Claude 사람 줄 `uuid` · Codex 턴 id) */
+export function chatTileAnchorOk(v: unknown): v is string {
+  return typeof v === "string" && ANCHOR_RE.test(v);
 }
 
 /** 원격 호스트에서 띄울 수 있는 CLI — 서버 `remote::cli_ok`(원격 에이전트 규칙)와 같은 둘. agy 는 원격에 서지 않는다 */
@@ -159,7 +165,9 @@ export function parseChatTileSpec(raw: unknown): ChatTileSpec | null {
     out.host = host;
   }
   if (chatTileConvOk(r.conv)) out.conv = r.conv;
-  if (!out.conv && !out.host && r.cli !== "agy" && chatTileConvOk(r.forkFrom)) out.forkFrom = r.forkFrom;
+  if (!out.conv && !out.host && chatTileConvOk(r.forkFrom)) out.forkFrom = r.forkFrom;
+  // agy 포크(ACP `session/fork`)는 자를 자리가 없다 — 대화 끝에서만 분기한다
+  if (out.forkFrom && r.cli !== "agy" && chatTileAnchorOk(r.forkAt)) out.forkAt = r.forkAt;
   const history = out.host ? null : parseConvChain(r.history);
   if (history) out.history = history;
   const albums = out.host ? null : parseAlbumSegments(r.albums);
@@ -254,6 +262,7 @@ export function saveChatTileSpec(p: ChatTileSpec): ChatTileSpec {
   if (host) out.host = host.adhoc ? { alias: host.alias, adhoc: host.adhoc } : { alias: host.alias };
   if (p.conv) out.conv = p.conv;
   if (!p.conv && p.forkFrom) out.forkFrom = p.forkFrom;
+  if (out.forkFrom && p.cli !== "agy" && p.forkAt) out.forkAt = p.forkAt;
   if (p.history?.length) out.history = [...p.history];
   if (p.albums?.length) out.albums = saveAlbumSegments(p.albums);
   if (p.permMode) out.permMode = p.permMode;
@@ -277,5 +286,6 @@ export function chatSpecWithConv(chat: ChatTileSpec | undefined, conv: string | 
   if (!chat || conv === null || remote || (chat.conv === conv && !chat.forkFrom)) return null;
   const next: ChatTileSpec = { ...chat, conv };
   delete next.forkFrom;
+  delete next.forkAt;
   return next;
 }

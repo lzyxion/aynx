@@ -306,7 +306,7 @@ await key('Escape'); await sleep(300);
 await openDockNow(); await sleep(200);
 // 툴팁은 포인터가 그 칸 위에 있으면 앱 툴팁 층이 `data-tip` 으로 옮겨 둔다(`tooltip.svelte.ts`) — 둘 중 있는 쪽을 읽는다
 check(await ev(`!document.querySelector('.dock [data-launch^="orchestration"]')`) === true, 'no orchestration tile (library removed — albums open from a chat tile)');
-check(await ev(`(() => { const b=document.querySelector('.dock [data-launch="folder-conversations"]'); return !b.querySelector('.lbl') && (b.getAttribute('aria-label') || '').startsWith('이 폴더의 지난 대화') && (b.getAttribute('title') || b.getAttribute('data-tip') || '').startsWith('이 폴더의 지난 대화'); })()`) === true, 'conversations tile: icon only · long tooltip');
+check(await ev(`(() => { const b=document.querySelector('.dock [data-launch="folder-conversations"]'); return !b.querySelector('.lbl') && (b.getAttribute('aria-label') || '').startsWith('지난 대화') && (b.getAttribute('title') || b.getAttribute('data-tip') || '').startsWith('지난 대화'); })()`) === true, 'conversations tile: icon only · long tooltip');
 await click('.dock [data-dock-tool="settings"]'); await sleep(300);
 check(await dockKind() === 'settings' && await ev(`document.querySelector('.settings-modal')?.getAttribute('aria-modal')==='true'`) === true, 'settings tool opens the settings modal');
 check(await ev(`!!document.querySelector('#status-bar') && !!document.querySelector('#status-bar-style')`) === true, 'status bar position and style controls remain');

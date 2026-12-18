@@ -422,6 +422,7 @@ export function clonePane(src: PaneSpec): PaneSpec {
     copy.chat = { ...copy.chat, chatId: newChatTileId() };
     delete copy.chat.conv;
     delete copy.chat.forkFrom;
+    delete copy.chat.forkAt;
     delete copy.chat.history;
     delete copy.chat.albums;
     delete copy.chat.permMode;

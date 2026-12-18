@@ -351,6 +351,8 @@ const WANTED = [
   ["side-panel", "material-symbols:left-panel-open-outline-rounded"],
   /** 브랜치 그래프 타일의 그림 (`src/lib/PaneIcon.svelte` · docs/log/2026-09-29-branch-graph.md) */
   ["git-branch", "lucide:git-branch"],
+  /** 대화 분기(지난 대화 ⋯ 메뉴 · 채팅 타일 답의 [여기서 분기]) — `git-branch` 는 git 브랜치 · 워크트리에만 쓴다(2026-12-17 사용자 결정) */
+  ["branch-split", "material-symbols:call-split-rounded"],
   /** diff 타일의 그림 (`src/lib/PaneIcon.svelte` · docs/log/2026-10-05-diff-tile.md) */
   ["git-compare", "lucide:git-compare"],
 

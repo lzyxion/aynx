@@ -6,6 +6,7 @@ import {
   filterByTitle,
   folderBranch,
   folderLists,
+  hiddenCounts,
   listForScope,
   nextScope,
   pickerActionForKey,
@@ -143,6 +144,22 @@ describe("folderLists · scopeChips — 범위와 수", () => {
     ]);
   });
 
+  it("잘린 수는 범위마다 같은 cwd 규칙으로 센다 — 하위 폴더 · 등록 밖은 '이 워크트리' 가 아니다", () => {
+    const cut: ConversationList = {
+      ...list,
+      hidden: [
+        { cwd: "c:/src/proj-wt/feat-y/", count: 3 },
+        { cwd: `${FEAT}/src`, count: 2 },
+        { cwd: MAIN, count: 4 },
+        { cwd: "C:\\Users\\me\\scratch", count: 7 },
+      ],
+    };
+    expect(hiddenCounts(cut, ctxOf(FEAT))).toEqual({ here: 3, project: 7, all: 16 });
+    expect(hiddenCounts(cut, ctxOf("C:\\Users\\me\\scratch"))).toEqual({ here: 7, project: 0, all: 16 });
+    expect(hiddenCounts(cut, ctxOf(null))).toEqual({ here: 0, project: 0, all: 16 });
+    expect(hiddenCounts(list, ctxOf(FEAT))).toEqual({ here: 0, project: 0, all: 0 });
+  });
+
   it("폴더가 하나뿐인 프로젝트는 '이 프로젝트 전체' 칩이 없다 (같은 목록이다)", () => {
     const ctx = ctxOf(QUIET);
     const l = folderLists(list, ctx);
@@ -254,7 +271,7 @@ describe("pickerActionForKey — 키 → 동작", () => {
     shiftKey: false,
     ...mods,
   });
-  it("↑↓ · Enter 재개 · Shift+Enter 새 대화로 계속 · Ctrl+Enter 기록 보기 · Tab 범위 · Esc 닫기", () => {
+  it("↑↓ · Enter 재개 · Shift+Enter 분기 · Ctrl+Enter 기록 보기 · Tab 범위 · Esc 닫기", () => {
     expect(pickerActionForKey(ev("ArrowUp"))).toBe("up");
     expect(pickerActionForKey(ev("ArrowDown"))).toBe("down");
     expect(pickerActionForKey(ev("Enter"))).toBe("resume");

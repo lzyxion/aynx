@@ -10,7 +10,7 @@
 // 심어 두는 것: 로컬 프로젝트 셋(aynx — 주 폴더 대화 7 · 워크트리 feat-y 대화 2 / quiet — 대화 0 / infra) + 원격 하나(api).
 //
 // 보는 것: ① 대화가 있는 프로젝트를 열면 새 탭의 첫 타일 = 시작 화면(머리 · 새로 시작 S C X + 기본 단추 · 5줄 + 더 보기 · 첫 줄 선택 ·
-// 바닥 줄) ② 대화 0 → 그래도 시작 화면(2026-09-27 — Enter = 기본 셸) · 원격 → 시작 화면(2026-09-27) ③ 키 — ↑↓ · Enter = 재개 · Shift+Enter = 새 대화로 계속 ·
+// 바닥 줄) ② 대화 0 → 그래도 시작 화면(2026-09-27 — Enter = 기본 셸) · 원격 → 시작 화면(2026-09-27) ③ 키 — ↑↓ · Enter = 재개 · Shift+Enter = 분기 ·
 // S C X R — 전부 **그 자리에서** 갈아 끼움(탭 수 · 탭 제목 그대로) ④ 분할 안의 시작 화면도 그 칸만 바뀐다 ⑤ 열림 줄 →
 // 그 타일(화면은 남는다) ⑥ 더 보기 · 0 이 되어도 화면 유지 ⑦ 재개가 갈 자리 1–4 ⑨ 저장 — 주소만,
 // 제목 없음 ⑩ 예외 0 ⑪ 기록 보기 — 시작 화면 V · 줄 단추 · 머리의 재개 · 이전 더 보기 · Escape/포커스 · 팔레트 Ctrl+Enter.
@@ -245,17 +245,17 @@ const defBox = JSON.parse(await ev(`(() => { const d = [...${PS}.querySelectorAl
 check(defBox.n === 1 && defBox.act === "shell" && defBox.cls && defBox.labelFull && (defBox.title ?? "").includes("프로젝트의 기본 (Enter)"), `기본 단추 하나 = 셸(에이전트 없는 프로젝트) · 말풍선 "프로젝트의 기본 (Enter)" (${JSON.stringify(defBox)})`);
 check(head.more === "3개 더 보기" && head.all === null, `더 보기 · 옛 "대시보드 › 에이전트" 안내는 없다 (${head.more} · ${head.all})`);
 // aynx 은 워크트리가 둘이라 범위 칩이 서고 Tab 이 바닥 줄에 든다 (docs/log/2026-09-27-folder-conversations.md)
-check(head.keys === "↑↓ 고르기 Enter 재개 Shift+Enter 새 대화로 계속 V 기록 보기 Tab 범위 S C X 새로 시작", `바닥 줄 (${head.keys})`);
+check(head.keys === "↑↓ 고르기 Enter 재개 Shift+Enter 분기 V 기록 보기 Tab 범위 S C X 새로 시작", `바닥 줄 (${head.keys})`);
 check(head.header === false, "시작 화면에는 타일 헤더가 없다(launcher 와 같다)");
 const selBg = await ev(`(() => { const p = document.createElement('span'); p.style.background = 'var(--accent-soft)'; document.body.appendChild(p); const v = getComputedStyle(p).backgroundColor; p.remove(); return getComputedStyle(${PS}.querySelector('[data-start-row].selected')).backgroundColor === v; })()`);
 check(selBg === true, "고른 줄 = --accent-soft");
-// 줄 단추는 [⋯][재개] 둘(`ConvoRowActions` — 2026-10-16 사용자 결정) · 기록 보기 · 새 대화로 계속은 ⋯ 메뉴
+// 줄 단추는 [⋯][재개] 둘(`ConvoRowActions` — 2026-10-16 사용자 결정) · 기록 보기 · 분기은 ⋯ 메뉴
 const acts0 = await ev(`[...${PS}.querySelectorAll('[data-start-acts] button')].map(b => b.dataset.act + ':' + b.textContent.trim() + (b.classList.contains('btn-primary') ? '*' : '')).join('|')`);
 check(acts0 === "more:|resume:재개*", `고른 줄에 [⋯][재개*] (${acts0})`);
 // 합성 제목은 "제목 없음" 칩 대신 그 제목을 흐린 글자로(`.title.fallback`)
 const fb = await ev(`${PS}.querySelector('[data-start-row="${id(2)}"] .title.fallback')?.textContent.trim() ?? null`);
 const fk = await ev(`${PS}.querySelector('[data-agent="codex"] [data-meta="forked"]')?.textContent.trim() ?? null`);
-check(fb === "Claude Code · main" && fk === "↳ 갈라짐", `줄 모양 = 대시보드와 같다 (합성 제목 · 갈라짐) (${fb} · ${fk})`);
+check(fb === "Claude Code · main" && fk === "↳ 분기됨", `줄 모양 = 대시보드와 같다 (합성 제목 · 분기됨) (${fb} · ${fk})`);
 console.log("capture:", await shot("pstart.png"));
 const focused = await ev(`!!document.activeElement?.closest('[data-project-start]')`);
 check(focused === true, `키보드가 시작 화면 안에 있다 (${await ev(`document.activeElement?.tagName + '.' + document.activeElement?.className`)})`);
@@ -317,12 +317,12 @@ const stillThere = await ev(`(async () => { const w = await ${tabsMod}; ${WALK} 
 check(stillThere === "start", `시작 화면은 남는다 (${stillThere})`);
 await ev(`(async () => { const w = await ${tabsMod}; w.selectTab('${sOpen.tab}'); })()`); await sleep(400);
 
-// ── ③ Shift+Enter = 새 대화로 계속 ────────────────────────────────────────────
+// ── ③ Shift+Enter = 분기 ────────────────────────────────────────────
 await focusStart();
 await key("ArrowUp"); // 앞 단계에서 둘째 줄(열림)을 골라 두었다 — 첫 줄로
 await key("Enter", SHIFT); await sleep(700);
 let s3 = await state();
-check(s3.tab === sOpen.tab && s3.panes.length === 1 && s3.panes[0].autorun === `claude --resume ${id(1)} --fork-session`, `Shift+Enter = 새 대화로 계속 → 그 자리 (${s3.panes[0]?.autorun})`);
+check(s3.tab === sOpen.tab && s3.panes.length === 1 && s3.panes[0].autorun === `claude --resume ${id(1)} --fork-session`, `Shift+Enter = 분기 → 그 자리 (${s3.panes[0]?.autorun})`);
 
 // ── ③ 글자 키 S · C · X · R ─────────────────────────────────────────────────
 const letterCase = async (code, letterKey, expect, label) => {
@@ -574,7 +574,7 @@ check(r1.tab === r1Start.tab && r1.n === r1Start.n + 1 && r1.panes.length === 1 
 await ev(`(async () => { const c = await ${convMod}; c.openConversationById('claude', '${id(20)}', false); })()`); await sleep(700);
 const r4 = await state();
 check(r4.n === r1.n + 1 && r4.panes.length === 1 && r4.panes[0].cwd === "C:/src/proj-wt/feat-y" && r4.title === "aynx · feat-y", `규칙 4 — 새 탭 · 범위 이름 제목 (${r4.n} · ${r4.title})`);
-// 2. 그 워크트리의 탭 — 다른 탭을 보다가 같은 워크트리의 다른 대화를 새 대화로 계속
+// 2. 그 워크트리의 탭 — 다른 탭을 보다가 같은 워크트리의 다른 대화를 분기
 await ev(`(async () => { const w = await ${tabsMod}; w.selectTab('${r1.tab}'); })()`); await sleep(300);
 await ev(`(async () => { const c = await ${convMod}; c.openConversationById('claude', '${id(21)}', true); })()`); await sleep(700);
 const r2 = await state();
@@ -615,7 +615,7 @@ await ev(`Object.values(window.__convo).flat().find(x => x.title === 'Busy elsew
   check((await ev(`!!${VW}`)) === true && (await ev(`!!document.querySelector('[data-viewer-confirm]')`)) === false, "Escape → 확인만 거두고 시트는 남는다");
   // 포크는 묻지 않는다
   await ev(`${VW}.querySelector('[data-act="fork"]').click()`); await sleep(800);
-  check((await ev(`JSON.stringify(window.__launch.at(-1))`)) === JSON.stringify({ agent: "claude", id: id(8), mode: "fork" }) && (await ev(`!!${VW}`)) === false, "[새 대화로 계속]은 묻지 않는다 · 시트가 닫힌다");
+  check((await ev(`JSON.stringify(window.__launch.at(-1))`)) === JSON.stringify({ agent: "claude", id: id(8), mode: "fork" }) && (await ev(`!!${VW}`)) === false, "[분기]은 묻지 않는다 · 시트가 닫힌다");
 }
 // 시작 화면 — 확인 뒤 한 번 더 Enter = 그래도 재개(그 자리)
 await freshStart("P1");
@@ -640,7 +640,7 @@ await freshStart("P1");
   check(head.id === selRow && head.id === id(1) && head.title === "Fix the flaky build script", `V(한글 자판 ㅍ) → 고른 줄의 기록 시트 (${head.id} · ${head.title})`);
   check(head.path === "C:\\src\\proj" && head.branch === "⎇ main" && head.model === "Opus 5", `머리 — 폴더 · 브랜치 · 모델(표시 이름 — modelLabel) (${head.path} · ${head.branch} · ${head.model})`);
   // 삭제…(로컬 대화 — 2026-10-24 convo-rename)가 앞에 선다
-  check(head.acts === "삭제…|새 대화로 계속|재개*", `머리의 동작 — 삭제… · 새 대화로 계속 · 재개(주 동작) (${head.acts})`);
+  check(head.acts === "삭제…|분기|재개*", `머리의 동작 — 삭제… · 분기 · 재개(주 동작) (${head.acts})`);
   check(JSON.stringify(head.call) === JSON.stringify({ agent: "claude", id: id(1), before: null, limit: 40 }), `최신 쪽을 id 로만 부른다(경로 없음) (${JSON.stringify(head.call)})`);
   const body = JSON.parse(await ev(`(() => { const b = ${VW}.querySelector('[data-viewer-body]'); const it = [...b.querySelectorAll('[data-item]')]; return JSON.stringify({ n: it.length, kinds: [...new Set(it.map(x => x.dataset.item))].sort().join(','), last: it.at(-1)?.textContent.replace(/\\s+/g, ' ').trim().slice(0, 9), bottom: Math.abs(b.scrollHeight - b.clientHeight - b.scrollTop) < 4, scripts: document.querySelectorAll('[data-convo-viewer] script').length, pwned: window.__pwned ?? 0, shown: b.textContent.includes('<script>'), older: !!b.querySelector('[data-viewer-older]'), cut: it.at(-1)?.querySelector('.cut')?.textContent.trim() ?? null, focusIn: !!document.activeElement?.closest('[data-convo-viewer]') }); })()`));
   console.log("body:", JSON.stringify(body));
@@ -706,7 +706,7 @@ const z1 = await state();
 const emptyLine = await ev(`${PS}?.querySelector('[data-start-empty]')?.textContent.trim() ?? null`);
 const keysNow = await ev(`${PS}?.querySelector('[data-start-keys]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
 const showAll = await ev(`${PS}?.querySelector('[data-start-show-project]')?.textContent.trim() ?? null`);
-check(z1.tab === z0.tab && z1.panes[0].kind === "start" && emptyLine === "이 워크트리에서 나눈 대화가 아직 없습니다" && keysNow === "Tab 범위 S C X 새로 시작" && showAll === "이 프로젝트 전체 보기 · 2", `다시 읽어 0 이어도 화면은 그대로 · 다른 워크트리의 대화로 가는 단추 (${emptyLine} · ${keysNow} · ${showAll})`);
+check(z1.tab === z0.tab && z1.panes[0].kind === "start" && emptyLine === "이 워크트리에서 나눈 대화가 아직 없습니다" && keysNow === "Tab 범위 S C X 새로 시작" && showAll === null, `다시 읽어 0 이어도 화면은 그대로 · 빈 상태는 아이콘 · 글만(범위는 칩) (${emptyLine} · ${keysNow} · ${showAll})`);
 
 // ── ⑨ 저장 — 주소만, 제목 없음 ──────────────────────────────────────────────
 await sleep(2500);

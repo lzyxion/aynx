@@ -738,6 +738,92 @@ fn chat_tile_open_fork_and_launch() {
         assert_eq!((&after["conversationId"], &after["forkFrom"]), (&json!(new_id_str), &Value::Null));
     }
 
+    // [여기서 분기] — 기준점은 그 턴의 사람 줄 · Claude 는 띄울 때 다음 사람 줄의 부모까지 · Codex 는 `lastTurnId`
+    let c_two = format!("9d9d9d9d-0000-4000-8000-{:012x}", pid);
+    let (u1, a1, s1, u2) = (
+        "aaaa0001-0000-4000-8000-000000000001",
+        "bbbb0001-0000-4000-8000-000000000001",
+        "cccc0001-0000-4000-8000-000000000001",
+        "aaaa0002-0000-4000-8000-000000000002",
+    );
+    {
+        let cwd = orig_dir.to_string_lossy();
+        let human = |uuid: &str, parent: Option<&str>, text: &str| {
+            json!({ "type": "user", "uuid": uuid, "parentUuid": parent, "cwd": cwd, "sessionId": c_two,
+                    "message": { "role": "user", "content": text }, "origin": { "kind": "human" } })
+        };
+        let lines = [
+            human(u1, None, "first"),
+            json!({ "type": "assistant", "uuid": a1, "parentUuid": u1, "message": { "model": "claude-haiku", "content": [{ "type": "text", "text": "one" }] } }),
+            json!({ "type": "system", "subtype": "stop_hook_summary", "uuid": s1, "parentUuid": a1 }),
+            human(u2, Some(s1), "second"),
+        ];
+        let body: String = lines.iter().map(|v| v.to_string() + "\n").collect();
+        std::fs::write(root.join("claude-convs").join("proj-dir").join(format!("{c_two}.jsonl")), body).unwrap();
+    }
+    let branch_c = new_id(29);
+    let snap_b = open(&branch_c, json!({ "kind": "fork", "from": c_two, "cwd": target_s, "at": u1.to_uppercase() }), json!("main")).unwrap();
+    assert_eq!((&snap_b["forkFrom"], &snap_b["forkAt"]), (&json!(c_two), &json!(u1)), "기준점은 소문자로");
+    {
+        let chat = super::find(&branch_c).unwrap();
+        let st = chat.state();
+        let proc = ProcId::next();
+        super::note_argv_for_test(&[]);
+        drop(super::launch::prepare(&chat.id, &st, proc).unwrap());
+        crate::chat_token::revoke(&branch_c, proc);
+        let argv = super::argv_for_test();
+        let at = argv.iter().position(|x| x == "--resume").expect("resume flag");
+        let want = [c_two.as_str(), "--resume-session-at", s1, "--fork-session"];
+        assert_eq!(argv[at + 1..at + 5].iter().map(String::as_str).collect::<Vec<_>>(), want);
+    }
+    // 끝 턴은 자를 자리가 없다(대화 끝까지)
+    let branch_last = new_id(30);
+    open(&branch_last, json!({ "kind": "fork", "from": c_two, "cwd": target_s, "at": u2 }), json!("main")).unwrap();
+    {
+        let chat = super::find(&branch_last).unwrap();
+        let st = chat.state();
+        let proc = ProcId::next();
+        super::note_argv_for_test(&[]);
+        drop(super::launch::prepare(&chat.id, &st, proc).unwrap());
+        crate::chat_token::revoke(&branch_last, proc);
+        assert!(!super::argv_for_test().iter().any(|x| x == "--resume-session-at"));
+    }
+    assert!(reason(open(&new_id(31), json!({ "kind": "fork", "from": c_two, "cwd": target_s, "at": a1 }), json!("main"))).contains("[bad-anchor]"), "답 줄은 기준점이 아니다");
+    assert!(reason(open(&new_id(31), json!({ "kind": "fork", "from": c_two, "cwd": target_s, "at": "../x" }), json!("main"))).contains("[bad-anchor]"));
+    let branch_x = new_id(32);
+    let turn = "01a283f8-f802-7a42-9955-bbeda895af53";
+    let snap_bx = handle(
+        "chat_tile_open",
+        json!({ "chat": branch_x, "cli": "codex", "model": "", "effort": "", "mode": { "kind": "fork", "from": x_conv, "cwd": target_s, "at": turn }, "window": "main" }),
+        0,
+    )
+    .unwrap();
+    assert_eq!(snap_bx["forkAt"], json!(turn));
+    {
+        let chat = super::find(&branch_x).unwrap();
+        let mut st = chat.state();
+        let proc = ProcId::next();
+        let mut l = super::launch::prepare(&chat.id, &st, proc).unwrap();
+        let _hs = l.adapter.handshake();
+        let step = l.adapter.on_line(r#"{"id":1,"result":{"userAgent":"codex/0.116"}}"#);
+        assert!(step.stdin.iter().any(|line| line.contains("\"method\":\"thread/fork\"") && line.contains(&format!("\"lastTurnId\":\"{turn}\""))), "{:?}", step.stdin);
+        let new_conv = format!("8c8c8c8c-0000-4000-8000-{:012x}", pid);
+        chat.on_event(
+            &mut st,
+            proc,
+            1,
+            &super::Ev::Ready { cli: Cli::Codex, version: None, model: None, models: Vec::new(), efforts: Default::default(), conversation_id: Some(new_conv) },
+        );
+        chat.on_event(&mut st, proc, 2, &super::Ev::TurnStarted { turn: Some("t1".into()) });
+        drop(l);
+        crate::chat_token::revoke(&branch_x, proc);
+        let after = super::snapshot(&chat, &st);
+        assert_eq!((&after["forkFrom"], &after["forkAt"]), (&Value::Null, &Value::Null), "첫 턴이 서면 함께 지운다");
+    }
+    for id in [&branch_c, &branch_last, &branch_x] {
+        handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
+    }
+
     // 오류 분기 — agy(다른 CLI 의 대화) · 잘못된 id · 없는 대화 · 잘못된 폴더 · 설정 끔
     let agy_err = reason(handle(
         "chat_tile_open",
