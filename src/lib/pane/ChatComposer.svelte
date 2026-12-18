@@ -64,6 +64,7 @@
     disabled = false,
     edge,
     gauge = null,
+    marks = null,
     inputEl = $bindable(null),
   }: {
     /** 참이면 보냈다(칸을 비운다) */
@@ -99,6 +100,8 @@
     /** 두 줄 상자만 — 윗변 오른쪽, 선을 끊은 자리에 새기는 글 */
     edge?: Snippet;
     gauge?: ComposerGauge | null;
+    /** 칸 글을 조각으로 — `mark` 조각은 칸 뒤에 칩 배경을 깐다(사이드 채팅 방의 @멘션) */
+    marks?: ((text: string) => readonly { text: string; mention: boolean }[]) | null;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -129,6 +132,7 @@
     el.style.overflowY = h > max ? "auto" : "hidden";
     if (box) box.style.height = "";
     el.scrollTop = top;
+    placeBackdrop();
   }
 
   $effect(() => {
@@ -136,6 +140,38 @@
     void fieldW;
     const el = inputEl;
     if (el) fit(el);
+  });
+
+  // ── 칸 뒤 칩(`marks`) ──
+  // textarea 는 글 일부만 칠할 수 없다 — 같은 글을 투명하게 뒤에 깔고 칩 배경만 보인다. 글 폭이 같아야 커서와 맞으니 칩에 패딩 · 굵기를 주지 않는다.
+  let backdropEl = $state<HTMLDivElement | null>(null);
+  const markParts = $derived(marks ? marks(text) : null);
+  const hasMark = $derived(!!markParts?.some((p) => p.mention));
+
+  function placeBackdrop(): void {
+    const el = inputEl;
+    const b = backdropEl;
+    if (!el || !b) return;
+    b.style.top = `${el.offsetTop}px`;
+    b.style.left = `${el.offsetLeft}px`;
+    // 스크롤바 폭을 뺀 칸과 같은 폭 — 줄 접힘이 같아진다
+    b.style.width = `${el.clientWidth}px`;
+    b.style.height = `${el.clientHeight}px`;
+    b.style.paddingRight = el.style.paddingRight;
+    b.scrollTop = el.scrollTop;
+  }
+
+  $effect(() => {
+    const el = inputEl;
+    if (!el || !backdropEl || typeof ResizeObserver === "undefined") return;
+    placeBackdrop();
+    const ro = new ResizeObserver(placeBackdrop);
+    ro.observe(el);
+    el.addEventListener("scroll", placeBackdrop);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", placeBackdrop);
+    };
   });
 
   let prefilled = 0;
@@ -379,6 +415,9 @@
           {/each}
         </ul>
       {/if}
+      {#if hasMark && markParts}
+        <div class="field backdrop" aria-hidden="true" bind:this={backdropEl} data-flip-backdrop>{#each markParts as p, i (i)}{#if p.mention}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}{" "}</div>
+      {/if}
       <textarea
         class="field"
         bind:this={inputEl}
@@ -498,7 +537,7 @@
     border-color: transparent;
   }
 
-  .wrap.drawn > :not(.shape, .legend) {
+  .wrap.drawn > :not(.shape, .legend, .backdrop) {
     position: relative;
   }
 
@@ -658,6 +697,34 @@
     resize: none;
     outline: none;
     overflow-y: hidden;
+  }
+
+  /* 뒤에 까는 칩 판 — 자리 · 크기는 `placeBackdrop` 이 칸에서 옮겨 온다. 칸(뒤에 그린 positioned)이 위에 온다 */
+  textarea.field {
+    position: relative;
+  }
+
+  /* `.wrap.two .field` 의 margin-top 을 이겨야 한다 — 자리는 칸의 offsetTop(여백 포함)으로 이미 옮겼다 */
+  .wrap .field.backdrop,
+  .wrap.two .field.backdrop {
+    position: absolute;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    color: transparent;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /* 좌우 패딩 · 여백을 주면 글 폭이 달라져 커서와 어긋난다 — 위아래만 늘린다(인라인의 세로 패딩은 줄 배치를 바꾸지 않는다).
+     좌우로 넓히지 않아야 이어 단 멘션 사이 공백이 칩 틈으로 남는다 */
+  .backdrop mark {
+    color: transparent;
+    background: var(--m3-tertiary-container);
+    border-radius: 4px;
+    padding: 1px 0;
   }
 
   /*

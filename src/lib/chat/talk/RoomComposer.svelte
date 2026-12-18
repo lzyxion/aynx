@@ -13,8 +13,9 @@
   import { isImageName } from "$lib/pane/composer-attachments";
   import { composerAttachmentsOf, takeComposerAttachments, restoreComposerAttachments, releaseComposerAttachments,
     removeComposerAttachment } from "$lib/pane/composer-attachments.svelte.js";
-  import { applyMention, mentionQueryAtCursor, type Room, type RoomTile } from "$lib/side-chat-room";
+  import { applyMention, highlightMentions, mentionQueryAtCursor, type Room, type RoomTile } from "$lib/side-chat-room";
   import { roomTilesHere } from "./actions";
+  import ArtistAvatar from "$lib/orchestration/player/ArtistAvatar.svelte";
 
   let { room, phone, showSettings }: { room: Room; phone: boolean; showSettings: (tile: RoomTile) => void } = $props();
   const attachments = $derived(composerAttachmentsOf(room.id));
@@ -25,8 +26,16 @@
   let sending = $state(false);
   const prefill = $derived(talk.prefill?.roomId === room.id ? talk.prefill : null);
   let popup = $state<HTMLDivElement>();
-  const choices = $derived(query === null ? [] :
-    [...room.members.map(m => personaById(m.personaId)?.name ?? m.personaId), "all"].filter(name => name.toLowerCase().startsWith(query!.toLowerCase())));
+  const candidates = $derived([
+    ...room.members.map(m => {
+      const profile = personaById(m.personaId);
+      return { name: profile?.name ?? m.personaId, cli: profile?.cli ?? m.cli ?? "", profile, all: false };
+    }),
+    { name: "all", cli: "", profile: undefined, all: true },
+  ]);
+  const memberNames = $derived(candidates.filter(c => !c.all).map(c => c.name));
+  const marks = (text: string) => highlightMentions(text, memberNames);
+  const choices = $derived(query === null ? [] : candidates.filter(c => c.name.toLowerCase().startsWith(query!.toLowerCase())));
   const tiles = $derived(roomTilesHere());
   const same = (a: RoomTile, b: RoomTile) => a.kind === b.kind && a.tileId === b.tileId;
   export function isOpen() { return choices.length > 0; }
@@ -74,7 +83,7 @@
       selected = (selected + (ev.key === "ArrowUp" ? -1 : 1) + choices.length) % choices.length;
       void tick().then(() => popup?.querySelector(".selected")?.scrollIntoView({ block: "nearest" }));
     } else if (composerEnter(ev) === "send" || (ev.key === "Tab" && !ev.shiftKey)) {
-      runOnMenu(() => choices[selected], dismiss, mention);
+      runOnMenu(() => choices[selected]?.name, dismiss, mention);
     } else return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -142,15 +151,20 @@
 <div class="compose" role="presentation" onkeydowncapture={keys} ondragover={drop} ondrop={drop}>
   {#if choices.length}
     <div class="menu-surface pop suggestions" role="listbox" aria-label={t("app.talk.mention")} bind:this={popup}>
-      {#each choices as name, i (i)}
+      {#each choices as c, i (i)}
         <button class="menu-row" class:selected={i === selected} role="option" aria-selected={i === selected}
-          onmousedown={e => e.preventDefault()} onclick={() => runOnMenu(() => name, dismiss, mention)}>
-          @{name}{#if name === "all"} · {t("app.talk.all")}{/if}
+          onmousedown={e => e.preventDefault()} onclick={() => runOnMenu(() => c.name, dismiss, mention)}>
+          {#if c.all}
+            <span class="all-face" aria-hidden="true"><UiIcon name="conversations" size={14} /></span>
+          {:else}
+            <ArtistAvatar cli={c.cli} profile={c.profile} size={22} />
+          {/if}
+          <span class="cut">@{c.name}{#if c.all} · {t("app.talk.all")}{/if}</span>
         </button>
       {/each}
     </div>
   {/if}
-  <ChatComposer bind:inputEl={input} onsend={send} {prefill} onprefilled={consumeRoomPrefill} placeholder={t("app.talk.input")} touch={phone} enterNewline={phone} voice={phone}
+  <ChatComposer bind:inputEl={input} onsend={send} {prefill} onprefilled={consumeRoomPrefill} placeholder={t("app.talk.input")} {marks} touch={phone} enterNewline={phone} voice={phone}
     {attachments} onremove={id => removeComposerAttachment(room.id, id)} onattach={attach}
     gate={sending || talk.loading ? { text: "", quiet: true } : null}>
     {#snippet leading()}
@@ -171,7 +185,10 @@
   .chips { padding: 4px 12px; overflow-x: auto; flex: none; }
   .chips button { flex: none; max-width: 85%; }
   .suggestions.pop { bottom: 100%; padding: 5px; gap: 2px; max-height: min(30vh, 200px); }
-  .pop .menu-row { flex: none; height: 36px; }
+  .pop .menu-row { flex: none; height: 36px; display: flex; align-items: center; gap: 8px; }
+  .pop .menu-row .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .all-face { width: 22px; height: 22px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
+    background: var(--m3-surface-container-highest, var(--surface-hover)); color: var(--fg-1); }
   .plus {
     position: relative;
     width: 32px;

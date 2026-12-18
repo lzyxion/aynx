@@ -20,10 +20,11 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import { baseName } from "$lib/pane/composer-attachments";
   import RoomImage from "./RoomImage.svelte";
+  import { timeMarkText, timeMarks } from "./time-marks";
 
   let { room, phone, onjumped }: { room: Room; phone: boolean; onjumped: () => void } = $props();
   const names = $derived(room.members.map(m => personaById(m.personaId)?.name ?? m.personaId));
-  const clock = $derived(new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" }));
+  const marks = $derived(timeMarks(talk.messages.map(m => m.ts)));
   let viewport = $state<HTMLDivElement>(null!);
   let content: HTMLDivElement;
   let away = $state(false);
@@ -117,8 +118,12 @@
       {#if !talk.messages.length}
         <div class="center">{t(talk.loading ? "app.talk.loading" : "app.talk.start")}</div>
       {/if}
-      {#each talk.messages as message (message.id)}
+      {#each talk.messages as message, mi (message.id)}
         {@const sender = message.sender}
+        {@const mark = marks[mi]}
+        {#if mark !== null && mark !== undefined}
+          <time class="when muted" datetime={new Date(mark).toISOString()}>{timeMarkText(mark, Date.now(), locale())}</time>
+        {/if}
         {@const user = sender.kind === "user"}
         {@const profile = sender.kind === "persona" ? personaById(sender.personaId) ?? sender : null}
         <article class:user>
@@ -159,7 +164,6 @@
             {:else}
               <span class="muted">{message.text}</span>
             {/if}
-            <time class="muted" datetime={new Date(message.ts).toISOString()}>{clock.format(message.ts)}</time>
           </div>
         </article>
       {/each}
@@ -168,7 +172,7 @@
         {#if status === "running"}
           <div class="line">
             <ArtistAvatar cli={m.cli} profile={personaById(m.personaId)} size={30} />
-            <div class="bubble typing">{t("app.talk.typing", { name: names[i] })}<i></i><i></i><i></i></div>
+            <div class="bubble typing" role="status" aria-label={t("app.talk.typing", { name: names[i] })}><i></i><i></i><i></i></div>
           </div>
         {:else if status === "error"}
           <div class="warn">{t("app.talk.turnError", { name: names[i] })}</div>
@@ -212,11 +216,11 @@
   .bubble { padding: 9px 13px; background: var(--m3-surface-container-high); border-radius: var(--radius-surface-inner); line-height: 1.55; }
   .user .bubble { background: var(--m3-primary-container); color: var(--m3-on-primary-container); white-space: pre-wrap; text-align: left; }
   .bubble :global(.md) { overflow-x: auto; }
-  mark { background: var(--control-sel-bg); color: var(--control-sel-fg); border-radius: var(--radius-row); font-weight: var(--fw-semibold); }
-  .user mark { background: transparent; color: inherit; text-decoration: underline; }
-  time { margin-inline: 4px; }
-  .typing { font-size: var(--t-xs); color: var(--fg-2); overflow-wrap: anywhere; }
-  i { display: inline-block; width: 4px; height: 4px; margin-left: 3px; background: currentColor; border-radius: 50%; }
+  /* 멘션 칩은 tertiary — 내 말풍선(primary-container)과 색상이 달라야 보인다 · 입력 칸 칩(`ChatComposer` 의 `.backdrop mark`)과 같은 색 */
+  mark { background: var(--m3-tertiary-container); color: var(--m3-on-tertiary-container); border-radius: 4px; padding: 0 3px; margin: 0 1px; }
+  .when { justify-self: center; font-size: var(--t-xs); }
+  .typing { display: flex; align-items: center; gap: 4px; height: 36px; box-sizing: border-box; color: var(--fg-2); }
+  i { display: block; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
   @media (prefers-reduced-motion: no-preference) {
     i { animation: pulse 1.2s ease-in-out infinite; }
     i:nth-child(2) { animation-delay: .15s; }
