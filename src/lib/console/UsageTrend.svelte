@@ -2,8 +2,6 @@
   /** 일별 추이 — 고른 기간의 하루 합계 선 + 에이전트별 선 + 하루 평균 점선. 올리거나 ←→ 로 그날의 풀이 */
   import { formatTokens } from "$lib/agent-usage";
   import { gridSteps } from "$lib/chart-geom";
-  import HostIcon from "$lib/HostIcon.svelte";
-  import { glyphFor, iconRef } from "$lib/host-icons";
   import { modelColor, monthDay, type DailyTrend } from "$lib/usage-board";
   import { aiDisplayName } from "$lib/pane-icons";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
@@ -120,9 +118,7 @@
         <span class="p-head">{tipText}</span>
         {#each lines as a, ai (a)}
           <span class="p-row" data-trend-agent={a}>
-            {#if glyphFor(a)}
-              <span class="p-logo" aria-hidden="true"><HostIcon icon={iconRef(a)} size={14} /></span>
-            {/if}
+            <span class="p-dot" style:background={agentColor(a)} aria-hidden="true"></span>
             <span class="p-name">{agentName(a)}</span>
             <span class="p-n">{formatTokens(day.byAgent[ai])}</span>
           </span>
@@ -273,14 +269,12 @@
     gap: var(--space-2);
   }
 
-  .p-logo {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 14px;
-    height: 14px;
-    line-height: 0;
+  /* 자원 차트 말풍선과 같은 색 네모 */
+  .p-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
   }
 
   .p-name {

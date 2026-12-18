@@ -8,7 +8,6 @@
   import AiPermMenu from "$lib/pane/AiPermMenu.svelte";
   import SessionInfoCard from "$lib/pane/SessionInfoCard.svelte";
   import TmuxSessionsCard from "$lib/pane/TmuxSessionsCard.svelte";
-  import ForwardMenu from "$lib/pane/ForwardMenu.svelte";
   import ForwardsCard from "$lib/pane/ForwardsCard.svelte";
   import ChipMoreMenu from "$lib/pane/ChipMoreMenu.svelte";
   import type { ChipMoreItem, ChipMoreMenuController } from "$lib/pane/chip-more-menu.svelte.js";
@@ -18,8 +17,7 @@
   import type { TmuxMenuController } from "$lib/pane/tmux-menu.svelte.js";
   import { HOST_STAGE_ROWS, type AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
   import { DB_STAGE_ROWS, dbAiMenuNotes, queryAiOf, type DbAiMenuController } from "$lib/pane/db-ai-menu.svelte.js";
-  import type { ForwardMenuController, ForwardsCardView } from "$lib/pane/forward-menu.svelte.js";
-  import { openForwardUrl, stopPaneForward } from "$lib/app/forwards.svelte.js";
+  import type { ForwardsCardView } from "$lib/pane/forwards-card";
   import { delegationGrantsOf, paneAiStage } from "$lib/app/delegation.svelte.js";
   import { stageAtLeast } from "$lib/delegation";
   import { currentWindowLabel, tileCode } from "$lib/context";
@@ -30,22 +28,18 @@
   let {
     tmc,
     tm,
-    fm,
     ai,
     dbm,
     cm,
     sessionOf,
-    forwardsOf,
     onopentmux,
-    onforwardpane,
     pickChipMore,
     infoCard,
     tmuxCard,
     forwardsCard,
-  }: Pick<PaneHostProps, "sessionOf" | "forwardsOf" | "onopentmux" | "onforwardpane"> & {
+  }: Pick<PaneHostProps, "sessionOf" | "onopentmux"> & {
     tmc: TileMenuController;
     tm: TmuxMenuController;
-    fm: ForwardMenuController;
     ai: AiPermMenuController;
     dbm: DbAiMenuController;
     cm: ChipMoreMenuController;
@@ -57,7 +51,7 @@
   } = $props();
 </script>
 
-<!-- 제목은 `paneName` 이 아니라 `displayName` — 머리줄 · 폰 위 띠와 같은 이름이다(아래 tmux · 포워딩도) -->
+<!-- 제목은 `paneName` 이 아니라 `displayName` — 머리줄 · 폰 위 띠와 같은 이름이다(아래 tmux 도) -->
 {#if tmc.tileMenu && tmc.menuBox}
   <PaneMenu
     title={displayName(tmc.menuBox.pane)}
@@ -80,19 +74,6 @@
     onopen={(name) => tm.runTmuxMenu((m) => onopentmux?.(m.tab.id, m.pane.id, name))}
     onkill={tm.killTmuxFromMenu}
     onclose={tm.closeTmuxMenu}
-  />
-{/if}
-
-{#if fm.forwardMenu && fm.forwardBox}
-  <ForwardMenu
-    title={displayName(fm.forwardBox.pane)}
-    forwards={forwardsOf?.(fm.forwardBox.pane.id) ?? []}
-    left={fm.forwardMenu.left}
-    top={fm.forwardMenu.top}
-    onstop={(f) => fm.runForwardMenu((m) => void stopPaneForward(m.pane.id, f.id))}
-    onbrowse={(url, to) => fm.runForwardMenu((m) => openForwardUrl(url, to, m.pane.id))}
-    onadd={() => fm.runForwardMenu((m) => onforwardpane?.(m.tab.id, m.pane.id))}
-    onclose={fm.closeForwardMenu}
   />
 {/if}
 

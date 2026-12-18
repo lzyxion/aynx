@@ -313,15 +313,12 @@ export const pane: Record<keyof typeof koPane, string> = {
   "tmux.bad_name": "That name cannot be used",
 
   // ── Forward list menu ──
-  "fwmenu.aria": "{title} port forwards",
-  "fwmenu.group": "{title} · port forwards",
   "chipmore.aria": "{title} hidden chips",
   "chipmore.group": "{title} · hidden chips",
   "fwmenu.stop.aria": "Stop {label}",
   "fwmenu.open.aria": "Open in the browser — {url}",
   "fwmenu.tile.aria": "Open in a browser tile — {url}",
   "fwmenu.external.aria": "Open in external browser — {url}",
-  "fwmenu.add": "Add a forward…",
   "tmux.no_session": "This tile has no session — reconnect it first.",
   "tmux.switch.failed": "Could not switch tmux session: {reason}",
   "tmux.ago.now": "now",

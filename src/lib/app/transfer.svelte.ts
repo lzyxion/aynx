@@ -20,7 +20,7 @@ import { bumpSftpRefresh, sftpDirOf } from "$lib/app/panes.svelte.js";
 import { focusTile, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import { localBackend, LOCAL_KEY } from "$lib/fs-backend";
 import { notifyFsRefresh } from "$lib/fs-refresh.svelte";
-import { setPaneForwards } from "$lib/app/forwards.svelte.js";
+import { reloadPaneForwards, setPaneForwards } from "$lib/app/forwards.svelte.js";
 import { recordNotification } from "$lib/app/notifications.svelte.js";
 import {
   addForward,
@@ -85,23 +85,34 @@ export function forwardVisible(): boolean {
   return forwardOpen && !promptsBlocking() && !hostFormOpen();
 }
 
+/** 모달이 보는 타일 — 목록(`forwardsOf`)과 제목이 이 타일 것이다 */
+export function forwardPaneId(): string | null {
+  return forwardPane;
+}
+
+/** 종류를 바꾸면 지난 종류의 오류는 뜻이 없다 */
+export function setForwardKind(kind: ForwardKind): void {
+  fw.kind = kind;
+  fw.error = null;
+}
+
+function clearForwardFields(): void {
+  fw.error = null;
+  fw.localPort = null;
+  fw.remoteHost = "localhost";
+  fw.remotePort = null;
+}
+
 async function refreshForwards(): Promise<void> {
   const sid = activeSessionId();
   if (sid === null || forwardPane === null) return;
   setPaneForwards(forwardPane, await listForwards(sid));
 }
 
-function openForward(): void {
-  if (activeSessionId() === null) return;
-  fw.error = null;
-  fw.kind = "local";
-  fw.localPort = null;
-  fw.remoteHost = "localhost";
-  fw.remotePort = null;
-  forwardOpen = true;
-}
-
-/** 모달은 활성 패널의 세션만 본다 — 대상을 따로 두면 상태가 갈리므로 가리킨 타일을 먼저 활성으로 만든다. */
+/**
+ * 포트 포워딩 모달 하나 — 그 타일에 걸린 목록과 새로 거는 칸이 함께 있다(머리줄 칩 · "+N" · ⋯ 메뉴가 모두 이리 온다).
+ * 모달은 활성 패널의 세션만 본다 — 대상을 따로 두면 상태가 갈리므로 가리킨 타일을 먼저 활성으로 만든다.
+ */
 export function openForwardFor(tabId: string, paneId: string): void {
   // 타일을 옮기기 전에 적는다 — 돌아갈 자리는 방금까지 키보드를 쥐고 있던 타일이다.
   rememberFocusOrigin(FOCUS_FORWARD);
@@ -112,7 +123,11 @@ export function openForwardFor(tabId: string, paneId: string): void {
     return;
   }
   forwardPane = paneId;
-  openForward();
+  fw.kind = "local";
+  clearForwardFields();
+  forwardOpen = true;
+  // 칩 표는 5초 주기라 연결 수가 낡았을 수 있다
+  void reloadPaneForwards(paneId);
 }
 
 export function closeForward(): void {
@@ -159,7 +174,9 @@ export async function submitForward(ev: SubmitEvent): Promise<void> {
   try {
     await addForward(sid, preset, t);
     await refreshForwards();
-    closeForward();
+    // 닫지 않는다 — 새 줄이 위 목록에 서고, 칸은 비워 다음 것을 바로 친다(종류는 그대로)
+    clearForwardFields();
+    fw.firstField?.focus();
   } catch (e) {
     fw.error = e instanceof Error ? e.message : String(e);
   } finally {

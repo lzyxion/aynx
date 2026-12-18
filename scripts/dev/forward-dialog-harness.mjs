@@ -1,9 +1,9 @@
-// 헤드리스 검증 — 머리줄 포워딩 칩의 호버 카드 · 목록 메뉴 · 추가 모달 · 칩 순서 · 좁은 머리줄 접기 (2026-10-11).
+// 헤드리스 검증 — 머리줄 포워딩 칩의 호버 카드 · 포트 포워딩 모달(목록 + 추가 한 창 — 2026-12-18 목록 메뉴를 합쳤다) · 칩 순서 · 좁은 머리줄 접기 (2026-10-11).
 // connect-diag-harness.mjs 의 SSH 스텁에 포워드 표(list_forwards · add_forward · remove_forward)와 경유(proxy_jump)를 얹었다.
 // 앱이 건 에이전트 신호 포워드(`purpose: "agent-signal"`)는 표에 섞여 오지만 화면 어디에도 보이지 않는다(2026-10-27 사용자 결정 —
-// `$lib/forward` 의 `userForwards`): 칩 개수 · 카드 · 메뉴에서 빠지고, 그것만 남으면 칩도 폴링도 없다(7절).
-// usage: node scripts/dev/run-harness.mjs forward-menu-harness.mjs <outdir>
-//   → fw-header.png · fw-card.png · fw-menu.png · fw-add-modal.png · fw-narrow.png · fw-dots-menu.png · fw-signal-only.png · fw-signal-plus-one.png
+// `$lib/forward` 의 `userForwards`): 칩 개수 · 카드 · 모달에서 빠지고, 그것만 남으면 칩도 폴링도 없다(7절).
+// usage: node scripts/dev/run-harness.mjs forward-dialog-harness.mjs <outdir>
+//   → fw-header.png · fw-card.png · fw-modal.png · fw-modal-socks.png · fw-dots-menu.png · fw-narrow.png · fw-signal-only.png · fw-modal-empty.png · fw-signal-plus-one.png
 import { waitBoot } from "./boot-wait.mjs";
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
@@ -181,103 +181,97 @@ await ev(`document.querySelector('[data-forward-chip]').dispatchEvent(new Pointe
 await sleep(150);
 check("포인터가 떠나면 카드가 걷힌다", (await ev(`!!document.querySelector('[data-forwards-card]')`)) === false);
 
-// ── 3. 클릭 → 목록 메뉴 ──────────────────────────────────────────────────────
-await ev(`document.querySelector('[data-forward-chip]').click()`);
-await sleep(500);
-const menu = await ev(`JSON.stringify((() => {
-  const m = document.querySelector('[data-forward-menu]');
-  if (!m) return null;
-  const chip = document.querySelector('[data-forward-chip]').getBoundingClientRect();
-  const r = m.getBoundingClientRect();
+// ── 3. 클릭 → 포트 포워딩 모달(목록 + 추가 한 창 — 2026-12-18 목록 메뉴를 걷고 합쳤다) ─────────────────────
+const dialogState = () => ev(`JSON.stringify((() => {
+  const d = document.querySelector('[data-forward-dialog]');
+  if (!d) return null;
   return {
-    rows: [...m.querySelectorAll('[data-forward-row]')].map((row) => ({
+    title: d.querySelector('#fw-title')?.textContent.trim(),
+    head: d.querySelector('.head')?.textContent.trim().replace(/\\s+/g, ' '),
+    rows: [...d.querySelectorAll('[data-forward-row]')].map((row) => ({
+      id: row.dataset.forwardRow,
       text: row.textContent.trim().replace(/\\s+/g, ' '),
       buttons: [...row.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
     })),
-    add: m.querySelector('[data-forward-add]')?.textContent.trim(),
-    expanded: document.querySelector('[data-forward-chip]').getAttribute('aria-expanded'),
-    under: Math.abs(r.left - chip.left) < 2 && r.top >= chip.bottom,
-    focus: document.activeElement === m,
+    empty: !!d.querySelector('[data-forward-empty]'),
+    kind: d.querySelector('#fw-kind [aria-pressed="true"]')?.dataset.value ?? null,
+    fields: [...d.querySelectorAll('.fields input')].map((i) => i.id),
+    values: [...d.querySelectorAll('.fields input')].map((i) => i.value),
+    error: d.querySelector('.error')?.textContent.trim() ?? null,
+    focus: document.activeElement?.id ?? null,
   };
-})())`);
-console.log("menu:", menu);
-const mm = JSON.parse(menu ?? "null");
-check("메뉴 — 줄 2개 · 추가 줄 · 칩 아래 · aria-expanded", mm?.rows?.length === 2 && !!mm?.add && mm?.under && mm?.expanded === "true", menu);
-check("로컬 줄은 타일 열기+외부 열기+중지, 동적은 중지만, 앱 포워드 줄은 없다",
-  mm?.rows?.[0]?.buttons?.length === 3 && mm?.rows?.[1]?.buttons?.length === 1 && !mm.rows.some((r) => /에이전트|47002/.test(r.text)),
-  JSON.stringify(mm?.rows?.map((r) => r.buttons)));
-console.log("capture menu:", await shot(`${outdir}/fw-menu.png`));
+})())`).then((s) => JSON.parse(s ?? "null"));
+const setField = (id, v) => ev(`(() => { const el = document.getElementById('${id}'); el.value = '${v}'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 
-// 키보드 — ↓ 는 첫 버튼, End 는 추가 줄, Esc 는 닫고 칩/이전 포커스로
-await key("ArrowDown");
-const k1 = await ev(`document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim()`);
-await key("End");
-const k2 = await ev(`document.activeElement?.hasAttribute('data-forward-add')`);
-await key("ArrowDown");
-const k3 = await ev(`document.activeElement?.getAttribute('aria-label')`);
-check("↓ 첫 버튼 · End 추가 줄 · ↓ 고리", /브라우저|browser/i.test(String(k1)) && k2 === true && k3 === k1, `${k1} | ${k2} | ${k3}`);
-await key("Escape");
-await sleep(200);
-check("Esc 로 닫힌다", (await ev(`!!document.querySelector('[data-forward-menu]')`)) === false);
-
-// 토글 — 칩을 두 번 누르면 닫힌다 (pointerdown 이 칩을 비켜 간다)
-await ev(`(() => { const b = document.querySelector('[data-forward-chip]'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click(); })()`);
-await sleep(300);
-await ev(`(() => { const b = document.querySelector('[data-forward-chip]'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click(); })()`);
-await sleep(300);
-check("칩 두 번 = 열고 닫기", (await ev(`!!document.querySelector('[data-forward-menu]')`)) === false);
-
-// 외부 브라우저에서 열기 — 메뉴가 닫히고 opener 가 불린다(타일 열기 단추는 옆에 브라우저 타일을 세워 뒤 판정의 배치를 바꾸니 누르지 않는다)
 await ev(`document.querySelector('[data-forward-chip]').click()`);
-await sleep(400);
+await sleep(600);
+let dl = await dialogState();
+console.log("dialog:", JSON.stringify(dl));
+check("칩 클릭 → 모달 — 제목 · 줄 2개(앱 포워드 없음) · 첫 칸 포커스 · 종류 로컬",
+  !!dl && dl.rows.length === 2 && !dl.rows.some((r) => /에이전트|47002/.test(r.text)) && dl.focus === "fw-local" && dl.kind === "local",
+  JSON.stringify(dl));
+check("머리에 타일 이름 · 중계 연결 수", /web-01/.test(dl?.head ?? "") && /2/.test(dl?.head ?? ""), dl?.head);
+check("로컬 줄은 타일 열기+외부 열기+중지, 동적은 중지만",
+  dl?.rows?.[0]?.buttons?.length === 3 && dl?.rows?.[1]?.buttons?.length === 1, JSON.stringify(dl?.rows?.map((r) => r.buttons)));
+check("칩은 대화상자를 연다고 알린다", (await ev(`document.querySelector('[data-forward-chip]').getAttribute('aria-haspopup')`)) === "dialog");
+check("목록 메뉴는 없다", (await ev(`!!document.querySelector('[data-forward-menu]')`)) === false);
+console.log("capture modal:", await shot(`${outdir}/fw-modal.png`));
+
+// 외부 브라우저에서 열기 — opener 가 불리고 모달은 그대로(타일 열기 단추는 옆에 브라우저 타일을 세워 뒤 판정의 배치를 바꾸니 누르지 않는다)
 await ev(`document.querySelector('[data-forward-row="1"] [data-forward-open="external"]').click()`);
 await sleep(400);
 const opened = await ev(`JSON.stringify(window.__opened ?? null)`);
-check("외부 브라우저에서 열기 → opener 호출 · 메뉴 닫힘",
-  /127\.0\.0\.1:15432/.test(opened ?? "") && (await ev(`!!document.querySelector('[data-forward-menu]')`)) === false, opened);
+check("외부 브라우저에서 열기 → opener 호출 · 모달 그대로",
+  /127\.0\.0\.1:15432/.test(opened ?? "") && (await ev(`!!document.querySelector('[data-forward-dialog]')`)) === true, opened);
 
-// 중지 — 동적 줄
-await ev(`document.querySelector('[data-forward-chip]').click()`);
-await sleep(400);
-await ev(`document.querySelector('[data-forward-row="2"] button').click()`);
+// 중지 — 동적 줄. 모달은 그대로, 줄만 빠진다
+await ev(`document.querySelector('[data-forward-row="2"] [data-forward-stop]').click()`);
 await sleep(800);
-const afterStop = await ev(`JSON.stringify({
-  removed: window.__calls.filter((c) => c[0] === 'remove_forward').map((c) => c[1].id),
-  chip: document.querySelector('[data-forward-chip] .n')?.textContent,
-  menu: !!document.querySelector('[data-forward-menu]'),
-})`);
-console.log("after stop:", afterStop);
-const as = JSON.parse(afterStop);
-check("중지 → remove_forward(2) · 칩 1 · 메뉴 닫힘", as.removed.join() === "2" && as.chip === "1" && !as.menu, afterStop);
+dl = await dialogState();
+const removed = await ev(`window.__calls.filter((c) => c[0] === 'remove_forward').map((c) => c[1].id).join()`);
+const chipN = await ev(`document.querySelector('[data-forward-chip] .n')?.textContent`);
+check("중지 → remove_forward(2) · 칩 1 · 모달에 줄 1", removed === "2" && chipN === "1" && dl?.rows?.length === 1, JSON.stringify({ removed, chipN, rows: dl?.rows?.length }));
 
-// ── 4. 포워딩 추가… → 추가 모달 ───────────────────────────────────────────────
-await ev(`document.querySelector('[data-forward-chip]').click()`);
-await sleep(400);
-await ev(`document.querySelector('[data-forward-add]').click()`);
-await sleep(600);
-const modal = await ev(`JSON.stringify((() => {
-  const d = document.querySelector('[aria-labelledby="fw-title"]');
-  if (!d) return null;
-  return { title: d.querySelector('#fw-title')?.textContent, list: !!d.querySelector('.fw-list, .fw-empty'), focus: document.activeElement?.id };
-})())`);
-console.log("modal:", modal);
-const md = JSON.parse(modal ?? "null");
-check("추가 모달 — 제목 · 목록 없음 · 첫 칸 포커스", !!md && !md.list && md.focus === "fw-local", modal);
-console.log("capture modal:", await shot(`${outdir}/fw-add-modal.png`));
-await ev(`(() => {
-  const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
-  set('fw-local', '18080'); set('fw-remote', '8080');
-})()`);
-await sleep(200);
-await ev(`document.querySelector('[aria-labelledby="fw-title"] .actions .primary').click()`);
+// ── 4. 같은 모달에서 추가 — 닫히지 않고 줄이 서며 칸이 비워진다 ───────────────────────────────
+await setField("fw-local", "18080");
+await setField("fw-remote", "8080");
+await sleep(150);
+await ev(`document.querySelector('[data-forward-submit]').click()`);
 await sleep(900);
-const afterAdd = await ev(`JSON.stringify({
-  modal: !!document.querySelector('[aria-labelledby="fw-title"]'),
-  chip: document.querySelector('[data-forward-chip] .n')?.textContent,
-})`);
-check("추가 → 모달 닫힘 · 칩 2", JSON.parse(afterAdd).modal === false && JSON.parse(afterAdd).chip === "2", afterAdd);
+dl = await dialogState();
+const chipAfterAdd = await ev(`document.querySelector('[data-forward-chip] .n')?.textContent`);
+check("추가 → 모달 그대로 · 줄 2 · 칩 2 · 칸 비움 · 첫 칸 포커스",
+  !!dl && dl.rows.length === 2 && dl.rows.some((r) => /18080/.test(r.text)) && chipAfterAdd === "2" && dl.values[0] === "" && dl.focus === "fw-local",
+  JSON.stringify({ rows: dl?.rows?.map((r) => r.text), chipAfterAdd, values: dl?.values, focus: dl?.focus }));
 
-// ── 5. ⋯ 메뉴의 "포트 포워딩…" — 포워드가 있으면 같은 목록 메뉴 ─────────────────────
+// 잘못된 값 — 오류 줄이 서고 add_forward 는 불리지 않는다
+const addsBefore = await ev(`window.__calls.filter((c) => c[0] === 'add_forward').length`);
+await setField("fw-local", "70000");
+await setField("fw-remote", "80");
+await ev(`document.querySelector('[data-forward-dialog] form').requestSubmit()`);
+await sleep(300);
+dl = await dialogState();
+const addsAfter = await ev(`window.__calls.filter((c) => c[0] === 'add_forward').length`);
+// 칸의 min · max 가 먼저 막는다(브라우저 검증) — 앱 오류 줄은 그것을 지난 값(빈 호스트 등)에만 선다
+const invalid = await ev(`document.getElementById('fw-local').matches(':invalid')`);
+check("범위 밖 포트 → 칸이 막음 · add_forward 안 부름", invalid === true && addsAfter === addsBefore, JSON.stringify({ invalid, error: dl?.error, addsBefore, addsAfter }));
+
+// 종류 칩 — SOCKS 는 칸 하나, 원격은 서버 포트 → 내 PC 포트. 바꾸면 오류가 걷힌다
+await ev(`document.querySelector('#fw-kind [data-value="dynamic"]').click()`);
+await sleep(200);
+dl = await dialogState();
+check("종류 SOCKS → 칸 fw-local 하나 · 오류 걷힘", dl?.kind === "dynamic" && JSON.stringify(dl?.fields) === '["fw-local"]' && dl?.error === null, JSON.stringify(dl));
+console.log("capture modal socks:", await shot(`${outdir}/fw-modal-socks.png`));
+await ev(`document.querySelector('#fw-kind [data-value="remote"]').click()`);
+await sleep(200);
+dl = await dialogState();
+check("종류 원격 → 칸 순서 서버 포트 → 내 PC 포트", dl?.kind === "remote" && JSON.stringify(dl?.fields) === '["fw-remote","fw-local"]', JSON.stringify(dl?.fields));
+
+await key("Escape");
+await sleep(250);
+check("Esc 로 닫힌다", (await ev(`!!document.querySelector('[data-forward-dialog]')`)) === false);
+
+// ── 5. ⋯ 메뉴의 "포트 포워딩…" — 같은 모달 ─────────────────────
 await ev(`(() => { const b = document.querySelector('[data-tile-menu-btn]'); b.click(); })()`);
 await sleep(400);
 // "포트 포워딩…" 은 `서버 ▸` 옆목록 안에 있다 — 옆목록을 차례로 열어 찾는다
@@ -289,8 +283,9 @@ await ev(`(async () => {
   }
   document.querySelector('[data-action="forward"]')?.click();
 })()`);
-await sleep(500);
-check("⋯ › 포트 포워딩… → 목록 메뉴", (await ev(`!!document.querySelector('[data-forward-menu]')`)) === true);
+await sleep(600);
+dl = await dialogState();
+check("⋯ › 포트 포워딩… → 같은 모달(줄 2 · 종류는 다시 로컬)", dl?.rows?.length === 2 && dl?.kind === "local", JSON.stringify(dl));
 console.log("capture dots menu:", await shot(`${outdir}/fw-dots-menu.png`));
 await key("Escape");
 await sleep(200);
@@ -360,7 +355,7 @@ await sleep(6000);
 const callsAfter = await ev(`window.__calls.filter((c) => c[0] === 'list_forwards').length`);
 check("에이전트 신호만 — 칩 폴링 타이머가 서지 않는다(6초 동안 list_forwards 0번)", callsAfter === callsBefore, `${callsBefore} → ${callsAfter}`);
 
-// ⋯ › 포트 포워딩… — 보이는 포워드가 0개라 추가 모달로 곧장 간다 → 로컬 하나 추가
+// ⋯ › 포트 포워딩… — 보이는 포워드가 0개여도 같은 모달(빈 목록 안내) → 로컬 하나 추가
 await ev(`(() => { const b = document.querySelector('[data-tile-menu-btn]'); b.click(); })()`);
 await sleep(400);
 await ev(`(async () => {
@@ -372,20 +367,24 @@ await ev(`(async () => {
   document.querySelector('[data-action="forward"]')?.click();
 })()`);
 await sleep(600);
-check("⋯ › 포트 포워딩… → (보이는 포워드 0개) 추가 모달", (await ev(`!!document.querySelector('[aria-labelledby="fw-title"]')`)) === true);
-await ev(`(() => {
-  const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
-  set('fw-local', '25432'); set('fw-remote', '5432');
-})()`);
+dl = await dialogState();
+check("⋯ › 포트 포워딩… → (보이는 포워드 0개) 빈 목록 안내 + 추가 칸", dl?.empty === true && dl?.rows?.length === 0 && dl?.focus === "fw-local", JSON.stringify(dl));
+console.log("capture modal empty:", await shot(`${outdir}/fw-modal-empty.png`));
+await setField("fw-local", "25432");
+await setField("fw-remote", "5432");
 await sleep(200);
-await ev(`document.querySelector('[aria-labelledby="fw-title"] .actions .primary').click()`);
+await ev(`document.querySelector('[data-forward-submit]').click()`);
 await sleep(900);
 const plusChip = await ev(`JSON.stringify({
   chip: document.querySelector('[data-forward-chip] .n')?.textContent,
   table: window.__forwards.length,
+  rows: [...document.querySelectorAll('[data-forward-dialog] [data-forward-row]')].map((r) => r.textContent.trim().replace(/\\s+/g, ' ')),
 })`);
 console.log("signal + one chip:", plusChip);
-check("에이전트 신호 + 사람 로컬 하나 — 칩 1", JSON.parse(plusChip).chip === "1" && JSON.parse(plusChip).table === 2, plusChip);
+const pch = JSON.parse(plusChip);
+check("에이전트 신호 + 사람 로컬 하나 — 칩 1 · 모달 한 줄", pch.chip === "1" && pch.table === 2 && pch.rows.length === 1 && /25432/.test(pch.rows[0]), plusChip);
+await key("Escape");
+await sleep(250);
 await ev(`(() => {
   const el = document.querySelector('[data-forward-chip]');
   const r = el.getBoundingClientRect();
@@ -402,14 +401,6 @@ check("에이전트 신호 + 사람 로컬 하나 — 카드 한 줄", pc.rows.l
 console.log("capture signal + one:", await shot(`${outdir}/fw-signal-plus-one.png`));
 await ev(`document.querySelector('[data-forward-chip]').dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }))`);
 await sleep(150);
-await ev(`document.querySelector('[data-forward-chip]').click()`);
-await sleep(500);
-const plusMenu = await ev(`JSON.stringify([...document.querySelectorAll('[data-forward-menu] [data-forward-row]')].map((r) => r.textContent.trim().replace(/\\s+/g, ' ')))`);
-console.log("signal + one menu:", plusMenu);
-const pm = JSON.parse(plusMenu);
-check("에이전트 신호 + 사람 로컬 하나 — 메뉴 한 줄", pm.length === 1 && /25432/.test(pm[0]), plusMenu);
-await key("Escape");
-await sleep(200);
 
 const exc = events
   .filter((e) => e.method === "Runtime.exceptionThrown")

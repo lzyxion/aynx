@@ -23,7 +23,7 @@
   import { currentWindowLabel, tileCode } from "$lib/context";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { TmuxCardView } from "$lib/pane/tmux-sessions.svelte.js";
-  import type { ForwardsCardView } from "$lib/pane/forward-menu.svelte.js";
+  import type { ForwardsCardView } from "$lib/pane/forwards-card";
   import type { ChipMoreItem } from "$lib/pane/chip-more-menu.svelte.js";
   import { chatTileFolder, chipFolder } from "$lib/pane-chips";
   import { localHomeDir } from "$lib/app/local-home.svelte.js";
@@ -52,7 +52,6 @@
     zoomCombo,
     menuOpen = false,
     tmuxMenuOpen = false,
-    forwardMenuOpen = false,
     chipMoreOpen = false,
     forwards = [],
     sessionId = null,
@@ -63,7 +62,7 @@
     onmenu,
     ontmuxmenu,
     onaimenu,
-    onforwardmenu,
+    onforwards,
     onchipmore,
     onfiles,
     onzoom,
@@ -80,7 +79,6 @@
     zoomCombo: string;
     menuOpen?: boolean;
     tmuxMenuOpen?: boolean;
-    forwardMenuOpen?: boolean;
     chipMoreOpen?: boolean;
     forwards?: ForwardInfo[];
     sessionId?: number | null;
@@ -92,7 +90,7 @@
     onmenu: (ev: MouseEvent) => void;
     ontmuxmenu: (ev: MouseEvent) => void;
     onaimenu?: (ev: MouseEvent) => void;
-    onforwardmenu: (ev: MouseEvent) => void;
+    onforwards: () => void;
     onchipmore?: (ev: MouseEvent, items: ChipMoreItem[]) => void;
     onfiles: () => void;
     onzoom: () => void;
@@ -415,7 +413,6 @@
       {dbAi}
       {aiMenuOpen}
       {tmuxMenuOpen}
-      {forwardMenuOpen}
       {chipMoreOpen}
       {forwards}
       {sessionId}
@@ -425,7 +422,7 @@
       {onforwardcard}
       {ontmuxmenu}
       {onaimenu}
-      {onforwardmenu}
+      {onforwards}
       {onchipmore}
       {onfiles}
       fitBox={identEl}

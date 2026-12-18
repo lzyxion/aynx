@@ -19,7 +19,7 @@
     watchTmuxSessions,
     type TmuxCardView,
   } from "$lib/pane/tmux-sessions.svelte.js";
-  import type { ForwardsCardView } from "$lib/pane/forward-menu.svelte.js";
+  import type { ForwardsCardView } from "$lib/pane/forwards-card";
   import { createHoverArm } from "$lib/pane/hover-arm.svelte.js";
   import { branchChipText, folderNameOf, folderUnknownTipKey } from "$lib/pane-chips";
   import { paneGitHead, refreshPaneGit, watchPaneGit } from "$lib/app/pane-git.svelte.js";
@@ -49,7 +49,6 @@
     dbAi = null,
     aiMenuOpen = false,
     tmuxMenuOpen = false,
-    forwardMenuOpen = false,
     forwards = [],
     sessionId = null,
     shown = true,
@@ -58,7 +57,7 @@
     onforwardcard,
     ontmuxmenu,
     onaimenu,
-    onforwardmenu,
+    onforwards,
     onfiles,
     fitBox = null,
     chipMoreOpen = false,
@@ -71,7 +70,6 @@
     dbAi?: { level: DbAiLevel; broken: boolean } | null;
     aiMenuOpen?: boolean;
     tmuxMenuOpen?: boolean;
-    forwardMenuOpen?: boolean;
     forwards?: ForwardInfo[];
     sessionId?: number | null;
     /** 자원 칩은 보일 때만 표본을 당긴다 */
@@ -81,7 +79,8 @@
     onforwardcard?: (view: ForwardsCardView | null) => void;
     ontmuxmenu: (ev: MouseEvent) => void;
     onaimenu?: (ev: MouseEvent) => void;
-    onforwardmenu: (ev: MouseEvent) => void;
+    /** 포트 포워딩 모달을 연다 */
+    onforwards: () => void;
     onfiles: () => void;
     fitBox?: HTMLElement | null;
     chipMoreOpen?: boolean;
@@ -162,7 +161,7 @@
   const hideFwCard = fwHover.hide;
 
   const fwCardView = $derived<ForwardsCardView | null>(
-    forwards.length > 0 && fwHover.anchor !== null && !forwardMenuOpen ? { forwards, anchor: fwHover.anchor } : null,
+    forwards.length > 0 && fwHover.anchor !== null ? { forwards, anchor: fwHover.anchor } : null,
   );
 
   $effect(() => {
@@ -444,15 +443,14 @@
     {...fitAttrs("forward", 2)}
     class:live={relaying > 0}
     data-forward-chip={pane.id}
-    aria-haspopup="menu"
-    aria-expanded={forwardMenuOpen}
+    aria-haspopup="dialog"
     aria-label={t("pane.header.forward.aria")}
     bind:this={fwEl}
     onpointerenter={armFwCard}
     onpointerleave={hideFwCard}
-    onclick={(ev) => {
+    onclick={() => {
       hideFwCard();
-      onforwardmenu(ev);
+      onforwards();
     }}
   >
     <UiIcon name="forward" size={ICON_SIZE - 2} />

@@ -96,7 +96,7 @@ async function refreshPaneForwards(paneId: string, sessionId: number): Promise<v
   syncChipTimer();
 }
 
-// ── 머리줄 포워딩 칩의 목록 메뉴 ──
+// ── 포트 포워딩 모달의 줄 동작 ──
 
 export async function reloadPaneForwards(paneId: string): Promise<void> {
   const sid = sessionOf(paneId);

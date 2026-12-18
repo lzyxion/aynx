@@ -108,8 +108,51 @@
   padding-left: 6px;
 }
 
-.selected .dtree-chip {
+.selected .dtree-chip,
+.selected .dtree-marks {
   --c: currentColor;
+}
+
+/* 이름 뒤 설정 표식(경유 · tmux · 포워드 · 볼트 · 열림)을 아이콘만 담은 알약 하나로 — 낱개 회색 아이콘은 옆 칩과 모양이 갈렸다 */
+.dtree-marks {
+  --c: var(--fg-2);
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 7px;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) var(--chip-tint), transparent);
+  border-radius: 999px;
+}
+
+.dtree-marks > span {
+  display: inline-flex;
+}
+
+/* 열림은 설정이 아니라 상태라 강조색으로 가른다 */
+.dtree-marks > .here {
+  color: var(--accent);
+}
+
+/* AI 권한 — 막대 게이지는 이 크기에서 칸이 읽히지 않아 단계 이름 글자로. 색은 타일 머리줄 AI 칩과 같은 게이지 자리(`data-ai-tone`) */
+.dtree-chip.dtree-ai {
+  --c: var(--chip-ai-read);
+  font-weight: var(--fw-semibold);
+}
+
+.dtree-chip.dtree-ai[data-ai-tone="2"] {
+  --c: var(--chip-ai-approve);
+}
+
+.dtree-chip.dtree-ai[data-ai-tone="3"] {
+  --c: var(--chip-ai-auto);
+}
+
+.dtree-chip.dtree-ai[data-ai-tone="4"] {
+  --c: var(--chip-ai-all);
 }
 
 @media (prefers-reduced-motion: reduce) {

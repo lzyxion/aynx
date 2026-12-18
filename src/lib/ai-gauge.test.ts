@@ -132,7 +132,9 @@ describe("게이지 하나로 — 네 자리가 같은 고르개(10-23)", () => 
   it("단계 그림 표는 걷혔다 — 단계는 게이지(칩 · 미니 게이지 · 메뉴 글리프)가 말한다", () => {
     expect(src("./delegation.ts")).not.toContain("AI_STAGE_ICON");
     expect(src("./db-ai.ts")).not.toContain("DB_AI_ICON");
-    expect(src("./browser/HostList.svelte")).toContain("gaugeIconName(");
+    // 런처 독 호스트 줄은 12px 게이지 대신 단계 이름 알약 — 색은 같은 게이지 자리(12-18)
+    expect(src("./browser/HostList.svelte")).toContain("data-ai-tone={gaugeTone(");
+    expect(src("./browser/HostList.svelte")).toContain("AI_STAGE_NAME[stage]");
   });
 
   it("모두 승인 색은 실패색이 아니라 주황(`--ai-lv4`) — 칩 토큰도 그 별칭", () => {

@@ -45,7 +45,7 @@
   import { TmuxMenuController } from "$lib/pane/tmux-menu.svelte.js";
   import { AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
   import { DbAiMenuController, queryAiOf } from "$lib/pane/db-ai-menu.svelte.js";
-  import { ForwardMenuController, type ForwardsCardView } from "$lib/pane/forward-menu.svelte.js";
+  import type { ForwardsCardView } from "$lib/pane/forwards-card";
   import { paneAiStage } from "$lib/app/delegation.svelte.js";
   import { untrack } from "svelte";
   import { dropLabel } from "$lib/pane/drop-rules";
@@ -250,9 +250,6 @@
     get onsplitpane() {
       return onsplitpane;
     },
-    get forwardsOf() {
-      return forwardsOf;
-    },
     get onforwardpane() {
       return onforwardpane;
     },
@@ -273,9 +270,6 @@
     },
     get tm() {
       return tm;
-    },
-    get fm() {
-      return fm;
     },
     get ai() {
       return ai;
@@ -310,12 +304,6 @@
     },
   });
 
-  const fm = new ForwardMenuController({
-    get boxes() {
-      return boxes;
-    },
-  });
-
   const cm = new ChipMoreMenuController({
     get boxes() {
       return boxes;
@@ -334,7 +322,7 @@
         case "tmux":
           return tm.openTmuxMenu(m, at);
         case "forward":
-          return fm.openForwardMenu(m, at);
+          return onforwardpane?.(m.tab.id, m.pane.id);
         case "resource":
           return openResourceView();
       }
@@ -625,7 +613,6 @@
           {zoomCombo}
           menuOpen={tmc.tileMenu?.paneId === item.pane.id}
           tmuxMenuOpen={tm.tmuxMenu?.paneId === item.pane.id}
-          forwardMenuOpen={fm.forwardMenu?.paneId === item.pane.id}
           chipMoreOpen={cm.at?.paneId === item.pane.id}
           forwards={forwardsOf?.(item.pane.id) ?? []}
           sessionId={sessionOf?.(item.pane.id) ?? null}
@@ -636,7 +623,7 @@
           onmenu={(ev) => toggleTileMenu(ev.currentTarget as HTMLElement, item)}
           ontmuxmenu={(ev) => tm.toggleTmuxMenu(ev, item)}
           onaimenu={(ev) => (item.pane.kind === "query" ? dbm.toggle(ev, item) : ai.toggleAiMenu(ev, item))}
-          onforwardmenu={(ev) => fm.toggleForwardMenu(ev, item)}
+          onforwards={() => onforwardpane?.(item.tab.id, item.pane.id)}
           onchipmore={(ev, items) => cm.toggle(ev, item, items)}
           onfiles={() => onopenfiles?.(item.tab.id, item.pane.id)}
           onzoom={() => onzoompane?.(item.tab.id, item.pane.id)}
@@ -889,14 +876,11 @@
   <PanePopovers
     {tmc}
     {tm}
-    {fm}
     {ai}
     {dbm}
     {cm}
     {sessionOf}
-    {forwardsOf}
     {onopentmux}
-    {onforwardpane}
     {pickChipMore}
     {infoCard}
     {tmuxCard}

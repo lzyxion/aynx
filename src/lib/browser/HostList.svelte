@@ -8,8 +8,8 @@
   import { ROW_ICON_PX } from "$lib/host-icons";
   import { groupPathOf, rowId, type HostTreeRow } from "$lib/host-folders";
   import { delegationGrantsOf } from "$lib/app/delegation.svelte.js";
-  import { AI_STAGES, grantSummary, stageOf } from "$lib/delegation";
-  import { gaugeIconName, gaugeIndex } from "$lib/ai-gauge";
+  import { AI_STAGES, AI_STAGE_NAME, grantSummary, stageOf } from "$lib/delegation";
+  import { gaugeIndex, gaugeTone } from "$lib/ai-gauge";
   import { historyOf, historyTooltipLines } from "$lib/host-history";
   import { relativeTime } from "$lib/history-search";
   import { hostHistory } from "$lib/app/host-history.svelte.js";
@@ -215,6 +215,7 @@
       {@const tags = meta.tags.slice(0, MAX_TAGS)}
       {@const hidden = meta.tags.length - tags.length}
       {@const delegation = delegationGrantsOf(host.name)}
+      {@const vaulted = savedAliases.has(host.name.toLowerCase())}
       {@const where = groupPathOf(host)}
       {@const when = row.lastOkAt === null ? "" : relativeTime(row.lastOkAt, now, t)}
       <li class="dtree-node">
@@ -252,36 +253,32 @@
               <!-- 표식은 이름 바로 뒤에 — 줄 오른쪽 끝에 세우면 이름과 떨어져 별개의 배지로 읽힌다 -->
               <span class="name-cell">
                 <span class="name">{host.name}</span>
-                {#if host.proxy_jump}
-                  <span class="jump" title={t("files.host.jump", { jump: host.proxy_jump })}>
-                    <UiIcon name="route" size={12} />
-                  </span>
-                {/if}
-                <!-- `=== true` 로 못 박는다 — `null`/`false` 는 둘 다 꺼짐이고, 참 같은 값 판정이면 칸이 3값이 될 때 뜻이 갈린다 -->
-                {#if meta.tmux === true}
-                  <span class="tmux" title={t("files.host.tmux")}>
-                    <UiIcon name="tmux" size={12} />
-                  </span>
-                {/if}
-                {#if meta.forwards.length > 0}
-                  <span class="forward" title={t("files.host.forwards", { n: meta.forwards.length })}>
-                    <UiIcon name="forward" size={12} />
-                  </span>
-                {/if}
-                <!-- 키 암호구는 표식을 두지 않는다 — 키 파일의 성질이라 같은 키를 쓰는 호스트 전부에 붙어 아무것도 가르지 못한다 -->
-                {#if savedAliases.has(host.name.toLowerCase())}
-                  <span class="vault" title={t("files.host.vault")}>
-                    <UiIcon name="lock" size={12} />
+                <!-- `=== true` 로 못 박는다 — `null`/`false` 는 둘 다 꺼짐이고, 참 같은 값 판정이면 칸이 3값이 될 때 뜻이 갈린다.
+                     키 암호구는 표식을 두지 않는다 — 키 파일의 성질이라 같은 키를 쓰는 호스트 전부에 붙어 아무것도 가르지 못한다 -->
+                {#if host.proxy_jump || meta.tmux === true || meta.forwards.length > 0 || vaulted}
+                  <span class="dtree-marks" data-host-marks>
+                    {#if host.proxy_jump}
+                      <span class="jump" title={t("files.host.jump", { jump: host.proxy_jump })}><UiIcon name="route" size={13} /></span>
+                    {/if}
+                    {#if meta.tmux === true}
+                      <span class="tmux" title={t("files.host.tmux")}><UiIcon name="tmux" size={13} /></span>
+                    {/if}
+                    {#if meta.forwards.length > 0}
+                      <span class="forward" title={t("files.host.forwards", { n: meta.forwards.length })}><UiIcon name="forward" size={13} /></span>
+                    {/if}
+                    {#if vaulted}
+                      <span class="vault" title={t("files.host.vault")}><UiIcon name="lock" size={13} /></span>
+                    {/if}
                   </span>
                 {/if}
                 {#if delegation && stageOf(delegation) !== "off"}
+                  {@const stage = stageOf(delegation)}
                   <span
-                    class="delegation"
-                    data-stage={stageOf(delegation)}
+                    class="dtree-chip dtree-ai delegation"
+                    data-stage={stage}
+                    data-ai-tone={gaugeTone(gaugeIndex(AI_STAGES, stage))}
                     title={t("files.host.delegation.tip", { grants: grantSummary(delegation, t) })}
-                  >
-                    <UiIcon name={gaugeIconName(gaugeIndex(AI_STAGES, stageOf(delegation)))} size={12} />
-                  </span>
+                  >{t(AI_STAGE_NAME[stage])}</span>
                 {/if}
               </span>
               {#if when}
@@ -437,22 +434,11 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
   }
 
   .name-cell .name {
     flex: 0 1 auto;
-  }
-
-  .jump,
-  .tmux,
-  .forward,
-  .vault,
-  .delegation {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    color: var(--fg-3);
   }
 
   .meta {

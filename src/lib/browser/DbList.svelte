@@ -605,14 +605,18 @@
                   >
                   <span class="name-cell">
                     <span class="name">{row.name}</span>
-                    {#if opened.here}
-                      <span class="open-here" data-db-open-here title={t("app.projects.badge.openHere")}>
-                        <UiIcon name="layout" size={12} label={t("app.projects.badge.openHere")} />
-                      </span>
-                    {/if}
-                    {#if saved}
-                      <span class="saved" data-db-saved title={t("app.db.dock.saved")}>
-                        <UiIcon name="lock" size={12} label={t("app.db.dock.saved")} />
+                    {#if opened.here || saved}
+                      <span class="dtree-marks">
+                        {#if opened.here}
+                          <span class="here" data-db-open-here title={t("app.projects.badge.openHere")}>
+                            <UiIcon name="layout" size={13} label={t("app.projects.badge.openHere")} />
+                          </span>
+                        {/if}
+                        {#if saved}
+                          <span data-db-saved title={t("app.db.dock.saved")}>
+                            <UiIcon name="lock" size={13} label={t("app.db.dock.saved")} />
+                          </span>
+                        {/if}
                       </span>
                     {/if}
                     {#if row.via !== null}
@@ -797,20 +801,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .open-here,
-  .saved {
-    display: inline-flex;
-    align-items: center;
-    width: 12px;
-    height: 12px;
-    color: var(--fg-2);
-    flex-shrink: 0;
-  }
-
-  .saved {
-    color: var(--fg-3);
   }
 
   .open-elsewhere {

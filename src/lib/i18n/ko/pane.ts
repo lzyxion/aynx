@@ -322,15 +322,12 @@ export const pane = {
   "tmux.bad_name": "이 이름은 쓸 수 없습니다",
 
   // ── 포워딩 목록 메뉴 ──
-  "fwmenu.aria": "{title} 포트 포워딩",
-  "fwmenu.group": "{title} · 포트 포워딩",
   "chipmore.aria": "{title} 숨은 칩",
   "chipmore.group": "{title} · 숨은 칩",
   "fwmenu.stop.aria": "{label} 중지",
   "fwmenu.open.aria": "브라우저에서 열기 — {url}",
   "fwmenu.tile.aria": "브라우저 타일에서 열기 — {url}",
   "fwmenu.external.aria": "외부 브라우저에서 열기 — {url}",
-  "fwmenu.add": "포워딩 추가…",
   "tmux.no_session": "세션이 없는 타일입니다 — 먼저 다시 접속하세요.",
   "tmux.switch.failed": "tmux 세션을 바꾸지 못했습니다: {reason}",
   "tmux.ago.now": "방금",

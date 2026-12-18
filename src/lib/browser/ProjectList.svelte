@@ -378,9 +378,11 @@
                   <span class="name-cell">
                     <span class="name">{p.name}</span>
                     {#if opened.here}
-                      <span class="open-here" data-project-open-here title={t("app.projects.badge.openHere")}>
-                        <UiIcon name="layout" size={12} label={t("app.projects.badge.openHere")} />
-                      </span>
+                      <span class="dtree-marks"
+                        ><span class="here" data-project-open-here title={t("app.projects.badge.openHere")}
+                          ><UiIcon name="layout" size={13} label={t("app.projects.badge.openHere")} /></span
+                        ></span
+                      >
                     {/if}
                     {#if !row.expanded && dots.project[p.id]}
                       {@const pdot = dots.project[p.id]}
@@ -452,9 +454,11 @@
                   <span class="name-cell">
                     <span class="branch" class:primary={row.primary}>{label.tail}</span>
                     {#if opened.here}
-                      <span class="open-here" data-worktree-open-here title={t("app.projects.badge.openHere")}>
-                        <UiIcon name="layout" size={12} label={t("app.projects.badge.openHere")} />
-                      </span>
+                      <span class="dtree-marks"
+                        ><span class="here" data-worktree-open-here title={t("app.projects.badge.openHere")}
+                          ><UiIcon name="layout" size={13} label={t("app.projects.badge.openHere")} /></span
+                        ></span
+                      >
                     {/if}
                     {#if dot}
                       <AgentStatusGlyph
@@ -551,14 +555,6 @@
 </div>
 
 <style>
-  .open-here {
-    display: inline-flex;
-    align-items: center;
-    width: 12px;
-    height: 12px;
-    color: var(--fg-2);
-    flex-shrink: 0;
-  }
   .open-elsewhere { color: var(--fg-3); font-size: var(--t-xs); white-space: nowrap; }
   .projects {
     box-sizing: border-box;

@@ -1,4 +1,4 @@
-// 머리줄 칩이 여는 메뉴(tmux 세션 · 포워딩 목록 · AI 권한)의 공용 몸.
+// 머리줄 칩이 여는 메뉴(tmux 세션 · AI 권한 · "+N")의 공용 몸.
 // 줄 실행은 `runOnMenu` 통로(스냅샷 → 닫기 → 실행)를 지난다 — docs/conventions.md "메뉴를 닫는 코드".
 import { runOnMenu } from "$lib/browser/menu-runner";
 import type { HostBox } from "$lib/pane/boxes";
@@ -72,7 +72,7 @@ export class ChipMenu {
     if (to?.isConnected) to.focus({ preventScroll: true });
   };
 
-  /** 줄의 값(세션 이름 · 포워드)은 마크업이 인자로 넘긴다 — 닫히면 사라지는 목록에서 왔다 */
+  /** 줄의 값(세션 이름 등)은 마크업이 인자로 넘긴다 — 닫히면 사라지는 목록에서 왔다 */
   run = <T = HostBox>(fn: (target: T) => void, target?: () => T | null, back: ChipMenuBack = "back") => {
     runOnMenu(target ?? (() => this.box as T | null), () => this.close(back), fn);
   };

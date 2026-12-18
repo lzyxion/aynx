@@ -11,7 +11,6 @@ import type { HostBox } from "$lib/pane/boxes";
 import type { TmuxMenuController } from "$lib/pane/tmux-menu.svelte.js";
 import type { AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
 import { queryAiOf, type DbAiMenuController } from "$lib/pane/db-ai-menu.svelte.js";
-import type { ForwardMenuController } from "$lib/pane/forward-menu.svelte.js";
 import { paneAiStage } from "$lib/app/delegation.svelte.js";
 import { aiHostAlias } from "$lib/delegation";
 import {
@@ -74,7 +73,6 @@ export interface TileMenuHost
   extends Pick<
     PaneHostProps,
     | "onsplitpane"
-    | "forwardsOf"
     | "onforwardpane"
     | "oneditremote"
     | "onopenfiles"
@@ -91,7 +89,6 @@ export interface TileMenuHost
   headed(box: HostBox): boolean;
   readonly notice: ((message: string) => void) | undefined;
   readonly tm: TmuxMenuController;
-  readonly fm: ForwardMenuController;
   readonly ai: AiPermMenuController;
   readonly dbm: DbAiMenuController;
 }
@@ -260,9 +257,7 @@ export function createTileMenu(h: TileMenuHost) {
         case "folder-conversations":
           return openFolderConversations({ tabId: m.tab.id, paneId: m.pane.id });
         case "forward":
-          return (h.forwardsOf?.(m.pane.id) ?? []).length > 0
-            ? h.fm.openForwardMenu(m, at)
-            : h.onforwardpane?.(m.tab.id, m.pane.id);
+          return h.onforwardpane?.(m.tab.id, m.pane.id);
         case "edit-remote":
           return h.oneditremote?.(m.tab.id, m.pane.id);
         case "sftp":
