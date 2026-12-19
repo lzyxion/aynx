@@ -770,10 +770,10 @@ export async function forkChatTile(
 
 /** 채팅 타일 답의 [여기서 분기] — 원본 타일 · 대화는 건드리지 않는다 */
 export interface ChatTileBranch {
-  cli: "claude" | "codex";
+  cli: ChatTileSpec["cli"];
   conv: string;
   cwd: string;
-  /** 그 답 턴의 사람 줄 기준점 — 없으면 원본 끝까지 */
+  /** 그 답 턴의 사람 줄 기준점 — 없으면 원본 끝까지(agy 는 늘 없음) */
   at: string | null;
   /** 누른 타일 — 그 옆에 선다 */
   paneId: string;

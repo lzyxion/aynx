@@ -199,8 +199,6 @@
     min-width: 0;
     padding: 0;
     border-bottom: none;
-    /* 줄의 gap 과 같은 값 — `pane/pane-tools.svelte.ts` 가 포커스 밖에서 접힌 무리의 앞 간격을 지우는 데 쓴다 */
-    --head-act-gap: 4px;
   }
 
   .tools {

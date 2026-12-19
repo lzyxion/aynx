@@ -2050,6 +2050,11 @@ fn agy_transcript_pairs_results_with_the_previous_step() {
     assert!(!tools[1].error && !tools[1].denied);
     assert_eq!(tools[2].output.as_deref(), Some("probe-echo:hi"));
     assert!(!t.iter().any(|x| x.contains("SYSTEM_MESSAGE") || x.contains("ADDITIONAL_METADATA")));
+    // 줄의 시각은 `created_at` — 턴 소요 시간의 재료(사람 줄 11:11:23 ~ 그 턴의 마지막 줄 11:11:36)
+    assert_eq!(p.items[0].at, ms_of(&json!("2026-12-01T11:11:15Z")));
+    assert!(p.items.iter().all(|i| i.at.is_some()));
+    let f = fwd(file, 0, agy_events, forward::Budget::default());
+    assert_eq!(f.items[0].at, ms_of(&json!("2026-12-01T11:11:15Z")));
 }
 
 /// 한 step 의 호출이 여럿이면 첫 호출만 짝이 맞는다 — 실측 자료가 없는 꼴이라 짝 없는 결과가 따로 보이는 것까지만 정한다.

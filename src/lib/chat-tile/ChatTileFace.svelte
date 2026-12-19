@@ -1130,13 +1130,14 @@
   async function branchFrom(at: string | null): Promise<void> {
     const c = branchConv;
     const cli = target.cli;
-    if (!c || branching || cli === "agy") return;
+    if (!c || branching) return;
     branching = true;
     try {
       // Plan 은 작업 모드라 넘기지 않는다(앨범 뒤 채팅의 `backPick` 과 같다)
       const perm = live ? live.permMode : target.permMode;
       const keep = { model: target.model, effort: target.effort, permMode: perm === "plan" ? null : perm };
-      await openChatTileBranch({ cli, conv: c, cwd: target.cwd, at, paneId: target.paneId, tab: phone, keep });
+      // agy 는 기준점을 받지 않는다(서버가 `[unsupported]`) — 늘 대화 끝까지
+      await openChatTileBranch({ cli, conv: c, cwd: target.cwd, at: cli === "agy" ? null : at, paneId: target.paneId, tab: phone, keep });
     } finally {
       branching = false;
     }
@@ -2007,7 +2008,6 @@
     <button
       type="button"
       class="rw-btn br-btn"
-      class:touch={phone}
       data-chat-tile-branch={b.at ?? ""}
       title={t("pane.chatTile.branch.action")}
       aria-label={t("pane.chatTile.branch.action")}
@@ -2379,7 +2379,8 @@
     display: none;
   }
 
-  /* 기록 사람 줄의 [되감기] · 답 줄의 [여기서 분기](`br-btn`) — 복사 단추와 같은 크기 · 같은 보임(데스크톱은 호버 · 포커스, 폰은 늘) */
+  /* 기록 사람 줄의 [되감기] · 답 줄의 [여기서 분기](`br-btn`) — 복사 단추와 같은 크기. 되감기는 폰에서 늘 보이고,
+     분기는 폰에서도 곁의 복사 단추 · 턴 시간처럼 그 줄을 눌렀을 때만 보인다(`touch` 를 붙이지 않는다) */
   .rw-btn {
     display: inline-flex;
     align-items: center;

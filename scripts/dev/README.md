@@ -1331,7 +1331,7 @@ PAGE_PORT=1436 node scripts/dev/tile-header-reveal-harness.mjs <outdir> 9260
 
 - 호버는 **진짜 포인터**(`Input.dispatchMouseEvent`)다 — `:hover` 는 합성 이벤트로 켜지지 않는다. 포인터를 먼저
   탭 줄 빈 곳에 둔다(마지막 판의 포인터 자리가 남아 있으면 "숨는다" 가 거짓으로 깨진다).
-- 드러나도 **이름 폭이 그대로**인지 잰다 — 자리는 늘 남아야 한다.
+- 드러나도 **이름 폭 · 버튼의 왼쪽 끝과 폭(24px)이 그대로**인지 잰다 — 숨은 버튼도 자리를 쥔다(접으면 옆에서 밀려 나온다).
 - 키보드는 숨은 `⋯` 에 `focus()` 를 걸어 본다. 숨김을 `visibility` 로 바꾸면 포커스 자체가 안 받아져 이 줄이 깨진다.
 - 터치는 `Emulation.setEmulatedMedia` 의 `hover: none` 이다.
 - 타일 코드 칩은 **✦(AI 읽기 허용) 타일에서만** 선다 — 포커스·호버·`hover: none` 이어도 아니면 빠진다. 코드는 이름
@@ -1361,6 +1361,9 @@ PAGE_PORT=1437 node scripts/dev/agent-banner-harness.mjs <outdir> 9247
 - 창 포커스는 `document.hasFocus` 스텁(`window.__focus`)에 **`focus`/`blur` 사건을 함께** 낸다 — 배너가 창 포커스를
   사건으로 따라간다(`windowFocused()` 는 반응형이 아니다).
 - `performance.setResourceTimingBufferSize` 를 넉넉히 건다 — 기본 250 이면 늦게 올린 모듈을 `importApp` 이 못 찾는다.
+- **종 단추는 이 판에서 독을 열지 않는다** — "새 알림"/"지난 알림" 읽기는 숨은 채 마운트된 본문을 읽는다. 알림 줄의 자리를 재는
+  곳(2026-12-19 — 윗줄 출처 · 시간 · 개수 알약 · 접힌 묶음의 앞 알림 한 줄 · 알약 누르면 같은 카드가 아래로 · × 는 시간 자리)만
+  모듈로 독을 열었다 닫는다(`agent-banners-center-*.png`). 호버 없는 기기는 `Emulation.setTouchEmulationEnabled` 로 만든다.
 
 ## messenger-harness.mjs — AI 타일 메신저 알림은 창이 보내지 않는다
 

@@ -742,8 +742,6 @@
     min-width: 0;
     padding: 0 0 0 4px;
     border-bottom: none;
-    /* 포커스 밖에서 접힐 때 지울 앞 간격 = 이 줄의 `gap`(`PaneHeader` "드러냄" 절) */
-    --head-act-gap: 4px;
   }
 
   .ro {

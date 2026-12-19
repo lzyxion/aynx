@@ -1274,7 +1274,6 @@
     margin-right: 2px;
   }
 
-  /* 포커스 밖에서 접힐 때 지울 앞 간격 = 머리줄 `gap`(`--head-act-gap` — `PaneHeader` "드러냄" 절) */
   .tree-toggle.inhead {
     flex: 0 0 auto;
     display: flex;
@@ -1291,7 +1290,6 @@
     border-radius: var(--radius-sm);
     cursor: pointer;
     overflow: hidden;
-    --head-act-gap: var(--space-2);
   }
 
   /* 좁은 타일의 드롭다운 단추는 그림 둘(패널 · ▾) — 24px 에 가두면 ▾ 가 잘린다. 줄지 않는 제 폭 */

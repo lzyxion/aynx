@@ -508,7 +508,6 @@
     user-select: none;
     /* 불투명도만 애니메이션한다 — 자리(`top`)를 움직이면 xterm 이 매 프레임 refit 하고 원격에 resize 를 쏟아붓는다 */
     animation: head-in 120ms ease-out;
-    interpolate-size: allow-keywords;
   }
 
   @keyframes head-in {
@@ -766,21 +765,15 @@
     border: none;
     border-radius: var(--radius-sm);
     cursor: pointer;
-    /* 접힐 때 지울 앞 간격 = 머리줄의 `gap`(아래 "드러냄" 절) */
-    --head-act-gap: var(--space-2);
     overflow: hidden;
-    transition:
-      opacity 120ms ease-out,
-      width 120ms ease-out,
-      margin 120ms ease-out;
+    transition: opacity 120ms ease-out;
   }
 
   /*
    * ## 드러냄 — 조작은 드러날 때만, 상태 · 정체는 늘
    *
    * 조작 = `.head-btn` · `.pane-lead` · 도구줄과 `.pane-group` 직계의 `[data-head-act]`(표시 규칙은 `pane/pane-tools.svelte.ts` 머리말).
-   * 숨으면 자리도 접고 앞 간격은 `--head-act-gap`(그 요소를 담은 줄의 `gap` — 줄이 정한다)을 음수 여백으로 지운다.
-   * `.pane-lead` 만 자리를 쥔 채 흐려진다 — 아이콘 · 이름 앞이라 접으면 타일 위를 지날 때마다 정체가 미끄러진다.
+   * 숨어도 자리는 쥔 채 흐려지기만 한다 — 접으면 포인터가 타일 위를 지날 때마다 이름 · 칩 · 단추가 옆으로 밀린다.
    * `display` · `visibility` 로 숨기지 않는다 — 포커스 순서에서 빠져 Tab 으로 닿아 드러나는 길(`:focus-within`)이 끊긴다.
    * 타일 전체의 호버는 머리줄의 직계 부모 `.pane-box`(`PaneHost`)에서 읽는다.
    */
@@ -792,27 +785,12 @@
       opacity: 0;
       pointer-events: none;
     }
-
-    :global(.pane-box:not(:hover)) > .pane-head:not(.active):not(:focus-within) .head-btn:not(.zoom.on):not([aria-expanded="true"]),
-    :global(.pane-box:not(:hover)) > .pane-head:not(.active):not(:focus-within) .pane-group > :global([data-head-act]:not([aria-expanded="true"])),
-    :global(.pane-box:not(:hover)) > .pane-head:not(.active):not(:focus-within) .pane-tools :global([data-head-act]:not([aria-expanded="true"]):not(:has([aria-expanded="true"]))) {
-      width: 0;
-      min-width: 0;
-      padding-inline: 0;
-      border-inline-width: 0;
-      margin-inline: calc(-1 * var(--head-act-gap, 0px)) 0;
-      overflow: hidden;
-    }
   }
 
   .pane-lead,
   .pane-group > :global([data-head-act]),
   .pane-tools :global([data-head-act]) {
-    transition:
-      opacity 120ms ease-out,
-      width 120ms ease-out,
-      padding 120ms ease-out,
-      margin 120ms ease-out;
+    transition: opacity 120ms ease-out;
   }
 
   @media (prefers-reduced-motion: reduce) {

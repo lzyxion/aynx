@@ -169,10 +169,7 @@
     flex: 1 1 auto;
     min-height: 0;
   }
-  .body :global(.side) {
-    width: 44px;
-    height: 44px;
-  }
+  /* × 의 크기 · 누르는 넓이는 `DockAlerts` 가 정한다(윗줄에 앉아 44px 로 키우면 줄 밖으로 넘친다) */
   .body :global(.side svg) {
     width: 16px;
     height: 16px;

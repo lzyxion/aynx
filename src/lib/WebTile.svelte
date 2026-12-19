@@ -857,7 +857,6 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    --head-act-gap: 4px;
     box-sizing: border-box;
     min-width: 0;
     height: var(--web-tabs-h, 30px);

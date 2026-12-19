@@ -49,7 +49,7 @@
 //!   쉬는 항목은 붙잡지 않는다 — 서버 고아 종료에 닫히고 다음 보내기가 resume 한다.
 //! - **끝 정리는 토큰 먼저**(채팅 타일 토큰은 칸이 곧 생존) — `on_ending` 은 그 세대만 거두고, 표에서 빼는 닫기는 칸째 잊는다.
 //! - 대화 장부의 열림은 **항목 수명** — 항목이 대화를 쥐면 link, 표에서 빠질 때만 release([`unlink`]). 프로세스 끝은 놓지 않는다.
-//!   모두 닫기가 놓은 Codex 대화만 놓인 시각이 서버 수명 밖에 남는다([`released`] — 같은 채팅 id 의 resume 에만 쓰인다).
+//!   모두 닫기가 놓은 대화만 놓인 시각이 서버 수명 밖에 남는다([`released`] — 같은 채팅 id 의 resume 에만 쓰인다).
 //! - resume 거절 낱말은 갈래마다 다르다 — 열려 있음 `[conversation-busy]` · 방금 쓰임 `[conversation-recent]` · 파일 없음 `[conversation-not-found]`.
 //! - 사이드 채팅 표에 있는 대화의 resume 은 `[conversation-in-side-chat]` — 장부가 아니라 두 표를 맞대 본다.
 //!   산 앨범의 프로듀서가 쥔 대화는 `[conversation-in-use]` — 앨범이 끝나면 잇는다. 기록된 폴더가 프로듀서 임시 자리(Codex)면 열기 몸의 `cwd` 에서 잇는다.
@@ -1589,10 +1589,8 @@ fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>, pr
         return Ok(cwd.to_string_lossy().replace('\\', "/"));
     }
     let now = crate::agent_sessions::edit::now_ms();
-    if cli == Cli::Codex {
-        if let Some(at) = released::released_at(conv, chat, u64::try_from(now).unwrap_or(0)) {
-            with_release(&mut links, t.id, conv, at);
-        }
+    if let Some(at) = released::released_at(conv, chat, u64::try_from(now).unwrap_or(0)) {
+        with_release(&mut links, t.id, conv, at);
     }
     use crate::agent_sessions::edit::{check_idle, Refusal};
     check_idle(t, &roots, conv, now, &links).map_err(|r| match r {
@@ -2889,19 +2887,17 @@ pub(crate) fn set_home(ids: &[String], window: &str) {
     }
 }
 
-/// 놓은 Codex 대화는 표지로 남긴다([`released`]) — 서버가 다시 떠도 같은 타일의 resume 이 닫힘의 꼬리 쓰기에 막히지 않게.
+/// 놓은 대화는 표지로 남긴다([`released`]) — 서버가 다시 떠도 같은 타일의 resume 이 닫히기 직전의 쓰기 · 닫힘의 꼬리 쓰기에 막히지 않게.
 /// 턴이 돌거나 답을 기다리는 원격 실행은 끄지 않고 남긴다([`remote::leave`]) — 같은 타일 · 같은 대화가 다시 열리면 이어 붙는다. 표지는 [`remote::MARK_WAIT`] 까지 기다린다.
 pub(crate) fn close_all() -> usize {
     let chats: Vec<Arc<ChatTile>> = lock(&TABLE).chats.drain().map(|(_, c)| c).collect();
-    let mut owned: Vec<(String, String)> = Vec::new();
+    let mut owned: Vec<(Cli, String, String)> = Vec::new();
     let mut marks = Vec::new();
     for c in &chats {
         crate::chat_token::forget(&c.id);
         let mut st = lock(&c.st);
-        if st.cli == Cli::Codex {
-            if let Some(conv) = st.linked.clone() {
-                owned.push((conv.to_ascii_lowercase(), c.id.clone()));
-            }
+        if let Some(conv) = st.linked.clone() {
+            owned.push((st.cli, conv.to_ascii_lowercase(), c.id.clone()));
         }
         unlink(c, &mut st);
         marks.extend(leave_or_kill(c, &mut st));
@@ -2912,15 +2908,15 @@ pub(crate) fn close_all() -> usize {
 }
 
 /// 잠금 밖 — 장부에서 정말 놓인(남은 스트림 없음) 대화만 그 놓인 시각으로 적는다.
-fn note_released(owned: &[(String, String)]) {
+fn note_released(owned: &[(Cli, String, String)]) {
     if owned.is_empty() {
         return;
     }
     let rows = crate::agent_state::conversation_links();
     let marks: Vec<released::Mark> = owned
         .iter()
-        .filter_map(|(conv, chat)| {
-            let r = crate::agent_state::convo::row_of(&rows, cli_name(Cli::Codex), conv)?;
+        .filter_map(|(cli, conv, chat)| {
+            let r = crate::agent_state::convo::row_of(&rows, cli_name(*cli), conv)?;
             let at = r.released_at.filter(|_| r.streams.is_empty())?;
             Some(released::Mark { conv: conv.clone(), chat: chat.clone(), at })
         })

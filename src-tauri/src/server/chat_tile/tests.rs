@@ -999,7 +999,7 @@ fn open_codex(chat: &str, conv: &str) -> Result<Value, super::super::ipc::WireEr
     handle("chat_tile_open", json!({ "chat": chat, "cli": "codex", "model": "", "effort": "", "mode": { "kind": "resume", "conv": conv }, "window": "main" }), 0)
 }
 
-/// 서버 재시작 — 모두 닫기가 놓은 Codex 대화는 같은 채팅 id 가 곧바로 다시 세운다(닫힘의 꼬리 쓰기가 "방금 쓰임" 이 아니다). 다른 채팅 ·
+/// 서버 재시작 — 모두 닫기가 놓은 대화는 같은 채팅 id 가 곧바로 다시 세운다(Codex 의 닫힘 꼬리 쓰기가 "방금 쓰임" 이 아니다). 다른 채팅 ·
 /// 놓인 뒤의 바깥 쓰기 · 다른 곳의 진짜 link · 없거나 깨진 표지는 그대로 막히고, 방금 쓰임은 열림과 다른 낱말이다. 빈 둘째 모두 닫기는 표지를 지우지 않는다.
 #[test]
 fn chat_tile_codex_reopens_after_a_clean_close_all_across_restart() {
@@ -1084,6 +1084,48 @@ fn chat_tile_codex_reopens_after_a_clean_close_all_across_restart() {
     let missing = format!("01a07a7b-0000-7000-8000-{pid:012x}");
     let r = crate::agent_sessions::edit::check_idle(t, std::slice::from_ref(&conv_root), &missing, now() as i64, &[]);
     assert!(matches!(r, Err(crate::agent_sessions::edit::Refusal::NotFound(_))));
+
+    restart();
+    super::set_enabled_for_test(None);
+    super::set_fake_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 서버 재시작 — 닫히기 직전까지 쓰이던 Claude 대화도 같은 채팅 id 가 곧바로 다시 세운다(앱 업데이트 뒤의 타일 복원). 다른 채팅은 그대로 "방금 쓰임".
+#[test]
+fn chat_tile_claude_reopens_after_close_all_across_restart() {
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("released-claude");
+    let conv_root = root.join("convs");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let conv = format!("2c2c2c2c-0000-4000-8000-{:012x}", std::process::id());
+    claude_conversation(&conv_root, &conv, &cwd);
+    fake_no_cli(&root, &conv_root);
+    super::set_enabled_for_test(Some(true));
+    let file = conv_root.join("proj-dir").join(format!("{conv}.jsonl"));
+    let (a, b) = (new_id(62), new_id(63));
+    let resume = json!({ "kind": "resume", "conv": conv });
+    let restart = || crate::agent_state::forget_conversation_for_test("claude", &conv);
+
+    open(&a, resume.clone(), json!("main")).unwrap();
+    assert!(linked(&a));
+    // 턴이 방금 썼다 — 그 뒤에 모두 닫기
+    set_mtime(&file, std::time::SystemTime::now());
+    assert!(super::close_all() >= 1);
+    restart();
+    assert!(reason(open(&b, resume.clone(), json!("main"))).contains("[conversation-recent]"), "다른 채팅은 표지로 풀리지 않는다");
+    assert!(!listed(&b));
+    let snap = open(&a, resume.clone(), json!("main")).unwrap();
+    assert_eq!(snap["conversationId"], conv.as_str());
+    assert_eq!(handle("chat_tile_close", json!({ "chat": a }), 0).unwrap(), json!(true));
+
+    // 놓인 뒤 유예보다 늦은 바깥 쓰기는 그대로 막힌다
+    restart();
+    let now = crate::agent_signal::now_ms();
+    super::released::note(&[super::released::Mark { conv: conv.clone(), chat: a.clone(), at: now - 60_000 }], now);
+    set_mtime(&file, std::time::SystemTime::now() - std::time::Duration::from_secs(50));
+    assert!(reason(open(&a, resume, json!("main"))).contains("[conversation-recent]"));
 
     restart();
     super::set_enabled_for_test(None);

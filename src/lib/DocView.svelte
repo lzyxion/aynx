@@ -1709,7 +1709,6 @@
     outline: none;
   }
 
-  /* 포커스 밖에서 접힐 때 지울 앞 간격 = 머리줄 `gap`(`--head-act-gap` — `PaneHeader` "드러냄" 절) */
   .side-toggle.inhead {
     flex: 0 0 auto;
     display: flex;
@@ -1726,7 +1725,6 @@
     border-radius: var(--radius-sm);
     cursor: pointer;
     overflow: hidden;
-    --head-act-gap: var(--space-2);
   }
 
   .side-toggle.inhead:hover:not(:disabled) {
@@ -1963,7 +1961,6 @@
     border-radius: var(--radius-sm);
     cursor: pointer;
     overflow: hidden;
-    --head-act-gap: var(--space-2);
   }
 
   .side-drop.inhead :global(svg) {

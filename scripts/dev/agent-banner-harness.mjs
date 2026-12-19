@@ -269,6 +269,14 @@ const todo = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('
 check(todo.length === 2 && todo.some((r) => r.hidden === "true" && r.later), `센터 "확인할 것" 둘 · 숨긴 것에 "나중에" (${JSON.stringify(todo)})`);
 // 옛 알림 센터 팝오버(`.notifycenter`)는 독 알림 칸(`[data-dock-alerts]` — 2026-10-18 통합 독)으로 옮겼고 칸 제목은 "새 알림" 이다
 check((await ev(`document.querySelector('[data-dock-alerts] .group')?.textContent.trim()`)) === "새 알림", "첫 칸 제목 = 새 알림(확인할 것)");
+// 2026-12-19 줄 모양 — 윗줄 왼쪽에 어디(타일 이름), 오른쪽에 시간 · 아랫줄에 글
+// 종 단추는 이 판에서 독을 열지 않는다(위의 읽기는 숨은 채 마운트된 본문을 읽는다) — 자리를 재려면 모듈로 열었다가 닫는다
+const dockAlerts = (open) => ev(`(async () => { const d = await ${importApp("app/dock.svelte.ts")}; ${open} ? d.openDock('alerts') : d.closeDock(false); })()`).then(() => sleep(700));
+await dockAlerts(true);
+const todoRow = JSON.parse(await ev(`JSON.stringify((() => { const r = document.querySelector('[data-notify-todo]'), box = (e) => e.getBoundingClientRect(), s = r.querySelector('.top > .src'), w = r.querySelector('.top > .when'), n = r.querySelector('.text > .name'); return { src: !!s?.textContent.trim(), when: w ? Math.round(box(r).right - box(w).right) : null, under: !!n && box(n).top >= box(s).bottom }; })())`));
+check(todoRow.src && todoRow.when !== null && todoRow.when <= 16 && todoRow.under, `새 알림 줄 — 윗줄 출처 · 오른쪽 끝 시간 · 아래 글 (${JSON.stringify(todoRow)})`);
+await shot("agent-banners-center-todo.png");
+await dockAlerts(false);
 await key("Escape", "Escape");
 
 // ── ⑤ 저절로 해결 ────────────────────────────────────────────────────────────
@@ -299,7 +307,7 @@ check((await ev(`document.querySelector('.pane-box[data-pane="${tiles[2].pane}"]
 await sleep(1700);
 check((await ev(`document.querySelector('.pane-box[data-pane="${tiles[2].pane}"]')?.classList.contains('glow-ok')`)) === false, "1.4초 뒤 빛이 걷힌다");
 await clickAt(BELL);
-const hist = await ev(`[...document.querySelectorAll('[data-notify-resolved]')].map(r => r.dataset.notifyResolved + ':' + r.querySelector('.detail').textContent.trim()).join('|')`);
+const hist = await ev(`[...document.querySelectorAll('[data-notify-resolved]')].map(r => r.dataset.notifyResolved + ':' + r.querySelector('.when').textContent.trim()).join('|')`);
 console.log("history:", hist);
 check(hist.startsWith("checked:방금 · 확인함"), "지난 알림 맨 위 = 확인함");
 check(hist.includes("auto:방금 · 저절로 해결"), "지난 알림에 저절로 해결도 있다");
@@ -434,6 +442,36 @@ check((await shownPanes()).length === 0 && (await badge()) === null, "그 타일
 await clickAt(BELL);
 const hist13 = await ev(`[...document.querySelectorAll('[data-notify-resolved]')].map(r => r.dataset.notifyResolved).join('|')`);
 check(hist13.startsWith("checked"), `지난 알림 맨 위 = 확인함 (${hist13.slice(0, 40)})`);
+// 2026-12-19 묶음 — 개수 알약은 윗줄 오른쪽 끝 · 접힌 채 그 앞 알림 한 줄(`.prev`) · 누르면 같은 카드가 아래로 늘어난다 · × 는 호버 때 시간 자리에
+await dockAlerts(true);
+const pillSel = '[data-dock-alerts] [data-notify-expand]';
+if (await ev(`!!document.querySelector('${pillSel}')`)) {
+  const fold = JSON.parse(await ev(`JSON.stringify((() => { const p = document.querySelector('${pillSel}'), row = p.closest('.row'), card = p.closest('.bundle'), box = (e) => e.getBoundingClientRect(), w = row.querySelector('.top > .when'), g = row.querySelector('.cnt.ghost'), x = row.querySelector('[data-notify-remove]'); return { n: +p.dataset.notifyGroupCount, text: p.textContent.trim(), prev: !!row.querySelector('.prev'), ghost: Math.round(Math.abs(box(g).left - box(p).left) + Math.abs(box(g).top - box(p).top)), xAtWhen: Math.round(Math.abs(box(x).right - box(w).right)), xHidden: getComputedStyle(x).opacity, h: Math.round(box(card).height) }; })())`));
+  check(fold.n > 1 && fold.text === String(fold.n) && fold.prev && fold.ghost <= 1 && fold.xAtWhen <= 1 && fold.xHidden === "0", `접힌 묶음 — 알약 = 개수 · 앞 알림 한 줄 · 알약이 비워 둔 자리에 · × 는 시간 자리에 숨음 (${JSON.stringify(fold)})`);
+  // 호버가 없는 기기 — × 가 늘 보이고 시간은 그만큼 왼쪽으로 비킨다(겹치지 않는다)
+  // 이 판에서는 `Emulation.setEmulatedMedia` 의 `hover` 가 먹지 않았다(응답은 성공인데 `matchMedia` 가 그대로) — 터치 흉내로 만들고 값으로 확인한다
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await sleep(300);
+  check((await ev(`matchMedia('(hover: none)').matches`)) === true, "터치 흉내 → hover: none");
+  const touch = JSON.parse(await ev(`JSON.stringify((() => { const row = document.querySelector('${pillSel}').closest('.row'), box = (e) => e.getBoundingClientRect(), w = row.querySelector('.top > .when'), x = row.querySelector('[data-notify-remove]'), p = row.querySelector('[data-notify-expand]'); return { x: getComputedStyle(x).opacity, when: getComputedStyle(w).opacity, gap: Math.round(box(x).left - box(w).right), pill: Math.round(box(p).left - box(x).right), inRow: box(x).top >= box(row).top && box(x).bottom <= box(row).bottom }; })())`));
+  check(touch.x === "1" && touch.when === "1" && touch.gap >= 0 && touch.pill >= 0 && touch.inRow, `호버 없는 기기 → × 늘 보임 · 시간 · × · 알약이 겹치지 않음 (${JSON.stringify(touch)})`);
+  await shot("agent-banners-center-group-touch.png");
+  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await sleep(300);
+  const pillBox = await centerOf(pillSel);
+  await hover(pillBox.x - 120, pillBox.y + 14);
+  await sleep(300);
+  check(JSON.parse(await ev(`JSON.stringify((() => { const row = document.querySelector('${pillSel}').closest('.row'); return [getComputedStyle(row.querySelector('[data-notify-remove]')).opacity, getComputedStyle(row.querySelector('.top > .when')).opacity]; })())`)).join() === "1,0", "줄에 포인터 → 시간 자리에 ×");
+  await shot("agent-banners-center-group.png");
+  await clickAt(pillSel);
+  await sleep(400);
+  const open = JSON.parse(await ev(`JSON.stringify((() => { const p = document.querySelector('${pillSel}'), card = p.closest('.bundle'), box = (e) => e.getBoundingClientRect(), subs = [...card.querySelectorAll('.sub > .row')]; return { expanded: p.getAttribute('aria-expanded'), subs: subs.length, inside: subs.every((r) => box(r).left >= box(card).left - 1 && box(r).right <= box(card).right + 1 && box(r).bottom <= box(card).bottom + 1), prev: !!card.querySelector('.prev'), h: Math.round(box(card).height) }; })())`));
+  check(open.expanded === "true" && open.subs === fold.n - 1 && open.inside && !open.prev && open.h > fold.h, `알약 누름 → 같은 카드 안에서 아래로 펼침 (${JSON.stringify(open)})`);
+  await shot("agent-banners-center-group-open.png");
+  await clickAt(pillSel);
+  await hover(600, 500);
+} else check(false, "지난 알림에 묶음이 하나도 없다 — 묶음 모양을 못 봤다");
+await dockAlerts(false);
 await key("Escape", "Escape");
 
 // (e) 0 = 끔 → 긴 턴이어도 옛 동작

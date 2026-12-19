@@ -16,8 +16,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{tool_input_text, tool_summary, Ev, LineEvents, Speaker};
-use crate::agent_sessions::ms_of;
+use super::{line_ms, tool_input_text, tool_summary, Ev, LineEvents, Speaker};
 
 pub(crate) const ITEMS_MAX: usize = 50;
 /// 도구 입력 · 결과 발췌 각각의 최대 바이트.
@@ -456,7 +455,7 @@ pub(crate) fn read_forward_from_at<R: Read + Seek>(
         };
         let evs = parse(&v);
         let total = evs.len();
-        let at = ms_of(&v["timestamp"]);
+        let at = line_ms(&v);
         let mut stop_at: Option<usize> = None;
         for (k, e) in evs.into_iter().enumerate().skip(begin) {
             let (add, new_items) = apply_event(&mut page, &mut calls, &e, at, true);

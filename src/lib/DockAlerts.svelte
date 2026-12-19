@@ -3,10 +3,11 @@
   import EmptyState from "$lib/EmptyState.svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import type { ExitSide } from "$lib/dock-alert-exit";
-  import { exitingIn, makeEmptyIn, makeRowExit } from "$lib/row-exit";
+  import { exitingIn, makeEmptyIn, makeRowExit, reducedMotion } from "$lib/row-exit";
+  import { slide } from "svelte/transition";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { runAfterClose, runOnMenu } from "$lib/browser/menu-runner";
-  import { relativeTime, type NotificationEntry } from "$lib/notifications";
+  import { relativeTime, type NotificationEntry, type RunNotificationParts } from "$lib/notifications";
   import {
     dismissNotification,
     markNotificationsRead,
@@ -104,6 +105,47 @@
   function levelOf(row: HistoryRow): "info" | "success" | "error" {
     if (row.type === "generic") return row.entry.level ?? "info";
     return row.entry.kind === "failed" ? "error" : "info";
+  }
+
+  function runOf(row: HistoryRow): RunNotificationParts | null {
+    return row.type === "generic" && row.entry.operationId && row.entry.run ? row.entry.run : null;
+  }
+
+  /** 윗줄의 "어디" — 묶음 이름, 없는 실행 줄은 종류 이름. 그것도 없는 줄은 글이 윗줄에 선다 */
+  function sourceOf(row: HistoryRow): string | null {
+    return row.group?.label ?? (runOf(row) ? t("app.opnotify.kind") : null);
+  }
+
+  /** AI 알림이 프로젝트 · 호스트로 묶이면 묶음 이름에 타일 이름이 없다 — 그때는 타일 이름이 든 긴 글을 쓴다 */
+  function wordsOf(row: HistoryRow, source: string | null, child: boolean): string {
+    const entry = row.entry;
+    if (child) return entry.short ?? entry.text;
+    if (source === null || (row.type === "agent" && row.entry.label !== source)) return entry.text;
+    return entry.short ?? entry.text;
+  }
+
+  /** 실행 줄의 셋째 줄(대상별 결과 · 성공이 아니면 "결과 보기 →")이 서는가 */
+  function hasRunDetail(row: HistoryRow, alarm: boolean): boolean {
+    const run = runOf(row);
+    return run !== null && (run.details.length > 0 || alarm || levelOf(row) !== "success");
+  }
+
+  /**
+   * 윗줄이 줄 가운데에서 올라간 높이(px) — 줄 끝 도구(`.tools`)는 단추 밖에 있어 이 값으로 윗줄에 맞춰 앉는다.
+   * 줄 높이(윗줄 20 · 글 2+18 · 셋째 줄 2+16)는 아래 스타일과 한 쌍이다.
+   */
+  function liftOf(source: string | null, third: boolean): number {
+    return (source ? 10 : 0) + (third ? 9 : 0);
+  }
+
+  function actionOf(row: HistoryRow): (() => void) | null {
+    if (row.type === "generic" && row.entry.operationId && row.entry.run) {
+      const entry = row.entry;
+      return () => goToRun(entry);
+    }
+    if (row.entry.paneId) return () => goTo(row.entry);
+    if (row.type === "agent" && row.entry.roomId !== undefined) return () => goToRoom(row.entry);
+    return null;
   }
 
   /** 룬이 아닌 `wasOpen` 으로 "보이기 시작한 그 틱" 만 잡는다 */
@@ -231,70 +273,79 @@
   {#if logo}<AiGlyph name={logo} size={small ? 16 : 22} />{:else}<UiIcon name="ai" size={small ? 14 : 18} />{/if}
 {/snippet}
 
-<!-- `alarm` — 묶음 안에 실패가 있으면 최근 줄이 성공이어도 실패색으로(실패가 접힌 채 묻히지 않게) -->
-{#snippet rowPick(row: HistoryRow, detail: string, child: boolean, alarm = false, source: string | null = null)}
-  {@const entry = row.entry}
+{#snippet words(row: HistoryRow, text: string)}
+  {@const run = runOf(row)}
+  {#if run}{run.headline}{#if run.auto}<span class="chip" title={t("app.opnotify.auto.title")}
+        >{t("app.opnotify.auto")}</span
+      >{/if} — <span class="result {run.tone}">{run.result}</span>{:else}{text}{/if}
+{/snippet}
+
+<!-- `alarm` — 묶음 안에 실패가 있으면 최근 줄이 성공이어도 실패색으로(실패가 접힌 채 묻히지 않게).
+     `ghost` — 줄 끝 개수 알약과 같은 폭의 빈자리(알약은 단추 밖 `.tools` 에 있다) -->
+{#snippet face(
+  row: HistoryRow,
+  source: string | null,
+  child: boolean,
+  alarm: boolean,
+  prev: HistoryRow | null,
+  ghost: number,
+)}
   {@const kind = kindOf(row)}
   {@const level = alarm ? "error" : levelOf(row)}
-  {@const name = child ? (entry.short ?? entry.text) : entry.text}
-  {#if row.type === "generic" && row.entry.operationId && row.entry.run}
-    {@const run = row.entry.run}
+  {@const run = runOf(row)}
+  {@const logo = row.type === "agent" ? row.entry.logo : null}
+  <span class="mark {run ? 'run ' : ''}{level}" class:logo={!!logo}
+    >{#if logo}{@render agentMark(logo, child)}{:else}<UiIcon
+        name={KIND_ICON[kind]}
+        size={child ? 14 : 18}
+      />{/if}</span
+  >
+  <span class="text">
+    <span class="top">
+      {#if source}<span class="src">{source}</span>{:else}<span class="name"
+          >{@render words(row, wordsOf(row, source, child))}</span
+        >{/if}
+      <span class="when">{whenOf(row)}</span>
+      <span class="xgap" aria-hidden="true"></span>
+      {#if ghost > 0}<span class="cnt ghost" aria-hidden="true"
+          >{ghost}<UiIcon name="chevron-down" size={14} /></span
+        >{/if}
+    </span>
+    {#if source}<span class="name">{@render words(row, wordsOf(row, source, child))}</span>{/if}
+    {#if run && hasRunDetail(row, alarm)}
+      <span class="detail"
+        >{run.details.join(" · ")}{#if level !== "success"}{run.details.length > 0 ? "\u00a0· " : ""}<span class="go"
+            >{t("app.opnotify.open.go")}</span
+          >{/if}</span
+      >
+    {:else if prev}
+      <span class="prev">{@render words(prev, prev.entry.short ?? prev.entry.text)}</span>
+    {/if}
+  </span>
+{/snippet}
+
+{#snippet rowPick(
+  row: HistoryRow,
+  source: string | null,
+  child: boolean,
+  alarm: boolean,
+  prev: HistoryRow | null,
+  ghost: number,
+)}
+  {@const go = actionOf(row)}
+  {#if go}
     <button
       type="button"
       class="pick"
       data-alert-row
-      data-notify-run={row.entry.operationId}
-      onclick={() => goToRun(row.entry as NotificationEntry)}
+      data-notify-run={row.type === "generic" && runOf(row) ? row.entry.operationId : undefined}
+      data-notify-room={row.type === "agent" && !row.entry.paneId ? row.entry.roomId : undefined}
+      onclick={go}
     >
-      <span class="mark run {level}"
-        ><UiIcon name={KIND_ICON[kind]} size={18} /></span
-      >
-      <span class="text"
-        ><span class="name"
-          >{run.headline}{#if run.auto}<span class="chip" title={t("app.opnotify.auto.title")}
-              >{t("app.opnotify.auto")}</span
-            >{/if} — <span class="result {run.tone}">{run.result}</span></span
-        ><span class="detail"
-          >{[source ?? t("app.opnotify.kind"), ...run.details].join(" · ")} · {whenOf(row)}{#if level !== "success"}&nbsp;·
-            <span class="go">{t("app.opnotify.open.go")}</span>{/if}</span
-        ></span
-      >
-    </button>
-  {:else if entry.paneId}
-    {@const logo = row.type === "agent" ? row.entry.logo : null}
-    <button type="button" class="pick" data-alert-row onclick={() => goTo(entry)}>
-      <span class="mark {level}" class:logo={!!logo}
-        >{#if logo}{@render agentMark(logo, child)}{:else}<UiIcon
-            name={KIND_ICON[kind]}
-            size={child ? 14 : 18}
-          />{/if}</span
-      >
-      <span class="text"><span class="name">{name}</span><span class="detail">{detail}</span></span>
-    </button>
-  {:else if row.type === "agent" && row.entry.roomId !== undefined}
-    {@const logo = row.entry.logo}
-    <button
-      type="button"
-      class="pick"
-      data-alert-row
-      data-notify-room={row.entry.roomId}
-      onclick={() => goToRoom(row.entry)}
-    >
-      <span class="mark {level}" class:logo={!!logo}
-        >{#if logo}{@render agentMark(logo, child)}{:else}<UiIcon
-            name={KIND_ICON[kind]}
-            size={child ? 14 : 18}
-          />{/if}</span
-      >
-      <span class="text"><span class="name">{name}</span><span class="detail">{detail}</span></span>
+      {@render face(row, source, child, alarm, prev, ghost)}
     </button>
   {:else}
-    <div class="pick static">
-      <span class="mark {level}"
-        ><UiIcon name={KIND_ICON[kind]} size={child ? 14 : 18} /></span
-      >
-      <span class="text"><span class="name">{name}</span><span class="detail">{detail}</span></span>
-    </div>
+    <div class="pick static">{@render face(row, source, child, alarm, prev, ghost)}</div>
   {/if}
 {/snippet}
 
@@ -344,20 +395,30 @@
     <p class="group">{t("app.notify.todo")}</p>
     <div class="rows" data-notify-todo-list>
       {#each todo as item (item.id)}
-        <div class="row" data-notify-todo={item.id} data-kind={item.kind} data-hidden={item.hidden}>
+        <div
+          class="row card"
+          style:--lift="{liftOf(item.label, false)}px"
+          data-notify-todo={item.id}
+          data-kind={item.kind}
+          data-hidden={item.hidden}
+        >
           <button type="button" class="pick" data-alert-row onclick={() => openTodo(item.id)}>
             <span
               class="mark {item.kind === 'permission' || item.kind === 'plan' ? 'permission' : item.kind === 'failed' ? 'error' : 'stop'}"
               class:logo={!!item.logo}
               >{@render agentMark(item.logo)}</span
             >
-            <span class="text"
-              ><span class="name">{item.text}</span><span class="detail"
-                >{relativeTime(item.at, now, t)}{#if item.hidden}&nbsp;· <span class="later"
-                    >{t("app.notify.later")}</span
-                  >{/if}</span
-              ></span
-            >
+            <span class="text">
+              <span class="top">
+                {#if item.label}<span class="src">{item.label}</span>{:else}<span class="name">{item.text}</span>{/if}
+                <span class="when"
+                  >{relativeTime(item.at, now, t)}{#if item.hidden}&nbsp;· <span class="later"
+                      >{t("app.notify.later")}</span
+                    >{/if}</span
+                >
+              </span>
+              {#if item.label}<span class="name">{item.short ?? item.text}</span>{/if}
+            </span>
           </button>
         </div>
       {/each}
@@ -373,8 +434,13 @@
       {@const head = view.rows[0]}
       {@const many = view.group !== null && view.rows.length > 1}
       {@const unfolded = expanded.has(view.key)}
+      {@const source = sourceOf(head)}
+      {@const alarm = many && view.rows.some((r) => levelOf(r) === "error")}
+      {@const prev = many && !unfolded ? view.rows[1] : null}
+      <!-- 접힌 묶음은 그 앞 알림 한 줄(`prev`)을 흐리게 미리 보인다 -->
       <div
-        class="bundle"
+        class="bundle card"
+        class:open={many && unfolded}
         data-notify-group={view.group?.key}
         role={many ? "group" : undefined}
         aria-label={many && view.group
@@ -384,65 +450,64 @@
       >
         <div
           class="row"
+          style:--lift="{liftOf(source, hasRunDetail(head, alarm) || prev !== null)}px"
           data-notify-entry={head.key}
           data-notify-resolved={head.type === "agent" ? head.entry.resolution : undefined}
           class:fresh={many ? view.rows.some(isFresh) : isFresh(head)}
         >
-          {@render rowPick(
-            head,
-            many && view.group ? `${view.group.label} · ${whenOf(head)}` : whenOf(head),
-            false,
-            many && view.rows.some((r) => levelOf(r) === "error"),
-            many ? (view.group?.label ?? null) : null,
-          )}
-          {#if many}
-            <span class="count" data-notify-group-count={view.rows.length}>{view.rows.length}</span>
+          {@render rowPick(head, source, false, alarm, prev, many ? view.rows.length : 0)}
+          <span class="tools">
             <button
               type="button"
-              class="side expand"
-              class:open={unfolded}
-              data-alert-row
-              data-notify-expand
-              aria-expanded={unfolded}
-              title={t(unfolded ? "app.notify.group.collapse" : "app.notify.group.expand")}
-              aria-label={t(unfolded ? "app.notify.group.collapse" : "app.notify.group.expand")}
-              onclick={() => toggleGroup(view.key)}
+              class="side"
+              data-notify-remove
+              title={t(many ? "app.notify.group.remove" : "app.notify.remove")}
+              aria-label={t(many ? "app.notify.group.remove" : "app.notify.remove")}
+              onclick={() => (many ? removeGroup(view) : remove(head))}
             >
-              <UiIcon name="chevron-down" size={14} />
+              <UiIcon name="close" size={12} />
             </button>
-          {/if}
-          <button
-            type="button"
-            class="side"
-            data-notify-remove
-            title={t(many ? "app.notify.group.remove" : "app.notify.remove")}
-            aria-label={t(many ? "app.notify.group.remove" : "app.notify.remove")}
-            onclick={() => (many ? removeGroup(view) : remove(head))}
-          >
-            <UiIcon name="close" size={12} />
-          </button>
+            {#if many}
+              <button
+                type="button"
+                class="cnt"
+                class:open={unfolded}
+                data-alert-row
+                data-notify-expand
+                data-notify-group-count={view.rows.length}
+                aria-expanded={unfolded}
+                title={t(unfolded ? "app.notify.group.collapse" : "app.notify.group.expand")}
+                aria-label={t(unfolded ? "app.notify.group.collapse" : "app.notify.group.expand")}
+                onclick={() => toggleGroup(view.key)}
+                >{view.rows.length}<UiIcon name="chevron-down" size={14} /></button
+              >
+            {/if}
+          </span>
         </div>
         {#if unfolded}
-          <div class="sub">
+          <div class="sub" transition:slide={{ duration: reducedMotion() ? 0 : 160 }}>
             {#each view.rows.slice(1) as row (row.key)}
               <div
                 class="row"
+                style:--lift="{liftOf(null, hasRunDetail(row, false))}px"
                 data-notify-entry={row.key}
                 data-notify-resolved={row.type === "agent" ? row.entry.resolution : undefined}
                 class:fresh={isFresh(row)}
                 out:rowExit
               >
-                {@render rowPick(row, whenOf(row), true)}
-                <button
-                  type="button"
-                  class="side"
-                  data-notify-remove
-                  title={t("app.notify.remove")}
-                  aria-label={t("app.notify.remove")}
-                  onclick={() => remove(row)}
-                >
-                  <UiIcon name="close" size={12} />
-                </button>
+                {@render rowPick(row, null, true, false, null, 0)}
+                <span class="tools">
+                  <button
+                    type="button"
+                    class="side"
+                    data-notify-remove
+                    title={t("app.notify.remove")}
+                    aria-label={t("app.notify.remove")}
+                    onclick={() => remove(row)}
+                  >
+                    <UiIcon name="close" size={12} />
+                  </button>
+                </span>
               </div>
             {/each}
           </div>
@@ -501,61 +566,164 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
   }
 
+  /* 두 줄짜리 줄(56px)의 반 — `--radius-row`(999px)는 묶음이 펼쳐져 키가 커지면 알약이 아니게 된다 */
+  .card {
+    --card-r: 28px;
+    background: var(--control-tile-bg);
+    border-radius: var(--card-r);
+    box-shadow: var(--glass-ctl-edge, none);
+  }
+
+  /* 펼친 줄은 같은 카드 안에서 아래로 늘어난다 */
   .sub {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
-    margin-left: 24px;
   }
   .sub:not(:has(> .row)) {
     display: none;
   }
+  .sub > .row {
+    border-top: 1px solid color-mix(in srgb, var(--fg-1) 8%, transparent);
+    border-radius: 0;
+  }
+  .sub > .row:last-child {
+    border-radius: 0 0 var(--card-r) var(--card-r);
+  }
+  /* 왼쪽 여백은 작은 표식(28px)이 머리 줄 표식(40px)의 가운데 아래에 오게 맞춘 값이다 */
   .sub .pick {
     min-height: 44px;
-    padding-top: var(--space-1);
-    padding-bottom: var(--space-1);
+    padding: var(--space-1) var(--space-3) var(--space-1) 14px;
   }
   .sub .mark {
     width: 28px;
     height: 28px;
   }
 
-  .expand :global(svg) {
-    transition: transform 160ms ease;
-  }
-  .expand.open :global(svg) {
-    transform: rotate(180deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .expand :global(svg) {
-      transition: none;
-    }
-  }
-
-  /* 양끝 여백은 앞 아바타 · × 가 알약의 반원 안에 앉게 맞춘 값이다 */
+  /* 줄은 호버 층의 모양만 쥔다 — 바탕 · 테두리는 `.card` */
   .row {
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-1);
-    padding-right: var(--space-2);
-    background: var(--control-tile-bg);
-    border-radius: var(--radius-row);
-    box-shadow: var(--glass-ctl-edge, none);
+    border-radius: var(--card-r, 28px);
+  }
+  .bundle.open > .row {
+    border-radius: var(--card-r) var(--card-r) 0 0;
   }
 
+  /* 오른쪽 여백 = `.tools` 의 `right` — 시간의 오른쪽 끝과 × 의 오른쪽 끝이 겹친다 */
   .row > .pick {
     flex: 1;
-    padding-left: 8px;
-    border-radius: var(--radius-row);
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+    border-radius: inherit;
   }
 
+  /* 줄 높이는 `liftOf` 와 한 쌍이다(윗줄 20 · 글 18 · 셋째 줄 16 · 사이 2) */
+  .top {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: 20px;
+  }
+  .src {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .when {
+    flex: none;
+    font-size: var(--t-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-3);
+  }
   .row .name {
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
+    display: block;
+    height: 18px;
+    line-height: 18px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .row .top > .name {
+    flex: 1;
+    min-width: 0;
+    height: 20px;
+    line-height: 20px;
+  }
+  .detail,
+  .prev {
+    height: 16px;
+    overflow: hidden;
+    font-size: var(--t-xs);
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .detail {
+    color: var(--fg-2);
+  }
+  .prev {
+    color: var(--fg-3);
+  }
+
+  /* 줄 끝 도구(× · 개수 알약)는 줄 단추의 형제다 — 단추 안에 단추를 둘 수 없다. 윗줄 높이에 맞춰 앉는다(`liftOf`) */
+  .tools {
+    position: absolute;
+    top: 50%;
+    right: var(--space-3);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 20px;
+    margin-top: calc(-10px - var(--lift, 0px));
+  }
+
+  /* 단추 안의 `.cnt.ghost` 가 같은 글자로 같은 폭을 비워 둔다 — 두 쪽의 글자 · 여백을 따로 바꾸면 시간이 알약 밑으로 들어간다 */
+  .cnt {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 1px;
+    height: 20px;
+    padding: 0 4px 0 8px;
+    font-family: var(--font-ui);
+    font-size: var(--t-xs);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-1);
+    background: color-mix(in srgb, var(--fg-1) 12%, transparent);
+    border: none;
+    border-radius: 999px;
+  }
+  .cnt.ghost {
+    visibility: hidden;
+  }
+  button.cnt {
+    cursor: pointer;
+  }
+  button.cnt:hover {
+    background: color-mix(in srgb, var(--fg-1) 20%, transparent);
+  }
+  button.cnt:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+  .cnt :global(svg) {
+    transition: transform 160ms ease;
+  }
+  .cnt.open :global(svg) {
+    transform: rotate(180deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cnt :global(svg) {
+      transition: none;
+    }
   }
 
   /* 카드 밖 왼쪽 — 알약 곡선에 겹치지 않게 */
@@ -606,7 +774,7 @@
     outline-offset: -2px;
   }
 
-  /* 호버 층은 줄 전체(× 칸까지)에 한 장 — 줄 단추만 밝히면 × 쪽이 빈다 */
+  /* 호버 층은 줄에 한 장 — 줄 단추만 밝히면 그 위에 얹힌 × · 알약에 올렸을 때 꺼진다 */
   .row:hover,
   .row:has(> button.pick:focus-visible) {
     background-image: linear-gradient(
@@ -646,17 +814,12 @@
   }
   .count {
     flex: 0 0 auto;
-    padding: 3px 9px;
+    padding: 3px 10px;
     font-size: var(--t-xs);
     font-weight: var(--fw-regular);
     font-variant-numeric: tabular-nums;
     color: var(--fg-2);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-  }
-  .pick.sessions .count {
-    padding: 3px 10px;
-    border-color: transparent;
+    border: 1px solid transparent;
     border-radius: 999px;
   }
   .count.run {
@@ -751,6 +914,7 @@
 
   .text {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-width: 0;
     gap: 2px;
@@ -766,18 +930,20 @@
     font-weight: 500;
   }
 
-  .detail {
-    font-size: var(--t-xs);
-    color: var(--fg-2);
+  .row .chip {
+    line-height: 14px;
+    vertical-align: 0;
   }
 
   .side {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex: none;
-    width: 32px;
-    height: 32px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
     color: var(--fg-2);
     background: transparent;
     border: none;
@@ -785,25 +951,52 @@
     cursor: pointer;
   }
 
-  /* 줄 끝 단추는 호버 · 포커스 때만(사용자 결정) — 호버가 없는 기기에서는 누르기 전에 보일 길이 없어 늘 보인다 */
+  .xgap {
+    display: none;
+  }
+
+  /* × 는 호버 · 키보드 포커스 때만(사용자 결정), 시간 자리에 대신 선다 — 자리가 그대로라 옆이 밀리지 않는다.
+     `:focus-within` 이 아니다 — 알약을 누른 뒤 포커스가 남아 시간이 계속 가려진다 */
   @media (hover: hover) {
-    .row > .side {
-      width: 0;
+    .tools > .side {
       opacity: 0;
-      overflow: hidden;
-      transition:
-        width 120ms ease,
-        opacity 120ms ease;
+      transition: opacity 120ms ease;
     }
-    .row:hover > .side,
-    .row:focus-within > .side {
-      width: 32px;
+    .row:has(> .tools) .when {
+      transition: opacity 120ms ease;
+    }
+    .row:hover > .tools > .side,
+    .row:has(:focus-visible) > .tools > .side {
       opacity: 1;
+    }
+    .row:has(> .tools):hover .when,
+    .row:has(> .tools):has(:focus-visible) .when {
+      opacity: 0;
     }
   }
   @media (hover: hover) and (prefers-reduced-motion: reduce) {
-    .row > .side {
+    .tools > .side,
+    .row:has(> .tools) .when {
       transition: none;
+    }
+  }
+  /* 호버가 없는 기기에서는 누르기 전에 보일 길이 없어 × 가 늘 보인다 — 시간은 `.xgap` 만큼 왼쪽으로 비킨다.
+     보이는 크기는 윗줄에 맞추고 누르는 넓이만 키운다 */
+  @media (hover: none) {
+    .xgap {
+      display: block;
+      flex: none;
+      width: 28px;
+    }
+    .tools > .side {
+      width: 28px;
+      height: 28px;
+    }
+    .tools > .side::before,
+    button.cnt::before {
+      position: absolute;
+      inset: -8px -4px;
+      content: "";
     }
   }
 

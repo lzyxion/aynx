@@ -84,6 +84,8 @@ const heads = async () => JSON.parse(await ev(`JSON.stringify([...document.query
   return {
     active: h.classList.contains('active'),
     btns: [...h.querySelectorAll('.head-btn')].map((b) => [+cs(b).opacity, cs(b).pointerEvents]),
+    // 숨은 버튼도 자리를 쥔다 — 왼쪽 끝 · 폭
+    btnBox: [...h.querySelectorAll('.head-btn')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }),
     name: +cs(h.querySelector('.pane-name')).opacity, code: !!h.querySelector('.tile-code'),
     // 로컬 터미널의 이름 카드 설명 줄(이름 · p3 + 카드 줄들) — 코드는 여기서만 읽힌다
     desc: (() => { const id = h.querySelector('.pane-name').getAttribute('aria-describedby'); return id ? document.getElementById(id)?.textContent ?? null : null; })(),
@@ -109,6 +111,8 @@ check(hs.every((h) => h.name === 1), "이름은 늘 보인다");
 check(hs.every((h) => !h.code), "타일 코드 칩은 머리줄에 없다 (2026-10-18 걷음)");
 check(hs.every((h) => typeof h.desc === "string" && h.desc.startsWith(`${h.nameText} · p`) && /^p\d+$/.test(h.desc.slice(h.nameText.length + 3).split(/\s/)[0])), `이름 카드 설명이 '이름 · pN' 으로 시작 (${hs.map((h) => h.desc?.slice(0, 40)).join(" / ")})`);
 const restW = hs[idle].nameW;
+const restBox = JSON.stringify(hs[idle].btnBox);
+check(hs[idle].btnBox.every(([, w]) => w === 24), `숨은 버튼도 자리(24px)를 쥔다 (${restBox})`);
 console.log("capture:", await shot("reveal-rest.png"));
 
 // 진짜 포인터로 포커스 아닌 타일의 **본문** 위에
@@ -117,6 +121,7 @@ hs = await heads();
 check(shown(hs[idle]), "포인터가 타일 위에 오면 드러난다");
 check(!hs[idle].code, "포인터가 타일 위에 와도 타일 코드 칩은 서지 않는다");
 check(hs[idle].nameW === restW, `드러나도 이름 폭이 그대로 (${restW} → ${hs[idle].nameW})`);
+check(JSON.stringify(hs[idle].btnBox) === restBox, `드러나도 버튼 자리가 그대로 — 옆에서 밀려 나오지 않는다 (${restBox} → ${JSON.stringify(hs[idle].btnBox)})`);
 console.log("capture:", await shot("reveal-hover.png"));
 
 // 떠나면 다시 숨는다

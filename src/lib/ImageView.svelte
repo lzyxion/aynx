@@ -1079,7 +1079,6 @@
     min-width: 0;
     padding: 0 0 0 4px;
     border-bottom: none;
-    --head-act-gap: 4px;
   }
 
   .grow {

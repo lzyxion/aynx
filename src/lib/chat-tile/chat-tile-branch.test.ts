@@ -30,9 +30,17 @@ describe("branchOfTurn ([여기서 분기] 단추)", () => {
     expect(branchOfTurn({ opener: null, next: item("user", "b", A2) }, ctx), "앞 대화에서 이어진 답").toBeNull();
   });
 
-  it("agy · 원격 · 대화 id 를 모를 때는 숨긴다", () => {
+  it("agy 는 끝 답에서만 · 기준점 없이(자를 자리가 없다)", () => {
+    const agy = { ...ctx, cli: "agy" as const };
+    expect(branchOfTurn({ opener: item("user", "a", A1), next: null }, agy)).toEqual({ at: null });
+    expect(branchOfTurn({ opener: null, next: null }, agy)).toEqual({ at: null });
+    expect(branchOfTurn({ opener: item("user", "a", A1), next: item("user", "b", A2) }, agy), "가운데 답").toBeNull();
+    expect(branchOfTurn({ opener: item("user", "a", A1), next: null }, { ...agy, remote: true })).toBeNull();
+    expect(branchOfTurn({ opener: item("user", "a", A1), next: null }, { ...agy, conv: null })).toBeNull();
+  });
+
+  it("원격 · 대화 id 를 모를 때는 숨긴다", () => {
     const turn = { opener: item("user", "a", A1), next: null };
-    expect(branchOfTurn(turn, { ...ctx, cli: "agy" })).toBeNull();
     expect(branchOfTurn(turn, { ...ctx, remote: true })).toBeNull();
     expect(branchOfTurn(turn, { ...ctx, conv: null })).toBeNull();
     expect(branchOfTurn(turn, { ...ctx, cli: "codex" })).toEqual({ at: A1 });

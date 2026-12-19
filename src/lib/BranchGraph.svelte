@@ -647,8 +647,6 @@
     flex-wrap: nowrap;
     padding: 0 0 0 4px;
     border-bottom: none;
-    /* 줄의 gap 과 같은 값 — 포커스 밖에서 접히는 단추(`data-head-act`)의 앞 간격을 지운다(`pane/pane-tools.svelte.ts`) */
-    --head-act-gap: 8px;
   }
 
   .ro {

@@ -427,6 +427,11 @@ pub(crate) fn codex_events(v: &Value) -> Vec<Ev> {
     }
 }
 
+/// 기록 한 줄의 시각 — Claude · Codex 는 `timestamp`, Antigravity 는 `created_at`(그 step 을 시작한 때 · 초 단위).
+pub(crate) fn line_ms(v: &Value) -> Option<i64> {
+    ms_of(&v["timestamp"]).or_else(|| ms_of(&v["created_at"]))
+}
+
 /// Antigravity `transcript_full.jsonl` 한 줄(`step_index` 하나). 사람 말은 `<USER_REQUEST>` 안만 · 생각 · 시스템 줄은 싣지 않는다.
 /// 도구 결과(`GENERIC`)는 호출 **다음** step 이라 호출 id 를 `agy-<step>-<n>` 으로 지어 짝짓는다 — 한 step 에 호출이 여럿이면 첫 호출만 짝이 맞는다
 /// (그런 실측 자료가 없다 · 짝 없는 결과는 이름 없는 도구 줄로 보인다). 중지된 턴의 반쯤 쓴 답은 기록에 없다.
@@ -1263,7 +1268,7 @@ fn read_page_in<R: Read + Seek>(
             Vec::new()
         };
         lines.push(LineOut {
-            at: ms_of(&v["timestamp"]),
+            at: line_ms(&v),
             evs,
             pics,
         });

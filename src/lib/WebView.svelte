@@ -2110,7 +2110,6 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    --head-act-gap: 4px;
     flex: 0 0 auto;
     box-sizing: border-box;
     height: var(--web-bar-h, 35px);
@@ -2174,7 +2173,6 @@
     background: var(--surface-field);
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
-    --head-act-gap: 0px;
   }
 
   .addr:not(.editing):hover {

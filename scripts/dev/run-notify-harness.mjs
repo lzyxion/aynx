@@ -387,8 +387,9 @@ await sleep(400);
 // 2026-10-18 통합 독 — 알림 상자는 독의 알림 칸이다(상태바 독 입구는 걷혔다 — 모듈로 알림 칸을 연다 · 줄의 표식은 그대로)
 await ev(`(async()=>{const e=performance.getEntriesByType('resource').map(r=>r.name).find(u=>u.includes('app/dock.svelte'));(await import(e)).openDock('alerts');})()`);
 await sleep(700);
-// 2026-11-02 묶음 — 같은 대상 이름 집합에 돈 실행은 카드 한 장(가장 최근 줄 + 개수)으로 접힌다(`dock-alert-groups.ts` 의
-// `operationAlertGroup`). 카드 머리 줄의 둘째 줄은 출처(`작업안 · web-01 외 2`)로 시작하고, 펼친 나머지 줄은 예전 낱줄 그대로다.
+// 2026-11-02 묶음 — 같은 대상 이름 집합에 돈 실행은 카드 한 장(가장 최근 줄 + 개수 알약)으로 접힌다(`dock-alert-groups.ts` 의
+// `operationAlertGroup`). 2026-12-19 — 머리 줄은 윗줄 출처(`작업안 · web-01 외 2`) · 글 · 셋째 줄(대상별 결과 · 결과 보기 →)이고,
+// 시간은 윗줄 오른쪽(`.when`)에 따로 선다. 펼친 줄에는 출처 줄이 없다.
 // 모든 줄을 보려고 카드를 다 펼친다.
 check("⑪ 같은 대상(web-01 하나 · web-01..03 · S5)의 실행은 카드로 접힌다 — 머리는 가장 최근 줄",
   JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-notify-group-count]')].map((c) => c.closest('.row').querySelector('[data-notify-run]')?.getAttribute('data-notify-run')).sort())`)),
@@ -397,22 +398,24 @@ await ev(`(() => { for (const b of document.querySelectorAll('[data-notify-expan
 await sleep(700);
 const rows = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-notify-run]')].map((b) => ({
   id: b.getAttribute('data-notify-run'),
+  src: b.querySelector('.src')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
   name: b.querySelector('.name').textContent.replace(/\\s+/g, ' ').trim(),
-  detail: b.querySelector('.detail').textContent.replace(/\\s+/g, ' ').replace(/ · (방금|\\d+분 전).*?(?= · |$)/, ' · <when>').trim(),
+  detail: b.querySelector('.detail')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
   // Svelte 의 범위 클래스(\`svelte-…\` · \`s-…\`)는 떼고 본다
   result: b.querySelector('.result').className.replace(/\\b(?:svelte|s)-[A-Za-z0-9_-]{6,}/g, '').trim(),
   mark: b.querySelector('.mark').className.replace(/\\b(?:svelte|s)-[A-Za-z0-9_-]{6,}/g, '').trim(),
 })))`));
 console.log("CENTER", JSON.stringify(rows, null, 1));
 const byId = (id) => rows.find((r) => r.id === id) ?? null;
-check("⑪ 일부 실패 카드 머리 — 머리 — 결과 / 출처 · 실패 이름 · 결과 보기 →", byId("op-st2") && [byId("op-st2").name, byId("op-st2").detail, byId("op-st2").result, byId("op-st2").mark],
-  ["nginx 설정 재적용 — 일부 실패 2/3", "작업안 · web-01 외 2 · 실패: web-02 · <when> · 결과 보기 →", "result bad", "mark run error"]);
-check("⑪ 자동 성공 카드 머리 — 칩 · 결과 보기 없음", byId("op-st3") && [byId("op-st3").name, byId("op-st3").detail, byId("op-st3").mark],
-  ["로그 정리자동 승인 — 성공 5/5", "작업안 · db-01 외 4 · <when>", "mark run success"]);
-check("⑪ 낱줄(대상이 겹치지 않는 실행)은 예전 모양 — 작업안 실행 · …", byId("op-p") && [byId("op-p").name, byId("op-p").detail],
-  ["패키지 목록 갱신 — 일부 실패 5/8", "작업안 실행 · 실패: web-02, db-01 외 1 · <when> · 결과 보기 →"]);
-check("⑪ 검증 멈춤 줄 — 같은 문구", byId("op-val") && [byId("op-val").name, byId("op-val").detail],
-  ["nginx 설정 재적용 — canary 검증 실패로 멈춤", "작업안 실행 · web-01 · 나머지 2곳은 실행 안 함 · <when> · 결과 보기 →"]);
+check("⑪ 일부 실패 카드 머리 — 출처 / 머리 — 결과 / 실패 이름 · 결과 보기 →", byId("op-st2") && [byId("op-st2").src, byId("op-st2").name, byId("op-st2").detail, byId("op-st2").result, byId("op-st2").mark],
+  ["작업안 · web-01 외 2", "nginx 설정 재적용 — 일부 실패 2/3", "실패: web-02 · 결과 보기 →", "result bad", "mark run error"]);
+check("⑪ 자동 성공 카드 머리 — 칩 · 셋째 줄 없음", byId("op-st3") && [byId("op-st3").src, byId("op-st3").name, byId("op-st3").detail, byId("op-st3").mark],
+  ["작업안 · db-01 외 4", "로그 정리자동 승인 — 성공 5/5", null, "mark run success"]);
+check("⑪ 낱줄(대상이 겹치지 않는 실행)도 윗줄은 묶음 이름", byId("op-p") && [byId("op-p").src, byId("op-p").name, byId("op-p").detail],
+  ["작업안 · cache-01 외 7", "패키지 목록 갱신 — 일부 실패 5/8", "실패: web-02, db-01 외 1 · 결과 보기 →"]);
+check("⑪ 펼친 줄(검증 멈춤) — 출처 줄 없이 글 · 셋째 줄", byId("op-val") && [byId("op-val").src, byId("op-val").name, byId("op-val").detail],
+  [null, "nginx 설정 재적용 — canary 검증 실패로 멈춤", "web-01 · 나머지 2곳은 실행 안 함 · 결과 보기 →"]);
+check("⑪ 줄마다 시간이 윗줄 오른쪽에 선다", await ev(`[...document.querySelectorAll('[data-notify-run]')].every((b) => /^(방금|\\d+분 전)$/.test(b.querySelector('.top > .when')?.textContent.trim() ?? ''))`), true);
 check("⑪ 성공까지 전부 기록 (op-s · op-p · op-c · op-x1 · op-a · op-u · op-dup · op-dash · op-agents · op-st1..3)",
   ["op-s", "op-p", "op-c", "op-x1", "op-a", "op-u", "op-dup", "op-dash", "op-agents", "op-st1", "op-st2", "op-st3"].every((id) => byId(id)), true);
 await shot("run-notify-center.png");

@@ -199,8 +199,6 @@
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     cursor: text;
-    /* 바깥 줄(`.file-bar`)에서 물려받은 접힘 간격을 0 으로 되돌린다(`pane/pane-tools.svelte.ts`) */
-    --head-act-gap: 0px;
   }
 
   .loc.flat {

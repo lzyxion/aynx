@@ -331,8 +331,6 @@
     min-width: 0;
     padding: 0 0 0 4px;
     border-bottom: none;
-    /* 줄의 gap 과 같은 값 — `pane/pane-tools.svelte.ts` 가 접힌 단추의 앞 간격을 지운다 */
-    --head-act-gap: 4px;
     /* 담긴 상자는 내용 폭이 0 으로 잡혀 `PaneTools.keepBar` 가 좁을 때 이름을 먼저 줄이지 못한다 */
     container-type: normal;
   }
