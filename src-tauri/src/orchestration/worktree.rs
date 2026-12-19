@@ -7,7 +7,7 @@
 //! - **지우기는 보수적**: 곁 파일의 `run` 이 그 Run 인 worktree 만(사람 것 · 다른 Run 것은 `not-run-worktree` — 줄이 아예 없을 때만 사람 [정리]의
 //!   [`LedgerClaim`]) · 미커밋 변경이 있으면 거절 · 브랜치 삭제는 병합됐거나 고유 커밋이 없을 때만(아니면 아무것도 안 하고 `branch-has-unmerged`) ·
 //!   **지우기 전에 그 안의 정션 · 심볼릭 링크는 링크만 걷는다**([`unlink_links`] — 재귀 삭제가 정션 대상을 지우지 않게, 노트 저장소 사고와
-//!   같은 원리) · `--force` 없음. 사람의 [정리]만 [`BranchRule::Lenient`](브랜치를 못 지우면 worktree 만 지운다).
+//!   같은 원리) · **쓰는 중인 파일이 있으면 아무것도 건드리지 않는다**([`in_use_inside`]) · `--force` 없음. 사람의 [정리]만 [`BranchRule::Lenient`](브랜치를 못 지우면 worktree 만 지운다).
 //! - 곁 파일의 쓰기는 `crate::worktree::modify_sidecar` 하나(프로세스 간 파일 잠금 — 쓰기 주인이 하나).
 
 use std::path::{Path, PathBuf};
@@ -381,6 +381,58 @@ fn listed_locked(porcelain: &str, want: &str) -> bool {
     })
 }
 
+/// 폴더 안에 지금 지울 수 없는 것(다른 프로세스가 연 파일 · 작업 폴더로 쓰는 폴더 · 도는 실행 파일)이 있나 — 링크는 따라가지 않는다.
+/// `git worktree remove` 는 폴더를 못 지워도 **등록은 지우고** 실패해 다시 지울 길이 사라진다 — 그래서 부르기 전에 본다.
+pub(crate) fn in_use_inside(root: &Path) -> bool {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if held_open(&dir, true) {
+            return true;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => stack.push(entry.path()),
+                Ok(t) if t.is_file() && held_open(&entry.path(), false) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// 열어 보기만 한다(내용 · 시각은 그대로) — **OS 를 타는 곳은 이 함수 하나**. 공유 위반만 "쓰는 중" 이다(권한 오류는 git 이 말하게 둔다).
+#[cfg(windows)]
+fn held_open(path: &Path, dir: bool) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    const FILE_WRITE_DATA: u32 = 0x0002;
+    const SHARE_ALL: u32 = 0x7;
+    const BACKUP_SEMANTICS_OPEN_REPARSE_POINT: u32 = 0x0200_0000 | 0x0020_0000;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let refused = |access: u32| {
+        std::fs::OpenOptions::new()
+            .access_mode(access)
+            .share_mode(SHARE_ALL)
+            .custom_flags(BACKUP_SEMANTICS_OPEN_REPARSE_POINT)
+            .open(path)
+            .is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+    };
+    // 도는 실행 파일은 DELETE 로는 열리고 지울 때에야 거절된다 — 쓰기로 열어야 드러난다.
+    let image = !dir
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| ["exe", "dll", "node", "pyd"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    refused(DELETE) || (image && refused(FILE_WRITE_DATA))
+}
+
+/// 유닉스 — 열려 있어도 지울 수 있다.
+#[cfg(not(windows))]
+fn held_open(_path: &Path, _dir: bool) -> bool {
+    false
+}
+
 /// 링크가 디렉터리 링크(정션 포함)인가 — **OS 를 타는 곳은 이 함수 하나**.
 #[cfg(windows)]
 fn link_is_dir(meta: &std::fs::Metadata) -> bool {
@@ -540,6 +592,9 @@ pub(crate) fn remove_with(
     if listed_locked(&listing.stdout, &want) {
         return Err(failed("the worktree is locked (git worktree unlock first)"));
     }
+    if in_use_inside(Path::new(path)) {
+        return Err(failed("a program is still using a file in the worktree"));
+    }
     let keep = tracked_links(Path::new(path))?;
     // 추적되는 링크는 걷지 않는다 — 먼저 걷으면 git 이 "삭제됨" 변경으로 보고 거절한다.
     let unlinked = unlink_links(Path::new(path), &keep).map_err(failed)?;
@@ -550,7 +605,9 @@ pub(crate) fn remove_with(
             return Err(e);
         }
     };
-    if !r.ok {
+    // 확인과 지우기 사이에 잠겨 등록만 지워졌다 — 되돌릴 수 없으니 방금 깨끗하다고 본 폴더를 마저 지운다.
+    let finished = !r.ok && !still_listed(repo, &want) && super::verify::remove_no_follow(Path::new(path)).is_ok();
+    if !r.ok && !finished {
         // `--force` 로 덮지 않는다.
         let left = relink(&unlinked);
         let mut msg = wt::first_line(&wt::git_failure(&r));
@@ -594,6 +651,14 @@ pub(crate) fn remove_with(
         branch_kept,
         unlinked,
     })
+}
+
+/// 읽지 못하면 남아 있는 것으로 본다(지우지 않는 쪽).
+fn still_listed(repo: &Path, want: &str) -> bool {
+    match git(repo, &["worktree", "list", "--porcelain"]) {
+        Ok(l) if l.ok => wt::parse_porcelain(&l.stdout).iter().any(|w| wt::comparable(&wt::path_key(&w.path)) == want),
+        _ => true,
+    }
 }
 
 /// 체크아웃되지 않은 브랜치를 지울 근거 — main 에 병합됐거나 고유 커밋이 없거나, `preserved`(보존 ref 가 지키는 통합된 보고 커밋)가 끝이다.

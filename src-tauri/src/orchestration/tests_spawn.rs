@@ -863,6 +863,70 @@ fn make_dir_link(link: &Path, target: &Path) {
     std::os::unix::fs::symlink(target, link).unwrap();
 }
 
+/// 다른 프로세스가 연 파일 · 작업 폴더로 쓰는 폴더 · 도는 실행 파일을 지우기 전에 알아본다. 지울 수 있게 연 손잡이와 정션 대상은 아니다.
+#[cfg(windows)]
+#[test]
+fn in_use_inside_sees_what_blocks_a_removal() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = scratch("in-use");
+    let wt = root.join("wt");
+    let sub = wt.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let file = sub.join("a.txt");
+    std::fs::write(&file, "a").unwrap();
+    let before = std::fs::metadata(&file).unwrap().modified().unwrap();
+    assert!(!owt::in_use_inside(&wt));
+    {
+        let _held = std::fs::OpenOptions::new().read(true).share_mode(0x3).open(&file).unwrap();
+        assert!(owt::in_use_inside(&wt), "지우기를 나누지 않은 손잡이");
+    }
+    {
+        let _held = std::fs::OpenOptions::new().read(true).share_mode(0x7).open(&file).unwrap();
+        assert!(!owt::in_use_inside(&wt), "지울 수 있게 연 손잡이는 막지 않는다");
+    }
+    // 정션 너머는 이 폴더가 아니다
+    let outside = root.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("b.txt"), "b").unwrap();
+    make_dir_link(&wt.join("link"), &outside);
+    {
+        let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(outside.join("b.txt")).unwrap();
+        assert!(!owt::in_use_inside(&wt), "링크는 따라가지 않는다");
+    }
+    let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    let ping = |exe: &Path, cwd: &Path| {
+        std::process::Command::new(exe)
+            .args(["-n", "60", "127.0.0.1"])
+            .current_dir(cwd)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    // 막 뜬 프로세스는 작업 폴더를 조금 뒤에 잡는다
+    let seen_soon = || {
+        (0..100).any(|_| {
+            owt::in_use_inside(&wt) || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                false
+            }
+        })
+    };
+    let mut child = ping(&system.join("PING.EXE"), &sub);
+    let seen = seen_soon();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(seen, "작업 폴더로 쓰는 폴더");
+    let exe = sub.join("run.exe");
+    std::fs::copy(system.join("PING.EXE"), &exe).unwrap();
+    let mut child = ping(&exe, &root);
+    let seen = seen_soon();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(seen, "도는 실행 파일");
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), before, "보기만 한다");
+    cleanup(&root);
+}
+
 #[test]
 fn worktree_remove_unlinks_junctions_first() {
     let root = scratch("junction");

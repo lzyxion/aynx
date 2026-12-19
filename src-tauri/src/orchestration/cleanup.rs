@@ -13,7 +13,7 @@
 //! ③ 그 자리를 쓰는 프로세스 0(`stop-unconfirmed` 가 있었으면 쓰는 중 · orphaned 는 지금 남은 프로세스로).
 //! ④ **쉬는 상태와 비교** — 무엇이든 예상 밖으로 남았으면 **지우지 않고 남긴다**(`Run.tempPending` · 알림 `cleanup-pending`).
 //! ⑤ 지울 때는 **안의 정션 · 심볼릭 링크를 링크만 먼저 걷고** `git worktree remove --force`. `git worktree remove` 는 정션을 따라가 대상 내용을
-//!   지운다(실제로 노트 저장소가 지워진 사고) — 이 순서를 바꾸지 않는다. 실패하면 걷은 링크를 되돌리고 남긴다.
+//!   지운다(실제로 노트 저장소가 지워진 사고) — 이 순서를 바꾸지 않는다. 쓰는 중인 파일이 있으면 손대지 않고 남긴다. 실패하면 걷은 링크를 되돌리고 남긴다.
 //!
 //! 불변식: 사람의 worktree · 다른 Run 의 자리 · Run 자리 밖은 건드리지 않는다. 경로는 감사 · 알림에 싣지 않는다(수만). 보존 ref(`done` ·
 //! `accepted` · `diverged`)와 통합 ref 는 **사람의 [정리] 에서만** 지운다(서버 시계로 지우지 않는다).
@@ -318,6 +318,9 @@ fn rest_mismatch(place: &Place, real: &Path, repo: &Path, keep: &[String]) -> Op
 fn remove_place(place: &Place, real: &Path, repo: &Path) -> Result<(), String> {
     match place.role {
         ROLE_VERIFY | ROLE_REVIEW if is_worktree_of(real, repo) => {
+            if super::worktree::in_use_inside(real) {
+                return Err("a program is still using a file in the folder".to_string());
+            }
             let unlinked = super::worktree::unlink_links(real, &[])?;
             let env = child_env(std::env::vars_os());
             let hooks = super::worktree::empty_hooks_dir();

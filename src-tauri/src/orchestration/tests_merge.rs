@@ -179,6 +179,42 @@ fn merge_cleanup_failure_keeps_the_merge() {
     assert_eq!(actions(&h, &run, "run_cleaned").len(), cleaned, "지울 것이 없으면 장부에 적지 않는다");
 }
 
+/// 체크아웃한 지 지난 파일이 잠기면 `git status` 는 깨끗하고 `git worktree remove` 는 등록만 지운 채 실패한다 — 등록이 사라지면 다시 시도해도
+/// 지울 수 없으니, 잠긴 동안은 등록 · 폴더를 그대로 두고 풀린 뒤의 차례가 지운다.
+#[test]
+fn locked_folder_stays_registered_until_the_next_sweep() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let _g = super::tests_stage4::serial();
+    let h = harness("merge-cleanup-locked-old");
+    let run = done_album(&h);
+    let wt = worker_wt(&h, &run);
+    let file = std::path::Path::new(&wt).join("a.txt");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(old).unwrap();
+    // 인덱스가 새 시각을 적게 한다 — 그래야 git 이 잠긴 파일을 다시 읽지 않는다
+    assert_eq!(git(std::path::Path::new(&wt), &["status", "--porcelain"]), "");
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+    assert_eq!(git(std::path::Path::new(&wt), &["status", "--porcelain"]), "", "잠겨 있어도 깨끗해 보인다");
+    let head = run_of(&h.o, &run).integration.unwrap().exported_head.unwrap();
+    let v = h.o.merge_album_with(&run, &head, "main", true).unwrap();
+    assert_eq!((v["cleanup"]["removed"].as_u64(), v["cleanup"]["kept"].as_u64()), (Some(0), Some(1)), "{v}");
+    h.o.cleanup_tick();
+    let listed = || git(&h.repo, &["worktree", "list", "--porcelain"]).contains("branch refs/heads/a");
+    assert!(listed(), "등록이 남아야 다시 지울 수 있다");
+    assert!(std::path::Path::new(&wt).join(".git").exists());
+    {
+        let mut g = h.o.lock();
+        let st = &mut g.runs.get_mut(&run).unwrap().settle;
+        assert_eq!(st.tries, 1, "다시 볼 차례가 남는다");
+        st.next_at = 0;
+    }
+    drop(held);
+    h.o.cleanup_tick();
+    assert!(!std::path::Path::new(&wt).exists(), "잠금이 풀린 뒤의 차례가 지운다");
+    assert!(!listed());
+    assert_eq!(rev(&h.repo, "refs/heads/a"), None, "트랙 브랜치도 지운다");
+}
+
 /// 자동 정리는 병합했거나 버린 앨범만 — 병합하지 않은 앨범 · 사람이 정리를 끄고 병합한 앨범은 서버가 시작할 때도 건드리지 않는다.
 #[test]
 fn settle_sweep_never_touches_unmerged_or_kept_albums() {
