@@ -346,6 +346,11 @@ export function chatTileSetEffort(chat: string, epoch: number, effort: string | 
   return invoke("chat_tile_set_effort", { chat, epoch, effort });
 }
 
+/** 자동 압축 기준(CLI 하나에 하나 · 서버가 `chat_tile_last` 에 적는다) — `pct` 5..=95 · null = Default. agy 는 `[unsupported]` */
+export function chatTileSetCompactAt(chat: string, epoch: number, pct: number | null): Promise<boolean> {
+  return invoke("chat_tile_set_compact_at", { chat, epoch, pct });
+}
+
 /** 사람의 그 자리 결정 — 기다리는 요청이 아니면 `[unknown-request]` · `answers` = 질문 글 → 사람이 고르거나 친 답 */
 export function chatTileDecide(
   chat: string,

@@ -12,6 +12,8 @@ import {
   chatPermView,
   chatTileErrorText,
   chatTileNoticeText, compactAmountText,
+  compactAtTipText,
+  compactAtValueText,
   taskTurnText,
   taskOutputNote,
   mcpArgsText,
@@ -125,6 +127,20 @@ describe("chatTileNoticeText", () => {
     expect(chatTileNoticeText("compact-failed", "Not enough messages to compact.")).toBe(
       ko("pane.chatTile.compact.failed", { detail: "Not enough messages to compact." }),
     );
+  });
+});
+
+describe("자동 압축 기준 글", () => {
+  it("값 · 말풍선 — 모델 창을 모르면 토큰 수를 뺀다 · Default 는 낱말 하나", () => {
+    expect(compactAtValueText(55, 1_000_000)).toBe("55% · 550k");
+    expect(compactAtValueText(55, null)).toBe("55%");
+    expect(compactAtValueText(null, 1_000_000)).toBe("Default");
+    expect(compactAtTipText(55, 1_000_000)).toBe("55% · 550k에서 자동 압축");
+    expect(compactAtTipText(30, 258_400)).toBe("30% · 77.5k에서 자동 압축");
+    expect(compactAtTipText(55, null)).toBe("55%에서 자동 압축");
+    expect(compactAtTipText(null, null)).toBe("Default");
+    expect(translate("en", "pane.chatTile.ctx.autoAt.tip", { pct: 55, tokens: "550k" })).toBe("Auto-compact at 55% · 550k");
+    expect(translate("en", "pane.chatTile.ctx.autoAt.default")).toBe("Default");
   });
 });
 
@@ -565,6 +581,7 @@ describe("검토 · 목표 · 속도 · MCP 상태 문구", () => {
       ["bad-budget", "pane.chatTile.goal.err.budget"],
       ["no-goal", "pane.chatTile.goal.err.none"],
       ["bad-tier", "pane.chatTile.tier.err"],
+      ["bad-compact-at", "pane.chatTile.ctx.autoAt.failed"],
       ["mcp-status-busy", "pane.chatTile.mcp.busy"],
       ["turn-running", "pane.chatTile.err.turnRunning"],
       ["not-started", "pane.chatTile.err.notStarted"],

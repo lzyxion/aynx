@@ -279,7 +279,9 @@ fn remote_chat_token_revoked_on_detach() {
     let renew = &main[at..at + main[at..].find("\n}").unwrap()];
     assert!(renew.contains("|| !quiet(&st)"), "턴 중에는 다시 띄우지 않는다");
     assert_eq!(main.matches("renew(chat, st)").count(), 1, "부르는 곳은 보내기 몸 하나");
-    assert!(main[main.find("fn send_text<'a>(").unwrap()..].contains("let st = renew(chat, st)?;\n    let mut st = start_ready(chat, st)?;"));
+    assert!(main[main.find("fn send_text<'a>(").unwrap()..].contains(
+        "let st = renew(chat, st)?;\n    let pct = last::compact_at(st.cli);\n    let (st, _) = retune_compact(chat, st, pct)?;\n    let mut st = start_ready(chat, st)?;"
+    ));
 }
 
 /// 사람 글마다 턴 앞쪽을 내고 `go` 를 기다렸다가(지우고) 나머지를 낸다.
@@ -867,6 +869,7 @@ fn remote_chat_rejoin_ids_and_answered_lines() {
         external: &[],
         perm_mode: None,
         fork_through: None,
+        auto_compact_tokens: None,
     };
     let id_of = |line: &str| serde_json::from_str::<Value>(line).unwrap()["id"].as_u64().unwrap();
     let mut first = codex::Codex::tile(&o);

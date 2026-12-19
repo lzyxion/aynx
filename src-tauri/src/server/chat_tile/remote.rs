@@ -1174,6 +1174,8 @@ pub(super) fn readopt(chat: &Arc<ChatTile>, row: Row) {
         };
         chat_proc::rejoin_remote(chat, &mut st, proc, l);
         super::fresh_proc(&mut st);
+        // 앞 주인이 실은 자동 압축 기준은 모른다 — 다음 사람 보내기가 다시 맞춘다
+        st.compact_applied = None;
         if let Some(s) = st.remote.as_mut() {
             s.watch = Some(Watch::Replay);
             s.run = Some(row.run_id.clone());

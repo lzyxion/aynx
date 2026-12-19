@@ -14,7 +14,6 @@
     quitDialogOpen,
   } from "$lib/app/quit-dialog.svelte.js";
   import { isMainWindow } from "$lib/app/window.svelte.js";
-  import { detachedCount, refreshDetached } from "$lib/app/detached.svelte.js";
   import { runAction } from "$lib/app/keys.svelte.js";
   import { openDock } from "$lib/app/dock.svelte.js";
   import { runAfterClose } from "$lib/browser/menu-runner";
@@ -22,8 +21,6 @@
   let modalEl = $state<HTMLElement | null>(null);
   /** 처음 고른 판 — 트레이를 못 쓰면 첫 판 */
   let trayTile = $state<HTMLButtonElement | null>(null);
-  /** 세션 서버 전체의 세션 수(이 창만이 아니다) */
-  let sessions = $state<number | null>(null);
   /** 프런트는 OS 를 모른다 — 트레이 유무는 백엔드에 묻는다 */
   let traySupported = $state(false);
   void invoke<{ supported: boolean }>("tray_status")
@@ -35,11 +32,6 @@
   $effect(() => {
     if (!quitDialogOpen()) return;
     untrack(() => {
-      sessions = null;
-      void invoke<{ connected: boolean; sessions: number | null }>("session_server_status")
-        .then((s) => (sessions = s.connected ? s.sessions : null))
-        .catch(() => {});
-      void refreshDetached();
       (trayTile ?? modalEl?.querySelector<HTMLButtonElement>("button.tile"))?.focus();
     });
   });
@@ -56,6 +48,9 @@
   /** 화살표 넷은 판이 삼킨다 — 전역 `Alt+화살표` · 뒤의 터미널로 새지 않게 */
   const MOVE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
 
+  /** 판 격자의 열 수 — CSS `.tiles` 와 같은 값 */
+  const COLS = 2;
+
   /** 고른 판 = 포커스된 판(로빙 포커스) — 키 · 호버가 같은 자리를 옮겨 강조가 둘 서지 않는다 */
   function moveSelection(key: string): void {
     if (!modalEl) return;
@@ -64,11 +59,13 @@
     const at = tiles.indexOf(document.activeElement as HTMLButtonElement);
     const last = tiles.length - 1;
     let next: number;
-    if (key === "Home") next = 0;
+    if (key === "Home" || at === -1) next = 0;
     else if (key === "End") next = last;
-    else if (key === "ArrowLeft") next = at <= 0 ? last : at - 1;
-    else if (key === "ArrowRight") next = at === -1 || at === last ? 0 : at + 1;
-    else return; // 위 · 아래는 삼키기만 한다
+    else if (key === "ArrowLeft") next = at === 0 ? last : at - 1;
+    else if (key === "ArrowRight") next = at === last ? 0 : at + 1;
+    else if (key === "ArrowUp") next = at < COLS ? at : at - COLS;
+    // 아래 줄이 홀로 선 판 하나면 그 판으로 간다
+    else next = Math.floor(at / COLS) === Math.floor(last / COLS) ? at : Math.min(at + COLS, last);
     tiles[next].focus();
   }
 
@@ -107,7 +104,7 @@
       onkeydown={onKeydown}
     >
       <!-- 말풍선은 손을 얹었을 때만 — 화살표로 고를 때마다 따라다니지 않게(사용자 결정) -->
-      <div class="tiles" data-tip-hover-only style:--tiles={3 + (traySupported ? 1 : 0) + (isMainWindow ? 0 : 1)}>
+      <div class="tiles" data-tip-hover-only>
         {#if !isMainWindow}
           <button type="button" class="tile" title={t("app.quit.window")} aria-label={t("app.quit.window")} data-quit="window" onclick={closeThisWindow} onpointerenter={hoverSelect}>
             <span class="badge" aria-hidden="true"><UiIcon name="close" size={20} /></span>
@@ -128,19 +125,6 @@
           <span class="badge" aria-hidden="true"><UiIcon name="power" size={20} /></span>
         </button>
       </div>
-
-      {#if sessions !== null || detachedCount() > 0}
-        <div class="facts" data-quit-facts>
-          {#if sessions !== null}
-            <span class="fact open"><span class="dot" aria-hidden="true"></span>{t("app.quit.sessions", { n: sessions })}</span>
-          {/if}
-          {#if detachedCount() > 0}
-            <span class="fact detached"
-              ><span class="dot" aria-hidden="true"></span>{t("app.quit.detached", { n: detachedCount() })}</span
-            >
-          {/if}
-        </div>
-      {/if}
     </div>
   </div>
 {/if}
@@ -162,9 +146,6 @@
     width: fit-content;
     max-width: 100%;
     padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
     color: var(--fg-1);
     background: var(--glass-raised, var(--surface-raised-solid));
     border: 1px solid transparent;
@@ -175,9 +156,15 @@
 
   .tiles {
     display: grid;
-    grid-template-columns: repeat(var(--tiles, 2), 72px);
+    grid-template-columns: repeat(2, 72px);
     justify-content: center;
     gap: 8px;
+  }
+
+  /* 판 수가 홀수면(트레이 없는 OS · 보조 창) 홀로 남은 마지막 판을 가운데에 둔다 */
+  .tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
   }
 
   /* 호버만의 모양은 두지 않는다 — 호버도 포커스를 옮기므로 강조가 둘 선다 */
@@ -224,33 +211,6 @@
     width: 40px;
     height: 40px;
     color: inherit;
-  }
-
-  .facts {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 14px;
-    font-size: var(--t-xs);
-    color: var(--fg-2);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .fact {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-  }
-
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--fg-3);
-  }
-
-  .fact.open .dot {
-    background: var(--ok);
   }
 
   @media (prefers-reduced-motion: reduce) {

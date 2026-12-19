@@ -26,6 +26,8 @@
    */
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import UiIcon from "$lib/UiIcon.svelte";
+  import ComposerCompactFlagView from "$lib/pane/ComposerCompactFlag.svelte";
+  import type { ComposerCompactFlag } from "$lib/pane/compact-flag";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
   import { toast } from "$lib/toast.svelte.js";
   import { composerEnter } from "$lib/pane/composer-keys";
@@ -65,6 +67,7 @@
     edge,
     gauge = null,
     marks = null,
+    compactFlag = null,
     inputEl = $bindable(null),
   }: {
     /** 참이면 보냈다(칸을 비운다) */
@@ -102,6 +105,8 @@
     gauge?: ComposerGauge | null;
     /** 칸 글을 조각으로 — `mark` 조각은 칸 뒤에 칩 배경을 깐다(사이드 채팅 방의 @멘션) */
     marks?: ((text: string) => readonly { text: string; mention: boolean }[]) | null;
+    /** 두 줄 상자 · 게이지가 있을 때만 — 주지 않으면 없다 */
+    compactFlag?: ComposerCompactFlag | null;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -281,6 +286,7 @@
       // 왼쪽 옆변에서 모서리 곡선을 타고 올라온다 — 시작 FADE px 는 투명에서 진해진다(선이 툭 끊겨 시작하지 않게)
       gauge: legend ? `M ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} L ${box.lx} ${y0}` : null,
       fade: { x1: x0, x2: x0 + r + FADE },
+      straight: legend ? { x1: x0 + r, x2: box.lx } : null,
       hole: legend ? { x: box.lx, w: box.lw } : null,
     };
   });
@@ -449,6 +455,18 @@
           <div class="in-field" bind:clientWidth={inFieldW} data-flip-in-field>{@render inField()}</div>
         {/if}
         {@render sendButton()}
+      {/if}
+      {#if shape?.gauge && shape.straight && compactFlag && wrapEl}
+        <ComposerCompactFlagView
+          flag={compactFlag}
+          path={shape.gauge}
+          w={shape.w}
+          h={shape.h}
+          startX={shape.straight.x1}
+          endX={shape.straight.x2}
+          wrap={wrapEl}
+          input={inputEl}
+        />
       {/if}
     </div>
 </div>

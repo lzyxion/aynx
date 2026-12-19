@@ -8,7 +8,7 @@
 //! 싣지 않은 서버 · 파일 읽기/검색 밖 비-MCP 도구 거절)뿐이고, 사람 글은 [`Adapter::encode_user`] · 결정은 [`Adapter::encode_decision`] 으로만 든다(채팅 타일 · 사이드 채팅은 더해
 //! 사람이 부른 압축 [`Adapter::encode_compact`] · MCP 상태 읽기 [`Adapter::encode_mcp_status`] · 모델 메뉴의 설정 읽기 [`Adapter::encode_cli_settings`] ·
 //! 속도 등급 [`Adapter::encode_set_tier`](stdin 없음), 채팅 타일은 또 사람의 칩
-//! [`Adapter::encode_set_perm_mode`] · [`Adapter::encode_set_collab_mode`] · 늘 허용 · 질문 답 [`Adapter::encode_tile_answer`] · 되감기 [`Adapter::encode_rewind`] ·
+//! [`Adapter::encode_set_perm_mode`] · [`Adapter::encode_set_collab_mode`] · 자동 압축 기준 [`Adapter::encode_set_compact_at`] · 늘 허용 · 질문 답 [`Adapter::encode_tile_answer`] · 되감기 [`Adapter::encode_rewind`] ·
 //! 검토 [`Adapter::encode_review`] · 목표 [`Adapter::encode_goal`] · 모델 되돌리기 [`Adapter::encode_model_default`] ·
 //! 백그라운드 작업 멈추기 [`Adapter::encode_stop_task`]).
 //! 맥락 사용량 · MCP 상태 · 목표 상태 · 작업 진행 · 백그라운드 목록은 CLI 가 알린 줄에서 받기만 한다.
@@ -156,6 +156,11 @@ pub(crate) trait Adapter: Send {
     }
     /// 채팅 타일 · 사이드 채팅 — 다음 턴부터의 속도 등급(Codex · `None` = CLI 기본). stdin 을 짓지 않는다. 그 모델의 목록 밖이면 `Err("bad-tier")`.
     fn encode_set_tier(&mut self, _tier: Option<&str>) -> Result<(), &'static str> {
+        Err("unsupported")
+    }
+    /// 채팅 타일만(Claude) — CLI 자신의 자동 압축 기준(모델 창의 `pct` % · `None` = CLI 기본)을 도는 CLI 에 싣는다. 턴 중에도 받는다.
+    /// Codex 는 도는 app-server 에서 바꿀 길이 없어 서버가 다시 띄운다(`Err("unsupported")`).
+    fn encode_set_compact_at(&mut self, _pct: Option<u8>) -> Result<Step, &'static str> {
         Err("unsupported")
     }
     /// 채팅 타일 · 사이드 채팅 — 사람이 연 MCP 상태 풍선의 읽기 한 번. 답은 `Ev::McpStatus{source:"list"}` 로.

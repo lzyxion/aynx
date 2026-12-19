@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 66, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 67, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,7 +227,15 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 66);
+    assert_eq!(frame::PROTOCOL_MAX, 67);
+    // 판 67(채팅 타일 자동 압축 기준 — 새 op `chat_tile_set_compact_at`(속도 등급과 같은 쓰기) · 마지막 고르기 줄의 `compactAt`) — MIN 은 그대로 ·
+    // 낮은 서버면 GUI 프록시가 `[server-outdated]` 로 답한다.
+    assert_eq!(frame::CHAT_TILE_COMPACT_AT_PROTOCOL, 67);
+    assert!(frame::check_grade("chat_tile_set_compact_at", Grade::Write).is_ok());
+    assert_eq!(frame::check_grade("chat_tile_set_compact_at", Grade::Approve).unwrap_err().code, code::APPROVE_REFUSED);
+    assert_eq!(frame::check_grade("chat_tile_set_compact_at", Grade::Read).unwrap_err().code, code::GRADE_MISMATCH);
+    assert_eq!(frame::required_grade("chat_tile_set_compact_at"), frame::required_grade("chat_tile_set_effort"));
+    assert!(super::chat_tile::is_op("chat_tile_set_compact_at"));
     // 판 66(채팅 타일 [여기서 분기] — 새 op 없음 · `chat_tile_open` 의 `mode.at` · 스냅숏 `forkAt`) — MIN 은 그대로 · 낮은 서버에는 GUI 프록시가
     // 기준점 있는 포크를 보내지 않는다(옛 서버는 `at` 을 버리고 끝까지 갈라 온다).
     assert_eq!(frame::CHAT_TILE_FORK_AT_PROTOCOL, 66);
@@ -2494,7 +2502,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 66);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 67);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

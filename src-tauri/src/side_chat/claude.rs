@@ -5,6 +5,7 @@
 //! - `--permission-prompt-tool stdio` 와 `--tools` 를 함께 써도 `can_use_tool` 이 그대로 온다(실측).
 //! - `system/init` 은 턴마다 온다 — 턴 시작 신호로 쓴다. 준비 = `initialize` 제어 요청의 답.
 //! - 대화 중 강도 = `apply_flag_settings{settings:{effortLevel}}`(메모리뿐 · 설정 파일을 쓰지 않는다) — 모르는 낱말도 성공으로 답하고 무시하니 [`effort_ok`] 로 거른다.
+//!   채팅 타일의 자동 압축 기준도 같은 요청의 `env` 다([`compact_env`] — 띄울 때는 `--settings` 글자 JSON).
 //! - 끊기 = 제어 요청 `interrupt` → `result{terminal_reason:"aborted_streaming"}`.
 //! - 대화형 도구가 `can_use_tool` 로 오면(막았어도) 곧바로 거절 + [`ASK_PLAINLY`]. 모르는 제어 요청은 오류로 답한다(영영 기다리지 않게).
 //! - 채팅 타일([`tile_argv`] · [`Claude::tile`])은 위 제한을 하나도 싣지 않는다 — 계획 · 질문은 카드로, 그 밖의 대화형 요청은 [`TILE_USE_TERMINAL`] 로 거절한다.
@@ -42,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde_json::{json, Map, Value};
 
 use super::event::{
-    cap, clip, commands_ev, effort_ok, mcp_row_name, mcp_summary, model_ok, one_line, push_mcp_row, rewind_error, rewind_ev, rewind_scope, semver3, slash_desc,
+    cap, clip, commands_ev, compact_at_ok, effort_ok, mcp_row_name, mcp_summary, model_ok, one_line, push_mcp_row, rewind_error, rewind_ev, rewind_scope, semver3, slash_desc,
     slash_name_ok, split_mcp_tool, str_of, task_id_ok, task_kind, task_label, task_text, tile_input, uuid_ok, word_ok, BgTask, Cli, CompactPhase, Decision, Dropped, Ev,
     McpRow, Mode, Outcome, PermKind, ResolvedBy, RewindMore, RewindPhase, SessionAllow, SlashCommand, Step, TaskNote, TaskView, TileAnswer, UserImage, ALIASES_MAX,
     BG_TASKS_MAX, COMMANDS_MAX, DETAIL_MAX, HINT_BYTES, REWIND_FILES_MAX, REWIND_PATH_BYTES,
@@ -199,6 +200,20 @@ pub(crate) struct TileOpts<'a> {
     pub checkpoints: bool,
     /// 서버가 지금 만든 앱 첨부 자리(`--add-dir`) — `None` 이면 싣지 않는다(첨부 읽기는 권한 카드).
     pub add_dir: Option<&'a str>,
+    /// 사람이 고른 자동 압축 기준(모델 창의 %) — `--settings` 의 `env` 로 싣는다([`compact_env`]). `None` = CLI 기본.
+    pub compact_at: Option<u8>,
+}
+
+const COMPACT_WINDOW_ENV: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+const COMPACT_PCT_ENV: &str = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE";
+
+/// 플래그 설정 층의 `env` — 창을 1M 으로 열면 CLI 가 모델의 진짜 창으로 줄이고 사용자 `/autocompact` 창을 덮는다. 백분율은 그 창에 건다(2.1.352 실측).
+/// `None` 은 두 값을 `null` 로 지워 CLI 기본으로 돌린다(대화 중 요청만 쓴다).
+pub(crate) fn compact_env(pct: Option<u8>) -> Value {
+    match pct {
+        Some(p) => json!({ COMPACT_WINDOW_ENV: "1M", COMPACT_PCT_ENV: p.to_string() }),
+        None => json!({ COMPACT_WINDOW_ENV: null, COMPACT_PCT_ENV: null }),
+    }
 }
 
 /// 채팅 타일이 대화형 도구 · 모르는 요청을 거절할 때 모델에게 가는 글(Codex 어댑터도 같은 글을 쓴다).
@@ -234,6 +249,9 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
     if o.perm_mode.is_some_and(|m| !TILE_MODES.contains(&m)) {
         return Err("bad-mode");
     }
+    if o.compact_at.is_some_and(|p| !compact_at_ok(p)) {
+        return Err("bad-compact-at");
+    }
     let mut a: Vec<String> = [
         o.exe,
         "-p",
@@ -264,6 +282,10 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
     }
     if let Some(d) = o.add_dir {
         a.extend(["--add-dir".into(), d.into()]);
+    }
+    // 글자 JSON 그대로 — 원격 중계도 인자마다 작은따옴표로 감싸고, 이 글자에는 작은따옴표가 없다
+    if o.compact_at.is_some() {
+        a.extend(["--settings".into(), json!({ "env": compact_env(o.compact_at) }).to_string()]);
     }
     match o.mode {
         Mode::Fresh => a.extend(["--session-id".into(), o.session_id.into()]),
@@ -609,6 +631,8 @@ enum Control {
     /// 채팅 타일 — 이 대화의 처음 모델로 되돌리기(이름으로 보낸다). 답이 오면 고르지 않은 상태로 돌아간다.
     SetModelDefault(String),
     SetEffort(Option<String>),
+    /// 채팅 타일 — 자동 압축 기준의 `env`. 성공 답에는 알릴 것이 없다.
+    CompactAt,
     SetMode(String),
     Interrupt,
     /// 몸은 `rewind_req` 가 쥔다.
@@ -1282,6 +1306,8 @@ impl Claude {
                 Step::ev(Ev::EffortChanged { effort })
             }
             Some(Control::SetEffort(_)) => Step::ev(Ev::Notice { code: "set-effort-failed", detail: err() }),
+            Some(Control::CompactAt) if ok => Step::default(),
+            Some(Control::CompactAt) => Step::ev(Ev::Notice { code: "set-compact-at-failed", detail: err() }),
             Some(Control::SetMode(sent)) if ok => {
                 let mode = str_of(&r["response"]["mode"]).unwrap_or(sent);
                 self.note_mode(Some(&mode));
@@ -1778,6 +1804,18 @@ impl Adapter for Claude {
         }
         let request = json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}});
         Ok(Step::line(self.control(Control::SetEffort(effort.map(str::to_string)), request)))
+    }
+
+    /// 강도와 같은 플래그 설정 층의 `env` 두 값(메모리뿐). `None` 은 `null` 로 지운다 — 띄울 때의 `--settings` 값도 함께 걷힌다.
+    fn encode_set_compact_at(&mut self, pct: Option<u8>) -> Result<Step, &'static str> {
+        if !self.tile {
+            return Err("unsupported");
+        }
+        if pct.is_some_and(|p| !compact_at_ok(p)) {
+            return Err("bad-compact-at");
+        }
+        let request = json!({"subtype": "apply_flag_settings", "settings": {"env": compact_env(pct)}});
+        Ok(Step::line(self.control(Control::CompactAt, request)))
     }
 
     fn encode_decision(&mut self, request_id: &str, decision: Decision, message: Option<&str>) -> Result<Step, &'static str> {

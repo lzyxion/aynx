@@ -194,6 +194,11 @@ impl Adapter for Rejoin {
         self.inner.encode_set_tier(tier)
     }
 
+    fn encode_set_compact_at(&mut self, pct: Option<u8>) -> Result<Step, &'static str> {
+        self.gate()?;
+        self.inner.encode_set_compact_at(pct)
+    }
+
     fn encode_mcp_status(&mut self) -> Result<Step, &'static str> {
         self.gate()?;
         self.inner.encode_mcp_status()

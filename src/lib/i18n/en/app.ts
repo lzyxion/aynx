@@ -311,10 +311,6 @@ export const app: Record<keyof typeof koApp, string> = {
   // The locked screen must not tell a passer-by that an empty Enter opens it (see `Veil.svelte`).
   "veil.gate.wrong": "That master password does not match.",
   "veil.gate.open": "Open",
-  "veil.sessions.running": "Running {n}",
-  "veil.sessions.waiting": "Waiting {n}",
-  "veil.sessions.fail": "Failed {n}",
-  "veil.sessions.none": "No open sessions",
 
   // ── Icon picker ───────────────────────────────────────────────────────────
   // Icon · color fields
@@ -432,8 +428,6 @@ export const app: Record<keyof typeof koApp, string> = {
   "quit.window": "Close window",
   "quit.tray": "Hide to tray",
   "quit.all": "End all",
-  "quit.sessions": "{n} open sessions",
-  "quit.detached": "{n} detached sessions",
   // ── In-app update ──
   "update.chip.available.tip": "Aynx {version} is available — click to see what's new",
   "update.chip.downloading.tip": "Downloading {version} · {received} / {total} MB",

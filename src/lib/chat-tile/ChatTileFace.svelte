@@ -155,6 +155,7 @@
     reviewChatTile,
     sendChatTile,
     setChatTileCollabMode,
+    setChatTileCompactAt,
     setChatTilePermMode,
     stopChatTileTask,
     readChatTileTaskOutput,
@@ -175,7 +176,8 @@
   import { loadCodexModels, type CodexModels } from "$lib/chat/codex-models";
   import { sideChatEffortChoices, sideChatModelChoices } from "$lib/chat/model-choices";
   import { EFFORTS, MODEL_SUGGESTIONS } from "$lib/orchestration/config";
-  import { cliListsFor } from "$lib/app/chat-tile-seen";
+  import { cliListsFor, lastCompactAt, watchChatTileLast } from "$lib/app/chat-tile-seen";
+  import { compactAtMin, type ComposerCompactFlag } from "$lib/pane/compact-flag";
   import { modelEffortLabel, modelLabel, orderModelsOf } from "$lib/model-order";
   import { aiDisplayName } from "$lib/pane-icons";
   import { runAfterClose, runOnMenu } from "$lib/browser/menu-runner";
@@ -188,7 +190,7 @@
   import { pathLinkOfAttrs } from "$lib/doc-links";
   import { hasReason, stripReason } from "$lib/error-reason";
   import { toast } from "$lib/toast.svelte.js";
-  import { chatTileErrorText, chatTileNoticeText, rewindActionKey, rewindTraceText, shortDetail, taskMetaText, taskTurnText } from "$lib/chat-tile/chat-tile-text";
+  import { chatTileErrorText, chatTileNoticeText, compactAtTipText, rewindActionKey, rewindTraceText, shortDetail, taskMetaText, taskTurnText } from "$lib/chat-tile/chat-tile-text";
   import CompactMark from "$lib/chat/CompactMark.svelte";
   import { compactAfterOf, shownCompactTraces } from "$lib/chat/compact-traces";
   import { chatTileDefaultLocked, chatTileModelChip, chatTileTitle, dropDefaultAlias, isPlanRow, listedTitleOf, withLocals, withPartials, withPlans, withToolIds, type ChatTilePageTitle } from "$lib/chat-tile/chat-tile-view";
@@ -1054,6 +1056,38 @@
   $effect(() => {
     if ((!ctxView && !outputSpeed) || !visible || live?.gone) ctxOpen = false;
   });
+
+  // ── 자동 압축 기준(CLI 하나에 하나 · 서버 `chat_tile_last`) — Claude · Codex 만 ──
+
+  const compactMin = $derived(compactAtMin(target.cli));
+  let lastRev = $state(0);
+  $effect(() => watchChatTileLast(() => lastRev++));
+  const savedCompactAt = $derived.by(() => {
+    void lastRev;
+    return lastCompactAt(target.cli);
+  });
+  /** 놓은 자리 — 사본이 따라오거나 실패하면 걷는다 */
+  let pendingCompactAt = $state<{ v: number | null } | null>(null);
+  const compactAtNow = $derived(pendingCompactAt ? pendingCompactAt.v : savedCompactAt);
+
+  async function commitCompactAt(v: number | null): Promise<void> {
+    const mine = { v };
+    pendingCompactAt = mine;
+    await setChatTileCompactAt(target, v);
+    if (pendingCompactAt === mine) pendingCompactAt = null;
+  }
+
+  const compactFlag = $derived<ComposerCompactFlag | null>(
+    compactMin === null
+      ? null
+      : {
+          at: compactAtNow,
+          min: compactMin,
+          used: ctxView?.pct ?? null,
+          tip: (v) => compactAtTipText(v, ctxView?.window ?? null),
+          oncommit: phone ? undefined : (v) => void commitCompactAt(v),
+        },
+  );
 
   function toggleCtx(el: HTMLElement): void {
     if (!ctxView && !outputSpeed) return;
@@ -1941,7 +1975,7 @@
         {/if}<span>{text}</span>
       </div>
     {/if}
-  {:else if e && e.kind === "exited" && e.reason !== "remote-cli-missing" && e.reason !== "mcp-renew" && e.reason !== "remote-observed"}
+  {:else if e && e.kind === "exited" && e.reason !== "remote-cli-missing" && e.reason !== "mcp-renew" && e.reason !== "compact-retune" && e.reason !== "remote-observed"}
     <!-- 원격에 CLI 가 없으면 보내기 거절 띠 한 줄로만 알린다 · 다시 띄우려고 끈 것 · 따라가기를 끝낸 것은 다음 보내기가 같은 대화를 잇는다 -->
     {#if e.reason === "remote-lost"}
       <div class="note err" data-chat-tile-exited={e.reason}>{t("pane.chatTile.exitedRemote")}</div>
@@ -2215,6 +2249,7 @@
     voice={phone}
     edge={ctxView || outputSpeed ? meterEdge : undefined}
     gauge={meterGauge(ctxView, outputSpeed)}
+    {compactFlag}
     bind:inputEl
   />
   <input bind:this={pickEl} class="pick-input" type="file" multiple tabindex="-1" aria-hidden="true" data-chat-tile-pick onchange={onPicked} />
@@ -2266,6 +2301,8 @@
       anchor={ctxBtn}
       touch={phone}
       mcp={target.cli === "agy" ? null : mcpSum}
+      autoAt={compactFlag ? { at: compactFlag.at, min: compactFlag.min, window: ctxView?.window ?? null } : null}
+      onautoat={(v) => void commitCompactAt(v)}
       oncompact={compactFromPopover}
       onmcp={mcpFromContext}
       onclose={closeCtx}

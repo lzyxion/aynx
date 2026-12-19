@@ -105,6 +105,8 @@ pub(crate) struct TileOpts<'a> {
     pub perm_mode: Option<&'a str>,
     /// Fork 만 — 원본의 이 턴까지 이어받는다(`thread/fork` 의 `lastTurnId` · 그 턴 포함).
     pub fork_through: Option<&'a str>,
+    /// 자동 압축 토큰 수(`-c model_auto_compact_token_limit`) — 도는 app-server 에서는 바꿀 수 없어 띄울 때만 싣는다. `None` = 사용자 config 그대로.
+    pub auto_compact_tokens: Option<u64>,
 }
 
 /// 채팅 타일 권한 칩이 낼 수 있는 값 — 늘 넷 다 고를 수 있다. `plan` 은 권한이 아니다([`COLLAB_MODES`]).
@@ -333,6 +335,9 @@ pub(crate) fn tile_argv(o: &TileOpts<'_>) -> Result<Vec<String>, &'static str> {
         for v in crate::agent_mcp::codex_overrides(x) {
             a.extend(["-c".into(), v]);
         }
+    }
+    if let Some(n) = o.auto_compact_tokens {
+        a.extend(["-c".into(), format!("model_auto_compact_token_limit={n}")]);
     }
     Ok(a)
 }

@@ -169,6 +169,8 @@ export type ErrorReason =
   | "bad-budget"
   | "no-goal"
   | "bad-tier"
+  /** 자동 압축 기준이 5..=95 밖 · 그 CLI 의 하한 밑 */
+  | "bad-compact-at"
   | "mcp-status-busy"
   /** 채팅 타일 백그라운드 작업 [중지] · 출력 읽기 — 지금 목록에 없다 */
   | "no-such-task"
@@ -360,6 +362,7 @@ export const REASONS: readonly ErrorReason[] = [
   "bad-budget",
   "no-goal",
   "bad-tier",
+  "bad-compact-at",
   "mcp-status-busy",
   "no-such-task",
   "no-output",

@@ -315,6 +315,17 @@ describe("seen — 타일이 기억한 CLI 기본(표시 전용)", () => {
     expect([lastModeOk("claude", "auto"), lastModeOk("codex", "fullAccess"), lastModeOk("codex", "plan"), lastModeOk("codex", "autoReview")]).toEqual([true, true, false, true]);
   });
 
+  it("parseChatTileLast — 자동 압축 기준은 5..=95 정수만 · 틀리면 칸만 버리고 줄은 남긴다", () => {
+    expect(parseChatTileLast({ codex: { model: "", effort: "", compactAt: 55 } })).toEqual({ codex: { model: "", effort: "", compactAt: 55 } });
+    expect(parseChatTileLast({ claude: { model: "", effort: "", compactAt: 5 }, codex: { model: "", effort: "", compactAt: 95 } })).toEqual({
+      claude: { model: "", effort: "", compactAt: 5 },
+      codex: { model: "", effort: "", compactAt: 95 },
+    });
+    for (const bad of [4, 96, 55.5, "55", null, -1, Number.NaN]) {
+      expect(parseChatTileLast({ claude: { model: "", effort: "", compactAt: bad } })).toEqual({ claude: { model: "", effort: "" } });
+    }
+  });
+
   it("Antigravity 행 — 기억(`chat_tile_last` · CLI 별 기본)에 산다 · 계획은 기억하지 않는다", () => {
     expect(parseChatTileLast({ agy: { model: "gemini-4-neon", effort: "high", permMode: "acceptEdits" } })).toEqual({
       agy: { model: "gemini-4-neon", effort: "high", permMode: "acceptEdits" },

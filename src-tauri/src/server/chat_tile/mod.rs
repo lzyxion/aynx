@@ -3,7 +3,7 @@
 //!
 //! - 열쇠는 `ct-` 로 시작한다 — 사이드 채팅 · 프로듀서 표는 이 id 를 `[wrong-chat-kind]` 로 거절한다.
 //! - **띄우는 곳은 [`start_ready`] 하나 — 보내기 몸([`send_text`] — 창 · 메신저 다리 · 방에서 승인하거나 위임한 글) · 되감기 미리 보기 · 검토 · 목표 정하기 · 이어 하기
-//!   (같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]). `open` 은 표에 세우기만 한다. 속도 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
+//!   (같은 대화의 resume · 사람 글 없음)만 부른다**([`spawn`]). `open` 은 표에 세우기만 한다. 속도 · 자동 압축 기준 · MCP 상태 · 설정 읽기 · 목표 멈춤 · 지우기는 띄우지 않는다.
 //! - 권한 답과 제어는 사람만 한다. 방에서 승인하거나 위임한 글은 [`assistant_send`] 로 쉬는 로컬 타일에만 보낸다(전문 4).
 //!   턴 중에 받아 쥔 사람 글은 그 턴이 끝난 뒤 서버가 넘긴다([`queue`] — 사람이 보낸 그 글 그대로 한 번).
 //! - **턴 중 보내기**: 도는 턴에는 끼워 넣고(`passed` — CLI 가 같은 턴에서 읽는다) · 끼워 넣을 수 없는 턴(Claude 압축 · Codex 검토 · 압축)에는 쥔다(`held`).
@@ -35,8 +35,10 @@
 //!   협업 `plan` + 권한 `readOnly`(옛 계획의 샌드박스)로 옮긴다([`open_modes`]).
 //! - 사람의 모델 · 강도 · 권한 모드 op 가 성공하면 CLI 별 마지막 고르기([`last`] — 새 타일이 물려받는다)를 채팅 잠금 밖에서 적는다. 다른 길은 적지 않는다
 //!   (협업 모드 op 도 적지 않는다). Claude 계획 모드는 기억하지 않는다.
+//! - 자동 압축 기준([`op_set_compact_at`])은 CLI 자신의 옵션일 뿐이다 — 서버는 스스로 압축하지 않는다. 값은 CLI 별 하나([`last`])이고 그 CLI 의 모든 타일에
+//!   걸린다. 맞추는 곳은 [`retune_compact`] 하나 — Codex 는 쉬는 때 끄고 다시 띄운다(끝 까닭 [`COMPACT_RETUNE`]).
 //! - agy(Antigravity · ACP)는 이 표에만 선다 — Aynx 세션 서버만 세션 열기 줄로 싣고(외부 MCP 없음) 권한 답은 허용 · 거절뿐이다. Claude · Codex 전용 op(되감기 · 압축 · 검토 ·
-//!   목표 · 속도 · 협업 모드 · MCP 상태 · 설정 읽기 · 작업 멈추기 · 늘 허용 · 질문 답)는 `[unsupported]` 다.
+//!   목표 · 속도 · 자동 압축 기준 · 협업 모드 · MCP 상태 · 설정 읽기 · 작업 멈추기 · 늘 허용 · 질문 답)는 `[unsupported]` 다.
 //! - 결정의 몸에는 결정 낱말(+ 질문 답)뿐 — 늘 허용이 실을 제안 · 규칙 · 목적지는 어댑터가 제 대기 장부에서 고른다(프런트가 고르지 못한다).
 //! - 사건 `chat-tile-event` 는 본문이 있어 `client::RELAYED` 에 넣지 않는다 — 받을 구독을 몸의 `subs` 에 싣는다.
 //!   완료 확인(`chat_tile_seen` · 판 47)은 표를 바꾸지 않고 방송만 한다 — 몸이 채팅 id · 세대 · 번호뿐이라 `chat-tile-seen` 은 `RELAYED` 로 모든 창에 간다.
@@ -96,7 +98,7 @@ use super::side_chat::{DETACH_TTL, FOLDER_MISSING, STALE_CHAT};
 use super::{hub, log};
 use crate::errors::{with_reason, SESSION_GONE};
 use crate::side_chat::event::{
-    model_ok, PermKind, review_target, rewind_scope, slash_name_ok, task_id_ok, tier_ok, uuid_ok, word_ok, BgTask, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase,
+    compact_at_ok, model_ok, PermKind, review_target, rewind_scope, slash_name_ok, task_id_ok, tier_ok, uuid_ok, word_ok, BgTask, CompactPhase, GoalAction, GoalView, McpRow, RewindPhase,
     SlashCommand, Steer, TaskView, TileAnswer, Tier, TurnSpeedView, TurnUsage, GOAL_BUDGETS, OBJECTIVE_CHARS,
 };
 use crate::side_chat::{store, Cli, Decision, Ev};
@@ -197,6 +199,7 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "chat_tile_review"
             | "chat_tile_goal"
             | "chat_tile_set_tier"
+            | "chat_tile_set_compact_at"
             | "chat_tile_mcp_status"
             | "chat_tile_cli_settings"
             | "chat_tile_stop_task"
@@ -330,6 +333,9 @@ pub(super) struct State {
     last_exit: Option<&'static str>,
     /// `/album` 전환 예약([`album`]) — 프로듀서가 서는 동안 새 턴을 받지 않는다(`[tile-moving]`).
     album_moving: bool,
+    /// 지금 프로세스에 실은 자동 압축 기준(CLI 단위 — Claude %, Codex 토큰 수). 띄울 때 [`spawn`] 이 정하고 [`retune_compact`] 만 고친다.
+    /// 다시 붙은 원격 실행은 모른다(`None`).
+    pub(super) compact_applied: Option<u64>,
     core: Core,
 }
 
@@ -784,7 +790,12 @@ impl chat_proc::Host for ChatTile {
             Ev::CliMode { mode, choices, .. } => st.cli_mode = Some(CliModeSeen { mode: mode.clone(), choices: choices.clone() }),
             Ev::CliCollab { mode, choices, .. } => st.cli_collab = Some(CliModeSeen { mode: mode.clone(), choices: choices.clone() }),
             Ev::Commands { commands, terminal } => st.commands = Some(CommandsSeen { commands: commands.clone(), terminal: terminal.clone() }),
-            Ev::ContextUsage { used, window, source } => st.context = Some(ContextSeen { used: *used, window: *window, source }),
+            Ev::ContextUsage { used, window, source } => {
+                if let (Cli::Codex, Some(w)) = (st.cli, *window) {
+                    lock(&CODEX_WINDOWS).insert(st.model.clone(), w);
+                }
+                st.context = Some(ContextSeen { used: *used, window: *window, source });
+            }
             Ev::TurnSpeed { .. } => st.speed = TurnSpeedView::from_event(ev),
             Ev::TurnEnded { usage, .. } => {
                 st.last_usage = *usage;
@@ -1064,6 +1075,8 @@ fn spawn(chat: &Arc<ChatTile>, st: &mut State) -> Result<(), WireError> {
         crate::chat_token::revoke(&chat.id, proc);
         e
     };
+    // 실행 재료(`launch`)가 이 값을 싣는다 — Codex 는 그 모델의 창을 알 때만
+    st.compact_applied = compact_target(st.cli, last::compact_at(st.cli), codex_window(&st.model)).flatten();
     if st.remote.is_some() {
         // 원격 — 토큰은 원격 실행 폴더의 0600 파일 · 그 프로세스 환경에만(전문 11)
         remote::spawn(chat, st, proc).map_err(revoke)?;
@@ -1127,6 +1140,57 @@ fn renew<'a>(chat: &'a Arc<ChatTile>, mut st: MutexGuard<'a, State>) -> Result<M
     }
     Ok(st)
 }
+
+/// Codex 모델(고른 값 · `""` = 기본) → CLI 가 마지막으로 알린 모델 창(토큰). 서버 수명 · 파일 없음 — 자동 압축 토큰 수의 재료다.
+static CODEX_WINDOWS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
+
+fn codex_window(model: &str) -> Option<u64> {
+    lock(&CODEX_WINDOWS).get(model).copied()
+}
+
+/// 순수 — 사람이 고른 기준(`pct`)을 CLI 단위로(Claude %, Codex 창의 그 % 토큰 수). 바깥 `None` = 아직 모른다(Codex 창을 못 봤다 — 맞추지 않는다).
+fn compact_target(cli: Cli, pct: Option<u8>, window: Option<u64>) -> Option<Option<u64>> {
+    match (cli, pct) {
+        (Cli::Agy, _) | (_, None) => Some(None),
+        (Cli::Claude, Some(p)) => Some(Some(u64::from(p))),
+        (Cli::Codex, Some(p)) => window.map(|w| Some(w * u64::from(p) / 100)),
+    }
+}
+
+/// 도는 CLI 를 사람이 고른 자동 압축 기준에 맞춘다 — **`encode_set_compact_at` 을 부르는 유일한 곳**. 부르는 곳은 기준 op(그 채팅만)와 [`send_text`]
+/// (사람 보내기)뿐이다 — 서버는 스스로 압축하지 않고 다른 채팅에 보내지도 않는다. Claude 는 대화 중 요청(턴 중에도) · Codex 는 도는 app-server 에서
+/// 바꿀 길이 없어 쉬는 때만 끄고 끝을 기다린다(다음 [`start_ready`] 가 같은 대화를 새 값으로 띄운다 · 턴 중이면 그대로 둔다). 답은 "지금 실었다".
+fn retune_compact<'a>(chat: &'a Arc<ChatTile>, mut st: MutexGuard<'a, State>, pct: Option<u8>) -> Result<(MutexGuard<'a, State>, bool), WireError> {
+    if !st.core.has_proc() {
+        return Ok((st, false));
+    }
+    let Some(want) = compact_target(st.cli, pct, codex_window(&st.model)).filter(|w| *w != st.compact_applied) else {
+        return Ok((st, false));
+    };
+    match st.cli {
+        Cli::Claude => {
+            let Some(a) = st.core.adapter() else { return Ok((st, false)) };
+            let step = a.encode_set_compact_at(pct).map_err(|w| fail(w, "the auto-compact threshold was not changed"))?;
+            st.compact_applied = want;
+            chat_proc::apply(&**chat, &mut st, step);
+            Ok((st, true))
+        }
+        Cli::Codex if quiet(&st) => {
+            let old = st.core.id();
+            log::line(format!("chat tile {} — restarting the CLI for a new auto-compact threshold (process {old})", chat.id));
+            st.core.kill(COMPACT_RETUNE);
+            let (st, _) = chat.cv.wait_timeout_while(st, RENEW_WAIT, |s| s.core.has_proc() && s.core.id() == old).unwrap_or_else(|e| e.into_inner());
+            if st.core.has_proc() && st.core.id() == old {
+                return Err(fail("start-timeout", "the CLI did not stop in time"));
+            }
+            Ok((st, false))
+        }
+        _ => Ok((st, false)),
+    }
+}
+
+/// 자동 압축 기준을 다시 싣느라 끈 끝의 까닭 — 화면은 끝 알림을 그리지 않는다(다음 보내기가 같은 대화를 잇는다).
+pub(super) const COMPACT_RETUNE: &str = "compact-retune";
 
 /// 프로세스가 없으면 띄우고 준비를 기다린다 — **`spawn(` 을 부르는 유일한 함수**. 부르는 곳은 [`send_text`] · `op_rewind`(미리 보기) · `op_review` ·
 /// `op_goal`(정하기 · 이어 하기)뿐.
@@ -1339,6 +1403,7 @@ pub(crate) fn handle(op: &str, b: Value, conn: u64) -> Result<Value, WireError> 
         "chat_tile_review" => op_review(body(b)?),
         "chat_tile_goal" => op_goal(body(b)?),
         "chat_tile_set_tier" => op_set_tier(body(b)?),
+        "chat_tile_set_compact_at" => op_set_compact_at(body(b)?),
         "chat_tile_mcp_status" => op_mcp_status(body(b)?),
         "chat_tile_cli_settings" => op_cli_settings(body(b)?),
         "chat_tile_stop_task" => op_stop_task(body(b)?),
@@ -1849,6 +1914,7 @@ fn op_open(mut b: OpenBody) -> Result<Value, WireError> {
                             remote: side.clone(),
                             last_exit: None,
                             album_moving: false,
+                            compact_applied: None,
                             core: Core::new(),
                         }),
                         cv: Condvar::new(),
@@ -1975,6 +2041,8 @@ fn send_text<'a>(
 ) -> Result<(u64, &'static str), WireError> {
     check_epoch(&st, epoch)?;
     let st = renew(chat, st)?;
+    let pct = last::compact_at(st.cli);
+    let (st, _) = retune_compact(chat, st, pct)?;
     let mut st = start_ready(chat, st)?;
     // 준비 중 잠금이 풀린 사이 다른 턴이 먼저 섰어도 방의 글을 그 턴에 끼워 넣지 않는다.
     if client_id.starts_with("sc-") && chat_gate(true, &bridge_view(chat, &st), false).is_err() {
@@ -2681,6 +2749,37 @@ fn op_set_tier(mut b: TierBody) -> Result<Value, WireError> {
     }
     st.tier = b.tier;
     Ok(json!(true))
+}
+
+/// 받는 꼴은 넓게(범위 밖 수도 `[bad-compact-at]` 으로 거절하게).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CompactAtBody {
+    chat: String,
+    epoch: u64,
+    #[serde(default)]
+    pct: Option<u64>,
+}
+
+/// **사람이 고른 CLI 별 자동 압축 기준**(모델 창의 5–95 % · `null` = CLI 기본) — 그 CLI 의 모든 채팅 타일에 걸리는 한 값이라 [`last`] 에 적는다.
+/// 이 채팅만 지금 맞추고([`retune_compact`]) 다른 채팅은 제 다음 사람 보내기가 맞춘다. 띄우지 않는다. 답 `true` = 도는 CLI 에 지금 실었다
+/// (Codex 는 늘 다음 띄우기가 싣는다). agy 는 `[unsupported]`.
+fn op_set_compact_at(b: CompactAtBody) -> Result<Value, WireError> {
+    let pct = match b.pct {
+        Some(p) => Some(u8::try_from(p).ok().filter(|p| compact_at_ok(*p)).ok_or_else(|| fail("bad-compact-at", "choose 5 to 95 percent"))?),
+        None => None,
+    };
+    let chat = find(&b.chat)?;
+    let st = lock(&chat.st);
+    check_epoch(&st, b.epoch)?;
+    let cli = st.cli;
+    if cli == Cli::Agy {
+        return Err(fail("unsupported", "this CLI has no auto-compact threshold"));
+    }
+    let (st, now) = retune_compact(&chat, st, pct)?;
+    drop(st);
+    last::note_compact_at(cli, pct);
+    Ok(json!(now))
 }
 
 /// **사람이 연 MCP 상태 풍선의 읽기** — 이 함수가 `encode_mcp_status` 를 부르는 유일한 곳이다. 띄우지 않는다 · 턴 중에도 받는다(대화를 바꾸지 않는 읽기).

@@ -8,6 +8,7 @@ import type { PermKind, RewindScope, SessionAllowView } from "$lib/side-chat-api
 import type { ChatTileCli } from "$lib/session/spec";
 import { parseCompactNotice, parseTaskTurnDetail, TASK_TURN_NOTICE } from "$lib/side-chat-live";
 import { formatTokens } from "./chat-tile-context";
+import { compactAtTokens } from "$lib/pane/compact-flag";
 import { scopeHasFiles, type ChatTileRewindAsk, type ChatTileRewindTrace } from "./chat-tile-rewind";
 import type { TaskMeta } from "./chat-tile-tasks";
 
@@ -51,6 +52,7 @@ const ERROR_KEY: readonly [ErrorReason, Key][] = [
   ["bad-budget", "pane.chatTile.goal.err.budget"],
   ["no-goal", "pane.chatTile.goal.err.none"],
   ["bad-tier", "pane.chatTile.tier.err"],
+  ["bad-compact-at", "pane.chatTile.ctx.autoAt.failed"],
   ["mcp-status-busy", "pane.chatTile.mcp.busy"],
   ["no-such-task", "pane.chatTile.err.noSuchTask"],
   // 첨부 판정 낱말은 서버 `side_chat` 과 같다
@@ -100,6 +102,20 @@ export function taskTurnText(task: { kind: string; status: string; description: 
   return t(key, { kind: taskKindText(task.kind), desc: task.description });
 }
 
+/** 자동 압축 기준 값 — `55% · 550k` · 모델 창을 모르면 `55%` · null 은 Default */
+export function compactAtValueText(at: number | null, window: number | null): string {
+  if (at === null) return t("pane.chatTile.ctx.autoAt.default");
+  const n = compactAtTokens(at, window);
+  return n === null ? `${at}%` : `${at}% · ${formatTokens(n)}`;
+}
+
+/** 깃발 말풍선 — Default 는 낱말 하나 */
+export function compactAtTipText(at: number | null, window: number | null): string {
+  if (at === null) return t("pane.chatTile.ctx.autoAt.default");
+  const n = compactAtTokens(at, window);
+  return n === null ? t("pane.chatTile.ctx.autoAt.tipPct", { pct: at }) : t("pane.chatTile.ctx.autoAt.tip", { pct: at, tokens: formatTokens(n) });
+}
+
 /** 압축 표지의 크기 — 줄지 않았으면(작은 대화는 요약이 더 크기도 하다) 압축 전만 */
 export function compactAmountText(detail: string | null, after: number | null): string | null {
   const { pre } = parseCompactNotice(detail);
@@ -145,6 +161,8 @@ export function chatTileNoticeText(code: string, detail: string | null): string 
       return t("app.chatDock.notice.setModelFailed");
     case "set-effort-failed":
       return t("app.chatDock.notice.setEffortFailed");
+    case "set-compact-at-failed":
+      return t("pane.chatTile.ctx.autoAt.failed");
     case "set-mode-failed":
       return t("pane.chatTile.notice.modeFailed", { detail: d });
     case "cli-retrying":

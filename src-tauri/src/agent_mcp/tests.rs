@@ -766,6 +766,7 @@ fn tile_autorun_has_no_coordination_preallow() {
             cwd: "C:/src",
             checkpoints: true,
             add_dir: None,
+            compact_at: None,
         })
         .unwrap()
         .join(" ");
@@ -783,6 +784,7 @@ fn tile_autorun_has_no_coordination_preallow() {
             external: &external,
             perm_mode: None,
             fork_through: None,
+            auto_compact_tokens: None,
         })
         .unwrap()
         .join(" ");

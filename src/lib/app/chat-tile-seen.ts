@@ -86,12 +86,24 @@ export function cliSeenSeed(cli: ChatTileSpec["cli"]): Pick<ChatTileSpec, "seen"
  */
 let last: ChatTileLastMap = {};
 let listening = false;
+/** 이 모듈은 반응 상태가 아니다 — 지금 값을 그리는 화면(자동 압축 깃발)은 여기에 걸어 다시 읽는다 */
+const watchers = new Set<() => void>();
+
+function setLast(next: ChatTileLastMap): void {
+  last = next;
+  for (const fn of watchers) fn();
+}
+
+export function watchChatTileLast(fn: () => void): () => void {
+  watchers.add(fn);
+  return () => watchers.delete(fn);
+}
 
 function listenOnce(): void {
   if (listening) return;
   listening = true;
   void listen<unknown>(CHAT_TILE_LAST_EVENT, (ev) => {
-    last = parseChatTileLast(ev.payload);
+    setLast(parseChatTileLast(ev.payload));
   }).catch(() => {
     listening = false;
   });
@@ -101,10 +113,15 @@ function listenOnce(): void {
 export async function refreshChatTileLast(): Promise<void> {
   listenOnce();
   try {
-    last = parseChatTileLast(await chatTileLast());
+    setLast(parseChatTileLast(await chatTileLast()));
   } catch {
     /* 사본 그대로 — 새 타일이 지난 값이나 CLI 기본으로 설 뿐이다 */
   }
+}
+
+/** CLI 하나에 하나 — 그 CLI 의 모든 채팅 타일이 같은 값을 그린다 · null = Default */
+export function lastCompactAt(cli: ChatTileSpec["cli"]): number | null {
+  return last[cli]?.compactAt ?? null;
 }
 
 /** 새 대화로 서는 타일의 명세에 펼친다 — 복원 · 이관 · 이미 있는 대화를 여는 타일에는 쓰지 않는다 */

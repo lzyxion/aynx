@@ -63,6 +63,7 @@ fn claude_tile() -> Claude {
         cwd: "C:/src/proj",
         checkpoints: true,
         add_dir: None,
+        compact_at: None,
     };
     let mut a = Claude::tile(&o);
     a.handshake();
@@ -219,6 +220,7 @@ fn codex_tile() -> Codex {
         external: &[],
         perm_mode: None,
         fork_through: None,
+        auto_compact_tokens: None,
     });
     a.handshake();
     for l in [

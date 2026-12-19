@@ -749,6 +749,11 @@ pub(crate) fn tier_ok(s: &str) -> bool {
     word_ok(s) && s.len() <= TIER_ID_BYTES
 }
 
+/// 채팅 타일 자동 압축 기준(모델 창의 %)으로 받는 범위.
+pub(crate) fn compact_at_ok(pct: u8) -> bool {
+    (5..=95).contains(&pct)
+}
+
 /// `model/list` 의 `serviceTiers[]` — 꼴이 맞는 것만 · 모델마다 8 개까지.
 pub(crate) fn tiers_of(list: &Value) -> Vec<Tier> {
     let mut out: Vec<Tier> = Vec::new();

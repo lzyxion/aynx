@@ -15,7 +15,6 @@
   import { closeVeil, veilDrawn } from "$lib/app/veil.svelte.js";
   import { pendingPlans } from "$lib/app/pending-plans.svelte.js";
   import { resetVeiledTally, veiledTally } from "$lib/app/operation-notify.svelte.js";
-  import { windowSessionCards } from "$lib/console/window-cards";
   import { hasReason, stripReason } from "$lib/error-reason";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -97,9 +96,6 @@
   }
 
   // ── 요약 ── 수만 보인다 — 프라이버시 화면이라 이름 · 명령 · 호스트는 적지 않는다.
-  const board = $derived(windowSessionCards(t).board);
-  const waiting = $derived(board.summary.input);
-
   const reviews = $derived(pendingPlans().length);
   const ran = $derived(veiledTally());
   const runsDone = $derived(ran.error + ran.info + ran.success > 0);
@@ -201,41 +197,22 @@
     </form>
   </div>
 
-  <div class="summary">
-    {#if board.total > 0}
-      <div class="delegation" data-veil-summary>
-        <span class="chip run" class:zero={board.summary.running === 0} data-veil-running
-          ><span class="dot" aria-hidden="true"></span>{t("app.veil.sessions.running", { n: board.summary.running })}</span
+  {#if reviews > 0 || runsDone}
+    <div class="pills">
+      {#if reviews > 0}
+        <span class="pill review" data-veil-reviews
+          ><UiIcon name="list-checks" size={15} />{t("app.review.count", { n: reviews })}</span
         >
-        <span class="chip wait" class:zero={waiting === 0} data-veil-waiting
-          ><span class="dot" aria-hidden="true"></span>{t("app.veil.sessions.waiting", { n: waiting })}</span
-        >
-        {#if board.summary.fail > 0}
-          <span class="chip fail" data-veil-fail
-            ><span class="dot" aria-hidden="true"></span>{t("app.veil.sessions.fail", { n: board.summary.fail })}</span
-          >
-        {/if}
-      </div>
-    {:else}
-      <div class="delegation"><span class="muted">{t("app.veil.sessions.none")}</span></div>
-    {/if}
-    {#if reviews > 0 || runsDone}
-      <div class="pills">
-        {#if reviews > 0}
-          <span class="pill review" data-veil-reviews
-            ><UiIcon name="list-checks" size={15} />{t("app.review.count", { n: reviews })}</span
-          >
-        {/if}
-        {#if runsDone}
-          <span class="pill runs" data-veil-runs>
-            {#if ran.error > 0}<span class="part err"><span class="dot" aria-hidden="true"></span>{t("app.opnotify.veiled.error", { n: ran.error })}</span>{/if}
-            {#if ran.info > 0}<span class="part info"><span class="dot" aria-hidden="true"></span>{t("app.opnotify.veiled.info", { n: ran.info })}</span>{/if}
-            {#if ran.success > 0}<span class="part ok"><span class="dot" aria-hidden="true"></span>{t("app.opnotify.veiled.success", { n: ran.success })}</span>{/if}
-          </span>
-        {/if}
-      </div>
-    {/if}
-  </div>
+      {/if}
+      {#if runsDone}
+        <span class="pill runs" data-veil-runs>
+          {#if ran.error > 0}<span class="part err"><span class="dot" aria-hidden="true"></span>{t("app.opnotify.veiled.error", { n: ran.error })}</span>{/if}
+          {#if ran.info > 0}<span class="part info"><span class="dot" aria-hidden="true"></span>{t("app.opnotify.veiled.info", { n: ran.info })}</span>{/if}
+          {#if ran.success > 0}<span class="part ok"><span class="dot" aria-hidden="true"></span>{t("app.opnotify.veiled.success", { n: ran.success })}</span>{/if}
+        </span>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -287,76 +264,12 @@
     color: var(--fg-1);
   }
 
-  .summary {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .delegation {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    font-size: 13px;
-  }
-
-  .muted {
-    color: var(--fg-2);
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--fg-2);
-    font-variant-numeric: tabular-nums;
-  }
-
   .dot {
     flex: 0 0 auto;
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--chip-c);
-    transition: background 200ms ease;
-  }
-
-  .chip.run {
-    --chip-c: var(--ok);
-  }
-
-  .chip.wait {
-    --chip-c: var(--accent);
-  }
-
-  .chip.fail {
-    --chip-c: var(--err);
-  }
-
-  .chip.zero .dot {
-    background: var(--fg-3);
-    opacity: 0.5;
-  }
-
-  .chip.run:not(.zero) .dot {
-    animation: veil-breathe 1.6s ease-in-out infinite;
-  }
-
-  @keyframes veil-breathe {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.35;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .chip.run .dot {
-      animation: none;
-    }
   }
 
   .pills {

@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 66;
+pub(crate) const PROTOCOL_MAX: u32 = 67;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -195,6 +195,9 @@ pub(crate) const PRODUCER_ATTACH_PROTOCOL: u32 = 65;
 /// 판 66 — 채팅 타일 열기 몸의 `mode.at`([여기서 분기]의 기준점) · 스냅숏 `forkAt`. 옛 서버는 `at` 을 버리고 대화 끝까지 갈라 온다 —
 /// 낮으면 GUI 프록시가 `[server-outdated]` 로 답한다.
 pub(crate) const CHAT_TILE_FORK_AT_PROTOCOL: u32 = 66;
+/// 판 67 — 채팅 타일 자동 압축 기준 op `chat_tile_set_compact_at` · 마지막 고르기 줄의 `compactAt`. 옛 서버는 그 op 를 모른다 —
+/// 낮으면 GUI 프록시가 `[server-outdated]` 로 답한다.
+pub(crate) const CHAT_TILE_COMPACT_AT_PROTOCOL: u32 = 67;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -430,7 +433,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         | "chat_tile_set_perm_mode" | "chat_tile_decide" | "chat_tile_compact" | "chat_tile_rewind" | "chat_tile_close" | "chat_tile_subscribe"
         | "chat_tile_unsubscribe" | "chat_tile_review" | "chat_tile_goal" | "chat_tile_set_tier" | "chat_tile_mcp_status"
         | "chat_tile_cli_settings" | "chat_tile_stop_task" | "chat_tile_set_collab_mode" | "chat_tile_cancel_held" | "chat_tile_seen"
-        | "chat_tile_connect" => Some(Grade::Write),
+        | "chat_tile_connect" | "chat_tile_set_compact_at" => Some(Grade::Write),
         // 메신저 다리는 **승인 등급 프레임이 아니다** — 다리에는 작업안 승인으로 가는 길이 없다.
         "messenger_bot_status" => Some(Grade::Read),
         "messenger_bot_set_token" | "messenger_bot_pair" | "messenger_bot_unpair" | "messenger_bot_test" | "messenger_bot_notify"

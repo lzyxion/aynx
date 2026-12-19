@@ -330,10 +330,6 @@ export const app = {
   // 그래서 틀린 줄도 세 꼴이 같은 문장이다.
   "veil.gate.wrong": "마스터 암호가 맞지 않습니다.",
   "veil.gate.open": "열기",
-  "veil.sessions.running": "실행 중 {n}",
-  "veil.sessions.waiting": "대기 중 {n}",
-  "veil.sessions.fail": "실패 {n}",
-  "veil.sessions.none": "열린 세션 없음",
 
   // ── 아이콘 고르개 ────────────────────────────────────────────────────────
   // 아이콘 · 색 칸 한 벌 — 호스트 폼 · 폴더 편집 · 프로젝트 폼이 함께 쓴다
@@ -469,8 +465,6 @@ export const app = {
   "quit.window": "이 창 닫기",
   "quit.tray": "트레이로 숨기기",
   "quit.all": "모두 종료",
-  "quit.sessions": "열린 세션 {n}개",
-  "quit.detached": "떨어진 세션 {n}개",
   // ── 앱 안 업데이트 ──
   "update.chip.available.tip": "Aynx {version} 이 나왔습니다 — 눌러서 새 소식 보기",
   "update.chip.downloading.tip": "{version} 내려받는 중 · {received} / {total} MB",

@@ -117,10 +117,12 @@ export interface ChatTileLast {
   model: string;
   effort: string;
   permMode?: string;
+  /** 자동 압축 기준 %(5..=95 · CLI 하나에 하나) — 없으면 Default */
+  compactAt?: number;
 }
 export type ChatTileLastMap = Partial<Record<ChatTileSpec["cli"], ChatTileLast>>;
 
-/** 서버 표 · 사건 `chat-tile-last` 의 몸 — 낱말이 틀린 줄은 버리고 `lastModeOk` 밖 모드는 칸만 버린다 */
+/** 서버 표 · 사건 `chat-tile-last` 의 몸 — 낱말이 틀린 줄은 버리고 `lastModeOk` 밖 모드 · 범위 밖 압축 기준은 칸만 버린다 */
 export function parseChatTileLast(raw: unknown): ChatTileLastMap {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const r = raw as Record<string, unknown>;
@@ -131,7 +133,13 @@ export function parseChatTileLast(raw: unknown): ChatTileLastMap {
     if (!row || typeof row !== "object" || Array.isArray(row)) continue;
     const o = row as Record<string, unknown>;
     if (!ok(o.model) || !ok(o.effort)) continue;
-    out[cli] = { model: o.model, effort: o.effort, ...(lastModeOk(cli, o.permMode) ? { permMode: o.permMode } : {}) };
+    const at = o.compactAt;
+    out[cli] = {
+      model: o.model,
+      effort: o.effort,
+      ...(lastModeOk(cli, o.permMode) ? { permMode: o.permMode } : {}),
+      ...(Number.isInteger(at) && (at as number) >= 5 && (at as number) <= 95 ? { compactAt: at as number } : {}),
+    };
   }
   return out;
 }

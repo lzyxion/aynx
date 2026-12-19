@@ -23,7 +23,7 @@ use tauri::Manager;
 use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
-    CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_FORK_AT_PROTOCOL, CHAT_TILE_FORK_PROTOCOL, CHAT_TILE_LAST_PROTOCOL,
+    CHAT_TILE_AGY_PROTOCOL, CHAT_TILE_ATTACH_PROTOCOL, CHAT_TILE_COLLAB_PROTOCOL, CHAT_TILE_COMPACT_AT_PROTOCOL, CHAT_TILE_EXTRA_PROTOCOL, CHAT_TILE_FORK_AT_PROTOCOL, CHAT_TILE_FORK_PROTOCOL, CHAT_TILE_LAST_PROTOCOL,
     CHAT_TILE_CONNECT_PROTOCOL, CHAT_TILE_PERM_PROTOCOL, CHAT_TILE_PROTOCOL, CHAT_TILE_REMOTE_PROTOCOL, CHAT_TILE_REWIND_PROTOCOL, CHAT_TILE_SEEN_PROTOCOL, CHAT_TILE_SLASH_PROTOCOL,
     CHAT_TILE_STEER_PROTOCOL, CHAT_TILE_TASK_OUTPUT_PROTOCOL,
 };
@@ -473,6 +473,29 @@ pub async fn chat_tile_goal_stop(chat: String, epoch: u64, action: String) -> Re
 pub async fn chat_tile_set_tier(chat: String, epoch: u64, tier: Option<String>) -> Result<Value, String> {
     extra_protocol()?;
     call(Grade::Write, "chat_tile_set_tier", json!({ "chat": chat, "epoch": epoch, "tier": tier })).await
+}
+
+/// CLI 별 자동 압축 기준(5–95 %) — `null` = CLI 기본. 답 `true` = 지금 도는 CLI 에 실었다. 쉬는 Codex 는 서버가 끄고 기다리므로 시한이 보내기와 같다.
+#[tauri::command]
+pub async fn chat_tile_set_compact_at(chat: String, epoch: u64, pct: Option<u8>) -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < CHAT_TILE_COMPACT_AT_PROTOCOL) {
+        return Err(with_reason(
+            SERVER_OUTDATED,
+            tr!(
+                ko: "세션 서버가 이전 판이라 자동 압축 기준을 바꿀 수 없습니다. 설정 › 세션 서버에서 [다시 시작] 하세요(열린 셸 세션이 닫힙니다)",
+                en: "The session server is an older version and cannot change the auto-compact threshold. Restart it in Settings › Session server (open shell sessions will close)"
+            ),
+        ));
+    }
+    check_protocol()?;
+    client::request_timed(
+        Grade::Write,
+        "chat_tile_set_compact_at",
+        json!({ "chat": chat, "epoch": epoch, "pct": pct }),
+        super::side_chat_proxy::send_timeout(),
+    )
+    .await
+    .map_err(wire_message)
 }
 
 /// 사람이 연 MCP 상태 풍선의 읽기 한 번 — 답은 사건 `mcpStatus` 로 온다.
@@ -1023,6 +1046,21 @@ mod tests {
         assert_eq!(same, claude, "Claude 계획은 손대지 않는다");
     }
 
+    /// 자동 압축 기준은 판 67 서버에만 · 쉬는 Codex 를 끄고 기다릴 수 있어 시한이 보내기와 같다 · 몸은 채팅 id · 세대 · 백분율뿐.
+    #[test]
+    fn chat_tile_compact_at_needs_protocol_67() {
+        let src = include_str!("chat_tile_proxy.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let at = src.find("pub async fn chat_tile_set_compact_at(").unwrap();
+        let b = &src[at..];
+        let b = &b[..b.find("\n}").unwrap()];
+        assert!(b.contains("chat: String, epoch: u64, pct: Option<u8>"));
+        assert!(b.find("p < CHAT_TILE_COMPACT_AT_PROTOCOL").unwrap() < b.find("\"chat_tile_set_compact_at\"").unwrap());
+        assert!(b.contains("SERVER_OUTDATED") && b.contains("super::side_chat_proxy::send_timeout()"));
+        assert!(b.contains("json!({ \"chat\": chat, \"epoch\": epoch, \"pct\": pct })"));
+        assert_eq!(super::super::ipc::frame::CHAT_TILE_COMPACT_AT_PROTOCOL, 67);
+    }
+
     /// 완료 확인은 판 47 서버에만 — 옛 서버면 오류 없이 `sent: false`(`agent_state_seen` · `side_chat_seen` 과 같다) · 몸은 채팅 id · 세대 · 번호뿐.
     #[test]
     fn chat_tile_seen_needs_protocol_47() {
@@ -1066,6 +1104,7 @@ mod tests {
             ("chat_tile_goal_start", "chat_tile_goal", "Grade::Write"),
             ("chat_tile_goal_stop", "chat_tile_goal", "Grade::Write"),
             ("chat_tile_set_tier", "chat_tile_set_tier", "Grade::Write"),
+            ("chat_tile_set_compact_at", "chat_tile_set_compact_at", "Grade::Write"),
             ("chat_tile_mcp_status", "chat_tile_mcp_status", "Grade::Write"),
             ("chat_tile_cli_settings", "chat_tile_cli_settings", "Grade::Write"),
             ("chat_tile_stop_task", "chat_tile_stop_task", "Grade::Write"),

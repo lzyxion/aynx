@@ -273,6 +273,7 @@ Claude와 Codex의 로컬 채팅 타일과 터미널 타일은 외부 MCP 서버
 되감기는 사람 op 하나(`chat_tile_rewind` — 미리 보기 뒤에만 실행 · 턴 중 · 권한 대기 중에는 거절 · 실행은 띄우지 않는다)이고 CLI 자신의 되감기만 쓴다.
 검토(Codex `review/start` — 같은 대화 안 · 사람이 대상을 고른다 · 앱은 git 을 부르지 않는다) · 목표(Codex `thread/goal/*` — `origin:"user"` 는 사람 op 에서만 ·
 한도는 고정 값 다섯 중 하나) · 속도 등급(턴 몸의 `serviceTierForTurn` — 사용자 config 에 쓰지 않는다 · 띄우지 않는다) ·
+자동 압축 기준(`chat_tile_set_compact_at` — CLI 별 한 값 · CLI 자신의 옵션만 고치고 서버는 스스로 압축하지 않는다 · Claude 는 플래그 설정 층 `env` · Codex 는 쉬는 때 끄고 다음 띄우기의 `-c` · op 는 띄우지 않는다) ·
 백그라운드 작업 멈추기(`chat_tile_stop_task` — Claude `stop_task` · Codex 는 백그라운드 터미널 `thread/backgroundTerminals/terminate` · 하위 에이전트 스레드의 `turn/interrupt` · 지금 목록에 있는 작업만 · 띄우지 않는다 · 서버가 스스로 부르지 않는다)도 사람 op 하나씩이다. MCP 상태는 이름 ·
 상태 · 인증 낱말 · 도구 수만 받는다(값 · URL · 머리글 · 명령 · 오류 글은 싣지 않는다). 어댑터가 스스로 짓는 줄은 악수(Codex `model/list` · `collaborationMode/list` ·
 `skills/list`) · CLI 가 물은 것에 대한 고정 답 · 사람이 MCP 상태 보기를 열 때의 읽기(Claude `mcp_status` · Codex `mcpServerStatus/list` 와 그 다음 쪽) ·

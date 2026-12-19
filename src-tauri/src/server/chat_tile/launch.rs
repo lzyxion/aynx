@@ -4,6 +4,7 @@
 //!   권한 모드 · Codex 협업 모드는 사람이 그 타일에서 고른 값(`State.perm_mode` · `State.collab_mode` — 서버가 고를 수 있는 값만 넣는다)일 때만 어댑터가 싣는다.
 //!   권한 모드는 새 타일이 물려받은 사람의 마지막 값(`last.rs` — 계획 · 협업 모드는 기억하지 않는다)도 그 자리에 든다.
 //!   사용자 추가 인자(`[ai.args]`)는 싣지 않고, 사용자 CLI 설정 파일은 쓰지 않는다.
+//!   자동 압축 기준은 `State.compact_applied`(띄울 때 사람의 CLI 별 값에서 정한 것) 하나 — Claude `--settings` 글자 JSON · Codex `-c` 토큰 수(원격도 같다).
 //!   첨부 자리 `--add-dir` 하나는 싣는다 — 사람이 첨부한 파일의 읽기에 카드가 뜨지 않게(Claude 만 · 2.1.332 실측).
 //! - agy 는 첨부 자리 인자 없이 뜬다 — 실행 파일은 [`crate::agy_cli::find`](PATH 밖 설치 자리도 본다).
 //! - 토큰 값은 Claude 임시 자리의 `--mcp-config` 본문 · Codex 프로세스 환경 · agy 어댑터의 세션 열기 줄에만. 임시 자리는 `<데이터 루트>/chat-tile/.run/<id>-<세대>/`.
@@ -216,6 +217,7 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 cwd: &st.cwd,
                 checkpoints: true,
                 add_dir: add_dir.as_deref(),
+                compact_at: st.compact_applied.and_then(|p| u8::try_from(p).ok()),
             };
             add.push((CLAUDE_CHECKPOINT_ENV.into(), "1".into()));
             // 시험은 앱 폴더에 mod 파일을 쓰지 않는다
@@ -239,6 +241,7 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 external: &ext,
                 perm_mode: st.perm_mode.as_deref(),
                 fork_through: fork_at,
+                auto_compact_tokens: st.compact_applied,
             };
             if let Some(m) = &mcp {
                 add.push((crate::tile_env::MCP_TOKEN_ENV.to_string(), m.token.clone()));
@@ -353,6 +356,7 @@ pub(super) fn prepare_remote(id: &str, st: &State, proc: ProcId, add_dir: Option
                 cwd: &st.cwd,
                 checkpoints: true,
                 add_dir,
+                compact_at: st.compact_applied.and_then(|p| u8::try_from(p).ok()),
             };
             mcp_json = aynx.as_ref().map(|m| claude::mcp_config(m.name, &m.url, &m.token));
             vars.push((CLAUDE_CHECKPOINT_ENV, "1"));
@@ -374,6 +378,7 @@ pub(super) fn prepare_remote(id: &str, st: &State, proc: ProcId, add_dir: Option
                 external: &[],
                 perm_mode: st.perm_mode.as_deref(),
                 fork_through: None,
+                auto_compact_tokens: st.compact_applied,
             };
             if let Some(m) = &aynx {
                 vars.push((crate::tile_env::MCP_TOKEN_ENV, &m.token));
@@ -414,6 +419,7 @@ pub(super) fn rejoin_adapter(
                 cwd: &st.cwd,
                 checkpoints: true,
                 add_dir: None,
+                compact_at: None,
             };
             Box::new(claude::Claude::tile(&o))
         }
@@ -431,6 +437,7 @@ pub(super) fn rejoin_adapter(
                 external: &[],
                 perm_mode: st.perm_mode.as_deref(),
                 fork_through: None,
+                auto_compact_tokens: None,
             };
             Box::new(codex::Codex::tile(&o).with_tier(st.tier.as_deref()).with_collab_mode(st.collab_mode.as_deref()))
         }

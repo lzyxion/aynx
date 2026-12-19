@@ -14,6 +14,7 @@ import {
   chatTileRewind,
   chatTileSend,
   chatTileSetEffort,
+  chatTileSetCompactAt,
   chatTileSetCollabMode,
   chatTileSetModel,
   chatTileSetPermMode,
@@ -1949,6 +1950,26 @@ export async function retuneChatTile(tg: ChatTileTarget, p: { model?: string; ef
     }
     // 새 타일이 물려받는 한 쌍은 서버가 모델 · 강도 op 에서 적었다(속도 등급은 없다) — 이 창의 사본만 맞춘다
     if (p.model !== undefined || p.effort !== undefined) void refreshChatTileLast();
+    return true;
+  } catch (e) {
+    const l = lives[chat];
+    if (l) l.error = errText(e);
+    return false;
+  }
+}
+
+/**
+ * 자동 압축 기준 — CLI 하나에 하나라 명세 · 산 값에는 없다(서버 `chat_tile_last` 가 쥐고 사건이 사본을 맞춘다). 앱은 압축하지 않고 CLI 에 넘기기만 한다.
+ * `pct` = 5..=95 · null = Default. 실패면 `error` 에 적고 거짓.
+ */
+export async function setChatTileCompactAt(tg: ChatTileTarget, pct: number | null): Promise<boolean> {
+  const chat = tg.chat;
+  remember(tg);
+  if (tg.cli === "agy") return false;
+  try {
+    await withEpoch(chat, (epoch) => chatTileSetCompactAt(chat, epoch, pct));
+    // 화면은 답이 올 때까지 놓은 자리를 그린다 — 사본이 맞은 뒤에 돌아간다
+    await refreshChatTileLast();
     return true;
   } catch (e) {
     const l = lives[chat];

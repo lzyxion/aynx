@@ -2,6 +2,7 @@
   /**
    * 텔레메트리 팝오버 — 위는 읽는 칸(`ChatTileTelemetryReadout`)과 그 모양을 따른 MCP 줄, 아래는 압축. MCP 줄 · 압축은 맥락 값이 있을 때만이다.
    * 압축은 부르는 쪽이 한다(`runOnMenu` → 사람 op 하나 · 프로세스가 없으면 입력 칸에 넣기만). `oncompact` 를 넘기지 않으면 압축 줄이 없다(Antigravity 사이드 채팅).
+   * 자동 압축 줄(− 값 +)은 입력 상자 깃발의 터치 · 키보드 길이다 — 누를 때마다 부르는 쪽이 넘긴다. `autoAt` 를 넘기지 않으면 없다(Antigravity).
    * MCP 줄은 누르면 MCP 상태 풍선(`ChatTileMcpPopover`, 같은 폭 · 오른쪽 정렬)으로 바꿔 연다(부르는 쪽) — 이 풍선은 CLI 에 묻지 않는다.
    */
   import { untrack } from "svelte";
@@ -13,6 +14,8 @@
   import ChatTileTelemetryReadout from "$lib/chat-tile/ChatTileTelemetryReadout.svelte";
   import type { SideChatStatus, TurnUsageWire } from "$lib/side-chat-api";
   import { t } from "$lib/i18n/i18n.svelte.js";
+  import { compactAtValueText } from "$lib/chat-tile/chat-tile-text";
+  import { stepCompactAt } from "$lib/pane/compact-flag";
   import type { ChatTileCli } from "$lib/session/spec";
 
   let {
@@ -27,6 +30,8 @@
     anchor,
     touch = false,
     mcp = null,
+    autoAt = null,
+    onautoat,
     oncompact,
     onmcp,
     onclose,
@@ -44,6 +49,9 @@
     touch?: boolean;
     /** `mcpSummary` — null 이면 줄이 없다 */
     mcp?: McpSummary | null;
+    /** 자동 압축 기준 · 그 CLI 의 하한 · 모델 창 — null 이면 줄이 없다 */
+    autoAt?: { at: number | null; min: number; window: number | null } | null;
+    onautoat?: (at: number | null) => void;
     /** 없으면 [지금 압축] 칸을 보이지 않는다 */
     oncompact?: () => void;
     onmcp?: () => void;
@@ -140,6 +148,14 @@
     };
   });
 
+  const autoDown = $derived(autoAt ? stepCompactAt(autoAt.at, -1, autoAt.min) : null);
+  const autoUp = $derived(autoAt ? stepCompactAt(autoAt.at, 1, autoAt.min) : null);
+
+  function stepAuto(next: number | null): void {
+    if (!autoAt || next === autoAt.at) return;
+    onautoat?.(next);
+  }
+
   function compact(): void {
     if (blocked !== null || !oncompact) return;
     oncompact();
@@ -180,8 +196,34 @@
       {#if mcpDetail}<span class="ctp-sub" data-chat-tile-context-mcp-detail>{mcpDetail}</span>{/if}
     </button>
   {/if}
-  {#if view && oncompact}
+  {#if (view && oncompact) || (autoAt && onautoat)}
     <div class="ctp-rule" aria-hidden="true"></div>
+  {/if}
+  {#if autoAt && onautoat}
+    <div class="ctp-kv ctp-auto" data-compact-step-row>
+      <span class="ctp-k">{t("pane.chatTile.ctx.autoAt")}</span>
+      <span class="ctp-step">
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm ctp-step-btn"
+          aria-label={t("pane.chatTile.ctx.autoAt.lower")}
+          aria-disabled={autoDown === autoAt.at ? "true" : undefined}
+          data-compact-step="down"
+          onclick={() => stepAuto(autoDown)}><span aria-hidden="true">−</span></button
+        >
+        <span class="ctp-step-v" data-compact-step="value">{compactAtValueText(autoAt.at, autoAt.window)}</span>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm ctp-step-btn"
+          aria-label={t("pane.chatTile.ctx.autoAt.raise")}
+          aria-disabled={autoUp === autoAt.at ? "true" : undefined}
+          data-compact-step="up"
+          onclick={() => stepAuto(autoUp)}><span aria-hidden="true">+</span></button
+        >
+      </span>
+    </div>
+  {/if}
+  {#if view && oncompact}
     <!-- 이유는 단추 왼쪽 같은 줄 — 단추는 글 길이만큼 오른쪽 끝에 -->
     <div class="ctp-act">
       {#if blocked !== null}
@@ -245,6 +287,43 @@
 
   .ctp.touch .ctp-go {
     height: 36px;
+  }
+
+  /* [지금 압축] 줄과 같은 높이 · 글 크기 */
+  .ctp-auto {
+    font-size: var(--t-xs);
+    line-height: 1.35;
+  }
+
+  .ctp-auto + .ctp-act {
+    margin-top: 6px;
+  }
+
+  .ctp-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  .ctp-step-btn {
+    width: 24px;
+    padding: 0;
+    font-size: var(--t-sm);
+  }
+
+  .ctp.touch .ctp-step-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ctp-step-v {
+    min-width: 72px;
+    text-align: center;
+    font-weight: var(--fw-semibold);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-1);
+    white-space: nowrap;
   }
 
   .ctp-why {

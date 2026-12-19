@@ -1502,14 +1502,16 @@ fn ctile<'a>(mode: Mode<'a>, model: &'a str, effort: Option<&'a str>) -> claude:
         cwd: "C:/src/proj",
         checkpoints: true,
         add_dir: None,
+        compact_at: None,
     }
 }
 
 fn xtile<'a>(mode: Mode<'a>, mcp: Option<codex::Mcp<'a>>, external: &'a [crate::agent_mcp::McpServer]) -> codex::TileOpts<'a> {
-    codex::TileOpts { exe: "C:/bin/codex.exe", mode, cwd: "C:/src/proj", model: "", first_model: None, first_effort: None, effort: None, client_version: "0.1.0", mcp, external, perm_mode: None, fork_through: None }
+    codex::TileOpts { exe: "C:/bin/codex.exe", mode, cwd: "C:/src/proj", model: "", first_model: None, first_effort: None, effort: None, client_version: "0.1.0", mcp, external, perm_mode: None, fork_through: None, auto_compact_tokens: None }
 }
 
 /// `--permission-mode` 는 사람이 고른 모드가 있을 때만 — 값 단언은 [`claude_tile_argv_permission_mode`]. `--add-dir` 는 `add_dir` 가 있을 때만.
+/// `--settings` 는 자동 압축 기준이 있을 때만(`env` 두 값뿐 — [`claude_tile_compact_at`]).
 const CLAUDE_TILE_BANNED: [&str; 12] = [
     "--setting-sources",
     "--settings",
@@ -1853,6 +1855,49 @@ fn claude_tile_argv_permission_mode() {
         assert_eq!(claude::tile_argv(&o), Err("bad-mode"), "{bad}");
     }
     assert!(!claude::TILE_MODES.iter().any(|m| matches!(*m, "bypassPermissions" | "dontAsk")));
+}
+
+/// 자동 압축 기준 — 띄울 때는 `--settings` 글자 JSON(`env` 두 값뿐) · 대화 중에는 강도와 같은 `apply_flag_settings`(Default = 두 값 `null`) ·
+/// 범위 밖 `bad-compact-at` · 답은 사건 없음 · 실패는 알림 하나.
+#[test]
+fn claude_tile_compact_at() {
+    let mut o = ctile(Mode::Resume { conv: S2 }, "", None);
+    assert!(!claude::tile_argv(&o).unwrap().iter().any(|x| x == "--settings"));
+    o.compact_at = Some(55);
+    let a = claude::tile_argv(&o).unwrap();
+    let at = a.iter().position(|x| x == "--settings").unwrap();
+    assert_eq!(j(&a[at + 1]), json!({"env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1M", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "55"}}));
+    assert!(at < a.iter().position(|x| x == "--resume").unwrap());
+    for bad in [0, 4, 96, 255] {
+        o.compact_at = Some(bad);
+        assert_eq!(claude::tile_argv(&o), Err("bad-compact-at"), "{bad}");
+    }
+    let (mut a, _) = claude_tile_ready(Some("default"), false);
+    let s = a.encode_set_compact_at(Some(70)).unwrap();
+    assert!(s.evs.is_empty());
+    let line = j(&s.stdin[0]);
+    assert_eq!(line["type"], "control_request");
+    assert_eq!(line["request"], json!({"subtype": "apply_flag_settings", "settings": {"env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1M", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "70"}}}));
+    let ok = json!({"type": "control_response", "response": {"subtype": "success", "request_id": line["request_id"], "response": {}}});
+    assert_eq!(a.on_line(&ok.to_string()), Step::default());
+    let s = a.encode_set_compact_at(None).unwrap();
+    let line = j(&s.stdin[0]);
+    assert_eq!(line["request"], json!({"subtype": "apply_flag_settings", "settings": {"env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": null, "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": null}}}));
+    let bad = json!({"type": "control_response", "response": {"subtype": "error", "request_id": line["request_id"], "error": "nope"}});
+    assert_eq!(a.on_line(&bad.to_string()).evs, vec![Ev::Notice { code: "set-compact-at-failed", detail: Some("nope".into()) }]);
+    assert_eq!(a.encode_set_compact_at(Some(96)), Err("bad-compact-at"));
+    // Codex 는 다시 띄워서만 — 어댑터는 받지 않는다
+    assert_eq!(Codex::tile(&xtile(Mode::Fresh, None, &[])).encode_set_compact_at(Some(50)), Err("unsupported"));
+}
+
+#[test]
+fn codex_tile_argv_auto_compact_tokens() {
+    let mut o = xtile(Mode::Fresh, None, &[]);
+    assert!(!codex::tile_argv(&o).unwrap().iter().any(|x| x.starts_with("model_auto_compact_token_limit")));
+    o.auto_compact_tokens = Some(129_200);
+    let a = codex::tile_argv(&o).unwrap();
+    let at = a.iter().position(|x| x == "model_auto_compact_token_limit=129200").unwrap();
+    assert_eq!(a[at - 1], "-c");
 }
 
 #[test]

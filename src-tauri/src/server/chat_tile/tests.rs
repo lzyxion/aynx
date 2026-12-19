@@ -91,7 +91,7 @@ fn chat_tile_spawns_only_from_the_send_op() {
     assert_eq!(goal.matches("start_ready(").count(), 1);
     assert!(goal.contains("let starts = matches!(action, GoalAction::Set { .. } | GoalAction::Resume);"));
     assert!(goal.contains("} else if starts {\n        start_ready(&chat, st)?\n    } else {\n        return Err(fail(\"not-started\""), "정하기 · 이어 하기 갈래 안");
-    for f in ["fn op_set_tier(", "fn op_mcp_status(", "fn op_cli_settings(", "fn op_interrupt(", "fn goal_action<", "fn op_set_perm_mode(", "fn op_set_collab_mode("] {
+    for f in ["fn op_set_tier(", "fn op_set_compact_at(", "fn op_mcp_status(", "fn op_cli_settings(", "fn op_interrupt(", "fn goal_action<", "fn op_set_perm_mode(", "fn op_set_collab_mode("] {
         assert!(!body_of(&src, f).contains("spawn(") && !body_of(&src, f).contains("start_ready("), "{f}");
     }
     let rewind = body_of(&src, "fn op_rewind(");
@@ -191,10 +191,18 @@ fn chat_tile_stdin_only_human() {
         (".encode_mcp_status(", "fn op_mcp_status("),
         (".encode_cli_settings(", "fn op_cli_settings("),
         (".encode_stop_task(", "fn op_stop_task("),
+        (".encode_set_compact_at(", "fn retune_compact<"),
     ] {
         assert_eq!(src.matches(enc).count(), 1, "{enc}");
         assert!(body_of(&src, f).contains(enc), "{f}");
     }
+    // 자동 압축 기준을 맞추는 곳은 기준 op(그 채팅)와 보내기 몸뿐 · 보내기는 띄우기 전에 맞춘다
+    assert_eq!(code_of(&src).matches("retune_compact(").count(), 2);
+    assert!(body_of(&src, "fn op_set_compact_at(").contains("retune_compact(&chat, st, pct)?"));
+    let retune = body.find("retune_compact(chat, st, pct)?").unwrap();
+    assert!(body.find("renew(chat, st)?").unwrap() < retune && retune < body.find("start_ready(chat, st)?").unwrap());
+    assert_eq!(body_of(&src, "fn retune_compact<").matches("chat_proc::apply(&**chat, &mut st, step)").count(), 1);
+    assert!(!body_of(&src, "fn retune_compact<").contains("spawn(") && !body_of(&src, "fn retune_compact<").contains("start_ready("));
     // 목표 줄은 사람 op 둘에서만 — 목표 op 와 [중지] 의 멈춤(active 일 때)
     assert_eq!(src.matches(".encode_goal(").count(), 2);
     assert!(body_of(&src, "fn op_goal(").contains("a.encode_goal(&action)"));
@@ -217,7 +225,7 @@ fn chat_tile_stdin_only_human() {
     assert!(deliver.find(".encode_tile_skills(&out.skills)").unwrap() < deliver.find(".encode_user(").unwrap());
     assert!(body_of(&src, "fn op_compact(").contains(".encode_compact(instructions.as_deref())"));
     assert!(body_of(&src, "fn op_rewind(").contains(".encode_rewind(&b.anchor, scope, b.dry_run, last_seen.as_deref())"));
-    assert_eq!(src.matches("chat_proc::apply(").count(), 15, "사람의 op 열셋(결정은 늘 허용 · 질문 답만) + 허용 · 거절의 결정 몸 + [중지] 의 목표 멈춤");
+    assert_eq!(src.matches("chat_proc::apply(").count(), 16, "사람의 op 열셋(결정은 늘 허용 · 질문 답만) + 허용 · 거절의 결정 몸 + [중지] 의 목표 멈춤 + 자동 압축 기준 맞추기");
     assert_eq!(queue.matches("chat_proc::apply(").count(), 1, "사람 글은 문지기 하나");
     assert_eq!(deliver.matches("chat_proc::apply(chat, st, step)").count(), 1);
     assert!(!body.contains("chat_proc::apply(") && !send.contains("chat_proc::apply("), "보내기는 문지기를 거친다");
@@ -3265,6 +3273,101 @@ fn chat_tile_last_parse_drops_bad_rows() {
     }
 }
 
+/// `compactAt` — 범위 안 정수만 · agy 줄에는 없다 · 다른 칸과 함께 돈다.
+#[test]
+fn chat_tile_last_compact_at_round_trip() {
+    let p = super::last::parse_for_test;
+    assert_eq!(
+        p(r#"{"claude":{"model":"opus","effort":"","compactAt":55},"codex":{"model":"","effort":"","permMode":"auto","compactAt":95},"agy":{"model":"","effort":"","compactAt":50}}"#),
+        json!({
+            "claude": { "model": "opus", "effort": "", "compactAt": 55 },
+            "codex": { "model": "", "effort": "", "permMode": "auto", "compactAt": 95 },
+            "agy": { "model": "", "effort": "" },
+        })
+    );
+    for bad in [json!(4), json!(96), json!(300), json!(-5), json!(55.5), json!("55"), Value::Null] {
+        assert_eq!(p(&json!({ "claude": { "model": "", "effort": "", "compactAt": bad } }).to_string()), json!({ "claude": { "model": "", "effort": "" } }), "{bad}");
+    }
+    assert_eq!(p(r#"{"claude":{"model":"","effort":"","compactAt":5}}"#)["claude"]["compactAt"], 5);
+}
+
+/// 순수 — Claude 는 %, Codex 는 아는 창의 그 % 토큰 수(창을 모르면 맞추지 않는다) · Default 와 agy 는 값 없음.
+#[test]
+fn chat_tile_compact_target_units() {
+    use crate::side_chat::Cli;
+    let t = super::compact_target;
+    assert_eq!(t(Cli::Claude, Some(55), None), Some(Some(55)));
+    assert_eq!(t(Cli::Codex, Some(50), Some(258_400)), Some(Some(129_200)));
+    assert_eq!(t(Cli::Codex, Some(50), None), None, "창을 모른다");
+    for cli in [Cli::Claude, Cli::Codex, Cli::Agy] {
+        assert_eq!(t(cli, None, Some(1)), Some(None));
+    }
+    assert_eq!(t(Cli::Agy, Some(50), Some(1)), Some(None));
+}
+
+fn compact_at_op(chat: &str, epoch: u64, pct: Value) -> Result<Value, super::super::ipc::WireError> {
+    handle("chat_tile_set_compact_at", json!({ "chat": chat, "epoch": epoch, "pct": pct }), 0)
+}
+
+/// 자동 압축 기준 — 범위 밖 `[bad-compact-at]`(표 앞) · 프로세스가 없으면 적기만(`false`) · CLI 별 한 값(`last`) · 다음 띄우기의 인자:
+/// Claude `--settings {"env":…}` · Codex 는 그 모델의 창을 알 때만 `-c model_auto_compact_token_limit` · Default 면 둘 다 없다.
+#[test]
+fn chat_tile_compact_at_rules() {
+    let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
+    let root = scratch("compactat");
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    fake_no_cli(&root, &root.join("convs"));
+    super::set_enabled_for_test(Some(true));
+    let last = || handle("chat_tile_last", json!({}), 0).unwrap();
+    let a = new_id(7000);
+    open_cli(&a, "claude", &cwd, Value::Null).unwrap();
+    for bad in [json!(4), json!(96), json!(300), json!(-1)] {
+        let r = compact_at_op(&new_id(7099), 0, bad.clone());
+        assert!(r.is_err(), "{bad}");
+        if bad != json!(-1) {
+            assert!(reason(r).contains("[bad-compact-at]"), "{bad} — 없는 항목보다 먼저");
+        }
+    }
+    assert!(reason(compact_at_op(&a, 7, json!(50))).contains("[stale-chat]"));
+    assert_eq!(last().get("claude"), None, "거절은 적지 않는다");
+    assert_eq!(compact_at_op(&a, 0, json!(55)).unwrap(), json!(false), "프로세스가 없다 — 적기만");
+    assert_eq!(last()["claude"]["compactAt"], 55);
+    let send = |id: &str| {
+        let _ = handle("chat_tile_send", json!({ "chat": id, "epoch": 0, "text": "hi", "clientId": "c1" }), 0);
+        super::argv_for_test()
+    };
+    let argv = send(&a);
+    let at = argv.iter().position(|x| x == "--settings").unwrap_or_else(|| panic!("{argv:?}"));
+    let v: Value = serde_json::from_str(&argv[at + 1]).unwrap();
+    assert_eq!(v, json!({ "env": { "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1M", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "55" } }));
+    assert!(!argv[at + 1].contains('\''), "원격 중계의 작은따옴표 감싸기와 겹치지 않는다");
+    assert_eq!(compact_at_op(&a, 0, Value::Null).unwrap(), json!(false));
+    assert_eq!(last()["claude"].get("compactAt"), None, "Default 는 키를 지운다");
+    assert!(!send(&a).iter().any(|x| x == "--settings"));
+    // Codex — 창을 모르면 싣지 않는다 · 그 모델의 창을 보면 그 % 토큰 수
+    let b = new_id(7001);
+    let model = "gpt-compact-test";
+    handle("chat_tile_open", json!({ "chat": b, "cli": "codex", "model": model, "mode": { "kind": "fresh", "cwd": slash(&cwd) }, "window": "main" }), 0).unwrap();
+    assert_eq!(compact_at_op(&b, 0, json!(50)).unwrap(), json!(false));
+    assert_eq!((last()["codex"]["compactAt"].clone(), last()["claude"].get("compactAt").cloned()), (json!(50), None), "CLI 별 값");
+    assert!(!send(&b).iter().any(|x| x.starts_with("model_auto_compact_token_limit")));
+    super::lock(&super::CODEX_WINDOWS).insert(model.into(), 200_000);
+    assert!(send(&b).iter().any(|x| x == "model_auto_compact_token_limit=100000"));
+    super::lock(&super::CODEX_WINDOWS).remove(model);
+    // agy 는 없다
+    let c = new_id(7002);
+    open_cli(&c, "agy", &cwd, Value::Null).unwrap();
+    assert!(reason(compact_at_op(&c, 0, json!(50))).contains("[unsupported]"));
+    assert_eq!(last().get("agy"), None);
+    for id in [&a, &b, &c] {
+        handle("chat_tile_close", json!({ "chat": id }), 0).unwrap();
+    }
+    super::set_fake_for_test(None);
+    super::set_enabled_for_test(None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// agy — 열기(명세의 모드 · Claude 와 같은 낱말) · 칩 · 마지막 고르기의 agy 행(계획은 적지 않음) · 실행 인자는 `acp` 하나 · Claude · Codex 전용 op 는
 /// `[unsupported]` · 잇기의 폴더는 agy 메타에서.
 #[test]
@@ -3434,7 +3537,7 @@ fn chat_tile_agy_ledger_parse_drops_bad_rows() {
 fn last_written_only_by_human_ops() {
     let src = src();
     let code = code_of(&src);
-    assert_eq!(code.matches("last::note_").count(), 3);
+    assert_eq!(code.matches("last::note_").count(), 4);
     for (f, call) in [
         ("fn op_set_model(", "last::note_pick(cli, &model, effort.as_deref());"),
         ("fn op_set_effort(", "last::note_pick(cli, &model, effort.as_deref());"),
@@ -3444,6 +3547,9 @@ fn last_written_only_by_human_ops() {
         assert!(b.contains(call), "{f}");
         assert!(!b.contains("lock("), "{f}: 채팅 잠금 밖에서 적는다");
     }
+    // 자동 압축 기준 — 잠금을 놓은 뒤에 적는다
+    let compact = body_of(&src, "fn op_set_compact_at(");
+    assert!(compact.find("drop(st);").unwrap() < compact.find("last::note_compact_at(cli, pct);").unwrap());
     // 협업 모드(계획) · 열기의 복원 · 대화 놓기 · 권한 카드 답(MCP 세션 허용 포함) · 메신저 다리는 적지 않는다
     for f in [
         "fn shape(",
@@ -3461,7 +3567,7 @@ fn last_written_only_by_human_ops() {
     assert!(!lf(include_str!("released.rs")).contains("last::"));
     let last = lf(include_str!("last.rs"));
     assert_eq!(last.matches("fn update(").count(), 1);
-    assert_eq!(code_of(&last).matches("update(cli,").count(), 2, "note_mode · note_pick 둘");
+    assert_eq!(code_of(&last).matches("update(cli,").count(), 3, "note_mode · note_pick · note_compact_at 셋");
     assert!(!last.contains("encode_") && !last.contains("chat_proc"));
     for dir in ["src/mcp", "src/orchestration", "src/server/messenger_bridge"] {
         for (name, s) in sources_under(dir) {

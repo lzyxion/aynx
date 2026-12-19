@@ -113,6 +113,7 @@ fn launch_as(io: &Arc<ShIo>, rec: &Arc<Rec>, run: &RunDir, cli: &'static str) ->
         cwd: "~/work",
         checkpoints: true,
         add_dir: None,
+        compact_at: None,
     };
     let argv = claude::tile_argv(&o).unwrap();
     let ends = Arc::clone(&rec.ends);
@@ -404,6 +405,7 @@ fn remote_chat_proc_left_run_is_rejoined_from_zero_once() {
         cwd: "~/work",
         checkpoints: true,
         add_dir: None,
+        compact_at: None,
     };
     let mut adapter: Box<dyn crate::side_chat::Adapter> = Box::new(claude::Claude::tile(&o));
     let _ = adapter.handshake();
