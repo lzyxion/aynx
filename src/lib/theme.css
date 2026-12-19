@@ -381,21 +381,26 @@
   --ai-all-soft: color-mix(in srgb, var(--ai-lv4) 14%, var(--surface-raised-solid));
 }
 
-/* `data-ai-tone` 을 단 상자 안에서 `--ai-c` = 지금 단계의 색 */
+/* `data-ai-tone` 을 단 상자 안에서 `--ai-c` = 게이지 칸의 단계 색 · `--ai-chip-c` = 단계 알약의 글자색 */
 [data-ai-tone="0"] {
   --ai-c: var(--ai-lv0);
+  --ai-chip-c: var(--chip-ai-off);
 }
 [data-ai-tone="1"] {
   --ai-c: var(--ai-lv1);
+  --ai-chip-c: var(--chip-ai-read);
 }
 [data-ai-tone="2"] {
   --ai-c: var(--ai-lv2);
+  --ai-chip-c: var(--chip-ai-approve);
 }
 [data-ai-tone="3"] {
   --ai-c: var(--ai-lv3);
+  --ai-chip-c: var(--chip-ai-auto);
 }
 [data-ai-tone="4"] {
   --ai-c: var(--ai-lv4);
+  --ai-chip-c: var(--chip-ai-all);
 }
 
 /* ── 창 끝 독의 여닫이 ──

@@ -76,7 +76,7 @@ export function initialStartCursor(runCount: number, convoElsewhere: readonly bo
 
 export type RunChip = { tone: TmuxRunState; key: Key; params?: Record<string, number> };
 
-/** 붙어 있음은 타일 머리줄 tmux 메뉴와 같은 글자(`pane.tmux.state.attached`) */
+/** 붙어 있는 세션은 클라이언트 수까지 적는다(`pane.tmux.state.attached`) */
 export function runChipOf(run: Pick<TmuxRun, "state" | "clients">): RunChip {
   switch (run.state) {
     case "idle":

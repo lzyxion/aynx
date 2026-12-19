@@ -1,5 +1,5 @@
 // 머리줄 tmux 칩의 세션 목록 — SSH 세션 id 별 마지막 `tmux ls` 결과.
-// 주기 읽기는 없다 — 칩에 개수를 띄우지 않으므로 늘 신선할 이유가 없다.
+// 칩의 툴팁이 개수를 읽는다. 주기 읽기는 없다 — 칩에는 개수를 띄우지 않아 늘 신선할 이유가 없다.
 import { SvelteMap } from "svelte/reactivity";
 import { listTmuxSessions, type TmuxSessionInfo } from "$lib/tmux";
 
@@ -29,7 +29,7 @@ async function refresh(sessionId: number): Promise<void> {
     const list = await listTmuxSessions(sessionId);
     if (refs.has(sessionId)) noteTmuxSessions(sessionId, list);
   } catch {
-    // 앞의 값을 그대로 둔다 — 카드가 깜빡 사라지는 것보다 잠깐 낡은 편이 낫다
+    // 앞의 값을 그대로 둔다 — 개수가 깜빡 사라지는 것보다 잠깐 낡은 편이 낫다
   } finally {
     inflight.delete(sessionId);
   }
@@ -39,13 +39,6 @@ export function refreshTmuxSessionsIfStale(sessionId: number): void {
   const e = lists.get(sessionId);
   if (e && Date.now() - e.at < STALE_MS) return;
   void refresh(sessionId);
-}
-
-export interface TmuxCardView {
-  sessions: TmuxSessionInfo[];
-  /** `PaneSpec.tmux` */
-  current: string;
-  anchor: { left: number; top: number; width: number; height: number };
 }
 
 export function watchTmuxSessions(sessionId: number): () => void {

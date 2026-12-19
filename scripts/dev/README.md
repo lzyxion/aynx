@@ -552,12 +552,12 @@ node scripts/dev/host-form-tabs-harness.mjs out-prefix 9224
   **⑦ 은 폼을 실제로 제출하므로 마지막 블록이어야 한다**(스텁이 `edit_host` 를 거절해 오류
   한 줄이 남는다).
 
-## polish-harness.mjs — 스니펫 기본값·설명과 tmux 팝오버 새로고침
+## polish-harness.mjs — 스니펫 기본값·설명과 tmux 모달 새로고침
 
 `blocks-harness.mjs` 의 사본 (docs/log/2026-09-17-polish-snippets-tmux-errors.md).
 `load_snippets` 가 `df -h {{경로=/var|어느 경로를 볼지}}` 하나를 주고, `;` 팔레트로 그것을 넣어
 **칸이 기본값으로 채워진 채 열리는지**와 나가는 바이트(`write_session`)를 본다. 이어서 tmux
-호스트를 열어 팝오버의 새로고침을 누른다.
+호스트를 열어 모달의 새로고침을 누른다.
 
 ```bash
 "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --remote-debugging-port=9225   --user-data-dir=%TEMP%/edge-aynx-polish --window-size=1100,800 http://localhost:1420/
@@ -571,14 +571,15 @@ node scripts/dev/polish-harness.mjs out-prefix 9225   # <prefix>-snippet-default
 - 사용자의 `tauri dev` 가 살아 있는 서버라 다른 편집의 HMR 이 페이지를 갈아 끼울 수 있다 —
   긴 시나리오는 중간에 모듈을 **다시 import** 한다 (`window.__H` 가 사라지는 증상).
 
-## tmux-kill-harness.mjs — tmux 목록 팝오버의 끄기 단추
+## tmux-kill-harness.mjs — tmux 세션 모달
 
 `polish-harness.mjs` 의 tmux 판 사본. 스텁 tmux 세션 다섯(이 타일 `aynx-1` · 클라이언트 둘 `work` · 이 앱의 다른 타일 하나 `shared`(`appTiles: 1`) ·
-빈 `배포` · 끄기를 거절하는 `fail`)으로 칩 → 목록 → 줄 끝 끄기 → 확인 대화(제목 · 본문 · 점 · 단추 · 첫 포커스 취소) → `ssh_tmux_kill{id, name}`(명령 글자 없음) → 같은 자리에
-다시 열려 목록을 다시 읽는지 · 이 앱 타일은 "다른 클라이언트" 로 세지 않는지 · 실패 알림 한 줄 · 이 타일의 세션을 끈 뒤에는 다시 열지 않는지 · 클릭 이후 콘솔 오류 · 예외 0 을 본다.
+빈 `배포` · 끄기를 거절하는 `fail`)으로 칩 툴팁(이름 + 흐린 개수) → 칩 → 모달 → 줄 끝 끄기 → 모달 위 확인 대화(제목 · 본문 · 점 · 단추 · 첫 포커스 취소) →
+`ssh_tmux_kill{id, name}`(명령 글자 없음) → 목록을 다시 읽는지 · 이 앱 타일은 "다른 클라이언트" 로 세지 않는지 · 실패 알림 한 줄 · 전환이 쓰는 고정 한 줄 ·
+새 세션이 새 타일로 열리고 포커스를 가지는지 · Esc · 폰 폭 · 이 타일의 세션을 끄면 모달도 닫히는지 · 클릭 이후 콘솔 오류 · 예외 0 을 본다.
 
 ```bash
-node scripts/dev/run-harness.mjs scripts/dev/tmux-kill-harness.mjs <outdir>   # tmux-kill-{list,confirm,app-tile,failed,here}.png
+node scripts/dev/run-harness.mjs scripts/dev/tmux-kill-harness.mjs <outdir>   # tmux-tip · tmux-kill-{list,confirm,app-tile,failed,here} · tmux-narrow · tmux-new-tile .png
 ```
 
 ## tmux-ended-harness.mjs — tmux 를 나온 뒤의 종료 배너

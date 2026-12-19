@@ -652,7 +652,7 @@
     })();
   }
 
-  /** 타일 머리줄 tmux 메뉴와 같은 확인 창 — 이 화면에는 붙은 타일이 없어 "이 타일" 갈래는 없다 */
+  /** 타일 tmux 모달과 같은 확인 창 — 이 화면에는 붙은 타일이 없어 "이 타일" 갈래는 없다 */
   async function killRun(run: TmuxRun): Promise<void> {
     const alias = remoteAlias;
     const id = alias !== null ? liveSessionFor(alias) : null;

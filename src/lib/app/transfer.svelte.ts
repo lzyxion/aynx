@@ -13,6 +13,7 @@ import {
   forgetFocusOrigin,
   rememberFocusOrigin,
   returnFocus,
+  returnFocusIfStill,
 } from "$lib/app/focus-return.svelte.js";
 import { hostFormOpen } from "$lib/app/hosts.svelte.js";
 import { activeSessionId, fsDropRouteTo, liveSession, sessionOf } from "$lib/app/sessions.svelte.js";
@@ -20,7 +21,7 @@ import { bumpSftpRefresh, sftpDirOf } from "$lib/app/panes.svelte.js";
 import { focusTile, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import { localBackend, LOCAL_KEY } from "$lib/fs-backend";
 import { notifyFsRefresh } from "$lib/fs-refresh.svelte";
-import { reloadPaneForwards, setPaneForwards } from "$lib/app/forwards.svelte.js";
+import { openForwardUrl, reloadPaneForwards, setPaneForwards } from "$lib/app/forwards.svelte.js";
 import { recordNotification } from "$lib/app/notifications.svelte.js";
 import {
   addForward,
@@ -135,6 +136,17 @@ export function closeForward(): void {
   fw.error = null;
   forwardPane = null;
   returnFocus(FOCUS_FORWARD);
+}
+
+/** 모달의 [타일로 열기] — 새 브라우저 타일이 포커스를 가진다 */
+export function openForwardInTile(url: string): void {
+  const paneId = forwardPane;
+  if (paneId === null) return;
+  forwardOpen = false;
+  fw.error = null;
+  forwardPane = null;
+  openForwardUrl(url, "tile", paneId);
+  returnFocusIfStill(FOCUS_FORWARD, paneId);
 }
 
 export function closeForwardIfSessionGone(): void {

@@ -22,8 +22,6 @@
   import { dirtyDocPanes } from "$lib/app/doc-dirty.svelte.js";
   import { currentWindowLabel, tileCode } from "$lib/context";
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import type { TmuxCardView } from "$lib/pane/tmux-sessions.svelte.js";
-  import type { ForwardsCardView } from "$lib/pane/forwards-card";
   import type { ChipMoreItem } from "$lib/pane/chip-more-menu.svelte.js";
   import { chatTileFolder, chipFolder } from "$lib/pane-chips";
   import { localHomeDir } from "$lib/app/local-home.svelte.js";
@@ -51,16 +49,13 @@
     zoomed = false,
     zoomCombo,
     menuOpen = false,
-    tmuxMenuOpen = false,
     chipMoreOpen = false,
     forwards = [],
     sessionId = null,
     shown = true,
     oninfocard,
-    ontmuxcard,
-    onforwardcard,
     onmenu,
-    ontmuxmenu,
+    ontmux,
     onaimenu,
     onforwards,
     onchipmore,
@@ -78,17 +73,14 @@
     zoomed?: boolean;
     zoomCombo: string;
     menuOpen?: boolean;
-    tmuxMenuOpen?: boolean;
     chipMoreOpen?: boolean;
     forwards?: ForwardInfo[];
     sessionId?: number | null;
     shown?: boolean;
     /** 카드는 타일 상자 밖에서 `PaneHost` 가 그린다 — 상자마다 `isolation: isolate` 라 안에서 그리면 이웃 타일에 덮인다 */
     oninfocard?: (view: SessionCardView | null) => void;
-    ontmuxcard?: (view: TmuxCardView | null) => void;
-    onforwardcard?: (view: ForwardsCardView | null) => void;
     onmenu: (ev: MouseEvent) => void;
-    ontmuxmenu: (ev: MouseEvent) => void;
+    ontmux: () => void;
     onaimenu?: (ev: MouseEvent) => void;
     onforwards: () => void;
     onchipmore?: (ev: MouseEvent, items: ChipMoreItem[]) => void;
@@ -412,15 +404,12 @@
       {aiStage}
       {dbAi}
       {aiMenuOpen}
-      {tmuxMenuOpen}
       {chipMoreOpen}
       {forwards}
       {sessionId}
       {shown}
       {folder}
-      {ontmuxcard}
-      {onforwardcard}
-      {ontmuxmenu}
+      {ontmux}
       {onaimenu}
       {onforwards}
       {onchipmore}
@@ -562,21 +551,10 @@
     --logo-mono: var(--term-fg);
     --logo-mono-inverse: var(--term-bg);
     background: none;
-    /* 미니 게이지의 찬 막대(`--ai-c` ← `--ai-lv*`)는 칩 안에서 같은 값으로 다시 선언한다(아래 `.ai-chip`) */
-    --head-ai-lv2: var(--ai-term-lv2);
-    --head-ai-lv3: var(--ai-term-lv3);
-    --head-ai-lv4: var(--ai-term-lv4);
-    --chip-ai-approve: var(--head-ai-lv2);
-    --chip-ai-auto: var(--head-ai-lv3);
-    --chip-ai-all: var(--head-ai-lv4);
+    --chip-ai-approve: var(--ai-term-lv2);
+    --chip-ai-auto: var(--ai-term-lv3);
+    --chip-ai-all: var(--ai-term-lv4);
   }
-
-  .pane-head.term :global(.ai-chip) {
-    --ai-lv2: var(--head-ai-lv2);
-    --ai-lv3: var(--head-ai-lv3);
-    --ai-lv4: var(--head-ai-lv4);
-  }
-
 
   .pane-head:active {
     cursor: grabbing;

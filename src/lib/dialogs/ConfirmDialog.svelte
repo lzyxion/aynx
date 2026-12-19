@@ -80,7 +80,7 @@
         </h2>
       {/if}
       {#if req.variant === "approve-all"}
-        <div class="preview"><AiGaugeMini at={GAUGE_SEGMENTS} shape="track" /></div>
+        <div class="preview"><AiGaugeMini at={GAUGE_SEGMENTS} /></div>
       {/if}
       <p class="body" id="confirm-dialog-body">{req.body}</p>
       {#if req.hooks}

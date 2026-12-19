@@ -26,7 +26,7 @@
  * 앱 크롬이 Material 3 쪽(톤 역할 색 · 탭 상태 글리프)으로 간 뒤라 그림도 같은 결로 맞춘다. 라이선스는 Apache-2.0.
  *
  * **남는 것:** Material 에 같은 뜻의 그림이 없는 셋은 Lucide(`git-branch` · `git-compare` · `cursor-bar`),
- * 게이지 · 마우스 · tmux · `file-symlink` · `folder-symlink` 는 손그림(아래 [`HAND`]), MCP 는 로고 세트.
+ * 게이지 · 마우스 · `file-symlink` · `folder-symlink` 는 손그림(아래 [`HAND`]), MCP 는 로고 세트.
  *
  * ## 아이콘을 더하려면
  *
@@ -130,8 +130,8 @@ const WANTED = [
   /** 로컬 타일의 "AI 읽기 허용" 눈 칩(11-18 — 켜졌을 때만 머리줄에 선다). 그림은 `header-always` · `show-hidden` 과 같은 눈, 뜻이 달라 이름을 따로 */
   ["ai-read", "material-symbols:visibility-outline-rounded"],
   /**
-   * **AI 권한 게이지 글리프**(2026-10-23) — 머리줄 칩의 미니 게이지(`AiGaugeMini.svelte` 의 `bars` — 세로 막대 넷)를 메뉴 아이콘 한 칸에.
-   * 끝 수가 게이지 자리(`ai-gauge.ts` — 0 = 끔 · 1~4 = 찬 막대 수)이고 이름은 `gaugeIconName` 이 고른다. 타일 ⋯ 메뉴의 "AI 권한…" 줄 · 호스트 목록의 AI 권한 표식이
+   * **AI 권한 게이지 글리프**(2026-10-23) — 게이지를 세로 막대 넷으로 줄여 메뉴 아이콘 한 칸에.
+   * 끝 수가 게이지 자리(`ai-gauge.ts` — 0 = 끔 · 1~4 = 찬 막대 수)이고 이름은 `gaugeIconName` 이 고른다. 타일 ⋯ 메뉴의 "AI 권한…" 줄이
    * 쓴다(호스트 단계 · DB 단계 모두 자리로). 손으로 그린다(아래 [`HAND`]).
    */
   ["ai-gauge-0", "hand:ai-gauge-0"],
@@ -529,11 +529,8 @@ const WANTED = [
   /** 메모리(램 모듈) — 상태바 자원 고리의 메모리 쪽 안쪽 마크(`StatusBar.svelte`) */
   ["memory", "material-symbols:memory-alt-outline-rounded"],
 
-  /**
-   * tmux 칩(타일 머리줄) · 호스트 줄의 tmux 표시 — tmux 를 띄우면 보이는 모습 그대로: 좌우로 나뉜 창 + 맨 아래 칠한 상태줄.
-   * 어느 세트에도 tmux 가 없어 손으로 그렸다(아래 [`HAND`], 2026-11-04 사용자 선택).
-   */
-  ["tmux", "hand:tmux"],
+  // tmux 칩(타일 머리줄) · 호스트 줄의 tmux 표시 — 창 + 맨 아래 상태줄(2026-12-19, 분할선까지 넣은 손그림은 12px 칩에서 뭉쳤다)
+  ["tmux", "material-symbols:dock-to-bottom-outline-rounded"],
   /**
    * 마우스 클릭 — 단축키 칩(`Keys.svelte`)이 `클릭` · `우클릭` · `더블클릭` 낱말 대신 그린다(2026-10-25). 누르는 단추 쪽 위 칸을
    * 채운다. Lucide 의 `mouse-left` · `mouse-right` 는 단추를 몸통 밖의 점으로 적어 16px 칩에서 어느 쪽인지 안 읽혀 손으로 그렸다.
@@ -581,12 +578,6 @@ const WANTED = [
  * 한 줄에 세워도 갈리지 않게 한다. 출처가 앱 자신이라 머리 크레딧에는 넣지 않는다.
  */
 const HAND = {
-  tmux: {
-    body:
-      `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-      `<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v12"/></g>` +
-      `<path fill="currentColor" d="M3 15h18v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`,
-  },
   /** Material `draft-outline-rounded` 윤곽 그대로 + 안에 Material `link-rounded`(-45도 · 0.576배 · 중심 12,14.4 로 구운 좌표) */
   "file-symlink": {
     body:
@@ -620,8 +611,8 @@ function mouseGlyphs() {
 }
 
 /**
- * `ai-gauge-0` ~ `ai-gauge-4` — 미니 게이지의 막대 넷(폭 4 · 사이 2 · 둥근 끝)을 24 격자에. 찬 막대는 `currentColor` 칠, 빈 막대는 같은 색
- * 28%(미니 게이지의 빈 칸 `color-mix(… 28%)` 와 같은 짙기). 막대는 **획이 아니라 칠**이다 — 폭 4 막대의 윤곽선은 14px 에서 속이 메워져
+ * `ai-gauge-0` ~ `ai-gauge-4` — 세로 막대 넷(폭 4 · 사이 2 · 둥근 끝)을 24 격자에. 찬 막대는 `currentColor` 칠, 빈 막대는 같은 색
+ * 28%. 막대는 **획이 아니라 칠**이다 — 폭 4 막대의 윤곽선은 14px 에서 속이 메워져
  * 찬 막대와 갈리지 않는다.
  */
 function gaugeGlyphs() {

@@ -234,6 +234,17 @@ export function forwardStateLabel(f: ForwardInfo, tr: Tr): string {
     : tr("pane.forward.idle");
 }
 
+const TIP_ROWS = 8;
+
+/** 머리줄 칩의 툴팁 — 첫 줄은 개수, 그다음은 포워드마다 한 줄. 연결 수는 흐르는 줄에만 적는다 */
+export function forwardsTip(list: readonly ForwardInfo[], tr: Tr): string {
+  const rows = list
+    .slice(0, TIP_ROWS)
+    .map((f) => `${forwardKindFlag(f)}  ${forwardLabel(f, tr)}${isForwardActive(f) ? ` · ${forwardStateLabel(f, tr)}` : ""}`);
+  if (list.length > TIP_ROWS) rows.push(`+${list.length - TIP_ROWS}`);
+  return [tr("pane.header.forward.title", { n: list.length }), ...rows].join("\n");
+}
+
 /** 빈 칸 `null` 도 참 */
 export function invalidPort(value: number | null): boolean {
   return value === null || !Number.isInteger(value) || value < 1 || value > 65535;

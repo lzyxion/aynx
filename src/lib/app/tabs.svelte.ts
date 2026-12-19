@@ -693,6 +693,8 @@ export function revealPane(paneId: string): boolean {
         // 포커스를 잃었거나 다른 타일에 남아 있을 때만 — 타일 밖이 일부러 가져간 포커스는 빼앗지 않는다.
         // 판(사용량 · 자원) 안의 포커스는 판이 걷혔을 때만 잃은 것이다 — 팔레트는 여기를 지난 뒤 판을 열어, 되가져가면 포커스가 body 로 떨어진다
         requestAnimationFrame(() => {
+          // 그 사이 새 타일이 섰다(분할 · 새 타일로 열기) — 그 타일이 주인이다
+          if (focusedPane()?.id !== id) return;
           const el = document.activeElement;
           const lost =
             el === null ||

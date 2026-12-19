@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSafeTmuxName, otherAppTiles, relativeCreated, shQuote, tmuxKillPrompt, tmuxSummary, tmuxSwitchCommand } from "$lib/tmux";
+import { isSafeTmuxName, otherAppTiles, relativeCreated, shQuote, tmuxKillPrompt, tmuxSwitchCommand } from "$lib/tmux";
 import { translate } from "$lib/i18n/dict";
 import type { Tr } from "$lib/session";
 
@@ -59,36 +59,27 @@ describe("tmuxSwitchCommand", () => {
 
 describe("relativeCreated", () => {
   const now = Date.UTC(2026, 8, 16, 12, 0, 0); // ms
-  // 문구는 **인자로** 들어간다 (기본값이 없다 — tmux 메뉴가 `t` 를 넘긴다).
+  // 문구는 **인자로** 들어간다 (기본값이 없다 — tmux 모달이 `t` 를 넘긴다).
   const ko: Tr = (key, params) => translate("ko", key, params);
   const at = (secondsAgo: number) =>
     relativeCreated(Math.floor(now / 1000) - secondsAgo, now, ko);
 
-  it("분·시간·일로 짧게 접는다 (`전` 없이)", () => {
+  it("분·시간·일로 짧게 접는다", () => {
     expect(at(5)).toBe("방금");
     expect(at(59)).toBe("방금");
-    expect(at(60)).toBe("1분");
-    expect(at(59 * 60)).toBe("59분");
-    expect(at(60 * 60)).toBe("1시간");
-    expect(at(25 * 60 * 60)).toBe("1일");
-    expect(at(6 * 24 * 60 * 60)).toBe("6일");
+    expect(at(60)).toBe("1분 전");
+    expect(at(59 * 60)).toBe("59분 전");
+    expect(at(60 * 60)).toBe("1시간 전");
+    expect(at(25 * 60 * 60)).toBe("1일 전");
+    expect(at(6 * 24 * 60 * 60)).toBe("6일 전");
   });
 
   it("일주일이 넘어도 날 수로 센다 — 꼬리 칸 폭이 일정하다", () => {
-    expect(at(30 * 24 * 60 * 60)).toBe("30일");
+    expect(at(30 * 24 * 60 * 60)).toBe("30일 전");
   });
 
   it("서버 시계가 앞서 있어도 미래를 말하지 않는다", () => {
     expect(at(-3600)).toBe("방금");
-  });
-});
-
-describe("tmuxSummary", () => {
-  const s = (name: string, attached: number) => ({ name, windows: 1, attached, created: 0, appTiles: 0 });
-
-  it("붙어 있는 것과 비어 있는 것을 센다 — 클라이언트 수가 아니라 세션 수다", () => {
-    expect(tmuxSummary([s("a", 2), s("b", 1), s("c", 0)])).toEqual({ attached: 2, empty: 1 });
-    expect(tmuxSummary([])).toEqual({ attached: 0, empty: 0 });
   });
 });
 

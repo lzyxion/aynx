@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { GAUGE_SEGMENTS, gaugeIconName, gaugeIndex, gaugeKeyStep, gaugeTone, segmentFilled, segmentShape } from "./ai-gauge";
+import { GAUGE_SEGMENTS, gaugeIconName, gaugeIndex, gaugeKeyStep, gaugeTone, segmentFilled, segmentShape, stageTone } from "./ai-gauge";
 import { UI_ICONS } from "./ui-icons.generated";
 import { AI_STAGES, AI_STAGE_NAME } from "./delegation";
 import { DB_AI_LEVELS, DB_AI_NAME } from "./db-ai";
@@ -44,6 +44,11 @@ describe("AI 권한 게이지 — 자리 · 칸(10-23)", () => {
   it("색 자리 = 지금 자리(고른 것이 없으면 중성) · 첫 · 마지막 칸만 바깥 끝이 둥글다", () => {
     expect([-1, 0, 1, 2, 3, 4].map(gaugeTone)).toEqual([0, 0, 1, 2, 3, 4]);
     expect([1, 2, 3, 4].map(segmentShape)).toEqual(["start", "mid", "mid", "end"]);
+  });
+
+  it("단계 알약의 색 자리는 이름을 따른다 — 호스트와 DB 의 같은 이름은 같은 색", () => {
+    expect(AI_STAGES.map(stageTone)).toEqual([0, 1, 2, 3, 4]);
+    expect(DB_AI_LEVELS.map(stageTone)).toEqual([0, 1, 1, 2, 4]);
   });
 
   it("←→ 는 한 칸씩 · 끝에서 돌지 않는다(모두 승인 ↔ 끔 도약 없음) · 고른 것이 없으면 끔부터", () => {
@@ -96,44 +101,44 @@ describe("게이지 하나로 — 네 자리가 같은 고르개(10-23)", () => 
     expect(g).toContain("gaugeKeyStep(");
   });
 
-  it("머리줄 칩 · 설정 › 보안 표는 미니 게이지를 단다", () => {
+  it("머리줄 칩 · 설정 › 보안 표 · 런처 독은 게이지 없이 단계 이름 알약이다", () => {
     // 원격 · 쿼리 둘 + 권한을 줄 수 없는 타일의 흐린 Off 칩 하나
     const chips = src("./pane/HeaderChips.svelte");
-    expect(chips.match(/<AiGaugeMini /g)?.length).toBe(3);
-    // 10-23 사용자 결정 — 끔이어도 칩이 선다(빈 게이지 + Off · 흐린 색). 숨기는 길은 설정의 'ai' 칩 하나
+    expect(chips.match(/class="hchip ai-chip/g)?.length).toBe(3);
+    expect(chips).toContain("data-ai-tone={stageTone(aiStage)}");
+    expect(chips).toContain("data-ai-tone={stageTone(dbAi.level)}");
+    expect(chips).toContain("--c: var(--ai-chip-c);");
+    // 10-23 사용자 결정 — 끔이어도 칩이 선다(Off · 흐린 색). 숨기는 길은 설정의 'ai' 칩 하나
     expect(chips).not.toContain('aiStage !== "off"');
     expect(chips).not.toContain("dbAi.shown");
-    expect(chips).toContain("--c: var(--chip-ai-off);");
+    expect(src("./theme.css")).toContain("--ai-chip-c: var(--chip-ai-off);");
     expect(src("./theme.css")).toContain("--chip-ai-off: var(--ai-lv0);");
     expect(chips).not.toContain("data-ai-read-chip");
     // 별칭 없는 원격 · 목록에 없는 DB 연결 — 팝오버가 없으니 흐린 Off 칩이 ⋯ 메뉴와 같은 이유를 말한다
     expect(chips).toContain("data-ai-chip-disabled");
     expect(chips).toContain('t("app.ai.adhoc")');
     expect(chips).toContain('t("pane.menu.dbaiperm.missing")');
-    expect(src("./settings/DelegationHostsView.svelte")).toContain("<AiGaugeMini ");
-    expect(src("./settings/DbAiTargetsView.svelte")).toContain("<AiGaugeMini ");
-    // 설정 › 터미널 "타일 머리줄 칩" 의 AI 권한 칩 미리 보기도 진짜 칩과 같은 꼴(옛 단계 그림이 아니라)
+    expect(src("./settings/DelegationHostsView.svelte")).toContain("data-ai-tone={stageTone(stage)}");
+    expect(src("./settings/DbAiTargetsView.svelte")).toContain("data-ai-tone={orphan || broken ? 0 : stageTone(v.level)}");
+    expect(src("./settings/credentials.css")).toContain("color: var(--ai-chip-c);");
     const chipsSetting = src("./settings/HeaderChipsSetting.svelte");
-    expect(chipsSetting).toContain("<AiGaugeMini ");
-    expect(chipsSetting).toContain("data-ai-tone=");
+    for (const rel of ["./pane/HeaderChips.svelte", "./settings/DelegationHostsView.svelte", "./settings/DbAiTargetsView.svelte", "./settings/HeaderChipsSetting.svelte"]) {
+      expect(src(rel), rel).not.toContain("AiGaugeMini");
+    }
     // 11-18 — 터미널 바탕 위의 두 자리(머리줄 · 설정 막대)는 단계 색을 터미널 밝기 기준 토큰으로 바꿔 입는다(Off · Read 는 그대로)
     expect(chipsSetting).toContain("--chip-ai-approve: var(--ai-term-lv2);");
-    expect(chipsSetting).toContain("--ai-lv2: var(--ai-term-lv2);");
     const head = src("./pane/PaneHeader.svelte");
-    expect(head).toContain("--head-ai-lv2: var(--ai-term-lv2);");
-    expect(head).toContain("--chip-ai-approve: var(--head-ai-lv2);");
-    expect(head).toContain("--ai-lv2: var(--head-ai-lv2);");
+    expect(head).toContain("--chip-ai-approve: var(--ai-term-lv2);");
     const css = src("./theme.css");
     expect(css).toContain("--ai-term-lv2: var(--ai-lv2);");
     expect(css).toContain(':root[data-theme="light"][data-term-tone="dark"] {');
     expect(css).toContain(':root:not([data-theme="light"])[data-term-tone="light"] {');
   });
 
-  it("단계 그림 표는 걷혔다 — 단계는 게이지(칩 · 미니 게이지 · 메뉴 글리프)가 말한다", () => {
+  it("단계 그림 표는 걷혔다 — 단계는 이름 알약과 게이지(고르개 · 메뉴 글리프)가 말한다", () => {
     expect(src("./delegation.ts")).not.toContain("AI_STAGE_ICON");
     expect(src("./db-ai.ts")).not.toContain("DB_AI_ICON");
-    // 런처 독 호스트 줄은 12px 게이지 대신 단계 이름 알약 — 색은 같은 게이지 자리(12-18)
-    expect(src("./browser/HostList.svelte")).toContain("data-ai-tone={gaugeTone(");
+    expect(src("./browser/HostList.svelte")).toContain("data-ai-tone={stageTone(stage)}");
     expect(src("./browser/HostList.svelte")).toContain("AI_STAGE_NAME[stage]");
   });
 

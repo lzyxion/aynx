@@ -83,7 +83,7 @@ export const commands = {
   "palette.section.usage": "사용량",
   "palette.usage.row": "{agent} 사용량 — {detail}",
   "palette.usage.keywords": "사용량 한도 토큰 usage limit tokens",
-  // 상대 시각 — tmux 팝오버(`pane.tmux.ago.*`)와 같은 계단이지만 다른 사전이다.
+  // 상대 시각 — tmux 모달(`pane.tmux.ago.*`)와 같은 계단이지만 다른 사전이다.
   "palette.history.ago.now": "방금",
   "palette.history.ago.minutes": "{n}분 전",
   "palette.history.ago.hours": "{n}시간 전",

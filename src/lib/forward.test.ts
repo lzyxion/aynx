@@ -9,6 +9,7 @@ import {
   forwardLabel,
   forwardRowOf,
   forwardStateLabel,
+  forwardsTip,
   invalidPort,
   isAppForward,
   isForwardActive,
@@ -441,5 +442,26 @@ describe("userForwards — 앱이 건 포워드(에이전트 신호)는 화면�
     const list = [forward({ id: 3 }), signal, forward({ id: 1 }), forward({ id: 2 })];
     expect(userForwards(list).map((f) => f.id)).toEqual([3, 1, 2]);
     expect(list).toHaveLength(4);
+  });
+});
+
+describe("forwardsTip — 머리줄 포워딩 칩의 툴팁", () => {
+  const ko: Tr = (key, params) => translate("ko", key, params);
+  const one = (id: number, over: Partial<ForwardInfo> = {}): ForwardInfo => ({
+    id, session_id: 1, kind: "local", local_port: 15432, remote_host: "db", remote_port: 5432, conns: 0, active_conns: 0, ...over,
+  });
+
+  it("첫 줄은 개수, 그다음은 포워드마다 한 줄 — 연결 수는 흐르는 줄에만", () => {
+    expect(forwardsTip([one(1, { active_conns: 2 }), one(2, { kind: "dynamic", local_port: 1080 })], ko).split("\n")).toEqual([
+      ko("pane.header.forward.title", { n: 2 }),
+      `-L  127.0.0.1:15432 → db:5432 · ${ko("pane.forward.active", { n: 2 })}`,
+      `-D  ${ko("pane.forward.label.dynamic", { l: 1080 })}`,
+    ]);
+  });
+
+  it("여덟 줄이 넘으면 나머지는 수로 접는다", () => {
+    const lines = forwardsTip(Array.from({ length: 10 }, (_, i) => one(i)), ko).split("\n");
+    expect(lines).toHaveLength(10);
+    expect(lines.at(-1)).toBe("+2");
   });
 });

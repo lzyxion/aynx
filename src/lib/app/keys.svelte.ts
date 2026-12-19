@@ -105,6 +105,7 @@ import {
   remoteEditVisible,
   uploadVisible,
 } from "$lib/app/transfer.svelte.js";
+import { closeTmuxDialog, tmuxDialogVisible } from "$lib/app/tmux-dialog.svelte.js";
 import {
   answerHostKey,
   hostKeyPrompt,
@@ -169,6 +170,7 @@ export function anyModalOpen(): boolean {
     passphraseVisible() ||
     keyPickVisible() ||
     forwardVisible() ||
+    tmuxDialogVisible() ||
     dbPickerVisible() ||
     uploadVisible() ||
     remoteEditVisible() ||
@@ -673,6 +675,11 @@ export function onWindowKeydown(ev: KeyboardEvent): void {
     if (forwardVisible()) {
       ev.preventDefault();
       closeForward();
+      return;
+    }
+    if (tmuxDialogVisible()) {
+      ev.preventDefault();
+      closeTmuxDialog();
       return;
     }
     if (dbPickerVisible()) {

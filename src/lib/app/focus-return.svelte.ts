@@ -33,6 +33,12 @@ export function forgetFocusOrigin(key: string): void {
   dropFocusOrigin(key);
 }
 
+/** 새 타일을 세우며 닫은 경로용 — 활성 타일이 `from` 에서 옮겨 갔으면 되돌리지 않는다([`returnFocus`] 는 한 박자 늦어 새 타일의 포커스를 빼앗는다) */
+export function returnFocusIfStill(key: string, from: string): void {
+  if (focusedPane()?.id === from) returnFocus(key);
+  else forgetFocusOrigin(key);
+}
+
 function snapshotOrigin(): FocusOrigin {
   if (typeof document === "undefined") return { paneId: null, element: null, inTile: false };
   const raw = document.activeElement;

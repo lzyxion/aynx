@@ -32,7 +32,6 @@
   import PanePopovers from "$lib/pane/PanePopovers.svelte";
   import { ChipMoreMenuController, type ChipMoreItem } from "$lib/pane/chip-more-menu.svelte.js";
   import { openResourceView } from "$lib/app/usage-view.svelte.js";
-  import type { TmuxCardView } from "$lib/pane/tmux-sessions.svelte.js";
   import type { SessionCardView } from "$lib/session-info";
   import { hostBoxes, tabCanvas, zoomOf, type HostBox } from "$lib/pane/boxes";
   import { fileProjectsFor, hostOfPane, isTerminalPane, sourceAlive, tileHeaded } from "$lib/pane/tile-presentation";
@@ -42,10 +41,8 @@
   import { DropController } from "$lib/pane/drop-controller.svelte.js";
   import { dropPreview } from "$lib/pane/drop-preview";
   import { setDropPreviewing } from "$lib/drop-preview-state.svelte.js";
-  import { TmuxMenuController } from "$lib/pane/tmux-menu.svelte.js";
   import { AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
   import { DbAiMenuController, queryAiOf } from "$lib/pane/db-ai-menu.svelte.js";
-  import type { ForwardsCardView } from "$lib/pane/forwards-card";
   import { paneAiStage } from "$lib/app/delegation.svelte.js";
   import { untrack } from "svelte";
   import { dropLabel } from "$lib/pane/drop-rules";
@@ -136,7 +133,7 @@
     ontitle,
     onshell,
     ontmux,
-    onopentmux,
+    ontmuxpane,
     oncommand,
     onmeasure,
     confirmHostKey,
@@ -268,8 +265,8 @@
     get onclosepane() {
       return onclosepane;
     },
-    get tm() {
-      return tm;
+    get ontmuxpane() {
+      return ontmuxpane;
     },
     get ai() {
       return ai;
@@ -279,18 +276,6 @@
     },
   });
   const { openTileMenu, closeTileMenu, toggleTileMenu, runMenuAction } = tmc;
-
-  const tm = new TmuxMenuController({
-    get boxes() {
-      return boxes;
-    },
-    get sessionOf() {
-      return sessionOf;
-    },
-    get ontmux() {
-      return ontmux;
-    },
-  });
 
   const ai = new AiPermMenuController({
     get boxes() {
@@ -310,9 +295,7 @@
     },
   });
 
-  /** 자리는 닫히기 전에 스냅샷한다(통로가 먼저 닫는다) */
   function pickChipMore(item: ChipMoreItem): void {
-    const at = cm.at === null ? null : { left: cm.at.left, top: cm.at.top };
     cm.run((m) => {
       switch (item.action) {
         case "files":
@@ -320,7 +303,7 @@
         case "branch":
           return openBranchGraphOfPane(m.pane.id, item.branch ?? null);
         case "tmux":
-          return tm.openTmuxMenu(m, at);
+          return ontmuxpane?.(m.tab.id, m.pane.id);
         case "forward":
           return onforwardpane?.(m.tab.id, m.pane.id);
         case "resource":
@@ -334,18 +317,6 @@
   function setInfoCard(paneId: string, view: SessionCardView | null): void {
     if (view) infoCard = { ...view, paneId };
     else if (infoCard?.paneId === paneId) infoCard = null;
-  }
-
-  let tmuxCard = $state<(TmuxCardView & { paneId: string }) | null>(null);
-  function setTmuxCard(paneId: string, view: TmuxCardView | null): void {
-    if (view) tmuxCard = { ...view, paneId };
-    else if (tmuxCard?.paneId === paneId) tmuxCard = null;
-  }
-
-  let forwardsCard = $state<(ForwardsCardView & { paneId: string }) | null>(null);
-  function setForwardsCard(paneId: string, view: ForwardsCardView | null): void {
-    if (view) forwardsCard = { ...view, paneId };
-    else if (forwardsCard?.paneId === paneId) forwardsCard = null;
   }
 
   let host = $state<HTMLDivElement | null>(null);
@@ -612,16 +583,13 @@
           zoomed={item.zoomed}
           {zoomCombo}
           menuOpen={tmc.tileMenu?.paneId === item.pane.id}
-          tmuxMenuOpen={tm.tmuxMenu?.paneId === item.pane.id}
           chipMoreOpen={cm.at?.paneId === item.pane.id}
           forwards={forwardsOf?.(item.pane.id) ?? []}
           sessionId={sessionOf?.(item.pane.id) ?? null}
           shown={item.shown}
           oninfocard={(view) => setInfoCard(item.pane.id, view)}
-          ontmuxcard={(view) => setTmuxCard(item.pane.id, view)}
-          onforwardcard={(view) => setForwardsCard(item.pane.id, view)}
           onmenu={(ev) => toggleTileMenu(ev.currentTarget as HTMLElement, item)}
-          ontmuxmenu={(ev) => tm.toggleTmuxMenu(ev, item)}
+          ontmux={() => ontmuxpane?.(item.tab.id, item.pane.id)}
           onaimenu={(ev) => (item.pane.kind === "query" ? dbm.toggle(ev, item) : ai.toggleAiMenu(ev, item))}
           onforwards={() => onforwardpane?.(item.tab.id, item.pane.id)}
           onchipmore={(ev, items) => cm.toggle(ev, item, items)}
@@ -875,16 +843,11 @@
   <!-- 메뉴 · 호버 카드는 타일 상자 밖에 그린다 — 상자마다 `isolation: isolate` 라 안에서는 `position: fixed` 여도 이웃 타일 · 분할선 층에 덮인다 -->
   <PanePopovers
     {tmc}
-    {tm}
     {ai}
     {dbm}
     {cm}
-    {sessionOf}
-    {onopentmux}
     {pickChipMore}
     {infoCard}
-    {tmuxCard}
-    {forwardsCard}
   />
 </div>
 

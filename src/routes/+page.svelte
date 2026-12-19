@@ -109,6 +109,7 @@
   import PassphraseDialog from "$lib/dialogs/PassphraseDialog.svelte";
   import KeyPickDialog from "$lib/dialogs/KeyPickDialog.svelte";
   import ForwardDialog from "$lib/dialogs/ForwardDialog.svelte";
+  import TmuxDialog from "$lib/dialogs/TmuxDialog.svelte";
   import DbPickerDialog from "$lib/dialogs/DbPickerDialog.svelte";
   import { addHostDb, openHostDb } from "$lib/app/query.svelte.js";
   import UploadDialog from "$lib/dialogs/UploadDialog.svelte";
@@ -156,7 +157,6 @@
     movePane,
     noteStatus,
     openTab,
-    openTmuxTileIn,
     paneOf,
     promotePane,
     renameTab,
@@ -253,6 +253,7 @@
     openRemoteEdit,
     openUploadTo,
   } from "$lib/app/transfer.svelte.js";
+  import { closeTmuxDialogIfSessionGone, openTmuxDialogFor } from "$lib/app/tmux-dialog.svelte.js";
   import {
     cheatSheetVisible,
     closeCheatSheet,
@@ -425,6 +426,7 @@
   });
 
   $effect(() => closeForwardIfSessionGone());
+  $effect(() => closeTmuxDialogIfSessionGone());
   $effect(() => closeUploadIfSessionGone());
   $effect(() => closeRemoteEditIfSessionGone());
 
@@ -622,6 +624,7 @@
         onsyncpane={togglePaneSync}
         onsplitpane={splitPaneIn}
         onforwardpane={openForwardFor}
+        ontmuxpane={openTmuxDialogFor}
         ondetachpane={(tabId, paneId) => void detachPaneToWindow(tabId, paneId)}
         ondrophosts={(tabId, targetPaneId, dir, side, payload) =>
           void openHostsTiled(tabId, targetPaneId, dir, side, payload)}
@@ -691,7 +694,6 @@
         ontitle={(id, title) => reportOscTitle(id, title)}
         onshell={(id, shell) => reportResolvedShell(id, shell)}
         ontmux={(id, name) => noteTmuxSession(id, name)}
-        onopentmux={openTmuxTileIn}
         oncommand={(id, command) => reportRunningCommand(id, command)}
         onmeasure={setMeasureCanvas}
         {confirmHostKey}
@@ -851,6 +853,7 @@
 <HostForm />
 
 <ForwardDialog />
+<TmuxDialog />
 <DbPickerDialog />
 <UploadDialog />
 <RemoteEditDialog />

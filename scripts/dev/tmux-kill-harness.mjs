@@ -1,5 +1,5 @@
-// Headless harness: tmux 세션 목록 팝오버의 **끄기 단추**(2026-10-27) — 칩 → 목록 → 줄 끝 끄기 → 확인 대화 →
-// `ssh_tmux_kill` 인자 · 목록 다시 읽기 · 실패 알림 · 이 타일이 붙은 세션의 글 · 이 앱의 다른 타일(`appTiles`)은 다른 클라이언트로 세지 않음 · 콘솔 오류 없음.
+// Headless harness: tmux 세션 모달(2026-12-19 팝오버를 바꿈) — 칩 툴팁 · 칩 → 모달 → 줄 끝 끄기 → 확인 대화 →
+// `ssh_tmux_kill` 인자 · 목록 다시 읽기 · 실패 알림 · 이 타일이 붙은 세션의 글 · 이 앱의 다른 타일(`appTiles`)은 다른 클라이언트로 세지 않음 · 전환 · 새 타일 · Esc · 콘솔 오류 없음.
 // `polish-harness.mjs` 의 tmux 판 사본 — 스텁 표와 시나리오만 다르다.
 //
 //   node scripts/dev/run-harness.mjs scripts/dev/tmux-kill-harness.mjs <outdir>
@@ -55,7 +55,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     invoke: (cmd, args) => {
       ${WORKSPACE_STUB}
       window.__calls.push([cmd, args]);
-      if (cmd === 'open_ssh_session') { const id = nextSession++; window.__chan[id] = { cb: args?.onData?.id, idx: 0 }; return Promise.resolve({ id, tmux: 'aynx-1' }); }
+      if (cmd === 'open_ssh_session') { const id = nextSession++; window.__chan[id] = { cb: args?.onData?.id, idx: 0 }; return Promise.resolve({ id, tmux: 'aynx-1', lease: { stream: args?.streamId ?? ('s' + id), sessionEpoch: 1, leaseEpoch: 1 } }); }
       if (cmd === 'ssh_tmux_list') return Promise.resolve(window.__tmux.map(s => ({ ...s })));
       if (cmd === 'ssh_tmux_kill') {
         if (args?.name === 'fail') return Promise.reject("can't find session: =fail");
@@ -89,7 +89,7 @@ want("tmux 칩이 머리줄에 있다", await ev(`document.querySelectorAll('[da
 // 사건 시각 이후의 콘솔 오류 · 예외만 센다(부팅 중 스텁 거절은 판 밖).
 const mark = events.length;
 const click = (sel) => ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return 'missing ' + ${JSON.stringify(sel)}; b.click(); return 'clicked'; })()`);
-const menuOpen = () => ev(`!!document.querySelector('.tmuxmenu')`);
+const menuOpen = () => ev(`!!document.querySelector('[data-tmux-dialog]')`);
 const dialog = () => ev(`(() => { const d = document.querySelector('[role=alertdialog]'); if (!d) return null; return {
   title: d.querySelector('#confirm-dialog-title span')?.textContent.trim() ?? null,
   body: d.querySelector('#confirm-dialog-body')?.textContent.trim() ?? null,
@@ -97,24 +97,36 @@ const dialog = () => ev(`(() => { const d = document.querySelector('[role=alertd
   ok: d.querySelector('[data-confirm-choice=Ok]')?.textContent.trim() ?? null,
   focus: document.activeElement?.getAttribute('data-confirm-choice') ?? null,
 }; })()`);
-const rowNames = () => ev(`[...document.querySelectorAll('.tmuxmenu .row .name')].map(e => e.textContent.trim())`);
-const killSel = (name) => `.tmuxmenu [data-tmux-kill="${name}"]`;
+const rowNames = () => ev(`[...document.querySelectorAll('[data-tmux-dialog] .row .name')].map(e => e.textContent.trim())`);
+const killSel = (name) => `[data-tmux-dialog] [data-tmux-kill="${name}"]`;
+
+// ⓪ 칩 툴팁 — 한 줄(이름 + 흐린 개수)
+const over = (t) => ev(`document.querySelector('[data-tmux-menu-btn]').dispatchEvent(new PointerEvent('${t}', { bubbles: true, relatedTarget: document.body }))`);
+await over("pointerover");
+await sleep(900);
+want("칩 툴팁", await ev(`(() => { const b = document.querySelector('.tip.on .body'); if (!b) return null; const sub = b.querySelector('.sub')?.textContent ?? null; return [b.textContent.slice(0, -(sub?.length ?? 0) || undefined).trim(), sub]; })()`), ["tmux aynx-1", "세션 5개"]);
+console.log("capture:", await shot("tmux-tip.png"));
+await over("pointerout");
+await sleep(400);
 
 // ① 목록 — 줄마다 끄기 단추 · 이 타일 줄의 툴팁은 다르다
-console.log("open popover:", await click("[data-tmux-menu-btn]"));
+console.log("open dialog:", await click("[data-tmux-menu-btn]"));
 await sleep(900);
-want("팝오버가 떴다", await menuOpen(), true);
+want("모달이 떴다", await menuOpen(), true);
 want("다섯 줄", await rowNames(), ["aynx-1", "work", "shared", "배포", "fail"]);
-want("줄마다 끄기 단추", await ev(`document.querySelectorAll('.tmuxmenu [data-tmux-kill]').length`), 5);
+want("줄마다 끄기 단추", await ev(`document.querySelectorAll('[data-tmux-dialog] [data-tmux-kill]').length`), 5);
+want("줄 아래 글", await ev(`[...document.querySelectorAll('[data-tmux-dialog] .row .sub')].map(e => e.textContent.trim().replace(/\\s+/g, ' '))`),
+  ["창 2개 · 1시간 전 · 사용 중", "창 3개 · 2시간 전 · 사용 중 2", "창 1개 · 30분 전 · 사용 중", "창 1개 · 2분 전 · 대기 중", "창 1개 · 1분 전 · 대기 중"]);
+want("이 타일 표식은 한 줄 · 나머지는 전환", await ev(`[document.querySelector('[data-tmux-here]')?.closest('.row')?.dataset.tmuxRow, document.querySelectorAll('[data-tmux-switch]').length]`), ["aynx-1", 4]);
 want("남의 줄 툴팁", await ev(`document.querySelector('${killSel("배포")}')?.title`), "'배포' 세션을 끕니다 (tmux kill-session — 확인을 먼저 묻습니다)");
 want("이 타일 줄 툴팁", await ev(`document.querySelector('${killSel("aynx-1")}')?.title.includes('이 타일의 연결도 끝납니다')`), true);
 console.log("capture:", await shot("tmux-kill-list.png"));
 
-// ② 빈 세션 — 취소하면 끄지 않고 같은 목록으로 돌아온다
+// ② 빈 세션 — 취소하면 끄지 않고 모달이 그대로다
 let lists = await ev(`window.__count('ssh_tmux_list')`);
 console.log("kill 배포:", await click(killSel("배포")));
 await sleep(600);
-want("팝오버가 닫혔다(통로: 스냅샷 → 닫기 → 실행)", await menuOpen(), false);
+want("모달은 뜬 채로 묻는다", await menuOpen(), true);
 const d1 = await dialog();
 want("확인 제목", d1?.title, "tmux 세션 끄기");
 want("확인 본문", d1?.body, "'배포' 세션을 끕니다. 그 안에서 돌던 프로그램도 모두 끝납니다.");
@@ -125,10 +137,11 @@ console.log("capture:", await shot("tmux-kill-confirm.png"));
 console.log("cancel:", await click("[data-confirm-choice=Cancel]"));
 await sleep(900);
 want("취소하면 끄지 않는다", await ev(`window.__kills().length`), 0);
-want("취소 뒤 팝오버가 다시 열렸다", await menuOpen(), true);
-want("다시 열며 목록을 다시 읽었다", (await ev(`window.__count('ssh_tmux_list')`)) > lists, true);
+want("취소 뒤에도 모달이 떠 있다", await menuOpen(), true);
+want("취소했으면 목록을 다시 읽지 않는다", await ev(`window.__count('ssh_tmux_list')`), lists);
+want("취소 뒤 포커스가 모달 안이다", await ev(`document.querySelector('[data-tmux-dialog]').contains(document.activeElement)`), true);
 
-// ③ 확인 → ssh_tmux_kill{id, name} → 다시 열린 목록에서 빠짐
+// ③ 확인 → ssh_tmux_kill{id, name} → 목록에서 빠짐
 lists = await ev(`window.__count('ssh_tmux_list')`);
 console.log("kill 배포:", await click(killSel("배포")));
 await sleep(600);
@@ -136,7 +149,7 @@ console.log("ok:", await click("[data-confirm-choice=Ok]"));
 await sleep(1200);
 const k1 = await ev(`JSON.stringify(window.__kills())`);
 want("ssh_tmux_kill 인자(이름만 — 명령 글자 없음)", JSON.parse(k1).map((a) => [typeof a.id, a.name, Object.keys(a).sort()]), [["number", "배포", ["id", "name"]]]);
-want("끈 뒤 팝오버가 다시 열렸다", await menuOpen(), true);
+want("끈 뒤에도 모달이 떠 있다", await menuOpen(), true);
 want("끈 뒤 목록을 다시 읽었다", (await ev(`window.__count('ssh_tmux_list')`)) > lists, true);
 want("목록에서 빠졌다", await rowNames(), ["aynx-1", "work", "shared", "fail"]);
 
@@ -157,18 +170,56 @@ console.log("capture:", await shot("tmux-kill-app-tile.png"));
 await click("[data-confirm-choice=Cancel]");
 await sleep(900);
 
-// ⑤ 실패 — 알림 한 줄 · 목록은 그대로 다시 열린다
+// ⑤ 실패 — 알림 한 줄 · 목록은 그대로다
 console.log("kill fail:", await click(killSel("fail")));
 await sleep(600);
 await click("[data-confirm-choice=Ok]");
 await sleep(1200);
 want("실패 알림", await ev(`[...document.querySelectorAll('.toast .text')].map(e => e.textContent.trim()).find(s => s.includes('fail')) ?? null`),
   "tmux 세션을 끄지 못했습니다: can't find session: =fail");
-want("실패 뒤에도 팝오버가 다시 열렸다", await menuOpen(), true);
+want("실패 뒤에도 모달이 떠 있다", await menuOpen(), true);
 want("실패한 세션은 목록에 남는다", await rowNames(), ["aynx-1", "work", "shared", "fail"]);
 console.log("capture:", await shot("tmux-kill-failed.png"));
 
-// ⑥ 이 타일이 붙은 세션 — 제목 · 단추 · 첫 점이 다르고, 끄면 다시 열지 않는다
+// ⑤b 좁은 폭 · 밝은 테마 캡처 · Esc 로 닫기
+await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, deviceScaleFactor: 2, mobile: false });
+await sleep(400);
+want("폰 폭에서 줄이 넘치지 않는다", await ev(`[...document.querySelectorAll('[data-tmux-dialog] .row')].every(r => r.scrollWidth <= r.clientWidth + 1 && r.getBoundingClientRect().right <= innerWidth)`), true);
+console.log("capture:", await shot("tmux-narrow.png"));
+await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 800, deviceScaleFactor: 1, mobile: false });
+await sleep(300);
+const esc = () => ev(`(document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))`);
+await esc();
+await sleep(300);
+want("Esc 로 닫힌다", await menuOpen(), false);
+
+// ⑤c 전환 — 고정 한 줄을 쓰고 칩 이름이 바뀐다
+await click("[data-tmux-menu-btn]");
+await sleep(700);
+await click('[data-tmux-switch="work"]');
+await sleep(700);
+want("전환하면 모달이 닫힌다", await menuOpen(), false);
+want("쓴 글자는 고정 한 줄", await ev(`window.__calls.filter(x => x[0] === 'write_session').at(-1)?.[1]?.data ?? null`), "tmux switch-client -t 'work'\r");
+want("칩 이름이 바뀌었다", await ev(`document.querySelector('[data-tmux-menu-btn] .tmux-n')?.textContent`), "work");
+await click("[data-tmux-menu-btn]");
+await sleep(700);
+await click('[data-tmux-switch="aynx-1"]');
+await sleep(700);
+
+// ⑤d 새 세션 — 새 타일로 열린다
+const opens = await ev(`window.__count('open_ssh_session')`);
+await click("[data-tmux-menu-btn]");
+await sleep(700);
+await click("[data-tmux-new]");
+await sleep(1800);
+want("새 세션은 새 타일을 연다", (await ev(`window.__count('open_ssh_session')`)) - opens, 1);
+want("새 타일을 열면 모달이 닫힌다", await menuOpen(), false);
+want("새 타일이 포커스를 가진다", await ev(`(() => { const all = [...document.querySelectorAll('[data-pane]')]; return [all.length, all.indexOf(document.activeElement?.closest('[data-pane]'))]; })()`), [2, 1]);
+console.log("capture:", await shot("tmux-new-tile.png"));
+await click("[data-tmux-menu-btn]");
+await sleep(700);
+
+// ⑥ 이 타일이 붙은 세션 — 제목 · 단추 · 첫 점이 다르고, 끄면 모달도 닫힌다
 console.log("kill aynx-1:", await click(killSel("aynx-1")));
 await sleep(600);
 const d3 = await dialog();
@@ -179,7 +230,7 @@ console.log("capture:", await shot("tmux-kill-here.png"));
 await click("[data-confirm-choice=Ok]");
 await sleep(1200);
 want("이 타일 세션 끄기 호출", JSON.parse(await ev(`JSON.stringify(window.__kills().map(a => a.name))`)), ["배포", "fail", "aynx-1"]);
-want("이 타일 세션을 끈 뒤에는 다시 열지 않는다", await menuOpen(), false);
+want("이 타일 세션을 끄면 모달이 닫힌다", await menuOpen(), false);
 
 // 콘솔 오류 · 예외(클릭 이후)
 const after = events.slice(mark);

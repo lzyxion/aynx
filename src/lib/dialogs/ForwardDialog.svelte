@@ -23,6 +23,7 @@
     forwardPaneId,
     forwardVisible,
     fw,
+    openForwardInTile,
     setForwardKind,
     submitForward,
   } from "$lib/app/transfer.svelte.js";
@@ -43,12 +44,6 @@
   const pane = $derived(paneId === null ? null : findPaneAnywhere(paneId));
   const forwards = $derived<ForwardInfo[]>(paneId === null ? [] : forwardsOf(paneId));
   const relaying = $derived(relayingConns(forwards));
-
-  /** 타일로 열면 새 타일이 포커스를 가져야 한다 — 모달을 먼저 닫는다(닫기가 원래 타일로 포커스를 돌린다) */
-  function openInTile(url: string, id: string): void {
-    closeForward();
-    openForwardUrl(url, "tile", id);
-  }
 </script>
 
 {#if forwardVisible() && paneId !== null}
@@ -100,7 +95,7 @@
                     title={t("pane.menu.open_link.tile")}
                     aria-label={t("pane.fwmenu.tile.aria", { url })}
                     data-forward-open="tile"
-                    onclick={() => openInTile(url, id)}
+                    onclick={() => openForwardInTile(url)}
                   >
                     <UiIcon name="globe" size={15} />
                   </button>

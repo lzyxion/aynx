@@ -1,11 +1,11 @@
 <script lang="ts">
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import AiGaugeMini from "$lib/AiGaugeMini.svelte";
+  import { stageTone } from "$lib/ai-gauge";
   import SettingsSubView from "$lib/settings/SettingsSubView.svelte";
   import CredentialsFilter from "$lib/settings/CredentialsFilter.svelte";
   import InfoNote from "$lib/settings/InfoNote.svelte";
   import { dbAiViews, removeDbAiBlock } from "$lib/app/db-ai.svelte.js";
-  import { DB_AI_LEVELS, DB_AI_NAME, type DbAiView } from "$lib/db-ai";
+  import { DB_AI_NAME, type DbAiView } from "$lib/db-ai";
   import { openConnForm } from "$lib/app/query.svelte.js";
   import { dbAiNeedsCleanup, filterDbAiTargets } from "$lib/settings/credentials-view";
 
@@ -135,8 +135,9 @@
                 class="gchip stage"
                 class:on={!orphan && !broken}
                 data-stage={v.level}
+                data-ai-tone={orphan || broken ? 0 : stageTone(v.level)}
                 title={t("settings.credentials.delegation.stage.title", { stage: t(DB_AI_NAME[v.level]) })}
-                ><AiGaugeMini at={orphan || broken ? 0 : DB_AI_LEVELS.indexOf(v.level)} />{t(DB_AI_NAME[v.level])}</span
+                >{t(DB_AI_NAME[v.level])}</span
               >
               <!-- 헤드리스 칩은 엔진 무관 · 고아 줄도 세운다 — 파일의 칸이다 -->
               <span

@@ -11,6 +11,7 @@ export const pane = {
   "header.doc.unsaved": "저장하지 않은 변경이 있습니다",
   // 머리줄 표식·칩의 말풍선은 이름만 짧게 — 뜻풀이·해제 방법은 ⋯ 메뉴 항목의 툴팁이 쥔다 (docs/log/2026-09-28-tile-header-tooltips.md).
   "header.tmux.aria": "tmux 세션 {name} — 세션 목록 열기",
+  "header.tmux.count": "세션 {n}개",
   // 연결 상태 말풍선 — 문장이 아니라 조각이다. `·` 로 잇는 자리가 언어마다 같도록 조각 하나씩 사전이 쥔다 (docs/log/2026-09-17-connect-diagnostics.md).
   "header.info.auth": "인증: {method}",
   "header.info.auth.with_identity": "인증: {method} ({identity})",
@@ -301,24 +302,22 @@ export const pane = {
   "askai.gone": "받을 AI 타일이 사라졌습니다",
 
   // ── tmux 세션 목록 ──────
-  "tmux.aria": "{title} tmux 세션",
-  "tmux.group": "{title} · tmux 세션",
   "tmux.loading": "목록 읽는 중…",
-  "tmux.empty": "tmux 세션이 없습니다",
-  "tmux.failed": "이 타일에는 살아 있는 세션이 없습니다",
-  "tmux.current.title": "이 타일이 이미 붙어 있는 세션입니다",
+  "tmux.empty": "tmux 세션이 없습니다.",
+  "tmux.title": "tmux 세션",
+  "tmux.lead": "타일을 닫아도 세션은 서버에 남습니다.",
+  "tmux.row.windows": "창 {n}개",
+  "tmux.row.used": "사용 중",
+  "tmux.row.used_n": "사용 중 {n}",
+  "tmux.row.idle": "대기 중",
+  "tmux.here": "이 타일",
+  "tmux.switch": "전환",
   "tmux.state.attached": "붙어 있음 · 클라이언트 {n}",
-  "tmux.state.empty": "비어 있음",
-  "tmux.summary.title": "붙어 있는 세션 {attached} · 비어 있는 세션 {empty}",
-  "tmux.windows.title": "창 {n}",
-  "tmux.card.title": "tmux 세션 {n}",
-  "tmux.card.more": "+{n}",
   "tmux.switch.title": "이 타일에서 '{name}' 로 전환합니다",
   "tmux.open.title": "'{name}' 를 새 타일로 엽니다 (이 타일은 그대로 둡니다)",
   "tmux.open.aria": "{name} 를 새 타일로 열기",
   "tmux.new": "새 세션",
-  "tmux.new.title":
-    "이 호스트에 새 tmux 세션을 만들어 새 타일로 엽니다 (이름은 앱이 다음 번호로 고릅니다)",
+  "tmux.new.hint": "새 세션은 새 타일로 열립니다. 이름은 자동으로 붙습니다.",
   "tmux.bad_name": "이 이름은 쓸 수 없습니다",
 
   // ── 포워딩 목록 메뉴 ──
@@ -331,9 +330,9 @@ export const pane = {
   "tmux.no_session": "세션이 없는 타일입니다 — 먼저 다시 접속하세요.",
   "tmux.switch.failed": "tmux 세션을 바꾸지 못했습니다: {reason}",
   "tmux.ago.now": "방금",
-  "tmux.ago.minutes": "{n}분",
-  "tmux.ago.hours": "{n}시간",
-  "tmux.ago.days": "{n}일",
+  "tmux.ago.minutes": "{n}분 전",
+  "tmux.ago.hours": "{n}시간 전",
+  "tmux.ago.days": "{n}일 전",
   "tmux.refresh.title": "세션 목록을 서버에 다시 묻습니다",
   "tmux.refresh.aria": "tmux 세션 목록 새로고침",
   // 세션 끄기

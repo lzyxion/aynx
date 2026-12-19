@@ -32,6 +32,7 @@ export interface PaneHostProps {
   onsyncpane?: (tabId: string, paneId: string) => void;
   onsplitpane?: (tabId: string, paneId: string, dir: SplitDir) => void;
   onforwardpane?: (tabId: string, paneId: string) => void;
+  ontmuxpane?: (tabId: string, paneId: string) => void;
   ondetachpane?: (tabId: string, paneId: string) => void;
   ondrophosts?: (
     tabId: string,
@@ -107,8 +108,6 @@ export interface PaneHostProps {
   onshell?: (paneId: string, shell: string) => void;
   /** 표시용 곁 저장소가 아니라 `PaneSpec.tmux` 로 간다 — 배치 파일에 저장돼 다음 접속의 힌트가 된다 */
   ontmux?: (paneId: string, name: string) => void;
-  /** `name` 이 `null` 이면 힌트 없이 열어 백엔드가 다음 번호를 고른다 = 새 세션 */
-  onopentmux?: (tabId: string, paneId: string, name: string | null) => void;
   oncommand?: (paneId: string, command: string | null) => void;
   /** 렌더에 쓰이지 않고 키를 누른 순간에만 읽혀 `$state` 가 아니라 함수로 건넨다 */
   onmeasure?: (measure: () => { w: number; h: number }) => void;

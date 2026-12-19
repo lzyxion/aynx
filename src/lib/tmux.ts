@@ -100,7 +100,7 @@ export function tmuxKillPrompt(
   };
 }
 
-/** 타일 머리줄 메뉴의 [`tmuxKillPrompt`] `appTiles` — 이 타일 몫은 `here` 가 센다 */
+/** 타일 tmux 모달의 [`tmuxKillPrompt`] `appTiles` — 이 타일 몫은 `here` 가 센다 */
 export function otherAppTiles(s: Pick<TmuxSessionInfo, "appTiles">, here: boolean): number {
   return Math.max(0, s.appTiles - (here ? 1 : 0));
 }
@@ -130,9 +130,4 @@ export function relativeCreated(
   const hour = Math.floor(min / 60);
   if (hour < 24) return tr("pane.tmux.ago.hours", { n: hour });
   return tr("pane.tmux.ago.days", { n: Math.floor(hour / 24) });
-}
-
-export function tmuxSummary(list: readonly TmuxSessionInfo[]): { attached: number; empty: number } {
-  const attached = list.filter((s) => s.attached > 0).length;
-  return { attached, empty: list.length - attached };
 }

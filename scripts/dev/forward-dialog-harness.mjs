@@ -1,7 +1,7 @@
-// 헤드리스 검증 — 머리줄 포워딩 칩의 호버 카드 · 포트 포워딩 모달(목록 + 추가 한 창 — 2026-12-18 목록 메뉴를 합쳤다) · 칩 순서 · 좁은 머리줄 접기 (2026-10-11).
+// 헤드리스 검증 — 머리줄 포워딩 칩의 툴팁 · 포트 포워딩 모달(목록 + 추가 한 창 — 2026-12-18 목록 메뉴를 합쳤다) · 칩 순서 · 좁은 머리줄 접기 (2026-10-11).
 // connect-diag-harness.mjs 의 SSH 스텁에 포워드 표(list_forwards · add_forward · remove_forward)와 경유(proxy_jump)를 얹었다.
 // 앱이 건 에이전트 신호 포워드(`purpose: "agent-signal"`)는 표에 섞여 오지만 화면 어디에도 보이지 않는다(2026-10-27 사용자 결정 —
-// `$lib/forward` 의 `userForwards`): 칩 개수 · 카드 · 모달에서 빠지고, 그것만 남으면 칩도 폴링도 없다(7절).
+// `$lib/forward` 의 `userForwards`): 칩 개수 · 툴팁 · 모달에서 빠지고, 그것만 남으면 칩도 폴링도 없다(7절).
 // usage: node scripts/dev/run-harness.mjs forward-dialog-harness.mjs <outdir>
 //   → fw-header.png · fw-card.png · fw-modal.png · fw-modal-socks.png · fw-dots-menu.png · fw-narrow.png · fw-signal-only.png · fw-modal-empty.png · fw-signal-plus-one.png
 import { waitBoot } from "./boot-wait.mjs";
@@ -152,34 +152,38 @@ const want = ["pane-name", "folder-chip", "jump-chip", "fw-chip", "ai-chip"];
 const got = (o?.ident ?? []).map((c) => want.find((w) => c.includes(w))).filter(Boolean);
 check("칩 순서 이름 → 폴더 → 경유 → 포워딩 → AI 권한", JSON.stringify(got) === JSON.stringify(want), JSON.stringify(o?.ident));
 check("경유·포워딩 칩이 이름 묶음 밖에 없다", !(o?.outside ?? []).some((c) => /chip/.test(c)), JSON.stringify(o?.outside));
-check("포워딩 칩에 title 이 없다 (카드가 대신)", o?.chipTitle === null, String(o?.chipTitle));
+check("포워딩 칩 title 이 개수와 줄을 싣는다", /2/.test(o?.chipTitle ?? "") && (o?.chipTitle ?? "").split("\n").length === 3, String(o?.chipTitle));
 check("칩 개수 2 — 앱 포워드(에이전트 신호)는 세지 않는다", /2/.test(o?.chip ?? "") && !/3/.test(o?.chip ?? ""), String(o?.chip));
 console.log("capture header:", await shot(`${outdir}/fw-header.png`));
 
-// ── 2. 호버 카드 ──────────────────────────────────────────────────────────────
-await ev(`(() => {
-  const el = document.querySelector('[data-forward-chip]');
+// ── 2. 툴팁 — 앱 툴팁 층(`Tooltip.svelte`)이 그린다: 반전 색 · 옆 칩으로 따라감 ──────────────────────
+const hoverOver = (sel) => ev(`(() => {
+  const el = document.querySelector(${JSON.stringify(sel)});
   const r = el.getBoundingClientRect();
-  el.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, clientX: r.left + 4, clientY: r.top + 4 }));
+  el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, clientX: r.left + 4, clientY: r.top + 4 }));
 })()`);
-await sleep(900);
-const card = await ev(`JSON.stringify((() => {
-  const c = document.querySelector('[data-forwards-card]');
+const hoverOut = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }))`);
+const tipState = async () => JSON.parse(await ev(`JSON.stringify((() => {
+  const c = document.querySelector('.tip.on');
   if (!c) return null;
-  return {
-    head: c.querySelector('.f-head')?.textContent.trim().replace(/\\s+/g, ' '),
-    rows: [...c.querySelectorAll('.f-row')].map((r) => r.textContent.trim().replace(/\\s+/g, ' ')),
-    opacity: getComputedStyle(c).opacity,
-  };
-})())`);
-console.log("card:", card);
-const c = JSON.parse(card ?? "null");
-check("호버 카드 — 줄 2개 + 머리 (앱 포워드 줄 없음)",
-  c?.rows?.length === 2 && /2/.test(c?.head ?? "") && !c.rows.some((r) => /에이전트|47002/.test(r)), card);
-console.log("capture card:", await shot(`${outdir}/fw-card.png`));
-await ev(`document.querySelector('[data-forward-chip]').dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }))`);
-await sleep(150);
-check("포인터가 떠나면 카드가 걷힌다", (await ev(`!!document.querySelector('[data-forwards-card]')`)) === false);
+  const [head, ...rows] = c.querySelector('.body').innerText.trim().split('\\n').map((x) => x.trim());
+  return { head, rows, bg: getComputedStyle(c).backgroundColor, want: (() => { const p = document.createElement('i'); p.style.background = 'var(--tip-bg)'; document.body.append(p); const v = getComputedStyle(p).backgroundColor; p.remove(); return v; })() };
+})())`) ?? "null");
+await hoverOver("[data-forward-chip]");
+await sleep(900);
+const c = await tipState();
+console.log("tip:", JSON.stringify(c));
+check("툴팁 — 줄 2개 + 머리 (앱 포워드 줄 없음)",
+  c?.rows?.length === 2 && /2/.test(c?.head ?? "") && !c.rows.some((r) => /에이전트|47002/.test(r)), JSON.stringify(c));
+check("툴팁 색은 앱 툴팁의 반전 색", c !== null && c.bg === c.want, JSON.stringify(c));
+console.log("capture tip:", await shot(`${outdir}/fw-card.png`));
+await hoverOut("[data-forward-chip]");
+await hoverOver("[data-jump-chip]");
+await sleep(60);
+check("옆 칩으로 옮기면 기다림 없이 따라간다", (await tipState())?.rows.length === 0, JSON.stringify(await tipState()));
+await hoverOut("[data-jump-chip]");
+await sleep(500);
+check("포인터가 떠나면 툴팁이 걷힌다", (await ev(`!!document.querySelector('.tip')`)) === false);
 
 // ── 3. 클릭 → 포트 포워딩 모달(목록 + 추가 한 창 — 2026-12-18 목록 메뉴를 걷고 합쳤다) ─────────────────────
 const dialogState = () => ev(`JSON.stringify((() => {
@@ -385,22 +389,23 @@ const pch = JSON.parse(plusChip);
 check("에이전트 신호 + 사람 로컬 하나 — 칩 1 · 모달 한 줄", pch.chip === "1" && pch.table === 2 && pch.rows.length === 1 && /25432/.test(pch.rows[0]), plusChip);
 await key("Escape");
 await sleep(250);
-await ev(`(() => {
-  const el = document.querySelector('[data-forward-chip]');
-  const r = el.getBoundingClientRect();
-  el.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, clientX: r.left + 4, clientY: r.top + 4 }));
-})()`);
+await hoverOver("[data-forward-chip]");
 await sleep(900);
-const plusCard = await ev(`JSON.stringify({
-  head: document.querySelector('[data-forwards-card] .f-head')?.textContent.trim().replace(/\\s+/g, ' '),
-  rows: [...document.querySelectorAll('[data-forwards-card] .f-row')].map((r) => r.textContent.trim().replace(/\\s+/g, ' ')),
-})`);
-console.log("signal + one card:", plusCard);
-const pc = JSON.parse(plusCard);
-check("에이전트 신호 + 사람 로컬 하나 — 카드 한 줄", pc.rows.length === 1 && /25432/.test(pc.rows[0]) && /1/.test(pc.head ?? ""), plusCard);
+const pc = await tipState();
+console.log("signal + one tip:", JSON.stringify(pc));
+check("에이전트 신호 + 사람 로컬 하나 — 툴팁 한 줄", pc?.rows.length === 1 && /25432/.test(pc.rows[0]) && /1/.test(pc.head), JSON.stringify(pc));
 console.log("capture signal + one:", await shot(`${outdir}/fw-signal-plus-one.png`));
-await ev(`document.querySelector('[data-forward-chip]').dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }))`);
+await hoverOut("[data-forward-chip]");
 await sleep(150);
+
+// ── 8. 모달에서 브라우저 타일로 열기 — 새 타일이 활성이다 ──────────────────────────────────
+await ev(`document.querySelector('[data-forward-chip]').click()`);
+await sleep(500);
+await ev(`document.querySelector('[data-forward-open="tile"]').click()`);
+await sleep(1500);
+const panes = await ev(`JSON.stringify([...document.querySelectorAll('[data-pane]')].map((p) => ({ cls: p.className.replace(/svelte-\\S+/g, '').trim(), web: !!p.querySelector('[data-web-tile], .web-tile'), here: p.contains(document.activeElement) })))`);
+check("타일로 열기 → 모달이 닫히고 새 브라우저 타일이 활성", JSON.parse(panes).length === 2 && /focused/.test(JSON.parse(panes).find((p) => p.web)?.cls ?? "") && (await dialogState()) === null, panes);
+console.log("capture web tile:", await shot(`${outdir}/fw-open-tile.png`));
 
 const exc = events
   .filter((e) => e.method === "Runtime.exceptionThrown")

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import AiGaugeMini from "$lib/AiGaugeMini.svelte";
+  import { stageTone } from "$lib/ai-gauge";
   import SettingsSubView from "$lib/settings/SettingsSubView.svelte";
   import CredentialsFilter from "$lib/settings/CredentialsFilter.svelte";
   import { delegationTargetViews, removeDelegation } from "$lib/app/delegation.svelte.js";
   import { openEditByAlias } from "$lib/app/hosts.svelte.js";
-  import { AI_STAGES, AI_STAGE_NAME, stageOf, type DelegationTargetView } from "$lib/delegation";
+  import { AI_STAGE_NAME, stageOf, type DelegationTargetView } from "$lib/delegation";
   import { filterDelegationTargets, isOrphanHost } from "$lib/settings/credentials-view";
 
   /**
@@ -139,8 +139,9 @@
                 class="gchip stage"
                 class:on={stage !== "off"}
                 data-stage={stage}
+                data-ai-tone={stageTone(stage)}
                 title={t("settings.credentials.delegation.stage.title", { stage: t(AI_STAGE_NAME[stage]) })}
-                ><AiGaugeMini at={AI_STAGES.indexOf(stage)} />{t(AI_STAGE_NAME[stage])}</span
+                >{t(AI_STAGE_NAME[stage])}</span
               >
               {#each HEADLESS as g (g.key)}
                 {@const on = headlessOn(target, g.key)}

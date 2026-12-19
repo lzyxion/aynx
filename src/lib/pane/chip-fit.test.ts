@@ -239,8 +239,8 @@ describe("머리줄 칩 접기 — 배선", () => {
     }
     for (const id of ["folder", "branch", "jump", "tmux", "forward"]) expect(chips).toContain(`fitAttrs("${id}"`);
     expect(chips).toContain('fitAttrs("resource", 3)');
-    // SSH · 쿼리 · 흐린 Off 칩은 숨지 않고 글자만 접는다.
-    expect(chips.match(/fitAttrs\("ai", 2, true\)/g)?.length).toBe(3);
+    // SSH · 쿼리 · 흐린 Off 칩은 글자뿐이라 접지도 숨기지도 않는다
+    expect(chips.match(/fitAttrs\("ai", 1, true\)/g)?.length).toBe(3);
     expect(chips).not.toContain("data-ai-read-chip");
     expect(chips).toContain("data-chip-more={pane.id}");
   });

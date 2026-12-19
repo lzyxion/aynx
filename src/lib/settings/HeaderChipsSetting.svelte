@@ -3,9 +3,6 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import { HEAD_ICON_SIZE } from "$lib/pane/HeaderChips.svelte";
   import "$lib/pane/header-chip.css";
-  import AiGaugeMini from "$lib/AiGaugeMini.svelte";
-  import { gaugeIndex, gaugeTone } from "$lib/ai-gauge";
-  import { AI_STAGES } from "$lib/delegation";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { moveChip, moveChipTo, type HeaderChipId } from "$lib/header-chips";
   import { insertIndexAt, measureStarts, playFlip } from "$lib/flip";
@@ -22,8 +19,6 @@
   let { id }: { id: string } = $props();
 
   type ChipView = { id: HeaderChipId; icon: string | null; color: string; name: string };
-
-  const AI_SAMPLE_AT = gaugeIndex(AI_STAGES, "approve");
 
   /** `pane/HeaderChips` 의 그 칩과 같은 그림 · 색. 글자는 칩 이름이다 — 실제 값 샘플이면 막대가 넘쳐 가로 스크롤이 생겼다 */
   const CHIP_LOOK: Record<HeaderChipId, Omit<ChipView, "id" | "name">> = {
@@ -170,10 +165,10 @@
           type="button"
           class="hchip hc-chip"
           class:off={!on}
+          class:text-only={c.icon === null}
           class:ghost={dragId === c.id}
           style:--c={c.color}
           data-flip-id={c.id}
-          data-ai-tone={c.id === "ai" ? gaugeTone(AI_SAMPLE_AT) : undefined}
           draggable="true"
           aria-pressed={on}
           title={tipOfChip(c.id)}
@@ -182,10 +177,7 @@
           ondragstart={(ev) => onDragStart(ev, c.id)}
           ondragend={onDragEnd}
         >
-          {#if c.icon === null}<AiGaugeMini at={AI_SAMPLE_AT} />{:else}<UiIcon
-              name={c.icon}
-              size={HEAD_ICON_SIZE - 2}
-            />{/if}
+          {#if c.icon !== null}<UiIcon name={c.icon} size={HEAD_ICON_SIZE - 2} />{/if}
           <span class="hchip-t">{c.name}</span>
         </button>
       {/each}
@@ -214,11 +206,6 @@
     padding: 0 6px; /* (36 − 테두리 2 − 칩 22) / 2 — 칩 알약이 막대 알약과 같은 중심의 끝을 갖는다 */
     background: var(--term-bg);
     --chip-ai-approve: var(--ai-term-lv2);
-    --chip-ai-auto: var(--ai-term-lv3);
-    --chip-ai-all: var(--ai-term-lv4);
-    --ai-lv2: var(--ai-term-lv2);
-    --ai-lv3: var(--ai-term-lv3);
-    --ai-lv4: var(--ai-term-lv4);
     border: 1px solid var(--line);
     border-radius: 999px; /* 칩과 같은 알약(2026-10-19) */
     overflow-x: auto;
@@ -246,14 +233,14 @@
     cursor: grabbing;
   }
 
+  /* 머리줄의 AI 권한 칩과 같은 굵기 */
+  .hc-chip.text-only {
+    font-weight: var(--fw-semibold);
+  }
+
   .hc-chip.off {
     --c: color-mix(in srgb, var(--term-fg) 45%, transparent) !important;
     background: transparent;
-  }
-
-  /* 단계 색이 남으면 켜진 칩처럼 읽힌다 */
-  .hc-chip.off {
-    --ai-c: var(--c);
   }
 
   .hc-chip.off:hover {

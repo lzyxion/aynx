@@ -1,4 +1,4 @@
-// Headless harness: 스니펫 자리표시자의 **기본값·설명**과 tmux 팝오버의 **새로고침**을 본다
+// Headless harness: 스니펫 자리표시자의 **기본값·설명**과 tmux 모달의 **새로고침**을 본다
 // (docs/log/2026-09-17-polish-snippets-tmux-errors.md). `blocks-harness.mjs` 의 사본 —
 // 스텁 표와 시나리오만 다르다.
 //
@@ -126,7 +126,7 @@ console.log("write call:", wrote);
 want("터미널로 나간 명령", JSON.parse(wrote ?? "null")?.[1]?.replace(/\r$/, "") ?? null, "df -h /var");
 want("나간 통로", JSON.parse(wrote ?? "null")?.[0] ?? null, "write_session");
 
-// ── ② tmux 팝오버: 새로고침이 다시 묻고 목록이 자란다 ──────────────────────────
+// ── ② tmux 모달: 새로고침이 다시 묻고 목록이 자란다 ──────────────────────────
 // 모듈을 **다시** 집어 든다. 사용자의 `tauri dev` 가 살아 있는 서버라 다른 편집이 HMR 로
 // 페이지를 갈아 끼울 수 있고, 그러면 앞서 담아 둔 `window.__H` 가 사라진다.
 console.log("re-import hosts:", await ev(importer("/src/lib/app/hosts.svelte.ts", "__H")));
@@ -139,25 +139,25 @@ want("tmux 칩이 머리줄에 있다", await ev(`document.querySelectorAll('[da
 want("칩에 세션 이름이 있다", await ev(`document.querySelector('[data-tmux-menu-btn]')?.textContent.includes('aynx-1') ?? false`), true);
 want("칩이 설 때 ssh_tmux_list 를 한 번 물었다", await ev(`window.__tmuxCalls()`), 1);
 await ev(`window.__tmuxReset()`);
-console.log("open popover:", await ev(`(() => { const b = document.querySelector('[data-tmux-menu-btn]'); if (!b) return 'no chip'; b.click(); return 'clicked'; })()`));
+console.log("open dialog:", await ev(`(() => { const b = document.querySelector('[data-tmux-menu-btn]'); if (!b) return 'no chip'; b.click(); return 'clicked'; })()`));
 await sleep(900);
-want("팝오버가 떴다", await ev(`!!document.querySelector('.tmuxmenu')`), true);
-want("처음 목록은 한 줄", await ev(`document.querySelectorAll('.tmuxmenu .row').length`), 1);
+want("모달이 떴다", await ev(`!!document.querySelector('[data-tmux-dialog]')`), true);
+want("처음 목록은 한 줄", await ev(`document.querySelectorAll('[data-tmux-dialog] .row').length`), 1);
 want("ssh_tmux_list 를 한 번 물었다", await ev(`window.__tmuxCalls()`), 1);
 want("새로고침 버튼이 있다", await ev(`!!document.querySelector('[data-tmux-refresh]')`), true);
 
 console.log("click refresh:", await ev(`(() => { const b = document.querySelector('[data-tmux-refresh]'); if (!b) return 'no button'; b.click(); return 'clicked'; })()`));
 await sleep(900);
 want("ssh_tmux_list 를 두 번 물었다", await ev(`window.__tmuxCalls()`), 2);
-want("목록이 두 줄로 자랐다", await ev(`document.querySelectorAll('.tmuxmenu .row').length`), 2);
-want("새 세션 이름이 목록에 있다", await ev(`[...document.querySelectorAll('.tmuxmenu .name')].some(e => e.textContent.trim() === '배포')`), true);
+want("목록이 두 줄로 자랐다", await ev(`document.querySelectorAll('[data-tmux-dialog] .row').length`), 2);
+want("새 세션 이름이 목록에 있다", await ev(`[...document.querySelectorAll('[data-tmux-dialog] .name')].some(e => e.textContent.trim() === '배포')`), true);
 console.log("capture:", await shot(`${prefix}-tmux-refresh.png`));
 
-// 다시 열면 다시 읽는다 — 상자가 열 때마다 새로 붙기 때문이다(새로고침 버튼과 같은 몸통).
-console.log("close popover:", await ev(`(() => { document.querySelector('[data-tmux-menu-btn]').click(); return 'toggled'; })()`));
+// 다시 열면 다시 읽는다(새로고침 버튼과 같은 몸통).
+console.log("close dialog:", await ev(`(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); return 'escape'; })()`));
 await sleep(400);
-want("닫혔다", await ev(`!!document.querySelector('.tmuxmenu')`), false);
-console.log("reopen popover:", await ev(`(() => { document.querySelector('[data-tmux-menu-btn]').click(); return 'toggled'; })()`));
+want("닫혔다", await ev(`!!document.querySelector('[data-tmux-dialog]')`), false);
+console.log("reopen dialog:", await ev(`(() => { document.querySelector('[data-tmux-menu-btn]').click(); return 'clicked'; })()`));
 await sleep(800);
 want("다시 열면 한 번 더 묻는다", await ev(`window.__tmuxCalls()`), 3);
 

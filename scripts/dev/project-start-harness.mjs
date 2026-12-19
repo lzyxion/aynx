@@ -523,7 +523,7 @@ check((await state()).panes[0].kind === "ssh" && (await cachedAgent()) === "true
   mark = await callMark();
   await ev(`document.querySelector('[data-run-menu-act="kill"]').click()`); await sleep(500);
   dlg = await dialog();
-  check(dlg?.title === "tmux 세션 끄기" && (await callsSince(mark, "ssh_tmux_kill")).length === 0, `R7 먼저 확인 창(타일 머리줄 tmux 메뉴와 같은 글) (${JSON.stringify(dlg)})`);
+  check(dlg?.title === "tmux 세션 끄기" && (await callsSince(mark, "ssh_tmux_kill")).length === 0, `R7 먼저 확인 창(타일 tmux 모달과 같은 글) (${JSON.stringify(dlg)})`);
   await answer("Ok");
   const kills = await callsSince(mark, "ssh_tmux_kill");
   rv = await runsView();

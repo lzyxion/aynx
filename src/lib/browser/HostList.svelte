@@ -8,8 +8,8 @@
   import { ROW_ICON_PX } from "$lib/host-icons";
   import { groupPathOf, rowId, type HostTreeRow } from "$lib/host-folders";
   import { delegationGrantsOf } from "$lib/app/delegation.svelte.js";
-  import { AI_STAGES, AI_STAGE_NAME, grantSummary, stageOf } from "$lib/delegation";
-  import { gaugeIndex, gaugeTone } from "$lib/ai-gauge";
+  import { AI_STAGE_NAME, grantSummary, stageOf } from "$lib/delegation";
+  import { stageTone } from "$lib/ai-gauge";
   import { historyOf, historyTooltipLines } from "$lib/host-history";
   import { relativeTime } from "$lib/history-search";
   import { hostHistory } from "$lib/app/host-history.svelte.js";
@@ -276,7 +276,7 @@
                   <span
                     class="dtree-chip dtree-ai delegation"
                     data-stage={stage}
-                    data-ai-tone={gaugeTone(gaugeIndex(AI_STAGES, stage))}
+                    data-ai-tone={stageTone(stage)}
                     title={t("files.host.delegation.tip", { grants: grantSummary(delegation, t) })}
                   >{t(AI_STAGE_NAME[stage])}</span>
                 {/if}

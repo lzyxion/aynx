@@ -137,22 +137,10 @@
   color: var(--accent);
 }
 
-/* AI 권한 — 막대 게이지는 이 크기에서 칸이 읽히지 않아 단계 이름 글자로. 색은 타일 머리줄 AI 칩과 같은 게이지 자리(`data-ai-tone`) */
+/* AI 권한 — 단계 이름 글자. 색은 타일 머리줄 AI 칩과 같다(`data-ai-tone` — `theme.css`) */
 .dtree-chip.dtree-ai {
-  --c: var(--chip-ai-read);
+  --c: var(--ai-chip-c);
   font-weight: var(--fw-semibold);
-}
-
-.dtree-chip.dtree-ai[data-ai-tone="2"] {
-  --c: var(--chip-ai-approve);
-}
-
-.dtree-chip.dtree-ai[data-ai-tone="3"] {
-  --c: var(--chip-ai-auto);
-}
-
-.dtree-chip.dtree-ai[data-ai-tone="4"] {
-  --c: var(--chip-ai-all);
 }
 
 @media (prefers-reduced-motion: reduce) {

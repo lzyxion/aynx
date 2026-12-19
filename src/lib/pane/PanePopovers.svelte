@@ -4,54 +4,39 @@
    * 새 상태는 없다 — 컨트롤러와 카드 값은 `PaneHost` 가 만들어 넘긴다.
    */
   import PaneMenu from "$lib/pane/PaneMenu.svelte";
-  import TmuxMenu from "$lib/pane/TmuxMenu.svelte";
   import AiPermMenu from "$lib/pane/AiPermMenu.svelte";
   import SessionInfoCard from "$lib/pane/SessionInfoCard.svelte";
-  import TmuxSessionsCard from "$lib/pane/TmuxSessionsCard.svelte";
-  import ForwardsCard from "$lib/pane/ForwardsCard.svelte";
   import ChipMoreMenu from "$lib/pane/ChipMoreMenu.svelte";
   import type { ChipMoreItem, ChipMoreMenuController } from "$lib/pane/chip-more-menu.svelte.js";
-  import type { TmuxCardView } from "$lib/pane/tmux-sessions.svelte.js";
   import type { SessionCardView } from "$lib/session-info";
   import type { TileMenuController } from "$lib/pane/tile-menu-controller.svelte.js";
-  import type { TmuxMenuController } from "$lib/pane/tmux-menu.svelte.js";
   import { HOST_STAGE_ROWS, type AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
   import { DB_STAGE_ROWS, dbAiMenuNotes, queryAiOf, type DbAiMenuController } from "$lib/pane/db-ai-menu.svelte.js";
-  import type { ForwardsCardView } from "$lib/pane/forwards-card";
   import { delegationGrantsOf, paneAiStage } from "$lib/app/delegation.svelte.js";
   import { stageAtLeast } from "$lib/delegation";
   import { currentWindowLabel, tileCode } from "$lib/context";
-  import type { PaneHostProps } from "$lib/pane/props";
   import { t as tr } from "$lib/i18n/i18n.svelte.js";
   import { displayName } from "$lib/app/titles.svelte.js";
 
   let {
     tmc,
-    tm,
     ai,
     dbm,
     cm,
-    sessionOf,
-    onopentmux,
     pickChipMore,
     infoCard,
-    tmuxCard,
-    forwardsCard,
-  }: Pick<PaneHostProps, "sessionOf" | "onopentmux"> & {
+  }: {
     tmc: TileMenuController;
-    tm: TmuxMenuController;
     ai: AiPermMenuController;
     dbm: DbAiMenuController;
     cm: ChipMoreMenuController;
     /** "+N" 메뉴의 줄 하나 — 그 칩을 누른 것과 같은 일(`PaneHost`) */
     pickChipMore: (item: ChipMoreItem) => void;
     infoCard: (SessionCardView & { paneId: string }) | null;
-    tmuxCard: (TmuxCardView & { paneId: string }) | null;
-    forwardsCard: (ForwardsCardView & { paneId: string }) | null;
   } = $props();
 </script>
 
-<!-- 제목은 `paneName` 이 아니라 `displayName` — 머리줄 · 폰 위 띠와 같은 이름이다(아래 tmux 도) -->
+<!-- 제목은 `paneName` 이 아니라 `displayName` — 머리줄 · 폰 위 띠와 같은 이름이다 -->
 {#if tmc.tileMenu && tmc.menuBox}
   <PaneMenu
     title={displayName(tmc.menuBox.pane)}
@@ -60,20 +45,6 @@
     top={tmc.tileMenu.top}
     onrun={tmc.runMenuAction}
     onclose={tmc.closeTileMenu}
-  />
-{/if}
-
-{#if tm.tmuxMenu && tm.tmuxBox}
-  <TmuxMenu
-    title={displayName(tm.tmuxBox.pane)}
-    sessionId={sessionOf?.(tm.tmuxBox.pane.id) ?? null}
-    current={tm.tmuxBox.pane.tmux ?? null}
-    left={tm.tmuxMenu.left}
-    top={tm.tmuxMenu.top}
-    onswitch={(name) => tm.runTmuxMenu((m) => void tm.switchTmuxIn(m, name))}
-    onopen={(name) => tm.runTmuxMenu((m) => onopentmux?.(m.tab.id, m.pane.id, name))}
-    onkill={tm.killTmuxFromMenu}
-    onclose={tm.closeTmuxMenu}
   />
 {/if}
 
@@ -140,12 +111,4 @@
     card={infoCard.card}
     anchor={infoCard.anchor}
   />
-{/if}
-
-{#if tmuxCard}
-  <TmuxSessionsCard sessions={tmuxCard.sessions} current={tmuxCard.current} anchor={tmuxCard.anchor} />
-{/if}
-
-{#if forwardsCard}
-  <ForwardsCard forwards={forwardsCard.forwards} anchor={forwardsCard.anchor} />
 {/if}

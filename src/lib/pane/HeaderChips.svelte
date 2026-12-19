@@ -6,21 +6,17 @@
 <script lang="ts">
   import UiIcon from "$lib/UiIcon.svelte";
   import type { HostEntry } from "$lib/hosts";
-  import { relayingConns, type ForwardInfo } from "$lib/forward";
+  import { forwardsTip, relayingConns, type ForwardInfo } from "$lib/forward";
   import type { PaneSpec } from "$lib/session";
-  import AiGaugeMini from "$lib/AiGaugeMini.svelte";
-  import { gaugeTone } from "$lib/ai-gauge";
-  import { AI_STAGES, AI_STAGE_NAME, aiHostAlias, type AiStage } from "$lib/delegation";
-  import { DB_AI_LEVELS, DB_AI_NAME, type DbAiLevel } from "$lib/db-ai";
+  import { stageTone } from "$lib/ai-gauge";
+  import { AI_STAGE_NAME, aiHostAlias, type AiStage } from "$lib/delegation";
+  import { DB_AI_NAME, type DbAiLevel } from "$lib/db-ai";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import {
     refreshTmuxSessionsIfStale,
     tmuxSessionsOf,
     watchTmuxSessions,
-    type TmuxCardView,
   } from "$lib/pane/tmux-sessions.svelte.js";
-  import type { ForwardsCardView } from "$lib/pane/forwards-card";
-  import { createHoverArm } from "$lib/pane/hover-arm.svelte.js";
   import { branchChipText, folderNameOf, folderUnknownTipKey } from "$lib/pane-chips";
   import { paneGitHead, refreshPaneGit, watchPaneGit } from "$lib/app/pane-git.svelte.js";
   import { openBranchGraphOfPane } from "$lib/app/branch-graph.svelte.js";
@@ -38,7 +34,6 @@
   /**
    * 타일 머리줄의 칩 묶음 — 칩은 부모 묶음(`.pane-ident`, grid)의 칸으로 바로 선다. 순서 · 켬끔은 `settings.headerChipsShown`.
    * 넘치면 끝 칩부터 짧은 꼴 → 숨김 + "+N" 으로 재서 접는다(`chip-fit.ts` · `chip-fit-dom.ts`) — AI 권한 칩은 숨지 않는다. 펴기는 16px 여유가 생길 때만.
-   * 호버 카드는 타일 상자 밖에서 `PaneHost` 가 그린다 — 상자마다 `isolation: isolate` 라 안에서 그리면 이웃 타일에 덮인다.
    * `data-*` 손잡이(`data-ai-menu-btn` · `data-tmux-menu-btn` · `data-jump-chip` · `data-forward-chip` · `data-folder-chip` ·
    * `data-branch-chip` · `data-resource-chip`)는 하네스 · 바깥 클릭 판정이 잡는 이름이라 바꾸지 않는다.
    */
@@ -48,14 +43,11 @@
     aiStage = null,
     dbAi = null,
     aiMenuOpen = false,
-    tmuxMenuOpen = false,
     forwards = [],
     sessionId = null,
     shown = true,
     folder,
-    ontmuxcard,
-    onforwardcard,
-    ontmuxmenu,
+    ontmux,
     onaimenu,
     onforwards,
     onfiles,
@@ -69,15 +61,13 @@
     /** `broken` = 연결 대상이 바뀌어 권한이 풀렸다(끔으로 동작) */
     dbAi?: { level: DbAiLevel; broken: boolean } | null;
     aiMenuOpen?: boolean;
-    tmuxMenuOpen?: boolean;
     forwards?: ForwardInfo[];
     sessionId?: number | null;
     /** 자원 칩은 보일 때만 표본을 당긴다 */
     shown?: boolean;
     folder: string | null;
-    ontmuxcard?: (view: TmuxCardView | null) => void;
-    onforwardcard?: (view: ForwardsCardView | null) => void;
-    ontmuxmenu: (ev: MouseEvent) => void;
+    /** tmux 세션 모달을 연다 */
+    ontmux: () => void;
     onaimenu?: (ev: MouseEvent) => void;
     /** 포트 포워딩 모달을 연다 */
     onforwards: () => void;
@@ -114,68 +104,12 @@
     return { head, tail };
   });
 
-  // ── tmux 칩 호버 카드 ──
-  // 목록 팝오버가 열려 있으면 띄우지 않는다. 목록을 아직 하나도 못 읽었으면 카드는 뜨지 않는다.
+  // ── tmux 칩 · 포워딩 칩의 툴팁 ──
   $effect(() => {
     if (!pane.tmux || sessionId === null) return;
     return watchTmuxSessions(sessionId);
   });
-  const tmuxSessions = $derived(pane.tmux ? tmuxSessionsOf(sessionId) : null);
-
-  let tmuxEl = $state<HTMLButtonElement | null>(null);
-  const tmuxHover = createHoverArm({
-    target: () => tmuxEl,
-    before: () => {
-      if (sessionId !== null) refreshTmuxSessionsIfStale(sessionId);
-      return true;
-    },
-  });
-  const armTmuxCard = tmuxHover.arm;
-  const hideTmuxCard = tmuxHover.hide;
-
-  const tmuxCardView = $derived<TmuxCardView | null>(
-    pane.tmux && tmuxSessions !== null && tmuxSessions.length > 0 && tmuxHover.anchor !== null && !tmuxMenuOpen
-      ? { sessions: tmuxSessions, current: pane.tmux, anchor: tmuxHover.anchor }
-      : null,
-  );
-
-  $effect(() => {
-    const v = tmuxCardView;
-    const emit = ontmuxcard;
-    if (v === null || !emit) return;
-    emit(v);
-    return () => emit(null);
-  });
-
-  // 칩이 사라지거나 세션이 바뀌면(재연결) 떠 있던 카드를 걷는다
-  $effect(() => {
-    void sessionId;
-    void pane.tmux;
-    return () => hideTmuxCard();
-  });
-
-  // ── 포워딩 칩 호버 카드 ──
-  let fwEl = $state<HTMLButtonElement | null>(null);
-  const fwHover = createHoverArm({ target: () => fwEl });
-  const armFwCard = fwHover.arm;
-  const hideFwCard = fwHover.hide;
-
-  const fwCardView = $derived<ForwardsCardView | null>(
-    forwards.length > 0 && fwHover.anchor !== null ? { forwards, anchor: fwHover.anchor } : null,
-  );
-
-  $effect(() => {
-    const v = fwCardView;
-    const emit = onforwardcard;
-    if (v === null || !emit) return;
-    emit(v);
-    return () => emit(null);
-  });
-
-  $effect(() => {
-    void sessionId;
-    return () => hideFwCard();
-  });
+  const tmuxCount = $derived(pane.tmux ? (tmuxSessionsOf(sessionId)?.length ?? 0) : 0);
 
   // ── 폴더 칩 · 브랜치 칩 ──
   // 폴더 칩의 열리는 폴더는 `onfiles` 몸통이 다시 정한다 — 칩의 글자와 별개다. 채팅 타일은 고정된 타일 폴더(로컬)다.
@@ -284,7 +218,7 @@
       } else if (id === "jump" && jump) {
         out.push({ id, icon: "route", label: t("pane.header.jump.chip", { jump }), action: null });
       } else if (id === "tmux" && pane.tmux) {
-        out.push({ id, icon: "tmux", label: `tmux ${pane.tmux}`, action: "tmux" });
+        out.push({ id, icon: "tmux", label: pane.tmux, action: "tmux" });
       } else if (id === "forward" && forwards.length > 0) {
         out.push({ id, icon: "forward", label: `${chipText.head}${forwards.length}${chipText.tail}`, action: "forward" });
       } else if (id === "resource" && res !== null) {
@@ -337,13 +271,12 @@
   {#if aiHostAlias(pane) === null}
     {@render aiChipDisabled(t("app.ai.adhoc"))}
   {:else}
-    {@const hostAt = AI_STAGES.indexOf(aiStage)}
     <button
       type="button"
       class="hchip ai-chip"
-      {...fitAttrs("ai", 2, true)}
+      {...fitAttrs("ai", 1, true)}
       data-stage={aiStage}
-      data-ai-tone={gaugeTone(hostAt)}
+      data-ai-tone={stageTone(aiStage)}
       data-ai-menu-btn
       aria-haspopup="menu"
       aria-expanded={aiMenuOpen}
@@ -351,21 +284,19 @@
       aria-label={t("app.ai.stage.chip", { stage: t(AI_STAGE_NAME[aiStage]) })}
       onclick={(ev) => onaimenu?.(ev)}
     >
-      <AiGaugeMini at={hostAt} />
-      <span class="hchip-t" data-fold="1">{t(AI_STAGE_NAME[aiStage])}</span>
+      <span class="hchip-t">{t(AI_STAGE_NAME[aiStage])}</span>
     </button>
   {/if}
 {:else if dbAi !== null}
   {@const dbTip = dbAi.broken
     ? `${t("app.ai.stage.chip", { stage: t(DB_AI_NAME.off) })} · ${t("app.dbai.menu.broken")}`
     : t("app.ai.stage.chip", { stage: t(DB_AI_NAME[dbAi.level]) })}
-  {@const dbAt = DB_AI_LEVELS.indexOf(dbAi.level)}
   <button
     type="button"
     class="hchip ai-chip"
-    {...fitAttrs("ai", 2, true)}
+    {...fitAttrs("ai", 1, true)}
     data-stage={dbAi.broken ? "broken" : dbAi.level}
-    data-ai-tone={gaugeTone(dbAt)}
+    data-ai-tone={stageTone(dbAi.level)}
     data-ai-menu-btn
     data-db-ai-chip
     aria-haspopup="menu"
@@ -374,8 +305,7 @@
     aria-label={dbTip}
     onclick={(ev) => onaimenu?.(ev)}
   >
-    <AiGaugeMini at={dbAt} />
-    <span class="hchip-t" data-fold="1">{t(DB_AI_NAME[dbAi.level])}</span>
+    <span class="hchip-t">{t(DB_AI_NAME[dbAi.level])}</span>
   </button>
 {:else if pane.kind === "query"}
   {@render aiChipDisabled(t("pane.menu.dbaiperm.missing"))}
@@ -387,7 +317,7 @@
   <button
     type="button"
     class="hchip ai-chip off-locked"
-    {...fitAttrs("ai", 2, true)}
+    {...fitAttrs("ai", 1, true)}
     data-stage="off"
     data-ai-tone="0"
     data-ai-chip-disabled
@@ -395,12 +325,11 @@
     title={why}
     aria-label={`${t("app.ai.stage.chip", { stage: t(AI_STAGE_NAME.off) })} · ${why}`}
   >
-    <AiGaugeMini at={0} />
-    <span class="hchip-t" data-fold="1">{t(AI_STAGE_NAME.off)}</span>
+    <span class="hchip-t">{t(AI_STAGE_NAME.off)}</span>
   </button>
 {/snippet}
 
-<!-- tmux 칩 — 개수는 넣지 않는다(사용자 결정: 이름 옆 숫자는 뜻이 애매하다) -->
+<!-- tmux 칩 — 세션 이름만. `tmux` 글자는 아이콘이 말하고, 개수는 넣지 않는다(사용자 결정: 이름 옆 숫자는 뜻이 애매하다) -->
 {#snippet tmuxChip()}
 {#if pane.tmux}
   <button
@@ -408,18 +337,13 @@
     class="hchip tmux-chip"
     {...fitAttrs("tmux", 2)}
     data-tmux-menu-btn
-    aria-haspopup="menu"
-    aria-expanded={tmuxMenuOpen}
+    aria-haspopup="dialog"
+    title={`tmux ${pane.tmux}`}
+    data-tip-sub={tmuxCount > 0 ? t("pane.header.tmux.count", { n: tmuxCount }) : undefined}
     aria-label={t("pane.header.tmux.aria", { name: pane.tmux })}
-    bind:this={tmuxEl}
-    onpointerenter={armTmuxCard}
-    onpointerleave={hideTmuxCard}
-    onclick={(ev) => {
-      hideTmuxCard();
-      ontmuxmenu(ev);
-    }}
-    ><UiIcon name="tmux" size={ICON_SIZE - 2} /><span class="tmux-k" data-fold="1">tmux</span><span
-      class="tmux-n" data-fold="1">{pane.tmux}</span></button
+    onpointerenter={() => sessionId !== null && refreshTmuxSessionsIfStale(sessionId)}
+    onclick={ontmux}
+    ><UiIcon name="tmux" size={ICON_SIZE - 2} /><span class="tmux-n" data-fold="1">{pane.tmux}</span></button
   >
 {/if}
 {/snippet}
@@ -444,14 +368,9 @@
     class:live={relaying > 0}
     data-forward-chip={pane.id}
     aria-haspopup="dialog"
+    title={forwardsTip(forwards, t)}
     aria-label={t("pane.header.forward.aria")}
-    bind:this={fwEl}
-    onpointerenter={armFwCard}
-    onpointerleave={hideFwCard}
-    onclick={() => {
-      hideFwCard();
-      onforwards();
-    }}
+    onclick={onforwards}
   >
     <UiIcon name="forward" size={ICON_SIZE - 2} />
     <span class="label" data-fold="1">{chipText.head}<span class="n">{forwards.length}</span>{chipText.tail}</span>
@@ -522,11 +441,6 @@
   /* 글꼴은 칩 한 벌(UI 글꼴) — mono 를 쓰면 칩이 나란히 설 때 한 줄에 글꼴이 둘로 보인다 */
   .tmux-chip {
     --c: var(--chip-tmux);
-    gap: 5px;
-  }
-
-  .tmux-k {
-    flex: none;
   }
 
   .tmux-n {
@@ -647,14 +561,10 @@
     }
   }
 
-  /* 색은 게이지 자리(`data-ai-tone`)로 고른다 — 원격과 DB 가 같은 자리면 같은 색. 글자라 대비 4.5:1 이 하한(`theme.css` 의 `--chip-ai-*`) */
+  /* 색은 단계 이름(`data-ai-tone` ← `stageTone`)을 따른다. 글자라 대비 4.5:1 이 하한(`theme.css` 의 `--chip-ai-*`) */
   .ai-chip {
-    --c: var(--chip-ai-read);
-    gap: 5px;
-  }
-
-  .ai-chip[data-ai-tone="0"] {
-    --c: var(--chip-ai-off);
+    --c: var(--ai-chip-c);
+    font-weight: var(--fw-semibold);
   }
 
   .ai-chip.off-locked {
@@ -664,18 +574,6 @@
 
   .ai-chip.off-locked:hover {
     background: color-mix(in srgb, var(--c) var(--chip-tint), transparent);
-  }
-
-  .ai-chip[data-ai-tone="2"] {
-    --c: var(--chip-ai-approve);
-  }
-
-  .ai-chip[data-ai-tone="3"] {
-    --c: var(--chip-ai-auto);
-  }
-
-  .ai-chip[data-ai-tone="4"] {
-    --c: var(--chip-ai-all);
   }
 
   .ai-chip[data-stage="broken"] {

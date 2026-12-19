@@ -8,7 +8,6 @@ import { borrowsSession, isFileLeafKind, type PaneSpec, type TabSpec } from "$li
 import { paneHeadShown, paneToolsOf, TOOL_ACTION_PREFIX } from "$lib/pane/pane-tools.svelte.js";
 import { switchTile, tileSwitchOf } from "$lib/app/tile-switch.svelte.js";
 import type { HostBox } from "$lib/pane/boxes";
-import type { TmuxMenuController } from "$lib/pane/tmux-menu.svelte.js";
 import type { AiPermMenuController } from "$lib/pane/ai-perm-menu.svelte.js";
 import { queryAiOf, type DbAiMenuController } from "$lib/pane/db-ai-menu.svelte.js";
 import { paneAiStage } from "$lib/app/delegation.svelte.js";
@@ -74,6 +73,7 @@ export interface TileMenuHost
     PaneHostProps,
     | "onsplitpane"
     | "onforwardpane"
+    | "ontmuxpane"
     | "oneditremote"
     | "onopenfiles"
     | "onsyncpane"
@@ -88,7 +88,6 @@ export interface TileMenuHost
   /** 그 타일에 머리줄(⋯)이 서 있나 — `PaneHost` 가 그리는 판정(`tileHeaded`) 그대로다 */
   headed(box: HostBox): boolean;
   readonly notice: ((message: string) => void) | undefined;
-  readonly tm: TmuxMenuController;
   readonly ai: AiPermMenuController;
   readonly dbm: DbAiMenuController;
 }
@@ -263,7 +262,7 @@ export function createTileMenu(h: TileMenuHost) {
         case "sftp":
           return h.onopenfiles?.(m.tab.id, m.pane.id);
         case "tmux-sessions":
-          return h.tm.openTmuxMenu(m, at);
+          return h.ontmuxpane?.(m.tab.id, m.pane.id);
         case "ai-permission":
           return m.pane.kind === "query" ? h.dbm.open(m, at) : h.ai.openAiMenu(m, at);
         case "copy-output":
